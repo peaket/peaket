@@ -100,7 +100,7 @@ async function world(o: { storeSessionB?: boolean; override?: (i: { seatIds: str
     // 뒤에서 하는 일은 모아 두었다가 flush에서 돌린다(응답 경로에서 기다리지 않는다)
     after: (work) => void pending.push(work),
   });
-  const uc = new HoldSeats(store, seatMap, sessions, attempts, clock, noSeatSignals, sessionStore, undefined, undefined, undefined, seatMap);
+  const uc = new HoldSeats(store, seatMap, sessions, attempts, clock, noSeatSignals, undefined, undefined, seatMap);
   const run = (body: HoldCommand['body'], c: Partial<HoldCommand> = {}) => uc.execute({ eventId, accountId: ACCOUNT_A, purchaseSessionId: 'ps-a', idempotencyKey: randomUUID(), body, ...c });
   const asB = (body: HoldCommand['body'], c: Partial<HoldCommand> = {}) => run(body, { accountId: ACCOUNT_B, purchaseSessionId: 'ps-b', ...c });
   /** 뒤에서 할 일을 차례대로 끝낸다(시도 세기는 차례가 있다) */
@@ -173,7 +173,9 @@ describe('A-T26 ② 홀드 시도(telemetry.purchase)', () => {
     }
     // 첫 좌석의 등급·구역(PICK), 자동 배정은 잡은 첫 좌석의 것, 못 잡았으면 희망 1순위 등급
     expect(v.map((x) => x.tierId)).toEqual(['R', 'S', 'R', 'S', 'R', 'R', 'R', 'R']);
-    expect(v[0]).toMatchObject({ sectionId: 'SEC-A', firstHeldInSession: true });
+    expect(v[0]).toMatchObject({ sectionId: 'SEC-A' });
+    // 구매 세션마다 첫 HELD 하나만 참이다(ps-b의 자동 배정은 둘째 HELD다). 계약 칸은 참·거짓뿐이라 거절은 거짓이다
+    expect(v.map((x) => x.firstHeldInSession)).toEqual([true, true, false, false, false, false, false, false]);
   });
 
   test('A-T26 ② heldAt은 같은 홀드의 SeatEvent HELD occurredAt과 같고 retryNo는 0, 1, 2다', async () => {
@@ -202,7 +204,7 @@ describe('A-T26 ② 홀드 시도(telemetry.purchase)', () => {
     expect(heldAtOf(third.holdId)).toEqual([a[2]!.heldAt]);
     // 결과 시각은 홀드 Lua가 끝난 뒤(잡은 시각과 다른 칸이다)
     expect(a[0]!.occurredAt).toBe(NOW + HOLD_TAKES_MS);
-    expect(a[2]!.firstHeldInSession).toBe(false);
+    expect(a.map((x) => x.firstHeldInSession)).toEqual([true, false, false]);
     // eventKey는 시도마다 다른 UUIDv7
     const keys = w.offered.map((o) => decodeProduced(o.value, HOLD_ATTEMPT_RECORD).value.eventKey as string);
     expect(keys).toHaveLength(4);

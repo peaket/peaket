@@ -1,4 +1,4 @@
-// 구매 세션 정리 반복(SessionSweeper)을 실제 Valkey 8.1 위의 실제 어댑터로 돈다(BUILD_ORDER PRF-138, docs/features/seat-hold.md §2 '구매 세션 종료와 정리').
+// 구매 세션 정리 반복(SessionSweeper)을 실제 Valkey 8.1 위의 실제 어댑터로 돈다(BUILD_ORDER PRF-138, docs/features/seat-hold.md §2 '구매 세션 종료와 정리'·§5 '구매 세션 끝').
 // RedisPurchaseSessionStore(점검·끝내기)·RedisSessionIndex(정리 색인)·RedisSessionStartedLog/RedisSessionEndedLog(Stream·색인)·RedisSweepLeases(정리 임대 줄)를 한데 묶는다.
 // 앱 쪽 시각은 주입한 가짜 시계, 점검 Lua의 시각은 Redis TIME이라 유휴 시한은 세션 해시의 idle 칸을 과거로 써서 만든다.
 import 'reflect-metadata';
@@ -6,6 +6,9 @@ import { createHotRedis, fakeClock, type HotRedis } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import {
   EndPurchaseSession,
+  ManageHolds,
+  MemorySeatMap,
+  RedisHoldLifecycle,
   RedisPurchaseSessionStore,
   RedisSeatStore,
   RedisSessionEndedLog,
@@ -18,7 +21,10 @@ import {
   sessionKeys,
   toPurchaseSessionEnded,
 } from '../src/modules/inventory/index.js';
-import { JOURNEY, newJti, openInput } from '../test/purchase-session-cases.js';
+import { ISS } from '../test/admission-fixtures.js';
+import { DAY, held, holdInput, idx, SEAT_COUNT, SEAT_DEFS } from '../test/hold-cases.js';
+import { ACCOUNT, JOURNEY, newJti, openInput } from '../test/purchase-session-cases.js';
+import { patient } from './patient-redis.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
 
 let valkey: ValkeyContainer | undefined;
@@ -26,7 +32,8 @@ let redis: HotRedis;
 
 beforeAll(async () => {
   valkey = await startValkey();
-  redis = await createHotRedis({ url: valkey.url });
+  // 점검·닫기·해제가 100ms를 넘겨 '경고만 남기고 건너뜀'으로 끝나지 않게 한다(이 시험은 마감을 보지 않는다)
+  redis = patient(await createHotRedis({ url: valkey.url }));
 });
 
 afterAll(async () => {
@@ -36,7 +43,15 @@ afterAll(async () => {
 
 const MIN = 60_000;
 
-/** 실제 어댑터 조립. 앱 시계는 Redis 시각에 가깝게 둔다(index.due의 지금) */
+/** Hash·Stream 항목 본문(RESP2 평평한 배열, RESP3 객체·Map)을 글 사전으로 */
+function dict(v: unknown): Record<string, string> {
+  if (v instanceof Map) return Object.fromEntries([...v].map(([k, x]) => [String(k), String(x)]));
+  if (Array.isArray(v)) return Object.fromEntries(Array.from({ length: v.length / 2 }, (_, i) => [String(v[2 * i]), String(v[2 * i + 1])]));
+  if (v && typeof v === 'object') return Object.fromEntries(Object.entries(v).map(([k, x]) => [k, String(x)]));
+  return {};
+}
+
+/** 실제 어댑터 조립. 앱 시계는 Redis 시각에 가깝게 둔다(index.due의 지금). 끝난 세션의 홀드는 실제 닫기·해제 Lua로 푼다 */
 function setup() {
   const clock = fakeClock({ now: Date.now(), monotonic: 0 });
   const store = new RedisPurchaseSessionStore(redis);
@@ -44,9 +59,12 @@ function setup() {
   const ended = new RedisSessionEndedLog(redis);
   const index = new RedisSessionIndex(redis);
   const seats = new RedisSeatStore(redis, undefined, clock);
-  const ending = new EndPurchaseSession({ store, ended, clock });
+  const seatMap = new MemorySeatMap();
+  const releaseHolds = new ManageHolds({ lifecycle: new RedisHoldLifecycle(redis), seatMap, sessions: store, keys: new Map(), issuer: ISS, clock });
+  const ending = new EndPurchaseSession({ store, ended, clock, releaseHolds });
   const sweeper = new SessionSweeper({ store, index, expiries: seats, leases: new RedisSweepLeases(redis), ending, clock, podId: 'pod-int' });
   const eventId = `ev-${newJti()}`;
+  seatMap.put({ eventId, layoutVersion: 'v1', seatCount: SEAT_COUNT, perAccountLimit: 4, saleEndsAtMs: clock.now() + DAY }, SEAT_DEFS);
   /** 구매 세션을 열고 시작 사건(정리 색인 포함)을 더한다 */
   async function open(over: { maxStayMs?: number } = {}): Promise<string> {
     const jti = newJti();
@@ -66,7 +84,7 @@ function setup() {
     const key = seatKeys.stream(eventId);
     return ((await redis.command(['XRANGE', key, '-', '+'], { key })) as unknown[]).length;
   };
-  return { clock, store, index, sweeper, eventId, open, score, entries };
+  return { clock, store, index, seats, sweeper, eventId, open, score, entries };
 }
 
 describe('SessionSweeper (실제 Valkey 위의 세 갈래: 끝냄·살아 있음·없음)', () => {
@@ -141,6 +159,51 @@ describe('SessionSweeper (실제 Valkey 위의 세 갈래: 끝냄·살아 있음
     const exp = seatKeys.sweep(w.eventId);
     expect(String(await redis.command(['GET', ses], { key: ses }))).toBe('pod-int');
     expect(await redis.command(['GET', exp], { key: exp })).toBeNull();
+  });
+});
+
+describe('정리 반복이 끝낸 세션의 홀드(ADR-0512 결정 4, 실제 닫기·해제 Lua까지)', () => {
+  test('S-T33 ⑥ FR-010 HL-03 ⑱ 세션 TTL이 지난 세션을 끝내면 그 세션의 홀드가 바로 풀리고(비트·홀드 Hash·보유 수·목록 칸), 목록은 끝 표시만 남아 60초 안에 사라진다. 풀린 사건이 SESSION_ENDED보다 먼저고, 그 세션의 늦은 홀드는 SESSION_ENDED로 거절된다', async () => {
+    const w = setup();
+    const cmd = (key: string, args: string[]) => redis.command(args, { key });
+    const keepUntilMs = Date.now() + 2 * DAY;
+    await w.seats.openSale({ eventId: w.eventId, seatCount: SEAT_COUNT, keepUntilMs });
+    await cmd(seatKeys.ctlEvents(), ['SADD', seatKeys.ctlEvents(), w.eventId]);
+    const jti = await w.open();
+    const mine = { accountId: ACCOUNT, purchaseSessionId: jti, keepUntilMs, sessionKeepUntilMs: Date.now() + 46 * MIN };
+    const { holdId } = held(await w.seats.hold(holdInput(w.eventId, ['A01', 'A02'], mine)));
+    const list = `s:{event:${w.eventId}}:holds:${jti}`;
+    expect(dict(await cmd(list, ['HGETALL', list]))).toEqual({ [`h:${holdId}`]: 'A01,A02', fh: '1' });
+    // 세션 TTL이 지난 것으로 만들고 점검 시각이 되게 한다(점수 0이면 준비에 시간이 걸려도 정리 반복의 멈춘 시계보다 늘 이르다)
+    const session = sessionKeys.session(jti);
+    await cmd(session, ['HSET', session, 'sel', String(Date.now() - 1000)]);
+    const index = seatKeys.sessions(w.eventId);
+    await cmd(index, ['ZADD', index, '0', jti]);
+
+    const t = await w.sweeper.tick();
+    expect(t.events.find((e) => e.eventId === w.eventId)).toMatchObject({ outcome: 'DRAINED', checked: 1, ended: 1 });
+    const bitmap = seatKeys.bitmap(w.eventId);
+    for (const seatId of ['A01', 'A02']) {
+      const hold = seatKeys.hold(w.eventId, idx(seatId));
+      expect([Number(await cmd(bitmap, ['GETBIT', bitmap, String(idx(seatId))])), Number(await cmd(hold, ['EXISTS', hold]))], seatId).toEqual([0, 0]);
+    }
+    const quota = seatKeys.quota(w.eventId, ACCOUNT);
+    expect(Number((await cmd(quota, ['GET', quota])) ?? 0)).toBe(0);
+    expect(dict(await cmd(list, ['HGETALL', list]))).toEqual({ fh: '1', end: '1' });
+    const left = Number(await cmd(list, ['PTTL', list]));
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeLessThanOrEqual(60_000);
+    const stream = seatKeys.stream(w.eventId);
+    const items = ((await cmd(stream, ['XRANGE', stream, '-', '+'])) as unknown[]).map((x) => dict(Array.isArray(x) ? x[1] : (x as { message?: unknown }).message));
+    expect(items.map((x) => [x.type, x.seatId ?? x.reason])).toEqual([
+      ['SESSION_STARTED', undefined],
+      ['HELD', 'A01'],
+      ['HELD', 'A02'],
+      ['RELEASED', 'A01'],
+      ['RELEASED', 'A02'],
+      ['SESSION_ENDED', 'MAX_STAY'],
+    ]);
+    expect(await w.seats.hold(holdInput(w.eventId, ['A03'], mine))).toEqual({ kind: 'SESSION_ENDED' });
   });
 });
 

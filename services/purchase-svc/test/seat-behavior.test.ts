@@ -44,7 +44,7 @@ async function world(o: { claim?: () => Promise<boolean | null> } = {}) {
     clock,
     after: (w) => void pending.push(w()),
   });
-  const uc = new HoldSeats(inner, seatMap, sessions, attempts, clock, undefined, undefined, undefined, reporter);
+  const uc = new HoldSeats(inner, seatMap, sessions, attempts, clock, undefined, reporter);
   const run = (body: HoldCommand['body'], c: Partial<HoldCommand> = {}) => uc.execute({ eventId, accountId: ACCOUNT_A, purchaseSessionId: 'ps-a', idempotencyKey: randomUUID(), body, pid: PID, ...c });
   const flush = async () => {
     await Promise.all(pending.splice(0));

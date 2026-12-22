@@ -1,26 +1,38 @@
 // 구매 세션 저장소·시작 사건을 실제 Valkey 8.1로 돈다(test/purchase-session-cases.ts의 사례를 메모리 저장소와 똑같이).
 // 열기·일련번호 올리기 Lua의 모양(#!lua, 두 키가 한 해시 슬롯)은 노드 하나짜리 클러스터 모드 컨테이너에서 본다.
+// 홀드 좌석 목록은 이 저장소에 없다: 홀드 Lua가 회차 슬롯에 좌석과 함께 쓴다(ADR-0512). 여기서는 조립한 서비스의 홀드가 세션 상태에 아무것도 더하지 않는 것만 본다.
 import 'reflect-metadata';
-import { createHotRedis, type HotRedis } from '@peaket/platform';
+import { randomUUID } from 'node:crypto';
+import { Writable } from 'node:stream';
+import { createHotRedis, createService, type HotRedis, systemClock } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { AppModule } from '../src/app.module.js';
 import {
   ADVANCE_SESSION_LUA,
   APPEND_SESSION_STARTED_LUA,
+  HoldSeats,
   MARK_SESSION_STARTED_LUA,
+  MemorySeatMap,
   OPEN_SESSION_LUA,
+  RecordingHoldAttempts,
   RedisPurchaseSessionStore,
+  RedisSeatStore,
   RedisSessionStartedLog,
   SELECTION_BUDGET_MS,
   SESSION_KEY_GRACE_MS,
   SESSION_STARTED_KEEP_MS,
   SESSION_STARTED_TYPE,
+  StoredPurchaseSessions,
   seatKeys,
   sessionKeys,
   slotOf,
   toPurchaseSessionStarted,
 } from '../src/modules/inventory/index.js';
 import { COUNT_HOLD_ATTEMPT_LUA } from '../src/modules/inventory/adapters/purchase-session-lua.js';
-import { CLIENT_KEY, newJti, openInput, purchaseSessionStoreCases, type SessionHarness } from '../test/purchase-session-cases.js';
+import { ISS } from '../test/admission-fixtures.js';
+import { DAY, newEvent, SEAT_COUNT, SEAT_DEFS } from '../test/hold-cases.js';
+import { ACCOUNT, CLIENT_KEY, newJti, openInput, purchaseSessionStoreCases, type SessionHarness } from '../test/purchase-session-cases.js';
+import { patient } from './patient-redis.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
 
 let valkey: ValkeyContainer | undefined;
@@ -292,79 +304,64 @@ describe('RedisSessionStartedLog (SESSION_STARTED Stream 항목)', () => {
   });
 });
 
-// ── 구매 세션의 홀드 기록(PRF-137, docs/features/seat-hold.md §3 '구매 세션의 홀드 기록과 첫 홀드 표시', RECORD_HOLD_LUA) ─────────────────────────────────────────────
-import { RECORD_HOLD_LUA } from '../src/modules/inventory/adapters/purchase-session-lua.js';
-import { type HoldRecordHarness, sessionHoldRecordCases } from '../test/session-hold-record-cases.js';
+// ── 좌석 화면 행동 요약 표시(BOT-055, ADR-0249 결정 6, CLAIM_SEAT_BEHAVIOR_LUA) ───────────────────────────────────────────────────────────────────────────
+import { sessionBehaviorCases } from '../test/seat-behavior-claim-cases.js';
 
-/** 세션 상태 Hash의 h:{holdId} 칸과 fh 칸을 직접 읽는 도구를 더한 도구 */
-function recordHarness(r: HotRedis = redis): HoldRecordHarness {
-  const keyOf = sessionKeys.session;
-  return {
-    ...harness(r),
-    holds: async (jti) => {
-      const key = keyOf(jti);
-      const entries = Object.entries(hash(await r.command(['HGETALL', key], { key }))).filter(([k]) => k.startsWith('h:'));
-      return entries.length ? new Map(entries.map(([k, v]) => [k.slice(2), v.split(',')] as [string, string[]])) : undefined;
-    },
-    exists: async (jti) => Number(await r.command(['EXISTS', keyOf(jti)], { key: keyOf(jti) })) === 1,
-    fh: async (jti) => {
-      const key = keyOf(jti);
-      const v = await r.command(['HGET', key, 'fh'], { key });
-      return v === null || v === undefined ? undefined : String(v);
-    },
-    expireAt: async (jti) => {
-      const t = await pexpireTime(r, keyOf(jti));
-      return t >= 0 ? t : undefined;
-    },
-  };
-}
-
-describe('RedisPurchaseSessionStore.recordHold (홀드 기록 계약 사례, 실제 Valkey 8.1)', () => {
-  sessionHoldRecordCases(() => recordHarness());
-
-  test('ST35_ADR0171_세션 상태 Hash에는 h:{holdId} 칸(좌석 ID들을 쉼표로 이은 글)과 첫 홀드 표시 fh(처음 한 번 1)만 더해지고, 다른 칸과 키 수명은 그대로다', async () => {
-    const h = recordHarness();
-    const jti = newJti();
-    const i = openInput(h, jti);
-    await h.store.open(i);
-    const session = sessionKeys.session(jti);
-    const before = hash(await redis.command(['HGETALL', session], { key: session }));
-    const life = await pexpireTime(redis, session);
-    expect(life).toBe(i.expiresAtMs + SESSION_KEY_GRACE_MS);
-    expect(Object.keys(before).some((k) => k.startsWith('h:') || k === 'fh')).toBe(false);
-
-    expect(await h.store.recordHold(jti, 'hold-1', ['B02', 'A01', 'A02'])).toBe(true);
-    expect(hash(await redis.command(['HGETALL', session], { key: session }))).toEqual({ ...before, 'h:hold-1': 'B02,A01,A02', fh: '1' });
-    expect(await pexpireTime(redis, session)).toBe(life);
-
-    expect(await h.store.recordHold(jti, 'hold-2', ['C01'])).toBe(false);
-    expect(hash(await redis.command(['HGETALL', session], { key: session }))).toEqual({ ...before, 'h:hold-1': 'B02,A01,A02', 'h:hold-2': 'C01', fh: '1' });
-    expect(await pexpireTime(redis, session)).toBe(life);
-  });
-
-  test('세션이 없으면 세션 키도 재사용 차단 표지도 만들지 않는다(null) [ASVS v5.0.0-8.2.2]', async () => {
-    const h = recordHarness();
-    const jti = newJti();
-    expect(await h.store.recordHold(jti, 'hold-1', ['A01'])).toBeNull();
-    const session = sessionKeys.session(jti);
-    const marker = sessionKeys.marker(jti);
-    expect(Number(await redis.command(['EXISTS', session], { key: session }))).toBe(0);
-    expect(Number(await redis.command(['EXISTS', marker], { key: marker }))).toBe(0);
-  });
-
-  test('ST28_홀드 기록 Lua는 #!lua로 시작하고 세션 키 하나만 쓴다: 노드 하나짜리 클러스터 모드에서도 돈다', async () => {
-    expect(RECORD_HOLD_LUA.startsWith('#!lua\n')).toBe(true);
-    const h = recordHarness(clusterRedis);
-    const jti = newJti();
-    expect((await h.store.open(openInput(h, jti))).kind).toBe('CREATED');
-    expect(await h.store.recordHold(jti, 'hold-1', ['A01', 'A02'])).toBe(true);
-    expect(await h.store.recordHold(jti, 'hold-2', ['A03'])).toBe(false);
-    expect((await h.holds(jti))?.get('hold-1')).toEqual(['A01', 'A02']);
-    expect(await h.fh?.(jti)).toBe('1');
-  });
+describe('RedisPurchaseSessionStore.claimSeatBehavior (행동 요약 표시 계약 사례, 실제 Valkey 8.1)', () => {
+  sessionBehaviorCases(() => harness());
 
   describe('노드 하나짜리 클러스터 모드', () => {
-    sessionHoldRecordCases(() => recordHarness(clusterRedis));
+    sessionBehaviorCases(() => harness(clusterRedis));
+  });
+});
+
+// ── 홀드 좌석 목록은 세션 상태에 없다(ADR-0512 결정 1, docs/data.md §3 s:session:{jti}·s:{event:E}:holds:{jti}) ──────────────────────────────────────────
+
+describe('홀드는 구매 세션 상태에 아무것도 적지 않는다(서비스 조립, 실제 Valkey 8.1)', () => {
+  test('ST35_ FR-010 HL-10 ㉗ 조립한 서비스로 홀드를 두 번 잡아도 세션 상태 Hash의 칸과 수명은 그대로다(h:{holdId}·fh가 생기지 않는다). 목록과 첫 홀드 표시는 회차 슬롯에 있고 세션의 최대 체류 + 60초까지 산다', async () => {
+    const seatRedis = patient(redis);
+    const store = new RedisPurchaseSessionStore(seatRedis);
+    const seats = new RedisSeatStore(seatRedis);
+    const eventId = newEvent();
+    const saleEndsAtMs = Date.now() + DAY;
+    const seatMap = new MemorySeatMap();
+    seatMap.put({ eventId, layoutVersion: 'v1', seatCount: SEAT_COUNT, perAccountLimit: 4, saleEndsAtMs }, SEAT_DEFS);
+    await seats.openSale({ eventId, seatCount: SEAT_COUNT, keepUntilMs: saleEndsAtMs + DAY });
+    const sessions = new StoredPurchaseSessions({ store, ecdh: { sharedSecrets: () => [Buffer.alloc(32)] }, clock: systemClock });
+    const svc = await createService({
+      name: 'purchase-svc',
+      module: AppModule.register({
+        memory: true,
+        store: seats,
+        seatMap,
+        attempts: new RecordingHoldAttempts(),
+        sessions,
+        admission: { store, startedLog: new RedisSessionStartedLog(seatRedis), keys: new Map(), issuer: ISS },
+      }),
+      purchaseSessions: sessions,
+      env: { PEAKET_ENV: 'ci' },
+      clock: systemClock,
+      logDestination: new Writable({ write: (_c, _e, done) => done() }),
+    });
+    try {
+      const jti = newJti();
+      const opened = openInput({ now: () => Date.now() + offsetMs }, jti, { eventId });
+      expect((await store.open(opened)).kind).toBe('CREATED');
+      const key = sessionKeys.session(jti);
+      const before = hash(await redis.command(['HGETALL', key], { key }));
+      const life = await pexpireTime(redis, key);
+      const holds = svc.app.get(HoldSeats);
+      const take = (seatIds: string[]) => holds.execute({ eventId, accountId: ACCOUNT, purchaseSessionId: jti, idempotencyKey: randomUUID(), body: { seatIds } });
+      const first = await take(['A01', 'A02']);
+      const second = await take(['B01']);
+      expect(hash(await redis.command(['HGETALL', key], { key }))).toEqual(before);
+      expect(await pexpireTime(redis, key)).toBe(life);
+      const list = `s:{event:${eventId}}:holds:${jti}`;
+      expect(hash(await redis.command(['HGETALL', list], { key: list }))).toEqual({ [`h:${first.holdId}`]: 'A01,A02', [`h:${second.holdId}`]: 'B01', fh: '1' });
+      expect(await pexpireTime(redis, list)).toBe(opened.expiresAtMs + SESSION_KEY_GRACE_MS);
+    } finally {
+      await svc.close();
+    }
   });
 });
 
@@ -409,7 +406,7 @@ describe('RedisPurchaseSessionStore.end·sweep·setPaying (종료·정리 계약
     const marker = sessionKeys.marker(jti);
     const markerValue = String(await redis.command(['GET', marker], { key: marker }));
     const markerExpire = await pexpireTime(redis, marker);
-    expect(await h.store.end(jti)).toEqual({ eventId, journeyId: openInput(h, jti).journeyId });
+    expect(await h.store.end(jti)).toEqual({ eventId, journeyId: openInput(h, jti).journeyId, accountId: ACCOUNT });
     expect(await exists(redis, session(jti))).toBe(false);
     expect(await exists(redis, marker)).toBe(true);
     expect(String(await redis.command(['GET', marker], { key: marker }))).toBe(markerValue);
@@ -555,6 +552,29 @@ describe('종료·정리 Lua 모양', () => {
 });
 
 describe('종료·정리 Lua: 망가진 칸과 경계(PRF-138 시험 검토)', () => {
+  test('FR-010 HL-10 ㉘ end·sweep은 세션 상태에 h:{holdId}·fh 칸이 있어도 읽지 않는다(답은 회차·여정·계정뿐이다). 계정 칸이 없으면 계정 없이 끝난다', async () => {
+    const h = endHarness();
+    const journeyId = openInput(h, 'x').journeyId;
+    const opened = async (eventId: string) => {
+      const jti = newJti();
+      expect((await h.store.open(openInput(h, jti, { eventId }))).kind).toBe('CREATED');
+      return jti;
+    };
+    const eventId = eventOf();
+    const ending = await opened(eventId);
+    const sweeping = await opened(eventId);
+    for (const jti of [ending, sweeping]) await redis.command(['HSET', session(jti), 'h:hold-old', 'A01,A02', 'fh', '1'], { key: session(jti) });
+    expect(await h.store.end(ending)).toEqual({ eventId, journeyId, accountId: ACCOUNT });
+    await h.setDeadline!(sweeping, h.now() - 1_000);
+    expect(await h.store.sweep(sweeping)).toEqual({ kind: 'ENDED', reason: 'MAX_STAY', eventId, journeyId, accountId: ACCOUNT, endedAtMs: expect.any(Number) });
+
+    const [noAccount, noAccountSwept] = [await opened(eventId), await opened(eventId)];
+    for (const jti of [noAccount, noAccountSwept]) await redis.command(['HDEL', session(jti), 'acct'], { key: session(jti) });
+    expect(await h.store.end(noAccount)).toEqual({ eventId, journeyId });
+    await h.setDeadline!(noAccountSwept, h.now() - 1_000);
+    expect(await h.store.sweep(noAccountSwept)).toEqual({ kind: 'ENDED', reason: 'MAX_STAY', eventId, journeyId, endedAtMs: expect.any(Number) });
+  });
+
   test('ST28_QT11_event·jny가 없는 찌꺼기 해시에 end를 부르면 null이고 그 키를 지운다. sweep은 event 칸이 없으면 GONE이고 키를 건드리지 않는다(키 수명이 지운다)', async () => {
     const h = endHarness();
     const trash = newJti();

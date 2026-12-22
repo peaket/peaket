@@ -4,7 +4,7 @@
 // 세션 만료는 첫 사용부터 25분(SESSION_TTL_MS)이고 유휴 5분이 먼저 끝내지 않는다. 최대 체류는 짧은 기한(1.5초)을 주고 실제로 기다린다.
 import { expect, test } from 'vitest';
 import { type OpenSessionInput, SESSION_IDLE_MS, SESSION_TTL_MS } from '../src/modules/inventory/index.js';
-import { EVENT, JOURNEY, newJti, openInput, type SessionHarness } from './purchase-session-cases.js';
+import { ACCOUNT, EVENT, JOURNEY, newJti, openInput, type SessionHarness } from './purchase-session-cases.js';
 
 /** 종료·정리 사례용 저장소 도구 */
 export interface EndHarness extends SessionHarness {
@@ -42,15 +42,15 @@ async function passMax(h: EndHarness, i: OpenSessionInput): Promise<void> {
 export function sessionEndCases(make: () => Promise<EndHarness> | EndHarness): void {
   // ── end ─────────────────────────────────────────────────────────────────────────────────────────────────────
 
-  test('QT11_ST33_ADR0183_8_end는 세션이 있으면 회차 ID·여정 ID를 주고 세션 상태를 지운다: 읽으면 undefined이고 일련번호·홀드 기록·시작 표시는 거절되며, 재사용 차단 표지는 남아 같은 입장 토큰으로 다시 열면 ENDED다 [ASVS v5.0.0-8.2.1]', async () => {
+  test('QT11_ST33_ADR0183_8_ FR-010 HL-10 ㉑ end는 세션이 있으면 회차 ID·여정 ID·계정을 주고 세션 상태를 지운다(홀드 목록은 싣지 않는다): 읽으면 undefined이고 일련번호·행동 요약 표시·시작 표시는 거절되며, 재사용 차단 표지는 남아 같은 입장 토큰으로 다시 열면 ENDED다 [ASVS v5.0.0-8.2.1]', async () => {
     const h = await make();
-    const { jti, i } = await opened(h, { eventId: 'ev-end-1', journeyId: OTHER_JOURNEY });
+    const { jti, i } = await opened(h, { eventId: 'ev-end-1', journeyId: OTHER_JOURNEY, accountId: 'acct-end-1' });
     expect(await h.store.advance(jti, 1)).toBe(true);
-    expect(await h.store.recordHold(jti, 'hold-1', ['A01'])).toBe(true);
-    expect(await h.store.end(jti)).toMatchObject({ eventId: 'ev-end-1', journeyId: OTHER_JOURNEY });
+    expect(await h.store.claimSeatBehavior(jti)).toBe(true);
+    expect(await h.store.end(jti)).toEqual({ eventId: 'ev-end-1', journeyId: OTHER_JOURNEY, accountId: 'acct-end-1' });
     expect(await h.store.read(jti)).toBeUndefined();
     expect(await h.store.advance(jti, 2)).toBe(false);
-    expect(await h.store.recordHold(jti, 'hold-2', ['A02'])).toBeNull();
+    expect(await h.store.claimSeatBehavior(jti)).toBeNull();
     expect(await h.store.markStarted(jti)).toBe(false);
     // 같은 입장 토큰·키 없는 재요청·다시 받은 입장 토큰(더 늦은 exp) 모두 새 세션을 열지 못한다
     expect(await h.store.open(i)).toEqual({ kind: 'ENDED' });
@@ -63,13 +63,13 @@ export function sessionEndCases(make: () => Promise<EndHarness> | EndHarness): v
   test('QT11_end를 두 번 부르면 둘째는 null이다(한 번만 끝난다). 동시에 여러 번 불러도 끝내는 쪽은 하나다', async () => {
     const h = await make();
     const a = await opened(h);
-    expect(await h.store.end(a.jti)).toEqual({ eventId: EVENT, journeyId: JOURNEY });
+    expect(await h.store.end(a.jti)).toEqual({ eventId: EVENT, journeyId: JOURNEY, accountId: ACCOUNT });
     expect(await h.store.end(a.jti)).toBeNull();
     expect(await h.store.end(a.jti)).toBeNull();
 
     const b = await opened(h);
     const rs = await Promise.all(Array.from({ length: 20 }, () => h.store.end(b.jti)));
-    expect(rs.filter((r) => r !== null)).toEqual([{ eventId: EVENT, journeyId: JOURNEY }]);
+    expect(rs.filter((r) => r !== null)).toEqual([{ eventId: EVENT, journeyId: JOURNEY, accountId: ACCOUNT }]);
     expect(rs.filter((r) => r === null)).toHaveLength(19);
   });
 
@@ -86,7 +86,7 @@ export function sessionEndCases(make: () => Promise<EndHarness> | EndHarness): v
     const h = await make();
     const { jti } = await opened(h);
     expect(await h.store.setPaying(jti, true)).toBe(true);
-    expect(await h.store.end(jti)).toEqual({ eventId: EVENT, journeyId: JOURNEY });
+    expect(await h.store.end(jti)).toEqual({ eventId: EVENT, journeyId: JOURNEY, accountId: ACCOUNT });
     expect(await h.store.read(jti)).toBeUndefined();
     expect(await h.store.sweep(jti)).toEqual({ kind: 'GONE' });
     expect(await h.store.setPaying(jti, false)).toBe(false);
@@ -149,15 +149,15 @@ export function sessionEndCases(make: () => Promise<EndHarness> | EndHarness): v
     expect(await h.store.advance(b.jti, 1)).toBe(true);
   });
 
-  test('QT11_ADR0183_11_sweep: 최대 체류에 닿으면 ENDED(MAX_STAY)로 회차·여정·끝낸 시각을 주고 세션 상태를 지운다. 재사용 차단 표지는 남는다 [ASVS v5.0.0-9.2.1]', async () => {
+  test('QT11_ADR0183_11_ FR-010 HL-10 ㉒ sweep: 최대 체류에 닿으면 ENDED(MAX_STAY)로 회차·여정·계정·끝낸 시각만 주고(홀드 목록은 싣지 않는다) 세션 상태를 지운다. 재사용 차단 표지는 남는다 [ASVS v5.0.0-9.2.1]', async () => {
     const h = await make();
-    const { jti, i } = await opened(h, { eventId: 'ev-sw-1', journeyId: OTHER_JOURNEY, expiresAtMs: h.now() + shortMax() });
+    const { jti, i } = await opened(h, { eventId: 'ev-sw-1', journeyId: OTHER_JOURNEY, accountId: 'acct-sw-1', expiresAtMs: h.now() + shortMax() });
     expect(await h.store.sweep(jti)).toMatchObject({ kind: 'LIVE' });
     await passMax(h, i);
     const r = await h.store.sweep(jti);
-    expect(r).toMatchObject({ kind: 'ENDED', reason: 'MAX_STAY', eventId: 'ev-sw-1', journeyId: OTHER_JOURNEY });
+    expect(r).toMatchObject({ kind: 'ENDED', reason: 'MAX_STAY', eventId: 'ev-sw-1', journeyId: OTHER_JOURNEY, accountId: 'acct-sw-1' });
     if (r.kind !== 'ENDED') return;
-    expect(Object.keys(r).sort()).toEqual(['endedAtMs', 'eventId', 'journeyId', 'kind', 'reason']);
+    expect(Object.keys(r).sort()).toEqual(['accountId', 'endedAtMs', 'eventId', 'journeyId', 'kind', 'reason']);
     expect(r.endedAtMs).toBeGreaterThanOrEqual(i.expiresAtMs);
     expect(near(r.endedAtMs, h.now(), h.skewMs)).toBe(true);
     expect(await h.store.read(jti)).toBeUndefined();
@@ -167,23 +167,19 @@ export function sessionEndCases(make: () => Promise<EndHarness> | EndHarness): v
     expect(await h.store.open(reissued)).toEqual({ kind: 'ENDED' });
   });
 
-  test('S-T33 ⑥ HOT070_sweep: 끝낼 때 세션에 홀드가 있으면 계정과 홀드 칸을 돌려준다(세션 TTL·최대 체류, 끝낸 뒤 홀드를 풀 재료다)', async () => {
+  test('S-T33 ⑥ HOT070_ FR-010 HL-10 ㉓ sweep: 어느 까닭으로 끝내든(세션 TTL·화면을 숨긴 채 유예 지남·보이는 화면의 하트비트 끊김) 그 세션의 계정을 돌려준다. 이 계정으로 회차 슬롯의 목록에 남은 홀드를 푼다', async () => {
     const h = await make();
-    const ttl = await opened(h, { eventId: 'ev-sw-h1' });
-    expect(await h.store.recordHold(ttl.jti, 'h1', ['A01', 'A02'])).toBe(true);
+    const timing = { absentGraceMs: 800, presenceLeaseMs: 800 };
+    const ttl = await opened(h, { eventId: 'ev-sw-h1', accountId: 'acct-ttl' });
     await reachEnd(h, ttl.jti);
-    expect(await h.store.sweep(ttl.jti)).toMatchObject({ kind: 'ENDED', reason: 'MAX_STAY', accountId: ttl.i.accountId, holds: [{ holdId: 'h1', seatIds: ['A01', 'A02'] }] });
-    const max = await opened(h, { eventId: 'ev-sw-h2', expiresAtMs: h.now() + shortMax() });
-    expect(await h.store.recordHold(max.jti, 'h2', ['B01'])).toBe(true);
-    await passMax(h, max.i);
-    expect(await h.store.sweep(max.jti)).toMatchObject({ kind: 'ENDED', reason: 'MAX_STAY', accountId: max.i.accountId, holds: [{ holdId: 'h2', seatIds: ['B01'] }] });
-  });
-
-  test('S-T33 ⑥ HOT070_end: 끝낼 때 세션에 홀드가 있으면 계정과 홀드 칸을 돌려준다', async () => {
-    const h = await make();
-    const { jti, i } = await opened(h, { eventId: 'ev-end-h1' });
-    expect(await h.store.recordHold(jti, 'h1', ['A01'])).toBe(true);
-    expect(await h.store.end(jti)).toMatchObject({ accountId: i.accountId, holds: [{ holdId: 'h1', seatIds: ['A01'] }] });
+    expect(await h.store.sweep(ttl.jti)).toMatchObject({ kind: 'ENDED', reason: 'MAX_STAY', eventId: 'ev-sw-h1', accountId: 'acct-ttl' });
+    const hidden = await opened(h, { eventId: 'ev-sw-h2', accountId: 'acct-hidden' });
+    const quiet = await opened(h, { eventId: 'ev-sw-h3', accountId: 'acct-quiet' });
+    expect((await h.store.presence(hidden.jti, 'ev-sw-h2', false, timing)).kind).toBe('LIVE');
+    expect((await h.store.presence(quiet.jti, 'ev-sw-h3', true, timing)).kind).toBe('LIVE');
+    await h.pass(1_000);
+    expect(await h.store.sweep(hidden.jti, timing)).toMatchObject({ kind: 'ENDED', reason: 'LEFT', eventId: 'ev-sw-h2', accountId: 'acct-hidden' });
+    expect(await h.store.sweep(quiet.jti, timing)).toMatchObject({ kind: 'ENDED', reason: 'LEFT', eventId: 'ev-sw-h3', accountId: 'acct-quiet' });
   });
 
   test('QT11_POL009_sweep: 세션 TTL에 닿으면 ENDED(MAX_STAY)로 회차·여정·끝낸 시각을 주고 세션 상태를 지운다. 최대 체류 앞이라 세션 TTL 경계로 끝난다', async () => {

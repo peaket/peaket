@@ -254,7 +254,7 @@ async function world(o: WorldOptions = {}) {
   await inner.openSale({ eventId: otherEvent, seatCount: 10, keepUntilMs: NOW + 2 * DAY });
   sessions.open({ sessionId: 'ps-a', accountId: ACCOUNT_A, eventId, journeyId: JNY_A, loginSessionId: 'ls-a', key: KEY });
   sessions.open({ sessionId: 'ps-b', accountId: ACCOUNT_B, eventId, journeyId: JNY_B, loginSessionId: 'ls-b', key: KEY });
-  const uc = new HoldSeats(store, seatMap, sessions, attempts, clock, signals, undefined, undefined, undefined, o.hotPath, seatMap);
+  const uc = new HoldSeats(store, seatMap, sessions, attempts, clock, signals, undefined, o.hotPath, seatMap);
   /** A의 요청(c로 바꾼다). seatIds가 undefined면 본문은 c.body 또는 {} */
   const run = (seatIds: readonly string[] | undefined, c: Partial<HoldCommand> = {}) =>
     uc.execute({ eventId, accountId: ACCOUNT_A, purchaseSessionId: 'ps-a', idempotencyKey: randomUUID(), body: seatIds === undefined ? {} : { seatIds }, ...c });
@@ -443,7 +443,7 @@ describe('HoldSeats.execute: 차례', () => {
     ]);
   });
 
-  test('FR010_ 저장소 입력: 좌석을 좌석 ID 오름차순으로 정렬하고, holdId는 주입 시계의 UUIDv7, 지문은 정렬한 좌석 ID의 SHA-256, 한도는 회차 설정, keepUntil은 판매 종료 + 1일로 한 번만 부른다', async () => {
+  test('FR010_ 저장소 입력: 좌석을 좌석 ID 오름차순으로 정렬하고, holdId는 주입 시계의 UUIDv7, 지문은 정렬한 좌석 ID의 SHA-256, 한도는 회차 설정, keepUntil은 판매 종료 + 1일(최대 체류를 모르는 세션 대역이면 목록 수명도 같다)로 한 번만 부른다', async () => {
     const w = await world({ limit: 3 });
     const key = randomUUID();
     await w.run(['B02', 'A03', 'A01'], { idempotencyKey: key });
@@ -459,6 +459,7 @@ describe('HoldSeats.execute: 차례', () => {
       seats: [ref('A01'), ref('A03'), ref('B02')],
       limit: 3,
       keepUntilMs: w.saleEndsAtMs + KEEP_AFTER_SALE_END_MS,
+      sessionKeepUntilMs: w.saleEndsAtMs + KEEP_AFTER_SALE_END_MS,
     });
     expect(KEEP_AFTER_SALE_END_MS).toBe(DAY);
     expect(i.holdId).toMatch(UUID_V7);
@@ -482,11 +483,11 @@ describe('HoldSeats.execute: 차례', () => {
 
   test('FR010_ 201 본문은 저장소가 준 holdId·토큰·만료 시각을 쓴다(멱등 재생이면 처음 홀드의 값)', async () => {
     const stored = { holdId: '0190f3a1-7c2e-7a00-8000-00000000f001', fencingToken: 1_793_761_200_000_123, heldAtMs: NOW - 5_000, expiresAtMs: NOW - 5_000 + HOLD_TTL_MS };
-    for (const kind of ['OK', 'IDEM_REPLAY'] as const) {
-      const w = await world({ hold: returns({ kind, ...stored }) });
+    for (const r of [{ kind: 'OK', ...stored, firstInSession: false }, { kind: 'IDEM_REPLAY', ...stored }] as const) {
+      const w = await world({ hold: returns(r) });
       expect(await w.run(['A02', 'A01'])).toEqual({ holdId: stored.holdId, seatIds: ['A01', 'A02'], expiresAt: new Date(stored.expiresAtMs).toISOString(), extendable: true, fencingToken: stored.fencingToken });
-      // 시도 기록의 잡은 시각은 앱 시계가 아니라 저장소(Lua)가 준 heldAt이다. 재생은 남기지 않는다
-      expect({ kind, recs: w.attempts.records.map((a) => [a.result, a.heldAtMs, a.occurredAtMs]) }).toEqual({ kind, recs: kind === 'OK' ? [['HELD', stored.heldAtMs, NOW]] : [] });
+      // 시도 기록의 잡은 시각은 앱 시계가 아니라 저장소(Lua)가 준 heldAt이고, 첫 홀드인지도 저장소의 답이다. 재생은 남기지 않는다
+      expect({ kind: r.kind, recs: w.attempts.records.map((a) => [a.result, a.heldAtMs, a.firstHeldInSession, a.occurredAtMs]) }).toEqual({ kind: r.kind, recs: r.kind === 'OK' ? [['HELD', stored.heldAtMs, false, NOW]] : [] });
     }
   });
 
@@ -502,7 +503,7 @@ describe('HoldSeats.execute: 차례', () => {
     expect(w.ev().quota.get(ACCOUNT_A)).toBe(2);
   });
 
-  test('FR010_FR072_ 결과 대응: NOT_READY 503·IDEM_REUSED 422·PAUSED 423·CONFLICT 409·REHOLD_WAIT 409(좌석·다시 잡을 시각)·QUOTA_EXCEEDED 422, 시도 기록의 결과는 ERROR·ERROR·ERROR·CONFLICT·RECENTLY_RELEASED·LIMIT', async () => {
+  test('FR010_FR072_ HL-09 ⑫ 결과 대응: NOT_READY 503·IDEM_REUSED 422·PAUSED 423·CONFLICT 409·REHOLD_WAIT 409(좌석·다시 잡을 시각)·QUOTA_EXCEEDED 422·SESSION_ENDED 401, 시도 기록의 결과는 ERROR·ERROR·ERROR·CONFLICT·RECENTLY_RELEASED·LIMIT·ERROR', async () => {
     const cases: [HoldResult, HoldErrorCode, HoldErrorDetails, string][] = [
       [{ kind: 'NOT_READY' }, 'NOT_READY', {}, 'ERROR'],
       [{ kind: 'IDEM_REUSED' }, 'IDEM_REUSED', {}, 'ERROR'],
@@ -510,6 +511,7 @@ describe('HoldSeats.execute: 차례', () => {
       [{ kind: 'CONFLICT', seatId: 'A01' }, 'CONFLICT', {}, 'CONFLICT'],
       [{ kind: 'REHOLD_WAIT', seatIds: ['A01', 'A02'], availableAtMs: NOW + 30_000 }, 'REHOLD_WAIT', { recentlyReleasedSeats: ['A01', 'A02'], reholdAvailableAtMs: NOW + 30_000 }, 'RECENTLY_RELEASED'],
       [{ kind: 'QUOTA_EXCEEDED' }, 'QUOTA_EXCEEDED', {}, 'LIMIT'],
+      [{ kind: 'SESSION_ENDED' }, 'SESSION_NOT_FOUND', {}, 'ERROR'],
     ];
     for (const [result, code, details, recorded] of cases) {
       const w = await world({ hold: returns(result) });
@@ -576,7 +578,7 @@ describe('HoldSeats.execute: 차례', () => {
 });
 
 describe('HoldSeats.execute: 홀드 시도 기록(S-T35, ADR-0171)', () => {
-  test('FR072_ST35_① 잡은 시도는 HELD·보낸 차례의 시도 좌석·Lua가 준 잡은 시각(Stream HELD occurredAtMs와 같다)·여정 ID·결과 시각·걸린 시간을 남긴다', async () => {
+  test('FR072_ST35_① 잡은 시도는 HELD·보낸 차례의 시도 좌석·Lua가 준 잡은 시각(Stream HELD occurredAtMs와 같다)·이 세션의 첫 홀드인지·여정 ID·결과 시각·걸린 시간을 남긴다', async () => {
     // 저장소가 7ms 걸린 것으로 만든다(시계를 밀고 메모리 저장소를 부른다)
     const w = await world({
       hold: async (i, { inner, clock }) => {
@@ -597,6 +599,7 @@ describe('HoldSeats.execute: 홀드 시도 기록(S-T35, ADR-0171)', () => {
         sectionId: 'SEC-A',
         result: 'HELD',
         heldAtMs: NOW + 7,
+        firstHeldInSession: true,
         occurredAtMs: NOW + 7,
         latencyMs: 7,
       },
@@ -856,11 +859,11 @@ describe('HoldSeats.execute: 메모리 부족과 좌석 Lua 지표(seat_lua_erro
     expect(u.signals.calls).toEqual([]);
   });
 
-  test('ST26_③ 홀드 Lua가 NOT_READY면 503이고 지표 {hold, NOT_READY}를 한 번 올린다. 업무 거절(경합·한도·정지·멱등 키 재사용)과 성공은 올리지 않는다 [ASVS v5.0.0-16.3.4]', async () => {
+  test('ST26_③ 홀드 Lua가 NOT_READY면 503이고 지표 {hold, NOT_READY}를 한 번 올린다. 업무 거절(경합·한도·정지·멱등 키 재사용·끝난 세션)과 성공은 올리지 않는다 [ASVS v5.0.0-16.3.4]', async () => {
     const w = await world({ hold: returns({ kind: 'NOT_READY' }) });
     await rejects(w.run(['A01']), 'NOT_READY');
     expect(w.signals.calls).toEqual([['hold', 'NOT_READY']]);
-    const others: HoldResult[] = [{ kind: 'CONFLICT', seatId: 'A01' }, { kind: 'QUOTA_EXCEEDED' }, { kind: 'PAUSED' }, { kind: 'IDEM_REUSED' }];
+    const others: HoldResult[] = [{ kind: 'CONFLICT', seatId: 'A01' }, { kind: 'QUOTA_EXCEEDED' }, { kind: 'PAUSED' }, { kind: 'IDEM_REUSED' }, { kind: 'SESSION_ENDED' }];
     for (const r of others) {
       const b = await world({ hold: returns(r) });
       await b.run(['A01']).catch(() => undefined);

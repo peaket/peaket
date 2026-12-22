@@ -8,10 +8,8 @@
 //
 // 시험이 정한 연결 자리:
 // - AppModule.register의 새 선택지 `funnel`(최상위 키): FunnelStageSignals 하나를 받아 홀드(inventory)와 결제 접수(booking)가 센다.
-// - '첫 홀드' 표시: 계획 §3.2는 세션 저장소 포트에 원자적 표시 포트를 더한다고 적고 예로 markFirstHold(eventId, sessionKey): Promise<boolean>을 든다.
-//   지금 포트의 recordHold도 첫 홀드 표시 fh를 처음 한 번만 쓰고 그 결과(첫 홀드인가)를 돌려준다. 표시 쓰기 실패 사례의 짝 가짜는
-//   실제 메모리 구현(MemoryPurchaseSessionStore)을 감싸 두 표시 쓰기 길(recordHold, markFirstHold)만 좌석 Redis 장애(SeatStoreUnavailable)로 던진다.
-//   어느 길로 구현하든 '표시 쓰기가 실패하면 세지 않는다'를 본다. markFirstHold의 이름·인자는 계획의 예를 따른다.
+// - '첫 홀드' 표시: 홀드 Lua가 좌석과 함께 그 세션의 목록에 쓰고 '처음인가'를 돌려준다(ADR-0512, docs/features/seat-hold.md §3 '첫 홀드 표시').
+//   따로 쓰는 표시가 없으므로 '표시 쓰기만 실패'는 생기지 않는다. 남는 덜 셈은 응답을 잃은 첫 홀드다(표시는 써졌는데 앱은 결과를 모른다).
 // - 조립: src/start.ts가 `const <이름> = new FunnelStageSignals({ stages: ['first_hold', 'payment_accepted'] ...`를 만들고
 //   `<이름>.register(service.metrics.registry)`로 붙이며 AppModule.register에 `funnel` 키로 넘긴다(queue-svc reassess-grpc.test.ts의 소스 경계 검사 꼴).
 import 'reflect-metadata';
@@ -27,7 +25,6 @@ import {
   MemoryPurchaseSessionStore,
   MemorySeatMap,
   MemorySeatStore,
-  type PurchaseSessionStore,
   RecordingHoldAttempts,
   RecordingSessionStartedLog,
   SeatStoreUnavailable,
@@ -72,40 +69,6 @@ async function funnelSamples(svc: Service): Promise<Sample[]> {
   return out.sort((a, b) => JSON.stringify(a.labels).localeCompare(JSON.stringify(b.labels)));
 }
 
-/**
- * 구매 세션 저장소 포트의 짝 가짜: 실제 메모리 구현을 그대로 부르고, '첫 홀드' 표시를 쓰는 길(recordHold의 fh, 계획 §3.2의 markFirstHold)만
- * 좌석 Redis 일시 장애로 던진다(Redis 구현이 내는 오류와 같은 SeatStoreUnavailable)
- */
-class FirstHoldMarkFailingStore implements PurchaseSessionStore {
-  /** 참이면 표시 쓰기 길이 던지고, 거짓이면 실제 메모리 구현으로 넘긴다 */
-  failing = true;
-  constructor(private readonly inner: MemoryPurchaseSessionStore & FirstHoldMark) {}
-  open: PurchaseSessionStore['open'] = (i) => this.inner.open(i);
-  read: PurchaseSessionStore['read'] = (jti) => this.inner.read(jti);
-  advance: PurchaseSessionStore['advance'] = (jti, seq) => this.inner.advance(jti, seq);
-  markStarted: PurchaseSessionStore['markStarted'] = (jti) => this.inner.markStarted(jti);
-  claimSeatBehavior: PurchaseSessionStore['claimSeatBehavior'] = (jti, o) => this.inner.claimSeatBehavior(jti, o);
-  end: PurchaseSessionStore['end'] = (jti, o) => this.inner.end(jti, o);
-  sweep: PurchaseSessionStore['sweep'] = (jti, o) => this.inner.sweep(jti, o);
-  presence: PurchaseSessionStore['presence'] = (jti, eventId, visible, o) => this.inner.presence(jti, eventId, visible, o);
-  setPaying: PurchaseSessionStore['setPaying'] = (jti, paying, o) => this.inner.setPaying(jti, paying, o);
-  recordHold: PurchaseSessionStore['recordHold'] = async (jti, holdId, seatIds, o, idleUntilMs) => {
-    if (this.failing) throw new SeatStoreUnavailable(new Error(`down s:session:{${jti}}`), 'unavailable');
-    return this.inner.recordHold(jti, holdId, seatIds, o, idleUntilMs);
-  };
-  extendSession: PurchaseSessionStore['extendSession'] = (jti, kind, o) => this.inner.extendSession(jti, kind, o);
-  async markFirstHold(eventId: string, sessionKey: string): Promise<boolean> {
-    if (this.failing) throw new SeatStoreUnavailable(new Error(`down s:session:{${sessionKey}}`), 'unavailable');
-    if (!this.inner.markFirstHold) throw new Error('메모리 구매 세션 저장소에 markFirstHold가 없다');
-    return this.inner.markFirstHold(eventId, sessionKey);
-  }
-}
-
-/** 계획 §3.2의 '첫 홀드' 표시 포트(예 이름). 지금 메모리 구현에 없을 수 있어 선택 메서드로 둔다 */
-interface FirstHoldMark {
-  markFirstHold?(eventId: string, sessionKey: string): Promise<boolean>;
-}
-
 interface Fan {
   accountId: string;
   login: string;
@@ -117,16 +80,22 @@ interface Fan {
 
 /**
  * 홀드 무대: 메모리 좌석 저장소·좌석맵 판·실제 구매 세션 저장소(StoredPurchaseSessions + MemoryPurchaseSessionStore)로 AppModule을 띄운다.
- * funnel에 FunnelStageSignals를 넘기고 서비스 레지스트리에 붙인다. failFirstHoldMark면 세션 저장소를 표시 쓰기 실패 짝 가짜로 감싼다
+ * funnel에 FunnelStageSignals를 넘기고 서비스 레지스트리에 붙인다. loseFirstResponse면 첫 홀드는 저장소가 다 쓴 뒤 응답을 잃는다(앱은 좌석 Redis 일시 장애를 본다)
  */
-async function holdWorld(o: { failFirstHoldMark?: boolean } = {}) {
+async function holdWorld(o: { loseFirstResponse?: boolean } = {}) {
   const hNow = Date.parse('2026-12-08T03:00:00.000Z');
   const clock = fakeClock({ now: hNow, monotonic: 50 });
   const inner = new MemorySeatStore(clock);
+  if (o.loseFirstResponse) {
+    const hold = inner.hold.bind(inner);
+    inner.hold = async (i, opt) => {
+      await hold(i, opt);
+      inner.hold = hold;
+      throw new SeatStoreUnavailable(new Error('응답을 잃었다'));
+    };
+  }
   const seatMap = new MemorySeatMap();
-  const mem = new MemoryPurchaseSessionStore(clock);
-  const marks = o.failFirstHoldMark ? new FirstHoldMarkFailingStore(mem) : undefined;
-  const store: PurchaseSessionStore = marks ?? mem;
+  const store = new MemoryPurchaseSessionStore(clock);
   const admissionKey = newKey('k1');
   const serverPriv = (() => {
     const { privateKey } = generateKeyPairSync('ec', { namedCurve: 'prime256v1' });
@@ -180,8 +149,8 @@ async function holdWorld(o: { failFirstHoldMark?: boolean } = {}) {
   };
 
   let seq = 0;
-  /** 서명한 좌석 홀드 POST /v1/events/{eventId}/holds */
-  const hold = (f: Fan, seatIds: string[]) => {
+  /** 서명한 좌석 홀드 POST /v1/events/{eventId}/holds. key를 주면 그 멱등 키로 보낸다 */
+  const hold = (f: Fan, seatIds: string[], key: string = randomUUID()) => {
     const url = `/v1/events/${eventId}/holds`;
     const payload = JSON.stringify({ seatIds });
     const n = ++seq;
@@ -191,7 +160,7 @@ async function holdWorld(o: { failFirstHoldMark?: boolean } = {}) {
       headers: {
         ...identity(f),
         'content-type': 'application/json',
-        'idempotency-key': randomUUID(),
+        'idempotency-key': key,
         'x-admission-token': f.token,
         'x-purchase-seq': String(n),
         'x-purchase-mac': purchaseMac(f.macKey, purchaseMacInput('POST', url, n, Buffer.from(payload, 'utf8'))),
@@ -199,7 +168,7 @@ async function holdWorld(o: { failFirstHoldMark?: boolean } = {}) {
       payload,
     });
   };
-  return { svc, eventId, fan, hold, marks, samples: () => funnelSamples(svc) };
+  return { svc, eventId, fan, hold, samples: () => funnelSamples(svc) };
 }
 
 /**
@@ -297,15 +266,17 @@ describe('OPS-140-S4-S2 first_hold: 구매 세션의 첫 HELD', () => {
     expect(await w.samples()).toEqual([{ labels: { event_id: w.eventId, stage: 'first_hold' }, value: 3 }]);
   });
 
-  test("OPS-140-S4-S2 ⑤ '첫 홀드' 표시 쓰기가 실패(좌석 Redis 장애)하면 홀드는 201로 성공하지만 세지 않는다: funnel_stage_total 줄이 없고, 표시가 되는 다른 세션의 첫 HELD만 1이다", async () => {
-    const w = await holdWorld({ failFirstHoldMark: true });
+  test('OPS-140-S4-S2 ⑤ FR-010 HL-09 ⑬ 응답만 잃은 첫 홀드(좌석과 표시는 써졌다)는 503이고 세지 않는다: 같은 키의 재생 201도, 그 세션의 다음 새 홀드도 첫 홀드가 아니라 세지 않아 funnel_stage_total 줄이 없다. 다른 세션의 첫 HELD만 1이다', async () => {
+    const w = await holdWorld({ loseFirstResponse: true });
     const a = await w.fan(1);
-    const r = await w.hold(a, ['A01']);
-    expect(r.statusCode).toBe(201);
-    expect((JSON.parse(r.payload) as { seatIds: string[] }).seatIds).toEqual(['A01']);
+    const key = randomUUID();
+    expect((await w.hold(a, ['A01'], key)).statusCode).toBe(503);
+    const again = await w.hold(a, ['A01'], key);
+    expect(again.statusCode).toBe(201);
+    expect((JSON.parse(again.payload) as { seatIds: string[] }).seatIds).toEqual(['A01']);
+    expect((await w.hold(a, ['A02'])).statusCode).toBe(201);
     expect(await w.samples()).toEqual([]);
-    // 짝 대조: 표시 쓰기가 다시 되면 다른 구매 세션의 첫 HELD는 센다(실패한 세션 몫은 더해지지 않아 1이다)
-    w.marks!.failing = false;
+    // 짝 대조: 응답을 받은 다른 구매 세션의 첫 HELD는 센다
     const b = await w.fan(2);
     expect((await w.hold(b, ['A05'])).statusCode).toBe(201);
     expect(await w.samples()).toEqual([{ labels: { event_id: w.eventId, stage: 'first_hold' }, value: 1 }]);

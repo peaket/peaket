@@ -69,7 +69,7 @@ async function autoWorld(o: { rCount?: number; sCount?: number } = {}) {
   await store.openSale({ eventId, seatCount, keepUntilMs: NOW + 2 * DAY });
   const sessions = new MemoryPurchaseSessions();
   const attempts = new RecordingHoldAttempts();
-  const uc = new HoldSeats(store, map, sessions, attempts, clock, noSeatSignals, undefined, undefined, undefined, undefined, map);
+  const uc = new HoldSeats(store, map, sessions, attempts, clock, noSeatSignals, undefined, undefined, map);
   const open = (i: number) => sessions.open({ sessionId: `ps-${eventId}-${i}`, accountId: `acct-${eventId}-${i}`, eventId, journeyId: `jny-${eventId}-${i}`, loginSessionId: `ls-${eventId}-${i}`, key: Buffer.alloc(32) });
   const command = (i: number, auto: AutoCondition = { firstTierId: 'R', count: 2, wheelchair: false, allowSplit: false }) => ({
     eventId,

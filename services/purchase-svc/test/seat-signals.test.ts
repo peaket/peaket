@@ -48,7 +48,7 @@ describe('seatLuaErrorOf(저장소 오류 → 지표·로그 갈래)', () => {
     expect(seatLuaErrorOf(new SeatStoreUnavailable(new Error('down'), 'unavailable'))).toBeUndefined();
   });
 
-  test('ST4_ PEAKET_CORRUPT_KEY는 CORRUPT_KEY와 그 뒤 첫 키 이름의 종류이고, 계정 ID·회차 ID·오류 글은 결과에 없다 [ASVS v5.0.0-16.2.5] [ASVS v5.0.0-16.5.3]', () => {
+  test('ST4_ FR-010 HL-08 ⑪ PEAKET_CORRUPT_KEY는 CORRUPT_KEY와 그 뒤 첫 키 이름의 종류(홀드 좌석 목록은 holds)이고, 계정 ID·구매 세션 ID·회차 ID·오류 글은 결과에 없다 [ASVS v5.0.0-16.2.5] [ASVS v5.0.0-16.5.3]', () => {
     const cases: [string, SeatKeyKind][] = [
       [seatKeys.quota(E, ACC), 'quota'],
       [seatKeys.hold(E, 12), 'hold'],
@@ -61,6 +61,8 @@ describe('seatLuaErrorOf(저장소 오류 → 지표·로그 갈래)', () => {
       [seatKeys.ctl(E), 'ctl'],
       [seatKeys.rel(E, ACC), 'rel'],
       [seatKeys.idem(E, ACC, '9a1f0c3e-4b2d-4c8e-9f00-000000000001'), 'idem'],
+      // 구매 세션의 홀드 좌석 목록(ADR-0512). 키 이름의 구매 세션 ID도 결과에 없어야 한다
+      [`s:{event:${E}}:holds:${ACC}`, 'holds'],
       [seatKeys.sweep(E), 'sweep'],
       [seatKeys.ctlEvents(), 'ctl:events'],
       [`s:{event:${E}}:zzz`, 'unknown'],
@@ -305,11 +307,11 @@ describe('HoldSeats.execute: 미룸 지표(seat_hold_deferred_total, PRF-143)', 
     expect(r.signals.deferred).toEqual(['store_unavailable']);
   });
 
-  test('ST26_ 미루지 않은 결과(성공·경합·한도·정지·멱등 키 재사용·판매 종료 410·스크립트 오류)는 holdDeferred를 부르지 않는다', async () => {
+  test('ST26_ 미루지 않은 결과(성공·경합·한도·정지·멱등 키 재사용·세션 끝 401·판매 종료 410·스크립트 오류)는 holdDeferred를 부르지 않는다', async () => {
     const ok = await deferWorld();
     await ok.run(['A01']);
     expect(ok.signals.deferred).toEqual([]);
-    const results: HoldResult[] = [{ kind: 'CONFLICT', seatId: 'A01' }, { kind: 'QUOTA_EXCEEDED' }, { kind: 'PAUSED' }, { kind: 'IDEM_REUSED' }];
+    const results: HoldResult[] = [{ kind: 'CONFLICT', seatId: 'A01' }, { kind: 'QUOTA_EXCEEDED' }, { kind: 'PAUSED' }, { kind: 'IDEM_REUSED' }, { kind: 'SESSION_ENDED' }];
     for (const r of results) {
       const w = await deferWorld({ hold: async () => r });
       await w.run(['A01']).catch(() => undefined);

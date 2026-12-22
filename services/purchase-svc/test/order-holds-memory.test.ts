@@ -1,12 +1,11 @@
 // 주문 생성의 홀드 확인 시험 대역(inventory MemoryOrderHolds, BUILD_ORDER PRF-161). 운영 RedisOrderHolds·ORDER_HOLD_LUA와 같은 계약인지
-// 메모리 좌석 저장소(실제 홀드 쓰기)·메모리 구매 세션 저장소(실제 홀드 기록)로 본다. 실제 Valkey로 도는 것은 test-int/order-holds.int.test.ts다.
-// 시각은 주입 가짜 시계다(Redis TIME 대신).
+// 메모리 좌석 저장소로 본다. 구매 세션의 홀드 좌석 목록은 좌석 저장소의 홀드가 좌석과 함께 쓴 것(MemorySeatEvent.sessionHolds, ADR-0512)이고, 망가지거나 조작된 목록만 시험이 직접 채운다.
+// 실제 Valkey로 도는 것은 test-int/order-holds.int.test.ts다. 시각은 주입 가짜 시계다(Redis TIME 대신).
 import { fakeClock, uuidv7 } from '@peaket/platform';
 import { beforeEach, describe, expect, test } from 'vitest';
 import {
   HOLD_TTL_MS,
   MemoryOrderHolds,
-  MemoryPurchaseSessionStore,
   MemorySeatMap,
   MemorySeatStore,
   type OrderHoldCheck,
@@ -14,7 +13,7 @@ import {
   seatKeys,
 } from '../src/modules/inventory/index.js';
 import { ACCOUNT_A, ACCOUNT_B, DAY, held, holdInput, idx, newEvent, SEAT_COUNT, SEAT_DEFS } from './hold-cases.js';
-import { newJti, openInput } from './purchase-session-cases.js';
+import { newJti } from './purchase-session-cases.js';
 
 const NOW = Date.parse('2026-11-05T03:00:00.000Z');
 const NOT_FOUND: OrderHoldCheck = { status: 'NOT_FOUND' };
@@ -22,7 +21,6 @@ const STORE_UNAVAILABLE: OrderHoldCheck = { status: 'STORE_UNAVAILABLE' };
 
 let clock = fakeClock({ now: NOW });
 let seats: MemorySeatStore;
-let sessions: MemoryPurchaseSessionStore;
 let seatMap: MemorySeatMap;
 let down = false;
 let holds: MemoryOrderHolds;
@@ -30,13 +28,12 @@ let holds: MemoryOrderHolds;
 beforeEach(() => {
   clock = fakeClock({ now: NOW });
   seats = new MemorySeatStore(clock);
-  sessions = new MemoryPurchaseSessionStore(clock);
   seatMap = new MemorySeatMap();
   down = false;
-  holds = new MemoryOrderHolds({ seats, sessions, seatMap, clock, unavailable: () => down });
+  holds = new MemoryOrderHolds({ seats, seatMap, clock, unavailable: () => down });
 });
 
-/** 회차를 열고, 계정이 연 구매 세션으로 좌석을 실제 홀드 쓰기로 잡아 그 세션의 홀드 목록에 적는다(HoldSeats와 같은 차례: 정렬한 좌석 ID) */
+/** 회차를 열고, 구매 세션 하나로 좌석을 실제 홀드 쓰기로 잡는다. 그 세션의 목록은 같은 홀드가 쓴다 */
 async function heldWorld(o: { seatIds?: string[]; accountId?: string } = {}) {
   const eventId = newEvent();
   const accountId = o.accountId ?? ACCOUNT_A;
@@ -45,10 +42,8 @@ async function heldWorld(o: { seatIds?: string[]; accountId?: string } = {}) {
   const keepUntilMs = NOW + 2 * DAY;
   await seats.openSale({ eventId, seatCount: SEAT_COUNT, keepUntilMs });
   const jti = newJti();
-  expect((await sessions.open(openInput(clock, jti, { accountId, eventId }))).kind).toBe('CREATED');
   const holdId = uuidv7(clock);
   const h = held(await seats.hold(holdInput(eventId, seatIds, { accountId, purchaseSessionId: jti, holdId, keepUntilMs })));
-  expect(await sessions.recordHold(jti, holdId, seatIds)).not.toBeNull();
   return { eventId, accountId, jti, holdId, seatIds, heldAtMs: h.heldAtMs };
 }
 type World = Awaited<ReturnType<typeof heldWorld>>;
@@ -59,9 +54,11 @@ const seatOf = (seatId: string) => {
   return { seatId, tierId: d.tierId, sectionId: d.sectionId };
 };
 const holdHash = (w: World, seatId: string) => seats.db.peek(w.eventId)!.holds.get(idx(seatId))!;
+/** 그 회차의 구매 세션별 홀드 좌석 목록 */
+const listsOf = (w: World) => seats.db.peek(w.eventId)!.sessionHolds;
 
 describe('MemoryOrderHolds.check: 맞는 홀드', () => {
-  test('ST28_목록에 있고 홀드 Hash의 holdId·owner·psid가 같고 만료 전이면 OK: heldAtMs는 잡은 시각, 좌석은 목록 차례(좌석 ID 오름차순)에 등급·구역을 붙인다', async () => {
+  test('ST28_ FR-010 HL-01 ⑪ 홀드가 함께 쓴 목록에 있고 홀드 Hash의 holdId·owner·psid가 같고 만료 전이면 OK: heldAtMs는 잡은 시각, 좌석은 목록 차례(좌석 ID 오름차순)에 등급·구역을 붙인다', async () => {
     const w = await heldWorld({ seatIds: ['B01', 'A01', 'A02'] });
     expect(await holds.check(query(w))).toEqual({ status: 'OK', heldAtMs: w.heldAtMs, seats: ['A01', 'A02', 'B01'].map(seatOf), limit: 4, kind: 'FAN' });
     expect(w.heldAtMs).toBe(NOW);
@@ -76,10 +73,12 @@ describe('MemoryOrderHolds.check: 맞는 홀드', () => {
 
   test('읽기만 한다: 확인 전후로 홀드 Hash·구매 세션의 홀드 목록이 같다 [ASVS v5.0.0-2.3.3]', async () => {
     const w = await heldWorld();
-    const before = JSON.stringify({ a: holdHash(w, 'A01'), b: holdHash(w, 'B01'), list: [...sessions.holdsOf(w.jti)!] });
+    const shape = () => ({ a: { ...holdHash(w, 'A01') }, b: { ...holdHash(w, 'B01') }, list: structuredClone(listsOf(w).get(w.jti)) });
+    const before = shape();
+    expect(before.list).toEqual({ holds: new Map([[w.holdId, ['A01', 'B01']]]), first: true, ended: false });
     await holds.check(query(w));
     await holds.check(query(w, { accountId: ACCOUNT_B }));
-    expect(JSON.stringify({ a: holdHash(w, 'A01'), b: holdHash(w, 'B01'), list: [...sessions.holdsOf(w.jti)!] })).toBe(before);
+    expect(shape()).toEqual(before);
   });
 });
 
@@ -89,10 +88,13 @@ describe('MemoryOrderHolds.check: NOT_FOUND(가리지 않는다)', () => {
     expect(await holds.check(query(w, { accountId: ACCOUNT_B }))).toEqual(NOT_FOUND);
     expect(await holds.check(query(w, { holdId: uuidv7(clock) }))).toEqual(NOT_FOUND);
     const other = newJti();
-    await sessions.open(openInput(clock, other, { accountId: w.accountId, eventId: w.eventId }));
-    await sessions.recordHold(other, w.holdId, w.seatIds);
-    // 다른 세션의 목록에 같은 holdId를 적어도 홀드 Hash의 psid가 달라 NOT_FOUND다
     expect(await holds.check(query(w, { purchaseSessionId: other }))).toEqual(NOT_FOUND);
+    // 다른 세션의 목록에 같은 holdId가 적혀 있어도(조작) 홀드 Hash의 psid가 달라 NOT_FOUND다
+    listsOf(w).set(other, { holds: new Map([[w.holdId, [...w.seatIds]]]), first: true, ended: false });
+    expect(await holds.check(query(w, { purchaseSessionId: other }))).toEqual(NOT_FOUND);
+    // 내 목록에 없으면 홀드 Hash가 내 것이어도 NOT_FOUND다. 같은 holdId가 다른 세션의 목록에 있어도 거기서 찾지 않는다
+    listsOf(w).get(w.jti)!.holds.delete(w.holdId);
+    expect(await holds.check(query(w))).toEqual(NOT_FOUND);
     const otherEvent = newEvent();
     seatMap.put({ eventId: otherEvent, layoutVersion: 'v1', seatCount: SEAT_COUNT, perAccountLimit: 4, saleEndsAtMs: NOW + DAY }, SEAT_DEFS);
     await seats.openSale({ eventId: otherEvent, seatCount: SEAT_COUNT, keepUntilMs: NOW + 2 * DAY });
@@ -155,7 +157,7 @@ describe('MemoryOrderHolds.check: STORE_UNAVAILABLE와 망가진 값', () => {
     down = true;
     expect(await holds.check(query(w))).toEqual(STORE_UNAVAILABLE);
     down = false;
-    const noMap = new MemoryOrderHolds({ seats, sessions, seatMap: new MemorySeatMap(), clock });
+    const noMap = new MemoryOrderHolds({ seats, seatMap: new MemorySeatMap(), clock });
     expect(await noMap.check(query(w))).toEqual(STORE_UNAVAILABLE);
     seats.db.peek(w.eventId)!.epoch = undefined;
     expect(await holds.check(query(w))).toEqual(STORE_UNAVAILABLE);
@@ -178,17 +180,16 @@ describe('MemoryOrderHolds.check: STORE_UNAVAILABLE와 망가진 값', () => {
     expect(await holds.check(query(w, { accountId: ACCOUNT_B }))).toEqual(NOT_FOUND);
   });
 
-  test('구매 세션의 홀드 목록이 망가졌으면(빈 목록·좌석 ID 모양이 아님·같은 좌석 둘) Error다', async () => {
-    for (const list of [[], ['A15', 'a}b'], ['A15', 'A15']]) {
+  test('구매 세션의 홀드 좌석 목록이 망가졌으면(빈 목록·좌석 ID 모양이 아님·같은 좌석 둘) NOT_FOUND로 숨기지 않고 Error다', async () => {
+    for (const broken of [[], ['A15', 'a}b'], ['A15', 'A15']]) {
       const w = await heldWorld({ seatIds: ['A15'] });
-      // 시험 대역의 기록 Map을 망가뜨린다(holdsOf는 복사본이라 recordHold를 우회해 같은 jti의 목록을 바꿀 수 없다 → 질의만 바꾼 대역으로 본다)
-      const broken = new MemoryOrderHolds({
-        seats,
-        sessions: { holdsOf: () => new Map([[w.holdId, list]]) } as unknown as MemoryPurchaseSessionStore,
-        seatMap,
-        clock,
-      });
-      await expect(broken.check(query(w))).rejects.toThrow(Error);
+      listsOf(w).get(w.jti)!.holds.set(w.holdId, broken);
+      const err = await holds.check(query(w)).then(
+        (r) => r,
+        (e: unknown) => e,
+      );
+      expect(err, JSON.stringify(broken)).toBeInstanceOf(Error);
+      expect(err, JSON.stringify(broken)).not.toBeInstanceOf(TypeError);
     }
   });
 });

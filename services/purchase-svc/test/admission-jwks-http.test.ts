@@ -21,8 +21,10 @@ import {
   StoredPurchaseSessions,
 } from '../src/modules/inventory/index.js';
 import { claimsOf, ISS, newKey, signAdmission } from './admission-fixtures.js';
+import { FakeHoldLifecycle } from './fake-hold-lifecycle.js';
 import { account, DAY, newEvent, SEAT_COUNT, SEAT_DEFS } from './hold-cases.js';
 import { clientKeyOf } from './session-fixtures.js';
+import { watched } from './watched-store.js';
 
 const NOW = Date.parse('2026-11-19T03:00:00.000Z');
 const quiet = new Writable({ write: (_c, _e, cb) => cb() });
@@ -121,28 +123,11 @@ describe('Q-T69 ④ 공개키 묶음을 한 번도 받지 못했을 때', () => 
 });
 
 describe('Q-T69 ④ 홀드 다시 읽기(GET /v1/holds/{holdId})', () => {
-  /** 홀드 Lua·세션 읽기를 부른 기록(503이면 부르지 않는다) */
-  const reached: string[] = [];
+  /** 구매 세션 저장소가 불린 메서드와 홀드 수명 포트(목록 읽기·Lua)가 불린 연산. 503이면 둘 다 비어 있다 */
+  const sessionCalls: string[] = [];
+  const lifecycle = new FakeHoldLifecycle({ heldSeats: [null] });
   /** 받은 적 없는 새 읽개(대역은 늘 500)를 공개키 묶음으로 쓰는 홀드 다시 읽기 쓰임새(시작 파일과 같은 조립) */
-  const holdsWith = (loader: AdmissionJwksLoader) =>
-    new ManageHolds({
-      lifecycle: {
-        read: async () => (reached.push('lua read'), { kind: 'NOT_FOUND' }),
-        release: async () => (reached.push('lua release'), { kind: 'NOT_FOUND' }),
-        extend: async () => (reached.push('lua extend'), { kind: 'NOT_FOUND' }),
-        markOrdered: async () => (reached.push('lua mark'), { kind: 'OK', added: 0 }),
-      } as never,
-      seatMap,
-      sessions: {
-        read: async () => (reached.push('session read'), undefined),
-        heldSeats: async () => (reached.push('held seats'), null),
-        sessionHolds: async () => [],
-        forgetHold: async () => undefined,
-      } as never,
-      keys: loader,
-      issuer: ISS,
-      clock,
-    });
+  const holdsWith = (loader: AdmissionJwksLoader) => new ManageHolds({ lifecycle, seatMap, sessions: watched(mem, sessionCalls), keys: loader, issuer: ISS, clock });
 
   test('Q-T69 ④ 받은 적이 없으면 홀드 다시 읽기도 503 dependency-unavailable·Retry-After: 1이다', async () => {
     const { svc: svc2 } = await boot((async () => new Response('{}', { status: 500 })) as typeof globalThis.fetch, holdsWith);
@@ -152,6 +137,7 @@ describe('Q-T69 ④ 홀드 다시 읽기(GET /v1/holds/{holdId})', () => {
     expect(JSON.parse(r.payload).type).toBe(problem('dependency-unavailable'));
     expect(r.headers['retry-after']).toBe('1');
     expect(opened).not.toContain(w.jti);
-    expect(reached, '503인데 세션·홀드를 읽었다').toEqual([]);
+    expect(sessionCalls, '503인데 세션을 읽었다').toEqual([]);
+    expect(lifecycle.calls, '503인데 목록이나 홀드를 읽었다').toEqual([]);
   });
 });

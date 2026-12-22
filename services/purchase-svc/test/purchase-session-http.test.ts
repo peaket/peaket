@@ -61,7 +61,6 @@ const flakyStore: PurchaseSessionStore = {
   },
   markStarted: (jti) => mem.markStarted(jti),
   claimSeatBehavior: async () => null,
-  recordHold: (jti, holdId, seatIds) => mem.recordHold(jti, holdId, seatIds),
   extendSession: (jti, kind) => mem.extendSession(jti, kind),
   end: (jti) => mem.end(jti),
   sweep: (jti) => mem.sweep(jti),

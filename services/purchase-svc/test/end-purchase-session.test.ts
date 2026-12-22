@@ -1,7 +1,7 @@
-// 구매 세션 끝내기 유스케이스(EndPurchaseSession, BUILD_ORDER PRF-138, docs/features/seat-hold.md §2 '구매 세션 종료와 정리', 상태 기계 docs/planning/03 §2.2 T9·T11,
-// Q-T11(자리 즉시 비움), S-T33 ⑥(LEFT 뒤 같은 대기표 재입장), [ASVS v5.0.0-16.2.5]). 나가기(LEFT)와 결제 확정(COMPLETED)이 부르고, 정리 반복은 recordEnded로 IDLE·MAX_STAY의 사건을 더한다.
-// 차례: 세션 상태 지우기(store.end) → SESSION_ENDED 더하기(실패해도 끝난 것은 그대로, 로그 한 줄) → 지표.
-// 저장소는 메모리 구현(MemoryPurchaseSessionStore·RecordingSessionStartedLog), 시각은 주입한 가짜 시계다(고정 sleep 없음).
+// 구매 세션 끝내기 유스케이스(EndPurchaseSession, BUILD_ORDER PRF-138, docs/features/seat-hold.md §2 '구매 세션 종료와 정리'·§5 '구매 세션 끝', 상태 기계 docs/planning/03 §2.2 T9·T11,
+// Q-T11(자리 즉시 비움), S-T33 ⑥(LEFT 뒤 같은 대기표 재입장), ADR-0512 결정 4, [ASVS v5.0.0-16.2.5]). 나가기(LEFT)와 결제 확정(COMPLETED)이 부르고, 정리 반복은 recordEnded로 IDLE·MAX_STAY의 사건을 더한다.
+// 차례: 세션 상태 지우기(store.end) → 홀드 좌석 목록 닫기와 홀드 풀기(ManageHolds.closeSession, 실패해도 끝난 것은 그대로) → SESSION_ENDED 더하기(실패해도 끝난 것은 그대로, 로그 한 줄) → 지표.
+// 저장소는 메모리 구현(MemoryPurchaseSessionStore·RecordingSessionStartedLog), 시각은 주입한 가짜 시계다(고정 sleep 없음). 닫기는 진짜 ManageHolds를 부르고 홀드 수명 포트만 대역이다.
 import { inspect } from 'node:util';
 import { fakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
@@ -9,7 +9,10 @@ import {
   EndPurchaseSession,
   type EndPurchaseSessionDeps,
   EndSessionError,
+  type HoldReleaseReason,
+  ManageHolds,
   MemoryPurchaseSessionStore,
+  MemorySeatMap,
   type PurchaseSessionStore,
   RecordingSessionStartedLog,
   type SeatSignals,
@@ -17,7 +20,11 @@ import {
   SESSION_IDLE_MS,
   type SessionEndReason,
 } from '../src/modules/inventory/index.js';
-import { newJti, openInput } from './purchase-session-cases.js';
+import { ISS } from './admission-fixtures.js';
+import { FakeHoldLifecycle, type LifecycleAnswers } from './fake-hold-lifecycle.js';
+import { DAY, ref, SEAT_COUNT, SEAT_DEFS } from './hold-cases.js';
+import { logSink } from './log-sink.js';
+import { ACCOUNT, newJti, openInput } from './purchase-session-cases.js';
 
 const NOW = Date.parse('2026-11-04T03:00:00.000Z');
 const EVENT_A = 'ev-end-a';
@@ -387,5 +394,119 @@ describe('EndPurchaseSession 주문 만료 고리 onEnded(BUILD_ORDER PRF-172, A
     expect(seen).toHaveLength(1);
     expect(w.log.endedEntries).toHaveLength(1);
     expect(w.metrics).toEqual(['IDLE']);
+  });
+});
+
+describe('EndPurchaseSession 홀드 좌석 목록 닫기(ADR-0512 결정 4, docs/features/seat-hold.md §2 끝내는 연산·§5 구매 세션 끝)', () => {
+  /** 세션이 끝날 때 회차 슬롯의 목록에 남아 있던 홀드 */
+  const HELD = [{ holdId: 'h1', seatIds: ['A01', 'A02'] }];
+
+  /**
+   * 진짜 ManageHolds까지 이은 조립. 바깥에 쓰는 일(세션 상태 지우기·목록 닫기·홀드 풀기·사건 더하기)과 고리를 부른 차례를 timeline에 적는다.
+   * 이 차례는 정본이 정한 것이라 단언한다: 세션 상태를 먼저 지우고, 좌석을 돌려준 뒤에 입장 자리를 비우는 사건을 낸다
+   */
+  async function closing(answers: Partial<LifecycleAnswers>) {
+    const timeline: string[] = [];
+    const clock = fakeClock({ now: NOW });
+    const inner = new MemoryPurchaseSessionStore(clock);
+    const log = new RecordingSessionStartedLog();
+    const seatMap = new MemorySeatMap();
+    seatMap.put({ eventId: EVENT_A, layoutVersion: 'v1', seatCount: SEAT_COUNT, perAccountLimit: 4, saleEndsAtMs: NOW + DAY }, SEAT_DEFS);
+    const lifecycle = new FakeHoldLifecycle(answers, (op) => void timeline.push(op));
+    const counted: [HoldReleaseReason, number][] = [];
+    const metrics: SessionEndReason[] = [];
+    const logged = logSink(clock);
+    const releaseHolds = new ManageHolds({ lifecycle, seatMap, sessions: inner, keys: new Map(), issuer: ISS, clock, signals: { holdReleased: (reason, seats) => void counted.push([reason, seats]) }, logger: logged.logger });
+    const uc = new EndPurchaseSession({
+      store: {
+        end: (jti, opt) => {
+          timeline.push('end');
+          return inner.end(jti, opt);
+        },
+        read: (jti) => inner.read(jti),
+      },
+      ended: {
+        appendEnded: (e, opt) => {
+          timeline.push('appendEnded');
+          return log.appendEnded(e, opt);
+        },
+      },
+      clock,
+      signals: { sessionEnded: (reason) => void metrics.push(reason) },
+      logger: logged.logger,
+      onEnded: () => void timeline.push('onEnded'),
+      releaseHolds,
+    });
+    const jti = newJti();
+    expect((await inner.open(openInput(clock, jti, { eventId: EVENT_A }))).kind).toBe('CREATED');
+    return { uc, jti, inner, log, lifecycle, timeline, counted, metrics, logged };
+  }
+
+  test('S-T33 ⑥ FR-010 HL-10 ⑫ LEFT로 끝내면 세션 상태를 지우고 → 그 회차의 목록을 닫고 → 돌려받은 홀드를 세션의 계정으로 풀고 → SESSION_ENDED를 더한다', async () => {
+    const w = await closing({ closeSession: [HELD], release: [{ kind: 'OK', released: 2 }] });
+    expect(await w.uc.execute({ sessionId: w.jti, reason: 'LEFT' })).toBe(true);
+    expect(w.timeline).toEqual(['end', 'closeSession', 'release', 'appendEnded', 'onEnded']);
+    expect(w.lifecycle.args('closeSession')[0]!.slice(0, 2)).toEqual([EVENT_A, w.jti]);
+    expect(w.lifecycle.targets('release')).toEqual([{ eventId: EVENT_A, holdId: 'h1', accountId: ACCOUNT, purchaseSessionId: w.jti, seats: [ref('A01'), ref('A02')] }]);
+    expect(w.counted).toEqual([['left', 2]]);
+    expect(w.log.endedEntries).toEqual([{ eventId: EVENT_A, purchaseSessionId: w.jti, admissionJti: w.jti, reason: 'LEFT', endedAtMs: NOW }]);
+    expect(w.metrics).toEqual(['LEFT']);
+    expect(w.logged.lines()).toEqual([]);
+  });
+
+  test('FR-010 HL-03 ⑯ COMPLETED로 끝내면 목록은 닫되 돌려받은 홀드를 풀지 않는다(판매로 간 좌석이다). 닫기는 사건보다 먼저다', async () => {
+    const w = await closing({ closeSession: [HELD] });
+    expect(await w.uc.execute({ sessionId: w.jti, reason: 'COMPLETED' })).toBe(true);
+    expect(w.timeline).toEqual(['end', 'closeSession', 'appendEnded', 'onEnded']);
+    expect(w.lifecycle.args('closeSession')[0]!.slice(0, 2)).toEqual([EVENT_A, w.jti]);
+    expect(w.counted).toEqual([]);
+  });
+
+  test('FR-010 HL-10 ⑬ 잡은 홀드가 없는 세션도 끝나면 목록을 닫는다(닫은 뒤에 닿는 홀드를 막는다)', async () => {
+    const w = await closing({ closeSession: [[]] });
+    expect(await w.uc.execute({ sessionId: w.jti, reason: 'LEFT' })).toBe(true);
+    expect(w.timeline).toEqual(['end', 'closeSession', 'appendEnded', 'onEnded']);
+  });
+
+  test('FR-010 HL-10 ⑭ 끝낼 세션이 없었거나 회차가 달라 거절했으면 목록을 닫지 않는다', async () => {
+    const w = await closing({ closeSession: [HELD] });
+    expect(await w.uc.execute({ sessionId: newJti(), reason: 'LEFT' })).toBe(false);
+    await expect(w.uc.execute({ sessionId: w.jti, reason: 'LEFT', expectEventId: EVENT_B })).rejects.toBeInstanceOf(EndSessionError);
+    expect(w.lifecycle.calls).toEqual([]);
+  });
+
+  test.each([
+    ['IDLE', 'idle'],
+    ['MAX_STAY', 'max_stay'],
+    ['LEFT', 'left'],
+  ] as const)('S-T33 ⑥ FR-010 HL-03 ⑰ 정리 반복이 %s로 끝낸 세션도 목록을 닫고 넘겨받은 계정으로 홀드를 푼 뒤 사건을 더한다', async (reason, why) => {
+    const w = await closing({ closeSession: [HELD], release: [{ kind: 'OK', released: 2 }] });
+    await w.uc.recordEnded({ eventId: EVENT_A, sessionId: w.jti, reason, endedAtMs: NOW + 5, accountId: 'acct-swept' });
+    expect(w.timeline).toEqual(['closeSession', 'release', 'appendEnded', 'onEnded']);
+    expect(w.lifecycle.args('closeSession')[0]!.slice(0, 2)).toEqual([EVENT_A, w.jti]);
+    expect(w.lifecycle.targets('release').map((t) => [t.holdId, t.accountId, t.purchaseSessionId])).toEqual([['h1', 'acct-swept', w.jti]]);
+    expect(w.counted).toEqual([[why, 2]]);
+    expect(w.log.endedEntries).toEqual([{ eventId: EVENT_A, purchaseSessionId: w.jti, admissionJti: w.jti, reason, endedAtMs: NOW + 5 }]);
+  });
+
+  test('QT11_NFR015_ FR-010 HL-10 ⑮ 목록 닫기가 실패해도 세션 끝내기 결과·SESSION_ENDED·지표·고리는 그대로다. 경고는 한 줄이고 회차 ID와 오류 이름만 있다 [ASVS v5.0.0-16.2.5] [ASVS v5.0.0-16.5.2]', async () => {
+    const w = await closing({ closeSession: [new SeatStoreUnavailable(new Error(`connection lost s:{event:${EVENT_A}}:holds:x`))] });
+    expect(await w.uc.execute({ sessionId: w.jti, reason: 'LEFT' })).toBe(true);
+    expect(await w.inner.read(w.jti)).toBeUndefined();
+    expect(w.timeline).toEqual(['end', 'closeSession', 'appendEnded', 'onEnded']);
+    expect(w.log.endedEntries).toHaveLength(1);
+    expect(w.metrics).toEqual(['LEFT']);
+    expect(w.logged.lines()).toEqual([{ level: 'warn', msg: expect.any(String), fields: { eventId: EVENT_A, errorName: 'SeatStoreUnavailable' } }]);
+    for (const secret of [w.jti, ':holds:', 'connection lost']) expect(w.logged.text(), secret).not.toContain(secret);
+  });
+
+  test('QT11_NFR015_ FR-010 HL-10 ⑯ 홀드를 풀다 실패해도 SESSION_ENDED와 결과는 그대로다(그 홀드는 만료로 풀린다). 경고는 한 줄이고 회차 ID와 오류 이름만 있다(오류 글의 키 이름에 든 계정 ID 없음) [ASVS v5.0.0-16.2.5]', async () => {
+    const w = await closing({ closeSession: [HELD], release: [new Error(`ERR PEAKET_CORRUPT_KEY s:{event:${EVENT_A}}:quota:${ACCOUNT}`)] });
+    expect(await w.uc.execute({ sessionId: w.jti, reason: 'LEFT' })).toBe(true);
+    expect(w.timeline).toEqual(['end', 'closeSession', 'release', 'appendEnded', 'onEnded']);
+    expect(w.log.endedEntries).toHaveLength(1);
+    expect(w.counted).toEqual([]);
+    expect(w.logged.lines()).toEqual([{ level: 'warn', msg: expect.any(String), fields: { eventId: EVENT_A, errorName: 'Error' } }]);
+    for (const secret of [ACCOUNT, w.jti, ':quota:', 'PEAKET_CORRUPT_KEY']) expect(w.logged.text(), secret).not.toContain(secret);
   });
 });

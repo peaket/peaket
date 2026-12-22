@@ -106,11 +106,23 @@ ADR-0512 '맥락' 표의 네 가지다. 첫 두 줄은 실제 Valkey로 재현�
 
 시험 담당 둘(2026-12-22). 제품 코드는 고치지 않은 `d256dbf3e`에 시험 변경만 얹어 돌렸다.
 
+### 쓰임새와 구매 세션(HL-03·HL-04 단위, HL-09, HL-10)
+
+| 명령(`services/purchase-svc`에서) | 시험 수 | 실패 | 실패 까닭 |
+| --- | --- | --- | --- |
+| `corepack pnpm exec vitest run test/<파일>`(단위 16파일) | 560 | 182 | 목록을 옛 자리에서 읽고 쓴다(`manage-holds` 91, `order-holds-memory` 11), 시도 기록·퍼널의 첫 홀드 표시와 `sessionKeepUntilMs`·`SESSION_ENDED`가 없다(`first-hold-in-session` 10, `hold-seats` 4, `funnel-stages` 1, `hold-attempts-avro` 1), 세션 끝에 목록을 닫지 않는다(`end-purchase-session` 8, `session-sweeper` 4, `purchase-session-leave-http` 2), 끝난 세션의 결과에 `accountId`가 없고 `get`이 최대 체류를 싣지 않는다(`purchase-session` 11), 키 종류 `holds`가 없다(`seat-signals` 1). `hold-seats`의 23개는 좌석 저장소 쪽 계약 사례, 15개는 생성자 인자 차례다 |
+| `corepack pnpm exec vitest run --config vitest.integration.config.mjs --maxWorkers=1 test-int/<파일>`(3파일, 실제 Valkey) | 154 | 14 | 세션 상태 Hash에 `h:`·`fh`가 생긴다, 끝내기·점검 결과에 계정이 없다(`purchase-session` 13), 회차 슬롯에 목록이 없다(`session-sweeper` 1) |
+
+- 새 동작의 증거로 세지 않은 실패: 생성자 인자 차례 15개, 새 칸이 없어 난 `TypeError` 12개.
+- 지금도 통과하는 새 시험·고친 시험 다섯: HL-09 ⑦(이 파일의 조립은 옛 기록 부품을 잇지 않는다. 서비스 조립으로 보는 ⑭는 실패한다), HL-10 ⑭·⑳(지나치게 닫는 것을 막는 시험이다), `BAT028_resolve는…`(최대 체류와 세션 TTL이 뒤바뀌는 것을 막는다), `ST26_ 미루지 않은 결과…`(`SESSION_ENDED`를 503 지표로 세는 것을 막는다).
+- 저장소 밖 사본의 버릴 구현으로 맞는 구현은 통과하고 틀린 구현 31가지는 모두 잡히는 것을 보았다. 위 수는 시험 리뷰의 지적(TR-1~TR-10)과 다시 읽기·연장·결제 화면 진입까지 넓힌 목록 견주기를 반영한 뒤의 값이다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | 52cffce2-bd85-4e26-be99-1f2c0409ec69 | claude-opus-5-6 | 2026-12-22T15:50+09:00 | 2026-12-22T16:08+09:00 |
+| test | aa3637436880d843a | claude-opus-5-6 | 2026-12-22T16:08+09:00 | 2026-12-22T17:10+09:00 |
 
 ## 시험 결과
 

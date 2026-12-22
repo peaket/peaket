@@ -1,5 +1,5 @@
 // 받는 층: 구매 세션 나가기 DELETE /v1/events/{eventId}/purchase-session(PurchaseSessionController, docs/features/seat-hold.md §2 '구매 세션 종료와 정리'의 '구매 화면을 나갈 때(LEFT)',
-// BUILD_ORDER PRF-138, 상태 기계 T9·T11, Q-T11, S-T33 ⑥, [ASVS v5.0.0-8.2.1]·[ASVS v5.0.0-8.2.2]). AppModule을 메모리 조립으로 띄워 fastify inject로 부른다.
+// §5 '구매 세션 끝', BUILD_ORDER PRF-138, 상태 기계 T9·T11, Q-T11, S-T33 ⑥, ADR-0512, [ASVS v5.0.0-8.2.1]·[ASVS v5.0.0-8.2.2]). AppModule을 메모리 조립으로 띄워 fastify inject로 부른다.
 // 실제 구매 세션 저장소(StoredPurchaseSessions)와 열기 유스케이스(OpenPurchaseSession)로 입장 토큰을 서명해 열고, 클라이언트 임시 키로 요청 인증 키를 따로 계산해 요청에 서명한다.
 import 'reflect-metadata';
 import { createPublicKey, diffieHellman, generateKeyPairSync, randomUUID } from 'node:crypto';
@@ -9,11 +9,11 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import {
   KEEP_AFTER_SALE_END_MS,
+  ManageHolds,
   MemoryPurchaseSessionStore,
   MemorySeatMap,
   MemorySeatStore,
   OpenPurchaseSession,
-  type PurchaseSessionStore,
   RecordingHoldAttempts,
   RecordingSessionStartedLog,
   type SeatSignals,
@@ -25,8 +25,10 @@ import {
   StoredPurchaseSessions,
 } from '../src/modules/inventory/index.js';
 import { claimsOf, ISS, newKey, signAdmission } from './admission-fixtures.js';
-import { account, DAY, newEvent, SEAT_COUNT, SEAT_DEFS } from './hold-cases.js';
+import { FakeHoldLifecycle } from './fake-hold-lifecycle.js';
+import { account, DAY, newEvent, ref, SEAT_COUNT, SEAT_DEFS } from './hold-cases.js';
 import { clientKeyOf } from './session-fixtures.js';
+import { watched } from './watched-store.js';
 
 const NOW = Date.parse('2026-11-04T03:00:00.000Z');
 /** 서비스 로그(한 줄에 JSON 하나). 입장 토큰·jti가 로그에 남지 않는지 본다([ASVS v5.0.0-16.2.5]) */
@@ -55,24 +57,13 @@ const serverPriv = (() => {
   return new ServerEcdhKey({ kty: 'EC', crv: 'P-256', x: j.x!, y: j.y!, d: j.d!, kid: 'ecdh-1' });
 })();
 const serverPub = createPublicKey({ key: serverPriv.publicJwk(), format: 'jwk' });
-/** 좌석 Redis 장애를 끼우는 얇은 겉: end가 던지게 한다(나머지는 메모리 저장소 그대로) */
+/** 구매 세션 저장소가 불린 메서드(차례대로) */
+const storeCalls: string[] = [];
+/** 좌석 Redis 장애를 끼우는 자리: end가 던지게 한다(나머지는 메모리 저장소 그대로) */
 const faults: { end?: unknown } = {};
-const store: PurchaseSessionStore = {
-  open: (i) => mem.open(i),
-  read: (jti) => mem.read(jti),
-  advance: (jti, seq) => mem.advance(jti, seq),
-  markStarted: (jti) => mem.markStarted(jti),
-  claimSeatBehavior: async () => null,
-  recordHold: (jti, holdId, seatIds, o) => mem.recordHold(jti, holdId, seatIds, o),
-  extendSession: (jti, kind, o) => mem.extendSession(jti, kind, o),
-  end: async (jti, o) => {
-    if (faults.end !== undefined) throw faults.end;
-    return mem.end(jti, o);
-  },
-  sweep: (jti, o) => mem.sweep(jti, o),
-  presence: (jti, eventId, visible, o) => mem.presence(jti, eventId, visible, o),
-  setPaying: (jti, paying, o) => mem.setPaying(jti, paying, o),
-};
+const store = watched(mem, storeCalls, (method) => {
+  if (method === 'end' && faults.end !== undefined) throw faults.end;
+});
 const sessions = new StoredPurchaseSessions({ store, ecdh: serverPriv, clock });
 const keys = new Map([['k1', admissionKey.pub]]);
 const opener = new OpenPurchaseSession({ store, log, keys, issuer: ISS, clock });
@@ -130,11 +121,11 @@ async function world() {
 const identity = (f: Fan, aud = 'fan', login = f.login): Record<string, string> => ({ 'x-user-id': f.accountId, 'x-session-id': login, 'x-user-aud': aud, 'x-user-scope': 'ticket:buy' });
 
 let seq = 0;
-/** 나가기 DELETE(본문 없음). 서명은 이 주소에 대한 것이다 */
+/** 나가기 DELETE(본문 없음). 서명은 이 주소에 대한 것이다. on을 주면 그 서비스로 보낸다 */
 function leave(
   eventId: string,
   f: Fan,
-  o: { urlEvent?: string; macKey?: Buffer; token?: string | null; login?: string; seq?: number; sign?: boolean; aud?: string } = {},
+  o: { urlEvent?: string; macKey?: Buffer; token?: string | null; login?: string; seq?: number; sign?: boolean; aud?: string; on?: typeof svc } = {},
 ) {
   const url = `/v1/events/${o.urlEvent ?? eventId}/purchase-session`;
   const n = o.seq ?? ++seq;
@@ -144,7 +135,7 @@ function leave(
     headers['x-purchase-mac'] = purchaseMac(o.macKey ?? f.macKey, purchaseMacInput('DELETE', url, n, Buffer.alloc(0)));
   }
   if (o.token !== null) headers['x-admission-token'] = o.token ?? f.token;
-  return svc.http.inject({ method: 'DELETE', url, headers });
+  return (o.on ?? svc).http.inject({ method: 'DELETE', url, headers });
 }
 
 /** 화면 가시성·하트비트 PUT(본문 {visible}). 서명은 이 주소에 대한 것이다 */
@@ -371,7 +362,7 @@ describe('나간 뒤: 같은 입장 토큰으로 새 구매 세션을 열 수 �
     expect(w.ev().stream).toHaveLength(0);
   });
 
-  test('QT11_ST33_ 홀드를 잡은 뒤 나가도 세션은 끝나고 이미 잡은 홀드는 지우지 않는다(LEFT가 홀드를 푸는 일은 해제 Lua가 생기는 HOT-070 뒤의 일이라 7분 만료로 풀린다)', async () => {
+  test('QT11_ST33_ 홀드를 푸는 쓰임새(manageHolds)를 잇지 않은 조립에서는 나가도 세션만 끝나고 잡은 홀드는 남는다(7분 만료로 풀린다)', async () => {
     const w = await world();
     const f = await w.fan(13);
     expect((await postHold(w.eventId, f, ['A02'])).statusCode).toBe(201);
@@ -379,5 +370,50 @@ describe('나간 뒤: 같은 입장 토큰으로 새 구매 세션을 열 수 �
     expect(await mem.read(f.jti)).toBeUndefined();
     expect(w.ev().bits.size).toBe(1);
     expect(endedFor(f.jti)).toEqual([expect.objectContaining({ reason: 'LEFT' })]);
+  });
+});
+
+describe('홀드 좌석 목록은 회차 슬롯에 있다(ADR-0512): 조립한 서비스로 본다', () => {
+  test('FR-010 HL-09 ⑭ 홀드 요청은 구매 세션 저장소에서 인증(세션 읽기·일련번호 올리기)만 부른다. 201 뒤에 홀드를 세션 상태에 따로 적지 않고, 목록은 인증 때 읽은 그 세션의 최대 체류 + 60초까지 산다', async () => {
+    const w = await world();
+    const f = await w.fan(15);
+    storeCalls.length = 0;
+    expect((await postHold(w.eventId, f, ['A01', 'A02'])).statusCode).toBe(201);
+    expect(storeCalls).toEqual(['read', 'advance']);
+    const { maxStayUntilMs, sessionExpiresAtMs } = (await mem.read(f.jti))!;
+    expect(maxStayUntilMs).toBeGreaterThan(sessionExpiresAtMs);
+    expect(w.ev().expireAt.get(`s:{event:${w.eventId}}:holds:${f.jti}`)).toBe(maxStayUntilMs + 60_000);
+    // 둘째 홀드도 같다
+    storeCalls.length = 0;
+    expect((await postHold(w.eventId, f, ['A03'])).statusCode).toBe(201);
+    expect(storeCalls).toEqual(['read', 'advance']);
+  });
+
+  test('S-T33 ⑥ QT11_ FR-010 HL-10 ㉖ 나가기(LEFT)는 204이고, 이어 놓은 ManageHolds가 그 회차의 목록을 닫고 돌려받은 홀드를 세션의 계정으로 푼다. 묶인 홀드가 남아도 204다', async () => {
+    const lifecycle = new FakeHoldLifecycle({ closeSession: [[{ holdId: 'h1', seatIds: ['A05'] }, { holdId: 'h2', seatIds: ['A06'] }]], release: [{ kind: 'OK', released: 1 }, { kind: 'PINNED' }] });
+    const manageHolds = new ManageHolds({ lifecycle, seatMap, sessions: mem, keys, issuer: ISS, clock });
+    // 조립은 따로 띄운다(위 서비스는 manageHolds를 잇지 않았다)
+    const withHolds = await createService({
+      name: 'purchase-svc',
+      module: AppModule.register({ memory: true, store: inner, seatMap, attempts, sessions, signals, admission: { store, startedLog: log, endedLog: log, index: log, keys, issuer: ISS, manageHolds } }),
+      purchaseSessions: sessions,
+      env: { PEAKET_ENV: 'ci' },
+      clock,
+      logDestination: quiet,
+    });
+    try {
+      const w = await world();
+      const f = await w.fan(16);
+      expect((await leave(w.eventId, f, { on: withHolds })).statusCode).toBe(204);
+      expect(lifecycle.ops()).toEqual(['closeSession', 'release', 'release']);
+      expect(lifecycle.args('closeSession')[0]!.slice(0, 2)).toEqual([w.eventId, f.jti]);
+      expect(lifecycle.targets('release')).toEqual([
+        { eventId: w.eventId, holdId: 'h1', accountId: f.accountId, purchaseSessionId: f.jti, seats: [ref('A05')] },
+        { eventId: w.eventId, holdId: 'h2', accountId: f.accountId, purchaseSessionId: f.jti, seats: [ref('A06')] },
+      ]);
+      expect(endedFor(f.jti)).toEqual([expect.objectContaining({ reason: 'LEFT' })]);
+    } finally {
+      await withHolds.close();
+    }
   });
 });

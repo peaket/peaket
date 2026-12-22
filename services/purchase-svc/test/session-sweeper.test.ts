@@ -5,7 +5,10 @@ import { type FakeClock, fakeClock } from '@peaket/platform';
 import { afterEach, describe, expect, test, vi } from 'vitest';
 import {
   EndPurchaseSession,
+  type HoldReleaseReason,
+  ManageHolds,
   MemoryPurchaseSessionStore,
+  MemorySeatMap,
   MemorySeatStore,
   MemorySweepLeases,
   RecordingSessionStartedLog,
@@ -30,8 +33,11 @@ import {
   type SweepSessionResult,
   type SweepTimer,
 } from '../src/modules/inventory/index.js';
-import { newEvent } from './hold-cases.js';
-import { JOURNEY, newJti, openInput } from './purchase-session-cases.js';
+import { ISS } from './admission-fixtures.js';
+import { FakeHoldLifecycle, type LifecycleAnswers } from './fake-hold-lifecycle.js';
+import { DAY, newEvent, ref, SEAT_COUNT, SEAT_DEFS } from './hold-cases.js';
+import { logSink } from './log-sink.js';
+import { ACCOUNT, JOURNEY, newJti, openInput } from './purchase-session-cases.js';
 
 const NOW = Date.parse('2026-11-04T03:00:00.000Z');
 const MIN = 60_000;
@@ -74,9 +80,10 @@ interface LogLine {
 
 /**
  * 메모리 조립 하나. store·index·expiries·leases는 메모리 구현을 감싸 호출을 적고, fail로 갈래마다 실패를 끼운다.
- * 같은 world의 sweeper 여럿은 같은 저장소·같은 임대·같은 색인을 나눈다(파드 여럿). 정리 색인은 시작 사건 기록(appendStarted)에 기대지 않고 시험이 직접 채운다
+ * 같은 world의 sweeper 여럿은 같은 저장소·같은 임대·같은 색인을 나눈다(파드 여럿). 정리 색인은 시작 사건 기록(appendStarted)에 기대지 않고 시험이 직접 채운다.
+ * holds를 주면 끝난 세션의 목록을 닫고 홀드를 푸는 진짜 ManageHolds를 잇는다(홀드 수명 포트의 답만 정한다)
  */
-function world(o: { clock?: FakeClock } = {}) {
+function world(o: { clock?: FakeClock; holds?: Partial<LifecycleAnswers> } = {}) {
   const clock = o.clock ?? fakeClock({ now: NOW, monotonic: 0 });
   const seats = new MemorySeatStore(clock);
   const sessions = new MemoryPurchaseSessionStore(clock);
@@ -89,7 +96,13 @@ function world(o: { clock?: FakeClock } = {}) {
     warn: (obj: object, msg: string) => void lines.push({ level: 'warn', obj, msg }),
     error: (obj: object, msg: string) => void lines.push({ level: 'error', obj, msg }),
   };
-  const ending = new EndPurchaseSession({ store: sessions, ended: log, clock, signals, logger });
+  const seatMap = new MemorySeatMap();
+  const lifecycle = new FakeHoldLifecycle(o.holds);
+  /** 끝난 세션의 홀드를 푼 까닭과 좌석 수(seat_hold_released_total) */
+  const freed: [HoldReleaseReason, number][] = [];
+  const holdsLog = logSink(clock);
+  const releaseHolds = new ManageHolds({ lifecycle, seatMap, sessions, keys: new Map(), issuer: ISS, clock, signals: { holdReleased: (reason, seats) => void freed.push([reason, seats]) }, logger: holdsLog.logger });
+  const ending = new EndPurchaseSession({ store: sessions, ended: log, clock, signals, logger, ...(o.holds ? { releaseHolds } : {}) });
   const calls = {
     saleEvents: 0,
     sweep: [] as string[],
@@ -164,6 +177,7 @@ function world(o: { clock?: FakeClock } = {}) {
   /** 판매 중인 회차(회차 목록 s:ctl:events에 넣는다) */
   const addEvent = (eventId = newEvent()) => {
     seats.db.ctlEvents.add(eventId);
+    seatMap.put({ eventId, layoutVersion: 'v1', seatCount: SEAT_COUNT, perAccountLimit: 4, saleEndsAtMs: NOW + DAY }, SEAT_DEFS);
     return eventId;
   };
   /** 구매 세션을 열고 정리 색인에 넣는다(점수 기본 = min(최대 체류, 지금 + 세션 TTL 25분)) */
@@ -180,7 +194,7 @@ function world(o: { clock?: FakeClock } = {}) {
   const score = (eventId: string, jti: string) => log.index.get(eventId)?.get(jti);
   const indexSize = (eventId: string) => log.index.get(eventId)?.size ?? 0;
   const errorLines = () => lines.filter((l) => l.level === 'error');
-  return { clock, seats, sessions, log, leasesInner, metrics, lines, calls, fail, script, wait, expiries, leases, store, index, ending, sweeper, addEvent, openSession, score, indexSize, errorLines };
+  return { clock, seats, sessions, log, leasesInner, metrics, lines, calls, fail, script, wait, expiries, leases, store, index, ending, sweeper, addEvent, openSession, score, indexSize, errorLines, lifecycle, freed, holdsLog };
 }
 
 /** 회차 하나의 틱 결과(기본값 0) */
@@ -816,5 +830,62 @@ describe('SessionSweeper: Paying에서 Active로 돌아온 세션과 점검이 �
     w.clock.advance(SESSION_SWEEP_POISON_RETRY_MS);
     await s.tick();
     expect(w.calls.sweep).toEqual([bad]);
+  });
+});
+
+describe('SessionSweeper: 끝낸 세션의 홀드 좌석 목록을 닫고 홀드를 푼다(ADR-0512 결정 4, docs/features/seat-hold.md §5 구매 세션 끝)', () => {
+  test('S-T33 ⑥ QT11_ FR-010 HL-10 ⑰ 최대 체류에 닿은 세션은 점검이 돌려준 회차의 목록을 닫고 그 세션의 계정으로 홀드를 푼 뒤 SESSION_ENDED(MAX_STAY)가 더해진다', async () => {
+    const w = world({ holds: { closeSession: [[{ holdId: 'h1', seatIds: ['A01', 'A02'] }]], release: [{ kind: 'OK', released: 2 }] } });
+    const eventId = w.addEvent();
+    const jti = await w.openSession(eventId);
+    w.clock.advance(SESSION_TTL_MS);
+    const t = await w.sweeper().tick();
+    expect(t.events).toMatchObject([report(eventId, 'DRAINED', { checked: 1, ended: 1 })]);
+    expect(w.lifecycle.args('closeSession').map((a) => a.slice(0, 2))).toEqual([[eventId, jti]]);
+    // 홀드가 없어도 점검 결과에 계정이 실리므로, 회차 슬롯이 돌려준 홀드를 그 계정의 것으로 풀 수 있다
+    expect(w.lifecycle.targets('release')).toEqual([{ eventId, holdId: 'h1', accountId: ACCOUNT, purchaseSessionId: jti, seats: [ref('A01'), ref('A02')] }]);
+    expect(w.freed).toEqual([['max_stay', 2]]);
+    expect(endedOf(w, jti)).toEqual([expect.objectContaining({ eventId, reason: 'MAX_STAY' })]);
+  });
+
+  test.each([
+    ['IDLE', 'idle'],
+    ['LEFT', 'left'],
+  ] as const)('S-T33 ⑥ QT11_ FR-010 HL-10 ⑱ 점검이 %s로 끝낸 세션도 점검 결과의 회차·계정으로 닫고 푼다', async (reason, why) => {
+    const w = world({ holds: { closeSession: [[{ holdId: 'h1', seatIds: ['B01'] }]], release: [{ kind: 'OK', released: 1 }] } });
+    const eventId = w.addEvent();
+    const jti = await w.openSession(eventId, { indexAt: NOW });
+    w.script.sweep = () => ({ kind: 'ENDED', reason, eventId, journeyId: JOURNEY, endedAtMs: NOW, accountId: 'acct-swept' });
+    await w.sweeper().tick();
+    expect(w.lifecycle.args('closeSession').map((a) => a.slice(0, 2))).toEqual([[eventId, jti]]);
+    expect(w.lifecycle.targets('release').map((x) => [x.holdId, x.accountId])).toEqual([['h1', 'acct-swept']]);
+    expect(w.freed).toEqual([[why, 1]]);
+    expect(endedOf(w, jti)).toEqual([expect.objectContaining({ reason })]);
+  });
+
+  test('QT11_NFR015_ FR-010 HL-10 ⑲ 한 세션의 목록 닫기가 좌석 Redis 장애로 실패해도 그 회차는 DRAINED이고, 두 세션 모두 끝나 사건이 더해진다. 경고에 구매 세션 ID가 없다 [ASVS v5.0.0-16.2.5]', async () => {
+    const w = world({ holds: { closeSession: [new SeatStoreUnavailable(new Error('down')), []] } });
+    const eventId = w.addEvent();
+    const jtis = [await w.openSession(eventId), await w.openSession(eventId)];
+    w.clock.advance(SESSION_TTL_MS);
+    const t = await w.sweeper().tick();
+    expect(t.events).toMatchObject([report(eventId, 'DRAINED', { checked: 2, ended: 2 })]);
+    expect(w.lifecycle.ops()).toEqual(['closeSession', 'closeSession']);
+    expect(jtis.map((j) => endedOf(w, j).length)).toEqual([1, 1]);
+    expect(w.metrics).toEqual(['MAX_STAY', 'MAX_STAY']);
+    expect(w.lines).toEqual([]);
+    expect(w.holdsLog.lines().map((l) => l.fields)).toEqual([{ eventId, errorName: 'SeatStoreUnavailable' }]);
+    for (const j of jtis) expect(w.holdsLog.text()).not.toContain(j);
+  });
+
+  test('QT11_ FR-010 HL-10 ⑳ 살아 있거나(LIVE) 이미 없는(GONE) 세션은 목록을 닫지 않는다', async () => {
+    const w = world({ holds: { closeSession: [[]] } });
+    const eventId = w.addEvent();
+    await w.openSession(eventId, { indexAt: NOW });
+    const gone = await w.openSession(eventId, { indexAt: NOW });
+    w.sessions.endSession(gone);
+    const t = await w.sweeper().tick();
+    expect(t.events).toMatchObject([report(eventId, 'DRAINED', { checked: 2, ended: 0, gone: 1 })]);
+    expect(w.lifecycle.calls).toEqual([]);
   });
 });

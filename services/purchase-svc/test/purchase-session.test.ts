@@ -76,7 +76,7 @@ describe('MemoryPurchaseSessionStore (키 수명 모형: Redis와 같은 순간�
 });
 
 describe('세션 TTL 25분(홀드·재선점과 무관)', () => {
-  test('S-T46 ① 세션 TTL 25분이 지나면 열기·번호 올리기·정리 점검이 세션을 끝낸다. 첫 홀드를 잡아도 연장하지 않으면 그대로 만료된다', async () => {
+  test('S-T46 ① 세션 TTL 25분이 지나면 열기·번호 올리기·정리 점검이 세션을 끝낸다. 홀드를 시도해도(시도 수·행동 요약 표시가 남는다) 연장하지 않으면 그대로 만료된다', async () => {
     const h = memoryHarness();
     const jti = newJti();
     const i = openInput(h, jti);
@@ -88,7 +88,8 @@ describe('세션 TTL 25분(홀드·재선점과 무관)', () => {
 
     const held = newJti();
     expect((await h.store.open(openInput(h, held))).kind).toBe('CREATED');
-    expect(await h.store.recordHold(held, 'hold-1', ['A01'])).toBe(true);
+    expect(await h.mem.countHoldAttempt(held)).toBe(0);
+    expect(await h.store.claimSeatBehavior(held)).toBe(true);
     await h.pass(SESSION_TTL_MS);
     expect(await h.store.advance(held, 1)).toBe(false);
     expect(await h.store.sweep(held)).toMatchObject({ kind: 'ENDED', reason: 'MAX_STAY' });
@@ -159,7 +160,6 @@ function world(): World {
     },
     markStarted: (jti) => mem.markStarted(jti),
     claimSeatBehavior: async () => null,
-    recordHold: (jti, holdId, seatIds) => mem.recordHold(jti, holdId, seatIds),
     extendSession: (jti, kind) => mem.extendSession(jti, kind),
     end: (jti) => mem.end(jti),
     sweep: (jti) => mem.sweep(jti),
@@ -262,9 +262,10 @@ describe('StoredPurchaseSessions.resolve (구매 요청 인증 포트)', () => {
       accountId: ACCOUNT,
       eventId: EVENT,
       journeyId: JOURNEY,
+      // 최대 체류(입장 토큰 exp)와 세션 TTL은 다른 값이다. 최대 체류는 홀드 좌석 목록의 수명도 정한다(ADR-0512)
+      maxStayUntilMs: NOW + 45 * 60_000,
+      sessionExpiresAtMs: NOW + SESSION_TTL_MS,
     });
-    const info = (request as unknown as Record<symbol, { maxStayUntilMs?: number }>)[PURCHASE_SESSION_INFO]!;
-    expect(info.maxStayUntilMs).toBeGreaterThan(w.clock.now());
     expect(w.reads).toEqual([s.jti]);
   });
 
@@ -358,7 +359,7 @@ describe('StoredPurchaseSessions.advance / get', () => {
     expect(w.advances).toHaveLength(calls);
   });
 
-  test('ST28_ST35_get은 구매 세션 ID(= jti)·계정·회차·여정 ID를 주고, 없거나 끝났거나 세션 TTL이 지났거나 참조 모양이 틀리면 undefined다', async () => {
+  test('ST28_ST35_ FR-010 HL-10 ㉚ get은 구매 세션 ID(= jti)·계정·회차·여정 ID와 최대 체류·세션 TTL을 주고(최대 체류는 홀드 좌석 목록의 수명이 된다), 없거나 끝났거나 세션 TTL이 지났거나 참조 모양이 틀리면 undefined다', async () => {
     const w = world();
     const s = await opened(w);
     expect(await w.sessions.get(s.jti)).toEqual({
@@ -366,6 +367,7 @@ describe('StoredPurchaseSessions.advance / get', () => {
       accountId: ACCOUNT,
       eventId: EVENT,
       journeyId: JOURNEY,
+      maxStayUntilMs: NOW + 45 * 60_000,
       sessionExpiresAtMs: NOW + SESSION_TTL_MS,
       sessionExtended: false,
     });
@@ -386,51 +388,11 @@ describe('StoredPurchaseSessions.advance / get', () => {
   });
 });
 
-// ── 구매 세션의 홀드 기록(PRF-137, docs/features/seat-hold.md §3 '구매 세션의 홀드 기록과 첫 홀드 표시') ──────────────────────────────────────────────────────
-import { type HoldRecordHarness, sessionHoldRecordCases } from './session-hold-record-cases.js';
+// ── 좌석 화면 행동 요약 표시(BOT-055, ADR-0249 결정 6). 홀드 좌석 목록은 회차 슬롯에 있어 이 저장소가 맡지 않는다(ADR-0512) ─────────────────────────────────────────────
+import { sessionBehaviorCases } from './seat-behavior-claim-cases.js';
 
-function memoryRecordHarness(): HoldRecordHarness & ReturnType<typeof memoryHarness> {
-  const m = memoryHarness();
-  return { ...m, holds: async (jti) => m.mem.holdsOf(jti), exists: async (jti) => (await m.store.read(jti)) !== undefined };
-}
-
-describe('MemoryPurchaseSessionStore.recordHold (홀드 기록 계약 사례)', () => {
-  sessionHoldRecordCases(memoryRecordHarness);
-
-  test('ADR0183_8_기록은 세션 상태의 수명을 늘리지 않는다: 기록은 세션과 같은 순간(처음 최대 체류 + 60초)에 사라지고 그 뒤의 기록은 null이다', async () => {
-    const h = memoryRecordHarness();
-    const jti = newJti();
-    const i = openInput(h, jti);
-    expect((await h.store.open(i)).kind).toBe('CREATED');
-    await h.pass(10 * 60_000);
-    expect(await h.store.recordHold(jti, 'hold-late', ['A01'])).toBe(true);
-    // 세션 상태 수명 직전: 기록이 아직 있다
-    await h.pass(i.expiresAtMs - h.now() + SESSION_KEY_GRACE_MS - 1);
-    expect((await h.holds(jti))?.get('hold-late')).toEqual(['A01']);
-    expect(await h.store.recordHold(jti, 'hold-last', ['A02'])).toBe(false);
-    await h.pass(1);
-    expect(await h.store.read(jti)).toBeUndefined();
-    expect(await h.holds(jti)).toBeUndefined();
-    expect(await h.store.recordHold(jti, 'hold-after', ['A03'])).toBeNull();
-    expect(await h.holds(jti)).toBeUndefined();
-  });
-});
-
-describe('RedisPurchaseSessionStore.recordHold의 호출 마감', () => {
-  test('NFR003_recordHold의 SeatCallOptions.deadlineMs를 evalScript의 마감으로 넘기고, 없으면 빈 선택값이다(마감 칸 없음, 플랫폼 기본)', async () => {
-    const seen: Array<unknown> = [];
-    const redis = {
-      evalScript: async (_s: unknown, _keys: string[], _args: string[], o?: unknown) => {
-        seen.push(o);
-        return -1;
-      },
-    } as unknown as ConstructorParameters<typeof RedisPurchaseSessionStore>[0];
-    const store = new RedisPurchaseSessionStore(redis);
-    expect(await store.recordHold('jti-1', 'hold-1', ['A01'], { deadlineMs: 17 })).toBeNull();
-    expect(await store.recordHold('jti-1', 'hold-1', ['A01'])).toBeNull();
-    expect(seen[0]).toEqual({ deadlineMs: 17 });
-    expect(seen[1]).toEqual({});
-  });
+describe('MemoryPurchaseSessionStore.claimSeatBehavior (행동 요약 표시 계약 사례)', () => {
+  sessionBehaviorCases(memoryHarness);
 });
 
 // ── 구매 세션 종료와 정리(PRF-138, docs/features/seat-hold.md §2 '구매 세션 종료와 정리', 상태 기계 docs/planning/03 §2.2 T4~T12) ──────────────────────────────────
@@ -448,7 +410,7 @@ describe('MemoryPurchaseSessionStore.end·sweep·setPaying (종료·정리 계�
     await h.pass(SESSION_TTL_MS - 1);
     expect(await h.store.sweep(jti)).toEqual({ kind: 'LIVE', nextCheckMs: r.startedAtMs + SESSION_TTL_MS });
     await h.pass(1);
-    expect(await h.store.sweep(jti)).toEqual({ kind: 'ENDED', reason: 'MAX_STAY', eventId: EVENT, journeyId: JOURNEY, endedAtMs: r.startedAtMs + SESSION_TTL_MS });
+    expect(await h.store.sweep(jti)).toEqual({ kind: 'ENDED', reason: 'MAX_STAY', eventId: EVENT, journeyId: JOURNEY, endedAtMs: r.startedAtMs + SESSION_TTL_MS, accountId: ACCOUNT });
     expect(await h.store.sweep(jti)).toEqual({ kind: 'GONE' });
   });
 
@@ -460,7 +422,7 @@ describe('MemoryPurchaseSessionStore.end·sweep·setPaying (종료·정리 계�
     await h.pass(199_999);
     expect(await h.store.sweep(jti)).toEqual({ kind: 'LIVE', nextCheckMs: NOW + 200_000 });
     await h.pass(1);
-    expect(await h.store.sweep(jti)).toEqual({ kind: 'ENDED', reason: 'MAX_STAY', eventId: EVENT, journeyId: JOURNEY, endedAtMs: NOW + 200_000 });
+    expect(await h.store.sweep(jti)).toEqual({ kind: 'ENDED', reason: 'MAX_STAY', eventId: EVENT, journeyId: JOURNEY, endedAtMs: NOW + 200_000, accountId: ACCOUNT });
   });
 
   test('QT11_POL009_경계: Paying 세션은 유휴 시한을 한참 넘겨도 최대 체류 1ms 앞까지 LIVE(다음 점검 = 최대 체류)이고 최대 체류에서 MAX_STAY로 끝난다', async () => {
@@ -492,17 +454,18 @@ describe('MemoryPurchaseSessionStore.end·sweep·setPaying (종료·정리 계�
     expect(await h.store.setPaying(gone, true)).toBe(false);
   });
 
-  test('QT11_메모리 end는 세션 상태와 함께 홀드 기록·시작 표시·첫 홀드 표시를 지운다: 같은 jti로 다시 열 수 없으니 되살아날 길이 없다', async () => {
-    const h = memoryRecordHarness();
+  test('QT11_메모리 end는 세션 상태와 함께 시작 표시·홀드 시도 수·행동 요약 표시를 지운다: 같은 jti로 다시 열 수 없으니 되살아날 길이 없다', async () => {
+    const h = memoryHarness();
     const jti = newJti();
     expect((await h.store.open(openInput(h, jti))).kind).toBe('CREATED');
-    expect(await h.store.recordHold(jti, 'hold-1', ['A01'])).toBe(true);
     expect(await h.store.markStarted(jti)).toBe(true);
-    expect((await h.holds(jti))?.get('hold-1')).toEqual(['A01']);
-    expect(await h.store.end(jti)).toMatchObject({ eventId: EVENT, journeyId: JOURNEY });
-    expect(await h.holds(jti)).toBeUndefined();
-    expect(await h.store.recordHold(jti, 'hold-2', ['A02'])).toBeNull();
-    expect(await h.holds(jti)).toBeUndefined();
+    expect(await h.mem.countHoldAttempt(jti)).toBe(0);
+    expect(await h.store.claimSeatBehavior(jti)).toBe(true);
+    expect(await h.store.end(jti)).toEqual({ eventId: EVENT, journeyId: JOURNEY, accountId: ACCOUNT });
+    expect(await h.store.markStarted(jti)).toBe(false);
+    expect(await h.mem.countHoldAttempt(jti)).toBeNull();
+    expect(await h.store.claimSeatBehavior(jti)).toBeNull();
+    expect(await h.store.read(jti)).toBeUndefined();
   });
 });
 
@@ -540,10 +503,19 @@ describe('RedisPurchaseSessionStore.end·sweep·setPaying의 Lua 호출 (가짜 
     expect(f.calls[5]!.args).toEqual(['0', String(SESSION_IDLE_MS)]);
   });
 
-  test('QT11_end의 Lua 답을 읽는다: ["ENDED", 회차, 여정]은 { eventId, journeyId }, ["GONE"]은 null이고 모르는 답은 일시 장애가 아닌 Error다', async () => {
-    const f = fake([['ENDED', 'ev-1', JOURNEY], [Buffer.from('ENDED'), Buffer.from('ev-2'), Buffer.from(JOURNEY)], ['GONE'], ['WAT'], 'ENDED', null]);
-    expect(await f.store.end('jti-1')).toEqual({ eventId: 'ev-1', journeyId: JOURNEY });
-    expect(await f.store.end('jti-1')).toEqual({ eventId: 'ev-2', journeyId: JOURNEY });
+  test('QT11_ FR-010 HL-10 ㉔ end의 Lua 답을 읽는다: ["ENDED", 회차, 여정, 계정]은 { eventId, journeyId, accountId }(빈 글이면 계정이 없다), ["GONE"]은 null이고 모르는 답은 일시 장애가 아닌 Error다', async () => {
+    const f = fake([
+      ['ENDED', 'ev-1', JOURNEY, 'acct-1'],
+      [Buffer.from('ENDED'), Buffer.from('ev-2'), Buffer.from(JOURNEY), Buffer.from('acct-2')],
+      ['ENDED', 'ev-3', JOURNEY, ''],
+      ['GONE'],
+      ['WAT'],
+      'ENDED',
+      null,
+    ]);
+    expect(await f.store.end('jti-1')).toEqual({ eventId: 'ev-1', journeyId: JOURNEY, accountId: 'acct-1' });
+    expect(await f.store.end('jti-1')).toEqual({ eventId: 'ev-2', journeyId: JOURNEY, accountId: 'acct-2' });
+    expect(await f.store.end('jti-1')).toEqual({ eventId: 'ev-3', journeyId: JOURNEY });
     expect(await f.store.end('jti-1')).toBeNull();
     for (let k = 0; k < 3; k++) {
       const err = await f.store.end('jti-1').then(
@@ -555,24 +527,24 @@ describe('RedisPurchaseSessionStore.end·sweep·setPaying의 Lua 호출 (가짜 
     }
   });
 
-  test('QT11_sweep의 Lua 답을 읽는다: LIVE는 다음 점검 시각, ENDED는 까닭(IDLE·MAX_STAY·LEFT)·회차·여정·끝낸 시각, GONE이고 모르는 답·까닭·시각은 Error다', async () => {
+  test('QT11_ FR-010 HL-10 ㉕ sweep의 Lua 답을 읽는다: LIVE는 다음 점검 시각, ENDED는 까닭(IDLE·MAX_STAY·LEFT)·회차·여정·끝낸 시각·계정(빈 글이면 계정이 없다), GONE이고 모르는 답·까닭·시각은 Error다', async () => {
     const f = fake([
       ['LIVE', '1793761199000'],
       ['LIVE', 1793761199000],
-      ['ENDED', 'IDLE', 'ev-1', JOURNEY, '1793761199500'],
-      ['ENDED', 'MAX_STAY', 'ev-2', JOURNEY, 1793761199500],
+      ['ENDED', 'IDLE', 'ev-1', JOURNEY, '1793761199500', 'acct-1'],
+      ['ENDED', 'MAX_STAY', 'ev-2', JOURNEY, 1793761199500, 'acct-2'],
       ['GONE'],
-      ['ENDED', 'LEFT', 'ev-1', JOURNEY, '1793761199500'],
+      ['ENDED', 'LEFT', 'ev-1', JOURNEY, '1793761199500', ''],
       ['WAT'],
-      ['ENDED', 'COMPLETED', 'ev-1', JOURNEY, '1793761199500'],
+      ['ENDED', 'COMPLETED', 'ev-1', JOURNEY, '1793761199500', 'acct-1'],
       ['LIVE', 'abc'],
       ['LIVE', '1.5'],
-      ['ENDED', 'IDLE', 'ev-1', JOURNEY, 'abc'],
+      ['ENDED', 'IDLE', 'ev-1', JOURNEY, 'abc', 'acct-1'],
     ]);
     expect(await f.store.sweep('jti-1')).toEqual({ kind: 'LIVE', nextCheckMs: 1793761199000 });
     expect(await f.store.sweep('jti-1')).toEqual({ kind: 'LIVE', nextCheckMs: 1793761199000 });
-    expect(await f.store.sweep('jti-1')).toEqual({ kind: 'ENDED', reason: 'IDLE', eventId: 'ev-1', journeyId: JOURNEY, endedAtMs: 1793761199500 });
-    expect(await f.store.sweep('jti-1')).toEqual({ kind: 'ENDED', reason: 'MAX_STAY', eventId: 'ev-2', journeyId: JOURNEY, endedAtMs: 1793761199500 });
+    expect(await f.store.sweep('jti-1')).toEqual({ kind: 'ENDED', reason: 'IDLE', eventId: 'ev-1', journeyId: JOURNEY, endedAtMs: 1793761199500, accountId: 'acct-1' });
+    expect(await f.store.sweep('jti-1')).toEqual({ kind: 'ENDED', reason: 'MAX_STAY', eventId: 'ev-2', journeyId: JOURNEY, endedAtMs: 1793761199500, accountId: 'acct-2' });
     expect(await f.store.sweep('jti-1')).toEqual({ kind: 'GONE' });
     expect(await f.store.sweep('jti-1')).toEqual({ kind: 'ENDED', reason: 'LEFT', eventId: 'ev-1', journeyId: JOURNEY, endedAtMs: 1793761199500 });
     for (let k = 0; k < 5; k++) {
