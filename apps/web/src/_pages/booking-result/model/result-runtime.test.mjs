@@ -117,3 +117,14 @@ test('FE-T4 LR-10 ⑩ 429는 지금처럼 Retry-After에 맞춰 되묻는다', a
   await s.pass(50);
   assert.deepEqual(s.sent, [0, 10_000]);
 });
+
+test('FE-T4 LR-10 ⑪ 서버가 정한 시각이 없으면 2분이 지난 화면이 다시 보일 때 지금처럼 바로 묻는다', async (t) => {
+  const s = start(t, [accepted], { elapsed: 130_000 });
+  await s.pass(100);
+  s.show(false);
+  await s.pass(31_000);
+  const before = s.sent.length;
+  s.show(true);
+  await s.pass(1_000);
+  assert.equal(s.sent.length, before + 1);
+});
