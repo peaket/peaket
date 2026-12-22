@@ -1,5 +1,5 @@
 // 웹훅 끝점·굿즈 주문·상품 수수료율의 앱 역할 쓰기 권한 통합 시험(실제 PostgreSQL 18 컨테이너, AZ-T18, W12-core-rls2, ADR-0338, docs/security/authz-matrix.md §5.3·§7).
-// 시드는 admin(슈퍼유저, 행 보안을 지난다)으로 시험마다 새로 넣는다. 시험은 운영과 같은 그룹 역할(core_app·core_partner)의 로그인 사용자로
+// 시드는 admin(슈퍼유저, 행 보안을 지난다)으로 시험마다 새로 넣는다. 시험은 운영과 같은 그룹 역할(core_app·core_partner, ③의 발송기는 core_notify, ADR-0351)의 로그인 사용자로
 // 조건이 빠진 쿼리를 보내 DB 가드(칸 권한·정책·트리거)만 본다. 겹친 가드는 하나씩 본다(계획 3.2: ①은 허용된 끄기와 함께, ②는 허용된 세 칸만, ④는 자기 테넌트 값).
 // 단언 값은 정본에서: 정책 이름·식·칸 목록·트리거(ADR-0338 결정 1~4), 재시도 간격·실패 끄기 기준(notify.md §9 [가정]),
 // 정산 기준일(settlement.md §4.5 '받은 날부터 7일이 지난 다음 날'), 계약 없는 게시 23514(ADR-0338 결정 4). 시험 값은 코드 기본값(1000bp)과 다르게 고른다.
@@ -26,6 +26,7 @@ const TOKEN = 'az-t18-internal-token';
 let pg: PostgresContainer;
 let admin: Database;
 let app: Database;
+let notify: Database;
 let partner: Database;
 let partnerSvc: Database;
 let svc: Awaited<ReturnType<typeof createService>>;
@@ -187,6 +188,7 @@ beforeAll(async () => {
   admin = createDatabase({ url: pg.url, applicationName: 'core-svc-webhook-merch-grants-int', max: 2 });
   await ensureOutboxPartitions(admin, systemClock);
   app = await loginFor(admin, pg, 'core_app_login', 'core_app', 2);
+  notify = await loginFor(admin, pg, 'core_notify_login', 'core_notify', 2);
   // 연결 하나짜리 풀: 앞 트랜잭션의 SET LOCAL이 끝난 연결을 다시 쓰는 경우를 만든다(rls.int.test.ts와 같은 꼴)
   partner = await loginFor(admin, pg, 'core_partner_login', 'core_partner', 1);
   partnerSvc = await loginFor(admin, pg, 'core_partner_svc_login', 'core_partner', 2);
@@ -213,6 +215,7 @@ afterAll(async () => {
   await svc?.close();
   await partnerSvc?.close();
   await partner?.close();
+  await notify?.close();
   await app?.close();
   await admin?.close();
   pg?.stop();
@@ -266,7 +269,7 @@ describe('웹훅 끝점·굿즈 주문·상품 수수료율의 앱 역할 쓰기
     });
   });
 
-  test('AZ-T18 ③ 발송기는 팬 경로 사용자로 켜진 끝점을 읽어 서명해 보내고 계속 실패하면 FAILING으로 끄며 이미 꺼진 끝점의 사유는 바꾸지 않는다 [ASVS v5.0.0-8.4.1]', async () => {
+  test('AZ-T18 ③ 발송기는 운영과 같은 core_notify 사용자로 켜진 끝점을 읽어 서명해 보내고 계속 실패하면 FAILING으로 끄며 이미 꺼진 끝점의 사유는 바꾸지 않는다 [ASVS v5.0.0-8.4.1]', async () => {
     // E에 5일 [가정] 창 안의 DEAD 49건(성공 없음)을 둔다. 이번 사건이 DEAD가 되면 50건이라 끈다(notify.md §9 [가정])
     await admin.pool.query(
       `insert into webhook_delivery (id, endpoint_id, webhook_id, event_type, status, attempt_count, last_http_status, created_at, finished_at)
@@ -274,7 +277,9 @@ describe('웹훅 끝점·굿즈 주문·상품 수수료율의 앱 역할 쓰기
       [E, new Date(NOW - 60 * 60 * 1000)],
     );
     const clock = fakeClock({ now: NOW });
-    const store = new DrizzleWebhookStore(app);
+    const store = new DrizzleWebhookStore(notify);
+    // 발송기의 연결은 정말 발송기 역할이고 팬 경로 역할이 아니다
+    expect((await notify.pool.query("select pg_has_role(current_user, 'core_notify', 'member') as notify, pg_has_role(current_user, 'core_app', 'member') as app")).rows).toEqual([{ notify: true, app: false }]);
     const receiver = new FailingReceiver();
     const disabledNotices: string[] = [];
     const dispatcher = new WebhookDispatcher({ store, transport: receiver, clock, onDisabled: (e) => disabledNotices.push(e.endpointId) });
