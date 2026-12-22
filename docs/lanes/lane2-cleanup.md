@@ -461,3 +461,18 @@
 - 파트너 메일 워커(`partner-notification-worker.ts`의 `processRound`)가 묶음마다 임대 시각을 다시 재게 고쳤다. 전에는 한 바퀴가 임대 120초보다 길어지면 같은 메일이 두 번 나갈 수 있었다. 이 자리를 보는 시험이 없다.
 - 확인하지 않은 것: 실제 메일 보내기(로컬에 메일 전송 설정이 없다. 메일 글은 시험으로만 봄).
 - 로컬 DB에 확인용 공지 세 건이 남아 있다.
+
+## FEAT-partner-account-security-2026-12-23 뒤에 남은 일(2026-12-23, R-1140)
+
+- 정해야 할 것: 파트너 로그인이 `deviceId`(브라우저 기기 식별값)를 보내지 않아, 로그인 실패를 세는 출발지 묶음이 IP만으로 갈린다. 정본(`docs/security/auth-controls.md` §3.1)은 IP와 기기 식별값으로 정한다. 그래서 본인이 메일 링크로 잠금을 풀어도 같은 인터넷 연결에서는 잠금 시간이 끝나야 로그인된다. 식별값을 보내기로 하면 잠금 풀기 화면의 안내 글(`apps/partner/src/_pages/partner-auth/ui/UnlockLive.tsx`, d5 §6.1)도 고친다.
+- 로그인의 시간 잠금 안내 글 '바로 풀립니다'(`apps/partner/src/shared/lib/account-lock.ts`, d5 §6.1)는 같은 연결에서 사실과 어긋난다. 앞의 결정과 함께 고친다.
+- 낮음(시험 도우미, 시험 리뷰 RV-14): `apps/partner/src/shared/lib/render.test.harness.mjs`가 남아 있는 두 요소 사이에서 ref를 뒤 요소에서 앞 요소로 옮기면 `null`로 만든다. 끊기를 모두 먼저 하고 이어야 한다.
+- 낮음(시험 도우미, RV-15): 같은 도우미가 포털(화면의 다른 자리에 그리는 React 기능)을 받지 못해 `@peaket/ds/Dialog`를 쓴 화면은 시험이 멈춘다. 지금은 앱의 `shared/ui/Modal`을 쓴다.
+- 낮음(시험 도우미): `render.test.auth.mjs`의 `errorOf`가 `aria-describedby` 없는 칸에서 id 없는 요소를 잡는다. 설명이 없는 맞는 칸도 떨어질 수 있다.
+- 시험이 없는 것(브라우저로만 봤다): 세션 쿠키가 없는 화면 데이터 요청에 401을 주는 `apps/partner/proxy.ts`의 동작, 비밀번호 카드가 사라진 뒤의 초점.
+- 전부터 있던 부품의 결함: 휴대폰 폭(375px)에서 화면 제목 옆 도움말 풍선(`partner-info-tip-bubble`, `apps/partner/src/shared/ui/info-tip.ts`)이 화면 밖으로 나가 가로로 밀린다. 내 계정은 430px, 정산 계좌는 450px이 된다.
+- 재인증에서 비밀번호가 틀린 때와 계정이 잠긴 때의 글이 모두 '요청을 마치지 못했습니다'다. 까닭을 갈라 알려야 한다.
+- 다른 탭에서 비밀번호를 바꿔도 이 탭의 비밀번호 카드는 새로 고칠 때까지 남는다.
+- `tools/web-checks/budgets`의 CIFIX-WB ⑥·⑧이 실패한다(구현 담당의 보고). 변경 전 트리와 견주지 않아 이 묶음 때문인지는 확인하지 않았다.
+- Trusted Types(스크립트 주소를 정한 규칙으로만 넣게 하는 브라우저 기능)를 막는 모드로 바꾸기 전에 Turnstile 주소를 받는 정책이 필요하다(`docs/frontend.md` §5.14.1).
+- 확인하지 않은 것: 실제 Turnstile과 막는 모드의 CSP(개발 서버는 보고 모드), 실제 기기의 패스키, 평소 쓰는 3001 서버. 본 폴더에는 아직 넣지 않았다. 초대 화면 묶음과 qrcode 설치가 먼저 필요하다.
