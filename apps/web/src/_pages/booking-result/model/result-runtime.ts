@@ -1,5 +1,5 @@
 // 결제 결과의 실행부(docs/frontend.md §3.6, ADR-0230). 롱 폴링으로 결제 상태를 묻고 결과를 기계에 넣는다. 화면에서 늦게 가져온다(첫 JS 예산, §5.8).
-import { ApiError, OPERATIONS, type ApiClient, type Operation } from '@peaket/api-client';
+import { ApiError, OPERATIONS, parseRetryAfter, type ApiClient, type Operation } from '@peaket/api-client';
 import { createActor } from 'xstate';
 import { FINISHED, nextPollMs, resultMachine, statusOutcome, type PayStatus, type VirtualAccount } from './result-machine';
 
@@ -30,7 +30,7 @@ export function startResult(d: ResultDeps) {
   let hourTimer: ReturnType<typeof setTimeout> | undefined;
   let refreshed = false;
   let inFlight = false;
-  /** 서버가 Retry-After로 준 다음 조회의 하한(ms) */
+  /** 서버가 Retry-After로 준 다음 조회의 하한(기기 시각, ms) */
   let notBefore = 0;
   const abort = new AbortController();
   const elapsed = () => Date.now() - d.acceptedAt;
@@ -69,9 +69,10 @@ export function startResult(d: ResultDeps) {
       actor.send({ type: 'STATUS', status: r.data.status, ...(r.data.issueDelayed ? { issueDelayed: true } : {}), ...(r.data.reason ? { reason: r.data.reason } : {}), ...(r.data.virtualAccount ? { virtualAccount: r.data.virtualAccount } : {}) });
     } catch (e) {
       if (stopped) return;
-      // 429는 서버가 정한 시각보다 먼저 묻지 않는다(§4.1 '자동 재시도')
-      const ra = e instanceof ApiError && e.status === 429 && e.retryAfter !== null ? Number(e.retryAfter) : Number.NaN;
-      if (Number.isFinite(ra) && ra > 0) notBefore = Date.now() + ra * 1000;
+      // 429·503은 서버가 정한 시각보다 먼저 묻지 않는다(§4.1 '기다림', ADR-0515)
+      if (e instanceof ApiError && (e.status === 429 || e.status === 503)) {
+        notBefore = Date.now() + (parseRetryAfter(e.retryAfter, Date.now(), e.date) ?? 0);
+      }
       const out = statusOutcome(e instanceof ApiError ? { status: e.status, type: e.type } : {});
       if (out.kind === 'event') actor.send(out.event);
       else if (out.kind === 'refresh') {
@@ -88,9 +89,13 @@ export function startResult(d: ResultDeps) {
     schedule();
   }
 
-  // 숨겨서 멈췄다면 다시 보일 때 이어 묻는다(끝났거나 10분이 지났으면 묻지 않는다)
+  // 숨겨서 멈췄다면 다시 보일 때 이어 묻는다(끝났거나 10분이 지났으면 묻지 않는다). 서버가 정한 시각이 남았으면 그때 묻는다
   const onVisible = () => {
-    if (visible() && timer === undefined && !inFlight && nextPollMs(String(actor.getSnapshot().value), elapsed(), true) !== null) void tick();
+    const paused = timer === undefined && !inFlight;
+    if (!visible() || !paused || nextPollMs(String(actor.getSnapshot().value), elapsed(), true) === null) return;
+    const floorLeft = notBefore - Date.now();
+    if (floorLeft > 0) timer = setTimeout(() => void tick(), floorLeft);
+    else void tick();
   };
   document.addEventListener('visibilitychange', onVisible);
   void tick();

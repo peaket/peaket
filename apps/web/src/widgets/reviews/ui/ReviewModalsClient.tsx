@@ -187,6 +187,17 @@ function listProblem(e: unknown): ListState {
 /** 휴대폰 목록 카드의 [신고]·[수정] 줄은 왼쪽 여백을 버튼 안 여백만큼 당긴다(보드 margin-left:-12px). 데스크톱은 오른쪽 열 */
 const ACTION_ROW = '-ml-3 lg:ml-0';
 
+const WRITE_UNAVAILABLE = '지금은 후기를 쓸 수 없습니다. 잠시 뒤 다시 시도해 주세요';
+
+type WriteCheck = 'checking' | 'ready' | 'noRight' | 'login' | 'unavailable';
+
+/** 자격 확인이 실패한 까닭. 서버가 거절한 것만 자격 없음이고, 답을 얻지 못한 것(5xx·429·연결 끊김·시간 초과·토큰 갱신 장애)은 확인하지 못한 것이다 */
+function writeCheckFailure(e: unknown): WriteCheck {
+  if (!(e instanceof ApiError)) return 'unavailable';
+  if (e.status === 401) return 'login';
+  return e.status >= 500 || e.status === 429 ? 'unavailable' : 'noRight';
+}
+
 export function ReviewModalsClient({ init, path, theme, guest, title, rounds, currentRound, loginHref, moderator = false }: ReviewModalsClientProps) {
   const router = useRouter();
   const shellToast = useToast();
@@ -212,7 +223,7 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
   const [editing, setEditing] = useState<Review | undefined>(undefined);
   const [writeFrom, setWriteFrom] = useState<'list' | 'detail'>('detail');
   const [writeKey, setWriteKey] = useState(0);
-  const [writeCheck, setWriteCheck] = useState<'checking' | 'ready' | 'noRight' | 'login'>(init.kind === 'write' ? 'checking' : 'ready');
+  const [writeCheck, setWriteCheck] = useState<WriteCheck>(init.kind === 'write' ? 'checking' : 'ready');
   const [toast, setToast] = useState<LocalToast | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const opener = useRef<HTMLElement | null>(null);
@@ -316,7 +327,7 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
       try {
         const [{ getEventReviewEligibility, getReview }] = await Promise.all([import('@peaket/api-client/endpoints/reviews')]);
         if (!ensureBrowserApi()) {
-          if (live) setWriteCheck('noRight');
+          if (live) setWriteCheck('unavailable');
           return;
         }
         const r = await withFanRefresh(() => getEventReviewEligibility(eventId));
@@ -338,7 +349,7 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
         if (live) setWriteCheck('noRight');
       } catch (e) {
         if (!live) return;
-        setWriteCheck(e instanceof ApiError && e.status === 401 ? 'login' : 'noRight');
+        setWriteCheck(writeCheckFailure(e));
       }
     })();
     return () => {
@@ -448,7 +459,7 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
         }
         if (e.status === 409) return { ok: false, errors: { server: '이 회차의 후기를 이미 썼습니다. 목록에서 고쳐 주세요.' } };
         if (e.status === 422) return { ok: false, errors: { server: '입력 내용을 확인해 주세요.' } };
-        if (e.status === 503) return { ok: false, errors: { server: '지금은 후기를 쓸 수 없습니다.' } };
+        if (e.status === 503) return { ok: false, errors: { server: WRITE_UNAVAILABLE } };
       }
       return { ok: false, errors: { server: '후기를 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.' } };
     }
@@ -721,6 +732,17 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
         onClose={() => closeAll()}
         title="공연이 끝난 뒤 이 회차를 예매하신 분만 후기를 쓸 수 있습니다"
         icon={<i className="ic ic-edit" aria-hidden="true" />}
+        actions={
+          <button className={webModalButtonClass('primary')} type="button" onClick={() => closeAll()}>
+            닫기
+          </button>
+        }
+      />
+      <WebShellModal
+        open={view.kind === 'write' && writeCheck === 'unavailable'}
+        onClose={() => closeAll()}
+        title={WRITE_UNAVAILABLE}
+        icon={<i className="ic ic-alert" aria-hidden="true" />}
         actions={
           <button className={webModalButtonClass('primary')} type="button" onClick={() => closeAll()}>
             닫기

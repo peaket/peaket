@@ -4,7 +4,7 @@
 import { parseJsonSafe } from '@peaket/validation/safe-json';
 import { ApiError } from './error';
 import { anySignal } from './signal';
-import { RetryBudget, retryDelayMs, type Random } from './retry';
+import { RetryBudget, retryDelayMs, type Random, type RetryHint } from './retry';
 import type { PurchaseSigner } from './purchase/signer';
 
 /** API 호스트(openapi x-peaket-gateways·경로 servers, docs/api/guidelines.md §10) */
@@ -146,8 +146,11 @@ const sleep = (ms: number, signal?: AbortSignal) =>
     signal?.addEventListener('abort', onAbort, { once: true });
   });
 
-/** 구매 세션 쓰기의 자동 재시도에서 잠금을 쥔 채 기다릴 수 있는 최대 시간 [가정] */
-const SIGNED_RETRY_WAIT_MAX_MS = 10_000;
+/**
+ * 요청 하나가 자동 재시도 사이에 기다리는 시간의 합 상한(docs/frontend.md §4.1 '기다림', ADR-0515). 보내고 답을 받는 시간은 세지 않는다.
+ * 구매 세션 쓰기가 ps:{jti} 잠금을 쥔 채 오래 기다려 다른 탭의 서명 요청까지 막는 일도 이 값이 막는다(ADR-0221 결정 5)
+ */
+const RETRY_WAIT_TOTAL_MAX_MS = 10_000;
 
 /** 서명 머리를 그 시도의 머리에 단다 */
 function applySigned(h: Headers, signed: Record<string, string>): Headers {
@@ -221,6 +224,15 @@ export function createApiClient(opts: ClientOptions) {
 
     async function attempts(signAttempt?: (h: Headers) => Promise<Headers>): Promise<ApiResponse<T>> {
       let seqResent = false;
+      let waitedMs = 0;
+      /** 다시 보내기 전에 기다린다. 더 보낼 수 없거나 기다림의 합이 상한을 넘으면 그 오류를 바로 던진다(그때는 예산을 쓰지 않는다) */
+      const waitBeforeRetry = async (cause: unknown, attempt: number, hint: Pick<RetryHint, 'retryAfterHeader' | 'dateHeader' | 'body'> = {}) => {
+        if (!retryable || attempt >= limit) throw cause;
+        const delay = retryDelayMs({ ...hint, attempt, random, nowMs: now() });
+        if (waitedMs + delay > RETRY_WAIT_TOTAL_MAX_MS || !budget.take()) throw cause;
+        waitedMs += delay;
+        await sleep(delay, o.signal);
+      };
       for (let attempt = 0; ; attempt++) {
         // 시도마다 일련번호·MAC을 새로 단다(같은 멱등 키·같은 본문)
         const sent = signAttempt ? await signAttempt(new Headers(headers)) : headers;
@@ -241,8 +253,8 @@ export function createApiClient(opts: ClientOptions) {
         } catch (err) {
           release();
           // 화면을 떠나 끊긴 것은 다시 보내지 않는다. 네트워크 오류·시간 초과는 다시 보낼 수 있다
-          if (o.signal?.aborted || !retryable || attempt >= limit || !budget.take()) throw err;
-          await sleep(retryDelayMs({ attempt, random, nowMs: now() }), o.signal);
+          if (o.signal?.aborted) throw err;
+          await waitBeforeRetry(err, attempt);
           continue;
         }
         // 본문을 다 읽을 때까지 시간 초과를 둔다(머리만 오고 본문이 늦는 경우)
@@ -274,11 +286,8 @@ export function createApiClient(opts: ClientOptions) {
         }
         const inProgress = error.status === 409 && error.type === 'idempotency-request-in-progress';
         const unavailable = error.status === 503 && error.retryAfter !== null;
-        if (!(inProgress || unavailable) || !retryable || attempt >= limit || !budget.take()) throw error;
-        const delay = retryDelayMs({ retryAfterHeader: error.retryAfter, dateHeader: error.date, body: error.body as never, attempt, random, nowMs: now() });
-        // 구매 세션 쓰기는 ps:{jti} 잠금을 쥔 채 기다리므로 오래 기다리지 않고 화면에 올린다(그동안 모든 탭의 서명 요청이 막힌다, ADR-0221 결정 5)
-        if (signAttempt && delay > SIGNED_RETRY_WAIT_MAX_MS) throw error;
-        await sleep(delay, o.signal);
+        if (!inProgress && !unavailable) throw error;
+        await waitBeforeRetry(error, attempt, { retryAfterHeader: error.retryAfter, dateHeader: error.date, body: error.body as never });
       }
     }
   }

@@ -37,6 +37,7 @@
         "$TURBO_ROOT$/docs/design/d2-design-system.md",
         "$TURBO_ROOT$/docs/frontend.md",
         "$TURBO_ROOT$/services/core-svc/test-int/fixtures/seatmap-editor/**",
+        "$TURBO_ROOT$/apps/partner/src/shared/lib/render.test.*.mjs",
         "$TURBO_ROOT$/packages/config/vitest/**"
       ],
       "outputs": [
