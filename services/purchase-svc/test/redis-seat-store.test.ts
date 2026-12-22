@@ -1,9 +1,9 @@
-// 좌석 Redis 어댑터(RedisSeatStore의 홀드·만료·호출 마감·메모리 부족·다시 만들기 끝, RedisHoldLifecycle, RedisSweepLeases)를 가짜 연결로 본다
+// 좌석 Redis 어댑터(RedisSeatStore의 홀드·만료·호출 마감·메모리 부족·다시 만들기 끝, RedisHoldLifecycle, 주문 확인의 목록 읽기, RedisSweepLeases)를 가짜 연결로 본다
 // (docs/features/seat-hold.md §3·§5·§6·§9, adapters의 Lua마다 KEYS·ARGV, docs/data.md §3 s:{event:E}:sweep·s:{event:E}:holds:{jti}, BUILD_ORDER PRF-135, ADR-0512).
 // 실제 Valkey에서 같은 사례는 test-int에서 돈다.
 import { type HotRedis, RedisDeadlineError, type RedisScript } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
-import { CLOSE_SESSION_HOLDS_LUA, HOLD_AMEND_LUA, HOLD_EXTEND_LUA, HOLD_GRACE_LUA, HOLD_READ_LUA, HOLD_RELEASE_LUA } from '../src/modules/inventory/adapters/hold-lifecycle-lua.js';
+import { CLOSE_SESSION_HOLDS_LUA, HELD_SEATS_LUA, HOLD_AMEND_LUA, HOLD_EXTEND_LUA, HOLD_GRACE_LUA, HOLD_READ_LUA, HOLD_RELEASE_LUA } from '../src/modules/inventory/adapters/hold-lifecycle-lua.js';
 import { REBUILD_SESSION_HOLDS_LUA } from '../src/modules/inventory/adapters/rebuild-lua.js';
 import {
   AUTO_HOLD_LUA,
@@ -17,8 +17,10 @@ import {
   HOLD_LUA,
   HOLD_TTL_MS,
   type HoldTarget,
+  MemorySeatMap,
   REBUILD_QUOTAS_LUA,
   RedisHoldLifecycle,
+  RedisOrderHolds,
   RedisSeatStore,
   RedisSweepLeases,
   REHOLD_WAIT_MS,
@@ -649,6 +651,29 @@ describe('RedisHoldLifecycle(다시 읽기·연장·결제 화면 진입·바꾸
     ]);
   });
 
+  test('FR-010 HL-08 ㉑ 목록 읽기는 읽기 전용 Lua 한 번이고 KEYS는 세대 키와 목록 키, ARGV는 holdId 하나다(앱이 둘을 따로 읽지 않는다)', async () => {
+    const f = fake(() => ['OK', 'B01,A02']);
+    await new RedisHoldLifecycle(f.redis).heldSeats(E, 'ps-a', 'h-1', { deadlineMs: 37 });
+    expect(f.calls.map((c) => ({ source: c.script?.source, keys: c.keys, args: c.args, deadlineMs: c.o?.deadlineMs }))).toEqual([
+      { source: HELD_SEATS_LUA, keys: [seatKeys.epoch(E), holdListKey(E, 'ps-a')], args: ['h-1'], deadlineMs: 37 },
+    ]);
+    expect(HELD_SEATS_LUA.split('\n')[0]).toBe('#!lua flags=no-writes');
+  });
+
+  test('FR-010 HL-08 ㉒ 목록 읽기의 세 결과를 그대로 옮긴다(좌석은 적힌 차례). 모르는 답이나 망가진 좌석 글은 없는 홀드로 보지 않고 Error이며, 같은 읽기를 쓰는 주문 확인도 그렇다', async () => {
+    const heldSeats = (reply: unknown) => new RedisHoldLifecycle(fake(() => reply).redis).heldSeats(E, 'ps-a', 'h-1');
+    const orderCheck = (reply: unknown) => new RedisOrderHolds(fake(() => reply).redis, new MemorySeatMap()).check({ eventId: E, purchaseSessionId: 'ps-a', accountId: ACCOUNT_A, holdId: 'h-1' });
+    expect(await heldSeats(['OK', 'B01,A02'])).toEqual({ kind: 'OK', seatIds: ['B01', 'A02'] });
+    expect(await heldSeats(['NOT_FOUND'])).toEqual({ kind: 'NOT_FOUND' });
+    expect(await heldSeats(['NOT_READY'])).toEqual({ kind: 'NOT_READY' });
+    for (const reply of [null, 'OK', [], ['LIST_CHANGED'], ['OK'], ['OK', ''], ['OK', 'A01,,A02']]) {
+      for (const [who, read] of [['heldSeats', heldSeats], ['주문 확인', orderCheck]] as const) {
+        const r = await settle(read(reply));
+        expect({ who, reply, bug: !r.ok && r.x instanceof Error && !(r.x instanceof SeatStoreUnavailable) }).toEqual({ who, reply, bug: true });
+      }
+    }
+  });
+
   test('FR-010 HL-08 ⑦ 닫기는 목록 키 하나와 표시를 남길 시간(60000ms)으로 Lua를 한 번 부르고, 홀드마다 holdId와 좌석 ID들을 돌려준다(없으면 빈 배열). 망가진 칸은 그 칸만 건너뛴다', async () => {
     const f = fake(() => ['h-1', 'B01,A02', 'h-2', 'A05']);
     expect(await new RedisHoldLifecycle(f.redis).closeSession(E, 'ps-a', { deadlineMs: 37 })).toEqual([
@@ -685,9 +710,9 @@ describe('RedisHoldLifecycle(다시 읽기·연장·결제 화면 진입·바꾸
   });
 
   test('FR-010 HL-08 ⑳ 목록을 읽는 heldSeats와 sessionHolds도 받은 마감을 그대로 호출에 싣는다', async () => {
-    const f = fake((c) => (c.args[0] === 'HGET' ? null : []));
+    const f = fake((c) => (c.kind === 'eval' ? ['NOT_FOUND'] : []));
     const lifecycle = new RedisHoldLifecycle(f.redis);
-    expect(await lifecycle.heldSeats(E, 'ps-a', 'h-1', { deadlineMs: 37 })).toBeNull();
+    expect(await lifecycle.heldSeats(E, 'ps-a', 'h-1', { deadlineMs: 37 })).toEqual({ kind: 'NOT_FOUND' });
     expect(await lifecycle.sessionHolds(E, 'ps-a', { deadlineMs: 41 })).toEqual([]);
     expect(f.calls.map((c) => c.o?.deadlineMs)).toEqual([37, 41]);
   });

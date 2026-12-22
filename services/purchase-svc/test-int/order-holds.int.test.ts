@@ -10,6 +10,7 @@
 import 'reflect-metadata';
 import { createHotRedis, type HotRedis, type RedisScript, redisScript, uuidv7, systemClock } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { HELD_SEATS_LUA } from '../src/modules/inventory/adapters/hold-lifecycle-lua.js';
 import {
   MemorySeatMap,
   ORDER_HOLD_LUA,
@@ -41,7 +42,7 @@ afterAll(async () => {
 
 /** 스크립트 호출을 적는 겉(seat-store.int.test.ts의 recording과 같은 꼴). 다른 명령도 센다 */
 function recording(inner: HotRedis) {
-  const scripts: { script: RedisScript; keys: string[]; args: string[] }[] = [];
+  const scripts: { script: RedisScript; keys: string[]; args: string[]; deadlineMs: number | undefined }[] = [];
   const commands: string[][] = [];
   const r: HotRedis = {
     command: (a, o) => {
@@ -53,7 +54,7 @@ function recording(inner: HotRedis) {
       return inner.sendCommand(a);
     },
     evalScript: (s, k, a, o) => {
-      scripts.push({ script: s, keys: [...k], args: [...a] });
+      scripts.push({ script: s, keys: [...k], args: [...a], deadlineMs: o?.deadlineMs });
       return inner.evalScript(s, k, a, o);
     },
     close: () => inner.close(),
@@ -139,20 +140,20 @@ describe('RedisOrderHolds.check: 맞는 홀드', () => {
     expect(await holds.check(query(w), { deadlineMs: 500 })).toEqual({ status: 'OK', kind: 'FAN', heldAtMs: w.heldAtMs, seats: [seatOf('B07')], limit: 4 });
   });
 
-  test('Lua 계약: 첫 줄이 #!lua flags=no-writes이고, 스크립트 한 번에 KEYS = [세대 키, hold:{색인} …(목록 차례)], ARGV = [holdId, 계정, 구매 세션]이며 KEYS가 모두 회차 슬롯 하나다', async () => {
+  test('Lua 계약: 좌석 Redis를 목록 읽기 Lua(KEYS = [세대 키, 목록 키], ARGV = [holdId])와 홀드 확인 Lua로 두 번만 부르고 둘 다 받은 마감을 싣는다. 홀드 확인 Lua는 첫 줄이 #!lua flags=no-writes, KEYS = [세대 키, hold:{색인} …(목록 차례)], ARGV = [holdId, 계정, 구매 세션, FAN]이며 KEYS가 모두 회차 슬롯 하나다', async () => {
     expect(ORDER_HOLD_LUA.split('\n')[0]).toBe('#!lua flags=no-writes');
     const w = await heldWorld({ seatIds: ['A03', 'B02'] });
     const rec = recording(redis);
     const holds = new RedisOrderHolds(rec.redis, seatMapWith(w.eventId));
 
-    expect((await holds.check(query(w))).status).toBe('OK');
+    expect((await holds.check(query(w), { deadlineMs: 500 })).status).toBe('OK');
 
-    expect(rec.scripts).toHaveLength(1);
-    const call = rec.scripts[0]!;
-    expect(call.script.source).toBe(ORDER_HOLD_LUA);
-    expect(call.keys).toEqual([seatKeys.epoch(w.eventId), seatKeys.hold(w.eventId, idx('A03')), seatKeys.hold(w.eventId, idx('B02'))]);
-    expect(call.args).toEqual([w.holdId, w.accountId, w.jti, 'FAN']);
-    expect(new Set(call.keys.map(slotOf)).size).toBe(1);
+    expect(rec.commands).toEqual([]);
+    expect(rec.scripts.map(({ script, ...call }) => ({ source: script.source, ...call }))).toEqual([
+      { source: HELD_SEATS_LUA, keys: [seatKeys.epoch(w.eventId), holdListKey(w.eventId, w.jti)], args: [w.holdId], deadlineMs: 500 },
+      { source: ORDER_HOLD_LUA, keys: [seatKeys.epoch(w.eventId), seatKeys.hold(w.eventId, idx('A03')), seatKeys.hold(w.eventId, idx('B02'))], args: [w.holdId, w.accountId, w.jti, 'FAN'], deadlineMs: 500 },
+    ]);
+    expect(new Set(rec.scripts.flatMap((c) => c.keys).map(slotOf)).size).toBe(1);
   });
 
   test('읽기만 한다: 확인 전후로 회차 슬롯의 키와 구매 세션 키의 DUMP·만료 시각이 같다(OK·NOT_FOUND 모두) [ASVS v5.0.0-2.3.3]', async () => {
@@ -385,12 +386,23 @@ describe('RedisOrderHolds.check: 저장소를 쓸 수 없음(STORE_UNAVAILABLE)'
     expect(await holds.check(query(w))).toEqual(STORE_UNAVAILABLE);
   });
 
-  test('그 회차의 좌석맵 판이 없으면 Lua를 부르지 않고 STORE_UNAVAILABLE이다', async () => {
+  test('FR-010 HL-11 ⑥ 회차 슬롯을 통째로 잃어 세대 키와 홀드 좌석 목록이 함께 없으면 NOT_FOUND가 아니라 STORE_UNAVAILABLE이고, 홀드 확인 Lua는 부르지 않는다 [S-T26]', async () => {
+    const w = await heldWorld();
+    const keys = ((await cmd(seatKeys.epoch(w.eventId), ['KEYS', `s:{event:${w.eventId}}:*`])) as unknown[]).map(String);
+    expect(keys).toEqual(expect.arrayContaining([seatKeys.epoch(w.eventId), holdListKey(w.eventId, w.jti)]));
+    await cmd(seatKeys.epoch(w.eventId), ['DEL', ...keys]);
+    const rec = recording(redis);
+    const holds = new RedisOrderHolds(rec.redis, seatMapWith(w.eventId));
+    expect(await holds.check(query(w))).toEqual(STORE_UNAVAILABLE);
+    expect(rec.scripts.map((c) => c.script.source)).not.toContain(ORDER_HOLD_LUA);
+  });
+
+  test('그 회차의 좌석맵 판이 없으면(좌석의 색인을 모름) 홀드 확인 Lua를 부르지 않고 STORE_UNAVAILABLE이다', async () => {
     const w = await heldWorld();
     const rec = recording(redis);
     const holds = new RedisOrderHolds(rec.redis, seatMapWith(newEvent()));
     expect(await holds.check(query(w))).toEqual(STORE_UNAVAILABLE);
-    expect(rec.scripts).toEqual([]);
+    expect(rec.scripts.map((c) => c.script.source)).not.toContain(ORDER_HOLD_LUA);
   });
 
   test('좌석 Redis가 마감 안에 답하지 않으면(CLIENT PAUSE로 멈춤, deadlineMs 50) 던지지 않고 STORE_UNAVAILABLE이다', async () => {

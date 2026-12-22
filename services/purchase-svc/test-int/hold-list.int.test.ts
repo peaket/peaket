@@ -1,16 +1,18 @@
 // 좌석 기록과 구매 세션의 홀드 좌석 목록(s:{event:E}:holds:{jti})이 늘 같은지를 실제 Valkey 8.1과 운영 어댑터·쓰임새로 본다
 // (docs/adr/0512-hold-seat-list-in-event-slot.md, docs/features/seat-hold.md §3 '구매 세션의 홀드 좌석 목록과 첫 홀드 표시'·'홀드 좌석 변경'·§5, docs/data.md §3,
-// 계획 docs/review/plans/FIX-hold-list-atomic-2026-12-22.md §2·§4 HL-01~05·07·08).
+// 계획 docs/review/plans/FIX-hold-list-atomic-2026-12-22.md §2·§4 HL-01~05·07·08·11).
 //
 // 지키는 것(계획 §2)
 // - I1: 잡힌(묶이지 않은) 일반 홀드의 좌석은 그 세션 목록의 h:{holdId}에 있다. 목록이 더 많은 것(만료로 풀린 좌석)은 된다.
 // - I2: 닫은 세션은 좌석을 더 잡지 않고, 닫기가 돌려준 홀드를 풀면 남는 좌석이 없다.
 // - I3: Lua가 OK가 아니면 목록의 칸과 수명이 그대로다.
 // - 목록에서 읽은 좌석으로 부르는 다섯 Lua(다시 읽기·연장·결제 화면 진입 3분·바꾸기·해제)는 앱이 본 목록과 지금 목록이 같을 때만 일한다(ADR-0512 결정 3).
+// - 회차 슬롯을 통째로 잃고 다시 만들기 전에는 목록도 없다. 그때의 답은 '없는 홀드'(404)가 아니라 '준비 안 됨'(503)이다(seat-hold.md §3 '목록을 읽을 때 세대 키도 본다').
 //
 // 약속
 // - 상태는 Redis 명령으로 직접 읽는다. 목록 키 이름은 data.md를 시험이 따로 적은 holdListKey다.
 // - 응답 유실은 Redis가 Lua를 마친 뒤 연결에서 답만 버려서, 끼어드는 요청은 그 Lua를 보내기 바로 앞에 다른 진짜 요청을 끝까지 해서 만든다(tapped). 기다리는 시간은 없다.
+// - 회차 슬롯 유실은 그 회차의 키를 모두 지워 만든다(loseSlot). 원장에서 다시 만드는 한 줄기는 seat-rebuild.int.test.ts HL-11이 본다.
 // - 두 저장소가 함께 도는 홀드 Lua의 사례(목록 쓰기·거절)는 test/hold-cases.ts에 있다.
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
@@ -18,7 +20,7 @@ import { createHotRedis, Deadline, fakeClock, type HotRedis, REDIS_CALL_DEADLINE
 import fc, { type Scheduler } from 'fast-check';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { AUTO_HOLD_LUA } from '../src/modules/inventory/adapters/auto-hold-lua.js';
-import { HOLD_AMEND_LUA, HOLD_EXTEND_LUA, HOLD_GRACE_LUA, HOLD_READ_LUA, HOLD_RELEASE_LUA } from '../src/modules/inventory/adapters/hold-lifecycle-lua.js';
+import { HELD_SEATS_LUA, HOLD_AMEND_LUA, HOLD_EXTEND_LUA, HOLD_GRACE_LUA, HOLD_READ_LUA, HOLD_RELEASE_LUA } from '../src/modules/inventory/adapters/hold-lifecycle-lua.js';
 import { HOLD_LUA } from '../src/modules/inventory/adapters/hold-lua.js';
 import {
   type AutoHoldInput,
@@ -70,12 +72,12 @@ afterAll(async () => {
 // ───────────────────────────── 끼어들기와 응답 유실 ─────────────────────────────
 
 /**
- * 정한 Lua를 지켜보는 연결. 보내기 바로 앞에 줄 세운 다른 요청을 하나씩 끝까지 하고(beforeNext), Redis가 Lua를 마친 바로 뒤 어댑터가 답을 받기 전에 정한 일을 한 번 한다(afterNext).
+ * 정한 Lua를 지켜보는 연결. 보내기 바로 앞에 줄 세운 다른 요청을 하나씩 끝까지 하고(beforeNext), Redis가 Lua를 마친 바로 뒤 어댑터가 답을 받기 전에 정한 일을 한 번 끝까지 한다(afterNext).
  * 보낸 수도 센다. 어댑터 바깥이 아니라 연결에서 끊으므로, 어댑터가 목록을 Lua 뒤에 따로 쓰면 그 쓰기까지 가지 못해 드러난다
  */
 function tapped(inner: HotRedis, lua: readonly string[]) {
   const before: (() => Promise<unknown>)[] = [];
-  let after: (() => void) | undefined;
+  let after: (() => unknown) | undefined;
   const sent = { count: 0 };
   const outer: HotRedis = {
     command: (args, o) => inner.command(args, o),
@@ -87,12 +89,29 @@ function tapped(inner: HotRedis, lua: readonly string[]) {
       const reply = await inner.evalScript(script, keys, args, o);
       const f = after;
       after = undefined;
-      f?.();
+      await f?.();
       return reply;
     },
     close: () => inner.close(),
   };
-  return { redis: outer, sent, beforeNext: (...requests: (() => Promise<unknown>)[]) => void before.push(...requests), afterNext: (f: () => void) => void (after = f) };
+  return { redis: outer, sent, beforeNext: (...requests: (() => Promise<unknown>)[]) => void before.push(...requests), afterNext: (f: () => unknown) => void (after = f) };
+}
+/** 처음 부른 명령이나 Lua의 답이 어댑터에 닿기 전에 정한 일을 한 번 끝까지 하는 연결. 어댑터가 목록과 세대 키를 따로 읽으면 그 틈에 끼어든다 */
+function inGap(inner: HotRedis, act: () => Promise<unknown>): HotRedis {
+  let pending: (() => Promise<unknown>) | undefined = act;
+  const relay = async <T>(sent: Promise<T>): Promise<T> => {
+    const reply = await sent;
+    const f = pending;
+    pending = undefined;
+    await f?.();
+    return reply;
+  };
+  return {
+    command: (args, o) => relay(inner.command(args, o)),
+    sendCommand: (args) => relay(inner.sendCommand(args)),
+    evalScript: (script, keys, args, o) => relay(inner.evalScript(script, keys, args, o)),
+    close: () => inner.close(),
+  };
 }
 /** 좌석 Redis는 일을 마쳤는데 앱은 답을 받지 못했다(호출 마감을 넘김) */
 const loseReply = () => {
@@ -247,7 +266,18 @@ async function stage(defs: readonly MemorySeatDef[] = SEAT_DEFS) {
       amend: (holdId: string, change: Change) => answer(otherTab.amend({ ...mine, holdId, change })),
       release: (holdId: string) => answer(otherTab.release({ ...mine, holdId })),
     },
-    order: (holdId: string) => new RedisOrderHolds(redis, seatMap).check({ ...mine, eventId, holdId }),
+    order: (holdId: string, through: HotRedis = redis) => new RedisOrderHolds(through, seatMap).check({ ...mine, eventId, holdId }),
+    /** 좌석 Redis가 이 회차 슬롯을 통째로 잃는다. 세대 키와 목록이 함께 사라지고, 구매 세션 상태(다른 슬롯)는 남는다 */
+    loseSlot: async () => {
+      const keys = ((await cmd(seatKeys.epoch(eventId), ['KEYS', `s:{event:${eventId}}:*`])) as unknown[]).map(String);
+      expect(keys).toEqual(expect.arrayContaining([seatKeys.epoch(eventId), holdListKey(eventId, jti)]));
+      await cmd(seatKeys.epoch(eventId), ['DEL', ...keys]);
+    },
+    /** 잃은 회차의 다시 만들기가 끝난다: 이 세션의 홀드 하나를 목록에 되살리고 세대 키를 쓴다(좌석 기록은 쓰지 않는다) */
+    rebuildList: async (holdId: string, seatIds: readonly string[]) => {
+      expect(await store.begin(eventId, 2, keepUntilMs)).toEqual({ result: 'OK' });
+      expect(await store.finish(eventId, { quotas: new Map([[ACCOUNT_A, seatIds.length]]), gen: 2, keepUntilMs, sessionHolds: [{ purchaseSessionId: jti, holdId, seatIds }] })).toEqual({ result: 'OK' });
+    },
     end: (reason: 'LEFT' | 'COMPLETED') => ending.execute({ sessionId: jti, reason }),
     pauseSale: (on: boolean) => cmd(seatKeys.ctl(eventId), ['HSET', seatKeys.ctl(eventId), 'paused', on ? '1' : '0']),
     expire: (seatIds: readonly string[]) => expireSeats(store, eventId, refs(seatIds), keepUntilMs),
@@ -1190,7 +1220,7 @@ describe('HL-07 무작위 차례에서도 I1·I2가 지켜진다', () => {
 // ───────────────────────────── HL-08 ─────────────────────────────
 
 describe('HL-08 망가진 목록', () => {
-  test('ST4_ FR-010 HL-08 ⑫ 목록 키의 형이 틀리면(문자열) 자동 배정·다시 읽기·연장·결제 화면 진입·바꾸기·해제·닫기가 PEAKET_CORRUPT_KEY로 끝나고 회차 키가 하나도 바뀌지 않는다 [ASVS v5.0.0-2.2.3]', async () => {
+  test('ST4_ FR-010 HL-08 ⑫ 목록 키의 형이 틀리면(문자열) 자동 배정·목록 읽기·주문 확인·다시 읽기·연장·결제 화면 진입·바꾸기·해제·닫기가 PEAKET_CORRUPT_KEY로 끝나고 회차 키가 하나도 바뀌지 않는다 [ASVS v5.0.0-2.2.3]', async () => {
     const s = await stage();
     const { holdId } = held(await s.holdLua(['A01', 'A02']));
     const list = holdListKey(s.eventId, s.jti);
@@ -1199,6 +1229,8 @@ describe('HL-08 망가진 목록', () => {
     const mine = s.target(holdId, ['A01', 'A02']);
     const calls: [string, () => Promise<unknown>][] = [
       ['자동 배정', () => s.autoLua([ref('A05')])],
+      ['목록 읽기', () => s.lifecycle.heldSeats(s.eventId, s.jti, holdId)],
+      ['주문 확인', () => s.order(holdId)],
       ['다시 읽기', () => s.lifecycle.read(mine)],
       ['연장', () => s.lifecycle.extend(mine)],
       ['결제 화면 진입', () => s.lifecycle.grace(mine)],
@@ -1212,15 +1244,16 @@ describe('HL-08 망가진 목록', () => {
     }
   });
 
-  test('FR-010 HL-08 ⑬ heldSeats는 적힌 차례대로 읽고 없으면 null, 칸이 망가졌으면 오류다. sessionHolds와 닫기는 망가진 칸만 건너뛰고 나머지를 돌려준다', async () => {
+  test('FR-010 HL-08 ⑬ heldSeats는 적힌 차례대로 읽고 없으면 NOT_FOUND, 칸이 망가졌으면 오류다. sessionHolds와 닫기는 망가진 칸만 건너뛰고 나머지를 돌려준다', async () => {
     const s = await stage();
     const list = holdListKey(s.eventId, s.jti);
-    expect(await s.lifecycle.heldSeats(s.eventId, s.jti, 'h-1')).toBeNull();
+    const heldSeats = (holdId: string) => s.lifecycle.heldSeats(s.eventId, s.jti, holdId);
+    expect(await heldSeats('h-1')).toEqual({ kind: 'NOT_FOUND' });
     expect(await s.lifecycle.sessionHolds(s.eventId, s.jti)).toEqual([]);
     await cmd(list, ['HSET', list, 'fh', '1', 'h:h-1', 'B01,A02', 'h:h-2', 'A03', 'h:h-empty', '', 'h:h-twice', 'A01,,A02', 'end', '1']);
-    expect(await s.lifecycle.heldSeats(s.eventId, s.jti, 'h-1')).toEqual(['B01', 'A02']);
-    expect(await s.lifecycle.heldSeats(s.eventId, s.jti, 'h-none')).toBeNull();
-    for (const bad of ['h-empty', 'h-twice']) await expect(s.lifecycle.heldSeats(s.eventId, s.jti, bad), bad).rejects.toThrow(Error);
+    expect(await heldSeats('h-1')).toEqual({ kind: 'OK', seatIds: ['B01', 'A02'] });
+    expect(await heldSeats('h-none')).toEqual({ kind: 'NOT_FOUND' });
+    for (const bad of ['h-empty', 'h-twice']) await expect(heldSeats(bad), bad).rejects.toThrow(Error);
     const whole = [
       { holdId: 'h-1', seatIds: ['B01', 'A02'] },
       { holdId: 'h-2', seatIds: ['A03'] },
@@ -1293,5 +1326,116 @@ describe('HL-08 다시 읽기·연장·결제 화면 진입 Lua도 앱이 본 �
     expect(list?.fields).toEqual({ [`h:${holdId}`]: 'A01,A02', fh: '1', end: '1' });
     expect((await look(s, s.target(holdId, ['A01', 'A02']))).kind).toBe('OK');
     expect(await s.list()).toEqual(list);
+  });
+});
+
+describe('HL-08 목록 읽기 Lua(HELD_SEATS_LUA)는 세대 키와 목록 칸을 한 번에 본다', () => {
+  const epochKey = (s: Stage) => seatKeys.epoch(s.eventId);
+  const listKey = (s: Stage) => holdListKey(s.eventId, s.jti);
+  const RESULTS = { OK: { kind: 'OK', seatIds: ['A01', 'A02'] }, NOT_FOUND: { kind: 'NOT_FOUND' }, NOT_READY: { kind: 'NOT_READY' } };
+
+  test.each<[string, keyof typeof RESULTS, (s: Stage, holdId: string) => Promise<unknown>]>([
+    ['세대 키와 그 홀드의 칸이 있으면', 'OK', async () => {}],
+    ['목록에 끝 표시가 있어도(풀기 전까지 읽혀야 한다)', 'OK', (s) => s.lifecycle.closeSession(s.eventId, s.jti)],
+    ['그 홀드의 칸이 없으면', 'NOT_FOUND', (s, holdId) => cmd(listKey(s), ['HDEL', listKey(s), `h:${holdId}`])],
+    ['목록 키가 없으면', 'NOT_FOUND', (s) => cmd(listKey(s), ['DEL', listKey(s)])],
+    ['목록은 남고 세대 키가 없으면', 'NOT_READY', (s) => cmd(epochKey(s), ['DEL', epochKey(s)])],
+    ['세대 키에 epoch 칸이 없으면', 'NOT_READY', (s) => cmd(epochKey(s), ['HDEL', epochKey(s), 'epoch'])],
+    [
+      '세대 키가 없으면 목록 키의 형이 틀려도',
+      'NOT_READY',
+      async (s) => {
+        await cmd(epochKey(s), ['DEL', epochKey(s)]);
+        await cmd(listKey(s), ['SET', listKey(s), 'x']);
+      },
+    ],
+  ])('FR-010 HL-08 ㉔ %s %s이고 회차 키가 하나도 바뀌지 않는다', async (_what, kind, arrange) => {
+    const s = await stage();
+    const { holdId } = held(await s.holdLua(['A01', 'A02']));
+    await arrange(s, holdId);
+    const before = await s.dump();
+    expect(await s.lifecycle.heldSeats(s.eventId, s.jti, holdId)).toEqual(RESULTS[kind]);
+    expect(await s.dump()).toEqual(before);
+  });
+
+  test('FR-010 HL-08 ㉕ 키가 둘이 아니거나 인자가 하나가 아니면 PEAKET_BAD_INPUT이다', async () => {
+    const s = await stage();
+    const { holdId } = held(await s.holdLua(['A01', 'A02']));
+    const script = redisScript(HELD_SEATS_LUA);
+    const keys = [epochKey(s), listKey(s)];
+    expect(await redis.evalScript(script, keys, [holdId], {})).toEqual(['OK', 'A01,A02']);
+    for (const [badKeys, badArgs] of [[[epochKey(s)], [holdId]], [[...keys, listKey(s)], [holdId]], [keys, []], [keys, [holdId, 'A01,A02']]] as [string[], string[]][]) {
+      await expect(redis.evalScript(script, badKeys, badArgs, {}), `KEYS ${badKeys.length} ARGV ${badArgs.length}`).rejects.toThrow('PEAKET_BAD_INPUT');
+    }
+  });
+});
+
+// ───────────────────────────── HL-11 ─────────────────────────────
+
+describe('HL-11 회차 슬롯을 통째로 잃고 다시 만들기 전에는 살아 있는 홀드를 없다고 답하지 않는다', () => {
+  /** 이미 잡은 홀드로 오는 다섯 요청 */
+  const REQUESTS: [string, (s: Stage, holdId: string) => Promise<string[] | null | string>][] = [
+    ['조회', (s, holdId) => s.read(holdId)],
+    ['연장', (s, holdId) => s.extend(holdId)],
+    ['결제 화면 진입', (s, holdId) => s.checkout(holdId)],
+    ['바꾸기', (s, holdId) => s.amend(holdId, { add: ['A03'] })],
+    ['해제', (s, holdId) => s.release(holdId)],
+  ];
+  /** 다섯 요청과 주문 확인의 답을 한 표로 */
+  async function answersFor(s: Stage, holdId: string): Promise<Record<string, unknown>> {
+    const out: Record<string, unknown> = {};
+    for (const [what, ask] of REQUESTS) out[what] = await ask(s, holdId);
+    return { ...out, '주문 확인': (await s.order(holdId)).status };
+  }
+
+  test('FR-010 HL-11 ① 조회·연장·결제 화면 진입·바꾸기·해제는 404가 아니라 503이고 주문 확인은 STORE_UNAVAILABLE이다. 새 홀드도 전처럼 503이며, 어느 요청도 회차 키를 만들거나 세션 시한을 늘리지 않는다 [S-T26]', async () => {
+    const s = await stage();
+    const { holdId } = held(await s.holdLua(['A01', 'A02']));
+    await s.loseSlot();
+    const session = sessionKeys.session(s.jti);
+    const before = [hash(await cmd(session, ['HGETALL', session])), await expireAt(session)];
+    expect(await answersFor(s, holdId)).toEqual({ 조회: 'NOT_READY', 연장: 'NOT_READY', '결제 화면 진입': 'NOT_READY', 바꾸기: 'NOT_READY', 해제: 'NOT_READY', '주문 확인': 'STORE_UNAVAILABLE' });
+    expect(HOLD_PROBLEMS.NOT_READY).toMatchObject(LOST);
+    for (const [name, body] of BODIES) expect(await answer(s.hold(body)), name).toBe('NOT_READY');
+    expect(await s.dump()).toEqual({});
+    expect([hash(await cmd(session, ['HGETALL', session])), await expireAt(session)]).toEqual(before);
+  });
+
+  test('FR-010 HL-11 ② 세대 키가 있으면 정말 없는 holdId는 여전히 404이고 주문 확인은 NOT_FOUND다. 그 세션이 잡은 적이 없어 목록 키가 없을 때도 같다', async () => {
+    const s = await stage();
+    const missing = { 조회: 'HOLD_NOT_FOUND', 연장: 'HOLD_NOT_FOUND', '결제 화면 진입': 'HOLD_NOT_FOUND', 바꾸기: 'HOLD_NOT_FOUND', 해제: 'HOLD_NOT_FOUND', '주문 확인': 'NOT_FOUND' };
+    expect(await s.list()).toBeNull();
+    expect(await answersFor(s, uuidv7(systemClock))).toEqual(missing);
+    held(await s.holdLua(['A01', 'A02']));
+    expect(await answersFor(s, uuidv7(systemClock))).toEqual(missing);
+  });
+
+  test.each(REQUESTS)('FR-010 HL-11 ③ %s: 읽은 목록이 그사이 바뀌어 다시 읽을 때 슬롯이 없어도 503이다(다시 읽기도 세대 키를 본다)', async (_what, ask) => {
+    const s = await stage();
+    const { holdId } = held(await s.holdLua(['A01', 'A02']));
+    // 첫 Lua 앞에 다른 탭이 좌석을 더해 LIST_CHANGED가 되고, 그 답이 닿기 전에 슬롯을 잃는다
+    s.onList.beforeNext(() => s.other.amend(holdId, { add: ['A05'] }));
+    s.onList.afterNext(() => s.loseSlot());
+    expect(await ask(s, holdId)).toBe('NOT_READY');
+    // 목록을 다시 읽는 데서 멈춘다: 목록 없이 Lua를 더 부르지 않는다
+    expect(s.onList.sent.count).toBe(1);
+  });
+
+  test('FR-010 HL-11 ④ 목록과 세대 키를 따로 읽는 틈이 없다: 목록을 읽는 사이 다시 만들기가 끝나거나 슬롯을 잃어도 살아 있는 홀드를 NOT_FOUND로 읽지 않는다', async () => {
+    const s = await stage();
+    const { holdId } = held(await s.holdLua(['A01', 'A02']));
+    const readWhile = (act: () => Promise<unknown>) => new RedisHoldLifecycle(inGap(redis, act)).heldSeats(s.eventId, s.jti, holdId);
+    // 세대 키를 먼저 읽는 앱이라면 '준비됨'을 본 뒤 목록을 잃는다
+    expect(await readWhile(() => s.loseSlot())).toEqual({ kind: 'OK', seatIds: ['A01', 'A02'] });
+    // 목록을 먼저 읽는 앱이라면 빈 목록을 본 뒤 '준비됨'을 본다
+    expect(await readWhile(() => s.rebuildList(holdId, ['A01', 'A02']))).toEqual({ kind: 'NOT_READY' });
+    expect(await s.lifecycle.heldSeats(s.eventId, s.jti, holdId)).toEqual({ kind: 'OK', seatIds: ['A01', 'A02'] });
+  });
+
+  test('FR-010 HL-11 ⑤ 주문 확인도 같은 틈이 없다: 목록을 읽는 사이 슬롯을 잃거나 다시 만들기가 끝나면 NOT_FOUND가 아니라 STORE_UNAVAILABLE이다', async () => {
+    const s = await stage();
+    const { holdId } = held(await s.holdLua(['A01', 'A02']));
+    expect(await s.order(holdId, inGap(redis, () => s.loseSlot()))).toEqual({ status: 'STORE_UNAVAILABLE' });
+    expect(await s.order(holdId, inGap(redis, () => s.rebuildList(holdId, ['A01', 'A02'])))).toEqual({ status: 'STORE_UNAVAILABLE' });
   });
 });

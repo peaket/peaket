@@ -672,7 +672,7 @@ describe('홀드 Lua의 모양(ADR-0086, seat-hold.md §3 키 목록·입력값)
     expect(await h.bit(e, idx('B01'))).toBe(1);
   });
 
-  test('FR-010 HL-08 ⑩ 클러스터 모드에서 자동 배정·바꾸기·다시 읽기·연장·결제 화면 진입·해제·닫기·다시 만들기가 목록 키와 좌석 키를 한 Lua로 다룬다(슬롯이 갈리면 CROSSSLOT이다)', async () => {
+  test('FR-010 HL-08 ⑩ 클러스터 모드에서 자동 배정·목록 읽기·바꾸기·다시 읽기·연장·결제 화면 진입·해제·닫기·다시 만들기가 목록 키와 회차의 다른 키를 한 Lua로 다룬다(슬롯이 갈리면 CROSSSLOT이다)', async () => {
     const store = new RedisSeatStore(clusterRedis);
     const life = new RedisHoldLifecycle(clusterRedis);
     const { holdList } = listToolsOf(harness(clusterRedis));
@@ -682,6 +682,7 @@ describe('홀드 Lua의 모양(ADR-0086, seat-hold.md §3 키 목록·입력값)
     const auto = autoHoldInput(e, [refOf('A01'), refOf('A02')], { purchaseSessionId: 'ps-c', keepUntilMs });
     expect((await store.holdAuto(auto)).kind).toBe('OK');
     expect((await holdList(e, 'ps-c'))?.fields).toEqual({ [`h:${auto.holdId}`]: 'A01,A02', fh: '1' });
+    expect(await life.heldSeats(e, 'ps-c', auto.holdId)).toEqual({ kind: 'OK', seatIds: ['A01', 'A02'] });
 
     const target = { eventId: e, holdId: auto.holdId, accountId: ACCOUNT_A, purchaseSessionId: 'ps-c' };
     expect((await life.amend({ ...target, seats: [refOf('A01'), refOf('A02')] }, { add: [refOf('B01')], remove: [refOf('A01')], limit: 4 }, keepUntilMs)).kind).toBe('OK');

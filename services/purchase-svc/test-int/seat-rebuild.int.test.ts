@@ -19,7 +19,9 @@ import {
   DrizzleSeatHoldLedger,
   DrizzleSeatRebuildSource,
   FINISH_REBUILD_LUA,
+  HoldError,
   type HoldInput,
+  ManageHolds,
   type MemorySeatDef,
   MemorySeatMap,
   REBUILD_BATCH,
@@ -28,6 +30,7 @@ import {
   BUMP_EPOCH_LUA,
   RedisHoldLifecycle,
   RedisOrderHolds,
+  RedisPurchaseSessionStore,
   RedisSeatStore,
   type RebuildReport,
   routeStreamEntry,
@@ -38,7 +41,9 @@ import {
   toLedgerHoldEvent,
 } from '../src/modules/inventory/index.js';
 import { DrizzleRebuildOrders } from '../src/modules/booking/index.js';
+import { claimsOf, ISS, newKey, signAdmission } from '../test/admission-fixtures.js';
 import { DAY, fingerprintOf, type HoldList, holdListKey } from '../test/hold-cases.js';
+import { newJti, openInput } from '../test/purchase-session-cases.js';
 import { patient } from './patient-redis.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { streamItems } from './seat-stream.js';
@@ -1120,8 +1125,7 @@ describe('구매 세션의 홀드 좌석 목록 되살리기(ADR-0512 결정 5, 
     expect(await rebuilderOf({ seatMap }).rebuild(eventId, { keepUntilMs })).toMatchObject({ result: 'REBUILT', held: 3, sold: 0 });
     expect(await holdListOf(eventId, ps)).toEqual({ fields: { [`h:${first.holdId}`]: `${S(5).seatId},${S(7).seatId}`, [`h:${second.holdId}`]: S(6).seatId, fh: '1' }, expireAtMs: keepUntilMs });
 
-    const listed = await life().heldSeats(eventId, ps, first.holdId);
-    expect(listed).toEqual([S(5).seatId, S(7).seatId]);
+    expect(await life().heldSeats(eventId, ps, first.holdId)).toEqual({ kind: 'OK', seatIds: [S(5).seatId, S(7).seatId] });
     const mine = targetOf(first, [S(5), S(7)]);
     expect((await life().read(mine)).kind).toBe('OK');
     expect((await life().extend(mine)).kind).toBe('OK');
@@ -1132,6 +1136,49 @@ describe('구매 세션의 홀드 좌석 목록 되살리기(ADR-0512 결정 5, 
     expect(await quota(eventId, account)).toBeNull();
     // 이 세션은 이미 잡은 적이 있다
     expect(await store.hold({ ...holdOf(eventId, [10], account, keepUntilMs), purchaseSessionId: ps })).toMatchObject({ kind: 'OK', firstInSession: false });
+  });
+
+  test('FR-010 HL-11 ⑦ 회차 슬롯을 잃은 뒤 다시 만들기 전의 조회·연장·결제 화면 진입·바꾸기·해제는 503, 주문 확인은 STORE_UNAVAILABLE이고, 원장에서 다시 만든 뒤에는 같은 요청이 모두 된다 [S-T26]', async () => {
+    const eventId = uuidv7(systemClock);
+    const keepUntilMs = Date.now() + 2 * DAY;
+    const seatMap = seatMapOf(eventId);
+    const [accountId, jti, key] = [randomUUID(), newJti(), newKey('k1')];
+    const sessions = new RedisPurchaseSessionStore(redis);
+    await sessions.open(openInput({ now: () => Date.now() }, jti, { accountId, eventId }));
+    const manage = new ManageHolds({ seatMap, sessions, lifecycle: life(), keys: new Map([['k1', key.pub]]), issuer: ISS, clock: systemClock });
+    await store.openSale({ eventId, seatCount: SEAT_COUNT, keepUntilMs });
+    const hold: HoldInput = { ...holdOf(eventId, [4, 5], accountId, keepUntilMs), purchaseSessionId: jti };
+    expect((await store.hold(hold)).kind).toBe('OK');
+    await relayToLedger(eventId);
+
+    const mine = { accountId, purchaseSessionId: jti, holdId: hold.holdId };
+    const token = signAdmission(key, claimsOf({ nowMs: Date.now(), jti, accountId, eventId }));
+    /** 답한 좌석(해제는 null), 거절이면 오류 코드 */
+    const answer = (p: Promise<{ seatIds: string[] } | null | void>) =>
+      p.then(
+        (r) => (r ? r.seatIds : null),
+        (e: unknown) => {
+          if (e instanceof HoldError) return e.code;
+          throw e;
+        },
+      );
+    /** 화면과 주문이 이 홀드로 보내는 요청 여섯(해제가 마지막이다) */
+    const askAll = async () => ({
+      '주문 확인': (await new RedisOrderHolds(redis, seatMap).check({ ...mine, eventId })).status,
+      조회: await answer(manage.read({ token, accountId, holdId: hold.holdId })),
+      연장: await answer(manage.extend(mine)),
+      '결제 화면 진입': await answer(manage.checkoutGrace(mine)),
+      바꾸기: await answer(manage.amend({ ...mine, change: { add: [S(7).seatId] } })),
+      해제: await answer(manage.release(mine)),
+    });
+
+    await loseEvent(eventId);
+    expect(await askAll()).toEqual({ '주문 확인': 'STORE_UNAVAILABLE', 조회: 'NOT_READY', 연장: 'NOT_READY', '결제 화면 진입': 'NOT_READY', 바꾸기: 'NOT_READY', 해제: 'NOT_READY' });
+
+    expect(await rebuilderOf({ seatMap }).rebuild(eventId, { keepUntilMs })).toMatchObject({ result: 'REBUILT', held: 2, sold: 0 });
+    const two = [S(4).seatId, S(5).seatId];
+    expect(await askAll()).toEqual({ '주문 확인': 'OK', 조회: two, 연장: two, '결제 화면 진입': two, 바꾸기: [...two, S(7).seatId], 해제: null });
+    expect(await bits(eventId)).toEqual(Array(SEAT_COUNT).fill(0));
   });
 
   test('FR-010 HL-06 ⑨ 목록은 원장 홀드와 묶인 주문의 홀드에만 쓴다(우선 구매 보류·판매 좌석의 세션에는 없다). 되살린 홀드로 주문 확인이 된다 [S-T26]', async () => {

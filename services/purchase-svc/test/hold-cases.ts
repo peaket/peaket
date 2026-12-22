@@ -958,6 +958,66 @@ export function holdCases(name: string, setup: () => Promise<SeatHarness>): void
     expect(await h.idem(e, ACCOUNT_A, key)).toBeNull();
   });
 
+  /**
+   * 목록이 사라질 시각(sessionKeepUntilMs)이 될 수 없는 값: 글로 적으면 앞 0 없는 16자리 이하의 양의 10진 정수가 아니다. 부르는 코드의 잘못이다.
+   * Lua의 tonumber는 nan·inf와 큰 수도 받으므로, 글의 모양과 길이를 보지 않으면 수명 없는 목록이나 쓰다 만 좌석이 남는다
+   */
+  const BAD_SESSION_KEEPS: [string, (nowMs: number) => unknown][] = [
+    ['NaN', () => Number.NaN],
+    ['Infinity', () => Number.POSITIVE_INFINITY],
+    ['-Infinity', () => Number.NEGATIVE_INFINITY],
+    ['undefined', () => undefined],
+    ['빈 글', () => ''],
+    ['0', () => 0],
+    ['음수', () => -1],
+    ['소수(하루 뒤 + 0.5)', (nowMs) => nowMs + DAY + 0.5],
+    ['지수 꼴(1e21)', () => 1e21],
+    ['17자리(1e16)', () => 1e16],
+    ['21자리(1e20)', () => 1e20],
+  ];
+
+  test.each(BAD_SESSION_KEEPS)(`[${name}] FR-010 HL-08 ㉓ 목록이 사라질 시각이 %s이면 홀드도 자동 배정도 일시 장애가 아닌 Error이고(끝난 세션이어도 SESSION_ENDED로 숨기지 않는다) 아무것도 쓰지 않는다 [ASVS v5.0.0-2.2.1]`, async (_what, valueAt) => {
+    const { h, e, keepUntilMs, input } = await world();
+    const keep = h.clock.now() + SESSION_KEEP_MS;
+    const bad = { sessionKeepUntilMs: valueAt(h.clock.now()) as number };
+    held(await h.store.hold(input(['A09'], { accountId: ACCOUNT_A, sessionKeepUntilMs: keep })));
+    await listToolsOf(h).endSession(e, sessionOf(ACCOUNT_C));
+    const SESSIONS = [
+      ['이미 잡아 목록이 있는 세션', ACCOUNT_A],
+      ['잡은 적이 없는 세션', ACCOUNT_B],
+      ['끝난 세션', ACCOUNT_C],
+    ] as const;
+    const direct = (accountId: string) => input(['A01', 'B01'], { accountId, sessionKeepUntilMs: keep, idempotencyKey: `direct-${accountId}` });
+    const auto = (accountId: string) => autoHoldInput(e, [ref('A05'), ref('A06')], { accountId, keepUntilMs, sessionKeepUntilMs: keep, idempotencyKey: `auto-${accountId}` });
+    /** 던진 것이 인자 오류면 그렇다고, 아니면 결과 종류나 던진 것 그대로 */
+    const outcome = (p: Promise<HoldResult | AutoHoldResult>, code: string) =>
+      p.then(
+        (r) => r.kind,
+        (x: unknown) => (x instanceof Error && !(x instanceof SeatStoreUnavailable) && x.message.includes(code) ? '인자 오류' : x),
+      );
+    const before = await snapshot(h, e);
+    const asked: [string, unknown, unknown][] = [];
+    for (const [what, a] of SESSIONS) {
+      asked.push([what, await outcome(h.store.hold({ ...direct(a), ...bad }), 'PEAKET_HOLD_ARGS'), await outcome(h.store.holdAuto({ ...auto(a), ...bad }), 'PEAKET_AUTO_ARGS')]);
+    }
+    expect(asked).toEqual(SESSIONS.map(([what]) => [what, '인자 오류', '인자 오류']));
+    expect(await snapshot(h, e)).toEqual(before);
+    for (const [what, a] of SESSIONS) expect([await h.idem(e, a, `direct-${a}`), await h.idem(e, a, `auto-${a}`)], what).toEqual([null, null]);
+    // 같은 요청이 맞는 값이면 잡힌다: 위의 오류는 그 값 때문이다
+    expect(await h.store.hold(direct(ACCOUNT_B))).toMatchObject({ kind: 'OK', firstInSession: true });
+    expect(await h.store.holdAuto(auto(ACCOUNT_B))).toMatchObject({ kind: 'OK', firstInSession: false });
+  });
+
+  test(`[${name}] FR-010 HL-08 ㉖ 목록이 사라질 시각으로 안전한 정수의 끝(2^53 − 1, 16자리)까지 받는다: 홀드도 자동 배정도 잡히고 목록은 그 시각에 사라진다`, async () => {
+    const { h, e, keepUntilMs, input } = await world();
+    const { holdList } = listToolsOf(h);
+    const last = Number.MAX_SAFE_INTEGER;
+    expect((await h.store.hold(input(['A01', 'B01'], { accountId: ACCOUNT_A, sessionKeepUntilMs: last }))).kind).toBe('OK');
+    expect((await h.store.holdAuto(autoHoldInput(e, [ref('A05'), ref('A06')], { accountId: ACCOUNT_B, keepUntilMs, sessionKeepUntilMs: last }))).kind).toBe('OK');
+    // Redis 클라이언트는 이 수의 답을 1 크게 읽는다(정수 답을 자리마다 배정도로 더한다). 저장소에는 2^53 − 1이 그대로 있다
+    for (const a of [ACCOUNT_A, ACCOUNT_B]) expect([last, last + 1], a).toContain((await holdList(e, sessionOf(a)))?.expireAtMs);
+  });
+
   type World = Awaited<ReturnType<typeof world>>;
   /** 이미 A09를 잡아 목록이 있는 세션이 한 번 더 부르기 전의 준비. 멱등 키를 돌려주면 그 호출이 그 키를 쓴다 */
   type Arrange = (w: World, firstKey: string) => Promise<string | void>;
