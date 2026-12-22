@@ -4,16 +4,19 @@ import { timingSafeEqual } from 'node:crypto';
 import { idempotencyKeyReused } from '@peaket/platform';
 import type { AuditChain, AuditRecord } from '../../audit/audit.js';
 import { ACTIVE_EVENT_CANCELLATION_STATUSES, eventCancellationView, type EventCancellationRecord, type EventCancellationStatus, type EventCancellationView } from '../domain/event-cancellation.js';
-import type { CoreApplyDue, CoreApplyStore, EventCancellationIdempotency, EventCancellationInsert, EventCancellationStore } from '../domain/ports.js';
+import { decisionNoticeDueOf, isDecisionNoticeTarget } from '../domain/decision-notice.js';
+import type { CoreApplyDue, CoreApplyStore, DecisionNoticeDue, DecisionNoticeStore, EventCancellationIdempotency, EventCancellationInsert, EventCancellationStore } from '../domain/ports.js';
 
 const ACTIVE: ReadonlySet<EventCancellationStatus> = new Set(ACTIVE_EVENT_CANCELLATION_STATUSES);
 /** core 반영 다시 하기 대상 상태(DB 저장소와 같다) */
 const CORE_APPLY_STATUSES: ReadonlySet<EventCancellationStatus> = new Set(['APPROVED', 'RUNNING', 'PAUSED', 'REFUND_WINDOW', 'COMPLETED']);
 
-export class MemoryEventCancellationStore implements EventCancellationStore, CoreApplyStore {
+export class MemoryEventCancellationStore implements EventCancellationStore, CoreApplyStore, DecisionNoticeStore {
   readonly rows = new Map<string, EventCancellationRecord>();
   /** core 반영 표시(ops 0016과 같은 세 칸, 요청 ID별) */
   readonly core = new Map<string, { appliedAtMs?: number; nextAtMs?: number; overdueAtMs?: number; supersededAtMs?: number }>();
+  /** 판정 알림 표시(ops 0071과 같은 두 칸, 요청 ID별) */
+  readonly #notices = new Map<string, { sentAtMs?: number; nextAtMs?: number }>();
   /** 멱등 기록: `계정\n작업\n키` → 지문과 처음 응답 */
   readonly #once = new Map<string, { hash: Buffer; view: EventCancellationView }>();
 
@@ -107,6 +110,24 @@ export class MemoryEventCancellationStore implements EventCancellationStore, Cor
     return [...this.rows.values()]
       .filter((r) => CORE_APPLY_STATUSES.has(r.status) && r.refundJobState !== null && this.core.get(r.requestId)?.appliedAtMs === undefined && this.core.get(r.requestId)?.supersededAtMs === undefined)
       .sort((a, b) => (a.approvedAt?.getTime() ?? 0) - (b.approvedAt?.getTime() ?? 0) || a.requestId.localeCompare(b.requestId));
+  }
+
+  async claimDecisionNotices(nowMs: number, limit: number, retryAfterMs: number): Promise<readonly DecisionNoticeDue[]> {
+    const nextOf = (r: EventCancellationRecord): number => this.#notices.get(r.requestId)?.nextAtMs ?? 0;
+    const picked = [...this.rows.values()]
+      .filter((r) => isDecisionNoticeTarget(r) && this.#notices.get(r.requestId)?.sentAtMs === undefined && nextOf(r) <= nowMs)
+      .sort((a, b) => nextOf(a) - nextOf(b) || a.requestedAt.getTime() - b.requestedAt.getTime() || a.requestId.localeCompare(b.requestId))
+      .slice(0, limit);
+    for (const r of picked) this.#notices.set(r.requestId, { nextAtMs: nowMs + retryAfterMs });
+    return picked.map(decisionNoticeDueOf);
+  }
+
+  async markDecisionNoticeSent(requestId: string, nowMs: number): Promise<void> {
+    if (this.#notices.get(requestId)?.sentAtMs === undefined) this.#notices.set(requestId, { sentAtMs: nowMs });
+  }
+
+  async deferDecisionNotice(requestId: string, untilMs: number): Promise<void> {
+    if (this.#notices.get(requestId)?.sentAtMs === undefined) this.#notices.set(requestId, { nextAtMs: untilMs });
   }
 
   async findActiveByEvent(eventId: string): Promise<EventCancellationRecord | undefined> {

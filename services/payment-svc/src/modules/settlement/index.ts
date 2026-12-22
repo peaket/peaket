@@ -67,6 +67,7 @@ export {
   settlementApprovalBriefView,
   settlementEventKey,
   statementEvent,
+  statementNotifiedEvent,
   TRADE_SETTLEMENTS_TOPIC,
   SETTLEMENT_DUE_LEASE_NAME,
   SettlementProblem,

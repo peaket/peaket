@@ -759,7 +759,7 @@ docs/design/d5 §9.1의 '공연 전날·당일 아침 월렛 열기, 입장 24�
 
 파트너 콘솔의 종 버튼을 누르면 열리는 알림 목록이다. 한 판매자의 여러 사람이 같은 알림을 보고, 읽음은 사람마다 따로 센다. 화면은 docs/design/d5-screen-blueprint.md §3.2, 표는 docs/data.md `partner_inbox`·`partner_inbox_read`, API는 docs/api/openapi.yaml의 `listPartnerNotifications`·`getPartnerNotificationUnreadCount`·`createPartnerNotificationRead`·`createPartnerNotificationReadAll`이다.
 
-- **적는 때**: 일이 바뀌는 그 트랜잭션 안이다. 둘 가운데 하나만 남는 일이 없다. 같은 일은 논리 열쇠(판매자 안에서 유일)로 한 줄만 남는다.
+- **적는 때**: core-svc에서 생기는 일은 그 일이 바뀌는 트랜잭션 안에서 적는다. 둘 가운데 하나만 남는 일이 없다. 다른 서비스에서 정해지는 정산과 회차 취소 판정은 아래 '다른 서비스에서 오는 알림'의 길로 받아 적는다. 같은 일은 논리 열쇠(판매자 안에서 유일)로 한 줄만 남는다.
 
 | 종류 | 언제 | 논리 열쇠를 이루는 값 | 싣는 값 |
 | --- | --- | --- | --- |
@@ -769,14 +769,24 @@ docs/design/d5 §9.1의 '공연 전날·당일 아침 월렛 열기, 입장 24�
 | `WEBHOOK_DELIVERY_FAILED` | 배달이 재시도를 다 써 `DEAD`가 됨. 꺼진 주소라 끝난 배달은 빼고, 주소 하나에 하루(KST) 한 줄 | 주소 ID, KST 날짜 | 날짜 |
 | `WEBHOOK_DISABLED` | 계속 실패해 주소를 끔(§9). 파트너가 스스로 끈 것은 알리지 않는다 | 주소 ID, 끈 시각 | 없음 |
 | `PAYOUT_POSTPONED` | 지급 연기 접수(§4.16) | §4.16의 중복 열쇠 | 바뀐 지급일 |
+| `SETTLEMENT_NOTIFIED` | 정산서 통지(첫 통지, 정정, 이의 기각 뒤 다시 통지) | 정산 사건의 `eventKey` | 정산서 종류, 알린 까닭. 회차 정산서면 공연 이름·회차 ID·시작 시각, 상품 정산서면 그 주의 시작·끝 |
+| `PAYOUT_COMPLETED` | 정산금 지급 완료 | 정산 사건의 `eventKey` | 위와 같고 까닭은 없다 |
+| `EVENT_CANCELLATION_DECIDED` | 회차 취소·연기 요청의 확정(일괄 환불이 시작된 뒤)과 판정 전 반려 | 요청 ID, 결과 | 취소인지 연기인지, 결과, 공연 이름, 회차 ID·시작 시각. 반려면 사유(200자까지), 연기 확정이면 새 시작 시각 |
+
+- **다른 서비스에서 오는 알림(추천 적용 2026-12-22, ADR-0517)**:
+  - 정산은 core-svc 소비자가 `trade.settlements`를 읽어 적는다. 알림이 되는 사건은 `STATEMENT_NOTIFIED`와 `PAYOUT_COMPLETED` 둘이고, 나머지와 모르는 종류는 읽고 지나간다. 까닭은 사건의 `noticeReason`을 따르고, 없거나 모르는 값이면 판본(`revision`)이 2 이상일 때 정정, 아니면 첫 통지로 본다. 값은 JSON이다. 토픽을 Avro로 옮길 때 이 처리기도 함께 바꾼다.
+  - 회차 취소 판정은 ops-svc만 부르는 내부 `POST /internal/v1/notify/event-cancellation-decisions`(내부 토큰)로 받는다. 본문은 `{requestId, eventId, promoterId, kind, result}`에 반려면 `reason`, 연기 확정이면 `newStartsAt`이다. 다른 칸은 받지 않는다. 성공은 202 `{created, duplicate}`, 토큰이 없거나 틀리면 401, 꼴이 틀리면 422 `invalid-notify-event`다. 보내는 쪽의 다시 보내기는 docs/features/transfer-refund.md §5 '판정을 파트너에게 알리기'다.
+  - 공연 이름·회차 시각·공연 ID는 보낸 값을 믿지 않고 core-svc가 제 표에서 읽는다. 없는 회차, 없는 판매자, 회차의 판매자가 다른 것은 넣지 않는다. 정산 사건은 보류 표로 가고(docs/streaming.md §2.6), 내부 입구는 422다.
+  - 보류는 업무 키 단위라, 정산 사건의 업무 키는 `eventKey`다. 판매자나 정산서로 두면 틀린 사건 하나가 바른 사건까지 막는다.
+  - 알림 보관 기간보다 오래된 정산 사건은 넣지 않고 지나간다. 소비자를 처음 켤 때는 토픽에 남은 사건이 한꺼번에 알림이 된다(ADR-0517 결정 6).
 
 - **글과 가는 곳**: 저장하지 않는다. 화면이 종류마다 정한 글로 그리고(`apps/partner/src/entities/notification/notice-view.ts`), 모르는 종류는 "새 알림이 있습니다"로 보이고 이동하지 않는다. 운영자가 쓴 사유는 글자로만 그린다.
 - **읽기**: 만든 시각이 늦은 것부터 커서로 준다. 커서의 꼴은 팬 알림함(§4.11)과 같다. 읽지 않은 수는 100에서 세기를 멈춘다. 다른 판매자의 알림·없는 ID·꼴이 틀린 ID는 같은 404다. 모두 읽음은 요청이 시작될 때 있던 것까지만 적는다.
 - **판매자 경계**: 세션의 판매자 조건과 행 보안(행마다 볼 수 있는 역할을 DB가 거르는 기능) 둘 다로 지킨다. 역할별 권한은 docs/security/authz-matrix.md §5.3이다.
 - **화면의 조회**: 화면이 보일 때만 1분마다 수를 묻고, 목록은 열 때 읽는다. 자동 조회는 유휴 시간을 늘리지 않는다(ADR-0505). 수 조회가 실패하면 직전 수를 두고, 한 번도 읽지 못했으면 버튼만 보인다.
 - **지우기**: 90일 [가정]이 지나면 정비 일 `partner-inbox-purge`가 묶음으로 지운다. 읽음도 함께 지워진다.
-- **시험**: PI-01~PI-18([계획](../review/plans/FEAT-partner-inbox-2026-12-22.md) §2)이다. core-svc `test/partner-inbox-contract.ts`를 메모리와 실제 PostgreSQL이 함께 돌고, 화면은 `apps/partner/src/widgets/partner-shell/inbox.test.mjs`가 본다.
-- **남는 것**: 정산서 통지·지급 완료·이의 결과·KYC 필요, 회차 취소 판정, 긴급 공지와 그 팝업. 같은 표에 종류를 더한다(ADR-0509 결정 4).
+- **시험**: PI-01~PI-18([계획](../review/plans/FEAT-partner-inbox-2026-12-22.md) §2)이다. core-svc `test/partner-inbox-contract.ts`를 메모리와 실제 PostgreSQL이 함께 돌고, 화면은 `apps/partner/src/widgets/partner-shell/inbox.test.mjs`가 본다. 정산·회차 취소 판정은 PS-01~PS-18([계획](../review/plans/FEAT-partner-inbox-settle-2026-12-22.md) §2)이다.
+- **남는 것**: KYC 필요, 긴급 공지와 그 팝업. 같은 표에 종류를 더한다(ADR-0509 결정 4, ADR-0517 '결과').
 
 ## 5. 대기실 오픈 안내 대량 발송(추천 적용 2026-10-30)
 
@@ -989,7 +999,7 @@ docs/architecture.md §8.4의 운영 확인 계측 표다. SLI는 실제로 재�
 | 이메일 평판이 나빠지지 않는다 | Amazon SES configuration set 이벤트(SNS)의 반송·스팸 신고 수 | 없다 | 알림 채널 | 하루 스팸 신고율 0.1% [가정] 초과 SEV3(`kind` hygiene). Google 안내의 '0.1% 아래 유지, 0.3% 피하기'를 따른다 | N-T13 |
 | 파트너 웹훅이 간다 | `webhook_delivery` 상태별 수, `webhook_endpoint_failing`(계속 실패하는 엔드포인트 수) | 없다 | 발송 원장 | DEAD 1건이면 SEV3(ADR-0078), 서명 비밀을 읽지 못하면 SEV3 | V-T24·V-T34 |
 | 파트너 알림 메일이 간다(2026-12-14, F-06-3-notice, §4.16) | 게이지 `notify_partner_oldest_open_seconds`(처리 중인 가장 오래된 `partner_notification` 행의 나이, 없으면 0)·`notify_partner_undelivered`(최근 24시간 [가정]에 `DEAD`·`EXPIRED`로 끝난 행 수) | 끝내 보내지 못한 알림 0건 | 발송 원장 | 나이 3,600초 [가정] 초과가 5분이면 SEV3 `notify_partner_stuck`, 1건 이상이 1분이면 SEV3 `notify_partner_undelivered`, 런북 RB-19 | 파일 대역 무대에서 입구에 한 건을 넣고 `SENT`와 메일 한 줄을 본다 |
-| 파트너 콘솔 알림이 쌓인다(2026-12-22, §4.17) | `partner_inbox_created_total{kind}`(커밋된 새 줄만. 겹쳐서 넣지 않은 것은 세지 않는다), 정비 로그 `partner-inbox-purge`의 지운 줄 수(`deleted`) | 없다 | 없다(파트너 알림 메일과 함께 다음에 더한다) | 경보 없음. 판매 승인·반려가 있는 날 0이면 이상으로 보고 살핀다 | 승인 뒤 콘솔의 알림함을 연다 |
+| 파트너 콘솔 알림이 쌓인다(2026-12-22, §4.17) | `partner_inbox_created_total{kind}`(커밋된 새 줄만. 겹쳐서 넣지 않은 것은 세지 않는다), 정비 로그 `partner-inbox-purge`의 지운 줄 수(`deleted`) | 없다 | 없다(파트너 알림 메일과 함께 다음에 더한다) | 경보 없음. 판매 승인·반려가 있는 날이나 정산서를 통지한 날 그 종류가 0이면 이상으로 보고 살핀다. 정산은 `trade.settlements`의 소비자 지연과 보류 수를, 회차 취소 판정은 docs/features/transfer-refund.md §13의 보내지 못한 수를 함께 본다 | 승인·정산서 통지·취소 판정 뒤 콘솔의 알림함을 연다 |
 | SES 결과 구독이 확인됐다(ADR-0420) | 운영 로그 `notify-sns-subscription-pending`(`topicArn`·`token`), `notify_provider_webhook_rejected_total{provider="ses", reason="SUBSCRIPTION_CONFIRMATION"}` | 없다 | 알림 채널 | 경보 없음. 켜기 런북의 확인 단계에서 본다 | SNS 구독 상태가 '확인됨'이고 시험 발송의 `Delivery` 사건이 원장에 붙는다 |
 | 운영 밖 실발송이 허용 목록 안에서만 나간다(ADR-0420) | 시작 거부 오류(`PEAKET_NOTIFY_TEST_ALLOWLIST`), 목록 밖 수신자의 `DEAD`(`test-recipient-not-allowed`) | 없다 | 발송 원장 | 경보 없음(데모·로컬 전용) | 데모를 켠 뒤 목록 밖 주소로 낸 시험 작업 하나가 대행사를 부르지 않고 `DEAD`다 |
 
@@ -1011,7 +1021,7 @@ docs/architecture.md §8.4의 운영 확인 계측 표다. SLI는 실제로 재�
 | 대량 발송·조각 | 회차, 단계, 판, 창, 신청 ID 범위, 합계(사람 식별값 없음) | 끝난 뒤 30일 [가정] 정비 묶음으로 지운다(추천 적용 2026-10-30) | docs/data.md §6 |
 | 파트너 웹훅 원장 | thin 본문, 상태, 응답 코드 | 끝난 뒤 30일 [가정] | ADR-0109 |
 | 파트너 알림 원장(`partner_notification`) | 중복 열쇠, 종류, 판매자 ID, 미룬 지급일, 상태, 오류 이름, 대행 메시지 ID. 주소·상호·금액·본문은 없다 | 끝난 뒤 90일 [가정] | ADR-0468 |
-| 파트너 콘솔 알림함(`partner_inbox`·`partner_inbox_read`) | 판매자 ID, 논리 열쇠, 종류, 값(공연 이름·반려 사유·날짜), 대상 ID, 읽은 계정 ID와 시각. 이메일·전화·계좌·금액·웹훅 주소는 없다 | 만든 뒤 90일 [가정] | ADR-0509 |
+| 파트너 콘솔 알림함(`partner_inbox`·`partner_inbox_read`) | 판매자 ID, 논리 열쇠, 종류, 값(공연 이름·반려 사유·날짜·회차 ID와 시각), 대상 ID, 읽은 계정 ID와 시각. 이메일·전화·계좌·금액·웹훅 주소는 없다 | 만든 뒤 90일 [가정] | ADR-0509, ADR-0517 |
 
 - **알림 문구 변수 규칙**(추천 적용 2026-10-30): `notification_job.vars`에는 그 알림 종류의 허용 목록 스키마에 있는 값만 넣는다. 넣을 수 있는 것은 대상 ID와 화면에 보일 공개 값(공연명, 회차 일시, 좌석 등급, 금액, 예매번호 끝 4자리, 기한)이다. 판매자 정보 7항목은 변수에 넣지 않고 이메일을 보낼 때 catalog에서 읽는다(§4.9.2). 이름·이메일·전화번호·주소·계좌번호·연계정보·pid·예매번호 전체·좌석 번호·문의 본문은 넣지 않는다. 작업을 만들 때 스키마 검사(Zod)가 모르는 키를 거부하고, 값 안의 이메일·전화번호 꼴(docs/features/search.md §11과 같은 패턴)을 찾으면 그 작업을 만들지 않고 오류로 센다. 받는 주소·전화번호는 보낼 때 identity에서 읽는다. 변수는 1KB [가정]까지다. 대량 발송은 변수를 조각에 두지 않고 보낼 때 카탈로그에서 읽는다.
 - **웹 푸시와 국외 이전**: 구독 주소·암호화한 본문·TTL·긴급도·Topic 머리·보낸 시각과 길이가 이용자 브라우저 회사의 푸시 서비스(주로 미국)로 간다(data-classification 국외 이전 목록 국-09). 국외 이전인지는 법률 확인 필요이고, 그 전까지 처리방침에 보수적으로 공개한다(ADR-0139 결정 6). Topic은 HMAC 값, 본문은 RFC 8291 암호화, VAPID `sub`는 팀 메일이다.

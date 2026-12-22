@@ -316,6 +316,10 @@ interface CommonWiring {
     readonly core?: import('./modules/event-cancellations/index.js').CoreEventStatus;
     /** 지표 ops_event_cancellation_core_apply_failures_total(main.ts가 서비스 레지스트리에 붙인다) */
     readonly coreApplyFailures?: { inc(): void };
+    /** 판정 알림을 core-svc에 보내는 부품(ADR-0517, 시작 조립이 PEAKET_CORE_HTTP_URL로 채운다). 없으면 보내지 않는다 */
+    readonly decisionNoticeSender?: import('./modules/event-cancellations/index.js').DecisionNoticeSender;
+    /** 지표 ops_event_cancellation_notice_failures_total(main.ts가 서비스 레지스트리에 붙인다) */
+    readonly noticeFailures?: { inc(): void };
   };
 }
 
@@ -354,6 +358,8 @@ function eventCancellationDeps(
     ...(e.holds ? { holds: e.holds } : {}),
     ...(e.core ? { core: e.core } : {}),
     ...(e.coreApplyFailures ? { coreApplyFailures: e.coreApplyFailures } : {}),
+    ...(e.decisionNoticeSender ? { decisionNoticeSender: e.decisionNoticeSender } : {}),
+    ...(e.noticeFailures ? { noticeFailures: e.noticeFailures } : {}),
     ...(o.calendar ? { calendar: o.calendar } : {}),
   };
 }

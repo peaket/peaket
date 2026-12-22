@@ -11,7 +11,7 @@ import { TextField } from '@peaket/ds/TextField';
 import { formatWon, getProduction, requireProduction, type Production } from '@/entities/production';
 import { routes } from '@/shared/config/routes';
 import { CANCELLATION_STATES, type CancellationState } from '@/shared/config/states/scr044';
-import { readPreview, type RouteProps } from '@/shared/lib/preview';
+import { readParam, readPreview, type RouteProps } from '@/shared/lib/preview';
 import { AdminOnly } from '@/features/admin-only';
 import { BigScreenNotice } from '@/shared/ui/BigScreenNotice';
 import { InfoTip } from '@/shared/ui/info-tip';
@@ -38,7 +38,9 @@ interface Ctx {
 
 export default async function CancellationRequestPage({ params, searchParams }: RouteProps<{ id: string }>) {
   const { id } = await params;
-  // 실제 공연(UUID)은 서버 값으로 그린다. 목업 공연(prd-…)이면 지금 퍼블리싱 화면을 그대로 본다(BAT-421)
+  // 실제 공연(UUID)은 서버 값으로 그린다. 목업 공연(prd-…)이면 지금 퍼블리싱 화면을 그대로 본다(BAT-421). ?round=는 처음 고를 회차다(파트너 알림이 붙인다, ADR-0517)
+  const round = readParam(await searchParams, 'round');
+  if (!getProduction(id) && round) return <LiveCancellationRequest productionId={id} round={round} />;
   if (!getProduction(id)) return <LiveCancellationRequest productionId={id} />;
   const pv = readPreview(await searchParams, CANCELLATION_STATES, '요청 폼');
   const production = requireProduction(id);

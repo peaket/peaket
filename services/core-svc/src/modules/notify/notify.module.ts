@@ -55,6 +55,11 @@ import type { PartnerNoticeStore } from './domain/partner-notice.js';
 import { PartnerInbox } from './application/partner-inbox.js';
 import { MemoryPartnerInboxStore } from './adapters/memory-partner-inbox-store.js';
 import { DrizzlePartnerInboxStore } from './adapters/db/drizzle-partner-inbox-store.js';
+import { PartnerInboxSources } from './application/partner-inbox-sources.js';
+import { MemoryPartnerInboxSubjects } from './adapters/memory-partner-inbox-subjects.js';
+import { DrizzlePartnerInboxSubjects, DrizzlePartnerInboxWriter } from './adapters/db/drizzle-partner-inbox-sources.js';
+import { SettlementNoticeHandler } from './inbound/settlement-notice.handler.js';
+import { InternalNotifyEventCancellationController } from './inbound/internal-notify-event-cancellation.controller.js';
 import { PartnerNotificationController } from './inbound/partner-notification.controller.js';
 import type { PartnerInboxSignals, PartnerInboxStore } from './domain/partner-inbox.js';
 import { GrpcWalletReminderSource, emptyWalletReminderSource } from './adapters/grpc-wallet-reminder-source.js';
@@ -378,9 +383,10 @@ export class NotifyModule {
         useFactory: (store: PartnerInboxStore, clock: Clock) => new PartnerInbox(store, clock),
         inject: [PARTNER_INBOX_STORE, CLOCK],
       },
+      { provide: SettlementNoticeHandler, useFactory: (sources: PartnerInboxSources) => new SettlementNoticeHandler(sources), inject: [PartnerInboxSources] },
       ...fan.providers,
     ];
-    const controllers = [PartnerWebhookController, PartnerNotificationController, InternalWebhookEventController, InternalNotifyController, FanNotifyController, FanNotificationInboxController, InternalNotifyIdentityController, InternalNotifyTicketController, InternalNotifyTransferController, InternalNotifyPartnerController, ProviderEventsController, NotifyWebhookController, InternalNotifyResendController, InternalNotifyDeliveriesController];
+    const controllers = [PartnerWebhookController, PartnerNotificationController, InternalWebhookEventController, InternalNotifyController, FanNotifyController, FanNotificationInboxController, InternalNotifyIdentityController, InternalNotifyTicketController, InternalNotifyTransferController, InternalNotifyPartnerController, InternalNotifyEventCancellationController, ProviderEventsController, NotifyWebhookController, InternalNotifyResendController, InternalNotifyDeliveriesController];
     if (o.storage === 'database') {
       return {
         module: NotifyModule,
@@ -392,6 +398,11 @@ export class NotifyModule {
           { provide: NOTIFY_APP_STORE, useFactory: () => new DrizzleWebhookStore(o.notifyDatabase, o.partnerInboxSignals) },
           // 알림함 읽기·읽음은 파트너 역할(core_partner)의 행 보안을 거친다
           { provide: PARTNER_INBOX_STORE, useFactory: (db: Database) => new DrizzlePartnerInboxStore(db), inject: [NOTIFY_PARTNER_DATABASE] },
+          {
+            provide: PartnerInboxSources,
+            useFactory: (clock: Clock) => new PartnerInboxSources({ subjects: new DrizzlePartnerInboxSubjects(o.database), writer: new DrizzlePartnerInboxWriter(o.notifyDatabase, o.partnerInboxSignals), clock }),
+            inject: [CLOCK],
+          },
           { provide: WEBHOOK_STORE, useFactory: (db: Database) => new DrizzleWebhookStore(db), inject: [NOTIFY_PARTNER_DATABASE] },
           { provide: WEBHOOK_TRANSPORT, useValue: o.transport ?? new HttpsWebhookTransport() },
         ],
@@ -411,6 +422,12 @@ export class NotifyModule {
         { provide: WEBHOOK_STORE, useValue: store },
         { provide: NOTIFY_APP_STORE, useValue: store },
         { provide: PARTNER_INBOX_STORE, useValue: partnerInbox },
+        {
+          provide: PartnerInboxSources,
+          useFactory: (clock: Clock) =>
+            new PartnerInboxSources({ subjects: new MemoryPartnerInboxSubjects(o.catalog ?? new MemoryCatalogRepository()), writer: { insert: async (entry) => partnerInbox.insert(entry) }, clock }),
+          inject: [CLOCK],
+        },
         {
           provide: WEBHOOK_TRANSPORT,
           useValue:

@@ -207,6 +207,46 @@ RV-13을 고친 뒤 맞는 구현 둘로 `event-cancellation-notice.int`를 다�
 - **CLAUDE.md**: core-svc 단위 시험이 payment-svc `test/support/settlement-notices.ts`(와 그 원본)를 새로 읽고, ops-svc 통합 시험이 core-svc를 또 읽는다. '의존 선언 밖 상대 경로' 문단에 앞의 것을 더해야 한다. 기록 담당이 고친다.
 - `partner-inbox-settle.int.test.ts`는 Kafka 컨테이너와 `dist/main.js`를 띄운다. PS-09 ⑥(답이 없음)은 어댑터의 시간 한도를 실제 시계로 기다린다(3초씩 두 번 이상).
 
+## 7. 구현 결과
+
+I-02~I-09를 모두 넣었다. 시험·계약·`turbo.json`·`ci-node.yml`은 고치지 않았다.
+
+### 7.1 구현이 고른 것
+
+- **취소 판정은 1분 고리만으로 보낸다.** 판정 코드는 알림을 부르지 않는다. 대신 알림이 판정 뒤 최대 1분 [가정] 늦다. 한 바퀴의 20건은 함께 보낸다. 차례로 보내면 core-svc가 답하지 않을 때 잡아 둔 1분을 넘겨 다른 파드가 또 잡는다.
+- **늦음 로그는 실패할 때마다 남는다.** 판정 뒤 10분이 지난 요청은 5xx면 1분, 4xx면 10분 간격으로 `event-cancellation-notice-overdue`가 나온다. 한 번만 남기려면 표시 칸이 하나 더 든다.
+- **core 마이그레이션은 둘이다.** 0089가 종류 검사를 `NOT VALID`로 넓히고 0090이 따로 검증한다. 한 트랜잭션에서 하면 훑는 동안 알림 넣기가 막힌다. ops도 둘이다. 0071이 칸을 더하면서 같은 트랜잭션에서 이미 끝난 요청을 '보냄'으로 적고, 0072가 부분 인덱스를 동시 생성한다.
+- **알림의 회차 앞에 '회차'를 붙였다.** 뒤에 오는 알림 시각과 헷갈리지 않게 "회차 2/25(목) 01:00 KST"로 보인다. §2.1의 제목은 그대로다.
+- **payment-svc `relay.ts`도 고쳤다(I-09).** 이 릴레이는 쿠버네티스 Lease만 써서 호스트에서 뜨지 못한다. purchase-svc 릴레이처럼 local·ci의 파드 밖에서는 프로세스 안 Lease를 쓴다. 운영 동작은 같다.
+- **`CancellationRequestPage.tsx`의 갈래가 둘이다.** 앞 묶음의 `wiring.test.mjs`가 `?round=` 없는 줄을 글자 그대로 보므로, 그 줄을 두고 `?round=`가 있을 때의 줄을 앞에 더했다.
+
+### 7.2 시험
+
+| 시험 | 결과 |
+| --- | --- |
+| core-svc 단위 전체 | 1,936 통과, 마이그레이션 시험 24 통과 |
+| ops-svc 단위 전체 | 2,456 가운데 12 실패·209 건너뜀(파일 21개). 까닭은 바쁜 PC의 시간 초과와 그 여파다. 그 21개 파일만 다시 돌려 331 모두 통과 |
+| payment-svc 단위 전체 | 3,994 가운데 10 실패·19 건너뜀(파일 10개). 까닭은 위와 같다. 그 10개 파일만 다시 돌려 182 모두 통과 |
+| apps/partner 전체, ds 전체 | 726 통과, 88 통과 |
+| core-svc 통합 | `partner-inbox-settle` 29, `partner-inbox` 49, `notify-partner` 13, `notify-role` 8, `review-withdrawn-consumer` 2, `webhook-lease` 1 통과 |
+| ops-svc 통합 | `event-cancellation-notice`와 `-flow` 11, `event-cancellations` 27, `event-cancellation-rls` 10, `event-refund-grpc` 11, `payout-notice-flow` 2, `migrate-hooks` 7 통과 |
+| payment-svc 통합 | `settlement-flow` 15, `settlement-recalculation` 11, `settlement-toss-payout` 10, `payment-relay` 4 통과 |
+| 타입 검사(세 서비스·partner·ds), `pnpm lint`, 계약 `gen:check` 둘 | 통과 |
+| `deploy/gateways`, 관련 `tools/ci` | 138 통과, 133 통과 |
+| `deploy/workloads` | 77 통과, 1 실패. `notify-sender.test.mjs`의 GAT-250 F-06-6 ⑳은 메시 원천에서 부르는 쪽이 하나이길 바라는데 이미 셋이다. 이 묶음이 고친 줄을 되돌려도 실패한다 |
+| `check_all.py` | 오류 13건. 모두 전부터 있던 `staff` 계열이다 |
+
+### 7.3 돌리지 못한 것
+
+- `tools/local/dev-stack.mjs`는 문법 검사만 했다. 도는 개발 서버로 보는 끝에서 끝 확인은 감독 몫이다(§5).
+- 판정 알림을 고르는 질의의 실행 계획은 재지 않았다. docs/data.md §5.1에 기대 계획을 [추정]으로 적었다.
+
+### 7.4 로컬에 넣는 차례
+
+1. core 마이그레이션 0089·0090, ops 마이그레이션 0071·0072
+2. core-svc → ops-svc → payment-svc 빌드와 다시 시작. 릴레이가 `dist/relay.js`를 읽으므로 payment-svc 빌드가 먼저 있어야 한다
+3. 개발 서버를 새 `dev-stack.mjs`로 다시 띄운다. 처음 켜면 payment-svc Outbox에 쌓여 있던 `trade.payments`·`trade.settlements` 사건이 한꺼번에 나간다
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -216,6 +256,7 @@ RV-13을 고친 뒤 맞는 구현 둘로 `event-cancellation-notice.int`를 다�
 | review | a42856e369f812ab0 | claude-opus-5-6 | 2026-12-22T20:30+09:00 | 2026-12-22T20:50+09:00 |
 | review | a42856e369f812ab0 | claude-opus-5-6 | 2026-12-22T21:30+09:00 | 2026-12-22T21:59+09:00 |
 | review | a42856e369f812ab0 | claude-opus-5-6 | 2026-12-22T22:11+09:00 | 2026-12-22T22:19+09:00 |
+| impl | ad2389f911bab5c6b | claude-opus-5-6 | 2026-12-22T22:19+09:00 | 2026-12-22T23:04+09:00 |
 
 ## 리뷰
 

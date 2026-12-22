@@ -21,7 +21,7 @@ import {
   payoutEvent,
   recalculationView,
   SettlementProblem,
-  statementEvent,
+  statementNotifiedEvent,
   type EventRecalculationView,
   type PayoutRecord,
   type RecalculatedStatement,
@@ -406,7 +406,7 @@ export class EventRecalculations {
         return {
           record,
           sources,
-          notify: { disputeDueAt, audit: notifyAudit, event: statementEvent(notified, 'STATEMENT_NOTIFIED', now, notifyAudit.auditId) },
+          notify: { disputeDueAt, audit: notifyAudit, event: statementNotifiedEvent(notified, 'REVISED', now, notifyAudit.auditId) },
           audits,
           ...(negative ? { closeNegative: { receivableId: negative.receivableId, amount: negative.remaining, moveId: uuidv7(this.d.clock), at: now } } : {}),
         };

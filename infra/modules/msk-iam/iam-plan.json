@@ -23,7 +23,8 @@
       "podIdentityActions": ["s3:GetObject"],
       "clusters": {
         "trade-control": [
-          { "topic": "trade.orders", "group": "core-svc", "actions": ["ReadData", "DescribeTopic", "Connect"] }
+          { "topic": "trade.orders", "group": "core-svc", "actions": ["ReadData", "DescribeTopic", "Connect"] },
+          { "topic": "trade.settlements", "group": "core-svc", "actions": ["ReadData", "DescribeTopic", "Connect"] }
         ]
       }
     },

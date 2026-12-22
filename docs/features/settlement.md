@@ -136,7 +136,7 @@ sequenceDiagram
   - **이의 받기**: `NOTIFIED`이고 기한 전인 정산서만 받는다(`HELD`·`CONFIRMED`·`DISPUTED` 등은 409 `settlement-not-disputable`). 이의 행·`DISPUTED`·감사·`STATEMENT_DISPUTED`를 한 트랜잭션에 쓴 뒤, ops-svc 내부 HTTP `POST /internal/v1/cs-cases`로 CS 처리함 '정산 이의' 건(`STATEMENT_DISPUTE`, `sourceId` = 정산서 ID, `eventKey` = 이의 ID)을 연다. ops가 답하지 않아도 이의는 그대로 받고(202, 계약 `createPartnerSettlementDispute`), 건을 열지 못한 이의(`statement_dispute.case_requested_at`이 빔)는 정산 일꾼이 30분 [가정]마다 다시 보낸다. ops는 같은 종류·같은 정산서의 열린 건을 하나로 모은다. 건을 연 뒤 `case_requested_at`을 쓰지 못해도 이의 응답은 202이고, 다음 점검이 다시 보낸다(리뷰 RV-05).
   - **기각**: `cs_lead`가 CS 처리함 건에서 사유(1~2,000자)를 적어 `POST /v1/ops/settlements/{statementId}/dispute-dismissal`을 부른다. 열린 이의를 `DISMISSED`·사유·처리자·시각으로 닫고, 정산서를 `NOTIFIED`(기한 = 처리 시각 + 1영업일)로 돌린 뒤 `STATEMENT_NOTIFIED`를 다시 쓴다(판본은 그대로). `DISPUTED`가 아니면 409다. 기각 응답은 CS 처리함 건 상세(openapi `CsCaseDetail.statementDispute`)와 같은 칸(정산서 ID·종류·회차·기간·금액 항목·상태·이의 기한)만 싣고, 결제사·결제 상점·정산 계좌·묶음 ID·대사로 뺀 결제 ID는 싣지 않는다(리뷰 RV-03). 이의 인정(`ADJUSTED`)은 그 이의에 붙은 수기 조정을 적용할 때만 된다(§4.3). 이의 결과를 바로 `ADJUSTED`로 적는 길은 두지 않는다.
   - **자동 확정**: 정산 일꾼이 30분 [가정]마다 기한이 지난 `NOTIFIED`를 `CONFIRMED`로 바꾸고 `STATEMENT_CONFIRMED`를 쓴다(회차 계산은 06시 그대로다). `DISPUTED`·`HELD`는 건드리지 않는다. 확정하는 정산서의 지급액이 0 이하면 같은 트랜잭션에서 `CARRIED_OVER`로 끝내고 `STATEMENT_CARRIED_OVER`를 쓰며, 0 아래면 그 결제사의 미수금 `NEGATIVE_STATEMENT`(금액 = 지급액의 절댓값, 근거 `negative-statement:{정산서 ID}`)를 함께 만든다. 보류를 푼 재확정(`HELD` → `CONFIRMED`)도 같다.
-  - **받는 쪽**: core-svc notify가 `trade.settlements`를 받아 파트너 웹훅 `statement.notified`로 보내는 소비자는 GAT-270의 운영 전 몫(Kafka Outbox 소비자)이다. 그 전에는 파트너가 SCR-027 목록의 상태·이의 기한으로 통지를 본다.
+  - **받는 쪽**: core-svc notify가 `trade.settlements`를 받아 파트너 웹훅 `statement.notified`로 보내는 소비자는 GAT-270의 운영 전 몫(Kafka Outbox 소비자)이다. 그 전에는 파트너가 SCR-027 목록의 상태·이의 기한으로 통지를 본다. 파트너 콘솔 알림함에는 통지·정정·이의 기각·지급 완료가 뜬다(2026-12-22, ADR-0517, docs/features/notify.md §4.17). 기각도 같은 `STATEMENT_NOTIFIED`로 나가므로, 사건의 `noticeReason`에 첫 통지인지 정정(조정·다시 계산)인지 기각인지를 적는다.
 
 ### 4.3 수기 조정
 
@@ -465,6 +465,7 @@ sequenceDiagram
 | 운영 경보 `settlement_payout_overlap`: 보류되거나 옛 판이 된 정산서에 살아 있는 지급 건이 남음, 포트원 정산 내역에만 있는 지급할 수 없는 정산건, 닫은 뒤 늦게 만들어져 취소하지 못한 정산건(2026-12-14, ADR-0466) | 1건 이상이면 SEV2로 알리고 CS 처리함 건을 만든다(RB-19). 두 번 지급될 수 있다 |
 | 운영 경보 `settlement_toss_payout_unconfirmed`: 회차 취소로 다시 계산해야 하는데 접수됐는지 모르는 토스 지급 건이 1시간 [가정] 넘음(2026-12-15, ADR-0466) | 1건 이상이면 SEV3와 CS 처리함 건. 사람이 상점관리자에서 확인한다(RB-19) |
 | 운영 경보 `settlement_portone_transfer_unconfirmed`: 만들었는지 모르는 포트원 정산건이 1시간 [가정] 넘음(같은 결정) | 1건 이상이면 SEV3 |
+| core-svc `partner_inbox_created_total{kind="SETTLEMENT_NOTIFIED"}`·`{kind="PAYOUT_COMPLETED"}`: 파트너 콘솔 알림함에 새로 적은 정산 알림 수(2026-12-22, ADR-0517, docs/features/notify.md §4.17) | 경보 없음. 정산서를 통지한 날 0이면 payment-svc 릴레이, `trade.settlements` 소비자 지연, 보류 수를 차례로 본다 |
 | `settlement_seller_kyc_required{pg}` | 보류 금액과 함께 대시보드에 보여 준다 |
 | `settlement_webhook_signature_invalid_total` | 10분에 5건 이상이면 SEV2(보안) |
 | `settlement_receivable_open_krw` | 30일이 넘은 미수금은 주간 보고에 넣는다 |

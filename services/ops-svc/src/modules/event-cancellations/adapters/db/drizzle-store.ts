@@ -5,6 +5,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { IDEMPOTENCY_RECORD_TABLE, IDEMPOTENCY_RETENTION_MS, IdempotencyStore, idempotencyKeyReused, systemClock, type Clock, type Database, type DbTransaction } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import { appendAuditIn, type AuditRecord } from '../../../audit/audit.js';
+import { decisionNoticeDueOf } from '../../domain/decision-notice.js';
 import {
   ACTIVE_EVENT_CANCELLATION_STATUSES,
   eventCancellationView,
@@ -16,7 +17,7 @@ import {
   type EventCancellationVia,
   type EventCancellationView,
 } from '../../domain/event-cancellation.js';
-import type { CoreApplyDue, CoreApplyStore, EventCancellationIdempotency, EventCancellationInsert, EventCancellationStore } from '../../domain/ports.js';
+import type { CoreApplyDue, CoreApplyStore, DecisionNoticeDue, DecisionNoticeStore, EventCancellationIdempotency, EventCancellationInsert, EventCancellationStore } from '../../domain/ports.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -113,7 +114,12 @@ const CORE_APPLY_TARGET = sql.raw(
   `core_applied_at is null and core_apply_superseded_at is null and refund_job_state is not null and status in ('APPROVED', 'RUNNING', 'PAUSED', 'REFUND_WINDOW', 'COMPLETED')`,
 );
 
-export class DrizzleEventCancellationStore implements EventCancellationStore, CoreApplyStore {
+/** 보낼 판정 알림(ops 0072 부분 인덱스와 같은 조건, 메모리 저장소의 isDecisionNoticeTarget과 같은 뜻) */
+const DECISION_NOTICE_TARGET = sql.raw(
+  `decision_notice_sent_at is null and promoter_id is not null and (status = 'REJECTED' or (refund_job_state is not null and status in ('APPROVED', 'RUNNING', 'PAUSED', 'REFUND_WINDOW', 'COMPLETED')))`,
+);
+
+export class DrizzleEventCancellationStore implements EventCancellationStore, CoreApplyStore, DecisionNoticeStore {
   readonly #idempotency: IdempotencyStore;
   readonly #clock: Clock;
 
@@ -196,6 +202,35 @@ export class DrizzleEventCancellationStore implements EventCancellationStore, Co
        where e.request_id = picked.request_id
       returning e.request_id::text as request_id, e.event_id::text as event_id`);
     return (r.rows as { request_id: string; event_id: string }[]).map((x) => ({ requestId: x.request_id, eventId: x.event_id }));
+  }
+
+  /** 잡기와 미루기가 한 문장이다. 보내는 동안 행 잠금도 연결도 붙들지 않는다 */
+  async claimDecisionNotices(nowMs: number, limit: number, retryAfterMs: number): Promise<readonly DecisionNoticeDue[]> {
+    const r = await this.database.db.execute(sql`
+      with picked as (
+        select request_id as picked_id from event_cancellation_request
+         where ${DECISION_NOTICE_TARGET} and (decision_notice_next_at is null or decision_notice_next_at <= ${new Date(nowMs)}::timestamptz)
+         order by decision_notice_next_at nulls first, requested_at, request_id
+         limit ${limit}::int
+         for update skip locked)
+      update event_cancellation_request
+         set decision_notice_next_at = ${new Date(nowMs + retryAfterMs)}::timestamptz
+        from picked
+       where request_id = picked_id
+      returning ${COLUMNS}`);
+    return (r.rows as unknown as Row[]).map(recordOf).map(decisionNoticeDueOf);
+  }
+
+  async markDecisionNoticeSent(requestId: string, nowMs: number): Promise<void> {
+    await this.database.db.execute(sql`
+      update event_cancellation_request set decision_notice_sent_at = ${new Date(nowMs)}::timestamptz
+       where request_id = ${requestId}::uuid and decision_notice_sent_at is null`);
+  }
+
+  async deferDecisionNotice(requestId: string, untilMs: number): Promise<void> {
+    await this.database.db.execute(sql`
+      update event_cancellation_request set decision_notice_next_at = ${new Date(untilMs)}::timestamptz
+       where request_id = ${requestId}::uuid and decision_notice_sent_at is null`);
   }
 
   /** 같은 멱등 키의 커밋된 처음 응답(보관 기간 안). 넣기의 멱등 규칙(platform IdempotencyStore)과 같은 표·범위·지문 비교다 */

@@ -1,5 +1,5 @@
 // core-svc Kafka 소비자를 건다(W7-audit COV2-06, F-07-12 RV-02, F-06-1): 플랫폼 키 단위 소비자 하나(runKeyedConsumer, 그룹 peaket.core-svc.<환경>)가
-// 탈퇴 토픽·계정 병합·회차 판매 상태(trade.seats)·로그인 수단 변경·주문 사건(trade.orders)을 읽는다. 토픽별 처리는 라우터가 나눠 맡긴다.
+// 탈퇴 토픽·계정 병합·회차 판매 상태(trade.seats)·정산 사건(trade.settlements)·로그인 수단 변경·주문 사건(trade.orders)을 읽는다. 토픽별 처리는 라우터가 나눠 맡긴다.
 // 계정 병합은 core(찜 병합)와 notify(알림)가 함께 맡고, 주문 사건은 notify가 알림 네 종류만 처리한다. 보류는 core DB held_event(pid를 뺀 값)다.
 // 소비자와 함께 탈퇴 후기 다시 정리 반복(review-recheck.ts, 소유자 결정 2026-11-16 OPEN[44], ADR-0278)을 켜고, 멈출 때는 반복을 먼저 멈춘다.
 // 커밋이 없을 때는 가장 이른 곳부터 읽는다(플랫폼 기본, docs/streaming.md §2.6). 서비스 이름 core-svc로 소비자 지표(consumer_*)를 낸다.
@@ -21,7 +21,7 @@ export interface CoreConsumersOptions {
   auth?: KafkaAuth;
   /** 소비자 전용 core_app 풀(held_event 보류·보류 수 세기). API 경로의 풀과 따로 둔다(docs/streaming.md §2.6, 리뷰 K2) */
   database: Database;
-  /** 토픽별 처리기를 맡기는 CoreEventsHandler(탈퇴·계정 병합·회차 판매 상태) */
+  /** 토픽별 처리기를 맡기는 CoreEventsHandler(탈퇴·계정 병합·회차 판매 상태·정산 사건) */
   handler: KeyedHandler<unknown>;
   /** F-06-1 notify 처리기(병합·로그인 수단·주문)를 같은 그룹에서 함께 읽는다. 없으면 core 토픽만 읽는다 */
   notify?: NotifyEventHandler;

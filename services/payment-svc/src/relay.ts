@@ -1,7 +1,7 @@
 // payment-svc의 릴레이 프로세스 시작(BUILD_ORDER PRF-180, ADR-0116 결정 1·2, purchase-svc relay.ts와 같은 꼴).
 // 서비스와 같은 이미지를 다른 시작 명령으로 띄운다: node --import @peaket/platform/telemetry/register dist/relay.js
 // 조립은 relay-app.ts의 startPaymentRelay이고, 이 파일은 연결(릴레이·정비 역할 DB, Kafka 생산자, Lease API)을 만들고 닫는다.
-import { createDatabase, inClusterLeaseApi, kafkaAuthFromEnv, loadOutboxRelayProcessConfig } from '@peaket/platform';
+import { createDatabase, inClusterLeaseApi, kafkaAuthFromEnv, loadOutboxRelayProcessConfig, memoryLeaseApi } from '@peaket/platform';
 import { createKafkaProducer, kafkaOutboxPublisher } from '@peaket/platform/stream-worker';
 import { loadPortoneGatewayConfig, loadSimulatorGatewayConfig, loadTossGatewayConfig } from './config.js';
 import { PortoneGateway, createPgHttp, StaticPaymentGateways, TossPaymentGateway } from './modules/payment/server.js';
@@ -40,7 +40,8 @@ const relay = await startPaymentRelay({
   maintenanceDatabase,
   serviceDatabase,
   outboxPublisher: kafkaOutboxPublisher(producer),
-  leaseApi: inClusterLeaseApi(config.leaseName),
+  // 로컬 호스트 실행에는 쿠버네티스 API가 없으므로 프로세스 안 Lease를 쓴다(purchase-svc 릴레이와 같은 규칙. 운영·파드 안은 inClusterLeaseApi)
+  leaseApi: (env === 'local' || env === 'ci') && !process.env.KUBERNETES_SERVICE_HOST ? memoryLeaseApi() : inClusterLeaseApi(config.leaseName),
   gateways,
   holder: config.pod,
 });

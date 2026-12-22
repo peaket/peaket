@@ -53,7 +53,10 @@ import {
   type CoreApplyStore,
   type CoreEventStatus,
   CoreEventStatusRejected,
+  type DecisionNoticeSender,
+  type DecisionNoticeStore,
 } from '../domain/ports.js';
+import { DecisionNotices } from './decision-notices.js';
 import { resumeConditionOf } from '../domain/resume-condition.js';
 
 const audit = (recordType: string, recordId: string, payload: Record<string, unknown>, nowMs: number): AuditRecord => ({ recordType, recordId, payload, nowMs });
@@ -124,6 +127,12 @@ export interface EventCancellationExtra {
   readonly coreApplies?: CoreApplyStore;
   /** 지표 ops_event_cancellation_core_apply_failures_total(반영 실패마다 하나) */
   readonly coreApplyFailures?: { inc(): void };
+  /** 판정 알림을 core-svc에 보내는 부품(ADR-0517 결정 3). 없으면 보내지 않는다(local·ci에 core 주소가 없을 때) */
+  readonly decisionNoticeSender?: DecisionNoticeSender;
+  /** 판정 알림의 표시(ops 0071) */
+  readonly decisionNotices?: DecisionNoticeStore;
+  /** 지표 ops_event_cancellation_notice_failures_total(보내지 못할 때마다 하나) */
+  readonly noticeFailures?: { inc(): void };
   /** 영업일 달력(판정 기한 judgementDueAt = 요청 + 1영업일, F-06-2 ADR-0364 결정 2). 없으면 주말만 뺀다 */
   readonly calendar?: BusinessCalendar;
 }
@@ -149,6 +158,8 @@ const refundUnavailable = () => new EventCancellationProblem('event-refund-unava
 const saleStopUnavailable = () => new EventCancellationProblem('sale-stop-unavailable', 503, '판매를 멈추지 못해 확정하지 않았습니다');
 
 export class EventCancellations {
+  readonly #decisionNotices: DecisionNotices | undefined;
+
   constructor(
     private readonly store: EventCancellationStore,
     private readonly refunds?: EventRefundStarter,
@@ -156,7 +167,10 @@ export class EventCancellations {
     private readonly audit?: AuditChain,
     private readonly reauth?: EventCancellationReauth,
     private readonly extra: EventCancellationExtra = {},
-  ) {}
+  ) {
+    const { decisionNoticeSender: sender, decisionNotices, noticeFailures: failures, log } = extra;
+    this.#decisionNotices = sender && decisionNotices ? new DecisionNotices({ store: decisionNotices, sender, now, ...(failures ? { failures } : {}), ...(log ? { log } : {}) }) : undefined;
+  }
 
   /**
    * commander 회차 취소 요청(R-T23 ⑤⑥, openapi createOpsEventCancellation). 차례: 본문 → 재인증 → 판매 중지 확인 → (멱등 키 →) 진행 중 확인 → 미룸 걸기 → 넣기 → 판정 대기 건.
@@ -458,6 +472,11 @@ export class EventCancellations {
       );
     }
     return { applied, failed, overdue: overdue.length };
+  }
+
+  /** 끝난 판정(확정·반려)을 파트너 알림으로 보내는 고리 한 바퀴(1분 [가정]마다 시작 조립이 부른다, ADR-0517 결정 3). 던지지 않는다 */
+  async retryDecisionNotices(): Promise<void> {
+    await this.#decisionNotices?.retry();
   }
 
   /**

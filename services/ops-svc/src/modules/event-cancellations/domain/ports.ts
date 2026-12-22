@@ -167,6 +167,53 @@ export interface CoreApplyStore {
   markCoreApplyOverdue(nowMs: number, overdueAfterMs: number, limit: number): Promise<readonly { readonly requestId: string; readonly eventId: string }[]>;
 }
 
+// ---- 판정 알림(ADR-0517 결정 3, 파트너 알림함 SCR-062) ----
+
+/** core-svc에 보내는 판정 알림 한 건. 이 칸이 요청 본문 전부다(내부 판정 사유·판정자·귀책·금액은 없다) */
+export type DecisionNotice = { readonly requestId: string; readonly eventId: string; readonly promoterId: string; readonly kind: EventCancellationKind } & (
+  | { readonly result: 'REJECTED'; readonly reason: string }
+  | { readonly result: 'CONFIRMED'; /** 연기 확정에만 있다(ISO 8601) */ readonly newStartsAt?: string }
+);
+
+/** core-svc POST /internal/v1/notify/event-cancellation-decisions. 2xx가 아니거나 시간 초과·연결 실패면 던진다(4xx는 DecisionNoticeRejected) */
+export interface DecisionNoticeSender {
+  send(n: DecisionNotice): Promise<void>;
+}
+
+/** core가 판정 알림을 4xx로 거절했다. 상태 코드만 싣는다 */
+export class DecisionNoticeRejected extends Error {
+  constructor(readonly status: number) {
+    super(`core-svc가 판정 알림을 받지 않았다(status ${status})`);
+    this.name = 'DecisionNoticeRejected';
+  }
+}
+
+/** 다시 보내는 간격 1분 [가정], 한 번에 20건 [가정] */
+export const DECISION_NOTICE_RETRY_MS = 60_000;
+export const DECISION_NOTICE_BATCH = 20;
+/** 4xx(401 제외)로 거절된 알림은 10분 [가정] 뒤로 미뤄 새 알림의 자리를 막지 않는다 */
+export const DECISION_NOTICE_REJECTED_RETRY_MS = 600_000;
+/** 판정 뒤 이만큼 [가정] 지나도 못 보내면 오류 로그를 남긴다 */
+export const DECISION_NOTICE_OVERDUE_MS = 600_000;
+
+export interface DecisionNoticeDue {
+  readonly notice: DecisionNotice;
+  /** 늦음을 재는 시각. 확정은 확정 시각, 반려는 반려 시각이다 */
+  readonly decidedAtMs: number;
+}
+
+/**
+ * 판정 알림의 표시(ops 0071 decision_notice_sent_at·decision_notice_next_at). 요청 행의 판(version)과 고친 시각은 바꾸지 않는다(멈춤·재개의 조건부 저장과 겨루지 않게).
+ * 대상은 판매자를 아는 요청 가운데 반려됐거나, 확정되어 일괄 환불 시작의 답까지 적힌(refund_job_state 있음) 것이다
+ */
+export interface DecisionNoticeStore {
+  /** 보내지 않았고 다음 볼 시각이 지난(또는 빈) 요청을 limit건 잡아 다음 볼 시각을 지금 + retryAfterMs로 미룬다. 파드 여럿이 함께 돌려도 한 요청은 한쪽만 잡는다 */
+  claimDecisionNotices(nowMs: number, limit: number, retryAfterMs: number): Promise<readonly DecisionNoticeDue[]>;
+  /** core가 2xx로 답한 뒤에만 부른다. 이미 쓴 행은 그대로다 */
+  markDecisionNoticeSent(requestId: string, nowMs: number): Promise<void>;
+  deferDecisionNotice(requestId: string, untilMs: number): Promise<void>;
+}
+
 /** CS 처리함 JUDGEMENT_PENDING(대상 요청 ID). 같은 대상은 한 건 */
 export interface EventCancellationCases {
   judgementPending(requestId: string, nowMs: number): Promise<void>;

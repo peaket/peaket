@@ -15,7 +15,7 @@ import { useAdminGate } from '@/features/admin-only';
 import { getEventCancellation, getProductionDetail, newIdempotencyKey, requestEventCancellation, type PartnerEventCancellationStatus, type PartnerProductionDetail } from '@/shared/api/partner-live';
 import { isProblem, problemType } from '@/shared/api/problem';
 import { Modal } from '@/shared/ui/Modal';
-import { errorOf, kstLocalToIso, kstText, statusView, validateRequest, type FaultChoice, type RequestField } from '../model/live';
+import { errorOf, kstLocalToIso, kstText, startRoundOf, statusView, validateRequest, type FaultChoice, type RequestField } from '../model/live';
 
 const won = (n: number) => `₩${new Intl.NumberFormat('ko-KR').format(n)}`;
 const REQUEST_ADMIN_REASON = '회차 취소·연기 요청은 파트너 관리자만 할 수 있습니다';
@@ -31,9 +31,16 @@ const FAULT_OPTIONS: readonly { value: FaultChoice; label: string }[] = [
   { value: 'CONTENT_CHANGE', label: '공연 내용 변경' },
 ];
 
-export function LiveCancellationRequest({ productionId }: { productionId: string }) {
+export interface LiveCancellationRequestProps {
+  productionId: string;
+  /** 주소의 ?round= 값 그대로 */
+  round?: string;
+}
+
+export function LiveCancellationRequest({ productionId, round }: LiveCancellationRequestProps) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
-  const [selectedEventId, setSelectedEventId] = useState('');
+  /** 사람이 고른 회차와 그때의 ?round=. 주소가 다른 회차로 바뀌면(이 화면에서 다른 회차의 알림을 누름) 고른 것을 버리고 주소를 따른다 */
+  const [picked, setPicked] = useState<{ eventId: string; round: string | undefined } | null>(null);
   const [status, setStatus] = useState<PartnerEventCancellationStatus | null>(null);
   const [statusState, setStatusState] = useState<'none' | 'loading' | 'ready' | 'error'>('none');
   const [kind, setKind] = useState<'CANCEL' | 'POSTPONE'>('POSTPONE');
@@ -56,8 +63,6 @@ export function LiveCancellationRequest({ productionId }: { productionId: string
       try {
         const detail = await getProductionDetail(productionId);
         setLoad({ kind: 'ready', detail });
-        const rounds = [...detail.events].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt));
-        setSelectedEventId((prev) => prev || (rounds[1] ?? rounds[0])?.eventId || '');
       } catch (e) {
         setLoad({ kind: 'error', text: errorOf(e as never).text });
       }
@@ -66,6 +71,7 @@ export function LiveCancellationRequest({ productionId }: { productionId: string
 
   const detail = load.kind === 'ready' ? load.detail : null;
   const rounds = useMemo(() => (detail ? [...detail.events].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)) : []), [detail]);
+  const selectedEventId = picked !== null && picked.round === round ? picked.eventId : startRoundOf(rounds, round);
   const current = rounds.find((r) => r.eventId === selectedEventId) ?? null;
 
   const loadStatus = useCallback(async (eventId: string) => {
@@ -194,8 +200,8 @@ export function LiveCancellationRequest({ productionId }: { productionId: string
             label="회차 (필수)"
             fieldClassName="lg:col-span-4"
             value={selectedEventId}
-            onChange={(e) => setSelectedEventId(e.target.value)}
-            options={rounds.map((r) => ({ value: r.eventId, label: `${kstText(r.startsAt)}${r.status === 'CANCELED' ? ' · 취소됨' : ''}` }))}
+            onChange={(e) => setPicked({ eventId: e.target.value, round })}
+            options={rounds.map((r) => ({ value: r.eventId, label: `${kstText(r.startsAt)}${r.status === 'CANCELLED' ? ' · 취소됨' : ''}` }))}
             error={fieldError?.field === 'round' ? fieldError.message : undefined}
             hint="종료된 회차는 요청할 수 없습니다"
           />

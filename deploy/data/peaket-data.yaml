@@ -388,10 +388,10 @@ mskIam:
           action: sts:AssumeRole
         permissions:
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup]
-            resources: [cluster:trade-control, topic:identity.accounts-withdrawn, topic:trade.orders, topic:trade.tickets, group:peaket.core-svc.<env>]
+            resources: [cluster:trade-control, topic:identity.accounts-withdrawn, topic:trade.orders, topic:trade.settlements, topic:trade.tickets, group:peaket.core-svc.<env>]
       sessionName: core-svc-<env>
       writeTopics: []
-      readTopics: [identity.accounts-withdrawn, trade.orders, trade.tickets]
+      readTopics: [identity.accounts-withdrawn, trade.orders, trade.settlements, trade.tickets]
       consumerGroups: [peaket.core-svc.<env>]
     - name: ops-svc
       kind: api

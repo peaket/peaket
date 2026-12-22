@@ -3,7 +3,17 @@
 // 글을 저장하지 않고 종류와 값만 둔다. 이메일·전화·계좌·금액·웹훅 주소·비밀은 값에 싣지 않는다.
 import { decodeNotificationInboxCursor, encodeNotificationInboxCursor, type NotificationInboxCursor } from './notification-inbox.js';
 
-export const PARTNER_INBOX_KINDS = ['SALE_REVIEW_APPROVED', 'SALE_REVIEW_REJECTED', 'SELLER_CHANGE_DECIDED', 'WEBHOOK_DELIVERY_FAILED', 'WEBHOOK_DISABLED', 'PAYOUT_POSTPONED'] as const;
+export const PARTNER_INBOX_KINDS = [
+  'SALE_REVIEW_APPROVED',
+  'SALE_REVIEW_REJECTED',
+  'SELLER_CHANGE_DECIDED',
+  'WEBHOOK_DELIVERY_FAILED',
+  'WEBHOOK_DISABLED',
+  'PAYOUT_POSTPONED',
+  'SETTLEMENT_NOTIFIED',
+  'PAYOUT_COMPLETED',
+  'EVENT_CANCELLATION_DECIDED',
+] as const;
 export type PartnerInboxKind = (typeof PARTNER_INBOX_KINDS)[number];
 export type PartnerInboxVars = Readonly<Record<string, string | boolean>>;
 
@@ -43,6 +53,25 @@ export interface PartnerInboxStore {
   markRead(who: PartnerInboxReaderId, notificationId: string, now: Date): Promise<boolean>;
   /** now까지 생긴 알림을 모두 읽음으로 적는다. 이미 읽은 것의 시각은 그대로다 */
   markAllRead(who: PartnerInboxReaderId, now: Date): Promise<void>;
+}
+
+/** 다른 서비스에서 정해진 일(정산·취소 판정)의 알림을 넣는 곳. core-svc에는 함께 바뀌는 표가 없어 넣기 하나가 한 트랜잭션이다 */
+export interface PartnerInboxWriter {
+  /** 새로 넣었으면 true, 같은 논리 열쇠가 이미 있으면 false */
+  insert(entry: PartnerInboxEntry): Promise<boolean>;
+}
+
+/** 알림에 싣는 회차의 정보. 보내는 쪽의 값을 믿지 않고 core-svc가 제 표에서 읽는다(ADR-0517 결정 4) */
+export interface PartnerInboxRound {
+  readonly eventId: string;
+  readonly productionId: string;
+  readonly promoterId: string;
+  readonly productionTitle: string;
+  readonly startsAt: Date;
+}
+export interface PartnerInboxSubjects {
+  findRound(eventId: string): Promise<PartnerInboxRound | undefined>;
+  hasSeller(promoterId: string): Promise<boolean>;
 }
 
 /** 새로 생긴 알림을 세는 곳(partner_inbox_created_total). 트랜잭션이 커밋된 뒤에만 부른다 */
@@ -122,6 +151,64 @@ export const payoutPostponedEntry = (d: { readonly promoterId: string; readonly 
   kind: 'PAYOUT_POSTPONED',
   vars: { payoutDate: d.payoutDate },
   targetId: null,
+  createdAt: d.receivedAt,
+});
+
+/** 정산서를 알린 까닭(asyncapi SettlementEvent.noticeReason) */
+export const STATEMENT_NOTICE_REASONS = ['FIRST', 'REVISED', 'DISPUTE_DISMISSED'] as const;
+export type StatementNoticeReason = (typeof STATEMENT_NOTICE_REASONS)[number];
+
+/** 까닭이 없거나 모르는 값이면 판본으로 가른다(ADR-0517 결정 2) */
+export function statementNoticeReasonOf(raw: unknown, revision: number | undefined): StatementNoticeReason {
+  const known = STATEMENT_NOTICE_REASONS.find((r) => r === raw);
+  return known ?? ((revision ?? 1) >= 2 ? 'REVISED' : 'FIRST');
+}
+
+/** 정산서가 가리키는 것: 회차 하나이거나 상품 정산의 한 주 */
+export type StatementSubject = { readonly round: PartnerInboxRound } | { readonly periodStart: string; readonly periodEnd: string };
+
+interface SettlementOccurrence {
+  readonly promoterId: string;
+  readonly eventKey: string;
+  readonly occurredAt: Date;
+  readonly subject: StatementSubject;
+}
+
+const roundVars = (r: PartnerInboxRound) => ({ productionTitle: r.productionTitle, eventId: r.eventId, startsAt: r.startsAt.toISOString() });
+const statementVars = (s: StatementSubject): PartnerInboxVars =>
+  'round' in s ? { statementKind: 'EVENT', ...roundVars(s.round) } : { statementKind: 'PRODUCT', periodStart: s.periodStart, periodEnd: s.periodEnd };
+
+const settlementEntry = (kind: 'SETTLEMENT_NOTIFIED' | 'PAYOUT_COMPLETED', o: SettlementOccurrence, vars: PartnerInboxVars): PartnerInboxEntry => ({
+  promoterId: o.promoterId,
+  logicalKey: `settlement:${o.eventKey}`,
+  kind,
+  vars: { ...statementVars(o.subject), ...vars },
+  targetId: 'round' in o.subject ? o.subject.round.productionId : null,
+  createdAt: o.occurredAt,
+});
+
+/** 금액·결제사·정산서 ID는 싣지 않는다. 정산 화면이 보인다(ADR-0517 결정 5) */
+export const settlementNotifiedEntry = (o: SettlementOccurrence & { readonly reason: StatementNoticeReason }): PartnerInboxEntry => settlementEntry('SETTLEMENT_NOTIFIED', o, { reason: o.reason });
+export const payoutCompletedEntry = (o: SettlementOccurrence): PartnerInboxEntry => settlementEntry('PAYOUT_COMPLETED', o, {});
+
+/** ops-svc가 끝낸 회차 취소·연기 요청의 결과. 내부 판정 사유·판정자·귀책은 받지 않는다 */
+export type EventCancellationOutcome =
+  | { readonly requestKind: 'CANCEL' | 'POSTPONE'; readonly result: 'REJECTED'; readonly reason: string }
+  | { readonly requestKind: 'CANCEL'; readonly result: 'CONFIRMED' }
+  | { readonly requestKind: 'POSTPONE'; readonly result: 'CONFIRMED'; readonly newStartsAt: Date };
+
+function outcomeVars(o: EventCancellationOutcome): PartnerInboxVars {
+  const common = { requestKind: o.requestKind, result: o.result };
+  if (o.result === 'REJECTED') return { ...common, reason: cut(o.reason, REASON_MAX) };
+  return o.requestKind === 'POSTPONE' ? { ...common, newStartsAt: o.newStartsAt.toISOString() } : common;
+}
+
+export const eventCancellationDecidedEntry = (d: { readonly requestId: string; readonly round: PartnerInboxRound; readonly outcome: EventCancellationOutcome; readonly receivedAt: Date }): PartnerInboxEntry => ({
+  promoterId: d.round.promoterId,
+  logicalKey: `event-cancellation:${d.requestId}:${d.outcome.result}`,
+  kind: 'EVENT_CANCELLATION_DECIDED',
+  vars: { ...outcomeVars(d.outcome), ...roundVars(d.round) },
+  targetId: d.round.productionId,
   createdAt: d.receivedAt,
 });
 

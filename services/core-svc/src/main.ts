@@ -82,7 +82,11 @@ import {
   DrizzleNotifyUsageLedger,
   DrizzlePartnerNoticeStore,
   DrizzleWebhookStore,
+  DrizzlePartnerInboxSubjects,
+  DrizzlePartnerInboxWriter,
+  PartnerInboxSources,
   PromPartnerInboxSignals,
+  SettlementNoticeHandler,
   FAN_NOTIFY_OPTOUT_KEY,
   FanNotificationWorker,
   HttpBookingNoticeReader,
@@ -674,6 +678,10 @@ else {
         new CatalogAccountMergedHandler(new WishLifecycle(new DrizzleCatalogRepository(consumerDatabase, consumerDatabase, systemClock)), { logger: service.logger }),
       ),
       saleChanged: new CoreEventSaleChangedHandler(new DrizzleEventSaleStateStore(consumerDatabase), undefined, { logger: service.logger }),
+      // 회차·판매자는 소비자 풀(core_app)로 읽고, 알림함에는 발송기 풀(core_notify)로 넣는다(ADR-0517)
+      settlements: new SettlementNoticeHandler(
+        new PartnerInboxSources({ subjects: new DrizzlePartnerInboxSubjects(consumerDatabase), writer: new DrizzlePartnerInboxWriter(notifyDatabase, partnerInboxSignals), clock: systemClock }),
+      ),
     }),
     notify: new NotifyEventHandler({ intake: bookingConsumerIntake, logger: service.logger, orderReader }),
     booking: { intake: bookingConsumerIntake, reader: orderReader },

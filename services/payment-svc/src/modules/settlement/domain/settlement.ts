@@ -852,6 +852,9 @@ export type SettlementEventType =
 /** 지급 사건 종류(03 §2.12 T7·T9·T11·T12·T13, ADR-0369 결정 6). 금액 칸(amount)을 싣는다 */
 export type PayoutEventType = 'PAYOUT_SCHEDULED' | 'PAYOUT_COMPLETED' | 'PAYOUT_FAILED' | 'PAYOUT_HELD';
 
+/** 정산서를 알린 까닭(asyncapi SettlementEvent.noticeReason, ADR-0517 결정 2). 첫 통지, 조정·다시 계산으로 바뀐 정산서, 이의 기각 뒤 같은 정산서 */
+export type StatementNoticeReason = 'FIRST' | 'REVISED' | 'DISPUTE_DISMISSED';
+
 /** asyncapi SettlementEvent의 칸(이 결정이 쓰는 종류만). 조건부 칸은 그 조건일 때만 싣는다 */
 export interface SettlementEventValue {
   promoterId: string;
@@ -871,6 +874,8 @@ export interface SettlementEventValue {
   type: SettlementEventType;
   occurredAt: string;
   eventKey: string;
+  /** STATEMENT_NOTIFIED에만 있다 */
+  noticeReason?: StatementNoticeReason;
 }
 
 /** 내용에서 정한 UUID 꼴(sha256 앞 16바이트, 판 8·변형 RFC 4122). 같은 재료면 같은 값이라 다시 보내도 중복 제거된다 */
@@ -885,8 +890,8 @@ export function hashUuid(material: string): string {
 /** 사건 중복 제거 키: sha256('<정산서 ID>:<사건 종류>:<전이 감사 ID>') 앞 16바이트(ADR-0368, F-07-5 계획 I-01) */
 export const settlementEventKey = (statementId: string, type: SettlementEventType, auditId: string): string => hashUuid(`${statementId}:${type}:${auditId}`);
 
-/** 정산서 상태 사건 한 건. STATEMENT_NOTIFIED는 판매 대금·환급·중개수수료·판본·옛 판을 싣는다 */
-export function statementEvent(s: StatementRecord, type: Exclude<SettlementEventType, 'RECEIVABLE_OPENED' | 'RECEIVABLE_CLOSED' | PayoutEventType>, at: Date, auditId: string): SettlementEventValue {
+/** 정산서 상태 사건 한 건. 통지는 까닭이 있어야 하므로 statementNotifiedEvent로 만든다 */
+export function statementEvent(s: StatementRecord, type: Exclude<SettlementEventType, 'STATEMENT_NOTIFIED' | 'RECEIVABLE_OPENED' | 'RECEIVABLE_CLOSED' | PayoutEventType>, at: Date, auditId: string): SettlementEventValue {
   return {
     promoterId: s.promoterId,
     statementId: s.statementId,
@@ -895,10 +900,31 @@ export function statementEvent(s: StatementRecord, type: Exclude<SettlementEvent
     pg: s.pg,
     ...(s.pg === 'TOSS' ? { pgStore: s.pgStore } : {}),
     ...(s.kind === 'PRODUCT' && s.periodStart !== null && s.periodEnd !== null ? { periodStart: s.periodStart, periodEnd: s.periodEnd } : {}),
-    ...(type === 'STATEMENT_NOTIFIED' ? { salesAmount: s.grossAmount, refundAmount: s.refundAmount, feeAmount: s.commissionAmount, revision: s.revision, supersedesId: s.supersedesId } : {}),
     type,
     occurredAt: at.toISOString(),
     eventKey: settlementEventKey(s.statementId, type, auditId),
+  };
+}
+
+/** 정산서 통지 사건 한 건. 판매 대금·환급·중개수수료·판본·옛 판과 알린 까닭을 싣는다 */
+export function statementNotifiedEvent(s: StatementRecord, noticeReason: StatementNoticeReason, at: Date, auditId: string): SettlementEventValue {
+  return {
+    promoterId: s.promoterId,
+    statementId: s.statementId,
+    kind: s.kind,
+    ...(s.kind === 'EVENT' ? { eventId: s.eventId } : {}),
+    pg: s.pg,
+    ...(s.pg === 'TOSS' ? { pgStore: s.pgStore } : {}),
+    ...(s.kind === 'PRODUCT' && s.periodStart !== null && s.periodEnd !== null ? { periodStart: s.periodStart, periodEnd: s.periodEnd } : {}),
+    salesAmount: s.grossAmount,
+    refundAmount: s.refundAmount,
+    feeAmount: s.commissionAmount,
+    revision: s.revision,
+    supersedesId: s.supersedesId,
+    type: 'STATEMENT_NOTIFIED',
+    occurredAt: at.toISOString(),
+    eventKey: settlementEventKey(s.statementId, 'STATEMENT_NOTIFIED', auditId),
+    noticeReason,
   };
 }
 

@@ -2,12 +2,13 @@
 // PEAKET_CORE_HTTP_URL이 있으면 소속 확인(owners), 판매 중지 집행 길(purchase·queue HTTP 둘 또는 제어 gRPC 둘)이 있으면 판매 멈춤(stopper),
 // purchase gRPC 클라이언트가 있으면 미리보기·진행률 읽기(reader)와 환급 미룸(holds, SetEventRefundHold, BAT-420 몫 D)을 넣는다. 없는 것은 그 경로가 503으로 닫힌다.
 import { createExternalHttpClient } from '@peaket/platform';
+import { DECISION_NOTICE_TIMEOUT_MS, HttpCoreDecisionNotices } from './adapters/http-core-decision-notices.js';
 import { HttpCoreEventOwners } from './adapters/http-core-event-owners.js';
 import { HttpCoreEventStatus } from './adapters/http-core-event-status.js';
 import { HttpEventSaleStopper } from './adapters/event-sale-stopper.js';
 import { HttpCommandExecutor } from './adapters/http-command-executor.js';
 import type { CommandExecutor } from './modules/commands/domain/ports.js';
-import type { CoreEventStatus, EventOwnerLookup, EventRefundHolds, EventRefundReader, EventSaleStopper } from './modules/event-cancellations/domain/ports.js';
+import type { CoreEventStatus, DecisionNoticeSender, EventOwnerLookup, EventRefundHolds, EventRefundReader, EventSaleStopper } from './modules/event-cancellations/domain/ports.js';
 
 export interface EventCancellationDepsInput {
   readonly env: Readonly<Record<string, string | undefined>>;
@@ -26,6 +27,8 @@ export interface EventCancellationDeps {
   readonly holds?: EventRefundHolds;
   /** core 회차 상태 반영(BAT-420-rest GAT-110, PEAKET_CORE_HTTP_URL이 있을 때). 없으면 확정이 core를 부르지 않는다(주소가 없어도 되는지는 requireCoreEventStatusUrl) */
   readonly core?: CoreEventStatus;
+  /** 판정 알림 보내기(ADR-0517 결정 3, PEAKET_CORE_HTTP_URL이 있을 때) */
+  readonly decisionNoticeSender?: DecisionNoticeSender;
 }
 
 const has = (v: string | undefined): v is string => typeof v === 'string' && v.trim() !== '';
@@ -68,6 +71,7 @@ export function eventCancellationDepsFromEnv(i: EventCancellationDepsInput): Eve
           owners: new HttpCoreEventOwners(createExternalHttpClient({ provider: 'core-svc', baseUrl: coreUrl, timeoutCapMs: 5_000 }), i.internalToken),
           // core 회차 상태 반영은 3초 [가정] 한도의 따로 된 클라이언트다(transfer-refund §5 'core 회차 상태 반영')
           core: new HttpCoreEventStatus(createExternalHttpClient({ provider: 'core-svc', baseUrl: coreUrl, timeoutCapMs: 3_000 }), i.internalToken),
+          decisionNoticeSender: new HttpCoreDecisionNotices(createExternalHttpClient({ provider: 'core-svc', baseUrl: coreUrl, timeoutCapMs: DECISION_NOTICE_TIMEOUT_MS }), i.internalToken),
         }
       : {}),
   };

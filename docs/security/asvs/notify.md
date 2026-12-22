@@ -55,6 +55,15 @@
 - 14.2.7: 정비 일 `partner-inbox-purge`다.
 - 2.3.3·2.3.4: 알림은 일이 바뀌는 트랜잭션에서 넣고 유일 제약으로 한 줄만 남긴다.
 
+**구현 상태(2026-12-22, FEAT-partner-inbox-settle-2026-12-22, [ADR-0517](../../adr/0517-partner-inbox-settlement-and-cancellation-sources.md))**: 정산 사건과 회차 취소 판정을 같은 알림함에 잇는다. 항목별 시험은 [계획](../../review/plans/FEAT-partner-inbox-settle-2026-12-22.md) §2의 PS-01~PS-18이다.
+
+- 8.2.2: 회차의 판매자를 core-svc가 제 표에서 읽어 견주는 곳은 `application/partner-inbox-sources.ts`다. 다르면 정산 사건은 보류하고 내부 입구는 422다.
+- 13.2.1: 내부 입구 `inbound/internal-notify-event-cancellation.controller.ts`는 서비스 사이 토큰이 맞아야 받고, 게이트웨이 경로에 없다.
+- 2.2.1: 사건은 `inbound/settlement-notice.handler.ts`가, 판정 본문은 내부 입구가 꼴을 본다. 정한 칸 밖의 칸이 실린 판정은 받지 않고, 받은 값을 오류 글에 싣지 않는다.
+- 14.2.6: 금액·결제사·정산서 ID·내부 판정 사유·판정자·귀책은 싣지 않는다.
+- 1.2.1: 운영자가 쓴 반려 사유는 앞 구현과 같이 글자로만 그린다.
+- 16.5.2: 알림을 보내지 못해도 판정은 그대로 끝나고 ops-svc의 고리가 다시 보낸다(`application/decision-notices.ts`).
+
 ## 요약
 
 | 통제 구분 | 항목 수 |

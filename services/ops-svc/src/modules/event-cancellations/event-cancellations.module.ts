@@ -8,6 +8,8 @@ import { EventCancellations, type EventCancellationReauth } from './application/
 import type {
   CoreApplyStore,
   CoreEventStatus,
+  DecisionNoticeSender,
+  DecisionNoticeStore,
   EventCancellationCases,
   EventCancellationStore,
   EventOwnerLookup,
@@ -52,12 +54,19 @@ export interface EventCancellationsModuleDeps {
   readonly core?: CoreEventStatus;
   /** 지표 ops_event_cancellation_core_apply_failures_total */
   readonly coreApplyFailures?: { inc(): void };
+  /** 판정 알림을 core-svc에 보내는 부품(ADR-0517). 없으면 보내지 않는다. 표시는 저장소가 DecisionNoticeStore면 그것이다 */
+  readonly decisionNoticeSender?: DecisionNoticeSender;
+  /** 지표 ops_event_cancellation_notice_failures_total */
+  readonly noticeFailures?: { inc(): void };
   /** 영업일 달력(판정 기한, F-06-2 ADR-0364 결정 2). 없으면 주말만 뺀다 */
   readonly calendar?: BusinessCalendar;
 }
 
 const isCoreApplyStore = (s: unknown): s is CoreApplyStore =>
   typeof (s as Partial<CoreApplyStore>).claimCoreApplies === 'function' && typeof (s as Partial<CoreApplyStore>).markCoreApplied === 'function' && typeof (s as Partial<CoreApplyStore>).markCoreApplyOverdue === 'function' && typeof (s as Partial<CoreApplyStore>).deferCoreApply === 'function';
+
+const isDecisionNoticeStore = (s: unknown): s is DecisionNoticeStore =>
+  (['claimDecisionNotices', 'markDecisionNoticeSent', 'deferDecisionNotice'] as const).every((name) => typeof (s as Partial<DecisionNoticeStore>)[name] === 'function');
 
 @Module({})
 export class EventCancellationsModule {
@@ -84,6 +93,9 @@ export class EventCancellationsModule {
               ...(deps.core ? { core: deps.core } : {}),
               ...(isCoreApplyStore(deps.store) ? { coreApplies: deps.store } : {}),
               ...(deps.coreApplyFailures ? { coreApplyFailures: deps.coreApplyFailures } : {}),
+              ...(deps.decisionNoticeSender ? { decisionNoticeSender: deps.decisionNoticeSender } : {}),
+              ...(isDecisionNoticeStore(deps.store) ? { decisionNotices: deps.store } : {}),
+              ...(deps.noticeFailures ? { noticeFailures: deps.noticeFailures } : {}),
               ...(deps.calendar ? { calendar: deps.calendar } : {}),
               log: { warn: (obj, msg) => logger.warn(obj, msg), error: (obj, msg) => logger.error(obj, msg) },
             }),

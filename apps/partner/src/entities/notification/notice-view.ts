@@ -1,4 +1,4 @@
-// 파트너 알림의 종류마다 보일 글과 가는 곳(ADR-0509 결정 3, docs/features/notify.md §4.17).
+// 파트너 알림의 종류마다 보일 글과 가는 곳(ADR-0509 결정 3, ADR-0517, docs/features/notify.md §4.17).
 // 서버는 종류와 값만 준다. 사유와 공연 이름은 사람이 쓴 글이라 문자열로만 넘기고, 그리는 쪽이 글자로 그린다.
 import type { PartnerNotification } from '@peaket/api-client/model';
 import type { PartnerShellNotification } from '@peaket/ds/PartnerShell';
@@ -12,7 +12,42 @@ interface NoticeText {
   href?: string;
 }
 
-function textOf({ kind, vars, targetId }: PartnerNotification): NoticeText {
+type Vars = PartnerNotification['vars'];
+
+const STATEMENT_TITLES: Readonly<Record<string, string>> = {
+  REVISED: '정산서가 정정되었습니다',
+  DISPUTE_DISMISSED: '정산 이의가 받아들여지지 않았습니다',
+};
+
+/** 알림이 가리키는 회차. 뒤에 붙는 알림 시각과 헷갈리지 않게 '회차'를 붙인다 */
+const roundDetails = (vars: Vars) => [vars.productionTitle, vars.startsAt && `회차 ${kstStamp(vars.startsAt)}`];
+
+function roundHref(tab: 'settlement' | 'cancellation', { vars, targetId }: PartnerNotification): Pick<NoticeText, 'href'> {
+  if (targetId === null || vars.eventId === undefined) return {};
+  return { href: routes.eventRound(encodeURIComponent(targetId), tab, encodeURIComponent(vars.eventId)) };
+}
+
+/** 정산서 하나를 가리키는 알림(통지·지급). 상품 정산서는 회차 대신 한 주를 가리킨다 */
+function statementText(title: string, n: PartnerNotification): NoticeText {
+  const { vars } = n;
+  if (vars.statementKind !== 'PRODUCT') return { title, details: roundDetails(vars), ...roundHref('settlement', n) };
+  const week = vars.periodStart && vars.periodEnd && `${kstDayLong(vars.periodStart)}~${kstDayLong(vars.periodEnd)}`;
+  return { title, details: [week], href: routes.productSettlement() };
+}
+
+function cancellationText(n: PartnerNotification): NoticeText {
+  const { vars } = n;
+  const isPostpone = vars.requestKind === 'POSTPONE';
+  const what = isPostpone ? '회차 연기' : '회차 취소';
+  const href = roundHref('cancellation', n);
+  if (vars.result !== 'CONFIRMED') return { title: `${what} 요청이 반려되었습니다`, details: [...roundDetails(vars), vars.reason && `사유: ${vars.reason}`], ...href };
+  // 연기가 확정되면 회차의 시각도 새 시각으로 바뀐다. 옛 시각이 실려 와도 새 시작만 보인다(ADR-0517)
+  const details = isPostpone ? [vars.productionTitle, vars.newStartsAt && `새 시작 ${kstStamp(vars.newStartsAt)}`] : roundDetails(vars);
+  return { title: `${what}가 확정되었습니다`, details, ...href };
+}
+
+function textOf(n: PartnerNotification): NoticeText {
+  const { kind, vars, targetId } = n;
   switch (kind) {
     case 'SALE_REVIEW_APPROVED':
       return {
@@ -34,6 +69,12 @@ function textOf({ kind, vars, targetId }: PartnerNotification): NoticeText {
       return { title: '계속 실패해 웹훅 보내기를 멈췄습니다', details: [], href: routes.settingsWebhooks() };
     case 'PAYOUT_POSTPONED':
       return { title: '정산 지급일이 바뀌었습니다', details: [vars.payoutDate && `새 지급일 ${kstDayLong(vars.payoutDate)}`], href: routes.settingsPayout() };
+    case 'SETTLEMENT_NOTIFIED':
+      return statementText(STATEMENT_TITLES[vars.reason ?? ''] ?? '정산서가 나왔습니다', n);
+    case 'PAYOUT_COMPLETED':
+      return statementText('정산금이 지급되었습니다', n);
+    case 'EVENT_CANCELLATION_DECIDED':
+      return cancellationText(n);
     default:
       // 이 화면보다 새 서버가 보낸 종류다. 건너뛰지 않고 온 것만 알린다
       return { title: '새 알림이 있습니다', details: [] };

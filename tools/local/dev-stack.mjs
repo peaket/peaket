@@ -50,6 +50,7 @@ const P = Object.freeze({
   ticketMgmt: 29467,
   opsHttp: 28088,
   opsMgmt: 29468,
+  paymentRelayMgmt: 29469,
   seatmapGrpc: 25057,
   imageGrpc: 25056,
   gatewayWeb: 4010,
@@ -815,6 +816,17 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_RELAY_MANAGEMENT_PORT: String(P.relayMgmt),
     };
     delete relay.PEAKET_GRPC_PORT;
+    // 정산 사건(trade.settlements)을 Outbox 표에서 Kafka로 낸다. 없으면 파트너 알림함에 정산 알림이 오지 않는다(ADR-0517)
+    const paymentRelay = {
+      ...payment,
+      OTEL_SERVICE_NAME: 'payment-relay',
+      PEAKET_POD: 'payment-relay',
+      PEAKET_OUTBOX_DATABASE_URL: payment.PEAKET_DATABASE_URL,
+      PEAKET_MAINTENANCE_DATABASE_URL: payment.PEAKET_DATABASE_URL,
+      PEAKET_CORE_HTTP_URL: `http://127.0.0.1:${P.coreHttp}`,
+      PEAKET_MANAGEMENT_PORT: String(P.paymentRelayMgmt),
+    };
+    delete paymentRelay.PEAKET_GRPC_PORT;
 
     const pgSimulator = {
       ...common,
@@ -944,7 +956,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_TICKET_HTTP: `http://127.0.0.1:${P.ticketHttp}`,
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
     };
-    return { identity, core, payment, purchase, ticket, ops, admission, queue, relay, pgSimulator, mockIdv, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };
+    return { identity, core, payment, purchase, ticket, ops, admission, queue, relay, paymentRelay, pgSimulator, mockIdv, gatewayWeb, gatewayQueue, partnerGateway, scannerGateway, gatewayStaff, web, queueRoom, partner, consoleHost, scanner, mockOidc };
   });
 }
 
@@ -1154,10 +1166,11 @@ function buildServices(envs) {
     ['ticket-svc', 'services/ticket-svc', envs.ticket, {}],
     ['ops-svc', 'services/ops-svc', envs.ops, {}],
     ['purchase-relay', 'services/purchase-svc', envs.relay, { entry: 'relay', noWatch: true }],
+    ['payment-relay', 'services/payment-svc', envs.paymentRelay, { entry: 'relay', noWatch: true }],
     ['pg-simulator', 'services/pg-simulator', envs.pgSimulator, { plain: true }],
   ];
   for (const [name, dir, env, opts] of specs) {
-    if (!has(join(ROOT, dir, 'dist', name === 'purchase-relay' ? 'relay.js' : 'main.js'))) {
+    if (!has(join(ROOT, dir, 'dist', opts.entry === 'relay' ? 'relay.js' : 'main.js'))) {
       throw new Error(`${name}의 dist가 없다. 먼저 \`pnpm build\`(또는 해당 서비스 build)를 한 번 돌려라`);
     }
     startWatch(name, dir, env, opts);

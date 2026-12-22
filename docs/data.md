@@ -2331,7 +2331,7 @@ erDiagram
         text kind "종류(CHECK, notify §4.17). 종류를 더할 때 CHECK도 바꾼다"
         jsonb vars "글에 넣을 값만. 이메일·전화·계좌·금액·웹훅 주소 없음"
         uuid target_id "화면이 가는 곳을 정하는 공연·웹훅 주소 ID, 없으면 null"
-        timestamptz created_at "일이 바뀐 시각. 지우기 인덱스 (created_at)"
+        timestamptz created_at "일이 바뀐 시각(회차 취소 판정은 core-svc가 받은 시각). 지우기 인덱스 (created_at)"
     }
     partner_inbox_read {
         uuid notification_id PK "기본 키 (notification_id, account_id). 외래 키 (notification_id, promoter_id) → partner_inbox, 알림을 지우면 함께 지운다"
@@ -2667,6 +2667,8 @@ erDiagram
         timestamptz core_apply_next_at "다시 하기가 잡은 뒤 다음에 볼 시각(잡기 뒤 미루기, 파드 여럿이 겹쳐 부르지 않게, ops 0016)"
         timestamptz core_apply_overdue_at "확정 뒤 10분 [가정]이 지나도 반영하지 못해 SEV2 로그를 남긴 시각(요청마다 한 번, ops 0016)"
         timestamptz core_apply_superseded_at "같은 회차의 뒤 요청(확정 시각이 더 늦은 것)이 먼저 반영돼 이 요청은 더 부르지 않는다고 정한 시각(뒤 요청의 반영 표시와 같은 트랜잭션, ops 0016, 추천 적용 2026-11-19, BAT-420-rest 리뷰 반영 RV-06). 잡기 차례는 core_apply_next_at(빈 값 먼저) → approved_at이고 4xx(401 제외)는 다음 볼 시각 + 10분이다"
+        timestamptz decision_notice_sent_at "판정 알림(core-svc 내부 입구, notify §4.17)을 core-svc가 받았다고 답한 시각. 비어 있으면 1분 [가정] 고리가 다시 보낸다. 판(version)과 updated_at은 바꾸지 않는다(ops 0071, 추천 적용 2026-12-22, ADR-0517)"
+        timestamptz decision_notice_next_at "고리가 잡은 뒤 다음에 볼 시각(파드 여럿이 겹쳐 보내지 않게, ops 0071). 보낼 대상과 다시 보내는 간격은 transfer-refund §5"
     }
     ops_alert {
         uuid id PK "BAT-425 GAT-130(2026-11-15, R-583). purchase-svc 회차 취소 환불 자동 정지·신청 창 닫힘 경보"
@@ -3997,6 +3999,7 @@ erDiagram
 | 대사 원장 쪽 묶음(payment, 추천 적용 2026-11-09, BUILD_ORDER HOT-153, 코드 리뷰) | `with page as (select … from payment p where p.status = 'APPROVED' and p.pg = $1 and (p.approved_at, p.id) > ($2, $3) and p.approved_at >= $4 and p.approved_at < $5 and exists (실행의 세대가 그대로) order by p.approved_at, p.id limit $6) select page.*, exists (select 1 from reconciliation_seen s where s.run_id = $7 and s.payment_ref = page.pg_payment_ref) as seen from page`. 승인 행을 먼저 잘라 읽고 그 묶음만 작업 표와 견준다 | 부분 인덱스 `payment_recon_approved_idx`, PK `reconciliation_seen` | 결제사마다 하루치 승인 행을 건수에 비례해 한 번 훑는다. 문장 시간 한도 5초 [가정] | 같은 지표 |
 | 입금 secret 해시 지우기(payment, 추천 적용 2026-11-09, BUILD_ORDER HOT-153) | 정비 시간에 `update payment set deposit_secret_hash = null where id in (select id from payment where deposit_secret_hash is not null and approved_at <= $1 order by approved_at limit $2 for update skip locked)` | 부분 인덱스 `payment_deposit_hash_idx` | 플랫폼 `deleteInBatches` 규칙으로 나눠 비운다 | 정비 일 지표 |
 | 파트너 콘솔 알림함(core, 추천 적용 2026-12-22, ADR-0509) | 목록 `WHERE promoter_id = $1 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT 21`에 읽음을 `LEFT JOIN`. 읽지 않은 수 `promoter_id = $1`인 알림 가운데 `NOT EXISTS`(부른 사람의 읽음)를 100줄까지 센다. 지우기 `WHERE created_at < $1`을 1만 건 [가정]씩 | 새로 `partner_inbox (promoter_id, created_at, id)`, `partner_inbox (created_at)`(0088), 읽음 기본 키 `(notification_id, account_id)` | 목록 `Limit → Nested Loop Left Join → Index Scan Backward`(정렬 없음), 수 `Limit → Nested Loop Anti Join → Index Only Scan`. 2026-12-22 판매자 200명·알림 32만 줄로 확인했다 | 한 판매자가 거의 다 읽었으면 수를 셀 때 90일 치를 모두 본다. 1,600줄에 약 7ms였다 |
+| 회차 취소 판정 알림 잡기(ops, 추천 적용 2026-12-22, ADR-0517) | 1분 [가정]마다 보내지 않은 끝난 요청을 `ORDER BY decision_notice_next_at NULLS FIRST, requested_at, request_id LIMIT 20 FOR UPDATE SKIP LOCKED`로 골라 같은 문장에서 다음 볼 시각을 미룬다 | 새로 부분 인덱스 `event_cancellation_request_decision_notice_idx (decision_notice_next_at NULLS FIRST, requested_at)`(0072). 보내지 않은 끝난 요청만 담는다 | `Limit → LockRows → Incremental Sort → Index Scan` [추정, 재지 않음]. 요청은 하루 몇 건이고 보낸 것은 인덱스에서 빠진다 | 지표 `ops_event_cancellation_notice_failures_total` |
 | 마이 티켓(ticket) | `WHERE account_id = $1 AND id < $2 ORDER BY id DESC LIMIT 50` | 새로 `ticket (account_id, id)` | `Limit → Index Scan Backward`(표를 나누지 않아 인덱스 하나만 찾는다, ADR-0114) | 실행 시간, 계획 시간 |
 | 스캐너 패키지(ticket) | 회차의 티켓 + 유효 기기 키 | 새로 `ticket (event_id) INCLUDE (seat_id, gate_zone, status, version)`, `device_key (ticket_id) INCLUDE (key_id, public_key) WHERE revoked_at IS NULL` | `Nested Loop Left Join`, 안쪽 Index Only Scan(loops ≈ 5만) | 안쪽 노드의 loops·Buffers(합계)·Heap Fetches, 맞춤 계획 강제(§5.2) |
 | 입장 기록 마감 후보(ticket, 추천 적용 2026-11-24, F-05-6 정리 IR-03) | 1분 [가정]마다 `select s.event_id from ticket_event_start s where s.starts_at <= $1 and not exists (select 1 from entry_close c where c.event_id = s.event_id) and exists (select 1 from ticket t where t.event_id = s.event_id and t.event_starts_at is not null) [and (s.starts_at, s.event_id) > ($2, $3)] order by s.starts_at, s.event_id limit 50`(돌아가며 보기 커서는 `ticket_event_start`의 (시작, 회차 ID)). 이전 질의는 `ticket` 표 전체를 `group by`+`not exists`로 매분 훑었다 | 새로 `ticket_event_start (starts_at, event_id)`(회차 수만큼의 작은 표), `ticket (event_id)`(후보의 exists 확인과 위 스캐너 패키지 질의가 함께 쓴다. 마이그레이션 0020). `entry_close`는 기본 키. `ticket_event_start`는 ticket INSERT·`event_starts_at` 고침 트리거가 유지한다 | `Limit → Nested Loop Anti Join`(바깥 `Index Scan using ticket_event_start_order_idx`, `entry_close`는 `Index Only Scan using entry_close_pkey`, `ticket` 확인은 `Index Scan using ticket_event_idx`) | 읽은 회차 목록 행 수(후보 50 + 마감·삭제로 걸러진 수), 실행 시간, `ticket_event_start` 행 수(회차 수와 함께) |

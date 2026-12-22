@@ -244,6 +244,7 @@ const eventCancellations = {
   ...(holds ? { holds } : {}),
   revertFailures: eventCancellationSignals.revertFailures,
   coreApplyFailures: eventCancellationSignals.coreApplyFailures,
+  noticeFailures: eventCancellationSignals.noticeFailures,
 };
 /** AppModule이 만든 명령 사건 처리기(Kafka 소비자가 HTTP와 같은 객체를 쓴다) */
 let commandEvents: HandleCommandEvent | undefined;
@@ -540,11 +541,15 @@ await service.listen();
 // 알림 템플릿 15분 [가정] 정합(ADR-0391 결정 7): ACTIVE·SUBMITTED 판의 제공자 상태를 다시 읽는다. 한 바퀴 실패는 다음 바퀴가 잇는다
 const notificationTemplateReconcile = service.app ? new NotificationTemplateReconcileJob(service.app.get(NotificationTemplates), service.logger) : undefined;
 notificationTemplateReconcile?.start();
-// core 회차 상태 반영 다시 하기(1분 [가정], BAT-420-rest GAT-110, R-T41 ③). 잡기 뒤 미루기(SKIP LOCKED)라 파드 여럿이 함께 돌려도 한 요청은 한쪽만 부른다
+// core 회차 상태 반영 다시 하기(1분 [가정], BAT-420-rest GAT-110, R-T41 ③)와 판정 알림 보내기(1분 [가정], ADR-0517 결정 3).
+// 둘 다 잡기 뒤 미루기(SKIP LOCKED)라 파드 여럿이 함께 돌려도 한 요청은 한쪽만 부른다. 한 고리가 늦거나 실패해도 다른 고리가 돌게 저마다 부른다
 const coreApplyTimer = cancellationDeps.core
   ? setInterval(() => {
-      void service.app
-        .get(EventCancellations)
+      const cancellations = service.app.get(EventCancellations);
+      void cancellations
+        .retryDecisionNotices()
+        .catch((err: unknown) => service.logger.warn({ event: 'event-cancellation-notice-tick-failed', err: err instanceof Error ? err.name : 'unknown' }, '판정 알림 보내기 한 바퀴가 실패했다'));
+      void cancellations
         .retryCoreApply()
         .catch((err: unknown) => service.logger.warn({ event: 'event-cancellation-core-apply-tick-failed', err: err instanceof Error ? err.name : 'unknown' }, 'core 반영 다시 하기 한 바퀴가 실패했다'));
     }, CORE_APPLY_RETRY_MS)

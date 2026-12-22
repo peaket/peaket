@@ -52,6 +52,11 @@ export function kstLocalToIso(v: string): string | null {
   return new Date(utcMs).toISOString();
 }
 
+/** 주소의 ?round=가 이 공연의 회차면 그 회차, 아니면 둘째 회차(없으면 첫 회차)다. 회차가 없으면 빈 글자다. rounds는 시작 시각 순이다 */
+export function startRoundOf(rounds: readonly { eventId: string }[], round: string | undefined): string {
+  return (rounds.find((r) => r.eventId === round) ?? rounds[1] ?? rounds[0])?.eventId ?? '';
+}
+
 const lengthOf = (v: string): number => [...v].length;
 
 /**

@@ -115,6 +115,7 @@ workloads:
             - cluster:trade-control
             - topic:identity.accounts-withdrawn
             - topic:trade.orders
+            - topic:trade.settlements
             - topic:trade.tickets
             - group:peaket.core-svc.<env>
     sessionName: core-svc-<env>
@@ -122,6 +123,7 @@ workloads:
     readTopics:
       - identity.accounts-withdrawn
       - trade.orders
+      - trade.settlements
       - trade.tickets
     consumerGroups:
       - peaket.core-svc.<env>

@@ -79,6 +79,7 @@ import {
   SettlementProblem,
   settlementApprovalBriefView,
   statementEvent,
+  statementNotifiedEvent,
   statementView,
   validateDispute,
   type DisputeRecord,
@@ -416,7 +417,7 @@ export class Settlements {
     const disputeDueAt = addKstBusinessDays(now, DISPUTE_WINDOW_BUSINESS_DAYS, this.#holidays());
     const notified: StatementRecord = { ...record, status: 'NOTIFIED', holdReason: null, disputeDueAt, adjustmentAmount: record.adjustmentAmount ?? 0, updatedAt: now };
     const audit = this.#audit(record.statementId, 'CALCULATED', 'NOTIFIED', 'calculated', 'system', now);
-    const event = statementEvent(notified, 'STATEMENT_NOTIFIED', now, audit.auditId);
+    const event = statementNotifiedEvent(notified, 'FIRST', now, audit.auditId);
     return (await this.d.store.insertStatement(record, sources, { disputeDueAt, audit, event })) ? notified : undefined;
   }
 
@@ -591,7 +592,7 @@ export class Settlements {
         set: { holdReason: null, disputeDueAt },
         updatedAt: now,
         audits: [audit],
-        events: [statementEvent(next, 'STATEMENT_NOTIFIED', now, audit.auditId)],
+        events: [statementNotifiedEvent(next, 'DISPUTE_DISMISSED', now, audit.auditId)],
         resolveDispute: { disputeId: target.disputeId, result: 'DISMISSED', resolvedBy: input.actorId, resolutionNote: reason, resolvedAt: now },
       });
       if (!ok) throw stateConflict();
@@ -920,7 +921,7 @@ export class Settlements {
         set: { holdReason: null, disputeDueAt },
         updatedAt: now,
         audits: [audit],
-        events: [statementEvent(next, 'STATEMENT_NOTIFIED', now, audit.auditId)],
+        events: [statementNotifiedEvent(next, 'DISPUTE_DISMISSED', now, audit.auditId)],
         resolveDispute: { disputeId, result: 'DISMISSED', resolvedBy: UUID.test(actor) ? actor : null, resolutionNote: null, resolvedAt: now },
       });
       if (!ok) throw stateConflict();
@@ -1033,7 +1034,7 @@ export class Settlements {
         expect: { adjustmentAmount: current, offsetAmount: s.offsetAmount, unbatched: true },
         updatedAt: now,
         audits: [audit],
-        events: [statementEvent(next, 'STATEMENT_NOTIFIED', now, audit.auditId)],
+        events: [statementNotifiedEvent(next, 'REVISED', now, audit.auditId)],
         applyAdjustment: { approvalId, appliedAt: now },
         ...(a.disputeId !== null ? { resolveDispute: { disputeId: a.disputeId, result: 'ADJUSTED' as const, resolvedBy: facts.approvals[0] !== undefined && UUID.test(facts.approvals[0]) ? facts.approvals[0] : null, resolutionNote: null, resolvedAt: now } } : {}),
       });

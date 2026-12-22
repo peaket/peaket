@@ -1,8 +1,9 @@
 // core-svc Kafka 구독의 공개 면(W7-audit COV2-06, docs/streaming.md §2.6 'core-svc 소비자'). 네이티브 Kafka 모듈을 싣는 시작 함수는 start.ts에서 따로 가져온다
 // (시험이 그것 없이 설정·보류 감싸기만 쓰게). 그룹 peaket.core-svc.<환경> 하나가 identity.accounts-withdrawn·
-// identity.accounts-merged(F-05-8)·trade.seats(F-07-12 RV-02)를 읽는다. 토픽마다 그룹을 두지 않는다(파드 수만큼 연결이 는다).
+// identity.accounts-merged(F-05-8)·trade.seats(F-07-12 RV-02)·trade.settlements(ADR-0517)를 읽는다. 토픽마다 그룹을 두지 않는다(파드 수만큼 연결이 는다).
 import { type ConsumedMessage, type HeldEventInput, type HeldEventStore, type KafkaAuth, kafkaAuthFromEnv, type KeyedHandler, PlatformConfigError } from '@peaket/platform';
 import { CATALOG_ACCOUNTS_MERGED_TOPIC, SEATS_TOPIC, type CatalogAccountMergedHandler, type CatalogMergedEvent } from '../modules/catalog/index.js';
+import { SETTLEMENTS_TOPIC } from '../modules/notify/index.js';
 import { ACCOUNTS_WITHDRAWN_TOPIC, type ReviewAccountWithdrawnHandler, type ReviewWithdrawnEvent, readReviewWithdrawn } from '../modules/review/index.js';
 import type { CatalogAccountWithdrawnHandler, CatalogWithdrawnEvent } from '../modules/catalog/index.js';
 
@@ -17,8 +18,8 @@ export const CORE_NOTIFY_GROUP = (env: string): string => `peaket.core-svc-notif
 export const CORE_NOTIFY_TOPICS = [TRADE_ORDERS_TOPIC] as const;
 export { BookingConfirmedHandler, TRADE_ORDERS_TOPIC } from './booking-confirmed.js';
 
-/** core 소비자 그룹 하나가 함께 읽는 토픽(탈퇴·계정 병합·회차 판매 상태). 토픽마다 그룹을 두지 않는다 */
-export const CORE_TOPICS = [ACCOUNTS_WITHDRAWN_TOPIC, CATALOG_ACCOUNTS_MERGED_TOPIC, SEATS_TOPIC] as const;
+/** core 소비자 그룹 하나가 함께 읽는 토픽(탈퇴·계정 병합·회차 판매 상태·정산 사건). 토픽마다 그룹을 두지 않는다 */
+export const CORE_TOPICS = [ACCOUNTS_WITHDRAWN_TOPIC, CATALOG_ACCOUNTS_MERGED_TOPIC, SEATS_TOPIC, SETTLEMENTS_TOPIC] as const;
 
 /** F-06-1 알림 처리기가 읽는 토픽(로그인 수단 변경·주문 사건). notify 처리기를 붙일 때만 core 그룹이 함께 읽는다 */
 export const CORE_INTAKE_TOPICS = ['identity.login-methods-changed', 'trade.orders'] as const;
@@ -33,6 +34,8 @@ export interface CoreEventHandlers {
   /** 병합 사건 처리기. 없으면 accountsWithdrawn을 쓴다 */
   accountsMerged?: KeyedHandler<unknown>;
   saleChanged: KeyedHandler<unknown>;
+  /** 정산 사건 처리기(파트너 알림함, ADR-0517). 없으면 정산 사건은 모르는 토픽처럼 보류된다 */
+  settlements?: KeyedHandler<unknown>;
 }
 
 /** 토픽별 사건: 아는 토픽이면 event, 모르는 토픽이면 unknown과 업무 키를 든다 */
@@ -48,6 +51,7 @@ export class CoreEventsHandler implements KeyedHandler<CoreEvent> {
       [CATALOG_ACCOUNTS_MERGED_TOPIC, h.accountsMerged ?? h.accountsWithdrawn],
       [SEATS_TOPIC, h.saleChanged],
     ]);
+    if (h.settlements) this.#byTopic.set(SETTLEMENTS_TOPIC, h.settlements);
   }
 
   async decode(m: ConsumedMessage): Promise<CoreEvent> {
