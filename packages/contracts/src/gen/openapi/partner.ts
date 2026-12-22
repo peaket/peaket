@@ -3207,7 +3207,7 @@ export const CreatePartnerWebhookDeliveryRedeliveryResponse = zod.object({
 }).describe('파트너 웹훅 발송 원장 한 행(SCR-025 ③, ADR-0109). 상대 서버의 응답 본문은 저장하지 않는다')
 
 /**
- * FR-040, FR-052, SCR-062, ADR-0509. core-svc가 답한다. 세션의 판매자 알림만 만든 시각이 늦은 것부터 준다. readAt은 부른 사람이 읽은 시각이고 같은 판매자의 다른 사람과 나누지 않는다. 제목·본문은 싣지 않고 종류(kind)와 값(vars)만 준다. 글과 가는 곳은 화면이 정한다. 90일 [가정]이 지난 알림은 지운다. Cache-Control: private, no-store
+ * FR-040, FR-052, SCR-062, ADR-0509. core-svc가 답한다. 세션의 판매자 알림만 만든 시각이 늦은 것부터 준다. readAt은 부른 사람이 읽은 시각이고 같은 판매자의 다른 사람과 나누지 않는다. 제목·본문은 싣지 않고 종류(kind)와 값(vars)만 준다. 글과 가는 곳은 화면이 정한다. 운영자가 쓰는 긴급 공지(URGENT_NOTICE)만 제목과 본문을 값으로 싣는다(ADR-0518 결정 4). 90일 [가정]이 지난 알림은 지운다. Cache-Control: private, no-store
  * @summary 파트너 알림함 목록(새것부터)
  */
 export const listPartnerNotificationsQueryLimitMax = 50;

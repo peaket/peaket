@@ -4,7 +4,7 @@
 // 사례끼리 판매자를 나눠 쓰지 않는다. '전체' 공지는 앞 사례의 판매자에게도 가므로 수는 늘어난 만큼으로 본다. 시계는 앞으로만 간다.
 import { randomUUID } from 'node:crypto';
 import { expect } from 'vitest';
-import { bodyOf, DAY, SEC, typeOf } from './partner-inbox-support.js';
+import { bodyOf, DAY, kstDay, SEC, typeOf } from './partner-inbox-support.js';
 import { BODY, KIND, TITLE, type UrgentDriver } from './partner-urgent-notice-support.js';
 
 export interface UrgentCase {
@@ -50,6 +50,23 @@ export const urgentCases: readonly UrgentCase[] = [
       const late = await d.mailed();
       expect(await d.items(d.person(late.id))).toEqual([]);
       expect(await d.mailsTo(late.email)).toEqual([]);
+    },
+  },
+  {
+    name: 'UN-01 ⑥ UN-02 답을 잃어 다시 보내는 사이 등록된 판매자는 다시 온 요청에서 받고 판매자 수에도 들며, 앞서 받은 판매자는 그대로 한 줄·한 통이다 [ASVS v5.0.0-2.3.4]',
+    async run(d) {
+      const early = await d.mailed();
+      const at = d.now();
+      const notice = d.notice();
+      const count = await d.accepted(notice);
+      expect(await d.mailsTo(early.email)).toHaveLength(1);
+      d.clock.advance(MIN);
+      const late = await d.mailed();
+      for (let i = 0; i < 2; i += 1) expect(await d.accepted(notice)).toBe(count + 1);
+      for (const s of [early, late]) {
+        expect(await d.notices(s.id)).toStrictEqual([row(VARS, at)]);
+        expect(await d.mailsTo(s.email)).toHaveLength(1);
+      }
     },
   },
   {
@@ -165,17 +182,22 @@ export const urgentCases: readonly UrgentCase[] = [
       const s = await d.mailed();
       const r = await d.submitted(s.id);
       const body = '첫 줄입니다.\n<b>둘째 줄</b>입니다.';
-      for (const [phase, prefix] of [['OCCURRED', '[발생]'], ['ONGOING', '[진행]'], ['RESOLVED', '[해결]']] as const) {
-        const sentAt = ago(d, 7 * MIN);
+      // 가장 최근의 KST 00:30. UTC로는 전날이다(날짜를 UTC로 적으면 하루 어긋난다)
+      const midnight = Date.parse(`${kstDay(d.clock.now() - 30 * MIN)}T00:30:00+09:00`);
+      for (const [phase, prefix, sentAt] of [
+        ['OCCURRED', '[발생]', ago(d, 7 * MIN)],
+        ['ONGOING', '[진행]', new Date(midnight)],
+        ['RESOLVED', '[해결]', ago(d, MIN)],
+      ] as const) {
         await d.accepted(d.notice({ ...d.toRound(r), phase, title: '결제 지연', body, sentAt: sentAt.toISOString() }));
         const mail = (await d.mailsTo(s.email)).at(-1)!;
         expect(mail.subject).toBe(`[PEAKET] ${prefix} 결제 지연`);
         expect(mail.body).toContain(body);
         expect(mail.body).toContain('파트너 콘솔 알림함에서도 볼 수 있습니다');
         const kst = new Date(sentAt.getTime() + 9 * 60 * MIN);
-        expect(mail.body).toMatch(new RegExp(`${kst.getUTCMonth() + 1}(월 |/)${kst.getUTCDate()}(?!\\d)`));
-        expect(mail.body).toContain(kst.toISOString().slice(11, 16));
-        expect(mail.body).toContain('KST');
+        const stamp = mail.body.split('\n').find((line) => line.includes('KST')) ?? '';
+        expect(stamp).toMatch(new RegExp(`(?<!\\d)${kst.getUTCMonth() + 1}(월 |/)${kst.getUTCDate()}(?!\\d)`));
+        expect(stamp).toContain(kst.toISOString().slice(11, 16));
         expect(mail.headers).toEqual({ 'content-type': 'text/plain; charset=utf-8' });
         expect(Object.keys(mail).filter((k) => /html/i.test(k))).toEqual([]);
       }

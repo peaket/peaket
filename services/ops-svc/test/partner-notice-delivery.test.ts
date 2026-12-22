@@ -88,10 +88,17 @@ describe('UN-07 저장과 전달', () => {
 });
 
 describe('UN-08 다시 보내기', () => {
-  test.each([503, 401])('UN-08 ① %i이면 15초 뒤에 다시 보내고, 그 전과 같은 순간의 두 번째 바퀴에는 보내지 않는다', async (status) => {
-    s.core.modeOf = () => status;
+  test.each<[string, CoreMode]>([
+    ['503', 503],
+    ['401', 401],
+    ['연결 실패', 'offline'],
+    // real-time: 어댑터의 시간 한도는 실제 시계로만 끊긴다. 처음 한 번만 끊기게 하고 그 뒤는 503으로 답한다 UN-08
+    ['답이 없음(시간 초과)', 'hang'],
+  ])('UN-08 ① %s이면 15초 뒤에 다시 보내고, 그 전과 같은 순간의 두 번째 바퀴에는 보내지 않는다', async (_what, mode) => {
+    s.core.modeOf = () => mode;
     const id = await s.send();
     await s.sweep();
+    if (mode === 'hang') s.core.modeOf = () => 503;
     const before = s.sentOf(id).length;
     expect(before).toBe(1);
     await s.sweep();

@@ -31,6 +31,10 @@ function selectorOf(one) {
 /** React가 다른 이름으로 받는 속성 */
 const PROP_OF = { class: 'className', for: 'htmlFor', tabindex: 'tabIndex', autofocus: 'autoFocus' };
 
+/** 종류(태그·컴포넌트·문맥)마다의 번호. 자식의 자리에 넣어, 부모의 종류가 바뀌면 React처럼 그 아래의 상태와 요소를 모두 버린다 */
+const typeIds = new Map();
+const idOf = (type) => typeIds.get(type) ?? (typeIds.set(type, typeIds.size), typeIds.size - 1);
+
 /** 화면 요소 하나. DOM에서 시험과 제품 코드가 쓰는 만큼만 흉내 낸다. 다시 그려도 같은 자리의 같은 태그는 같은 요소다 */
 class Node {
   #listeners = new Map();
@@ -209,15 +213,16 @@ function createRoot(element) {
     } finally {
       internals.H = before;
     }
-    walk(out, `${key}>`, parent, seen);
+    walk(out, `${key}>${idOf(type)}`, parent, seen);
     // React처럼 자식의 효과가 먼저다
     effects.push(...fiber.effects);
   }
 
-  function walk(node, key, parent, seen) {
+  /** sole: 형제가 없는 자식인가 */
+  function walk(node, key, parent, seen, sole = true) {
     if (node === null || node === undefined || typeof node === 'boolean') return;
     if (typeof node === 'string' || typeof node === 'number') return void parent.children.push(String(node));
-    if (Array.isArray(node)) return node.forEach((child, i) => walk(child, `${key}/${child?.key ?? i}`, parent, seen));
+    if (Array.isArray(node)) return node.forEach((child, i) => walk(child, `${key}/${child?.key ?? i}`, parent, seen, false));
     if (node.$$typeof === TYPE.lazy) return walk(node._init(node._payload), key, parent, seen);
     if (typeof node[Symbol.iterator] === 'function') return walk([...node], key, parent, seen);
     // 포털은 type이 없는 노드다. 붙을 자리와 상관없이 부른 자리에 그린다
@@ -233,13 +238,15 @@ function createRoot(element) {
       const { ref } = props;
       if (typeof ref === 'function') effects.push({ order: 0, fiber: {}, run: () => void ref(el) });
       else if (ref) ref.current = el;
-      return walk(props.children, at, el, seen);
+      return walk(props.children, `${at}<${idOf(type)}`, el, seen);
     }
-    if (PASS_THROUGH.has(type)) return walk(props.children, at, parent, seen);
+    // key 없는 Fragment 하나만 있는 자리는 React가 없는 것처럼 본다. 씌우거나 벗겨도 안쪽이 남는다
+    if (type === TYPE.fragment && sole && node.key == null) return walk(props.children, key, parent, seen);
+    if (PASS_THROUGH.has(type)) return walk(props.children, `${at}<${idOf(type)}`, parent, seen);
     if (type.$$typeof === TYPE.context) {
       const before = context;
       context = new Map(before).set(type, props.value);
-      walk(props.children, at, parent, seen);
+      walk(props.children, `${at}<${idOf(type)}`, parent, seen);
       context = before;
       return;
     }

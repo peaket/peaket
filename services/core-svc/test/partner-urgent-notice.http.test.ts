@@ -13,7 +13,7 @@ afterEach(async () => {
 
 describe('파트너 긴급 공지(메모리)', () => {
   test('UN-01~UN-11 공용 계약 사례가 비어 있지 않다', () => {
-    expect(urgentCases).toHaveLength(21);
+    expect(urgentCases).toHaveLength(22);
   });
 
   test.each(urgentCases)('$name', async ({ run }) => {

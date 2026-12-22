@@ -75,6 +75,10 @@ const byId = (s, id) => {
   return found;
 };
 const named = (s, name) => s.all((n) => n.getAttribute('name') === name)[0];
+async function checkEmail(s) {
+  named(s, 'channel-email').props.onChange({ target: { checked: true }, currentTarget: { checked: true } });
+  await s.settle();
+}
 async function write(s, { title = '결제 지연', body = '결제 대행사 응답이 늦습니다.', eventId, email = false } = {}) {
   if (eventId !== undefined) {
     await s.change(byId(s, 'pn-target'), 'EVENT');
@@ -83,11 +87,7 @@ async function write(s, { title = '결제 지연', body = '결제 대행사 응�
   await s.change(byId(s, 'pn-phase'), 'OCCURRED');
   await s.change(byId(s, 'pn-title'), title);
   await s.change(byId(s, 'pn-body'), body);
-  if (email) {
-    const box = named(s, 'channel-email');
-    box.props.onChange({ target: { checked: true }, currentTarget: { checked: true } });
-    await s.settle();
-  }
+  if (email) await checkEmail(s);
 }
 const dialogs = (s) => s.all((n) => ['dialog', 'alertdialog'].includes(n.getAttribute('role')) && n.getAttribute('aria-modal') === 'true');
 const dialog = (s) => {
@@ -182,37 +182,73 @@ test('UN-16 ⑤ 확인하면 쓴 그대로 한 번 보내고, 답이 오기 전�
   assert.doesNotMatch(s.text(), /전달되지(는)? 않았습니다/);
 });
 
+/** 확인하고, 실패든 성공이든 끝날 때까지 둔다. 창이 열려 있으면 거기서, 닫혔으면 [보내기]부터 누른다 */
+async function confirmSend({ s, pass }, server) {
+  const before = server.sent.length;
+  if (dialogs(s).length === 0) await ask(s);
+  await s.click(confirmButton(s));
+  // api-client는 끊긴 요청을 같은 키로 스스로 다시 보내기도 한다. 그것까지 끝나게 둔다
+  for (let i = 0; i < 20; i += 1) await pass(1_000);
+  assert.ok(server.sent.length > before, '보내지 않았다');
+}
+const closeDialog = async (s) => {
+  if (dialogs(s).length > 0) await s.click(cancelButton(s));
+  assert.equal(dialogs(s).length, 0);
+};
+const keysOf = (requests) => new Set(requests.map((x) => x.key));
+
 for (const [n, what, answer] of [['⑥', '503', status(503)], ['⑦', '연결 실패(답을 잃음)', offline]]) {
-  test(`UN-16 ${n} 보내기가 실패하면(${what}) 알리고 쓴 글이 남으며, 같은 글을 다시 보내면 같은 멱등 키라 두 번 나가지 않고, 글을 고치면 새 키다`, async (t) => {
+  test(`UN-16 ${n} 보내기가 실패하면(${what}) 알리고 쓴 글이 남으며, 바로 다시 누르든 창을 닫고 처음부터 다시 보내든 같은 멱등 키이고, 끝난 뒤에 쓴 같은 글은 새 키다`, async (t) => {
     const server = opsServer();
     const send = server.routes[SEND];
     server.routes[SEND] = answer;
-    const { s, pass } = await openAt(t, server);
+    const page = await openAt(t, server);
+    const { s } = page;
     await write(s);
-    /** 창이 열려 있으면 거기서, 닫혔으면 [보내기]부터 다시 누른다 */
-    const again = async () => {
-      const before = server.sent.length;
-      if (dialogs(s).length === 0) await ask(s);
-      await s.click(confirmButton(s));
-      // api-client는 끊긴 요청을 같은 키로 스스로 다시 보내기도 한다. 그것까지 끝나게 둔다
-      for (let i = 0; i < 20; i += 1) await pass(1_000);
-      assert.ok(server.sent.length > before, '보내지 않았다');
-    };
-    await again();
+    await confirmSend(page, server);
     await s.until(() => s.alerts() !== '', '실패 알림');
     assert.equal(byId(s, 'pn-title').getAttribute('value'), '결제 지연');
-    await again();
-    assert.equal(new Set(server.sent.map((x) => x.key)).size, 1, '같은 공지를 새 멱등 키로 다시 보냈다');
-    if (dialogs(s).length > 0) await s.click(cancelButton(s));
-    await s.change(byId(s, 'pn-title'), '결제 지연(고침)');
+    await confirmSend(page, server);
+    assert.equal(keysOf(server.sent).size, 1, '바로 다시 누르자 새 멱등 키로 보냈다');
+    // 창을 닫고 [보내기]부터 다시. 두 번 해 창을 여는 것이 키를 바꾸지 않는지 본다
+    for (let i = 0; i < 2; i += 1) {
+      await closeDialog(s);
+      await confirmSend(page, server);
+    }
+    assert.equal(keysOf(server.sent).size, 1, '창을 닫고 같은 글을 다시 보내자 새 멱등 키로 보냈다');
+    await closeDialog(s);
     server.routes[SEND] = send;
-    await again();
-    assert.notEqual(server.sent.at(-1).key, server.sent[0].key, '다른 글을 같은 멱등 키로 보냈다');
+    await confirmSend(page, server);
+    assert.equal(keysOf(server.sent).size, 1, '마지막 다시 보내기가 새 멱등 키다');
     await s.until(() => dialogs(s).length === 0, '창이 닫힘');
-    // 보낸 뒤에 같은 글을 또 쓰면 새 공지다
-    await write(s, { title: '결제 지연(고침)' });
-    await again();
-    assert.equal(new Set(server.sent.slice(-2).map((x) => x.key)).size, 2, '새로 쓴 공지가 앞 공지와 같은 멱등 키로 갔다');
+    await write(s);
+    await confirmSend(page, server);
+    assert.equal(keysOf(server.sent.slice(-2)).size, 2, '새로 쓴 공지가 앞 공지와 같은 멱등 키로 갔다');
+  });
+}
+
+for (const [n, what, change] of [
+  ['⑭', '제목만', (s) => s.change(byId(s, 'pn-title'), '결제 지연(고침)')],
+  ['⑮', '본문만', (s) => s.change(byId(s, 'pn-body'), '고친 본문입니다.')],
+  ['⑯', '말머리만', (s) => s.change(byId(s, 'pn-phase'), 'ONGOING')],
+  ['⑰', '채널만', (s) => checkEmail(s)],
+  ['⑱', '대상만(전체 → 회차)', async (s) => {
+    await s.change(byId(s, 'pn-target'), 'EVENT');
+    await s.change(byId(s, 'pn-event'), EVENT_ID);
+  }],
+]) {
+  test(`UN-16 ${n} 실패한 뒤 ${what} 고쳐 보내면 새 멱등 키다(같은 키면 서버가 422로 거절한다)`, async (t) => {
+    const server = opsServer({ routes: { [SEND]: status(503) } });
+    const page = await openAt(t, server);
+    await write(page.s);
+    await confirmSend(page, server);
+    const [first] = server.sent;
+    await closeDialog(page.s);
+    await change(page.s);
+    await confirmSend(page, server);
+    const last = server.sent.at(-1);
+    assert.notDeepEqual(last.body, first.body);
+    assert.notEqual(last.key, first.key);
   });
 }
 
@@ -223,6 +259,13 @@ test("UN-16 ⑧ 이력은 '보내는 중'·'N곳에 보냄'·'전달되지 않�
   const seen = Object.fromEntries(['하나', '둘', '셋', '넷'].map((title) => [title, states.map((re) => re.exec(rowOf(s, title))?.[0]).filter(Boolean)]));
   assert.deepEqual(seen, { 하나: ['보내는 중'], 둘: ['128곳에 보냄'], 셋: ['0곳에 보냄'], 넷: ['전달되지 않음'] });
   assert.doesNotMatch(s.text(), /PENDING|DELIVERED|null|undefined/);
+});
+
+test('UN-16 ⑲ 이력의 보낸 시각은 KST다: UTC로 오후 3시 반에 보낸 공지는 다음 날 00:30으로 보인다', async (t) => {
+  const s = await openNotices(t, opsServer({ notices: [noticeOf('DELIVERED', { sentAt: '2026-12-22T15:30:00.000Z' })] }));
+  const row = rowOf(s, '결제 지연');
+  assert.match(row, /(?<!\d)12(-|\/|월 )23(?!\d)[^\d]*00:30/);
+  assert.doesNotMatch(row, /15:30|12(-|\/|월 )22/);
 });
 
 test('UN-16 ⑨ 휴대폰에서도 이력의 상태를 보이고 보낼 수는 없다', async (t) => {

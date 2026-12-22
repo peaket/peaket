@@ -103,16 +103,17 @@
 
 | 시험(그 작업 공간 폴더에서) | 개수 | 구현 전 | 실패한 까닭 | 참고 구현 |
 | --- | --- | --- | --- | --- |
-| core-svc `test/partner-urgent-notice.http.test.ts`(메모리) | 22(공용 사례 21 + 개수 확인 1) | 21 실패, 1 통과 | 내부 입구가 404이고 읽지 않은 수에 `urgent`가 없다 | 22 통과 |
-| core-svc `test-int/partner-urgent-notice.int.test.ts`(PostgreSQL) | 28(공용 사례 21 + 겹침·실패 6 + 마이그레이션 1) | 28 실패 | 위와 같고, 두 표의 종류 검사가 새 종류를 거절한다(23514) | 28 통과 |
-| ops-svc `test/partner-notice-delivery.test.ts` | 25 | 25 실패 | 공지를 넘기는 부품과 고리가 없다 | 25 통과 |
+| core-svc `test/partner-urgent-notice.http.test.ts`(메모리) | 23(공용 사례 22 + 개수 확인 1) | 22 실패, 1 통과 | 내부 입구가 404이고 읽지 않은 수에 `urgent`가 없다 | 23 통과 |
+| core-svc `test-int/partner-urgent-notice.int.test.ts`(PostgreSQL) | 29(공용 사례 22 + 겹침·실패 6 + 마이그레이션 1) | 29 실패 | 위와 같고, 두 표의 종류 검사가 새 종류를 거절한다(23514) | 29 통과 |
+| ops-svc `test/partner-notice-delivery.test.ts` | 27 | 27 실패 | 공지를 넘기는 부품과 고리가 없다 | 27 통과 |
 | ops-svc `test/event-cancellation-core-apply-main.test.ts` | 6 | 1 실패(UN-07 ⑬), 5 통과 | 5초 타이머가 고리를 부르지 않는다 | 6 통과 |
 | ops-svc `test-int/partner-notice-delivery.int.test.ts` | 4 | 4 실패 | 위와 같다 | 4 통과 |
 | ops-svc `test-int/partner-notice-delivery-flow.int.test.ts`(진짜 core-svc까지) | 5 | 5 못 돎(무대를 만들 때 실패) | 위와 같다 | 5 통과 |
-| apps/partner `src/widgets/partner-shell/urgent-notice.test.mjs` | 24 | 21 실패, 3 통과 | 팝업이 뜨지 않는다 | 24 통과 |
+| apps/partner `src/widgets/partner-shell/urgent-notice.test.mjs` | 25 | 22 실패, 3 통과 | 팝업이 뜨지 않는다 | 25 통과 |
+| apps/partner `src/shared/lib/render-harness.test.mjs` | 10 | 10 통과 | 화면이 아니라 그리기 도우미를 보는 시험이다. 고치기 전 도우미에서는 5개가 실패했다 | 10 통과 |
 | apps/partner `src/widgets/partner-shell/inbox.test.mjs` | 55 | 7 실패, 48 통과 | 새 종류가 "새 알림이 있습니다"로 보이고 옛 안내가 남아 있다 | 55 통과 |
 | apps/partner `src/widgets/partner-shell/preview-shell.test.mjs` | 13 | 13 통과 | 시안을 지금 그대로 붙드는 시험이다 | 13 통과 |
-| apps/console-host `src/pages/notices/ui/partner-send.test.mjs` | 13 | 12 실패, 1 통과 | [보내기]와 확인 창이 없고 상태를 보이지 않는다 | 13 통과 |
+| apps/console-host `src/pages/notices/ui/partner-send.test.mjs` | 19 | 18 실패, 1 통과 | [보내기]와 확인 창이 없고, 상태를 보이지 않고, 이력의 시각이 UTC다 | 19 통과 |
 
 - 구현 전에도 통과하는 새 시험: UN-12 ⑦⑧(띄울 공지가 없으면 팝업이 없다), UN-14 ⑦(로그아웃이 끝난 뒤), UN-16 ⑫(다른 탭), UN-15 ⑤(시안). 있던 동작을 붙든다.
 - UN-06의 '게이트웨이로는 닿지 않는다'는 이미 있는 `deploy/gateways/test/gateways.test.mjs`가 `/internal/` 경로를 모두 막는지 본다. 더하지 않았다.
@@ -120,6 +121,8 @@
 - 계약 생성물 대조(`gen:check` 둘, 게이트웨이 라우트·수집기 `--check`), contracts 69개, api-client 159개, `deploy/gateways` 138개, 팬 웹에서 그리기 도우미를 쓰는 26개, 뿌리 린트, core-svc·ops-svc·partner·console-host·web 타입 검사는 통과했다. `check_all.py`의 오류 13건은 전부터 있던 것이다.
 - 참고 구현을 넣은 사본에서 apps/partner 전체 750개와 apps/console-host 전체 886개도 돌렸다. 남은 실패 2개와 6개는 사본에 넣지 않은 문서·배포 파일이 없어서다. packages/ds 88개는 통과했다.
 - 흔들릴 만한 시험은 다섯 번씩 돌렸다(모두 통과. 대상은 6.1 표에서 apps 셋과 core·ops의 모든 시험 파일이고 참고 구현을 넣은 사본에서 돌렸다).
+
+- 첫 리뷰의 지적을 고친 뒤 참고 구현도 §2.1에 맞췄다. 바꾼 시험 파일 여섯(core-svc 둘, ops-svc 단위, 그리기 도우미, `urgent-notice`, `partner-send`)을 다시 다섯 번씩 돌렸고 모두 통과했다. 위 표는 그 뒤의 개수다. 도우미를 고친 뒤 구현 전 트리에서 apps/partner 전체 766개, 팬 웹에서 도우미를 쓰는 26개, apps/console-host 전체 892개를 돌렸고, 떨어진 것은 이 묶음의 시험뿐이다(파트너 29, 관제 18).
 
 틀린 구현을 참고 구현에 하나씩 넣어 보았다.
 
@@ -151,6 +154,20 @@
 - [알림함에서 보기]가 알림함을 '여는' 대신 '여닫는' 것: 팝업을 누르는 순간 열려 있던 알림함이 바깥 누르기로 먼저 닫히므로 결과가 같다.
 - core-svc가 본문 길이를 Zod의 `max(500)`으로 재는 것: 저장소의 Zod는 글자(코드 포인트)로 세어 ops-svc와 같다. UTF-16으로 세는 구현은 UN-07 ⑫가 잡는다.
 
+첫 리뷰의 지적마다 리뷰가 적은 구현을 넣었다. 고치기 전에는 통과하던 것이고 이제 모두 실패한다.
+
+| 지적 | 넣은 구현 | 실패한 시험 |
+| --- | --- | --- |
+| RV-01 | 이력의 시각을 UTC 그대로 보임 | UN-16 ⑲ |
+| RV-02 | 떠 있는 팝업을 새 공지로 바꿈 | UN-13 ⑧ |
+| RV-03 | 떠 있는 동안 `urgent`가 null이 되면 닫음 | UN-13 ⑨ |
+| RV-04 | 처음 받은 판매자 목록만 다시 씀(메모리, PostgreSQL) | UN-01 ⑥(둘 다) |
+| RV-05 | 확인 창을 열 때마다 새 멱등 키 | UN-16 ⑥⑦ |
+| RV-06 | 제목과 본문만 견주어 같은 키를 씀 | UN-16 ⑯⑰⑱ |
+| RV-07 | 메일의 날짜만 UTC로 적음(메모리, PostgreSQL) | UN-05 ①(둘 다) |
+| RV-08 | 팝업이 뜰 때 본문을 감싼 태그를 바꿈 | UN-14 ①② |
+| RV-09 | 연결 실패와 시간 초과를 30초 뒤로 미룸 | UN-08 ①(두 경우 모두) |
+
 ### 6.2 시험이 정한 공개 인터페이스
 
 - **core-svc 내부 입구**: `POST /internal/v1/notify/partner-urgent-notices`(계획), 머리 `x-peaket-internal-token`.
@@ -165,8 +182,8 @@
   - 표의 새 칸 이름은 정하지 않았다. 보내는 동안 DB 연결을 붙들지 않는다(UN-08 ⑥은 연결이 하나뿐인 풀로 본다).
 - **ops-svc 지표**: `ops_partner_notice_delivery_failures_total`(처음부터 0이 보인다). `modules/partner-notices/index.ts`가 내보내는 `PromPartnerNoticeSignals`의 `deliveryFailures`를 `partnerNotices.deliveryFailures`로 넘긴다.
 - **ops-svc 로그**: 둘 다 오류 수준이고 `noticeId`를 싣는다. 1분 넘게 넘기지 못하면 `partner-notice-overdue`(몇 번 남기는지는 정하지 않았다), 24시간이 지나 끝내면 `partner-notice-not-delivered` 한 번이다. 마이그레이션 때 끝난 것으로 적은 옛 공지에는 남기지 않는다.
-- **팝업**: `role`이 `dialog`나 `alertdialog`이고 `aria-modal="true"`다. 줄바꿈은 `<br>`, 문단, `white-space: pre-line`·`pre-wrap`(인라인 스타일이나 그 이름의 클래스) 가운데 하나로 살린다. 다른 이름의 CSS 클래스로 살리면 UN-12 ④가 모른다. [알림함에서 보기]는 실제 화면에서 링크가 아니라 버튼이다.
-- **관제**: 확인 창은 모달이고 제목에 말머리가 붙으며, 확인 버튼 이름에 '보내' 또는 '보냅', 그만두는 버튼 이름에 '취소'·'닫기'·'돌아가기' 가운데 하나가 있다. 회차는 입력한 ID 그대로 보인다. 이력의 제목과 표 이름에 '발송 이력'이 있다.
+- **팝업**: `role`이 `dialog`나 `alertdialog`이고 `aria-modal="true"`다. 줄바꿈은 `<br>`, 문단, `white-space: pre-line`·`pre-wrap`(인라인 스타일이나 그 이름의 클래스) 가운데 하나로 살린다. 다른 이름의 CSS 클래스로 살리면 UN-12 ④가 모른다. [알림함에서 보기]는 실제 화면에서 링크가 아니라 버튼이다. 떠 있는 공지는 닫을 때까지 바뀌지도 사라지지도 않고, 닫으면 기다리던 새 공지가 다음 1분 조회를 기다리지 않고 뜬다(§2.1, UN-13 ⑧⑨).
+- **관제**: 확인 창은 모달이고 제목에 말머리가 붙으며, 확인 버튼 이름에 '보내' 또는 '보냅', 그만두는 버튼 이름에 '취소'·'닫기'·'돌아가기' 가운데 하나가 있다. 회차는 입력한 ID 그대로 보인다. 이력의 제목과 표 이름에 '발송 이력'이 있고, 보낸 시각은 KST 날짜와 시각이다(UN-16 ⑲). 멱등 키는 대상·회차·말머리·제목·본문·채널이 모두 같을 때만 다시 쓴다. 확인 창을 닫았다 열어도 키는 그대로다(UN-16 ⑥⑦⑭~⑱).
 
 ### 6.3 고친 기존 시험
 
@@ -177,18 +194,16 @@
 | ops-svc `test/event-cancellation-notice-support.ts` | `FakeCore`가 받을 입구를 고를 수 있고, 끝나기를 기다리는 함수를 밖으로 뺐다. 기본값은 그대로다 | 두 묶음이 함께 쓴다 |
 | ops-svc `test-int/event-cancellation-notice-flow.int.test.ts` | 대리 서버를 `test-int/core-proxy.ts`로 옮겼다. 단언은 그대로다 | 〃 |
 | `inbox.test.mjs` PI-13 ①②③ | '긴급 공지는 아직 …' 안내가 있는지 보던 것을 없는지 보게 바꿨다 | UN-15 |
-| `render.test.harness.mjs` | 다시 그려도 같은 자리의 요소가 같은 것이고, 초점·키 누르기·요소에 건 듣개·선택자를 흉내 낸다 | 팝업의 초점과 Esc를 보려고. apps/partner의 있던 시험 726개는 구현 전 트리에서 모두 통과했다 |
+| `render.test.harness.mjs` | 다시 그려도 같은 자리의 요소가 같은 것이고, 초점·키 누르기·요소에 건 듣개·선택자를 흉내 낸다. 부모의 종류(태그·컴포넌트·문맥)나 key가 바뀌면 React처럼 그 아래 상태와 요소를 버린다(RV-08) | 팝업의 초점과 Esc를 보려고. apps/partner의 있던 시험 726개는 구현 전 트리에서 모두 통과했다 |
 | `tools/web-checks/console-commands/notices-actual.spec.mjs` ⑦ | [보내기] → 확인 창 → 발송 이력으로 바꿨다 | UN-16. 돌리지 않았다 |
 
 ### 6.4 계획·코드와 어긋나거나 정하지 못한 점
 
-- **관제에서 답을 잃고 다시 보내기(정해 줄 것)**: 지금 화면은 [보내기]를 누를 때마다 새 멱등 키를 만든다. 서버가 저장한 뒤 답을 잃으면 운영자가 다시 눌러 모든 판매자에게 메일이 두 통 간다. 계획의 UN-16에는 없지만 되돌릴 수 없는 메일이라, 같은 글을 다시 보내면 같은 키를 쓰고 글을 고치거나 보내기가 끝나면 새 키를 쓰는지 UN-16 ⑥⑦이 본다. 빼기로 하면 두 시험에서 키를 견주는 줄만 뺀다.
-- **공지 사이에 새로 등록된 판매자**: 답을 잃어 다시 보내는 사이에 판매자가 등록되면 그 판매자도 받는지, 받은 수에 드는지는 정하지 않았다. 어느 쪽이든 앞선 판매자에게는 한 줄·한 통이다.
-- **팝업이 떠 있는 사이 더 새로운 공지가 올 때**: 떠 있는 것을 바꾸는지, 닫은 뒤 새것을 띄우는지 정하지 않았다. 사람이 본 공지만 읽음이 되는지는 UN-13 ⑧이 본다. 떠 있는 사이 다른 기기에서 읽어 `urgent`가 null이 되면 팝업을 닫는지도 정하지 않았다.
+- **정한 것**: 관제에서 다시 보낼 때의 멱등 키, 떠 있는 팝업, 그사이 등록된 판매자, 이력의 시각은 §2.1에서 정했고 시험이 그대로 본다(UN-16 ⑥⑦⑭~⑲, UN-13 ⑧⑨, UN-01 ⑥).
+- **화면을 새로 열면 멱등 키를 잃는다**: 답을 잃은 뒤 관제 화면을 새로 고치고 같은 글을 쓰면 새 키로 나간다. 쓴 글도 함께 사라지고, 이력에 앞 공지가 보이므로 운영자가 알 수 있다. 시험하지 않는다.
 - **유휴 경고에서 누른 Esc**: 지금도 사람 입력이라 세션을 늘리고 경고를 거둔다(ADR-0505). UN-14 ④는 그 Esc가 아래에 가려진 공지까지 닫지 않는지 본다.
 - **유휴 경고가 먼저일 때**: 공지를 경고 아래에 그리든 경고가 사라진 뒤 띄우든 구현이 고른다. 아래에 그리면 초점을 경고에서 빼앗지 않아야 한다(UN-14 ④).
 - **24시간이 지난 공지가 실제로는 전달됐을 수 있다**: core-svc가 받아 적고 답만 계속 잃으면 이력은 '전달되지 않음'이 된다. 드문 일이라 시험하지 않는다.
-- **이력의 시각이 UTC다**: 관제 이력은 지금 `sentAt`을 UTC 그대로 잘라 보인다. 계획에 없어 시험하지 않았다. '보낸 시각'으로 바꿀 때 KST로 고치기를 권한다.
 - **판매자가 아주 많을 때**: 한 트랜잭션에서 모두 넣는 시간은 재지 않았다. ops-svc 호출 한도 안에 끝나는지 구현 담당이 확인한다. 한 문장으로 넣으면 넣기 권한만으로도 된다.
 - **CI**: apps/console-host 시험이 파트너 앱의 그리기 도우미를 읽는다. 팬 웹과 같은 길이고 `turbo.json`의 시험 입력에 이미 들어 있다. `--affected`는 도우미만 바뀐 PR에서 관제 시험을 고르지 않는다(팬 웹도 같다). CLAUDE.md '의존 선언 밖 상대 경로' 문단에 이 읽기를 더하기를 권한다(기록 커밋).
 - **packages/ds**: 셸의 팝업은 파트너 앱의 그리기 시험이 진짜 ds 부품으로 본다. ds에 따로 시험을 두지 않았다.

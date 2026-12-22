@@ -221,21 +221,43 @@ test('UN-13 ⑦ 알림함이 이미 열려 있을 때 [알림함에서 보기]�
   assert.equal(popups(s).length, 0);
 });
 
-test('UN-13 ⑧ 팝업이 떠 있는 사이 더 새로운 공지가 오면 본 공지만 읽음이 되고, 새 공지도 보인다', async (t) => {
+test('UN-13 ⑧ 팝업이 떠 있는 사이 더 새로운 공지가 와도 읽던 글이 그대로이고, 닫으면 읽던 공지만 읽음이 된 뒤 새 공지가 바로 뜬다', async (t) => {
   const server = urgentServer([urgentOf(1, { title: '첫 공지' })]);
   const { s, pass } = await openAt(t, server);
   await appears(s, '첫 공지');
   server.add(urgentOf(2, { phase: 'ONGOING', title: '둘째 공지' }));
-  await pass(MIN);
-  // 그대로 두었다가 닫은 뒤 새것을 띄우든, 새것으로 바꾸든 구현이 고른다
-  const shown = words(popup(s)).includes('둘째 공지') ? 2 : 1;
-  await press(s, CONFIRM);
-  await s.until(() => server.writes().length === 1, '읽음 보내기');
-  assert.deepEqual(server.writes(), [readOf(shown)], '보지 않은 공지를 읽음으로 적었다');
-  if (shown === 1) {
+  for (let i = 0; i < 2; i += 1) {
     await pass(MIN);
-    await appears(s, '둘째 공지');
+    assert.ok(words(popup(s)).includes('첫 공지') && !words(popup(s)).includes('둘째 공지'), `읽던 글이 바뀌었다: ${words(popup(s))}`);
   }
+  assert.equal(inboxBadge(s), '2');
+  await press(s, CONFIRM);
+  // 다음 1분 조회를 기다리지 않는다
+  await appears(s, '[진행] 둘째 공지');
+  assert.deepEqual(server.writes(), [readOf(1)], '보지 않은 공지를 읽음으로 적었다');
+  await press(s, CONFIRM);
+  await s.until(() => server.writes().length === 2, '둘째 공지의 읽음');
+  assert.deepEqual(server.writes(), [readOf(1), readOf(2)]);
+  await pass(MIN);
+  assert.equal(popups(s).length, 0);
+});
+
+test('UN-13 ⑨ 팝업이 떠 있는 사이 다른 기기에서 읽어 urgent가 null이 되어도 닫을 때까지 두고, 닫은 뒤에는 다시 뜨지 않는다', async (t) => {
+  const notice = urgentOf(1);
+  const server = urgentServer([notice]);
+  const { s, pass } = await openAt(t, server);
+  await appears(s, '결제 확정이');
+  notice.readAt = '2026-12-22T15:36:00.000Z';
+  for (let i = 0; i < 2; i += 1) {
+    await pass(MIN);
+    assert.ok(words(popup(s)).includes('결제 확정이'));
+  }
+  assert.equal(inboxBadge(s), '');
+  await press(s, CONFIRM);
+  assert.equal(popups(s).length, 0);
+  await pass(MIN);
+  assert.equal(popups(s).length, 0);
+  assert.deepEqual(server.writes(), [readOf(1)]);
 });
 
 /* ---------- UN-14 아래 화면·초점·유휴 ---------- */
