@@ -18,6 +18,12 @@ export function problemType(e: unknown): string | undefined {
   return isProblem(e) && typeof e.type === 'string' ? e.type : undefined;
 }
 
+/** 오류 이름. ApiError.type은 끝 조각이지만 전체 주소로 와도 같은 이름으로 읽는다 */
+export function problemName(e: unknown): string | undefined {
+  const type = problemType(e);
+  return type?.split('/').filter(Boolean).pop() ?? type;
+}
+
 export function isReauthRequired(e: unknown): boolean {
   return isProblem(e) && e.status === 403 && problemType(e) === 'reauth-required';
 }

@@ -1,5 +1,6 @@
 export {
   PartnerShell,
+  IdleWarning,
   PARTNER_ROLE_LABEL,
   type PartnerShellProps,
   type PartnerShellAccountStatus,

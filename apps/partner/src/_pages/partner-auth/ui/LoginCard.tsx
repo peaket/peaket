@@ -7,7 +7,7 @@ import { me } from '@/entities/partner-user';
 import { routes } from '@/shared/config/routes';
 import { RESEND_NEXT_AT, SESSION_END_MESSAGES } from '../model/messages';
 import { LoginStepper, ResultBlock, TextButton } from './AuthFrame';
-import { PasswordInput } from './PasswordInput';
+import { PasswordInput } from '@/shared/ui/PasswordInput';
 
 export type LoginCardState =
   | '로그인 1단계'

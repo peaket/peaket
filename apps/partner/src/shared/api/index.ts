@@ -3,9 +3,11 @@
 // 예외: 첫 화면이 곧 게시판인 라이브 홈은 _pages/partner-home/model/home-request.ts가 첫 묶음에 실어
 // 하이드레이션 전에 목록·할 일을 부른다(CIFIX-WB ⑤, 파트너 콘솔 첫 JS 예산 안).
 // 401은 session-guard가 한 곳에서 다룬다: 사람 입력이 있었으면 갱신 한 번 뒤 다시 보내고, 세션이 끝났으면 로그인 화면으로 보낸다(ADR-0505).
+// 403 password-change-required는 password-gate가 한 곳에서 알아채 콘솔 레이아웃이 비밀번호 바꾸기 카드를 띄운다(ADR-0519).
 import { createApiClient, type ApiClient } from '@peaket/api-client';
 import { PARTNER_API_ORIGIN } from '@/shared/config/origins';
 import { lastHumanInputAt, markSessionTouched, onHumanInput, startActivityTracking } from '@/shared/lib/session-clock';
+import { watchPasswordGate } from './password-gate';
 import { guardSession, loginHrefFor, type RefreshResult } from './session-guard';
 
 export { OPERATIONS, parseRetryAfter } from '@peaket/api-client';
@@ -65,22 +67,24 @@ export async function keepSessionAlive(): Promise<RefreshResult> {
 export function partnerApi(): ApiClient {
   if (!client) {
     startActivityTracking();
-    client = guardSession(createApiClient({ baseUrls: { 'partner-api': PARTNER_API_ORIGIN } }), {
-      refresh: refreshWithLock,
-      humanActiveSinceRefresh: () => lastHumanInputAt() > lastRefreshAt,
-      markRefreshed,
-      onNextHumanInput: (fn) => {
-        // 조회 주기마다 401이 와도 다음 입력 때 한 번만 해 본다
-        if (waitingInput) return;
-        waitingInput = true;
-        const off = onHumanInput(() => {
-          off();
-          waitingInput = false;
-          fn();
-        });
-      },
-      goLogin,
-    });
+    client = watchPasswordGate(
+      guardSession(createApiClient({ baseUrls: { 'partner-api': PARTNER_API_ORIGIN } }), {
+        refresh: refreshWithLock,
+        humanActiveSinceRefresh: () => lastHumanInputAt() > lastRefreshAt,
+        markRefreshed,
+        onNextHumanInput: (fn) => {
+          // 조회 주기마다 401이 와도 다음 입력 때 한 번만 해 본다
+          if (waitingInput) return;
+          waitingInput = true;
+          const off = onHumanInput(() => {
+            off();
+            waitingInput = false;
+            fn();
+          });
+        },
+        goLogin,
+      }),
+    );
   }
   return client;
 }

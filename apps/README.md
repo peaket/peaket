@@ -56,6 +56,8 @@ pnpm --filter @peaket/web demo      # http://localhost:3000
 | `NEXT_PUBLIC_API_ORIGIN` | 브라우저가 개인 값(로그인·본인확인 상태, 찜·알림)을 부르는 팬 API 주소. 개발 서버에서 없으면 비로그인처럼 둔다 |
 | `PEAKET_DEV_STATIC_ORIGIN` | 개발 서버에서만: 같은 출처 정적 파일(랭킹 파일)을 넘길 곳 |
 | `NEXT_PUBLIC_PARTNER_API_ORIGIN` | 파트너 콘솔이 공연 등록·공연장과 아티스트 찾기를 부르는 파트너 API 주소(개발 서버에서 없으면 비워 둔다, 가짜 API 주소를 넣으면 위저드를 끝까지 볼 수 있다, ADR-0245) |
+| `NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY` | 사람 확인(Cloudflare Turnstile)의 공개 사이트 키. 소비자 웹과 파트너 콘솔이 같은 이름을 쓴다. 개발 서버는 이 값과 상관없이 흉내 창을 쓰므로 비워 둔다. 파트너 로그인의 흉내 토큰은 로컬 흉내 검증 서버(`tools/local/mock-siteverify.mjs`)와 짝이다(ADR-0519) |
+| `NEXT_PUBLIC_PEAKET_HUMAN_CHECK` | `turnstile`이면 개발 서버에서도 흉내 대신 실제 사람 확인 창을 싣는다(사이트 키가 있어야 한다). 운영 빌드는 이 값을 보지 않는다 |
 | `NEXT_PUBLIC_QUEUE_ORIGIN`·`NEXT_PUBLIC_QUEUE_FILES_ORIGIN` | 브라우저 api-client가 함께 담는 대기열 API·파일 출처(개발 서버에서 없으면 비워 둔다) |
 | `PEAKET_CSP_ORIGINS` | CSP 자리 출처 바꾸기(JSON). 이미지 파생본 출처는 `img`(운영 기본 `https://img.peaket.example` [가정]) |
 | `NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY` | 웹 푸시 구독에 쓰는 VAPID 공개키(base64url 비압축 P-256 점, 공개 빌드 값, ADR-0363 결정 7). core-svc의 `PEAKET_VAPID_PUBLIC_KEY`와 같은 값이다. local·ci는 core-svc 고정 시험 키 `BPRK55IiAXYr6CC6I2ZUWyTZHxynq9qTIcpa74BEWw1K3HrMx_LNzk5VudZTbzxH3KArrpOSG5RZ6nhphlvXgpI`(core-svc `notify/adapters/config.ts` `localVapidKey`)를 넣는다. 없거나 틀린 꼴이면 웹 푸시를 켜지 않고 "이메일로 알려 드립니다"를 보인다 |

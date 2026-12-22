@@ -4,10 +4,10 @@
 import { useState, type FormEvent, type ReactNode, type Ref } from 'react';
 import { QrPattern } from '@peaket/ds/RotatingQR';
 import { totpSecretText } from '@/shared/lib/otpauth';
+import { PASSWORD_HINT, PASSWORD_REJECT_HINT } from '@/shared/lib/password-rules';
+import { PasswordInput } from '@/shared/ui/PasswordInput';
 import { passwordIssue, setupCodeOf, type TotpSetup } from '../model/invite-live';
-import { PASSWORD_HINT, PASSWORD_REJECT_HINT } from '../model/messages';
 import { TextButton } from './AuthFrame';
-import { PasswordInput } from './PasswordInput';
 
 interface StepProps {
   /** 단계가 바뀌면 초점을 옮길 제목 */

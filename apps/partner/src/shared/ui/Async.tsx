@@ -45,6 +45,13 @@ export function useAsync<T>(key: string, load: (signal: AbortSignal) => Promise<
   return { ...state, reload, setData };
 }
 
+/** 마지막으로 읽은 값. 다시 읽는 동안이나 다시 읽기가 실패해도 그려 둔 내용을 남길 때 쓴다. 한 번도 읽지 못했으면 null */
+export function useLastData<T>(result: AsyncResult<T>): T | null {
+  const last = useRef<T | null>(null);
+  if (result.status === 'ready') last.current = result.data;
+  return last.current;
+}
+
 export function LoadingCard({ label = '불러오는 중입니다' }: { label?: string }) {
   return (
     <div className="card-flat pad col" style={{ gap: 8 }} role="status">

@@ -1,9 +1,10 @@
-// '비밀번호를 바꿔 주세요' 카드(보드 SCR-020 isMust 블록, d5 §6.1 '비밀번호를 바꿔야 하는 세션'). 셸 대신 이 카드만 보인다.
+// '비밀번호를 바꿔 주세요' 카드의 시안(?state=). 실제 카드는 features/change-password가 콘솔 레이아웃에 띄운다(ADR-0519). (보드 SCR-020 isMust 블록, d5 §6.1 '비밀번호를 바꿔야 하는 세션'). 셸 대신 이 카드만 보인다.
 // 지금 비밀번호와 새 비밀번호를 함께 받는다(openapi currentPassword, ASVS 6.2.3). 바꾸면 토스트 뒤 SCR-062.
 import Link from 'next/link';
 import { routes } from '@/shared/config/routes';
-import { PASSWORD_HINT, PASSWORD_REJECT_HINT, PASSWORD_REJECT_MESSAGES } from '../model/messages';
-import { PasswordInput } from './PasswordInput';
+import { PASSWORD_HINT, PASSWORD_REJECT_HINT } from '@/shared/lib/password-rules';
+import { PasswordInput } from '@/shared/ui/PasswordInput';
+import { PASSWORD_REJECT_MESSAGES } from '../model/messages';
 
 export type MustChangeState =
   | '비밀번호를 바꿔야 하는 세션'

@@ -1,16 +1,26 @@
 // SCR-020 계정 잠금 풀기(/unlock#token=, d5 §6.1 '잠금 해제 화면', 보드 SCR-020 isUnlock 블록). 셸 없이 가운데 카드.
-// 실제 화면은 열리자마자 주소에서 토큰을 지운다(초대 링크와 같은 URL 조각 규칙). 퍼블리싱에서는 토큰을 다루지 않는다.
+// ?state=가 없으면 서버에 잇는 화면(UnlockLive), 있으면 퍼블리싱 보드를 고른다(로그인 화면과 같은 규칙). 퍼블리싱에서는 토큰을 다루지 않는다.
 import Link from 'next/link';
 import { previewHref } from '@peaket/ds/Preview';
 import { routes } from '@/shared/config/routes';
 import { UNLOCK_STATES } from '@/shared/config/states/scr020-auth';
-import { readPreview, type RouteProps } from '@/shared/lib/preview';
+import { readParam, readPreview, type RouteProps } from '@/shared/lib/preview';
 import { PreviewStateSwitcher } from '@/shared/ui/PreviewStateSwitcher';
+import { loginModeOf } from '../model/login-live';
 import { UNLOCK_ATTEMPTS_LEFT } from '../model/messages';
 import { AuthFrame, ResultBlock, TextButton } from './AuthFrame';
+import { UnlockLive } from './UnlockLive';
 
 export default async function UnlockPage({ searchParams }: RouteProps) {
-  const pv = readPreview(await searchParams, UNLOCK_STATES, '잠금 해제 화면');
+  const sp = await searchParams;
+  const pv = readPreview(sp, UNLOCK_STATES, '잠금 해제 화면');
+  if (loginModeOf({ state: readParam(sp, 'state') }) === 'live') {
+    return (
+      <AuthFrame dark={pv.theme === 'dark'} titleId="ul-title">
+        <UnlockLive />
+      </AuthFrame>
+    );
+  }
   const wrong = pv.state === '잠금 해제 · 코드 틀림';
   const done = pv.state === '잠금 해제 · 성공';
   const bad = pv.state === '잠금 해제 · 쓸 수 없는 링크';

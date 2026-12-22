@@ -60,6 +60,7 @@ const P = Object.freeze({
   staffGateway: 4014,
   oidc: 18900,
   mockIdv: 28920,
+  mockSiteverify: 28921,
   web: 3000,
   partner: 3001,
   consoleHost: 3002,
@@ -655,6 +656,9 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_KAFKA_AUTH: 'plaintext',
       PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
       PEAKET_LEGAL_ACCESS_SEQ_FILE: join(DEV, 'identity-legal-access-seq'),
+      // 파트너 로그인의 사람 확인은 개발용 흉내 창의 토큰을 흉내 검증 서버로 확인한다(ADR-0519). 비밀은 흉내라 고정 글이다
+      PEAKET_TURNSTILE_URL: `http://127.0.0.1:${P.mockSiteverify}/turnstile/v0/siteverify`,
+      PEAKET_TURNSTILE_SECRET: 'local-simulator',
     };
 
     const coreSecret = adaptEnv(secret('demo-core'));
@@ -1180,6 +1184,7 @@ function buildServices(envs) {
 function startEdge(envs, withFrontends) {
   start('mock-oidc', process.execPath, [join(ROOT, 'apps/web/scripts/mock-oidc.mjs'), String(P.oidc)], { env: envs.mockOidc });
   start('mock-idv', process.execPath, [join(ROOT, 'services/identity-svc/scripts/mock-idv.mjs'), String(P.mockIdv)], { env: envs.mockIdv });
+  start('mock-siteverify', process.execPath, [join(ROOT, 'tools/local/mock-siteverify.mjs'), String(P.mockSiteverify)], { env: { PEAKET_ENV: 'local' } });
   start('gateway-web', process.execPath, [join(ROOT, 'apps/web/scripts/local-fan-gateway.mjs'), String(P.gatewayWeb)], { env: envs.gatewayWeb });
   start('gateway-queue', process.execPath, [join(ROOT, 'apps/web/scripts/local-fan-gateway.mjs'), String(P.gatewayQueue)], { env: envs.gatewayQueue });
   start('partner-gateway', process.execPath, [join(ROOT, 'tools/local/partner-gateway.mjs'), String(P.partnerGateway)], { env: envs.partnerGateway });

@@ -1,8 +1,8 @@
 'use client';
 // SCR-020 ④ 파트너 초대 수락의 실제 판(/invite#token=, openapi /v1/partner/auth/invitation-*).
 // 차례와 호출은 여기서, 실패 갈래와 문구는 model/invite-live.ts에서, 단계 모양은 InviteSteps.tsx에서 맡는다.
+// 로그인 화면으로는 보통 <a>로 문서를 새로 연다. 로그인 화면만 사람 확인의 외부 출처를 여는 CSP를 받는다(ADR-0519 결정 4, ADR-0455).
 // 초대 토큰·단계 토큰·설정 키·복구 코드는 이 부품의 메모리에만 두고, 쓸 일이 끝나면 지운다(ASVS v5.0.0-14.3.3).
-import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { createPasskey } from '@/shared/api/passkey-registration';
 import {
@@ -177,9 +177,9 @@ export function InviteLive() {
     return (
       <EndCard headingRef={heading}>
         <ResultBlock tone="success" icon="ic-check-circle" title="계정을 활성화했습니다" body="방금 만든 비밀번호와 인증 앱 코드로 로그인해 주세요" role="status" />
-        <Link className="btn btn-primary btn-lg btn-block" href={routes.login()}>
+        <a className="btn btn-primary btn-lg btn-block" href={routes.login()}>
           로그인
-        </Link>
+        </a>
       </EndCard>
     );
   }
@@ -194,9 +194,9 @@ export function InviteLive() {
             처음부터 다시 하기
           </button>
         ) : null}
-        <Link className="btn btn-outline btn-lg btn-block" href={routes.login()}>
+        <a className="btn btn-outline btn-lg btn-block" href={routes.login()}>
           로그인 화면으로 돌아가기
-        </Link>
+        </a>
       </EndCard>
     );
   }

@@ -3,19 +3,22 @@
 // 1단계(이메일·비밀번호)가 통과하면 서버가 준 loginStep으로 2단계(TOTP)를 부르고,
 // 2단계가 DONE이면 gw-partner가 내린 세션 쿠키를 브라우저가 받은 뒤 파트너 홈(/events)으로 간다. 유휴 시계도 이때 다시 센다(ADR-0505 결정 4).
 // 실패는 model/login-live.ts가 계약의 오류 이름만으로 기존 디자인 상태(실패·반복 실패·시간 잠금·보호 잠금)에 모은다.
+// 사람 확인은 서버가 요구할 때만 창을 띄우고, 받은 토큰은 다음 1단계 요청에 한 번만 싣는다(ADR-0519 결정 4, auth-controls §2.3).
 // 목업 값을 쓰지 않는다: 이메일은 사용자가 넣고, 비밀번호·코드는 이 부품의 상태에만 둔다(성공하면 지운다).
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
 import { createPartnerLoginSession } from '@/shared/api/partner-live';
 import { markSessionTouched } from '@/shared/lib/session-clock';
+import { PasswordInput } from '@/shared/ui/PasswordInput';
+import { resendUnlockLink } from '../api/unlock';
 import {
   loginDestination,
   loginFailureText,
   loginCodeValid,
   loginRetryable,
-  loginViewStateOf,
   lockedBodyOf,
   lockedTitleOf,
+  needsHumanCheck,
   remainingAttemptsText,
   submitCode,
   submitPassword,
@@ -23,10 +26,18 @@ import {
   type LoginFailure,
   type LoginTransport,
 } from '../model/login-live';
+import { RESENT_TEXT, resendFailureText } from '../model/unlock-live';
 import { LoginStepper, ResultBlock } from './AuthFrame';
-import { PasswordInput } from './PasswordInput';
+import { HumanCheck, type HumanCheckTrouble } from './HumanCheck';
 
 const transport: LoginTransport = { createSession: createPartnerLoginSession };
+
+/** 지금 필요한 사람 확인 하나. round가 바뀌면 창을 새로 띄운다. token은 마친 뒤 보내기 전까지만 있다 */
+interface HumanCheckRound {
+  round: number;
+  token: string | null;
+  trouble: HumanCheckTrouble | null;
+}
 
 export function LoginLive({ next }: { next?: string | null }) {
   const router = useRouter();
@@ -39,16 +50,16 @@ export function LoginLive({ next }: { next?: string | null }) {
   const [busy, setBusy] = useState(false);
   const [failure, setFailure] = useState<LoginFailure | null>(null);
   const [localError, setLocalError] = useState<string | null>(null);
+  /** 사람 확인이 필요 없으면 null이고, 창도 외부 스크립트도 싣지 않는다 */
+  const [humanCheck, setHumanCheck] = useState<HumanCheckRound | null>(null);
   // 같은 틱에 두 번 눌러도 요청이 둘 나가지 않게 state와 별개로 잠근다
   const inFlight = useRef(false);
 
-  const view = failure ? loginViewStateOf(failure) : null;
   const locked = failure?.kind === 'locked' ? failure : null;
-  const repeated = view === '반복 실패';
   const credentialsBanner = failure?.kind === 'credentials' ? failure : null;
   const inlineError =
     localError ??
-    (failure && failure.kind !== 'credentials' && failure.kind !== 'locked' ? loginFailureText(failure, codeMode) : null);
+    (failure && failure.kind !== 'credentials' && failure.kind !== 'locked' && failure.kind !== 'human-check-down' ? loginFailureText(failure, codeMode) : null);
 
   function clearStepTwo() {
     setStep(1);
@@ -64,6 +75,18 @@ export function LoginLive({ next }: { next?: string | null }) {
     setPassword('');
   }
 
+  /** 앞 창을 버리고 새로 띄운다. trouble을 주면 창 대신 까닭과 다시 하기를 보인다 */
+  function openHumanCheck(trouble: HumanCheckTrouble | null = null) {
+    setHumanCheck((now) => ({ round: (now?.round ?? 0) + 1, token: null, trouble }));
+  }
+
+  function onHumanCheckToken(token: string) {
+    setHumanCheck((now) => now && { ...now, token });
+    // 사람 확인을 마치라던 글은 이제 맞지 않다
+    setLocalError(null);
+    setFailure((now) => (now?.kind === 'human-check' ? null : now));
+  }
+
   async function runPassword(values?: { email: string; password: string }) {
     if (inFlight.current) return;
     const emailValue = (values?.email ?? email).trim();
@@ -72,12 +95,18 @@ export function LoginLive({ next }: { next?: string | null }) {
       setLocalError('업무용 이메일과 비밀번호를 적어 주세요');
       return;
     }
+    const humanCheckToken = humanCheck?.token ?? null;
+    if (humanCheck && humanCheckToken === null) {
+      setLocalError(loginFailureText({ kind: 'human-check' }));
+      return;
+    }
     inFlight.current = true;
     setBusy(true);
     setFailure(null);
     setLocalError(null);
     try {
-      const result = await submitPassword(transport, { email: emailValue, password: passwordValue });
+      const result = await submitPassword(transport, { email: emailValue, password: passwordValue, ...(humanCheckToken === null ? {} : { humanCheckToken }) });
+      if (result.kind !== 'failed') setHumanCheck(null);
       if (result.kind === 'totp') {
         setLoginStep(result.loginStep);
         setPassword('');
@@ -91,6 +120,8 @@ export function LoginLive({ next }: { next?: string | null }) {
         return;
       }
       setFailure(result.failure);
+      if (!needsHumanCheck(result.failure, humanCheckToken !== null)) setHumanCheck(null);
+      else openHumanCheck(result.failure.kind === 'human-check-down' ? 'service-down' : null);
       // 자격 증명이 틀렸거나 단계가 만료되면 비밀번호를 남기지 않는다(다시 넣게 한다)
       if (result.failure.kind === 'credentials' || result.failure.kind === 'step-expired') setPassword('');
     } finally {
@@ -172,7 +203,7 @@ export function LoginLive({ next }: { next?: string | null }) {
       </div>
 
       {locked ? (
-        <LockedBlock failure={locked} onReset={backToStepOne} />
+        <LockedBlock failure={locked} email={email.trim()} onReset={backToStepOne} />
       ) : step === 1 ? (
         <div className="col" style={{ gap: 20 }}>
           <LoginStepper current={1} />
@@ -230,7 +261,15 @@ export function LoginLive({ next }: { next?: string | null }) {
                 붙여넣기와 비밀번호 관리자 자동 입력을 쓸 수 있습니다
               </span>
             </div>
-            {repeated ? <HumanCheckSlot /> : null}
+            {humanCheck ? (
+              <HumanCheck
+                key={humanCheck.round}
+                trouble={humanCheck.trouble}
+                onToken={onHumanCheckToken}
+                onTrouble={(trouble) => setHumanCheck((now) => now && { ...now, token: null, trouble })}
+                onAgain={() => openHumanCheck()}
+              />
+            ) : null}
             <button className="btn btn-primary btn-lg btn-block" type="submit" disabled={busy}>
               {busy ? <span className="spinner" aria-hidden="true" /> : null}
               다음
@@ -240,7 +279,7 @@ export function LoginLive({ next }: { next?: string | null }) {
                 이메일과 비밀번호를 확인하고 있습니다
               </span>
             ) : null}
-            {failure && loginRetryable(failure) ? (
+            {failure && loginRetryable(failure) && !humanCheck ? (
               <button className="btn btn-outline btn-lg btn-block" type="button" disabled={busy} onClick={() => void runPassword()}>
                 다시 시도
               </button>
@@ -364,8 +403,10 @@ export function LoginLive({ next }: { next?: string | null }) {
   );
 }
 
-/** 시간 잠금·보호 잠금(423 admin-account-locked). 보호 잠금은 원인을 알리지 않고 재초대만 안내한다 */
-function LockedBlock({ failure, onReset }: { failure: Extract<LoginFailure, { kind: 'locked' }>; onReset: () => void }) {
+type Resend = { kind: 'idle' } | { kind: 'sending' } | { kind: 'sent' } | { kind: 'failed'; text: string };
+
+/** 시간 잠금·보호 잠금(423 admin-account-locked). 보호 잠금은 원인을 알리지 않고 재초대만 안내하며, 해제 링크를 다시 보내지 않는다 */
+function LockedBlock({ failure, email, onReset }: { failure: Extract<LoginFailure, { kind: 'locked' }>; email: string; onReset: () => void }) {
   const protect = failure.lock === 'PROTECT';
   return (
     <div className="col" style={{ gap: 20 }}>
@@ -375,6 +416,7 @@ function LockedBlock({ failure, onReset }: { failure: Extract<LoginFailure, { ki
         title={lockedTitleOf(failure)}
         body={lockedBodyOf(failure)}
       />
+      {protect ? null : <ResendUnlockLink email={email} />}
       <button className="btn btn-outline btn-lg btn-block" type="button" onClick={onReset}>
         로그인 화면으로 돌아가기
       </button>
@@ -382,35 +424,43 @@ function LockedBlock({ failure, onReset }: { failure: Extract<LoginFailure, { ki
   );
 }
 
-/**
- * 사람 확인 자리(CMP-047). Turnstile 위젯은 아직 파트너 로그인에 붙이지 않았고(BOT-010·BOT-111의 남은 몫),
- * 지금은 디자인 자리만 둔다. 위젯이 붙기 전에는 humanCheckToken 없이 다시 보내면 428이 다시 온다.
- */
-function HumanCheckSlot() {
+/** [ 해제 링크 다시 받기 ](auth-controls §3.3, ADR-0519 결정 5) */
+function ResendUnlockLink({ email }: { email: string }) {
+  const [resend, setResend] = useState<Resend>({ kind: 'idle' });
+  const sending = useRef(false);
+
+  async function send() {
+    if (sending.current) return;
+    sending.current = true;
+    setResend({ kind: 'sending' });
+    try {
+      await resendUnlockLink(email);
+      setResend({ kind: 'sent' });
+    } catch (e) {
+      setResend({ kind: 'failed', text: resendFailureText(e, Date.now()) });
+    } finally {
+      sending.current = false;
+    }
+  }
+
+  const isSending = resend.kind === 'sending';
   return (
-    <div className="field">
-      <span className="label" id="s1-hc-l">
-        사람 확인
-      </span>
-      <div
-        className="center t-sm muted"
-        role="group"
-        aria-labelledby="s1-hc-l"
-        aria-describedby="s1-hc-h"
-        style={{
-          height: 72,
-          padding: '0 16px',
-          border: '1px dashed var(--border-input)',
-          borderRadius: 'var(--r-md)',
-          background: 'var(--surface-muted)',
-          textAlign: 'center',
-        }}
-      >
-        사람 확인 창이 이 자리에 열립니다
-      </div>
-      <span className="hint" id="s1-hc-h">
-        로그인 실패가 반복되어 사람 확인을 마친 뒤 다시 시도합니다. 5회 연속 실패하면 계정이 잠깁니다
-      </span>
-    </div>
+    <>
+      <button className="btn btn-primary btn-lg btn-block" type="button" disabled={isSending} aria-describedby={resend.kind === 'failed' ? 's5-e' : undefined} onClick={() => void send()}>
+        {isSending ? <span className="spinner" aria-hidden="true" /> : <i className="ic ic-mail" aria-hidden="true" />}
+        해제 링크 다시 받기
+      </button>
+      {resend.kind === 'sent' ? (
+        <p className="t-sm" role="status">
+          {RESENT_TEXT}
+        </p>
+      ) : null}
+      {resend.kind === 'failed' ? (
+        <span className="error-msg" id="s5-e" role="alert">
+          <i className="ic ic-alert-circle" aria-hidden="true" />
+          {resend.text}
+        </span>
+      ) : null}
+    </>
   );
 }

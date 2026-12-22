@@ -20,7 +20,10 @@ COPY apps/partner apps/partner
 # 빌드가 만든 키를 이긴다(docs/infra.md '로컬 데모의 비밀')
 # 포트를 옮긴 kind 무대(예: 19441)는 이 출처를 빌드 인자로 바꾼다
 ARG NEXT_PUBLIC_PARTNER_API_ORIGIN=https://partner-api.peaket.example:18443
+# 사람 확인(Cloudflare Turnstile)의 공개 사이트 키. 빈 값이면 사람 확인이 필요한 로그인만 막힌다(ADR-0519). 비밀 키는 identity-svc에만 둔다
+ARG NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY
 ENV NEXT_PUBLIC_PARTNER_API_ORIGIN=$NEXT_PUBLIC_PARTNER_API_ORIGIN \
+    NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY=$NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY \
     PEAKET_ENV=local
 # 점 세 개(`...`)는 작업 공간 의존 패키지(@peaket/platform·@peaket/validation 등)까지 먼저 빌드한다.
 # 점이 없으면 Next가 telemetry·sale-policy·seatmap-checks 하위 경로를 찾지 못해 빌드가 실패한다

@@ -13,25 +13,8 @@ import { accountSecurity, loginDevices } from '../model/settings';
 import { ReauthDialog } from './dialogs';
 import { AccountSecurityLive } from './live/AccountSecurityLive';
 import { ProfileLive } from './live/ProfileLive';
+import { SecurityRow } from './SecurityRow';
 import { SettingsFrame } from './SettingsFrame';
-
-/** 보안 한 줄: 데스크톱은 왼쪽 설명 · 오른쪽 버튼, 휴대폰은 제목 줄 오른쪽에 버튼(같은 격자로 둘 다 맞는다) */
-function SecurityRow({ title, action, children, wideBody }: { title: string; action: ReactNode; children: ReactNode; wideBody?: boolean }) {
-  return (
-    <div
-      className="grid items-start gap-x-4 gap-y-1"
-      style={{ gridTemplateColumns: 'minmax(0,1fr) auto', padding: '14px 0', borderTop: '1px solid var(--border)' }}
-    >
-      <h3 className="t-md fw-b" style={{ gridColumn: 1 }}>
-        {title}
-      </h3>
-      <div style={{ gridColumn: 2, gridRow: 1 }}>{action}</div>
-      <div className={`col col-start-1 ${wideBody ? 'max-md:col-span-2 gap-2' : 'gap-1'}`} style={{ alignItems: 'flex-start' }}>
-        {children}
-      </div>
-    </div>
-  );
-}
 
 function ReauthButton({ modal, children, label, describedBy = 'ac-ra' }: { modal: string; children: ReactNode; label?: string; describedBy?: string }) {
   return (
@@ -47,7 +30,7 @@ export default async function AccountPage({ searchParams }: RouteProps) {
   const isAdmin = !pv.isMember;
   const lastPasskey = accountSecurity.passkeys.length === 1;
 
-  // ?state=가 없으면 실제 API 판(프로필·인증 앱·복구 코드·로그인 기기)을 그리고, 미리보기는 기존 목업을 그린다
+  // ?state=가 없으면 실제 API 판(프로필·비밀번호·인증 앱·패스키·복구 코드·로그인 기기)을 그리고, 미리보기는 기존 목업을 그린다
   if (accountPageMode(readParam(sp, 'state')) === 'live') {
     return (
       <>
@@ -58,7 +41,7 @@ export default async function AccountPage({ searchParams }: RouteProps) {
               <InfoTip
                 id="ac-ra-live"
                 label="내 계정"
-                description="보안 설정은 바꾸기 전에 비밀번호와 인증 앱 코드로 다시 인증합니다(5분 안에 한 번)."
+                description="인증 앱·패스키·복구 코드·로그인 기기는 바꾸기 전에 비밀번호와 인증 앱 코드로 다시 인증합니다(5분 안에 한 번). 비밀번호는 지금 비밀번호를 함께 넣어 바꿉니다."
               />
             </div>
           </div>

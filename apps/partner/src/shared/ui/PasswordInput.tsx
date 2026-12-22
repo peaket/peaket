@@ -1,5 +1,5 @@
 'use client';
-// 비밀번호 칸과 보기 토글(키트 .input-group + .icon-btn-sm). 붙여넣기와 비밀번호 관리자는 막지 않는다(d5 §6.1).
+// 비밀번호 칸과 보기 토글(키트 .input-group + .icon-btn-sm). 로그인·초대 수락·비밀번호 바꾸기가 함께 쓴다. 붙여넣기와 비밀번호 관리자는 막지 않는다(d5 §6.1).
 import { useState } from 'react';
 
 export interface PasswordInputProps {

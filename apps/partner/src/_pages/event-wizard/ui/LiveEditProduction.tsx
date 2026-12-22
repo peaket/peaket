@@ -187,9 +187,9 @@ export function LiveEditProduction({ productionId }: { productionId: string }) {
         <section className="card pad-lg col" style={{ gap: 10 }} role="alert">
           <h1 className="t-lg">로그인이 필요합니다</h1>
           <p className="t-sm">{p.text}</p>
-          <Link className="btn btn-primary" href={`/login?next=${encodeURIComponent(routes.eventTab(productionId, 'edit'))}`}>
+          <a className="btn btn-primary" href={`/login?next=${encodeURIComponent(routes.eventTab(productionId, 'edit'))}`}>
             로그인하기
-          </Link>
+          </a>
         </section>
       );
     }
@@ -281,9 +281,9 @@ export function LiveEditProduction({ productionId }: { productionId: string }) {
             {notice.login || notice.reload || notice.retry ? (
               <div className="row wrap" style={{ gap: 8, marginTop: 8 }}>
                 {notice.login ? (
-                  <Link className="btn btn-primary btn-sm" href={`/login?next=${encodeURIComponent(routes.eventTab(productionId, 'edit'))}`}>
+                  <a className="btn btn-primary btn-sm" href={`/login?next=${encodeURIComponent(routes.eventTab(productionId, 'edit'))}`}>
                     로그인하기
-                  </Link>
+                  </a>
                 ) : null}
                 {notice.reload ? (
                   <button className="btn btn-outline btn-sm" type="button" onClick={reload} disabled={busy}>

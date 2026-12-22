@@ -5,16 +5,17 @@
 // 실패는 계약에 있는 이름만 읽는다: admin-login-failed(401)·admin-login-code-invalid(401)·
 // admin-login-step-invalid(401)·admin-account-locked(423)·human-check-required(428)·admin-login-busy(429)·
 // human-check-unavailable·admin-login-unavailable(503). 화면 상태는 기존 디자인 상태(실패·반복 실패·시간 잠금·보호 잠금)로 모은다.
-import { isProblem, problemType } from '@/shared/api/problem';
+import { isProblem, problemName } from '@/shared/api/problem';
 import type { PartnerLoginPasswordStep, PartnerLoginResponse, PartnerLoginSecondStep } from '@/shared/api/partner-live';
 import { routes } from '@/shared/config/routes';
+import { accountLockOf, lockBodyOf, lockMinutesOf, lockTitleOf, type AccountLock } from '@/shared/lib/account-lock';
 
 /** ?state=가 없으면 실제 API, 있으면 기존 퍼블리싱 보드(다른 화면의 live 전환과 같은 규칙) */
 export function loginModeOf(sp: { state?: string } | undefined): 'live' | 'preview' {
   return sp?.state === undefined ? 'live' : 'preview';
 }
 
-export type LoginLock = 'TIMED' | 'PROTECT';
+export type LoginLock = AccountLock['lock'];
 
 /** 로그인 실패 한 갈래. 서버 오류 이름은 계약에 있는 것만 쓴다 */
 export type LoginFailure =
@@ -23,6 +24,8 @@ export type LoginFailure =
   | { kind: 'step-expired' }
   | { kind: 'locked'; lock: LoginLock; retryAfterSeconds: number | null }
   | { kind: 'human-check' }
+  /** 서버가 사람 확인 서비스에 닿지 못했다. 사람 확인이 필요한 로그인만 받지 않는다(auth-controls §2.3) */
+  | { kind: 'human-check-down' }
   | { kind: 'busy'; retryAfterSeconds: number | null }
   | { kind: 'unavailable'; retryAfterSeconds: number | null }
   | { kind: 'network' }
@@ -36,12 +39,6 @@ function numberOrNull(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
 
-/** 오류 이름. ApiError.type은 마지막 경로 조각이지만, 원문 Problem(type URI)도 같은 이름으로 읽는다 */
-function errorNameOf(e: Parameters<typeof problemType>[0]): string | undefined {
-  const t = problemType(e);
-  return t === undefined ? undefined : (t.split('/').filter(Boolean).pop() ?? t);
-}
-
 /** API 오류 → 화면 갈래. 계약에 없는 이름은 unknown으로 두고 사유를 지어내지 않는다 */
 export function loginFailureOf(e: unknown): LoginFailure {
   if (!isProblem(e)) {
@@ -51,7 +48,7 @@ export function loginFailureOf(e: unknown): LoginFailure {
     if (name === 'TimeoutError' || name === 'AbortError') return { kind: 'unavailable', retryAfterSeconds: null };
     return { kind: 'unknown', status: null };
   }
-  const type = errorNameOf(e);
+  const type = problemName(e);
   const ext = e.extensions ?? {};
   const remainingAttempts = numberOrNull(ext.remainingAttempts);
   const retryAfterSeconds = numberOrNull(ext.retryAfterSeconds);
@@ -66,14 +63,13 @@ export function loginFailureOf(e: unknown): LoginFailure {
       if (type === 'admin-login-step-invalid') return { kind: 'step-expired' };
       return { kind: 'unknown', status: 401 };
     case 423:
-      // 보호 잠금만 원인을 알리지 않는다. lock이 없으면 서버 계약의 기본(시간 잠금)으로 본다
-      return { kind: 'locked', lock: ext.lock === 'PROTECT' ? 'PROTECT' : 'TIMED', retryAfterSeconds };
+      return { kind: 'locked', ...accountLockOf(ext) };
     case 428:
       return { kind: 'human-check' };
     case 429:
       return { kind: 'busy', retryAfterSeconds };
     case 503:
-      return { kind: 'unavailable', retryAfterSeconds };
+      return type === 'human-check-unavailable' ? { kind: 'human-check-down' } : { kind: 'unavailable', retryAfterSeconds };
     default:
       return e.status >= 500 ? { kind: 'unavailable', retryAfterSeconds } : { kind: 'unknown', status: e.status };
   }
@@ -98,24 +94,12 @@ export function remainingAttemptsText(remainingAttempts: number | null): string 
   return remainingAttempts === null ? '' : `남은 시도 ${remainingAttempts}회`;
 }
 
-/** 시간 잠금 남은 분(Retry-After 초를 분으로 올림). 서버 값이 없으면 숫자를 지어내지 않는다 */
-export function lockedMinutesOf(f: Extract<LoginFailure, { kind: 'locked' }>): number | null {
-  return f.retryAfterSeconds === null ? null : Math.max(1, Math.ceil(f.retryAfterSeconds / 60));
-}
+type LockedFailure = Extract<LoginFailure, { kind: 'locked' }>;
 
-/** 잠금 제목(디자인 SCR-020 '잠김' 문구) */
-export function lockedTitleOf(f: Extract<LoginFailure, { kind: 'locked' }>): string {
-  if (f.lock === 'PROTECT') return '보안을 위해 계정을 잠갔습니다.';
-  const minutes = lockedMinutesOf(f);
-  return minutes === null ? '계정이 잠겼습니다.' : `계정이 ${minutes}분 동안 잠겼습니다.`;
-}
-
-/** 잠금 본문 */
-export function lockedBodyOf(f: Extract<LoginFailure, { kind: 'locked' }>): string {
-  return f.lock === 'PROTECT'
-    ? '운영자 확인 후 재초대됩니다'
-    : '업무 이메일로 보낸 링크에서 인증 앱 코드를 넣으면 바로 풀립니다';
-}
+/** 시간 잠금 남은 분, 잠금 제목, 본문. 글은 잠금 풀기·비밀번호 바꾸기와 함께 쓴다(shared/lib/account-lock.ts) */
+export const lockedMinutesOf = (f: LockedFailure): number | null => lockMinutesOf(f);
+export const lockedTitleOf = (f: LockedFailure): string => lockTitleOf(f);
+export const lockedBodyOf = (f: LockedFailure): string => lockBodyOf(f);
 
 /** 폼 위 인라인 오류 한 줄. 서버 title·detail 원문은 그대로 보이지 않는다. 복구 코드 단계는 코드 이름을 바꾼다 */
 export function loginFailureText(f: LoginFailure, mode: LoginCodeMode = 'totp'): string {
@@ -131,6 +115,8 @@ export function loginFailureText(f: LoginFailure, mode: LoginCodeMode = 'totp'):
       return lockedBodyOf(f);
     case 'human-check':
       return '사람 확인을 마친 뒤 다시 시도해 주세요';
+    case 'human-check-down':
+      return HUMAN_CHECK_DOWN_TEXT;
     case 'busy':
       return f.retryAfterSeconds === null
         ? '같은 계정의 다른 로그인을 처리하고 있습니다. 잠시 뒤 다시 시도해 주세요'
@@ -144,6 +130,13 @@ export function loginFailureText(f: LoginFailure, mode: LoginCodeMode = 'totp'):
     case 'unknown':
       return '로그인하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
   }
+}
+
+/** 이 실패 뒤의 로그인에는 새 사람 확인이 필요한가. 앞서 보낸 토큰은 서버가 한 번 받으면 끝이라 실패하면 늘 새로 받는다 */
+export function needsHumanCheck(f: LoginFailure, sentToken: boolean): boolean {
+  if (f.kind === 'locked') return false;
+  if (f.kind === 'credentials') return f.humanCheckRequired;
+  return f.kind === 'human-check' || f.kind === 'human-check-down' || sentToken;
 }
 
 /** 다시 시도 버튼을 두는 갈래(같은 요청을 그대로 다시 보내도 되는 것만) */
@@ -173,6 +166,9 @@ export interface LoginTransport {
   createSession(body: PartnerLoginPasswordStep | PartnerLoginSecondStep, signal?: AbortSignal): Promise<PartnerLoginResponse>;
 }
 
+/** 서버나 브라우저가 사람 확인 서비스에 닿지 못했을 때의 글 */
+export const HUMAN_CHECK_DOWN_TEXT = '사람 확인 서비스에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
+
 export type LoginSubmitResult =
   | { kind: 'totp'; loginStep: string; expiresInSeconds: number }
   | { kind: 'done' }
@@ -189,11 +185,11 @@ function resultOf(r: PartnerLoginResponse): LoginSubmitResult {
 /** 1단계 제출(이메일·비밀번호) → TOTP 단계 또는 실패 */
 export async function submitPassword(
   transport: LoginTransport,
-  input: { email: string; password: string },
+  input: { email: string; password: string; humanCheckToken?: string },
   signal?: AbortSignal,
 ): Promise<LoginSubmitResult> {
   try {
-    return resultOf(await transport.createSession({ email: input.email, password: input.password }, signal));
+    return resultOf(await transport.createSession(input, signal));
   } catch (e) {
     return { kind: 'failed', failure: loginFailureOf(e) };
   }

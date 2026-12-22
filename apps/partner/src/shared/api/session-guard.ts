@@ -5,7 +5,8 @@
 // - 사람 입력이 없었으면(조회 주기·자동 저장만 돌았다) 갱신하지 않는다. 유휴 1시간을 자동 요청이 늘리지 않게 하려는 것이다.
 //   그 요청은 401 그대로 실패하고, 다음 사람 입력 때 갱신해 본다. 거절되면 그때 로그인 화면으로 보낸다.
 // - 갱신이 일시 장애(연결 끊김·5xx·시간 초과)면 로그인 화면으로 보내지 않고 503 refresh-unavailable을 던진다(화면의 '잠시 뒤 다시').
-// - 401이 업무 답인 호출(로그인·재인증·비밀번호 바꾸기·잠금 해제·초대 수락 등, 아래 목록)은 건드리지 않는다.
+// - 401이 업무 답인 호출(로그인·재인증·잠금 해제·초대 수락 등, 아래 목록)은 건드리지 않는다.
+//   비밀번호 바꾸기는 여기 들지 않는다. 지금 비밀번호가 틀린 것은 422라 401은 세션이 끝난 것이다(ADR-0519 결정 3).
 // 경로 별칭 없이 상대 경로·타입만 가져와 node 시험이 바로 읽는다.
 import type { ApiClient, Operation } from '@peaket/api-client';
 
@@ -16,7 +17,6 @@ export const AUTH_ANSWER_OPERATIONS: ReadonlySet<string> = new Set([
   'createPartnerAuthSession',
   'createPartnerAuthAccessToken',
   'createPartnerAuthReauthentication',
-  'createPartnerAuthPasswordChange',
   'createPartnerAuthUnlock',
   'createPartnerAuthUnlockLink',
   'createPartnerAuthInvitationAcceptance',

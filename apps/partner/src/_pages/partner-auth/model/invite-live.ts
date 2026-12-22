@@ -16,7 +16,7 @@ import type { QrMatrix } from '@peaket/ds/RotatingQR';
 import { PasskeyCreateError, type PasskeyFailureReason } from '@/shared/api/passkey-registration';
 import { isProblem } from '@/shared/api/problem';
 import { totpSecretOf } from '@/shared/lib/otpauth';
-import { PASSWORD_REJECT_MESSAGES } from './messages';
+import { isPasswordRejection, passwordLengthIssue, PASSWORD_REJECTION_TEXT, PASSWORD_UNCHECKED_TEXT, type PasswordRejection } from '@/shared/lib/password-rules';
 
 export type InviteStage = 'PASSWORD' | 'TOTP' | 'PASSKEY' | 'COMPLETE';
 
@@ -50,8 +50,6 @@ const ROLE_LABEL: Readonly<Record<string, string>> = { partner_admin: '파트너
 
 /* ---------- 실패 갈래 ---------- */
 
-export type PasswordRejection = 'COMMON' | 'BREACHED' | 'CONTEXT' | 'TOO_SHORT' | 'TOO_LONG';
-
 export type InviteFailure =
   /** 초대 링크 자체를 더 쓸 수 없다(만료·이미 씀·새 초대로 바뀜·지운 계정. 서버는 까닭을 가르지 않는다) */
   | { kind: 'link-dead' }
@@ -73,8 +71,6 @@ export type InviteFailure =
 function numberOrNull(v: unknown): number | null {
   return typeof v === 'number' && Number.isFinite(v) ? v : null;
 }
-
-const REJECTIONS: readonly string[] = ['COMMON', 'BREACHED', 'CONTEXT', 'TOO_SHORT', 'TOO_LONG'] satisfies PasswordRejection[];
 
 /** 오류 이름(ApiError.type은 끝 조각이지만 전체 주소로 와도 같은 이름으로 읽는다) */
 function nameOf(type: string | undefined): string {
@@ -104,7 +100,7 @@ export function inviteFailureOf(e: unknown): InviteFailure {
       if (name === 'passkey-registration-invalid') return { kind: 'passkey', reason: 'timed-out' };
       return { kind: 'restart', reason: 'step-ended' };
     case 422: {
-      if (name === 'password-rejected') return { kind: 'password', reason: REJECTIONS.includes(String(ext.reason)) ? (ext.reason as PasswordRejection) : null };
+      if (name === 'password-rejected') return { kind: 'password', reason: isPasswordRejection(ext.reason) ? ext.reason : null };
       if (name === 'passkey-attestation-invalid') return { kind: 'passkey', reason: 'rejected' };
       if (name !== 'reauth-code-invalid') return { kind: 'unknown' };
       const remainingAttempts = numberOrNull(ext.remainingAttempts);
@@ -117,14 +113,6 @@ export function inviteFailureOf(e: unknown): InviteFailure {
       return e.status >= 500 ? { kind: 'unavailable' } : { kind: 'unknown' };
   }
 }
-
-const PASSWORD_TEXT: Readonly<Record<PasswordRejection, string>> = {
-  COMMON: PASSWORD_REJECT_MESSAGES['비밀번호 거절 · 흔한 비밀번호']!,
-  BREACHED: PASSWORD_REJECT_MESSAGES['비밀번호 거절 · 유출']!,
-  CONTEXT: PASSWORD_REJECT_MESSAGES['비밀번호 거절 · 금칙어']!,
-  TOO_SHORT: PASSWORD_REJECT_MESSAGES['비밀번호 거절 · 길이']!,
-  TOO_LONG: '비밀번호가 너무 깁니다. 256자까지 쓸 수 있습니다',
-};
 
 const PASSKEY_TEXT: Readonly<Record<Extract<InviteFailure, { kind: 'passkey' }>['reason'], string>> = {
   cancelled: '패스키 등록을 마치지 못했습니다. 창을 닫았다면 다시 눌러 주세요',
@@ -141,7 +129,7 @@ const PASSKEY_TEXT: Readonly<Record<Extract<InviteFailure, { kind: 'passkey' }>[
 export function inviteFailureText(f: InviteFailure, stage: InviteStage | null = null): string {
   switch (f.kind) {
     case 'password':
-      return f.reason === null ? '쓸 수 없는 비밀번호입니다' : PASSWORD_TEXT[f.reason];
+      return f.reason === null ? '쓸 수 없는 비밀번호입니다' : PASSWORD_REJECTION_TEXT[f.reason];
     case 'code':
       return f.remainingAttempts === null ? '코드가 맞지 않습니다. 인증 앱에 지금 보이는 코드를 넣어 주세요' : `코드가 맞지 않습니다. ${f.remainingAttempts}번 더 시도할 수 있습니다`;
     case 'passkey-required':
@@ -152,7 +140,7 @@ export function inviteFailureText(f: InviteFailure, stage: InviteStage | null = 
       return '다른 요청을 처리하고 있습니다. 잠시 뒤 다시 시도해 주세요';
     case 'unavailable':
       // 유출 목록에 닿지 못하면 비밀번호를 저장하지 않는다(d5 §6.1 '비밀번호 거절' 행의 503 문구)
-      return stage === 'PASSWORD' ? '지금은 비밀번호를 확인할 수 없습니다. 잠시 뒤 다시 시도해 주세요' : '서버가 응답하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
+      return stage === 'PASSWORD' ? PASSWORD_UNCHECKED_TEXT : '서버가 응답하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
     case 'network':
       return '서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
     case 'invalid':
@@ -202,15 +190,8 @@ export function inviteEndOf(f: InviteFailure): InviteEnd | null {
 
 /* ---------- 보내기 전 검사 ---------- */
 
-const PASSWORD_MIN = 15;
-const PASSWORD_MAX = 256;
-
-/** 서버와 같게 NFC로 맞춘 글자 수로 센다. 흔한 비밀번호·유출 대조는 서버만 한다 */
 export function passwordIssue(password: string, again: string): string | null {
-  const length = [...password.normalize('NFC')].length;
-  if (length < PASSWORD_MIN) return PASSWORD_TEXT.TOO_SHORT;
-  if (length > PASSWORD_MAX || password.length > PASSWORD_MAX) return PASSWORD_TEXT.TOO_LONG;
-  return password === again ? null : '두 비밀번호가 서로 다릅니다';
+  return passwordLengthIssue(password) ?? (password === again ? null : '두 비밀번호가 서로 다릅니다');
 }
 
 /** 인증 앱 코드 6자리. '123 456'처럼 띄어 붙여 넣은 것도 받는다. 꼴이 틀리면 null */

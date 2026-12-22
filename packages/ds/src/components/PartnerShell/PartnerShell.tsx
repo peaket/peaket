@@ -352,32 +352,12 @@ export function PartnerShell({
       )}
 
       {idleState === "warning" && (
-        <Overlay role="alertdialog" labelId={`${ids}-idle-t`} descId={`${ids}-idle-d`} maxWidth={420}>
-          <span className="state-icon is-warning" style={{ width: 52, height: 52 }}>
-            <i className="ic ic-clock" aria-hidden="true" />
-          </span>
-          <h2 className="dialog-title" id={`${ids}-idle-t`}>
-            2분 뒤 자동으로 잠깁니다
-          </h2>
-          <p className="t-sm" id={`${ids}-idle-d`}>
-            1시간 동안 동작이 없으면 보안을 위해 세션이 끝납니다. 계속 쓰려면 아래 버튼을 누르세요. 잠긴 뒤에는 비밀번호와 인증 앱 코드로 다시
-            로그인하면 이 화면으로 돌아옵니다.
-          </p>
-          <p className="t-xs muted">계속 사용해도 로그인은 처음 로그인한 때부터 최대 24시간까지만 유지됩니다.</p>
-          <div className="dialog-actions">
-            <button
-              className="btn btn-primary btn-block"
-              type="button"
-              data-autofocus
-              onClick={() => {
-                setIdleState(null);
-                onIdleContinue?.();
-              }}
-            >
-              계속 사용
-            </button>
-          </div>
-        </Overlay>
+        <IdleWarning
+          onContinue={() => {
+            setIdleState(null);
+            onIdleContinue?.();
+          }}
+        />
       )}
 
       {idleState === "expired" && (
@@ -398,6 +378,36 @@ export function PartnerShell({
         </Overlay>
       )}
     </div>
+  );
+}
+
+/** 유휴 만료 2분 전 경고(ADR-0505 결정 4). 셸을 가리고 다른 카드를 보이는 동안에는 그 화면이 직접 그린다 */
+export function IdleWarning({ onContinue }: { onContinue: () => void }) {
+  const ids = useId();
+  return (
+    <Overlay role="alertdialog" labelId={`${ids}-idle-t`} descId={`${ids}-idle-d`} maxWidth={420}>
+      <span className="state-icon is-warning" style={{ width: 52, height: 52 }}>
+        <i className="ic ic-clock" aria-hidden="true" />
+      </span>
+      <h2 className="dialog-title" id={`${ids}-idle-t`}>
+        2분 뒤 자동으로 잠깁니다
+      </h2>
+      <p className="t-sm" id={`${ids}-idle-d`}>
+        1시간 동안 동작이 없으면 보안을 위해 세션이 끝납니다. 계속 쓰려면 아래 버튼을 누르세요. 잠긴 뒤에는 비밀번호와 인증 앱 코드로 다시
+        로그인하면 이 화면으로 돌아옵니다.
+      </p>
+      <p className="t-xs muted">계속 사용해도 로그인은 처음 로그인한 때부터 최대 24시간까지만 유지됩니다.</p>
+      <div className="dialog-actions">
+        <button
+          className="btn btn-primary btn-block"
+          type="button"
+          data-autofocus
+          onClick={onContinue}
+        >
+          계속 사용
+        </button>
+      </div>
+    </Overlay>
   );
 }
 
