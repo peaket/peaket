@@ -44,7 +44,7 @@ describe('초대(I-T59의 identity 쪽)', () => {
     expect(await t.dispatch.run()).toEqual({ done: 2, failed: 0 });
     const mail = t.mailer.sent.find((m) => m.to === 'lead@stella.example')!;
     expect(mail.kind).toBe('INVITATION');
-    const token = /^https:\/\/partner\.peaket\.example\/invitation#token=([A-Za-z0-9_-]{43})$/.exec(mail.link!)![1]!;
+    const token = /^https:\/\/partner\.peaket\.example\/invite#token=([A-Za-z0-9_-]{43})$/.exec(mail.link!)![1]!;
     const row = t.store.peek(ok.account!.adminAccountId)!;
     expect(Buffer.from(row.inviteTokenHash!)).toEqual(createHash('sha256').update(token).digest());
     expect(row.inviteExpiresAt).toBe(t.clock.now() + 24 * H);
