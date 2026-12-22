@@ -19,14 +19,16 @@ ADR-0516 '맥락'과 같다. 규칙 문구는 이 계획 커밋에서 맞춘다(
 | CH-14 | 통과: 지금 가지가 `develop`이 아닐 때의 `git merge`(작업 가지로 `develop`을 가져오기), `git merge --abort`·`--continue`·`--quit`, 새 커밋이 없는 가지, 원격 `develop`(`origin/develop`)을 합치기, 다른 가지로 가는 로컬 푸시. 역할 확인을 돌리지 않는다. 풀 수 없는 가지 이름(변수 등)도 통과다(올릴 때 걸린다) |
 | CH-15 | 올리기: 원격 `develop`으로 가는 푸시(`origin develop`, `origin HEAD:develop`, `origin <가지>:develop`, `develop`에서 인자 없는 `git push`와 `git push origin`)에 실패하는 커밋이 있으면 묻고, 없으면 통과다. 올릴 새 커밋이 없으면 통과다. `feature/*` 푸시는 보지 않는다. `--dry-run`은 보지 않는다 |
 | CH-15 | 시작 커밋: 시작 커밋이 올릴 커밋의 조상이고 원격 `develop`에 없으면 그 뒤만 본다(앞의 실패로는 묻지 않는다). 원격 `develop`에 이미 있거나 저장소에 없는 커밋이면 원격 `develop`부터 본다. 원격이 등록돼 있는데 그 `develop` 참조만 없으면 묻고, 등록되지 않은 원격이면 통과다(올릴 곳이 없다, TO-01). 같은 명령줄에서 앞서 `develop`으로 바꾼 뒤의 인자 없는 `git push`도 본다(TO-03) |
-| CH-16 | 까닭 글: 어느 명령 자리인지(합치기·올리기), 실패가 모두 몇 건인지, 앞의 다섯 줄까지, 다시 돌릴 `roles-check` 명령, 역할별로 나누라는 규칙 위치(architecture §8.6)와 예외는 소유자가 정한다는 말이 든다. 확인하지 못했을 때(시간 초과, 끝 코드 2)는 '확인하지 못했다'고 적고 묻는다. 통과했다고 적지 않는다 |
+| CH-15 | 한 줄에 쓴 커밋(RV-01): 같은 명령줄에서 앞서 새 커밋을 만드는 명령(`commit`·`cherry-pick`·`revert`·`rebase`·`am`·원격 `pull`)이 있고 그 뒤에 합치기나 올리기(CH-14·15가 보는 명령)가 오면 막는다. 훅은 명령이 돌기 전에 보므로 그 커밋이 아직 없어 확인할 수 없다. 까닭에 두 명령으로 나눠 다시 실행하라고 적는다. 소유자가 정할 일이 아니라 묻지 않는다. 앞선 `develop` 합치기가 같은 줄에서 통과했으면 그 뒤의 올리기는 막지 않고 본다. `--abort` 등 커밋을 만들지 않는 꼴은 세지 않는다 |
+| CH-15 | 다른 길(RV-07): 원격 이름 대신 주소(경로·URL)로 `develop`에 올리면 견줄 참조를 몰라 '확인하지 못했다'고 묻는다. `develop`에서 한 `git pull . <가지>`는 `git merge <가지>`와 같게 본다 |
+| CH-16 | 까닭 글: 어느 명령 자리인지(합치기·올리기), 실패가 모두 몇 건인지, 앞의 다섯 줄까지, 다시 돌릴 `roles-check` 명령, 역할별로 나누라는 규칙 위치(architecture §8.6)와 예외는 소유자가 정한다는 말이 든다. 확인하지 못했을 때(시간 초과, 끝 코드 2)는 '확인하지 못했다'고 적고 묻는다. 통과했다고 적지 않는다. 45초는 한 명령줄 전체의 한도다: 역할 확인을 여러 번 돌려도 남은 시간만 쓰고, 한 번 확인하지 못하면 더 돌리지 않고 묻는다(RV-05). 한 명령을 읽다 예외가 나도 같은 줄의 다른 명령 판정은 그대로다(RV-06) |
 | CH-17 | 무인 모드가 켜져 있으면 CH-14~16의 묻기는 허용이 아니라 막기다. 한 명령줄에 다른 막기가 있으면 그 막기가 이긴다. 지금 있는 CH-01~13의 판정은 그대로다(강제 푸시 막기, `main` 푸시 묻기, 가지 푸시 등) |
 
 ## 3. 공개 인터페이스
 
 - 새 파일 `tools/claude-hooks/roles-gate.mjs`:
   - `ROLES_SINCE`: 시작 커밋(문자열, `76813027d`의 온전한 해시).
-  - `rolesGate({ dir, kind, base, head, since?, run? })`: `kind`는 `'merge'`·`'push'`. 물을 까닭 글(문자열)이나 통과(`null`)를 돌려준다. `run`은 역할 확인을 돌리는 함수로 시험에서 바꾼다: `(dir, base, head) => { status: number | null, stdout: string, timedOut: boolean }`. 기본은 `tools/ci/roles-check.mjs`를 `--root <dir>`로 45초 한도로 돌린다.
+  - `rolesGate({ dir, kind, base, head, since?, run? })`: `kind`는 `'merge'`·`'push'`. 물을 까닭 글(문자열)이나 통과(`null`)를 돌려준다. `run`은 역할 확인을 돌리는 함수로 시험에서 바꾼다: `(dir, base, head, timeoutMs) => { status: number | null, stdout: string, timedOut: boolean }`. 기본은 `tools/ci/roles-check.mjs`를 `--root <dir>`로 45초 한도로 돌린다.
 - `shell-rules.mjs`의 `pre(input, deps?)`: `deps.since`·`deps.run`을 `rolesGate`에 넘긴다(시험용, 없으면 기본값).
 - `.claude/settings.json`: `guard-shell.mjs`(실행 전)의 `timeout` 15 → 60.
 
