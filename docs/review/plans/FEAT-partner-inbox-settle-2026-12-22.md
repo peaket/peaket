@@ -29,14 +29,15 @@
 | PS-06 | `occurredAt`이 90일보다 오래된 사건은 알림을 만들지 않고 지나간다 |
 | PS-07 | payment-svc는 이의 기각 때 `noticeReason: DISPUTE_DISMISSED`, 새 판(조정·다시 계산) 때 `REVISED`, 첫 통지 때 `FIRST`를 적는다. 다른 칸과 사건 키는 바뀌지 않는다 |
 | PS-08 | 취소·연기 요청이 확정되고 일괄 환불이 시작되면 그 판매자의 알림 한 줄이 생긴다. 확정이 실패해 돌아간 요청은 알리지 않는다. 판정 전 반려(`REJECTED`)도 한 줄이다. 판정 뒤 반려(`JUDGED`로 돌아감)·판정·미리보기는 알리지 않는다 |
-| PS-09 | core-svc가 멈췄거나 5xx·시간 초과면 판정은 그대로 성공하고, 1분 [가정]마다 다시 보내 결국 한 줄이 생긴다. 받은 뒤 답을 잃어 다시 보내도 한 줄이다. 4xx(계약 결함)는 10분 [가정] 뒤로 미루고 새 요청의 자리를 막지 않는다. 파드 둘이 함께 돌아도 두 줄이 되지 않는다 |
-| PS-10 | `promoterId`가 없는 옛 요청은 보내지 않고 고리를 막지 않는다. 마이그레이션 때 이미 끝난(확정·반려) 요청은 보내지 않는다 |
+| PS-09 | core-svc가 멈췄거나 5xx·시간 초과면 판정은 그대로 성공하고, 1분 [가정]마다 다시 보내 결국 한 줄이 생긴다. 받은 뒤 답을 잃어 다시 보내도 한 줄이다. 401(토큰 어긋남)도 1분마다 다시 보낸다. 나머지 4xx(계약 결함)는 10분 [가정] 뒤로 미루고 새 요청의 자리를 막지 않는다. 파드 둘이 함께 돌아도 두 줄이 되지 않는다 |
+| PS-10 | `promoterId`가 없는 옛 요청은 보내지 않고 고리를 막지 않는다. 마이그레이션 때 이미 끝난(확정·반려) 요청은 보내지 않는다. 마이그레이션 뒤 옛 파드가 끝낸 요청은 새 파드가 이어 보낸다(보낼 대상을 판정 코드의 표시가 아니라 요청의 상태에서 고른다) |
 | PS-11 | core-svc 내부 입구는 내부 토큰이 없거나 틀리면 401, 꼴이 틀리거나 회차의 판매자가 다르면 422이고 받은 값을 오류 글에 싣지 않는다. 게이트웨이로는 닿지 않는다. 같은 요청·같은 결과를 다시 보내면 새 줄이 없다는 답이다 |
 | PS-12 | 반려 알림은 사유(200자에서 자름)를, 연기 확정은 새 시작 시각을 싣는다. 내부 판정 사유·판정자·귀책·금액은 싣지 않는다 |
 | PS-13 | 화면은 §2.1의 글과 가는 곳으로 보인다. 날짜는 "12월 24일(목)", 회차는 KST다. 사유는 글자로만 그린다 |
 | PS-14 | 알림함 아래 안내는 "긴급 공지는 아직 여기에 모이지 않습니다"로 바뀐다. `?state=` 시안은 그대로다 |
 | PS-15 | 지표 `partner_inbox_created_total{kind}`가 새 종류를 새 줄만 센다. ops-svc는 보내지 못한 횟수를 센다 |
 | PS-16 | 옛 코드와 새 코드가 함께 돌아도 된다: 옛 화면은 새 종류를 "새 알림이 있습니다"로 보인다. 마이그레이션은 더하기만 하고(종류 검사 넓히기 포함) 옛 core-svc·ops-svc를 막지 않는다 |
+| PS-17 | 회차 취소 화면은 `?round={회차 ID}`로 그 회차를 고른 채 열린다. 없거나 이 공연의 회차가 아니면 지금처럼 고른다. 취소 알림은 `?round=`를 붙여 연다 |
 
 ### 2.1 종류
 
@@ -44,7 +45,7 @@
 | --- | --- | --- | --- | --- | --- |
 | `SETTLEMENT_NOTIFIED` | `settlement:` + 사건 키 | `statementKind`, `reason`, 회차면 `productionTitle`·`eventId`·`startsAt`, 상품이면 `periodStart`·`periodEnd` | 회차면 공연 ID, 상품이면 없음 | 첫 통지 "정산서가 나왔습니다", 정정 "정산서가 정정되었습니다", 기각 "정산 이의가 받아들여지지 않았습니다" | 정산·명단(`?round=`), 상품이면 상품 정산 |
 | `PAYOUT_COMPLETED` | `settlement:` + 사건 키 | 위와 같고 `reason` 없음 | 위와 같음 | 정산금이 지급되었습니다 | 위와 같음 |
-| `EVENT_CANCELLATION_DECIDED` | `event-cancellation:` + 요청 ID + 결과 | `requestKind`(`CANCEL`·`POSTPONE`), `result`(`CONFIRMED`·`REJECTED`), `productionTitle`, `eventId`, `startsAt`, 반려면 `reason`, 연기 확정이면 `newStartsAt` | 공연 ID | "회차 취소가 확정되었습니다", "회차 연기가 확정되었습니다", "회차 취소 요청이 반려되었습니다", "회차 연기 요청이 반려되었습니다" | 회차 취소 화면 |
+| `EVENT_CANCELLATION_DECIDED` | `event-cancellation:` + 요청 ID + 결과 | `requestKind`(`CANCEL`·`POSTPONE`), `result`(`CONFIRMED`·`REJECTED`), `productionTitle`, `eventId`, `startsAt`, 반려면 `reason`, 연기 확정이면 `newStartsAt`(화면은 새 시작만 보인다. 확정 때 회차 시각이 이미 옮겨져 옛 시각이 남지 않는다) | 공연 ID | "회차 취소가 확정되었습니다", "회차 연기가 확정되었습니다", "회차 취소 요청이 반려되었습니다", "회차 연기 요청이 반려되었습니다" | 회차 취소 화면(`?round=`) |
 
 ## 3. 손댈 자리
 
@@ -52,12 +53,13 @@
 | --- | --- | --- |
 | I-01 | 계약(시험 커밋): openapi의 `vars` 칸 설명과 새 칸, asyncapi `noticeReason`, 생성물 | `docs/api/`, `packages/contracts`·`packages/api-client` |
 | I-02 | core 마이그레이션: 종류 검사 넓히기 | `services/core-svc/migrations/` |
-| I-03 | 정산 사건 처리기와 라우터, 권한 원천 | `services/core-svc/src/consumers/`, `modules/notify`, `deploy/data/peaket-data.yaml`과 생성물 |
+| I-03 | 정산 사건 처리기와 라우터, 권한 원천 | `services/core-svc/src/consumers/`, `modules/notify`, `deploy/data/peaket-data.yaml`과 생성물, `infra/modules/msk-iam/iam-plan.json` |
 | I-04 | 취소 판정 내부 입구 | `modules/notify/inbound/` |
 | I-05 | payment-svc의 `noticeReason` | `settlement/domain/settlement.ts`, `application/settlements.ts` |
 | I-06 | ops 마이그레이션(표시 칸·부분 색인), 보내기와 고리 | `services/ops-svc/` |
-| I-07 | 화면의 글과 가는 곳 | `apps/partner/src/entities/notification/notice-view.ts`, ds 알림함 안내 |
+| I-07 | 화면의 글과 가는 곳 | `apps/partner/src/entities/notification/notice-view.ts`, ds 알림함 안내, 회차 취소 화면의 `?round=` |
 | I-08 | 정본 글 | data.md, notify.md §4.17, settlement.md §11, transfer-refund.md §5, streaming.md §2.6, guidelines.md §8.1, d5 §3.2·§9.1, authz-matrix.md, asvs/notify.md |
+| I-09 | 로컬 개발 서버에 payment-svc 릴레이를 더한다. 없으면 정산 사건이 Outbox 표에 머물러 로컬에서 정산 알림을 볼 수 없다 | `tools/local/dev-stack.mjs` |
 
 ### 3.1 운영 확인
 
