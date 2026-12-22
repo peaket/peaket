@@ -4,7 +4,7 @@
 - **바탕**: worktree `.claude/worktrees/web-0503`, 가지 `feature/partner-inbox-settle-2026-12-22`, 기준 `develop` = `1b0c443c0`.
 - **Batch-Grade: B [가정]**. 정산과 환불의 상태·금액은 바꾸지 않는다. 취소 판정의 트랜잭션에 표시 칸 쓰기가 더해진다.
 - **차례**: 계획 → 시험(구현 전 실패 확인) → 시험 리뷰(고정) → 구현 → 기록(ADR-0372).
-- **정본**: ADR-0516·ADR-0509, notify.md §4.17, settlement.md §11, transfer-refund.md §5, asyncapi `SettlementEvent`.
+- **정본**: ADR-0517·ADR-0509, notify.md §4.17, settlement.md §11, transfer-refund.md §5, asyncapi `SettlementEvent`.
 
 ## 1. 지금 상태
 
@@ -77,7 +77,7 @@
 
 ## 4. 하지 않는 것
 
-- KYC 필요, 지급 실패·보류 알림(ADR-0516 결과).
+- KYC 필요, 지급 실패·보류 알림(ADR-0517 결과).
 - 긴급 공지와 팝업은 다음 묶음이다.
 - 이메일은 새로 보내지 않는다.
 - 이미 연 화면에서 같은 `?round=` 알림을 다시 누를 때 회차가 돌아가지 않는 한계는 그대로 둔다(R-1136).

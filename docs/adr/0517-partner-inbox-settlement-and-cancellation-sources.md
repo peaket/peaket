@@ -1,4 +1,4 @@
-# ADR-0516: 파트너 알림함의 정산 알림은 정산 사건을 받아서, 회차 취소 판정은 ops-svc가 보내서 채운다
+# ADR-0517: 파트너 알림함의 정산 알림은 정산 사건을 받아서, 회차 취소 판정은 ops-svc가 보내서 채운다
 
 - **상태**: 채택(2026-12-22, 추천 적용)
 - **관련**: ADR-0509(파트너 알림함), ADR-0368(정산 사건), ADR-0280 결정 6(core 반영 다시 하기), docs/design/d5-screen-blueprint.md §9.1, docs/features/notify.md §4.17, docs/features/settlement.md §11, docs/features/transfer-refund.md §5
