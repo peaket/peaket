@@ -3,10 +3,12 @@
 // ADR-0364 결정 2·4(받는 종류 아홉, F-07-5 ADR-0368 결정 5의 정산 이의, F-07-10·F-07-11의 게시물 신고·권리 침해 삭제 요청을 더해 열셋, eventKey는 cs_case_request에 한 번, 같은 (종류, 대상)의 열린 건은 그 건), d5 §7.6 기한 칸, data.md cs_case·cs_case_request.
 // 생산자 ↔ ops-svc(계획 §6): purchase-svc의 실제 알림 어댑터(http-compensation-case-notice.ts·http-refund-failure-notice.ts)가
 // 플랫폼 외부 HTTP 클라이언트로 보낸 본문을 그대로 ops-svc에 넣는다(의존 선언 밖 상대 경로 가져오기, CLAUDE.md '큰 그림' 끝 줄과 같은 꼴).
+import { readFileSync } from 'node:fs';
 import { createExternalHttpClient } from '@peaket/platform';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { HttpCompensationCaseNotice } from '../../purchase-svc/src/modules/refund/adapters/http-compensation-case-notice.js';
 import { HttpRefundFailureNotice } from '../../purchase-svc/src/modules/refund/adapters/http-refund-failure-notice.js';
+import { ACCEPTED_KINDS } from '../src/modules/cases/index.js';
 import { BASE_ISO, BD1, BD10, BD3, caseRequest, csHarness, type CsHarness } from './cs-support.js';
 
 let h: CsHarness;
@@ -128,6 +130,28 @@ describe('R-T48 ② 멱등', () => {
     const next = await h.intake({ ...first, eventKey: crypto.randomUUID() });
     expect(next.body.caseId).not.toBe(a.body.caseId);
     expect(((await h.list(lead(), 'kind=DISPUTE')).body.items as Array<{ caseId: string }>).map((i) => i.caseId)).toEqual([next.body.caseId]);
+  });
+});
+
+describe('R-T16 미성년자 계약 취소 문의', () => {
+  test('R-T16 문의 유형 미성년자 계약 취소는 건을 열고, 결과 안내 기한은 3영업일이며 CS 담당자의 목록에 나온다', async () => {
+    const r = await h.intake(caseRequest('MINOR_CONTRACT_CANCEL', { category: 'MINOR_CONTRACT_CANCEL' }));
+    expect(r.body.accepted, JSON.stringify(r.body)).toBe(true);
+    const items = (await h.list(h.as('cs_agent'), 'kind=MINOR_CONTRACT_CANCEL')).body.items as Array<{ caseId: string; progressDueAt: string | null; resultDueAt: string | null }>;
+    const mine = items.find((i) => i.caseId === r.body.caseId);
+    expect(mine).toBeDefined();
+    expect(mine!.progressDueAt ?? null).toBeNull();
+    // 같은 시각에 받은 문의(INQUIRY)와 같은 3영업일이다
+    const inquiry = await h.intake(caseRequest('INQUIRY', { category: 'OTHER' }));
+    const other = ((await h.list(h.as('cs_agent'), 'kind=INQUIRY')).body.items as Array<{ caseId: string; resultDueAt: string | null }>).find((i) => i.caseId === inquiry.body.caseId);
+    expect(mine!.resultDueAt).not.toBeNull();
+    expect(mine!.resultDueAt).toBe(other!.resultDueAt);
+  });
+
+  test('R-T16 asyncapi support.cases-requested의 종류는 모두 받는다(팬 문의가 조용히 버려지지 않는다)', () => {
+    const asyncapi = readFileSync(new URL('../../../docs/api/asyncapi.yaml', import.meta.url), 'utf8');
+    const kinds = /kind: \{ type: string, enum: \[(INQUIRY, DISPUTE[^\]]+)\]/.exec(asyncapi)![1]!.split(',').map((v) => v.trim());
+    expect(kinds.filter((k) => !ACCEPTED_KINDS.has(k as never))).toEqual([]);
   });
 });
 

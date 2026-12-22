@@ -79,6 +79,8 @@ export const ACCEPTED_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>([
   'CHARGED_ON_CLOSED_ORDER',
   // 고객 문의(F-06-5). 대상 = inquiry ID, category = 문의 유형. 답변 3영업일 [가정]
   'INQUIRY',
+  // 미성년자 계약 취소(d5 §7.6, transfer-refund §7.1). 문의 유형 MINOR_CONTRACT_CANCEL로 접수한다. 대상 = inquiry ID. 결과 안내 3영업일
+  'MINOR_CONTRACT_CANCEL',
   // 소명(F-06-4, transfer-refund §7.1). 대상 = 예매 제한 ID 또는 사건 ID, category = RESTRICTION·FRAUD_CASE. 결과 3영업일 [가정]
   'APPEAL',
   // 알림 미도달(F-06-9 T2, notify §4.10.1). core notify가 영구 반송·스팸 신고·DEAD·EXPIRED 때 연다. 대상 = deliveryId, 기한 1영업일 [가정]
