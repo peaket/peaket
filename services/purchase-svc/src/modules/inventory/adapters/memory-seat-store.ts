@@ -93,6 +93,16 @@ export interface MemoryIdemRecord {
   expiresAtMs: number;
 }
 
+/** 구매 세션의 홀드 좌석 목록 s:{event:E}:holds:{jti}(ADR-0512) */
+export interface MemorySessionHolds {
+  /** h:{holdId} 칸: holdId → 좌석 ID들(적힌 차례) */
+  holds: Map<string, string[]>;
+  /** 첫 홀드 표시 fh */
+  first: boolean;
+  /** 세션 끝 표시 end */
+  ended: boolean;
+}
+
 /** 샤드 Pub/Sub 한 건 */
 export interface MemoryPublished {
   channel: string;
@@ -129,6 +139,8 @@ export class MemorySeatEvent {
   readonly quota = new Map<string, number>();
   /** 멱등 기록: '{account}:{key}' → 기록 */
   readonly idem = new Map<string, MemoryIdemRecord>();
+  /** 구매 세션의 홀드 좌석 목록: 구매 세션 ID → 목록 */
+  readonly sessionHolds = new Map<string, MemorySessionHolds>();
   /** 판매 정지 사본 ctl의 칸(data.md: paused·suspended·rev·cmd·suspRef·allPaused·allRev·allCmd). paused·allPaused·suspended 가운데 '1'이 있으면 정지 */
   readonly ctl = new Map<string, string>();
   /** 방금 놓은 좌석: 계정 → (색인 → 다시 잡을 수 있는 시각 ms) */
@@ -282,6 +294,26 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     return { epoch: ep.epoch, bumped: true, bumps: ep.bumps };
   }
 
+  /** 끝난 구매 세션인가(홀드·자동 배정 Lua의 SESSION_ENDED와 같다): 목록에 끝 표시가 있거나 목록이 사라질 시각이 지났다 */
+  #sessionEnded(ev: MemorySeatEvent, i: { purchaseSessionId: string; sessionKeepUntilMs: number }, now: number): boolean {
+    return ev.sessionHolds.get(i.purchaseSessionId)?.ended === true || i.sessionKeepUntilMs <= now;
+  }
+
+  /**
+   * 구매 세션의 홀드 좌석 목록에 홀드 하나를 적는다(Lua의 HSET h:{holdId} … fh 1과 같다): 그 홀드의 칸만 쓰고, 수명은 더 늦은 쪽으로 keepUntilMs다.
+   * @returns 이 세션의 첫 홀드인가
+   */
+  #listHold(eventId: string, ev: MemorySeatEvent, h: { purchaseSessionId: string; holdId: string; seatIds: readonly string[] }, keepUntilMs: number): boolean {
+    const list = ev.sessionHolds.get(h.purchaseSessionId) ?? { holds: new Map<string, string[]>(), first: false, ended: false };
+    const firstInSession = !list.first;
+    list.holds.set(h.holdId, [...h.seatIds]);
+    list.first = true;
+    ev.sessionHolds.set(h.purchaseSessionId, list);
+    const key = seatKeys.holds(eventId, h.purchaseSessionId);
+    ev.expireAt.set(key, Math.max(ev.expireAt.get(key) ?? 0, keepUntilMs));
+    return firstInSession;
+  }
+
   // 메서드 모두 본문에 await가 없어 한 번에 끝난다(Lua가 샤드에서 하나씩 도는 것과 같다. 동시 호출이 서로 끼어들지 않는다)
   async hold(i: HoldInput, _o?: SeatCallOptions): Promise<HoldResult> {
     const e = i.eventId;
@@ -328,7 +360,8 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
       if (v !== undefined && !isStandardInt(String(v))) throw new Error(`PEAKET_CORRUPT_KEY ${seatKeys.secver(e)}`);
     }
 
-    // 6 1인 한도
+    // 6 끝난 구매 세션, 1인 한도
+    if (this.#sessionEnded(ev, i, now)) return decided({ kind: 'SESSION_ENDED' });
     const n = i.seats.length;
     // 시험이 글로 넣은 값('5' 같은)이 글 이어 붙이기가 되지 않게 수로 바꿔 쓴다(지킴을 지난 값이라 표준 10진 정수다)
     const held = quota === undefined ? 0 : Number(quota);
@@ -358,6 +391,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     }
     ev.quota.set(i.accountId, held + n);
     ev.idem.set(idemKey, { fp: i.fingerprint, resp: `${i.holdId}:${now}:${exp}:${tok}`, expiresAtMs: now + IDEM_TTL_MS });
+    const firstInSession = this.#listHold(e, ev, { purchaseSessionId: i.purchaseSessionId, holdId: i.holdId, seatIds: i.seats.map((s) => s.seatId) }, i.sessionKeepUntilMs);
 
     // 바뀐 구역마다 일련번호 +1(처음 나온 차례)
     const version = new Map<number, number>();
@@ -397,12 +431,12 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     }
     // 세대 키도 같은 규칙으로 늘린다(비트맵보다 먼저 지워져 산 회차가 NOT_READY가 되지 않게)
     for (const key of [seatKeys.bitmap(e), seatKeys.expiry(e), quotaKey, seatKeys.stream(e), seatKeys.epoch(e), seatKeys.secver(e), seatKeys.fence(e)]) extend(key);
-    return { kind: 'OK', holdId: i.holdId, fencingToken: token, heldAtMs: now, expiresAtMs: exp };
+    return { kind: 'OK', holdId: i.holdId, fencingToken: token, heldAtMs: now, expiresAtMs: exp, firstInSession };
   }
 
   /**
    * 자동 배정 홀드(BUILD_ORDER HOT-080, auto-hold-lua.ts의 쌍둥이): 페이지의 후보 묶음을 차례로 보고 처음 맞는 묶음을 잡는다.
-   * 메모리도 같은 차례(세대 키 → 멱등 → 정지 → 보유 수 → 후보 → 쓰기)를 따르고, 시각은 주입 Clock이다.
+   * 메모리도 같은 차례(세대 키 → 멱등 → 정지 → 보유 수 → 후보 → 끝난 구매 세션 → 쓰기)를 따르고, 시각은 주입 Clock이다.
    */
   async holdPriority(i: PriorityHoldInput, _o?: SeatCallOptions): Promise<PriorityHoldResult> {
     const e = i.eventId;
@@ -521,8 +555,9 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     // 2 멱등 기록
     const idemKey = `${i.accountId}:${i.idempotencyKey}`;
     const replayed = this.#replay(ev, idemKey, i.fingerprint, now);
+    if (replayed?.kind === 'IDEM_REUSED') return decided(replayed);
     if (replayed) {
-      if (replayed.kind === 'IDEM_REPLAY' && replayed.seatIndexes !== undefined && replayed.assignResult !== undefined) {
+      if (replayed.seatIndexes !== undefined && replayed.assignResult !== undefined) {
         return decided({ kind: 'IDEM_REPLAY', holdId: replayed.holdId, heldAtMs: replayed.heldAtMs, expiresAtMs: replayed.expiresAtMs, fencingToken: replayed.fencingToken, seatIndexes: replayed.seatIndexes, assignResult: replayed.assignResult });
       }
       // 자동 배정 지문은 직접 선택 지문과 같을 수 없다(입력이 다르다). 좌석이 없는 옛 기록은 망가진 기록으로 본다
@@ -575,6 +610,9 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
       return { kind: 'NEXT', nextCursor };
     }
 
+    // 끝난 구매 세션(쓰기 바로 앞)
+    if (this.#sessionEnded(ev, i, now)) return decided({ kind: 'SESSION_ENDED' });
+
     // 쓰기 전 지킴: 고른 좌석의 구역 일련번호(바뀔 구역만 본다)
     for (const s of chosen) {
       const v = ev.secver.get(s.sectionIndex);
@@ -604,6 +642,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     const seatIndexes = chosen.map((s) => s.index);
     ev.quota.set(i.accountId, held + chosen.length);
     ev.idem.set(idemKey, { fp: i.fingerprint, resp: `${i.holdId}:${now}:${exp}:${tok}`, seats: [...seatIndexes], assign: assign!, expiresAtMs: now + IDEM_TTL_MS });
+    const firstInSession = this.#listHold(e, ev, { purchaseSessionId: i.purchaseSessionId, holdId: i.holdId, seatIds: chosen.map((s) => s.seatId) }, i.sessionKeepUntilMs);
 
     const version = new Map<number, number>();
     const deltas = new Map<number, string[]>();
@@ -644,7 +683,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     const curCursor = ev.autoCur.get(i.cursorField) ?? 0;
     if (nextCursor > curCursor) ev.autoCur.set(i.cursorField, nextCursor);
     for (const key of [seatKeys.bitmap(e), seatKeys.expiry(e), quotaKey, seatKeys.stream(e), seatKeys.epoch(e), seatKeys.secver(e), seatKeys.fence(e), seatKeys.autoCur(e)]) extend(key);
-    return { kind: 'OK', holdId: i.holdId, fencingToken: token, heldAtMs: now, expiresAtMs: exp, seatIndexes, assignResult: assign!, nextCursor };
+    return { kind: 'OK', holdId: i.holdId, fencingToken: token, heldAtMs: now, expiresAtMs: exp, seatIndexes, assignResult: assign!, nextCursor, firstInSession };
   }
 
   /** 자동 배정 커서(SeatStore.autoCursor): 메모리 맵에서 읽고, 없거나 안전한 정수가 아니면 0이다 */
@@ -1046,9 +1085,9 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
   }
 
   /**
-   * 다시 만들기 끝(RedisSeatStore.finish의 차례: 회차 목록 → REBUILD_QUOTAS_LUA들 → FINISH_REBUILD_LUA. 메모리는 한 번에 한다): 입력 검사 → 회차 목록에 넣기(결과와 관계없이) →
+   * 다시 만들기 끝(RedisSeatStore.finish의 차례: 회차 목록 → REBUILD_QUOTAS_LUA들 → REBUILD_SESSION_HOLDS_LUA들 → FINISH_REBUILD_LUA. 메모리는 한 번에 한다): 입력 검사 → 회차 목록에 넣기(결과와 관계없이) →
    * 세대 키가 있으면 READY(gen) → rebuild 판 번호 ≠ gen이면 STALE → 시각 한 번·keepUntil 지킴 → 계정마다 보유 수를 그 값으로(수명 keepUntil) →
-   * 펜싱 카운터 = max(fence, maxToken)(바뀌면 수명은 더 늦은 쪽 keepUntil) → 세대 키(epoch = floor(now / 1000), node = 이 저장소의 표지, gen, 수명 keepUntil)
+   * 홀드마다 그 구매 세션의 홀드 좌석 목록에 자기 칸과 fh(다른 칸은 그대로, 수명은 더 늦은 쪽 keepUntil) → 펜싱 카운터 = max(fence, maxToken)(바뀌면 수명은 더 늦은 쪽 keepUntil) → 세대 키(epoch = floor(now / 1000), node = 이 저장소의 표지, gen, 수명 keepUntil)
    */
   async finish(eventId: string, input: RebuildFinishInput): Promise<RebuildStep> {
     assertRebuildFinish(eventId, input);
@@ -1064,6 +1103,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
       ev.quota.set(a, n);
       ev.expireAt.set(seatKeys.quota(e, a), input.keepUntilMs);
     }
+    for (const h of input.sessionHolds) this.#listHold(e, ev, h, input.keepUntilMs);
     const maxToken = input.maxToken ?? 0;
     if (maxToken > 0 && (ev.fence === undefined || Number(ev.fence) < maxToken)) ev.fence = String(maxToken);
     if (ev.fence !== undefined) {

@@ -84,7 +84,6 @@ export {
   OPEN_SESSION_LUA,
   PAY_SESSION_LUA,
   PRESENCE_SESSION_LUA,
-  RECORD_HOLD_LUA,
   SESSION_GRACE_LUA,
   SWEEP_SESSION_LUA,
 } from './adapters/purchase-session-lua.js';
@@ -415,7 +414,6 @@ export {
   SEAT_SALES,
   SEAT_SNAPSHOTS,
   SESSION_ENDED_LOG,
-  SESSION_HOLDS,
   HOLD_FUNNEL,
   SESSION_INDEX,
   SEAT_SIGNALS,
@@ -477,7 +475,6 @@ export {
   type SeatSlotRead,
   type SeatSlotReader,
   type SessionEndedLog,
-  type SessionHolds,
   type HoldFunnel,
   type SessionIndex,
   type SweepLane,

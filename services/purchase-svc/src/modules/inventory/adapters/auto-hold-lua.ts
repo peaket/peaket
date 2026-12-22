@@ -1,4 +1,5 @@
-// 운영 자동 배정 Lua의 계약(docs/features/seat-hold.md §3 '자동 좌석 배정 모드', docs/data.md §3 s:{event:E}:auto_cur, BUILD_ORDER HOT-080, POL-035, ADR-0043).
+// 운영 자동 배정 Lua의 계약(docs/features/seat-hold.md §3 '자동 좌석 배정 모드'·'구매 세션의 홀드 좌석 목록과 첫 홀드 표시', docs/data.md §3 s:{event:E}:auto_cur, BUILD_ORDER HOT-080, POL-035,
+// ADR-0043·0512).
 // 키·칸 이름의 정본은 docs/data.md §3이다. 문자열만 두고 아무것도 가져오지 않는다(시험: test/auto-assign.test.ts, test-int/seat-store.int.test.ts).
 // 메모리 구현(memory-seat-store.ts의 holdAuto)이 같은 계약을 따른다.
 //
@@ -21,13 +22,14 @@
 //   9 secver                 구역별 일련번호 Hash(칸 = 구역 색인 10진 글)
 //  10 fence                  회차의 마지막 펜싱 토큰(10진 글, 없으면 0)
 //  11 auto_cur               자동 배정 커서 Hash(칸 = 조건 글, 값 = 다음 후보 묶음 차례 10진 글)
-//  12.. hold:{좌석 색인}     페이지의 좌석마다 하나, ARGV 13부터의 좌석과 같은 차례
+//  12 holds:{구매 세션}      그 구매 세션의 홀드 좌석 목록 Hash(칸은 hold-lua.ts KEYS 11과 같다)
+//  13.. hold:{좌석 색인}     페이지의 좌석마다 하나, ARGV 14부터의 좌석과 같은 차례
 //
 // ARGV
 //   1 소유 계정 ID  2 구매 세션 ID  3 holdId  4 요청 지문(hex 64)  5 1인 한도  6 홀드 TTL ms(420000)  7 키 만료 시각 epoch ms(keepUntil)
 //   8 구역 채널 이름 앞머리('s:{event:E}:sec:')  9 auto_cur 칸 이름  10 이번 페이지의 첫 후보 묶음 차례(0부터)  11 후보 묶음 수
-//   12 희망 매수(분리 후보에서 고를 수)
-//   13.. 후보 묶음마다: ① 결과 유형('FIRST'·'FIRST_SPLIT'·'SECOND'·'SECOND_SPLIT') ② split('0'·'1') ③ 좌석 수
+//   12 희망 매수(분리 후보에서 고를 수)  13 홀드 좌석 목록 키(KEYS 12)의 만료 시각 epoch ms(sessionKeepUntil = 세션 최대 체류 + 60초. 수가 아니면 'ERR PEAKET_AUTO_ARGS …')
+//   14.. 후보 묶음마다: ① 결과 유형('FIRST'·'FIRST_SPLIT'·'SECOND'·'SECOND_SPLIT') ② split('0'·'1') ③ 좌석 수
 //     그다음 좌석마다 6칸: ④ 좌석 색인 ⑤ 구역 색인 ⑥ 구역 안 거리(seatOffset) ⑦ 좌석 ID ⑧ 등급 ID ⑨ 구역 ID
 //
 // 검사 차례(앞이 걸리면 뒤는 보지 않는다)
@@ -37,7 +39,9 @@
 //   3 ctl paused·allPaused·suspended 가운데 '1' → {'PAUSED'}
 //   4 보유 수 + 희망 매수 > 한도 → {'QUOTA_EXCEEDED'}
 //   5 후보 묶음을 차례로 본다(비트·rel). 맞는 묶음이 없으면 → {'NEXT', 다음 커서}(auto_cur를 다음 커서로 쓴다)
-//   6 쓰기 → {'OK', 토큰 글, heldAt, exp, seats 글, assign 글, 다음 커서}
+//     고른 묶음이 있으면 쓰기 바로 앞에서 끝난 구매 세션을 본다(ADR-0512): 목록 키가 hash가 아님(없으면 통과) → 'ERR PEAKET_CORRUPT_KEY {목록 키}',
+//     목록에 end가 있거나 sessionKeepUntil ≤ now → {'SESSION_ENDED'}
+//   6 쓰기 → {'OK', 토큰 글, heldAt, exp, seats 글, assign 글, 다음 커서, 이 세션의 첫 홀드인가('1'·'0')}
 //
 // 후보 묶음 고르기
 //   - split '0': 그 묶음의 모든 좌석 비트가 0이고 rel 점수가 지금 이하이면 고른다.
@@ -47,7 +51,8 @@
 // 쓰기(6)
 //   - exp = heldAt + TTL. 토큰 = max((GET fence 또는 0) + 1, µs). SET fence 토큰 글.
 //   - 고른 좌석을 색인 오름차순으로 정렬해 비트 켜기(BITFIELD 한 번), hold Hash DEL 뒤 HSET(holdId·owner·psid·fence·heldAt·exp·kind 'FAN'·ext '0'·lim),
-//     만료 인덱스 ZADD, 보유 수 INCRBY(고른 수), idem HSET(fp·resp·seats·assign), 바뀐 구역마다 HINCRBY secver 1,
+//     만료 인덱스 ZADD, 보유 수 INCRBY(고른 수), idem HSET(fp·resp·seats·assign),
+//     목록 HSET h:{holdId}(고른 좌석 ID를 색인 차례로 쉼표로 이은 글) fh 1 한 번(수명은 sessionKeepUntil까지, 더 늦으면 둔다), 바뀐 구역마다 HINCRBY secver 1,
 //     좌석마다 Stream HELD 한 건(holdLimit = ARGV 5, Hash lim과 같은 값, W9-fix2 HOT-252), 구역마다 SPUBLISH 델타 한 건(좌석 색인 오름차순).
 //   - auto_cur HSET(칸 = 다음 커서), PEXPIREAT keepUntil. 비트맵·expiry·quota·stream·epoch·secver·fence·auto_cur의 수명도 keepUntil까지 늘린다.
 //   - 토큰이 2^53 − 1을 넘으면 아무것도 쓰지 않고 'PEAKET_FENCE_OVERFLOW' 오류다.
@@ -66,7 +71,10 @@ local want = tonumber(ARGV[12])
 if not groupCount or groupCount < 1 or groupCount > 32 or not want or want < 1 or want > 10 then
   return redis.error_reply('ERR PEAKET_AUTO_ARGS groups ' .. tostring(ARGV[11]) .. ' want ' .. tostring(ARGV[12]))
 end
-local p = 13
+-- 수가 아닌 목록 만료 시각은 부르는 코드의 잘못이라 끝난 세션으로 숨기지 않는다
+local sessionKeep = tonumber(ARGV[13] or '')
+if not sessionKeep then return redis.error_reply('ERR PEAKET_AUTO_ARGS sessionKeepUntil ' .. tostring(ARGV[13])) end
+local p = 14
 local groups = {}
 local flat = {}
 for g = 1, groupCount do
@@ -86,7 +94,7 @@ for g = 1, groupCount do
       seatId = ARGV[p + 3],
       tierId = ARGV[p + 4],
       sectionId = ARGV[p + 5],
-      keyPos = 11 + #flat + 1,
+      keyPos = 12 + #flat + 1,
     }
     seats[k] = s
     flat[#flat + 1] = s
@@ -94,7 +102,7 @@ for g = 1, groupCount do
   end
   groups[g] = { result = result, split = split, seats = seats }
 end
-if #KEYS ~= 11 + #flat or #ARGV ~= p - 1 then
+if #KEYS ~= 12 + #flat or #ARGV ~= p - 1 then
   return redis.error_reply('ERR PEAKET_AUTO_ARGS KEYS ' .. #KEYS .. ' ARGV ' .. #ARGV .. ' seats ' .. #flat)
 end
 
@@ -160,7 +168,7 @@ for g = 1, groupCount do
   if grp.split then
     local picked = {}
     for k = 1, #grp.seats do
-      if #picked < want and free(grp.seats[k].keyPos - 11) then picked[#picked + 1] = grp.seats[k] end
+      if #picked < want and free(grp.seats[k].keyPos - 12) then picked[#picked + 1] = grp.seats[k] end
     end
     if #picked == want then
       chosen = picked
@@ -171,7 +179,7 @@ for g = 1, groupCount do
   else
     local ok = true
     for k = 1, #grp.seats do
-      if not free(grp.seats[k].keyPos - 11) then ok = false; break end
+      if not free(grp.seats[k].keyPos - 12) then ok = false; break end
     end
     if ok then
       chosen = grp.seats
@@ -192,6 +200,12 @@ if not chosen then
   ensureEpoch(ep, nowSec)
   return {'NEXT', nextCursor}
 end
+
+-- 끝난 구매 세션(닫힌 목록, 또는 목록이 사라질 시각이 지남)
+local listType = redis.call('TYPE', KEYS[12]).ok
+if listType ~= 'none' and listType ~= 'hash' then return redis.error_reply('ERR PEAKET_CORRUPT_KEY ' .. KEYS[12]) end
+local list = redis.call('HMGET', KEYS[12], 'end', 'fh')
+if list[1] or sessionKeep <= now then return decided({'SESSION_ENDED'}) end
 
 -- 6 쓰기(여기까지 아무것도 쓰지 않았다). 고른 좌석을 색인 오름차순으로 정렬한다(응답·Stream·델타 차례)
 table.sort(chosen, function(a, b) return tonumber(a.index) < tonumber(b.index) end)
@@ -228,9 +242,16 @@ end
 redis.call('ZADD', KEYS[2], unpack(expiryPairs))
 redis.call('INCRBY', KEYS[3], int(#chosen))
 local seatList = {}
-for i = 1, #chosen do seatList[i] = chosen[i].index end
+local seatIds = {}
+for i = 1, #chosen do
+  seatList[i] = chosen[i].index
+  seatIds[i] = chosen[i].seatId
+end
 redis.call('HSET', KEYS[5], 'fp', ARGV[4], 'resp', ARGV[3] .. ':' .. nowText .. ':' .. expText .. ':' .. tokText, 'seats', table.concat(seatList, ','), 'assign', chosenResult)
 redis.call('PEXPIRE', KEYS[5], ARGV[6])
+-- 구매 세션의 홀드 좌석 목록과 첫 홀드 표시
+redis.call('HSET', KEYS[12], 'h:' .. ARGV[3], table.concat(seatIds, ','), 'fh', '1')
+extend(KEYS[12], sessionKeep)
 
 -- 바뀐 구역마다 일련번호 +1(처음 나온 차례), 그 구역 좌석의 델타 글
 local sections = {}
@@ -270,5 +291,5 @@ local nextCursor = int(tonumber(ARGV[10]) + chosenGroup)
 local curCursor = tonumber(redis.call('HGET', KEYS[11], ARGV[9]) or '0')
 if tonumber(nextCursor) > curCursor then redis.call('HSET', KEYS[11], ARGV[9], nextCursor) end
 for _, k in ipairs({KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[6], KEYS[9], KEYS[10], KEYS[11]}) do extend(k, keep) end
-return {'OK', tokText, nowText, expText, table.concat(seatList, ','), chosenResult, nextCursor}
+return {'OK', tokText, nowText, expText, table.concat(seatList, ','), chosenResult, nextCursor, list[2] and '0' or '1'}
 `;

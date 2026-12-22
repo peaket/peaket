@@ -1,7 +1,7 @@
 // 좌석 홀드 쓰임새(docs/features/seat-hold.md §3~§5, openapi POST /v1/events/{eventId}/holds, BUILD_ORDER PRF-130 ①).
 // 받는 층(HoldsController)이 신원·멱등 키 형식·구매 요청 서명·본문 모양을 확인한 뒤 부른다.
 import { Inject, Injectable, Optional } from '@nestjs/common';
-import { CLOCK, type Clock, type Deadline, HOT_PATH_METRICS, type HotPathMetrics, type HotPathOutcome, PLATFORM_LOGGER, type PlatformLogger, timeHotPath, timeHotPathSync, uuidv7 } from '@peaket/platform';
+import { CLOCK, type Clock, type Deadline, HOT_PATH_METRICS, type HotPathMetrics, type HotPathOutcome, timeHotPath, timeHotPathSync, uuidv7 } from '@peaket/platform';
 import { type DenyReason, entryGate, evaluateSalePolicy } from '@peaket/validation/sale-policy';
 import {
   type HeldHold,
@@ -12,7 +12,6 @@ import {
   type ReplayResult,
   SEAT_CALL_CAP_MS,
   SEAT_CALL_MIN_REMAINING_MS,
-  SESSION_RECORD_CAP_MS,
   type SeatRef,
   SeatStoreUnavailable,
 } from '../domain/hold.js';
@@ -32,8 +31,6 @@ import {
   SEAT_MAP,
   SEAT_MAP_AUTO,
   SEAT_SIGNALS,
-  SESSION_HOLDS,
-  type SessionHolds,
   SEAT_STORE,
   type EventSeatConfig,
   type SeatCallOptions,
@@ -42,6 +39,7 @@ import {
   type SeatSignals,
   type SeatStore,
 } from '../domain/ports.js';
+import { SESSION_KEY_GRACE_MS } from '../domain/purchase-session.js';
 import { SaleConfigUnavailable } from '../domain/sale-config.js';
 import { HoldError, type HoldErrorCode, type HoldErrorDetails, storeUnavailableError } from './hold-error.js';
 import { SEAT_BEHAVIOR, type SeatBehaviorReporter } from './seat-behavior.js';
@@ -112,10 +110,6 @@ export class HoldSeats {
     @Inject(CLOCK) private readonly clock: Clock,
     /** 좌석 Lua 지표(BUILD_ORDER PRF-135). 주입하지 않으면 버린다(noSeatSignals) */
     @Optional() @Inject(SEAT_SIGNALS) private readonly signals: SeatSignals = noSeatSignals,
-    /** 새 홀드를 구매 세션 상태에 기록하고 첫 홀드 표시를 얻는다(BUILD_ORDER PRF-137). 주입하지 않으면 기록하지 않고 firstHeldInSession도 비운다 */
-    @Optional() @Inject(SESSION_HOLDS) private readonly holds?: SessionHolds,
-    /** 서비스 로거(구매 세션 홀드 기록 실패 경고, 선택) */
-    @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: PlatformLogger,
     /** 좌석 화면 행동 요약(BUILD_ORDER BOT-055). 주입하지 않으면 내지 않는다 */
     @Optional() @Inject(SEAT_BEHAVIOR) private readonly seatBehavior?: SeatBehaviorReporter,
     /** 핫패스 구간 진단(BAT-027). 주입하지 않으면 계측하지 않는다 */
@@ -130,29 +124,6 @@ export class HoldSeats {
   #deferred(err: SeatStoreUnavailable): HoldError {
     this.signals.holdDeferred?.('store_unavailable');
     return storeUnavailableError(err);
-  }
-
-  /**
-   * 새 홀드를 구매 세션 상태에 기록하고 이번이 첫 홀드인지 돌려준다. 보조 기록이라 어떤 오류도 홀드를 막지 않는다(세션이 없거나 실패하면 undefined, 실패는 로그 한 줄).
-   * 첫 홀드 표시를 이 기록이 원자적으로 남겼을 때(true)만 퍼널 first_hold를 센다(OPS-140). 표시 쓰기가 실패하면 세지 않고, 같은 세션의 다음 HELD가 표시를 남기면 그때 센다
-   */
-  async #recordHold(eventId: string, sessionId: string, holdId: string, seatIds: readonly string[], expiresAtMs: number, deadline?: Deadline): Promise<boolean | undefined> {
-    const first = await this.#recordHoldOnce(sessionId, holdId, seatIds, expiresAtMs, deadline);
-    if (first === true) this.funnel?.count(eventId, 'first_hold');
-    return first;
-  }
-
-  async #recordHoldOnce(sessionId: string, holdId: string, seatIds: readonly string[], expiresAtMs: number, deadline?: Deadline): Promise<boolean | undefined> {
-    if (!this.holds) return undefined;
-    // 홀드는 이미 확정됐으니 보조 기록이 응답을 붙들지 않게 짧은 상한으로 부르고, 남은 시간이 모자라면 부르지 않는다(PRF-137 리뷰)
-    if (deadline && deadline.remainingMs() < SEAT_CALL_MIN_REMAINING_MS) return undefined;
-    const deadlineMs = Math.max(1, Math.floor(deadline ? deadline.budgetFor(SESSION_RECORD_CAP_MS) : SESSION_RECORD_CAP_MS));
-    try {
-      return (await timeHotPath(this.hotPath, 'hold.session_record', () => this.holds!.recordHold(sessionId, holdId, seatIds, { deadlineMs }, expiresAtMs))) ?? undefined;
-    } catch (err) {
-      this.logger?.warn({ errorName: err instanceof Error ? err.name : typeof err }, '구매 세션의 홀드 기록 실패');
-      return undefined;
-    }
   }
 
   /**
@@ -191,16 +162,18 @@ export class HoldSeats {
    *    기록이 없으면(null) 원래 거절이다. replay가 SeatStoreUnavailable이면 STORE_UNAVAILABLE(503, ERROR).
    *    1의 401·403과 2의 400은 멱등 범위 밖이라 replay보다 앞이고, 거절하지 않는 정상 경로는 replay를 부르지 않는다(멱등은 홀드 Lua 안에서 본다).
    * 6. 저장소: 좌석을 좌석 ID 오름차순으로 정렬하고, holdId = uuidv7(clock), fingerprint = holdFingerprint(seatIds), limit = perAccountLimit,
-   *    keepUntilMs = saleEndsAtMs + KEEP_AFTER_SALE_END_MS로 store.hold를 한 번 부른다(다시 시도하지 않는다).
+   *    keepUntilMs = saleEndsAtMs + KEEP_AFTER_SALE_END_MS, sessionKeepUntilMs = 세션 최대 체류 + SESSION_KEY_GRACE_MS(모르면 keepUntilMs)로
+   *    store.hold를 한 번 부른다(다시 시도하지 않는다). 구매 세션의 홀드 좌석 목록은 이 호출이 좌석과 함께 쓴다(ADR-0512). 홀드 뒤에 따로 부르는 저장소 호출은 없다.
    *    SeatStoreUnavailable이면 STORE_UNAVAILABLE(503, cause = 그 오류). 그 밖의 오류는 그대로 던진다.
    * 7. 결과: OK·IDEM_REPLAY → 201 본문(holdId·fencingToken·expiresAt은 저장소가 준 값, seatIds는 정렬한 요청 좌석, extendable true).
    *    NOT_READY → NOT_READY, IDEM_REUSED → IDEM_REUSED, PAUSED → PAUSED, CONFLICT → CONFLICT,
-   *    REHOLD_WAIT → REHOLD_WAIT(details.recentlyReleasedSeats = 결과의 seatIds, reholdAvailableAtMs = availableAtMs), QUOTA_EXCEEDED → QUOTA_EXCEEDED.
+   *    REHOLD_WAIT → REHOLD_WAIT(details.recentlyReleasedSeats = 결과의 seatIds, reholdAvailableAtMs = availableAtMs), QUOTA_EXCEEDED → QUOTA_EXCEEDED,
+   *    SESSION_ENDED(1의 확인 뒤에 세션이 끝났다) → SESSION_NOT_FOUND(401, 1과 같은 답).
    *
    * 시도 기록(attempts.record, S-T35·ADR-0171, seat-hold.md §3 '시도 하나의 내용'): 1의 구매 세션 확인을 지난 요청마다 정확히 한 번, 결과를 정한 뒤 남긴다.
    * 남기지 않는 것은 1의 401, 2의 400, 멱등 재생(IDEM_REPLAY, 처음 시도가 이미 남겼다)뿐이다.
    * result는 OK → HELD(heldAtMs = 결과의 heldAtMs), CONFLICT → CONFLICT, REHOLD_WAIT → RECENTLY_RELEASED, QUOTA_EXCEEDED → LIMIT이고,
-   * 그 밖의 거절(EVENT_MISMATCH 403, NOT_READY·STORE_UNAVAILABLE 503, SALE_ENDED 410, INVALID_SEAT·IDEM_REUSED 422, PAUSED 423)은 ERROR(heldAtMs 없음)다.
+   * 그 밖의 거절(EVENT_MISMATCH 403, NOT_READY·STORE_UNAVAILABLE 503, SALE_ENDED 410, INVALID_SEAT·IDEM_REUSED 422, PAUSED 423, 7의 SESSION_ENDED 401)은 ERROR(heldAtMs 없음)다.
    * 칸: eventId = 주소의 회차, accountId·purchaseSessionId, journeyId = 구매 세션의 것, mode PICK, seatIds = 본문 seatIds를 보낸 차례 그대로(없으면 빈 목록),
    * tierId·sectionId = 본문 첫 좌석을 seatMap.resolve로 찾았으면 그 좌석의 것(5 전에 거절했거나 첫 좌석이 판에 없으면 없음),
    * occurredAtMs = 결과를 정한 때의 clock.now(), latencyMs = execute 시작부터 그때까지의 clock.monotonicMs() 차이.
@@ -208,9 +181,8 @@ export class HoldSeats {
    * 명세에서 모호했던 셋(추천 적용 2026-11-04):
    * - 회차가 달라 403이면 본문이 auto여도 ERROR 하나를 남긴다(구매 세션 확인을 지났고, 403이 본문 검사 400보다 먼저다).
    * - 저장소가 일시 장애가 아닌 오류(스크립트 오류 같은 버그)를 던지면 ERROR 하나를 남기고 그 오류를 바꾸지 않고 던진다.
-   * - HoldAttempt의 firstHeldInSession(BUILD_ORDER PRF-137): 새로 잡은 홀드(OK)마다 holds(SessionHolds)가 있으면 recordHold(구매 세션 ID, holdId, 정렬된 좌석 ID들)를 한 번 부르고
-   *   결과(첫 홀드면 true, 아니면 false)를 HELD 시도 기록에 싣는다. 세션이 없어 null이거나, 던지거나(일시 장애든 버그든 로거 warn 한 줄), holds가 없으면 칸을 비운다.
-   *   멱등 재생(IDEM_REPLAY)과 거절은 기록하지 않는다. 기록 실패는 홀드를 막지 않는다(보조 기록이라서). Kafka·Avro 보내기는 adapters/kafka-hold-attempts.ts다(F-04-2).
+   * - HoldAttempt의 firstHeldInSession(BUILD_ORDER PRF-137): 새로 잡은 홀드(OK)의 firstInSession을 HELD 시도 기록에 싣고, 참이면 퍼널 first_hold를 한 번 센다(OPS-140).
+   *   멱등 재생(IDEM_REPLAY)과 거절에는 없다. Kafka·Avro 보내기는 adapters/kafka-hold-attempts.ts다(F-04-2).
    *
    * 요청 마감(BUILD_ORDER PRF-135, guidelines §5). c.deadline이 있을 때만 본다:
    * - 좌석 Redis를 부르기 바로 전(5의 store.replay와 6의 store.hold 각각)에 c.deadline.remainingMs() < SEAT_CALL_MIN_REMAINING_MS(5)이면 부르지 않고
@@ -369,6 +341,7 @@ export class HoldSeats {
     // 6 저장소(한 번만)
     seats.sort((a, b) => byCodeUnit(a.seatId, b.seatId));
     const seatIds = seats.map((s) => s.seatId);
+    const keepUntilMs = config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS;
     const opt = callOptions();
     let r: HoldResult;
     try {
@@ -383,7 +356,8 @@ export class HoldSeats {
             fingerprint: holdFingerprint(seatIds),
             seats,
             limit: policy.limit,
-            keepUntilMs: config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS,
+            keepUntilMs,
+            sessionKeepUntilMs: sessionKeepUntilOf(session, keepUntilMs),
           },
           opt,
         ),
@@ -402,7 +376,10 @@ export class HoldSeats {
     switch (r.kind) {
       case 'OK':
       case 'IDEM_REPLAY':
-        if (r.kind === 'OK') record('HELD', r.heldAtMs, await this.#recordHold(c.eventId, c.purchaseSessionId, r.holdId, seatIds, r.expiresAtMs, c.deadline));
+        if (r.kind === 'OK') {
+          record('HELD', r.heldAtMs, r.firstInSession);
+          if (r.firstInSession) this.funnel?.count(c.eventId, 'first_hold');
+        }
         return responseOf(r, seatIds, holdSeatsView(seats, config), undefined, session);
       case 'NOT_READY':
         this.signals.luaError('hold', 'NOT_READY');
@@ -419,6 +396,8 @@ export class HoldSeats {
       case 'REHOLD_WAIT':
         record('RECENTLY_RELEASED');
         throw new HoldError('REHOLD_WAIT', '방금 놓은 좌석이 있다', { recentlyReleasedSeats: [...r.seatIds], reholdAvailableAtMs: r.availableAtMs });
+      case 'SESSION_ENDED':
+        throw refuse('SESSION_NOT_FOUND', '좌석을 잡기 전에 구매 세션이 끝났다');
       case 'QUOTA_EXCEEDED':
         record('LIMIT');
         throw new HoldError('QUOTA_EXCEEDED', '1인 한도를 넘는다');
@@ -563,6 +542,7 @@ export class HoldSeats {
       throw err;
     }
     if (cursor >= list.groups.length) cursor = 0;
+    const keepUntilMs = config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS;
     for (let page = 0; page < AUTO_CURSOR_PAGES; page++) {
       const groups = list.groups.slice(cursor, cursor + AUTO_CANDIDATE_PAGE);
       if (groups.length === 0) break;
@@ -583,7 +563,8 @@ export class HoldSeats {
               cursor,
               cursorField: field,
               limit: policy.limit,
-              keepUntilMs: config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS,
+              keepUntilMs,
+              sessionKeepUntilMs: sessionKeepUntilOf(session, keepUntilMs),
             },
             opt,
           ),
@@ -604,7 +585,10 @@ export class HoldSeats {
           if (!refs) throw refuse('NOT_READY', '자동 배정 좌석을 지금 판에서 찾지 못했다');
           chosen = refs;
           assignResult = r.assignResult;
-          if (r.kind === 'OK') record('HELD', r.heldAtMs, await this.#recordHold(c.eventId, c.purchaseSessionId, r.holdId, refs.map((s) => s.seatId), r.expiresAtMs, c.deadline));
+          if (r.kind === 'OK') {
+            record('HELD', r.heldAtMs, r.firstInSession);
+            if (r.firstInSession) this.funnel?.count(c.eventId, 'first_hold');
+          }
           const viewRefs = [...refs].sort((a, b) => byCodeUnit(a.seatId, b.seatId));
           return responseOf(r, sortedIds(viewRefs.map((s) => s.seatId)), holdSeatsView(viewRefs, config), r.assignResult, session);
         }
@@ -622,6 +606,8 @@ export class HoldSeats {
           throw refuse('IDEM_REUSED', '같은 멱등 키에 다른 희망 조건이다');
         case 'PAUSED':
           throw refuse('PAUSED', '판매 정지 중이다');
+        case 'SESSION_ENDED':
+          throw refuse('SESSION_NOT_FOUND', '좌석을 잡기 전에 구매 세션이 끝났다');
         case 'QUOTA_EXCEEDED':
           record('LIMIT');
           throw new HoldError('QUOTA_EXCEEDED', '1인 한도를 넘는다');
@@ -689,6 +675,10 @@ function evaluateAutoPolicy(config: EventSeatConfig, auto: AutoCondition, lists:
   }
   return { allowed: true, limit };
 }
+
+/** 구매 세션의 홀드 좌석 목록 키의 만료 시각(세션 상태 키와 같다, ADR-0512). 최대 체류를 모르는 세션(시험 대역)이면 회차 키와 같다 */
+const sessionKeepUntilOf = (session: Pick<ResolvedPurchaseSessionInfo, 'maxStayUntilMs'>, keepUntilMs: number): number =>
+  session.maxStayUntilMs !== undefined ? session.maxStayUntilMs + SESSION_KEY_GRACE_MS : keepUntilMs;
 
 /** 좌석 ID 문자 코드 순(Array.prototype.sort 기본과 같다) */
 const byCodeUnit = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);

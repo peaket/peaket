@@ -1,9 +1,9 @@
 // 구매 세션 끝내기(BUILD_ORDER PRF-138, docs/features/seat-hold.md §2 '구매 세션 종료와 정리'). 나가기(LEFT, 받는 층)와 결제 확정(COMPLETED, 결제 단계)이 부른다.
-// 차례: 세션 상태 지우기(store.end) → SESSION_ENDED 더하기(SessionEndedLog, 실패해도 끝난 것은 그대로, 로그 한 줄) → 지표 → 주문 만료 고리(onEnded).
+// 차례: 세션 상태 지우기(store.end) → 홀드 좌석 목록 닫기와 홀드 풀기(releaseHolds) → SESSION_ENDED 더하기(SessionEndedLog, 실패해도 끝난 것은 그대로, 로그 한 줄) → 지표 → 주문 만료 고리(onEnded).
 import type { Clock } from '@peaket/platform';
 import type { PurchaseSessionStore, SeatSignals, SessionEndedLog } from '../domain/ports.js';
 import { assertJti } from '../domain/purchase-session.js';
-import type { SessionEndReason, SessionHoldEntry } from '../domain/purchase-session.js';
+import type { SessionEndReason } from '../domain/purchase-session.js';
 import type { HoldReleaseReason } from '../domain/hold-lifecycle.js';
 import type { ManageHolds } from './manage-holds.js';
 
@@ -22,8 +22,11 @@ export interface EndPurchaseSessionDeps {
    * 던져도 세션 끝내기 결과는 그대로다(경고 한 줄). 없으면 부르지 않는다. 구매 세션 ID만 싣는다(booking은 구매 세션 ID로 주문을 찾는다)
    */
   onEnded?: (e: { readonly purchaseSessionId: string }) => void;
-  /** 끝난 세션의 홀드를 푼다(LEFT·IDLE·MAX_STAY, BUILD_ORDER HOT-070). 던지지 않는 구현을 넘긴다. 없으면 홀드는 만료로 풀린다 */
-  releaseHolds?: Pick<ManageHolds, 'releaseEntries'>;
+  /**
+   * 끝난 세션의 홀드 좌석 목록을 닫아 늦게 닿은 홀드를 막고(ADR-0512 결정 4), 까닭이 LEFT·IDLE·MAX_STAY면 그 세션의 홀드를 푼다(BUILD_ORDER HOT-070).
+   * 던지지 않는 구현을 넘긴다. 없으면 홀드는 만료로 풀린다
+   */
+  releaseHolds?: Pick<ManageHolds, 'closeSession'>;
 }
 
 /** 끝내기 거절: 세션이 묶인 회차가 기대한 회차와 다르다(받는 층이 403으로 바꾼다) */
@@ -34,6 +37,7 @@ export class EndSessionError extends Error {
   }
 }
 
+/** 홀드를 푸는 끝 까닭. COMPLETED는 판매로 간 좌석이라 없다 */
 const RELEASE_REASON: Partial<Record<SessionEndReason, HoldReleaseReason>> = { LEFT: 'left', IDLE: 'idle', MAX_STAY: 'max_stay' };
 
 export class EndPurchaseSession {
@@ -57,15 +61,14 @@ export class EndPurchaseSession {
     }
     const ended = await store.end(c.sessionId);
     if (!ended) return false;
-    await this.recordEnded({ eventId: ended.eventId, sessionId: c.sessionId, reason: c.reason, endedAtMs: clock.now(), accountId: ended.accountId, holds: ended.holds });
+    await this.recordEnded({ eventId: ended.eventId, sessionId: c.sessionId, reason: c.reason, endedAtMs: clock.now(), accountId: ended.accountId });
     return true;
   }
 
-  /** 정리 반복이 끝낸 세션(IDLE·MAX_STAY)의 사건을 더하고 지표를 올린다. 사건 더하기 실패는 던지지 않는다 */
-  async recordEnded(e: { eventId: string; sessionId: string; reason: SessionEndReason; endedAtMs: number; accountId?: string; holds?: readonly SessionHoldEntry[] }): Promise<void> {
-    // 끝난 세션의 홀드를 먼저 푼다(COMPLETED는 판매로 간 좌석이라 풀지 않는다). 구현은 던지지 않고, 실패한 홀드는 만료로 풀린다
-    const release = RELEASE_REASON[e.reason];
-    if (release && e.holds && e.holds.length > 0 && e.accountId) await this.deps.releaseHolds?.releaseEntries({ eventId: e.eventId, accountId: e.accountId, sessionId: e.sessionId, holds: e.holds, reason: release });
+  /** 상태를 이미 지운 세션의 뒷일(execute와, 정리 반복이 끝낸 IDLE·MAX_STAY·LEFT): 목록 닫기와 홀드 풀기, 사건 더하기, 지표, 고리. 어느 것이 실패해도 던지지 않는다 */
+  async recordEnded(e: { eventId: string; sessionId: string; reason: SessionEndReason; endedAtMs: number; accountId?: string }): Promise<void> {
+    // 까닭과 상관없이, 홀드가 없던 세션도 목록부터 닫는다(세션을 확인한 뒤 늦게 닿는 홀드를 막는다). 풀 홀드는 닫기가 돌려준 것이다
+    await this.deps.releaseHolds?.closeSession({ eventId: e.eventId, sessionId: e.sessionId, accountId: e.accountId, reason: RELEASE_REASON[e.reason] });
     try {
       await this.deps.ended.appendEnded({ eventId: e.eventId, purchaseSessionId: e.sessionId, admissionJti: e.sessionId, reason: e.reason, endedAtMs: e.endedAtMs });
     } catch (err) {

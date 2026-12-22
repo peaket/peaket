@@ -81,7 +81,7 @@ export class SessionSweeper {
    * 회차 목록(expiries.saleEvents)을 못 읽으면 { listFailed: 'UNAVAILABLE'(SeatStoreUnavailable) | 'ERROR' }다.
    * 회차마다: 직전 틱에서 UNAVAILABLE·ERROR였고 SESSION_SWEEP_BACKOFF_MS가 안 지났으면 BACKOFF → 정리 임대(lane 'session')를 못 잡으면 NOT_LEASED →
    * 최대 SESSION_SWEEP_MAX_BATCHES묶음까지 index.due(지금, SESSION_SWEEP_BATCH)로 읽어 세션마다 점검한다: store.sweep이 GONE이면 index.drop,
-   * LIVE이면 index.requeue(nextCheckMs), ENDED이면 ending.recordEnded(IDLE·MAX_STAY, 사건 더하기와 지표). 모양이 틀린 멤버(RangeError)는 index.drop한다.
+   * LIVE이면 index.requeue(nextCheckMs), ENDED이면 ending.recordEnded(IDLE·MAX_STAY·LEFT, 홀드 좌석 목록 닫기와 홀드 풀기, 사건 더하기, 지표). 모양이 틀린 멤버(RangeError)는 index.drop한다.
    * 묶음이 BATCH 미만이면 DRAINED, 상한까지 꽉 차면 BATCH_LIMIT. stop()이 불렸으면 남은 일을 하지 않고 STOPPED다.
    */
   tick(): Promise<SessionSweepTickReport> {
@@ -212,7 +212,7 @@ export class SessionSweeper {
         return;
       case 'ENDED':
         // 세션 상태는 이미 지워졌다. 사건을 더하는 Lua가 색인에서도 뺀다(더하기가 실패하면 다음 틱의 점검이 GONE으로 뺀다)
-        await ending.recordEnded({ eventId: r.eventId, sessionId: jti, reason: r.reason, endedAtMs: r.endedAtMs, accountId: r.accountId, holds: r.holds });
+        await ending.recordEnded({ eventId: r.eventId, sessionId: jti, reason: r.reason, endedAtMs: r.endedAtMs, accountId: r.accountId });
         report.ended += 1;
         return;
     }

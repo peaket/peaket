@@ -150,6 +150,8 @@ const send = (key, readonly, args) => cluster.sendCommand(key, readonly, args);
 // ---- 준비: 키 지우기, 운영 판매 열기 Lua로 비트맵·세대 키, 정지 사본 ----
 // keepUntil = 판매 종료 + 1일 대신 측정 시작 + 1일(홀드·만료 Lua ARGV의 키 만료 시각)
 const keepUntilMs = Date.now() + 24 * 3600_000;
+// 홀드 좌석 목록 키의 만료 시각. 측정에는 구매 세션이 없어 최대 체류 + 60초 대신 회차 키와 같이 둔다(긴 측정 도중 지나 홀드가 SESSION_ENDED로 거절되지 않게)
+const sessionKeepUntilMs = keepUntilMs;
 for (const m of masters) await onNode(m.addr, ['FLUSHALL']);
 for (const e of events) {
   await send(seatKeys.ctlEvents(), false, ['SADD', seatKeys.ctlEvents(), e.tag]);
@@ -178,6 +180,7 @@ const holdOp = (e) => async () => {
     seats,
     limit: HOLD_LIMIT,
     keepUntilMs,
+    sessionKeepUntilMs,
     ttlMs: e.ttlMs,
   });
   const r = parseHold(await c.run('seat-hold', call.keys, call.args));

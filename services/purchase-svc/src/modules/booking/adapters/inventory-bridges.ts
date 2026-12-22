@@ -345,7 +345,7 @@ export interface OrderExpirySource {
 
 /**
  * OrderExpiryInventory의 inventory 구현. sessionEnded는 세션 상태가 없거나 지금 ≥ 최대 체류 시각이면 true, holdRemains는 주문 항목 좌석의 홀드 Hash를 직접 읽는다(RedisOrderHolds.holdLeft).
- * 주문 생성의 check는 쓰지 않는다: 구매 세션의 홀드 목록부터 읽어 세션을 끝낸 뒤에는 살아 있는 홀드도 NOT_FOUND로 답한다(docs/features/payment.md §2).
+ * 주문 생성의 check는 쓰지 않는다: 구매 세션의 홀드 좌석 목록부터 읽는데, 그 목록은 세션이 끝나면 곧(60초) 사라져 살아 있는 홀드도 NOT_FOUND로 답한다(docs/features/payment.md §2).
  * 좌석 Redis 장애(SeatStoreUnavailable)는 OrderSeatStoreUnavailable로 던진다(끝났다·풀렸다로 보지 않는다). 그 밖의 오류는 그대로 던진다
  */
 export class InventoryOrderExpiry implements OrderExpiryInventory {

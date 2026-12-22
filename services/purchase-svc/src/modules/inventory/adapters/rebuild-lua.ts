@@ -2,7 +2,7 @@
 // 규칙은 hold-lua.ts와 같다(`#!lua`, 키는 모두 KEYS로 회차 해시 태그 하나의 슬롯, TIME 한 번, 큰 정수는 string.format('%.0f'), 검사 뒤 쓰기, 형이 틀린 키는 'ERR PEAKET_CORRUPT_KEY {키}').
 // 메모리 구현(memory-seat-store.ts)이 같은 계약을 따른다.
 //
-// 시도마다(코드 리뷰로 고침): BEGIN_REBUILD_LUA(gen) → REBUILD_SEATS_LUA(gen)들 → REBUILD_QUOTAS_LUA(gen)들(200계정씩) → FINISH_REBUILD_LUA(gen).
+// 시도마다(코드 리뷰로 고침): BEGIN_REBUILD_LUA(gen) → REBUILD_SEATS_LUA(gen)들 → REBUILD_QUOTAS_LUA(gen)들(200계정씩) → REBUILD_SESSION_HOLDS_LUA(gen)들(홀드 200개씩) → FINISH_REBUILD_LUA(gen).
 // 시작이 rebuild 키 s:{event:E}:rebuild에 판 번호 gen을 쓰고, 뒤의 Lua는 저장된 값 = 내 gen일 때만 쓴다(아니면 {'STALE'}): 앞 시도·임대가 지난 늦은 파드의 잔여 쓰기를 막는다.
 // 세대 키가 이미 있으면 어느 Lua든 {'READY', 세대 키의 gen 칸(없으면 '1')}이다(STALE보다 앞). gen 칸이 앞 0 없는 양의 10진 정수(15자리 이하)가 아니면 PEAKET_CORRUPT_KEY.
 // rebuild 키가 string이 아니거나 값이 앞 0 없는 양의 10진 정수(15자리 이하)가 아니면 'ERR PEAKET_CORRUPT_KEY {rebuild 키}'.
@@ -39,6 +39,14 @@
 // 검사: 세대 키 → {'READY', gen}, rebuild 키 ≠ gen → {'STALE'}. 쓰기: 계정마다 SET quota 수 PXAT keepUntil(옛 값에 더하지 않고 그 값으로) → {'OK', 쓴 수}
 // - 인자 수가 맞지 않거나(m < 1 또는 #ARGV ≠ 2 + m) gen·보유 수 모양이 틀리면 'ERR PEAKET_QUOTAS_ARGS …'. TIME 한 번 뒤 keepUntil ≤ now면 PEAKET_KEEP_UNTIL_PAST,
 //   quota:{계정}이 string이 아니면 PEAKET_CORRUPT_KEY.
+//
+// REBUILD_SESSION_HOLDS_LUA: 되살린 홀드마다 그 구매 세션의 홀드 좌석 목록(세대 키 전에 홀드 200개씩, ADR-0512 결정 5)
+// KEYS: 1 epoch  2 rebuild  3.. holds:{구매 세션}(ARGV 홀드 차례. 한 세션의 홀드가 여럿이면 같은 키가 여러 번 온다)
+// ARGV: 1 gen  2 keepUntil ms, 그다음 홀드마다 2칸: holdId, 좌석 글(좌석 ID들을 쉼표로 이은 글)
+// 검사: 세대 키 → {'READY', gen}, rebuild 키 ≠ gen → {'STALE'}. 쓰기: 홀드마다 HSET holds h:{holdId} 좌석 글 fh 1, 수명은 더 늦은 쪽으로 keepUntil → {'OK', 쓴 수}
+// - 키를 지우지 않고 다른 칸을 건드리지 않는다: 묶음 경계에 걸친 세션의 앞 홀드와, 다시 만드는 사이 닫힌 세션의 끝 표시 end가 남아야 한다. 앞 시도가 남긴 같은 홀드의 낡은 글은 덮는다.
+// - 인자 수가 맞지 않거나(m < 1 또는 #ARGV ≠ 2 + 2m) gen 모양이 틀리면 'ERR PEAKET_SESSION_HOLDS_ARGS …'. TIME 한 번 뒤 keepUntil ≤ now면 PEAKET_KEEP_UNTIL_PAST,
+//   holds:{구매 세션}이 hash가 아니면 PEAKET_CORRUPT_KEY(어느 목록도 쓰지 않는다).
 //
 // FINISH_REBUILD_LUA: 펜싱 카운터와 세대 키(마지막)
 // KEYS: 1 epoch  2 rebuild  3 fence   ARGV: 1 gen  2 keepUntil ms  3 되살린 토큰 최댓값(표준 10진 글, 없으면 '0')
@@ -104,7 +112,7 @@ local function nowMs()
 end
 `;
 
-// 판 번호 대조 도우미(시작·좌석·보유 수·끝내기 Lua가 같이 쓴다, 코드 리뷰 PRF-143)
+// 판 번호 대조 도우미(시작·좌석·보유 수·홀드 좌석 목록·끝내기 Lua가 같이 쓴다, 코드 리뷰 PRF-143)
 const GEN_FENCE = `
 -- 판 번호 모양: 앞 0 없는 양의 10진 정수(15자리 이하)
 local function genOk(v)
@@ -278,6 +286,35 @@ end
 local keepText = int(keep)
 for j = 1, m do
   redis.call('SET', KEYS[2 + j], ARGV[2 + j], 'PXAT', keepText)
+end
+return {'OK', m}
+`;
+
+/** 다시 만들기 홀드 좌석 목록 Lua 원문(위 계약). 첫 줄이 #!lua다 */
+export const REBUILD_SESSION_HOLDS_LUA = `#!lua
+${INT_TEXT}${EXTEND}${GUARDS}${GEN_FENCE}
+local m = #KEYS - 2
+if m < 1 or #ARGV ~= 2 + 2 * m then
+  return redis.error_reply('ERR PEAKET_SESSION_HOLDS_ARGS KEYS ' .. #KEYS .. ' ARGV ' .. #ARGV)
+end
+if not genOk(ARGV[1]) then return redis.error_reply('ERR PEAKET_SESSION_HOLDS_ARGS gen ' .. tostring(ARGV[1])) end
+
+-- 1 세대 키와 판 번호
+local stop = fenced(KEYS[1], KEYS[2], ARGV[1])
+if stop then return stop end
+
+-- 쓰기 전 지킴. 서버 시각은 여기서 한 번만 읽는다
+local now = nowMs()
+local keep = tonumber(ARGV[2])
+if not keep or keep <= now then return redis.error_reply('ERR PEAKET_KEEP_UNTIL_PAST keepUntil ' .. ARGV[2] .. ' now ' .. int(now)) end
+for j = 1, m do
+  if not typed(KEYS[2 + j], 'hash') then return corrupt(KEYS[2 + j]) end
+end
+
+-- 2 쓰기: 그 홀드의 칸과 첫 홀드 표시(다른 칸은 그대로)
+for j = 1, m do
+  redis.call('HSET', KEYS[2 + j], 'h:' .. ARGV[1 + 2 * j], ARGV[2 + 2 * j], 'fh', '1')
+  extend(KEYS[2 + j], keep)
 end
 return {'OK', m}
 `;

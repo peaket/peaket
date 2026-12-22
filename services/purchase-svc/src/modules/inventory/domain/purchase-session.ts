@@ -1,7 +1,7 @@
 // 구매 세션(docs/features/seat-hold.md §2 '구매 세션 열기와 확인의 첫 구현', docs/data.md §3 s:jti·s:session, BUILD_ORDER PRF-136).
 // 상수·저장소 입력/결과 꼴·입력 검사·SESSION_STARTED Stream 항목과 asyncapi PurchaseSessionStarted로 바꾸는 순수 함수. 도메인 층이라 프레임워크·플랫폼 형을 가져오지 않는다.
 import { createHash } from 'node:crypto';
-import { KEY_PART, MAX_SEATS, SEAT_ID_PATTERN, SeatStoreUnavailable } from './hold.js';
+import { KEY_PART, SeatStoreUnavailable } from './hold.js';
 import { type SeatLuaErrorCode, seatLuaErrorOf } from './lua-errors.js';
 
 /** 유휴 시한의 기본 길이. 세션 TTL이 이보다 길어 실제 세션 만료는 sel(세션 TTL)이 정한다 */
@@ -22,7 +22,7 @@ export const SESSION_PRESENCE_LEASE_MS = 90_000;
 export type SessionGraceKind = 'user' | 'checkout';
 /** 세션 시한 늘리기 결과 */
 export type SessionGraceResult = { kind: 'OK'; sessionExpiresAtMs: number } | { kind: 'ALREADY'; sessionExpiresAtMs: number } | { kind: 'GONE' };
-/** 세션 키·재사용 차단 표지의 수명 = 최대 체류(입장 토큰 exp) + 60초 [가정] */
+/** 세션 키·재사용 차단 표지·홀드 좌석 목록(s:{event:E}:holds:{jti}, ADR-0512)의 수명 = 최대 체류(입장 토큰 exp) + 60초 [가정] */
 export const SESSION_KEY_GRACE_MS = 60_000;
 /** SESSION_STARTED가 처음 만든 Stream의 수명 = 최대 체류 + 1일 [가정] (홀드·만료 Lua가 건 더 늦은 수명은 둔다) */
 export const SESSION_STARTED_KEEP_MS = 24 * 3600_000;
@@ -194,15 +194,6 @@ export function assertStartedEntry(e: SessionStartedEntry): void {
   if (!isMs(e.startedAtMs) || !isMs(e.maxStayUntilMs)) throw new RangeError('시각이 0 이상의 안전한 정수가 아니다');
 }
 
-/** 홀드 기록(PurchaseSessionStore.recordHold) 입력의 모양 검사. jti·holdId는 KEY_PART, 좌석 ID는 1~MAX_SEATS개이고 좌석 ID 모양. 틀리면 RangeError */
-export function assertHoldRecord(jti: string, holdId: string, seatIds: readonly string[], idleUntilMs?: number): void {
-  assertJti(jti);
-  if (!isKeyPart(holdId)) throw new RangeError('holdId가 키 조각 모양이 아니다');
-  if (!Array.isArray(seatIds) || seatIds.length < 1 || seatIds.length > MAX_SEATS) throw new RangeError(`좌석 ID는 1~${MAX_SEATS}개여야 한다`);
-  for (const id of seatIds) if (typeof id !== 'string' || !SEAT_ID_PATTERN.test(id)) throw new RangeError('좌석 ID가 좌석 ID 모양이 아니다');
-  if (idleUntilMs !== undefined && (!Number.isSafeInteger(idleUntilMs) || idleUntilMs <= 0)) throw new RangeError('idleUntilMs가 양의 안전한 정수가 아니다');
-}
-
 /** XADD에 넘길 이름·값 쌍(값은 모두 글). 순서: type, purchaseSessionId, admissionJti, journeyId, startedAtMs, maxStayUntilMs */
 export function sessionStartedFields(e: SessionStartedEntry): string[] {
   return ['type', SESSION_STARTED_TYPE, 'purchaseSessionId', e.purchaseSessionId, 'admissionJti', e.admissionJti, 'journeyId', e.journeyId, 'startedAtMs', String(e.startedAtMs), 'maxStayUntilMs', String(e.maxStayUntilMs)];
@@ -262,22 +253,14 @@ export function toPurchaseSessionStarted(eventId: string, f: Readonly<Record<str
 export type SessionEndReason = 'COMPLETED' | 'LEFT' | 'IDLE' | 'MAX_STAY';
 export const SESSION_END_REASONS: readonly SessionEndReason[] = ['COMPLETED', 'LEFT', 'IDLE', 'MAX_STAY'];
 
-/** 끝낸 세션에서 읽은 값(PurchaseSessionStore.end의 결과) */
-/** 구매 세션의 홀드 한 건(h:{holdId} 칸, BUILD_ORDER HOT-070) */
-export interface SessionHoldEntry {
-  holdId: string;
-  seatIds: string[];
-}
-
+/** 끝낸 세션에서 읽은 값(PurchaseSessionStore.end의 결과). 그 세션의 홀드는 회차 슬롯의 목록을 닫으며 받는다(HoldLifecycle.closeSession, ADR-0512) */
 export interface EndedSession {
   /** 세션이 묶인 회차 ID */
   eventId: string;
   /** 여정 ID */
   journeyId: string;
-  /** 세션의 계정(홀드를 풀 때 쓴다, BUILD_ORDER HOT-070). 없으면 빈 글 */
+  /** 세션의 계정(홀드를 풀 때 쓴다, BUILD_ORDER HOT-070). 세션 상태에 계정 칸이 없었으면 없다 */
   accountId?: string;
-  /** 세션을 지울 때 함께 읽은 홀드 목록(BUILD_ORDER HOT-070) */
-  holds?: SessionHoldEntry[];
 }
 
 /** SESSION_ENDED Stream 항목 하나 */
@@ -302,12 +285,13 @@ export interface PurchaseSessionEndedMessage {
 /** 정리 점검(PurchaseSessionStore.sweep)의 결과. 저장소 시각(Redis TIME, 메모리는 주입 Clock)으로 가른다:
  * - GONE: 세션 상태가 없다(이미 끝났거나 키 수명으로 사라졌다)
  * - LIVE: 살아 있다. nextCheckMs = 다음에 볼 시각(Paying이면 min(최대 체류, 지금 + 유휴 5분), 아니면 min(최대 체류, 유휴 시한, 프레즌스 기한))
- * - ENDED: 이번 점검이 끝냈다(세션 상태를 지웠다). reason은 IDLE·MAX_STAY 또는 LEFT(화면 이탈 유예·하트비트 임대 만료), endedAtMs = 끝낸 저장소 시각
+ * - ENDED: 이번 점검이 끝냈다(세션 상태를 지웠다). reason은 IDLE·MAX_STAY 또는 LEFT(화면 이탈 유예·하트비트 임대 만료), endedAtMs = 끝낸 저장소 시각,
+ *   accountId = 세션의 계정(EndedSession과 같다)
  */
 export type SweepSessionResult =
   | { kind: 'GONE' }
   | { kind: 'LIVE'; nextCheckMs: number }
-  | { kind: 'ENDED'; reason: 'IDLE' | 'MAX_STAY' | 'LEFT'; eventId: string; journeyId: string; endedAtMs: number; accountId?: string; holds?: SessionHoldEntry[] };
+  | { kind: 'ENDED'; reason: 'IDLE' | 'MAX_STAY' | 'LEFT'; eventId: string; journeyId: string; endedAtMs: number; accountId?: string };
 
 /** 시험·조정용 프레즌스 기한(없으면 도메인 기본값). 운영 HTTP 처리기는 넘기지 않는다 */
 export interface PresenceTimingOptions {

@@ -1,11 +1,12 @@
-// 홀드 다시 읽기·해제·연장과 주문 표시·세션 끝 해제(docs/features/seat-hold.md §5 '해제·연장·다시 읽기와 결제 정지 멈춤의 첫 구현', BUILD_ORDER HOT-070, ADR-0254).
+// 홀드 다시 읽기·해제·연장·좌석 바꾸기와 주문 표시·세션 끝 해제(docs/features/seat-hold.md §5 '해제·연장·다시 읽기와 결제 정지 멈춤의 첫 구현', BUILD_ORDER HOT-070, ADR-0254).
+// 어느 좌석을 다룰지는 구매 세션의 홀드 좌석 목록에서 읽고, 목록을 쓰는 것은 좌석과 함께 Lua가 한다(ADR-0512). 여기서 따로 쓰지 않는다.
 import type { Clock, Deadline, PlatformLogger } from '@peaket/platform';
 import { type DenyReason, evaluateSalePolicy } from '@peaket/validation/sale-policy';
 import { admissionKeysFor, AdmissionKeysUnavailable, AdmissionTokenRejected, type AdmissionKeys, type AdmissionKeySource, verifyAdmissionToken } from '../domain/admission-token.js';
-import { type HoldLifecycle, type HoldReleaseReason, type HoldTarget, holdSeatsView } from '../domain/hold-lifecycle.js';
-import { heldSeatIdsOf, KEEP_AFTER_SALE_END_MS, KEY_PART, MAX_SEATS, SEAT_CALL_CAP_MS, SEAT_CALL_MIN_REMAINING_MS, SeatStoreUnavailable, type SeatRef } from '../domain/hold.js';
-import type { EventSeatConfig, PurchaseSessionStore, SeatCallOptions, SeatMap, SeatSignals, SessionHoldLists } from '../domain/ports.js';
-import type { SessionHoldEntry, StoredSession } from '../domain/purchase-session.js';
+import { type HoldLifecycle, type HoldListChanged, type HoldReleaseReason, type HoldTarget, holdSeatsView, LIST_CHANGED_MAX_TRIES, type SessionHoldEntry } from '../domain/hold-lifecycle.js';
+import { KEEP_AFTER_SALE_END_MS, KEY_PART, MAX_SEATS, SEAT_CALL_CAP_MS, SEAT_CALL_MIN_REMAINING_MS, SeatStoreUnavailable, type SeatRef } from '../domain/hold.js';
+import type { EventSeatConfig, PurchaseSessionStore, SeatCallOptions, SeatMap, SeatSignals } from '../domain/ports.js';
+import type { StoredSession } from '../domain/purchase-session.js';
 import { HoldError, storeUnavailableError } from './hold-error.js';
 
 /** 홀드 응답 본문(openapi Hold) */
@@ -26,7 +27,7 @@ export interface HoldBody {
 export interface ManageHoldsDeps {
   lifecycle: HoldLifecycle;
   seatMap: SeatMap;
-  sessions: Pick<PurchaseSessionStore, 'read' | 'recordHold' | 'extendSession'> & SessionHoldLists;
+  sessions: Pick<PurchaseSessionStore, 'read' | 'extendSession'>;
   /** 입장 토큰 공개키 묶음: 정적 묶음이나 주기 읽기(AdmissionJwksLoader) */
   keys: AdmissionKeys | AdmissionKeySource;
   issuer: string;
@@ -49,6 +50,16 @@ export interface HoldAmendCommand extends HoldActionCommand {
   lists?: readonly string[];
 }
 
+/** 구매 세션의 홀드 좌석 목록에서 읽은 홀드(좌석은 목록에 적힌 차례) */
+interface ListedHold {
+  target: HoldTarget;
+  config: EventSeatConfig;
+  seatIds: string[];
+}
+
+/** 바꾸기 한 번의 결과. body가 null이면 마지막 좌석까지 빠져 풀었다 */
+type AmendOutcome = HoldListChanged | { kind: 'DONE'; body: HoldBody | null };
+
 export class ManageHolds {
   constructor(private readonly d: ManageHoldsDeps) {}
 
@@ -68,8 +79,8 @@ export class ManageHolds {
     }
   }
 
-  /** 구매 세션의 홀드 목록에서 찾아 좌석맵 판으로 바꾼다(남의 것·없는 것은 같은 404) */
-  async #target(c: HoldActionCommand): Promise<{ target: HoldTarget; config: EventSeatConfig; seatIds: string[]; session: StoredSession }> {
+  /** 이 계정의 살아 있는 구매 세션. 목록을 다시 읽을 때도 세션은 한 요청에 한 번만 읽는다 */
+  async #sessionOf(c: HoldActionCommand): Promise<StoredSession> {
     if (!KEY_PART.test(c.accountId) || !KEY_PART.test(c.holdId)) throw new HoldError('HOLD_NOT_FOUND', '모양이 키 조각이 아니다');
     const session = await this.#guarded(this.d.sessions.read(c.purchaseSessionId));
     const now = this.d.clock.now();
@@ -81,14 +92,34 @@ export class ManageHolds {
     ) {
       throw new HoldError('SESSION_NOT_FOUND', '구매 세션이 없거나 이 계정의 것이 아니다');
     }
-    const listed = await this.#guarded(this.d.sessions.heldSeats(c.purchaseSessionId, c.holdId, this.#call(c.deadline)));
-    if (listed === null) throw new HoldError('HOLD_NOT_FOUND', '구매 세션의 홀드 목록에 없다');
-    const seatIds = heldSeatIdsOf(listed);
+    return session;
+  }
+
+  /** 구매 세션의 홀드 좌석 목록에서 찾아 좌석맵 판으로 바꾼다(남의 것·없는 것은 같은 404) */
+  async #listed(c: HoldActionCommand, session: StoredSession): Promise<ListedHold> {
+    const seatIds = await this.#guarded(this.d.lifecycle.heldSeats(session.eventId, c.purchaseSessionId, c.holdId, this.#call(c.deadline)));
+    if (seatIds === null) throw new HoldError('HOLD_NOT_FOUND', '구매 세션의 홀드 좌석 목록에 없다');
     const config = await this.d.seatMap.config(session.eventId);
     if (!config) throw new HoldError('NOT_READY', '그 회차의 좌석맵 판이 없다');
     const refs = await this.d.seatMap.resolve(session.eventId, seatIds);
     if (refs.some((r) => r === undefined)) throw new HoldError('HOLD_NOT_FOUND', '좌석맵 판에 없는 좌석이다');
-    return { target: { eventId: session.eventId, holdId: c.holdId, accountId: c.accountId, purchaseSessionId: c.purchaseSessionId, seats: refs as SeatRef[] }, config, seatIds, session };
+    return { target: { eventId: session.eventId, holdId: c.holdId, accountId: c.accountId, purchaseSessionId: c.purchaseSessionId, seats: refs as SeatRef[] }, config, seatIds };
+  }
+
+  /**
+   * 목록에서 읽은 좌석으로 연산 하나를 부른다(ADR-0512 결정 3). LIST_CHANGED(읽은 뒤 같은 구매 세션의 다른 요청이 목록을 바꿨다)면 목록부터 다시 읽어 부른다:
+   * 그대로 두면 새로 더한 좌석을 빠뜨리거나 살아 있는 홀드를 없다고 답한다. LIST_CHANGED_MAX_TRIES번 모두 어긋나면 STORE_UNAVAILABLE(503, 다시 보내면 된다)이다.
+   * @param call 좌석 Redis를 부를 때마다 #call로 남은 시간을 다시 본다
+   * @param first 이미 읽은 목록(없으면 읽는다)
+   */
+  async #withList<R extends { kind: string }>(c: HoldActionCommand, session: StoredSession, call: (hold: ListedHold) => Promise<R>, first?: ListedHold): Promise<{ hold: ListedHold; result: Exclude<R, HoldListChanged> }> {
+    let hold = first ?? (await this.#listed(c, session));
+    for (let tries = 1; ; tries += 1) {
+      const result = await this.#guarded(call(hold));
+      if (result.kind !== 'LIST_CHANGED') return { hold, result: result as Exclude<R, HoldListChanged> };
+      if (tries >= LIST_CHANGED_MAX_TRIES) throw new HoldError('STORE_UNAVAILABLE', '같은 구매 세션의 다른 요청이 홀드 좌석 목록을 계속 바꿨다');
+      hold = await this.#listed(c, session);
+    }
   }
 
   #body(t: HoldTarget, seatIds: string[], config: EventSeatConfig, expiresAtMs: number, extendable: boolean, fencingToken: number, sessionExpiresAtMs?: number): HoldBody {
@@ -126,18 +157,23 @@ export class ManageHolds {
       if (err instanceof AdmissionTokenRejected) throw new HoldError('ADMISSION_INVALID', '입장 토큰이 맞지 않다');
       throw err;
     }
-    const { target, config, seatIds, session } = await this.#target({ accountId: c.accountId, purchaseSessionId: jti, holdId: c.holdId, ...(c.deadline ? { deadline: c.deadline } : {}) });
-    const r = await this.#guarded(this.d.lifecycle.read(target, this.#call(c.deadline)));
+    const own: HoldActionCommand = { accountId: c.accountId, purchaseSessionId: jti, holdId: c.holdId, ...(c.deadline ? { deadline: c.deadline } : {}) };
+    const session = await this.#sessionOf(own);
+    return this.#readBody(own, session, session.sessionExpiresAtMs);
+  }
+
+  /** 지금 홀드를 그대로 읽은 응답(다시 읽기와, 3분을 이미 쓴 세션의 결제 화면 진입) */
+  async #readBody(c: HoldActionCommand, session: StoredSession, sessionExpiresAtMs: number, first?: ListedHold): Promise<HoldBody> {
+    const { hold, result: r } = await this.#withList(c, session, (h) => this.d.lifecycle.read(h.target, this.#call(c.deadline)), first);
     if (r.kind === 'NOT_READY') throw new HoldError('NOT_READY', '세대 키가 없다');
     if (r.kind === 'NOT_FOUND') throw new HoldError('HOLD_NOT_FOUND', '홀드가 끝났거나 이 세션의 것이 아니다');
-    return { ...this.#body(target, seatIds, config, r.expiresAtMs, !r.extended && session.sessionExtended !== true, r.fencingToken, session.sessionExpiresAtMs), ...(r.frozen ? { frozen: true } : {}) };
+    return { ...this.#body(hold.target, hold.seatIds, hold.config, r.expiresAtMs, !r.extended && session.sessionExtended !== true, r.fencingToken, sessionExpiresAtMs), ...(r.frozen ? { frozen: true } : {}) };
   }
 
   /** DELETE /v1/holds/{holdId}(서명). 끝나면 돌아오고, 거절은 HoldError다 */
   async release(c: HoldActionCommand): Promise<void> {
-    const { target, config } = await this.#target(c);
-    const keepUntil = config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS;
-    const r = await this.#guarded(this.d.lifecycle.release(target, keepUntil, this.#call(c.deadline)));
+    const session = await this.#sessionOf(c);
+    const { result: r } = await this.#withList(c, session, (h) => this.d.lifecycle.release(h.target, h.config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS, this.#call(c.deadline)));
     switch (r.kind) {
       case 'NOT_READY':
         throw new HoldError('NOT_READY', '세대 키가 없다');
@@ -147,7 +183,7 @@ export class ManageHolds {
         throw new HoldError('HOLD_IN_PAYMENT', '결제 접수 뒤 묶인 홀드다');
       case 'OK':
         this.d.signals?.holdReleased?.('user', r.released);
-        this.#afterReleased(target.eventId, c.purchaseSessionId, [c.holdId]);
+        this.#afterReleased(session.eventId, [c.holdId]);
     }
   }
 
@@ -157,7 +193,13 @@ export class ManageHolds {
    * 마지막 좌석까지 빠지면 기존 해제와 같은 정리 뒤 null(204)을 돌려준다.
    */
   async amend(c: HoldAmendCommand): Promise<HoldBody | null> {
-    const { target, config, seatIds, session } = await this.#target(c);
+    const session = await this.#sessionOf(c);
+    const { result } = await this.#withList(c, session, (h) => this.#amendOnce(c, session, h));
+    return result.body;
+  }
+
+  /** 읽은 목록 하나로 바꾸기를 한 번 부른다. 최종 좌석·판매 정책·한도는 그 목록으로 셈하므로 목록을 다시 읽으면 여기부터 다시 한다 */
+  async #amendOnce(c: HoldAmendCommand, session: StoredSession, { target, config, seatIds }: ListedHold): Promise<AmendOutcome> {
     const addIds = c.change.add ?? [];
     const removeIds = c.change.remove ?? [];
     const current = new Set(seatIds);
@@ -189,10 +231,13 @@ export class ManageHolds {
       limit = Math.min(limit, policy.limit);
       if (finalSeats.length > limit) throw new HoldError('QUOTA_EXCEEDED', '1인 한도를 넘는다');
     }
-    const keepUntil = config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS;
-    if (finalSeats.length === 0) return this.#releaseTarget(target, config, c);
-    const r = await this.#guarded(this.d.lifecycle.amend(target, { add: addRefs, remove: removeRefs, limit }, keepUntil, this.#call(c.deadline)));
+    if (finalSeats.length === 0) return this.#releaseEmptied(target, config, c);
+    const r = await this.d.lifecycle.amend(target, { add: addRefs, remove: removeRefs, limit }, config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS, this.#call(c.deadline));
     switch (r.kind) {
+      case 'LIST_CHANGED':
+        return r;
+      case 'SESSION_ENDED':
+        throw new HoldError('SESSION_NOT_FOUND', '좌석을 바꾸기 전에 구매 세션이 끝났다');
       case 'NOT_READY':
         throw new HoldError('NOT_READY', '세대 키가 없다');
       case 'NOT_FOUND':
@@ -208,26 +253,10 @@ export class ManageHolds {
       case 'QUOTA_EXCEEDED':
         throw new HoldError('QUOTA_EXCEEDED', '1인 한도를 넘는다');
       case 'EMPTY':
-        return this.#releaseTarget(target, config, c);
+        return this.#releaseEmptied(target, config, c);
       case 'OK':
-        break;
+        return { kind: 'DONE', body: this.#body({ ...target, seats: finalSeats }, finalIds, config, r.expiresAtMs, session.sessionExtended !== true, r.fencingToken, session.sessionExpiresAtMs) };
     }
-    // 홀드 변경이 끝난 뒤 세션의 홀드 좌석 목록을 맞춘다. 이 기록이 실패하면 재시도할 수 있게 503으로 답한다(같은 PATCH는 no-op로 안전)
-    let lastErr: unknown;
-    for (let attempt = 0; attempt < 2; attempt += 1) {
-      try {
-        const recorded = await this.d.sessions.recordHold(c.purchaseSessionId, c.holdId, finalIds, this.#call(c.deadline), r.expiresAtMs);
-        if (recorded === null) throw new HoldError('SESSION_NOT_FOUND', '구매 세션이 없거나 끝났다');
-        const next: HoldTarget = { ...target, seats: finalSeats };
-        return this.#body(next, finalIds, config, r.expiresAtMs, session.sessionExtended !== true, r.fencingToken, session.sessionExpiresAtMs);
-      } catch (err) {
-        if (err instanceof HoldError) throw err;
-        lastErr = err;
-      }
-    }
-    if (lastErr instanceof SeatStoreUnavailable) throw storeUnavailableError(lastErr);
-    if (lastErr !== undefined) throw lastErr;
-    throw new HoldError('STORE_UNAVAILABLE', '구매 세션의 홀드 목록을 기록하지 못했다');
   }
 
   #policy(eventId: string, config: EventSeatConfig, seats: readonly SeatRef[], lists: readonly string[]): { allowed: true; limit: number } | { allowed: false; reason: DenyReason } {
@@ -243,29 +272,32 @@ export class ManageHolds {
     return { allowed: true, limit };
   }
 
-  async #releaseTarget(target: HoldTarget, config: EventSeatConfig, c: HoldAmendCommand): Promise<null> {
-    const keepUntil = config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS;
-    const r = await this.#guarded(this.d.lifecycle.release(target, keepUntil, this.#call(c.deadline)));
+  /** 마지막 좌석까지 빠진 바꾸기: 홀드를 푼다. 풀 좌석이 이미 없어도(NOT_FOUND) 남은 좌석이 없다는 뜻이라 같은 답이다 */
+  async #releaseEmptied(target: HoldTarget, config: EventSeatConfig, c: HoldAmendCommand): Promise<AmendOutcome> {
+    const r = await this.d.lifecycle.release(target, config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS, this.#call(c.deadline));
     switch (r.kind) {
+      case 'LIST_CHANGED':
+        return r;
       case 'NOT_READY':
         throw new HoldError('NOT_READY', '세대 키가 없다');
       case 'NOT_FOUND':
-        this.#afterReleased(target.eventId, c.purchaseSessionId, [c.holdId]);
-        return null;
+        this.#afterReleased(target.eventId, [c.holdId]);
+        return { kind: 'DONE', body: null };
       case 'PINNED':
         throw new HoldError('HOLD_IN_PAYMENT', '결제 접수 뒤 묶인 홀드다');
       case 'OK':
         this.d.signals?.holdReleased?.('user', r.released);
-        this.#afterReleased(target.eventId, c.purchaseSessionId, [c.holdId]);
-        return null;
+        this.#afterReleased(target.eventId, [c.holdId]);
+        return { kind: 'DONE', body: null };
     }
   }
 
   /** POST /v1/holds/{holdId}/extension(서명). 홀드 1회 연장과 함께 세션 TTL도 1회 3분 늘린다 */
   async extend(c: HoldActionCommand): Promise<HoldBody> {
-    const { target, config, seatIds, session } = await this.#target(c);
+    const session = await this.#sessionOf(c);
+    const listed = await this.#listed(c, session);
     if (session.sessionExtended === true) throw new HoldError('HOLD_ALREADY_EXTENDED', '이미 이 세션에서 연장했다');
-    const r = await this.#guarded(this.d.lifecycle.extend(target, this.#call(c.deadline)));
+    const { hold, result: r } = await this.#withList(c, session, (h) => this.d.lifecycle.extend(h.target, this.#call(c.deadline)), listed);
     switch (r.kind) {
       case 'NOT_READY':
         throw new HoldError('NOT_READY', '세대 키가 없다');
@@ -285,12 +317,8 @@ export class ManageHolds {
           if (err instanceof HoldError) throw err;
           this.d.logger?.warn({ errorName: err instanceof Error ? err.name : typeof err }, '홀드 연장 뒤 구매 세션 시한을 늘리지 못했다');
         }
-        // 연장한 홀드가 끝나기 전에 구매 세션 유휴 정리가 먼저 끝내지 않도록 세션 유휴 시한도 새 만료까지 늘린다
-        await this.d.sessions.recordHold(c.purchaseSessionId, c.holdId, seatIds, undefined, r.expiresAtMs).catch((err: unknown) => {
-          this.d.logger?.warn({ errorName: err instanceof Error ? err.name : typeof err }, '홀드 연장 뒤 구매 세션 유휴 시한을 늘리지 못했다');
-        });
         this.d.signals?.holdExtended?.();
-        return this.#body(target, seatIds, config, r.expiresAtMs, false, r.fencingToken, sessionExpiresAtMs);
+        return this.#body(hold.target, hold.seatIds, hold.config, r.expiresAtMs, false, r.fencingToken, sessionExpiresAtMs);
       }
     }
   }
@@ -298,16 +326,18 @@ export class ManageHolds {
   /**
    * POST /v1/holds/{holdId}/checkout-grace(서명). 결제 화면 진입 때 세션 TTL과 현재 홀드 만료를 3분 늘린다.
    * 세션당 한 번뿐이라 두 번째부터는 홀드를 그대로 다시 읽어 돌려준다(뒤로·앞으로 오가도 시간이 더 붙지 않는다).
+   * 세션 시한은 목록에 있는 홀드인지 본 뒤 한 번만 늘린다. 목록이 바뀌어 다시 부를 때는 홀드 3분 늘리기만 되풀이한다.
    */
   async checkoutGrace(c: HoldActionCommand): Promise<HoldBody> {
-    const { target, config, seatIds, session } = await this.#target(c);
+    const session = await this.#sessionOf(c);
+    const listed = await this.#listed(c, session);
     let sessionExpiresAtMs = session.sessionExpiresAtMs;
     if (session.checkoutGraceUsed !== true) {
       const sx = await this.#guarded(this.d.sessions.extendSession(c.purchaseSessionId, 'checkout', this.#call(c.deadline)));
       if (sx.kind === 'GONE') throw new HoldError('SESSION_NOT_FOUND', '구매 세션이 없거나 끝났다');
       sessionExpiresAtMs = sx.sessionExpiresAtMs;
       if (sx.kind === 'OK') {
-        const g = await this.#guarded(this.d.lifecycle.grace(target, this.#call(c.deadline)));
+        const { hold, result: g } = await this.#withList(c, session, (h) => this.d.lifecycle.grace(h.target, this.#call(c.deadline)), listed);
         switch (g.kind) {
           case 'NOT_READY':
             throw new HoldError('NOT_READY', '세대 키가 없다');
@@ -316,18 +346,14 @@ export class ManageHolds {
           case 'PINNED':
             throw new HoldError('HOLD_IN_PAYMENT', '결제 접수 뒤 묶인 홀드다');
           case 'OK':
-            return this.#body(target, seatIds, config, g.expiresAtMs, session.sessionExtended !== true, g.fencingToken, sessionExpiresAtMs);
+            return this.#body(hold.target, hold.seatIds, hold.config, g.expiresAtMs, session.sessionExtended !== true, g.fencingToken, sessionExpiresAtMs);
         }
       }
     }
-    const r = await this.#guarded(this.d.lifecycle.read(target, this.#call(c.deadline)));
-    if (r.kind === 'NOT_READY') throw new HoldError('NOT_READY', '세대 키가 없다');
-    if (r.kind === 'NOT_FOUND') throw new HoldError('HOLD_NOT_FOUND', '홀드가 끝났거나 이 세션의 것이 아니다');
-    return { ...this.#body(target, seatIds, config, r.expiresAtMs, !r.extended && session.sessionExtended !== true, r.fencingToken, sessionExpiresAtMs), ...(r.frozen ? { frozen: true } : {}) };
+    return this.#readBody(c, session, sessionExpiresAtMs, listed);
   }
 
-  #afterReleased(eventId: string, sessionId: string, holdIds: readonly string[]): void {
-    for (const holdId of holdIds) void this.d.sessions.forgetHold(sessionId, holdId).catch(() => undefined);
+  #afterReleased(eventId: string, holdIds: readonly string[]): void {
     try {
       this.d.onReleased?.({ eventId, holdIds });
     } catch (err) {
@@ -335,7 +361,23 @@ export class ManageHolds {
     }
   }
 
-  /** 끝난 세션(LEFT·IDLE·MAX_STAY)이나 예매 제한 세션의 홀드를 푼다. 던지지 않는다(실패한 홀드는 만료로 풀린다) */
+  /**
+   * 끝난 구매 세션의 홀드 좌석 목록을 닫는다(ADR-0512 결정 4): 세션을 확인한 뒤 늦게 닿은 홀드·자동 배정·바꾸기가 좌석을 더 잡지 못한다.
+   * reason(LEFT·IDLE·MAX_STAY)과 accountId가 있으면 닫기가 돌려준 홀드를 푼다. 결제 확정(COMPLETED)은 판매로 간 좌석이라 reason 없이 불러 닫기만 한다.
+   * 던지지 않는다: 닫지 못해도 세션 상태는 이미 지워져 새 요청은 401이고, 남은 홀드는 만료로 풀린다
+   */
+  async closeSession(e: { eventId: string; sessionId: string; accountId?: string; reason?: HoldReleaseReason }): Promise<void> {
+    let holds: SessionHoldEntry[];
+    try {
+      holds = await this.d.lifecycle.closeSession(e.eventId, e.sessionId);
+    } catch (err) {
+      this.d.logger?.warn({ eventId: e.eventId, errorName: err instanceof Error ? err.name : typeof err }, '끝난 구매 세션의 홀드 좌석 목록 닫기 실패(남은 홀드는 만료로 풀린다)');
+      return;
+    }
+    if (e.reason && e.accountId) await this.releaseEntries({ eventId: e.eventId, accountId: e.accountId, sessionId: e.sessionId, holds, reason: e.reason });
+  }
+
+  /** 끝난 세션(LEFT·IDLE·MAX_STAY)이나 예매 제한 세션의 홀드를 푼다. 던지지 않는다(실패했거나 그사이 목록이 바뀐 홀드는 만료로 풀린다) */
   async releaseEntries(e: { eventId: string; accountId: string; sessionId: string; holds: readonly SessionHoldEntry[]; reason: HoldReleaseReason }): Promise<void> {
     const released: string[] = [];
     for (const h of e.holds) {
@@ -354,13 +396,13 @@ export class ManageHolds {
         this.d.logger?.warn({ eventId: e.eventId, errorName: err instanceof Error ? err.name : typeof err }, '세션 홀드 해제 실패(만료로 풀린다)');
       }
     }
-    if (released.length > 0) this.#afterReleased(e.eventId, e.sessionId, released);
+    if (released.length > 0) this.#afterReleased(e.eventId, released);
   }
 
-  /** 주문 생성 403 booking-restricted의 같은 처리: 그 세션의 홀드를 모두 푼다(POL, payment §2 '예매 제한 확인'). 던지지 않는다 */
+  /** 주문 생성 403 booking-restricted의 같은 처리: 그 세션의 홀드를 모두 푼다(POL, payment §2 '예매 제한 확인'). 세션은 이어지므로 목록을 닫지 않는다. 던지지 않는다 */
   async releaseSession(e: { eventId: string; accountId: string; sessionId: string }): Promise<void> {
     try {
-      const holds = await this.d.sessions.sessionHolds(e.sessionId);
+      const holds = await this.d.lifecycle.sessionHolds(e.eventId, e.sessionId);
       await this.releaseEntries({ ...e, holds, reason: 'restricted' });
     } catch (err) {
       this.d.logger?.warn({ eventId: e.eventId, errorName: err instanceof Error ? err.name : typeof err }, '예매 제한 홀드 해제 실패(만료로 풀린다)');

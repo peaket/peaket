@@ -1,9 +1,13 @@
-// 홀드 다시 읽기·해제·연장·주문 표시와 결제 정지 멈춤의 값과 포트(docs/features/seat-hold.md §5, docs/data.md §3, ADR-0254, BUILD_ORDER HOT-070).
+// 홀드 다시 읽기·해제·연장·좌석 바꾸기·주문 표시와 결제 정지 멈춤, 구매 세션의 홀드 좌석 목록의 값과 포트(docs/features/seat-hold.md §3·§5, docs/data.md §3, ADR-0254·0512, BUILD_ORDER HOT-070).
 import type { SeatRef } from './hold.js';
 import type { EventSeatConfig, SeatCallOptions } from './ports.js';
 
 /** 1회 연장 3분(POL-012) */
 export const HOLD_EXTENSION_MS = 3 * 60_000;
+/** 목록에서 읽은 좌석으로 부른 Lua가 LIST_CHANGED일 때 목록부터 다시 읽어 부르는 횟수의 상한 3 [가정](처음 부른 것도 센다, ADR-0512 결정 3) */
+export const LIST_CHANGED_MAX_TRIES = 3;
+/** 닫은 목록에 끝 표시를 남기는 시간 60초(docs/data.md §3 s:{event:E}:holds:{jti}). 세션을 확인한 뒤 늦게 닿은 홀드를 막을 만큼 남긴다 */
+export const CLOSED_LIST_KEEP_MS = 60_000;
 /** 옮기기·되돌리기 Lua 한 번의 좌석 수 200 [가정](ADR-0086 결정 9) */
 export const FREEZE_BATCH_SIZE = 200;
 /** 한 틱에 옮기기·되돌리기를 부르는 묶음 수의 상한 20 [가정] */
@@ -20,27 +24,43 @@ export const EXPIRY_MAX_OFFSET_PER_TICK = 2_000;
 /** 해제의 까닭(지표 seat_hold_released_total{reason}) */
 export type HoldReleaseReason = 'user' | 'left' | 'idle' | 'max_stay' | 'restricted';
 
+/** 구매 세션이 잡은 홀드 하나: 홀드 좌석 목록 s:{event:E}:holds:{jti}의 h:{holdId} 칸(좌석 ID는 적힌 차례) */
+export interface SessionHoldEntry {
+  holdId: string;
+  seatIds: string[];
+}
+
 /** 어느 홀드를 다루는가 */
 export interface HoldTarget {
   eventId: string;
   holdId: string;
   accountId: string;
   purchaseSessionId: string;
-  /** 구매 세션의 h:{holdId}에 적힌 좌석을 좌석맵 판으로 바꾼 것(1개 이상) */
+  /**
+   * 그 홀드의 좌석을 좌석맵 판으로 바꾼 것(1개 이상). 다시 읽기·연장·결제 화면 진입·바꾸기·해제에는 구매 세션의 홀드 좌석 목록에서 읽은 차례 그대로 넘긴다:
+   * 좌석 ID들을 쉼표로 이은 글이 '앱이 읽은 목록 글'이고 Lua가 지금 목록과 견준다. 주문 표시에는 주문 항목의 좌석이다
+   */
   seats: readonly SeatRef[];
 }
 
+/** 앱이 목록을 읽은 뒤 같은 구매 세션의 다른 요청이 그 목록을 바꿨다. 아무것도 쓰지 않았고, 부르는 쪽이 목록부터 다시 읽어 부른다(ADR-0512 결정 3) */
+export type HoldListChanged = { kind: 'LIST_CHANGED' };
 /** frozen: 결제 정지로 멈췄거나 결제 접수 뒤 묶여 시간이 흐르지 않는다(화면이 타이머로 만료 처리하지 않는다) */
-export type HoldReadResult = { kind: 'OK'; expiresAtMs: number; extended: boolean; fencingToken: number; frozen: boolean } | { kind: 'NOT_FOUND' } | { kind: 'NOT_READY' };
-export type HoldReleaseResult = { kind: 'OK'; released: number } | { kind: 'NOT_FOUND' } | { kind: 'PINNED' } | { kind: 'NOT_READY' };
-export type HoldExtendResult = { kind: 'OK'; expiresAtMs: number; fencingToken: number } | { kind: 'NOT_FOUND' } | { kind: 'ALREADY' } | { kind: 'PINNED' } | { kind: 'NOT_READY' };
+export type HoldReadResult = { kind: 'OK'; expiresAtMs: number; extended: boolean; fencingToken: number; frozen: boolean } | { kind: 'NOT_FOUND' } | { kind: 'NOT_READY' } | HoldListChanged;
+export type HoldReleaseResult = { kind: 'OK'; released: number } | { kind: 'NOT_FOUND' } | { kind: 'PINNED' } | { kind: 'NOT_READY' } | HoldListChanged;
+export type HoldExtendResult = { kind: 'OK'; expiresAtMs: number; fencingToken: number } | { kind: 'NOT_FOUND' } | { kind: 'ALREADY' } | { kind: 'PINNED' } | { kind: 'NOT_READY' } | HoldListChanged;
 /** 결제 화면 진입 3분 늘리기 결과. 1회 연장 플래그(ext)를 쓰지 않는다 */
-export type HoldGraceResult = { kind: 'OK'; expiresAtMs: number; fencingToken: number } | { kind: 'NOT_FOUND' } | { kind: 'PINNED' } | { kind: 'NOT_READY' };
+export type HoldGraceResult = { kind: 'OK'; expiresAtMs: number; fencingToken: number } | { kind: 'NOT_FOUND' } | { kind: 'PINNED' } | { kind: 'NOT_READY' } | HoldListChanged;
 export type HoldMarkResult = { kind: 'OK'; added: number } | { kind: 'NOT_FOUND' } | { kind: 'NOT_READY' };
-/** 홀드 좌석 추가·제거 결과(PATCH /v1/holds/{holdId}/seats). EMPTY 는 남은 좌석이 없어 호출 쪽이 해제로 처리한다 */
+/**
+ * 홀드 좌석 추가·제거 결과(PATCH /v1/holds/{holdId}/seats). EMPTY 는 남은 좌석이 없어 호출 쪽이 해제로 처리한다.
+ * SESSION_ENDED는 구매 세션이 끝나 목록이 닫혔다(좌석을 더하지도 빼지도 않는다)
+ */
 export type HoldAmendResult =
   | { kind: 'OK'; expiresAtMs: number; fencingToken: number }
   | { kind: 'EMPTY' }
+  | { kind: 'SESSION_ENDED' }
+  | HoldListChanged
   | { kind: 'NOT_FOUND' }
   | { kind: 'PINNED' }
   | { kind: 'PAUSED' }
@@ -86,12 +106,28 @@ export interface HoldMemberPage {
  * @throws Error 키 형이 틀림(PEAKET_CORRUPT_KEY)·스크립트가 모르는 값을 돌려줌
  */
 export interface HoldLifecycle {
+  /**
+   * 구매 세션의 홀드 좌석 목록에서 그 홀드의 좌석 ID들(적힌 차례). 없으면 null이다.
+   * @throws RangeError 회차 ID·구매 세션 ID·holdId가 KEY_PART가 아님(부르지 않는다) · Error 칸이 망가짐(heldSeatIdsOf)
+   */
+  heldSeats(eventId: string, purchaseSessionId: string, holdId: string, o?: SeatCallOptions): Promise<string[] | null>;
+  /**
+   * 그 구매 세션의 홀드 전부(차례는 정하지 않는다). 망가진 칸은 건너뛴다(그 홀드는 만료로 풀린다).
+   * @throws RangeError 회차 ID·구매 세션 ID가 KEY_PART가 아님(부르지 않는다)
+   */
+  sessionHolds(eventId: string, purchaseSessionId: string, o?: SeatCallOptions): Promise<SessionHoldEntry[]>;
+  /**
+   * 끝난 구매 세션의 목록을 닫고 그때까지의 홀드를 돌려준다(한 원자 연산, ADR-0512 결정 4). 그 뒤의 홀드·자동 배정·바꾸기는 SESSION_ENDED다.
+   * 끝 표시는 CLOSED_LIST_KEEP_MS 동안 남는다. 목록이 없던 세션도, 세대 키가 없는 회차(다시 만드는 중)도 닫는다. 여러 번 불러도 된다. 망가진 칸은 sessionHolds처럼 건너뛴다.
+   * @throws RangeError 회차 ID·구매 세션 ID가 KEY_PART가 아님(부르지 않는다)
+   */
+  closeSession(eventId: string, purchaseSessionId: string, o?: SeatCallOptions): Promise<SessionHoldEntry[]>;
   read(t: HoldTarget, o?: SeatCallOptions): Promise<HoldReadResult>;
   release(t: HoldTarget, keepUntilMs: number, o?: SeatCallOptions): Promise<HoldReleaseResult>;
   extend(t: HoldTarget, o?: SeatCallOptions): Promise<HoldExtendResult>;
   /** 결제 화면 진입 3분 늘리기(ext를 쓰지 않고 만료만 더한다) */
   grace(t: HoldTarget, o?: SeatCallOptions): Promise<HoldGraceResult>;
-  /** 기존 홀드에 좌석을 추가·제거한다(한 원자 연산) */
+  /** 기존 홀드에 좌석을 추가·제거한다(목록까지 한 원자 연산) */
   amend(t: HoldTarget, change: HoldAmendInput, keepUntilMs: number, o?: SeatCallOptions): Promise<HoldAmendResult>;
   markOrdered(t: HoldTarget, maxStayMs: number, keepUntilMs: number, o?: SeatCallOptions): Promise<HoldMarkResult>;
   /** ordered를 앞에서 limit개 읽는다(건너뛰기 없음, 옮기면 빠진다) */

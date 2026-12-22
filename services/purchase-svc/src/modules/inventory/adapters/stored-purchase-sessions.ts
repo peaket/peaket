@@ -156,6 +156,7 @@ export class StoredPurchaseSessions implements PurchaseSessionAccess {
       accountId: s.accountId,
       eventId: s.eventId,
       journeyId: s.journeyId,
+      maxStayUntilMs: s.maxStayUntilMs,
       sessionExpiresAtMs: s.sessionExpiresAtMs,
       sessionExtended: s.sessionExtended,
       ...(s.priorityGrantId !== undefined ? { priorityGrantId: s.priorityGrantId } : {}),

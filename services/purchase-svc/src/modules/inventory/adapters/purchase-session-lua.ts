@@ -30,11 +30,6 @@
 //   지금 ≥ max 또는 지금 ≥ sel이면 {'GONE'}(아무것도 쓰지 않는다). 까닭의 표지(user=sx, checkout=cg)가 이미 '1'이면 {'ALREADY', sel}.
 //   아니면 sel = min(max, sel + ARGV 2), 표지 '1', idle = max(idle, sel)을 쓰고 {'OK', sel}.
 //
-// ── 홀드 기록 Lua(RECORD_HOLD_LUA, BUILD_ORDER PRF-137) ───────────────────────────────────────────────────────────
-// KEYS: 1 세션 상태 s:session:{jti}. ARGV: 1 holdId, 2 좌석 ID들을 쉼표로 이은 글, 3 유휴 시한 ms(빈 글이면 바꾸지 않는다).
-// 세션이 없으면 아무것도 만들지 않고 -1. 있으면 HSET h:{holdId} = ARGV 2, ARGV 3이 지금 idle 칸보다 늦으면 HSET idle = ARGV 3,
-// 그다음 HSETNX fh '1'의 결과(처음이면 1, 이미 있으면 0)를 돌려준다. 수명·다른 칸은 그대로다.
-//
 // ── 시작 사건 기록 표시 Lua(MARK_SESSION_STARTED_LUA) ───────────────────────────────────────────────────────────
 // KEYS: 1 세션 상태 s:session:{jti}. 돌려주는 값: 1(세션이 있어 sev 칸을 '1'로 썼다) 또는 0(세션이 없다, 아무것도 만들지 않는다). 수명·다른 칸은 그대로다.
 //
@@ -53,13 +48,13 @@ local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 local max = tonumber(ARGV[6])
 if now >= max then return {'TOKEN_EXPIRED'} end
 if redis.call('EXISTS', KEYS[1]) == 1 then
-  local h = redis.call('HMGET', KEYS[2], 'acct', 'login', 'event', 'cpk', 'started', 'max', 'sev', 'fh', 'sel')
+  local h = redis.call('HMGET', KEYS[2], 'acct', 'login', 'event', 'cpk', 'started', 'max', 'sev', 'sel')
   if not h[1] or not h[2] or not h[3] or not h[4] then return {'ENDED'} end
   if h[1] == ARGV[1] and h[2] == ARGV[2] and h[3] == ARGV[3] and (ARGV[5] == '' or h[4] == ARGV[5]) then
     local stored = h[6] and #h[6] <= 16 and string.match(h[6], '^[1-9][0-9]*$') and tonumber(h[6])
     if not stored then return redis.error_reply('ERR PEAKET_CORRUPT_KEY ' .. KEYS[2]) end
     if now >= stored then return {'TOKEN_EXPIRED'} end
-    local sel = h[9] and #h[9] <= 16 and string.match(h[9], '^[1-9][0-9]*$') and tonumber(h[9])
+    local sel = h[8] and #h[8] <= 16 and string.match(h[8], '^[1-9][0-9]*$') and tonumber(h[8])
     if sel and now >= sel then return {'TOKEN_EXPIRED'} end
     if max > stored then
       local want = tonumber(ARGV[11]) + tonumber(ARGV[9])
@@ -88,7 +83,7 @@ export const ADVANCE_SESSION_LUA = `#!lua
 local function int(x)
   return string.format('%.0f', x)
 end
-local h = redis.call('HMGET', KEYS[1], 'seq', 'max', 'fh', 'sel')
+local h = redis.call('HMGET', KEYS[1], 'seq', 'max', 'sel')
 local cur = h[1]
 if not cur then return 0 end
 local max = h[2]
@@ -101,7 +96,7 @@ end
 local t = redis.call('TIME')
 local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 if now >= tonumber(max) then return 0 end
-local sel = h[4] and #h[4] <= 16 and string.match(h[4], '^[1-9][0-9]*$') and tonumber(h[4])
+local sel = h[3] and #h[3] <= 16 and string.match(h[3], '^[1-9][0-9]*$') and tonumber(h[3])
 if sel and now >= sel then return 0 end
 if not (tonumber(ARGV[1]) > tonumber(cur)) then return 0 end
 local idle = now + tonumber(ARGV[2])
@@ -167,18 +162,6 @@ redis.call('HSET', KEYS[1], 'sev', '1')
 return 1
 `;
 
-/** 홀드 기록 Lua 원문(위 계약). 첫 줄이 #!lua다 */
-export const RECORD_HOLD_LUA = `#!lua
-if redis.call('EXISTS', KEYS[1]) == 0 then return -1 end
-redis.call('HSET', KEYS[1], 'h:' .. ARGV[1], ARGV[2])
-if ARGV[3] and ARGV[3] ~= '' then
-  local cur = redis.call('HGET', KEYS[1], 'idle')
-  local n = cur and #cur <= 16 and string.match(cur, '^[1-9][0-9]*$') and tonumber(cur)
-  if not n or n < tonumber(ARGV[3]) then redis.call('HSET', KEYS[1], 'idle', ARGV[3]) end
-end
-return redis.call('HSETNX', KEYS[1], 'fh', '1')
-`;
-
 // ── 좌석 화면 행동 요약 표시(CLAIM_SEAT_BEHAVIOR_LUA, BUILD_ORDER BOT-055, ADR-0249 결정 6) ──
 // KEYS: 1 세션 상태 s:session:{jti}. 세션이 없으면 아무것도 만들지 않고 -1. 있으면 HSETNX bs '1'의 결과(처음이면 1, 이미 있으면 0)를 돌려준다.
 export const CLAIM_SEAT_BEHAVIOR_LUA = `#!lua
@@ -228,18 +211,19 @@ return {'LIVE', int(math.min(max, sel, awayUntil))}
 
 // ── 구매 세션 종료와 정리(BUILD_ORDER PRF-138, docs/features/seat-hold.md §2 '구매 세션 종료와 정리') ───────────────────────
 // 모두 첫 줄이 `#!lua`이고 allow-oom 표시가 없다. 시각은 Redis TIME을 한 번 읽은 값(밀리초)이다.
+// 끝난 세션의 홀드 좌석 목록은 회차 슬롯에 있어 여기서 읽지 않는다. 앱이 이어서 닫는다(hold-lifecycle-lua.ts CLOSE_SESSION_HOLDS_LUA, ADR-0512).
 //
 // END_SESSION_LUA — KEYS: 1 세션 상태 s:session:{jti}. ARGV 없음.
-//   event·jny 칸이 모두 있으면 DEL 하고 {'ENDED', 회차 ID, 여정 ID}. 키가 없거나 칸이 모자란 찌꺼기 해시면(있으면 지우고) {'GONE'}. 재사용 차단 표지는 건드리지 않는다.
+//   event·jny 칸이 모두 있으면 DEL 하고 {'ENDED', 회차 ID, 여정 ID, 계정 ID(acct 칸이 없으면 빈 글)}. 키가 없거나 칸이 모자란 찌꺼기 해시면(있으면 지우고) {'GONE'}. 재사용 차단 표지는 건드리지 않는다.
 //
 // SWEEP_SESSION_LUA — KEYS: 1 세션 상태. ARGV: 1 유휴 ms(SESSION_IDLE_MS), 2 '1'이면 판매 일시정지 중(유휴로 끝내지 않는다), 3 유휴 시한 바닥 ms(''이면 없음, ADR-0365 결정 8), 4 보이는 화면 생존 임대 ms(SESSION_PRESENCE_LEASE_MS).
-//   HMGET event jny max idle pay acct fh sel seen away awayUntil. event 칸이 없으면 {'GONE'}(키는 건드리지 않는다. 찌꺼기는 키 수명이 지운다). max·idle·sel이 양의 10진 정수(16자리 이하)가 아니거나 jny 칸이 없으면 pay와 관계없이 오류 PEAKET_CORRUPT_KEY {키}(아무것도 쓰지 않는다).
-//   지금 ≥ max 또는 지금 ≥ sel → DEL, {'ENDED', 'MAX_STAY', 회차, 여정, 지금}.
+//   HMGET event jny max idle pay acct sel seen away awayUntil. event 칸이 없으면 {'GONE'}(키는 건드리지 않는다. 찌꺼기는 키 수명이 지운다). max·idle·sel이 양의 10진 정수(16자리 이하)가 아니거나 jny 칸이 없으면 pay와 관계없이 오류 PEAKET_CORRUPT_KEY {키}(아무것도 쓰지 않는다).
+//   지금 ≥ max 또는 지금 ≥ sel → DEL, {'ENDED', 'MAX_STAY', 회차, 여정, 지금, 계정(acct 칸이 없으면 빈 글)}. 아래의 ENDED도 같은 여섯 칸이다.
 //   판매 일시정지 유휴 시계: max 확인 뒤, ARGV 3이 있고 idle < ARGV 3이면 HSET idle ARGV 3(정지 동안 쓴 시간을 돌려준다).
 //   pay == '1' 또는 ARGV 2가 '1' → {'LIVE', min(max, sel, 지금 + ARGV 1)}(Paying이면 프레즌스·유휴로 끝내지 않고 5분마다 다시 본다).
-//   프레즌스: away == '1'이면 awayUntil을 검사(망가졌으면 PEAKET_CORRUPT_KEY). 지금 ≥ awayUntil → DEL, {'ENDED', 'LEFT', 회차, 여정, 지금}. 아니면 LIVE(min(max, sel, awayUntil)).
-//   away가 아니고 seen 칸이 있으면 seen을 검사(망가졌으면 PEAKET_CORRUPT_KEY). 지금 ≥ seen + ARGV 4 → DEL, {'ENDED', 'LEFT', 회차, 여정, 지금}. 프레즌스 칸이 없는 기존 세션은 이 검사를 하지 않는다.
-//   지금 ≥ idle → DEL, {'ENDED', 'IDLE', 회차, 여정, 지금}(새 세션은 idle이 sel 이상이라 보통 먼저 끝나지 않는다). 아니면 {'LIVE', min(max, idle, sel, 프레즌스 기한)}. LIVE는 아무것도 바꾸지 않는다.
+//   프레즌스: away == '1'이면 awayUntil을 검사(망가졌으면 PEAKET_CORRUPT_KEY). 지금 ≥ awayUntil → DEL, {'ENDED', 'LEFT', …}. 아니면 LIVE(min(max, sel, awayUntil)).
+//   away가 아니고 seen 칸이 있으면 seen을 검사(망가졌으면 PEAKET_CORRUPT_KEY). 지금 ≥ seen + ARGV 4 → DEL, {'ENDED', 'LEFT', …}. 프레즌스 칸이 없는 기존 세션은 이 검사를 하지 않는다.
+//   지금 ≥ idle → DEL, {'ENDED', 'IDLE', …}(새 세션은 idle이 sel 이상이라 보통 먼저 끝나지 않는다). 아니면 {'LIVE', min(max, idle, sel, 프레즌스 기한)}. LIVE는 아무것도 바꾸지 않는다.
 //
 // PAY_SESSION_LUA — KEYS: 1 세션 상태. ARGV: 1 '1'(Paying) 또는 '0'(Active), 2 유휴 ms.
 //   세션이 없으면 0(아무것도 만들지 않는다). '1'이면 HSET pay '1', '0'이면 HDEL pay와 HSET idle max(지금 + ARGV 2, sel). 돌려주는 값 1.
@@ -249,17 +233,6 @@ return {'LIVE', int(math.min(max, sel, awayUntil))}
 //
 // 시작 사건 더하기 Lua(APPEND_SESSION_STARTED_LUA)는 이 단계에서 KEYS에 2 정리 색인을, ARGV에 2 jti·3 첫 점검 시각 ms를 더한다(ZADD NX index 점검 시각 jti, 색인의 수명도 같은 규칙).
 
-// 세션 상태의 h:{holdId} 칸을 out 뒤에 holdId·좌석 글 차례로 붙인다(세션 상태는 칸이 몇 개뿐이라 HGETALL 한 번이다, BUILD_ORDER HOT-070)
-const HELD_FIELDS = `
-local all = redis.call('HGETALL', KEYS[1])
-for i = 1, #all, 2 do
-  if string.sub(all[i], 1, 2) == 'h:' then
-    out[#out + 1] = string.sub(all[i], 3)
-    out[#out + 1] = all[i + 1]
-  end
-end
-`;
-
 /** 세션 끝내기 Lua 원문(위 계약) */
 export const END_SESSION_LUA = `#!lua
 local h = redis.call('HMGET', KEYS[1], 'event', 'jny', 'acct')
@@ -268,10 +241,8 @@ if not h[1] or not h[2] then
   redis.call('DEL', KEYS[1])
   return {'GONE'}
 end
-local out = {'ENDED', h[1], h[2], h[3] or ''}
-${HELD_FIELDS}
 redis.call('DEL', KEYS[1])
-return out
+return {'ENDED', h[1], h[2], h[3] or ''}
 `;
 
 /** 정리 점검 Lua 원문(위 계약) */
@@ -284,31 +255,31 @@ local function num(v)
   if not v or #v > 16 or not string.match(v, '^[1-9][0-9]*$') then return nil end
   return tonumber(v)
 end
-local h = redis.call('HMGET', KEYS[1], 'event', 'jny', 'max', 'idle', 'pay', 'acct', 'fh', 'sel', 'seen', 'away', 'awayUntil')
+local h = redis.call('HMGET', KEYS[1], 'event', 'jny', 'max', 'idle', 'pay', 'acct', 'sel', 'seen', 'away', 'awayUntil')
 if not h[1] then return {'GONE'} end
 local max = num(h[3])
 local idle = num(h[4])
-local sel = num(h[8])
+local sel = num(h[7])
 if not max or not idle or not sel or not h[2] then return redis.error_reply('ERR PEAKET_CORRUPT_KEY ' .. KEYS[1]) end
 local seen = nil
-if h[9] and h[9] ~= '' then
-  seen = num(h[9])
+if h[8] and h[8] ~= '' then
+  seen = num(h[8])
   if not seen then return redis.error_reply('ERR PEAKET_CORRUPT_KEY ' .. KEYS[1]) end
 end
-local away = h[10] == '1'
+local away = h[9] == '1'
 local awayUntil = nil
 if away then
-  awayUntil = num(h[11])
+  awayUntil = num(h[10])
   if not awayUntil then return redis.error_reply('ERR PEAKET_CORRUPT_KEY ' .. KEYS[1]) end
 end
 local t = redis.call('TIME')
 local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
-if now >= max or now >= sel then
-  local out = {'ENDED', 'MAX_STAY', h[1], h[2], int(now), h[6] or ''}
-  ${HELD_FIELDS}
+-- 세션 상태를 지우고 끝났다고 답한다
+local function ended(reason)
   redis.call('DEL', KEYS[1])
-  return out
+  return {'ENDED', reason, h[1], h[2], int(now), h[6] or ''}
 end
+if now >= max or now >= sel then return ended('MAX_STAY') end
 local floor = num(ARGV[3])
 if floor and idle < floor then
   idle = floor
@@ -319,26 +290,11 @@ if idle < sel then
   redis.call('HSET', KEYS[1], 'idle', int(sel))
 end
 if h[5] == '1' or ARGV[2] == '1' then return {'LIVE', int(math.min(max, sel, now + tonumber(ARGV[1])))} end
-if away and now >= awayUntil then
-  local out = {'ENDED', 'LEFT', h[1], h[2], int(now), h[6] or ''}
-  ${HELD_FIELDS}
-  redis.call('DEL', KEYS[1])
-  return out
-end
+if away and now >= awayUntil then return ended('LEFT') end
 local leaseMs = tonumber(ARGV[4]) or 90000
 local leaseUntil = seen and (seen + leaseMs) or nil
-if not away and leaseUntil and now >= leaseUntil then
-  local out = {'ENDED', 'LEFT', h[1], h[2], int(now), h[6] or ''}
-  ${HELD_FIELDS}
-  redis.call('DEL', KEYS[1])
-  return out
-end
-if now >= idle then
-  local out = {'ENDED', 'IDLE', h[1], h[2], int(now), h[6] or ''}
-  ${HELD_FIELDS}
-  redis.call('DEL', KEYS[1])
-  return out
-end
+if not away and leaseUntil and now >= leaseUntil then return ended('LEFT') end
+if now >= idle then return ended('IDLE') end
 local nextAt = math.min(max, idle, sel)
 if away then nextAt = math.min(nextAt, awayUntil) elseif leaseUntil then nextAt = math.min(nextAt, leaseUntil) end
 return {'LIVE', int(nextAt)}

@@ -65,7 +65,7 @@ export class AppModule implements NestModule {
       | { memory: true; store?: SeatStore; seatMap?: SeatMap & SeatMapSections & SeatMapAuto; attempts?: HoldAttempts; signals?: SeatSignals; seatBehavior?: SeatBehaviorReporter }
     ) & {
       sessions: PurchaseSessionAccess;
-      /** 스냅샷 API·홀드 기록(BUILD_ORDER PRF-137). 없으면 스냅샷 경로를 열지 않는다 */
+      /** 스냅샷 API·구매 세션(BUILD_ORDER PRF-137). 없으면 스냅샷 경로를 열지 않는다 */
       admission?: AdmissionOptions;
       /** 판매 확정(Hard Sale) 저장소(BUILD_ORDER PRF-140 ①). 운영은 purchase DB가 있을 때만 넘긴다 */
       seatSales?: SeatSales;

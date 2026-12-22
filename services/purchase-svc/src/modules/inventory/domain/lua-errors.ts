@@ -24,6 +24,7 @@ export type SeatLuaErrorCode = 'CORRUPT_KEY' | 'KEEP_UNTIL_PAST' | 'FENCE_OVERFL
 export type SeatKeyKind =
   | 'bitmap'
   | 'hold'
+  | 'holds'
   | 'expiry'
   | 'quota'
   | 'stream'
@@ -72,7 +73,7 @@ export function seatLuaErrorOf(err: unknown): SeatLuaError | undefined {
 }
 
 /** 회차 태그 뒤 첫 조각으로 가르는 키 종류 */
-const EVENT_KEY_KINDS: ReadonlySet<SeatKeyKind> = new Set(['bitmap', 'hold', 'expiry', 'quota', 'stream', 'idem', 'epoch', 'ctl', 'rel', 'secver', 'fence', 'sweep']);
+const EVENT_KEY_KINDS: ReadonlySet<SeatKeyKind> = new Set(['bitmap', 'hold', 'holds', 'expiry', 'quota', 'stream', 'idem', 'epoch', 'ctl', 'rel', 'secver', 'fence', 'sweep']);
 
 /** 키 이름 → 종류(s:ctl:events, s:{…}:{종류}[:…]. 그 밖은 unknown) */
 function keyKindOf(key: string): SeatKeyKind {

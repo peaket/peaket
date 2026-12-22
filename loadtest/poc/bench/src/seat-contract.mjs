@@ -10,6 +10,8 @@ export const seatKeys = {
   paused: (e) => `s:{event:${e}}:paused`,
   bitmap: (e) => `s:{event:${e}}:bitmap`,
   hold: (e, index) => `s:{event:${e}}:hold:${index}`,
+  /** 구매 세션 하나가 잡은 홀드의 좌석 목록(docs/data.md §3 s:{event:E}:holds:{jti}, ADR-0512). 홀드 Lua가 좌석과 함께 쓴다 */
+  holds: (e, purchaseSessionId) => `s:{event:${e}}:holds:${purchaseSessionId}`,
   expiry: (e) => `s:{event:${e}}:expiry`,
   /** 우선 구매 보류 만료 인덱스(GAT-135, docs/data.md §3 s:{event:E}:prio). 측정 도구는 우선 구매 보류를 만들지 않아 이름만 운영과 맞춘다 */
   prio: (e) => `s:{event:${e}}:prio`,
@@ -52,7 +54,8 @@ export const REHOLD_WAIT_MS = 30_000;
  * 운영은 ARGV 6에 HOLD_TTL_MS(7분)를 넣는다. 측정은 홀드가 끝없이 쌓이지 않게 ttlMs를 짧게 준다(ADR-0176 결정 3: 큰 회차 5초·중형 3초).
  * @param {{ eventId: string, accountId: string, purchaseSessionId: string, holdId: string, idempotencyKey: string, fingerprint: string,
  *   seats: readonly { seatId: string, index: number, sectionId: string, sectionIndex: number, seatOffset: number, tierId: string }[],
- *   limit: number, keepUntilMs: number, ttlMs: number }} i
+ *   limit: number, keepUntilMs: number, sessionKeepUntilMs: number, ttlMs: number }} i sessionKeepUntilMs는 홀드 좌석 목록 키의 만료 시각이다
+ *   (운영은 세션 최대 체류 + 60초). 지금보다 늦어야 한다: 지났으면 Lua가 SESSION_ENDED로 거절해 홀드가 아닌 빠른 길을 재게 된다
  * @returns {{ keys: string[], args: string[] }}
  */
 export function holdCall(i) {
@@ -70,6 +73,7 @@ export function holdCall(i) {
       seatKeys.rel(e, a),
       seatKeys.secver(e),
       seatKeys.fence(e),
+      seatKeys.holds(e, i.purchaseSessionId),
       ...i.seats.map((s) => seatKeys.hold(e, s.index)),
     ],
     args: [
@@ -81,6 +85,7 @@ export function holdCall(i) {
       String(i.ttlMs),
       String(i.keepUntilMs),
       seatKeys.section(e, ''),
+      String(i.sessionKeepUntilMs),
       ...i.seats.flatMap((s) => [String(s.index), String(s.sectionIndex), String(s.seatOffset), s.seatId, s.tierId, s.sectionId]),
     ],
   };

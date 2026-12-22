@@ -3,7 +3,6 @@
 // 구매 세션 읽기·플랫폼 요청 인증 포트는 StoredPurchaseSessions(PRF-136). 좌석맵 판은 PRF-130 ①에서 메모리 대역뿐이고(운영 구현은 PRF-137),
 // 홀드 시도 기록의 Kafka·Avro 보내기는 BAS-030이다. 도메인 층이라 프레임워크·플랫폼 형을 가져오지 않는다.
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
-import type { SessionHoldEntry } from './purchase-session.js';
 import type { HoldReleaseReason } from './hold-lifecycle.js';
 import type { DueExpiriesInput, DueExpiry, DuePriorityExpiry, ExpireInput, ExpirePriorityInput, ExpirePriorityResult, ExpireResult, SweepOutcome } from './expiry.js';
 import type { AutoCandidateGroup, AutoCandidateList, AutoCondition, AutoHoldInput, AutoHoldResult } from './auto.js';
@@ -50,7 +49,7 @@ export interface SeatStore {
   /**
    * 좌석 여러 개를 한 번에 잡는다. 결과 꼴과 검사 차례는 HoldResult의 설명이다.
    *
-   * 전부 되거나 전부 안 된다: 모든 검사를 마친 뒤에만 쓴다. OK가 아니면 비트맵·홀드 Hash·만료 인덱스·보유 수·멱등 기록·fence·secver·Stream·
+   * 전부 되거나 전부 안 된다: 모든 검사를 마친 뒤에만 쓴다. OK가 아니면 비트맵·홀드 Hash·만료 인덱스·보유 수·멱등 기록·구매 세션의 홀드 좌석 목록·fence·secver·Stream·
    * 샤드 Pub/Sub 어느 것도 바뀌지 않는다(키 수명도 걸지 않는다).
    *
    * OK일 때 쓰는 것(한 원자 연산 안에서):
@@ -63,6 +62,8 @@ export interface SeatStore {
    *   (있던 칸은 지우고 새로 쓴다), 만료 인덱스 s:{event:E}:expiry에 멤버 = 색인(10진 글), 점수 = exp.
    * - 보유 수 s:{event:E}:quota:{account} += 좌석 수.
    * - 멱등 기록 s:{event:E}:idem:{account}:{key} = fp(지문)·resp(처음 응답 '{holdId}:{heldAt}:{exp}:{토큰}'), 수명 IDEM_TTL_MS(7분).
+   * - 구매 세션의 홀드 좌석 목록 s:{event:E}:holds:{jti}(ADR-0512) = h:{holdId}(좌석 ID들을 seats 차례로 쉼표로 이은 글)·fh '1'(첫 홀드 표시). fh를 이번에 처음 썼으면
+   *   firstInSession이 참이다. 그래서 묶이지 않은 홀드의 좌석은 늘 그 세션의 목록에 있다. 다시 읽기·연장·바꾸기·해제·주문 생성이 이 목록에서 좌석을 찾는다.
    * - 바뀐 구역마다 secver의 그 구역 색인 칸 += 1(좌석이 여럿이어도 구역마다 한 번).
    * - 좌석마다 Stream s:{event:E}:stream에 HELD 한 건(MAXLEN을 쓰지 않는다). 칸은 docs/data.md §3의 HELD 칸: type 'HELD', seatIdx, seatId, tierId, sectionId,
    *   holdId, holdKind 'FAN', purchaseSessionId, accountId, fencingToken(글), sectionVersion(올린 뒤 번호), seatEpoch(세대 키의 epoch), occurredAtMs(= heldAt),
@@ -71,14 +72,15 @@ export interface SeatStore {
    *   (그 구역 좌석을 seats 차례로, 상태 1 = SEAT_STATE_HELD).
    * - 키 수명: 비트맵·홀드 Hash·보유 수·fence·expiry·stream·secver·세대 키(epoch)에 keepUntilMs로 PEXPIREAT를 건다. 지금 만료 시각이 그보다 이르거나
    *   만료가 없을 때만 건다(이미 더 늦으면 둔다, 키가 새로 생겼으면 건다). 세대 키가 비트맵보다 먼저 지워져 산 회차가 NOT_READY가 되지 않게 한다.
+   *   홀드 좌석 목록만은 같은 규칙으로 sessionKeepUntilMs까지다.
    *
    * 쓰기 전 지킴(추천 적용 2026-11-04, HoldResult 설명의 5와 6 사이): keepUntilMs가 저장소 시각 이하, 보유 수 값이 표준 10진 정수(isStandardInt: '0' 또는
    * 첫 자리 1~9에 18자리 이하. INCRBY가 받는 값, A1)가 아님, fence 값이 ^%d+$가 아님(SET만 하는 값이라 앞 0은 받는다), expiry·stream·secver·
-   * hold:{색인}의 키 형이 틀림이면 아무것도 쓰지 않고 일시 장애가 아닌 Error(PEAKET_KEEP_UNTIL_PAST·PEAKET_CORRUPT_KEY)를 던진다.
+   * holds:{구매 세션}·hold:{색인}의 키 형이 틀림이면 아무것도 쓰지 않고 일시 장애가 아닌 Error(PEAKET_KEEP_UNTIL_PAST·PEAKET_CORRUPT_KEY)를 던진다.
    * 덧붙인 지킴(PRF-130 리뷰 낮음 3, PRF-135): secver의 바뀔 구역 칸 값이 있는데 표준 10진 정수(HINCRBY가 받는 값, A1)가 아니면 같은 PEAKET_CORRUPT_KEY(HoldResult 설명).
    * 토큰 넘침의 오류 글에는 PEAKET_FENCE_OVERFLOW가 있다(메모리 구현도 같다).
    *
-   * 멱등 재생(IDEM_REPLAY)은 처음 응답을 그대로 준다(같은 holdId·토큰·heldAtMs·expiresAtMs). 아무것도 쓰지 않는다(보유 수·Stream·fence 그대로).
+   * 멱등 재생(IDEM_REPLAY)은 처음 응답을 그대로 준다(같은 holdId·토큰·heldAtMs·expiresAtMs). 아무것도 쓰지 않는다(보유 수·Stream·fence·홀드 좌석 목록 그대로).
    * 멱등 기록은 잡았을 때만 적으므로 CONFLICT·REHOLD_WAIT·QUOTA_EXCEEDED 뒤 같은 키로 다시 부르면 새로 시도한다. 다른 계정의 같은 키는 다른 기록이다.
    *
    * @param o 호출 마감(SeatCallOptions, PRF-135). Redis 구현만 쓴다
@@ -113,6 +115,7 @@ export interface SeatStore {
    * 페이지의 후보가 모두 차면 아무것도 쓰지 않고 NEXT와 다음 커서를 돌려준다(부르는 쪽이 다음 페이지를 부른다).
    * OK·IDEM_REPLAY의 seatIndexes는 잡은 좌석 색인이고, assignResult는 그 묶음의 배정 결과 유형이다.
    * 멱등 기록은 fp·resp에 더해 seats(색인 쉼표 글)·assign(결과 유형)을 남겨 재생 때 같은 좌석을 돌려준다.
+   * 잡으면 구매 세션의 홀드 좌석 목록도 hold처럼 함께 쓰고(좌석 ID는 좌석 색인 차례) 첫 홀드인지 돌려준다. 끝난 세션이면 SESSION_ENDED다(ADR-0512).
    * @throws SeatStoreUnavailable 좌석 Redis 일시 장애·메모리 부족
    * @throws Error 스크립트 오류 같은 버그
    */
@@ -216,7 +219,8 @@ export interface SeatExpiries {
    *    - seat가 없는 푼 좌석(좌석맵 판에 없는 색인, 추천 적용 2026-11-04)은 멈추지 않고 그대로 푼다: EXPIRED의 seatId·tierId·sectionId·sectionVersion이
    *      빈 글이고, 그 좌석 몫의 secver 올리기·샤드 Pub/Sub는 없다(비트·Hash·만료 인덱스·보유 수·rel은 다른 좌석과 같다).
    *    - stream·secver 수명: 홀드 Lua와 같은 규칙으로 keepUntilMs까지 늘린다(PEXPIRETIME < keepUntil이면 PEXPIREAT). 다른 키의 수명은 바꾸지 않는다.
-   *    - fence·세대 키·멱등 기록·구매 세션의 홀드 목록(s:session)·ordered·paused·망가진 좌석과 그 계정·구역 키는 건드리지 않는다.
+   *    - fence·세대 키·멱등 기록·구매 세션의 홀드 좌석 목록(holds:{jti}, 풀린 좌석이 남아도 읽는 쪽이 홀드 Hash로 거른다, ADR-0512)·ordered·paused·망가진 좌석과
+   *      그 계정·구역 키는 건드리지 않는다.
    * 6. 결과: { kind: 'OK', nowUs, released, skipped, orphans, corrupt, expired: 푼 좌석의 (색인, 토큰) seats 차례 }.
    *    corrupt = seats 수 − (released + skipped + orphans)(Lua 답에는 없고 어댑터가 센다). 푼 좌석이 0이어도(고아만·건너뜀만·망가짐만) OK다.
    *
@@ -601,20 +605,19 @@ export interface PurchaseSessionInfo {
   journeyId: string;
   /** 우선 구매 입장의 권리 ID(입장 토큰 prio). 일반 입장이면 없다(GAT-135) */
   priorityGrantId?: string;
+  /**
+   * 최대 체류 시각(epoch ms). 운영 어댑터가 채운다. HoldSeats가 홀드 직전에 이 경계를 다시 보고, 홀드 좌석 목록의 수명(+ SESSION_KEY_GRACE_MS)을 정한다(ADR-0512).
+   * 없으면(시험 대역) 경계를 보지 않고 목록 수명은 회차 키의 수명과 같다
+   */
+  maxStayUntilMs?: number;
   /** 예매 세션 TTL 시각(epoch ms). 운영 어댑터가 채운다 */
   sessionExpiresAtMs?: number;
   /** 사용자 1회 연장을 이미 썼는가 */
   sessionExtended?: boolean;
 }
 
-/**
- * 인증 훅이 이미 읽은 구매 세션. `HoldSeats`가 같은 요청에서 세션을 다시 읽지 않게 넘긴다(BAT-028, HOT-463).
- * maxStayUntilMs는 운영 어댑터가 채우고, HoldSeats가 홀드 직전에 같은 경계를 다시 본다.
- */
-export interface ResolvedPurchaseSessionInfo extends PurchaseSessionInfo {
-  /** 인증 훅이 확인한 최대 체류 시각(epoch ms). 없으면 이 검사를 하지 않는다(시험 대역) */
-  maxStayUntilMs?: number;
-}
+/** 인증 훅이 이미 읽은 구매 세션. `HoldSeats`가 같은 요청에서 세션을 다시 읽지 않게 넘긴다(BAT-028, HOT-463) */
+export type ResolvedPurchaseSessionInfo = PurchaseSessionInfo;
 
 /** 인증 훅이 요청에 붙이는 구매 세션 정보의 열쇠(받는 층이 읽는다) */
 export const PURCHASE_SESSION_INFO = Symbol('purchase.PurchaseSessionInfo');
@@ -672,16 +675,6 @@ export interface PurchaseSessionStore {
   markStarted(jti: string): Promise<boolean>;
 
   /**
-   * 새로 잡은 홀드를 구매 세션 상태에 기록한다(작은 Lua 한 번, BUILD_ORDER PRF-137): `h:{holdId}` 칸 = 좌석 ID들을 쉼표로 이은 글을 더하고, 첫 홀드 표시 `fh`를 처음 한 번만 쓴다.
-   * 세션이 없으면 아무것도 만들지 않는다. idleUntilMs가 있으면 세션의 유휴 시한을 그 시각 이상으로 늘려, 홀드가 남아 있는 동안 유휴 정리가 먼저 세션을 끝내지 않게 한다.
-   * @returns 세션이 있으면 이번이 이 세션의 첫 홀드인지(참·거짓), 세션이 없으면 null
-   * @param o 호출 마감(SeatCallOptions). Redis 구현만 쓴다(넘기면 HotRedis의 deadlineMs, 없으면 플랫폼 기본)
-   * @throws RangeError jti·holdId가 키 조각 모양이 아니거나 seatIds가 비었거나 좌석 ID 모양이 아니거나 idleUntilMs가 양의 안전한 정수가 아님(아무것도 부르지 않는다)
-   * @throws SeatStoreUnavailable 좌석 Redis 일시 장애·메모리 부족(마감 초과 포함)
-   */
-  recordHold(jti: string, holdId: string, seatIds: readonly string[], o?: SeatCallOptions, idleUntilMs?: number): Promise<boolean | null>;
-
-  /**
    * 세션 TTL을 3분 늘린다(한 원자 연산): kind 'user'는 사용자 1회 연장(sx 칸), 'checkout'은 결제 화면 진입 1회(sg 칸).
    * 세션이 없거나 최대 체류·세션 TTL을 지났으면 GONE. 이미 같은 까닭을 썼으면 ALREADY(현재 시각 그대로). 늘릴 때 sel 칸을 min(최대 체류, sel+3분)으로 쓰고 idle 칸도 그 시각 이상으로 맞춘다.
    * @throws RangeError jti가 키 조각 모양이 아니거나 kind가 user·checkout이 아님
@@ -699,7 +692,8 @@ export interface PurchaseSessionStore {
   claimSeatBehavior(jti: string, o?: SeatCallOptions): Promise<boolean | null>;
 
   /**
-   * 구매 세션을 끝낸다(BUILD_ORDER PRF-138, 한 원자 연산): 세션 상태 s:session:{jti}를 지우고(재사용 차단 표지는 남긴다) 그 세션의 회차 ID·여정 ID를 돌려준다.
+   * 구매 세션을 끝낸다(BUILD_ORDER PRF-138, 한 원자 연산): 세션 상태 s:session:{jti}를 지우고(재사용 차단 표지는 남긴다) 그 세션의 회차 ID·여정 ID·계정을 돌려준다.
+   * 그 세션의 홀드 좌석 목록은 회차 슬롯에 있어 부르는 쪽이 이어서 닫는다(HoldLifecycle.closeSession, ADR-0512).
    * 세션이 없으면 아무것도 만들지 않고 null이다(두 번 불러도 한 번만 끝난다). Active·Paying 모두 끝낸다. 끝낸 뒤 일련번호 올리기는 거짓이다.
    * @throws RangeError jti가 키 조각 모양이 아님
    * @throws SeatStoreUnavailable 좌석 Redis 일시 장애·메모리 부족
@@ -737,16 +731,6 @@ export interface PurchaseSessionStore {
   setPaying(jti: string, paying: boolean, o?: SeatCallOptions): Promise<boolean>;
 }
 
-/** 구매 세션의 홀드 목록을 읽고 지운다(BUILD_ORDER HOT-070). 운영은 RedisPurchaseSessionStore, 시험 대역은 MemoryPurchaseSessionStore */
-export interface SessionHoldLists {
-  /** h:{holdId} 칸(좌석 ID 쉼표 글). 세션이나 칸이 없으면 null */
-  heldSeats(jti: string, holdId: string, o?: SeatCallOptions): Promise<string | null>;
-  /** 그 세션의 h: 칸 전부 */
-  sessionHolds(jti: string, o?: SeatCallOptions): Promise<SessionHoldEntry[]>;
-  /** h:{holdId} 칸을 지운다(해제 뒤). 세션이 없어도 던지지 않는다 */
-  forgetHold(jti: string, holdId: string, o?: SeatCallOptions): Promise<void>;
-}
-
 export const SESSION_ENDED_LOG = Symbol('purchase.SessionEndedLog');
 /** SESSION_ENDED Stream 항목을 더하고 정리 색인에서 그 세션을 뺀다(docs/data.md §3 s:{event:E}:stream·sessions). 세션 키와 슬롯이 달라 끝내는 연산과 따로 부른다 */
 export interface SessionEndedLog {
@@ -768,10 +752,6 @@ export interface SessionIndex {
   /** 멤버를 뺀다(ZREM). 없으면 아무 일도 없다. eventId·jti가 KEY_PART가 아니면 RangeError */
   drop(eventId: string, jti: string, o?: SeatCallOptions): Promise<void>;
 }
-
-export const SESSION_HOLDS = Symbol('purchase.SessionHolds');
-/** 새로 잡은 홀드를 구매 세션 상태에 기록하는 포트(PurchaseSessionStore.recordHold의 부분. HoldSeats가 쓴다) */
-export type SessionHolds = Pick<PurchaseSessionStore, 'recordHold'>;
 
 export const SESSION_STARTED_LOG = Symbol('purchase.SessionStartedLog');
 /** SESSION_STARTED Stream 항목을 더한다(docs/data.md §3 s:{event:E}:stream). 세션 키와 슬롯이 달라 열기와 따로 부른다 */
@@ -811,7 +791,7 @@ export interface HoldAttemptRecord {
   autoResult?: HoldAttemptAutoResult;
   /** HELD일 때만: 홀드 Lua가 돌려준 잡은 시각(epoch ms) */
   heldAtMs?: number;
-  /** HELD일 때만, 구매 세션 상태에 홀드를 기록한 결과가 있을 때만: 이번 홀드가 이 구매 세션의 첫 홀드인가(PurchaseSessionStore.recordHold의 결과) */
+  /** HELD일 때만: 이번 홀드가 이 구매 세션의 첫 홀드인가(홀드 Lua가 목록의 첫 홀드 표시로 정한 HoldResult·AutoHoldResult의 firstInSession) */
   firstHeldInSession?: boolean;
   /** 결과를 낸 시각(주입 Clock, epoch ms) */
   occurredAtMs: number;
@@ -856,7 +836,7 @@ export interface HoldAttempts {
 
 export const HOLD_FUNNEL = Symbol('purchase.HoldFunnel');
 /**
- * 퍼널 단계 first_hold 셈(docs/observability.md §5 '처리량 급감 신호', OPS-140). 구매 세션의 첫 HELD가 구매 세션 상태에 표시된 뒤 한 번 센다.
+ * 퍼널 단계 first_hold 셈(docs/observability.md §5 '처리량 급감 신호', OPS-140). 홀드 Lua가 구매 세션의 첫 홀드라고 답한 때 한 번 센다.
  * 운영은 @peaket/platform FunnelStageSignals다. 동기이고 던지지 않는다
  */
 export interface HoldFunnel {
@@ -992,7 +972,7 @@ export interface OrderHoldQuery {
 
 /** 주문 생성의 홀드 확인 결과(booking OrderHoldCheck와 같은 모양) */
 export type OrderHoldCheck =
-  /** heldAtMs: 홀드 Hash heldAt(좌석마다 같다). seats: 구매 세션의 h:{holdId}에 적힌 좌석 차례, 등급·구역은 좌석맵 판(SeatMap.resolve)에서. limit: 홀드 Hash lim(BAT-051) */
+  /** heldAtMs: 홀드 Hash heldAt(좌석마다 같다). seats: 구매 세션의 홀드 좌석 목록 h:{holdId}에 적힌 좌석 차례, 등급·구역은 좌석맵 판(SeatMap.resolve)에서. limit: 홀드 Hash lim(BAT-051) */
   | { status: 'OK'; heldAtMs: number; seats: { seatId: string; tierId: string; sectionId: string }[]; limit?: number; kind?: 'FAN' | 'PRIORITY'; priorityGrantId?: string }
   /** 목록에 없음·남의 것·다른 회차·끝난 것·좌석맵 판에 없는 좌석을 가리지 않는다 */
   | { status: 'NOT_FOUND' }
@@ -1003,7 +983,7 @@ export const ORDER_HOLDS = Symbol('purchase.OrderHolds');
 /**
  * 주문 생성의 홀드 확인(docs/features/payment.md §2 '주문 생성의 첫 구현' 홀드 확인, Lua 계약은 adapters/order-hold-lua.ts, BUILD_ORDER PRF-161).
  * 운영 구현은 RedisOrderHolds, 시험 대역은 MemoryOrderHolds다(같은 사례에서 같은 결과). booking의 OrderHolds 포트를 구조로 맞춘다.
- * 차례: ① 구매 세션 상태 s:session:{sid}의 h:{holdId} 칸(좌석 ID 쉼표 목록, jti 슬롯 HGET 한 번)이 없으면 NOT_FOUND
+ * 차례: ① 구매 세션의 홀드 좌석 목록 s:{event:E}:holds:{sid}의 h:{holdId} 칸(좌석 ID 쉼표 글, 회차 슬롯 HGET 한 번, ADR-0512)이 없으면 NOT_FOUND
  * ② 좌석맵 판으로 좌석 ID → 색인·등급·구역(판이 없으면 STORE_UNAVAILABLE, 판에 없는 좌석이 있으면 NOT_FOUND)
  * ③ 회차 슬롯의 읽기 전용 Lua 한 번(ORDER_HOLD_LUA): 세대 키 없음 → STORE_UNAVAILABLE, 좌석마다 홀드 Hash의 holdId·owner·psid가 같고 kind가 FAN이며 exp > Redis TIME이면 OK(heldAt), 아니면 NOT_FOUND.
  * 아무것도 쓰지 않는다. 던지지 않는다(좌석 Redis 장애는 STORE_UNAVAILABLE, 그 밖의 버그(모르는 결과 값·망가진 칸)는 Error)
@@ -1163,7 +1143,8 @@ export interface SeatRebuildTarget {
   /** 좌석들을 쓴다(REBUILD_BATCH 이하). 세대 키가 이미 있으면 READY, rebuild 키 ≠ gen이면 STALE(둘 다 아무것도 쓰지 않는다) */
   writeSeats(eventId: string, seats: readonly RebuildSeat[], keepUntilMs: number, gen: number): Promise<RebuildStep>;
   /**
-   * 회차 목록에 회차를 먼저 넣고(결과와 관계없이), 계정마다 보유 수를 쓰고, 펜싱 카운터를 max(fence, maxToken)로 되살린 뒤 세대 키(epoch = TIME 초, node, gen)를 마지막에 쓴다.
+   * 회차 목록에 회차를 먼저 넣고(결과와 관계없이), 계정마다 보유 수를 쓰고, 되살린 홀드마다 그 구매 세션의 홀드 좌석 목록에 h:{holdId}·fh를 쓰고(다른 칸은 그대로 둔다, ADR-0512),
+   * 펜싱 카운터를 max(fence, maxToken)로 되살린 뒤 세대 키(epoch = TIME 초, node, gen)를 마지막에 쓴다.
    * node는 그 회차 슬롯 주 노드의 표지(판매 열기와 같은 모양, 단일 노드는 'standalone')이고 저장소가 구한다(BUILD_ORDER PRF-168).
    * 세대 키가 이미 있으면 READY, rebuild 키 ≠ gen이면 STALE
    */

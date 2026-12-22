@@ -60,19 +60,24 @@ export interface AutoHoldInput {
   limit: number;
   /** 회차 키의 만료 시각(판매 종료 + 1일) */
   keepUntilMs: number;
+  /** 구매 세션의 홀드 좌석 목록 키의 만료 시각(HoldInput.sessionKeepUntilMs와 같다, ADR-0512) */
+  sessionKeepUntilMs: number;
 }
 
 /**
- * SeatStore.holdAuto의 결과. 검사 차례는 HoldResult와 같고, 4·5(경합·방금 놓은 좌석)는 후보마다 본다.
+ * SeatStore.holdAuto의 결과. 세대 키·멱등·정지는 HoldResult와 같은 차례이고, 그다음 한도 → 후보마다 경합·방금 놓은 좌석 → 끝난 세션이다.
+ * - SESSION_ENDED: 고른 묶음이 있는데 구매 세션이 끝났다(HoldResult와 같다). 한도와 빈자리를 먼저 보므로 끝난 세션이 QUOTA_EXCEEDED·NEXT를 받을 수도 있다. 어느 답이든 잡지 않는다.
  * - NEXT: 이번 페이지의 후보가 모두 찼다. nextCursor는 다음 페이지의 첫 후보 묶음 차례다(목록 끝을 넘으면 0으로 돌려준다).
  * - OK·IDEM_REPLAY: seatIndexes는 잡은 좌석 색인(연석이면 좌석 차례, 분리면 고른 차례), assignResult는 배정 결과 유형이다.
+ *   OK의 firstInSession은 HoldResult와 같다(직접 선택과 함께 센다).
  */
 export type AutoHoldResult =
-  | ({ kind: 'OK' } & HeldHold & { seatIndexes: number[]; assignResult: AutoAssignResult; nextCursor: number })
+  | ({ kind: 'OK'; firstInSession: boolean } & HeldHold & { seatIndexes: number[]; assignResult: AutoAssignResult; nextCursor: number })
   | ({ kind: 'IDEM_REPLAY' } & HeldHold & { seatIndexes: number[]; assignResult: AutoAssignResult })
   | { kind: 'NOT_READY' }
   | { kind: 'IDEM_REUSED' }
   | { kind: 'PAUSED' }
+  | { kind: 'SESSION_ENDED' }
   | { kind: 'QUOTA_EXCEEDED' }
   | { kind: 'NEXT'; nextCursor: number };
 

@@ -3,6 +3,7 @@
 // 대기열 Lua는 docs/architecture.md §8.6 4의 7·ADR-0259 결정 8).
 // 통합 시험과 같은 Valkey 이미지를 하나 띄우고, SLOWLOG가 명령마다 적은 마이크로초로 p50·p99를 구한다. 네트워크와 대기 시간은 이 값에 들어가지 않는다.
 // Lua 원문은 seat-lua.mjs처럼 TS 모듈을 그대로 가져온다(git show로 그 커밋의 글을 임시 폴더에 내려 읽는다. 판 이름이 worktree면 작업 트리의 파일을 읽는다).
+// KEYS·ARGV는 판마다 다를 수 있어 그 판의 원문을 보고 맞춘다(shapeOf). 옛 판이 1a85da7a가 아니어도(예: --base develop) 돈다.
 // 원문을 고치지 않고, 느려진 판만 첫 줄(shebang이 없으면 맨 앞)에 빈 반복을 끼운다.
 //
 // 쓰는 법(저장소 뿌리에서, 측정 중에는 시험·빌드를 돌리지 않는다):
@@ -66,7 +67,7 @@ const DITHER = rng(SEED);
 // ── Lua 원문 ─────────────────────────────────────────────────────────────────────────────────────────────────────
 // 모듈 이름은 묶음 사이에 겹치지 않는다(시나리오는 파일 이름으로 고른다)
 const SOURCES = [
-  ...['hold-lua.ts', 'expire-lua.ts', 'pin-lua.ts', 'purchase-session-lua.ts', 'sale-count-lua.ts', 'order-hold-lua.ts', 'rebuild-lua.ts', 'hold-lifecycle-lua.ts'].map((file) => ({ suite: 'seat', dir: `${INVENTORY}/adapters`, file })),
+  ...['hold-lua.ts', 'auto-hold-lua.ts', 'expire-lua.ts', 'pin-lua.ts', 'purchase-session-lua.ts', 'sale-count-lua.ts', 'order-hold-lua.ts', 'rebuild-lua.ts', 'hold-lifecycle-lua.ts'].map((file) => ({ suite: 'seat', dir: `${INVENTORY}/adapters`, file })),
   // 추가 검증 통과 Lua(queue-svc modules/verification, BAT-200)가 생기면 여기에 그 파일을 더하고 아래 대기열 시나리오처럼 add한다
   { suite: 'queue', dir: QUEUE_ADMISSION, file: 'admission-lua.ts' },
 ];
@@ -98,19 +99,35 @@ async function loadLua(rev) {
   return out;
 }
 
+/** 그 판의 좌석 Lua가 받는 KEYS·ARGV의 갈래. 커밋 이름이 아니라 원문을 보고 정한다 */
+function shapeOf(lua) {
+  const reads = (file, script, text) => lua[file]?.[script]?.includes(text) === true;
+  return {
+    /** 주문 뒤·정지 집합 ordered·paused를 받는다(HOT-070) */
+    ordered: 'hold-lifecycle-lua.ts' in lua,
+    /** 우선 구매 보류 인덱스 prio를 받는다: 묶기와, 판매 상태 셈·홀드 쪽 읽기가 따로 바뀌었다(GAT-135) */
+    pinPrio: reads('pin-lua.ts', 'PIN_LUA', '#KEYS - 11'),
+    countPrio: reads('sale-count-lua.ts', 'SALE_COUNT_LUA', 'KEYS[5]'),
+    /** 구매 세션의 홀드 좌석 목록이 회차 슬롯에 있어 좌석 Lua가 함께 읽고 쓴다(ADR-0512). 앞 판은 세션 상태의 h:·fh 칸이고 좌석 Lua는 목록을 몰랐다 */
+    heldList: typeof lua['hold-lifecycle-lua.ts']?.CLOSE_SESSION_HOLDS_LUA === 'string',
+  };
+}
+
 // ── 키와 기본 상태(5만 석 회차, docs/data.md §3의 키 이름) ──────────────────────────────────────────────────────────────
 const E = 'perf-event-1';
 const P = `s:{event:${E}}`;
 const K = {
   bitmap: `${P}:bitmap`, expiry: `${P}:expiry`, stream: `${P}:stream`, epoch: `${P}:epoch`, secver: `${P}:secver`, fence: `${P}:fence`,
-  ordered: `${P}:ordered`, paused: `${P}:paused`, rebuild: `${P}:rebuild`, section: `${P}:sec:`,
-  hold: (i) => `${P}:hold:${i}`, quota: (a) => `${P}:quota:${a}`, rel: (a) => `${P}:rel:${a}`, failed: (h) => `${P}:failed:${h}`,
+  ordered: `${P}:ordered`, paused: `${P}:paused`, prio: `${P}:prio`, rebuild: `${P}:rebuild`, ctl: `${P}:ctl`, autoCur: `${P}:auto_cur`, section: `${P}:sec:`,
+  hold: (i) => `${P}:hold:${i}`, holds: (psid) => `${P}:holds:${psid}`, idem: (a) => `${P}:idem:${a}:99999999-0000-4000-8000-000000000001`, quota: (a) => `${P}:quota:${a}`, rel: (a) => `${P}:rel:${a}`, failed: (h) => `${P}:failed:${h}`,
   session: (j) => `s:session:{${j}}`,
 };
 const HOLD = '11111111-1111-4111-8111-111111111111';
 const OWNER = '22222222-2222-4222-8222-222222222222';
 const PSID = '33333333-3333-4333-8333-333333333333';
 const FENCE = '1700000000000001';
+/** 홀드 요청 지문(hex 64) */
+const FINGERPRINT = 'ab'.repeat(32);
 const BITMAP = Buffer.alloc(6250, 0xaa); // 5만 석, 절반이 잡힌 비트맵
 const seats = (n, perSection = 20) => Array.from({ length: n }, (_, i) => ({
   index: 1000 + i, sectionIndex: Math.floor(i / perSection), seatOffset: i % perSection, seatId: `seat-${1000 + i}`,
@@ -120,7 +137,13 @@ const seatArgs = (S) => S.flatMap((s) => [String(s.index), String(s.sectionIndex
 const holdKeys = (S) => S.map((s) => K.hold(s.index));
 const members = (S) => S.map((s) => String(s.index));
 const pairs = (S, score) => S.flatMap((s) => [String(score), String(s.index)]);
-const setBits = (S) => ['BITFIELD', K.bitmap, ...S.flatMap((s) => ['SET', 'u1', String(s.index), '1'])];
+const putBits = (S, bit) => ['BITFIELD', K.bitmap, ...S.flatMap((s) => ['SET', 'u1', String(s.index), bit])];
+const setBits = (S) => putBits(S, '1');
+const clearBits = (S) => putBits(S, '0');
+/** 홀드 좌석 목록의 h:{holdId} 칸 글이자 앱이 읽어 넘기는 글 */
+const listText = (S) => S.map((s) => s.seatId).join(',');
+/** 이 홀드가 적힌 목록. 앞 판은 이 키를 보지 않으므로 어느 판에서든 함께 만들어 둔다 */
+const heldList = (S) => ['HSET', K.holds(PSID), `h:${HOLD}`, listText(S), 'fh', '1'];
 /** 홀드 Lua가 쓰는 칸 그대로(hold-lua.ts). exp·extra만 시나리오마다 다르다 */
 const hset = (s, exp, owner = OWNER, extra = []) => ['HSET', K.hold(s.index), 'holdId', HOLD, 'owner', owner, 'psid', PSID, 'fence', FENCE, 'heldAt', String(exp - 420000), 'exp', String(exp), 'kind', 'FAN', 'ext', '0', ...extra];
 /** 다른 사람의 홀드가 있는 보통 상태: 만료 인덱스 5,000개, 주문 뒤 집합 2,000개, Stream 1,000건, 구역 20개 */
@@ -140,6 +163,8 @@ function baseState(ctx) {
 }
 
 // ── 시나리오: 부를 때마다 상태를 만들고(each), 대상 스크립트만 잰다 ───────────────────────────────────────────────────
+// each·call의 둘째 인자 v는 부를 판이다: v.side는 옛 판(old)·새 판(new), v.shape는 그 판의 KEYS·ARGV 갈래(shapeOf).
+// old: true는 옛 판과 늘 견준다, false는 절대값만, 'auto'는 옛 판에 그 스크립트가 있을 때만 견준다
 const scenarios = [];
 const add = (s) => scenarios.push({ big: false, suite: 'seat', ...s });
 
@@ -160,11 +185,11 @@ function expireScenario(name, n, m) {
         ...owners.flatMap((a) => [['SET', K.quota(a), String(each)], ['DEL', K.rel(a)]]),
       ];
     },
-    call: (ctx, side) => {
+    call: (ctx, v) => {
       const keys = [K.bitmap, K.expiry, K.stream, K.epoch, K.secver, ...holdKeys(S), ...owners.map(K.quota), ...owners.map(K.rel)];
       const fields = S.flatMap((s, i) => [String(s.index), HOLD, FENCE, String(Math.floor(i / each) + 1), String(s.sectionIndex), String(s.seatOffset), s.seatId, s.tierId, s.sectionId]);
       const head = ['30000', K.section, String(ctx.keep), String(m)];
-      return side === 'old' ? { keys, args: [...head, ...owners, ...fields] } : { keys: [...keys, K.ordered], args: [...head, '', ...owners, ...fields] };
+      return v.shape.ordered ? { keys: [...keys, K.ordered], args: [...head, '', ...owners, ...fields] } : { keys, args: [...head, ...owners, ...fields] };
     },
   });
 }
@@ -173,26 +198,67 @@ expireScenario('expire-100', 100, 25);
 
 {
   const S = seats(4);
-  const holdState = (ctx) => {
-    const exp = ctx.now() + 300000;
-    return [['DEL', ...holdKeys(S)], ...S.map((s) => hset(s, exp)), setBits(S), ['ZADD', K.expiry, ...pairs(S, exp)]];
+  // 새 홀드가 만드는 것을 모두 지운다(구매 세션의 첫 홀드)
+  const noHold = [['DEL', ...holdKeys(S), K.quota(OWNER), K.rel(OWNER), K.idem(OWNER), K.holds(PSID), K.autoCur], clearBits(S), ['ZREM', K.expiry, ...members(S)]];
+  const holdCall = (ctx, v) => {
+    const keys = [K.bitmap, K.expiry, K.quota(OWNER), K.stream, K.idem(OWNER), K.epoch, K.ctl, K.rel(OWNER), K.secver, K.fence];
+    const args = [OWNER, PSID, HOLD, FINGERPRINT, '4', '420000', String(ctx.keep), K.section];
+    return v.shape.heldList
+      ? { keys: [...keys, K.holds(PSID), ...holdKeys(S)], args: [...args, String(ctx.keep), ...seatArgs(S)] }
+      : { keys: [...keys, ...holdKeys(S)], args: [...args, ...seatArgs(S)] };
   };
+  // 목록이 세션 상태에 있던 판은 이 뒤에 목록을 적는 Lua(다른 슬롯)를 한 번 더 불렀다. 그 시간은 여기에 들지 않는다
+  add({
+    name: 'hold-4', title: '홀드 Lua 4석(성공)', seats: 4, module: 'hold-lua.ts', script: 'HOLD_LUA', old: true,
+    expect: (r) => r[0] === 'OK',
+    each: () => noHold,
+    call: holdCall,
+  });
+  // 온세일의 대부분인 길이다. 목록 검사는 경합을 지난 뒤라 여기서는 새 판이 느려지지 않아야 한다(ADR-0512)
+  add({
+    name: 'hold-conflict-4', title: '홀드 Lua 4석(마지막 좌석이 이미 잡힘, 경합 409)', seats: 4, module: 'hold-lua.ts', script: 'HOLD_LUA', old: true,
+    expect: (r) => r[0] === 'CONFLICT',
+    setup: () => [...noHold, setBits(S.slice(3))],
+    call: holdCall,
+  });
+  // 한 쪽(후보 묶음 32개)을 넘기고 첫 묶음을 잡는다
+  const page = seats(32 * 4);
+  const groups = Array.from({ length: 32 }, (_, g) => page.slice(4 * g, 4 * g + 4));
+  add({
+    name: 'auto-hold-4', title: '자동 배정 Lua 4석(후보 묶음 32개, 첫 묶음)', seats: 4, module: 'auto-hold-lua.ts', script: 'AUTO_HOLD_LUA', old: 'auto',
+    expect: (r) => r[0] === 'OK',
+    setup: () => [clearBits(page)],
+    each: () => noHold,
+    call: (ctx, v) => {
+      const keys = [K.bitmap, K.expiry, K.quota(OWNER), K.stream, K.idem(OWNER), K.epoch, K.ctl, K.rel(OWNER), K.secver, K.fence, K.autoCur];
+      const args = [OWNER, PSID, HOLD, FINGERPRINT, '4', '420000', String(ctx.keep), K.section, 'cond', '0', String(groups.length), '4'];
+      const candidates = groups.flatMap((g) => ['FIRST', '0', String(g.length), ...seatArgs(g)]);
+      return v.shape.heldList
+        ? { keys: [...keys, K.holds(PSID), ...holdKeys(page)], args: [...args, String(ctx.keep), ...candidates] }
+        : { keys: [...keys, ...holdKeys(page)], args: [...args, ...candidates] };
+    },
+  });
+  const holdStateOf = (H) => (ctx) => {
+    const exp = ctx.now() + 300000;
+    return [['DEL', ...holdKeys(S)], ...H.map((s) => hset(s, exp)), setBits(H), ['ZADD', K.expiry, ...pairs(H, exp)], heldList(H)];
+  };
+  const holdState = holdStateOf(S);
   add({
     name: 'pin-4', title: '묶기 Lua 4석(내 홀드)', seats: 4, module: 'pin-lua.ts', script: 'PIN_LUA', old: true,
     expect: (r) => r[0] === 'OK' && Number(r[2]) === 0,
     each: (ctx) => [...holdState(ctx), ['ZADD', K.ordered, ...pairs(S, ctx.now() - 30000)]],
-    call: (ctx, side) => {
-      const keys = [K.bitmap, K.expiry, K.quota(OWNER), K.stream, K.epoch, K.secver, K.fence, ...holdKeys(S), K.failed(HOLD)];
-      return { keys: side === 'old' ? keys : [...keys, K.ordered, K.paused], args: [OWNER, PSID, HOLD, '4', '1', '420000', String(ctx.keep), K.section, ...seatArgs(S)] };
+    call: (ctx, v) => {
+      const keys = [K.bitmap, K.expiry, K.quota(OWNER), K.stream, K.epoch, K.secver, K.fence, ...holdKeys(S), K.failed(HOLD), ...(v.shape.ordered ? [K.ordered, K.paused] : []), ...(v.shape.pinPrio ? [K.prio] : [])];
+      return { keys, args: [OWNER, PSID, HOLD, '4', '1', '420000', String(ctx.keep), K.section, ...seatArgs(S)] };
     },
   });
   add({
     name: 'release-failed-4', title: '실패 해제 Lua 4석', seats: 4, module: 'pin-lua.ts', script: 'RELEASE_FAILED_LUA', old: true,
     expect: (r) => r[0] === 'OK' && Number(r[1]) === 4,
     each: (ctx) => [...holdState(ctx), ['ZADD', K.ordered, ...pairs(S, ctx.now() - 30000)], ['SET', K.quota(OWNER), '4']],
-    call: (ctx, side) => {
+    call: (ctx, v) => {
       const keys = [K.bitmap, K.expiry, K.quota(OWNER), K.stream, K.epoch, K.secver, ...holdKeys(S), K.failed(HOLD)];
-      return { keys: side === 'old' ? keys : [...keys, K.ordered, K.paused], args: [OWNER, HOLD, String(ctx.keep), K.section, ...seatArgs(S)] };
+      return { keys: v.shape.ordered ? [...keys, K.ordered, K.paused] : keys, args: [OWNER, HOLD, String(ctx.keep), K.section, ...seatArgs(S)] };
     },
   });
   const orderHoldSetup = (ctx) => S.map((s) => hset(s, ctx.keep));
@@ -208,30 +274,47 @@ expireScenario('expire-100', 100, 25);
     setup: orderHoldSetup,
     call: () => ({ keys: holdKeys(S), args: [HOLD] }),
   });
-  // 여기부터 새 Lua(옛 값이 없어 절대값만)
+  // 여기부터 HOT-070의 Lua(1a85da7a에는 없어 그 판과는 견주지 못하고 절대값만 잰다). heldList인 판은 목록 키와 앱이 읽은 목록 글도 받는다
+  const listKey = (v) => (v.shape.heldList ? [K.holds(PSID)] : []);
+  const seenList = (v, H = S) => (v.shape.heldList ? [listText(H)] : []);
   add({
-    name: 'hold-read-4', title: '홀드 다시 읽기 Lua 4석', seats: 4, module: 'hold-lifecycle-lua.ts', script: 'HOLD_READ_LUA', old: false,
+    name: 'hold-read-4', title: '홀드 다시 읽기 Lua 4석', seats: 4, module: 'hold-lifecycle-lua.ts', script: 'HOLD_READ_LUA', old: 'auto',
     expect: (r) => r[0] === 'OK',
-    setup: orderHoldSetup,
-    call: () => ({ keys: [K.epoch, ...holdKeys(S)], args: [HOLD, OWNER, PSID] }),
+    setup: (ctx) => [...orderHoldSetup(ctx), heldList(S)],
+    call: (ctx, v) => ({ keys: [K.epoch, ...listKey(v), ...holdKeys(S)], args: [HOLD, OWNER, PSID, ...seenList(v)] }),
   });
   add({
-    name: 'hold-release-4', title: '홀드 해제 Lua 4석', seats: 4, module: 'hold-lifecycle-lua.ts', script: 'HOLD_RELEASE_LUA', old: false,
+    name: 'hold-release-4', title: '홀드 해제 Lua 4석', seats: 4, module: 'hold-lifecycle-lua.ts', script: 'HOLD_RELEASE_LUA', old: 'auto',
     expect: (r) => r[0] === 'OK' && Number(r[1]) === 4,
     each: (ctx) => [...holdState(ctx), ['SET', K.quota(OWNER), '4'], ['DEL', K.rel(OWNER)]],
-    call: (ctx) => ({
-      keys: [K.bitmap, K.expiry, K.quota(OWNER), K.stream, K.epoch, K.secver, K.rel(OWNER), K.ordered, K.paused, ...holdKeys(S)],
-      args: [OWNER, HOLD, PSID, '30000', String(ctx.keep), K.section, ...seatArgs(S)],
+    call: (ctx, v) => ({
+      keys: [K.bitmap, K.expiry, K.quota(OWNER), K.stream, K.epoch, K.secver, K.rel(OWNER), K.ordered, K.paused, ...listKey(v), ...holdKeys(S)],
+      args: [OWNER, HOLD, PSID, '30000', String(ctx.keep), K.section, ...seenList(v), ...seatArgs(S)],
+    }),
+  });
+  const longer = (name, title, script) => add({
+    name, title, seats: 4, module: 'hold-lifecycle-lua.ts', script, old: 'auto',
+    expect: (r) => r[0] === 'OK',
+    each: holdState,
+    call: (ctx, v) => ({ keys: [K.expiry, K.epoch, ...listKey(v), ...holdKeys(S)], args: [OWNER, HOLD, PSID, '180000', ...seenList(v)] }),
+  });
+  longer('hold-extend-4', '홀드 연장 Lua 4석', 'HOLD_EXTEND_LUA');
+  longer('hold-grace-4', '결제 화면 진입 3분 Lua 4석', 'HOLD_GRACE_LUA');
+  // 좌석을 하나 더 누른 때: 3석 홀드에 1석을 더한다
+  const kept = S.slice(0, 3);
+  const added = S.slice(3);
+  const keptState = holdStateOf(kept);
+  add({
+    name: 'hold-amend-4', title: '홀드 좌석 바꾸기 Lua(3석에 1석 더하기)', seats: 4, module: 'hold-lifecycle-lua.ts', script: 'HOLD_AMEND_LUA', old: 'auto',
+    expect: (r) => r[0] === 'OK',
+    each: (ctx) => [...keptState(ctx), clearBits(added), ['ZREM', K.expiry, ...members(added)], ['SET', K.quota(OWNER), '3'], ['DEL', K.rel(OWNER)]],
+    call: (ctx, v) => ({
+      keys: [K.bitmap, K.expiry, K.quota(OWNER), K.stream, K.epoch, K.secver, K.rel(OWNER), K.fence, K.ctl, ...listKey(v), ...holdKeys(S)],
+      args: [OWNER, PSID, HOLD, String(ctx.keep), '30000', K.section, '4', ...seenList(v, kept), ...S.flatMap((s) => [...seatArgs([s]), added.includes(s) ? '1' : '', ''])],
     }),
   });
   add({
-    name: 'hold-extend-4', title: '홀드 연장 Lua 4석', seats: 4, module: 'hold-lifecycle-lua.ts', script: 'HOLD_EXTEND_LUA', old: false,
-    expect: (r) => r[0] === 'OK',
-    each: holdState,
-    call: () => ({ keys: [K.expiry, K.epoch, ...holdKeys(S)], args: [OWNER, HOLD, PSID, '180000'] }),
-  });
-  add({
-    name: 'hold-mark-4', title: '주문 표시 Lua 4석', seats: 4, module: 'hold-lifecycle-lua.ts', script: 'HOLD_MARK_ORDERED_LUA', old: false,
+    name: 'hold-mark-4', title: '주문 표시 Lua 4석', seats: 4, module: 'hold-lifecycle-lua.ts', script: 'HOLD_MARK_ORDERED_LUA', old: 'auto',
     expect: (r) => r[0] === 'OK' && Number(r[1]) === 4,
     each: (ctx) => [...holdState(ctx), ['ZREM', K.ordered, ...members(S)]],
     call: (ctx) => ({ keys: [K.ordered, K.epoch, ...holdKeys(S)], args: [OWNER, HOLD, PSID, String(ctx.keep), String(ctx.keep), ...members(S)] }),
@@ -241,7 +324,7 @@ expireScenario('expire-100', 100, 25);
 function freezeScenario(name, n) {
   const S = seats(n);
   add({
-    name, title: `결제 정지 옮기기 Lua ${n}석`, seats: n, big: n >= 100, module: 'hold-lifecycle-lua.ts', script: 'HOLD_FREEZE_LUA', old: false,
+    name, title: `결제 정지 옮기기 Lua ${n}석`, seats: n, big: n >= 100, module: 'hold-lifecycle-lua.ts', script: 'HOLD_FREEZE_LUA', old: 'auto',
     expect: (r) => r[0] === 'OK' && Number(r[1]) === n,
     each: (ctx) => {
       const now = ctx.now();
@@ -260,7 +343,7 @@ function freezeScenario(name, n) {
 function thawScenario(name, n) {
   const S = seats(n);
   add({
-    name, title: `결제 정지 되돌리기 Lua ${n}석`, seats: n, big: n >= 100, module: 'hold-lifecycle-lua.ts', script: 'HOLD_THAW_LUA', old: false,
+    name, title: `결제 정지 되돌리기 Lua ${n}석`, seats: n, big: n >= 100, module: 'hold-lifecycle-lua.ts', script: 'HOLD_THAW_LUA', old: 'auto',
     expect: (r) => r[0] === 'OK' && Number(r[1]) === n,
     each: (ctx) => {
       const now = ctx.now();
@@ -282,39 +365,47 @@ thawScenario('hold-thaw-4', 4);
 thawScenario('hold-thaw-200', 200);
 
 add({
-  name: 'hold-page', title: '홀드 쪽 읽기 Lua 1,000건', seats: 1000, module: 'sale-count-lua.ts', script: 'HOLD_PAGE_LUA', old: false,
+  name: 'hold-page', title: '홀드 쪽 읽기 Lua 1,000건', seats: 1000, module: 'sale-count-lua.ts', script: 'HOLD_PAGE_LUA', old: 'auto',
   expect: (r) => Array.isArray(r) && r.length === 1000,
-  call: () => ({ keys: [K.expiry, K.paused], args: ['0', '1000'] }),
+  call: (ctx, v) => ({ keys: [K.expiry, K.paused, ...(v.shape.countPrio ? [K.prio] : [])], args: ['0', '1000'] }),
 });
 add({
   name: 'sale-count', title: '판매 상태 셈 Lua(비트맵 5만 석)', seats: 0, module: 'sale-count-lua.ts', script: 'SALE_COUNT_LUA', old: true,
   expect: (r) => r[0] === 'OK',
-  call: (ctx, side) => ({ keys: side === 'old' ? [K.bitmap, K.expiry, K.epoch] : [K.bitmap, K.expiry, K.epoch, K.paused], args: [] }),
+  call: (ctx, v) => ({ keys: [K.bitmap, K.expiry, K.epoch, ...(v.shape.ordered ? [K.paused] : []), ...(v.shape.countPrio ? [K.prio] : [])], args: [] }),
 });
 {
   const jti = '55555555-5555-4555-8555-555555555555';
   const sessionKey = K.session(jti);
-  const fields = (idle, max, holds) => {
-    const out = ['acct', OWNER, 'login', '66666666-6666-4666-8666-666666666666', 'event', E, 'jny', '77777777-7777-4777-8777-777777777777', 'cpk', 'B'.repeat(88), 'seq', '3', 'idle', String(idle), 'started', String(max - 1200000), 'max', String(max), 'fh', '1', 'sev', '1'];
-    for (let h = 0; h < holds; h++) out.push(`h:88888888-0000-4000-8000-${String(h).padStart(12, '0')}`, 'seat-1000,seat-1001,seat-1002,seat-1003');
-    return out;
-  };
-  const end = (name, holds) => add({
-    name, title: `세션 끝내기 Lua(홀드 ${holds}개)`, seats: 0, module: 'purchase-session-lua.ts', script: 'END_SESSION_LUA', old: true,
-    expect: (r) => r[0] === 'ENDED',
-    each: (ctx) => [['DEL', sessionKey], ['HSET', sessionKey, ...fields(ctx.now() + 300000, ctx.keep, holds)]],
-    call: () => ({ keys: [sessionKey], args: [] }),
-  });
-  end('end-session-1hold', 1);
-  end('end-session-5holds', 5);
-  const sweep = (name, title, idleOffset, want) => add({
+  /** 홀드 목록 칸(h:{holdId}·fh) */
+  const listFields = (holds) => ['fh', '1', ...Array.from({ length: holds }, (_, h) => [`h:88888888-0000-4000-8000-${String(h).padStart(12, '0')}`, 'seat-1000,seat-1001,seat-1002,seat-1003']).flat()];
+  /** 세션 상태. 목록 칸은 목록이 여기 있던 판에만 둔다. sel(세션 TTL)을 모르는 판은 그 칸을 읽지 않는다 */
+  const session = (v, until, max, holds) => ['HSET', sessionKey, 'acct', OWNER, 'login', '66666666-6666-4666-8666-666666666666', 'event', E, 'jny', '77777777-7777-4777-8777-777777777777', 'cpk', 'B'.repeat(88), 'seq', '3',
+    'idle', String(until), 'started', String(max - 1200000), 'max', String(max), 'sel', String(until), 'sev', '1', ...(v.shape.heldList ? [] : listFields(holds))];
+  // 목록이 회차 슬롯에 있는 판은 세션을 끝낸 뒤 목록을 따로 닫는다(close-session). 두 값을 더한 것이 옛 판의 끝내기와 같은 일이다
+  for (const holds of [1, 5]) {
+    add({
+      name: `end-session-${holds}hold${holds > 1 ? 's' : ''}`, title: `세션 끝내기 Lua(홀드 ${holds}개)`, seats: 0, module: 'purchase-session-lua.ts', script: 'END_SESSION_LUA', old: true,
+      expect: (r) => r[0] === 'ENDED',
+      each: (ctx, v) => [['DEL', sessionKey], session(v, ctx.now() + 300000, ctx.keep, holds)],
+      call: () => ({ keys: [sessionKey], args: [] }),
+    });
+    add({
+      name: `close-session-${holds}hold${holds > 1 ? 's' : ''}`, title: `홀드 좌석 목록 닫기 Lua(홀드 ${holds}개)`, seats: 0, module: 'hold-lifecycle-lua.ts', script: 'CLOSE_SESSION_HOLDS_LUA', old: 'auto',
+      expect: (r) => r.length === 2 * holds,
+      each: (ctx) => [['DEL', K.holds(jti)], ['HSET', K.holds(jti), ...listFields(holds)], ['PEXPIREAT', K.holds(jti), String(ctx.keep)]],
+      call: () => ({ keys: [K.holds(jti)], args: ['60000'] }),
+    });
+  }
+  const sweep = (name, title, maxOffset, want) => add({
     name, title, seats: 0, module: 'purchase-session-lua.ts', script: 'SWEEP_SESSION_LUA', old: true,
     expect: (r) => r[0] === want[0] && (want[1] === undefined || r[1] === want[1]),
-    each: (ctx) => [['DEL', sessionKey], ['HSET', sessionKey, ...fields(ctx.now() + idleOffset, ctx.keep, 1)]],
+    each: (ctx, v) => [['DEL', sessionKey], session(v, ctx.now() + 300000, ctx.now() + maxOffset, 1)],
     call: () => ({ keys: [sessionKey], args: ['300000'] }),
   });
-  sweep('sweep-live', '세션 정리 점검 Lua(살아 있음)', 300000, ['LIVE']);
-  sweep('sweep-idle', '세션 정리 점검 Lua(유휴 종료)', -1000, ['ENDED', 'IDLE']);
+  sweep('sweep-live', '세션 정리 점검 Lua(살아 있음)', 900000, ['LIVE']);
+  // 유휴 종료는 세션 TTL이 생긴 판(ADR-0491)에서 먼저 오지 않으므로, 어느 판에나 있는 최대 체류 종료로 잰다
+  sweep('sweep-ended', '세션 정리 점검 Lua(최대 체류 종료)', -1000, ['ENDED', 'MAX_STAY']);
 }
 add({
   name: 'begin-rebuild', title: '다시 만들기 시작 Lua', seats: 0, module: 'rebuild-lua.ts', script: 'BEGIN_REBUILD_LUA', old: true,
@@ -323,11 +414,22 @@ add({
     const z = (count, from) => Array.from({ length: count }, (_, i) => [String(ctx.keep), String(from + i)]).flat();
     return [['DEL', K.epoch, K.rebuild], ['SET', K.bitmap, BITMAP], ['ZADD', K.expiry, ...z(300, 40000)], ['ZADD', K.ordered, ...z(100, 41000)], ['ZADD', K.paused, ...z(20, 42000)]];
   },
-  call: (ctx, side) => {
+  call: (ctx, v) => {
     const keys = [K.bitmap, K.expiry, K.epoch, K.rebuild];
-    return { keys: side === 'old' ? keys : [...keys, K.ordered, K.paused], args: ['2', String(ctx.keep)] };
+    return { keys: v.shape.ordered ? [...keys, K.ordered, K.paused] : keys, args: ['2', String(ctx.keep)] };
   },
 });
+{
+  // 한 세션에 홀드 둘씩, 한 번에 부르는 상한 200개
+  const items = Array.from({ length: 200 }, (_, i) => ({ key: K.holds(`99999999-0000-4000-8000-${String(i >> 1).padStart(12, '0')}`), holdId: `88888888-0000-4000-8000-${String(i).padStart(12, '0')}` }));
+  add({
+    name: 'rebuild-lists-200', title: '다시 만들기 홀드 좌석 목록 Lua(홀드 200개)', seats: 200, big: true, module: 'rebuild-lua.ts', script: 'REBUILD_SESSION_HOLDS_LUA', old: 'auto',
+    expect: (r) => r[0] === 'OK' && Number(r[1]) === items.length,
+    setup: () => [['DEL', K.epoch], ['SET', K.rebuild, '2']],
+    each: () => [['DEL', ...items.map((x) => x.key)]],
+    call: (ctx) => ({ keys: [K.epoch, K.rebuild, ...items.map((x) => x.key)], args: ['2', String(ctx.keep), ...items.flatMap((x) => [x.holdId, 'seat-1000,seat-1001,seat-1002,seat-1003'])] }),
+  });
+}
 
 // ── 대기열 입장 확정 Lua(docs/features/queue-admission.md §6 '입장 확정의 첫 구현', docs/data.md §3의 q:{event:E} 키) ─────────────────────────
 // 오픈 10분 뒤 회차: serving 100,000, serving_log 600칸(초마다), 빠진 번호 비트맵 12.5KB, verify 1,000칸, 자리 3,000개, 곧 입장 200명, 전진 기록 60칸.
@@ -389,8 +491,8 @@ addQueue({
 });
 {
   const keys = [QK.serving, QK.removed, QK.slots, QK.soon, QK.soonAt, QK.soonFirst, QK.admitted, QK.calls, QK.callReq, QK.ctl, QK.admits, QK.slotOf, QK.req];
-  const admitCall = (ctx, side) => ({
-    keys: side === 'old' ? keys : [...keys, QK.verify],
+  const admitCall = (ctx, v) => ({
+    keys: v.side === 'old' ? keys : [...keys, QK.verify],
     args: [String(QSEQ), QHASH, QJTI, String(Math.floor((ctx.now() - 300000) / 1000) * 1000), '0', '300000', '5000', String(ctx.keep), String(ctx.keep), '1', '5', '10', '2700000'],
   });
   // 다리마다 같은 일: 앞 호출이 잡은 자리·처음 요청 비트를 지운다
@@ -408,7 +510,7 @@ addQueue({
   name: 'mark-removed', title: '1인 1순번 위반 표시 Lua(통과 칸 지우기)', module: 'admission-lua.ts', script: 'MARK_REMOVED_LUA', old: true,
   expect: (r) => Number(r) === 1,
   each: (ctx) => [['HSET', QK.verify, QHASH, `PASSED:${ctx.now() - 30000}:NETWORK`], ['SETBIT', QK.removed, String(QSEQ), '0']],
-  call: (ctx, side) => (side === 'old' ? { keys: [QK.removed], args: [String(QSEQ), String(ctx.keep)] } : { keys: [QK.removed, QK.verify], args: [String(QSEQ), String(ctx.keep), QHASH] }),
+  call: (ctx, v) => (v.side === 'old' ? { keys: [QK.removed], args: [String(QSEQ), String(ctx.keep)] } : { keys: [QK.removed, QK.verify], args: [String(QSEQ), String(ctx.keep), QHASH] }),
 });
 
 // ── 재기: SLOWLOG가 적은 EVALSHA 시간만 쓴다 ──────────────────────────────────────────────────────────────────────
@@ -433,8 +535,8 @@ async function runLeg(s, ctx, variant, calls, where = {}) {
   if (s.suite === 'seat') await cmd(['XTRIM', K.stream, 'MAXLEN', '1000']);
   await cmd(['SLOWLOG', 'RESET']);
   for (let i = 0; i < calls; i++) {
-    if (s.each) await pipe(s.each(ctx, i));
-    const { keys, args } = s.call(ctx, variant.side, i);
+    if (s.each) await pipe(s.each(ctx, variant));
+    const { keys, args } = s.call(ctx, variant);
     const reply = await cmd(['EVALSHA', variant.sha, String(keys.length), ...keys, ...args]);
     if (!s.expect(reply)) throw new Error(`${s.name}/${variant.label}: 답이 예상과 다르다: ${JSON.stringify(reply).slice(0, 300)}`);
   }
@@ -528,7 +630,7 @@ const wasteLua = (text, count) => {
 async function scriptVariants(lua, s) {
   const vars = {};
   const load = async (label, side, text) => {
-    vars[label] = { label, side, text, sha: await cmd(['SCRIPT', 'LOAD', text]) };
+    vars[label] = { label, side, shape: lua.shape[side], text, sha: await cmd(['SCRIPT', 'LOAD', text]) };
   };
   await load('new', 'new', lua.new[s.module][s.script]);
   if (s.old) await load('old', 'old', lua.old[s.module][s.script]);
@@ -647,7 +749,7 @@ const pickScenarios = () => {
 /** --help: 시나리오 이름과 묶음만 보인다(Lua를 읽지 않고 컨테이너도 띄우지 않는다) */
 function help() {
   console.log('node loadtest/micro/lua-compare.mjs [--suite seat|queue|all] [--base 판] [--head 판|worktree] [--only 이름,…] [--slow 이름,…] [--dry] …(머리 주석 참고)');
-  for (const s of scenarios) console.log(`  [${s.suite}] ${s.name}  ${s.title}  (${s.module} ${s.script}, ${s.old ? '옛 판과 견줌' : '절대값만'})`);
+  for (const s of scenarios) console.log(`  [${s.suite}] ${s.name}  ${s.title}  (${s.module} ${s.script}, ${s.old === 'auto' ? '옛 판에 있으면 견줌' : s.old ? '옛 판과 견줌' : '절대값만'})`);
 }
 
 /** --dry: 두 판의 Lua를 읽어 고른 시나리오마다 스크립트가 있는지만 본다 */
@@ -667,6 +769,8 @@ let started = false;
 async function main() {
   if (flag('help')) return help();
   const lua = { old: await loadLua(BASE), new: await loadLua(HEAD) };
+  lua.shape = { old: shapeOf(lua.old), new: shapeOf(lua.new) };
+  for (const s of scenarios) if (s.old === 'auto') s.old = typeof lua.old[s.module]?.[s.script] === 'string';
   if (flag('dry')) return dryRun(lua);
   const startedAt = new Date().toISOString();
   started = true;

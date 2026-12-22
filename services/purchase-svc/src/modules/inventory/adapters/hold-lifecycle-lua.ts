@@ -1,19 +1,33 @@
-// 홀드 다시 읽기·해제·연장·주문 표시와 결제 정지 옮기기·되돌리기 Lua의 계약(docs/features/seat-hold.md §5 '해제·연장·다시 읽기와 결제 정지 멈춤의 첫 구현', docs/data.md §3, ADR-0254, BUILD_ORDER HOT-070).
+// 홀드 다시 읽기·해제·연장·좌석 바꾸기·주문 표시, 구매 세션의 홀드 좌석 목록 닫기, 결제 정지 옮기기·되돌리기 Lua의 계약(docs/features/seat-hold.md §5 '해제·연장·다시 읽기와 결제 정지 멈춤의 첫 구현',
+// §3 '구매 세션의 홀드 좌석 목록과 첫 홀드 표시', docs/data.md §3, ADR-0254·0512, BUILD_ORDER HOT-070).
 // 규칙은 hold-lua.ts와 같다: 첫 줄 `#!lua`, 키는 모두 KEYS(회차 해시 태그 하나의 슬롯), Redis TIME 한 번, 큰 정수는 string.format('%.0f'), 검사를 모두 마친 뒤에만 쓴다.
 // 세대 확인 ensureEpoch는 쓰기 앞에서 돈다(ADR-0210). 형이 틀린 키는 쓰지 않고 'ERR PEAKET_CORRUPT_KEY {키}'다.
 //
-// HOLD_READ_LUA(no-writes): KEYS 1 epoch, 2.. hold:{좌석}. ARGV 1 holdId 2 owner 3 psid → {'OK', 만료 글, '1'|'0'(연장했나), 토큰 글} | {'NOT_FOUND'} | {'NOT_READY'}
+// 목록 대조(다시 읽기·해제·연장·결제 화면 진입·바꾸기, ADR-0512 결정 3): 이 Lua들의 좌석 KEYS는 앱이 구매 세션의 홀드 좌석 목록 holds:{구매 세션}(칸은 hold-lua.ts KEYS 11)에서
+//   먼저 읽은 좌석이다. 읽은 뒤 같은 세션의 다른 요청이 목록을 바꿨으면 여기 없는 좌석이 남을 수 있으므로, 좌석을 보기 전에 h:{holdId}의 지금 글을 앱이 읽은 목록 글(ARGV)과 견준다:
+//   칸이 없음 → {'NOT_FOUND'}, 글이 다름 → {'LIST_CHANGED'}(쓰지 않는다. 앱이 목록부터 다시 읽어 부른다).
+//   세션 끝 표시 end는 바꾸기만 본다(닫은 뒤에도 그 세션의 홀드를 읽고 풀어야 한다).
+//
+// HOLD_READ_LUA(no-writes): KEYS 1 epoch 2 holds:{구매 세션} 3.. hold:{좌석}. ARGV 1 holdId 2 owner 3 psid 4 앱이 읽은 목록 글
+//   → {'OK', 만료 글, '1'|'0'(연장했나), 토큰 글, '1'|'0'(시간이 멈췄나)} | {'NOT_FOUND'} | {'LIST_CHANGED'} | {'NOT_READY'}
 //   좌석마다 holdId·owner·psid·kind(FAN)가 같아야 한다. pin이면 시각을 보지 않는다. rem이 있으면(멈춤) 만료 = 지금 + rem, 아니면 exp이고 지났으면 NOT_FOUND. 만료는 좌석 가운데 가장 이른 값이다.
 //
-// HOLD_RELEASE_LUA: KEYS 1 bitmap 2 expiry 3 quota:{account} 4 stream 5 epoch 6 secver 7 rel:{account} 8 ordered 9 paused 10.. hold:{좌석}
-//   ARGV 1 account 2 holdId 3 psid 4 다시 잡기 대기 ms 5 keepUntil ms 6 구역 채널 앞머리 7 + 6(i − 1) ..: 좌석 i의 6칸(hold-lua.ts와 같다)
-//   → {'OK', 푼 수} | {'NOT_FOUND'} | {'PINNED'} | {'NOT_READY'}. 시간이 지났어도 Hash가 있으면 푼다.
+// HOLD_RELEASE_LUA: KEYS 1 bitmap 2 expiry 3 quota:{account} 4 stream 5 epoch 6 secver 7 rel:{account} 8 ordered 9 paused 10 holds:{구매 세션} 11.. hold:{좌석}
+//   ARGV 1 account 2 holdId 3 psid 4 다시 잡기 대기 ms 5 keepUntil ms 6 구역 채널 앞머리 7 앱이 읽은 목록 글 8 + 6(i − 1) ..: 좌석 i의 6칸(hold-lua.ts와 같다)
+//   → {'OK', 푼 수} | {'NOT_FOUND'} | {'LIST_CHANGED'} | {'PINNED'} | {'NOT_READY'}. 시간이 지났어도 Hash가 있으면 푼다. 풀면서 목록의 h:{holdId}도 지운다.
 //
-// HOLD_EXTEND_LUA: KEYS 1 expiry 2 epoch 3.. hold:{좌석}. ARGV 1 account 2 holdId 3 psid 4 연장 ms
-//   → {'OK', 새 만료 글, 토큰 글} | {'NOT_FOUND'} | {'ALREADY'} | {'PINNED'} | {'NOT_READY'}
+// HOLD_EXTEND_LUA: KEYS 1 expiry 2 epoch 3 holds:{구매 세션} 4.. hold:{좌석}. ARGV 1 account 2 holdId 3 psid 4 연장 ms 5 앱이 읽은 목록 글
+//   → {'OK', 새 만료 글, 토큰 글} | {'NOT_FOUND'} | {'LIST_CHANGED'} | {'ALREADY'} | {'PINNED'} | {'NOT_READY'}. 목록에는 쓰지 않는다.
 //
 // HOLD_GRACE_LUA: 같은 KEYS·ARGV. 1회 연장 표지(ext)를 보고 쓰지 않고 만료만 더한다(결제 화면 진입 3분).
-//   → {'OK', 새 만료 글, 토큰 글} | {'NOT_FOUND'} | {'PINNED'} | {'NOT_READY'}
+//   → {'OK', 새 만료 글, 토큰 글} | {'NOT_FOUND'} | {'LIST_CHANGED'} | {'PINNED'} | {'NOT_READY'}
+//
+// HOLD_AMEND_LUA: 아래 원문 앞에 적는다.
+//
+// CLOSE_SESSION_HOLDS_LUA: KEYS 1 holds:{구매 세션}. ARGV 1 끝 표시를 남길 시간 ms
+//   → holdId, 좌석 글, holdId, 좌석 글 …의 평평한 배열(h: 칸이 없으면 빈 배열. 망가진 칸도 그대로 주고 거르는 것은 앱이다).
+//   목록을 읽고 end 1을 쓴 뒤 수명을 지금 + ARGV 1로 다시 건다(더 늦었어도 줄인다). h: 칸은 지우지 않는다: 이어서 푸는 해제 Lua가 견준다.
+//   세대 키는 보지 않는다(회차를 다시 만드는 중에 끝난 세션도 닫는다). 인자가 틀리면 'ERR PEAKET_CLOSE_ARGS …'.
 //
 // HOLD_MARK_ORDERED_LUA: KEYS 1 ordered 2 epoch 3.. hold:{좌석}. ARGV 1 account 2 holdId 3 psid 4 maxStay ms 5 keepUntil ms 6.. 좌석 색인
 //   → {'OK', 넣은 수} | {'NOT_FOUND'} | {'NOT_READY'}. 소유가 하나라도 다르면 아무것도 쓰지 않는다. pin이면 넣지 않는다.
@@ -54,12 +68,25 @@ local function msOf(v)
   return tonumber(v)
 end
 `;
+/** 목록 대조 도우미(위 계약의 '목록 대조'). 형은 부르는 Lua가 먼저 본다 */
+const LIST_STOP = `
+-- 목록의 지금 글이 앱이 읽은 글과 같으면 nil, 아니면 돌려줄 거절
+local function listStop(key, holdId, seen)
+  local text = redis.call('HGET', key, 'h:' .. holdId)
+  if not text then return {'NOT_FOUND'} end
+  if text ~= seen then return {'LIST_CHANGED'} end
+  return nil
+end
+`;
 
 /** 홀드 다시 읽기 Lua(위 계약). 첫 줄이 `#!lua flags=no-writes`다 */
 export const HOLD_READ_LUA = `#!lua flags=no-writes
-${INT_TEXT}${GUARDS}
-if #KEYS < 2 then return redis.error_reply('ERR PEAKET_BAD_INPUT hold-read seats') end
+${INT_TEXT}${GUARDS}${LIST_STOP}
+if #KEYS < 3 or #ARGV ~= 4 then return redis.error_reply('ERR PEAKET_BAD_INPUT hold-read seats') end
 if not redis.call('HGET', KEYS[1], 'epoch') then return {'NOT_READY'} end
+if not typed(KEYS[2], 'hash') then return corrupt(KEYS[2]) end
+local stop = listStop(KEYS[2], ARGV[1], ARGV[4])
+if stop then return stop end
 local t = redis.call('TIME')
 local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
 local earliest = nil
@@ -67,7 +94,7 @@ local extended = '0'
 local fence = nil
 local fenceNum = 0
 local frozen = '0'
-for i = 2, #KEYS do
+for i = 3, #KEYS do
   if not typed(KEYS[i], 'hash') then return corrupt(KEYS[i]) end
   local h = redis.call('HMGET', KEYS[i], 'holdId', 'owner', 'psid', 'exp', 'ext', 'fence', 'pin', 'rem', 'kind')
   if not h[1] or h[1] ~= ARGV[1] or h[2] ~= ARGV[2] or h[3] ~= ARGV[3] or h[9] ~= 'FAN' then return {'NOT_FOUND'} end
@@ -96,27 +123,33 @@ return {'OK', int(earliest), extended, fence, frozen}
 
 /** 홀드 해제 Lua(위 계약) */
 export const HOLD_RELEASE_LUA = `#!lua
-${INT_TEXT}${EXTEND}${GUARDS}${ENSURE_EPOCH}
-local n = #KEYS - 9
-if n < 1 or #ARGV ~= 6 + 6 * n then
+${INT_TEXT}${EXTEND}${GUARDS}${LIST_STOP}${ENSURE_EPOCH}
+local n = #KEYS - 10
+if n < 1 or #ARGV ~= 7 + 6 * n then
   return redis.error_reply('ERR PEAKET_RELEASE_ARGS KEYS ' .. #KEYS .. ' ARGV ' .. #ARGV)
 end
 local function at(i, k)
-  return ARGV[6 + 6 * (i - 1) + k]
+  return ARGV[7 + 6 * (i - 1) + k]
 end
 local t = redis.call('TIME')
 local nowSec = tonumber(t[1])
 local now = nowSec * 1000 + math.floor(tonumber(t[2]) / 1000)
 local ep = readEpoch(KEYS[5])
 if not ep then return {'NOT_READY'} end
+local function decided(r)
+  ensureEpoch(ep, nowSec)
+  return r
+end
 local keep = tonumber(ARGV[5])
 if not keep or keep <= now then return redis.error_reply('ERR PEAKET_KEEP_UNTIL_PAST keepUntil ' .. ARGV[5] .. ' now ' .. int(now)) end
-for _, kt in ipairs({{KEYS[1], 'string'}, {KEYS[2], 'zset'}, {KEYS[4], 'stream'}, {KEYS[6], 'hash'}, {KEYS[7], 'zset'}, {KEYS[8], 'zset'}, {KEYS[9], 'zset'}}) do
+for _, kt in ipairs({{KEYS[1], 'string'}, {KEYS[2], 'zset'}, {KEYS[4], 'stream'}, {KEYS[6], 'hash'}, {KEYS[7], 'zset'}, {KEYS[8], 'zset'}, {KEYS[9], 'zset'}, {KEYS[10], 'hash'}}) do
   if not typed(kt[1], kt[2]) then return corrupt(kt[1]) end
 end
 for i = 1, n do
-  if not typed(KEYS[9 + i], 'hash') then return corrupt(KEYS[9 + i]) end
+  if not typed(KEYS[10 + i], 'hash') then return corrupt(KEYS[10 + i]) end
 end
+local stop = listStop(KEYS[10], ARGV[2], ARGV[7])
+if stop then return decided(stop) end
 local idx = {}
 local probe = {}
 for i = 1, n do
@@ -131,17 +164,13 @@ local hashes = {}
 local pinned = false
 for i = 1, n do
   if bits[i] == 1 then
-    local h = redis.call('HMGET', KEYS[9 + i], 'holdId', 'owner', 'psid', 'fence', 'exp', 'kind', 'pin')
+    local h = redis.call('HMGET', KEYS[10 + i], 'holdId', 'owner', 'psid', 'fence', 'exp', 'kind', 'pin')
     if h[1] == ARGV[2] and h[2] == ARGV[1] and h[3] == ARGV[3] and h[6] == 'FAN' then
       if h[7] == '1' then pinned = true end
       freed[#freed + 1] = i
       hashes[i] = h
     end
   end
-end
-local function decided(r)
-  ensureEpoch(ep, nowSec)
-  return r
 end
 if pinned then return decided({'PINNED'}) end
 local k = #freed
@@ -170,11 +199,12 @@ for _, i in ipairs(freed) do
   clear[#clear + 1] = 'u1'
   clear[#clear + 1] = idx[i]
   clear[#clear + 1] = '0'
-  dels[#dels + 1] = KEYS[9 + i]
+  dels[#dels + 1] = KEYS[10 + i]
   members[#members + 1] = idx[i]
 end
 redis.call('BITFIELD', KEYS[1], unpack(clear))
 redis.call('DEL', unpack(dels))
+redis.call('HDEL', KEYS[10], 'h:' .. ARGV[2])
 redis.call('ZREM', KEYS[2], unpack(members))
 redis.call('ZREM', KEYS[8], unpack(members))
 redis.call('ZREM', KEYS[9], unpack(members))
@@ -223,15 +253,18 @@ return {'OK', k}
 
 /** 홀드 1회 연장 Lua(위 계약) */
 export const HOLD_EXTEND_LUA = `#!lua
-${INT_TEXT}${GUARDS}${ENSURE_EPOCH}
-local n = #KEYS - 2
-if n < 1 or #ARGV ~= 4 then return redis.error_reply('ERR PEAKET_EXTEND_ARGS') end
+${INT_TEXT}${GUARDS}${LIST_STOP}${ENSURE_EPOCH}
+local n = #KEYS - 3
+if n < 1 or #ARGV ~= 5 then return redis.error_reply('ERR PEAKET_EXTEND_ARGS') end
 local t = redis.call('TIME')
 local nowSec = tonumber(t[1])
 local now = nowSec * 1000 + math.floor(tonumber(t[2]) / 1000)
 local ep = readEpoch(KEYS[2])
 if not ep then return {'NOT_READY'} end
 if not typed(KEYS[1], 'zset') then return corrupt(KEYS[1]) end
+if not typed(KEYS[3], 'hash') then return corrupt(KEYS[3]) end
+local stop = listStop(KEYS[3], ARGV[2], ARGV[5])
+if stop then return stop end
 local add = tonumber(ARGV[4])
 local fence = nil
 local fenceNum = 0
@@ -241,7 +274,7 @@ local members = {}
 local rems = {}
 local exps = {}
 for i = 1, n do
-  local hk = KEYS[2 + i]
+  local hk = KEYS[3 + i]
   if not typed(hk, 'hash') then return corrupt(hk) end
   local h = redis.call('HMGET', hk, 'holdId', 'owner', 'psid', 'exp', 'ext', 'fence', 'pin', 'rem', 'kind')
   if not h[1] or h[1] ~= ARGV[2] or h[2] ~= ARGV[1] or h[3] ~= ARGV[3] or h[9] ~= 'FAN' then return {'NOT_FOUND'} end
@@ -287,10 +320,10 @@ end
 for i = 1, n do
   if rems[i] ~= nil then
     local v = rems[i] + add
-    redis.call('HSET', KEYS[2 + i], 'rem', int(v), 'ext', '1')
+    redis.call('HSET', KEYS[3 + i], 'rem', int(v), 'ext', '1')
     if soonest == nil or now + v < soonest then soonest = now + v end
   else
-    redis.call('HSET', KEYS[2 + i], 'exp', nextText, 'ext', '1')
+    redis.call('HSET', KEYS[3 + i], 'exp', nextText, 'ext', '1')
     pairs_[#pairs_ + 1] = nextText
     pairs_[#pairs_ + 1] = members[i]
   end
@@ -301,15 +334,18 @@ return {'OK', int(soonest), fence}
 
 /** 결제 화면 진입 홀드 3분 연장 Lua: HOLD_EXTEND_LUA에서 ext 확인·표시만 뺀다 */
 export const HOLD_GRACE_LUA = `#!lua
-${INT_TEXT}${GUARDS}${ENSURE_EPOCH}
-local n = #KEYS - 2
-if n < 1 or #ARGV ~= 4 then return redis.error_reply('ERR PEAKET_GRACE_ARGS') end
+${INT_TEXT}${GUARDS}${LIST_STOP}${ENSURE_EPOCH}
+local n = #KEYS - 3
+if n < 1 or #ARGV ~= 5 then return redis.error_reply('ERR PEAKET_GRACE_ARGS') end
 local t = redis.call('TIME')
 local nowSec = tonumber(t[1])
 local now = nowSec * 1000 + math.floor(tonumber(t[2]) / 1000)
 local ep = readEpoch(KEYS[2])
 if not ep then return {'NOT_READY'} end
 if not typed(KEYS[1], 'zset') then return corrupt(KEYS[1]) end
+if not typed(KEYS[3], 'hash') then return corrupt(KEYS[3]) end
+local stop = listStop(KEYS[3], ARGV[2], ARGV[5])
+if stop then return stop end
 local add = tonumber(ARGV[4])
 local fence = nil
 local fenceNum = 0
@@ -318,7 +354,7 @@ local members = {}
 local rems = {}
 local exps = {}
 for i = 1, n do
-  local hk = KEYS[2 + i]
+  local hk = KEYS[3 + i]
   if not typed(hk, 'hash') then return corrupt(hk) end
   local h = redis.call('HMGET', hk, 'holdId', 'owner', 'psid', 'exp', 'ext', 'fence', 'pin', 'rem', 'kind')
   if not h[1] or h[1] ~= ARGV[2] or h[2] ~= ARGV[1] or h[3] ~= ARGV[3] or h[9] ~= 'FAN' then return {'NOT_FOUND'} end
@@ -361,16 +397,36 @@ end
 for i = 1, n do
   if rems[i] ~= nil then
     local v = rems[i] + add
-    redis.call('HSET', KEYS[2 + i], 'rem', int(v))
+    redis.call('HSET', KEYS[3 + i], 'rem', int(v))
     if soonest == nil or now + v < soonest then soonest = now + v end
   else
-    redis.call('HSET', KEYS[2 + i], 'exp', nextText)
+    redis.call('HSET', KEYS[3 + i], 'exp', nextText)
     pairs_[#pairs_ + 1] = nextText
     pairs_[#pairs_ + 1] = members[i]
   end
 end
 if #pairs_ > 0 then redis.call('ZADD', KEYS[1], 'XX', unpack(pairs_)) end
 return {'OK', int(soonest), fence}
+`;
+
+/** 구매 세션의 홀드 좌석 목록 닫기 Lua(위 계약) */
+export const CLOSE_SESSION_HOLDS_LUA = `#!lua
+${GUARDS}
+if #KEYS ~= 1 or #ARGV ~= 1 or not string.match(ARGV[1], '^[1-9]%d*$') then
+  return redis.error_reply('ERR PEAKET_CLOSE_ARGS KEYS ' .. #KEYS .. ' ARGV ' .. #ARGV)
+end
+if not typed(KEYS[1], 'hash') then return corrupt(KEYS[1]) end
+local fields = redis.call('HGETALL', KEYS[1])
+local holds = {}
+for i = 1, #fields, 2 do
+  if string.sub(fields[i], 1, 2) == 'h:' then
+    holds[#holds + 1] = string.sub(fields[i], 3)
+    holds[#holds + 1] = fields[i + 1]
+  end
+end
+redis.call('HSET', KEYS[1], 'end', '1')
+redis.call('PEXPIRE', KEYS[1], ARGV[1])
+return holds
 `;
 
 /** 주문 표시 Lua(위 계약) */
@@ -509,21 +565,24 @@ return {'OK', moved, dropped, bad}
 
 /**
  * 홀드 좌석 추가·제거 Lua(클릭 즉시 홀드/해제, docs/features/seat-hold.md §3 '홀드 좌석 변경').
- * KEYS: 1 bitmap 2 expiry 3 quota:{account} 4 stream 5 epoch 6 secver 7 rel:{account} 8 fence 9 ctl 10.. hold:{좌석 색인}
- * ARGV: 1 account 2 psid 3 holdId 4 keepUntil 5 reholdWaitMs 6 구역 채널 앞머리 7 1인 한도,
- *       8 + 8*(i−1)..: 좌석 i의 좌석 색인, 구역 색인, 구역 안 거리, 좌석 ID, 등급 ID, 구역 ID, add('1'|''), remove('1'|'')
+ * KEYS: 1 bitmap 2 expiry 3 quota:{account} 4 stream 5 epoch 6 secver 7 rel:{account} 8 fence 9 ctl 10 holds:{구매 세션} 11.. hold:{좌석 색인}(앱이 읽은 목록의 좌석 + 더할 좌석)
+ * ARGV: 1 account 2 psid 3 holdId 4 keepUntil 5 reholdWaitMs 6 구역 채널 앞머리 7 1인 한도 8 앱이 읽은 목록 글,
+ *       9 + 8*(i−1)..: 좌석 i의 좌석 색인, 구역 색인, 구역 안 거리, 좌석 ID, 등급 ID, 구역 ID, add('1'|''), remove('1'|'')
  * 반환: {'OK', 만료 글, 토큰 글} | {'EMPTY'} | {'NOT_FOUND'} | {'PINNED'} | {'PAUSED'} | {'NOT_READY'}
- *       | {'CONFLICT', seatId} | {'REHOLD_WAIT', availableAtMs, seatId...} | {'QUOTA_EXCEEDED'}
+ *       | {'SESSION_ENDED'} | {'LIST_CHANGED'} | {'CONFLICT', seatId} | {'REHOLD_WAIT', availableAtMs, seatId...} | {'QUOTA_EXCEEDED'}
+ * 정지(PAUSED)와 키 형 검사 뒤, 좌석을 보기 전에 목록을 본다: end가 있으면 SESSION_ENDED, 그다음 머리 계약의 '목록 대조'다.
  * 모든 검사를 마친 뒤에만 쓴다. add/remove 가운데 이미 홀드에 든 좌석은 no-op 이다.
+ * 쓰면 목록의 h:{holdId}도 이 홀드가 정말 잡고 있는 남은 좌석 + 더한 좌석(ARGV 차례)으로 함께 바꾼다. 목록에만 남아 있던(이미 풀린) 좌석은 떨어진다.
+ * 바뀐 좌석이 없으면 쓰지 않는다. 다만 목록의 좌석 수가 지금 잡은 좌석 수와 다르면 목록 칸만 지금 잡은 좌석으로 고쳐 쓴다(좌석·사건·보유 수·수명은 그대로).
  */
 export const HOLD_AMEND_LUA = `#!lua
-${INT_TEXT}${EXTEND}${GUARDS}${ENSURE_EPOCH}
-local n = #KEYS - 9
-if n < 1 or #ARGV ~= 7 + 8 * n then
+${INT_TEXT}${EXTEND}${GUARDS}${LIST_STOP}${ENSURE_EPOCH}
+local n = #KEYS - 10
+if n < 1 or #ARGV ~= 8 + 8 * n then
   return redis.error_reply('ERR PEAKET_AMEND_ARGS KEYS ' .. #KEYS .. ' ARGV ' .. #ARGV)
 end
 local function at(i, k)
-  return ARGV[7 + 8 * (i - 1) + k]
+  return ARGV[8 + 8 * (i - 1) + k]
 end
 local t = redis.call('TIME')
 local nowSec = tonumber(t[1])
@@ -541,13 +600,17 @@ if not keep or keep <= now then
 end
 local ctl = redis.call('HMGET', KEYS[9], 'paused', 'allPaused', 'suspended')
 if ctl[1] == '1' or ctl[2] == '1' or ctl[3] == '1' then return decided({'PAUSED'}) end
-for _, kt in ipairs({{KEYS[1], 'string'}, {KEYS[2], 'zset'}, {KEYS[4], 'stream'}, {KEYS[6], 'hash'}, {KEYS[7], 'zset'}, {KEYS[9], 'hash'}}) do
+for _, kt in ipairs({{KEYS[1], 'string'}, {KEYS[2], 'zset'}, {KEYS[4], 'stream'}, {KEYS[6], 'hash'}, {KEYS[7], 'zset'}, {KEYS[9], 'hash'}, {KEYS[10], 'hash'}}) do
   if not typed(kt[1], kt[2]) then return corrupt(kt[1]) end
 end
 for i = 1, n do
-  if not typed(KEYS[9 + i], 'hash') then return corrupt(KEYS[9 + i]) end
+  if not typed(KEYS[10 + i], 'hash') then return corrupt(KEYS[10 + i]) end
   if at(i, 7) == '1' and at(i, 8) == '1' then return redis.error_reply('ERR PEAKET_AMEND_ARGS add-remove-same') end
 end
+-- 끝난 구매 세션(닫힌 목록)은 좌석을 더하지도 빼지도 않는다
+if redis.call('HEXISTS', KEYS[10], 'end') == 1 then return decided({'SESSION_ENDED'}) end
+local stop = listStop(KEYS[10], ARGV[3], ARGV[8])
+if stop then return decided(stop) end
 local heldText = redis.call('GET', KEYS[3])
 if heldText and not canon(heldText) then return corrupt(KEYS[3]) end
 if not heldText then heldText = '0' end
@@ -579,7 +642,7 @@ local waits = {}
 local latestWait = 0
 
 for i = 1, n do
-  local hk = KEYS[9 + i]
+  local hk = KEYS[10 + i]
   local add = at(i, 7) == '1'
   local rem = at(i, 8) == '1'
   if bits[i] == 1 then
@@ -647,13 +710,25 @@ if #toAdd > 0 then
 end
 if earliest == nil then return decided({'EMPTY'}) end
 
+-- 바꾼 뒤의 목록 글: 이 홀드가 정말 잡고 있는 남은 좌석 + 더한 좌석(ARGV 차례)
+local keptIds = {}
+for i = 1, n do
+  if addAt[i] or (mineExp[i] and not removeAt[i]) then keptIds[#keptIds + 1] = at(i, 4) end
+end
+local listField = 'h:' .. ARGV[3]
+local listText = table.concat(keptIds, ',')
+
 if #toAdd == 0 and #toRemove == 0 then
   local maxFence = 0
   for _, i in ipairs(owned) do
     local f = tonumber(mineFence[i])
     if f > maxFence then maxFence = f end
   end
-  return decided({'OK', int(earliest), int(maxFence)})
+  ensureEpoch(ep, nowSec)
+  -- 이미 풀린 좌석이 목록에 남아 있으면 목록 칸만 바로잡는다
+  local _, commas = string.gsub(ARGV[8], ',', '')
+  if commas + 1 ~= #keptIds then redis.call('HSET', KEYS[10], listField, listText) end
+  return {'OK', int(earliest), int(maxFence)}
 end
 
 local sections = {}
@@ -718,7 +793,7 @@ redis.call('BITFIELD', KEYS[1], unpack(bitOps))
 local delKeys = {}
 local zremMembers = {}
 for _, i in ipairs(toRemove) do
-  delKeys[#delKeys + 1] = KEYS[9 + i]
+  delKeys[#delKeys + 1] = KEYS[10 + i]
   zremMembers[#zremMembers + 1] = idx[i]
 end
 if #delKeys > 0 then
@@ -726,7 +801,7 @@ if #delKeys > 0 then
   redis.call('ZREM', KEYS[2], unpack(zremMembers))
 end
 for _, i in ipairs(toAdd) do
-  local hk = KEYS[9 + i]
+  local hk = KEYS[10 + i]
   redis.call('DEL', hk)
   redis.call('HSET', hk, 'holdId', ARGV[3], 'owner', ARGV[1], 'psid', ARGV[2], 'fence', tokText, 'heldAt', rep.heldAt, 'exp', rep.exp, 'kind', 'FAN', 'ext', rep.ext, 'lim', limText)
   redis.call('PEXPIREAT', hk, keepText)
@@ -737,6 +812,7 @@ for _, i in ipairs(toAdd) do
   addZ[#addZ + 1] = idx[i]
 end
 if #addZ > 0 then redis.call('ZADD', KEYS[2], unpack(addZ)) end
+redis.call('HSET', KEYS[10], listField, listText)
 
 if #toRemove > 0 then
   local relScore = int(now + tonumber(ARGV[5]))
@@ -783,7 +859,7 @@ for _, sec in ipairs(sections) do
 end
 
 for _, i in ipairs(owned) do
-  if not removeAt[i] then redis.call('PEXPIREAT', KEYS[9 + i], keepText) end
+  if not removeAt[i] then redis.call('PEXPIREAT', KEYS[10 + i], keepText) end
 end
 for _, k in ipairs({KEYS[1], KEYS[2], KEYS[3], KEYS[4], KEYS[5], KEYS[6], KEYS[8]}) do extend(k, keep) end
 

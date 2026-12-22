@@ -5,7 +5,6 @@ import { Inject, Injectable } from '@nestjs/common';
 import { type HotRedis, redisScript } from '@peaket/platform';
 import {
   assertEndedEntry,
-  assertHoldRecord,
   assertIndexArgs,
   assertPresenceArgs,
   assertPresenceTiming,
@@ -26,14 +25,13 @@ import {
   SESSION_STARTED_KEEP_MS,
   SESSION_TTL_MS,
   type SessionEndedEntry,
-  type SessionHoldEntry,
   type SessionStartedEntry,
   sessionCheckAt,
   sessionEndedFields,
   sessionStartedFields,
   type StoredSession,
 } from '../domain/purchase-session.js';
-import type { HoldAttemptCounts, PurchaseSessionStore, SeatCallOptions, SessionEndedLog, SessionHoldLists, SessionIndex, SessionStartedLog, SweepIdleOptions } from '../domain/ports.js';
+import type { HoldAttemptCounts, PurchaseSessionStore, SeatCallOptions, SessionEndedLog, SessionIndex, SessionStartedLog, SweepIdleOptions } from '../domain/ports.js';
 import {
   ADVANCE_SESSION_LUA,
   APPEND_SESSION_ENDED_LUA,
@@ -43,14 +41,12 @@ import {
   OPEN_SESSION_LUA,
   PAY_SESSION_LUA,
   SESSION_GRACE_LUA,
-  RECORD_HOLD_LUA,
   CLAIM_SEAT_BEHAVIOR_LUA,
   COUNT_HOLD_ATTEMPT_LUA,
   PRESENCE_SESSION_LUA,
   SWEEP_SESSION_LUA,
 } from './purchase-session-lua.js';
 import { guard, SEAT_REDIS, seatKeys } from './redis-seat-store.js';
-import { sessionHoldEntries } from './session-hold-entries.js';
 
 /** 구매 세션 키 이름(docs/data.md §3). 표지와 세션 상태는 같은 {jti} 해시 태그, Stream은 좌석 쪽 seatKeys.stream과 같다 */
 export const sessionKeys = {
@@ -65,7 +61,6 @@ const OPEN = redisScript(OPEN_SESSION_LUA);
 const ADVANCE = redisScript(ADVANCE_SESSION_LUA);
 const APPEND = redisScript(APPEND_SESSION_STARTED_LUA);
 const MARK = redisScript(MARK_SESSION_STARTED_LUA);
-const RECORD = redisScript(RECORD_HOLD_LUA);
 const CLAIM_BEHAVIOR = redisScript(CLAIM_SEAT_BEHAVIOR_LUA);
 const COUNT_ATTEMPT = redisScript(COUNT_HOLD_ATTEMPT_LUA);
 const END = redisScript(END_SESSION_LUA);
@@ -87,13 +82,16 @@ function msOf(v: unknown, what: string): number {
   return n;
 }
 
+/** 끝내기·정리 점검 Lua의 계정 칸 → accountId(빈 글이면 세션 상태에 계정이 없었다: 칸을 싣지 않는다) */
+const accountOf = (v: unknown): { accountId?: string } => (isNil(v) || str(v) === '' ? {} : { accountId: str(v) });
+
 /**
  * PurchaseSessionStore의 좌석 Redis 구현. open은 열기 Lua 한 번(KEYS = [표지, 세션 상태], 기본 마감 100ms), advance는 일련번호 올리기 Lua 한 번, markStarted는 기록 표시 Lua 한 번,
  * read는 HMGET 한 번이다(일반 명령). 일시 장애(platform isRedisUnavailable)는 SeatStoreUnavailable(err), 메모리 부족은 SeatStoreUnavailable(err, 'oom')로 바꿔 던지고
  * 그 밖(스크립트 오류·WRONGTYPE·모르는 결과 값)은 그대로 던진다
  */
 @Injectable()
-export class RedisPurchaseSessionStore implements PurchaseSessionStore, SessionHoldLists, HoldAttemptCounts {
+export class RedisPurchaseSessionStore implements PurchaseSessionStore, HoldAttemptCounts {
   constructor(@Inject(SEAT_REDIS) private readonly redis: HotRedis) {}
 
   async open(i: OpenSessionInput): Promise<OpenSessionResult> {
@@ -173,10 +171,7 @@ export class RedisPurchaseSessionStore implements PurchaseSessionStore, SessionH
     if (!Array.isArray(r) || r.length < 1) throw new Error(`세션 끝내기 Lua가 모르는 값을 돌려줬다: ${str(r)}`);
     const kind = str(r[0]);
     if (kind === 'GONE') return null;
-    if (kind === 'ENDED' && r.length >= 3) {
-      const holds = sessionHoldEntries(r.slice(4));
-      return { eventId: str(r[1]), journeyId: str(r[2]), ...(holds.length > 0 ? { accountId: str(r[3]), holds } : {}) };
-    }
+    if (kind === 'ENDED' && r.length === 4) return { eventId: str(r[1]), journeyId: str(r[2]), ...accountOf(r[3]) };
     throw new Error(`세션 끝내기 Lua가 모르는 결과를 돌려줬다: ${kind}`);
   }
 
@@ -197,11 +192,10 @@ export class RedisPurchaseSessionStore implements PurchaseSessionStore, SessionH
     const kind = str(r[0]);
     if (kind === 'GONE') return { kind: 'GONE' };
     if (kind === 'LIVE' && r.length === 2) return { kind: 'LIVE', nextCheckMs: msOf(r[1], 'nextCheck') };
-    if (kind === 'ENDED' && r.length >= 5) {
+    if (kind === 'ENDED' && r.length === 6) {
       const reason = str(r[1]);
       if (reason !== 'IDLE' && reason !== 'MAX_STAY' && reason !== 'LEFT') throw new Error(`정리 점검 Lua가 모르는 까닭을 돌려줬다: ${reason}`);
-      const holds = sessionHoldEntries(r.slice(6));
-      return { kind: 'ENDED', reason, eventId: str(r[2]), journeyId: str(r[3]), endedAtMs: msOf(r[4], 'endedAt'), ...(holds.length > 0 ? { accountId: str(r[5]), holds } : {}) };
+      return { kind: 'ENDED', reason, eventId: str(r[2]), journeyId: str(r[3]), endedAtMs: msOf(r[4], 'endedAt'), ...accountOf(r[5]) };
     }
     throw new Error(`정리 점검 Lua가 모르는 결과를 돌려줬다: ${kind}`);
   }
@@ -219,51 +213,12 @@ export class RedisPurchaseSessionStore implements PurchaseSessionStore, SessionH
     throw new Error(`프레즌스 Lua가 모르는 결과를 돌려줬다: ${kind}`);
   }
 
-  async heldSeats(jti: string, holdId: string, o?: SeatCallOptions): Promise<string | null> {
-    assertJti(jti);
-    const key = sessionKeys.session(jti);
-    const v = await guard(this.redis.command(['HGET', key, `h:${holdId}`], { key, ...deadlineOf(o) }));
-    return v === null || v === undefined ? null : str(v);
-  }
-
-  async sessionHolds(jti: string, o?: SeatCallOptions): Promise<SessionHoldEntry[]> {
-    assertJti(jti);
-    const key = sessionKeys.session(jti);
-    const r = await guard(this.redis.command(['HGETALL', key], { key, ...deadlineOf(o) }));
-    const flat: unknown[] = [];
-    if (Array.isArray(r)) flat.push(...r);
-    else if (r instanceof Map) for (const [k, v] of r) flat.push(k, v);
-    else if (r && typeof r === 'object') for (const [k, v] of Object.entries(r)) flat.push(k, v);
-    const held: unknown[] = [];
-    for (let i = 0; i + 1 < flat.length; i += 2) {
-      const name = str(flat[i]);
-      if (name.startsWith('h:')) held.push(name.slice(2), flat[i + 1]);
-    }
-    return sessionHoldEntries(held);
-  }
-
-  async forgetHold(jti: string, holdId: string, o?: SeatCallOptions): Promise<void> {
-    assertJti(jti);
-    const key = sessionKeys.session(jti);
-    await guard(this.redis.command(['HDEL', key, `h:${holdId}`], { key, ...deadlineOf(o) }));
-  }
-
   async setPaying(jti: string, paying: boolean, o?: SeatCallOptions): Promise<boolean> {
     assertJti(jti);
     const r = str(await guard(this.redis.evalScript(PAY, [sessionKeys.session(jti)], [paying ? '1' : '0', String(SESSION_IDLE_MS)], deadlineOf(o))));
     if (r === '1') return true;
     if (r === '0') return false;
     throw new Error(`Paying 표시 Lua가 모르는 값을 돌려줬다: ${r}`);
-  }
-
-  async recordHold(jti: string, holdId: string, seatIds: readonly string[], o?: SeatCallOptions, idleUntilMs?: number): Promise<boolean | null> {
-    assertHoldRecord(jti, holdId, seatIds, idleUntilMs);
-    const args = [holdId, seatIds.join(','), idleUntilMs === undefined ? '' : String(idleUntilMs)];
-    const r = str(await guard(this.redis.evalScript(RECORD, [sessionKeys.session(jti)], args, o?.deadlineMs !== undefined ? { deadlineMs: o.deadlineMs } : {})));
-    if (r === '-1') return null;
-    if (r === '1') return true;
-    if (r === '0') return false;
-    throw new Error(`홀드 기록 Lua가 모르는 값을 돌려줬다: ${r}`);
   }
 
   async claimSeatBehavior(jti: string, o?: SeatCallOptions): Promise<boolean | null> {

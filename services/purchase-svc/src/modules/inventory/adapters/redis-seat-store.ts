@@ -1,5 +1,5 @@
 // 좌석 저장소를 좌석 Redis(Valkey) Lua로 한다(docs/features/seat-hold.md §3, docs/data.md §3 좌석 키, Lua 계약은 hold-lua.ts).
-// 회차 키는 {event:E} 해시 태그로 한 슬롯에 둔다. 키에 넣는 값(회차 ID·계정 ID)은 받는 층이 KEY_PART 모양만 넘긴다(해시 태그를 깨지 않게).
+// 회차 키는 {event:E} 해시 태그로 한 슬롯에 둔다. 키에 넣는 값(회차 ID·계정 ID·구매 세션 ID)은 받는 층이 KEY_PART 모양만 넘긴다(해시 태그를 깨지 않게).
 import { Inject, Injectable } from '@nestjs/common';
 import { type Clock, type HotRedis, isRedisOutOfMemory, isRedisUnavailable, type PlatformLogger, redisScript, systemClock } from '@peaket/platform';
 import {
@@ -60,7 +60,7 @@ import { PRIORITY_HOLD_LUA, PRIORITY_RELEASE_LUA } from './priority-hold-lua.js'
 import { PRIORITY_EXPIRE_LUA } from './priority-expire-lua.js';
 import { AUTO_HOLD_LUA } from './auto-hold-lua.js';
 import { PIN_LUA, RELEASE_FAILED_LUA, RESTORE_PRIORITY_LUA } from './pin-lua.js';
-import { BEGIN_REBUILD_LUA, BUMP_EPOCH_LUA, FINISH_REBUILD_LUA, REBUILD_QUOTAS_LUA, REBUILD_SEATS_LUA } from './rebuild-lua.js';
+import { BEGIN_REBUILD_LUA, BUMP_EPOCH_LUA, FINISH_REBUILD_LUA, REBUILD_QUOTAS_LUA, REBUILD_SEATS_LUA, REBUILD_SESSION_HOLDS_LUA } from './rebuild-lua.js';
 import { keepEventIds, saleEventsWarnGate } from './sale-events.js';
 
 const HOLD = redisScript(HOLD_LUA);
@@ -77,6 +77,7 @@ const RESTORE_PRIORITY = redisScript(RESTORE_PRIORITY_LUA);
 const BEGIN_REBUILD = redisScript(BEGIN_REBUILD_LUA);
 const REBUILD_SEATS = redisScript(REBUILD_SEATS_LUA);
 const REBUILD_QUOTAS = redisScript(REBUILD_QUOTAS_LUA);
+const REBUILD_SESSION_HOLDS = redisScript(REBUILD_SESSION_HOLDS_LUA);
 const FINISH_REBUILD = redisScript(FINISH_REBUILD_LUA);
 const BUMP_EPOCH = redisScript(BUMP_EPOCH_LUA);
 
@@ -158,6 +159,13 @@ function fencingTokenOf(v: unknown): number {
   return n;
 }
 
+/** 홀드·자동 배정 Lua의 첫 홀드 표시 '1'·'0' → 참·거짓 */
+function firstHoldOf(v: unknown): boolean {
+  const s = str(v);
+  if (s !== '1' && s !== '0') throw new Error(`홀드 Lua의 첫 홀드 표시가 1·0이 아니다: ${s}`);
+  return s === '1';
+}
+
 /** 자동 배정 멱등 기록의 seats 글(색인 쉼표 글) → 색인 배열. 빈 글은 빈 배열, 모양이 틀리면 Error */
 function seatIndexesOf(v: unknown): number[] {
   const s = str(v);
@@ -194,6 +202,8 @@ export const seatKeys = {
   bitmap: (e: string) => `s:{event:${e}}:bitmap`,
   /** 좌석 색인 하나의 홀드 Hash */
   hold: (e: string, index: number) => `s:{event:${e}}:hold:${index}`,
+  /** 구매 세션 하나가 잡은 홀드의 좌석 목록 Hash(칸 h:{holdId}·fh·end, ADR-0512). 좌석 기록과 같은 슬롯이라 Lua 한 번으로 함께 쓴다 */
+  holds: (e: string, purchaseSessionId: string) => `s:{event:${e}}:holds:${purchaseSessionId}`,
   expiry: (e: string) => `s:{event:${e}}:expiry`,
   /** 우선 구매 보류 만료 인덱스(멤버 = 좌석 색인, 점수 = exp ms, GAT-135) */
   prio: (e: string) => `s:{event:${e}}:prio`,
@@ -220,7 +230,7 @@ export const seatKeys = {
   section: (e: string, sectionId: string) => `s:{event:${e}}:sec:${sectionId}`,
   /** 좌석 비트맵이 있는 회차 목록(회차 태그 없음, 다른 슬롯) */
   ctlEvents: () => 's:ctl:events',
-  /** 다시 만들기 시도의 판 번호(값 = gen, 코드 리뷰 PRF-143. 시작 Lua가 쓰고 좌석·보유 수·끝내기 Lua가 대조한다) */
+  /** 다시 만들기 시도의 판 번호(값 = gen, 코드 리뷰 PRF-143. 시작 Lua가 쓰고 좌석·보유 수·홀드 좌석 목록·끝내기 Lua가 대조한다) */
   rebuild: (e: string) => `s:{event:${e}}:rebuild`,
   /** 실패 해제한 홀드의 표시(글 '1', 수명 10분 [가정], BUILD_ORDER PRF-165. 실패 해제 Lua가 남기고 묶기 Lua가 보면 FAILED_HOLD) */
   failed: (e: string, holdId: string) => `s:{event:${e}}:failed:${holdId}`,
@@ -251,7 +261,7 @@ export const seatKeys = {
  * retireEvent는 주입 Clock으로 시각을 가른 뒤 회차 슬롯의 XLEN·XPENDING과 목록 슬롯의 SREM을 따로 보낸다.
  *
  * PRF-143: isReady는 HEXISTS epoch 한 번, begin·writeSeats·bumpEpoch는 입력 검사(RangeError) 뒤 rebuild-lua.ts의 Lua 한 번(같은 오류 가르기,
- * 마감은 플랫폼 기본). finish는 목록 슬롯에 SADD s:ctl:events를 먼저 따로 보낸 뒤 보유 수 Lua(200계정씩)와 끝내기 Lua다(코드 리뷰로 고침).
+ * 마감은 플랫폼 기본). finish는 목록 슬롯에 SADD s:ctl:events를 먼저 따로 보낸 뒤 보유 수 Lua(200계정씩)·홀드 좌석 목록 Lua(홀드 200개씩, ADR-0512)와 끝내기 Lua다(코드 리뷰로 고침).
  */
 @Injectable()
 export class RedisSeatStore implements SeatStore, SeatExpiries, SeatSnapshots, SeatPins, SeatEventRetire, SeatRebuildTarget {
@@ -286,6 +296,7 @@ export class RedisSeatStore implements SeatStore, SeatExpiries, SeatSnapshots, S
       seatKeys.rel(e, a),
       seatKeys.secver(e),
       seatKeys.fence(e),
+      seatKeys.holds(e, i.purchaseSessionId),
       ...i.seats.map((s) => seatKeys.hold(e, s.index)),
     ];
     const args = [
@@ -297,6 +308,7 @@ export class RedisSeatStore implements SeatStore, SeatExpiries, SeatSnapshots, S
       String(HOLD_TTL_MS),
       String(i.keepUntilMs),
       seatKeys.section(e, ''),
+      String(i.sessionKeepUntilMs),
       ...i.seats.flatMap((s) => [String(s.index), String(s.sectionIndex), String(s.seatOffset), s.seatId, s.tierId, s.sectionId]),
     ];
     const r = (await guard(this.redis.evalScript(HOLD, keys, args, deadlineOf(o)))) as unknown[];
@@ -310,15 +322,16 @@ export class RedisSeatStore implements SeatStore, SeatExpiries, SeatSnapshots, S
       return seat.seatId;
     };
     switch (kind) {
-      // {'OK', 토큰, heldAt, exp}
+      // {'OK', 토큰, heldAt, exp, 첫 홀드인가}
       case 'OK':
-        return { kind, holdId: i.holdId, fencingToken: fencingTokenOf(r[1]), heldAtMs: int(r[2], '잡은 시각'), expiresAtMs: int(r[3], '만료 시각') };
+        return { kind, holdId: i.holdId, fencingToken: fencingTokenOf(r[1]), heldAtMs: int(r[2], '잡은 시각'), expiresAtMs: int(r[3], '만료 시각'), firstInSession: firstHoldOf(r[4]) };
       // {'IDEM_REPLAY', holdId, heldAt, exp, 토큰}(멱등 기록의 처음 응답)
       case 'IDEM_REPLAY':
         return { kind, holdId: str(r[1]), fencingToken: fencingTokenOf(r[4]), heldAtMs: int(r[2], '잡은 시각'), expiresAtMs: int(r[3], '만료 시각') };
       case 'NOT_READY':
       case 'IDEM_REUSED':
       case 'PAUSED':
+      case 'SESSION_ENDED':
       case 'QUOTA_EXCEEDED':
         return { kind };
       case 'CONFLICT':
@@ -404,6 +417,7 @@ export class RedisSeatStore implements SeatStore, SeatExpiries, SeatSnapshots, S
       seatKeys.secver(e),
       seatKeys.fence(e),
       seatKeys.autoCur(e),
+      seatKeys.holds(e, i.purchaseSessionId),
       ...seats.map((s) => seatKeys.hold(e, s.index)),
     ];
     const args = [
@@ -419,6 +433,7 @@ export class RedisSeatStore implements SeatStore, SeatExpiries, SeatSnapshots, S
       String(i.cursor),
       String(i.groups.length),
       String(i.count),
+      String(i.sessionKeepUntilMs),
       ...i.groups.flatMap((g) => [
         g.assignResult,
         g.split ? '1' : '0',
@@ -433,6 +448,7 @@ export class RedisSeatStore implements SeatStore, SeatExpiries, SeatSnapshots, S
       case 'NOT_READY':
       case 'IDEM_REUSED':
       case 'PAUSED':
+      case 'SESSION_ENDED':
       case 'QUOTA_EXCEEDED':
         return { kind };
       case 'NEXT':
@@ -457,6 +473,7 @@ export class RedisSeatStore implements SeatStore, SeatExpiries, SeatSnapshots, S
           seatIndexes: seatIndexesOf(r[4]),
           assignResult: assignResultOf(r[5]),
           nextCursor: int(r[6], '다음 커서'),
+          firstInSession: firstHoldOf(r[7]),
         };
       default:
         throw new Error(`자동 배정 Lua가 모르는 값을 돌려줬다: ${kind} ${str(r[1] ?? '')}`);
@@ -698,6 +715,7 @@ export class RedisSeatStore implements SeatStore, SeatExpiries, SeatSnapshots, S
   /**
    * 다시 만들기 끝: assertRebuildFinish 뒤 회차 목록 s:ctl:events에 SADD를 먼저 따로 한 번(다른 슬롯, 여러 번 해도 같다. Lua 뒤에 두면 SADD가 실패했을 때
    * 세대 키만 서고 목록에서 빠진 회차가 READY로 굳는다) → 보유 수 Lua(REBUILD_QUOTAS_LUA)를 REBUILD_BATCH계정씩(KEYS·ARGV의 계정 차례는 quotas의 차례)
+   * → 홀드 좌석 목록 Lua(REBUILD_SESSION_HOLDS_LUA)를 홀드 REBUILD_BATCH개씩(sessionHolds의 차례. 세대 키가 선 뒤에는 되살린 홀드가 모두 목록에 있어야 한다, ADR-0512)
    * → 끝내기 Lua(FINISH_REBUILD_LUA: 펜싱 카운터 = max(fence, maxToken), 세대 키. ARGV는 gen·keepUntil·maxToken이고 node는 Lua가 구한다) 한 번.
    * 어느 Lua든 READY·STALE이면 거기서 멈춘다
    */
@@ -716,6 +734,14 @@ export class RedisSeatStore implements SeatStore, SeatExpiries, SeatSnapshots, S
       const { step, raw } = rebuildStepOf(await guard(this.redis.evalScript(REBUILD_QUOTAS, keys, [gen, keep, ...batch.map((a) => String(input.quotas.get(a)))])), '다시 만들기 보유 수');
       if (step.result !== 'OK') return step;
       if (count(raw[1], '쓴 수') !== batch.length) throw new Error(`다시 만들기 보유 수 Lua의 쓴 수가 넘긴 계정 수(${batch.length})와 다르다`);
+    }
+    for (let k = 0; k < input.sessionHolds.length; k += REBUILD_BATCH) {
+      const batch = input.sessionHolds.slice(k, k + REBUILD_BATCH);
+      const keys = [seatKeys.epoch(e), seatKeys.rebuild(e), ...batch.map((h) => seatKeys.holds(e, h.purchaseSessionId))];
+      const args = [gen, keep, ...batch.flatMap((h) => [h.holdId, h.seatIds.join(',')])];
+      const { step, raw } = rebuildStepOf(await guard(this.redis.evalScript(REBUILD_SESSION_HOLDS, keys, args)), '다시 만들기 홀드 좌석 목록');
+      if (step.result !== 'OK') return step;
+      if (count(raw[1], '쓴 수') !== batch.length) throw new Error(`다시 만들기 홀드 좌석 목록 Lua의 쓴 수가 넘긴 홀드 수(${batch.length})와 다르다`);
     }
     const keys = [seatKeys.epoch(e), seatKeys.rebuild(e), seatKeys.fence(e)];
     // 세대 키 node는 넘기지 않는다: 끝내기 Lua가 그 노드의 표지를 구해 쓴다(판매 열기와 같은 뜻, BUILD_ORDER PRF-168)

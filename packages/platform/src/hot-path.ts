@@ -19,7 +19,6 @@ export type HotPathStage =
   | 'hold.auto_cursor'
   | 'hold.auto'
   | 'hold.attempts'
-  | 'hold.session_record'
   | 'hold.total'
   | 'payment.confirm.claim'
   | 'payment.confirm.read'

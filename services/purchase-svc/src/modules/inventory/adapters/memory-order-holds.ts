@@ -3,16 +3,13 @@
 import type { Clock } from '@peaket/platform';
 import { MAX_SEATS, type SeatRef } from '../domain/hold.js';
 import type { OrderHoldCheck, OrderHoldLimitQuery, OrderHoldQuery, OrderHoldReader, SeatCallOptions, SeatMap } from '../domain/ports.js';
-import type { MemoryPurchaseSessionStore } from './memory-purchase-session-store.js';
 import type { MemorySeatStore } from './memory-seat-store.js';
 import { heldSeatIdsOf, heldSeatOf, orderHoldQueryShaped } from './redis-order-holds.js';
 import { seatKeys } from './redis-seat-store.js';
 
 export interface MemoryOrderHoldsDeps {
-  /** 홀드 Hash·세대 키(db.peek(eventId)의 holds·epoch) */
+  /** 구매 세션의 홀드 좌석 목록·홀드 Hash·세대 키(db.peek(eventId)의 sessionHolds·holds·epoch) */
   seats: MemorySeatStore;
-  /** 구매 세션의 홀드 목록(holdsOf(jti)) */
-  sessions: MemoryPurchaseSessionStore;
   seatMap: SeatMap;
   clock: Clock;
   /** 있으면 check가 이 오류를 던지는 대신 STORE_UNAVAILABLE로 답한다(좌석 Redis 장애 흉내) */
@@ -26,7 +23,7 @@ const STORE_UNAVAILABLE: OrderHoldCheck = { status: 'STORE_UNAVAILABLE' };
 const isMs = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 
 /**
- * 차례는 RedisOrderHolds와 같다: 모양 → sessions.holdsOf(jti)?.get(holdId)(없으면 NOT_FOUND) → seatMap(config 없음 STORE_UNAVAILABLE, 좌석 없음 NOT_FOUND)
+ * 차례는 RedisOrderHolds와 같다: 모양 → 목록 sessionHolds.get(구매 세션 ID)의 holds.get(holdId)(없으면 NOT_FOUND) → seatMap(config 없음 STORE_UNAVAILABLE, 좌석 없음 NOT_FOUND)
  * → 회차 db의 epoch 없음 STORE_UNAVAILABLE → 좌석마다 holds.get(색인)의 holdId·owner·psid가 같고 kind가 FAN이며 exp > clock.now()이고 heldAt이 모두 같으면 OK(heldAt), 아니면 NOT_FOUND.
  * 시각 칸이 망가졌으면 'PEAKET_CORRUPT_KEY {그 hold 키}' Error다(Lua와 같은 차례: 칸 없음·주인 다름 → 형식 → 만료 → heldAt 다름). 아무것도 바꾸지 않는다
  */
@@ -65,7 +62,7 @@ export class MemoryOrderHolds implements OrderHoldReader {
     if (priority) {
       seatIds = [q.prioritySeatId!];
     } else {
-      const listed = this.deps.sessions.holdsOf(q.purchaseSessionId)?.get(q.holdId);
+      const listed = this.deps.seats.db.peek(q.eventId)?.sessionHolds.get(q.purchaseSessionId)?.holds.get(q.holdId);
       if (listed === undefined) return NOT_FOUND;
       // Redis 칸과 같은 글로 이어 같은 규칙으로 나눈다(망가진 목록은 Error)
       seatIds = heldSeatIdsOf(listed.join(','));

@@ -1,5 +1,5 @@
 // 좌석 Redis 다시 만들기(RB-06)의 값과 형(BUILD_ORDER PRF-143, docs/features/seat-hold.md §6 '다시 만들기(RB-06)의 첫 구현', 명세 specs/seat.qnt rebuild, ADR-0121).
-import { HOLD_TTL_MS, KEY_PART, type SeatRef } from './hold.js';
+import { HOLD_TTL_MS, KEY_PART, MAX_SEATS, type SeatRef } from './hold.js';
 
 /** 다시 만들기 임대 60초 [가정]. 이 안에 끝나야 다른 파드가 이어 받지 않는다 */
 export const REBUILD_LEASE_MS = 60_000;
@@ -296,6 +296,38 @@ export function quotasOf(seats: readonly RebuildSeat[]): Map<string, number> {
   return q;
 }
 
+/**
+ * 되살린 홀드 하나의 홀드 좌석 목록(구매 세션의 s:{event:E}:holds:{jti}의 h:{holdId} 칸, ADR-0512 결정 5).
+ * purchaseSessionId와 holdId는 키·칸 이름에 들어가는 KEY_PART 모양이고 좌석은 1 ~ MAX_SEATS개다
+ */
+export interface RebuildSessionHold {
+  purchaseSessionId: string;
+  holdId: string;
+  seatIds: readonly string[];
+}
+
+/**
+ * 좌석 Redis에 쓸 좌석들에서 구매 세션마다의 홀드 좌석 목록을 만든다(ADR-0512 결정 5): 되살린(HELD) 팬 홀드를 (구매 세션, holdId)로 묶고 좌석 ID는 오름차순이다.
+ * 좌석마다 토큰이 달라도(바꾸기로 더한 좌석) 한 홀드다. 넣지 않는 것:
+ * - 판매 좌석(결제를 접수한 뒤에는 목록을 쓰지 않는다)과 우선 구매 보류(구매 세션이 없다)
+ * - 구매 세션 ID나 holdId가 KEY_PART가 아닌 좌석(그 칸이 빈 옛 원장 행)
+ * - 좌석이 MAX_SEATS를 넘는 홀드. 정상 홀드는 넘지 않고, 원장이 어긋난 홀드 하나 때문에 끝내기가 거절되어(assertRebuildFinish) 회차 전체가 열리지 않는 일을 막는다. 그 홀드는 만료로 풀린다
+ */
+export function sessionHoldsOf(seats: readonly RebuildSeat[]): RebuildSessionHold[] {
+  const byHold = new Map<string, RebuildSessionHold & { seatIds: string[] }>();
+  for (const s of seats) {
+    if (s.mode !== 'HELD' || s.kind !== 'FAN' || !KEY_PART.test(s.purchaseSessionId) || !KEY_PART.test(s.holdId)) continue;
+    // 두 ID 모두 KEY_PART라 '|'가 들지 않는다
+    const k = `${s.purchaseSessionId}|${s.holdId}`;
+    const hold = byHold.get(k);
+    if (hold) hold.seatIds.push(s.seat.seatId);
+    else byHold.set(k, { purchaseSessionId: s.purchaseSessionId, holdId: s.holdId, seatIds: [s.seat.seatId] });
+  }
+  const holds = [...byHold.values()].filter((h) => h.seatIds.length <= MAX_SEATS);
+  for (const h of holds) h.seatIds.sort();
+  return holds;
+}
+
 const isNonNegativeInt = (v: unknown): v is number => Number.isSafeInteger(v) && (v as number) >= 0;
 
 /** 판 번호의 모양: 1 이상의 정수(15자리 이하, 묶기 Lua가 받는 값) */
@@ -352,14 +384,16 @@ export function assertRebuildSeats(eventId: string, seats: readonly RebuildSeat[
  */
 export interface RebuildFinishInput {
   quotas: ReadonlyMap<string, number>;
+  /** 되살린 홀드마다의 홀드 좌석 목록(sessionHoldsOf). 세대 키를 쓰기 전에 그 구매 세션의 목록에 적는다 */
+  sessionHolds: readonly RebuildSessionHold[];
   gen: number;
   keepUntilMs: number;
   maxToken?: number;
 }
 
 /**
- * 끝내기(SeatRebuildTarget.finish) 입력의 모양: eventId·계정은 KEY_PART, 보유 수는 1 이상의 안전한 정수, gen은 assertGen,
- * keepUntilMs는 양의 안전한 정수, maxToken은 있으면 0 이상의 안전한 정수
+ * 끝내기(SeatRebuildTarget.finish) 입력의 모양: eventId·계정은 KEY_PART, 보유 수는 1 이상의 안전한 정수, 홀드 좌석 목록은 RebuildSessionHold의 모양,
+ * gen은 assertGen, keepUntilMs는 양의 안전한 정수, maxToken은 있으면 0 이상의 안전한 정수
  * @throws RangeError 위 모양이 아님
  */
 export function assertRebuildFinish(eventId: string, input: RebuildFinishInput): void {
@@ -370,5 +404,10 @@ export function assertRebuildFinish(eventId: string, input: RebuildFinishInput):
   for (const [a, n] of input.quotas) {
     if (!KEY_PART.test(a)) throw new RangeError('계정 ID가 키 조각 모양이 아니다');
     if (!Number.isSafeInteger(n) || n < 1) throw new RangeError(`보유 수가 1 이상의 정수가 아니다: ${n}`);
+  }
+  for (const h of input.sessionHolds) {
+    if (!KEY_PART.test(h.purchaseSessionId)) throw new RangeError('홀드 좌석 목록의 구매 세션 ID가 키 조각 모양이 아니다');
+    if (!KEY_PART.test(h.holdId)) throw new RangeError('홀드 좌석 목록의 holdId가 키 조각 모양이 아니다');
+    if (h.seatIds.length < 1 || h.seatIds.length > MAX_SEATS) throw new RangeError(`홀드 좌석 목록의 좌석은 1 ~ ${MAX_SEATS}개다: ${h.seatIds.length}`);
   }
 }

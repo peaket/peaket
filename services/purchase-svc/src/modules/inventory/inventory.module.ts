@@ -30,7 +30,6 @@ import {
   SEAT_MAP_SECTIONS,
   SEAT_SALES,
   SEAT_SNAPSHOTS,
-  SESSION_HOLDS,
   HOLD_FUNNEL,
   type HoldFunnel,
   type SessionEndedLog,
@@ -59,11 +58,11 @@ import { PurchaseSessionController } from './inbound/purchase-session.controller
 import { SnapshotController } from './inbound/snapshot.controller.js';
 
 /**
- * 스냅샷 API와 구매 세션 홀드 기록의 조립 값(BUILD_ORDER PRF-137). 주면 SnapshotController를 켜고 HoldSeats가 새 홀드를 구매 세션에 기록한다.
+ * 스냅샷 API와 구매 세션의 조립 값(BUILD_ORDER PRF-137). 주면 SnapshotController를 켠다.
  * 요청 인증 훅의 sessions(PurchaseSessionAccess)와 같은 저장소를 가리켜야 같은 세션을 본다
  */
 export interface AdmissionOptions {
-  /** 구매 세션 저장소(열기·홀드 기록) */
+  /** 구매 세션 저장소(열기·끝내기) */
   store: PurchaseSessionStore;
   /** SESSION_STARTED를 회차 Stream에 더하는 길 */
   startedLog: SessionStartedLog;
@@ -77,7 +76,7 @@ export interface AdmissionOptions {
   issuer: string;
   /** 구매 세션을 끝낸 뒤 부를 고리(EndPurchaseSession onEnded, BUILD_ORDER PRF-172). 운영은 purchase DB가 있을 때 booking OrderExpiry.onSessionEnded를 잇는다 */
   onSessionEnded?: EndPurchaseSessionDeps['onEnded'];
-  /** 홀드 다시 읽기·해제·연장(BUILD_ORDER HOT-070). 있으면 그 경로를 열고 끝난 세션의 홀드를 푼다 */
+  /** 홀드 다시 읽기·해제·연장(BUILD_ORDER HOT-070). 있으면 그 경로를 열고, 세션이 끝나면 홀드 좌석 목록을 닫고 홀드를 푼다(ADR-0512) */
   manageHolds?: ManageHolds;
   /** 판매 일시정지 유휴 시계(sale-control 파드 메모리, ADR-0365 결정 8). 있으면 정리 반복이 정지 동안 유휴로 끝내지 않는다 */
   salePauses?: SaleIdleClock;
@@ -108,7 +107,7 @@ export type InventoryModuleOptions = (
    */
   | { storage: 'memory'; store?: SeatStore; seatMap?: SeatMap & SeatMapSections & SeatMapAuto; attempts?: HoldAttempts; signals?: SeatSignals; seatBehavior?: SeatBehaviorReporter }
 ) & {
-  /** 스냅샷 API·홀드 기록. 없으면 스냅샷 경로를 열지 않는다(기존 시험·조립) */
+  /** 스냅샷 API·구매 세션. 없으면 스냅샷 경로를 열지 않는다(기존 시험·조립) */
   admission?: AdmissionOptions;
   /** 구매 세션. createService의 purchaseSessions에 넘긴 것과 같은 객체여야 한다(요청 서명 확인과 세션 읽기가 같은 세션을 본다) */
   sessions: PurchaseSessionAccess;
@@ -178,7 +177,6 @@ export class InventoryModule {
     const optionalLoggerToken = { token: PLATFORM_LOGGER, optional: true };
     const snapshotProviders: Provider[] = o.admission
       ? [
-          { provide: SESSION_HOLDS, useValue: o.admission.store },
           { provide: SEAT_SNAPSHOTS, useExisting: SEAT_STORE },
           { provide: SEAT_MAP_SECTIONS, useExisting: SEAT_MAP },
           {

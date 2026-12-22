@@ -1,16 +1,18 @@
-// 홀드 수명 연산의 좌석 Redis 구현(HoldLifecycle, docs/features/seat-hold.md §5, Lua 계약은 hold-lifecycle-lua.ts, BUILD_ORDER HOT-070).
+// 홀드 수명 연산과 구매 세션의 홀드 좌석 목록의 좌석 Redis 구현(HoldLifecycle, docs/features/seat-hold.md §3·§5, Lua 계약은 hold-lifecycle-lua.ts, BUILD_ORDER HOT-070, ADR-0512).
 import { type HotRedis, redisScript } from '@peaket/platform';
-import { HOLD_EXTENSION_MS, type HoldAmendInput, type HoldAmendResult, type HoldExtendResult, type HoldFreezeResult, type HoldGraceResult, type HoldLifecycle, type HoldMarkResult, type HoldMemberPage, type HoldReadResult, type HoldReleaseResult, type HoldTarget } from '../domain/hold-lifecycle.js';
-import { REHOLD_WAIT_MS, type SeatRef } from '../domain/hold.js';
+import { CLOSED_LIST_KEEP_MS, HOLD_EXTENSION_MS, type HoldAmendInput, type HoldAmendResult, type HoldExtendResult, type HoldFreezeResult, type HoldGraceResult, type HoldLifecycle, type HoldMarkResult, type HoldMemberPage, type HoldReadResult, type HoldReleaseResult, type HoldTarget, type SessionHoldEntry } from '../domain/hold-lifecycle.js';
+import { heldSeatIdsOf, KEY_PART, REHOLD_WAIT_MS, type SeatRef } from '../domain/hold.js';
 import type { SeatCallOptions } from '../domain/ports.js';
-import { HOLD_AMEND_LUA, HOLD_EXTEND_LUA, HOLD_FREEZE_LUA, HOLD_GRACE_LUA, HOLD_MARK_ORDERED_LUA, HOLD_READ_LUA, HOLD_RELEASE_LUA, HOLD_THAW_LUA } from './hold-lifecycle-lua.js';
+import { CLOSE_SESSION_HOLDS_LUA, HOLD_AMEND_LUA, HOLD_EXTEND_LUA, HOLD_FREEZE_LUA, HOLD_GRACE_LUA, HOLD_MARK_ORDERED_LUA, HOLD_READ_LUA, HOLD_RELEASE_LUA, HOLD_THAW_LUA } from './hold-lifecycle-lua.js';
 import { guard, seatKeys } from './redis-seat-store.js';
+import { sessionHoldEntries, sessionHoldEntriesOfHash } from './session-hold-entries.js';
 
 const READ = redisScript(HOLD_READ_LUA);
 const RELEASE = redisScript(HOLD_RELEASE_LUA);
 const EXTEND = redisScript(HOLD_EXTEND_LUA);
 const GRACE = redisScript(HOLD_GRACE_LUA);
 const AMEND = redisScript(HOLD_AMEND_LUA);
+const CLOSE = redisScript(CLOSE_SESSION_HOLDS_LUA);
 const MARK = redisScript(HOLD_MARK_ORDERED_LUA);
 const FREEZE = redisScript(HOLD_FREEZE_LUA);
 const THAW = redisScript(HOLD_THAW_LUA);
@@ -29,15 +31,44 @@ function num(v: unknown, what: string): number {
 /** 키 이름 묶음(docs/data.md §3) */
 export const holdLifecycleKeys = { ordered: seatKeys.ordered, paused: seatKeys.paused };
 
+/** 구매 세션의 홀드 좌석 목록 키. 해시 태그를 깨는 ID가 키로 가지 않게 모양을 먼저 본다(틀리면 RangeError) */
+function listKeyOf(eventId: string, purchaseSessionId: string): string {
+  if (!KEY_PART.test(eventId)) throw new RangeError('회차 ID가 키 조각 모양이 아니다');
+  if (!KEY_PART.test(purchaseSessionId)) throw new RangeError('구매 세션 ID가 키 조각 모양이 아니다');
+  return seatKeys.holds(eventId, purchaseSessionId);
+}
+
+/** 앱이 읽은 목록 글(HoldTarget.seats는 목록에서 읽은 차례 그대로다). Lua가 지금 목록과 견준다 */
+const listTextOf = (t: HoldTarget): string => t.seats.map((s) => s.seatId).join(',');
+
 export class RedisHoldLifecycle implements HoldLifecycle {
   constructor(private readonly redis: HotRedis) {}
 
+  async heldSeats(eventId: string, purchaseSessionId: string, holdId: string, o?: SeatCallOptions): Promise<string[] | null> {
+    const key = listKeyOf(eventId, purchaseSessionId);
+    if (!KEY_PART.test(holdId)) throw new RangeError('holdId가 키 조각 모양이 아니다');
+    const v = await guard(this.redis.command(['HGET', key, `h:${holdId}`], { key, ...deadlineOf(o) }));
+    return v === null || v === undefined ? null : heldSeatIdsOf(str(v));
+  }
+
+  async sessionHolds(eventId: string, purchaseSessionId: string, o?: SeatCallOptions): Promise<SessionHoldEntry[]> {
+    const key = listKeyOf(eventId, purchaseSessionId);
+    return sessionHoldEntriesOfHash(await guard(this.redis.command(['HGETALL', key], { key, ...deadlineOf(o) })));
+  }
+
+  async closeSession(eventId: string, purchaseSessionId: string, o?: SeatCallOptions): Promise<SessionHoldEntry[]> {
+    const key = listKeyOf(eventId, purchaseSessionId);
+    const r = await guard(this.redis.evalScript(CLOSE, [key], [String(CLOSED_LIST_KEEP_MS)], deadlineOf(o)));
+    if (!Array.isArray(r)) throw new Error('홀드 좌석 목록 닫기 Lua가 모르는 값을 돌려줬다');
+    return sessionHoldEntries(r);
+  }
+
   async read(t: HoldTarget, o?: SeatCallOptions): Promise<HoldReadResult> {
-    const keys = [seatKeys.epoch(t.eventId), ...t.seats.map((s) => seatKeys.hold(t.eventId, s.index))];
-    const r = (await guard(this.redis.evalScript(READ, keys, [t.holdId, t.accountId, t.purchaseSessionId], deadlineOf(o)))) as unknown[];
+    const keys = [seatKeys.epoch(t.eventId), seatKeys.holds(t.eventId, t.purchaseSessionId), ...t.seats.map((s) => seatKeys.hold(t.eventId, s.index))];
+    const r = (await guard(this.redis.evalScript(READ, keys, [t.holdId, t.accountId, t.purchaseSessionId, listTextOf(t)], deadlineOf(o)))) as unknown[];
     if (!Array.isArray(r)) throw new Error('홀드 읽기 Lua가 모르는 값을 돌려줬다');
     const kind = str(r[0]);
-    if (kind === 'NOT_READY' || kind === 'NOT_FOUND') return { kind };
+    if (kind === 'NOT_READY' || kind === 'NOT_FOUND' || kind === 'LIST_CHANGED') return { kind };
     if (kind !== 'OK') throw new Error('홀드 읽기 Lua가 모르는 결과를 돌려줬다');
     return { kind: 'OK', expiresAtMs: num(r[1], '만료 시각'), extended: str(r[2]) === '1', fencingToken: num(r[3], '토큰'), frozen: str(r[4]) === '1' };
   }
@@ -55,13 +86,14 @@ export class RedisHoldLifecycle implements HoldLifecycle {
       seatKeys.rel(e, a),
       holdLifecycleKeys.ordered(e),
       holdLifecycleKeys.paused(e),
+      seatKeys.holds(e, t.purchaseSessionId),
       ...t.seats.map((s) => seatKeys.hold(e, s.index)),
     ];
-    const args = [a, t.holdId, t.purchaseSessionId, String(REHOLD_WAIT_MS), String(keepUntilMs), seatKeys.section(e, ''), ...t.seats.flatMap((s) => [String(s.index), String(s.sectionIndex), String(s.seatOffset), s.seatId, s.tierId, s.sectionId])];
+    const args = [a, t.holdId, t.purchaseSessionId, String(REHOLD_WAIT_MS), String(keepUntilMs), seatKeys.section(e, ''), listTextOf(t), ...t.seats.flatMap((s) => [String(s.index), String(s.sectionIndex), String(s.seatOffset), s.seatId, s.tierId, s.sectionId])];
     const r = (await guard(this.redis.evalScript(RELEASE, keys, args, deadlineOf(o)))) as unknown[];
     if (!Array.isArray(r)) throw new Error('홀드 해제 Lua가 모르는 값을 돌려줬다');
     const kind = str(r[0]);
-    if (kind === 'NOT_READY' || kind === 'NOT_FOUND' || kind === 'PINNED') return { kind };
+    if (kind === 'NOT_READY' || kind === 'NOT_FOUND' || kind === 'LIST_CHANGED' || kind === 'PINNED') return { kind };
     if (kind !== 'OK') throw new Error('홀드 해제 Lua가 모르는 결과를 돌려줬다');
     const released = num(r[1], '푼 수');
     if (released > t.seats.length) throw new Error('홀드 해제 Lua의 푼 수가 넘긴 좌석 수보다 크다');
@@ -69,21 +101,21 @@ export class RedisHoldLifecycle implements HoldLifecycle {
   }
 
   async extend(t: HoldTarget, o?: SeatCallOptions): Promise<HoldExtendResult> {
-    const keys = [seatKeys.expiry(t.eventId), seatKeys.epoch(t.eventId), ...t.seats.map((s) => seatKeys.hold(t.eventId, s.index))];
-    const r = (await guard(this.redis.evalScript(EXTEND, keys, [t.accountId, t.holdId, t.purchaseSessionId, String(HOLD_EXTENSION_MS)], deadlineOf(o)))) as unknown[];
+    const keys = [seatKeys.expiry(t.eventId), seatKeys.epoch(t.eventId), seatKeys.holds(t.eventId, t.purchaseSessionId), ...t.seats.map((s) => seatKeys.hold(t.eventId, s.index))];
+    const r = (await guard(this.redis.evalScript(EXTEND, keys, [t.accountId, t.holdId, t.purchaseSessionId, String(HOLD_EXTENSION_MS), listTextOf(t)], deadlineOf(o)))) as unknown[];
     if (!Array.isArray(r)) throw new Error('홀드 연장 Lua가 모르는 값을 돌려줬다');
     const kind = str(r[0]);
-    if (kind === 'NOT_READY' || kind === 'NOT_FOUND' || kind === 'PINNED' || kind === 'ALREADY') return { kind };
+    if (kind === 'NOT_READY' || kind === 'NOT_FOUND' || kind === 'LIST_CHANGED' || kind === 'PINNED' || kind === 'ALREADY') return { kind };
     if (kind !== 'OK') throw new Error('홀드 연장 Lua가 모르는 결과를 돌려줬다');
     return { kind: 'OK', expiresAtMs: num(r[1], '새 만료 시각'), fencingToken: num(r[2], '토큰') };
   }
 
   async grace(t: HoldTarget, o?: SeatCallOptions): Promise<HoldGraceResult> {
-    const keys = [seatKeys.expiry(t.eventId), seatKeys.epoch(t.eventId), ...t.seats.map((s) => seatKeys.hold(t.eventId, s.index))];
-    const r = (await guard(this.redis.evalScript(GRACE, keys, [t.accountId, t.holdId, t.purchaseSessionId, String(HOLD_EXTENSION_MS)], deadlineOf(o)))) as unknown[];
+    const keys = [seatKeys.expiry(t.eventId), seatKeys.epoch(t.eventId), seatKeys.holds(t.eventId, t.purchaseSessionId), ...t.seats.map((s) => seatKeys.hold(t.eventId, s.index))];
+    const r = (await guard(this.redis.evalScript(GRACE, keys, [t.accountId, t.holdId, t.purchaseSessionId, String(HOLD_EXTENSION_MS), listTextOf(t)], deadlineOf(o)))) as unknown[];
     if (!Array.isArray(r)) throw new Error('홀드 체크아웃 연장 Lua가 모르는 값을 돌려줬다');
     const kind = str(r[0]);
-    if (kind === 'NOT_READY' || kind === 'NOT_FOUND' || kind === 'PINNED') return { kind };
+    if (kind === 'NOT_READY' || kind === 'NOT_FOUND' || kind === 'LIST_CHANGED' || kind === 'PINNED') return { kind };
     if (kind !== 'OK') throw new Error('홀드 체크아웃 연장 Lua가 모르는 결과를 돌려줬다');
     return { kind: 'OK', expiresAtMs: num(r[1], '새 만료 시각'), fencingToken: num(r[2], '토큰') };
   }
@@ -113,6 +145,7 @@ export class RedisHoldLifecycle implements HoldLifecycle {
       seatKeys.rel(e, a),
       seatKeys.fence(e),
       seatKeys.ctl(e),
+      seatKeys.holds(e, t.purchaseSessionId),
       ...union.map((x) => seatKeys.hold(e, x.seat.index)),
     ];
     const args = [
@@ -123,6 +156,7 @@ export class RedisHoldLifecycle implements HoldLifecycle {
       String(REHOLD_WAIT_MS),
       seatKeys.section(e, ''),
       String(change.limit),
+      listTextOf(t),
       ...union.flatMap((x) => [
         String(x.seat.index),
         String(x.seat.sectionIndex),
@@ -142,7 +176,7 @@ export class RedisHoldLifecycle implements HoldLifecycle {
       const fencingToken = num(r[2], '토큰');
       return { kind: 'OK', expiresAtMs, fencingToken };
     }
-    if (kind === 'EMPTY' || kind === 'NOT_FOUND' || kind === 'PINNED' || kind === 'PAUSED' || kind === 'NOT_READY' || kind === 'QUOTA_EXCEEDED') return { kind };
+    if (kind === 'EMPTY' || kind === 'SESSION_ENDED' || kind === 'LIST_CHANGED' || kind === 'NOT_FOUND' || kind === 'PINNED' || kind === 'PAUSED' || kind === 'NOT_READY' || kind === 'QUOTA_EXCEEDED') return { kind };
     if (kind === 'CONFLICT') return { kind: 'CONFLICT', seatId: str(r[1]) };
     if (kind === 'REHOLD_WAIT') {
       const availableAtMs = num(r[1], '다시 잡기 시각');

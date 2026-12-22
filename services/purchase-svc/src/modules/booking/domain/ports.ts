@@ -228,18 +228,18 @@ export interface OrderHoldQuery {
   readonly accountId: string;
   /** 본문 holdId(모양은 보지 않은 글 그대로) */
   readonly holdId: string;
-  /** 우선 구매 입장의 권리 ID. 있으면 구매 세션 홀드 목록 대신 그 권리의 보류 좌석을 본다(GAT-135) */
+  /** 우선 구매 입장의 권리 ID. 있으면 구매 세션의 홀드 좌석 목록 대신 그 권리의 보류 좌석을 본다(GAT-135) */
   readonly priorityGrantId?: string;
   /** 우선 구매 보류 좌석 ID(priority_grant.seat_id). priorityGrantId가 있을 때만 */
   readonly prioritySeatId?: string;
-  /** 주문 항목의 좌석 ID(만료 판정의 '홀드 남음' 확인 OrderExpiryInventory.holdRemains만 쓴다. 주문 생성의 check는 세션의 홀드 목록에서 읽으므로 쓰지 않는다, BUILD_ORDER PRF-172) */
+  /** 주문 항목의 좌석 ID(만료 판정의 '홀드 남음' 확인 OrderExpiryInventory.holdRemains만 쓴다. 주문 생성의 check는 구매 세션의 홀드 좌석 목록에서 읽으므로 쓰지 않는다, BUILD_ORDER PRF-172) */
   readonly seatIds?: readonly string[];
 }
 
 /** 홀드 확인 결과 */
 export type OrderHoldCheck =
   /**
-   * heldAtMs: 홀드를 잡은 시각(홀드 Hash heldAt, 좌석마다 같다). seats: 구매 세션에 기록한 좌석 차례(좌석 ID 오름차순).
+   * heldAtMs: 홀드를 잡은 시각(홀드 Hash heldAt, 좌석마다 같다). seats: 구매 세션의 홀드 좌석 목록에 적힌 차례(뜻이 없다: 자동 배정은 좌석 색인 차례, 그 밖은 좌석 ID 차례).
    * limit: 홀드 때 쓴 1인 한도(판매 정책 규칙 결과, BAT-051). 옛 홀드처럼 칸이 없으면 undefined다
    */
   | { readonly status: 'OK'; readonly heldAtMs: number; readonly seats: readonly HeldSeat[]; readonly limit?: number; readonly kind?: 'FAN' | 'PRIORITY'; readonly priorityGrantId?: string }
@@ -250,14 +250,14 @@ export type OrderHoldCheck =
 
 /**
  * 주문 생성의 홀드 확인(inventory가 구현한다: adapters/redis-order-holds.ts·memory-order-holds.ts, Lua 계약은 adapters/order-hold-lua.ts).
- * 본문의 holdId가 그 구매 세션의 홀드 목록(s:session:{sid}의 h:{holdId})에 있고, 그 좌석들의 홀드 Hash가 모두 같은 holdId·owner(계정)·psid(구매 세션)이며
+ * 본문의 holdId가 그 구매 세션의 홀드 좌석 목록(s:{event:E}:holds:{sid}의 h:{holdId}, ADR-0512)에 있고, 그 좌석들의 홀드 Hash가 모두 같은 holdId·owner(계정)·psid(구매 세션)이며
  * 만료 전(Redis TIME 기준)인지 본다. 읽기만 한다(아무것도 쓰지 않는다)
  */
 export interface OrderHolds {
   /** @param o.deadlineMs 좌석 Redis 호출 하나의 마감(ms, 1 이상 정수). 없으면 플랫폼 기본 */
   check(q: OrderHoldQuery, o?: { deadlineMs?: number }): Promise<OrderHoldCheck>;
   /**
-   * 홀드 Hash의 `lim`(홀드 때 쓴 1인 한도, BAT-051). 구매 세션의 홀드 목록을 보지 않고 좌석 Hash만 읽는다
+   * 홀드 Hash의 `lim`(홀드 때 쓴 1인 한도, BAT-051). 구매 세션의 홀드 좌석 목록을 보지 않고 좌석 Hash만 읽는다
    * (세션이 끝난 뒤 예약해도 규칙 한도를 잃지 않게). 홀드가 없거나 `lim` 칸이 없으면 undefined. 읽기만 한다
    */
   limit(q: OrderHoldLimitQuery, o?: { deadlineMs?: number }): Promise<number | undefined>;
@@ -2082,7 +2082,7 @@ export interface OrderExpiryInventory {
    */
   sessionEnded(purchaseSessionId: string): Promise<boolean>;
   /**
-   * 그 주문의 홀드가 아직 남았나(q.seatIds의 좌석 가운데 한 좌석이라도 홀드 Hash의 holdId가 q.holdId면 true). 구매 세션의 홀드 목록은 보지 않는다(세션을 끝내면 목록이 지워져도 홀드는 살아 있다).
+   * 그 주문의 홀드가 아직 남았나(q.seatIds의 좌석 가운데 한 좌석이라도 홀드 Hash의 holdId가 q.holdId면 true). 구매 세션의 홀드 좌석 목록은 보지 않는다(세션을 끝내면 목록은 곧(60초) 사라져도 홀드는 살아 있다).
    * 좌석맵 판에 없는 좌석이 있거나 좌석을 모르면 true(아직, 안전망이 다시 본다).
    * @throws OrderSeatStoreUnavailable 좌석 Redis 일시 장애(풀렸다고 보지 않는다)
    */

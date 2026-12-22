@@ -26,11 +26,6 @@ export const SEAT_STORE_RETRY_AFTER_SEC = 2;
  * 플랫폼 REDIS_CALL_DEADLINE_MS(100)와 같은 값이다
  */
 export const SEAT_CALL_CAP_MS = 100;
-/**
- * 새 홀드를 구매 세션 상태에 기록하는 호출(recordHold)의 마감 상한 20ms [가정](BUILD_ORDER PRF-137 리뷰). 홀드는 이미 좌석 Redis에 확정된 뒤라 보조 기록이 느려도
- * 응답을 100ms까지 붙들지 않게 한다. 부를 때 마감 = min(남은 시간, 이 값)이고, 남은 시간이 SEAT_CALL_MIN_REMAINING_MS 미만이면 부르지 않는다
- */
-export const SESSION_RECORD_CAP_MS = 20;
 /** 좌석 Redis를 부르기 전 남은 시간이 이보다 작으면 부르지 않고 504 deadline-exceeded로 끝낸다(5ms [가정], guidelines §5, BUILD_ORDER PRF-135) */
 export const SEAT_CALL_MIN_REMAINING_MS = 5;
 
@@ -69,7 +64,7 @@ export interface HoldInput {
   eventId: string;
   /** 소유 계정(플랫폼 인증 가드가 정한 계정). quota:{account}·rel:{account}·idem:{account}:{key}의 계정 */
   accountId: string;
-  /** 구매 세션 ID. 홀드 Hash의 psid */
+  /** 구매 세션 ID. 홀드 Hash의 psid이고 홀드 좌석 목록 키 s:{event:E}:holds:{jti}의 jti다 */
   purchaseSessionId: string;
   /** purchase-svc가 Lua 전에 만든 홀드 ID(UUIDv7) */
   holdId: string;
@@ -83,6 +78,11 @@ export interface HoldInput {
   limit: number;
   /** 회차 키의 만료 시각(epoch ms) = 판매 종료 + KEEP_AFTER_SALE_END_MS. 키 수명이 이보다 짧거나 없을 때만 이 시각으로 건다 */
   keepUntilMs: number;
+  /**
+   * 구매 세션의 홀드 좌석 목록 키의 만료 시각(epoch ms) = 세션 최대 체류 + SESSION_KEY_GRACE_MS(세션 상태 키와 같다, ADR-0512). 목록 키에만 쓰고 거는 규칙은 keepUntilMs와 같다.
+   * 저장소 시각 이하면 이미 끝난 세션이라 SESSION_ENDED다
+   */
+  sessionKeepUntilMs: number;
 }
 
 /** 잡은 홀드(처음 응답). OK와 IDEM_REPLAY가 같은 모양이다 */
@@ -111,13 +111,14 @@ export interface HeldHold {
  * 4. CONFLICT: 요청 좌석 가운데 비트가 1인 좌석이 있다. seatId는 seats 차례로 첫 충돌 좌석(409 seat-already-held)
  * 5. REHOLD_WAIT: 비트는 모두 0인데 rel:{account} 점수가 지금(Redis TIME)보다 큰 좌석이 있다. seatIds는 그런 좌석 모두(seats 차례),
  *    availableAtMs는 그 가운데 가장 늦은 점수(409 seat-recently-released). 경합(4)이 먼저다
- * 6. QUOTA_EXCEEDED: 지금 보유 수(키가 없으면 0) + 좌석 수 > limit(422 purchase-limit-exceeded)
- * 7. OK: 썼다(쓰는 것은 SeatStore.hold의 설명)
+ * 6. SESSION_ENDED: 구매 세션이 끝났다(홀드 좌석 목록에 end가 있거나 sessionKeepUntilMs가 저장소 시각 이하. 401 purchase-session-ended, ADR-0512)
+ *    QUOTA_EXCEEDED: 지금 보유 수(키가 없으면 0) + 좌석 수 > limit(422 purchase-limit-exceeded). 끝난 세션이 먼저다
+ * 7. OK: 썼다(쓰는 것은 SeatStore.hold의 설명). firstInSession은 이 구매 세션의 첫 홀드인가(목록의 첫 홀드 표시 fh를 이번에 처음 썼는가)
  *
  * 5와 6 사이에서 쓰기 전 지킴을 본다(추천 적용 2026-11-04). 걸리면 결과가 아니라 일시 장애가 아닌 Error를 던지고 아무것도 쓰지 않는다:
  * keepUntilMs가 저장소 시각(Lua는 TIME, 메모리는 Clock) 이하, 보유 수 값이 표준 10진 정수(isStandardInt: '0' 또는 첫 자리 1~9에 18자리 이하.
  * INCRBY가 받는 값이라 '007'·20자리·'-1'·'1e3'·' 5'·'0x10'·'1.5'·'' 모두 거절, A1)가 아님, fence 값이 10진 정수 글(^%d+$)이 아님(SET만 하는 값이라 앞 0은 받는다),
- * expiry(zset)·stream(stream)·secver(hash)·hold:{색인}(hash) 키의 형이 틀림(키가 없으면 통과). 오류 글은 keepUntil이 PEAKET_KEEP_UNTIL_PAST, 값·형이 PEAKET_CORRUPT_KEY다.
+ * expiry(zset)·stream(stream)·secver(hash)·holds:{구매 세션}(hash)·hold:{색인}(hash) 키의 형이 틀림(키가 없으면 통과). 오류 글은 keepUntil이 PEAKET_KEEP_UNTIL_PAST, 값·형이 PEAKET_CORRUPT_KEY다.
  * 토큰이 2^53 − 1을 넘는 것(PEAKET_FENCE_OVERFLOW)도 같은 방식이다.
  *
  * 덧붙인 지킴(PRF-130 리뷰 낮음 3, BUILD_ORDER PRF-135): 같은 자리(5와 6 사이)에서
@@ -125,13 +126,14 @@ export interface HeldHold {
  * 바뀌지 않을 구역의 칸은 보지 않는다. 메모리 구현은 secver 값의 String이 표준 10진 정수가 아니면(1.5·−1·NaN·'007') 같은 오류다
  */
 export type HoldResult =
-  | ({ kind: 'OK' } & HeldHold)
+  | ({ kind: 'OK'; firstInSession: boolean } & HeldHold)
   | { kind: 'NOT_READY' }
   | ({ kind: 'IDEM_REPLAY' } & HeldHold)
   | { kind: 'IDEM_REUSED' }
   | { kind: 'PAUSED' }
   | { kind: 'CONFLICT'; seatId: string }
   | { kind: 'REHOLD_WAIT'; seatIds: string[]; availableAtMs: number }
+  | { kind: 'SESSION_ENDED' }
   | { kind: 'QUOTA_EXCEEDED' };
 
 /** SeatStore.replay의 입력: 멱등 범위(계정 × 키)와 이 요청의 지문(holdFingerprint) */
@@ -218,13 +220,18 @@ export function holdFingerprint(seatIds: readonly string[]): string {
 }
 
 /**
- * 구매 세션 상태의 h:{holdId} 칸(좌석 ID 쉼표 목록)을 좌석 ID들로 나눈다. 비었거나, 좌석 ID 모양이 아닌 조각·빈 조각·같은 좌석이 있거나, MAX_SEATS를 넘으면
- * Error(망가진 칸. NOT_FOUND로 숨기지 않는다). 오류 글에 칸 값을 싣지 않는다
+ * 구매 세션의 홀드 좌석 목록 s:{event:E}:holds:{jti}의 h:{holdId} 칸(좌석 ID 쉼표 글)을 좌석 ID들로 나눈다(적힌 차례).
+ * 비었거나, 좌석 ID 모양이 아닌 조각·빈 조각·같은 좌석이 있거나, MAX_SEATS를 넘으면 망가진 칸이라 undefined다
  */
-export function heldSeatIdsOf(text: string): string[] {
+export function parseHeldSeatIds(text: string): string[] | undefined {
   const ids = text.split(',');
-  if (text === '' || ids.length > MAX_SEATS || ids.some((s) => !SEAT_ID_PATTERN.test(s)) || new Set(ids).size !== ids.length) {
-    throw new Error('구매 세션 상태의 홀드 목록 칸(h:{holdId})이 망가졌다');
-  }
+  const broken = ids.length > MAX_SEATS || ids.some((s) => !SEAT_ID_PATTERN.test(s)) || new Set(ids).size !== ids.length;
+  return broken ? undefined : ids;
+}
+
+/** parseHeldSeatIds와 같되 망가진 칸이면 Error다(없는 홀드 NOT_FOUND로 숨기지 않는다). 오류 글에 칸 값을 싣지 않는다 */
+export function heldSeatIdsOf(text: string): string[] {
+  const ids = parseHeldSeatIds(text);
+  if (!ids) throw new Error('구매 세션의 홀드 좌석 목록 칸(h:{holdId})이 망가졌다');
   return ids;
 }

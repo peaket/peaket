@@ -1,6 +1,6 @@
 // 좌석 Redis 다시 만들기 RB-06(BUILD_ORDER PRF-143, docs/features/seat-hold.md §6 '다시 만들기(RB-06)의 첫 구현', 명세 specs/seat.qnt rebuild).
 // 차례: 세대 키가 있으면 READY → purchase DB 임대를 잡으며 판 번호를 올려 커밋(못 잡으면 BUSY) → 시작 Lua(begin: 앞 시도의 bitmap·만료 인덱스를 지우고 rebuild 키 = gen) →
-// 판매·원장 홀드·판매 좌석 원장 행 읽기 → 좌석맵 판으로 색인 바꾸기 → 좌석 Lua(REBUILD_BATCH석씩) → 보유 수·펜싱 카운터와 세대 키를 마지막에 → 임대 비우기(실패해도 비운다).
+// 판매·원장 홀드·판매 좌석 원장 행 읽기 → 좌석맵 판으로 색인 바꾸기 → 좌석 Lua(REBUILD_BATCH석씩) → 보유 수·구매 세션의 홀드 좌석 목록·펜싱 카운터와 세대 키를 마지막에 → 임대 비우기(실패해도 비운다).
 // 어느 Lua든 세대 키가 이미 있으면 READY, rebuild 키의 판 번호가 내 gen이 아니면 STALE로 멈춘다. 부르는 반복(세대 키 없는 판매 중 회차 찾기, SeatRebuildLoop)은 PRF-164이고 런북 RB-06은 그 반복의 지표·로그를 본다.
 //
 // 구현에서 정한 세부(PRF-143, 코드 리뷰로 고침):
@@ -11,6 +11,8 @@
 // - 판매·만료 전 원장 홀드·판매 좌석 원장 행은 함께 읽는다(한 시점 읽기는 아니다, 알려진 한계). 좌석 ID → 색인은 seatMap.resolve 한 번(겹치지 않는 좌석 ID들)이고,
 //   판매 제외석은 undefined라 넘겨진다(알려진 한계).
 // - finish에는 되살린 원장 토큰의 최댓값(maxTokenOf, 판매 좌석의 원장 토큰 포함)을 싣는다(펜싱 카운터 되살리기).
+// - finish에는 되살린 팬 홀드마다의 홀드 좌석 목록(sessionHoldsOf)도 싣는다. 회차 슬롯을 잃으면 목록도 사라져, 다시 쓰지 않으면 되살린 홀드를 읽지도 풀지도 못한다(ADR-0512 결정 5).
+//   목록은 모든 좌석을 모아 만든다: 한 홀드의 좌석이 좌석 묶음 경계에 걸쳐도 칸은 하나다.
 // - 오류가 나면 임대를 비우고(그 release의 오류는 버린다) 원래 오류를 던진다. 끝까지 간 뒤 release가 던지면 그 오류를 던진다(세대 키는 이미 섰으므로 다음 번은 READY).
 // - 지표 rebuilt(result)는 결과마다 한 번: rebuilt·ready·busy(STALE 포함)·failed(던질 때).
 // 주문 기준 되살리기(BUILD_ORDER PRF-167, K1·K3): orders(RebuildOrderSource, booking이 구현하고 시작 파일이 꽂는다)가 있으면 판매 행의 주문 ID로 판매 주문의
@@ -18,7 +20,7 @@
 // (우선순위 판매 > 묶인 주문 > 원장 홀드). 묶인 주문의 좌석도 좌석맵 판으로 바꾼다.
 import { type Clock, systemClock } from '@peaket/platform';
 import type { RebuildOrderSource, SeatMap, SeatRebuildSource, SeatRebuildTarget } from '../domain/ports.js';
-import { maxTokenOf, planRebuild, quotasOf, REBUILD_BATCH, type RebuildOrderInputs, type RebuildReport, type RebuildSale, type RebuildStep } from '../domain/rebuild.js';
+import { maxTokenOf, planRebuild, quotasOf, REBUILD_BATCH, type RebuildOrderInputs, type RebuildReport, type RebuildSale, type RebuildStep, sessionHoldsOf } from '../domain/rebuild.js';
 import type { SeatRef } from '../domain/hold.js';
 
 export interface SeatRebuilderSignals {
@@ -113,7 +115,7 @@ export class SeatRebuilder {
       const s = stop(await target.writeSeats(eventId, plan.seats.slice(k, k + REBUILD_BATCH), keepUntilMs, gen));
       if (s) return s;
     }
-    const f = stop(await target.finish(eventId, { quotas: quotasOf(plan.seats), gen, keepUntilMs, maxToken: maxTokenOf(plan.seats) }));
+    const f = stop(await target.finish(eventId, { quotas: quotasOf(plan.seats), sessionHolds: sessionHoldsOf(plan.seats), gen, keepUntilMs, maxToken: maxTokenOf(plan.seats) }));
     if (f) return f;
     const sold = plan.seats.filter((s) => s.mode === 'SOLD').length;
     return { report: { result: 'REBUILT', gen, sold, held: plan.seats.length - sold, skipped: plan.skipped } };
