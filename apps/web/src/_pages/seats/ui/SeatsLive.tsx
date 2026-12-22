@@ -22,11 +22,12 @@ import { admissionExpiryMs, canPick, clearAdmission, connectionBanner, createGes
 import { defaultWish, validWish } from '../model/auto-wish';
 import type { AutoFailure, Booking, HeldState, HoldResult, Wish } from '../model/booking-runtime';
 import type { BookingNotice, SeatPick } from '../model/booking-machine';
+import { noticeText } from '../model/hold-notice';
 import { connectionEvent, connectionMachine } from '../model/connection-machine';
 import type { ListSection, OpenSection } from '../model/seat-list';
 import type { AutoWishFormProps } from './AutoWishForm';
 import { GoneState } from './GoneState';
-import { LiveSummary, noticeText } from './LiveSummary';
+import { LiveSummary } from './LiveSummary';
 import { useSeatNotice } from './use-seat-notice';
 
 type SeatListView = typeof import('./SeatList').SeatList;

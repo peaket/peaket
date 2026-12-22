@@ -34,7 +34,7 @@ export interface HeldState extends HoldResult {
   frozenLeftMs?: number;
 }
 
-/** choose: 희망 조건이 없어 보내지 않았다. wish-error: 서버가 조건을 거절했다(400·422) */
+/** choose: 희망 조건이 없어 보내지 않았다. wish-error: 서버가 조건을 거절했다(400·422, 지금 팔지 않는 등급) */
 export type AutoFailure = 'choose' | 'unavailable' | 'no-match' | 'wish-error';
 
 export interface Wish {
@@ -286,6 +286,7 @@ export function createBooking(d: BookingDeps) {
       e.type === 'HOLD_RECENT' ||
       e.type === 'EXPIRED' ||
       e.type === 'HOLD_LIMIT' ||
+      e.type === 'HOLD_DENIED' ||
       e.type === 'HOLD_FAILED' ||
       e.type === 'HOLD_PAUSED' ||
       e.type === 'HOLD_SALE_ENDED'
@@ -587,10 +588,7 @@ export function createBooking(d: BookingDeps) {
       if (holdOutcome(p).type === 'HOLD_LOST') d.refreshSeatsOnMap(add);
       return 'again';
     }
-    if (p.status === 401 || p.status === 403) {
-      actor.send({ type: 'SESSION_ENDED' });
-      return 'done';
-    }
+    // 세션 끝은 patchHold가 'ended'로 이미 갈랐다. 여기 오는 401(갱신의 일시 장애)과 403(판매 정책)은 홀드가 살아 있다
     let notice: BookingNotice = { kind: 'error' };
     if (p.status === 409 && p.type === 'hold-in-payment') {
       notice = { kind: 'in-payment' };
@@ -605,6 +603,7 @@ export function createBooking(d: BookingDeps) {
         remember(out.seats, until);
         notice = { kind: 'recent', seats: out.seats, ...(out.availableAt ? { availableAt: out.availableAt } : {}) };
       } else if (out.type === 'HOLD_LIMIT') notice = { kind: 'limit' };
+      else if (out.type === 'HOLD_DENIED') notice = { kind: 'sale-policy', ...(out.reason ? { reason: out.reason } : {}) };
     }
     return rollBack(notice);
   }
@@ -917,10 +916,12 @@ export function createBooking(d: BookingDeps) {
 export type Booking = ReturnType<typeof createBooking>;
 
 /** 자동 배정 실패 → 화면(d5 §5.10 배정 실패·희망 조건 오류) */
-export function autoFailureOf(e: { status?: number; type?: string }): AutoFailure {
+export function autoFailureOf(e: { status?: number; type?: string; extensions?: Record<string, unknown> }): AutoFailure {
   if (e.type === 'auto-assign-not-supported') return 'unavailable';
   if (e.status === 409) return 'no-match';
   if (e.status === 400 || e.status === 422) return 'wish-error';
+  // 등급을 바꾸면 되는 거절만 다시 고르게 한다
+  if (e.type === 'sale-policy-denied' && e.extensions?.reason === 'GRADE_NOT_ON_SALE') return 'wish-error';
   return 'unavailable';
 }
 

@@ -8,10 +8,15 @@ export interface SeatPick {
   tier: string | null;
 }
 
+/** 판매 정책이 거절한 까닭(openapi 403 sale-policy-denied의 확장 칸 reason) */
+export type SalePolicyReason = 'PRESALE_ONLY' | 'GRADE_NOT_ON_SALE';
+
 export type BookingNotice =
   | { kind: 'lost'; suggested: string[] }
   | { kind: 'recent'; seats: string[]; availableAt?: string }
   | { kind: 'limit' }
+  /** 판매 정책에 어긋나 거절됐다. 모르는 까닭이면 reason이 없다 */
+  | { kind: 'sale-policy'; reason?: SalePolicyReason }
   | { kind: 'error' }
   | { kind: 'expired' }
   /** 직접 놓았다(30초 뒤 다시 고를 수 있다) */
@@ -32,6 +37,8 @@ export type BookingEvent =
   | { type: 'HOLD_LOST'; suggested: string[] }
   | { type: 'HOLD_RECENT'; seats: string[]; availableAt?: string }
   | { type: 'HOLD_LIMIT' }
+  /** 판매 정책이 거절했다. 세션과 홀드는 살아 있다 */
+  | { type: 'HOLD_DENIED'; reason?: SalePolicyReason }
   | { type: 'HOLD_PAUSED' }
   | { type: 'HOLD_SALE_ENDED' }
   | { type: 'HOLD_FAILED' }
@@ -150,6 +157,10 @@ export const bookingMachine = setup({
           actions: assign({ picks: [], heldPicks: [], notice: ({ event }) => ({ kind: 'recent', seats: event.seats, ...(event.availableAt ? { availableAt: event.availableAt } : {}) }) }),
         },
         HOLD_LIMIT: { target: 'selecting', actions: assign({ picks: [], heldPicks: [], notice: { kind: 'limit' } }) },
+        HOLD_DENIED: {
+          target: 'selecting',
+          actions: assign({ picks: [], heldPicks: [], notice: ({ event }) => ({ kind: 'sale-policy', ...(event.reason ? { reason: event.reason } : {}) }) }),
+        },
         HOLD_FAILED: { target: 'selecting', actions: assign({ picks: [], heldPicks: [], notice: { kind: 'error' } }) },
         HOLD_PAUSED: { target: 'paused', actions: assign({ picks: [], heldPicks: [], notice: null }) },
         HOLD_SALE_ENDED: { target: 'saleEnded', actions: assign({ picks: [], heldPicks: [], notice: null }) },
@@ -218,7 +229,8 @@ export function holdOutcome(e: { status?: number; type?: string; extensions?: Re
     case 401:
       return !e.type || e.type === 'about:blank' || e.type.startsWith('http-') ? { type: 'REFRESH' } : { type: 'SESSION_ENDED' };
     case 403:
-      return { type: 'SESSION_ENDED' };
+      if (e.type !== 'sale-policy-denied') return { type: 'SESSION_ENDED' };
+      return x.reason === 'PRESALE_ONLY' || x.reason === 'GRADE_NOT_ON_SALE' ? { type: 'HOLD_DENIED', reason: x.reason } : { type: 'HOLD_DENIED' };
     case 409:
       if (e.type === 'seat-already-held') return { type: 'HOLD_LOST', suggested: strings(x.suggestedSeats) };
       if (e.type === 'seat-recently-released') return { type: 'HOLD_RECENT', seats: strings(x.recentlyReleasedSeats), ...(typeof x.reholdAvailableAt === 'string' ? { availableAt: x.reholdAvailableAt } : {}) };
