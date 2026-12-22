@@ -390,7 +390,7 @@ export function ConnectedPage() {
         <div className={`${listSpan} col`} style={{ gap: 16 }}>
           <section className="widget" aria-labelledby="h-partners">
             <div className="widget-head">
-              <h2 className="t-sm fw-b" id="h-partners">파트너 {load.kind === 'ready' ? load.items.length : 0}곳</h2>
+              <h2 className="t-sm fw-b" id="h-partners">파트너 {load.kind === 'ready' ? `${load.items.length}곳` : '—'}</h2>
             </div>
             <div className="widget-body" style={{ gap: 8 }}>
               <input className="input" placeholder="상호 검색" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="상호 검색" />
@@ -680,14 +680,14 @@ export function ConnectedPage() {
                   <section className="col" style={{ gap: 10 }} aria-labelledby="h-pg">
                     <div className="banner banner-info">
                       <div className="banner-body">
-                        <span className="banner-title">지급대행 연동 전</span>
-                        토스페이먼츠 셀러 등록·포트원 파트너 등록·정산 계좌·KYC는 아직 이 화면에서 다루지 않습니다(LCH-110·LCH-120). 가짜 상태를 채우지 않습니다.
+                        <span className="banner-title">등록 상태를 이 화면에 아직 연결하지 않았습니다</span>
+                        토스페이먼츠 셀러·포트원 파트너 등록과 정산 계좌가 되어 있는지 여기서는 알 수 없습니다. 판매 승인에서 이 파트너의 공연을 열면 등록 상태가 보입니다.
                       </div>
                     </div>
                     <dl className="kv">
-                      <dt>토스페이먼츠 셀러</dt><dd>등록 전</dd>
-                      <dt>포트원 파트너</dt><dd>등록 전</dd>
-                      <dt>정산 계좌</dt><dd>연동 전</dd>
+                      <dt>토스페이먼츠 셀러</dt><dd>확인 안 됨</dd>
+                      <dt>포트원 파트너</dt><dd>확인 안 됨</dd>
+                      <dt>정산 계좌</dt><dd>확인 안 됨</dd>
                     </dl>
                   </section>
                 ) : null}

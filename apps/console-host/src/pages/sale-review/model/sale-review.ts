@@ -11,6 +11,14 @@ interface ProblemLike {
 }
 
 export type SaleReviewStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
+/** 목록 상태 탭(작성 중은 관제에 보이지 않는다) */
+export type SaleReviewFilter = Exclude<SaleReviewStatus, 'DRAFT'>;
+const FILTER_VALUES: readonly string[] = ['SUBMITTED', 'APPROVED', 'REJECTED', 'SUSPENDED'];
+
+/** 주소 ?status= → 상태 탭. 없거나 모르는 값이면 승인 대기 */
+export function saleReviewFilterOf(raw: string | null): SaleReviewFilter {
+  return raw !== null && FILTER_VALUES.includes(raw) ? (raw as SaleReviewFilter) : 'SUBMITTED';
+}
 export type ShowScale = 'LARGE' | 'MEDIUM' | 'SMALL';
 
 export interface SaleReviewListItem {
@@ -519,6 +527,24 @@ export function saleReviewProblem(e: unknown): { kind: SaleReviewProblemKind; me
   if (p.status === 503) return { kind: 'server', message: '지급 서비스에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };
   if (typeof p.status === 'number' && p.status >= 500) return { kind: 'server', message: '서버가 잠시 응답하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };
   return { kind: 'unknown', message: '요청을 보내지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };
+}
+
+/** 이 회차를 정한 채로 여는 관제 화면(?event=). 메뉴에 있는 화면만 준다(d5 §3.3 역할별 메뉴) */
+export function eventLinks(eventId: string, role: string, designations: readonly string[]): { label: string; to: string }[] {
+  const q = `?event=${encodeURIComponent(eventId)}`;
+  const cs = role === 'cs_agent' || role === 'cs_lead';
+  return [
+    { label: '대시보드', to: `/dashboard${q}` },
+    ...(cs ? [{ label: '봇 표본 검토', to: `/bot-review${q}` }] : [{ label: '운영 명령', to: `/commands${q}` }]),
+    { label: '감사·리플레이', to: `/audit${q}` },
+    ...(designations.includes('FRAUD_INVESTIGATOR') && (role === 'commander' || role === 'cs_lead') ? [{ label: '부정 거래 조사', to: `/investigations${q}` }] : []),
+  ];
+}
+
+/** 고른 공연 하나를 읽지 못했을 때의 글(목록은 그대로 둔다) */
+export function saleReviewDetailProblem(e: unknown): string {
+  const p = saleReviewProblem(e);
+  return p.kind === 'notfound' ? '이 공연의 판매 승인을 찾을 수 없습니다. 왼쪽 목록에서 다시 골라 주세요.' : p.message;
 }
 
 /** 규모 올리기 오류 문구(ADR-0078). 승인 오류와 달리 '파트너에게 반려'가 아니라 운영자가 다시 고른다 */

@@ -317,3 +317,27 @@ test('OPS-275 ㉒ 이상 건 근거 보기는 commander만 켜고(휴대폰 포�
     assert.deepEqual(actionAvailability({ role, tab: 'access-reviews', layout: 'desktop', view: 'FULL', detail: {} }).viewEvidence, { enabled: false, reason: '이상 건 근거는 commander만 봅니다' }, role);
   }
 });
+
+test('FR-033 FR-034 통보·자료 요청 상태 거르기는 고른 상태를 가진 목록만 부르고, 보내는 값은 계약의 상태뿐이다', async () => {
+  const { requestListPlan, REQUEST_FILTER_GROUPS } = await load();
+  assert.deepEqual(requestListPlan(''), { notices: [], dataRequests: [] }, '전체는 두 목록을 거르지 않고 부른다');
+  assert.deepEqual(requestListPlan('N:OPEN'), { notices: ['OPEN'], dataRequests: null });
+  assert.deepEqual(requestListPlan('D:PENDING_APPROVAL'), { notices: null, dataRequests: ['PENDING_APPROVAL'] });
+  assert.deepEqual(requestListPlan('D:OPEN'), { notices: [], dataRequests: [] }, '없는 짝은 서버에 보내지 않는다');
+  const openapi = readFileSync(new URL('../../../../../../docs/api/openapi.yaml', import.meta.url), 'utf8');
+  const enumOf = (op) => {
+    const at = openapi.indexOf(`operationId: ${op},`);
+    return /name: status[\s\S]*?enum: \[([^\]]+)\]/.exec(openapi.slice(at))[1].split(',').map((v) => v.trim()).sort();
+  };
+  for (const [i, op, prefix] of [[0, 'listOpsComplianceNotices', 'N:'], [1, 'listOpsComplianceDataRequests', 'D:']]) {
+    assert.deepEqual(REQUEST_FILTER_GROUPS[i].options.map((o) => o.value.slice(prefix.length)).sort(), enumOf(op), op);
+  }
+});
+
+test('FR-033 건 상태는 한국어 이름으로 보이고 같은 OPEN도 통보와 보안 사고에서 다르게 읽는다', async () => {
+  const { complianceStatusLabel } = await load();
+  assert.equal(complianceStatusLabel('notice', 'OPEN'), '처리 중');
+  assert.equal(complianceStatusLabel('incident', 'OPEN'), '진행 중');
+  assert.equal(complianceStatusLabel('data', 'REFUSED'), '제공하지 않음');
+  assert.equal(complianceStatusLabel('data', ''), '—');
+});

@@ -277,6 +277,12 @@ test('J-T32 ① 지급일 탭은 실제 묶음 목록·정산서·미수금 API�
   assert.match(page, /totalAmount|합계/);
 });
 
+test('J-T32 ① viewer는 승인 업무 조회가 403이어도 정산을 보고, 승인 상태는 없음이 아니라 볼 수 없음으로 나온다', () => {
+  assert.match(page, /listOpsApprovalRequests\([\s\S]{0,160}?\.catch\([\s\S]{0,120}?status === 403\) return null;\s*throw e;/);
+  assert.match(page, /setApprovalsHidden\(approvalResponse === null\)/);
+  assert.match(page, /approvalsHidden \? '볼 수 없음'/);
+});
+
 test('J-T32 ② 상세는 정산서·지급 건·보류 사유·계좌 끝 4자리·KYC 예고를 보인다', () => {
   assert.match(page, /getOpsPayoutBatch\(/);
   assert.match(page, /statements/);

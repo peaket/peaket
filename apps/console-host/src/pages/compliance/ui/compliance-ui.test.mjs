@@ -133,7 +133,8 @@ test('F-03-7 T8-4 자료 요청 상세는 점검표·추출 행 수·제출 파�
   assert.ok(text.includes('acc-1'), 'FULL은 대상자 값이 보인다');
   assert.ok(text.includes('12'), '항목별 행 수');
   assert.equal(off(btn(html, /^승인$/)), false);
-  assert.equal(off(btn(html, /^거부$/)), false);
+  assert.equal(off(btn(html, /^범위를 고쳐 다시 요청$/)), false);
+  assert.equal(off(btn(html, /^제공하지 않음$/)), false);
   const selfHtml = render({ DataRequestPanel }, 'DataRequestPanel', { role: 'commander', layout: 'desktop', request: dataRequest({ requestedBySelf: true }), nowMs: AT_MS, busy: false, onExtract: noop, onApprove: noop, onReject: noop, onSubmit: noop });
   const self = textOf(selfHtml);
   assert.ok(self.includes('요청한 분은 승인할 수 없습니다'));

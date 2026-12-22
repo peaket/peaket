@@ -1,4 +1,5 @@
 // 파트너 긴급 공지 작성·발송 이력(SCR-068, d5 §7.16, POL-022). operator가 1인으로 보내고 감사 로그에 남는다.
+import { countText } from '@/shared/lib/count';
 import { PhoneScopeCard } from '@/shared/ui/PhoneScopeCard';
 import {
   PARTNER_BODY_MAX,
@@ -32,6 +33,7 @@ export function PartnerNoticePanel({
   onChange,
   onSend,
   history,
+  known = true,
   busy,
   error,
 }: {
@@ -41,6 +43,8 @@ export function PartnerNoticePanel({
   onChange: (draft: PartnerDraft) => void;
   onSend: () => void;
   history: PartnerRow[];
+  /** 거짓이면 저장 기록을 아직 받지 못했다('없음'이 아니다) */
+  known?: boolean;
   busy: boolean;
   error?: string | null;
 }) {
@@ -52,16 +56,22 @@ export function PartnerNoticePanel({
 
   return (
     <div className="col" style={{ gap: 16 }}>
-      {phone ? <PhoneScopeCard title="파트너 긴급 공지 보내기" /> : null}
+      {phone ? <PhoneScopeCard title="파트너 긴급 공지 저장" /> : null}
       {phone || role === 'viewer' ? null : (
         <section className="widget" aria-labelledby="h-pn">
           <div className="widget-head">
             <h2 className="t-sm fw-b" id="h-pn">
               파트너 긴급 공지
             </h2>
-            <span className="t-xs muted">operator 1인 발송 · 감사 로그</span>
+            <span className="t-xs muted">operator 1인 저장 · 감사 로그</span>
           </div>
           <div className="widget-body" style={{ padding: 16, display: 'grid', gap: 12 }}>
+            <div className="banner banner-warning" role="note">
+              <div className="banner-body">
+                <span className="banner-title">아직 파트너에게 전달되지 않습니다</span>
+                콘솔 팝업과 이메일 전달을 연결하기 전이라 여기서 쓴 공지는 저장만 됩니다. 급한 내용은 파트너에게 따로 연락해 주세요.
+              </div>
+            </div>
             <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
               <div className="field">
                 <label className="label" htmlFor="pn-target">
@@ -136,7 +146,7 @@ export function PartnerNoticePanel({
                   if (!issue && !busy) onSend();
                 }}
               >
-                보내기
+                저장하기(전달 안 됨)
               </button>
             </div>
           </div>
@@ -146,19 +156,19 @@ export function PartnerNoticePanel({
         <section className="widget" aria-labelledby="h-pn">
           <div className="widget-head">
             <h2 className="t-sm fw-b" id="h-pn">
-              발송 이력
+              저장한 공지(전달되지 않음)
             </h2>
           </div>
           <div className="widget-body" style={{ padding: 12 }}>
             <div className="table-wrap">
               <table className="table dense">
-                <caption className="sr-only">파트너 긴급 공지 발송 이력 {history.length}건</caption>
+                <caption className="sr-only">파트너 긴급 공지 저장 기록 {countText(known, history.length)}</caption>
                 <thead>
                   <tr>
                     <th scope="col">말머리</th>
                     <th scope="col">제목</th>
                     <th scope="col">채널</th>
-                    <th scope="col">보낸 시각</th>
+                    <th scope="col">저장한 시각</th>
                     <th scope="col">받는 파트너</th>
                   </tr>
                 </thead>
@@ -166,7 +176,7 @@ export function PartnerNoticePanel({
                   {history.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="muted">
-                        발송 이력이 없습니다.
+                        {known ? '저장한 공지가 없습니다.' : '저장한 공지를 아직 받지 못했습니다.'}
                       </td>
                     </tr>
                   ) : null}
@@ -194,11 +204,11 @@ export function PartnerNoticePanel({
         <section className="widget" aria-labelledby="h-pn">
           <div className="widget-head">
             <h2 className="t-sm fw-b" id="h-pn">
-              최근 발송
+              최근 저장한 공지(전달되지 않음)
             </h2>
           </div>
           <div className="widget-body" style={{ padding: 12, display: 'grid', gap: 8 }}>
-            {history.length === 0 ? <p className="muted">발송 이력이 없습니다.</p> : null}
+            {history.length === 0 ? <p className="muted">{known ? '저장한 공지가 없습니다.' : '저장한 공지를 아직 받지 못했습니다.'}</p> : null}
             {history.map((row) => (
               <article key={row.noticeId} className="col" style={{ gap: 2 }}>
                 <span className="t-sm fw-b">{row.title}</span>

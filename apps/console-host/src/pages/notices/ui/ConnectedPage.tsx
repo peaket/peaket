@@ -211,7 +211,7 @@ export function ConnectedPage() {
     setBusy(false);
     if (out.kind === 'done') {
       setPartnerDraft(NEW_PARTNER);
-      notify('파트너 긴급 공지를 보냈습니다.');
+      notify('파트너 긴급 공지를 저장했습니다. 파트너에게 전달되지는 않았습니다.');
       await reloadPartner();
     } else if (out.kind === 'problem') {
       setError(out.message);
@@ -276,7 +276,7 @@ export function ConnectedPage() {
         <div className="col" style={{ gap: 4 }}>
           <h1>공지 관리</h1>
           <p className="t-sm muted">
-            대기실 공지는 승인된 템플릿만 운영 명령 7로 띄웁니다. 파트너 긴급 공지는 파트너 콘솔 팝업과 이메일로 보냅니다.
+            대기실 공지는 승인된 템플릿만 운영 명령 7로 띄웁니다. 파트너 긴급 공지는 아직 저장만 되고 파트너에게 전달되지 않습니다.
           </p>
         </div>
       </div>
@@ -306,6 +306,7 @@ export function ConnectedPage() {
               <TemplateTable
                 role={phone ? 'viewer' : (role ?? 'viewer')}
                 items={templates}
+                known={ready}
                 onEdit={(row) => setTemplateDraft({ templateId: row.templateId, title: row.title, texts: { ...EMPTY_TEXTS, ...row.texts } })}
                 onNew={() => setTemplateDraft({ ...NEW_TEMPLATE, texts: { ...EMPTY_TEXTS } })}
                 onApprove={(row) => void approveTemplate(row)}
@@ -341,6 +342,7 @@ export function ConnectedPage() {
             onChange={setPartnerDraft}
             onSend={() => void sendPartner()}
             history={partnerHistory}
+            known={ready}
             busy={busy}
             error={error}
           />
@@ -366,7 +368,7 @@ export function ConnectedPage() {
               problem={homeProblem}
             />
           ) : (
-            <p className="muted">홈 구성을 불러오는 중…</p>
+            <p className="muted">{load.kind === 'error' ? '홈 구성을 받지 못했습니다.' : '홈 구성을 불러오는 중…'}</p>
           )}
         </div>
       ) : null}

@@ -73,17 +73,15 @@ test('F-07-9_T1-08_검토_버튼은_operator·commander만_활성이고_CS·view
   assert.match(src, /const detailSpan = layout === 'phone' \? 'span-12' : 'span-7'/);
 });
 
-test('SCR065_결제사_등록_탭은_연동_전_자리이며_가짜_상태를_채우지_않는다', () => {
+test('SCR065_결제사_등록_탭은_모르는_상태를_등록_전이라고_적지_않는다', () => {
   const src = read('./ConnectedPage.tsx');
   assert.match(src, /tab === 'pg'/);
-  assert.match(src, /지급대행 연동 전/);
-  assert.match(src, /LCH-110/);
-  assert.match(src, /LCH-120/);
-  assert.match(src, /가짜 상태를 채우지 않습니다/);
+  // 이 경로의 등록 값은 서버가 늘 빈 값으로 준다. 판매 승인 화면에서 '등록됨'인 파트너를 여기서 '등록 전'이라고 적지 않는다
+  assert.match(src, /등록 상태를 이 화면에 아직 연결하지 않았습니다/);
   assert.match(src, /payoutAccount: null/);
   assert.match(src, /pgRegistration: \{ tossSellers: unknown\[\]; portonePartnerRegistered: boolean \}/);
-  assert.match(src, /등록 전/);
-  assert.match(src, /연동 전/);
+  assert.equal((src.match(/<dd>확인 안 됨<\/dd>/g) ?? []).length, 3);
+  assert.doesNotMatch(src, /<dd>(등록 전|연동 전)<\/dd>/);
 });
 
 test('SCR065_viewer는_화면에_들어올_수_없고_CS는_읽기_전용이다', () => {

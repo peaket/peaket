@@ -1,5 +1,6 @@
 // 대기실 공지 템플릿 표(SCR-068, d5 §7.16). 검토 중 템플릿은 명령 7에서 고를 수 없다.
 // 승인은 commander만 하고 재인증은 부르는 쪽(ConnectedPage)이 맡는다. 단추는 보이기만 막고 요청은 부르는 쪽이 막는다.
+import { countText } from '@/shared/lib/count';
 import type { NoticeRole, NoticeTexts } from '../../model/notices';
 
 export type TemplateRow = {
@@ -18,6 +19,7 @@ const LANGUAGE_MARK = ['ko', 'en', 'ja', 'zh'] as const;
 export function TemplateTable({
   role,
   items,
+  known = true,
   onEdit,
   onNew,
   onApprove,
@@ -25,6 +27,8 @@ export function TemplateTable({
 }: {
   role: NoticeRole;
   items: TemplateRow[];
+  /** 거짓이면 목록을 아직 받지 못했다('없음'이 아니다) */
+  known?: boolean;
   onEdit: (row: TemplateRow) => void;
   onNew: () => void;
   onApprove: (row: TemplateRow) => void;
@@ -54,7 +58,7 @@ export function TemplateTable({
         {/* 휴대폰 폭에서 표는 이 틀 안에서 가로로 밀린다. 화면 낭독기 전용 머리글(sr-only, absolute)이 틀 밖 문서 폭을 늘리지 않게 틀을 기준 상자로 둔다(F-03-5-close T17 ⑥) */}
         <div className="table-wrap" style={{ position: 'relative' }}>
           <table className="table dense">
-            <caption className="sr-only">대기실 공지 템플릿 {items.length}개</caption>
+            <caption className="sr-only">대기실 공지 템플릿 {countText(known, items.length, '개')}</caption>
             <thead>
               <tr>
                 <th scope="col">제목</th>
@@ -70,7 +74,7 @@ export function TemplateTable({
               {items.length === 0 ? (
                 <tr>
                   <td colSpan={5} className="muted">
-                    템플릿이 없습니다. operator가 작성하고 commander가 승인합니다.
+                    {known ? '템플릿이 없습니다. operator가 작성하고 commander가 승인합니다.' : '템플릿 목록을 아직 받지 못했습니다.'}
                   </td>
                 </tr>
               ) : null}

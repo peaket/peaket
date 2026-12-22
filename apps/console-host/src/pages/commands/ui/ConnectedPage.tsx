@@ -6,6 +6,7 @@
 // - 요청 흐름(재인증 OPS_COMMAND·멱등 키·막힘)은 model/command-actions.ts. 재인증 토큰은 대화상자에서 그 요청으로 바로 넘기고 화면 상태에 두지 않는다.
 // - 위 상태 바(자동 제어·단계)는 덮지 않는다(호스트가 받은 실제 값 그대로, 계획 1-11).
 // 디자인 보드(ui/Page.tsx의 BoardPage)는 ?state= 미리보기에 남기고, 실제 경로는 이 화면을 쓴다.
+import { countText } from '@/shared/lib/count';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
@@ -101,6 +102,7 @@ export function ConnectedPage() {
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<'commands' | 'audit'>('commands');
   const [checkpoints, setCheckpoints] = useState<readonly CheckpointRow[]>([]);
+  const [checkpointsKnown, setCheckpointsKnown] = useState(false);
   const [verifications, setVerifications] = useState<Record<string, Verification>>({});
   const [checkpointReason, setCheckpointReason] = useState('');
   const [rejectOpen, setRejectOpen] = useState(false);
@@ -223,6 +225,7 @@ export function ConnectedPage() {
       const [{ listOpsAuditCheckpoints }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
       const r = await listOpsAuditCheckpoints({ limit: 50 });
       setCheckpoints((r.data.items ?? []) as CheckpointRow[]);
+      setCheckpointsKnown(true);
     } catch {
       notify('감사 체크포인트를 불러오지 못했습니다.');
     }
@@ -609,7 +612,7 @@ export function ConnectedPage() {
           <div className={`${layout === 'phone' ? 'span-12' : 'span-4'} col`} style={{ gap: 16 }}>
             <section className="widget" aria-labelledby="h-cmd">
               <div className="widget-head" style={{ flexWrap: 'wrap' }}>
-                <h2 className="t-sm fw-b" id="h-cmd">명령 {filtered.length}건</h2>
+                <h2 className="t-sm fw-b" id="h-cmd">명령 {countText(load.kind === 'ready', filtered.length)}</h2>
                 <div className="actions" style={{ gap: 8, flexWrap: 'wrap' }}>
                   <select aria-label="상태" value={stateFilter} onChange={(e) => changeStateFilter(e.currentTarget.value as CommandStateValue | 'ALL')}>
                     <option value="ALL">전체 상태</option>
@@ -702,7 +705,7 @@ export function ConnectedPage() {
           <div className={`${layout === 'phone' ? 'span-12' : 'span-7'} col`} style={{ gap: 16 }}>
             <section className="widget" aria-labelledby="h-cp">
               <div className="widget-head">
-                <h2 className="t-sm fw-b" id="h-cp">감사 체크포인트 {checkpoints.length}건</h2>
+                <h2 className="t-sm fw-b" id="h-cp">감사 체크포인트 {countText(checkpointsKnown, checkpoints.length)}</h2>
                 <button className="btn btn-outline" type="button" onClick={() => void loadCheckpoints()}>새로 고침</button>
               </div>
               <table className="table" style={{ marginTop: 12 }}>
@@ -724,7 +727,7 @@ export function ConnectedPage() {
                       </tr>
                     );
                   })}
-                  {checkpoints.length === 0 ? <tr><td colSpan={4} className="t-sm muted">체크포인트가 없습니다.</td></tr> : null}
+                  {checkpoints.length === 0 ? <tr><td colSpan={4} className="t-sm muted">{checkpointsKnown ? '체크포인트가 없습니다.' : '체크포인트를 아직 받지 못했습니다.'}</td></tr> : null}
                 </tbody>
               </table>
             </section>

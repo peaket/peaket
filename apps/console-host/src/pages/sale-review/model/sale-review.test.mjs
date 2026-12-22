@@ -9,15 +9,40 @@ import {
   approvalBody,
   canAct,
   canRead,
+  eventLinks,
   formatKst,
   initialScales,
   mapSaleReviewDetail,
   mapSaleReviewList,
+  saleReviewDetailProblem,
+  saleReviewFilterOf,
   saleReviewProblem,
   statusLabel,
   validateApproval,
   validateRejection,
 } from './sale-review.ts';
+
+test('SCR-048 회차 링크는 역할의 메뉴에 있는 화면만, 고른 회차를 담아 준다', () => {
+  const labels = (role, d = []) => eventLinks('0194b197-0000-7000-8000-000000000001', role, d).map((l) => l.label);
+  assert.deepEqual(labels('operator'), ['대시보드', '운영 명령', '감사·리플레이']);
+  assert.deepEqual(labels('cs_agent'), ['대시보드', '봇 표본 검토', '감사·리플레이']);
+  assert.ok(labels('cs_lead', ['FRAUD_INVESTIGATOR']).includes('부정 거래 조사'));
+  assert.ok(!labels('operator', ['FRAUD_INVESTIGATOR']).includes('부정 거래 조사'));
+  assert.equal(eventLinks('a b', 'viewer', [])[0].to, '/dashboard?event=a%20b');
+});
+
+test('S-T41 ⑫ 상태 탭은 주소가 정하고, 없거나 모르는 값이면 승인 대기다', () => {
+  assert.equal(saleReviewFilterOf(null), 'SUBMITTED');
+  assert.equal(saleReviewFilterOf('APPROVED'), 'APPROVED');
+  assert.equal(saleReviewFilterOf('SUSPENDED'), 'SUSPENDED');
+  assert.equal(saleReviewFilterOf('DRAFT'), 'SUBMITTED');
+  assert.equal(saleReviewFilterOf('x'), 'SUBMITTED');
+});
+
+test('S-T41 ⑫ 고른 공연이 없으면 목록에서 다시 고르라고 알리고, 다른 실패는 그 까닭을 알린다', () => {
+  assert.match(saleReviewDetailProblem({ status: 404 }), /목록에서 다시 골라/);
+  assert.equal(saleReviewDetailProblem({ status: 500 }), saleReviewProblem({ status: 500 }).message);
+});
 
 const ROOT = fileURLToPath(new URL('../../../../../../', import.meta.url));
 const OPENAPI = readFileSync(join(ROOT, 'docs/api/openapi.yaml'), 'utf8');

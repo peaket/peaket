@@ -1,6 +1,7 @@
 // 홈 구성(SCR-068 [홈 구성], d5 §7.16). 배너·테마를 표로 고치고 사유를 적어 게시한다.
 // 휴대폰은 보기만 하고 작성·게시 자리에 범위 밖 안내 카드를 둔다(d5 §3.9 SCR-068 행).
 // 판매 승인·기간·개수 검사는 model/home-layout.ts가 맡고, 단추는 보이기만 막는다(서버가 다시 막는다).
+import { fromKstInput, toKstInput } from '@/shared/lib/kst-input';
 import { PhoneScopeCard } from '@/shared/ui/PhoneScopeCard';
 import {
   BANNER_MAX,
@@ -264,11 +265,11 @@ export function HomeLayoutPanel({
                   <div className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
                     <label className="field">
                       <span className="label">노출 시작 (KST)</span>
-                      <input className="input input-sm" name={`banner-from-${i}`} type="datetime-local" value={b.displayFrom.slice(0, 16)} onChange={(e) => setBanner(i, { displayFrom: new Date(e.target.value).toISOString() })} />
+                      <input className="input input-sm" name={`banner-from-${i}`} type="datetime-local" value={toKstInput(b.displayFrom)} onChange={(e) => { const at = fromKstInput(e.target.value); if (at) setBanner(i, { displayFrom: at }); }} />
                     </label>
                     <label className="field">
                       <span className="label">노출 끝 (KST)</span>
-                      <input className="input input-sm" name={`banner-until-${i}`} type="datetime-local" value={b.displayUntil.slice(0, 16)} onChange={(e) => setBanner(i, { displayUntil: new Date(e.target.value).toISOString() })} />
+                      <input className="input input-sm" name={`banner-until-${i}`} type="datetime-local" value={toKstInput(b.displayUntil)} onChange={(e) => { const at = fromKstInput(e.target.value); if (at) setBanner(i, { displayUntil: at }); }} />
                     </label>
                   </div>
                 </article>

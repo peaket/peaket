@@ -2,12 +2,13 @@
 // 지급일 탭은 GET /v1/ops/payout-batches, 상세는 GET /v1/ops/payout-batches/{batchId},
 // 승인·반려는 승인 업무 경로, 확인 요청·포트원 실행 기록은 지급 묶음 경로를 부른다.
 // viewer는 읽기만, operator는 확인 요청·실행 기록, commander는 재인증 뒤 승인·반려한다. CS 두 역할은 쓰지 않는다.
+import { countText } from '@/shared/lib/count';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError } from '@peaket/api-client';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
-import { BOARD_PEOPLE, NoAccess, ReadOnlyScope } from '@/features/screen-access';
-import { useChosenRole, usePreviewHost } from '@/features/preview-host';
+import { NoAccess, ReadOnlyScope } from '@/features/screen-access';
+import { useChosenRole } from '@/features/preview-host';
 import { ensureConsoleApi } from '@/shared/api';
 import { useLayout } from '@/shared/lib/layout';
 import { Overlay } from '@/shared/ui/Overlay';
@@ -71,6 +72,8 @@ export function ConnectedPage() {
   const [selected, setSelected] = useState(sp.get('batch'));
   const [batches, setBatches] = useState<BatchRow[]>([]);
   const [approvals, setApprovals] = useState<ApprovalRow[]>([]);
+  /** 승인 업무를 볼 권한이 없는 역할(viewer). 승인 상태를 '없음'이 아니라 볼 수 없음으로 그린다 */
+  const [approvalsHidden, setApprovalsHidden] = useState(false);
   const [statements, setStatements] = useState<StatementRow[]>([]);
   const [receivables, setReceivables] = useState<ReceivableRow[]>([]);
   /** 다음 쪽 커서. null이면 더 없다(끝은 nextCursor null로만 판정한다, guidelines §3) */
@@ -106,16 +109,6 @@ export function ConnectedPage() {
     [approvals, selectedBatch],
   );
 
-  usePreviewHost(
-    {
-      scope: { stage: '종료 후' },
-      control: { kind: 'ok' },
-      clock: '11:42:05 KST',
-      ...(chosen ? {} : { session: BOARD_PEOPLE.operator }),
-    },
-    [chosen, payoutDate, selected],
-  );
-
   const load = useCallback(async () => {
     if (!ensureConsoleApi()) {
       setScreen({ kind: 'config' });
@@ -126,7 +119,11 @@ export function ConnectedPage() {
       const ops = await import('@peaket/api-client/endpoints/ops');
       const [batchResponse, approvalResponse, statementResponse, receivableResponse] = await Promise.all([
         ops.listOpsPayoutBatches({ payoutDate, limit: 100 }),
-        ops.listOpsApprovalRequests({ status: ['PENDING_APPROVAL', 'APPROVED', 'EXECUTING', 'FAILED'], limit: 100 }),
+        // viewer는 정산을 읽지만 승인 업무는 못 본다(docs/planning/03 §3). 이 조회 하나의 403이 화면 전체를 막지 않게 한다
+        ops.listOpsApprovalRequests({ status: ['PENDING_APPROVAL', 'APPROVED', 'EXECUTING', 'FAILED'], limit: 100 }).catch((e: unknown) => {
+          if (e instanceof ApiError && e.status === 403) return null;
+          throw e;
+        }),
         ops.listOpsSettlements({ payoutDate, limit: 100 }),
         ops.listOpsReceivables({
           limit: 100,
@@ -135,7 +132,8 @@ export function ConnectedPage() {
       ]);
       const nextBatches = (batchResponse.data.items as unknown as Record<string, unknown>[]).map(mapBatch);
       setBatches(nextBatches);
-      setApprovals((approvalResponse.data.items as unknown as Record<string, unknown>[]).map(mapApproval));
+      setApprovals(((approvalResponse?.data.items ?? []) as unknown as Record<string, unknown>[]).map(mapApproval));
+      setApprovalsHidden(approvalResponse === null);
       setStatements((statementResponse.data.items as unknown as Record<string, unknown>[]).map(mapStatement));
       setReceivables((receivableResponse.data.items as unknown as Record<string, unknown>[]).map(mapReceivable));
       setReceivablesCursor(receivableResponse.data.nextCursor ?? null);
@@ -428,7 +426,7 @@ export function ConnectedPage() {
           <section className="widget" aria-labelledby="h-batches">
             <div className="widget-head">
               <h2 className="t-sm fw-b" id="h-batches">결제사·결제 상점별 지급 묶음 · {formatDateKst(payoutDate)}</h2>
-              <span className="badge">{batches.length}건</span>
+              <span className="badge">{countText(screen.kind === 'ready', batches.length)}</span>
             </div>
             <div className="widget-body col" style={{ gap: 10 }}>
               {batches.length === 0 && screen.kind === 'ready' ? (
@@ -480,7 +478,7 @@ export function ConnectedPage() {
           <section className="widget" aria-labelledby="h-statements">
             <div className="widget-head">
               <h2 className="t-sm fw-b" id="h-statements">정산서 · {formatDateKst(payoutDate)} 지급</h2>
-              <span className="badge">{statements.length}건</span>
+              <span className="badge">{countText(screen.kind === 'ready', statements.length)}</span>
             </div>
             <div className="table-wrap">
               <table className="table dense">
@@ -517,10 +515,10 @@ export function ConnectedPage() {
               {!detail ? <p className="t-sm muted">왼쪽에서 지급 묶음을 고르세요.</p> : (
                 <>
                   <dl className="kv">
-                    <dt>요청</dt><dd>{selectedApproval ? `${selectedApproval.requestedBy?.role ?? 'operator'} · ${formatKst(selectedApproval.requestedAt)}` : '—'}</dd>
+                    <dt>요청</dt><dd>{selectedApproval ? `${selectedApproval.requestedBy?.role ?? 'operator'} · ${formatKst(selectedApproval.requestedAt)}` : approvalsHidden ? '볼 수 없음' : '—'}</dd>
                     <dt>대상</dt><dd>정산서 {detail.batch.statementCount}건 · {won(detail.batch.totalAmount)}</dd>
                     <dt>보류</dt><dd>{detail.holds.length}건</dd>
-                    <dt>필요 승인</dt><dd>commander 1명 · {selectedApproval?.status === 'APPROVED' || selectedApproval?.status === 'EXECUTING' ? '완료' : '아직 없음'}</dd>
+                    <dt>필요 승인</dt><dd>commander 1명 · {approvalsHidden ? '승인 상태는 operator·commander만 봅니다' : selectedApproval?.status === 'APPROVED' || selectedApproval?.status === 'EXECUTING' ? '완료' : '아직 없음'}</dd>
                   </dl>
                   <div className="row wrap" style={{ gap: 6 }}>
                     <button className="btn btn-primary btn-sm" type="button" disabled={!approve || !selectedApproval?.canApprove || busy} onClick={() => setReauthOpen(true)} aria-describedby="approve-why">지급 묶음 승인하기</button>
@@ -558,7 +556,7 @@ export function ConnectedPage() {
           </section>
 
           <section className="widget" aria-labelledby="h-holds">
-            <div className="widget-head"><h2 className="t-sm fw-b" id="h-holds">제외·보류</h2><span className="badge">{detail?.holds.length ?? 0}건</span></div>
+            <div className="widget-head"><h2 className="t-sm fw-b" id="h-holds">제외·보류</h2><span className="badge">{countText(detail !== null, detail?.holds.length ?? 0)}</span></div>
             <div className="widget-body col" style={{ gap: 8 }}>
               {detail?.holds.length === 0 ? <p className="t-sm muted">보류된 정산서가 없습니다.</p> : null}
               {detail?.holds.map((s) => (
@@ -605,7 +603,8 @@ export function ConnectedPage() {
               </div>
             </div>
             <div className="widget-body col" style={{ gap: 8 }}>
-              {receivables.length === 0 ? <p className="t-sm muted">열린 미수금이 없습니다.</p> : null}
+              {receivables.length === 0 && screen.kind === 'ready' ? <p className="t-sm muted">{onlyPendingReceivables ? '처리할 미수금이 없습니다.' : '미수금이 없습니다.'}</p> : null}
+              {receivables.length === 0 && screen.kind === 'error' ? <p className="t-sm muted">미수금을 받지 못했습니다.</p> : null}
               <ReceivableTable
                 rows={receivables}
                 role={chosen}

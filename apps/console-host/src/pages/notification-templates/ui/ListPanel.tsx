@@ -1,4 +1,5 @@
 // SCR-073 목록(d5 §7.20): 종류·언어별 판과 지금 ACTIVE 판, 상태·제공자 상태·검토에 머문 시간·다음 할 일.
+import { countText } from '@/shared/lib/count';
 import type { OpsNotificationTemplate } from '@peaket/api-client/model';
 import {
   daysSince,
@@ -21,6 +22,7 @@ export function ListPanel({
   role,
   layout,
   items,
+  known = true,
   filters,
   onFilters,
   onOpen,
@@ -29,6 +31,8 @@ export function ListPanel({
   role: NotificationRole;
   layout: NotificationLayout;
   items: OpsNotificationTemplate[];
+  /** 거짓이면 목록을 아직 받지 못했다('없음'이 아니다) */
+  known?: boolean;
   filters: ListFilters;
   onFilters: (next: ListFilters) => void;
   onOpen: (templateId: string) => void;
@@ -102,7 +106,7 @@ export function ListPanel({
 
         <div className="table-wrap">
           <table className="table dense">
-            <caption className="sr-only">알림 템플릿 판 {items.length}개</caption>
+            <caption className="sr-only">알림 템플릿 판 {countText(known, items.length, '개')}</caption>
             <thead>
               <tr>
                 <th scope="col">종류·언어·판</th>
@@ -119,7 +123,7 @@ export function ListPanel({
               {items.length === 0 ? (
                 <tr>
                   <td colSpan={6} className="muted">
-                    아직 등록한 알림 템플릿이 없습니다. 코드에 있는 판을 [새 판 등록]으로 올려 주세요.
+                    {known ? '아직 등록한 알림 템플릿이 없습니다. 코드에 있는 판을 [새 판 등록]으로 올려 주세요.' : '알림 템플릿 목록을 아직 받지 못했습니다.'}
                   </td>
                 </tr>
               ) : null}

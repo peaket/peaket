@@ -1,8 +1,9 @@
 // SCR-053 연결 화면: ticket-svc 스캐너 기기 API(ops-api 경유)로 목록·등록 코드·폐기를 한다.
 // 디자인 보드(ui/board-*.tsx)는 미리보기(?state=)에 남기고, 실제 경로는 이 화면을 쓴다(d5 §7.11, offline-gate §6.1·§8).
+import { countText } from '@/shared/lib/count';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import QRCode from 'qrcode';
-import { useChosenRole, usePreviewHost } from '@/features/preview-host';
+import { useChosenRole } from '@/features/preview-host';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
 import { SCANNER_ORIGIN } from '@/shared/config/origins';
 import { Overlay } from '@/shared/ui/Overlay';
@@ -37,7 +38,6 @@ const NOW = () => Date.now();
 export function ConnectedPage() {
   const role = useChosenRole() ?? 'operator';
   const canAct = role === 'operator' || role === 'commander';
-  usePreviewHost({ scope: { stage: '현장' }, control: { kind: 'ok' } }, []);
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [promoters, setPromoters] = useState<readonly Promoter[]>([]);
   const [partnerWarning, setPartnerWarning] = useState(false);
@@ -220,7 +220,7 @@ export function ConnectedPage() {
           <section className="widget" aria-labelledby="h-dev">
             <div className="widget-head">
               <h2 className="t-sm fw-b" id="h-dev">
-                기기 {filtered.length}대
+                기기 {countText(load.kind === 'ready', filtered.length, '대')}
               </h2>
               <div className="actions" style={{ gap: 8 }}>
                 <label className="t-xs muted" htmlFor="f-pt">파트너</label>

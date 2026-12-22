@@ -3,6 +3,7 @@
 //   명령 원장을 쓰고, 명단 다운로드 기록·원본 로그 내보내기는 '원천 연결 전'으로 둔다.
 // - 체인은 체크포인트 목록·검증(GET /v1/ops/audit-checkpoints*)으로, 내보내기는 commander의 검증 묶음 경로로만 한다.
 // - 역할은 서버 세션(GET /v1/ops/auth/sessions/me)에서 읽고, viewer는 상세를 부르지 않는다. 위 상태 바는 덮지 않는다(계획 1-1).
+import { countText } from '@/shared/lib/count';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ensureConsoleApi } from '@/shared/api';
@@ -255,7 +256,8 @@ export function ConnectedPage() {
         </button>
       </div>
 
-      <ChainBanner chain={chain} />
+      {/* 체크포인트를 받지 못한 동안 '기록 없음'이라고 적지 않는다 */}
+      {load.kind === 'ready' || checkpoints.length > 0 ? <ChainBanner chain={chain} /> : null}
 
       {notice ? (
         <div className="banner banner-info" role="status">
@@ -290,7 +292,7 @@ export function ConnectedPage() {
           <section className="widget span-8" aria-labelledby="audit-list-h">
             <div className="widget-head">
               <h2 className="t-sm fw-b" id="audit-list-h">감사 기록</h2>
-              <span className="badge">{filtered.length}건</span>
+              <span className="badge">{countText(load.kind === 'ready', filtered.length)}</span>
             </div>
             <div className="widget-body col" style={{ padding: 12, gap: 10 }}>
               <div className="row wrap" style={{ gap: 8 }} role="group" aria-label="감사 기록 거르기">
@@ -324,7 +326,7 @@ export function ConnectedPage() {
                 </label>
               </div>
               {load.kind === 'loading' ? <p className="t-sm muted" role="status">감사 기록을 불러오는 중…</p> : null}
-              <AuditTable rows={filtered} selectedId={selectedId} onSelect={setSelectedId} />
+              {load.kind === 'ready' || filtered.length > 0 ? <AuditTable rows={filtered} selectedId={selectedId} onSelect={setSelectedId} /> : null}
             </div>
           </section>
 
@@ -371,6 +373,7 @@ export function ConnectedPage() {
             {layout !== 'phone' ? (
               <ReplayPlayer
                 timeline={timeline}
+                known={load.kind === 'ready'}
                 layout={layout}
                 positionMs={positionMs || timeline[0]?.atMs || nowMs}
                 playing={playing}

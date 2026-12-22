@@ -1,14 +1,15 @@
-// SCR-048 판매 승인 연결 화면(/sale-reviews/:productionId, BAT-617, LCH-080, d5 §7.9, ADR-0327).
+// SCR-048 판매 승인 연결 화면(/sale-reviews, /sale-reviews/:productionId, BAT-617, LCH-080, d5 §7.9, ADR-0327).
 // 목록은 GET /v1/ops/sale-reviews(기본 SUBMITTED, 상태 필터), 확인 패널은 GET /v1/ops/sale-reviews/{productionId}다.
 // operator·commander만 승인·반려하고 viewer·CS는 읽기만 한다. 승인 본문은 회차별 scales와 (있으면) placeId만 낸다.
 // 판매 중지·재개는 회차마다 운영 명령(SALE_STOP·SALE_RESUME)을 내고, 요청자가 아닌 commander가 운영 명령 화면에서 승인한다(ADR-0123).
+import { countText } from '@/shared/lib/count';
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { Link, useParams, useSearchParams } from 'react-router';
 import { ApiError } from '@peaket/api-client';
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
-import { BOARD_PEOPLE, NoAccess, ReadOnlyScope } from '@/features/screen-access';
-import { useChosenRole, usePreviewHost } from '@/features/preview-host';
+import { NoAccess, ReadOnlyScope } from '@/features/screen-access';
+import { useChosenRole, useHost } from '@/features/preview-host';
 import { ensureConsoleApi } from '@/shared/api';
 import { Overlay } from '@/shared/ui/Overlay';
 import {
@@ -16,12 +17,15 @@ import {
   canAct,
   canRead,
   demandForecastLabel,
+  eventLinks,
   formatKst,
   initialScales,
   linkageBody,
   mapDemandForecast,
   mapSaleReviewDetail,
   mapSaleReviewList,
+  saleReviewDetailProblem,
+  saleReviewFilterOf,
   saleReviewProblem,
   saleSuspensionCommand,
   saleSuspensionIssues,
@@ -41,15 +45,13 @@ import {
   type SaleReviewDetail,
   type SaleReviewEvent,
   type SaleReviewPage,
-  type SaleReviewStatus,
+  type SaleReviewFilter,
   type ShowScale,
   type SuspensionReasonCode,
 } from '../model/sale-review';
 
 const TITLE = '판매 승인';
-/** 기본 목록 조건: 승인 대기만. 상태 탭을 고르면 그 상태 하나를 본다 */
-type ListStatus = Exclude<SaleReviewStatus, 'DRAFT'>;
-const DEFAULT_QUERY = { status: ['SUBMITTED'] as ListStatus[] };
+type ListStatus = SaleReviewFilter;
 const FILTERS: readonly { status: ListStatus; label: string }[] = [
   { status: 'SUBMITTED', label: '승인 대기' },
   { status: 'APPROVED', label: '승인됨' },
@@ -79,12 +81,16 @@ type Load = { kind: 'loading' } | { kind: 'ready' } | { kind: 'config' } | { kin
 
 export function ConnectedPage() {
   const chosen = useChosenRole();
+  const { session } = useHost();
   const { productionId = '' } = useParams();
   const [sp, setSp] = useSearchParams();
-  const [filter, setFilter] = useState<ListStatus>('SUBMITTED');
+  // 상태 탭은 주소(?status=)가 정한다. 목록에서 공연을 열어도 고른 탭이 남는다
+  const filter: ListStatus = saleReviewFilterOf(sp.get('status'));
   const [page, setPage] = useState<SaleReviewPage>({ items: [], nextCursor: null });
   const [detail, setDetail] = useState<SaleReviewDetail | null>(null);
   const [screen, setScreen] = useState<Load>({ kind: 'loading' });
+  /** 고른 공연만 읽지 못했을 때의 글. 목록은 그대로 두고 확인 패널 자리에 보인다 */
+  const [detailError, setDetailError] = useState<string | null>(null);
   const [scales, setScales] = useState<Record<string, ShowScale | ''>>({});
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -129,16 +135,6 @@ export function ConnectedPage() {
   const stopApprovalPending = detail?.suspensionApprovalPending === true || (localSuspensionPending && detail?.status === 'APPROVED' && suspendResult?.kind === 'SALE_STOP');
   const resumeApprovalPending = localSuspensionPending && detail?.status === 'SUSPENDED' && suspendResult?.kind === 'SALE_RESUME';
 
-  usePreviewHost(
-    {
-      scope: { stage: 'T=0' },
-      control: { kind: 'paused', remaining: '13:12' },
-      clock: '20:04:12 KST',
-      ...(chosen ? {} : { session: BOARD_PEOPLE.operator }),
-    },
-    [chosen, filter, productionId],
-  );
-
   const loadForecasts = useCallback(async (eventIds: readonly string[]) => {
     if (eventIds.length === 0) {
       setForecasts({});
@@ -170,13 +166,16 @@ export function ConnectedPage() {
     setScreen((prev) => (prev.kind === 'ready' ? prev : { kind: 'loading' }));
     try {
       const [{ listOpsSaleReviews, getOpsSaleReview }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      const [listResponse, detailResponse] = await Promise.all([
-        listOpsSaleReviews({ status: filter === 'SUBMITTED' ? DEFAULT_QUERY.status : [filter], limit: 100 }),
+      // 상세를 읽지 못해도(없는 공연·낡은 링크) 목록은 그린다. 목록이 없으면 다른 공연을 고를 수 없다
+      const [listResult, detailResult] = await Promise.allSettled([
+        listOpsSaleReviews({ status: [filter], limit: 100 }),
         productionId !== '' ? getOpsSaleReview(productionId) : Promise.resolve(null),
       ]);
-      setPage(mapSaleReviewList(listResponse.data));
-      if (detailResponse) {
-        const mapped = mapSaleReviewDetail(detailResponse.data as unknown as Record<string, unknown>);
+      if (listResult.status === 'rejected') throw listResult.reason;
+      setPage(mapSaleReviewList(listResult.value.data));
+      setDetailError(detailResult.status === 'rejected' ? saleReviewDetailProblem(detailResult.reason) : null);
+      if (detailResult.status === 'fulfilled' && detailResult.value) {
+        const mapped = mapSaleReviewDetail(detailResult.value.data as unknown as Record<string, unknown>);
         setDetail(mapped);
         setScales(initialScales(mapped.events));
         setResolved({ artists: {}, placeId: mapped.placeId });
@@ -189,13 +188,7 @@ export function ConnectedPage() {
       setScreen({ kind: 'ready' });
     } catch (e) {
       if (e instanceof ApiError && e.status === 403) setScreen({ kind: 'forbidden' });
-      else if (e instanceof ApiError && e.status === 404) {
-        setDetail(null);
-        setScreen({ kind: 'error', message: '이 공연의 판매 승인을 찾을 수 없습니다. 목록에서 다시 골라 주세요.' });
-      } else {
-        const p = saleReviewProblem(e);
-        setScreen({ kind: 'error', message: p.message });
-      }
+      else setScreen({ kind: 'error', message: saleReviewProblem(e).message });
     }
   }, [filter, productionId, loadForecasts]);
 
@@ -204,7 +197,6 @@ export function ConnectedPage() {
   }, [load]);
 
   const changeFilter = (next: ListStatus) => {
-    setFilter(next);
     setNotice(null);
     const q = new URLSearchParams(sp);
     q.set('status', next);
@@ -444,7 +436,7 @@ export function ConnectedPage() {
       <div className="page-head">
         <div className="col" style={{ gap: 4 }}>
           <h1>{TITLE}</h1>
-          <p className="t-sm muted">판매 조건은 파트너가 정합니다. 운영자는 확인과 승인·반려만 합니다. 지급대행 등록은 연동 전이라 승인을 막지 않습니다.</p>
+          <p className="t-sm muted">판매 조건은 파트너가 정합니다. 운영자는 확인과 승인·반려만 합니다. 켜진 결제사의 지급대행 등록이 끝나지 않은 파트너의 공연은 서버가 승인을 막습니다.</p>
         </div>
         <div className="row" style={{ gap: 8 }}>
           <button className="btn btn-outline" type="button" onClick={() => void load()} disabled={busy}>
@@ -509,7 +501,7 @@ export function ConnectedPage() {
         <section className="widget span-4" aria-labelledby="sr-list">
           <div className="widget-head">
             <h2 className="t-sm fw-b" id="sr-list">승인 목록</h2>
-            <span className="badge">{page.items.length}건</span>
+            <span className="badge">{countText(screen.kind === 'ready', page.items.length)}</span>
           </div>
           <div className="widget-body col" style={{ padding: 12, gap: 10 }}>
             <div className="row wrap" role="tablist" aria-label="판매 승인 상태">
@@ -528,7 +520,7 @@ export function ConnectedPage() {
               {page.items.map((item) => (
                 <li key={item.productionId}>
                   <Link
-                    to={`/sale-reviews/${item.productionId}`}
+                    to={`/sale-reviews/${item.productionId}?status=${filter}`}
                     className="card-flat pad col"
                     style={{ gap: 4, borderColor: item.productionId === detail?.productionId ? 'var(--color-primary, #2563eb)' : undefined }}
                     aria-current={item.productionId === detail?.productionId ? 'page' : undefined}
@@ -554,7 +546,8 @@ export function ConnectedPage() {
           </div>
           <div className="widget-body col" style={{ padding: 16, gap: 14 }}>
             {screen.kind === 'loading' && !detail ? <p className="t-sm muted" role="status">확인 패널을 불러오는 중…</p> : null}
-            {!detail && screen.kind !== 'loading' ? <p className="t-sm muted">왼쪽 목록에서 공연을 고르세요.</p> : null}
+            {detailError && screen.kind !== 'loading' ? <p className="t-sm" role="alert">{detailError}</p> : null}
+            {!detail && !detailError && screen.kind !== 'loading' ? <p className="t-sm muted">왼쪽 목록에서 공연을 고르세요.</p> : null}
             {detail ? (
               <>
                 <div className="row between wrap" style={{ gap: 8 }}>
@@ -751,6 +744,15 @@ export function ConnectedPage() {
                           {forecasts[e.eventId]?.raiseSuggested ? <span className="badge badge-warning">규모 올리기 검토</span> : null}
                         </span>
                       </div>
+                      {/* 회차를 고르는 칸이 생기기 전까지, 이 회차를 정한 채로 다른 관제 화면을 여는 길 */}
+                      <nav className="row wrap t-xs" style={{ gap: 12 }} aria-label={`${formatKst(e.startsAt)} 회차로 열기`}>
+                        <span className="muted">이 회차로 열기</span>
+                        {eventLinks(e.eventId, chosen ?? session.role, session.designations).map((l) => (
+                          <Link key={l.to} className="link-more" to={l.to}>
+                            {l.label}
+                          </Link>
+                        ))}
+                      </nav>
                       <p className="t-xs muted">
                         수요 예측: {forecasts[e.eventId] ? demandForecastLabel(forecasts[e.eventId]!) : '읽지 못했습니다'}
                       </p>
@@ -796,7 +798,11 @@ export function ConnectedPage() {
                 <div className="divider" />
                 <div className="col" style={{ gap: 6 }}>
                   <h4 className="eyebrow">판매 정책 미리보기(읽기 전용)</h4>
-                  <pre className="t-xs" style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{JSON.stringify(detail.salePolicy, null, 2)}</pre>
+                  {detail.salePolicy.length === 0 ? (
+                    <p className="t-sm muted">파트너가 정한 판매 정책 규칙이 없습니다.</p>
+                  ) : (
+                    <pre className="t-xs" style={{ margin: 0, whiteSpace: 'pre-wrap', wordBreak: 'break-word' }}>{JSON.stringify(detail.salePolicy, null, 2)}</pre>
+                  )}
                 </div>
 
                 {write ? (

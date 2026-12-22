@@ -1,11 +1,10 @@
 // SCR-032 통보 상세(FR-033, d5 §7.5). props만으로 그리고, 칸 가림(view SUMMARY)과 막힘·휴대폰을 화면에 반영한다.
 // 문서 목록에는 공문 원본과 조치 결과서(TAKEDOWN_REPORT, LCH-160 ADR-0400)가 함께 오고, [결과서 다시 만들기]는 차단·철회한 통보에서 켠다.
 import { useState } from 'react';
-import { deadlineView, listViewOf, actionAvailability, noticeDocumentRows, type ComplianceLayout, type ComplianceRole } from '../../model/compliance';
+import { deadlineView, listViewOf, actionAvailability, complianceStatusLabel, noticeDocumentRows, type ComplianceLayout, type ComplianceRole } from '../../model/compliance';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const arr = (v: unknown): Record<string, unknown>[] => (Array.isArray(v) ? (v as Record<string, unknown>[]) : []);
-const STATUS: Record<string, string> = { OPEN: '처리 중', TAKEN_DOWN: '노출 차단', WITHDRAWN: '철회' };
 const REQUESTER: Record<string, string> = { AGENCY: '신고기관', POLICE: '수사기관' };
 
 export function NoticePanel({
@@ -49,7 +48,7 @@ export function NoticePanel({
         </div>
         <div className="row wrap" style={{ gap: 6 }}>
           {summary ? <span className="badge">요약</span> : null}
-          <span className={`badge${status === 'OPEN' ? ' badge-warning' : status === 'TAKEN_DOWN' ? ' badge-success' : ''}`}>{STATUS[status] ?? status}</span>
+          <span className={`badge${status === 'OPEN' ? ' badge-warning' : status === 'TAKEN_DOWN' ? ' badge-success' : ''}`}>{complianceStatusLabel('notice', status)}</span>
         </div>
       </div>
       <div className={`banner ${dl.tone === 'danger' || dl.tone === 'overdue' ? 'banner-danger' : dl.tone === 'warn' ? 'banner-warning' : 'banner-info'}`} role="status">
