@@ -27,6 +27,40 @@ const dispute = async (s) => {
   assert.deepEqual(s.server.writes(), [`POST /v1/partner/settlements/${STATEMENT}/disputes`]);
 };
 
+const SALE_REVIEW = `/v1/partner/productions/${PRODUCTION}/sale-review`;
+/** 승인된 적이 있고 변경이 반려된 공연: 요청과 변경 취소 버튼이 함께 있다 */
+const saleReview = {
+  title: '겨울 연주회', saleReview: 'REJECTED', rejectionReason: '연락처 확인 필요', hasApprovalHistory: true, submittedAt: '2026-12-20T00:00:00Z',
+  seller: { legalName: '해오름컴퍼니', representative: '한하늘', address: '서울 마포구', phone: '02-000-0000', email: 'help@haeoreum.example', businessRegNo: '000-00-00000', mailOrderReportNo: '제2026-서울마포-0000호', exemptionBasis: null },
+  events: [{ eventId: ROUND, openAt: inDays(5), startsAt: inDays(30), scale: 'SMALL' }],
+};
+async function requestSaleReview(s) {
+  await s.click(s.button('판매 승인 요청'));
+  await s.click(s.button('판매 승인 요청 보내기'));
+}
+async function cancelSaleReview(s) {
+  await s.click(s.button('변경 취소'));
+  // 대화상자 안의 [변경 취소]가 진짜 취소다
+  const inside = s.buttons('변경 취소').find((b) => b.closest('[aria-modal]'));
+  assert.ok(inside, '변경 취소 확인 대화상자가 열리지 않는다');
+  await s.click(inside);
+}
+
+/** 칸을 채운다(id로 찾는다) */
+const typeIn = async (s, values) => {
+  for (const [id, value] of Object.entries(values)) {
+    const [node] = s.all((n) => n.getAttribute('id') === id);
+    assert.ok(node, `입력 칸 ${id}이(가) 없다`);
+    await s.change(node, value);
+  }
+};
+/** 패스키까지 확인한 재인증 답. 브라우저 패스키 창은 이 시험의 대상이 아니라 서버가 바로 끝냈다고 답한다 */
+const REAUTH = { 'POST /v1/partner/auth/reauthentications': ok({ next: 'DONE', reauthToken: 'reauth-for-test', factors: ['password', 'totp', 'passkey'], expiresInSeconds: 300 }) };
+
+/**
+ * routes: 화면이 읽는 답. gates: 관리자 전용 버튼. admin: 관리자가 눌러 일이 이어지는지.
+ * denied: 버튼에서 시작해 서버 쓰기까지 가는 길들. 그 쓰기가 403이면 그 버튼이 꺼져야 한다.
+ */
 const SCREENS = [
   {
     name: '정산 계좌',
@@ -34,6 +68,19 @@ const SCREENS = [
     routes: { 'GET /v1/partner/payout-account': ok({ bankCode: '020', payoutAccountLast4: '1234', holderVerified: true, holdUntil: null, agencySyncPending: false, version: 1 }) },
     gates: ['계좌 바꾸기'],
     admin: opensDialog('계좌 바꾸기'),
+    denied: [
+      {
+        gate: '계좌 바꾸기',
+        write: 'PUT /v1/partner/payout-account',
+        go: async (s) => {
+          await s.click(s.button('계좌 바꾸기'));
+          await typeIn(s, { 'po-live-pw': 'test-password', 'po-live-otp': '123456' });
+          await s.click(s.button('다시 인증하고 패스키로 확인'));
+          await typeIn(s, { 'po-live-bank': '020', 'po-live-num': '11002003000', 'po-live-holder': '한하늘' });
+          await s.click(s.button('계좌를 바꾸고 3영업일 지급을 보류합니다'));
+        },
+      },
+    ],
   },
   {
     name: '판매자 정보',
@@ -41,6 +88,19 @@ const SCREENS = [
     routes: {},
     gates: ['변경 요청'],
     admin: opensDialog('변경 요청'),
+    denied: [
+      {
+        gate: '변경 요청',
+        write: 'POST /v1/partner/seller-profile/change-requests',
+        go: async (s) => {
+          await s.click(s.button('변경 요청'));
+          await typeIn(s, { 'sr-live-c1': true });
+          const [value] = s.all((n) => (n.getAttribute('id') ?? '').startsWith('sr-live-v-'));
+          await s.change(value, '해오름공연');
+          await s.click(s.button('변경을 요청합니다'));
+        },
+      },
+    ],
   },
   {
     name: '웹훅 연동',
@@ -55,6 +115,20 @@ const SCREENS = [
       await s.click(s.button('웹훅 끄기'));
       assert.deepEqual(s.server.writes(), [`PATCH /v1/partner/webhooks/${HOOK}`]);
     },
+    denied: [
+      { gate: '주소 저장', write: `PATCH /v1/partner/webhooks/${HOOK}`, go: (s) => s.click(s.button('주소 저장')) },
+      { gate: '웹훅 끄기', write: `PATCH /v1/partner/webhooks/${HOOK}`, go: (s) => s.click(s.button('웹훅 끄기')) },
+      { gate: '구독 저장', write: `PATCH /v1/partner/webhooks/${HOOK}`, go: (s) => s.click(s.button('구독 저장')) },
+      { gate: '다시 보내기', write: `POST /v1/partner/webhook-deliveries/${ROUND}/redeliveries`, go: (s) => s.click(s.button('다시 보내기')) },
+      {
+        gate: '서명 비밀 재발급',
+        write: `POST /v1/partner/webhooks/${HOOK}/secret-rotations`,
+        go: async (s) => {
+          await s.click(s.button('서명 비밀 재발급'));
+          await s.click(s.button('새 비밀 만들기'));
+        },
+      },
+    ],
   },
   {
     name: '배송·반품 처리',
@@ -62,6 +136,17 @@ const SCREENS = [
     routes: { 'GET /v1/partner/merch-order-items': ok({ items: [], nextCursor: null }) },
     gates: ['배송 명단 내려받기'],
     admin: opensDialog('배송 명단 내려받기'),
+    denied: [
+      {
+        gate: '배송 명단 내려받기',
+        write: 'POST /v1/partner/merch-delivery-exports',
+        go: async (s) => {
+          await s.click(s.button('배송 명단 내려받기'));
+          await typeIn(s, { 'sdl-reason': '택배사 전달용 명단 확인', 'sdl-pw': 'test-password', 'sdl-code': '123456' });
+          await s.click(s.button('명단 내려받기'));
+        },
+      },
+    ],
   },
   {
     name: '상품 정산',
@@ -69,6 +154,7 @@ const SCREENS = [
     routes: { 'GET /v1/partner/product-settlements': ok({ items: [statement({ kind: 'PRODUCT' })], nextCursor: null, awaitingSettlementAmount: 0 }), [`POST /v1/partner/settlements/${STATEMENT}/disputes`]: status(500) },
     gates: ['이의 제기'],
     admin: dispute,
+    denied: [{ gate: '이의 제기', write: `POST /v1/partner/settlements/${STATEMENT}/disputes`, go: dispute }],
   },
   {
     name: '회차 정산서',
@@ -76,6 +162,7 @@ const SCREENS = [
     routes: { [`GET /v1/partner/events/${EVENT}/settlements`]: ok([statement({ kind: 'EVENT', eventId: EVENT })]), [`POST /v1/partner/settlements/${STATEMENT}/disputes`]: status(500) },
     gates: ['이의 제기'],
     admin: dispute,
+    denied: [{ gate: '이의 제기', write: `POST /v1/partner/settlements/${STATEMENT}/disputes`, go: dispute }],
   },
   {
     name: '회차 취소·연기 요청',
@@ -91,6 +178,33 @@ const SCREENS = [
       await s.click(s.button('취소 요청 보내기'));
       assert.deepEqual(s.server.writes(), [`POST /v1/partner/events/${ROUND}/cancellation`]);
     },
+    denied: [
+      {
+        gate: '요청 보내기',
+        write: `POST /v1/partner/events/${ROUND}/cancellation`,
+        go: async (s) => {
+          await s.click(s.button('요청 보내기'));
+          await s.click(s.button('취소 요청 보내기'));
+        },
+      },
+    ],
+  },
+  {
+    name: '판매 승인 요청',
+    at: { pathname: `/events/${PRODUCTION}/sale-review`, params: { id: PRODUCTION }, module: '_pages/event-wizard/index.ts', pick: (m) => m.SaleReviewPage },
+    routes: { [`GET ${SALE_REVIEW}`]: ok(saleReview), [`POST ${SALE_REVIEW}`]: status(500), [`DELETE ${SALE_REVIEW}`]: status(500) },
+    gates: ['변경 취소', '판매 승인 요청'],
+    fill: (s) => typeIn(s, { 'f-payout-bankCode': '020', 'f-payout-accountNumber': '110-02-003000', 'f-payout-holderName': '한하늘', 'f-wheelchair-confirmed': true }),
+    admin: async (s) => {
+      await requestSaleReview(s);
+      assert.deepEqual(s.server.writes(), [`POST ${SALE_REVIEW}`]);
+      await cancelSaleReview(s);
+      assert.deepEqual(s.server.writes(), [`POST ${SALE_REVIEW}`, `DELETE ${SALE_REVIEW}`]);
+    },
+    denied: [
+      { gate: '판매 승인 요청', write: `POST ${SALE_REVIEW}`, go: requestSaleReview },
+      { gate: '변경 취소', write: `DELETE ${SALE_REVIEW}`, go: cancelSaleReview },
+    ],
   },
 ];
 
@@ -125,14 +239,36 @@ for (const [i, screen] of SCREENS.entries()) {
   });
 }
 
+/* ---------- 역할을 읽지 못해 관리자 화면을 그렸는데 서버가 403을 준 때 ---------- */
+
+for (const [i, screen] of SCREENS.entries()) {
+  for (const d of screen.denied) {
+    test(`SA-06 ${i + 1}-③ ${screen.name}: 역할을 읽지 못한 채 [${d.gate}]로 보낸 요청이 403이면 그 버튼을 끄고 이유 글을 보인다`, async (t) => {
+      const s = await openConsole(t, { ...screen.at, server: consoleServer({ ...screen.routes, ...REAUTH, [SESSION]: status(500), [d.write]: status(403, 'partner-admin-required') }) });
+      await s.until(() => shown(s, screen) && s.server.count('GET', '/v1/partner/auth/sessions/me') === 1, '관리자 전용 버튼');
+      await s.settle();
+      assert.equal(s.buttons(d.gate).some(blocked), false, '역할을 읽지 못했을 뿐인데 버튼이 꺼져 있다');
+      await screen.fill?.(s);
+      await d.go(s);
+      const sent = () => s.server.writes().filter((w) => w === d.write).length;
+      assert.equal(sent(), 1, `${d.write}가 한 번 나가지 않았다: ${s.server.writes()}`);
+      const outside = () => s.buttons(d.gate).filter((b) => !b.closest('[aria-modal]'));
+      await s.until(() => outside().length > 0 && outside().every(blocked), `403 뒤 [${d.gate}]가 꺼짐`);
+      for (const b of outside()) assert.match(s.described(b), /파트너 관리자만/, `[${d.gate}]가 이유 글을 가리키지 않는다`);
+      for (let k = 0; k < outside().length; k += 1) await s.click(outside()[k]);
+      assert.equal(sent(), 1);
+    });
+  }
+}
+
 /* ---------- 관리자 전용 읽기: 예매자 명단·다운로드 이력 ---------- */
 
 const PANELS = [
-  { n: '8', tab: '예매자 명단', path: `/v1/partner/events/${EVENT}/attendees`, body: { items: [], nextCursor: null, bookingCount: 0, ticketCount: 0, asOf: '2026-12-22T00:00:00Z' }, locked: '예매자 명단은 파트너 관리자만 볼 수 있습니다' },
-  { n: '9', tab: '다운로드 이력', path: `/v1/partner/events/${EVENT}/attendee-exports`, body: { items: [], nextCursor: null }, locked: '다운로드 이력은 파트너 관리자만 볼 수 있습니다' },
+  { n: '9', tab: '예매자 명단', path: `/v1/partner/events/${EVENT}/attendees`, body: { items: [], nextCursor: null, bookingCount: 0, ticketCount: 0, asOf: '2026-12-22T00:00:00Z' }, locked: '예매자 명단은 파트너 관리자만 볼 수 있습니다' },
+  { n: '10', tab: '다운로드 이력', path: `/v1/partner/events/${EVENT}/attendee-exports`, body: { items: [], nextCursor: null }, locked: '다운로드 이력은 파트너 관리자만 볼 수 있습니다' },
 ];
 async function openPanel(t, panel, session) {
-  const server = consoleServer({ [SESSION]: session, [`GET ${panel.path}`]: ok(panel.body), [`GET /v1/partner/events/${EVENT}/settlements`]: ok([]) });
+  const server = consoleServer({ [SESSION]: session, [`GET ${panel.path}`]: panel.answer ?? ok(panel.body), [`GET /v1/partner/events/${EVENT}/settlements`]: ok([]) });
   const s = await openConsole(t, { pathname: '/events/evt-lumen-2026/settlement', params: { id: 'evt-lumen-2026' }, module: '_pages/settlement/ui/SettlementPage.tsx', server });
   const [tab] = s.all((n) => n.getAttribute('role') === 'tab' && nameOf(n).startsWith(panel.tab));
   assert.ok(tab, `[${panel.tab}] 탭이 없다`);
@@ -166,16 +302,16 @@ for (const panel of PANELS) {
   });
 }
 
-test('SA-06 10 역할을 읽지 못하면 관리자 화면을 그리고 서버에 맡긴다(명단을 부르고 403은 화면이 알린다)', async (t) => {
-  const s = await openPanel(t, PANELS[0], status(500));
-  s.server.routes[`GET ${PANELS[0].path}`] = status(403, 'forbidden');
+test('SA-06 11 역할을 읽지 못하면 관리자 화면을 그리고 서버에 맡긴다(명단을 부르고 403은 화면이 알린다)', async (t) => {
+  const s = await openPanel(t, { ...PANELS[0], answer: status(403, 'partner-admin-required') }, status(500));
   await s.until(() => s.server.count('GET', '/v1/partner/auth/sessions/me') === 1, '내 세션 읽기의 요청');
   await s.until(() => s.server.count('GET', PANELS[0].path) > 0, '명단 요청');
-  assert.ok(!s.text().includes(PANELS[0].locked));
-  assert.ok(teamLinks(s).length > 0);
+  // 403을 받은 뒤에는 이유 글을 보이고, 내려받기 버튼이 남아 있으면 꺼져 있다
+  await s.until(() => s.text().includes(PANELS[0].locked), '403 뒤 이유 글');
+  assert.deepEqual(s.buttons(/명단 내려받기/).filter((b) => !blocked(b)).map(nameOf), []);
 });
 
-for (const [n, session, search, off] of [['11-①', MEMBER, '?role=admin', true], ['11-②', sessionOf(), '?role=member', false]]) {
+for (const [n, session, search, off] of [['12-①', MEMBER, '?role=admin', true], ['12-②', sessionOf(), '?role=member', false]]) {
   test(`SA-06 ${n} 실제 화면의 역할은 주소의 ${search}가 아니라 서버 값이다(${session.role})`, async (t) => {
     const screen = SCREENS[0];
     const s = await openConsole(t, { ...screen.at, search, server: consoleServer({ ...screen.routes, [SESSION]: ok(session) }) });

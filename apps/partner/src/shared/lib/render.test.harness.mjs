@@ -6,6 +6,7 @@
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import * as React from 'react';
+import { renderToString } from 'react-dom/server';
 
 register('./render.test.resolve.mjs', import.meta.url);
 
@@ -62,6 +63,8 @@ function createRoot(element) {
   const fibers = new Map();
   let dirty = true;
   let tree = [];
+  /** 사람이 볼 수 있던 그림 모두(처음 것부터). 잠깐 보였다 사라진 값을 찾는 데 쓴다 */
+  const frames = [];
   let context = new Map();
   let effects = [];
   let ids = 0;
@@ -102,7 +105,7 @@ function createRoot(element) {
       const c = cell(() => ({ effect: true }));
       if (!changed(c.deps, deps)) return;
       c.deps = deps;
-      effects.push({ order, fiber, run: () => { c.stop?.(); c.stop = run() ?? undefined; } });
+      fiber.effects.push({ order, fiber, run: () => { c.stop?.(); c.stop = run() ?? undefined; } });
     };
     const read = (ctx) => (context.has(ctx) ? context.get(ctx) : ctx._currentValue);
     return {
@@ -152,6 +155,7 @@ function createRoot(element) {
       fibers.set(key, fiber);
     }
     seen.add(key);
+    fiber.effects = [];
     const before = internals.H;
     internals.H = dispatcher(fiber);
     let out;
@@ -169,6 +173,8 @@ function createRoot(element) {
       internals.H = before;
     }
     walk(out, `${key}>`, parent, seen);
+    // React처럼 자식의 효과가 먼저다
+    effects.push(...fiber.effects);
   }
 
   function walk(node, key, parent, seen) {
@@ -218,14 +224,17 @@ function createRoot(element) {
       const root = new Node('root', {}, null);
       const seen = new Set();
       walk(element, 'r', root, seen);
-      // 그리는 중에 상태가 바뀌면(이전 값과 견주는 꼴) React처럼 효과 없이 다시 그린다. 이때 등록한 효과는 다음 판에서 다시 건다
       tree = root;
+      // 그리는 중에 상태가 바뀐 그림(이전 값과 견주는 꼴)은 React가 화면에 내보내지 않으므로 세지 않는다.
+      // 그 판의 효과는 버리지 않고 그대로 돌린다: React와 달라도 지금 화면들에서는 결과가 같다
+      if (!dirty) frames.push(root);
       for (const [key, fiber] of [...fibers]) if (!seen.has(key)) unmount(key, fiber);
       for (const e of effects.sort((a, b) => a.order - b.order)) if (!e.fiber.gone) e.run();
     }
   }
 
   return {
+    frames,
     render() {
       if (!closed) render();
       return tree;
@@ -239,12 +248,18 @@ function createRoot(element) {
 
 /* ---------- 화면에서 찾기 ---------- */
 
-const flat = (node) => node.children.flatMap((c) => (typeof c === 'string' ? [] : [c, ...flat(c)]));
+export const flat = (node) => node.children.flatMap((c) => (typeof c === 'string' ? [] : [c, ...flat(c)]));
 /** 화면에 보이는 글. 그림(aria-hidden)은 빼지 않는다: 동그란 글자처럼 눈에 보이는 값도 시안 값이면 안 된다 */
 export const textOf = (node) => node.children.map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
 export const nameOf = (node) => (node.getAttribute('aria-label') ?? textOf(node)).replace(/\s+/g, ' ').trim();
 /** 눌러도 되지 않는 버튼인가(disabled·aria-disabled) */
-export const isOff = (node) => node.props.disabled === true || node.getAttribute('aria-disabled') === 'true';
+export const isOff = (node) => isDisabled(node) || node.getAttribute('aria-disabled') === 'true';
+/** 브라우저가 누르기를 아예 보내지 않는 버튼인가(제 disabled나 바깥 fieldset의 disabled) */
+const isDisabled = (node) => {
+  if (node.props.disabled === true) return true;
+  for (let n = node.parent; n; n = n.parent) if (n.tag === 'fieldset' && n.props.disabled === true) return true;
+  return false;
+};
 
 /* ---------- 네트워크 대역 ---------- */
 
@@ -323,12 +338,17 @@ export async function open(t, { pathname, search = '', server, screen, storage =
   const load = (path) => import(`${SRC}${path}${version}`);
   // 늦게 가져오는 모듈을 미리 읽어 둔다. '요청이 나가지 않는다'를 볼 때 모듈 읽기가 늦어서 안 나간 것과 섞이지 않는다
   await Promise.all(['shared/api/index.ts', 'shared/api/partner-live.ts', 'shared/api/reauth.ts'].map(load));
-  const root = createRoot(await screen(load));
+  const element = await screen(load);
+  // Next 서버가 내려 주는 첫 HTML과 같은 그림(효과가 돌기 전, react-dom 진짜 실행부)
+  const serverHtml = renderToString(element);
+  const root = createRoot(element);
 
   const s = {
     server,
     moves,
     localStorage,
+    serverHtml,
+    frames: root.frames,
     /** 모듈 하나를 이 화면과 같은 문서 것으로 가져온다 */
     load,
     tree: () => root.render(),
@@ -370,7 +390,8 @@ export async function open(t, { pathname, search = '', server, screen, storage =
       win.fire('pointerdown', event);
       doc.fire('pointerdown', event);
       root.render();
-      if (node.closest('button')?.props.disabled !== true) {
+      const button = node.closest('button');
+      if (!button || !isDisabled(button)) {
         for (let n = node; n && !stopped; n = n.parent) {
           event.currentTarget = n;
           n.props.onClick?.(event);

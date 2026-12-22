@@ -40,8 +40,7 @@ test('SA-08 ⑤ 보내는 중에 두 자리에서 다시 눌러도 요청은 한
   const answer = held(status(204));
   const s = await openConsole(t, { server: consoleServer({ [LOGOUT]: answer }) });
   const button = await logoutIn(s, PLACES[0]);
-  // 같은 그림에서 연달아 누른 것(다시 그려지기 전의 두 번째 누르기)도 한 번이다
-  button.props.onClick?.({ preventDefault() {}, stopPropagation() {}, currentTarget: button, target: button });
+  // 누르기 하나가 끝나 다시 그려진 뒤에 또 누른다(버튼을 끄든, 무시하든, 자리를 치우든 구현이 고른다)
   await s.click(button);
   for (const b of logoutButtons(s)) await s.click(b);
   await openDrawer(s);

@@ -130,7 +130,7 @@ test('SA-02 ⑥ 역할 판정이 관제 역할이면 403이고 계정 값을 주
   expect(r.payload).not.toContain('역할이 다른 계정');
 });
 
-test.each<AdminStatus>(['INVITED', 'REMOVED'])('SA-02 ② 역할 판정이 캐시된 사이 계정이 %s가 되면 옛 값을 주지 않고 401이다 [ASVS v5.0.0-7.4.2]', async (status) => {
+test.each<AdminStatus>(['INVITED', 'INVITE_EXPIRED', 'REMOVED'])('SA-02 ② 역할 판정이 캐시된 사이 계정이 %s가 되면 옛 값을 주지 않고 401이다 [ASVS v5.0.0-7.4.2]', async (status) => {
   const w = await signedIn('partner_admin', `gone-${status.toLowerCase()}@haeoreum.example`, '곧 사라질 계정');
   // 가드가 역할을 5초 기억한다(ADR-0172). 시계를 움직이지 않으므로 다음 요청은 처리기까지 닿는다
   expect((await me(w)).statusCode).toBe(200);

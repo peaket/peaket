@@ -53,11 +53,9 @@ test('SCR044_요청은_확인_대화상자_뒤에만_POST하고_같은_본문은
 });
 
 test('SCR044_실무자_403은_문구를_보이고_그_방문_동안_버튼을_끈다', () => {
-  assert.match(live, /const \[memberDenied, setMemberDenied\] = useState\(false\)/);
-  assert.match(live, /if \(mapped\.kind === 'member'\) setMemberDenied\(true\)/);
   assert.match(live, /const REQUEST_ADMIN_REASON = '회차 취소·연기 요청은 파트너 관리자만 할 수 있습니다'/);
   assert.match(live, /<span className="banner-title">요청 권한 없음<\/span>/);
-  // 역할을 아는 실무자에게는 처음부터 꺼진다. 그 동작은 _app/layouts/member-role.test.mjs(SA-06 7)가 눌러서 본다(ADR-0508 결정 3).
+  // 역할을 아는 실무자에게 처음부터 꺼지는 것과 403 뒤에 꺼지는 것은 _app/layouts/member-role.test.mjs(SA-06 7-①·7-③)가 눌러서 본다(ADR-0508 결정 3).
   // 주소의 ?role=로 정하지 않는다
   assert.doesNotMatch(live, /searchParams[^\n]*role/);
 });

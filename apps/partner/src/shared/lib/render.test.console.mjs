@@ -2,7 +2,7 @@
 // 시험이 기대는 입구는 이미 있는 것뿐이다: _app/layouts/ConsoleLayout, 각 페이지, 그리고 서버로 나가는 요청.
 import assert from 'node:assert/strict';
 import { createElement } from 'react';
-import { isOff, nameOf, ok, open, serverOf, textOf } from './render.test.harness.mjs';
+import { flat, isOff, nameOf, ok, open, serverOf, textOf } from './render.test.harness.mjs';
 
 export const SESSION = 'GET /v1/partner/auth/sessions/me';
 export const SELLER = 'GET /v1/partner/seller-profile';
@@ -10,6 +10,7 @@ export const LOGOUT = 'DELETE /v1/partner/auth/sessions/me';
 export const TOUCHED_KEY = 'peaket.partner.sessionTouchedAt';
 /** 시안에만 있어야 하는 값 */
 export const MOCK_WORDS = ['파트너 담당자', '스텔라', 'stella.example', '알림함'];
+export const ROLE_WORDS = ['파트너 관리자', '파트너 실무자'];
 
 export const sessionOf = (over = {}) => ({ displayName: '한하늘', emailMasked: 'ha***@haeoreum.example', role: 'partner_admin', ...over });
 export const sellerOf = (legalName = '해오름컴퍼니') => ({
@@ -64,10 +65,23 @@ export async function openDrawer(s) {
   await s.click(s.button('메뉴 열기'));
   return drawer(s);
 }
+const isAvatar = (n) => (n.getAttribute('class') ?? '').split(' ').includes('avatar');
+/** 화면 전체의 동그란 글자(위 바와 '내 계정' 프로필 카드) */
+export const allAvatars = (s) => s.all(isAvatar).map((n) => textOf(n).trim());
+/** 서버가 내려 준 첫 HTML부터 지금까지 보였던 그림마다의 글과 동그란 글자 */
+export function everyFrame(s) {
+  s.tree();
+  const html = s.serverHtml;
+  const server = {
+    text: html.replace(/<!--.*?-->/g, '').replace(/<[^>]*>/g, ' ') + [...html.matchAll(/aria-label="([^"]*)"/g)].map((m) => m[1]).join(' '),
+    avatars: [...html.matchAll(/class="avatar"[^>]*>([^<]*)</g)].map((m) => m[1].trim()),
+  };
+  return [server, ...s.frames.map((f) => ({ text: textOf(f) + flat(f).map((n) => n.getAttribute('aria-label') ?? '').join(' '), avatars: flat(f).filter(isAvatar).map((n) => textOf(n).trim()) }))];
+}
 /** 위 바의 동그란 글자(넓은 화면·휴대폰 두 버튼 모두) */
 export const avatars = (s) => {
   const bar = topBar(s);
-  return s.all((n) => (n.getAttribute('class') ?? '').split(' ').includes('avatar') && bar.contains(n)).map((n) => textOf(n).trim());
+  return s.all((n) => isAvatar(n) && bar.contains(n)).map((n) => textOf(n).trim());
 };
 /** '내 계정' 프로필 표: 이름표 → 값 */
 export function profile(s) {
@@ -77,5 +91,5 @@ export function profile(s) {
 }
 export const logoutButtons = (s) => s.buttons(/^로그아웃/);
 export const teamLinks = (s) => s.all((n) => n.tag === 'a' && nameOf(n) === '팀 계정');
-/** 버튼이 정말 눌리지 않는 상태인가. 묶음(fieldset)이 꺼진 것도 본다 */
-export const blocked = (node) => isOff(node) || node.closest('fieldset')?.props.disabled === true;
+/** 버튼이 정말 눌리지 않는 상태인가(바깥 fieldset이 꺼진 것도 본다) */
+export const blocked = isOff;

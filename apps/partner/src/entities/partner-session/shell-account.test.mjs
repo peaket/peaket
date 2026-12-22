@@ -3,11 +3,22 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { held, ok, status, textOf } from '../../shared/lib/render.test.harness.mjs';
-import { accountMenu, avatars, consoleServer, LOGOUT, logoutButtons, MOCK_WORDS, openAccountMenu, openConsole, openDrawer, profile, SELLER, sellerOf, SESSION, sessionOf, teamLinks, topBar } from '../../shared/lib/render.test.console.mjs';
+import { accountMenu, allAvatars, avatars, consoleServer, everyFrame, LOGOUT, logoutButtons, MEMBER, MOCK_WORDS, openAccountMenu, openConsole, openDrawer, profile, ROLE_WORDS, SELLER, sellerOf, SESSION, sessionOf, teamLinks, topBar } from '../../shared/lib/render.test.console.mjs';
 
 const FAILED = '계정 정보를 불러오지 못했습니다';
 const hasNoMock = (s) => {
-  for (const word of MOCK_WORDS) assert.ok(!s.text().includes(word), `시안 값 '${word}'이(가) 실제 화면에 보인다`);
+  for (const [i, frame] of everyFrame(s).entries()) {
+    const where = i === 0 ? '서버가 내려 준 첫 HTML' : `${i}번째 그림`;
+    for (const word of MOCK_WORDS) assert.ok(!frame.text.includes(word), `${where}에 시안 값 '${word}'이(가) 보인다`);
+    assert.ok(!frame.avatars.includes('스'), `${where}에 시안의 동그란 글자가 보인다`);
+  }
+};
+/** 확인하지 못한 역할을 글로 보이지 않는다(위 바·계정 메뉴·프로필) */
+const hasNoRole = (s) => {
+  for (const word of ROLE_WORDS) {
+    assert.ok(!textOf(topBar(s)).includes(word), `역할을 모르는데 위 바나 계정 메뉴에 '${word}'가 보인다`);
+    assert.ok(!(profile(s)['역할'] ?? '').includes(word), `역할을 모르는데 프로필에 '${word}'가 보인다`);
+  }
 };
 const ready = (s, word) => s.until(() => textOf(topBar(s)).includes(word), `위 바에 '${word}'`);
 
@@ -54,17 +65,17 @@ test('SA-04 ⑥ 이름도 회사 이름도 없으면 동그란 글자는 이메�
 });
 
 test('SA-05 ① 두 값을 읽는 동안 시안 값도 실패 글도 보이지 않고, 답이 오면 그 값으로 바뀐다', async (t) => {
-  const session = held(ok(sessionOf()));
+  const session = held(ok(MEMBER));
   const seller = held(ok(sellerOf()));
   const s = await openConsole(t, { server: consoleServer({ [SESSION]: session, [SELLER]: seller }) });
   await s.until(() => s.server.calls.some((c) => c.path === '/v1/partner/auth/sessions/me') && s.server.calls.some((c) => c.path === '/v1/partner/seller-profile'), '두 읽기의 요청');
   await openAccountMenu(s);
   hasNoMock(s);
-  assert.ok(!avatars(s).includes('스'), '시안의 동그란 글자가 보인다');
+  hasNoRole(s);
   assert.ok(!s.text().includes(FAILED), '읽는 중인데 실패라고 한다');
   session.release();
   seller.release();
-  await s.until(() => textOf(accountMenu(s)).includes('한하늘') && textOf(topBar(s)).includes('해오름컴퍼니'), '읽은 값');
+  await s.until(() => ['매표 담당', '파트너 실무자'].every((w) => textOf(accountMenu(s)).includes(w)) && textOf(topBar(s)).includes('해오름컴퍼니'), '읽은 값');
 });
 
 const FAILURES = [
@@ -79,11 +90,12 @@ for (const f of FAILURES) {
     await s.until(() => textOf(accountMenu(s)).includes(FAILED), '메뉴의 실패 글');
     for (const word of f.shown) assert.ok(textOf(accountMenu(s)).includes(word), `읽은 값 '${word}'이(가) 메뉴에 없다`);
     hasNoMock(s);
+    if (SESSION in f.broken) hasNoRole(s);
     Object.assign(s.server.routes, { [SESSION]: ok(sessionOf()), [SELLER]: ok(sellerOf()) });
     const retry = s.buttons('다시 시도').find((b) => accountMenu(s).contains(b));
     assert.ok(retry, '계정 메뉴에 [다시 시도]가 없다');
     await s.click(retry);
-    await s.until(() => ['한하늘', '해오름컴퍼니'].every((w) => s.text().includes(w)) && !s.text().includes(FAILED), '다시 읽은 값');
+    await s.until(() => ['한하늘', '해오름컴퍼니', '파트너 관리자'].every((w) => textOf(accountMenu(s)).includes(w)) && !s.text().includes(FAILED), '다시 읽은 값');
   });
 }
 
@@ -109,7 +121,10 @@ for (const [n, session, name] of [['①', sessionOf(), '한하늘'], ['②', ses
     const s = await openConsole(t, { server: consoleServer({ [SESSION]: ok(session) }) });
     await s.until(() => profile(s)['이름 표시'] === name && profile(s)['소속'] === '해오름컴퍼니', '프로필 값');
     assert.deepEqual(profile(s), { '이름 표시': name, '업무용 이메일': 'ha***@haeoreum.example', 역할: session.role === 'partner_admin' ? '파트너 관리자' : '파트너 실무자', 소속: '해오름컴퍼니' });
+    // 위 바 둘과 프로필 카드의 동그란 글자가 모두 같다
+    assert.deepEqual(allAvatars(s), [name[0], name[0], name[0]]);
     await openAccountMenu(s);
+    hasNoMock(s);
     assert.equal(s.server.count('GET', '/v1/partner/auth/sessions/me'), 1);
     assert.equal(s.server.count('GET', '/v1/partner/seller-profile'), 1);
   });

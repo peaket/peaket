@@ -20,11 +20,10 @@ test('S-T41 ⑫ 화면은 실제 판매 승인 현황·요청·변경 취소 API
   assert.match(page, /spinner|불러오는 중/);
 });
 
-test('S-T41 ⑫_[ASVS v5.0.0-8.2.2] 파트너 실무자는 요청·변경 취소 단추가 없고 403을 권한 문구로 보인다', () => {
+test('S-T41 ⑫_[ASVS v5.0.0-8.2.2] 파트너 실무자에게 요청·변경 취소 단추가 꺼지고 403을 권한 문구로 보인다', () => {
+  // 꺼지는 동작은 _app/layouts/member-role.test.mjs(SA-06 8)가 눌러서 본다
   assert.match(model, /partner-admin-required/);
   assert.match(model, /파트너 관리자만/);
-  assert.match(page, /memberDenied/);
-  assert.match(page, /memberDenied \?/);
   assert.match(page, /canRequest/);
   assert.match(page, /canCancel/);
 });
