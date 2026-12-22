@@ -119,7 +119,7 @@ test('CH-15 ⑨ 같은 명령줄에서 앞서 바꾼 가지로 인자 없는 푸
   untouched('git checkout feature/x && git push', dir);
 });
 
-test('CH-15 ⑩ 한 줄에서 커밋을 만들고 develop에 합치거나 올리면 막고 나눠 실행하라고 적는다', () => {
+test('CH-15 ⑩ 한 줄에서 커밋을 만들거나 가지를 옮기고 develop에 합치거나 올리면 막고 나눠 실행하라고 적는다', () => {
   const { dir, on } = pushRepo();
   const COMMIT = 'git commit -m "docs: 적는다 (A-1)"';
   // 역할 확인이 통과를 주어도 막는다: 훅이 보는 때에는 그 커밋이 아직 없다
@@ -128,29 +128,35 @@ test('CH-15 ⑩ 한 줄에서 커밋을 만들고 develop에 합치거나 올리
     assert.equal(decision(out), 'deny', c);
     assert.match(reasonOf(out), /나눠/, c);
   };
-  for (const make of [COMMIT, 'git cherry-pick bad2', 'git revert --no-edit HEAD', 'git rebase origin/develop', 'git am a.patch', 'git pull', 'git pull origin develop']) denied(`${make} && git push origin develop`);
+  for (const make of [COMMIT, 'git cherry-pick bad2', 'git revert --no-edit HEAD', 'git rebase origin/develop', 'git am a.patch', 'git pull', 'git pull origin develop', 'git branch -f develop bad2', 'git branch --force develop bad2']) denied(`${make} && git push origin develop`);
   denied(`${COMMIT}; git push`, 'PowerShell');
   denied('git cherry-pick bad2 && git merge --ff-only bad3');
   on('work');
   denied(`${COMMIT} && git checkout develop && git merge --ff-only work`);
   denied(`${COMMIT} && git push . HEAD:develop`);
   denied(`${COMMIT} && git push origin HEAD:develop`);
+  // develop 밖의 합치기는 역할 확인을 거치지 않았는데, 올릴 때 훅이 보는 HEAD는 합치기 전의 것이다
+  denied('git merge --ff-only bad && git push origin HEAD:develop');
+  denied('git merge bad && git push . HEAD:develop');
 });
 
 test('CH-15 ⑪ 커밋을 만들지 않거나 develop으로 가지 않는 한 줄은 막지 않고, 통과한 합치기 뒤의 올리기는 본다', () => {
-  const { dir, remote, local } = pushRepo();
+  const { dir, at, on, remote, local } = pushRepo();
   const COMMIT = 'git commit -m "docs: 적는다 (A-1)"';
   for (const c of [COMMIT, `${COMMIT} && git push origin feature/x`, `${COMMIT} && git push --dry-run origin develop`]) untouched(c, dir);
-  for (const c of ['git rebase --abort; git push origin develop', 'git cherry-pick --abort; git push origin develop', `git push origin develop && ${COMMIT}`]) asksRange(c, dir, { base: remote, head: local, where: PUSH });
+  for (const c of ['git rebase --abort; git push origin develop', 'git cherry-pick --abort; git push origin develop', `git push origin develop && ${COMMIT}`, 'git branch feature/z && git push origin develop']) asksRange(c, dir, { base: remote, head: local, where: PUSH });
   const line = 'git merge --ff-only bad2 && git push origin develop';
   assert.equal(decision(preIn(line, dir, { run: fakeRun(PASSES).run })), 'pass');
   // 합치기 범위(바탕이 로컬 develop)는 통과, 올리기 범위(바탕이 원격 develop)는 실패
   const out = preIn(line, dir, { run: (d, base) => (sha(d, base) === remote ? FAILS : PASSES) });
   assert.equal(decision(out), 'ask');
   assert.match(reasonOf(out), PUSH);
+  on('work');
+  untouched('git merge --ff-only bad && git push origin HEAD:feature/x', dir);
+  asksRange('git merge --abort; git push origin HEAD:develop', dir, { base: remote, head: at.work, where: PUSH });
 });
 
-test('CH-15 ⑫ 원격 이름 대신 주소로 develop에 올리면 확인하지 못했다고 묻고, 등록되지 않은 이름은 통과한다', () => {
+test('CH-15 ⑫ 견줄 참조를 모르는 주소로 올리면 묻고, 올릴 커밋 이름을 풀 수 없으면 막고, 등록되지 않은 원격은 통과한다', () => {
   const { dir } = pushRepo();
   for (const c of ['git push https://example.invalid/x.git develop', 'git push git@example.invalid:x/y.git HEAD:develop', 'git push ../other develop', 'git push D:/other/x.git HEAD:refs/heads/develop']) {
     const out = preIn(c, dir, { run: fakeRun(PASSES).run });
@@ -158,7 +164,12 @@ test('CH-15 ⑫ 원격 이름 대신 주소로 develop에 올리면 확인하지
     assert.match(reasonOf(out), PUSH, c);
     assert.match(reasonOf(out), /확인하지 못했다/, c);
   }
-  for (const c of ['git push https://example.invalid/x.git feature/x', 'git push upstream develop']) untouched(c, dir);
+  for (const c of ['git push origin "$BRANCH":develop', 'git push origin no-such-branch:refs/heads/develop']) {
+    const out = preIn(c, dir, { run: fakeRun(PASSES).run });
+    assert.equal(decision(out), 'deny', c);
+    assert.match(reasonOf(out), /글자 그대로/, c);
+  }
+  for (const c of ['git push https://example.invalid/x.git feature/x', 'git push origin "$BRANCH":feature/x', 'git push upstream develop', 'git push upstream "$BRANCH":develop']) untouched(c, dir);
 });
 
 // 까닭 글이 늘 담는 것: 자리, 다시 돌릴 명령(같은 범위), 규칙 위치, 예외는 소유자
