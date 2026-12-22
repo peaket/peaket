@@ -40,4 +40,14 @@ export type PartnerNotificationVars = {
   requestKind?: string;
   /** 바뀐 시작 시각(연기가 확정된 EVENT_CANCELLATION_DECIDED) */
   newStartsAt?: string;
+  /** 말머리. OCCURRED(발생)·ONGOING(진행)·RESOLVED(해결) 가운데 하나다(URGENT_NOTICE) */
+  phase?: string;
+  /** 말머리를 뺀 공지 제목(URGENT_NOTICE). 운영자가 쓴 글이라 글자로만 그린다 */
+  title?: string;
+  /** 공지 본문(URGENT_NOTICE). 줄바꿈이 들 수 있다. 운영자가 쓴 글이라 글자로만 그린다 */
+  body?: string;
+  /** 콘솔 팝업으로도 보낸 공지면 true(URGENT_NOTICE) */
+  popup?: boolean;
+  /** 이메일로도 보낸 공지면 true(URGENT_NOTICE) */
+  email?: boolean;
 };

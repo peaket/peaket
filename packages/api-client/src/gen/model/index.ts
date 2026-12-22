@@ -1054,6 +1054,7 @@ export * from './partnerNoticeCreate';
 export * from './partnerNoticeCreateChannelsItem';
 export * from './partnerNoticeCreatePhase';
 export * from './partnerNoticeCreateTargetKind';
+export * from './partnerNoticeDeliveryStatus';
 export * from './partnerNoticePage';
 export * from './partnerNoticePhase';
 export * from './partnerNoticeTargetKind';

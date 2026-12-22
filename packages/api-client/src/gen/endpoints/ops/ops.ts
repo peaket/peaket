@@ -20894,7 +20894,7 @@ export const getCreateOpsPartnerNoticeUrl = () => {
 }
 
 /**
- * POL-022, SCR-068, observability §5, ADR-0062. 템플릿 승인 없이 1인으로 보내고 감사 기록에 남긴다(재인증은 authz-matrix §6에 없어 받지 않는다). targetKind EVENT면 eventId가 필수이고 그 회차의 파트너사에만 보낸다. 제목은 말머리를 뺀 글이고 화면이 phase로 '[발생]'·'[진행]'·'[해결]'을 앞에 붙인다. 제목 40자 [가정], 본문 500자 [가정]. 팬 개인정보·개별 주문·봇 탐지 세부를 넣지 않는 규칙은 작성 안내로 지킨다. 다시 보내도 두 번 나가지 않게 Idempotency-Key를 받는다. 발송은 알림 쪽에 맡기므로 접수 202다
+ * POL-022, SCR-068, observability §5, ADR-0062. 템플릿 승인 없이 1인으로 보내고 감사 기록에 남긴다(재인증은 authz-matrix §6에 없어 받지 않는다). targetKind EVENT면 eventId가 필수이고 그 회차의 파트너사에만 보낸다. 제목은 말머리를 뺀 글이고 화면이 phase로 '[발생]'·'[진행]'·'[해결]'을 앞에 붙인다. 제목 40자 [가정], 본문 500자 [가정]. 팬 개인정보·개별 주문·봇 탐지 세부를 넣지 않는 규칙은 작성 안내로 지킨다. 다시 보내도 두 번 나가지 않게 Idempotency-Key를 받는다. 전달을 기다리지 않고 접수 202로 답한다. 같은 키로 다시 부르면 지금의 deliveryStatus가 온다(ADR-0518)
  * @summary 파트너 긴급 공지 보내기(말머리·제목·본문, 1인, 감사 기록)
  */
 export const createOpsPartnerNotice = async (partnerNoticeCreate: PartnerNoticeCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsPartnerNoticeResponseSuccess> => {

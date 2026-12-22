@@ -77,6 +77,21 @@ for (const [n, state, role, title] of [
   });
 }
 
+test('UN-15 ⑤ 시안의 긴급 공지 팝업은 지금 글 그대로이고, 닫아도 시간이 지나도 서버를 부르지 않는다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: Date.parse('2026-12-22T02:00:00Z') });
+  const s = await openConsole(t, { server: consoleServer(), search: preview('긴급 공지 팝업') });
+  const [popup] = s.all((n) => n.getAttribute('role') === 'alertdialog');
+  assert.equal(
+    words(popup),
+    '긴급 공지PEAKET 운영자 · 10/14(수) 19:42 KST[발생] 오픈 직후 입장이 잠시 멈출 수 있습니다10/14(수) 19:30 KST 오픈 전 점검에서 결제 대행사 상태 확인이 아직 끝나지 않았습니다. 20:00 오픈까지 확인되지 않으면 입장을 잠시 멈춘 채 판매를 시작하고, 확인되는 대로 입장을 이어 갑니다. 대기 순서와 판매 조건은 바뀌지 않습니다. 파트너께서 하실 일은 없습니다. 19:55 KST까지 다음 소식을 알려 드립니다.같은 공지를 등록한 이메일로도 보냈습니다. 확인한 뒤에도 알림함에 남습니다.알림함에서 보기공지를 확인했습니다',
+  );
+  await s.click(s.button('공지를 확인했습니다'));
+  assert.equal(s.all((n) => n.getAttribute('role') === 'alertdialog').length, 0);
+  t.mock.timers.tick(3 * 60_000);
+  await s.settle();
+  assert.deepEqual(s.server.calls, []);
+});
+
 for (const [n, where, state, show] of [
   ['⑦', '계정 메뉴', '내 계정', openAccountMenu],
   ['⑧', '메뉴 서랍', '메뉴 열림', async (s) => drawer(s)],

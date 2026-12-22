@@ -4,8 +4,6 @@
 // core-svc 원본을 상대 경로로 읽는다(payout-notice-flow.int.test.ts와 같은 방식). 실행 전에 core-svc 의존 패키지 dist가 있어야 한다.
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
-import { createServer, type Server } from 'node:http';
-import type { AddressInfo } from 'node:net';
 import { createDatabase, createService, type Database, type FakeClock, fakeClock } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { migrateCore } from '../../core-svc/scripts/migrate.mjs';
@@ -16,41 +14,8 @@ import { FakeIdentity as CoreIdentity, testMedia } from '../../core-svc/test/sup
 import { migrateOps } from '../scripts/migrate.mjs';
 import { DECISIONS_PATH, opsStage, type Ops, START, TOKEN } from '../test/event-cancellation-notice-support.js';
 import { quiet } from '../test/support.js';
+import { CoreProxy } from './core-proxy.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
-
-/** core 앞의 대리 서버. 판정 알림만 막거나(down) 받은 뒤 답을 잃는다(cutNext) */
-class Proxy {
-  down = false;
-  cutNext = 0;
-  readonly replies: { status: number; delivered: boolean }[] = [];
-  #server!: Server;
-
-  async listen(target: string): Promise<string> {
-    this.#server = createServer((req, res) => {
-      void (async () => {
-        const chunks: Buffer[] = [];
-        for await (const chunk of req) chunks.push(chunk as Buffer);
-        const decision = req.url === DECISIONS_PATH;
-        if (decision && this.down) return void res.destroy();
-        const reply = await fetch(`${target}${req.url}`, { method: req.method ?? 'POST', headers: { 'content-type': 'application/json', 'x-peaket-internal-token': String(req.headers['x-peaket-internal-token'] ?? '') }, body: Buffer.concat(chunks) });
-        const text = await reply.text();
-        const cut = decision && this.cutNext > 0;
-        if (decision) this.replies.push({ status: reply.status, delivered: !cut });
-        if (cut) {
-          this.cutNext -= 1;
-          return void res.destroy();
-        }
-        res.writeHead(reply.status, { 'content-type': reply.headers.get('content-type') ?? 'application/json' }).end(text);
-      })().catch(() => res.destroy());
-    });
-    await new Promise<void>((resolve) => this.#server.listen(0, '127.0.0.1', resolve));
-    return `http://127.0.0.1:${(this.#server.address() as AddressInfo).port}`;
-  }
-  async close(): Promise<void> {
-    this.#server?.closeAllConnections();
-    await new Promise<void>((resolve) => (this.#server ? this.#server.close(() => resolve()) : resolve()));
-  }
-}
 
 let opsPg: PostgresContainer | undefined;
 let corePg: PostgresContainer | undefined;
@@ -59,7 +24,7 @@ let coreAdmin: Database;
 const coreDbs: Database[] = [];
 let coreSvc: Awaited<ReturnType<typeof createService>> | undefined;
 const coreIdentity = new CoreIdentity();
-const proxy = new Proxy();
+const proxy = new CoreProxy(DECISIONS_PATH);
 let clock: FakeClock;
 let ops: Ops;
 

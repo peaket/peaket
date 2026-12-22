@@ -3,13 +3,14 @@
 // 계획 docs/review/plans/BAT-420-rest.md §4(주소가 없으면 local·ci만 경고로 시작, 그 밖은 시작 실패. 운영 환경은 다른 필수 값이 많아 조건 함수 시험이 본다).
 // 자주 놓친 결함 '시작 파일 조립은 따로'. 모듈 가짜(vi.mock)는 파일 전체에 걸리므로 파일을 따로 둔다.
 import { afterAll, afterEach, describe, expect, test, vi } from 'vitest';
+import { wiredDeps } from './partner-notice-delivery-support.js';
 
 // setInterval을 가짜로 바꾸기 전의 원본을 한 번만 잡는다(두 번째 부팅에서 가짜를 원본으로 잡는 재귀를 막는다)
 const realSetInterval = globalThis.setInterval;
 
 const seen = vi.hoisted(() => ({
   databases: [] as { url: string; applicationName?: string; tag: string }[],
-  register: undefined as undefined | { database?: { tag?: string }; partnerDatabase?: { tag?: string } },
+  register: undefined as undefined | { database?: { tag?: string }; partnerDatabase?: { tag?: string }; partnerNotices?: Record<string, unknown> },
   /** 시작 차례(역할 검사·서비스 만들기·listen) */
   order: [] as string[],
   warns: [] as string[],
@@ -19,6 +20,11 @@ const seen = vi.hoisted(() => ({
   coreEnds: (async () => undefined) as () => Promise<void>,
   /** main.ts가 건 60,000ms 타이머의 할 일 */
   minutely: [] as (() => void)[],
+  /** 5초 타이머가 부른 긴급 공지 고리의 수(ADR-0518)와 그 끝(UN-07 ⑬) */
+  deliveries: 0,
+  deliveryEnds: (async () => undefined) as () => Promise<void>,
+  /** main.ts가 건 5,000ms 타이머의 할 일 */
+  everyFive: [] as (() => void)[],
 }));
 
 vi.mock('@peaket/platform', async (importOriginal) => {
@@ -37,7 +43,7 @@ vi.mock('@peaket/platform', async (importOriginal) => {
         metrics: { registry: { registerMetric: () => undefined } },
         // main.ts가 시작 조립 뒤 ApprovalLifecycle을 configure하므로 가짜 앱에도 get을 둔다
         // 회차 취소의 두 고리는 부름만 적는다(PS-09 ⑰)
-        app: { get: () => ({ configure: () => undefined, retryCoreApply: (): Promise<void> => (seen.loops.push('core'), seen.coreEnds()), retryDecisionNotices: async () => void seen.loops.push('notices') }) },
+        app: { get: () => ({ configure: () => undefined, retryCoreApply: (): Promise<void> => (seen.loops.push('core'), seen.coreEnds()), retryDecisionNotices: async () => void seen.loops.push('notices'), deliverDue: (): Promise<void> => ((seen.deliveries += 1), seen.deliveryEnds()) }) },
         logger: { warn: (_o: unknown, msg: string) => void seen.warns.push(msg), error: () => undefined, info: () => undefined },
         listen: async () => {
           seen.order.push('listen');
@@ -86,11 +92,14 @@ async function bootMain(env: Record<string, string>): Promise<number[]> {
   seen.warns.length = 0;
   seen.loops.length = 0;
   seen.minutely.length = 0;
+  seen.everyFive.length = 0;
+  seen.deliveries = 0;
   seen.register = undefined;
   const intervals: number[] = [];
   vi.spyOn(globalThis, 'setInterval').mockImplementation(((fn: () => void, ms?: number) => {
     intervals.push(Number(ms));
     if (Number(ms) === 60_000) seen.minutely.push(fn);
+    if (Number(ms) === 5_000) seen.everyFive.push(fn);
     const h = realSetInterval(fn, 1_000_000_000);
     clearInterval(h);
     return h;
@@ -149,5 +158,38 @@ describe('R-T41 ③ ops main.ts의 core 회차 상태 반영 조립', () => {
     expect(await fire()).toEqual(['core', 'notices']);
     await bootMain({ PEAKET_ENV: 'ci', PEAKET_DATABASE_URL: OPS_URL });
     expect(await fire()).toEqual([]);
+  });
+
+  test('UN-07 ⑬ core 주소가 있으면 5초 타이머가 긴급 공지 고리를 한 번 돌리고, 그 고리가 거절해도 처리 안 된 거절이 새지 않으며, 주소가 없으면 돌리지 않는다(ADR-0518 결정 1)', { timeout: 120_000 }, async () => {
+    const leaked: unknown[] = [];
+    const onLeak = (reason: unknown) => void leaked.push(reason);
+    const fire = async (): Promise<number> => {
+      // 다른 5초 작업은 가짜 앱에서 할 일이 없어 던질 수 있다. 여기서는 긴급 공지 고리만 본다
+      for (const work of seen.everyFive) {
+        try {
+          work();
+        } catch {
+          // 위 까닭
+        }
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+      return seen.deliveries;
+    };
+    seen.deliveryEnds = () => Promise.reject(new Error('긴급 공지 고리 실패'));
+    process.on('unhandledRejection', onLeak);
+    try {
+      await bootMain({ PEAKET_ENV: 'ci', PEAKET_DATABASE_URL: OPS_URL, PEAKET_CORE_HTTP_URL: 'http://core-svc.internal:8080' });
+      expect(await fire()).toBe(1);
+      await new Promise((resolve) => setImmediate(resolve));
+    } finally {
+      process.off('unhandledRejection', onLeak);
+    }
+    expect(leaked.map(String).filter((x) => x.includes('긴급 공지'))).toEqual([]);
+    // 넘기는 부품과 실패 계수기가 앱에 꽂혔다(칸 이름은 계획 §6.2)
+    const deps = await wiredDeps({ PEAKET_CORE_HTTP_URL: 'http://core-svc.internal:8080' });
+    expect(Object.keys(deps).length).toBeGreaterThan(0);
+    expect(Object.keys(seen.register?.partnerNotices ?? {})).toEqual(expect.arrayContaining([...Object.keys(deps), 'deliveryFailures']));
+    await bootMain({ PEAKET_ENV: 'ci', PEAKET_DATABASE_URL: OPS_URL });
+    expect(await fire()).toBe(0);
   });
 });

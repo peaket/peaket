@@ -48,7 +48,11 @@ export class FakeCore {
     this.gate = () => held;
   }
 
-  constructor(private readonly now: () => number) {}
+  /** 받는 내부 입구와 그 답. 기본은 회차 취소 판정 알림이고, 긴급 공지(ADR-0518)는 제 입구를 준다 */
+  constructor(
+    private readonly now: () => number,
+    private readonly entrance: { readonly path: string; readonly reply: unknown } = { path: DECISIONS_PATH, reply: { created: 1, duplicate: 0 } },
+  ) {}
 
   readonly fetch: typeof fetch = async (input, init) => {
     const req = new Request(input, init);
@@ -60,7 +64,7 @@ export class FakeCore {
       return owner ? this.#json(200, { ...owner, title: '겨울 콘서트' }) : this.#problem(404, 'not-found');
     }
     if (/^\/internal\/v1\/events\/[^/]+\/cancellation-status$/.test(url.pathname)) return new Response(null, { status: 204 });
-    if (url.pathname !== DECISIONS_PATH || req.method !== 'POST') return this.#problem(404, 'not-found');
+    if (url.pathname !== this.entrance.path || req.method !== 'POST') return this.#problem(404, 'not-found');
     const body = (await req.json()) as Record<string, unknown>;
     const mode = this.modeOf(body);
     const entry: Sent = { body, token: req.headers.get('x-peaket-internal-token'), atMs: this.now(), ok: false };
@@ -69,7 +73,7 @@ export class FakeCore {
     entry.ok = mode === 'ok' || mode === 'lost';
     if (mode === 'offline' || mode === 'lost') throw new TypeError('fetch failed');
     if (mode === 'hang') return new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason as Error)));
-    if (mode === 'ok') return this.#json(202, { created: 1, duplicate: 0 });
+    if (mode === 'ok') return this.#json(202, this.entrance.reply);
     return this.#problem(mode, mode === 401 ? 'unauthenticated' : mode === 422 ? 'invalid-notify-event' : 'dependency-unavailable');
   };
 
@@ -85,7 +89,7 @@ export class FakeCore {
 }
 
 /** fetch를 감싸 답을 다 받지 못한 요청을 센다. 본문까지 받은 뒤에 넘긴다 */
-function countingFetch(inner: typeof fetch) {
+export function countingFetch(inner: typeof fetch) {
   const flying = { n: 0 };
   const counted: typeof fetch = async (input, init) => {
     flying.n += 1;
@@ -99,6 +103,19 @@ function countingFetch(inner: typeof fetch) {
   };
   return { flying, counted };
 }
+
+/**
+ * 답 뒤에 바탕에서 보내던 알림이 끝나기를 기다리는 함수를 만든다. 보내는 중인 HTTP도 도는 DB 문장도 없는 때가 여덟 번 이어지면 끝난 것이다.
+ * 바탕에서 보내지 않고 고리만 보내는 구현이면 바로 끝난다. core의 답을 붙들어 두었으면(held) DB 문장만 본다: 바탕의 보내기가 모두 답을 기다리는 데까지 간 때다
+ */
+export const idleOf = (flying: { readonly n: number }, database: Database | undefined) => async (when: { held?: boolean } = {}): Promise<void> => {
+  const pool = database?.pool;
+  for (let quiet = 0; quiet < 8; ) {
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    const busy = (!when.held && flying.n > 0) || (pool !== undefined && (pool.waitingCount > 0 || pool.totalCount > pool.idleCount));
+    quiet = busy ? 0 : quiet + 1;
+  }
+};
 
 /**
  * ops-svc 하나. core와 clock을 넘기면 다른 무대와 나눠 쓴다(파드 둘·다시 시작). fetch는 부른 쪽이 core.fetch로 바꿔 둔 뒤 부른다.
@@ -178,18 +195,7 @@ export async function opsStage(o: { database?: Database; core?: FakeCore; clock?
     return r.body;
   };
   const base = '/v1/ops/event-cancellations';
-  /**
-   * 판정의 답 뒤에 바탕에서 보내던 알림이 끝나기를 기다린다. 보내는 중인 HTTP도 도는 DB 문장도 없는 때가 여덟 번 이어지면 끝난 것이다.
-   * 바탕에서 보내지 않고 고리만 보내는 구현이면 바로 끝난다. core의 답을 붙들어 두었으면(held) DB 문장만 본다: 바탕의 보내기가 모두 답을 기다리는 데까지 간 때다
-   */
-  const idle = async (when: { held?: boolean } = {}): Promise<void> => {
-    const pool = o.database?.pool;
-    for (let quiet = 0; quiet < 8; ) {
-      await new Promise((resolve) => setTimeout(resolve, 0));
-      const busy = (!when.held && flying.n > 0) || (pool !== undefined && (pool.waitingCount > 0 || pool.totalCount > pool.idleCount));
-      quiet = busy ? 0 : quiet + 1;
-    }
-  };
+  const idle = idleOf(flying, o.database);
 
   /** core가 아는 회차 하나 */
   const round = (promoterId: string = randomUUID(), eventId: string = randomUUID()): { eventId: string; promoterId: string } => {

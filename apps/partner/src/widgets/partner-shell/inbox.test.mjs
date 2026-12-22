@@ -1,4 +1,4 @@
-// 파트너 콘솔의 알림함(ADR-0509, ADR-0505, d5 §3.2·§9.1, SCR-062). 계획 FEAT-partner-inbox-2026-12-22 PI-12~PI-16, 정산·회차 취소 판정은 FEAT-partner-inbox-settle-2026-12-22 PS-13·PS-14(ADR-0517).
+// 파트너 콘솔의 알림함(ADR-0509, ADR-0505, d5 §3.2·§9.1, SCR-062). 계획 FEAT-partner-inbox-2026-12-22 PI-12~PI-16, 정산·회차 취소 판정은 FEAT-partner-inbox-settle-2026-12-22 PS-13·PS-14(ADR-0517), 긴급 공지는 FEAT-partner-urgent-notice-2026-12-22 UN-15(ADR-0518). 팝업은 urgent-notice.test.mjs가 본다.
 // 콘솔을 실제로 열어 누르고, 서버에 간 요청·이동·보이는 글을 본다. 시안(?state=)의 알림함은 preview-shell.test.mjs가 본다(PI-17).
 // 서버 대역의 답은 docs/api/openapi.yaml의 네 경로와 core-svc의 오류 꼴(처리기의 404 notification-not-found, 예상 못한 오류의 about:blank)을 따른다.
 import assert from 'node:assert/strict';
@@ -10,9 +10,8 @@ import { bellKnowsNothing, consoleServer, everyFrame, inboxBadge, inboxButton, i
 process.env.TZ = 'America/New_York';
 
 const EMPTY = '아직 알림이 없습니다';
-const NOT_HERE = '긴급 공지는 아직 여기에 모이지 않습니다';
-/** 이제 모이는 종류를 모이지 않는다고 하던 옛 안내(PS-14) */
-const OLD_NOT_HERE = '정산·회차 취소';
+/** 이제 모이는 종류를 모이지 않는다고 하던 옛 안내(PS-14, UN-15) */
+const NOT_HERE = /모이지 않습니다|정산·회차 취소/;
 const UNREAD_MARK = '읽지 않음';
 const REFRESH = 'POST /v1/partner/auth/access-tokens';
 const LIST_PATH = '/v1/partner/notifications';
@@ -124,7 +123,7 @@ function busySigns(s) {
   ];
 }
 
-test('PI-13 ① PS-14 알림함을 열 때 목록을 읽고, 읽는 동안 빈 목록이라고도 실패라고도 하지 않으며, 온 차례대로 보인다', async (t) => {
+test('PI-13 ① UN-15 알림함을 열 때 목록을 읽고, 읽는 동안 빈 목록이라고도 실패라고도 하지 않으며, 온 차례대로 보인다', async (t) => {
   const answer = held(ok({ items: [approved(2, '봄 연극'), approved(1, '여름 페스티벌', { readAt: '2026-12-22T00:00:00.000Z' })], nextCursor: null }));
   const s = await openConsole(t, { server: consoleServer({ [UNREAD]: ok({ count: 1, capped: false }), [NOTICES]: answer }) });
   await badgeIs(s, '1');
@@ -141,27 +140,27 @@ test('PI-13 ① PS-14 알림함을 열 때 목록을 읽고, 읽는 동안 빈 �
   assert.deepEqual(busySigns(s).filter((sign) => busy.includes(sign)), [], '다 읽었는데 읽는 중 표시가 남았다');
   const text = words(inboxPanel(s));
   assert.ok(text.indexOf('봄 연극') < text.indexOf('여름 페스티벌'), text);
-  assert.ok(text.includes(NOT_HERE) && !text.includes(OLD_NOT_HERE), text);
+  assert.doesNotMatch(text, NOT_HERE);
   assert.ok(!panelButton(s, '더 보기'), '다음 쪽이 없는데 [더 보기]가 있다');
   // 읽지 않은 것에만 표시가 있다
   assert.ok(textOf(itemWith(s, '봄 연극')).includes(UNREAD_MARK));
   assert.ok(!textOf(itemWith(s, '여름 페스티벌')).includes(UNREAD_MARK));
 });
 
-test(`PI-13 ② PS-14 알림이 없으면 "${EMPTY}"와 모이지 않는 종류를 알린다`, async (t) => {
+test(`PI-13 ② UN-15 알림이 없으면 "${EMPTY}"라고 하고, 모이지 않는 종류가 있다는 옛 안내는 없다`, async (t) => {
   const s = await openConsole(t, { server: consoleServer() });
   await openInbox(s);
   await panelHas(s, EMPTY);
-  assert.ok(words(inboxPanel(s)).includes(NOT_HERE) && !words(inboxPanel(s)).includes(OLD_NOT_HERE), words(inboxPanel(s)));
+  assert.doesNotMatch(words(inboxPanel(s)), NOT_HERE);
   assert.ok(!panelButton(s, '다시 시도'));
 });
 
-test('PI-13 ③ PS-14 목록을 읽지 못하면 빈 목록이라고 하지 않고 [다시 시도]를 보이며, 누르면 다시 읽는다', async (t) => {
+test('PI-13 ③ UN-15 목록을 읽지 못하면 빈 목록이라고 하지 않고 [다시 시도]를 보이며, 누르면 다시 읽는다', async (t) => {
   const s = await openConsole(t, { server: consoleServer({ [NOTICES]: status(500) }) });
   await openInbox(s);
   await s.until(() => panelButton(s, '다시 시도'), '[다시 시도]');
   assert.ok(!words(inboxPanel(s)).includes(EMPTY));
-  assert.ok(words(inboxPanel(s)).includes(NOT_HERE) && !words(inboxPanel(s)).includes(OLD_NOT_HERE), words(inboxPanel(s)));
+  assert.doesNotMatch(words(inboxPanel(s)), NOT_HERE);
   assert.deepEqual(busySigns(s).filter((sign) => sign === '글' || sign === 'aria-busy'), [], '실패했는데 읽는 중이라고 한다');
   s.server.routes[NOTICES] = ok({ items: [approved(1, '봄 연극')], nextCursor: null });
   await press(s, '다시 시도');
@@ -295,6 +294,35 @@ test('PS-13 ⑪ 회차 취소 반려 사유와 공연 이름의 태그는 해석
   await openInbox(s);
   await panelHas(s, reason);
   assert.ok(textOf(inboxPanel(s)).includes('<i>봄</i>'));
+  assert.deepEqual(flat(inboxPanel(s)).filter((x) => x.tag === 'img' || x.props.dangerouslySetInnerHTML !== undefined).map((x) => x.tag), []);
+});
+
+/* ---------- UN-15 긴급 공지 ---------- */
+
+for (const [n, phase, prefix] of [['①', 'OCCURRED', '[발생]'], ['②', 'ONGOING', '[진행]'], ['③', 'RESOLVED', '[해결]']]) {
+  test(`UN-15 ${n} 긴급 공지는 "${prefix} 제목"과 본문·시각으로 보이고, 누르면 읽음만 되고 다른 화면으로 가지 않는다`, async (t) => {
+    // 이메일로만 보낸 공지라 팝업이 가리지 않는다
+    const vars = { phase, title: '결제 지연', body: '첫 줄입니다.\n둘째 줄입니다.', popup: false, email: true };
+    const s = await openConsole(t, { server: inboxServer([noticeOf(1, { kind: 'URGENT_NOTICE', vars }), approved(2, '봄 연극')]) });
+    await badgeIs(s, '2');
+    await openInbox(s);
+    await panelHas(s, `${prefix} 결제 지연`);
+    const text = words(inboxPanel(s));
+    for (const word of ['첫 줄입니다.', '둘째 줄입니다.', '12/22', '00:30']) assert.ok(text.includes(word), `'${word}'이(가) 없다: ${text}`);
+    assert.doesNotMatch(text, /OCCURRED|ONGOING|RESOLVED|undefined|true|false|새 알림이 있습니다/);
+    assert.equal(await follow(s, itemWith(s, '결제 지연')), null);
+    await badgeIs(s, '1');
+    assert.deepEqual(s.server.writes(), [readOf(1)]);
+    assert.ok(!textOf(itemWith(s, '결제 지연')).includes(UNREAD_MARK), '누른 공지의 읽지 않음 표시가 남았다');
+  });
+}
+
+test('UN-15 ④ 긴급 공지의 제목과 본문의 태그는 해석하지 않고 글자 그대로 보인다 [ASVS v5.0.0-1.2.1]', async (t) => {
+  const vars = { phase: 'OCCURRED', title: '<i>급함</i>', body: '<img src=x onerror=alert(1)>&amp;<b>굵게</b>', popup: false, email: true };
+  const s = await openConsole(t, { server: inboxServer([noticeOf(1, { kind: 'URGENT_NOTICE', vars })]) });
+  await openInbox(s);
+  await panelHas(s, vars.body);
+  assert.ok(textOf(inboxPanel(s)).includes('[발생] <i>급함</i>'));
   assert.deepEqual(flat(inboxPanel(s)).filter((x) => x.tag === 'img' || x.props.dangerouslySetInnerHTML !== undefined).map((x) => x.tag), []);
 });
 

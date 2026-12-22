@@ -1101,11 +1101,11 @@ components:
         role: { type: string, enum: [partner_admin, partner_member], description: "화면 표시용이다. 권한 확인은 요청마다 서버가 한다" }
     PartnerNotification:
       type: object
-      description: "파트너 알림함의 알림 하나(ADR-0509). 글을 저장하지 않고 종류와 값만 준다. 이메일·전화·계좌·금액·웹훅 주소는 싣지 않는다"
+      description: "파트너 알림함의 알림 하나(ADR-0509). 글을 저장하지 않고 종류와 값만 준다. 운영자가 그때그때 쓰는 긴급 공지만 제목과 본문을 값으로 싣는다(ADR-0518 결정 4). 이메일·전화·계좌·금액·웹훅 주소는 싣지 않는다"
       required: [notificationId, kind, vars, targetId, createdAt, readAt]
       properties:
         notificationId: { type: string, format: uuid }
-        kind: { type: string, description: "알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려) 아홉이다(ADR-0509·ADR-0517). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다" }
+        kind: { type: string, description: "알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지) 열이다(ADR-0509·ADR-0517·ADR-0518). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다" }
         vars:
           type: object
           description: "그 종류의 글에 넣을 값. 그 종류가 쓰는 칸만 있다"
@@ -1123,6 +1123,11 @@ components:
             periodEnd: { type: string, format: date, description: "상품 정산서의 주 끝(KST)(상품 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED)" }
             requestKind: { type: string, description: "CANCEL(취소) 또는 POSTPONE(연기)(EVENT_CANCELLATION_DECIDED)" }
             newStartsAt: { type: string, format: date-time, description: "바뀐 시작 시각(연기가 확정된 EVENT_CANCELLATION_DECIDED)" }
+            phase: { type: string, description: "말머리. OCCURRED(발생)·ONGOING(진행)·RESOLVED(해결) 가운데 하나다(URGENT_NOTICE)" }
+            title: { type: string, description: "말머리를 뺀 공지 제목(URGENT_NOTICE). 운영자가 쓴 글이라 글자로만 그린다" }
+            body: { type: string, description: "공지 본문(URGENT_NOTICE). 줄바꿈이 들 수 있다. 운영자가 쓴 글이라 글자로만 그린다" }
+            popup: { type: boolean, description: "콘솔 팝업으로도 보낸 공지면 true(URGENT_NOTICE)" }
+            email: { type: boolean, description: "이메일로도 보낸 공지면 true(URGENT_NOTICE)" }
         targetId: { type: [string, 'null'], description: "가는 곳을 정하는 ID. 판매 승인·회차 정산서·회차 취소 판정은 공연 ID, 웹훅은 웹훅 주소 ID, 그 밖은 null" }
         createdAt: { type: string, format: date-time }
         readAt: { type: [string, 'null'], format: date-time, description: "부른 사람이 처음 읽은 시각. 읽지 않았으면 null" }
@@ -1138,6 +1143,11 @@ components:
       properties:
         count: { type: integer, minimum: 0, maximum: 100, description: "읽지 않은 수. 100에서 세기를 멈춘다" }
         capped: { type: boolean, description: "100 이상이면 true. 화면은 99+로 보인다" }
+        urgent:
+          description: "지금 팝업으로 띄울 긴급 공지(ADR-0518 결정 5). 이 판매자에게 콘솔 팝업으로 온 공지 가운데 가장 최근 것이 보낸 지 24시간 [가정] 안이고 부른 사람이 아직 읽지 않았으면 그 알림이고, 아니면 null이다. 칸이 없는 답(이 칸을 모르는 서버)은 null과 같다"
+          oneOf:
+            - $ref: '#/components/schemas/PartnerNotification'
+            - type: 'null'
     PartnerSecuritySettings:
       type: object
       required: [totpRegistered, recoveryCodesRemaining, passkeyCount, sessionLimit]
@@ -5046,7 +5056,8 @@ components:
           items: { type: string, enum: [CONSOLE_POPUP, EMAIL] }
         sentBy: { $ref: '#/components/schemas/OpsActor' }
         sentAt: { type: string, format: date-time }
-        recipientCount: { type: [integer, 'null'], description: "보낸 파트너사 수. 접수 직후에는 null" }
+        recipientCount: { type: [integer, 'null'], description: "공지를 받은 파트너사 수. DELIVERED일 때만 있고 그 전과 NOT_DELIVERED는 null이다" }
+        deliveryStatus: { type: string, enum: [PENDING, DELIVERED, NOT_DELIVERED], description: "전달 상태(ADR-0518 결정 1·8). PENDING은 보내는 중, DELIVERED는 파트너 알림함에 넣음, NOT_DELIVERED는 보낸 지 24시간 [가정] 안에 전달하지 못해 그만둠. 이메일이 닿았는지는 뜻하지 않는다" }
     PartnerNoticePage:
       type: object
       properties:
@@ -6478,7 +6489,7 @@ paths:
   /v1/partner/notifications:
     get: { operationId: listPartnerNotifications, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "파트너 알림함 목록(새것부터)", description: "FR-040, FR-052, SCR-062, ADR-0509. core-svc가 답한다. 세션의 판매자 알림만 만든 시각이 늦은 것부터 준다. readAt은 부른 사람이 읽은 시각이고 같은 판매자의 다른 사람과 나누지 않는다. 제목·본문은 싣지 않고 종류(kind)와 값(vars)만 준다. 글과 가는 곳은 화면이 정한다. 90일 [가정]이 지난 알림은 지운다. Cache-Control: private, no-store", security: [{ partnerCookie: [] }], parameters: [{ $ref: '#/components/parameters/Cursor' }, { name: limit, in: query, required: false, description: "한 번에 받을 건수. 기본 20, 최대 50", schema: { type: integer, minimum: 1, maximum: 50 } }], responses: { '200': { description: "알림 한 쪽", content: { application/json: { schema: { $ref: '#/components/schemas/PartnerNotificationPage' } } } }, '400': { $ref: '#/components/responses/Problem', description: "invalid-cursor, 또는 틀린 limit" }, '401': { $ref: '#/components/responses/Unauthorized', description: "로그인 필요" } } }
   /v1/partner/notification-unread-count:
-    get: { operationId: getPartnerNotificationUnreadCount, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "파트너 알림함에서 내가 읽지 않은 수(위 바 배지)", description: "FR-040, FR-052, SCR-062, ADR-0509 결정 7. core-svc가 답한다. 콘솔이 화면이 보일 때 1분마다 부른다. 100에서 세기를 멈춘다. Cache-Control: private, no-store", security: [{ partnerCookie: [] }], responses: { '200': { description: "읽지 않은 수", content: { application/json: { schema: { $ref: '#/components/schemas/PartnerNotificationUnreadCount' } } } }, '401': { $ref: '#/components/responses/Unauthorized', description: "로그인 필요" } } }
+    get: { operationId: getPartnerNotificationUnreadCount, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "파트너 알림함에서 내가 읽지 않은 수(위 바 배지)", description: "FR-040, FR-052, SCR-062, ADR-0509 결정 7. core-svc가 답한다. 콘솔이 화면이 보일 때 1분마다 부른다. 100에서 세기를 멈춘다. 지금 팝업으로 띄울 긴급 공지가 있으면 urgent에 함께 준다(ADR-0518 결정 5). Cache-Control: private, no-store", security: [{ partnerCookie: [] }], responses: { '200': { description: "읽지 않은 수", content: { application/json: { schema: { $ref: '#/components/schemas/PartnerNotificationUnreadCount' } } } }, '401': { $ref: '#/components/responses/Unauthorized', description: "로그인 필요" } } }
   /v1/partner/notifications/{notificationId}/read:
     post: { operationId: createPartnerNotificationRead, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "파트너 알림 하나 읽음", description: "FR-040, FR-052, SCR-062, ADR-0509. core-svc가 답한다. 부른 사람의 읽음만 적는다. 이미 읽었어도 204이고 처음 읽은 시각이 남는다. 다른 판매자의 알림, 없는 ID, 꼴이 틀린 ID는 모두 같은 404다. Cache-Control: private, no-store", security: [{ partnerCookie: [] }], parameters: [{ name: notificationId, in: path, required: true, description: "알림 ID. 꼴이 틀려도 400이 아니라 404다", schema: { type: string } }], responses: { '204': { description: "읽음" }, '401': { $ref: '#/components/responses/Unauthorized', description: "로그인 필요" }, '404': { $ref: '#/components/responses/Problem', description: "notification-not-found: 없거나 내 판매자의 알림이 아님" } } }
   /v1/partner/notification-read-all:
@@ -8872,7 +8883,7 @@ paths:
       x-peaket-roles: [operator, commander]
       x-peaket-trace-rare: true
       summary: "파트너 긴급 공지 보내기(말머리·제목·본문, 1인, 감사 기록)"
-      description: "POL-022, SCR-068, observability §5, ADR-0062. 템플릿 승인 없이 1인으로 보내고 감사 기록에 남긴다(재인증은 authz-matrix §6에 없어 받지 않는다). targetKind EVENT면 eventId가 필수이고 그 회차의 파트너사에만 보낸다. 제목은 말머리를 뺀 글이고 화면이 phase로 '[발생]'·'[진행]'·'[해결]'을 앞에 붙인다. 제목 40자 [가정], 본문 500자 [가정]. 팬 개인정보·개별 주문·봇 탐지 세부를 넣지 않는 규칙은 작성 안내로 지킨다. 다시 보내도 두 번 나가지 않게 Idempotency-Key를 받는다. 발송은 알림 쪽에 맡기므로 접수 202다"
+      description: "POL-022, SCR-068, observability §5, ADR-0062. 템플릿 승인 없이 1인으로 보내고 감사 기록에 남긴다(재인증은 authz-matrix §6에 없어 받지 않는다). targetKind EVENT면 eventId가 필수이고 그 회차의 파트너사에만 보낸다. 제목은 말머리를 뺀 글이고 화면이 phase로 '[발생]'·'[진행]'·'[해결]'을 앞에 붙인다. 제목 40자 [가정], 본문 500자 [가정]. 팬 개인정보·개별 주문·봇 탐지 세부를 넣지 않는 규칙은 작성 안내로 지킨다. 다시 보내도 두 번 나가지 않게 Idempotency-Key를 받는다. 전달을 기다리지 않고 접수 202로 답한다. 같은 키로 다시 부르면 지금의 deliveryStatus가 온다(ADR-0518)"
       security:
         - opsCookie: []
       parameters:

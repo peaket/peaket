@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { PartnerNotification } from './partnerNotification';
 
 export interface PartnerNotificationUnreadCount {
   /**
@@ -19,4 +20,6 @@ export interface PartnerNotificationUnreadCount {
   count: number;
   /** 100 이상이면 true. 화면은 99+로 보인다 */
   capped: boolean;
+  /** 지금 팝업으로 띄울 긴급 공지(ADR-0518 결정 5). 이 판매자에게 콘솔 팝업으로 온 공지 가운데 가장 최근 것이 보낸 지 24시간 [가정] 안이고 부른 사람이 아직 읽지 않았으면 그 알림이고, 아니면 null이다. 칸이 없는 답(이 칸을 모르는 서버)은 null과 같다 */
+  urgent?: PartnerNotification | null;
 }

@@ -11,6 +11,7 @@
  */
 import type { OpsActor } from './opsActor';
 import type { PartnerNoticeChannelsItem } from './partnerNoticeChannelsItem';
+import type { PartnerNoticeDeliveryStatus } from './partnerNoticeDeliveryStatus';
 import type { PartnerNoticePhase } from './partnerNoticePhase';
 import type { PartnerNoticeTargetKind } from './partnerNoticeTargetKind';
 
@@ -29,8 +30,10 @@ export interface PartnerNotice {
   sentBy?: OpsActor;
   sentAt?: string;
   /**
-     * 보낸 파트너사 수. 접수 직후에는 null
+     * 공지를 받은 파트너사 수. DELIVERED일 때만 있고 그 전과 NOT_DELIVERED는 null이다
      * @nullable
      */
   recipientCount?: number | null;
+  /** 전달 상태(ADR-0518 결정 1·8). PENDING은 보내는 중, DELIVERED는 파트너 알림함에 넣음, NOT_DELIVERED는 보낸 지 24시간 [가정] 안에 전달하지 못해 그만둠. 이메일이 닿았는지는 뜻하지 않는다 */
+  deliveryStatus?: PartnerNoticeDeliveryStatus;
 }

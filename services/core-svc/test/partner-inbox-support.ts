@@ -166,7 +166,9 @@ export function driverOf(s: Stage) {
     async count(me: Person): Promise<{ count: number; capped: boolean }> {
       const r = await d.unread(me);
       expect(r.statusCode, r.payload).toBe(200);
-      return bodyOf(r);
+      // 긴급 공지(urgent, ADR-0518)는 partner-urgent-notice-contract.ts가 본다
+      const { count, capped } = bodyOf<{ count: number; capped: boolean }>(r);
+      return { count, capped };
     },
     read: (me: Person, id: string) => call('POST', `/v1/partner/notifications/${id}/read`, me),
     readAll: (me: Person) => call('POST', '/v1/partner/notification-read-all', me),

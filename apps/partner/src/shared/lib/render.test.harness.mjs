@@ -21,23 +21,37 @@ const TYPE = Object.fromEntries(['fragment', 'strict_mode', 'suspense', 'profile
 const changed = (a, b) => !a || !b || a.length !== b.length || a.some((x, i) => !Object.is(x, b[i]));
 const PASS_THROUGH = new Set([TYPE.fragment, TYPE.strict_mode, TYPE.suspense, TYPE.profiler, Symbol.for('react.activity')]);
 
-/** 화면 요소 하나. DOM에서 시험과 제품 코드가 쓰는 만큼만 흉내 낸다 */
+/** 선택자 하나(콤마 없이): 태그, [속성], [속성="값"], :not([속성…]) */
+function selectorOf(one) {
+  const m = /^([a-z]*)((?:\[[\w-]+(?:="[^"]*")?\]|:not\(\[[\w-]+(?:="[^"]*")?\]\))*)$/.exec(one.trim());
+  if (!m || one.trim() === '') throw new Error(`시험 실행부가 모르는 선택자: ${one}`);
+  const attributes = [...m[2].matchAll(/(:not\()?\[([\w-]+)(?:="([^"]*)")?\]/g)].map(([, not, name, value]) => ({ wanted: !not, name, value }));
+  return { tag: m[1], attributes };
+}
+/** React가 다른 이름으로 받는 속성 */
+const PROP_OF = { class: 'className', for: 'htmlFor', tabindex: 'tabIndex', autofocus: 'autoFocus' };
+
+/** 화면 요소 하나. DOM에서 시험과 제품 코드가 쓰는 만큼만 흉내 낸다. 다시 그려도 같은 자리의 같은 태그는 같은 요소다 */
 class Node {
+  #listeners = new Map();
   constructor(tag, props, parent) {
-    Object.assign(this, { tag, props, parent, children: [], isConnected: true, offsetParent: null, style: {} });
+    Object.assign(this, { tag, props, parent, children: [], isConnected: true, style: {} });
+  }
+  /** 자리를 재지 않는다. 화면에 붙어 있으면 보이는 것으로 답한다 */
+  get offsetParent() {
+    return this.isConnected ? this.parent : null;
   }
   getAttribute(name) {
-    const v = this.props[name === 'class' ? 'className' : name];
+    const v = this.props[PROP_OF[name] ?? name];
     return v === undefined || v === null || v === false ? null : String(v);
   }
   matches(selector) {
-    return selector.split(',').some((one) => {
-      const m = /^([a-z]*)(?:\[([\w-]+)(?:="([^"]*)")?\])?$/.exec(one.trim());
-      if (!m) throw new Error(`시험 실행부가 모르는 선택자: ${one}`);
-      if (m[1] && m[1] !== this.tag) return false;
-      if (!m[2]) return Boolean(m[1]);
-      const v = this.getAttribute(m[2]);
-      return v !== null && (m[3] === undefined || m[3] === v);
+    return selector.split(',').map(selectorOf).some(({ tag, attributes }) => {
+      if (tag && tag !== this.tag) return false;
+      return attributes.every(({ wanted, name, value }) => {
+        const v = this.getAttribute(name);
+        return (v !== null && (value === undefined || value === v)) === wanted;
+      });
     });
   }
   closest(selector) {
@@ -48,23 +62,42 @@ class Node {
     for (let n = other; n; n = n.parent) if (n === this) return true;
     return false;
   }
-  querySelectorAll() {
-    return [];
+  querySelectorAll(selector) {
+    return flat(this).filter((n) => n.matches(selector));
   }
-  querySelector() {
-    return null;
+  querySelector(selector) {
+    return this.querySelectorAll(selector)[0] ?? null;
   }
-  /** 자리를 재지 않는다. 보이는 상자가 없는 요소로 답한다 */
   getClientRects() {
     return [];
   }
-  addEventListener() {}
-  removeEventListener() {}
-  focus() {}
+  addEventListener(type, fn) {
+    this.#listeners.set(type, new Set([...(this.#listeners.get(type) ?? []), fn]));
+  }
+  removeEventListener(type, fn) {
+    this.#listeners.get(type)?.delete(fn);
+  }
+  /** 이 요소에 직접 건 듣개를 부른다(React의 onKeyDown 같은 속성은 따로 부른다) */
+  fire(type, event) {
+    for (const fn of this.#listeners.get(type) ?? []) fn(event);
+  }
+  focus() {
+    if (this.isConnected) globalThis.document.activeElement = this;
+  }
+}
+
+/** 지금 그림을 베껴 둔다. 요소는 다시 그릴 때 고쳐 쓰므로 그대로 두면 지난 그림이 바뀐다 */
+function snapshot(node, parent = null) {
+  const copy = new Node(node.tag, node.props, parent);
+  copy.children = node.children.map((c) => (typeof c === 'string' ? c : snapshot(c, copy)));
+  return copy;
 }
 
 function createRoot(element) {
   const fibers = new Map();
+  /** 자리(key 경로)마다의 요소 */
+  let nodes = new Map();
+  let drawn = new Map();
   let dirty = true;
   let tree = [];
   /** 사람이 볼 수 있던 그림 모두(처음 것부터). 잠깐 보였다 사라진 값을 찾는 데 쓴다 */
@@ -193,7 +226,9 @@ function createRoot(element) {
     const { props } = node;
     const at = `${key}#${node.key ?? ''}`;
     if (typeof type === 'string') {
-      const el = new Node(type, props, parent);
+      const kept = drawn.has(at) ? undefined : nodes.get(at);
+      const el = kept?.tag === type ? Object.assign(kept, { props, parent, children: [] }) : new Node(type, props, parent);
+      drawn.set(at, el);
       parent.children.push(el);
       const { ref } = props;
       if (typeof ref === 'function') effects.push({ order: 0, fiber: {}, run: () => void ref(el) });
@@ -228,11 +263,17 @@ function createRoot(element) {
       effects = [];
       const root = new Node('root', {}, null);
       const seen = new Set();
+      drawn = new Map();
       walk(element, 'r', root, seen);
       tree = root;
+      // 사라진 요소는 화면에서 떼고, 초점이 거기 있었으면 브라우저처럼 잃는다
+      const alive = new Set(drawn.values());
+      for (const gone of nodes.values()) if (!alive.has(gone)) gone.isConnected = false;
+      nodes = drawn;
+      if (globalThis.document?.activeElement?.isConnected === false) globalThis.document.activeElement = null;
       // 그리는 중에 상태가 바뀐 그림(이전 값과 견주는 꼴)은 React가 화면에 내보내지 않으므로 세지 않는다.
       // 그 판의 효과는 버리지 않고 그대로 돌린다: React와 달라도 지금 화면들에서는 결과가 같다
-      if (!dirty) frames.push(root);
+      if (!dirty) frames.push(snapshot(root));
       for (const [key, fiber] of [...fibers]) if (!seen.has(key)) unmount(key, fiber);
       for (const e of effects.sort((a, b) => a.order - b.order)) if (!e.fiber.gone) e.run();
     }
@@ -335,7 +376,7 @@ export async function open(t, { pathname, search = '', server, screen, storage =
   const win = eventTarget();
   const doc = eventTarget();
   const location = { pathname, search, hash: '', origin: 'https://partner.peaket.example', href: `https://partner.peaket.example${pathname}${search}`, replace: (to) => void moves.push(String(to)), assign: (to) => assert.fail(`location.assign(${to}): 뒤로 가기로 돌아오지 않게 replace를 쓴다`), reload: () => assert.fail('문서를 다시 열었다') };
-  const document = { ...doc, visibilityState: 'visible', hidden: false, activeElement: null, body: new Node('body', {}, null), documentElement: new Node('html', {}, null), contains: () => false, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null };
+  const document = { ...doc, visibilityState: 'visible', hidden: false, activeElement: null, body: new Node('body', {}, null), documentElement: new Node('html', {}, null), contains: (node) => node?.isConnected === true, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null };
   const window = { ...win, location, document, localStorage, sessionStorage: memoryStorage({}), navigator: globalThis.navigator, confirm: () => assert.fail('로그아웃을 물었다'), matchMedia: () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, performance: { now: () => 0, getEntriesByType: () => [] } };
   const navigate = (to) => void moves.push(`router:${to}`);
   const globals = { window, document, localStorage, location, fetch: (u, i) => server.fetch(u, i), testNext: { pathname, search, router: { push: navigate, replace: navigate, refresh() {}, prefetch() {}, back() {} } } };
@@ -403,6 +444,8 @@ export async function open(t, { pathname, search = '', server, screen, storage =
       const event = { type: 'click', target: node, currentTarget: node, defaultPrevented: false, button: 0, preventDefault: () => void (event.defaultPrevented = true), stopPropagation: () => void (stopped = true) };
       win.fire('pointerdown', event);
       doc.fire('pointerdown', event);
+      const focusable = node.closest('button,a[href],input,textarea,select');
+      if (focusable && !isDisabled(focusable)) focusable.focus();
       root.render();
       const button = node.closest('button');
       if (!button || !isDisabled(button)) {
@@ -415,6 +458,24 @@ export async function open(t, { pathname, search = '', server, screen, storage =
       const followed = event.defaultPrevented ? null : (node.closest('a')?.getAttribute('href') ?? null);
       await s.settle();
       return followed;
+    },
+    /** 지금 초점이 있는 요소 */
+    focused: () => (root.render(), document.activeElement),
+    /** 초점이 있는 요소에서 키를 누른다. 듣는 차례는 창 → 초점 요소부터 부모로 → 문서다 */
+    async key(key, { shiftKey = false } = {}) {
+      root.render();
+      let stopped = false;
+      const target = document.activeElement ?? document.body;
+      const event = { type: 'keydown', key, shiftKey, target, currentTarget: target, defaultPrevented: false, preventDefault: () => void (event.defaultPrevented = true), stopPropagation: () => void (stopped = true) };
+      win.fire('keydown', event);
+      for (let n = target; n && !stopped; n = n.parent) {
+        event.currentTarget = n;
+        n.fire('keydown', event);
+        if (!stopped) n.props.onKeyDown?.(event);
+      }
+      if (!stopped) doc.fire('keydown', event);
+      await s.settle();
+      return event.defaultPrevented;
     },
     async change(node, value) {
       node.props.onChange?.({ target: { value, checked: value }, currentTarget: { value } });

@@ -12,11 +12,11 @@
 import type { PartnerNotificationVars } from './partnerNotificationVars';
 
 /**
- * 파트너 알림함의 알림 하나(ADR-0509). 글을 저장하지 않고 종류와 값만 준다. 이메일·전화·계좌·금액·웹훅 주소는 싣지 않는다
+ * 파트너 알림함의 알림 하나(ADR-0509). 글을 저장하지 않고 종류와 값만 준다. 운영자가 그때그때 쓰는 긴급 공지만 제목과 본문을 값으로 싣는다(ADR-0518 결정 4). 이메일·전화·계좌·금액·웹훅 주소는 싣지 않는다
  */
 export interface PartnerNotification {
   notificationId: string;
-  /** 알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려) 아홉이다(ADR-0509·ADR-0517). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다 */
+  /** 알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지) 열이다(ADR-0509·ADR-0517·ADR-0518). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다 */
   kind: string;
   /** 그 종류의 글에 넣을 값. 그 종류가 쓰는 칸만 있다 */
   vars: PartnerNotificationVars;

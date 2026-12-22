@@ -25,7 +25,8 @@ export const PartnerNotice = zod.object({
   "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).optional().describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다')
 }).optional().describe('화면에 보일 관리 계정 행위자. 삭제한 계정은 displayName이 null이고 화면은 \'삭제된 계정\'으로 보인다(docs/data.md admin_account.display_name)'),
   "sentAt": zod.iso.datetime({"offset":true}).optional(),
-  "recipientCount": zod.int().nullish().describe('보낸 파트너사 수. 접수 직후에는 null')
+  "recipientCount": zod.int().nullish().describe('공지를 받은 파트너사 수. DELIVERED일 때만 있고 그 전과 NOT_DELIVERED는 null이다'),
+  "deliveryStatus": zod.enum(['PENDING', 'DELIVERED', 'NOT_DELIVERED']).optional().describe('전달 상태(ADR-0518 결정 1·8). PENDING은 보내는 중, DELIVERED는 파트너 알림함에 넣음, NOT_DELIVERED는 보낸 지 24시간 [가정] 안에 전달하지 못해 그만둠. 이메일이 닿았는지는 뜻하지 않는다')
 }).describe('파트너 긴급 공지 한 건')
 
 export type PartnerNotice = zod.input<typeof PartnerNotice>;

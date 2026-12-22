@@ -8699,7 +8699,7 @@ export const getGetPartnerNotificationUnreadCountUrl = () => {
 }
 
 /**
- * FR-040, FR-052, SCR-062, ADR-0509 결정 7. core-svc가 답한다. 콘솔이 화면이 보일 때 1분마다 부른다. 100에서 세기를 멈춘다. Cache-Control: private, no-store
+ * FR-040, FR-052, SCR-062, ADR-0509 결정 7. core-svc가 답한다. 콘솔이 화면이 보일 때 1분마다 부른다. 100에서 세기를 멈춘다. 지금 팝업으로 띄울 긴급 공지가 있으면 urgent에 함께 준다(ADR-0518 결정 5). Cache-Control: private, no-store
  * @summary 파트너 알림함에서 내가 읽지 않은 수(위 바 배지)
  */
 export const getPartnerNotificationUnreadCount = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getPartnerNotificationUnreadCountResponseSuccess> => {

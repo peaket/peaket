@@ -3222,7 +3222,7 @@ export const ListPartnerNotificationsQueryParams = zod.object({
 export const ListPartnerNotificationsResponse = zod.object({
   "items": zod.array(zod.object({
   "notificationId": zod.uuid(),
-  "kind": zod.string().describe('알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려) 아홉이다(ADR-0509·ADR-0517). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다'),
+  "kind": zod.string().describe('알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지) 열이다(ADR-0509·ADR-0517·ADR-0518). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다'),
   "vars": zod.object({
   "productionTitle": zod.string().optional().describe('공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED)'),
   "reason": zod.string().optional().describe('SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다'),
@@ -3236,17 +3236,22 @@ export const ListPartnerNotificationsResponse = zod.object({
   "periodStart": zod.iso.date().optional().describe('상품 정산서의 주 시작(KST)(상품 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED)'),
   "periodEnd": zod.iso.date().optional().describe('상품 정산서의 주 끝(KST)(상품 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED)'),
   "requestKind": zod.string().optional().describe('CANCEL(취소) 또는 POSTPONE(연기)(EVENT_CANCELLATION_DECIDED)'),
-  "newStartsAt": zod.iso.datetime({"offset":true}).optional().describe('바뀐 시작 시각(연기가 확정된 EVENT_CANCELLATION_DECIDED)')
+  "newStartsAt": zod.iso.datetime({"offset":true}).optional().describe('바뀐 시작 시각(연기가 확정된 EVENT_CANCELLATION_DECIDED)'),
+  "phase": zod.string().optional().describe('말머리. OCCURRED(발생)·ONGOING(진행)·RESOLVED(해결) 가운데 하나다(URGENT_NOTICE)'),
+  "title": zod.string().optional().describe('말머리를 뺀 공지 제목(URGENT_NOTICE). 운영자가 쓴 글이라 글자로만 그린다'),
+  "body": zod.string().optional().describe('공지 본문(URGENT_NOTICE). 줄바꿈이 들 수 있다. 운영자가 쓴 글이라 글자로만 그린다'),
+  "popup": zod.boolean().optional().describe('콘솔 팝업으로도 보낸 공지면 true(URGENT_NOTICE)'),
+  "email": zod.boolean().optional().describe('이메일로도 보낸 공지면 true(URGENT_NOTICE)')
 }).describe('그 종류의 글에 넣을 값. 그 종류가 쓰는 칸만 있다'),
   "targetId": zod.string().nullable().describe('가는 곳을 정하는 ID. 판매 승인·회차 정산서·회차 취소 판정은 공연 ID, 웹훅은 웹훅 주소 ID, 그 밖은 null'),
   "createdAt": zod.iso.datetime({"offset":true}),
   "readAt": zod.iso.datetime({"offset":true}).nullable().describe('부른 사람이 처음 읽은 시각. 읽지 않았으면 null')
-}).describe('파트너 알림함의 알림 하나(ADR-0509). 글을 저장하지 않고 종류와 값만 준다. 이메일·전화·계좌·금액·웹훅 주소는 싣지 않는다')),
+}).describe('파트너 알림함의 알림 하나(ADR-0509). 글을 저장하지 않고 종류와 값만 준다. 운영자가 그때그때 쓰는 긴급 공지만 제목과 본문을 값으로 싣는다(ADR-0518 결정 4). 이메일·전화·계좌·금액·웹훅 주소는 싣지 않는다')),
   "nextCursor": zod.string().nullable().describe('다음 쪽이 없으면 null')
 })
 
 /**
- * FR-040, FR-052, SCR-062, ADR-0509 결정 7. core-svc가 답한다. 콘솔이 화면이 보일 때 1분마다 부른다. 100에서 세기를 멈춘다. Cache-Control: private, no-store
+ * FR-040, FR-052, SCR-062, ADR-0509 결정 7. core-svc가 답한다. 콘솔이 화면이 보일 때 1분마다 부른다. 100에서 세기를 멈춘다. 지금 팝업으로 띄울 긴급 공지가 있으면 urgent에 함께 준다(ADR-0518 결정 5). Cache-Control: private, no-store
  * @summary 파트너 알림함에서 내가 읽지 않은 수(위 바 배지)
  */
 export const getPartnerNotificationUnreadCountResponseCountMin = 0;
@@ -3256,7 +3261,34 @@ export const getPartnerNotificationUnreadCountResponseCountMax = 100;
 
 export const GetPartnerNotificationUnreadCountResponse = zod.object({
   "count": zod.int().min(getPartnerNotificationUnreadCountResponseCountMin).max(getPartnerNotificationUnreadCountResponseCountMax).describe('읽지 않은 수. 100에서 세기를 멈춘다'),
-  "capped": zod.boolean().describe('100 이상이면 true. 화면은 99+로 보인다')
+  "capped": zod.boolean().describe('100 이상이면 true. 화면은 99+로 보인다'),
+  "urgent": zod.union([zod.object({
+  "notificationId": zod.uuid(),
+  "kind": zod.string().describe('알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려), URGENT_NOTICE(운영자가 보낸 긴급 공지) 열이다(ADR-0509·ADR-0517·ADR-0518). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다'),
+  "vars": zod.object({
+  "productionTitle": zod.string().optional().describe('공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED·EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED)'),
+  "reason": zod.string().optional().describe('SALE_REVIEW_REJECTED와 반려된 EVENT_CANCELLATION_DECIDED에서는 반려 사유이고 200자까지만 싣는다. 운영자가 쓴 글이라 글자로만 그린다. SETTLEMENT_NOTIFIED에서는 알린 까닭이고 FIRST(첫 통지)·REVISED(정정)·DISPUTE_DISMISSED(이의 기각) 가운데 하나다'),
+  "reapproval": zod.boolean().optional().describe('이미 승인된 공연의 변경 승인이면 true(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED)'),
+  "result": zod.string().optional().describe('SELLER_CHANGE_DECIDED는 APPROVED(반영) 또는 REJECTED(반려)이고 반려 사유는 판매자 정보 화면이 보인다. EVENT_CANCELLATION_DECIDED는 CONFIRMED(확정) 또는 REJECTED(반려)다'),
+  "date": zod.iso.date().optional().describe('실패한 날(KST)(WEBHOOK_DELIVERY_FAILED)'),
+  "payoutDate": zod.iso.date().optional().describe('바뀐 지급일(PAYOUT_POSTPONED)'),
+  "statementKind": zod.string().optional().describe('EVENT(회차 정산서) 또는 PRODUCT(상품 정산서)(SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED)'),
+  "eventId": zod.uuid().optional().describe('회차 ID(EVENT_CANCELLATION_DECIDED, 회차 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED)'),
+  "startsAt": zod.iso.datetime({"offset":true}).optional().describe('알림을 만들 때 core-svc가 가진 그 회차의 시작 시각(eventId와 같은 종류). 연기 확정은 회차에 새 시각이 먼저 반영되면 newStartsAt과 같을 수 있다'),
+  "periodStart": zod.iso.date().optional().describe('상품 정산서의 주 시작(KST)(상품 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED)'),
+  "periodEnd": zod.iso.date().optional().describe('상품 정산서의 주 끝(KST)(상품 정산서의 SETTLEMENT_NOTIFIED·PAYOUT_COMPLETED)'),
+  "requestKind": zod.string().optional().describe('CANCEL(취소) 또는 POSTPONE(연기)(EVENT_CANCELLATION_DECIDED)'),
+  "newStartsAt": zod.iso.datetime({"offset":true}).optional().describe('바뀐 시작 시각(연기가 확정된 EVENT_CANCELLATION_DECIDED)'),
+  "phase": zod.string().optional().describe('말머리. OCCURRED(발생)·ONGOING(진행)·RESOLVED(해결) 가운데 하나다(URGENT_NOTICE)'),
+  "title": zod.string().optional().describe('말머리를 뺀 공지 제목(URGENT_NOTICE). 운영자가 쓴 글이라 글자로만 그린다'),
+  "body": zod.string().optional().describe('공지 본문(URGENT_NOTICE). 줄바꿈이 들 수 있다. 운영자가 쓴 글이라 글자로만 그린다'),
+  "popup": zod.boolean().optional().describe('콘솔 팝업으로도 보낸 공지면 true(URGENT_NOTICE)'),
+  "email": zod.boolean().optional().describe('이메일로도 보낸 공지면 true(URGENT_NOTICE)')
+}).describe('그 종류의 글에 넣을 값. 그 종류가 쓰는 칸만 있다'),
+  "targetId": zod.string().nullable().describe('가는 곳을 정하는 ID. 판매 승인·회차 정산서·회차 취소 판정은 공연 ID, 웹훅은 웹훅 주소 ID, 그 밖은 null'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "readAt": zod.iso.datetime({"offset":true}).nullable().describe('부른 사람이 처음 읽은 시각. 읽지 않았으면 null')
+}).describe('파트너 알림함의 알림 하나(ADR-0509). 글을 저장하지 않고 종류와 값만 준다. 운영자가 그때그때 쓰는 긴급 공지만 제목과 본문을 값으로 싣는다(ADR-0518 결정 4). 이메일·전화·계좌·금액·웹훅 주소는 싣지 않는다'),zod.null()]).optional().describe('지금 팝업으로 띄울 긴급 공지(ADR-0518 결정 5). 이 판매자에게 콘솔 팝업으로 온 공지 가운데 가장 최근 것이 보낸 지 24시간 [가정] 안이고 부른 사람이 아직 읽지 않았으면 그 알림이고, 아니면 null이다. 칸이 없는 답(이 칸을 모르는 서버)은 null과 같다')
 })
 
 /**

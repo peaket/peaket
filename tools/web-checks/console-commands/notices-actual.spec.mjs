@@ -424,7 +424,7 @@ test('F-03-5 T17 ⑥ OPS-420 실제 자료로 공지 화면이 360·768·1024·1
   }
 });
 
-test('F-03-5 T17 ⑦ OPS-410 실제 서버로 파트너 긴급 공지를 저장하면 저장 기록에 말머리·제목·채널이 보인다', async () => {
+test('F-03-5 T17 ⑦ OPS-410 UN-16 실제 서버로 파트너 긴급 공지를 보내면 확인 창을 거쳐 발송 이력에 말머리·제목·채널·전달 상태가 보인다', async () => {
   const title = `T17 ⑦ 결제 지연 ${tag()}`;
   await operatorPage.setViewportSize({ width: 1440, height: 900 });
   await operatorPage.goto(`${status.previewUrl}/notices?tab=partner`);
@@ -436,15 +436,20 @@ test('F-03-5 T17 ⑦ OPS-410 실제 서버로 파트너 긴급 공지를 저장�
   await expect(operatorPage.getByLabel('콘솔 팝업', { exact: true })).toBeChecked();
   await expect(operatorPage.getByLabel('이메일', { exact: true })).not.toBeChecked();
   const sent = operatorPage.waitForResponse((r) => r.url().endsWith('/v1/ops/partner-notices') && r.request().method() === 'POST', { timeout: 60_000 });
-  await operatorPage.getByRole('button', { name: '저장하기(전달 안 됨)', exact: true }).click();
+  await operatorPage.getByRole('button', { name: '보내기', exact: true }).click();
+  // 누르면 대상과 채널을 보이는 확인 창이 뜨고, 확인해야 보낸다(ADR-0518 결정 9)
+  const confirm = operatorPage.locator('[role="alertdialog"], [role="dialog"]').filter({ hasText: title });
+  await expect(confirm).toContainText('전체 파트너');
+  await expect(confirm).toContainText('콘솔 팝업');
+  await confirm.getByRole('button', { name: /보내|보냅/ }).click();
   const res = await sent;
   expect(res.status(), await res.text()).toBe(202);
 
-  // 저장 기록 표의 첫 줄(최신)이 이 공지다: 말머리·제목·채널·저장한 시각
-  const history = operatorPage.getByRole('table', { name: /파트너 긴급 공지 저장 기록/ });
+  // 발송 이력 표의 첫 줄(최신)이 이 공지다: 말머리·제목·채널·보낸 시각·전달 상태(core-svc가 없는 무대에서는 보내는 중으로 남는다)
+  const history = operatorPage.getByRole('table', { name: /발송 이력/ });
   // 첫 줄이라는 차례 자체가 확인할 값이라 first()를 쓴다
   const firstRow = history.locator('tbody > tr').first();
-  await expect(firstRow.getByRole('cell')).toHaveText(['[발생]', new RegExp(title), '콘솔 팝업', /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}$/, /.*/]);
+  await expect(firstRow.getByRole('cell')).toHaveText(['[발생]', new RegExp(title), '콘솔 팝업', /\d{2}:\d{2}/, /보내는 중|\d+곳에 보냄/]);
   // 보낸 사람은 표에 칸이 없어 같은 목록 API로 본다
   const list = await api(operatorPage, 'GET', '/v1/ops/partner-notices?limit=100');
   expect(list.status).toBe(200);
