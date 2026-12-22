@@ -25,7 +25,7 @@
           {
             "type": "command",
             "command": "node \"${CLAUDE_PROJECT_DIR:-.}/tools/claude-hooks/guard-shell.mjs\"",
-            "timeout": 15,
+            "timeout": 60,
             "statusMessage": "저장소 규칙 확인 중"
           }
         ]
