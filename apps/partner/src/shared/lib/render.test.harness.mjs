@@ -54,6 +54,10 @@ class Node {
   querySelector() {
     return null;
   }
+  /** 자리를 재지 않는다. 보이는 상자가 없는 요소로 답한다 */
+  getClientRects() {
+    return [];
+  }
   addEventListener() {}
   removeEventListener() {}
   focus() {}
@@ -183,6 +187,8 @@ function createRoot(element) {
     if (Array.isArray(node)) return node.forEach((child, i) => walk(child, `${key}/${child?.key ?? i}`, parent, seen));
     if (node.$$typeof === TYPE.lazy) return walk(node._init(node._payload), key, parent, seen);
     if (typeof node[Symbol.iterator] === 'function') return walk([...node], key, parent, seen);
+    // 포털은 type이 없는 노드다. 붙을 자리와 상관없이 부른 자리에 그린다
+    if (node.$$typeof === TYPE.portal) return walk(node.children, `${key}#${node.key ?? ''}`, parent, seen);
     let { type } = node;
     const { props } = node;
     const at = `${key}#${node.key ?? ''}`;
@@ -195,7 +201,6 @@ function createRoot(element) {
       return walk(props.children, at, el, seen);
     }
     if (PASS_THROUGH.has(type)) return walk(props.children, at, parent, seen);
-    if (type.$$typeof === TYPE.portal) return walk(node.children, at, parent, seen);
     if (type.$$typeof === TYPE.context) {
       const before = context;
       context = new Map(before).set(type, props.value);

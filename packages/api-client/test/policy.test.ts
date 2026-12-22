@@ -636,6 +636,40 @@ describe('자동 재시도 기다림의 합 10초(ADR-0515)', () => {
     expect(fn).toHaveBeenCalledTimes(3);
   });
 
+  it('FE-T4 LR-05 ④ 503으로 기다린 뒤의 네트워크 오류도 합이 10,000ms면 다시 보내고, 넘으면 그 네트워크 오류를 바로 던진다', async () => {
+    // 두 번째 다시 보내기의 짧은 기다림은 난수 1에서 1,000ms다
+    const exact = fakeFetch([busyMs(9_000), new TypeError('끊김'), ok({ a: 1 })]);
+    const waits = watch(createApiClient({ fetch: exact.fn, baseUrls, random: randoms(0, 1) }).request(read, at));
+    await pass(9_000);
+    await pass(999);
+    expect(exact.fn).toHaveBeenCalledTimes(2);
+    await pass(1);
+    expect(waits).toEqual({ state: 'ok', value: { a: 1 } });
+
+    const cut = new TypeError('끊김');
+    const over = fakeFetch([busyMs(9_001), cut, ok()]);
+    const throws = watch(createApiClient({ fetch: over.fn, baseUrls, random: randoms(0, 1) }).request(read, at));
+    await pass(9_001);
+    expect(throws.state).toBe('failed');
+    expect(throws.error).toBe(cut);
+    expect(vi.getTimerCount()).toBe(0);
+    await pass(60_000);
+    expect(over.fn).toHaveBeenCalledTimes(2);
+  });
+
+  it('FE-T4 LR-05 ⑤ 503으로 9.5초를 기다린 뒤의 시간 초과는 1초를 더 기다리지 않고 바로 던진다', async () => {
+    const fn = vi.fn((_url: string, init: RequestInit) =>
+      fn.mock.calls.length === 1 ? Promise.resolve(busyMs(9_500)) : new Promise<Response>((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason))),
+    );
+    const seen = watch(createApiClient({ fetch: fn, baseUrls, random: randoms(0, 1) }).request(read, at));
+    await pass(9_500 + 9_999);
+    expect(seen.state).toBe('pending');
+    await pass(1);
+    expect(seen).toMatchObject({ state: 'failed', error: { name: 'TimeoutError' } });
+    await pass(60_000);
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
   it('FE-T4 LR-06 ① 같은 클라이언트의 요청끼리는 따로 센다(함께 도는 요청과 뒤이은 요청)', async () => {
     const first = new Set<string>();
     const fn = vi.fn(async (url: string, _init: RequestInit) => {
@@ -678,6 +712,38 @@ describe('자동 재시도 기다림의 합 10초(ADR-0515)', () => {
     const spent = watch(client.request(read, at));
     await pass(1);
     expect(spent.state).toBe('failed');
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('FE-T4 LR-06 ③ 네트워크 오류를 바로 던질 때도 재시도 예산을 쓰지 않는다', async () => {
+    let answer: (n: number) => Response = (n) => {
+      if (n === 1) return busyMs(9_500);
+      throw new TypeError('끊김');
+    };
+    const sent = new Map<string, number>();
+    const fn = vi.fn(async (url: string, _init: RequestInit) => {
+      sent.set(url, (sent.get(url) ?? 0) + 1);
+      return answer(sent.get(url)!);
+    });
+    // 503 하나에 난수 하나씩 먼저 뽑으므로 앞 서른은 0, 뒤 서른(네트워크 오류)은 1이다
+    let drawn = 0;
+    const client = createApiClient({ fetch: fn, baseUrls, random: () => (drawn++ < 30 ? 0 : drawn <= 60 ? 1 : 0), now: () => 0 });
+    const send = (id: string) => watch(client.request(read, { params: { eventId: id } }));
+    const first = Array.from({ length: 30 }, (_, i) => send(`a${i}`));
+    await pass(9_500);
+    expect(first.map((x) => x.state)).toEqual(Array(30).fill('failed'));
+    expect(fn).toHaveBeenCalledTimes(60);
+
+    // 예산 60회 가운데 503 뒤의 다시 보내기 서른 번만 썼다. 남은 서른 번을 다 쓰고 나면 더 보내지 않는다
+    answer = () => busy({ 'retry-after': '0' });
+    fn.mockClear();
+    const rest = Array.from({ length: 15 }, (_, i) => send(`b${i}`));
+    await pass(1);
+    expect(rest.map((x) => x.state)).toEqual(Array(15).fill('failed'));
+    expect(fn).toHaveBeenCalledTimes(15 * 3);
+    fn.mockClear();
+    send('c');
+    await pass(1);
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
