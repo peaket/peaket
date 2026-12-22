@@ -698,6 +698,10 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_MANAGEMENT_PORT: String(P.paymentMgmt),
       PEAKET_GRPC_HOST: '127.0.0.1',
       PEAKET_GRPC_PORT: String(P.paymentGrpc),
+      // 파트너 정산 경로(정산 계좌·정산서)의 역할 판정과 재인증 확인. 없으면 local은 모두 거절한다
+      PEAKET_IDENTITY_GRPC_URL: `127.0.0.1:${P.identityGrpc}`,
+      PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
+      PEAKET_IDENTITY_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/admin.json`,
       PEAKET_WEB_ORIGIN: 'http://localhost:3000',
       PEAKET_PG_SIM_URL: `http://127.0.0.1:${P.pgSim}`,
       ...(tossReady
