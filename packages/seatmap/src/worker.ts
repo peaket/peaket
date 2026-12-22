@@ -150,8 +150,8 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
   let closeCode: number | null = null;
   /** 스트림 세대(dispose·init 뒤에 늦게 온 응답을 버린다) */
   let streamGen = 0;
-  /** 접근성 목록이 연 구역의 델타(offset → state). 스냅샷 뒤 다시 얹은 것까지 모아 한 번에 보낸다 */
-  const listedChanges = new Map<number, number>();
+  /** 열린 목록에 마지막으로 알린 상태(구역 안 거리 → 목록 상태 코드). 보낸 배열은 소유권을 넘겨 비므로 따로 둔다 */
+  let toldStates: Uint8Array | null = null;
   /** 마우스 올림 좌석을 맞춘다. 좌석이 바뀌었으면 true */
   const syncHover = (): boolean => {
     if (!engine) return false;
@@ -298,6 +298,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     const sec = e.L.file.sections[section]!;
     const states = new Uint8Array(e.L.sectionEnd[section]! - start + 1);
     for (let i = 0; i < states.length; i++) states[i] = listStateOf(e, start + i);
+    toldStates = states.slice();
     const wheelchair: number[] = [];
     sec.seats.flags.forEach((f, i) => {
       if (f & FLAG.WHEELCHAIR) wheelchair.push(i);
@@ -308,7 +309,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     );
   }
 
-  /** 내 좌석 표시가 바뀐 좌석 가운데 열린 좌석 목록의 구역에 있는 것만 목록에 알린다 */
+  /** 바뀐 좌석 가운데 열린 좌석 목록의 구역에 있는 것만 지금 상태로 목록에 알린다 */
   const postListChanges = (e: SeatMapEngine, seats: readonly number[]): void => {
     const section = listed;
     if (section === null) return;
@@ -316,6 +317,9 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     if (inList.length === 0) return;
     const offsets = Uint32Array.from(inList, (k) => sectionOf(e.L, k).offset);
     const states = Uint8Array.from(inList, (k) => listStateOf(e, k));
+    offsets.forEach((offset, i) => {
+      if (toldStates) toldStates[offset] = states[i]!;
+    });
     host.post({ type: 'stateChanged', section, version: e.versions.version[section]!, offsets, states }, [offsets.buffer, states.buffer]);
   };
 
@@ -446,14 +450,22 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     scheduleRefresh();
   }
 
-  /** 델타를 반영한 뒤 목록이 연 구역이면 바뀐 좌석만 알린다(§4.4.1) */
+  /**
+   * 델타를 반영한 뒤 목록이 연 구역이면 바뀐 좌석만 알린다(§4.4.1). 델타의 번호는 목록의 번호와 다르고 버린 델타도 있어,
+   * 델타의 값을 옮기지 않고 엔진의 지금 상태를 마지막으로 알린 상태와 견준다
+   */
   const onApplied = (sections: readonly number[]): void => {
     draw();
-    if (listed === null || !sections.includes(listed) || listedChanges.size === 0) return;
-    const offsets = Uint32Array.from(listedChanges.keys());
-    const states = Uint8Array.from(listedChanges.values());
-    listedChanges.clear();
-    host.post({ type: 'stateChanged', section: listed, version: engine?.versions.version[listed]!, offsets, states }, [offsets.buffer, states.buffer]);
+    const e = engine;
+    if (!e || listed === null || !sections.includes(listed)) return;
+    // init을 다시 받아 견줄 상태가 없으면 구역 전체를 보낸다
+    if (!toldStates) return postSectionState(listed);
+    const start = e.L.sectionStart[listed]!;
+    const changed: number[] = [];
+    toldStates.forEach((told, offset) => {
+      if (listStateOf(e, start + offset) !== told) changed.push(start + offset);
+    });
+    postListChanges(e, changed);
   };
 
   /** 구역 스냅샷으로 다시 맞춘 뒤 목록이 열린 구역이면 전체 상태를 다시 보낸다(델타에 없던 변화 포함) */
@@ -477,7 +489,6 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     visible = [];
     subscribed = [];
     seenAt.clear();
-    listedChanges.clear();
     sentSectionsKey = '';
     lastSubscribeAt = Number.NEGATIVE_INFINITY;
     roundRobin = 0;
@@ -542,6 +553,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
         e.load(file, snapBytes);
         for (const seatId of m.mineSeatIds ?? []) e.setMine(seatId, true);
         engine = e;
+        toldStates = null;
         // 첫 그림의 스냅샷도 전체 스냅샷이다. 그린 때가 아니라 청한 때부터 30초를 센다
         if (snapBytes && gen === streamGen) lastFullAt = askedAt;
         lastView = '';
@@ -632,13 +644,6 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
             },
             onFrame: (frame) => {
               if (frame.type !== 'delta') return;
-              // 목록이 연 구역의 바뀐 좌석을 모아 둔다(스냅샷 뒤 다시 얹은 것까지 onApplied에서 한 번에 보낸다)
-              if (listed !== null) {
-                for (const s of frame.sections) {
-                  if (s.sectionIndex !== listed) continue;
-                  s.offsets.forEach((offset, i) => listedChanges.set(offset, s.states[i]!));
-                }
-              }
               sync?.onDelta(frame);
               // 그린 시각(보정 시계) − (serverTimeMs − maxWaitMs). 시계 표본이 나빠 음수가 나올 수 있어 0 아래는 0으로 본다
               const ms = deltaE2eMs(frame, host.now(), conn.clock);
@@ -804,7 +809,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
         }
         case 'listSection': {
           listed = m.section !== null && m.section < engine.L.S ? m.section : null;
-          listedChanges.clear();
+          toldStates = null;
           if (listed !== null) postSectionState(listed);
           break;
         }
