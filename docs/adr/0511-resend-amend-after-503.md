@@ -3,7 +3,7 @@
 - **상태**: 채택(2026-12-22, 추천 적용). [ADR-0492](0492-click-seat-immediate-hold-and-amend-api.md) 결정 4를 화면 쪽에서 채우고, 그 '결과'의 마지막 문장('확정 상태로 롤백한 뒤 새 차이를 다시 보낸다')을 5xx에 한해 바꾼다.
 - **관련**: [docs/frontend.md](../frontend.md) §4.1·§4.2.2, [docs/features/seat-hold.md](../features/seat-hold.md) §3, [docs/review/plans/FIX-amend-503-2026-12-22.md](../review/plans/FIX-amend-503-2026-12-22.md), ADR-0221(구매 세션 쓰기의 재시도), ADR-0514.
 - **관련 ID**: FR-010, SCR-010, SCR-011.
-- **뒤따른 결정**: 아래 '맥락'의 어긋남은 같은 날 [ADR-0512](0512-hold-seat-list-in-event-slot.md)가 서버에서 없앴다. 다시 보내기는 응답을 잃은 5xx 때문에 그대로 두고, 결정 4의 까닭(조회가 낡은 목록을 읽는다)은 사라졌다.
+- **뒤따른 결정**: 아래 '맥락'의 어긋남은 같은 날 [ADR-0512](0512-hold-seat-list-in-event-slot.md)가 서버에서 없앴다. 다시 보내기는 응답을 잃은 5xx 때문에 그대로 두고, 결정 4의 까닭(조회가 낡은 목록을 읽는다)은 사라졌다. 2026-12-23에 [ADR-0513](0513-read-back-hold-after-amend-5xx.md)이 결정 4를 거두고, 결정 3은 다시 읽기도 실패할 때로 좁혔다.
 
 ## 맥락
 
