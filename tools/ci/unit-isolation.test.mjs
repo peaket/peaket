@@ -542,3 +542,11 @@ test('CIU ⑥ turbo.json의 test 작업은 PEAKET_TEST_ISOLATE와 격리 규칙 
     for (const f of ['isolation.mjs', 'report.mjs']) assert.ok(`../../packages/config/vitest/${f}` in t.inputs, `${t.package}: ${f}가 캐시 열쇠에 없다`);
   }
 });
+
+test('FE-T4 LR-09 I-06 팬 웹 시험이 읽는 파트너 앱의 그리기 도우미가 바뀌면 옛 결과를 꺼내지 않는다', () => {
+  const [web, ...others] = dryTests(['run', 'test', '--filter=@peaket/web']).filter((t) => t.package === '@peaket/web');
+  assert.ok(web && others.length === 0, '@peaket/web의 시험 작업이 하나가 아니다');
+  for (const f of ['harness', 'resolve']) assert.ok(`../partner/src/shared/lib/render.test.${f}.mjs` in web.inputs, `render.test.${f}.mjs가 캐시 열쇠에 없다`);
+  // 팬 웹만 따로 적더라도 함께 쓰던 입력을 잃지 않는다
+  for (const f of ['../../docs/api/openapi.yaml', '../../docs/frontend.md', 'package.json']) assert.ok(f in web.inputs, `${f}가 캐시 열쇠에서 빠졌다`);
+});

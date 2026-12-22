@@ -484,6 +484,19 @@ describe('자동 재시도 기다림의 합 10초(ADR-0515)', () => {
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
+  it.each([
+    ['⑤', '취소 신호를 넘긴 읽기', read],
+    ['⑥', '취소 신호를 넘긴 롱 폴링', { ...read, kind: 'longpoll' }],
+    ['⑦', '취소 신호를 넘긴 올리기', { ...hold, kind: 'upload' }],
+  ] satisfies [string, string, Operation][])('FE-T4 LR-01 %s %s에도 상한을 쓴다', async (_n, _what, op) => {
+    const { fn } = fakeFetch([busy({ 'retry-after': '60' }), ok()]);
+    const seen = watch(createApiClient({ fetch: fn, baseUrls, random: () => 0 }).request(op, { ...at, signal: new AbortController().signal }));
+    await flush();
+    expect(seen).toMatchObject({ state: 'failed', error: { status: 503, retryAfter: '60' } });
+    await pass(600_000);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
   it('FE-T4 LR-02 ① 정확히 10,000ms는 기다렸다가 하한에 맞춰 다시 보낸다', async () => {
     const { fn } = fakeFetch([busy({ 'retry-after': '10' }), ok({ a: 1 })]);
     const seen = watch(createApiClient({ fetch: fn, baseUrls, random: () => 0 }).request(read, at));
@@ -599,6 +612,20 @@ describe('자동 재시도 기다림의 합 10초(ADR-0515)', () => {
     const seen = watch(createApiClient({ fetch: fn, baseUrls, random: () => 0 }).request(hold, { ...at, body: { seats: ['A-1'] } }));
     await pass(5_000);
     await pass(5_000);
+    expect(seen).toEqual({ state: 'ok', value: { holdId: 'h' } });
+    const keys = calls.map((c) => c.init.headers.get('idempotency-key'));
+    expect(keys).toHaveLength(3);
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(new Set(keys).size).toBe(1);
+    expect(calls.map((c) => c.init.body)).toEqual(Array(3).fill('{"seats":["A-1"]}'));
+  });
+
+  it('FE-T4 LR-04 ④ 멱등 쓰기는 연결이 끊긴 뒤에도 같은 키와 같은 본문으로 다시 보낸다(서버가 이미 처리했을 수 있다)', async () => {
+    const { fn, calls } = fakeFetch([new TypeError('끊김'), busy({ 'retry-after': '1' }), ok({ holdId: 'h' })]);
+    const seen = watch(createApiClient({ fetch: fn, baseUrls, random: randoms(1, 0) }).request(hold, { ...at, body: { seats: ['A-1'] } }));
+    await pass(500);
+    expect(fn).toHaveBeenCalledTimes(2);
+    await pass(1_000);
     expect(seen).toEqual({ state: 'ok', value: { holdId: 'h' } });
     const keys = calls.map((c) => c.init.headers.get('idempotency-key'));
     expect(keys).toHaveLength(3);
@@ -747,7 +774,7 @@ describe('자동 재시도 기다림의 합 10초(ADR-0515)', () => {
     expect(fn).toHaveBeenCalledTimes(1);
   });
 
-  it('FE-T4 LR-07 첫 번째와 두 번째 기다림 모두, 화면을 떠나면 바로 끝나고 다시 보내지 않는다', async () => {
+  it('FE-T4 LR-07 ① 첫 번째와 두 번째 기다림 모두, 화면을 떠나면 바로 끝나고 다시 보내지 않는다', async () => {
     for (const waited of [0, 4_000]) {
       const { fn } = fakeFetch([...(waited ? [busy({ 'retry-after': '4' })] : []), busy({ 'retry-after': '5' }), ok()]);
       const leave = new AbortController();
@@ -764,5 +791,21 @@ describe('자동 재시도 기다림의 합 10초(ADR-0515)', () => {
       await pass(60_000);
       expect(fn).toHaveBeenCalledTimes(sent);
     }
+  });
+
+  it('FE-T4 LR-07 ② 연결이 끊겨 기다리는 중에 화면을 떠나도 바로 끝나고 다시 보내지 않는다', async () => {
+    const { fn } = fakeFetch([new TypeError('끊김'), ok()]);
+    const leave = new AbortController();
+    const seen = watch(createApiClient({ fetch: fn, baseUrls, random: () => 1 }).request(read, { ...at, signal: leave.signal }));
+    await pass(200);
+    expect(seen.state).toBe('pending');
+    const reason = new DOMException('떠남', 'AbortError');
+    leave.abort(reason);
+    await flush();
+    expect(seen.state).toBe('failed');
+    expect(seen.error).toBe(reason);
+    expect(vi.getTimerCount()).toBe(0);
+    await pass(60_000);
+    expect(fn).toHaveBeenCalledTimes(1);
   });
 });

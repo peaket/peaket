@@ -131,6 +131,25 @@ describe('시도마다 서명 머리', () => {
     }
   });
 
+  it.each([
+    ['⑥', '연결 끊김', () => { throw new TypeError('끊김'); }],
+    ['⑦', '409 처리 중', () => problem(409, 'idempotency-request-in-progress', { 'retry-after': '0' })],
+  ] satisfies [string, string, () => Response][])('FE-T4 LR-05 %s 구매 세션 쓰기는 %s 뒤에도 같은 멱등 키와 새 일련번호로 한 번만 다시 보낸다', async (_n, _why, first) => {
+    for (const [second, done] of [[created, true], [first, false]] as const) {
+      const { s } = await session();
+      const { fn, calls } = fakeFetch([first, second, created]);
+      const client = createApiClient({ fetch: fn, baseUrls, random: () => 0 });
+      const sent = client.request(hold, { params: { eventId: 'e' }, body: { seatIds: ['A-1'] }, purchase: s });
+      if (done) await expect(sent).resolves.toEqual({ holdId: 'h-1' });
+      else await expect(sent).rejects.toThrow();
+      expect(calls).toHaveLength(2);
+      expect(calls[0]!.headers.get('idempotency-key')).toMatch(/^[0-9a-f-]{36}$/);
+      expect(calls[1]!.headers.get('idempotency-key')).toBe(calls[0]!.headers.get('idempotency-key'));
+      expect(calls[1]!.body).toBe(calls[0]!.body);
+      expect(calls.map((c) => c.headers.get('x-purchase-seq'))).toEqual(['1', '2']);
+    }
+  });
+
   it('401 purchase-seq-reused만 새 번호로 한 번 다시 보낸다(자동 재시도와 따로 센다)', async () => {
     const { s, key } = await session();
     const { fn, calls } = fakeFetch([problem(401, 'purchase-seq-reused'), created()]);
