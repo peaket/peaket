@@ -4,6 +4,7 @@
 // - 행동 짝: 어느 조건에서 그 결과가 나는지는 진짜 Lua로 도는 test-int/hold-lifecycle*.int.test.ts·hold-list.int.test.ts가 본다. 여기서는 Lua를 흉내 내지 않는다.
 // 답을 정하지 않은 연산을 부르면 던진다. 시험이 모르는 호출이 조용히 지나가지 않게 한다. 너무 많이 불러도 던진다: 답이 바로 오므로 끝없는 되풀이는 시간 초과로도 끝나지 않는다.
 import type {
+  HeldSeatsResult,
   HoldAmendInput,
   HoldAmendResult,
   HoldExtendResult,
@@ -24,9 +25,12 @@ export interface HeldEntry {
   seatIds: string[];
 }
 
+/** 목록 읽기(heldSeats)의 OK 답: 목록에 적힌 좌석 ID들(적힌 차례) */
+export const listOf = (...seatIds: string[]): HeldSeatsResult => ({ kind: 'OK', seatIds });
+
 /** 연산마다 줄 답. 부를 때마다 앞에서 하나씩 쓰고, 하나 남으면 그 답을 계속 준다. Error면 던진다 */
 export interface LifecycleAnswers {
-  heldSeats: (readonly string[] | null | Error)[];
+  heldSeats: (HeldSeatsResult | Error)[];
   sessionHolds: (readonly HeldEntry[] | Error)[];
   closeSession: (readonly HeldEntry[] | Error)[];
   read: (HoldReadResult | Error)[];
@@ -95,9 +99,9 @@ export class FakeHoldLifecycle implements HoldLifecycle {
     return answer as Exclude<LifecycleAnswers[K][number], Error>;
   }
 
-  async heldSeats(eventId: string, purchaseSessionId: string, holdId: string, o?: SeatCallOptions): Promise<string[] | null> {
+  async heldSeats(eventId: string, purchaseSessionId: string, holdId: string, o?: SeatCallOptions): Promise<HeldSeatsResult> {
     const a = this.#take('heldSeats', [eventId, purchaseSessionId, holdId, o]);
-    return a === null ? null : [...a];
+    return a.kind === 'OK' ? listOf(...a.seatIds) : a;
   }
 
   async sessionHolds(eventId: string, purchaseSessionId: string, o?: SeatCallOptions): Promise<HeldEntry[]> {

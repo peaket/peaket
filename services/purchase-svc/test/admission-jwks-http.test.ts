@@ -125,7 +125,7 @@ describe('Q-T69 ④ 공개키 묶음을 한 번도 받지 못했을 때', () => 
 describe('Q-T69 ④ 홀드 다시 읽기(GET /v1/holds/{holdId})', () => {
   /** 구매 세션 저장소가 불린 메서드와 홀드 수명 포트(목록 읽기·Lua)가 불린 연산. 503이면 둘 다 비어 있다 */
   const sessionCalls: string[] = [];
-  const lifecycle = new FakeHoldLifecycle({ heldSeats: [null] });
+  const lifecycle = new FakeHoldLifecycle({ heldSeats: [{ kind: 'NOT_FOUND' }] });
   /** 받은 적 없는 새 읽개(대역은 늘 500)를 공개키 묶음으로 쓰는 홀드 다시 읽기 쓰임새(시작 파일과 같은 조립) */
   const holdsWith = (loader: AdmissionJwksLoader) => new ManageHolds({ lifecycle, seatMap, sessions: watched(mem, sessionCalls), keys: loader, issuer: ISS, clock });
 

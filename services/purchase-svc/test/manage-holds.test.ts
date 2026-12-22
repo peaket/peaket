@@ -1,5 +1,5 @@
 // 홀드 다시 읽기·해제·연장·좌석 바꾸기·세션 끝 닫기 쓰임새(ManageHolds)의 단위 시험(docs/features/seat-hold.md §3 '구매 세션의 홀드 좌석 목록과 첫 홀드 표시'·'홀드 좌석 변경',
-// §5 '해제·연장·다시 읽기와 결제 정지 멈춤의 첫 구현', ADR-0512, S-T29·S-T33·S-T6·S-T23, BUILD_ORDER HOT-070·HOT-358 리뷰 V1, 계획 FIX-hold-list-atomic-2026-12-22 HL-03·HL-04·HL-10의 단위 몫).
+// §5 '해제·연장·다시 읽기와 결제 정지 멈춤의 첫 구현', ADR-0512, S-T29·S-T33·S-T6·S-T23, BUILD_ORDER HOT-070·HOT-358 리뷰 V1, 계획 FIX-hold-list-atomic-2026-12-22 HL-03·HL-04·HL-10·HL-11의 단위 몫).
 // 좌석 Redis Lua의 판정은 test-int/hold-lifecycle*.int.test.ts·hold-list.int.test.ts가 본다. 여기서는 Lua 밖에서 쓰임새가 정하는 것을 본다: 세션 소유·입장 토큰 계정 대조,
 // 목록을 읽는 자리, 결과 → 오류 코드, 목록이 그사이 바뀌었을 때(LIST_CHANGED) 다시 셈하기, 응답 칸, 해제·닫기 뒤 처리.
 // 구매 세션 저장소는 진짜 메모리 구현을 감시해 쓰고, 홀드 수명 포트만 대역(fake-hold-lifecycle.ts)이다. 시각은 주입한 가짜 시계다.
@@ -20,7 +20,7 @@ import {
   SeatStoreUnavailable,
 } from '../src/modules/inventory/index.js';
 import { claimsOf, ISS, newKey, signAdmission } from './admission-fixtures.js';
-import { FakeHoldLifecycle, type LifecycleAnswers, type LifecycleOp } from './fake-hold-lifecycle.js';
+import { FakeHoldLifecycle, type LifecycleAnswers, type LifecycleOp, listOf } from './fake-hold-lifecycle.js';
 import { logSink } from './log-sink.js';
 import { openInput } from './purchase-session-cases.js';
 import { watched } from './watched-store.js';
@@ -84,7 +84,7 @@ async function world(o: WorldOptions = {}) {
   const timeline: string[] = [];
   const lifecycle = new FakeHoldLifecycle(
     {
-      heldSeats: [['A01', 'B01']],
+      heldSeats: [listOf('A01', 'B01')],
       read: [{ kind: 'OK', expiresAtMs: NOW + 7 * MIN, extended: false, fencingToken: 7, frozen: false }],
       release: [{ kind: 'OK', released: 2 }],
       extend: [{ kind: 'OK', expiresAtMs: NOW + 10 * MIN, fencingToken: 7 }],
@@ -155,7 +155,7 @@ describe('소유 확인 S-T29', () => {
     expect(w.lifecycle.calls).toEqual([]);
   });
   test.each(LISTED)('S-T29 ② $name: 구매 세션의 목록에 없는 holdId는 HOLD_NOT_FOUND이고 Lua를 부르지 않는다. 세션당 한 번뿐인 시한 늘리기도 쓰지 않는다', async (a) => {
-    const w = await world({ answers: { heldSeats: [null] } });
+    const w = await world({ answers: { heldSeats: [{ kind: 'NOT_FOUND' }] } });
     await a.prepare?.(w);
     expect(await code(a.run(w))).toBe('HOLD_NOT_FOUND');
     expect(w.order()).toEqual(['heldSeats']);
@@ -172,7 +172,7 @@ describe('소유 확인 S-T29', () => {
     expect(w.lifecycle.calls).toEqual([]);
   });
   test.each(LISTED)('S-T29 FR-010 HL-10 ① $name: Lua에는 계정·구매 세션·holdId와 목록에 적힌 좌석만, 적힌 차례 그대로 넘긴다(Lua가 그 글로 지금 목록과 견준다. 자동 배정의 목록은 좌석 ID 차례가 아니다)', async (a) => {
-    const w = await world({ answers: { heldSeats: [['B01', 'A01']] } });
+    const w = await world({ answers: { heldSeats: [listOf('B01', 'A01')] } });
     await a.prepare?.(w);
     await a.run(w);
     expect(w.lifecycle.targets(a.op)).toEqual([{ eventId: EVENT, accountId: ME, purchaseSessionId: JTI, holdId: HOLD, seats: [refOf('B01'), refOf('A01')] }]);
@@ -220,6 +220,27 @@ describe('Lua 결과 → 오류 코드', () => {
     await a.prepare?.(w);
     expect(await code(a.run(w))).toBe('STORE_UNAVAILABLE');
     expect(w.order()).toEqual(['heldSeats']);
+  });
+  test.each(LISTED)('FR-010 HL-11 ㉑ $name: 목록을 읽을 때 세대 키가 없으면(회차 슬롯을 잃고 다시 만드는 중) NOT_READY(503)다. 곧 되살아날 홀드를 HOLD_NOT_FOUND(404)로 답하지 않고, Lua도 세션 시한 늘리기도 부르지 않는다 [S-T26]', async (a) => {
+    const w = await world({ answers: { heldSeats: [{ kind: 'NOT_READY' }] } });
+    await a.prepare?.(w);
+    expect(await code(a.run(w))).toBe('NOT_READY');
+    expect(w.order()).toEqual(['heldSeats']);
+  });
+  /** 목록을 읽은 뒤 Lua가 가기 전에 회차 슬롯을 잃었다(두 호출 사이의 틈) */
+  const lostBetween: { kind: 'NOT_READY' }[] = [{ kind: 'NOT_READY' }];
+  test.each(LISTED)('FR-010 HL-11 ㉗ $name: 목록은 읽었는데 그 뒤 Lua가 NOT_READY면(그 틈에 회차 슬롯을 잃음) NOT_READY(503)다. HOLD_NOT_FOUND로 답하지 않고 다시 부르지 않는다 [S-T26]', async (a) => {
+    const w = await world({ answers: { read: lostBetween, extend: lostBetween, grace: lostBetween, amend: lostBetween, release: lostBetween } });
+    await a.prepare?.(w);
+    expect(await code(a.run(w))).toBe('NOT_READY');
+    expect(w.lifecycle.ops()).toEqual(['heldSeats', a.op]);
+  });
+  test('FR-010 HL-11 ㉘ 마지막 좌석 빼기: 해제 Lua가 NOT_READY면 204(null)가 아니라 NOT_READY(503)다. 다시 만들면 되살아날 홀드이므로 풀었다고 답하지 않고, 고리도 지표도 부르지 않는다 [S-T26]', async () => {
+    const w = await world({ answers: { heldSeats: [listOf('A01')], release: lostBetween } });
+    expect(await code(w.uc.amend({ ...action, change: { remove: ['A01'] }, lists: [] }))).toBe('NOT_READY');
+    expect(w.lifecycle.ops()).toEqual(['heldSeats', 'release']);
+    expect(w.released).toEqual([]);
+    expect(w.counted).toEqual([]);
   });
   test('NFR-003 목록 읽기와 바꾸기가 모두 요청의 남은 시간을 마감으로 받는다(100ms까지). 남은 시간이 5ms 미만이면 아무것도 부르지 않고 DEADLINE_EXCEEDED다', async () => {
     const w = await world();
@@ -479,7 +500,7 @@ describe('주문 표시', () => {
 
 describe('홀드 좌석 변경 PATCH', () => {
   test('FR-010 HL-10 ⑩ 추가 좌석을 홀드에 넣고 최종 좌석 전체·금액으로 답한다. 바꾼 뒤 목록을 따로 쓰지 않는다(Lua가 좌석과 함께 썼다)', async () => {
-    const w = await world({ answers: { heldSeats: [['A01']] } });
+    const w = await world({ answers: { heldSeats: [listOf('A01')] } });
     const b = await w.uc.amend({ ...action, change: { add: ['B01'] }, lists: [] });
     expect(b).toMatchObject({
       holdId: HOLD,
@@ -496,7 +517,7 @@ describe('홀드 좌석 변경 PATCH', () => {
     expect(w.sessionCalls).toEqual(['read']);
   });
   test('FR-010 HL-10 ⑪ 마지막 좌석 제거는 해제 경로로 가고 null(204)이다. 고리를 부르고, 목록은 해제 Lua가 지우므로 따로 지우지 않는다', async () => {
-    const w = await world({ answers: { heldSeats: [['A01']], release: [{ kind: 'OK', released: 1 }] } });
+    const w = await world({ answers: { heldSeats: [listOf('A01')], release: [{ kind: 'OK', released: 1 }] } });
     expect(await w.uc.amend({ ...action, change: { remove: ['A01'] }, lists: [] })).toBeNull();
     expect(w.lifecycle.ops()).toEqual(['heldSeats', 'release']);
     expect(w.released).toEqual([{ eventId: EVENT, holdIds: [HOLD] }]);
@@ -513,18 +534,18 @@ describe('홀드 좌석 변경 PATCH', () => {
     [{ kind: 'NOT_READY' }, 'NOT_READY'],
   ] as const)('Lua 결과 %j → %s', async (result, want) => {
     const amend = result.kind === 'REHOLD_WAIT' ? { ...result, seatIds: [...result.seatIds] } : result;
-    const w = await world({ answers: { heldSeats: [['A01']], amend: [amend] } });
+    const w = await world({ answers: { heldSeats: [listOf('A01')], amend: [amend] } });
     expect(await code(w.uc.amend({ ...action, change: { add: ['B01'] }, lists: [] }))).toBe(want);
     expect(w.lifecycle.args('amend')).toHaveLength(1);
   });
   test('FR-010 HL-03 ⑮ 그사이 세션이 끝나 목록이 닫혔으면(SESSION_ENDED) SESSION_NOT_FOUND(401)이고 다시 부르지 않는다', async () => {
-    const w = await world({ answers: { heldSeats: [['A01']], amend: [{ kind: 'SESSION_ENDED' }] } });
+    const w = await world({ answers: { heldSeats: [listOf('A01')], amend: [{ kind: 'SESSION_ENDED' }] } });
     expect(await code(w.uc.amend({ ...action, change: { add: ['B01'] }, lists: [] }))).toBe('SESSION_NOT_FOUND');
     expect(w.lifecycle.ops()).toEqual(['heldSeats', 'amend']);
     expect(w.released).toEqual([]);
   });
   test('판매 종료 뒤 추가는 SALE_ENDED이고 Lua를 부르지 않는다', async () => {
-    const w = await world({ saleEndsAtMs: NOW - 1, answers: { heldSeats: [['A01']] } });
+    const w = await world({ saleEndsAtMs: NOW - 1, answers: { heldSeats: [listOf('A01')] } });
     expect(await code(w.uc.amend({ ...action, change: { add: ['B01'] }, lists: [] }))).toBe('SALE_ENDED');
     expect(w.lifecycle.ops()).toEqual(['heldSeats']);
   });
@@ -542,7 +563,7 @@ describe('같은 세션의 다른 요청이 그사이 목록을 바꿨을 때(LI
   const seatsPassed = (w: World, op: ListedAction['op']) => w.lifecycle.targets(op).map((t) => t.seats.map((x) => x.seatId));
 
   test('FR-010 HL-04 ⑪ 바꾸기: 목록부터 다시 읽어 새 목록으로 다시 부르고, 답은 다시 셈한 최종 좌석·금액이다', async () => {
-    const w = await world({ answers: { heldSeats: [['A01'], ['A01', 'A02']], amend: [{ kind: 'LIST_CHANGED' }, { kind: 'OK', expiresAtMs: NOW + 7 * MIN, fencingToken: 11 }] } });
+    const w = await world({ answers: { heldSeats: [listOf('A01'), listOf('A01', 'A02')], amend: [{ kind: 'LIST_CHANGED' }, { kind: 'OK', expiresAtMs: NOW + 7 * MIN, fencingToken: 11 }] } });
     const b = await w.uc.amend(add(['B01']));
     expect(b).toMatchObject({ seatIds: ['A01', 'A02', 'B01'], totalAmount: 2 * R_PRICE + S_PRICE, fencingToken: 11 });
     expect(w.lifecycle.ops()).toEqual(['heldSeats', 'amend', 'heldSeats', 'amend']);
@@ -550,14 +571,14 @@ describe('같은 세션의 다른 요청이 그사이 목록을 바꿨을 때(LI
   });
 
   test('FR-010 HL-04 ⑫ 바꾸기: 다시 읽은 목록으로 1인 한도를 다시 본다. 다른 요청이 한도를 채웠으면 QUOTA_EXCEEDED이고 Lua를 다시 부르지 않는다', async () => {
-    const w = await world({ limit: 2, answers: { heldSeats: [['A01'], ['A01', 'A02']], amend: [{ kind: 'LIST_CHANGED' }] } });
+    const w = await world({ limit: 2, answers: { heldSeats: [listOf('A01'), listOf('A01', 'A02')], amend: [{ kind: 'LIST_CHANGED' }] } });
     expect(await code(w.uc.amend(add(['B01'])))).toBe('QUOTA_EXCEEDED');
     expect(w.lifecycle.args('amend')).toHaveLength(1);
   });
 
   test('FR-010 HL-04 ⑬ 바꾸기: 다시 읽은 목록으로 판매 정책을 다시 본다. 판매하지 않는 등급의 좌석이 들어와 있으면 GRADE_NOT_ON_SALE로 거절하고 Lua를 다시 부르지 않는다', async () => {
     const rules: SalePolicyRule[] = [{ version: 1, name: 'S등급 판매 중지', rounds: 'ALL', rule: { if: { fact: 'grade', eq: 'S' }, then: { deny: 'GRADE_NOT_ON_SALE' } } }];
-    const w = await world({ salePolicy: rules, answers: { heldSeats: [['A01'], ['A01', 'B01']], amend: [{ kind: 'LIST_CHANGED' }] } });
+    const w = await world({ salePolicy: rules, answers: { heldSeats: [listOf('A01'), listOf('A01', 'B01')], amend: [{ kind: 'LIST_CHANGED' }] } });
     const err = await w.uc.amend(add(['A02'])).catch((e: unknown) => e);
     expect(err).toBeInstanceOf(HoldError);
     expect(err).toMatchObject({ code: 'SALE_POLICY_DENIED', details: { reason: 'GRADE_NOT_ON_SALE' } });
@@ -565,21 +586,21 @@ describe('같은 세션의 다른 요청이 그사이 목록을 바꿨을 때(LI
   });
 
   test('FR-010 HL-04 ⑭ 바꾸기: 두 번 어긋나도 세 번째에 맞으면 성공한다. 세 번째도 LIST_CHANGED면 STORE_UNAVAILABLE(503)이고 더 부르지 않는다', async () => {
-    const third = await world({ answers: { heldSeats: [['A01']], amend: [{ kind: 'LIST_CHANGED' }, { kind: 'LIST_CHANGED' }, { kind: 'OK', expiresAtMs: NOW + 7 * MIN, fencingToken: 12 }] } });
+    const third = await world({ answers: { heldSeats: [listOf('A01')], amend: [{ kind: 'LIST_CHANGED' }, { kind: 'LIST_CHANGED' }, { kind: 'OK', expiresAtMs: NOW + 7 * MIN, fencingToken: 12 }] } });
     expect(await third.uc.amend(add(['B01']))).toMatchObject({ seatIds: ['A01', 'B01'], fencingToken: 12 });
-    const never = await world({ answers: { heldSeats: [['A01']], amend: [{ kind: 'LIST_CHANGED' }] } });
+    const never = await world({ answers: { heldSeats: [listOf('A01')], amend: [{ kind: 'LIST_CHANGED' }] } });
     expect(await code(never.uc.amend(add(['B01'])))).toBe('STORE_UNAVAILABLE');
     expect(never.lifecycle.ops()).toEqual(['heldSeats', 'amend', 'heldSeats', 'amend', 'heldSeats', 'amend']);
   });
 
   test('FR-010 HL-04 ⑮ 바꾸기: 다시 읽었더니 다른 요청이 그 홀드를 풀어 목록에 없으면 HOLD_NOT_FOUND다', async () => {
-    const w = await world({ answers: { heldSeats: [['A01'], null], amend: [{ kind: 'LIST_CHANGED' }] } });
+    const w = await world({ answers: { heldSeats: [listOf('A01'), { kind: 'NOT_FOUND' }], amend: [{ kind: 'LIST_CHANGED' }] } });
     expect(await code(w.uc.amend(add(['B01'])))).toBe('HOLD_NOT_FOUND');
     expect(w.lifecycle.args('amend')).toHaveLength(1);
   });
 
   test('FR-010 HL-04 ⑯ 마지막 좌석을 빼려다 다른 요청이 좌석을 더했으면, 홀드를 풀지 않고 남은 좌석으로 바꾼다', async () => {
-    const w = await world({ answers: { heldSeats: [['A01'], ['A01', 'A02']], release: [{ kind: 'LIST_CHANGED' }] } });
+    const w = await world({ answers: { heldSeats: [listOf('A01'), listOf('A01', 'A02')], release: [{ kind: 'LIST_CHANGED' }] } });
     const b = await w.uc.amend({ ...action, change: { remove: ['A01'] }, lists: [] });
     expect(b).toMatchObject({ seatIds: ['A02'], totalAmount: R_PRICE });
     expect(w.lifecycle.ops()).toEqual(['heldSeats', 'release', 'heldSeats', 'amend']);
@@ -588,7 +609,7 @@ describe('같은 세션의 다른 요청이 그사이 목록을 바꿨을 때(LI
   });
 
   test('S-T29 FR-010 HL-04 ⑰ 해제: 목록부터 다시 읽어 새 목록의 좌석으로 푼다. 고리와 지표는 푼 때 한 번이다(좌석이 남지 않는다)', async () => {
-    const w = await world({ answers: { heldSeats: [['A01'], ['A01', 'A02']], release: [{ kind: 'LIST_CHANGED' }, { kind: 'OK', released: 2 }] } });
+    const w = await world({ answers: { heldSeats: [listOf('A01'), listOf('A01', 'A02')], release: [{ kind: 'LIST_CHANGED' }, { kind: 'OK', released: 2 }] } });
     await w.uc.release(action);
     expect(w.lifecycle.ops()).toEqual(['heldSeats', 'release', 'heldSeats', 'release']);
     expect(w.lifecycle.targets('release').map((t) => t.seats.map((s) => s.seatId))).toEqual([['A01'], ['A01', 'A02']]);
@@ -597,7 +618,7 @@ describe('같은 세션의 다른 요청이 그사이 목록을 바꿨을 때(LI
   });
 
   test('FR-010 HL-04 ⑱ 해제: 세 번째도 LIST_CHANGED면 STORE_UNAVAILABLE(503)이고 더 부르지 않는다. 고리·지표도 없다', async () => {
-    const w = await world({ answers: { heldSeats: [['A01']], release: [{ kind: 'LIST_CHANGED' }] } });
+    const w = await world({ answers: { heldSeats: [listOf('A01')], release: [{ kind: 'LIST_CHANGED' }] } });
     expect(await code(w.uc.release(action))).toBe('STORE_UNAVAILABLE');
     expect(w.lifecycle.ops()).toEqual(['heldSeats', 'release', 'heldSeats', 'release', 'heldSeats', 'release']);
     expect(w.released).toEqual([]);
@@ -605,14 +626,14 @@ describe('같은 세션의 다른 요청이 그사이 목록을 바꿨을 때(LI
   });
 
   test('S-T29 FR-010 HL-04 ⑲ 해제: 다시 읽었더니 다른 요청이 이미 풀어 목록에 없으면 HOLD_NOT_FOUND다', async () => {
-    const w = await world({ answers: { heldSeats: [['A01'], null], release: [{ kind: 'LIST_CHANGED' }] } });
+    const w = await world({ answers: { heldSeats: [listOf('A01'), { kind: 'NOT_FOUND' }], release: [{ kind: 'LIST_CHANGED' }] } });
     expect(await code(w.uc.release(action))).toBe('HOLD_NOT_FOUND');
     expect(w.lifecycle.args('release')).toHaveLength(1);
     expect(w.released).toEqual([]);
   });
 
   test('S-T29 FR-010 HL-04 ⑳ 다시 읽기: 목록부터 다시 읽어 새 목록의 좌석·금액으로 답한다(살아 있는 홀드가 404가 되지 않는다)', async () => {
-    const w = await world({ answers: { heldSeats: [['A01', 'B01'], ['A01', 'A02']], read: after(1, readOk) } });
+    const w = await world({ answers: { heldSeats: [listOf('A01', 'B01'), listOf('A01', 'A02')], read: after(1, readOk) } });
     expect(await w.uc.read(get)).toMatchObject({ seatIds: ['A01', 'A02'], totalAmount: 2 * R_PRICE, expiresAt: new Date(NOW + 6 * MIN).toISOString(), extendable: true, fencingToken: 11 });
     expect(w.order()).toEqual(['heldSeats', 'read', 'heldSeats', 'read']);
     expect(seatsPassed(w, 'read')).toEqual([
@@ -622,7 +643,7 @@ describe('같은 세션의 다른 요청이 그사이 목록을 바꿨을 때(LI
   });
 
   test('S-T6 FR-010 HL-04 ㉑ 연장: 목록부터 다시 읽어 지금 좌석 모두를 늘린다(그사이 더한 좌석이 빠지지 않는다). 세션 시한은 홀드를 늘린 뒤 한 번만 늘린다', async () => {
-    const w = await world({ answers: { heldSeats: [['A01'], ['A01', 'A02']], extend: after(1, extendOk) } });
+    const w = await world({ answers: { heldSeats: [listOf('A01'), listOf('A01', 'A02')], extend: after(1, extendOk) } });
     expect(await w.uc.extend(action)).toMatchObject({
       seatIds: ['A01', 'A02'],
       totalAmount: 2 * R_PRICE,
@@ -636,7 +657,7 @@ describe('같은 세션의 다른 요청이 그사이 목록을 바꿨을 때(LI
   });
 
   test('FR-010 HL-04 ㉒ 결제 화면 진입: 세션 시한은 처음 한 번만 늘리고, 홀드 3분 늘리기만 새 목록의 좌석으로 다시 부른다', async () => {
-    const w = await world({ answers: { heldSeats: [['A01'], ['A01', 'A02']], grace: after(1, graceOk) } });
+    const w = await world({ answers: { heldSeats: [listOf('A01'), listOf('A01', 'A02')], grace: after(1, graceOk) } });
     expect(await w.uc.checkoutGrace(action)).toMatchObject({
       seatIds: ['A01', 'A02'],
       totalAmount: 2 * R_PRICE,
@@ -650,7 +671,7 @@ describe('같은 세션의 다른 요청이 그사이 목록을 바꿨을 때(LI
   });
 
   test('FR-010 HL-04 ㉓ 진입 3분을 이미 쓴 세션의 결제 화면 진입(세션을 읽은 뒤 다른 요청이 쓴 것도 같다): 목록부터 다시 읽어 답하고, 홀드도 세션 시한도 더 늘리지 않는다', async () => {
-    const answers = { heldSeats: [['A01'], ['A01', 'A02']], read: after(1, readOk) };
+    const answers = { heldSeats: [listOf('A01'), listOf('A01', 'A02')], read: after(1, readOk) };
     const body = { seatIds: ['A01', 'A02'], totalAmount: 2 * R_PRICE, expiresAt: new Date(NOW + 6 * MIN).toISOString(), sessionExpiresAt: new Date(NOW + 28 * MIN).toISOString(), fencingToken: 11 };
     const used = await world({ answers });
     await used.store.extendSession(JTI, 'checkout');
@@ -676,12 +697,12 @@ describe('같은 세션의 다른 요청이 그사이 목록을 바꿨을 때(LI
 
   test.each(retried)('FR-010 HL-04 ㉔ $name: 두 번 어긋나도 세 번째에 맞으면 성공한다. 세 번째도 LIST_CHANGED면 STORE_UNAVAILABLE(503)이고 더 부르지 않는다', async (a) => {
     const three = ['heldSeats', a.op, 'heldSeats', a.op, 'heldSeats', a.op];
-    const third = await world({ answers: { heldSeats: [['A01']], ...a.third } });
+    const third = await world({ answers: { heldSeats: [listOf('A01')], ...a.third } });
     await a.prepare?.(third);
     expect(await a.run(third)).toMatchObject({ seatIds: ['A01'], fencingToken: 11 });
     expect(third.lifecycle.ops()).toEqual(three);
     expect(third.sessionCalls.filter((m) => m === 'extendSession')).toHaveLength(a.extends[0]);
-    const never = await world({ answers: { heldSeats: [['A01']], ...a.never } });
+    const never = await world({ answers: { heldSeats: [listOf('A01')], ...a.never } });
     await a.prepare?.(never);
     expect(await code(a.run(never))).toBe('STORE_UNAVAILABLE');
     expect(never.lifecycle.ops()).toEqual(three);
@@ -689,17 +710,26 @@ describe('같은 세션의 다른 요청이 그사이 목록을 바꿨을 때(LI
   });
 
   test.each(retried)('S-T29 FR-010 HL-04 ㉕ $name: 다시 읽었더니 다른 요청이 그 홀드를 풀어 목록에 없으면 HOLD_NOT_FOUND다', async (a) => {
-    const w = await world({ answers: { heldSeats: [['A01'], null], ...a.never } });
+    const w = await world({ answers: { heldSeats: [listOf('A01'), { kind: 'NOT_FOUND' }], ...a.never } });
     await a.prepare?.(w);
     expect(await code(a.run(w))).toBe('HOLD_NOT_FOUND');
     expect(w.lifecycle.ops()).toEqual(['heldSeats', a.op, 'heldSeats']);
+  });
+
+  test.each(LISTED)('FR-010 HL-11 ㉒ $name: 어긋나서 목록을 다시 읽는데 그사이 회차 슬롯을 잃었으면 NOT_READY(503)다. HOLD_NOT_FOUND로 답하지 않고, 그 뒤로 아무것도 부르지 않는다 [S-T26]', async (a) => {
+    const w = await world({ answers: { heldSeats: [listOf('A01'), { kind: 'NOT_READY' }], read: always, extend: always, grace: always, amend: always, release: always } });
+    await a.prepare?.(w);
+    expect(await code(a.run(w))).toBe('NOT_READY');
+    expect(w.lifecycle.ops()).toEqual(['heldSeats', a.op, 'heldSeats']);
+    expect(w.order().at(-1)).toBe('heldSeats');
+    expect(w.released).toEqual([]);
   });
 
   test.each([
     ['앱이 셈한 최종 좌석이 없을 때', ['A01'], ['heldSeats', 'release']],
     ['Lua가 정말 잡고 있는 좌석이 없다고 답했을 때(EMPTY)', ['A01', 'A02'], ['heldSeats', 'amend', 'release']],
   ] as const)('FR-010 HL-04 ㉖ 마지막 좌석 빼기(%s): 해제가 세 번째도 LIST_CHANGED면 STORE_UNAVAILABLE(503)이고 더 부르지 않는다. 고리·지표도 없다', async (_when, listed, once) => {
-    const w = await world({ answers: { heldSeats: [listed], amend: [{ kind: 'EMPTY' }], release: always } });
+    const w = await world({ answers: { heldSeats: [listOf(...listed)], amend: [{ kind: 'EMPTY' }], release: always } });
     expect(await code(w.uc.amend({ ...action, change: { remove: ['A01'] }, lists: [] }))).toBe('STORE_UNAVAILABLE');
     expect(w.lifecycle.ops()).toEqual([...once, ...once, ...once]);
     expect(w.released).toEqual([]);

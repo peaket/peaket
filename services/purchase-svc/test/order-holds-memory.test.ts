@@ -12,7 +12,7 @@ import {
   type OrderHoldQuery,
   seatKeys,
 } from '../src/modules/inventory/index.js';
-import { ACCOUNT_A, ACCOUNT_B, DAY, held, holdInput, idx, newEvent, SEAT_COUNT, SEAT_DEFS } from './hold-cases.js';
+import { ACCOUNT_A, ACCOUNT_B, DAY, held, holdInput, idx, newEvent, ref, SEAT_COUNT, SEAT_DEFS } from './hold-cases.js';
 import { newJti } from './purchase-session-cases.js';
 
 const NOW = Date.parse('2026-11-05T03:00:00.000Z');
@@ -161,6 +161,49 @@ describe('MemoryOrderHolds.check: STORE_UNAVAILABLE와 망가진 값', () => {
     expect(await noMap.check(query(w))).toEqual(STORE_UNAVAILABLE);
     seats.db.peek(w.eventId)!.epoch = undefined;
     expect(await holds.check(query(w))).toEqual(STORE_UNAVAILABLE);
+  });
+
+  test('FR-010 HL-11 ㉓ 회차 슬롯을 통째로 잃으면 세대 키와 목록이 함께 없다: 곧 되살아날 홀드이므로 NOT_FOUND가 아니라 STORE_UNAVAILABLE이다 [S-T26]', async () => {
+    const w = await heldWorld();
+    expect(await holds.check(query(w))).toMatchObject({ status: 'OK' });
+    // 그 회차의 키가 하나도 없는 좌석 저장소. 좌석맵 판은 좌석 Redis 밖에 있어 남는다
+    const emptied = new MemorySeatStore(clock);
+    const lost = new MemoryOrderHolds({ seats: emptied, seatMap, clock });
+    expect(await lost.check(query(w))).toEqual(STORE_UNAVAILABLE);
+    // 세대 키는 다시 만들기의 맨 끝에 선다. 그 앞에 다른 키가 먼저 생겨도 같다
+    emptied.db.event(w.eventId);
+    expect(await lost.check(query(w))).toEqual(STORE_UNAVAILABLE);
+  });
+
+  test('FR-010 HL-11 ㉔ 세대 키가 있고 목록에만 없으면 NOT_FOUND다(정말 없는 홀드다). 홀드 Hash가 남아 있어도 같다', async () => {
+    const w = await heldWorld();
+    listsOf(w).clear();
+    expect(holdHash(w, 'A01')).toMatchObject({ holdId: w.holdId, psid: w.jti });
+    expect(await holds.check(query(w))).toEqual(NOT_FOUND);
+  });
+
+  test('FR-010 HL-11 ㉕ 세대 키를 가장 먼저 본다: 세대 키가 없으면 목록이 망가졌어도, 목록의 좌석이 좌석맵 판에 없어도 STORE_UNAVAILABLE이다 [S-T26]', async () => {
+    const broken = await heldWorld({ seatIds: ['A15'] });
+    listsOf(broken).get(broken.jti)!.holds.set(broken.holdId, []);
+    seats.db.peek(broken.eventId)!.epoch = undefined;
+    expect(await holds.check(query(broken))).toEqual(STORE_UNAVAILABLE);
+    const noSeat = await heldWorld({ seatIds: ['A11'] });
+    seatMap.put({ eventId: noSeat.eventId, layoutVersion: 'v2', seatCount: SEAT_COUNT, perAccountLimit: 4, saleEndsAtMs: NOW + DAY }, SEAT_DEFS.filter((d) => d.seatId !== 'A11'));
+    seats.db.peek(noSeat.eventId)!.epoch = undefined;
+    expect(await holds.check(query(noSeat))).toEqual(STORE_UNAVAILABLE);
+  });
+
+  test('FR-010 HL-11 ㉖ 우선 구매 보류는 목록을 읽지 않으므로 차례가 그대로다: 좌석맵 판에 없는 좌석이면 세대 키가 없어도 NOT_FOUND이고, 판에 있는 좌석인데 세대 키가 없으면 STORE_UNAVAILABLE이다', async () => {
+    const w = await heldWorld({ seatIds: ['A01'] });
+    const grantId = uuidv7(clock);
+    const got = await seats.holdPriority({ eventId: w.eventId, accountId: w.accountId, grantId, seat: ref('A02'), expiresAtMs: NOW + DAY, keepUntilMs: NOW + 2 * DAY });
+    expect(got).toMatchObject({ kind: 'OK', seatId: 'A02' });
+    const priority = (prioritySeatId: string) => query(w, { holdId: grantId, priorityGrantId: grantId, prioritySeatId });
+    // 어느 구매 세션의 목록에도 없지만 답한다
+    expect(await holds.check(priority('A02'))).toMatchObject({ status: 'OK', heldAtMs: NOW, seats: [seatOf('A02')], kind: 'PRIORITY', priorityGrantId: grantId });
+    seats.db.peek(w.eventId)!.epoch = undefined;
+    expect(await holds.check(priority('Z99'))).toEqual(NOT_FOUND);
+    expect(await holds.check(priority('A02'))).toEqual(STORE_UNAVAILABLE);
   });
 
   test('홀드 Hash의 heldAt·exp가 0 이상 정수가 아니면 PEAKET_CORRUPT_KEY {그 hold 키} Error다(STORE_UNAVAILABLE·NOT_FOUND로 숨기지 않는다)', async () => {
