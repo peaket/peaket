@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-partner.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 01002c9b780bd52cfbee8c41aae8c0c1a4627ffe82524158170ed0e2cac4f428
+# openapi info.version 1.0.0-draft · 계약 sha256 514f79d3a43b78ffb72e2a8533edbc792b480b44eb9fd6110472b165593b99fd
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -191,6 +191,18 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/partner/merch-shipment-imports(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/notification-read-all(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/notification-unread-count(/.*)?
+          method: TRACE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/notifications(/.*)?
           method: TRACE
         - path:
             type: RegularExpression
@@ -946,6 +958,38 @@ spec:
           method: OPTIONS
         - path:
             type: Exact
+            value: /v1/partner/notification-read-all
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/partner/notification-read-all
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/partner/notification-unread-count
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/partner/notification-unread-count
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/partner/notifications
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/partner/notifications
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/notifications/[^/]+/read
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/notifications/[^/]+/read
+          method: OPTIONS
+        - path:
+            type: Exact
             value: /v1/partner/places
           method: GET
         - path:
@@ -1044,38 +1088,6 @@ spec:
             type: RegularExpression
             value: /v1/partner/productions/[^/]+/sale-review
           method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/sale-review
-          method: DELETE
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/sale-review
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/seatmap
-          method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/seatmap
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/seatmap
-          method: PUT
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/seatmap
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/seatmap-imports
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/partner/productions/[^/]+/seatmap-imports
-          method: OPTIONS
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -1114,6 +1126,38 @@ spec:
     - partner-api.peaket.example
   rules:
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/sale-review
+          method: DELETE
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/sale-review
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/seatmap
+          method: GET
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/seatmap
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/seatmap
+          method: PUT
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/seatmap
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/seatmap-imports
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/partner/productions/[^/]+/seatmap-imports
+          method: OPTIONS
         - path:
             type: Exact
             value: /v1/partner/products

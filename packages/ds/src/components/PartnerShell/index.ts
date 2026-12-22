@@ -6,7 +6,7 @@ export {
   type PartnerShellLogout,
   type PartnerRole,
   type PartnerNavKey,
-  type PartnerShellNotification,
   type PartnerShellUrgentNotice,
 } from './PartnerShell';
+export type { PartnerShellInbox, PartnerShellInboxList, PartnerShellNotification, PartnerShellUnread } from './Inbox';
 export { useFocusTrap } from './focus-trap';

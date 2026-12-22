@@ -1,6 +1,6 @@
 // notify Drizzle 스키마(docs/data.md webhook_endpoint·webhook_delivery, BUILD_ORDER BAT-610 서버 잔여).
 import { sql } from 'drizzle-orm';
-import { boolean, check, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -293,5 +293,45 @@ export const partnerNotification = pgTable(
       sql`(${t.status} in ('PENDING', 'RETRYING') and ${t.finishedAt} is null) or (${t.status} in ('SENT', 'DEAD', 'EXPIRED') and ${t.finishedAt} is not null)`,
     ),
     index('partner_notification_due_idx').on(t.nextAttemptAt).where(sql`${t.status} in ('PENDING', 'RETRYING')`),
+  ],
+);
+
+// 파트너 콘솔 알림함(0087, docs/data.md partner_inbox·partner_inbox_read, ADR-0509). 판매자마다 알림 한 줄이고 읽음은 사람마다 한 줄이다.
+// 이메일·전화·계좌·금액·웹훅 주소·비밀은 두지 않는다.
+export const partnerInbox = pgTable(
+  'partner_inbox',
+  {
+    id: uuid('id').primaryKey(),
+    promoterId: uuid('promoter_id').notNull(),
+    /** 같은 일은 한 줄만 남기는 열쇠. 판매자 안에서 유일하다 */
+    logicalKey: text('logical_key').notNull(),
+    kind: text('kind').notNull(),
+    vars: jsonb('vars').$type<Record<string, string | boolean>>().notNull().default({}),
+    targetId: uuid('target_id'),
+    createdAt: at('created_at').notNull(),
+  },
+  (t) => [
+    unique('partner_inbox_promoter_logical_key_uq').on(t.promoterId, t.logicalKey),
+    /** 읽음의 외래 키가 판매자까지 함께 가리키게 한다(남의 알림에 제 판매자로 읽음을 넣지 못한다) */
+    unique('partner_inbox_id_promoter_uq').on(t.id, t.promoterId),
+    check('partner_inbox_kind_check', sql`${t.kind} in ('SALE_REVIEW_APPROVED', 'SALE_REVIEW_REJECTED', 'SELLER_CHANGE_DECIDED', 'WEBHOOK_DELIVERY_FAILED', 'WEBHOOK_DISABLED', 'PAYOUT_POSTPONED')`),
+    check('partner_inbox_logical_key_check', sql`char_length(${t.logicalKey}) between 1 and 200`),
+    index('partner_inbox_promoter_created_idx').on(t.promoterId, t.createdAt, t.id),
+    index('partner_inbox_created_idx').on(t.createdAt),
+  ],
+);
+
+export const partnerInboxRead = pgTable(
+  'partner_inbox_read',
+  {
+    notificationId: uuid('notification_id').notNull(),
+    accountId: uuid('account_id').notNull(),
+    promoterId: uuid('promoter_id').notNull(),
+    /** 처음 읽은 시각. 다시 읽어도 바뀌지 않는다 */
+    readAt: at('read_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ name: 'partner_inbox_read_pk', columns: [t.notificationId, t.accountId] }),
+    foreignKey({ name: 'partner_inbox_read_notification_fk', columns: [t.notificationId, t.promoterId], foreignColumns: [partnerInbox.id, partnerInbox.promoterId] }).onDelete('cascade'),
   ],
 );

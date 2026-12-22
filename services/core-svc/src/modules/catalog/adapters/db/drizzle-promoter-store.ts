@@ -16,6 +16,7 @@ import {
   type PromoterPage,
   type PromoterSummary,
 } from '../../domain/promoter-contract.js';
+import { insertPartnerInbox, type PartnerInboxSignals, sellerChangeDecidedEntry } from '../../../notify/index.js';
 import { planSellerChangeDecision } from '../../domain/seller-profile.js';
 import { nextSellerChangeAuditRefusal, type DecidedSellerChange } from '../../domain/seller-change-audit.js';
 import type { SellerRow } from '../../domain/event-detail.js';
@@ -148,6 +149,8 @@ export class DrizzlePromoterStore implements PromoterStore {
   constructor(
     private readonly db: Database,
     private readonly clock: Clock,
+    /** 파트너 알림함에 새로 생긴 알림을 세는 곳(ADR-0509). 없으면 세지 않는다 */
+    private readonly inboxSignals?: PartnerInboxSignals,
   ) {
     this.#idem = new IdempotencyStore({ clock });
   }
@@ -373,7 +376,8 @@ export class DrizzlePromoterStore implements PromoterStore {
 
   async decideSellerChange(q: SellerChangeDecisionWrite): Promise<SellerChangeDecisionOutcome> {
     if (!UUID.test(q.promoterId) || !UUID.test(q.requestId)) return 'not-found';
-    return this.db.transaction(async (tx) => {
+    let noticed = false;
+    const out = await this.db.transaction(async (tx): Promise<SellerChangeDecisionOutcome> => {
       const locked = await tx.execute(sql`
         select legal_name, representative, address, phone, email, business_reg_no, mail_order_report_no, exemption_basis
         from promoter where id = ${q.promoterId}::uuid for update`);
@@ -409,6 +413,10 @@ export class DrizzlePromoterStore implements PromoterStore {
         if (result.status === 'APPLIED') {
           await tx.update(promoter).set(result.patch).where(eq(promoter.id, q.promoterId));
         }
+        noticed = await insertPartnerInbox(
+          tx,
+          sellerChangeDecidedEntry({ promoterId: q.promoterId, requestId: q.requestId, result: result.status === 'APPLIED' ? 'APPROVED' : 'REJECTED', decidedAt: result.decidedAt }),
+        );
       }
       return {
         kind: result.kind,
@@ -423,6 +431,9 @@ export class DrizzlePromoterStore implements PromoterStore {
         seller: result.seller,
       };
     });
+    // 커밋된 뒤에만 센다
+    if (noticed) this.inboxSignals?.created('SELLER_CHANGE_DECIDED');
+    return out;
   }
 
   async listUnsentSellerChangeAudits(limit: number): Promise<DecidedSellerChange[]> {

@@ -52,6 +52,11 @@ import { MemoryPartnerNoticeStore } from './adapters/memory-partner-notice-store
 import { DrizzlePartnerNoticeStore } from './adapters/db/drizzle-partner-notice-store.js';
 import { InternalNotifyPartnerController } from './inbound/internal-notify-partner.controller.js';
 import type { PartnerNoticeStore } from './domain/partner-notice.js';
+import { PartnerInbox } from './application/partner-inbox.js';
+import { MemoryPartnerInboxStore } from './adapters/memory-partner-inbox-store.js';
+import { DrizzlePartnerInboxStore } from './adapters/db/drizzle-partner-inbox-store.js';
+import { PartnerNotificationController } from './inbound/partner-notification.controller.js';
+import type { PartnerInboxSignals, PartnerInboxStore } from './domain/partner-inbox.js';
 import { GrpcWalletReminderSource, emptyWalletReminderSource } from './adapters/grpc-wallet-reminder-source.js';
 import type { SolapiTemplateTransport } from './domain/template-submission.js';
 import type { AbsorbedNoticeInbox, BookingNoticeReader, FanNotifyStore, MailTransport, NoticeCatalogView, NotifyCsCaseSink, NotificationEventDirectory, NotifyHeldEvents, NotifySignals, PushLookup, PushTransport, RecipientDirectory, SmsTransport, VapidConfig } from './domain/fan-notify-ports.js';
@@ -75,6 +80,7 @@ export const NOTIFICATION_INBOX_STORE = Symbol.for('peaket.notify.inbox-store');
 export const NOTIFICATION_INTAKE_WRITER = Symbol.for('peaket.notify.intake-writer');
 export const WALLET_REMINDER_SOURCE = Symbol.for('peaket.notify.wallet-reminder-source');
 export const PARTNER_NOTICE_STORE = Symbol.for('peaket.notify.partner-notice-store');
+export const PARTNER_INBOX_STORE = Symbol.for('peaket.notify.partner-inbox-store');
 
 export interface FanNotifyWiring {
   store?: FanNotifyStore;
@@ -114,7 +120,7 @@ export interface FanNotifyWiring {
   partnerNotices?: PartnerNoticeStore;
 }
 
-export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?: FanNotifyWiring; env: Record<string, string | undefined>; appDatabase?: Database; senderDatabase?: Database; catalog?: MemoryCatalogRepository }): { providers: Provider[]; store: FanNotifyStore } {
+export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?: FanNotifyWiring; env: Record<string, string | undefined>; appDatabase?: Database; senderDatabase?: Database; catalog?: MemoryCatalogRepository; partnerInboxSignals?: PartnerInboxSignals }): { providers: Provider[]; store: FanNotifyStore; partnerStore: PartnerNoticeStore } {
   const env = o.env;
   // 운영은 provider·SES·Solapi·VAPID 필수 값이 없으면 여기서 던져 listen() 전에 멈춘다
   if (isProductionLikeEnv(env)) {
@@ -126,7 +132,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
   assertTestAllowlistForRealProviders(env);
   const store = o.storage === 'memory' ? (o.wiring?.store ?? new MemoryFanNotifyStore()) : new DrizzleFanNotifyStore(o.appDatabase!);
   const senderStore = o.storage === 'memory' ? store : new DrizzleFanNotifyStore(o.senderDatabase!);
-  const partnerStore: PartnerNoticeStore = o.storage === 'memory' ? (o.wiring?.partnerNotices ?? new MemoryPartnerNoticeStore()) : new DrizzlePartnerNoticeStore(o.senderDatabase!);
+  const partnerStore: PartnerNoticeStore = o.storage === 'memory' ? (o.wiring?.partnerNotices ?? new MemoryPartnerNoticeStore()) : new DrizzlePartnerNoticeStore(o.senderDatabase!, o.partnerInboxSignals);
   // 알림함 읽기·읽음은 팬 경로(core_app)다. 알림함 쓰기는 발송기(core_notify)가 중복 키·작업과 같은 트랜잭션에 한다.
   // 그래서 intake에는 appDatabase가 아니라 senderDatabase로 만든 writer를 넣는다(정본 docs/data.md §2 ⑥, ADR-0390).
   const inboxStore: NotificationInboxStore = o.storage === 'memory' ? (o.wiring?.inboxStore ?? new MemoryNotificationInboxStore()) : new DrizzleNotificationInboxStore(o.appDatabase!);
@@ -296,7 +302,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
       inject: [FAN_NOTIFY_SENDER_STORE, FAN_NOTIFY_MAIL, FAN_NOTIFY_PUSH, FAN_NOTIFY_RECIPIENTS, CLOCK, FAN_NOTIFY_OPTOUT_KEY, NotificationIntake, { token: FAN_NOTIFY_VAPID, optional: true }, { token: WalletReminderGuard, optional: true }],
     },
   ];
-  return { providers, store };
+  return { providers, store, partnerStore };
 }
 
 /** 설정이 있으면 대행사 웹훅 수신기를 조립한다. 없으면 두 경로 모두 403이다 */
@@ -326,7 +332,7 @@ function providerEventsWiringFromEnv(env: Record<string, string | undefined>): P
 export class NotifyModule {
   static register(
     o:
-      | ({ storage: 'memory'; store?: WebhookStore; transport?: WebhookTransport; notificationTransport?: NotificationTransport; env?: Record<string, string | undefined>; catalog?: MemoryCatalogRepository } & { fanNotify?: FanNotifyWiring })
+      | ({ storage: 'memory'; store?: WebhookStore; transport?: WebhookTransport; notificationTransport?: NotificationTransport; env?: Record<string, string | undefined>; catalog?: MemoryCatalogRepository; partnerInbox?: MemoryPartnerInboxStore } & { fanNotify?: FanNotifyWiring })
       | ({
           storage: 'database';
           /** 웹훅 발송기 전용 core_notify 연결(ADR-0351). 팬 경로 DATABASE 풀과 섞지 않는다 */
@@ -334,6 +340,8 @@ export class NotifyModule {
           /** 팬 경로 core_app 연결(신청·구독·원장 적기) */
           database: Database;
           partnerDatabase: Database;
+          /** 파트너 알림함에 새로 생긴 알림을 세는 곳. 없으면 세지 않는다 */
+          partnerInboxSignals?: PartnerInboxSignals;
           transport?: WebhookTransport;
           notificationTransport?: NotificationTransport;
           env?: Record<string, string | undefined>;
@@ -344,7 +352,7 @@ export class NotifyModule {
       storage: o.storage,
       ...(o.fanNotify ? { wiring: o.fanNotify } : {}),
       env,
-      ...(o.storage === 'database' ? { appDatabase: o.database, senderDatabase: o.notifyDatabase } : {}),
+      ...(o.storage === 'database' ? { appDatabase: o.database, senderDatabase: o.notifyDatabase, ...(o.partnerInboxSignals ? { partnerInboxSignals: o.partnerInboxSignals } : {}) } : {}),
       ...(o.storage === 'memory' && o.catalog ? { catalog: o.catalog } : {}),
     });
     const providers: Provider[] = [
@@ -365,9 +373,14 @@ export class NotifyModule {
         useFactory: (store: WebhookStore, transport: WebhookTransport, clock: Clock) => new WebhookDispatcher({ store, transport, clock }),
         inject: [NOTIFY_APP_STORE, WEBHOOK_TRANSPORT, CLOCK],
       },
+      {
+        provide: PartnerInbox,
+        useFactory: (store: PartnerInboxStore, clock: Clock) => new PartnerInbox(store, clock),
+        inject: [PARTNER_INBOX_STORE, CLOCK],
+      },
       ...fan.providers,
     ];
-    const controllers = [PartnerWebhookController, InternalWebhookEventController, InternalNotifyController, FanNotifyController, FanNotificationInboxController, InternalNotifyIdentityController, InternalNotifyTicketController, InternalNotifyTransferController, InternalNotifyPartnerController, ProviderEventsController, NotifyWebhookController, InternalNotifyResendController, InternalNotifyDeliveriesController];
+    const controllers = [PartnerWebhookController, PartnerNotificationController, InternalWebhookEventController, InternalNotifyController, FanNotifyController, FanNotificationInboxController, InternalNotifyIdentityController, InternalNotifyTicketController, InternalNotifyTransferController, InternalNotifyPartnerController, ProviderEventsController, NotifyWebhookController, InternalNotifyResendController, InternalNotifyDeliveriesController];
     if (o.storage === 'database') {
       return {
         module: NotifyModule,
@@ -376,13 +389,20 @@ export class NotifyModule {
           ...providers,
           { provide: NOTIFY_PARTNER_DATABASE, useValue: o.partnerDatabase },
           // 발송기(내부 입구·주기 작업)는 core_notify 역할의 연결로만 두 표를 쓴다(ADR-0351 결정 2). 팬 경로 DATABASE를 주입하지 않는다
-          { provide: NOTIFY_APP_STORE, useFactory: () => new DrizzleWebhookStore(o.notifyDatabase) },
+          { provide: NOTIFY_APP_STORE, useFactory: () => new DrizzleWebhookStore(o.notifyDatabase, o.partnerInboxSignals) },
+          // 알림함 읽기·읽음은 파트너 역할(core_partner)의 행 보안을 거친다
+          { provide: PARTNER_INBOX_STORE, useFactory: (db: Database) => new DrizzlePartnerInboxStore(db), inject: [NOTIFY_PARTNER_DATABASE] },
           { provide: WEBHOOK_STORE, useFactory: (db: Database) => new DrizzleWebhookStore(db), inject: [NOTIFY_PARTNER_DATABASE] },
           { provide: WEBHOOK_TRANSPORT, useValue: o.transport ?? new HttpsWebhookTransport() },
         ],
       };
     }
     const store = o.store ?? new MemoryWebhookStore();
+    const partnerInbox = o.partnerInbox ?? new MemoryPartnerInboxStore();
+    // 메모리 원천(웹훅·지급 연기)이 알림함 하나에 모이게 한다. 판매 승인·판매자 정보는 catalog 조립이 같은 것을 받는다
+    for (const source of [store, fan.partnerStore]) {
+      if (source instanceof MemoryWebhookStore || source instanceof MemoryPartnerNoticeStore) source.inbox = partnerInbox;
+    }
     return {
       module: NotifyModule,
       controllers,
@@ -390,6 +410,7 @@ export class NotifyModule {
         ...providers,
         { provide: WEBHOOK_STORE, useValue: store },
         { provide: NOTIFY_APP_STORE, useValue: store },
+        { provide: PARTNER_INBOX_STORE, useValue: partnerInbox },
         {
           provide: WEBHOOK_TRANSPORT,
           useValue:

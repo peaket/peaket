@@ -1,6 +1,7 @@
 // 파트너 웹훅 발송기·DLQ(BUILD_ORDER BAT-610 잔여, FR-025, N-T5·N-T15, docs/features/notify.md §9).
 // webhook_endpoint·webhook_delivery를 읽어 Standard Webhooks로 보내고, 재시도·DEAD·FAILING 비활성화를 맡는다.
 import { ProblemError, uuidv7, type Clock } from '@peaket/platform';
+import { webhookDeliveryFailedEntry, webhookDisabledEntry } from '../domain/partner-inbox.js';
 import type { WebhookStore, WebhookTransport } from '../domain/ports.js';
 import {
   activeSecrets,
@@ -22,7 +23,7 @@ export interface DispatcherDeps {
   readonly store: WebhookStore;
   readonly transport: WebhookTransport;
   readonly clock: Clock;
-  /** 비활성화 알림(파트너 콘솔 알림함·이메일)은 아직 없다. 이 훅이 생기면 그 자리에 잇는다 */
+  /** 끈 뒤에 부르는 훅. 파트너 콘솔 알림함은 저장소가 끄는 트랜잭션에서 함께 적으므로(ADR-0509) 여기서 잇지 않는다. 이메일은 아직 없다 */
   readonly onDisabled?: (endpoint: WebhookEndpointRecord, now: Date) => void;
 }
 
@@ -110,12 +111,15 @@ export class WebhookDispatcher {
       const retryIndex = delivery.status === 'PENDING' && delivery.attemptCount > 6 ? 0 : attempt;
       const delay = retryDelayMs(retryIndex);
       if (delay === null) {
-        await this.d.store.saveDelivery({ ...delivery, status: 'DEAD', attemptCount: attempt, lastHttpStatus: status || null, lastError: error ?? `http-${status}`, nextAttemptAt: null, finishedAt: now });
+        await this.d.store.saveDelivery(
+          { ...delivery, status: 'DEAD', attemptCount: attempt, lastHttpStatus: status || null, lastError: error ?? `http-${status}`, nextAttemptAt: null, finishedAt: now },
+          webhookDeliveryFailedEntry({ promoterId: endpoint.promoterId, endpointId: endpoint.endpointId, failedAt: now }),
+        );
         dead += 1;
         const deadCount = await this.d.store.countDeadSince(endpoint.endpointId, new Date(now.getTime() - FAILING_WINDOW_MS));
         const lastSuccess = await this.d.store.lastSuccessAt(endpoint.endpointId);
         if (shouldDisableEndpoint(now, lastSuccess, deadCount)) {
-          await this.d.store.disableEndpoint(endpoint.endpointId, now);
+          await this.d.store.disableEndpoint(endpoint.endpointId, now, webhookDisabledEntry({ promoterId: endpoint.promoterId, endpointId: endpoint.endpointId, disabledAt: now }));
           disabled.push(endpoint.endpointId);
           this.d.onDisabled?.(endpoint, now);
         }

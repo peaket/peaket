@@ -24,6 +24,7 @@ import {
   type SaleOpen,
 } from './modules/catalog/index.js';
 import { DrizzleKopisCatalogFacts, DrizzleKopisReportStore, type KopisGateway, type KopisOverdueCases, type KopisPause, KopisSignals, kopisReportTasks, OutboxKopisOverdueCases, type ReconciledLedger } from './modules/kopis/index.js';
+import { PARTNER_INBOX_RETENTION_DAYS } from './modules/notify/index.js';
 import { DrizzleReviewStore, reviewMaintenanceTasks } from './modules/review/index.js';
 import { DrizzleShopOrderStore, type MerchPayments, MerchUnclaimed, MERCH_UNCLAIMED_TASK, PRODUCT_ATTRIBUTES_TASK, ProductAttributesCheck, type ShopSignals } from './modules/shop/index.js';
 
@@ -45,7 +46,26 @@ export interface KopisWiring {
   pause?: KopisPause;
 }
 
-export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-purge-legacy', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-cs-case-purge', 'partner-notification-purge'] as const;
+export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-purge-legacy', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge'] as const;
+
+/** 한 문장(한 트랜잭션)에 지우는 줄 수 [가정](docs/devops.md §7.2 '파티션 표'의 나눠 지우기) */
+const PARTNER_INBOX_PURGE_BATCH = 10_000;
+
+/** 보관 기간이 지난 알림을 묶음으로 나눠 끝까지 지우고 지운 수를 준다. 멈춤 신호를 받으면 다음 묶음을 시작하지 않고 남은 것은 다음 정비가 지운다 */
+async function purgePartnerInbox(database: Database, clock: Clock, signal?: AbortSignal): Promise<number> {
+  const before = new Date(clock.now() - PARTNER_INBOX_RETENTION_DAYS * 24 * 60 * 60 * 1000).toISOString();
+  let total = 0;
+  while (!signal?.aborted) {
+    // 바깥에도 기한 조건을 둔다. 없으면 묶음이 클 때 표 전체를 훑는다
+    const r = await database.db.execute(sql`
+      delete from partner_inbox where created_at < ${before}::timestamptz and id in (
+        select id from partner_inbox where created_at < ${before}::timestamptz order by created_at limit ${PARTNER_INBOX_PURGE_BATCH})`);
+    const deleted = r.rowCount ?? 0;
+    total += deleted;
+    if (deleted < PARTNER_INBOX_PURGE_BATCH) break;
+  }
+  return total;
+}
 
 /**
  * relay 프로세스가 돌릴 정비 일 목록을 만든다. 정비 역할 연결(core_maintenance)로 명단을 파기·복사하고,
@@ -133,6 +153,12 @@ export function coreMaintenanceTasks(
     name: 'partner-notification-purge',
     when: 'daily',
     run: async () => void (await database.db.execute(sql`delete from partner_notification where status in ('SENT', 'DEAD', 'EXPIRED') and finished_at < now() - interval '90 days'`)),
+  });
+  // ADR-0509 결정 8: 파트너 콘솔 알림은 만든 지 90일 [가정] 뒤 지운다. 읽음은 외래 키가 함께 지운다
+  tasks.push({
+    name: 'partner-inbox-purge',
+    when: 'daily',
+    run: async (signal) => logger.info({ kind: 'partner-inbox-purge', deleted: await purgePartnerInbox(database, clock, signal) }, '보관 기간이 지난 파트너 알림을 지웠다'),
   });
   if (o.shop) {
     const store = new DrizzleShopOrderStore(o.shop.database, clock);

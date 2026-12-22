@@ -3,6 +3,7 @@
 import { timingSafeEqual } from 'node:crypto';
 import { randomUUID } from 'node:crypto';
 import { idempotencyKeyReused, type IdempotencyRequest } from '@peaket/platform';
+import { MemoryPartnerInboxStore, sellerChangeDecidedEntry } from '../../notify/index.js';
 import { currentPeriod, isSameApproval, sellerInfoOf, type ContractTerms, type PromoterContractPage, type PromoterDetail, type PromoterPage, type PromoterSummary } from '../domain/promoter-contract.js';
 import { planSellerChangeDecision } from '../domain/seller-profile.js';
 import { nextSellerChangeAuditRefusal, type DecidedSellerChange } from '../domain/seller-change-audit.js';
@@ -66,7 +67,10 @@ const unsent = (c: MemorySellerChange): boolean => (c.auditSentAt ?? null) === n
 export class MemoryPromoterStore implements PromoterStore {
   readonly #idempotency = new Map<string, { hash: Buffer; resultRef: string }>();
 
-  constructor(private readonly repo: MemoryCatalogRepository) {}
+  constructor(
+    private readonly repo: MemoryCatalogRepository,
+    private readonly inbox: MemoryPartnerInboxStore = new MemoryPartnerInboxStore(),
+  ) {}
 
   #summary(p: MemoryPromoter): PromoterSummary {
     const current = currentPeriod(this.repo.promoterContracts.get(p.promoterId) ?? []);
@@ -251,6 +255,7 @@ export class MemoryPromoterStore implements PromoterStore {
         this.repo.promoters.set(q.promoterId, next);
         this.repo.sellerNames.set(q.promoterId, next.legalName);
       }
+      this.inbox.insert(sellerChangeDecidedEntry({ promoterId: q.promoterId, requestId: q.requestId, result: result.status === 'APPLIED' ? 'APPROVED' : 'REJECTED', decidedAt: result.decidedAt }));
     }
     return {
       kind: result.kind,

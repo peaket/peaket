@@ -357,6 +357,15 @@ spec:
             value: /v1/partner/merch-shipment-imports
         - path:
             type: PathPrefix
+            value: /v1/partner/notification-read-all
+        - path:
+            type: PathPrefix
+            value: /v1/partner/notification-unread-count
+        - path:
+            type: PathPrefix
+            value: /v1/partner/notifications
+        - path:
+            type: PathPrefix
             value: /v1/partner/places
         - path:
             type: PathPrefix

@@ -267,6 +267,20 @@ export { NotifyUsagePoller, NOTIFY_SOLAPI_BALANCE_FRESH_MS, NOTIFY_USAGE_POLL_MS
 export { DrizzleNotifyUsageLedger } from './adapters/db/drizzle-notify-usage.js';
 export { PromNotifySignals, type PromNotifySignalsOptions } from './adapters/prom-notify-signals.js';
 
+// 파트너 콘솔 알림함(notify §4.17, SCR-062, ADR-0509). 다른 컨텍스트는 자기 트랜잭션에서 insertPartnerInbox로 넣고, 커밋된 뒤 PartnerInboxSignals로 센다
+export {
+  PARTNER_INBOX_RETENTION_DAYS,
+  saleReviewApprovedEntry,
+  saleReviewRejectedEntry,
+  sellerChangeDecidedEntry,
+  type PartnerInboxEntry,
+  type PartnerInboxKind,
+  type PartnerInboxSignals,
+} from './domain/partner-inbox.js';
+export { insertPartnerInbox } from './adapters/db/partner-inbox-insert.js';
+export { MemoryPartnerInboxStore } from './adapters/memory-partner-inbox-store.js';
+export { PromPartnerInboxSignals } from './adapters/prom-partner-inbox-signals.js';
+
 // F-06-3-notice 파트너 알림: 지급 연기(notify §4.16, ADR-0468)
 export {
   PARTNER_NOTICE_KEY_PREFIX,

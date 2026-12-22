@@ -2,6 +2,7 @@
 // 파트너 경로는 행 보안 대상 사용자(core_partner)로 접속하고 트랜잭션에 테넌트를 건다. 조회에도 테넌트 조건을 넣는다(범위 인자, 행 보안은 2차 방어).
 // 쓰기는 공연 행을 FOR NO KEY UPDATE로 잡은 트랜잭션(등록·이미지·좌석맵과 같은 잠금) 안에서 한다.
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
+import type { PartnerInboxEntry } from '../../notify/index.js';
 import type { AccessibleSeatingRecord, EventStatus, SaleReview } from './production.js';
 import type { SaleApprovalInput } from './sale-approval.js';
 import type { ShowScale } from './show-scale.js';
@@ -143,6 +144,8 @@ export interface SaleTx {
   largeOpenTimes(from: Date, to: Date, excludeProductionId: string): Promise<Date[]>;
   /** 판매 승인 반려: 사유를 남기고 상태만 바꾼다. pending_revision은 다음 수정·재요청에 남긴다 */
   reject(reason: string, now: Date): Promise<void>;
+  /** 같은 트랜잭션에서 파트너 콘솔 알림함에 한 줄 넣는다(ADR-0509 결정 2). 되돌려지면 알림도 없다 */
+  notifyPartner(entry: PartnerInboxEntry): Promise<void>;
   /** 그 파트너의 지금 계약 수수료율(만분율). 계약이 없으면 undefined(임의 1000bp를 만들지 않는다) */
   currentCommissionRateBp(promoterId: string): Promise<number | undefined>;
   /**

@@ -1,6 +1,7 @@
 // 메모리 판매 정책·회차 고치기·판매 자격 명단 저장소(시험·로컬). 메모리 카탈로그의 지도를 함께 쓴다.
 // 공연마다 한 줄로 세워 잠금을 흉내 내고, 쓰기는 fn이 끝난 뒤에만 반영한다(던지면 버린다, DB 트랜잭션과 같게 답한다). 운영은 Drizzle 저장소다.
 import type { EventEditable, ListWrite, SaleEventRow, SaleOwnerView, SaleState, SaleStore, SaleTx } from '../domain/sale-ports.js';
+import { MemoryPartnerInboxStore } from '../../notify/index.js';
 import { applyApproval, type SaleApprovalInput } from '../domain/sale-approval.js';
 import { accessibleSeatingOf, withOpsSeatingCheck } from '../domain/production.js';
 import { sellerInfoOf } from '../domain/promoter-contract.js';
@@ -12,7 +13,10 @@ export class MemorySaleStore implements SaleStore {
   /** 규모 올리기·판매 승인의 오픈 간격 검사를 한 줄로 세운다(프로세스 밖 잠금의 대역) */
   #scaleLock: Promise<unknown> = Promise.resolve();
 
-  constructor(private readonly repo: MemoryCatalogRepository) {}
+  constructor(
+    private readonly repo: MemoryCatalogRepository,
+    private readonly inbox: MemoryPartnerInboxStore = new MemoryPartnerInboxStore(),
+  ) {}
 
   async promoterOf(productionId: string): Promise<string | undefined> {
     return this.repo.productions.get(productionId)?.promoterId;
@@ -170,6 +174,7 @@ export class MemorySaleStore implements SaleStore {
             this.repo.productions.set(productionId, { ...p, saleReview: 'REJECTED', rejectionReason: reason });
           });
         },
+        notifyPartner: async (entry) => void writes.push(() => void this.inbox.insert(entry)),
         requestReview: async (body, now, accessible) => {
           writes.push(() => {
             const prev = this.repo.promoters.get(tenantId);

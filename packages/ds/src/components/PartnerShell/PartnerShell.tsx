@@ -7,6 +7,7 @@ import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { renderLinkOrAnchor, type RenderLink } from "../../lib/link";
 import { SkipLink } from "../SkipLink";
 import { useFocusTrap } from "./focus-trap";
+import { LiveInbox, PreviewInbox, unreadLabel, type PartnerShellInbox, type PartnerShellNotification } from "./Inbox";
 
 export type PartnerRole = "partner_admin" | "partner_member";
 export type PartnerNavKey = "events" | "products" | "account" | "seller" | "payout" | "team" | "webhooks";
@@ -15,16 +16,6 @@ export const PARTNER_ROLE_LABEL: Record<PartnerRole, string> = {
   partner_admin: "파트너 관리자",
   partner_member: "파트너 실무자",
 };
-
-export interface PartnerShellNotification {
-  id: string;
-  title: string;
-  /** 보낸 곳·시각(KST) */
-  meta: string;
-  href?: string;
-  tone?: "danger" | "warning" | "info" | "success";
-  unread?: boolean;
-}
 
 export interface PartnerShellUrgentNotice {
   title: string;
@@ -59,8 +50,8 @@ export interface PartnerShellProps {
   /** 지금 내비 항목. 없으면(팀 계정 등) 아무것도 고르지 않는다 */
   current?: PartnerNavKey | null;
   hrefs: Record<PartnerNavKey, string> & { home: string; logout: string; inbox: string };
-  /** 알림함이 없으면 null이고 알림 버튼을 그리지 않는다(확인하지 못한 '알림 없음'을 보이지 않는다) */
-  notifications: readonly PartnerShellNotification[] | null;
+  /** 알림함. 실제 화면은 서버에서 읽는 inbox를, 시안은 고정 목록 items를 넘긴다 */
+  inbox: PartnerShellInbox | { items: readonly PartnerShellNotification[] };
   /** ?theme=dark */
   dark?: boolean;
   /** xl 1440 고밀도(.ps-xl: 본문 최대 폭을 푼다) */
@@ -105,7 +96,7 @@ export function PartnerShell({
   logout,
   current,
   hrefs,
-  notifications,
+  inbox,
   dark = false,
   wide = false,
   defaultMenuOpen = false,
@@ -128,7 +119,14 @@ export function PartnerShell({
   const roleLabel = role ? PARTNER_ROLE_LABEL[role] : null;
   // 역할을 읽지 못했으면 관리자 메뉴를 그리고 서버의 403에 맡긴다. 읽는 중에는 비워 둔다(d5 §3.2)
   const showTeam = role ? role === "partner_admin" : accountStatus !== "loading";
-  const unread = notifications?.filter((n) => n.unread).length ?? 0;
+  const unread = "items" in inbox ? { count: inbox.items.filter((n) => n.unread).length, capped: false } : inbox.unread;
+  // 수를 모르거나 0이면 배지도 수도 없다
+  const badge = unread !== null && unread.count > 0 ? unreadLabel(unread) : null;
+  const toggleInbox = () => {
+    const isOpening = popup !== "inbox";
+    setPopup(isOpening ? "inbox" : null);
+    if (isOpening && !("items" in inbox)) inbox.onOpen();
+  };
   const ids = useId();
 
   const navLinks = (onPick?: () => void) => (
@@ -199,21 +197,19 @@ export function PartnerShell({
           </span>
         )}
         <span className="grow" />
-        {notifications && (
-          <button
-            className="icon-btn"
-            type="button"
-            aria-label={unread > 0 ? `알림함 ${unread}건` : "알림함"}
-            aria-haspopup="dialog"
-            aria-expanded={popup === "inbox"}
-            aria-controls={`${ids}-inbox`}
-            data-popup-toggle=""
-            onClick={() => setPopup((p) => (p === "inbox" ? null : "inbox"))}
-          >
-            <i className="ic ic-bell" aria-hidden="true" />
-            {unread > 0 && <span className="count-dot">{unread}</span>}
-          </button>
-        )}
+        <button
+          className="icon-btn"
+          type="button"
+          aria-label={badge !== null ? `알림함 ${badge}건` : "알림함"}
+          aria-haspopup="dialog"
+          aria-expanded={popup === "inbox"}
+          aria-controls={`${ids}-inbox`}
+          data-popup-toggle=""
+          onClick={toggleInbox}
+        >
+          <i className="ic ic-bell" aria-hidden="true" />
+          {badge !== null && <span className="count-dot">{badge}</span>}
+        </button>
         <button
           className="acct max-md:hidden"
           type="button"
@@ -243,37 +239,13 @@ export function PartnerShell({
           </span>
         </button>
 
-        {popup === "inbox" && notifications && (
+        {popup === "inbox" && (
           <Popover id={`${ids}-inbox`} label="알림함" onClose={() => setPopup(null)} width={360}>
-            <div className="row between" style={{ padding: "2px 4px 8px" }}>
-              <h2 className="t-md fw-b">알림함</h2>
-              <span className="t-xs muted">{unread > 0 ? `읽지 않은 알림 ${unread}건` : "모두 읽었습니다"}</span>
-            </div>
-            <ul className="col" style={{ gap: 2 }}>
-              {notifications.map((n) => (
-                <li key={n.id}>
-                  {renderLinkOrAnchor(renderLink, {
-                    href: n.href ?? hrefs.inbox,
-                    className: "menu-item",
-                    children: (
-                      <span className="col" style={{ gap: 2, padding: "8px 0", alignItems: "flex-start" }}>
-                        <span className="row" style={{ gap: 6 }}>
-                          {n.unread && <span className="sr-only">읽지 않음</span>}
-                          {n.unread && (
-                            <span
-                              aria-hidden="true"
-                              style={{ width: 6, height: 6, borderRadius: 3, background: "var(--danger)", flex: "none" }}
-                            />
-                          )}
-                          <span className={n.unread ? "t-sm fw-b" : "t-sm"}>{n.title}</span>
-                        </span>
-                        <span className="t-xs muted">{n.meta}</span>
-                      </span>
-                    ),
-                  })}
-                </li>
-              ))}
-            </ul>
+            {"items" in inbox ? (
+              <PreviewInbox items={inbox.items} fallbackHref={hrefs.inbox} renderLink={renderLink} />
+            ) : (
+              <LiveInbox inbox={inbox} onLeave={() => setPopup(null)} renderLink={renderLink} />
+            )}
           </Popover>
         )}
         {popup === "account" && (

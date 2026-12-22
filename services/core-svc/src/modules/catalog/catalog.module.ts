@@ -148,6 +148,7 @@ import { HOME_BANNER_IMAGES, HOME_FEED_SOURCE, HOME_LAYOUT_APPROVALS, HOME_LAYOU
 import { NEXT_CACHE_INVALIDATOR } from './domain/next-cache-ports.js';
 import { MemoryHomeFeedSource } from './adapters/memory-home-feed-source.js';
 import { MemoryHomeLayoutPublisher } from './adapters/memory-home-layout-publisher.js';
+import { MemoryPartnerInboxStore, type PartnerInboxSignals } from '../notify/index.js';
 import { DrizzleHomeFeedSource } from './adapters/db/drizzle-home-feed-source.js';
 import { DrizzleHomeBannerImages, DrizzleHomeLayoutApprovals, DrizzleHomeLayoutStore } from './adapters/db/drizzle-home-layout-publish.js';
 import { HttpNextCacheInvalidator } from './adapters/http-next-cache.js';
@@ -278,6 +279,8 @@ export class CatalogModule implements NestModule {
       | {
           storage: 'database';
           partnerDatabase: Database;
+          /** 파트너 알림함에 새로 생긴 알림을 세는 곳(ADR-0509). 없으면 세지 않는다 */
+          partnerInboxSignals?: PartnerInboxSignals;
           opsDatabase?: Database;
           searchDatabase?: Database;
           media: MediaWiring;
@@ -308,6 +311,8 @@ export class CatalogModule implements NestModule {
       | {
           storage: 'memory';
           repository?: MemoryCatalogRepository;
+          /** notify와 함께 쓰는 파트너 알림함(ADR-0509). 없으면 이 모듈만 쓰는 새것 */
+          partnerInbox?: MemoryPartnerInboxStore;
           media?: Partial<MediaWiring>;
           saleConfigs?: SaleConfigStore;
           opsApprovals?: OpsApprovalClient;
@@ -350,8 +355,8 @@ export class CatalogModule implements NestModule {
           { provide: SEATMAP_LAYOUT_STORE, useClass: DrizzleSeatmapLayoutStore },
           { provide: SALE_STORE, useClass: DrizzleSaleStore },
           { provide: OPS_DATABASE, useFactory: (db: Database) => o.opsDatabase ?? db, inject: [DATABASE] },
-          { provide: OPS_SALE_STORE, useFactory: (db: Database, sync: DrizzleSearchReadModel) => new DrizzleSaleStore(db, sync), inject: [OPS_DATABASE, SEARCH_READ_MODEL_SYNC] },
-          { provide: PROMOTER_STORE, useFactory: (db: Database, clock: Clock) => new DrizzlePromoterStore(db, clock), inject: [OPS_DATABASE, CLOCK] },
+          { provide: OPS_SALE_STORE, useFactory: (db: Database, sync: DrizzleSearchReadModel) => new DrizzleSaleStore(db, sync, o.partnerInboxSignals), inject: [OPS_DATABASE, SEARCH_READ_MODEL_SYNC] },
+          { provide: PROMOTER_STORE, useFactory: (db: Database, clock: Clock) => new DrizzlePromoterStore(db, clock, o.partnerInboxSignals), inject: [OPS_DATABASE, CLOCK] },
           { provide: OPS_APPROVAL_CLIENT, useValue: o.opsApprovals ?? new UnavailableOpsApprovals() },
           { provide: SCALE_CHANGE_REAUTH, useValue: o.scaleChangeReauth ?? new UnwiredScaleChangeReauth() },
           { provide: SELLER_CHANGE_AUDIT_SINK, useValue: o.sellerChangeAuditSink ?? new UnconfiguredSellerChangeAuditSink() },
@@ -404,6 +409,7 @@ export class CatalogModule implements NestModule {
       };
     }
     const repo = o.repository ?? new MemoryCatalogRepository();
+    const partnerInbox = o.partnerInbox ?? new MemoryPartnerInboxStore();
     return {
       module: CatalogModule,
       controllers,
@@ -414,9 +420,9 @@ export class CatalogModule implements NestModule {
         { provide: OPS_CATALOG_STORE, useExisting: CATALOG_REPOSITORY },
         { provide: PARTNER_PRODUCTION_MEDIA, useValue: new MemoryProductionMedia(repo) },
         { provide: SEATMAP_LAYOUT_STORE, useValue: new MemorySeatmapLayoutStore(repo) },
-        { provide: SALE_STORE, useValue: new MemorySaleStore(repo) },
+        { provide: SALE_STORE, useValue: new MemorySaleStore(repo, partnerInbox) },
         { provide: OPS_SALE_STORE, useExisting: SALE_STORE },
-        { provide: PROMOTER_STORE, useFactory: () => new MemoryPromoterStore(repo) },
+        { provide: PROMOTER_STORE, useFactory: () => new MemoryPromoterStore(repo, partnerInbox) },
         { provide: OPS_APPROVAL_CLIENT, useValue: o.opsApprovals ?? new MemoryOpsApprovals() },
         { provide: SCALE_CHANGE_REAUTH, useValue: o.scaleChangeReauth ?? new UnwiredScaleChangeReauth() },
         { provide: SELLER_CHANGE_AUDIT_SINK, useValue: o.sellerChangeAuditSink ?? new UnconfiguredSellerChangeAuditSink() },

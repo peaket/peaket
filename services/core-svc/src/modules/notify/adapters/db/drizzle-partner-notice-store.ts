@@ -2,8 +2,10 @@
 // 발송기(core_notify)로 붙는다. 받는 주소는 promoter.email에서 보내는 순간에만 읽는다.
 // 임대는 짧은 트랜잭션에서 FOR UPDATE SKIP LOCKED로 걸고, 결과 쓰기는 임대를 쥔 열린 행만 고치는 조건부 갱신 하나다.
 import { and, asc, eq, inArray, isNull, lte, or, sql } from 'drizzle-orm';
-import type { Database } from '@peaket/platform';
+import type { Database, DbTransaction } from '@peaket/platform';
+import type { PartnerInboxEntry, PartnerInboxSignals } from '../../domain/partner-inbox.js';
 import type { PartnerNotice, PartnerNoticeBacklog, PartnerNoticeInput, PartnerNoticeResult, PartnerNoticeStore } from '../../domain/partner-notice.js';
+import { insertPartnerInbox } from './partner-inbox-insert.js';
 import { partnerNotification as t } from './schema.js';
 
 const OPEN = ['PENDING', 'RETRYING'] as const;
@@ -26,10 +28,23 @@ const toNotice = (r: typeof t.$inferSelect): PartnerNotice => ({
 });
 
 export class DrizzlePartnerNoticeStore implements PartnerNoticeStore {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    /** 없으면(지표만 읽는 조립·직접 조립한 시험) 새 알림을 세지 않는다 */
+    private readonly inboxSignals?: PartnerInboxSignals,
+  ) {}
 
-  async insert(input: PartnerNoticeInput, now: Date): Promise<boolean> {
-    const rows = await this.db.db
+  async insert(input: PartnerNoticeInput, now: Date, inbox?: PartnerInboxEntry): Promise<boolean> {
+    const done = await this.db.transaction(async (tx) => {
+      const created = await this.#insertNotice(tx, input, now);
+      return { created, noticed: created && inbox !== undefined && (await insertPartnerInbox(tx, inbox)) };
+    });
+    if (inbox && done.noticed) this.inboxSignals?.created(inbox.kind);
+    return done.created;
+  }
+
+  async #insertNotice(tx: DbTransaction, input: PartnerNoticeInput, now: Date): Promise<boolean> {
+    const rows = await tx
       .insert(t)
       .values({
         dedupKey: input.dedupKey,

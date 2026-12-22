@@ -43,3 +43,9 @@ export function kstDayText(value: string | Date): string {
   const p = parts(value);
   return p ? `${p.month}/${p.day}(${p.weekday})` : '—';
 }
+
+/** '1월 5일(화)'(KST 날짜). 날짜만 있는 값('2027-01-05')도 그날로 보인다 */
+export function kstDayLong(value: string | Date | null | undefined): string {
+  const p = parts(value);
+  return p ? `${p.month}월 ${p.day}일(${p.weekday})` : '—';
+}

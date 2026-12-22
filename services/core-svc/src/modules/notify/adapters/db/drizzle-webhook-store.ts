@@ -4,8 +4,10 @@
 // 켜진 끝점을 FAILING으로 끄는 세 칸(status·disabled_reason·version)만 고친다(ADR-0338 결정 1·2). 칸을 더 SET하거나 꺼진 끝점을 고치면 DB가 거절한다.
 import { and, desc, eq, inArray, isNull, lt, lte, or, sql } from 'drizzle-orm';
 import type { Database } from '@peaket/platform';
+import type { PartnerInboxEntry, PartnerInboxSignals } from '../../domain/partner-inbox.js';
 import type { WebhookStore } from '../../domain/ports.js';
 import type { DeliveryStatus, WebhookDeliveryRecord, WebhookEndpointRecord } from '../../domain/webhook.js';
+import { insertPartnerInbox } from './partner-inbox-insert.js';
 import { webhookDelivery, webhookEndpoint } from './schema.js';
 
 const endpointRecord = (r: typeof webhookEndpoint.$inferSelect): WebhookEndpointRecord => ({
@@ -37,7 +39,11 @@ const deliveryRecord = (r: typeof webhookDelivery.$inferSelect): WebhookDelivery
 });
 
 export class DrizzleWebhookStore implements WebhookStore {
-  constructor(private readonly db: Database) {}
+  constructor(
+    private readonly db: Database,
+    /** 발송기 조립만 넘긴다. 없으면 새 알림을 세지 않는다 */
+    private readonly inboxSignals?: PartnerInboxSignals,
+  ) {}
 
   async listEndpoints(promoterId: string) {
     return this.db.transaction(
@@ -222,14 +228,16 @@ export class DrizzleWebhookStore implements WebhookStore {
     });
   }
 
-  async saveDelivery(record: WebhookDeliveryRecord) {
-    await this.db.transaction(async (tx) => {
+  async saveDelivery(record: WebhookDeliveryRecord, notice?: PartnerInboxEntry) {
+    const noticed = await this.db.transaction(async (tx) => {
       // 임대가 끝난 뒤 늦게 돌아온 워커가 SUCCEEDED/DEAD를 RETRYING으로 되돌리지 않게 한다(터미널 상태는 다시 쓰지 않는다).
-      await tx
+      const saved = await tx
         .update(webhookDelivery)
         .set({ status: record.status, attemptCount: record.attemptCount, lastHttpStatus: record.lastHttpStatus, lastError: record.lastError, nextAttemptAt: record.nextAttemptAt, finishedAt: record.finishedAt, leaseUntil: null })
         .where(and(eq(webhookDelivery.id, record.deliveryId), inArray(webhookDelivery.status, ['PENDING', 'RETRYING'])));
+      return notice !== undefined && (saved.rowCount ?? 0) > 0 && (await insertPartnerInbox(tx, notice));
     });
+    if (notice && noticed) this.inboxSignals?.created(notice.kind);
   }
 
   async countDeadSince(endpointId: string, since: Date) {
@@ -253,14 +261,16 @@ export class DrizzleWebhookStore implements WebhookStore {
     });
   }
 
-  async disableEndpoint(endpointId: string, _now: Date) {
+  async disableEndpoint(endpointId: string, _now: Date, notice?: PartnerInboxEntry) {
     // core_app은 이 세 칸만, 켜진 끝점만 고친다(정책 webhook_endpoint_app_disable, ADR-0338 결정 1).
     // 이미 꺼진 끝점(파트너가 끈 것)에는 0행이라 사유 PARTNER와 판이 그대로 남는다. 다른 칸을 더하면 DB가 거절한다(42501)
-    await this.db.transaction(async (tx) => {
-      await tx
+    const noticed = await this.db.transaction(async (tx) => {
+      const disabled = await tx
         .update(webhookEndpoint)
         .set({ status: 'DISABLED', disabledReason: 'FAILING', version: sql`${webhookEndpoint.version} + 1` })
-        .where(eq(webhookEndpoint.id, endpointId));
+        .where(and(eq(webhookEndpoint.id, endpointId), eq(webhookEndpoint.status, 'ACTIVE')));
+      return notice !== undefined && (disabled.rowCount ?? 0) > 0 && (await insertPartnerInbox(tx, notice));
     });
+    if (notice && noticed) this.inboxSignals?.created(notice.kind);
   }
 }

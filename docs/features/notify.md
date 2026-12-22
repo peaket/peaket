@@ -752,7 +752,31 @@ docs/design/d5 §9.1의 '공연 전날·당일 아침 월렛 열기, 입장 24�
 - **받는 사람**: 보내는 순간의 판매자 정보 이메일(`promoter.email`) 하나다. 원장·로그에는 주소를 남기지 않는다. 비어 있으면 실패로 세고 다시 본다.
 - **보내기**: 팬 메일과 같은 전송기·초당 한도·임대·다시 보내는 간격·최대 시도를 쓴다. 쓸모 기한은 미룬 지급일의 KST 자정 끝이고, 지나면 보내지 않고 `EXPIRED`다. 결과를 모르는 실패도 다시 보낸다(돈에 관한 통지, §10). 밤 규칙은 이메일이라 걸리지 않는다.
 - **문안**: 코드에 고정한다. 정본은 docs/design/d5 §6.10 '지급 연기 알림'이다.
-- **남는 것**: 파트너 콘솔 알림함, 파트너용 발신 이름, 반송 사건을 이 원장에 잇기, 다른 파트너 알림 종류.
+- **알림함**: 원장에 새 행이 생기면 같은 트랜잭션에서 파트너 콘솔 알림함에도 한 줄 넣는다(§4.17). 메일 발송 결과와 상관없이 남는다.
+- **남는 것**: 파트너용 발신 이름, 반송 사건을 이 원장에 잇기, 다른 파트너 메일 종류.
+
+### 4.17 파트너 콘솔 알림함(추천 적용 2026-12-22, FEAT-partner-inbox-2026-12-22, SCR-062, ADR-0509)
+
+파트너 콘솔의 종 버튼을 누르면 열리는 알림 목록이다. 한 판매자의 여러 사람이 같은 알림을 보고, 읽음은 사람마다 따로 센다. 화면은 docs/design/d5-screen-blueprint.md §3.2, 표는 docs/data.md `partner_inbox`·`partner_inbox_read`, API는 docs/api/openapi.yaml의 `listPartnerNotifications`·`getPartnerNotificationUnreadCount`·`createPartnerNotificationRead`·`createPartnerNotificationReadAll`이다.
+
+- **적는 때**: 일이 바뀌는 그 트랜잭션 안이다. 둘 가운데 하나만 남는 일이 없다. 같은 일은 논리 열쇠(판매자 안에서 유일)로 한 줄만 남는다.
+
+| 종류 | 언제 | 논리 열쇠를 이루는 값 | 싣는 값 |
+| --- | --- | --- | --- |
+| `SALE_REVIEW_APPROVED` | 판매 승인(변경 승인 포함) | 공연 ID, 결정 시각 | 공연 이름, 변경 승인인지 |
+| `SALE_REVIEW_REJECTED` | 판매 승인 반려. 이미 반려된 공연을 같은 사유로 다시 반려하면 넣지 않는다 | 공연 ID, 결정 시각 | 공연 이름, 사유(200자까지), 변경 승인인지 |
+| `SELLER_CHANGE_DECIDED` | 판매자 정보 변경 요청의 승인·반려 | 요청 ID | 결과. 사유는 싣지 않고 판매자 정보 화면이 보인다 |
+| `WEBHOOK_DELIVERY_FAILED` | 배달이 재시도를 다 써 `DEAD`가 됨. 꺼진 주소라 끝난 배달은 빼고, 주소 하나에 하루(KST) 한 줄 | 주소 ID, KST 날짜 | 날짜 |
+| `WEBHOOK_DISABLED` | 계속 실패해 주소를 끔(§9). 파트너가 스스로 끈 것은 알리지 않는다 | 주소 ID, 끈 시각 | 없음 |
+| `PAYOUT_POSTPONED` | 지급 연기 접수(§4.16) | §4.16의 중복 열쇠 | 바뀐 지급일 |
+
+- **글과 가는 곳**: 저장하지 않는다. 화면이 종류마다 정한 글로 그리고(`apps/partner/src/entities/notification/notice-view.ts`), 모르는 종류는 "새 알림이 있습니다"로 보이고 이동하지 않는다. 운영자가 쓴 사유는 글자로만 그린다.
+- **읽기**: 만든 시각이 늦은 것부터 커서로 준다. 커서의 꼴은 팬 알림함(§4.11)과 같다. 읽지 않은 수는 100에서 세기를 멈춘다. 다른 판매자의 알림·없는 ID·꼴이 틀린 ID는 같은 404다. 모두 읽음은 요청이 시작될 때 있던 것까지만 적는다.
+- **판매자 경계**: 세션의 판매자 조건과 행 보안(행마다 볼 수 있는 역할을 DB가 거르는 기능) 둘 다로 지킨다. 역할별 권한은 docs/security/authz-matrix.md §5.3이다.
+- **화면의 조회**: 화면이 보일 때만 1분마다 수를 묻고, 목록은 열 때 읽는다. 자동 조회는 유휴 시간을 늘리지 않는다(ADR-0505). 수 조회가 실패하면 직전 수를 두고, 한 번도 읽지 못했으면 버튼만 보인다.
+- **지우기**: 90일 [가정]이 지나면 정비 일 `partner-inbox-purge`가 묶음으로 지운다. 읽음도 함께 지워진다.
+- **시험**: PI-01~PI-18([계획](../review/plans/FEAT-partner-inbox-2026-12-22.md) §2)이다. core-svc `test/partner-inbox-contract.ts`를 메모리와 실제 PostgreSQL이 함께 돌고, 화면은 `apps/partner/src/widgets/partner-shell/inbox.test.mjs`가 본다.
+- **남는 것**: 정산서 통지·지급 완료·이의 결과·KYC 필요, 회차 취소 판정, 긴급 공지와 그 팝업. 같은 표에 종류를 더한다(ADR-0509 결정 4).
 
 ## 5. 대기실 오픈 안내 대량 발송(추천 적용 2026-10-30)
 
@@ -916,7 +940,7 @@ T는 오픈 시각(`open_at`), L은 로비 개방 리드(기본 10분, 회차 �
 | 다시 보내기 | `POST /v1/partner/webhook-deliveries/{deliveryId}/redeliveries` | 파트너 관리자. DEAD·SUCCEEDED 행을 PENDING으로 되돌려 같은 `webhook-id`로 다시 보낸다. 엔드포인트마다 분당 10건 [가정] |
 
 - 다른 파트너의 엔드포인트·발송 행은 404다(있는지 알리지 않는다). 엔지니어의 다시 보내기는 RB-11이다.
-- **GAT-270 재확인(2026-11-22, BAT-455)**: 이벤트 8종 구독 거르기(`WEBHOOK_EVENT_TYPES`·`listActiveEndpoints`), Standard Webhooks 서명·옛 비밀 24시간 겹침, 1분·5분·30분·2시간·6시간·12시간 재시도·DEAD·FAILING 비활성화, DNS 재검사·리디렉션 거부를 기존 시험(`notify-webhook.http.test.ts`, `webhook-dispatcher.test.ts`)으로 다시 확인했다. 남은 것은 Secrets Manager/KMS 비밀 저장, 파트너 콘솔 알림함·이메일, 분당 다시 보내기 상한, Kafka Outbox 소비자, 발송 파드의 나가는 443 제한(V-T34)이다. 이 묶음은 코드·시험 수용 기준을 닫고 위 운영 몫을 '운영 전'으로 둔다.
+- **GAT-270 재확인(2026-11-22, BAT-455)**: 이벤트 8종 구독 거르기(`WEBHOOK_EVENT_TYPES`·`listActiveEndpoints`), Standard Webhooks 서명·옛 비밀 24시간 겹침, 1분·5분·30분·2시간·6시간·12시간 재시도·DEAD·FAILING 비활성화, DNS 재검사·리디렉션 거부를 기존 시험(`notify-webhook.http.test.ts`, `webhook-dispatcher.test.ts`)으로 다시 확인했다. 남은 것은 Secrets Manager/KMS 비밀 저장, 파트너 이메일(콘솔 알림함은 2026-12-22에 이었다, §4.17), 분당 다시 보내기 상한, Kafka Outbox 소비자, 발송 파드의 나가는 443 제한(V-T34)이다. 이 묶음은 코드·시험 수용 기준을 닫고 위 운영 몫을 '운영 전'으로 둔다.
 - **구현 상태(2026-11-15, R-588)**: core-svc notify 모듈이 위 관리 API 가운데 등록·조회·고치기·비밀 재발급·발송 이력·다시 보내기를 구현했다. `webhook_endpoint`·`webhook_delivery` 표(0015), 테넌트 RLS, If-Match·권한·주소 검사·1분 재발급 제한·DEAD/SUCCEEDED만 다시 보내기를 단위·HTTP 시험으로 본다. **발송기**: `webhook_delivery`의 thin 본문(`payload`)을 읽어 Standard Webhooks 서명(현재·옛 비밀 공백 연결)으로 보내고, 2xx만 성공, 3xx·시간 초과는 실패로 본다. 재시도는 1분·5분·30분·2시간·6시간·12시간 [가정]이고 다 실패하면 DEAD다. 5일 [가정] 동안 성공 없이 DEAD 50건 [가정]이면 DISABLED(FAILING)로 바꾼다. 연결마다 DNS를 다시 해석해 공인 IP만 연결하고 리디렉션을 따르지 않는다. 시험은 가짜 수신기로 서명·재시도·DLQ·비활성화를 본다. **남은 것**: Secrets Manager/KMS 비밀 저장, 파트너 콘솔 알림함·이메일, 분당 다시 보내기 상한, Kafka `outbox` 소비자(지금은 `POST /internal/v1/notify/webhook-events` 내부 입구), 발송 파드의 나가는 443 제한(V-T34).
 
 ## 10. 실패와 재시도
@@ -965,6 +989,7 @@ docs/architecture.md §8.4의 운영 확인 계측 표다. SLI는 실제로 재�
 | 이메일 평판이 나빠지지 않는다 | Amazon SES configuration set 이벤트(SNS)의 반송·스팸 신고 수 | 없다 | 알림 채널 | 하루 스팸 신고율 0.1% [가정] 초과 SEV3(`kind` hygiene). Google 안내의 '0.1% 아래 유지, 0.3% 피하기'를 따른다 | N-T13 |
 | 파트너 웹훅이 간다 | `webhook_delivery` 상태별 수, `webhook_endpoint_failing`(계속 실패하는 엔드포인트 수) | 없다 | 발송 원장 | DEAD 1건이면 SEV3(ADR-0078), 서명 비밀을 읽지 못하면 SEV3 | V-T24·V-T34 |
 | 파트너 알림 메일이 간다(2026-12-14, F-06-3-notice, §4.16) | 게이지 `notify_partner_oldest_open_seconds`(처리 중인 가장 오래된 `partner_notification` 행의 나이, 없으면 0)·`notify_partner_undelivered`(최근 24시간 [가정]에 `DEAD`·`EXPIRED`로 끝난 행 수) | 끝내 보내지 못한 알림 0건 | 발송 원장 | 나이 3,600초 [가정] 초과가 5분이면 SEV3 `notify_partner_stuck`, 1건 이상이 1분이면 SEV3 `notify_partner_undelivered`, 런북 RB-19 | 파일 대역 무대에서 입구에 한 건을 넣고 `SENT`와 메일 한 줄을 본다 |
+| 파트너 콘솔 알림이 쌓인다(2026-12-22, §4.17) | `partner_inbox_created_total{kind}`(커밋된 새 줄만. 겹쳐서 넣지 않은 것은 세지 않는다), 정비 로그 `partner-inbox-purge`의 지운 줄 수(`deleted`) | 없다 | 없다(파트너 알림 메일과 함께 다음에 더한다) | 경보 없음. 판매 승인·반려가 있는 날 0이면 이상으로 보고 살핀다 | 승인 뒤 콘솔의 알림함을 연다 |
 | SES 결과 구독이 확인됐다(ADR-0420) | 운영 로그 `notify-sns-subscription-pending`(`topicArn`·`token`), `notify_provider_webhook_rejected_total{provider="ses", reason="SUBSCRIPTION_CONFIRMATION"}` | 없다 | 알림 채널 | 경보 없음. 켜기 런북의 확인 단계에서 본다 | SNS 구독 상태가 '확인됨'이고 시험 발송의 `Delivery` 사건이 원장에 붙는다 |
 | 운영 밖 실발송이 허용 목록 안에서만 나간다(ADR-0420) | 시작 거부 오류(`PEAKET_NOTIFY_TEST_ALLOWLIST`), 목록 밖 수신자의 `DEAD`(`test-recipient-not-allowed`) | 없다 | 발송 원장 | 경보 없음(데모·로컬 전용) | 데모를 켠 뒤 목록 밖 주소로 낸 시험 작업 하나가 대행사를 부르지 않고 `DEAD`다 |
 
@@ -986,6 +1011,7 @@ docs/architecture.md §8.4의 운영 확인 계측 표다. SLI는 실제로 재�
 | 대량 발송·조각 | 회차, 단계, 판, 창, 신청 ID 범위, 합계(사람 식별값 없음) | 끝난 뒤 30일 [가정] 정비 묶음으로 지운다(추천 적용 2026-10-30) | docs/data.md §6 |
 | 파트너 웹훅 원장 | thin 본문, 상태, 응답 코드 | 끝난 뒤 30일 [가정] | ADR-0109 |
 | 파트너 알림 원장(`partner_notification`) | 중복 열쇠, 종류, 판매자 ID, 미룬 지급일, 상태, 오류 이름, 대행 메시지 ID. 주소·상호·금액·본문은 없다 | 끝난 뒤 90일 [가정] | ADR-0468 |
+| 파트너 콘솔 알림함(`partner_inbox`·`partner_inbox_read`) | 판매자 ID, 논리 열쇠, 종류, 값(공연 이름·반려 사유·날짜), 대상 ID, 읽은 계정 ID와 시각. 이메일·전화·계좌·금액·웹훅 주소는 없다 | 만든 뒤 90일 [가정] | ADR-0509 |
 
 - **알림 문구 변수 규칙**(추천 적용 2026-10-30): `notification_job.vars`에는 그 알림 종류의 허용 목록 스키마에 있는 값만 넣는다. 넣을 수 있는 것은 대상 ID와 화면에 보일 공개 값(공연명, 회차 일시, 좌석 등급, 금액, 예매번호 끝 4자리, 기한)이다. 판매자 정보 7항목은 변수에 넣지 않고 이메일을 보낼 때 catalog에서 읽는다(§4.9.2). 이름·이메일·전화번호·주소·계좌번호·연계정보·pid·예매번호 전체·좌석 번호·문의 본문은 넣지 않는다. 작업을 만들 때 스키마 검사(Zod)가 모르는 키를 거부하고, 값 안의 이메일·전화번호 꼴(docs/features/search.md §11과 같은 패턴)을 찾으면 그 작업을 만들지 않고 오류로 센다. 받는 주소·전화번호는 보낼 때 identity에서 읽는다. 변수는 1KB [가정]까지다. 대량 발송은 변수를 조각에 두지 않고 보낼 때 카탈로그에서 읽는다.
 - **웹 푸시와 국외 이전**: 구독 주소·암호화한 본문·TTL·긴급도·Topic 머리·보낸 시각과 길이가 이용자 브라우저 회사의 푸시 서비스(주로 미국)로 간다(data-classification 국외 이전 목록 국-09). 국외 이전인지는 법률 확인 필요이고, 그 전까지 처리방침에 보수적으로 공개한다(ADR-0139 결정 6). Topic은 HMAC 값, 본문은 RFC 8291 암호화, VAPID `sub`는 팀 메일이다.
@@ -1110,6 +1136,7 @@ docs/verification.md의 V-T36(알림 규칙)을 여기 N-T1~N-T5로 옮겼다. �
 | 다시 보내기 배송당 3회·주문 하루 3회·cs_lead 분당 10회, CS 기한 1영업일 | §4.10.1 | 운영 데이터 |
 | 발신번호 예 `1544-0000`, 템플릿 심사 카카오 2영업일·Solapi 1~3영업일(2026-11-26 확인), 옛 템플릿 24시간 유지, 알림톡 1차 한국어 | §4.10.2 | Solapi·카카오 계약 |
 | 예산 50·80·100%, Solapi 잔액 3일치, 쿼터 80%, 반송 5%, 스팸 0.1%, 부하 초당 약 28건·15분 | §4.10.3·§4.10.4 | 운영 데이터·부하 시험 |
+| 파트너 콘솔 알림 90일 보존, 1분마다 수 묻기 | §4.17 | 운영 데이터 |
 | 알림함 1년 보존, 목록 20·최대 50, 안 읽은 수는 화면이 보일 때만 | §4.11 | 운영 데이터 |
 | 템플릿 내부 검토 1영업일, 제공자 심사 경보 3영업일, 상태 확인 10분·정합 15분, 옛 판 24시간, 런타임 매핑 캐시 60초, 본문 1,000자, `BOOKING_CONFIRMED`의 정보성 `categoryCode` `003001` [가정] | §4.12 | Solapi·카카오 계약·운영 데이터 |
 | 푸시 서비스 속도 조절(반으로, 1분마다 10%), 5xx 재시도 1·4·15초 | §4.4·§10 | N-T7 |

@@ -1,5 +1,7 @@
 // F-06-3-notice 파트너 알림 원장의 메모리 구현(단위 시험·개발). Drizzle 구현과 같은 계약을 지킨다.
+import type { PartnerInboxEntry } from '../domain/partner-inbox.js';
 import type { PartnerNotice, PartnerNoticeBacklog, PartnerNoticeInput, PartnerNoticeResult, PartnerNoticeStore } from '../domain/partner-notice.js';
+import { MemoryPartnerInboxStore } from './memory-partner-inbox-store.js';
 
 const OPEN: ReadonlySet<PartnerNotice['status']> = new Set(['PENDING', 'RETRYING']);
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -9,8 +11,10 @@ export class MemoryPartnerNoticeStore implements PartnerNoticeStore {
   readonly rows = new Map<string, PartnerNotice>();
   /** 판매자 표의 이메일. 시험이 넣고 고친다. 없는 키는 없는 판매자다 */
   readonly emails = new Map<string, string | null>();
+  /** 알림을 넣는 알림함. 모듈 조립이 모든 원천이 함께 쓰는 것으로 바꾼다 */
+  inbox = new MemoryPartnerInboxStore();
 
-  async insert(input: PartnerNoticeInput, now: Date): Promise<boolean> {
+  async insert(input: PartnerNoticeInput, now: Date, inbox?: PartnerInboxEntry): Promise<boolean> {
     if (this.rows.has(input.dedupKey)) return false;
     this.rows.set(input.dedupKey, {
       ...input,
@@ -24,6 +28,7 @@ export class MemoryPartnerNoticeStore implements PartnerNoticeStore {
       createdAt: now,
       finishedAt: null,
     });
+    if (inbox) this.inbox.insert(inbox);
     return true;
   }
 

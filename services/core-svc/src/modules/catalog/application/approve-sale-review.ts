@@ -6,6 +6,7 @@
 // 판매자 확인은 같은 값이면 멱등이라, 그 뒤 승인 쓰기가 실패해 다시 승인해도 안전하다.
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, PLATFORM_LOGGER, type PlatformLogger, ProblemError } from '@peaket/platform';
+import { saleReviewApprovedEntry } from '../../notify/index.js';
 import { PG_DEFAULTS, type PgDefaults, type SaleApprovalInput, type ShowScale } from '../domain/sale-approval.js';
 import { eligibleListKeys } from '../domain/event-sale-config.js';
 import { CDN_INVALIDATION, type CdnInvalidation } from '../domain/media-ports.js';
@@ -92,7 +93,11 @@ export class ApproveSaleReview {
             if (!available.has(key)) throw new ProblemError({ type: 'sale-review-list-missing', status: 422, title: '판매 정책이 쓰는 명단이 없습니다' });
           }
         }
-        return tx.approve(withRate);
+        const approved = await tx.approve(withRate);
+        await tx.notifyPartner(
+          saleReviewApprovedEntry({ promoterId: tenantId, productionId: q.productionId, productionTitle: st.production.title ?? '', reapproval: st.production.saleApprovedAt !== null, decidedAt: input.now }),
+        );
+        return approved;
       }),
     );
     if (out === 'not-found') throw notFound();

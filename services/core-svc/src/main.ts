@@ -82,6 +82,7 @@ import {
   DrizzleNotifyUsageLedger,
   DrizzlePartnerNoticeStore,
   DrizzleWebhookStore,
+  PromPartnerInboxSignals,
   FAN_NOTIFY_OPTOUT_KEY,
   FanNotificationWorker,
   HttpBookingNoticeReader,
@@ -325,6 +326,8 @@ const notifyProviderAccount = providerAccountConfigFromEnv(process.env, systemCl
 // 예산 가드는 알림 원장(core_notify)을 30초마다 다시 읽고, 발송 성공 때 10초에 한 번까지 앞당긴다.
 // 워커는 같은 PromNotifySignals의 budgetExhausted()로 판단하므로 조립에서 가드 하나를 붙인다(호출 모양은 그대로)
 const notifyBudgetHolder: { guard?: NotifyBudgetGuard } = {};
+// 파트너 콘솔 알림함(ADR-0509). 앱 모듈과 아래에서 따로 만드는 웹훅 발송기가 같은 지표를 쓴다
+const partnerInboxSignals = new PromPartnerInboxSignals();
 const notifySignals = new PromNotifySignals({
   krwPerUsd: notifyKrwPerUsd,
   budget: { budgetExhausted: () => notifyBudgetHolder.guard?.budgetExhausted() ?? false },
@@ -393,6 +396,7 @@ const service = await createService({
     database,
     notifyDatabase,
     partnerDatabase,
+    partnerInboxSignals,
     opsDatabase,
     searchDatabase,
     ...(partnerTodo.sources ? { partnerTodoSources: partnerTodo.sources } : {}),
@@ -464,6 +468,7 @@ saleConfigMetrics.register(service.metrics.registry);
 service.app.get(HomeFeedMetrics).register(service.metrics.registry);
 // notify_suppressed_total은 PromNotifySignals가 한 번만 등록한다(중복 등록은 prom-client가 던진다)
 notifySignals.register(service.metrics.registry);
+partnerInboxSignals.register(service.metrics.registry);
 // F-06-3-notice 파트너 알림 게이지 둘(워커 스위치와 상관없이 등록한다)
 new PromPartnerNoticeSignals(new DrizzlePartnerNoticeStore(notifyDatabase), { onError: (err) => service.logger.warn({ err }, '파트너 알림 지표를 읽지 못했다') }).register(service.metrics.registry);
 supportInquirySignals.register(service.metrics.registry);
@@ -597,7 +602,7 @@ zeroQueries.start();
 const webhookWorker =
   process.env.PEAKET_WEBHOOK_WORKER === 'off'
     ? undefined
-    : new WebhookWorker(new WebhookDispatcher({ store: new DrizzleWebhookStore(notifyDatabase), transport: new HttpsWebhookTransport(), clock: systemClock }), systemClock);
+    : new WebhookWorker(new WebhookDispatcher({ store: new DrizzleWebhookStore(notifyDatabase, partnerInboxSignals), transport: new HttpsWebhookTransport(), clock: systemClock }), systemClock);
 webhookWorker?.start();
 
 // BAT-455 팬 알림 발송기(GAT-250). PEAKET_NOTIFY_WORKER=off면 켜지 않는다. 원장 저장소는 core_notify 연결이다

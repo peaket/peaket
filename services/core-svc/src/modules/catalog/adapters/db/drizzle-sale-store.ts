@@ -9,6 +9,7 @@ import { randomUUID } from 'node:crypto';
 import type { Database, DbTransaction } from '@peaket/platform';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import { and, asc, count, eq, getTableColumns, gt, gte, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { insertPartnerInbox, type PartnerInboxKind, type PartnerInboxSignals } from '../../../notify/index.js';
 import { accessibleSeatingOf, type EventStatus, type SaleReview } from '../../domain/production.js';
 import type { PendingEvent } from '../../domain/registration.js';
 import { destroyTime, listEventIds, MEMBER_CHUNK } from '../../domain/sale-eligibility.js';
@@ -162,12 +163,16 @@ async function readState(tx: Tx, p: ProductionRow, tenantId: string): Promise<Sa
   };
 }
 
+/** 파트너 알림함에 새로 생긴 알림을 세는 곳(ADR-0509). 판매 승인 경로(core_ops)만 쓴다 */
+export const SALE_INBOX_SIGNALS = Symbol.for('peaket.catalog.sale-inbox-signals');
+
 @Injectable()
 export class DrizzleSaleStore implements SaleStore {
   /** search: 판매 승인 트랜잭션에서 검색 읽기 모델을 같이 고친다(ADR-0271 결정 2). 없으면(파트너 경로) 부르지 않는다 */
   constructor(
     @Inject(PARTNER_DATABASE) private readonly db: Database,
     @Optional() @Inject(SEARCH_READ_MODEL_SYNC) private readonly search?: SearchReadModelSync,
+    @Optional() @Inject(SALE_INBOX_SIGNALS) private readonly inboxSignals?: PartnerInboxSignals,
   ) {}
 
   async promoterOf(productionId: string): Promise<string | undefined> {
@@ -213,11 +218,15 @@ export class DrizzleSaleStore implements SaleStore {
 
   async withLockedProduction<T>(productionId: string, tenantId: string, fn: (tx: SaleTx) => Promise<T>): Promise<T | 'not-found'> {
     if (!UUID.test(productionId)) return 'not-found';
-    return this.db.transaction(async (tx) => {
+    const noticed: PartnerInboxKind[] = [];
+    const out = await this.db.transaction(async (tx) => {
       const [p] = await tx.select().from(production).where(and(eq(production.id, productionId), eq(production.promoterId, tenantId))).for('no key update');
       if (!p) return 'not-found' as const;
-      return fn(this.#tx(tx, p, tenantId));
+      return fn(this.#tx(tx, p, tenantId, noticed));
     }, { tenantId });
+    // 커밋된 뒤에만 센다. 되돌려진 알림은 세지 않는다
+    for (const kind of noticed) this.inboxSignals?.created(kind);
+    return out;
   }
 
   async withScaleChangeLock<T>(tenantId: string, fn: () => Promise<T>): Promise<T> {
@@ -480,7 +489,8 @@ export class DrizzleSaleStore implements SaleStore {
     };
   }
 
-  #tx(tx: DbTransaction, p: ProductionRow, tenantId: string): SaleTx {
+  /** noticed: 이 트랜잭션에서 새로 넣은 파트너 알림의 종류를 모은다 */
+  #tx(tx: DbTransaction, p: ProductionRow, tenantId: string, noticed: PartnerInboxKind[]): SaleTx {
     const mineProduction = and(eq(production.id, p.id), eq(production.promoterId, tenantId));
     const mineList = (id: string) => and(eq(saleEligibilityList.id, id), eq(saleEligibilityList.promoterId, tenantId));
     const revision = async () => revisionOf((await tx.select({ pendingRevision: production.pendingRevision }).from(production).where(mineProduction))[0] ?? { pendingRevision: null });
@@ -632,6 +642,9 @@ export class DrizzleSaleStore implements SaleStore {
       },
       reject: async (reason, _now) => {
         await tx.update(production).set({ saleReview: 'REJECTED', rejectionReason: reason }).where(mineProduction);
+      },
+      notifyPartner: async (entry) => {
+        if (await insertPartnerInbox(tx, entry)) noticed.push(entry.kind);
       },
       requestReview: async (body, now, accessible) => {
         // 판매자 정보는 promoter의 마지막 값으로 덮는다. verified_at(운영자 확인 시각)은 바꾸지 않는다(settlement §3)

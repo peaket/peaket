@@ -46,6 +46,15 @@
 
 **계획(2026-12-22, FEAT-partner-inbox-2026-12-22, [ADR-0509](../../adr/0509-partner-console-inbox.md))**: 파트너 콘솔 알림함을 더한다. 남의 데이터(8.2.2)는 세션의 판매자와 `partner_inbox`·`partner_inbox_read`의 RLS로 막고, 파트너 역할은 알림을 넣거나 고치지 못한다(8.3.1). 운영자가 쓴 반려 사유는 글자로만 그린다(1.2.1). 이메일·계좌·금액·웹훅 주소는 싣지 않고(14.2.6) 90일 [가정] 뒤 지운다(14.2.7). 항목별 시험은 [계획](../../review/plans/FEAT-partner-inbox-2026-12-22.md) §2의 PI-07~PI-11·PI-14·PI-18이다.
 
+**구현 상태(2026-12-22, FEAT-partner-inbox-2026-12-22)**: 위 계획을 넣었다. 자리는 다음과 같다.
+
+- 8.2.2·8.4.1: 앱 조건은 `drizzle-partner-inbox-store.ts`, 행 보안과 역할별 권한은 core-svc 마이그레이션 0087이다. 남의 것·없는 것·꼴이 틀린 ID를 같은 404로 만드는 곳은 `application/partner-inbox.ts`다.
+- 8.3.1: 역할과 판매자는 `inbound/partner-notification.controller.ts`가 세션에서만 받는다.
+- 1.2.1: 사유와 공연 이름은 `apps/partner/src/entities/notification/notice-view.ts`가 문자열로만 넘기고 ds `PartnerShell/Inbox.tsx`가 텍스트 노드로 그린다.
+- 14.2.6: 싣는 값은 `domain/partner-inbox.ts`의 종류별 함수가 정한다. 14.3.2: 네 응답 모두 `private, no-store`다.
+- 14.2.7: 정비 일 `partner-inbox-purge`다.
+- 2.3.3·2.3.4: 알림은 일이 바뀌는 트랜잭션에서 넣고 유일 제약으로 한 줄만 남긴다.
+
 ## 요약
 
 | 통제 구분 | 항목 수 |

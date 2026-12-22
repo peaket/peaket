@@ -1,10 +1,14 @@
 // notify 메모리 저장소(단위 시험·개발).
+import type { PartnerInboxEntry } from '../domain/partner-inbox.js';
 import type { WebhookStore } from '../domain/ports.js';
 import type { DeliveryStatus, WebhookDeliveryRecord, WebhookEndpointRecord } from '../domain/webhook.js';
+import { MemoryPartnerInboxStore } from './memory-partner-inbox-store.js';
 
 export class MemoryWebhookStore implements WebhookStore {
   readonly endpoints = new Map<string, WebhookEndpointRecord>();
   readonly deliveries = new Map<string, WebhookDeliveryRecord>();
+  /** 알림을 넣는 알림함. 모듈 조립이 모든 원천이 함께 쓰는 것으로 바꾼다 */
+  inbox = new MemoryPartnerInboxStore();
 
   async listEndpoints(promoterId: string) {
     return [...this.endpoints.values()].filter((e) => e.promoterId === promoterId).sort((a, b) => b.secretIssuedAt.getTime() - a.secretIssuedAt.getTime());
@@ -61,8 +65,9 @@ export class MemoryWebhookStore implements WebhookStore {
       .sort((a, b) => a.nextAttemptAt!.getTime() - b.nextAttemptAt!.getTime())
       .slice(0, limit);
   }
-  async saveDelivery(record: WebhookDeliveryRecord) {
+  async saveDelivery(record: WebhookDeliveryRecord, notice?: PartnerInboxEntry) {
     this.deliveries.set(record.deliveryId, { ...record });
+    if (notice) this.inbox.insert(notice);
   }
   async countDeadSince(endpointId: string, since: Date) {
     return [...this.deliveries.values()].filter((d) => d.endpointId === endpointId && d.status === 'DEAD' && (d.finishedAt?.getTime() ?? d.createdAt.getTime()) >= since.getTime()).length;
@@ -71,9 +76,10 @@ export class MemoryWebhookStore implements WebhookStore {
     const rows = [...this.deliveries.values()].filter((d) => d.endpointId === endpointId && d.status === 'SUCCEEDED' && d.finishedAt !== null);
     return rows.length === 0 ? null : new Date(Math.max(...rows.map((d) => d.finishedAt!.getTime())));
   }
-  async disableEndpoint(endpointId: string, _now: Date) {
+  async disableEndpoint(endpointId: string, _now: Date, notice?: PartnerInboxEntry) {
     const e = this.endpoints.get(endpointId);
-    if (!e) return;
+    if (e?.status !== 'ACTIVE') return;
     this.endpoints.set(endpointId, { ...e, status: 'DISABLED', disabledReason: 'FAILING', version: e.version + 1 });
+    if (notice) this.inbox.insert(notice);
   }
 }

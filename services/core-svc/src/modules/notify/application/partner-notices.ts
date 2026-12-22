@@ -1,6 +1,7 @@
 // F-06-3-notice 내부 입구의 파트너 알림 접수. ops-svc가 넘긴 지급 연기를 한 행으로 적는다.
 // 받는 주소는 여기서 읽지 않는다. 보내는 순간에 워커가 promoter.email에서 읽는다(ADR-0468).
 import type { Clock } from '@peaket/platform';
+import { payoutPostponedEntry } from '../domain/partner-inbox.js';
 import {
   partnerNoticeExpiresAt,
   type PartnerNoticeKind,
@@ -31,6 +32,7 @@ export class PartnerNotices {
     if (i.type !== 'PAYOUT_POSTPONED') throw new PartnerNoticeProblem('INVALID');
     const seller = await this.store.promoterEmail(i.promoterId);
     if (!seller) throw new PartnerNoticeProblem('INVALID');
+    const now = new Date(this.clock.now());
     const created = await this.store.insert(
       {
         dedupKey: i.noticeId,
@@ -39,7 +41,8 @@ export class PartnerNotices {
         vars: { payoutDate: i.payoutDate },
         expiresAt: partnerNoticeExpiresAt(i.payoutDate),
       },
-      new Date(this.clock.now()),
+      now,
+      payoutPostponedEntry({ promoterId: i.promoterId, noticeId: i.noticeId, payoutDate: i.payoutDate, receivedAt: now }),
     );
     return created ? { created: 1, duplicate: 0 } : { created: 0, duplicate: 1 };
   }

@@ -561,6 +561,20 @@
       "when": 1796000000032,
       "tag": "0086_notification_subscription_channels",
       "breakpoints": true
+    },
+    {
+      "idx": 87,
+      "version": "7",
+      "when": 1796000000033,
+      "tag": "0087_partner_inbox",
+      "breakpoints": true
+    },
+    {
+      "idx": 88,
+      "version": "7",
+      "when": 1796000000034,
+      "tag": "0088_partner_inbox_idx",
+      "breakpoints": true
     }
   ]
 }

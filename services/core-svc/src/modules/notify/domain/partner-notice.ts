@@ -1,6 +1,8 @@
 // F-06-3-notice 파트너 알림(지급 연기)의 순수 규칙과 저장 포트.
 // 정본: docs/features/notify.md §4.16·§14 N-T38, docs/data.md partner_notification,
 // docs/design/d5-screen-blueprint.md §6.10 '지급 연기 알림', ADR-0468.
+import type { PartnerInboxEntry } from './partner-inbox.js';
+
 export type PartnerNoticeKind = 'PAYOUT_POSTPONED';
 export type PartnerNoticeStatus = 'PENDING' | 'RETRYING' | 'SENT' | 'DEAD' | 'EXPIRED';
 
@@ -42,8 +44,8 @@ export interface PartnerNoticeBacklog {
 }
 
 export interface PartnerNoticeStore {
-  /** 처음 한 번만 행을 만든다. 같은 열쇠는 값도 상태도 바꾸지 않고 false를 준다 */
-  insert(input: PartnerNoticeInput, now: Date): Promise<boolean>;
+  /** 처음 한 번만 행을 만든다. 같은 열쇠는 값도 상태도 바꾸지 않고 false를 준다. inbox가 있으면 행을 만들 때 같은 트랜잭션에서 알림함에도 넣는다(ADR-0509 결정 2) */
+  insert(input: PartnerNoticeInput, now: Date, inbox?: PartnerInboxEntry): Promise<boolean>;
   find(dedupKey: string): Promise<PartnerNotice | undefined>;
   /** 판매자 표의 이메일을 보내는 순간에만 읽는다. 없는 판매자는 undefined, 비어 있으면 null이다 */
   promoterEmail(promoterId: string): Promise<{ email: string | null } | undefined>;

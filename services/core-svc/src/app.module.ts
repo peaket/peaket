@@ -7,8 +7,8 @@ import { type Database, databaseModule } from '@peaket/platform';
 import { CatalogModule, type EventPgAssignmentStore, type HomeMemoryWiring, JwksScaleChangeReauth, type MediaWiring, type ScaleChangeReauth, type MemoryCatalogRepository, type OpsApprovalClient, type PartnerTodoSources, type PayoutRegistrationPort, type PgAssignmentPublisher, type PgDefaults, type SaleConfigMetrics, type SaleConfigStore, type SaleOpen, type SaleReopenPort, type SaleSuspensionPendingLookup, type SellerChangeAuditSink } from './modules/catalog/index.js';
 import { ReviewModule, type DatabaseReviewWiring, type MemoryReviewWiring } from './modules/review/index.js';
 import { JwksMerchExportReauth, ShopModule, unavailableHeldTickets, unavailableMerchPayments, unavailableMerchStock, type DatabaseShopWiring, type MemoryShopWiring } from './modules/shop/index.js';
-import { NotifyModule } from './modules/notify/index.js';
-import type { NotificationTransport } from './modules/notify/index.js';
+import { MemoryPartnerInboxStore, NotifyModule } from './modules/notify/index.js';
+import type { NotificationTransport, PartnerInboxSignals } from './modules/notify/index.js';
 import type { WebhookStore } from './modules/notify/domain/ports.js';
 import { ExportModule, type MemoryExportWiring } from './modules/export/index.js';
 import { SupportModule, type SupportWiring } from './modules/support/index.js';
@@ -24,6 +24,8 @@ export class AppModule {
           notifyDatabase: Database;
           partnerDatabase: Database;
           opsDatabase?: Database;
+          /** 파트너 알림함에 새로 생긴 알림 수(ADR-0509). main.ts가 등록부에 단 것을 넘긴다. 없으면 세지 않는다 */
+          partnerInboxSignals?: PartnerInboxSignals;
           /** 검색 전용 연결 묶음(ADR-0271 결정 5, 운영은 읽기 전용 복제본). 없으면 database */
           searchDatabase?: Database;
           media: MediaWiring;
@@ -105,7 +107,7 @@ export class AppModule {
         module: AppModule,
         imports: [
           databaseModule(o.database),
-          CatalogModule.register({ storage: 'database', partnerDatabase: o.partnerDatabase, ...(o.opsDatabase ? { opsDatabase: o.opsDatabase } : {}), ...(o.searchDatabase ? { searchDatabase: o.searchDatabase } : {}), media: o.media, ...(o.opsApprovals ? { opsApprovals: o.opsApprovals } : {}), ...(o.saleConfigStore ? { saleConfigStore: o.saleConfigStore } : {}), ...(o.saleOpen ? { saleOpen: o.saleOpen } : {}), ...(o.saleConfigMetrics ? { saleConfigMetrics: o.saleConfigMetrics } : {}), ...(o.payoutRegistration ? { payoutRegistration: o.payoutRegistration } : {}), ...(o.pgDefaults ? { pgDefaults: o.pgDefaults } : {}), ...(o.pgAssignmentPublisher ? { pgAssignmentPublisher: o.pgAssignmentPublisher } : {}), ...(o.saleSuspensions ? { saleSuspensions: o.saleSuspensions } : {}), ...(o.saleReopen ? { saleReopen: o.saleReopen } : {}), ...(o.sellerChangeAuditSink ? { sellerChangeAuditSink: o.sellerChangeAuditSink } : {}), ...(o.partnerTodoSources ? { partnerTodoSources: o.partnerTodoSources } : {}), ...(o.exportJwks && o.reauthJti ? { scaleChangeReauth: new JwksScaleChangeReauth({ jwksUrl: o.exportJwks.url, issuer: o.exportJwks.issuer, jti: o.reauthJti }) } : {}) }),
+          CatalogModule.register({ storage: 'database', partnerDatabase: o.partnerDatabase, ...(o.partnerInboxSignals ? { partnerInboxSignals: o.partnerInboxSignals } : {}), ...(o.opsDatabase ? { opsDatabase: o.opsDatabase } : {}), ...(o.searchDatabase ? { searchDatabase: o.searchDatabase } : {}), media: o.media, ...(o.opsApprovals ? { opsApprovals: o.opsApprovals } : {}), ...(o.saleConfigStore ? { saleConfigStore: o.saleConfigStore } : {}), ...(o.saleOpen ? { saleOpen: o.saleOpen } : {}), ...(o.saleConfigMetrics ? { saleConfigMetrics: o.saleConfigMetrics } : {}), ...(o.payoutRegistration ? { payoutRegistration: o.payoutRegistration } : {}), ...(o.pgDefaults ? { pgDefaults: o.pgDefaults } : {}), ...(o.pgAssignmentPublisher ? { pgAssignmentPublisher: o.pgAssignmentPublisher } : {}), ...(o.saleSuspensions ? { saleSuspensions: o.saleSuspensions } : {}), ...(o.saleReopen ? { saleReopen: o.saleReopen } : {}), ...(o.sellerChangeAuditSink ? { sellerChangeAuditSink: o.sellerChangeAuditSink } : {}), ...(o.partnerTodoSources ? { partnerTodoSources: o.partnerTodoSources } : {}), ...(o.exportJwks && o.reauthJti ? { scaleChangeReauth: new JwksScaleChangeReauth({ jwksUrl: o.exportJwks.url, issuer: o.exportJwks.issuer, jti: o.reauthJti }) } : {}) }),
           ReviewModule.register({ storage: 'database', database: o.database, ...(o.review ? o.review : {}), ...(o.media ? { images: { origin: o.media.imageOrigin, objects: o.media.store, processing: o.media.processing } } : {}) }),
           ShopModule.register({
             storage: 'database',
@@ -121,7 +123,7 @@ export class AppModule {
             payments: o.shop?.payments ?? unavailableMerchPayments,
             held: o.shop?.held ?? unavailableHeldTickets,
           }),
-          NotifyModule.register({ storage: 'database', database: o.database, notifyDatabase: o.notifyDatabase, partnerDatabase: o.partnerDatabase, ...(o.notify?.notificationTransport ? { notificationTransport: o.notify.notificationTransport } : {}), ...(o.notify?.env ? { env: o.notify.env } : {}), ...(o.notify?.fanNotify ? { fanNotify: o.notify.fanNotify } : {}) }),
+          NotifyModule.register({ storage: 'database', database: o.database, notifyDatabase: o.notifyDatabase, partnerDatabase: o.partnerDatabase, ...(o.partnerInboxSignals ? { partnerInboxSignals: o.partnerInboxSignals } : {}), ...(o.notify?.notificationTransport ? { notificationTransport: o.notify.notificationTransport } : {}), ...(o.notify?.env ? { env: o.notify.env } : {}), ...(o.notify?.fanNotify ? { fanNotify: o.notify.fanNotify } : {}) }),
           ExportModule.register({
             storage: 'database',
             database: o.database,
@@ -134,13 +136,15 @@ export class AppModule {
           SupportModule.register({ storage: 'database', database: o.database, ...(o.support ?? {}) }),
         ],
       };
+    // 판매 승인·판매자 정보(catalog)와 웹훅·지급 연기(notify)가 한 알림함에 모인다
+    const partnerInbox = new MemoryPartnerInboxStore();
     return {
       module: AppModule,
       imports: [
-        CatalogModule.register({ storage: 'memory', ...(o.catalog ? { repository: o.catalog } : {}), ...(o.media ? { media: o.media } : {}), ...(o.saleConfigs ? { saleConfigs: o.saleConfigs } : {}), ...(o.opsApprovals ? { opsApprovals: o.opsApprovals } : {}), ...(o.saleOpen ? { saleOpen: o.saleOpen } : {}), ...(o.saleConfigMetrics ? { saleConfigMetrics: o.saleConfigMetrics } : {}), ...(o.payoutRegistration ? { payoutRegistration: o.payoutRegistration } : {}), ...(o.pgDefaults ? { pgDefaults: o.pgDefaults } : {}), ...(o.pgAssignmentPublisher ? { pgAssignmentPublisher: o.pgAssignmentPublisher } : {}), ...(o.saleSuspensions ? { saleSuspensions: o.saleSuspensions } : {}), ...(o.eventPgAssignments ? { eventPgAssignments: o.eventPgAssignments } : {}), ...(o.saleReopen ? { saleReopen: o.saleReopen } : {}), ...(o.home ? { home: o.home } : {}), ...(o.sellerChangeAuditSink ? { sellerChangeAuditSink: o.sellerChangeAuditSink } : {}), ...(o.scaleChangeReauth ? { scaleChangeReauth: o.scaleChangeReauth } : {}), ...(o.partnerTodoSources ? { partnerTodoSources: o.partnerTodoSources } : {}) }),
+        CatalogModule.register({ storage: 'memory', partnerInbox, ...(o.catalog ? { repository: o.catalog } : {}), ...(o.media ? { media: o.media } : {}), ...(o.saleConfigs ? { saleConfigs: o.saleConfigs } : {}), ...(o.opsApprovals ? { opsApprovals: o.opsApprovals } : {}), ...(o.saleOpen ? { saleOpen: o.saleOpen } : {}), ...(o.saleConfigMetrics ? { saleConfigMetrics: o.saleConfigMetrics } : {}), ...(o.payoutRegistration ? { payoutRegistration: o.payoutRegistration } : {}), ...(o.pgDefaults ? { pgDefaults: o.pgDefaults } : {}), ...(o.pgAssignmentPublisher ? { pgAssignmentPublisher: o.pgAssignmentPublisher } : {}), ...(o.saleSuspensions ? { saleSuspensions: o.saleSuspensions } : {}), ...(o.eventPgAssignments ? { eventPgAssignments: o.eventPgAssignments } : {}), ...(o.saleReopen ? { saleReopen: o.saleReopen } : {}), ...(o.home ? { home: o.home } : {}), ...(o.sellerChangeAuditSink ? { sellerChangeAuditSink: o.sellerChangeAuditSink } : {}), ...(o.scaleChangeReauth ? { scaleChangeReauth: o.scaleChangeReauth } : {}), ...(o.partnerTodoSources ? { partnerTodoSources: o.partnerTodoSources } : {}) }),
         ReviewModule.register({ storage: 'memory', wiring: { ...(o.catalog ? { catalogRepository: o.catalog } : {}), ...(o.review ?? {}), ...(o.media?.store && o.media.processing && o.media.imageOrigin ? { images: { origin: o.media.imageOrigin, objects: o.media.store, processing: o.media.processing } } : {}) } }),
         ShopModule.register({ storage: 'memory', ...(o.shop ? { wiring: o.shop } : {}) }),
-        NotifyModule.register({ storage: 'memory', ...(o.notify?.store ? { store: o.notify.store } : {}), ...(o.notify?.notificationTransport ? { notificationTransport: o.notify.notificationTransport } : {}), ...(o.notify?.env ? { env: o.notify.env } : {}), ...(o.notify?.fanNotify ? { fanNotify: o.notify.fanNotify } : {}), ...(o.catalog ? { catalog: o.catalog } : {}) }),
+        NotifyModule.register({ storage: 'memory', partnerInbox, ...(o.notify?.store ? { store: o.notify.store } : {}), ...(o.notify?.notificationTransport ? { notificationTransport: o.notify.notificationTransport } : {}), ...(o.notify?.env ? { env: o.notify.env } : {}), ...(o.notify?.fanNotify ? { fanNotify: o.notify.fanNotify } : {}), ...(o.catalog ? { catalog: o.catalog } : {}) }),
         ExportModule.register({ storage: 'memory', ...(o.export ? { wiring: o.export } : {}) }),
         SupportModule.register({ storage: 'memory', ...(o.support ? { wiring: o.support } : {}) }),
       ],
