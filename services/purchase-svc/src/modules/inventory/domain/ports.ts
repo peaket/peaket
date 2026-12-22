@@ -1145,7 +1145,7 @@ export interface SeatRebuildTarget {
   /** 좌석들을 쓴다(REBUILD_BATCH 이하). 세대 키가 이미 있으면 READY, rebuild 키 ≠ gen이면 STALE(둘 다 아무것도 쓰지 않는다) */
   writeSeats(eventId: string, seats: readonly RebuildSeat[], keepUntilMs: number, gen: number): Promise<RebuildStep>;
   /**
-   * 회차 목록에 회차를 먼저 넣고(결과와 관계없이), 계정마다 보유 수를 쓰고, 되살린 홀드마다 그 구매 세션의 홀드 좌석 목록에 h:{holdId}·fh를 쓰고(다른 칸은 그대로 둔다, ADR-0512),
+   * 회차 목록에 회차를 먼저 넣고(결과와 관계없이), 계정마다 보유 수를 쓰고, 되살린 홀드와 판매 좌석의 홀드마다 그 구매 세션의 홀드 좌석 목록에 h:{holdId}·fh를 쓰고(다른 칸은 그대로 둔다, ADR-0512),
    * 펜싱 카운터를 max(fence, maxToken)로 되살린 뒤 세대 키(epoch = TIME 초, node, gen)를 마지막에 쓴다.
    * node는 그 회차 슬롯 주 노드의 표지(판매 열기와 같은 모양, 단일 노드는 'standalone')이고 저장소가 구한다(BUILD_ORDER PRF-168).
    * 세대 키가 이미 있으면 READY, rebuild 키 ≠ gen이면 STALE

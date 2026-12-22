@@ -297,7 +297,7 @@ export function quotasOf(seats: readonly RebuildSeat[]): Map<string, number> {
 }
 
 /**
- * 되살린 홀드 하나의 홀드 좌석 목록(구매 세션의 s:{event:E}:holds:{jti}의 h:{holdId} 칸, ADR-0512 결정 5).
+ * 홀드 하나(되살린 홀드나 판매 좌석의 홀드)의 좌석 목록(구매 세션의 s:{event:E}:holds:{jti}의 h:{holdId} 칸, ADR-0512 결정 5).
  * purchaseSessionId와 holdId는 키·칸 이름에 들어가는 KEY_PART 모양이고 좌석은 1 ~ MAX_SEATS개다
  */
 export interface RebuildSessionHold {
@@ -307,16 +307,19 @@ export interface RebuildSessionHold {
 }
 
 /**
- * 좌석 Redis에 쓸 좌석들에서 구매 세션마다의 홀드 좌석 목록을 만든다(ADR-0512 결정 5): 되살린(HELD) 팬 홀드를 (구매 세션, holdId)로 묶고 좌석 ID는 오름차순이다.
- * 좌석마다 토큰이 달라도(바꾸기로 더한 좌석) 한 홀드다. 넣지 않는 것:
- * - 판매 좌석(결제를 접수한 뒤에는 목록을 쓰지 않는다)과 우선 구매 보류(구매 세션이 없다)
- * - 구매 세션 ID나 holdId가 KEY_PART가 아닌 좌석(그 칸이 빈 옛 원장 행)
- * - 좌석이 MAX_SEATS를 넘는 홀드. 정상 홀드는 넘지 않고, 원장이 어긋난 홀드 하나 때문에 끝내기가 거절되어(assertRebuildFinish) 회차 전체가 열리지 않는 일을 막는다. 그 홀드는 만료로 풀린다
+ * 좌석 Redis에 쓸 좌석들에서 구매 세션마다의 홀드 좌석 목록을 만든다(ADR-0512 결정 5): 되살린(HELD) 팬 홀드와 판매 좌석(SOLD)을 (구매 세션, holdId)로 묶고 좌석 ID는 오름차순이다.
+ * 좌석마다 토큰이 달라도(바꾸기로 더한 좌석), 일부만 판매 좌석이어도 한 홀드다.
+ * 판매 좌석도 넣는 까닭: 결제 승인을 기다리는 동안에도 조회와 주문 생성의 홀드 확인이 목록을 읽어, 빠지면 묶인 홀드를 없다고 답한다. 승인이 났는지는 가르지 않는다.
+ * 넣지 않는 것:
+ * - 우선 구매 보류(구매 세션이 없다). 우선 구매로 산 판매 좌석은 홀드 종류가 남지 않아 가르지 못하고 함께 든다(묶여 있어 조회만 된다)
+ * - 구매 세션 ID나 holdId가 KEY_PART가 아닌 좌석(그 칸이 빈 옛 원장 행, 주문에서도 원장에서도 구매 세션을 찾지 못한 판매)
+ * - 좌석이 MAX_SEATS를 넘는 홀드. 정상 홀드는 넘지 않고, 원장이 어긋난 홀드 하나 때문에 끝내기가 거절되어(assertRebuildFinish) 회차 전체가 열리지 않는 일을 막는다. 그 홀드의 잡힌 좌석은 만료로 풀리고, 판매 좌석은 묶인 채 결제 결과를 따른다
  */
 export function sessionHoldsOf(seats: readonly RebuildSeat[]): RebuildSessionHold[] {
   const byHold = new Map<string, RebuildSessionHold & { seatIds: string[] }>();
   for (const s of seats) {
-    if (s.mode !== 'HELD' || s.kind !== 'FAN' || !KEY_PART.test(s.purchaseSessionId) || !KEY_PART.test(s.holdId)) continue;
+    if (s.mode === 'HELD' && s.kind !== 'FAN') continue;
+    if (!KEY_PART.test(s.purchaseSessionId) || !KEY_PART.test(s.holdId)) continue;
     // 두 ID 모두 KEY_PART라 '|'가 들지 않는다
     const k = `${s.purchaseSessionId}|${s.holdId}`;
     const hold = byHold.get(k);
@@ -384,7 +387,7 @@ export function assertRebuildSeats(eventId: string, seats: readonly RebuildSeat[
  */
 export interface RebuildFinishInput {
   quotas: ReadonlyMap<string, number>;
-  /** 되살린 홀드마다의 홀드 좌석 목록(sessionHoldsOf). 세대 키를 쓰기 전에 그 구매 세션의 목록에 적는다 */
+  /** 되살린 홀드와 판매 좌석의 홀드마다의 홀드 좌석 목록(sessionHoldsOf). 세대 키를 쓰기 전에 그 구매 세션의 목록에 적는다 */
   sessionHolds: readonly RebuildSessionHold[];
   gen: number;
   keepUntilMs: number;

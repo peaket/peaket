@@ -40,7 +40,7 @@
 // - 인자 수가 맞지 않거나(m < 1 또는 #ARGV ≠ 2 + m) gen·보유 수 모양이 틀리면 'ERR PEAKET_QUOTAS_ARGS …'. TIME 한 번 뒤 keepUntil ≤ now면 PEAKET_KEEP_UNTIL_PAST,
 //   quota:{계정}이 string이 아니면 PEAKET_CORRUPT_KEY.
 //
-// REBUILD_SESSION_HOLDS_LUA: 되살린 홀드마다 그 구매 세션의 홀드 좌석 목록(세대 키 전에 홀드 200개씩, ADR-0512 결정 5)
+// REBUILD_SESSION_HOLDS_LUA: 되살린 홀드와 판매 좌석의 홀드마다 그 구매 세션의 홀드 좌석 목록(세대 키 전에 홀드 200개씩, ADR-0512 결정 5)
 // KEYS: 1 epoch  2 rebuild  3.. holds:{구매 세션}(ARGV 홀드 차례. 한 세션의 홀드가 여럿이면 같은 키가 여러 번 온다)
 // ARGV: 1 gen  2 keepUntil ms, 그다음 홀드마다 2칸: holdId, 좌석 글(좌석 ID들을 쉼표로 이은 글)
 // 검사: 세대 키 → {'READY', gen}, rebuild 키 ≠ gen → {'STALE'}. 쓰기: 홀드마다 HSET holds h:{holdId} 좌석 글 fh 1, 수명은 더 늦은 쪽으로 keepUntil → {'OK', 쓴 수}

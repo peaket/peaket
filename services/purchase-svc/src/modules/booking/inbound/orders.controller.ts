@@ -25,8 +25,9 @@ import {
 } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
+import { sanitizedStoreError } from '../../inventory/index.js';
 import { ACCEPT_PAYMENT_OPERATION, AcceptPayment, type AcceptPaymentRejection } from '../application/accept-payment.js';
-import { CREATE_ORDER_OPERATION, CreateOrder, type CreateOrderRejection } from '../application/create-order.js';
+import { CREATE_ORDER_OPERATION, CreateOrder, type CreateOrderRejection, type CreateOrderResult } from '../application/create-order.js';
 import { GetOrder } from '../application/get-order.js';
 import { GetPaymentStatus } from '../application/get-payment-status.js';
 import { ListOrders } from '../application/list-orders.js';
@@ -508,7 +509,9 @@ export class OrdersController {
   }
 
   /**
-   * 주문 생성. 처리는 CreateOrder.execute 하나다: 201이면 orderResponseOf(order), 거절이면 throwOrderProblem. 그 밖의 오류는 그대로(500·플랫폼 Problem).
+   * 주문 생성. 처리는 CreateOrder.execute 하나다: 201이면 orderResponseOf(order), 거절이면 throwOrderProblem.
+   * 쓰임새가 던진 오류는 홀드 경로처럼 sanitizedStoreError로 바꿔 던진다(좌석 Lua 오류는 코드·키 종류만 담은 SeatLuaFailure, 500). 그대로 던지면 망가진 키의 오류 글에 든
+   * 구매 세션 ID가 정규 로그에 남는다(ASVS 16.2.5). 키 이름이 없는 오류와 플랫폼 Problem은 그대로다.
    * execute에 넘기는 값: accountId·loginSessionId = me.accountId·me.sessionId, token = { pid: me.pid, scopes: me.scopes }, purchaseSessionId, idem,
    * body, deadline = requestContext()?.deadline(있을 때만). 응답 머리: Cache-Control: no-store(오류 응답도)
    */
@@ -528,15 +531,20 @@ export class OrdersController {
   ): Promise<OrderResponse> {
     void reply.header('cache-control', 'no-store');
     const deadline = requestContext()?.deadline;
-    const r = await this.createOrder.execute({
-      accountId: me.accountId,
-      loginSessionId: me.sessionId,
-      token: { ...(me.pid !== undefined ? { pid: me.pid } : {}), scopes: me.scopes },
-      purchaseSessionId,
-      idem,
-      body,
-      ...(deadline ? { deadline } : {}),
-    });
+    let r: CreateOrderResult;
+    try {
+      r = await this.createOrder.execute({
+        accountId: me.accountId,
+        loginSessionId: me.sessionId,
+        token: { ...(me.pid !== undefined ? { pid: me.pid } : {}), scopes: me.scopes },
+        purchaseSessionId,
+        idem,
+        body,
+        ...(deadline ? { deadline } : {}),
+      });
+    } catch (e) {
+      throw sanitizedStoreError(e);
+    }
     if (r.status === 201) return orderResponseOf(r.order);
     throwOrderProblem(r.reason, reply, r.orderId !== undefined ? { orderId: r.orderId } : undefined);
   }
