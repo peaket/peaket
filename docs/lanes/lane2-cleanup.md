@@ -416,3 +416,10 @@
 - 낮음(전부터, 코드로만 봄): 팬 알림함의 커서(다음 쪽을 가리키는 값)에 JavaScript 날짜가 담지 못하는 큰 시각을 넣으면 400이 아니라 500이 날 수 있다. `services/core-svc/src/modules/notify/domain/notification-inbox.ts`의 `decodeNotificationInboxCursor`가 안전한 정수인지만 보고, 날짜의 한계(8.64e15 밀리초)를 넘는지는 보지 않는다. 파트너 알림함은 `decodePartnerInboxCursor`가 걸러 400을 준다.
 - 확인하지 않은 것: 승인·판매자 변경·웹훅·지급 연기 알림의 실제 화면, 화면을 켜 둔 채 1분 뒤 자동 갱신의 실제 모습, 키보드 초점과 Esc, Squawk(CI가 돌린다).
 - 로컬 DB에 '알림함 확인용 공연' 한 줄이 반려 상태로 남아 있다.
+
+## FEAT-partner-settlement-live-2026-12-22 뒤에 남은 일(2026-12-22, R-1136)
+
+- 다음 작은 묶음에서 고친다: 정산·명단의 판매 요약과 부정 예매 탭이 25초 넘게 '불러오는 중'에 머문다(로컬 서버에서 봄). 로컬에는 통계 저장소가 없어 ops-svc가 503과 `Retry-After: 60`(60초 뒤에 다시 물으라는 머리)을 준다. 공용 클라이언트 `packages/api-client/src/client.ts`는 그 시간을 그대로 기다렸다가 다시 보내느라 그동안 화면에 실패를 알리지 않는다. 서명하는 구매 요청에만 기다림의 상한(`SIGNED_RETRY_WAIT_MAX_MS`)이 있고 나머지 요청에는 없다.
+- 회차 취소·연기 요청 화면이 취소된 회차에 '취소됨'을 붙이지 못한다(코드로만 봄). `apps/partner/src/_pages/cancellation-request/ui/LiveCancellationRequest.tsx` 198행이 `'CANCELED'`와 견주는데 계약 값(`docs/api/openapi.yaml`의 `EventStatus`)은 `CANCELLED`다.
+- 한계: 정산·명단 화면을 연 채 지금 주소와 같은 `?round=`로 다시 가면(정산 알림을 두 번 누르는 때) 화면이 바뀌지 않는다. 그 사이 다른 탭이나 회차를 골랐어도 그대로다. `?round=` 값이 바뀔 때만 [정산서]에서 새로 시작한다. 정산 알림을 잇는 묶음에서 정한다.
+- 확인하지 않은 것: 정산서가 있는 회차의 실제 화면, 이의 제기, 명단 내려받기 파일, 취소된 회차의 실제 화면(시험으로만 봄), 키보드 초점.
