@@ -28,6 +28,7 @@
 // 경합 시험(SystemOptions.scheduler)은 운영 코드의 Redis 호출(command·evalScript)과 DB 호출(db.execute, transaction의 시작·문장·커밋)을 fast-check 스케줄러의
 // 문으로 감싸고, 걸음마다 스케줄러를 직접 돌린다. 문은 호출을 보내기 전에 선다(DB 문장은 서버에서 다른 트랜잭션을 기다릴 수 있어 결과를 붙들면 멈춘다).
 // 명세 불변식 ①~⑤를 관측으로 세고(violations), 걸음마다 명세가 그 앞 상태에서 내다본 결과와 운영 코드의 결과를 견준다(경합 걸음은 빼고).
+// 명세에 없는 것 하나를 더 본다: 묶이지 않은 홀드의 좌석은 늘 그 구매 세션의 홀드 좌석 목록에 있다(I1, ADR-0512, 주 노드와 복제본 사본 모두. 사본에는 목록 키도 든다).
 // 명세와 운영이 다르다고 알려진 곳은 known에 남긴다(아래 KNOWN).
 import { randomUUID } from 'node:crypto';
 import { appendFileSync } from 'node:fs';
@@ -46,6 +47,7 @@ import {
 import { sql } from 'drizzle-orm';
 import type { Scheduler } from 'fast-check';
 import { DrizzleOrderAccepts, DrizzleOrderStore, DrizzleRebuildOrders, DrizzleSaga, ORDER_SAGA_ACTOR } from '../../src/modules/booking/index.js';
+import { holdListKey } from '../../test/hold-cases.js';
 import { accountActor, newOrderInput } from '../order-fixtures.js';
 import {
   DrizzleSeatHoldLedger,
@@ -726,6 +728,7 @@ export class SeatSystem {
       seats,
       limit: this.scope.limit,
       keepUntilMs: this.#keepUntilMs,
+      sessionKeepUntilMs: this.#keepUntilMs,
     });
     if (r.kind === 'OK') {
       Object.assign(a, { phase: 'HELD', seats: [...l], late: false, ins: 0, gen: 0 });
@@ -1153,6 +1156,18 @@ export class SeatSystem {
     }
   }
 
+  /** 사본에서 I1이 어긋난 좌석: 비트가 켜지고 묶이지 않은 일반 홀드인데 그 구매 세션 목록의 h:{holdId}에 없다(목록이 더 많은 것은 된다) */
+  #unlisted(c: Copy): number[] {
+    const e = this.eventId;
+    const { seats } = this.redOf(c);
+    return this.scope.seats.filter((x) => {
+      const hold = seatKeys.hold(e, x - 1);
+      if (seats[x]!.hid === 0 || seats[x]!.pinned || this.#field(c, hold, 'kind') !== 'FAN') return false;
+      const listed = this.#field(c, holdListKey(e, this.#field(c, hold, 'psid') ?? ''), `h:${this.#field(c, hold, 'holdId')}`);
+      return !(listed ?? '').split(',').includes(seatIdOf(x));
+    });
+  }
+
   // ---- 불변식(명세 ①~⑤) + 좌석 Redis·DB 안의 일치 ----
   #checkInvariants(name: string): void {
     const { red, db } = this.obs;
@@ -1171,6 +1186,7 @@ export class SeatSystem {
       }
     }
     for (const x of this.scope.seats) if (red.seats[x]!.hid < 0) this.#violate(`좌석 ${x}: 비트는 켜졌는데 홀드 Hash의 시도를 모른다(${name})`);
+    for (const [node, c] of [['주 노드', this.current], ['복제본', this.replica]] as const) for (const x of this.#unlisted(c)) this.#violate(`I1 ${node}의 좌석 ${x}: 홀드가 있는데 그 구매 세션의 홀드 목록에 없다(${name})`);
     if (this.ghost.stale > this.lostWrites) this.#violate(`③ 낡은 홀드로 판매 확정 ${this.ghost.stale}건 > 승격이 잃은 쓰기 ${this.lostWrites}(승격 ${this.env.partials}회, ${name})`);
     if (red.ready && red.gen !== db.gen) this.#violate(`세대 키 판 번호 ${red.gen} ≠ DB 판 번호 ${db.gen}(${name})`);
     if (this.ghost.tokBroken) this.#violate(`④ 새 펜싱 토큰이 앞서 낸 토큰보다 크지 않다(${name})`);

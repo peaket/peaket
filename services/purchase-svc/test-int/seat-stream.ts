@@ -101,6 +101,7 @@ export async function holdSeats(store: RedisSeatStore, eventId: string, seats: r
     seats: sorted,
     limit: 4,
     keepUntilMs: Date.now() + DAY,
+    sessionKeepUntilMs: Date.now() + DAY,
   });
   return { ...held(r), accountId, purchaseSessionId, seats: sorted };
 }

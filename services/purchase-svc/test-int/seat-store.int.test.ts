@@ -29,6 +29,7 @@ import {
   MemorySeatMap,
   OPEN_SALE_LUA,
   PromSeatSignals,
+  RedisHoldLifecycle,
   RedisSeatStore,
   RedisSweepLeases,
   SaleConfigUnavailable,
@@ -40,7 +41,29 @@ import {
 } from '../src/modules/inventory/index.js';
 import { type EpochBumpHarness, epochBumpCases, OLD_PRIMARY } from '../test/epoch-bump-cases.js';
 import { bugOf, type ExpiryHarness, expireSeatsOf, expiryCases, okOf } from '../test/expiry-cases.js';
-import { ACCOUNT_A, ACCOUNT_B, ACCOUNT_C, ACCOUNT_D, DAY, expectBug, fingerprintOf, held, holdCases, holdInput, idx, newEvent, ref as refOf, SEAT_COUNT, SEAT_DEFS, type SeatHarness } from '../test/hold-cases.js';
+import {
+  ACCOUNT_A,
+  ACCOUNT_B,
+  ACCOUNT_C,
+  ACCOUNT_D,
+  autoHoldInput,
+  DAY,
+  expectBug,
+  fingerprintOf,
+  held,
+  holdCases,
+  holdInput,
+  holdListKey,
+  idx,
+  listToolsOf,
+  newEvent,
+  ref as refOf,
+  SEAT_COUNT,
+  SEAT_DEFS,
+  type SeatHarness,
+  sessionOf,
+} from '../test/hold-cases.js';
+import { patient } from './patient-redis.js';
 import { type ShardSubscriber, shardSubscriber, startValkey, type ValkeyContainer } from './valkey.js';
 
 const CONFIG_EPOCH = 3;
@@ -60,8 +83,8 @@ beforeAll(async () => {
   if (b.status === 'fulfilled') cluster = b.value;
   if (!valkey || !cluster) throw (a.status === 'rejected' ? a.reason : (b as PromiseRejectedResult).reason) as Error;
   [redis, clusterRedis, sub, clusterSub] = await Promise.all([
-    createHotRedis({ url: valkey.url }),
-    createHotRedis({ url: cluster.url }),
+    createHotRedis({ url: valkey.url }).then(patient),
+    createHotRedis({ url: cluster.url }).then(patient),
     shardSubscriber(valkey.url),
     shardSubscriber(cluster.url),
   ]);
@@ -147,6 +170,12 @@ function harness(r: HotRedis = redis): SeatHarness {
       const n = Number(await cmd(seatKeys.bitmap(e), ['STRLEN', seatKeys.bitmap(e)]));
       return n === 0 ? null : n * 8;
     },
+    holdList: async (e, ps) => {
+      const k = holdListKey(e, ps);
+      const fields = hash(await cmd(k, ['HGETALL', k]));
+      return Object.keys(fields).length ? { fields, expireAtMs: timeOrNull(await cmd(k, ['PEXPIRETIME', k])) } : null;
+    },
+    endSession: async (e, ps) => void (await cmd(holdListKey(e, ps), ['HSET', holdListKey(e, ps), 'end', '1'])),
     // 샤드 Pub/Sub는 단일 노드 컨테이너의 구독 연결로 받는다(holdCases는 단일 노드에서 돈다)
     prepare: async (e) => {
       if (r !== redis || !sub) throw new Error('구독 연결은 단일 노드 Valkey에만 있다');
@@ -224,7 +253,7 @@ describe('노드 표지를 구하지 못하면 아무것도 쓰지 않고 NODE_I
   /** ACL로 cluster 명령을 뺀 사용자의 연결(queue-svc test-int/entry-store.int.test.ts와 같은 방식) */
   async function noClusterRedis(user: string, r: HotRedis, url: string, deny: string): Promise<HotRedis> {
     await r.command(['ACL', 'SETUSER', user, 'reset', 'on', '>pw-test-only', '~*', '&*', '+@all', deny], { key: 'x' });
-    return createHotRedis({ url: url.replace('redis://', `redis://${user}:pw-test-only@`) });
+    return patient(await createHotRedis({ url: url.replace('redis://', `redis://${user}:pw-test-only@`) }));
   }
   /** 저장소 호출이 일시 장애가 아닌 Error로 끝나고 글에 PEAKET_NODE_ID가 있으며 지표 갈래가 NODE_ID인지 본다 */
   async function expectNodeIdError(what: string, p: Promise<unknown>): Promise<void> {
@@ -580,7 +609,7 @@ function recording(inner: HotRedis): { redis: HotRedis; calls: { script: RedisSc
 }
 
 describe('홀드 Lua의 모양(ADR-0086, seat-hold.md §3 키 목록·입력값)', () => {
-  test('FR010_ 홀드 Lua는 #!lua로 시작하고 KEYS는 정본 차례(10 + 좌석 수)이며 모두 한 해시 슬롯이다(CLUSTER KEYSLOT). ARGV도 정본 차례다', async () => {
+  test('FR010_ HL-08 홀드 Lua는 #!lua로 시작하고 KEYS는 정본 차례(11 + 좌석 수, 11번째가 구매 세션의 홀드 좌석 목록)이며 모두 한 해시 슬롯이다(CLUSTER KEYSLOT). ARGV도 정본 차례다', async () => {
     const rec = recording(clusterRedis);
     const store = new RedisSeatStore(rec.redis);
     const e = newEvent();
@@ -590,7 +619,8 @@ describe('홀드 Lua의 모양(ADR-0086, seat-hold.md §3 키 목록·입력값)
     expect(opens).toHaveLength(1);
     expect(opens[0]!.script.source).toBe(OPEN_SALE_LUA);
     expect(OPEN_SALE_LUA.split('\n')[0]).toMatch(/^#!lua(\s|$)/);
-    const i = holdInput(e, ['B02', 'A01'], { accountId: ACCOUNT_A, purchaseSessionId: 'ps-a', limit: 4, keepUntilMs });
+    const sessionKeepUntilMs = Date.now() + 46 * 60_000;
+    const i = holdInput(e, ['B02', 'A01'], { accountId: ACCOUNT_A, purchaseSessionId: 'ps-a', limit: 4, keepUntilMs, sessionKeepUntilMs });
     expect((await store.hold(i)).kind).toBe('OK');
     expect(rec.calls).toHaveLength(1);
     const { script, keys, args } = rec.calls[0]!;
@@ -610,6 +640,7 @@ describe('홀드 Lua의 모양(ADR-0086, seat-hold.md §3 키 목록·입력값)
       seatKeys.rel(e, ACCOUNT_A),
       seatKeys.secver(e),
       seatKeys.fence(e),
+      holdListKey(e, 'ps-a'),
       seatKeys.hold(e, idx('A01')),
       seatKeys.hold(e, idx('B02')),
     ]);
@@ -622,6 +653,7 @@ describe('홀드 Lua의 모양(ADR-0086, seat-hold.md §3 키 목록·입력값)
       String(HOLD_TTL_MS),
       String(keepUntilMs),
       seatKeys.section(e, ''),
+      String(sessionKeepUntilMs),
       ...['0', '0', '0', 'A01', 'R', 'SEC-A'],
       ...['21', '1', '1', 'B02', 'S', 'SEC-B'],
     ]);
@@ -638,6 +670,32 @@ describe('홀드 Lua의 모양(ADR-0086, seat-hold.md §3 키 목록·입력값)
     const r = await h.store.hold(holdInput(e, ['A01', 'A02', 'B01'], { keepUntilMs }));
     expect(r.kind).toBe('OK');
     expect(await h.bit(e, idx('B01'))).toBe(1);
+  });
+
+  test('FR-010 HL-08 ⑩ 클러스터 모드에서 자동 배정·바꾸기·다시 읽기·연장·결제 화면 진입·해제·닫기·다시 만들기가 목록 키와 좌석 키를 한 Lua로 다룬다(슬롯이 갈리면 CROSSSLOT이다)', async () => {
+    const store = new RedisSeatStore(clusterRedis);
+    const life = new RedisHoldLifecycle(clusterRedis);
+    const { holdList } = listToolsOf(harness(clusterRedis));
+    const e = newEvent();
+    const keepUntilMs = Date.now() + 2 * DAY;
+    await store.openSale({ eventId: e, seatCount: SEAT_COUNT, keepUntilMs });
+    const auto = autoHoldInput(e, [refOf('A01'), refOf('A02')], { purchaseSessionId: 'ps-c', keepUntilMs });
+    expect((await store.holdAuto(auto)).kind).toBe('OK');
+    expect((await holdList(e, 'ps-c'))?.fields).toEqual({ [`h:${auto.holdId}`]: 'A01,A02', fh: '1' });
+
+    const target = { eventId: e, holdId: auto.holdId, accountId: ACCOUNT_A, purchaseSessionId: 'ps-c' };
+    expect((await life.amend({ ...target, seats: [refOf('A01'), refOf('A02')] }, { add: [refOf('B01')], remove: [refOf('A01')], limit: 4 }, keepUntilMs)).kind).toBe('OK');
+    expect((await holdList(e, 'ps-c'))?.fields).toEqual({ [`h:${auto.holdId}`]: 'A02,B01', fh: '1' });
+    const now = { ...target, seats: [refOf('A02'), refOf('B01')] };
+    expect([(await life.read(now)).kind, (await life.extend(now)).kind, (await life.grace(now)).kind]).toEqual(['OK', 'OK', 'OK']);
+    expect(await life.closeSession(e, 'ps-c')).toEqual([{ holdId: auto.holdId, seatIds: ['A02', 'B01'] }]);
+    expect(await life.release(now, keepUntilMs)).toEqual({ kind: 'OK', released: 2 });
+    expect((await holdList(e, 'ps-c'))?.fields).toEqual({ fh: '1', end: '1' });
+
+    const lost = newEvent();
+    expect(await store.begin(lost, 2, keepUntilMs)).toEqual({ result: 'OK' });
+    expect(await store.finish(lost, { quotas: new Map([[ACCOUNT_A, 1]]), gen: 2, keepUntilMs, sessionHolds: [{ purchaseSessionId: 'ps-c', holdId: 'h-c', seatIds: ['A05'] }] })).toEqual({ result: 'OK' });
+    expect((await holdList(lost, 'ps-c'))?.fields).toEqual({ 'h:h-c': 'A05', fh: '1' });
   });
 
   test('ST26_③ 세대 키에 epoch 칸이 없으면(node만 있어도) NOT_READY이고 좌석을 잡지 않는다', async () => {
@@ -737,11 +795,12 @@ describe('망가진 키는 쓰기 전에 거절한다(전부 안 됨, 추천 적
     }
   });
 
-  test('ST4_ expiry·stream·secver·hold 키의 형이 틀리면(문자열) 일시 장애가 아닌 Error이고 회차 키가 하나도 바뀌지 않는다 [ASVS v5.0.0-2.2.3]', async () => {
+  test('ST4_ HL-08 expiry·stream·secver·holds(구매 세션의 목록)·hold 키의 형이 틀리면(문자열) 일시 장애가 아닌 Error(그 키를 말하는 PEAKET_CORRUPT_KEY)이고 회차 키가 하나도 바뀌지 않는다 [ASVS v5.0.0-2.2.3]', async () => {
     const targets: [string, (e: string) => string][] = [
       ['expiry', (e) => seatKeys.expiry(e)],
       ['stream', (e) => seatKeys.stream(e)],
       ['secver', (e) => seatKeys.secver(e)],
+      ['holds', (e) => holdListKey(e, sessionOf(ACCOUNT_A))],
       ['hold', (e) => seatKeys.hold(e, idx('A01'))],
     ];
     for (const [what, keyOf] of targets) {
@@ -750,7 +809,8 @@ describe('망가진 키는 쓰기 전에 거절한다(전부 안 됨, 추천 적
       await cmd(k, ['DEL', k]);
       await cmd(k, ['SET', k, 'x']);
       const before = await raw(h, e);
-      await expectBug(h.store.hold(holdInput(e, ['A01', 'B01'], { accountId: ACCOUNT_A, keepUntilMs })), { wrongType: what });
+      // 로그의 키 종류는 이 글에서 뽑는다(domain/lua-errors.ts). 검사를 빠뜨리면 나는 Redis의 WRONGTYPE은 키를 말하지 않는다
+      await expectBug(h.store.hold(holdInput(e, ['A01', 'B01'], { accountId: ACCOUNT_A, keepUntilMs })), { wrongType: what }, `PEAKET_CORRUPT_KEY ${k}`);
       expect.soft({ what, s: await raw(h, e) }).toEqual({ what, s: before });
     }
   });
@@ -915,6 +975,7 @@ describe('새 맥락 리뷰 결함의 재현(추천 적용 2026-11-04, PRF-135 L
         seats,
         limit: 4,
         keepUntilMs,
+        sessionKeepUntilMs: keepUntilMs,
       }),
     );
     const k = seatKeys.bitmap(e);
@@ -1062,6 +1123,7 @@ describe('자동 배정 Lua(실제 Valkey, BUILD_ORDER HOT-080)', () => {
       cursorField: field(c),
       limit: 4,
       keepUntilMs: keep,
+      sessionKeepUntilMs: keep,
       ...over,
     });
     return { h, e, list, input, keep };

@@ -252,6 +252,7 @@ function world(o: { clock?: FakeClock } = {}) {
       seats: sorted,
       limit: 4,
       keepUntilMs,
+      sessionKeepUntilMs: keepUntilMs,
     };
     const r = await store.hold(i);
     if (r.kind !== 'OK') throw new Error(`시험 준비 홀드가 안 됐다: ${JSON.stringify(r)}`);
@@ -477,6 +478,7 @@ describe('ExpirySweeper.tick: 한 회차를 푸는 차례', () => {
       seats: [ref('A01')],
       limit: 4,
       keepUntilMs: NOW + 2 * DAY,
+      sessionKeepUntilMs: NOW + 2 * DAY,
     });
     expect(await w.store.hold(input(ACCOUNT_A))).toEqual({ kind: 'REHOLD_WAIT', seatIds: ['A01'], availableAtMs: releasedAt + REHOLD_WAIT_MS });
     w.clock.advance(2_000);

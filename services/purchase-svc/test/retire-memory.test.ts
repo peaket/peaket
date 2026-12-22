@@ -46,6 +46,7 @@ describe('S-T37 ⑨ 메모리 저장소의 회차 목록 빼기', () => {
       seats: [seat],
       limit: 2,
       keepUntilMs: NOW + DAY,
+      sessionKeepUntilMs: NOW + DAY,
     });
     expect(held.kind).toBe('OK');
     if (held.kind !== 'OK') return;

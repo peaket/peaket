@@ -1,9 +1,9 @@
 // 주문 생성의 홀드 확인(inventory RedisOrderHolds·ORDER_HOLD_LUA)을 실제 Valkey 8.1로 돈다(BUILD_ORDER PRF-161).
-// 정본: docs/features/payment.md §2 '주문 생성의 첫 구현' 홀드 확인, docs/features/seat-hold.md §2(구매 세션 s:session:{sid}의 h:{holdId})·§3(홀드 Hash 칸),
+// 정본: docs/features/payment.md §2 '주문 생성의 첫 구현' 홀드 확인, docs/features/seat-hold.md §3(홀드 Hash 칸, 구매 세션의 홀드 좌석 목록 s:{event:E}:holds:{jti}의 h:{holdId}, ADR-0512),
 // inventory domain/ports.ts OrderHoldReader·adapters/order-hold-lua.ts의 계약.
 //
 // 약속:
-// - 홀드는 실제 홀드 Lua(RedisSeatStore.hold, seat-store.int.test.ts와 같은 꼴)로 잡고, 구매 세션의 홀드 목록은 실제 세션 저장소(RedisPurchaseSessionStore.open·recordHold)로 적는다.
+// - 홀드는 실제 홀드 Lua(RedisSeatStore.hold, seat-store.int.test.ts와 같은 꼴)로 잡는다. 구매 세션의 홀드 좌석 목록도 그 Lua가 함께 적는다.
 // - 시각은 Redis TIME이다(어댑터가 시계를 받지 않는다). 만료는 seat-store.int.test.ts처럼 홀드 Hash의 exp를 지난 시각으로 고쳐 흉내 낸다.
 // - 해제는 해제 Lua(HOT-070) 전이라, 해제가 지우는 홀드 Hash를 직접 지워 흉내 낸다.
 // - 회차마다 새 회차 ID·새 jti를 쓰고 Valkey를 비우지 않는다.
@@ -21,8 +21,9 @@ import {
   sessionKeys,
   slotOf,
 } from '../src/modules/inventory/index.js';
-import { ACCOUNT_A, ACCOUNT_B, DAY, held, holdInput, idx, newEvent, SEAT_COUNT, SEAT_DEFS } from '../test/hold-cases.js';
+import { ACCOUNT_A, ACCOUNT_B, DAY, held, holdInput, holdListKey, idx, newEvent, SEAT_COUNT, SEAT_DEFS } from '../test/hold-cases.js';
 import { newJti, openInput } from '../test/purchase-session-cases.js';
+import { patient } from './patient-redis.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
 
 let valkey: ValkeyContainer | undefined;
@@ -30,7 +31,7 @@ let redis: HotRedis;
 
 beforeAll(async () => {
   valkey = await startValkey();
-  redis = await createHotRedis({ url: valkey.url });
+  redis = patient(await createHotRedis({ url: valkey.url }));
 });
 
 afterAll(async () => {
@@ -76,7 +77,7 @@ function seatMapWith(...eventIds: string[]): MemorySeatMap {
 const sessions = () => new RedisPurchaseSessionStore(redis);
 
 /**
- * 회차 하나를 열고(세대 키), 계정 account가 구매 세션 jti를 연 뒤 좌석 seatIds를 실제 홀드 Lua로 잡고 그 구매 세션의 홀드 목록에 적는다(HoldSeats와 같은 차례: 정렬한 좌석 ID)
+ * 회차 하나를 열고(세대 키), 계정 account가 구매 세션 jti를 연 뒤 좌석 seatIds를 실제 홀드 Lua로 잡는다(HoldSeats와 같은 차례: 정렬한 좌석 ID)
  */
 async function heldWorld(o: { eventId?: string; seatIds?: string[]; accountId?: string } = {}) {
   const eventId = o.eventId ?? newEvent();
@@ -89,7 +90,6 @@ async function heldWorld(o: { eventId?: string; seatIds?: string[]; accountId?: 
   await sessions().open(openInput({ now: () => Date.now() }, jti, { accountId, eventId }));
   const holdId = uuidv7(systemClock);
   const h = held(await store.hold(holdInput(eventId, seatIds, { accountId, purchaseSessionId: jti, holdId, keepUntilMs })));
-  expect(await sessions().recordHold(jti, holdId, seatIds)).not.toBeNull();
   return { eventId, accountId, jti, holdId, seatIds, heldAtMs: h.heldAtMs, keepUntilMs };
 }
 type World = Awaited<ReturnType<typeof heldWorld>>;
@@ -222,7 +222,8 @@ describe('RedisOrderHolds.check: 남의 것·없는 것·끝난 것은 가리지
     const w = await heldWorld();
     const other = newJti();
     await sessions().open(openInput({ now: () => Date.now() }, other, { accountId: w.accountId, eventId: w.eventId }));
-    await sessions().recordHold(other, w.holdId, w.seatIds);
+    const list = holdListKey(w.eventId, other);
+    await cmd(list, ['HSET', list, `h:${w.holdId}`, w.seatIds.join(',')]);
     const holds = new RedisOrderHolds(redis, seatMapWith(w.eventId));
     expect(await holds.check(query(w, { purchaseSessionId: other }))).toEqual(NOT_FOUND);
   });
@@ -239,7 +240,7 @@ describe('RedisOrderHolds.check: 남의 것·없는 것·끝난 것은 가리지
     expect(await holds.check(query(w, { holdId: uuidv7(systemClock) }))).toEqual(NOT_FOUND);
   });
 
-  test('ST28_다른 회차로 물으면(그 회차도 판매 중이고 같은 좌석맵 판) 그 회차의 홀드 Hash가 없어 NOT_FOUND다 [ASVS v5.0.0-8.2.2]', async () => {
+  test('ST28_다른 회차로 물으면(그 회차도 판매 중이고 같은 좌석맵 판) 그 회차에는 이 세션의 목록도 홀드 Hash도 없어 NOT_FOUND다 [ASVS v5.0.0-8.2.2]', async () => {
     const w = await heldWorld();
     const other = newEvent();
     await new RedisSeatStore(redis).openSale({ eventId: other, seatCount: SEAT_COUNT, keepUntilMs: w.keepUntilMs });
@@ -347,7 +348,7 @@ describe('RedisOrderHolds.check: 남의 것·없는 것·끝난 것은 가리지
 
   test('목록의 좌석이 좌석맵 판에 없으면(판이 바뀌어 빠진 좌석) NOT_FOUND다', async () => {
     const w = await heldWorld({ seatIds: ['A13'] });
-    const key = sessionKeys.session(w.jti);
+    const key = holdListKey(w.eventId, w.jti);
     await cmd(key, ['HSET', key, `h:${w.holdId}`, 'A13,Z99']);
     const holds = new RedisOrderHolds(redis, seatMapWith(w.eventId));
     expect(await holds.check(query(w))).toEqual(NOT_FOUND);
@@ -394,23 +395,26 @@ describe('RedisOrderHolds.check: 저장소를 쓸 수 없음(STORE_UNAVAILABLE)'
 
   test('좌석 Redis가 마감 안에 답하지 않으면(CLIENT PAUSE로 멈춤, deadlineMs 50) 던지지 않고 STORE_UNAVAILABLE이다', async () => {
     const w = await heldWorld();
-    const holds = new RedisOrderHolds(redis, seatMapWith(w.eventId));
-    // 다른 연결로 모든 클라이언트를 1초 멈춘다
-    const pauser = await createHotRedis({ url: valkey!.url });
+    // 넘긴 마감을 그대로 지키는 연결(이 파일의 redis는 마감을 5초로 늘려 두었다)과, 모든 클라이언트를 1초 멈추는 연결
+    const [raw, pauser] = await Promise.all([createHotRedis({ url: valkey!.url }), createHotRedis({ url: valkey!.url })]);
+    const holds = new RedisOrderHolds(raw, seatMapWith(w.eventId));
     try {
-      await pauser.command(['CLIENT', 'PAUSE', '1000', 'ALL'], {});
-      expect(await holds.check(query(w), { deadlineMs: 50 })).toEqual(STORE_UNAVAILABLE);
-    } finally {
-      await pauser.command(['CLIENT', 'UNPAUSE'], {}).catch(() => undefined);
-      // 멈춤이 풀릴 때까지(길어야 1초) PING이 답할 때까지 다시 본다
-      for (let i = 0; i < 40; i += 1) {
-        if (await redis.command(['PING'], {}).then(() => true, () => false)) break;
-        await new Promise((r) => setTimeout(r, 50));
+      try {
+        await pauser.command(['CLIENT', 'PAUSE', '1000', 'ALL'], {});
+        expect(await holds.check(query(w), { deadlineMs: 50 })).toEqual(STORE_UNAVAILABLE);
+      } finally {
+        await pauser.command(['CLIENT', 'UNPAUSE'], {}).catch(() => undefined);
+        // 멈춤이 풀릴 때까지(길어야 1초) PING이 답할 때까지 다시 본다
+        for (let i = 0; i < 40; i += 1) {
+          if (await raw.command(['PING'], {}).then(() => true, () => false)) break;
+          await new Promise((r) => setTimeout(r, 50));
+        }
       }
-      await pauser.close();
+      // 멈춤이 풀리면 다시 OK다
+      expect((await holds.check(query(w))).status).toBe('OK');
+    } finally {
+      await Promise.all([raw.close(), pauser.close()]);
     }
-    // 멈춤이 풀리면 다시 OK다
-    expect((await holds.check(query(w))).status).toBe('OK');
   });
 });
 
@@ -447,12 +451,12 @@ describe('RedisOrderHolds.check: 망가진 키는 숨기지 않고 던진다', (
     ['빈 글', ''],
     ['좌석 ID 모양이 아님', 'A01,a}b'],
     ['빈 조각', 'A01,,A02'],
-  ])('구매 세션의 h:{holdId} 칸이 망가졌으면(%s) Error다(NOT_FOUND로 숨기지 않는다)', async (_label, value) => {
+  ])('구매 세션의 홀드 좌석 목록 h:{holdId} 칸이 망가졌으면(%s) Error다(NOT_FOUND로 숨기지 않는다)', async (_label, value) => {
     const w = await heldWorld({ seatIds: ['A17'] });
     const holds = new RedisOrderHolds(redis, seatMapWith(w.eventId));
     // 망가뜨리기 전에는 OK다
     expect((await holds.check(query(w))).status).toBe('OK');
-    const key = sessionKeys.session(w.jti);
+    const key = holdListKey(w.eventId, w.jti);
     await cmd(key, ['HSET', key, `h:${w.holdId}`, value]);
     await expect(holds.check(query(w))).rejects.toThrow(Error);
   });

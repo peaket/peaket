@@ -3,12 +3,14 @@
 // 좌석 Redis 쪽은 MemorySeatStore(SeatRebuildTarget, Lua 계약의 메모리 쌍둥이)를 기록하는 감싸개로 돌린다.
 import { type FakeClock, fakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
+import { sessionHoldsOf } from '../src/modules/inventory/domain/rebuild.js';
 import {
   type MemoryHoldHash,
   type MemorySeatDef,
   MemorySeatMap,
   MemorySeatStore,
   REBUILD_BATCH,
+  type RebuildFinishInput,
   type RebuildHold,
   type RebuildReport,
   type RebuildSale,
@@ -20,7 +22,7 @@ import {
   type SeatRebuildTarget,
   seatKeys,
 } from '../src/modules/inventory/index.js';
-import { ACCOUNT_A, ACCOUNT_B, DAY, holdInput, newEvent, ref, SEAT_COUNT, SEAT_DEFS } from './hold-cases.js';
+import { ACCOUNT_A, ACCOUNT_B, DAY, holdInput, listToolsOf, newEvent, ref, SEAT_COUNT, SEAT_DEFS } from './hold-cases.js';
 
 const NOW = Date.parse('2026-11-04T03:00:00.000Z');
 const HOLDER = 'pod-rebuild-1';
@@ -90,7 +92,7 @@ interface TargetHooks {
 /** MemorySeatStore를 감싸 부른 차례와 묶음을 적는다 */
 function recordingTarget(store: MemorySeatStore, log: Log, hooks: TargetHooks = {}) {
   const batches: RebuildSeat[][] = [];
-  const finishes: { quotas: ReadonlyMap<string, number>; gen: number; keepUntilMs: number; maxToken?: number }[] = [];
+  const finishes: RebuildFinishInput[] = [];
   const error = new Error('좌석 Redis 스크립트 오류');
   let writes = 0;
   const target: SeatRebuildTarget = {
@@ -178,7 +180,7 @@ describe('SeatRebuilder: 차례', () => {
     expect(w.ev().bits.size).toBe(0);
   });
 
-  test('ST26_ 차례: isReady → acquire(회차, holder) → begin(회차, gen) → 판매·원장·판매 좌석 원장 읽기 → writeSeats(좌석 색인 차례) → finish(보유 수, gen = acquire가 준 값, keepUntil, maxToken. node는 넘기지 않는다) → release(회차, holder) [S-T26]', async () => {
+  test('ST26_ 차례: isReady → acquire(회차, holder) → begin(회차, gen) → 판매·원장·판매 좌석 원장 읽기 → writeSeats(좌석 색인 차례) → finish(보유 수, 되살린 홀드의 목록, gen = acquire가 준 값, keepUntil, maxToken. node는 넘기지 않는다) → release(회차, holder) [S-T26]', async () => {
     const w = world({
       gen: 7,
       sales: [
@@ -193,7 +195,7 @@ describe('SeatRebuilder: 차례', () => {
     expect(reads).toEqual([`holds ${e}`, `saleHolds ${e}`, `sales ${e}`]);
     expect([...w.log.slice(0, 3), ...w.log.slice(6)]).toEqual([`isReady ${e}`, `acquire ${e} ${HOLDER}`, `begin ${e} 7`, `writeSeats ${e} 3`, `finish ${e}`, `release ${e} ${HOLDER}`]);
     expect(w.batches[0]!.map((s) => s.seat.index)).toEqual([0, 1, 4]);
-    expect(w.finishes).toEqual([{ quotas: new Map([[ACCOUNT_A, 2], [ACCOUNT_B, 1]]), gen: 7, keepUntilMs: KEEP, maxToken: tok(1) }]);
+    expect(w.finishes).toEqual([{ quotas: new Map([[ACCOUNT_A, 2], [ACCOUNT_B, 1]]), sessionHolds: [{ purchaseSessionId: 'ps-A05', holdId: 'h-A05', seatIds: ['A05'] }], gen: 7, keepUntilMs: KEEP, maxToken: tok(1) }]);
     expect('node' in w.finishes[0]!).toBe(false);
     expect(w.signals.calls).toEqual(['rebuilt']);
   });
@@ -222,7 +224,7 @@ describe('SeatRebuilder: 차례', () => {
     const w = world({ gen: 3 });
     await expect(w.run()).resolves.toEqual({ result: 'REBUILT', gen: 3, sold: 0, held: 0, skipped: 0 });
     expect(w.batches).toEqual([]);
-    expect(w.finishes).toEqual([{ quotas: new Map(), gen: 3, keepUntilMs: KEEP, maxToken: 0 }]);
+    expect(w.finishes).toEqual([{ quotas: new Map(), sessionHolds: [], gen: 3, keepUntilMs: KEEP, maxToken: 0 }]);
     expect(w.ev().epoch).toEqual({ epoch: Math.floor(NOW / 1000), node: 'standalone', gen: 3, chk: Math.floor(NOW / 1000) });
   });
 
@@ -245,6 +247,67 @@ describe('SeatRebuilder: 차례', () => {
     });
     await expect(w.run()).resolves.toEqual({ result: 'REBUILT', gen: 2, sold: 1, held: 0, skipped: 2 });
     expect(w.ev().bits).toEqual(new Set([0]));
+  });
+});
+
+describe('되살린 홀드의 구매 세션 목록(sessionHoldsOf와 finish, ADR-0512 결정 5)', () => {
+  type Held = Extract<RebuildSeat, { mode: 'HELD' }>;
+  const heldSeat = (seatId: string, holdId: string, purchaseSessionId: string, over: Partial<Held> = {}): Held => ({
+    mode: 'HELD',
+    seat: ref(seatId),
+    accountId: ACCOUNT_A,
+    holdId,
+    purchaseSessionId,
+    fencingToken: tok(1),
+    heldAtMs: NOW - 60_000,
+    expiresAtMs: NOW - 60_000 + TTL,
+    kind: 'FAN',
+    ...over,
+  });
+  const byHold = (xs: readonly { purchaseSessionId: string; holdId: string }[]) => [...xs].sort((a, b) => (`${a.purchaseSessionId}/${a.holdId}` < `${b.purchaseSessionId}/${b.holdId}` ? -1 : 1));
+
+  test('FR-010 HL-06 ⑤ (구매 세션, holdId)마다 하나로 묶고 좌석 ID는 오름차순이다. 뒤에 더한 좌석(토큰이 다름)도 같은 홀드이고, 같은 holdId라도 세션이 다르면 따로다 [S-T26]', () => {
+    const seats = [
+      heldSeat('B02', 'h-1', 'ps-1', { fencingToken: tok(9) }),
+      heldSeat('A02', 'h-2', 'ps-1'),
+      heldSeat('A01', 'h-1', 'ps-1'),
+      heldSeat('A05', 'h-1', 'ps-2', { accountId: ACCOUNT_B }),
+      heldSeat('A10', 'h-1', 'ps-1'),
+    ];
+    expect(byHold(sessionHoldsOf(seats))).toEqual([
+      { purchaseSessionId: 'ps-1', holdId: 'h-1', seatIds: ['A01', 'A10', 'B02'] },
+      { purchaseSessionId: 'ps-1', holdId: 'h-2', seatIds: ['A02'] },
+      { purchaseSessionId: 'ps-2', holdId: 'h-1', seatIds: ['A05'] },
+    ]);
+  });
+
+  test('FR-010 HL-06 ⑥ 판매 좌석·우선 구매 보류와, 구매 세션 ID나 holdId가 키 조각 모양이 아닌 좌석은 목록에 넣지 않는다 [S-T26] [ASVS v5.0.0-2.2.1]', () => {
+    const seats: RebuildSeat[] = [
+      { mode: 'SOLD', seat: ref('A01'), accountId: ACCOUNT_A, holdId: 'h-sold', purchaseSessionId: 'ps-sold' },
+      heldSeat('A02', 'h-prio', 'ps-prio', { kind: 'PRIORITY' }),
+      heldSeat('A03', 'h-none', ''),
+      heldSeat('A04', 'h-bad', 'ps:{bad}'),
+      heldSeat('A05', 'h bad', 'ps-1'),
+      heldSeat('A06', 'h-ok', 'ps-1'),
+    ];
+    expect(sessionHoldsOf(seats)).toEqual([{ purchaseSessionId: 'ps-1', holdId: 'h-ok', seatIds: ['A06'] }]);
+    expect(sessionHoldsOf([])).toEqual([]);
+  });
+
+  test('FR-010 HL-06 ⑦ 한 홀드의 좌석이 좌석 묶음 경계(200석)에 걸쳐도 목록 칸은 하나이고 좌석이 모두 들어 있다 [S-T26]', async () => {
+    const defs = bigDefs(204);
+    // 색인 197 ~ 202의 여섯 석이 한 홀드다: 앞 묶음에 셋, 뒤 묶음에 셋
+    const crossing = defs.slice(197, 203).map((d) => d.seatId);
+    const w = world({
+      defs,
+      seatCount: 204,
+      sales: defs.filter((d) => !crossing.includes(d.seatId)).map((d) => ({ seatId: d.seatId, accountId: ACCOUNT_A, orderId: 'o-big' })),
+      holds: [...crossing].reverse().map((seatId, i) => ledger(seatId, ACCOUNT_B, tok(i + 1), { holdId: 'h-cross', purchaseSessionId: 'ps-cross' })),
+    });
+    await expect(w.run()).resolves.toMatchObject({ result: 'REBUILT', sold: 198, held: 6 });
+    expect(w.batches.map((b) => b.filter((s) => s.mode === 'HELD').length)).toEqual([3, 3]);
+    expect(w.finishes[0]!.sessionHolds).toEqual([{ purchaseSessionId: 'ps-cross', holdId: 'h-cross', seatIds: crossing }]);
+    expect(await listToolsOf({ store: w.store }).holdList(w.eventId, 'ps-cross')).toEqual({ fields: { 'h:h-cross': crossing.join(','), fh: '1' }, expireAtMs: KEEP });
   });
 });
 

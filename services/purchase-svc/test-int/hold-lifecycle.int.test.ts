@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { AUTO_CANDIDATE_PAGE, type AutoCondition, autoCandidatesOf, autoFingerprint, EXPIRY_BATCH_SIZE, ExpirySweeper, HOLD_EXTENSION_MS, RedisOrderHolds, HoldPauseView, type HoldTarget, holdLifecycleKeys, MemorySeatMap, type PaymentPauseAnswer, RedisHoldLifecycle, RedisSeatStore, RedisSweepLeases, type SeatRef, seatKeys } from '../src/modules/inventory/index.js';
 import { expireSeatsOf, okOf } from '../test/expiry-cases.js';
 import { ACCOUNT_A, ACCOUNT_B, ACCOUNT_C, ACCOUNT_D, DAY, held, holdInput, idx, newEvent, ref, SEAT_COUNT, SEAT_DEFS } from '../test/hold-cases.js';
+import { patient } from './patient-redis.js';
 import { streamItems } from './seat-stream.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
 
@@ -17,7 +18,7 @@ let life: RedisHoldLifecycle;
 
 beforeAll(async () => {
   valkey = await startValkey();
-  redis = await createHotRedis({ url: valkey.url });
+  redis = patient(await createHotRedis({ url: valkey.url }));
   store = new RedisSeatStore(redis);
   life = new RedisHoldLifecycle(redis);
 });
@@ -380,7 +381,7 @@ describe('만료 반복과 결제 정지 S-T23', () => {
   }
   async function holdAt(e: string, i: number, account: string): Promise<HoldTarget> {
     const seats = [refOf(i)];
-    const h = held(await store.hold({ eventId: e, accountId: account, purchaseSessionId: `ps-${i}`, holdId: `h-${i}`, idempotencyKey: `0190f3a1-7c2e-4a00-8000-${String(i).padStart(12, '0')}`, fingerprint: `f${i}`, seats, limit: 4, keepUntilMs: KEEP() }));
+    const h = held(await store.hold({ eventId: e, accountId: account, purchaseSessionId: `ps-${i}`, holdId: `h-${i}`, idempotencyKey: `0190f3a1-7c2e-4a00-8000-${String(i).padStart(12, '0')}`, fingerprint: `f${i}`, seats, limit: 4, keepUntilMs: KEEP(), sessionKeepUntilMs: KEEP() }));
     return { eventId: e, holdId: h.holdId, accountId: account, purchaseSessionId: `ps-${i}`, seats };
   }
   const due = async (t: HoldTarget) => {
@@ -482,8 +483,6 @@ describe('리뷰 재현(H3·M3·M4·M5·L12)', () => {
     const e = await openEvent();
     const a = await frozenHold(e);
     await setField(e, S1, 'exp', String(Date.now() - 60_000));
-    const sk = `s:session:{${a.purchaseSessionId}}`;
-    await cmd(sk, ['HSET', sk, `h:${a.holdId}`, S1]);
     const holds = new RedisOrderHolds(redis, seatMap);
     expect(await holds.check({ eventId: e, purchaseSessionId: a.purchaseSessionId, accountId: a.accountId, holdId: a.holdId })).toMatchObject({ status: 'OK' });
   });
@@ -563,7 +562,7 @@ describe('리뷰 재현(L5·L8·L9)', () => {
   async function dueHold(e: string, i: number, ordered = false): Promise<void> {
     const seats = [refOf(i)];
     const acct = `acct-r-${i}`;
-    held(await store.hold({ eventId: e, accountId: acct, purchaseSessionId: `ps-r-${i}`, holdId: `h-r-${i}`, idempotencyKey: `0190f3a1-7c2e-4a00-8000-${String(i).padStart(12, '1')}`, fingerprint: `fr${i}`, seats, limit: 4, keepUntilMs: KEEP() }));
+    held(await store.hold({ eventId: e, accountId: acct, purchaseSessionId: `ps-r-${i}`, holdId: `h-r-${i}`, idempotencyKey: `0190f3a1-7c2e-4a00-8000-${String(i).padStart(12, '1')}`, fingerprint: `fr${i}`, seats, limit: 4, keepUntilMs: KEEP(), sessionKeepUntilMs: KEEP() }));
     if (ordered) await life.markOrdered({ eventId: e, holdId: `h-r-${i}`, accountId: acct, purchaseSessionId: `ps-r-${i}`, seats }, Date.now() + 2_700_000, KEEP());
     const past = String(Date.now() - 2_000);
     await cmd(seatKeys.hold(e, i), ['HSET', seatKeys.hold(e, i), 'exp', past]);
@@ -624,6 +623,7 @@ describe('HOT-252 HELD 항목의 holdLimit(docs/features/seat-hold.md §6 1인 �
       cursorField: autoFingerprint(cond),
       limit: 2,
       keepUntilMs: keep,
+      sessionKeepUntilMs: keep,
     });
     expect(auto.kind).toBe('OK');
     // ③ 묶기 Lua가 빈 좌석 B05를 다시 잡는다(한도 인자 4)
@@ -695,15 +695,14 @@ describe('홀드 좌석 변경(클릭 즉시 홀드/해제)', () => {
     expect(await bit(e, S1)).toBe(1);
     expect(await bit(e, S3)).toBe(0);
 
-    const other = await holdOf(e, [S3], ACCOUNT_B, 'ps-b');
-    const conflict = await life.amend({ ...a, seats: [...a.seats, ref(S3)] }, { add: [], remove: [], limit: 4 }, KEEP());
-    expect(conflict.kind).toBe('OK');
+    await holdOf(e, [S3], ACCOUNT_B, 'ps-b');
+    // 목록에 없는 좌석을 지금 좌석이라고 넘기면 본 목록과 달라 좌석을 보기 전에 끝난다(HL-04)
+    expect(await life.amend({ ...a, seats: [...a.seats, ref(S3)] }, { add: [], remove: [], limit: 4 }, KEEP())).toEqual({ kind: 'LIST_CHANGED' });
     const clash = await life.amend(a, { add: [ref(S3)], remove: [ref(S1)], limit: 4 }, KEEP());
     expect(clash).toEqual({ kind: 'CONFLICT', seatId: S3 });
     expect(await bit(e, S1)).toBe(1);
     expect(await bit(e, S3)).toBe(1);
     expect(await quota(e, ACCOUNT_A)).toBe(1);
-    void other;
   });
 
   test('결제 접수로 묶인 홀드는 바꾸지 못하고 판매 정지 중에는 PAUSED다', async () => {

@@ -73,9 +73,9 @@ for (const s of SEAT_LUA) {
 
 const seat = (index, sectionIndex, seatOffset) => ({ seatId: `S${String(index).padStart(6, '0')}`, index, sectionId: `SEC${sectionIndex}`, sectionIndex, seatOffset, tierId: `T${sectionIndex % 4}` });
 const holdInputs = [
-  { eventId: 'st27e0x3', accountId: 'a42', purchaseSessionId: 'ps42', holdId: '0193f0a4-1111-7000-8000-000000000001', idempotencyKey: 'f47ac10b-58cc-4372-a567-0e02b2c3d479', fingerprint: 'a'.repeat(64), seats: [seat(7, 0, 7)], limit: 4, keepUntilMs: 1_800_000_000_000 },
+  { eventId: 'st27e0x3', accountId: 'a42', purchaseSessionId: 'ps42', holdId: '0193f0a4-1111-7000-8000-000000000001', idempotencyKey: 'f47ac10b-58cc-4372-a567-0e02b2c3d479', fingerprint: 'a'.repeat(64), seats: [seat(7, 0, 7)], limit: 4, keepUntilMs: 1_800_000_000_000, sessionKeepUntilMs: 1_730_002_760_000 },
   // 구역 경계를 넘는 넉 석(구역 두 개)
-  { eventId: 'E-big_1', accountId: 'acct_9', purchaseSessionId: 'ps-9', holdId: 'h-2', idempotencyKey: '9b2d3c1e-0000-4000-8000-000000000002', fingerprint: 'b'.repeat(64), seats: [seat(2498, 0, 2498), seat(2499, 0, 2499), seat(2500, 1, 0), seat(2501, 1, 1)], limit: 2, keepUntilMs: 1_799_999_999_999 },
+  { eventId: 'E-big_1', accountId: 'acct_9', purchaseSessionId: 'ps-9', holdId: 'h-2', idempotencyKey: '9b2d3c1e-0000-4000-8000-000000000002', fingerprint: 'b'.repeat(64), seats: [seat(2498, 0, 2498), seat(2499, 0, 2499), seat(2500, 1, 0), seat(2501, 1, 1)], limit: 2, keepUntilMs: 1_799_999_999_999, sessionKeepUntilMs: 1_730_002_760_999 },
 ];
 const expireInputs = [
   {
@@ -93,7 +93,7 @@ const replayInput = { eventId: 'E1', accountId: 'a7', idempotencyKey: 'f47ac10b-
 const dueInput = { eventId: 'E1', nowMs: 1_730_000_000_000, limit: 100 };
 const prod = probe([
   { op: 'keys', args: ['E1', 'X2', 'Y3'] },
-  ...holdInputs.map((input) => ({ op: 'hold', input, replies: { EVAL: [['OK', '1730000000000123', '1730000000000', '1730000420000']] } })),
+  ...holdInputs.map((input) => ({ op: 'hold', input, replies: { EVAL: [['OK', '1730000000000123', '1730000000000', '1730000420000', '1']] } })),
   { op: 'replay', input: replayInput, replies: { HMGET: [[null, null]] } },
   ...expireInputs.map((input) => ({ op: 'expire', input, replies: { EVAL: [['OK', '1730000000500000', '2', '1', '1', '5', '1730000000000001', '11', '1730000000000003']] } })),
   { op: 'dueExpiries', input: dueInput, replies: { ZRANGE: [['5', '1729999999000', '7', '1729999999001']], HMGET: [['h1', '1730000000000001', 'a1'], [null, null, null]] } },
@@ -115,7 +115,7 @@ test('ST27_NFR003_seatKeys는 운영 seatKeys와 이름과 결과가 같다', ()
   for (const [name, fn] of Object.entries(seatKeys)) assert.equal(fn('E1', 'X2', 'Y3'), p[name], name);
 });
 
-test('ST27_NFR003_holdCall은 운영 RedisSeatStore.hold와 같은 KEYS·ARGV를 내고, 운영이 보내는 Lua는 내보낸 seat-hold.lua와 같다', () => {
+test('ST27_NFR003_HL-08 holdCall은 운영 RedisSeatStore.hold와 같은 KEYS·ARGV(목록 키와 그 만료 시각 포함)를 내고, 운영이 보내는 Lua는 내보낸 seat-hold.lua와 같다', () => {
   const runs = prodOf('hold');
   assert.equal(runs.length, holdInputs.length);
   holdInputs.forEach((input, k) => {
@@ -126,6 +126,9 @@ test('ST27_NFR003_holdCall은 운영 RedisSeatStore.hold와 같은 KEYS·ARGV를
     assert.deepEqual(mine.keys, p.calls[0].keys);
     assert.deepEqual(mine.args, p.calls[0].args);
     assert.equal(p.calls[0].lua, exportedText['seat-hold.lua']);
+    // HL-08: 11번째 키는 구매 세션의 홀드 좌석 목록이고 9번째 값은 그 키가 사라질 시각이다(ADR-0512)
+    assert.equal(mine.keys[10], `s:{event:${input.eventId}}:holds:${input.purchaseSessionId}`);
+    assert.equal(mine.args[8], String(input.sessionKeepUntilMs));
     // 측정은 TTL(ARGV 6)만 바꾼다
     const short = holdCall({ ...input, ttlMs: 5000 });
     assert.deepEqual(short.keys, mine.keys);
@@ -191,7 +194,7 @@ test('ST27_NFR003_만료 1단계 명령과 릴레이 흉내 명령의 모양', (
 // ───────────────────────── 3. 답 읽기 ─────────────────────────
 
 test('ST27_NFR003_parseHold: OK의 토큰(약 1.7e15)을 정확히 읽고, 안전한 정수가 아니면 Error다', () => {
-  assert.deepEqual(parseHold(['OK', '1730000000000123', '1730000000000', '1730000420000']), { kind: 'OK', fencingToken: 1730000000000123, heldAtMs: 1730000000000, expiresAtMs: 1730000420000 });
+  assert.deepEqual(parseHold(['OK', '1730000000000123', '1730000000000', '1730000420000', '1']), { kind: 'OK', fencingToken: 1730000000000123, heldAtMs: 1730000000000, expiresAtMs: 1730000420000 });
   assert.deepEqual(parseHold(['CONFLICT', '7']), { kind: 'CONFLICT' });
   assert.deepEqual(parseHold([Buffer.from('REHOLD_WAIT'), '1', '7']), { kind: 'REHOLD_WAIT' });
   assert.throws(() => parseHold(['OK', '9007199254740993', '1', '2']), /안전한 정수/);
@@ -512,6 +515,12 @@ test('ST27_NFR003_seat-shard.mjs의 만료 반복은 규칙 모듈과 운영 상
   assert.ok(!/repeatEvery\(\s*1000/.test(src), '만료 반복이 1초 고정 반복으로 돌아갔다');
   // 결과에 남기는 칸(회차별은 events[].expire, 요약은 sweep)
   for (const field of ['immediate_ticks', 'cap_ticks', 'max_concurrent', 'event_ticks', 'expire_calls', 'released']) assert.ok(src.includes(`${field}`), `${field} 칸이 없다`);
+});
+
+test('ST27_NFR003_HL-08 seat-shard.mjs는 홀드를 부를 때마다 목록 만료 시각 sessionKeepUntilMs를 넘긴다(빠지면 모든 홀드가 거절되는 빠른 길의 시간을 홀드 시간으로 잰다)', () => {
+  const calls = [...readFileSync(SEAT_SHARD, 'utf8').matchAll(/\bholdCall\(\{([\s\S]*?)\}\)/g)].map((m) => m[1]);
+  assert.ok(calls.length > 0, 'holdCall을 부르는 곳을 찾지 못했다');
+  for (const call of calls) assert.match(call, /\bsessionKeepUntilMs\b/, `목록 만료 시각이 없다: ${call.trim()}`);
 });
 
 // ───────────────────────── 6. 정식 측정 계획과 상태 파일 ─────────────────────────

@@ -151,6 +151,8 @@ async function inputFor(store: MemorySeatStore, map: MemorySeatMap, c: AutoCondi
     cursorField: `${c.firstTierId}:${c.count}:${c.wheelchair ? 1 : 0}:${c.allowSplit ? 1 : 0}:${c.secondTierId ?? ''}`,
     limit: LIMIT,
     keepUntilMs: NOW + DAY + KEEP_AFTER_SALE_END_MS,
+    // 최대 체류 45분 + 60초. 목록에 쓰는 것은 test/hold-cases.ts HL-01·HL-05가 본다
+    sessionKeepUntilMs: NOW + 46 * 60_000,
     ...over,
   };
 }

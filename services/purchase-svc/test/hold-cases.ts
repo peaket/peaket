@@ -5,12 +5,15 @@ import { createHash, randomUUID } from 'node:crypto';
 import { type Clock, systemClock, uuidv7 } from '@peaket/platform';
 import { expect, test } from 'vitest';
 import {
+  type AutoHoldInput,
+  type AutoHoldResult,
   HOLD_TTL_MS,
   type HeldHold,
   type HoldInput,
   type HoldResult,
   IDEM_TTL_MS,
   type MemorySeatDef,
+  MemorySeatStore,
   type SeatRef,
   type SeatStore,
   SeatStoreUnavailable,
@@ -65,21 +68,57 @@ export function fingerprintOf(seatIds: readonly string[]): string {
   return createHash('sha256').update([...seatIds].sort().join('\n'), 'utf8').digest('hex');
 }
 
-/** HoldInput 만들기(부르는 쪽 HoldSeats가 맞추는 규칙대로: 좌석 ID 오름차순, 지문, 새 holdId) */
+/** 구매 세션을 따로 주지 않을 때 그 계정이 쓰는 구매 세션 ID */
+export const sessionOf = (accountId: string) => `ps-${accountId.slice(-4)}`;
+
+/** HoldInput 만들기(부르는 쪽 HoldSeats가 맞추는 규칙대로: 좌석 ID 오름차순, 지문, 새 holdId). 목록 키 수명을 따로 주지 않으면 회차 키 수명과 같다(최대 체류를 모르는 세션, seat-hold.md §3) */
 export function holdInput(eventId: string, seatIds: readonly string[], c: Partial<Omit<HoldInput, 'eventId' | 'seats'>> & { keepUntilMs: number }): HoldInput {
   const sorted = [...seatIds].sort();
   const accountId = c.accountId ?? ACCOUNT_A;
   return {
     eventId,
     accountId,
-    purchaseSessionId: c.purchaseSessionId ?? `ps-${accountId.slice(-4)}`,
+    purchaseSessionId: c.purchaseSessionId ?? sessionOf(accountId),
     holdId: c.holdId ?? uuidv7(systemClock),
     idempotencyKey: c.idempotencyKey ?? randomUUID(),
     fingerprint: c.fingerprint ?? fingerprintOf(sorted),
     seats: sorted.map(ref),
     limit: c.limit ?? 4,
     keepUntilMs: c.keepUntilMs,
+    sessionKeepUntilMs: c.sessionKeepUntilMs ?? c.keepUntilMs,
   };
+}
+
+/** AutoHoldInput 만들기: 연석 묶음 하나에 seats를 그대로 담는다(좌석을 고르는 규칙은 auto-assign.test.ts가 본다) */
+export function autoHoldInput(eventId: string, seats: readonly SeatRef[], c: Partial<Omit<AutoHoldInput, 'eventId' | 'groups' | 'count'>> & { keepUntilMs: number }): AutoHoldInput {
+  const accountId = c.accountId ?? ACCOUNT_A;
+  return {
+    eventId,
+    accountId,
+    purchaseSessionId: c.purchaseSessionId ?? sessionOf(accountId),
+    holdId: c.holdId ?? uuidv7(systemClock),
+    idempotencyKey: c.idempotencyKey ?? randomUUID(),
+    fingerprint: c.fingerprint ?? fingerprintOf(['auto', ...seats.map((s) => s.seatId)]),
+    count: seats.length,
+    groups: [{ assignResult: 'FIRST', split: false, seats }],
+    cursor: c.cursor ?? 0,
+    cursorField: c.cursorField ?? `R:${seats.length}:0:0:`,
+    limit: c.limit ?? 4,
+    keepUntilMs: c.keepUntilMs,
+    sessionKeepUntilMs: c.sessionKeepUntilMs ?? c.keepUntilMs,
+  };
+}
+
+/**
+ * 구매 세션의 홀드 좌석 목록 키(ADR-0512). docs/data.md §3 `s:{event:E}:holds:{jti}`를 시험이 따로 적은 것이다.
+ * 운영 seatKeys.holds가 같은 이름인지는 redis-seat-store.test.ts HL-08이 본다
+ */
+export const holdListKey = (eventId: string, purchaseSessionId: string) => `s:{event:${eventId}}:holds:${purchaseSessionId}`;
+
+/** 목록 키 하나의 모습: 칸(`h:{holdId}` = 좌석 ID 쉼표 글, `fh`, `end`)과 키가 사라지는 시각(epoch ms, 수명이 없으면 null) */
+export interface HoldList {
+  fields: Record<string, string>;
+  expireAtMs: number | null;
 }
 
 /** 저장소 하나와 그 키를 직접 채우고 읽는 도구. 키 이름은 docs/data.md §3(seatKeys)이다 */
@@ -128,7 +167,45 @@ export interface SeatHarness {
   prepare?(eventId: string): Promise<void>;
   /** 그 회차 구역 채널로 보낸 샤드 Pub/Sub(보낸 차례). 메모리는 저장소가 적은 것, Valkey는 prepare에서 구독한 연결이 받은 것 */
   published(eventId: string): Promise<{ channel: string; message: string }[]>;
+  /** 구매 세션의 홀드 좌석 목록(holdListKey). 키가 없으면 null. 메모리 저장소의 하네스는 주지 않아도 된다(listToolsOf가 db에서 읽는다) */
+  holdList?(eventId: string, purchaseSessionId: string): Promise<HoldList | null>;
+  /** 목록에 끝 표시(end 1)를 둔다: 세션이 끝날 때 닫기 Lua가 쓰는 것을 흉내 낸다. 수명은 건드리지 않는다 */
+  endSession?(eventId: string, purchaseSessionId: string): Promise<void>;
 }
+
+/** 목록을 읽고 끝 표시를 두는 도구. 하네스가 주지 않으면 메모리 저장소의 MemorySeatEvent.sessionHolds(구매 세션 ID → 목록)를 바로 읽고 쓴다 */
+export function listToolsOf(h: Pick<SeatHarness, 'store' | 'holdList' | 'endSession'>): { holdList: NonNullable<SeatHarness['holdList']>; endSession: NonNullable<SeatHarness['endSession']> } {
+  if (h.holdList && h.endSession) return { holdList: h.holdList, endSession: h.endSession };
+  const { store } = h;
+  if (!(store instanceof MemorySeatStore)) throw new Error('하네스에 목록 도구(holdList·endSession)가 없다');
+  return {
+    holdList: async (e, ps) => {
+      const ev = store.db.event(e);
+      const list = ev.sessionHolds?.get(ps);
+      if (!list) return null;
+      return {
+        fields: { ...Object.fromEntries([...list.holds].map(([id, seatIds]) => [`h:${id}`, seatIds.join(',')])), ...(list.first ? { fh: '1' } : {}), ...(list.ended ? { end: '1' } : {}) },
+        expireAtMs: ev.expireAt.get(holdListKey(e, ps)) ?? null,
+      };
+    },
+    endSession: async (e, ps) => {
+      const lists = store.db.event(e).sessionHolds;
+      if (!lists) throw new Error('MemorySeatEvent.sessionHolds가 없다(메모리 저장소가 구매 세션의 홀드 목록을 두지 않는다)');
+      const list = lists.get(ps);
+      lists.set(ps, { holds: list?.holds ?? new Map<string, string[]>(), first: list?.first ?? false, ended: true });
+    },
+  };
+}
+
+/** 다시 만들기의 끝내기(finish)가 받지 않는 되살린 홀드(assertRebuildFinish): 키와 칸의 이름에 들어가는 두 ID의 모양, 좌석 수 1 ~ 10 */
+export const BAD_SESSION_HOLDS: [string, { purchaseSessionId: string; holdId: string; seatIds: string[] }][] = [
+  ['구매 세션 ID가 빈 글', { purchaseSessionId: '', holdId: 'h-1', seatIds: ['A03'] }],
+  ['구매 세션 ID가 해시 태그를 깸', { purchaseSessionId: 'ps}{x', holdId: 'h-1', seatIds: ['A03'] }],
+  ['holdId에 칸 구분자가 있음', { purchaseSessionId: 'ps-1', holdId: 'h:1', seatIds: ['A03'] }],
+  ['holdId가 65자', { purchaseSessionId: 'ps-1', holdId: 'h'.repeat(65), seatIds: ['A03'] }],
+  ['좌석이 없음', { purchaseSessionId: 'ps-1', holdId: 'h-1', seatIds: [] }],
+  ['좌석이 열하나', { purchaseSessionId: 'ps-1', holdId: 'h-1', seatIds: SEAT_DEFS.slice(0, 11).map((d) => d.seatId) }],
+];
 
 /** 결과가 OK(또는 IDEM_REPLAY)인지 보고 HeldHold 칸만 꺼낸다 */
 export function held(r: HoldResult, kind: 'OK' | 'IDEM_REPLAY' = 'OK'): HeldHold {
@@ -159,8 +236,8 @@ export function replayOf(store: SeatStore): (i: ReplayInput) => Promise<ReplayRe
   return (i) => f.call(store, i);
 }
 
-/** 저장소 호출이 일시 장애가 아닌 Error로 끝나는지 본다(풀리면 그 결과가 실패 문구에 보인다). 표의 줄마다 부를 수 있게 expect.soft로 본다 */
-export async function expectBug(p: Promise<unknown>, what?: unknown): Promise<void> {
+/** 저장소 호출이 일시 장애가 아닌 Error로 끝나는지 본다(풀리면 그 결과가 실패 문구에 보인다). message를 주면 오류 글에 그것이 들어 있어야 한다. 표의 줄마다 부를 수 있게 expect.soft로 본다 */
+export async function expectBug(p: Promise<unknown>, what?: unknown, message?: string): Promise<void> {
   const out = await p.then(
     (v: unknown) => ({ ok: true as const, v }),
     (x: unknown) => ({ ok: false as const, x }),
@@ -169,14 +246,17 @@ export async function expectBug(p: Promise<unknown>, what?: unknown): Promise<vo
   if (out.ok) return;
   expect.soft(out.x, `${JSON.stringify(what) ?? ''} 던진 것: ${String(out.x)}`).toBeInstanceOf(Error);
   expect.soft(out.x, `${JSON.stringify(what) ?? ''} 일시 장애로 던졌다`).not.toBeInstanceOf(SeatStoreUnavailable);
+  if (message !== undefined) expect.soft(String(out.x), JSON.stringify(what)).toContain(message);
 }
 
 const ACCOUNTS = [ACCOUNT_A, ACCOUNT_B, ACCOUNT_C, ACCOUNT_D];
 
-/** 회차 키 전체의 모습('아무것도 바뀌지 않았다'를 보려고 앞뒤로 견준다) */
+/** 회차 키 전체의 모습('아무것도 바뀌지 않았다'를 보려고 앞뒤로 견준다). 목록은 네 계정의 기본 구매 세션 것이다 */
 async function snapshot(h: SeatHarness, e: string) {
   const all = SEAT_DEFS.map((d) => d.index);
+  const { holdList } = listToolsOf(h);
   return {
+    lists: await Promise.all(ACCOUNTS.map((a) => holdList(e, sessionOf(a)))),
     bits: await Promise.all(all.map((i) => h.bit(e, i))),
     holds: await Promise.all(all.map((i) => h.holdHash(e, i))),
     expiry: await Promise.all(all.map((i) => h.expiryScore(e, i))),
@@ -421,10 +501,10 @@ export function holdCases(name: string, setup: () => Promise<SeatHarness>): void
     expect(await h.quota(e, ACCOUNT_B)).toBe(4);
   });
 
-  // ---- 검사 차례의 모든 쌍(seat-hold.md §3 '검사 차례' 1~6) ----
+  // ---- 검사 차례의 모든 쌍(seat-hold.md §3 '검사 차례' 1~6, 6은 끝난 세션이 한도보다 먼저다) ----
 
-  test(`[${name}] FR010_ST24_ST33_POL011_ 두 검사에 함께 걸리면 앞 차례의 결과이고(세대 키 → 멱등 키 재사용 → 정지 → 경합 → 방금 놓은 좌석 → 한도, 모든 쌍) 아무것도 쓰지 않는다`, async () => {
-    const checks = ['NOT_READY', 'IDEM_REUSED', 'PAUSED', 'CONFLICT', 'REHOLD_WAIT', 'QUOTA_EXCEEDED'] as const;
+  test(`[${name}] FR010_ST24_ST33_POL011_ HL-03 두 검사에 함께 걸리면 앞 차례의 결과이고(세대 키 → 멱등 키 재사용 → 정지 → 경합 → 방금 놓은 좌석 → 끝난 세션 → 한도, 모든 쌍) 아무것도 쓰지 않는다`, async () => {
+    const checks = ['NOT_READY', 'IDEM_REUSED', 'PAUSED', 'CONFLICT', 'REHOLD_WAIT', 'SESSION_ENDED', 'QUOTA_EXCEEDED'] as const;
     for (let a = 0; a < checks.length; a++) {
       for (let b = a + 1; b < checks.length; b++) {
         const pair = [checks[a]!, checks[b]!];
@@ -435,6 +515,7 @@ export function holdCases(name: string, setup: () => Promise<SeatHarness>): void
         if (on('IDEM_REUSED')) held(await hold(['A09'], { accountId: ACCOUNT_A, idempotencyKey: k }));
         if (on('CONFLICT')) held(await hold(['A05'], { accountId: ACCOUNT_B }));
         if (on('REHOLD_WAIT')) await h.setRel(e, ACCOUNT_A, idx('A05'), h.clock.now() + 60_000);
+        if (on('SESSION_ENDED')) await listToolsOf(h).endSession(e, sessionOf(ACCOUNT_A));
         // 보유 2 + 1석 > 한도 2. 이 조건이 없으면 보유 0~1이라 한도 안이다
         if (on('QUOTA_EXCEEDED')) await h.setQuota(e, ACCOUNT_A, 2);
         if (on('PAUSED')) await h.setCtl(e, { paused: '1' });
@@ -447,14 +528,15 @@ export function holdCases(name: string, setup: () => Promise<SeatHarness>): void
     }
   });
 
-  test(`[${name}] ST24_① 같은 키·같은 좌석의 재생은 정지·경합·방금 놓은 좌석·한도보다 먼저다(처음 응답 그대로, 아무것도 쓰지 않음)`, async () => {
-    for (const other of ['경합·한도', '정지', '방금 놓은 좌석'] as const) {
+  test(`[${name}] ST24_① HL-05 같은 키·같은 좌석의 재생은 정지·경합·방금 놓은 좌석·끝난 세션·한도보다 먼저다(처음 응답 그대로, 아무것도 쓰지 않음)`, async () => {
+    for (const other of ['경합·한도', '정지', '방금 놓은 좌석', '끝난 세션'] as const) {
       const { h, e, hold, keepUntilMs } = await world();
       const k = randomUUID();
       // 처음 홀드 뒤 그 좌석 비트는 1이고 보유 2 + 2석 > 한도 2라, 재생 요청은 늘 경합·한도 조건과 함께다
       const first = held(await hold(['A09', 'A10'], { accountId: ACCOUNT_A, idempotencyKey: k, limit: 2 }));
       if (other === '정지') await h.setCtl(e, { suspended: '1' });
       if (other === '방금 놓은 좌석') await h.setRel(e, ACCOUNT_A, idx('A10'), h.clock.now() + 60_000);
+      if (other === '끝난 세션') await listToolsOf(h).endSession(e, sessionOf(ACCOUNT_A));
       await h.tick();
       const before = await snapshot(h, e);
       const r = await hold(['A10', 'A09'], { accountId: ACCOUNT_A, idempotencyKey: k, limit: 2, keepUntilMs: keepUntilMs + DAY });
@@ -794,5 +876,153 @@ export function holdCases(name: string, setup: () => Promise<SeatHarness>): void
     expect(await h.epoch(e)).toEqual({ epoch: seatEpoch, node: 'standalone' });
     expect(await h.expireAt(e, seatKeys.bitmap(e))).toBe(K);
     expect(await h.expireAt(e, seatKeys.epoch(e))).toBe(K);
+  });
+
+  // ---- 구매 세션의 홀드 좌석 목록(seat-hold.md §3 '구매 세션의 홀드 좌석 목록과 첫 홀드 표시', data.md §3, ADR-0512) ----
+
+  /** 세션 최대 체류 45분 + 60초. 회차 키 수명(world의 이틀)과 달라, 둘을 바꿔 쓰면 드러난다 */
+  const SESSION_KEEP_MS = 46 * 60_000;
+
+  test(`[${name}] FR-010 HL-01 ① 홀드는 좌석과 함께 목록에 h:{holdId}(좌석 ID 오름차순 쉼표 글)와 fh 1을 쓰고, firstInSession은 그 세션의 첫 홀드만 true다(세션마다 따로 센다)`, async () => {
+    const { h, e, input } = await world();
+    const { holdList } = listToolsOf(h);
+    const first = input(['B01', 'A02', 'A01'], { purchaseSessionId: 'ps-one' });
+    expect(await h.store.hold(first)).toMatchObject({ kind: 'OK', holdId: first.holdId, firstInSession: true });
+    expect((await holdList(e, 'ps-one'))?.fields).toEqual({ [`h:${first.holdId}`]: 'A01,A02,B01', fh: '1' });
+    const second = input(['A03'], { purchaseSessionId: 'ps-one' });
+    expect(await h.store.hold(second)).toMatchObject({ kind: 'OK', holdId: second.holdId, firstInSession: false });
+    // 다른 세션의 홀드는 자기 목록에만 적힌다
+    const other = input(['A04'], { accountId: ACCOUNT_B, purchaseSessionId: 'ps-two' });
+    expect(await h.store.hold(other)).toMatchObject({ kind: 'OK', holdId: other.holdId, firstInSession: true });
+    expect((await holdList(e, 'ps-one'))?.fields).toEqual({ [`h:${first.holdId}`]: 'A01,A02,B01', [`h:${second.holdId}`]: 'A03', fh: '1' });
+    expect((await holdList(e, 'ps-two'))?.fields).toEqual({ [`h:${other.holdId}`]: 'A04', fh: '1' });
+  });
+
+  test(`[${name}] FR-010 HL-01 ② 목록 키는 sessionKeepUntilMs에 사라지고 좌석 키의 keepUntilMs와 따로다. 더 늦은 값이면 올리고 더 이르면 둔다`, async () => {
+    const { h, e, keepUntilMs, hold } = await world();
+    const { holdList } = listToolsOf(h);
+    const keep = h.clock.now() + SESSION_KEEP_MS;
+    const at = async () => (await holdList(e, 'ps-one'))?.expireAtMs;
+    held(await hold(['A01'], { purchaseSessionId: 'ps-one', sessionKeepUntilMs: keep }));
+    expect(await at()).toBe(keep);
+    expect(await h.expireAt(e, seatKeys.hold(e, idx('A01')))).toBe(keepUntilMs);
+    held(await hold(['A02'], { purchaseSessionId: 'ps-one', sessionKeepUntilMs: keep + 60_000 }));
+    expect(await at()).toBe(keep + 60_000);
+    held(await hold(['A03'], { purchaseSessionId: 'ps-one', sessionKeepUntilMs: keep }));
+    expect(await at()).toBe(keep + 60_000);
+  });
+
+  /** 좌석 ID 차례와 색인 차례가 다른 연석(색인 4 = Z05, 색인 5 = A06): 자동 배정의 목록은 색인 차례다 */
+  const CROSSED: SeatRef[] = [{ ...ref('A05'), seatId: 'Z05' }, ref('A06')];
+
+  test(`[${name}] FR-010 HL-01 ③ 자동 배정도 잡은 좌석만 색인 차례로 목록에 함께 쓰고 첫 홀드인지 돌려준다. 수명은 sessionKeepUntilMs다`, async () => {
+    const { h, e, keepUntilMs, input } = await world();
+    const { holdList } = listToolsOf(h);
+    const keep = h.clock.now() + SESSION_KEEP_MS;
+    const auto = autoHoldInput(e, CROSSED, { purchaseSessionId: 'ps-one', keepUntilMs, sessionKeepUntilMs: keep });
+    expect(await h.store.holdAuto(auto)).toMatchObject({ kind: 'OK', holdId: auto.holdId, seatIndexes: [4, 5], firstInSession: true });
+    expect(await holdList(e, 'ps-one')).toEqual({ fields: { [`h:${auto.holdId}`]: 'Z05,A06', fh: '1' }, expireAtMs: keep });
+    // 직접 선택과 자동 배정은 한 세션의 첫 홀드를 함께 센다
+    const direct = input(['A01'], { purchaseSessionId: 'ps-one', sessionKeepUntilMs: keep });
+    expect(await h.store.hold(direct)).toMatchObject({ kind: 'OK', firstInSession: false });
+    // 분리 후보 셋 가운데 A01은 찼고 A09는 남는다: 고른 A08만 적는다
+    const split = { ...autoHoldInput(e, [ref('A08')], { purchaseSessionId: 'ps-one', keepUntilMs, sessionKeepUntilMs: keep }), groups: [{ assignResult: 'FIRST_SPLIT' as const, split: true, seats: [ref('A01'), ref('A08'), ref('A09')] }] };
+    expect(await h.store.holdAuto(split)).toMatchObject({ kind: 'OK', seatIndexes: [idx('A08')], firstInSession: false });
+    expect((await holdList(e, 'ps-one'))?.fields).toEqual({ [`h:${auto.holdId}`]: 'Z05,A06', [`h:${direct.holdId}`]: 'A01', [`h:${split.holdId}`]: 'A08', fh: '1' });
+  });
+
+  test(`[${name}] FR-010 HL-03 ① 끝난 세션(end)의 홀드와 자동 배정은 SESSION_ENDED이고 아무것도 쓰지 않는다. 같은 계정의 다른 세션은 잡는다`, async () => {
+    const { h, e, keepUntilMs, hold } = await world();
+    held(await hold(['A01'], { accountId: ACCOUNT_A }));
+    await listToolsOf(h).endSession(e, sessionOf(ACCOUNT_A));
+    const before = await snapshot(h, e);
+    const keys = [randomUUID(), randomUUID()] as const;
+    // 더 늦은 수명을 넘겨, 거절이 키 수명을 건드리면 드러나게 한다
+    const later = { accountId: ACCOUNT_A, keepUntilMs: keepUntilMs + DAY, sessionKeepUntilMs: keepUntilMs + DAY };
+    expect(await hold(['A02'], { ...later, idempotencyKey: keys[0] })).toEqual({ kind: 'SESSION_ENDED' });
+    expect(await h.store.holdAuto(autoHoldInput(e, [ref('A03')], { ...later, idempotencyKey: keys[1] }))).toEqual({ kind: 'SESSION_ENDED' });
+    expect(await snapshot(h, e)).toEqual(before);
+    for (const key of keys) expect(await h.idem(e, ACCOUNT_A, key)).toBeNull();
+    expect(await hold(['A02'], { accountId: ACCOUNT_A, purchaseSessionId: 'ps-next' })).toMatchObject({ kind: 'OK', firstInSession: true });
+  });
+
+  test(`[${name}] FR-010 HL-03 ② 목록이 사라질 시각(sessionKeepUntilMs)이 지금 이하면 이미 끝난 세션이라 SESSION_ENDED이고 아무것도 쓰지 않는다`, async () => {
+    const { h, e, keepUntilMs, hold } = await world();
+    // 메모리는 '지금'과 같은 값(경계), Valkey는 두 시계의 차이만큼 앞선 값이다
+    const past = h.clock.now() - h.skewMs;
+    const before = await snapshot(h, e);
+    const key = randomUUID();
+    expect(await hold(['A01'], { idempotencyKey: key, sessionKeepUntilMs: past })).toEqual({ kind: 'SESSION_ENDED' });
+    expect(await h.store.holdAuto(autoHoldInput(e, [ref('A02')], { keepUntilMs, idempotencyKey: key, sessionKeepUntilMs: past }))).toEqual({ kind: 'SESSION_ENDED' });
+    expect(await snapshot(h, e)).toEqual(before);
+    expect(await h.idem(e, ACCOUNT_A, key)).toBeNull();
+  });
+
+  type World = Awaited<ReturnType<typeof world>>;
+  /** 이미 A09를 잡아 목록이 있는 세션이 한 번 더 부르기 전의 준비. 멱등 키를 돌려주면 그 호출이 그 키를 쓴다 */
+  type Arrange = (w: World, firstKey: string) => Promise<string | void>;
+  const notReady: Arrange = ({ h, e }) => h.dropEpoch(e);
+  const sameKey: Arrange = async (_w, firstKey) => firstKey;
+  const paused: Arrange = ({ h, e }) => h.setCtl(e, { paused: '1' });
+  const takenByOther: Arrange = async ({ hold }) => void held(await hold(['A05'], { accountId: ACCOUNT_B }));
+  const justReleased: Arrange = ({ h, e }) => h.setRel(e, ACCOUNT_A, idx('A05'), h.clock.now() + 60_000);
+  const ended: Arrange = ({ h, e }) => listToolsOf(h).endSession(e, sessionOf(ACCOUNT_A));
+  const overLimit: Arrange = ({ h, e }) => h.setQuota(e, ACCOUNT_A, 4);
+
+  /** 준비한 뒤 더 늦은 목록 수명으로 부르고, 목록의 칸과 수명이 그대로인지 본다. 그 호출의 결과 종류를 돌려준다 */
+  async function kindLeavingList(arrange: Arrange, call: (w: World, c: { idempotencyKey: string; sessionKeepUntilMs: number }) => Promise<HoldResult | AutoHoldResult>) {
+    const w = await world();
+    const { holdList } = listToolsOf(w.h);
+    const keep = w.h.clock.now() + SESSION_KEEP_MS;
+    const firstKey = randomUUID();
+    const first = w.input(['A09'], { accountId: ACCOUNT_A, idempotencyKey: firstKey, sessionKeepUntilMs: keep });
+    held(await w.h.store.hold(first));
+    const idempotencyKey = (await arrange(w, firstKey)) ?? randomUUID();
+    const before = await holdList(w.e, sessionOf(ACCOUNT_A));
+    expect(before).toMatchObject({ fields: { [`h:${first.holdId}`]: 'A09', fh: '1' }, expireAtMs: keep });
+    const r = await call(w, { idempotencyKey, sessionKeepUntilMs: keep + DAY });
+    expect(await holdList(w.e, sessionOf(ACCOUNT_A))).toEqual(before);
+    return r.kind;
+  }
+
+  test.each<[HoldResult['kind'], string, Arrange]>([
+    ['NOT_READY', '세대 키 없음', notReady],
+    ['IDEM_REUSED', '같은 키에 다른 좌석', sameKey],
+    ['PAUSED', '판매 정지', paused],
+    ['CONFLICT', '다른 사람이 잡음', takenByOther],
+    ['REHOLD_WAIT', '방금 놓은 좌석', justReleased],
+    ['SESSION_ENDED', '끝난 세션', ended],
+    ['QUOTA_EXCEEDED', '한도 초과', overLimit],
+  ])(`[${name}] FR-010 HL-05 ① 홀드가 %s(%s)로 끝나면 목록의 칸과 수명이 그대로다`, async (kind, _why, arrange) => {
+    expect(await kindLeavingList(arrange, ({ hold }, c) => hold(['A05'], { accountId: ACCOUNT_A, ...c }))).toBe(kind);
+  });
+
+  test(`[${name}] FR-010 HL-05 ② 홀드의 멱등 재생(IDEM_REPLAY)은 목록의 칸과 수명을 바꾸지 않는다`, async () => {
+    expect(await kindLeavingList(sameKey, ({ hold }, c) => hold(['A09'], { accountId: ACCOUNT_A, ...c }))).toBe('IDEM_REPLAY');
+  });
+
+  test.each<[AutoHoldResult['kind'], string, Arrange]>([
+    ['NOT_READY', '세대 키 없음', notReady],
+    ['IDEM_REUSED', '같은 키에 다른 조건', sameKey],
+    ['PAUSED', '판매 정지', paused],
+    ['QUOTA_EXCEEDED', '한도 초과', overLimit],
+    ['NEXT', '후보를 다른 사람이 잡음', takenByOther],
+    ['NEXT', '후보가 방금 놓은 좌석', justReleased],
+    ['SESSION_ENDED', '끝난 세션', ended],
+  ])(`[${name}] FR-010 HL-05 ③ 자동 배정이 %s(%s)로 끝나면 목록의 칸과 수명이 그대로다`, async (kind, _why, arrange) => {
+    expect(await kindLeavingList(arrange, ({ h, e, keepUntilMs }, c) => h.store.holdAuto(autoHoldInput(e, [ref('A05')], { accountId: ACCOUNT_A, keepUntilMs, ...c })))).toBe(kind);
+  });
+
+  test(`[${name}] FR-010 HL-05 ④ 자동 배정의 멱등 재생(IDEM_REPLAY)은 목록의 칸과 수명을 바꾸지 않는다`, async () => {
+    const { h, e, keepUntilMs } = await world();
+    const { holdList } = listToolsOf(h);
+    const keep = h.clock.now() + SESSION_KEEP_MS;
+    const first = autoHoldInput(e, [ref('A05')], { keepUntilMs, sessionKeepUntilMs: keep });
+    expect((await h.store.holdAuto(first)).kind).toBe('OK');
+    const before = await holdList(e, first.purchaseSessionId);
+    expect(before).toEqual({ fields: { [`h:${first.holdId}`]: 'A05', fh: '1' }, expireAtMs: keep });
+    const again = autoHoldInput(e, [ref('A05')], { keepUntilMs, idempotencyKey: first.idempotencyKey, sessionKeepUntilMs: keep + DAY });
+    expect(await h.store.holdAuto(again)).toMatchObject({ kind: 'IDEM_REPLAY', holdId: first.holdId });
+    expect(await holdList(e, first.purchaseSessionId)).toEqual(before);
   });
 }

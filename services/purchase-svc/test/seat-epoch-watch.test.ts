@@ -407,6 +407,7 @@ describe('SeatEpochWatch와 MemorySeatStore(세대 올리기 Lua의 쌍둥이, �
       seats: [seat],
       limit: 4,
       keepUntilMs,
+      sessionKeepUntilMs: keepUntilMs,
     });
     expect(r.kind).toBe('OK');
     expect(store.db.event(EV_A).epoch).toMatchObject({ epoch: NOW_SEC + 1, node: PROMOTED, bumps: 1 });

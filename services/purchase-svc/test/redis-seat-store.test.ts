@@ -1,7 +1,10 @@
-// 좌석 Redis 어댑터(RedisSeatStore의 만료·호출 마감·메모리 부족, RedisSweepLeases)를 가짜 연결로 본다(docs/features/seat-hold.md §3·§5·§9,
-// adapters/expire-lua.ts의 KEYS·ARGV, docs/data.md §3 s:{event:E}:sweep, BUILD_ORDER PRF-135). 실제 Valkey에서 같은 사례는 test-int에서 돈다.
+// 좌석 Redis 어댑터(RedisSeatStore의 홀드·만료·호출 마감·메모리 부족·다시 만들기 끝, RedisHoldLifecycle, RedisSweepLeases)를 가짜 연결로 본다
+// (docs/features/seat-hold.md §3·§5·§6·§9, adapters의 Lua마다 KEYS·ARGV, docs/data.md §3 s:{event:E}:sweep·s:{event:E}:holds:{jti}, BUILD_ORDER PRF-135, ADR-0512).
+// 실제 Valkey에서 같은 사례는 test-int에서 돈다.
 import { type HotRedis, RedisDeadlineError, type RedisScript } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
+import { CLOSE_SESSION_HOLDS_LUA, HOLD_AMEND_LUA, HOLD_EXTEND_LUA, HOLD_GRACE_LUA, HOLD_READ_LUA, HOLD_RELEASE_LUA } from '../src/modules/inventory/adapters/hold-lifecycle-lua.js';
+import { REBUILD_SESSION_HOLDS_LUA } from '../src/modules/inventory/adapters/rebuild-lua.js';
 import {
   AUTO_HOLD_LUA,
   autoFingerprint,
@@ -10,15 +13,21 @@ import {
   EXPIRE_LUA,
   type ExpireInput,
   type ExpireSeat,
+  FINISH_REBUILD_LUA,
+  HOLD_LUA,
   HOLD_TTL_MS,
+  type HoldTarget,
+  REBUILD_QUOTAS_LUA,
+  RedisHoldLifecycle,
   RedisSeatStore,
   RedisSweepLeases,
   REHOLD_WAIT_MS,
   SeatStoreUnavailable,
+  slotOf,
   SWEEP_LEASE_TTL_MS,
   seatKeys,
 } from '../src/modules/inventory/index.js';
-import { ACCOUNT_A, ACCOUNT_B, DAY, holdInput, ref } from './hold-cases.js';
+import { ACCOUNT_A, ACCOUNT_B, BAD_SESSION_HOLDS, DAY, holdInput, holdListKey, ref } from './hold-cases.js';
 
 const NOW = Date.parse('2026-11-04T03:00:00.000Z');
 const OOM_TEXT = "OOM command not allowed when used memory > 'maxmemory'.";
@@ -62,6 +71,8 @@ const settle = (p: Promise<unknown>) =>
 
 const E = 'ev-x';
 const KEEP = NOW + 2 * DAY;
+/** 구매 세션의 목록 키 수명(최대 체류 45분 + 60초). 회차 키 수명과 다르다 */
+const SESSION_KEEP = NOW + 46 * 60_000;
 const HA = { holdId: 'h3', fencingToken: '1700000000000003', owner: ACCOUNT_A };
 const HB = { holdId: 'h20', fencingToken: '1700000000000020', owner: ACCOUNT_B };
 /** A의 두 좌석(A04·A05), B의 좌석 B01과 판에 없는 색인 35, 고아 36 */
@@ -389,6 +400,7 @@ describe('RedisSeatStore.holdAuto(자동 배정 Lua 한 번)', () => {
     cursorField: 'R:2:0:0:',
     limit: 4,
     keepUntilMs: KEEP,
+    sessionKeepUntilMs: SESSION_KEEP,
   };
 
   test('HOT080_ 자동 배정 Lua는 비트 읽기·rel·보유 수·NEXT·auto_cur를 갖는다', () => {
@@ -403,10 +415,10 @@ describe('RedisSeatStore.holdAuto(자동 배정 Lua 한 번)', () => {
       expect(AUTO_HOLD_LUA).toContain(needle);
   });
 
-  test('HOT080_ 자동 배정 Lua의 KEYS·ARGV와 OK 결과(좌석 색인·배정 결과·다음 커서)를 옮긴다', async () => {
-    const f = fake(() => ['OK', '1700000000000001', '1700000000000000', '1700000000042000', '0,1', 'FIRST', '1']);
+  test('HOT080_ HL-08 자동 배정 Lua의 KEYS(12번째가 목록 키)·ARGV(13번째가 목록 만료 시각)와 OK 결과(좌석 색인·배정 결과·다음 커서·첫 홀드)를 옮긴다', async () => {
+    const f = fake(() => ['OK', '1700000000000001', '1700000000000000', '1700000000042000', '0,1', 'FIRST', '1', '1']);
     const r = await new RedisSeatStore(f.redis).holdAuto(input);
-    expect(r).toEqual({ kind: 'OK', holdId: 'h-auto', fencingToken: 1700000000000001, heldAtMs: 1700000000000000, expiresAtMs: 1700000000042000, seatIndexes: [0, 1], assignResult: 'FIRST', nextCursor: 1 });
+    expect(r).toEqual({ kind: 'OK', holdId: 'h-auto', fencingToken: 1700000000000001, heldAtMs: 1700000000000000, expiresAtMs: 1700000000042000, seatIndexes: [0, 1], assignResult: 'FIRST', nextCursor: 1, firstInSession: true });
     const c = f.calls[0]!;
     expect(c.kind).toBe('eval');
     expect(c.script!.source).toBe(AUTO_HOLD_LUA);
@@ -422,10 +434,35 @@ describe('RedisSeatStore.holdAuto(자동 배정 Lua 한 번)', () => {
       seatKeys.secver(E),
       seatKeys.fence(E),
       seatKeys.autoCur(E),
+      holdListKey(E, 'ps-a'),
       seatKeys.hold(E, 0),
       seatKeys.hold(E, 1),
     ]);
-    expect(c.args.slice(0, 16)).toEqual([ACCOUNT_A, 'ps-a', 'h-auto', autoFingerprint(cond), '4', String(HOLD_TTL_MS), String(KEEP), seatKeys.section(E, ''), 'R:2:0:0:', '0', '1', '2', 'FIRST', '0', '2', '0']);
+    expect(c.args).toEqual([
+      ACCOUNT_A,
+      'ps-a',
+      'h-auto',
+      autoFingerprint(cond),
+      '4',
+      String(HOLD_TTL_MS),
+      String(KEEP),
+      seatKeys.section(E, ''),
+      'R:2:0:0:',
+      '0',
+      '1',
+      '2',
+      String(SESSION_KEEP),
+      ...['FIRST', '0', '2'],
+      ...['0', '0', '0', 'A01', 'R', 'SEC-A'],
+      ...['1', '0', '1', 'A02', 'R', 'SEC-A'],
+    ]);
+  });
+
+  test('HOT080_ HL-08 자동 배정 Lua의 첫 홀드 0은 firstInSession false이고, SESSION_ENDED는 그대로 옮긴다', async () => {
+    const again = fake(() => ['OK', '1700000000000001', '1700000000000000', '1700000000042000', '0,1', 'FIRST', '1', '0']);
+    expect(await new RedisSeatStore(again.redis).holdAuto(input)).toMatchObject({ kind: 'OK', firstInSession: false });
+    const ended = fake(() => ['SESSION_ENDED']);
+    expect(await new RedisSeatStore(ended.redis).holdAuto(input)).toEqual({ kind: 'SESSION_ENDED' });
   });
 
   test('HOT080_ NEXT·IDEM_REPLAY·autoCursor·replay의 값을 옮긴다', async () => {
@@ -452,5 +489,270 @@ describe('RedisSeatStore.holdAuto(자동 배정 Lua 한 번)', () => {
       seatIndexes: [0, 1],
       assignResult: 'FIRST',
     });
+  });
+});
+
+describe('RedisSeatStore.hold(홀드 Lua 한 번)와 구매 세션의 홀드 좌석 목록 키', () => {
+  const OK = ['OK', '1700000000000001', '1700000000000', '1700000420000'];
+
+  test('FR-010 HL-08 ① 목록 키는 s:{event:E}:holds:{jti}이고 비트맵과 같은 회차 슬롯이다', () => {
+    const key = seatKeys.holds('ev-x', 'jti-1');
+    expect(key).toBe('s:{event:ev-x}:holds:jti-1');
+    expect(slotOf(key)).toBe(slotOf(seatKeys.bitmap('ev-x')));
+  });
+
+  test('FR-010 HL-08 ② 홀드 Lua의 KEYS는 열 키 뒤 목록 키, 그다음 좌석이고 ARGV는 여덟 칸 뒤 목록 만료 시각, 그다음 좌석마다 여섯 칸이다', async () => {
+    const f = fake(() => [...OK, '1']);
+    const i = holdInput(E, ['A02', 'B01'], { purchaseSessionId: 'ps-a', keepUntilMs: KEEP, sessionKeepUntilMs: SESSION_KEEP });
+    expect(await new RedisSeatStore(f.redis).hold(i)).toEqual({ kind: 'OK', holdId: i.holdId, fencingToken: 1700000000000001, heldAtMs: 1700000000000, expiresAtMs: 1700000420000, firstInSession: true });
+    expect(f.calls).toHaveLength(1);
+    const c = f.calls[0]!;
+    expect(c.script!.source).toBe(HOLD_LUA);
+    expect(c.keys).toEqual([
+      seatKeys.bitmap(E),
+      seatKeys.expiry(E),
+      seatKeys.quota(E, ACCOUNT_A),
+      seatKeys.stream(E),
+      seatKeys.idem(E, ACCOUNT_A, i.idempotencyKey),
+      seatKeys.epoch(E),
+      seatKeys.ctl(E),
+      seatKeys.rel(E, ACCOUNT_A),
+      seatKeys.secver(E),
+      seatKeys.fence(E),
+      holdListKey(E, 'ps-a'),
+      seatKeys.hold(E, 1),
+      seatKeys.hold(E, 20),
+    ]);
+    expect(c.args).toEqual([
+      ACCOUNT_A,
+      'ps-a',
+      i.holdId,
+      i.fingerprint,
+      '4',
+      String(HOLD_TTL_MS),
+      String(KEEP),
+      seatKeys.section(E, ''),
+      String(SESSION_KEEP),
+      ...['1', '0', '1', 'A02', 'R', 'SEC-A'],
+      ...['20', '1', '0', 'B01', 'S', 'SEC-B'],
+    ]);
+    expect(new Set(c.keys!.map(slotOf)).size).toBe(1);
+  });
+
+  test('FR-010 HL-08 ③ 홀드 Lua의 첫 홀드 0은 firstInSession false이고, SESSION_ENDED는 그대로 옮긴다', async () => {
+    const i = holdInput(E, ['A02'], { keepUntilMs: KEEP });
+    expect(await new RedisSeatStore(fake(() => [...OK, '0']).redis).hold(i)).toMatchObject({ kind: 'OK', firstInSession: false });
+    expect(await new RedisSeatStore(fake(() => ['SESSION_ENDED']).redis).hold(i)).toEqual({ kind: 'SESSION_ENDED' });
+  });
+});
+
+describe('RedisHoldLifecycle(다시 읽기·연장·결제 화면 진입·바꾸기·해제·닫기 Lua의 KEYS·ARGV와 결과)', () => {
+  /** 목록이 좌석 ID 차례가 아닌 홀드(자동 배정은 색인 차례로 적는다) */
+  const target: HoldTarget = { eventId: E, holdId: 'h-1', accountId: ACCOUNT_A, purchaseSessionId: 'ps-a', seats: [ref('B01'), ref('A02')] };
+  const change = { add: [ref('A01')], remove: [ref('B01')], limit: 4 };
+
+  test('FR-010 HL-08 ④ 바꾸기 Lua의 KEYS는 아홉 키 뒤 목록 키, 그다음 좌석(좌석 ID 차례)이고 ARGV 8은 앱이 읽은 목록 글 그대로다', async () => {
+    const f = fake(() => ['OK', '1700000420000', '1700000000000009']);
+    expect(await new RedisHoldLifecycle(f.redis).amend(target, change, KEEP)).toEqual({ kind: 'OK', expiresAtMs: 1700000420000, fencingToken: 1700000000000009 });
+    expect(f.calls).toHaveLength(1);
+    const c = f.calls[0]!;
+    expect(c.script!.source).toBe(HOLD_AMEND_LUA);
+    expect(c.keys).toEqual([
+      seatKeys.bitmap(E),
+      seatKeys.expiry(E),
+      seatKeys.quota(E, ACCOUNT_A),
+      seatKeys.stream(E),
+      seatKeys.epoch(E),
+      seatKeys.secver(E),
+      seatKeys.rel(E, ACCOUNT_A),
+      seatKeys.fence(E),
+      seatKeys.ctl(E),
+      holdListKey(E, 'ps-a'),
+      seatKeys.hold(E, 0),
+      seatKeys.hold(E, 1),
+      seatKeys.hold(E, 20),
+    ]);
+    expect(c.args).toEqual([
+      ACCOUNT_A,
+      'ps-a',
+      'h-1',
+      String(KEEP),
+      '30000',
+      seatKeys.section(E, ''),
+      '4',
+      'B01,A02',
+      ...['0', '0', '0', 'A01', 'R', 'SEC-A', '1', ''],
+      ...['1', '0', '1', 'A02', 'R', 'SEC-A', '', ''],
+      ...['20', '1', '0', 'B01', 'S', 'SEC-B', '', '1'],
+    ]);
+    expect(new Set(c.keys!.map(slotOf)).size).toBe(1);
+  });
+
+  test('FR-010 HL-08 ⑤ 해제 Lua의 KEYS는 아홉 키 뒤 목록 키, 그다음 좌석(목록 차례)이고 ARGV 7은 앱이 읽은 목록 글 그대로다', async () => {
+    const f = fake(() => ['OK', 2]);
+    expect(await new RedisHoldLifecycle(f.redis).release(target, KEEP)).toEqual({ kind: 'OK', released: 2 });
+    expect(f.calls).toHaveLength(1);
+    const c = f.calls[0]!;
+    expect(c.script!.source).toBe(HOLD_RELEASE_LUA);
+    expect(c.keys).toEqual([
+      seatKeys.bitmap(E),
+      seatKeys.expiry(E),
+      seatKeys.quota(E, ACCOUNT_A),
+      seatKeys.stream(E),
+      seatKeys.epoch(E),
+      seatKeys.secver(E),
+      seatKeys.rel(E, ACCOUNT_A),
+      seatKeys.ordered(E),
+      seatKeys.paused(E),
+      holdListKey(E, 'ps-a'),
+      seatKeys.hold(E, 20),
+      seatKeys.hold(E, 1),
+    ]);
+    expect(c.args).toEqual([
+      ACCOUNT_A,
+      'h-1',
+      'ps-a',
+      '30000',
+      String(KEEP),
+      seatKeys.section(E, ''),
+      'B01,A02',
+      ...['20', '1', '0', 'B01', 'S', 'SEC-B'],
+      ...['1', '0', '1', 'A02', 'R', 'SEC-A'],
+    ]);
+    expect(new Set(c.keys!.map(slotOf)).size).toBe(1);
+  });
+
+  test('FR-010 HL-08 ⑥ 바꾸기의 SESSION_ENDED와, 바꾸기·해제·다시 읽기·연장·결제 화면 진입의 LIST_CHANGED를 그대로 옮긴다', async () => {
+    const answering = (kind: string) => new RedisHoldLifecycle(fake(() => [kind]).redis);
+    expect(await answering('SESSION_ENDED').amend(target, change, KEEP)).toEqual({ kind: 'SESSION_ENDED' });
+    const changed = answering('LIST_CHANGED');
+    expect([await changed.amend(target, change, KEEP), await changed.release(target, KEEP), await changed.read(target), await changed.extend(target), await changed.grace(target)]).toEqual(Array.from({ length: 5 }, () => ({ kind: 'LIST_CHANGED' })));
+  });
+
+  test('FR-010 HL-08 ⑭ 다시 읽기 Lua는 읽기 전용이고 KEYS는 세대 키·목록 키, 그다음 좌석(목록 차례), ARGV 4는 앱이 읽은 목록 글 그대로다', async () => {
+    expect(HOLD_READ_LUA.split('\n')[0]).toBe('#!lua flags=no-writes');
+    const f = fake(() => ['OK', '1700000420000', '0', '1700000000000009', '0']);
+    expect(await new RedisHoldLifecycle(f.redis).read(target, { deadlineMs: 37 })).toEqual({ kind: 'OK', expiresAtMs: 1700000420000, extended: false, fencingToken: 1700000000000009, frozen: false });
+    expect(f.calls.map((c) => ({ source: c.script?.source, keys: c.keys, args: c.args, deadlineMs: c.o?.deadlineMs }))).toEqual([
+      { source: HOLD_READ_LUA, keys: [seatKeys.epoch(E), holdListKey(E, 'ps-a'), seatKeys.hold(E, 20), seatKeys.hold(E, 1)], args: ['h-1', ACCOUNT_A, 'ps-a', 'B01,A02'], deadlineMs: 37 },
+    ]);
+  });
+
+  test.each([
+    ['연장', HOLD_EXTEND_LUA, (l: RedisHoldLifecycle) => l.extend(target, { deadlineMs: 37 })],
+    ['결제 화면 진입', HOLD_GRACE_LUA, (l: RedisHoldLifecycle) => l.grace(target, { deadlineMs: 37 })],
+  ])('FR-010 HL-08 ⑮ %s Lua의 KEYS는 만료 인덱스·세대 키·목록 키, 그다음 좌석(목록 차례)이고 ARGV 4는 3분, 5는 앱이 읽은 목록 글 그대로다', async (_what, source, call) => {
+    const f = fake(() => ['OK', '1700000600000', '1700000000000009']);
+    expect(await call(new RedisHoldLifecycle(f.redis))).toEqual({ kind: 'OK', expiresAtMs: 1700000600000, fencingToken: 1700000000000009 });
+    expect(f.calls.map((c) => ({ source: c.script?.source, keys: c.keys, args: c.args, deadlineMs: c.o?.deadlineMs }))).toEqual([
+      { source, keys: [seatKeys.expiry(E), seatKeys.epoch(E), holdListKey(E, 'ps-a'), seatKeys.hold(E, 20), seatKeys.hold(E, 1)], args: [ACCOUNT_A, 'h-1', 'ps-a', '180000', 'B01,A02'], deadlineMs: 37 },
+    ]);
+  });
+
+  test('FR-010 HL-08 ⑦ 닫기는 목록 키 하나와 표시를 남길 시간(60000ms)으로 Lua를 한 번 부르고, 홀드마다 holdId와 좌석 ID들을 돌려준다(없으면 빈 배열). 망가진 칸은 그 칸만 건너뛴다', async () => {
+    const f = fake(() => ['h-1', 'B01,A02', 'h-2', 'A05']);
+    expect(await new RedisHoldLifecycle(f.redis).closeSession(E, 'ps-a', { deadlineMs: 37 })).toEqual([
+      { holdId: 'h-1', seatIds: ['B01', 'A02'] },
+      { holdId: 'h-2', seatIds: ['A05'] },
+    ]);
+    expect(f.calls.map((c) => ({ source: c.script?.source, keys: c.keys, args: c.args, deadlineMs: c.o?.deadlineMs }))).toEqual([
+      { source: CLOSE_SESSION_HOLDS_LUA, keys: [holdListKey(E, 'ps-a')], args: ['60000'], deadlineMs: 37 },
+    ]);
+    expect(await new RedisHoldLifecycle(fake(() => []).redis).closeSession(E, 'ps-a')).toEqual([]);
+    expect(await new RedisHoldLifecycle(fake(() => ['h-empty', '', 'h-1', 'B01,A02', 'h-twice', 'A01,,A02', 'h-2', 'A05']).redis).closeSession(E, 'ps-a')).toEqual([
+      { holdId: 'h-1', seatIds: ['B01', 'A02'] },
+      { holdId: 'h-2', seatIds: ['A05'] },
+    ]);
+  });
+
+  /** 목록을 읽거나 닫는 세 메서드를 부르는 법(회차·구매 세션·holdId를 하나씩 바꿔 부른다) */
+  const listCalls: [string, (l: RedisHoldLifecycle, e: string, ps: string, holdId: string) => Promise<unknown>, boolean][] = [
+    ['heldSeats', (l, e, ps, holdId) => l.heldSeats(e, ps, holdId), true],
+    ['sessionHolds', (l, e, ps) => l.sessionHolds(e, ps), false],
+    ['closeSession', (l, e, ps) => l.closeSession(e, ps), false],
+  ];
+
+  test.each(listCalls)('FR-010 HL-08 ⑧ %s는 회차 ID·구매 세션 ID·holdId가 키 조각 모양이 아니면 RangeError이고 Redis를 부르지 않는다 [ASVS v5.0.0-2.2.1]', async (_name, call, takesHoldId) => {
+    for (const bad of ['', 'x'.repeat(65), 'a:b', 'a b', '{a}', '한글']) {
+      const f = fake(() => null);
+      const lifecycle = new RedisHoldLifecycle(f.redis);
+      for (const args of [[bad, 'ps-a', 'h-1'], [E, bad, 'h-1'], ...(takesHoldId ? [[E, 'ps-a', bad]] : [])] as [string, string, string][]) {
+        const r = await settle(Promise.resolve().then(() => call(lifecycle, ...args)));
+        expect({ args, rangeError: !r.ok && r.x instanceof RangeError }).toEqual({ args, rangeError: true });
+      }
+      expect(f.calls).toEqual([]);
+    }
+  });
+
+  test('FR-010 HL-08 ⑳ 목록을 읽는 heldSeats와 sessionHolds도 받은 마감을 그대로 호출에 싣는다', async () => {
+    const f = fake((c) => (c.args[0] === 'HGET' ? null : []));
+    const lifecycle = new RedisHoldLifecycle(f.redis);
+    expect(await lifecycle.heldSeats(E, 'ps-a', 'h-1', { deadlineMs: 37 })).toBeNull();
+    expect(await lifecycle.sessionHolds(E, 'ps-a', { deadlineMs: 41 })).toEqual([]);
+    expect(f.calls.map((c) => c.o?.deadlineMs)).toEqual([37, 41]);
+  });
+
+  test.each(listCalls)('NFR015_ HL-08 ⑨ %s의 메모리 부족은 SeatStoreUnavailable(oom), 마감 초과는 SeatStoreUnavailable(unavailable), 그 밖의 오류는 그대로다 [ASVS v5.0.0-16.3.4]', async (_name, call) => {
+    const bug = new Error('ERR PEAKET_CORRUPT_KEY s:{event:ev-x}:holds:ps-a');
+    const thrown = async (err: unknown) => {
+      const r = await settle(Promise.resolve().then(() => call(new RedisHoldLifecycle(failing(err).redis), E, 'ps-a', 'h-1')));
+      return r.ok ? undefined : r.x;
+    };
+    expect(await thrown(new Error(OOM_TEXT))).toMatchObject({ name: 'SeatStoreUnavailable', reason: 'oom' });
+    expect(await thrown(new RedisDeadlineError(100))).toMatchObject({ name: 'SeatStoreUnavailable', reason: 'unavailable' });
+    expect(await thrown(bug)).toBe(bug);
+  });
+});
+
+describe('RedisSeatStore.finish(다시 만들기 끝: 회차 목록 → 보유 수 → 구매 세션의 홀드 목록 → 끝내기)', () => {
+  /** 어느 스크립트인지에 따라 답하는 가짜 연결. over로 스크립트 하나의 답을 바꾼다 */
+  const scripted = (over: Partial<Record<string, unknown>> = {}) =>
+    fake((c) => {
+      if (c.kind === 'command') return 1;
+      const source = c.script!.source;
+      if (source in over) return over[source];
+      if (source === FINISH_REBUILD_LUA) return ['OK', '1700000000'];
+      return ['OK', c.keys!.length - 2];
+    });
+  /** 홀드 n개: 세션마다 두 개씩이라 같은 목록 키가 이어 온다 */
+  const holdsOf = (n: number) => Array.from({ length: n }, (_, i) => ({ purchaseSessionId: `ps-${Math.floor(i / 2)}`, holdId: `h-${i}`, seatIds: [`A${i}`, `B${i}`] }));
+  const names = new Map<string | undefined, string>([
+    [REBUILD_QUOTAS_LUA, '보유 수'],
+    [REBUILD_SESSION_HOLDS_LUA, '홀드 목록'],
+    [FINISH_REBUILD_LUA, '끝내기'],
+  ]);
+  const steps = (calls: readonly Call[]) => calls.map((c) => (c.kind === 'command' ? c.args[0]! : (names.get(c.script!.source) ?? '모르는 스크립트')));
+
+  test('FR-010 HL-06 ① 홀드 목록은 보유 수 뒤·끝내기 앞에 200개씩 쓰고, 항목마다 목록 키 하나와 (holdId, 좌석 ID 쉼표 글)을 넘긴다', async () => {
+    const f = scripted();
+    const sessionHolds = holdsOf(401);
+    expect(await new RedisSeatStore(f.redis).finish(E, { quotas: new Map([[ACCOUNT_A, 2]]), gen: 7, keepUntilMs: KEEP, sessionHolds })).toEqual({ result: 'OK' });
+    expect(steps(f.calls)).toEqual(['SADD', '보유 수', '홀드 목록', '홀드 목록', '홀드 목록', '끝내기']);
+    [sessionHolds.slice(0, 200), sessionHolds.slice(200, 400), sessionHolds.slice(400)].forEach((batch, k) => {
+      const c = f.calls[2 + k]!;
+      expect(c.keys).toEqual([seatKeys.epoch(E), seatKeys.rebuild(E), ...batch.map((x) => holdListKey(E, x.purchaseSessionId))]);
+      expect(c.args).toEqual(['7', String(KEEP), ...batch.flatMap((x) => [x.holdId, x.seatIds.join(',')])]);
+    });
+  });
+
+  test('FR-010 HL-06 ② 홀드 목록 Lua가 STALE이나 READY이면 거기서 멈추고 끝내기 Lua를 부르지 않는다. 되살린 홀드가 없으면 홀드 목록 Lua를 부르지 않는다', async () => {
+    const input = { quotas: new Map([[ACCOUNT_A, 2]]), gen: 7, keepUntilMs: KEEP, sessionHolds: holdsOf(1) };
+    const stale = scripted({ [REBUILD_SESSION_HOLDS_LUA]: ['STALE'] });
+    expect(await new RedisSeatStore(stale.redis).finish(E, input)).toEqual({ result: 'STALE' });
+    expect(steps(stale.calls)).toEqual(['SADD', '보유 수', '홀드 목록']);
+    const ready = scripted({ [REBUILD_SESSION_HOLDS_LUA]: ['READY', '9'] });
+    expect(await new RedisSeatStore(ready.redis).finish(E, input)).toEqual({ result: 'READY', gen: 9 });
+    expect(steps(ready.calls)).toEqual(['SADD', '보유 수', '홀드 목록']);
+    const none = scripted();
+    expect(await new RedisSeatStore(none.redis).finish(E, { ...input, sessionHolds: [] })).toEqual({ result: 'OK' });
+    expect(steps(none.calls)).toEqual(['SADD', '보유 수', '끝내기']);
+  });
+
+  test('FR-010 HL-06 ⑮ 되살린 홀드의 구매 세션 ID나 holdId가 키 조각 모양이 아니거나 좌석이 1 ~ 10개가 아니면 RangeError이고 Redis를 부르지 않는다 [ASVS v5.0.0-2.2.1]', async () => {
+    for (const [what, bad] of BAD_SESSION_HOLDS) {
+      const f = scripted();
+      await expect(new RedisSeatStore(f.redis).finish(E, { quotas: new Map([[ACCOUNT_A, 1]]), gen: 7, keepUntilMs: KEEP, sessionHolds: [...holdsOf(1), bad] }), what).rejects.toThrow(RangeError);
+      expect(f.calls, what).toEqual([]);
+    }
   });
 });

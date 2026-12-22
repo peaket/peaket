@@ -186,6 +186,7 @@ async function holdSeat(w: World, i: number): Promise<Held> {
       seats: [ref],
       limit: 4,
       keepUntilMs: keepUntilMs(),
+      sessionKeepUntilMs: keepUntilMs(),
     }),
   );
   return h;

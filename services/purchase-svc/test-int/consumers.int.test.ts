@@ -248,6 +248,7 @@ async function reservedOrder(w: World, seats: SeatRef[] = [w.refs[0]!, w.refs[1]
     seats: sorted,
     limit: LIMIT,
     keepUntilMs: w.keepUntilMs,
+    sessionKeepUntilMs: w.keepUntilMs,
   };
   const held = await new RedisSeatStore(redis).hold(hold);
   expect(held.kind, JSON.stringify(held)).toBe('OK');

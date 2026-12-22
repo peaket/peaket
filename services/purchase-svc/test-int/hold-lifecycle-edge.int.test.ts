@@ -5,6 +5,7 @@ import { createHotRedis, type HotRedis, systemClock } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { ExpirySweeper, HoldPauseView, type HoldTarget, holdLifecycleKeys, MemorySeatMap, type PaymentPauseAnswer, RedisHoldLifecycle, RedisSaleCounts, RedisSeatStore, RedisSweepLeases, type SeatRef, seatKeys } from '../src/modules/inventory/index.js';
 import { ACCOUNT_A, ACCOUNT_B, DAY, held, holdInput, idx, newEvent, ref, SEAT_COUNT, SEAT_DEFS } from '../test/hold-cases.js';
+import { patient } from './patient-redis.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
 
 let valkey: ValkeyContainer | undefined;
@@ -14,7 +15,7 @@ let life: RedisHoldLifecycle;
 
 beforeAll(async () => {
   valkey = await startValkey();
-  redis = await createHotRedis({ url: valkey.url });
+  redis = patient(await createHotRedis({ url: valkey.url }));
   store = new RedisSeatStore(redis);
   life = new RedisHoldLifecycle(redis);
 });
@@ -227,7 +228,7 @@ describe('다른 회차 S-T23 ②', () => {
     const seats = [refOf(i)];
     const ps = `ps-o-${i}`;
     const holdId = `h-o-${i}`;
-    held(await store.hold({ eventId: e, accountId: account, purchaseSessionId: ps, holdId, idempotencyKey: `0190f3a1-7c2e-4a00-8000-${String(i).padStart(12, '2')}`, fingerprint: `fo${i}`, seats, limit: 4, keepUntilMs: KEEP() }));
+    held(await store.hold({ eventId: e, accountId: account, purchaseSessionId: ps, holdId, idempotencyKey: `0190f3a1-7c2e-4a00-8000-${String(i).padStart(12, '2')}`, fingerprint: `fo${i}`, seats, limit: 4, keepUntilMs: KEEP(), sessionKeepUntilMs: KEEP() }));
     await life.markOrdered({ eventId: e, holdId, accountId: account, purchaseSessionId: ps, seats }, Date.now() + 2_700_000, KEEP());
     const past = String(Date.now() - 2_000);
     // 주문은 정지 전에 만들었고 만료 시각은 정지 뒤에 지났다(정지가 시간을 멈춰야 하는 홀드)

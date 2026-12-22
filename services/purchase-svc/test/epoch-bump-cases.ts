@@ -171,7 +171,7 @@ export function epochBumpCases(name: string, setup: () => Promise<EpochBumpHarne
     expect(await h.stream(e)).toHaveLength(streamBefore);
   });
 
-  test(`[${name}] ST26_리뷰 고침 결함 1_ 정상 거절(멱등 재생 IDEM_REPLAY·다른 지문 IDEM_REUSED·방금 놓은 좌석 REHOLD_WAIT·판매 정지 PAUSED, 묶기의 실패 표시 FAILED_HOLD·낡은 판 번호 STALE_GEN)도 그 자리에서 세대를 올린다 [ASVS v5.0.0-15.4.2] [S-T26]`, async () => {
+  test(`[${name}] ST26_리뷰 고침 결함 1_ 정상 거절(멱등 재생 IDEM_REPLAY·다른 지문 IDEM_REUSED·방금 놓은 좌석 REHOLD_WAIT·끝난 구매 세션 SESSION_ENDED(HL-03)·판매 정지 PAUSED, 묶기의 실패 표시 FAILED_HOLD·낡은 판 번호 STALE_GEN)도 그 자리에서 세대를 올린다 [ASVS v5.0.0-15.4.2] [S-T26]`, async () => {
     const w = await world();
     const { h, e } = w;
     // 멱등 재생·다른 지문
@@ -200,11 +200,15 @@ export function epochBumpCases(name: string, setup: () => Promise<EpochBumpHarne
     const stale = await w.bumpsOnce(() => h.store.pin(w.pinOf(['A07'], { holdId: uuidv7(systemClock), orderGen: 2 })));
     expect(stale.r).toEqual({ kind: 'STALE_GEN', gen: 1 });
 
+    // 끝난 구매 세션(홀드 좌석 목록이 사라질 시각이 지났다)
+    const ended = await w.bumpsOnce(() => w.hold(['A08'], { sessionKeepUntilMs: h.clock.now() - PAST_MS }));
+    expect(ended.r).toEqual({ kind: 'SESSION_ENDED' });
+
     // 판매 정지(마지막: 뒤의 홀드가 모두 PAUSED가 된다)
     await h.pause(e);
     const paused = await w.bumpsOnce(() => w.hold(['A08']));
     expect(paused.r).toEqual({ kind: 'PAUSED' });
-    expect(paused.epoch).toBeGreaterThan(stale.epoch);
+    expect(paused.epoch).toBeGreaterThan(ended.epoch);
   });
 
   test(`[${name}] ST26_리뷰 고침 결함 1_ 세대 키 node가 옛 표지여도 오류로 끝나는 홀드·만료·묶기·실패 해제(지난 keepUntil, 망가진 fence·보유 수)는 세대 키를 하나도 바꾸지 않는다(epoch·node·chk·bumps 모두). Stream·델타도 없다 [ASVS v5.0.0-16.5.3] [ASVS v5.0.0-15.4.2] [S-T26]`, async () => {

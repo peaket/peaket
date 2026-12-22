@@ -233,6 +233,7 @@ async function holdSeats(w: World, accountId: string, seats: SeatRef[], psid: st
     seats: sorted,
     limit: LIMIT,
     keepUntilMs: w.keepUntilMs,
+    sessionKeepUntilMs: w.keepUntilMs,
   };
   const r = await new RedisSeatStore(redis).hold(h);
   expect(r.kind, JSON.stringify(r)).toBe('OK');

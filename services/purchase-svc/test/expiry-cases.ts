@@ -168,6 +168,7 @@ function rawHoldInput(eventId: string, seats: SeatRef[], c: { accountId: string;
     seats: sorted,
     limit: 4,
     keepUntilMs: c.keepUntilMs,
+    sessionKeepUntilMs: c.keepUntilMs,
   };
 }
 

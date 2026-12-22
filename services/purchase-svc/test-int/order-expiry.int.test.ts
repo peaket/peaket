@@ -309,7 +309,7 @@ interface Live {
   keepUntilMs: number;
 }
 
-/** 좌석을 실제 홀드 Lua로 잡고 그 구매 세션의 홀드 목록에 적는다(HoldSeats와 같은 차례) */
+/** 좌석을 실제 홀드 Lua로 잡는다(그 구매 세션의 홀드 목록도 같은 Lua가 적는다) */
 async function holdSeats(w: Pick<Live, 'eventId' | 'refs' | 'keepUntilMs'>, x: { accountId: string; jti: string; holdId: string; seatIds: string[] }): Promise<void> {
   const sorted = [...x.seatIds].sort();
   const input: HoldInput = {
@@ -322,10 +322,10 @@ async function holdSeats(w: Pick<Live, 'eventId' | 'refs' | 'keepUntilMs'>, x: {
     seats: sorted.map((id) => w.refs.find((r) => r.seatId === id)!),
     limit: 4,
     keepUntilMs: w.keepUntilMs,
+    sessionKeepUntilMs: w.keepUntilMs,
   };
   const r = await seatStore().hold(input);
   expect(r.kind).toBe('OK');
-  expect(await sessionStore().recordHold(x.jti, x.holdId, sorted)).not.toBeNull();
 }
 
 /** 회차 하나를 열고(좌석 UUID 넷), 새 계정이 구매 세션을 연 뒤 좌석 둘을 잡은 세계. 시각이 앞선 시계라도 된다(열기·홀드 Lua는 앞날의 기한을 받는다) */

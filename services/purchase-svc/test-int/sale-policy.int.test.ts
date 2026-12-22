@@ -376,6 +376,7 @@ describe('홀드 Hash lim과 purchase_quota 한도(실제 Valkey·PostgreSQL)', 
       seats,
       limit: 2,
       keepUntilMs,
+      sessionKeepUntilMs: keepUntilMs,
     });
     expect(held.kind).toBe('OK');
     const orderHolds = new RedisOrderHolds(redis, map);
@@ -405,7 +406,7 @@ describe('HOT-252 다시 만든 뒤의 1인 한도(docs/features/seat-hold.md §
     const accountId = ACCOUNT_A;
     const purchaseSessionId = 'ps-hot252-rebuild';
     const holdId = uuidv7(systemClock);
-    const held = await store.hold({ eventId, accountId, purchaseSessionId, holdId, idempotencyKey: randomUUID(), fingerprint: holdFingerprint(seatIds), seats, limit: 2, keepUntilMs });
+    const held = await store.hold({ eventId, accountId, purchaseSessionId, holdId, idempotencyKey: randomUUID(), fingerprint: holdFingerprint(seatIds), seats, limit: 2, keepUntilMs, sessionKeepUntilMs: keepUntilMs });
     expect(held.kind).toBe('OK');
 
     // 적재: 좌석 Stream의 HELD 항목 → 릴레이의 SeatEvent(JSON) → 적재 변환 → 원장(적재기에 직접 넘긴다)

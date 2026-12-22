@@ -133,6 +133,7 @@ function holdInputOf(eventId: string, seat: SeatRef, accountId: string): HoldInp
     seats: [seat],
     limit: 4,
     keepUntilMs: keepUntil(),
+    sessionKeepUntilMs: keepUntil(),
   };
 }
 

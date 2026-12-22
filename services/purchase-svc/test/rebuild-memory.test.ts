@@ -6,7 +6,7 @@
 import { type FakeClock, fakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
 import { type MemoryHoldHash, MemorySeatStore, type PinInput, type RebuildSeat, type SeatRef, seatKeys } from '../src/modules/inventory/index.js';
-import { ACCOUNT_A, ACCOUNT_B, DAY, holdInput, newEvent, ref, SEAT_COUNT } from './hold-cases.js';
+import { ACCOUNT_A, ACCOUNT_B, BAD_SESSION_HOLDS, DAY, holdInput, listToolsOf, newEvent, ref, SEAT_COUNT, SEAT_DEFS } from './hold-cases.js';
 
 const NOW = Date.parse('2026-11-04T03:00:00.000Z');
 const NOW_SEC = Math.floor(NOW / 1000);
@@ -43,6 +43,11 @@ const QUOTAS = new Map([
   [ACCOUNT_A, 3],
   [ACCOUNT_B, 1],
 ]);
+/** SEATS의 되살린 홀드 둘이 구매 세션마다 잡은 좌석(판매 좌석은 들지 않는다) */
+const SESSION_HOLDS = [
+  { purchaseSessionId: '0190f3a1-7c2e-7a00-8000-0000000001a3', holdId: '0190f3a1-7c2e-7a00-8000-0000000000a3', seatIds: ['A03'] },
+  { purchaseSessionId: '0190f3a1-7c2e-7a00-8000-0000000001b5', holdId: '0190f3a1-7c2e-7a00-8000-0000000000b5', seatIds: ['A05'] },
+];
 
 function setup(clock: FakeClock = fakeClock({ now: NOW }), nodeId?: string) {
   const store = new MemorySeatStore(clock, undefined, nodeId === undefined ? {} : { nodeId });
@@ -56,7 +61,7 @@ function setup(clock: FakeClock = fakeClock({ now: NOW }), nodeId?: string) {
 async function rebuilt() {
   const s = setup();
   expect(await s.store.writeSeats(s.eventId, SEATS, KEEP, 2)).toEqual(OK);
-  expect(await s.store.finish(s.eventId, { quotas: QUOTAS, gen: 2, keepUntilMs: KEEP })).toEqual(OK);
+  expect(await s.store.finish(s.eventId, { quotas: QUOTAS, gen: 2, keepUntilMs: KEEP, sessionHolds: SESSION_HOLDS })).toEqual(OK);
   return s;
 }
 
@@ -69,6 +74,7 @@ function stateOf(store: MemorySeatStore, eventId: string) {
     holds: [...ev.holds],
     expiry: [...ev.expiry],
     quota: [...ev.quota],
+    lists: [...(ev.sessionHolds ?? [])].map(([ps, l]) => ({ ps, holds: [...l.holds], first: l.first, ended: l.ended })),
     fence: ev.fence,
     stream: ev.stream,
     secver: [...ev.secver],
@@ -107,7 +113,7 @@ describe('isReady·writeSeats(REBUILD_SEATS_LUA의 쌍둥이)', () => {
     expect(await s.store.isReady(s.eventId)).toBe(false);
     await s.store.writeSeats(s.eventId, SEATS, KEEP, 2);
     expect(await s.store.isReady(s.eventId)).toBe(false);
-    await s.store.finish(s.eventId, { quotas: QUOTAS, gen: 2, keepUntilMs: KEEP });
+    await s.store.finish(s.eventId, { quotas: QUOTAS, gen: 2, keepUntilMs: KEEP, sessionHolds: SESSION_HOLDS });
     expect(await s.store.isReady(s.eventId)).toBe(true);
     const o = setup();
     await o.store.openSale({ eventId: o.eventId, seatCount: SEAT_COUNT, keepUntilMs: KEEP });
@@ -193,7 +199,7 @@ describe('finish(FINISH_REBUILD_LUA의 쌍둥이)', () => {
     s.ev().quota.set(ACCOUNT_A, 9);
     s.ev().rebuildGen = 5;
     s.clock.advance(2_500);
-    expect(await s.store.finish(e, { quotas: QUOTAS, gen: 5, keepUntilMs: KEEP })).toEqual(OK);
+    expect(await s.store.finish(e, { quotas: QUOTAS, gen: 5, keepUntilMs: KEEP, sessionHolds: [] })).toEqual(OK);
     const ev = s.ev();
     expect(Object.fromEntries(ev.quota)).toEqual({ [ACCOUNT_A]: 3, [ACCOUNT_B]: 1 });
     expect(ev.expireAt.get(seatKeys.quota(e, ACCOUNT_A))).toBe(KEEP);
@@ -212,9 +218,69 @@ describe('finish(FINISH_REBUILD_LUA의 쌍둥이)', () => {
     ev.epoch = { epoch: NOW_SEC - 50, node: 'pod-other', gen: 3 };
     ev.quota.set(ACCOUNT_A, 1);
     const before = stateOf(s.store, s.eventId).replace('"listed":false', '"listed":true');
-    expect(await s.store.finish(s.eventId, { quotas: QUOTAS, gen: 4, keepUntilMs: KEEP })).toEqual({ result: 'READY', gen: 3 });
+    expect(await s.store.finish(s.eventId, { quotas: QUOTAS, gen: 4, keepUntilMs: KEEP, sessionHolds: SESSION_HOLDS })).toEqual({ result: 'READY', gen: 3 });
     expect(stateOf(s.store, s.eventId)).toBe(before);
     expect(s.store.db.ctlEvents.has(s.eventId)).toBe(true);
+  });
+});
+
+describe('finish가 되살리는 구매 세션의 홀드 좌석 목록(REBUILD_SESSION_HOLDS_LUA의 쌍둥이, ADR-0512 결정 5)', () => {
+  test('FR-010 HL-06 ③ 되살린 홀드마다 그 세션의 목록에 h:{holdId}와 fh 1을 쓰고 수명은 keepUntil이다. 한 세션의 홀드 여럿이 한 목록에 들고, 뒤이은 홀드는 첫 홀드가 아니다 [S-T26]', async () => {
+    const s = setup();
+    const e = s.eventId;
+    const { holdList } = listToolsOf({ store: s.store });
+    const sessionHolds = [
+      { purchaseSessionId: 'ps-many', holdId: 'h-1', seatIds: ['A03', 'A04'] },
+      { purchaseSessionId: 'ps-many', holdId: 'h-2', seatIds: ['B01'] },
+      { purchaseSessionId: 'ps-one', holdId: 'h-3', seatIds: ['A05'] },
+    ];
+    expect(await s.store.finish(e, { quotas: QUOTAS, gen: 2, keepUntilMs: KEEP, sessionHolds })).toEqual(OK);
+    expect(await holdList(e, 'ps-many')).toEqual({ fields: { 'h:h-1': 'A03,A04', 'h:h-2': 'B01', fh: '1' }, expireAtMs: KEEP });
+    expect(await holdList(e, 'ps-one')).toEqual({ fields: { 'h:h-3': 'A05', fh: '1' }, expireAtMs: KEEP });
+    // 목록 수명은 이미 더 늦어 세션 최대 체류로 줄지 않는다
+    const next = holdInput(e, ['A07'], { accountId: ACCOUNT_B, purchaseSessionId: 'ps-many', keepUntilMs: KEEP, sessionKeepUntilMs: NOW + 46 * 60_000 });
+    expect(await s.store.hold(next)).toMatchObject({ kind: 'OK', firstInSession: false });
+    expect(await holdList(e, 'ps-many')).toEqual({ fields: { 'h:h-1': 'A03,A04', 'h:h-2': 'B01', [`h:${next.holdId}`]: 'A07', fh: '1' }, expireAtMs: KEEP });
+  });
+
+  test('FR-010 HL-06 ④ 판 번호가 다르거나(STALE) 세대 키가 이미 있으면(READY) 목록을 쓰지 않고, 이미 쓴 목록은 그대로다 [S-T26]', async () => {
+    const mine = SESSION_HOLDS[0]!;
+    const stale = setup();
+    expect(await stale.store.finish(stale.eventId, { quotas: QUOTAS, gen: 3, keepUntilMs: KEEP, sessionHolds: SESSION_HOLDS })).toEqual({ result: 'STALE' });
+    expect(await listToolsOf({ store: stale.store }).holdList(stale.eventId, mine.purchaseSessionId)).toBeNull();
+
+    const ready = await rebuilt();
+    const { holdList } = listToolsOf({ store: ready.store });
+    const late = [{ ...mine, seatIds: ['A09'] }, { purchaseSessionId: 'ps-late', holdId: 'h-late', seatIds: ['A08'] }];
+    expect(await ready.store.finish(ready.eventId, { quotas: QUOTAS, gen: 2, keepUntilMs: KEEP + DAY, sessionHolds: late })).toEqual({ result: 'READY', gen: 2 });
+    expect(await holdList(ready.eventId, 'ps-late')).toBeNull();
+    expect(await holdList(ready.eventId, mine.purchaseSessionId)).toEqual({ fields: { [`h:${mine.holdId}`]: 'A03', fh: '1' }, expireAtMs: KEEP });
+  });
+
+  test('FR-010 HL-06 ⑭ 다시 만들기는 앞 시도가 남긴 그 홀드의 낡은 칸만 덮는다: 다시 만드는 사이 닫힌 세션은 끝 표시가 남아, 늦게 닿은 홀드가 SESSION_ENDED다 [S-T26]', async () => {
+    const s = setup();
+    const e = s.eventId;
+    const { holdList, endSession } = listToolsOf({ store: s.store });
+    await endSession(e, 'ps-ended');
+    s.ev().sessionHolds.get('ps-ended')!.holds.set('h-1', ['A09']);
+    expect(await s.store.finish(e, { quotas: QUOTAS, gen: 2, keepUntilMs: KEEP, sessionHolds: [{ purchaseSessionId: 'ps-ended', holdId: 'h-1', seatIds: ['A03'] }] })).toEqual(OK);
+    expect(await holdList(e, 'ps-ended')).toEqual({ fields: { 'h:h-1': 'A03', fh: '1', end: '1' }, expireAtMs: KEEP });
+    expect(await s.store.hold(holdInput(e, ['A07'], { accountId: ACCOUNT_B, purchaseSessionId: 'ps-ended', keepUntilMs: KEEP }))).toEqual({ kind: 'SESSION_ENDED' });
+    expect(s.ev().bits.has(ref('A07').index)).toBe(false);
+  });
+
+  test('FR-010 HL-06 ⑮ 되살린 홀드의 구매 세션 ID나 holdId가 키 조각 모양이 아니거나 좌석이 1 ~ 10개가 아니면 RangeError이고, 앞의 멀쩡한 홀드도 회차 목록도 쓰지 않는다 [ASVS v5.0.0-2.2.1] [S-T26]', async () => {
+    const good = { purchaseSessionId: 'ps-good', holdId: 'h-good', seatIds: SEAT_DEFS.slice(0, 10).map((d) => d.seatId) };
+    for (const [what, bad] of BAD_SESSION_HOLDS) {
+      const s = setup();
+      const before = stateOf(s.store, s.eventId);
+      await expect(s.store.finish(s.eventId, { quotas: QUOTAS, gen: 2, keepUntilMs: KEEP, sessionHolds: [good, bad] }), what).rejects.toThrow(RangeError);
+      expect(stateOf(s.store, s.eventId), what).toBe(before);
+      expect(await listToolsOf({ store: s.store }).holdList(s.eventId, 'ps-good'), what).toBeNull();
+    }
+    // 좌석 열은 받는다
+    const s = setup();
+    expect(await s.store.finish(s.eventId, { quotas: QUOTAS, gen: 2, keepUntilMs: KEEP, sessionHolds: [good] })).toEqual(OK);
   });
 });
 
@@ -233,7 +299,7 @@ describe('주 노드 표지(MemorySeatStore nodeId, BUILD_ORDER PRF-168)', () =>
     await s.store.openSale({ eventId: opened, seatCount: SEAT_COUNT, keepUntilMs: KEEP });
     expect(s.store.db.event(opened).epoch).toEqual({ epoch: NOW_SEC, node: PROMOTED, gen: 1, chk: NOW_SEC });
     await expect(s.store.bumpEpoch(opened)).resolves.toEqual({ result: 'SAME', epoch: NOW_SEC, bumps: 0 });
-    expect(await s.store.finish(s.eventId, { quotas: QUOTAS, gen: 2, keepUntilMs: KEEP })).toEqual(OK);
+    expect(await s.store.finish(s.eventId, { quotas: QUOTAS, gen: 2, keepUntilMs: KEEP, sessionHolds: SESSION_HOLDS })).toEqual(OK);
     expect(s.ev().epoch).toEqual({ epoch: NOW_SEC, node: PROMOTED, gen: 2, chk: NOW_SEC });
     await expect(s.store.bumpEpoch(s.eventId)).resolves.toEqual({ result: 'SAME', epoch: NOW_SEC, bumps: 0 });
   });
@@ -367,7 +433,7 @@ describe('코드 리뷰 재현(PRF-143)', () => {
   test('코드 리뷰_ finish는 결과와 관계없이 회차 목록에 회차를 넣는다(READY여도. Redis는 Lua 앞의 SADD라 Lua 뒤 SADD가 실패해 목록에서 빠진 회차가 READY로 굳지 않는다) [S-T26]', async () => {
     const s = setup();
     s.ev().epoch = { epoch: NOW_SEC - 50, node: 'pod-other', gen: 3 };
-    await s.store.finish(s.eventId, { quotas: QUOTAS, gen: 4, keepUntilMs: KEEP });
+    await s.store.finish(s.eventId, { quotas: QUOTAS, gen: 4, keepUntilMs: KEEP, sessionHolds: SESSION_HOLDS });
     expect(s.store.db.ctlEvents.has(s.eventId)).toBe(true);
     expect(s.ev().epoch).toEqual({ epoch: NOW_SEC - 50, node: 'pod-other', gen: 3 });
   });

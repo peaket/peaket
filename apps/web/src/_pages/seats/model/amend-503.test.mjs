@@ -18,8 +18,9 @@ const problem = (status, type, { retryAfter = null, date = DATE, ...extensions }
 
 /**
  * 가짜 서버. 좌석(좌석 Redis)과 목록(구매 세션의 홀드 좌석 목록)을 따로 든다. 조회·바꾸기·해제·연장은 목록에서 좌석을 읽는다.
- * 원본은 services/purchase-svc의 manage-holds.ts와 hold-lifecycle-lua.ts이고, 같은 답을 실제 Valkey로 확인하는 짝은
- * services/purchase-svc/test-int/amend-session-record.int.test.ts(FR-010 AR-09)다.
+ * 그래서 '좌석만 바꾸고 목록은 못 고침'도 만들 수 있는데, 이것은 ADR-0512 앞 서버의 동작이다. 지금 서버는 좌석과 목록을 Lua 한 번으로 함께 바꿔
+ * 이런 어긋남이 생기지 않는다. 원본은 services/purchase-svc의 manage-holds.ts와 hold-lifecycle-lua.ts이고, 지금 서버의 답을 실제 Valkey로 확인하는
+ * 짝은 services/purchase-svc/test-int/hold-list.int.test.ts의 HL-02다.
  */
 function seatServer() {
   /** 좌석 → 잡은 홀드 */
@@ -137,7 +138,7 @@ const SERVER_DID = [
   ['모두 바꾸고 답만 못 줌', applied],
 ];
 const LOST = new Error('network');
-/** 목록 쓰기 실패의 503에는 Retry-After 2초가 붙는다(FR-010 AR-09 ①~③이 실제 서버에서 확인한다). 504 deadline-exceeded에는 없다(hold-error.ts) */
+/** 좌석 Redis 일시 장애의 503에는 Retry-After 2초가 붙는다(실제 서버는 hold-list.int.test.ts의 HL-02가 확인한다). 504 deadline-exceeded에는 없다(hold-error.ts) */
 const down = (retryAfter = '2', date = DATE) => problem(503, 'seat-store-unavailable', { retryAfter, date });
 const late = (retryAfter = null) => problem(504, 'deadline-exceeded', { retryAfter });
 const crashed = (retryAfter = null) => problem(500, 'about:blank', { retryAfter });
