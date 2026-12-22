@@ -1,11 +1,13 @@
 // 주문 생성의 홀드 확인 운영 어댑터(OrderHoldReader, docs/features/payment.md §2 '주문 생성의 첫 구현' 홀드 확인, Lua 계약은 order-hold-lua.ts, BUILD_ORDER PRF-161).
-// 구매 세션의 홀드 좌석 목록(s:{event:E}:holds:{jti}의 h:{holdId}, ADR-0512)을 HGET 한 번으로 읽고, 좌석맵 판으로 색인을 붙인 뒤 같은 회차 슬롯의 읽기 전용 Lua 한 번을 부른다.
+// 구매 세션의 홀드 좌석 목록(s:{event:E}:holds:{jti}의 h:{holdId}, ADR-0512)에서 좌석을 찾고, 좌석맵 판으로 색인을 붙인 뒤 홀드 Hash를 확인한다.
+// 목록 읽기(redis-hold-lifecycle.ts readHeldSeats, 조회·해제 등과 같은 읽기)와 홀드 확인은 저마다 회차 슬롯의 읽기 전용 Lua 한 번이고, 둘 다 세대 키를 본다.
 // 키에 넣는 값(jti·회차 ID·holdId)은 KEY_PART 모양을 다시 확인한다(해시 태그를 깨는 값이 키로 가지 않게. 모양이 틀리면 저장소를 부르지 않고 NOT_FOUND).
 // 주문 만료의 '홀드 남음' 읽기(holdLeft, BUILD_ORDER PRF-172)도 여기 둔다. 회차 ID가 좌석맵 판을 지나야 키가 되므로 모양을 따로 보지 않는다.
 import { type HotRedis, redisScript } from '@peaket/platform';
-import { heldSeatIdsOf, KEY_PART, MAX_SEATS, SeatStoreUnavailable, type SeatRef } from '../domain/hold.js';
+import { KEY_PART, MAX_SEATS, SeatStoreUnavailable, type SeatRef } from '../domain/hold.js';
 import type { OrderHoldCheck, OrderHoldLimitQuery, OrderHoldQuery, OrderHoldReader, SeatCallOptions, SeatMap } from '../domain/ports.js';
 import { ORDER_HOLD_EXPIRY_LUA, ORDER_HOLD_LEFT_LUA, ORDER_HOLD_LUA } from './order-hold-lua.js';
+import { readHeldSeats } from './redis-hold-lifecycle.js';
 import { guard, seatKeys } from './redis-seat-store.js';
 
 const ORDER_HOLD = redisScript(ORDER_HOLD_LUA);
@@ -24,15 +26,14 @@ export function orderHoldQueryShaped(q: OrderHoldQuery): boolean {
   return isKeyPart(q.eventId) && isKeyPart(q.purchaseSessionId) && isKeyPart(q.holdId) && typeof q.accountId === 'string' && q.accountId.length > 0;
 }
 
-export { heldSeatIdsOf };
-
 /** 좌석맵 판의 좌석 → 홀드 확인 결과의 좌석(좌석 ID·등급·구역) */
 export const heldSeatOf = (r: SeatRef): { seatId: string; tierId: string; sectionId: string } => ({ seatId: r.seatId, tierId: r.tierId, sectionId: r.sectionId });
 
 /**
  * OrderHoldReader의 좌석 Redis 구현. 차례(ports.ts OrderHoldReader):
  * ① 모양 확인(eventId·purchaseSessionId·holdId가 KEY_PART가 아니면 NOT_FOUND, 부르지 않는다)
- * ② HGET s:{event:E}:holds:{jti} h:{holdId} → 없으면 NOT_FOUND. 좌석 ID 쉼표 글이 비었거나 좌석 ID 모양이 아니면 Error(망가진 칸)
+ * ② 목록 읽기 Lua(HELD_SEATS_LUA) → 세대 키가 없으면 STORE_UNAVAILABLE(회차 슬롯을 잃고 다시 만드는 중이라 목록에 있던 홀드인지 모른다), h:{holdId} 칸이 없으면 NOT_FOUND.
+ *    좌석 ID 쉼표 글이 비었거나 좌석 ID 모양이 아니면 Error(망가진 칸). 우선 구매 보류는 목록을 읽지 않는다
  * ③ seatMap.config가 없으면 STORE_UNAVAILABLE, seatMap.resolve로 좌석 → 색인·등급·구역(하나라도 없으면 NOT_FOUND)
  * ④ ORDER_HOLD_LUA(KEYS = [epoch, hold:{색인} …], ARGV = [holdId, accountId, purchaseSessionId], o.deadlineMs) → NOT_READY는 STORE_UNAVAILABLE, NOT_FOUND, OK(heldAt)
  * 일시 장애(platform isRedisUnavailable)·메모리 부족(guard가 SeatStoreUnavailable로 바꾼 것)은 STORE_UNAVAILABLE로 답하고, 스크립트 오류·모르는 결과는 그대로 던진다
@@ -56,11 +57,10 @@ export class RedisOrderHolds implements OrderHoldReader {
         seatIds = [q.prioritySeatId!];
         psid = '';
       } else {
-        // 구매 세션의 홀드 좌석 목록(일반 명령)
-        const listKey = seatKeys.holds(q.eventId, q.purchaseSessionId);
-        const listed = await guard(this.redis.command(['HGET', listKey, `h:${q.holdId}`], { key: listKey, ...deadlineOf(o) }));
-        if (listed === null || listed === undefined) return NOT_FOUND;
-        seatIds = heldSeatIdsOf(str(listed));
+        const listed = await readHeldSeats(this.redis, q.eventId, q.purchaseSessionId, q.holdId, o);
+        if (listed.kind === 'NOT_READY') return STORE_UNAVAILABLE;
+        if (listed.kind === 'NOT_FOUND') return NOT_FOUND;
+        seatIds = listed.seatIds;
         psid = q.purchaseSessionId;
       }
       // ③ 좌석맵 판

@@ -184,6 +184,11 @@ export interface MemorySeatStoreOptions {
 /** 단일 노드의 주 노드 표지(hold-lua.ts NODE_ID가 'cluster support disabled'일 때 쓰는 값). MemorySeatStore의 기본 표지 */
 const STANDALONE_NODE = 'standalone';
 
+/** 목록 만료 시각의 꼴: 1 이상의 안전한 정수가 아니면 Lua와 같은 이름의 인자 오류다(hold-lua.ts ARGV 9·auto-hold-lua.ts ARGV 13) */
+function assertSessionKeep(ms: number, code: 'PEAKET_HOLD_ARGS' | 'PEAKET_AUTO_ARGS'): void {
+  if (!Number.isSafeInteger(ms) || ms < 1) throw new Error(`${code} sessionKeepUntil ${ms}`);
+}
+
 /** 주 노드 표지의 모양: 빈 글이 아닌 글 */
 function assertNodeId(id: unknown): asserts id is string {
   if (typeof id !== 'string' || id.length === 0) throw new RangeError('주 노드 표지(nodeId)가 비었다');
@@ -350,6 +355,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     // 쓰기 전 지킴(Lua와 같다): 지난 keepUntil, 표준 10진 정수가 아닌 보유 수(INCRBY가 받는 값, A1)·10진 정수 글이 아닌 fence(SET만 하는 값이라 앞 0은 받는다).
     // 메모리는 키 형이 정해져 있어 형 검사는 없다
     if (!(i.keepUntilMs > now)) throw new Error(`PEAKET_KEEP_UNTIL_PAST keepUntil ${i.keepUntilMs} now ${now}`);
+    assertSessionKeep(i.sessionKeepUntilMs, 'PEAKET_HOLD_ARGS');
     const quotaKey = seatKeys.quota(e, i.accountId);
     const quota = ev.quota.get(i.accountId);
     if (quota !== undefined && !isStandardInt(String(quota))) throw new Error(`PEAKET_CORRUPT_KEY ${quotaKey}`);
@@ -539,6 +545,8 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
   }
 
   async holdAuto(i: AutoHoldInput, _o?: SeatCallOptions): Promise<AutoHoldResult> {
+    // Lua처럼 인자부터 본다(세대 키보다 앞)
+    assertSessionKeep(i.sessionKeepUntilMs, 'PEAKET_AUTO_ARGS');
     const e = i.eventId;
     const ev = this.db.event(e);
     const now = this.clock.now();

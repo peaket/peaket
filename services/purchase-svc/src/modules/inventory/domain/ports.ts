@@ -77,6 +77,7 @@ export interface SeatStore {
    * 쓰기 전 지킴(추천 적용 2026-11-04, HoldResult 설명의 5와 6 사이): keepUntilMs가 저장소 시각 이하, 보유 수 값이 표준 10진 정수(isStandardInt: '0' 또는
    * 첫 자리 1~9에 18자리 이하. INCRBY가 받는 값, A1)가 아님, fence 값이 ^%d+$가 아님(SET만 하는 값이라 앞 0은 받는다), expiry·stream·secver·
    * holds:{구매 세션}·hold:{색인}의 키 형이 틀림이면 아무것도 쓰지 않고 일시 장애가 아닌 Error(PEAKET_KEEP_UNTIL_PAST·PEAKET_CORRUPT_KEY)를 던진다.
+   * sessionKeepUntilMs가 1 이상의 안전한 정수가 아니어도 같다(PEAKET_HOLD_ARGS. 끝난 세션이어도 SESSION_ENDED로 답하지 않는다).
    * 덧붙인 지킴(PRF-130 리뷰 낮음 3, PRF-135): secver의 바뀔 구역 칸 값이 있는데 표준 10진 정수(HINCRBY가 받는 값, A1)가 아니면 같은 PEAKET_CORRUPT_KEY(HoldResult 설명).
    * 토큰 넘침의 오류 글에는 PEAKET_FENCE_OVERFLOW가 있다(메모리 구현도 같다).
    *
@@ -983,7 +984,8 @@ export const ORDER_HOLDS = Symbol('purchase.OrderHolds');
 /**
  * 주문 생성의 홀드 확인(docs/features/payment.md §2 '주문 생성의 첫 구현' 홀드 확인, Lua 계약은 adapters/order-hold-lua.ts, BUILD_ORDER PRF-161).
  * 운영 구현은 RedisOrderHolds, 시험 대역은 MemoryOrderHolds다(같은 사례에서 같은 결과). booking의 OrderHolds 포트를 구조로 맞춘다.
- * 차례: ① 구매 세션의 홀드 좌석 목록 s:{event:E}:holds:{sid}의 h:{holdId} 칸(좌석 ID 쉼표 글, 회차 슬롯 HGET 한 번, ADR-0512)이 없으면 NOT_FOUND
+ * 차례: ① 구매 세션의 홀드 좌석 목록 s:{event:E}:holds:{sid}의 h:{holdId} 칸(좌석 ID 쉼표 글, ADR-0512)을 세대 키와 함께 읽는다(회차 슬롯의 읽기 전용 Lua 한 번, HELD_SEATS_LUA).
+ *   세대 키가 없으면 STORE_UNAVAILABLE(회차 슬롯을 잃고 다시 만드는 중이라 목록에 있던 홀드인지 모른다), 칸이 없으면 NOT_FOUND
  * ② 좌석맵 판으로 좌석 ID → 색인·등급·구역(판이 없으면 STORE_UNAVAILABLE, 판에 없는 좌석이 있으면 NOT_FOUND)
  * ③ 회차 슬롯의 읽기 전용 Lua 한 번(ORDER_HOLD_LUA): 세대 키 없음 → STORE_UNAVAILABLE, 좌석마다 홀드 Hash의 holdId·owner·psid가 같고 kind가 FAN이며 exp > Redis TIME이면 OK(heldAt), 아니면 NOT_FOUND.
  * 아무것도 쓰지 않는다. 던지지 않는다(좌석 Redis 장애는 STORE_UNAVAILABLE, 그 밖의 버그(모르는 결과 값·망가진 칸)는 Error)

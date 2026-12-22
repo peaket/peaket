@@ -1,12 +1,13 @@
 // 홀드 수명 연산과 구매 세션의 홀드 좌석 목록의 좌석 Redis 구현(HoldLifecycle, docs/features/seat-hold.md §3·§5, Lua 계약은 hold-lifecycle-lua.ts, BUILD_ORDER HOT-070, ADR-0512).
 import { type HotRedis, redisScript } from '@peaket/platform';
-import { CLOSED_LIST_KEEP_MS, HOLD_EXTENSION_MS, type HoldAmendInput, type HoldAmendResult, type HoldExtendResult, type HoldFreezeResult, type HoldGraceResult, type HoldLifecycle, type HoldMarkResult, type HoldMemberPage, type HoldReadResult, type HoldReleaseResult, type HoldTarget, type SessionHoldEntry } from '../domain/hold-lifecycle.js';
+import { CLOSED_LIST_KEEP_MS, type HeldSeatsResult, HOLD_EXTENSION_MS, type HoldAmendInput, type HoldAmendResult, type HoldExtendResult, type HoldFreezeResult, type HoldGraceResult, type HoldLifecycle, type HoldMarkResult, type HoldMemberPage, type HoldReadResult, type HoldReleaseResult, type HoldTarget, type SessionHoldEntry } from '../domain/hold-lifecycle.js';
 import { heldSeatIdsOf, KEY_PART, REHOLD_WAIT_MS, type SeatRef } from '../domain/hold.js';
 import type { SeatCallOptions } from '../domain/ports.js';
-import { CLOSE_SESSION_HOLDS_LUA, HOLD_AMEND_LUA, HOLD_EXTEND_LUA, HOLD_FREEZE_LUA, HOLD_GRACE_LUA, HOLD_MARK_ORDERED_LUA, HOLD_READ_LUA, HOLD_RELEASE_LUA, HOLD_THAW_LUA } from './hold-lifecycle-lua.js';
+import { CLOSE_SESSION_HOLDS_LUA, HELD_SEATS_LUA, HOLD_AMEND_LUA, HOLD_EXTEND_LUA, HOLD_FREEZE_LUA, HOLD_GRACE_LUA, HOLD_MARK_ORDERED_LUA, HOLD_READ_LUA, HOLD_RELEASE_LUA, HOLD_THAW_LUA } from './hold-lifecycle-lua.js';
 import { guard, seatKeys } from './redis-seat-store.js';
 import { sessionHoldEntries, sessionHoldEntriesOfHash } from './session-hold-entries.js';
 
+const HELD_SEATS = redisScript(HELD_SEATS_LUA);
 const READ = redisScript(HOLD_READ_LUA);
 const RELEASE = redisScript(HOLD_RELEASE_LUA);
 const EXTEND = redisScript(HOLD_EXTEND_LUA);
@@ -38,17 +39,29 @@ function listKeyOf(eventId: string, purchaseSessionId: string): string {
   return seatKeys.holds(eventId, purchaseSessionId);
 }
 
+/**
+ * 구매 세션의 홀드 좌석 목록에서 홀드 하나를 찾는다(HELD_SEATS_LUA 한 번, 뜻은 HoldLifecycle.heldSeats). 주문 생성의 홀드 확인(RedisOrderHolds)도 이 함수로 읽는다:
+ * 읽는 법이 두 벌이면 한쪽이 세대 키를 빠뜨려 살아 있는 홀드를 없다고 답하기 쉽다
+ */
+export async function readHeldSeats(redis: HotRedis, eventId: string, purchaseSessionId: string, holdId: string, o?: SeatCallOptions): Promise<HeldSeatsResult> {
+  const listKey = listKeyOf(eventId, purchaseSessionId);
+  if (!KEY_PART.test(holdId)) throw new RangeError('holdId가 키 조각 모양이 아니다');
+  const r = (await guard(redis.evalScript(HELD_SEATS, [seatKeys.epoch(eventId), listKey], [holdId], deadlineOf(o)))) as unknown[];
+  if (!Array.isArray(r)) throw new Error('홀드 좌석 목록 읽기 Lua가 모르는 값을 돌려줬다');
+  const kind = str(r[0]);
+  if (kind === 'NOT_READY' || kind === 'NOT_FOUND') return { kind };
+  if (kind !== 'OK' || r.length !== 2) throw new Error('홀드 좌석 목록 읽기 Lua가 모르는 결과를 돌려줬다');
+  return { kind: 'OK', seatIds: heldSeatIdsOf(str(r[1])) };
+}
+
 /** 앱이 읽은 목록 글(HoldTarget.seats는 목록에서 읽은 차례 그대로다). Lua가 지금 목록과 견준다 */
 const listTextOf = (t: HoldTarget): string => t.seats.map((s) => s.seatId).join(',');
 
 export class RedisHoldLifecycle implements HoldLifecycle {
   constructor(private readonly redis: HotRedis) {}
 
-  async heldSeats(eventId: string, purchaseSessionId: string, holdId: string, o?: SeatCallOptions): Promise<string[] | null> {
-    const key = listKeyOf(eventId, purchaseSessionId);
-    if (!KEY_PART.test(holdId)) throw new RangeError('holdId가 키 조각 모양이 아니다');
-    const v = await guard(this.redis.command(['HGET', key, `h:${holdId}`], { key, ...deadlineOf(o) }));
-    return v === null || v === undefined ? null : heldSeatIdsOf(str(v));
+  heldSeats(eventId: string, purchaseSessionId: string, holdId: string, o?: SeatCallOptions): Promise<HeldSeatsResult> {
+    return readHeldSeats(this.redis, eventId, purchaseSessionId, holdId, o);
   }
 
   async sessionHolds(eventId: string, purchaseSessionId: string, o?: SeatCallOptions): Promise<SessionHoldEntry[]> {

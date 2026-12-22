@@ -33,7 +33,7 @@
 // ARGV
 //   1 소유 계정 ID  2 구매 세션 ID  3 holdId  4 요청 지문(hex 64)  5 1인 한도  6 홀드 TTL ms(420000. 멱등 기록 수명도 이 값, IDEM_TTL_MS = HOLD_TTL_MS)
 //   7 키 만료 시각 epoch ms(keepUntil = 판매 종료 + 1일)  8 구역 채널 이름 앞머리('s:{event:E}:sec:')
-//   9 홀드 좌석 목록 키(KEYS 11)의 만료 시각 epoch ms(sessionKeepUntil = 세션 최대 체류 + 60초. 수가 아니면 쓰기 전 지킴에서 'ERR PEAKET_HOLD_ARGS …')
+//   9 홀드 좌석 목록 키(KEYS 11)의 만료 시각 epoch ms(sessionKeepUntil = 세션 최대 체류 + 60초). 앞 0 없는 1 이상 10진 정수 글(16자리 이하)이 아니면 쓰기 전 지킴에서 'ERR PEAKET_HOLD_ARGS …'
 //   10 + 6(i − 1) .. 15 + 6(i − 1): 좌석 i(1부터)의 좌석 색인, 구역 색인, 구역 안 거리(seatOffset), 좌석 ID, 등급 ID, 구역 ID
 //
 // 검사 차례(앞이 걸리면 뒤는 보지 않는다)
@@ -247,9 +247,9 @@ end
 -- 쓰기 전 지킴(추천 적용 2026-11-04): 지난 keepUntil, 표준 10진 정수가 아닌 보유 수·10진 정수 글이 아닌 fence, 형이 틀린 키, 바뀔 구역의 망가진 secver 칸은 아무것도 쓰지 않고 오류다
 local keep = tonumber(ARGV[7])
 if not keep or keep <= now then return redis.error_reply('ERR PEAKET_KEEP_UNTIL_PAST keepUntil ' .. ARGV[7] .. ' now ' .. int(now)) end
--- 수가 아닌 목록 만료 시각은 부르는 코드의 잘못이라 끝난 세션(6)으로 숨기지 않는다
+-- 목록 만료 시각은 글의 모양으로 본다: tonumber는 nan·inf와 너무 큰 수도 받아, 수명 없는 목록이나 비트만 쓰다 만 좌석을 남긴다. 부르는 코드의 잘못이라 끝난 세션(6)으로 숨기지 않는다
+if #ARGV[9] > 16 or not string.match(ARGV[9], '^[1-9]%d*$') then return redis.error_reply('ERR PEAKET_HOLD_ARGS sessionKeepUntil ' .. ARGV[9]) end
 local sessionKeep = tonumber(ARGV[9])
-if not sessionKeep then return redis.error_reply('ERR PEAKET_HOLD_ARGS sessionKeepUntil ' .. ARGV[9]) end
 -- 표준 10진 정수(추천 적용 2026-11-04 A1): '0'이거나 첫 자리 1~9에 18자리 이하. INCRBY·HINCRBY가 받는 값이다(앞 0·소수·빈 글·int64 밖은 받지 않는다)
 local function canon(v)
   return v == '0' or (#v <= 18 and string.match(v, '^[1-9]%d*$') ~= nil)

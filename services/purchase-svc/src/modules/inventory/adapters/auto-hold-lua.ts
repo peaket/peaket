@@ -28,7 +28,8 @@
 // ARGV
 //   1 소유 계정 ID  2 구매 세션 ID  3 holdId  4 요청 지문(hex 64)  5 1인 한도  6 홀드 TTL ms(420000)  7 키 만료 시각 epoch ms(keepUntil)
 //   8 구역 채널 이름 앞머리('s:{event:E}:sec:')  9 auto_cur 칸 이름  10 이번 페이지의 첫 후보 묶음 차례(0부터)  11 후보 묶음 수
-//   12 희망 매수(분리 후보에서 고를 수)  13 홀드 좌석 목록 키(KEYS 12)의 만료 시각 epoch ms(sessionKeepUntil = 세션 최대 체류 + 60초. 수가 아니면 'ERR PEAKET_AUTO_ARGS …')
+//   12 희망 매수(분리 후보에서 고를 수)  13 홀드 좌석 목록 키(KEYS 12)의 만료 시각 epoch ms(sessionKeepUntil = 세션 최대 체류 + 60초).
+//      앞 0 없는 1 이상 10진 정수 글(16자리 이하)이 아니면 'ERR PEAKET_AUTO_ARGS …'(hold-lua.ts ARGV 9와 같다)
 //   14.. 후보 묶음마다: ① 결과 유형('FIRST'·'FIRST_SPLIT'·'SECOND'·'SECOND_SPLIT') ② split('0'·'1') ③ 좌석 수
 //     그다음 좌석마다 6칸: ④ 좌석 색인 ⑤ 구역 색인 ⑥ 구역 안 거리(seatOffset) ⑦ 좌석 ID ⑧ 등급 ID ⑨ 구역 ID
 //
@@ -71,9 +72,10 @@ local want = tonumber(ARGV[12])
 if not groupCount or groupCount < 1 or groupCount > 32 or not want or want < 1 or want > 10 then
   return redis.error_reply('ERR PEAKET_AUTO_ARGS groups ' .. tostring(ARGV[11]) .. ' want ' .. tostring(ARGV[12]))
 end
--- 수가 아닌 목록 만료 시각은 부르는 코드의 잘못이라 끝난 세션으로 숨기지 않는다
-local sessionKeep = tonumber(ARGV[13] or '')
-if not sessionKeep then return redis.error_reply('ERR PEAKET_AUTO_ARGS sessionKeepUntil ' .. tostring(ARGV[13])) end
+-- 목록 만료 시각은 글의 모양으로 본다(nan·inf·너무 큰 수는 tonumber를 지나간다. 까닭은 hold-lua.ts). 부르는 코드의 잘못이라 끝난 세션으로 숨기지 않는다
+local sessionKeepText = ARGV[13] or ''
+if #sessionKeepText > 16 or not string.match(sessionKeepText, '^[1-9]%d*$') then return redis.error_reply('ERR PEAKET_AUTO_ARGS sessionKeepUntil ' .. sessionKeepText) end
+local sessionKeep = tonumber(sessionKeepText)
 local p = 14
 local groups = {}
 local flat = {}

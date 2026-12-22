@@ -1,10 +1,14 @@
-// 홀드 다시 읽기·해제·연장·좌석 바꾸기·주문 표시, 구매 세션의 홀드 좌석 목록 닫기, 결제 정지 옮기기·되돌리기 Lua의 계약(docs/features/seat-hold.md §5 '해제·연장·다시 읽기와 결제 정지 멈춤의 첫 구현',
+// 홀드 다시 읽기·해제·연장·좌석 바꾸기·주문 표시, 구매 세션의 홀드 좌석 목록 읽기·닫기, 결제 정지 옮기기·되돌리기 Lua의 계약(docs/features/seat-hold.md §5 '해제·연장·다시 읽기와 결제 정지 멈춤의 첫 구현',
 // §3 '구매 세션의 홀드 좌석 목록과 첫 홀드 표시', docs/data.md §3, ADR-0254·0512, BUILD_ORDER HOT-070).
 // 규칙은 hold-lua.ts와 같다: 첫 줄 `#!lua`, 키는 모두 KEYS(회차 해시 태그 하나의 슬롯), Redis TIME 한 번, 큰 정수는 string.format('%.0f'), 검사를 모두 마친 뒤에만 쓴다.
 // 세대 확인 ensureEpoch는 쓰기 앞에서 돈다(ADR-0210). 형이 틀린 키는 쓰지 않고 'ERR PEAKET_CORRUPT_KEY {키}'다.
 //
-// 목록 대조(다시 읽기·해제·연장·결제 화면 진입·바꾸기, ADR-0512 결정 3): 이 Lua들의 좌석 KEYS는 앱이 구매 세션의 홀드 좌석 목록 holds:{구매 세션}(칸은 hold-lua.ts KEYS 11)에서
-//   먼저 읽은 좌석이다. 읽은 뒤 같은 세션의 다른 요청이 목록을 바꿨으면 여기 없는 좌석이 남을 수 있으므로, 좌석을 보기 전에 h:{holdId}의 지금 글을 앱이 읽은 목록 글(ARGV)과 견준다:
+// HELD_SEATS_LUA(no-writes): KEYS 1 epoch 2 holds:{구매 세션}. ARGV 1 holdId
+//   → {'OK', 목록 글} | {'NOT_FOUND'}(h:{holdId} 칸이 없음) | {'NOT_READY'}(세대 키의 epoch 칸이 없음. 목록은 보지 않는다)
+//   앱이 목록 holds:{구매 세션}(칸은 hold-lua.ts KEYS 11)에서 홀드 하나의 좌석을 찾는 읽기다. 목록은 세대 키와 같은 슬롯이라, 슬롯을 통째로 잃으면 함께 사라지고 다시 만들기가 끝나야 돌아온다.
+//   둘을 따로 읽으면 그 틈에 살아 있는 홀드를 없다고 읽을 수 있어 한 번에 본다(ADR-0512 결정 5). 세션 끝 표시 end는 보지 않는다. 키·인자 수가 다르면 'ERR PEAKET_BAD_INPUT …'.
+//
+// 목록 대조(다시 읽기·해제·연장·결제 화면 진입·바꾸기, ADR-0512 결정 3): 이 Lua들의 좌석 KEYS는 앱이 목록에서 먼저 읽은 좌석이다(HELD_SEATS_LUA. 세션 끝과 예매 제한의 해제는 닫기 Lua와 HGETALL로 그 세션의 목록을 통째로 읽는다). 읽은 뒤 같은 세션의 다른 요청이 목록을 바꿨으면 여기 없는 좌석이 남을 수 있으므로, 좌석을 보기 전에 h:{holdId}의 지금 글을 앱이 읽은 목록 글(ARGV)과 견준다:
 //   칸이 없음 → {'NOT_FOUND'}, 글이 다름 → {'LIST_CHANGED'}(쓰지 않는다. 앱이 목록부터 다시 읽어 부른다).
 //   세션 끝 표시 end는 바꾸기만 본다(닫은 뒤에도 그 세션의 홀드를 읽고 풀어야 한다).
 //
@@ -77,6 +81,17 @@ local function listStop(key, holdId, seen)
   if text ~= seen then return {'LIST_CHANGED'} end
   return nil
 end
+`;
+
+/** 목록에서 홀드 하나의 좌석을 찾는 Lua(위 계약). 첫 줄이 `#!lua flags=no-writes`다 */
+export const HELD_SEATS_LUA = `#!lua flags=no-writes
+${GUARDS}
+if #KEYS ~= 2 or #ARGV ~= 1 then return redis.error_reply('ERR PEAKET_BAD_INPUT held-seats KEYS ' .. #KEYS .. ' ARGV ' .. #ARGV) end
+if not redis.call('HGET', KEYS[1], 'epoch') then return {'NOT_READY'} end
+if not typed(KEYS[2], 'hash') then return corrupt(KEYS[2]) end
+local text = redis.call('HGET', KEYS[2], 'h:' .. ARGV[1])
+if not text then return {'NOT_FOUND'} end
+return {'OK', text}
 `;
 
 /** 홀드 다시 읽기 Lua(위 계약). 첫 줄이 `#!lua flags=no-writes`다 */

@@ -3,7 +3,7 @@
 //
 // 규칙
 // - 첫 줄은 `#!lua flags=no-writes`다(읽기만 한다. 쓰기가 없어 좌석 Redis가 메모리 부족이어도 거절되지 않는다, snapshot-lua.ts와 같다).
-// - 키는 모두 회차 해시 태그 {event:E} 하나의 슬롯이다. 좌석 KEYS는 구매 세션의 홀드 좌석 목록(s:{event:E}:holds:{jti}의 h:{holdId}, ADR-0512)에 달려 있어 이 Lua 앞에서 앱이 따로 읽는다.
+// - 키는 모두 회차 해시 태그 {event:E} 하나의 슬롯이다. 좌석 KEYS는 구매 세션의 홀드 좌석 목록(s:{event:E}:holds:{jti}의 h:{holdId}, ADR-0512)에 달려 있어 이 Lua 앞에서 앱이 따로 읽는다(hold-lifecycle-lua.ts HELD_SEATS_LUA).
 // - 서버 시각은 Redis TIME을 한 번만 읽는다: now = floor((초 × 1,000,000 + 마이크로초) / 1000)(ms).
 //
 // KEYS(차례 고정, 모두 s:{event:E}: 아래). 좌석 수 n = #KEYS − 1(1 ~ 10)

@@ -43,6 +43,13 @@ export interface HoldTarget {
   seats: readonly SeatRef[];
 }
 
+/**
+ * 목록에서 홀드 하나를 찾은 결과(HoldLifecycle.heldSeats). '없음'과 '모름'은 다르다:
+ * - NOT_FOUND: 세대 키가 있고 그 구매 세션의 목록에 이 holdId가 없다(남의 것·없는 것·푼 것)
+ * - NOT_READY: 세대 키가 없다. 회차 슬롯을 통째로 잃으면 목록도 함께 사라지고 다시 만들기가 끝나야 돌아오므로, 목록에 있던 홀드인지 알 수 없다.
+ *   곧 되살아날 홀드일 수 있어 '없음'으로 답하면 안 된다(ADR-0512 결정 5)
+ */
+export type HeldSeatsResult = { kind: 'OK'; seatIds: string[] } | { kind: 'NOT_FOUND' } | { kind: 'NOT_READY' };
 /** 앱이 목록을 읽은 뒤 같은 구매 세션의 다른 요청이 그 목록을 바꿨다. 아무것도 쓰지 않았고, 부르는 쪽이 목록부터 다시 읽어 부른다(ADR-0512 결정 3) */
 export type HoldListChanged = { kind: 'LIST_CHANGED' };
 /** frozen: 결제 정지로 멈췄거나 결제 접수 뒤 묶여 시간이 흐르지 않는다(화면이 타이머로 만료 처리하지 않는다) */
@@ -107,10 +114,11 @@ export interface HoldMemberPage {
  */
 export interface HoldLifecycle {
   /**
-   * 구매 세션의 홀드 좌석 목록에서 그 홀드의 좌석 ID들(적힌 차례). 없으면 null이다.
+   * 구매 세션의 홀드 좌석 목록에서 그 홀드의 좌석 ID들(적힌 차례)을 찾는다. 세대 키를 같은 원자 연산에서 함께 보고, 없으면 NOT_READY다(HeldSeatsResult).
+   * 끝난 세션의 목록도 닫힌 채 남아 있는 동안은 찾는다.
    * @throws RangeError 회차 ID·구매 세션 ID·holdId가 KEY_PART가 아님(부르지 않는다) · Error 칸이 망가짐(heldSeatIdsOf)
    */
-  heldSeats(eventId: string, purchaseSessionId: string, holdId: string, o?: SeatCallOptions): Promise<string[] | null>;
+  heldSeats(eventId: string, purchaseSessionId: string, holdId: string, o?: SeatCallOptions): Promise<HeldSeatsResult>;
   /**
    * 그 구매 세션의 홀드 전부(차례는 정하지 않는다). 망가진 칸은 건너뛴다(그 홀드는 만료로 풀린다).
    * @throws RangeError 회차 ID·구매 세션 ID가 KEY_PART가 아님(부르지 않는다)

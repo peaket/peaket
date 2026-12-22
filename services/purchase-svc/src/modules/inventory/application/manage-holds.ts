@@ -95,10 +95,15 @@ export class ManageHolds {
     return session;
   }
 
-  /** 구매 세션의 홀드 좌석 목록에서 찾아 좌석맵 판으로 바꾼다(남의 것·없는 것은 같은 404) */
+  /**
+   * 구매 세션의 홀드 좌석 목록에서 찾아 좌석맵 판으로 바꾼다(남의 것·없는 것은 같은 404).
+   * 회차 슬롯을 잃고 다시 만드는 중이면(NOT_READY) 곧 되살아날 홀드일 수 있어 404가 아니라 503이다. 404면 화면이 그 홀드를 지운다
+   */
   async #listed(c: HoldActionCommand, session: StoredSession): Promise<ListedHold> {
-    const seatIds = await this.#guarded(this.d.lifecycle.heldSeats(session.eventId, c.purchaseSessionId, c.holdId, this.#call(c.deadline)));
-    if (seatIds === null) throw new HoldError('HOLD_NOT_FOUND', '구매 세션의 홀드 좌석 목록에 없다');
+    const listed = await this.#guarded(this.d.lifecycle.heldSeats(session.eventId, c.purchaseSessionId, c.holdId, this.#call(c.deadline)));
+    if (listed.kind === 'NOT_READY') throw new HoldError('NOT_READY', '세대 키가 없어 홀드 좌석 목록을 알 수 없다');
+    if (listed.kind === 'NOT_FOUND') throw new HoldError('HOLD_NOT_FOUND', '구매 세션의 홀드 좌석 목록에 없다');
+    const { seatIds } = listed;
     const config = await this.d.seatMap.config(session.eventId);
     if (!config) throw new HoldError('NOT_READY', '그 회차의 좌석맵 판이 없다');
     const refs = await this.d.seatMap.resolve(session.eventId, seatIds);

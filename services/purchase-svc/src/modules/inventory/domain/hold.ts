@@ -80,7 +80,7 @@ export interface HoldInput {
   keepUntilMs: number;
   /**
    * 구매 세션의 홀드 좌석 목록 키의 만료 시각(epoch ms) = 세션 최대 체류 + SESSION_KEY_GRACE_MS(세션 상태 키와 같다, ADR-0512). 목록 키에만 쓰고 거는 규칙은 keepUntilMs와 같다.
-   * 저장소 시각 이하면 이미 끝난 세션이라 SESSION_ENDED다
+   * 저장소 시각 이하면 이미 끝난 세션이라 SESSION_ENDED다. 1 이상의 안전한 정수가 아니면 부르는 코드의 잘못이라 결과가 아니라 Error다(PEAKET_HOLD_ARGS, 자동 배정은 PEAKET_AUTO_ARGS)
    */
   sessionKeepUntilMs: number;
 }

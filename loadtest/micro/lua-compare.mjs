@@ -277,6 +277,13 @@ expireScenario('expire-100', 100, 25);
   // 여기부터 HOT-070의 Lua(1a85da7a에는 없어 그 판과는 견주지 못하고 절대값만 잰다). heldList인 판은 목록 키와 앱이 읽은 목록 글도 받는다
   const listKey = (v) => (v.shape.heldList ? [K.holds(PSID)] : []);
   const seenList = (v, H = S) => (v.shape.heldList ? [listText(H)] : []);
+  // 앱이 아래 Lua들 앞에서 목록을 찾는 읽기다. 목록이 세션 상태에 있던 판은 스크립트가 아니라 HGET 한 번이라 견줄 것이 없다
+  add({
+    name: 'held-seats-4', title: '홀드 좌석 목록 읽기 Lua(4석 홀드)', seats: 4, module: 'hold-lifecycle-lua.ts', script: 'HELD_SEATS_LUA', old: 'auto',
+    expect: (r) => r[0] === 'OK' && r[1] === listText(S),
+    setup: () => [heldList(S)],
+    call: () => ({ keys: [K.epoch, K.holds(PSID)], args: [HOLD] }),
+  });
   add({
     name: 'hold-read-4', title: '홀드 다시 읽기 Lua 4석', seats: 4, module: 'hold-lifecycle-lua.ts', script: 'HOLD_READ_LUA', old: 'auto',
     expect: (r) => r[0] === 'OK',
