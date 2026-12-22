@@ -19,7 +19,7 @@ const harnessRefresh = { value: 'ok' };
  */
 function harness(respond) {
   const log = [];
-  const saved = { id: 'h1', cleared: 0, mine: [], released: [], toggles: [], initial: [] };
+  const saved = { id: 'h1', cleared: 0, mine: [], released: [], toggles: [], initial: [], refreshed: [], map: [] };
   const client = {
     async send(op, o = {}) {
       log.push({ op: opId(op), o });
@@ -31,7 +31,10 @@ function harness(respond) {
     eventId: 'e1',
     session: { clientPublicKey: 'k', end: async () => {} },
     client,
-    toggleOnMap: (i) => saved.toggles.push(i),
+    toggleOnMap: (i) => {
+      saved.toggles.push(i);
+      saved.map.push({ toggle: i });
+    },
     refreshToken: async () => harnessRefresh.value,
     limit: 4,
     saveHold: (h) => {
@@ -45,8 +48,12 @@ function harness(respond) {
     admissionToken: 'tok',
     savedHoldId: () => saved.id,
     savedHoldSeatIds: () => saved.initial,
-    setMineOnMap: (ids, on) => saved.mine.push([ids, on]),
+    setMineOnMap: (ids, on) => {
+      saved.mine.push([ids, on]);
+      saved.map.push({ mine: [...ids], on });
+    },
     markReleasedOnMap: (s) => saved.released.push(...s),
+    refreshSeatsOnMap: (ids) => saved.refreshed.push([...ids]),
   });
   return { b, log, saved };
 }
@@ -674,4 +681,198 @@ test('FIX-auto 자동 배정 홀드 반납은 DELETE로 풀고 다시 배정 요
   await b.autoHold({ ...wish1, firstTierId: 'S' });
   assert.equal(b.actor.getSnapshot().value, 'held');
   assert.equal(ops.at(-1), 'createEventHold');
+});
+
+// 경합 409(seat-already-held) 뒤 그 좌석의 구역을 다시 받게 지도에 알린다(ADR-0514 결정 3, docs/frontend.md §5.2, 계획 docs/review/plans/FIX-seat-refresh-2026-12-22.md SR-08).
+/** 요청 하나를 붙들어 두고 시험이 답한다 */
+function pendingAnswer() {
+  const p = { started: false };
+  p.wait = () => {
+    p.started = true;
+    return new Promise((resolve, reject) => Object.assign(p, { resolve, reject }));
+  };
+  return p;
+}
+/** 경합 409. 서버가 함께 주는 추천 좌석(A9)은 진 좌석이 아니라 다시 받게 하지 않는다 */
+const seatLost = () => new ApiError(409, { status: 409, type: 'seat-already-held', suggestedSeats: ['A9'] }, null, null);
+const settle = () => new Promise((f) => setImmediate(f));
+const pickIds = (b) => b.actor.getSnapshot().context.picks.map((p) => p.seatId);
+
+test('FE-T11 SR-08 ① 홀드 만들기가 409 seat-already-held면 청한 좌석을 한 번 다시 받게 하고, 안내와 되돌리기는 그대로다', async () => {
+  const { b, saved } = harness(async () => {
+    throw seatLost();
+  });
+  saved.id = undefined;
+  await b.pick(seat('A1'), 1);
+  assert.deepEqual(saved.refreshed, [['A1']]);
+  assert.equal(b.actor.getSnapshot().value, 'selecting');
+  assert.deepEqual(b.actor.getSnapshot().context.notice, { kind: 'lost', suggested: ['A9'] });
+  assert.deepEqual(pickIds(b), []);
+  assert.deepEqual(saved.toggles, [1, 1]);
+});
+
+test('FE-T11 SR-08 ② 홀드 만들기의 답을 기다리는 사이 좌석을 더 골라도 청한 좌석만 다시 받게 한다', async () => {
+  const create = pendingAnswer();
+  const { b, log, saved } = harness(() => create.wait());
+  saved.id = undefined;
+  const first = b.pick(seat('A1'), 1);
+  const second = b.pick(seat('A2'), 2);
+  assert.deepEqual(log.map((x) => x.o.body), [{ seatIds: ['A1'] }]);
+  create.reject(apiError(409, 'seat-already-held'));
+  await Promise.all([first, second]);
+  assert.deepEqual(saved.refreshed, [['A1']]);
+});
+
+test('FE-T11 SR-08 ③ 좌석 여럿을 한 번에 청한 홀드가 지면 그 좌석들을 한 번에 다시 받게 한다', async () => {
+  // 홀드를 푸는 사이에 두 좌석을 고르면 새 홀드 하나가 두 좌석을 청한다
+  const release = pendingAnswer();
+  const srv = serverRespond(['A1'], {
+    deleteHold: () => release.wait(),
+    createEventHold: async (op, o) => {
+      if (o.body.seatIds.length === 2) throw apiError(409, 'seat-already-held');
+    },
+  });
+  const { b, log, saved } = harness(srv.respond);
+  await b.pick(seat('A1'), 1);
+  const off = b.pick(seat('A1'), 1);
+  await settle();
+  assert.equal(release.started, true);
+  const more = [b.pick(seat('B1'), 2), b.pick(seat('B2'), 3)];
+  release.resolve(null);
+  await Promise.all([off, ...more]);
+  assert.deepEqual(log.at(-1).o.body, { seatIds: ['B1', 'B2'] });
+  assert.equal(saved.refreshed.length, 1);
+  assert.deepEqual([...saved.refreshed[0]].sort(), ['B1', 'B2']);
+  assert.deepEqual(b.actor.getSnapshot().context.notice, { kind: 'lost', suggested: [] });
+});
+
+test('FE-T11 SR-08 ④ 좌석 바꾸기가 지면 더하려던 좌석만 다시 받게 하고, 이미 잡은 좌석과 빼려던 좌석은 넘기지 않는다', async () => {
+  const first = pendingAnswer();
+  const srv = serverRespond(['A1'], {
+    updateHoldSeats: (op, o) => {
+      if (o.body.add?.includes('A2')) return first.wait();
+      throw seatLost();
+    },
+  });
+  const { b, log, saved } = harness(srv.respond);
+  await b.pick(seat('A1'), 1);
+  // A2를 더하는 사이에 A1을 빼고 A3을 고른다: 다음 요청 하나가 A3을 더하고 A1을 뺀다
+  const picks = [b.pick(seat('A2'), 2)];
+  await settle();
+  picks.push(b.pick(seat('A1'), 1), b.pick(seat('A3'), 3));
+  first.resolve(hold({ seatIds: ['A1', 'A2'] }));
+  await Promise.all(picks);
+  assert.deepEqual(log.at(-1).o.body, { add: ['A3'], remove: ['A1'] });
+  assert.deepEqual(saved.refreshed, [['A3']]);
+  // 되돌리기: 확정한 A1·A2가 그대로 내 좌석이고 안내는 경합이다
+  assert.equal(b.actor.getSnapshot().value, 'held');
+  assert.deepEqual(pickIds(b).sort(), ['A1', 'A2']);
+  assert.deepEqual(b.actor.getSnapshot().context.notice, { kind: 'lost', suggested: ['A9'] });
+});
+
+test('FE-T11 SR-08 ⑤ 응답을 잃은 앞 홀드를 확인하다 409를 받으면 앞 홀드의 좌석을 다시 받게 하고 새 좌석의 홀드로 잇는다', async () => {
+  const srv = serverRespond();
+  const bodies = [];
+  const { b, saved } = harness(async (op, o) => {
+    if (opId(op) !== 'createEventHold') return srv.respond(op, o);
+    bodies.push(o.body.seatIds);
+    if (bodies.length === 1) throw new Error('network');
+    if (bodies.length === 2) throw apiError(409, 'seat-already-held');
+    return srv.respond(op, o);
+  });
+  saved.id = undefined;
+  await b.pick(seat('A1'), 1);
+  assert.deepEqual(saved.refreshed, []);
+  await b.pick(seat('B2'), 2);
+  assert.deepEqual(bodies, [['A1'], ['A1'], ['B2']]);
+  assert.deepEqual(saved.refreshed, [['A1']]);
+  assert.equal(b.actor.getSnapshot().value, 'held');
+  assert.deepEqual(b.held().seatIds, ['B2']);
+});
+
+/** 경합이 아닌 실패. 오류 이름과 상태는 openapi의 문제 유형 목록에서 가져왔다. 마지막은 답을 받지 못한 통신 오류다 */
+const OTHER_FAILURES = [
+  ['seat-recently-released', () => apiError(409, 'seat-recently-released')],
+  ['hold-in-payment', () => apiError(409, 'hold-in-payment')],
+  ['sale-ended', () => apiError(410, 'sale-ended')],
+  ['purchase-limit-exceeded', () => apiError(422, 'purchase-limit-exceeded')],
+  ['sale-paused', () => apiError(423, 'sale-paused')],
+  ['seat-store-unavailable', () => apiError(503, 'seat-store-unavailable')],
+  ['통신 오류', () => new Error('network')],
+];
+
+test('FE-T11 SR-08 ⑥ 경합이 아닌 실패에는 홀드 만들기·앞 홀드 확인·좌석 바꾸기 어느 쪽에서도 다시 받게 하지 않는다', async () => {
+  for (const [name, error] of OTHER_FAILURES) {
+    const created = harness(async () => {
+      throw error();
+    });
+    created.saved.id = undefined;
+    await created.b.pick(seat('A1'), 1);
+    assert.equal(created.log[0].op, 'createEventHold');
+    assert.deepEqual(created.saved.refreshed, [], `홀드 만들기 ${name}`);
+
+    let calls = 0;
+    const confirmed = harness(async (op, o) => {
+      calls += 1;
+      if (calls === 1) throw new Error('network');
+      if (calls === 2) throw error();
+      return hold({ seatIds: o.body.seatIds });
+    });
+    confirmed.saved.id = undefined;
+    await confirmed.b.pick(seat('A1'), 1);
+    await confirmed.b.pick(seat('B2'), 2);
+    assert.deepEqual(confirmed.log[1].o.body, { seatIds: ['A1'] });
+    assert.deepEqual(confirmed.saved.refreshed, [], `앞 홀드 확인 ${name}`);
+
+    // 답을 잃으면 실행부가 홀드를 다시 읽는다. 그 읽기도 실패시켜 되돌리기까지 간다
+    const fail = async () => {
+      throw error();
+    };
+    const srv = serverRespond(['A1'], { updateHoldSeats: fail, getHold: fail });
+    const amended = harness(srv.respond);
+    await amended.b.pick(seat('A1'), 1);
+    await amended.b.pick(seat('A2'), 2);
+    assert.equal(amended.log[1].op, 'updateHoldSeats');
+    assert.deepEqual(amended.saved.refreshed, [], `좌석 바꾸기 ${name}`);
+  }
+});
+
+test('FE-T11 SR-08 ⑦ 자동 배정 실패와 성공한 홀드·바꾸기에는 다시 받게 하지 않는다', async () => {
+  for (const type of ['manual-selection-required', 'seat-already-held']) {
+    const auto = harness(async () => {
+      throw apiError(409, type);
+    });
+    await auto.b.autoHold(wish());
+    assert.equal(auto.b.autoFailure(), 'no-match', type);
+    assert.deepEqual(auto.saved.refreshed, [], type);
+  }
+  const ok = harness(serverRespond().respond);
+  await ok.b.pick(seat('A1'), 1);
+  await ok.b.pick(seat('A2'), 2);
+  assert.deepEqual(ok.b.held().seatIds, ['A1', 'A2']);
+  assert.deepEqual(ok.saved.refreshed, []);
+});
+
+test('FE-T11 SR-08 ⑧ 401로 토큰을 갱신하고 다시 보낸 요청이 409로 져도 홀드 만들기와 좌석 바꾸기 모두 그 좌석을 한 번 다시 받게 한다', async () => {
+  /** 첫 답은 이름 없는 401, 갱신 뒤 답은 경합 409 */
+  const expiredThenLost = () => {
+    let calls = 0;
+    return async () => {
+      calls += 1;
+      throw calls === 1 ? apiError(401, 'about:blank') : seatLost();
+    };
+  };
+  const created = harness(expiredThenLost());
+  created.saved.id = undefined;
+  await created.b.pick(seat('A1'), 1);
+  assert.deepEqual(created.log.map((x) => x.op), ['createEventHold', 'createEventHold']);
+  assert.deepEqual(created.saved.refreshed, [['A1']]);
+  assert.deepEqual(created.b.actor.getSnapshot().context.notice, { kind: 'lost', suggested: ['A9'] });
+
+  const amended = harness(serverRespond(['A1'], { updateHoldSeats: expiredThenLost() }).respond);
+  await amended.b.pick(seat('A1'), 1);
+  await amended.b.pick(seat('A2'), 2);
+  assert.deepEqual(amended.log.map((x) => x.op), ['createEventHold', 'updateHoldSeats', 'updateHoldSeats']);
+  assert.deepEqual(amended.saved.refreshed, [['A2']]);
+  assert.deepEqual(amended.b.actor.getSnapshot().context.notice, { kind: 'lost', suggested: ['A9'] });
 });
