@@ -3,6 +3,7 @@
 // 메인 스레드 대체(client.ts)도 같은 처리기를 쓴다. 캔버스 화소 크기(화면 크기 × dpr)는 두 길 모두 이 처리기가 맞춘다.
 // 실시간(BAT-182, HOT-357): 첫 그림 뒤 stream을 받으면 좌석 델타 WebSocket(connection.ts)과 세대·갭 다시 맞추기(delta-sync.ts)를 연다.
 // 화면에 보이는 구역만 1초 머문 뒤 구독하고(16개 상한), 델타는 엔진에 반영하며, 전체 보기·16개 초과 구역은 5초 스냅샷으로 갱신한다.
+// 잃은 변경분은 좌석 단계의 30초 전체 스냅샷과, 좌석 경합 409 뒤의 구역 스냅샷(resyncSeats)이 메운다(ADR-0514).
 import { deltaE2eMs } from './clock';
 import { createSeatConnection, type SeatSocket, type StateDetail } from './connection';
 import { createDeltaSync } from './delta-sync';
@@ -74,6 +75,8 @@ const SUBSCRIBE_DWELL_MS = 1_000;
 const SUBSCRIBE_MIN_INTERVAL_MS = 1_000;
 /** 전체 보기·16개 초과 구역의 스냅샷 갱신 간격 [가정](§5.2) */
 const SNAPSHOT_REFRESH_MS = 5_000;
+/** 좌석 단계이고 연결이 live일 때 전체 스냅샷을 청하는 간격의 상한 [가정](§5.2, ADR-0514) */
+const FULL_SNAPSHOT_MAX_AGE_MS = 30_000;
 
 /** 좌석맵 파일 주소의 판 번호만 바꾼 주소(…/{layoutVersion}.json). 그 꼴이 아니면 undefined */
 function layoutUrlAt(url: string, version: number): string | undefined {
@@ -135,14 +138,20 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
   let roundRobin = 0;
   /** 전체 스냅샷 요청이 진행 중인가(느린 응답이 겹치지 않게) */
   let refreshing = false;
+  /** 받아서 쓴 마지막 전체 스냅샷을 청한 시각(첫 그림의 것도 센다). 실패했거나 숨긴 사이에 버린 요청은 세지 않는다 */
+  let lastFullAt = Number.NEGATIVE_INFINITY;
+  /** 마지막 전체 스냅샷 요청이 실패했는가(장애 중에 확대할 때마다 당겨 청하지 않게) */
+  let fullFailed = false;
+  /** 전체나 구역 스냅샷이 401·403을 받았는가. 다시 물어도 같으므로 init을 다시 받을 때까지 둘 다 더 청하지 않는다 */
+  let refreshDenied = false;
   /** 탭이 숨겨졌는가(숨긴 동안 5초 갱신을 멈춘다) */
   let hidden = false;
   /** 마지막 닫힘 코드(4401을 '토큰 만료'로 가르는 데 쓴다) */
   let closeCode: number | null = null;
   /** 스트림 세대(dispose·init 뒤에 늦게 온 응답을 버린다) */
   let streamGen = 0;
-  /** 접근성 목록이 연 구역의 델타(offset → state). 스냅샷 뒤 다시 얹은 것까지 모아 한 번에 보낸다 */
-  const listedChanges = new Map<number, number>();
+  /** 열린 목록에 마지막으로 알린 상태(구역 안 거리 → 목록 상태 코드). 보낸 배열은 소유권을 넘겨 비므로 따로 둔다 */
+  let toldStates: Uint8Array | null = null;
   /** 마우스 올림 좌석을 맞춘다. 좌석이 바뀌었으면 true */
   const syncHover = (): boolean => {
     if (!engine) return false;
@@ -256,7 +265,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     return res.arrayBuffer();
   };
 
-  /** 전체 스냅샷(전체 보기 5초 갱신). 낡은 판이면 엔진이 쓰지 않는다 */
+  /** 전체 스냅샷(5초·30초 갱신). 이미 아는 것보다 낡은 구역은 엔진이 쓰지 않는다 */
   const fetchFullSnapshot = async (): Promise<Snapshot> => {
     const res = await host.fetch(snapshotUrl!, { credentials: 'include', headers: admissionHeaders(), cache: 'no-store', signal: timeoutSignal() });
     if (!res.ok) throw await failed('snapshot', res);
@@ -289,6 +298,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     const sec = e.L.file.sections[section]!;
     const states = new Uint8Array(e.L.sectionEnd[section]! - start + 1);
     for (let i = 0; i < states.length; i++) states[i] = listStateOf(e, start + i);
+    toldStates = states.slice();
     const wheelchair: number[] = [];
     sec.seats.flags.forEach((f, i) => {
       if (f & FLAG.WHEELCHAIR) wheelchair.push(i);
@@ -299,6 +309,20 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     );
   }
 
+  /** 바뀐 좌석 가운데 열린 좌석 목록의 구역에 있는 것만 지금 상태로 목록에 알린다 */
+  const postListChanges = (e: SeatMapEngine, seats: readonly number[]): void => {
+    const section = listed;
+    if (section === null) return;
+    const inList = seats.filter((k) => sectionOf(e.L, k).section === section);
+    if (inList.length === 0) return;
+    const offsets = Uint32Array.from(inList, (k) => sectionOf(e.L, k).offset);
+    const states = Uint8Array.from(inList, (k) => listStateOf(e, k));
+    offsets.forEach((offset, i) => {
+      if (toldStates) toldStates[offset] = states[i]!;
+    });
+    host.post({ type: 'stateChanged', section, version: e.versions.version[section]!, offsets, states }, [offsets.buffer, states.buffer]);
+  };
+
   /** 5초 갱신을 멈춘다(숨긴 탭·연결 끝) */
   const stopRefresh = (): void => {
     if (refreshTimer !== undefined) clearTimer(refreshTimer);
@@ -307,40 +331,58 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
   };
 
   /**
-   * 5초 스냅샷 갱신. 전체 보기·실시간 연결이 live가 아닐 때는 전체 스냅샷 한 번으로 모든 보이는 좌석을 맞춘다.
-   * 좌석 단계에서 실시간 연결이 살아 있을 때만 16개를 넘는 구역을 하나씩 돌아가며 받는다(§5.2).
+   * 스냅샷이 401·403을 받았다: 전체·구역 어느 쪽이 받았든 처음 한 번만 알리고 둘 다 멈춘다. 화면은 토큰을 갱신하고 init을 다시 보낸다.
+   * 그 사이의 두 번째 401·403을 알리면 화면이 예매를 끝낸 것으로 본다
+   */
+  const deny = (err: unknown): void => {
+    if (refreshDenied) return;
+    refreshDenied = true;
+    stopRefresh();
+    sync?.stop();
+    fail(err);
+  };
+
+  /** 전체 스냅샷을 한 번 받아 반영한다. init·dispose 뒤에 늦게 온 앞 세대의 답은 새 세대의 상태와 화면에 닿지 않는다 */
+  async function refreshFull(): Promise<void> {
+    const gen = streamGen;
+    const askedAt = host.now();
+    refreshing = true;
+    try {
+      const snap = await fetchFullSnapshot();
+      // 숨긴 사이에 온 답은 버리고 세지 않는다(다시 보이면 바로 다시 청한다)
+      if (gen !== streamGen || hidden || !engine) return;
+      const applied = engine.applyFullSnapshot(snap);
+      lastFullAt = askedAt;
+      fullFailed = false;
+      if (!applied) return;
+      draw();
+      // 목록이 열려 있으면 스냅샷으로 바뀐 좌석 상태도 목록에 반영한다
+      if (listed !== null) postSectionState(listed);
+    } catch (err) {
+      if (gen !== streamGen) return;
+      fullFailed = true;
+      // 401·403은 다시 물어도 같아 멈춘다. 그 밖은 다음 5초에 다시 시도한다
+      if (err instanceof FetchFailed && (err.status === 401 || err.status === 403)) deny(err);
+    } finally {
+      if (gen === streamGen) refreshing = false;
+    }
+  }
+
+  /**
+   * 5초 차례 하나. 전체 보기·실시간 연결이 live가 아닐 때는 전체 스냅샷 한 번으로 모든 보이는 좌석을 맞춘다.
+   * 좌석 단계에서 실시간 연결이 살아 있으면, 다음 차례까지 기다리면 마지막 전체 스냅샷부터 30초를 넘길 때만 전체 스냅샷을 받는다
+   * (구역의 마지막 변경분을 잃으면 번호 건너뜀이 드러나지 않는다, ADR-0514). 그 밖의 차례에는 16개를 넘는 구역을 하나씩 돌아가며 받는다(§5.2).
    */
   function refreshOnce(): void {
-    if (!engine || !connection || !snapshotUrl || hidden) return stopRefresh();
+    if (!engine || !connection || !snapshotUrl || hidden || refreshDenied) return stopRefresh();
     // 이 콜백을 부른 타이머는 끝났다. 핸들을 비워야 아래에서 다음 5초를 다시 잡는다
     refreshTimer = undefined;
-    const e = engine;
-    const gen = streamGen;
-    const mode = e.level() === 'seats' ? 'seats' : 'overview';
+    const mode = engine.level() === 'seats' ? 'seats' : 'overview';
     refreshMode = mode;
     if (mode === 'overview' || !connectionLive) {
-      if (!refreshing) {
-        refreshing = true;
-        void fetchFullSnapshot()
-          .then(
-            (snap) => {
-              if (gen !== streamGen || hidden || !engine || !engine.applyFullSnapshot(snap)) return;
-              draw();
-              // 목록이 열려 있으면 스냅샷으로 바뀐 좌석 상태도 목록에 반영한다
-              if (listed !== null) postSectionState(listed);
-            },
-            (err: unknown) => {
-              // 401·403은 화면이 대기실로 보내야 한다(다시 물어도 같다). 그 밖은 다음 5초에 다시 시도한다
-              if (err instanceof FetchFailed && (err.status === 401 || err.status === 403)) {
-                stopRefresh();
-                fail(err);
-              }
-            },
-          )
-          .finally(() => {
-            refreshing = false;
-          });
-      }
+      if (!refreshing) void refreshFull();
+    } else if (!refreshing && host.now() + SNAPSHOT_REFRESH_MS > lastFullAt + FULL_SNAPSHOT_MAX_AGE_MS) {
+      void refreshFull();
     } else {
       const extra = visible.filter((s) => !subscribed.includes(s));
       if (extra.length > 0) {
@@ -353,14 +395,18 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     if (!hidden && refreshTimer === undefined && connection) refreshTimer = setTimer(refreshOnce, SNAPSHOT_REFRESH_MS);
   }
 
-  /** 갱신 주기를 지금 단계에 맞춘다(단계가 바뀔 때만 5초를 다시 센다) */
+  /**
+   * 갱신 주기를 지금 단계에 맞춘다(단계가 바뀔 때만 5초를 다시 센다). 좌석 단계로 들어올 때는 첫 차례를 마지막 전체 스냅샷 + 30초보다
+   * 늦게 두지 않는다. 마지막 요청이 실패했거나 가는 중이면 당기지 않는다
+   */
   function scheduleRefresh(): void {
     const mode = engine && engine.level() === 'seats' ? 'seats' : 'overview';
-    if (hidden || !connection || !engine) return stopRefresh();
+    if (hidden || refreshDenied || !connection || !engine) return stopRefresh();
     if (refreshMode === mode && refreshTimer !== undefined) return;
     if (refreshTimer !== undefined) clearTimer(refreshTimer);
     refreshMode = mode;
-    refreshTimer = setTimer(refreshOnce, SNAPSHOT_REFRESH_MS);
+    const untilDue = mode === 'seats' && !fullFailed && !refreshing ? Math.max(0, lastFullAt + FULL_SNAPSHOT_MAX_AGE_MS - host.now()) : SNAPSHOT_REFRESH_MS;
+    refreshTimer = setTimer(refreshOnce, Math.min(SNAPSHOT_REFRESH_MS, untilDue));
   }
 
   /**
@@ -404,14 +450,22 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     scheduleRefresh();
   }
 
-  /** 델타를 반영한 뒤 목록이 연 구역이면 바뀐 좌석만 알린다(§4.4.1) */
+  /**
+   * 델타를 반영한 뒤 목록이 연 구역이면 바뀐 좌석만 알린다(§4.4.1). 델타의 번호는 목록의 번호와 다르고 버린 델타도 있어,
+   * 델타의 값을 옮기지 않고 엔진의 지금 상태를 마지막으로 알린 상태와 견준다
+   */
   const onApplied = (sections: readonly number[]): void => {
     draw();
-    if (listed === null || !sections.includes(listed) || listedChanges.size === 0) return;
-    const offsets = Uint32Array.from(listedChanges.keys());
-    const states = Uint8Array.from(listedChanges.values());
-    listedChanges.clear();
-    host.post({ type: 'stateChanged', section: listed, version: engine?.versions.version[listed]!, offsets, states }, [offsets.buffer, states.buffer]);
+    const e = engine;
+    if (!e || listed === null || !sections.includes(listed)) return;
+    // init을 다시 받아 견줄 상태가 없으면 구역 전체를 보낸다
+    if (!toldStates) return postSectionState(listed);
+    const start = e.L.sectionStart[listed]!;
+    const changed: number[] = [];
+    toldStates.forEach((told, offset) => {
+      if (listStateOf(e, start + offset) !== told) changed.push(start + offset);
+    });
+    postListChanges(e, changed);
   };
 
   /** 구역 스냅샷으로 다시 맞춘 뒤 목록이 열린 구역이면 전체 상태를 다시 보낸다(델타에 없던 변화 포함) */
@@ -424,6 +478,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     streamGen++;
     cancelSmoothZoom();
     stopRefresh();
+    refreshing = false;
     if (subscribeTimer !== undefined) clearTimer(subscribeTimer);
     subscribeTimer = undefined;
     sync?.dispose();
@@ -434,7 +489,6 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     visible = [];
     subscribed = [];
     seenAt.clear();
-    listedChanges.clear();
     sentSectionsKey = '';
     lastSubscribeAt = Number.NEGATIVE_INFINITY;
     roundRobin = 0;
@@ -451,6 +505,10 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
         admission = m.admission ?? null;
         snapshotUrl = m.snapshotUrl ?? null;
         hidden = false;
+        lastFullAt = Number.NEGATIVE_INFINITY;
+        fullFailed = false;
+        refreshDenied = false;
+        const gen = streamGen;
         canvas = m.canvas as unknown as Canvas;
         size(m.width, m.height, m.dpr);
         const ctx = getCtx(m.canvas);
@@ -460,6 +518,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
           headers['X-Admission-Token'] = m.admission.token;
           if (m.admission.ephemeralKey) headers['X-Client-Ephemeral-Key'] = m.admission.ephemeralKey;
         }
+        const askedAt = host.now();
         const [layoutRes, snapRes] = await Promise.all([
           host.fetch(m.layoutUrl, { credentials: 'omit', signal: timeoutSignal() }),
           m.snapshotUrl ? host.fetch(m.snapshotUrl, { credentials: 'include', headers, cache: 'no-store', signal: timeoutSignal() }) : Promise.resolve(null),
@@ -494,6 +553,9 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
         e.load(file, snapBytes);
         for (const seatId of m.mineSeatIds ?? []) e.setMine(seatId, true);
         engine = e;
+        toldStates = null;
+        // 첫 그림의 스냅샷도 전체 스냅샷이다. 그린 때가 아니라 청한 때부터 30초를 센다
+        if (snapBytes && gen === streamGen) lastFullAt = askedAt;
         lastView = '';
         engine.draw();
         const drawnAt = host.now();
@@ -542,7 +604,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
             onApplied,
             onSnapshotApplied,
             onError: (err) => fail(err),
-            onFatal: (kind, err) => fail(kind === 'unauthorized' ? err : new Error(`좌석 실시간 연결의 좌석맵 판이 다르다: ${String((err as Error)?.message ?? err)}`)),
+            onFatal: (kind, err) => (kind === 'unauthorized' ? deny(err) : fail(new Error(`좌석 실시간 연결의 좌석맵 판이 다르다: ${String((err as Error)?.message ?? err)}`))),
           });
           const conn = createSeatConnection({
             url: m.url,
@@ -582,13 +644,6 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
             },
             onFrame: (frame) => {
               if (frame.type !== 'delta') return;
-              // 목록이 연 구역의 바뀐 좌석을 모아 둔다(스냅샷 뒤 다시 얹은 것까지 onApplied에서 한 번에 보낸다)
-              if (listed !== null) {
-                for (const s of frame.sections) {
-                  if (s.sectionIndex !== listed) continue;
-                  s.offsets.forEach((offset, i) => listedChanges.set(offset, s.states[i]!));
-                }
-              }
               sync?.onDelta(frame);
               // 그린 시각(보정 시계) − (serverTimeMs − maxWaitMs). 시계 표본이 나빠 음수가 나올 수 있어 0 아래는 0으로 본다
               const ms = deltaE2eMs(frame, host.now(), conn.clock);
@@ -609,7 +664,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
           hidden = !m.visible;
           if (hidden) stopRefresh();
           else if (connection) {
-            // 다시 보이면 바로 한 번 받고 5초 주기를 새로 센다(§5.2)
+            // 다시 보인 때를 5초 차례 하나로 보고 5초를 새로 센다: 전체 보기는 바로 받고, 좌석 단계이고 live면 30초 규칙을 따른다(§5.2)
             stopRefresh();
             refreshOnce();
           }
@@ -712,10 +767,26 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
           if (next !== undefined) setTimeout(again, Math.max(50, next - Date.now()));
           break;
         }
-        case 'setMine':
-          for (const id of m.seatIds) engine.setMine(id, m.on);
+        case 'setMine': {
+          const changed: number[] = [];
+          for (const id of m.seatIds) {
+            const k = engine.seatIndexOf(id);
+            if (k < 0) continue;
+            const before = listStateOf(engine, k);
+            engine.setMine(id, m.on);
+            if (listStateOf(engine, k) !== before) changed.push(k);
+          }
           draw();
+          postListChanges(engine, changed);
           break;
+        }
+        case 'resyncSeats': {
+          // 좌석 경합 409: 화면이 옛 상태라는 신호다. 그 좌석들의 구역만 바로 다시 받는다(모르는 좌석은 무시, 스트림 전이면 sync가 없다)
+          const e = engine;
+          const known = m.seatIds.map((id) => e.seatIndexOf(id)).filter((k) => k >= 0);
+          sync?.resync(known.map((k) => sectionOf(e.L, k).section));
+          break;
+        }
         case 'select':
           // 고를 수 있는 좌석만(가능 상태, 판매 제외 아님). 이미 고른 좌석은 풀 수 있다
           if (engine.canSelect(m.seatIndex)) {
@@ -724,14 +795,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
             const seats: number[] = [];
             for (let k = 0; k < engine.L.N; k++) if (engine.isMine(k)) seats.push(k);
             host.post({ type: 'selection', seatIndexes: seats });
-            if (listed !== null) {
-              const { section, offset } = sectionOf(engine.L, m.seatIndex);
-              if (section === listed) {
-                const offsets = Uint32Array.of(offset);
-                const states = Uint8Array.of(listStateOf(engine, m.seatIndex));
-                host.post({ type: 'stateChanged', section, version: engine.versions.version[section]!, offsets, states }, [offsets.buffer, states.buffer]);
-              }
-            }
+            postListChanges(engine, [m.seatIndex]);
           }
           break;
         case 'theme':
@@ -745,7 +809,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
         }
         case 'listSection': {
           listed = m.section !== null && m.section < engine.L.S ? m.section : null;
-          listedChanges.clear();
+          toldStates = null;
           if (listed !== null) postSectionState(listed);
           break;
         }

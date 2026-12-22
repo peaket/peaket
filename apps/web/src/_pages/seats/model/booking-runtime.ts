@@ -1,5 +1,5 @@
 // 좌석 고르기·홀드의 실행부(docs/frontend.md §3.6·§4.2.2, ADR-0225). 예매 흐름 기계에 서명한 요청의 결과를 넣고 지도 선택과 맞춘다. 화면에서 늦게 가져온다(첫 JS 예산, §5.8).
-import { ApiError, OPERATIONS, type ApiClient, type Operation } from '@peaket/api-client';
+import { ApiError, OPERATIONS, retryDelayMs, type ApiClient, type Operation } from '@peaket/api-client';
 import { PurchaseKeyError, type PurchaseSigner } from '@peaket/api-client/purchase';
 import { createActor } from 'xstate';
 import { behaviorForHold, bookingMachine, holdIdempotencyKey, holdOutcome, type BookingEvent, type BookingNotice, type FirstHoldBehavior, type SeatPick } from './booking-machine';
@@ -63,6 +63,10 @@ export interface BookingDeps {
   now?: () => number;
   /** 시험에서 바꾼다(벽시계) */
   wall?: () => number;
+  /** 시험에서 바꾼다(다시 보내기 전 기다림) */
+  sleep?: (ms: number) => Promise<void>;
+  /** 시험에서 바꾼다(기다림을 퍼뜨리는 0~1 난수) */
+  random?: () => number;
   /** 입장 토큰(다시 읽기 GET의 머리) */
   admissionToken: string;
   /** 저장한 홀드 ID(없으면 undefined) */
@@ -73,6 +77,8 @@ export interface BookingDeps {
   setMineOnMap(seatIds: readonly string[], on: boolean): void;
   /** 방금 놓은 좌석을 지도에 알린다 */
   markReleasedOnMap(seats: readonly { seatId: string; untilMs: number }[]): void;
+  /** 경합에서 진 좌석(409 seat-already-held)의 구역을 지도가 바로 다시 받게 한다. 지도가 옛 상태라는 신호다(ADR-0514) */
+  refreshSeatsOnMap(seatIds: readonly string[]): void;
 }
 
 /** 방금 놓은 좌석을 다시 고를 수 있을 때까지(서버와 같은 30초 [가정], docs/frontend.md §4.2.2 6행) */
@@ -80,6 +86,8 @@ export const REHOLD_WAIT_MS = 30_000;
 /** 다시 읽기를 일시 오류 뒤 다시 하는 횟수와 간격 [가정] */
 const RESTORE_RETRIES = 3;
 const RESTORE_RETRY_MS = 2_000;
+/** 좌석 바꾸기를 다시 보내려고 기다리는 한도 [가정]. 넘으면 다시 보내지 않는다(ADR-0511) */
+const AMEND_RESEND_WAIT_MAX_MS = 10_000;
 
 const holdOp = OPERATIONS.createEventHold as Operation;
 const leaveOp = OPERATIONS.deleteEventPurchaseSession as Operation;
@@ -109,12 +117,16 @@ export function createBooking(d: BookingDeps) {
   let firstBehavior: FirstHoldBehavior | null = null;
   let autoFailure: AutoFailure | null = null;
   /** 응답을 잃은 홀드 요청(서버에 닿았을 수 있다). 다른 좌석을 잡기 전에 같은 키로 먼저 확인한다 */
-  let unconfirmed: { key: string; seats: string; body: object } | null = null;
+  let unconfirmed: { key: string; seats: string; body: { seatIds: string[]; behavior?: object } } | null = null;
+  /** 서버가 처리했는지 모른 채 끝난 바꾸기. 같은 홀드의 다음 동작 앞에 같은 본문으로 먼저 보내 맞춘다(ADR-0511) */
+  let unsettled: { holdId: string; add: readonly string[]; remove: readonly string[] } | null = null;
   let restoring = false;
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((f) => f());
   const mono = d.now ?? (() => performance.now());
   const wall = d.wall ?? (() => Date.now());
+  const sleep = d.sleep ?? ((ms: number) => new Promise<void>((f) => setTimeout(f, ms)));
+  const random = d.random ?? (() => Math.random());
   /** 방금 놓은 좌석 → 다시 고를 수 있는 시각 */
   const released = new Map<string, number>();
   /** 만료·해제·복원·세션 종료 때 늘려 이전 제안 요청의 늦은 응답을 버린다 */
@@ -164,18 +176,37 @@ export function createBooking(d: BookingDeps) {
     else d.setMineOnMap([seatId], false);
   };
 
+  /** 고른 좌석 가운데 이 좌석들을 선택과 지도에서 뺀다 */
+  const unpick = (seatIds: readonly string[]) => {
+    for (const seat of actor.getSnapshot().context.picks.filter((p) => seatIds.includes(p.seatId))) {
+      mapOff(seat.seatId);
+      actor.send({ type: 'TOGGLE', seat });
+    }
+  };
+
   /** 화면이 지금 낙관적으로 선택한 좌석 표시만 지운다 */
   const clearSelectedMap = () => {
     for (const seatId of [...new Set(actor.getSnapshot().context.picks.map((p) => p.seatId))]) mapOff(seatId);
   };
 
-  /** 확정 좌석과 화면 선택의 차이를 메워 지도를 서버 상태와 맞춘다 */
+  /**
+   * 확정 좌석과 화면 선택의 차이를 메워 지도를 서버 상태와 맞춘다. 다시 켜는 좌석은 뒤집지 않고 내 좌석으로 켠다:
+   * 내 홀드도 서버 변경분에는 '다른 분 선택'으로 와서, 지도가 그 좌석의 뒤집기를 무시한다
+   */
   const revertMap = (confirmedPicks: readonly SeatPick[]) => {
     const desired = actor.getSnapshot().context.picks;
     const desiredIds = new Set(desired.map((p) => p.seatId));
     const confirmedIds = new Set(confirmedPicks.map((p) => p.seatId));
     for (const p of desired) if (!confirmedIds.has(p.seatId)) mapOff(p.seatId);
-    for (const p of confirmedPicks) if (!desiredIds.has(p.seatId)) mapOn(p.seatId);
+    const relit = confirmedPicks.map((p) => p.seatId).filter((id) => !desiredIds.has(id));
+    if (relit.length > 0) d.setMineOnMap(relit, true);
+  };
+
+  /** 바꾸기·해제가 실패했다: 화면과 지도를 확정 좌석으로 되돌리고 까닭을 알린다 */
+  const rollBack = (notice: BookingNotice): 'done' => {
+    revertMap(actor.getSnapshot().context.heldPicks);
+    actor.send({ type: 'AMEND_FAILED', notice });
+    return 'done';
   };
 
   const applyServerHold = (data: HoldResult, date: string | null) => {
@@ -321,6 +352,7 @@ export function createBooking(d: BookingDeps) {
         if (out.type === 'HOLD_RECENT') remember(out.seats, (out.availableAt && Date.parse(out.availableAt)) || wall() + REHOLD_WAIT_MS);
         if (out.type !== 'REFRESH') {
           send(out);
+          if (out.type === 'HOLD_LOST') d.refreshSeatsOnMap(body.seatIds);
           return 'done';
         }
         if (refreshed) {
@@ -369,6 +401,7 @@ export function createBooking(d: BookingDeps) {
         }
         // 답이 왔다: 앞 요청은 잡지 못했다. 새 좌석으로 잇는다
         unconfirmed = null;
+        if (holdOutcome(problemOf(e)).type === 'HOLD_LOST') d.refreshSeatsOnMap(prior.body.seatIds);
       }
     }
     idem = holdIdempotencyKey(idem, seatIds, () => crypto.randomUUID());
@@ -382,39 +415,60 @@ export function createBooking(d: BookingDeps) {
     | { kind: 'released' }
     | { kind: 'ended' }
     | { kind: 'problem'; problem: ReturnType<typeof problemOf> }
-    | { kind: 'unknown' };
+    | { kind: 'unknown' }
+    /** 5xx 뒤로 끝난 답(성공·4xx)을 듣지 못했다. 조회도 낡은 목록을 읽으므로 다시 읽어 맞추지 않는다. paused = 판매 일시정지(423)로 끝났다 */
+    | { kind: 'unsettled'; paused?: boolean };
 
-  async function patchHold(holdId: string, add: readonly string[], remove: readonly string[]): Promise<PatchOutcome> {
+  /** settling: 앞 차례에 5xx로 끝난 바꾸기를 다시 보내 맞춘다 */
+  async function patchHold(holdId: string, add: readonly string[], remove: readonly string[], gen: number, settling: boolean): Promise<PatchOutcome> {
     let refreshed = false;
     let ambiguousRetried = false;
+    let resent = false;
+    let unsure = settling;
+    const withoutAnswer = (o: PatchOutcome): PatchOutcome => (unsure ? { kind: 'unsettled' } : o);
     const body = { ...(add.length > 0 ? { add } : {}), ...(remove.length > 0 ? { remove } : {}) };
-    for (;;) {
+    // 기다리는 사이 홀드가 끝났으면 더 보내지 않는다
+    while (gen === generation) {
       try {
         const r = (await d.client.send(amendOp, { params: { holdId }, body, purchase: d.session })) as unknown as { data?: unknown; headers: Headers };
         if (!isHoldData(r.data)) return { kind: 'released' };
         return { kind: 'ok', data: r.data, date: r.headers.get('date') };
       } catch (e) {
-        if (e instanceof PurchaseKeyError) return e.reason === 'storage' ? { kind: 'problem', problem: {} } : { kind: 'ended' };
+        if (e instanceof PurchaseKeyError) return e.reason === 'storage' ? withoutAnswer({ kind: 'problem', problem: {} }) : { kind: 'ended' };
         const p = problemOf(e);
         if (p.status === undefined) {
           if (!ambiguousRetried) {
             ambiguousRetried = true;
             continue;
           }
-          return { kind: 'unknown' };
+          return withoutAnswer({ kind: 'unknown' });
         }
+        if (e instanceof ApiError && e.status >= 500) {
+          // 까닭을 가르지 않고 처리됐는지 모르는 답으로 본다. 503·504만 한 번 다시 보낸다(ADR-0511)
+          unsure = true;
+          if (resent || (e.status !== 503 && e.status !== 504)) return { kind: 'unsettled' };
+          const waitMs = retryDelayMs({ retryAfterHeader: e.retryAfter, dateHeader: e.date, body: e.body, attempt: 0, random, nowMs: wall() });
+          if (waitMs > AMEND_RESEND_WAIT_MAX_MS) return { kind: 'unsettled' };
+          resent = true;
+          // send가 끝난 뒤라 구매 세션 잠금 밖이다(다른 탭의 서명 요청을 막지 않는다)
+          await sleep(waitMs);
+          continue;
+        }
+        // 서버가 좌석을 보기 전의 거절이라 앞의 5xx가 어떻게 됐는지는 아직 모른다
+        if (p.status === 423 && unsure) return { kind: 'unsettled', paused: true };
         if (p.status === 401 && holdOutcome(p).type === 'REFRESH' && !refreshed) {
           refreshed = true;
           const rr = await d.refreshToken();
           if (rr === 'rejected') return { kind: 'ended' };
           if (rr === 'ok') continue;
-          return { kind: 'problem', problem: p };
+          return withoutAnswer({ kind: 'problem', problem: p });
         }
         if (p.status === 401) return { kind: 'ended' };
         if (p.status === 403) return p.type === 'sale-policy-denied' ? { kind: 'problem', problem: p } : { kind: 'ended' };
         return { kind: 'problem', problem: p };
       }
     }
+    return { kind: 'unknown' };
   }
 
   async function amendConfirmed(picksAtStart: readonly SeatPick[], gen: number): Promise<'again' | 'done' | 'stop'> {
@@ -427,16 +481,24 @@ export function createBooking(d: BookingDeps) {
     const desiredIds = picksAtStart.map((p) => p.seatId).sort();
     const currentSet = new Set(h.seatIds);
     const desiredSet = new Set(desiredIds);
-    const add = desiredIds.filter((id) => !currentSet.has(id));
-    const remove = h.seatIds.filter((id) => !desiredSet.has(id)).sort();
+    const settling = unsettled?.holdId === h.holdId ? unsettled : null;
+    const add = settling?.add ?? desiredIds.filter((id) => !currentSet.has(id));
+    const remove = settling?.remove ?? h.seatIds.filter((id) => !desiredSet.has(id)).sort();
     if (add.length === 0 && remove.length === 0) {
       const newPicks = picksOfHold(h, picksAtStart);
       const now = actor.getSnapshot();
       if (now.value === 'amending') actor.send({ type: 'AMEND_OK', hold: h, picks: newPicks });
       return 'done';
     }
-    const res = await patchHold(h.holdId, add, remove);
+    const res = await patchHold(h.holdId, add, remove, gen, settling !== null);
     if (gen !== generation) return 'stop';
+    if (res.kind === 'unsettled') {
+      unsettled = { holdId: h.holdId, add, remove };
+      // 해제는 판매 정지 중에도 된다
+      if (res.paused && actor.getSnapshot().context.picks.length === 0) return deleteConfirmed(gen);
+      return rollBack({ kind: 'error' });
+    }
+    unsettled = null;
     if (res.kind === 'ended') {
       actor.send({ type: 'SESSION_ENDED' });
       return 'done';
@@ -458,16 +520,14 @@ export function createBooking(d: BookingDeps) {
     if (res.kind === 'ok') {
       const newPicks = picksOfHold(res.data, picksAtStart);
       const newIds = res.data.seatIds ?? newPicks.map((p) => p.seatId);
-      if (sameSeatIds(newIds, h.seatIds) && !sameSeatIds(newIds, desiredIds)) {
-        // 서버가 바꾼 좌석을 돌려주지 않았다: 같은 요청을 무한히 다시 보내지 않고 롤백한다
-        const confirmedPicks = actor.getSnapshot().context.heldPicks;
-        revertMap(confirmedPicks);
-        actor.send({ type: 'AMEND_FAILED', notice: { kind: 'error' } });
-        return 'done';
-      }
+      // 서버가 바꾼 좌석을 돌려주지 않았다: 같은 요청을 무한히 다시 보내지 않고 롤백한다
+      if (!settling && sameSeatIds(newIds, h.seatIds) && !sameSeatIds(newIds, desiredIds)) return rollBack({ kind: 'error' });
       applyServerHold(res.data, res.date);
-      const removedIds = h.seatIds.filter((id) => !newIds.includes(id));
+      // 앞 바꾸기 뒤의 연장이 held를 서버 좌석으로 먼저 고쳤을 수 있어, 빼려던 좌석도 함께 본다
+      const removedIds = [...new Set([...h.seatIds, ...remove])].filter((id) => !newIds.includes(id));
       if (removedIds.length > 0) remember(removedIds, wall() + REHOLD_WAIT_MS);
+      // 앞에서 뺀 좌석은 되돌리며 다시 보였을 뿐이다. 선택에 두면 다시 잡기 대기(30초)에 걸려 새로 누른 좌석까지 거절된다
+      if (settling) unpick(removedIds);
       const now = actor.getSnapshot();
       if (now.value !== 'holding' && now.value !== 'amending') return 'stop';
       if (sameSeatIds(now.context.picks.map((p) => p.seatId), newIds)) {
@@ -503,14 +563,16 @@ export function createBooking(d: BookingDeps) {
           actor.send({ type: 'AMEND_OK', hold: again.data, picks: newPicks });
           return 'done';
         }
+        // 그사이 선택이 그대로면 같은 차이를 끝없이 다시 보내게 된다: 다시 읽은 홀드로 되돌린다. 바뀌었으면 새 선택으로 이어 보낸다
+        const unchanged = sameSeatIds(now.context.picks.map((p) => p.seatId), desiredIds);
+        if (unchanged) revertMap(newPicks);
         actor.send({ type: 'AMEND_MORE', hold: again.data, heldPicks: newPicks });
-        return 'again';
+        if (!unchanged) return 'again';
+        actor.send({ type: 'AMEND_FAILED', notice: { kind: 'error' } });
+        return 'done';
       }
       // 다시 읽지 못했다: 확정 상태로 롤백한다
-      const confirmedPicks = actor.getSnapshot().context.heldPicks;
-      revertMap(confirmedPicks);
-      actor.send({ type: 'AMEND_FAILED', notice: { kind: 'error' } });
-      return 'done';
+      return rollBack({ kind: 'error' });
     }
     const p = res.problem;
     if (p.status === 404) {
@@ -520,26 +582,31 @@ export function createBooking(d: BookingDeps) {
       send({ type: 'HOLD_GONE' });
       return 'done';
     }
+    if (settling) {
+      // 앞 바꾸기가 거절됐을 뿐 지금 누른 것의 답이 아니다: 안내 없이 새 차이로 잇는다
+      if (holdOutcome(p).type === 'HOLD_LOST') d.refreshSeatsOnMap(add);
+      return 'again';
+    }
     if (p.status === 401 || p.status === 403) {
       actor.send({ type: 'SESSION_ENDED' });
       return 'done';
     }
-    const confirmedPicks = actor.getSnapshot().context.heldPicks;
-    revertMap(confirmedPicks);
     let notice: BookingNotice = { kind: 'error' };
     if (p.status === 409 && p.type === 'hold-in-payment') {
       notice = { kind: 'in-payment' };
     } else {
       const out = holdOutcome(p);
-      if (out.type === 'HOLD_LOST') notice = { kind: 'lost', suggested: out.suggested };
-      else if (out.type === 'HOLD_RECENT') {
+      if (out.type === 'HOLD_LOST') {
+        notice = { kind: 'lost', suggested: out.suggested };
+        // 이미 잡은 좌석은 지지 않았다. 더하려던 좌석만 다시 받는다
+        d.refreshSeatsOnMap(add);
+      } else if (out.type === 'HOLD_RECENT') {
         const until = (out.availableAt && Date.parse(out.availableAt)) || wall() + REHOLD_WAIT_MS;
         remember(out.seats, until);
         notice = { kind: 'recent', seats: out.seats, ...(out.availableAt ? { availableAt: out.availableAt } : {}) };
       } else if (out.type === 'HOLD_LIMIT') notice = { kind: 'limit' };
     }
-    actor.send({ type: 'AMEND_FAILED', notice });
-    return 'done';
+    return rollBack(notice);
   }
 
   async function deleteConfirmed(gen: number): Promise<'again' | 'done' | 'stop'> {
@@ -587,11 +654,7 @@ export function createBooking(d: BookingDeps) {
       actor.send({ type: 'RELEASED_CONTINUE', picks: nowDesired });
       return 'again';
     }
-    const confirmedPicks = actor.getSnapshot().context.heldPicks;
-    revertMap(confirmedPicks);
-    const notice: BookingNotice = p.status === 409 && p.type === 'hold-in-payment' ? { kind: 'in-payment' } : { kind: 'error' };
-    actor.send({ type: 'AMEND_FAILED', notice });
-    return 'done';
+    return rollBack(p.status === 409 && p.type === 'hold-in-payment' ? { kind: 'in-payment' } : { kind: 'error' });
   }
 
   async function runSyncLoop(gen: number): Promise<void> {
@@ -613,7 +676,8 @@ export function createBooking(d: BookingDeps) {
         if (res === 'again') continue;
         return;
       }
-      if (desiredIds.length === 0) {
+      // 맞추지 못한 바꾸기가 있으면 전체 해제여도 먼저 맞춘다(서버는 낡은 목록의 좌석만 푼다, ADR-0511)
+      if (desiredIds.length === 0 && unsettled?.holdId !== held.holdId) {
         const res = await deleteConfirmed(gen);
         if (res === 'again') continue;
         return;

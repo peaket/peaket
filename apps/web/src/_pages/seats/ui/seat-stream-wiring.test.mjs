@@ -114,3 +114,15 @@ test('ADR-0491 세션 시계는 홀드 뒤에도 보이고, 세션 또는 홀드
   assert.match(code, /addEventListener\('pageshow', check\)/);
   assert.match(code, /addEventListener\('popstate', check\)/);
 });
+
+test('FE-T11 SR-09 ① 좌석 화면은 경합에서 진 좌석들을 지도 메시지 resyncSeats로 넘긴다', () => {
+  // 실행부에 넘기는 부품 안에서, 받은 좌석 ID를 모두 지금 지도에 보낸다
+  const deps = /createBooking\(\{([\s\S]*?)\n\s*\}\);/.exec(code)?.[1] ?? '';
+  assert.match(deps, /markReleasedOnMap:/);
+  const line = /refreshSeatsOnMap: \((\w+)\) => (.*)/.exec(deps);
+  assert.ok(line, 'createBooking에 refreshSeatsOnMap을 준다');
+  const [, ids, body] = line;
+  assert.match(body, /^mapRef\.current\?\.send\(\{/);
+  assert.match(body, /type: 'resyncSeats'/);
+  assert.ok(body.includes(`seatIds: [...${ids}]`), body);
+});

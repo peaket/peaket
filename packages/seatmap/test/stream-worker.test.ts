@@ -1,147 +1,10 @@
 // 좌석 스트림 배선(FE-T11, HOT-357·BAT-182, docs/frontend.md §4.4.1·§5.2·§3.5). 가짜 소켓·가짜 시계·가짜 스냅샷으로 Worker 처리기를 돈다.
 // T1 첫 그림 뒤 stream 한 번 · T2 1,000ms 머묾과 전체 집합 · T3 16개 상한과 가운데 가까운 차례 · T4 판 경계 · T5 갭·세대·재연결 · T6 35초·60초·Degraded·4401.
-import { describe, expect, it, vi } from 'vitest';
-import { SEATS_PROTOCOL, type SeatSocket } from '../src/connection';
-import { FromWorker } from '../src/protocol';
-import { createHandler, type Host } from '../src/worker';
+import { describe, expect, it } from 'vitest';
+import { SEATS_PROTOCOL } from '../src/connection';
 import { encodeBatchInterval, encodeHeartbeat } from '../src/wire';
-import { encodeDelta, encodeSnapshot, fakeCtx, makeLayout } from './fixtures';
-
-const LAYOUT_URL = 'http://w/v1/events/evt-1/seatmap-layouts/3.json';
-const SNAPSHOT_URL = 'http://a/v1/events/evt-1/seatmap-snapshot';
-const STREAM_URL = 'ws://127.0.0.1:4010/v1/events/evt-1/seats/stream';
-const TOKEN = 'adm.token.sig';
-/** 첫 그림 뒤 stream의 만료 시각(먼 미래) */
-const EXPIRES_AT = 10_000_000;
-
-type Posted = { type: string } & Record<string, unknown>;
-
-/** 가짜 시계(connection.test.ts와 같은 방식). advance는 예약된 타이머를 시각 차례로 돌리고 마이크로태스크를 비운다 */
-function fakeTime(start = 1_000) {
-  let now = start;
-  let id = 0;
-  const timers = new Map<number, { at: number; fn: () => void }>();
-  const flush = async (n = 8) => {
-    for (let i = 0; i < n; i++) await Promise.resolve();
-  };
-  const advance = async (ms: number) => {
-    const end = now + ms;
-    await flush();
-    for (;;) {
-      const due = [...timers.entries()].filter(([, t]) => t.at <= end).sort((a, b) => a[1].at - b[1].at)[0];
-      if (!due) break;
-      timers.delete(due[0]);
-      now = due[1].at;
-      due[1].fn();
-      await flush();
-    }
-    now = end;
-    await flush();
-  };
-  return { now: () => now, setTimer: (fn: () => void, ms: number) => (timers.set(++id, { at: now + ms, fn }), id), clearTimer: (h: unknown) => void timers.delete(h as number), advance, flush, pending: () => timers.size };
-}
-
-class FakeSocket implements SeatSocket {
-  protocol = '';
-  binaryType = 'blob';
-  readyState = 0;
-  sent: Uint8Array[] = [];
-  closed: number | undefined;
-  onopen: (() => void) | null = null;
-  onmessage: ((e: { data: unknown }) => void) | null = null;
-  onclose: ((e: { code: number }) => void) | null = null;
-  onerror: (() => void) | null = null;
-  constructor(
-    readonly url: string,
-    readonly protocols: string[],
-  ) {}
-  send(d: Uint8Array) {
-    this.sent.push(d);
-  }
-  close(code?: number) {
-    this.closed = code ?? 1005;
-    this.readyState = 3;
-  }
-  open(protocol = SEATS_PROTOCOL) {
-    this.protocol = protocol;
-    this.readyState = 1;
-    this.onopen?.();
-  }
-  frame(u8: Uint8Array) {
-    this.onmessage?.({ data: u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) });
-  }
-  drop(code: number) {
-    this.readyState = 3;
-    this.onclose?.({ code });
-  }
-}
-
-/** section 스냅샷 한 장(flags 1). 구역 좌석 수는 좌석맵 파일에서 센다 */
-function sectionSnapshot(layout: ReturnType<typeof makeLayout>, section: number, version: number, seatEpoch = 1): Uint8Array {
-  const sec = layout.sections[section]!;
-  const n = sec.seatIndexRange.to - sec.seatIndexRange.from + 1;
-  return encodeSnapshot({ flags: 1, layoutVersion: layout.layoutVersion, seatEpoch, sections: [[section, version]], occupied: Array(n).fill(false) });
-}
-
-const listOf = (u: Uint8Array): number[] => {
-  const v = new DataView(u.buffer, u.byteOffset, u.byteLength);
-  const n = v.getUint16(2, true);
-  return Array.from({ length: n }, (_, i) => v.getUint16(4 + i * 2, true));
-};
-/** 소켓이 보낸 SubscribeSections(16)의 구독 목록들 */
-const subscribeLists = (s: FakeSocket): number[][] => s.sent.filter((u) => u[1] === 16).map(listOf);
-const frameTypes = (s: FakeSocket): number[] => s.sent.map((u) => u[1]!);
-
-/** 처리기 하나와 그 호스트. section 스냅샷은 defer면 시험이 응답 시각을 정한다 */
-function setup(o: { layout?: ReturnType<typeof makeLayout>; deferSection?: boolean; snapshot?: () => Uint8Array } = {}) {
-  const layout = o.layout ?? makeLayout({ sections: 4, rows: 10, perRow: 20, gap: 2000, jitter: false });
-  const t = fakeTime();
-  const posted: Posted[] = [];
-  const sockets: FakeSocket[] = [];
-  const sectionCalls: Array<{ url: string; section: number; respond: (res: Response) => void; fail: (err: unknown) => void }> = [];
-  const fullSnapshot = encodeSnapshot({ layoutVersion: layout.layoutVersion, seatEpoch: 1, sections: Array.from({ length: layout.sections.length }, (_, s) => [s, 1] as [number, number]), occupied: Array(layout.seatCount).fill(false) });
-  const fetch = vi.fn(async (url: string) => {
-    if (url.endsWith('.json')) return new Response(JSON.stringify(layout));
-    const section = new URL(url).searchParams.get('section');
-    if (section === null) return new Response((o.snapshot?.() ?? fullSnapshot).slice().buffer as ArrayBuffer);
-    const index = Number(section);
-    if (!o.deferSection) return new Response(sectionSnapshot(layout, index, 1).slice().buffer as ArrayBuffer);
-    return new Promise<Response>((resolve, reject) => {
-      sectionCalls.push({ url, section: index, respond: resolve, fail: reject });
-    });
-  });
-  const host: Host = {
-    post: (m) => void posted.push(FromWorker.parse(m) as Posted),
-    fetch,
-    nextFrame: async () => {},
-    now: t.now,
-    openSocket: (url, protocols) => {
-      const s = new FakeSocket(url, protocols);
-      sockets.push(s);
-      return s;
-    },
-    setTimer: t.setTimer,
-    clearTimer: t.clearTimer,
-    serverNow: t.now,
-    random: () => 0.5,
-  };
-  const handle = createHandler(host, () => fakeCtx());
-  const init = (extra: Record<string, unknown> = {}) => ({ type: 'init', canvas: {}, layoutUrl: LAYOUT_URL, snapshotUrl: SNAPSHOT_URL, admission: { token: TOKEN, ephemeralKey: 'pub' }, width: 400, height: 300, dpr: 1, theme: 'light', ...extra });
-  /** init → ready → stream → 소켓 open까지. 돌려주는 socket은 열린 소켓이다 */
-  const ready = async (extra: Record<string, unknown> = {}) => {
-    const started = handle(init(extra));
-    await started;
-    await handle({ type: 'stream', url: STREAM_URL, expiresAtMs: EXPIRES_AT });
-    const socket = sockets.at(-1)!;
-    socket.open();
-    await t.flush();
-    return socket;
-  };
-  return { layout, t, posted, sockets, sectionCalls, host, fetch, handle, init, ready, lastConnection: () => posted.filter((m) => m.type === 'connection').at(-1) as Posted | undefined, sections: () => posted.filter((m) => m.type === 'sections') as Posted[] };
-}
-
-/** 구역 스냅샷 응답 하나. version은 기다리던 델타의 앞 번호(놓친 판)를 준다 */
-const respondSection = (call: { section: number; respond: (res: Response) => void }, layout: ReturnType<typeof makeLayout>, version: number, seatEpoch = 1) => call.respond(new Response(sectionSnapshot(layout, call.section, version, seatEpoch).slice().buffer as ArrayBuffer));
+import { encodeDelta, encodeSnapshot, makeLayout } from './fixtures';
+import { EXPIRES_AT, frameTypes, listOf, respondSection, setup, STREAM_URL, subscribeLists, TOKEN } from './stream-harness';
 
 describe('FE-T11 좌석 스트림: 첫 그림과 연결', () => {
   it('[FE-T11] 첫 그림 전에는 스트림을 열지 않고 ready 뒤 한 번만 연다', async () => {
@@ -301,13 +164,15 @@ describe('FE-T11 좌석 스트림: 판 경계와 목록 알림', () => {
     expect(changed).toHaveLength(1);
     expect(changed[0]).toMatchObject({ section: 0, version: 2 });
     expect([...((changed[0]!.offsets as Uint32Array) ?? [])]).toEqual([0, 1]);
-    expect([...((changed[0]!.states as Uint8Array) ?? [])]).toEqual([1, 2]);
+    // 목록의 번호(LIST_STATES, ADR-0227)다. 서버 변경분의 판매는 2지만 목록의 판매는 3이다
+    expect([...((changed[0]!.states as Uint8Array) ?? [])]).toEqual([1, 3]);
 
-    // 같은 번호와 작은 번호는 버린다
-    socket.frame(encodeDelta({ seatEpoch: 1, sections: [{ index: 0, version: 2, changes: [[0, 3]] }] }));
-    socket.frame(encodeDelta({ seatEpoch: 1, sections: [{ index: 0, version: 1, changes: [[0, 3]] }] }));
+    // 같은 번호와 작은 번호는 버린다. 상태는 해독기가 받는 값(0·1·2)이어야 번호 때문에 버린 것이 된다(3은 해독 오류로 끝난다)
+    socket.frame(encodeDelta({ seatEpoch: 1, sections: [{ index: 0, version: 2, changes: [[0, 2]] }] }));
+    socket.frame(encodeDelta({ seatEpoch: 1, sections: [{ index: 0, version: 1, changes: [[0, 0]] }] }));
     await s.t.flush();
     expect(s.posted.filter((m) => m.type === 'stateChanged')).toHaveLength(1);
+    expect(s.posted.filter((m) => m.type === 'error')).toEqual([]);
 
     // 다른 구역의 델타는 목록이 연 구역(0)에 알리지 않는다
     socket.frame(encodeDelta({ seatEpoch: 1, sections: [{ index: 1, version: 2, changes: [[0, 1]] }] }));

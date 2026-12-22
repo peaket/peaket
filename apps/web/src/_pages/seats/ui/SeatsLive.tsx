@@ -484,6 +484,7 @@ export function SeatsLive({ eventId }: { eventId: string }) {
         savedHoldSeatIds: () => savedHoldSeatIds(eventId),
         setMineOnMap: (seatIds, on) => mapRef.current?.send({ type: 'setMine', seatIds: [...seatIds], on }),
         markReleasedOnMap: (seats) => mapRef.current?.send({ type: 'released', seats: [...seats] }),
+        refreshSeatsOnMap: (seatIds) => mapRef.current?.send({ type: 'resyncSeats', seatIds: [...seatIds] }),
       });
       bookingRef.current = b;
       const sync = () => {
