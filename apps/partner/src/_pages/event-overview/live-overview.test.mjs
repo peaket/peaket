@@ -28,15 +28,10 @@ test('F-07-12 AC-06 UO-13 UUID+?state= 없음에서만 라이브를 고르고 �
   assert.match(src, /PreviewStateSwitcher/, '?state= 목업 미리보기를 지우면 안 된다');
 });
 
-test('F-07-12 AC-06 UO-14 라이브 화면·뷰가 API·allSettled를 쓰고 HTML을 주입하지 않는다 [ASVS v5.0.0-1.2.1]', () => {
+// 개요와 판매자 정보를 부르고 한쪽이 실패해도 다른 쪽을 그리는지는 overview-truth.test.mjs(ET-17 ①②③)가 화면을 열어 본다. 공연은 공용 머리가 읽을 수 있고
+// 판매자 정보는 따로 다시 읽으므로, 이 파일이 두 API를 한꺼번에 기다리는 꼴을 더는 요구하지 않는다(FEAT-partner-event-truth-2026-12-23)
+test('F-07-12 AC-06 UO-14 라이브 화면·뷰가 HTML을 주입하지 않는다 [ASVS v5.0.0-1.2.1]', () => {
   const src = live();
   const view = readFileSync(viewUrl, 'utf8');
-  assert.match(src, /OverviewLiveView/);
-  assert.match(src, /getPartnerProduction/);
-  assert.match(src, /getPartnerSellerProfile/);
-  assert.match(src, /productionOfDetail/);
-  assert.match(src, /progressOf/);
-  assert.match(src, /eventRowsOf/);
-  assert.match(src, /Promise\.allSettled/);
   for (const file of [src, view, page()]) assert.equal(/dangerouslySetInnerHTML|innerHTML/.test(file), false);
 });

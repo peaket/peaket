@@ -25,7 +25,7 @@ export const one = (nodes, what) => {
 };
 
 /** 입력 칸의 이름: aria-label, 가리키는 label, 감싼 label, aria-labelledby */
-function fieldName(s, node) {
+export function fieldName(s, node) {
   const label = node.getAttribute('aria-label');
   if (label) return label;
   const by = (node.getAttribute('aria-labelledby') ?? '').split(/\s+/).filter(Boolean);

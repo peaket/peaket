@@ -3,7 +3,8 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Activity, createContext, createElement as h, Fragment, useEffect, useRef, useState } from 'react';
-import { open, serverOf } from './render.test.harness.mjs';
+import { createPortal } from 'react-dom';
+import { open, serverOf, textOf } from './render.test.harness.mjs';
 import { leavesNoTrace } from './render.test.auth.mjs';
 
 const PlainA = ({ children }) => children;
@@ -196,3 +197,49 @@ for (const [n, what, write] of [
     assert.throws(() => leavesNoTrace(s, [secret]), /비밀 값이 남았다/);
   });
 }
+
+/* 공연 화면의 시험(FEAT-partner-event-truth-2026-12-23)이 기대는 규칙 */
+
+test('ET 도우미 ① ref 하나를 다른 요소로 옮기면 앞으로든 뒤로든 새 요소를 가리킨다(RV-14)', async (t) => {
+  let ref;
+  function Page() {
+    const [at, setAt] = useState('b');
+    ref = useRef(null);
+    return h(Fragment, null, ...['a', 'b', 'c'].map((id) => h('p', { key: id, id, ref: at === id ? ref : undefined })), ...['a', 'c'].map((id) => h('button', { key: `to-${id}`, type: 'button', onClick: () => setAt(id) }, id)));
+  }
+  const s = await openPage(t, Page);
+  const seen = [ref.current.id];
+  for (const id of ['a', 'c', 'a']) {
+    await s.click(s.button(id));
+    seen.push(ref.current?.id);
+  }
+  assert.deepEqual(seen, ['b', 'a', 'c', 'a']);
+});
+
+test('ET 도우미 ② body로 보낸 포털도 그린다(RV-15)', async (t) => {
+  function Page() {
+    const [on, setOn] = useState(false);
+    return h(Fragment, null, h('button', { type: 'button', onClick: () => setOn(true) }, '열기'), on ? createPortal(h('div', { role: 'dialog' }, '묻는 글'), document.body) : null);
+  }
+  const s = await openPage(t, Page);
+  await s.click(s.button('열기'));
+  assert.deepEqual(s.shown((n) => n.getAttribute('role') === 'dialog').map(textOf), ['묻는 글']);
+});
+
+test('ET 도우미 ③ 고르기 칸은 고르지 않았으면 첫 선택지이고, 라디오는 제 값을, 파일 칸은 고른 파일을 준다. 값을 비우면 파일도 비워진다', async (t) => {
+  const seen = [];
+  function Page() {
+    const file = useRef(null);
+    return h('form', { id: 'f' }, h('select', { name: 'pick' }, h('option', null, '전체'), h('option', { value: 'b' }, '둘째')), h('input', { type: 'radio', value: 'grade', onChange: (e) => seen.push([e.target.value, e.target.checked]) }), h('input', { ref: file, name: 'list', type: 'file', onChange: (e) => seen.push(e.target.files[0].name) }), h('button', { type: 'button', onClick: () => (file.current.value = '') }, '비우기'));
+  }
+  const s = await openPage(t, Page);
+  const [radio] = s.all((n) => n.getAttribute('type') === 'radio');
+  const [file] = s.all((n) => n.getAttribute('type') === 'file');
+  const data = () => [...new FormData(s.all((n) => n.tag === 'form')[0])].map(([k, v]) => [k, typeof v === 'string' ? v : v.name]);
+  await s.check(radio);
+  await s.attach(file, new File(['x'], '명단.csv'));
+  assert.deepEqual(seen, [['grade', true], '명단.csv']);
+  assert.deepEqual(data(), [['pick', '전체'], ['list', '명단.csv']]);
+  await s.click(s.button('비우기'));
+  assert.deepEqual(data(), [['pick', '전체']]);
+});

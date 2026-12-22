@@ -41,6 +41,10 @@ class Node {
   #listeners = new Map();
   /** 화면이 값을 들고 있지 않은 입력 칸(value 속성 없음)에 사람이 적은 값 */
   #typed;
+  /** 파일 칸에 고른 파일들(브라우저처럼 value에 빈 글을 넣으면 비운다) */
+  files = [];
+  /** 포털이 붙을 자리로 쓸 수 있는 진짜 요소로 본다(react-dom이 nodeType을 본다) */
+  nodeType = 1;
   constructor(tag, props, parent) {
     Object.assign(this, { tag, props, parent, children: [], isConnected: true, style: {} });
   }
@@ -49,10 +53,14 @@ class Node {
     return this.isConnected ? this.parent : null;
   }
   get value() {
-    return String(this.props.value ?? this.#typed ?? this.props.defaultValue ?? '');
+    const own = this.props.value ?? this.#typed ?? this.props.defaultValue;
+    // 아무것도 고르지 않은 고르기 칸은 브라우저가 첫 선택지를 고른 채 보인다
+    if (own === undefined && this.tag === 'select') return optionsOf(this)[0]?.value ?? '';
+    return String(own ?? '');
   }
   set value(v) {
     this.#typed = String(v);
+    if (v === '') this.files = [];
   }
   get id() {
     return this.getAttribute('id') ?? '';
@@ -108,6 +116,9 @@ class Node {
   }
 }
 
+/** 고르기 칸의 선택지들: 값(없으면 글)과 보이는 글 */
+export const optionsOf = (select) => flat(select).filter((n) => n.tag === 'option').map((n) => ({ value: String(n.props.value ?? textOf(n)), text: textOf(n).replace(/\s+/g, ' ').trim(), disabled: n.props.disabled === true }));
+
 /** 브라우저의 FormData처럼 폼에서 이름 있는 칸의 지금 값을 읽는다(꺼진 칸과 켜지 않은 체크 상자는 뺀다) */
 class ScreenFormData extends FormData {
   constructor(form) {
@@ -117,7 +128,8 @@ class ScreenFormData extends FormData {
       const name = n.getAttribute('name');
       if (!name || !['input', 'textarea', 'select'].includes(n.tag) || isDisabled(n)) continue;
       if (['checkbox', 'radio'].includes(n.getAttribute('type')) && n.props.checked !== true) continue;
-      this.append(name, n.value);
+      if (n.getAttribute('type') === 'file') for (const f of n.files) this.append(name, f);
+      else this.append(name, n.value);
     }
   }
 }
@@ -158,7 +170,6 @@ class LooseElement {
 /** 요소에 ref를 잇거나(el) 끊는다(null). 함수 ref가 정리 함수를 돌려줬으면 끊을 때 null 대신 그것을 부른다 */
 function attachRef(el, ref) {
   if (el.ref === ref) return;
-  detachRef(el);
   el.ref = ref;
   if (typeof ref === 'function') el.releaseRef = ref(el);
   else if (ref) ref.current = el;
@@ -324,7 +335,8 @@ function createRoot(element) {
       el.offscreen = offscreen;
       drawn.set(at, el);
       parent.children.push(el);
-      effects.push({ order: 0, fiber: {}, run: () => attachRef(el, props.ref ?? undefined) });
+      // React처럼 바뀐 ref를 모두 끊은 뒤에 잇는다. 요소마다 끊고 이으면 ref를 앞 요소로 옮길 때 뒤 요소가 새 값을 지운다
+      effects.push({ order: -1, fiber: {}, run: () => el.ref !== (props.ref ?? undefined) && detachRef(el) }, { order: 0, fiber: {}, run: () => attachRef(el, props.ref ?? undefined) });
       return walk(props.children, `${at}<${idOf(type)}`, el, seen);
     }
     // key 없는 Fragment 하나만 있는 자리는 React가 없는 것처럼 본다. 씌우거나 벗겨도 안쪽이 남는다
@@ -556,7 +568,7 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
   }
   const document = { ...doc, visibilityState: 'visible', hidden: false, activeElement: null, body: new Node('body', {}, null), documentElement: new Node('html', {}, null), contains: (node) => node?.isConnected === true, querySelector: (selector) => findScripts(selector)[0] ?? null, querySelectorAll: findScripts, getElementById: () => null, createElement: (tag) => new LooseElement(tag), head: place, cookie: '' };
   Object.assign(document.body, place);
-  const window = { ...win, location, history, document, localStorage, sessionStorage: memoryStorage({}), navigator: globalThis.navigator, confirm: () => assert.fail('로그아웃을 물었다'), matchMedia: () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, performance: { now: () => 0, getEntriesByType: () => [] } };
+  const window = { ...win, location, history, document, localStorage, sessionStorage: memoryStorage({}), navigator: globalThis.navigator, confirm: () => assert.fail('브라우저의 묻는 창(confirm)을 열었다'), matchMedia: () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, performance: { now: () => 0, getEntriesByType: () => [] } };
   const navigate = (to) => void moves.push(`router:${to}`);
   const globals = { window, document, localStorage, location, history, FormData: ScreenFormData, fetch: (u, i) => server.fetch(u, i), testNext: { pathname, search, nonce, router: { push: navigate, replace: navigate, refresh() {}, prefetch() {}, back() {} } } };
   const before = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
@@ -718,6 +730,18 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
       node.value = value;
       const at = { value, checked: value, name: node.getAttribute('name'), id: node.id };
       node.props.onChange?.({ target: at, currentTarget: at });
+      await s.settle();
+    },
+    /** 체크 상자나 라디오를 켠다(끈다). 브라우저처럼 value는 그 칸의 값 그대로다 */
+    async check(node, checked = true) {
+      const at = { value: String(node.props.value ?? 'on'), checked, name: node.getAttribute('name'), id: node.id };
+      node.props.onChange?.({ target: at, currentTarget: at });
+      await s.settle();
+    },
+    /** 파일 칸에서 파일을 고른다. 화면이 value를 비우면 고른 것도 비워진다 */
+    async attach(node, ...files) {
+      node.files = files;
+      node.props.onChange?.({ target: node, currentTarget: node });
       await s.settle();
     },
   };

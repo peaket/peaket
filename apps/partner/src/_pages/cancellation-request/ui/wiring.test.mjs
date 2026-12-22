@@ -24,7 +24,8 @@ test('[ASVS v5.0.0-3.5.3] transfer-refund:v5.0.0-3.5.3 SCR044_요청은_POST·�
   assert.equal(methodOf(partner, 'getPartnerEventCancellation'), 'GET');
   assert.equal(methodOf(partner, 'getPartnerProduction'), 'GET');
   // 실제 호출은 공용 partner-live만 지난다
-  for (const name of ['requestEventCancellation', 'getEventCancellation', 'getProductionDetail', 'newIdempotencyKey']) {
+  // 공연은 공용 머리가 함께 읽을 수 있어 부르는 이름을 보지 않는다(한 번만 읽는지는 ET-11 ④가 화면으로 본다)
+  for (const name of ['requestEventCancellation', 'getEventCancellation', 'newIdempotencyKey']) {
     assert.match(live, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
   }
   assert.match(api, /OPERATIONS\.createPartnerEventCancellation/);
@@ -45,10 +46,11 @@ test('SCR044_요청은_확인_대화상자_뒤에만_POST하고_같은_본문은
   assert.equal(count(live, /void send\(\)/g), 1, '보내기는 확인 대화상자 한 곳뿐이다');
   assert.match(live, /attemptRef\.current\?\.body === bodyText \? attemptRef\.current\.key : newIdempotencyKey\(\)/);
   assert.match(live, /requestEventCancellation\(current\.eventId, r\.body, key\)/);
-  assert.match(live, /await loadStatus\(current\.eventId\)/);
+  // 보낸 뒤 그 회차의 상태를 다시 읽는지는 reread.test.mjs(ET-18 ⑧)가 눌러서 본다
   // 목업 공연 자료를 live에서 쓰지 않는다
   assert.doesNotMatch(live, /requireProduction|prd-|CANCELLATION_STATES/);
-  assert.match(page, /if \(!getProduction\(id\)\) return <LiveCancellationRequest productionId=\{id\} \/>;/);
+  assert.match(page, /!getProduction\(id\)/);
+  assert.match(page, /<LiveCancellationRequest\b/);
   assert.match(page, /readPreview\(await searchParams, CANCELLATION_STATES, '요청 폼'\)/);
 });
 
