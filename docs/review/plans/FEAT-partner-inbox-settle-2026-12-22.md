@@ -204,7 +204,7 @@ RV-13을 고친 뒤 맞는 구현 둘로 `event-cancellation-notice.int`를 다�
 - **계약의 열거와 모르는 값**: 생성된 Zod `SettlementEvent`는 모르는 `type`·`noticeReason`을 거절한다. 그대로 쓰면 PS-02·PS-03과 어긋난다.
 - **옛 파드가 끝낸 요청(정함, PS-10)**: 옛 코드의 고치기 문장을 그대로 돌려 본다. 환불 시작의 답이 아직 없는 확정(`refund_job_state` 빔)은 끝난 것이 아니라 보내지 않는다(PS-10 ②).
 - **401의 다시 보내기 간격(정함, PS-09)**: 1분이다. 400·403·404·409·422는 10분이다(PS-09 ⑱).
-- **CLAUDE.md**: core-svc 단위 시험이 payment-svc `test/support/settlement-notices.ts`(와 그 원본)를 새로 읽고, ops-svc 통합 시험이 core-svc를 또 읽는다. '의존 선언 밖 상대 경로' 문단에 앞의 것을 더해야 한다. 기록 담당이 고친다.
+- **CLAUDE.md**: core-svc 단위 시험이 payment-svc `test/support/settlement-notices.ts`(와 그 원본)를 새로 읽고, ops-svc 통합 시험이 core-svc를 또 읽는다. '의존 선언 밖 상대 경로' 문단에 앞의 것을 더했다(기록 커밋, R-1138). 뒤의 것은 이미 적혀 있다.
 - `partner-inbox-settle.int.test.ts`는 Kafka 컨테이너와 `dist/main.js`를 띄운다. PS-09 ⑥(답이 없음)은 어댑터의 시간 한도를 실제 시계로 기다린다(3초씩 두 번 이상).
 
 ## 7. 구현 결과
@@ -247,6 +247,26 @@ I-02~I-09를 모두 넣었다. 시험·계약·`turbo.json`·`ci-node.yml`은 �
 2. core-svc → ops-svc → payment-svc 빌드와 다시 시작. 릴레이가 `dist/relay.js`를 읽으므로 payment-svc 빌드가 먼저 있어야 한다
 3. 개발 서버를 새 `dev-stack.mjs`로 다시 띄운다. 처음 켜면 payment-svc Outbox에 쌓여 있던 `trade.payments`·`trade.settlements` 사건이 한꺼번에 나간다
 
+## 8. 화면 확인
+
+감독이 2026-12-22 23:10~23:30(KST)에 도는 로컬 개발 서버와 로컬 DB에서 보았다. core 마이그레이션 0089·0090과 ops 0071·0072를 적용했고 core-svc·ops-svc·payment-svc를 다시 띄웠다.
+
+| 본 것 | 결과 |
+| --- | --- |
+| 회차 연기 요청의 반려 | 파트너 관리자가 '소극장 뮤지컬' 셋째 회차에 연기를 요청했다(202). 관제 operator의 판정 전 반려는 403 `rejection-not-allowed`였다(정본대로). 총괄(commander) 계정은 로컬에서 로그인할 수 없어, 그 요청 한 건을 로컬 DB에서 `REJECTED`로 바꿨다. 26초 뒤 알림이 왔다 |
+| 반려 알림의 모습 | 파트너 관리자와 실무자의 배지가 따로 늘었다. 사유에 넣은 HTML 꼴 글자는 글자로만 보였다. 누르면 그 회차가 골라진 채 회차 취소 화면이 열렸다 |
+| 정산 알림의 길 | payment-svc의 새 릴레이(Outbox 표의 사건을 Kafka로 옮기는 프로그램)를 `dev-stack.mjs`와 같은 환경 값으로 따로 띄웠다. 시험용 `STATEMENT_NOTIFIED` 한 건이 Outbox → Kafka → core-svc → 알림함으로 갔다. 누르면 `?round=`가 붙은 정산·명단 화면이 열렸다 |
+| 함께 나간 사건 | 밀려 있던 `trade.payments` 2건도 나갔다. 좌석 주문은 이미 확정된 것이었고 굿즈는 건너뛰었다 |
+
+시험용 정산 알림은 지웠고 연기 반려 알림은 로컬 DB에 남겼다.
+
+보지 못한 것:
+
+- 화면에서 총괄이 실제로 반려하기
+- 확정 알림
+- 정정·이의 기각·지급 완료 알림(시험으로만 봄)
+- `dev-stack.mjs`가 릴레이를 스스로 띄우는 것(다음에 개발 서버를 다시 켤 때 본다)
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -259,6 +279,8 @@ I-02~I-09를 모두 넣었다. 시험·계약·`turbo.json`·`ci-node.yml`은 �
 | impl | ad2389f911bab5c6b | claude-opus-5-6 | 2026-12-22T22:19+09:00 | 2026-12-22T23:04+09:00 |
 
 ## 리뷰
+
+리뷰에 적힌 해시는 develop 위에 다시 쌓기 전의 것이다. 커밋은 제목으로 찾는다.
 
 ### 시험 리뷰
 

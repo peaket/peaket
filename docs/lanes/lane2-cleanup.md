@@ -410,7 +410,7 @@
 
 ## FEAT-partner-inbox-2026-12-22 뒤에 남은 일(2026-12-22, R-1135)
 
-- 다음 묶음: 정산서 통지·지급 완료·이의 결과·KYC(지급대행의 판매자 확인), 회차 취소 판정, 긴급 공지 알림을 같은 알림함에 더한다(ADR-0509 결정 4). payment-svc의 사건을 core-svc가 받는 길과 ops-svc의 새 입구가 필요하다.
+- ~~다음 묶음: 정산서 통지·지급 완료·이의 결과·KYC(지급대행의 판매자 확인), 회차 취소 판정, 긴급 공지 알림을 같은 알림함에 더한다(ADR-0509 결정 4). payment-svc의 사건을 core-svc가 받는 길과 ops-svc의 새 입구가 필요하다.~~ — **일부 닫힘(2026-12-22, R-1138)**: 정산서 통지·정정·이의 기각·지급 완료와 회차 취소·연기 판정은 이었다(ADR-0517). 긴급 공지는 다음 묶음, KYC는 지급대행을 켜는 묶음에 남았다.
 - 로컬 판매 승인이 503 `payout-holder-lookup-unavailable`로 막힌다. 로컬 결제 서버의 `PEAKET_PG_PORTONE_URL`이 `http://http://127.0.0.1:28085`가 되기 때문이다. `tools/local/demo-objects.mjs`가 이미 `http://`가 붙은 결제사 흉내 서버 주소를 넣는데, `tools/local/dev-stack.mjs`의 주소 바꾸기 표(`HOST_MAP`)가 `http://`를 한 번 더 붙인다.
 - 로컬에 토스 지급 설정이 없어 판매 승인이 422 `sale-review-pg-unavailable`로도 막힌다. 앞의 주소를 고쳐도 이것이 남는다.
 - 낮음(전부터, 코드로만 봄): 팬 알림함의 커서(다음 쪽을 가리키는 값)에 JavaScript 날짜가 담지 못하는 큰 시각을 넣으면 400이 아니라 500이 날 수 있다. `services/core-svc/src/modules/notify/domain/notification-inbox.ts`의 `decodeNotificationInboxCursor`가 안전한 정수인지만 보고, 날짜의 한계(8.64e15 밀리초)를 넘는지는 보지 않는다. 파트너 알림함은 `decodePartnerInboxCursor`가 걸러 400을 준다.
@@ -420,8 +420,8 @@
 ## FEAT-partner-settlement-live-2026-12-22 뒤에 남은 일(2026-12-22, R-1136)
 
 - ~~다음 작은 묶음에서 고친다: 정산·명단의 판매 요약과 부정 예매 탭이 25초 넘게 '불러오는 중'에 머문다(로컬 서버에서 봄). 로컬에는 통계 저장소가 없어 ops-svc가 503과 `Retry-After: 60`(60초 뒤에 다시 물으라는 머리)을 준다. 공용 클라이언트 `packages/api-client/src/client.ts`는 그 시간을 그대로 기다렸다가 다시 보내느라 그동안 화면에 실패를 알리지 않는다. 서명하는 구매 요청에만 기다림의 상한(`SIGNED_RETRY_WAIT_MAX_MS`)이 있고 나머지 요청에는 없다.~~ — **닫힘(2026-12-22, R-1137)**: 요청 하나의 자동 재시도 기다림을 모두 합쳐 10초 [가정]로 묶었다(ADR-0515).
-- 회차 취소·연기 요청 화면이 취소된 회차에 '취소됨'을 붙이지 못한다(코드로만 봄). `apps/partner/src/_pages/cancellation-request/ui/LiveCancellationRequest.tsx` 198행이 `'CANCELED'`와 견주는데 계약 값(`docs/api/openapi.yaml`의 `EventStatus`)은 `CANCELLED`다.
-- 한계: 정산·명단 화면을 연 채 지금 주소와 같은 `?round=`로 다시 가면(정산 알림을 두 번 누르는 때) 화면이 바뀌지 않는다. 그 사이 다른 탭이나 회차를 골랐어도 그대로다. `?round=` 값이 바뀔 때만 [정산서]에서 새로 시작한다. 정산 알림을 잇는 묶음에서 정한다.
+- ~~회차 취소·연기 요청 화면이 취소된 회차에 '취소됨'을 붙이지 못한다(코드로만 봄). `apps/partner/src/_pages/cancellation-request/ui/LiveCancellationRequest.tsx` 198행이 `'CANCELED'`와 견주는데 계약 값(`docs/api/openapi.yaml`의 `EventStatus`)은 `CANCELLED`다.~~ — **닫힘(2026-12-22, R-1138)**: 계약 값 `CANCELLED`와 견준다(PS-18).
+- 한계: 정산·명단 화면을 연 채 지금 주소와 같은 `?round=`로 다시 가면(정산 알림을 두 번 누르는 때) 화면이 바뀌지 않는다. 그 사이 다른 탭이나 회차를 골랐어도 그대로다. `?round=` 값이 바뀔 때만 [정산서]에서 새로 시작한다. 정산 알림을 이은 R-1138에서는 그대로 두기로 했다(계획 §4). 회차 취소 화면도 같다.
 - 확인하지 않은 것: 정산서가 있는 회차의 실제 화면, 이의 제기, 명단 내려받기 파일, 취소된 회차의 실제 화면(시험으로만 봄), 키보드 초점.
 
 ## FIX-api-client-long-retry-2026-12-22 뒤에 남은 일(2026-12-22, R-1137)
@@ -440,3 +440,13 @@
   - 팬 예매 제한 `apps/web/src/entities/me/restriction-store.ts` 37행: 못 읽으면 제한 없음으로 본다. ADR-0213 결정 2가 정한 동작이라 고칠 일이 아니라 알아 둘 일이다.
 - 팬 후기 목록은 읽지 못하면 '지금은 후기를 볼 수 없습니다'만 보이고 다시 읽는 버튼이 없다. `apps/web/src/widgets/reviews/ui/ReviewModalsClient.tsx`의 `listProblem`(177행). 공연 상세의 후기 요약 `apps/web/src/_pages/event-detail/ui/DetailReviews.tsx` 113행도 버튼이 없다.
 - 확인하지 않은 것: 팬 후기 쓰기와 결제 결과 화면의 실제 브라우저 확인, 관제 화면에서 새로 바로 보이게 된 503, 파트너 첫 화면 자바스크립트 크기.
+
+## FEAT-partner-inbox-settle-2026-12-22 뒤에 남은 일(2026-12-22, R-1138)
+
+- 로컬 개발 서버에서 총괄(commander) 계정이 관제 콘솔에 로그인하지 못한다. `POST /v1/ops/auth/sessions`가 503 `admin-login-unavailable`을 준다. 감독은 환경 값 이름만 보고 `tools/local/dev-stack.mjs`의 identity 설정에 패스키(비밀번호 대신 기기로 증명하는 열쇠) 값이 없어서라고 추정했다. 까닭은 확인하지 않았다. 코드로 보면 패스키의 출처는 `PEAKET_OPS_CONSOLE_ORIGIN`에서 나오고 이 값은 설정에 있다. 이 경로의 503은 로그인 횟수 저장소(Redis)·비밀번호 페퍼 키·TOTP(30초 번호) 키·관리 토큰 키를 쓸 수 없을 때도 나므로 함께 본다.
+- 회차 취소 화면에서 회차를 빨리 바꾸면 늦게 온 앞 회차의 상태 답이 지금 회차의 것을 덮을 수 있다(코드로만 확인). `apps/partner/src/_pages/cancellation-request/ui/LiveCancellationRequest.tsx`의 `loadStatus`가 답이 왔을 때 아직 그 회차를 보고 있는지 확인하지 않는다.
+- 이 묶음 전부터 실패: `deploy/workloads/test/notify-sender.test.mjs`의 GAT-250 F-06-6 ⑳. 부르는 쪽이 하나이길 바라는데 메시(서비스 사이 통신 규칙) 원천에는 셋이 있다. 시험과 원천 가운데 어느 쪽이 맞는지 정해야 한다.
+- 로컬 DB에 굿즈 결제는 `APPROVED`인데 core-svc 주문은 `CREATED`로 남은 것이 1건 있다(2026-12-21에 생김, 까닭 미확인).
+- 보낼 판정 알림을 고르는 질의의 실행 계획(DB가 어떤 순서로 찾는지)을 재지 않았다. `docs/data.md` §5.1의 기대 계획은 [추정]이다.
+- 확인하지 않은 것: 화면에서 총괄이 실제로 반려하기, 확정 알림, 정정·이의 기각·지급 완료 알림의 실제 화면(시험으로만 봄), `dev-stack.mjs`가 payment-svc 릴레이를 스스로 띄우는 것(다음에 개발 서버를 다시 켤 때 본다).
+- 로컬 DB에 '소극장 뮤지컬' 셋째 회차의 연기 요청이 반려 상태로, 그 알림이 알림함에 남아 있다.
