@@ -319,9 +319,10 @@ let versions = 0;
 
 /**
  * 새 문서로 화면 하나를 연다. screen은 load(파트너 앱 src 기준 경로)로 모듈을 가져와 그릴 요소를 돌려준다.
+ * wide는 미디어 질의(matchMedia)가 모두 맞는 넓은 화면이다. 기본은 모두 맞지 않는 화면이다.
  * moves에는 문서 이동(location.replace)이 쌓인다. 묻는 창(confirm)과 location.assign은 부르면 실패한다.
  */
-export async function open(t, { pathname, search = '', server, screen, storage = {} }) {
+export async function open(t, { pathname, search = '', server, screen, storage = {}, wide = false }) {
   const version = `?v=${++versions}`;
   const moves = [];
   const localStorage = memoryStorage(storage);
@@ -329,7 +330,7 @@ export async function open(t, { pathname, search = '', server, screen, storage =
   const doc = eventTarget();
   const location = { pathname, search, hash: '', origin: 'https://partner.peaket.example', href: `https://partner.peaket.example${pathname}${search}`, replace: (to) => void moves.push(String(to)), assign: (to) => assert.fail(`location.assign(${to}): 뒤로 가기로 돌아오지 않게 replace를 쓴다`), reload: () => assert.fail('문서를 다시 열었다') };
   const document = { ...doc, visibilityState: 'visible', hidden: false, activeElement: null, body: new Node('body', {}, null), documentElement: new Node('html', {}, null), contains: () => false, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null };
-  const window = { ...win, location, document, localStorage, sessionStorage: memoryStorage({}), navigator: globalThis.navigator, confirm: () => assert.fail('로그아웃을 물었다'), matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, performance: { now: () => 0, getEntriesByType: () => [] } };
+  const window = { ...win, location, document, localStorage, sessionStorage: memoryStorage({}), navigator: globalThis.navigator, confirm: () => assert.fail('로그아웃을 물었다'), matchMedia: () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, performance: { now: () => 0, getEntriesByType: () => [] } };
   const navigate = (to) => void moves.push(`router:${to}`);
   const globals = { window, document, localStorage, location, fetch: (u, i) => server.fetch(u, i), testNext: { pathname, search, router: { push: navigate, replace: navigate, refresh() {}, prefetch() {}, back() {} } } };
   const before = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));

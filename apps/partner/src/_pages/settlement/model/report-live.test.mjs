@@ -11,7 +11,6 @@ const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const live = read('../ui/live/SummaryLive.tsx');
 const fraudLive = read('../ui/live/FraudLive.tsx');
 const fraudView = read('../ui/fraud-report-view.tsx');
-const page = read('../ui/SettlementPage.tsx');
 const fraudTab = read('../ui/FraudTab.tsx');
 const api = read('../../../shared/api/partner-live.ts');
 
@@ -118,10 +117,4 @@ test('FR-074 집계 본문은 계약의 여섯 범주·가림 칸을 그리고 �
   assert.match(fraudView, /appealAcceptedRatio/);
   assert.doesNotMatch(fraudView, /accountId|ticketId|orderId|seatLabel|investigator/);
   assert.match(fraudTab, /FraudReportBody/);
-});
-
-test('SCR-027 ?state= 미리보기는 목업을, 실제 판은 live 부품을 쓴다', () => {
-  assert.match(page, /live \? <LiveSummaryPanel rounds=\{liveRounds\} \/> : <SummaryTab/);
-  assert.match(page, /live \? <LiveFraudPanel rounds=\{liveRounds\} \/> : <FraudTab/);
-  assert.match(page, /const live = readParam\(sp, 'state'\) === undefined/);
 });

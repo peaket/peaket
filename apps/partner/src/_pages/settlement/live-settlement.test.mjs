@@ -1,0 +1,487 @@
+// 정산·명단을 실제 공연에서 여는 화면(SCR-027, FR-062, d5 §6.10). 계획 FEAT-partner-settlement-live-2026-12-22 SL-01~SL-10.
+// 콘솔 레이아웃 아래에 경로 파일(app/)의 레이아웃과 페이지를 그대로 얹어 열고, 눌러서 서버에 간 요청과 보이는 글을 본다.
+// 서버 대역의 답은 docs/api/openapi.yaml과 처리기의 오류 꼴을 따른다(계획 §6.3의 표).
+import assert from 'node:assert/strict';
+import { existsSync } from 'node:fs';
+import { createElement } from 'react';
+import { test } from 'node:test';
+import { flat, held, nameOf, ok, open, status, textOf } from '../../shared/lib/render.test.harness.mjs';
+import { blocked, consoleServer, everyFrame, MEMBER, MOCK_WORDS, SESSION, sessionOf, TOUCHED_KEY } from '../../shared/lib/render.test.console.mjs';
+
+// 실행 환경의 시간대로 회차 시각을 그리면 드러나게, UTC보다 늦은 곳에 고정한다(KST PC에서 우연히 맞는 일을 막는다)
+process.env.TZ = 'America/New_York';
+
+const PRODUCTION = '0190f3a1-7c2e-7a00-8000-00000000a001';
+const DETAIL = `/v1/partner/productions/${PRODUCTION}`;
+const [R1, R2, R3] = [1, 2, 3].map((n) => `0190f3a1-7c2e-7a00-8000-00000000e00${n}`);
+const TITLE = '바다의 노래';
+
+const eventOf = (eventId, startsAt, over = {}) => ({
+  eventId, version: 1, pending: false, openAt: '2026-12-01T11:00:00.000Z', lobbyMinutes: 30, entryOpensAt: null, startsAt,
+  endsAt: new Date(Date.parse(startsAt) + 7_200_000).toISOString(), reentryAllowed: false, lobbyShuffle: true, openBatch: false,
+  seatAssignment: 'PICK', perPersonLimit: 4, status: 'SCHEDULED', saleStatus: 'ENDED', soldPercent: null, entryClosedAt: null, ...over,
+});
+// 시작 시각 순은 R1 → R2 → R3이다. 계약은 응답의 차례를 정하지 않아 뒤섞어 준다.
+// R1은 한국에서만 25일이고, R3은 해를 넘겨 '1/2'라 글자 순으로는 맨 앞이다
+const EVENTS = [eventOf(R3, '2027-01-02T10:00:00.000Z'), eventOf(R1, '2026-12-24T15:30:00.000Z'), eventOf(R2, '2026-12-26T05:00:00.000Z')];
+const KST_LABEL = { [R1]: '12/25(금) 00:30', [R2]: '12/26(토) 14:00', [R3]: '1/2(토) 19:00' };
+const detailOf = (over = {}) => ({
+  productionId: PRODUCTION, version: 3, title: TITLE, genre: '연극', ageRating: null, runningMinutes: 120, place: { placeId: '0190f3a1-7c2e-7a00-8000-00000000b001', name: '바닷가 극장' }, requestedPlace: null,
+  artists: [], aliases: [], saleReview: 'APPROVED', hasApprovalHistory: true, saleApprovedAt: '2026-11-20T01:00:00.000Z', rejectionReason: null, suspensionReasonCode: null,
+  hasPendingRevision: false, pendingRevisionFields: [], progressStage: 'SETTLEMENT', images: [], events: EVENTS, ...over,
+});
+
+const statementOf = (eventId, over = {}) => ({
+  kind: 'EVENT', eventId, statementId: eventId.replace('-7a00-', '-7b00-'), pg: 'TOSS', pgStore: 'STANDARD', grossAmount: 100_000, refundAmount: 0, commissionAmount: 5_000, commissionVat: 500, offsetAmount: 0,
+  payoutAmount: 94_500, revision: 1, status: 'NOTIFIED', disputeDueAt: new Date(Date.now() + 5 * 86_400_000).toISOString(), payoutDate: '2027-01-08', kycNotice: false, ...over,
+});
+
+/** 하위 탭 다섯: 이름, 회차마다 읽는 경로의 끝, 답, 회차가 없을 때의 안내 */
+const TABS = [
+  { tab: '정산서', path: 'settlements', answer: ok([]), none: '정산서를 볼 회차가 아직 없습니다' },
+  { tab: '판매 요약', path: 'report', answer: status(404, 'not-found'), none: '판매 요약을 볼 회차가 아직 없습니다' },
+  { tab: '예매자 명단', path: 'attendees', answer: ok({ items: [], nextCursor: null, bookingCount: 0, ticketCount: 0, asOf: '2026-12-22T00:00:00.000Z' }), none: '명단을 볼 회차가 아직 없습니다' },
+  { tab: '다운로드 이력', path: 'attendee-exports', answer: ok({ items: [], nextCursor: null }), none: '다운로드 이력을 볼 회차가 아직 없습니다' },
+  { tab: '부정 예매 조치', path: 'fraud-report', answer: status(404, 'fraud-report-not-ready'), none: '부정 예매 조치 집계를 볼 회차가 아직 없습니다' },
+];
+const readOf = (eventId, path) => `/v1/partner/events/${eventId}/${path}`;
+const eventRoutes = (ids) => Object.fromEntries(ids.flatMap((id) => TABS.map((x) => [`GET ${readOf(id, x.path)}`, x.answer])));
+const serverWith = (routes = {}) => consoleServer({ ...eventRoutes([R1, R2, R3]), [`GET ${DETAIL}`]: ok(detailOf()), ...routes });
+
+const APP = '../app/(console)/';
+const hasFile = (path) => existsSync(new URL(`../../${path}`, import.meta.url));
+/** Next처럼 notFound()를 가장 가까운 not-found 화면으로 받는다. [id] 레이아웃이 부른 것은 그 레이아웃의 바깥이 받는다 */
+async function orNotFound(load, segments, make) {
+  try {
+    return await make();
+  } catch (e) {
+    if (!/notFound\(\)를 불렀다/.test(e?.message ?? '')) throw e;
+    const file = segments.map((x) => `${APP}${x}not-found.tsx`).find(hasFile);
+    return createElement((await load(file)).default);
+  }
+}
+
+function openSettlement(t, { id = PRODUCTION, search = '', server = serverWith(), wide = false } = {}) {
+  return open(t, {
+    pathname: `/events/${id}/settlement`,
+    search,
+    server,
+    wide,
+    storage: { [TOUCHED_KEY]: String(Date.now()) },
+    screen: async (load) => {
+      const { default: Console } = await load('_app/layouts/ConsoleLayout.tsx');
+      const { default: EventLayout } = await load(`${APP}events/[id]/layout.tsx`);
+      const { default: Page } = await load(`${APP}events/[id]/settlement/page.tsx`);
+      const params = Promise.resolve({ id });
+      const searchParams = Promise.resolve(Object.fromEntries(new URLSearchParams(search)));
+      const page = await orNotFound(load, ['events/[id]/settlement/', 'events/[id]/', 'events/', ''], () => Page({ params, searchParams }));
+      return createElement(Console, null, await orNotFound(load, ['events/', ''], () => EventLayout({ children: page, params })));
+    },
+  });
+}
+
+const one = (nodes, what) => {
+  assert.equal(nodes.length, 1, `${what}가 하나가 아니다(${nodes.length}개)`);
+  return nodes[0];
+};
+/** 셸(메뉴·위 바)을 뺀 화면 본문 */
+const main = (s) => one(s.all((n) => n.tag === 'main'), '본문');
+const words = (s) => textOf(main(s)).replace(/\s+/g, ' ');
+const subTabs = (s) => s.all((n) => n.getAttribute('role') === 'tab').map(nameOf);
+const selectedTab = (s) => nameOf(one(s.all((n) => n.getAttribute('role') === 'tab' && n.getAttribute('aria-selected') === 'true'), '고른 하위 탭'));
+async function openTab(s, name) {
+  await s.click(one(s.all((n) => n.getAttribute('role') === 'tab' && nameOf(n) === name), `[${name}] 탭`));
+  assert.equal(selectedTab(s), name);
+}
+/** '회차' 고르기. 하위 탭 안에 두든 탭 위에 하나를 두든 구현이 고른다 */
+const roundSelect = (s) => {
+  const ids = s.all((n) => n.tag === 'label' && nameOf(n) === '회차').map((n) => n.getAttribute('htmlFor'));
+  return one(s.all((n) => n.tag === 'select' && ids.includes(n.getAttribute('id'))), '회차 고르기');
+};
+const rounds = (s) => flat(roundSelect(s)).filter((n) => n.tag === 'option').map((n) => ({ id: n.getAttribute('value'), label: nameOf(n) }));
+const chosen = (s) => roundSelect(s).getAttribute('value');
+/** 회차 하나를 읽은 요청들. path를 주면 그 읽기만 */
+const eventReads = (s, path) => s.server.calls.filter((c) => c.path.startsWith('/v1/partner/events/') && (!path || c.path.endsWith(`/${path}`))).map((c) => c.path);
+const opened = (s) => s.until(() => subTabs(s).length > 0, '하위 탭');
+const NOT_FOUND = '공연을 찾을 수 없습니다';
+const NO_ROUNDS = /회차가 (아직 )?없습니다/;
+const frameTexts = (s) => everyFrame(s).map((f) => f.text);
+function neverSaid(s, pattern, why) {
+  for (const [i, text] of frameTexts(s).entries()) assert.doesNotMatch(text, pattern, `${why}(${i === 0 ? '서버가 내려 준 첫 HTML' : `${i}번째 그림`})`);
+}
+/** 시안 공연의 이름·회차 시각·정산 숫자가 첫 HTML부터 지금까지 어느 그림에도 없다 */
+async function noMock(s) {
+  const { productions } = await s.load('entities/production/index.ts');
+  const mocks = [...MOCK_WORDS, ...productions.flatMap((p) => [p.name, ...p.rounds.map((r) => r.startsAt)]), '10/25(일)', '10/26(월)', '312,884,000', '290,004,000', '251,105,800', '김*민'].filter((w) => w !== '팬미팅');
+  assert.ok(mocks.includes('LUMEN 콘서트 2026 서울') && mocks.includes('10/25(일) 18:00 KST'), '시안 값 목록이 비었다');
+  for (const [i, text] of frameTexts(s).entries()) for (const w of mocks) assert.ok(!text.includes(w), `${i === 0 ? '서버가 내려 준 첫 HTML' : `${i}번째 그림`}에 시안 값 '${w}'가 있다`);
+}
+
+test('SL 준비: 시험은 한국이 아닌 시간대에서 돈다', () => {
+  assert.equal(new Date('2026-12-24T15:30:00.000Z').getTimezoneOffset(), 300);
+});
+
+/* ---------- SL-01 열린다 ---------- */
+
+test('SL-01 ① 실제 공연의 정산·명단이 열린다: 공연 이름, 공연 탭, 하위 탭 다섯. 공연은 한 번만 읽는다', async (t) => {
+  const s = await openSettlement(t);
+  await opened(s);
+  assert.equal(textOf(one(s.all((n) => n.tag === 'h1'), '제목')).trim(), TITLE);
+  const nav = one(s.all((n) => n.tag === 'nav' && n.getAttribute('aria-label') === '공연 메뉴'), '공연 탭');
+  const links = flat(nav).filter((n) => n.tag === 'a');
+  assert.deepEqual(links.map(nameOf), ['개요', '등록 정보', '좌석맵', '판매 정책', '판매 현황', '현장', '정산·명단', '회차 취소']);
+  assert.deepEqual(links.filter((n) => n.getAttribute('aria-current') === 'page').map(nameOf), ['정산·명단']);
+  assert.equal(links[0].getAttribute('href'), `/events/${PRODUCTION}`);
+  assert.equal(links[6].getAttribute('href'), `/events/${PRODUCTION}/settlement`);
+  assert.deepEqual(subTabs(s), TABS.map((x) => x.tab));
+  assert.equal(selectedTab(s), '정산서');
+  for (const x of TABS) await openTab(s, x.tab);
+  assert.equal(s.server.count('GET', DETAIL), 1, '하위 탭을 옮기는 동안 공연을 다시 읽었다');
+});
+
+for (const [n, over, badge] of [
+  ['②', {}, /^(판매 )?승인(됨)?$/],
+  ['③', { saleReview: 'SUBMITTED' }, /^재승인 대기$/],
+  ['④', { saleReview: 'SUBMITTED', hasApprovalHistory: false, saleApprovedAt: null }, /^(판매 )?승인 대기$/],
+  ['⑤', { saleReview: 'SUSPENDED', suspensionReasonCode: 'OTHER' }, /^판매 중지$/],
+]) {
+  test(`SL-01 ${n} 판매 승인 배지는 서버 값이다(${over.saleReview ?? 'APPROVED'}, 승인 이력 ${over.hasApprovalHistory ?? true})`, async (t) => {
+    const s = await openSettlement(t, { server: serverWith({ [`GET ${DETAIL}`]: ok(detailOf(over)) }) });
+    await opened(s);
+    const title = one(s.all((x) => x.tag === 'h1'), '제목');
+    const badges = flat(title.parent).filter((x) => (x.getAttribute('class') ?? '').split(' ').includes('badge')).map((x) => textOf(x).trim());
+    assert.equal(badges.filter((b) => badge.test(b)).length, 1, `제목 옆 배지: ${badges.join(' | ')}`);
+  });
+}
+
+/* ---------- SL-02 회차 ---------- */
+
+for (const [i, x] of TABS.entries()) {
+  test(`SL-02 ${i + 1} ${x.tab}: 회차가 시작 시각 순으로 요일까지 KST로 나오고, 고른 회차의 ID로 읽는다`, async (t) => {
+    const s = await openSettlement(t);
+    await opened(s);
+    await openTab(s, x.tab);
+    assert.deepEqual(rounds(s).map((r) => r.id), [R1, R2, R3]);
+    for (const r of rounds(s)) assert.ok(r.label.includes(KST_LABEL[r.id]), `'${r.label}'에 '${KST_LABEL[r.id]}'가 없다`);
+    await s.until(() => eventReads(s, x.path).length === 1, '첫 회차 읽기');
+    await s.change(roundSelect(s), R3);
+    await s.until(() => eventReads(s, x.path).length === 2, '고른 회차 읽기');
+    await s.settle();
+    assert.deepEqual(eventReads(s, x.path), [readOf(R1, x.path), readOf(R3, x.path)]);
+    assert.equal(chosen(s), R3);
+    await noMock(s);
+  });
+}
+
+test('SL-02 6 공연을 읽는 동안에도 시안 공연과 회차를 보이지 않고, 회차가 없다고도 하지 않는다', async (t) => {
+  const answer = held(ok(detailOf()));
+  const s = await openSettlement(t, { server: serverWith({ [`GET ${DETAIL}`]: answer }) });
+  await s.until(() => s.server.count('GET', DETAIL) === 1, '공연 읽기의 요청');
+  await noMock(s);
+  answer.release();
+  await opened(s);
+  await noMock(s);
+  neverSaid(s, NO_ROUNDS, '회차가 있는데 없다고 했다');
+});
+
+test('SL-02 7 고른 회차의 정산서로 바뀐다', async (t) => {
+  const s = await openSettlement(t, { server: serverWith({ [`GET ${readOf(R1, 'settlements')}`]: ok([statementOf(R1, { grossAmount: 111_000 })]), [`GET ${readOf(R2, 'settlements')}`]: ok([statementOf(R2, { grossAmount: 222_000 })]) }) });
+  await opened(s);
+  await s.until(() => words(s).includes('111,000'), '첫 회차의 정산서');
+  await s.change(roundSelect(s), R2);
+  await s.until(() => words(s).includes('222,000'), '고른 회차의 정산서');
+  assert.ok(!words(s).includes('111,000'));
+});
+
+/* ---------- SL-03 처음 고른 회차 ---------- */
+
+for (const [i, x] of TABS.entries()) {
+  test(`SL-03 ${i + 1} ${x.tab}: ?round=가 이 공연의 회차면 그 회차로 시작하고 다른 회차는 읽지 않는다`, async (t) => {
+    const s = await openSettlement(t, { search: `?round=${R2}` });
+    await opened(s);
+    await openTab(s, x.tab);
+    await s.until(() => eventReads(s, x.path).length > 0, `${x.tab} 읽기`);
+    await s.settle();
+    assert.equal(chosen(s), R2);
+    assert.deepEqual([...new Set(eventReads(s).map((p) => p.split('/')[4]))], [R2], '주소가 가리키지 않은 회차를 읽었다');
+  });
+}
+
+for (const [n, why, search] of [
+  ['6', '없음', ''],
+  ['7', '다른 공연의 회차', '?round=0190f3a1-7c2e-7a00-8000-00000000ffff'],
+  ['8', '시안 회차', '?round=perf-lumen-1026'],
+  ['9', '빈 값', '?round='],
+]) {
+  test(`SL-03 ${n} ?round=가 이 공연의 회차가 아니면 하위 탭마다 첫 회차다(${why})`, async (t) => {
+    const s = await openSettlement(t, { search });
+    await opened(s);
+    for (const x of TABS) {
+      await openTab(s, x.tab);
+      await s.until(() => eventReads(s, x.path).length > 0, `${x.tab} 읽기`);
+      assert.equal(chosen(s), R1);
+    }
+    await s.settle();
+    assert.deepEqual(eventReads(s), TABS.map((x) => readOf(R1, x.path)));
+  });
+}
+
+/* ---------- SL-04 읽는 중 · 실패 · 없는 공연 ---------- */
+
+test('SL-04 ① 읽는 중에는 읽는 중이라고만 한다', async (t) => {
+  const answer = held(ok(detailOf()));
+  const s = await openSettlement(t, { server: serverWith({ [`GET ${DETAIL}`]: answer }) });
+  await s.until(() => s.server.count('GET', DETAIL) === 1, '공연 읽기의 요청');
+  await s.settle();
+  const waiting = () => flat(main(s)).some((n) => n.getAttribute('aria-busy') === 'true' || (n.getAttribute('role') === 'status' && /불러오/.test(textOf(n))));
+  assert.ok(waiting(), `읽는 중 표시(role="status"의 '불러오…' 글이나 aria-busy)가 없다: ${words(s)}`);
+  neverSaid(s, /찾을 수 없|못했습니다|회차가 (아직 )?없습니다/, '읽는 중에 없거나 실패했다고 했다');
+  assert.equal(s.buttons('다시 시도').length, 0);
+  assert.deepEqual(eventReads(s), [], '회차를 알기 전에 회차 읽기를 보냈다');
+  answer.release();
+  await opened(s);
+  await s.settle();
+  assert.ok(!waiting(), '다 읽었는데 읽는 중 표시가 남았다');
+});
+
+for (const [n, answer, why] of [['②', status(500), '500'], ['③', status(403), '역할 거절 403'], ['④', status(429, 'rate-limited'), '429']]) {
+  test(`SL-04 ${n} 공연을 읽지 못하면 실패라고 하고, [다시 시도]로 다시 읽는다(${why})`, async (t) => {
+    const s = await openSettlement(t, { server: serverWith({ [`GET ${DETAIL}`]: answer }) });
+    await s.until(() => s.buttons('다시 시도').length > 0, '[다시 시도]');
+    assert.match(s.alerts(), /못했습니다/);
+    neverSaid(s, /찾을 수 없|회차가 (아직 )?없습니다/, '실패를 없는 공연이나 없는 회차로 말했다');
+    await noMock(s);
+    assert.deepEqual(eventReads(s), []);
+    assert.equal(s.server.count('GET', DETAIL), 1);
+    s.server.routes[`GET ${DETAIL}`] = ok(detailOf());
+    await s.click(s.button('다시 시도'));
+    await opened(s);
+    assert.equal(s.server.count('GET', DETAIL), 2);
+    assert.ok(words(s).includes(TITLE));
+    assert.equal(s.alerts(), '');
+  });
+}
+
+/** '공연을 찾을 수 없습니다'와 공연 관리로 가는 길. 실패나 회차 이야기는 하지 않는다 */
+async function saysNotFound(s) {
+  await s.until(() => words(s).includes(NOT_FOUND), `'${NOT_FOUND}'`);
+  const back = flat(main(s)).filter((n) => n.tag === 'a' && n.getAttribute('href') === '/events');
+  assert.ok(back.some((n) => nameOf(n).includes('공연 관리')), '본문에 공연 관리로 가는 링크가 없다');
+  assert.doesNotMatch(words(s), /못했습니다|회차가 (아직 )?없습니다/);
+  assert.equal(s.buttons('다시 시도').length, 0);
+  assert.deepEqual(subTabs(s), []);
+  assert.deepEqual(eventReads(s), []);
+  await noMock(s);
+  return words(s);
+}
+
+test('SL-04 ⑤ 없는 공연과 다른 판매자의 공연(서버가 같은 404로 답한다)은 공연을 찾을 수 없다고 하고 공연 관리로 가는 길을 준다', async (t) => {
+  const s = await openSettlement(t, { server: serverWith({ [`GET ${DETAIL}`]: status(404, 'not-found') }) });
+  await saysNotFound(s);
+  assert.equal(s.server.count('GET', DETAIL), 1);
+});
+
+for (const [n, id] of [['⑥', 'abc'], ['⑦', PRODUCTION.slice(0, -1)], ['⑧', 'evt-없는-공연']]) {
+  test(`SL-04 ${n} 꼴이 틀린 ID도 없는 공연과 같은 글이다(${id})`, async (t) => {
+    let same;
+    // 화면은 한 번에 하나만 연다. 안쪽 시험이 끝나면 먼저 연 화면이 닫힌다
+    await t.test('없는 공연', async (inner) => {
+      same = await saysNotFound(await openSettlement(inner, { server: serverWith({ [`GET ${DETAIL}`]: status(404, 'not-found') }) }));
+    });
+    // 서버 대역도 실제 서버처럼 꼴이 틀린 ID에 404 not-found로 답한다. 묻지 않고 닫아도 된다
+    const s = await openSettlement(t, { id, server: consoleServer() });
+    assert.equal(await saysNotFound(s), same);
+  });
+}
+
+/* ---------- SL-05 회차가 없는 공연 ---------- */
+
+for (const [n, who, session] of [['①', '관리자', sessionOf()], ['②', '실무자', MEMBER]]) {
+  test(`SL-05 ${n} 회차가 하나도 없으면 하위 탭마다 저마다의 안내를 보이고 회차 읽기를 보내지 않는다(${who})`, async (t) => {
+    const s = await openSettlement(t, { search: `?round=${R1}`, server: serverWith({ [SESSION]: ok(session), [`GET ${DETAIL}`]: ok(detailOf({ events: [] })) }) });
+    await opened(s);
+    for (const x of TABS) {
+      await openTab(s, x.tab);
+      // 실무자의 명단·이력은 잠금 카드가 먼저여도 된다
+      const locked = session === MEMBER && /파트너 관리자만 볼 수 있습니다/.test(words(s));
+      assert.ok(words(s).includes(x.none) || locked, `${x.tab}: ${words(s)}`);
+    }
+    await s.settle();
+    assert.deepEqual(eventReads(s), []);
+    assert.equal(s.alerts(), '');
+    await noMock(s);
+  });
+}
+
+/* ---------- SL-06 역할 ---------- */
+
+const LOCKED = [
+  { n: '①', tab: '예매자 명단', path: 'attendees', lock: '예매자 명단은 파트너 관리자만 볼 수 있습니다' },
+  { n: '②', tab: '다운로드 이력', path: 'attendee-exports', lock: '다운로드 이력은 파트너 관리자만 볼 수 있습니다' },
+];
+for (const x of LOCKED) {
+  test(`SL-06 ${x.n} 실무자는 [${x.tab}]에서 잠금 카드를 보고 그 읽기는 나가지 않는다`, async (t) => {
+    const s = await openSettlement(t, { search: `?round=${R2}`, server: serverWith({ [SESSION]: ok(MEMBER) }) });
+    await opened(s);
+    await openTab(s, x.tab);
+    await s.until(() => words(s).includes(x.lock), '잠금 카드');
+    await s.settle();
+    assert.deepEqual(eventReads(s, x.path), []);
+  });
+
+  test(`SL-06 ${x.n}-2 역할을 읽는 중에는 [${x.tab}]의 읽기를 미루고, 관리자로 밝혀지면 고른 회차를 한 번 읽는다`, async (t) => {
+    const session = held(ok(sessionOf()));
+    const s = await openSettlement(t, { search: `?round=${R2}`, server: serverWith({ [SESSION]: session }) });
+    await opened(s);
+    await openTab(s, x.tab);
+    await s.settle();
+    assert.deepEqual(eventReads(s, x.path), [], '역할을 알기 전에 관리자 전용 읽기를 보냈다');
+    session.release();
+    await s.until(() => eventReads(s, x.path).length > 0, '관리자 전용 읽기');
+    await s.settle();
+    assert.deepEqual(eventReads(s, x.path), [readOf(R2, x.path)]);
+  });
+}
+
+for (const [n, who, session] of [['③', '실무자', MEMBER], ['④', '관리자', sessionOf()]]) {
+  test(`SL-06 ${n} [이의 제기]는 실무자에게만 꺼지고 이유가 있다(${who})`, async (t) => {
+    const s = await openSettlement(t, { server: serverWith({ [SESSION]: ok(session), [`GET ${readOf(R1, 'settlements')}`]: ok([statementOf(R1)]) }) });
+    await opened(s);
+    await s.until(() => s.buttons('이의 제기').length > 0, '[이의 제기]');
+    const buttons = s.buttons('이의 제기');
+    if (session === MEMBER) {
+      assert.deepEqual(buttons.map(blocked), buttons.map(() => true));
+      for (const b of buttons) assert.match(s.described(b), /파트너 관리자만/);
+      await s.click(buttons[0]);
+      assert.ok(!words(s).includes('정산서 이의 제기'), '실무자에게 이의 대화상자가 열렸다');
+    } else {
+      assert.deepEqual(buttons.map(blocked), buttons.map(() => false));
+      await s.click(buttons[0]);
+      assert.ok(s.text().includes('정산서 이의 제기'), '관리자에게 이의 대화상자가 열리지 않았다');
+    }
+  });
+}
+
+/* ---------- SL-07 열지 않은 명단 ---------- */
+
+test('SL-07 ① 명단을 열지 않으면 예매자 명단과 다운로드 이력을 읽지 않는다(다른 탭을 모두 보고 회차를 바꿔도)', async (t) => {
+  const s = await openSettlement(t);
+  await opened(s);
+  for (const name of ['정산서', '판매 요약', '부정 예매 조치', '정산서']) {
+    await openTab(s, name);
+    await s.change(roundSelect(s), R2);
+  }
+  await s.settle();
+  assert.deepEqual([...eventReads(s, 'attendees'), ...eventReads(s, 'attendee-exports')], []);
+});
+
+test('SL-07 ② [예매자 명단]을 열면 고른 회차의 명단만 한 번 읽는다', async (t) => {
+  const s = await openSettlement(t);
+  await opened(s);
+  await s.settle();
+  assert.deepEqual(eventReads(s, 'attendees'), []);
+  await openTab(s, '예매자 명단');
+  await s.until(() => eventReads(s, 'attendees').length > 0, '명단 읽기');
+  await s.settle();
+  assert.deepEqual(eventReads(s, 'attendees'), [readOf(R1, 'attendees')], '고르지 않은 회차의 명단까지 읽었다');
+  assert.deepEqual(eventReads(s, 'attendee-exports'), []);
+});
+
+/* ---------- SL-08 · SL-09 ---------- */
+
+test('SL-08 정산서가 아직 없는 회차는 오류가 아니라 안내다', async (t) => {
+  const s = await openSettlement(t);
+  await opened(s);
+  await s.until(() => words(s).includes('아직 정산서가 없습니다'), '정산서가 없다는 안내');
+  assert.equal(s.alerts(), '');
+  assert.equal(s.buttons(/다시 (시도|불러오기)/).length, 0);
+});
+
+test('SL-09 취소된 회차도 목록에 있고 취소된 것을 글로 알 수 있으며, 고르면 그 회차를 읽는다', async (t) => {
+  const events = EVENTS.map((e) => (e.eventId === R2 ? { ...e, status: 'CANCELLED', saleStatus: 'ENDED' } : e));
+  const s = await openSettlement(t, { server: serverWith({ [`GET ${DETAIL}`]: ok(detailOf({ events })) }) });
+  await opened(s);
+  for (const x of TABS) {
+    await openTab(s, x.tab);
+    assert.deepEqual(rounds(s).map((r) => [r.id, r.label.includes('취소')]), [[R1, false], [R2, true], [R3, false]], x.tab);
+    assert.ok(rounds(s)[1].label.includes(KST_LABEL[R2]));
+  }
+  await openTab(s, '정산서');
+  await s.change(roundSelect(s), R2);
+  assert.equal(eventReads(s, 'settlements').at(-1), readOf(R2, 'settlements'));
+});
+
+/* ---------- SL-10 시안은 그대로 ---------- */
+
+const MOCK_ID = 'evt-lumen-2026';
+const MOCK_ROUNDS = ['10/25(일) 18:00 KST', '10/26(월) 17:00 KST'];
+const LOCK_ROSTER = '예매자 명단은 파트너 관리자만 볼 수 있습니다';
+const REASON_ERROR = '다운로드 사유가 비어 있어 내려받지 않았습니다';
+const DOWNLOAD = '예매자 명단 내려받기';
+/** 상태 → 고른 하위 탭, 보이는 글, 보이지 않는 글 */
+const STATES = {
+  정산: ['정산서', ['₩312,884,000', '₩271,273,200', '토스페이먼츠 고객확인(KYC)이 필요합니다'], ['이의 사유 (필수)', '이의 기간이 끝났습니다', '이의를 반영해']],
+  'KYC 예고': ['정산서', ['7일 동안 1천만 원 이상이 될 수 있어', '₩312,884,000'], ['고객확인(KYC)이 필요합니다']],
+  '이의 제기 대화상자': ['정산서', ['정산서 이의 제기', '이의 사유 (필수)', '₩251,105,800'], []],
+  '이의 기간 끝': ['정산서', ['이의 기간이 끝났습니다'], []],
+  '재통지(조정)': ['정산서', ['이의를 반영해 조정한 정산서를 다시 알렸습니다'], []],
+  '재통지(기각)': ['정산서', ['이의를 받아들이지 않았습니다'], []],
+  '판매 요약': ['판매 요약', ['2,288매', '확정 10/26(월) 10:00 KST'], ['확정 전입니다']],
+  '판매 요약 확정 전': ['판매 요약', ['확정 전입니다'], ['2,288매']],
+  '예매자 명단': ['예매자 명단', ['김*민', '예매 1,031건 · 2,330매'], [REASON_ERROR, '명단 파일을 만드는 중입니다']],
+  '다운로드 대화상자': ['예매자 명단', [DOWNLOAD, '다운로드 사유 (필수)'], [REASON_ERROR]],
+  '사유 없음 오류': ['예매자 명단', [DOWNLOAD, REASON_ERROR], []],
+  '내려받는 중': ['예매자 명단', ['명단 파일을 만드는 중입니다 · XLSX', '536 / 1,031건'], []],
+  '명단 실무자 보기': ['예매자 명단', [LOCK_ROSTER], ['김*민']],
+  '보유 기간 끝': ['예매자 명단', ['회차가 끝나고 1개월이 지나 명단을 볼 수 없습니다'], ['김*민']],
+  '다운로드 이력': ['다운로드 이력', ['10/24(토) 15:02', '스텔라 관리자'], ['내려받은 기록이 없습니다']],
+  '다운로드 이력 없음': ['다운로드 이력', ['내려받은 기록이 없습니다'], ['스텔라 관리자']],
+  '다운로드 이력 실무자 보기': ['다운로드 이력', ['다운로드 이력은 파트너 관리자만 볼 수 있습니다'], ['스텔라 관리자']],
+  '부정 예매 집계': ['부정 예매 조치', ['끝난 사건14건', '소명 인정 비율40%'], []],
+  '부정 예매 집계 전': ['부정 예매 조치', ['판매가 시작되고 1시간 뒤부터 집계합니다'], ['끝난 사건14건']],
+  '부정 예매 끝난 사건 없음': ['부정 예매 조치', ['끝난 사건0건', '5건 미만이라 보이지 않습니다'], []],
+};
+const NO_ROUND_PICKER = ['명단 실무자 보기', '다운로드 이력', '다운로드 이력 없음', '다운로드 이력 실무자 보기'];
+
+test('SL-10 ① 시안 표가 화면의 상태 목록을 빠짐없이 덮는다', async () => {
+  const { SETTLEMENT_STATES } = await import('../../shared/config/states/scr027.ts');
+  assert.deepEqual(Object.keys(STATES), [...SETTLEMENT_STATES]);
+});
+
+for (const [state, [tab, shown, hidden]] of Object.entries(STATES)) {
+  test(`SL-10 ② 시안 ?state=${state}은 그대로이고 서버를 부르지 않는다`, async (t) => {
+    const s = await openSettlement(t, { id: MOCK_ID, search: `?state=${encodeURIComponent(state)}`, server: consoleServer(), wide: true });
+    assert.equal(textOf(one(s.all((n) => n.tag === 'h1'), '제목')).trim(), 'LUMEN 콘서트 2026 서울');
+    assert.ok(words(s).includes('판매 승인됨'));
+    assert.deepEqual(subTabs(s), TABS.map((x) => x.tab));
+    assert.equal(selectedTab(s), tab);
+    for (const w of shown) assert.ok(s.text().includes(w), `'${w}'가 없다`);
+    for (const w of hidden) assert.ok(!s.text().includes(w), `'${w}'가 있다`);
+    if (!NO_ROUND_PICKER.includes(state)) assert.deepEqual(rounds(s).map((r) => r.label), MOCK_ROUNDS);
+    assert.deepEqual(s.server.calls, []);
+  });
+}
+
+test('SL-10 ③ 시안 공연을 ?state= 없이 열면 지금처럼 시안의 머리와 회차로 다섯 탭을 그리고, 공연은 서버에서 읽지 않는다', async (t) => {
+  const ids = ['perf-lumen-1025', 'perf-lumen-1026'];
+  const s = await openSettlement(t, { id: MOCK_ID, server: consoleServer(eventRoutes(ids)) });
+  await opened(s);
+  assert.equal(textOf(one(s.all((n) => n.tag === 'h1'), '제목')).trim(), 'LUMEN 콘서트 2026 서울');
+  for (const x of TABS) {
+    await openTab(s, x.tab);
+    assert.deepEqual(rounds(s), ids.map((id, i) => ({ id, label: MOCK_ROUNDS[i] })));
+    await s.until(() => eventReads(s, x.path).length > 0, `${x.tab} 읽기`);
+  }
+  assert.deepEqual(eventReads(s), TABS.map((x) => readOf(ids[0], x.path)));
+  assert.equal(s.server.calls.filter((c) => c.path.startsWith('/v1/partner/productions')).length, 0);
+});
+
+test('SL-10 ④ 회차를 그리지 않은 시안 공연도 지금처럼 빈 안내다', async (t) => {
+  const s = await openSettlement(t, { id: 'evt-small-musical', server: consoleServer() });
+  await opened(s);
+  for (const x of TABS) {
+    await openTab(s, x.tab);
+    assert.ok(words(s).includes(x.none));
+  }
+  assert.deepEqual(eventReads(s), []);
+});
