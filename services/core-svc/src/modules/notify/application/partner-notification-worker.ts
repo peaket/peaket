@@ -1,6 +1,6 @@
 // F-06-3-notice 파트너 알림 발송 워커. 팬 메일과 같은 스위치·간격·묶음 크기·임대·최대 시도·다시 보내는 간격·
 // 메일 전송기 인스턴스를 쓴다(초당 한도가 둘로 갈라지지 않는다). 받는 주소는 보낼 때 판매자 정보에서 읽는다.
-// 정본: docs/features/notify.md §4.16·§10, docs/security/asvs/notify.md 'F-06-3-notice', ADR-0468.
+// 정본: docs/features/notify.md §4.16·§10, docs/security/asvs/notify.md 'F-06-3-notice', ADR-0468, ADR-0518.
 import type { Clock } from '@peaket/platform';
 import {
   NOTIFY_LEASE_BATCH,
@@ -11,7 +11,7 @@ import {
   notificationRetryDelayMs,
 } from '../domain/fan-notify.js';
 import { isLocalRateLimited, MailTransportError, type MailTransport } from '../domain/fan-notify-ports.js';
-import { partnerPostponedMessage, type PartnerNotice, type PartnerNoticeResult, type PartnerNoticeStore } from '../domain/partner-notice.js';
+import { partnerNoticeMessage, type PartnerNotice, type PartnerNoticeResult, type PartnerNoticeStore } from '../domain/partner-notice.js';
 
 export interface PartnerNotificationWorkerDeps {
   readonly store: PartnerNoticeStore;
@@ -47,9 +47,13 @@ export class PartnerNotificationWorker {
 
   /** 보낼 때가 된 행을 50개씩 이어 집어 보낸다. 집은 행은 120초 임대로 다른 워커와 겹치지 않는다 */
   async processRound(now: Date): Promise<void> {
+    // 긴급 공지는 한 번에 판매자 수만큼 쌓인다. 바퀴가 임대보다 길어져도 뒤 묶음의 임대·기한이 지난 시각으로 재이지 않게
+    // 묶음마다 흐른 시간을 더한다(지난 임대를 주면 다른 파드가 같은 메일을 또 보낸다)
+    const startedAtMs = this.d.clock.now();
     for (;;) {
-      const due = await this.d.store.leaseDue(now, NOTIFY_LEASE_BATCH, NOTIFY_LEASE_MS);
-      for (const row of due) await this.#one(row, now);
+      const at = new Date(now.getTime() + (this.d.clock.now() - startedAtMs));
+      const due = await this.d.store.leaseDue(at, NOTIFY_LEASE_BATCH, NOTIFY_LEASE_MS);
+      for (const row of due) await this.#one(row, at);
       if (due.length < NOTIFY_LEASE_BATCH) break;
     }
   }
@@ -67,7 +71,7 @@ export class PartnerNotificationWorker {
         await this.#retry(row, now, 'no-email');
         return;
       }
-      const msg = partnerPostponedMessage(row.vars);
+      const msg = partnerNoticeMessage(row);
       try {
         const sent = await this.d.mail.send({
           to: email,

@@ -28,7 +28,7 @@ export class PartnerNotificationController {
   @Get('notification-unread-count')
   @Header('Cache-Control', NO_STORE)
   @ContractRouteSchema({ responses: { 200: GetPartnerNotificationUnreadCountResponse } })
-  async unreadCount(@CurrentPrincipal() me: Principal): Promise<{ count: number; capped: boolean }> {
+  async unreadCount(@CurrentPrincipal() me: Principal) {
     return this.inbox.unreadCount(readerOf(me));
   }
 

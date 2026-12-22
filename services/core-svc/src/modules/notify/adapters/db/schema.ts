@@ -1,6 +1,7 @@
 // notify Drizzle 스키마(docs/data.md webhook_endpoint·webhook_delivery, BUILD_ORDER BAT-610 서버 잔여).
 import { sql } from 'drizzle-orm';
 import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import type { PartnerNoticeInput } from '../../domain/partner-notice.js';
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -271,7 +272,7 @@ export const partnerNotification = pgTable(
     dedupKey: text('dedup_key').primaryKey(),
     kind: text('kind').notNull(),
     promoterId: uuid('promoter_id').notNull(),
-    vars: jsonb('vars').$type<{ payoutDate: string }>().notNull().default({ payoutDate: '' }),
+    vars: jsonb('vars').$type<PartnerNoticeInput['vars']>().notNull().default({ payoutDate: '' }),
     status: text('status').notNull().default('PENDING'),
     attempts: integer('attempts').notNull().default(0),
     nextAttemptAt: at('next_attempt_at').notNull(),
@@ -284,7 +285,7 @@ export const partnerNotification = pgTable(
   },
   (t) => [
     check('partner_notification_status_check', sql`${t.status} in ('PENDING', 'RETRYING', 'SENT', 'DEAD', 'EXPIRED')`),
-    check('partner_notification_kind_check', sql`${t.kind} in ('PAYOUT_POSTPONED')`),
+    check('partner_notification_kind_check', sql`${t.kind} in ('PAYOUT_POSTPONED', 'URGENT_NOTICE')`),
     check('partner_notification_attempts_check', sql`${t.attempts} >= 0`),
     check('partner_notification_dedup_key_check', sql`char_length(${t.dedupKey}) between 1 and 200`),
     check('partner_notification_error_check', sql`${t.lastError} is null or char_length(${t.lastError}) <= 64`),
@@ -314,7 +315,7 @@ export const partnerInbox = pgTable(
     unique('partner_inbox_promoter_logical_key_uq').on(t.promoterId, t.logicalKey),
     /** 읽음의 외래 키가 판매자까지 함께 가리키게 한다(남의 알림에 제 판매자로 읽음을 넣지 못한다) */
     unique('partner_inbox_id_promoter_uq').on(t.id, t.promoterId),
-    check('partner_inbox_kind_check', sql`${t.kind} in ('SALE_REVIEW_APPROVED', 'SALE_REVIEW_REJECTED', 'SELLER_CHANGE_DECIDED', 'WEBHOOK_DELIVERY_FAILED', 'WEBHOOK_DISABLED', 'PAYOUT_POSTPONED', 'SETTLEMENT_NOTIFIED', 'PAYOUT_COMPLETED', 'EVENT_CANCELLATION_DECIDED')`),
+    check('partner_inbox_kind_check', sql`${t.kind} in ('SALE_REVIEW_APPROVED', 'SALE_REVIEW_REJECTED', 'SELLER_CHANGE_DECIDED', 'WEBHOOK_DELIVERY_FAILED', 'WEBHOOK_DISABLED', 'PAYOUT_POSTPONED', 'SETTLEMENT_NOTIFIED', 'PAYOUT_COMPLETED', 'EVENT_CANCELLATION_DECIDED', 'URGENT_NOTICE')`),
     check('partner_inbox_logical_key_check', sql`char_length(${t.logicalKey}) between 1 and 200`),
     index('partner_inbox_promoter_created_idx').on(t.promoterId, t.createdAt, t.id),
     index('partner_inbox_created_idx').on(t.createdAt),

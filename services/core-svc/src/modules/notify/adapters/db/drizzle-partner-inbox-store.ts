@@ -1,9 +1,9 @@
 // 파트너 알림함 읽기·읽음의 PostgreSQL 구현(0087 partner_inbox·partner_inbox_read, docs/data.md).
 // core_partner 연결로 붙고 트랜잭션마다 app.tenant_id를 건다. 판매자 경계는 여기의 조건과 행 보안 둘 다로 지킨다(ADR-0241).
-import { and, desc, eq, sql } from 'drizzle-orm';
+import { and, desc, eq, gt, sql } from 'drizzle-orm';
 import type { Database } from '@peaket/platform';
 import type { NotificationInboxCursor } from '../../domain/notification-inbox.js';
-import type { PartnerInboxReaderId, PartnerInboxRow, PartnerInboxStore } from '../../domain/partner-inbox.js';
+import type { PartnerInboxReaderId, PartnerInboxRow, PartnerInboxStore, PartnerInboxUnread } from '../../domain/partner-inbox.js';
 import { partnerInbox, partnerInboxRead } from './schema.js';
 
 const readBy = (accountId: string) => and(eq(partnerInboxRead.notificationId, partnerInbox.id), eq(partnerInboxRead.accountId, accountId));
@@ -27,17 +27,33 @@ export class DrizzlePartnerInboxStore implements PartnerInboxStore {
     );
   }
 
-  async countUnread(who: PartnerInboxReaderId, max: number): Promise<number> {
+  async readUnread(who: PartnerInboxReaderId, q: { max: number; popupSince: Date }): Promise<PartnerInboxUnread> {
     return this.db.transaction(
       async (tx) => {
-        const r = await tx.execute<{ n: number }>(sql`
+        const unread = await tx.execute<{ n: number }>(sql`
           select count(*)::int as n from (
             select 1 from partner_inbox i
             where i.promoter_id = ${who.promoterId}::uuid
               and not exists (select 1 from partner_inbox_read r where r.notification_id = i.id and r.account_id = ${who.accountId}::uuid)
-            limit ${max}
+            limit ${q.max}
           ) unread`);
-        return r.rows[0]?.n ?? 0;
+        // 가장 최근 팝업 공지를 먼저 고르고, 그것을 읽었는지는 그다음에 본다. 함께 거르면 읽은 공지 앞의 옛 공지가 뜬다.
+        // 한 판매자의 최근 하루치만 (promoter_id, created_at, id) 인덱스로 거꾸로 읽어 따로 인덱스를 두지 않는다
+        const [urgent] = await tx
+          .select({ id: partnerInbox.id, kind: partnerInbox.kind, vars: partnerInbox.vars, targetId: partnerInbox.targetId, createdAt: partnerInbox.createdAt, readAt: partnerInboxRead.readAt })
+          .from(partnerInbox)
+          .leftJoin(partnerInboxRead, readBy(who.accountId))
+          .where(
+            and(
+              eq(partnerInbox.promoterId, who.promoterId),
+              gt(partnerInbox.createdAt, q.popupSince),
+              eq(partnerInbox.kind, 'URGENT_NOTICE'),
+              sql`${partnerInbox.vars} ->> 'popup' = 'true'`,
+            ),
+          )
+          .orderBy(desc(partnerInbox.createdAt), desc(partnerInbox.id))
+          .limit(1);
+        return { count: unread.rows[0]?.n ?? 0, urgent: urgent && urgent.readAt === null ? urgent : null };
       },
       { tenantId: who.promoterId, accessMode: 'read only' },
     );

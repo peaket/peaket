@@ -107,9 +107,6 @@ export function LiveInbox({ inbox, onLeave, renderLink }: { inbox: PartnerShellI
           inbox.onRetry();
         }}
       />
-      <p className="t-xs muted" style={{ padding: "10px 4px 0" }}>
-        긴급 공지는 아직 여기에 모이지 않습니다
-      </p>
     </>
   );
 }

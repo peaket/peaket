@@ -1,7 +1,7 @@
-// 파트너 알림의 종류마다 보일 글과 가는 곳(ADR-0509 결정 3, ADR-0517, docs/features/notify.md §4.17).
-// 서버는 종류와 값만 준다. 사유와 공연 이름은 사람이 쓴 글이라 문자열로만 넘기고, 그리는 쪽이 글자로 그린다.
+// 파트너 알림의 종류마다 보일 글과 가는 곳(ADR-0509 결정 3, ADR-0517, ADR-0518, docs/features/notify.md §4.17).
+// 서버는 종류와 값만 준다. 사유와 공연 이름, 긴급 공지의 제목·본문은 사람이 쓴 글이라 문자열로만 넘기고, 그리는 쪽이 글자로 그린다.
 import type { PartnerNotification } from '@peaket/api-client/model';
-import type { PartnerShellNotification } from '@peaket/ds/PartnerShell';
+import type { PartnerShellNotification, PartnerShellUrgentNotice } from '@peaket/ds/PartnerShell';
 import { routes } from '@/shared/config/routes';
 import { kstDayLong, kstStamp } from '@/shared/lib/kst';
 
@@ -46,6 +46,17 @@ function cancellationText(n: PartnerNotification): NoticeText {
   return { title: `${what}가 확정되었습니다`, details, ...href };
 }
 
+const URGENT_PHASES: Readonly<Record<string, string>> = { OCCURRED: '[발생]', ONGOING: '[진행]', RESOLVED: '[해결]' };
+const urgentTitle = (vars: Vars): string => [URGENT_PHASES[vars.phase ?? ''], vars.title ?? '긴급 공지'].filter(Boolean).join(' ');
+
+/** 긴급 공지 알림을 팝업에 보일 글로 바꾼다 */
+export const urgentPopupOf = ({ vars, createdAt }: PartnerNotification): PartnerShellUrgentNotice => ({
+  title: urgentTitle(vars),
+  body: vars.body ?? '',
+  meta: `PEAKET 운영자 · ${kstStamp(createdAt)}`,
+  isEmailed: vars.email === true,
+});
+
 function textOf(n: PartnerNotification): NoticeText {
   const { kind, vars, targetId } = n;
   switch (kind) {
@@ -75,6 +86,8 @@ function textOf(n: PartnerNotification): NoticeText {
       return statementText('정산금이 지급되었습니다', n);
     case 'EVENT_CANCELLATION_DECIDED':
       return cancellationText(n);
+    case 'URGENT_NOTICE':
+      return { title: urgentTitle(vars), details: [vars.body] };
     default:
       // 이 화면보다 새 서버가 보낸 종류다. 건너뛰지 않고 온 것만 알린다
       return { title: '새 알림이 있습니다', details: [] };

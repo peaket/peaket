@@ -1,18 +1,23 @@
-// F-06-3-notice 파트너 알림(지급 연기)의 순수 규칙과 저장 포트.
+// F-06-3-notice 파트너 알림(지급 연기·긴급 공지)의 순수 규칙과 저장 포트.
 // 정본: docs/features/notify.md §4.16·§14 N-T38, docs/data.md partner_notification,
-// docs/design/d5-screen-blueprint.md §6.10 '지급 연기 알림', ADR-0468.
+// docs/design/d5-screen-blueprint.md §6.10 '지급 연기 알림', ADR-0468, ADR-0518.
 import type { PartnerInboxEntry } from './partner-inbox.js';
+import { type UrgentNoticeMailVars, urgentNoticeMessage } from './partner-urgent-notice.js';
 
-export type PartnerNoticeKind = 'PAYOUT_POSTPONED';
+export type PartnerNoticeKind = 'PAYOUT_POSTPONED' | 'URGENT_NOTICE';
+export interface PayoutPostponedMailVars {
+  readonly payoutDate: string;
+}
 export type PartnerNoticeStatus = 'PENDING' | 'RETRYING' | 'SENT' | 'DEAD' | 'EXPIRED';
 
 export interface PartnerNoticeInput {
-  /** `payout-postponed:{묶음 ID}:{판매자 ID}`. 기본 키라 같은 알림은 한 행이다 */
+  /** `payout-postponed:{묶음 ID}:{판매자 ID}`·`urgent-notice:{공지 ID}:{판매자 ID}`. 기본 키라 같은 알림은 한 행이다 */
   readonly dedupKey: string;
   readonly kind: PartnerNoticeKind;
+  /** 메일의 글을 만드는 값. 종류와의 짝은 넣는 쪽이 지킨다 */
+  readonly vars: PayoutPostponedMailVars | UrgentNoticeMailVars;
   readonly promoterId: string;
-  readonly vars: { readonly payoutDate: string };
-  /** 쓸모 기한. 미룬 지급일의 KST 자정 끝 */
+  /** 쓸모 기한. 지급 연기는 미룬 지급일의 KST 자정 끝, 긴급 공지는 보낸 지 24시간 [가정] */
   readonly expiresAt: Date;
 }
 
@@ -89,7 +94,7 @@ export function partnerNoticeExpiresAt(payoutDate: string): Date {
 }
 
 /** d5 §6.10 지급 연기 알림 문안. 바뀌는 값은 검사한 날짜 하나뿐이다 */
-export function partnerPostponedMessage(vars: { readonly payoutDate: string }): { subject: string; body: string } {
+export function partnerPostponedMessage(vars: PayoutPostponedMailVars): { subject: string; body: string } {
   const m = DATE.exec(vars.payoutDate);
   if (!m) throw new Error('파트너 알림 날짜가 YYYY-MM-DD가 아니다');
   const [y, mo, d] = [Number(m[1]), Number(m[2]), Number(m[3])];
@@ -98,4 +103,16 @@ export function partnerPostponedMessage(vars: { readonly payoutDate: string }): 
     subject: `[PEAKET] 정산 지급일이 ${mo}월 ${d}일(${weekday})로 바뀌었습니다`,
     body: `지급 처리가 마감 시각까지 끝나지 않아 정산 지급일이 ${y}년 ${mo}월 ${d}일(${weekday})로 미뤄졌습니다. 정산서의 지급액은 바뀌지 않았고, 따로 하실 일은 없습니다. 자세한 내용은 파트너 콘솔의 정산 화면에서 확인해 주세요. 궁금한 점은 파트너 지원으로 문의해 주세요.`,
   };
+}
+
+export function partnerNoticeMessage({ kind, vars }: Pick<PartnerNoticeInput, 'kind' | 'vars'>): { subject: string; body: string } {
+  switch (kind) {
+    case 'PAYOUT_POSTPONED':
+      return partnerPostponedMessage(vars as PayoutPostponedMailVars);
+    case 'URGENT_NOTICE':
+      return urgentNoticeMessage(vars as UrgentNoticeMailVars);
+    default:
+      // 이 판보다 새 코드가 넣은 종류다. 엉뚱한 글을 보내지 않고 새 판의 워커에 맡긴다
+      throw new Error('모르는 파트너 알림 종류다');
+  }
 }

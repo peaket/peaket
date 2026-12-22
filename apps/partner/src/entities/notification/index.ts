@@ -1,2 +1,2 @@
 export * from './model';
-export { shellNoticeOf } from './notice-view';
+export { shellNoticeOf, urgentPopupOf } from './notice-view';

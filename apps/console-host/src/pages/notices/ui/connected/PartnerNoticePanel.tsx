@@ -1,30 +1,28 @@
 // 파트너 긴급 공지 작성·발송 이력(SCR-068, d5 §7.16, POL-022). operator가 1인으로 보내고 감사 로그에 남는다.
+import { useState } from 'react';
 import { countText } from '@/shared/lib/count';
+import { toKstInput } from '@/shared/lib/kst-input';
 import { PhoneScopeCard } from '@/shared/ui/PhoneScopeCard';
 import {
   PARTNER_BODY_MAX,
+  PARTNER_CHANNEL_LABEL,
   PARTNER_PHASE_PREFIX,
+  PARTNER_TARGET_LABEL,
   PARTNER_TITLE_MAX,
+  partnerDeliveryText,
   partnerIssue,
+  partnerTitleWithPhase,
   type NoticeLayout,
   type NoticeRole,
   type PartnerChannel,
   type PartnerDraft,
   type PartnerPhase,
+  type PartnerRow,
 } from '../../model/notices';
+import { PartnerSendDialog } from './PartnerSendDialog';
 
-export type PartnerRow = {
-  noticeId: string;
-  targetKind: 'ALL' | 'EVENT';
-  eventId?: string | null;
-  phase: PartnerPhase;
-  title: string;
-  body: string;
-  channels: PartnerChannel[];
-  sentAt?: string;
-  sentBy?: { displayName?: string };
-  recipientCount?: number | null;
-};
+/** '2026-12-23 00:30 KST' */
+const sentAtText = (iso: string | undefined): string => (iso ? `${toKstInput(iso).replace('T', ' ')} KST` : '—');
 
 export function PartnerNoticePanel({
   role,
@@ -41,45 +39,44 @@ export function PartnerNoticePanel({
   layout: NoticeLayout;
   draft: PartnerDraft;
   onChange: (draft: PartnerDraft) => void;
-  onSend: () => void;
+  /** 확인 창에서 보내기를 눌렀다. 보냈으면 true */
+  onSend: () => Promise<boolean>;
   history: PartnerRow[];
-  /** 거짓이면 저장 기록을 아직 받지 못했다('없음'이 아니다) */
+  /** 거짓이면 발송 이력을 아직 받지 못했다('없음'이 아니다) */
   known?: boolean;
   busy: boolean;
   error?: string | null;
 }) {
   const phone = layout === 'phone';
   const issue = partnerIssue(draft);
+  const [isAsking, setIsAsking] = useState(false);
+  const confirmSend = async () => {
+    if (await onSend()) setIsAsking(false);
+  };
   const set = (patch: Partial<PartnerDraft>) => onChange({ ...draft, ...patch });
   const toggleChannel = (channel: PartnerChannel, on: boolean) =>
     set({ channels: on ? [...new Set([...draft.channels, channel])] : draft.channels.filter((c) => c !== channel) });
 
   return (
     <div className="col" style={{ gap: 16 }}>
-      {phone ? <PhoneScopeCard title="파트너 긴급 공지 저장" /> : null}
+      {phone ? <PhoneScopeCard title="파트너 긴급 공지 보내기" /> : null}
       {phone || role === 'viewer' ? null : (
         <section className="widget" aria-labelledby="h-pn">
           <div className="widget-head">
             <h2 className="t-sm fw-b" id="h-pn">
               파트너 긴급 공지
             </h2>
-            <span className="t-xs muted">operator 1인 저장 · 감사 로그</span>
+            <span className="t-xs muted">operator 1인 발송 · 감사 로그</span>
           </div>
           <div className="widget-body" style={{ padding: 16, display: 'grid', gap: 12 }}>
-            <div className="banner banner-warning" role="note">
-              <div className="banner-body">
-                <span className="banner-title">아직 파트너에게 전달되지 않습니다</span>
-                콘솔 팝업과 이메일 전달을 연결하기 전이라 여기서 쓴 공지는 저장만 됩니다. 급한 내용은 파트너에게 따로 연락해 주세요.
-              </div>
-            </div>
             <div className="row" style={{ gap: 12, flexWrap: 'wrap' }}>
               <div className="field">
                 <label className="label" htmlFor="pn-target">
                   대상
                 </label>
                 <select id="pn-target" name="partner-target" className="select" value={draft.targetKind} onChange={(e) => set({ targetKind: e.target.value as 'ALL' | 'EVENT' })}>
-                  <option value="ALL">전체 파트너</option>
-                  <option value="EVENT">회차의 파트너</option>
+                  <option value="ALL">{PARTNER_TARGET_LABEL.ALL}</option>
+                  <option value="EVENT">{PARTNER_TARGET_LABEL.EVENT}</option>
                 </select>
               </div>
               {draft.targetKind === 'EVENT' ? (
@@ -120,19 +117,20 @@ export function PartnerNoticePanel({
               <legend className="label">채널</legend>
               <label className="row" style={{ gap: 6 }}>
                 <input type="checkbox" name="channel-console" checked={draft.channels.includes('CONSOLE_POPUP')} onChange={(e) => toggleChannel('CONSOLE_POPUP', e.target.checked)} />
-                콘솔 팝업
+                {PARTNER_CHANNEL_LABEL.CONSOLE_POPUP}
               </label>
               <label className="row" style={{ gap: 6 }}>
                 <input type="checkbox" name="channel-email" checked={draft.channels.includes('EMAIL')} onChange={(e) => toggleChannel('EMAIL', e.target.checked)} />
-                이메일
+                {PARTNER_CHANNEL_LABEL.EMAIL}
               </label>
+              <span className="hint">고른 채널과 상관없이 파트너 콘솔 알림함에는 남습니다.</span>
             </fieldset>
             {issue ? (
               <p className="hint" role="status">
                 {issue}
               </p>
             ) : null}
-            {error ? (
+            {error && !isAsking ? (
               <p className="hint" role="alert">
                 {error}
               </p>
@@ -143,40 +141,41 @@ export function PartnerNoticePanel({
                 type="button"
                 aria-disabled={issue ? 'true' : undefined}
                 onClick={() => {
-                  if (!issue && !busy) onSend();
+                  if (!issue && !busy) setIsAsking(true);
                 }}
               >
-                저장하기(전달 안 됨)
+                보내기
               </button>
             </div>
+            {isAsking ? <PartnerSendDialog draft={draft} busy={busy} error={error} onConfirm={() => void confirmSend()} onClose={() => setIsAsking(false)} /> : null}
           </div>
         </section>
       )}
       {phone || role === 'viewer' ? null : (
-        <section className="widget" aria-labelledby="h-pn">
+        <section className="widget" aria-labelledby="h-pn-history">
           <div className="widget-head">
-            <h2 className="t-sm fw-b" id="h-pn">
-              저장한 공지(전달되지 않음)
+            <h2 className="t-sm fw-b" id="h-pn-history">
+              발송 이력
             </h2>
           </div>
           <div className="widget-body" style={{ padding: 12 }}>
             <div className="table-wrap">
               <table className="table dense">
-                <caption className="sr-only">파트너 긴급 공지 저장 기록 {countText(known, history.length)}</caption>
+                <caption className="sr-only">파트너 긴급 공지 발송 이력 {countText(known, history.length)}</caption>
                 <thead>
                   <tr>
                     <th scope="col">말머리</th>
                     <th scope="col">제목</th>
                     <th scope="col">채널</th>
-                    <th scope="col">저장한 시각</th>
-                    <th scope="col">받는 파트너</th>
+                    <th scope="col">보낸 시각</th>
+                    <th scope="col">전달</th>
                   </tr>
                 </thead>
                 <tbody>
                   {history.length === 0 ? (
                     <tr>
                       <td colSpan={5} className="muted">
-                        {known ? '저장한 공지가 없습니다.' : '저장한 공지를 아직 받지 못했습니다.'}
+                        {known ? '보낸 공지가 없습니다.' : '발송 이력을 아직 받지 못했습니다.'}
                       </td>
                     </tr>
                   ) : null}
@@ -189,9 +188,9 @@ export function PartnerNoticePanel({
                           {row.body}
                         </span>
                       </td>
-                      <td>{row.channels.map((c) => (c === 'EMAIL' ? '이메일' : '콘솔 팝업')).join(' · ')}</td>
-                      <td className="muted">{row.sentAt ? row.sentAt.slice(0, 16).replace('T', ' ') : '—'}</td>
-                      <td className="muted">{row.recipientCount ?? '—'}</td>
+                      <td>{row.channels.map((c) => PARTNER_CHANNEL_LABEL[c]).join(' · ')}</td>
+                      <td className="muted">{sentAtText(row.sentAt)}</td>
+                      <td>{partnerDeliveryText(row)}</td>
                     </tr>
                   ))}
                 </tbody>
@@ -204,15 +203,18 @@ export function PartnerNoticePanel({
         <section className="widget" aria-labelledby="h-pn">
           <div className="widget-head">
             <h2 className="t-sm fw-b" id="h-pn">
-              최근 저장한 공지(전달되지 않음)
+              발송 이력
             </h2>
           </div>
           <div className="widget-body" style={{ padding: 12, display: 'grid', gap: 8 }}>
-            {history.length === 0 ? <p className="muted">{known ? '저장한 공지가 없습니다.' : '저장한 공지를 아직 받지 못했습니다.'}</p> : null}
+            {history.length === 0 ? <p className="muted">{known ? '보낸 공지가 없습니다.' : '발송 이력을 아직 받지 못했습니다.'}</p> : null}
             {history.map((row) => (
               <article key={row.noticeId} className="col" style={{ gap: 2 }}>
-                <span className="t-sm fw-b">{row.title}</span>
+                <span className="t-sm fw-b">{partnerTitleWithPhase(row.phase, row.title)}</span>
                 <span className="t-xs muted">{row.body}</span>
+                <span className="t-xs muted">
+                  {sentAtText(row.sentAt)} · {partnerDeliveryText(row)}
+                </span>
               </article>
             ))}
           </div>

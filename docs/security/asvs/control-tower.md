@@ -40,6 +40,13 @@
 
 처음 판정(2026-10-30)에서 부분 적용이던 둘, 입력 규칙 문서(2.1.1)와 데이터 분류(14.1.1)는 같은 날 다시 판정해 적용으로 바꿨다. 법정 조치·보안 사고 경로의 요청 본문이 openapi 스키마로 들어갔고, 수사기관에 내는 제출 파일이 data-classification에 행으로 들어갔기 때문이다. 제출 파일 사본의 보관 기간은 [확인 필요]로 남는다(추천 적용 2026-10-30).
 
+**구현 상태(2026-12-23, FEAT-partner-urgent-notice-2026-12-22, [ADR-0518](../../adr/0518-partner-urgent-notice-delivery.md))**: 공지 관리의 파트너 긴급 공지를 core-svc로 넘긴다. 보내는 역할(operator·commander)과 감사 기록은 그대로다. 받는 쪽의 항목은 docs/security/asvs/notify.md에 있고, 시험은 [계획](../../review/plans/FEAT-partner-urgent-notice-2026-12-22.md) §2의 UN-07~UN-10·UN-16·UN-17이다.
+
+- 1.2.1: 제목과 본문은 확인 창과 발송 이력에서 글자로만 그린다.
+- 2.3.4: 같은 글을 다시 보내면 같은 멱등 키를 쓰고, 파드 여럿이 함께 돌아도 한 공지는 한쪽만 잡는다(`services/ops-svc/src/modules/partner-notices/application/partner-notice-delivery.ts`).
+- 13.2.1: core-svc 내부 입구는 서비스 사이 토큰과 함께 부른다(`src/adapters/http-core-partner-notices.ts`).
+- 16.5.2: core-svc가 멈춰 있어도 공지는 저장되고 고리가 다시 보낸다. 로그에는 공지 ID와 오류 이름만 남긴다.
+
 ## V1 인코딩과 삽입 방지(V1.1 인코딩 구조, V1.2 삽입 방지, V1.3 정화, V1.4 메모리·문자열·비관리 코드, V1.5 안전한 역직렬화)
 
 | ASVS ID | 레벨 | 요구사항 요약 | 적용 여부 | 구현 위치 | 테스트 결과 | 미적용 사유 |

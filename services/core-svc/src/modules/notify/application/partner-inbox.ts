@@ -1,4 +1,4 @@
-// 파트너 알림함 유스케이스: 목록(새것부터), 내가 읽지 않은 수, 하나 읽음, 모두 읽음(ADR-0509, docs/features/notify.md §4.17).
+// 파트너 알림함 유스케이스: 목록(새것부터), 내가 읽지 않은 수와 띄울 긴급 공지, 하나 읽음, 모두 읽음(ADR-0509, docs/features/notify.md §4.17).
 // 알림은 판매자의 것이고 읽음은 사람의 것이다. 판매자는 세션에서만 온다.
 import { type Clock, ProblemError } from '@peaket/platform';
 import {
@@ -6,6 +6,7 @@ import {
   encodePartnerInboxCursor,
   isPartnerInboxId,
   PARTNER_INBOX_LIMIT_DEFAULT,
+  PARTNER_INBOX_POPUP_MS,
   PARTNER_INBOX_UNREAD_CAP,
   partnerInboxItemView,
   type PartnerInboxItemView,
@@ -32,9 +33,10 @@ export class PartnerInbox {
     return { items: page.map(partnerInboxItemView), nextCursor: rows.length > limit && last ? encodePartnerInboxCursor(last) : null };
   }
 
-  async unreadCount(who: PartnerInboxReaderId): Promise<{ count: number; capped: boolean }> {
-    const count = await this.store.countUnread(who, PARTNER_INBOX_UNREAD_CAP);
-    return { count, capped: count >= PARTNER_INBOX_UNREAD_CAP };
+  /** 읽지 않은 수와 지금 팝업으로 띄울 긴급 공지(ADR-0518 결정 5) */
+  async unreadCount(who: PartnerInboxReaderId): Promise<{ count: number; capped: boolean; urgent: PartnerInboxItemView | null }> {
+    const { count, urgent } = await this.store.readUnread(who, { max: PARTNER_INBOX_UNREAD_CAP, popupSince: new Date(this.clock.now() - PARTNER_INBOX_POPUP_MS) });
+    return { count, capped: count >= PARTNER_INBOX_UNREAD_CAP, urgent: urgent && partnerInboxItemView(urgent) };
   }
 
   /** 다른 판매자의 것·없는 것·꼴이 틀린 ID는 구별되지 않는 404다 */

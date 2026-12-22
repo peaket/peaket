@@ -11,6 +11,7 @@ import {
   noticeProblem,
   partnerIssue,
   partnerNoticeBody,
+  partnerSendProblem,
   templateCreateBody,
   templateIssue,
   templateUpdateBody,
@@ -34,7 +35,8 @@ export type NoticeActions = {
   approveTemplate(template: TemplateLike): Promise<ActionResult>;
   createTemplate(draft: { templateId: string; title: string; texts: NoticeTexts }): Promise<ActionResult>;
   updateTemplate(template: TemplateLike, draft: { templateId: string; title: string; texts: NoticeTexts }): Promise<ActionResult>;
-  sendPartnerNotice(draft: PartnerDraft): Promise<ActionResult>;
+  /** 다시 보낼 때는 앞에 쓴 idempotencyKey를 준다. 없으면 새로 만든다 */
+  sendPartnerNotice(draft: PartnerDraft, idempotencyKey?: string): Promise<ActionResult>;
   publishHomeLayout(view: HomeLayoutView, reason: string): Promise<ActionResult>;
   uploadBanner(file: File): Promise<ActionResult<{ imageId?: string; previewUrl?: string }>>;
 };
@@ -128,16 +130,17 @@ export function createNoticeActions({ role, layout, reauth }: { role: NoticeRole
       });
     },
 
-    sendPartnerNotice(draft) {
+    async sendPartnerNotice(draft, idempotencyKey = uuid()) {
       const stop = blocked('send-partner');
-      if (stop) return Promise.resolve(stop);
+      if (stop) return stop;
       const body = partnerNoticeBody(draft);
-      if (!body) return Promise.resolve({ kind: 'invalid', message: partnerIssue(draft) ?? '공지 값을 확인해 주세요' });
-      return once('send-partner', async () => {
+      if (!body) return { kind: 'invalid', message: partnerIssue(draft) ?? '공지 값을 확인해 주세요' };
+      const out = await once('send-partner', async () => {
         const { createOpsPartnerNotice } = await import('@peaket/api-client/endpoints/ops');
-        const r = await createOpsPartnerNotice(body, { headers: { 'Idempotency-Key': uuid() } });
+        const r = await createOpsPartnerNotice(body, { headers: { 'Idempotency-Key': idempotencyKey } });
         return { kind: 'done', value: r.data };
       });
+      return out.kind === 'problem' && out.status !== 0 ? { ...out, message: partnerSendProblem(out) } : out;
     },
 
     publishHomeLayout(view, reason) {

@@ -1,7 +1,6 @@
 // SCR-068 연결 화면: 대기실 공지 템플릿·파트너 긴급 공지·홈 구성을 실제 계약 API로 읽고 쓴다(F-03-5, OPS-410).
 // 역할은 서버(GET /v1/ops/auth/sessions/me)에서 읽는다. viewer는 홈 구성 보기만, 휴대폰은 세 탭 모두 보기만 한다.
-// 서버(ops-svc)의 home-layout·notice-templates·partner-notices 모듈은 동결이라 아직 없다. 화면은 계약대로 부르고,
-// 시험은 REST 경계를 대역으로 바꾼다(계획 '감독에게' 3). 재인증은 템플릿 승인(APPROVAL)에만 쓴다.
+// 시험은 REST 경계를 대역으로 바꾼다. 재인증은 템플릿 승인(APPROVAL)에만 쓴다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
@@ -10,6 +9,7 @@ import { useGridColumns, useLayout } from '@/shared/lib/layout';
 import { PhoneScopeCard } from '@/shared/ui/PhoneScopeCard';
 import { homeLayoutView, type HomeLayoutView } from '../model/home-layout';
 import { createNoticeActions } from '../model/notice-actions';
+import { usePartnerNotices } from '../model/use-partner-notices';
 import {
   missingLanguages,
   noticeProblem,
@@ -17,19 +17,17 @@ import {
   type NoticeRole,
   type NoticeTab,
   type NoticeTexts,
-  type PartnerDraft,
 } from '../model/notices';
 import { NoticeTabs } from './connected/NoticeTabs';
 import { TemplateTable, type TemplateRow } from './connected/TemplateTable';
 import { TemplateEditor, type TemplateDraft } from './connected/TemplateEditor';
-import { PartnerNoticePanel, type PartnerRow } from './connected/PartnerNoticePanel';
+import { PartnerNoticePanel } from './connected/PartnerNoticePanel';
 import { HomeLayoutPanel } from './connected/HomeLayoutPanel';
 
 type Load = { kind: 'loading' } | { kind: 'ready' } | { kind: 'error'; message: string } | { kind: 'config' };
 
 const EMPTY_TEXTS: NoticeTexts = { ko: '', en: '', ja: '', zh: '' };
 const NEW_TEMPLATE: TemplateDraft = { templateId: '', title: '', texts: EMPTY_TEXTS };
-const NEW_PARTNER: PartnerDraft = { targetKind: 'ALL', phase: 'ONGOING', title: '', body: '', channels: ['CONSOLE_POPUP'] };
 
 function roleTab(role: NoticeRole, asked: string | null): NoticeTab {
   const tabs = noticeTabs(role);
@@ -46,8 +44,6 @@ export function ConnectedPage() {
   const tab = roleTab(role ?? 'viewer', params.get('tab'));
   const [templates, setTemplates] = useState<TemplateRow[]>([]);
   const [templateDraft, setTemplateDraft] = useState<TemplateDraft | null>(null);
-  const [partnerHistory, setPartnerHistory] = useState<PartnerRow[]>([]);
-  const [partnerDraft, setPartnerDraft] = useState<PartnerDraft>(NEW_PARTNER);
   const [homeView, setHomeView] = useState<HomeLayoutView | null>(null);
   const [homeReason, setHomeReason] = useState('');
   const [homeProblem, setHomeProblem] = useState<string | null>(null);
@@ -100,6 +96,13 @@ export function ConnectedPage() {
 
   const actions = useMemo(() => (role ? createNoticeActions({ role, layout, reauth: askReauth }) : null), [role, layout, askReauth]);
 
+  const partner = usePartnerNotices({
+    actions,
+    active: tab === 'partner',
+    onSent: () => notify('파트너 긴급 공지를 접수했습니다. 전달되면 발송 이력에 파트너 수가 적힙니다.'),
+  });
+  const { loadHistory: loadPartnerHistory } = partner;
+
   const loadHome = useCallback(async () => {
     const ops = await import('@peaket/api-client/endpoints/ops');
     const [layoutRes, saleRes] = await Promise.all([ops.getOpsHomeLayout(), ops.listOpsSaleReviews({ status: ['APPROVED'], limit: 100 })]);
@@ -116,14 +119,12 @@ export function ConnectedPage() {
         const r = await listOpsNoticeTemplates({ limit: 100 });
         setTemplates((r.data as { items?: TemplateRow[] }).items ?? []);
       } else if (which === 'partner') {
-        const { listOpsPartnerNotices } = await import('@peaket/api-client/endpoints/ops');
-        const r = await listOpsPartnerNotices({ limit: 100 });
-        setPartnerHistory(((r.data as { items?: PartnerRow[] }).items ?? []) as PartnerRow[]);
+        await loadPartnerHistory();
       } else {
         await loadHome();
       }
     },
-    [loadHome],
+    [loadHome, loadPartnerHistory],
   );
 
   useEffect(() => {
@@ -161,11 +162,6 @@ export function ConnectedPage() {
     const r = await listOpsNoticeTemplates({ limit: 100 });
     setTemplates((r.data as { items?: TemplateRow[] }).items ?? []);
   };
-  const reloadPartner = async () => {
-    const { listOpsPartnerNotices } = await import('@peaket/api-client/endpoints/ops');
-    const r = await listOpsPartnerNotices({ limit: 100 });
-    setPartnerHistory(((r.data as { items?: PartnerRow[] }).items ?? []) as PartnerRow[]);
-  };
 
   const saveTemplate = async () => {
     if (!actions || !templateDraft) return;
@@ -198,23 +194,6 @@ export function ConnectedPage() {
     } else if (out.kind === 'problem') {
       setError(out.message);
       if (out.status === 412) await reloadTemplates();
-    } else if (out.kind === 'invalid' || out.kind === 'blocked') {
-      setError('message' in out ? out.message : out.reason);
-    }
-  };
-
-  const sendPartner = async () => {
-    if (!actions) return;
-    setBusy(true);
-    setError(null);
-    const out = await actions.sendPartnerNotice(partnerDraft);
-    setBusy(false);
-    if (out.kind === 'done') {
-      setPartnerDraft(NEW_PARTNER);
-      notify('파트너 긴급 공지를 저장했습니다. 파트너에게 전달되지는 않았습니다.');
-      await reloadPartner();
-    } else if (out.kind === 'problem') {
-      setError(out.message);
     } else if (out.kind === 'invalid' || out.kind === 'blocked') {
       setError('message' in out ? out.message : out.reason);
     }
@@ -276,7 +255,7 @@ export function ConnectedPage() {
         <div className="col" style={{ gap: 4 }}>
           <h1>공지 관리</h1>
           <p className="t-sm muted">
-            대기실 공지는 승인된 템플릿만 운영 명령 7로 띄웁니다. 파트너 긴급 공지는 아직 저장만 되고 파트너에게 전달되지 않습니다.
+            대기실 공지는 승인된 템플릿만 운영 명령 7로 띄웁니다. 파트너 긴급 공지는 1인이 보내고, 파트너 콘솔 알림함과 고른 채널로 갑니다.
           </p>
         </div>
       </div>
@@ -338,13 +317,13 @@ export function ConnectedPage() {
           <PartnerNoticePanel
             role={role ?? 'viewer'}
             layout={layout}
-            draft={partnerDraft}
-            onChange={setPartnerDraft}
-            onSend={() => void sendPartner()}
-            history={partnerHistory}
+            draft={partner.draft}
+            onChange={partner.setDraft}
+            onSend={partner.send}
+            history={partner.history}
             known={ready}
-            busy={busy}
-            error={error}
+            busy={partner.busy}
+            error={partner.problem}
           />
         </div>
       ) : null}

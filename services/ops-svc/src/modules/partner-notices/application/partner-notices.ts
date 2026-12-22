@@ -1,7 +1,7 @@
 // 파트너 긴급 공지 보내기·발송 이력 유스케이스(F-03-5 OPS-410, openapi /v1/ops/partner-notices*).
 // 보내기는 operator·commander 1인이 하고 재인증을 받지 않는다. 말머리(phase)·제목·본문·채널을 그대로 저장하고 감사 기록에 남긴다.
-// targetKind EVENT면 eventId가 필수이고 core 판매 설정으로 없는 회차를 422로 닫는다. 발송은 알림 쪽에 맡기므로 202다.
-// 같은 Idempotency-Key·같은 본문은 같은 공지를 돌려주고, 같은 키의 다른 본문은 422 idempotency-key-reused다.
+// targetKind EVENT면 eventId가 필수이고 core 판매 설정으로 없는 회차를 422로 닫는다. 저장만 하고 전달은 고리(deliverDue)가 하므로 202다.
+// 같은 Idempotency-Key·같은 본문은 같은 공지를 지금의 전달 상태로 돌려주고, 같은 키의 다른 본문은 422 idempotency-key-reused다.
 import { ProblemError, uuidv7 } from '@peaket/platform';
 import {
   normalizeChannels,
@@ -18,6 +18,7 @@ import {
   type PartnerNoticeView,
 } from '../domain/partner-notice.js';
 import { PartnerNoticeInsertConflictError, type PartnerNoticeDeps } from '../domain/ports.js';
+import { PartnerNoticeDelivery } from './partner-notice-delivery.js';
 
 export interface PartnerNoticeCreateInput {
   readonly targetKind: PartnerNoticeTarget;
@@ -63,7 +64,16 @@ function decodeCursor(raw: string): { sentAtMs: number; id: string } {
 }
 
 export class PartnerNotices {
-  constructor(private readonly d: PartnerNoticeDeps) {}
+  readonly #delivery: PartnerNoticeDelivery | undefined;
+
+  constructor(private readonly d: PartnerNoticeDeps) {
+    if (d.sender) this.#delivery = new PartnerNoticeDelivery({ store: d.store, sender: d.sender, now: () => d.clock.now(), ...(d.deliveryFailures ? { failures: d.deliveryFailures } : {}), ...(d.log ? { log: d.log } : {}) });
+  }
+
+  /** 저장한 공지를 core-svc로 넘기는 고리 한 바퀴(5초 [가정]마다 시작 조립이 부른다, ADR-0518 결정 1). 던지지 않는다 */
+  async deliverDue(): Promise<void> {
+    await this.#delivery?.round();
+  }
 
   async create(input: PartnerNoticeCreateInput, actor: PartnerNoticeActor, idem: PartnerNoticeIdempotency): Promise<PartnerNoticeView> {
     if (!(PARTNER_NOTICE_TARGETS as readonly string[]).includes(input.targetKind) || !(PARTNER_NOTICE_PHASES as readonly string[]).includes(input.phase)) throw invalidBody();
@@ -78,7 +88,7 @@ export class PartnerNotices {
       throw invalidBody();
     }
 
-    // 같은 키·같은 본문은 회차 확인을 다시 하지 않고 처음 접수한 공지를 그대로 준다
+    // 같은 키·같은 본문은 회차 확인을 다시 하지 않고 처음 접수한 공지를 지금의 전달 상태로 준다
     const existing = await this.d.store.findByIdempotency(actor.accountId, idem.key);
     if (existing) {
       if (existing.requestHash !== idem.requestHash) throw reusedKey();
@@ -114,6 +124,7 @@ export class PartnerNotices {
       sentByRole: actor.role,
       sentAtMs: now,
       recipientCount: null,
+      deliveryStatus: 'PENDING',
       version: 1,
       idempotencyKey: idem.key,
       requestHash: idem.requestHash,

@@ -22,6 +22,8 @@ export interface PartnerShellUrgentNotice {
   body: string;
   /** 'PEAKET 운영자 · 10/14(수) 19:42 KST' */
   meta: string;
+  /** 같은 공지를 이메일로도 보냈다(그 안내 글을 보인다) */
+  isEmailed: boolean;
 }
 
 /** 계정 값(회사·이름·역할)을 읽는 상태. retrying은 실패한 뒤 다시 읽는 중이다(실패 글과 버튼을 그대로 둔다) */
@@ -64,8 +66,10 @@ export interface PartnerShellProps {
   idleReturnName?: string;
   /** 유휴 경고의 [계속 사용]을 눌렀다(실제 세션을 늘리는 쪽). 없으면 대화상자만 닫는다. idle을 바꾸면 대화상자도 따라 바뀐다 */
   onIdleContinue?: () => void;
-  /** 긴급 공지 팝업(POL-022) */
+  /** 지금 띄울 긴급 공지 팝업(POL-022, ADR-0518). 유휴 대화상자가 떠 있는 동안에는 그 뒤로 미룬다 */
   urgentNotice?: PartnerShellUrgentNotice | null;
+  /** 사람이 팝업을 닫았다(버튼·Esc). 받은 쪽이 urgentNotice를 비운다 */
+  onUrgentClose?: () => void;
   renderLink?: RenderLink;
   children: ReactNode;
 }
@@ -104,6 +108,7 @@ export function PartnerShell({
   idleReturnName,
   onIdleContinue,
   urgentNotice = null,
+  onUrgentClose,
   renderLink,
   children,
 }: PartnerShellProps) {
@@ -115,17 +120,19 @@ export function PartnerShell({
     setPrevIdle(idle);
     setIdleState(idle);
   }
-  const [urgentOpen, setUrgentOpen] = useState(urgentNotice !== null);
   const roleLabel = role ? PARTNER_ROLE_LABEL[role] : null;
   // 역할을 읽지 못했으면 관리자 메뉴를 그리고 서버의 403에 맡긴다. 읽는 중에는 비워 둔다(d5 §3.2)
   const showTeam = role ? role === "partner_admin" : accountStatus !== "loading";
   const unread = "items" in inbox ? { count: inbox.items.filter((n) => n.unread).length, capped: false } : inbox.unread;
   // 수를 모르거나 0이면 배지도 수도 없다
   const badge = unread !== null && unread.count > 0 ? unreadLabel(unread) : null;
+  const openInbox = () => {
+    setPopup("inbox");
+    if (!("items" in inbox)) inbox.onOpen();
+  };
   const toggleInbox = () => {
-    const isOpening = popup !== "inbox";
-    setPopup(isOpening ? "inbox" : null);
-    if (isOpening && !("items" in inbox)) inbox.onOpen();
+    if (popup === "inbox") setPopup(null);
+    else openInbox();
   };
   const ids = useId();
 
@@ -302,8 +309,8 @@ export function PartnerShell({
         </Drawer>
       )}
 
-      {urgentNotice && urgentOpen && (
-        <Overlay role="alertdialog" labelId={`${ids}-ug-t`} descId={`${ids}-ug-d`} onClose={() => setUrgentOpen(false)} maxWidth={480}>
+      {urgentNotice && idleState === null && (
+        <Overlay role="alertdialog" labelId={`${ids}-ug-t`} descId={`${ids}-ug-d`} onClose={onUrgentClose} maxWidth={480}>
           <div className="row wrap" style={{ gap: 8 }}>
             <span className="badge badge-danger">
               <i className="ic ic-megaphone" aria-hidden="true" />
@@ -316,12 +323,28 @@ export function PartnerShell({
           </h2>
           <div className="banner banner-danger" id={`${ids}-ug-d`}>
             <i className="ic ic-alert-circle" aria-hidden="true" />
-            <div className="banner-body">{urgentNotice.body}</div>
+            {/* 운영자가 쓴 글이다. 글자로만 그리고 줄바꿈만 살린다. 길어도 아래 버튼이 화면에 남게 이 안에서 굴린다 */}
+            <div className="banner-body" style={{ whiteSpace: "pre-line", overflowWrap: "anywhere", maxHeight: "min(50dvh, 360px)", overflowY: "auto" }}>
+              {urgentNotice.body}
+            </div>
           </div>
-          <p className="t-xs muted">같은 공지를 등록한 이메일로도 보냈습니다. 확인한 뒤에도 알림함에 남습니다.</p>
+          <p className="t-xs muted">{urgentNotice.isEmailed && "같은 공지를 등록한 이메일로도 보냈습니다. "}확인한 뒤에도 알림함에 남습니다.</p>
           <div className="dialog-actions max-md:flex-col-reverse max-md:[&>*]:w-full">
-            {renderLinkOrAnchor(renderLink, { href: hrefs.inbox, className: "btn btn-ghost", children: "알림함에서 보기" })}
-            <button className="btn btn-primary" type="button" data-autofocus onClick={() => setUrgentOpen(false)}>
+            {"items" in inbox ? (
+              renderLinkOrAnchor(renderLink, { href: hrefs.inbox, className: "btn btn-ghost", children: "알림함에서 보기" })
+            ) : (
+              <button
+                className="btn btn-ghost"
+                type="button"
+                onClick={() => {
+                  onUrgentClose?.();
+                  openInbox();
+                }}
+              >
+                알림함에서 보기
+              </button>
+            )}
+            <button className="btn btn-primary" type="button" data-autofocus onClick={onUrgentClose}>
               공지를 확인했습니다
             </button>
           </div>
@@ -616,7 +639,8 @@ function Popover({
   useEffect(() => {
     function onDown(e: PointerEvent) {
       const t = e.target as Element | null;
-      if (!t || ref.current?.contains(t) || t.closest("[data-popup-toggle]")) return;
+      // 위에 뜬 모달(긴급 공지·유휴 경고) 안을 누른 것은 바깥 누르기가 아니다. 여기서 닫으면 초점이 모달 밖으로 나간다
+      if (!t || ref.current?.contains(t) || t.closest('[data-popup-toggle],[aria-modal="true"]')) return;
       onCloseRef.current();
     }
     document.addEventListener("pointerdown", onDown);

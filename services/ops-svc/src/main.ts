@@ -23,6 +23,8 @@ import { HttpSaleReopen } from './adapters/http-sale-reopen.js';
 import { HttpCorePromoterDirectory, UnavailablePromoterDirectory } from './adapters/http-core-promoters.js';
 import { assertOpsPartnerRole } from './adapters/db/database-role.js';
 import { reauthWiring } from './reauth-wiring.js';
+import { PARTNER_NOTICE_ROUND_MS, partnerNoticeDepsFromEnv } from './partner-notice-wiring.js';
+import { PartnerNotices, PromPartnerNoticeSignals } from './modules/partner-notices/index.js';
 import { eventCancellationDepsFromEnv, partnerDatabaseUrlFromEnv, partnerRoleCheckRequired, requireCoreEventStatusUrl } from './event-cancellation-wiring.js';
 import { kafkaConsumersFromEnv, type OpsConsumers, startOpsConsumers } from './consumers/index.js';
 import { AuditSignals, DrizzleAdminDataAccessStore, DrizzleAuditChain, auditEnvName } from './modules/audit/index.js';
@@ -246,6 +248,9 @@ const eventCancellations = {
   coreApplyFailures: eventCancellationSignals.coreApplyFailures,
   noticeFailures: eventCancellationSignals.noticeFailures,
 };
+// 파트너 긴급 공지를 core-svc로 넘기는 부품(ADR-0518 결정 1). 주소가 없으면(local·ci) 공지는 저장만 되고 '보내는 중'으로 남는다
+const partnerNoticeSignals = new PromPartnerNoticeSignals();
+const partnerNoticeDeps = partnerNoticeDepsFromEnv({ env: process.env, ...(internalToken ? { internalToken } : {}) });
 /** AppModule이 만든 명령 사건 처리기(Kafka 소비자가 HTTP와 같은 객체를 쓴다) */
 let commandEvents: HandleCommandEvent | undefined;
 // 관제 스캐너 기기 경계(BAT-450): ops-svc가 권한·감사를 맡고 ticket-svc ScannerDeviceService gRPC가 원장을 쓴다.
@@ -415,6 +420,7 @@ const service = await createService({
     approvals,
     adminAccounts: { identity: adminIdentity, ...(reauth ? { reauth } : {}), promoters: promoterDirectory },
     eventCancellations,
+    partnerNotices: { ...partnerNoticeDeps, deliveryFailures: partnerNoticeSignals.deliveryFailures },
     compliance: {
       ...(coreUrl ? { core: new HttpCoreCompliance(createExternalHttpClient({ provider: 'core-svc', baseUrl: coreUrl, timeoutCapMs: 5_000 }), internalToken) } : {}),
       authorityData: complianceExtraction.counter,
@@ -494,6 +500,7 @@ const researchSweep = research
     })
   : undefined;
 eventCancellationSignals.register(service.metrics.registry);
+partnerNoticeSignals.register(service.metrics.registry);
 botReviewSignals.register(service.metrics.registry);
 commandSignals.register(service.metrics.registry);
 auditSignals.register(service.metrics.registry);
@@ -555,6 +562,16 @@ const coreApplyTimer = cancellationDeps.core
     }, CORE_APPLY_RETRY_MS)
   : undefined;
 coreApplyTimer?.unref();
+// 파트너 긴급 공지 넘기기(5초 [가정], ADR-0518 결정 1). 잡기 뒤 미루기(SKIP LOCKED)라 앞 바퀴가 늦거나 파드 여럿이 함께 돌려도 한 공지는 한쪽만 보낸다
+const partnerNoticeTimer = partnerNoticeDeps.sender
+  ? setInterval(() => {
+      void service.app
+        .get(PartnerNotices)
+        .deliverDue()
+        .catch((err: unknown) => service.logger.warn({ event: 'partner-notice-delivery-tick-failed', err: err instanceof Error ? err.name : 'unknown' }, '긴급 공지 넘기기 한 바퀴가 실패했다'));
+    }, PARTNER_NOTICE_ROUND_MS)
+  : undefined;
+partnerNoticeTimer?.unref();
 // 부정 예매 조치 정비(1분 [가정], F-04-13): 승인 기한 만료·마감 알림·이의 창이 지난 사건 닫기
 const fraudActionSweep = service.app ? startFraudActionSweep({ actions: service.app.get(FraudActions), intervalMs: 60_000 }) : undefined;
 // 예매 제한 집행 사본 다시 보내기(10분 [가정], Q-T59 ⑤): 장애 전환으로 q:rst·s:rst가 사라져도 ACTIVE 제한을 다시 세운다
@@ -680,6 +697,7 @@ try {
 
 process.once('SIGTERM', () => {
   if (coreApplyTimer) clearInterval(coreApplyTimer);
+  if (partnerNoticeTimer) clearInterval(partnerNoticeTimer);
   fraudActionSweep?.stop();
   restrictionResend?.stop();
   restrictionDispatchJob?.stop();

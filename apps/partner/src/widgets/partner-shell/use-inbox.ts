@@ -1,5 +1,6 @@
 'use client';
 // 실제 화면의 알림함(SCR-062, ADR-0509). 목록은 열 때마다 새로 읽고, 누른 알림은 부른 사람의 읽음으로 적는다.
+// 읽지 않은 수의 답에 함께 오는 띄울 긴급 공지(ADR-0518)도 넘긴다. 언제 띄우고 닫는지는 use-urgent-notice가 정한다.
 import { useEffect, useRef, useState } from 'react';
 import type { PartnerNotification, PartnerNotificationPage } from '@peaket/api-client/model';
 import type { PartnerShellInbox, PartnerShellInboxList } from '@peaket/ds/PartnerShell';
@@ -18,7 +19,15 @@ const markedRead = (list: InboxList, picked: (n: PartnerNotification) => boolean
 const shellListOf = (list: InboxList): PartnerShellInboxList =>
   list.status === 'ready' ? { status: 'ready', items: list.items.map(shellNoticeOf), more: list.nextCursor === null ? 'none' : list.more } : list;
 
-export function useInbox(enabled: boolean): PartnerShellInbox {
+interface Inbox {
+  inbox: PartnerShellInbox;
+  /** 서버가 지금 띄우라고 한 긴급 공지 */
+  urgent: PartnerNotification | null;
+  /** 알림 하나를 읽음으로 보낸다. 실패하면 읽지 않은 채로 둔다 */
+  markRead: (id: string) => void;
+}
+
+export function useInbox(enabled: boolean): Inbox {
   const { unread, setUnread, refresh } = useUnreadCount(enabled);
   const [list, setList] = useState<InboxList>({ status: 'loading' });
   const [readAll, setReadAll] = useState<PartnerShellInbox['readAll']>('idle');
@@ -56,16 +65,19 @@ export function useInbox(enabled: boolean): PartnerShellInbox {
     );
   };
 
-  const onSelect = (id: string) => {
-    const isUnread = list.status === 'ready' && list.items.some((n) => n.notificationId === id && n.readAt === null);
-    if (!isUnread) return;
+  const markRead = (id: string) => {
     sendRead(id).then(
       () => {
         setList((now) => markedRead(now, (n) => n.notificationId === id));
         refresh();
       },
-      () => undefined, // 이동은 막지 않는다. 알림은 읽지 않은 채로 남아 다음에 다시 누를 수 있다
+      () => undefined, // 이동과 팝업 닫기는 막지 않는다. 알림은 읽지 않은 채로 남아 다음에 다시 누를 수 있다
     );
+  };
+
+  const onSelect = (id: string) => {
+    const isUnread = list.status === 'ready' && list.items.some((n) => n.notificationId === id && n.readAt === null);
+    if (isUnread) markRead(id);
   };
 
   const onReadAll = () => {
@@ -84,17 +96,22 @@ export function useInbox(enabled: boolean): PartnerShellInbox {
   };
 
   return {
-    unread,
-    list: shellListOf(list),
-    readAll,
-    onOpen: () => {
-      if (readAll === 'failed') setReadAll('idle');
-      readFirstPage();
+    inbox: {
+      unread,
+      list: shellListOf(list),
+      readAll,
+      onOpen: () => {
+        if (readAll === 'failed') setReadAll('idle');
+        readFirstPage();
+      },
+      onSelect,
+      onReadAll,
+      onMore,
+      onRetry: readFirstPage,
     },
-    onSelect,
-    onReadAll,
-    onMore,
-    onRetry: readFirstPage,
+    // 칸이 없는 답은 이 칸을 모르는 옛 서버다
+    urgent: unread?.urgent ?? null,
+    markRead,
   };
 }
 

@@ -1,7 +1,7 @@
-// 운영 파트너 긴급 공지 저장소(F-03-5 OPS-410, ops 0045). 목록은 (sent_at, id) 키셋으로 최신순이다.
+// 운영 파트너 긴급 공지 저장소(F-03-5 OPS-410, ops 0045·0073). 목록은 (sent_at, id) 키셋으로 최신순이다.
 import type { Database } from '@peaket/platform';
-import { and, desc, eq, lt, or, type SQL } from 'drizzle-orm';
-import type { PartnerNoticeChannel, PartnerNoticePhase, PartnerNoticeRecord, PartnerNoticeTarget } from '../../domain/partner-notice.js';
+import { and, asc, desc, eq, inArray, isNull, lt, lte, ne, or, sql, type SQL } from 'drizzle-orm';
+import type { PartnerNoticeChannel, PartnerNoticeDeliveryStatus, PartnerNoticePhase, PartnerNoticeRecord, PartnerNoticeTarget } from '../../domain/partner-notice.js';
 import { PartnerNoticeInsertConflictError, type PartnerNoticeListQuery, type PartnerNoticeStore } from '../../domain/ports.js';
 import { partnerNotice } from './schema.js';
 
@@ -25,6 +25,7 @@ const recordOf = (r: Row): PartnerNoticeRecord => ({
   sentByRole: r.sentByRole,
   sentAtMs: r.sentAt.getTime(),
   recipientCount: r.recipientCount,
+  deliveryStatus: r.deliveryStatus as PartnerNoticeDeliveryStatus,
   version: r.version,
   idempotencyKey: r.idempotencyKey,
   requestHash: r.requestHash,
@@ -48,6 +49,7 @@ export class DrizzlePartnerNoticeStore implements PartnerNoticeStore {
         sentByRole: record.sentByRole,
         sentAt: new Date(record.sentAtMs),
         recipientCount: record.recipientCount,
+        deliveryStatus: record.deliveryStatus,
         version: record.version,
         idempotencyKey: record.idempotencyKey,
         requestHash: record.requestHash,
@@ -89,5 +91,43 @@ export class DrizzlePartnerNoticeStore implements PartnerNoticeStore {
       .orderBy(desc(partnerNotice.sentAt), desc(partnerNotice.id))
       .limit(query.limit);
     return rows.map(recordOf);
+  }
+
+  async claimUndelivered(nowMs: number, limit: number, retryAfterMs: number): Promise<readonly PartnerNoticeRecord[]> {
+    const now = new Date(nowMs);
+    // 잡기와 미루기를 한 문장으로 한다. 다른 파드가 잡는 중인 행은 건너뛴다. 새 공지(다음 볼 시각이 빔)가 늘 먼저다
+    const { db } = this.database;
+    const picked = db.$with('picked').as(
+      db
+        .select({ id: partnerNotice.id })
+        .from(partnerNotice)
+        .where(and(eq(partnerNotice.deliveryStatus, 'PENDING'), or(isNull(partnerNotice.deliveryNextAt), lte(partnerNotice.deliveryNextAt, now))))
+        .orderBy(sql`${partnerNotice.deliveryNextAt} asc nulls first`, asc(partnerNotice.sentAt))
+        .limit(limit)
+        .for('update', { skipLocked: true }),
+    );
+    const rows = await db
+      .with(picked)
+      .update(partnerNotice)
+      .set({ deliveryNextAt: new Date(nowMs + retryAfterMs) })
+      .where(inArray(partnerNotice.id, db.select({ id: picked.id }).from(picked)))
+      .returning();
+    return rows.map(recordOf);
+  }
+
+  async markDelivered(noticeId: string, recipientCount: number): Promise<void> {
+    await this.database.db.update(partnerNotice).set({ deliveryStatus: 'DELIVERED', recipientCount }).where(and(eq(partnerNotice.id, noticeId), ne(partnerNotice.deliveryStatus, 'DELIVERED')));
+  }
+
+  async markNotDelivered(noticeId: string): Promise<void> {
+    await this.database.db.update(partnerNotice).set({ deliveryStatus: 'NOT_DELIVERED' }).where(this.#pending(noticeId));
+  }
+
+  async deferDelivery(noticeId: string, untilMs: number): Promise<void> {
+    await this.database.db.update(partnerNotice).set({ deliveryNextAt: new Date(untilMs) }).where(this.#pending(noticeId));
+  }
+
+  #pending(noticeId: string): SQL | undefined {
+    return and(eq(partnerNotice.id, noticeId), eq(partnerNotice.deliveryStatus, 'PENDING'));
   }
 }

@@ -64,6 +64,16 @@
 - 1.2.1: 운영자가 쓴 반려 사유는 앞 구현과 같이 글자로만 그린다.
 - 16.5.2: 알림을 보내지 못해도 판정은 그대로 끝나고 ops-svc의 고리가 다시 보낸다(`application/decision-notices.ts`).
 
+**구현 상태(2026-12-23, FEAT-partner-urgent-notice-2026-12-22, [ADR-0518](../../adr/0518-partner-urgent-notice-delivery.md))**: 관제의 긴급 공지를 알림함·팝업·이메일로 전달한다. 항목별 시험은 [계획](../../review/plans/FEAT-partner-urgent-notice-2026-12-22.md) §2의 UN-01~UN-18이다.
+
+- 8.2.2: 팝업으로 띄울 공지는 읽지 않은 수와 같은 자리(`drizzle-partner-inbox-store.ts`)에서 세션의 판매자와 행 보안을 거쳐 읽는다. 회차 공지의 판매자는 core-svc가 제 표에서 정한다(`application/partner-urgent-notices.ts`).
+- 13.2.1: 내부 입구 `inbound/internal-notify-urgent-notice.controller.ts`는 서비스 사이 토큰이 맞아야 받고, 게이트웨이 경로에 없다.
+- 2.2.1: 같은 입구가 정한 칸과 꼴만 받는다. 회차가 실린 공지가 전체 대상으로 오면 거절해, 회차 공지가 모두에게 나가지 않게 한다. 받은 값을 오류 글에 싣지 않는다.
+- 1.2.1: 운영자가 쓴 제목·본문은 팝업·알림함·관제 화면에서 글자로만 그리고, 메일은 글자만 있는 메일이다.
+- 1.3.11: 메일 제목의 줄바꿈과 제어 문자는 빈칸으로 바꾼다(`domain/partner-urgent-notice.ts`).
+- 2.3.3·2.3.4: 모든 판매자의 알림함과 메일 원장을 한 문장으로 넣고, 유일 제약으로 판매자마다 한 줄·한 통만 남긴다(`drizzle-partner-urgent-notice-store.ts`).
+- 14.2.6: 보낸 사람과 역할은 넘기지도 싣지도 않는다.
+
 ## 요약
 
 | 통제 구분 | 항목 수 |

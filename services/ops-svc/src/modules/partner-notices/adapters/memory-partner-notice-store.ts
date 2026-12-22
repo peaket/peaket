@@ -6,6 +6,8 @@ const copy = (r: PartnerNoticeRecord): PartnerNoticeRecord => ({ ...r, channels:
 
 export class MemoryPartnerNoticeStore implements PartnerNoticeStore {
   readonly notices = new Map<string, PartnerNoticeRecord>();
+  /** 공지 ID → 다음 볼 시각. 없으면 아직 잡지 않은 공지다 */
+  readonly #nextAtMs = new Map<string, number>();
 
   async insert(record: PartnerNoticeRecord): Promise<void> {
     this.notices.set(record.noticeId, copy(record));
@@ -25,5 +27,29 @@ export class MemoryPartnerNoticeStore implements PartnerNoticeStore {
       rows = rows.filter((r) => r.sentAtMs < sentAtMs || (r.sentAtMs === sentAtMs && r.noticeId < id));
     }
     return rows.slice(0, query.limit).map(copy);
+  }
+
+  async claimUndelivered(nowMs: number, limit: number, retryAfterMs: number): Promise<readonly PartnerNoticeRecord[]> {
+    const nextAt = (r: PartnerNoticeRecord): number => this.#nextAtMs.get(r.noticeId) ?? 0;
+    const due = [...this.notices.values()]
+      .filter((r) => r.deliveryStatus === 'PENDING' && nextAt(r) <= nowMs)
+      .sort((a, b) => nextAt(a) - nextAt(b) || a.sentAtMs - b.sentAtMs)
+      .slice(0, limit);
+    for (const r of due) this.#nextAtMs.set(r.noticeId, nowMs + retryAfterMs);
+    return due.map(copy);
+  }
+
+  async markDelivered(noticeId: string, recipientCount: number): Promise<void> {
+    const r = this.notices.get(noticeId);
+    if (r && r.deliveryStatus !== 'DELIVERED') this.notices.set(noticeId, { ...r, deliveryStatus: 'DELIVERED', recipientCount });
+  }
+
+  async markNotDelivered(noticeId: string): Promise<void> {
+    const r = this.notices.get(noticeId);
+    if (r?.deliveryStatus === 'PENDING') this.notices.set(noticeId, { ...r, deliveryStatus: 'NOT_DELIVERED' });
+  }
+
+  async deferDelivery(noticeId: string, untilMs: number): Promise<void> {
+    if (this.notices.get(noticeId)?.deliveryStatus === 'PENDING') this.#nextAtMs.set(noticeId, untilMs);
   }
 }

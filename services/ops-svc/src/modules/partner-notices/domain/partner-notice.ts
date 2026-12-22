@@ -5,12 +5,16 @@
 export const PARTNER_NOTICE_TARGETS = ['ALL', 'EVENT'] as const;
 export const PARTNER_NOTICE_PHASES = ['OCCURRED', 'ONGOING', 'RESOLVED'] as const;
 export const PARTNER_NOTICE_CHANNELS = ['CONSOLE_POPUP', 'EMAIL'] as const;
+/** PENDING은 아직 core-svc가 받았다고 답하지 않은 것, NOT_DELIVERED는 넘기지 못하고 끝난 것이다(ADR-0518 결정 1·8) */
+export const PARTNER_NOTICE_DELIVERY_STATUSES = ['PENDING', 'DELIVERED', 'NOT_DELIVERED'] as const;
 export const PARTNER_NOTICE_TITLE_MAX = 40;
 export const PARTNER_NOTICE_BODY_MAX = 500;
 
 export type PartnerNoticeTarget = (typeof PARTNER_NOTICE_TARGETS)[number];
 export type PartnerNoticePhase = (typeof PARTNER_NOTICE_PHASES)[number];
 export type PartnerNoticeChannel = (typeof PARTNER_NOTICE_CHANNELS)[number];
+
+export type PartnerNoticeDeliveryStatus = (typeof PARTNER_NOTICE_DELIVERY_STATUSES)[number];
 
 export interface PartnerNoticeRecord {
   readonly noticeId: string;
@@ -24,8 +28,9 @@ export interface PartnerNoticeRecord {
   readonly sentBy: string;
   readonly sentByRole: string;
   readonly sentAtMs: number;
-  /** 보낸 파트너사 수. 접수 직후에는 null(알림 쪽이 채운다) */
+  /** 받은 파트너사 수. core-svc가 받았다고 답하기 전에는 null */
   readonly recipientCount: number | null;
+  readonly deliveryStatus: PartnerNoticeDeliveryStatus;
   /** 행 판. 지금은 1이고 고치기 경로가 없다 */
   readonly version: number;
   readonly idempotencyKey: string;
@@ -50,6 +55,7 @@ export interface PartnerNoticeView {
   readonly sentBy: { readonly adminAccountId: string; readonly displayName: null; readonly role: string };
   readonly sentAt: string;
   readonly recipientCount: number | null;
+  readonly deliveryStatus: PartnerNoticeDeliveryStatus;
 }
 
 export const partnerNoticeView = (r: PartnerNoticeRecord): PartnerNoticeView => ({
@@ -63,6 +69,7 @@ export const partnerNoticeView = (r: PartnerNoticeRecord): PartnerNoticeView => 
   sentBy: { adminAccountId: r.sentBy, displayName: null, role: r.sentByRole },
   sentAt: new Date(r.sentAtMs).toISOString(),
   recipientCount: r.recipientCount,
+  deliveryStatus: r.deliveryStatus,
 });
 
 const CONTROL = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;

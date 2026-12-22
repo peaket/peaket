@@ -48,6 +48,7 @@ import {
   PartnerNoticesModule,
   type PartnerNoticeAudit,
   type PartnerNoticeEventLookup,
+  type PartnerNoticeSender,
   type PartnerNoticeStore,
 } from './modules/partner-notices/index.js';
 import {
@@ -217,6 +218,10 @@ interface CommonWiring {
     readonly store?: PartnerNoticeStore;
     readonly audit?: PartnerNoticeAudit;
     readonly events?: PartnerNoticeEventLookup;
+    /** 공지를 core-svc로 넘기는 부품(partner-notice-wiring.ts, ADR-0518). 없으면 넘기지 않는다 */
+    readonly sender?: PartnerNoticeSender;
+    /** ops_partner_notice_delivery_failures_total */
+    readonly deliveryFailures?: { inc(): void };
   };
   /**
    * 홈 구성(F-03-5 OPS-410): 시험 저장소·감사·core 게시자. 없으면 메모리/DB 저장·감사 체인·게시 건너뜀(로그)을 쓴다.
@@ -333,6 +338,12 @@ function postReviewWiring(o: CommonWiring, alerts: OpsAlertStore): NonNullable<C
   const commanders = o.commandExtras?.postReviews?.commanders ?? (o.adminAccounts ? new IdentityActiveCommanders(o.adminAccounts.identity) : undefined);
   return { ...(commanders ? { commanders } : {}), alerts: o.commandExtras?.postReviews?.alerts ?? alerts };
 }
+
+/** 긴급 공지를 core-svc로 넘기는 부품과 실패 계수기(ADR-0518). 넘긴 것만 싣는다 */
+const partnerNoticeDelivery = ({ partnerNotices: p }: CommonWiring) => ({
+  ...(p?.sender ? { sender: p.sender } : {}),
+  ...(p?.deliveryFailures ? { deliveryFailures: p.deliveryFailures } : {}),
+});
 
 /** 회차 취소 모듈의 의존(넘긴 것만 싣고, 판매 중지 확인·판정 대기 건은 기본을 채운다). 파트너 저장소는 DB 조립에서만 넣는다 */
 function eventCancellationDeps(
@@ -688,6 +699,7 @@ export class AppModule {
           PartnerNoticesModule.register({
             storage: 'database',
             database: o.database,
+            ...partnerNoticeDelivery(o),
             audit: o.partnerNotices?.audit ?? new AuditPartnerNotices(chain),
             ...((o.partnerNotices?.events ?? o.eventCancellations?.owners) ? { events: (o.partnerNotices?.events ?? o.eventCancellations?.owners)! } : {}),
           }),
@@ -788,6 +800,7 @@ export class AppModule {
         PartnerNoticesModule.register({
           storage: 'memory',
           ...(o.partnerNotices?.store ? { store: o.partnerNotices.store } : {}),
+          ...partnerNoticeDelivery(o),
           audit: o.partnerNotices?.audit ?? new AuditPartnerNotices(chain),
           ...((o.partnerNotices?.events ?? o.eventCancellations?.owners) ? { events: (o.partnerNotices?.events ?? o.eventCancellations?.owners)! } : {}),
         }),

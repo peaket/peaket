@@ -1,6 +1,6 @@
 // 파트너 콘솔 알림함(SCR-062, ADR-0509)의 순수 규칙과 포트.
 // 정본: docs/features/notify.md §4.17, docs/data.md partner_inbox·partner_inbox_read, docs/api/openapi.yaml listPartnerNotifications.
-// 글을 저장하지 않고 종류와 값만 둔다. 이메일·전화·계좌·금액·웹훅 주소·비밀은 값에 싣지 않는다.
+// 글을 저장하지 않고 종류와 값만 둔다(운영자가 쓴 긴급 공지만 제목·본문을 값으로 싣는다, ADR-0518 결정 4). 이메일·전화·계좌·금액·웹훅 주소·비밀은 값에 싣지 않는다.
 import { decodeNotificationInboxCursor, encodeNotificationInboxCursor, type NotificationInboxCursor } from './notification-inbox.js';
 
 export const PARTNER_INBOX_KINDS = [
@@ -13,6 +13,7 @@ export const PARTNER_INBOX_KINDS = [
   'SETTLEMENT_NOTIFIED',
   'PAYOUT_COMPLETED',
   'EVENT_CANCELLATION_DECIDED',
+  'URGENT_NOTICE',
 ] as const;
 export type PartnerInboxKind = (typeof PARTNER_INBOX_KINDS)[number];
 export type PartnerInboxVars = Readonly<Record<string, string | boolean>>;
@@ -44,11 +45,19 @@ export interface PartnerInboxReaderId {
   readonly accountId: string;
 }
 
+export interface PartnerInboxUnread {
+  readonly count: number;
+  readonly urgent: PartnerInboxRow | null;
+}
+
 export interface PartnerInboxStore {
   /** 새것부터(만든 시각, ID 내림차순) */
   list(who: PartnerInboxReaderId, q: { readonly cursor: NotificationInboxCursor | null; readonly limit: number }): Promise<PartnerInboxRow[]>;
-  /** 이 사람이 읽지 않은 수. max에서 세기를 멈춘다 */
-  countUnread(who: PartnerInboxReaderId, max: number): Promise<number>;
+  /**
+   * 이 사람이 읽지 않은 수(max에서 세기를 멈춘다)와 지금 띄울 긴급 공지.
+   * urgent는 popupSince 뒤에 보낸 팝업 공지 가운데 가장 최근 것이고, 이 사람이 그것을 읽었으면 앞선 것이 있어도 null이다(ADR-0518 결정 5)
+   */
+  readUnread(who: PartnerInboxReaderId, q: { readonly max: number; readonly popupSince: Date }): Promise<PartnerInboxUnread>;
   /** 이 판매자의 알림이면 읽음을 적고 true. 이미 읽었으면 처음 시각을 둔다 */
   markRead(who: PartnerInboxReaderId, notificationId: string, now: Date): Promise<boolean>;
   /** now까지 생긴 알림을 모두 읽음으로 적는다. 이미 읽은 것의 시각은 그대로다 */
@@ -82,6 +91,8 @@ export interface PartnerInboxSignals {
 export const PARTNER_INBOX_LIMIT_DEFAULT = 20;
 /** 읽지 않은 수를 세는 상한. 화면은 이 값부터 99+로 보인다 */
 export const PARTNER_INBOX_UNREAD_CAP = 100;
+/** 보낸 지 이만큼 [가정] 지난 긴급 공지는 팝업으로 띄우지 않는다(ADR-0518 결정 5) */
+export const PARTNER_INBOX_POPUP_MS = 24 * 60 * 60 * 1000;
 /** 보관 기간 [가정](ADR-0509 결정 8) */
 export const PARTNER_INBOX_RETENTION_DAYS = 90;
 /** 반려 사유를 싣는 글자 수 */

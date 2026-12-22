@@ -2310,15 +2310,15 @@ erDiagram
         timestamptz completed_at "DONE·DEAD가 된 시각. 30일 [가정] 뒤 지운다"
     }
     partner_notification {
-        text dedup_key PK "중복 열쇠 payout-postponed:{묶음 ID}:{판매자 ID}, 1~200자(추천 적용 2026-12-14, F-06-3-notice, ADR-0468)"
-        text kind "PAYOUT_POSTPONED"
+        text dedup_key PK "중복 열쇠, 1~200자. 이루는 값은 notify §4.16·§4.17(추천 적용 2026-12-14, F-06-3-notice, ADR-0468)"
+        text kind "PAYOUT_POSTPONED|URGENT_NOTICE(CHECK, core 0091, ADR-0518)"
         uuid promoter_id FK "promoter.id. 받는 주소는 보낼 때 promoter.email에서 읽는다"
-        jsonb vars "문구 변수. payoutDate 하나(YYYY-MM-DD)"
+        jsonb vars "문구 변수. PAYOUT_POSTPONED는 payoutDate(YYYY-MM-DD), URGENT_NOTICE는 phase·title·body·sentAt"
         text status "PENDING|RETRYING|SENT|DEAD|EXPIRED"
         int attempts "대행을 부르거나 이메일이 없어 실패한 횟수, 0 이상"
         timestamptz next_attempt_at
         timestamptz lease_until "지나야 다른 워커가 집는다"
-        timestamptz expires_at "쓸모 기한. 미룬 지급일의 KST 자정 끝"
+        timestamptz expires_at "쓸모 기한. 지급 연기는 미룬 지급일의 KST 자정 끝, 긴급 공지는 notify §4.17"
         text last_error "분류한 이름만, 64자 이하. 주소·오류 원문 없음"
         text provider_message_id
         timestamptz created_at
@@ -2329,9 +2329,9 @@ erDiagram
         uuid promoter_id FK "promoter.id. 인덱스 (promoter_id, created_at, id)"
         text logical_key "UNIQUE(promoter_id, logical_key), 1~200자. 같은 일은 한 줄이다. 이루는 값은 notify §4.17"
         text kind "종류(CHECK, notify §4.17). 종류를 더할 때 CHECK도 바꾼다"
-        jsonb vars "글에 넣을 값만. 이메일·전화·계좌·금액·웹훅 주소 없음"
+        jsonb vars "글에 넣을 값만(긴급 공지는 제목·본문도). 이메일·전화·계좌·금액·웹훅 주소 없음"
         uuid target_id "화면이 가는 곳을 정하는 공연·웹훅 주소 ID, 없으면 null"
-        timestamptz created_at "일이 바뀐 시각(회차 취소 판정은 core-svc가 받은 시각). 지우기 인덱스 (created_at)"
+        timestamptz created_at "일이 바뀐 시각(회차 취소 판정은 core-svc가 받은 시각, 긴급 공지는 관제가 보낸 시각). 지우기 인덱스 (created_at)"
     }
     partner_inbox_read {
         uuid notification_id PK "기본 키 (notification_id, account_id). 외래 키 (notification_id, promoter_id) → partner_inbox, 알림을 지우면 함께 지운다"
@@ -2587,11 +2587,13 @@ erDiagram
         text sent_by "보낸 관리 계정 ID. (sent_by, idempotency_key) 유일"
         text sent_by_role "operator|commander(1인 발송, 재인증 없음)"
         timestamptz sent_at "보낸 시각. 목록은 이 칸 최신순이다"
-        int recipient_count "보낸 파트너사 수. 접수 직후에는 null(알림 쪽이 채운다)"
+        int recipient_count "받은 파트너사 수. core-svc가 받았다고 답하기 전과 전달되지 않은 공지는 null"
         int version "행 판. 지금은 1이고 고치기 경로가 없다"
         uuid idempotency_key "발송 요청 Idempotency-Key(UUID v4). 같은 키·같은 본문은 다시 나가지 않는다"
         text request_hash "메서드·경로·본문 SHA-256(hex). 같은 키의 다른 본문은 422 idempotency-key-reused"
         timestamptz created_at
+        text delivery_status "PENDING|DELIVERED|NOT_DELIVERED. core-svc로 넘긴 상태(CHECK, 기본 PENDING, ops 0073, 추천 적용 2026-12-23, ADR-0518). 0073 앞의 공지는 NOT_DELIVERED"
+        timestamptz delivery_next_at "고리가 잡은 뒤 다음에 볼 시각(파드 여럿이 겹쳐 보내지 않게). 다시 보내는 간격은 notify §4.17"
     }
     home_layout {
         uuid id PK "한 행뿐(고정 UUID, F-03-5 OPS-410, ops 0046). 칸은 openapi HomeLayout과 같다"
@@ -3490,7 +3492,7 @@ erDiagram
 - 후기 사진 표 `review_image`의 권한(추천 적용 2026-11-26, F-07-10): 팬 경로 `core_app`에는 읽기, 넣기, 칸 고치기 `review_id`·`alt_text`·`sort`·`attached_at`·`status`·`deleted_at`을 준다. `id`·`account_id`·`thumb_key`·`view_key`·`width`·`height`·`created_at`은 고치지 못한다. 행 지우기·자르기는 주지 않는다(지우기는 `status` DELETED로 표시하고 정비가 행을 지운다). 정비 역할 `core_maintenance`에는 읽기, `status`·`deleted_at` 고치기(이전 판 행 고치기에서 사진도 DELETED로 표시), 행 지우기(`review-image-cleanup`)를 준다. 두 역할 밖에는 이 표의 권한을 주지 않는다.
 - 후기 사진 올리기 시도 표 `review_image_upload_attempt`의 권한(추천 적용 2026-11-26, F-07-10 구현 리뷰 IR-04): 쓰는 쪽 `core_app`에는 읽기와 넣기를 주고, 정비 역할 `core_maintenance`에는 읽기와 행 지우기(보관 기간이 지난 시도 정리)를 준다. `id`·`account_id`·`created_at`만 두고 파일 이름·사유·후기 내용은 두지 않는다. 계정별 한 시간 창의 시도를 세어 성공·거절·실패를 모두 계정당 30장 한도에 넣는다.
 - 신고 기록·통보 표의 DB 권한(추천 적용 2026-11-26, F-07-11): 신고 기록 `content_report`의 정리 작업 `review-report-retention`은 `core_maintenance`가 `SELECT ("purge_at", "status")`와 `DELETE`를 쓴다(처리 뒤 1년이 지난 RESOLVED 행만 지운다). `core_app`에는 행 지우기를 주지 않는다. ops 논리 DB의 `takedown_notice`와 `takedown_notice_action`은 `ops_app`에 읽기·넣기·고치기를 주고 행 지우기는 주지 않는다. `takedown_notice_action`의 `actor_ref`는 관리 계정 가명 참조이고, `reason`·`request_hash`에는 개인정보를 싣지 않는다.
-- 대기실 공지 템플릿·파트너 긴급 공지 표의 DB 권한(F-03-5 OPS-410, 계약 openapi `/v1/ops/notice-templates*`·`/v1/ops/partner-notices*`): `notice_template`는 `ops_app`에 읽기·넣기·고치기를 주고, `notice_template_approval`은 읽기·넣기만 준다(승인 기록은 고치지 않는다). `partner_notice`는 읽기·넣기·고치기를 준다. 셋 다 행 지우기는 주지 않는다(승인 근거·발송 이력). `notice_template_approval`은 상태 저장과 같은 트랜잭션에 넣는다. `partner_notice.recipient_count`는 알림 쪽 작업이 나중에 채울 수 있게 고치기를 준다. 템플릿 문구와 파트너 공지 본문에는 팬 개인정보·개별 주문·봇 탐지 세부를 싣지 않는다(POL-022, 작성 안내로 지킨다).
+- 대기실 공지 템플릿·파트너 긴급 공지 표의 DB 권한(F-03-5 OPS-410, 계약 openapi `/v1/ops/notice-templates*`·`/v1/ops/partner-notices*`): `notice_template`는 `ops_app`에 읽기·넣기·고치기를 주고, `notice_template_approval`은 읽기·넣기만 준다(승인 기록은 고치지 않는다). `partner_notice`는 읽기·넣기·고치기를 준다. 셋 다 행 지우기는 주지 않는다(승인 근거·발송 이력). `notice_template_approval`은 상태 저장과 같은 트랜잭션에 넣는다. `partner_notice`의 고치기는 ops-svc의 고리가 전달 상태와 받은 파트너사 수를 적는 데 쓴다(ADR-0518). 템플릿 문구와 파트너 공지 본문에는 팬 개인정보·개별 주문·봇 탐지 세부를 싣지 않는다(POL-022, 작성 안내로 지킨다).
 - 홈 구성 표 `home_layout`의 DB 권한(F-03-5 OPS-410, ops 0046, 계약 openapi `PUT /v1/ops/home-layout`): `ops_app`에 읽기·넣기·고치기를 주고 행 지우기는 주지 않는다(구성의 이전 판은 감사 로그에 남고, 되돌리려면 그 값을 다시 저장한다). 한 행(고정 UUID)만 두고, 배너·테마는 공개 콘텐츠라 JSON으로 값 전체를 둔다. 저장한 뒤 core-svc 홈 캐시 태그를 best-effort로 무효화하며(`POST /internal/v1/home-cache/revalidate`), 그 실패는 저장을 막지 않는다. core-svc 홈 피드 표(`home_banner`·`home_theme`)로 옮기는 게시 경로는 proto `CatalogAdminService.PublishHomeLayout`를 core-svc가 받을 때 잇는다.
 
 후기 파기(소유자 결정 2026-11-16 OPEN[42]·[44], ADR-0278, 칸과 마이그레이션 나눔은 추천 적용 2026-11-16, W8-audit2a): 작성자가 후기를 지우거나 회원이 탈퇴하면 그 행을 파기한다(§6 '관람 후기', ADR-0086 ⑧, docs/features/identity.md §8 '후기 파기').
@@ -4000,6 +4002,9 @@ erDiagram
 | 입금 secret 해시 지우기(payment, 추천 적용 2026-11-09, BUILD_ORDER HOT-153) | 정비 시간에 `update payment set deposit_secret_hash = null where id in (select id from payment where deposit_secret_hash is not null and approved_at <= $1 order by approved_at limit $2 for update skip locked)` | 부분 인덱스 `payment_deposit_hash_idx` | 플랫폼 `deleteInBatches` 규칙으로 나눠 비운다 | 정비 일 지표 |
 | 파트너 콘솔 알림함(core, 추천 적용 2026-12-22, ADR-0509) | 목록 `WHERE promoter_id = $1 AND (created_at, id) < ($2, $3) ORDER BY created_at DESC, id DESC LIMIT 21`에 읽음을 `LEFT JOIN`. 읽지 않은 수 `promoter_id = $1`인 알림 가운데 `NOT EXISTS`(부른 사람의 읽음)를 100줄까지 센다. 지우기 `WHERE created_at < $1`을 1만 건 [가정]씩 | 새로 `partner_inbox (promoter_id, created_at, id)`, `partner_inbox (created_at)`(0088), 읽음 기본 키 `(notification_id, account_id)` | 목록 `Limit → Nested Loop Left Join → Index Scan Backward`(정렬 없음), 수 `Limit → Nested Loop Anti Join → Index Only Scan`. 2026-12-22 판매자 200명·알림 32만 줄로 확인했다 | 한 판매자가 거의 다 읽었으면 수를 셀 때 90일 치를 모두 본다. 1,600줄에 약 7ms였다 |
 | 회차 취소 판정 알림 잡기(ops, 추천 적용 2026-12-22, ADR-0517) | 1분 [가정]마다 보내지 않은 끝난 요청을 `ORDER BY decision_notice_next_at NULLS FIRST, requested_at, request_id LIMIT 20 FOR UPDATE SKIP LOCKED`로 골라 같은 문장에서 다음 볼 시각을 미룬다 | 새로 부분 인덱스 `event_cancellation_request_decision_notice_idx (decision_notice_next_at NULLS FIRST, requested_at)`(0072). 보내지 않은 끝난 요청만 담는다 | `Limit → LockRows → Incremental Sort → Index Scan` [추정, 재지 않음]. 요청은 하루 몇 건이고 보낸 것은 인덱스에서 빠진다 | 지표 `ops_event_cancellation_notice_failures_total` |
+| 긴급 공지 잡기(ops, 추천 적용 2026-12-23, ADR-0518) | 5초 [가정]마다 `delivery_status = 'PENDING'`이고 다음 볼 시각이 지났거나 빈 공지를 `ORDER BY delivery_next_at NULLS FIRST, sent_at LIMIT 20 FOR UPDATE SKIP LOCKED`로 골라 같은 문장에서 다음 볼 시각을 미룬다 | 새로 부분 인덱스 `partner_notice_delivery_due_idx (delivery_next_at NULLS FIRST, sent_at) WHERE delivery_status = 'PENDING'`(0074) | 부분 인덱스를 차례대로 읽는다 [추정, 재지 않음]. 넘긴 공지는 인덱스에서 빠져 평소에는 비어 있다 | 지표 `ops_partner_notice_delivery_failures_total` |
+| 긴급 공지 넣기(core, 추천 적용 2026-12-23, ADR-0518) | 판매자 고르기와 `partner_inbox`·`partner_notification` 넣기를 `WITH` 한 문장으로. 겹친 요청이 서로를 기다리며 멈추지 않게 판매자 ID 차례로 넣고 `ON CONFLICT DO NOTHING` | 두 표의 유일 제약 | 로컬 PostgreSQL 18, 본문 500자, 이메일 포함: 판매자 1,000곳 약 0.1초, 5,000곳 약 0.7초, 20,000곳 약 2.7초(2026-12-23). 호출 한도는 notify §4.17 | 판매자가 2만 곳을 크게 넘으면 호출 한도를 다시 정한다 |
+| 띄울 긴급 공지 찾기(core, 추천 적용 2026-12-23, ADR-0518) | 읽지 않은 수를 셀 때마다 `promoter_id = $1 AND created_at > $2 AND kind = 'URGENT_NOTICE'`인 팝업 공지를 최신순 한 줄 읽고, 읽음은 `LEFT JOIN`으로 본다 | 있던 `partner_inbox (promoter_id, created_at, id)`. 새 인덱스는 두지 않는다 | `Limit → Nested Loop Left Join → Index Scan Backward`. 알림 14만 줄, 하루에 143줄이 온 판매자에서 0.2ms 아래(2026-12-23) | 한 판매자의 최근 하루치만 훑는다 |
 | 마이 티켓(ticket) | `WHERE account_id = $1 AND id < $2 ORDER BY id DESC LIMIT 50` | 새로 `ticket (account_id, id)` | `Limit → Index Scan Backward`(표를 나누지 않아 인덱스 하나만 찾는다, ADR-0114) | 실행 시간, 계획 시간 |
 | 스캐너 패키지(ticket) | 회차의 티켓 + 유효 기기 키 | 새로 `ticket (event_id) INCLUDE (seat_id, gate_zone, status, version)`, `device_key (ticket_id) INCLUDE (key_id, public_key) WHERE revoked_at IS NULL` | `Nested Loop Left Join`, 안쪽 Index Only Scan(loops ≈ 5만) | 안쪽 노드의 loops·Buffers(합계)·Heap Fetches, 맞춤 계획 강제(§5.2) |
 | 입장 기록 마감 후보(ticket, 추천 적용 2026-11-24, F-05-6 정리 IR-03) | 1분 [가정]마다 `select s.event_id from ticket_event_start s where s.starts_at <= $1 and not exists (select 1 from entry_close c where c.event_id = s.event_id) and exists (select 1 from ticket t where t.event_id = s.event_id and t.event_starts_at is not null) [and (s.starts_at, s.event_id) > ($2, $3)] order by s.starts_at, s.event_id limit 50`(돌아가며 보기 커서는 `ticket_event_start`의 (시작, 회차 ID)). 이전 질의는 `ticket` 표 전체를 `group by`+`not exists`로 매분 훑었다 | 새로 `ticket_event_start (starts_at, event_id)`(회차 수만큼의 작은 표), `ticket (event_id)`(후보의 exists 확인과 위 스캐너 패키지 질의가 함께 쓴다. 마이그레이션 0020). `entry_close`는 기본 키. `ticket_event_start`는 ticket INSERT·`event_starts_at` 고침 트리거가 유지한다 | `Limit → Nested Loop Anti Join`(바깥 `Index Scan using ticket_event_start_order_idx`, `entry_close`는 `Index Only Scan using entry_close_pkey`, `ticket` 확인은 `Index Scan using ticket_event_idx`) | 읽은 회차 목록 행 수(후보 50 + 마감·삭제로 걸러진 수), 실행 시간, `ticket_event_start` 행 수(회차 수와 함께) |
@@ -4098,8 +4103,8 @@ erDiagram
 | 알림 발송 기록 (`notification_delivery`) | 스토리지 레벨 암호화(P2). 중복 키·종류·대상 ID·계정 ID·채널·요청 채널·상태·시각·발송 대행 메시지 ID·제공자 상태·결과 코드·제공자 사건 ID·문안 판만 둔다. 받는 주소·전화번호·본문은 넣지 않는다 | 90일 [가정] 뒤 파기한다. 법정 통지를 보낸 사실은 그 건의 처리 기록에 따로 남는다(추천 적용 2026-10-14, ADR-0062). 발송 시각으로 달마다 나눠 파티션째 지우고, 중복 막기는 7일 [가정] 보존하는 `notification_dedup`이 맡는다(추천 적용 2026-10-22, ADR-0086) |
 | 알림 제공자 이벤트 (`notification_provider_event`) | 스토리지 레벨 암호화(P2). 제공자·사건 ID·메시지 ID·사건 종류·결과 코드·시각만 둔다. 본문·이메일·전화번호·본문 해시는 넣지 않는다 | 90일 [가정] 뒤 지운다. 같은 사건의 재전송을 멱등하게 막고 CS가 제공자 결과를 확인하는 데 쓴다(추천 적용 2026-11-26, ADR-0388) |
 | 알림 실패 CS 건 열기 대기열 (`notification_cs_case_job`) | 스토리지 레벨 암호화(P2). 원래 배송 ID·까닭·제공자 결과 코드·시각·상태·시도·임대·오류 분류만 둔다. 주소·전화번호·본문·주문 ID는 넣지 않는다 | 끝난(`DONE`·`DEAD`) 행은 완료 시각 + 30일 [가정] 뒤 정비 일 `notification-cs-case-purge`가 지운다. 처리 중(`PENDING`·`RETRYING`) 행은 남긴다(2026-12-06, F-06-9 GAT-252-cs). 관제의 [CS 건 다시 열기]가 `DEAD` 행을 `PENDING`으로 되돌리면 완료 시각을 비워 다시 처리 중 행이 된다(추천 적용 2026-12-08, F-06-9-queue, notify §4.10.1) |
-| 파트너 알림 원장 (`partner_notification`) | 스토리지 레벨 암호화(P2). 중복 열쇠·종류·판매자 ID·미룬 지급일·상태·시각·오류 이름·대행 메시지 ID만 둔다. 이메일 주소·상호·금액·본문은 넣지 않는다 | 끝난(`SENT`·`DEAD`·`EXPIRED`) 시각 + 90일 [가정] 뒤 정비 일 `partner-notification-purge`가 지운다. 처리 중인 행은 남긴다(추천 적용 2026-12-14, ADR-0468) |
-| 파트너 콘솔 알림함 (`partner_inbox`·`partner_inbox_read`) | 스토리지 레벨 암호화(P2). 판매자 ID·논리 열쇠·종류·공연 이름·반려 사유·날짜·대상 ID와, 읽은 계정 ID·시각만 둔다. 이메일·전화·계좌·금액·웹훅 주소는 넣지 않는다 | 만든 시각 + 90일 [가정] 뒤 정비 일 `partner-inbox-purge`가 1만 건 [가정]씩 지운다. 읽음은 외래 키로 함께 지워진다(추천 적용 2026-12-22, ADR-0509) |
+| 파트너 알림 원장 (`partner_notification`) | 스토리지 레벨 암호화(P2). 중복 열쇠·종류·판매자 ID·미룬 지급일·상태·시각·오류 이름·대행 메시지 ID와, 긴급 공지의 말머리·제목·본문만 둔다. 이메일 주소·상호·금액은 넣지 않는다 | 끝난(`SENT`·`DEAD`·`EXPIRED`) 시각 + 90일 [가정] 뒤 정비 일 `partner-notification-purge`가 지운다. 처리 중인 행은 남긴다(추천 적용 2026-12-14, ADR-0468) |
+| 파트너 콘솔 알림함 (`partner_inbox`·`partner_inbox_read`) | 스토리지 레벨 암호화(P2). 판매자 ID·논리 열쇠·종류·공연 이름·반려 사유·날짜·대상 ID·긴급 공지의 제목과 본문, 읽은 계정 ID·시각만 둔다. 이메일·전화·계좌·금액·웹훅 주소는 넣지 않는다 | 만든 시각 + 90일 [가정] 뒤 정비 일 `partner-inbox-purge`가 1만 건 [가정]씩 지운다. 읽음은 외래 키로 함께 지워진다(추천 적용 2026-12-22, ADR-0509) |
 | 알림함 (`notification_inbox`) | 스토리지 레벨 암호화(P2). 계정 ID·논리 키·종류·분류·대상·문구 변수·문안 판·읽은 시각만 둔다. 주소·전화번호·본문·판매자 정보는 넣지 않는다 | 1년 [가정] 뒤 `created_at` 기준 묶음 삭제. 탈퇴하면 바로 지우고, 계정 병합 때 대표 계정으로 옮기며 `logical_key`가 겹치면 하나만 남긴다(추천 적용 2026-11-26, ADR-0390) |
 | 알림 템플릿 판·심사 기록 (`notification_template`, `notification_template_event`) | 개인정보가 없다. 종류·언어·판·상태·본문 해시·git SHA·제출 본문 스냅숏·제공자 ID·사유 코드·행위자(관리 계정 ID)·시각만 둔다. 실제 수신자 주소·전화번호·이름은 넣지 않는다 | 판은 그 판을 쓰는 작업이 끝나고 1년 [가정], 사건 기록은 3년 [가정] 뒤 지운다. 관리 계정이 지워져도 행위자 ID는 남긴다(추천 적용 2026-11-26, ADR-0391) |
 | 알림 발송 작업 (`notification_job`)과 파트너 웹훅 발송 원장 (`webhook_delivery`) | 스토리지 레벨 암호화. 알림 작업에는 문구 변수와 문안 판만 두고 받는 주소·전화번호·본문·판매자 정보는 넣지 않는다(보낼 때 읽는다). 웹훅 원장의 본문은 thin 본문(개인정보·계정 ID·좌석 번호 없음, ADR-0062)이다 | 알림 작업은 보내거나 기한이 지나면 같은 트랜잭션에서 지우고 결과는 `notification_delivery`에 남긴다. 웹훅 원장은 성공·최종 실패 뒤 30일 [가정]에 정비 시간의 묶음 삭제로 지운다(추천 적용 2026-10-28, ADR-0109) |

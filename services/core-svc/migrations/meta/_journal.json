@@ -589,6 +589,20 @@
       "when": 1796000000036,
       "tag": "0090_partner_inbox_kind_validate",
       "breakpoints": true
+    },
+    {
+      "idx": 91,
+      "version": "7",
+      "when": 1796000000037,
+      "tag": "0091_partner_urgent_notice_kinds",
+      "breakpoints": true
+    },
+    {
+      "idx": 92,
+      "version": "7",
+      "when": 1796000000038,
+      "tag": "0092_partner_urgent_notice_kinds_validate",
+      "breakpoints": true
     }
   ]
 }

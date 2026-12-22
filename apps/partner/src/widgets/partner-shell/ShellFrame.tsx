@@ -1,22 +1,23 @@
 'use client';
 // 파트너 셸(ds PartnerShell)에 지금 경로·계정·테마·셸 단위 상태를 잇는다. (console) 경로 묶음의 레이아웃이 감싼다.
 // - 실제 화면(?state= 없음): 로그인한 계정을 서버에서 읽어 그리고 아래 화면과 나눠 쓴다. 로그아웃은 서버 세션을 끝낸다(ADR-0508).
-//   알림함은 서버의 알림을 읽는다(use-inbox, ADR-0509). 유휴 시계로 경고하고, 만료되면 로그인 화면으로 보낸다(use-idle-guard, ADR-0505 결정 4).
+//   알림함은 서버의 알림을 읽는다(use-inbox, ADR-0509). 긴급 공지는 1분 조회에 실려 와 팝업으로 뜬다(use-urgent-notice, ADR-0518). 유휴 시계로 경고하고, 만료되면 로그인 화면으로 보낸다(use-idle-guard, ADR-0505 결정 4).
 // - 시안(?state=): 고정 값을 그리고 서버를 부르지 않는다. 셸이 맡는 상태는 '메뉴 열림'(서랍) · '긴급 공지 팝업' ·
 //   '유휴 만료 2분 전 경고' · '유휴 만료'이고, 역할은 ?role=member 또는 실무자 상태다.
 import { usePathname, useSearchParams } from 'next/navigation';
-import type { ReactNode } from 'react';
+import { useState, type ReactNode } from 'react';
 import { PartnerShell, type PartnerNavKey } from '@peaket/ds/PartnerShell';
 import { stellaOrg } from '@/entities/partner-org';
 import { me } from '@/entities/partner-user';
 import { PartnerAccountProvider, usePartnerAccount } from '@/entities/partner-session';
-import { notifications, urgentNotice } from '@/entities/notification';
+import { notifications, urgentNotice, urgentPopupOf } from '@/entities/notification';
 import { routes } from '@/shared/config/routes';
 import { readParam, resolveRole } from '@/shared/lib/preview';
 import { renderNextLink } from '@/shared/ui/link';
 import { useIdleGuard } from './use-idle-guard';
 import { useInbox } from './use-inbox';
 import { useLogout } from './use-logout';
+import { useUrgentNotice } from './use-urgent-notice';
 
 function navKey(pathname: string): PartnerNavKey | null {
   if (pathname.startsWith('/events')) return 'events';
@@ -83,7 +84,9 @@ function LiveShell({ children }: { children: ReactNode }) {
   const loggedOut = logoutStatus === 'done';
   const idle = useIdleGuard(!loggedOut);
   // 로그아웃을 보내는 동안 온 401이 로그인 주소를 바꾸지 않게 알림 조회도 멈춘다
-  const inbox = useInbox(logoutStatus !== 'pending' && !loggedOut);
+  const isLeaving = logoutStatus === 'pending' || loggedOut;
+  const { inbox, urgent, markRead } = useInbox(!isLeaving);
+  const { shown: urgentShown, close: closeUrgent } = useUrgentNotice(isLeaving ? null : urgent, markRead);
   return (
     <PartnerShell
       orgName={view.companyName}
@@ -102,6 +105,8 @@ function LiveShell({ children }: { children: ReactNode }) {
       idle={idle.warning ? 'warning' : null}
       onIdleContinue={idle.onContinue}
       idleReturnName={screenName(current)}
+      urgentNotice={urgentShown && !isLeaving ? urgentPopupOf(urgentShown) : null}
+      onUrgentClose={closeUrgent}
       renderLink={renderNextLink}
     >
       {children}
@@ -110,16 +115,22 @@ function LiveShell({ children }: { children: ReactNode }) {
 }
 
 function PreviewShell({ state, children }: { state: string; children: ReactNode }) {
+  // 겹침 상태가 바뀌면 셸을 새로 그려 처음 열린 모양을 맞춘다
+  const overlay = ['유휴 만료 2분 전 경고', '유휴 만료', '메뉴 열림', '긴급 공지 팝업'].includes(state) ? state : null;
+  return (
+    <PreviewOverlayShell key={overlay} overlay={overlay}>
+      {children}
+    </PreviewOverlayShell>
+  );
+}
+
+/** 겹침 상태 하나가 처음부터 열린 시안 셸 */
+function PreviewOverlayShell({ overlay, children }: { overlay: string | null; children: ReactNode }) {
   const sp = useSearchParams() ?? undefined;
   const current = navKey(usePathname() ?? '/');
-  const idle = state === '유휴 만료 2분 전 경고' ? 'warning' : state === '유휴 만료' ? 'expired' : null;
-  const menu = state === '메뉴 열림';
-  const urgent = state === '긴급 공지 팝업';
-  // 겹침 상태가 바뀌면 셸을 새로 그려 처음 열린 모양을 맞춘다
-  const overlayKey = `${idle ?? ''}|${menu}|${urgent}`;
+  const [isUrgentOpen, setIsUrgentOpen] = useState(overlay === '긴급 공지 팝업');
   return (
     <PartnerShell
-      key={overlayKey}
       orgName={stellaOrg.name}
       userName={me.displayName}
       avatarText={me.avatarText}
@@ -128,10 +139,11 @@ function PreviewShell({ state, children }: { state: string; children: ReactNode 
       hrefs={HREFS}
       inbox={{ items: notifications }}
       dark={readParam(sp, 'theme') === 'dark'}
-      defaultMenuOpen={menu}
-      idle={idle}
+      defaultMenuOpen={overlay === '메뉴 열림'}
+      idle={overlay === '유휴 만료 2분 전 경고' ? 'warning' : overlay === '유휴 만료' ? 'expired' : null}
       idleReturnName={screenName(current)}
-      urgentNotice={urgent ? urgentNotice : null}
+      urgentNotice={isUrgentOpen ? urgentNotice : null}
+      onUrgentClose={() => setIsUrgentOpen(false)}
       renderLink={renderNextLink}
     >
       {children}

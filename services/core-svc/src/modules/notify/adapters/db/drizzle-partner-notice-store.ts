@@ -15,7 +15,7 @@ const toNotice = (r: typeof t.$inferSelect): PartnerNotice => ({
   dedupKey: r.dedupKey,
   kind: r.kind as PartnerNotice['kind'],
   promoterId: r.promoterId,
-  vars: { payoutDate: r.vars.payoutDate },
+  vars: { ...r.vars },
   expiresAt: r.expiresAt,
   status: r.status as PartnerNotice['status'],
   attempts: r.attempts,

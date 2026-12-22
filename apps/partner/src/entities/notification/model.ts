@@ -11,5 +11,6 @@ export const notifications: readonly PartnerShellNotification[] = [
 export const urgentNotice: PartnerShellUrgentNotice = {
   title: '[발생] 오픈 직후 입장이 잠시 멈출 수 있습니다',
   meta: 'PEAKET 운영자 · 10/14(수) 19:42 KST',
+  isEmailed: true,
   body: '10/14(수) 19:30 KST 오픈 전 점검에서 결제 대행사 상태 확인이 아직 끝나지 않았습니다. 20:00 오픈까지 확인되지 않으면 입장을 잠시 멈춘 채 판매를 시작하고, 확인되는 대로 입장을 이어 갑니다. 대기 순서와 판매 조건은 바뀌지 않습니다. 파트너께서 하실 일은 없습니다. 19:55 KST까지 다음 소식을 알려 드립니다.',
 };

@@ -3,7 +3,7 @@
 // docs/features/control-tower.md §12(휴대폰은 보기·이미 요청된 승인만), docs/api/openapi.yaml NoticeTemplateCreate·PartnerNoticeCreate,
 // 계획 docs/review/plans/F-03-5.md §4. 값은 정본에서 가져오고 화면이 다시 해석하지 않는다.
 import { PHONE_SCOPE_TEXT } from '@/shared/lib/layout';
-import type { NoticeTemplateCreate, NoticeTemplateUpdate, PartnerNoticeCreate } from '@peaket/api-client/model';
+import type { NoticeTemplateCreate, NoticeTemplateUpdate, PartnerNotice, PartnerNoticeCreate } from '@peaket/api-client/model';
 
 export type NoticeRole = 'viewer' | 'operator' | 'commander';
 export type NoticeTab = 'templates' | 'partner' | 'home';
@@ -73,12 +73,36 @@ export type PartnerDraft = {
   channels: PartnerChannel[];
 };
 
+/** 발송 이력 한 줄 */
+export type PartnerRow = {
+  noticeId: string;
+  targetKind: 'ALL' | 'EVENT';
+  eventId?: string | null;
+  phase: PartnerPhase;
+  title: string;
+  body: string;
+  channels: PartnerChannel[];
+  sentAt?: string;
+  recipientCount?: number | null;
+  /** 옛 ops-svc의 답에는 없다 */
+  deliveryStatus?: PartnerNotice['deliveryStatus'];
+};
+
+export const PARTNER_TARGET_LABEL: Record<PartnerDraft['targetKind'], string> = { ALL: '전체 파트너', EVENT: '회차의 파트너' };
+export const PARTNER_CHANNEL_LABEL: Record<PartnerChannel, string> = { CONSOLE_POPUP: '콘솔 팝업', EMAIL: '이메일' };
 export const PARTNER_PHASE_PREFIX: Record<PartnerPhase, string> = { OCCURRED: '[발생]', ONGOING: '[진행]', RESOLVED: '[해결]' };
 export const PARTNER_TITLE_MAX = 40;
 export const PARTNER_BODY_MAX = 500;
 
 export function partnerTitleWithPhase(phase: PartnerPhase, title: string): string {
   return `${PARTNER_PHASE_PREFIX[phase]} ${title}`.trim();
+}
+
+/** 이력의 전달 상태(ADR-0518). 이메일이 닿았는지는 뜻하지 않는다 */
+export function partnerDeliveryText({ deliveryStatus, recipientCount }: Pick<PartnerRow, 'deliveryStatus' | 'recipientCount'>): string {
+  if (deliveryStatus === 'PENDING') return '보내는 중';
+  if (deliveryStatus === 'DELIVERED') return `${recipientCount ?? 0}곳에 보냄`;
+  return deliveryStatus === 'NOT_DELIVERED' ? '전달되지 않음' : '—';
 }
 
 export function partnerIssue(draft: PartnerDraft): string | null {
@@ -97,8 +121,16 @@ export function partnerNoticeBody(draft: PartnerDraft): PartnerNoticeCreate | nu
     phase: draft.phase,
     title: draft.title.trim(),
     body: draft.body.trim(),
-    channels: [...draft.channels],
+    // 고른 차례와 상관없이 같은 채널이면 같은 요청이다(멱등 키의 요청 지문이 글자로 견준다)
+    channels: (['CONSOLE_POPUP', 'EMAIL'] as const).filter((c) => draft.channels.includes(c)),
   };
+}
+
+/** 긴급 공지 보내기의 오류 글 */
+export function partnerSendProblem({ status, type }: { status: number; type?: string | undefined }): string {
+  if (type === 'idempotency-request-in-progress') return '같은 공지를 이미 보내고 있습니다. 잠시 뒤 발송 이력을 확인해 주세요';
+  if (status === 422) return '회차 ID를 확인해 주세요. 없는 회차에는 보낼 수 없습니다';
+  return noticeProblem({ status, type });
 }
 
 /** 서버 오류를 우리 글로 바꾼다(frontend §4.1: title·detail은 그대로 보이지 않는다) */

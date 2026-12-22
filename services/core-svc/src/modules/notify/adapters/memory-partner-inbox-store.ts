@@ -2,7 +2,7 @@
 // 메모리 조립에서는 원천(판매 승인·판매자 정보·웹훅·지급 연기)의 메모리 저장소들이 이 하나를 함께 쓴다.
 import { randomUUID } from 'node:crypto';
 import type { NotificationInboxCursor } from '../domain/notification-inbox.js';
-import type { PartnerInboxEntry, PartnerInboxReaderId, PartnerInboxRow, PartnerInboxStore } from '../domain/partner-inbox.js';
+import type { PartnerInboxEntry, PartnerInboxReaderId, PartnerInboxRow, PartnerInboxStore, PartnerInboxUnread } from '../domain/partner-inbox.js';
 
 type StoredNotice = PartnerInboxEntry & { readonly id: string };
 
@@ -39,11 +39,18 @@ export class MemoryPartnerInboxStore implements PartnerInboxStore {
     return this.#of(who)
       .filter((n) => q.cursor === null || isAfterCursor(n, q.cursor))
       .slice(0, q.limit)
-      .map((n) => ({ id: n.id, kind: n.kind, vars: { ...n.vars }, targetId: n.targetId, createdAt: n.createdAt, readAt: this.#readAt(who, n.id) }));
+      .map((n) => this.#rowOf(who, n));
   }
 
-  async countUnread(who: PartnerInboxReaderId, max: number): Promise<number> {
-    return Math.min(max, this.#of(who).filter((n) => this.#readAt(who, n.id) === null).length);
+  #rowOf(who: PartnerInboxReaderId, n: StoredNotice): PartnerInboxRow {
+    return { id: n.id, kind: n.kind, vars: { ...n.vars }, targetId: n.targetId, createdAt: n.createdAt, readAt: this.#readAt(who, n.id) };
+  }
+
+  async readUnread(who: PartnerInboxReaderId, q: { max: number; popupSince: Date }): Promise<PartnerInboxUnread> {
+    const mine = this.#of(who);
+    const latest = mine.find((n) => n.kind === 'URGENT_NOTICE' && n.vars.popup === true && n.createdAt.getTime() > q.popupSince.getTime());
+    const isPopup = latest !== undefined && this.#readAt(who, latest.id) === null;
+    return { count: Math.min(q.max, mine.filter((n) => this.#readAt(who, n.id) === null).length), urgent: isPopup ? this.#rowOf(who, latest) : null };
   }
 
   async markRead(who: PartnerInboxReaderId, notificationId: string, now: Date): Promise<boolean> {
