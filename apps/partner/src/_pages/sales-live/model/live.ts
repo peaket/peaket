@@ -4,7 +4,7 @@
 // 응답에 없는 칸도 만들지 않는다. 오픈 전·판매 중·종료는 회차의 saleStatus(계약 PartnerEventDetail)로 가른다.
 import type { PartnerHomeSaleStatus, PartnerLiveSnapshot, PartnerProductionOverview } from '@/shared/api/partner-live';
 import { kstStamp, kstTime } from '@/shared/lib/kst';
-import type { SaleReview } from '@/shared/lib/sale-review';
+import { saleReviewOf } from '@/shared/lib/sale-review';
 
 /** 목업 ID(evt-…)와 ?state= 미리보기는 preview, 소문자 UUID 공연은 live다(event-overview와 같은 규칙). */
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -54,11 +54,7 @@ export function roundsOf(detail: Pick<PartnerProductionOverview, 'events'>): Sal
 }
 
 /** 승인 이력으로 재승인 대기·변경 반려를 가른다(event-overview와 같은 규칙, d5 §6.3). */
-export function reviewOfDetail(detail: Pick<PartnerProductionOverview, 'saleReview' | 'hasApprovalHistory'>): SaleReview {
-  if (detail.saleReview === 'SUBMITTED' && detail.hasApprovalHistory) return 'RESUBMITTED';
-  if (detail.saleReview === 'REJECTED' && detail.hasApprovalHistory) return 'CHANGE_REJECTED';
-  return detail.saleReview;
-}
+export const reviewOfDetail = saleReviewOf;
 
 /* ---------- 숫자 타일·그래프 값 ---------- */
 

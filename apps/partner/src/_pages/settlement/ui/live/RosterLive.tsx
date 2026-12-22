@@ -1,7 +1,7 @@
 'use client';
 // SCR-027 [예매자 명단]·[다운로드 이력] 실제 API 판(openapi listPartnerEventAttendees·attendee-exports).
 // 명단 보기·내려받기는 파트너 관리자만. 내려받기는 비밀번호·TOTP·패스키 재인증(act BOOKER_EXPORT) 뒤에만 된다.
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
 import { useAdminGate } from '@/features/admin-only';
 import { createAttendeeExport, listAttendeeExports, listAttendees } from '@/shared/api/partner-live';
 import { isPartnerAdminRequired, isProblem, isRetentionEnded } from '@/shared/api/problem';
@@ -9,6 +9,7 @@ import { requestBookerExportReauth } from '@/shared/api/reauth';
 import { EmptyCard, ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
 import { Modal } from '@/shared/ui/Modal';
 import { checkAttendeeExportReason, downloadName, exportCount, exportFormatLabel, exportResult, exportWhen, reauthErrorView } from '../../model/roster-live';
+import { useRoundChoice } from './use-round-choice';
 
 function saveBlob(blob: Blob, filename: string) {
   const url = URL.createObjectURL(blob);
@@ -51,6 +52,8 @@ export interface LiveRound {
 export interface LiveRosterPanelProps {
   eventName: string;
   rounds: readonly LiveRound[];
+  /** 처음 고를 회차. 없으면 첫 회차 */
+  startRound?: string;
 }
 type AdminRosterProps = LiveRosterPanelProps;
 export type LiveExportLogPanelProps = LiveRosterPanelProps;
@@ -65,12 +68,9 @@ export function LiveRosterPanel(props: LiveRosterPanelProps) {
   return <AdminRoster {...props} />;
 }
 
-function AdminRoster({ eventName, rounds }: AdminRosterProps) {
+function AdminRoster({ eventName, rounds, startRound }: AdminRosterProps) {
   const { noteRefusal } = useAdminGate();
-  const [selected, setSelected] = useState(rounds[0]?.eventId ?? '');
-  useEffect(() => {
-    if (!rounds.some((r) => r.eventId === selected)) setSelected(rounds[0]?.eventId ?? '');
-  }, [rounds, selected]);
+  const [selected, setSelected] = useRoundChoice(rounds, startRound);
   const page = useAsync(`attendees:${selected}`, (signal) =>
     !selected ? Promise.resolve({ items: [], nextCursor: null, bookingCount: 0, ticketCount: 0, asOf: new Date().toISOString() }) : listAttendees(selected, { limit: 100 }, signal),
   );
@@ -275,11 +275,8 @@ export function LiveExportLogPanel(props: LiveExportLogPanelProps) {
   return <AdminExportLog {...props} />;
 }
 
-function AdminExportLog({ eventName, rounds }: AdminExportLogProps) {
-  const [selected, setSelected] = useState(rounds[0]?.eventId ?? '');
-  useEffect(() => {
-    if (!rounds.some((r) => r.eventId === selected)) setSelected(rounds[0]?.eventId ?? '');
-  }, [rounds, selected]);
+function AdminExportLog({ eventName, rounds, startRound }: AdminExportLogProps) {
+  const [selected, setSelected] = useRoundChoice(rounds, startRound);
   const page = useAsync(`exports:${selected}`, (signal) =>
     !selected ? Promise.resolve({ items: [], nextCursor: null }) : listAttendeeExports(selected, { limit: 100 }, signal),
   );

@@ -2,12 +2,14 @@
 // 공연 문맥 화면(/events/[id]/…)은 맨 위에 이것을 한 번 부른다. 배지는 화면·상태마다 달라 페이지가 넘긴다(없으면 판매 승인 상태로).
 import Link from 'next/link';
 import type { ReactNode } from 'react';
-import { SALE_REVIEW_BADGE, type Production } from '@/entities/production';
+import type { Production } from '@/entities/production';
 import { routes, type EventTab } from '@/shared/config/routes';
+import { SALE_REVIEW_BADGE } from '@/shared/lib/sale-review';
 import { EventTabs } from './EventTabs';
 
 export interface EventContextHeaderProps {
-  production: Production;
+  /** 시안 공연이나, 서버가 준 공연에서 옮긴 값 */
+  production: Pick<Production, 'id' | 'name' | 'review'>;
   current: EventTab;
   /** h1 옆 배지(예: <span className="badge badge-success">판매 승인됨</span>) */
   badges?: ReactNode;
@@ -17,7 +19,7 @@ export interface EventContextHeaderProps {
   keep?: string;
 }
 
-export function defaultReviewBadge(p: Production): ReactNode {
+export function defaultReviewBadge(p: Pick<Production, 'review'>): ReactNode {
   const label =
     p.review === 'APPROVED' ? '판매 승인됨' : p.review === 'SUBMITTED' ? '판매 승인 대기' : p.review === 'DRAFT' ? '초안' : null;
   const text = label ?? (p.review === 'REJECTED' ? '반려' : p.review === 'CHANGE_REJECTED' ? '변경 반려' : p.review === 'RESUBMITTED' ? '재승인 대기' : '판매 중지');

@@ -2,24 +2,21 @@
 // SCR-027 [부정 예매 조치] 실제 API 판(openapi getPartnerEventFraudReport, FR-074·POL-046 ⑧, forensic-replay.md §6.7.7).
 // 회차를 고르면 끝난 사건(ACTIONED·CLEARED·REVERSED)의 집계를 읽는다. 404 fraud-report-not-ready는 '집계 전',
 // 다른 파트너 회차 403은 잠금 카드, 5xx는 다시 불러오기 카드다. 사람 단위 값은 응답에 없다.
-import { useEffect, useState } from 'react';
 import { getPartnerEventFraudReport } from '@/shared/api/partner-live';
 import { EmptyCard, ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
 import { FRAUD_REPORT_INTRO, FRAUD_REPORT_NOT_READY } from '../../model/fraud-report';
 import { fraudReportErrorKind } from '../../model/report-live';
 import { FraudAsOfBadge, FraudReportBody } from '../fraud-report-view';
 import { StateCard } from '../parts';
+import { useRoundChoice } from './use-round-choice';
 
 export interface LiveFraudRound {
   eventId: string;
   label: string;
 }
 
-export function LiveFraudPanel({ rounds }: { rounds: readonly LiveFraudRound[] }) {
-  const [selected, setSelected] = useState(rounds[0]?.eventId ?? '');
-  useEffect(() => {
-    if (!rounds.some((r) => r.eventId === selected)) setSelected(rounds[0]?.eventId ?? '');
-  }, [rounds, selected]);
+export function LiveFraudPanel({ rounds, startRound }: { rounds: readonly LiveFraudRound[]; startRound?: string }) {
+  const [selected, setSelected] = useRoundChoice(rounds, startRound);
   const page = useAsync(`partner-fraud-report:${selected}`, (signal) => (selected ? getPartnerEventFraudReport(selected, signal) : Promise.resolve(null)));
   const roundLabel = rounds.find((r) => r.eventId === selected)?.label ?? '';
 

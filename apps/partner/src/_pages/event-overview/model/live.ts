@@ -1,8 +1,9 @@
 // SCR-063 공연 개요·회차 허브의 화면 값(API 개요 → 문맥 머리·진행 단계·회차 표). 정본: d5 §6.3.
 // 목업 LUMEN 값을 빌려 쓰지 않고, 없는 값은 null·빈 배열·'—'로 남긴다.
 import type { PartnerHomeEvent, PartnerHomeSaleStatus, PartnerProductionOverview } from '@/shared/api/partner-live';
-import type { Performance, Production, SaleReview, SaleStatus } from '@/entities/production';
+import type { Performance, Production, SaleStatus } from '@/entities/production';
 import { kstDayText, kstStamp, kstTime } from '@/shared/lib/kst';
+import { saleReviewOf } from '@/shared/lib/sale-review';
 
 export type OverviewMode = 'live' | 'preview';
 export type OverviewSaleStatus = 'UPCOMING' | 'ON_SALE' | 'SOLD_OUT' | 'ENDED' | 'NONE';
@@ -15,11 +16,7 @@ export function overviewModeOf(id: string, sp: { state?: string } | undefined): 
 }
 
 /** 승인 이력으로 재승인 대기·변경 반려를 가른다. */
-export function reviewOfDetail(detail: Pick<PartnerProductionOverview, 'saleReview' | 'hasApprovalHistory'>): SaleReview {
-  if (detail.saleReview === 'SUBMITTED' && detail.hasApprovalHistory) return 'RESUBMITTED';
-  if (detail.saleReview === 'REJECTED' && detail.hasApprovalHistory) return 'CHANGE_REJECTED';
-  return detail.saleReview;
-}
+export const reviewOfDetail = saleReviewOf;
 
 /** 회차 판매 상태를 공연 하나로 합친다. ON_SALE·ALL_HELD가 있으면 판매 중, 없으면 오픈 예정, 모두 매진이면 매진, 그 밖은 종료. */
 export function saleStatusOfEvents(events: readonly Pick<PartnerHomeEvent, 'saleStatus'>[]): OverviewSaleStatus {

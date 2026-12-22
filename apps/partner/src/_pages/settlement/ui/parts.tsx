@@ -6,6 +6,18 @@ import { clockAfterOpen, cumulativeSales } from '../model/settlement';
 export const SHEET_ACTIONS = 'dialog-actions max-md:flex-col-reverse max-md:[&>*]:w-full';
 export const SHEET_PRIMARY = 'max-md:min-h-[52px] max-md:rounded-[var(--r-lg)] max-md:text-base';
 
+/** 공연 머리 아래의 하위 탭 자리(제목과 묶음). 시안과 실제 화면이 함께 쓴다 */
+export function SettlementSection({ children }: { children: ReactNode }) {
+  return (
+    <section className="col" style={{ gap: 16 }} aria-labelledby="sr-h">
+      <h2 className="t-lg" id="sr-h">
+        정산 리포트·명단
+      </h2>
+      {children}
+    </section>
+  );
+}
+
 /** 회차 고르기. 폭: 휴대폰 꽉 참 · 태블릿 240 · 데스크톱 280(보드 m·t·d) */
 export function RoundSelect({ id, rounds, className }: { id: string; rounds: readonly string[]; className?: string }) {
   return (

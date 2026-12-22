@@ -2,7 +2,8 @@
 // 하위 탭 다섯(정산서 · 판매 요약 · 예매자 명단 · 다운로드 이력 · 부정 예매 조치)은 한 페이지 안의 탭이다. ?state=가 처음 고른 탭과 그 탭의 모양을 정하고,
 // 다른 탭은 각자의 기본 모양으로 그린다. 예매자 명단·다운로드 이력은 파트너 관리자만 본다(실무자는 잠금 카드).
 // 부정 예매 조치는 관리자·실무자 모두 같은 집계를 본다(d5 §6.10, POL-046 ⑧. 보드에 없는 탭이라 d5 그림이 시각 기준이다).
-import { requireProduction } from '@/entities/production';
+// 실제 공연(소문자 UUID, ?state= 없음)은 live/LiveSettlement가 서버 값으로 그린다. 아래는 시안 공연과 ?state= 시안이다.
+import { getProduction, requireProduction } from '@/entities/production';
 import { routes } from '@/shared/config/routes';
 import { SETTLEMENT_MEMBER_STATES, SETTLEMENT_STATES, type SettlementState } from '@/shared/config/states/scr027';
 import { readParam, readPreview, type RouteProps } from '@/shared/lib/preview';
@@ -12,7 +13,9 @@ import { FALLBACK_ROUNDS } from '../model/settlement';
 import { SubTabs, type SubTab } from './client';
 import { FraudTab, type FraudVariant } from './FraudTab';
 import { LiveFraudPanel } from './live/FraudLive';
+import { LiveSettlement } from './live/LiveSettlement';
 import { LiveSummaryPanel } from './live/SummaryLive';
+import { SettlementSection } from './parts';
 import { LogTab, RosterTab, type LogVariant, type RosterVariant } from './RosterTab';
 import { SettleTab, type SettleVariant } from './SettleTab';
 import { SummaryTab } from './SummaryTab';
@@ -36,6 +39,8 @@ export default async function SettlementPage({ params, searchParams }: RouteProp
   const sp = await searchParams;
   const pv = readPreview(sp, SETTLEMENT_STATES, '정산');
   const live = readParam(sp, 'state') === undefined;
+  // 시안에 없는 공연은 실제 공연이다. 꼴이 틀린 ID는 공연 레이아웃(EventLayout)이 먼저 닫는다
+  if (live && !getProduction(id)) return <LiveSettlement productionId={id} round={readParam(sp, 'round')} />;
   const production = requireProduction(id);
   const s = pv.state;
   const tab = tabOf(s);
@@ -52,10 +57,7 @@ export default async function SettlementPage({ params, searchParams }: RouteProp
     <>
       <EventContextHeader production={production} current="settlement" />
 
-      <section className="col" style={{ gap: 16 }} aria-labelledby="sr-h">
-        <h2 className="t-lg" id="sr-h">
-          정산 리포트·명단
-        </h2>
+      <SettlementSection>
         <SubTabs
           initial={tab}
           panels={{
@@ -66,7 +68,7 @@ export default async function SettlementPage({ params, searchParams }: RouteProp
             fraud: live ? <LiveFraudPanel rounds={liveRounds} /> : <FraudTab v={fraudV} rounds={rounds} />,
           }}
         />
-      </section>
+      </SettlementSection>
 
       <PreviewStateSwitcher path={routes.eventTab(id, 'settlement')} states={SETTLEMENT_STATES} current={s} keep={pv.keep} />
     </>
