@@ -5,10 +5,12 @@ import { Outlet, useLocation, useNavigate, useNavigation, useSearchParams } from
 import { ConsoleShell } from '@peaket/ds/ConsoleShell';
 import { MY_APPROVALS_HREF } from '@/entities/command';
 import { isDesignationChoice, isRole, operatorOfSession } from '@/entities/operator';
-import { navFor, navKeyFor, tabKeyFor, tabsFor } from '@/shared/config/nav';
+import { BOARD_BADGES, navFor, navKeyFor, tabKeyFor, tabsFor } from '@/shared/config/nav';
 import { useLayout } from '@/shared/lib/layout';
 import { useBodyTheme, useResolvedTheme, useUiPrefs } from '@/shared/lib/theme';
-import { useHost, useHostStore } from '@/features/preview-host';
+import { useBoardHost, useHost, useHostStore } from '@/features/preview-host';
+import { useLiveHost } from '@/shared/model/live-host';
+import { KstClock } from '@/shared/ui/KstClock';
 import { useShellUi } from '@/shared/model/shell';
 import { renderRouterLink } from '@/shared/ui/RouterLink';
 import { opsApiAvailable } from '@/shared/api';
@@ -16,6 +18,7 @@ import { endOpsSession, fetchOpsSession } from '@/shared/api/session';
 import { startLive } from '@/shared/api/live';
 import { preloadScreen, scheduleDashboardPreload } from '@/shared/lib/preload';
 import { ShortcutsDialog } from './ShortcutsDialog';
+import { useCsApprovals, useEventInfo, useLost } from './live-shell';
 
 export function ConsoleLayout() {
   const layout = useLayout();
@@ -39,6 +42,9 @@ export function ConsoleLayout() {
   const previewState = __PREVIEW__ && params.get('state') !== null;
   // 실제 화면은 서버 세션을 확인하기 전까지 셸을 그리지 않는다(비로그인 목업 셸이 잠깐 보이지 않게)
   const [sessionChecked, setSessionChecked] = useState(() => previewState || !opsApiAvailable());
+  // 세션을 읽지 못했다(네트워크·서버 오류). 셸은 열되 누구인지 지어내지 않고 [다시 확인]을 보인다
+  const [sessionFailed, setSessionFailed] = useState(false);
+  const [sessionTry, setSessionTry] = useState(0);
 
   // ?role=·?designation=으로 역할·지정을 바꿔 보는 것은 미리보기 보드에서만이다. 실제 경로의 역할은 서버 세션이 정한다.
   const setRole = useHostStore((s) => s.setRole);
@@ -59,7 +65,7 @@ export function ConsoleLayout() {
   }, [previewState, designationParam, setDesignation]);
 
   // 셸이 열리면 서버 세션(역할·이름·지정)을 읽어 호스트 저장소에 넣는다(새로 고침·깊은 링크에서도 셸이 실제 사람을 그린다).
-  // 401이면 셸을 그리지 않고 로그인 화면으로 보낸다(보호 화면이 잠깐 보였다가 바뀌지 않게). 네트워크 실패는 셸을 연다.
+  // 401이면 셸을 그리지 않고 로그인 화면으로 보낸다(보호 화면이 잠깐 보였다가 바뀌지 않게). 네트워크 실패는 셸을 열고 '계정 확인 못 함'으로 적는다.
   useEffect(() => {
     if (previewState || !opsApiAvailable()) {
       setSessionChecked(true);
@@ -70,6 +76,7 @@ export function ConsoleLayout() {
     void (async () => {
       const r = await fetchOpsSession();
       if (!alive) return;
+      setSessionFailed(r.kind === 'error');
       if (r.kind === 'session') {
         const known = useHostStore.getState().session?.email ?? '';
         const op = operatorOfSession(r.session, known);
@@ -96,7 +103,7 @@ export function ConsoleLayout() {
     return () => {
       alive = false;
     };
-  }, [previewState, navigate, setRole, setSession]);
+  }, [previewState, navigate, setRole, setSession, sessionTry]);
 
   // 로그아웃: 서버 세션을 끝내고(쿠키 만료) 화면을 로그인으로 보낸다. 서버가 답하지 않아도 이동한다
   const logout = () => {
@@ -136,7 +143,15 @@ export function ConsoleLayout() {
     };
   }, []);
 
+  const board = useBoardHost();
   const host = useHost();
+  const isCs = host.session.role === 'cs_agent' || host.session.role === 'cs_lead';
+  useEventInfo(!board && sessionChecked);
+  // CS 역할의 승인은 명령이 아니라 승인 업무(SCR-046)라 그 수를 따로 센다
+  const csApprovals = useCsApprovals(!board && sessionChecked && isCs, location.pathname);
+  const myApprovals = !board && isCs ? csApprovals : host.commands.myApprovals;
+  // 흐름이 끊긴 채면 경보 수는 마지막으로 받은 값이다
+  const lost = useLost(!board && !useLiveHost((s) => s.connected));
   const mainStyle = useShellUi((s) => s.mainStyle);
   const singleKey = useUiPrefs((s) => s.singleKey);
   const [shortcuts, setShortcuts] = useState(false);
@@ -191,20 +206,20 @@ export function ConsoleLayout() {
             ? { ...host.autoActions, href: location.pathname === '/dashboard' ? '#w-auto' : '/dashboard?tab=live#w-auto' }
             : undefined
         }
-        alerts={{ ...host.alerts, href: '/dashboard#w-alert' }}
-        // 보드처럼 0건이어도 늘 보인다(SCR-066·045 '내 승인 대기 0'). viewer는 승인할 수 없어 숨긴다(보드 SCR-029 viewer)
+        alerts={{ ...host.alerts, stale: lost, href: '/dashboard#w-alert' }}
+        // 보드처럼 0건이어도 늘 보인다(SCR-066·045 '내 승인 대기 0'). 아직 받지 못했으면 '—'다. viewer는 승인할 수 없어 숨긴다(보드 SCR-029 viewer)
         myApprovals={
           role === 'viewer'
             ? undefined
             : // CS 역할은 명령 화면이 없어 승인 업무(SCR-046)로 보낸다
-              { count: host.commands.myApprovals, href: role === 'cs_agent' || role === 'cs_lead' ? '/cs/approvals' : MY_APPROVALS_HREF }
+              { count: myApprovals, href: isCs ? '/cs/approvals' : MY_APPROVALS_HREF }
         }
         operators={host.presence.operators}
-        clock={host.clock}
+        clock={host.clock ?? <KstClock />}
         user={{ name: host.session.name, initial: host.session.initial, role }}
-        nav={navFor(role, host.session.designations)}
+        nav={navFor(role, host.session.designations, board ? BOARD_BADGES : {})}
         currentKey={navKeyFor(location.pathname)}
-        tabs={tabsFor(role, role === 'viewer' ? 0 : host.commands.myApprovals)}
+        tabs={tabsFor(role, role === 'viewer' ? 0 : (myApprovals ?? 0))}
         currentTabKey={tabKeyFor(location.pathname, location.hash)}
         accountMenu={[
           { key: 'me', label: '내 계정', icon: 'user', href: '/me' },
@@ -218,11 +233,24 @@ export function ConsoleLayout() {
         theme={theme}
         onToggleTheme={toggleTheme}
         mainTop={
-          navigation.state === 'loading' ? (
-            <p className="t-xs muted" role="status" aria-live="polite">
-              화면을 불러오는 중입니다…
-            </p>
-          ) : null
+          <>
+            {sessionFailed ? (
+              <div className="banner banner-warning" role="alert">
+                <div className="banner-body">
+                  <span className="banner-title">로그인한 계정을 확인하지 못했습니다</span>
+                  역할을 몰라 메뉴를 가장 좁게 보입니다. 다시 확인하면 원래 메뉴로 돌아옵니다.
+                </div>
+                <button className="btn btn-outline btn-sm" type="button" onClick={() => setSessionTry((n) => n + 1)}>
+                  다시 확인
+                </button>
+              </div>
+            ) : null}
+            {navigation.state === 'loading' ? (
+              <p className="t-xs muted" role="status" aria-live="polite">
+                화면을 불러오는 중입니다…
+              </p>
+            ) : null}
+          </>
         }
       >
         <Outlet />

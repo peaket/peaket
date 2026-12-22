@@ -1,35 +1,41 @@
 // 호스트 상태(docs/frontend.md §3.10). 슬라이스: session·scope·control·autoActions·alerts·commands·presence.
-// 퍼블리싱 단계라 값은 목업(entities)이다. 목업 entities에 기대므로 shared가 아니라 features 층에 둔다. 화면은 usePreviewHost()로 보드 상태에 맞는 값을 잠깐 덮어쓴다.
-// 늘 여는 흐름이 열리면 접속자·승인 대기·경보 수·자동 제어는 실제 값(shared/model/live-host)으로 덮는다(OPS-340, ADR-0360). 경보 수는 펼친 걸린 경보만 센다
-// (접힌 경보는 빼고, F-03-3 shared/model/alert-fold). 나머지 칸은 데이터 연결 단계에서 채우고 preview 층은 걷어 낸다(ADR-0170).
+// 두 갈래다. 실제 화면은 서버가 준 값만 쓰고(live-view, shared/model/live-host), 보드(?state= 미리보기)만 견본(entities)과 usePreviewHost() 덮어쓰기를 쓴다.
+// 실제 화면에 견본이 섞이지 않게 useHost()가 갈래를 정하므로, 화면이 usePreviewHost()를 잘못 불러도 실제 화면의 위 상태 바는 바뀌지 않는다.
+// 견본 entities에 기대므로 shared가 아니라 features 층에 둔다(ADR-0170).
 import { useLayoutEffect } from 'react';
 import { useSearchParams } from 'react-router';
 import { create } from 'zustand';
 import type { ConsoleRole, ControlStatus } from '@peaket/ds/ConsoleShell';
 import { designationsOf, isDesignationChoice, isRole, OPERATORS, type Designation, type DesignationChoice, type Operator } from '@/entities/operator';
 import { CURRENT_RUN } from '@/entities/event-run';
-import { useLiveHost, type LiveControl } from '@/shared/model/live-host';
+import { opsApiAvailable } from '@/shared/api';
+import { envLabelOf } from '@/shared/lib/console-env';
+import { useLiveHost } from '@/shared/model/live-host';
 import { firingCounts, foldAlerts } from '@/shared/model/alert-fold';
+import { liveHostOf } from './live-view';
 
 export interface HostState {
   /** 환경 배지(운영 환경 · 데모 환경) */
   env: { label: string; short: string };
   session: { name: string; initial: string; email: string; role: ConsoleRole; designations: readonly Designation[] };
-  scope: { eventId: string | null; event: { label: string; short: string } | null; stage?: string; tab?: string };
+  scope: { eventId: string | null; event: { label: string; short: string; href?: string } | null; stage?: string; tab?: string };
   /** null이면 위 상태 바에 자동 제어 표시를 두지 않는다(활성 회차 없음) */
   control: ControlStatus | null;
   autoActions: { count: number; needsHuman: boolean };
-  alerts: { sev1: number; sev2: number; sev3: number; note?: string };
-  commands: { myApprovals: number };
-  presence: { operators: number };
-  /** 위 상태 바의 KST 시계(목업 고정 값) */
-  clock: string;
+  /** known이 false면 아직 받지 못했다(0건이 아니다) */
+  alerts: { sev1: number; sev2: number; sev3: number; note?: string; known?: boolean };
+  /** null이면 모른다 */
+  commands: { myApprovals: number | null };
+  presence: { operators: number | null };
+  /** 보드의 고정 시각. 실제 화면은 null이고 셸이 가는 시계를 그린다 */
+  clock: string | null;
 }
 
 export type HostPatch = {
   [K in keyof HostState]?: K extends 'control' ? ControlStatus | null : HostState[K] extends object ? Partial<HostState[K]> : HostState[K];
 };
 
+/** 보드 견본 값. 실제 화면에서는 쓰지 않는다 */
 const BASE: HostState = {
   env: { label: '운영 환경', short: '운영' },
   session: { ...OPERATORS.commander, designations: [] },
@@ -48,7 +54,7 @@ interface HostStore {
   /** 주소의 ?designation=으로 고른 지정(이동해도 남는다). null이면 고르지 않음 */
   designation: DesignationChoice | null;
   /**
-   * 서버 GET /v1/ops/auth/sessions/me에서 받은 로그인 세션(이름·역할·지정). null이면 보드 목업 역할을 쓴다.
+   * 서버 GET /v1/ops/auth/sessions/me에서 받은 로그인 세션(이름·역할·지정). null이면 아직 확인하지 못한 것이다.
    * 미리보기(?state=) 보드는 이 값을 쓰지 않는다(app/layout/ConsoleLayout의 ?role= 처리).
    */
   session: Operator | null;
@@ -73,61 +79,58 @@ export const useHostStore = create<HostStore>()((set) => ({
   clearPreview: () => set({ preview: {} }),
 }));
 
-/** 셸·화면이 읽는 호스트 상태(기본값 ← 서버 세션/역할 ← 화면 덮어쓰기) */
+/**
+ * 보드(견본)를 그리는 화면인가: 개발 서버의 ?state= 미리보기이거나, 관제 API 주소가 없는 빌드다.
+ * 거짓이면 실제 화면이라 견본 값(BASE)과 화면 덮어쓰기(usePreviewHost)를 쓰지 않는다.
+ */
+export function useBoardHost(): boolean {
+  const [params] = useSearchParams();
+  return (__PREVIEW__ && params.get('state') !== null) || !opsApiAvailable();
+}
+
+/** 셸·화면이 읽는 호스트 상태. 실제 화면은 서버 값만(live-view), 보드는 견본 ← 역할 ← 화면 덮어쓰기다 */
 export function useHost(): HostState {
+  const board = useBoardHost();
   const role = useHostStore((s) => s.role);
   const signed = useHostStore((s) => s.session);
   const p = useHostStore((s) => s.preview);
   const designation = useHostStore((s) => s.designation);
+  const live = useLiveHost((s) => s);
+  if (!board) {
+    return liveHostOf({
+      env: envLabelOf(__CONSOLE_ENV__, __PREVIEW__),
+      session: signed,
+      eventId: live.scope.eventId,
+      eventInfo: live.eventInfo,
+      control: live.control,
+      autoActions: live.autoActions,
+      // 경보 수는 펼친 걸린 경보만 센다(접힌 경보는 뺀다, F-03-3)
+      alerts: { known: live.alertsKnown, ...firingCounts(foldAlerts(live.alerts).shown) },
+      myApprovals: live.commands.known ? live.commands.pending.length : null,
+      operators: live.presence.length,
+    });
+  }
   // 지정은 화면 덮어쓰기(보드의 사람)보다 주소에서 고른 값이 이긴다
   const chosen = designation ? { designations: designationsOf(designation) } : {};
-  // 늘 여는 흐름이 열려 있으면 접속자 수·내 승인 대기 수·걸린 경보 수를 실제 값으로 덮는다(화면 덮어쓰기가 이긴다, ADR-0360)
-  const connected = useLiveHost((s) => s.connected);
-  const livePresence = useLiveHost((s) => s.presence.length);
-  const livePending = useLiveHost((s) => s.commands.pending.length);
-  const liveAlerts = useLiveHost((s) => s.alerts);
-  const liveControl = useLiveHost((s) => s.control);
-  const counts = firingCounts(foldAlerts(liveAlerts).shown);
-  const live = connected
-    ? { presence: { operators: livePresence }, myApprovals: livePending, alerts: counts, control: controlStatusOf(liveControl) }
-    : { presence: {}, myApprovals: undefined, alerts: {}, control: undefined };
-  const who = signed ?? OPERATORS[role];
+  const who = OPERATORS[role];
   const base = { ...BASE.session, ...who, designations: who.designations ?? [] };
-  // 서버 세션이 있으면 화면 덮어쓰기(보드의 사람)가 그것을 바꾸지 않는다. 미리보기(?state=)는 셸이 세션을 비워 보드 값을 쓴다
-  const session: HostState['session'] = signed
-    ? base
-    : {
-        ...base,
-        ...p.session,
-        ...chosen,
-        designations: chosen.designations ?? p.session?.designations ?? base.designations,
-      };
+  const session: HostState['session'] = {
+    ...base,
+    ...p.session,
+    ...chosen,
+    designations: chosen.designations ?? p.session?.designations ?? base.designations,
+  };
   return {
     env: { ...BASE.env, ...p.env },
     session,
     scope: { ...BASE.scope, ...p.scope },
-    control: p.control !== undefined ? p.control : live.control !== undefined ? live.control : BASE.control,
+    control: p.control !== undefined ? p.control : BASE.control,
     autoActions: { ...BASE.autoActions, ...p.autoActions },
-    alerts: { ...BASE.alerts, ...live.alerts, ...p.alerts },
-    commands: { myApprovals: session.role === 'viewer' ? 0 : (live.myApprovals ?? BASE.commands.myApprovals), ...p.commands },
-    presence: { ...BASE.presence, ...live.presence, ...p.presence },
+    alerts: { ...BASE.alerts, ...p.alerts },
+    commands: { myApprovals: session.role === 'viewer' ? 0 : BASE.commands.myApprovals, ...p.commands },
+    presence: { ...BASE.presence, ...p.presence },
     clock: p.clock ?? BASE.clock,
   };
-}
-
-/** 호스트 control 슬라이스를 위 상태 바 배지 값으로(모르면 배지를 두지 않는다) */
-function controlStatusOf(c: LiveControl): ControlStatus | null {
-  switch (c.kind) {
-    case 'ok':
-    case 'raise-stopped':
-    case 'no-input':
-    case 'emergency-stop':
-      return { kind: c.kind };
-    case 'paused':
-      return { kind: 'paused', remaining: '' };
-    default:
-      return null;
-  }
 }
 
 /**

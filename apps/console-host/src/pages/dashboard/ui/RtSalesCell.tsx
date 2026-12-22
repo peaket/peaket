@@ -16,6 +16,7 @@ export function RtSalesCell({ id, style }: { id: string; style?: CSSProperties }
   const eventId = useLiveHost((s) => s.scope.eventId);
   const services = useMemo(() => servicesFor('rt-sales'), []);
   const [value, setValue] = useState<RtSalesValue | 'failed' | null>(null);
+  const [attempt, setAttempt] = useState(0);
   useEffect(() => {
     let alive = true;
     setValue(null);
@@ -30,9 +31,9 @@ export function RtSalesCell({ id, style }: { id: string; style?: CSSProperties }
       alive = false;
       off();
     };
-  }, [services, eventId]);
+  }, [services, eventId, attempt]);
   if (value === null) return <Skeleton title={TITLE} style={style} />;
-  if (value === 'failed') return <FailCard title={TITLE} style={style} />;
+  if (value === 'failed') return <FailCard title={TITLE} style={style} onRetry={() => setAttempt((n) => n + 1)} />;
   const v = rtSalesViewOf(value);
   return (
     <section className="widget" role="region" aria-labelledby={id} style={style} data-source="rt" data-widget={RT_SALES_KEY} data-slot-state="value">

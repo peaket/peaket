@@ -139,7 +139,8 @@ export function LiveDiagnosticsSlot({ eventId, id }: { eventId: string | null; i
 export function LiveAlertSlot({ style }: { style?: CSSProperties }) {
   const alerts = useLiveHost((s) => s.alerts);
   const eventId = useLiveHost((s) => s.scope.eventId);
-  return <LiveAlertPanel alerts={alerts} eventId={eventId} style={style} />;
+  const known = useLiveHost((s) => s.alertsKnown);
+  return <LiveAlertPanel alerts={alerts} eventId={eventId} known={known} style={style} />;
 }
 
 export function LiveControlBanner() {
@@ -264,7 +265,7 @@ export function LiveReadinessPanel({ eventId, role }: { eventId: string | null; 
 
   if (!shown) {
     return (
-      <section className={failed ? 'widget is-error' : 'widget'} role="region" aria-labelledby="w-pf" style={{ gridColumn: '1 / -1' }} data-slot-state={failed ? 'fallback' : 'loading'}>
+      <section className={failed ? 'widget is-error' : 'widget'} role="region" aria-labelledby="w-pf" style={{ gridColumn: '1 / -1' }} data-slot-state={failed || !eventId ? 'fallback' : 'loading'}>
         <div className="widget-head wrap">
           <h2 className="t-sm fw-b" id="w-pf">
             T-30분 점검
@@ -275,7 +276,7 @@ export function LiveReadinessPanel({ eventId, role }: { eventId: string | null; 
         </div>
         <div className="widget-body" style={{ gap: 8 }}>
           <p className="t-xs muted" role={failed ? 'alert' : 'status'}>
-            {failed ? '점검 값을 받지 못했습니다(core-svc 판매 설정·지표 창고). 그 칸만 다시 읽을 수 있습니다.' : '점검 값을 불러오는 중입니다…'}
+            {!eventId ? '회차를 고르면 점검 값을 읽습니다.' : failed ? '점검 값을 받지 못했습니다(core-svc 판매 설정·지표 창고). 그 칸만 다시 읽을 수 있습니다.' : '점검 값을 불러오는 중입니다…'}
           </p>
           {failed ? (
             <button className="btn btn-outline btn-sm" type="button" onClick={() => setReload((n) => n + 1)}>

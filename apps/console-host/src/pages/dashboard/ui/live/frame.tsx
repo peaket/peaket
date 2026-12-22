@@ -1,7 +1,7 @@
 // 실제 값 화면 위젯의 공통 틀(F-03-3 OPS-380): 머리의 '자세히 보기 ↗'(같은 회차·같은 시간대의 Grafana·Sentry 새 탭, ADR-0067)와
 // 아래 '판단:' 한 줄(d5 §7.2 '위젯의 연결 판단', ADR-0069). 화면 글자는 여기서 만들고 서버 값은 숫자·상태만 받는다.
 import { useEffect, useState, type CSSProperties, type ReactNode } from 'react';
-import { detailHref, NEW_TAB, recentRange, type TimeRange } from '@/shared/lib/links';
+import { detailConfigured, detailHref, NEW_TAB, recentRange, type TimeRange } from '@/shared/lib/links';
 import { freshnessOf } from '../../model/live-widgets';
 import { judgementOf } from '../../model/judgement';
 
@@ -29,6 +29,7 @@ export function kst(iso: string | undefined): string {
 }
 
 export function DetailAnchor({ title, kind = 'grafana', panel, eventId, range }: { title: string; kind?: 'grafana' | 'sentry'; panel: string; eventId: string | null | undefined; range: TimeRange }) {
+  if (!detailConfigured(kind)) return null;
   return (
     <a className="link-more" href={detailHref({ kind, panel, eventId, fromMs: range.fromMs, toMs: range.toMs })} {...NEW_TAB} aria-label={`${title} 자세히 보기, ${kind === 'sentry' ? 'Sentry' : 'Grafana'} 새 탭`}>
       자세히 보기

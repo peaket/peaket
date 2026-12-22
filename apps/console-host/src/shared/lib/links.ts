@@ -35,6 +35,10 @@ export interface DetailTarget {
   toMs: number;
 }
 
+/** 빌드에 실제 주소가 있는가. 없으면 실제 화면은 링크를 그리지 않는다(견본 주소로 보내지 않는다) */
+export const detailConfigured = (kind: 'grafana' | 'sentry'): boolean =>
+  read(() => (kind === 'sentry' ? (typeof __CONSOLE_SENTRY_URL__ === 'string' ? __CONSOLE_SENTRY_URL__ : '') : typeof __CONSOLE_GRAFANA_URL__ === 'string' ? __CONSOLE_GRAFANA_URL__ : '')) !== '';
+
 /** '자세히 보기 ↗' 주소. 주소 틀의 원점·경로는 그대로 두고 쿼리만 새로 쓴다 */
 export function detailHref(t: DetailTarget): string {
   const base = new URL(t.kind === 'sentry' ? sentryBase() : grafanaBase());

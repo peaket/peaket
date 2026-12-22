@@ -12,6 +12,8 @@ export interface DashCtx {
   live: boolean;
   /** 실제 값 화면의 고른 회차(?event=, UUID일 때만). 자세히 보기 주소 틀에 넣는다(F-03-3) */
   eventId?: string | null;
+  /** 실제 값 화면에서 서버가 정한 지금 단계의 탭('지금' 배지). 모르면 null */
+  nowTab?: TabKey | null;
   /** 실제 값 화면에서 판정 버튼을 보일 역할(F-03-3) */
   role?: string | null;
 }
