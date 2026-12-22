@@ -4,7 +4,7 @@
 - **바탕**: worktree `.claude/worktrees/web-0503`, 가지 `fix/api-client-long-retry-2026-12-22`, 기준 `develop` = `76813027d`.
 - **Batch-Grade: B [가정]**. 팬·파트너·관제 화면이 함께 쓰는 요청 코드다. 돈·좌석 쓰기의 멱등 키와 본문은 바꾸지 않는다.
 - **차례**: 계획 → 시험(구현 전 실패 확인) → 시험 리뷰(고정) → 구현 → 기록(ADR-0372).
-- **정본**: ADR-0515, docs/api/guidelines.md §8, docs/frontend.md §4.1.
+- **정본**: ADR-0515, docs/api/guidelines.md §5, docs/frontend.md §4.1.
 
 ## 1. 지금 상태
 
@@ -38,7 +38,7 @@
 | I-05 | 되묻는 간격 | `apps/web/src/_pages/booking-result/model/result-runtime.ts` |
 | I-06 | 시험 캐시 | `turbo.json`의 팬 웹 시험 입력에 파트너 앱의 그리기 도우미를 더한다 |
 | I-04 | 문구집과 도우미 목록 | `apps/web/src/shared/i18n/phrases/{en,ja,zh}.json`, `CLAUDE.md`의 '의존 선언 밖 상대 경로' 목록(팬 웹 시험이 파트너 앱의 그리기 도우미를 읽는다) |
-| I-03 | 정본 글 | docs/api/guidelines.md §8, docs/frontend.md §4.1 |
+| I-03 | 정본 글 | docs/api/guidelines.md §5, docs/frontend.md §4.1 |
 
 ### 3.1 운영 확인
 

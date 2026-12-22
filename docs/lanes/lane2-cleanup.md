@@ -419,7 +419,24 @@
 
 ## FEAT-partner-settlement-live-2026-12-22 뒤에 남은 일(2026-12-22, R-1136)
 
-- 다음 작은 묶음에서 고친다: 정산·명단의 판매 요약과 부정 예매 탭이 25초 넘게 '불러오는 중'에 머문다(로컬 서버에서 봄). 로컬에는 통계 저장소가 없어 ops-svc가 503과 `Retry-After: 60`(60초 뒤에 다시 물으라는 머리)을 준다. 공용 클라이언트 `packages/api-client/src/client.ts`는 그 시간을 그대로 기다렸다가 다시 보내느라 그동안 화면에 실패를 알리지 않는다. 서명하는 구매 요청에만 기다림의 상한(`SIGNED_RETRY_WAIT_MAX_MS`)이 있고 나머지 요청에는 없다.
+- ~~다음 작은 묶음에서 고친다: 정산·명단의 판매 요약과 부정 예매 탭이 25초 넘게 '불러오는 중'에 머문다(로컬 서버에서 봄). 로컬에는 통계 저장소가 없어 ops-svc가 503과 `Retry-After: 60`(60초 뒤에 다시 물으라는 머리)을 준다. 공용 클라이언트 `packages/api-client/src/client.ts`는 그 시간을 그대로 기다렸다가 다시 보내느라 그동안 화면에 실패를 알리지 않는다. 서명하는 구매 요청에만 기다림의 상한(`SIGNED_RETRY_WAIT_MAX_MS`)이 있고 나머지 요청에는 없다.~~ — **닫힘(2026-12-22, R-1137)**: 요청 하나의 자동 재시도 기다림을 모두 합쳐 10초 [가정]로 묶었다(ADR-0515).
 - 회차 취소·연기 요청 화면이 취소된 회차에 '취소됨'을 붙이지 못한다(코드로만 봄). `apps/partner/src/_pages/cancellation-request/ui/LiveCancellationRequest.tsx` 198행이 `'CANCELED'`와 견주는데 계약 값(`docs/api/openapi.yaml`의 `EventStatus`)은 `CANCELLED`다.
 - 한계: 정산·명단 화면을 연 채 지금 주소와 같은 `?round=`로 다시 가면(정산 알림을 두 번 누르는 때) 화면이 바뀌지 않는다. 그 사이 다른 탭이나 회차를 골랐어도 그대로다. `?round=` 값이 바뀔 때만 [정산서]에서 새로 시작한다. 정산 알림을 잇는 묶음에서 정한다.
 - 확인하지 않은 것: 정산서가 있는 회차의 실제 화면, 이의 제기, 명단 내려받기 파일, 취소된 회차의 실제 화면(시험으로만 봄), 키보드 초점.
+
+## FIX-api-client-long-retry-2026-12-22 뒤에 남은 일(2026-12-22, R-1137)
+
+자리와 줄 번호는 이 묶음의 끝에서 본 것이다. 503을 '없음'처럼 보이는 자리는 코드만 읽고 찾았고 모든 화면을 다 읽은 것은 아니다(계획 `docs/review/plans/FIX-api-client-long-retry-2026-12-22.md` §6.4).
+
+- 굿즈와 티켓 추가 상품의 결제 시도가 누를 때마다 새 멱등 키(같은 요청이 두 번 처리되지 않게 붙이는 번호)를 쓴다(전부터). `apps/web/src/_pages/shop-checkout/ui/ShopCheckoutLive.tsx` 239행, `apps/web/src/_pages/ticket-addons/ui/TicketAddonsLive.tsx` 218행. 계약과 core-svc 주석은 앞 시도를 '대체됨'으로 닫는다고 하므로 이중 결제로 이어지지 않는다고 보지만, 트랜잭션 코드는 확인하지 않았다. 실패가 일찍 보이므로 조금 더 자주 생긴다. 티켓 결제처럼 키를 지키게 한다.
+- 결제 결과 조회의 30초 한도 빈틈(코드로만 봄): `apps/web/src/_pages/booking-result/model/result-runtime.ts`의 `POLL_TIMEOUT_MS`는 요청 코드의 기다림까지 합쳐 30초에 끊는다. 서버가 20초 넘게 붙잡았다가 503을 주면 기다리는 도중에 끊겨 `Retry-After`를 잃고 0.5~1.5초 뒤 되물을 수 있다. 되묻는 화면의 자동 재시도를 끌지, 30초를 시도마다 잴지 정해야 한다.
+- 503을 '없음'처럼 보이는 자리(이 묶음과 상관없이 전부터):
+  - 파트너 판매 정책 `apps/partner/src/_pages/sale-policy/ui/LiveSalePolicy.tsx` 51행·206행: 명단을 못 읽으면 '올린 명단이 없습니다'.
+  - 파트너 상품 정산 `apps/partner/src/_pages/product-builder/model/settlement-live.ts` 103행, `apps/partner/src/shared/api/problem.ts` 53행: 503을 아직 만들지 않은 기능으로 보아 '결제사 지급대행 연결이 아직 없습니다'. 다시 읽는 버튼이 없다.
+  - 관제 계약 조건 승인 `apps/console-host/src/pages/cs-approvals/ui/ContractApprovalCard.tsx` 52행: 목록을 못 읽으면 카드가 사라져 기다리는 승인이 없는 것처럼 보인다.
+  - 관제 CS 처리함 `apps/console-host/src/pages/cs-inbox/ui/ConnectedPage.tsx` 178행: 이어진 승인을 못 읽은 것과 없는 것을 같은 값(null)으로 둔다.
+  - 팬 문의하기 관련 주문 `apps/web/src/_pages/inquiry-new/api/orders.ts` 19~22행: 티켓·굿즈 가운데 한쪽만 실패하면 알리지 않고 그쪽 주문만 빠진다.
+  - 팬 홈 찜한 공연 `apps/web/src/_pages/home/ui/HomePersonal.tsx` 181행: 못 읽으면 줄이 사라진다.
+  - 팬 예매 제한 `apps/web/src/entities/me/restriction-store.ts` 37행: 못 읽으면 제한 없음으로 본다. ADR-0213 결정 2가 정한 동작이라 고칠 일이 아니라 알아 둘 일이다.
+- 팬 후기 목록은 읽지 못하면 '지금은 후기를 볼 수 없습니다'만 보이고 다시 읽는 버튼이 없다. `apps/web/src/widgets/reviews/ui/ReviewModalsClient.tsx`의 `listProblem`(177행). 공연 상세의 후기 요약 `apps/web/src/_pages/event-detail/ui/DetailReviews.tsx` 113행도 버튼이 없다.
+- 확인하지 않은 것: 팬 후기 쓰기와 결제 결과 화면의 실제 브라우저 확인, 관제 화면에서 새로 바로 보이게 된 503, 파트너 첫 화면 자바스크립트 크기.
