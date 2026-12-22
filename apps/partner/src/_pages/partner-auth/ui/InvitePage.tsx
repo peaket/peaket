@@ -1,25 +1,36 @@
 // SCR-020 파트너 초대 수락(/invite#token=, d5 §6.1 ④, 보드 SCR-020 isInvite 블록). 셸 없이 가운데 카드(폭 480·lg 520).
-// 단계: 비밀번호 만들기 → 인증 앱 등록 → 패스키 등록 → 복구 코드 보관. 보드는 2·3단계를 그렸다.
-// '초대 만료'는 보드처럼 로그인 카드 안에 그린다. 실제 화면은 열리자마자 주소에서 토큰을 지운다.
+// ?state=가 없으면 서버에 잇는 초대 수락(InviteLive), 있으면 퍼블리싱 보드를 고른다(로그인 화면과 같은 규칙).
+// 보드는 네 단계 가운데 2·3단계를 그렸고, '초대 만료'는 로그인 카드 안에 그린다.
 import Link from 'next/link';
 import { previewHref } from '@peaket/ds/Preview';
 import { stellaOrg } from '@/entities/partner-org';
 import { routes } from '@/shared/config/routes';
 import { INVITE_STATES } from '@/shared/config/states/scr020-auth';
 import { cx } from '@/shared/lib/cx';
-import { readPreview, type RouteProps } from '@/shared/lib/preview';
+import { readParam, readPreview, type RouteProps } from '@/shared/lib/preview';
 import { PreviewStateSwitcher } from '@/shared/ui/PreviewStateSwitcher';
+import { loginModeOf } from '../model/login-live';
 import { qrCells } from '../model/qr';
-import { AuthFrame, Step, TextButton } from './AuthFrame';
+import { AuthFrame, TextButton } from './AuthFrame';
+import { InviteLive } from './InviteLive';
+import { InviteStepper } from './InviteStepper';
 import { LoginCard } from './LoginCard';
 
-const STEPS = ['비밀번호 만들기', '인증 앱 등록', '패스키 등록', '복구 코드 보관'] as const;
 const QR = qrCells(23);
 
 export default async function InvitePage({ searchParams }: RouteProps) {
-  const pv = readPreview(await searchParams, INVITE_STATES, '초대 수락');
+  const sp = await searchParams;
+  const pv = readPreview(sp, INVITE_STATES, '초대 수락');
   const switcher = <PreviewStateSwitcher path={routes.invite()} states={INVITE_STATES} current={pv.state} keep={pv.keep} />;
   const dark = pv.theme === 'dark';
+
+  if (loginModeOf({ state: readParam(sp, 'state') }) === 'live') {
+    return (
+      <AuthFrame dark={dark} titleId="iv-title" wide gap={24}>
+        <InviteLive />
+      </AuthFrame>
+    );
+  }
 
   if (pv.state === '초대 만료') {
     return (
@@ -130,45 +141,6 @@ export default async function InvitePage({ searchParams }: RouteProps) {
         </>
       )}
     </AuthFrame>
-  );
-}
-
-/** 초대 수락 단계 막대: 데스크톱(lg)은 가로 한 줄, 태블릿·휴대폰은 네 칸 격자(번호 위·이름 아래, 보드 SCR-020-t·m) */
-function InviteStepper({ current }: { current: 2 | 3 }) {
-  const status = (i: number) => (i + 1 < current ? 'done' : i + 1 === current ? 'current' : 'upcoming') as 'done' | 'current' | 'upcoming';
-  return (
-    <>
-      <nav className="stepper max-lg:hidden" aria-label="초대 수락 단계">
-        {STEPS.map((label, i) => (
-          <span key={label} className="contents">
-            {i > 0 ? <span className={status(i - 1) === 'done' ? 'step-line is-done' : 'step-line'} /> : null}
-            <Step n={i + 1} label={label} status={status(i)} />
-          </span>
-        ))}
-      </nav>
-      <nav className="stepper grid grid-cols-4 items-start gap-0 lg:hidden" aria-label="초대 수락 단계">
-        {STEPS.map((label, i) => {
-          const st = status(i);
-          return (
-            <span
-              key={label}
-              className={cx('step', st === 'done' && 'is-done', st === 'current' && 'is-current')}
-              aria-current={st === 'current' ? 'step' : undefined}
-              style={{ flexDirection: 'column', alignItems: 'stretch', gap: 6, whiteSpace: 'normal' }}
-            >
-              <span className="row" style={{ gap: 6 }}>
-                <span className="step-num">{st === 'done' ? <i className="ic ic-check" aria-hidden="true" /> : i + 1}</span>
-                {i < STEPS.length - 1 ? <span className={st === 'done' ? 'step-line is-done' : 'step-line'} style={{ marginRight: 6 }} /> : null}
-              </span>
-              <span>
-                {label}
-                {st === 'done' ? <span className="sr-only">(완료)</span> : null}
-              </span>
-            </span>
-          );
-        })}
-      </nav>
-    </>
   );
 }
 

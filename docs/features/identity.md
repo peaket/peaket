@@ -452,6 +452,11 @@ sequenceDiagram
   - 알림 종류에 `PASSKEY_ADDED`·`PASSKEY_REMOVED`를 더한다. 요청 로그 가림 목록에 `reauthStep`·`reauthToken`을 더한다(`@peaket/platform` log.ts).
   - 남는 한계: 처음 패스키는 비밀번호·TOTP만으로 등록된다. 그래서 패스키가 없는 계정은 실시간 중계 피싱으로 첫 패스키를 빼앗길 수 있다. 알림 메일로 줄이고, 패스키가 필수인 역할은 초대 수락 때 등록하게 해(2026-12-02 F-09-6) 그 틈을 닫는다. 서명 횟수를 세던 인증기가 고장으로 값을 잃으면 그 패스키는 쓰지 못한다(지우고 다시 등록한다). 재인증 대화상자와 내 계정 패스키 줄(SCR-020·SCR-028)은 콘솔 화면 단계다.
 - **관리 계정 초대 수락의 첫 구현(2026-12-02, F-09-6 BOT-152, ADR-0322 결정 1이 BAT-046으로 미뤄 둔 서버 몫)**: 위 '관리 계정 관리 API'의 초대 링크를 받는 경로다. openapi의 `/v1/{partner,ops}/auth/invitation-acceptances`·`invitation-passwords`·`invitation-totp-enrollments`·`invitation-totp-confirmations`·`invitation-passkey-registrations`·`invitation-passkeys`·`invitation-completions` 콘솔별 7개, 모두 14개다. 초대 링크 토큰은 SHA-256만 저장하고 24시간이며, 시작하면 30분 [가정] 단계 토큰(43자, SHA-256만 저장, 한 초대에 하나)을 준다. 단계는 `PASSWORD`→`TOTP`→`PASSKEY`이고, 완료는 `recoveryCodesSaved: true`와 필수 역할(`partner_admin`·`operator`·`commander`)의 패스키 하나를 요구한다. 완료 트랜잭션은 상태를 ACTIVE로 바꾸고 초대 토큰·단계 토큰·대기 시드를 지우며 `invitation_accepted_at`을 적는다. 다시 시작하면 앞서 저장한 비밀번호·대기 시드·복구 코드·패스키를 지우고 처음부터 한다. 재초대·삭제·만료 정비는 초대 토큰·단계 토큰·단계 상태·수락 시각을 함께 지운다. 저장 칸은 `admin_account.invite_step_*`(마이그레이션 0041)와 `invitation_accepted_at`(0043)이고, 적용·삭제·재초대·만료·완료는 실제 PostgreSQL 18 통합 시험 `test-int/admin-invitation-acceptance.int.test.ts`가 본다. 관제의 초대·재초대·삭제 감사는 ops-svc가 `ADMIN_ACCOUNT_*`로 남긴다. 남은 것: SCR-064 화면과 콘솔 세션 표시.
+  - **파트너 화면 연결(추천 적용 2026-12-22, SCR-020 ④)**: 파트너 콘솔 `/invite`가 위 파트너 경로 일곱을 차례로 부른다. 견본은 `?state=`가 있을 때만 그린다.
+    - **비밀 값**: 초대 토큰·단계 토큰·설정 키·복구 코드는 화면 메모리에만 둔다. 토큰은 주소에서 바로 지운 뒤, 화면 틀(Next.js)의 라우터가 기억하는 주소도 바꾼다. 라우터가 처음 연 주소를 조각까지 기억했다가 주소창에 다시 쓰기 때문이다(브라우저에서 확인).
+    - **QR**: 등록 주소를 브라우저 안에서 QR로 그린다. 팬 웹·스캐너와 같은 `qrcode` 1.5.4를 이 단계에서만 늦게 싣고, 싣지 못하면 설정 키만 보인다.
+    - **답을 받지 못했을 때**: 자동으로 다시 보내지 않는다. 앞 단계의 답을 잃어 차례가 어긋나면(409) 같은 링크로 처음부터 한다. 활성화의 답을 잃은 뒤 단계가 사라졌으면(410) 이미 활성화됐을 수 있으므로 로그인부터 권한다.
+    - **확인**: `apps/partner/src/_pages/partner-auth/model/invite-live.test.mjs`·`model/invite-token.test.mjs`·`ui/invite-wiring.test.mjs`, `apps/partner/src/shared/api/partner-invitation.test.mjs`·`passkey-registration.test.mjs`. 전체 단계는 Chromium의 가상 패스키 기기와 브라우저 안의 대역 답으로 끝까지 갔다. 실제 서버·실제 인증 앱·실제 패스키 기기로는 `미실행`이다.
 
 ### 6.1 현장 스태프 계정과 스캐너 로그인(FR-046, POL-031, ADR-0030, ADR-0051, ADR-0490)
 

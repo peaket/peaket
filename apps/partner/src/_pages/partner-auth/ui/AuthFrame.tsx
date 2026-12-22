@@ -103,10 +103,10 @@ export function LoginStepper({ current }: { current: 1 | 2 }) {
   );
 }
 
-/** 링크 모양의 버튼(대상 경로가 정본에 없는 '복구 코드로 …') */
-export function TextButton({ children }: { children: ReactNode }) {
+/** 링크 모양의 버튼('복구 코드로 …'·'나중에 등록'). 보드 미리보기는 onClick 없이 모양만 쓴다 */
+export function TextButton({ children, onClick, disabled }: { children: ReactNode; onClick?: () => void; disabled?: boolean }) {
   return (
-    <button className="link-more" type="button" style={{ alignSelf: 'flex-start', background: 'transparent', border: 0, padding: 0, cursor: 'pointer' }}>
+    <button className="link-more" type="button" onClick={onClick} disabled={disabled} style={{ alignSelf: 'flex-start', background: 'transparent', border: 0, padding: 0, cursor: 'pointer' }}>
       {children}
       <i className="ic ic-chevron-right" aria-hidden="true" />
     </button>
