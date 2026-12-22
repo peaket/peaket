@@ -9,7 +9,7 @@ import { fileURLToPath } from 'node:url';
 import { createService, DEADLINE_HEADER, fakeClock, PROBLEM_TYPE_BASE, ProblemError, purchaseMac, purchaseMacInput } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { type AccountContacts, type CreateOrderRejection, ORDER_PROBLEMS, orderResponseOf } from '../src/modules/booking/index.js';
+import { type AccountContacts, type CreateOrderRejection, ORDER_PROBLEMS, type OrderHolds, orderResponseOf } from '../src/modules/booking/index.js';
 import { MemoryPurchaseSessions } from '../src/modules/inventory/index.js';
 import { setWriteBulkheadLimit, WRITE_BULKHEAD_DEFAULT_LIMIT } from '../src/write-bulkhead.js';
 import { AcceptFakes } from './accept-cases.js';
@@ -65,13 +65,19 @@ const accountPhoneLive = { on: false };
 const httpAccountContacts: AccountContacts = {
   phoneOf: (id, ms) => (accountPhoneLive.on ? fx.accountContacts.phoneOf(id, ms) : Promise.resolve({ status: 'OK', phone: '010-1234-5678' })),
 };
+/** 홀드 확인이 던질 오류(좌석 Redis의 키가 망가졌을 때 운영 RedisOrderHolds가 던지는 것). 없으면 가짜가 그대로 답한다 */
+const holdFault: { error: Error | undefined } = { error: undefined };
+const httpHolds: OrderHolds = {
+  check: (q, o) => (holdFault.error ? Promise.reject(holdFault.error) : fx.holds.check(q, o)),
+  limit: (q, o) => fx.holds.limit(q, o),
+};
 let svc: Awaited<ReturnType<typeof createService>>;
 beforeAll(async () => {
   // 뼈대 단계에서는 BookingModule.register가 '미구현'을 던져 여기서 멈춘다(이 파일의 시험이 모두 그 까닭으로 실패한다)
   svc = await createService({
     name: 'purchase-svc',
     // 결제 접수 칸(accepts·slots, PRF-162)은 결제 접수 가짜로 채운다(이 파일은 주문 생성만 본다. 결제 접수는 accept-http.test.ts)
-    module: AppModule.register({ memory: true, sessions, booking: { ...fx.ports(), accountContacts: httpAccountContacts, ...new AcceptFakes().bookingPorts(), consentVersion: CONSENT_VERSION, clock, approvalBasis: { orders: approvalOrders }, bookingNumbers: fx.bookingNumbers } }),
+    module: AppModule.register({ memory: true, sessions, booking: { ...fx.ports(), holds: httpHolds, accountContacts: httpAccountContacts, ...new AcceptFakes().bookingPorts(), consentVersion: CONSENT_VERSION, clock, approvalBasis: { orders: approvalOrders }, bookingNumbers: fx.bookingNumbers } }),
     purchaseSessions: sessions,
     env: { PEAKET_ENV: 'ci' },
     clock,
@@ -84,6 +90,7 @@ afterAll(async () => {
 beforeEach(() => {
   fx.reset();
   accountPhoneLive.on = false;
+  holdFault.error = undefined;
 });
 
 describe('IR-30 approval-basis HTTP', () => {
@@ -375,6 +382,38 @@ describe('거절 → 문제 상세(ORDER_PROBLEMS 전부)', () => {
     expect(r.statusCode).toBe(500);
     expect(json(r)).toMatchObject({ type: 'about:blank', status: 500 });
     expect(r.payload).not.toContain('DBSECRET');
+  });
+});
+
+/** 그 뒤에 쓰인 로그 줄 가운데 이 요청의 정규 로그 줄(status 500). 5xx는 표본과 관계없이 늘 남는다 */
+const failedLines = (from: number) => logLines.slice(from).map((l) => JSON.parse(l) as { status?: number; err?: { type: string; message: string } }).filter((l) => l.status === 500);
+
+describe('좌석 Redis의 키가 망가졌을 때의 500(로그에는 코드와 키 종류만, docs/security/asvs/seat-hold.md 16.2.5, 구현 리뷰 IR-11)', () => {
+  test.each([
+    ['구매 세션의 홀드 좌석 목록', `s:{event:${EVENT}}:holds:${PSID}`, 'holds'],
+    ['좌석의 홀드', `s:{event:${EVENT}}:hold:12`, 'hold'],
+  ])('FR-010 HL-12 ① 홀드 확인이 망가진 키(%s)의 오류로 끝나면 500이고, 응답과 로그 어디에도 구매 세션 ID와 키 이름이 없다. 정규 로그에는 코드와 키 종류만 남는다 [ASVS v5.0.0-16.2.5]', async (_what, key, kind) => {
+    holdFault.error = new Error(`ERR PEAKET_CORRUPT_KEY ${key}`);
+    const from = logLines.length;
+    const r = await post(okBody());
+    expect(r.statusCode).toBe(500);
+    expect(json(r)).toMatchObject({ type: 'about:blank', status: 500 });
+    expect(failedLines(from).map((l) => ({ type: l.err?.type, message: l.err?.message }))).toEqual([{ type: 'SeatLuaFailure', message: `좌석 Lua 오류 CORRUPT_KEY ${kind}` }]);
+    const written = logLines.slice(from).join('\n');
+    for (const secret of [PSID, key, 's:{event:']) {
+      expect(r.payload, secret).not.toContain(secret);
+      expect(written, secret).not.toContain(secret);
+    }
+    expect(fx.created).toHaveLength(0);
+  });
+
+  test('FR-010 HL-12 ② 키 이름이 없는 보통 오류는 바꾸지 않는다: 500의 정규 로그에 그 오류의 이름과 글이 그대로 남는다(좌석 오류로 바꾸면 원인을 잃는다)', async () => {
+    holdFault.error = new RangeError('홀드 확인 Lua가 모르는 결과를 돌려줬다: WAT');
+    const from = logLines.length;
+    const r = await post(okBody());
+    expect(r.statusCode).toBe(500);
+    expect(json(r)).toMatchObject({ type: 'about:blank', status: 500 });
+    expect(failedLines(from).map((l) => ({ type: l.err?.type, message: l.err?.message }))).toEqual([{ type: 'RangeError', message: '홀드 확인 Lua가 모르는 결과를 돌려줬다: WAT' }]);
   });
 });
 
