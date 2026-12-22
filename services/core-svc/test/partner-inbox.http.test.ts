@@ -12,7 +12,7 @@ afterEach(async () => {
 
 describe('파트너 알림함(메모리)', () => {
   test('PI-01~PI-11 공용 계약 사례가 비어 있지 않다', () => {
-    expect(partnerInboxCases).toHaveLength(26);
+    expect(partnerInboxCases).toHaveLength(27);
   });
 
   test.each(partnerInboxCases)('$name', async ({ run }) => {

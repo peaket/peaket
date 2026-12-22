@@ -4,7 +4,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { flat, held, nameOf, offline, ok, status, textOf } from '../../shared/lib/render.test.harness.mjs';
-import { consoleServer, everyFrame, inboxBadge, inboxButton, inboxPanel, MOCK_WORDS, NOTICES, openConsole, openInbox, READ_ALL, SESSION, sessionOf, TOUCHED_KEY, UNREAD } from '../../shared/lib/render.test.console.mjs';
+import { bellKnowsNothing, consoleServer, everyFrame, inboxBadge, inboxButton, inboxPanel, MOCK_WORDS, NOTICES, openConsole, openInbox, READ_ALL, SESSION, sessionOf, TOUCHED_KEY, UNREAD } from '../../shared/lib/render.test.console.mjs';
+
+// 실행 환경의 시간대에 기대 날짜·시각을 그리면 드러나게, UTC보다 늦은 곳에 고정한다(KST PC에서 우연히 맞는 일을 막는다)
+process.env.TZ = 'America/New_York';
 
 const EMPTY = '아직 알림이 없습니다';
 const NOT_HERE = '정산·회차 취소·긴급 공지는 아직 여기에 모이지 않습니다';
@@ -59,7 +62,7 @@ const press = async (s, name) => {
   return s.click(b);
 };
 const noFalseWords = (s) => {
-  for (const [i, frame] of everyFrame(s).entries()) for (const word of [...MOCK_WORDS, '0건', '모두 읽었습니다']) assert.ok(!frame.text.includes(word), `${i}번째 그림에 '${word}'이(가) 보인다`);
+  for (const [i, frame] of everyFrame(s).entries()) for (const word of [...MOCK_WORDS, '0건', '모두 읽었', '알림이 없']) assert.ok(!frame.text.includes(word), `${i}번째 그림에 '${word}'이(가) 보인다`);
 };
 
 /* ---------- PI-12 배지 ---------- */
@@ -88,11 +91,11 @@ for (const [n, what, answer] of [['⑤', '500', status(500)], ['⑥', '503', sta
     await s.until(() => s.server.count('GET', COUNT_PATH) >= 1, '수 묻기');
     await s.settle();
     assert.equal(inboxBadge(s), '');
-    assert.doesNotMatch(nameOf(inboxButton(s)), /\d/);
     // 수를 모르는 채로 열어도 모두 읽었다거나 0건이라고 하지 않는다
     await openInbox(s);
     await panelHas(s, '봄 연극');
     noFalseWords(s);
+    bellKnowsNothing(s);
   });
 }
 
@@ -101,13 +104,23 @@ test('PI-12 ⑦ 수를 읽는 동안에도 버튼이 있고, 시안의 3건도 0
   const s = await openConsole(t, { server: consoleServer({ [UNREAD]: answer }) });
   await s.until(() => s.server.count('GET', COUNT_PATH) === 1, '수 묻기');
   assert.equal(inboxBadge(s), '');
-  assert.doesNotMatch(nameOf(inboxButton(s)), /\d/);
   noFalseWords(s);
+  bellKnowsNothing(s);
   answer.release();
   await badgeIs(s, '7');
 });
 
 /* ---------- PI-13 목록 ---------- */
+
+/** 읽는 중이라는 표시: '불러오는 중' 글, 글이 있는 role=status, aria-busy 가운데 보이는 것 */
+function busySigns(s) {
+  const all = [inboxPanel(s), ...flat(inboxPanel(s))];
+  return [
+    ...(words(inboxPanel(s)).includes('불러오는 중') ? ['글'] : []),
+    ...(all.some((n) => n.getAttribute('aria-busy') === 'true') ? ['aria-busy'] : []),
+    ...all.filter((n) => n.getAttribute('role') === 'status' && words(n) !== '').map((n) => `status:${words(n)}`),
+  ];
+}
 
 test('PI-13 ① 알림함을 열 때 목록을 읽고, 읽는 동안 빈 목록이라고도 실패라고도 하지 않으며, 온 차례대로 보인다', async (t) => {
   const answer = held(ok({ items: [approved(2, '봄 연극'), approved(1, '여름 페스티벌', { readAt: '2026-12-22T00:00:00.000Z' })], nextCursor: null }));
@@ -118,9 +131,12 @@ test('PI-13 ① 알림함을 열 때 목록을 읽고, 읽는 동안 빈 목록�
   await s.until(() => s.server.count('GET', LIST_PATH) === 1, '목록 읽기');
   const loading = words(inboxPanel(s));
   assert.ok(!loading.includes(EMPTY) && !panelButton(s, '다시 시도'), loading);
+  const busy = busySigns(s);
+  assert.ok(busy.length > 0, `읽는 중이라는 표시가 없다: ${loading}`);
   noFalseWords(s);
   answer.release();
   await panelHas(s, '봄 연극');
+  assert.deepEqual(busySigns(s).filter((sign) => busy.includes(sign)), [], '다 읽었는데 읽는 중 표시가 남았다');
   const text = words(inboxPanel(s));
   assert.ok(text.indexOf('봄 연극') < text.indexOf('여름 페스티벌'), text);
   assert.ok(text.includes(NOT_HERE), text);
@@ -143,6 +159,8 @@ test('PI-13 ③ 목록을 읽지 못하면 빈 목록이라고 하지 않고 [�
   await openInbox(s);
   await s.until(() => panelButton(s, '다시 시도'), '[다시 시도]');
   assert.ok(!words(inboxPanel(s)).includes(EMPTY));
+  assert.ok(words(inboxPanel(s)).includes(NOT_HERE), '실패하면 모이지 않는 종류를 알리지 않는다');
+  assert.deepEqual(busySigns(s).filter((sign) => sign === '글' || sign === 'aria-busy'), [], '실패했는데 읽는 중이라고 한다');
   s.server.routes[NOTICES] = ok({ items: [approved(1, '봄 연극')], nextCursor: null });
   await press(s, '다시 시도');
   await panelHas(s, '봄 연극');
@@ -193,9 +211,10 @@ const KINDS = [
   { n: '④', kind: 'SALE_REVIEW_REJECTED', vars: { productionTitle: '봄 연극', reason: '포스터 교체', reapproval: true }, targetId: PRODUCTION, title: '변경 승인이 반려되었습니다', also: ['봄 연극', '포스터 교체'], to: `/events/${PRODUCTION}/sale-review` },
   { n: '⑤', kind: 'SELLER_CHANGE_DECIDED', vars: { result: 'APPROVED' }, targetId: null, title: '판매자 정보 변경이 반영되었습니다', to: '/settings/seller' },
   { n: '⑥', kind: 'SELLER_CHANGE_DECIDED', vars: { result: 'REJECTED' }, targetId: null, title: '판매자 정보 변경이 반려되었습니다', to: '/settings/seller' },
-  { n: '⑦', kind: 'WEBHOOK_DELIVERY_FAILED', vars: { date: '2026-12-22' }, targetId: ENDPOINT, title: '웹훅을 받지 못한 건이 있습니다', to: '/settings/webhooks' },
+  { n: '⑦', kind: 'WEBHOOK_DELIVERY_FAILED', vars: { date: '2026-12-22' }, targetId: ENDPOINT, title: '웹훅을 받지 못한 건이 있습니다', also: ['12월 22일(화)'], to: '/settings/webhooks' },
   { n: '⑧', kind: 'WEBHOOK_DISABLED', vars: {}, targetId: ENDPOINT, title: '계속 실패해 웹훅 보내기를 멈췄습니다', to: '/settings/webhooks' },
-  { n: '⑨', kind: 'PAYOUT_POSTPONED', vars: { payoutDate: '2026-12-24' }, targetId: null, title: '정산 지급일이 바뀌었습니다', to: '/settings/payout' },
+  { n: '⑨', kind: 'PAYOUT_POSTPONED', vars: { payoutDate: '2026-12-24' }, targetId: null, title: '정산 지급일이 바뀌었습니다', also: ['12월 24일(목)'], to: '/settings/payout' },
+  { n: '⑫', kind: 'PAYOUT_POSTPONED', vars: { payoutDate: '2027-01-05' }, targetId: null, title: '정산 지급일이 바뀌었습니다', also: ['1월 5일(화)'], to: '/settings/payout' },
 ];
 for (const { n, kind, vars, targetId, title, also = [], to } of KINDS) {
   test(`PI-14 ${n} PI-15 ${kind}은 "${title}"로 보이고, 누르면 읽음을 보내고 ${to}로 간다`, async (t) => {
@@ -205,6 +224,8 @@ for (const { n, kind, vars, targetId, title, also = [], to } of KINDS) {
     const text = words(inboxPanel(s));
     // 만든 시각 15:30Z는 KST로 다음 날 00:30이다
     for (const word of [...also, '12/22', '00:30']) assert.ok(text.includes(word), `'${word}'이(가) 없다: ${text}`);
+    // 날짜는 값 그대로도, 0을 채운 꼴로도 보이지 않는다
+    assert.doesNotMatch(text, /\d{4}-\d{2}-\d{2}|\b0\d(월|일)/);
     assert.equal(await follow(s, itemWith(s, title)), to);
     await s.until(() => s.server.writes().length > 0, '읽음 보내기');
     assert.deepEqual(s.server.writes(), [readOf(1)]);
@@ -228,7 +249,7 @@ test('PI-14 ⑪ 반려 사유와 공연 이름의 태그는 해석하지 않고 
   assert.deepEqual(flat(inboxPanel(s)).filter((x) => x.tag === 'img' || x.props.dangerouslySetInnerHTML !== undefined).map((x) => x.tag), []);
 });
 
-test('PI-15 ① 하나를 누르면 그 알림만 읽음이 되고 배지가 하나 준다', async (t) => {
+test('PI-15 ① 하나를 누르면 그 알림만 읽음이 되어 표시가 사라지고 배지가 하나 준다', async (t) => {
   const s = await openConsole(t, { server: inboxServer([approved(1, '봄 연극'), approved(2, '여름 페스티벌')]) });
   await badgeIs(s, '2');
   await openInbox(s);
@@ -236,6 +257,11 @@ test('PI-15 ① 하나를 누르면 그 알림만 읽음이 되고 배지가 하
   await s.click(itemWith(s, '봄 연극'));
   await badgeIs(s, '1');
   assert.deepEqual(s.server.writes(), [readOf(1)]);
+  // 누른 뒤 알림함을 닫든 열어 두든 구현이 고른다. 닫혔으면 다시 연다
+  if (s.all((n) => n.getAttribute('role') === 'dialog' && n.getAttribute('aria-label') === '알림함').length === 0) await openInbox(s);
+  await panelHas(s, '봄 연극');
+  await s.until(() => !textOf(itemWith(s, '봄 연극')).includes(UNREAD_MARK), '누른 알림의 표시가 사라짐');
+  assert.ok(textOf(itemWith(s, '여름 페스티벌')).includes(UNREAD_MARK), '누르지 않은 알림의 표시가 사라졌다');
 });
 
 for (const [n, what, answer] of [['②', '500', status(500)], ['③', '연결 실패', offline], ['④', '404', status(404, 'notification-not-found')]]) {
@@ -280,6 +306,14 @@ for (const [n, what, answer] of [['⑥', '500', status(500)], ['⑦', '연결 �
 /* ---------- PI-16 1분마다 묻기 ---------- */
 
 const MIN = 60_000;
+/** 공용 가드의 401(packages/platform auth.ts의 UnauthorizedException과 도전 머리 → problem-filter.ts의 이름 없는 오류) */
+const unauthorized = () =>
+  new Response(JSON.stringify({ type: 'about:blank', title: 'Unauthorized', status: 401, traceId: '00000000000000000000000000000001' }), {
+    status: 401,
+    headers: { 'content-type': 'application/problem+json', 'www-authenticate': 'Cookie realm="peaket"' },
+  });
+/** 갱신 거절(identity-svc admin-token.controller.ts) */
+const refused = status(401, 'refresh-token-invalid');
 /** 멈춘 시계로 콘솔을 연다. pass(ms)는 그만큼 시간을 보내고 화면을 맞춘다 */
 async function openAt(t, server) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: Date.parse('2026-12-22T02:00:00Z') });
@@ -335,16 +369,31 @@ test('PI-16 ③ 한 번 실패해도 다음 주기에 다시 물어 배지가 �
   await badgeIs(s, '2');
 });
 
+test('PI-16 ⑤ PI-12 한 번 읽은 뒤의 조회가 실패하면 직전에 읽은 수를 그대로 두고, 다음에 성공하면 바꾼다', async (t) => {
+  const { s, asked, pass } = await openAt(t, consoleServer({ [UNREAD]: ok({ count: 6, capped: false }) }));
+  await badgeIs(s, '6');
+  for (const [i, broken] of [status(500), status(503)].entries()) {
+    s.server.routes[UNREAD] = broken;
+    await pass(MIN);
+    assert.equal(asked(), i + 2);
+    assert.equal(inboxBadge(s), '6');
+    assert.ok(nameOf(inboxButton(s)).includes('6'), nameOf(inboxButton(s)));
+  }
+  s.server.routes[UNREAD] = ok({ count: 0, capped: false });
+  await pass(MIN);
+  await badgeIs(s, '');
+});
+
 test('PI-16 ④ 사람이 아무것도 하지 않은 동안 주기 조회가 401을 받아도 세션을 늘리지 않고 로그인 화면으로 보내지 않는다', async (t) => {
   // 문서를 연 것은 사람 동작이라 첫 401은 갱신한다(ADR-0505 결정 1). 그 뒤로는 입력이 없다
   let expired = true;
-  const session = () => (expired ? ((expired = false), status(401)()) : ok(sessionOf())());
+  const session = () => (expired ? ((expired = false), unauthorized()) : ok(sessionOf())());
   const { s, asked, pass } = await openAt(t, consoleServer({ [SESSION]: session, [REFRESH]: ok({}) }));
   await s.until(() => s.server.writes().length === 1, '문서를 연 뒤의 갱신');
   await s.settle();
   const touched = s.localStorage.getItem(TOUCHED_KEY);
-  s.server.routes[UNREAD] = status(401);
-  s.server.routes[REFRESH] = status(401);
+  s.server.routes[UNREAD] = unauthorized;
+  s.server.routes[REFRESH] = refused;
   for (let i = 0; i < 3; i += 1) await pass(MIN);
   await s.show(false);
   await s.show(true);
@@ -353,3 +402,27 @@ test('PI-16 ④ 사람이 아무것도 하지 않은 동안 주기 조회가 401
   assert.equal(s.localStorage.getItem(TOUCHED_KEY), touched);
   assert.deepEqual(s.moves, []);
 });
+
+for (const [n, what, refreshed] of [['⑥', '갱신이 되면 한 번 갱신하고 새 수를 보이며 화면에 남는다', true], ['⑦', '갱신이 거절되면 보던 주소를 next로 로그인 화면에 간다', false]]) {
+  test(`PI-16 ${n} 사람이 누른 뒤의 주기 조회가 401이면 ADR-0505대로 ${what}`, async (t) => {
+    let expired = true;
+    const session = () => (expired ? ((expired = false), unauthorized()) : ok(sessionOf())());
+    const { s, pass } = await openAt(t, consoleServer({ [SESSION]: session, [REFRESH]: ok({}) }));
+    // 문서를 연 몫의 갱신을 먼저 쓴다. 이 뒤로 갱신을 허락하는 것은 아래의 누르기뿐이다
+    await s.until(() => s.server.writes().length === 1, '문서를 연 뒤의 갱신');
+    await s.settle();
+    await pass(1_000);
+    await openInbox(s);
+    let renewed = false;
+    s.server.routes[UNREAD] = () => (renewed ? ok({ count: 5, capped: false })() : unauthorized());
+    s.server.routes[REFRESH] = () => (refreshed ? ((renewed = true), ok({})()) : refused());
+    await pass(MIN);
+    await s.until(() => s.server.writes().length === 2, '사람 입력 뒤의 갱신');
+    if (refreshed) await badgeIs(s, '5');
+    else await s.until(() => s.moves.length > 0, '로그인 화면으로 이동');
+    await s.settle();
+    assert.deepEqual(s.moves, refreshed ? [] : ['/login?next=%2Fsettings%2Faccount']);
+    assert.deepEqual(s.server.writes(), [REFRESH, REFRESH]);
+    assert.deepEqual([...new Set(s.server.calls.map((c) => c.credentials))], ['include']);
+  });
+}

@@ -334,6 +334,28 @@ export const partnerInboxCases: readonly InboxCase[] = [
       for (const limit of ['1', '50']) expect([limit, (await d.list(me, `?limit=${limit}`)).statusCode]).toEqual([limit, 200]);
     },
   },
+  {
+    name: 'PI-07 ③ 쪽을 넘기는 사이 새 알림이 와도 앞 쪽과 겹치지 않고 처음에 있던 나머지가 차례대로 다 나온다',
+    async run(d) {
+      const seller = await d.seller();
+      const me = d.person(seller);
+      await d.fill(seller, 7);
+      const before = (await d.items(me)).map((i) => i.notificationId);
+      const got: string[] = [];
+      let cursor: string | null = null;
+      for (const size of [3, 3, 1]) {
+        const r = await d.list(me, `?limit=3${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`);
+        expect(r.statusCode, r.payload).toBe(200);
+        const page = bodyOf<{ items: { notificationId: string }[]; nextCursor: string | null }>(r);
+        expect(page.items).toHaveLength(size);
+        got.push(...page.items.map((i) => i.notificationId));
+        cursor = page.nextCursor;
+        await d.fill(seller, 1);
+      }
+      expect(cursor).toBeNull();
+      expect(got).toEqual(before);
+    },
+  },
   // ---- PI-08·PI-09 읽음 ----
   {
     name: 'PI-08 ① 읽지 않은 수는 부른 사람의 것이고, 99까지 세고 100부터는 { count: 100, capped: true }다',

@@ -2,7 +2,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { nameOf, status, textOf } from '../../shared/lib/render.test.harness.mjs';
-import { accountMenu, avatars, consoleServer, drawer, everyFrame, inboxBadge, inboxPanel, LOGOUT, MOCK_WORDS, openAccountMenu, openConsole, openInbox, profile, teamLinks, topBar } from '../../shared/lib/render.test.console.mjs';
+import { accountMenu, avatars, bellKnowsNothing, consoleServer, drawer, everyFrame, inboxBadge, inboxPanel, LOGOUT, MOCK_WORDS, openAccountMenu, openConsole, openInbox, profile, teamLinks, topBar } from '../../shared/lib/render.test.console.mjs';
 
 const preview = (state, extra = '') => `?state=${encodeURIComponent(state)}${extra}`;
 const words = (node) => textOf(node).replace(/\s+/g, ' ').trim();
@@ -12,6 +12,7 @@ test('SA-11 ① PI-12 실제 화면의 알림함 버튼은 시안의 3건이 아
   const s = await openConsole(t, { server: consoleServer() });
   await s.until(() => textOf(topBar(s)).includes('해오름컴퍼니'), '회사 이름');
   assert.equal(inboxBadge(s), '');
+  bellKnowsNothing(s);
   await openInbox(s);
   for (const [i, frame] of everyFrame(s).entries()) for (const word of MOCK_WORDS) assert.ok(!frame.text.includes(word), `${i}번째 그림에 시안 값 '${word}'이(가) 보인다`);
 });

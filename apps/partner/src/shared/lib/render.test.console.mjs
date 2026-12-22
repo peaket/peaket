@@ -74,15 +74,18 @@ export async function openDrawer(s) {
 const isAvatar = (n) => (n.getAttribute('class') ?? '').split(' ').includes('avatar');
 /** 화면 전체의 동그란 글자(위 바와 '내 계정' 프로필 카드) */
 export const allAvatars = (s) => s.all(isAvatar).map((n) => textOf(n).trim());
-/** 서버가 내려 준 첫 HTML부터 지금까지 보였던 그림마다의 글과 동그란 글자 */
+/** 서버가 내려 준 첫 HTML부터 지금까지 보였던 그림마다의 글, 동그란 글자, 알림함 버튼의 이름과 배지 */
 export function everyFrame(s) {
   s.tree();
   const html = s.serverHtml;
+  const plain = (part) => part.replace(/<!--.*?-->/g, '').replace(/<[^>]*>/g, '').trim();
+  const isBell = (b) => b.name.startsWith('알림함');
   const server = {
+    bells: [...html.matchAll(/<button([^>]*)>(.*?)<\/button>/gs)].map((m) => ({ name: /aria-label="([^"]*)"/.exec(m[1])?.[1] ?? plain(m[2]), badge: plain(m[2]) })).filter(isBell),
     text: html.replace(/<!--.*?-->/g, '').replace(/<[^>]*>/g, ' ') + [...html.matchAll(/aria-label="([^"]*)"/g)].map((m) => m[1]).join(' '),
     avatars: [...html.matchAll(/class="avatar"[^>]*>([^<]*)</g)].map((m) => m[1].trim()),
   };
-  return [server, ...s.frames.map((f) => ({ text: textOf(f) + flat(f).map((n) => n.getAttribute('aria-label') ?? '').join(' '), avatars: flat(f).filter(isAvatar).map((n) => textOf(n).trim()) }))];
+  return [server, ...s.frames.map((f) => ({ text: textOf(f) + flat(f).map((n) => n.getAttribute('aria-label') ?? '').join(' '), avatars: flat(f).filter(isAvatar).map((n) => textOf(n).trim()), bells: flat(f).filter((n) => n.tag === 'button').map((n) => ({ name: nameOf(n), badge: textOf(n).trim() })).filter(isBell) }))];
 }
 /** 위 바의 동그란 글자(넓은 화면·휴대폰 두 버튼 모두) */
 export const avatars = (s) => {
@@ -103,6 +106,16 @@ export const inboxPanel = (s) => one(s.all((n) => n.getAttribute('role') === 'di
 export async function openInbox(s) {
   await s.click(inboxButton(s));
   return inboxPanel(s);
+}
+/** 읽지 않은 수를 모르는 동안의 모든 그림(첫 HTML부터): 배지가 없고, 버튼 이름이 수도 '없음'도 말하지 않는다 */
+export function bellKnowsNothing(s) {
+  for (const [i, frame] of everyFrame(s).entries()) {
+    for (const { name, badge } of frame.bells) {
+      const where = i === 0 ? '서버가 내려 준 첫 HTML' : `${i}번째 그림`;
+      assert.equal(badge, '', `${where}에 배지가 있다`);
+      assert.doesNotMatch(name, /\d|없|모두/, `${where}의 버튼 이름`);
+    }
+  }
 }
 export const logoutButtons = (s) => s.buttons(/^로그아웃/);
 export const teamLinks = (s) => s.all((n) => n.tag === 'a' && nameOf(n) === '팀 계정');

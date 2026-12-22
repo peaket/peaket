@@ -416,7 +416,7 @@ describe('파트너 알림함의 판매자 경계(DB)', () => {
 });
 
 describe('파트너 알림함 정비 작업(core_maintenance)', () => {
-  test('PI-18 90일이 지난 알림과 그 읽음을 모두 지우고, 90일이 안 된 것과 그 읽음은 남긴다 [ASVS v5.0.0-14.2.7]', async () => {
+  test('PI-18 90일이 지난 알림과 그 읽음을 묶음으로 나눠 모두 지우고, 90일이 안 된 것과 그 읽음은 남긴다 [ASVS v5.0.0-14.2.7]', async () => {
     const seller = await d.seller();
     const now = Date.now();
     const HOUR = 3_600 * SEC;
@@ -427,7 +427,18 @@ describe('파트너 알림함 정비 작업(core_maintenance)', () => {
     const task = coreMaintenanceTasks(role.core_maintenance, systemClock, {}).tasks.find((t) => t.name === 'partner-inbox-purge');
     expect(task, 'partner-inbox-purge 정비 일이 없다').toBeDefined();
     expect(CORE_MAINTENANCE_TASK_NAMES).toContain('partner-inbox-purge');
-    await task!.run(new AbortController().signal);
+    // 지우는 문장마다 몇 줄을 지웠는지 적는다
+    await q('create table test_inbox_deletes (n int not null)');
+    await q("create function test_inbox_count() returns trigger language plpgsql security definer as $$ begin insert into test_inbox_deletes select count(*) from gone; return null; end $$");
+    await q('create trigger test_inbox_count after delete on partner_inbox referencing old table as gone for each statement execute function test_inbox_count()');
+    try {
+      await task!.run(new AbortController().signal);
+    } finally {
+      await q('drop trigger test_inbox_count on partner_inbox');
+    }
+    const batches = (await q<{ n: number }>('select n from test_inbox_deletes')).map((x) => x.n);
+    expect(batches.reduce((sum, n) => sum + n, 0)).toBeGreaterThanOrEqual(12_001);
+    expect(Math.max(...batches), '한 문장으로 다 지웠다(묶음이 아니다)').toBeLessThan(12_000);
     const left = await q<{ id: string }>('select id from partner_inbox where promoter_id = $1 order by created_at', [seller]);
     expect(left.map((x) => x.id)).toEqual([edge, young]);
     const reads = await q<{ notification_id: string }>('select notification_id from partner_inbox_read where notification_id = any($1::uuid[])', [[old, edge, young]]);
@@ -436,22 +447,40 @@ describe('파트너 알림함 정비 작업(core_maintenance)', () => {
 });
 
 describe('운영 시작 파일의 조립', () => {
-  test('PI-04 ⑦ dist/main.js가 켠 웹훅 발송기도 DEAD와 함께 알림을 적는다', async () => {
+  let child: ChildProcess | undefined;
+  let dir: string;
+  let output = '';
+  let exited: Promise<void>;
+  let port: number;
+  let managementPort: number;
+  /** 기다리는 조건이 되기 전에 프로세스가 끝나면 그 출력으로 바로 실패한다 */
+  const alive = <T>(work: Promise<T>): Promise<T> => Promise.race([work, exited.then(() => Promise.reject(new Error(`dist/main.js가 끝났다: ${output.slice(-1_000)}`)))]);
+  /** 떠 있는 프로세스의 지표 가운데 그 종류의 새 알림 수. 아직 내지 않았으면 undefined */
+  const created = async (kind: string): Promise<number | undefined> => {
+    const text = await (await fetch(`http://127.0.0.1:${managementPort}/metrics`)).text();
+    const line = text.split('\n').find((l) => l.startsWith('partner_inbox_created_total{') && l.includes(`kind="${kind}"`));
+    return line === undefined ? undefined : Number(line.split(' ').at(-1));
+  };
+  const kindsOf = async (sellerId: string) => (await q<{ kind: string }>('select kind from partner_inbox where promoter_id = $1', [sellerId])).map((x) => x.kind);
+
+  beforeAll(async () => {
     buildDist();
-    const seller = await d.seller();
-    const endpoint = await d.endpoint(seller);
-    const dir = await mkdtemp(join(tmpdir(), 'peaket-partner-inbox-'));
+    dir = await mkdtemp(join(tmpdir(), 'peaket-partner-inbox-'));
+    [port, managementPort] = [await freePort(), await freePort()];
     const base: Record<string, string> = {};
     for (const k of ['PATH', 'Path', 'SystemRoot', 'TEMP', 'TMP', 'HOME', 'USERPROFILE']) if (process.env[k]) base[k] = process.env[k]!;
     const url = (name: Role) => pg!.urlFor(`${name}_login`, 'peaket-test');
-    const child: ChildProcess = spawn(process.execPath, ['dist/main.js'], {
+    child = spawn(process.execPath, ['dist/main.js'], {
       cwd: SERVICE_DIR,
       env: {
         ...base,
         PEAKET_ENV: 'local',
-        PORT: String(await freePort()),
-        PEAKET_MANAGEMENT_PORT: String(await freePort()),
+        PORT: String(port),
+        PEAKET_MANAGEMENT_PORT: String(managementPort),
         PEAKET_GRPC_PORT: '0',
+        PEAKET_INTERNAL_TOKEN: INTERNAL_TOKEN,
+        // 메일 발송기는 이 시험의 대상이 아니다
+        PEAKET_NOTIFY_WORKER: 'off',
         PEAKET_DATABASE_URL: url('core_app'),
         PEAKET_PARTNER_DATABASE_URL: url('core_partner'),
         PEAKET_OPS_DATABASE_URL: url('core_ops'),
@@ -466,22 +495,41 @@ describe('운영 시작 파일의 조립', () => {
       },
       stdio: ['ignore', 'pipe', 'pipe'],
     });
-    let output = '';
     child.stdout!.on('data', (x) => (output += String(x)));
     child.stderr!.on('data', (x) => (output += String(x)));
-    const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
-    // 기다리는 조건이 되기 전에 프로세스가 끝나면 그 출력으로 바로 실패한다
-    const alive = <T>(work: Promise<T>): Promise<T> => Promise.race([work, exited.then(() => Promise.reject(new Error(`dist/main.js가 끝났다: ${output.slice(-1_000)}`)))]);
-    try {
-      await alive(vi.waitFor(() => expect(output).toContain('업무 gRPC 포트를 열었다'), { timeout: 120_000, interval: 250 }));
-      // 받는 이름은 예약된 .example이라 풀리지 않는다. 실제 전송기가 연결 실패로 끝난다
-      const delivery = await d.seeds.lastTry(endpoint, new Date());
-      await alive(vi.waitFor(async () => expect([await deliveryOf(delivery), output.slice(-500)]).toEqual(['DEAD', expect.anything()]), { timeout: 60_000, interval: 250 }));
-      expect((await q<{ kind: string }>('select kind from partner_inbox where promoter_id = $1', [seller])).map((x) => x.kind)).toEqual(['WEBHOOK_DELIVERY_FAILED']);
-    } finally {
-      child.kill();
-      await exited;
-      await rm(dir, { recursive: true, force: true });
-    }
-  }, 240_000);
+    exited = new Promise<void>((resolve) => child!.once('exit', () => resolve()));
+    await alive(vi.waitFor(() => expect(output).toContain('업무 gRPC 포트를 열었다'), { timeout: 120_000, interval: 250 }));
+  }, 300_000);
+  afterAll(async () => {
+    child?.kill();
+    await exited;
+    await rm(dir, { recursive: true, force: true });
+  });
+
+  test('PI-04 ⑦ dist/main.js가 켠 웹훅 발송기도 DEAD와 함께 알림을 적고, 겹친 두 건에 지표는 1이다', async () => {
+    const seller = await d.seller();
+    const endpoint = await d.endpoint(seller);
+    // 받는 이름은 예약된 .example이라 풀리지 않는다. 실제 전송기가 연결 실패로 끝난다
+    const deliveries = [await d.seeds.lastTry(endpoint, new Date()), await d.seeds.lastTry(endpoint, new Date())];
+    await alive(vi.waitFor(async () => expect([await Promise.all(deliveries.map(deliveryOf)), output.slice(-500)]).toEqual([['DEAD', 'DEAD'], expect.anything()]), { timeout: 60_000, interval: 250 }));
+    expect(await kindsOf(seller)).toEqual(['WEBHOOK_DELIVERY_FAILED']);
+    expect(await created('WEBHOOK_DELIVERY_FAILED')).toBe(1);
+  }, 300_000);
+
+  test('PI-06 ⑤ partner_inbox_created_total은 새로 생긴 알림만 세고, 같은 noticeId가 다시 온 것은 세지 않는다', async () => {
+    const seller = await d.seller();
+    const noticeId = d.noticeId(seller);
+    const post = async () => {
+      const r = await fetch(`http://127.0.0.1:${port}/internal/v1/notify/partner-events`, {
+        method: 'POST',
+        headers: { 'content-type': 'application/json', 'x-peaket-internal-token': INTERNAL_TOKEN },
+        body: JSON.stringify({ noticeId, type: 'PAYOUT_POSTPONED', promoterId: seller, payoutDate: '2026-12-24' }),
+      });
+      return [r.status, await r.json()];
+    };
+    expect(await alive(post())).toEqual([202, { created: 1, duplicate: 0 }]);
+    expect(await alive(post())).toEqual([202, { created: 0, duplicate: 1 }]);
+    expect(await kindsOf(seller)).toEqual(['PAYOUT_POSTPONED']);
+    expect(await created('PAYOUT_POSTPONED')).toBe(1);
+  }, 60_000);
 });
