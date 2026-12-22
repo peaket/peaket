@@ -15,10 +15,10 @@ ADR-0516 '맥락'과 같다. 규칙 문구는 이 계획 커밋에서 맞춘다(
 | ID | 기준 |
 | --- | --- |
 | CH-14 | 합치기: 지금 가지가 `develop`일 때 `git merge <실패하는 가지>`(옵션 `--ff-only`·`--no-ff`·`-m` 등이 붙어도)는 묻는다. 맞는 가지는 `--ff-only`이거나 옵션이 없으면 통과다. `git push . <가지>:develop`(`refs/heads/develop`, `HEAD` 포함)과 `git fetch . <가지>:develop`도 같다. `git -C <폴더>`와 같은 명령줄의 `cd`, 같은 명령줄에서 앞서 한 `git checkout develop`·`git switch develop`을 따라간다. PowerShell 도구도 같다 |
-| CH-14 | `git merge --squash`와 `--no-ff`로 새 커밋이 있는 가지를 `develop`에 합치면, 맞는 가지여도 묻는다(역할 커밋이 사라지거나 합치기 커밋이 생긴다). 까닭에 `--ff-only`를 권한다 |
-| CH-14 | 통과: 지금 가지가 `develop`이 아닐 때의 `git merge`(작업 가지로 `develop`을 가져오기), `git merge --abort`·`--continue`·`--quit`, 새 커밋이 없는 가지, 원격 `develop`(`origin/develop`)을 합치기, 다른 가지로 가는 로컬 푸시. 역할 확인을 돌리지 않는다 |
+| CH-14 | `git merge --squash`와 `--no-ff`로 새 커밋이 있는 가지를 `develop`에 합치면, 맞는 가지여도 묻는다(역할 커밋이 사라지거나 합치기 커밋이 생긴다). 까닭에 `--ff-only`를 권한다. 옵션이 없어도 `develop`이 갈라져 합치기 커밋이 생기면 같다. 가지를 여럿 적으면 하나씩 모두 보고, 하나라도 걸리면 묻는다(TO-03) |
+| CH-14 | 통과: 지금 가지가 `develop`이 아닐 때의 `git merge`(작업 가지로 `develop`을 가져오기), `git merge --abort`·`--continue`·`--quit`, 새 커밋이 없는 가지, 원격 `develop`(`origin/develop`)을 합치기, 다른 가지로 가는 로컬 푸시. 역할 확인을 돌리지 않는다. 풀 수 없는 가지 이름(변수 등)도 통과다(올릴 때 걸린다) |
 | CH-15 | 올리기: 원격 `develop`으로 가는 푸시(`origin develop`, `origin HEAD:develop`, `origin <가지>:develop`, `develop`에서 인자 없는 `git push`와 `git push origin`)에 실패하는 커밋이 있으면 묻고, 없으면 통과다. 올릴 새 커밋이 없으면 통과다. `feature/*` 푸시는 보지 않는다. `--dry-run`은 보지 않는다 |
-| CH-15 | 시작 커밋: 시작 커밋이 올릴 커밋의 조상이고 원격 `develop`에 없으면 그 뒤만 본다(앞의 실패로는 묻지 않는다). 원격 `develop`에 이미 있거나 저장소에 없는 커밋이면 원격 `develop`부터 본다. 원격 `develop` 참조가 없으면 묻는다 |
+| CH-15 | 시작 커밋: 시작 커밋이 올릴 커밋의 조상이고 원격 `develop`에 없으면 그 뒤만 본다(앞의 실패로는 묻지 않는다). 원격 `develop`에 이미 있거나 저장소에 없는 커밋이면 원격 `develop`부터 본다. 원격이 등록돼 있는데 그 `develop` 참조만 없으면 묻고, 등록되지 않은 원격이면 통과다(올릴 곳이 없다, TO-01). 같은 명령줄에서 앞서 `develop`으로 바꾼 뒤의 인자 없는 `git push`도 본다(TO-03) |
 | CH-16 | 까닭 글: 어느 명령 자리인지(합치기·올리기), 실패가 모두 몇 건인지, 앞의 다섯 줄까지, 다시 돌릴 `roles-check` 명령, 역할별로 나누라는 규칙 위치(architecture §8.6)와 예외는 소유자가 정한다는 말이 든다. 확인하지 못했을 때(시간 초과, 끝 코드 2)는 '확인하지 못했다'고 적고 묻는다. 통과했다고 적지 않는다 |
 | CH-17 | 무인 모드가 켜져 있으면 CH-14~16의 묻기는 허용이 아니라 막기다. 한 명령줄에 다른 막기가 있으면 그 막기가 이긴다. 지금 있는 CH-01~13의 판정은 그대로다(강제 푸시 막기, `main` 푸시 묻기, 가지 푸시 등) |
 
