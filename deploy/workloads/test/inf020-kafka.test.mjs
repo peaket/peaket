@@ -141,3 +141,14 @@ test('INF020-KAFKA ⑦ 데이터 원천·생성 msk-iam.yaml·infra iam-plan의 
     assert.equal(r.status, 0, `${script} ${args.join(' ')} 실패:\n${r.stdout}\n${r.stderr}`);
   }
 });
+
+test('PS-01 ⑦ core-svc는 trade.settlements를 읽을 권한이 있고 쓸 권한은 없다(ADR-0517 결정 1). 원천·생성물·infra 계획이 같다', () => {
+  const find = (doc) => doc.workloads.find((w) => w.name === 'core-svc');
+  const spec = find(parse(readFileSync(DATA, 'utf8')).mskIam);
+  assert.ok(spec.readTopics.includes('trade.settlements'), `읽기 토픽: ${spec.readTopics.join(', ')}`);
+  assert.deepEqual(spec.writeTopics, []);
+  assert.ok(spec.mskRole.permissions.some((p) => p.actions.includes('kafka-cluster:ReadData') && p.resources.includes('topic:trade.settlements')), '역할의 권한에 토픽이 없다');
+  assert.deepEqual(find(parse(readFileSync(join(REPO, 'deploy', 'data', 'generated', 'msk-iam.yaml'), 'utf8'))), spec);
+  const planned = Object.values(find(JSON.parse(readFileSync(IAM_PLAN, 'utf8'))).clusters ?? {}).flat();
+  assert.ok(planned.some((e) => e.topic === 'trade.settlements'), 'IAM 계획에 토픽이 없다');
+});

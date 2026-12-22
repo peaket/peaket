@@ -247,6 +247,32 @@
         "type": "string",
         "logicalType": "uuid"
       }
+    },
+    {
+      "name": "noticeReason",
+      "doc": "STATEMENT_NOTIFIED 때 알린 까닭(ADR-0517 결정 2). FIRST는 첫 통지, REVISED는 조정이나 다시 계산으로 바뀐 정산서, DISPUTE_DISMISSED는 이의를 기각하고 같은 정산서를 다시 알린 것이다. 이 칸이 없는 옛 사건은 revision이 2 이상이면 REVISED, 아니면 FIRST로 읽는다",
+      "type": [
+        "null",
+        {
+          "type": "enum",
+          "name": "SettlementEventNoticeReason",
+          "default": "UNRECOGNIZED",
+          "symbols": [
+            "UNRECOGNIZED",
+            "FIRST",
+            "REVISED",
+            "DISPUTE_DISMISSED"
+          ]
+        }
+      ],
+      "default": null,
+      "x-present-when": [
+        {
+          "type": [
+            "STATEMENT_NOTIFIED"
+          ]
+        }
+      ]
     }
   ]
 }

@@ -170,9 +170,9 @@ describe('COV2-06 Kafka 소비자 설정', () => {
     expect(CORE_GROUP('prod')).toBe('peaket.core-svc.prod');
     expect(CORE_GROUP('staging')).toBe('peaket.core-svc.staging');
     // F-05-8 ?? ??? F-07-12 RV-02 trade.seats(EventSaleChanged)? core ???? ???
-    expect([...CORE_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats']);
+    expect([...CORE_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements']);
     // F-06-1 notify ???? ???? ?? ??? ??? ?? ????? ??? ?? ???(?? ?3.2)
-    expect([...CORE_ALL_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'identity.login-methods-changed', 'trade.orders']);
+    expect([...CORE_ALL_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements', 'identity.login-methods-changed', 'trade.orders']);
     const handler = new CoreEventsHandler({ accountsWithdrawn: { decode: async () => ({}), keyOf: () => 'k', handle: async () => undefined }, saleChanged: { decode: async () => ({}), keyOf: () => 'k', handle: async () => undefined } });
     expect(handler).toBeInstanceOf(CoreEventsHandler);
   });
@@ -223,6 +223,31 @@ describe('COV2-06 Kafka 소비자 설정', () => {
 });
 
 describe('COV2-06 시작 파일 조립', () => {
+  test('PS-03 ④ trade.settlements는 같은 그룹에서 정산 처리기로만 가고, 다른 토픽은 정산 처리기를 부르지 않는다(ADR-0517 결정 1)', async () => {
+    const calls: string[] = [];
+    /** 이름을 남기는 처리기 대역. 업무 키와 사건 키도 그 이름으로 준다 */
+    const named = (name: string) => ({ decode: async () => ({ name }), keyOf: () => `key:${name}`, eventKeyOf: () => `event:${name}`, handle: async () => void calls.push(name) });
+    const handlers = { accountsWithdrawn: named('withdrawn'), saleChanged: named('seats'), settlements: named('settlements') };
+    const notify = { ...named('notify') } as unknown as NonNullable<Parameters<typeof startCoreConsumers>[0]['notify']>;
+    const pool = { db: { execute: async () => ({ rows: [] }) } } as unknown as Database;
+    const recheck = { runWithdrawalRechecks: async () => ({ accounts: 0, purged: 0 }), oldestOverdueRecheckMs: async () => 0 };
+    vi.mocked(runKeyedConsumer).mockClear();
+    const run = startCoreConsumers({ env: 'ci', brokers: ['127.0.0.1:9092'], clientId: 'core-svc-ci-settle', database: pool, handler: new CoreEventsHandler(handlers), notify, recheck });
+    const { handler, topics } = vi.mocked(runKeyedConsumer).mock.calls[0]![0];
+    expect(topics).toContain('trade.settlements');
+    const route = async (topic: string) => {
+      const m: ConsumedMessage = { topic, partition: 0, offset: 1n, key: 'seller', value: json({}), headers: {}, timestamp: 0 };
+      const event = await handler.decode(m);
+      await handler.handle(event, m);
+      return [handler.keyOf(event, m), handler.eventKeyOf?.(event)];
+    };
+    expect(await route('trade.settlements')).toEqual(['key:settlements', 'event:settlements']);
+    expect(calls).toEqual(['settlements']);
+    for (const topic of ['trade.seats', 'identity.accounts-withdrawn', 'trade.orders']) await route(topic);
+    expect(calls).toEqual(['settlements', 'seats', 'withdrawn', 'notify']);
+    await run.stop();
+  });
+
   test('COV2-06 ⑩ main.ts는 시작 전에 Kafka 설정을 읽고 듣기 뒤에 후기 탈퇴 소비자를 켠다', () => {
     const main = readFileSync(fileURLToPath(new URL('../src/main.ts', import.meta.url)), 'utf8');
     const at = (needle: string | RegExp): number => {
@@ -296,7 +321,7 @@ describe('COV2-06 시작 파일 조립', () => {
     const run = startCoreConsumers({ env: 'ci', brokers: ['127.0.0.1:9092'], clientId: 'core-svc-ci-test', database: pool, handler, registry, recheck });
     expect(vi.mocked(runKeyedConsumer)).toHaveBeenCalledTimes(1);
     const opts = vi.mocked(runKeyedConsumer).mock.calls[0]![0];
-    expect(opts).toMatchObject({ service: 'core-svc', groupId: 'peaket.core-svc.ci', topics: ['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats'], maxKeys: 2, partitionsConcurrently: 1 });
+    expect(opts).toMatchObject({ service: 'core-svc', groupId: 'peaket.core-svc.ci', topics: ['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements'], maxKeys: 2, partitionsConcurrently: 1 });
     expect(opts.handler).toBe(handler);
     // 검증 3단계 P04: 받은 지표 저장소를 그대로 넘긴다(넘기지 않으면 소비자 지표·보류 수가 main.ts의 /metrics에 실리지 않는다)
     expect(opts.registry).toBe(registry);

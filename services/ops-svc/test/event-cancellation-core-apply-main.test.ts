@@ -13,6 +13,10 @@ const seen = vi.hoisted(() => ({
   /** 시작 차례(역할 검사·서비스 만들기·listen) */
   order: [] as string[],
   warns: [] as string[],
+  /** 1분 타이머가 부른 회차 취소의 고리(ADR-0517) */
+  loops: [] as string[],
+  /** main.ts가 건 60,000ms 타이머의 할 일 */
+  minutely: [] as (() => void)[],
 }));
 
 vi.mock('@peaket/platform', async (importOriginal) => {
@@ -30,7 +34,8 @@ vi.mock('@peaket/platform', async (importOriginal) => {
       return {
         metrics: { registry: { registerMetric: () => undefined } },
         // main.ts가 시작 조립 뒤 ApprovalLifecycle을 configure하므로 가짜 앱에도 get을 둔다
-        app: { get: () => ({ configure: () => undefined }) },
+        // 회차 취소의 두 고리는 부름만 적는다(PS-09 ⑰)
+        app: { get: () => ({ configure: () => undefined, retryCoreApply: async () => void seen.loops.push('core'), retryDecisionNotices: async () => void seen.loops.push('notices') }) },
         logger: { warn: (_o: unknown, msg: string) => void seen.warns.push(msg), error: () => undefined, info: () => undefined },
         listen: async () => {
           seen.order.push('listen');
@@ -77,10 +82,13 @@ async function bootMain(env: Record<string, string>): Promise<number[]> {
   seen.databases.length = 0;
   seen.order.length = 0;
   seen.warns.length = 0;
+  seen.loops.length = 0;
+  seen.minutely.length = 0;
   seen.register = undefined;
   const intervals: number[] = [];
   vi.spyOn(globalThis, 'setInterval').mockImplementation(((fn: () => void, ms?: number) => {
     intervals.push(Number(ms));
+    if (Number(ms) === 60_000) seen.minutely.push(fn);
     const h = realSetInterval(fn, 1_000_000_000);
     clearInterval(h);
     return h;
@@ -106,13 +114,33 @@ describe('R-T41 ③ ops main.ts의 core 회차 상태 반영 조립', () => {
     }
   });
 
-  test('R-T41 ③ 주소가 있으면 core 반영 경고가 없고 listen 뒤 60,000ms 간격의 다시 하기 타이머를 하나 더 건다', { timeout: 120_000 }, async () => {
+  test('R-T41 ③ 주소가 있으면 core 반영 경고가 없고 listen 뒤 60,000ms 간격의 다시 하기 타이머를 더 건다', { timeout: 120_000 }, async () => {
     // F-04-13 이후 같은 1분 타이머(부정 예매 조치 정비)가 늘 있어, core 주소의 유무로 개수 차이를 본다.
     const without = await bootMain({ PEAKET_ENV: 'ci', PEAKET_DATABASE_URL: OPS_URL });
     const base = without.filter((ms) => ms === 60_000).length;
     const intervals = await bootMain({ PEAKET_ENV: 'ci', PEAKET_DATABASE_URL: OPS_URL, PEAKET_CORE_HTTP_URL: 'http://core-svc.internal:8080' });
     expect(seen.order).toContain('listen');
     expect(seen.warns.filter((w) => CORE_WARNING.test(w))).toEqual([]);
-    expect(intervals.filter((ms) => ms === 60_000)).toHaveLength(base + 1);
+    // 판정 알림의 고리(ADR-0517 결정 3)를 같은 타이머에 얹든 따로 걸든 구현이 고른다
+    expect(intervals.filter((ms) => ms === 60_000).length).toBeGreaterThanOrEqual(base + 1);
+  });
+
+  test('PS-09 ⑰ 주소가 있으면 1분 타이머가 core 반영과 판정 알림의 고리를 모두 한 번씩 돌리고, 주소가 없으면 어느 것도 돌리지 않는다(ADR-0517 결정 3)', { timeout: 120_000 }, async () => {
+    const fire = async (): Promise<string[]> => {
+      // 다른 1분 작업은 가짜 앱에서 할 일이 없어 던질 수 있다. 여기서는 회차 취소의 두 고리만 본다
+      for (const work of seen.minutely) {
+        try {
+          work();
+        } catch {
+          // 위 까닭
+        }
+      }
+      await new Promise((resolve) => setImmediate(resolve));
+      return [...seen.loops].sort();
+    };
+    await bootMain({ PEAKET_ENV: 'ci', PEAKET_DATABASE_URL: OPS_URL, PEAKET_CORE_HTTP_URL: 'http://core-svc.internal:8080' });
+    expect(await fire()).toEqual(['core', 'notices']);
+    await bootMain({ PEAKET_ENV: 'ci', PEAKET_DATABASE_URL: OPS_URL });
+    expect(await fire()).toEqual([]);
   });
 });

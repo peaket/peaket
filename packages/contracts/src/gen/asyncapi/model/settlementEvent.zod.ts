@@ -23,7 +23,8 @@ export const SettlementEvent = zod.object({
   "supersedesId": zod.string().nullish().describe('STATEMENT_NOTIFIED 때 이 판이 대신한 옛 판의 statementId(첫 판은 null). 새 판의 통지가 옛 판을 대신한다는 것을 이 값으로 알리므로 옛 판이 SUPERSEDED가 되는 사건 종류는 따로 두지 않는다(추천 적용 2026-10-29)'),
   "type": zod.enum(['STATEMENT_NOTIFIED', 'STATEMENT_DISPUTED', 'STATEMENT_CONFIRMED', 'STATEMENT_CARRIED_OVER', 'PAYOUT_SCHEDULED', 'PAYOUT_COMPLETED', 'PAYOUT_FAILED', 'PAYOUT_HELD', 'RECEIVABLE_OPENED', 'RECEIVABLE_CLOSED']),
   "occurredAt": zod.iso.datetime({"offset":true}),
-  "eventKey": zod.uuid().describe('중복 제거 키(ADR-0052). 같은 사건을 다시 보내면 같은 값')
+  "eventKey": zod.uuid().describe('중복 제거 키(ADR-0052). 같은 사건을 다시 보내면 같은 값'),
+  "noticeReason": zod.enum(['FIRST', 'REVISED', 'DISPUTE_DISMISSED']).optional().describe('STATEMENT_NOTIFIED 때 알린 까닭(ADR-0517 결정 2, 추천 적용 2026-12-22). FIRST는 첫 통지, REVISED는 조정이나 다시 계산으로 바뀐 정산서, DISPUTE_DISMISSED는 이의를 기각하고 같은 정산서를 다시 알린 것이다. 이 칸이 없는 옛 사건은 revision이 2 이상이면 REVISED, 아니면 FIRST로 읽는다')
 })
 
 export type SettlementEvent = zod.input<typeof SettlementEvent>;

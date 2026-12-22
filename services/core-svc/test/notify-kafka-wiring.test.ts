@@ -60,7 +60,7 @@ const importHandler = async (): Promise<{ handler: Handler; intake: FakeIntake }
 
 describe('N-T19 Kafka trade.orders 처리기', () => {
   test('N-T19 ⑩ orderId를 업무 키로 쓰고 알림 네 종류만 인테이크로 넘기며 나머지는 no-op이다', async () => {
-    expect([...CORE_ALL_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'identity.login-methods-changed', 'trade.orders']);
+    expect([...CORE_ALL_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements', 'identity.login-methods-changed', 'trade.orders']);
     expect(existsSync(handlerPath)).toBe(true);
     if (!existsSync(handlerPath)) return;
 

@@ -196,7 +196,7 @@ describe('J-T35 ① 계산·통지·Outbox 한 트랜잭션', () => {
     expect(await auditsOf(s.statementId)).toEqual(['CALCULATED→NOTIFIED']);
     const out = await outboxOf(s.statementId);
     expect(out).toHaveLength(1);
-    expect(out[0]).toMatchObject({ topic: 'trade.settlements', key: s.promoterId, value: { type: 'STATEMENT_NOTIFIED', kind: 'EVENT', eventId: s.eventId, pg: 'TOSS', pgStore: 'STANDARD', salesAmount: 30_000_000, refundAmount: 2_000_000, feeAmount: 2_800_000, revision: 1, supersedesId: null } });
+    expect(out[0]).toMatchObject({ topic: 'trade.settlements', key: s.promoterId, value: { type: 'STATEMENT_NOTIFIED', kind: 'EVENT', eventId: s.eventId, pg: 'TOSS', pgStore: 'STANDARD', salesAmount: 30_000_000, refundAmount: 2_000_000, feeAmount: 2_800_000, revision: 1, supersedesId: null, noticeReason: 'FIRST' } });
   });
 
   test('J-T35 ① Outbox 쓰기가 실패하면 정산서·원본 목록·감사도 남지 않는다(사건을 트랜잭션 밖에 쓰지 않는다)', async () => {
@@ -316,6 +316,8 @@ describe('J-T36 수기 조정(실제 DB)', () => {
     expect(await q('select result from statement_dispute where id = $1', [disputeId])).toEqual([{ result: 'ADJUSTED' }]);
     expect((await auditsOf(s.statementId)).at(-1)).toBe('DISPUTED→NOTIFIED');
     expect((await outboxOf(s.statementId)).map((e) => e.value.type)).toEqual(['STATEMENT_NOTIFIED', 'STATEMENT_DISPUTED', 'STATEMENT_NOTIFIED']);
+    // PS-07: 실제 Outbox 바이트에도 까닭이 남는다(ADR-0517 결정 2)
+    expect((await outboxOf(s.statementId)).map((e) => e.value.noticeReason)).toEqual(['FIRST', undefined, 'REVISED']);
     // 다른 파드가 같은 승인을 다시 적용해도 합계는 한 번만 바뀐다
     await p.b.applyAdjustment(approvalId);
     await p.a.applyAdjustment(approvalId);

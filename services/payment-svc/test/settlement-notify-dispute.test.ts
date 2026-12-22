@@ -80,6 +80,8 @@ describe('J-T35 ① 계산과 통지는 한 트랜잭션', () => {
       type: 'STATEMENT_NOTIFIED',
       occurredAt: new Date(NOTIFY_AT).toISOString(),
       eventKey: expect.stringMatching(UUID_RE),
+      // PS-07: 알린 까닭(ADR-0517 결정 2)
+      noticeReason: 'FIRST',
     });
     // 같은 회차를 다시 계산해도 정산서·사건이 늘지 않는다
     await f.settlements.calculateEvent({ promoterId: s.promoterId, eventId: s.eventId, pg: 'TOSS', pgStore: 'STANDARD' });

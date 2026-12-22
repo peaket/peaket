@@ -94,13 +94,92 @@
 
 ## 6. 실패 확인
 
-시험 담당이 적는다.
+### 6.1 결과
+
+구현이 없는 이 트리에서 돌렸다. '참고 구현'은 저장소 밖 새 폴더에 만든 사본에 버리는 구현을 넣은 것이고 커밋하지 않았다. 맞는 구현이면 통과할 수 있는지만 본다.
+
+| 시험(그 작업 공간 폴더에서) | 개수 | 구현 전 | 실패한 까닭 | 참고 구현 |
+| --- | --- | --- | --- | --- |
+| core-svc `test/partner-inbox-settle.http.test.ts`(메모리) | 19(공용 사례 18 + 개수 확인 1) | 18 실패, 1 통과 | 정산 사건 처리기가 없고 내부 입구가 404다 | 19 통과 |
+| core-svc `test/partner-inbox-settle-source.test.ts`(payment-svc가 만든 사건을 그대로 넣음) | 8 | 8 실패 | 처리기가 없고, 사건에 `noticeReason`이 없다 | 8 통과 |
+| core-svc `test/core-consumers.test.ts`·`test/notify-kafka-wiring.test.ts` | 16 | 4 실패, 12 통과 | 소비자가 `trade.settlements`를 읽지 않는다 | 모두 통과 |
+| core-svc `test-int/partner-inbox-settle.int.test.ts`(PostgreSQL·Kafka) | 28(공용 사례 18 + DB 8 + 시작 파일 2) | 28 실패 | 위와 같고, 종류 검사가 새 종류를 거절한다(23514) | 28 통과 |
+| payment-svc `test/settlement-notice-reason.test.ts` | 8 | 7 실패, 1 통과 | `noticeReason`이 없다 | 8 통과 |
+| payment-svc `test/settlement-notify-dispute.test.ts`(고친 시험) | 26 | 1 실패(J-T35 ①), 25 통과 | 위와 같다 | 26 통과 |
+| payment-svc `test-int/settlement-flow.int.test.ts`(고친 시험) | 15 | 2 실패(J-T35 ①, J-T36 ⑤), 13 통과 | 위와 같다 | 15 통과 |
+| ops-svc `test/event-cancellation-notice.test.ts` | 22 | 22 실패 | 다시 보내는 고리와 지표가 없다 | 22 통과 |
+| ops-svc `test/event-cancellation-core-apply-main.test.ts` | 3 | 1 실패(PS-09 ⑰), 2 통과 | 1분 타이머가 새 고리를 부르지 않는다 | 3 통과 |
+| ops-svc `test-int/event-cancellation-notice.int.test.ts` | 5 | 5 실패 | 다시 보내는 고리가 없다 | 5 통과 |
+| ops-svc `test-int/event-cancellation-notice-flow.int.test.ts`(진짜 core-svc까지) | 4 | 4 실패 | 위와 같다 | 4 통과 |
+| apps/partner `src/widgets/partner-shell/inbox.test.mjs` | 49 | 14 실패, 35 통과 | 새 종류가 "새 알림이 있습니다"로 보이고 안내가 옛 글이다 | 49 통과(`TZ=UTC`에서도) |
+| `deploy/workloads/test/inf020-kafka.test.mjs` | 4 | 1 실패(PS-01 ⑦), 3 통과 | 읽기 권한에 토픽이 없다 | 돌리지 않음 |
+
+- PS-07 ⑧은 지금도 통과한다. 통지가 아닌 사건에 까닭을 싣지 않게 붙드는 시험이다.
+- PS-14의 '`?state=` 시안은 그대로다'는 앞 묶음의 `preview-shell.test.mjs`(12개)가 본다. PS-16의 '옛 화면은 새 종류를 "새 알림이 있습니다"로 보인다'는 PI-14 ⑩이 보고, 위 표의 구현 전 결과가 실제로 그랬다.
+- PS-11의 '게이트웨이로는 닿지 않는다'는 이미 있는 `deploy/gateways/test/gateways.test.mjs`가 `/internal/` 경로를 모두 막는지 본다. 더하지 않았다.
+- 계약 생성물 대조(`gen:check` 둘), contracts 69개, api-client 159개, `tools/ci/avro-schema.test.mjs` 10개, analytics-ingest 19개, 세 서비스의 타입 검사는 통과했다.
+
+- 참고 구현을 넣은 사본에서 세 서비스의 단위 시험 전체와 기존 통합 시험 셋(ops-svc `event-cancellations`·`event-cancellation-rls` 37개, core-svc `partner-inbox` 49개)도 돌렸다. 남은 실패는 사본에 넣지 않은 파일(`docs/`, `.github/`, `apps/console-host` 등)이 없다는 것과 바쁜 PC의 시간 초과다. 시간 초과가 난 파일은 따로 돌려 139개가 모두 통과했다.
+
+틀린 구현을 참고 구현에 하나씩 넣어 보았다. 모두 잡혔다.
+
+| 넣은 구현 | 실패한 시험 |
+| --- | --- |
+| 업무 키가 판매자(틀린 사건 하나가 그 판매자의 뒤 사건을 모두 보류시킨다) | PS-05 ①② |
+| 모르는 종류를 거절 / `revision`만 봄 / 판매자 대조 없음 / 90일 규칙 없음 | PS-03 ② / PS-02 ①~④ / PS-05 ② / PS-06 ① |
+| 만든 시각이 받은 때 / 열쇠가 정산서 ID / DB 끊김을 넘김 / 겹친 것도 셈 | PS-01 ① 등 / PS-01 ② / PS-05 ④ / PS-15 ① |
+| 값에 금액을 실음 | PS-04 ④(통합). 메모리 사례는 못 잡는다. 응답 계약이 모르는 칸을 지우기 때문이다 |
+| 내부 입구: 판매자 대조 없음 / 모르는 칸을 받음 / 사유를 UTF-16으로 자름 | PS-11 ③ / PS-11 ② / PS-12 ③ |
+| 조정이 `FIRST` / 이의 결과 입력 길에 까닭 없음 | PS-07 ⑥ / ④ |
+| 판매자 없는 요청도 보냄 / 판정만 한 요청도 보냄 / 환불 시작 전에 보냄 / 멈춘 요청을 뺌 | PS-10 ① / PS-08 ⑥ / PS-08 ⑫ / PS-09 ⑩ |
+| 4xx도 1분마다 / 4xx면 그만 보냄 / 답을 보지 않음 / 다시 보내지 않음 | PS-09 ⑨ / ⑨ / ④⑤ 등 / ③~⑩ |
+| 알림이 실패하면 판정도 실패 / 새 시각을 빼고 보냄 / 실패를 세지 않음 | PS-08 ④ 등 / PS-08 ② / PS-15 ④ |
+| 파드 둘이 같은 요청을 잡음 / 옛 판정에 보냈다는 표시 없음 / 보내며 판(version)을 올림 | PS-09 ⑫ / PS-10 ② / PS-09 ⑭ |
+| 화면: 회차 없이 정산으로 / 날짜를 값 그대로 / 기각을 첫 통지로 / 상품을 회차 정산으로 / 연기에 새 시각 없음 | PS-13 ①②③⑤ / ④⑥ / ③ / ④⑥ / ⑧ |
+
+### 6.2 시험이 정한 공개 인터페이스
+
+- **core-svc 내부 입구**: `POST /internal/v1/notify/event-cancellation-decisions`, 머리 `x-peaket-internal-token`.
+  - 본문은 `{ requestId, eventId, promoterId, kind, result, reason?, newStartsAt? }`뿐이다. `reason`은 `REJECTED`일 때만, `newStartsAt`(ISO 8601)은 `POSTPONE`의 `CONFIRMED`일 때만 있다. 다른 칸이 있으면 422다.
+  - 답은 202 `{ created, duplicate }`다. 401은 `unauthenticated`, 422는 `invalid-notify-event`로 지급 연기 입구와 같다. 없는 회차·없는 판매자도 422다. DB 장애는 5xx다.
+  - 사유를 200자로 자르는 것은 core-svc 몫이고, 긴 사유(5,000자)도 받는다. 알림의 만든 시각은 받은 때다. 본문에 판정 시각이 없다.
+- **core-svc 처리기**: `modules/notify/index.ts`가 `SettlementNoticeHandler`(`KeyedHandler`)를 내보내고 앱에서 꺼낼 수 있다(`app.get`). `CoreEventsHandler`는 `settlements` 칸으로 받는다. 토픽은 `CORE_TOPICS`의 `trade.seats` 바로 뒤에 둔다.
+- **업무 키**: 판매자 ID면 안 된다. 보류는 업무 키 단위라 틀린 사건 하나가 그 판매자의 뒤 사건을 모두 막는다.
+- **ops-svc**: `EventCancellations.retryDecisionNotices()`가 고리 한 바퀴다. 보내는 부품은 `eventCancellationDepsFromEnv`가 돌려주는 묶음에 넣는다(칸 이름은 정하지 않았다). 고리는 1분 타이머로 돌고, 있던 타이머에 얹어도 된다. 표시 칸의 이름도 정하지 않았다.
+- **ops-svc 지표**: `ops_event_cancellation_notice_failures_total`(처음부터 0이 보인다). `PromEventCancellationSignals.noticeFailures`를 `AppModule`의 `eventCancellations.noticeFailures`로 넘긴다.
+- **ops-svc 로그**: 10분이 넘도록 보내지 못하면 오류 로그 `event-cancellation-notice-overdue`에 `requestId`를 싣는다. 요청마다 한 번인지는 정하지 않았다.
+- **사건**: `noticeReason`은 `STATEMENT_NOTIFIED`에만 있다.
+- **화면**: 정산은 `/events/{공연}/settlement?round={회차}`, 상품 정산은 `/products?tab=settle`(지금 있는 주소)이다. 회차 취소는 `/events/{공연}/cancellation`이고 `?round=`가 붙어도 받는다. 회차 시각은 `2/25(목) 01:00`이나 `2월 25일(목)` 꼴이다.
+
+### 6.3 고친 기존 시험
+
+| 시험 | 고친 것 | 까닭 |
+| --- | --- | --- |
+| `inbox.test.mjs` PI-13 ①②③ | 알림함 아래 안내를 "긴급 공지는 …"으로 바꾸고 옛 글이 없는지도 본다 | PS-14 |
+| `core-consumers.test.ts`(COV2-06 셋), `notify-kafka-wiring.test.ts` N-T19 ⑩ | 토픽 목록에 `trade.settlements`를 더했다 | ADR-0517 결정 1 |
+| `settlement-notify-dispute.test.ts` J-T35 ①, `settlement-flow.int.test.ts` J-T35 ①·J-T36 | 사건에 `noticeReason`을 더했다 | ADR-0517 결정 2. 사건을 통째로 견주는 시험이다 |
+| `event-cancellation-core-apply-main.test.ts` R-T41 ③ | 60초 타이머가 '하나 더'에서 '하나 이상 더'가 됐다. 가짜 앱이 두 고리의 부름을 적는다 | 새 고리를 따로 걸어도 된다 |
+
+### 6.4 계획·코드와 어긋나거나 정하지 못한 점
+
+- **연기 확정의 `startsAt`**: 확정은 core-svc 회차의 시각을 먼저 새 시각으로 옮기고(`cancellation-status`) 옛 시각은 어디에도 남지 않는다. 그래서 연기 확정 알림의 `startsAt`은 대개 `newStartsAt`과 같다. 화면은 새 시작만 보이는 것을 권한다. '옛 시각 → 새 시각'을 보이려면 ops-svc가 요청 때의 시작 시각을 저장해야 한다. 시험은 새 시각이 보이는지만 본다(PS-12 ⑤, PS-13 ⑧).
+- **회차 취소 화면은 `?round=`를 받지 않는다**: 공연의 두 번째 회차(하나뿐이면 첫 회차)를 고른 채 열린다. 알림을 눌러도 판정된 회차가 아닐 수 있다. 정산 화면처럼 `?round=`를 받게 하는 것을 권한다. 정하면 시험을 좁힌다.
+- **같은 글의 알림이 여럿일 수 있다**: 정산서는 결제사·상점마다 하나라 한 회차에 "정산서가 나왔습니다"가 셋까지 생긴다. 결제사를 싣지 않기로 해 구별되지 않는다(PS-04). 시험은 사건마다 한 줄로 본다(PS-01).
+- **로컬 개발 서버**: `tools/local/dev-stack.mjs`는 `purchase-relay`만 띄우고 payment-svc의 릴레이(`dist/relay.js`)를 띄우지 않는다. 토픽은 만들지만 정산 사건은 Outbox 표에 머문다. 로컬에서 정산 알림을 보려면 릴레이를 하나 더 띄워야 한다. 회차 취소 알림은 HTTP라 이 영향이 없다.
+- **권한 원천(I-03)**: `deploy/data/peaket-data.yaml`과 생성물 말고 `infra/modules/msk-iam/iam-plan.json`에도 토픽을 더해야 한다(PS-01 ⑦). 이 묶음 전부터 core-svc의 읽기 권한에는 `identity.accounts-merged`·`trade.seats`·`identity.login-methods-changed`와 그룹 `peaket.core-svc-notify.<env>`도 없다. 이 시험은 그것을 보지 않는다.
+- **Avro**: `SettlementEvent.avsc`에도 칸을 더했다(README §1 '바꿈'). 토픽의 실제 값은 아직 JSON이라 처리기는 JSON을 읽는다. `streaming.md`나 `settlement.md`에 Avro로 옮길 때 처리기도 바꾼다고 적기를 권한다.
+- **계약의 열거와 모르는 값**: 생성된 Zod `SettlementEvent`는 모르는 `type`·`noticeReason`을 거절한다. 그대로 쓰면 PS-02·PS-03과 어긋난다.
+- **옛 파드가 판정한 요청**: 배포 중 옛 ops-svc가 확정·반려한 것을 알리는지는 계획에 없어 시험도 없다. 보낼 대상을 상태에서 고르면 새 파드가 이어 보내고, 표시를 판정 코드가 적으면 빠진다. 앞의 것을 권한다.
+- **401의 다시 보내기 간격**: core 회차 상태 반영은 401을 1분으로 다룬다. 계획의 '4xx는 10분'에 401이 드는지 정해지지 않아 시험하지 않았다.
+- **CLAUDE.md**: core-svc 단위 시험이 payment-svc `test/support/settlement-notices.ts`(와 그 원본)를 새로 읽고, ops-svc 통합 시험이 core-svc를 또 읽는다. '의존 선언 밖 상대 경로' 문단에 앞의 것을 더해야 한다. 시험 담당은 고치지 않았다.
+- `partner-inbox-settle.int.test.ts`는 Kafka 컨테이너와 `dist/main.js`를 띄운다. PS-09 ⑥(답이 없음)은 어댑터의 시간 한도를 실제 시계로 기다린다(3초씩 두 번 이상).
 
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | aaba4ad4-9f50-482c-a36c-4319902924c4 | claude-opus-5-6 | 2026-12-22T18:56+09:00 | 2026-12-22T19:06+09:00 |
+| test | a8a97fd784799901d | claude-opus-5-6 | 2026-12-22T19:06+09:00 | 2026-12-22T20:13+09:00 |
 
 ## 리뷰
 

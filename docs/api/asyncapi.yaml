@@ -395,6 +395,7 @@ components:
           type: { type: string, enum: [STATEMENT_NOTIFIED, STATEMENT_DISPUTED, STATEMENT_CONFIRMED, STATEMENT_CARRIED_OVER, PAYOUT_SCHEDULED, PAYOUT_COMPLETED, PAYOUT_FAILED, PAYOUT_HELD, RECEIVABLE_OPENED, RECEIVABLE_CLOSED] }
           occurredAt: { type: string, format: date-time }
           eventKey: { type: string, format: uuid, description: "중복 제거 키(ADR-0052). 같은 사건을 다시 보내면 같은 값" }
+          noticeReason: { x-present-when: [{ type: [STATEMENT_NOTIFIED] }], type: string, enum: [FIRST, REVISED, DISPUTE_DISMISSED], description: "STATEMENT_NOTIFIED 때 알린 까닭(ADR-0517 결정 2, 추천 적용 2026-12-22). FIRST는 첫 통지, REVISED는 조정이나 다시 계산으로 바뀐 정산서, DISPUTE_DISMISSED는 이의를 기각하고 같은 정산서를 다시 알린 것이다. 이 칸이 없는 옛 사건은 revision이 2 이상이면 REVISED, 아니면 FIRST로 읽는다" }
     SettingChanged:
       payload:
         type: object

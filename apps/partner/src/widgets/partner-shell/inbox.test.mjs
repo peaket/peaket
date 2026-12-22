@@ -1,4 +1,4 @@
-// 파트너 콘솔의 알림함(ADR-0509, ADR-0505, d5 §3.2·§9.1, SCR-062). 계획 FEAT-partner-inbox-2026-12-22 PI-12~PI-16.
+// 파트너 콘솔의 알림함(ADR-0509, ADR-0505, d5 §3.2·§9.1, SCR-062). 계획 FEAT-partner-inbox-2026-12-22 PI-12~PI-16, 정산·회차 취소 판정은 FEAT-partner-inbox-settle-2026-12-22 PS-13·PS-14(ADR-0517).
 // 콘솔을 실제로 열어 누르고, 서버에 간 요청·이동·보이는 글을 본다. 시안(?state=)의 알림함은 preview-shell.test.mjs가 본다(PI-17).
 // 서버 대역의 답은 docs/api/openapi.yaml의 네 경로와 core-svc의 오류 꼴(처리기의 404 notification-not-found, 예상 못한 오류의 about:blank)을 따른다.
 import assert from 'node:assert/strict';
@@ -10,7 +10,9 @@ import { bellKnowsNothing, consoleServer, everyFrame, inboxBadge, inboxButton, i
 process.env.TZ = 'America/New_York';
 
 const EMPTY = '아직 알림이 없습니다';
-const NOT_HERE = '정산·회차 취소·긴급 공지는 아직 여기에 모이지 않습니다';
+const NOT_HERE = '긴급 공지는 아직 여기에 모이지 않습니다';
+/** 이제 모이는 종류를 모이지 않는다고 하던 옛 안내(PS-14) */
+const OLD_NOT_HERE = '정산·회차 취소';
 const UNREAD_MARK = '읽지 않음';
 const REFRESH = 'POST /v1/partner/auth/access-tokens';
 const LIST_PATH = '/v1/partner/notifications';
@@ -122,7 +124,7 @@ function busySigns(s) {
   ];
 }
 
-test('PI-13 ① 알림함을 열 때 목록을 읽고, 읽는 동안 빈 목록이라고도 실패라고도 하지 않으며, 온 차례대로 보인다', async (t) => {
+test('PI-13 ① PS-14 알림함을 열 때 목록을 읽고, 읽는 동안 빈 목록이라고도 실패라고도 하지 않으며, 온 차례대로 보인다', async (t) => {
   const answer = held(ok({ items: [approved(2, '봄 연극'), approved(1, '여름 페스티벌', { readAt: '2026-12-22T00:00:00.000Z' })], nextCursor: null }));
   const s = await openConsole(t, { server: consoleServer({ [UNREAD]: ok({ count: 1, capped: false }), [NOTICES]: answer }) });
   await badgeIs(s, '1');
@@ -139,27 +141,27 @@ test('PI-13 ① 알림함을 열 때 목록을 읽고, 읽는 동안 빈 목록�
   assert.deepEqual(busySigns(s).filter((sign) => busy.includes(sign)), [], '다 읽었는데 읽는 중 표시가 남았다');
   const text = words(inboxPanel(s));
   assert.ok(text.indexOf('봄 연극') < text.indexOf('여름 페스티벌'), text);
-  assert.ok(text.includes(NOT_HERE), text);
+  assert.ok(text.includes(NOT_HERE) && !text.includes(OLD_NOT_HERE), text);
   assert.ok(!panelButton(s, '더 보기'), '다음 쪽이 없는데 [더 보기]가 있다');
   // 읽지 않은 것에만 표시가 있다
   assert.ok(textOf(itemWith(s, '봄 연극')).includes(UNREAD_MARK));
   assert.ok(!textOf(itemWith(s, '여름 페스티벌')).includes(UNREAD_MARK));
 });
 
-test(`PI-13 ② 알림이 없으면 "${EMPTY}"와 모이지 않는 종류를 알린다`, async (t) => {
+test(`PI-13 ② PS-14 알림이 없으면 "${EMPTY}"와 모이지 않는 종류를 알린다`, async (t) => {
   const s = await openConsole(t, { server: consoleServer() });
   await openInbox(s);
   await panelHas(s, EMPTY);
-  assert.ok(words(inboxPanel(s)).includes(NOT_HERE));
+  assert.ok(words(inboxPanel(s)).includes(NOT_HERE) && !words(inboxPanel(s)).includes(OLD_NOT_HERE), words(inboxPanel(s)));
   assert.ok(!panelButton(s, '다시 시도'));
 });
 
-test('PI-13 ③ 목록을 읽지 못하면 빈 목록이라고 하지 않고 [다시 시도]를 보이며, 누르면 다시 읽는다', async (t) => {
+test('PI-13 ③ PS-14 목록을 읽지 못하면 빈 목록이라고 하지 않고 [다시 시도]를 보이며, 누르면 다시 읽는다', async (t) => {
   const s = await openConsole(t, { server: consoleServer({ [NOTICES]: status(500) }) });
   await openInbox(s);
   await s.until(() => panelButton(s, '다시 시도'), '[다시 시도]');
   assert.ok(!words(inboxPanel(s)).includes(EMPTY));
-  assert.ok(words(inboxPanel(s)).includes(NOT_HERE), '실패하면 모이지 않는 종류를 알리지 않는다');
+  assert.ok(words(inboxPanel(s)).includes(NOT_HERE) && !words(inboxPanel(s)).includes(OLD_NOT_HERE), words(inboxPanel(s)));
   assert.deepEqual(busySigns(s).filter((sign) => sign === '글' || sign === 'aria-busy'), [], '실패했는데 읽는 중이라고 한다');
   s.server.routes[NOTICES] = ok({ items: [approved(1, '봄 연극')], nextCursor: null });
   await press(s, '다시 시도');
@@ -231,6 +233,58 @@ for (const { n, kind, vars, targetId, title, also = [], to } of KINDS) {
     assert.deepEqual(s.server.writes(), [readOf(1)]);
   });
 }
+
+/* ---------- PS-13 정산과 회차 취소 판정 ---------- */
+
+const EVENT_ID = '0b8f1f2e-4a1d-4c1e-9b5a-0000000000f1';
+/** KST로는 다음 날인 2027-02-25(목) 01:00 */
+const ROUND = { productionTitle: '봄 연극', eventId: EVENT_ID, startsAt: '2027-02-24T16:00:00.000Z' };
+const ROUND_TEXT = [/봄 연극/, /2(월 |\/)25일?\(목\)/, /01:00/];
+const WEEK = { statementKind: 'PRODUCT', periodStart: '2026-12-14', periodEnd: '2026-12-20' };
+const WEEK_TEXT = [/12월 14일\(월\)/, /12월 20일\(일\)/];
+const SETTLEMENT = [`/events/${PRODUCTION}/settlement?round=${EVENT_ID}`];
+const PRODUCTS = ['/products?tab=settle'];
+/** 회차 취소 화면. 그 회차를 고른 채 여는 ?round=는 있어도 된다(계획 §6.4) */
+const CANCELLATION = [`/events/${PRODUCTION}/cancellation`, `/events/${PRODUCTION}/cancellation?round=${EVENT_ID}`];
+const DECIDED = 'EVENT_CANCELLATION_DECIDED';
+const SETTLE_KINDS = [
+  { n: '①', kind: 'SETTLEMENT_NOTIFIED', vars: { statementKind: 'EVENT', reason: 'FIRST', ...ROUND }, title: '정산서가 나왔습니다', also: ROUND_TEXT, to: SETTLEMENT },
+  { n: '②', kind: 'SETTLEMENT_NOTIFIED', vars: { statementKind: 'EVENT', reason: 'REVISED', ...ROUND }, title: '정산서가 정정되었습니다', also: ROUND_TEXT, to: SETTLEMENT },
+  { n: '③', kind: 'SETTLEMENT_NOTIFIED', vars: { statementKind: 'EVENT', reason: 'DISPUTE_DISMISSED', ...ROUND }, title: '정산 이의가 받아들여지지 않았습니다', also: ROUND_TEXT, to: SETTLEMENT },
+  { n: '④', kind: 'SETTLEMENT_NOTIFIED', vars: { reason: 'FIRST', ...WEEK }, targetId: null, title: '정산서가 나왔습니다', also: WEEK_TEXT, to: PRODUCTS },
+  { n: '⑤', kind: 'PAYOUT_COMPLETED', vars: { statementKind: 'EVENT', ...ROUND }, title: '정산금이 지급되었습니다', also: ROUND_TEXT, to: SETTLEMENT },
+  { n: '⑥', kind: 'PAYOUT_COMPLETED', vars: WEEK, targetId: null, title: '정산금이 지급되었습니다', also: WEEK_TEXT, to: PRODUCTS },
+  { n: '⑦', kind: DECIDED, vars: { requestKind: 'CANCEL', result: 'CONFIRMED', ...ROUND }, title: '회차 취소가 확정되었습니다', also: ROUND_TEXT, to: CANCELLATION },
+  // 연기가 확정되면 회차의 시각도 새 시각으로 바뀌어 온다. 새 시작 2027-03-06(토) 00:00 KST가 보이면 된다
+  { n: '⑧', kind: DECIDED, vars: { requestKind: 'POSTPONE', result: 'CONFIRMED', ...ROUND, startsAt: '2027-03-05T15:00:00.000Z', newStartsAt: '2027-03-05T15:00:00.000Z' }, title: '회차 연기가 확정되었습니다', also: [/봄 연극/, /3(월 |\/)6일?\(토\)/, /00:00/], to: CANCELLATION },
+  { n: '⑨', kind: DECIDED, vars: { requestKind: 'CANCEL', result: 'REJECTED', reason: '증빙이 모자랍니다', ...ROUND }, title: '회차 취소 요청이 반려되었습니다', also: [...ROUND_TEXT, /증빙이 모자랍니다/], to: CANCELLATION },
+  { n: '⑩', kind: DECIDED, vars: { requestKind: 'POSTPONE', result: 'REJECTED', reason: '대관이 확정되지 않았습니다', ...ROUND }, title: '회차 연기 요청이 반려되었습니다', also: [...ROUND_TEXT, /대관이 확정되지 않았습니다/], to: CANCELLATION },
+];
+for (const { n, kind, vars, targetId = PRODUCTION, title, also, to } of SETTLE_KINDS) {
+  test(`PS-13 ${n} ${kind}은 "${title}"로 보이고, 누르면 읽음을 보내고 ${to[0]}로 간다`, async (t) => {
+    const s = await openConsole(t, { server: inboxServer([noticeOf(1, { kind, vars, targetId })]) });
+    await openInbox(s);
+    await panelHas(s, title);
+    const text = words(inboxPanel(s));
+    for (const word of [...also, /12\/22/, /00:30/]) assert.match(text, word);
+    // 값 그대로의 날짜·0을 채운 날짜·코드 값은 보이지 않는다
+    assert.doesNotMatch(text, /\d{4}-\d{2}-\d{2}|\b0\d(월|일)|FIRST|REVISED|DISMISSED|CONFIRMED|REJECTED|POSTPONE|CANCEL|PRODUCT|undefined|null|—/);
+    assert.ok(!text.includes(EVENT_ID), text);
+    const went = await follow(s, itemWith(s, title));
+    assert.ok(to.includes(went), `${went}로 갔다`);
+    await s.until(() => s.server.writes().length > 0, '읽음 보내기');
+    assert.deepEqual(s.server.writes(), [readOf(1)]);
+  });
+}
+
+test('PS-13 ⑪ 회차 취소 반려 사유와 공연 이름의 태그는 해석하지 않고 글자 그대로 보인다 [ASVS v5.0.0-1.2.1]', async (t) => {
+  const reason = '<img src=x onerror=alert(1)>&amp;<b>굵게</b>';
+  const s = await openConsole(t, { server: inboxServer([noticeOf(1, { kind: DECIDED, vars: { requestKind: 'CANCEL', result: 'REJECTED', ...ROUND, productionTitle: '<i>봄</i>', reason }, targetId: PRODUCTION })]) });
+  await openInbox(s);
+  await panelHas(s, reason);
+  assert.ok(textOf(inboxPanel(s)).includes('<i>봄</i>'));
+  assert.deepEqual(flat(inboxPanel(s)).filter((x) => x.tag === 'img' || x.props.dangerouslySetInnerHTML !== undefined).map((x) => x.tag), []);
+});
 
 test('PI-14 ⑩ 모르는 종류는 건너뛰지 않고 "새 알림이 있습니다"로 보이고, 눌러도 다른 화면으로 가지 않는다', async (t) => {
   const s = await openConsole(t, { server: inboxServer([noticeOf(1, { kind: 'STATEMENT_NOTIFIED', vars: {}, targetId: PRODUCTION })]) });

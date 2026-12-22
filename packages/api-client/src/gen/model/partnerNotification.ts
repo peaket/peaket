@@ -16,12 +16,12 @@ import type { PartnerNotificationVars } from './partnerNotificationVars';
  */
 export interface PartnerNotification {
   notificationId: string;
-  /** 알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED 여섯이다. 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다 */
+  /** 알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED, SETTLEMENT_NOTIFIED(정산서 통지·정정·이의 기각), PAYOUT_COMPLETED(정산금 지급), EVENT_CANCELLATION_DECIDED(회차 취소·연기 요청의 확정·반려) 아홉이다(ADR-0509·ADR-0517). 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다 */
   kind: string;
   /** 그 종류의 글에 넣을 값. 그 종류가 쓰는 칸만 있다 */
   vars: PartnerNotificationVars;
   /**
-     * 가는 곳을 정하는 ID. 판매 승인은 공연 ID, 웹훅은 웹훅 주소 ID, 그 밖은 null
+     * 가는 곳을 정하는 ID. 판매 승인·회차 정산서·회차 취소 판정은 공연 ID, 웹훅은 웹훅 주소 ID, 그 밖은 null
      * @nullable
      */
   targetId: string | null;
