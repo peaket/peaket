@@ -4,7 +4,7 @@
 - **바탕**: worktree `.claude/worktrees/web-0503`, 가지 `feature/partner-account-security-2026-12-23`, 기준 `develop` = `1f1abebdb`.
 - **Batch-Grade: B [가정]**. 돈·좌석·순번을 바꾸지 않고 서버 규칙도 그대로다. 인증 화면이라 비밀번호·토큰이 새는 자리와 로그인이 막히는 자리를 특히 본다.
 - **차례**: 계획 → 시험(구현 전 실패 확인) → 시험 리뷰(고정) → 구현 → 기록(ADR-0372).
-- **정본**: ADR-0519, d5 §6.1, auth-controls §2.3·§3.3·§3.5·§4.3, openapi `createPartnerAuthSession`·`createPartnerAuthUnlock`·`createPartnerAuthUnlockLink`·`createPartnerAuthPasswordChange`·`createPartnerAuthPasskeyRegistration`·`createPartnerAuthPasskey`·`listPartnerAuthPasskeys`·`deletePartnerAuthPasskey`·`listPartnerTeamAccounts`.
+- **정본**: ADR-0519, d5 §6.1, auth-controls §2.3·§3.3·§3.5·§4.3, openapi `createPartnerAuthSession`·`createPartnerAuthUnlock`·`createPartnerAuthUnlockLink`·`createPartnerAuthPasswordChange`·`createPartnerAuthPasskeyRegistration`·`createPartnerAuthPasskey`·`getPartnerAuthPasskeys`·`deletePartnerAuthPasskey`·`listPartnerTeamAccounts`.
 
 ## 1. 지금 상태
 
@@ -42,6 +42,7 @@
 | AS-17 | 비밀번호·코드·재인증 토큰·링크 토큰·사람 확인 토큰은 주소·저장소·로그·분석에 남지 않고, 창을 닫거나 끝나면 화면의 메모리에서도 지운다 |
 | AS-18 | `?state=` 시안의 모양은 그대로다. 로그인·초대·정산 계좌·명단의 재인증, 다른 401 처리는 그대로다 |
 | AS-19 | 로컬 개발 서버에서 사람 확인이 필요한 로그인을 끝까지 해 볼 수 있다: 개발용 흉내 창의 토큰을 로컬 identity-svc가 흉내 검증 서버로 받는다. 흉내는 local·ci에서만 켜지고 운영 빌드에는 들어가지 않는다 |
+| AS-20 | 비밀번호 카드가 보이는 동안에도 유휴 시계는 돈다(ADR-0505 결정 4). 만료 2분 전 경고와 [ 계속 사용 ]이 카드 위에 보이고, 누르면 갱신해 경고가 닫히며 카드에 적은 글은 그대로다. 60분이면 지금 주소를 `next`로 로그인 화면에 보낸다. 로그아웃해 떠나는 중에는 멈춘다 |
 
 ## 3. 손댈 자리
 
@@ -50,7 +51,7 @@
 | I-01 | 403 `password-change-required`를 한곳에서 알리기, 비밀번호 바꾸기의 401 | `shared/api/session-guard.ts`와 그 조립 |
 | I-02 | 카드와 레이아웃: 처음 연 화면·쓰던 화면 가리기, 조회 멈추기 | `widgets/partner-shell/ShellFrame.tsx`, `_pages/partner-auth/ui/MustChangeCard.tsx`(시안과 폼을 나눔) |
 | I-03 | 비밀번호 바꾸기 폼과 실패 모델. 카드와 내 계정이 함께 쓴다 | 새 `features/change-password` 같은 한 자리 |
-| I-04 | 잠금 풀기 화면, 다시 받기 | `UnlockPage.tsx`, 새 `UnlockLive.tsx`, `LoginLive.tsx`. 토큰 읽기는 `invite-token.ts`를 두 화면이 쓰게 옮긴다 |
+| I-04 | 잠금 풀기 화면, 다시 받기 | `UnlockPage.tsx`, 새 `UnlockLive.tsx`, `LoginLive.tsx`. 토큰 읽기는 `invite-token.ts` 자리에 두고 두 화면이 쓴다. 두 화면의 끝에서 로그인으로 갈 때는 문서를 새로 연다(`InviteLive.tsx`도 손댄다) |
 | I-05 | 사람 확인 창과 CSP, 이미지 빌드 값 | 로그인 화면, `proxy.ts`, `apps/partner/Dockerfile`, `docs/frontend.md` §5.14 |
 | I-06 | 패스키 목록·등록·지우기 | `AccountSecurityLive.tsx`(큰 파일이라 나눈다) |
 | I-07 | 팀 계정 | `TeamPage.tsx`, 새 `live/TeamLive.tsx` |
@@ -183,6 +184,16 @@
 | Q-07 | 같은 탭에 새 해제 링크를 붙여 넣을 때 | 초대 화면과 같이 읽고 지운다(AS-05 ⑫) |
 | Q-08 | 이름을 읽었지만 표시 이름이 없는 사람의 (나) | 세션은 null, 목록은 빈 글이라 견줄 수 없다. 보지 않는다 |
 | Q-09 | '마지막 사용일'이 없을 때의 글, 두 번 적은 값이 다를 때의 글 | d5에 없다. 틀린 날짜를 보이지 않는지와, '다릅니다' 같은 말이 있는지만 본다 |
+
+감독이 정한 것(2026-12-23):
+
+- Q-01 계약의 이름이 맞다. 머리말을 고쳤다.
+- Q-02 받아들인다. 로그인으로 가는 다른 길(로그아웃, 세션 만료, 문 앞 이동)도 문서를 새로 여는지 구현 때 모두 찾아 맞춘다.
+- Q-03·Q-06·Q-07 시험이 읽은 대로 한다.
+- Q-04 AS-20으로 더했다. 시험은 시험 리뷰의 고침에서 더한다.
+- Q-05 보호 잠금은 재초대로만 풀리므로(auth-controls §3.2) 로그인 화면의 보호 잠금 글과 같이 '운영자 재초대'를 안내한다. 원인은 쓰지 않는다. 새 링크를 받으라는 말은 하지 않는다. d5를 이에 맞춘다(I-09).
+- Q-08 견줄 이름이 없으면 (나)를 붙이지 않는다.
+- Q-09 마지막 사용일이 없으면 '사용한 적 없음', 두 칸이 다르면 '두 비밀번호가 다릅니다'로 쓰고 d5에 적는다(I-09).
 
 ### 6.4 고친 기존 시험과 도우미
 
