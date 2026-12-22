@@ -191,7 +191,8 @@ export function appealDefaults(c: CaseDetail, o: { nowMs: number; entryOpensAtMs
   const due = Math.max(floor, Math.min(three, byCancel));
   return {
     accountIds: c.members.filter((m) => !m.removed).map((m) => m.accountId),
-    reasonCategories: ['MACRO_BOT'],
+    // 처음 값은 사건을 만들 때 고른 사유다. 팬에게 알리는 값이라 사건과 다른 사유를 넣지 않는다
+    reasonCategories: [c.reasonCategory || 'MACRO_BOT'],
     dueAt: iso(due),
     lockExpiresAt: iso(o.nowMs + 14 * DAY),
     cancelUnavailable: due > byCancel,
@@ -252,6 +253,39 @@ export function validateActionRequest(c: CaseDetail, i: ActionRequestInput, o: {
 /** 서버 요청 본문. 표 ID와 이용 제한 끝은 있을 때만 싣는다(계약이 선택 칸이다) */
 export function actionRequestBody(i: ActionRequestInput): Record<string, unknown> {
   return { fraudAction: i.fraudAction, accountIds: [...i.accountIds], ...(i.ticketIds ? { ticketIds: [...i.ticketIds] } : {}), ...(i.restrictionEndsAt !== undefined && i.restrictionEndsAt !== null ? { restrictionEndsAt: i.restrictionEndsAt } : {}), reason: i.reason };
+}
+
+/** 조치를 요청할 수 있는 계정: 표 취소·이용 제한은 소명 불인정·기한 경과만, 제한 풀기는 남은 계정 모두 */
+export function actionTargets(c: CaseDetail, action: ActionRequestInput['fraudAction']): string[] {
+  return c.members.filter((m) => !m.removed && (action === 'LIFT_RESTRICTION' || m.appealResult === 'REJECTED' || m.appealResult === 'EXPIRED')).map((m) => m.accountId);
+}
+
+/** 소명 요청 확인 글(d5 §7.19 '소명 요청 확인 대화상자') */
+export function appealConfirmText(c: CaseDetail, i: { accountIds: readonly string[]; lockExpiresAt: string }): string {
+  const tickets = c.members.filter((m) => i.accountIds.includes(m.accountId)).reduce((n, m) => n + m.ticketCount, 0);
+  const until = new Date(i.lockExpiresAt).toLocaleDateString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric' });
+  return `계정 ${i.accountIds.length}개에 소명을 요청합니다. 표 ${tickets}장의 양도가 바로 잠기고 늦어도 ${until}에 풀립니다. 진행 중인 양도 요청은 시스템이 철회하고, 표를 받아 가진 분에게도 알립니다.`;
+}
+
+/** 사유 범주 다섯(POL-046 ①). 글은 entities/fraud-case REASON_LABEL과 같다(시험이 맞춘다) */
+export const REASON_OPTIONS: readonly { value: string; label: string }[] = [
+  { value: 'MACRO_BOT', label: '자동화 프로그램(매크로·봇)' },
+  { value: 'QUEUE_BYPASS', label: '대기열 우회 링크' },
+  { value: 'CAPTCHA_BYPASS', label: '보안문자 우회' },
+  { value: 'ACCOUNT_LENDING', label: '명의 대여·사들인 계정' },
+  { value: 'LIMIT_EVASION', label: '1인 매수 제한 회피' },
+];
+export const reasonText = (v: string): string => REASON_OPTIONS.find((o) => o.value === v)?.label ?? v;
+
+/** ISO ↔ datetime-local(이 기기 시각) */
+export function toLocalInput(isoText: string): string {
+  const d = new Date(isoText);
+  if (!Number.isFinite(d.getTime())) return '';
+  return new Date(d.getTime() - d.getTimezoneOffset() * 60_000).toISOString().slice(0, 16);
+}
+export function fromLocalInput(local: string): string {
+  const t = Date.parse(local);
+  return local !== '' && Number.isFinite(t) ? new Date(t).toISOString() : '';
 }
 
 /** 정상 종료 전 화면 검사: 사유 1~2,000자 */
@@ -335,6 +369,24 @@ export function exportFilename(kind: string, headers?: Record<string, string | s
 export function exportContentType(kind: string): string {
   if (kind === 'PROMOTER') return 'text/csv; charset=utf-8';
   return 'application/json';
+}
+
+/** 사건 고치기·소명·조치·보존·종료의 문제 응답을 우리 글로(내보내기는 investigationsProblem) */
+export function workbenchProblem(e: unknown): string {
+  const o = obj(e) ?? {};
+  const status = typeof o.status === 'number' ? o.status : 0;
+  const type = typeof o.type === 'string' ? (o.type.split('/').pop() ?? '') : '';
+  if (status === 403) return '이 작업을 할 권한이 없습니다(부정 거래 조사관 지정 필요)';
+  if (status === 404) return '사건을 찾을 수 없습니다';
+  if (status === 410) return '이 회차의 조사 원천이 만료되었습니다';
+  if (status === 412) return '다른 조사관이 먼저 고쳤습니다. 화면을 새로 고친 뒤 다시 해 주세요';
+  if (status === 409 && type === 'fraud-case-state') return '지금 사건 상태에서는 할 수 없습니다. 화면을 새로 고쳐 확인해 주세요';
+  if (status === 409) return '이미 처리되었거나 지금 상태와 맞지 않습니다. 화면을 새로 고쳐 확인해 주세요';
+  if (status === 422 && type === 'restriction-too-long') return '부정 예매 이용 제한은 요청한 날부터 1년까지만 정할 수 있습니다';
+  if (status === 422 || status === 400) return '입력한 값을 다시 확인해 주세요';
+  if (status === 429) return '오늘 할 수 있는 한도를 넘었습니다';
+  if (status === 503) return '지금은 처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
+  return '처리하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
 }
 
 /** 사건 작업대의 문제 응답을 우리 글로. 내보내기 한도(429)·파기(410)·봉인 전·자료 요청(409·422)을 구분한다 */

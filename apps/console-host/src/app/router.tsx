@@ -24,8 +24,10 @@ const shellScreens: RouteObject[] = [
   { path: 'cs/approvals', lazy: () => import(/* webpackChunkName: "scr-046" */ '@/pages/cs-approvals').then((m) => ({ Component: m.ConnectedPage })) },
   { path: 'cs/approvals/:approvalId', lazy: () => import(/* webpackChunkName: "scr-046" */ '@/pages/cs-approvals').then((m) => ({ Component: m.ConnectedPage })) },
   // SCR-047 회차 취소 판정·일괄 환불
+  { path: 'cancellations', lazy: () => import(/* webpackChunkName: "scr-047" */ '@/pages/cancellation').then((m) => ({ Component: m.Page })) },
   { path: 'cancellations/:requestId', lazy: () => import(/* webpackChunkName: "scr-047" */ '@/pages/cancellation').then((m) => ({ Component: m.Page })) },
   // SCR-048 판매 승인
+  { path: 'sale-reviews', lazy: () => import(/* webpackChunkName: "scr-048" */ '@/pages/sale-review').then((m) => ({ Component: m.Page })) },
   { path: 'sale-reviews/:productionId', lazy: () => import(/* webpackChunkName: "scr-048" */ '@/pages/sale-review').then((m) => ({ Component: m.Page })) },
   // SCR-049 정산 지급
   { path: 'settlements', lazy: () => import(/* webpackChunkName: "scr-049" */ '@/pages/settlements').then((m) => ({ Component: m.Page })) },
@@ -68,6 +70,9 @@ const routes: RouteObject[] = [
   { index: true, element: <Navigate to="/dashboard" replace /> },
   // SCR-028 로그인(셸 없음)
   { path: 'login', lazy: () => import(/* webpackChunkName: "scr-028" */ '@/pages/login').then((m) => ({ Component: m.LoginPage })) },
+  // SCR-028 메일 링크로 여는 화면(셸 없음, 로그인 전): 초대 수락·시간 잠금 해제
+  { path: 'invite', lazy: () => import(/* webpackChunkName: "scr-028" */ '@/pages/login').then((m) => ({ Component: m.InvitePage })) },
+  { path: 'unlock', lazy: () => import(/* webpackChunkName: "scr-028" */ '@/pages/login').then((m) => ({ Component: m.UnlockPage })) },
   // 화면 목록(개발 서버에서만, 운영 빌드에서는 없는 주소)
   ...(__PREVIEW__ ? [{ path: 'preview', lazy: () => import(/* webpackChunkName: "preview" */ './preview/PreviewPage').then((m) => ({ Component: m.Page })) }] : []),
   {

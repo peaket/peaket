@@ -11,6 +11,7 @@ import { approvalBodyOf, cardActionsOf, decisionFailureOf, rejectionBodyOf } fro
 import { paymentOpsActionsOf, paymentToolProblemOf } from '../model/payment-tools';
 import {
   approvalPageOf,
+  approvalReauthText,
   approvalViewOf,
   canAct,
   errorOf,
@@ -54,7 +55,6 @@ export function ConnectedPage() {
   const [actor, setActor] = useState<Actor | null>(null);
   const [busy, setBusy] = useState(false);
   const [reason, setReason] = useState('');
-  const [token, setToken] = useState('');
   const [rejectOpen, setRejectOpen] = useState(false);
   const [rejectReason, setRejectReason] = useState('');
   const [reauthOpen, setReauthOpen] = useState(false);
@@ -159,35 +159,24 @@ export function ConnectedPage() {
     if (restriction) {
       // 예매 제한은 cs_lead만, 서버 canApprove가 참이고 열린 상태일 때만 확인한다(ADR-0422 결정 4).
       if (!restrictionDecision.approve) return;
-      if (!reauthToken) {
-        setReauthOpen(true);
-        return;
-      }
     } else if (contract) {
       if (!view.contractTerms) return;
       if (!cardActionsOf(view, sessionLike).canApprove) return;
-      if (!reauthToken) {
-        setReauthOpen(true);
-        return;
-      }
     } else if (settlement) {
       // 브리프를 읽지 못했거나 다른 정산서의 브리프면 무엇을 승인하는지 보이지 않으므로 승인하지 않는다(화면·코드 안전장치)
       if (brief === null || briefState !== 'ready' || brief.statementId !== view.targetRef) return;
       if (!canAct(view, actor ?? { accountId: '', role: '' }).approve) return;
-      if (!reauthToken) {
-        setReauthOpen(true);
-        return;
-      }
     } else if (paymentOps) {
       if (!paymentActions.approve) return;
-      if (!reauthToken) {
-        setReauthOpen(true);
-        return;
-      }
     } else if (!canAct(view, actor ?? { accountId: '', role: '' }).approve) {
       return;
     }
     if (busy) return;
+    // 모든 종류의 승인은 재인증 대화상자가 준 토큰으로만 보낸다(authz-matrix §6). 토큰이 없으면 대화상자를 먼저 연다
+    if (!reauthToken) {
+      setReauthOpen(true);
+      return;
+    }
     setBusy(true);
     setNotice(null);
     try {
@@ -196,11 +185,8 @@ export function ConnectedPage() {
       // 화면은 다른 승인 종류와 같은 방식으로 ETag 판을 싣는다(1은 서버가 version을 싣지 않을 때의 기본값).
       const headers: Record<string, string> = {
         ...(ifMatchOf(version) ? { 'If-Match': ifMatchOf(version)! } : {}),
-        ...(restriction ? { 'X-Reauth-Token': reauthToken ?? '' } : { 'X-Reauth-Token': contract ? reauthToken! : token }),
+        'X-Reauth-Token': reauthToken,
       };
-      // 정산 조정은 손입력 칸 대신 재인증 대화상자가 준 토큰을 쓴다
-      if (settlement) headers['X-Reauth-Token'] = reauthToken ?? '';
-      if (paymentOps) headers['X-Reauth-Token'] = reauthToken ?? '';
       const body = restriction ? restrictionApproveBody(reason) : contract ? approvalBodyOf(reason) : { ...(reason.trim() ? { reason: reason.slice(0, 1000) } : {}) };
       const out = await createOpsApprovalRequestApproval(view.approvalId, body, { headers: headers as HeadersInit });
       const updated = approvalViewOf(out.data);
@@ -285,8 +271,8 @@ export function ConnectedPage() {
         return;
       }
       body = { reason: reason.slice(0, 2000) };
-      // 정산 조정 반려는 서버가 재인증을 요구하지 않는다. 다른 종류는 지금처럼 화면 토큰을 싣는다
-      headers = { 'If-Match': ifMatchOf(version) ?? '"1"', ...(settlement ? {} : { 'X-Reauth-Token': token }) };
+      // 반려는 어느 종류도 서버가 재인증을 요구하지 않는다(ApprovalRouter.reject는 토큰을 받지 않는다)
+      headers = { 'If-Match': ifMatchOf(version) ?? '"1"' };
     }
     setBusy(true);
     setNotice(null);
@@ -350,7 +336,7 @@ export function ConnectedPage() {
   };
 
   // 승인·반려 재인증은 d5 §7.7 ④의 대화상자(act APPROVAL) 하나를 두 분기가 함께 쓴다. 토큰은 화면 상태에만 둔다.
-  const reauthDialog = <ReauthDialog open={reauthOpen} act="APPROVAL" onClose={() => setReauthOpen(false)} onDone={(t) => void approve(t)} />;
+  const reauthDialog = <ReauthDialog open={reauthOpen} act="APPROVAL" description={approvalReauthText(view?.kind)} onClose={() => setReauthOpen(false)} onDone={(t) => void approve(t)} />;
 
   // 부정 예매 조치는 사건 요약·대상 줄이기·판단 이유가 따로 필요해 F-04-15 화면을 그대로 쓴다.
   if (view?.kind === 'FRAUD_ACTION') return <FraudApprovalPage approvalId={view.approvalId} />;
@@ -455,23 +441,24 @@ export function ConnectedPage() {
               </>
             ) : (
               <>
-                <label>
-                  사유
-                  <textarea maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value.slice(0, 2000))} />
+                <label className="field" style={{ maxWidth: 640 }}>
+                  <span className="label">사유</span>
+                  <textarea className="textarea" maxLength={2000} value={reason} onChange={(e) => setReason(e.target.value.slice(0, 2000))} aria-describedby="ap-act-why" />
                 </label>
-                <label>
-                  재인증 토큰
-                  <input value={token} onChange={(e) => setToken(e.target.value)} />
-                </label>
-                <button type="button" disabled={busy || !permissions.approve} onClick={() => void approve()}>
-                  승인
-                </button>
-                <button type="button" disabled={busy || !permissions.reject} onClick={() => void reject()}>
-                  반려
-                </button>
-                <button type="button" disabled={busy || !permissions.withdraw} onClick={() => void withdraw()}>
-                  철회
-                </button>
+                <div className="row wrap" style={{ gap: 8 }}>
+                  <button className="btn btn-primary" type="button" disabled={busy || !permissions.approve} aria-describedby="ap-act-why" onClick={() => void approve()}>
+                    승인
+                  </button>
+                  <button className="btn btn-outline" type="button" disabled={busy || !permissions.reject} aria-describedby="ap-act-why" onClick={() => void reject()}>
+                    반려
+                  </button>
+                  <button className="btn btn-outline" type="button" disabled={busy || !permissions.withdraw} aria-describedby="ap-act-why" onClick={() => void withdraw()}>
+                    요청 철회
+                  </button>
+                </div>
+                <p id="ap-act-why" className="t-xs muted">
+                  승인하면 재인증 창이 열립니다. 반려와 철회는 사유를 적어야 합니다.
+                </p>
               </>
             )
           ) : (

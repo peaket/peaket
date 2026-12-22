@@ -198,3 +198,32 @@ test('FX-T20 ⑫ 내보내기 오류는 한도·봉인 전·파기·자료 요�
   assert.match(investigationsProblem({ status: 409, code: 'data-request-not-approved' }).message, /승인/);
   assert.equal(investigationsProblem({ status: 500 }).kind, 'error');
 });
+
+test('SCR-071 조치 대상은 소명 불인정·기한 경과 계정만이고, 제한 풀기는 남은 계정 모두다', async () => {
+  const { actionTargets, appealConfirmText, appealDefaults } = await import('./investigation-case.ts');
+  const c = {
+    reasonCategory: 'LIMIT_EVASION',
+    cancelDeadlineAt: '2099-01-10T00:00:00.000Z',
+    members: [
+      { accountId: 'a', ticketCount: 3, removed: false, appealResult: 'REJECTED' },
+      { accountId: 'b', ticketCount: 2, removed: false, appealResult: 'ACCEPTED' },
+      { accountId: 'c', ticketCount: 1, removed: false, appealResult: 'EXPIRED' },
+      { accountId: 'd', ticketCount: 9, removed: true, appealResult: 'REJECTED' },
+    ],
+  };
+  assert.deepEqual(actionTargets(c, 'CANCEL_TICKETS'), ['a', 'c']);
+  assert.deepEqual(actionTargets(c, 'RESTRICT'), ['a', 'c']);
+  assert.deepEqual(actionTargets(c, 'LIFT_RESTRICTION'), ['a', 'b', 'c']);
+  // 팬에게 알리는 사유의 처음 값은 사건의 사유다(늘 매크로가 아니다)
+  const d = appealDefaults(c, { nowMs: Date.parse('2099-01-01T00:00:00.000Z'), entryOpensAtMs: null });
+  assert.deepEqual(d.reasonCategories, ['LIMIT_EVASION']);
+  assert.match(appealConfirmText(c, d), /계정 3개에[\s\S]*표 6장의 양도가 바로 잠기고/);
+});
+
+test('SCR-071 작업대의 실패 글은 내보내기 글을 빌려 쓰지 않고 까닭마다 다르다', async () => {
+  const { workbenchProblem } = await import('./investigation-case.ts');
+  assert.match(workbenchProblem({ status: 409, type: 'fraud-case-state' }), /지금 사건 상태/);
+  assert.match(workbenchProblem({ status: 412 }), /먼저 고쳤습니다/);
+  assert.match(workbenchProblem({ status: 422, type: 'restriction-too-long' }), /1년까지만/);
+  for (const status of [0, 400, 403, 404, 410, 429, 503]) assert.doesNotMatch(workbenchProblem({ status }), /내보내/, String(status));
+});

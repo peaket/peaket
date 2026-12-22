@@ -236,7 +236,7 @@ export function ConnectedPage() {
       ) : (
         <>
           {load.kind === 'loading' && items.length === 0 ? <p className="muted">알림 템플릿을 불러오는 중…</p> : null}
-          <ListPanel role={role ?? 'viewer'} layout={layout as NotificationLayout} items={items} filters={filters} onFilters={setFilters} onOpen={(id) => navigate(`/notifications/templates/${id}`)} onCreate={() => setDialog('create')} />
+          <ListPanel known={load.kind === 'ready'} role={role ?? 'viewer'} layout={layout as NotificationLayout} items={items} filters={filters} onFilters={setFilters} onOpen={(id) => navigate(`/notifications/templates/${id}`)} onCreate={() => setDialog('create')} />
         </>
       )}
 

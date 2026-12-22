@@ -213,6 +213,13 @@ describe('회차 취소 요청 실제 DB·HTTP [BAT-425]', () => {
     ]);
   });
 
+  test('GAT-110 SCR-047 UUID가 아닌 요청 ID(낡은 링크·손으로 친 주소)와 없는 ID는 500이 아니라 404다', async () => {
+    for (const id of ['cr-lumen-r1', randomUUID()]) {
+      const r = await get(`/v1/ops/event-cancellations/${id}`, identity.ops('commander'));
+      expect({ id, status: r.statusCode }).toEqual({ id, status: 404 });
+    }
+  });
+
   test('OPSV01_감사_append가_실패하면_RUNNING_저장이_롤백되고_PENDING_APPROVAL로_남는다', async () => {
     const operator = identity.ops('operator');
     const requestId = await pendingApproval(randomUUID());

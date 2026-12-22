@@ -11,6 +11,8 @@ const ASSET_PREFIXES = ['/assets/', '/remotes/', '/static/', '/node_modules/'];
 export function isProtectedConsolePath(pathname) {
   if (!pathname || pathname === '/') return true;
   if (pathname === '/login' || pathname.startsWith('/login/')) return false;
+  // 메일 링크로 여는 초대 수락·잠금 해제는 로그인 전에 쓴다(d5 §7.1)
+  if (pathname === '/invite' || pathname === '/unlock') return false;
   if (pathname === '/preview' || pathname.startsWith('/preview/')) return false;
   if (pathname === '/v1/ops' || pathname.startsWith('/v1/ops/') || pathname.startsWith('/_t/')) return false;
   if (ASSET_PREFIXES.some((p) => pathname.startsWith(p))) return false;

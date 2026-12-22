@@ -93,7 +93,7 @@ export function CommandCatalog({ role, layout, onPick, picked = null }: CommandC
         })}
       </ul>
       <p className="t-xs muted" style={{ marginTop: 12 }}>
-        그 밖의 명령은 이 콘솔에서는 아직 낼 수 없습니다(런북·운영 담당에게 요청).
+        입장 일시정지, 대역 차단, 대기실 공지 같은 나머지 명령은 아래 '그 밖의 명령'에서 냅니다.
       </p>
     </section>
   );

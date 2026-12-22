@@ -127,7 +127,7 @@ test('R-T51 ⑤ 처리 버튼: CS 담당자는 CS 건만, operator·commander는
 // F-06-4-console(시험 담당 opencode-f064-console-test): 남용 표시(ABUSE_FLAG)는 서버가 받는 종류라 거르기에 있고,
 // 시스템이 확인 결과로 닫는 건이라 사람이 배정·진행·해결로 고치지 않는다(ADR-0422 결정 4, d5 §7.6 '남용 표시' 행).
 test('R-T51 ① 종류 거르기는 받는 종류 열과 같은 집합이고 ABUSE_FLAG가 있으며 지급·대사·KYC 종류가 없다', () => {
-  const accepted = ['REFUND_FAILED', 'FLAGGED', 'JUDGEMENT_PENDING', 'REFUND_ACCOUNT_PENDING', 'COMPENSATION_PENDING', 'VERIFICATION_APPEAL', 'DISPUTE', 'SCANNER_UNREPORTED', 'APPROVAL_EXECUTION_FAILED', 'STATEMENT_DISPUTE', 'CONTENT_REPORT', 'RIGHTS_REQUEST', 'TICKET_NOT_ISSUED', 'CHARGED_ON_CLOSED_ORDER', 'INQUIRY', 'APPEAL', 'NOTIFICATION_UNDELIVERED', 'SETTLEMENT_ADJUSTMENT_SUGGESTED', 'ABUSE_FLAG'];
+  const accepted = ['REFUND_FAILED', 'FLAGGED', 'JUDGEMENT_PENDING', 'REFUND_ACCOUNT_PENDING', 'COMPENSATION_PENDING', 'VERIFICATION_APPEAL', 'DISPUTE', 'SCANNER_UNREPORTED', 'APPROVAL_EXECUTION_FAILED', 'STATEMENT_DISPUTE', 'CONTENT_REPORT', 'RIGHTS_REQUEST', 'TICKET_NOT_ISSUED', 'CHARGED_ON_CLOSED_ORDER', 'INQUIRY', 'MINOR_CONTRACT_CANCEL', 'APPEAL', 'NOTIFICATION_UNDELIVERED', 'SETTLEMENT_ADJUSTMENT_SUGGESTED', 'ABUSE_FLAG'];
   for (const k of accepted) assert.notEqual(kindLabel(k), '기타 건', `${k} 이름표`);
   assert.equal(new Set(FILTER_KINDS).size, FILTER_KINDS.length, '겹친 종류');
   assert.deepEqual([...FILTER_KINDS].sort(), [...accepted].sort());

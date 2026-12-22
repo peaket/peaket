@@ -220,6 +220,31 @@ export function validateFindingResolution(d: { reason?: string; action?: string 
   return null;
 }
 
+/** 건 종류마다의 상태 이름(openapi ComplianceNotice·DataRequest·SecurityIncident status). 모르는 값은 그대로 보인다 */
+const STATUS_LABELS = {
+  notice: { OPEN: '처리 중', TAKEN_DOWN: '노출 차단', WITHDRAWN: '철회' },
+  data: { RECEIVED: '접수', PENDING_APPROVAL: '승인 대기', APPROVED: '승인됨', EXTRACTED: '제출 파일 만듦', SUBMITTED: '제출 기록됨', REFUSED: '제공하지 않음' },
+  incident: { OPEN: '진행 중', CLOSED: '종결' },
+} as const;
+export type ComplianceItemKind = keyof typeof STATUS_LABELS;
+
+export function complianceStatusLabel(kind: ComplianceItemKind, status: string): string {
+  return (STATUS_LABELS[kind] as Record<string, string>)[status] ?? (status || '—');
+}
+
+/** 통보·자료 요청 탭의 상태 고르기. 두 건의 상태 값이 달라 값 앞에 어느 목록인지(N 통보·D 자료 요청)를 붙인다 */
+export const REQUEST_FILTER_GROUPS: readonly { label: string; options: readonly { value: string; label: string }[] }[] = [
+  { label: '통보', options: Object.entries(STATUS_LABELS.notice).map(([k, label]) => ({ value: `N:${k}`, label })) },
+  { label: '자료 요청', options: Object.entries(STATUS_LABELS.data).map(([k, label]) => ({ value: `D:${k}`, label })) },
+];
+
+/** 고른 상태 → 부를 목록과 보낼 상태. null이면 그 목록을 부르지 않고, 빈 배열이면 상태를 거르지 않는다 */
+export function requestListPlan(filter: string): { notices: string[] | null; dataRequests: string[] | null } {
+  if (filter.startsWith('N:') && filter.slice(2) in STATUS_LABELS.notice) return { notices: [filter.slice(2)], dataRequests: null };
+  if (filter.startsWith('D:') && filter.slice(2) in STATUS_LABELS.data) return { notices: null, dataRequests: [filter.slice(2)] };
+  return { notices: [], dataRequests: [] };
+}
+
 /** 법정 조치 문서 종류 이름(openapi ComplianceDocument.kind 설명, ADR-0400 결정 5). 모르는 종류는 '문서' */
 export const DOCUMENT_KIND_LABELS: Readonly<Record<string, string>> = {
   OFFICIAL_LETTER: '공문 원본',

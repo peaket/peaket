@@ -50,7 +50,7 @@ export class DispatchAdminNotices {
         const token = randomBytes(32).toString('base64url');
         if (!(await this.store.setInviteToken(account.id, createHash('sha256').update(token).digest(), now + INVITE_TTL_MS, now))) return 'CLOSE';
         const origin = ROLES_OF_AUD.partner.includes(account.role) ? this.origins.partner : this.origins.ops;
-        link = `${origin.replace(/\/+$/, '')}/invitation#token=${token}`;
+        link = `${origin.replace(/\/+$/, '')}/invite#token=${token}`;
       }
       try {
         let timer: NodeJS.Timeout | undefined;

@@ -25,7 +25,7 @@ function render(component, props) {
   return renderToString(createElement(MemoryRouter, { initialEntries: ['/me'] }, createElement(component, props)));
 }
 
-test('SCR-028 내 계정(데스크톱)은 서버 세션의 이름·이메일·역할·지정을 글자로 그리고 보안 설정 예시를 밝힌다', () => {
+test('SCR-028 내 계정(데스크톱)은 서버 세션의 이름·이메일·역할·지정을 글자로 그리고 보드의 보안 설정·기기 견본을 그리지 않는다', () => {
   const html = render(MeD, { v: valsD('기본'), prefs, me: ME });
   const text = textOf(html);
   assert.ok(text.includes('<img src=x onerror=alert(1)>'), '이름은 글자 그대로 남는다');
@@ -34,7 +34,7 @@ test('SCR-028 내 계정(데스크톱)은 서버 세션의 이름·이메일·�
   assert.ok(text.includes('operator'));
   assert.ok(text.includes('부정 거래 조사관'));
   assert.ok(text.includes('접속기록 점검자'));
-  assert.ok(text.includes('계정 API에 연결하지 않았습니다'), '아직 연결하지 않은 보안 설정·기기를 밝힌다');
+  assert.ok(text.includes('아직 이 화면에서 보거나 바꿀 수 없습니다'), '아직 연결하지 않은 보안 설정·기기를 밝힌다');
   assert.equal(text.includes('수진'), false, '보드의 사람을 쓰지 않는다');
 });
 
@@ -47,5 +47,19 @@ test('SCR-028 내 계정(태블릿·휴대폰)도 같은 서버 세션 값을 �
     assert.ok(text.includes('ops@peaket.example'));
     assert.ok(text.includes('operator'));
     assert.ok(text.includes('부정 거래 조사관'));
+  }
+});
+
+test('SCR-028 실제 화면은 세 배치 모두 견본 보안 설정·기기 값과 눌러도 반응 없는 단추를 그리지 않고, 보드는 그대로다', () => {
+  const SAMPLE = ['09/30', '10/14', '8개 남음', '이 기기에서 로그아웃', '비밀번호 바꾸기', '패스키 등록', '업무용 노트북', '업무용 휴대폰', '업무용 태블릿', '관제실 단말'];
+  for (const [name, component, v] of [
+    ['데스크톱', MeD, valsD('기본')],
+    ['태블릿', MeT, valsT('기본')],
+    ['휴대폰', MeM, valsM('기본')],
+  ]) {
+    const live = textOf(render(component, { v, prefs, me: ME }));
+    for (const s of SAMPLE) assert.equal(live.includes(s), false, `${name} 실제 화면에 견본 '${s}'가 있다`);
+    assert.ok(live.includes('화면 테마'), `${name}: 이 브라우저의 화면 설정은 남는다`);
+    assert.ok(textOf(render(component, { v, prefs })).includes('8개 남음'), `${name}: 보드 미리보기는 견본을 그린다(시험이 빈 화면을 보고 있지 않다)`);
   }
 });

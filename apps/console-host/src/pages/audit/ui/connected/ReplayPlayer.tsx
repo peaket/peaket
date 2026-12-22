@@ -1,5 +1,6 @@
 // 인시던트 리플레이 플레이어(SCR-031, d5 §7.4): 명령 원장·체크포인트 사건을 시간축에 놓고 재생한다.
 // 휴대폰 배치에는 그리지 않는다(d5 §3.9). 사건 글은 텍스트 노드로만 그린다.
+import { countText } from '@/shared/lib/count';
 import { replayAt, replayKeyToggles, type ReplayEvent } from '../../model/audit';
 
 export const REPLAY_SPEEDS = [1, 2, 4] as const;
@@ -14,6 +15,7 @@ function elapsedLabel(fromMs: number, atMs: number): string {
 
 export function ReplayPlayer({
   timeline,
+  known = true,
   layout,
   positionMs,
   playing,
@@ -23,6 +25,8 @@ export function ReplayPlayer({
   onSpeed,
 }: {
   timeline: readonly ReplayEvent[];
+  /** 거짓이면 사건을 아직 받지 못했다('0개'가 아니다) */
+  known?: boolean;
   layout: 'phone' | 'tablet' | 'desktop';
   positionMs: number;
   playing: boolean;
@@ -53,11 +57,11 @@ export function ReplayPlayer({
         <h2 className="t-sm fw-b" id="replay-h">
           인시던트 리플레이
         </h2>
-        <span className="badge">{timeline.length}개 사건</span>
+        <span className="badge">{countText(known, timeline.length, '개 사건')}</span>
       </div>
       <div className="widget-body col" style={{ padding: 12, gap: 10 }}>
         {timeline.length === 0 ? (
-          <p className="t-sm muted">이 기간에 재생할 사건이 없습니다.</p>
+          <p className="t-sm muted">{known ? '이 기간에 재생할 사건이 없습니다.' : '사건을 받지 못해 재생할 수 없습니다.'}</p>
         ) : (
           <>
             <div className="row wrap" style={{ gap: 8, alignItems: 'center' }}>

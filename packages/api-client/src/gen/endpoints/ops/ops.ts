@@ -3200,7 +3200,7 @@ export const getListOpsCommandsUrl = (params?: ListOpsCommandsParams,) => {
 }
 
 /**
- * FR-030, POL-021, SCR-030, ADR-0100(관제 목록은 REST, SSE는 빨리 알리는 길이고 다시 붙으면 이 목록을 다시 읽는다). viewer는 목록만 본다(docs/design/d5 §3.3 메뉴 표). 목록 항목에는 dryRun과 params를 싣지 않는다(상세 GET /v1/ops/commands/{commandId}). 정렬은 만든 시각 최신순 [가정]. '내 승인 대기'는 state=PENDING_APPROVAL,REVERT_PENDING으로 읽고 항목의 canApprove로 고른다. 커서 페이징(guidelines §3). Cache-Control: no-store
+ * FR-030, POL-021, SCR-030, ADR-0100(관제 목록은 REST, SSE는 빨리 알리는 길이고 다시 붙으면 이 목록을 다시 읽는다). viewer와 CS 담당자는 목록만 본다(docs/design/d5 §3.3 메뉴 표, CS는 감사 화면 SCR-031의 기록). 목록 항목에는 dryRun과 params를 싣지 않는다(상세 GET /v1/ops/commands/{commandId}). 정렬은 만든 시각 최신순 [가정]. '내 승인 대기'는 state=PENDING_APPROVAL,REVERT_PENDING으로 읽고 항목의 canApprove로 고른다. 커서 페이징(guidelines §3). Cache-Control: no-store
  * @summary 운영 명령 목록(적용 중 명령·승인 대기·이력)
  */
 export const listOpsCommands = async (params?: ListOpsCommandsParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsCommandsResponseSuccess> => {

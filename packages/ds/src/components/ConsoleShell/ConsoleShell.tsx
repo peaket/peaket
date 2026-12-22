@@ -52,19 +52,21 @@ export interface ConsoleShellProps {
   layout: ConsoleLayout;
   /** '운영 환경'(데스크톱) · '운영'(휴대폰) */
   env: { label: string; short: string };
-  /** 고른 회차. null이면 '활성 회차 없음' */
-  event: { label: string; short: string } | null;
+  /** 고른 회차. null이면 '활성 회차 없음'. href를 주면 누를 때 그 화면으로 간다(회차를 고르는 곳) */
+  event: { label: string; short: string; href?: string } | null;
   /** 단계 이름(T=0, 판매 중 …). 없으면 그리지 않는다 */
   stage?: string;
   control?: ControlStatus;
   /** 걸린 자동 조치 수. 0이면 그리지 않는다. needsHuman이면 warning, 아니면 primary */
   autoActions?: { count: number; needsHuman: boolean; href: string };
-  alerts: { sev1: number; sev2: number; sev3: number; href: string; note?: string };
+  /** known이 false면 아직 받지 못한 것이라 0건으로 적지 않는다. stale이면 흐름이 끊겨 마지막으로 받은 수다 */
+  alerts: { sev1: number; sev2: number; sev3: number; href: string; note?: string; known?: boolean; stale?: boolean };
   /** viewer는 없다 */
-  myApprovals?: { count: number; href: string };
-  operators: number;
-  /** 'HH:MM:SS KST' 꼴(d5 §3.1·NFR-024) */
-  clock: string;
+  myApprovals?: { count: number | null; href: string };
+  /** null이면 모른다('—') */
+  operators: number | null;
+  /** 'HH:MM:SS KST' 꼴(d5 §3.1·NFR-024). 스스로 가는 시계 부품을 넣을 수 있다 */
+  clock: ReactNode;
   user: { name: string; initial: string; role: ConsoleRole };
   nav: ConsoleNavGroup[];
   /** 지금 화면의 내비 key */
@@ -124,12 +126,20 @@ export function ConsoleShell(props: ConsoleShellProps) {
   // 이름은 보이는 글(배지)에서 나오게 aria-label을 두지 않고, 갈 곳은 화면 낭독기만 읽는 보조 글로 덧붙인다(WCAG 2.5.3 이름표 안의 글)
   const alertBadges = link(
     props.alerts.href,
+    props.alerts.known === false ? (
+      <>
+        <span className="badge badge-outline">경보 받지 못함</span>
+        <span className="sr-only">, 경보 패널</span>
+      </>
+    ) : (
     <>
       <span className="badge badge-danger">SEV1 {props.alerts.sev1}</span>
       <span className="badge badge-warning">SEV2 {props.alerts.sev2}</span>
       <span className="badge">SEV3 {props.alerts.sev3}</span>
+      {props.alerts.stale ? <span className="badge badge-warning">갱신 멈춤</span> : null}
       <span className="sr-only">, 경보 패널{props.alerts.note ? `. ${props.alerts.note}` : ''}</span>
-    </>,
+    </>
+    ),
     { className: 'row gap-1 text-inherit' },
   );
   const auto =
@@ -152,7 +162,16 @@ export function ConsoleShell(props: ConsoleShellProps) {
       <i className="ic ic-menu" aria-hidden="true" />
     </button>
   );
-  const eventChip = (
+  const eventChip = props.event?.href ? (
+    link(
+      props.event.href,
+      <>
+        {layout === 'phone' ? props.event.short : props.event.label}
+        <i className="ic ic-chevron-right" aria-hidden="true" />
+      </>,
+      { className: 'chip chip-sm' },
+    )
+  ) : (
     <button className="chip chip-sm" type="button" aria-haspopup="listbox">
       {props.event ? (layout === 'phone' ? props.event.short : props.event.label) : '활성 회차 없음'}
       <i className="ic ic-chevron-down" aria-hidden="true" />
@@ -205,14 +224,14 @@ export function ConsoleShell(props: ConsoleShellProps) {
               props.myApprovals.href,
               <>
                 <i className="ic ic-stamp ic-16" aria-hidden="true" />
-                내 승인 대기 {props.myApprovals.count}
+                내 승인 대기 {props.myApprovals.count ?? '—'}
               </>,
               { className: 'row gap-1.5 text-inherit' },
             )
           : null}
         <span className="row" style={{ gap: 6 }}>
           <i className="ic ic-users ic-16" aria-hidden="true" />
-          접속 운영자 {props.operators}
+          접속 운영자 {props.operators ?? '—'}
         </span>
         <span className="mono">{props.clock}</span>
         {themeToggle}

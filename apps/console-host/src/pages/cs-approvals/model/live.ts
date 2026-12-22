@@ -227,6 +227,12 @@ const KIND_LABELS: Record<string, string> = {
 };
 export const kindLabel = (kind: string): string => KIND_LABELS[kind] ?? kind;
 
+/** 승인 직전 재인증 대화상자의 글(d5 §7.7 ④). 무엇을 승인하는지 종류 이름으로 알린다 */
+export function approvalReauthText(kind: string | undefined): string {
+  const what = kind ? `${kindLabel(kind)} 승인` : '승인';
+  return `${what}은 되돌릴 수 없습니다. 비밀번호와 인증 앱의 6자리 코드를 넣고, 패스키 창이 뜨면 이어서 확인해 주세요.`;
+}
+
 const STATUS_LABELS: Record<string, string> = {
   REQUESTED: '요청',
   PENDING_APPROVAL: '승인 대기',

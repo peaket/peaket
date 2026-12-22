@@ -102,9 +102,10 @@ export class CommandsController {
     });
   }
 
+  // CS는 감사 화면(SCR-031)의 기록으로 목록만 읽는다(docs/planning/03 §3 '불변 감사 로그'). 상세와 명령 내기는 그대로 막힌다
   @Get()
   @Header('Cache-Control', 'no-store')
-  @Roles(['viewer', 'operator', 'commander'])
+  @Roles(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'])
   @ContractRouteSchema({ responses: { 200: CommandPageView } })
   async list(@Req() request: FastifyRequest, @CurrentPrincipal() me: Principal): Promise<z.output<typeof CommandPageView>> {
     const q = request.query as Record<string, unknown>;

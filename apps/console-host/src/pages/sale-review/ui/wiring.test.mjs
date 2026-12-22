@@ -20,8 +20,11 @@ test('S-T41 ⑫ 화면은 실제 목록·상세·승인·반려 API를 부르고
 });
 
 test('S-T41 ⑫ 목록은 기본 승인 대기와 상태 필터를 쓰고 상세의 반려 사유를 그린다', () => {
-  assert.match(page, /status:\s*\['SUBMITTED'\]/);
-  assert.match(page, /setFilter/);
+  assert.match(page, /saleReviewFilterOf\(sp\.get\('status'\)\)/);
+  assert.match(page, /q\.set\('status', next\)/);
+  // 상세를 읽지 못해도 목록은 남는다(낡은 링크로 들어와도 다른 공연을 고를 수 있다)
+  assert.match(page, /Promise\.allSettled\(/);
+  assert.match(page, /if \(listResult\.status === 'rejected'\) throw listResult\.reason;/);
   assert.match(page, /rejectionReason/);
   assert.match(page, /반려 사유/);
   assert.match(page, /salePolicy/);

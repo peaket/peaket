@@ -60,10 +60,10 @@ function AlertLine({ row, style, pos, size }: { row: AlertRow; style?: CSSProper
   );
 }
 
-function AlertList({ rows, label, virtual }: { rows: AlertRow[]; label: string; virtual: boolean }) {
+function AlertList({ rows, label, virtual, known }: { rows: AlertRow[]; label: string; virtual: boolean; known: boolean }) {
   const [top, setTop] = useState(0);
   if (rows.length === 0) {
-    return <p className="t-sm muted">울리는 경보 없음</p>;
+    return known ? <p className="t-sm muted">울리는 경보 없음</p> : <p className="t-sm muted">경보 목록을 받지 못했습니다. 울리는 경보가 있을 수 있습니다</p>;
   }
   if (!virtual) {
     return (
@@ -90,7 +90,8 @@ function AlertList({ rows, label, virtual }: { rows: AlertRow[]; label: string; 
   );
 }
 
-export function LiveAlertPanel({ alerts, eventId, style }: { alerts: readonly LiveAlert[]; eventId: string | null | undefined; style?: CSSProperties }) {
+/** known이 거짓이면 경보 목록을 아직 받지 못했다. '울리는 경보 없음'이라고 적지 않는다 */
+export function LiveAlertPanel({ alerts, eventId, known = true, style }: { alerts: readonly LiveAlert[]; eventId: string | null | undefined; known?: boolean; style?: CSSProperties }) {
   const g = groupAlerts(alerts, eventId);
   const virtual = g.event.length + g.platform.length > ALERT_VIRTUAL_AFTER;
   return (
@@ -99,20 +100,20 @@ export function LiveAlertPanel({ alerts, eventId, style }: { alerts: readonly Li
         <h2 className="t-sm fw-b" id="w-alert-h">
           경보 패널
         </h2>
-        <span className="t-xs muted">{`SEV1 ${g.counts.sev1} · SEV2 ${g.counts.sev2} · SEV3 ${g.counts.sev3}`}</span>
+        {known ? <span className="t-xs muted">{`SEV1 ${g.counts.sev1} · SEV2 ${g.counts.sev2} · SEV3 ${g.counts.sev3}`}</span> : <span className="slo slo-stale">받지 못함</span>}
       </div>
       <div className="widget-body" style={{ gap: 10 }}>
         <div className="col" role="group" aria-labelledby="w-alert-ev" style={{ gap: 6 }}>
           <h3 className="eyebrow" id="w-alert-ev">
             이 회차 판단
           </h3>
-          <AlertList rows={g.event} label="이 회차 판단 경보" virtual={virtual} />
+          <AlertList rows={g.event} label="이 회차 판단 경보" virtual={virtual} known={known} />
         </div>
         <div className="col" role="group" aria-labelledby="w-alert-pf" style={{ gap: 6 }}>
           <h3 className="eyebrow" id="w-alert-pf">
             플랫폼·위생·법정
           </h3>
-          <AlertList rows={g.platform} label="플랫폼·위생·법정 경보" virtual={virtual} />
+          <AlertList rows={g.platform} label="플랫폼·위생·법정 경보" virtual={virtual} known={known} />
         </div>
       </div>
     </section>

@@ -3,7 +3,7 @@
 // docs/api/openapi.yaml ApprovalRequest·PayoutBatch.payeeDigest, docs/api/guidelines.md '판·ETag'.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { approvalPageOf, approvalViewOf, canAct, digestMatches, errorOf, evidenceOf, ifMatchOf, kindLabel, payeeDigestOf, quorumLabel, statusOf, versionOfEtag } from './live.ts';
+import { approvalPageOf, approvalReauthText, approvalViewOf, canAct, digestMatches, errorOf, evidenceOf, ifMatchOf, kindLabel, payeeDigestOf, quorumLabel, statusOf, versionOfEtag } from './live.ts';
 
 const BASE = {
   approvalId: '0194f063-0000-7000-8000-000000000001',
@@ -84,6 +84,13 @@ test('R-T13 ② 종류 이름은 열두 가지를 한국어로 읽고 BOOKING_RE
   assert.equal(kindLabel('FRAUD_ACTION'), '부정 예매 조치');
   assert.equal(kindLabel('BOOKING_RESTRICTION'), '예매 제한');
   assert.equal(kindLabel('X'), 'X');
+});
+
+test('R-T13 재인증 글은 승인할 종류를 밝히고, 종류를 모르면 일반 글이다', () => {
+  assert.match(approvalReauthText('SYSTEM_FAULT_REFUND'), /^시스템 잘못 환불 승인은/);
+  assert.match(approvalReauthText('TRANSFER_RECLAIM'), /^양도 회수 승인은/);
+  assert.match(approvalReauthText(undefined), /^승인은/);
+  assert.doesNotMatch(approvalReauthText('SYSTEM_FAULT_REFUND'), /회차 취소/);
 });
 
 test('상태 배지는 지급·승인 공통 열 가지를 읽는다', () => {

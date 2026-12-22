@@ -3,6 +3,7 @@
 // 실제 값 화면의 원격 자리(RemoteWidget)는 같은 카드에 [다시 시도](그 칸만 다시 싣기)와 실패 까닭(data-remote-fail)을 단다(ADR-0361 결정 5).
 import { Component, type CSSProperties, type ReactNode } from 'react';
 import { GRAFANA } from '@/entities/alert';
+import { detailConfigured, detailHref, NEW_TAB, recentRange } from '@/shared/lib/links';
 import type { DashCtx } from './ctx';
 
 interface SlotProps {
@@ -22,21 +23,27 @@ export interface FailCardProps {
   remote?: boolean;
   /** 원격 싣기 실패 까닭(remote_load_failed_total reason) */
   reason?: string;
-  /** [다시 시도]: 그 칸만 다시 싣는다. 없으면 퍼블리싱 그림(동작 없음) */
+  /** [다시 시도]: 그 칸만 다시 싣는다. 없으면 단추를 그리지 않는다(보드 견본은 그림으로 둔다) */
   onRetry?: () => void;
+  /** 보드(?state=)의 견본 카드인가. 참일 때만 견본 시각·견본 도구 주소를 그린다 */
+  sample?: boolean;
 }
 
-export function FailCard({ title, style, remote, reason, onRetry }: FailCardProps) {
+export function FailCard({ title, style, remote, reason, onRetry, sample = false }: FailCardProps) {
+  const range = recentRange();
+  const href = sample ? GRAFANA : detailConfigured('grafana') ? detailHref({ kind: 'grafana', panel: title, eventId: null, fromMs: range.fromMs, toMs: range.toMs }) : null;
   return (
     <section className="widget is-error" role="region" aria-label={title} style={style} data-remote-fail={reason} data-slot-state="fallback">
       <div className="widget-head wrap">
         <h2 className="t-sm fw-b">{title}</h2>
         <div className="actions" style={{ gap: 12 }}>
           <span className="slo slo-stale">받지 못함</span>
-          <a className="link-more" href={GRAFANA} target="_blank" rel="noreferrer" aria-label={`${title} 자세히 보기, Grafana 새 탭`}>
-            자세히 보기
-            <i className="ic ic-external" aria-hidden="true" />
-          </a>
+          {href ? (
+            <a className="link-more" href={href} {...NEW_TAB} aria-label={`${title} 자세히 보기, Grafana 새 탭`}>
+              자세히 보기
+              <i className="ic ic-external" aria-hidden="true" />
+            </a>
+          ) : null}
         </div>
       </div>
       <div className="widget-body grow" style={{ alignItems: 'flex-start', gap: 8 }}>
@@ -48,12 +55,14 @@ export function FailCard({ title, style, remote, reason, onRetry }: FailCardProp
           <p className="t-xs muted">
             {remote
               ? '위젯 파일을 받지 못했습니다(무결성·계약 판 확인 실패 뒤 한 번 더 받았습니다). 다른 위젯은 그대로 그립니다.'
-              : '일시적인 오류입니다. 다른 위젯은 그대로 갱신됩니다. 마지막 수신 20:03:52 KST'}
+              : `일시적인 오류입니다. 다른 위젯은 그대로 갱신됩니다.${sample ? ' 마지막 수신 20:03:52 KST' : ''}`}
           </p>
-          <button className="btn btn-outline btn-sm" type="button" onClick={onRetry}>
-            <i className="ic ic-refresh" aria-hidden="true" />
-            다시 시도
-          </button>
+          {onRetry || sample ? (
+            <button className="btn btn-outline btn-sm" type="button" onClick={onRetry}>
+              <i className="ic ic-refresh" aria-hidden="true" />
+              다시 시도
+            </button>
+          ) : null}
         </div>
       </div>
     </section>
@@ -77,22 +86,22 @@ export function Skeleton({ title, style }: { title: string; style?: CSSPropertie
   );
 }
 
-class Boundary extends Component<{ title: string; style?: CSSProperties; children: ReactNode }, { failed: boolean }> {
+class Boundary extends Component<{ title: string; style?: CSSProperties; sample?: boolean; children: ReactNode }, { failed: boolean }> {
   override state = { failed: false };
   static getDerivedStateFromError() {
     return { failed: true };
   }
   override render() {
-    return this.state.failed ? <FailCard title={this.props.title} style={this.props.style} /> : this.props.children;
+    return this.state.failed ? <FailCard title={this.props.title} style={this.props.style} sample={this.props.sample ?? false} /> : this.props.children;
   }
 }
 
 export function WidgetSlot({ ctx, title, remote, style, failOnError, children }: SlotProps) {
   if (ctx.slot === 'loading') return <Skeleton title={title} style={style} />;
-  if (ctx.slot === 'remote-fail' && remote === 'purchase') return <FailCard title={title} style={style} remote />;
-  if (ctx.slot === 'error' && failOnError) return <FailCard title={title} style={style} />;
+  if (ctx.slot === 'remote-fail' && remote === 'purchase') return <FailCard title={title} style={style} remote sample={!ctx.live} />;
+  if (ctx.slot === 'error' && failOnError) return <FailCard title={title} style={style} sample={!ctx.live} />;
   return (
-    <Boundary title={title} style={style}>
+    <Boundary title={title} style={style} sample={!ctx.live}>
       {children}
     </Boundary>
   );

@@ -544,7 +544,7 @@ test.describe.serial('F-03-8-stage C-T59 ⑤⑥ 공연법 요청 끝까지(실�
     const dc = detail(cmd.page);
     await dc.getByLabel(/^거부 사유/).fill(`F-03-8-stage T2-1 기간을 다시 보라 ${request.requestId.slice(0, 8)}`);
     const rejected = cmd.page.waitForResponse((r) => r.url().endsWith(`/v1/ops/compliance/data-requests/${request.requestId}/rejections`) && r.request().method() === 'POST', { timeout: API_TIMEOUT });
-    await dc.getByRole('button', { name: '거부', exact: true }).click();
+    await dc.getByRole('button', { name: '범위를 고쳐 다시 요청', exact: true }).click();
     expect((await rejected).status()).toBe(200);
     await expect(badge(dc, '접수')).toBeVisible({ timeout: API_TIMEOUT });
 

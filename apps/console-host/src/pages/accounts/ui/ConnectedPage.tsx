@@ -17,6 +17,7 @@ import {
   authenticatorText,
   canUseAccounts,
   designationLabel,
+  designationOpenIssue,
   formatKstDateTime,
   isPartnerRole,
   lockLabel,
@@ -39,6 +40,7 @@ import {
   type PermissionChange,
   type PromoterOption,
 } from '../model/accounts';
+import { DesignationDialog, type DesignationRequest } from './DesignationDialog';
 import { InviteDialog } from './InviteDialog';
 import { ReauthDialog } from './ReauthDialog';
 import { RoleDialog } from './RoleDialog';
@@ -92,6 +94,8 @@ export function ConnectedPage() {
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [roleOpen, setRoleOpen] = useState(false);
   const [roleError, setRoleError] = useState<string | null>(null);
+  const [designationOpen, setDesignationOpen] = useState(false);
+  const [designationError, setDesignationError] = useState<string | null>(null);
   const [confirmEnd, setConfirmEnd] = useState<{ kind: 'all' } | { kind: 'one'; session: AccountSession } | null>(null);
   const [actionBusy, setActionBusy] = useState(false);
   const [approvalNotice, setApprovalNotice] = useState<string | null>(null);
@@ -334,6 +338,24 @@ export function ConnectedPage() {
     if (out.kind === 'problem' && out.status === 412) setDetailTick((t) => t + 1);
   };
 
+  const submitDesignation = async (r: DesignationRequest) => {
+    if (!actions || !detail || actionBusy) return;
+    setActionBusy(true);
+    setDesignationError(null);
+    setReauthTarget(`${accountName(detail)}의 ${designationLabel(r.designation)} 지정${r.kind === 'revoke' ? ' 거두기' : ''}`);
+    const out = r.kind === 'grant' ? await actions.grantDesignation(detail, r.designation, r.basis) : await actions.revokeDesignation(detail, r.designation);
+    setActionBusy(false);
+    if (out.kind === 'done') {
+      setDesignationOpen(false);
+      setDetailTick((t) => t + 1);
+      setReloadKey((k) => k + 1);
+      notify(r.kind === 'grant' ? `${designationLabel(r.designation)}으로 지정했습니다.` : `${designationLabel(r.designation)} 지정을 거두었습니다.`);
+      return;
+    }
+    setDesignationError(resultMessage(out));
+    if (out.kind === 'problem' && out.status === 409) setDetailTick((t) => t + 1);
+  };
+
   const runEnd = async () => {
     if (!actions || !detail || !confirmEnd || actionBusy) return;
     setActionBusy(true);
@@ -401,6 +423,7 @@ export function ConnectedPage() {
   const rows = list.kind === 'ready' ? list.rows : [];
   const choices = detail ? roleChoicesFor(actor?.role, detail.role).filter((r) => r !== detail.role) : [];
   const self = !!detail && detail.adminAccountId === actor?.accountId;
+  const designationIssue = detail ? designationOpenIssue(actor?.role, detail) : '계정을 고르세요';
   const endIssue = detail ? sessionEndIssue(actor?.role, detail) : '계정을 고르세요';
   const roleIssue = self ? '자기 계정의 역할은 바꿀 수 없습니다' : choices.length === 0 ? '바꿀 수 있는 역할이 없습니다' : null;
   const promoterName = (id: string | undefined): string => (id ? (promoters.find((p) => p.promoterId === id)?.legalName ?? id) : '—');
@@ -615,6 +638,20 @@ export function ConnectedPage() {
                   >
                     역할 바꾸기
                   </button>
+                  {isPartnerRole(detail.role) ? null : (
+                    <button
+                      className="btn btn-secondary btn-sm"
+                      type="button"
+                      onClick={() => {
+                        setDesignationError(null);
+                        setDesignationOpen(true);
+                      }}
+                      disabled={!!designationIssue}
+                      title={designationIssue ?? undefined}
+                    >
+                      지정 관리
+                    </button>
+                  )}
                   <button
                     className={`btn ${endIssue ? 'btn-outline' : 'btn-danger-outline'} btn-sm`}
                     type="button"
@@ -626,6 +663,7 @@ export function ConnectedPage() {
                   </button>
                 </div>
                 {roleIssue ? <p className="t-xs muted">{roleIssue}</p> : null}
+                {designationIssue && !isPartnerRole(detail.role) ? <p className="t-xs muted">{designationIssue}</p> : null}
 
                 <section className="col" style={{ gap: 8 }} aria-labelledby="acc-ss-h">
                   <div className="row between">
@@ -718,6 +756,17 @@ export function ConnectedPage() {
           if (!actionBusy) setRoleOpen(false);
         }}
         onSubmit={(role, reason) => void submitRole(role, reason)}
+      />
+      <DesignationDialog
+        open={designationOpen}
+        account={detail}
+        actorAccountId={actor?.accountId ?? ''}
+        busy={actionBusy}
+        error={designationError}
+        onClose={() => {
+          if (!actionBusy) setDesignationOpen(false);
+        }}
+        onSubmit={(r) => void submitDesignation(r)}
       />
       <ReauthDialog
         open={reauthOpen}

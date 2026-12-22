@@ -18,6 +18,8 @@ import {
 } from '../../domain/event-cancellation.js';
 import type { CoreApplyDue, CoreApplyStore, EventCancellationIdempotency, EventCancellationInsert, EventCancellationStore } from '../../domain/ports.js';
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
 /** event_cancellation_request 행(파트너 저장소도 같은 꼴로 읽는다) */
 export interface Row {
   request_id: string;
@@ -251,6 +253,8 @@ export class DrizzleEventCancellationStore implements EventCancellationStore, Co
   }
 
   async find(requestId: string): Promise<EventCancellationRecord | undefined> {
+    // UUID가 아닌 주소(손으로 친 주소·낡은 링크)는 없는 요청이다. 그대로 형 변환하면 DB 오류가 500으로 나간다
+    if (!UUID.test(requestId)) return undefined;
     const r = await this.database.db.execute(sql`select ${COLUMNS} from event_cancellation_request where request_id = ${requestId}::uuid`);
     const row = r.rows[0] as unknown as Row | undefined;
     return row ? recordOf(row) : undefined;

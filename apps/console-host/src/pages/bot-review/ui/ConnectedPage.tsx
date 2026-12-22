@@ -5,8 +5,8 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams } from 'react-router';
 import { ApiError } from '@peaket/api-client';
-import { BOARD_PEOPLE, NoAccess } from '@/features/screen-access';
-import { useChosenRole, usePreviewHost } from '@/features/preview-host';
+import { NoAccess } from '@/features/screen-access';
+import { useChosenRole } from '@/features/preview-host';
 import { ensureConsoleApi } from '@/shared/api';
 import {
   canSubmit,
@@ -58,16 +58,6 @@ export function ConnectedPage() {
   const [notice, setNotice] = useState<string | null>(null);
   /** 503 재시도는 같은 Idempotency-Key로 보낸다(B15). 표본이 바뀌면 새 키다 */
   const idempotency = useRef<{ sampleId: string; key: string } | null>(null);
-
-  usePreviewHost(
-    {
-      scope: { stage: '종료 후' },
-      control: { kind: 'ok' },
-      clock: '14:20:05 KST',
-      ...(chosen ? {} : { session: BOARD_PEOPLE.cs_lead }),
-    },
-    [chosen, reviewKind, eventId],
-  );
 
   const refresh = useCallback(async () => {
     if (eventId === '') {

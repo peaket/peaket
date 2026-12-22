@@ -54,13 +54,24 @@ export interface LiveAutoAction {
   endedAt?: string;
 }
 
+/** 고른 회차의 서버 단계와 판매 시각(openapi OpsReadiness의 stage·schedule) */
+export interface LiveEventInfo {
+  eventId: string;
+  stage: string;
+  schedule?: { opensAt?: string; saleEndsAt?: string; entryOpensAt?: string; entryClosedAt?: string };
+}
+
 export interface LiveHostState extends HostState {
   control: LiveControl;
   alerts: readonly LiveAlert[];
   /** 늘 여는 흐름이 열려 있는가 */
   connected: boolean;
-  /** 내 승인 대기(approval 사건으로 들어오고, 그 명령의 command 사건이 승인 대기가 아니면 빠진다) */
-  commands: { pending: readonly PendingApproval[] };
+  /** 경보 목록을 한 번이라도 받았는가(false면 0건이 아니라 모르는 것이다) */
+  alertsKnown: boolean;
+  /** 내 승인 대기(처음 열 때 명령 REST로 채우고 approval 사건으로 더한다. 그 명령의 command 사건이 승인 대기가 아니면 빠진다). known이 false면 모른다 */
+  commands: { pending: readonly PendingApproval[]; known: boolean };
+  /** 고른 회차의 단계와 판매 시각(GET /v1/ops/events/{eventId}/readiness). 못 받았거나 다른 회차 것이면 null */
+  eventInfo: LiveEventInfo | null;
   /** reset을 받거나 다시 연 뒤 화면이 REST로 다시 읽을 때 올리는 번호 */
   resyncSeq: number;
 }
@@ -72,7 +83,9 @@ export const INITIAL_HOST: LiveHostState = {
   alerts: [],
   presence: [],
   connected: false,
-  commands: { pending: [] },
+  alertsKnown: false,
+  commands: { pending: [], known: false },
+  eventInfo: null,
   resyncSeq: 0,
 };
 
@@ -124,7 +137,8 @@ export const hostActions = {
   scope(eventId: string | null): void {
     const s = hostStore.getState();
     if (s.scope.eventId === eventId) return;
-    hostStore.setState({ scope: { ...s.scope, eventId }, presence: [] });
+    // 접속자·자동 제어·단계는 회차마다 다르다. 앞 회차의 값을 새 회차 것처럼 남기지 않는다
+    hostStore.setState({ scope: { ...s.scope, eventId }, presence: [], control: { kind: 'unknown' }, eventInfo: null });
   },
   alert(a: LiveAlert, nowMs = Date.now()): void {
     hostStore.setState((s) => ({ alerts: mergeAlert(s.alerts, a, nowMs) }));
@@ -133,7 +147,7 @@ export const hostActions = {
   replaceAlerts(items: readonly LiveAlert[], after: readonly LiveAlert[] = [], nowMs = Date.now()): void {
     let next = alertsFromList(items, nowMs);
     for (const a of after) next = mergeAlert(next, a, nowMs);
-    hostStore.setState({ alerts: next });
+    hostStore.setState({ alerts: next, alertsKnown: true });
   },
   presence(eventId: string, operators: readonly HostOperator[]): void {
     const s = hostStore.getState();
@@ -141,14 +155,19 @@ export const hostActions = {
     hostStore.setState({ presence: [...operators] });
   },
   approval(p: PendingApproval): void {
-    hostStore.setState((s) => ({ commands: { pending: [p, ...s.commands.pending.filter((x) => x.commandId !== p.commandId)] } }));
+    hostStore.setState((s) => ({ commands: { ...s.commands, pending: [p, ...s.commands.pending.filter((x) => x.commandId !== p.commandId)] } }));
   },
   /** reset 뒤 REST로 다시 읽은 승인 대기로 바꾼다 */
   replacePending(list: readonly PendingApproval[]): void {
-    hostStore.setState({ commands: { pending: [...list] } });
+    hostStore.setState({ commands: { pending: [...list], known: true } });
   },
   command(commandId: string, state: string): void {
-    hostStore.setState((s) => ({ commands: { pending: settlePending(s.commands.pending, commandId, state) } }));
+    hostStore.setState((s) => ({ commands: { ...s.commands, pending: settlePending(s.commands.pending, commandId, state) } }));
+  },
+  /** 고른 회차의 단계를 넣는다(그 사이 회차가 바뀌었으면 버린다). null이면 모르는 것으로 되돌린다 */
+  eventInfo(info: LiveEventInfo | null): void {
+    if (info && hostStore.getState().scope.eventId !== info.eventId) return;
+    hostStore.setState({ eventInfo: info });
   },
   /** control 사건 본문 그대로 넣는다 */
   control(body: LiveControl): void {

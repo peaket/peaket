@@ -155,7 +155,8 @@ test('F-03-4 T8 C-T46 ③-7 카탈로그는 명령 1·3·6(대체 결제사 전�
   const html = await render('CommandCatalog.tsx', 'CommandCatalog', { role: 'operator', layout: 'desktop', onPick: noop });
   const text = textOf(html);
   for (const name of ['동시 입장 목표', '판매 일시정지', '대체 결제사 전환']) assert.ok(text.includes(name), `카드 ${name}가 없다`);
-  assert.ok(text.includes('이 콘솔에서는 아직 낼 수 없습니다'), '나머지 명령 안내가 없다');
+  assert.ok(text.includes("아래 '그 밖의 명령'에서 냅니다"), '나머지 명령 안내가 없다');
+  assert.equal(text.includes('아직 낼 수 없습니다'), false, '아래에서 낼 수 있는 명령을 낼 수 없다고 적는다');
   for (const other of ['입장 일시정지', '대역 차단', '봇 판정 강도', '로그 레벨', '자동화 정지']) assert.equal(buttons(html).some((x) => x.text.includes(other)), false, `카드가 없어야 할 명령 ${other}`);
   assert.ok(text.includes('판매 일시정지는 commander만 실행할 수 있습니다'));
 });

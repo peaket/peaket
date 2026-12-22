@@ -88,7 +88,7 @@ async function invite(role: 'partner_admin' | 'partner_member' | 'viewer' | 'ope
   await dispatch.run();
   const mail = [...mailer.sent].reverse().find((m) => m.to === email && m.kind === 'INVITATION');
   if (!mail?.link) throw new Error('초대 메일 링크가 없다');
-  const token = /^https:\/\/(?:partner|console)\.peaket\.example\/invitation#token=([A-Za-z0-9_-]{43})$/.exec(mail.link)?.[1];
+  const token = /^https:\/\/(?:partner|console)\.peaket\.example\/invite#token=([A-Za-z0-9_-]{43})$/.exec(mail.link)?.[1];
   if (!token) throw new Error(`초대 링크 꼴이 다르다: ${mail.link}`);
   return { id: r.account.adminAccountId, email, displayName, role, token };
 }

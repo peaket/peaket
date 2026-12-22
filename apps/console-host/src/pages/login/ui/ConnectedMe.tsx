@@ -1,6 +1,6 @@
 // SCR-028 내 계정 연결 화면(/me, 셸 안). 계정 칸의 이름·역할·지정은 GET /v1/ops/auth/sessions/me에서 읽고,
 // 호스트 저장소에도 넣어 셸(역할별 메뉴·이름)이 같은 값을 그리게 한다. 세션이 끝났으면 로그인 화면으로 보낸다.
-// 보안 설정·로그인한 기기·화면 설정은 계약이 따로 없어 보드 그대로 둔다(가능한 범위, 남은 위험은 계획에 적는다).
+// 보안 설정·로그인한 기기는 아직 잇지 않아 견본 대신 ConnectedSecurity가 그 사실을 적는다. 화면 설정은 이 브라우저의 값이다.
 import { useEffect, useState, type ReactNode } from 'react';
 import { Link, useNavigate } from 'react-router';
 import { operatorOfSession } from '@/entities/operator';

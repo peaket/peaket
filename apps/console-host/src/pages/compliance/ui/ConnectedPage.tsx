@@ -4,6 +4,7 @@
 // - 칸 가림은 응답 `view`를 따르고(ASVS 8.1.2), viewer는 통보·자료 요청을 부르지 않는다. 역할은 서버 세션에서 읽는다.
 // - 추출 요청·승인만 act AUTHORITY_DATA 재인증을 거치고, 토큰은 그 요청 하나의 머리에만 쓴다(ASVS 3.3.4).
 // - 주소에는 tab만 싣는다(ASVS 14.2.1). 사유·대상자·해시는 본문으로만 보낸다.
+import { countText } from '@/shared/lib/count';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router';
 import { ApiError } from '@peaket/api-client';
@@ -14,6 +15,9 @@ import { useLayout } from '@/shared/lib/layout';
 import {
   actionAvailability,
   complianceProblemMessage,
+  complianceStatusLabel,
+  REQUEST_FILTER_GROUPS,
+  requestListPlan,
   tabFromParam,
   tabHref,
   TABS,
@@ -131,12 +135,14 @@ export function ConnectedPage() {
       const ops = await import('@peaket/api-client/endpoints/ops');
       let next: Record<string, unknown>[] = [];
       if (tab === 'requests') {
+        // 통보와 자료 요청은 상태 값이 서로 다르다. 고른 상태를 가진 쪽만 부른다(모르는 값을 보내면 400이다)
+        const plan = requestListPlan(statusFilter);
         const [n, d] = await Promise.all([
-          ops.listOpsComplianceNotices({ ...(statusFilter ? { status: [statusFilter] as never } : {}), sort, limit: 100 }),
-          ops.listOpsComplianceDataRequests({ ...(statusFilter ? { status: [statusFilter] as never } : {}), sort, limit: 100 }),
+          plan.notices ? ops.listOpsComplianceNotices({ ...(plan.notices.length > 0 ? { status: plan.notices as never } : {}), sort, limit: 100 }) : null,
+          plan.dataRequests ? ops.listOpsComplianceDataRequests({ ...(plan.dataRequests.length > 0 ? { status: plan.dataRequests as never } : {}), sort, limit: 100 }) : null,
         ]);
-        next = [...arr(obj(n.data).items), ...arr(obj(d.data).items)];
-        setNextCursor(text(obj(n.data).nextCursor) || text(obj(d.data).nextCursor) || null);
+        next = [...arr(obj(n?.data).items), ...arr(obj(d?.data).items)];
+        setNextCursor(text(obj(n?.data).nextCursor) || text(obj(d?.data).nextCursor) || null);
       } else if (tab === 'incidents') {
         const r = await ops.listOpsComplianceIncidents({ ...(statusFilter ? { status: [statusFilter] as never } : {}), sort, limit: 100 });
         next = arr(obj(r.data).items);
@@ -160,6 +166,11 @@ export function ConnectedPage() {
   useEffect(() => {
     void loadList();
   }, [loadList]);
+
+  // 탭마다 상태 값이 다르므로 탭을 바꾸면 거르기를 푼다
+  useEffect(() => {
+    setStatusFilter('');
+  }, [tab]);
 
   const loadDetail = useCallback(
     async (id: string, source: readonly Record<string, unknown>[] = items) => {
@@ -404,7 +415,7 @@ export function ConnectedPage() {
         <section className="widget span-4" aria-labelledby="comp-list-h">
           <div className="widget-head">
             <h2 className="t-sm fw-b" id="comp-list-h">목록</h2>
-            <span className="badge">{items.length}건</span>
+            <span className="badge">{countText(load.kind === 'ready', items.length)}</span>
           </div>
           <div className="widget-body col" style={{ padding: 12, gap: 8 }}>
             <div className="row wrap" style={{ gap: 6 }}>
@@ -412,7 +423,14 @@ export function ConnectedPage() {
                 <span className="label">상태</span>
                 <select className="input" value={statusFilter} onChange={(e) => setStatusFilter(e.target.value)}>
                   <option value="">전체</option>
-                  {tab === 'incidents' ? [['OPEN', '진행 중'], ['CLOSED', '종결']].map(([v, l]) => <option key={v} value={v}>{l}</option>) : [['OPEN', '처리 중'], ['PENDING_APPROVAL', '승인 대기'], ['SUBMITTED', '제출됨'], ['REFUSED', '거부']].map(([v, l]) => <option key={v} value={v}>{l}</option>)}
+                  {tab === 'incidents' ? <><option value="OPEN">진행 중</option><option value="CLOSED">종결</option></> : null}
+                  {tab === 'requests'
+                    ? REQUEST_FILTER_GROUPS.map((g) => (
+                        <optgroup key={g.label} label={g.label}>
+                          {g.options.map((o) => <option key={o.value} value={o.value}>{`${g.label} · ${o.label}`}</option>)}
+                        </optgroup>
+                      ))
+                    : null}
                 </select>
               </label>
               <label className="field" style={{ minWidth: 130 }}>
@@ -435,7 +453,7 @@ export function ConnectedPage() {
                 const id = tab === 'requests' ? `${it.noticeId ? 'N:' : 'D:'}${idOf(it)}` : idOf(it);
                 const rawStatus = statusOf(it);
                 const reviewDone = tab === 'access-reviews' && text(it.completedAt) !== '';
-                const rowStatus = tab === 'access-reviews' ? (reviewDone ? '완료' : '진행 중') : rawStatus || '—';
+                const rowStatus = tab === 'access-reviews' ? (reviewDone ? '완료' : '진행 중') : complianceStatusLabel(tab === 'incidents' ? 'incident' : it.noticeId ? 'notice' : 'data', rawStatus);
                 const done = rawStatus === 'REFUSED' || rawStatus === 'CLOSED' || reviewDone;
                 return (
                   <li key={id}>

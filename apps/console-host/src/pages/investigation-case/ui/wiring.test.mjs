@@ -31,6 +31,16 @@ test('UI-01 SCR-071 운영 경로는 실제 사건·그래프·소명·조치·�
   assert.match(page, /createObjectURL\(/);
 });
 
+test('SCR-071 소명 요청은 확인 대화상자를 거치고, 보존 근거·자료 요청 번호를 적을 칸이 있다', () => {
+  const page = read('./ConnectedPage.tsx');
+  // 단추는 대화상자만 열고, 보내기는 대화상자의 단추만 한다
+  assert.match(page, /onClick=\{openAppeal\}>소명 요청</);
+  assert.equal((page.match(/requestAppeal\(\)/g) ?? []).length, 1);
+  for (const label of ['보존 근거', '자료 요청 번호', '내보내기 사유']) assert.ok(page.includes(label), label);
+  assert.match(page, /editBundle\(String\(b\.bundleId\), \{ basis: e\.target\.value \}\)/);
+  for (const kind of ['AUTHORITY', 'PROMOTER', 'COMPLAINT']) assert.ok(page.includes(`exportBundle(String(b.bundleId), '${kind}')`), kind);
+});
+
 test('UI-01 SCR-071 보드 미리보기는 __PREVIEW__와 ?state=에만 남는다', () => {
   const route = read('./Page.tsx');
   assert.match(route, /__PREVIEW__ && sp\.get\('state'\) \? <BoardPage \/> : <ConnectedPage \/>/);

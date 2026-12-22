@@ -1,5 +1,6 @@
 // 디자인 캔버스 보드 SCR-028-d.dc.html를 옮긴 것(dc2tsx 생성 뒤 손질)
 /* eslint-disable */
+import { ConnectedSecurity } from './ConnectedSecurity';
 import { Fragment, type FormEvent } from 'react';
 import { Link } from 'react-router';
 import { Overlay } from '@/shared/ui/Overlay';
@@ -823,7 +824,7 @@ export function MeD({ v, close, prefs, me = BOARD_ME }: { v: V; close?: () => vo
             <div className="page-head">
               <div className="col" style={{ gap: "4px" }}>
                 <h1>내 계정</h1>
-                <p className="t-sm muted">관제 역할과 보안 설정, 로그인한 기기를 봅니다.</p>
+                <p className="t-sm muted">{me.connected ? "관제 역할과 화면 설정을 봅니다." : "관제 역할과 보안 설정, 로그인한 기기를 봅니다."}</p>
               </div>
             </div>
             <div style={{ display: "grid", gridTemplateColumns: "minmax(0,7fr) minmax(0,5fr)", gap: "20px", alignItems: "start" }}>
@@ -853,8 +854,8 @@ export function MeD({ v, close, prefs, me = BOARD_ME }: { v: V; close?: () => vo
                     ) : null}
                   </dl>
                   <p className="t-xs muted">역할 부여와 회수는 계정·세션 관리에서 합니다. commander 역할은 다른 commander가 승인합니다.</p>
-                  {me.connected ? <p className="t-xs muted">보안 설정과 로그인한 기기 값은 아직 계정 API에 연결하지 않았습니다(보드 예시).</p> : null}
                 </section>
+                {me.connected ? <ConnectedSecurity padding="pad-lg" /> : (
                 <section className="card pad-lg col" style={{ gap: "14px" }} aria-labelledby="me-sec">
                   <h2 className="t-lg" id="me-sec">보안 설정</h2>
                   <p className="row t-sm muted" id="me-sec-d" style={{ gap: "8px" }}>
@@ -907,8 +908,10 @@ export function MeD({ v, close, prefs, me = BOARD_ME }: { v: V; close?: () => vo
                     </table>
                   </div>
                 </section>
+                )}
               </div>
               <div className="col" style={{ gap: "20px" }}>
+                {me.connected ? null : (
                 <section className="card pad-lg col" style={{ gap: "14px" }} aria-labelledby="me-dev">
                   <div className="section-title">
                     <h2 className="t-lg" id="me-dev">로그인한 기기</h2>
@@ -938,6 +941,7 @@ export function MeD({ v, close, prefs, me = BOARD_ME }: { v: V; close?: () => vo
                   </ul>
                   <p className="t-xs muted">다른 기기를 로그아웃해도 이 기기의 세션은 그대로입니다.</p>
                 </section>
+                )}
                 <section className="card pad-lg col" style={{ gap: "14px" }} aria-labelledby="me-ui">
                   <h2 className="t-lg" id="me-ui">화면 설정</h2>
                   <p className="t-sm muted" id="me-ui-d">이 브라우저에만 남습니다. 다시 인증하지 않고 바로 바뀝니다.</p>

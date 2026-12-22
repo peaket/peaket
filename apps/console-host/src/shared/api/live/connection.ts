@@ -1,7 +1,7 @@
 // 탭 하나의 관제 실시간 연결(docs/frontend.md §4.4.4·§4.4.5, ADR-0100, ADR-0360). 탭마다 늘 여는 흐름 하나와 위젯 흐름 하나만 연다.
 // - 늘 여는 흐름 GET /v1/ops/live?eventId=&screen=: 사건을 호스트 저장소(alerts·presence·commands)에 넣고 live.on 구독자에게 나눠 준다.
 //   reset을 받으면 resync 번호를 올려 화면이 명령·승인 대기를 REST로 다시 읽게 하고, 경보는 경보 목록 REST(GET /v1/ops/alerts)로 갈아 끼운다.
-//   처음 열 때도 경보 목록을 한 번 읽는다(콘솔을 열기 전부터 울리던 경보, F-03-3 OPS-380, ADR-0100 결정 2). 읽는 동안 온 alert 사건은 순번과 함께 모아
+//   처음 열 때도 경보 목록과 내 승인 대기를 한 번씩 읽는다(콘솔을 열기 전부터 있던 것, F-03-3 OPS-380, ADR-0100 결정 2). 실패하면 흐름이 열릴 때 다시 읽는다. 읽는 동안 온 alert 사건은 순번과 함께 모아
 //   두었다가 목록 응답 seq 뒤의 것만 목록 위에 다시 얹는다
 // - 위젯 흐름 GET /v1/ops/events/{eventId}/live?widgets=: WidgetStreams가 보이는 키를 모아 1초 묶어 다시 연다. 떠난 키는 10초 유예,
 //   브라우저 탭을 30초 넘게 숨기면 위젯 흐름만 닫고 다시 보이면 다시 열며 키마다 위젯 조회(최근 15분)로 채운다(ADR-0361 결정 9). 늘 여는 흐름은 숨겨도 그대로다
@@ -62,7 +62,6 @@ async function resyncApprovals(): Promise<void> {
 
 /** 경보 목록을 읽는 동안 늘 여는 흐름으로 온 alert 사건(순번은 SSE id) */
 let alertResync: { buffered: { seq: number | undefined; alert: LiveAlert }[] } | undefined;
-let alertsLoaded = false;
 
 const isAlert = (a: unknown): a is LiveAlert =>
   typeof a === 'object' && a !== null && typeof (a as { alertId?: unknown }).alertId === 'string' && typeof (a as { status?: unknown }).status === 'string';
@@ -213,9 +212,28 @@ function newStream(url: () => string, onFrame: (f: SseFrame) => void, resume: bo
     onUnauthorized: () => goLogin(),
     onFrame,
     resume,
-    onStatus: resume ? (s) => hostActions.connected(s === 'open') : undefined,
+    onStatus: resume
+      ? (s) => {
+          hostActions.connected(s === 'open');
+          if (s === 'open') readMissing();
+        }
+      : undefined,
     ...(onOpen ? { onOpen } : {}),
   });
+}
+
+let approvalsReading = false;
+
+/** 아직 한 번도 받지 못한 첫 값(경보 목록·내 승인 대기)을 읽는다. 읽는 중이면 겹쳐 부르지 않는다 */
+function readMissing(): void {
+  const s = hostStore.getState();
+  if (!s.alertsKnown && !alertResync) void resyncAlerts();
+  if (!s.commands.known && !approvalsReading) {
+    approvalsReading = true;
+    void resyncApprovals().finally(() => {
+      approvalsReading = false;
+    });
+  }
 }
 
 /** 탭의 연결을 연다(이미 열었으면 그대로). 관제 API 주소가 없으면 열지 않는다 */
@@ -226,10 +244,7 @@ export function startLive(o: { origin: string; screen?: string; onUnauthorized?:
   if (o.onUnauthorized) goLogin = o.onUnauthorized;
   liveStream ??= newStream(liveUrl, onLiveFrame, true);
   liveStream.start();
-  if (!alertsLoaded) {
-    alertsLoaded = true;
-    void resyncAlerts();
-  }
+  readMissing();
   widgets ??= new WidgetStreams({ origin, timers, createStream: (url, onFrame) => newStream(url, onFrame, false), refill: refillWidget });
   widgets.setEvent(hostStore.getState().scope.eventId);
   watchVisibility();

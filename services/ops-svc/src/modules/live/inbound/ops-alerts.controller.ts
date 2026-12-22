@@ -52,8 +52,9 @@ export class OpsAlertsController {
     @Inject(CLOCK) private readonly clock: Clock,
   ) {}
 
+  // 대시보드는 CS도 읽는다(docs/planning/03 §3 '실시간 관제 대시보드'). 늘 여는 흐름의 역할과 같아야 처음 목록이 비지 않는다
   @Get()
-  @Roles(['viewer', 'operator', 'commander'])
+  @Roles(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'])
   @Header('cache-control', 'no-store')
   @ContractRouteSchema({ query: OpsAlertsQuery, responses: { 200: ListOpsAlertsResponse } })
   async list(@Query() raw: Record<string, unknown>) {

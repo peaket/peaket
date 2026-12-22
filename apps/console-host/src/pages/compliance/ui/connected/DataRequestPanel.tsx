@@ -1,19 +1,11 @@
 // SCR-032 자료 요청 상세(FR-034, d5 §7.5). 점검표·추출 범위·행 수·승인·거부·제출 기록·보존을 보인다.
 import { useState } from 'react';
-import { actionAvailability, deadlineView, listViewOf, DATA_ITEM_LABELS, type ComplianceLayout, type ComplianceRole } from '../../model/compliance';
+import { actionAvailability, complianceStatusLabel, deadlineView, listViewOf, DATA_ITEM_LABELS, type ComplianceLayout, type ComplianceRole } from '../../model/compliance';
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const num = (v: unknown): number | null => (typeof v === 'number' && Number.isFinite(v) ? v : null);
 const arr = (v: unknown): unknown[] => (Array.isArray(v) ? v : []);
 const obj = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {});
-const STATUS: Record<string, string> = {
-  RECEIVED: '접수',
-  REFUSED: '제공하지 않음',
-  PENDING_APPROVAL: '승인 대기',
-  APPROVED: '승인됨',
-  EXTRACTED: '제출 파일 만듦',
-  SUBMITTED: '제출 기록됨',
-};
 const KIND: Record<string, string> = { REPORT: '신고기관 자료(공연법)', CDR: '통신사실확인자료', SUBSCRIBER: '통신이용자정보' };
 
 export function DataRequestPanel({
@@ -59,7 +51,7 @@ export function DataRequestPanel({
         </div>
         <div className="row wrap" style={{ gap: 6 }}>
           {summary ? <span className="badge">요약</span> : null}
-          <span className={`badge${status === 'REFUSED' ? ' badge-danger' : status === 'SUBMITTED' ? ' badge-success' : ' badge-warning'}`}>{STATUS[status] ?? status}</span>
+          <span className={`badge${status === 'REFUSED' ? ' badge-danger' : status === 'SUBMITTED' ? ' badge-success' : ' badge-warning'}`}>{complianceStatusLabel('data', status)}</span>
         </div>
       </div>
       {!summary ? (
@@ -112,13 +104,16 @@ export function DataRequestPanel({
               <button className="btn btn-primary" type="button" disabled={!a.approve.enabled || busy} aria-disabled={!a.approve.enabled} title={a.approve.reason} onClick={onApprove}>
                 승인
               </button>
-              <button className="btn btn-danger" type="button" disabled={!a.reject.enabled || busy} aria-disabled={!a.reject.enabled} title={a.reject.reason} onClick={() => onReject('REVISE', rejectReason)}>
-                거부
+              <button className="btn btn-outline" type="button" disabled={!a.reject.enabled || busy} aria-disabled={!a.reject.enabled} title={a.reject.reason} onClick={() => onReject('REVISE', rejectReason)}>
+                범위를 고쳐 다시 요청
+              </button>
+              <button className="btn btn-danger" type="button" disabled={!a.reject.enabled || busy} aria-disabled={!a.reject.enabled} title={a.reject.reason} onClick={() => onReject('DECLINE', rejectReason)}>
+                제공하지 않음
               </button>
             </div>
             {!a.approve.enabled && a.approve.reason ? <p className="hint">{a.approve.reason}</p> : null}
             <label className="field">
-              <span className="label">거부 사유(범위를 고쳐 다시 요청은 REVISE, 제공하지 않음은 DECLINE)</span>
+              <span className="label">거부 사유(다시 요청·제공하지 않음에 필수)</span>
               <input className="input" value={rejectReason} maxLength={2000} disabled={!a.reject.enabled || busy} onChange={(e) => setRejectReason(e.target.value)} />
             </label>
             <p className="t-xs muted">추출 요청과 승인은 비밀번호·인증 앱 코드에 더해 등록한 패스키로 다시 확인합니다. 요청한 분이 아닌 commander가 승인한 뒤에만 자료를 뽑습니다.</p>
