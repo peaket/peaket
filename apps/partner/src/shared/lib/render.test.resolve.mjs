@@ -24,7 +24,21 @@ const NEXT = {
     export const redirect = (to) => { throw new Error('redirect(' + to + ')를 불렀다'); };`,
   'next/link': `
     import { createElement } from 'react';
-    export default function Link({ prefetch, replace, scroll, ...props }) { return createElement('a', props); }`,
+    // 문서를 새로 열지 않고 옮기는 링크다. 보통 <a>와 가릴 수 있게 표시를 단다
+    export default function Link({ prefetch, replace, scroll, ...props }) { return createElement('a', { ...props, 'data-next-link': '' }); }`,
+  'next/headers': `
+    export const headers = async () => new Headers({ 'x-nonce': globalThis.testNext.nonce });`,
+  'next/script': `
+    import { useEffect } from 'react';
+    export default function Script({ src, nonce, onLoad, onReady, onError }) {
+      useEffect(() => {
+        const el = Object.assign(document.createElement('script'), { src, nonce });
+        el.addEventListener('load', () => { onLoad?.(); onReady?.(); });
+        el.addEventListener('error', (e) => onError?.(e));
+        document.head.append(el);
+      }, []);
+      return null;
+    }`,
   'next/dynamic': `
     import { createElement, useEffect, useState } from 'react';
     export default function dynamic(load) {
@@ -35,6 +49,7 @@ const NEXT = {
       };
     }`,
 };
+/** 대역이 가져오는 react를 풀 기준 자리 */
 const REACT_PARENT = new URL('render.test.resolve.mjs', import.meta.url).href;
 
 function firstExisting(base) {

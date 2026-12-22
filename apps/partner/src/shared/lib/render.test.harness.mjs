@@ -1,6 +1,6 @@
 // 파트너 화면을 실제로 부르고 누르는 시험 도우미(시험 전용, 계획 FEAT-partner-shell-account-2026-12-22 §5).
 // 저장소에 jsdom이 없어, 부품·훅·문맥·효과를 그대로 부르는 작은 실행부를 둔다. 제품 코드는 하나도 가짜로 바꾸지 않는다.
-// 바꾸는 경계는 셋뿐이다: 네트워크(fetch), 브라우저 전역(window·document·저장소), next의 라우터(render.test.resolve.mjs).
+// 바꾸는 경계는 셋뿐이다: 네트워크(fetch), 브라우저 전역(window·document·저장소·주소·바깥 스크립트), next의 라우터(render.test.resolve.mjs).
 //   const s = await open({ pathname, search, server, screen: async (load) => element });
 //   s.text() · s.button('로그아웃') · await s.click(노드) · await s.until(() => 조건) · server.count('GET', 경로)
 import assert from 'node:assert/strict';
@@ -19,7 +19,8 @@ export const API = 'https://partner-api.peaket.example';
 const internals = React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
 const TYPE = Object.fromEntries(['fragment', 'strict_mode', 'suspense', 'profiler', 'context', 'consumer', 'memo', 'forward_ref', 'lazy', 'portal'].map((n) => [n, Symbol.for(`react.${n}`)]));
 const changed = (a, b) => !a || !b || a.length !== b.length || a.some((x, i) => !Object.is(x, b[i]));
-const PASS_THROUGH = new Set([TYPE.fragment, TYPE.strict_mode, TYPE.suspense, TYPE.profiler, Symbol.for('react.activity')]);
+const ACTIVITY = Symbol.for('react.activity');
+const PASS_THROUGH = new Set([TYPE.fragment, TYPE.strict_mode, TYPE.suspense, TYPE.profiler, ACTIVITY]);
 
 /** 선택자 하나(콤마 없이): 태그, [속성], [속성="값"], :not([속성…]) */
 function selectorOf(one) {
@@ -38,6 +39,8 @@ const idOf = (type) => typeIds.get(type) ?? (typeIds.set(type, typeIds.size), ty
 /** 화면 요소 하나. DOM에서 시험과 제품 코드가 쓰는 만큼만 흉내 낸다. 다시 그려도 같은 자리의 같은 태그는 같은 요소다 */
 class Node {
   #listeners = new Map();
+  /** 화면이 값을 들고 있지 않은 입력 칸(value 속성 없음)에 사람이 적은 값 */
+  #typed;
   constructor(tag, props, parent) {
     Object.assign(this, { tag, props, parent, children: [], isConnected: true, style: {} });
   }
@@ -45,6 +48,21 @@ class Node {
   get offsetParent() {
     return this.isConnected ? this.parent : null;
   }
+  get value() {
+    return String(this.props.value ?? this.#typed ?? this.props.defaultValue ?? '');
+  }
+  set value(v) {
+    this.#typed = String(v);
+  }
+  get id() {
+    return this.getAttribute('id') ?? '';
+  }
+  // 사람 확인 창처럼 React 밖의 코드가 이 자리에 넣는 것은 그리지 않고 받아만 둔다
+  append() {}
+  appendChild(child) {
+    return child;
+  }
+  replaceChildren() {}
   getAttribute(name) {
     const v = this.props[PROP_OF[name] ?? name];
     return v === undefined || v === null || v === false ? null : String(v);
@@ -90,9 +108,56 @@ class Node {
   }
 }
 
+/** 브라우저의 FormData처럼 폼에서 이름 있는 칸의 지금 값을 읽는다(꺼진 칸과 켜지 않은 체크 상자는 뺀다) */
+class ScreenFormData extends FormData {
+  constructor(form) {
+    super();
+    if (!form) return;
+    for (const n of flat(form)) {
+      const name = n.getAttribute('name');
+      if (!name || !['input', 'textarea', 'select'].includes(n.tag) || isDisabled(n)) continue;
+      if (['checkbox', 'radio'].includes(n.getAttribute('type')) && n.props.checked !== true) continue;
+      this.append(name, n.value);
+    }
+  }
+}
+
+/** React 밖에서 만든 요소(document.createElement). 바깥 스크립트 싣기를 보는 데 쓴다 */
+class LooseElement {
+  #listeners = new Map();
+  constructor(tag) {
+    Object.assign(this, { tagName: tag.toUpperCase(), style: {}, dataset: {}, isConnected: false });
+  }
+  setAttribute(name, value) {
+    this[name] = String(value);
+  }
+  getAttribute(name) {
+    return this[name] ?? null;
+  }
+  append() {}
+  appendChild(child) {
+    return child;
+  }
+  replaceChildren() {}
+  addEventListener(type, fn) {
+    this.#listeners.set(type, new Set([...(this.#listeners.get(type) ?? []), fn]));
+  }
+  removeEventListener(type, fn) {
+    this.#listeners.get(type)?.delete(fn);
+  }
+  remove() {
+    this.isConnected = false;
+  }
+  fire(type) {
+    const event = { type, target: this, currentTarget: this };
+    this[`on${type}`]?.(event);
+    for (const fn of this.#listeners.get(type) ?? []) fn(event);
+  }
+}
+
 /** 지금 그림을 베껴 둔다. 요소는 다시 그릴 때 고쳐 쓰므로 그대로 두면 지난 그림이 바뀐다 */
 function snapshot(node, parent = null) {
-  const copy = new Node(node.tag, node.props, parent);
+  const copy = Object.assign(new Node(node.tag, node.props, parent), { offscreen: node.offscreen });
   copy.children = node.children.map((c) => (typeof c === 'string' ? c : snapshot(c, copy)));
   return copy;
 }
@@ -110,6 +175,8 @@ function createRoot(element) {
   let effects = [];
   let ids = 0;
   let closed = false;
+  /** 지금 그리는 자리가 <Activity mode="hidden"> 안인가 */
+  let offscreen = false;
 
   const mark = () => {
     dirty = true;
@@ -214,6 +281,11 @@ function createRoot(element) {
       internals.H = before;
     }
     walk(out, `${key}>${idOf(type)}`, parent, seen);
+    // 가려 둔 <Activity> 안은 React처럼 상태를 두고 효과만 거둔다. 다시 보이면 효과를 새로 돌린다
+    if (offscreen) {
+      for (const c of fiber.cells) if (c.effect) effects.push({ order: 0, fiber, run: () => { c.stop?.(); Object.assign(c, { stop: undefined, deps: undefined }); } });
+      return;
+    }
     // React처럼 자식의 효과가 먼저다
     effects.push(...fiber.effects);
   }
@@ -233,6 +305,7 @@ function createRoot(element) {
     if (typeof type === 'string') {
       const kept = drawn.has(at) ? undefined : nodes.get(at);
       const el = kept?.tag === type ? Object.assign(kept, { props, parent, children: [] }) : new Node(type, props, parent);
+      el.offscreen = offscreen;
       drawn.set(at, el);
       parent.children.push(el);
       const { ref } = props;
@@ -242,6 +315,13 @@ function createRoot(element) {
     }
     // key 없는 Fragment 하나만 있는 자리는 React가 없는 것처럼 본다. 씌우거나 벗겨도 안쪽이 남는다
     if (type === TYPE.fragment && sole && node.key == null) return walk(props.children, key, parent, seen);
+    if (type === ACTIVITY) {
+      const before = offscreen;
+      offscreen ||= props.mode === 'hidden';
+      walk(props.children, `${at}<${idOf(type)}`, parent, seen);
+      offscreen = before;
+      return;
+    }
     if (PASS_THROUGH.has(type)) return walk(props.children, `${at}<${idOf(type)}`, parent, seen);
     if (type.$$typeof === TYPE.context) {
       const before = context;
@@ -293,8 +373,22 @@ function createRoot(element) {
       return tree;
     },
     close() {
+      if (closed) return;
       closed = true;
       for (const [key, fiber] of [...fibers]) unmount(key, fiber);
+    },
+    /** 살아 있는 부품의 상태와 ref에 이 글이 남아 있는가 */
+    remembers(secret) {
+      const seen = new Set();
+      const holds = (v) => {
+        if (typeof v === 'string') return v.includes(secret);
+        if (typeof v !== 'object' || v === null || seen.has(v)) return false;
+        seen.add(v);
+        if (v instanceof Node) return ['input', 'textarea'].includes(v.tag) && v.value.includes(secret);
+        if (v instanceof Map || v instanceof Set) return [...v].some(holds);
+        return Object.values(v).some(holds);
+      };
+      return [...fibers.values()].some((f) => f.cells.some((c) => holds(c.value) || holds(c.current)));
     },
   };
 }
@@ -305,6 +399,17 @@ export const flat = (node) => node.children.flatMap((c) => (typeof c === 'string
 /** 화면에 보이는 글. 그림(aria-hidden)은 빼지 않는다: 동그란 글자처럼 눈에 보이는 값도 시안 값이면 안 된다 */
 export const textOf = (node) => node.children.map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
 export const nameOf = (node) => (node.getAttribute('aria-label') ?? textOf(node)).replace(/\s+/g, ' ').trim();
+/** 이 요소나 그 바깥이 사람에게 보이지 않게 가려졌는가(hidden·display:none·가리는 클래스·<Activity mode="hidden">) */
+export const isHidden = (node) => {
+  for (let n = node; n; n = n.parent) {
+    if (n.offscreen || (n.props.hidden !== undefined && n.props.hidden !== false && n.props.hidden !== null)) return true;
+    if (n.props.style?.display === 'none' || n.props.style?.visibility === 'hidden') return true;
+    if ((n.getAttribute('class') ?? '').split(/\s+/).some((c) => c === 'hidden' || c === 'invisible')) return true;
+  }
+  return false;
+};
+/** 가려진 곳을 뺀 글 */
+export const shownTextOf = (node) => (node.tag !== 'root' && isHidden(node) ? '' : node.children.map((c) => (typeof c === 'string' ? c : shownTextOf(c))).join(''));
 /** 눌러도 되지 않는 버튼인가(disabled·aria-disabled) */
 export const isOff = (node) => isDisabled(node) || node.getAttribute('aria-disabled') === 'true';
 /** 브라우저가 누르기를 아예 보내지 않는 버튼인가(제 disabled나 바깥 fieldset의 disabled) */
@@ -318,8 +423,10 @@ const isDisabled = (node) => {
 
 const json = (status, body, headers = {}) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'content-type': status >= 400 ? 'application/problem+json' : 'application/json', ...headers } });
 export const ok = (body) => () => json(200, body);
-/** 오류 답. headers로 Retry-After 같은 머리를 싣는다 */
-export const status = (code, type = 'about:blank', headers = {}) => () => (code === 204 ? new Response(null, { status: 204 }) : json(code, { type: type.includes(':') ? type : `https://peaket.example/problems/${type}`, title: type, status: code }, headers));
+/** 200이 아닌 성공(201·202). body가 없으면 빈 답이다 */
+export const done = (code, body) => () => (body === undefined ? new Response(null, { status: code }) : json(code, body));
+/** 오류 답. headers로 Retry-After 같은 머리를, more로 본문의 확장 칸(remainingAttempts 등)을 싣는다 */
+export const status = (code, type = 'about:blank', headers = {}, more = {}) => () => (code === 204 ? new Response(null, { status: 204 }) : json(code, { type: type.includes(':') ? type : `https://peaket.example/problems/${type}`, title: type, status: code, ...more }, headers));
 /** 연결이 끊긴 때 브라우저 fetch가 던지는 오류. 읽기(GET)에는 쓰지 않는다: 클라이언트가 잠시 뒤 다시 보내 그 요청이 다음 시험으로 샌다 */
 export const offline = () => {
   throw new TypeError('Failed to fetch');
@@ -343,7 +450,7 @@ export function serverOf(routes) {
     async fetch(input, init = {}) {
       const url = new URL(String(input));
       assert.equal(url.origin, API, '파트너 API가 아닌 곳을 불렀다');
-      const req = { method: init.method ?? 'GET', path: url.pathname, query: url.search, body: init.body, credentials: init.credentials };
+      const req = { method: init.method ?? 'GET', path: url.pathname, query: url.search, body: init.body, credentials: init.credentials, headers: Object.fromEntries(new Headers(init.headers)) };
       calls.push(req);
       const answer = this.routes[`${req.method} ${req.path}`] ?? status(404, 'not-found');
       const aborted = new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(init.signal.reason), { once: true }));
@@ -375,33 +482,94 @@ let versions = 0;
  * 새 문서로 화면 하나를 연다. screen은 load(파트너 앱 src 기준 경로)로 모듈을 가져와 그릴 요소를 돌려준다.
  * wide는 미디어 질의(matchMedia)가 모두 맞는 넓은 화면이다. 기본은 모두 맞지 않는 화면이다.
  * moves에는 문서 이동(location.replace)이 쌓인다. 묻는 창(confirm)과 location.assign은 부르면 실패한다.
+ * hash는 처음 주소의 조각, env는 이 문서 동안의 환경 값(빌드 때 박히는 공개 값), nonce는 이 응답의 스크립트 nonce다.
  */
-export async function open(t, { pathname, search = '', server, screen, storage = {}, wide = false }) {
+export async function open(t, { pathname, search = '', hash = '', server, screen, storage = {}, wide = false, env = {}, nonce = 'bm9uY2Utb2YtdGhpcy1yZXNwb25zZQ==' }) {
   const version = `?v=${++versions}`;
   const moves = [];
   const localStorage = memoryStorage(storage);
   const win = eventTarget();
   const doc = eventTarget();
-  const location = { pathname, search, hash: '', origin: 'https://partner.peaket.example', href: `https://partner.peaket.example${pathname}${search}`, replace: (to) => void moves.push(String(to)), assign: (to) => assert.fail(`location.assign(${to}): 뒤로 가기로 돌아오지 않게 replace를 쓴다`), reload: () => assert.fail('문서를 다시 열었다') };
-  const document = { ...doc, visibilityState: 'visible', hidden: false, activeElement: null, body: new Node('body', {}, null), documentElement: new Node('html', {}, null), contains: (node) => node?.isConnected === true, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null };
-  const window = { ...win, location, document, localStorage, sessionStorage: memoryStorage({}), navigator: globalThis.navigator, confirm: () => assert.fail('로그아웃을 물었다'), matchMedia: () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, performance: { now: () => 0, getEntriesByType: () => [] } };
+  const envBefore = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
+  Object.assign(process.env, env);
+  const location = { pathname, search, hash, origin: 'https://partner.peaket.example', href: `https://partner.peaket.example${pathname}${search}${hash}`, replace: (to) => void moves.push(String(to)), assign: (to) => assert.fail(`location.assign(${to}): 뒤로 가기로 돌아오지 않게 replace를 쓴다`), reload: () => assert.fail('문서를 다시 열었다') };
+  // 주소창. Next 라우터는 첫 효과가 돈 뒤 replaceState를 감싸고, 제 상태(__NA)가 아닌 부름에서만 기억한 주소를 바꾼다(next app-router.js)
+  const addresses = [];
+  let remembered = location.href;
+  let hydrated = false;
+  const show = (url) => {
+    const next = new URL(String(url), location.href);
+    Object.assign(location, { pathname: next.pathname, search: next.search, hash: next.hash, href: next.href });
+    addresses.push(next.href);
+  };
+  const write = (state, _, url) => {
+    if (hydrated && !state?.__NA) remembered = new URL(String(url ?? location.href), location.href).href;
+    history.state = state ?? { __NA: true };
+    if (url !== undefined && url !== null) show(url);
+  };
+  const history = { state: { __NA: true }, length: 1, replaceState: write, pushState: write, back() {} };
+  /** 화면이 실은 바깥 스크립트 */
+  const scripts = [];
+  const put = (el) => {
+    el.isConnected = true;
+    if (el.tagName === 'SCRIPT') scripts.push(el);
+    return el;
+  };
+  const place = { append: (...els) => els.forEach(put), appendChild: put, insertBefore: put, prepend: put };
+  // 브라우저는 스크립트의 nonce 속성 값을 숨기고 nonce 특성으로만 준다
+  const framework = Object.assign(new LooseElement('script'), { nonce, getAttribute: () => '' });
+  const findScripts = (selector) => {
+    if (!/^script\b/.test(selector)) return [];
+    const src = /\[src[\^*]?="?([^"\]]*)"?\]/.exec(selector)?.[1];
+    return src === undefined ? [framework] : scripts.filter((x) => x.isConnected && x.src.includes(src));
+  };
+  const logs = [];
+  const consoleBefore = Object.fromEntries(['log', 'info', 'warn', 'error', 'debug'].map((k) => [k, console[k]]));
+  for (const k of Object.keys(consoleBefore)) {
+    console[k] = (...a) => {
+      logs.push(a.map((x) => (x instanceof Error ? `${x.stack} ${JSON.stringify(x)}` : typeof x === 'string' ? x : (JSON.stringify(x) ?? String(x)))).join(' '));
+      consoleBefore[k](...a);
+    };
+  }
+  const document = { ...doc, visibilityState: 'visible', hidden: false, activeElement: null, body: new Node('body', {}, null), documentElement: new Node('html', {}, null), contains: (node) => node?.isConnected === true, querySelector: (selector) => findScripts(selector)[0] ?? null, querySelectorAll: findScripts, getElementById: () => null, createElement: (tag) => new LooseElement(tag), head: place, cookie: '' };
+  Object.assign(document.body, place);
+  const window = { ...win, location, history, document, localStorage, sessionStorage: memoryStorage({}), navigator: globalThis.navigator, confirm: () => assert.fail('로그아웃을 물었다'), matchMedia: () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, performance: { now: () => 0, getEntriesByType: () => [] } };
   const navigate = (to) => void moves.push(`router:${to}`);
-  const globals = { window, document, localStorage, location, fetch: (u, i) => server.fetch(u, i), testNext: { pathname, search, router: { push: navigate, replace: navigate, refresh() {}, prefetch() {}, back() {} } } };
+  const globals = { window, document, localStorage, location, history, FormData: ScreenFormData, fetch: (u, i) => server.fetch(u, i), testNext: { pathname, search, nonce, router: { push: navigate, replace: navigate, refresh() {}, prefetch() {}, back() {} } } };
   const before = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
   for (const [k, value] of Object.entries(globals)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
 
   const load = (path) => import(`${SRC}${path}${version}`);
   // 늦게 가져오는 모듈을 미리 읽어 둔다. '요청이 나가지 않는다'를 볼 때 모듈 읽기가 늦어서 안 나간 것과 섞이지 않는다
   await Promise.all(['shared/api/index.ts', 'shared/api/partner-live.ts', 'shared/api/reauth.ts'].map(load));
+  // 토스트 저장소는 디자인 부품 패키지에 있어 화면마다 새로 읽지 않는다. 앞 시험이 띄운 것을 내린다
+  const { dismissToast, toastStore } = await import('@peaket/ds/Toast');
+  for (const { id } of toastStore.getSnapshot()) dismissToast(id);
   const element = await screen(load);
   // Next 서버가 내려 주는 첫 HTML과 같은 그림(효과가 돌기 전, react-dom 진짜 실행부)
   const serverHtml = renderToString(element);
   const root = createRoot(element);
+  root.render();
+  hydrated = true;
+
+  /** 폼을 보낸다(보내기 버튼을 누르거나 칸에서 Enter). 브라우저의 required 같은 검사는 흉내 내지 않는다 */
+  const submit = (form, submitter = null) => {
+    const event = { type: 'submit', target: form, currentTarget: form, nativeEvent: { submitter }, defaultPrevented: false, preventDefault: () => void (event.defaultPrevented = true), stopPropagation: () => {} };
+    form.props.onSubmit?.(event);
+    assert.ok(event.defaultPrevented, '폼이 브라우저의 기본 보내기로 나가 칸의 값이 주소에 실린다');
+  };
+  const formOf = (button) => (button.getAttribute('form') ? s.all((n) => n.tag === 'form' && n.id === button.getAttribute('form'))[0] : button.closest('form'));
 
   const s = {
     server,
     moves,
     localStorage,
+    sessionStorage: window.sessionStorage,
+    /** 화면이 바꾼 주소 모두, 화면이 실은 바깥 스크립트, 콘솔에 적은 글 */
+    addresses,
+    scripts,
+    logs,
+    window,
     serverHtml,
     frames: root.frames,
     /** 모듈 하나를 이 화면과 같은 문서 것으로 가져온다 */
@@ -421,6 +589,25 @@ export async function open(t, { pathname, search = '', server, screen, storage =
       return s.all((n) => ids.includes(n.getAttribute('id'))).map(textOf).join(' ');
     },
     alerts: () => s.all((n) => n.getAttribute('role') === 'alert').map(textOf).join('\n'),
+    /** 가려지지 않은 요소와 글 */
+    shown: (pick) => s.all((n) => pick(n) && !isHidden(n)),
+    shownText: () => shownTextOf(root.render()).replace(/\s+/g, ' ').trim(),
+    /** 지금 화면(부품의 상태·ref와 입력 칸)이 이 글을 들고 있는가 */
+    remembers: (secret) => (root.render(), root.remembers(secret) || s.all((n) => ['input', 'textarea'].includes(n.tag) && n.value.includes(secret)).length > 0),
+    /** 이 화면을 떠난다(부품을 모두 거둔다) */
+    leave() {
+      root.close();
+      return tick();
+    },
+    /** 라우터가 제 상태를 바꾸며 기억한 주소를 주소창에 다시 쓴다 */
+    routerWritesAddress: () => show(remembered),
+    /** 같은 탭의 주소창에 조각만 다른 주소를 붙여 넣는다 */
+    async pasteHash(next) {
+      show(`${location.pathname}${location.search}${next}`);
+      addresses.pop();
+      win.fire('hashchange', { type: 'hashchange' });
+      await s.settle();
+    },
     /** 끝난 답이 화면에 다 반영될 때까지 돌린다(붙잡힌 요청은 기다리지 않는다) */
     async settle() {
       for (let i = 0; i < 25; i += 1) {
@@ -461,6 +648,8 @@ export async function open(t, { pathname, search = '', server, screen, storage =
           n.props.onClick?.(event);
         }
         if (!stopped) doc.fire('click', event);
+        const sends = button && !event.defaultPrevented && ['submit', null].includes(button.getAttribute('type')) ? formOf(button) : null;
+        if (sends) submit(sends, button);
       }
       const followed = event.defaultPrevented ? null : (node.closest('a')?.getAttribute('href') ?? null);
       await s.settle();
@@ -481,11 +670,15 @@ export async function open(t, { pathname, search = '', server, screen, storage =
         if (!stopped) n.props.onKeyDown?.(event);
       }
       if (!stopped) doc.fire('keydown', event);
+      const form = key === 'Enter' && !event.defaultPrevented && target.tag === 'input' ? target.closest('form') : null;
+      if (form) submit(form);
       await s.settle();
       return event.defaultPrevented;
     },
     async change(node, value) {
-      node.props.onChange?.({ target: { value, checked: value }, currentTarget: { value } });
+      node.value = value;
+      const at = { value, checked: value, name: node.getAttribute('name'), id: node.id };
+      node.props.onChange?.({ target: at, currentTarget: at });
       await s.settle();
     },
   };
@@ -493,6 +686,8 @@ export async function open(t, { pathname, search = '', server, screen, storage =
     root.close();
     for (const answer of Object.values(server.routes)) answer.release?.();
     await tick();
+    Object.assign(console, consoleBefore);
+    for (const [k, v] of Object.entries(envBefore)) if (v === undefined) delete process.env[k]; else process.env[k] = v;
     for (const [k, d] of Object.entries(before)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k];
   });
   await s.settle();

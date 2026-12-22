@@ -2,7 +2,7 @@
 // 가짜는 API 클라이언트(응답 차례)와 갱신 결과뿐이다. 판단(갱신할지·다시 보낼지·로그인으로 보낼지)은 진짜 session-guard가 한다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { guardSession, isSessionUnauthorized, loginHrefFor } from './session-guard.ts';
+import { AUTH_ANSWER_OPERATIONS, guardSession, isSessionUnauthorized, loginHrefFor } from './session-guard.ts';
 
 const READ = { operationId: 'listPartnerProducts', method: 'GET', path: '/v1/partner/products', host: 'partner-api', kind: 'read' };
 const LOGIN = { operationId: 'createPartnerAuthSession', method: 'POST', path: '/v1/partner/auth/sessions', host: 'partner-api', kind: 'write' };
@@ -136,4 +136,41 @@ test('ADR-0505 ② 로그인 주소는 지금 경로·쿼리를 next로 싣고, 
   assert.equal(loginHrefFor('/events/e1', '?tab=live'), `/login?next=${encodeURIComponent('/events/e1?tab=live')}`);
   assert.equal(loginHrefFor('/', ''), '/login');
   assert.equal(loginHrefFor('/login', '?next=/x'), '/login');
+});
+
+// ADR-0519 결정 3: 지금 비밀번호가 틀린 것은 422라, 비밀번호 바꾸기의 401은 세션이 끝난 것이다. 나머지 업무 답은 그대로다(FEAT-partner-account-security-2026-12-23)
+test('AS-04 ① AS-18 ⑤ 비밀번호 바꾸기의 401만 세션 끝남으로 새로 보고, 로그인·재인증·잠금 해제·초대·로그아웃의 401은 지금처럼 업무 답이다', async () => {
+  const CHANGE = { operationId: 'createPartnerAuthPasswordChange', method: 'POST', path: '/v1/partner/auth/password-changes', host: 'partner-api', kind: 'write' };
+  assert.equal(isSessionUnauthorized(CHANGE, err(401)), true);
+  assert.equal(isSessionUnauthorized(CHANGE, err(422, 'current-password-invalid')), false);
+  assert.deepEqual(
+    [...AUTH_ANSWER_OPERATIONS].sort(),
+    [
+      'createPartnerAuthAccessToken',
+      'createPartnerAuthInvitationAcceptance',
+      'createPartnerAuthInvitationCompletion',
+      'createPartnerAuthInvitationPasskey',
+      'createPartnerAuthInvitationPasskeyRegistration',
+      'createPartnerAuthInvitationPassword',
+      'createPartnerAuthInvitationTotpConfirmation',
+      'createPartnerAuthInvitationTotpEnrollment',
+      'createPartnerAuthReauthentication',
+      'createPartnerAuthSession',
+      'createPartnerAuthUnlock',
+      'createPartnerAuthUnlockLink',
+      'deleteMyPartnerAuthSession',
+    ],
+  );
+  const { client, calls } = scripted(err(401), undefined);
+  const d = deps();
+  await guardSession(client, d).request(CHANGE);
+  assert.deepEqual([calls.length, d.refreshes, d.logins], [2, 1, 0]);
+});
+
+test('AS-01 ⑮ 다른 403은 지금처럼 그대로 부른 쪽에 던진다', async () => {
+  for (const type of ['reauth-required', 'forbidden', 'about:blank', 'partner-admin-required']) {
+    const d = deps();
+    await assert.rejects(guardSession(scripted(err(403, type)).client, d).request(READ), { status: 403, type });
+    assert.deepEqual([d.refreshes, d.logins], [0, 0]);
+  }
 });

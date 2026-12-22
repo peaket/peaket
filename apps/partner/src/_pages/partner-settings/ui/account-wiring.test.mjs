@@ -3,11 +3,15 @@
 // 이 시험은 소스 글자를 보는 정적 검사다. 브라우저 동작은 구현 리뷰·브라우저 확인 몫이고 이번 턴에는 누르지 않는다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { existsSync, readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
-const livePath = new URL('./live/AccountSecurityLive.tsx', import.meta.url);
-const live = existsSync(livePath) ? readFileSync(livePath, 'utf8') : '';
+// 큰 파일이라 나눌 수 있게, 내 계정의 실제 판은 ui/live/ 아래에서 다른 설정 화면(정산 계좌·판매자·프로필·팀)의 것을 뺀 모두로 본다(FEAT-partner-account-security-2026-12-23 I-06)
+const liveDir = new URL('./live/', import.meta.url);
+const live = readdirSync(liveDir)
+  .filter((f) => /\.tsx?$/.test(f) && !/^(Payout|Seller|Profile|Team)/.test(f))
+  .map((f) => readFileSync(new URL(f, liveDir), 'utf8'))
+  .join('\n');
 const page = read('./AccountPage.tsx');
 const api = read('../../../shared/api/partner-live.ts');
 
@@ -44,11 +48,8 @@ test('I-T53 ③ 실제 보안 줄은 partner-live의 여섯 함수만 부르고 
   assert.match(live, /비밀 키/);
   assert.match(live, /data-testid="totp-secret"/);
   assert.doesNotMatch(live, /QRCode|qrcode|qr-code|<canvas|new\s+Canvas/i);
-  // IR13-04: 실제 판도 d5 §6.1의 네 줄(비밀번호·인증 앱·패스키·복구 코드)을 그린다.
-  // 비밀번호·패스키는 이 기능(F-07-13)이 바꾸지 않으므로 자리만 두고 비활성으로 표시한다.
-  assert.match(live, /비밀번호/);
-  assert.match(live, /패스키/);
-  assert.match(live, /아직 바꿀 수 없|준비 중|다음 기능/);
+  // 네 줄(비밀번호·인증 앱·패스키·복구 코드)과 비밀번호·패스키 바꾸기는 화면을 여는 시험이 본다(AS-11~AS-14, AS-18)
+  assert.doesNotMatch(live, /다음 기능/);
 });
 
 test('I-T53 ③ [ASVS v5.0.0-7.5.1] 재인증은 ACCOUNT_SECURITY로 하고 패스키가 있는 계정만 withPasskey를 켠다', () => {
@@ -89,8 +90,7 @@ test('I-T53 ③ [ASVS v5.0.0-6.4.4] 복구 코드는 한 번만 보이고 저장
   assert.doesNotMatch(live, /console\.(?:log|info|warn|error|debug)/);
   // 닫거나 완료할 때 코드를 지운다
   assert.match(live, /set[A-Z][A-Za-z]*(?:Codes|RecoveryCodes)\(\[\]\)/);
-  // IR13-05: 다시 만들기 성공 뒤에는 요약을 다시 읽어 '남은 코드'가 10개로 바뀐다
-  assert.match(live, /recreatePartnerRecoveryCodes[\s\S]{0,500}summary\.reload\(\)/);
+  // IR13-05(다시 만든 뒤 '남은 코드'가 10개로 바뀐다)는 AS-18 ①이 화면을 열어 본다
 });
 
 test('I-T53 ③ 실제 보안 줄에는 목업 값(accountSecurity·loginDevices)이 0건이다', () => {

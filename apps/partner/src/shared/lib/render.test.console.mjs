@@ -24,10 +24,11 @@ export const sellerOf = (legalName = '해오름컴퍼니') => ({
 });
 export const MEMBER = sessionOf({ displayName: '매표 담당', emailMasked: 'ti***@haeoreum.example', role: 'partner_member' });
 
-/** 내 계정 화면이 함께 읽는 보안 요약 */
+/** 내 계정 화면이 함께 읽는 보안 요약·로그인 기기·패스키 */
 const ACCOUNT_READS = {
   'GET /v1/partner/auth/security-settings': ok({ totpRegistered: true, recoveryCodesRemaining: 9, passkeyCount: 1, sessionLimit: 2 }),
   'GET /v1/partner/auth/sessions': ok({ items: [] }),
+  'GET /v1/partner/auth/passkeys': ok({ items: [{ passkeyId: '0190f3a1-7c2e-7a00-8000-000000000001', name: '사무실 노트북', createdAt: '2026-10-01T15:30:00.000Z', lastUsedAt: null, backedUp: true, deviceType: 'multiDevice', transports: ['internal'] }] }),
 };
 
 /** 알림이 하나도 없는 알림함 */
@@ -36,8 +37,9 @@ const EMPTY_INBOX = { [UNREAD]: ok({ count: 0, capped: false }), [NOTICES]: ok({
 export const consoleServer = (routes = {}) => serverOf({ [SESSION]: ok(sessionOf()), [SELLER]: ok(sellerOf()), ...ACCOUNT_READS, ...EMPTY_INBOX, ...routes });
 
 /** pick은 페이지 함수를 돌려준다. 기본은 '내 계정' */
-export function openConsole(t, { server, pathname = '/settings/account', search = '', params = {}, module = '_pages/partner-settings/ui/AccountPage.tsx', pick = (m) => m.default, storage = {} }) {
+export function openConsole(t, { server, pathname = '/settings/account', search = '', params = {}, module = '_pages/partner-settings/ui/AccountPage.tsx', pick = (m) => m.default, storage = {}, ...rest }) {
   return open(t, {
+    ...rest,
     pathname,
     search,
     server,

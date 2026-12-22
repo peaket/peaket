@@ -171,6 +171,9 @@ async function stubPartnerApi(page) {
       return route.fulfill(json(req, 200, { totpRegistered: true, recoveryCodesRemaining: codes.length, passkeyCount: 0, sessionLimit: 2 }));
     }
 
+    // 내 계정의 패스키 목록(FEAT-partner-account-security-2026-12-23 AS-12). 이 계정에는 패스키가 없다
+    if (path === '/v1/partner/auth/passkeys' && method === 'GET') return route.fulfill(json(req, 200, { items: [] }));
+
     if (path === '/v1/partner/auth/sessions' && method === 'GET') {
       const items = [...sessions.values()].map((s) => ({ ...s }));
       items.sort((a, b) => (a.current === b.current ? Date.parse(b.lastActiveAt) - Date.parse(a.lastActiveAt) : a.current ? -1 : 1));
