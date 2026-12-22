@@ -8,6 +8,7 @@
 import { type KeyboardEvent, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
+import { useLayout } from '@/shared/lib/layout';
 import { abuseAppealPanelOf, abuseFlagPanelOf, approvalTargetOf, needsApprovalLink, relatedApprovalOf } from '../model/abuse-flag';
 import {
   FILTER_KINDS,
@@ -43,10 +44,12 @@ import {
   type VerificationAppealView,
 } from '../model/live';
 import { inquiryRecordOf, type InquiryRecord } from '../model/inquiry-record';
+import { replyAvailability, replyIssue, replyProblem, type InquiryReplyKind } from '../model/inquiry-reply';
 import { AbuseFlagPanel } from './AbuseFlagPanel';
 import { ViewerNotice } from './ViewerNotice';
 import { NotificationDeliveriesPanel } from './NotificationDeliveriesPanel';
 import { InquiryRecordPanel } from './InquiryRecordPanel';
+import { InquiryReplyForm } from './InquiryReplyForm';
 
 const TITLE = 'CS 처리함';
 const ops = () => import('@peaket/api-client/endpoints/ops');
@@ -82,6 +85,7 @@ export function ConnectedPage() {
   const navigate = useNavigate();
   // /cs/inbox?kind=APPEAL 같은 링크는 첫 kind 값을 FILTER_KINDS 안에서만 받아 초기 종류 거르기로 쓴다(계획 §2.3).
   const [searchParams] = useSearchParams();
+  const layout = useLayout();
   const [config, setConfig] = useState(true);
   const [me, setMe] = useState<Me | null>(null);
   const [viewer, setViewer] = useState(false);
@@ -90,6 +94,11 @@ export function ConnectedPage() {
   const [detail, setDetail] = useState<DetailLoad>({ kind: 'none' });
   const [note, setNote] = useState('');
   const [assignTo, setAssignTo] = useState('');
+  const [reply, setReply] = useState('');
+  const [replyBusy, setReplyBusy] = useState(false);
+  const [replyError, setReplyError] = useState<string | null>(null);
+  /** 같은 글을 다시 보낼 때 같은 멱등 키를 쓴다(응답을 못 받은 답변이 두 번 가지 않게) */
+  const replyKey = useRef<{ of: string; key: string } | null>(null);
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
@@ -225,6 +234,9 @@ export function ConnectedPage() {
     else setDetail({ kind: 'none' });
     setNote('');
     setAssignTo('');
+    setReply('');
+    setReplyError(null);
+    replyKey.current = null;
     setNotice(null);
     setDialog(null);
     setRefundOpen(false);
@@ -262,6 +274,34 @@ export function ConnectedPage() {
       else setNotice({ tone: 'bad', text: mapped.text });
     } finally {
       setBusy(false);
+    }
+  };
+
+  /** 문의 답변·진행 경과를 보낸다. 실패하면 쓰던 글을 남긴다 */
+  const sendReply = async (c: CaseView, kind: InquiryReplyKind) => {
+    if (replyBusy) return;
+    const issue = replyIssue(reply);
+    setReplyError(issue);
+    if (issue) return;
+    const body = reply.trim();
+    const of = `${c.caseId}|${kind}|${body}`;
+    if (replyKey.current?.of !== of) replyKey.current = { of, key: crypto.randomUUID() };
+    setReplyBusy(true);
+    setNotice(null);
+    try {
+      const { createOpsCaseReply } = await ops();
+      await createOpsCaseReply(c.caseId, { kind, body }, { headers: { 'Idempotency-Key': replyKey.current.key } });
+      replyKey.current = null;
+      setReply('');
+      await loadDetail(c.caseId);
+      setNotice({ tone: 'ok', text: kind === 'ANSWER' ? '답변을 보냈습니다. 팬에게 알림이 갑니다' : '진행 경과를 남겼습니다. 팬에게 알림이 갑니다' });
+      await loadList(filter);
+    } catch (e) {
+      const p = replyProblem(e);
+      setReplyError(p.text);
+      if (p.reload) await loadDetail(c.caseId);
+    } finally {
+      setReplyBusy(false);
     }
   };
 
@@ -625,6 +665,16 @@ export function ConnectedPage() {
               />
             ) : null}
             {selected ? <InquiryRecordPanel record={selected.record} onReload={() => void loadDetail(selected.c.caseId)} /> : null}
+            {selected ? (
+              <InquiryReplyForm
+                availability={replyAvailability({ kind: selected.c.kind, status: selected.c.status, role, phone: layout === 'phone' })}
+                body={reply}
+                busy={replyBusy}
+                error={replyError}
+                onBody={setReply}
+                onSend={(kind) => void sendReply(selected.c, kind)}
+              />
+            ) : null}
             {selected && reviewIdOf(selected.c) ? (
               <ReportedReviewPanel
                 review={review}

@@ -28,11 +28,12 @@ test('R-T51 ① B-T28 ⑦ F-06-3 화면은 생성 호출 열(목록·상세·갱
   assert.equal(methodOf('listOpsCases'), 'GET');
   assert.equal(methodOf('getOpsCase'), 'GET');
   assert.equal(methodOf('updateOpsCase'), 'PATCH');
+  assert.equal(methodOf('createOpsCaseReply'), 'POST');
   assert.equal(methodOf('createOpsCaseSystemRefund'), 'POST');
   assert.equal(methodOf('createOpsCaseTicketReissue'), 'POST');
   assert.match(operations, /updateOpsCase: \{[^}]*method: "PATCH",path: "\/v1\/ops\/cases\/\{caseId\}"[^}]*ifMatch: true/);
   const used = [...connected.matchAll(/const \{ (\w+) \} = await ops\(\)/g)].map((m) => m[1]).sort();
-  assert.deepEqual(used, ['createOpsCaseSystemRefund', 'createOpsCaseTicketReissue', 'createOpsCaseVerificationAppealDecision', 'createOpsReviewModeration', 'getMyOpsAuthSession', 'getOpsCase', 'getOpsReview', 'listOpsApprovalRequests', 'listOpsCases', 'updateOpsCase']);
+  assert.deepEqual(used, ['createOpsCaseReply', 'createOpsCaseSystemRefund', 'createOpsCaseTicketReissue', 'createOpsCaseVerificationAppealDecision', 'createOpsReviewModeration', 'getMyOpsAuthSession', 'getOpsCase', 'getOpsReview', 'listOpsApprovalRequests', 'listOpsCases', 'updateOpsCase']);
   assert.match(connected, /const ops = \(\) => import\('@peaket\/api-client\/endpoints\/ops'\)/);
   assert.doesNotMatch(connected, /\bfetch\s*\(/);
   assert.doesNotMatch(connected, /XMLHttpRequest|EventSource|WebSocket/);
@@ -126,7 +127,7 @@ test('R-T51 ⑥ cs-inbox 폴더의 운영 소스에 브라우저 저장소·inne
   const files = readdirSync(dir).filter((f) => /\.tsx?$/.test(f) && !/^board-/.test(f));
   // F-06-5 K4(구현 시험 이의 3): 문의 기록 패널(d5 §7.6 '[우·문의] 문의 기록')도 이 검사를 받는다
   // F-06-4-console: 남용 표시·남용 소명 패널도 같은 검사를 받는다.
-  assert.deepEqual(files.sort(), ['AbuseFlagPanel.tsx', 'ConnectedPage.tsx', 'InquiryRecordPanel.tsx', 'NotificationDeliveriesPanel.tsx', 'Page.tsx', 'ViewerNotice.tsx']);
+  assert.deepEqual(files.sort(), ['AbuseFlagPanel.tsx', 'ConnectedPage.tsx', 'InquiryRecordPanel.tsx', 'InquiryReplyForm.tsx', 'NotificationDeliveriesPanel.tsx', 'Page.tsx', 'ViewerNotice.tsx']);
   for (const [name, src] of [...files.map((f) => [f, read(`./${f}`)]), ['live.ts', model], ['deliveries.ts', deliveries]]) {
     assert.doesNotMatch(src, /localStorage|sessionStorage|indexedDB|document\.cookie/, name);
     assert.doesNotMatch(src, /dangerouslySetInnerHTML|innerHTML|outerHTML|insertAdjacentHTML/, name);

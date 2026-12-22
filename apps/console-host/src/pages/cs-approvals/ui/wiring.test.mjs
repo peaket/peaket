@@ -91,7 +91,10 @@ test('1·2인 배지와 증빙 확인 사실을 싣고 종류별 카드를 그�
 });
 
 test('승인은 재인증 토큰을 머리로 보내고 요청자·비commander에게는 단추를 잠근다', () => {
-  assert.match(connected, /'X-Reauth-Token': contract \? reauthToken! : token/);
+  assert.match(connected, /'X-Reauth-Token': reauthToken,/);
+  // 모든 종류가 재인증 대화상자를 거친다. 토큰을 글자로 넣는 칸은 없다(R-T13 승인 직전 재인증)
+  assert.match(connected, /if \(!reauthToken\) \{\s*setReauthOpen\(true\);\s*return;/);
+  assert.doesNotMatch(connected, /재인증 토큰\s*<input|setToken/);
   assert.match(connected, /canAct\(/);
   assert.match(connected, /cardActionsOf\(view, sessionLike\)\.canApprove/);
   assert.match(connected, /cardActionsOf\(view, sessionLike\)\.canReject/);

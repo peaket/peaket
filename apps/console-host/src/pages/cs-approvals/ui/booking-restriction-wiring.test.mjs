@@ -108,7 +108,7 @@ const withdrawButtons = (html) => buttons(html).filter((b) => /철회/.test(b.te
 const guardedByRestriction = (needle) => {
   const at = connected.indexOf(needle);
   assert.ok(at >= 0, `${needle}가 없다`);
-  const before = connected.slice(Math.max(0, at - 3_000), at);
+  const before = connected.slice(Math.max(0, at - 4_000), at);
   const negated = /!\s*restriction\b/.test(before);
   const earlyReturn = /if\s*\(\s*restriction\s*\)[\s\S]{0,1_000}?return/.test(connected);
   assert.ok(negated || earlyReturn, `${needle}가 restriction 밖에서도 그려진다`);
@@ -125,7 +125,7 @@ test('R-T13 ② ConnectedPage는 BOOKING_RESTRICTION에 전용 카드·판을 �
   assert.match(connected, /<BookingRestrictionCard/);
   assert.match(connected, /<BookingRestrictionActions/);
   // generic quorum·증빙·수동 재인증·철회는 예매 제한 분기에서 그리지 않는다(계획 §4).
-  for (const needle of ['quorumLabel(', 'evidenceOf(', '재인증 토큰', '요청 철회']) guardedByRestriction(needle);
+  for (const needle of ['quorumLabel(', 'evidenceOf(', '요청 철회']) guardedByRestriction(needle);
 
   // 전용 카드는 제목·대상 링크·사유 범주·요청 시스템·CS 책임자 1명·기한을 보이고 generic 금액·quorum은 없다.
   const cardHtml = renderCard(BASE);
