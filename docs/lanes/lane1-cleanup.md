@@ -434,3 +434,20 @@
 - RV0911-16 닫힘: `canary-analysis.mjs --check`의 음성 사례를 `F0911C ①`(손수 고친 생성 파일·바꾼 정책 → exit 1)과 `F0911C ②`(생성 파일 없음·빈 파일 → 1, 모르는 인자 → 2, `--write` 뒤 `--check` → 0)로 고정했다. `f0911` 12/12(기존 10 + 2)이고, 두 시험 모두 저장소 생성 파일·도구 바이트가 앞뒤 같은지 확인한다. 계획 `docs/review/plans/F-09-11-canary-tests.md`, R-1018.
 - RV0911-20 닫힘: 그림자 입력 갈래를 `F0911C ③`(회차·전체 일시정지), `④`(명령 11 자동화 정지), `⑤`(결제사 `pgTps` 상한·회차 ctl > 전체 ctl), `⑥`(입력 없음·낡음·입력 리더 없음)로 고정했다. 음성 갈래마다 목표가 실제로 움직이는 대조가 있고 쓰기(`bump`·`tick`·`close`·`rb05`)는 0이다. `shadow` 5/5(기존 1 + 4), admission-ctrl 453/453.
 - RV0911-19(**닫힘**, 2026-12-16 R-1076 F-09-11-canary-abort) 정본 `docs/observability.md:476`의 `rollout_aborted_total{service}`는 Argo Rollouts 컨트롤러가 내지 않는다. 컨트롤러가 내는 카운터 `rollout_events_total{reason=~"RolloutAborted.*"}`(라벨 `namespace`·`name`·`type`·`reason`, 중단 사유 `RolloutAborted`)를 보는 새 경보 `peaket_canary_rollout_aborted`(SEV2, RB-23)를 `deploy/platform/observability/alerts/argo-rollouts.yaml`에 더하고 `docs/observability.md:476`을 고쳐야 한다. 경보 파일은 시험 파일·문서 경로가 아니라 `roles-check`의 시험만 묶음 경로 규칙 밖이므로 이 묶음에서 닫지 않았다. 정확한 `reason` 값(중단 변형)은 T4에서 `kubectl get --raw /metrics`로 확인한다. 경보·정본 지표 이름은 R-1076에서 맞췄다.
+
+## FIX-hold-list-atomic-2026-12-22 뒤에 남은 일(2026-12-23, R-1141)
+
+결함은 모두 이 고침 앞부터 있던 것이다. 자세한 것은 계획 `docs/review/plans/FIX-hold-list-atomic-2026-12-22.md` §5와 '구현 리뷰'. 아래 `inventory/`는 `services/purchase-svc/src/modules/inventory/`다.
+
+- IR-02(중간): 맞는 자리가 없으면 자동 배정이 후보 쪽을 늘 32번 부른다. 후보 묶음이 32개 이하면 같은 쪽만 되풀이한다(`inventory/application/hold-seats.ts` `case 'NEXT'`의 `break`가 `for`가 아니라 `switch`만 빠져나간다). 20석·40석 등급에서 요청 하나가 좌석 Valkey를 4.9~11.5ms 붙들었다. 본 묶음 수가 전체에 이르면 `for`를 끝낸다.
+- IR-03(낮음): 주문 생성이 홀드를 확인한 직후 같은 세션의 바꾸기가 끼어들면 주문의 좌석과 홀드의 좌석이 달라진다. 뒤에 더한 좌석을 만료까지 놓지 못하거나, 결제가 실패한 뒤 살아 있는 홀드가 404이고 바꾸기의 200 본문에 이미 풀린 좌석이 들어갈 수 있다. 실패 해제 Lua(`inventory/adapters/pin-lua.ts` `RELEASE_FAILED_LUA`)가 푼 좌석을 목록에서도 빼고, 세션 끝의 해제(`inventory/adapters/hold-lifecycle-lua.ts` `HOLD_RELEASE_LUA`)가 묶이지 않은 좌석은 풀게 한다.
+- IR-08(낮음): 판매 설정을 읽지 못하면(core-svc 장애, 사본 수명도 지남) 새 홀드는 503인데 조회·연장·해제·바꾸기·주문 확인은 500이다. `SaleConfigUnavailable`을 `inventory/application/manage-holds.ts` `#listed`는 `NOT_READY`로, `inventory/adapters/redis-order-holds.ts` `check`는 `STORE_UNAVAILABLE`로 바꾼다.
+- 홀드·자동 배정 Lua(`inventory/adapters/hold-lua.ts`·`auto-hold-lua.ts`)의 좌석 키 만료 시각 `keepUntil`(`ARGV` 7)이 `NaN`·`Infinity`·`1e20`이면 비트(좌석이 잡혔다는 표시)를 켠 뒤 오류로 끝난다. 지금 조립에서는 그런 값이 오지 않는다. 목록 만료 시각(IR-06)처럼 글의 꼴로 거른다.
+- 결제 승인을 기다리는 동안 회차를 다시 만들면 주문 확인만 `NOT_FOUND`일 수 있다. 홀드 사건이 원장에 적재되기 전에 좌석 Redis를 잃었거나, 처음 만료(7분)가 지나 늘린 시간만 남았을 때다. 주문 확인 Lua(`inventory/adapters/order-hold-lua.ts` `ORDER_HOLD_LUA`)가 만료만 보고 묶임(`pin`)을 보지 않기 때문이다.
+- 결제 화면 진입에서 세션 시한을 늘린 뒤 홀드의 3분 늘리기가 503이면 세션 시한만 는다. 세션당 한 번이라 다시 보내도 홀드는 늘지 않는다(`inventory/application/manage-holds.ts` `checkoutGrace`).
+- 자동 배정이 좌석을 잡은 직후 좌석맵 판이 바뀌면 답을 만들지 못해 503이고, 같은 키로 다시 보내도 같다(`inventory/application/hold-seats.ts` `#autoSeatsOf`).
+- 화면: 5xx 뒤에도 조회가 사실을 답하므로 좌석 바꾸기의 다시 보내기(ADR-0511)를 '한 번 다시 보내고, 안 되면 조회로 맞추기'로 줄일 수 있다. `apps/web/src/_pages/seats/model/amend-503.test.mjs`의 가짜 서버는 없어진 동작(좌석과 목록을 따로 씀)을 흉내 내므로 그때 함께 고친다. 첫 홀드가 5xx로 끝난 뒤 다른 좌석을 새 키로 보내면 응답만 잃은 홀드가 만료까지 남는 것도 화면 몫이다.
+- 재지 않은 것: S-T27의 정식 10분 부하 일곱 번. 운영 Lua가 바뀌었으므로 다음 측정 창에서 다시 잰다.
+- 확인하지 않은 것: 화면의 실제 동작(코드만 읽음), 노드가 여럿인 클러스터의 실제 장애 조치(슬롯 유실은 키를 지워 흉내 냈다).
+- 전부터 실패하는 통합 시험 둘: ① purchase-svc `f021-sale-pause-control.int.test.ts`의 `F021-IDLE ①`. 정리 Lua(`SWEEP_SESSION_LUA`)가 유휴 시한을 세션 TTL 이상으로 올려(ADR-0491, 커밋 06ff04b75), 유휴 시한만 지난 대조 세션이 끝나지 않는다. 시험은 그 규칙보다 먼저 쓰였다. ② payment-svc `payment-grpc.int.test.ts`의 표 목록. 결제 운영 도구(R-1132)가 더한 `payment_ops_correction`이 시험의 목록에 없다.
+- 드물게 흔들리는 시험 하나: purchase-svc `seat-model.int.test.ts`의 '경합 집중(스케줄러)' 가운데 `rivalWins > 0`을 보는 것. 맞수(같은 좌석을 두고 다투는 다른 홀드)가 이기는 판이 2.7%쯤이라 200판에서 한 번도 안 나올 때가 있다(다섯 번 돌려 한 번 실패. 비율은 고치기 전 코드와 같다). 맞수가 더 자주 이기는 흐름의 비중을 높인다.
