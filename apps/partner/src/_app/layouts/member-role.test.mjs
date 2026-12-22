@@ -58,8 +58,15 @@ const typeIn = async (s, values) => {
 const REAUTH = { 'POST /v1/partner/auth/reauthentications': ok({ next: 'DONE', reauthToken: 'reauth-for-test', factors: ['password', 'totp', 'passkey'], expiresInSeconds: 300 }) };
 
 /**
+ * 역할이 모자랄 때 실제 서버의 답. @Roles(['partner_admin'])만 쓰는 처리기는 공용 가드가 이름 없는 403(type about:blank)을 준다.
+ * 취소 요청만 PartnerAdminGuard가 partner-admin-required를 준다. 처리기마다 확인한 표는 계획 §6.2에 있다.
+ */
+const ROLE_403 = status(403);
+const ROLE_403_NAMED = status(403, 'partner-admin-required');
+
+/**
  * routes: 화면이 읽는 답. gates: 관리자 전용 버튼. admin: 관리자가 눌러 일이 이어지는지.
- * denied: 버튼에서 시작해 서버 쓰기까지 가는 길들. 그 쓰기가 403이면 그 버튼이 꺼져야 한다.
+ * denied: 버튼에서 시작해 서버 쓰기까지 가는 길들. 그 쓰기가 역할 거절 403이면 그 버튼이 꺼져야 한다. reauth면 재인증 토큰을 쓰는 길이다.
  */
 const SCREENS = [
   {
@@ -72,6 +79,7 @@ const SCREENS = [
       {
         gate: '계좌 바꾸기',
         write: 'PUT /v1/partner/payout-account',
+        reauth: true,
         go: async (s) => {
           await s.click(s.button('계좌 바꾸기'));
           await typeIn(s, { 'po-live-pw': 'test-password', 'po-live-otp': '123456' });
@@ -140,6 +148,7 @@ const SCREENS = [
       {
         gate: '배송 명단 내려받기',
         write: 'POST /v1/partner/merch-delivery-exports',
+        reauth: true,
         go: async (s) => {
           await s.click(s.button('배송 명단 내려받기'));
           await typeIn(s, { 'sdl-reason': '택배사 전달용 명단 확인', 'sdl-pw': 'test-password', 'sdl-code': '123456' });
@@ -182,6 +191,7 @@ const SCREENS = [
       {
         gate: '요청 보내기',
         write: `POST /v1/partner/events/${ROUND}/cancellation`,
+        answer: ROLE_403_NAMED,
         go: async (s) => {
           await s.click(s.button('요청 보내기'));
           await s.click(s.button('취소 요청 보내기'));
@@ -244,7 +254,7 @@ for (const [i, screen] of SCREENS.entries()) {
 for (const [i, screen] of SCREENS.entries()) {
   for (const d of screen.denied) {
     test(`SA-06 ${i + 1}-③ ${screen.name}: 역할을 읽지 못한 채 [${d.gate}]로 보낸 요청이 403이면 그 버튼을 끄고 이유 글을 보인다`, async (t) => {
-      const s = await openConsole(t, { ...screen.at, server: consoleServer({ ...screen.routes, ...REAUTH, [SESSION]: status(500), [d.write]: status(403, 'partner-admin-required') }) });
+      const s = await openConsole(t, { ...screen.at, server: consoleServer({ ...screen.routes, ...REAUTH, [SESSION]: status(500), [d.write]: d.answer ?? ROLE_403 }) });
       await s.until(() => shown(s, screen) && s.server.count('GET', '/v1/partner/auth/sessions/me') === 1, '관리자 전용 버튼');
       await s.settle();
       assert.equal(s.buttons(d.gate).some(blocked), false, '역할을 읽지 못했을 뿐인데 버튼이 꺼져 있다');
@@ -257,6 +267,27 @@ for (const [i, screen] of SCREENS.entries()) {
       for (const b of outside()) assert.match(s.described(b), /파트너 관리자만/, `[${d.gate}]가 이유 글을 가리키지 않는다`);
       for (let k = 0; k < outside().length; k += 1) await s.click(outside()[k]);
       assert.equal(sent(), 1);
+    });
+  }
+}
+
+/* ---------- 재인증이 끝나 받은 403은 역할 거절이 아니다 ---------- */
+
+for (const [i, screen] of SCREENS.entries()) {
+  for (const d of screen.denied.filter((x) => x.reauth)) {
+    test(`SA-06 ${i + 1}-④ ${screen.name}: 관리자가 보낸 요청이 403 reauth-required면 [${d.gate}]가 켜진 채이고 다시 할 수 있다`, async (t) => {
+      const s = await openConsole(t, { ...screen.at, server: consoleServer({ ...screen.routes, ...REAUTH, [d.write]: status(403, 'reauth-required') }) });
+      await s.until(() => shown(s, screen) && s.server.count('GET', '/v1/partner/auth/sessions/me') === 1, '관리자 전용 버튼과 내 세션 읽기');
+      await s.settle();
+      const sent = () => s.server.writes().filter((w) => w === d.write).length;
+      for (const times of [1, 2]) {
+        await d.go(s);
+        assert.equal(sent(), times, `${d.write}가 ${times}번째로 나가지 않았다: ${s.server.writes()}`);
+        const outside = s.buttons(d.gate).filter((b) => !b.closest('[aria-modal]'));
+        assert.ok(outside.length > 0, `[${d.gate}] 버튼이 사라졌다`);
+        assert.deepEqual(outside.filter(blocked).map(nameOf), [], '재인증이 끝났을 뿐인데 관리자의 버튼을 껐다');
+      }
+      assert.ok(teamLinks(s).length > 0, '재인증이 끝났을 뿐인데 [팀 계정] 메뉴가 사라졌다');
     });
   }
 }
@@ -303,7 +334,7 @@ for (const panel of PANELS) {
 }
 
 test('SA-06 11 역할을 읽지 못하면 관리자 화면을 그리고 서버에 맡긴다(명단을 부르고 403은 화면이 알린다)', async (t) => {
-  const s = await openPanel(t, { ...PANELS[0], answer: status(403, 'partner-admin-required') }, status(500));
+  const s = await openPanel(t, { ...PANELS[0], answer: ROLE_403 }, status(500));
   await s.until(() => s.server.count('GET', '/v1/partner/auth/sessions/me') === 1, '내 세션 읽기의 요청');
   await s.until(() => s.server.count('GET', PANELS[0].path) > 0, '명단 요청');
   // 403을 받은 뒤에는 이유 글을 보이고, 내려받기 버튼이 남아 있으면 꺼져 있다
