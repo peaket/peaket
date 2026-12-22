@@ -162,6 +162,9 @@
 | RV-09 | 알림 고리를 core 반영 고리 뒤에 이음 | PS-09 ⑰ |
 | RV-03 | 바탕 보내기의 거절을 받지 않음 | PS-09 ㉑ |
 | RV-03 | 보내기 전에 '보냄'으로 적음 | PS-09 ⑫⑬⑭⑳ |
+| RV-13 | 바탕 보내기가 잡은 요청을 하루 동안 다른 파드가 못 잡음 | PS-09 ⑫⑬⑭⑳ |
+
+RV-13을 고친 뒤 맞는 구현 둘로 `event-cancellation-notice.int`를 다섯 번씩 돌렸고 모두 통과했다. 하나는 참고 구현이고, 다른 하나는 바탕 보내기를 요청의 남은 시간에서 떼어 내고 보내기 전에 그 요청을 한 번 읽는 구현이다.
 
 ### 6.2 시험이 정한 공개 인터페이스
 
@@ -172,6 +175,7 @@
 - **core-svc 처리기**: `modules/notify/index.ts`가 `SettlementNoticeHandler`(`KeyedHandler`)를 내보내고 앱에서 꺼낼 수 있다(`app.get`). `CoreEventsHandler`는 `settlements` 칸으로 받는다. 토픽은 `CORE_TOPICS`의 `trade.seats` 바로 뒤에 둔다.
 - **업무 키**: 판매자 ID면 안 된다. 보류는 업무 키 단위라 틀린 사건 하나가 그 판매자의 뒤 사건을 모두 막는다.
 - **ops-svc**: `EventCancellations.retryDecisionNotices()`가 고리 한 바퀴다. 보내는 부품은 `eventCancellationDepsFromEnv`가 돌려주는 묶음에 넣는다(칸 이름은 정하지 않았다). 고리는 1분 타이머로 돌고, 있던 타이머에 얹어도 된다. 표시 칸의 이름도 정하지 않았다.
+  - 보내는 동안 DB 연결이나 트랜잭션을 붙들지 않는다. 붙들면 core-svc가 느릴 때 다른 요청의 DB 연결까지 마르고, 시험의 `idle`도 끝나지 않는다.
 - **ops-svc 지표**: `ops_event_cancellation_notice_failures_total`(처음부터 0이 보인다). `PromEventCancellationSignals.noticeFailures`를 `AppModule`의 `eventCancellations.noticeFailures`로 넘긴다.
 - **ops-svc 로그**: 10분이 넘도록 보내지 못하면 오류 로그 `event-cancellation-notice-overdue`에 `requestId`를 싣는다. 요청마다 한 번인지는 정하지 않았다.
 - **사건**: `noticeReason`은 `STATEMENT_NOTIFIED`에만 있다.
@@ -192,7 +196,7 @@
 - **CI(RV-06, I-10)**: `services/core-svc/turbo.json`이 `test`·`typecheck`의 입력에 payment-svc의 `src`·`test`를 더한다. `--affected` 갈래는 core-svc 단위 시험을 늘 부른다(입력이 같으면 캐시다). core-svc가 상대 경로로 읽는 다른 원본(identity-svc·ticket-svc·seatmap)은 넓히지 않았다. `turbo run --dry=json`으로 입력에 두 파일이 드는 것과 원래 입력(`docs/api` 등)이 남는 것을 보았다. 그 줄이 빠지면 `tools/ci/ci-split.test.mjs`가 실패한다. CI에서 돌려 보지는 않았다.
 - **연기 확정의 `startsAt`(정함, §2.1)**: 확정은 core-svc 회차의 시각을 먼저 새 시각으로 옮기고(`cancellation-status`) 옛 시각은 남지 않는다. 그래서 화면은 새 시작만 보인다. 그 반영이 실패해 늦으면 알림의 `startsAt`에 옛 시각이 실릴 수 있다. 그때도 옛 시각은 보이지 않아야 한다(PS-13 ⑫⑬).
 - **회차 취소 화면의 `?round=`(정함, PS-17)**: 화면이 열린 채 다른 회차의 알림을 누르면 주소의 `?round=`만 바뀐다. 이때도 그 회차로 바뀌어야 한다(PS-17 ⑨, 정산 화면과 같다). 같은 `?round=`를 다시 누르는 것은 §4의 한계 그대로다.
-- **취소된 회차의 표시(이 묶음 전부터)**: 회차 취소 화면은 회차 상태를 `CANCELED`와 견주는데 계약은 `CANCELLED`다. 그래서 고르기에 '· 취소됨'이 붙지 않는다(`LiveCancellationRequest.tsx`). 이 시험은 보지 않는다.
+- **취소된 회차의 표시(정함, PS-18)**: 회차 취소 화면이 회차 상태를 `CANCELED`와 견주어 고르기에 '· 취소됨'이 붙지 않았다. 계약 값은 `CANCELLED`다. PS-18 ①이 본다.
 - **같은 글의 알림이 여럿일 수 있다**: 정산서는 결제사·상점마다 하나라 한 회차에 "정산서가 나왔습니다"가 셋까지 생긴다. 결제사를 싣지 않기로 해 구별되지 않는다(PS-04). 시험은 사건마다 한 줄로 본다(PS-01).
 - **로컬 개발 서버(I-09)**: `tools/local/dev-stack.mjs`는 `purchase-relay`만 띄우고 payment-svc의 릴레이(`dist/relay.js`)를 띄우지 않아 정산 사건이 Outbox 표에 머문다. 이 스크립트에는 시험 파일이 없다. 읽어 들이면 바로 도는 스크립트라 따로 시험할 함수도 없어, I-09는 시험 없이 둔다. 감독이 도는 로컬 서버로 확인한다.
 - **권한 원천(I-03)**: `deploy/data/peaket-data.yaml`과 생성물 말고 `infra/modules/msk-iam/iam-plan.json`에도 토픽을 더해야 한다(PS-01 ⑦). 이 묶음 전부터 core-svc의 읽기 권한에는 `identity.accounts-merged`·`trade.seats`·`identity.login-methods-changed`와 그룹 `peaket.core-svc-notify.<env>`도 없다. 이 시험은 그것을 보지 않는다.
@@ -208,7 +212,7 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | aaba4ad4-9f50-482c-a36c-4319902924c4 | claude-opus-5-6 | 2026-12-22T18:56+09:00 | 2026-12-22T19:06+09:00 |
-| test | a8a97fd784799901d | claude-opus-5-6 | 2026-12-22T19:06+09:00 | 2026-12-22T21:26+09:00 |
+| test | a8a97fd784799901d | claude-opus-5-6 | 2026-12-22T19:06+09:00 | 2026-12-22T22:10+09:00 |
 | review | a42856e369f812ab0 | claude-opus-5-6 | 2026-12-22T20:30+09:00 | 2026-12-22T20:50+09:00 |
 | review | a42856e369f812ab0 | claude-opus-5-6 | 2026-12-22T21:30+09:00 | 2026-12-22T21:59+09:00 |
 

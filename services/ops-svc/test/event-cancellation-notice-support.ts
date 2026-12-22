@@ -180,13 +180,13 @@ export async function opsStage(o: { database?: Database; core?: FakeCore; clock?
   const base = '/v1/ops/event-cancellations';
   /**
    * 판정의 답 뒤에 바탕에서 보내던 알림이 끝나기를 기다린다. 보내는 중인 HTTP도 도는 DB 문장도 없는 때가 여덟 번 이어지면 끝난 것이다.
-   * 바탕에서 보내지 않고 고리만 보내는 구현이면 바로 끝난다
+   * 바탕에서 보내지 않고 고리만 보내는 구현이면 바로 끝난다. core의 답을 붙들어 두었으면(held) DB 문장만 본다: 바탕의 보내기가 모두 답을 기다리는 데까지 간 때다
    */
-  const idle = async (): Promise<void> => {
+  const idle = async (when: { held?: boolean } = {}): Promise<void> => {
     const pool = o.database?.pool;
     for (let quiet = 0; quiet < 8; ) {
       await new Promise((resolve) => setTimeout(resolve, 0));
-      const busy = flying.n > 0 || (pool !== undefined && (pool.waitingCount > 0 || pool.totalCount > pool.idleCount));
+      const busy = (!when.held && flying.n > 0) || (pool !== undefined && (pool.waitingCount > 0 || pool.totalCount > pool.idleCount));
       quiet = busy ? 0 : quiet + 1;
     }
   };

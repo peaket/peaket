@@ -105,20 +105,28 @@ describe('PS-08·PS-09 실제 DB', () => {
   });
 
   test('PS-09 ⑳ 바탕에서 보내던 중에 프로세스가 죽어도(답도 표시도 없음) 다른 파드의 고리가 이어 보낸다', async () => {
-    const dying = await pod();
-    const [toConfirm, toReject] = [await dying.request(dying.round()), await dying.request(dying.round())];
-    await dying.judge(toConfirm);
-    // 이 파드가 보낸 것은 core에 닿지 못한 채 붙들려 있다. 판정의 답은 이미 나갔다
-    const drops: ((e: Error) => void)[] = [];
-    core.gate = () => new Promise((_resolve, reject) => drops.push(reject));
-    expect((await dying.approveOnly(toConfirm)).statusCode).toBe(200);
-    expect((await dying.rejectOnly(toReject, '사유')).statusCode).toBe(200);
-    core.gate = async () => undefined;
-    const next = await pod();
-    await next.ticks(2);
-    expect(core.accepted.map((x) => x['requestId']).sort()).toEqual([toConfirm, toReject].sort());
-    for (const drop of drops) drop(new TypeError('fetch failed'));
-    await dying.idle();
+    // 죽는 파드만 쓰는 core다. 끝까지 답하지 않아, 이 파드가 보내던 것이 다른 파드가 보낸 것에 섞이지 않는다
+    const unreached = new FakeCore(() => clock.now());
+    unreached.modeOf = () => 'offline';
+    unreached.hold();
+    vi.stubGlobal('fetch', unreached.fetch);
+    const dying = await opsStage({ database: db, core: unreached, clock });
+    try {
+      const [toConfirm, toReject] = [await dying.request(dying.round()), await dying.request(dying.round())];
+      await dying.judge(toConfirm);
+      expect((await dying.approveOnly(toConfirm)).statusCode).toBe(200);
+      expect((await dying.rejectOnly(toReject, '사유')).statusCode).toBe(200);
+      await dying.idle({ held: true });
+      vi.stubGlobal('fetch', core.fetch);
+      const next = await pod();
+      await next.ticks(2);
+      expect(core.accepted.map((x) => x['requestId']).sort()).toEqual([toConfirm, toReject].sort());
+      expect(unreached.accepted).toEqual([]);
+    } finally {
+      unreached.release();
+      await dying.idle();
+      await dying.close();
+    }
   }, 30_000);
 
   test('PS-09 ㉑ 판정 뒤에 보내기 표시를 쓰지 못해도 판정은 성공하고, 처리되지 않은 거절이 새지 않으며, 돌아온 뒤 고리가 보낸다 [ASVS v5.0.0-16.5.2]', async () => {
@@ -127,21 +135,22 @@ describe('PS-08·PS-09 실제 DB', () => {
     await s.judge(toConfirm);
     const leaked: unknown[] = [];
     const onLeak = (reason: unknown) => void leaked.push(reason);
-    process.on('unhandledRejection', onLeak);
     // 판(version)을 올리지 않는 고치기는 판정이 아니라 보내기의 표시다. 그것만 실패시킨다
     await admin.query("create or replace function test_mark_fail() returns trigger language plpgsql as $$ begin raise exception '시험이 일부러 낸 실패'; end $$");
     await admin.query('create trigger test_mark_broken before update on event_cancellation_request for each row when (old.version = new.version) execute function test_mark_fail()');
+    process.on('unhandledRejection', onLeak);
     try {
       expect((await s.approve(toConfirm)).body['status']).toBe('RUNNING');
       expect((await s.reject(toReject, '사유')).body['status']).toBe('REJECTED');
+      await new Promise((resolve) => setImmediate(resolve));
     } finally {
+      process.off('unhandledRejection', onLeak);
       await admin.query('drop trigger test_mark_broken on event_cancellation_request');
     }
+    expect(leaked).toEqual([]);
     core.sent.length = 0;
     await s.ticks(2);
     expect(core.accepted.map((x) => x['requestId']).sort()).toEqual([toConfirm, toReject].sort());
-    process.off('unhandledRejection', onLeak);
-    expect(leaked).toEqual([]);
   });
 
   test('PS-09 ⑭ 보내기는 판정 행의 상태·판·고친 시각을 바꾸지 않는다(멈춤·재개의 조건부 저장과 겨루지 않는다)', async () => {
