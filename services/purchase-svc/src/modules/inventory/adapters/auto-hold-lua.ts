@@ -7,8 +7,8 @@
 // - 원문 첫 줄은 `#!lua`. 쓰거나 읽는 키는 모두 KEYS로 받는다. 키는 모두 회차 해시 태그 {event:E} 하나의 슬롯이다.
 // - 서버 시각은 Redis TIME을 맨 앞에서 한 번만 읽는다: µs = 초 × 1,000,000 + 마이크로초, now = heldAt = floor(µs / 1000)(ms).
 // - 큰 정수는 string.format('%.0f', x)로 글로 바꾼다(Lua 5.1 tostring은 유효 숫자 14자리).
-// - 검사를 모두 마친 뒤에만 쓴다. 하나만 예외다: 세대 확인(ENSURE_EPOCH의 ensureEpoch)은 거절 결과(2~6)를 돌려주기 직전과
-//   NEXT를 쓰기 직전·7의 쓰기 앞에서 한 번 돈다(장애 조치 뒤 그 자리 올리기, ADR-0210 결정 1).
+// - 검사를 모두 마친 뒤에만 쓴다. 하나만 예외다: 세대 확인(ENSURE_EPOCH의 ensureEpoch)은 2~5의 답(NEXT 포함)을
+//   돌려주기 직전과 6의 쓰기 앞에서 한 번 돈다(장애 조치 뒤 그 자리 올리기, ADR-0210 결정 1).
 //
 // KEYS(차례 고정, 모두 s:{event:E}: 아래). n = 이번 페이지의 좌석 수(모든 후보 묶음의 좌석 합)
 //   1 bitmap                 비트맵(색인 = 좌석 색인)
@@ -39,7 +39,8 @@
 //                  fp가 다르면 → {'IDEM_REUSED'}(좌석을 보지 않는다)
 //   3 ctl paused·allPaused·suspended 가운데 '1' → {'PAUSED'}
 //   4 보유 수 + 희망 매수 > 한도 → {'QUOTA_EXCEEDED'}
-//   5 후보 묶음을 차례로 본다(비트·rel). 맞는 묶음이 없으면 → {'NEXT', 다음 커서}(auto_cur를 다음 커서로 쓴다)
+//   5 후보 묶음을 차례로 본다(비트·rel). 맞는 묶음이 없으면 → {'NEXT', 다음 커서}(이 페이지의 끝과 auto_cur 가운데 뒤쪽.
+//     auto_cur는 읽기만 한다: 공유 커서는 잡았을 때(6)만 옮긴다)
 //     고른 묶음이 있으면 쓰기 바로 앞에서 끝난 구매 세션을 본다(ADR-0512): 목록 키가 hash가 아님(없으면 통과) → 'ERR PEAKET_CORRUPT_KEY {목록 키}',
 //     목록에 end가 있거나 sessionKeepUntil ≤ now → {'SESSION_ENDED'}
 //   6 쓰기 → {'OK', 토큰 글, heldAt, exp, seats 글, assign 글, 다음 커서, 이 세션의 첫 홀드인가('1'·'0')}

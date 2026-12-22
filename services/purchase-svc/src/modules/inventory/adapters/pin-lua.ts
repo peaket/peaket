@@ -4,7 +4,7 @@
 // 형이 틀린 키·값이면 쓰지 않고 'ERR PEAKET_CORRUPT_KEY {키}' 스크립트 오류. 메모리 구현(memory-seat-store.ts)이 같은 계약을 따른다.
 //
 // PIN_LUA
-// KEYS(좌석 수 n = #KEYS − 10): 1 bitmap  2 expiry  3 quota:{account}  4 stream  5 epoch  6 secver  7 fence  8.. hold:{좌석 색인}(ARGV 좌석 차례)  그다음 failed:{holdId}, ordered, paused(BUILD_ORDER HOT-070)
+// KEYS(좌석 수 n = #KEYS − 11): 1 bitmap  2 expiry  3 quota:{account}  4 stream  5 epoch  6 secver  7 fence  8.. hold:{좌석 색인}(ARGV 좌석 차례)  그다음 failed:{holdId}, ordered, paused(BUILD_ORDER HOT-070), prio(우선 구매 보류 인덱스, B1-01)
 // ARGV: 1 계정  2 구매 세션 ID  3 holdId  4 1인 한도  5 orderGen  6 홀드 TTL ms(420000)  7 keepUntil ms  8 구역 채널 앞머리('s:{event:E}:sec:')
 //       9 + 6(i − 1) ..: 좌석 i의 좌석 색인, 구역 색인, 구역 안 거리, 좌석 ID, 등급 ID, 구역 ID(hold-lua.ts와 같다)
 // 검사 차례
@@ -36,7 +36,7 @@
 // - 판매 정지 사본(ctl)과 방금 놓은 좌석(rel)은 보지 않는다(접수된 결제는 끝까지 처리한다).
 //
 // 실패 표시의 계약(추천 적용 2026-11-05, BUILD_ORDER PRF-165, docs/data.md §3 s:{event:E}:failed:{holdId}, docs/features/seat-hold.md §6 '실패 표시').
-// - 키: s:{event:E}:failed:{holdId}(회차 해시 태그 슬롯, 글 '1', 수명 FAILED_HOLD_MARK_TTL_MS 10분 [가정]). 두 Lua의 KEYS 끝에 하나를 더한다.
+// - 키: s:{event:E}:failed:{holdId}(회차 해시 태그 슬롯, 글 '1', 수명 FAILED_HOLD_MARK_TTL_MS 10분 [가정]). 두 Lua의 KEYS에서 좌석 홀드 키 바로 뒤다.
 //   수명은 Lua 원문에 박는다(ARGV 차례는 그대로 둔다. 값은 domain/pin.ts의 상수에서 가져온다).
 // - RELEASE_FAILED_LUA: 세대 키가 있을 때(NOT_READY가 아닐 때) 푼 좌석 수와 상관없이 같은 Lua 안에서 SET failed '1' PX 10분을 남긴다(0석이어도 남긴다:
 //   묶기가 아직 오지 않은 늦은 묶기를 막는 것이 목적이다). 쓰기 전 지킴을 모두 지난 뒤에 쓴다(지킴에 걸리면 표시도 남기지 않는다).
@@ -104,7 +104,7 @@ local function decided(r)
   return r
 end
 
--- 1′ 실패 표시(KEYS 끝에서 셋째): 실패 해제가 먼저 돌았다. 늦은 묶기는 아무것도 쓰지 않는다(세대 확인만)
+-- 1′ 실패 표시(KEYS 끝에서 넷째): 실패 해제가 먼저 돌았다. 늦은 묶기는 아무것도 쓰지 않는다(세대 확인만)
 if redis.call('EXISTS', KEYS[8 + n]) == 1 then return decided({'FAILED_HOLD'}) end
 
 -- 2 좌석마다 내 홀드(비트 1, holdId·owner 같음) · 빈 좌석(비트 0) · 남의 좌석(그 밖). 좌석 차례로 첫 남의 좌석이면 TAKEN

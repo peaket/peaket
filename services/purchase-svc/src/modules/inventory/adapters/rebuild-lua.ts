@@ -8,10 +8,10 @@
 // rebuild 키가 string이 아니거나 값이 앞 0 없는 양의 10진 정수(15자리 이하)가 아니면 'ERR PEAKET_CORRUPT_KEY {rebuild 키}'.
 //
 // BEGIN_REBUILD_LUA: 시도 열기
-// KEYS: 1 bitmap  2 expiry  3 epoch  4 rebuild   ARGV: 1 gen  2 keepUntil ms
+// KEYS: 1 bitmap  2 expiry  3 epoch  4 rebuild  5 ordered  6 paused   ARGV: 1 gen  2 keepUntil ms
 // 검사: 세대 키 → {'READY', gen}, 저장된 rebuild 판 번호 > gen → {'STALE'}, TIME 한 번 뒤 keepUntil ≤ now → PEAKET_KEEP_UNTIL_PAST
-// 쓰기: DEL bitmap expiry(앞 시도가 쓴 비트·만료 인덱스), SET rebuild gen PXAT keepUntil → {'OK'}
-// - 인자 수가 맞지 않거나(#KEYS ≠ 4 또는 #ARGV ≠ 2) gen이 앞 0 없는 양의 10진 정수(15자리 이하)가 아니면 'ERR PEAKET_BEGIN_ARGS …'.
+// 쓰기: DEL bitmap expiry ordered paused(앞 시도가 쓴 비트·만료 인덱스와, 다시 만든 홀드에는 맞지 않는 주문 뒤·정지 집합의 낡은 멤버), SET rebuild gen PXAT keepUntil → {'OK'}
+// - 인자 수가 맞지 않거나(#KEYS ≠ 6 또는 #ARGV ≠ 2) gen이 앞 0 없는 양의 10진 정수(15자리 이하)가 아니면 'ERR PEAKET_BEGIN_ARGS …'.
 // - 같은 gen으로 다시 불러도 OK(다시 지운다). 홀드 Hash·보유 수는 지우지 않는다(비트 0인 좌석의 남은 Hash는 홀드·묶기가 DEL 뒤 다시 쓴다.
 //   보유 수 키는 계정을 몰라 지우지 못해 앞 시도의 계정 보유 수가 남을 수 있다: 많게 세는 쪽이라 안전, 알려진 한계).
 //

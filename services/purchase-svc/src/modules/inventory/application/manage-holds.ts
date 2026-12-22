@@ -379,11 +379,11 @@ export class ManageHolds {
       this.d.logger?.warn({ eventId: e.eventId, errorName: err instanceof Error ? err.name : typeof err }, '끝난 구매 세션의 홀드 좌석 목록 닫기 실패(남은 홀드는 만료로 풀린다)');
       return;
     }
-    if (e.reason && e.accountId) await this.releaseEntries({ eventId: e.eventId, accountId: e.accountId, sessionId: e.sessionId, holds, reason: e.reason });
+    if (e.reason && e.accountId) await this.#releaseEntries({ eventId: e.eventId, accountId: e.accountId, sessionId: e.sessionId, holds, reason: e.reason });
   }
 
   /** 끝난 세션(LEFT·IDLE·MAX_STAY)이나 예매 제한 세션의 홀드를 푼다. 던지지 않는다(실패했거나 그사이 목록이 바뀐 홀드는 만료로 풀린다) */
-  async releaseEntries(e: { eventId: string; accountId: string; sessionId: string; holds: readonly SessionHoldEntry[]; reason: HoldReleaseReason }): Promise<void> {
+  async #releaseEntries(e: { eventId: string; accountId: string; sessionId: string; holds: readonly SessionHoldEntry[]; reason: HoldReleaseReason }): Promise<void> {
     const released: string[] = [];
     for (const h of e.holds) {
       try {
@@ -408,7 +408,7 @@ export class ManageHolds {
   async releaseSession(e: { eventId: string; accountId: string; sessionId: string }): Promise<void> {
     try {
       const holds = await this.d.lifecycle.sessionHolds(e.eventId, e.sessionId);
-      await this.releaseEntries({ ...e, holds, reason: 'restricted' });
+      await this.#releaseEntries({ ...e, holds, reason: 'restricted' });
     } catch (err) {
       this.d.logger?.warn({ eventId: e.eventId, errorName: err instanceof Error ? err.name : typeof err }, '예매 제한 홀드 해제 실패(만료로 풀린다)');
     }
