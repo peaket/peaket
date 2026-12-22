@@ -176,6 +176,28 @@ describe('PS-09 core-svc가 받지 못할 때', () => {
     }
   });
 
+  test('PS-09 ⑱ 401(토큰 어긋남)은 1분마다 다시 보내고, 나머지 4xx는 10분 뒤로 미룬다', async () => {
+    const statuses = [401, 400, 403, 404, 409, 422];
+    const answers = new Map<string, number>();
+    // 바로 보내는 구현이 첫 답부터 제 상태를 받도록 요청 ID를 알고 나서 반려한다
+    s.core.modeOf = (b) => answers.get(String(b['requestId'])) ?? 'ok';
+    for (const status of statuses) {
+      const id = await s.request(s.round());
+      answers.set(id, status);
+      expect((await s.reject(id, '사유')).statusCode).toBe(200);
+    }
+    await s.ticks(1);
+    const sends = () => Object.fromEntries([...answers].map(([id, status]) => [status, s.core.of(id).length]));
+    const before = sends();
+    await s.ticks(5);
+    expect(sends()).toEqual({ ...before, 401: before[401]! + 5 });
+    expect(before).toMatchObject({ 400: 1, 403: 1, 404: 1, 409: 1, 422: 1 });
+    // 토큰이 맞으면 다음 바퀴에 간다
+    for (const [id, status] of answers) if (status === 401) answers.delete(id);
+    await s.ticks(1);
+    expect(s.core.accepted).toHaveLength(1);
+  });
+
   test('PS-09 ⑩ 보내지 못한 사이 환불을 멈춰도 확정 알림은 간다', async () => {
     s.core.modeOf = () => 503;
     const id = await s.confirmed();

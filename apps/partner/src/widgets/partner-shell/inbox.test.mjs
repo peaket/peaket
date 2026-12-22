@@ -242,10 +242,10 @@ const ROUND = { productionTitle: '봄 연극', eventId: EVENT_ID, startsAt: '202
 const ROUND_TEXT = [/봄 연극/, /2(월 |\/)25일?\(목\)/, /01:00/];
 const WEEK = { statementKind: 'PRODUCT', periodStart: '2026-12-14', periodEnd: '2026-12-20' };
 const WEEK_TEXT = [/12월 14일\(월\)/, /12월 20일\(일\)/];
-const SETTLEMENT = [`/events/${PRODUCTION}/settlement?round=${EVENT_ID}`];
-const PRODUCTS = ['/products?tab=settle'];
-/** 회차 취소 화면. 그 회차를 고른 채 여는 ?round=는 있어도 된다(계획 §6.4) */
-const CANCELLATION = [`/events/${PRODUCTION}/cancellation`, `/events/${PRODUCTION}/cancellation?round=${EVENT_ID}`];
+const SETTLEMENT = `/events/${PRODUCTION}/settlement?round=${EVENT_ID}`;
+const PRODUCTS = '/products?tab=settle';
+/** 회차 취소 화면이 그 회차를 고른 채 열린다(PS-17) */
+const CANCELLATION = `/events/${PRODUCTION}/cancellation?round=${EVENT_ID}`;
 const DECIDED = 'EVENT_CANCELLATION_DECIDED';
 const SETTLE_KINDS = [
   { n: '①', kind: 'SETTLEMENT_NOTIFIED', vars: { statementKind: 'EVENT', reason: 'FIRST', ...ROUND }, title: '정산서가 나왔습니다', also: ROUND_TEXT, to: SETTLEMENT },
@@ -261,7 +261,7 @@ const SETTLE_KINDS = [
   { n: '⑩', kind: DECIDED, vars: { requestKind: 'POSTPONE', result: 'REJECTED', reason: '대관이 확정되지 않았습니다', ...ROUND }, title: '회차 연기 요청이 반려되었습니다', also: [...ROUND_TEXT, /대관이 확정되지 않았습니다/], to: CANCELLATION },
 ];
 for (const { n, kind, vars, targetId = PRODUCTION, title, also, to } of SETTLE_KINDS) {
-  test(`PS-13 ${n} ${kind}은 "${title}"로 보이고, 누르면 읽음을 보내고 ${to[0]}로 간다`, async (t) => {
+  test(`PS-13 ${n} ${kind}은 "${title}"로 보이고, 누르면 읽음을 보내고 ${to}로 간다`, async (t) => {
     const s = await openConsole(t, { server: inboxServer([noticeOf(1, { kind, vars, targetId })]) });
     await openInbox(s);
     await panelHas(s, title);
@@ -270,10 +270,22 @@ for (const { n, kind, vars, targetId = PRODUCTION, title, also, to } of SETTLE_K
     // 값 그대로의 날짜·0을 채운 날짜·코드 값은 보이지 않는다
     assert.doesNotMatch(text, /\d{4}-\d{2}-\d{2}|\b0\d(월|일)|FIRST|REVISED|DISMISSED|CONFIRMED|REJECTED|POSTPONE|CANCEL|PRODUCT|undefined|null|—/);
     assert.ok(!text.includes(EVENT_ID), text);
-    const went = await follow(s, itemWith(s, title));
-    assert.ok(to.includes(went), `${went}로 갔다`);
+    assert.equal(await follow(s, itemWith(s, title)), to);
     await s.until(() => s.server.writes().length > 0, '읽음 보내기');
     assert.deepEqual(s.server.writes(), [readOf(1)]);
+  });
+}
+
+for (const [n, what, startsAt] of [['⑫', '회차 시각이 이미 새 시각이어도 한 번만 보인다', '2027-03-05T15:00:00.000Z'], ['⑬', '회차 시각이 아직 옛 시각이어도(반영이 늦음) 옛 시각은 보이지 않는다', ROUND.startsAt]]) {
+  test(`PS-13 ${n} 연기 확정은 새 시작만 보인다: ${what}`, async (t) => {
+    const vars = { requestKind: 'POSTPONE', result: 'CONFIRMED', ...ROUND, startsAt, newStartsAt: '2027-03-05T15:00:00.000Z' };
+    const s = await openConsole(t, { server: inboxServer([noticeOf(1, { kind: DECIDED, vars, targetId: PRODUCTION })]) });
+    await openInbox(s);
+    await panelHas(s, '회차 연기가 확정되었습니다');
+    const text = words(inboxPanel(s));
+    assert.equal(text.match(/00:00/g)?.length, 1, text);
+    assert.equal(text.match(/3(월 |\/)6일?\(토\)/g)?.length, 1, text);
+    assert.doesNotMatch(text, /2(월 |\/)25|01:00/);
   });
 }
 

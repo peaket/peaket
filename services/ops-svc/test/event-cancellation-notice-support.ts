@@ -59,7 +59,7 @@ export class FakeCore {
     if (mode === 'offline' || mode === 'lost') throw new TypeError('fetch failed');
     if (mode === 'hang') return new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason as Error)));
     if (mode === 'ok') return this.#json(202, { created: 1, duplicate: 0 });
-    return this.#problem(mode, mode === 422 ? 'invalid-notify-event' : 'dependency-unavailable');
+    return this.#problem(mode, mode === 401 ? 'unauthenticated' : mode === 422 ? 'invalid-notify-event' : 'dependency-unavailable');
   };
 
   /** 받아들여진 것만 */

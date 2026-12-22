@@ -126,7 +126,7 @@ describe('PS-10·PS-16 마이그레이션(0070 뒤)', () => {
        requested_via, promoter_id, fault_opinion, evidence_ref, new_starts_at, dry_run, rejection_reason)
     values ($1, $2, 'CANCEL', $3, '출연진 부상', $4, $5, $6, null, null, $7, null, $8, $9, $10, 1, $5, 'PARTNER', $11, null, null, null, null, $12)`;
 
-  test('PS-10 ② PS-16 ② 마이그레이션 때 이미 끝난 판정은 보내지 않고, 그때 진행 중이던 요청은 끝날 때 보내며, 옛 코드의 넣기도 된다', async () => {
+  test('PS-10 ② PS-16 ② 마이그레이션 때 이미 끝난 판정은 보내지 않고, 그 뒤 옛 파드가 끝낸 판정은 이어 보내며, 그때 진행 중이던 요청은 끝날 때 보내며, 옛 코드의 넣기도 된다', async () => {
     const old = await startPostgres();
     const client = new pg.Client({ connectionString: old.url });
     let database: Database | undefined;
@@ -141,15 +141,35 @@ describe('PS-10·PS-16 마이그레이션(0070 뒤)', () => {
         return { id, eventId, promoterId };
       };
       for (const status of ['REJECTED', 'RUNNING', 'PAUSED', 'REFUND_WINDOW', 'COMPLETED']) await put(status);
-      const [toReject, toConfirm] = [await put('REQUESTED'), await put('REQUESTED')];
+      const [toReject, toConfirm, startedBefore] = [await put('REQUESTED'), await put('REQUESTED'), await put('REQUESTED')];
       await migrateOps(old.url);
       // 배포가 끝날 때까지 옛 파드가 새 칸 없이 넣는다
       const byOldPod = await put('REQUESTED');
+      // 그때 옛 파드가 끝낸 요청. 옛 코드는 상태만 고치고 새 칸을 모른다(drizzle-store.ts save)
+      const endedByOldPod = async (r: { id: string }, status: string, jobState: string | null): Promise<string> => {
+        const approved = status !== 'REJECTED';
+        const changed = await client.query(
+          `update event_cancellation_request set status = $2, fault = $3, judged_by = $4, approved_by = $5, approved_at = $6::timestamptz, refund_job_state = $7, rejection_reason = $8, version = 2, updated_at = $9::timestamptz
+            where request_id = $1 and version = 1`,
+          [r.id, status, approved ? 'ORGANIZER' : null, approved ? randomUUID() : null, approved ? randomUUID() : null, approved ? new Date(START) : null, jobState, approved ? null : '옛 파드의 반려', new Date(START)],
+        );
+        expect(changed.rowCount).toBe(1);
+        return r.id;
+      };
+      const ended = [
+        [await endedByOldPod(await put('REQUESTED'), 'REJECTED', null), 'REJECTED'],
+        [await endedByOldPod(await put('REQUESTED'), 'RUNNING', 'RUNNING'), 'CONFIRMED'],
+        [await endedByOldPod(await put('REQUESTED'), 'COMPLETED', 'COMPLETED'), 'CONFIRMED'],
+        [await endedByOldPod(startedBefore, 'REJECTED', null), 'REJECTED'],
+      ];
+      // 환불 시작의 답을 받기 전에 멈춘 확정은 끝난 것이 아니다
+      await endedByOldPod(await put('REQUESTED'), 'RUNNING', null);
 
       database = createDatabase({ url: old.url, applicationName: 'ops-cancellation-notice-migrated', max: 4 });
       const s = await pod(database);
       await s.ticks(12);
-      expect(core.sent).toEqual([]);
+      expect(core.sent.map((x) => [x.body['requestId'], x.body['result']]).sort()).toEqual([...ended].sort());
+      core.sent.length = 0;
       for (const r of [toReject, byOldPod]) expect((await s.reject(r.id, '사유')).statusCode).toBe(200);
       await s.judge(toConfirm.id);
       expect((await s.approve(toConfirm.id)).statusCode).toBe(200);
