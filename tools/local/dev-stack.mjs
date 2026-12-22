@@ -4,13 +4,14 @@
 // 데이터는 `.cache/peaket-dev/snapshot/`에 한 번 떠 둔 시드 스냅샷을 쓴다. 없으면 로컬 kind 데모 무대에서 `snapshot`으로 만든다.
 // 쓰는 법(저장소 뿌리): node tools/local/dev-stack.mjs up [--no-frontends] | down [--all] | reset | snapshot | status
 import { execFileSync, spawn, spawnSync } from 'node:child_process';
-import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, watch, writeFileSync } from 'node:fs';
+import { closeSync, existsSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { connect as netConnect } from 'node:net';
 import { dirname, join, relative, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
 import { fileURLToPath } from 'node:url';
 import { prepareSnapshotSql } from './snapshot-sql.mjs';
+import { watchSource } from './source-watch.mjs';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const DEV = join(ROOT, '.cache', 'peaket-dev');
@@ -1072,7 +1073,7 @@ function stopAll() {
   children.length = 0;
 }
 
-/** 소스 폴더를 감시하다 바뀌면 그 서비스만 tsc로 다시 굽고 프로세스를 재시작한다(서비스별 tsc --watch를 여러 개 띄우지 않는다). */
+/** 소스 폴더를 감시하다 파일이 정말 바뀌면(읽기만 한 것은 뺀다, source-watch.mjs) 그 서비스만 tsc로 다시 굽고 프로세스를 재시작한다(서비스별 tsc --watch를 여러 개 띄우지 않는다). */
 const watchers = [];
 function startWatch(name, dir, env, opts = {}) {
   const cwd = join(ROOT, dir);
@@ -1084,9 +1085,20 @@ function startWatch(name, dir, env, opts = {}) {
   if (!has(src)) return;
   const tsc = join(cwd, 'node_modules', 'typescript', 'bin', 'tsc');
   if (!has(tsc)) return;
-  let timer;
   let building = false;
   let pending = false;
+  let worker = null;
+  const startWorker = () => {
+    worker = start(`${name}-seatmap-worker`, process.execPath, ['dist/seatmap-worker/main.js'], {
+      cwd,
+      env: { PEAKET_ENV: 'local', NODE_ENV: 'local', PEAKET_GRPC_HOST: '127.0.0.1', PEAKET_GRPC_PORT: String(P.seatmapGrpc), PEAKET_LOG_LEVEL: 'info' },
+    });
+  };
+  const drop = (entry) => {
+    killTree(entry.pid);
+    const idx = children.indexOf(entry);
+    if (idx >= 0) children.splice(idx, 1);
+  };
   const rebuild = () => {
     if (stopping) return;
     if (!ownsStack()) {
@@ -1105,10 +1117,13 @@ function startWatch(name, dir, env, opts = {}) {
       building = false;
       if (code === 0) {
         if (stopping) return;
-        killTree(current.pid);
-        const idx = children.indexOf(current);
-        if (idx >= 0) children.splice(idx, 1);
+        drop(current);
         current = start(name, process.execPath, args, { cwd, env });
+        // 워커도 새 dist로 다시 띄운다
+        if (worker) {
+          drop(worker);
+          startWorker();
+        }
         savePids(children);
         console.log(`[dev-stack] ${name} 다시 빌드·재시작`);
       } else {
@@ -1121,43 +1136,11 @@ function startWatch(name, dir, env, opts = {}) {
     });
   };
   try {
-    const w = watch(src, { recursive: true }, () => {
-      clearTimeout(timer);
-      timer = setTimeout(rebuild, 250);
-    });
-    watchers.push(w);
+    watchers.push(watchSource(src, rebuild));
   } catch {
     // 이 플랫폼이 재귀 감시를 지원하지 않으면 수동 재시작을 쓴다
   }
-  if (opts.withWorker) {
-    let worker = null;
-    const startWorker = () => {
-      const wargs = ['dist/seatmap-worker/main.js'];
-      worker = start(`${name}-seatmap-worker`, process.execPath, wargs, {
-        cwd,
-        env: { PEAKET_ENV: 'local', NODE_ENV: 'local', PEAKET_GRPC_HOST: '127.0.0.1', PEAKET_GRPC_PORT: String(P.seatmapGrpc), PEAKET_LOG_LEVEL: 'info' },
-      });
-    };
-    startWorker();
-    const w = watch(src, { recursive: true }, () => {
-      // core-svc 재빌드 뒤 워커도 새 dist로 다시 띄운다
-      setTimeout(() => {
-        if (stopping) return;
-        if (!ownsStack()) {
-          stopAll();
-          return;
-        }
-        if (worker) {
-          killTree(worker.pid);
-          const idx = children.indexOf(worker);
-          if (idx >= 0) children.splice(idx, 1);
-        }
-        startWorker();
-        savePids(children);
-      }, 2500);
-    });
-    watchers.push(w);
-  }
+  if (opts.withWorker) startWorker();
 }
 
 function buildServices(envs) {
