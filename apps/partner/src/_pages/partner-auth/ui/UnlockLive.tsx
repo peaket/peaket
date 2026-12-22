@@ -7,7 +7,7 @@ import { routes } from '@/shared/config/routes';
 import { unlockAccount } from '../api/unlock';
 import { forgetInviteLinkInRouter, takeInviteLink } from '../model/invite-token';
 import { loginCodeValid, type LoginCodeMode } from '../model/login-live';
-import { NO_LINK_END, unlockFailureOf, type UnlockEnd } from '../model/unlock-live';
+import { NO_LINK_END, UNLOCKED_TEXT, unlockFailureOf, type UnlockEnd } from '../model/unlock-live';
 import { ResultBlock, TextButton } from './AuthFrame';
 
 type View = { kind: 'opening' } | { kind: 'code' } | { kind: 'done' } | { kind: 'end'; end: UnlockEnd };
@@ -78,7 +78,7 @@ export function UnlockLive() {
 
       {view.kind === 'done' ? (
         <div className="col" style={{ gap: 20 }}>
-          <ResultBlock tone="success" icon="ic-check-circle" title="잠금을 풀었습니다" body="다시 로그인해 주세요" role="status" />
+          <ResultBlock tone="success" icon="ic-check-circle" title="잠금을 풀었습니다" body={UNLOCKED_TEXT} role="status" />
           <a className="btn btn-primary btn-lg btn-block" href={routes.login()}>
             로그인
           </a>

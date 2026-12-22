@@ -14,7 +14,7 @@ export interface PasswordGate {
 export function usePasswordGate(pathname: string, retryAccount: () => void): PasswordGate {
   const mustChangePassword = useSyncExternalStore(subscribePasswordGate, isPasswordGateClosed, () => false);
   const [pageNo, setPageNo] = useState(0);
-  useFocusReturn(mustChangePassword);
+  useFocusReturn(mustChangePassword, pageNo);
 
   // 새 화면의 첫 읽기(useEffect)보다 먼저 알린다
   useLayoutEffect(() => enterPage(pathname), [pathname]);
@@ -30,21 +30,31 @@ export function usePasswordGate(pathname: string, retryAccount: () => void): Pas
   };
 }
 
-/** 가리기 전에 초점이 있던 요소로 돌려준다. 그 요소가 사라졌으면 본문으로 보낸다 */
-function useFocusReturn(isHidden: boolean): void {
+/** 초점을 둔 곳이 없는가. 브라우저는 이때 body를 준다 */
+const hasNoFocus = () => document.activeElement === null || document.activeElement === document.body;
+const focusOn = (el: Element | null) => (el as HTMLElement | null)?.focus({ preventScroll: true });
+
+/** 가리기 전에 초점이 있던 요소로 돌려준다. 그런 요소가 없었거나 사라졌으면 본문으로 보낸다 */
+function useFocusReturn(isHidden: boolean, pageNo: number): void {
   const focused = useRef<Element | null>(null);
 
   // 가리고 나면 브라우저가 초점을 거두므로, 문이 닫힌 때 바로 적어 둔다
   useEffect(() => subscribePasswordGate(() => {
-    if (isPasswordGateClosed()) focused.current = document.activeElement;
+    if (isPasswordGateClosed()) focused.current = hasNoFocus() ? null : document.activeElement;
   }), []);
 
   useEffect(() => {
     if (!isHidden) return;
     return () => {
-      const target = focused.current?.isConnected ? focused.current : document.getElementById('main');
+      if (focused.current?.isConnected) focusOn(focused.current);
       focused.current = null;
-      (target as HTMLElement | null)?.focus({ preventScroll: true });
+      // 돌아갈 요소가 없거나, 그사이 꺼져 초점을 받지 못했다
+      if (hasNoFocus()) focusOn(document.getElementById('main'));
     };
   }, [isHidden]);
+
+  // 화면은 카드를 거둔 다음에 새로 그려질 수 있다. 그때 초점이 있던 요소가 사라졌으면 본문으로 보낸다
+  useEffect(() => {
+    if (pageNo > 0 && hasNoFocus()) focusOn(document.getElementById('main'));
+  }, [pageNo]);
 }
