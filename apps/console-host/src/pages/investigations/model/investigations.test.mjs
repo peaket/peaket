@@ -1,3 +1,4 @@
+import { readFileSync } from 'node:fs';
 // F-04-15 SCR-070 부정 거래 조사 사건 목록의 순수 모델 시험(동결 로컬, LCH-310).
 // 정본: docs/features/forensic-replay.md §6.7.3~§6.7.8, docs/design/d3-screens.md SCR-070,
 // docs/api/openapi.yaml 태그 investigations.
@@ -155,4 +156,27 @@ test('C-T71 ⑤ [ASVS v5.0.0-8.2.1] 지정 없는 viewer·operator·cs_agent는 
   assert.equal(isInvestigator('viewer', ['FRAUD_INVESTIGATOR']), false);
   assert.equal(isInvestigator('operator', ['FRAUD_INVESTIGATOR']), false);
   assert.equal(isInvestigator('cs_agent', ['FRAUD_INVESTIGATOR']), false);
+});
+
+test('SCR-070 회차는 다른 관제 화면과 같은 ?event=로 받고 옛 ?eventId=도 열며, 꼴이 틀리면 비운다', async () => {
+  const { eventIdOf } = await import('./investigations.ts');
+  const id = '0194B197-0000-7000-8000-000000000001';
+  assert.equal(eventIdOf(new URLSearchParams({ event: id })), id.toLowerCase());
+  assert.equal(eventIdOf(new URLSearchParams({ eventId: id })), id.toLowerCase());
+  assert.equal(eventIdOf(new URLSearchParams({ event: 'x' })), '');
+  assert.equal(eventIdOf(new URLSearchParams()), '');
+});
+
+test('SCR-070 사유 범주와 확인 셋의 글은 정한 값(entities/fraud-case)과 같고, 수집 시각은 시간대가 붙은 값으로 보낸다', async () => {
+  const { REASON_OPTIONS, POST_CHECK_LABELS, capturedAtIso } = await import('./investigations.ts');
+  const caseModel = await import('../../investigation-case/model/investigation-case.ts');
+  const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+  const entity = read('../../../entities/fraud-case/model.ts');
+  const labels = [...entity.slice(entity.indexOf("export const REASON_LABEL"), entity.indexOf("export const SIGNAL_LABEL")).matchAll(/^  ([A-Z_]+): '([^']+)',\r?$/gm)].map((m) => ({ value: m[1], label: m[2] }));
+  assert.deepEqual([...REASON_OPTIONS], labels);
+  assert.deepEqual([...caseModel.REASON_OPTIONS], labels);
+  for (const t of POST_CHECK_LABELS) assert.ok(read('../../../entities/fraud-case/rules.ts').includes(`'${t}'`), t);
+  assert.equal(POST_CHECK_LABELS.length, 3);
+  assert.match(capturedAtIso('2026-12-22T10:00', 0), /Z$/);
+  assert.equal(capturedAtIso('', Date.parse('2026-12-22T01:00:00.000Z')), '2026-12-22T01:00:00.000Z');
 });

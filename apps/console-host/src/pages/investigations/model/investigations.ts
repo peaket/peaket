@@ -124,6 +124,37 @@ export function caseFilterLabel(filter: CaseFilter): string {
   return { ALL: '전체', INVESTIGATING: '조사 중', APPEAL_PENDING: '소명 대기', DECISION_PENDING: '결정 대기', OBJECTED: '이의 접수', ACTIONED: '조치됨', CLEARED: '정상 종료' }[filter];
 }
 
+/** 사유 범주 다섯(POL-046 ①). 글은 entities/fraud-case REASON_LABEL과 같다(시험이 맞춘다) */
+export const REASON_OPTIONS: readonly { value: string; label: string }[] = [
+  { value: 'MACRO_BOT', label: '자동화 프로그램(매크로·봇)' },
+  { value: 'QUEUE_BYPASS', label: '대기열 우회 링크' },
+  { value: 'CAPTCHA_BYPASS', label: '보안문자 우회' },
+  { value: 'ACCOUNT_LENDING', label: '명의 대여·사들인 계정' },
+  { value: 'LIMIT_EVASION', label: '1인 매수 제한 회피' },
+];
+
+/** 외부 게시물 등록 전 확인 셋(ADR-0173 결정 9). 글은 entities/fraud-case POST_CHECKS와 같다(시험이 맞춘다) */
+export const POST_CHECK_LABELS: readonly string[] = [
+  '로그인 없이 누구나 볼 수 있는 공개 게시물입니다(비공개 모임·받은 메시지가 아닙니다)',
+  '게시물 한 건의 화면만 캡처했습니다',
+  '작성자 프로필·다른 글을 찾거나 닉네임·연락처를 검색하지 않았습니다',
+];
+
+export const scoreBandText = (band: ClusterRow['scoreBand']): string => ({ HIGH: '높음', MEDIUM: '중간', LOW: '낮음' })[band];
+
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+/** 주소의 회차. 다른 관제 화면과 같은 ?event=를 먼저 읽고, 옛 링크의 ?eventId=도 받는다. 꼴이 틀리면 빈 글 */
+export function eventIdOf(sp: { get(name: string): string | null }): string {
+  const raw = (sp.get('event') ?? sp.get('eventId') ?? '').trim();
+  return UUID.test(raw) ? raw.toLowerCase() : '';
+}
+
+/** 이 기기 시각(datetime-local)을 서버가 받는 UTC 시각으로. 비었거나 읽지 못하면 지금 */
+export function capturedAtIso(local: string, nowMs: number): string {
+  const t = Date.parse(local);
+  return new Date(local !== '' && Number.isFinite(t) ? t : nowMs).toISOString();
+}
+
 /** 사람이 다시 돌릴 수 있는 때: 서버가 허용하고, 마지막 실행이 실패했고, 자동 다시 시도가 남지 않았을 때 */
 export function canRerun(o: InvestigationsOverview): boolean {
   return o.rerunAllowed && o.latestRun?.status === 'FAILED' && o.latestRun.autoRetriesLeft === 0;
