@@ -7,6 +7,7 @@ import { ensureConsoleApi } from '@/shared/api';
 import {
   accountProblem,
   changeRoleIssue,
+  designationBlock,
   etagOf,
   inviteBodyOf,
   inviteIssue,
@@ -14,6 +15,7 @@ import {
   sessionEndIssue,
   type AccountRow,
   type AccountRole,
+  type DesignationKind,
   type InviteDraft,
 } from './accounts';
 
@@ -51,6 +53,10 @@ export interface AccountActions {
   invite(draft: InviteDraft): Promise<ActionResult<AccountRow>>;
   /** 역할 변경. commander가 되거나 commander에서 바뀌면 202 승인 업무로 넘어간다 */
   changeRole(target: AccountRow, role: AccountRole, reason: string, etag?: string | null): Promise<ActionResult<AccountRow> | { kind: 'approval'; approvalId: string; value?: unknown }>;
+  /** 지정 주기(재인증, 근거 필수) */
+  grantDesignation(target: AccountRow, kind: DesignationKind, basis: string): Promise<ActionResult<void>>;
+  /** 지정 거두기(재인증). 이미 거둔 지정이어도 성공이다 */
+  revokeDesignation(target: AccountRow, kind: DesignationKind): Promise<ActionResult<void>>;
   /** 모든 세션 강제 종료(재인증 없음) */
   terminateAll(target: AccountRow): Promise<ActionResult<void>>;
   /** 세션 하나 강제 종료(재인증 없음) */
@@ -164,6 +170,28 @@ export function createAccountActions({
         if (!account) return { kind: 'problem', status: 0, message: '역할은 바뀌었지만 응답에서 계정을 읽지 못했습니다. 목록을 새로 고쳐 주세요' };
         return { kind: 'done', value: account };
       });
+    },
+
+    grantDesignation(target, kind, basis) {
+      const text = basis.trim();
+      const issue = role !== 'commander' ? '지정은 commander가 합니다' : (designationBlock(target, accountId, kind) ?? (text.length < 1 || [...text].length > 200 ? '지정 근거를 1~200자로 적어 주세요' : null));
+      if (issue) return Promise.resolve({ kind: 'invalid', message: issue });
+      return once(`designation:${target.adminAccountId}`, () =>
+        withReauth(async (token) => {
+          const { createOpsAdminAccountDesignation } = await import('@peaket/api-client/endpoints/ops');
+          await createOpsAdminAccountDesignation(target.adminAccountId, { kind, basis: text }, { headers: { 'X-Reauth-Token': token } });
+        }),
+      );
+    },
+
+    revokeDesignation(target, kind) {
+      if (role !== 'commander') return Promise.resolve({ kind: 'invalid', message: '지정은 commander가 거둡니다' });
+      return once(`designation:${target.adminAccountId}`, () =>
+        withReauth(async (token) => {
+          const { deleteOpsAdminAccountDesignation } = await import('@peaket/api-client/endpoints/ops');
+          await deleteOpsAdminAccountDesignation(target.adminAccountId, kind, { headers: { 'X-Reauth-Token': token } });
+        }),
+      );
     },
 
     terminateAll(target) {

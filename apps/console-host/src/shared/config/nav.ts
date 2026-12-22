@@ -32,25 +32,33 @@ const ALL: Record<ConsoleRole, readonly Key[]> = {
   cs_lead: ['dashboard', 'audit', 'compliance', 'cs-inbox', 'customers', 'cs-approvals', 'cancellations', 'bot-review', 'sale-reviews', 'partners', 'notification-templates'],
 };
 
-/** 메뉴 항목(화면 경로는 router.tsx의 경로 표와 같다). 목업 회차의 요청·공연 ID를 채운 주소다 */
-const ITEMS: Record<Key, { label: string; href: string; icon: string; badge?: { text: string; tone?: 'warning' } }> = {
+/** 메뉴 항목(화면 경로는 router.tsx의 경로 표와 같다). 회차 취소·판매 승인은 목록 주소로 간다(고르기 전에는 상세가 없다) */
+const ITEMS: Record<Key, { label: string; href: string; icon: string }> = {
   dashboard: { label: '대시보드', href: '/dashboard', icon: 'chart' },
   commands: { label: '운영 명령', href: '/commands', icon: 'bolt' },
   audit: { label: '감사·리플레이', href: '/audit', icon: 'history' },
   compliance: { label: '법정 조치', href: '/compliance', icon: 'scale' },
   investigations: { label: '부정 거래 조사', href: '/investigations', icon: 'shield' },
-  'cs-inbox': { label: 'CS 처리함', href: '/cs/inbox', icon: 'inbox', badge: { text: '7', tone: 'warning' } },
+  'cs-inbox': { label: 'CS 처리함', href: '/cs/inbox', icon: 'inbox' },
   customers: { label: '팬 조회', href: '/customers', icon: 'search' },
-  'cs-approvals': { label: '승인 업무', href: '/cs/approvals', icon: 'stamp', badge: { text: '1' } },
-  cancellations: { label: '회차 취소', href: '/cancellations/cr-lumen-r1', icon: 'ban' },
+  'cs-approvals': { label: '승인 업무', href: '/cs/approvals', icon: 'stamp' },
+  cancellations: { label: '회차 취소', href: '/cancellations', icon: 'ban' },
   'bot-review': { label: '봇 표본 검토', href: '/bot-review', icon: 'bot' },
-  'sale-reviews': { label: '판매 승인', href: '/sale-reviews/prd-lumen-2026', icon: 'check-circle' },
+  'sale-reviews': { label: '판매 승인', href: '/sale-reviews', icon: 'check-circle' },
   settlements: { label: '정산 지급', href: '/settlements', icon: 'won' },
   partners: { label: '파트너사', href: '/partners', icon: 'building' },
   'scanner-devices': { label: '스캐너 기기', href: '/scanner-devices', icon: 'device' },
   accounts: { label: '계정·세션', href: '/accounts', icon: 'key' },
   notices: { label: '공지 관리', href: '/notices', icon: 'megaphone' },
   'notification-templates': { label: '알림 템플릿', href: '/notifications/templates', icon: 'bell' },
+};
+
+type NavBadge = { text: string; tone?: 'warning' };
+
+/** 보드(?state=)의 메뉴 숫자. 실제 화면에는 넣지 않는다(세어 주는 서버 값이 붙으면 그 값을 넘긴다) */
+export const BOARD_BADGES: Partial<Record<Key, NavBadge>> = {
+  'cs-inbox': { text: '7', tone: 'warning' },
+  'cs-approvals': { text: '1' },
 };
 
 const GROUPS: { title?: string; keys: Key[] }[] = [
@@ -66,14 +74,14 @@ const DESIGNATED: Partial<Record<Key, { roles: readonly ConsoleRole[]; designati
 };
 
 /** 역할이 보는 메뉴 묶음. 지정이 필요한 메뉴(부정 거래 조사)는 역할과 지정을 함께 볼 때만 더한다 */
-export function navFor(role: ConsoleRole, designations: readonly string[] = []): ConsoleNavGroup[] {
+export function navFor(role: ConsoleRole, designations: readonly string[] = [], badges: Partial<Record<Key, NavBadge>> = {}): ConsoleNavGroup[] {
   const allowed = new Set<Key>(ALL[role]);
   for (const [k, rule] of Object.entries(DESIGNATED) as [Key, { roles: readonly ConsoleRole[]; designation: string }][]) {
     if (rule.roles.includes(role) && designations.includes(rule.designation)) allowed.add(k);
   }
   return GROUPS.map((g) => ({
     title: g.title,
-    items: g.keys.filter((k) => allowed.has(k)).map((k) => ({ key: k, ...ITEMS[k] })),
+    items: g.keys.filter((k) => allowed.has(k)).map((k) => ({ key: k, ...ITEMS[k], ...(badges[k] ? { badge: badges[k] } : {}) })),
   })).filter((g) => g.items.length > 0);
 }
 

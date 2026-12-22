@@ -2,3 +2,13 @@
 export function copyLink() {
   void navigator.clipboard?.writeText(window.location.href).catch(() => undefined);
 }
+
+/** 글을 복사하고 됐는지 돌려준다(권한이 없거나 막힌 브라우저면 false) */
+export async function copyText(text: string): Promise<boolean> {
+  try {
+    await navigator.clipboard.writeText(text);
+    return true;
+  } catch {
+    return false;
+  }
+}

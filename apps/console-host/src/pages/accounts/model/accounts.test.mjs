@@ -180,3 +180,19 @@ test('SCR064_ If-Match 판은 상세 응답의 ETag를 쓰고 없으면 version�
   assert.equal(M.etagFrom({ get: () => 'garbage' }, 3), '"3"');
   assert.equal(M.etagFrom(undefined, 0), null);
 });
+
+test('SCR-064 지정은 활성 commander만, 부정 거래 조사관은 cs_lead도 되고, 자기 자신과 함께 둘 수 없는 지정은 막는다(authz-matrix §3.7)', async () => {
+  const { designationBlock, designationOpenIssue } = await import('./accounts.ts');
+  const a = (over = {}) => ({ adminAccountId: 'x', role: 'commander', status: 'ACTIVE', designations: [], ...over });
+  for (const k of ['FRAUD_INVESTIGATOR', 'ACCESS_REVIEWER', 'PSEUDONYM_HANDLER']) assert.equal(designationBlock(a(), 'me', k), null, k);
+  assert.equal(designationBlock(a({ role: 'cs_lead' }), 'me', 'FRAUD_INVESTIGATOR'), null);
+  assert.match(designationBlock(a({ role: 'cs_lead' }), 'me', 'ACCESS_REVIEWER'), /commander 계정만/);
+  assert.match(designationBlock(a({ role: 'operator' }), 'me', 'FRAUD_INVESTIGATOR'), /cs_lead/);
+  assert.match(designationBlock(a(), 'x', 'FRAUD_INVESTIGATOR'), /자기 자신/);
+  assert.match(designationBlock(a({ status: 'INVITED' }), 'me', 'FRAUD_INVESTIGATOR'), /활성 계정/);
+  assert.match(designationBlock(a({ designations: ['PSEUDONYM_HANDLER'] }), 'me', 'FRAUD_INVESTIGATOR'), /함께 둘 수 없습니다/);
+  assert.equal(designationBlock(a({ designations: ['PSEUDONYM_HANDLER'] }), 'me', 'ACCESS_REVIEWER'), null);
+  assert.match(designationOpenIssue('operator', a()), /commander가 합니다/);
+  assert.match(designationOpenIssue('commander', a({ role: 'partner_admin' })), /파트너/);
+  assert.equal(designationOpenIssue('commander', a({ role: 'viewer', designations: ['ACCESS_REVIEWER'] })), null, '남은 지정은 거둘 수 있어야 한다');
+});

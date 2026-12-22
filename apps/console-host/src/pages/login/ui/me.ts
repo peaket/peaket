@@ -8,7 +8,7 @@ export interface MeView {
   email: string;
   role: string;
   designations?: readonly string[];
-  /** 실제 서버 세션으로 그리는 화면인가(보안 설정·기기 값이 아직 보드 예시임을 알린다) */
+  /** 실제 서버 세션으로 그리는 화면인가(참이면 보드의 보안 설정·기기 견본을 그리지 않는다) */
   connected?: boolean;
 }
 

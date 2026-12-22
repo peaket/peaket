@@ -2,13 +2,16 @@
 // 실제 경로는 이 화면이 openapi POST /v1/ops/auth/sessions 두 단계와 GET /v1/ops/auth/sessions/me를 부른다.
 // 실패·잠금·역할 없음·세션 종료는 보드의 상태 이름과 같은 카드로 옮긴다(계약에 있는 코드만, model/login.ts).
 // 비밀번호·loginStep·인증 앱 코드는 이 화면의 상태로만 두고 저장소·주소에 남기지 않는다(ASVS 3.3.4, frontend §4.1).
+import { envLabelOf } from '@/shared/lib/console-env';
 import { useState, type FormEvent, type ReactNode } from 'react';
 import { useNavigate, useSearchParams } from 'react-router';
 import { useHostStore } from '@/features/preview-host';
+import { ensureConsoleApi } from '@/shared/api';
 import { endOpsSession } from '@/shared/api/session';
 import { useLayout } from '@/shared/lib/layout';
 import { useDocumentTitle } from '@/shared/lib/title';
 import { completeLogin, LOGIN_MESSAGES, submitPassword, type LoginFailure } from '../model/login';
+import { unlockLinkProblem } from '../model/unlock';
 
 type Stage = 'password' | 'totp' | 'locked' | 'protected' | 'no-role';
 type Ended = 'idle' | 'expired' | 'role-changed' | 'password-changed' | 'removed';
@@ -69,7 +72,7 @@ function Brand() {
       </span>
       <span className="row" style={{ gap: 6 }}>
         <span className="badge badge-inverse">관제</span>
-        <span className="badge badge-outline">운영 환경</span>
+        <span className="badge badge-outline">{envLabelOf(__CONSOLE_ENV__, __PREVIEW__).label}</span>
       </span>
     </div>
   );
@@ -89,6 +92,7 @@ export function ConnectedLogin() {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [retryAfter, setRetryAfter] = useState<number | null>(null);
+  const [unlockNote, setUnlockNote] = useState<string | null>(null);
   const setSession = useHostStore((s) => s.setSession);
   useDocumentTitle('운영자 로그인');
 
@@ -101,6 +105,7 @@ export function ConnectedLogin() {
   };
 
   const back = () => {
+    setUnlockNote(null);
     setStage('password');
     setEnded('idle');
     clearInputs();
@@ -193,6 +198,23 @@ export function ConnectedLogin() {
     }
   };
 
+  /** 시간 잠금 해제 링크를 업무 이메일로 다시 보낸다. 보냈는지는 서버가 알리지 않는다(auth-controls §3.3) */
+  const resendUnlock = async () => {
+    if (busy || email.trim() === '') return;
+    setBusy(true);
+    setUnlockNote(null);
+    try {
+      if (!ensureConsoleApi()) throw new Error('config');
+      const { createOpsAuthUnlockLink } = await import('@peaket/api-client/endpoints/ops');
+      await createOpsAuthUnlockLink({ email: email.trim() });
+      setUnlockNote('잠긴 계정이면 업무 이메일로 새 해제 링크를 보냈습니다. 30분 동안 한 번 쓸 수 있고 앞서 받은 링크는 쓸 수 없습니다.');
+    } catch (e) {
+      setUnlockNote(unlockLinkProblem(e, Date.now()));
+    } finally {
+      setBusy(false);
+    }
+  };
+
   /** 역할 없음 카드의 로그아웃: 서버 세션도 끝내고 처음 로그인 카드로 */
   const logout = async () => {
     setBusy(true);
@@ -209,6 +231,10 @@ export function ConnectedLogin() {
     const wait = retryAfter !== null && retryAfter > 0 ? (retryAfter >= 60 ? `약 ${Math.ceil(retryAfter / 60)}분 뒤에` : `${retryAfter}초 뒤에`) : '잠시 뒤에';
     return (
       <StateCard tone="danger" title="계정이 잠겼습니다" message={`${error ?? LOGIN_MESSAGES.lockedTimed} ${wait} 다시 시도할 수 있습니다.`}>
+        <button className="btn btn-outline btn-lg btn-block" type="button" aria-disabled={busy ? 'true' : undefined} onClick={() => void resendUnlock()}>
+          해제 링크 다시 받기
+        </button>
+        {unlockNote ? <p className="t-sm" role="status">{unlockNote}</p> : null}
         <button className="btn btn-secondary btn-lg btn-block" type="button" onClick={restart}>다른 계정으로 로그인</button>
       </StateCard>
     );
