@@ -264,6 +264,8 @@ describe('되살린 홀드의 구매 세션 목록(sessionHoldsOf와 finish, ADR
     kind: 'FAN',
     ...over,
   });
+  /** 판매 좌석. 토큰과 시각은 대조한 원장 행이 있을 때만 있다 */
+  const soldSeat = (seatId: string, holdId: string, purchaseSessionId: string, over: Partial<Extract<RebuildSeat, { mode: 'SOLD' }>> = {}): RebuildSeat => ({ mode: 'SOLD', seat: ref(seatId), accountId: ACCOUNT_A, holdId, purchaseSessionId, ...over });
   const byHold = (xs: readonly { purchaseSessionId: string; holdId: string }[]) => [...xs].sort((a, b) => (`${a.purchaseSessionId}/${a.holdId}` < `${b.purchaseSessionId}/${b.holdId}` ? -1 : 1));
 
   test('FR-010 HL-06 ⑤ (구매 세션, holdId)마다 하나로 묶고 좌석 ID는 오름차순이다. 뒤에 더한 좌석(토큰이 다름)도 같은 홀드이고, 같은 holdId라도 세션이 다르면 따로다 [S-T26]', () => {
@@ -281,17 +283,45 @@ describe('되살린 홀드의 구매 세션 목록(sessionHoldsOf와 finish, ADR
     ]);
   });
 
-  test('FR-010 HL-06 ⑥ 판매 좌석·우선 구매 보류와, 구매 세션 ID나 holdId가 키 조각 모양이 아닌 좌석은 목록에 넣지 않는다 [S-T26] [ASVS v5.0.0-2.2.1]', () => {
+  test('FR-010 HL-06 ⑥ 우선 구매 보류와, 구매 세션 ID나 holdId가 키 조각 모양이 아닌 좌석(구매 세션을 모르는 판매도)은 목록에 넣지 않는다 [S-T26] [ASVS v5.0.0-2.2.1]', () => {
     const seats: RebuildSeat[] = [
-      { mode: 'SOLD', seat: ref('A01'), accountId: ACCOUNT_A, holdId: 'h-sold', purchaseSessionId: 'ps-sold' },
       heldSeat('A02', 'h-prio', 'ps-prio', { kind: 'PRIORITY' }),
       heldSeat('A03', 'h-none', ''),
       heldSeat('A04', 'h-bad', 'ps:{bad}'),
       heldSeat('A05', 'h bad', 'ps-1'),
       heldSeat('A06', 'h-ok', 'ps-1'),
+      soldSeat('A07', 'h-sold-none', ''),
+      soldSeat('A08', 'h-sold-bad', 'ps:{bad}'),
+      soldSeat('A09', 'h bad', 'ps-1'),
     ];
     expect(sessionHoldsOf(seats)).toEqual([{ purchaseSessionId: 'ps-1', holdId: 'h-ok', seatIds: ['A06'] }]);
     expect(sessionHoldsOf([])).toEqual([]);
+  });
+
+  test('FR-010 HL-06 ⑯ 판매 좌석도 그 주문의 구매 세션 목록에 넣는다: 모두 판매된 홀드도, 일부는 판매되고 일부는 잡혀 있는 홀드도 하나로 묶고 좌석 ID는 오름차순이다 [S-T26]', () => {
+    const seats: RebuildSeat[] = [
+      soldSeat('A04', 'h-sold', 'ps-1', { fencingToken: tok(1), heldAtMs: NOW - 60_000, expiresAtMs: NOW - 60_000 + TTL }),
+      soldSeat('A03', 'h-sold', 'ps-1'),
+      heldSeat('A02', 'h-mixed', 'ps-1'),
+      soldSeat('B01', 'h-mixed', 'ps-1'),
+      heldSeat('A01', 'h-mixed', 'ps-1'),
+      soldSeat('A05', 'h-mixed', 'ps-2', { accountId: ACCOUNT_B }),
+    ];
+    expect(byHold(sessionHoldsOf(seats))).toEqual([
+      { purchaseSessionId: 'ps-1', holdId: 'h-mixed', seatIds: ['A01', 'A02', 'B01'] },
+      { purchaseSessionId: 'ps-1', holdId: 'h-sold', seatIds: ['A03', 'A04'] },
+      { purchaseSessionId: 'ps-2', holdId: 'h-mixed', seatIds: ['A05'] },
+    ]);
+  });
+
+  test.each<[string, (seatId: string, i: number, holdId: string) => RebuildSeat]>([
+    ['모두 판매된 홀드', (seatId, _i, holdId) => soldSeat(seatId, holdId, 'ps-1')],
+    ['판매와 홀드가 섞인 홀드', (seatId, i, holdId) => (i % 2 === 0 ? soldSeat : heldSeat)(seatId, holdId, 'ps-1')],
+  ])('FR-010 HL-06 ⑰ %s: 판매와 홀드를 합친 좌석이 10개를 넘으면(어긋난 원장) 그 홀드만 통째로 빼고, 꼭 10개면 넣는다 [S-T26]', (_what, seatOf) => {
+    const eleven = SEAT_DEFS.slice(0, 11).map((d) => d.seatId);
+    const holdOf = (seatIds: readonly string[], holdId: string) => seatIds.map((id, i) => seatOf(id, i, holdId));
+    expect(sessionHoldsOf([...holdOf(eleven, 'h-11'), soldSeat('B01', 'h-ok', 'ps-1')])).toEqual([{ purchaseSessionId: 'ps-1', holdId: 'h-ok', seatIds: ['B01'] }]);
+    expect(sessionHoldsOf(holdOf(eleven.slice(0, 10), 'h-10'))).toEqual([{ purchaseSessionId: 'ps-1', holdId: 'h-10', seatIds: eleven.slice(0, 10) }]);
   });
 
   test('FR-010 HL-06 ⑦ 한 홀드의 좌석이 좌석 묶음 경계(200석)에 걸쳐도 목록 칸은 하나이고 좌석이 모두 들어 있다 [S-T26]', async () => {
@@ -373,7 +403,7 @@ describe('SeatRebuilder: 먼저 끝낸 곳(READY)과 실패', () => {
 });
 
 describe('SeatRebuilder: 메모리 좌석 Redis에 남는 것', () => {
-  test('ST26_ 다시 만든 회차: 판매·되살린 홀드 좌석의 비트, 홀드 Hash(판매는 pin 1·대조한 원장 행의 토큰·시각, 홀드는 원장 값·ext 0), 만료 인덱스는 홀드만, 보유 수, 세대 키(epoch = 지금 초·node = 저장소 표지 standalone·gen), 회차 목록 [S-T26] [S-T5]', async () => {
+  test('ST26_ 다시 만든 회차: 판매·되살린 홀드 좌석의 비트, 홀드 Hash(판매는 pin 1·대조한 원장 행의 토큰·시각, 홀드는 원장 값·ext 0), 만료 인덱스는 홀드만, 보유 수, 구매 세션의 홀드 좌석 목록(판매 좌석의 홀드도), 세대 키(epoch = 지금 초·node = 저장소 표지 standalone·gen), 회차 목록 [S-T26] [S-T5]', async () => {
     const hb = ledger('A05', ACCOUNT_B, tok(7), { holdId: 'h-b', purchaseSessionId: 'ps-b' });
     const w = world({
       gen: 4,
@@ -395,6 +425,11 @@ describe('SeatRebuilder: 메모리 좌석 Redis에 남는 것', () => {
     expect(ev.holds.get(4)!.pin).toBeUndefined();
     expect(Object.fromEntries(ev.expiry)).toEqual({ 4: hb.expiresAtMs });
     expect(Object.fromEntries(ev.quota)).toEqual({ [ACCOUNT_A]: 2, [ACCOUNT_B]: 1 });
+    const { holdList } = listToolsOf({ store: w.store });
+    expect([await holdList(w.eventId, 'ps-a'), await holdList(w.eventId, 'ps-b')]).toEqual([
+      { fields: { 'h:h-a': 'A01,A02', fh: '1' }, expireAtMs: KEEP },
+      { fields: { 'h:h-b': 'A05', fh: '1' }, expireAtMs: KEEP },
+    ]);
     expect(ev.epoch).toEqual({ epoch: Math.floor(NOW / 1000), node: 'standalone', gen: 4, chk: Math.floor(NOW / 1000) });
     expect(w.store.db.ctlEvents.has(w.eventId)).toBe(true);
     // 펜싱 카운터는 되살린 토큰의 최댓값으로 되살리고(코드 리뷰로 고침), Stream·Pub/Sub·구역 일련번호는 쓰지 않는다
