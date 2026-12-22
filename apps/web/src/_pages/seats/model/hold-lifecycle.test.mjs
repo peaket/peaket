@@ -876,3 +876,459 @@ test('FE-T11 SR-08 ⑧ 401로 토큰을 갱신하고 다시 보낸 요청이 409
   assert.deepEqual(amended.saved.refreshed, [['A2']]);
   assert.deepEqual(amended.b.actor.getSnapshot().context.notice, { kind: 'lost', suggested: ['A9'] });
 });
+
+// 좌석 바꾸기(PATCH)의 응답을 잃은 뒤 끝없이 다시 보내지 않는다(docs/frontend.md §4.2.2 5′행, 계획 docs/review/plans/FIX-amend-retry-loop-2026-12-22.md AL-01~08).
+/** 홀드를 잡은 뒤 가짜 API가 받아 주는 요청 수. 시험이 기대하는 가장 긴 경우(PATCH 6·GET 3)보다 넉넉하다 */
+const CALL_CAP = 20;
+const lost = () => {
+  throw new Error('network');
+};
+const failWith = (error) => () => {
+  throw error;
+};
+/** 시험의 좌석 A1~A4는 지도 번호가 1~4다 */
+const press = (b, id) => b.pick(seat(id), Number(id.slice(1)));
+/**
+ * 좌석을 잡아 둔 화면. 그 뒤의 PATCH·GET·DELETE에는 patch·read·release가 답한다(n은 몇 번째인지, apply는 서버가 요청대로 바꾸고 답하는 함수).
+ * 요청이 CALL_CAP을 넘으면 404로 끝낸다: 고리가 끝나지 않는 실행부에서도 시험이 멈추지 않고 횟수 단언으로 실패한다.
+ */
+async function heldWith(ids, { patch = lost, read = ({ apply }) => apply(), release = ({ apply }) => apply(), restore = false } = {}) {
+  const srv = serverRespond(restore ? ids : ['A1']);
+  const count = { updateHoldSeats: 0, getHold: 0, deleteHold: 0 };
+  let armed = false;
+  const h = harness(async (op, o) => {
+    if (h.log.length > CALL_CAP) throw apiError(404, 'hold-not-found');
+    const apply = () => srv.respond(op, o);
+    const answer = armed && { updateHoldSeats: patch, getHold: read, deleteHold: release }[opId(op)];
+    if (!answer) return apply();
+    count[opId(op)] += 1;
+    return answer({ n: count[opId(op)], apply });
+  });
+  if (restore) await h.b.restore();
+  else for (const id of ids) await press(h.b, id);
+  assert.deepEqual(h.b.held().seatIds, ids);
+  h.log.length = 0;
+  armed = true;
+  const from = h.saved.map.length;
+  return { ...h, mapSent: () => h.saved.map.slice(from) };
+}
+const idsOf = (picks) => picks.map((p) => p.seatId).sort();
+/** 잡은 뒤 보낸 요청의 이름과 횟수 */
+const sent = (h) => {
+  const n = {};
+  for (const x of h.log) n[x.op] = (n[x.op] ?? 0) + 1;
+  return n;
+};
+const patchBodies = (h) => h.log.filter((x) => x.op === 'updateHoldSeats').map((x) => x.o.body);
+/** 지도에 내 좌석으로 켜진 좌석: 지도에 보낸 뒤집기와 켜기·끄기를 차례대로 적용한다 */
+function litSeats(h) {
+  const on = new Set();
+  const set = (id, want) => (want ? on.add(id) : on.delete(id));
+  for (const m of h.saved.map) {
+    if (m.toggle !== undefined) set(`A${m.toggle}`, !on.has(`A${m.toggle}`));
+    else for (const id of m.mine) set(id, m.on);
+  }
+  return [...on].sort();
+}
+/** held이고 선택·확정 좌석·홀드·저장값·지도 표시가 모두 그 좌석이다. 통신 오류는 경합이 아니라 구역을 다시 받지 않는다 */
+function assertHeld(h, ids, notice, name) {
+  const s = h.b.actor.getSnapshot();
+  assert.equal(s.value, 'held', name);
+  assert.deepEqual(idsOf(s.context.picks), ids, name);
+  assert.deepEqual(idsOf(s.context.heldPicks), ids, name);
+  assert.deepEqual([...h.b.held().seatIds].sort(), ids, name);
+  assert.deepEqual([...h.saved.saved.seatIds].sort(), ids, name);
+  assert.deepEqual(litSeats(h), ids, name);
+  assert.deepEqual(s.context.notice, notice, name);
+  assert.deepEqual(h.saved.refreshed, [], name);
+}
+const releasedIds = (h) => h.saved.released.map((x) => x.seatId);
+
+test('SCR-010 AL-01 ① 좌석 더하기의 응답을 계속 잃고 다시 읽은 홀드가 앞 좌석 그대로면, PATCH 2번·GET 1번에서 앞 좌석으로 되돌리고 오류를 알린다', async () => {
+  const h = await heldWith(['A1']);
+  await press(h.b, 'A2');
+  assert.deepEqual(sent(h), { updateHoldSeats: 2, getHold: 1 });
+  assert.deepEqual(patchBodies(h), [{ add: ['A2'] }, { add: ['A2'] }]);
+  assertHeld(h, ['A1'], { kind: 'error' });
+  assert.deepEqual(releasedIds(h), []);
+});
+
+test('SCR-010 AL-02 ① 좌석 빼기의 응답을 계속 잃고 다시 읽은 홀드가 앞 좌석 그대로면, 빼려던 좌석의 표시를 다시 켜고 방금 놓은 좌석으로 표시하지 않는다', async () => {
+  const h = await heldWith(['A1', 'A2']);
+  await press(h.b, 'A2');
+  assert.deepEqual(sent(h), { updateHoldSeats: 2, getHold: 1 });
+  assert.deepEqual(patchBodies(h), [{ remove: ['A2'] }, { remove: ['A2'] }]);
+  assertHeld(h, ['A1', 'A2'], { kind: 'error' });
+  assert.deepEqual(releasedIds(h), []);
+});
+
+test('SCR-010 AL-02 ② 새로고침으로 되살린 홀드에서 요약 카드로 뺄 때도 같다', async () => {
+  const h = await heldWith(['A1', 'A2'], { restore: true });
+  await h.b.removeSeat('A2');
+  assert.deepEqual(sent(h), { updateHoldSeats: 2, getHold: 1 });
+  assertHeld(h, ['A1', 'A2'], { kind: 'error' });
+  assert.deepEqual(releasedIds(h), []);
+});
+
+test('SCR-010 AL-03 ① 다시 읽은 좌석이 앞 좌석과도 선택과도 다르면(다른 탭이 바꿈) PATCH를 더 보내지 않고 다시 읽은 좌석을 따른다', async () => {
+  for (const [name, target, server] of [
+    ['A3을 더하는 사이 다른 탭이 A2를 A4로 바꿈', 'A3', ['A1', 'A4']],
+    ['A2를 빼는 사이 다른 탭이 A4를 더함', 'A2', ['A1', 'A2', 'A4']],
+  ]) {
+    const h = await heldWith(['A1', 'A2'], { read: () => hold({ seatIds: server }) });
+    await press(h.b, target);
+    assert.deepEqual(sent(h), { updateHoldSeats: 2, getHold: 1 }, name);
+    assertHeld(h, server, { kind: 'error' }, name);
+    // 방금 놓은 좌석으로 보일 수 있는 것은 홀드에서 정말 빠진 좌석뿐이다
+    assert.deepEqual(releasedIds(h).filter((id) => id !== 'A2' || server.includes('A2')), [], name);
+  }
+});
+
+/** 응답을 잃는 차례 하나에서 답을 붙들어 둘 자리. 그 사이에 사람이 좌석을 더 누른다 */
+const MOMENTS = ['첫 PATCH', '둘째 PATCH', 'GET'];
+/** 좌석 하나를 누르고, 그 자리의 답을 기다리는 사이에 more를 누른 뒤 답을 놓는다. 첫 차례의 PATCH 두 번은 응답을 잃고, 뒤 PATCH는 later가, GET은 read가 답한다 */
+async function pressDuring(moment, { ids = ['A1'], first = 'A2', more, later = lost, read = ({ apply }) => apply(), applied = false }) {
+  const gate = pendingAnswer();
+  const h = await heldWith(ids, {
+    patch: async ({ n, apply }) => {
+      if (n > 2) return later({ apply });
+      // applied면 서버는 첫 요청을 처리했고 응답만 잃는다
+      if (n === 1 && applied) await apply();
+      if (moment === MOMENTS[n - 1]) await gate.wait();
+      return lost();
+    },
+    read: async ({ n, apply }) => {
+      if (n === 1 && moment === 'GET') await gate.wait();
+      return read({ apply });
+    },
+  });
+  const all = [press(h.b, first)];
+  await settle();
+  assert.equal(gate.started, true, moment);
+  for (const id of more) all.push(press(h.b, id));
+  gate.resolve();
+  await Promise.all(all);
+  return h;
+}
+
+test('SCR-010 AL-04 ① 한 차례가 도는 사이 좌석을 더 누르면 그 선택을 잃지 않고, 다시 읽은 좌석과 새 선택의 차이로 이어 보내 모두 잡는다', async () => {
+  for (const moment of MOMENTS) {
+    const h = await pressDuring(moment, { more: ['A3'], later: ({ apply }) => apply() });
+    assert.deepEqual(sent(h), { updateHoldSeats: 3, getHold: 1 }, moment);
+    assert.deepEqual(patchBodies(h).at(-1), { add: ['A2', 'A3'] }, moment);
+    assertHeld(h, ['A1', 'A2', 'A3'], null, moment);
+  }
+});
+
+test('SCR-010 AL-04 ② 이어 보낸 차례도 응답을 잃고 선택이 그대로면 그때 되돌린다(모두 PATCH 4번·GET 2번)', async () => {
+  for (const moment of MOMENTS) {
+    const h = await pressDuring(moment, { more: ['A3'] });
+    assert.deepEqual(sent(h), { updateHoldSeats: 4, getHold: 2 }, moment);
+    assertHeld(h, ['A1'], { kind: 'error' }, moment);
+    assert.deepEqual(releasedIds(h), [], moment);
+  }
+});
+
+test('SCR-010 AL-04 ③ 서버가 첫 요청을 처리했고 응답만 잃었는데 그사이 더 눌렀으면, 이미 잡힌 좌석을 뺀 차이만 이어 보낸다', async () => {
+  for (const moment of MOMENTS) {
+    const h = await pressDuring(moment, { more: ['A3'], applied: true, later: ({ apply }) => apply() });
+    assert.deepEqual(sent(h), { updateHoldSeats: 3, getHold: 1 }, moment);
+    assert.deepEqual(patchBodies(h).at(-1), { add: ['A3'] }, moment);
+    assertHeld(h, ['A1', 'A2', 'A3'], null, moment);
+  }
+});
+
+test('SCR-010 AL-04 ④ 그사이 눌렀다 다시 빼 선택이 그대로면 이어 보내지 않고 되돌린다', async () => {
+  for (const moment of MOMENTS) {
+    const h = await pressDuring(moment, { more: ['A3', 'A3'] });
+    assert.deepEqual(sent(h), { updateHoldSeats: 2, getHold: 1 }, moment);
+    assertHeld(h, ['A1'], { kind: 'error' }, moment);
+  }
+});
+
+test('SCR-010 AL-04 ⑤ 그사이 좌석을 모두 뺐으면 홀드를 푼다(마지막 좌석은 DELETE)', async () => {
+  for (const moment of MOMENTS) {
+    const h = await pressDuring(moment, { more: ['A1', 'A2'] });
+    assert.deepEqual(sent(h), { updateHoldSeats: 2, getHold: 1, deleteHold: 1 }, moment);
+    assert.equal(h.b.actor.getSnapshot().value, 'selecting', moment);
+    assert.deepEqual(h.b.actor.getSnapshot().context.notice, { kind: 'released' }, moment);
+    assert.equal(h.b.held(), null, moment);
+    assert.deepEqual(litSeats(h), [], moment);
+  }
+});
+
+test('SCR-010 AL-04 ⑥ 이어 보낸 차례에 또 눌러도 그 선택을 잃지 않는다. 이어 보내기는 누른 만큼 이어지고, 더 누르지 않은 차례에서 끝난다', async () => {
+  for (const moment of MOMENTS) {
+    /** 첫 차례에 A3, 둘째 차례에 A4를 누른다. 두 차례의 PATCH는 모두 응답을 잃고, 다섯째부터는 fifth가 답한다 */
+    const pressEachRound = async (fifth) => {
+      const gates = [pendingAnswer(), pendingAnswer()];
+      const h = await heldWith(['A1'], {
+        patch: async ({ n, apply }) => {
+          if (n > 4) return fifth({ apply });
+          if (moment === MOMENTS[(n - 1) % 2]) await gates[n > 2 ? 1 : 0].wait();
+          return lost();
+        },
+        read: async ({ n, apply }) => {
+          if (moment === 'GET' && n <= 2) await gates[n - 1].wait();
+          return apply();
+        },
+      });
+      const all = [press(h.b, 'A2')];
+      for (const [i, id] of ['A3', 'A4'].entries()) {
+        await settle();
+        assert.equal(gates[i].started, true, `${moment} ${id}`);
+        all.push(press(h.b, id));
+        gates[i].resolve();
+      }
+      await Promise.all(all);
+      return h;
+    };
+    const ok = await pressEachRound(({ apply }) => apply());
+    assert.deepEqual(sent(ok), { updateHoldSeats: 5, getHold: 2 }, moment);
+    assert.deepEqual(patchBodies(ok).at(-1), { add: ['A2', 'A3', 'A4'] }, moment);
+    assertHeld(ok, ['A1', 'A2', 'A3', 'A4'], null, moment);
+
+    const failed = await pressEachRound(lost);
+    assert.deepEqual(sent(failed), { updateHoldSeats: 6, getHold: 3 }, moment);
+    assertHeld(failed, ['A1'], { kind: 'error' }, moment);
+  }
+});
+
+test('SCR-010 AL-05 ① 한 차례가 도는 사이 선택이 다시 읽은 좌석과 같아졌으면 더 보내지 않고 오류 안내도 없다', async () => {
+  for (const moment of MOMENTS) {
+    for (const [name, ids] of [
+      ['더하려던 좌석을 다시 뺌', ['A1']],
+      ['빼려던 좌석을 다시 고름', ['A1', 'A2']],
+    ]) {
+      const h = await pressDuring(moment, { ids, more: ['A2'] });
+      assert.deepEqual(sent(h), { updateHoldSeats: 2, getHold: 1 }, `${moment} ${name}`);
+      assertHeld(h, ids, null, `${moment} ${name}`);
+      assert.deepEqual(releasedIds(h), [], `${moment} ${name}`);
+    }
+  }
+});
+
+test('SCR-010 AL-06 ① 되돌린 뒤 같은 좌석을 다시 누르면 새 PATCH를 보내고, 성공하면 잡거나 뺀 대로 held다', async () => {
+  const afterFirstRound = ({ n, apply }) => (n > 2 ? apply() : lost());
+  const add = await heldWith(['A1'], { patch: afterFirstRound });
+  await press(add.b, 'A2');
+  assertHeld(add, ['A1'], { kind: 'error' });
+  await press(add.b, 'A2');
+  assert.deepEqual(sent(add), { updateHoldSeats: 3, getHold: 1 });
+  assert.deepEqual(patchBodies(add).at(-1), { add: ['A2'] });
+  assertHeld(add, ['A1', 'A2'], null);
+
+  const remove = await heldWith(['A1', 'A2'], { patch: afterFirstRound });
+  await press(remove.b, 'A2');
+  assertHeld(remove, ['A1', 'A2'], { kind: 'error' });
+  await press(remove.b, 'A2');
+  assert.deepEqual(sent(remove), { updateHoldSeats: 3, getHold: 1 });
+  assert.deepEqual(patchBodies(remove).at(-1), { remove: ['A2'] });
+  assertHeld(remove, ['A1'], null);
+  assert.deepEqual(releasedIds(remove), ['A2']);
+});
+
+test('SCR-010 AL-06 ② 되돌릴 때 다시 읽은 홀드를 통째로(좌석·만료 시각·금액·좌석 표시 값) 확정 값으로 쓰고 저장한다. 다음에 누르면 그 좌석과의 차이를 보낸다', async () => {
+  const reread = hold({
+    seatIds: ['A1', 'A4'],
+    expiresAt: '2026-11-09T12:05:00.000Z',
+    totalAmount: 209_000,
+    seats: [
+      { seatId: 'A1', label: 'A구역 1열 1', tierId: 'R', tierName: 'R석', price: 110_000 },
+      { seatId: 'A4', label: 'B구역 2열 4', tierId: 'S', tierName: 'S석', price: 99_000 },
+    ],
+  });
+  const h = await heldWith(['A1'], {
+    patch: ({ n }) => (n > 2 ? hold({ seatIds: ['A1'] }) : lost()),
+    read: () => structuredClone(reread),
+  });
+  await press(h.b, 'A2');
+  assert.deepEqual(sent(h), { updateHoldSeats: 2, getHold: 1 });
+  assertHeld(h, ['A1', 'A4'], { kind: 'error' });
+  assert.deepEqual(h.saved.saved, reread);
+  const { deadlineMono, deadlineWall, ...held } = h.b.held();
+  assert.deepEqual(held, reread);
+  // 남은 5분(서버 시각 12:00 → 만료 12:05)을 두 시계에 얹는다. harness의 단조 시계는 1000이다
+  assert.deepEqual({ deadlineMono, deadlineWall }, { deadlineMono: 1000 + 5 * 60_000, deadlineWall: Date.parse(reread.expiresAt) });
+  const { picks, heldPicks } = h.b.actor.getSnapshot().context;
+  for (const list of [picks, heldPicks]) {
+    assert.deepEqual(list, [
+      { seatId: 'A1', label: 'A구역 1열 1', tier: 'R' },
+      { seatId: 'A4', label: 'B구역 2열 4', tier: 'S' },
+    ]);
+  }
+
+  await press(h.b, 'A4');
+  assert.deepEqual(patchBodies(h).at(-1), { remove: ['A4'] });
+  assertHeld(h, ['A1'], null);
+});
+
+test('SCR-010 AL-07 ① 서버가 바꿨고 응답만 잃었으면 다시 읽은 좌석으로 성공이다', async () => {
+  const appliedThenLost = async ({ apply }) => {
+    await apply();
+    return lost();
+  };
+  const add = await heldWith(['A1'], { patch: appliedThenLost });
+  await press(add.b, 'A2');
+  assert.deepEqual(sent(add), { updateHoldSeats: 2, getHold: 1 });
+  assertHeld(add, ['A1', 'A2'], null);
+
+  const remove = await heldWith(['A1', 'A2'], { patch: appliedThenLost });
+  await press(remove.b, 'A2');
+  assert.deepEqual(sent(remove), { updateHoldSeats: 2, getHold: 1 });
+  assertHeld(remove, ['A1'], null);
+  assert.deepEqual(releasedIds(remove), ['A2']);
+});
+
+test('SCR-010 AL-07 ② 홀드를 다시 읽지 못하면(통신 오류·503) 그사이 더 눌렀어도 앞 확정 좌석으로 되돌리고 오류를 알린다', async () => {
+  for (const [name, error] of [
+    ['통신 오류', () => new Error('network')],
+    ['503', () => apiError(503, 'seat-store-unavailable')],
+  ]) {
+    const read = () => {
+      throw error();
+    };
+    const h = await heldWith(['A1'], { read });
+    await press(h.b, 'A2');
+    assert.deepEqual(sent(h), { updateHoldSeats: 2, getHold: 1 }, name);
+    assertHeld(h, ['A1'], { kind: 'error' }, name);
+    for (const moment of MOMENTS) {
+      const more = await pressDuring(moment, { more: ['A3'], read });
+      assert.deepEqual(sent(more), { updateHoldSeats: 2, getHold: 1 }, `${name} ${moment}`);
+      assertHeld(more, ['A1'], { kind: 'error' }, `${name} ${moment}`);
+    }
+  }
+});
+
+test('SCR-010 AL-07 ③ 다시 읽은 홀드가 없으면(404) 홀드 끝이고, 이름 있는 401·403이면 세션 끝이다', async () => {
+  const readFails = (status, type) =>
+    heldWith(['A1'], {
+      read: () => {
+        throw apiError(status, type);
+      },
+    });
+  const gone = await readFails(404, 'hold-not-found');
+  await press(gone.b, 'A2');
+  assert.deepEqual(sent(gone), { updateHoldSeats: 2, getHold: 1 });
+  assert.equal(gone.b.actor.getSnapshot().value, 'selecting');
+  assert.deepEqual(gone.b.actor.getSnapshot().context.notice, { kind: 'expired' });
+  assert.equal(gone.b.held(), null);
+  assert.equal(gone.saved.cleared, 1);
+  assert.deepEqual(litSeats(gone), []);
+  assert.deepEqual(gone.saved.refreshed, []);
+
+  for (const [status, type] of [[401, 'purchase-session-ended'], [403, 'forbidden']]) {
+    const ended = await readFails(status, type);
+    await press(ended.b, 'A2');
+    assert.deepEqual(sent(ended), { updateHoldSeats: 2, getHold: 1 }, type);
+    assert.equal(ended.b.actor.getSnapshot().value, 'ended', type);
+    assert.deepEqual(ended.saved.refreshed, [], type);
+  }
+});
+
+test('SCR-010 AL-07 ④ PATCH의 응답을 잃고 GET은 되는 어느 경우에도 구역을 다시 받게 하지 않는다(SR-08 ⑥이 GET까지 실패시켜 덮지 못한 경우)', async () => {
+  const cases = [
+    ['더하기', await heldWith(['A1']), 'A2'],
+    ['빼기', await heldWith(['A1', 'A2']), 'A2'],
+    ['다른 탭이 바꿈', await heldWith(['A1'], { read: () => hold({ seatIds: ['A1', 'A4'] }) }), 'A2'],
+  ];
+  for (const [name, h, id] of cases) {
+    await press(h.b, id);
+    assert.deepEqual(sent(h), { updateHoldSeats: 2, getHold: 1 }, name);
+    assert.deepEqual(h.saved.refreshed, [], name);
+  }
+  const more = await pressDuring('GET', { more: ['A3'] });
+  assert.deepEqual(sent(more), { updateHoldSeats: 4, getHold: 2 });
+  assert.deepEqual(more.saved.refreshed, []);
+});
+
+test('SCR-010 AL-07 ⑤ 다시 읽기를 기다리는 사이 홀드가 만료되면, 늦은 답이 무엇이든 버려 끝난 홀드를 되살리지 않는다', async () => {
+  for (const [name, late] of [
+    ['앞 좌석 그대로', () => hold({ seatIds: ['A1'] })],
+    ['서버가 바꾼 좌석', () => hold({ seatIds: ['A1', 'A2'] })],
+    ['404', () => failWith(apiError(404, 'hold-not-found'))()],
+    ['세션 끝 401', () => failWith(apiError(401, 'purchase-session-ended'))()],
+  ]) {
+    const gate = pendingAnswer();
+    const h = await heldWith(['A1'], { read: () => gate.wait().then(late) });
+    const pressed = press(h.b, 'A2');
+    await settle();
+    assert.equal(gate.started, true, name);
+    h.b.expire();
+    assert.equal(h.b.held(), null, name);
+    assert.deepEqual(litSeats(h), [], name);
+    const expired = structuredClone({ saved: h.saved, calls: sent(h) });
+
+    gate.resolve();
+    await pressed;
+    assert.equal(h.b.actor.getSnapshot().value, 'selecting', name);
+    assert.deepEqual(h.b.actor.getSnapshot().context.notice, { kind: 'expired' }, name);
+    assert.deepEqual(idsOf(h.b.actor.getSnapshot().context.picks), [], name);
+    assert.equal(h.b.held(), null, name);
+    // 저장값·지도 표시·방금 놓은 좌석 표시와 요청 수가 만료된 때 그대로다
+    assert.deepEqual({ saved: h.saved, calls: sent(h) }, expired, name);
+  }
+});
+
+/** 잡아 둔 뒤 지도에 보낸 것: 뒤집은 지도 번호(차례대로)와 setMine으로 켠 좌석·끈 좌석 */
+function mapChanges(h) {
+  const mine = (on) => [...new Set(h.mapSent().flatMap((m) => (m.mine && m.on === on ? m.mine : [])))].sort();
+  return { toggled: h.mapSent().flatMap((m) => (m.toggle === undefined ? [] : [m.toggle])), on: mine(true), off: mine(false) };
+}
+const IN_PAYMENT = failWith(apiError(409, 'hold-in-payment'));
+const DOWN = failWith(apiError(503, 'seat-store-unavailable'));
+/** setMine으로 켠 좌석은 다시 켜야 할 좌석을 모두 담고, 되돌린 뒤의 좌석을 벗어나지 않는다. 이미 켜진 좌석을 다시 켜는 것은 지도에서 아무 일도 아니다(AL-08 ②-1·②-4) */
+function assertTurnedOn(h, must, after, name) {
+  const { on, off } = mapChanges(h);
+  assert.deepEqual(must.filter((id) => !on.includes(id)), [], `${name}: 켜지 않은 좌석`);
+  assert.deepEqual(on.filter((id) => !after.includes(id)), [], `${name}: 잡지 않았는데 켠 좌석`);
+  assert.deepEqual(off, [], `${name}: setMine으로 끈 좌석`);
+}
+/** 경우마다 [이름, 잡은 좌석, 가짜 API, 누르는 일, 뺄 때 뒤집은 번호, 다시 켜는 좌석, 되돌린 뒤 좌석, 안내] */
+async function checkRelit(cases) {
+  for (const [name, ids, api, act, toggled, on, after, notice] of cases) {
+    const h = await heldWith(ids, api);
+    await act(h.b);
+    assert.ok(h.log.length <= 3, `${name}: 요청 ${h.log.length}번`);
+    assert.deepEqual(mapChanges(h).toggled, toggled, name);
+    assertTurnedOn(h, on, after, name);
+    assertHeld(h, after, notice, name);
+  }
+}
+
+test('SCR-010 AL-08 ①-1 해제가 실패하거나 결제 중이라 되돌릴 때, 다시 켜는 좌석은 뒤집지 않고 setMine으로 켠다', async () => {
+  await checkRelit([
+    ['마지막 좌석 해제의 응답을 잃음', ['A1'], { release: lost }, (b) => press(b, 'A1'), [1], ['A1'], ['A1'], { kind: 'error' }],
+    ['마지막 좌석 해제가 503', ['A1'], { release: DOWN }, (b) => press(b, 'A1'), [1], ['A1'], ['A1'], { kind: 'error' }],
+    ['마지막 좌석 해제가 결제 중', ['A1'], { release: IN_PAYMENT }, (b) => press(b, 'A1'), [1], ['A1'], ['A1'], { kind: 'in-payment' }],
+    ['좌석 둘을 모두 놓는 해제가 503', ['A1', 'A2'], { release: DOWN }, (b) => b.release(), [1, 2], ['A1', 'A2'], ['A1', 'A2'], { kind: 'error' }],
+    ['좌석 하나를 빼는 바꾸기가 결제 중', ['A1', 'A2'], { patch: IN_PAYMENT }, (b) => press(b, 'A2'), [2], ['A2'], ['A1', 'A2'], { kind: 'in-payment' }],
+  ]);
+});
+
+test('SCR-010 AL-08 ①-2 빼기의 응답을 잃어 되돌릴 때도, 다시 켜는 좌석은 뒤집지 않고 setMine으로 켠다', async () => {
+  const otherTab = { read: () => hold({ seatIds: ['A1', 'A2', 'A4'] }) };
+  await checkRelit([
+    ['다시 읽지도 못함', ['A1', 'A2'], { read: DOWN }, (b) => press(b, 'A2'), [2], ['A2'], ['A1', 'A2'], { kind: 'error' }],
+    ['다시 읽은 홀드가 앞 좌석 그대로', ['A1', 'A2'], {}, (b) => press(b, 'A2'), [2], ['A2'], ['A1', 'A2'], { kind: 'error' }],
+    ['그사이 다른 탭이 A4를 더함', ['A1', 'A2'], otherTab, (b) => press(b, 'A2'), [2], ['A2', 'A4'], ['A1', 'A2', 'A4'], { kind: 'error' }],
+  ]);
+});
+
+test('SCR-010 AL-08 ①-3 되돌리며 끄는 좌석(더하려던 좌석)은 지금처럼 뒤집어 끈다. 켜고 끄는 좌석이 섞여도 같다', async () => {
+  const add = await heldWith(['A1']);
+  await press(add.b, 'A2');
+  assert.deepEqual(sent(add), { updateHoldSeats: 2, getHold: 1 });
+  assert.deepEqual(mapChanges(add).toggled, [2, 2]);
+  assertTurnedOn(add, [], ['A1'], '더하기');
+  assertHeld(add, ['A1'], { kind: 'error' });
+
+  // A2를 더하는 사이 A1을 빼고 A3을 골랐다. 이어 보낸 바꾸기가 결제 중이라 A1만 남은 확정 좌석으로 되돌린다
+  const mixed = await pressDuring('GET', { more: ['A1', 'A3'], later: IN_PAYMENT });
+  assert.deepEqual(patchBodies(mixed).at(-1), { add: ['A2', 'A3'], remove: ['A1'] });
+  const { toggled } = mapChanges(mixed);
+  assert.deepEqual(toggled.slice(0, 3), [2, 1, 3]);
+  assert.deepEqual(toggled.slice(3).sort(), [2, 3]);
+  assertTurnedOn(mixed, ['A1'], ['A1'], '섞임');
+  assertHeld(mixed, ['A1'], { kind: 'in-payment' });
+});
