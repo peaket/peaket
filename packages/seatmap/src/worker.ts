@@ -308,6 +308,17 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
     );
   }
 
+  /** 내 좌석 표시가 바뀐 좌석 가운데 열린 좌석 목록의 구역에 있는 것만 목록에 알린다 */
+  const postListChanges = (e: SeatMapEngine, seats: readonly number[]): void => {
+    const section = listed;
+    if (section === null) return;
+    const inList = seats.filter((k) => sectionOf(e.L, k).section === section);
+    if (inList.length === 0) return;
+    const offsets = Uint32Array.from(inList, (k) => sectionOf(e.L, k).offset);
+    const states = Uint8Array.from(inList, (k) => listStateOf(e, k));
+    host.post({ type: 'stateChanged', section, version: e.versions.version[section]!, offsets, states }, [offsets.buffer, states.buffer]);
+  };
+
   /** 5초 갱신을 멈춘다(숨긴 탭·연결 끝) */
   const stopRefresh = (): void => {
     if (refreshTimer !== undefined) clearTimer(refreshTimer);
@@ -751,10 +762,19 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
           if (next !== undefined) setTimeout(again, Math.max(50, next - Date.now()));
           break;
         }
-        case 'setMine':
-          for (const id of m.seatIds) engine.setMine(id, m.on);
+        case 'setMine': {
+          const changed: number[] = [];
+          for (const id of m.seatIds) {
+            const k = engine.seatIndexOf(id);
+            if (k < 0) continue;
+            const before = listStateOf(engine, k);
+            engine.setMine(id, m.on);
+            if (listStateOf(engine, k) !== before) changed.push(k);
+          }
           draw();
+          postListChanges(engine, changed);
           break;
+        }
         case 'resyncSeats': {
           // 좌석 경합 409: 화면이 옛 상태라는 신호다. 그 좌석들의 구역만 바로 다시 받는다(모르는 좌석은 무시, 스트림 전이면 sync가 없다)
           const e = engine;
@@ -770,14 +790,7 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
             const seats: number[] = [];
             for (let k = 0; k < engine.L.N; k++) if (engine.isMine(k)) seats.push(k);
             host.post({ type: 'selection', seatIndexes: seats });
-            if (listed !== null) {
-              const { section, offset } = sectionOf(engine.L, m.seatIndex);
-              if (section === listed) {
-                const offsets = Uint32Array.of(offset);
-                const states = Uint8Array.of(listStateOf(engine, m.seatIndex));
-                host.post({ type: 'stateChanged', section, version: engine.versions.version[section]!, offsets, states }, [offsets.buffer, states.buffer]);
-              }
-            }
+            postListChanges(engine, [m.seatIndex]);
           }
           break;
         case 'theme':

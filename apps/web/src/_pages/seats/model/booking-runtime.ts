@@ -171,13 +171,17 @@ export function createBooking(d: BookingDeps) {
     for (const seatId of [...new Set(actor.getSnapshot().context.picks.map((p) => p.seatId))]) mapOff(seatId);
   };
 
-  /** 확정 좌석과 화면 선택의 차이를 메워 지도를 서버 상태와 맞춘다 */
+  /**
+   * 확정 좌석과 화면 선택의 차이를 메워 지도를 서버 상태와 맞춘다. 다시 켜는 좌석은 뒤집지 않고 내 좌석으로 켠다:
+   * 내 홀드도 서버 변경분에는 '다른 분 선택'으로 와서, 지도가 그 좌석의 뒤집기를 무시한다
+   */
   const revertMap = (confirmedPicks: readonly SeatPick[]) => {
     const desired = actor.getSnapshot().context.picks;
     const desiredIds = new Set(desired.map((p) => p.seatId));
     const confirmedIds = new Set(confirmedPicks.map((p) => p.seatId));
     for (const p of desired) if (!confirmedIds.has(p.seatId)) mapOff(p.seatId);
-    for (const p of confirmedPicks) if (!desiredIds.has(p.seatId)) mapOn(p.seatId);
+    const relit = confirmedPicks.map((p) => p.seatId).filter((id) => !desiredIds.has(id));
+    if (relit.length > 0) d.setMineOnMap(relit, true);
   };
 
   const applyServerHold = (data: HoldResult, date: string | null) => {
@@ -507,8 +511,13 @@ export function createBooking(d: BookingDeps) {
           actor.send({ type: 'AMEND_OK', hold: again.data, picks: newPicks });
           return 'done';
         }
+        // 그사이 선택이 그대로면 같은 차이를 끝없이 다시 보내게 된다: 다시 읽은 홀드로 되돌린다. 바뀌었으면 새 선택으로 이어 보낸다
+        const unchanged = sameSeatIds(now.context.picks.map((p) => p.seatId), desiredIds);
+        if (unchanged) revertMap(newPicks);
         actor.send({ type: 'AMEND_MORE', hold: again.data, heldPicks: newPicks });
-        return 'again';
+        if (!unchanged) return 'again';
+        actor.send({ type: 'AMEND_FAILED', notice: { kind: 'error' } });
+        return 'done';
       }
       // 다시 읽지 못했다: 확정 상태로 롤백한다
       const confirmedPicks = actor.getSnapshot().context.heldPicks;
