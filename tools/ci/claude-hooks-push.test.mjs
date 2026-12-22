@@ -29,7 +29,7 @@ function withState(fn) {
 test('CH-15 ① 원격 develop으로 가는 푸시는 어느 꼴이든 올릴 커밋을 본다', () => {
   const { dir, at, on, remote, local } = pushRepo();
   const range = { dir, base: remote, head: local, where: PUSH };
-  for (const c of ['git push origin develop', 'git push -u origin HEAD:refs/heads/develop', 'git push', 'git push origin']) asksRange(c, dir, range);
+  for (const c of ['git push origin develop', 'git push -u origin HEAD:refs/heads/develop', 'git push', 'git push origin', 'git push origin HEAD', 'git push origin refs/heads/develop']) asksRange(c, dir, range);
   asksRange('git push', dir, range, 'PowerShell');
   asksRange('git push origin feature/x good:develop', dir, { ...range, head: at.good });
   asksRange(`cd ${slash(dir)} && git push origin develop`, tmpdir(), range);
@@ -119,6 +119,48 @@ test('CH-15 ⑨ 같은 명령줄에서 앞서 바꾼 가지로 인자 없는 푸
   untouched('git checkout feature/x && git push', dir);
 });
 
+test('CH-15 ⑩ 한 줄에서 커밋을 만들고 develop에 합치거나 올리면 막고 나눠 실행하라고 적는다', () => {
+  const { dir, on } = pushRepo();
+  const COMMIT = 'git commit -m "docs: 적는다 (A-1)"';
+  // 역할 확인이 통과를 주어도 막는다: 훅이 보는 때에는 그 커밋이 아직 없다
+  const denied = (c, tool) => {
+    const out = preIn(c, dir, { run: fakeRun(PASSES).run }, tool);
+    assert.equal(decision(out), 'deny', c);
+    assert.match(reasonOf(out), /나눠/, c);
+  };
+  for (const make of [COMMIT, 'git cherry-pick bad2', 'git revert --no-edit HEAD', 'git rebase origin/develop', 'git am a.patch', 'git pull', 'git pull origin develop']) denied(`${make} && git push origin develop`);
+  denied(`${COMMIT}; git push`, 'PowerShell');
+  denied('git cherry-pick bad2 && git merge --ff-only bad3');
+  on('work');
+  denied(`${COMMIT} && git checkout develop && git merge --ff-only work`);
+  denied(`${COMMIT} && git push . HEAD:develop`);
+  denied(`${COMMIT} && git push origin HEAD:develop`);
+});
+
+test('CH-15 ⑪ 커밋을 만들지 않거나 develop으로 가지 않는 한 줄은 막지 않고, 통과한 합치기 뒤의 올리기는 본다', () => {
+  const { dir, remote, local } = pushRepo();
+  const COMMIT = 'git commit -m "docs: 적는다 (A-1)"';
+  for (const c of [COMMIT, `${COMMIT} && git push origin feature/x`, `${COMMIT} && git push --dry-run origin develop`]) untouched(c, dir);
+  for (const c of ['git rebase --abort; git push origin develop', 'git cherry-pick --abort; git push origin develop', `git push origin develop && ${COMMIT}`]) asksRange(c, dir, { base: remote, head: local, where: PUSH });
+  const line = 'git merge --ff-only bad2 && git push origin develop';
+  assert.equal(decision(preIn(line, dir, { run: fakeRun(PASSES).run })), 'pass');
+  // 합치기 범위(바탕이 로컬 develop)는 통과, 올리기 범위(바탕이 원격 develop)는 실패
+  const out = preIn(line, dir, { run: (d, base) => (sha(d, base) === remote ? FAILS : PASSES) });
+  assert.equal(decision(out), 'ask');
+  assert.match(reasonOf(out), PUSH);
+});
+
+test('CH-15 ⑫ 원격 이름 대신 주소로 develop에 올리면 확인하지 못했다고 묻고, 등록되지 않은 이름은 통과한다', () => {
+  const { dir } = pushRepo();
+  for (const c of ['git push https://example.invalid/x.git develop', 'git push git@example.invalid:x/y.git HEAD:develop', 'git push ../other develop', 'git push D:/other/x.git HEAD:refs/heads/develop']) {
+    const out = preIn(c, dir, { run: fakeRun(PASSES).run });
+    assert.equal(decision(out), 'ask', c);
+    assert.match(reasonOf(out), PUSH, c);
+    assert.match(reasonOf(out), /확인하지 못했다/, c);
+  }
+  for (const c of ['git push https://example.invalid/x.git feature/x', 'git push upstream develop']) untouched(c, dir);
+});
+
 // 까닭 글이 늘 담는 것: 자리, 다시 돌릴 명령(같은 범위), 규칙 위치, 예외는 소유자
 function checkReason(reason, { dir, where, base, head }) {
   assert.equal(typeof reason, 'string');
@@ -184,6 +226,52 @@ test('CH-16 ③ -로 시작하는 가지 이름은 커밋 해시로 풀어 넘�
   assert.deepEqual(heads, [at.bad]);
 });
 
+test('CH-16 ④ 한 번 확인하지 못하면 같은 명령줄에서 더 돌리지 않되, 뒤의 막기는 계속 찾는다', () => {
+  const { dir } = pushRepo();
+  const line = 'git merge --ff-only bad2 bad3 && git push origin develop';
+  for (const answer of [{ status: null, stdout: '', timedOut: true }, { status: 2, stdout: '오류: 리비전을 읽지 못했다\n', timedOut: false }]) {
+    const { run, calls } = fakeRun(answer);
+    const out = preIn(line, dir, { run });
+    assert.equal(decision(out), 'ask');
+    assert.match(reasonOf(out), /확인하지 못했다/);
+    assert.equal(calls.length, 1, '확인하지 못한 뒤에 또 돌렸다');
+  }
+  const out = preIn(`${line} && git reset --hard`, dir, { run: fakeRun({ status: null, stdout: '', timedOut: true }).run });
+  assert.equal(decision(out), 'deny');
+  assert.match(reasonOf(out), /reset --hard/);
+});
+
+test('CH-16 ⑤ 45초는 명령줄 전체의 한도라, 다음 역할 확인은 앞에서 쓴 시간을 뺀 만큼만 받는다', () => {
+  const { dir } = pushRepo();
+  const SPENT = 1500;
+  const limits = [];
+  const run = (_dir, _base, _head, timeoutMs) => {
+    limits.push(timeoutMs);
+    // 앞의 역할 확인이 오래 걸린 것을 흉내 낸다. 훅이 어느 시계를 쓰는지 정하지 않으려고 실제로 멈춘다
+    if (limits.length === 1) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, SPENT);
+    return PASSES;
+  };
+  assert.equal(decision(preIn('git merge --ff-only bad2 && git push origin develop', dir, { run })), 'pass');
+  assert.equal(limits.length, 2);
+  const [first, second] = limits;
+  assert.ok(first > 0 && first <= 45_000, `첫 한도 ${first}`);
+  // 시계 눈금 차이로 50밀리초까지는 봐준다
+  assert.ok(second > 0 && second <= first - SPENT + 50, `첫 한도 ${first}, 다음 한도 ${second}`);
+});
+
+test('CH-16 ⑥ 한 명령을 읽다 예외가 나도 같은 줄의 다른 명령 판정은 그대로다', () => {
+  const { dir } = pushRepo();
+  const run = () => {
+    throw new Error('시험이 낸 예외');
+  };
+  for (const c of ['git merge --ff-only bad2 && git reset --hard', 'git push origin develop; git reset --hard', 'git merge && git reset --hard']) {
+    const out = preIn(c, dir, { run });
+    assert.equal(decision(out), 'deny', c);
+    assert.match(reasonOf(out), /reset --hard/, c);
+  }
+  assert.equal(decision(preIn('git stash && git merge --ff-only bad2', dir, { run })), 'ask');
+});
+
 test('CH-17 ① 무인 모드에서는 역할 확인의 묻기를 허용하지 않고 막는다', () =>
   withState((state) => {
     assert.equal(unattendedMain(['on', '1']).code, 0);
@@ -195,6 +283,7 @@ test('CH-17 ① 무인 모드에서는 역할 확인의 묻기를 허용하지 �
       ['git push origin develop', FAILS],
       ['git merge --squash bad2', PASSES],
       ['git merge --ff-only bad2', TIMEOUT],
+      ['git push https://example.invalid/x.git develop', PASSES],
       // 앞의 묻기가 허용으로 바뀌면서 뒤의 역할 확인까지 함께 허용되면 안 된다
       ['git stash && git merge --ff-only bad2', FAILS],
       ['git stash; git push origin develop', FAILS],

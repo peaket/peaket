@@ -9,7 +9,7 @@ import { decision, slash, runHook, gateRepo, fakeRun, asksRange, passesRange, un
 test('CH-14 ① develop에서 실패하는 가지를 합치면 옵션이 붙어도 묻는다', () => {
   const { dir, at } = gateRepo();
   const range = { base: at.develop, head: at.bad, where: MERGE };
-  for (const c of ['git merge bad', 'git merge bad --ff-only', 'git merge -m "docs: 합친다 (A-1)" bad', 'git merge -X theirs bad']) asksRange(c, dir, range);
+  for (const c of ['git merge bad', 'git merge bad --ff-only', 'git merge -m "docs: 합친다 (A-1)" bad', 'git merge -X theirs bad', `git merge ${at.bad}`]) asksRange(c, dir, range);
   asksRange('git merge --ff-only bad', dir, range, 'PowerShell');
   // --no-ff는 까닭이 달라도 되므로 묻는지만 본다
   assert.equal(decision(preIn('git merge --no-ff bad', dir, { run: fakeRun(FAILS).run })), 'ask');
@@ -25,7 +25,7 @@ test('CH-14 ③ 로컬 푸시와 fetch로 develop을 옮기는 것도 합치기�
   const { dir, at, on } = gateRepo();
   on('bad');
   const range = { base: at.develop, head: at.bad, where: MERGE };
-  for (const c of ['git push . bad:develop', 'git push . HEAD:refs/heads/develop', 'git fetch . bad:develop', 'git fetch . HEAD:refs/heads/develop']) asksRange(c, dir, range);
+  for (const c of ['git push . bad:develop', 'git push . HEAD:refs/heads/develop', 'git fetch . bad:develop', 'git fetch . HEAD:refs/heads/develop', 'git fetch . +bad:develop']) asksRange(c, dir, range);
   for (const c of ['git push . good:develop', 'git fetch . good:develop']) passesRange(c, dir, { base: at.develop, head: at.good });
 });
 
@@ -83,7 +83,7 @@ test('CH-14 ⑦ develop이 아닌 가지에서의 합치기는 보지 않는다'
 
 test('CH-14 ⑧ 멈춘 합치기 다루기·새 커밋 없음·원격 develop은 역할 확인 없이 통과한다', () => {
   const { dir, at, ref } = gateRepo();
-  for (const c of ['git merge --abort', 'git merge --continue', 'git merge --quit', 'git merge --ff-only same', 'git push . same:develop']) untouched(c, dir);
+  for (const c of ['git merge', 'git merge --abort', 'git merge --continue', 'git merge --quit', 'git merge --ff-only same', 'git push . same:develop']) untouched(c, dir);
   // 원격 develop이 앞서 있다
   ref(REMOTE, at.bad);
   untouched('git merge --ff-only origin/develop', dir);
@@ -132,4 +132,31 @@ test('CH-14 ⑫ 가지를 여럿 합치면 모두 보고, 뒤의 것만 실패�
 test('CH-14 ⑬ 풀 수 없는 가지 이름의 합치기는 통과한다', () => {
   const { dir } = gateRepo();
   for (const c of ['git merge "$BRANCH"', 'git merge --ff-only $BRANCH', 'git merge --no-ff no-such-branch']) untouched(c, dir);
+});
+
+test('CH-14 ⑭ 파일 되돌리기는 가지 바꾸기로 읽지 않고, 새 가지 만들기는 따라간다', () => {
+  const { dir, at, on } = gateRepo();
+  // develop에 그대로 있다. 되돌리기도 묻는 명령이라, 까닭에 합치기의 실패가 드는지까지 본다
+  asksRange('git checkout work -- docs/a.md && git merge bad', dir, { base: at.develop, head: at.bad, where: MERGE });
+  on('work');
+  const { run, calls } = fakeRun(FAILS);
+  preIn('git checkout develop -- docs/a.md && git merge bad', dir, { run });
+  assert.deepEqual(calls, [], '작업 가지에 그대로 있는데 역할 확인을 돌렸다');
+  // 링크된 작업 폴더에서는 가지 만들기 자체를 묻지 않는다(CH-12)
+  const wt = slash(join(tempDir('claude-hooks-gate-wt-'), 'w'));
+  git(dir, 'worktree', 'add', '-q', '--no-checkout', wt, 'develop');
+  for (const c of ['git checkout -b feature/y && git merge bad', 'git switch -c feature/y origin/develop && git merge bad']) untouched(c, wt);
+  asksRange('git merge bad', wt, { base: at.develop, head: at.bad, where: MERGE });
+});
+
+test('CH-14 ⑮ develop에서 git pull . <가지>는 합치기와 같게 본다', () => {
+  const { dir, at, on } = gateRepo();
+  for (const c of ['git pull . bad', 'git pull --ff-only . bad']) asksRange(c, dir, { base: at.develop, head: at.bad, where: MERGE });
+  passesRange('git pull --ff-only . good', dir, { base: at.develop, head: at.good });
+  const out = preIn('git pull --no-ff . good', dir, { run: fakeRun(PASSES).run });
+  assert.equal(decision(out), 'ask');
+  assert.match(reasonOf(out), /--ff-only/);
+  for (const c of ['git pull', 'git pull origin develop']) untouched(c, dir);
+  on('work');
+  untouched('git pull . bad', dir);
 });
