@@ -3,6 +3,7 @@
 // 지금 있는 것: 첫 그림·카메라([+]·[−]·[전체 보기]·구역으로 확대)·누르기·고르기·테마, 단계 알림(view, HOT-110·HOT-120),
 // 목록(listSections·listSection → sectionList·sectionState·stateChanged, HOT-354·ADR-0227), 실시간 구역 구독·연결(HOT-357·BAT-182).
 // 실시간은 첫 그림(ready) 뒤 stream{url, expiresAtMs}으로 열고, 탭이 보이는지는 visibility로 알린다. Worker는 connection·sections·metrics로 답한다.
+// 좌석 경합 409 뒤에는 resyncSeats로 그 좌석들의 구역 스냅샷을 다시 받게 한다(ADR-0514).
 import { z } from 'zod';
 
 const int = z.number().int();
@@ -63,6 +64,8 @@ export const ToWorker = z.discriminatedUnion('type', [
   z.object({ type: z.literal('released'), seats: z.array(z.object({ seatId: z.string().min(1), untilMs: z.number().nonnegative() })).max(64) }),
   /** 다시 읽은 홀드의 좌석을 내 좌석으로 표시하거나 푼다(새로고침, docs/frontend.md §4.2.2 7행) */
   z.object({ type: z.literal('setMine'), seatIds: z.array(z.string().min(1)).max(64), on: z.boolean() }),
+  /** 좌석 경합 409를 받은 좌석들: 그 좌석들이 든 구역의 스냅샷을 바로 다시 받는다(ADR-0514). stream을 열기 전이면 아무 일도 하지 않는다 */
+  z.object({ type: z.literal('resyncSeats'), seatIds: z.array(z.string().min(1).max(64)).min(1).max(64) }),
   z.object({ type: z.literal('theme'), theme: z.enum(['light', 'dark']) }),
   /** 접근성 목록을 열었다: 구역 목록을 한 번 답한다 */
   z.object({ type: z.literal('listSections') }),
@@ -70,7 +73,7 @@ export const ToWorker = z.discriminatedUnion('type', [
   z.object({ type: z.literal('listSection'), section: nonNeg.nullable() }),
   /** 첫 그림(ready) 뒤 한 번: 좌석 델타 WebSocket을 연다(§4.4.1). 두 번 보내도 연결은 하나다. 입장 토큰은 init의 admission을 쓴다 */
   z.object({ type: z.literal('stream'), url: z.string().min(1).max(2_048), expiresAtMs: expiry }),
-  /** 탭이 보이는가(§5.2 숨긴 탭 규칙). 숨긴 동안 5초 스냅샷 갱신을 멈추고 소켓은 그대로 둔다 */
+  /** 탭이 보이는가(§5.2 숨긴 탭 규칙). 숨긴 동안 주기 스냅샷 갱신(5초·30초)을 멈추고 소켓은 그대로 둔다 */
   z.object({ type: z.literal('visibility'), visible: z.boolean() }),
   z.object({ type: z.literal('dispose') }),
 ]);

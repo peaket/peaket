@@ -241,6 +241,10 @@ export function createDeltaSync(d: DeltaSyncDeps) {
       if (disposed) return;
       for (const s of new Set(sections)) schedule(s, 0, true);
     },
+    /** 구역 스냅샷을 더 청하지 않는다(전체 스냅샷이 401·403을 받았다: 같은 토큰이라 다시 물어도 같다) */
+    stop(): void {
+      stopped = true;
+    },
     pendingSections: (): number[] => [...pending.keys()],
     dispose(): void {
       disposed = true;

@@ -73,6 +73,8 @@ export interface BookingDeps {
   setMineOnMap(seatIds: readonly string[], on: boolean): void;
   /** 방금 놓은 좌석을 지도에 알린다 */
   markReleasedOnMap(seats: readonly { seatId: string; untilMs: number }[]): void;
+  /** 경합에서 진 좌석(409 seat-already-held)의 구역을 지도가 바로 다시 받게 한다. 지도가 옛 상태라는 신호다(ADR-0514) */
+  refreshSeatsOnMap(seatIds: readonly string[]): void;
 }
 
 /** 방금 놓은 좌석을 다시 고를 수 있을 때까지(서버와 같은 30초 [가정], docs/frontend.md §4.2.2 6행) */
@@ -109,7 +111,7 @@ export function createBooking(d: BookingDeps) {
   let firstBehavior: FirstHoldBehavior | null = null;
   let autoFailure: AutoFailure | null = null;
   /** 응답을 잃은 홀드 요청(서버에 닿았을 수 있다). 다른 좌석을 잡기 전에 같은 키로 먼저 확인한다 */
-  let unconfirmed: { key: string; seats: string; body: object } | null = null;
+  let unconfirmed: { key: string; seats: string; body: { seatIds: string[]; behavior?: object } } | null = null;
   let restoring = false;
   const listeners = new Set<() => void>();
   const notify = () => listeners.forEach((f) => f());
@@ -321,6 +323,7 @@ export function createBooking(d: BookingDeps) {
         if (out.type === 'HOLD_RECENT') remember(out.seats, (out.availableAt && Date.parse(out.availableAt)) || wall() + REHOLD_WAIT_MS);
         if (out.type !== 'REFRESH') {
           send(out);
+          if (out.type === 'HOLD_LOST') d.refreshSeatsOnMap(body.seatIds);
           return 'done';
         }
         if (refreshed) {
@@ -369,6 +372,7 @@ export function createBooking(d: BookingDeps) {
         }
         // 답이 왔다: 앞 요청은 잡지 못했다. 새 좌석으로 잇는다
         unconfirmed = null;
+        if (holdOutcome(problemOf(e)).type === 'HOLD_LOST') d.refreshSeatsOnMap(prior.body.seatIds);
       }
     }
     idem = holdIdempotencyKey(idem, seatIds, () => crypto.randomUUID());
@@ -531,8 +535,11 @@ export function createBooking(d: BookingDeps) {
       notice = { kind: 'in-payment' };
     } else {
       const out = holdOutcome(p);
-      if (out.type === 'HOLD_LOST') notice = { kind: 'lost', suggested: out.suggested };
-      else if (out.type === 'HOLD_RECENT') {
+      if (out.type === 'HOLD_LOST') {
+        notice = { kind: 'lost', suggested: out.suggested };
+        // 이미 잡은 좌석은 지지 않았다. 더하려던 좌석만 다시 받는다
+        d.refreshSeatsOnMap(add);
+      } else if (out.type === 'HOLD_RECENT') {
         const until = (out.availableAt && Date.parse(out.availableAt)) || wall() + REHOLD_WAIT_MS;
         remember(out.seats, until);
         notice = { kind: 'recent', seats: out.seats, ...(out.availableAt ? { availableAt: out.availableAt } : {}) };

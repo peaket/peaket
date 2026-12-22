@@ -169,16 +169,18 @@ export class SeatMapEngine {
   }
 
   /**
-   * 전체 스냅샷을 반영한다(전체 보기 5초 갱신, docs/frontend.md §5.2). 이미 아는 세대·구역 판보다 낡은 스냅샷이면 쓰지 않고 false를 돌려준다
-   * (델타가 먼저 온 경우 판을 되돌리면 다음 델타가 갭으로 보여 스냅샷을 또 부른다). 점유 표시는 구역 스냅샷과 같은 규칙으로 지킨다.
+   * 전체 스냅샷을 반영한다(5초·30초 갱신, docs/frontend.md §5.2). 구역마다 따로 견줘 이미 아는 판보다 낡은 구역은 그대로 둔다
+   * (델타가 먼저 온 경우 판을 되돌리면 다음 델타가 갭으로 보여 스냅샷을 또 부른다. 통째로 버리면 옆의 조용한 구역이 맞지 않는다, ADR-0514).
+   * 세대가 낮거나 모든 구역이 낡았으면 아무것도 바꾸지 않고 false를 돌려준다. 점유 표시는 구역 스냅샷과 같은 규칙으로 지킨다.
    */
   applyFullSnapshot(snap: Snapshot): boolean {
     if (snap.layoutVersion !== this.L.layoutVersion) throw new Error(`스냅샷 layoutVersion ${snap.layoutVersion} ≠ 좌석맵 ${this.L.layoutVersion}`);
     if ((snap.flags & 1) !== 0 || snap.sections.length !== this.L.S) throw new Error(`전체 스냅샷이 아니다(구역 ${snap.sections.length})`);
     if (snap.seatEpoch < this.versions.seatEpoch) return false;
-    if (snap.seatEpoch === this.versions.seatEpoch) {
-      for (const s of snap.sections) if (s.sectionVersion < this.versions.version[s.sectionIndex]!) return false;
-    }
+    // 세대가 높으면 판을 처음부터 다시 세므로 모두 새것이다
+    const sameEpoch = snap.seatEpoch === this.versions.seatEpoch;
+    const stale = snap.sections.filter((s) => sameEpoch && s.sectionVersion < this.versions.version[s.sectionIndex]!);
+    if (stale.length === snap.sections.length) return false;
     const before = this.state.slice();
     applySnapshot(this.state, snap, (s) => (s < this.L.S ? [this.L.sectionStart[s]!, this.L.sectionEnd[s]!] : undefined));
     for (let k = 0; k < this.L.N; k++) {
@@ -187,8 +189,13 @@ export class SeatMapEngine {
       if (was === STATE.HELD || was === STATE.SOLD) this.state[k] = was;
       else if (this.isMine(k)) this.state[k] = STATE.HELD;
     }
+    // 낡은 구역은 앞 상태로 되돌리고 판도 올리지 않는다
+    for (const s of stale) {
+      const from = this.L.sectionStart[s.sectionIndex]!;
+      this.state.set(before.subarray(from, this.L.sectionEnd[s.sectionIndex]! + 1), from);
+    }
     this.versions.seatEpoch = snap.seatEpoch;
-    for (const s of snap.sections) this.versions.version[s.sectionIndex] = s.sectionVersion;
+    for (const s of snap.sections) if (!stale.includes(s)) this.versions.version[s.sectionIndex] = s.sectionVersion;
     this.cache.clear();
     return true;
   }
