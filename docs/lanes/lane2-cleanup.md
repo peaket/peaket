@@ -398,3 +398,12 @@
 
 낮음: 멈춘 결제가 많고 결제사가 단건 조회에만 답하지 않으면 대사가 한 건에 40초 남짓씩 기다린다(구현 재검토의 참고).
 - 낮음(전부터, CI 실행 50024809101에서 한 번): `services/queue-svc/test-int/valkey.ts`의 `startValkey`(클러스터 모드)는 첫 `PING`이 거절되면 다시 묻지 않고 던진다(`execFileSync`가 던져 기다리는 반복이 돌지 않음). 거절을 '아직 안 켜짐'으로 보고 다시 묻게 한다.
+
+## FEAT-partner-shell-account-2026-12-22 뒤에 남은 일(2026-12-22, R-1134)
+
+- 파트너 알림함: 저장소·API·화면이 없어 실제 화면에서 알림 버튼을 뺐다(ADR-0508 결정 5). 다음 묶음에서 만든다.
+- 출시 전 필수: payment-svc 배포 값이 모자라 이대로면 운영에서 시작을 거부한다. `PEAKET_IDENTITY_GRPC_URL`·`PEAKET_PROMETHEUS_URL`·`PEAKET_WEB_ORIGIN`·`PEAKET_PAYMENT_POD_COUNT`가 `deploy/workloads/payment-svc/values.yaml`에 없고, `deploy/envs/{prod,staging,demo}/payment-svc.yaml`도 아직 없다. local·ci 밖에서 넷이 없으면 오류를 던지는 자리는 `services/payment-svc/src/start.ts`와 `config.ts`다.
+- 출시 전 필수(기록하며 찾음): core-svc도 `PEAKET_IDENTITY_FAN_JWKS_URL`이 없으면 local·ci 밖에서 시작을 거부하는데(`services/core-svc/src/modules/shop/adapters/grpc-fan-reauth.ts`) `deploy/`의 배포 값 어디에도 없다. payment-svc의 `PEAKET_IDENTITY_JWKS_URL`도 배포 값에 없다. 이것은 시작은 되지만 정산 계좌 변경의 재인증이 '쓸 수 없음'으로 닫힌다.
+- 로컬 결제 서버(`tools/local/dev-stack.mjs`의 `payment`)에 `PEAKET_OPS_HTTP_URL`·`PEAKET_CORE_HTTP_URL`이 없다. 운영 서버·공연 서버에 묻는 정산 기능이 로컬에서는 '쓸 수 없음'으로 닫힌다.
+- 로컬 공연 서버(같은 파일의 `core`)에 `PEAKET_IDENTITY_FAN_JWKS_URL`이 없다. 굿즈 계좌 취소의 재인증을 확인하지 못해 늘 403 `reauth-required`다.
+- 확인하지 않은 것: 실무자가 관리자 전용 쓰기를 실제로 보냈을 때의 403, 첫 화면 자바스크립트 크기의 공식 예산 검사(`tools/web-checks`), 휴대폰·태블릿 폭.
