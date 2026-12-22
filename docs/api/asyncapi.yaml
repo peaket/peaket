@@ -206,7 +206,7 @@ operations:
   publishTicketEvent: { action: send, channel: { $ref: '#/channels/trade.tickets' }, summary: "ticket-svc Outbox" }
   consumeTicketEvent: { action: receive, channel: { $ref: '#/channels/trade.tickets' }, summary: "core-svc notify(양도 요청·수락·거절·철회·만료·돌려주기·회수 알림, docs/design/d5 §9.1, 추천 적용 2026-10-30), ops-rt(발권 수)·analytics-ingest" }
   publishSettlementEvent: { action: send, channel: { $ref: '#/channels/trade.settlements' }, summary: "payment-svc Outbox(정산서·지급·미수금, ADR-0047)" }
-  consumeSettlementEvent: { action: receive, channel: { $ref: '#/channels/trade.settlements' }, summary: "core-svc notify(파트너 웹훅 statement.notified·payout.completed·payout.failed, openapi webhooks partnerEvent), analytics-ingest(정산서 대조·수수료, analytics §3.1)" }
+  consumeSettlementEvent: { action: receive, channel: { $ref: '#/channels/trade.settlements' }, summary: "core-svc notify(파트너 콘솔 알림함: STATEMENT_NOTIFIED·PAYOUT_COMPLETED만 쓰고 나머지는 지나간다, ADR-0517. 파트너 웹훅 statement.notified·payout.completed·payout.failed, openapi webhooks partnerEvent에는 아직 잇지 않았다), analytics-ingest(정산서 대조·수수료, analytics §3.1)" }
   publishSettingChanged: { action: send, channel: { $ref: '#/channels/control.settings' }, summary: "ops-svc Outbox → Outbox 릴레이(ops-outbox-relay, 폴링, ADR-0116·0143). 운영 명령의 설정 이벤트(POL-021)" }
   consumeSettingChanged: { action: receive, channel: { $ref: '#/channels/control.settings' }, summary: "모든 서비스의 모든 파드(파드마다 따로 읽는 방송형, 시작 때 처음부터 읽기, ADR-0103), analytics-ingest(actor는 싣지 않음, analytics §3.1)" }
   publishPurchaseSession: { action: send, channel: { $ref: '#/channels/trade.purchase-sessions' }, summary: purchase-svc Redis Stream 릴레이 }

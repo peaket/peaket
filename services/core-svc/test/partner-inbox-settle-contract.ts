@@ -153,17 +153,24 @@ export const settleCases: readonly SettleCase[] = [
     },
   },
   {
-    name: 'PS-05 ② 없는 회차와 남의 회차를 가리키는 사건은 누구에게도 알리지 않고 보류하며, 뒤의 바른 사건은 생긴다 [ASVS v5.0.0-8.2.2]',
+    name: 'PS-05 ② 없는 회차와 남의 회차를 가리키는 사건은 누구에게도 알리지 않고 보류하며, 같은 판매자·정산서와 그 회차 주인의 바른 사건은 생긴다 [ASVS v5.0.0-8.2.2]',
     async run(d) {
       const [mine, theirs] = [await d.round(), await d.round('남의 공연')];
-      await d.lane().take(settlementEvent(mine, d.now(), { eventId: randomUUID() }));
-      await d.lane().take(settlementEvent(mine, d.now(), { eventId: theirs.eventId }));
+      const missing = settlementEvent(mine, d.now(), { eventId: randomUUID() });
+      const foreign = settlementEvent(mine, d.now(), { eventId: theirs.eventId });
+      await d.lane().take(missing);
+      await d.lane().take(foreign);
       await d.lane().take(payoutCompleted(mine, d.now(), { eventId: theirs.eventId }));
       expect(d.lane().held).toHaveLength(3);
       expect(await d.inbox(mine.sellerId)).toEqual([]);
       expect(await d.inbox(theirs.sellerId)).toEqual([]);
-      await d.lane().take(settlementEvent(mine, d.now()));
-      expect(await d.kinds(mine.sellerId)).toEqual([NOTIFIED]);
+      // 보류는 업무 키 단위다. 틀린 사건과 정산서·회차·판매자가 같아도 바른 사건은 지나간다
+      for (const bad of [missing, foreign]) await d.lane().take({ ...bad, eventId: mine.eventId, eventKey: randomUUID() });
+      expect(await d.kinds(mine.sellerId)).toEqual([NOTIFIED, NOTIFIED]);
+      await d.lane().take(settlementEvent(theirs, d.now()));
+      await d.lane().take(payoutCompleted(theirs, d.now()));
+      expect((await d.kinds(theirs.sellerId)).sort()).toEqual([PAID, NOTIFIED]);
+      expect(d.lane().held).toHaveLength(3);
     },
   },
   {
@@ -190,6 +197,19 @@ export const settleCases: readonly SettleCase[] = [
       await d.lane().take(settlementEvent(r, edge));
       expect((await d.inbox(r.sellerId)).map((i) => i.createdAt)).toEqual([edge.toISOString()]);
       expect(d.lane().held).toEqual([]);
+    },
+  },
+
+  {
+    name: 'PS-06 ② 90일보다 오래된 사건은 회차가 없거나 남의 회차여도 보류하지 않고 지나간다(나이를 먼저 본다)',
+    async run(d) {
+      const [mine, theirs] = [await d.round(), await d.round()];
+      const old = ago(d, 91 * DAY);
+      await d.lane().take(settlementEvent(mine, old, { eventId: randomUUID() }));
+      await d.lane().take(payoutCompleted(mine, old, { eventId: theirs.eventId }));
+      await d.lane().take(settlementEvent({ ...mine, sellerId: randomUUID() }, old, PRODUCT));
+      expect(d.lane().held).toEqual([]);
+      expect([await d.inbox(mine.sellerId), await d.inbox(theirs.sellerId)]).toEqual([[], []]);
     },
   },
 

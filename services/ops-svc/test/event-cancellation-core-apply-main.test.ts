@@ -15,6 +15,8 @@ const seen = vi.hoisted(() => ({
   warns: [] as string[],
   /** 1분 타이머가 부른 회차 취소의 고리(ADR-0517) */
   loops: [] as string[],
+  /** core 반영 고리의 끝(PS-09 ⑰) */
+  coreEnds: (async () => undefined) as () => Promise<void>,
   /** main.ts가 건 60,000ms 타이머의 할 일 */
   minutely: [] as (() => void)[],
 }));
@@ -35,7 +37,7 @@ vi.mock('@peaket/platform', async (importOriginal) => {
         metrics: { registry: { registerMetric: () => undefined } },
         // main.ts가 시작 조립 뒤 ApprovalLifecycle을 configure하므로 가짜 앱에도 get을 둔다
         // 회차 취소의 두 고리는 부름만 적는다(PS-09 ⑰)
-        app: { get: () => ({ configure: () => undefined, retryCoreApply: async () => void seen.loops.push('core'), retryDecisionNotices: async () => void seen.loops.push('notices') }) },
+        app: { get: () => ({ configure: () => undefined, retryCoreApply: (): Promise<void> => (seen.loops.push('core'), seen.coreEnds()), retryDecisionNotices: async () => void seen.loops.push('notices') }) },
         logger: { warn: (_o: unknown, msg: string) => void seen.warns.push(msg), error: () => undefined, info: () => undefined },
         listen: async () => {
           seen.order.push('listen');
@@ -125,7 +127,12 @@ describe('R-T41 ③ ops main.ts의 core 회차 상태 반영 조립', () => {
     expect(intervals.filter((ms) => ms === 60_000).length).toBeGreaterThanOrEqual(base + 1);
   });
 
-  test('PS-09 ⑰ 주소가 있으면 1분 타이머가 core 반영과 판정 알림의 고리를 모두 한 번씩 돌리고, 주소가 없으면 어느 것도 돌리지 않는다(ADR-0517 결정 3)', { timeout: 120_000 }, async () => {
+  test.each([
+    ['끝날 때', async (): Promise<void> => undefined],
+    ['거절할 때', (): Promise<void> => Promise.reject(new Error('core 반영 고리 실패'))],
+    ['끝나지 않을 때', (): Promise<void> => new Promise<void>(() => undefined)],
+  ] as const)('PS-09 ⑰ core 반영 고리가 %s에도, 주소가 있으면 1분 타이머가 core 반영과 판정 알림의 고리를 모두 한 번씩 돌리고, 주소가 없으면 어느 것도 돌리지 않는다(ADR-0517 결정 3)', { timeout: 120_000 }, async (_what, coreEnds) => {
+    seen.coreEnds = coreEnds;
     const fire = async (): Promise<string[]> => {
       // 다른 1분 작업은 가짜 앱에서 할 일이 없어 던질 수 있다. 여기서는 회차 취소의 두 고리만 본다
       for (const work of seen.minutely) {

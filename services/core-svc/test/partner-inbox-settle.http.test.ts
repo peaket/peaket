@@ -13,7 +13,7 @@ afterEach(async () => {
 
 describe('정산·회차 취소 판정 알림(메모리)', () => {
   test('PS-01~PS-12 공용 계약 사례가 비어 있지 않다', () => {
-    expect(settleCases).toHaveLength(18);
+    expect(settleCases).toHaveLength(19);
   });
 
   test.each(settleCases)('$name', async ({ run }) => {

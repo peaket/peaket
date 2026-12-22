@@ -27,7 +27,8 @@ export interface Sent {
   readonly body: Record<string, unknown>;
   readonly token: string | null;
   readonly atMs: number;
-  readonly ok: boolean;
+  /** core가 받아 적었다(답하기 직전에 정한다) */
+  ok: boolean;
 }
 
 /** core-svc 자리의 HTTP 대역. 오류 답은 core의 실제 처리기 꼴(application/problem+json)이다 */
@@ -38,6 +39,14 @@ export class FakeCore {
   modeOf: (body: Record<string, unknown>) => CoreMode = () => 'ok';
   /** 답하기 전에 기다릴 일(겹친 두 파드를 만든다) */
   gate: () => Promise<void> = async () => undefined;
+  /** 붙든 답을 푼다. 붙들지 않았으면 아무 일도 없다 */
+  release: () => void = () => undefined;
+
+  /** 판정 알림의 답을 release()까지 붙든다 */
+  hold(): void {
+    const held = new Promise<void>((resolve) => (this.release = resolve));
+    this.gate = () => held;
+  }
 
   constructor(private readonly now: () => number) {}
 
@@ -54,8 +63,10 @@ export class FakeCore {
     if (url.pathname !== DECISIONS_PATH || req.method !== 'POST') return this.#problem(404, 'not-found');
     const body = (await req.json()) as Record<string, unknown>;
     const mode = this.modeOf(body);
-    this.sent.push({ body, token: req.headers.get('x-peaket-internal-token'), atMs: this.now(), ok: mode === 'ok' || mode === 'lost' });
+    const entry: Sent = { body, token: req.headers.get('x-peaket-internal-token'), atMs: this.now(), ok: false };
+    this.sent.push(entry);
     await this.gate();
+    entry.ok = mode === 'ok' || mode === 'lost';
     if (mode === 'offline' || mode === 'lost') throw new TypeError('fetch failed');
     if (mode === 'hang') return new Promise((_resolve, reject) => init!.signal!.addEventListener('abort', () => reject(init!.signal!.reason as Error)));
     if (mode === 'ok') return this.#json(202, { created: 1, duplicate: 0 });
@@ -71,6 +82,22 @@ export class FakeCore {
   }
   readonly #json = (status: number, body: unknown) => new Response(JSON.stringify(body), { status, headers: { 'content-type': 'application/json' } });
   readonly #problem = (status: number, type: string) => new Response(JSON.stringify({ type: `https://peaket.example/problems/${type}`, title: '처리하지 못했습니다', status }), { status, headers: { 'content-type': 'application/problem+json' } });
+}
+
+/** fetch를 감싸 답을 다 받지 못한 요청을 센다. 본문까지 받은 뒤에 넘긴다 */
+function countingFetch(inner: typeof fetch) {
+  const flying = { n: 0 };
+  const counted: typeof fetch = async (input, init) => {
+    flying.n += 1;
+    try {
+      const res = await inner(input, init);
+      const body = await res.arrayBuffer();
+      return new Response(body.byteLength === 0 ? null : body, { status: res.status, headers: res.headers });
+    } finally {
+      flying.n -= 1;
+    }
+  };
+  return { flying, counted };
 }
 
 /**
@@ -94,7 +121,12 @@ export async function opsStage(o: { database?: Database; core?: FakeCore; clock?
     resume: async (i) => ({ jobId: i.requestId, state: 'RUNNING' }),
   };
   const signals = new PromEventCancellationSignals();
+  // 클라이언트는 만들 때의 fetch를 쓴다. 만드는 동안만 세는 것으로 바꾼다
+  const { flying, counted } = countingFetch(globalThis.fetch);
+  const before = globalThis.fetch;
+  globalThis.fetch = counted;
   const deps = eventCancellationDepsFromEnv({ env: { PEAKET_CORE_HTTP_URL: o.realCoreUrl ?? CORE_URL }, internalToken: TOKEN, executor: { execute: async () => ({ status: 'SUCCEEDED' }) } });
+  globalThis.fetch = before;
   const logs: Record<string, unknown>[] = [];
   const reauth = fakeReauth();
   const eventCancellations = {
@@ -146,6 +178,18 @@ export async function opsStage(o: { database?: Database; core?: FakeCore; clock?
     return r.body;
   };
   const base = '/v1/ops/event-cancellations';
+  /**
+   * 판정의 답 뒤에 바탕에서 보내던 알림이 끝나기를 기다린다. 보내는 중인 HTTP도 도는 DB 문장도 없는 때가 여덟 번 이어지면 끝난 것이다.
+   * 바탕에서 보내지 않고 고리만 보내는 구현이면 바로 끝난다
+   */
+  const idle = async (): Promise<void> => {
+    const pool = o.database?.pool;
+    for (let quiet = 0; quiet < 8; ) {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+      const busy = flying.n > 0 || (pool !== undefined && (pool.waitingCount > 0 || pool.totalCount > pool.idleCount));
+      quiet = busy ? 0 : quiet + 1;
+    }
+  };
 
   /** core가 아는 회차 하나 */
   const round = (promoterId: string = randomUUID(), eventId: string = randomUUID()): { eventId: string; promoterId: string } => {
@@ -171,9 +215,23 @@ export async function opsStage(o: { database?: Database; core?: FakeCore; clock?
       return String((await ok(post(base, signed(commander), { eventId, reason: '내부메모-요청' }), 201, 'REQUESTED'))['requestId']);
     },
     judge: (id: string) => ok(post(`${base}/${id}/judgement`, commander, { fault: 'ORGANIZER', reason: '내부메모-판정', fanNoticeReason: '공연이 취소되었습니다' }), 200, 'PENDING_APPROVAL'),
-    approve: (id: string) => post(`${base}/${id}/approvals`, signed(operator), {}),
+    idle,
+    /** 확정하고 바탕의 알림이 끝나기까지 기다린다 */
+    async approve(id: string) {
+      const r = await s.approveOnly(id);
+      await idle();
+      return r;
+    },
+    /** 확정의 답만 기다린다 */
+    approveOnly: (id: string) => post(`${base}/${id}/approvals`, signed(operator), {}),
     /** 판정 전 반려는 commander, 판정 뒤 반려는 판정자가 아닌 사람이 한다 */
-    reject: (id: string, reason: string, who: 'commander' | 'operator' = 'commander') => post(`${base}/${id}/rejections`, who === 'commander' ? commander : operator, { reason }),
+    async reject(id: string, reason: string, who: 'commander' | 'operator' = 'commander') {
+      const r = await s.rejectOnly(id, reason, who);
+      await idle();
+      return r;
+    },
+    /** 반려의 답만 기다린다 */
+    rejectOnly: (id: string, reason: string, who: 'commander' | 'operator' = 'commander') => post(`${base}/${id}/rejections`, who === 'commander' ? commander : operator, { reason }),
     pause: (id: string) => ok(post(`${base}/${id}/pauses`, commander, { reason: '결제사 점검' }), 200, 'PAUSED'),
     /** 요청 → 판정 → 확정 */
     async confirmed(r: Round = round(), over: Record<string, unknown> = {}): Promise<string> {
@@ -192,6 +250,7 @@ export async function opsStage(o: { database?: Database; core?: FakeCore; clock?
       const retry: unknown = Reflect.get(app, 'retryDecisionNotices');
       if (typeof retry !== 'function') throw new Error('EventCancellations.retryDecisionNotices가 없다(판정 알림을 다시 보내는 고리가 아직 없다)');
       await Reflect.apply(retry, app, []);
+      await idle();
     },
     /** 1분씩 n바퀴 */
     async ticks(n: number): Promise<void> {

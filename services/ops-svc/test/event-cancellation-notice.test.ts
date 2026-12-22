@@ -15,6 +15,9 @@ beforeEach(async () => {
   s = await opsStage({ core, clock });
 });
 afterEach(async () => {
+  // PS-09 ⑲가 시간 한도로 실패해도 다음 시험이 멈춘 시계와 붙든 답을 물려받지 않게 한다
+  vi.useRealTimers();
+  s.core.release();
   await s.close();
   vi.unstubAllGlobals();
 });
@@ -126,6 +129,26 @@ describe('PS-09 core-svc가 받지 못할 때', () => {
     await s.ticks(5);
     expect(s.core.accepted.map((b) => [b['requestId'], b['result']]).sort()).toEqual([[confirmed, 'CONFIRMED'], [rejected, 'REJECTED']].sort());
   }, 60_000);
+
+  // 시계를 멈춰 두어 '몇 초만 기다린다'는 구현도 끝나지 않게 한다. 기다리는 구현은 시험의 시간 한도로 실패한다
+  test('PS-09 ⑲ core가 판정 알림의 답을 붙들고 있어도 확정과 반려의 답이 먼저 오고, 답이 풀리면 저마다 한 번 받아들여진다', { timeout: 15_000 }, async () => {
+    const [toConfirm, toReject] = [await s.request(s.round()), await s.request(s.round())];
+    await s.judge(toConfirm);
+    s.core.hold();
+    vi.useFakeTimers({ toFake: ['setTimeout'] });
+    try {
+      expect((await s.approveOnly(toConfirm)).body['status']).toBe('RUNNING');
+      expect((await s.rejectOnly(toReject, '사유')).body['status']).toBe('REJECTED');
+      // core는 아직 아무것도 받아 적지 않았다
+      expect(s.core.accepted).toEqual([]);
+    } finally {
+      vi.useRealTimers();
+      s.core.release();
+    }
+    await s.idle();
+    await s.ticks(3);
+    expect(s.core.accepted.map((b) => [b['requestId'], b['result']]).sort()).toEqual([[toConfirm, 'CONFIRMED'], [toReject, 'REJECTED']].sort());
+  });
 
   test('PS-09 ⑦ 5xx면 1분마다 다시 보내고, 같은 순간에 고리가 두 번 돌아도 한 번만 보낸다', async () => {
     s.core.modeOf = () => 503;
@@ -248,14 +271,15 @@ describe('PS-15 운영 신호', () => {
     expect(await s.failures()).toBe(s.core.of(id).length - 1);
   });
 
-  test('PS-15 ⑤ 10분이 넘도록 보내지 못한 판정은 요청 ID가 든 오류 로그를 남기고, 그 전이나 보낸 판정에는 남기지 않는다', async () => {
+  // 4xx는 10분마다 다시 보내므로 늦어도 그다음 번에는 로그가 있어야 한다
+  test.each([[503, 3], [422, 13]] as const)('PS-15 ⑤ 10분이 넘도록 보내지 못한 판정(%i)은 요청 ID가 든 오류 로그를 남기고, 그 전이나 보낸 판정에는 남기지 않는다', async (mode, more) => {
     const sent = await s.rejected();
     await s.ticks(1);
-    s.core.modeOf = () => 503;
+    s.core.modeOf = () => mode;
     const stuck = await s.confirmed();
     await s.ticks(9);
     expect(s.overdue(stuck)).toEqual([]);
-    await s.ticks(3);
+    await s.ticks(more);
     expect(s.overdue(stuck).length).toBeGreaterThanOrEqual(1);
     expect(new Set(s.overdue(stuck).map((l) => l['level']))).toEqual(new Set(['error']));
     expect(s.overdue(sent)).toEqual([]);

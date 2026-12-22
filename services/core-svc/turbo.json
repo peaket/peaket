@@ -1,0 +1,20 @@
+{
+  "$schema": "https://turborepo.com/schema.json",
+  "extends": ["//"],
+  "tasks": {
+    "test": {
+      "inputs": [
+        "$TURBO_EXTENDS$",
+        "$TURBO_ROOT$/services/payment-svc/src/**",
+        "$TURBO_ROOT$/services/payment-svc/test/**"
+      ]
+    },
+    "typecheck": {
+      "inputs": [
+        "$TURBO_DEFAULT$",
+        "$TURBO_ROOT$/services/payment-svc/src/**",
+        "$TURBO_ROOT$/services/payment-svc/test/**"
+      ]
+    }
+  }
+}

@@ -105,19 +105,19 @@
 
 | 시험(그 작업 공간 폴더에서) | 개수 | 구현 전 | 실패한 까닭 | 참고 구현 |
 | --- | --- | --- | --- | --- |
-| core-svc `test/partner-inbox-settle.http.test.ts`(메모리) | 19(공용 사례 18 + 개수 확인 1) | 18 실패, 1 통과 | 정산 사건 처리기가 없고 내부 입구가 404다 | 19 통과 |
+| core-svc `test/partner-inbox-settle.http.test.ts`(메모리) | 20(공용 사례 19 + 개수 확인 1) | 19 실패, 1 통과 | 정산 사건 처리기가 없고 내부 입구가 404다 | 20 통과 |
 | core-svc `test/partner-inbox-settle-source.test.ts`(payment-svc가 만든 사건을 그대로 넣음) | 8 | 8 실패 | 처리기가 없고, 사건에 `noticeReason`이 없다 | 8 통과 |
 | core-svc `test/core-consumers.test.ts`·`test/notify-kafka-wiring.test.ts` | 16 | 4 실패, 12 통과 | 소비자가 `trade.settlements`를 읽지 않는다 | 모두 통과 |
-| core-svc `test-int/partner-inbox-settle.int.test.ts`(PostgreSQL·Kafka) | 28(공용 사례 18 + DB 8 + 시작 파일 2) | 28 실패 | 위와 같고, 종류 검사가 새 종류를 거절한다(23514) | 28 통과 |
+| core-svc `test-int/partner-inbox-settle.int.test.ts`(PostgreSQL·Kafka) | 29(공용 사례 19 + DB 8 + 시작 파일 2) | 29 실패 | 위와 같고, 종류 검사가 새 종류를 거절한다(23514) | 29 통과 |
 | payment-svc `test/settlement-notice-reason.test.ts` | 8 | 7 실패, 1 통과 | `noticeReason`이 없다 | 8 통과 |
 | payment-svc `test/settlement-notify-dispute.test.ts`(고친 시험) | 26 | 1 실패(J-T35 ①), 25 통과 | 위와 같다 | 26 통과 |
 | payment-svc `test-int/settlement-flow.int.test.ts`(고친 시험) | 15 | 2 실패(J-T35 ①, J-T36 ⑤), 13 통과 | 위와 같다 | 15 통과 |
-| ops-svc `test/event-cancellation-notice.test.ts` | 23 | 23 실패 | 다시 보내는 고리와 지표가 없다 | 23 통과 |
-| ops-svc `test/event-cancellation-core-apply-main.test.ts` | 3 | 1 실패(PS-09 ⑰), 2 통과 | 1분 타이머가 새 고리를 부르지 않는다 | 3 통과 |
-| ops-svc `test-int/event-cancellation-notice.int.test.ts` | 5 | 5 실패 | 다시 보내는 고리가 없다 | 5 통과 |
+| ops-svc `test/event-cancellation-notice.test.ts` | 25 | 25 실패 | 다시 보내는 고리와 지표가 없다 | 25 통과 |
+| ops-svc `test/event-cancellation-core-apply-main.test.ts` | 5 | 3 실패(PS-09 ⑰ 셋), 2 통과 | 1분 타이머가 새 고리를 부르지 않는다 | 5 통과 |
+| ops-svc `test-int/event-cancellation-notice.int.test.ts` | 7 | 7 실패 | 다시 보내는 고리가 없다 | 7 통과 |
 | ops-svc `test-int/event-cancellation-notice-flow.int.test.ts`(진짜 core-svc까지) | 4 | 4 실패 | 위와 같다 | 4 통과 |
 | apps/partner `src/widgets/partner-shell/inbox.test.mjs` | 51 | 16 실패, 35 통과 | 새 종류가 "새 알림이 있습니다"로 보이고 안내가 옛 글이다 | 51 통과 |
-| apps/partner `src/_pages/cancellation-request/ui/round-param.test.mjs` | 9 | 4 실패(PS-17 ①⑦⑧⑨), 5 통과 | 화면이 `?round=`를 읽지 않는다 | 9 통과 |
+| apps/partner `src/_pages/cancellation-request/ui/round-param.test.mjs` | 10 | 5 실패(PS-17 ①⑦⑧⑨, PS-18 ①), 5 통과 | 화면이 `?round=`를 읽지 않고 취소된 회차를 `CANCELED`와 견준다 | 10 통과 |
 | `deploy/workloads/test/inf020-kafka.test.mjs` | 4 | 1 실패(PS-01 ⑦), 3 통과 | 읽기 권한에 토픽이 없다 | 돌리지 않음 |
 
 - PS-17 ②~⑥은 지금도 통과한다. `?round=`가 없거나 틀릴 때의 지금 동작을 붙드는 시험이다.
@@ -148,6 +148,21 @@
 | 알림함: 연기 확정에 옛 시각을 함께 보임 / 취소 알림에 `?round=` 없음 | PS-13 ⑫⑬ / ⑦~⑩ |
 | 회차 취소 화면: 틀린 `?round=`를 그대로 고름 / 열린 채 주소만 바뀌면 옛 회차에 머묾 | PS-17 ③④ / ⑨ |
 
+시험 리뷰의 지적을 고친 뒤 넣은 구현이다. RV 번호의 구현은 고치기 전에 통과하던 것이고, 끝의 두 줄은 새로 넣어 본 것이다.
+
+| 지적 | 넣은 구현 | 실패한 시험 |
+| --- | --- | --- |
+| RV-01 | 취소된 회차를 `CANCELED`와 견줌(지금 코드) | PS-18 ① |
+| RV-02 | 업무 키가 `eventId`(없으면 판매자) | PS-05 ② |
+| RV-02 | 업무 키가 `statementId` | PS-05 ② |
+| RV-03 | 판정이 알림의 답을 기다림 / 3초까지만 기다림 | PS-09 ⑲ |
+| RV-04 | 마이그레이션이 `refund_job_state`를 보지 않고 '보냄'으로 적음 | PS-10 ② |
+| RV-07 | 4xx에는 늦음 로그가 없음 | PS-15 ⑤(422) |
+| RV-08 | 회차를 먼저 찾고 나이를 나중에 봄 | PS-06 ② |
+| RV-09 | 알림 고리를 core 반영 고리 뒤에 이음 | PS-09 ⑰ |
+| RV-03 | 바탕 보내기의 거절을 받지 않음 | PS-09 ㉑ |
+| RV-03 | 보내기 전에 '보냄'으로 적음 | PS-09 ⑫⑬⑭⑳ |
+
 ### 6.2 시험이 정한 공개 인터페이스
 
 - **core-svc 내부 입구**: `POST /internal/v1/notify/event-cancellation-decisions`, 머리 `x-peaket-internal-token`.
@@ -173,6 +188,8 @@
 
 ### 6.4 계획·코드와 어긋나거나 정하지 못한 점
 
+- **판정은 알림의 답을 기다리지 않는다(RV-03)**: 바탕에서 보내든 고리에만 맡기든 구현이 고른다. 시험의 무대는 판정 뒤에 보내는 중인 HTTP와 도는 DB 문장이 없어질 때까지 기다린 다음 센다(`idle`). core 회차 상태 반영(`cancellation-status`)은 지금도 확정 안에서 3초까지 기다린다. core-svc가 통째로 답하지 않으면 확정은 그만큼 늦다. 이 묶음은 그것을 바꾸지 않고 시험도 알림 입구만 붙든다.
+- **CI(RV-06, I-10)**: `services/core-svc/turbo.json`이 `test`·`typecheck`의 입력에 payment-svc의 `src`·`test`를 더한다. `--affected` 갈래는 core-svc 단위 시험을 늘 부른다(입력이 같으면 캐시다). core-svc가 상대 경로로 읽는 다른 원본(identity-svc·ticket-svc·seatmap)은 넓히지 않았다. `turbo run --dry=json`으로 입력에 두 파일이 드는 것과 원래 입력(`docs/api` 등)이 남는 것을 보았다. 그 줄이 빠지면 `tools/ci/ci-split.test.mjs`가 실패한다. CI에서 돌려 보지는 않았다.
 - **연기 확정의 `startsAt`(정함, §2.1)**: 확정은 core-svc 회차의 시각을 먼저 새 시각으로 옮기고(`cancellation-status`) 옛 시각은 남지 않는다. 그래서 화면은 새 시작만 보인다. 그 반영이 실패해 늦으면 알림의 `startsAt`에 옛 시각이 실릴 수 있다. 그때도 옛 시각은 보이지 않아야 한다(PS-13 ⑫⑬).
 - **회차 취소 화면의 `?round=`(정함, PS-17)**: 화면이 열린 채 다른 회차의 알림을 누르면 주소의 `?round=`만 바뀐다. 이때도 그 회차로 바뀌어야 한다(PS-17 ⑨, 정산 화면과 같다). 같은 `?round=`를 다시 누르는 것은 §4의 한계 그대로다.
 - **취소된 회차의 표시(이 묶음 전부터)**: 회차 취소 화면은 회차 상태를 `CANCELED`와 견주는데 계약은 `CANCELLED`다. 그래서 고르기에 '· 취소됨'이 붙지 않는다(`LiveCancellationRequest.tsx`). 이 시험은 보지 않는다.
@@ -191,7 +208,7 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | aaba4ad4-9f50-482c-a36c-4319902924c4 | claude-opus-5-6 | 2026-12-22T18:56+09:00 | 2026-12-22T19:06+09:00 |
-| test | a8a97fd784799901d | claude-opus-5-6 | 2026-12-22T19:06+09:00 | 2026-12-22T20:30+09:00 |
+| test | a8a97fd784799901d | claude-opus-5-6 | 2026-12-22T19:06+09:00 | 2026-12-22T21:26+09:00 |
 | review | a42856e369f812ab0 | claude-opus-5-6 | 2026-12-22T20:30+09:00 | 2026-12-22T20:50+09:00 |
 
 ## 리뷰

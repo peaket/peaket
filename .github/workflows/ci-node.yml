@@ -75,6 +75,9 @@ jobs:
             # 좌석맵 에디터 통합 시험(core-svc test-int/seatmap-editor.int.test.ts)은 packages/seatmap/src를 상대 경로로 가져와 팬 파일을 푼다(의존 선언 밖).
             # --affected가 그 변경을 core-svc 변경으로 보지 않으므로, 좌석맵 패키지만 바뀐 PR에서도 core-svc 타입 검사를 한 번 더 돈다(입력 해시가 같으면 캐시라 싸다, ADR-0264 결정 40)
             pnpm exec turbo run typecheck --filter=@peaket/core-svc
+            # 정산 사건의 꼴을 대조하는 단위 시험(core-svc test/partner-inbox-settle-source.test.ts)은 payment-svc 원본과 시험 도우미를 상대 경로로 가져온다(의존 선언 밖, ADR-0517).
+            # payment-svc만 바뀐 PR에서도 core-svc 단위 시험을 돌린다(입력은 services/core-svc/turbo.json이 적는다)
+            pnpm exec turbo run test --filter=@peaket/core-svc
           else
             echo "전체를 돈다(넓게 쓰이는 것이 바뀌었거나 기준이 없다)"
             pnpm exec turbo run typecheck test build

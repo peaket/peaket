@@ -86,7 +86,7 @@
 | `trade.seats` | `SeatEvent`, `EventSaleChanged`(회차 판매 상태, ADR-0122) | `eventId` | purchase-svc(좌석 Redis Stream 릴레이, `seat_sale`·`event_sale` Outbox) | purchase-svc 홀드 원장 적재, ops-rt(`SeatEvent`), queue-svc·core-svc(`EventSaleChanged`), analytics-ingest, inv-ingest(`SeatEvent`) |
 | `trade.purchase-sessions` | `PurchaseSessionStarted`, `PurchaseSessionEnded` | `eventId` | purchase-svc(Redis Stream 릴레이) | queue-svc, inv-ingest(`PurchaseSessionStarted`) |
 | `trade.tickets` | `TicketEvent` | `eventId` | ticket-svc(Outbox) | core-svc 알림(양도 알림, 추천 적용 2026-10-30), ops-rt, inv-ingest |
-| `trade.settlements` | `SettlementEvent` | 파트너 ID | payment-svc(Outbox) | analytics-ingest |
+| `trade.settlements` | `SettlementEvent` | 파트너 ID | payment-svc(Outbox) | core-svc(파트너 콘솔 알림함, ADR-0517. 파트너 웹훅은 아직이다), analytics-ingest |
 | `control.settings` | `SettingChanged` | `<범위>:<종류>:<대상>`(압축 토픽, §5) | ops-svc | 모든 서비스의 모든 파드(파드마다 따로) |
 | `control.sessions-terminated` | `SessionTerminated` | `accountId` | identity-svc | 모든 서비스의 모든 파드(파드마다 따로, 뜰 때 15분 되감기) |
 | `identity.accounts-merged` | `AccountMerged` | `mergedAccountId` | identity-svc | 각 도메인 서비스 |

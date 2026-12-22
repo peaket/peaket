@@ -104,6 +104,46 @@ describe('PS-08·PS-09 실제 DB', () => {
     expect(core.accepted.map((x) => x['requestId']).sort()).toEqual([...ids].sort());
   });
 
+  test('PS-09 ⑳ 바탕에서 보내던 중에 프로세스가 죽어도(답도 표시도 없음) 다른 파드의 고리가 이어 보낸다', async () => {
+    const dying = await pod();
+    const [toConfirm, toReject] = [await dying.request(dying.round()), await dying.request(dying.round())];
+    await dying.judge(toConfirm);
+    // 이 파드가 보낸 것은 core에 닿지 못한 채 붙들려 있다. 판정의 답은 이미 나갔다
+    const drops: ((e: Error) => void)[] = [];
+    core.gate = () => new Promise((_resolve, reject) => drops.push(reject));
+    expect((await dying.approveOnly(toConfirm)).statusCode).toBe(200);
+    expect((await dying.rejectOnly(toReject, '사유')).statusCode).toBe(200);
+    core.gate = async () => undefined;
+    const next = await pod();
+    await next.ticks(2);
+    expect(core.accepted.map((x) => x['requestId']).sort()).toEqual([toConfirm, toReject].sort());
+    for (const drop of drops) drop(new TypeError('fetch failed'));
+    await dying.idle();
+  }, 30_000);
+
+  test('PS-09 ㉑ 판정 뒤에 보내기 표시를 쓰지 못해도 판정은 성공하고, 처리되지 않은 거절이 새지 않으며, 돌아온 뒤 고리가 보낸다 [ASVS v5.0.0-16.5.2]', async () => {
+    const s = await pod();
+    const [toConfirm, toReject] = [await s.request(s.round()), await s.request(s.round())];
+    await s.judge(toConfirm);
+    const leaked: unknown[] = [];
+    const onLeak = (reason: unknown) => void leaked.push(reason);
+    process.on('unhandledRejection', onLeak);
+    // 판(version)을 올리지 않는 고치기는 판정이 아니라 보내기의 표시다. 그것만 실패시킨다
+    await admin.query("create or replace function test_mark_fail() returns trigger language plpgsql as $$ begin raise exception '시험이 일부러 낸 실패'; end $$");
+    await admin.query('create trigger test_mark_broken before update on event_cancellation_request for each row when (old.version = new.version) execute function test_mark_fail()');
+    try {
+      expect((await s.approve(toConfirm)).body['status']).toBe('RUNNING');
+      expect((await s.reject(toReject, '사유')).body['status']).toBe('REJECTED');
+    } finally {
+      await admin.query('drop trigger test_mark_broken on event_cancellation_request');
+    }
+    core.sent.length = 0;
+    await s.ticks(2);
+    expect(core.accepted.map((x) => x['requestId']).sort()).toEqual([toConfirm, toReject].sort());
+    process.off('unhandledRejection', onLeak);
+    expect(leaked).toEqual([]);
+  });
+
   test('PS-09 ⑭ 보내기는 판정 행의 상태·판·고친 시각을 바꾸지 않는다(멈춤·재개의 조건부 저장과 겨루지 않는다)', async () => {
     const s = await pod();
     core.modeOf = () => 503;
@@ -133,15 +173,17 @@ describe('PS-10·PS-16 마이그레이션(0070 뒤)', () => {
     try {
       await migrateOnly(old.url, (f) => f.slice(0, 4) <= BEFORE);
       await client.connect();
-      const put = async (status: string): Promise<{ id: string; eventId: string; promoterId: string }> => {
+      const put = async (status: string, jobState: string | null = status): Promise<{ id: string; eventId: string; promoterId: string }> => {
         const [id, eventId, promoterId] = [randomUUID(), randomUUID(), randomUUID()];
         const approved = ['RUNNING', 'PAUSED', 'REFUND_WINDOW', 'COMPLETED'].includes(status);
         const at = new Date(START - 60 * MIN);
-        await client.query(OLD_INSERT, [id, eventId, status, randomUUID(), at, approved ? 'ORGANIZER' : null, approved ? randomUUID() : null, approved ? randomUUID() : null, approved ? at : null, approved ? status : null, promoterId, status === 'REJECTED' ? '옛 반려' : null]);
+        await client.query(OLD_INSERT, [id, eventId, status, randomUUID(), at, approved ? 'ORGANIZER' : null, approved ? randomUUID() : null, approved ? randomUUID() : null, approved ? at : null, approved ? jobState : null, promoterId, status === 'REJECTED' ? '옛 반려' : null]);
         return { id, eventId, promoterId };
       };
       for (const status of ['REJECTED', 'RUNNING', 'PAUSED', 'REFUND_WINDOW', 'COMPLETED']) await put(status);
       const [toReject, toConfirm, startedBefore] = [await put('REQUESTED'), await put('REQUESTED'), await put('REQUESTED')];
+      // 일괄 환불 시작의 답을 기다리던 확정. 옛 파드가 마이그레이션 뒤에 끝낸다
+      const confirming = await put('RUNNING', null);
       await migrateOps(old.url);
       // 배포가 끝날 때까지 옛 파드가 새 칸 없이 넣는다
       const byOldPod = await put('REQUESTED');
@@ -161,6 +203,7 @@ describe('PS-10·PS-16 마이그레이션(0070 뒤)', () => {
         [await endedByOldPod(await put('REQUESTED'), 'RUNNING', 'RUNNING'), 'CONFIRMED'],
         [await endedByOldPod(await put('REQUESTED'), 'COMPLETED', 'COMPLETED'), 'CONFIRMED'],
         [await endedByOldPod(startedBefore, 'REJECTED', null), 'REJECTED'],
+        [await endedByOldPod(confirming, 'RUNNING', 'RUNNING'), 'CONFIRMED'],
       ];
       // 환불 시작의 답을 받기 전에 멈춘 확정은 끝난 것이 아니다
       await endedByOldPod(await put('REQUESTED'), 'RUNNING', null);

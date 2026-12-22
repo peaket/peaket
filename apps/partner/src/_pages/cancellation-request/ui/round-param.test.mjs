@@ -1,4 +1,4 @@
-// 회차 취소 화면이 ?round=의 회차를 고른 채 열린다(PS-17, SCR-044, d5 §6.12, ADR-0517). 계획 docs/review/plans/FEAT-partner-inbox-settle-2026-12-22.md §2.
+// 회차 취소 화면이 ?round=의 회차를 고른 채 열리고(PS-17), 취소된 회차를 글로 알린다(PS-18)( SCR-044, d5 §6.12, ADR-0517). 계획 docs/review/plans/FEAT-partner-inbox-settle-2026-12-22.md §2.
 // 콘솔 레이아웃 아래에 경로 파일의 페이지를 그대로 얹어 열고, 고른 회차와 서버에 간 읽기를 본다(정산 화면의 SL-03과 같은 꼴).
 import assert from 'node:assert/strict';
 import { createElement, useState } from 'react';
@@ -100,6 +100,14 @@ test('PS-17 ⑦ 취소가 확정된 회차도 ?round=로 고른 채 열린다', 
   const events = EVENTS.map((e) => (e.eventId === R3 ? { ...e, status: 'CANCELLED' } : e));
   const s = await openCancellation(t, { search: `?round=${R3}`, server: serverWith({ [DETAIL]: ok(detailOf(events)) }) });
   assert.equal(chosen(s), R3);
+});
+
+test('PS-18 ① 회차 고르기에서 취소된 회차에만 "· 취소됨"이 붙고, 예정된 회차와 연기된 회차에는 붙지 않는다', async (t) => {
+  const over = { [R3]: 'CANCELLED', [R4]: 'POSTPONED' };
+  const events = EVENTS.map((e) => ({ ...e, status: over[e.eventId] ?? 'SCHEDULED' }));
+  const s = await openCancellation(t, { server: serverWith({ [DETAIL]: ok(detailOf(events)) }) });
+  const options = flat(roundSelect(s)).filter((n) => n.tag === 'option');
+  assert.deepEqual(options.map((n) => [n.getAttribute('value'), / · 취소됨$/.test(nameOf(n)), /취소/.test(nameOf(n))]), [[R1, false, false], [R2, false, false], [R3, true, true], [R4, false, false]]);
 });
 
 test('PS-17 ⑧ ?round=로 연 뒤 다른 회차를 고르면 그 회차에 머문다', async (t) => {
