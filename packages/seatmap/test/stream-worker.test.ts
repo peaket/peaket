@@ -164,13 +164,15 @@ describe('FE-T11 좌석 스트림: 판 경계와 목록 알림', () => {
     expect(changed).toHaveLength(1);
     expect(changed[0]).toMatchObject({ section: 0, version: 2 });
     expect([...((changed[0]!.offsets as Uint32Array) ?? [])]).toEqual([0, 1]);
-    expect([...((changed[0]!.states as Uint8Array) ?? [])]).toEqual([1, 2]);
+    // 목록의 번호(LIST_STATES, ADR-0227)다. 서버 변경분의 판매는 2지만 목록의 판매는 3이다
+    expect([...((changed[0]!.states as Uint8Array) ?? [])]).toEqual([1, 3]);
 
-    // 같은 번호와 작은 번호는 버린다
-    socket.frame(encodeDelta({ seatEpoch: 1, sections: [{ index: 0, version: 2, changes: [[0, 3]] }] }));
-    socket.frame(encodeDelta({ seatEpoch: 1, sections: [{ index: 0, version: 1, changes: [[0, 3]] }] }));
+    // 같은 번호와 작은 번호는 버린다. 상태는 해독기가 받는 값(0·1·2)이어야 번호 때문에 버린 것이 된다(3은 해독 오류로 끝난다)
+    socket.frame(encodeDelta({ seatEpoch: 1, sections: [{ index: 0, version: 2, changes: [[0, 2]] }] }));
+    socket.frame(encodeDelta({ seatEpoch: 1, sections: [{ index: 0, version: 1, changes: [[0, 0]] }] }));
     await s.t.flush();
     expect(s.posted.filter((m) => m.type === 'stateChanged')).toHaveLength(1);
+    expect(s.posted.filter((m) => m.type === 'error')).toEqual([]);
 
     // 다른 구역의 델타는 목록이 연 구역(0)에 알리지 않는다
     socket.frame(encodeDelta({ seatEpoch: 1, sections: [{ index: 1, version: 2, changes: [[0, 1]] }] }));
