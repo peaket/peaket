@@ -1,7 +1,7 @@
 # 기능 계획: FIX-hold-list-atomic-2026-12-22(홀드 좌석 목록을 좌석과 한 번에 쓰기)
 
 - **무엇**: 좌석 기록과 구매 세션의 홀드 좌석 목록이 어긋나는 결함을 생기지 않게 없앤다. 검토 기록이고 규범이 아니다. 정본은 [docs/features/seat-hold.md](../../features/seat-hold.md) §2·§3·§5·§6, [docs/data.md](../../data.md) §3 `s:{event:E}:holds:{jti}`, [ADR-0512](../../adr/0512-hold-seat-list-in-event-slot.md)다.
-- **바탕**: `develop` d256dbf3e.
+- **바탕**: `develop` d256dbf3e. 구현 리뷰 반영부터는 9535ad9d7이다(그 사이의 커밋과 겹치는 파일은 없다).
 - **등급**: A(좌석 홀드 핵심 로직). 차례: 계획 → 시험 → 시험 리뷰 → 구현 → 구현 리뷰(ADR-0372·ADR-0381).
 - **보안·운영**: ASVS 2.3.3 행(docs/security/asvs/seat-hold.md)을 고쳤다. 새 입구·권한·개인정보는 없다. 운영 확인은 §6이다.
 
@@ -12,12 +12,12 @@
 
 ## 1. 문제
 
-ADR-0512 '맥락' 표의 네 가지다. 첫 두 줄은 실제 Valkey로 재현했다(첫 홀드는 이 계획의 '실패 확인', 바꾸기는 [FIX-amend-503](FIX-amend-503-2026-12-22.md) §1).
+ADR-0512 '맥락' 표의 여섯 가지다. 앞 다섯 줄은 실제 Valkey로 재현했다(이 계획의 '실패 확인', 바꾸기 뒤 목록 쓰기 실패는 [FIX-amend-503](FIX-amend-503-2026-12-22.md) §1).
 
 ## 2. 불변식(이 고침이 지킬 것)
 
-- **I1 잡힌 좌석은 목록에 있다**: 홀드 Hash가 `holdId` H·`psid` P·`kind` FAN이고 `pin`이 없는 좌석은 `s:{event:E}:holds:{P}`의 `h:{H}`에 있다. 홀드·자동 배정·바꾸기·해제·만료·세션 끝·다시 만들기·장애 조치·겹친 요청 뒤에도 그렇다. 목록이 더 많은 것(만료·실패 해제로 풀린 좌석)은 된다.
-- **I2 끝난 세션은 좌석을 더 잡지 않는다**: 닫기 Lua 뒤에 그 세션의 묶이지 않은 홀드 Hash가 새로 생기지 않는다(결제 접수 뒤의 묶기 Lua가 빈 좌석을 다시 잡아 `pin`으로 만드는 것은 다른 일이다). 닫기가 돌려준 홀드를 풀면 그 세션이 잡은(묶이지 않은) 좌석은 0이다. 예외: 회차 슬롯을 통째로 잃어 목록이 없는 동안 끝난 세션은 닫기가 돌려줄 것이 없다. 그 뒤 다시 만들기가 되살린 홀드는 만료(최대 7분)로 풀린다(전에도 다시 만드는 동안의 해제는 `NOT_READY`로 실패해 같았다).
+- **I1 잡힌 좌석은 목록에 있다**: 세션이 이어지는 동안, 홀드 Hash가 `holdId` H·`psid` P·`kind` FAN이고 `pin`이 없는 좌석은 `s:{event:E}:holds:{P}`의 `h:{H}`에 있다. 홀드·자동 배정·바꾸기·해제·만료·세션 끝·다시 만들기·장애 조치·겹친 요청 뒤에도 그렇다. 목록이 더 많은 것(만료·실패 해제로 풀린 좌석)은 된다. 세션이 끝나면 목록은 60초 뒤 사라지고, 그때까지 풀리지 않은 홀드(결제 확정으로 끝난 세션의 다른 홀드, 해제가 실패한 홀드)는 만료로 풀린다. 그 목록을 읽을 세션이 없으므로 해는 없다.
+- **I2 끝난 세션은 좌석을 더 잡지 않는다**: 닫기 Lua 뒤에 그 세션의 묶이지 않은 홀드 Hash가 새로 생기지 않는다(결제 접수 뒤의 묶기 Lua가 빈 좌석을 다시 잡아 `pin`으로 만드는 것은 다른 일이다). 닫기가 돌려준 홀드를 풀면 그 세션이 잡은(묶이지 않은) 좌석은 0이다. 예외 둘(전에도 같았고 만료로 풀린다): ① 회차 슬롯을 통째로 잃어 목록이 없는 동안 끝난 세션은 닫기가 돌려줄 것이 없다. 그 뒤 다시 만들기가 되살린 홀드는 만료(최대 7분)까지 남는다. ② 한 홀드의 좌석 일부만 묶였으면(주문 확인과 바꾸기가 겹친 때, §5) 해제 Lua가 홀드 전체를 `PINNED`로 거절하므로 묶이지 않은 좌석도 만료까지 남는다.
 - **I3 거절이면 목록도 그대로다**: 홀드·바꾸기·해제 Lua가 `OK`가 아니면 목록의 칸과 수명이 바뀌지 않는다.
 
 ## 3. 할 일(공개 인터페이스)
@@ -32,6 +32,7 @@ ADR-0512 '맥락' 표의 네 가지다. 첫 두 줄은 실제 Valkey로 재현�
 | `AUTO_HOLD_LUA` | 12 `holds:{jti}`, 좌석은 13부터 | 13 목록 만료 시각, 묶음은 14부터 | 묶음을 고른 뒤 쓰기 바로 앞에서 같은 형 검사와 `SESSION_ENDED`. 쓰기는 같다(좌석 ID의 차례는 고른 좌석의 색인 차례). 한도와 빈자리를 먼저 보므로 그 사이 끝난 세션이 422·409를 받을 수 있다. 어느 답이든 잡지 않는다 | `OK` 끝에 첫 홀드 `'1'`·`'0'`, 새 결과 `{'SESSION_ENDED'}` |
 | `HOLD_AMEND_LUA` | 10 `holds:{jti}`, 좌석은 11부터(n = `#KEYS` − 10) | 8 앱이 읽은 목록 글, 좌석은 9부터(`#ARGV` = 8 + 8n) | 정지(`PAUSED`)와 키 형 검사 뒤, 좌석을 보기 전에 목록을 본다: `end` → `SESSION_ENDED`, `h:{holdId}` 없음 → `NOT_FOUND`, 글이 `ARGV` 8과 다름 → `LIST_CHANGED`. 쓰기: `h:{holdId}`를 남은 좌석 + 더한 좌석(`ARGV` 차례)으로. 남은 좌석은 지금 이 홀드가 정말 잡고 있는 것만이다(목록에만 남아 있던 좌석은 떨어진다). 바뀐 좌석이 없으면(no-op) 쓰지 않는다. 다만 목록의 좌석 수가 지금 잡고 있는 좌석 수와 다르면(이미 풀린 좌석이 목록에 남음) 목록 칸만 지금 잡은 좌석으로 고쳐 쓴다. 좌석·사건·보유 수·수명은 그대로다 | 새 결과 `{'SESSION_ENDED'}`·`{'LIST_CHANGED'}` |
 | `HOLD_RELEASE_LUA` | 10 `holds:{jti}`, 좌석은 11부터(n = `#KEYS` − 10) | 7 앱이 읽은 목록 글, 좌석은 8부터(`#ARGV` = 7 + 6n) | 키 형 검사 뒤, 좌석을 보기 전에: `h:{holdId}` 없음 → `NOT_FOUND`, 글이 다름 → `LIST_CHANGED`. `end`는 보지 않는다(닫은 뒤에 푼다). 쓰기: `HDEL holds h:{holdId}` | 새 결과 `{'LIST_CHANGED'}` |
+| `HELD_SEATS_LUA`(새것, `hold-lifecycle-lua.ts`, 구현 리뷰 IR-01) | 1 `epoch`, 2 `holds:{jti}` | 1 holdId | 앱이 목록에서 좌석을 찾는 읽기다(전에는 `HGET` 한 번). 첫 줄이 `#!lua flags=no-writes`. `#KEYS` ≠ 2나 `#ARGV` ≠ 1이면 `ERR PEAKET_BAD_INPUT …`. 세대 키의 `epoch` 칸이 없으면 목록을 보지 않고 `NOT_READY`, 목록 키가 hash가 아니면(없으면 통과) `PEAKET_CORRUPT_KEY {목록 키}`, `h:{holdId}`가 없으면 `NOT_FOUND`. `end`는 보지 않는다 | `{'OK', 목록 글}`·`{'NOT_FOUND'}`·`{'NOT_READY'}` |
 | `HOLD_READ_LUA` | 2 `holds:{jti}`, 좌석은 3부터(n = `#KEYS` − 2) | 4 앱이 읽은 목록 글 | 세대 키 뒤, 좌석을 보기 전에: 목록 키 형(hash)이 틀리면 `PEAKET_CORRUPT_KEY`, `h:{holdId}` 없음 → `NOT_FOUND`, 글이 다름 → `LIST_CHANGED`. `end`는 보지 않는다. 쓰지 않는다 | 새 결과 `{'LIST_CHANGED'}` |
 | `HOLD_EXTEND_LUA`·`HOLD_GRACE_LUA` | 3 `holds:{jti}`, 좌석은 4부터(n = `#KEYS` − 3) | 5 앱이 읽은 목록 글(`#ARGV` = 5) | 만료 인덱스의 형 검사 뒤, 좌석을 보기 전에 `HOLD_READ_LUA`와 같은 검사. 목록에는 쓰지 않는다 | 새 결과 `{'LIST_CHANGED'}` |
 | `CLOSE_SESSION_HOLDS_LUA`(새것, `hold-lifecycle-lua.ts`) | 1 `holds:{jti}` | 1 표시를 남길 시간(ms, 60000) | 형이 hash가 아니면 `PEAKET_CORRUPT_KEY`. `end` 1을 쓰고 수명을 지금 + `ARGV` 1로 다시 건다(더 늦었어도 줄인다). 세대 키는 보지 않는다 | 평평한 배열: holdId, 좌석 글, holdId, 좌석 글 …(`h:` 칸이 없으면 빈 배열). 망가진 칸도 그대로 돌려주고 거르는 것은 앱이다 |
@@ -39,6 +40,7 @@ ADR-0512 '맥락' 표의 네 가지다. 첫 두 줄은 실제 Valkey로 재현�
 | `END_SESSION_LUA`·`SWEEP_SESSION_LUA` | - | - | `h:` 칸을 읽지 않는다 | `{'ENDED', 회차, 여정, 계정}`, `{'ENDED', 까닭, 회차, 여정, 지금, 계정}` |
 | `RECORD_HOLD_LUA` | 없앤다 | | 세션 상태의 `h:`·`fh` 칸이 없어진다. 열기·일련번호·점검 Lua가 읽기만 하던 `fh`도 읽지 않는다 | |
 
+- `HOLD_LUA` `ARGV` 9와 `AUTO_HOLD_LUA` `ARGV` 13(목록 만료 시각)은 `^[1-9]%d*$` 꼴이고 16자리 이하인 글이어야 한다(`hold-lifecycle-lua.ts`의 시각 칸 규칙과 같다). 아니면(`NaN`·`Infinity`·`undefined`·빈 글·0·음수·소수·지수 꼴·17자리 이상) 지금 자리의 인자 오류(`ERR PEAKET_HOLD_ARGS …`·`ERR PEAKET_AUTO_ARGS …`)이고 아무것도 쓰지 않는다(구현 리뷰 IR-06. `tonumber`는 `nan`·`inf`를 수로 받아 수명 없는 목록이나 쓰다 만 상태를 남긴다. 너무 큰 정수도 비트를 쓴 뒤 수명 걸기에서 오류가 난다). 메모리 구현은 1 이상의 안전한 정수가 아니면 같은 이름의 오류를 던진다.
 - 만료·묶기·실패 해제·주문 확인·주문 표시·정지 옮기기·되돌리기 Lua는 바꾸지 않는다.
 - 목록에 있는 좌석 ID의 차례는 뜻이 없다. 직접 선택·바꾸기·다시 만들기는 좌석 ID 차례, 자동 배정은 좌석 색인 차례다.
 - 키 종류 `holds`를 `SeatKeyKind`에 더한다(망가진 키 로그).
@@ -47,7 +49,7 @@ ADR-0512 '맥락' 표의 네 가지다. 첫 두 줄은 실제 Valkey로 재현�
 
 - `HoldInput`·`AutoHoldInput`에 `sessionKeepUntilMs: number`(목록 키 수명 = 세션 최대 체류 + `SESSION_KEY_GRACE_MS`)를 더한다. `HoldResult`·`AutoHoldResult`의 `OK`에 `firstInSession: boolean`, 새 결과 `{ kind: 'SESSION_ENDED' }`.
 - `HoldLifecycle`(운영 `RedisHoldLifecycle`)에 셋을 더한다. 회차 ID·세션 ID·holdId가 `KEY_PART` 모양이 아니면 부르지 않고 `RangeError`다.
-  - `heldSeats(eventId, purchaseSessionId, holdId, o?): Promise<string[] | null>`: 목록의 좌석 ID들(적힌 차례). 없으면 `null`, 칸이 망가졌으면 `Error`(`heldSeatIdsOf`).
+  - `heldSeats(eventId, purchaseSessionId, holdId, o?): Promise<HeldSeatsResult>`: `HELD_SEATS_LUA` 한 번. `HeldSeatsResult` = `{ kind: 'OK'; seatIds: string[] }`(적힌 차례) · `{ kind: 'NOT_FOUND' }` · `{ kind: 'NOT_READY' }`. 칸이 망가졌으면 `Error`(`heldSeatIdsOf`), Lua가 모르는 값을 돌려줘도 `Error`. (처음에는 `string[] | null`이라 '없음'과 '모름'을 가르지 못했다, 구현 리뷰 IR-01.)
   - `sessionHolds(eventId, purchaseSessionId, o?): Promise<SessionHoldEntry[]>`: 그 세션의 홀드 전부. 망가진 칸은 건너뛴다.
   - `closeSession(eventId, purchaseSessionId, o?): Promise<SessionHoldEntry[]>`: 닫기 Lua 한 번. 망가진 칸은 `sessionHolds`처럼 건너뛴다(칸 하나 때문에 다른 홀드가 남지 않게).
 - `HoldTarget.seats`는 목록에서 읽은 차례 그대로다. `read`·`extend`·`grace`·`amend`·`release`는 그 좌석 ID를 쉼표로 이어 '앱이 읽은 목록 글'로 넘긴다. `HoldReadResult`·`HoldExtendResult`·`HoldGraceResult`·`HoldReleaseResult`에 `{ kind: 'LIST_CHANGED' }`, `HoldAmendResult`에 `{ kind: 'LIST_CHANGED' }`·`{ kind: 'SESSION_ENDED' }`.
@@ -58,11 +60,11 @@ ADR-0512 '맥락' 표의 네 가지다. 첫 두 줄은 실제 Valkey로 재현�
 ### 3.3 쓰임새
 
 - **`HoldSeats`**: 홀드 뒤에 따로 부르는 것이 없다. `sessionKeepUntilMs`는 세션의 `maxStayUntilMs` + 60초이고, 그 값이 없는 시험 대역이면 `keepUntilMs`와 같다. 운영의 `StoredPurchaseSessions`는 늘 준다: 인증 훅은 이미 싣고, 싣지 않던 `get`에도 `maxStayUntilMs`를 더한다(`PurchaseSessionInfo`에 선택 칸을 둔다). `OK`면 시도 기록 `HELD`에 `firstHeldInSession`(참·거짓)을 싣고 참일 때 퍼널 `first_hold`를 한 번 센다. `SESSION_ENDED`면 시도 기록 `ERROR` 하나를 남기고 `SESSION_NOT_FOUND`(401)다. 재생은 지금처럼 시도 기록·퍼널이 없다. 생성자에서 `SESSION_HOLDS` 인자가 빠진다(뒤 인자들이 하나씩 앞으로 온다. 서비스 로거 인자는 이 클래스가 더 쓰지 않으므로 함께 뺀다).
-- **`ManageHolds`**: `sessions`는 `read`·`extendSession`만 쓴다. 목록은 `lifecycle.heldSeats(session.eventId, …)`로 읽는다. 다시 읽기·연장·결제 화면 진입·바꾸기·해제가 `LIST_CHANGED`면 목록부터 다시 읽어 부르고, 세 번째도 `LIST_CHANGED`면 `STORE_UNAVAILABLE`(503)이다(부를 때마다 요청의 남은 시간을 다시 본다). 결제 화면 진입은 세션 시한을 처음 한 번만 늘리고 되풀이하지 않는다. 바꾸기의 `SESSION_ENDED`는 `SESSION_NOT_FOUND`(401)다. 바꾸기·연장은 뒤에 따로 쓰지 않는다. 해제 뒤의 `forgetHold`도 없다.
-  - 새 메서드 `closeSession(e: { eventId, sessionId, accountId?, reason? }): Promise<void>`: 목록을 닫고, `reason`과 `accountId`가 있으면 돌려받은 홀드를 `releaseEntries`로 푼다. 던지지 않는다(닫기 실패는 경고 한 줄: 회차 ID와 오류 이름만).
+- **`ManageHolds`**: `sessions`는 `read`·`extendSession`만 쓴다. 목록은 `lifecycle.heldSeats(session.eventId, …)`로 읽고, `NOT_READY`면 `HoldError` `NOT_READY`(503), `NOT_FOUND`면 `HOLD_NOT_FOUND`(404)다(어느 쪽이든 홀드 Lua와 세션 시한 늘리기를 부르지 않는다). 다시 읽기·연장·결제 화면 진입·바꾸기·해제가 `LIST_CHANGED`면 목록부터 다시 읽어 부르고, 세 번째도 `LIST_CHANGED`면 `STORE_UNAVAILABLE`(503)이다(부를 때마다 요청의 남은 시간을 다시 본다). 결제 화면 진입은 세션 시한을 처음 한 번만 늘리고 되풀이하지 않는다. 바꾸기의 `SESSION_ENDED`는 `SESSION_NOT_FOUND`(401)다. 바꾸기·연장은 뒤에 따로 쓰지 않는다. 해제 뒤의 `forgetHold`도 없다.
+  - 새 메서드 `closeSession(e: { eventId, sessionId, accountId?, reason? }): Promise<void>`: 목록을 닫고, `reason`과 `accountId`가 있으면 돌려받은 홀드를 푼다(푸는 메서드는 안에서만 쓴다: 목록을 닫거나 읽지 않고 푸는 길을 밖에 두지 않는다). 던지지 않는다(닫기 실패는 경고 한 줄: 회차 ID와 오류 이름만).
   - `releaseSession`(예매 제한 403)은 `lifecycle.sessionHolds`로 읽고 닫지 않는다. 읽은 뒤 바꾸기가 끼어들어 해제가 `LIST_CHANGED`면 다른 해제 실패처럼 그 홀드만 만료에 맡긴다(다시 부르지 않고, 던지지 않고, 경고도 남기지 않고, 나머지 홀드는 이어서 푼다).
 - **`EndPurchaseSession.recordEnded`**: 까닭과 상관없이 `releaseHolds?.closeSession(…)`을 먼저 부르고(LEFT·IDLE·MAX_STAY만 `reason`을 넘긴다) 그다음 `SESSION_ENDED` 사건을 더한다. 받는 값에서 `holds`가 빠진다. `releaseHolds`의 형은 `Pick<ManageHolds, 'closeSession'>`이다.
-- **`RedisOrderHolds.check`**: 목록을 `seatKeys.holds(q.eventId, q.purchaseSessionId)`에서 읽는다. 나머지는 같다. `MemoryOrderHolds`는 `MemorySeatStore`의 목록을 읽고 `sessions` 의존이 빠진다.
+- **`RedisOrderHolds.check`**: 목록을 `RedisHoldLifecycle.heldSeats`와 같은 읽기(`HELD_SEATS_LUA`)로 읽고 `NOT_READY`면 `STORE_UNAVAILABLE`이다(좌석맵 판을 보기 전). 나머지는 같다. 우선 구매 보류는 목록을 읽지 않는다. `MemoryOrderHolds`는 `MemorySeatStore`의 목록을 읽고 `sessions` 의존이 빠진다. 목록에서 찾기 전에 그 회차의 세대 키를 보고 없으면 `STORE_UNAVAILABLE`이다.
 - **메모리 구현**: `MemorySeatEvent.sessionHolds: Map<string, { holds: Map<string, string[]>; first: boolean; ended: boolean }>`(키는 구매 세션 ID)를 두고 `hold`·`holdAuto`·`finish`가 Lua와 같은 결과를 낸다. 수명은 `expireAt`에 키 이름으로 적는다. `MemoryPurchaseSessionStore`에서 홀드 목록(`recordHold`·`heldSeats`·`sessionHolds`·`forgetHold`·`holdsOf`)을 없앤다. 시험용 `endSession`은 둔다. 자동 배정의 같은 키·다른 조건은 지금 메모리 구현만 오류를 던지는데(실제 Lua는 `IDEM_REUSED`), 함께 고쳐 둘을 같게 한다.
 
 ### 3.4 측정 도구
@@ -82,8 +84,9 @@ ADR-0512 '맥락' 표의 네 가지다. 첫 두 줄은 실제 Valkey로 재현�
 | HL-05 | 거절이면 목록도 그대로(I3): 홀드·자동 배정·바꾸기·해제의 거절 결과마다 목록 칸·수명 | 계약(메모리·Redis)·통합 |
 | HL-06 | 다시 만들기가 목록을 되살린다: 원장 홀드·묶인 주문의 홀드, 바꾼 뒤의 좌석, 한 세션의 홀드 여럿, 한 홀드의 좌석이 좌석 묶음 경계에 걸침, 우선 구매·판매 좌석은 쓰지 않음, 판 번호가 다르면 쓰지 않음 | 계약·통합 |
 | HL-07 | 무작위 차례(홀드·자동·바꾸기·해제·만료·세션 끝·재생을 섞음)의 걸음마다 I1·I2. 좌석 모델 기반 시험(`test-int/seat-model`)의 걸음마다 I1(장애 조치·전체 유실·다시 만들기 포함) | 통합 |
-| HL-08 | 어댑터가 넘기는 `KEYS`·`ARGV`와 결과 해석(새 결과 포함), 목록 키 형이 틀리면 `PEAKET_CORRUPT_KEY`이고 아무것도 쓰지 않음, 키가 모두 한 슬롯(클러스터 모드) | 단위·통합 |
+| HL-08 | 어댑터가 넘기는 `KEYS`·`ARGV`와 결과 해석(새 결과 포함), 목록 만료 시각이 양의 10진 정수 글이 아니면 인자 오류이고 아무것도 쓰지 않음(IR-06), 목록 키 형이 틀리면 `PEAKET_CORRUPT_KEY`이고 아무것도 쓰지 않음, 키가 모두 한 슬롯(클러스터 모드) | 단위·통합 |
 | HL-09 | `HoldSeats`: 첫 홀드 표시와 퍼널, `SESSION_ENDED`의 401과 시도 기록, 홀드 뒤 저장소를 더 부르지 않음, 목록 수명 값 | 단위 |
+| HL-11 | 회차 슬롯의 키를 모두 잃고 다시 만들기 전(구현 리뷰 IR-01): 살아 있는 홀드의 조회·연장·결제 화면 진입·바꾸기·해제는 `NOT_READY`(503), 주문 확인은 `STORE_UNAVAILABLE`이고 `NOT_FOUND`가 아니다. 다시 만든 뒤에는 같은 요청이 되고, 정말 없는 holdId는 세대 키가 있으면 `NOT_FOUND`다. 목록을 다시 읽을 때(`LIST_CHANGED` 뒤)도 같다 | 통합·단위 |
 | HL-10 | `ManageHolds`·`EndPurchaseSession`·`SessionSweeper`: 목록을 회차로 읽음, 바꾸기·연장 뒤 따로 쓰지 않음, 닫기의 차례(닫기 → 풀기 → 사건)와 실패 | 단위 |
 
 옛 자리(세션 상태의 `h:`·`fh`, `recordHold`)를 보는 시험은 새 정본에 맞게 고치거나 없앤다. `test-int/amend-session-record.int.test.ts`는 '좌석과 목록이 어긋난다'를 단언하므로 HL-02·HL-04로 바꾼다. 없앤 시험이 지키던 단언(예: 시도 기록의 다른 칸이 바뀌지 않음, 로그에 세션 ID·키 이름이 없음)은 새 시험이 이어받는다.
@@ -93,7 +96,8 @@ ADR-0512 '맥락' 표의 네 가지다. 첫 두 줄은 실제 Valkey로 재현�
 - **화면 줄이기**: 5xx 뒤 조회가 사실을 답하므로, 화면의 다시 보내기·기억하기(ADR-0511)는 '한 번 다시 보내고, 안 되면 조회해서 맞추기'로 줄일 수 있다. 다른 세션이 만들던 '좌석 바꾸기 자동 동기화'(5·15·30초 다시 보내기)는 이 고침 때문에 소유자가 보류로 정했고(2026-12-22), 이 고침이 `develop`에 들어간 뒤 줄여서 다시 한다. `apps/web`은 이 고침에서 건드리지 않는다. 지금 화면 코드는 새 서버에서도 맞다: 같은 PATCH는 no-op이다. `amend-503.test.mjs`의 가짜 서버(좌석과 목록을 따로 듦)는 이제 없는 서버를 흉내 내므로 동작은 그때 고친다. 이 고침에서는 지운 시험(`amend-session-record.int.test.ts`)을 짝으로 가리키는 주석 두 곳만 바로잡는다.
 - **첫 홀드의 5xx**: 화면이 5xx로 끝난 첫 홀드를 잊고 다른 좌석을 새 키로 보내면, 응답만 잃은 홀드가 만료까지 남는다. 화면 몫이다.
 - **일부만 남은 홀드의 바꾸기 본문**: 홀드의 좌석 일부가 이미 풀렸으면(주문 확인과 바꾸기가 겹친 뒤 결제가 실패한 때) 바꾸기의 200 본문에 그 좌석이 들어갈 수 있다. 본문은 앱이 읽은 목록에서 셈하기 때문이다. 목록과 다시 읽기는 맞다.
-- **전부터 있던 것**: 결제 화면 진입에서 세션 시한을 늘린 뒤 홀드의 3분 늘리기가 503이면 세션 시한만 는다(세션당 한 번이라 다시 늘지 않는다). 자동 배정이 좌석을 잡은 직후 좌석맵 판이 바뀌면 답을 만들지 못해 503이고 재생도 같다. 주문 확인과 바꾸기가 겹치면 뒤에 더한 좌석이 주문에 들지 않는다.
+- **전부터 있던 것**: 결제 화면 진입에서 세션 시한을 늘린 뒤 홀드의 3분 늘리기가 503이면 세션 시한만 는다(세션당 한 번이라 다시 늘지 않는다). 자동 배정이 좌석을 잡은 직후 좌석맵 판이 바뀌면 답을 만들지 못해 503이고 재생도 같다. 자동 배정에 맞는 자리가 없으면 같은 후보 쪽을 32번 되풀이해 부른다(IR-02). 판매 설정을 읽지 못하면(core-svc 장애, 사본 수명도 지남) 새 홀드는 503인데 조회·연장·해제·바꾸기·주문 확인은 500이다(IR-08). 홀드·자동 배정 Lua의 좌석 키 만료 시각 `keepUntil`(`ARGV` 7)에도 IR-06과 같은 구멍이 있다: `NaN`·`Infinity`·`1e20`이면 비트를 켠 뒤 오류로 끝난다. 회차 설정이 안전한 정수로만 주므로 지금 조립에서는 오지 않는다.
+- **주문 확인과 바꾸기가 겹친 홀드(전부터, IR-03)**: 주문 생성이 홀드를 확인한 직후 같은 세션의 바꾸기가 끼어들면 주문의 좌석과 홀드의 좌석이 달라진다. 오버셀이나 잘못된 청구는 없고 남은 좌석은 만료로 풀린다. ① 뒤에 더한 좌석은 주문에 들지 않고, 주문 좌석이 묶이면 홀드 전체의 해제가 409라 만료까지 놓지 못한다(세션이 끝나도 같다). ② 그 주문의 결제가 실패하면 묶였던 좌석만 풀리고 뒤에 더한 좌석은 잡혀 있는데, 목록에는 풀린 좌석도 남아 조회·연장·주문 확인이 404다(다음 바꾸기가 목록을 바로잡을 때까지). ③ 그 풀린 좌석은 목록에 있으므로 판매 종료 뒤에도 바꾸기로 다시 잡을 수 있다. ④ 목록의 좌석 수로 한도를 먼저 보므로 실제로는 한도 안인 더하기가 422일 수 있다. 두 탭에서 거의 함께 눌러야 하는 드문 차례다.
 
 ## 6. 운영 확인
 
@@ -157,6 +161,7 @@ ADR-0512 '맥락' 표의 네 가지다. 첫 두 줄은 실제 Valkey로 재현�
 | review | af8074ed38b9e0c27 | claude-opus-5-6 | 2026-12-22T19:50+09:00 | 2026-12-22T19:53+09:00 |
 | impl | a0a092bfbbfd4b1ca | claude-opus-5-6 | 2026-12-22T19:53+09:00 | 2026-12-22T21:08+09:00 |
 | review | a05cf5898c8b27206 | claude-opus-5-6 | 2026-12-22T21:36+09:00 | 2026-12-22T22:52+09:00 |
+| plan | 52cffce2-bd85-4e26-be99-1f2c0409ec69 | claude-opus-5-6 | 2026-12-22T22:53+09:00 | 2026-12-22T23:02+09:00 |
 
 ## 시험 결과
 
