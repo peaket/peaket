@@ -3,7 +3,7 @@
 // 회차를 고르면 그 회차의 결제사별 정산서를 읽어 표·카드로 그리고, 이의 제기는 파트너 관리자만 한다(Idempotency-Key는 공용 함수가 붙인다).
 // 계좌는 정산서에 끝 4자리만 오고 이 판은 계좌를 그리지 않는다. 상계 내역 줄은 다른 기능 몫이라 그리지 않는다(F-07-8).
 import { useEffect, useState } from 'react';
-import { AdminOnly } from '@/features/admin-only';
+import { AdminOnly, useAdminGate } from '@/features/admin-only';
 import { createSettlementDispute, listEventSettlements } from '@/shared/api/partner-live';
 import { isProblem } from '@/shared/api/problem';
 import { EmptyCard, ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
@@ -15,7 +15,8 @@ export interface LiveSettleRound {
   label: string;
 }
 
-function DisputeDialog({ item, onClose, onDone }: { item: SettleItemView; onClose: () => void; onDone: () => void }) {
+function DisputeDialog({ item, onClose, onDone, onRefused }: { item: SettleItemView; onClose: () => void; onDone: () => void; onRefused: (text: string) => void }) {
+  const { noteRefusal } = useAdminGate();
   const [reasonCode, setReasonCode] = useState<DisputeReasonCode>('GROSS_AMOUNT');
   const [detail, setDetail] = useState('');
   const [busy, setBusy] = useState(false);
@@ -33,7 +34,9 @@ function DisputeDialog({ item, onClose, onDone }: { item: SettleItemView; onClos
       await createSettlementDispute(item.statementId, { reasonCode, ...(detail.trim() ? { detail: detail.trim() } : {}) });
       onDone();
     } catch (e) {
-      setError(isProblem(e) ? disputeProblemMessage(e) : '서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요');
+      const text = isProblem(e) ? disputeProblemMessage(e) : '서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
+      if (noteRefusal(e)) onRefused(text);
+      else setError(text);
     } finally {
       setBusy(false);
     }
@@ -87,7 +90,8 @@ function DisputeDialog({ item, onClose, onDone }: { item: SettleItemView; onClos
   );
 }
 
-function DisputeAction({ item, isMember, onOpen, block = false }: { item: SettleItemView; isMember: boolean; onOpen: () => void; block?: boolean }) {
+function DisputeAction({ item, onOpen, block = false }: { item: SettleItemView; onOpen: () => void; block?: boolean }) {
+  const { isMember } = useAdminGate();
   const cls = block ? 'btn btn-outline btn-block' : 'btn btn-outline btn-sm';
   if (!item.disputable) return null;
   if (isMember)
@@ -113,14 +117,14 @@ function StatusCell({ item }: { item: SettleItemView }) {
   );
 }
 
-export function LiveSettlePanel({ rounds, isMember }: { rounds: readonly LiveSettleRound[]; isMember: boolean }) {
+export function LiveSettlePanel({ rounds }: { rounds: readonly LiveSettleRound[] }) {
   const [selected, setSelected] = useState(rounds[0]?.eventId ?? '');
   useEffect(() => {
     if (!rounds.some((r) => r.eventId === selected)) setSelected(rounds[0]?.eventId ?? '');
   }, [rounds, selected]);
   const page = useAsync(`event-settlements:${selected}`, (signal) => (selected ? listEventSettlements(selected, signal) : Promise.resolve([])));
   const [dispute, setDispute] = useState<SettleItemView | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   if (rounds.length === 0) return <EmptyCard title="회차가 없습니다">정산서를 볼 회차가 아직 없습니다.</EmptyCard>;
   const view = page.status === 'ready' ? settleStatementsView(page.data) : null;
@@ -144,9 +148,9 @@ export function LiveSettlePanel({ rounds, isMember }: { rounds: readonly LiveSet
       </div>
 
       {message ? (
-        <div className="banner banner-success" role="status">
-          <i className="ic ic-check-circle" aria-hidden="true" />
-          <div className="banner-body">{message}</div>
+        <div className={message.kind === 'ok' ? 'banner banner-success' : 'banner banner-danger'} role={message.kind === 'ok' ? 'status' : 'alert'}>
+          <i className={message.kind === 'ok' ? 'ic ic-check-circle' : 'ic ic-alert-circle'} aria-hidden="true" />
+          <div className="banner-body">{message.text}</div>
         </div>
       ) : null}
       {view?.kycBanner ? (
@@ -220,7 +224,7 @@ export function LiveSettlePanel({ rounds, isMember }: { rounds: readonly LiveSet
                         </td>
                         <td className="num">{i.payoutDateText ?? '—'}</td>
                         <td>
-                          <DisputeAction item={i} isMember={isMember} onOpen={() => setDispute(i)} />
+                          <DisputeAction item={i} onOpen={() => setDispute(i)} />
                         </td>
                       </tr>
                     ))}
@@ -252,7 +256,7 @@ export function LiveSettlePanel({ rounds, isMember }: { rounds: readonly LiveSet
                       <dt>지급 예정</dt>
                       <dd>{i.payoutDateText ?? '—'}</dd>
                     </dl>
-                    <DisputeAction item={i} isMember={isMember} onOpen={() => setDispute(i)} block />
+                    <DisputeAction item={i} onOpen={() => setDispute(i)} block />
                   </li>
                 ))}
               </ul>
@@ -269,9 +273,13 @@ export function LiveSettlePanel({ rounds, isMember }: { rounds: readonly LiveSet
         <DisputeDialog
           item={dispute}
           onClose={() => setDispute(null)}
+          onRefused={(text) => {
+            setDispute(null);
+            setMessage({ kind: 'error', text });
+          }}
           onDone={() => {
             setDispute(null);
-            setMessage('이의를 접수했습니다. 그 정산서만 지급을 멈추고 PEAKET이 확인합니다.');
+            setMessage({ kind: 'ok', text: '이의를 접수했습니다. 그 정산서만 지급을 멈추고 PEAKET이 확인합니다.' });
             page.reload();
           }}
         />

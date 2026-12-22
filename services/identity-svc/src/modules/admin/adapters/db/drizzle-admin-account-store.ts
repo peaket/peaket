@@ -164,13 +164,13 @@ export class DrizzleAdminAccountStore implements AdminManagementStore, AdminAcco
   }
 
   // ── TOTP와 2단계(BOT-120) ──
-  async findLoginById(id: string): Promise<(AdminLoginAccount & { email: string; promoterId: string | null }) | null> {
+  async findLoginById(id: string): Promise<(AdminLoginAccount & { email: string; promoterId: string | null; displayName: string | null }) | null> {
     const [r] = await this.database.db
       .select()
       .from(adminAccount)
       .where(and(eq(adminAccount.id, id), ne(adminAccount.status, 'REMOVED')));
     if (!r) return null;
-    return { id: r.id, role: r.role as AdminRole, status: r.status as AdminStatus, passwordPhc: r.passwordPhc, breachCheckedAt: ms(r.breachCheckedAt), passwordChangeRequired: r.passwordChangeRequired, state: stateOf(r), email: r.email ?? '', promoterId: r.promoterId };
+    return { id: r.id, role: r.role as AdminRole, status: r.status as AdminStatus, passwordPhc: r.passwordPhc, breachCheckedAt: ms(r.breachCheckedAt), passwordChangeRequired: r.passwordChangeRequired, state: stateOf(r), email: r.email ?? '', promoterId: r.promoterId, displayName: r.displayName };
   }
 
   async getTotp(id: string): Promise<AdminTotpState | null> {

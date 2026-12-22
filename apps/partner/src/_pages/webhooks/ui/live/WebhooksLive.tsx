@@ -2,6 +2,7 @@
 // SCR-025 웹훅 연동 실제 API 판(openapi list/create/updatePartnerWebhook·secret-rotations·deliveries·redeliveries).
 // 비밀 원문은 등록·재발급 응답에만 한 번 보이고, 목록에는 발급 시각만 있다.
 import { useEffect, useState } from 'react';
+import { adminButtonProps, useAdminGate } from '@/features/admin-only';
 import {
   createWebhook,
   listWebhookDeliveries,
@@ -29,6 +30,10 @@ import {
   subscriptionText,
   toggleEvent,
 } from '../../model/live';
+
+const MEMBER_WHY = 'wh-live-role';
+
+const adminButton = (isMember: boolean, onClick: () => void, disabled = false) => adminButtonProps(isMember, MEMBER_WHY, { onClick, disabled });
 
 function EventPicker({ selected, onChange, disabled }: { selected: WebhookEventType[]; onChange: (next: WebhookEventType[]) => void; disabled?: boolean }) {
   return (
@@ -87,8 +92,8 @@ function DeliveryTable({ rows, isMember, onRedeliver, busy }: { rows: WebhookDel
                   <span className={view.badge}>{view.label}</span>
                 </td>
                 <td>
-                  {view.canRedeliver && !isMember ? (
-                    <button className="btn btn-outline btn-sm" type="button" disabled={busy === d.deliveryId} onClick={() => onRedeliver(d)}>
+                  {view.canRedeliver ? (
+                    <button className="btn btn-outline btn-sm" type="button" {...adminButton(isMember, () => onRedeliver(d), busy === d.deliveryId)}>
                       다시 보내기
                     </button>
                   ) : null}
@@ -102,7 +107,8 @@ function DeliveryTable({ rows, isMember, onRedeliver, busy }: { rows: WebhookDel
   );
 }
 
-export function LiveWebhooksPage({ isMember }: { isMember: boolean }) {
+export function LiveWebhooksPage() {
+  const { isMember, noteRefusal } = useAdminGate();
   const endpoints = useAsync('webhooks', (signal) => listWebhooks(signal));
   const [endpointId, setEndpointId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
@@ -136,6 +142,12 @@ export function LiveWebhooksPage({ isMember }: { isMember: boolean }) {
 
   const view = endpoint ? endpointView(endpoint) : null;
 
+  function startCreating() {
+    setCreating(true);
+    setNewSecret(null);
+    setEndpointId(null);
+  }
+
   async function save() {
     const check = checkWebhookUrl(url);
     if (!check.ok) {
@@ -158,6 +170,7 @@ export function LiveWebhooksPage({ isMember }: { isMember: boolean }) {
       }
       endpoints.reload();
     } catch (e) {
+      noteRefusal(e);
       setMessage({ kind: 'error', text: problemMessage(e, '웹훅을 저장하지 못했습니다.') });
     } finally {
       setSaving(false);
@@ -173,6 +186,7 @@ export function LiveWebhooksPage({ isMember }: { isMember: boolean }) {
       setMessage({ kind: 'ok', text: endpoint.status === 'ACTIVE' ? '웹훅을 껐습니다.' : '웹훅을 다시 켰습니다.' });
       endpoints.reload();
     } catch (e) {
+      noteRefusal(e);
       setMessage({ kind: 'error', text: problemMessage(e, '웹훅 상태를 바꾸지 못했습니다.') });
     } finally {
       setSaving(false);
@@ -189,6 +203,7 @@ export function LiveWebhooksPage({ isMember }: { isMember: boolean }) {
       setRotateOpen(false);
       endpoints.reload();
     } catch (e) {
+      if (noteRefusal(e)) setRotateOpen(false);
       setMessage({ kind: 'error', text: problemMessage(e, '서명 비밀을 재발급하지 못했습니다.') });
     } finally {
       setRotating(false);
@@ -203,6 +218,7 @@ export function LiveWebhooksPage({ isMember }: { isMember: boolean }) {
       setMessage({ kind: 'ok', text: '같은 webhook-id로 다시 보냅니다.' });
       deliveries.reload();
     } catch (e) {
+      noteRefusal(e);
       setMessage({ kind: 'error', text: problemMessage(e, '다시 보내지 못했습니다.') });
     } finally {
       setRedelivering(null);
@@ -224,7 +240,7 @@ export function LiveWebhooksPage({ isMember }: { isMember: boolean }) {
         </div>
       </div>
       {isMember ? (
-        <div className="banner banner-warning" role="note">
+        <div className="banner banner-warning" role="note" id={MEMBER_WHY}>
           <i className="ic ic-lock" aria-hidden="true" />
           <div className="banner-body">웹훅 등록·서명 비밀 재발급·다시 보내기는 파트너 관리자만 할 수 있습니다</div>
         </div>
@@ -265,35 +281,25 @@ export function LiveWebhooksPage({ isMember }: { isMember: boolean }) {
                 </div>
               </div>
             ) : null}
-            {!isMember ? (
-              <div className="row" style={{ justifyContent: 'flex-end' }}>
-                {creating ? (
-                  <button
-                    className="btn btn-ghost btn-sm"
-                    type="button"
-                    onClick={() => {
-                      setCreating(false);
-                      setEndpointId(list[0]?.endpointId ?? null);
-                    }}
-                  >
-                    등록 취소
-                  </button>
-                ) : (
-                  <button
-                    className="btn btn-outline btn-sm"
-                    type="button"
-                    onClick={() => {
-                      setCreating(true);
-                      setNewSecret(null);
-                      setEndpointId(null);
-                    }}
-                  >
-                    <i className="ic ic-plus" aria-hidden="true" />
-                    새 웹훅 추가
-                  </button>
-                )}
-              </div>
-            ) : null}
+            <div className="row" style={{ justifyContent: 'flex-end' }}>
+              {creating ? (
+                <button
+                  className="btn btn-ghost btn-sm"
+                  type="button"
+                  onClick={() => {
+                    setCreating(false);
+                    setEndpointId(list[0]?.endpointId ?? null);
+                  }}
+                >
+                  등록 취소
+                </button>
+              ) : (
+                <button className="btn btn-outline btn-sm" type="button" {...adminButton(isMember, startCreating)}>
+                  <i className="ic ic-plus" aria-hidden="true" />
+                  새 웹훅 추가
+                </button>
+              )}
+            </div>
             <div className="col" style={{ gap: 8 }}>
               <label className="label" htmlFor="wh-url">
                 웹훅 주소 (필수)
@@ -320,7 +326,7 @@ export function LiveWebhooksPage({ isMember }: { isMember: boolean }) {
                     </span>
                   ) : null}
                 </div>
-                <button className="btn btn-primary" type="button" style={{ height: 48 }} disabled={saving || isMember} onClick={() => void save()}>
+                <button className="btn btn-primary" type="button" style={{ height: 48 }} {...adminButton(isMember, () => void save(), saving)}>
                   {saving ? <span className="spinner" aria-hidden="true" /> : null}
                   {endpoint ? '주소 저장' : '웹훅 등록'}
                 </button>
@@ -331,11 +337,9 @@ export function LiveWebhooksPage({ isMember }: { isMember: boolean }) {
                     <i className="ic ic-check-circle ic-16 tx-success" aria-hidden="true" />
                     저장됨 · 발급 {secretMasked(endpoint.secretIssuedAt)}
                   </p>
-                  {!isMember ? (
-                    <button className="btn btn-outline btn-sm" type="button" disabled={saving} onClick={() => void toggleStatus()}>
-                      {endpoint.status === 'ACTIVE' ? '웹훅 끄기' : '다시 켜기'}
-                    </button>
-                  ) : null}
+                  <button className="btn btn-outline btn-sm" type="button" {...adminButton(isMember, () => void toggleStatus(), saving)}>
+                    {endpoint.status === 'ACTIVE' ? '웹훅 끄기' : '다시 켜기'}
+                  </button>
                 </div>
               ) : null}
             </div>
@@ -385,8 +389,8 @@ export function LiveWebhooksPage({ isMember }: { isMember: boolean }) {
                   </div>
                   <div className="row between wrap" style={{ gap: 8 }}>
                     <p className="t-xs muted">비밀은 발급하거나 재발급한 직후에 한 번만 전체를 보여 드립니다.</p>
-                    {endpoint && !isMember ? (
-                      <button className="btn btn-outline btn-sm" type="button" onClick={() => setRotateOpen(true)}>
+                    {endpoint ? (
+                      <button className="btn btn-outline btn-sm" type="button" {...adminButton(isMember, () => setRotateOpen(true))}>
                         <i className="ic ic-refresh" aria-hidden="true" />
                         서명 비밀 재발급
                       </button>
@@ -443,7 +447,7 @@ export function LiveWebhooksPage({ isMember }: { isMember: boolean }) {
               <EventPicker selected={eventTypes} onChange={setEventTypes} disabled={isMember || saving} />
               <p className="t-xs muted">{subscriptionText(eventTypes)}</p>
               <div className="row" style={{ justifyContent: 'flex-end' }}>
-                <button className="btn btn-outline btn-sm" type="button" disabled={saving || isMember} onClick={() => void save()}>
+                <button className="btn btn-outline btn-sm" type="button" {...adminButton(isMember, () => void save(), saving)}>
                   구독 저장
                 </button>
               </div>

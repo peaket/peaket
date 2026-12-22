@@ -18,7 +18,7 @@ export const screensA: readonly PreviewScreen[] = [
   { id: 'SCR-020', name: '계정 잠금 풀기', path: routes.unlock(), states: UNLOCK_STATES, note: '실제 주소는 /unlock#token=' },
   { id: 'SCR-020', name: '설정 › 내 계정', path: routes.settingsAccount(), states: ACCOUNT_STATES },
   { id: 'SCR-020', name: '설정 › 판매자 정보', path: routes.settingsSeller(), states: SELLER_STATES },
-  { id: 'SCR-020', name: '설정 › 정산 계좌', path: routes.settingsPayout(), states: PAYOUT_STATES, note: '?role=member로 실무자 보기' },
+  { id: 'SCR-020', name: '설정 › 정산 계좌', path: routes.settingsPayout(), states: PAYOUT_STATES, note: '?state=와 함께 ?role=member로 실무자 보기' },
   { id: 'SCR-020', name: '설정 › 팀 계정', path: routes.settingsTeam(), states: TEAM_STATES },
   { id: 'SCR-062', name: '파트너 홈·공연 목록', path: routes.events(), states: HOME_STATES },
   { id: 'SCR-063', name: '공연 개요(회차 허브)', path: routes.event(EVT), states: OVERVIEW_STATES },

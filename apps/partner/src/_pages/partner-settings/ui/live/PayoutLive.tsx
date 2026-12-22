@@ -5,6 +5,7 @@
 // 재인증 실행부(WebAuthn 변환)는 누를 때 늦게 가져온다(docs/frontend.md §4.1).
 import { useState } from 'react';
 import { REFUND_BANKS } from '@peaket/validation/refund-account';
+import { useAdminGate } from '@/features/admin-only';
 import { getPayoutAccount, putPayoutAccount } from '@/shared/api/partner-live';
 import { isProblem } from '@/shared/api/problem';
 import { ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
@@ -17,7 +18,8 @@ const ROLE_REASON = '이 작업은 파트너 관리자만 할 수 있습니다';
 
 type Step = 'closed' | 'reauth' | 'change';
 
-export function PayoutLive({ isMember }: { isMember: boolean }) {
+export function PayoutLive() {
+  const { isMember, noteRefusal } = useAdminGate();
   const account = useAsync('payout-account', (signal) => getPayoutAccount(signal));
   const [step, setStep] = useState<Step>('closed');
   const [password, setPassword] = useState('');
@@ -102,7 +104,9 @@ export function PayoutLive({ isMember }: { isMember: boolean }) {
       setReauthToken('');
       setAccountNumber('');
       const problem = isProblem(e) ? e : null;
-      if (problem && problem.status === 403 && problem.type === 'reauth-required') {
+      if (noteRefusal(e)) {
+        setStep('closed');
+      } else if (problem && problem.status === 403 && problem.type === 'reauth-required') {
         setStep('reauth');
       } else if (problem && (problem.status === 412 || problem.status === 428)) {
         setStep('closed');

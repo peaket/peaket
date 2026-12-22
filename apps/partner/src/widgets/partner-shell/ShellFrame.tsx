@@ -1,17 +1,21 @@
 'use client';
-// 파트너 셸(ds PartnerShell)에 지금 경로·역할·테마·셸 단위 상태를 잇는다. (console) 경로 묶음의 레이아웃이 감싼다.
-// 셸이 맡는 상태(?state=): '메뉴 열림'(서랍) · '긴급 공지 팝업' · '유휴 만료 2분 전 경고' · '유휴 만료'. 역할은 ?role=member 또는 실무자 상태.
-// 미리보기 상태가 없는 라이브 화면은 실제 유휴 시계로 경고하고, 만료되면 로그인 화면으로 보낸다(use-idle-guard, ADR-0505 결정 4).
+// 파트너 셸(ds PartnerShell)에 지금 경로·계정·테마·셸 단위 상태를 잇는다. (console) 경로 묶음의 레이아웃이 감싼다.
+// - 실제 화면(?state= 없음): 로그인한 계정을 서버에서 읽어 그리고 아래 화면과 나눠 쓴다. 로그아웃은 서버 세션을 끝낸다(ADR-0508).
+//   유휴 시계로 경고하고, 만료되면 로그인 화면으로 보낸다(use-idle-guard, ADR-0505 결정 4).
+// - 시안(?state=): 고정 값을 그리고 서버를 부르지 않는다. 셸이 맡는 상태는 '메뉴 열림'(서랍) · '긴급 공지 팝업' ·
+//   '유휴 만료 2분 전 경고' · '유휴 만료'이고, 역할은 ?role=member 또는 실무자 상태다.
 import { usePathname, useSearchParams } from 'next/navigation';
 import type { ReactNode } from 'react';
 import { PartnerShell, type PartnerNavKey } from '@peaket/ds/PartnerShell';
 import { stellaOrg } from '@/entities/partner-org';
 import { me } from '@/entities/partner-user';
+import { PartnerAccountProvider, usePartnerAccount } from '@/entities/partner-session';
 import { notifications, urgentNotice } from '@/entities/notification';
 import { routes } from '@/shared/config/routes';
 import { readParam, resolveRole } from '@/shared/lib/preview';
 import { renderNextLink } from '@/shared/ui/link';
 import { useIdleGuard } from './use-idle-guard';
+import { useLogout } from './use-logout';
 
 function navKey(pathname: string): PartnerNavKey | null {
   if (pathname.startsWith('/events')) return 'events';
@@ -46,44 +50,84 @@ function screenName(key: PartnerNavKey | null): string {
   }
 }
 
+const HREFS = {
+  home: routes.home(),
+  events: routes.events(),
+  products: routes.products(),
+  account: routes.settingsAccount(),
+  seller: routes.settingsSeller(),
+  payout: routes.settingsPayout(),
+  team: routes.settingsTeam(),
+  webhooks: routes.settingsWebhooks(),
+  logout: routes.login(),
+  inbox: routes.events(),
+};
+
 export function ShellFrame({ children }: { children: ReactNode }) {
-  const pathname = usePathname() ?? '/';
-  const sp = useSearchParams();
-  const state = readParam(sp ?? undefined, 'state');
-  const dark = readParam(sp ?? undefined, 'theme') === 'dark';
-  const role = resolveRole(sp ?? undefined);
-  const current = navKey(pathname);
-  const previewIdle = state === '유휴 만료 2분 전 경고' ? 'warning' : state === '유휴 만료' ? 'expired' : null;
-  const liveIdle = useIdleGuard(state === undefined);
+  const state = readParam(useSearchParams() ?? undefined, 'state');
+  if (state !== undefined) return <PreviewShell state={state}>{children}</PreviewShell>;
+  return (
+    <PartnerAccountProvider>
+      <LiveShell>{children}</LiveShell>
+    </PartnerAccountProvider>
+  );
+}
+
+function LiveShell({ children }: { children: ReactNode }) {
+  const current = navKey(usePathname() ?? '/');
+  const dark = readParam(useSearchParams() ?? undefined, 'theme') === 'dark';
+  const { view, retry } = usePartnerAccount();
+  const { status: logoutStatus, onLogout } = useLogout();
+  // 로그아웃이 끝나 화면을 떠나는 중에는 유휴 시계가 다른 주소로 보내지 않게 멈춘다
+  const loggedOut = logoutStatus === 'done';
+  const idle = useIdleGuard(!loggedOut);
+  return (
+    <PartnerShell
+      orgName={view.companyName}
+      userName={view.name}
+      // 이름이 없어 이메일을 이름 자리에 썼으면 같은 글을 두 번 보이지 않는다
+      userEmail={view.emailMasked === view.name ? null : view.emailMasked}
+      avatarText={view.avatarText}
+      role={view.role}
+      accountStatus={view.status}
+      onAccountRetry={retry}
+      logout={{ status: loggedOut ? 'pending' : logoutStatus, onLogout }}
+      current={current}
+      hrefs={HREFS}
+      // 파트너 알림함이 생길 때까지 알림 버튼을 두지 않는다(ADR-0508 결정 5)
+      notifications={null}
+      dark={dark}
+      idle={idle.warning ? 'warning' : null}
+      onIdleContinue={idle.onContinue}
+      idleReturnName={screenName(current)}
+      renderLink={renderNextLink}
+    >
+      {children}
+    </PartnerShell>
+  );
+}
+
+function PreviewShell({ state, children }: { state: string; children: ReactNode }) {
+  const sp = useSearchParams() ?? undefined;
+  const current = navKey(usePathname() ?? '/');
+  const idle = state === '유휴 만료 2분 전 경고' ? 'warning' : state === '유휴 만료' ? 'expired' : null;
   const menu = state === '메뉴 열림';
   const urgent = state === '긴급 공지 팝업';
   // 겹침 상태가 바뀌면 셸을 새로 그려 처음 열린 모양을 맞춘다
-  const overlayKey = `${previewIdle ?? ''}|${menu}|${urgent}`;
+  const overlayKey = `${idle ?? ''}|${menu}|${urgent}`;
   return (
     <PartnerShell
       key={overlayKey}
       orgName={stellaOrg.name}
       userName={me.displayName}
       avatarText={me.avatarText}
-      role={role}
+      role={resolveRole(sp)}
       current={current}
-      hrefs={{
-        home: routes.home(),
-        events: routes.events(),
-        products: routes.products(),
-        account: routes.settingsAccount(),
-        seller: routes.settingsSeller(),
-        payout: routes.settingsPayout(),
-        team: routes.settingsTeam(),
-        webhooks: routes.settingsWebhooks(),
-        logout: routes.login(),
-        inbox: routes.events(),
-      }}
+      hrefs={HREFS}
       notifications={notifications}
-      dark={dark}
+      dark={readParam(sp, 'theme') === 'dark'}
       defaultMenuOpen={menu}
-      idle={previewIdle ?? (liveIdle.warning ? 'warning' : null)}
-      onIdleContinue={state === undefined ? liveIdle.onContinue : undefined}
+      idle={idle}
       idleReturnName={screenName(current)}
       urgentNotice={urgent ? urgentNotice : null}
       renderLink={renderNextLink}

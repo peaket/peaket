@@ -2,9 +2,10 @@
 // SCR-021 5단계 판매 승인 요청 실제 화면(BAT-617, LCH-080, d5 §6.4, ADR-0327).
 // 실제 공연(UUID)은 GET /v1/partner/productions/{productionId}/sale-review로 상태·제목·판매자 정보·회차를 읽고,
 // partner_admin이 POST로 요청하거나 DELETE로 변경을 취소한다. 계좌는 요청 본문에만 쓰고 저장하지 않는다.
-// partner_member는 요청·취소 단추가 없고, 서버 403을 받으면 이 방문 동안 버튼을 끈다.
+// partner_member에게는 요청·취소 단추를 이유 글과 함께 꺼 두고, 역할을 모를 때 서버가 403으로 거절하면 이 방문 동안 끈다(ADR-0508).
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useState } from 'react';
+import { adminButtonProps, useAdminGate } from '@/features/admin-only';
 import { isProblem, problemMessage, problemType } from '@/shared/api/problem';
 import { routes } from '@/shared/config/routes';
 import { Modal } from '@/shared/ui/Modal';
@@ -34,6 +35,8 @@ const SHORTFALL = [
   { value: 'OTHER', label: '기타(직접 입력)' },
 ] as const;
 
+const MEMBER_WHY = 'sr-role';
+
 const fieldId = (field: string) => `f-${field.replaceAll('.', '-')}`;
 
 export function LiveSaleReview({ productionId }: { productionId: string }) {
@@ -41,7 +44,7 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
   const [form, setForm] = useState<SaleReviewForm>(() => emptySaleReviewForm());
   const [issues, setIssues] = useState<SaleReviewIssue[]>([]);
   const [busy, setBusy] = useState(false);
-  const [memberDenied, setMemberDenied] = useState(false);
+  const { isMember, noteRefusal } = useAdminGate();
   const [confirm, setConfirm] = useState<'request' | 'cancel' | null>(null);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
 
@@ -58,7 +61,7 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
       setForm(formFromStatus(s));
     } catch (e) {
       if (isProblem(e) && e.status === 404) setScreen({ kind: 'notfound' });
-      else if (isProblem(e) && e.status === 403) setMemberDenied(true);
+      else if (isProblem(e) && e.status === 403) setScreen({ kind: 'error', message: '이 공연의 판매 승인 현황을 볼 권한이 없습니다.' });
       else setScreen({ kind: 'error', message: problemMessage(e, '판매 승인 현황을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.') });
     }
   }, [productionId]);
@@ -101,7 +104,7 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
       await load();
     } catch (e) {
       const p = problemOf(e);
-      if (p.kind === 'member') setMemberDenied(true);
+      noteRefusal(e);
       setConfirmOpen(false);
       setNotice({ tone: 'bad', text: p.message });
       if (p.reload) await load();
@@ -122,7 +125,7 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
       await load();
     } catch (e) {
       const p = problemOf(e);
-      if (p.kind === 'member') setMemberDenied(true);
+      noteRefusal(e);
       setConfirmOpen(false);
       setNotice({ tone: 'bad', text: p.message });
       if (p.reload) await load();
@@ -189,8 +192,8 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
         </div>
       </div>
 
-      {memberDenied ? (
-        <div className="banner banner-info" role="status" style={{ marginBottom: 12 }}>
+      {isMember ? (
+        <div className="banner banner-info" id={MEMBER_WHY} role="status" style={{ marginBottom: 12 }}>
           <i className="ic ic-lock" aria-hidden="true" />
           <div className="banner-body">
             <span className="banner-title">요청과 변경 취소는 파트너 관리자만 할 수 있습니다</span>
@@ -433,12 +436,12 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
             </Link>
             <div className="row" style={{ gap: 8 }}>
               {view.canCancel ? (
-                <button className="btn btn-outline" type="button" disabled={busy || memberDenied} onClick={() => setConfirm('cancel')}>
+                <button className="btn btn-outline" type="button" {...adminButtonProps(isMember, MEMBER_WHY, { onClick: () => setConfirm('cancel'), disabled: busy })}>
                   변경 취소
                 </button>
               ) : null}
               {view.canRequest ? (
-                <button className="btn btn-primary" type="button" disabled={busy || memberDenied} onClick={openRequest}>
+                <button className="btn btn-primary" type="button" {...adminButtonProps(isMember, MEMBER_WHY, { onClick: openRequest, disabled: busy })}>
                   <i className="ic ic-upload" aria-hidden="true" /> 판매 승인 요청
                 </button>
               ) : null}

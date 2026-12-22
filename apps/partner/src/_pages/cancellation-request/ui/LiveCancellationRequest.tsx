@@ -3,7 +3,7 @@
 // getPartnerProduction으로 공연·회차를 읽고, 요청은 POST /v1/partner/events/{eventId}/cancellation(멱등키)로 보낸다.
 // 상태는 GET 같은 경로로 읽어 판정 대기 → 재판정 대기 → 확정 대기 → 확정·진행 → 일시정지 → 완료/반려를 그린다.
 // 파트너 응답에 없는 미리보기·결제사별 몫·판정자·내부 판정 사유는 그리지 않는다.
-// 실무자 역할을 미리 아는 계약이 없어 첫 방문에는 요청 버튼이 활성이고, 403 partner_member를 받으면 이 방문 동안 버튼을 끈다.
+// 요청은 파트너 관리자만 한다. 역할은 셸이 읽은 내 세션에서 오고, 모를 때 서버가 403으로 거절하면 이 방문 동안 버튼을 끈다(ADR-0508).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import Link from 'next/link';
 import { Button } from '@peaket/ds/Button';
@@ -11,6 +11,7 @@ import { ProgressBar } from '@peaket/ds/ProgressBar';
 import { Select } from '@peaket/ds/Select';
 import { TextArea } from '@peaket/ds/TextArea';
 import { TextField } from '@peaket/ds/TextField';
+import { useAdminGate } from '@/features/admin-only';
 import { getEventCancellation, getProductionDetail, newIdempotencyKey, requestEventCancellation, type PartnerEventCancellationStatus, type PartnerProductionDetail } from '@/shared/api/partner-live';
 import { isProblem, problemType } from '@/shared/api/problem';
 import { Modal } from '@/shared/ui/Modal';
@@ -43,7 +44,7 @@ export function LiveCancellationRequest({ productionId }: { productionId: string
   const [fieldError, setFieldError] = useState<FieldError>(null);
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-  const [memberDenied, setMemberDenied] = useState(false);
+  const { isMember, noteRefusal } = useAdminGate();
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const attemptRef = useRef<Attempt | null>(null);
   const started = useRef(false);
@@ -128,7 +129,7 @@ export function LiveCancellationRequest({ productionId }: { productionId: string
     } catch (e) {
       const mapped = errorOf(e as never);
       setConfirmOpen(false);
-      if (mapped.kind === 'member') setMemberDenied(true);
+      noteRefusal(e);
       if (mapped.kind === 'date-invalid') setFieldError({ field: 'newStartsAt', message: mapped.text });
       setNotice({ tone: 'bad', text: mapped.text });
       if (mapped.kind === 'active') await loadStatus(current.eventId);
@@ -174,8 +175,8 @@ export function LiveCancellationRequest({ productionId }: { productionId: string
           <div className="banner-body">{notice.text}</div>
         </div>
       ) : null}
-      {memberDenied ? (
-        <div className="banner banner-danger" role="alert">
+      {isMember ? (
+        <div className="banner banner-warning" role="note">
           <div className="banner-body">
             <span className="banner-title">요청 권한 없음</span>
             {REQUEST_ADMIN_REASON}
@@ -262,7 +263,7 @@ export function LiveCancellationRequest({ productionId }: { productionId: string
           <p className="t-sm muted">
             연기가 확정되면 환급을 원하는 예매자에게 위약금 없이 전액 환급합니다. 확정과 귀책 판정은 PEAKET이 하고, 확정되면 예매자 전원에게 환불 일정이 안내됩니다.
           </p>
-          <Button className="self-end" size="lg" onClick={openConfirm} disabled={busy || memberDenied || !current} disabledReason={memberDenied ? REQUEST_ADMIN_REASON : undefined}>
+          <Button className="self-end" size="lg" onClick={openConfirm} disabled={!isMember && (busy || !current)} disabledReason={isMember ? REQUEST_ADMIN_REASON : undefined}>
             <i className="ic ic-upload" aria-hidden="true" />
             요청 보내기
           </Button>

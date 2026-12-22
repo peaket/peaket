@@ -1,7 +1,7 @@
 // SCR-023 상품 빌더(/products · /products/new · /products/orders · /products/[id]). 보드 SCR-023-m·t·d를 한 페이지 반응형으로 합쳤다(d5 §6.6, §3.9).
 // 탭 다섯: [상품 목록] /products · [상품 만들기] /products/new · [굿즈 주문 현황] /products/orders · [배송·반품 처리]·[상품 정산]은 /products?state=…
 // 상태(?state=): 굿즈 · 티켓 연동 부가 상품 · 저장 중 · 상품 목록 · 굿즈 주문 현황 · 배송·반품 처리 · 배송 명단 내려받기 · 반품 거절 · 상품 정산 · 메뉴 열림(셸이 서랍을 연다).
-// 실무자 보기는 ?role=member(배송 명단 내려받기·이의 제기가 이유 있는 비활성).
+// 시안의 실무자 보기는 ?state=와 함께 준 ?role=member(배송 명단 내려받기·이의 제기가 이유 있는 비활성).
 import { previewHref } from '@peaket/ds/Preview';
 import { routes } from '@/shared/config/routes';
 import { PRODUCT_STATES } from '@/shared/config/states/scr023';
@@ -99,12 +99,12 @@ export function ProductBuilderPage({ path, fallback, editingName, searchParams }
         live ? <LiveOrdersSection /> : <OrdersSection />
       ) : tab === 'ship' ? (
         live ? (
-          <LiveShippingSection isMember={pv.isMember} />
+          <LiveShippingSection />
         ) : (
           <ShippingSection isMember={pv.isMember} openDownload={st === '배송 명단 내려받기'} openReject={st === '반품 거절'} />
         )
       ) : tab === 'settle' ? (
-        live ? <LiveSettlementSection isMember={pv.isMember} /> : <SettlementSection isMember={pv.isMember} />
+        live ? <LiveSettlementSection /> : <SettlementSection isMember={pv.isMember} />
       ) : live ? (
         <LiveProductListSection newHref={newHref} />
       ) : (

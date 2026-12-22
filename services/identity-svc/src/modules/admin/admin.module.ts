@@ -19,6 +19,7 @@ import { ReauthenticateAdmin } from './application/reauthenticate-admin.js';
 import { RefreshAdminSession } from './application/refresh-admin-session.js';
 import { CheckPasswordOnlyLogins } from './application/check-password-only-logins.js';
 import { GetAdminAuthz } from './application/get-admin-authz.js';
+import { GetMyPartnerSession } from './application/get-my-partner-session.js';
 import { LoginSecondStep } from './application/login-second-step.js';
 import { RequestUnlockLink, UnlockWithLink } from './application/unlock-account.js';
 import { RecordAdminLoginSuccess } from './application/record-login-success.js';
@@ -183,6 +184,7 @@ export class AdminModule {
         CheckPasswordOnlyLogins,
         ChangeAdminPassword,
         GetAdminAuthz,
+        GetMyPartnerSession,
         RefreshAdminSession,
         EndAdminSession,
         ManageAdminAccounts,

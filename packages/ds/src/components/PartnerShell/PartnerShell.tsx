@@ -33,17 +33,34 @@ export interface PartnerShellUrgentNotice {
   meta: string;
 }
 
+/** 계정 값(회사·이름·역할)을 읽는 상태. retrying은 실패한 뒤 다시 읽는 중이다(실패 글과 버튼을 그대로 둔다) */
+export type PartnerShellAccountStatus = "ready" | "loading" | "failed" | "retrying";
+
+/** 서버 세션을 끝내는 로그아웃. 넘기지 않으면 hrefs.logout 링크로 그린다(시안) */
+export interface PartnerShellLogout {
+  status: "idle" | "pending" | "failed";
+  onLogout: () => void;
+}
+
 export interface PartnerShellProps {
-  orgName: string;
-  /** 표시 이름(예: '파트너 담당자') */
-  userName: string;
-  /** 머리의 동그란 글자(예: '스') */
-  avatarText: string;
-  role: PartnerRole;
+  /** 회사 이름. 아직 모르면 null(자리를 비운다) */
+  orgName: string | null;
+  /** 표시 이름(예: '파트너 담당자'). 아직 모르면 null */
+  userName: string | null;
+  /** 계정 메뉴의 가린 이메일 줄. 없으면 그리지 않는다 */
+  userEmail?: string | null;
+  /** 머리의 동그란 글자(예: '스'). 아직 모르면 null */
+  avatarText: string | null;
+  /** 확인한 역할. 모르면 null이고 역할 글을 비운다 */
+  role: PartnerRole | null;
+  accountStatus?: PartnerShellAccountStatus;
+  onAccountRetry?: () => void;
+  logout?: PartnerShellLogout;
   /** 지금 내비 항목. 없으면(팀 계정 등) 아무것도 고르지 않는다 */
   current?: PartnerNavKey | null;
   hrefs: Record<PartnerNavKey, string> & { home: string; logout: string; inbox: string };
-  notifications: readonly PartnerShellNotification[];
+  /** 알림함이 없으면 null이고 알림 버튼을 그리지 않는다(확인하지 못한 '알림 없음'을 보이지 않는다) */
+  notifications: readonly PartnerShellNotification[] | null;
   /** ?theme=dark */
   dark?: boolean;
   /** xl 1440 고밀도(.ps-xl: 본문 최대 폭을 푼다) */
@@ -80,8 +97,12 @@ const SHEET_ON_MOBILE =
 export function PartnerShell({
   orgName,
   userName,
+  userEmail = null,
   avatarText,
   role,
+  accountStatus = "ready",
+  onAccountRetry,
+  logout,
   current,
   hrefs,
   notifications,
@@ -104,15 +125,17 @@ export function PartnerShell({
     setIdleState(idle);
   }
   const [urgentOpen, setUrgentOpen] = useState(urgentNotice !== null);
-  const roleLabel = PARTNER_ROLE_LABEL[role];
-  const unread = notifications.filter((n) => n.unread).length;
+  const roleLabel = role ? PARTNER_ROLE_LABEL[role] : null;
+  // 역할을 읽지 못했으면 관리자 메뉴를 그리고 서버의 403에 맡긴다. 읽는 중에는 비워 둔다(d5 §3.2)
+  const showTeam = role ? role === "partner_admin" : accountStatus !== "loading";
+  const unread = notifications?.filter((n) => n.unread).length ?? 0;
   const ids = useId();
 
   const navLinks = (onPick?: () => void) => (
     <>
       {NAV.filter((n) => n.group === "main").map((n) => navItem(n, onPick))}
       <span className="ps-navgroup">설정</span>
-      {NAV.filter((n) => n.group === "settings" && (n.key !== "team" || role === "partner_admin")).map((n) => navItem(n, onPick))}
+      {NAV.filter((n) => n.group === "settings" && (n.key !== "team" || showTeam)).map((n) => navItem(n, onPick))}
     </>
   );
   function navItem(n: (typeof NAV)[number], onPick?: () => void) {
@@ -169,24 +192,28 @@ export function PartnerShell({
           ),
         })}
         <span className="badge badge-primary">파트너</span>
-        <span className="ps-org max-md:hidden max-lg:ml-0.5 max-lg:pl-2.5 max-lg:text-[13px]">
-          <i className="ic ic-building ic-16" aria-hidden="true" />
-          {orgName}
-        </span>
+        {orgName !== null && (
+          <span className="ps-org max-md:hidden max-lg:ml-0.5 max-lg:pl-2.5 max-lg:text-[13px]">
+            <i className="ic ic-building ic-16" aria-hidden="true" />
+            {orgName}
+          </span>
+        )}
         <span className="grow" />
-        <button
-          className="icon-btn"
-          type="button"
-          aria-label={unread > 0 ? `알림함 ${unread}건` : "알림함"}
-          aria-haspopup="dialog"
-          aria-expanded={popup === "inbox"}
-          aria-controls={`${ids}-inbox`}
-          data-popup-toggle=""
-          onClick={() => setPopup((p) => (p === "inbox" ? null : "inbox"))}
-        >
-          <i className="ic ic-bell" aria-hidden="true" />
-          {unread > 0 && <span className="count-dot">{unread}</span>}
-        </button>
+        {notifications && (
+          <button
+            className="icon-btn"
+            type="button"
+            aria-label={unread > 0 ? `알림함 ${unread}건` : "알림함"}
+            aria-haspopup="dialog"
+            aria-expanded={popup === "inbox"}
+            aria-controls={`${ids}-inbox`}
+            data-popup-toggle=""
+            onClick={() => setPopup((p) => (p === "inbox" ? null : "inbox"))}
+          >
+            <i className="ic ic-bell" aria-hidden="true" />
+            {unread > 0 && <span className="count-dot">{unread}</span>}
+          </button>
+        )}
         <button
           className="acct max-md:hidden"
           type="button"
@@ -216,7 +243,7 @@ export function PartnerShell({
           </span>
         </button>
 
-        {popup === "inbox" && (
+        {popup === "inbox" && notifications && (
           <Popover id={`${ids}-inbox`} label="알림함" onClose={() => setPopup(null)} width={360}>
             <div className="row between" style={{ padding: "2px 4px 8px" }}>
               <h2 className="t-md fw-b">알림함</h2>
@@ -252,11 +279,15 @@ export function PartnerShell({
         {popup === "account" && (
           <Popover id={`${ids}-acct`} label="계정 메뉴" onClose={() => setPopup(null)} width={240} variant="menu">
             <div className="col" style={{ gap: 6, padding: "6px 10px 10px" }}>
-              <span className="t-sm fw-b">{userName}</span>
-              <span>
-                <span className={role === "partner_admin" ? "badge badge-primary" : "badge"}>{roleLabel}</span>
-              </span>
-              <span className="t-xs muted">{orgName}</span>
+              {userName !== null && <span className="t-sm fw-b break-all">{userName}</span>}
+              {userEmail !== null && <span className="t-xs muted break-all">{userEmail}</span>}
+              {roleLabel && (
+                <span>
+                  <span className={role === "partner_admin" ? "badge badge-primary" : "badge"}>{roleLabel}</span>
+                </span>
+              )}
+              {orgName !== null && <span className="t-xs muted">{orgName}</span>}
+              <AccountStatus status={accountStatus} onRetry={onAccountRetry} />
             </div>
             <div className="menu-sep" />
             {renderLinkOrAnchor(renderLink, {
@@ -268,16 +299,7 @@ export function PartnerShell({
                 </>
               ),
             })}
-            {renderLinkOrAnchor(renderLink, {
-              href: hrefs.logout,
-              className: "menu-item",
-              children: (
-                <>
-                  <i className="ic ic-logout ic-16" aria-hidden="true" />
-                  로그아웃
-                </>
-              ),
-            })}
+            <LogoutControl logout={logout} href={hrefs.logout} renderLink={renderLink} className="menu-item" iconClass="ic ic-logout ic-16" />
           </Popover>
         )}
       </header>
@@ -291,11 +313,19 @@ export function PartnerShell({
         id="main"
         tabIndex={-1}
       >
-        <div className="ps-body max-lg:max-w-none max-lg:gap-4">{children}</div>
+        <div className="ps-body max-lg:max-w-none max-lg:gap-4">
+          {/* 답이 오기 전에 메뉴를 닫았어도 끝나지 않은 로그아웃을 알린다 */}
+          {logout?.status === "failed" && popup !== "account" && !menuOpen && <LogoutFailed onRetry={logout.onLogout} />}
+          {children}
+        </div>
       </main>
 
       {menuOpen && (
-        <Drawer orgName={orgName} onClose={() => setMenuOpen(false)} logout={hrefs.logout} renderLink={renderLink}>
+        <Drawer
+          orgName={orgName}
+          onClose={() => setMenuOpen(false)}
+          footer={<LogoutControl logout={logout} href={hrefs.logout} renderLink={renderLink} className="btn btn-outline" iconClass="ic ic-logout" />}
+        >
           {navLinks(() => setMenuOpen(false))}
         </Drawer>
       )}
@@ -372,6 +402,76 @@ export function PartnerShell({
           <IdleReloginForm idPrefix={ids} logoutHref={hrefs.logout} renderLink={renderLink} onDone={() => setIdleState(null)} />
         </Overlay>
       )}
+    </div>
+  );
+}
+
+/** 계정 메뉴 안의 읽는 중·실패 안내. 값을 다 읽었으면 그리지 않는다 */
+function AccountStatus({ status, onRetry }: { status: PartnerShellAccountStatus; onRetry?: () => void }) {
+  if (status === "ready") return null;
+  if (status === "loading") return <span className="t-xs muted">불러오는 중입니다</span>;
+  const retrying = status === "retrying";
+  return (
+    <div className="col" style={{ gap: 6, alignItems: "flex-start" }} role="status">
+      <span className="t-xs tx-danger">계정 정보를 불러오지 못했습니다</span>
+      <button className="btn btn-outline btn-sm" type="button" aria-disabled={retrying || undefined} aria-busy={retrying || undefined} onClick={retrying ? undefined : onRetry}>
+        다시 시도
+      </button>
+    </div>
+  );
+}
+
+/** 계정 메뉴와 메뉴 서랍의 [로그아웃]. 보내는 중에는 눌러도 아무 일이 없고, 실패하면 바로 아래에 알린다 */
+function LogoutControl({
+  logout,
+  href,
+  renderLink,
+  className,
+  iconClass,
+}: {
+  logout?: PartnerShellLogout;
+  href: string;
+  renderLink?: RenderLink;
+  className: string;
+  iconClass: string;
+}) {
+  const buttonRef = useRef<HTMLButtonElement>(null);
+  const label = (
+    <>
+      <i className={iconClass} aria-hidden="true" />
+      로그아웃
+    </>
+  );
+  if (!logout) return renderLinkOrAnchor(renderLink, { href, className, children: label });
+  const pending = logout.status === "pending";
+  return (
+    <>
+      <button ref={buttonRef} className={className} type="button" aria-disabled={pending || undefined} aria-busy={pending || undefined} onClick={pending ? undefined : logout.onLogout}>
+        {label}
+      </button>
+      {logout.status === "failed" && (
+        <LogoutFailed
+          onRetry={() => {
+            // 누르면 이 안내가 사라지므로 초점을 남는 버튼으로 먼저 옮긴다
+            buttonRef.current?.focus();
+            logout.onLogout();
+          }}
+        />
+      )}
+    </>
+  );
+}
+
+function LogoutFailed({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="banner banner-danger" role="alert">
+      <i className="ic ic-alert-circle" aria-hidden="true" />
+      <div className="banner-body col" style={{ gap: 8, alignItems: "flex-start" }}>
+        <span>로그아웃하지 못했습니다</span>
+        <button className="btn btn-outline btn-sm" type="button" onClick={onRetry}>
+          다시 시도
+        </button>
+      </div>
     </div>
   );
 }
@@ -476,15 +576,13 @@ function Overlay({
 
 function Drawer({
   orgName,
-  logout,
+  footer,
   onClose,
-  renderLink,
   children,
 }: {
-  orgName: string;
-  logout: string;
+  orgName: string | null;
+  footer: ReactNode;
   onClose: () => void;
-  renderLink?: RenderLink;
   children: ReactNode;
 }) {
   const ref = useRef<HTMLElement>(null);
@@ -508,22 +606,15 @@ function Drawer({
             <i className="ic ic-close" aria-hidden="true" />
           </button>
         </div>
-        <p className="row t-sm fw-b" style={{ gap: 8, padding: "2px 12px 10px" }}>
-          <i className="ic ic-building ic-16" aria-hidden="true" />
-          {orgName}
-        </p>
+        {orgName !== null && (
+          <p className="row t-sm fw-b" style={{ gap: 8, padding: "2px 12px 10px" }}>
+            <i className="ic ic-building ic-16" aria-hidden="true" />
+            {orgName}
+          </p>
+        )}
         {children}
         <span style={{ marginTop: "auto" }} className="col">
-          {renderLinkOrAnchor(renderLink, {
-            href: logout,
-            className: "btn btn-outline",
-            children: (
-              <>
-                <i className="ic ic-logout" aria-hidden="true" />
-                로그아웃
-              </>
-            ),
-          })}
+          {footer}
         </span>
       </nav>
     </div>

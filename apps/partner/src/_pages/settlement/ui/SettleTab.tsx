@@ -303,7 +303,7 @@ export function SettleTab({
   /** 실제 판의 회차(?state= 없을 때만) */
   liveRounds?: readonly LiveSettleRound[];
 }) {
-  if (liveRounds) return <LiveSettlePanel rounds={liveRounds} isMember={isMember} />;
+  if (liveRounds) return <LiveSettlePanel rounds={liveRounds} />;
   const round = rounds[0] ?? '';
   const ctx: Ctx = { v, isMember, round };
   const stats = [

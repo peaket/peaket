@@ -2,8 +2,9 @@
 // SCR-027 [예매자 명단]·[다운로드 이력] 실제 API 판(openapi listPartnerEventAttendees·attendee-exports).
 // 명단 보기·내려받기는 파트너 관리자만. 내려받기는 비밀번호·TOTP·패스키 재인증(act BOOKER_EXPORT) 뒤에만 된다.
 import { useEffect, useState } from 'react';
+import { useAdminGate } from '@/features/admin-only';
 import { createAttendeeExport, listAttendeeExports, listAttendees } from '@/shared/api/partner-live';
-import { isProblem, isRetentionEnded } from '@/shared/api/problem';
+import { isPartnerAdminRequired, isProblem, isRetentionEnded } from '@/shared/api/problem';
 import { requestBookerExportReauth } from '@/shared/api/reauth';
 import { EmptyCard, ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
 import { Modal } from '@/shared/ui/Modal';
@@ -32,18 +33,46 @@ function AdminLock() {
   );
 }
 
+function LogLock() {
+  return (
+    <div className="card-flat pad col" style={{ gap: 6 }}>
+      <p className="t-sm fw-b">
+        <i className="ic ic-lock" aria-hidden="true" /> 다운로드 이력은 파트너 관리자만 볼 수 있습니다
+      </p>
+    </div>
+  );
+}
+
 export interface LiveRound {
   eventId: string;
   label: string;
 }
 
-export function LiveRosterPanel({ eventName, rounds, isMember }: { eventName: string; rounds: readonly LiveRound[]; isMember: boolean }) {
+export interface LiveRosterPanelProps {
+  eventName: string;
+  rounds: readonly LiveRound[];
+}
+type AdminRosterProps = LiveRosterPanelProps;
+export type LiveExportLogPanelProps = LiveRosterPanelProps;
+type AdminExportLogProps = LiveRosterPanelProps;
+
+/** 명단은 관리자 전용 읽기라 역할을 알기 전에는 부르지 않는다 */
+export function LiveRosterPanel(props: LiveRosterPanelProps) {
+  const { isMember, pending } = useAdminGate();
+  if (props.rounds.length === 0) return <EmptyCard title="회차가 없습니다">명단을 볼 회차가 아직 없습니다.</EmptyCard>;
+  if (isMember) return <AdminLock />;
+  if (pending) return <LoadingCard label="예매자 명단을 불러오는 중입니다" />;
+  return <AdminRoster {...props} />;
+}
+
+function AdminRoster({ eventName, rounds }: AdminRosterProps) {
+  const { noteRefusal } = useAdminGate();
   const [selected, setSelected] = useState(rounds[0]?.eventId ?? '');
   useEffect(() => {
     if (!rounds.some((r) => r.eventId === selected)) setSelected(rounds[0]?.eventId ?? '');
   }, [rounds, selected]);
-  const page = useAsync(`attendees:${selected}:${isMember}`, (signal) =>
-    isMember || !selected ? Promise.resolve({ items: [], nextCursor: null, bookingCount: 0, ticketCount: 0, asOf: new Date().toISOString() }) : listAttendees(selected, { limit: 100 }, signal),
+  const page = useAsync(`attendees:${selected}`, (signal) =>
+    !selected ? Promise.resolve({ items: [], nextCursor: null, bookingCount: 0, ticketCount: 0, asOf: new Date().toISOString() }) : listAttendees(selected, { limit: 100 }, signal),
   );
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('현장 명단 대조(동문 입장 확인용)');
@@ -53,9 +82,6 @@ export function LiveRosterPanel({ eventName, rounds, isMember }: { eventName: st
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
-
-  if (rounds.length === 0) return <EmptyCard title="회차가 없습니다">명단을 볼 회차가 아직 없습니다.</EmptyCard>;
-  if (isMember) return <AdminLock />;
 
   const retention = page.status === 'error' && isRetentionEnded(page.error);
   const forbidden = page.status === 'error' && isProblem(page.error) && page.error.status === 403;
@@ -81,7 +107,8 @@ export function LiveRosterPanel({ eventName, rounds, isMember }: { eventName: st
       setCode('');
       setMessage('명단을 내려받았습니다. 사유와 건수는 다운로드 이력과 접속기록에 남았습니다.');
     } catch (e) {
-      setError(reauthErrorView(e).message);
+      // 역할 거절이면 이 판이 잠금 글로 바뀐다
+      if (!noteRefusal(e)) setError(reauthErrorView(e).message);
     } finally {
       setBusy(false);
     }
@@ -240,23 +267,23 @@ export function LiveRosterPanel({ eventName, rounds, isMember }: { eventName: st
   );
 }
 
-export function LiveExportLogPanel({ eventName, rounds, isMember }: { eventName: string; rounds: readonly LiveRound[]; isMember: boolean }) {
+export function LiveExportLogPanel(props: LiveExportLogPanelProps) {
+  const { isMember, pending } = useAdminGate();
+  if (props.rounds.length === 0) return <EmptyCard title="회차가 없습니다">다운로드 이력을 볼 회차가 아직 없습니다.</EmptyCard>;
+  if (isMember) return <LogLock />;
+  if (pending) return <LoadingCard label="다운로드 이력을 불러오는 중입니다" />;
+  return <AdminExportLog {...props} />;
+}
+
+function AdminExportLog({ eventName, rounds }: AdminExportLogProps) {
   const [selected, setSelected] = useState(rounds[0]?.eventId ?? '');
   useEffect(() => {
     if (!rounds.some((r) => r.eventId === selected)) setSelected(rounds[0]?.eventId ?? '');
   }, [rounds, selected]);
-  const page = useAsync(`exports:${selected}:${isMember}`, (signal) =>
-    isMember || !selected ? Promise.resolve({ items: [], nextCursor: null }) : listAttendeeExports(selected, { limit: 100 }, signal),
+  const page = useAsync(`exports:${selected}`, (signal) =>
+    !selected ? Promise.resolve({ items: [], nextCursor: null }) : listAttendeeExports(selected, { limit: 100 }, signal),
   );
-  if (rounds.length === 0) return <EmptyCard title="회차가 없습니다">다운로드 이력을 볼 회차가 아직 없습니다.</EmptyCard>;
-  if (isMember)
-    return (
-      <div className="card-flat pad col" style={{ gap: 6 }}>
-        <p className="t-sm fw-b">
-          <i className="ic ic-lock" aria-hidden="true" /> 다운로드 이력은 파트너 관리자만 볼 수 있습니다
-        </p>
-      </div>
-    );
+  if (page.status === 'error' && isPartnerAdminRequired(page.error)) return <LogLock />;
 
   return (
     <div className="col" style={{ gap: 16 }}>

@@ -45,7 +45,7 @@ function withState(path: string, keep: Record<string, string | undefined>, state
 export default async function WebhooksPage({ searchParams }: RouteProps) {
   const sp = await searchParams;
   const pv = readPreview(sp, WEBHOOK_STATES, '기본');
-  if (readParam(sp, 'state') === undefined) return <LiveWebhooksPage isMember={pv.isMember} />;
+  if (readParam(sp, 'state') === undefined) return <LiveWebhooksPage />;
   const st = pv.state;
   const off = st === '계속 실패해 꺼짐';
   const noSub = st === '구독 없음';

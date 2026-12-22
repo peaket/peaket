@@ -2,6 +2,8 @@ export {
   PartnerShell,
   PARTNER_ROLE_LABEL,
   type PartnerShellProps,
+  type PartnerShellAccountStatus,
+  type PartnerShellLogout,
   type PartnerRole,
   type PartnerNavKey,
   type PartnerShellNotification,

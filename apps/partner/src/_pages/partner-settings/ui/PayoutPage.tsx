@@ -21,7 +21,7 @@ export default async function PayoutPage({ searchParams }: RouteProps) {
     return (
       <>
         <SettingsFrame current="payout" isMember={pv.isMember} keep={pv.keep}>
-          <PayoutLive isMember={pv.isMember} />
+          <PayoutLive />
         </SettingsFrame>
         <PreviewStateSwitcher path={routes.settingsPayout()} states={PAYOUT_STATES} current={pv.state} keep={pv.keep} />
       </>

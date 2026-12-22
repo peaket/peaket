@@ -2,6 +2,8 @@
 // SCR-023 [상품 정산] 실제 API 판(openapi listPartnerProductSettlements·createPartnerSettlementDispute).
 // payment-svc 정산 모듈·정산서 표·지급대행 어댑터가 없으면 서버가 404/501/503을 주고, 화면은 그 사실을 그대로 알린다.
 import { useState } from 'react';
+import { ADMIN_ONLY_REASON } from '@/entities/partner-user';
+import { AdminOnly, useAdminGate } from '@/features/admin-only';
 import { createSettlementDispute, listProductSettlements, type SettlementStatement } from '@/shared/api/partner-live';
 import { problemMessage } from '@/shared/api/problem';
 import { EmptyCard, ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
@@ -18,7 +20,8 @@ import {
   won,
 } from '../../model/settlement-live';
 
-function DisputeDialog({ statement, onClose, onDone }: { statement: SettlementStatement; onClose: () => void; onDone: () => void }) {
+function DisputeDialog({ statement, onClose, onDone, onRefused }: { statement: SettlementStatement; onClose: () => void; onDone: () => void; onRefused: () => void }) {
+  const { noteRefusal } = useAdminGate();
   const [reasonCode, setReasonCode] = useState<(typeof DISPUTE_REASONS)[number]['code']>('GROSS_AMOUNT');
   const [detail, setDetail] = useState('');
   const [busy, setBusy] = useState(false);
@@ -40,7 +43,8 @@ function DisputeDialog({ statement, onClose, onDone }: { statement: SettlementSt
       await createSettlementDispute(statement.statementId, { reasonCode, ...(detail.trim() ? { detail: detail.trim() } : {}) });
       onDone();
     } catch (e) {
-      setError(problemMessage(e, '이의를 내지 못했습니다.'));
+      if (noteRefusal(e)) onRefused();
+      else setError(problemMessage(e, '이의를 내지 못했습니다.'));
     } finally {
       setBusy(false);
     }
@@ -93,10 +97,28 @@ function DisputeDialog({ statement, onClose, onDone }: { statement: SettlementSt
   );
 }
 
-export function LiveSettlementSection({ isMember }: { isMember: boolean }) {
+/** 이의 제기 버튼. 실무자에게는 이유 글과 함께 꺼 둔다. 표와 휴대폰 카드가 함께 있어 id를 나눈다 */
+function DisputeButton({ statement, index, block = false, onOpen }: { statement: SettlementStatement; index: number; block?: boolean; onOpen: () => void }) {
+  const { isMember } = useAdminGate();
+  if (!canDispute(statement)) return null;
+  const className = block ? 'btn btn-outline btn-block' : 'btn btn-outline btn-sm';
+  if (isMember)
+    return (
+      <AdminOnly isMember id={`ps-live-dp-${index}${block ? '-m' : ''}`} className={className}>
+        이의 제기
+      </AdminOnly>
+    );
+  return (
+    <button className={className} type="button" onClick={onOpen}>
+      이의 제기
+    </button>
+  );
+}
+
+export function LiveSettlementSection() {
   const page = useAsync('product-settlements', (signal) => listProductSettlements({ limit: 100 }, signal));
   const [dispute, setDispute] = useState<SettlementStatement | null>(null);
-  const [message, setMessage] = useState<string | null>(null);
+  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
   const blocked = page.status === 'error' ? settlementBlocked(page.error) : { blocked: false, title: '', detail: '' };
   const items = page.status === 'ready' ? page.data.items : [];
 
@@ -112,9 +134,9 @@ export function LiveSettlementSection({ isMember }: { isMember: boolean }) {
       </p>
 
       {message ? (
-        <div className="banner banner-success" role="status">
-          <i className="ic ic-check-circle" aria-hidden="true" />
-          <div className="banner-body">{message}</div>
+        <div className={message.kind === 'ok' ? 'banner banner-success' : 'banner banner-danger'} role={message.kind === 'ok' ? 'status' : 'alert'}>
+          <i className={message.kind === 'ok' ? 'ic ic-check-circle' : 'ic ic-alert-circle'} aria-hidden="true" />
+          <div className="banner-body">{message.text}</div>
         </div>
       ) : null}
       {page.status === 'loading' ? <LoadingCard label="상품 정산서를 불러오는 중입니다" /> : null}
@@ -192,11 +214,7 @@ export function LiveSettlementSection({ isMember }: { isMember: boolean }) {
                           </div>
                         </td>
                         <td>
-                          {canDispute(s) && !isMember ? (
-                            <button className="btn btn-outline btn-sm" type="button" onClick={() => setDispute(s)}>
-                              이의 제기
-                            </button>
-                          ) : null}
+                          <DisputeButton statement={s} index={i} onOpen={() => setDispute(s)} />
                         </td>
                       </tr>
                     ))}
@@ -226,11 +244,7 @@ export function LiveSettlementSection({ isMember }: { isMember: boolean }) {
                       <dt>상계</dt>
                       <dd>{won(s.offsetAmount)}</dd>
                     </dl>
-                    {canDispute(s) && !isMember ? (
-                      <button className="btn btn-outline btn-block" type="button" onClick={() => setDispute(s)}>
-                        이의 제기
-                      </button>
-                    ) : null}
+                    <DisputeButton statement={s} index={i} block onOpen={() => setDispute(s)} />
                   </li>
                 ))}
               </ul>
@@ -244,9 +258,13 @@ export function LiveSettlementSection({ isMember }: { isMember: boolean }) {
         <DisputeDialog
           statement={dispute}
           onClose={() => setDispute(null)}
+          onRefused={() => {
+            setDispute(null);
+            setMessage({ kind: 'error', text: `이의를 내지 못했습니다. ${ADMIN_ONLY_REASON}` });
+          }}
           onDone={() => {
             setDispute(null);
-            setMessage('이의를 접수했습니다. 그 정산서만 지급을 멈추고 PEAKET이 확인합니다.');
+            setMessage({ kind: 'ok', text: '이의를 접수했습니다. 그 정산서만 지급을 멈추고 PEAKET이 확인합니다.' });
             page.reload();
           }}
         />

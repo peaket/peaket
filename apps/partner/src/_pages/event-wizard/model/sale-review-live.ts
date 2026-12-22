@@ -187,7 +187,8 @@ export type SaleReviewProblemKind = 'member' | 'conflict' | 'validation' | 'notf
 export function problemOf(e: unknown): { kind: SaleReviewProblemKind; message: string; reload: boolean } {
   const p = (typeof e === 'object' && e !== null ? e : {}) as Partial<ProblemShape>;
   if (p.status === 403) {
-    if (p.type === 'partner-admin-required' || p.type === 'forbidden') return { kind: 'member', message: '판매 승인 요청과 변경 취소는 파트너 관리자만 할 수 있습니다.', reload: false };
+    // 요청·취소는 관리자 전용이고 공용 가드는 역할 거절을 이름 없는 403(about:blank)으로 준다
+    if (p.type === 'partner-admin-required' || p.type === 'forbidden' || p.type === 'about:blank') return { kind: 'member', message: '판매 승인 요청과 변경 취소는 파트너 관리자만 할 수 있습니다.', reload: false };
     return { kind: 'unknown', message: '이 화면을 쓸 권한이 없습니다.', reload: false };
   }
   if (p.status === 409) {

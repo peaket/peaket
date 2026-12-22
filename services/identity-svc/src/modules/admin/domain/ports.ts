@@ -229,7 +229,7 @@ export interface LoginStepRow {
 
 export const ADMIN_SECOND_STEP_STORE = Symbol('identity.AdminSecondStepStore');
 export interface AdminSecondStepStore {
-  findLoginById(id: string): Promise<(AdminLoginAccount & { email: string; promoterId: string | null }) | null>;
+  findLoginById(id: string): Promise<(AdminLoginAccount & { email: string; promoterId: string | null; displayName: string | null }) | null>;
   getTotp(id: string): Promise<AdminTotpState | null>;
   /** 대기 시드를 둔다(같은 계정의 앞선 대기 시드는 덮어쓴다). sessionId는 그 대기 시드를 시작한 세션(F-07-13) */
   setTotpPending(id: string, enc: Buffer, now: number, sessionId?: string | null): Promise<boolean>;

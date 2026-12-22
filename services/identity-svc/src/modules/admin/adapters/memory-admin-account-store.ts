@@ -320,9 +320,9 @@ export class MemoryAdminAccountStore implements AdminAccountStore, AdminLoginSto
     return this.#terminated.map((e) => ({ ...e }));
   }
 
-  async findLoginById(id: string): Promise<(AdminLoginAccount & { email: string; promoterId: string | null }) | null> {
+  async findLoginById(id: string): Promise<(AdminLoginAccount & { email: string; promoterId: string | null; displayName: string | null }) | null> {
     const r = this.#rows.get(id);
-    return r && r.status !== 'REMOVED' ? { ...this.#loginView(r), email: r.email, promoterId: r.promoterId } : null;
+    return r && r.status !== 'REMOVED' ? { ...this.#loginView(r), email: r.email, promoterId: r.promoterId, displayName: r.displayName } : null;
   }
 
   async getTotp(id: string): Promise<AdminTotpState | null> {

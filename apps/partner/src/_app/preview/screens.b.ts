@@ -14,7 +14,7 @@ const EVT = PRIMARY_PRODUCTION_ID;
 
 export const screensB: readonly PreviewScreen[] = [
   { id: 'SCR-024', name: '판매 정책 규칙(DSL)', path: routes.eventTab(EVT, 'policy'), states: POLICY_STATES, note: '휴대폰은 보기 전용' },
-  { id: 'SCR-025', name: '웹훅 연동', path: routes.settingsWebhooks(), states: WEBHOOK_STATES, note: '?role=member로 실무자 보기' },
+  { id: 'SCR-025', name: '웹훅 연동', path: routes.settingsWebhooks(), states: WEBHOOK_STATES, note: '?state=와 함께 ?role=member로 실무자 보기' },
   { id: 'SCR-026', name: '실시간 판매 현황', path: routes.eventTab(EVT, 'live'), states: LIVE_STATES, note: '?round=<회차 id>|all · xl 1440 6칸' },
   {
     id: 'SCR-027',

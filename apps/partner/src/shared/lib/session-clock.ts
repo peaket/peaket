@@ -68,6 +68,16 @@ export function markSessionTouched(now = Date.now()): void {
   writeStored(TOUCHED_KEY, touchedAt);
 }
 
+/** 로그아웃했다. 다음에 로그인하는 사람이 앞사람의 시각을 이어받지 않게 지운다 */
+export function forgetSessionTouched(): void {
+  touchedAt = 0;
+  try {
+    globalThis.localStorage?.removeItem(TOUCHED_KEY);
+  } catch {
+    // 저장소를 못 쓰면 지울 것도 없다
+  }
+}
+
 /** 마지막 사람 입력(이 탭과 다른 탭 가운데 늦은 것) */
 export function lastHumanInputAt(): number {
   return Math.max(inputAt, readStored(INPUT_KEY));

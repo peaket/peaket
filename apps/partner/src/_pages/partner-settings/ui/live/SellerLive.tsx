@@ -5,6 +5,7 @@
 // 대화상자는 태블릿·데스크톱에서만 연다(d5 §3.9: 판매자 정보 변경 요청은 휴대폰 범위 밖, 안내 카드는 SellerLiveView).
 import { useState } from 'react';
 import { REFUND_BANKS } from '@peaket/validation/refund-account';
+import { useAdminGate } from '@/features/admin-only';
 import { createSellerProfileChangeRequest, getPartnerSellerProfile, getPayoutAccount, type SellerChangeState, type SellerProfileField } from '@/shared/api/partner-live';
 import { isProblem } from '@/shared/api/problem';
 import { useAsync } from '@/shared/ui/Async';
@@ -30,7 +31,10 @@ interface Loaded {
 
 type Step = 'closed' | 'open';
 
-export function SellerLive({ isMember }: { isMember: boolean }) {
+export function SellerLive({ isMember: memberInPreview }: { isMember: boolean }) {
+  // 페이지가 넘기는 값은 시안의 역할이라 실제 화면에서는 늘 false다. 실제 역할은 내 세션에서 온다
+  const gate = useAdminGate();
+  const isMember = memberInPreview || gate.isMember;
   // 판매자 정보는 필수, 정산 계좌는 없어도 화면을 그린다(Promise.allSettled).
   const loaded = useAsync<Loaded>('seller-profile', async (signal) => {
     const [profile, payout] = await Promise.allSettled([getPartnerSellerProfile(signal), getPayoutAccount(signal)]);
@@ -97,7 +101,10 @@ export function SellerLive({ isMember }: { isMember: boolean }) {
       setMessage({ kind: 'success', text: sellerChangeSuccessText(state) });
     } catch (e) {
       const problem = isProblem(e) ? e : null;
-      if (problem && problem.status === 409) {
+      if (problem && gate.noteRefusal(problem)) {
+        setStep('closed');
+        setMessage({ kind: 'error', text: sellerChangeProblemMessage(problem) });
+      } else if (problem && problem.status === 409) {
         // 다른 사람이 먼저 냈거나 이 요청이 이미 접수됐다. 검토 중 요청을 다시 읽어 배지로 보인다
         setStep('closed');
         setMessage({ kind: 'error', text: sellerChangeProblemMessage(problem) });

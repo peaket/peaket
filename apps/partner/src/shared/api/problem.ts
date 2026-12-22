@@ -22,9 +22,15 @@ export function isReauthRequired(e: unknown): boolean {
   return isProblem(e) && e.status === 403 && problemType(e) === 'reauth-required';
 }
 
-/** 파트너 관리자 권한이 없어 거절된 답(403 partner-admin-required·forbidden)인가 */
+/** 역할이 모자랄 때의 이름. 공용 가드는 이름 없는 403(about:blank)을 준다(packages/platform auth.ts) */
+const ROLE_REFUSALS: readonly (string | undefined)[] = ['partner-admin-required', 'forbidden', 'about:blank'];
+
+/**
+ * 관리자 전용 요청이 역할이 모자라 거절된 답인가. 재인증이 끝난 403(reauth-required) 등은 아니다.
+ * about:blank는 역할 말고 다른 까닭으로도 오므로 관리자 전용 요청의 답에만 쓴다.
+ */
 export function isPartnerAdminRequired(e: unknown): boolean {
-  return isProblem(e) && e.status === 403 && (problemType(e) === 'partner-admin-required' || problemType(e) === 'forbidden');
+  return isProblem(e) && e.status === 403 && ROLE_REFUSALS.includes(problemType(e));
 }
 
 export function isNotFound(e: unknown): boolean {
@@ -51,7 +57,8 @@ export function isNotImplemented(e: unknown): boolean {
 /** 화면에 보일 한 줄. 서버 title·detail 원문은 그대로 보이지 않고, 알려진 유형만 우리 문구로 바꾼다. */
 export function problemMessage(e: unknown, fallback: string): string {
   if (isReauthRequired(e)) return '다시 인증해야 합니다. 비밀번호·인증 앱 코드와 패스키로 확인해 주세요.';
-  if (isPartnerAdminRequired(e)) return '파트너 관리자만 할 수 있습니다.';
+  // 이름 없는 403은 까닭을 단정하지 않고 부르는 쪽의 글(fallback)을 쓴다
+  if (isPartnerAdminRequired(e) && problemType(e) !== 'about:blank') return '파트너 관리자만 할 수 있습니다.';
   if (isRetentionEnded(e)) return '보유 기간이 끝나 볼 수 없습니다.';
   if (isPreconditionFailed(e)) return '다른 사람이 먼저 고쳤습니다. 새로 고친 뒤 다시 시도해 주세요.';
   if (isConflict(e)) return '지금 상태에서는 할 수 없습니다. 새로 고친 뒤 다시 시도해 주세요.';

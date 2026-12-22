@@ -2,6 +2,7 @@
 // SCR-023 [배송·반품 처리] 실제 API 판(openapi listPartnerMerchOrderItems·shipment·arrival-*·merch-delivery-exports).
 // 받는 분은 가린 값만 보이고, 주소 원문은 주문별 보기 API에서만 받는다. 배송 명단 내려받기는 관리자·재인증이다.
 import { useState } from 'react';
+import { adminButtonProps, useAdminGate } from '@/features/admin-only';
 import {
   confirmArrival,
   createDeliveryExport,
@@ -82,7 +83,8 @@ function StatusCell({ o }: { o: MerchOrderItem }) {
   );
 }
 
-export function LiveShippingSection({ isMember }: { isMember: boolean }) {
+export function LiveShippingSection() {
+  const { isMember, noteRefusal } = useAdminGate();
   const [status, setStatus] = useState('');
   const [fulfillment, setFulfillment] = useState('');
   const page = useAsync(`ship:${status}|${fulfillment}`, (signal) =>
@@ -185,7 +187,14 @@ export function LiveShippingSection({ isMember }: { isMember: boolean }) {
       setExportCode('');
       setMessage({ kind: 'ok', text: '배송 명단을 내려받았습니다. 사유와 건수는 접속기록에 남았습니다.' });
     } catch (e) {
-      setExportError(reauthErrorView(e).message);
+      if (noteRefusal(e)) {
+        setExportOpen(false);
+        setExportPassword('');
+        setExportCode('');
+        setMessage({ kind: 'error', text: reauthErrorView(e).message });
+      } else {
+        setExportError(reauthErrorView(e).message);
+      }
     } finally {
       setBusy(null);
     }
@@ -205,7 +214,7 @@ export function LiveShippingSection({ isMember }: { isMember: boolean }) {
         </div>
       </div>
       {isMember ? (
-        <div className="banner banner-warning" role="note">
+        <div className="banner banner-warning" role="note" id="s-dl-role">
           <i className="ic ic-lock" aria-hidden="true" />
           <div className="banner-body">배송 명단 내려받기만 파트너 관리자만 할 수 있습니다. 송장 등록·반품 확인·거절은 실무자도 합니다</div>
         </div>
@@ -233,17 +242,19 @@ export function LiveShippingSection({ isMember }: { isMember: boolean }) {
             ]}
           />
         </div>
-        {!isMember ? (
-          <div className="flex flex-col items-end gap-1 max-md:hidden">
-            <button className="btn btn-outline" type="button" onClick={() => setExportOpen(true)} aria-describedby="s-dl-h">
-              <i className="ic ic-download" aria-hidden="true" />
-              배송 명단 내려받기
-            </button>
-            <span className="t-xs muted" id="s-dl-h">
-              파트너 관리자 · 사유와 재인증이 필요합니다
-            </span>
-          </div>
-        ) : null}
+        <div className="flex flex-col items-end gap-1 max-md:hidden">
+          <button
+            className="btn btn-outline"
+            type="button"
+            {...adminButtonProps(isMember, 's-dl-role', { onClick: () => setExportOpen(true), describedBy: 's-dl-h' })}
+          >
+            <i className="ic ic-download" aria-hidden="true" />
+            배송 명단 내려받기
+          </button>
+          <span className="t-xs muted" id="s-dl-h">
+            파트너 관리자 · 사유와 재인증이 필요합니다
+          </span>
+        </div>
       </div>
 
       {page.status === 'loading' ? <LoadingCard label="배송·반품 목록을 불러오는 중입니다" /> : null}
