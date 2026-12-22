@@ -174,7 +174,8 @@ test('AS-08 ① 필요 없는 로그인은 실패하든 성공하든 창도 외�
   s.server.routes[LOGIN] = ok({ next: 'DONE' });
   await press(s, '로그인');
   await s.until(() => s.moves.length > 0, '열려던 화면으로 이동');
-  assert.deepEqual(s.moves, ['router:/settings/team']);
+  // 라우터로 옮기든 문서를 새로 열든 열려던 주소로 한 번만 간다
+  assert.deepEqual(s.moves.map((to) => to.replace(/^router:/, '')), ['/settings/team']);
   assert.deepEqual(s.scripts, []);
   for (const i of [0, 1]) assert.deepEqual(await firstStep(s, i), { email: EMAIL, password: PASSWORD });
   leavesNoTrace(s, [PASSWORD, '123456']);
@@ -232,8 +233,9 @@ test('AS-08 ④ 428이면 넣은 이메일과 비밀번호를 지우지 않아, 
   assert.equal(sent(s).length, 2);
 });
 
-for (const [n, what, answer] of [['⑤', '장애(503)', UNAVAILABLE], ['⑥', '연결 실패', offline], ['⑦', '바쁨(429)', status(429, 'admin-login-busy', { 'retry-after': '1' })]]) {
-  test(`AS-08 ${n} 토큰을 실은 요청이 ${what}로 끝나도 그 토큰을 다시 쓰지 않는다([다시 시도]도 같다)`, async (t) => {
+// 서버는 토큰을 확인하지 못하면 다시 428을 준다(identity-svc login-password-step.ts)
+for (const [n, what, answer] of [['⑤', '장애(503)', UNAVAILABLE], ['⑥', '연결 실패', offline], ['⑦', '바쁨(429)', status(429, 'admin-login-busy', { 'retry-after': '1' })], ['⑨', '다시 428', HUMAN_REQUIRED]]) {
+  test(`AS-08 ${n} 토큰을 실은 요청이 ${what}(으)로 끝나도 그 토큰을 다시 쓰지 않는다([다시 시도]도 같다)`, async (t) => {
     const s = await openLogin(t, { answer: HUMAN_REQUIRED });
     await login(s);
     const widget = await widgetAppears(s);
@@ -241,6 +243,7 @@ for (const [n, what, answer] of [['⑤', '장애(503)', UNAVAILABLE], ['⑥', '�
     await widget.tell('callback', 'token-lost');
     await press(s, '다음');
     await s.until(() => widget.made.length === 2 && widget.live().length === 1, '새 창');
+    assert.deepEqual([field(s, '업무용 이메일').value, field(s, '비밀번호').value], [EMAIL, PASSWORD], '비밀번호가 틀린 것이 아닌데 지웠다');
     const before = sent(s).length;
     for (const b of buttons(s, '다시 시도')) await s.click(b);
     assert.equal(sent(s).length, before, '쓴 토큰이나 토큰 없이 다시 보냈다');
@@ -248,7 +251,7 @@ for (const [n, what, answer] of [['⑤', '장애(503)', UNAVAILABLE], ['⑥', '�
     s.server.routes[LOGIN] = PASSED;
     await widget.tell('callback', 'token-new');
     await press(s, '다음');
-    assert.equal((await firstStep(s)).humanCheckToken, 'token-new');
+    assert.deepEqual(await firstStep(s), { email: EMAIL, password: PASSWORD, humanCheckToken: 'token-new' });
   });
 }
 

@@ -1,11 +1,11 @@
 // 비밀번호를 바꿔야 하는 세션의 카드(ADR-0519 결정 1~3, d5 §6.1 '비밀번호를 바꿔야 하는 세션', SCR-020, FR-021, auth-controls §3.5).
-// 계획 FEAT-partner-account-security-2026-12-23 AS-01~AS-04·AS-17. 콘솔을 실제로 열고, 서버 대역이 이 세션에 주는 답(바꾸기·로그아웃·갱신 밖은 모두 403)만 바꾼다.
+// 계획 FEAT-partner-account-security-2026-12-23 AS-01~AS-04·AS-17·AS-20. 콘솔을 실제로 열고, 서버 대역이 이 세션에 주는 답(바꾸기·로그아웃·갱신 밖은 모두 403)만 바꾼다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { createElement, Fragment, useState } from 'react';
-import { nameOf, ok, open, status, textOf } from '../../shared/lib/render.test.harness.mjs';
+import { isHidden, nameOf, ok, open, status, textOf } from '../../shared/lib/render.test.harness.mjs';
 import { consoleServer, LOGOUT, openConsole, SELLER, SESSION, TOUCHED_KEY, UNREAD } from '../../shared/lib/render.test.console.mjs';
-import { button, buttons, CHANGE, changeFormTests, CURRENT, everSaid, fields, fill, fillChange, press, REFRESH, says, sendChange } from '../../shared/lib/render.test.auth.mjs';
+import { AGAIN_FIELD, button, buttons, CHANGE, changeFormTests, CURRENT, CURRENT_FIELD, dialogs, everSaid, field, fields, fill, fillChange, NEW, NEW_FIELD, press, REFRESH, says, sendChange } from '../../shared/lib/render.test.auth.mjs';
 
 process.env.TZ = 'America/New_York';
 
@@ -249,6 +249,88 @@ test('AS-02 ⑦ 카드는 Esc로 닫히지 않고, 두 버튼이 이름 그대�
   button(s, '비밀번호 바꾸기');
   assert.match(s.shownText(), /15자 이상 · 문자 조합 규칙 없음 · 유출된 적 있는 비밀번호는 쓸 수 없습니다/);
 });
+
+/* ---------- AS-20 카드가 보이는 동안의 유휴 시계(ADR-0505 결정 4) ---------- */
+
+const IDLE = '2분 뒤 자동으로 잠깁니다';
+/** 보이는 유휴 경고. 가려진 셸 안의 것은 사람이 볼 수 없으므로 세지 않는다 */
+const warnings = (s) => dialogs(s).filter((d) => d.getAttribute('role') === 'alertdialog' && textOf(d).includes(IDLE));
+const IDLE_STARTS = [
+  ['처음부터 뜬 카드', true, {}],
+  ['쓰던 중에 뜬 카드', false, draftPage],
+];
+/** 카드가 떠 있는 화면. 서버 세션을 늘린 때는 NOW이고, 돌려준 때는 그 1분 뒤다. pass(분)은 1분씩 보낸다 */
+async function idleCard(t, startLocked, page, routes = {}) {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: NOW });
+  const server = lockable(routes, { locked: startLocked });
+  const s = await openConsole(t, { server, ...page });
+  await s.settle();
+  server.locked = true;
+  const pass = async (minutes) => {
+    for (let i = 0; i < minutes; i += 1) {
+      t.mock.timers.tick(MIN);
+      await s.settle();
+    }
+  };
+  await pass(1);
+  await appears(s);
+  return { s, pass, reads: () => server.calls.filter((c) => c.method === 'GET').length };
+}
+
+for (const [i, [what, startLocked, page]] of IDLE_STARTS.entries()) {
+  const mark = (n) => `AS-20 ${n}-${i + 1} ${what}`;
+
+  test(`${mark('①')}: 57분에는 경고가 없고 58분에 카드 위로 하나가 보인다. 셸은 계속 가려져 있고 그동안 읽기를 되풀이하지 않는다`, async (t) => {
+    const { s, pass, reads } = await idleCard(t, startLocked, page);
+    const before = reads();
+    await pass(56);
+    assert.equal(warnings(s).length, 0);
+    await pass(1);
+    assert.equal(warnings(s).length, 1, '58분인데 보이는 경고가 없다');
+    assert.equal(buttons(s, '계속 사용', warnings(s)[0]).length, 1);
+    onlyCard(s);
+    assert.equal(reads(), before);
+    assert.deepEqual([s.server.writes(), s.moves], [[], []]);
+  });
+
+  test(`${mark('②')}: [ 계속 사용 ]은 갱신을 한 번 보내고 경고를 닫으며, 적은 글을 두고, 그때부터 다시 센다`, async (t) => {
+    const { s, pass } = await idleCard(t, startLocked, page, { [REFRESH]: status(204) });
+    await fillChange(s, whole);
+    await pass(57);
+    await press(s, '계속 사용', warnings(s)[0]);
+    await s.until(() => warnings(s).length === 0, '경고가 닫힘');
+    assert.deepEqual(s.server.writes(), [REFRESH]);
+    onlyCard(s);
+    assert.deepEqual([CURRENT_FIELD, NEW_FIELD, AGAIN_FIELD].map((name) => field(s, name).value), [CURRENT, NEW, NEW]);
+    await pass(57);
+    assert.deepEqual([warnings(s).length, s.moves], [0, []], '갱신한 때부터 다시 세지 않는다');
+    await pass(1);
+    assert.equal(warnings(s).length, 1);
+  });
+
+  test(`${mark('③')}: 60분이면 지금 주소를 next로 로그인 화면에 한 번만 보낸다`, async (t) => {
+    const { s, pass } = await idleCard(t, startLocked, page);
+    await pass(58);
+    assert.deepEqual(s.moves, []);
+    await pass(1);
+    assert.deepEqual(s.moves, ['/login?next=%2Fsettings%2Faccount']);
+    await pass(3);
+    assert.equal(s.moves.length, 1);
+  });
+
+  test(`${mark('④')}: 로그아웃해 떠나는 중에는 경고도 다른 이동도 없이 로그인 화면으로만 간다`, async (t) => {
+    // 누른 것이 사람 입력이라 세션을 늘리면 시계가 새로 돌아 이 시험이 아무것도 보지 못한다. 갱신이 안 되는 때로 둔다
+    const { s, pass } = await idleCard(t, startLocked, page, { [REFRESH]: status(503) });
+    await pass(56);
+    await press(s, '로그아웃');
+    await s.until(() => s.moves.length > 0, '로그인 화면으로 이동');
+    const from = s.frames.length;
+    await pass(6);
+    assert.deepEqual(s.moves, ['/login']);
+    const warned = s.frames.slice(from).some((f) => f.querySelectorAll('[role="alertdialog"]').some((d) => !isHidden(d)));
+    assert.equal(warned, false, '떠나는 중에 유휴 경고가 떴다');
+  });
+}
 
 /* ---------- AS-03·AS-04·AS-17 폼 ---------- */
 

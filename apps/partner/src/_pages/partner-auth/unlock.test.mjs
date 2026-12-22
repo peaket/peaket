@@ -159,11 +159,13 @@ for (const [n, what, answer] of [['②', '남은 횟수가 0이면', wrong(0)], 
   });
 }
 
-test('AS-06 ④ 보호 잠금(423)은 원인을 쓰지 않고 이 링크로 풀 수 없음만 알린다', async (t) => {
+test('AS-06 ④ 보호 잠금(423)은 원인을 쓰지 않고 운영자의 재초대를 안내하며, 새 링크를 받으라고 하지 않는다', async (t) => {
   const s = await openUnlock(t, { answer: PROTECT });
   await unlock(s);
   await s.until(() => buttons(s, '잠금 풀기').length === 0, '더 넣지 못하는 화면');
-  assert.match(s.shownText(), /운영자 확인 후 재초대|이 링크는 더 쓸 수 없습니다/);
+  assert.match(s.shownText(), /운영자.*재초대/);
+  assert.doesNotMatch(s.shownText(), /해제 링크 다시 받기|더 쓸 수 없습니다/);
+  assert.equal(fields(s, TOTP).length, 0);
   assert.doesNotMatch(s.shownText(), /코드가 (맞지|틀)|\d+번|실패|비밀번호가 (맞지|틀)/);
   forgets(s, [TOKEN]);
 });

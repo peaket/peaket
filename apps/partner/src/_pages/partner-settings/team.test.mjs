@@ -104,6 +104,7 @@ test('AS-15 ⑤ 다음 쪽이 남았으면 (나)를 붙이지 않고, 끝까지 
 for (const [n, what, items, session] of [
   ['⑥', '같은 줄이 둘이면(뒤쪽에 있어도)', [ME, TICKET, { ...ME, lastLoginAt: undefined }], undefined],
   ['⑦', '같은 줄이 없으면', [TICKET, { ...ME, displayName: '한하늘 (옛)' }], undefined],
+  ['⑨', '내 표시 이름이 없으면(목록의 이름도 비었고 이메일이 같아도)', [{ ...ME, displayName: '' }, TICKET], ok(sessionOf({ displayName: null }))],
   ['⑧', '내가 누구인지 읽지 못했으면', [ME, TICKET], status(500)],
 ]) {
   test(`AS-15 ${n} ${what} 아무 줄에도 (나)를 붙이지 않는다`, async (t) => {

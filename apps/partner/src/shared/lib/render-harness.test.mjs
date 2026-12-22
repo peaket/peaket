@@ -4,6 +4,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { Activity, createContext, createElement as h, Fragment, useEffect, useRef, useState } from 'react';
 import { open, serverOf } from './render.test.harness.mjs';
+import { leavesNoTrace } from './render.test.auth.mjs';
 
 const PlainA = ({ children }) => children;
 const PlainB = ({ children }) => children;
@@ -141,3 +142,57 @@ test('AS 도우미 ④ 첫 효과에서 고친 주소를 라우터는 모르고,
   s.routerWritesAddress();
   assert.equal(s.window.location.hash, '');
 });
+
+test('AS 도우미 ⑤ 사라진 요소의 ref는 React처럼 null이 되거나 정리 함수를 부르고, 그 칸의 값을 더 든 것으로 보지 않는다', async (t) => {
+  const calls = [];
+  const plain = (el) => void calls.push(el === null ? '끊음' : '이음');
+  const withCleanup = () => () => void calls.push('정리');
+  let kept;
+  function Page() {
+    const [on, setOn] = useState(true);
+    const ref = useRef(null);
+    kept = ref;
+    return h(Fragment, null, on ? h('input', { ref, id: 'secret', defaultValue: '' }) : null, on ? h('p', { ref: plain }) : null, on ? h('p', { ref: withCleanup }) : null, h('button', { type: 'button', onClick: () => setOn(false) }, '지우기'));
+  }
+  const s = await openPage(t, Page);
+  await s.change(s.all((n) => n.id === 'secret')[0], 'secret-1');
+  assert.deepEqual([kept.current?.id, s.remembers('secret-1'), calls], ['secret', true, ['이음']]);
+  await s.click(s.button('지우기'));
+  assert.deepEqual([kept.current, s.remembers('secret-1')], [null, false]);
+  assert.deepEqual(calls.toSorted(), ['끊음', '이음', '정리'].toSorted());
+});
+
+test('AS 도우미 ⑥ 첫 보내기 버튼이 꺼져 있으면 칸에서 Enter를 쳐도 폼이 가지 않는다', async (t) => {
+  let sent = 0;
+  function Page() {
+    const [busy, setBusy] = useState(false);
+    const onSubmit = (e) => {
+      e.preventDefault();
+      sent += 1;
+      setBusy(true);
+    };
+    return h('form', { onSubmit }, h('input', { id: 'field' }), h('button', { type: 'submit', disabled: busy }, '보내기'));
+  }
+  const s = await openPage(t, Page);
+  s.all((n) => n.id === 'field')[0].focus();
+  await s.key('Enter');
+  await s.key('Enter');
+  assert.equal(sent, 1);
+});
+
+for (const [n, what, write] of [
+  ['⑦', '빈칸을 +로 적은 주소', (secret) => window.history.replaceState(null, '', `/memo?${new URLSearchParams({ p: secret })}`)],
+  ['⑧', '%20으로 적은 주소', (secret) => window.history.replaceState(null, '', `/memo?p=${encodeURIComponent(secret)}`)],
+  ['⑨', '주소 안의 주소', (secret) => window.location.replace(`/login?next=${encodeURIComponent(`/memo?${new URLSearchParams({ p: secret })}`)}`)],
+  ['⑩', '기록의 상태', (secret) => window.history.replaceState({ secret }, '', '/memo')],
+  ['⑪', '저장소', (secret) => window.sessionStorage.setItem('p', JSON.stringify({ secret }))],
+  ['⑫', '콘솔의 오류', (secret) => console.debug(new Error(secret).message)],
+]) {
+  test(`AS 도우미 ${n} 비밀이 남은 자리를 찾는다: ${what}`, async (t) => {
+    const secret = '강가의 돌 +50% & 100';
+    const s = await openPage(t, () => h('button', { type: 'button', onClick: () => write(secret) }, '남기기'));
+    leavesNoTrace(s, [secret]);
+    await s.click(s.button('남기기'));
+    assert.throws(() => leavesNoTrace(s, [secret]), /비밀 값이 남았다/);
+  });
+}

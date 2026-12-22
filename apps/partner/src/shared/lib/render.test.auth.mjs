@@ -64,10 +64,28 @@ export const goOn = (s) => {
   return s.click(found.at(-1));
 };
 
-/** 비밀 값이 주소·저장소·쿠키·콘솔과 요청 주소에 남지 않았는가 */
+/** 주소에 적히는 꼴을 풀어 낸 글들: 빈칸은 %20이나 +로 적히고, next처럼 주소 안의 주소는 겹쳐 적힌다 */
+function decodings(text) {
+  const found = [text];
+  for (let i = 0; i < 3; i += 1) {
+    const before = found.at(-1);
+    const after = before.replace(/\+/g, ' ').replace(/(?:%[0-9a-f]{2})+/gi, (part) => {
+      try {
+        return decodeURIComponent(part);
+      } catch {
+        return part;
+      }
+    });
+    if (after === before) break;
+    found.push(after);
+  }
+  return found;
+}
+/** 비밀 값이 주소·기록의 상태·저장소·쿠키·콘솔과 요청 주소에 남지 않았는가 */
 export function leavesNoTrace(s, secrets) {
   const places = {
     주소: [s.window.location.href, ...s.addresses, ...s.moves],
+    '기록의 상태': [...s.historyStates, JSON.stringify(s.window.history.state) ?? ''],
     저장소: [s.localStorage, s.sessionStorage].flatMap((x) => Array.from({ length: x.length }, (_, i) => `${x.key(i)}=${x.getItem(x.key(i))}`)),
     쿠키: [s.window.document.cookie],
     콘솔: s.logs,
@@ -75,7 +93,7 @@ export function leavesNoTrace(s, secrets) {
   };
   for (const secret of secrets) {
     for (const [place, texts] of Object.entries(places)) {
-      for (const text of texts) for (const form of [secret, encodeURIComponent(secret)]) assert.ok(!text.includes(form), `${place}에 비밀 값이 남았다: ${text.replaceAll(form, '(비밀)')}`);
+      for (const text of texts) assert.ok(!decodings(text).some((form) => form.includes(secret)), `${place}에 비밀 값이 남았다`);
     }
   }
 }
@@ -113,16 +131,21 @@ export const PROTECT = locked({ lock: 'PROTECT' });
 export const UNAVAILABLE = status(503, 'admin-login-unavailable', { 'retry-after': '5' });
 export const BUSY = status(429, 'admin-login-busy', { 'retry-after': '1' });
 
-const at = (name) => (s, box) => s.described(field(s, name, box()));
+/** 칸이 가리키는 오류 글(aria-describedby로 이어진 alert). 늘 있는 안내 글은 세지 않는다 */
+const errorOf = (s, box, name) => {
+  const ids = (field(s, name, box()).getAttribute('aria-describedby') ?? '').split(/\s+/);
+  const isAlert = (n) => n.getAttribute('role') === 'alert';
+  return squash(s.shown((n) => ids.includes(n.id) && (n.closest('[role="alert"]') !== null || flat(n).some(isAlert))).map(shownTextOf).join(' '));
+};
 const FAILURES = [
-  ['지금 비밀번호 틀림', status(422, 'current-password-invalid'), /지금 비밀번호가 맞지 않습니다/, { near: at(CURRENT_FIELD), clears: true }],
-  ['거절: 흔한 비밀번호', rejected('COMMON', '너무 흔한 비밀번호입니다'), /너무 흔한 비밀번호입니다/, { near: at(NEW_FIELD), hint: true }],
-  ['거절: 유출', rejected('BREACHED', '유출된 적이 있는 비밀번호입니다'), /유출된 적이 있는 비밀번호입니다/, { near: at(NEW_FIELD), hint: true }],
-  ['거절: 맥락 말', rejected('CONTEXT', '서비스·회사·계정 이름에 숫자나 기호만 붙인 비밀번호는 쓸 수 없습니다'), /서비스·회사·계정 이름에 숫자나 기호만 붙인 비밀번호는 쓸 수 없습니다/, { near: at(NEW_FIELD), hint: true }],
-  ['거절: 길이', rejected('TOO_SHORT', '15자 이상이어야 합니다'), /15자 이상이어야 합니다/, { near: at(NEW_FIELD), hint: true }],
-  ['거절: 지금 비밀번호와 같음', rejected('SAME_AS_CURRENT', '지금 비밀번호와 다른 비밀번호를 정해 주세요'), /지금 비밀번호와 (다른|같은)/, { near: at(NEW_FIELD) }],
-  ['거절: 화면이 모르는 이유', rejected('SOMETHING_NEW', 'raw-server-detail'), /비밀번호/, { near: at(NEW_FIELD) }],
-  ['유출 목록에 닿지 못함(503)', UNAVAILABLE, /지금은 비밀번호를 확인할 수 없습니다\. 잠시 뒤 다시 시도해 주세요/, { near: at(NEW_FIELD) }],
+  ['지금 비밀번호 틀림', status(422, 'current-password-invalid'), /지금 비밀번호가 맞지 않습니다/, { near: CURRENT_FIELD, clears: true }],
+  ['거절: 흔한 비밀번호', rejected('COMMON', '너무 흔한 비밀번호입니다'), /너무 흔한 비밀번호입니다/, { near: NEW_FIELD, hint: true }],
+  ['거절: 유출', rejected('BREACHED', '유출된 적이 있는 비밀번호입니다'), /유출된 적이 있는 비밀번호입니다/, { near: NEW_FIELD, hint: true }],
+  ['거절: 맥락 말', rejected('CONTEXT', '서비스·회사·계정 이름에 숫자나 기호만 붙인 비밀번호는 쓸 수 없습니다'), /서비스·회사·계정 이름에 숫자나 기호만 붙인 비밀번호는 쓸 수 없습니다/, { near: NEW_FIELD, hint: true }],
+  ['거절: 길이', rejected('TOO_SHORT', '15자 이상이어야 합니다'), /15자 이상이어야 합니다/, { near: NEW_FIELD, hint: true }],
+  ['거절: 지금 비밀번호와 같음', rejected('SAME_AS_CURRENT', '지금 비밀번호와 다른 비밀번호를 정해 주세요'), /지금 비밀번호와 (다른|같은)/, { near: NEW_FIELD }],
+  ['거절: 화면이 모르는 이유', rejected('SOMETHING_NEW', 'raw-server-detail'), /비밀번호/, { near: NEW_FIELD }],
+  ['유출 목록에 닿지 못함(503)', UNAVAILABLE, /지금은 비밀번호를 확인할 수 없습니다\. 잠시 뒤 다시 시도해 주세요/, { near: NEW_FIELD }],
   ['시간 잠금(423)', TIMED, /계정이 15분 동안 잠겼습니다/, { stops: true }],
   ['보호 잠금(423)', PROTECT, /보안을 위해 계정을 잠갔습니다/, { stops: true, never: /\d+분|코드|\d+번|실패/ }],
   ['바쁨(429)', BUSY, /다시 시도/, {}],
@@ -146,18 +169,19 @@ export function changeFormTests(id, where, { open, sees }) {
       await sendChange(s, box);
       await s.until(() => words.test(alertsShown(s)), `${what}의 글`);
       if (near) {
-        assert.match(near(s, box), words, '그 칸이 오류 글을 가리키지 않는다');
-        const other = near(s, box) === at(CURRENT_FIELD)(s, box) ? NEW_FIELD : CURRENT_FIELD;
-        assert.doesNotMatch(at(other)(s, box), words, `${other} 칸도 같은 오류를 가리킨다`);
+        assert.match(errorOf(s, box, near), words, '그 칸이 오류 글을 가리키지 않는다');
+        const other = near === CURRENT_FIELD ? NEW_FIELD : CURRENT_FIELD;
+        assert.doesNotMatch(errorOf(s, box, other), words, `${other} 칸도 같은 오류를 가리킨다`);
       }
       if (hint) assert.ok(s.shownText().includes(HINT), '어떤 비밀번호가 좋은지 알리지 않는다');
       if (never) assert.doesNotMatch(alertsShown(s), never);
       assert.doesNotMatch(s.shownText(), /undefined|null|raw-server-detail|SOMETHING_NEW|password-rejected|admin-/);
       assert.equal(changes(s).length, 1);
+      // 잠긴 때(423)도 폼을 두고 값을 지우지 않는다. 지금 비밀번호는 틀린 때만 지운다
+      assert.equal(field(s, NEW_FIELD, box()).value, NEW);
+      assert.equal(field(s, AGAIN_FIELD, box()).value, NEW);
+      assert.equal(field(s, CURRENT_FIELD, box()).value, clears ? '' : CURRENT);
       if (!stops) {
-        assert.equal(field(s, NEW_FIELD, box()).value, NEW);
-        assert.equal(field(s, AGAIN_FIELD, box()).value, NEW);
-        assert.equal(field(s, CURRENT_FIELD, box()).value, clears ? '' : CURRENT);
         // 그 자리에서 고쳐 다시 보낼 수 있다
         s.server.routes[CHANGE] = status(204);
         if (clears) await fill(s, CURRENT_FIELD, CURRENT, box());
@@ -170,7 +194,7 @@ export function changeFormTests(id, where, { open, sees }) {
   }
 
   for (const [what, values, words] of [
-    ['두 번 적은 값이 다르면', { again: `${NEW}!` }, /(서로 )?(다릅니다|같지 않습니다|다르게)|맞지 않습니다/],
+    ['두 번 적은 값이 다르면', { again: `${NEW}!` }, /두 비밀번호가 다릅니다/],
     ['새 비밀번호가 14자면', { next: '열네 글자짜리 새 비번 4' }, /15자 이상/],
     ['지금 비밀번호를 비우면', { current: '' }, /지금 비밀번호/],
   ]) {

@@ -155,6 +155,22 @@ class LooseElement {
   }
 }
 
+/** 요소에 ref를 잇거나(el) 끊는다(null). 함수 ref가 정리 함수를 돌려줬으면 끊을 때 null 대신 그것을 부른다 */
+function attachRef(el, ref) {
+  if (el.ref === ref) return;
+  detachRef(el);
+  el.ref = ref;
+  if (typeof ref === 'function') el.releaseRef = ref(el);
+  else if (ref) ref.current = el;
+}
+function detachRef(el) {
+  const { ref, releaseRef } = el;
+  Object.assign(el, { ref: undefined, releaseRef: undefined });
+  if (typeof releaseRef === 'function') releaseRef();
+  else if (typeof ref === 'function') ref(null);
+  else if (ref) ref.current = null;
+}
+
 /** 지금 그림을 베껴 둔다. 요소는 다시 그릴 때 고쳐 쓰므로 그대로 두면 지난 그림이 바뀐다 */
 function snapshot(node, parent = null) {
   const copy = Object.assign(new Node(node.tag, node.props, parent), { offscreen: node.offscreen });
@@ -308,9 +324,7 @@ function createRoot(element) {
       el.offscreen = offscreen;
       drawn.set(at, el);
       parent.children.push(el);
-      const { ref } = props;
-      if (typeof ref === 'function') effects.push({ order: 0, fiber: {}, run: () => void ref(el) });
-      else if (ref) ref.current = el;
+      effects.push({ order: 0, fiber: {}, run: () => attachRef(el, props.ref ?? undefined) });
       return walk(props.children, `${at}<${idOf(type)}`, el, seen);
     }
     // key 없는 Fragment 하나만 있는 자리는 React가 없는 것처럼 본다. 씌우거나 벗겨도 안쪽이 남는다
@@ -355,7 +369,12 @@ function createRoot(element) {
       tree = root;
       // 사라진 요소는 화면에서 떼고, 초점이 거기 있었으면 브라우저처럼 잃는다
       const alive = new Set(drawn.values());
-      for (const gone of nodes.values()) if (!alive.has(gone)) gone.isConnected = false;
+      // ref는 React처럼 null로 되돌린다. 그대로 두면 사라진 칸의 값을 화면이 아직 든 것처럼 보인다
+      for (const gone of nodes.values()) {
+        if (alive.has(gone)) continue;
+        gone.isConnected = false;
+        detachRef(gone);
+      }
       nodes = drawn;
       if (globalThis.document?.activeElement?.isConnected === false) globalThis.document.activeElement = null;
       // 그리는 중에 상태가 바뀐 그림(이전 값과 견주는 꼴)은 React가 화면에 내보내지 않으므로 세지 않는다.
@@ -376,6 +395,7 @@ function createRoot(element) {
       if (closed) return;
       closed = true;
       for (const [key, fiber] of [...fibers]) unmount(key, fiber);
+      for (const el of nodes.values()) detachRef(el);
     },
     /** 살아 있는 부품의 상태와 ref에 이 글이 남아 있는가 */
     remembers(secret) {
@@ -495,6 +515,8 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
   const location = { pathname, search, hash, origin: 'https://partner.peaket.example', href: `https://partner.peaket.example${pathname}${search}${hash}`, replace: (to) => void moves.push(String(to)), assign: (to) => assert.fail(`location.assign(${to}): 뒤로 가기로 돌아오지 않게 replace를 쓴다`), reload: () => assert.fail('문서를 다시 열었다') };
   // 주소창. Next 라우터는 첫 효과가 돈 뒤 replaceState를 감싸고, 제 상태(__NA)가 아닌 부름에서만 기억한 주소를 바꾼다(next app-router.js)
   const addresses = [];
+  /** 기록에 함께 넘긴 상태(탭을 되살려도 남는다) */
+  const historyStates = [];
   let remembered = location.href;
   let hydrated = false;
   const show = (url) => {
@@ -505,6 +527,7 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
   const write = (state, _, url) => {
     if (hydrated && !state?.__NA) remembered = new URL(String(url ?? location.href), location.href).href;
     history.state = state ?? { __NA: true };
+    historyStates.push(JSON.stringify(history.state));
     if (url !== undefined && url !== null) show(url);
   };
   const history = { state: { __NA: true }, length: 1, replaceState: write, pushState: write, back() {} };
@@ -558,6 +581,30 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
     form.props.onSubmit?.(event);
     assert.ok(event.defaultPrevented, '폼이 브라우저의 기본 보내기로 나가 칸의 값이 주소에 실린다');
   };
+  /** 누르기를 부모까지 올려 보내고, 막지 않았으면 보내기 버튼의 폼을 보낸다 */
+  const press = (node, event) => {
+    let stopped = false;
+    event.stopPropagation = () => void (stopped = true);
+    for (let n = node; n && !stopped; n = n.parent) {
+      event.currentTarget = n;
+      n.props.onClick?.(event);
+    }
+    if (!stopped) doc.fire('click', event);
+    const button = node.closest('button');
+    const form = button && !event.defaultPrevented && isSubmit(button) ? formOf(button) : null;
+    if (form) submit(form, button);
+  };
+  const clickEvent = (node) => {
+    const event = { type: 'click', target: node, currentTarget: node, defaultPrevented: false, button: 0, preventDefault: () => void (event.defaultPrevented = true) };
+    return event;
+  };
+  const isSubmit = (button) => ['submit', null].includes(button.getAttribute('type'));
+  /** 칸에서 Enter: 브라우저는 폼의 첫 보내기 버튼을 누른 것으로 치고, 그 버튼이 꺼져 있으면 보내지 않는다 */
+  const enter = (form) => {
+    const [first] = s.all((n) => n.tag === 'button' && isSubmit(n) && formOf(n) === form);
+    if (!first) submit(form);
+    else if (!isDisabled(first)) press(first, clickEvent(first));
+  };
   const formOf = (button) => (button.getAttribute('form') ? s.all((n) => n.tag === 'form' && n.id === button.getAttribute('form'))[0] : button.closest('form'));
 
   const s = {
@@ -565,8 +612,9 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
     moves,
     localStorage,
     sessionStorage: window.sessionStorage,
-    /** 화면이 바꾼 주소 모두, 화면이 실은 바깥 스크립트, 콘솔에 적은 글 */
+    /** 화면이 바꾼 주소와 기록의 상태 모두, 화면이 실은 바깥 스크립트, 콘솔에 적은 글 */
     addresses,
+    historyStates,
     scripts,
     logs,
     window,
@@ -634,23 +682,14 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
     },
     /** 사람이 누른 것처럼 부모까지 올려 보낸다. disabled면 브라우저처럼 아무 일도 없다. 링크를 눌러 막히지 않았으면 그 주소를 돌려준다 */
     async click(node) {
-      let stopped = false;
-      const event = { type: 'click', target: node, currentTarget: node, defaultPrevented: false, button: 0, preventDefault: () => void (event.defaultPrevented = true), stopPropagation: () => void (stopped = true) };
+      const event = clickEvent(node);
       win.fire('pointerdown', event);
       doc.fire('pointerdown', event);
       const focusable = node.closest('button,a[href],input,textarea,select');
       if (focusable && !isDisabled(focusable)) focusable.focus();
       root.render();
       const button = node.closest('button');
-      if (!button || !isDisabled(button)) {
-        for (let n = node; n && !stopped; n = n.parent) {
-          event.currentTarget = n;
-          n.props.onClick?.(event);
-        }
-        if (!stopped) doc.fire('click', event);
-        const sends = button && !event.defaultPrevented && ['submit', null].includes(button.getAttribute('type')) ? formOf(button) : null;
-        if (sends) submit(sends, button);
-      }
+      if (!button || !isDisabled(button)) press(node, event);
       const followed = event.defaultPrevented ? null : (node.closest('a')?.getAttribute('href') ?? null);
       await s.settle();
       return followed;
@@ -671,7 +710,7 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
       }
       if (!stopped) doc.fire('keydown', event);
       const form = key === 'Enter' && !event.defaultPrevented && target.tag === 'input' ? target.closest('form') : null;
-      if (form) submit(form);
+      if (form) enter(form);
       await s.settle();
       return event.defaultPrevented;
     },

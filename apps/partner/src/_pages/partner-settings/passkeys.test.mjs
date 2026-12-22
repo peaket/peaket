@@ -137,11 +137,13 @@ test('AS 준비: 대역이 돌려주는 답이 계약과 같다', async () => {
 
 /* ---------- AS-12 목록과 등록 ---------- */
 
-test('AS-12 ① 등록한 패스키마다 이름·등록일·마지막 사용일(KST)이 보이고, 쓴 적 없으면 틀린 날짜를 지어내지 않는다', async (t) => {
+test('AS-12 ① 등록한 패스키마다 이름·등록일·마지막 사용일(KST)이 보이고, 쓴 적 없으면 "사용한 적 없음"이다', async (t) => {
   const { s } = await openAccount(t, [LAPTOP, PHONE]);
   assert.match(rowText(s, '사무실 노트북'), /10\/2/);
   assert.match(rowText(s, '사무실 노트북'), /12\/20/);
   assert.match(rowText(s, '휴대폰'), /11\/5/);
+  assert.ok(rowText(s, '휴대폰').includes('사용한 적 없음'), rowText(s, '휴대폰'));
+  assert.ok(!rowText(s, '사무실 노트북').includes('사용한 적 없음'));
   assert.doesNotMatch(rowText(s, '휴대폰'), /10\/2|12\/20|1\/1|1970|NaN|Invalid|null|undefined/);
   assert.match(s.shownText(), /2개/);
   assert.doesNotMatch(s.shownText(), /다음 기능에서 다룹니다|싱글|multiDevice/);
