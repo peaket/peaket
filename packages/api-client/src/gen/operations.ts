@@ -272,6 +272,7 @@ export type OperationId =
   | 'getInquiry'
   | 'getMyBookingRestriction'
   | 'getMyOpsAuthSession'
+  | 'getMyPartnerAuthSession'
   | 'getNotificationUnreadCount'
   | 'getOpsAdminAccount'
   | 'getOpsApprovalRequest'
@@ -733,6 +734,7 @@ export const OPERATIONS = {
   getInquiry: {operationId: "getInquiry",method: "GET",path: "/v1/inquiries/{inquiryId}",host: "api",kind: "read",cookie: true},
   getMyBookingRestriction: {operationId: "getMyBookingRestriction",method: "GET",path: "/v1/booking-restrictions/me",host: "api",kind: "read",cookie: true},
   getMyOpsAuthSession: {operationId: "getMyOpsAuthSession",method: "GET",path: "/v1/ops/auth/sessions/me",host: "ops-api",kind: "read",cookie: true},
+  getMyPartnerAuthSession: {operationId: "getMyPartnerAuthSession",method: "GET",path: "/v1/partner/auth/sessions/me",host: "partner-api",kind: "read",cookie: true},
   getNotificationUnreadCount: {operationId: "getNotificationUnreadCount",method: "GET",path: "/v1/notification-unread-count",host: "api",kind: "read",cookie: true},
   getOpsAdminAccount: {operationId: "getOpsAdminAccount",method: "GET",path: "/v1/ops/admin-accounts/{adminAccountId}",host: "ops-api",kind: "read",cookie: true},
   getOpsApprovalRequest: {operationId: "getOpsApprovalRequest",method: "GET",path: "/v1/ops/approval-requests/{approvalId}",host: "ops-api",kind: "read",cookie: true},

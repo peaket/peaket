@@ -1,0 +1,395 @@
+// 파트너 화면을 실제로 부르고 누르는 시험 도우미(시험 전용, 계획 FEAT-partner-shell-account-2026-12-22 §5).
+// 저장소에 jsdom이 없어, 부품·훅·문맥·효과를 그대로 부르는 작은 실행부를 둔다. 제품 코드는 하나도 가짜로 바꾸지 않는다.
+// 바꾸는 경계는 셋뿐이다: 네트워크(fetch), 브라우저 전역(window·document·저장소), next의 라우터(render.test.resolve.mjs).
+//   const s = await open({ pathname, search, server, screen: async (load) => element });
+//   s.text() · s.button('로그아웃') · await s.click(노드) · await s.until(() => 조건) · server.count('GET', 경로)
+import assert from 'node:assert/strict';
+import { register } from 'node:module';
+import * as React from 'react';
+
+register('./render.test.resolve.mjs', import.meta.url);
+
+const SRC = new URL('../../', import.meta.url).href;
+export const API = 'https://partner-api.peaket.example';
+
+/* ---------- 작은 React 실행부 ---------- */
+
+// 훅은 react가 지금 실행부(H)에 넘긴다. react-dom도 같은 자리를 채운다. react 판은 잠금 파일에 고정돼 있다
+const internals = React.__CLIENT_INTERNALS_DO_NOT_USE_OR_WARN_USERS_THEY_CANNOT_UPGRADE;
+const TYPE = Object.fromEntries(['fragment', 'strict_mode', 'suspense', 'profiler', 'context', 'consumer', 'memo', 'forward_ref', 'lazy', 'portal'].map((n) => [n, Symbol.for(`react.${n}`)]));
+const changed = (a, b) => !a || !b || a.length !== b.length || a.some((x, i) => !Object.is(x, b[i]));
+const PASS_THROUGH = new Set([TYPE.fragment, TYPE.strict_mode, TYPE.suspense, TYPE.profiler, Symbol.for('react.activity')]);
+
+/** 화면 요소 하나. DOM에서 시험과 제품 코드가 쓰는 만큼만 흉내 낸다 */
+class Node {
+  constructor(tag, props, parent) {
+    Object.assign(this, { tag, props, parent, children: [], isConnected: true, offsetParent: null, style: {} });
+  }
+  getAttribute(name) {
+    const v = this.props[name === 'class' ? 'className' : name];
+    return v === undefined || v === null || v === false ? null : String(v);
+  }
+  matches(selector) {
+    return selector.split(',').some((one) => {
+      const m = /^([a-z]*)(?:\[([\w-]+)(?:="([^"]*)")?\])?$/.exec(one.trim());
+      if (!m) throw new Error(`시험 실행부가 모르는 선택자: ${one}`);
+      if (m[1] && m[1] !== this.tag) return false;
+      if (!m[2]) return Boolean(m[1]);
+      const v = this.getAttribute(m[2]);
+      return v !== null && (m[3] === undefined || m[3] === v);
+    });
+  }
+  closest(selector) {
+    for (let n = this; n; n = n.parent) if (n.matches(selector)) return n;
+    return null;
+  }
+  contains(other) {
+    for (let n = other; n; n = n.parent) if (n === this) return true;
+    return false;
+  }
+  querySelectorAll() {
+    return [];
+  }
+  querySelector() {
+    return null;
+  }
+  addEventListener() {}
+  removeEventListener() {}
+  focus() {}
+}
+
+function createRoot(element) {
+  const fibers = new Map();
+  let dirty = true;
+  let tree = [];
+  let context = new Map();
+  let effects = [];
+  let ids = 0;
+  let closed = false;
+
+  const mark = () => {
+    dirty = true;
+  };
+
+  function dispatcher(fiber) {
+    let at = 0;
+    const cell = (make) => {
+      const i = at++;
+      return (fiber.cells[i] ??= make());
+    };
+    const useReducer = (reduce, init, start) => {
+      const c = cell(() => {
+        const made = { value: start ? start(init) : init };
+        made.dispatch = (action) => {
+          if (fiber.gone) return;
+          const next = made.reduce(made.value, action);
+          if (Object.is(next, made.value)) return;
+          made.value = next;
+          mark();
+        };
+        return made;
+      });
+      c.reduce = reduce;
+      return [c.value, c.dispatch];
+    };
+    const useState = (init) => useReducer((old, v) => (typeof v === 'function' ? v(old) : v), undefined, () => (typeof init === 'function' ? init() : init));
+    const useMemo = (make, deps) => {
+      const c = cell(() => ({}));
+      if (changed(c.deps, deps)) Object.assign(c, { deps, value: make() });
+      return c.value;
+    };
+    const effect = (order) => (run, deps) => {
+      const c = cell(() => ({ effect: true }));
+      if (!changed(c.deps, deps)) return;
+      c.deps = deps;
+      effects.push({ order, fiber, run: () => { c.stop?.(); c.stop = run() ?? undefined; } });
+    };
+    const read = (ctx) => (context.has(ctx) ? context.get(ctx) : ctx._currentValue);
+    return {
+      useReducer,
+      useState,
+      useMemo,
+      useCallback: (fn, deps) => useMemo(() => fn, deps),
+      useRef: (v) => cell(() => ({ current: v })),
+      useId: () => cell(() => ({ id: `t${++ids}` })).id,
+      useInsertionEffect: effect(0),
+      useLayoutEffect: effect(1),
+      useEffect: effect(2),
+      useImperativeHandle: () => {},
+      useDebugValue: () => {},
+      useEffectEvent: (fn) => {
+        const c = cell(() => ({ call: (...a) => c.fn(...a) }));
+        c.fn = fn;
+        return c.call;
+      },
+      useContext: read,
+      readContext: read,
+      useDeferredValue: (v) => v,
+      useTransition: () => [false, (run) => void run()],
+      useOptimistic: (v) => [v, () => {}],
+      useSyncExternalStore: (subscribe, snapshot) => {
+        const c = cell(() => ({}));
+        c.value = snapshot();
+        effect(1)(() => subscribe(() => {
+          if (!Object.is(snapshot(), c.value)) mark();
+        }), [subscribe]);
+        return c.value;
+      },
+      use: (usable) => {
+        if (usable?.$$typeof === TYPE.context) return read(usable);
+        if (usable.status === 'fulfilled') return usable.value;
+        if (usable.status === 'rejected') throw usable.reason;
+        throw usable;
+      },
+    };
+  }
+
+  function call(type, props, key, parent, seen) {
+    let fiber = fibers.get(key);
+    if (!fiber || fiber.type !== type) {
+      if (fiber) unmount(key, fiber);
+      fiber = { type, cells: [], gone: false };
+      fibers.set(key, fiber);
+    }
+    seen.add(key);
+    const before = internals.H;
+    internals.H = dispatcher(fiber);
+    let out;
+    try {
+      out = type(props);
+    } catch (thrown) {
+      if (typeof thrown?.then !== 'function') throw thrown;
+      thrown.status ??= 'pending';
+      thrown.then(
+        (value) => { Object.assign(thrown, { status: 'fulfilled', value }); mark(); },
+        (reason) => { Object.assign(thrown, { status: 'rejected', reason }); mark(); },
+      );
+      out = null;
+    } finally {
+      internals.H = before;
+    }
+    walk(out, `${key}>`, parent, seen);
+  }
+
+  function walk(node, key, parent, seen) {
+    if (node === null || node === undefined || typeof node === 'boolean') return;
+    if (typeof node === 'string' || typeof node === 'number') return void parent.children.push(String(node));
+    if (Array.isArray(node)) return node.forEach((child, i) => walk(child, `${key}/${child?.key ?? i}`, parent, seen));
+    if (node.$$typeof === TYPE.lazy) return walk(node._init(node._payload), key, parent, seen);
+    if (typeof node[Symbol.iterator] === 'function') return walk([...node], key, parent, seen);
+    let { type } = node;
+    const { props } = node;
+    const at = `${key}#${node.key ?? ''}`;
+    if (typeof type === 'string') {
+      const el = new Node(type, props, parent);
+      parent.children.push(el);
+      const { ref } = props;
+      if (typeof ref === 'function') effects.push({ order: 0, fiber: {}, run: () => void ref(el) });
+      else if (ref) ref.current = el;
+      return walk(props.children, at, el, seen);
+    }
+    if (PASS_THROUGH.has(type)) return walk(props.children, at, parent, seen);
+    if (type.$$typeof === TYPE.portal) return walk(node.children, at, parent, seen);
+    if (type.$$typeof === TYPE.context) {
+      const before = context;
+      context = new Map(before).set(type, props.value);
+      walk(props.children, at, parent, seen);
+      context = before;
+      return;
+    }
+    if (type.$$typeof === TYPE.consumer) return walk(props.children(context.has(type._context) ? context.get(type._context) : type._context._currentValue), at, parent, seen);
+    while (type.$$typeof === TYPE.memo || type.$$typeof === TYPE.lazy) type = type.$$typeof === TYPE.memo ? type.type : type._init(type._payload);
+    if (type.$$typeof === TYPE.forward_ref) return call((type.asFunction ??= (p) => type.render(p, p.ref ?? null)), props, at, parent, seen);
+    if (type.prototype?.isReactComponent) return walk(props.children, at, parent, seen);
+    return call(type, props, at, parent, seen);
+  }
+
+  function unmount(key, fiber) {
+    fiber.gone = true;
+    for (const c of fiber.cells) if (c.effect) c.stop?.();
+    fibers.delete(key);
+  }
+
+  function render() {
+    for (let round = 0; dirty; round += 1) {
+      assert.ok(round < 100, '화면이 끝없이 다시 그려진다');
+      dirty = false;
+      effects = [];
+      const root = new Node('root', {}, null);
+      const seen = new Set();
+      walk(element, 'r', root, seen);
+      // 그리는 중에 상태가 바뀌면(이전 값과 견주는 꼴) React처럼 효과 없이 다시 그린다. 이때 등록한 효과는 다음 판에서 다시 건다
+      tree = root;
+      for (const [key, fiber] of [...fibers]) if (!seen.has(key)) unmount(key, fiber);
+      for (const e of effects.sort((a, b) => a.order - b.order)) if (!e.fiber.gone) e.run();
+    }
+  }
+
+  return {
+    render() {
+      if (!closed) render();
+      return tree;
+    },
+    close() {
+      closed = true;
+      for (const [key, fiber] of [...fibers]) unmount(key, fiber);
+    },
+  };
+}
+
+/* ---------- 화면에서 찾기 ---------- */
+
+const flat = (node) => node.children.flatMap((c) => (typeof c === 'string' ? [] : [c, ...flat(c)]));
+/** 화면에 보이는 글. 그림(aria-hidden)은 빼지 않는다: 동그란 글자처럼 눈에 보이는 값도 시안 값이면 안 된다 */
+export const textOf = (node) => node.children.map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
+export const nameOf = (node) => (node.getAttribute('aria-label') ?? textOf(node)).replace(/\s+/g, ' ').trim();
+/** 눌러도 되지 않는 버튼인가(disabled·aria-disabled) */
+export const isOff = (node) => node.props.disabled === true || node.getAttribute('aria-disabled') === 'true';
+
+/* ---------- 네트워크 대역 ---------- */
+
+const json = (status, body, headers = {}) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'content-type': status >= 400 ? 'application/problem+json' : 'application/json', ...headers } });
+export const ok = (body) => () => json(200, body);
+export const status = (code, type = 'about:blank') => () => (code === 204 ? new Response(null, { status: 204 }) : json(code, { type: type.includes(':') ? type : `https://peaket.example/problems/${type}`, title: type, status: code }));
+/** 연결이 끊긴 때 브라우저 fetch가 던지는 오류. 읽기(GET)에는 쓰지 않는다: 클라이언트가 잠시 뒤 다시 보내 그 요청이 다음 시험으로 샌다 */
+export const offline = () => {
+  throw new TypeError('Failed to fetch');
+};
+/** 답을 붙잡아 둔다. release()하면 그 답을 준다 */
+export function held(answer) {
+  let release;
+  const gate = new Promise((r) => (release = r));
+  return Object.assign(async (req) => (await gate, answer(req)), { release });
+}
+
+/** 서버 대역: '메서드 경로' → 답 만드는 함수. 표에 없는 경로는 404다. calls에 받은 요청이 쌓인다 */
+export function serverOf(routes) {
+  const calls = [];
+  return {
+    routes: { ...routes },
+    calls,
+    count: (method, path) => calls.filter((c) => c.method === method && c.path === path).length,
+    /** 읽기가 아닌 요청 */
+    writes: () => calls.filter((c) => c.method !== 'GET').map((c) => `${c.method} ${c.path}`),
+    async fetch(input, init = {}) {
+      const url = new URL(String(input));
+      assert.equal(url.origin, API, '파트너 API가 아닌 곳을 불렀다');
+      const req = { method: init.method ?? 'GET', path: url.pathname, query: url.search, body: init.body, credentials: init.credentials };
+      calls.push(req);
+      const answer = this.routes[`${req.method} ${req.path}`] ?? status(404, 'not-found');
+      const aborted = new Promise((_, reject) => init.signal?.addEventListener('abort', () => reject(init.signal.reason), { once: true }));
+      return Promise.race([Promise.resolve().then(() => answer(req)), aborted]);
+    },
+  };
+}
+
+/* ---------- 화면 열기 ---------- */
+
+function memoryStorage(seed) {
+  const map = new Map(Object.entries(seed));
+  return { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, String(v)), removeItem: (k) => void map.delete(k), clear: () => map.clear(), key: (i) => [...map.keys()][i] ?? null, get length() { return map.size; } };
+}
+
+function eventTarget() {
+  const fns = new Map();
+  return {
+    addEventListener: (type, fn) => void fns.set(type, new Set([...(fns.get(type) ?? []), fn])),
+    removeEventListener: (type, fn) => void fns.get(type)?.delete(fn),
+    fire: (type, event) => [...(fns.get(type) ?? [])].forEach((fn) => fn(event)),
+  };
+}
+
+const tick = () => new Promise((resolve) => setImmediate(resolve));
+let versions = 0;
+
+/**
+ * 새 문서로 화면 하나를 연다. screen은 load(파트너 앱 src 기준 경로)로 모듈을 가져와 그릴 요소를 돌려준다.
+ * moves에는 문서 이동(location.replace)이 쌓인다. 묻는 창(confirm)과 location.assign은 부르면 실패한다.
+ */
+export async function open(t, { pathname, search = '', server, screen, storage = {} }) {
+  const version = `?v=${++versions}`;
+  const moves = [];
+  const localStorage = memoryStorage(storage);
+  const win = eventTarget();
+  const doc = eventTarget();
+  const location = { pathname, search, hash: '', origin: 'https://partner.peaket.example', href: `https://partner.peaket.example${pathname}${search}`, replace: (to) => void moves.push(String(to)), assign: (to) => assert.fail(`location.assign(${to}): 뒤로 가기로 돌아오지 않게 replace를 쓴다`), reload: () => assert.fail('문서를 다시 열었다') };
+  const document = { ...doc, visibilityState: 'visible', activeElement: null, body: new Node('body', {}, null), documentElement: new Node('html', {}, null), contains: () => false, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null };
+  const window = { ...win, location, document, localStorage, sessionStorage: memoryStorage({}), navigator: globalThis.navigator, confirm: () => assert.fail('로그아웃을 물었다'), matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, performance: { now: () => 0, getEntriesByType: () => [] } };
+  const navigate = (to) => void moves.push(`router:${to}`);
+  const globals = { window, document, localStorage, location, fetch: (u, i) => server.fetch(u, i), testNext: { pathname, search, router: { push: navigate, replace: navigate, refresh() {}, prefetch() {}, back() {} } } };
+  const before = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
+  for (const [k, value] of Object.entries(globals)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
+
+  const load = (path) => import(`${SRC}${path}${version}`);
+  // 늦게 가져오는 모듈을 미리 읽어 둔다. '요청이 나가지 않는다'를 볼 때 모듈 읽기가 늦어서 안 나간 것과 섞이지 않는다
+  await Promise.all(['shared/api/index.ts', 'shared/api/partner-live.ts', 'shared/api/reauth.ts'].map(load));
+  const root = createRoot(await screen(load));
+
+  const s = {
+    server,
+    moves,
+    localStorage,
+    /** 모듈 하나를 이 화면과 같은 문서 것으로 가져온다 */
+    load,
+    tree: () => root.render(),
+    all: (pick) => flat(root.render()).filter(pick),
+    text: () => textOf(root.render()),
+    buttons: (name) => s.all((n) => n.tag === 'button' && (name instanceof RegExp ? name.test(nameOf(n)) : nameOf(n) === name)),
+    button(name) {
+      const [found] = s.buttons(name);
+      assert.ok(found, `[${name}] 버튼이 없다. 있는 버튼: ${s.all((n) => n.tag === 'button').map(nameOf).join(' | ')}`);
+      return found;
+    },
+    /** aria-describedby가 가리키는 글(그 id의 요소가 화면에 있어야 한다) */
+    described(node) {
+      const ids = (node.getAttribute('aria-describedby') ?? '').split(/\s+/).filter(Boolean);
+      return s.all((n) => ids.includes(n.getAttribute('id'))).map(textOf).join(' ');
+    },
+    alerts: () => s.all((n) => n.getAttribute('role') === 'alert').map(textOf).join('\n'),
+    /** 끝난 답이 화면에 다 반영될 때까지 돌린다(붙잡힌 요청은 기다리지 않는다) */
+    async settle() {
+      for (let i = 0; i < 25; i += 1) {
+        root.render();
+        await tick();
+      }
+      root.render();
+    },
+    async until(check, what) {
+      const limit = Date.now() + 5_000;
+      for (;;) {
+        root.render();
+        if (check()) return;
+        assert.ok(Date.now() < limit, `${what}: 5초 안에 되지 않았다.\n화면: ${s.text()}\n요청: ${server.calls.map((c) => `${c.method} ${c.path}`).join(', ')}`);
+        await tick();
+      }
+    },
+    /** 사람이 누른 것처럼 부모까지 올려 보낸다. disabled면 브라우저처럼 아무 일도 없다 */
+    async click(node) {
+      let stopped = false;
+      const event = { type: 'click', target: node, currentTarget: node, defaultPrevented: false, button: 0, preventDefault: () => void (event.defaultPrevented = true), stopPropagation: () => void (stopped = true) };
+      win.fire('pointerdown', event);
+      doc.fire('pointerdown', event);
+      root.render();
+      if (node.closest('button')?.props.disabled !== true) {
+        for (let n = node; n && !stopped; n = n.parent) {
+          event.currentTarget = n;
+          n.props.onClick?.(event);
+        }
+        if (!stopped) doc.fire('click', event);
+      }
+      await s.settle();
+    },
+    async change(node, value) {
+      node.props.onChange?.({ target: { value, checked: value }, currentTarget: { value } });
+      await s.settle();
+    },
+  };
+  t.after(async () => {
+    root.close();
+    for (const answer of Object.values(server.routes)) answer.release?.();
+    await tick();
+    for (const [k, d] of Object.entries(before)) if (d) Object.defineProperty(globalThis, k, d); else delete globalThis[k];
+  });
+  await s.settle();
+  return s;
+}

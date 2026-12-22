@@ -56,12 +56,10 @@ test('SCR044_실무자_403은_문구를_보이고_그_방문_동안_버튼을_�
   assert.match(live, /const \[memberDenied, setMemberDenied\] = useState\(false\)/);
   assert.match(live, /if \(mapped\.kind === 'member'\) setMemberDenied\(true\)/);
   assert.match(live, /const REQUEST_ADMIN_REASON = '회차 취소·연기 요청은 파트너 관리자만 할 수 있습니다'/);
-  assert.match(live, /disabled=\{busy \|\| memberDenied \|\| !current\}/);
-  assert.match(live, /disabledReason=\{memberDenied \? REQUEST_ADMIN_REASON : undefined\}/);
-  assert.match(live, /\{memberDenied \? \(/);
   assert.match(live, /<span className="banner-title">요청 권한 없음<\/span>/);
-  // 역할을 미리 아는 계약이 없어 첫 방문에는 버튼이 활성이다(서버가 403으로 막는다)
-  assert.doesNotMatch(live, /role ===|useChosenRole|searchParams[^\n]*role/);
+  // 역할을 아는 실무자에게는 처음부터 꺼진다. 그 동작은 _app/layouts/member-role.test.mjs(SA-06 7)가 눌러서 본다(ADR-0508 결정 3).
+  // 주소의 ?role=로 정하지 않는다
+  assert.doesNotMatch(live, /searchParams[^\n]*role/);
 });
 
 test('SCR044_내부_값은_live에서_그리지_않는다', () => {

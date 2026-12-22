@@ -126,6 +126,7 @@ import type {
   PartnerSaleReviewStatus,
   PartnerSalesReport,
   PartnerSecuritySettings,
+  PartnerSessionSelf,
   PartnerSettlementExportCreate,
   PartnerTeamAccountPage,
   PartnerTodoSummary,
@@ -445,7 +446,135 @@ export const useCreatePartnerAuthSession = <TError = ErrorType<ProblemResponse |
       > => {
       return useMutation(getCreatePartnerAuthSessionMutationOptions(options), queryClient);
     }
-    export type deleteMyPartnerAuthSessionResponse204 = {
+    export type getMyPartnerAuthSessionResponse200 = {
+  data: PartnerSessionSelf
+  status: 200
+}
+
+export type getMyPartnerAuthSessionResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getMyPartnerAuthSessionResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type getMyPartnerAuthSessionResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type getMyPartnerAuthSessionResponseSuccess = (getMyPartnerAuthSessionResponse200) & {
+  headers: Headers;
+};
+export type getMyPartnerAuthSessionResponseError = (getMyPartnerAuthSessionResponse401 | getMyPartnerAuthSessionResponse403 | getMyPartnerAuthSessionResponse503) & {
+  headers: Headers;
+};
+
+export const getGetMyPartnerAuthSessionUrl = () => {
+
+
+
+
+  return `/v1/partner/auth/sessions/me`
+}
+
+/**
+ * FR-021, SCR-020, SCR-062, ADR-0508 결정 1. identity-svc가 답한다. 파트너 콘솔이 위 바·계정 메뉴·'내 계정' 프로필과 실무자 화면을 그리려고 부른다. 계정 ID·이메일 원문·판매자 ID·세션 ID는 싣지 않는다. 회사 이름은 GET /v1/partner/seller-profile의 seller.legalName이다. 비밀번호를 바꿔야 하는 세션도 부를 수 있다(로그아웃과 같다). 역할은 화면 표시용일 뿐이고 권한은 서버가 요청마다 다시 확인한다. Cache-Control: no-store
+ * @summary 내 파트너 세션 정보(표시 이름·가린 이메일·역할, 콘솔 셸 그리기용)
+ */
+export const getMyPartnerAuthSession = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getMyPartnerAuthSessionResponseSuccess> => {
+
+  return orvalFetch<getMyPartnerAuthSessionResponseSuccess>(getGetMyPartnerAuthSessionUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetMyPartnerAuthSessionQueryKey = () => {
+    return [
+    `/v1/partner/auth/sessions/me`
+    ] as const;
+    }
+
+
+export const getGetMyPartnerAuthSessionQueryOptions = <TData = Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetMyPartnerAuthSessionQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getMyPartnerAuthSession>>> = ({ signal }) => getMyPartnerAuthSession({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetMyPartnerAuthSessionQueryResult = NonNullable<Awaited<ReturnType<typeof getMyPartnerAuthSession>>>
+export type GetMyPartnerAuthSessionQueryError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>
+
+
+export function useGetMyPartnerAuthSession<TData = Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMyPartnerAuthSession>>,
+          TError,
+          Awaited<ReturnType<typeof getMyPartnerAuthSession>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetMyPartnerAuthSession<TData = Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getMyPartnerAuthSession>>,
+          TError,
+          Awaited<ReturnType<typeof getMyPartnerAuthSession>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetMyPartnerAuthSession<TData = Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 내 파트너 세션 정보(표시 이름·가린 이메일·역할, 콘솔 셸 그리기용)
+ */
+
+export function useGetMyPartnerAuthSession<TData = Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getMyPartnerAuthSession>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetMyPartnerAuthSessionQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type deleteMyPartnerAuthSessionResponse204 = {
   data: void
   status: 204
 }

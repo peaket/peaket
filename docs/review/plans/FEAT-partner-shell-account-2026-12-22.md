@@ -58,7 +58,7 @@
 
 - 파트너 알림함(저장소·API·화면)은 다음 묶음이다.
 - 비밀번호 바꾸기·패스키 화면, 팀 계정 화면은 목업 연결 묶음이다.
-- 등록 위저드의 브라우저 임시저장을 로그아웃 때 지우지 않는다. 남은 위험: 같은 브라우저를 다른 판매자가 쓰면 앞사람의 임시저장이 보일 수 있다. 공연 등록 화면 묶음(ADR-0507)에서 계정별로 나눌지 정한다.
+- 등록 위저드의 브라우저 임시저장을 로그아웃 때 지우지 않는다. 남은 위험: 같은 브라우저를 다른 판매자가 쓰면 앞사람의 임시저장이 보일 수 있다. 공연 등록 화면 묶음(가지 feature/partner-wizard-input-2026-12-22의 계획)에서 계정별로 나눌지 정한다.
 
 ## 5. 시험
 
@@ -76,13 +76,52 @@
 
 ## 6. 실패 확인
 
-시험 담당이 적는다.
+### 6.1 결과
+
+구현이 없는 이 트리(제품 코드는 `f34ba2a1e`와 같다)에서 돌렸다. '참고 구현'은 저장소 밖 새 폴더에 만든 사본에 버리는 구현을 넣은 것이고 커밋하지 않았다. 맞는 구현이면 통과할 수 있는지만 본다.
+
+| 시험(그 작업 공간 폴더에서) | 개수 | 구현 전 | 실패한 까닭 | 참고 구현 |
+| --- | --- | --- | --- | --- |
+| `vitest run test/partner-session-self-http.test.ts`(identity-svc) | 9 | 9 실패 | 새 GET이 없어 404다 | 9 통과 |
+| `vitest run --config vitest.integration.config.mjs test-int/partner-session-self.int.test.ts`(identity-svc, 실제 PostgreSQL) | 1 | 1 실패 | 같다(404) | 1 통과 |
+| `node --test src/entities/partner-session/shell-account.test.mjs`(apps/partner) | 16 | 16 실패 | 셸이 두 읽기를 부르지 않고 시안 값을 그린다. [로그아웃]이 링크다 | 16 통과 |
+| `node --test src/_app/layouts/member-role.test.mjs`(apps/partner) | 21 | 21 실패 | 역할을 서버에서 읽지 않는다. 명단을 역할을 알기 전에 부른다 | 21 통과 |
+| `node --test src/widgets/partner-shell/logout.test.mjs`(apps/partner) | 10 | 9 실패, 1 통과 | [로그아웃] 버튼이 없다(링크다) | 10 통과 |
+| `node --test src/widgets/partner-shell/preview-shell.test.mjs`(apps/partner) | 5 | 1 실패, 4 통과 | 실제 화면에도 시안 회사 이름과 알림 버튼이 있다 | 5 통과 |
+| `node --test deploy/gateways/test/route-contract.test.mjs`의 SA-13 ① | 1 | 1 실패 | 생성 라우트에 그 GET이 없다 | 생성기를 돌리면 통과 |
+| `node --test tools/local/partner-gateway.test.mjs` | 2 | 2 통과 | 해당 없음 | 해당 없음 |
+
+지금도 통과하는 일곱(SA-10 ②, SA-11 ②, SA-12 ①~③, SA-13 ②③)은 이미 맞는 동작을 바뀌지 않게 붙드는 시험이다. 로컬 게이트웨이는 `/v1/partner/auth` 아래를 이미 identity-svc로 보내므로 I-03에서 고칠 것이 없다.
+
+### 6.2 시험이 정한 공개 인터페이스
+
+- 새 모듈·함수·속성 이름은 정하지 않았다. 구현이 고른다. 시험의 입구는 이미 있는 `_app/layouts/ConsoleLayout`(→ `ShellFrame`)과 각 페이지, HTTP 경로다. 그 밖에는 서버로 나간 요청, 문서 이동, 보이는 글만 본다.
+- 보이는 이름: 버튼 [로그아웃](계정 메뉴·메뉴 서랍), [다시 시도], '계정 메뉴'·'파트너 메뉴' 대화상자 이름, 위 바 `ps-top`, 동그란 글자 `avatar`, '내 계정' 프로필의 네 이름표('이름 표시'·'업무용 이메일'·'역할'·'소속')는 지금 것을 그대로 쓴다.
+- 실무자에게는 관리자 전용 버튼을 숨기지 않는다(d5 §3.2). `disabled`나 `aria-disabled`로 끄고, `aria-describedby`가 '파트너 관리자만'이 든 이유 글을 가리킨다. 지금 버튼을 숨기는 `ShippingLive`·`SettlementLive`·`WebhooksLive`는 바뀌어야 한다.
+- 웹훅에서 끄는 버튼은 여섯이다: 새 웹훅 추가, 주소 저장, 웹훅 끄기, 서명 비밀 재발급, 구독 저장, 다시 보내기.
+- 실제 화면은 주소의 `?role=`을 보지 않는다(ADR-0508 결정 3).
+- 그리기 도우미는 `apps/partner/src/shared/lib/render.test.{harness,resolve,console}.mjs`다. 저장소에 jsdom이 없어 React 훅 실행부를 작게 흉내 낸다. react 내부 칸 하나에 기대므로 react를 올리면 함께 본다. 실제 브라우저의 초점·배치·CSS는 보지 못한다(끝에서 끝 확인의 몫).
+
+### 6.3 고친 기존 시험
+
+| 시험 | 고친 것 | 까닭 |
+| --- | --- | --- |
+| `cancellation-request/ui/wiring.test.mjs` 'SCR044_실무자_403은…' | '첫 방문에는 버튼이 켜져 있다'는 단언과 속성 글자를 그대로 찾는 단언 셋을 뺐다. 주소의 역할을 쓰지 않는다는 단언은 남겼다 | 역할을 아는 계약이 생겨 처음부터 꺼진다. 동작은 SA-06 7이 눌러서 본다 |
+| `partner-settings/ui/settings-frame.test.mjs` '팀 계정은 파트너 관리자에게만…' | 조건식 글자를 찾는 단언 하나를 뺐다 | SA-06과 SA-12 ③이 그려서 본다 |
+
+### 6.4 기준과 다르거나 정하지 못한 점
+
+- **SA-02 '관제 역할이면 403'**: 공용 가드는 관제 콘솔의 토큰을 역할을 보기 전에 401로 거절한다(`packages/platform/src/auth.ts`). 그래서 시험은 관제 토큰이면 401(①), 역할 판정이 관제 역할을 돌려주면 403(⑥)으로 나눴다. 어느 쪽도 값을 주지 않는다.
+- **SA-06 공연 개요**: `LiveEventOverview`에는 관리자 전용 버튼도 관리자 전용 읽기도 없어 시험을 두지 않았다.
+- **SA-06 정산·명단 화면**: 아직 목업 공연 목록에서 회차 ID를 얻어, 시험도 목업 공연 `evt-lumen-2026`으로 연다.
+- 계약에 GET을 더해, 라우트를 다시 만들기 전(I-03)까지 생성 라우트 대조(`gateway-routes.mjs --check`와 그것을 부르는 시험)가 어긋난다. `deploy/gateways/test/`에는 이 묶음 전부터 실패하던 시험 여섯이 따로 있다(`PUT /v1/events/{eventId}/purchase-session` 라우트 없음 등).
 
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | aaba4ad4-9f50-482c-a36c-4319902924c4 | claude-opus-5-6 | 2026-12-22T08:43+09:00 | 2026-12-22T08:55+09:00 |
+| test | a4c7620572cac5c4e | claude-opus-5-6 | 2026-12-22T08:56+09:00 | 2026-12-22T09:27+09:00 |
 
 ## 리뷰
 

@@ -21,7 +21,7 @@ test('SCR-020 설정 화면 안쪽에 같은 메뉴 카드·탭을 다시 그리
 
 test('SCR-020 설정 메뉴는 바깥 파트너 셸이 맡고 팀 계정은 파트너 관리자에게만 보인다', () => {
   assert.match(shell, /key: "team", label: "팀 계정", icon: "ic-users", group: "settings"/);
-  assert.match(shell, /n\.key !== "team" \|\| role === "partner_admin"/);
+  // 역할에 따라 보이고 숨는 동작은 _app/layouts/member-role.test.mjs(SA-06)와 widgets/partner-shell/preview-shell.test.mjs(SA-12 ③)가 그려서 본다
   assert.match(shellFrame, /if \(pathname\.startsWith\('\/settings\/team'\)\) return 'team'/);
   assert.match(shellFrame, /team: routes\.settingsTeam\(\)/);
 });

@@ -1,0 +1,81 @@
+// 콘솔 레이아웃(파트너 셸) 아래에 실제 페이지를 얹어 여는 시험 도우미(시험 전용, 계획 FEAT-partner-shell-account-2026-12-22 §5).
+// 시험이 기대는 입구는 이미 있는 것뿐이다: _app/layouts/ConsoleLayout, 각 페이지, 그리고 서버로 나가는 요청.
+import assert from 'node:assert/strict';
+import { createElement } from 'react';
+import { isOff, nameOf, ok, open, serverOf, textOf } from './render.test.harness.mjs';
+
+export const SESSION = 'GET /v1/partner/auth/sessions/me';
+export const SELLER = 'GET /v1/partner/seller-profile';
+export const LOGOUT = 'DELETE /v1/partner/auth/sessions/me';
+export const TOUCHED_KEY = 'peaket.partner.sessionTouchedAt';
+/** 시안에만 있어야 하는 값 */
+export const MOCK_WORDS = ['파트너 담당자', '스텔라', 'stella.example', '알림함'];
+
+export const sessionOf = (over = {}) => ({ displayName: '한하늘', emailMasked: 'ha***@haeoreum.example', role: 'partner_admin', ...over });
+export const sellerOf = (legalName = '해오름컴퍼니') => ({
+  seller: { legalName, representative: '한하늘', address: '서울 마포구', phone: '02-000-0000', email: 'help@haeoreum.example', businessRegNo: '000-00-00000', mailOrderReportNo: null },
+  verifiedAt: '2026-10-01T00:00:00Z',
+  pendingChange: null,
+  lastDecision: null,
+});
+export const MEMBER = sessionOf({ displayName: '매표 담당', emailMasked: 'ti***@haeoreum.example', role: 'partner_member' });
+
+/** 내 계정 화면이 함께 읽는 보안 요약 */
+const ACCOUNT_READS = {
+  'GET /v1/partner/auth/security-settings': ok({ totpRegistered: true, recoveryCodesRemaining: 9, passkeyCount: 1, sessionLimit: 2 }),
+  'GET /v1/partner/auth/sessions': ok({ items: [] }),
+};
+
+export const consoleServer = (routes = {}) => serverOf({ [SESSION]: ok(sessionOf()), [SELLER]: ok(sellerOf()), ...ACCOUNT_READS, ...routes });
+
+/** pick은 페이지 함수를 돌려준다. 기본은 '내 계정' */
+export function openConsole(t, { server, pathname = '/settings/account', search = '', params = {}, module = '_pages/partner-settings/ui/AccountPage.tsx', pick = (m) => m.default, storage = {} }) {
+  return open(t, {
+    pathname,
+    search,
+    server,
+    storage: { [TOUCHED_KEY]: String(Date.now()), ...storage },
+    screen: async (load) => {
+      const { default: Layout } = await load('_app/layouts/ConsoleLayout.tsx');
+      const page = pick(await load(module));
+      const searchParams = Object.fromEntries(new URLSearchParams(search));
+      return createElement(Layout, null, await page({ params: Promise.resolve(params), searchParams: Promise.resolve(searchParams) }));
+    },
+  });
+}
+
+const one = (nodes, what) => {
+  assert.equal(nodes.length, 1, `${what}가 하나가 아니다(${nodes.length}개)`);
+  return nodes[0];
+};
+export const topBar = (s) => one(s.all((n) => n.tag === 'header' && (n.getAttribute('class') ?? '').includes('ps-top')), '위 바');
+export const accountButton = (s) => {
+  const [b] = s.buttons(/계정 메뉴/);
+  assert.ok(b, '계정 메뉴 버튼이 없다');
+  return b;
+};
+export const accountMenu = (s) => one(s.all((n) => n.getAttribute('role') === 'dialog' && n.getAttribute('aria-label') === '계정 메뉴'), '계정 메뉴');
+export const drawer = (s) => one(s.all((n) => n.getAttribute('role') === 'dialog' && n.getAttribute('aria-label') === '파트너 메뉴'), '메뉴 서랍');
+export async function openAccountMenu(s) {
+  await s.click(accountButton(s));
+  return accountMenu(s);
+}
+export async function openDrawer(s) {
+  await s.click(s.button('메뉴 열기'));
+  return drawer(s);
+}
+/** 위 바의 동그란 글자(넓은 화면·휴대폰 두 버튼 모두) */
+export const avatars = (s) => {
+  const bar = topBar(s);
+  return s.all((n) => (n.getAttribute('class') ?? '').split(' ').includes('avatar') && bar.contains(n)).map((n) => textOf(n).trim());
+};
+/** '내 계정' 프로필 표: 이름표 → 값 */
+export function profile(s) {
+  const dl = one(s.all((n) => n.tag === 'dl' && textOf(n).includes('업무용 이메일')), '프로필 표');
+  const cells = s.all((n) => (n.tag === 'dt' || n.tag === 'dd') && dl.contains(n)).map((n) => textOf(n).trim());
+  return Object.fromEntries(cells.flatMap((c, i) => (i % 2 === 0 ? [[c, cells[i + 1]]] : [])));
+}
+export const logoutButtons = (s) => s.buttons(/^로그아웃/);
+export const teamLinks = (s) => s.all((n) => n.tag === 'a' && nameOf(n) === '팀 계정');
+/** 버튼이 정말 눌리지 않는 상태인가. 묶음(fieldset)이 꺼진 것도 본다 */
+export const blocked = (node) => isOff(node) || node.closest('fieldset')?.props.disabled === true;

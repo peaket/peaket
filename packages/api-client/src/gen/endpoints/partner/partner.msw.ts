@@ -112,6 +112,7 @@ import type {
   PartnerSaleReviewStatus,
   PartnerSalesReport,
   PartnerSecuritySettings,
+  PartnerSessionSelf,
   PartnerSettlementExportCreate,
   PartnerTeamAccountPage,
   PartnerTodoSummary,
@@ -155,6 +156,8 @@ export const getCreatePartnerAuthSessionResponseAdminLoginStepMock = (overrideRe
 export const getCreatePartnerAuthSessionResponseAdminLoginDoneMock = (overrideResponse: Partial<AdminLoginDone> = {}): AdminLoginDone => ({...{next: faker.helpers.arrayElement(['DONE'] as const)}, ...overrideResponse});
 
 export const getCreatePartnerAuthSessionResponseMock = (): AdminLoginStep | AdminLoginDone => (faker.helpers.arrayElement([{...getCreatePartnerAuthSessionResponseAdminLoginStepMock()},{...getCreatePartnerAuthSessionResponseAdminLoginDoneMock()},]))
+
+export const getGetMyPartnerAuthSessionResponseMock = (overrideResponse: Partial<Extract<PartnerSessionSelf, object>> = {}): PartnerSessionSelf => ({displayName: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), emailMasked: faker.string.alpha({length: {min: 10, max: 20}}), role: faker.helpers.arrayElement(['partner_admin','partner_member'] as const), ...overrideResponse})
 
 export const getGetPartnerAuthSecuritySettingsResponseMock = (overrideResponse: Partial<Extract<PartnerSecuritySettings, object>> = {}): PartnerSecuritySettings => ({totpRegistered: faker.datatype.boolean(), recoveryCodesRemaining: faker.number.int({min: 0, max: 10}), passkeyCount: faker.number.int({min: 0, max: 10}), sessionLimit: faker.helpers.arrayElement([2] as const), ...overrideResponse})
 
@@ -350,6 +353,18 @@ export const getCreatePartnerAuthSessionMockHandler = (overrideResponse?: AdminL
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
     : getCreatePartnerAuthSessionResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getGetMyPartnerAuthSessionMockHandler = (overrideResponse?: PartnerSessionSelf | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PartnerSessionSelf> | PartnerSessionSelf), options?: RequestHandlerOptions) => {
+  return http.get('*/v1/partner/auth/sessions/me', async (info: Parameters<HttpResponseResolver>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetMyPartnerAuthSessionResponseMock(),
       { status: 200
       })
   }, options)
@@ -1425,6 +1440,7 @@ export const getCreatePartnerAuthInvitationCompletionMockHandler = (overrideResp
 export const getPartnerMock = () => [
   getGetPartnerAuthSessionsMockHandler(),
   getCreatePartnerAuthSessionMockHandler(),
+  getGetMyPartnerAuthSessionMockHandler(),
   getDeleteMyPartnerAuthSessionMockHandler(),
   getDeletePartnerAuthSessionMockHandler(),
   getGetPartnerAuthSecuritySettingsMockHandler(),

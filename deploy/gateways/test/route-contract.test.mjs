@@ -332,6 +332,15 @@ test('BAT-045 GET /v1/ops/auth/sessions/me의 백엔드는 ops-svc이고 DELETE�
   assert.deepEqual((delHit.rule.backendRefs ?? []).map((b) => b.name), ['identity-svc'], 'DELETE의 라우트 백엔드가 identity-svc가 아니다');
 });
 
+test('SA-13 ① 파트너 내 세션 정보 GET과 로그아웃 DELETE는 gw-partner의 로그인한 라우트로 identity-svc에 간다', () => {
+  for (const key of ['GET /v1/partner/auth/sessions/me', 'DELETE /v1/partner/auth/sessions/me']) {
+    const hit = opRoute(opByKey(key));
+    assert.ok(hit, `${key}를 받는 라우트가 없다`);
+    assert.deepEqual((hit.rule.backendRefs ?? []).map((b) => b.name), ['identity-svc'], `${key}의 백엔드`);
+    assert.equal(hit.route.metadata?.labels?.['peaket.io/auth'], 'token', `${key}가 로그인 없이 열린다`);
+  }
+});
+
 test('BAT-045 BAT-425 배상·취소 계좌 경로의 생성 라우트 백엔드는 처리기가 있는 purchase-svc다(표류 0)', () => {
   for (const key of [
     'GET /v1/compensations',

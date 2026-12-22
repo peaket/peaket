@@ -72,6 +72,16 @@ export const CreatePartnerAuthSessionResponse = zod.union([zod.object({
 }).describe('관리 계정 로그인 완료(2단계 통과). 토큰은 본문이 아니라 Set-Cookie 둘로 준다(추천 적용 2026-11-05)')])
 
 /**
+ * FR-021, SCR-020, SCR-062, ADR-0508 결정 1. identity-svc가 답한다. 파트너 콘솔이 위 바·계정 메뉴·'내 계정' 프로필과 실무자 화면을 그리려고 부른다. 계정 ID·이메일 원문·판매자 ID·세션 ID는 싣지 않는다. 회사 이름은 GET /v1/partner/seller-profile의 seller.legalName이다. 비밀번호를 바꿔야 하는 세션도 부를 수 있다(로그아웃과 같다). 역할은 화면 표시용일 뿐이고 권한은 서버가 요청마다 다시 확인한다. Cache-Control: no-store
+ * @summary 내 파트너 세션 정보(표시 이름·가린 이메일·역할, 콘솔 셸 그리기용)
+ */
+export const GetMyPartnerAuthSessionResponse = zod.object({
+  "displayName": zod.string().nullable().describe('표시 이름. 정하지 않았으면 null이고 화면은 가린 이메일을 이름 자리에 쓴다'),
+  "emailMasked": zod.string().describe('가린 업무 이메일(예 op***@stella.example)'),
+  "role": zod.enum(['partner_admin', 'partner_member']).describe('화면 표시용이다. 권한 확인은 요청마다 서버가 한다')
+}).describe('GET /v1/partner/auth/sessions/me의 응답(ADR-0508 결정 1). 파트너 콘솔 셸과 \'내 계정\'이 그리는 표시용 값 셋뿐이다. 계정 ID·이메일 원문·판매자 ID·세션 ID는 싣지 않는다')
+
+/**
  * FR-021, POL-020, 추천 적용 2026-10-29, ADR-0145 결정 2. 로그인 POST /v1/partner/auth/sessions와 짝이고, me는 로그인한 사람의 지금 세션이다(guidelines §10). 파트너 콘솔 화면이 partner-api로 바로 부르고, 로그인·갱신처럼 gw-partner 응답이 쿠키를 다룬다(ADR-0119). identity-svc가 그 세션을 끝내고 세션 종료 사건(asyncapi control.sessions-terminated, reason LOGOUT)을 낸다. 응답은 이 앱의 쿠키 둘(__Secure-peaket_partner_at, __Secure-peaket_partner_rt)만 같은 이름·Domain·Path에 Max-Age=0을 단 Set-Cookie로 지운다. Clear-Site-Data는 보내지 않는다. 그 값은 같은 등록 도메인의 다른 앱 로그인까지 끊기 때문이다(docs/features/identity.md §3, docs/frontend.md §5.14.4, FE-T34). 쿠키로 인증하는 쓰기라 gw-partner가 Origin(파트너 콘솔 출처)을 확인한다(guidelines §9)
  * @summary 파트너 로그아웃(지금 세션 끝내기)
  */

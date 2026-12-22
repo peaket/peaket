@@ -730,6 +730,7 @@ export * from './partnerRecoveryCodes.zod.js';
 export * from './partnerSaleReviewStatus.zod.js';
 export * from './partnerSalesReport.zod.js';
 export * from './partnerSecuritySettings.zod.js';
+export * from './partnerSessionSelf.zod.js';
 export * from './partnerSettlementExportCreate.zod.js';
 export * from './partnerTeamAccount.zod.js';
 export * from './partnerTeamAccountPage.zod.js';

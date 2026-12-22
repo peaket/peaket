@@ -1108,6 +1108,8 @@ export * from './partnerSalesReportRefunds';
 export * from './partnerSalesReportSalesCurveItem';
 export * from './partnerSecuritySettings';
 export * from './partnerSecuritySettingsSessionLimit';
+export * from './partnerSessionSelf';
+export * from './partnerSessionSelfRole';
 export * from './partnerSettlementExportCreate';
 export * from './partnerSettlementExportCreateFormat';
 export * from './partnerTeamAccount';
