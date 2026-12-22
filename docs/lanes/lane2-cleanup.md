@@ -401,9 +401,18 @@
 
 ## FEAT-partner-shell-account-2026-12-22 뒤에 남은 일(2026-12-22, R-1134)
 
-- 파트너 알림함: 저장소·API·화면이 없어 실제 화면에서 알림 버튼을 뺐다(ADR-0508 결정 5). 다음 묶음에서 만든다.
+- ~~파트너 알림함: 저장소·API·화면이 없어 실제 화면에서 알림 버튼을 뺐다(ADR-0508 결정 5). 다음 묶음에서 만든다.~~ — **닫힘(2026-12-22, R-1135)**: ADR-0509로 만들었다.
 - 출시 전 필수: payment-svc 배포 값이 모자라 이대로면 운영에서 시작을 거부한다. `PEAKET_IDENTITY_GRPC_URL`·`PEAKET_PROMETHEUS_URL`·`PEAKET_WEB_ORIGIN`·`PEAKET_PAYMENT_POD_COUNT`가 `deploy/workloads/payment-svc/values.yaml`에 없고, `deploy/envs/{prod,staging,demo}/payment-svc.yaml`도 아직 없다. local·ci 밖에서 넷이 없으면 오류를 던지는 자리는 `services/payment-svc/src/start.ts`와 `config.ts`다.
 - 출시 전 필수(기록하며 찾음): core-svc도 `PEAKET_IDENTITY_FAN_JWKS_URL`이 없으면 local·ci 밖에서 시작을 거부하는데(`services/core-svc/src/modules/shop/adapters/grpc-fan-reauth.ts`) `deploy/`의 배포 값 어디에도 없다. payment-svc의 `PEAKET_IDENTITY_JWKS_URL`도 배포 값에 없다. 이것은 시작은 되지만 정산 계좌 변경의 재인증이 '쓸 수 없음'으로 닫힌다.
 - 로컬 결제 서버(`tools/local/dev-stack.mjs`의 `payment`)에 `PEAKET_OPS_HTTP_URL`·`PEAKET_CORE_HTTP_URL`이 없다. 운영 서버·공연 서버에 묻는 정산 기능이 로컬에서는 '쓸 수 없음'으로 닫힌다.
 - 로컬 공연 서버(같은 파일의 `core`)에 `PEAKET_IDENTITY_FAN_JWKS_URL`이 없다. 굿즈 계좌 취소의 재인증을 확인하지 못해 늘 403 `reauth-required`다.
 - 확인하지 않은 것: 실무자가 관리자 전용 쓰기를 실제로 보냈을 때의 403, 첫 화면 자바스크립트 크기의 공식 예산 검사(`tools/web-checks`), 휴대폰·태블릿 폭.
+
+## FEAT-partner-inbox-2026-12-22 뒤에 남은 일(2026-12-22, R-1135)
+
+- 다음 묶음: 정산서 통지·지급 완료·이의 결과·KYC(지급대행의 판매자 확인), 회차 취소 판정, 긴급 공지 알림을 같은 알림함에 더한다(ADR-0509 결정 4). payment-svc의 사건을 core-svc가 받는 길과 ops-svc의 새 입구가 필요하다.
+- 로컬 판매 승인이 503 `payout-holder-lookup-unavailable`로 막힌다. 로컬 결제 서버의 `PEAKET_PG_PORTONE_URL`이 `http://http://127.0.0.1:28085`가 되기 때문이다. `tools/local/demo-objects.mjs`가 이미 `http://`가 붙은 결제사 흉내 서버 주소를 넣는데, `tools/local/dev-stack.mjs`의 주소 바꾸기 표(`HOST_MAP`)가 `http://`를 한 번 더 붙인다.
+- 로컬에 토스 지급 설정이 없어 판매 승인이 422 `sale-review-pg-unavailable`로도 막힌다. 앞의 주소를 고쳐도 이것이 남는다.
+- 낮음(전부터, 코드로만 봄): 팬 알림함의 커서(다음 쪽을 가리키는 값)에 JavaScript 날짜가 담지 못하는 큰 시각을 넣으면 400이 아니라 500이 날 수 있다. `services/core-svc/src/modules/notify/domain/notification-inbox.ts`의 `decodeNotificationInboxCursor`가 안전한 정수인지만 보고, 날짜의 한계(8.64e15 밀리초)를 넘는지는 보지 않는다. 파트너 알림함은 `decodePartnerInboxCursor`가 걸러 400을 준다.
+- 확인하지 않은 것: 승인·판매자 변경·웹훅·지급 연기 알림의 실제 화면, 화면을 켜 둔 채 1분 뒤 자동 갱신의 실제 모습, 키보드 초점과 Esc, Squawk(CI가 돌린다).
+- 로컬 DB에 '알림함 확인용 공연' 한 줄이 반려 상태로 남아 있다.
