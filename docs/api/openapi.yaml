@@ -243,6 +243,7 @@ x-peaket-problem-types:
     not-running: { status: 409, title: "진행 중인 요청이 아닙니다" }
     event-refund-unavailable: { status: 503, title: "일괄 환불 실행기를 쓸 수 없습니다" }
     notify-sender-unavailable: { status: 503, title: "알림 발송기를 쓸 수 없습니다" }
+    notification-not-found: { status: 404, title: "알림을 찾을 수 없습니다" }
     notification-resend-not-allowed: { status: 409, title: "지금은 다시 보낼 수 없습니다" }
     notification-resend-rate-limited: { status: 429, title: "다시 보내기 한도를 넘었습니다" }
     notification-cs-case-already-open: { status: 409, title: "이미 CS 건이 열렸습니다" }
@@ -1098,6 +1099,38 @@ components:
         displayName: { type: [string, 'null'], description: "표시 이름. 정하지 않았으면 null이고 화면은 가린 이메일을 이름 자리에 쓴다" }
         emailMasked: { type: string, description: "가린 업무 이메일(예 op***@stella.example)" }
         role: { type: string, enum: [partner_admin, partner_member], description: "화면 표시용이다. 권한 확인은 요청마다 서버가 한다" }
+    PartnerNotification:
+      type: object
+      description: "파트너 알림함의 알림 하나(ADR-0509). 글을 저장하지 않고 종류와 값만 준다. 이메일·전화·계좌·금액·웹훅 주소는 싣지 않는다"
+      required: [notificationId, kind, vars, targetId, createdAt, readAt]
+      properties:
+        notificationId: { type: string, format: uuid }
+        kind: { type: string, description: "알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED 여섯이다. 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다" }
+        vars:
+          type: object
+          description: "그 종류의 글에 넣을 값. 그 종류가 쓰는 칸만 있다"
+          properties:
+            productionTitle: { type: string, description: "공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED)" }
+            reason: { type: string, description: "반려 사유. 200자까지만 싣는다(SALE_REVIEW_REJECTED). 운영자가 쓴 글이라 글자로만 그린다" }
+            reapproval: { type: boolean, description: "이미 승인된 공연의 변경 승인이면 true(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED)" }
+            result: { type: string, description: "APPROVED(반영) 또는 REJECTED(반려)(SELLER_CHANGE_DECIDED). 반려 사유는 판매자 정보 화면이 보인다" }
+            date: { type: string, format: date, description: "실패한 날(KST)(WEBHOOK_DELIVERY_FAILED)" }
+            payoutDate: { type: string, format: date, description: "바뀐 지급일(PAYOUT_POSTPONED)" }
+        targetId: { type: [string, 'null'], description: "가는 곳을 정하는 ID. 판매 승인은 공연 ID, 웹훅은 웹훅 주소 ID, 그 밖은 null" }
+        createdAt: { type: string, format: date-time }
+        readAt: { type: [string, 'null'], format: date-time, description: "부른 사람이 처음 읽은 시각. 읽지 않았으면 null" }
+    PartnerNotificationPage:
+      type: object
+      required: [items, nextCursor]
+      properties:
+        items: { type: array, items: { $ref: '#/components/schemas/PartnerNotification' } }
+        nextCursor: { type: [string, 'null'], description: "다음 쪽이 없으면 null" }
+    PartnerNotificationUnreadCount:
+      type: object
+      required: [count, capped]
+      properties:
+        count: { type: integer, minimum: 0, maximum: 100, description: "읽지 않은 수. 100에서 세기를 멈춘다" }
+        capped: { type: boolean, description: "100 이상이면 true. 화면은 99+로 보인다" }
     PartnerSecuritySettings:
       type: object
       required: [totpRegistered, recoveryCodesRemaining, passkeyCount, sessionLimit]
@@ -6435,6 +6468,14 @@ paths:
     get: { operationId: listPartnerWebhookDeliveries, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "웹훅 발송 이력(SCR-025 ③: 보낸 이벤트·응답·재시도 횟수·상태)", description: "FR-025, FR-040, ADR-0109(추천 적용 2026-10-30, docs/features/notify.md §9). 발송 원장 webhook_delivery를 최근 순 커서로 준다(guidelines §3). 상대 서버의 응답 본문은 저장하지 않으므로 응답 코드와 오류 분류만 싣는다. 원장은 끝난 뒤 30일 [가정] 보존한다. 파트너 사용자가 부른다. 다른 파트너사의 엔드포인트는 404다. Cache-Control: no-store", security: [{ partnerCookie: [] }], parameters: [{ name: endpointId, in: path, required: true, schema: { type: string } }, { name: status, in: query, required: false, description: "쉼표로 이은 상태(없으면 전체)", style: form, explode: false, schema: { type: array, items: { type: string, enum: [PENDING, RETRYING, SUCCEEDED, DEAD] } } }, { $ref: '#/components/parameters/Cursor' }, { $ref: '#/components/parameters/Limit' }], responses: { '200': { description: 이력, content: { application/json: { schema: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/WebhookDelivery' } }, nextCursor: { type: [string, 'null'] } } } } } }, '404': { $ref: '#/components/responses/Problem', description: "없는 엔드포인트·다른 파트너사 엔드포인트" } } }
   /v1/partner/webhook-deliveries/{deliveryId}/redeliveries:
     post: { operationId: createPartnerWebhookDeliveryRedelivery, tags: [partner], x-peaket-roles: [partner_admin], summary: "웹훅 다시 보내기(같은 webhook-id)", description: "FR-025, FR-040, ADR-0109 결정 3(추천 적용 2026-10-30, docs/features/notify.md §9). 파트너 관리자만. DEAD·SUCCEEDED 행을 PENDING으로 되돌려 같은 webhook-id와 새 webhook-timestamp로 다시 보내고, 재시도 간격은 처음부터 다시 센다. PENDING·RETRYING 행은 409. 엔드포인트마다 분당 10건 [가정]. 대형·중형 온세일 윈도우에는 다시 보내기 묶음을 미루는 규칙(guidelines §8)을 따라 접수만 하고 창이 끝난 뒤 보낸다. 다른 파트너사의 행은 404다. 엔지니어의 다시 보내기는 RB-11이다", security: [{ partnerCookie: [] }], parameters: [{ name: deliveryId, in: path, required: true, schema: { type: string } }], responses: { '202': { description: "다시 보내기 접수", content: { application/json: { schema: { $ref: '#/components/schemas/WebhookDelivery' } } } }, '403': { $ref: '#/components/responses/Problem', description: "파트너 관리자가 아님(partner_member)" }, '404': { $ref: '#/components/responses/Problem', description: "없는 발송 행·다른 파트너사 행" }, '409': { $ref: '#/components/responses/Problem', description: "이미 보내는 중(PENDING·RETRYING)" }, '429': { $ref: '#/components/responses/TooManyRequests', description: "다시 보내기 한도 초과" } } }
+  /v1/partner/notifications:
+    get: { operationId: listPartnerNotifications, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "파트너 알림함 목록(새것부터)", description: "FR-040, FR-052, SCR-062, ADR-0509. core-svc가 답한다. 세션의 판매자 알림만 만든 시각이 늦은 것부터 준다. readAt은 부른 사람이 읽은 시각이고 같은 판매자의 다른 사람과 나누지 않는다. 제목·본문은 싣지 않고 종류(kind)와 값(vars)만 준다. 글과 가는 곳은 화면이 정한다. 90일 [가정]이 지난 알림은 지운다. Cache-Control: private, no-store", security: [{ partnerCookie: [] }], parameters: [{ $ref: '#/components/parameters/Cursor' }, { name: limit, in: query, required: false, description: "한 번에 받을 건수. 기본 20, 최대 50", schema: { type: integer, minimum: 1, maximum: 50 } }], responses: { '200': { description: "알림 한 쪽", content: { application/json: { schema: { $ref: '#/components/schemas/PartnerNotificationPage' } } } }, '400': { $ref: '#/components/responses/Problem', description: "invalid-cursor, 또는 틀린 limit" }, '401': { $ref: '#/components/responses/Unauthorized', description: "로그인 필요" } } }
+  /v1/partner/notification-unread-count:
+    get: { operationId: getPartnerNotificationUnreadCount, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "파트너 알림함에서 내가 읽지 않은 수(위 바 배지)", description: "FR-040, FR-052, SCR-062, ADR-0509 결정 7. core-svc가 답한다. 콘솔이 화면이 보일 때 1분마다 부른다. 100에서 세기를 멈춘다. Cache-Control: private, no-store", security: [{ partnerCookie: [] }], responses: { '200': { description: "읽지 않은 수", content: { application/json: { schema: { $ref: '#/components/schemas/PartnerNotificationUnreadCount' } } } }, '401': { $ref: '#/components/responses/Unauthorized', description: "로그인 필요" } } }
+  /v1/partner/notifications/{notificationId}/read:
+    post: { operationId: createPartnerNotificationRead, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "파트너 알림 하나 읽음", description: "FR-040, FR-052, SCR-062, ADR-0509. core-svc가 답한다. 부른 사람의 읽음만 적는다. 이미 읽었어도 204이고 처음 읽은 시각이 남는다. 다른 판매자의 알림, 없는 ID, 꼴이 틀린 ID는 모두 같은 404다. Cache-Control: private, no-store", security: [{ partnerCookie: [] }], parameters: [{ name: notificationId, in: path, required: true, description: "알림 ID. 꼴이 틀려도 400이 아니라 404다", schema: { type: string } }], responses: { '204': { description: "읽음" }, '401': { $ref: '#/components/responses/Unauthorized', description: "로그인 필요" }, '404': { $ref: '#/components/responses/Problem', description: "notification-not-found: 없거나 내 판매자의 알림이 아님" } } }
+  /v1/partner/notification-read-all:
+    post: { operationId: createPartnerNotificationReadAll, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "파트너 알림 모두 읽음", description: "FR-040, FR-052, SCR-062, ADR-0509. core-svc가 답한다. 요청이 시작될 때 있던 알림을 부른 사람이 읽은 것으로 적는다. 그 뒤에 생긴 알림은 읽지 않은 채로 남고, 이미 읽은 알림의 처음 시각도 남는다. Cache-Control: private, no-store", security: [{ partnerCookie: [] }], responses: { '204': { description: "읽음" }, '401': { $ref: '#/components/responses/Unauthorized', description: "로그인 필요" } } }
   /v1/partner/events/{eventId}/live-snapshot:
     get: { operationId: getPartnerEventLiveSnapshot, tags: [partner], x-peaket-roles: [partner_admin, partner_member], summary: "실시간 판매 현황(1분 지연 집계의 전체 상태, 1분마다 조회, 개인정보·봇 정보 제외)", description: "FR-026, ADR-0027. 2026-10-28 SSE(/v1/partner/events/{eventId}/live)에서 1분 주기 조회로 바꿨다(추천 적용, 기술 검토 낮음-024). 값은 1분마다 한 번 바뀌는 전체 상태라 조회로 같은 신선도를 얻고, 열린 연결·게이트웨이 시간 초과 끄기·Last-Event-ID 복구가 필요 없다. 화면은 응답의 nextUpdateAt(다음 집계 시각)에 0~5초 [가정] 무작위를 더한 때 다시 묻고, 탭을 숨기면 5분 [가정]마다, 다시 보이면 바로 한 번 묻는다(ADR-0091, docs/frontend.md §4.4.3). ops-svc는 회차마다 1분에 한 번 계산한 값을 나눠 준다. Cache-Control: no-store", security: [{ partnerCookie: [] }], parameters: [{ $ref: '#/components/parameters/EventId' }], responses: { '200': { description: 지금 집계, content: { application/json: { schema: { $ref: '#/components/schemas/LiveSnapshot' } } } }, '403': { $ref: '#/components/responses/Problem', description: 다른 파트너의 회차 } } }
   /v1/partner/events/{eventId}/fraud-report:

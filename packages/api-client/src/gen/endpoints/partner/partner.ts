@@ -82,6 +82,7 @@ import type {
   ListPartnerEventStaffParams,
   ListPartnerMerchOrderItemsParams,
   ListPartnerMerchOrderStatsParams,
+  ListPartnerNotificationsParams,
   ListPartnerPlaces200,
   ListPartnerPlacesParams,
   ListPartnerProductSettlements200,
@@ -111,6 +112,8 @@ import type {
   PartnerMerchReturnRejection,
   PartnerMerchShipmentImportResult,
   PartnerMerchShipmentInput,
+  PartnerNotificationPage,
+  PartnerNotificationUnreadCount,
   PartnerPayoutAccount,
   PartnerProductCreate,
   PartnerProductDetail,
@@ -8539,6 +8542,441 @@ export const useCreatePartnerWebhookDeliveryRedelivery = <TError = ErrorType<Pro
         TContext
       > => {
       return useMutation(getCreatePartnerWebhookDeliveryRedeliveryMutationOptions(options), queryClient);
+    }
+    export type listPartnerNotificationsResponse200 = {
+  data: PartnerNotificationPage
+  status: 200
+}
+
+export type listPartnerNotificationsResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type listPartnerNotificationsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listPartnerNotificationsResponseSuccess = (listPartnerNotificationsResponse200) & {
+  headers: Headers;
+};
+export type listPartnerNotificationsResponseError = (listPartnerNotificationsResponse400 | listPartnerNotificationsResponse401) & {
+  headers: Headers;
+};
+
+export const getListPartnerNotificationsUrl = (params?: ListPartnerNotificationsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/partner/notifications?${stringifiedParams}` : `/v1/partner/notifications`
+}
+
+/**
+ * FR-040, FR-052, SCR-062, ADR-0509. core-svc가 답한다. 세션의 판매자 알림만 만든 시각이 늦은 것부터 준다. readAt은 부른 사람이 읽은 시각이고 같은 판매자의 다른 사람과 나누지 않는다. 제목·본문은 싣지 않고 종류(kind)와 값(vars)만 준다. 글과 가는 곳은 화면이 정한다. 90일 [가정]이 지난 알림은 지운다. Cache-Control: private, no-store
+ * @summary 파트너 알림함 목록(새것부터)
+ */
+export const listPartnerNotifications = async (params?: ListPartnerNotificationsParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listPartnerNotificationsResponseSuccess> => {
+
+  return orvalFetch<listPartnerNotificationsResponseSuccess>(getListPartnerNotificationsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListPartnerNotificationsQueryKey = (params?: ListPartnerNotificationsParams,) => {
+    return [
+    `/v1/partner/notifications`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListPartnerNotificationsQueryOptions = <TData = Awaited<ReturnType<typeof listPartnerNotifications>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(params?: ListPartnerNotificationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerNotifications>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListPartnerNotificationsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listPartnerNotifications>>> = ({ signal }) => listPartnerNotifications(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listPartnerNotifications>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListPartnerNotificationsQueryResult = NonNullable<Awaited<ReturnType<typeof listPartnerNotifications>>>
+export type ListPartnerNotificationsQueryError = ErrorType<ProblemResponse | UnauthorizedResponse>
+
+
+export function useListPartnerNotifications<TData = Awaited<ReturnType<typeof listPartnerNotifications>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+ params: undefined |  ListPartnerNotificationsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerNotifications>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPartnerNotifications>>,
+          TError,
+          Awaited<ReturnType<typeof listPartnerNotifications>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListPartnerNotifications<TData = Awaited<ReturnType<typeof listPartnerNotifications>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+ params?: ListPartnerNotificationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerNotifications>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listPartnerNotifications>>,
+          TError,
+          Awaited<ReturnType<typeof listPartnerNotifications>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListPartnerNotifications<TData = Awaited<ReturnType<typeof listPartnerNotifications>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+ params?: ListPartnerNotificationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerNotifications>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 파트너 알림함 목록(새것부터)
+ */
+
+export function useListPartnerNotifications<TData = Awaited<ReturnType<typeof listPartnerNotifications>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+ params?: ListPartnerNotificationsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listPartnerNotifications>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListPartnerNotificationsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type getPartnerNotificationUnreadCountResponse200 = {
+  data: PartnerNotificationUnreadCount
+  status: 200
+}
+
+export type getPartnerNotificationUnreadCountResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type getPartnerNotificationUnreadCountResponseSuccess = (getPartnerNotificationUnreadCountResponse200) & {
+  headers: Headers;
+};
+export type getPartnerNotificationUnreadCountResponseError = (getPartnerNotificationUnreadCountResponse401) & {
+  headers: Headers;
+};
+
+export const getGetPartnerNotificationUnreadCountUrl = () => {
+
+
+
+
+  return `/v1/partner/notification-unread-count`
+}
+
+/**
+ * FR-040, FR-052, SCR-062, ADR-0509 결정 7. core-svc가 답한다. 콘솔이 화면이 보일 때 1분마다 부른다. 100에서 세기를 멈춘다. Cache-Control: private, no-store
+ * @summary 파트너 알림함에서 내가 읽지 않은 수(위 바 배지)
+ */
+export const getPartnerNotificationUnreadCount = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<getPartnerNotificationUnreadCountResponseSuccess> => {
+
+  return orvalFetch<getPartnerNotificationUnreadCountResponseSuccess>(getGetPartnerNotificationUnreadCountUrl(),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getGetPartnerNotificationUnreadCountQueryKey = () => {
+    return [
+    `/v1/partner/notification-unread-count`
+    ] as const;
+    }
+
+
+export const getGetPartnerNotificationUnreadCountQueryOptions = <TData = Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError = ErrorType<UnauthorizedResponse>>( options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getGetPartnerNotificationUnreadCountQueryKey();
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>> = ({ signal }) => getPartnerNotificationUnreadCount({ signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type GetPartnerNotificationUnreadCountQueryResult = NonNullable<Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>>
+export type GetPartnerNotificationUnreadCountQueryError = ErrorType<UnauthorizedResponse>
+
+
+export function useGetPartnerNotificationUnreadCount<TData = Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError = ErrorType<UnauthorizedResponse>>(
+  options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>,
+          TError,
+          Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPartnerNotificationUnreadCount<TData = Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError = ErrorType<UnauthorizedResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>,
+          TError,
+          Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useGetPartnerNotificationUnreadCount<TData = Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError = ErrorType<UnauthorizedResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 파트너 알림함에서 내가 읽지 않은 수(위 바 배지)
+ */
+
+export function useGetPartnerNotificationUnreadCount<TData = Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError = ErrorType<UnauthorizedResponse>>(
+  options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof getPartnerNotificationUnreadCount>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getGetPartnerNotificationUnreadCountQueryOptions(options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type createPartnerNotificationReadResponse204 = {
+  data: void
+  status: 204
+}
+
+export type createPartnerNotificationReadResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createPartnerNotificationReadResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createPartnerNotificationReadResponseSuccess = (createPartnerNotificationReadResponse204) & {
+  headers: Headers;
+};
+export type createPartnerNotificationReadResponseError = (createPartnerNotificationReadResponse401 | createPartnerNotificationReadResponse404) & {
+  headers: Headers;
+};
+
+export const getCreatePartnerNotificationReadUrl = (notificationId: string,) => {
+
+
+
+
+  return `/v1/partner/notifications/${encodeURIComponent(String(notificationId))}/read`
+}
+
+/**
+ * FR-040, FR-052, SCR-062, ADR-0509. core-svc가 답한다. 부른 사람의 읽음만 적는다. 이미 읽었어도 204이고 처음 읽은 시각이 남는다. 다른 판매자의 알림, 없는 ID, 꼴이 틀린 ID는 모두 같은 404다. Cache-Control: private, no-store
+ * @summary 파트너 알림 하나 읽음
+ */
+export const createPartnerNotificationRead = async (notificationId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerNotificationReadResponseSuccess> => {
+
+  return orvalFetch<createPartnerNotificationReadResponseSuccess>(getCreatePartnerNotificationReadUrl(notificationId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCreatePartnerNotificationReadMutationKey = () => ['createPartnerNotificationRead'] as const;
+
+export const getCreatePartnerNotificationReadMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerNotificationRead>>, TError,CreatePartnerNotificationReadMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createPartnerNotificationRead>>, TError,CreatePartnerNotificationReadMutationVariables, TContext> => {
+
+const mutationKey = getCreatePartnerNotificationReadMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerNotificationRead>>, CreatePartnerNotificationReadMutationVariables> = (props) => {
+          const {notificationId} = props ?? {};
+
+          return  createPartnerNotificationRead(notificationId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreatePartnerNotificationReadMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerNotificationRead>>>
+
+    export type CreatePartnerNotificationReadMutationError = ErrorType<UnauthorizedResponse | ProblemResponse>
+    export type CreatePartnerNotificationReadMutationVariables = {notificationId: string}
+
+    /**
+ * @summary 파트너 알림 하나 읽음
+ */
+export const useCreatePartnerNotificationRead = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerNotificationRead>>, TError,CreatePartnerNotificationReadMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createPartnerNotificationRead>>,
+        TError,
+        CreatePartnerNotificationReadMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreatePartnerNotificationReadMutationOptions(options), queryClient);
+    }
+    export type createPartnerNotificationReadAllResponse204 = {
+  data: void
+  status: 204
+}
+
+export type createPartnerNotificationReadAllResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createPartnerNotificationReadAllResponseSuccess = (createPartnerNotificationReadAllResponse204) & {
+  headers: Headers;
+};
+export type createPartnerNotificationReadAllResponseError = (createPartnerNotificationReadAllResponse401) & {
+  headers: Headers;
+};
+
+export const getCreatePartnerNotificationReadAllUrl = () => {
+
+
+
+
+  return `/v1/partner/notification-read-all`
+}
+
+/**
+ * FR-040, FR-052, SCR-062, ADR-0509. core-svc가 답한다. 요청이 시작될 때 있던 알림을 부른 사람이 읽은 것으로 적는다. 그 뒤에 생긴 알림은 읽지 않은 채로 남고, 이미 읽은 알림의 처음 시각도 남는다. Cache-Control: private, no-store
+ * @summary 파트너 알림 모두 읽음
+ */
+export const createPartnerNotificationReadAll = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerNotificationReadAllResponseSuccess> => {
+
+  return orvalFetch<createPartnerNotificationReadAllResponseSuccess>(getCreatePartnerNotificationReadAllUrl(),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCreatePartnerNotificationReadAllMutationKey = () => ['createPartnerNotificationReadAll'] as const;
+
+export const getCreatePartnerNotificationReadAllMutationOptions = <TError = ErrorType<UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerNotificationReadAll>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createPartnerNotificationReadAll>>, TError,void, TContext> => {
+
+const mutationKey = getCreatePartnerNotificationReadAllMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerNotificationReadAll>>, void> = () => {
+
+
+          return  createPartnerNotificationReadAll(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreatePartnerNotificationReadAllMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerNotificationReadAll>>>
+
+    export type CreatePartnerNotificationReadAllMutationError = ErrorType<UnauthorizedResponse>
+
+
+    /**
+ * @summary 파트너 알림 모두 읽음
+ */
+export const useCreatePartnerNotificationReadAll = <TError = ErrorType<UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerNotificationReadAll>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createPartnerNotificationReadAll>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getCreatePartnerNotificationReadAllMutationOptions(options), queryClient);
     }
     export type getPartnerEventLiveSnapshotResponse200 = {
   data: LiveSnapshot

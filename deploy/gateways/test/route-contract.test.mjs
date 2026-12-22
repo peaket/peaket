@@ -341,6 +341,20 @@ test('SA-13 ① 파트너 내 세션 정보 GET과 로그아웃 DELETE는 gw-par
   }
 });
 
+test('PI-07 PI-08 PI-09 파트너 알림함 네 경로는 gw-partner의 로그인한 라우트로 core-svc에 간다', () => {
+  for (const key of [
+    'GET /v1/partner/notifications',
+    'GET /v1/partner/notification-unread-count',
+    'POST /v1/partner/notifications/{notificationId}/read',
+    'POST /v1/partner/notification-read-all',
+  ]) {
+    const hit = opRoute(opByKey(key));
+    assert.ok(hit, `${key}를 받는 라우트가 없다`);
+    assert.deepEqual((hit.rule.backendRefs ?? []).map((b) => b.name), ['core-svc'], `${key}의 백엔드`);
+    assert.equal(hit.route.metadata?.labels?.['peaket.io/auth'], 'token', `${key}가 로그인 없이 열린다`);
+  }
+});
+
 test('BAT-045 BAT-425 배상·취소 계좌 경로의 생성 라우트 백엔드는 처리기가 있는 purchase-svc다(표류 0)', () => {
   for (const key of [
     'GET /v1/compensations',

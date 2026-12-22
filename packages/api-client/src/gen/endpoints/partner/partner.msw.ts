@@ -97,6 +97,8 @@ import type {
   PartnerMerchReturnRejection,
   PartnerMerchShipmentImportResult,
   PartnerMerchShipmentInput,
+  PartnerNotificationPage,
+  PartnerNotificationUnreadCount,
   PartnerPayoutAccount,
   PartnerProductCreate,
   PartnerProductDetail,
@@ -284,6 +286,10 @@ export const getCreatePartnerWebhookSecretRotationResponseMock = (overrideRespon
 export const getListPartnerWebhookDeliveriesResponseMock = (overrideResponse: Partial<Extract<ListPartnerWebhookDeliveries200, object>> = {}): ListPartnerWebhookDeliveries200 => ({items: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({deliveryId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), webhookId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), eventType: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['PENDING','RETRYING','SUCCEEDED','DEAD'] as const), undefined]), attemptCount: faker.helpers.arrayElement([faker.number.int(), undefined]), lastHttpStatus: faker.helpers.arrayElement([faker.number.int(), null]), lastError: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), nextAttemptAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), createdAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), finishedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null])})), undefined]), nextCursor: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), ...overrideResponse})
 
 export const getCreatePartnerWebhookDeliveryRedeliveryResponseMock = (overrideResponse: Partial<Extract<WebhookDelivery, object>> = {}): WebhookDelivery => ({deliveryId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), webhookId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), eventType: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['PENDING','RETRYING','SUCCEEDED','DEAD'] as const), undefined]), attemptCount: faker.helpers.arrayElement([faker.number.int(), undefined]), lastHttpStatus: faker.helpers.arrayElement([faker.number.int(), null]), lastError: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), nextAttemptAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), createdAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), finishedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), ...overrideResponse})
+
+export const getListPartnerNotificationsResponseMock = (overrideResponse: Partial<Extract<PartnerNotificationPage, object>> = {}): PartnerNotificationPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({notificationId: faker.string.uuid(), kind: faker.string.alpha({length: {min: 10, max: 20}}), vars: {productionTitle: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), reason: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), reapproval: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), result: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), date: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 10), undefined]), payoutDate: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 10), undefined])}, targetId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z', readAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null])})), nextCursor: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), ...overrideResponse})
+
+export const getGetPartnerNotificationUnreadCountResponseMock = (overrideResponse: Partial<Extract<PartnerNotificationUnreadCount, object>> = {}): PartnerNotificationUnreadCount => ({count: faker.number.int({min: 0, max: 100}), capped: faker.datatype.boolean(), ...overrideResponse})
 
 export const getGetPartnerEventLiveSnapshotResponseMock = (overrideResponse: Partial<Extract<LiveSnapshot, object>> = {}): LiveSnapshot => ({asOf: faker.date.past().toISOString().slice(0, 19) + 'Z', nextUpdateAt: faker.date.past().toISOString().slice(0, 19) + 'Z', sold: faker.number.int(), remaining: faker.number.int(), projectedSoldOutAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), waiting: faker.helpers.arrayElement([faker.number.int(), undefined]), queueEntries: faker.helpers.arrayElement([faker.number.int(), undefined]), sections: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({sectionId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), remaining: faker.helpers.arrayElement([faker.number.int(), undefined])})), undefined]), soldPerMinute: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 180}) }, (_, i) => i + 1).map(() => ({minute: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), sold: faker.helpers.arrayElement([faker.number.int(), undefined])})), undefined]), ...overrideResponse})
 
@@ -1134,6 +1140,50 @@ export const getCreatePartnerWebhookDeliveryRedeliveryMockHandler = (overrideRes
   }, options)
 }
 
+export const getListPartnerNotificationsMockHandler = (overrideResponse?: PartnerNotificationPage | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PartnerNotificationPage> | PartnerNotificationPage), options?: RequestHandlerOptions) => {
+  return http.get('*/v1/partner/notifications', async (info: Parameters<HttpResponseResolver>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListPartnerNotificationsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getGetPartnerNotificationUnreadCountMockHandler = (overrideResponse?: PartnerNotificationUnreadCount | ((info: Parameters<HttpResponseResolver>[0]) => Promise<PartnerNotificationUnreadCount> | PartnerNotificationUnreadCount), options?: RequestHandlerOptions) => {
+  return http.get('*/v1/partner/notification-unread-count', async (info: Parameters<HttpResponseResolver>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getGetPartnerNotificationUnreadCountResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getCreatePartnerNotificationReadMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ notificationId: string }>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.post<{ notificationId: string }>('*/v1/partner/notifications/:notificationId/read', async (info: Parameters<HttpResponseResolver<{ notificationId: string }>>[0]) => {
+  if (typeof overrideResponse === 'function') {await overrideResponse(info); }
+
+    return new HttpResponse(null,
+      { status: 204
+      })
+  }, options)
+}
+
+export const getCreatePartnerNotificationReadAllMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.post('*/v1/partner/notification-read-all', async (info: Parameters<HttpResponseResolver>[0]) => {
+  if (typeof overrideResponse === 'function') {await overrideResponse(info); }
+
+    return new HttpResponse(null,
+      { status: 204
+      })
+  }, options)
+}
+
 export const getGetPartnerEventLiveSnapshotMockHandler = (overrideResponse?: LiveSnapshot | ((info: Parameters<HttpResponseResolver<{ eventId: string }>>[0]) => Promise<LiveSnapshot> | LiveSnapshot), options?: RequestHandlerOptions) => {
   return http.get<{ eventId: string }>('*/v1/partner/events/:eventId/live-snapshot', async (info: Parameters<HttpResponseResolver<{ eventId: string }>>[0]) => {
 
@@ -1507,6 +1557,10 @@ export const getPartnerMock = () => [
   getCreatePartnerWebhookSecretRotationMockHandler(),
   getListPartnerWebhookDeliveriesMockHandler(),
   getCreatePartnerWebhookDeliveryRedeliveryMockHandler(),
+  getListPartnerNotificationsMockHandler(),
+  getGetPartnerNotificationUnreadCountMockHandler(),
+  getCreatePartnerNotificationReadMockHandler(),
+  getCreatePartnerNotificationReadAllMockHandler(),
   getGetPartnerEventLiveSnapshotMockHandler(),
   getGetPartnerEventFraudReportMockHandler(),
   getCreatePartnerEventAttendeeExportMockHandler(),

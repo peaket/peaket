@@ -7,9 +7,12 @@ import { flat, isOff, nameOf, ok, open, serverOf, textOf } from './render.test.h
 export const SESSION = 'GET /v1/partner/auth/sessions/me';
 export const SELLER = 'GET /v1/partner/seller-profile';
 export const LOGOUT = 'DELETE /v1/partner/auth/sessions/me';
+export const NOTICES = 'GET /v1/partner/notifications';
+export const UNREAD = 'GET /v1/partner/notification-unread-count';
+export const READ_ALL = 'POST /v1/partner/notification-read-all';
 export const TOUCHED_KEY = 'peaket.partner.sessionTouchedAt';
 /** 시안에만 있어야 하는 값 */
-export const MOCK_WORDS = ['파트너 담당자', '스텔라', 'stella.example', '알림함'];
+export const MOCK_WORDS = ['파트너 담당자', '스텔라', 'stella.example', '가을 뮤지컬', '정산서 이의 기한 내일', '웹훅 수신 실패 3회', 'LUMEN 콘서트'];
 export const ROLE_WORDS = ['파트너 관리자', '파트너 실무자'];
 
 export const sessionOf = (over = {}) => ({ displayName: '한하늘', emailMasked: 'ha***@haeoreum.example', role: 'partner_admin', ...over });
@@ -27,7 +30,10 @@ const ACCOUNT_READS = {
   'GET /v1/partner/auth/sessions': ok({ items: [] }),
 };
 
-export const consoleServer = (routes = {}) => serverOf({ [SESSION]: ok(sessionOf()), [SELLER]: ok(sellerOf()), ...ACCOUNT_READS, ...routes });
+/** 알림이 하나도 없는 알림함 */
+const EMPTY_INBOX = { [UNREAD]: ok({ count: 0, capped: false }), [NOTICES]: ok({ items: [], nextCursor: null }) };
+
+export const consoleServer = (routes = {}) => serverOf({ [SESSION]: ok(sessionOf()), [SELLER]: ok(sellerOf()), ...ACCOUNT_READS, ...EMPTY_INBOX, ...routes });
 
 /** pick은 페이지 함수를 돌려준다. 기본은 '내 계정' */
 export function openConsole(t, { server, pathname = '/settings/account', search = '', params = {}, module = '_pages/partner-settings/ui/AccountPage.tsx', pick = (m) => m.default, storage = {} }) {
@@ -88,6 +94,15 @@ export function profile(s) {
   const dl = one(s.all((n) => n.tag === 'dl' && textOf(n).includes('업무용 이메일')), '프로필 표');
   const cells = s.all((n) => (n.tag === 'dt' || n.tag === 'dd') && dl.contains(n)).map((n) => textOf(n).trim());
   return Object.fromEntries(cells.flatMap((c, i) => (i % 2 === 0 ? [[c, cells[i + 1]]] : [])));
+}
+/** 위 바의 알림함 버튼 */
+export const inboxButton = (s) => one(s.buttons(/^알림함/).filter((b) => topBar(s).contains(b)), '알림함 버튼');
+/** 버튼에 붙은 배지 글. 배지가 없으면 빈 글이다 */
+export const inboxBadge = (s) => textOf(inboxButton(s)).trim();
+export const inboxPanel = (s) => one(s.all((n) => n.getAttribute('role') === 'dialog' && n.getAttribute('aria-label') === '알림함'), '알림함');
+export async function openInbox(s) {
+  await s.click(inboxButton(s));
+  return inboxPanel(s);
 }
 export const logoutButtons = (s) => s.buttons(/^로그아웃/);
 export const teamLinks = (s) => s.all((n) => n.tag === 'a' && nameOf(n) === '팀 계정');

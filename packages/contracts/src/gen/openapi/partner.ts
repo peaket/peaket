@@ -3207,6 +3207,68 @@ export const CreatePartnerWebhookDeliveryRedeliveryResponse = zod.object({
 }).describe('파트너 웹훅 발송 원장 한 행(SCR-025 ③, ADR-0109). 상대 서버의 응답 본문은 저장하지 않는다')
 
 /**
+ * FR-040, FR-052, SCR-062, ADR-0509. core-svc가 답한다. 세션의 판매자 알림만 만든 시각이 늦은 것부터 준다. readAt은 부른 사람이 읽은 시각이고 같은 판매자의 다른 사람과 나누지 않는다. 제목·본문은 싣지 않고 종류(kind)와 값(vars)만 준다. 글과 가는 곳은 화면이 정한다. 90일 [가정]이 지난 알림은 지운다. Cache-Control: private, no-store
+ * @summary 파트너 알림함 목록(새것부터)
+ */
+export const listPartnerNotificationsQueryLimitMax = 50;
+
+
+
+export const ListPartnerNotificationsQueryParams = zod.object({
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listPartnerNotificationsQueryLimitMax).optional().describe('한 번에 받을 건수. 기본 20, 최대 50')
+})
+
+export const ListPartnerNotificationsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "notificationId": zod.uuid(),
+  "kind": zod.string().describe('알림 종류. 지금은 SALE_REVIEW_APPROVED, SALE_REVIEW_REJECTED, SELLER_CHANGE_DECIDED, WEBHOOK_DELIVERY_FAILED, WEBHOOK_DISABLED, PAYOUT_POSTPONED 여섯이다. 종류는 늘어날 수 있으므로 열거로 닫지 않는다. 화면은 모르는 종류를 일반 글로 보인다'),
+  "vars": zod.object({
+  "productionTitle": zod.string().optional().describe('공연 이름(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED)'),
+  "reason": zod.string().optional().describe('반려 사유. 200자까지만 싣는다(SALE_REVIEW_REJECTED). 운영자가 쓴 글이라 글자로만 그린다'),
+  "reapproval": zod.boolean().optional().describe('이미 승인된 공연의 변경 승인이면 true(SALE_REVIEW_APPROVED·SALE_REVIEW_REJECTED)'),
+  "result": zod.string().optional().describe('APPROVED(반영) 또는 REJECTED(반려)(SELLER_CHANGE_DECIDED). 반려 사유는 판매자 정보 화면이 보인다'),
+  "date": zod.iso.date().optional().describe('실패한 날(KST)(WEBHOOK_DELIVERY_FAILED)'),
+  "payoutDate": zod.iso.date().optional().describe('바뀐 지급일(PAYOUT_POSTPONED)')
+}).describe('그 종류의 글에 넣을 값. 그 종류가 쓰는 칸만 있다'),
+  "targetId": zod.string().nullable().describe('가는 곳을 정하는 ID. 판매 승인은 공연 ID, 웹훅은 웹훅 주소 ID, 그 밖은 null'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "readAt": zod.iso.datetime({"offset":true}).nullable().describe('부른 사람이 처음 읽은 시각. 읽지 않았으면 null')
+}).describe('파트너 알림함의 알림 하나(ADR-0509). 글을 저장하지 않고 종류와 값만 준다. 이메일·전화·계좌·금액·웹훅 주소는 싣지 않는다')),
+  "nextCursor": zod.string().nullable().describe('다음 쪽이 없으면 null')
+})
+
+/**
+ * FR-040, FR-052, SCR-062, ADR-0509 결정 7. core-svc가 답한다. 콘솔이 화면이 보일 때 1분마다 부른다. 100에서 세기를 멈춘다. Cache-Control: private, no-store
+ * @summary 파트너 알림함에서 내가 읽지 않은 수(위 바 배지)
+ */
+export const getPartnerNotificationUnreadCountResponseCountMin = 0;
+export const getPartnerNotificationUnreadCountResponseCountMax = 100;
+
+
+
+export const GetPartnerNotificationUnreadCountResponse = zod.object({
+  "count": zod.int().min(getPartnerNotificationUnreadCountResponseCountMin).max(getPartnerNotificationUnreadCountResponseCountMax).describe('읽지 않은 수. 100에서 세기를 멈춘다'),
+  "capped": zod.boolean().describe('100 이상이면 true. 화면은 99+로 보인다')
+})
+
+/**
+ * FR-040, FR-052, SCR-062, ADR-0509. core-svc가 답한다. 부른 사람의 읽음만 적는다. 이미 읽었어도 204이고 처음 읽은 시각이 남는다. 다른 판매자의 알림, 없는 ID, 꼴이 틀린 ID는 모두 같은 404다. Cache-Control: private, no-store
+ * @summary 파트너 알림 하나 읽음
+ */
+export const CreatePartnerNotificationReadParams = zod.object({
+  "notificationId": zod.string().describe('알림 ID. 꼴이 틀려도 400이 아니라 404다')
+})
+
+export const CreatePartnerNotificationReadResponse = zod.void()
+
+/**
+ * FR-040, FR-052, SCR-062, ADR-0509. core-svc가 답한다. 요청이 시작될 때 있던 알림을 부른 사람이 읽은 것으로 적는다. 그 뒤에 생긴 알림은 읽지 않은 채로 남고, 이미 읽은 알림의 처음 시각도 남는다. Cache-Control: private, no-store
+ * @summary 파트너 알림 모두 읽음
+ */
+export const CreatePartnerNotificationReadAllResponse = zod.void()
+
+/**
  * FR-026, ADR-0027. 2026-10-28 SSE(/v1/partner/events/{eventId}/live)에서 1분 주기 조회로 바꿨다(추천 적용, 기술 검토 낮음-024). 값은 1분마다 한 번 바뀌는 전체 상태라 조회로 같은 신선도를 얻고, 열린 연결·게이트웨이 시간 초과 끄기·Last-Event-ID 복구가 필요 없다. 화면은 응답의 nextUpdateAt(다음 집계 시각)에 0~5초 [가정] 무작위를 더한 때 다시 묻고, 탭을 숨기면 5분 [가정]마다, 다시 보이면 바로 한 번 묻는다(ADR-0091, docs/frontend.md §4.4.3). ops-svc는 회차마다 1분에 한 번 계산한 값을 나눠 준다. Cache-Control: no-store
  * @summary 실시간 판매 현황(1분 지연 집계의 전체 상태, 1분마다 조회, 개인정보·봇 정보 제외)
  */

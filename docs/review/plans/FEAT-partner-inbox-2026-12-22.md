@@ -105,13 +105,91 @@
 
 ## 6. 실패 확인
 
-시험 담당이 적는다.
+### 6.1 결과
+
+구현이 없는 이 트리(제품 코드는 `0e1938781`과 같고 계약 생성물만 더했다)에서 돌렸다. '참고 구현'은 저장소 밖 새 폴더에 만든 사본에 버리는 구현을 넣은 것이고 커밋하지 않았다. 맞는 구현이면 통과할 수 있는지만 본다.
+
+| 시험(그 작업 공간 폴더에서) | 개수 | 구현 전 | 실패한 까닭 | 참고 구현 |
+| --- | --- | --- | --- | --- |
+| `vitest run test/partner-inbox.http.test.ts`(core-svc, 메모리) | 27(공용 사례 26 + 개수 확인 1) | 26 실패, 1 통과 | 네 경로가 없어 404다 | 27 통과 |
+| `vitest run --config vitest.integration.config.mjs test-int/partner-inbox.int.test.ts`(core-svc, 실제 PostgreSQL) | 47(공용 사례 26 + DB 21) | 47 실패 | 네 경로가 404이고 `partner_inbox` 표가 없다 | 47 통과 |
+| `node --test src/widgets/partner-shell/inbox.test.mjs`(apps/partner) | 34 | 34 실패 | 실제 화면에 알림함 버튼이 없고 수를 묻지 않는다 | 34 통과 |
+| `node --test src/widgets/partner-shell/preview-shell.test.mjs`(apps/partner) | 12 | 1 실패(SA-11 ①), 11 통과 | 알림함 버튼이 없다 | 12 통과 |
+| `node --test deploy/gateways/test/route-contract.test.mjs`의 'PI-07 PI-08 PI-09' | 1 | 1 실패 | 원천 라우트에 네 경로가 없다 | 돌리지 않음 |
+| `vitest run --config vitest.integration.config.mjs`로 `test-int/maintenance-round.int.test.ts`와 `test-int/sale-eligibility.int.test.ts`(core-svc) | 3, 24 | 저마다 1 실패(정비 일 목록), 나머지 통과 | `partner-inbox-purge`가 목록에 없다 | 3, 24 모두 통과 |
+
+- PI-17 ①은 지금도 통과한다. 시안의 알림함 글과 '서버를 부르지 않는다'를 바뀌지 않게 붙드는 시험이다.
+- 계약 생성물 대조(`gen:check` 둘), api-client 시험 129개, core-svc 타입 검사는 통과했다. 문서 점검의 오류 13건은 이 묶음 전과 같다.
+- 라우트를 더하기 전(I-05)까지 `gateway-routes.mjs --check`, 라우트 대조 시험 'W7-WIR-05 …', `tools/ci`의 생성 라우트 시험 셋(D-T42 ①②, D-T42 ③, ASVS v5.0.0-3.5.3)도 네 경로 때문에 실패한다.
+
+틀린 구현을 하나씩 넣어 본 결과(사본):
+
+| 넣어 본 구현 | 실패한 시험 |
+| --- | --- |
+| 날짜를 UTC로 셈 | PI-04 ①③ |
+| 같은 사유의 다시 반려도 알림 / 자른 사유로 견줌 / 200자를 UTF-16 단위로 자름 | PI-02 ① / ④ / ④ |
+| 읽음을 사람이 아니라 판매자로 셈 | PI-08 ①, PI-09 ①③ |
+| 꺼짐 알림의 열쇠가 주소뿐 | PI-05 ③ |
+| 판매자 변경 결과를 `APPLIED` 그대로 내보냄 | PI-03 ① |
+| 꼴이 틀린 ID를 400으로 | PI-09 ② |
+| 읽기에 앱의 판매자 조건이 없음(RLS만) | PI-10 ⑥ |
+| 읽음 표의 RLS가 아무 알림이나 받음 | PI-10 ③ |
+| 모두 읽음에 시각 경계가 없음 | PI-09 ⑥ |
+| 파트너가 끈 주소에도 꺼짐 알림 | PI-05 ⑥ |
+| 배달과 알림을 따로 커밋 | PI-04 ①⑤⑦ |
+| 정비가 한 묶음만 지움 | PI-18 |
+| 운영·발송 역할이 알림을 읽을 수 있음 | PI-10 ④ 둘 |
+| 겹친 알림을 오류로 다룸 | PI-04 ②③⑤⑥, PI-05 ①③④⑤ |
+| 화면: 첫 그림에 시안의 3 / 100 이상을 '100'으로 | PI-12 ⑦ / ③ |
+| 화면: 읽는 중에 빈 목록 글 / 더 보기가 앞 쪽을 지움 | PI-13 ①③ / ④ |
+| 화면: 공연 이름·사유를 HTML로 해석 / UTC 시각 | PI-14 ⑪을 포함한 18개 / PI-14 ①~⑨ |
+| 화면: 모르는 종류의 글이 없음 / 모르는 종류도 이동 | PI-14 ⑩ / ⑩ |
+| 화면: 읽음 뒤 배지가 그대로 / 읽음이 끝나야만 이동 | PI-15 ① / ①~④ |
+| 화면: 모두 읽음이 실패해도 배지를 지움 / 실패를 알리지 않음 | PI-15 ⑥⑦ / ⑥⑦ |
+| 화면: 숨어도 물음 / 다시 보일 때마다 주기가 쌓임 | PI-16 ② / ② |
+| 화면: 수를 읽지 못하면 속으로 0으로 둠 | 통과한다. 보이는 것이 같다(배지 없음, 0건이라는 글 없음) |
+
+### 6.2 시험이 정한 공개 인터페이스
+
+- **서버의 입구는 이미 있는 것뿐이다**: HTTP 네 경로와 원천 경로, `app.get(WebhookDispatcher).processDue(now, limit)`, `app.get(PartnerNotificationWorker).processRound(now)`, `AppModule.register`의 지금 옵션. 새 모듈·저장소·포트 이름은 정하지 않았다.
+- 메모리 조립은 `AppModule.register({ memory: true, catalog, notify: { store: MemoryWebhookStore, fanNotify: { partnerNotices: MemoryPartnerNoticeStore } } })`로 넘긴 저장소의 원천이 모두 같은 알림함으로 모여야 한다. 계약 시험은 저장소를 직접 부르지 않고 HTTP로 메모리와 PostgreSQL에 똑같이 돈다(`test/partner-inbox-contract.ts`).
+- **DB 표와 칸**(되돌림·권한·지우기 시험이 SQL로 심고 본다):
+  - `partner_inbox(id uuid, promoter_id uuid, logical_key text, kind text, vars jsonb, target_id, created_at timestamptz)`
+  - `partner_inbox_read(notification_id uuid, account_id uuid, read_at timestamptz)`. `promoter_id`는 두어도 되고 안 두어도 된다.
+  - 그 밖의 칸을 더하면 기본값이 있어야 한다.
+- **정비 일 이름**은 `partner-inbox-purge`이고 매일(`daily`) 돈다. `CORE_MAINTENANCE_TASK_NAMES`에도 넣고, 목록에서 `partner-notification-purge` 바로 뒤에 둔다.
+- **오류 이름**: 틀린 커서는 400 `invalid-cursor`, 읽음의 404는 `notification-not-found`(계약의 오류 목록에 더했다). limit 1~50 밖은 400이고 이름은 정하지 않았다.
+- **화면의 보이는 이름**: 위 바 버튼의 이름은 '알림함'으로 시작하고 수를 알면 그 수가 든다(지금 ds의 '알림함 3건' 꼴). 100 이상은 이름에 '100'을 쓰지 않는다. 배지는 버튼 안의 글이다. 알림함은 이름이 '알림함'인 `dialog`, 버튼은 [모두 읽음]·[더 보기]·[다시 시도]다. 읽지 않은 알림에는 지금처럼 '읽지 않음' 글이 있고, 모두 읽음의 실패는 `role="alert"`다.
+- 링크로 가든 라우터로 가든 구현이 고른다. 배지를 스스로 줄이든 다시 묻든 구현이 고른다.
+- 그리기 도우미에 `s.show(false|true)`(탭 숨기기·보이기)를 더했고, `s.click`은 눌러서 따라간 링크 주소를 돌려준다. 멈춘 시계에서도 기다림이 끝나게 `until`의 한도는 `performance.now()`로 잰다.
+
+### 6.3 고친 기존 시험
+
+| 시험 | 고친 것 | 까닭 |
+| --- | --- | --- |
+| `preview-shell.test.mjs` SA-11 ① | '알림 버튼도 알림 글도 없다'를 '서버의 수를 보이고 시안 알림은 없다'로 바꿨다 | ADR-0509가 버튼을 되돌린다. 확인하지 않은 값을 보이지 않는다는 뜻은 남겼다 |
+| `render.test.console.mjs`의 `MOCK_WORDS` | '알림함'을 빼고 시안 알림의 글 넷을 넣었다 | 버튼 이름이 '알림함'이라 SA-05·SA-07이 맞는 화면을 떨어뜨린다 |
+| 정비 일 목록을 보는 통합 시험 둘 | `partner-inbox-purge`를 더했다 | 목록이 꼭 같은지 본다 |
+
+### 6.4 계획·코드와 어긋나거나 정하지 못한 점
+
+- **라우트(I-05)**: 생성물만으로는 안 된다. 원천 `deploy/gateways/routes/gw-partner.yaml`에 core-svc로 가는 규칙을 더해야 생성기가 돈다. 로컬 게이트웨이는 `/v1/partner/` 나머지를 이미 core-svc로 보내므로 고칠 것이 없다.
+- **판매자 정보 변경(P 표에 없음)**: `DrizzlePromoterStore.decideSellerChange`의 트랜잭션은 `core_ops`로 돌지만 `app.tenant_id`를 걸지 않는다(판매 승인은 건다). 넣기 정책을 테넌트로 좁히면 이 길에서 거절된다.
+- **웹훅 발송기**: 배달을 `DEAD`로 적는 트랜잭션과 주소를 끄는 트랜잭션은 따로다. 그래서 실패 알림은 앞쪽, 꺼짐 알림은 뒤쪽과 묶이는 것으로 보았다(PI-04 ⑤, PI-05 ④). 시험은 `main.ts`가 따로 만드는 발송기도 본다(PI-04 ⑦).
+- **파트너가 먼저 끈 주소**: PostgreSQL에서는 끄기가 0행이라 구별되지만 `MemoryWebhookStore.disableEndpoint`는 덮어쓴다. 이 경쟁은 PostgreSQL에서만 본다(PI-05 ⑥).
+- **권한**: 마이그레이션 0004의 기본 권한 때문에 새 표는 `core_app`이 읽을 수 있게 태어난다. 거두거나 행 보안으로 막아야 한다(PI-10 ⑤).
+- **PI-16의 401**: ADR-0505 결정 1은 지난 갱신 뒤 사람 입력이 있었으면 갱신을 허락한다. 그래서 '입력이 없는 동안의 주기 조회'만 시험한다(④). 입력이 있었던 뒤의 주기 조회가 401을 받을 때 갱신해도 되는지는 계획에 없어 시험하지 않았다.
+- **날짜 값의 표시**: §2.1의 글에 `date`·`payoutDate`를 어떻게 보일지 없어, 화면 시험은 공연 이름과 사유만 본다.
+- **지표** `partner_inbox_created_total{kind}`(§3.1)는 수용 기준이 아니라 시험하지 않았다.
+- PI-04 ⑦은 `dist/main.js`를 실제로 띄운다. PC가 바쁠 때 한 번 90초 안에 뜨지 않아, 뜬 것을 확인한 뒤 배달을 심도록 나눴다(뜨기 120초, 처리 60초 한도). 그 뒤 두 번은 모두 바라던 결과였다.
+- 정비가 '묶음으로' 지우는지는 12,000줄이 한 번에 다 지워지는 것으로만 본다. 한 문장으로 지워도 통과한다.
 
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | aaba4ad4-9f50-482c-a36c-4319902924c4 | claude-opus-5-6 | 2026-12-22T11:39+09:00 | 2026-12-22T11:49+09:00 |
+| test | ab7843b68bae11d55 | claude-opus-5-6 | 2026-12-22T11:50+09:00 | 2026-12-22T13:03+09:00 |
 
 ## 리뷰
 

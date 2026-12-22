@@ -328,7 +328,7 @@ export async function open(t, { pathname, search = '', server, screen, storage =
   const win = eventTarget();
   const doc = eventTarget();
   const location = { pathname, search, hash: '', origin: 'https://partner.peaket.example', href: `https://partner.peaket.example${pathname}${search}`, replace: (to) => void moves.push(String(to)), assign: (to) => assert.fail(`location.assign(${to}): 뒤로 가기로 돌아오지 않게 replace를 쓴다`), reload: () => assert.fail('문서를 다시 열었다') };
-  const document = { ...doc, visibilityState: 'visible', activeElement: null, body: new Node('body', {}, null), documentElement: new Node('html', {}, null), contains: () => false, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null };
+  const document = { ...doc, visibilityState: 'visible', hidden: false, activeElement: null, body: new Node('body', {}, null), documentElement: new Node('html', {}, null), contains: () => false, querySelector: () => null, querySelectorAll: () => [], getElementById: () => null };
   const window = { ...win, location, document, localStorage, sessionStorage: memoryStorage({}), navigator: globalThis.navigator, confirm: () => assert.fail('로그아웃을 물었다'), matchMedia: () => ({ matches: false, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, performance: { now: () => 0, getEntriesByType: () => [] } };
   const navigate = (to) => void moves.push(`router:${to}`);
   const globals = { window, document, localStorage, location, fetch: (u, i) => server.fetch(u, i), testNext: { pathname, search, router: { push: navigate, replace: navigate, refresh() {}, prefetch() {}, back() {} } } };
@@ -375,15 +375,22 @@ export async function open(t, { pathname, search = '', server, screen, storage =
       root.render();
     },
     async until(check, what) {
-      const limit = Date.now() + 5_000;
+      // 시험이 시계(Date·타이머)를 멈춰 두어도 기다림은 끝나야 한다
+      const limit = performance.now() + 5_000;
       for (;;) {
         root.render();
         if (check()) return;
-        assert.ok(Date.now() < limit, `${what}: 5초 안에 되지 않았다.\n화면: ${s.text()}\n요청: ${server.calls.map((c) => `${c.method} ${c.path}`).join(', ')}`);
+        assert.ok(performance.now() < limit, `${what}: 5초 안에 되지 않았다.\n화면: ${s.text()}\n요청: ${server.calls.map((c) => `${c.method} ${c.path}`).join(', ')}`);
         await tick();
       }
     },
-    /** 사람이 누른 것처럼 부모까지 올려 보낸다. disabled면 브라우저처럼 아무 일도 없다 */
+    /** 탭을 숨기거나 다시 보인다 */
+    async show(visible) {
+      Object.assign(document, { visibilityState: visible ? 'visible' : 'hidden', hidden: !visible });
+      doc.fire('visibilitychange', { type: 'visibilitychange', target: document });
+      await s.settle();
+    },
+    /** 사람이 누른 것처럼 부모까지 올려 보낸다. disabled면 브라우저처럼 아무 일도 없다. 링크를 눌러 막히지 않았으면 그 주소를 돌려준다 */
     async click(node) {
       let stopped = false;
       const event = { type: 'click', target: node, currentTarget: node, defaultPrevented: false, button: 0, preventDefault: () => void (event.defaultPrevented = true), stopPropagation: () => void (stopped = true) };
@@ -398,7 +405,9 @@ export async function open(t, { pathname, search = '', server, screen, storage =
         }
         if (!stopped) doc.fire('click', event);
       }
+      const followed = event.defaultPrevented ? null : (node.closest('a')?.getAttribute('href') ?? null);
       await s.settle();
+      return followed;
     },
     async change(node, value) {
       node.props.onChange?.({ target: { value, checked: value }, currentTarget: { value } });

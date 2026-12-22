@@ -294,6 +294,7 @@ export type ProblemType =
   | 'not-verifying'
   | 'notification-cs-case-already-open'
   | 'notification-deliveries-unavailable'
+  | 'notification-not-found'
   | 'notification-resend-not-allowed'
   | 'notification-resend-rate-limited'
   | 'notification-template-activation-forbidden'
@@ -873,6 +874,7 @@ export const PROBLEM_TYPES = {
   'not-verifying': { status: 409, title: "추가 검증 중인 대기표가 아닙니다" },
   'notification-cs-case-already-open': { status: 409, title: "이미 CS 건이 열렸습니다" },
   'notification-deliveries-unavailable': { status: 503, title: "알림 배송 목록을 읽을 수 없습니다" },
+  'notification-not-found': { status: 404, title: "알림을 찾을 수 없습니다" },
   'notification-resend-not-allowed': { status: 409, title: "지금은 다시 보낼 수 없습니다" },
   'notification-resend-rate-limited': { status: 429, title: "다시 보내기 한도를 넘었습니다" },
   'notification-template-activation-forbidden': { status: 403, title: "제출자와 다른 사람이 활성해야 합니다" },

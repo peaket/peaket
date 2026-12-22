@@ -174,6 +174,8 @@ export type OperationId =
   | 'createPartnerMerchOrderItemArrivalRejection'
   | 'createPartnerMerchPickup'
   | 'createPartnerMerchShipmentImport'
+  | 'createPartnerNotificationRead'
+  | 'createPartnerNotificationReadAll'
   | 'createPartnerProduct'
   | 'createPartnerProduction'
   | 'createPartnerProductionEvent'
@@ -329,6 +331,7 @@ export type OperationId =
   | 'getPartnerEventReport'
   | 'getPartnerEventSettlements'
   | 'getPartnerMerchOrderDelivery'
+  | 'getPartnerNotificationUnreadCount'
   | 'getPartnerPayoutAccount'
   | 'getPartnerProduct'
   | 'getPartnerProduction'
@@ -410,6 +413,7 @@ export type OperationId =
   | 'listPartnerEventStaff'
   | 'listPartnerMerchOrderItems'
   | 'listPartnerMerchOrderStats'
+  | 'listPartnerNotifications'
   | 'listPartnerPlaces'
   | 'listPartnerProductSettlements'
   | 'listPartnerProductions'
@@ -636,6 +640,8 @@ export const OPERATIONS = {
   createPartnerMerchOrderItemArrivalRejection: {operationId: "createPartnerMerchOrderItemArrivalRejection",method: "POST",path: "/v1/partner/merch-order-items/{itemId}/arrival-rejection",host: "partner-api",kind: "write",idempotent: true,cookie: true},
   createPartnerMerchPickup: {operationId: "createPartnerMerchPickup",method: "POST",path: "/v1/partner/merch-pickups",host: "partner-api",kind: "write",idempotent: true,cookie: true},
   createPartnerMerchShipmentImport: {operationId: "createPartnerMerchShipmentImport",method: "POST",path: "/v1/partner/merch-shipment-imports",host: "partner-api",kind: "upload",idempotent: true,cookie: true},
+  createPartnerNotificationRead: {operationId: "createPartnerNotificationRead",method: "POST",path: "/v1/partner/notifications/{notificationId}/read",host: "partner-api",kind: "write",cookie: true},
+  createPartnerNotificationReadAll: {operationId: "createPartnerNotificationReadAll",method: "POST",path: "/v1/partner/notification-read-all",host: "partner-api",kind: "write",cookie: true},
   createPartnerProduct: {operationId: "createPartnerProduct",method: "POST",path: "/v1/partner/products",host: "partner-api",kind: "write",cookie: true},
   createPartnerProduction: {operationId: "createPartnerProduction",method: "POST",path: "/v1/partner/productions",host: "partner-api",kind: "write",idempotent: true,cookie: true},
   createPartnerProductionEvent: {operationId: "createPartnerProductionEvent",method: "POST",path: "/v1/partner/productions/{productionId}/events",host: "partner-api",kind: "write",idempotent: true,cookie: true},
@@ -791,6 +797,7 @@ export const OPERATIONS = {
   getPartnerEventReport: {operationId: "getPartnerEventReport",method: "GET",path: "/v1/partner/events/{eventId}/report",host: "partner-api",kind: "read",cookie: true},
   getPartnerEventSettlements: {operationId: "getPartnerEventSettlements",method: "GET",path: "/v1/partner/events/{eventId}/settlements",host: "partner-api",kind: "read",cookie: true},
   getPartnerMerchOrderDelivery: {operationId: "getPartnerMerchOrderDelivery",method: "GET",path: "/v1/partner/merch-orders/{orderId}/delivery",host: "partner-api",kind: "read",cookie: true},
+  getPartnerNotificationUnreadCount: {operationId: "getPartnerNotificationUnreadCount",method: "GET",path: "/v1/partner/notification-unread-count",host: "partner-api",kind: "read",cookie: true},
   getPartnerPayoutAccount: {operationId: "getPartnerPayoutAccount",method: "GET",path: "/v1/partner/payout-account",host: "partner-api",kind: "read",cookie: true},
   getPartnerProduct: {operationId: "getPartnerProduct",method: "GET",path: "/v1/partner/products/{productId}",host: "partner-api",kind: "read",cookie: true},
   getPartnerProduction: {operationId: "getPartnerProduction",method: "GET",path: "/v1/partner/productions/{productionId}",host: "partner-api",kind: "read",cookie: true},
@@ -872,6 +879,7 @@ export const OPERATIONS = {
   listPartnerEventStaff: {operationId: "listPartnerEventStaff",method: "GET",path: "/v1/partner/events/{eventId}/staff",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerMerchOrderItems: {operationId: "listPartnerMerchOrderItems",method: "GET",path: "/v1/partner/merch-order-items",host: "partner-api",kind: "read",cookie: true,query: ["cursor","from","fulfillment","limit","productId","status","to"]},
   listPartnerMerchOrderStats: {operationId: "listPartnerMerchOrderStats",method: "GET",path: "/v1/partner/merch-order-stats",host: "partner-api",kind: "read",cookie: true,query: ["cursor","from","limit","linkedProductionId","to"]},
+  listPartnerNotifications: {operationId: "listPartnerNotifications",method: "GET",path: "/v1/partner/notifications",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listPartnerPlaces: {operationId: "listPartnerPlaces",method: "GET",path: "/v1/partner/places",host: "partner-api",kind: "read",cookie: true,query: ["cursor","limit","q"]},
   listPartnerProductSettlements: {operationId: "listPartnerProductSettlements",method: "GET",path: "/v1/partner/product-settlements",host: "partner-api",kind: "read",cookie: true,query: ["cursor","from","limit","pgStore","to"]},
   listPartnerProductions: {operationId: "listPartnerProductions",method: "GET",path: "/v1/partner/productions",host: "partner-api",kind: "read",cookie: true,query: ["cursor","from","hasApprovalHistory","limit","q","saleReview","saleStatus","to"]},

@@ -2,22 +2,41 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { nameOf, status, textOf } from '../../shared/lib/render.test.harness.mjs';
-import { accountMenu, avatars, consoleServer, drawer, LOGOUT, openAccountMenu, openConsole, profile, teamLinks, topBar } from '../../shared/lib/render.test.console.mjs';
+import { accountMenu, avatars, consoleServer, drawer, everyFrame, inboxBadge, inboxPanel, LOGOUT, MOCK_WORDS, openAccountMenu, openConsole, openInbox, profile, teamLinks, topBar } from '../../shared/lib/render.test.console.mjs';
 
 const preview = (state, extra = '') => `?state=${encodeURIComponent(state)}${extra}`;
 const words = (node) => textOf(node).replace(/\s+/g, ' ').trim();
 
-test('SA-11 ① 실제 화면에는 알림 버튼도 알림 글도 없다', async (t) => {
+// 알림함이 생기기 전에는 '실제 화면에 알림 버튼이 없다'였다(ADR-0508 결정 5). ADR-0509가 버튼을 되돌려, 남은 뜻인 '시안 알림을 보이지 않는다'만 본다
+test('SA-11 ① PI-12 실제 화면의 알림함 버튼은 시안의 3건이 아니라 서버의 수를 보이고, 열어도 시안 알림이 없다', async (t) => {
   const s = await openConsole(t, { server: consoleServer() });
   await s.until(() => textOf(topBar(s)).includes('해오름컴퍼니'), '회사 이름');
-  assert.deepEqual(s.buttons(/알림/).map(nameOf), []);
-  assert.ok(!s.text().includes('알림함'));
+  assert.equal(inboxBadge(s), '');
+  await openInbox(s);
+  for (const [i, frame] of everyFrame(s).entries()) for (const word of MOCK_WORDS) assert.ok(!frame.text.includes(word), `${i}번째 그림에 시안 값 '${word}'이(가) 보인다`);
 });
 
 test('SA-11 ② SA-12 시안에는 알림함 3건 버튼이 그대로 있고 누르면 목록이 열린다', async (t) => {
   const s = await openConsole(t, { server: consoleServer(), search: preview('내 계정') });
   await s.click(s.button('알림함 3건'));
   assert.ok(s.text().includes('읽지 않은 알림 3건'));
+});
+
+test('PI-17 ① 시안의 알림함은 지금 글 그대로이고, 시간이 지나거나 탭을 다시 보거나 알림을 눌러도 서버를 부르지 않는다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: Date.parse('2026-12-22T02:00:00Z') });
+  const s = await openConsole(t, { server: consoleServer(), search: preview('내 계정') });
+  await openInbox(s);
+  assert.equal(
+    words(inboxPanel(s)),
+    '알림함읽지 않은 알림 3건읽지 않음판매 승인 반려 · 가을 뮤지컬사유: 통신판매업 신고번호 누락 · 10/12(월) 11:05 KST읽지 않음정산서 이의 기한 내일10/15(목)까지 · 지난 공연 정산서 1건읽지 않음웹훅 수신 실패 3회판매 요약 이벤트 · 10/14(수) 18:40 KST판매 승인 · LUMEN 콘서트 2026 서울10/8(목) 14:20 KST',
+  );
+  await s.show(false);
+  await s.show(true);
+  t.mock.timers.tick(3 * 60_000);
+  await s.settle();
+  const [first] = s.all((n) => n.tag === 'a' && textOf(n).includes('판매 승인 반려'));
+  assert.equal(await s.click(first), '/events/evt-autumn-musical');
+  assert.deepEqual(s.server.calls, []);
 });
 
 test('SA-12 ① 시안의 위 바·계정 메뉴·프로필은 지금 글 그대로이고 서버를 부르지 않는다', async (t) => {
