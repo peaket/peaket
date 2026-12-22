@@ -2,7 +2,7 @@
 // FE-T3(T=0 두 호출의 사전 요청 0: api-client가 다른 경로의 text/plain을 거절), FE-T4(서버를 지키는 규칙), FE-T15(AbortSignal.any 대체).
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
-import { afterEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parse } from 'yaml';
 import {
   anySignal,
@@ -414,5 +414,289 @@ describe('응답 읽기(새 맥락 리뷰 재현, BAS-210)', () => {
     expect(calls[0]!.init.keepalive).toBe(true);
     expect(calls[1]!.init.keepalive).toBeUndefined();
     await expect(client.send(read, { params: { eventId: 'e' }, keepalive: 'yes' as unknown as boolean })).rejects.toThrow(TypeError);
+  });
+});
+
+/** 503·409 problem+json. 머리와 본문 칸을 더할 수 있다 */
+const busy = (headers: Record<string, string>, body: Record<string, unknown> = {}, status = 503, type = 'dependency-unavailable') =>
+  new Response(JSON.stringify({ type: `https://peaket.example/problems/${type}`, title: '잠시 쓸 수 없습니다', status, ...body }), {
+    status,
+    headers: { 'content-type': 'application/problem+json', ...headers },
+  });
+/** 하한이 정확히 ms인 503(머리는 초 단위라 본문의 pollHintMs로 적는다). random이 0이면 기다림도 ms다 */
+const busyMs = (ms: number, body: Record<string, unknown> = {}) => busy({ 'retry-after': '0' }, { pollHintMs: ms, ...body });
+const inProgress = (headers: Record<string, string>) => busy(headers, {}, 409, 'idempotency-request-in-progress');
+
+/** 요청의 끝을 기다리지 않고 지켜본다(기다리는 구현에서도 시험이 멈추지 않게) */
+function watch(p: Promise<unknown>) {
+  const seen: { state: 'pending' | 'ok' | 'failed'; value?: unknown; error?: unknown } = { state: 'pending' };
+  p.then(
+    (value) => Object.assign(seen, { state: 'ok', value }),
+    (error: unknown) => Object.assign(seen, { state: 'failed', error }),
+  );
+  return seen;
+}
+/** 시계를 멈춘 채 이미 온 답만 끝까지 처리한다 */
+const flush = async () => {
+  for (let i = 0; i < 20; i++) await vi.advanceTimersByTimeAsync(0);
+};
+const pass = async (ms: number) => {
+  await vi.advanceTimersByTimeAsync(ms);
+  await flush();
+};
+/** 정한 난수를 차례로 준다. 모자라면 시험이 틀린 것이라 던진다 */
+const randoms = (...values: number[]) => () => {
+  const v = values.shift();
+  if (v === undefined) throw new Error('난수를 더 뽑았다');
+  return v;
+};
+const at = { params: { eventId: 'e' } };
+
+describe('자동 재시도 기다림의 합 10초(ADR-0515)', () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+
+  it.each([
+    ['①', '초', { 'retry-after': '60' }, {}],
+    // 기기 시계는 1970년이다. 같은 응답의 Date 머리와 견줘야 60초다
+    ['②', 'HTTP 날짜', { 'retry-after': 'Tue, 22 Dec 2026 08:01:00 GMT', date: 'Tue, 22 Dec 2026 08:00:00 GMT' }, {}],
+    ['③', '본문 retryAfterSeconds', { 'retry-after': '1' }, { retryAfterSeconds: 60 }],
+  ])('FE-T4 LR-01 %s 503의 기다림이 10초를 넘으면(%s) 바로 그 오류를 던지고 다시 보내지 않는다', async (_n, _how, headers: Record<string, string>, body) => {
+    const { fn } = fakeFetch([busy(headers, { traceId: 't-1', ...body }), ok()]);
+    const client = createApiClient({ fetch: fn, baseUrls, random: () => 0, now: () => 0 });
+    const seen = watch(client.request(read, at));
+    await flush();
+    expect(seen.state).toBe('failed');
+    expect(seen.error).toBeInstanceOf(ApiError);
+    expect(seen.error).toMatchObject({ status: 503, type: 'dependency-unavailable', traceId: 't-1', retryAfter: headers['retry-after'], date: headers.date ?? null, extensions: body });
+    expect(vi.getTimerCount()).toBe(0);
+    await pass(600_000);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('FE-T4 LR-01 ④ 10,001ms도 바로 던진다', async () => {
+    const { fn } = fakeFetch([busyMs(10_001), ok()]);
+    const seen = watch(createApiClient({ fetch: fn, baseUrls, random: () => 0 }).request(read, at));
+    await flush();
+    expect(seen).toMatchObject({ state: 'failed', error: { status: 503 } });
+    await pass(60_000);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('FE-T4 LR-02 ① 정확히 10,000ms는 기다렸다가 하한에 맞춰 다시 보낸다', async () => {
+    const { fn } = fakeFetch([busy({ 'retry-after': '10' }), ok({ a: 1 })]);
+    const seen = watch(createApiClient({ fetch: fn, baseUrls, random: () => 0 }).request(read, at));
+    await pass(9_999);
+    expect(seen.state).toBe('pending');
+    expect(fn).toHaveBeenCalledTimes(1);
+    await pass(1);
+    expect(seen).toEqual({ state: 'ok', value: { a: 1 } });
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it('FE-T4 LR-02 ② 지터를 더한 실제 기다림으로 센다: 하한이 9초여도 9.9초면 기다리고 10.8초면 던진다', async () => {
+    const short = fakeFetch([busy({ 'retry-after': '9' }), ok({ a: 1 })]);
+    const waits = watch(createApiClient({ fetch: short.fn, baseUrls, random: () => 0.5 }).request(read, at));
+    await pass(9_899);
+    expect(short.fn).toHaveBeenCalledTimes(1);
+    await pass(2);
+    expect(waits).toEqual({ state: 'ok', value: { a: 1 } });
+
+    const long = fakeFetch([busy({ 'retry-after': '9' }), ok()]);
+    const throws = watch(createApiClient({ fetch: long.fn, baseUrls, random: () => 0.999 }).request(read, at));
+    await flush();
+    expect(throws).toMatchObject({ state: 'failed', error: { status: 503, retryAfter: '9' } });
+    await pass(60_000);
+    expect(long.fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('FE-T4 LR-02 ③ 합이 10초 이하면 두 번까지 다시 보내고, 세 번째 실패는 던진다', async () => {
+    const { fn } = fakeFetch([busy({ 'retry-after': '1' }), busy({ 'retry-after': '2' }), busy({ 'retry-after': '1' }, { traceId: 't-3' }), ok()]);
+    const seen = watch(createApiClient({ fetch: fn, baseUrls, random: () => 0 }).request(read, at));
+    await pass(1_000);
+    expect(fn).toHaveBeenCalledTimes(2);
+    await pass(1_999);
+    expect(fn).toHaveBeenCalledTimes(2);
+    await pass(1);
+    expect(fn).toHaveBeenCalledTimes(3);
+    expect(seen).toMatchObject({ state: 'failed', error: { status: 503, traceId: 't-3' } });
+    await pass(60_000);
+    expect(fn).toHaveBeenCalledTimes(3);
+  });
+
+  it('FE-T4 LR-03 ① 6초를 기다린 뒤 다음이 6초면 더 기다리지 않고 두 번째 오류를 던진다', async () => {
+    const { fn } = fakeFetch([busy({ 'retry-after': '6' }, { traceId: 't-1' }), busy({ 'retry-after': '6' }, { traceId: 't-2' }), ok()]);
+    const seen = watch(createApiClient({ fetch: fn, baseUrls, random: () => 0 }).request(read, at));
+    await pass(5_999);
+    expect(fn).toHaveBeenCalledTimes(1);
+    await pass(1);
+    expect(fn).toHaveBeenCalledTimes(2);
+    expect(seen).toMatchObject({ state: 'failed', error: { status: 503, traceId: 't-2', retryAfter: '6' } });
+    await pass(60_000);
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it('FE-T4 LR-03 ② 합이 정확히 10,000ms면 기다리고 10,001ms면 던진다', async () => {
+    const exact = fakeFetch([busy({ 'retry-after': '6' }), busyMs(4_000), ok({ a: 1 })]);
+    const waits = watch(createApiClient({ fetch: exact.fn, baseUrls, random: () => 0 }).request(read, at));
+    await pass(6_000);
+    await pass(3_999);
+    expect(exact.fn).toHaveBeenCalledTimes(2);
+    await pass(1);
+    expect(waits).toEqual({ state: 'ok', value: { a: 1 } });
+
+    const over = fakeFetch([busy({ 'retry-after': '6' }), busyMs(4_001), ok()]);
+    const throws = watch(createApiClient({ fetch: over.fn, baseUrls, random: () => 0 }).request(read, at));
+    await pass(6_000);
+    expect(throws).toMatchObject({ state: 'failed', error: { status: 503 } });
+    await pass(60_000);
+    expect(over.fn).toHaveBeenCalledTimes(2);
+  });
+
+  it('FE-T4 LR-03 ③ 앞에서 기다린 시간도 지터를 더해 센다: 5초 두 번이 5.5초와 5초면 던진다', async () => {
+    const { fn } = fakeFetch([busy({ 'retry-after': '5' }), busy({ 'retry-after': '5' }), ok()]);
+    const seen = watch(createApiClient({ fetch: fn, baseUrls, random: randoms(0.5, 0) }).request(read, at));
+    await pass(5_501);
+    expect(fn).toHaveBeenCalledTimes(2);
+    expect(seen).toMatchObject({ state: 'failed', error: { status: 503 } });
+    await pass(60_000);
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it('FE-T4 LR-03 ④ 보내고 답을 받는 시간은 세지 않는다', async () => {
+    const answers = [busy({ 'retry-after': '6' }), busy({ 'retry-after': '4' }), ok({ a: 1 })];
+    const fn = vi.fn((_url: string, _init: RequestInit) => new Promise<Response>((resolve) => setTimeout(() => resolve(answers.shift()!), 9_000)));
+    const seen = watch(createApiClient({ fetch: fn, baseUrls, random: () => 0 }).request(read, at));
+    await pass(9_000 + 6_000);
+    expect(fn).toHaveBeenCalledTimes(2);
+    await pass(9_000 + 4_000);
+    expect(fn).toHaveBeenCalledTimes(3);
+    await pass(9_000);
+    expect(seen).toEqual({ state: 'ok', value: { a: 1 } });
+  });
+
+  it('FE-T4 LR-04 ① 409 idempotency-request-in-progress도 10초를 넘으면 바로 던진다', async () => {
+    const { fn } = fakeFetch([inProgress({ 'retry-after': '60' }), ok()]);
+    const seen = watch(createApiClient({ fetch: fn, baseUrls, random: () => 0 }).request(hold, { ...at, body: { seats: ['A-1'] } }));
+    await flush();
+    expect(seen).toMatchObject({ state: 'failed', error: { status: 409, type: 'idempotency-request-in-progress', retryAfter: '60' } });
+    await pass(600_000);
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('FE-T4 LR-04 ② 409와 503의 기다림을 한 합으로 센다', async () => {
+    const { fn } = fakeFetch([inProgress({ 'retry-after': '6' }), busy({ 'retry-after': '6' }), ok()]);
+    const seen = watch(createApiClient({ fetch: fn, baseUrls, random: () => 0 }).request(hold, { ...at, body: { seats: ['A-1'] } }));
+    await pass(6_000);
+    expect(seen).toMatchObject({ state: 'failed', error: { status: 503 } });
+    await pass(60_000);
+    expect(fn).toHaveBeenCalledTimes(2);
+  });
+
+  it('FE-T4 LR-04 ③ 합이 10초인 멱등 쓰기는 세 번 모두 같은 키와 같은 본문으로 보낸다', async () => {
+    const { fn, calls } = fakeFetch([inProgress({ 'retry-after': '5' }), busy({ 'retry-after': '5' }), ok({ holdId: 'h' })]);
+    const seen = watch(createApiClient({ fetch: fn, baseUrls, random: () => 0 }).request(hold, { ...at, body: { seats: ['A-1'] } }));
+    await pass(5_000);
+    await pass(5_000);
+    expect(seen).toEqual({ state: 'ok', value: { holdId: 'h' } });
+    const keys = calls.map((c) => c.init.headers.get('idempotency-key'));
+    expect(keys).toHaveLength(3);
+    expect(keys[0]).toMatch(/^[0-9a-f-]{36}$/);
+    expect(new Set(keys).size).toBe(1);
+    expect(calls.map((c) => c.init.body)).toEqual(Array(3).fill('{"seats":["A-1"]}'));
+  });
+
+  it('FE-T4 LR-05 ① 네트워크 오류로 기다린 시간도 합에 든다(500ms 뒤 9,500ms는 기다리고 9,501ms는 던진다)', async () => {
+    const exact = fakeFetch([new TypeError('끊김'), busyMs(9_500), ok({ a: 1 })]);
+    const waits = watch(createApiClient({ fetch: exact.fn, baseUrls, random: randoms(1, 0) }).request(read, at));
+    await pass(500);
+    expect(exact.fn).toHaveBeenCalledTimes(2);
+    await pass(9_500);
+    expect(waits).toEqual({ state: 'ok', value: { a: 1 } });
+
+    const over = fakeFetch([new TypeError('끊김'), busyMs(9_501), ok()]);
+    const throws = watch(createApiClient({ fetch: over.fn, baseUrls, random: randoms(1, 0) }).request(read, at));
+    await pass(500);
+    expect(throws).toMatchObject({ state: 'failed', error: { status: 503 } });
+    await pass(60_000);
+    expect(over.fn).toHaveBeenCalledTimes(2);
+  });
+
+  it('FE-T4 LR-05 ② 시간 초과는 두 번 다시 보내고, 답을 기다린 10초는 합에 들지 않는다', async () => {
+    const fn = vi.fn((_url: string, init: RequestInit) => new Promise<Response>((_, reject) => init.signal!.addEventListener('abort', () => reject(init.signal!.reason))));
+    const seen = watch(createApiClient({ fetch: fn, baseUrls, random: () => 1 }).request(read, at));
+    await pass(10_000 + 500);
+    expect(fn).toHaveBeenCalledTimes(2);
+    await pass(10_000 + 1_000);
+    expect(fn).toHaveBeenCalledTimes(3);
+    await pass(10_000);
+    expect(seen).toMatchObject({ state: 'failed', error: { name: 'TimeoutError' } });
+    await pass(60_000);
+    expect(fn).toHaveBeenCalledTimes(3);
+  });
+
+  it('FE-T4 LR-06 ① 같은 클라이언트의 요청끼리는 따로 센다(함께 도는 요청과 뒤이은 요청)', async () => {
+    const first = new Set<string>();
+    const fn = vi.fn(async (url: string, _init: RequestInit) => {
+      if (first.has(url)) return ok({ url });
+      first.add(url);
+      return busy({ 'retry-after': '6' });
+    });
+    const client = createApiClient({ fetch: fn, baseUrls, random: () => 0 });
+    const url = (id: string) => `https://api.peaket.example/v1/events/${id}`;
+    const a = watch(client.request(read, { params: { eventId: 'a' } }));
+    await pass(3_000);
+    const b = watch(client.request(read, { params: { eventId: 'b' } }));
+    await pass(3_000);
+    expect(a).toEqual({ state: 'ok', value: { url: url('a') } });
+    await pass(3_000);
+    expect(b).toEqual({ state: 'ok', value: { url: url('b') } });
+    const c = watch(client.request(read, { params: { eventId: 'c' } }));
+    await pass(6_000);
+    expect(c).toEqual({ state: 'ok', value: { url: url('c') } });
+  });
+
+  it('FE-T4 LR-06 ② 던질 때는 재시도 예산(분당 60회)을 쓰지 않고, 다시 보낼 때만 쓴다', async () => {
+    let answer = () => busy({ 'retry-after': '60' });
+    const fn = vi.fn(async (_url: string, _init: RequestInit) => answer());
+    // 예산의 시계를 멈춰 1분이 지나 예산이 다시 차는 일을 막는다
+    const client = createApiClient({ fetch: fn, baseUrls, random: () => 0, now: () => 0 });
+    const thrown = Array.from({ length: 60 }, () => watch(client.request(read, at)));
+    await flush();
+    expect(thrown.map((x) => x.state)).toEqual(Array(60).fill('failed'));
+    expect(fn).toHaveBeenCalledTimes(60);
+
+    answer = () => busy({ 'retry-after': '0' });
+    fn.mockClear();
+    const retried = Array.from({ length: 30 }, () => watch(client.request(read, at)));
+    await pass(1);
+    expect(retried.map((x) => x.state)).toEqual(Array(30).fill('failed'));
+    expect(fn).toHaveBeenCalledTimes(30 * 3);
+
+    fn.mockClear();
+    const spent = watch(client.request(read, at));
+    await pass(1);
+    expect(spent.state).toBe('failed');
+    expect(fn).toHaveBeenCalledTimes(1);
+  });
+
+  it('FE-T4 LR-07 첫 번째와 두 번째 기다림 모두, 화면을 떠나면 바로 끝나고 다시 보내지 않는다', async () => {
+    for (const waited of [0, 4_000]) {
+      const { fn } = fakeFetch([...(waited ? [busy({ 'retry-after': '4' })] : []), busy({ 'retry-after': '5' }), ok()]);
+      const leave = new AbortController();
+      const seen = watch(createApiClient({ fetch: fn, baseUrls, random: () => 0 }).request(read, { ...at, signal: leave.signal }));
+      await pass(waited + 2_000);
+      expect(seen.state).toBe('pending');
+      const sent = fn.mock.calls.length;
+      const reason = new DOMException('떠남', 'AbortError');
+      leave.abort(reason);
+      await flush();
+      expect(seen.state).toBe('failed');
+      expect(seen.error).toBe(reason);
+      expect(vi.getTimerCount()).toBe(0);
+      await pass(60_000);
+      expect(fn).toHaveBeenCalledTimes(sent);
+    }
   });
 });

@@ -265,7 +265,8 @@ const isDisabled = (node) => {
 
 const json = (status, body, headers = {}) => new Response(body === undefined ? null : JSON.stringify(body), { status, headers: { 'content-type': status >= 400 ? 'application/problem+json' : 'application/json', ...headers } });
 export const ok = (body) => () => json(200, body);
-export const status = (code, type = 'about:blank') => () => (code === 204 ? new Response(null, { status: 204 }) : json(code, { type: type.includes(':') ? type : `https://peaket.example/problems/${type}`, title: type, status: code }));
+/** 오류 답. headers로 Retry-After 같은 머리를 싣는다 */
+export const status = (code, type = 'about:blank', headers = {}) => () => (code === 204 ? new Response(null, { status: 204 }) : json(code, { type: type.includes(':') ? type : `https://peaket.example/problems/${type}`, title: type, status: code }, headers));
 /** 연결이 끊긴 때 브라우저 fetch가 던지는 오류. 읽기(GET)에는 쓰지 않는다: 클라이언트가 잠시 뒤 다시 보내 그 요청이 다음 시험으로 샌다 */
 export const offline = () => {
   throw new TypeError('Failed to fetch');

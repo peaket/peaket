@@ -566,3 +566,41 @@ for (const [n, state, lock] of [['⑤', '예매자 명단', LOCK_ROSTER], ['⑥'
     assert.deepEqual(s.server.calls, []);
   });
 }
+
+/* ---------- LR-08 오래 걸리는 503(ADR-0515, 계획 FIX-api-client-long-retry-2026-12-22) ---------- */
+
+const RETRY = /^다시 (시도|불러오기)$/;
+const busy60 = status(503, 'dependency-unavailable', { 'retry-after': '60' });
+const cell = (value) => ({ value, suppressed: false });
+const LONG_WAIT = [
+  {
+    n: '①', tab: '판매 요약', path: 'report', wrong: /확정 전입니다|회차를 찾을 수 없|볼 권한이 없/, shown: '1,234매',
+    answer: ok({ eventId: R1, soldSeats: 1_234, refunds: { count: 0, amount: 0 }, byTier: [], salesCurve: [], recommendations: [] }),
+  },
+  {
+    n: '②', tab: '부정 예매 조치', path: 'fraud-report', wrong: /1시간 뒤부터 집계|회차를 찾을 수 없|볼 권한이 없/, shown: '4,321',
+    answer: ok({ eventId: R1, asOf: '2026-12-25T21:00:00.000Z', closedCaseCount: cell(4_321), cancelActionCount: cell(0), restrictActionCount: cell(0), cancelledTicketCount: cell(0), resoldAtFaceValueCount: cell(0), byReasonCategory: [], appealAcceptedRatio: null }),
+  },
+];
+for (const x of LONG_WAIT) {
+  test(`FE-T4 LR-08 ${x.n} [${x.tab}]은 503(60초)이면 기다리지 않고 실패라고 하며, 누를 때마다 다시 읽는다`, async (t) => {
+    const path = readOf(R1, x.path);
+    const s = await openSettlement(t, { server: serverWith({ [`GET ${path}`]: busy60 }) });
+    await opened(s);
+    await openTab(s, x.tab);
+    for (const times of [1, 2]) {
+      await s.until(() => s.server.count('GET', path) === times && s.buttons(RETRY).length === 1, `${times}번째 실패와 다시 읽는 버튼`);
+      assert.match(s.alerts(), /못했습니다/);
+      assert.doesNotMatch(words(s), /불러오는 중/);
+      neverSaid(s, x.wrong, '실패를 다른 까닭으로 말했다');
+      await s.settle();
+      assert.equal(s.server.count('GET', path), times, '누르지 않았는데 다시 읽었다');
+      if (times === 1) await s.click(s.button(RETRY));
+    }
+    s.server.routes[`GET ${path}`] = x.answer;
+    await s.click(s.button(RETRY));
+    await s.until(() => words(s).includes(x.shown), '다시 읽은 값');
+    assert.equal(s.server.count('GET', path), 3);
+    assert.equal(s.alerts(), '');
+  });
+}
