@@ -1,5 +1,5 @@
 // shop 저장·조회 포트. 메모리(단위 시험)와 Drizzle(운영)이 같은 모양을 쓴다.
-import type { IdempotencyRequest } from '@peaket/platform';
+import type { IdempotencyRef } from './merch-order.js';
 import type { ProductFilter, ProductRecord } from './product.js';
 import type { PublicProductRecord } from './shop-product.js';
 
@@ -16,7 +16,7 @@ export interface ProductStore {
    * 같은 멱등 키로는 한 번만 넣고, 그때의 답(answer)을 상품과 같은 트랜잭션에 남긴다(ADR-0525 결정 5).
    * 돌려주는 값은 처음 답이다. 다시 온 요청이면 아무것도 넣지 않는다. 다른 요청에 쓴 키면 422, 첫 요청이 아직 처리 중이면 409를 던진다
    */
-  insertOnce(record: ProductRecord, once: IdempotencyRequest, answer: string): Promise<string>;
+  insertOnce(record: ProductRecord, once: IdempotencyRef, answer: string): Promise<string>;
   /**
    * 전체 행을 덮어쓰고 version을 1 올린다. expectedVersion이 다르면 'conflict'.
    * 한정 수량 재고(product_stock)는 stock대로 바꾼다: keep 그대로, set 새로 둠, delta 남은 수 + delta(결과가 음수면 'stock-negative'이고 아무것도 바꾸지 않는다), remove 지움(ADR-0300 결정 3)
