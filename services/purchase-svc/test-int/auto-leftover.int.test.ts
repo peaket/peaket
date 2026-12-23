@@ -137,6 +137,23 @@ describe('자동 배정의 남은 자리 찾기(실제 Valkey) [S-T19]', () => {
     expect(await soldSeats(w)).toBe(1_100);
   });
 
+  test('S-T19 AL-15 ⑪ 흩어진 자리는 분리 묶음 4개(128석)씩만 묻고, 그사이 다른 32건이 그 묶음들을 다 사면 다음 4개로 넘어가 잡는다', async () => {
+    // 320석: 연석 묶음 319개 뒤에 32석짜리 분리 묶음 10개. 커서는 끝이다
+    const w = await world({ seats: 320, auto: TWO_SPLIT });
+    await take(w.eventId, range(0, 320, 2));
+    const cur = seatKeys.autoCur(w.eventId);
+    await redis.command(['HSET', cur, w.cursorField, '329'], { key: cur });
+    const others: string[] = [];
+    w.recorder.afterRead = async (n) => {
+      if (n === 0) for (let i = 0; i < 32; i++) others.push(...(await w.other()).seatIds);
+    };
+    expect((await w.ask()).seatIds).toEqual(['R0130', 'R0132']);
+    expect(others).toEqual(range(1, 128, 2).map((i) => seatId('R', i)));
+    expect(w.recorder.pages).toEqual([[0, 32], [319, 4], [323, 4]]);
+    expect(w.recorder.seatCounts.slice(1)).toEqual([128, 128]);
+    expect(await soldSeats(w)).toBe(160 + 66);
+  });
+
   test('S-T19 AL-13 ④ 지나간 빈자리 40개에 60건을 4건씩 겹쳐 보내면(처음 4건은 같은 비트맵을 본다) 40건만 서로 다른 자리를 잡고 20건은 409다', async () => {
     const w = await world({ seats: 320 });
     const free = range(100, 140);

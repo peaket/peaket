@@ -40,6 +40,8 @@ class PageRecorder implements SeatStore {
   readonly firstSeats: number[] = [];
   /** 물은 쪽마다 후보 묶음의 첫 좌석 색인 전부(띄엄띄엄 고른 쪽을 볼 때) */
   readonly groupSeats: number[][] = [];
+  /** 물은 쪽마다 후보 묶음의 좌석 수 합 */
+  readonly seatCounts: number[] = [];
   /** 비트맵을 읽을 때마다 그때까지 물은 쪽 수. 첫 값 앞의 쪽은 이어 찾기가 물은 것이다 */
   readonly readAt: number[] = [];
   /** 비트맵 읽기와 쪽 묻기에 넘어온 호출 마감 */
@@ -74,6 +76,7 @@ class PageRecorder implements SeatStore {
     this.pages.push([i.cursor, i.groups.length]);
     this.firstSeats.push(i.groups[0]!.seats[0]!.index);
     this.groupSeats.push(i.groups.map((g) => g.seats[0]!.index));
+    this.seatCounts.push(i.groups.reduce((n, g) => n + g.seats.length, 0));
     this.askOptions.push(o);
     const r = await this.inner.holdAuto(i, o);
     await this.afterAsk?.(this.pages.length - 1);
@@ -98,7 +101,9 @@ export interface AutoNextOptions {
   signals?: SeatSignals;
   hotPath?: HotPathMetrics;
   funnel?: HoldFunnel;
-  /** 판매 정책 규칙. 회차 한도는 늘 4다 */
+  /** 회차의 1인 한도(기본 4) */
+  perAccountLimit?: number;
+  /** 판매 정책 규칙 */
   salePolicy?: readonly SalePolicyRule[];
   /** 구매 세션의 최대 체류. 주면 받는 층처럼 이미 읽은 세션을 요청(ask)에 함께 넘긴다(시험용 세션 저장소는 이 값을 돌려주지 않는다) */
   maxStayUntilMs?: number;
@@ -113,7 +118,7 @@ export async function autoNextWorld(store: SeatStore, clock: FakeClock, o: AutoN
   const map = new MemorySeatMap();
   const defs = [...row('R', o.seats, o.seatIndex ?? ((i) => i), 0), ...row('S', o.second ?? 0, (i) => o.seats + i, 1)];
   const seatCount = Math.max(...defs.map((d) => d.index)) + 1;
-  map.put({ eventId, layoutVersion: 'v1', seatCount, perAccountLimit: 4, saleEndsAtMs, ...(o.salePolicy ? { salePolicy: o.salePolicy, saleConfigRev: 1 } : {}) }, defs);
+  map.put({ eventId, layoutVersion: 'v1', seatCount, perAccountLimit: o.perAccountLimit ?? 4, saleEndsAtMs, ...(o.salePolicy ? { salePolicy: o.salePolicy, saleConfigRev: 1 } : {}) }, defs);
   await store.openSale({ eventId, seatCount, keepUntilMs: saleEndsAtMs + KEEP_AFTER_SALE_END_MS });
   const sessions = new MemoryPurchaseSessions();
   const attempts = new RecordingHoldAttempts();

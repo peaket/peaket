@@ -379,6 +379,46 @@ describe('자동 배정의 남은 자리 찾기 [S-T19]', () => {
     expect(w.ev.expireAt.get(seatKeys.holds(w.eventId, who.purchaseSessionId))).toBe(maxStayUntilMs + 60_000);
   });
 
+  // 커서는 목록의 끝이라 이어 찾기는 앞쪽 연석 32묶음만 보고 못 찾는다. page는 그 뒤에 남은 자리로 묻는 [첫 묶음의 차례, 묶음 수]다
+  const DOTTED = range(1, 320, 2);
+  test.each<{ no: string; what: string; scene: Partial<Scene>; page: Page; seats: number; got: string[] }>([
+    // 320석: 연석 묶음 319개 뒤에 32석짜리 분리 묶음 10개
+    { no: '①', what: '분리 묶음은 앞에서부터 4개(128석)', scene: { auto: TWO_SPLIT, cursor: 329, free: DOTTED }, page: [319, 4], seats: 128, got: ['R0002', 'R0004'] },
+    { no: '②', what: '4장 연석은 32개(128석)', scene: { auto: { ...ONE, count: 4 }, cursor: 317, free: range(100, 180) }, page: [100, 32], seats: 128, got: ['R0101', 'R0102', 'R0103', 'R0104'] },
+    { no: '③', what: '5장 연석은 25개(125석)', scene: { auto: { ...ONE, count: 5 }, cursor: 316, free: range(100, 200) }, page: [100, 25], seats: 125, got: range(100, 105).map((i) => seatId('R', i)) },
+    { no: '④', what: '8장 연석은 16개(128석)', scene: { auto: { ...ONE, count: 8 }, cursor: 313, free: range(100, 200) }, page: [100, 16], seats: 128, got: range(100, 108).map((i) => seatId('R', i)) },
+    // R석 40개(분리 32·8석)와 S석 88개(32·32·24석): 연석 39 + 분리 2 + 연석 87 + 분리 3
+    { no: '⑤', what: '작은 끝 묶음이 섞여 정확히 128석이면 다섯 묶음 모두', scene: { seats: 40, second: 88, auto: { ...TWO_SPLIT, secondTierId: 'S' }, cursor: 131, free: range(1, 128, 2) }, page: [39, 5], seats: 128, got: ['R0002', 'R0004'] },
+    // S석이 하나 많아(32·32·25석) 마지막까지 넣으면 129석이다
+    { no: '⑥', what: '한 석이라도 넘으면 그 앞까지', scene: { seats: 40, second: 89, auto: { ...TWO_SPLIT, secondTierId: 'S' }, cursor: 132, free: range(1, 129, 2) }, page: [39, 4], seats: 104, got: ['R0002', 'R0004'] },
+    // R석 104개(32·32·32·8석) 다음 S석 48개(32·16석). 넘치는 32석을 건너뛰면 16석이 들어가지만 선호 차례를 지켜 멈춘다
+    { no: '⑦', what: '넘치는 묶음에서 멈추고 뒤의 작은 묶음을 당겨 넣지 않는다', scene: { seats: 104, second: 48, auto: { ...TWO_SPLIT, secondTierId: 'S' }, cursor: 156, free: range(1, 152, 2) }, page: [103, 4], seats: 104, got: ['R0002', 'R0004'] },
+    { no: '⑧', what: '한 자리씩만 빈 앞의 여섯 묶음은 좌석 수에 넣지 않고 그 뒤의 4개', scene: { auto: TWO_SPLIT, cursor: 329, free: [...range(10, 192, 32), ...range(193, 320, 2)] }, page: [325, 4], seats: 128, got: ['R0194', 'R0196'] },
+  ])('S-T19 AL-15 $no 남은 자리를 한 번에 묻는 양(128석까지): $what', async ({ scene, page, seats, got }) => {
+    const w = await soldOut([], { perAccountLimit: 10, ...scene });
+    expect((await w.ask()).seatIds).toEqual(got);
+    expect(w.recorder.pages).toEqual([[0, 32], page]);
+    expect(w.recorder.seatCounts[1]).toBe(seats);
+  });
+
+  test('S-T19 AL-15 ⑨ 앞의 분리 묶음 4개를 다른 사람들이 모두 잡으면 다시 읽어 다음 4개로 넘어가 잡는다', async () => {
+    const w = await soldOut(DOTTED, { auto: TWO_SPLIT, cursor: 329 });
+    w.recorder.afterRead = async (n) => {
+      if (n === 0) for (const i of range(1, 128, 2)) await w.pick(seatId('R', i));
+    };
+    expect((await w.ask()).seatIds).toEqual(['R0130', 'R0132']);
+    expect(w.recorder.pages).toEqual([[0, 32], [319, 4], [323, 4]]);
+    expect(w.recorder.seatCounts.slice(1)).toEqual([128, 128]);
+  });
+
+  test('S-T19 AL-15 ⑩ 앞의 분리 묶음 4개에 같은 계정이 방금 놓은 자리만 비었으면, 그것을 빼고 다음 4개로 넘어가 잡는다', async () => {
+    const w = await soldOut(DOTTED, { auto: TWO_SPLIT, cursor: 329 });
+    const who = w.person();
+    w.ev.rel.set(who.accountId, new Map(range(1, 128, 2).map((i) => [i, NOW + 30_000])));
+    expect((await w.ask(who)).seatIds).toEqual(['R0130', 'R0132']);
+    expect(w.recorder.pages).toEqual([[0, 32], [319, 4], [323, 4]]);
+  });
+
   /** 후보 묶음 하나: 연석은 그 좌석 모두, 분리는 32석 가운데 앞의 빈 좌석을 매수만큼 잡는다 */
   interface Group {
     result: AutoAssignResult;
