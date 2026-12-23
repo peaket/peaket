@@ -538,3 +538,4 @@
 FEAT-partner-merch-money-2026-12-23이 남긴 일(2026-12-23):
 
 - 보통(Q-05): 어느 주의 상품 정산서가 이미 있으면 그 주에 뒤늦게 들어온 항목은 정산되지 않는다(payment-svc `settlement/application/settlements.ts`의 `calculateProduct`가 있는 정산서를 건너뛴다). 반품이 거절돼 돌아온 항목이 그렇다. 이런 항목은 '정산 대기'에 계속 남아 보인다. 반품 거절의 기준일을 확정일로 보는 정본 규칙(settlement §4.5)도 코드에 없다. 다음 주 정산서에 싣는 길을 정해 함께 고친다.
+- 높음(운영 배포 전에 고친다): 상품 정산서를 만든 뒤 환급된 품목이 미수금(파트너에게서 돌려받을 돈)으로 잡히지 않는다. 정본 settlement.md는 이미 계산한 상품의 환급을 `REFUND_AFTER_PAYOUT`으로 잡으라고 하는데, payment-svc `settlement/application/refunds-after-calculation.ts`는 회차 정산서만 훑는다. 위의 Q-05와 같은 자리라 한 묶음으로 한다.
