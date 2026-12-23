@@ -8,7 +8,7 @@
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { identityV1Identity } from '@peaket/contracts/proto';
-import { athOf, createDatabase, createHotRedis, type Database, type HotRedis } from '@peaket/platform';
+import { athOf, createDatabase, createHotRedis, REDIS_GENERAL_DEADLINE_MS, type Database, type HotRedis } from '@peaket/platform';
 import { calculateJwkThumbprint, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { randomUUID } from 'node:crypto';
 import { request as httpRequest } from 'node:http';
@@ -263,7 +263,7 @@ beforeAll(async () => {
   [pg, valkey] = await Promise.all([startPostgres(), startValkey()]);
   await migrateTicket(pg.url);
   database = createDatabase({ url: pg.url, applicationName: 'ticket-svc-f055-int', max: 4 });
-  redis = await createHotRedis({ url: valkey.url });
+  redis = await createHotRedis({ url: valkey.url, deadlineMs: REDIS_GENERAL_DEADLINE_MS });
   await database.pool.query(
     `insert into ticket (id, account_id, payer_account_id, order_id, event_id, seat_id, gate_zone, status, issue_generation, qr_payload, key_hash, created_at)
      values ($1, $2, $2, $3, $4, $5, '동문', 'ACTIVE', 1, 'qr', 'hash', now())`,

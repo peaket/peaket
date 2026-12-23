@@ -34,6 +34,8 @@ import type { RedisCommander } from './redis-stream.js';
 export const REDIS_COMMAND_TIMEOUT_MS = 100;
 /** 핫패스 호출 쪽 마감(밀리초) */
 export const REDIS_CALL_DEADLINE_MS = 100;
+/** 일반 API 서비스(ticket·ops·core)의 호출 마감(밀리초, architecture §5 '시간 초과 기본값') */
+export const REDIS_GENERAL_DEADLINE_MS = 500;
 /** 시작할 때 붙기까지 기다리는 시간 [가정] */
 export const REDIS_STARTUP_TIMEOUT_MS = 5_000;
 /** 연결 시도 하나의 시간 초과 [가정] */
@@ -121,8 +123,9 @@ export const isRedisTimeout = (err: unknown): boolean => err instanceof RedisDea
  * 호출 규칙(다시 보내기·마감·스크립트)을 RawRedis 위에 얹는다. 시험은 RawRedis를 바꿔 끼운다.
  * onTimeout은 시간 초과로 끝난 호출마다 한 번 부른다(기본은 redis_command_timeout_total{cluster="default"})
  */
-export function hotRedisOver(raw: RawRedis, o: { sleep?: (ms: number) => Promise<void>; onTimeout?: () => void } = {}): HotRedis {
+export function hotRedisOver(raw: RawRedis, o: { sleep?: (ms: number) => Promise<void>; onTimeout?: () => void; deadlineMs?: number } = {}): HotRedis {
   const sleep = o.sleep ?? sleepFor;
+  const defaultDeadlineMs = o.deadlineMs ?? REDIS_CALL_DEADLINE_MS;
   const onTimeout = o.onTimeout ?? (() => TIMEOUT_METRICS.redisCommandTimeouts.inc({ cluster: 'default' }));
 
   /** 한 번 보내고, 연결이 끊겨 소켓에 쓰지 못했으면 잠깐 뒤 한 번 더. 마감이 지났으면 다시 보내지 않는다(부른 쪽은 이미 실패를 받았다) */
@@ -170,7 +173,7 @@ export function hotRedisOver(raw: RawRedis, o: { sleep?: (ms: number) => Promise
     }
   };
 
-  const command = (args: string[], c: CallOptions = {}) => withDeadline(c.deadlineMs ?? REDIS_CALL_DEADLINE_MS, (expired) => once(c.key, args, expired, c.binary, c.pin));
+  const command = (args: string[], c: CallOptions = {}) => withDeadline(c.deadlineMs ?? defaultDeadlineMs, (expired) => once(c.key, args, expired, c.binary, c.pin));
 
   return {
     command,
@@ -179,11 +182,11 @@ export function hotRedisOver(raw: RawRedis, o: { sleep?: (ms: number) => Promise
     ...(raw.pipeline
       ? {
           pipeline: (commands: readonly RedisPipelineCommand[], c: { readonly deadlineMs?: number } = {}) =>
-            withDeadline(c.deadlineMs ?? REDIS_CALL_DEADLINE_MS, (expired) => pipelineOnce(commands, expired)),
+            withDeadline(c.deadlineMs ?? defaultDeadlineMs, (expired) => pipelineOnce(commands, expired)),
         }
       : {}),
     evalScript: (s, keys, args, c = {}) =>
-      withDeadline(c.deadlineMs ?? REDIS_CALL_DEADLINE_MS, async (expired) => {
+      withDeadline(c.deadlineMs ?? defaultDeadlineMs, async (expired) => {
         const tail = [String(keys.length), ...keys, ...args];
         try {
           return await once(keys[0], ['EVALSHA', s.sha, ...tail], expired, c.binary);
@@ -289,6 +292,8 @@ export interface HotRedisOptions {
   nodeAddressMap?: Readonly<Record<string, { host: string; port: number }>>;
   /** 시작 마감(밀리초). 정한 시간 안에 붙지 못하면 RedisConnectError로 시작이 실패한다. 기본 REDIS_STARTUP_TIMEOUT_MS */
   startupTimeoutMs?: number;
+  /** 호출 마감과 명령 시간 초과(밀리초). 기본은 핫패스 100이고, 핫패스가 아닌 서비스는 REDIS_GENERAL_DEADLINE_MS를 넘긴다 */
+  deadlineMs?: number;
   /** redis_command_timeout_total의 cluster 라벨(예: seat·queue). 주소를 싣지 않게 이름을 따로 받는다. 기본 default */
   cluster?: string;
 }
@@ -299,7 +304,7 @@ export async function createHotRedis(o: HotRedisOptions): Promise<HotRedis> {
   let raw: RawRedis;
   let connect: () => Promise<unknown>;
   if (o.clusterUrls?.length) {
-    const cluster = createCluster(redisClusterOptions(o.clusterUrls, state, o.nodeAddressMap));
+    const cluster = createCluster({ ...redisClusterOptions(o.clusterUrls, state, o.nodeAddressMap), commandOptions: { timeout: o.deadlineMs ?? REDIS_COMMAND_TIMEOUT_MS } });
     cluster.on('error', () => {});
     raw = {
       send: async (key, args, binary, pin) => {
@@ -307,7 +312,7 @@ export async function createHotRedis(o: HotRedisOptions): Promise<HotRedis> {
         if (key === undefined) throw new Error('pin에는 key가 필요하다');
         // 명령 정책을 건너뛰고 key 슬롯의 주 노드 클라이언트로 바로 보낸다(키 명령·스크립트가 가는 같은 클라이언트라 같은 연결이다)
         const node = await cluster.getNodeClientForKey(key);
-        return node.sendCommand(args, { ...(binary ? BINARY : {}), timeout: REDIS_COMMAND_TIMEOUT_MS });
+        return node.sendCommand(args, { ...(binary ? BINARY : {}), timeout: o.deadlineMs ?? REDIS_COMMAND_TIMEOUT_MS });
       },
       // 클러스터는 노드별로 묶어 파이프라인을 보낸다(한 노드의 multi는 같은 슬롯만 받는다). 응답은 원래 차례로 돌려준다
       pipeline: async (commands) => {
@@ -342,7 +347,7 @@ export async function createHotRedis(o: HotRedisOptions): Promise<HotRedis> {
     const client = createClient({
       url: o.url,
       disableOfflineQueue: true,
-      commandOptions: { timeout: REDIS_COMMAND_TIMEOUT_MS },
+      commandOptions: { timeout: o.deadlineMs ?? REDIS_COMMAND_TIMEOUT_MS },
       socket: { connectTimeout: CONNECT_TIMEOUT_MS, reconnectStrategy: reconnect(state) },
     });
     // 연결 오류는 명령 실패로 드러난다. 주소가 든 오류 문구를 따로 찍지 않는다
@@ -376,5 +381,5 @@ export async function createHotRedis(o: HotRedisOptions): Promise<HotRedis> {
   }
   state.started = true;
   const cluster = o.cluster ?? 'default';
-  return hotRedisOver(raw, { onTimeout: () => TIMEOUT_METRICS.redisCommandTimeouts.inc({ cluster }) });
+  return hotRedisOver(raw, { ...(o.deadlineMs !== undefined ? { deadlineMs: o.deadlineMs } : {}), onTimeout: () => TIMEOUT_METRICS.redisCommandTimeouts.inc({ cluster }) });
 }

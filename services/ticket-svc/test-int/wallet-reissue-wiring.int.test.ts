@@ -10,7 +10,7 @@ import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { createServer, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Writable } from 'node:stream';
-import { createDatabase, createHotRedis, createService, fakeClock, MemoryDpopReplayStore, RedisReauthJtiStore, type AdminAuthzPort, type Database, type HotRedis, type ScannerSessionCheck } from '@peaket/platform';
+import { createDatabase, createHotRedis, REDIS_GENERAL_DEADLINE_MS, createService, fakeClock, MemoryDpopReplayStore, RedisReauthJtiStore, type AdminAuthzPort, type Database, type HotRedis, type ScannerSessionCheck } from '@peaket/platform';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { TicketKeyNoticeBody } from '../../core-svc/src/modules/notify/inbound/internal-notify-ticket.controller.js';
@@ -144,7 +144,7 @@ beforeAll(async () => {
   [pg, valkey] = await Promise.all([startPostgres(), startValkey()]);
   await migrateTicket(pg.url);
   database = createDatabase({ url: pg.url, applicationName: 'ticket-svc-wallet-wiring-int', max: 8 });
-  redis = await createHotRedis({ url: valkey.url });
+  redis = await createHotRedis({ url: valkey.url, deadlineMs: REDIS_GENERAL_DEADLINE_MS });
 
   // 팬 공개키 묶음 서버(재인증 토큰 확인용)
   jwksServer = createServer((req, res) => {

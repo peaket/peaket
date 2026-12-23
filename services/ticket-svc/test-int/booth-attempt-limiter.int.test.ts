@@ -1,6 +1,6 @@
 // F-05-12 IR-11 실제 Valkey: 부스 코드 실패 제한을 파드 둘이 함께 세고, 10분 TTL과 성공 삭제가 실제로 동작한다.
 // 정본: openapi createScannerBoothAuthorization '책임자당 10분 5회 실패 제한 [가정]', ASVS 2.4.1·6.6.3.
-import { createHotRedis, type HotRedis } from '@peaket/platform';
+import { createHotRedis, REDIS_GENERAL_DEADLINE_MS, type HotRedis } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { RedisBoothAttemptLimiter } from '../src/modules/ticket/adapters/redis-booth-attempt-limiter.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
@@ -10,7 +10,7 @@ let redis: HotRedis;
 
 beforeAll(async () => {
   valkey = await startValkey();
-  redis = await createHotRedis({ url: valkey.url });
+  redis = await createHotRedis({ url: valkey.url, deadlineMs: REDIS_GENERAL_DEADLINE_MS });
 });
 afterAll(async () => {
   await redis?.close().catch(() => {});

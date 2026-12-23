@@ -4,7 +4,7 @@
 // 실행: node --import @peaket/platform/telemetry/register dist/main.js. 정본: docs/architecture.md §3.1·§3.2, docs/features/offline-gate.md.
 import 'reflect-metadata';
 import type { Writable } from 'node:stream';
-import { type AdminAuthzPort, type Clock, Counter, createDatabase, FunnelStageSignals, SCANNER_AUTH_REJECTIONS, type ScannerAuthRejection, createExternalHttpClient, createHotRedis, createService, Gauge, errorSummary, internalGrpcTokenFromEnv, loadPlatformConfig, MemoryDpopReplayStore, outboxHealth, reauthJtiStoreFromEnv, type ScannerSessionCheck, systemClock } from '@peaket/platform';
+import { type AdminAuthzPort, type Clock, Counter, createDatabase, FunnelStageSignals, SCANNER_AUTH_REJECTIONS, type ScannerAuthRejection, createExternalHttpClient, createHotRedis, createService, Gauge, errorSummary, internalGrpcTokenFromEnv, loadPlatformConfig, MemoryDpopReplayStore, outboxHealth, REDIS_GENERAL_DEADLINE_MS, reauthJtiStoreFromEnv, type ScannerSessionCheck, systemClock } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { GrpcAdminAuthz } from './adapters/identity-admin-authz.js';
 import { loadTicketServiceConfig, TICKET_DB_POOL_MAX } from './config.js';
@@ -135,7 +135,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const { env } = o;
   const config = loadTicketServiceConfig(env);
   const internalGrpcToken = internalGrpcTokenFromEnv(env);
-  const database = createDatabase({ url: config.databaseUrl, profile: 'hot', max: TICKET_DB_POOL_MAX, applicationName: SERVICE });
+  // ticket-svc는 핫패스가 아니라 일반 API다(architecture §5 '시간 초과 기본값'): DB 연결 대기 1초, Redis 마감 500ms
+  const database = createDatabase({ url: config.databaseUrl, profile: 'general', max: TICKET_DB_POOL_MAX, applicationName: SERVICE });
   const lbProfile = loadPlatformConfig(env).grpcLbProfile;
   let redis: Awaited<ReturnType<typeof createHotRedis>> | undefined;
   let adminAuthz: (AdminAuthzPort & { close?(): void }) | undefined;
@@ -176,7 +177,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     const ticket = new TicketService({ store, clock: systemClock, funnel });
     const scannerStore = new DrizzleScannerDeviceStore(database);
     const scannerCommands = new DrizzleScannerDeviceCommandStore(database);
-    redis = config.redisUrl ? await createHotRedis({ url: config.redisUrl }) : undefined;
+    redis = config.redisUrl ? await createHotRedis({ url: config.redisUrl, deadlineMs: REDIS_GENERAL_DEADLINE_MS }) : undefined;
     // 양도·돌려주기(GAT-050·055): 행 잠금 저장소, 재인증 확인기, 회원 코드 찾기.
     // 팬 공개키 묶음 주소가 없으면 local·ci만 닫힌 대역(늘 403)이고, 그 밖 환경은 설정이 시작을 막는다
     const transferStore = new DrizzleTransferStore({ database, deviceKeys: deviceKeyStore, clock: systemClock, outboxCodec: transferEventCodec });

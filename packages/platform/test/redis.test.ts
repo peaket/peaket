@@ -2,7 +2,7 @@
 import { createHash } from 'node:crypto';
 import { ClientOfflineError, ClientClosedError, ConnectionTimeoutError, DisconnectsClientError, MaxCommandRedirectionsError, ReconnectStrategyError, RootNodesUnavailableError, SocketClosedUnexpectedlyError, SocketTimeoutError } from 'redis';
 import { describe, expect, test } from 'vitest';
-import { REDIS_CALL_DEADLINE_MS, REDIS_COMMAND_TIMEOUT_MS, RedisConnectError, RedisDeadlineError, hotRedisOver, isRedisOutOfMemory, isRedisUnavailable, redisClusterOptions, redisScript, type RawRedis } from '../src/redis.js';
+import { REDIS_CALL_DEADLINE_MS, REDIS_COMMAND_TIMEOUT_MS, REDIS_GENERAL_DEADLINE_MS, RedisConnectError, RedisDeadlineError, hotRedisOver, isRedisOutOfMemory, isRedisUnavailable, redisClusterOptions, redisScript, type RawRedis } from '../src/redis.js';
 
 function raw(send: RawRedis['send']): RawRedis & { calls: { key: string | undefined; args: string[]; binary?: boolean }[] } {
   const calls: { key: string | undefined; args: string[]; binary?: boolean }[] = [];
@@ -105,6 +105,13 @@ describe('호출 규칙', () => {
     await expect(hotRedisOver(r).command(['BLPOP', 'k', '1'], { key: 'k', deadlineMs: 30 })).rejects.toBeInstanceOf(RedisDeadlineError);
     expect(Date.now() - started).toBeLessThan(1_000);
     expect(REDIS_CALL_DEADLINE_MS).toBe(100);
+  });
+
+  test('연결에준마감이_모든호출의기본이되고_호출이준마감이이긴다', async () => {
+    const redis = hotRedisOver(raw(() => new Promise((r) => setTimeout(() => r('OK'), 150))), { deadlineMs: REDIS_GENERAL_DEADLINE_MS });
+    await expect(redis.command(['GET', 'k'])).resolves.toBe('OK');
+    await expect(redis.evalScript(redisScript('return 1'), ['k'], [])).resolves.toBe('OK');
+    await expect(redis.command(['GET', 'k'], { deadlineMs: 20 })).rejects.toBeInstanceOf(RedisDeadlineError);
   });
 
   test('스크립트는_EVALSHA로보내고_NOSCRIPT면_같은마감안에서EVAL한다', async () => {

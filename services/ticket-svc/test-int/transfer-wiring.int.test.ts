@@ -13,7 +13,7 @@ import { generateKeyPairSync, randomUUID, sign } from 'node:crypto';
 import { createServer, request as httpRequest, type IncomingMessage, type Server } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import { Writable } from 'node:stream';
-import { createDatabase, createHotRedis, createService, fakeClock, MemoryDpopReplayStore, RedisReauthJtiStore, type AdminAuthzPort, type Database, type HotRedis, type ScannerSessionCheck } from '@peaket/platform';
+import { createDatabase, createHotRedis, REDIS_GENERAL_DEADLINE_MS, createService, fakeClock, MemoryDpopReplayStore, RedisReauthJtiStore, type AdminAuthzPort, type Database, type HotRedis, type ScannerSessionCheck } from '@peaket/platform';
 import { SignJWT, exportJWK, generateKeyPair } from 'jose';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateTicket } from '../scripts/migrate.mjs';
@@ -172,7 +172,7 @@ beforeAll(async () => {
   [pg, valkey] = await Promise.all([startPostgres(), startValkey()]);
   await migrateTicket(pg.url);
   database = createDatabase({ url: pg.url, applicationName: 'ticket-svc-transfer-wiring-int', max: 8 });
-  redis = await createHotRedis({ url: valkey.url });
+  redis = await createHotRedis({ url: valkey.url, deadlineMs: REDIS_GENERAL_DEADLINE_MS });
 
   jwksServer = createServer((req, res) => {
     if (req.url !== '/internal/jwks/fan.json') return void res.writeHead(404).end();

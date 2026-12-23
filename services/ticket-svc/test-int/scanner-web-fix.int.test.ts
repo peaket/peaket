@@ -6,7 +6,7 @@
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { identityV1Identity } from '@peaket/contracts/proto';
-import { athOf, createDatabase, createHotRedis, type Database, type HotRedis } from '@peaket/platform';
+import { athOf, createDatabase, createHotRedis, REDIS_GENERAL_DEADLINE_MS, type Database, type HotRedis } from '@peaket/platform';
 import { calculateJwkThumbprint, exportJWK, generateKeyPair, type JWK, SignJWT } from 'jose';
 import { randomUUID } from 'node:crypto';
 import { type AddressInfo, createServer as createNetServer } from 'node:net';
@@ -136,7 +136,7 @@ beforeAll(async () => {
   [pg, valkey] = await Promise.all([startPostgres(), startValkey()]);
   await migrateTicket(pg.url);
   database = createDatabase({ url: pg.url, applicationName: 'ticket-svc-ot54-int', max: 6 });
-  redis = await createHotRedis({ url: valkey.url });
+  redis = await createHotRedis({ url: valkey.url, deadlineMs: REDIS_GENERAL_DEADLINE_MS });
   contractDevice = (await device('계약-01')).deviceId;
   await startIdentityStandIn();
   appPort = await freePort();
@@ -207,7 +207,7 @@ describe('O-T54 SW-18 Redis 셈의 만료·장애', () => {
   });
 
   test('O-T54 SW-18 ⑩ 연결이 닫힌 Redis면 네 번 넘게 받아도 막지 않는다', async () => {
-    const closed = await createHotRedis({ url: valkey.url });
+    const closed = await createHotRedis({ url: valkey.url, deadlineMs: REDIS_GENERAL_DEADLINE_MS });
     await closed.close();
     const limiter = new (await scannerExport<RedisLimiter>('RedisPackageRateLimiter'))(closed);
     const i = { eventId: randomUUID(), deviceId: randomUUID() };

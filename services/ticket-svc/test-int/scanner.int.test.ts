@@ -7,7 +7,7 @@ import { Controller, Get, Module } from '@nestjs/common';
 import {
   athOf,
   createDatabase,
-  createHotRedis,
+  createHotRedis, REDIS_GENERAL_DEADLINE_MS,
   createService,
   CurrentPrincipal,
   fakeClock,
@@ -128,7 +128,7 @@ beforeAll(async () => {
   await database.pool.query("CREATE TABLE IF NOT EXISTS account (id uuid PRIMARY KEY, status text NOT NULL DEFAULT 'ACTIVE')");
   const identityMigration = readFileSync(new URL('../../identity-svc/migrations/0031_staff_assignment_and_scanner_session.sql', import.meta.url), 'utf8');
   await database.pool.query(identityMigration);
-  redis = await createHotRedis({ url: valkey.url });
+  redis = await createHotRedis({ url: valkey.url, deadlineMs: REDIS_GENERAL_DEADLINE_MS });
   store = new DrizzleScannerDeviceStore(database);
   codes = new RedisEnrollmentCodeStore(redis);
   replay = new RedisDpopReplayStore(redis);

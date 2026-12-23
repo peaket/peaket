@@ -10,7 +10,7 @@
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { identityV1Identity } from '@peaket/contracts/proto';
-import { athOf, createDatabase, createHotRedis, systemClock, type Database, type HotRedis } from '@peaket/platform';
+import { athOf, createDatabase, createHotRedis, REDIS_GENERAL_DEADLINE_MS, systemClock, type Database, type HotRedis } from '@peaket/platform';
 import { randomUUID, type webcrypto } from 'node:crypto';
 import { createServer, request as httpRequest, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import { type AddressInfo, createServer as createNetServer } from 'node:net';
@@ -379,7 +379,7 @@ beforeAll(async () => {
     ...((await import(/* @vite-ignore */ scannerPath('judge/scan-flow.ts')).catch(() => ({}))) as object),
     ...((await import(/* @vite-ignore */ scannerPath('sync/uploader.ts')).catch(() => ({}))) as object),
   } as Partial<Scanner>;
-  redis = await createHotRedis({ url: valkey.url });
+  redis = await createHotRedis({ url: valkey.url, deadlineMs: REDIS_GENERAL_DEADLINE_MS });
   appPort = await freePort();
   managementPort = await freePort();
   svc = await start({

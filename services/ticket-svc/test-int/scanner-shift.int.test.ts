@@ -1,7 +1,7 @@
 // ticket-svc 근무 준비·기기 배치·준비 보고·등록 IP 제한·기기 인증만 스캔의 실제 PostgreSQL·Valkey 통합 시험
 // (BUILD_ORDER GAT-170 잔여, R-582, offline-gate §6.1·§6.2).
 import 'reflect-metadata';
-import { athOf, createDatabase, createHotRedis, createService, fakeClock, type AdminAuthzPort, type Database, type HotRedis, type ScannerSessionCheck } from '@peaket/platform';
+import { athOf, createDatabase, createHotRedis, REDIS_GENERAL_DEADLINE_MS, createService, fakeClock, type AdminAuthzPort, type Database, type HotRedis, type ScannerSessionCheck } from '@peaket/platform';
 import { calculateJwkThumbprint, exportJWK, generateKeyPair, SignJWT } from 'jose';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
@@ -94,7 +94,7 @@ beforeAll(async () => {
      values ($1, $2, $2, $3, $4, $5, '동문', 'ACTIVE', 1, 'qr', 'hash', $6)`,
     [TICKET, ACCOUNT, randomUUID(), EVENT, randomUUID(), new Date(NOW)],
   );
-  redis = await createHotRedis({ url: valkey.url });
+  redis = await createHotRedis({ url: valkey.url, deadlineMs: REDIS_GENERAL_DEADLINE_MS });
   store = new DrizzleScannerDeviceStore(database);
   shiftStore = new DrizzleScannerShiftStore(database);
   const gate = new DrizzleScannerGateStore(database);
