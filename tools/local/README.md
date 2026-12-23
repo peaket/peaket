@@ -131,6 +131,7 @@ node --test "tools/local/*.test.mjs"
 | `demo-objects.mjs` | 데모 무대의 순수 객체·값: 워크로드 표, 네임스페이스, PostgreSQL·Valkey·Kafka 토픽, Secret, 모의 기관, 로컬 S3(moto)·버킷·모의 악성 코드 검사기, 실제 백엔드를 보는 게이트웨이 객체(출처 포트·bundle 네임스페이스) |
 | `mock-malware-scanner.mjs` | F-10-2 모의 악성 코드 검사기(moto S3 객체에 `GuardDutyMalwareScanStatus` 태그). `--once`·`--watch --interval-ms <ms>`. 데모는 ConfigMap으로 core의 `mock-malware-scanner` 파드에 마운트한다 |
 | `mock-siteverify.mjs` | 파트너 로그인의 사람 확인 흉내 검증 서버(Cloudflare siteverify의 꼴, ADR-0519). 개발용 흉내 창의 토큰만 한 번씩 받는다. `PEAKET_ENV=local node tools/local/mock-siteverify.mjs <포트>`이고 local·ci에서만, 루프백에만 뜬다. `dev-stack`이 28921에 띄우고 identity-svc에 `PEAKET_TURNSTILE_URL`·`PEAKET_TURNSTILE_SECRET`을 준다 |
+| `local-image-worker.mjs` | 이미지 처리 대역. 진짜 image-worker의 gRPC 서버와 검사·파생본 코드(`services/core-svc/dist/image-worker`)를 쓰고 저장소만 S3 대신 폴더로 바꾼다. 악성 코드 검사는 하지 않고 모두 '위협 없음'으로 본다. `PEAKET_ENV=local node tools/local/local-image-worker.mjs <gRPC 포트> <폴더> <HTTP 포트>`이고 local·ci에서만, 루프백에만 뜬다. HTTP 포트로는 게시된 그림만 내준다(GET·HEAD). `dev-stack`이 25056·28922에 띄우고 core-svc와 같은 `.cache/peaket-dev/core-images`를 보게 한다 |
 | `demo-auth.mjs` | 데모 인증 도우미: 팬 gRPC `CreateSession`, 관리·파트너 공개 로그인(비밀번호+TOTP), 패스키 CDP 입력, 데모 비밀 생성(`prepare`) |
 | `fraud-approval-seed.mjs` | F-04-15-stage 합성 `FRAUD_ACTION` 승인 업무 시드(`--check`·`--apply`). ops DB에 묶음·사건·승인 업무를, identity DB에 대상 팬 계정의 `account`·`identity_verification` 행을 넣는다(아래 '합성 승인 업무 시드') |
 | `demo-seed.mjs` | `deploy/envs/demo/seed/base.yaml` 검사(`--check`)·적용(`--apply`). 부트스트랩 Job 뒤 공개·관리 API로 시드하고 개수를 다시 읽습니다. 로컬 데모 예외로 공연장·스태프 배정은 직접 SQL로 넣습니다(README '로컬 데모 전용 예외') |
@@ -154,9 +155,10 @@ node tools/local/dev-stack.mjs snapshot              # kind의 시드 DB·Valkey
 node tools/local/dev-stack.mjs status
 ```
 
-- 포트: 웹 3000, 파트너 3001, 관제 3002, 스캐너 3003, 대기실 3004, 게이트웨이 대역 4010·4011·파트너 4012·스캐너 4013, identity 28080/25051, core 28081/25052, queue 28082/25053, purchase 28083/25054, payment 28084/25055, pg-simulator 28085, ticket 28087/25058, ops 28088/29468, 사람 확인 흉내 검증 28921, PostgreSQL 55432, Valkey 56379, Kafka 59092.
+- 포트: 웹 3000, 파트너 3001, 관제 3002, 스캐너 3003, 대기실 3004, 게이트웨이 대역 4010·4011·파트너 4012·스캐너 4013, identity 28080/25051, core 28081/25052, queue 28082/25053, purchase 28083/25054, payment 28084/25055, pg-simulator 28085, ticket 28087/25058, ops 28088/29468, 이미지 처리 대역 25056·그림 주소 28922, 사람 확인 흉내 검증 28921, PostgreSQL 55432, Valkey 56379, Kafka 59092.
 - `services/*/src` 변경은 자동 반영된다. `packages/platform` 같은 공용 패키지는 `pnpm --filter @peaket/platform build` 뒤 서비스를 다시 띄운다.
 - 로컬 결제는 저장소 뿌리의 `pg-secrets..env`(또는 환경 값 `PEAKET_PG_TOSS_SECRET_KEY`·`PEAKET_PG_TOSS_CLIENT_KEY`)가 있으면 토스페이먼츠 테스트 API(결제창·승인)로 돈다. `dev-stack`은 payment-svc에 그 시험 키를 넘기고 `PEAKET_PG_DEFAULT=TOSS`·`PEAKET_PG_FALLBACK=none`으로 띄우며, 스냅샷에 남은 회차 결제사 지정(`PORTONE`)·전환·정지 행을 `TOSS`로 맞추고 웹에서 `NEXT_PUBLIC_PEAKET_PG_SIMULATOR` 빌드 값을 끈다. 키가 없으면 예전처럼 pg-simulator(`SIMULATOR`)로 돈다. 키 파일은 커밋하지 않는다.
+- 그림 주소는 이미지 처리 대역의 HTTP 포트 `http://127.0.0.1:28922`다. 파트너 화면에서 올려 게시된 그림(`.cache/peaket-dev/core-images/public/`)을 먼저, 없으면 시드 그림(`apps/web/public`)을 내준다. 원본(`quarantine/`)과 준비 위치(`staging/`)는 내주지 않는다. 굿즈 그림은 전처럼 웹 dev 서버(`http://localhost:3000/demo/goods/…`)가 내준다. 파트너 dev 서버의 CSP는 보고 모드라 그림은 보이고 콘솔에 위반만 남는다.
 - 로컬 지급대행(파트너에게 정산금을 보내는 결제사 기능)은 pg-simulator의 포트원 흉내에만 붙고 외부 결제사를 부르지 않는다. 판매 승인을 요청할 때는 시드 파트너의 상호 그대로와 신한은행(88) 계좌 `000000000000`을 적는다. `up`이 이 계좌의 예금주만 등록해 두므로 다른 계좌는 422 `payout-account-holder-mismatch`다. 관제의 판매 **승인**은 아직 422 `sale-review-pg-unavailable`로 막힌다. 로컬 기본 결제사가 토스인데, 저장소에 따로 띄울 수 있는 토스 지급대행 흉내 서버가 없어 `tossEnabled`가 거짓이기 때문이다.
 - 웹 dev 서버는 `NODE_ENV=development`·`PEAKET_ENV=local`로 띄워 `/queue/{eventId}` rewrite와 개발용 사람 확인 시뮬레이터를 쓴다. 대기열 게이트웨이(4011)도 웹 출처 `http://localhost:3000`을 허용한다.
 - ticket-svc·ops-svc까지 호스트에서 돈다. 파트너·관제·스캐너는 각각 로컬 게이트웨이 대역(`tools/local/partner-gateway.mjs`, `apps/console-host/scripts/ops-proxy.mjs`, `tools/local/scanner-gateway.mjs`)을 거쳐 실제 서비스에 붙는다. trust-svc는 없어서 위험 판정은 축소 운영이다.

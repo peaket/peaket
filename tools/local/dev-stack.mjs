@@ -61,12 +61,16 @@ const P = Object.freeze({
   oidc: 18900,
   mockIdv: 28920,
   mockSiteverify: 28921,
+  imageHttp: 28922,
   web: 3000,
   partner: 3001,
   consoleHost: 3002,
   scanner: 3003,
   queueRoom: 3004,
 });
+
+/** 이미지 출처(운영의 img.peaket.example 자리). core-svc가 주는 그림 주소와 웹 CSP의 img가 이 값을 함께 쓴다 */
+const IMAGE_ORIGIN = `http://127.0.0.1:${P.imageHttp}`;
 
 const C = Object.freeze({
   postgres: 'peaket-dev-postgres',
@@ -696,7 +700,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_IDENTITY_GRPC_URL: `127.0.0.1:${P.identityGrpc}`,
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
       PEAKET_IDENTITY_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/admin.json`,
-      PEAKET_IMAGE_BASE_URL: 'http://localhost:3000',
+      PEAKET_IMAGE_BASE_URL: IMAGE_ORIGIN,
       PEAKET_IMAGE_GRPC_URL: `127.0.0.1:${P.imageGrpc}`,
       PEAKET_SEATMAP_GRPC_URL: `127.0.0.1:${P.seatmapGrpc}`,
       PEAKET_PUBLIC_FILE_DIR: join(DEV, 'core-public'),
@@ -922,7 +926,7 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_CSP_ORIGINS: JSON.stringify({
         api: `http://localhost:${P.gatewayWeb}`,
         staffApi: `http://localhost:${P.staffGateway}`,
-        img: `http://localhost:${P.gatewayWeb}`,
+        img: IMAGE_ORIGIN,
         queue: `http://localhost:${P.gatewayWeb}`,
         queueFiles: `http://localhost:${P.gatewayWeb}`,
       }),
@@ -1126,12 +1130,16 @@ function startWatch(name, dir, env, opts = {}) {
   if (!has(tsc)) return;
   let building = false;
   let pending = false;
-  let worker = null;
-  const startWorker = () => {
-    worker = start(`${name}-seatmap-worker`, process.execPath, ['dist/seatmap-worker/main.js'], {
-      cwd,
-      env: { PEAKET_ENV: 'local', NODE_ENV: 'local', PEAKET_GRPC_HOST: '127.0.0.1', PEAKET_GRPC_PORT: String(P.seatmapGrpc), PEAKET_LOG_LEVEL: 'info' },
-    });
+  let workers = [];
+  const startWorkers = () => {
+    workers = [
+      start(`${name}-seatmap-worker`, process.execPath, ['dist/seatmap-worker/main.js'], {
+        cwd,
+        env: { PEAKET_ENV: 'local', NODE_ENV: 'local', PEAKET_GRPC_HOST: '127.0.0.1', PEAKET_GRPC_PORT: String(P.seatmapGrpc), PEAKET_LOG_LEVEL: 'info' },
+      }),
+      // 이미지 처리는 S3 대신 core-svc와 같은 폴더를 보는 대역이다. 처리 코드는 core-svc dist의 것이라 함께 다시 띄운다
+      start(`${name}-image-worker`, process.execPath, [join(ROOT, 'tools/local/local-image-worker.mjs'), String(P.imageGrpc), env.PEAKET_IMAGE_STORE_DIR, String(P.imageHttp)], { env: { PEAKET_ENV: 'local' } }),
+    ];
   };
   const drop = (entry) => {
     killTree(entry.pid);
@@ -1159,9 +1167,9 @@ function startWatch(name, dir, env, opts = {}) {
         drop(current);
         current = start(name, process.execPath, args, { cwd, env });
         // 워커도 새 dist로 다시 띄운다
-        if (worker) {
-          drop(worker);
-          startWorker();
+        if (opts.withWorkers) {
+          for (const w of workers) drop(w);
+          startWorkers();
         }
         savePids(children);
         console.log(`[dev-stack] ${name} 다시 빌드·재시작`);
@@ -1179,13 +1187,13 @@ function startWatch(name, dir, env, opts = {}) {
   } catch {
     // 이 플랫폼이 재귀 감시를 지원하지 않으면 수동 재시작을 쓴다
   }
-  if (opts.withWorker) startWorker();
+  if (opts.withWorkers) startWorkers();
 }
 
 function buildServices(envs) {
   const specs = [
     ['identity-svc', 'services/identity-svc', envs.identity, {}],
-    ['core-svc', 'services/core-svc', envs.core, { withWorker: true }],
+    ['core-svc', 'services/core-svc', envs.core, { withWorkers: true }],
     ['queue-svc', 'services/queue-svc', envs.queue, {}],
     ['admission-ctrl', 'services/admission-ctrl', envs.admission, {}],
     ['purchase-svc', 'services/purchase-svc', envs.purchase, {}],
@@ -1305,7 +1313,7 @@ async function up(argv) {
         throw e;
       }
     }
-    for (const port of [P.queueMgmt, P.admissionMgmt, P.purchaseHttp, P.purchaseMgmt, P.paymentMgmt, P.ticketMgmt, P.opsMgmt, P.pgSim]) await waitPort(port, 120_000, `포트 ${port}`);
+    for (const port of [P.queueMgmt, P.admissionMgmt, P.purchaseHttp, P.purchaseMgmt, P.paymentMgmt, P.ticketMgmt, P.opsMgmt, P.pgSim, P.imageGrpc, P.imageHttp]) await waitPort(port, 120_000, `포트 ${port}`);
     await registerLocalPayoutHolder(envs.pgSimulator.PG_SIMULATOR_SECRET_KEY);
     // 새로 시드한 회차는 판매 열기를 불러 좌석 비트맵·세대 키를 만든다(없으면 스냅샷이 503이다).
     const purchaseToken = envs.purchase.PEAKET_INTERNAL_TOKEN;
