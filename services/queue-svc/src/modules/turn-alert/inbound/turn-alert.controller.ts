@@ -11,7 +11,7 @@ const KEY_PART = /^[A-Za-z0-9_-]{1,64}$/;
 
 const PROBLEM: Record<Exclude<RequestTurnAlertResult, 'OK'>, { status: number; type: string; title: string }> = {
   QUEUE_NOT_FOUND: { status: 404, type: 'queue-not-found', title: '이 회차의 대기열이 열리지 않았습니다' },
-  ENTRY_NOT_FOUND: { status: 404, type: 'queue-entry-not-found', title: '대기 중인 기록이 없습니다' },
+  ENTRY_NOT_FOUND: { status: 404, type: 'queue-entry-not-found', title: '이 회차에 대기 참여가 없습니다' },
   ALREADY_ADMITTED: { status: 409, type: 'already-admitted', title: '이 회차에 이미 입장했습니다' },
 };
 const unavailable = (cause?: unknown) => new ProblemError({ type: 'dependency-unavailable', status: 503, title: '의존 서비스를 잠시 쓸 수 없습니다', retryAfterSeconds: 1, ...(cause ? { cause } : {}) });
