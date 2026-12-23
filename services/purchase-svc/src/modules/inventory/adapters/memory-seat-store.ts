@@ -222,6 +222,16 @@ export class MemorySeatDb {
   }
 }
 
+/** 찬 좌석 색인을 비트맵의 firstByte~lastByte 바이트로 바꾼다. Redis처럼 바이트 안에서 높은 비트부터다(SETBIT 0 = 첫 바이트의 가장 높은 비트) */
+function bitmapBytes(bits: ReadonlySet<number>, firstByte: number, lastByte: number): Buffer {
+  const bytes = Buffer.alloc(lastByte - firstByte + 1);
+  for (const idx of bits) {
+    const b = idx >> 3;
+    if (b >= firstByte && b <= lastByte) bytes[b - firstByte]! |= 0x80 >> (idx & 7);
+  }
+  return bytes;
+}
+
 /**
  * SeatStore·SeatExpiries의 메모리 구현. 계약은 domain/ports.ts SeatStore·SeatExpiries와 hold-lua.ts·expire-lua.ts이고, 결과는 RedisSeatStore와 같다.
  * Redis와 다른 점: 시각은 주입 Clock(µs = now × 1000이라 같은 ms 안의 두 홀드는 fence + 1로 갈린다), openSale의 epoch = floor(now / 1000)·node = 생성자 nodeId(기본 'standalone', PRF-168),
@@ -703,6 +713,15 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     return v !== undefined && Number.isSafeInteger(v) && v >= 0 ? v : 0;
   }
 
+  /** SeatStore.takenSeats: 찬 좌석 색인으로 Redis와 같은 비트 차례의 바이트를 만든다 */
+  async takenSeats(eventId: string, _o?: SeatCallOptions): Promise<Uint8Array> {
+    if (!KEY_PART.test(eventId)) throw new RangeError('회차 ID가 키 조각 모양이 아니다');
+    const bits = this.db.peek(eventId)?.bits ?? new Set<number>();
+    let last = -1;
+    for (const idx of bits) last = Math.max(last, idx);
+    return bitmapBytes(bits, 0, last >> 3);
+  }
+
   /** SeatStore.replay: 멱등 기록 하나만 읽는다(지난 것은 없앤다, Redis 키 만료와 같다) */
   async replay(i: ReplayInput, _o?: SeatCallOptions): Promise<ReplayResult> {
     return this.#replay(this.db.event(i.eventId), `${i.accountId}:${i.idempotencyKey}`, i.fingerprint, this.clock.now());
@@ -733,12 +752,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     if (!isU32(ev.epoch.epoch)) throw corrupt(seatKeys.epoch(i.eventId));
     const firstByte = Math.floor(i.firstBit / 8);
     const lastByte = Math.floor((i.firstBit + i.bitCount - 1) / 8);
-    // Redis의 비트맵은 바이트 안에서 높은 비트부터다(SETBIT 0 = 첫 바이트의 가장 높은 비트). 비트맵 길이를 넘는 바이트는 0이다
-    const bytes = Buffer.alloc(lastByte - firstByte + 1);
-    for (const idx of ev.bits) {
-      const b = idx >> 3;
-      if (b >= firstByte && b <= lastByte) bytes[b - firstByte]! |= 0x80 >> (idx & 7);
-    }
+    const bytes = bitmapBytes(ev.bits, firstByte, lastByte);
     const sectionVersions = i.sectionIndexes.map((s) => {
       const v = ev.secver.get(s) ?? 0;
       if (!isU32(v)) throw corrupt(seatKeys.secver(i.eventId));

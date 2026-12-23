@@ -491,6 +491,16 @@ export class RedisSeatStore implements SeatStore, SeatExpiries, SeatSnapshots, S
     return /^(0|[1-9][0-9]*)$/.test(s) && Number.isSafeInteger(n) ? n : 0;
   }
 
+  /** 좌석 비트맵 전체(SeatStore.takenSeats): GET 한 번. 글자로 풀면 0x80 이상의 바이트가 깨져 Buffer로 받는다 */
+  async takenSeats(eventId: string, o?: SeatCallOptions): Promise<Uint8Array> {
+    if (!KEY_PART.test(eventId)) throw new RangeError('회차 ID가 키 조각 모양이 아니다');
+    const key = seatKeys.bitmap(eventId);
+    const v = await guard(this.redis.command(['GET', key], { key, ...deadlineOf(o), binary: true }));
+    if (v === null || v === undefined) return new Uint8Array(0);
+    if (!Buffer.isBuffer(v)) throw new Error('좌석 비트맵 읽기가 바이트가 아닌 값을 돌려줬다');
+    return v;
+  }
+
   /** 멱등 기록 하나를 HMGET으로 읽는다(같은 슬롯, 쓰지 않음). 만료는 Redis가 지운다 */
   async replay(i: ReplayInput, o?: SeatCallOptions): Promise<ReplayResult> {
     const key = seatKeys.idem(i.eventId, i.accountId, i.idempotencyKey);

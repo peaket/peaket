@@ -138,6 +138,45 @@ takenSeats(eventId: string, o?: SeatCallOptions): Promise<Uint8Array>;
 
 - 남은 자리에서만 '같은 멱등 키의 다른 요청'(`IDEM_REUSED`)을 못 찾음으로 보는 구현은 모두 통과한다. 놓친 것이 아니라 결과가 같다: 409를 내기 바로 앞의 멱등 재생이 같은 `IDEM_REUSED`와 시도 기록 `ERROR` 하나를 낸다(AL-14 ⑤가 그 결과를 지킨다).
 
+## 시험 결과
+
+구현 담당(2026-12-23). 제품 파일 여섯(`ports.ts`·`auto.ts`·`hold-seats.ts`·`redis-seat-store.ts`·`memory-seat-store.ts`, platform `hot-path.ts`)만 고쳤고 시험 파일은 고치지 않았다. 명령은 따로 적지 않으면 `services/purchase-svc`에서 돌렸다. 통합 명령의 앞부분 `corepack pnpm exec vitest run --config vitest.integration.config.mjs`는 '통합'으로 줄여 적는다.
+
+| 명령 | 결과 |
+| --- | --- |
+| `corepack pnpm exec vitest run test/auto-leftover.test.ts test/auto-next-loop.test.ts` | 71개 통과 |
+| `corepack pnpm exec vitest run`(단위 전체 206개 파일) | 5,128개 가운데 5,125개 통과, 3개는 5초 시간 초과(`admission-jwks-http` Q-T69 ④, `funnel-stages` OPS-140-S4-S2 ①, `refund-ops` P-T80 ⑧). 린트·다른 세션과 겹쳐 돌렸다. 그 세 파일만 다시 돌리면 35개 모두 통과 |
+| `corepack pnpm exec tsc --noEmit` | purchase-svc·platform·payment-svc·core-svc·ticket-svc·ops-svc 통과(core·ticket·ops는 이 작업 폴더에 없던 `packages/search-normalize`의 dist를 만든 뒤) |
+| 뿌리에서 고친 여섯 파일의 `corepack pnpm exec eslint` | 통과 |
+| 핫패스를 읽는 다른 시험: platform `hot-path`, payment-svc `payment-confirm-runner`, queue-svc `enter-queue-hot-path` | 5개·188개·1개 통과 |
+| 통합 `--maxWorkers=1` + `auto-leftover`·`auto-next-loop`·`seat-store` | 180개 통과 |
+| 통합 + 좌석 저장소나 HoldSeats를 쓰는 35개 파일(위 셋 포함)을 한꺼번에 | 1,013개 가운데 943개 통과, 69개 실패(13개 파일), 1개 건너뜀(`measure-auto-s19-s20`, 측정 전용). 실패는 대부분 PC가 밀려 난 Redis 호출 마감 100ms 초과다 |
+| 통합 `--maxWorkers=1` + 실패한 13개 파일 다시 | 338개 가운데 337개 통과, 1개 실패(`f021-sale-pause-control`의 F021-IDLE ①) |
+| payment-svc 통합 `purchase-path-e2e` | 17개 통과, 1개 건너뜀 |
+| ops-svc 통합 전체 `--maxWorkers=2`(101개 파일) | 562개 가운데 553개 통과, 2개 실패, 7개 건너뜀. 다시 돌리면 `bot-sample-e2e`(포트 겹침)는 7개 통과, `f022-pg-switch-e2e`(pg-simulator의 dist가 없어 시작을 못 함)는 dist를 만든 뒤 7개 통과. **`ops-alerts-list`의 F-03-3 T18 ②-13은 다시 돌려도 실패한다** |
+
+- **F021-IDLE ①은 이 고침과 관계없이 전부터 실패한다.** 따로 두 번 더 돌려도 실패하고, `src/`를 고치기 전 코드(`b99b62faf`)로 되돌려 두 번 돌려도 같은 곳에서 실패한다. `docs/lanes/lane1-cleanup.md`에 적힌 그 실패다.
+- **ops-svc `ops-alerts-list`의 실패**는 `cs_agent`·`cs_lead`가 경보 목록에서 403이 아니라 200을 받는 것이다. 이 시험은 purchase-svc를 가져오지 않고, platform에서 바뀐 것은 형 선언뿐이라 실행되는 코드가 같다. 그래서 이 고침 탓이 아니라고 보지만, 고치기 전 코드로 되돌려 돌려 보지는 않았다. 따로 볼 일이다.
+
+**전후 측정**: 실제 Valkey 8.1 컨테이너에 쓰임새(HoldSeats)를 한 건씩 차례로 불렀다. '전'은 `b99b62faf`의 `hold-seats.ts`, '뒤'는 고친 코드다. 같은 실행에서 전·뒤를 번갈아 5판씩 돌렸고 데우기 한 판은 뺐다. 요청마다 새 계정이다. (나)와 (라)는 요청마다 그 자리의 비트만 다시 비웠고, (라)는 공유 커서도 0으로 되돌렸다. 횟수는 요청 하나의 값이다.
+
+| 경우 | 코드 | 요청 | 결과 | 자동 배정 Lua | 비트맵 읽기 | 중앙값 | p95 |
+| --- | --- | --- | --- | --- | --- | --- | --- |
+| (가) 320석 매진, 커서 320, 빈자리 없음 | 전 | 300 | 모두 409 | 1 | 0 | 5.03ms | 8.13ms |
+| | 뒤 | 300 | 모두 409 | 1 | 1 | 6.14ms | 8.06ms |
+| (나) 매진 뒤 100번이 풀림 | 전 | 300 | 모두 409 | 1 | 0 | 4.28ms | 5.68ms |
+| | 뒤 | 300 | 모두 잡음 | 2 | 1 | 6.25ms | 7.79ms |
+| (다) 600석 한 칸 걸러 참, 분리 두 장, 판마다 151건 | 전 | 755 | 판마다 300석 중 **38석**(잡음 95, 409 660) | 1(최대 19) | 0 | 4.87ms | 7.05ms |
+| | 뒤 | 755 | 판마다 **300석** 모두(잡음 750, 마지막 5건 409) | 2(최대 19) | 1(첫 요청들은 0) | 8.68ms | 17.71ms |
+| (라) 1,100석, 커서 0, 1,024번만 빔 | 전 | 200 | 모두 409 | 32 | 0 | 64.23ms | 76.29ms |
+| | 뒤 | 200 | 모두 잡음 | 33 | 1 | 66.16ms | 80.98ms |
+| (마) 320석이 비어 바로 찾음 | 전 | 1,000 | 모두 잡음 | 1 | 0 | 3.18ms | 4.27ms |
+| | 뒤 | 1,000 | 모두 잡음 | 1 | 0 | 3.30ms | 4.47ms |
+
+- 자리를 바로 찾는 요청(마)은 횟수가 그대로다. 시간 차이 0.12ms는 흔들림과 가를 수 없다.
+- (다)의 뒤가 느린 것은 전에는 대부분 바로 409였던 요청이 이제 자리를 잡고 쓰기까지 하기 때문이다. 같은 일을 견준 값이 아니다.
+- **한계**: 다른 세션과 함께 쓰는 PC에서 한 건씩 차례로 잰 값이라 시간은 크기만 견준다. 겹친 요청의 지연, 5만 석 비트맵(6.25KB), 클러스터 모드는 재지 않았다.
+
 ## 리뷰
 
 ### 시험 리뷰
@@ -187,3 +226,4 @@ takenSeats(eventId: string, o?: SeatCallOptions): Promise<Uint8Array>;
 | review | a52a00429d85b3c5b | claude-opus-5-6 | 2026-12-23T13:27+09:00 | 2026-12-23T14:01+09:00 |
 | review-fix | a68fa9b5906214818 | claude-opus-5-6 | 2026-12-23T14:12+09:00 | 2026-12-23T14:40+09:00 |
 | review | a52a00429d85b3c5b | claude-opus-5-6 | 2026-12-23T14:41+09:00 | 2026-12-23T14:53+09:00 |
+| impl | a59f76c950b75e6b3 | claude-opus-5-6 | 2026-12-23T14:54+09:00 | 2026-12-23T15:54+09:00 |

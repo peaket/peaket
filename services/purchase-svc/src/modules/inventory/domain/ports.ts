@@ -129,6 +129,15 @@ export interface SeatStore {
   autoCursor(eventId: string, field: string): Promise<number>;
 
   /**
+   * 회차의 좌석 비트맵을 통째로 읽는다(자동 배정의 남은 자리 찾기용, 쓰지 않음, ADR-0522).
+   * 좌석 색인 i는 바이트 i >> 3의 높은 비트부터 센 (i & 7)번째 비트고, 1이면 찼다. 키가 없거나 짧으면 없는 비트는 0으로 본다.
+   * 읽은 뒤 바뀔 수 있으므로 잡아도 되는지는 holdAuto가 다시 본다.
+   * @param o 호출 마감(SeatCallOptions). Redis 구현만 쓴다
+   * @throws SeatStoreUnavailable 좌석 Redis 일시 장애
+   */
+  takenSeats(eventId: string, o?: SeatCallOptions): Promise<Uint8Array>;
+
+  /**
    * 판매 열기(시험·시드 데이터용, HTTP로 열지 않는다. 운영의 판매 승인 경로는 LCH-080).
    * 차례: ① s:ctl:events에 회차를 넣는다 ② 비트맵을 seatCount비트(모두 0)로 만든다 ③ 마지막에 세대 키 s:{event:E}:epoch(칸 epoch = Redis TIME의 초,
    * node = 그 회차 슬롯 주 노드 표지(대기열 q:{event:E}:epoch의 node와 같은 모양), 단일 노드는 'standalone')를 쓴다.

@@ -16,7 +16,7 @@ import {
   SeatStoreUnavailable,
 } from '../domain/hold.js';
 import { holdSeatsView } from '../domain/hold-lifecycle.js';
-import { type AutoAssignResult, type AutoCondition, AUTO_CANDIDATE_PAGE, AUTO_CURSOR_PAGES, autoConditionProblem, autoFingerprint, type AutoHoldResult } from '../domain/auto.js';
+import { type AutoAssignResult, type AutoCondition, AUTO_CANDIDATE_PAGE, AUTO_CURSOR_PAGES, AUTO_LEFTOVER_PAGES, autoConditionProblem, autoFingerprint, type AutoHoldResult, leftoverPositions } from '../domain/auto.js';
 import { seatLuaErrorOf } from '../domain/lua-errors.js';
 import {
   HOLD_ATTEMPTS,
@@ -406,7 +406,7 @@ export class HoldSeats {
 
   /**
    * 자동 배정 홀드(BUILD_ORDER HOT-080, docs/features/seat-hold.md §3 '자동 좌석 배정 모드').
-   * 차례: 세션·본문 → 회차 설정·판매 종료 → 희망 조건 검사 → 후보 목록 → 커서부터 최대 32페이지 holdAuto(다음 후보를 모두 물었으면 끝) → 없으면 409 manual-selection-required.
+   * 차례: 세션·본문 → 회차 설정·판매 종료 → 희망 조건 검사 → 후보 목록 → 커서부터 최대 32페이지 holdAuto(다음 후보를 모두 물었으면 끝) → 없으면 비트맵을 읽어 남은 자리 찾기(ADR-0522) → 없으면 409 manual-selection-required.
    * 앱 쪽 거절(설정 없음·판매 종료·후보 없음) 전에 멱등 재생을 먼저 본다(직접 선택과 같다).
    */
   async #executeAuto(c: HoldCommand, session: ResolvedPurchaseSessionInfo, started: number): Promise<HoldResponse> {
@@ -531,25 +531,13 @@ export class HoldSeats {
       throw refuse('MANUAL_SELECTION_REQUIRED', '희망 조건에 맞는 좌석이 없다');
     }
 
-    // 6 커서부터 최대 32페이지를 찾는다(각 페이지는 최대 AUTO_CANDIDATE_PAGE 묶음). 다음 페이지의 묶음을 모두 이미 물었으면 그 전에 끝낸다
     const field = autoCursorField(auto);
-    let cursor: number;
-    try {
-      cursor = await timeHotPath(this.hotPath, 'hold.auto_cursor', () => this.store.autoCursor(c.eventId, field));
-    } catch (err) {
-      record('ERROR');
-      if (err instanceof SeatStoreUnavailable) throw this.#deferred(err);
-      throw err;
-    }
-    if (cursor >= list.groups.length) cursor = 0;
     const keepUntilMs = config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS;
-    // 공유 커서가 다음 자리를 건너뛰게 하므로 물은 수가 아니라 묶음의 차례를 기억한다
-    const asked = new Set<number>();
-    for (let page = 0; page < AUTO_CURSOR_PAGES; page++) {
-      const groups = list.groups.slice(cursor, cursor + AUTO_CANDIDATE_PAGE);
-      const positions = groups.map((_, i) => cursor + i);
-      if (positions.every((p) => asked.has(p))) break;
-      for (const p of positions) asked.add(p);
+    /**
+     * 후보 묶음들(차례, 오름차순)을 한 번 묻는다. 잡았으면 응답, 모두 찼으면(NEXT) 다음 커서다. 그 밖의 답은 거절로 던진다.
+     * 묶음이 띄엄띄엄이어도 cursor는 첫 묶음의 차례다. Lua가 셈하는 다음 공유 커서가 실제로 잡은 묶음의 다음을 넘지 않는다
+     */
+    const ask = async (positions: readonly number[]): Promise<HoldResponse | number> => {
       const opt = callOptions();
       let r: AutoHoldResult;
       try {
@@ -563,8 +551,8 @@ export class HoldSeats {
               idempotencyKey: c.idempotencyKey,
               fingerprint: autoFingerprint(auto),
               count: auto.count,
-              groups,
-              cursor,
+              groups: positions.map((p) => list.groups[p]!),
+              cursor: positions[0]!,
               cursorField: field,
               limit: policy.limit,
               keepUntilMs,
@@ -597,8 +585,7 @@ export class HoldSeats {
           return responseOf(r, sortedIds(viewRefs.map((s) => s.seatId)), holdSeatsView(viewRefs, config), r.assignResult, session);
         }
         case 'NEXT':
-          cursor = r.nextCursor % list.groups.length;
-          continue;
+          return r.nextCursor;
         case 'NOT_READY':
           this.signals.luaError('hold', 'NOT_READY');
           this.signals.holdDeferred?.('not_ready');
@@ -613,6 +600,47 @@ export class HoldSeats {
           record('LIMIT');
           throw new HoldError('QUOTA_EXCEEDED', '1인 한도를 넘는다');
       }
+    };
+
+    // 6 커서부터 최대 32페이지를 찾는다(각 페이지는 최대 AUTO_CANDIDATE_PAGE 묶음). 다음 페이지의 묶음을 모두 이미 물었으면 그 전에 끝낸다
+    let cursor: number;
+    try {
+      cursor = await timeHotPath(this.hotPath, 'hold.auto_cursor', () => this.store.autoCursor(c.eventId, field));
+    } catch (err) {
+      record('ERROR');
+      if (err instanceof SeatStoreUnavailable) throw this.#deferred(err);
+      throw err;
+    }
+    if (cursor >= list.groups.length) cursor = 0;
+    // 공유 커서가 다음 자리를 건너뛰게 하므로 물은 수가 아니라 묶음의 차례를 기억한다
+    const asked = new Set<number>();
+    for (let page = 0; page < AUTO_CURSOR_PAGES; page++) {
+      const positions = list.groups.slice(cursor, cursor + AUTO_CANDIDATE_PAGE).map((_, i) => cursor + i);
+      if (positions.every((p) => asked.has(p))) break;
+      for (const p of positions) asked.add(p);
+      const r = await ask(positions);
+      if (typeof r !== 'number') return r;
+      cursor = r % list.groups.length;
+    }
+
+    // 6′ 남은 자리 찾기(ADR-0522): 공유 커서가 지나간 빈자리를 비트맵에서 골라 묻는다. 그사이 빼앗겼으면 다시 읽는다.
+    // 이어 찾기에서 물은 묶음은 그 뒤에 풀렸을 수 있어 빼지 않고, 여기서 물은 묶음만 뺀다(방금 놓은 좌석처럼 비트는 비어도 Lua가 거절하는 묶음을 되풀이하지 않게)
+    const retried = new Set<number>();
+    for (let page = 0; page < AUTO_LEFTOVER_PAGES; page++) {
+      const opt = callOptions();
+      let taken: Uint8Array;
+      try {
+        taken = await timeHotPath(this.hotPath, 'hold.auto_leftover', () => this.store.takenSeats(c.eventId, opt));
+      } catch (err) {
+        record('ERROR');
+        if (err instanceof SeatStoreUnavailable) throw this.#deferred(err);
+        throw err;
+      }
+      const positions = leftoverPositions(list.groups, auto.count, taken, retried);
+      if (positions.length === 0) break;
+      for (const p of positions) retried.add(p);
+      const r = await ask(positions);
+      if (typeof r !== 'number') return r;
     }
 
     // 7 모두 실패: 아무 좌석도 잡지 않았고, 수동 선택으로 넘긴다

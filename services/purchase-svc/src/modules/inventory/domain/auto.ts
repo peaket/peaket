@@ -85,6 +85,8 @@ export type AutoHoldResult =
 export const AUTO_CANDIDATE_PAGE = 32;
 /** 요청 하나가 이어 찾는 페이지 수. S-T19 측정에서 4페이지(128묶음)는 동시 요청의 공유 커서가 앞서면 빈 블록을 놓쳐 32페이지(1,024묶음)로 늘렸다 */
 export const AUTO_CURSOR_PAGES = 32;
+/** 이어 찾기가 못 찾은 뒤 남은 자리를 묻는 횟수의 상한 [가정](ADR-0522). 묻기 전마다 비트맵을 새로 읽는다 */
+export const AUTO_LEFTOVER_PAGES = 32;
 /** 한 회차의 후보 묶음 상한. 넘으면 커서가 앞쪽만 돌고, 뒤쪽 좌석은 수동 선택으로 넘어간다(5만 석에서도 1MB 안팎) */
 export const AUTO_CANDIDATE_MAX = 16_384;
 /** 분리 좌석 후보 묶음 하나에 담는 낱개 좌석 수(한 Lua 호출의 비트 확인 상한과 같다) */
@@ -187,6 +189,22 @@ export function autoCandidatesOf(seats: readonly SeatRef[], c: AutoCondition, ti
     if (c.allowSplit && c.count > 1) addSplit(c.secondTierId, 'SECOND_SPLIT');
   }
   return { groups: groups.slice(0, AUTO_CANDIDATE_MAX), tiers: [...tiers].sort(), wheelchairSeats: wheelchairSeatsByTier(seats, tiers) };
+}
+
+/**
+ * 비트맵에서 비어 보이는 후보 묶음의 차례(0부터)를 선호 차례대로 최대 AUTO_CANDIDATE_PAGE개 고른다(남은 자리 찾기, ADR-0522).
+ * 연석 묶음은 모든 좌석이, 분리 묶음은 count개 이상의 좌석이 비어야 한다(자동 배정 Lua가 잡는 조건과 같다).
+ * @param taken SeatStore.takenSeats의 비트맵. 없는 바이트는 빈 것으로 본다
+ * @param skip 이미 물어 다시 고르지 않을 묶음의 차례
+ */
+export function leftoverPositions(groups: readonly AutoCandidateGroup[], count: number, taken: Uint8Array, skip: ReadonlySet<number>): number[] {
+  const free = (s: SeatRef): boolean => ((taken[s.index >> 3] ?? 0) & (0x80 >> (s.index & 7))) === 0;
+  const fits = (g: AutoCandidateGroup): boolean => (g.split ? g.seats.filter(free).length >= count : g.seats.every(free));
+  const positions: number[] = [];
+  for (let p = 0; p < groups.length && positions.length < AUTO_CANDIDATE_PAGE; p++) {
+    if (!skip.has(p) && fits(groups[p]!)) positions.push(p);
+  }
+  return positions;
 }
 
 /** 후보 목록에서 등급 ID별 휠체어석 수를 센다(희망 조건 검사용) */

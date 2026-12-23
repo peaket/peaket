@@ -18,6 +18,7 @@ export type HotPathStage =
   | 'hold.auto_candidates'
   | 'hold.auto_cursor'
   | 'hold.auto'
+  | 'hold.auto_leftover'
   | 'hold.attempts'
   | 'hold.total'
   | 'payment.confirm.claim'
