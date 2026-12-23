@@ -60,6 +60,7 @@ const store: SeatStore & SeatSnapshots = {
   hold: (i, o) => inner.hold(i, o),
   holdAuto: (i, o) => inner.holdAuto(i, o),
   autoCursor: (eventId, field) => inner.autoCursor(eventId, field),
+  takenSeats: (eventId, o) => inner.takenSeats(eventId, o),
   replay: (i, o) => inner.replay(i, o),
   openSale: (i) => inner.openSale(i),
   read: async (i: SnapshotReadInput, o?: SeatCallOptions): Promise<SnapshotReadResult> => {

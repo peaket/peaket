@@ -83,6 +83,10 @@ class WatchedSeatStore implements SeatStore {
     this.calls.push('autoCursor');
     return this.inner.autoCursor(eventId, field);
   };
+  takenSeats: SeatStore['takenSeats'] = async (eventId, o) => {
+    this.calls.push('takenSeats');
+    return this.inner.takenSeats(eventId, o);
+  };
   openSale: SeatStore['openSale'] = async (i) => {
     this.calls.push('openSale');
     return this.inner.openSale(i);

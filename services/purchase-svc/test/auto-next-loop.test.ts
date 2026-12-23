@@ -127,15 +127,15 @@ describe('자동 배정의 이어 찾기 끝내기 [S-T19]', () => {
     expectPages(w, [[160, 32], [192, 32], [224, 32], [256, 32], [288, 32], [0, 32]]);
   });
 
-  test('S-T19 AN-05 ① 1,100석에서 32번째 쪽의 마지막 자리(1,023)는 잡고, 아직 묻지 않은 1,024는 32쪽에서 끝나 409다', async () => {
+  test('S-T19 AN-05 ① 1,100석에서 32번째 쪽의 마지막 자리(1,023)는 이어 찾기로 잡고, 아직 묻지 않은 1,024는 32쪽 뒤에 남은 자리로 잡는다', async () => {
     const pages: Page[] = Array.from({ length: 32 }, (_, i) => [i * 32, 32]);
     const last = await world({ seats: 1_100, cursor: 0, free: [1_023] });
     expect((await last.ask()).seatIds).toEqual([seatId('R', 1_023)]);
     expectPages(last, pages);
 
     const beyond = await world({ seats: 1_100, cursor: 0, free: [1_024] });
-    await expectManual(beyond.ask());
-    expectPages(beyond, pages);
+    expect((await beyond.ask()).seatIds).toEqual([seatId('R', 1_024)]);
+    expectPages(beyond, [...pages, [1_024, 1]]);
   });
 
   /** 전의 걸음: 32쪽을 다 돌 때까지 '쪽의 끝과 공유 커서 가운데 뒤쪽'으로 간다. 도는 사이 다른 요청은 없다 */
@@ -151,8 +151,8 @@ describe('자동 배정의 이어 찾기 끝내기 [S-T19]', () => {
     return { group: undefined, pages };
   }
 
-  test('S-T19 AN-06 ① 무작위 크기·커서·빈자리에서 전의 걸음과 같은 좌석(또는 409)이고, 전의 걸음의 앞부분만 물으며, 새 후보가 없는 쪽은 묻지 않는다', async () => {
-    const seen = { held: 0, manual: 0, shorter: 0 };
+  test('S-T19 AN-06 ① 무작위 크기·커서·빈자리에서 전의 걸음이 찾으면 그 좌석, 못 찾으면 목록에서 가장 앞의 맞는 묶음, 그것도 없으면 409다. 이어 찾기는 전의 걸음의 앞부분만 물으며, 새 후보가 없는 쪽은 묻지 않는다', async () => {
+    const seen = { held: 0, leftover: 0, manual: 0, shorter: 0 };
     const scene = fc
       .record({
         count: fc.constantFrom(1, 2),
@@ -170,19 +170,25 @@ describe('자동 배정의 이어 찾기 끝내기 [S-T19]', () => {
       fc.asyncProperty(scene, async ({ count, groups, cursor, freeGroups }) => {
         const free = [...new Set(freeGroups.flatMap((g) => Array.from({ length: count }, (_, k) => g + k)))];
         const block = (g: number) => Array.from({ length: count }, (_, k) => g + k);
-        const old = oldWalk(groups, cursor, (g) => block(g).every((i) => free.includes(i)));
+        const fits = (g: number) => block(g).every((i) => free.includes(i));
+        const old = oldWalk(groups, cursor, fits);
+        const first = Array.from({ length: groups }, (_, g) => g).find(fits);
         const w = await world({ seats: groups + count - 1, cursor, free, auto: { ...ONE, count } });
 
-        if (old.group === undefined) {
+        const group = old.group ?? first;
+        if (group === undefined) {
           await expectManual(w.ask());
           seen.manual++;
         } else {
-          expect((await w.ask()).seatIds).toEqual(block(old.group).map((i) => seatId('R', i)));
-          seen.held++;
+          expect((await w.ask()).seatIds).toEqual(block(group).map((i) => seatId('R', i)));
+          if (old.group === undefined) seen.leftover++;
+          else seen.held++;
         }
 
-        const pages = w.recorder.pages;
-        expectPages(w, old.pages.slice(0, pages.length));
+        // 비트맵을 읽기 전의 쪽이 이어 찾기가 물은 쪽이다
+        const pages = w.recorder.pages.slice(0, w.recorder.readAt[0]);
+        expect(pages).toEqual(old.pages.slice(0, pages.length));
+        expect(w.recorder.firstSeats.slice(0, pages.length)).toEqual(pages.map(([start]) => start));
         if (pages.length < old.pages.length) seen.shorter++;
         const asked = new Set<number>();
         for (const [start, n] of pages) {
@@ -193,7 +199,7 @@ describe('자동 배정의 이어 찾기 끝내기 [S-T19]', () => {
       }),
       { seed: 20_261_223, numRuns: 300 },
     );
-    // 고정한 seed가 세 갈래(잡음, 409, 전보다 일찍 끝남)를 모두 지났는지 본다
-    expect(Math.min(seen.held, seen.manual, seen.shorter), JSON.stringify(seen)).toBeGreaterThanOrEqual(30);
+    // 고정한 seed가 네 갈래(이어 찾기로 잡음, 남은 자리로 잡음, 409, 전보다 일찍 끝남)를 모두 지났는지 본다
+    expect(Math.min(seen.held, seen.leftover, seen.manual, seen.shorter), JSON.stringify(seen)).toBeGreaterThanOrEqual(30);
   });
 });

@@ -82,6 +82,7 @@ async function world(o: { storeSessionB?: boolean; override?: (i: { seatIds: str
       return r;
     },
     autoCursor: (e, f) => inner.autoCursor(e, f),
+    takenSeats: (e, opt) => inner.takenSeats(e, opt),
     openSale: (i) => inner.openSale(i),
     replay: async (i) => replay(i),
   };

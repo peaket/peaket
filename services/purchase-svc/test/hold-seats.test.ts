@@ -219,6 +219,7 @@ async function world(o: WorldOptions = {}) {
     },
     holdAuto: async (i, opt) => inner.holdAuto(i, opt),
     autoCursor: async (eventId, field) => (o.autoCursor ? o.autoCursor(eventId, field) : inner.autoCursor(eventId, field)),
+    takenSeats: (eventId, opt) => inner.takenSeats(eventId, opt),
     openSale: (i) => inner.openSale(i),
     replay: async (i: ReplayInput, opt?: SeatCallOptions) => {
       replays.push(i);

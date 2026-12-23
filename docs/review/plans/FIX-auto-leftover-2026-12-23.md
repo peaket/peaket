@@ -87,8 +87,49 @@ takenSeats(eventId: string, o?: SeatCallOptions): Promise<Uint8Array>;
 | --- | --- | --- | --- | --- | --- |
 | 남은 자리 찾기가 좌석 Valkey를 오래 쓰지 않는다 | 핫패스 구간 `hold.auto_leftover`(비트맵 읽기)와 `hold.auto`의 횟수 | 홀드 p99(NFR-003) | 좌석 샤드 | 있던 것 | 매진된 회차에서 요청 하나에 비트맵 읽기가 1번인지 본다 |
 
+## 실패 확인
+
+시험 담당(2026-12-23). 제품 코드를 고치지 않은 `170d7b245`에 시험만 얹어 돌렸다. 새 시험은 `test/auto-leftover.test.ts`(AL-01~12)와 `test-int/auto-leftover.int.test.ts`(AL-09 ③·AL-12 ③·AL-13)이고, 함께 쓰는 조립은 넓힌 `test/auto-next-world.ts`다.
+
+| 명령(`services/purchase-svc`에서) | 시험 수 | 실패 | 실패 까닭 |
+| --- | --- | --- | --- |
+| `corepack pnpm exec vitest run test/auto-leftover.test.ts` | 40 | 34 | 이어 찾기가 못 찾으면 남은 자리를 찾지 않고 409로 끝난다. 비트맵 읽기 `takenSeats`도 없다 |
+| `corepack pnpm exec vitest run test/auto-next-loop.test.ts` | 18 | 2 | 기대를 고친 AN-05 ①과 AN-06 ①. 지나간 자리가 있는데 409다 |
+| `corepack pnpm exec vitest run --config vitest.integration.config.mjs test-int/auto-leftover.int.test.ts` | 6 | 6 | 실제 Valkey에서도 §1의 세 경우가 409이고 `takenSeats`가 없다 |
+
+- 지금도 통과하는 시험 여섯(AL-01 ①, AL-06 ①~④, AL-10 ④)은 이어 찾기를 건너뛰거나 비트맵을 먼저 읽거나 남은 시간을 보지 않는 구현을 막는다.
+- 대역에 `takenSeats`를 넘기는 줄만 더한 여섯 파일(`first-hold-in-session`·`hold-attempts-avro`·`hold-seats`·`http`·`seat-signals`·`snapshot-http`)은 276개가 그대로 통과한다. 다만 포트에 `takenSeats`가 생기기 전이라 이 패키지의 타입 검사는 구현 커밋까지 실패한다(모두 `takenSeats`가 없다는 오류와 그에 딸린 것).
+- 계획대로의 구현을 `src/`에 잠깐 넣고 확인한 뒤 되돌렸다(`git diff`로 `src/`와 `packages/`가 빈 것을 확인). 단위 시험 전체 206파일 5,115개와 통합 시험 `auto-leftover`·`auto-next-loop`·`seat-store` 180개가 통과했다.
+- 겹친 요청 시험(AL-13 ①·④)은 10건씩 겹치고, 503이면 같은 멱등 키로 다시 보낸다. 150건을 한꺼번에 보내면 분리 묶음의 큰 호출이 밀려 연결 라이브러리의 명령 시간 초과(100ms)에 걸렸다. 좌석 수와 겹침은 그대로 센다.
+
+| 틀린 구현 | 잡은 시험 |
+| --- | --- |
+| 고를 때 비트를 낮은 쪽부터 읽는다 | AL-01, AL-03, AL-05, AL-07~11, AN-01, AN-05, AN-06 |
+| 메모리 저장소와 고르기가 함께 비트를 거꾸로 센다 | AL-12 ① |
+| 좌석 색인이 아니라 묶음 차례의 비트를 본다 | AL-01~05, AL-07~11, AN-01, AN-02, AN-04~06 |
+| 분리 묶음을 모든 좌석이 비어야 고른다 | AL-02, AL-05 ⑤·⑦, AL-11 |
+| 분리 묶음을 한 자리만 비어도 고른다 | AL-04 ③, AL-11 |
+| 연석 묶음을 한 자리만 비어도 고른다 | AL-01 ④·⑤, AL-04 ②·③, AL-11 |
+| 이 단계에서 물은 묶음을 빼지 않는다 | AL-08 |
+| 이어 찾기에서 물은 묶음까지 뺀다 | AL-07 ④ |
+| 한 번만 묻고 끝낸다 | AL-07 ①~③, AL-08 ② |
+| 묻는 횟수가 31번이거나 상한이 없다 | AL-07 ③ |
+| 커서로 0을 넘긴다 | AL-01, AL-03, AL-07~09, AL-13 ②·③, AN-05 |
+| 커서로 마지막 묶음의 차례를 넘긴다 | AL-03 ③, AL-07~09 |
+| 33개까지 넘긴다 / 뒤에서부터 고른다 | AL-03 ③, AL-07 ①·③, AL-08 ② |
+| 비트맵을 늘 먼저 읽는다 | AL-03~07, AL-09~11 |
+| 이어 찾기 없이 바로 비트맵으로 고른다 | AL-01, AL-03~11, AN-01~06 |
+| 다시 읽지 않고 처음 비트맵을 쓴다 | AL-07 ①~③ |
+| 읽기 장애를 '빈자리 없음'으로 삼킨다 / 시도 기록을 빠뜨린다 | AL-10 ①·② |
+| 읽기에 마감을 넘기지 않는다(쓰임새 / Redis 저장소) | AL-10 ③ / AL-12 ② |
+| 남은 시간이 모자란데도 읽는다 | AL-10 ④ |
+| 핫패스 구간 이름을 `hold.auto`로 잰다 | AL-04 ④ |
+| Redis 응답을 이진으로 받지 않는다 | AL-12 ③, AL-09 ③, AL-13 ②~④ |
+| Redis 오류를 `SeatStoreUnavailable`로 바꾸지 않는다 | AL-12 ② |
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | 56f306db-80d7-4187-a7e3-5a7d270e9510 | claude-opus-5-6 | 2026-12-23T12:14+09:00 | 2026-12-23T12:21+09:00 |
+| test | a68fa9b5906214818 | claude-opus-5-6 | 2026-12-23T12:21+09:00 | 2026-12-23T13:15+09:00 |

@@ -258,6 +258,7 @@ async function deferWorld(o: DeferWorld = {}) {
     hold: async (i) => (o.hold ? o.hold(i) : inner.hold(i)),
     holdAuto: (i, opt) => inner.holdAuto(i, opt),
     autoCursor: (eventId, field) => inner.autoCursor(eventId, field),
+    takenSeats: (eventId, opt) => inner.takenSeats(eventId, opt),
     openSale: (i) => inner.openSale(i),
     replay: async (i) => (o.replay ? o.replay(i) : replayOf(inner)(i)),
   };
