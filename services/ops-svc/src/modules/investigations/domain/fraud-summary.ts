@@ -1,7 +1,7 @@
 // F-04-19 부정 예매 사건 집계(동결 로컬, LCH-330).
 // 정본: docs/features/analytics.md §3.2·§5.2·§6.3·§11(A-T24), docs/features/forensic-replay.md §6.6(FX-T17).
 // 사람 단위 행을 넘기지 않는다. 출력은 회차 × 사유 범주의 수와 지표 32의 분자·분모다.
-import type { FraudCaseRecord, FraudReasonCategory } from './investigation.js';
+import type { FraudReasonCategory } from './investigation.js';
 
 export const FRAUD_SUMMARY_MIN_CELL = 5;
 export const FRAUD_SUMMARY_OTHER = 'OTHER' as const;
@@ -18,6 +18,21 @@ export interface FraudSummaryRow {
   actionedTickets: number;
 }
 
+/** 집계가 읽는 사건의 칸만. 저장소는 사건 기록·메모를 읽지 않고 이 칸만 읽는다 */
+export interface FraudSummaryCase {
+  readonly eventId: string;
+  readonly reasonCategory: FraudReasonCategory;
+  readonly members: readonly {
+    readonly accountId: string;
+    readonly ticketCount: number;
+    readonly removedAtMs?: number | null;
+    readonly appealRequestedAtMs?: number | null;
+    readonly appealResult: string;
+    readonly objectionResult?: string | null;
+    readonly actionNotifiedAtMs?: number | null;
+  }[];
+}
+
 const ORDER: readonly FraudReasonCategory[] = ['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION'];
 
 interface Group {
@@ -27,11 +42,11 @@ interface Group {
   accounts: Map<string, { ticketCount: number; appealRequested: boolean; appealAccepted: boolean; objectionAccepted: boolean; actioned: boolean }>;
 }
 
-function activeMembers(c: FraudCaseRecord) {
+function activeMembers(c: FraudSummaryCase) {
   return c.members.filter((m) => m.removedAtMs === null || m.removedAtMs === undefined);
 }
 
-function addToGroup(g: Group, c: FraudCaseRecord): void {
+function addToGroup(g: Group, c: FraudSummaryCase): void {
   g.caseCount += 1;
   for (const m of activeMembers(c)) {
     const prev = g.accounts.get(m.accountId);
@@ -73,7 +88,7 @@ function rowOf(g: Group): FraudSummaryRow {
   };
 }
 
-export function fraudSummaryRows(cases: readonly FraudCaseRecord[], o: { minCell?: number } = {}): FraudSummaryRow[] {
+export function fraudSummaryRows(cases: readonly FraudSummaryCase[], o: { minCell?: number } = {}): FraudSummaryRow[] {
   const minCell = o.minCell ?? FRAUD_SUMMARY_MIN_CELL;
   if (!Number.isFinite(minCell) || minCell <= 0) throw new RangeError('minCell은 0보다 큰 수여야 합니다');
   const groups = new Map<string, Group>();

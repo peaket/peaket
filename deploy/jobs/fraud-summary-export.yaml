@@ -1,0 +1,87 @@
+# 부정 예매 요약 내보내기 CronJob(LCH-330, FR-071, ADR-0526, docs/features/analytics.md §3.2).
+# 하루 한 번 회차 × 사유 범주의 수를 분석 수집 버킷 ops-fraud-summary/에 쓴다. 마감 실행기(close-runner)가 브론즈로 옮긴다.
+# R3 마감은 늘 영업일 10:00 KST라, 09:00 KST에 돌면 그날의 요약이 마감 전에 실린다('하루 1회와 R3 때'를 이 스케줄 하나로 채운다).
+# T4 전에는 suspend: true다. 이미지 다이제스트, 수집 버킷과 쓰기 역할, 네트워크 허용이 준비되면 푼다(deploy/jobs/README.md).
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: fraud-summary-export
+  labels:
+    app.kubernetes.io/name: fraud-summary-export
+    app.kubernetes.io/part-of: peaket
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: fraud-summary-export
+  labels:
+    app.kubernetes.io/name: fraud-summary-export
+    app.kubernetes.io/part-of: peaket
+spec:
+  # 매일 00:00 UTC = 09:00 KST [가정]
+  schedule: "0 0 * * *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  # 놓친 실행은 R3 마감(10:00 KST) 전인 45분 안에서만 뒤늦게 돈다
+  startingDeadlineSeconds: 2700
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      activeDeadlineSeconds: 900
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: fraud-summary-export
+            app.kubernetes.io/part-of: peaket
+        spec:
+          restartPolicy: OnFailure
+          # S3 쓰기 역할은 이 서비스 계정에 Pod Identity로 붙인다. Kubernetes API는 쓰지 않는다.
+          serviceAccountName: fraud-summary-export
+          automountServiceAccountToken: false
+          nodeSelector:
+            peaket.io/pool: ops
+          tolerations:
+            - key: peaket.io/pool
+              operator: Equal
+              value: ops
+              effect: NoSchedule
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: export
+              # T4에서 서명된 다이제스트로 고정한다(docs/devops.md §5.2, ADR-0288).
+              image: ghcr.io/peaket/ops-svc:0.1.0
+              imagePullPolicy: IfNotPresent
+              command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/jobs/fraud-summary-export.js"]
+              env:
+                # Kyverno peaket-pod-baseline은 PEAKET_ENV를 env에 직접 둔 값으로 본다.
+                - { name: PEAKET_ENV, value: prod }
+                - { name: OTEL_SERVICE_NAME, value: ops-svc }
+                - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
+                - { name: AWS_REGION, value: ap-northeast-2 }
+                - { name: PEAKET_ANALYTICS_INTAKE_BUCKET, value: peaket-analytics-intake }
+                - name: PEAKET_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef: { name: ops-svc-secrets, key: PEAKET_DATABASE_URL, optional: false }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: tmp
+              emptyDir: {}

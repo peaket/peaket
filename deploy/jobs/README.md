@@ -122,3 +122,14 @@ WAF 로그와 CloudTrail 이벤트를 읽어 창 안 건수를 Pushgateway 지�
 - 값: `PEAKET_PUSHGATEWAY_URL`(상수), `PEAKET_GITHUB_REPOS`(기본 `peaket/peaket`), `PEAKET_CI_BRANCHES`(기본 `develop,main`), `PEAKET_CI_RELEASE_PREFIXES`(기본 `release/`), `PEAKET_CI_SIGNAL_TOKEN`(Secrets Manager `peaket/ci-signal/github-token`, 읽기 전용 `Actions: read`·`Metadata: read`).
 - **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 ops-svc 이미지 다이제스트 고정 (2) Secrets Manager 토큰 채우기 (3) platform → GitHub(443)·observability(Pushgateway 9091) 아웃바운드 허용 (4) 첫 실행 뒤 `ci_signal_last_success_timestamp_seconds`와 `job=ci-signal` 그룹을 확인한다.
 - 정적 시험: `node --test tools/ci/ci-signal.test.mjs`.
+
+# fraud-summary-export — 부정 예매 요약 내보내기(LCH-330)
+
+부정 예매 사건을 회차 × 사유 범주의 수로 줄여 분석 수집 버킷에 쓰는 CronJob이다. 정본은 [docs/features/analytics.md](../../docs/features/analytics.md) §3.2, 결정은 [ADR-0526](../../docs/adr/0526-research-export-silver-mapping-and-fraud-summary-producer.md)이다.
+
+- 파일: `fraud-summary-export.yaml`(ServiceAccount와 CronJob `fraud-summary-export`, 매일 00:00 UTC = 09:00 KST [가정]). R3 마감(영업일 10:00 KST) 전에 끝나야 그날 마감에 쓰인다.
+- 명령: ops-svc 이미지의 일회 진입점 `node --import @peaket/platform/telemetry/register dist/jobs/fraud-summary-export.js`(package.json `fraud-summary:export`). 끝 코드 0 성공(쓸 회차 0 포함), 1 읽기·쓰기 실패가 하나라도 있음, 2 설정 오류.
+- 결과: `ops-fraud-summary/<회차 ID>-<실행 시각>.jsonl`. 계정·사건 ID는 없다. 같은 날 다시 돌려도 staging이 가장 늦은 줄 하나만 쓴다(ADR-0470 결정 3).
+- 값: `PEAKET_ANALYTICS_INTAKE_BUCKET`(운영)과 `PEAKET_ANALYTICS_INTAKE_DIR`(local) 가운데 꼭 하나. `PEAKET_DATABASE_URL`은 Secret `ops-svc-secrets`에서 받는다.
+- **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 ops-svc 이미지 다이제스트 고정 (2) 버킷 `peaket-analytics-intake`와, 이 서비스 계정에 `ops-fraud-summary/*`의 `s3:PutObject`만 주는 Pod Identity 역할 (3) ops DB·S3 네트워크 허용 (4) 마감 실행기가 버킷을 읽는 길(지금은 폴더만 읽는다).
+- 정적 시험: `node --test tools/ci/fraud-summary-export-cronjob.test.mjs`. 끝에서 끝까지: `services/ops-svc/test-int/fraud-summary-export.int.test.ts`.

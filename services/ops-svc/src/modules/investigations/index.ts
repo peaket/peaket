@@ -98,9 +98,13 @@ export {
   fraudAppealAcceptance,
   fraudSummaryJsonLines,
   fraudSummaryRows,
+  type FraudSummaryCase,
   type FraudSummaryReason,
   type FraudSummaryRow,
 } from './domain/fraud-summary.js';
+export { FRAUD_SUMMARY_LOOKBACK_MS, exportFraudSummaries, type FraudSummaryExportResult } from './application/export-fraud-summaries.js';
+export { DrizzleFraudSummarySource } from './adapters/db/drizzle-fraud-summary-source.js';
+export { FRAUD_SUMMARY_INTAKE_DIR, FileFraudSummaryIntake, S3FraudSummaryIntake, fraudSummaryIntakeFromEnv } from './adapters/fraud-summary-intake.js';
 export {
   capacityEstimates,
   extrapolateCapacity,

@@ -18,7 +18,7 @@
 3. **staging은 회차·사유 범주마다 가장 늦게 실린 줄 하나를 고른다.** `data/models/staging/stg_ops_fraud_summary.sql`은 `loaded_at` 내림차순으로 `limit 1 by event_id, reason_category`를 건다. 같은 회차·사유 범주의 요약이 하루 1회와 R3 때 다시 실려도 값을 더하지 않는다.
 4. **F11은 회차 합계를 NULL 허용으로 둔다.** `fct_event_summary`는 `stg_ops_fraud_summary`를 회차로 묶어 `fraud_case_count`, `fraud_appeal_requested_accounts`, `fraud_appeal_accepted_accounts`, `fraud_objection_accepted_accounts`, `fraud_actioned_accounts`, `fraud_actioned_tickets` 여섯 `Nullable(UInt64)` 칸에 합계를 넣는다. 요약 줄이 없는 회차는 여섯 칸 모두 NULL이다(0건과 구분한다). 공연 리포트 생성기가 F11을 읽을 때는 이 칸들을 그대로 쓴다.
 5. **지표 32는 `fraud_appeal_acceptance_rate`다.** `metrics.yml`에 `num: 32`, `source: F11`, `close_stage: R3`, 분자 `fct_event_summary.fraud_appeal_accepted_accounts`, 분모 `fct_event_summary.fraud_appeal_requested_accounts`, `rule: 관측`으로 둔다. 규칙 표(`rules.yml`)에는 넣지 않는다. `metric_value.sql`은 `ratio()`로 값을 내고 분모가 0이면 NULL로 둔다. 요약 줄이 없어 F11 여섯 칸이 NULL인 회차는 `source_ok 0`, 요약 줄이 있어 F11 칸이 0인 회차는 `source_ok 1`에 값 NULL이다(ADR-0416의 수요 예측 지표와 같은 규칙). 이의 인정 계정 수는 F11 `fraud_objection_accepted_accounts`에 함께 둔다.
-6. **이번 범위 밖의 경계.** ① 이 표에 파일을 쓰는 운영 생산자(ops-svc 잡·스케줄·S3 수집 버킷)는 이 결정에 넣지 않는다. 마감 실행기의 폴더 수집 경로와 시험까지다. ② 실제 ClickHouse `an_forensic_reader` 어댑터, `apache-arrow` 의존, 실버 7표 스키마 매핑과 `researchQuery` 불일치 고침, 해당 통합 시험은 후속 묶음으로 나눈다. 이 묶음은 dbt 모델·시험과 잠금 없는 JS 단위 시험까지만 바꾼다.
+6. **이번 범위 밖의 경계**(①과 ②는 2026-12-24 [ADR-0526](0526-research-export-silver-mapping-and-fraud-summary-producer.md)이 정했다). ① 이 표에 파일을 쓰는 운영 생산자(ops-svc 잡·스케줄·S3 수집 버킷)는 이 결정에 넣지 않는다. 마감 실행기의 폴더 수집 경로와 시험까지다. ② 실제 ClickHouse `an_forensic_reader` 어댑터, `apache-arrow` 의존, 실버 7표 스키마 매핑과 `researchQuery` 불일치 고침, 해당 통합 시험은 후속 묶음으로 나눈다. 이 묶음은 dbt 모델·시험과 잠금 없는 JS 단위 시험까지만 바꾼다.
 
 ## 결과
 

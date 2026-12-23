@@ -19,6 +19,7 @@ import type {
   ExternalPostRecord,
 } from './fraud-evidence.js';
 import type { FraudGraphScope, GraphNodeRecord } from './fraud-graph.js';
+import type { FraudSummaryCase, FraudSummaryRow } from './fraud-summary.js';
 
 export interface InvestigationStore {
   /** 사건·감사 기록이 같은 트랜잭션에 들어가는지. 메모리 판은 감사기를 받았을 때만 참이다 */
@@ -57,6 +58,18 @@ export interface InvestigationStore {
   countCases(eventId: string): Promise<{ total: number; byStatus: Record<string, number> }>;
   hasOpenCase(eventId: string): Promise<boolean>;
   openCaseEvents(): Promise<string[]>;
+}
+
+/** 부정 예매 요약(ADR-0526)의 원천. 집계에 드는 칸만 돌려준다 */
+export interface FraudSummarySource {
+  /** createdFromMs 뒤에 만든 사건이 하나라도 있는 회차 */
+  eventsWithCases(createdFromMs: number): Promise<string[]>;
+  casesOf(eventId: string): Promise<FraudSummaryCase[]>;
+}
+
+/** 부정 예매 요약을 분석 수집(폴더나 S3 버킷)에 쓴다. 회차마다 파일 하나다 */
+export interface FraudSummaryIntake {
+  write(eventId: string, rows: readonly FraudSummaryRow[], atMs: number): Promise<void>;
 }
 
 /** 사건 변경과 같은 트랜잭션에 넣는 감사 기록 */

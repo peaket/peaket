@@ -4,7 +4,7 @@
 // deploy/charts/peaket-service/templates/_helpers.tpl 130~131행(Deployment가 차트에서 받는 이름),
 // deploy/workloads/ops-svc/values.yaml 6행(서비스 이름 ops-svc).
 // deploy/jobs/*.yaml을 YAML로 해석해 command 배열에 @peaket/platform/telemetry/register가 든
-// CronJob 컨테이너 여섯 개를 찾고, 각 컨테이너의 OTEL_SERVICE_NAME 존재·값·중복을 본다.
+// CronJob 컨테이너를 찾고, 각 컨테이너의 OTEL_SERVICE_NAME 존재·값·중복을 본다.
 // Helm·Docker 없이 저장소 뿌리에서 돈다:
 //   node --test deploy/workloads/test/jobs-otel-service-name.test.mjs
 import { test } from 'node:test';
@@ -29,6 +29,7 @@ const EXPECTED = [
   { file: 'alert-hygiene-report.yaml', cronJob: 'alert-hygiene-report', container: 'alert-hygiene-report' },
   { file: 'security-log-scan.yaml', cronJob: 'waf-log-scan', container: 'waf-log-scan' },
   { file: 'security-log-scan.yaml', cronJob: 'cloudtrail-audit-scan', container: 'cloudtrail-audit-scan' },
+  { file: 'fraud-summary-export.yaml', cronJob: 'fraud-summary-export', container: 'export' },
   { file: 'ci-signal-scan.yaml', cronJob: 'ci-signal-scan', container: 'ci-signal-scan' },
 ];
 
@@ -96,7 +97,7 @@ function imageRepository(image) {
     .split(':')[0];
 }
 
-test('FIX-OTEL-CRON ① 텔레메트리를 켜는 CronJob 컨테이너는 여섯 파일 일곱 개다', () => {
+test('FIX-OTEL-CRON ① 텔레메트리를 켜는 CronJob 컨테이너는 일곱 파일 여덟 개다', () => {
   const found = scan();
   const expected = EXPECTED.map((item) => `${item.file} / ${item.cronJob} / ${item.container}`).sort();
   assert.deepEqual(
@@ -106,17 +107,17 @@ test('FIX-OTEL-CRON ① 텔레메트리를 켜는 CronJob 컨테이너는 여섯
   );
   assert.equal(
     new Set(found.map((item) => item.file)).size,
-    6,
-    `텔레메트리 컨테이너가 있는 파일이 여섯이 아니다: ${[...new Set(found.map((item) => item.file))].join(', ')}`,
+    7,
+    `텔레메트리 컨테이너가 있는 파일이 일곱이 아니다: ${[...new Set(found.map((item) => item.file))].join(', ')}`,
   );
   assert.equal(
     new Set(found.map((item) => item.cronJob)).size,
-    7,
-    `텔레메트리 CronJob이 일곱이 아니다: ${[...new Set(found.map((item) => item.cronJob))].join(', ')}`,
+    8,
+    `텔레메트리 CronJob이 여덟이 아니다: ${[...new Set(found.map((item) => item.cronJob))].join(', ')}`,
   );
 });
 
-test('FIX-OTEL-CRON ② 일곱 컨테이너 모두 OTEL_SERVICE_NAME을 갖는다', () => {
+test('FIX-OTEL-CRON ② 여덟 컨테이너 모두 OTEL_SERVICE_NAME을 갖는다', () => {
   const found = requireScope();
   const missing = found
     .filter((item) => entriesNamed(item.container, ENV_NAME).length === 0)
