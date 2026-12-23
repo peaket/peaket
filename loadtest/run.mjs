@@ -64,7 +64,7 @@ import {
   traceStoreCosts,
 } from './runner/observability-compare.mjs';
 import { F0815_SENTRY_DECISION, hasRuleVerdicts, renderF0815Report, validateF0815Plan } from './runner/backend-send.mjs';
-import { GENERATOR_RATE as ENTRY_GENERATOR_RATE, hostTags, runEntrySteps } from './runner/entry-scale.mjs';
+import { entryTokenPrep, GENERATOR_RATE as ENTRY_GENERATOR_RATE, hostTags, runEntrySteps } from './runner/entry-scale.mjs';
 import { hostBetween, hostSnapshot } from './runner/host-metrics.mjs';
 import { CHECK_PHASES, checksFromSummary, executionSegments, generatorCount, mergeSummaries, withoutHistogramChecks } from './runner/merge.mjs';
 import { dbStatsDelta, deltaJudge, deltaSummary, gateOnlineCheck, gateSummary, hpaTimeline, V1_DB_STATS_SQL, v1Stats, v1StatsJudge } from './runner/probes.mjs';
@@ -1900,22 +1900,15 @@ async function hostPairAtMarks(o) {
  */
 async function prepareEntryTokens({ pod, hostDir, envFile, a, outDir }) {
   const timeout = Math.max(120_000, (a.prepS + 600) * 1000);
+  const startedMs = Date.now();
   await kc(
     ['-n', NS, 'exec', pod, '--', 'sh', '-c', `cd /work && set -a && . ./${envFile} && set +a && rm -f out/prep.ndjson out/prep-k6.log && k6 run --quiet --no-usage-report --log-format=raw --console-output=out/prep.ndjson loadtest/scenarios/v1-entry-tokens.js > out/prep-k6.log 2>&1`],
     { timeout },
   );
-  const last = onNode(['sh', '-c', `tail -n 1 ${hostDir}/out/prep.ndjson`]).trim();
-  let summary;
-  try {
-    summary = JSON.parse(last);
-  } catch {
-    summary = null;
-  }
-  if (!summary || summary.kind !== 'prep') throw new Error(`사전 검증 토큰 준비의 마지막 줄을 읽지 못했다: ${last.slice(0, 200)}`);
-  const need = a.rate * (a.warmS + a.mainS + 7) + 2;
-  const made = Number(summary.made);
-  if (!Number.isSafeInteger(made) || made < need) throw new Error(`사전 검증 토큰이 모자란다: ${made} < ${need}(실패 ${summary.failed})`);
-  const prep = { ...summary, need, path: '/work/out/prep.ndjson' };
+  const read = (f) => onNode(['sh', '-c', `cat ${hostDir}/out/${f} 2>/dev/null || true`], { stdio: ['ignore', 'pipe', 'ignore'] });
+  const log = read('prep-k6.log');
+  writeFileSync(join(outDir, 'prep-k6.log'), log);
+  const prep = { ...entryTokenPrep({ text: read('prep.ndjson'), log, need: a.rate * (a.warmS + a.mainS + 7) + 2, elapsedMs: Date.now() - startedMs }), path: '/work/out/prep.ndjson' };
   writeFileSync(join(outDir, 'prep.json'), JSON.stringify(prep, null, 2));
   return prep;
 }

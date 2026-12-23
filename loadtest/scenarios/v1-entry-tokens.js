@@ -21,7 +21,8 @@ const MAIN_S = envInt('MAIN_S', 0);
 // 진입 시나리오가 쓰는 토큰 번호: warm은 0.., main은 WARM_SLOTS..에서 시작한다(v1-entry.js와 같은 셈).
 // 실패가 섞여도 모자라지 않게 1.5배를 만들고, 두 구간의 여유(초)를 더한다.
 const WARM_SLOTS = RATE * (WARM_S + 5);
-const NEEDED = RATE * (MAIN_S + 1) + WARM_SLOTS + 2;
+// 실행 도구가 확인하는 수(도착률 × (예열 + 본구간 + 여유 7초) + 2, run.mjs prepareEntryTokens)와 같다. 1초 적으면 짧은 구간에서 늘 모자란다
+const NEEDED = RATE * (MAIN_S + 2) + WARM_SLOTS + 2;
 const USERS = RATE * (WARM_S + MAIN_S) + 2;
 /** TOKENS_TOTAL을 주면 그 수만큼 만든다(F-08-4는 정확한 사람 수를 안다). 없으면 진입 단계 셈을 쓴다 */
 const TOTAL = TOKENS_TOTAL > 0 ? TOKENS_TOTAL : Math.max(NEEDED, Math.ceil(USERS * 1.5));

@@ -7,6 +7,7 @@ import { readFileSync, writeFileSync, mkdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { UsageError } from './args.mjs';
+import { tokenPassStats, tokenRows } from './ordering.mjs';
 
 /** 진입 SLO: p99 200ms 이하, 오류율 0.1% 미만(docs/verification.md §3.3 X₁ 정의, NFR-001, lib/targets.mjs entry와 같은 값) */
 export const ENTRY_RULES = Object.freeze({ p99MaxMs: 200, errorRateBelow: 0.001, p99Allowed: 0.01 });
@@ -22,6 +23,20 @@ export const POD_CPU_RULES = Object.freeze({ shares: Object.freeze([1, 0.5, 0.25
 export const GENERATOR_RATE = 800;
 /** 단계 올리기 기본(계획 F-08-2 6.3·12절 4, [가정, 이 계획]): 첫 단계 0.5 × N × X̂₁, 증가 0.1 × N × X̂₁, 상한 8단계, 예열 10초·본구간 30초·쉼 20초 */
 export const STEP_DEFAULTS = Object.freeze({ startFactor: 0.5, stepFactor: 0.1, maxSteps: 8, warmS: 10, mainS: 30, restS: 20 });
+/**
+ * 측정 전에 만든 사전 검증 토큰을 센다. 진입 시나리오가 읽을 파일의 줄을 직접 세고, k6 요약이 말한 수와 다르면 파일이 잘린 것으로 본다.
+ * 요약이 없거나, 수가 다르거나, 필요한 수보다 적으면 던진다(부족한 채로 재면 그 단계가 조용히 무효가 된다).
+ */
+export function entryTokenPrep({ text, log, need, elapsedMs }) {
+  const stats = tokenPassStats(log);
+  if (!stats) throw new Error(`사전 검증 토큰 준비의 요약을 읽지 못했다: ${String(log ?? '').trim().slice(-200)}`);
+  const made = tokenRows(text).size;
+  const failed = Object.values(stats.failed).reduce((sum, n) => sum + n, 0);
+  if (made !== stats.made) throw new Error(`사전 검증 토큰 파일이 요약과 다르다: 파일 ${made}, 요약 ${stats.made}`);
+  if (made < need) throw new Error(`사전 검증 토큰이 모자란다: ${made} < ${need}(실패 ${failed}, 놓침 ${stats.dropped})`);
+  return { requested: made + failed, made, failed, dropped: stats.dropped, need, elapsed_ms: elapsedMs };
+}
+
 /** 포화 표시 이름(정본 §3.5 6번의 말 그대로) */
 export const TAG_SATURATED = '호스트 포화';
 export const TAG_MIXED = '코어 혼합';
