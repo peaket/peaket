@@ -130,11 +130,11 @@ describe('F-07-2 주문 내역 순수 규칙', () => {
         startsAtMs: Date.parse('2026-10-25T09:00:00.000Z'),
         entryOpensAtMs: Date.parse('2026-10-25T08:00:00.000Z'),
       }),
-      seatLabels: [{ label: 'A구역 3열 12', tierName: 'R석' }, { label: 'A구역 3열 13', tierName: 'R석' }],
+      seatLabels: [{ label: 'A구역 3열 12', tierName: 'R석', gateZone: '동문' }, { label: 'A구역 3열 13', tierName: 'R석' }],
     });
     expect(withLabels).toMatchObject({ eventTitle: 'LUMEN 콘서트 2026 서울' });
     expect(withLabels.seats).toEqual([
-      { seatLabel: 'A구역 3열 12', tierName: 'R석', unitPrice: 66_000, gateZone: null, ticketId: 'tkt-1' },
+      { seatLabel: 'A구역 3열 12', tierName: 'R석', unitPrice: 66_000, gateZone: '동문', ticketId: 'tkt-1' },
       { seatLabel: 'A구역 3열 13', tierName: 'R석', unitPrice: 66_000, gateZone: null, ticketId: 'tkt-2' },
     ]);
     const without = orderHistoryDetailOf(base, { nowMs: base.createdAt.getTime() });

@@ -30,6 +30,18 @@ describe('O-T2 ② 좌석 이름', () => {
     expect(labelOf(other.tickets[0]!.ticketId)).toBeUndefined();
   });
 
+  test('O-T3 발권에 gate_zones를 주면 좌석마다 그 구역이 티켓에 남는다. 좌석 차례가 달라도 섞이지 않고, 같은 발권을 다시 보내도 처음 구역이다 (ADR-0524)', async () => {
+    const store = new MemoryTicketStore();
+    const service = new TicketService({ store, clock: fakeClock({ now: NOW }) });
+    const base = { orderId: ORDER, eventId: EVENT, payerAccountId: ACCOUNT, issueGeneration: 0 };
+    const issued = await service.issue({ ...base, seatIds: [SEAT_B, SEAT_A], gateZones: ['서문', ' 동문 '] });
+    const zones = () => Object.fromEntries(issued.tickets.map((t) => [t.seatId, store.tickets.get(t.ticketId)?.gateZone]));
+    expect(zones()).toEqual({ [SEAT_A]: '동문', [SEAT_B]: '서문' });
+    expect((await service.issue({ ...base, seatIds: [SEAT_A, SEAT_B], gateZones: ['북문', '북문'] })).replayed).toBe(true);
+    expect(zones()).toEqual({ [SEAT_A]: '동문', [SEAT_B]: '서문' });
+    await expect(service.issue({ ...base, orderId: ACCOUNT, seatIds: [SEAT_A, SEAT_B], gateZones: ['동문'] })).rejects.toThrow('gateZones');
+  });
+
   test('O-T2 ② 스캐너 회차 목록은 좌석 이름을 주고, 이름이 없는 옛 행은 좌석 ID다(seatId를 이름으로 쓰지 않는다)', async () => {
     const gate = new MemoryScannerGateStore();
     gate.seedTicket({ ticketId: '0190f3a1-7c2e-7a00-8000-00000000b007', eventId: EVENT, seatId: SEAT_A, gateZone: '동문', status: 'ACTIVE' } as unknown as Parameters<typeof gate.seedTicket>[0]); // type-escape: seatLabel은 구현 뒤 생긴다

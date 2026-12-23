@@ -108,8 +108,12 @@ export interface TicketIssueDeps {
    * STALE·RETRY·STOPPED에는 부르지 않는다(주문 상태가 그대로다). 던지지 않는다(던져도 실행기는 삼킨다). 없으면 부르지 않는다
    */
   onOrderChanged?: (orderId: string) => void;
-  /** 발권 호출에 실을 좌석 이름(F-05-12 O-T2 ②). 없거나 실패하면 칸을 비워 seatId로 물러난다 */
-  seatLabels?: { labels(eventId: string, seatIds: readonly string[]): Promise<readonly (string | undefined)[]> };
+  /**
+   * 발권 호출에 실을 좌석 이름(F-05-12 O-T2 ②)과 입장 게이트 구역(data.md 'ticket.gate_zone'). seatIds와 같은 차례다.
+   * 좌석맵 판을 읽지 못하면 던진다. 그러면 부르지 않고 UNAVAILABLE로 다시 한다: 구역 없이 발권한 티켓은 모든 게이트에서 거절되고,
+   * 발권 뒤에 구역을 채우는 길이 없다(ADR-0524)
+   */
+  seatInfo?: { of(eventId: string, seatIds: readonly string[]): Promise<readonly { readonly label?: string; readonly gateZone?: string }[]> };
   /**
    * TICKET_NOT_ISSUED CS 건 열기(F-06-3 T1, ADR-0106). csOutbox와 함께 꽂아야 동작한다(없으면 건을 열지 않는 옛 조립).
    * 틱 끝에서 열지 않은 후보를 100건 [가정]까지 열고, ops-svc가 2xx로 받은 행만 연 시각을 적는다. 실패는 다음 틱에 다시 한다
@@ -387,15 +391,20 @@ export class TicketIssueRunner {
   async #issueAndWrite(job: TicketIssueJob): Promise<TicketIssueOutcome> {
     let tickets: readonly IssuedTicketRef[] | undefined;
     let code: TicketIssueFailureCode | undefined;
-    // 좌석 이름은 있으면 싣고, 읽지 못하면 칸을 비워 seatId로 물러난다(발권을 막지 않는다)
-    const seatLabels = this.deps.seatLabels ? await this.deps.seatLabels.labels(job.eventId, job.seatIds).catch(() => undefined) : undefined;
+    let seats: readonly { readonly label?: string; readonly gateZone?: string }[] | undefined;
+    try {
+      seats = await this.deps.seatInfo?.of(job.eventId, job.seatIds);
+    } catch (err) {
+      this.#runError('issue', err, job.orderId);
+      return this.#retry(job, 'UNAVAILABLE');
+    }
     try {
       tickets = await this.deps.issuer.issue({
         orderId: job.orderId,
         eventId: job.eventId,
         payerAccountId: job.payerAccountId,
         seatIds: job.seatIds,
-        ...(seatLabels !== undefined ? { seatLabels } : {}),
+        ...(seats !== undefined ? { seatLabels: seats.map((s) => s.label), gateZones: seats.map((s) => s.gateZone ?? '') } : {}),
         deadlineMs: this.deps.callDeadlineMs ?? TICKET_ISSUE_CALL_DEADLINE_MS,
         // 0은 세대를 적지 않은 옛 행이다(칸을 비운다)
         ...(job.issueGeneration > 0 ? { issueGeneration: job.issueGeneration } : {}),

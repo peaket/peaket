@@ -1138,3 +1138,17 @@ describe('LayoutSeatMap: 가격만 바뀐 판 파일도 새 판으로 본다', (
     expect(JSON.stringify(warns)).toContain('BAD_TIER_PRICES');
   });
 });
+
+describe('입장 게이트 구역(data.md ticket.gate_zone, ADR-0524)', () => {
+  test('좌석 값이 있으면 좌석, 없거나 빈 글이면 구역 값이고, 둘 다 없으면 칸이 없다', () => {
+    const parsed = parseEventSeatMapFile(
+      EVENT,
+      file([
+        section('SEC-A', 0, 2, [seat('A01', 0), seat('A02', 1, { gateZone: '서문' }), seat('A03', 2, { gateZone: ' ' })], { gateZone: '동문' }),
+        section('SEC-B', 3, 3, [seat('B01', 3)]),
+      ]),
+    );
+    const zone = (id: string) => parsed.byId.get(id)?.gateZone;
+    expect(['A01', 'A02', 'A03', 'B01'].map(zone)).toEqual(['동문', '서문', '동문', undefined]);
+  });
+});

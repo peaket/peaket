@@ -103,7 +103,7 @@ export interface OrderHistorySummaryOptions {
   /** 회차 판매 설정에서 온 표시 값. 없으면 칸을 싣지 않는다 */
   readonly contextOf?: (eventId: string) => OrderHistoryContext | undefined;
   /** 좌석 ID와 같은 차례의 좌석 이름·등급 이름(상세만) */
-  readonly seatLabels?: readonly ({ label?: string; tierName?: string } | undefined)[];
+  readonly seatLabels?: readonly ({ label?: string; tierName?: string; gateZone?: string } | undefined)[];
 }
 
 const kstDate8 = (ms: number): string => {
@@ -204,7 +204,7 @@ export function orderHistoryDetailOf(order: OrderHistoryOrder, o: OrderHistorySu
       seatLabel: label?.label ?? item.seatId,
       tierName: label?.tierName ?? ctx?.tierNames?.[item.tierId] ?? item.tierId,
       unitPrice: item.unitPrice,
-      gateZone: null,
+      gateZone: label?.gateZone ?? null,
       ticketId: item.ticketId,
     };
   });

@@ -114,6 +114,9 @@ const INT4_MAX = 2_147_483_647;
 /** 등급 ID 글 길이 상한(주문 항목 tier 칸과 같은 64자) */
 const TIER_ID_MAX = 64;
 
+/** 게이트 구역 이름. 글이 아니거나 빈칸뿐이면 없는 것으로 본다(구역이 없어도 판은 읽는다) */
+const gateZoneOf = (v: unknown): string | undefined => (typeof v === 'string' && v.trim() !== '' ? v.trim() : undefined);
+
 /**
  * 판 파일(JSON을 읽은 값)을 해석한다. 규칙은 docs/features/seat-hold.md §2 '운영 좌석맵 판'이다:
  * { perAccountLimit(1~4 정수), saleEndsAt(ISO 8601 날짜), 선택 칸 tierPrices·orderName·entryOpensAt·virtualAccountAllowed, layout(SeatMapLayout: layoutVersion u32 정수, sections[] 각 {sectionId, tierId?, seatIndexRange{from,to}, seats[] {seatId, index, tierId?, unavailable?}}) }.
@@ -157,6 +160,7 @@ export function parseEventSeatMapFile(eventId: string, raw: unknown): ParsedSeat
     const { from, to } = range;
     if (to + 1 > MAX_SEAT_COUNT) throw new SeatMapFileError('BAD_SECTION_RANGE');
     sections.push({ sectionIndex, sectionId: sec.sectionId, from, to });
+    const sectionGateZone = gateZoneOf(sec.gateZone);
     const sectionTier = sec.tierId;
     const seats = sec.seats ?? [];
     if (!Array.isArray(seats)) throw new SeatMapFileError('BAD_SEAT');
@@ -167,7 +171,8 @@ export function parseEventSeatMapFile(eventId: string, raw: unknown): ParsedSeat
       if (typeof tier !== 'string' || tier.length === 0) throw new SeatMapFileError('NO_TIER');
       if (byIndex.has(seat.index)) throw new SeatMapFileError('SEAT_INDEX_DUPLICATE');
       const label = typeof seat.label === 'string' && seat.label.length > 0 && seat.label.length <= 64 ? seat.label : undefined;
-      const ref: SeatRef = { seatId: seat.seatId, index: seat.index, sectionId: sec.sectionId, sectionIndex, seatOffset: seat.index - from, tierId: tier, ...(label !== undefined ? { label } : {}), ...(seat.wheelchair === true ? { wheelchair: true } : {}) };
+      const gateZone = gateZoneOf(seat.gateZone) ?? sectionGateZone;
+      const ref: SeatRef = { seatId: seat.seatId, index: seat.index, sectionId: sec.sectionId, sectionIndex, seatOffset: seat.index - from, tierId: tier, ...(label !== undefined ? { label } : {}), ...(gateZone !== undefined ? { gateZone } : {}), ...(seat.wheelchair === true ? { wheelchair: true } : {}) };
       if (seenIds.has(ref.seatId)) throw new SeatMapFileError('SEAT_ID_DUPLICATE');
       seenIds.add(ref.seatId);
       byIndex.set(seat.index, ref);

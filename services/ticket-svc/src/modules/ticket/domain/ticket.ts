@@ -18,6 +18,8 @@ export interface IssueTicketsInput {
   readonly seatIds: readonly string[];
   /** seatIds와 같은 차례의 사람이 읽는 좌석 이름(발권 때 좌석맵 판에서 읽는다). 없으면 seatId로 물러난다 */
   readonly seatLabels?: readonly string[];
+  /** seatIds와 같은 차례의 입장 게이트 구역. 구역이 없는 좌석은 빈 글이다 */
+  readonly gateZones?: readonly string[];
   readonly issueGeneration: number;
   /** 회차 시작 시각(epoch ms). 없으면 취소는 입장 전으로 본다. */
   readonly eventStartsAtMs?: number;
@@ -524,8 +526,11 @@ function requireText(name: string, v: string, max = 200): string {
   return t;
 }
 
+/** 좌석맵 구역 이름 상한은 30자다(core-svc SEATMAP_TAG_MAX). 받는 쪽은 저장이 무너지지 않을 만큼만 막는다 */
+const GATE_ZONE_MAX = 100;
+
 /** 발권 입력을 검사하고 정규화한다. 좌석은 중복을 없애고 정렬해 멱등 지문을 안정적으로 만든다. */
-export function normalizeIssueInput(i: IssueTicketsInput): IssueTicketsInput & { readonly seatIds: readonly string[]; readonly seatLabels?: readonly string[] } {
+export function normalizeIssueInput(i: IssueTicketsInput): IssueTicketsInput & { readonly seatIds: readonly string[]; readonly seatLabels?: readonly string[]; readonly gateZones?: readonly string[] } {
   const orderId = requireUuid('orderId', i.orderId);
   const eventId = requireUuid('eventId', i.eventId);
   const payerAccountId = requireUuid('payerAccountId', i.payerAccountId);
@@ -540,12 +545,20 @@ export function normalizeIssueInput(i: IssueTicketsInput): IssueTicketsInput & {
       bySeat.set(rawSeatIds[n]!, label);
     }
   }
+  const zoneBySeat = new Map<string, string>();
+  if (i.gateZones !== undefined) {
+    if (i.gateZones.length !== i.seatIds.length) throw new TicketInputError('gateZones는 seatIds와 같은 수여야 한다');
+    i.gateZones.forEach((zone, n) => {
+      if (typeof zone !== 'string' || zone.length > GATE_ZONE_MAX) throw new TicketInputError(`gateZone은 ${GATE_ZONE_MAX}자까지다`);
+      zoneBySeat.set(rawSeatIds[n]!, zone.trim());
+    });
+  }
   const seatIds = [...new Set(rawSeatIds)].sort();
   if (seatIds.length === 0) throw new TicketInputError('seatIds가 비었다');
   if (seatIds.length > MAX_TICKETS_PER_ISSUE) throw new TicketInputError(`한 번에 ${MAX_TICKETS_PER_ISSUE}좌석까지만 발권한다`);
   if (i.eventStartsAtMs !== undefined && (!Number.isFinite(i.eventStartsAtMs) || i.eventStartsAtMs < 0)) throw new TicketInputError('eventStartsAtMs가 올바르지 않다');
   const seatLabels = i.seatLabels === undefined ? undefined : seatIds.map((id) => bySeat.get(id)!);
-  return { orderId, eventId, payerAccountId, seatIds, ...(seatLabels ? { seatLabels } : {}), issueGeneration: i.issueGeneration, ...(i.eventStartsAtMs === undefined ? {} : { eventStartsAtMs: i.eventStartsAtMs }) };
+  return { orderId, eventId, payerAccountId, seatIds, ...(seatLabels ? { seatLabels } : {}), ...(i.gateZones ? { gateZones: seatIds.map((id) => zoneBySeat.get(id)!) } : {}), issueGeneration: i.issueGeneration, ...(i.eventStartsAtMs === undefined ? {} : { eventStartsAtMs: i.eventStartsAtMs }) };
 }
 
 /** 같은 주문·세대의 재요청인지 가리는 지문. 좌석 차례가 달라도 같은 값이고, 회차 시작 시각 같은 표시 값은 넣지 않는다. */

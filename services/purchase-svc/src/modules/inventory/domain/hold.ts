@@ -50,6 +50,8 @@ export interface SeatRef {
   tierId: string;
   /** 화면에 보이는 좌석 이름(판 파일의 선택 칸 label, 예 'A구역 3열 12'). 없으면 칸이 없다(BUILD_ORDER HOT-070) */
   label?: string;
+  /** 입장 게이트 구역(좌석 값, 없으면 구역 값, docs/data.md 'ticket.gate_zone'). 판에 없으면 칸이 없다. 발권 때 티켓에 복사된다 */
+  gateZone?: string;
   /** 휠체어석인가(판 파일의 선택 칸 wheelchair, BUILD_ORDER HOT-080). 없으면 보통 좌석이다 */
   wheelchair?: boolean;
 }

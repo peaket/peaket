@@ -91,7 +91,7 @@ export class TicketService {
         eventId: n.eventId,
         seatId,
         ...(n.seatLabels?.[index] !== undefined ? { seatLabel: n.seatLabels[index] } : {}),
-        gateZone: '',
+        gateZone: n.gateZones?.[index] ?? '',
         status: 'ISSUED',
         issueGeneration: n.issueGeneration,
         qrPayload: qrPayloadOf(ticketId),

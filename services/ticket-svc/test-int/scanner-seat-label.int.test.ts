@@ -85,3 +85,17 @@ describe('O-T2 ② 실제 PostgreSQL 좌석 이름 스냅샷', () => {
     expect(flags.items.find((f) => f.flagId === flagId)?.seatLabel).toBe(LABEL_A);
   });
 });
+
+describe('O-T3 실제 PostgreSQL 게이트 구역 복사(ADR-0524)', () => {
+  test('O-T3 IssueTickets의 gate_zones가 ticket.gate_zone에 남고, 스캐너 회차 목록의 티켓과 구역 선택지로 나간다', async () => {
+    const event = randomUUID();
+    const [east, west, none] = [randomUUID(), randomUUID(), randomUUID()];
+    const issued = await call<{ tickets: { ticket_id: string; seat_id: string }[] }>((cb) =>
+      client.IssueTickets({ order_id: randomUUID(), event_id: event, payer_account_id: ACCOUNT, seat_ids: [west, none, east], gate_zones: ['서문', '', '동문'], issue_generation: 0 }, cb),
+    );
+    const seatOf = new Map(issued.tickets.map((x) => [x.ticket_id, x.seat_id]));
+    const pkg = await gate.package({ eventId: event, nowMs: NOW });
+    expect(Object.fromEntries(pkg.tickets.map((x) => [seatOf.get(x.ticketId), x.gateZone]))).toEqual({ [east]: '동문', [west]: '서문', [none]: '' });
+    expect([...pkg.gateZones].sort()).toEqual(['동문', '서문']);
+  });
+});

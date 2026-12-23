@@ -952,8 +952,15 @@ export async function start(o: StartOptions): Promise<StartedService> {
       log: new LoggerTicketIssueLog(service.logger),
       signals: new PromTicketIssueSignals().register(service.metrics.registry),
       clock: systemClock,
-      seatLabels: {
-        labels: async (eventId: string, seatIds: readonly string[]) => (await seatMap.resolve(eventId, [...seatIds])).map((s) => s?.label),
+      seatInfo: {
+        of: async (eventId, seatIds) => {
+          // resolve는 판이 없을 때와 좌석만 없을 때를 가르지 않는다
+          if ((await seatMap.sections(eventId)) === undefined) throw new Error('좌석맵 판을 읽지 못해 발권을 미룬다');
+          const seats = await seatMap.resolve(eventId, seatIds);
+          const noGate = seatIds.filter((_, i) => seats[i]?.gateZone === undefined);
+          if (noGate.length > 0) service.logger.warn({ eventId, seatIds: noGate }, '게이트 구역이 없는 좌석을 발권한다. 이 티켓은 모든 게이트에서 거절된다');
+          return seats.map((s) => s ?? {});
+        },
       },
       ...(ticketOpsClient
         ? {

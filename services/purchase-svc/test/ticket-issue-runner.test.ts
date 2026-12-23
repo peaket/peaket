@@ -379,6 +379,21 @@ describe('runJob: 맞는 답이면 성공 반영(설계 4)', () => {
     notCalled('jobs.retry', 'jobs.stop', 'jobs.release', 'log.stopped', 'log.staleAnswer', 'log.runError');
   });
 
+  test('좌석맵 판의 좌석 이름과 게이트 구역을 좌석 차례대로 발권에 싣는다. 구역이 없는 좌석은 빈 글이다 (ADR0524)', async () => {
+    const job = issueJob();
+    const seatInfo = { of: async (_: string, ids: readonly string[]) => ids.map((id) => (id === job.seatIds[0] ? { label: `이름 ${id}`, gateZone: '동문' } : {})) };
+    expect(await runner({ seatInfo }).runJob(job)).toEqual({ kind: 'ISSUED' });
+    expect(fx.issueCommands).toMatchObject([{ seatIds: job.seatIds, seatLabels: [`이름 ${job.seatIds[0]}`, undefined], gateZones: ['동문', ''] }]);
+  });
+
+  test('좌석맵 판을 읽지 못하면 구역 없는 티켓을 만들지 않고 UNAVAILABLE로 다시 한다 (ADR0524)', async () => {
+    const seatInfo = { of: async () => Promise.reject(new Error('판 없음')) };
+    expect(await runner({ seatInfo }).runJob(issueJob())).toMatchObject({ kind: 'RETRY', code: 'UNAVAILABLE' });
+    expect(fx.issueCommands).toEqual([]);
+    expect(fx.retries).toHaveLength(1);
+    notCalled('jobs.stop', 'jobs.complete');
+  });
+
   test('onOrderChanged는 complete 커밋 뒤에 부른다(같은 파드의 long polling 기다림을 깨운다) (ADR0106)', async () => {
     await runner().runJob(issueJob());
     expect(fx.calls.indexOf('onOrderChanged')).toBeGreaterThan(fx.calls.indexOf('jobs.complete'));

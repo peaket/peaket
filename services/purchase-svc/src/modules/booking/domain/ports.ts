@@ -490,9 +490,9 @@ export interface OrderHistoryReads {
   find(orderId: string, accountIds: readonly string[]): Promise<OrderHistoryOrder | undefined>;
 }
 
-/** 좌석맵 판에서 온 좌석 이름·등급 이름(선택 포트). 없거나 읽지 못하면 저장 값으로 떨어진다 */
+/** 좌석맵 판에서 온 좌석 이름·등급 이름·입장 게이트 구역(선택 포트). 없거나 읽지 못하면 저장 값으로 떨어진다 */
 export interface OrderSeatLabels {
-  resolve(eventId: string, seatIds: readonly string[]): Promise<readonly ({ label?: string; tierName?: string } | undefined)[]>;
+  resolve(eventId: string, seatIds: readonly string[]): Promise<readonly ({ label?: string; tierName?: string; gateZone?: string } | undefined)[]>;
 }
 
 /** 주문 생성의 보안·설정 로그(서비스 로그 한 줄씩. 번호 원문·토큰은 싣지 않는다). 던지지 않는다 */
@@ -1611,6 +1611,8 @@ export interface TicketIssueCommand {
   readonly seatIds: readonly string[];
   /** seatIds와 같은 차례의 사람이 읽는 좌석 이름(F-05-12 O-T2 ②). 없으면 칸을 비운다 */
   readonly seatLabels?: readonly (string | undefined)[];
+  /** seatIds와 같은 차례의 입장 게이트 구역. 판에 구역이 없는 좌석은 빈 글이다. 통째로 없으면 칸을 비운다 */
+  readonly gateZones?: readonly string[];
   /** 이 호출의 데드라인(ms, 1 이상 정수). 실행기가 TICKET_ISSUE_CALL_DEADLINE_MS(2초 [가정])로 준다 */
   readonly deadlineMs: number;
   /** 이 발권을 낳은 승인 사건의 순번(재발권이 앞 세대와 멱등 충돌하지 않게, BUILD_ORDER HOT-152). 없으면 칸을 비운다(0) */

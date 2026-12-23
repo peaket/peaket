@@ -93,7 +93,7 @@ message IssueTicketsRequest {
   string event_id = 2;
   // 결제자 계정. 처음에는 결제자가 보유자다.
   string payer_account_id = 3;
-  // 판매 확정(SOLD)된 좌석. 게이트 구역은 ticket-svc가 좌석 배치로 정한다.
+  // 판매 확정(SOLD)된 좌석.
   repeated string seat_ids = 4;
   // 이 발권을 낳은 승인 사건의 순번. 입금 오류로 무효가 된 뒤의 재발권이 앞 세대의 멱등 기록과 부딪치지 않게 한다(추천 적용 2026-11-09, BUILD_ORDER HOT-152).
   int64 issue_generation = 5;
@@ -102,6 +102,10 @@ message IssueTicketsRequest {
   // seat_ids와 같은 차례의 사람이 읽는 좌석 이름(예 'R구역 12열 7번', F-05-12 O-T2 ②).
   // 없거나 빈 칸이면 ticket-svc는 그 좌석을 seat_id로 물러나게 한다(옛 클라이언트·좌석맵 읽기 실패).
   repeated string seat_labels = 7;
+  // seat_ids와 같은 차례의 입장 게이트 구역(좌석 값, 없으면 구역 값, docs/data.md 'ticket.gate_zone', ADR-0524).
+  // purchase-svc가 좌석맵 판에서 읽어 싣고 ticket-svc가 티켓에 복사한다. 구역이 없는 좌석은 빈 글이다.
+  // 비어 있으면(옛 클라이언트) 구역 없이 발권하고, 그 티켓은 스캐너가 모든 게이트에서 거절한다.
+  repeated string gate_zones = 8;
 }
 
 message VoidTicketsRequest {

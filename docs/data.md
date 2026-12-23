@@ -3461,7 +3461,7 @@ erDiagram
 | --- | --- | --- | --- | --- |
 | `ticket.payer_account_id` | 주문의 계정 | 발권 | 바뀌지 않음 | 없음(그 시점 값) |
 | `ticket.event_id`·`seat_id` | 주문 항목 | 발권 | 바뀌지 않음 | 없음 |
-| `ticket.gate_zone` | 좌석 값이 있으면 `seat.gate_zone`, 없으면 `section.gate_zone` | 발권 | 오픈 뒤 바꿀 수 있음 | ticket-svc가 티켓 값을 고치고 `scanner_change`로 알린다 |
+| `ticket.gate_zone` | 좌석 값이 있으면 `seat.gate_zone`, 없으면 `section.gate_zone` | 발권(purchase-svc가 좌석맵 판에서 읽어 발권 gRPC `gate_zones`로 싣는다, ADR-0524) | 오픈 뒤 바꿀 수 있음 | ticket-svc가 티켓 값을 고치고 `scanner_change`로 알린다 |
 | `scanner_event_policy.reentry_allowed` | core-svc `event.reentry_allowed` | 스캐너 목록·변경분 요청 때(5초 캐시) | 오픈 뒤 불허 → 허용만 | 다르면 ticket-svc가 사본을 조건부로 바꾸고 `scanner_change` `POLICY`로 알린다(offline-gate §6.3, 추천 적용 2026-11-23, F-05-4) |
 | `event.commission_rate_bp` | `promoter_contract.commission_rate_bp`(지금 계약. 없으면 채우지 않는다) | 판매 승인(0033 이전 승인분은 마이그레이션 백필) | 바뀌지 않음 | 없음(ADR-0060·0320) |
 | `merch_order_item.unit_price`·`order_item.unit_price` | 상품·등급 가격 | 주문 | 바뀌지 않음 | 없음 |

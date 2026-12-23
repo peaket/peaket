@@ -98,6 +98,11 @@ export const ticketV1Ticket: Record<string, unknown> = {
                       "rule": "repeated",
                       "type": "string",
                       "id": 7
+                    },
+                    "gate_zones": {
+                      "rule": "repeated",
+                      "type": "string",
+                      "id": 8
                     }
                   }
                 },
