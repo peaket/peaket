@@ -139,6 +139,16 @@ for (const screen of BOTH) {
     assert.deepEqual([all.length, all.at(-1)], [20, { name: '스무째' }]);
   });
 
+  test(`WI-07 ⑧ ${screen.name}: 관람 연령을 고르면 그 글자가 저장할 값에 들어간다`, async (t) => {
+    const s = await screen.open(t);
+    for (const text of ['만 12세 이상', '전체 관람가']) {
+      const [option] = s.all((n) => n.tag === 'option' && n.children.join('') === text);
+      assert.ok(option, `관람 연령 목록에 '${text}'이(가) 없다`);
+      await s.change(option.closest('select'), option.getAttribute('value') ?? text);
+      assert.equal((await screen.saved(s)).ageRating, text);
+    }
+  });
+
   test(`WI-08 ③ ${screen.name}: 러닝타임에 숫자가 아닌 글은 들어가지 않는다`, async (t) => {
     const s = await screen.open(t);
     for (const text of ['12a', '두 시간', '1e2', '-5', '1.5', '90분']) {

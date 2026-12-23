@@ -97,6 +97,35 @@ test('WI-19 ⑪ 회차 하나를 저장하면 저장하지 않은 등록 정보 
   assert.deepEqual(roundCalls(s, 2), [[{ openAt: '2099-12-12T20:00:00+09:00' }, '"7"']]);
 });
 
+test('WI-19 ⑱ 서버가 회차 저장을 거절하면 까닭을 보이고 적던 값이 남는다', async (t) => {
+  for (const [answer, seen] of [
+    [status(409, 'open-too-close', {}, { suggestedOpenAt: '2099-12-11T11:05:00Z' }), /5분/],
+    [status(422, 'event-schedule-invalid'), /회차 시각을 다시 확인해 주세요/],
+    [status(500), /./],
+  ]) {
+    const s = await openEdit(t, { routes: { [SAVE_ROUND(eventOf().eventId)]: answer } });
+    await change(s, 1, 'openAt', '2099-12-11T20:00');
+    const said = () => `${s.alerts()} ${s.described(cell(s, 1, 'openAt'))}`.trim();
+    const before = said();
+    await saveRound(s, 1);
+    assert.equal(roundCalls(s, 1).length, 1);
+    assert.notEqual(said(), before, '거절된 까닭을 보이지 않았다');
+    assert.match(said(), seen);
+    assert.equal(cell(s, 1, 'openAt').value, '2099-12-11T20:00');
+  }
+});
+
+test('WI-19 ⑰ 다른 회차를 저장해 새로 읽은 사이에 다른 사람이 고친 칸은, 적던 회차를 저장해도 되돌리지 않는다', async (t) => {
+  const s = await openEdit(t, { detail: { events: [eventOf(1), eventOf(2)] }, routes: roundServer });
+  await change(s, 2, 'openAt', '2099-12-12T20:00');
+  await change(s, 1, 'openAt', '2099-12-11T20:00');
+  s.db.detail = { ...s.db.detail, events: s.db.detail.events.map((e) => (e.eventId === eventOf(2).eventId ? { ...e, version: 8, endsAt: '2099-12-24T13:00:00.000Z' } : e)) };
+  await saveRound(s, 1);
+  await saveRound(s, 2);
+  assert.deepEqual(roundCalls(s, 2).map(([body]) => body), [{ openAt: '2099-12-12T20:00:00+09:00' }]);
+  assert.equal(s.db.detail.events[1].endsAt, '2099-12-24T13:00:00.000Z');
+});
+
 test('WI-19 ⑮ 다른 사람이 먼저 고친 회차(412)는 까닭을 알리고, [다시 불러오기]를 누르면 새 값과 새 판으로 이어진다', async (t) => {
   const s = await openEdit(t, { routes: roundServer });
   s.db.detail = { ...s.db.detail, events: [eventOf(1, { version: 8, endsAt: '2099-12-24T13:00:00.000Z' })] };
@@ -173,12 +202,11 @@ test('WI-18 ⑩ 일부가 실패하면 그 줄만 까닭과 함께 남고, 줄�
   await s.until(() => retries().length === 2 && !waiting(s, 'b.png'), '실패한 두 줄만 남음');
   for (const name of ['a.png', 'c.png']) assert.match(textOf(rowOf(s, '상세 이미지', name)), /상세 이미지는 가로 800px 이상이어야 합니다/);
   fail.clear();
+  await s.click(retries()[1]);
+  assert.deepEqual(await last(4), ['c.png', 3]);
+  assert.ok(waiting(s, 'a.png'), '다시 올리지 않은 줄이 사라졌다');
   await s.click(retries()[0]);
-  assert.deepEqual(await last(4), ['a.png', 2]);
-  assert.deepEqual(onServer(s), ['s0', 's1', 'a.png', 'b.png']);
-  assert.ok(waiting(s, 'c.png'), '다시 올리지 않은 줄이 사라졌다');
-  await s.click(retries()[0]);
-  assert.deepEqual(await last(5), ['c.png', 4]);
+  assert.deepEqual(await last(5), ['a.png', 2]);
   assert.deepEqual(onServer(s), ['s0', 's1', 'a.png', 'b.png', 'c.png']);
   // 다 올린 뒤에 새로 고른 장은 다섯 장 뒤에 붙고, 앞서 올린 장을 다시 보내지 않는다
   await s.until(() => retries().length === 0, '실패한 줄이 없음');

@@ -181,7 +181,7 @@ export const BOTH = [
     open: (t, { place = PLACE, artists = [FIRST_ARTIST], ...o } = {}) => openNew(t, { draft: draftOf({ artists, place: place && { kind: 'picked', ...place } }), ...o }),
     async saved(s) {
       const d = await savedDraft(s);
-      return { title: d.title, newPlace: d.place?.kind === 'new' ? { name: d.place.name, address: d.place.address } : undefined, artists: d.artists.map(sentArtist), runningMinutes: d.runningMinutes === '' ? null : Number(d.runningMinutes) };
+      return { title: d.title, ageRating: d.ageRating, newPlace: d.place?.kind === 'new' ? { name: d.place.name, address: d.place.address } : undefined, artists: d.artists.map(sentArtist), runningMinutes: d.runningMinutes === '' ? null : Number(d.runningMinutes) };
     },
   },
   {

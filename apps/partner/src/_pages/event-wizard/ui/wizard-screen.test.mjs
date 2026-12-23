@@ -122,6 +122,17 @@ test('WI-09 ⑭ [다음]은 줄 차례가 아니라 종류로 이미지를 본�
   assert.match(bad.alerts(), POSTER_RULE);
 });
 
+test('WI-09 ⑯ 상세 이미지의 순서 버튼과 빼기가 임시저장에 닿는다', async (t) => {
+  const s = await openNew(t, { draft: draftOf() });
+  await pick(s, '상세 이미지', TALL('a.png'), TALL('b.png'));
+  await describe(s, '상세 이미지', 'a.png', 'A');
+  await describe(s, '상세 이미지', 'b.png', 'B');
+  await press(s, 'b.png 위로 이동');
+  assert.deepEqual(await kinds(s), [['DETAIL', 'B'], ['DETAIL', 'A']]);
+  await press(s, 'b.png 빼기');
+  assert.deepEqual(await kinds(s), [['DETAIL', 'A']]);
+});
+
 test('WI-09 ⑮ 상세 10장을 채워도 포스터는 고를 수 있고, 넘친 상세는 놓지 않고 알린다', async (t) => {
   const s = await openNew(t, { draft: draftOf() });
   await pick(s, '상세 이미지', ...Array.from({ length: 12 }, (_, i) => TALL(`d${i}.png`)));
