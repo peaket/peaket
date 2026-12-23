@@ -15,10 +15,8 @@ export const PartnerMerchDeliveryAddress = zod.object({
   "orderId": zod.uuid(),
   "recipientName": zod.string(),
   "recipientPhone": zod.string(),
-  "postalCode": zod.string(),
-  "address": zod.string(),
-  "addressDetail": zod.string().nullish(),
-  "retentionEndsAt": zod.iso.datetime({"offset":true}).nullable().describe('이 값을 볼 수 있는 끝(배송 완료 뒤 3개월). 아직 배송 완료 전이면 null')
+  "address": zod.string().describe('우편번호·기본 주소·상세 주소를 이 차례로 이은 한 줄(예: 04524 서울특별시 중구 세종대로 110 3층). 저장하는 칸이 하나라 나누지 않는다(docs/data.md merch_order.delivery_address, ADR-0531)'),
+  "retentionEndsAt": zod.iso.datetime({"offset":true}).nullable().describe('이 값을 볼 수 있는 끝. 주문의 택배 항목 가운데 가장 늦은 배송 완료 + 3개월이다. 아직 보내지 않은 항목이 있으면 null')
 }).describe('주문별 배송지(동의 범위 항목만, docs/security/data-classification.md)')
 
 export type PartnerMerchDeliveryAddress = zod.input<typeof PartnerMerchDeliveryAddress>;

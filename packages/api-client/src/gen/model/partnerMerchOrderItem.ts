@@ -20,6 +20,8 @@ import type { PartnerMerchOrderItemStatus } from './partnerMerchOrderItemStatus'
 export interface PartnerMerchOrderItem {
   itemId: string;
   orderId: string;
+  /** 사람이 읽는 주문번호(예: M261203000001). 저장된 번호가 없는 옛 주문은 M과 주문 ID 앞 12자리로 만든 옛 번호다(ADR-0396) */
+  orderNumber: string;
   /** If-Match 값(guidelines §12). 판 칸은 구현 때 더한다 */
   version: number;
   status: PartnerMerchOrderItemStatus;
@@ -39,7 +41,7 @@ export interface PartnerMerchOrderItem {
   /** 결제대금예치 주문 */
   escrow: boolean;
   /**
-     * 택배 주문만. 보유 기간이 지나면 null
+     * 택배 주문만. 보유 기간이 지났거나 보내기 전에 취소된 항목이면 null
      * @nullable
      */
   recipient?: PartnerMerchOrderItemRecipient;

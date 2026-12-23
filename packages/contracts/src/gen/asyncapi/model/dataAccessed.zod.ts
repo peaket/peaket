@@ -14,22 +14,28 @@ export const dataAccessedSourceIpMin = 2;
 export const dataAccessedSourceIpMax = 45;
 
 
+
 export const DataAccessed = zod.object({
-  "eventKey": zod.uuid().describe('중복 제거 키이자 ops admin_data_access.id. 명단 보기는 새 UUIDv7, 내려받기는 그 내보내기 ID(core attendee_export.id)'),
+  "eventKey": zod.uuid().describe('중복 제거 키이자 ops admin_data_access.id. 명단·배송지 보기와 배송 명단 내려받기는 새 UUIDv7, 예매자 명단 내려받기는 그 내보내기 ID(core attendee_export.id)'),
   "sourceService": zod.string().describe('기록을 낸 서비스 이름(지금은 core-svc)'),
   "actorAccountId": zod.uuid().describe('접근한 관리 계정(파트너 계정 포함). 표시 이름은 싣지 않는다'),
   "actorRole": zod.string().describe('그때의 역할(예 partner_admin)'),
-  "action": zod.enum(['LIST', 'DOWNLOAD']).describe('LIST는 명단 보기 한 페이지, DOWNLOAD는 명단 내려받기 한 번'),
-  "targetKind": zod.enum(['ATTENDEE_LIST']).describe('접근한 개인정보의 종류. ATTENDEE_LIST는 파트너 예매자 명단'),
+  "action": zod.enum(['LIST', 'DOWNLOAD', 'VIEW_UNMASKED']).describe('LIST는 명단 보기 한 페이지, DOWNLOAD는 명단 내려받기 한 번, VIEW_UNMASKED는 가리지 않은 값을 한 건 열기(2026-12-24, ADR-0531)'),
+  "targetKind": zod.enum(['ATTENDEE_LIST', 'SHIPPING_LIST']).describe('접근한 개인정보의 종류. ATTENDEE_LIST는 파트너 예매자 명단(LIST·DOWNLOAD), SHIPPING_LIST는 파트너 굿즈 배송지(VIEW_UNMASKED·DOWNLOAD, 2026-12-24, ADR-0531)'),
   "promoterId": zod.uuid().optional().describe('명단의 파트너'),
-  "eventId": zod.uuid().optional().describe('명단의 회차(명단 재현 조건 ①)'),
+  "eventId": zod.uuid().optional().describe('예매자 명단의 회차(명단 재현 조건 ①). 굿즈 배송지에는 회차가 없다'),
   "pageLimit": zod.int().min(1).optional().describe('명단 보기 요청의 limit(명단 재현 조건 ②)'),
   "cursor": zod.string().optional().describe('명단 보기 요청이 받은 cursor 원문. 받은 커서가 있을 때만 싣는다(명단 재현 조건 ②)'),
   "reason": zod.string().min(1).optional().describe('내려받기 사유(먼저 적어야 내려받는다)'),
   "format": zod.enum(['CSV', 'XLSX', 'PDF']).optional().describe('내려받은 파일 형식'),
-  "targetCount": zod.int().min(dataAccessedTargetCountMin).describe('보기는 그 페이지에 보인 행 수, 내려받기는 파일의 행 수'),
+  "targetCount": zod.int().min(dataAccessedTargetCountMin).describe('명단 보기는 그 페이지에 보인 행 수, 내려받기는 파일의 행 수, 배송지 보기는 주문 하나라 1'),
   "sourceIp": zod.string().min(dataAccessedSourceIpMin).max(dataAccessedSourceIpMax).describe('접속지 정보: 요청의 클라이언트 IP 원문(IPv4 또는 IPv6, docs/features/settlement.md §9 \'접속지\'). 받는 쪽이 IP 모양인지 다시 본다'),
-  "occurredAt": zod.iso.datetime({"offset":true}).describe('접근한 시각(명단 재현 조건 ③)')
+  "occurredAt": zod.iso.datetime({"offset":true}).describe('접근한 시각(명단 재현 조건 ③)'),
+  "orderId": zod.uuid().optional().describe('배송지를 본 굿즈 주문(2026-12-24, ADR-0531)'),
+  "itemStatuses": zod.array(zod.string()).min(1).optional().describe('배송 명단에 담은 항목 상태(명단 재현 조건 ②). 글자 차례로 놓고 겹치지 않는다'),
+  "productId": zod.uuid().optional().describe('배송 명단을 상품으로 걸렀을 때만'),
+  "orderedFrom": zod.iso.date().optional().describe('배송 명단을 주문 날짜(KST) 시작으로 걸렀을 때만'),
+  "orderedTo": zod.iso.date().optional().describe('배송 명단을 주문 날짜(KST) 끝(그날 포함)으로 걸렀을 때만')
 })
 
 export type DataAccessed = zod.input<typeof DataAccessed>;

@@ -15,6 +15,7 @@ export const PartnerMerchOrderItemPage = zod.object({
   "items": zod.array(zod.object({
   "itemId": zod.uuid(),
   "orderId": zod.uuid(),
+  "orderNumber": zod.string().describe('사람이 읽는 주문번호(예: M261203000001). 저장된 번호가 없는 옛 주문은 M과 주문 ID 앞 12자리로 만든 옛 번호다(ADR-0396)'),
   "version": zod.int().describe('If-Match 값(guidelines §12). 판 칸은 구현 때 더한다'),
   "status": zod.enum(['READY', 'SHIPPED', 'DELIVERED', 'PICKED_UP', 'LOCKED', 'RETURN_REQUESTED', 'RETURN_RECEIVED', 'DISPUTED', 'CANCELLED', 'REFUNDED']),
   "fulfillment": zod.enum(['DELIVERY', 'PICKUP', 'WALLET']),
@@ -28,7 +29,7 @@ export const PartnerMerchOrderItemPage = zod.object({
   "recipient": zod.object({
   "nameMasked": zod.string().describe('예: 김*민'),
   "phoneMasked": zod.string().describe('예: 010-****-1234')
-}).nullish().describe('택배 주문만. 보유 기간이 지나면 null'),
+}).nullish().describe('택배 주문만. 보유 기간이 지났거나 보내기 전에 취소된 항목이면 null'),
   "trackingCarrier": zod.string().nullish(),
   "trackingNo": zod.string().nullish(),
   "deliveredAt": zod.iso.datetime({"offset":true}).nullish(),

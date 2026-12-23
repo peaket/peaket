@@ -11,7 +11,7 @@
  */
 
 /**
- * 택배 주문만. 보유 기간이 지나면 null
+ * 택배 주문만. 보유 기간이 지났거나 보내기 전에 취소된 항목이면 null
  * @nullable
  */
 export type PartnerMerchOrderItemRecipient = {

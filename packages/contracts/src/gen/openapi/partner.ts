@@ -3735,7 +3735,7 @@ export const ListPartnerMerchOrderStatsResponse = zod.object({
 }).describe('굿즈 주문 현황(SCR-023). 개인정보 없음')
 
 /**
- * FR-024, POL-016·037, SCR-023, docs/planning/03 §2.13, docs/design/d5 §1.6 16번. 소속 파트너의 주문 항목만 준다(merch_order.promoter_id, authz-matrix §3.3). 상태 전이가 항목 단위라 한 줄이 항목 하나다(주문으로 묶는 값은 orderId). 택배 주문의 받는 분은 가린 이름·휴대폰만 싣고(김*민, 010-****-1234. docs/design/d5 SCR-027 명단과 같은 모양 [가정]) 주소는 싣지 않는다. 원문은 주문별 보기 GET /v1/partner/merch-orders/{orderId}/delivery다. 배송 완료 뒤 3개월이 지나면 recipient는 null이다(docs/planning/03 POL-023). 현장 수령·이용권 항목에는 받는 분 값이 없다(POL-016). 커서 페이징. Cache-Control: no-store
+ * FR-024, POL-016·037, SCR-023, docs/planning/03 §2.13, docs/design/d5 §1.6 16번. 소속 파트너의 주문 항목만 준다(merch_order.promoter_id, authz-matrix §3.3). 상태 전이가 항목 단위라 한 줄이 항목 하나다(주문으로 묶는 값은 orderId). 택배 주문의 받는 분은 가린 이름·휴대폰만 싣고(김*민, 010-****-1234. docs/design/d5 SCR-027 명단과 같은 모양 [가정]) 주소는 싣지 않는다. 원문은 주문별 보기 GET /v1/partner/merch-orders/{orderId}/delivery다. 배송 완료(기록이 없으면 송장 등록일 + 14일) 뒤 3개월이 지났거나 보내기 전에 취소된 항목은 recipient가 null이다(docs/planning/03 POL-023, ADR-0531). 현장 수령·이용권 항목에는 받는 분 값이 없다(POL-016). 커서 페이징. Cache-Control: no-store
  * @summary 배송·반품 처리 목록(SCR-023, 주문 항목 단위, 받는 분은 가린 값만)
  */
 export const listPartnerMerchOrderItemsQueryLimitMax = 100;
@@ -3756,6 +3756,7 @@ export const ListPartnerMerchOrderItemsResponse = zod.object({
   "items": zod.array(zod.object({
   "itemId": zod.uuid(),
   "orderId": zod.uuid(),
+  "orderNumber": zod.string().describe('사람이 읽는 주문번호(예: M261203000001). 저장된 번호가 없는 옛 주문은 M과 주문 ID 앞 12자리로 만든 옛 번호다(ADR-0396)'),
   "version": zod.int().describe('If-Match 값(guidelines §12). 판 칸은 구현 때 더한다'),
   "status": zod.enum(['READY', 'SHIPPED', 'DELIVERED', 'PICKED_UP', 'LOCKED', 'RETURN_REQUESTED', 'RETURN_RECEIVED', 'DISPUTED', 'CANCELLED', 'REFUNDED']),
   "fulfillment": zod.enum(['DELIVERY', 'PICKUP', 'WALLET']),
@@ -3769,7 +3770,7 @@ export const ListPartnerMerchOrderItemsResponse = zod.object({
   "recipient": zod.object({
   "nameMasked": zod.string().describe('예: 김*민'),
   "phoneMasked": zod.string().describe('예: 010-****-1234')
-}).nullish().describe('택배 주문만. 보유 기간이 지나면 null'),
+}).nullish().describe('택배 주문만. 보유 기간이 지났거나 보내기 전에 취소된 항목이면 null'),
   "trackingCarrier": zod.string().nullish(),
   "trackingNo": zod.string().nullish(),
   "deliveredAt": zod.iso.datetime({"offset":true}).nullish(),
@@ -3782,7 +3783,7 @@ export const ListPartnerMerchOrderItemsResponse = zod.object({
 })
 
 /**
- * POL-016·023·037, FR-024, SCR-023, docs/planning/03 §3 '주문별 배송지는 동의 범위', docs/security/data-classification.md '파트너 제공 굿즈 배송 명단', docs/design/d5 §1.6 16번. 소속 파트너의 택배 주문만 준다. 동의 범위 항목(받는 분 이름·연락처·배송 주소)만 싣고 구매 계정·결제 값은 없다. 열람은 개인정보 접속기록에 남긴다(FR-064). 배송 완료 뒤 3개월(동의에 적은 보유 기간)이 지나면 410이다. [가정] 배송 완료 기록이 없으면 송장 등록일 + 14일을 배송 완료로 본다(settlement 정산 기준일과 같은 대체값). Cache-Control: no-store
+ * POL-016·023·037, FR-024, SCR-023, docs/planning/03 §3 '주문별 배송지는 동의 범위', docs/security/data-classification.md '파트너 제공 굿즈 배송 명단', docs/design/d5 §1.6 16번. 소속 파트너의 결제된 택배 주문만 준다. 동의 범위 항목(받는 분 이름·연락처·배송 주소)만 싣고 구매 계정·결제 값은 없다. 볼 때마다 주문 ID를 실은 개인정보 접속기록을 남기고(FR-064, audit.data-accessed), 기록하지 못하면 배송지를 주지 않는다. 배송 완료 뒤 3개월(동의에 적은 보유 기간)이 지나면 410이다. 항목마다 배송 완료일이 다르면 가장 늦은 항목으로 세고, 아직 보내지 않은 항목이 있으면 끝나지 않는다. 보내기 전에 취소된 항목은 세지 않는다(ADR-0531). [가정] 배송 완료 기록이 없으면 송장 등록일 + 14일을 배송 완료로 본다(settlement 정산 기준일과 같은 대체값). Cache-Control: no-store
  * @summary 주문별 배송지 보기(받는 분 이름·연락처·주소, 제3자 제공 동의 범위)
  */
 export const GetPartnerMerchOrderDeliveryParams = zod.object({
@@ -3793,10 +3794,8 @@ export const GetPartnerMerchOrderDeliveryResponse = zod.object({
   "orderId": zod.uuid(),
   "recipientName": zod.string(),
   "recipientPhone": zod.string(),
-  "postalCode": zod.string(),
-  "address": zod.string(),
-  "addressDetail": zod.string().nullish(),
-  "retentionEndsAt": zod.iso.datetime({"offset":true}).nullable().describe('이 값을 볼 수 있는 끝(배송 완료 뒤 3개월). 아직 배송 완료 전이면 null')
+  "address": zod.string().describe('우편번호·기본 주소·상세 주소를 이 차례로 이은 한 줄(예: 04524 서울특별시 중구 세종대로 110 3층). 저장하는 칸이 하나라 나누지 않는다(docs/data.md merch_order.delivery_address, ADR-0531)'),
+  "retentionEndsAt": zod.iso.datetime({"offset":true}).nullable().describe('이 값을 볼 수 있는 끝. 주문의 택배 항목 가운데 가장 늦은 배송 완료 + 3개월이다. 아직 보내지 않은 항목이 있으면 null')
 }).describe('주문별 배송지(동의 범위 항목만, docs/security/data-classification.md)')
 
 /**
@@ -3831,7 +3830,7 @@ export const PutPartnerMerchOrderItemShipmentResponse = zod.object({
 }).describe('주문 항목 쓰기의 결과(개인정보 없음)')
 
 /**
- * POL-016·037, SCR-023, docs/design/d5 §1.6 16번. 소속 파트너의 항목만 반영한다(다른 파트너 항목은 없는 항목과 같은 NOT_FOUND 행). 행마다 PUT …/shipment와 같은 규칙으로 본다. [가정] CSV는 UTF-8이고 머리 줄이 itemId,carrier,trackingNo다(itemId는 배송 명단에 함께 내는 항목 번호). [가정] 5MB·5,000행까지, 행마다 따로 반영해 실패 행만 돌려준다. 올린 파일은 저장하지 않는다. 파일 자체를 읽지 못하면 422이고 어느 이유인지는 Problem detail에 적는다
+ * POL-016·037, SCR-023, docs/design/d5 §1.6 16번. 소속 파트너의 항목만 반영한다(다른 파트너 항목은 없는 항목과 같은 NOT_FOUND 행). 행마다 PUT …/shipment와 같은 규칙으로 본다. [가정] CSV는 UTF-8이고 머리 줄이 itemId,carrier,trackingNo다(itemId는 목록과 배송 명단에 있는 항목 번호). 사람이 알아보도록 끝에 orderNumber 칸을 더한 머리 줄도 받고, 그 칸은 읽지 않는다. orderNumber 칸이 있는 파일에서 택배사와 송장 번호가 모두 빈 줄은 아직 보내지 않은 주문으로 보고 건너뛴다(건수에도 세지 않는다, ADR-0531). [가정] 5MB·5,000행까지, 행마다 따로 반영해 실패 행만 돌려준다. 올린 파일은 저장하지 않는다. 파일 자체를 읽지 못하면 422이고 어느 이유인지는 Problem detail에 적는다
  * @summary 송장 CSV 묶음 등록(행별 결과)
  */
 export const CreatePartnerMerchShipmentImportHeader = zod.object({
@@ -3934,7 +3933,7 @@ export const CreatePartnerMerchPickupResponse = zod.object({
 }).describe('현장 수령 결과(이름·연락처 없음)')
 
 /**
- * POL-016·023·037, FR-064, SCR-023, docs/security/data-classification.md '파트너 제공 굿즈 배송 명단', docs/design/d5 §1.6 16번. 파트너 관리자만 부른다. 소속 파트너의 택배 항목만 담고, 칸은 받는 분 이름·연락처·배송 주소·주문번호·상품이다(가리지 않는다). 사유와 건수를 접속기록에 남긴다. 배송 완료 뒤 3개월이 지난 건은 빼고, CSV·XLSX는 수식으로 읽힐 첫 글자를 막는다(guidelines §9). 기록과 응답 형태는 예매자 명단 내려받기와 같아 파일을 다시 돌려줄 수 없으므로 멱등 키를 받지 않는다. [가정] 재인증: 정본은 관리자·사유만 정했지만 여러 사람의 주소가 함께 나가므로 예매자 명단과 같이 비밀번호·TOTP·패스키 재인증 토큰(act BOOKER_EXPORT)을 요구한다. [가정] 형식은 예매자 명단과 같은 세 가지이고, 송장 묶음 등록에 쓰도록 항목 번호(itemId)를 함께 싣는다(개인정보 아님)
+ * POL-016·023·037, FR-064, SCR-023, docs/security/data-classification.md '파트너 제공 굿즈 배송 명단', docs/design/d5 §1.6 16번. 파트너 관리자만 부른다. 소속 파트너의 택배 항목만 담고, 칸은 받는 분 이름·연락처·배송 주소·주문번호·상품이다(가리지 않는다). 사유·건수·거른 조건을 접속기록(audit.data-accessed)에 남기고, 기록하지 못하면 파일을 주지 않는다. 주문번호는 사람이 읽는 orderNumber다. 배송 완료(기록이 없으면 송장 등록일 + 14일) 뒤 3개월이 지난 건은 빼고, CSV·XLSX는 수식으로 읽힐 첫 글자를 막는다(guidelines §9). 기록과 응답 형태는 예매자 명단 내려받기와 같아 파일을 다시 돌려줄 수 없으므로 멱등 키를 받지 않는다. [가정] 재인증: 정본은 관리자·사유만 정했지만 여러 사람의 주소가 함께 나가므로 예매자 명단과 같이 비밀번호·TOTP·패스키 재인증 토큰(act BOOKER_EXPORT)을 요구한다. [가정] 형식은 예매자 명단과 같은 세 가지이고, 송장 묶음 등록에 쓰도록 항목 번호(itemId)를 함께 싣는다(개인정보 아님)
  * @summary 배송 명단 내려받기(사유 필수, 건수·사유 접속기록, 동의 범위 항목만, 스트리밍)
  */
 export const CreatePartnerMerchDeliveryExportHeader = zod.object({
