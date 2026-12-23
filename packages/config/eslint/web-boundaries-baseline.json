@@ -3,11 +3,6 @@
   "entries": [
     {
       "rule": "layer-direction",
-      "key": "apps/partner/src/_pages/product-builder/ui/live/ShippingLive.tsx#../../../settlement/model/roster-live",
-      "reason": "상품 만들기 배송 단계가 같은 층의 정산 화면 조각 명단 자료를 함께 쓴다. 명단 자료를 아래 층으로 내리면 이 줄을 지운다"
-    },
-    {
-      "rule": "layer-direction",
       "key": "apps/partner/src/widgets/seatmap-canvas/canvas.ts#@/_pages/seatmap-editor/model/types",
       "reason": "좌석 캔버스(widgets)가 위 층인 좌석맵 편집 화면(_pages)의 타입을 가져온다. 타입을 entities로 내리면 이 줄을 지운다"
     },

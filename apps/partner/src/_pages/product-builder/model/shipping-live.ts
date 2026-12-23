@@ -1,6 +1,7 @@
 // SCR-023 [배송·반품 처리]가 계약의 항목 상태를 화면 말로 바꾸고, 송장·반품 거절 입력을 먼저 검사한다.
 // 실제 상태 전이는 서버가 한다(openapi putPartnerMerchOrderItemShipment·arrival-confirmation·arrival-rejection).
 import type { MerchOrderItem } from '@/shared/api/partner-live';
+import { isAnswerLost, isConflict, isForbidden, isPreconditionFailed, isStillProcessing, problemMessage } from '../../../shared/api/problem.ts';
 
 export const SHIP_STATUS_LABEL: Record<MerchOrderItem['status'], string> = {
   READY: '배송 준비',
@@ -43,7 +44,7 @@ export const CARRIERS: readonly { code: string; label: string }[] = [
 
 export function carrierLabel(code: string | null | undefined): string {
   if (!code) return '—';
-  return CARRIERS.find((c) => c.code === code)?.label ?? code;
+  return CARRIERS.find((c) => c.code === code)?.label ?? '그 밖의 택배사';
 }
 
 /** 송장 등록: 택배 배송이면서 배송 준비·배송 중일 때만(수령·반품 상태는 안 된다) */
@@ -74,6 +75,34 @@ export function recipientText(item: MerchOrderItem): string {
 export function itemText(item: MerchOrderItem): string {
   const option = item.optionSummary ? ` · ${item.optionSummary}` : '';
   return `${item.productName}${option} · ${item.quantity}개`;
+}
+
+/** 주문 번호의 앞자리는 만든 때라 가까운 주문끼리 같다. 고르기 칸처럼 좁은 곳에서는 저마다 다른 끝자리로 구별한다 */
+export function orderTail(orderId: string): string {
+  return `…${orderId.slice(-12)}`;
+}
+
+/** 배송·반품 쓰기가 거절됐을 때의 글. 답을 듣지 못한 때(isAnswerLost)는 화면마다 다음에 할 일이 달라 부르는 쪽이 먼저 가른다 */
+export function refusalText(e: unknown, fallback: string): string {
+  if (isForbidden(e)) return '이 일을 할 권한이 없습니다. 파트너 관리자에게 물어봐 주세요.';
+  if (isPreconditionFailed(e)) return '다른 사람이 이 주문을 먼저 고쳤습니다. 지금 송장을 확인하고, 그래도 바꾸려면 다시 눌러 주세요.';
+  if (isConflict(e)) return '그사이 주문의 상태가 바뀌어 할 수 없습니다. 목록에서 지금 상태를 확인해 주세요.';
+  return problemMessage(e, fallback);
+}
+
+/** 답을 듣지 못한 쓰기의 글. 처리됐을 수 있으므로 안 됐다고 하지 않는다 */
+export function lostText(e: unknown, what: string): string {
+  if (isStillProcessing(e)) return `앞서 보낸 ${what} 요청을 아직 처리하고 있습니다. 잠시 뒤 다시 눌러 주세요.`;
+  return `${what} 요청의 답을 받지 못했습니다. 이미 처리됐을 수 있으니 목록에서 지금 상태를 확인하고, 그대로면 다시 눌러 주세요.`;
+}
+
+/** 현장 수령 확인의 실패. 물건을 내줘도 되는지가 까닭마다 다르다 */
+export function pickupFailureText(e: unknown): string {
+  if (isStillProcessing(e)) return '이 교환권을 아직 처리하고 있습니다. 물건을 내주지 말고 잠시 뒤 다시 확인해 주세요.';
+  if (isAnswerLost(e)) return '교환권을 확인한 결과를 받지 못했습니다. 물건을 내주기 전에 같은 교환권으로 다시 확인해 주세요. 다시 보내도 두 번 처리되지 않습니다.';
+  if (isForbidden(e)) return '현장 수령을 처리할 권한이 없습니다. 파트너 관리자에게 물어봐 주세요.';
+  if (isConflict(e)) return '이미 수령했거나 취소된 주문의 교환권입니다. 물건을 이미 내줬는지 먼저 확인해 주세요.';
+  return '맞는 교환권을 찾지 못했습니다. 값이 빠짐없이 들어갔는지, 우리 상품의 교환권인지 확인해 주세요.';
 }
 
 export interface InvoiceCheck {

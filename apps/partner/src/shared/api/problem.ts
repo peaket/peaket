@@ -55,9 +55,22 @@ export function isPreconditionFailed(e: unknown): boolean {
   return isProblem(e) && e.status === 412;
 }
 
-/** 서버 기능이 아직 붙지 않은 답(404·501·503)인가. 상품 정산서처럼 payment-svc 모듈이 없을 때 온다 */
-export function isNotImplemented(e: unknown): boolean {
-  return isProblem(e) && (e.status === 404 || e.status === 501 || e.status === 503);
+/** 같은 멱등 키의 앞 요청을 서버가 아직 처리하고 있다는 답인가 */
+export function isStillProcessing(e: unknown): boolean {
+  return isConflict(e) && problemName(e) === 'idempotency-request-in-progress';
+}
+
+/**
+ * 쓰기의 결과를 듣지 못했는가. 서버가 이미 처리했을 수 있으므로 '안 됐다'고 하지 않고, 다시 보낼 때는 처음 멱등 키를 쓴다.
+ * 문제 응답이 아닌 것(연결 실패, 시간 초과)은 모두 듣지 못한 것이다. 오류의 종류로 가르면 시간 초과(DOMException)를 빠뜨린다.
+ */
+export function isAnswerLost(e: unknown): boolean {
+  return !isProblem(e) || e.status >= 500 || isStillProcessing(e);
+}
+
+/** 재인증이 아닌 까닭으로 거절됐는가(역할이 모자람 등) */
+export function isForbidden(e: unknown): boolean {
+  return isProblem(e) && e.status === 403 && !isReauthRequired(e);
 }
 
 /** 화면에 보일 한 줄. 서버 title·detail 원문은 그대로 보이지 않고, 알려진 유형만 우리 문구로 바꾼다. */
@@ -70,6 +83,6 @@ export function problemMessage(e: unknown, fallback: string): string {
   if (isConflict(e)) return '지금 상태에서는 할 수 없습니다. 새로 고친 뒤 다시 시도해 주세요.';
   if (isNotFound(e)) return '찾을 수 없습니다.';
   if (isProblem(e) && e.status >= 500) return '서버가 응답하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
-  if (e instanceof TypeError) return '서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
+  if (e instanceof TypeError || (e instanceof DOMException && e.name === 'TimeoutError')) return '서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요.';
   return fallback;
 }

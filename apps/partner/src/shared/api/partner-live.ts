@@ -136,6 +136,23 @@ export interface MerchOrderItemPage {
   nextCursor: string | null;
 }
 
+export interface ArrivalRejection {
+  reasonCode: 'DAMAGED_BY_BUYER' | 'VALUE_LOST_BY_USE';
+  evidence: string;
+}
+
+/** 수령을 마친 교환권의 주문 항목. 주문 번호도 오지만 화면은 보이지 않는다 */
+export interface PickupResult {
+  pickedUpAt: string;
+  items: { itemId: string; productName: string; optionSummary: string | null; quantity: number }[];
+}
+
+export interface ShipmentImportResult {
+  totalRows: number;
+  appliedCount: number;
+  failedRows: { row: number; itemId: string | null; reason: string }[];
+}
+
 export interface MerchOrderStats {
   totals: {
     orderCount: number;
@@ -327,13 +344,14 @@ export async function updateProduct(productId: string, body: PartnerProductUpdat
   });
 }
 
-export async function listProductions(signal?: AbortSignal): Promise<ProductionOption[]> {
+/** 상품에 연결할 공연의 한 쪽 */
+export async function listProductions(cursor: string | undefined, signal?: AbortSignal): Promise<{ items: ProductionOption[]; nextCursor: string | null }> {
   const { partnerApi, OPERATIONS } = await load();
-  const r = await partnerApi().request<{ items: { productionId: string; title: string }[] }>(OPERATIONS.listPartnerProductions, {
-    query: { limit: 100 },
+  const r = await partnerApi().request<{ items: { productionId: string; title: string }[]; nextCursor: string | null }>(OPERATIONS.listPartnerProductions, {
+    query: { limit: 100, ...(cursor ? { cursor } : {}) },
     signal,
   });
-  return r.items.map((p) => ({ productionId: p.productionId, title: p.title }));
+  return { items: r.items.map((p) => ({ productionId: p.productionId, title: p.title })), nextCursor: r.nextCursor };
 }
 
 export async function listProductionEvents(productionId: string, signal?: AbortSignal): Promise<EventOption[]> {
@@ -416,36 +434,38 @@ export async function putShipment(itemId: string, body: { carrier: string; track
   return partnerApi().request(OPERATIONS.putPartnerMerchOrderItemShipment, { params: { itemId }, body, ifMatch: `"${version}"` });
 }
 
-export async function confirmArrival(itemId: string): Promise<{ itemId: string; version: number; status: MerchOrderItem['status'] }> {
+/* 아래 쓰기의 멱등 키는 화면이 준다. 답을 잃고 다시 보낼 때 처음 키를 쓰기 위해서다(shared/lib/use-attempt-keys.ts) */
+
+export async function confirmArrival(itemId: string, idempotencyKey: string): Promise<{ itemId: string; version: number; status: MerchOrderItem['status'] }> {
   const { partnerApi, OPERATIONS } = await load();
   return partnerApi().request(OPERATIONS.createPartnerMerchOrderItemArrivalConfirmation, {
     params: { itemId },
-    idempotencyKey: newIdempotencyKey(),
+    idempotencyKey,
   });
 }
 
-export async function rejectArrival(itemId: string, body: { reasonCode: 'DAMAGED_BY_BUYER' | 'VALUE_LOST_BY_USE'; evidence: string }): Promise<{ itemId: string; version: number; status: MerchOrderItem['status'] }> {
+export async function rejectArrival(itemId: string, body: ArrivalRejection, idempotencyKey: string): Promise<{ itemId: string; version: number; status: MerchOrderItem['status'] }> {
   const { partnerApi, OPERATIONS } = await load();
   return partnerApi().request(OPERATIONS.createPartnerMerchOrderItemArrivalRejection, {
     params: { itemId },
     body,
-    idempotencyKey: newIdempotencyKey(),
+    idempotencyKey,
   });
 }
 
-export async function confirmPickup(voucherToken: string): Promise<unknown> {
+export async function confirmPickup(voucherToken: string, idempotencyKey: string): Promise<PickupResult> {
   const { partnerApi, OPERATIONS } = await load();
-  return partnerApi().request(OPERATIONS.createPartnerMerchPickup, { body: { voucherToken }, idempotencyKey: newIdempotencyKey() });
+  return partnerApi().request(OPERATIONS.createPartnerMerchPickup, { body: { voucherToken }, idempotencyKey });
 }
 
-export async function importShipments(file: File): Promise<{ totalRows: number; appliedCount: number; failedRows: { row: number; itemId: string | null; reason: string }[] }> {
+export async function importShipments(file: File, idempotencyKey: string): Promise<ShipmentImportResult> {
   const { partnerApi, OPERATIONS } = await load();
   const body = new FormData();
   body.append('file', file, file.name);
   return partnerApi().request(OPERATIONS.createPartnerMerchShipmentImport, {
     body,
     headers: { 'X-Requested-With': 'peaket-partner' },
-    idempotencyKey: newIdempotencyKey(),
+    idempotencyKey,
     timeoutMs: 60_000,
   });
 }
@@ -476,12 +496,13 @@ export async function listProductSettlements(
 export async function createSettlementDispute(
   statementId: string,
   body: { reasonCode: 'GROSS_AMOUNT' | 'REFUND_AMOUNT' | 'COMMISSION' | 'OFFSET' | 'OTHER'; detail?: string },
+  idempotencyKey: string,
 ): Promise<void> {
   const { partnerApi, OPERATIONS } = await load();
   await partnerApi().request(OPERATIONS.createPartnerSettlementDispute, {
     params: { statementId },
     body,
-    idempotencyKey: newIdempotencyKey(),
+    idempotencyKey,
   });
 }
 

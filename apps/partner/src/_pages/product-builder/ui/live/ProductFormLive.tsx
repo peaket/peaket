@@ -2,13 +2,30 @@
 // SCR-023 [상품 만들기]·[상품 고치기] 실제 API 판(openapi createPartnerProduct·updatePartnerProduct).
 // 목업 ProductForm은 ?state= 미리보기에 남긴다.
 import Link from 'next/link';
+import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { createProduct, listProductionEvents, listProductions, updateProduct, type PartnerProductCreate, type PartnerProductDetail } from '@/shared/api/partner-live';
-import { problemMessage } from '@/shared/api/problem';
-import { useAsync } from '@/shared/ui/Async';
+import { createProduct, getProduct, updateProduct, type PartnerProductCreate, type PartnerProductDetail, type PartnerProductUpdateBody } from '@/shared/api/partner-live';
+import { isAnswerLost, isPreconditionFailed, isProblem, problemName } from '@/shared/api/problem';
+import { routes } from '@/shared/config/routes';
+import { useSending } from '@/shared/lib/use-sending';
 import { BigScreenNotice } from '@/shared/ui/BigScreenNotice';
+import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
 import { ADDON_REFUND_RULE, GOODS_REFUND_RULE } from '../../model/products';
-import { EMPTY_PRODUCT_FORM, buildProductBody, commaDigits, detailToForm, kstText, type ProductFormValues } from '../../model/product-live';
+import {
+  EMPTY_PRODUCT_FORM,
+  buildProductBody,
+  commaDigits,
+  detailToForm,
+  productTypeLabel,
+  savedText,
+  saveRefusalText,
+  serverFieldErrors,
+  type ProductFormValues,
+} from '../../model/product-live';
+import { forgetCreated, leaveCreated, readCreated } from './created-notice';
+import { LinkedEventFields } from './LinkedEventFields';
+import { NoticeBanner, type Notice } from './NoticeBanner';
+import { FieldError, FormSelect, invalidProps } from './product-fields';
 
 const TYPES = [
   { value: 'MERCH', label: '공식 MD 굿즈(응원봉·의류·포토카드 등)' },
@@ -19,72 +36,107 @@ const TYPES = [
 
 const GRID = 'grid grid-cols-2 gap-x-4 gap-y-5 lg:gap-x-6';
 
-function Select({ id, value, onChange, children, describedBy }: { id: string; value: string; onChange: (v: string) => void; children: React.ReactNode; describedBy?: string }) {
-  return (
-    <div className="input-group">
-      <select id={id} value={value} onChange={(e) => onChange(e.target.value)} aria-describedby={describedBy}>
-        {children}
-      </select>
-      <i className="ic ic-chevron-down" aria-hidden="true" />
-    </div>
-  );
-}
+type FormErrors = ReturnType<typeof buildProductBody>['errors'];
+/** 저장의 결과. action은 사람이 이어서 고를 일이다 */
+type Outcome = Notice & { action?: 'check-list' | 'reread' };
 
-function ErrorText({ id, children }: { id: string; children?: string }) {
-  if (!children) return null;
-  return (
-    <span className="error-msg" id={id} role="alert">
-      <i className="ic ic-alert-circle" aria-hidden="true" />
-      {children}
-    </span>
-  );
-}
+const CREATE_LOST: Outcome = { kind: 'error', text: '답을 받지 못했습니다. 상품이 이미 만들어졌을 수 있습니다. 다시 만들기 전에 상품 목록에서 확인해 주세요.', action: 'check-list' };
+const UPDATE_LOST: Outcome = { kind: 'error', text: '답을 받지 못했습니다. 이미 저장됐을 수 있습니다. 적은 값은 그대로 있으니 다시 저장해 주세요.' };
 
 export function LiveProductForm({ listHref, editing }: { listHref: string; editing?: PartnerProductDetail }) {
+  const router = useRouter();
   const [v, setV] = useState<ProductFormValues>(() => (editing ? detailToForm(editing) : EMPTY_PRODUCT_FORM));
-  const [errors, setErrors] = useState<ReturnType<typeof buildProductBody>['errors']>({});
-  const [saving, setSaving] = useState(false);
-  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
-  const productions = useAsync('productions', (signal) => listProductions(signal));
-  const events = useAsync(`events:${v.linkedProductionId}`, (signal) => (v.linkedProductionId ? listProductionEvents(v.linkedProductionId, signal) : Promise.resolve([])));
-
-  useEffect(() => {
-    if (!v.ticketLinked || v.linkedEventId || events.status !== 'ready' || events.data.length === 0) return;
-    setV((prev) => ({ ...prev, linkedEventId: events.data[0]!.eventId }));
-  }, [v.ticketLinked, v.linkedEventId, events.status, events.data]);
+  /** 고치는 상품의 마지막으로 아는 서버 값. 저장할 때마다 새 판으로 바뀐다 */
+  const [saved, setSaved] = useState<PartnerProductDetail | null>(editing ?? null);
+  const [errors, setErrors] = useState<FormErrors>({});
+  const [outcome, setOutcome] = useState<Outcome | null>(null);
+  const { isSending: saving, send } = useSending();
+  /** 만들기나 고치기의 답을 잃은 적이 있는가. 칸을 고쳐도 앞의 요청이 없던 일이 되지 않으므로 지우지 않는다 */
+  const [wasLost, setWasLost] = useState(false);
+  const [isAskingAgain, setIsAskingAgain] = useState(false);
+  /** 만든 상품. 고치기 화면으로 옮겨 가는 동안 남은 폼이 하나를 더 만들지 않게 한다 */
+  const [createdId, setCreatedId] = useState<string | null>(null);
+  const [createdStatus, setCreatedStatus] = useState(() => (editing ? readCreated(editing.productId) : null));
+  useEffect(forgetCreated, []);
 
   const set = <K extends keyof ProductFormValues>(key: K, value: ProductFormValues[K]) => setV((prev) => ({ ...prev, [key]: value }));
 
-  async function submit(e: React.FormEvent) {
-    e.preventDefault();
+  async function save({ isAgainConfirmed = false } = {}) {
+    if (createdId !== null) return;
     const built = buildProductBody(v);
     setErrors(built.errors);
+    setCreatedStatus(null);
     if (!built.body) {
-      setMessage({ kind: 'error', text: '빈 칸을 채운 뒤 다시 시도해 주세요.' });
+      setOutcome({ kind: 'error', text: '표시한 칸을 채운 뒤 다시 저장해 주세요.' });
       return;
     }
-    setSaving(true);
-    setMessage(null);
+    if (saved !== null) return update(saved, built.body);
+    if (wasLost && !isAgainConfirmed) {
+      setIsAskingAgain(true);
+      return;
+    }
+    // 만들기 화면에는 '숨김'이 없다
+    return create(built.body as PartnerProductCreate);
+  }
+
+  async function create(body: PartnerProductCreate) {
+    setOutcome(null);
     try {
-      if (editing) {
-        await updateProduct(editing.productId, built.body, editing.version);
-      } else {
-        if (built.body.status === 'HIDDEN') {
-          setMessage({ kind: 'error', text: '새 상품은 숨김으로 저장할 수 없습니다. 초안이나 게시로 저장해 주세요.' });
-          return;
-        }
-        await createProduct(built.body as PartnerProductCreate);
-      }
-      setMessage({ kind: 'ok', text: editing ? '상품을 고쳤습니다.' : '상품을 저장하고 게시했습니다.' });
-    } catch (err) {
-      setMessage({ kind: 'error', text: problemMessage(err, '상품을 저장하지 못했습니다.') });
-    } finally {
-      setSaving(false);
+      const made = await createProduct(body);
+      leaveCreated(made.productId, made.status);
+      setCreatedId(made.productId);
+      router.replace(routes.product(made.productId));
+    } catch (e) {
+      if (isAnswerLost(e)) {
+        // 이 호출에는 멱등 키가 없다. 다시 보내면 상품이 하나 더 생긴다
+        setWasLost(true);
+        setOutcome(CREATE_LOST);
+      } else explainRefusal(e);
+    }
+  }
+
+  async function update(before: PartnerProductDetail, body: PartnerProductUpdateBody) {
+    setOutcome(null);
+    try {
+      const now = await updateProduct(before.productId, body, before.version);
+      setSaved(now);
+      setWasLost(false);
+      setOutcome({ kind: 'ok', text: savedText(now.status) });
+    } catch (e) {
+      if (isAnswerLost(e)) {
+        setWasLost(true);
+        setOutcome(UPDATE_LOST);
+      } else if (isPreconditionFailed(e)) {
+        const why = wasLost ? '앞서 보낸 저장이 이미 들어갔거나, 다른 곳에서 이 상품을 먼저 고쳤습니다.' : '다른 곳에서 이 상품을 먼저 고쳤습니다.';
+        setOutcome({ kind: 'error', text: `${why} 적은 값은 그대로 있습니다. 저장된 내용을 다시 불러오면 적은 값은 사라집니다.`, action: 'reread' });
+      } else explainRefusal(e);
+    }
+  }
+
+  function explainRefusal(e: unknown) {
+    const fields = isProblem(e) && e.status === 422 ? serverFieldErrors(problemName(e)) : {};
+    setErrors(fields);
+    setOutcome({ kind: 'error', text: Object.keys(fields).length > 0 ? '표시한 칸을 고친 뒤 다시 저장해 주세요.' : saveRefusalText(e) });
+  }
+
+  /** 저장된 내용으로 폼을 바꾼다. 읽지 못하면 적은 값을 둔다 */
+  async function reread(productId: string) {
+    try {
+      const now = await getProduct(productId);
+      setSaved(now);
+      setV(detailToForm(now));
+      setErrors({});
+      setWasLost(false);
+      setOutcome(null);
+    } catch {
+      setOutcome({ kind: 'error', text: '저장된 내용을 불러오지 못했습니다. 적은 값은 그대로 있습니다. 잠시 뒤 다시 불러와 주세요.', action: 'reread' });
     }
   }
 
   const delivery = v.fulfillments.includes('DELIVERY');
   const goods = !v.ticketLinked;
+  const isBusy = saving || createdId !== null;
+  const submitLabel = submitLabelOf(isBusy, editing !== undefined, v.status);
 
   return (
     <>
@@ -98,7 +150,16 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
           <i className="ic ic-chevron-right" aria-hidden="true" />
         </Link>
       </section>
-      <form className="card col max-md:hidden" style={{ padding: 24, gap: 20 }} onSubmit={submit} aria-labelledby="h-new" noValidate>
+      <form
+        className="card col max-md:hidden"
+        style={{ padding: 24, gap: 20 }}
+        aria-labelledby="h-new"
+        noValidate
+        onSubmit={(e) => {
+          e.preventDefault();
+          void send(save);
+        }}
+      >
       <div className="row between wrap" style={{ gap: 8 }}>
         <h2 className="t-lg" id="h-new">
           {editing ? '상품 고치기' : '새 상품'}
@@ -107,22 +168,17 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
         <span className="t-xs muted">(필수) 칸을 채워야 게시할 수 있습니다</span>
       </div>
 
-      {message ? (
-        <div className={message.kind === 'ok' ? 'banner banner-success' : 'banner banner-danger'} role={message.kind === 'ok' ? 'status' : 'alert'}>
-          <i className={message.kind === 'ok' ? 'ic ic-check-circle' : 'ic ic-alert-circle'} aria-hidden="true" />
-          <div className="banner-body">{message.text}</div>
-        </div>
-      ) : null}
+      <NoticeBanner notice={createdStatus === null ? null : { kind: 'ok', text: savedText(createdStatus) }} />
 
       <div className={GRID}>
         <div className="field">
           <label className="label" htmlFor="p-type">
             상품 유형 (필수)
           </label>
-          <Select
+          <FormSelect
             id="p-type"
             value={v.type}
-            describedBy="p-type-h"
+            {...invalidProps('p-type-e', errors.type, 'p-type-h')}
             onChange={(type) =>
               setV((prev) => ({
                 ...prev,
@@ -137,11 +193,12 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
                 {t.label}
               </option>
             ))}
-          </Select>
+            {TYPES.some((t) => t.value === v.type) ? null : <option value={v.type}>{productTypeLabel(v.type)}</option>}
+          </FormSelect>
           <span className="hint" id="p-type-h">
             유형을 바꾸면 아래 입력 칸이 바뀝니다
           </span>
-          <ErrorText id="p-type-e">{errors.type}</ErrorText>
+          <FieldError id="p-type-e">{errors.type}</FieldError>
         </div>
         <div style={{ alignSelf: 'center' }}>
           <div className="banner banner-info" role="status" aria-live="polite">
@@ -157,8 +214,8 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
           <label className="label" htmlFor="p-name">
             상품명 (필수)
           </label>
-          <input className="input" id="p-name" type="text" value={v.name} onChange={(e) => set('name', e.target.value)} aria-describedby="p-name-e" />
-          <ErrorText id="p-name-e">{errors.name}</ErrorText>
+          <input className="input" id="p-name" type="text" value={v.name} onChange={(e) => set('name', e.target.value)} {...invalidProps('p-name-e', errors.name)} />
+          <FieldError id="p-name-e">{errors.name}</FieldError>
         </div>
         <div className="field">
           <label className="label" htmlFor="p-price">
@@ -166,9 +223,9 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
           </label>
           <div className="input-group">
             <span className="muted fw-b">₩</span>
-            <input id="p-price" type="text" inputMode="numeric" value={v.price} onChange={(e) => set('price', commaDigits(e.target.value))} aria-describedby="p-price-e" />
+            <input id="p-price" type="text" inputMode="numeric" value={v.price} onChange={(e) => set('price', commaDigits(e.target.value))} {...invalidProps('p-price-e', errors.price)} />
           </div>
-          <ErrorText id="p-price-e">{errors.price}</ErrorText>
+          <FieldError id="p-price-e">{errors.price}</FieldError>
         </div>
 
         <div className="field">
@@ -176,16 +233,16 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
             한정 수량 <span className="opt">(선택)</span>
           </label>
           <div className="input-group">
-            <input id="p-stock" type="text" inputMode="numeric" value={v.limitedQty} onChange={(e) => set('limitedQty', commaDigits(e.target.value))} aria-describedby="p-stock-h" />
+            <input id="p-stock" type="text" inputMode="numeric" value={v.limitedQty} onChange={(e) => set('limitedQty', commaDigits(e.target.value))} {...invalidProps('p-stock-e', errors.limitedQty, 'p-stock-h')} />
             <span className="muted">개</span>
           </div>
           <span className="hint" id="p-stock-h">
             비우면 한정하지 않습니다. 결제 직전에 재고를 확정합니다
           </span>
-          <ErrorText id="p-stock-e">{errors.limitedQty}</ErrorText>
+          <FieldError id="p-stock-e">{errors.limitedQty}</FieldError>
         </div>
 
-        <fieldset className="col" style={{ gap: 10 }}>
+        <fieldset className="col" style={{ gap: 10 }} aria-describedby={errors.fulfillments ? 'p-ful-e' : undefined}>
           <legend className="label" style={{ marginBottom: 10 }}>
             수령 방식 (필수)
           </legend>
@@ -202,7 +259,7 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
             </label>
           ))}
           {!goods ? <span className="hint">부가 상품은 실물을 보내지 않습니다. 굿즈는 따로 등록하세요.</span> : null}
-          <ErrorText id="p-ful-e">{errors.fulfillments}</ErrorText>
+          <FieldError id="p-ful-e">{errors.fulfillments}</FieldError>
         </fieldset>
 
         <div className="field">
@@ -215,44 +272,14 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
         </div>
 
         {v.ticketLinked ? (
-          <>
-            <div className="field">
-              <label className="label" htmlFor="p-production">
-                연결 공연 (필수)
-              </label>
-              <Select
-                id="p-production"
-                value={v.linkedProductionId}
-                onChange={(productionId) => setV((prev) => ({ ...prev, linkedProductionId: productionId, linkedEventId: '' }))}
-              >
-                <option value="">공연 고르기</option>
-                {productions.status === 'ready'
-                  ? productions.data.map((p) => (
-                      <option key={p.productionId} value={p.productionId}>
-                        {p.title}
-                      </option>
-                    ))
-                  : null}
-              </Select>
-              <ErrorText id="p-production-e">{errors.linkedProductionId}</ErrorText>
-            </div>
-            <div className="field">
-              <label className="label" htmlFor="p-event">
-                연결 회차 (필수)
-              </label>
-              <Select id="p-event" value={v.linkedEventId} onChange={(eventId) => set('linkedEventId', eventId)}>
-                <option value="">회차 고르기</option>
-                {events.status === 'ready'
-                  ? events.data.map((e) => (
-                      <option key={e.eventId} value={e.eventId}>
-                        {kstText(e.startsAt)}
-                      </option>
-                    ))
-                  : null}
-              </Select>
-              <ErrorText id="p-event-e">{errors.linkedEventId}</ErrorText>
-            </div>
-          </>
+          <LinkedEventFields
+            productionId={v.linkedProductionId}
+            eventId={v.linkedEventId}
+            linked={saved}
+            errors={errors}
+            onProduction={(productionId) => setV((prev) => ({ ...prev, linkedProductionId: productionId, linkedEventId: '' }))}
+            onEvent={(eventId) => set('linkedEventId', eventId)}
+          />
         ) : null}
 
         {delivery ? (
@@ -263,9 +290,9 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
               </label>
               <div className="input-group">
                 <span className="muted fw-b">₩</span>
-                <input id="p-ship" type="text" inputMode="numeric" value={v.shippingFee} onChange={(e) => set('shippingFee', commaDigits(e.target.value))} />
+                <input id="p-ship" type="text" inputMode="numeric" value={v.shippingFee} onChange={(e) => set('shippingFee', commaDigits(e.target.value))} {...invalidProps('p-ship-e', errors.shippingFee)} />
               </div>
-              <ErrorText id="p-ship-e">{errors.shippingFee}</ErrorText>
+              <FieldError id="p-ship-e">{errors.shippingFee}</FieldError>
             </div>
             <div className="field">
               <label className="label" htmlFor="p-rship">
@@ -273,16 +300,16 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
               </label>
               <div className="input-group">
                 <span className="muted fw-b">₩</span>
-                <input id="p-rship" type="text" inputMode="numeric" value={v.returnShippingFee} onChange={(e) => set('returnShippingFee', commaDigits(e.target.value))} />
+                <input id="p-rship" type="text" inputMode="numeric" value={v.returnShippingFee} onChange={(e) => set('returnShippingFee', commaDigits(e.target.value))} {...invalidProps('p-rship-e', errors.returnShippingFee)} />
               </div>
-              <ErrorText id="p-rship-e">{errors.returnShippingFee}</ErrorText>
+              <FieldError id="p-rship-e">{errors.returnShippingFee}</FieldError>
             </div>
             <div className="field col-span-2">
               <label className="label" htmlFor="p-raddr">
                 반품 받을 주소 (필수)
               </label>
-              <input className="input" id="p-raddr" type="text" value={v.returnAddress} onChange={(e) => set('returnAddress', e.target.value)} />
-              <ErrorText id="p-raddr-e">{errors.returnAddress}</ErrorText>
+              <input className="input" id="p-raddr" type="text" value={v.returnAddress} onChange={(e) => set('returnAddress', e.target.value)} {...invalidProps('p-raddr-e', errors.returnAddress)} />
+              <FieldError id="p-raddr-e">{errors.returnAddress}</FieldError>
             </div>
           </>
         ) : null}
@@ -317,27 +344,64 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
           <label className="label" htmlFor="p-status">
             저장 상태
           </label>
-          <Select id="p-status" value={v.status} onChange={(status) => set('status', status as 'DRAFT' | 'PUBLISHED' | 'HIDDEN')}>
+          <FormSelect id="p-status" value={v.status} onChange={(status) => set('status', status as 'DRAFT' | 'PUBLISHED' | 'HIDDEN')}>
             <option value="PUBLISHED">게시</option>
             <option value="DRAFT">초안으로 저장</option>
             {editing ? <option value="HIDDEN">숨김</option> : null}
-          </Select>
+          </FormSelect>
         </div>
       </div>
 
+      <NoticeBanner notice={outcome} />
+      {outcome?.action === 'check-list' ? (
+        <Link className="link-more" href={listHref} style={{ alignSelf: 'flex-start' }}>
+          상품 목록에서 확인하기
+          <i className="ic ic-chevron-right" aria-hidden="true" />
+        </Link>
+      ) : null}
+      {outcome?.action === 'reread' && saved !== null ? (
+        <button className="btn btn-outline" type="button" disabled={saving} style={{ alignSelf: 'flex-start' }} onClick={() => void send(() => reread(saved.productId))}>
+          <i className="ic ic-refresh" aria-hidden="true" />
+          저장된 내용 다시 불러오기
+        </button>
+      ) : null}
+      {createdId !== null ? (
+        <p className="t-sm" role="status">
+          상품을 저장했습니다. 고치기 화면으로 옮기는 중입니다. <Link href={routes.product(createdId)}>바로 가기</Link>
+        </p>
+      ) : null}
       <div className="row between wrap" style={{ gap: 12, paddingTop: 16, borderTop: '1px solid var(--border)' }}>
         <p className="t-sm muted grow">{goods ? '게시하면 굿즈 스토어에 바로 보입니다.' : '게시하면 굿즈 스토어와 마이 티켓의 연동 부가 상품에 바로 보입니다.'}</p>
         <div className="row" style={{ gap: 8 }}>
           <Link className="btn btn-ghost" href={listHref}>
             목록으로
           </Link>
-          <button className="btn btn-primary" type="submit" aria-busy={saving} aria-disabled={saving}>
-            {saving ? <span className="spinner" aria-hidden="true" /> : null}
-            {saving ? '저장하는 중' : editing ? '고치기 저장' : '스토어에 게시하기'}
+          <button className="btn btn-primary" type="submit" aria-busy={isBusy} aria-disabled={isBusy}>
+            {isBusy ? <span className="spinner" aria-hidden="true" /> : null}
+            {submitLabel}
           </button>
         </div>
       </div>
     </form>
+    {isAskingAgain ? (
+      <ConfirmDialog
+        title="같은 상품이 하나 더 생길 수 있습니다"
+        confirmLabel="그래도 만들기"
+        onCancel={() => setIsAskingAgain(false)}
+        onConfirm={() => {
+          setIsAskingAgain(false);
+          void send(() => save({ isAgainConfirmed: true }));
+        }}
+      >
+        <p>앞서 만든 상품의 답을 받지 못했습니다. 상품 목록에 그 상품이 없는 것을 확인한 뒤에 만들어 주세요.</p>
+      </ConfirmDialog>
+    ) : null}
     </>
   );
+}
+
+function submitLabelOf(isBusy: boolean, isEditing: boolean, status: ProductFormValues['status']): string {
+  if (isBusy) return '저장하는 중';
+  if (isEditing) return '고치기 저장';
+  return status === 'DRAFT' ? '초안으로 저장하기' : '스토어에 게시하기';
 }

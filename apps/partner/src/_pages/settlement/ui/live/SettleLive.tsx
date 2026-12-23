@@ -1,11 +1,12 @@
 'use client';
 // SCR-027 [정산서] 탭 실제 API 판(openapi getPartnerEventSettlements·createPartnerSettlementDispute, ADR-0370 결정 9, d5 §6.10).
-// 회차를 고르면 그 회차의 결제사별 정산서를 읽어 표·카드로 그리고, 이의 제기는 파트너 관리자만 한다(Idempotency-Key는 공용 함수가 붙인다).
+// 회차를 고르면 그 회차의 결제사별 정산서를 읽어 표·카드로 그리고, 이의 제기는 파트너 관리자만 한다(답을 잃고 다시 보내면 처음 Idempotency-Key를 쓴다).
 // 계좌는 정산서에 끝 4자리만 오고 이 판은 계좌를 그리지 않는다. 상계 내역 줄은 다른 기능 몫이라 그리지 않는다(F-07-8).
 import { useState } from 'react';
 import { AdminOnly, useAdminGate } from '@/features/admin-only';
 import { createSettlementDispute, listEventSettlements } from '@/shared/api/partner-live';
 import { isProblem } from '@/shared/api/problem';
+import { useAttemptKeys, type AttemptKeys } from '@/shared/lib/use-attempt-keys';
 import { EmptyCard, ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
 import { Modal } from '@/shared/ui/Modal';
 import { DISPUTE_REASONS, disputeProblemMessage, settleStatementsView, type DisputeReasonCode, type SettleItemView } from '../../model/settle-live';
@@ -16,7 +17,7 @@ export interface LiveSettleRound {
   label: string;
 }
 
-function DisputeDialog({ item, onClose, onDone, onRefused }: { item: SettleItemView; onClose: () => void; onDone: () => void; onRefused: (text: string) => void }) {
+function DisputeDialog({ item, keys, onClose, onDone, onRefused }: { item: SettleItemView; keys: AttemptKeys; onClose: () => void; onDone: () => void; onRefused: (text: string) => void }) {
   const { noteRefusal } = useAdminGate();
   const [reasonCode, setReasonCode] = useState<DisputeReasonCode>('GROSS_AMOUNT');
   const [detail, setDetail] = useState('');
@@ -32,7 +33,8 @@ function DisputeDialog({ item, onClose, onDone, onRefused }: { item: SettleItemV
     setBusy(true);
     setError(null);
     try {
-      await createSettlementDispute(item.statementId, { reasonCode, ...(detail.trim() ? { detail: detail.trim() } : {}) });
+      const body = { reasonCode, ...(detail.trim() ? { detail: detail.trim() } : {}) };
+      await keys.send(item.statementId, JSON.stringify(body), (key) => createSettlementDispute(item.statementId, body, key));
       onDone();
     } catch (e) {
       const text = isProblem(e) ? disputeProblemMessage(e) : '서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
@@ -122,6 +124,7 @@ export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly LiveS
   const [selected, setSelected] = useRoundChoice(rounds, startRound);
   const page = useAsync(`event-settlements:${selected}`, (signal) => (selected ? listEventSettlements(selected, signal) : Promise.resolve([])));
   const [dispute, setDispute] = useState<SettleItemView | null>(null);
+  const disputeKeys = useAttemptKeys();
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   if (rounds.length === 0) return <EmptyCard title="회차가 없습니다">정산서를 볼 회차가 아직 없습니다.</EmptyCard>;
@@ -270,6 +273,7 @@ export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly LiveS
       {dispute ? (
         <DisputeDialog
           item={dispute}
+          keys={disputeKeys}
           onClose={() => setDispute(null)}
           onRefused={(text) => {
             setDispute(null);

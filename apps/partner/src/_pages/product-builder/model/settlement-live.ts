@@ -1,7 +1,7 @@
 // SCR-023 [상품 정산] 탭이 계약의 정산서를 화면 말로 바꾼다. 계산·지급은 payment-svc 몫이고,
 // 이 화면은 목록·이의 제기만 부른다(openapi listPartnerProductSettlements·createPartnerSettlementDispute).
 import type { SettlementStatement } from '@/shared/api/partner-live';
-import { isNotImplemented, isProblem } from '../../../shared/api/problem.ts';
+import { isAnswerLost, isConflict, problemMessage, problemName } from '../../../shared/api/problem.ts';
 
 export const SETTLEMENT_STATUS_LABEL: Record<NonNullable<SettlementStatement['status']>, string> = {
   CALCULATED: '계산됨',
@@ -89,26 +89,10 @@ export function disputeDueText(s: SettlementStatement): string {
   return new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric' }).format(d);
 }
 
-export interface BlockedNotice {
-  blocked: boolean;
-  title: string;
-  detail: string;
-}
-
-/**
- * 상품 정산서는 payment-svc의 정산 모듈·정산서 표·지급대행 어댑터가 있어야 한다.
- * 아직 없으면 404/501/503이 오므로, 화면은 '서버 준비 중'과 '자료 없음'을 구별한다.
- */
-export function settlementBlocked(e: unknown): BlockedNotice {
-  if (isNotImplemented(e)) {
-    return {
-      blocked: true,
-      title: '상품 정산서를 아직 받을 수 없습니다',
-      detail: 'payment-svc 정산 모듈과 정산서 표, 결제사 지급대행 연결이 아직 없습니다. 상품 빌더·배송·웹훅은 그대로 쓸 수 있습니다.',
-    };
-  }
-  if (isProblem(e) && e.status === 403) {
-    return { blocked: true, title: '상품 정산서를 볼 권한이 없습니다', detail: '파트너 관리자·실무자로 다시 로그인해 주세요.' };
-  }
-  return { blocked: false, title: '', detail: '' };
+/** 이의가 받아들여지지 않은 까닭. 다시 읽어 '이의 처리 중'이면 부르는 쪽이 접수된 것으로 알린다 */
+export function disputeFailureText(e: unknown): string {
+  if (isAnswerLost(e)) return '답을 받지 못했습니다. 이의가 이미 접수됐을 수 있으니 목록에서 상태를 확인하고, 그대로면 다시 눌러 주세요.';
+  if (isConflict(e) && problemName(e) === 'settlement-dispute-window-closed') return '이의를 낼 수 있는 기한이 끝났습니다.';
+  if (isConflict(e)) return '정산서의 상태가 바뀌어 지금은 이의를 낼 수 없습니다. 목록에서 상태를 확인해 주세요.';
+  return problemMessage(e, '이의를 내지 못했습니다. 사유와 설명을 확인해 주세요.');
 }

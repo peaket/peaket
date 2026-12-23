@@ -1,53 +1,84 @@
 'use client';
 // SCR-023 [상품 정산] 실제 API 판(openapi listPartnerProductSettlements·createPartnerSettlementDispute).
-// payment-svc 정산 모듈·정산서 표·지급대행 어댑터가 없으면 서버가 404/501/503을 주고, 화면은 그 사실을 그대로 알린다.
+// 이의는 답을 잃고 다시 보내면 서버가 처음 답 대신 409를 준다. 그래서 거절되면 목록을 다시 읽어 접수됐는지 본다.
 import { useState } from 'react';
 import { ADMIN_ONLY_REASON } from '@/entities/partner-user';
 import { AdminOnly, useAdminGate } from '@/features/admin-only';
-import { createSettlementDispute, listProductSettlements, type SettlementStatement } from '@/shared/api/partner-live';
-import { problemMessage } from '@/shared/api/problem';
-import { EmptyCard, ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
+import { createSettlementDispute, listProductSettlements, type ProductSettlementPage, type SettlementStatement } from '@/shared/api/partner-live';
+import { isAnswerLost, isConflict } from '@/shared/api/problem';
+import { useAttemptKeys, type AttemptKeys } from '@/shared/lib/use-attempt-keys';
+import { usePagedList } from '@/shared/lib/use-paged-list';
+import { useSending } from '@/shared/lib/use-sending';
+import { EmptyCard, ErrorCard, LoadingCard } from '@/shared/ui/Async';
+import { ListRefreshError, ListRest } from '@/shared/ui/ListRest';
 import { Modal } from '@/shared/ui/Modal';
 import {
   DISPUTE_REASONS,
   canDispute,
+  disputeFailureText,
   disputeDueText,
   periodText,
-  settlementBlocked,
   statementTitle,
   statusBadge,
   statusText,
   won,
 } from '../../model/settlement-live';
+import { NoticeBanner, type Notice } from './NoticeBanner';
 
-function DisputeDialog({ statement, onClose, onDone, onRefused }: { statement: SettlementStatement; onClose: () => void; onDone: () => void; onRefused: () => void }) {
+interface DisputeDialogProps {
+  statement: SettlementStatement;
+  keys: AttemptKeys;
+  refresh: () => Promise<readonly SettlementStatement[] | null>;
+  onClose: () => void;
+  /** 창을 닫고 목록 위에 결과를 알린다 */
+  onEnd: (notice: Notice) => void;
+}
+
+function DisputeDialog({ statement, keys, refresh, onClose, onEnd }: DisputeDialogProps) {
   const { noteRefusal } = useAdminGate();
-  const [reasonCode, setReasonCode] = useState<(typeof DISPUTE_REASONS)[number]['code']>('GROSS_AMOUNT');
+  const [reasonCode, setReasonCode] = useState<(typeof DISPUTE_REASONS)[number]['code'] | null>(null);
   const [detail, setDetail] = useState('');
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const { isSending: busy, send } = useSending();
   const needDetail = reasonCode === 'OTHER';
 
   async function submit() {
+    if (reasonCode === null) {
+      setError('이의 사유를 골라 주세요.');
+      return;
+    }
     if (needDetail && !detail.trim()) {
       setError('그 밖의 사유는 설명을 적어야 보냅니다.');
       return;
     }
-    if (!statement.statementId) {
+    const { statementId } = statement;
+    if (!statementId) {
       setError('정산서 번호가 없어 이의를 낼 수 없습니다.');
       return;
     }
-    setBusy(true);
+    const body = { reasonCode, ...(detail.trim() ? { detail: detail.trim() } : {}) };
     setError(null);
     try {
-      await createSettlementDispute(statement.statementId, { reasonCode, ...(detail.trim() ? { detail: detail.trim() } : {}) });
-      onDone();
+      await keys.send(statementId, JSON.stringify(body), (key) => createSettlementDispute(statementId, body, key));
     } catch (e) {
-      if (noteRefusal(e)) onRefused();
-      else setError(problemMessage(e, '이의를 내지 못했습니다.'));
-    } finally {
-      setBusy(false);
+      await explain(e, statementId);
+      return;
     }
+    onEnd({ kind: 'ok', text: '이의를 접수했습니다. 그 정산서만 지급을 멈추고 PEAKET이 확인합니다.' });
+    void refresh();
+  }
+
+  async function explain(e: unknown, statementId: string) {
+    if (noteRefusal(e)) {
+      onEnd({ kind: 'error', text: `이의를 내지 못했습니다. ${ADMIN_ONLY_REASON}` });
+      return;
+    }
+    const text = disputeFailureText(e);
+    setError(text);
+    if (!isAnswerLost(e) && !isConflict(e)) return;
+    const now = (await refresh())?.find((s) => s.statementId === statementId);
+    if (now?.status === 'DISPUTED') onEnd({ kind: 'ok', text: '이 정산서는 이의 처리 중입니다. 더 내지 않아도 됩니다.' });
+    else if (now && !canDispute(now)) onEnd({ kind: 'error', text });
   }
 
   return (
@@ -58,12 +89,7 @@ function DisputeDialog({ statement, onClose, onDone, onRefused }: { statement: S
       <p className="t-sm muted" id="pd-d">
         {statementTitle(statement)} · {periodText(statement)} · 지급액 {won(statement.payoutAmount)}
       </p>
-      {error ? (
-        <div className="banner banner-danger" role="alert">
-          <i className="ic ic-alert-circle" aria-hidden="true" />
-          <div className="banner-body">{error}</div>
-        </div>
-      ) : null}
+      <NoticeBanner notice={error === null ? null : { kind: 'error', text: error }} />
       <fieldset className="col" style={{ gap: 8 }} role="radiogroup" aria-labelledby="pd-code-l">
         <legend className="label" id="pd-code-l" style={{ marginBottom: 8 }}>
           이의 사유 (필수)
@@ -85,10 +111,10 @@ function DisputeDialog({ statement, onClose, onDone, onRefused }: { statement: S
         <textarea className="textarea" id="pd-detail" style={{ minHeight: 96 }} value={detail} onChange={(e) => setDetail(e.target.value)} maxLength={2000} />
       </div>
       <div className="dialog-actions">
-        <button className="btn btn-ghost" type="button" onClick={onClose}>
+        <button className="btn btn-ghost" type="button" disabled={busy} onClick={onClose}>
           닫기
         </button>
-        <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void submit()}>
+        <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void send(submit)}>
           {busy ? <span className="spinner" aria-hidden="true" /> : null}
           이의 제기하기
         </button>
@@ -116,53 +142,49 @@ function DisputeButton({ statement, index, block = false, onOpen }: { statement:
 }
 
 export function LiveSettlementSection() {
-  const page = useAsync('product-settlements', (signal) => listProductSettlements({ limit: 100 }, signal));
+  const { list, reload, readMore, refresh } = usePagedList<SettlementStatement, ProductSettlementPage>({
+    key: 'product-settlements',
+    start: () => (cursor, signal) => listProductSettlements({ ...(cursor ? { cursor } : {}), limit: 100 }, signal),
+    idOf: (s) => s.statementId ?? `${s.pgStore}|${s.periodStart}|${s.revision}`,
+  });
   const [dispute, setDispute] = useState<SettlementStatement | null>(null);
-  const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
-  const blocked = page.status === 'error' ? settlementBlocked(page.error) : { blocked: false, title: '', detail: '' };
-  const items = page.status === 'ready' ? page.data.items : [];
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const disputeKeys = useAttemptKeys();
+  const items = list.status === 'ready' ? list.items : [];
+  const awaiting = list.status === 'ready' ? list.firstPage.awaitingSettlementAmount : undefined;
+
+  function openDispute(statement: SettlementStatement) {
+    setNotice(null);
+    setDispute(statement);
+  }
 
   return (
     <section className="col" style={{ gap: 16 }} aria-labelledby="h-ps">
       <div className="section-title">
         <h2 id="h-ps">상품 정산</h2>
-        <span className="t-xs muted md:text-[14px]">payment-svc 상품 정산서</span>
       </div>
       <p className="t-sm muted">
         굿즈와 티켓 연동 부가 상품은 회차 정산서와 따로 상품 정산서로 냅니다. 결제 상점마다 한 주(월~일, KST)에 정산 기준일이 든 항목을 매주 첫 영업일에 계산하고,
         계산일로부터 4영업일 뒤 지급합니다.
       </p>
 
-      {message ? (
-        <div className={message.kind === 'ok' ? 'banner banner-success' : 'banner banner-danger'} role={message.kind === 'ok' ? 'status' : 'alert'}>
-          <i className={message.kind === 'ok' ? 'ic ic-check-circle' : 'ic ic-alert-circle'} aria-hidden="true" />
-          <div className="banner-body">{message.text}</div>
-        </div>
-      ) : null}
-      {page.status === 'loading' ? <LoadingCard label="상품 정산서를 불러오는 중입니다" /> : null}
-      {page.status === 'error' && blocked.blocked ? (
-        <div className="banner banner-warning" role="note">
-          <i className="ic ic-alert-circle" aria-hidden="true" />
-          <div className="banner-body">
-            <span className="banner-title">{blocked.title}</span>
-            {blocked.detail}
-          </div>
-        </div>
-      ) : null}
-      {page.status === 'error' && !blocked.blocked ? <ErrorCard error={page.error} onRetry={page.reload} fallback="상품 정산서를 불러오지 못했습니다" /> : null}
+      <NoticeBanner notice={notice} />
+      {list.status === 'loading' ? <LoadingCard label="상품 정산서를 불러오는 중입니다" /> : null}
+      {list.status === 'failed' ? <ErrorCard title="상품 정산서를 불러오지 못했습니다" error={list.error} onRetry={reload} fallback="잠시 뒤 다시 불러와 주세요." /> : null}
+      <ListRefreshError list={list} title="상품 정산서를 다시 불러오지 못했습니다. 아래는 앞서 불러온 모습입니다" onRetry={() => void refresh()} />
 
-      {page.status === 'ready' ? (
+      {list.status === 'ready' ? (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4" role="group" aria-label="상품 정산 요약">
             <div className="stat max-md:col-span-2">
               <span className="stat-label">정산 대기</span>
-              <span className="t-lg num">{won(page.data.awaitingSettlementAmount)}</span>
+              <span className="t-lg num">{awaiting === undefined || awaiting === null ? '확인할 수 없음' : won(awaiting)}</span>
               <span className="stat-meta">구매 확정이나 반품 기한이 지난 주문부터 다음 주 정산서에 들어갑니다</span>
             </div>
             <div className="stat card is-selected max-md:col-span-2">
               <span className="stat-label">이번 정산서 지급액</span>
               <span className="t-lg num max-md:text-[24px] max-md:leading-8">{won(items.reduce((s, i) => s + (i.payoutAmount ?? 0), 0))}</span>
-              <span className="stat-meta">결제 상점 {items.length}곳 합계</span>
+              <span className="stat-meta">{list.nextCursor === null ? '' : '지금까지 불러온 '}정산서 {items.length.toLocaleString('ko-KR')}건 합계</span>
             </div>
           </div>
           {items.length === 0 ? (
@@ -202,11 +224,11 @@ export function LiveSettlementSection() {
                       <tr key={s.statementId ?? i}>
                         <td className="fw-b">{statementTitle(s)}</td>
                         <td className="num">{periodText(s)}</td>
-                        <td className="r">{won(s.grossAmount)}</td>
-                        <td className="r">{won(s.refundAmount)}</td>
-                        <td className="r">{won((s.commissionAmount ?? 0) + (s.commissionVat ?? 0))}</td>
-                        <td className="r">{won(s.offsetAmount)}</td>
-                        <td className="r fw-b">{won(s.payoutAmount)}</td>
+                        <td className="r nowrap">{won(s.grossAmount)}</td>
+                        <td className="r nowrap">{won(s.refundAmount)}</td>
+                        <td className="r nowrap">{won((s.commissionAmount ?? 0) + (s.commissionVat ?? 0))}</td>
+                        <td className="r nowrap">{won(s.offsetAmount)}</td>
+                        <td className="r nowrap fw-b">{won(s.payoutAmount)}</td>
                         <td>
                           <div className="col" style={{ gap: 4, alignItems: 'flex-start' }}>
                             <span className={statusBadge(s)}>{statusText(s)}</span>
@@ -214,7 +236,7 @@ export function LiveSettlementSection() {
                           </div>
                         </td>
                         <td>
-                          <DisputeButton statement={s} index={i} onOpen={() => setDispute(s)} />
+                          <DisputeButton statement={s} index={i} onOpen={() => openDispute(s)} />
                         </td>
                       </tr>
                     ))}
@@ -224,7 +246,7 @@ export function LiveSettlementSection() {
               <ul className="col md:hidden" style={{ gap: 12 }} aria-label="상품 정산서">
                 {items.map((s, i) => (
                   <li key={s.statementId ?? i} className="card pad col" style={{ gap: 12 }}>
-                    <div className="row between" style={{ gap: 8 }}>
+                    <div className="row between wrap" style={{ gap: 8 }}>
                       <h4 className="t-md fw-b">{statementTitle(s)}</h4>
                       <span className={statusBadge(s)}>{statusText(s)}</span>
                     </div>
@@ -244,12 +266,13 @@ export function LiveSettlementSection() {
                       <dt>상계</dt>
                       <dd>{won(s.offsetAmount)}</dd>
                     </dl>
-                    <DisputeButton statement={s} index={i} block onOpen={() => setDispute(s)} />
+                    <DisputeButton statement={s} index={i} block onOpen={() => openDispute(s)} />
                   </li>
                 ))}
               </ul>
             </>
           )}
+          <ListRest list={list} onMore={readMore} />
           <p className="t-xs muted">지급액 = 판매 대금 − 환급 − 중개수수료와 부가세 − 미수금 상계. 판매 대금에는 구매자가 낸 처음 배송비가 들어갑니다.</p>
         </>
       ) : null}
@@ -257,15 +280,12 @@ export function LiveSettlementSection() {
       {dispute ? (
         <DisputeDialog
           statement={dispute}
+          keys={disputeKeys}
+          refresh={refresh}
           onClose={() => setDispute(null)}
-          onRefused={() => {
+          onEnd={(next) => {
             setDispute(null);
-            setMessage({ kind: 'error', text: `이의를 내지 못했습니다. ${ADMIN_ONLY_REASON}` });
-          }}
-          onDone={() => {
-            setDispute(null);
-            setMessage({ kind: 'ok', text: '이의를 접수했습니다. 그 정산서만 지급을 멈추고 PEAKET이 확인합니다.' });
-            page.reload();
+            setNotice(next);
           }}
         />
       ) : null}

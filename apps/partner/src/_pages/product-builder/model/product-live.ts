@@ -1,6 +1,7 @@
 // SCR-023 상품 목록·빌더가 계약 값을 화면 값으로 바꾸고, 저장 본문을 화면에서 먼저 검사한다.
 // 서버가 다시 검사한다. 여기 검사는 빈 칸을 바로 보여 주려는 것이다(docs/api/guidelines.md §12).
 import type { Fulfillment, PartnerProductDetail, PartnerProductSummary, PartnerProductUpdateBody, ProductStatus } from '@/shared/api/partner-live';
+import { isForbidden, isProblem, problemMessage } from '../../../shared/api/problem.ts';
 
 export const PRODUCT_STATUS_LABEL: Record<ProductStatus, string> = {
   DRAFT: '초안',
@@ -25,6 +26,18 @@ export const FULFILLMENT_LABEL: Record<Fulfillment, string> = {
   PICKUP: '현장 수령',
   WALLET: '월렛 이용권',
 };
+
+const PRODUCT_TYPE_LABEL: Record<string, string> = {
+  MERCH: '공식 굿즈',
+  PARKING: '공연장 주차권',
+  VIP: 'VIP 패키지',
+  FAST_LANE: '패스트레인',
+};
+
+/** 상품 유형의 이름. 서버에 새로 생긴 유형은 코드 대신 '기타 상품'이라고 한다 */
+export function productTypeLabel(type: string): string {
+  return PRODUCT_TYPE_LABEL[type] ?? '기타 상품';
+}
 
 export function formatWon(value: number | null | undefined): string {
   if (value === null || value === undefined || !Number.isFinite(value)) return '—';
@@ -164,7 +177,8 @@ export function buildProductBody(v: ProductFormValues): ProductFormResult {
   const returnShippingFee = integer(v.returnShippingFee);
   if (delivery && returnShippingFee === null) errors.returnShippingFee = '반품 배송비를 숫자로 적어 주세요';
   if (delivery && !v.returnAddress.trim()) errors.returnAddress = '반품 받을 주소를 적어 주세요';
-  if (v.ticketLinked && !v.linkedProductionId) errors.linkedProductionId = '연결 공연을 골라 주세요';
+  // 공연은 회차를 고르는 길일 뿐 보내지 않는다. 이미 연결된 회차의 공연을 서버가 모르면(null) 공연 없이도 저장된다
+  if (v.ticketLinked && !v.linkedProductionId && !v.linkedEventId) errors.linkedProductionId = '연결 공연을 골라 주세요';
   if (v.ticketLinked && !v.linkedEventId) errors.linkedEventId = '연결 회차를 골라 주세요';
   const limitedQty = integer(v.limitedQty);
   if (v.limitedQty.trim() !== '' && limitedQty === null) errors.limitedQty = '한정 수량을 숫자로 적어 주세요';
@@ -194,6 +208,53 @@ export function buildProductBody(v: ProductFormValues): ProductFormResult {
     },
     errors,
   };
+}
+
+/** 저장한 뒤의 글. 고른 값이 아니라 서버가 정한 상태로 말한다 */
+export function savedText(status: ProductStatus): string {
+  switch (status) {
+    case 'DRAFT':
+      return '초안으로 저장했습니다. 굿즈 스토어에는 보이지 않습니다.';
+    case 'HIDDEN':
+      return '숨김으로 저장했습니다. 굿즈 스토어에서 보이지 않습니다.';
+    case 'NOT_STARTED':
+      return '저장하고 게시했습니다. 아직 판매 시작 전입니다.';
+    case 'ON_SALE':
+      return '저장하고 게시했습니다. 지금 판매 중입니다.';
+    case 'SOLD_OUT':
+      return '저장하고 게시했습니다. 재고가 없어 품절로 보입니다.';
+    case 'ENDED':
+      return '저장하고 게시했습니다. 판매 기간이 끝나 살 수 없습니다.';
+  }
+}
+
+/** 저장이 거절된 까닭. 답을 잃은 것(isAnswerLost)과 412는 부르는 쪽이 먼저 가른다 */
+export function saveRefusalText(e: unknown): string {
+  if (isForbidden(e)) return '상품을 저장할 권한이 없습니다. 파트너 관리자에게 물어봐 주세요.';
+  if (isProblem(e) && e.status === 422) return '적은 값이 맞지 않아 저장하지 못했습니다. 옵션과 상품 설명을 확인해 주세요.';
+  return problemMessage(e, '상품을 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요.');
+}
+
+/** 서버의 422 → 그 칸의 글(core-svc domain/product.ts). 칸을 모르는 것은 빈 표다 */
+export function serverFieldErrors(name: string | undefined): ProductFormResult['errors'] {
+  switch (name) {
+    case 'product-type-invalid':
+      return { type: '이 상품 유형으로는 저장할 수 없습니다. 유형을 다시 골라 주세요' };
+    case 'product-limited-qty-invalid':
+      return { limitedQty: '한정 수량이 맞지 않습니다. 0 이상의 숫자로 적어 주세요' };
+    case 'product-shipping-fee-required':
+      return { shippingFee: '택배 배송비를 적어 주세요' };
+    case 'product-return-shipping-fee-required':
+      return { returnShippingFee: '반품 배송비를 적어 주세요' };
+    case 'product-return-address-required':
+      return { returnAddress: '반품 받을 주소를 적어 주세요' };
+    case 'product-fulfillment-invalid':
+      return { fulfillments: '수령 방식이 이 상품에 맞지 않습니다. 다시 골라 주세요' };
+    case 'product-ticket-link-invalid':
+      return { linkedEventId: '연결 회차가 맞지 않습니다. 회차를 다시 골라 주세요' };
+    default:
+      return {};
+  }
 }
 
 /** 화면 칸의 숫자 표시(3,000). */

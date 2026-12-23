@@ -1,40 +1,35 @@
 'use client';
 // SCR-023 [굿즈 주문 현황] 실제 API 판(openapi listPartnerMerchOrderStats). 개인정보 없는 집계만 본다.
 import { useState } from 'react';
-import { listMerchOrderStats } from '@/shared/api/partner-live';
-import { EmptyCard, ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
+import { listMerchOrderStats, type MerchOrderStats } from '@/shared/api/partner-live';
+import { kstDate } from '@/shared/lib/kst';
+import { usePagedList } from '@/shared/lib/use-paged-list';
+import { EmptyCard, ErrorCard, LoadingCard } from '@/shared/ui/Async';
+import { ListRest, readCountText } from '@/shared/ui/ListRest';
+import { SelectField } from './SelectField';
 
 const n = (v: number) => v.toLocaleString('ko-KR');
 
-function SelectField({ id, label, value, onChange, options }: { id: string; label: string; value: string; onChange: (v: string) => void; options: readonly { value: string; label: string }[] }) {
-  return (
-    <div className="field lg:w-[220px]">
-      <label className="label" htmlFor={id}>
-        {label}
-      </label>
-      <div className="input-group input-group-sm">
-        <select id={id} value={value} onChange={(e) => onChange(e.target.value)}>
-          {options.map((o) => (
-            <option key={o.value} value={o.value}>
-              {o.label}
-            </option>
-          ))}
-        </select>
-        <i className="ic ic-chevron-down ic-16" aria-hidden="true" />
-      </div>
-    </div>
-  );
+const DAY_MS = 86_400_000;
+
+/** 오늘을 넣어 센 최근 며칠의 KST 날짜 */
+function recentRange(days: number): { from: string; to: string } {
+  const now = Date.now();
+  return { from: kstDate(new Date(now - (days - 1) * DAY_MS)), to: kstDate(new Date(now)) };
 }
 
 export function LiveOrdersSection() {
   const [period, setPeriod] = useState('30');
-  const key = `orders:${period}`;
-  const page = useAsync(key, (signal) => {
-    const to = new Date();
-    const from = new Date(to);
-    from.setDate(from.getDate() - Number(period) + 1);
-    return listMerchOrderStats({ from: from.toISOString().slice(0, 10), to: to.toISOString().slice(0, 10) }, signal);
+  const { list, reload, readMore } = usePagedList<MerchOrderStats['items'][number], MerchOrderStats>({
+    key: period,
+    start: () => {
+      const range = recentRange(Number(period));
+      return (cursor, signal) => listMerchOrderStats({ ...range, ...(cursor ? { cursor } : {}), limit: 100 }, signal);
+    },
+    idOf: (row) => row.productId,
   });
+  // 합계와 일자는 쪽마다 같고 상품만 나뉘어 온다
+  const totals = list.status === 'ready' ? list.firstPage.totals : null;
 
   return (
     <section className="col" style={{ gap: 16 }} aria-labelledby="h-orders">
@@ -60,36 +55,36 @@ export function LiveOrdersSection() {
         />
       </div>
 
-      {page.status === 'loading' ? <LoadingCard label="주문 현황을 불러오는 중입니다" /> : null}
-      {page.status === 'error' ? <ErrorCard error={page.error} onRetry={page.reload} fallback="주문 현황을 불러오지 못했습니다" /> : null}
-      {page.status === 'ready' && page.data.totals.orderCount === 0 ? <EmptyCard title="아직 주문이 없습니다" /> : null}
+      {list.status === 'loading' ? <LoadingCard label="주문 현황을 불러오는 중입니다" /> : null}
+      {list.status === 'failed' ? <ErrorCard title="주문 현황을 불러오지 못했습니다" error={list.error} onRetry={reload} fallback="잠시 뒤 다시 불러와 주세요." /> : null}
+      {totals !== null && totals.orderCount === 0 ? <EmptyCard title="아직 주문이 없습니다">고른 기간에 들어온 굿즈 주문이 없습니다.</EmptyCard> : null}
 
-      {page.status === 'ready' && page.data.totals.orderCount > 0 ? (
+      {list.status === 'ready' && totals !== null && totals.orderCount > 0 ? (
         <>
           <div className="grid grid-cols-2 gap-3 lg:grid-cols-4 lg:gap-4" role="group" aria-label="굿즈 주문 요약">
             <div className="stat">
               <span className="stat-label">주문</span>
-              <span className="stat-value">{n(page.data.totals.orderCount)}건</span>
-              <span className="stat-meta">상품 {page.data.items.length}개</span>
+              <span className="stat-value">{n(totals.orderCount)}건</span>
+              <span className="stat-meta">상품 {readCountText(list.items.length, list.nextCursor)}</span>
             </div>
             <div className="stat">
               <span className="stat-label">판매 수량</span>
-              <span className="stat-value">{n(page.data.totals.quantity)}개</span>
+              <span className="stat-value">{n(totals.quantity)}개</span>
               <span className="stat-meta">취소·반품을 뺀 수</span>
             </div>
             <div className="stat">
               <span className="stat-label">수령 방식</span>
               <span className="stat-value text-[18px] leading-6 md:max-lg:text-[22px] md:max-lg:leading-[34px] lg:text-[20px] lg:leading-[26px]">
-                택배 {n(page.data.totals.deliveryOrderCount)}
+                택배 {n(totals.deliveryOrderCount)}
                 <br className="md:max-lg:hidden" />
                 <span className="hidden md:max-lg:inline"> · </span>
-                현장 수령 {n(page.data.totals.pickupOrderCount)}
+                현장 수령 {n(totals.pickupOrderCount)}
               </span>
               <span className="stat-meta">주문 건수 기준</span>
             </div>
             <div className="stat">
               <span className="stat-label">취소·반품</span>
-              <span className="stat-value">{n(page.data.totals.cancelReturnCount)}건</span>
+              <span className="stat-value">{n(totals.cancelReturnCount)}건</span>
               <span className="stat-meta">도착을 확인한 반품 포함</span>
             </div>
           </div>
@@ -125,7 +120,7 @@ export function LiveOrdersSection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {page.data.items.map((r) => (
+                  {list.items.map((r) => (
                     <tr key={r.productId}>
                       <td className="fw-b">{r.productName}</td>
                       <td className="r">{n(r.orderCount)}</td>
@@ -140,7 +135,7 @@ export function LiveOrdersSection() {
               </table>
             </div>
             <ul className="col md:hidden" style={{ gap: 10 }} aria-label="상품별 주문">
-              {page.data.items.map((r) => (
+              {list.items.map((r) => (
                 <li key={`${r.productId}-m`} className="card-flat pad col" style={{ gap: 4 }}>
                   <span className="fw-b">{r.productName}</span>
                   <span className="t-sm muted">
@@ -149,6 +144,7 @@ export function LiveOrdersSection() {
                 </li>
               ))}
             </ul>
+            <ListRest list={list} onMore={readMore} />
           </section>
 
           <section className="col" style={{ gap: 10 }} aria-labelledby="h-o-d">
@@ -167,7 +163,7 @@ export function LiveOrdersSection() {
                   </tr>
                 </thead>
                 <tbody>
-                  {page.data.daily.map((d) => (
+                  {list.firstPage.daily.map((d) => (
                     <tr key={d.date}>
                       <th scope="row" className="fw-m" style={{ background: 'transparent', fontSize: 13, color: 'var(--text)' }}>
                         {d.date}
