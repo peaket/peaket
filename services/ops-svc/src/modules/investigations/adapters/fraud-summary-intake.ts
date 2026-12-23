@@ -51,6 +51,8 @@ export class S3FraudSummaryIntake implements FraudSummaryIntake {
         Key: `${FRAUD_SUMMARY_INTAKE_DIR}/${fileName(eventId, atMs)}`,
         Body: fraudSummaryJsonLines(rows),
         ContentType: 'application/x-ndjson',
+        // 마감 실행기는 이 해시가 없거나 내용과 다르면 싣지 않는다(docs/features/analytics.md §3.2)
+        ChecksumAlgorithm: 'SHA256',
       }),
     );
   }

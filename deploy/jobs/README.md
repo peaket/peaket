@@ -131,5 +131,17 @@ WAF 로그와 CloudTrail 이벤트를 읽어 창 안 건수를 Pushgateway 지�
 - 명령: ops-svc 이미지의 일회 진입점 `node --import @peaket/platform/telemetry/register dist/jobs/fraud-summary-export.js`(package.json `fraud-summary:export`). 끝 코드 0 성공(쓸 회차 0 포함), 1 읽기·쓰기 실패가 하나라도 있음, 2 설정 오류.
 - 결과: `ops-fraud-summary/<회차 ID>-<실행 시각>.jsonl`. 계정·사건 ID는 없다. 같은 날 다시 돌려도 staging이 가장 늦은 줄 하나만 쓴다(ADR-0470 결정 3).
 - 값: `PEAKET_ANALYTICS_INTAKE_BUCKET`(운영)과 `PEAKET_ANALYTICS_INTAKE_DIR`(local) 가운데 꼭 하나. `PEAKET_DATABASE_URL`은 Secret `ops-svc-secrets`에서 받는다.
-- **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 ops-svc 이미지 다이제스트 고정 (2) 버킷 `peaket-analytics-intake`와, 이 서비스 계정에 `ops-fraud-summary/*`의 `s3:PutObject`만 주는 Pod Identity 역할 (3) ops DB·S3 네트워크 허용 (4) 마감 실행기가 버킷을 읽는 길(지금은 폴더만 읽는다).
+- **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 ops-svc 이미지 다이제스트 고정 (2) 버킷 `peaket-analytics-intake`와, 이 서비스 계정에 `ops-fraud-summary/*`의 `s3:PutObject`만 주는 Pod Identity 역할 (3) ops DB·S3 네트워크 허용 (4) 버킷을 읽는 마감 실행기의 배포(아래 '마감 실행기의 수집 버킷 값').
 - 정적 시험: `node --test tools/ci/fraud-summary-export-cronjob.test.mjs`. 끝에서 끝까지: `services/ops-svc/test-int/fraud-summary-export.int.test.ts`.
+
+## 마감 실행기의 수집 버킷 값
+
+`services/close-runner`는 아직 이미지와 CronJob이 없다. 배포할 때 넣을 값만 적어 둔다(ADR-0526 결정 11~14, 실제 AWS는 T4).
+
+| 값 | 뜻 |
+| --- | --- |
+| `PEAKET_CLOSE_INTAKE_BUCKET` | 수집 버킷 `peaket-analytics-intake`. local·ci 밖에서 없으면 끝 코드 2로 멈춘다 |
+| `PEAKET_CLOSE_INTAKE_CLICKHOUSE_USER`·`_PASSWORD` | 브론즈에 싣는 사용자 `an_intake`. 마감 사용자 `an_transform`에는 브론즈 쓰기 권한이 없다. 비밀번호는 Secret으로만 준다 |
+| Pod Identity 역할 | 읽기만: `ref-event/*`·`ref-seat-map/*`·`ops-forecast/*`·`ops-fraud-summary/*`의 `s3:GetObject`와, 같은 접두사 조건을 건 `s3:ListBucket`. 쓰기·지우기는 주지 않는다 |
+
+`PEAKET_CLOSE_INTAKE_DIR`(폴더)은 local용이고 버킷과 함께 줄 수 없다.

@@ -1229,6 +1229,9 @@ importers:
 
   services/close-runner:
     dependencies:
+      '@aws-sdk/client-s3':
+        specifier: 3.1159.0
+        version: 3.1159.0
       '@peaket/platform':
         specifier: workspace:*
         version: link:../../packages/platform

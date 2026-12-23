@@ -10,6 +10,7 @@ import { fileURLToPath } from 'node:url';
 import { clickHouseHttp } from './clickhouse.js';
 import { spawnDbt } from './dbt.js';
 import { loadIntakeDir } from './intake.js';
+import { intakeFromEnv, runIntake } from './intake-step.js';
 import { runOnce } from './runner.js';
 import { parseHolidayCalendar } from './schedule.js';
 import { statisticsFromEnv } from './statistics.js';
@@ -48,12 +49,6 @@ async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<nu
   const nowArg = arg(argv, '--now');
   const fixed = nowArg ? new Date(nowArg) : null;
   if (fixed && Number.isNaN(fixed.getTime())) return 2;
-  let failed = false;
-  if (env.PEAKET_CLOSE_INTAKE_DIR) {
-    const out = await loadIntakeDir(ch, env.PEAKET_CLOSE_INTAKE_DIR);
-    for (const o of out) log({ kind: 'intake', ...o });
-    failed ||= out.some((o) => o.result === 'REJECTED');
-  }
   const holidays = env.PEAKET_HOLIDAY_CALENDAR_FILE ? parseHolidayCalendar(readFileSync(env.PEAKET_HOLIDAY_CALENDAR_FILE, 'utf8')) : new Set<string>();
   const projectDir = env.PEAKET_DBT_PROJECT_DIR ?? resolve(fileURLToPath(new URL('../../../data', import.meta.url)));
   const statistics = statisticsFromEnv(env);
@@ -63,6 +58,14 @@ async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<nu
     log({ kind: 'config-error', missing: ['PEAKET_OPS_HTTP_URL', 'PEAKET_INTERNAL_TOKEN'] });
     return 2;
   }
+  const intake = intakeFromEnv(env);
+  if (intake.error) {
+    log({ kind: 'config-error', message: intake.error });
+    return 2;
+  }
+  const loaded = intake.source ? await runIntake(intake.ch ?? ch, intake.source, log) : 'OK';
+  // 수집을 읽지 못한 채 마감하면 빠진 원천이 빈 값으로 굳는다. 마감 상태를 바꾸지 않고 끝내면 다음 실행이 처음부터 다시 한다(analytics §4.2)
+  if (loaded === 'UNAVAILABLE') return 1;
   const outcomes = await runOnce({
     ch,
     dbt: spawnDbt(env.PEAKET_DBT_BIN ?? 'dbt', projectDir, env),
@@ -73,7 +76,7 @@ async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<nu
     ...(statistics ? { statistics } : {}),
   });
   log({ kind: 'close-run-summary', tasks: outcomes.length, failed: outcomes.filter((o) => o.result !== 'DONE').length });
-  return failed || outcomes.some((o) => o.result !== 'DONE') ? 1 : 0;
+  return loaded === 'REJECTED' || outcomes.some((o) => o.result !== 'DONE') ? 1 : 0;
 }
 
 main(process.argv.slice(2), process.env).then(

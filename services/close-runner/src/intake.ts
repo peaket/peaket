@@ -1,7 +1,7 @@
 // 회차 기준 자료 파일 싣기(docs/features/analytics.md §3.2 '싣는 방법·싣기 전 검사·형식 검사·기록과 경보', ASVS 5.2.1, F-04-6).
 // 수집 폴더의 ref-event/·ref-seat-map/·ops-forecast/·ops-fraud-summary/ 아래 JSONEachRow 파일(.json·.jsonl)을 브론즈 brz_ref_event·brz_ref_seat_map·brz_ops_forecast·brz_ops_fraud_summary에 싣는다.
 // 열 구조 밖의 칸이나 맞지 않는 줄이 하나라도 있으면 그 파일 전체를 싣지 않고(input_format_skip_unknown_fields = 0), 실은 파일은
-// bronze.brz_intake_log(경로·ETag(SHA-256)·행 수·결과)에 남겨 다시 싣지 않는다. 운영의 S3 수집 버킷(s3() 표 함수)은 배포(F-09-8) 몫이다.
+// bronze.brz_intake_log(경로·ETag(SHA-256)·행 수·결과)에 남겨 다시 싣지 않는다. 수집 자리는 local의 폴더와 운영의 S3 수집 버킷(s3-intake.ts) 둘이다.
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync, statSync } from 'node:fs';
 import { join } from 'node:path';
@@ -13,6 +13,8 @@ export const REF_MAX_BYTES = 50 * 1024 * 1024;
 // ops-fraud-summary/는 ops-svc fraudSummaryJsonLines의 camelCase JSONEachRow 줄이다. snake_case 브론즈 칸으로 옮겨 싣는다(ADR-0470)
 export const INTAKE_TARGETS = { 'ref-event': 'bronze.brz_ref_event', 'ref-seat-map': 'bronze.brz_ref_seat_map', 'ops-forecast': 'bronze.brz_ops_forecast', 'ops-fraud-summary': 'bronze.brz_ops_fraud_summary' } as const;
 const EXT = /\.(json|jsonl)$/;
+/** S3 키에서 접두사 뒤의 이름. 하위 접두사(/)와 낯선 글자가 든 키는 싣지 않는다 */
+const SAFE_NAME = /^[A-Za-z0-9][A-Za-z0-9._-]{0,254}$/;
 
 const FRAUD_SUMMARY_REASONS = new Set(['MACRO_BOT', 'QUEUE_BYPASS', 'CAPTCHA_BYPASS', 'ACCOUNT_LENDING', 'LIMIT_EVASION', 'OTHER']);
 const FRAUD_SUMMARY_FIELDS = [
@@ -71,45 +73,104 @@ export interface IntakeOutcome {
   reason: string;
 }
 
+/** 수집 자리의 파일 하나. etag가 있으면(S3) 내려받기 전에 이미 처리한 파일인지 안다 */
+export interface IntakeFile {
+  /** 하위 폴더(접두사) 뒤의 이름 */
+  readonly name: string;
+  readonly size: number;
+  readonly etag?: string;
+  /** 내용. 실을 수 없는 파일이면 IntakeRejected, 읽는 사이 바뀌었으면 IntakeChanged, 수집 자리가 답하지 않으면 그 밖의 오류를 던진다 */
+  read(): Promise<string>;
+}
+
+export interface IntakeSource {
+  list(sub: string): Promise<IntakeFile[]>;
+}
+
+/** 이 파일은 싣지 않는다. 까닭은 적재 기록에 남긴다 */
+export class IntakeRejected extends Error {}
+/** 목록을 본 뒤 파일이 바뀌거나 지워졌다. 다음 실행이 새 내용을 본다 */
+export class IntakeChanged extends Error {}
+
+/** 같은 내용이면 다시 봐도 결과가 같은 거절. S3 파일은 버킷에 남아 있으므로 10분마다 다시 내려받지 않는다 */
+const PERMANENT_REASONS = new Set(['EXTENSION', 'TOO_LARGE', 'KEY', 'CHECKSUM_MISSING', 'INCOMPLETE', 'ENCODING', 'INVALID_ROW']);
+
+/** 폴더 판(local·시험). 하위 폴더가 없으면 파일이 없는 것과 같다 */
+export function folderIntake(dir: string): IntakeSource {
+  return {
+    async list(sub) {
+      let names: string[];
+      try {
+        names = readdirSync(join(dir, sub)).sort();
+      } catch {
+        return [];
+      }
+      return names.flatMap((name) => {
+        const full = join(dir, sub, name);
+        const stat = statSync(full);
+        return stat.isFile() ? [{ name, size: stat.size, read: async () => readFileSync(full, 'utf8') }] : [];
+      });
+    },
+  };
+}
+
+export const loadIntakeDir = (ch: ClickHouse, dir: string): Promise<IntakeOutcome[]> => loadIntake(ch, folderIntake(dir));
+
 /**
- * 수집 폴더의 세 하위 폴더를 차례로 읽어 파일 단위로 싣는다.
- * 확장자·크기·이미 실은 내용(SHA-256)을 먼저 보고, 한 줄이라도 틀리면 그 파일 전체를 거절한다.
+ * 수집 자리의 하위 폴더를 차례로 읽어 파일 단위로 싣는다.
+ * 확장자·크기·이미 실은 내용을 먼저 보고, 한 줄이라도 틀리면 그 파일 전체를 거절한다.
+ * 수집 자리나 ClickHouse가 답하지 않으면 던진다(빈 목록으로 보고 지나가지 않는다).
  */
-export async function loadIntakeDir(ch: ClickHouse, dir: string): Promise<IntakeOutcome[]> {
+export async function loadIntake(ch: ClickHouse, source: IntakeSource): Promise<IntakeOutcome[]> {
   await ensureIntakeLog(ch);
   const out: IntakeOutcome[] = [];
   for (const [sub, table] of Object.entries(INTAKE_TARGETS)) {
-    let files: string[];
-    try {
-      files = readdirSync(join(dir, sub)).sort();
-    } catch {
-      continue;
-    }
+    const files = await source.list(sub);
+    const known = files.some((f) => f.etag !== undefined) ? await processedFiles(ch, sub) : undefined;
     for (const f of files) {
-      const rel = `${sub}/${f}`;
-      const full = join(dir, sub, f);
-      if (!statSync(full).isFile()) continue;
-      if (!EXT.test(f)) {
-        out.push(await record(ch, rel, '', table, 0, 'REJECTED', 'EXTENSION'));
+      const rel = `${sub}/${f.name}`;
+      const before = f.etag === undefined ? undefined : known?.get(`${rel} ${f.etag}`);
+      if (before !== undefined) {
+        // 거절한 파일은 치울 때까지 실행마다 거절로 알린다(기록 줄은 더하지 않는다)
+        out.push(before === '' ? { path: rel, result: 'SKIPPED', rows: 0, reason: 'ALREADY_LOADED' } : { path: rel, result: 'REJECTED', rows: 0, reason: before });
         continue;
       }
-      if (statSync(full).size > REF_MAX_BYTES) {
-        out.push(await record(ch, rel, '', table, 0, 'REJECTED', 'TOO_LARGE'));
+      const reject = async (reason: string, etag = f.etag ?? '') => void out.push(await record(ch, rel, etag, table, 0, 'REJECTED', reason));
+      if (f.etag !== undefined && !SAFE_NAME.test(f.name)) {
+        await reject('KEY');
         continue;
       }
-      const body = readFileSync(full, 'utf8');
-      // 같은 경로·같은 내용(SHA-256)을 이미 실었으면 다시 싣지 않는다
-      const etag = createHash('sha256').update(body).digest('hex');
-      const seen = await ch.query<{ n: string }>("SELECT toString(count()) AS n FROM bronze.brz_intake_log WHERE path = {p:String} AND etag = {t:String} AND result = 'LOADED'", { p: rel, t: etag });
-      if (Number(seen[0]?.n ?? 0) > 0) {
-        out.push({ path: rel, result: 'SKIPPED', rows: 0, reason: 'ALREADY_LOADED' });
+      if (!EXT.test(f.name)) {
+        await reject('EXTENSION');
         continue;
+      }
+      if (f.size > REF_MAX_BYTES) {
+        await reject('TOO_LARGE');
+        continue;
+      }
+      let body: string;
+      try {
+        body = await f.read();
+      } catch (e) {
+        if (e instanceof IntakeRejected) await reject(e.message);
+        else if (e instanceof IntakeChanged) out.push({ path: rel, result: 'SKIPPED', rows: 0, reason: 'CHANGED' });
+        else throw e;
+        continue;
+      }
+      // 폴더 파일은 ETag가 없어 내용의 SHA-256을 쓴다. 같은 경로·같은 내용을 이미 실었으면 다시 싣지 않는다
+      const etag = f.etag ?? createHash('sha256').update(body).digest('hex');
+      if (f.etag === undefined) {
+        const seen = await ch.query<{ n: string }>("SELECT toString(count()) AS n FROM bronze.brz_intake_log WHERE path = {p:String} AND etag = {t:String} AND result = 'LOADED'", { p: rel, t: etag });
+        if (Number(seen[0]?.n ?? 0) > 0) {
+          out.push({ path: rel, result: 'SKIPPED', rows: 0, reason: 'ALREADY_LOADED' });
+          continue;
+        }
       }
       let payload = body;
       if (sub === 'ops-fraud-summary') {
         const mapped = mapFraudSummaryBody(body);
         if (mapped === null) {
-          out.push(await record(ch, rel, etag, table, 0, 'REJECTED', 'INVALID_ROW'));
+          await reject('INVALID_ROW', etag);
           continue;
         }
         if (mapped === '') {
@@ -118,14 +179,32 @@ export async function loadIntakeDir(ch: ClickHouse, dir: string): Promise<Intake
         }
         payload = mapped;
       }
+      // 실은 뒤 기록을 남기기 전에 죽어도 다음 실행이 같은 파일을 두 번 싣지 않게, 파일마다 정한 표시로 ClickHouse가 거른다
+      const token = createHash('sha256').update(`${rel} ${etag}`).digest('hex');
+      let rows: number;
       try {
-        const rows = await ch.insertJsonEachRow(table, payload, { input_format_skip_unknown_fields: 0, input_format_allow_errors_num: 0, date_time_input_format: 'best_effort' });
-        out.push(await record(ch, rel, etag, table, rows, 'LOADED', ''));
+        rows = await ch.insertJsonEachRow(table, payload, { input_format_skip_unknown_fields: 0, input_format_allow_errors_num: 0, date_time_input_format: 'best_effort', insert_deduplication_token: token });
       } catch (e) {
         // 원문 줄은 남기지 않고 오류 번호만(기준 자료에 개인정보는 없지만 로그 크기를 막는다)
-        out.push(await record(ch, rel, etag, table, 0, 'REJECTED', e instanceof ClickHouseError ? `CLICKHOUSE_${e.code ?? e.status}` : 'ERROR'));
+        await reject(e instanceof ClickHouseError ? `CLICKHOUSE_${e.code ?? e.status}` : 'ERROR', etag);
+        continue;
       }
+      out.push(await record(ch, rel, etag, table, rows, 'LOADED', ''));
     }
+  }
+  return out;
+}
+
+/** 한 접두사에서 이미 결과가 정해진 파일: '경로 ETag' → 거절 까닭(실었으면 빈 글) */
+async function processedFiles(ch: ClickHouse, sub: string): Promise<Map<string, string>> {
+  const rows = await ch.query<{ path: string; etag: string; result: string; reason: string }>(
+    'SELECT path, etag, result, reason FROM bronze.brz_intake_log WHERE startsWith(path, {p:String}) ORDER BY loaded_at',
+    { p: `${sub}/` },
+  );
+  const out = new Map<string, string>();
+  for (const r of rows) {
+    if (r.result === 'LOADED') out.set(`${r.path} ${r.etag}`, '');
+    else if (PERMANENT_REASONS.has(r.reason)) out.set(`${r.path} ${r.etag}`, r.reason);
   }
   return out;
 }
