@@ -149,7 +149,7 @@ export const REVIEW_R2_DUE_MS = 7 * 24 * 60 * 60 * 1000;
 export const DEFAULT_SAMPLE_LIMIT = 50;
 export const MAX_SAMPLE_LIMIT = 100;
 /**
- * 판정 선점(claim) 수명. 같은 표본에 두 검토자가 겹칠 때 한 요청만 ApplyLabel을 부르게 한다.
+ * 판정 선점(claim) 수명. 같은 세션에 두 검토자가 겹칠 때 한 요청만 ApplyLabel을 부르게 한다.
  * ApplyLabel 데드라인(5초 [가정])과 DB 쓰기를 넉넉히 덮되, 요청이 죽어도 이 시간 뒤에는 다시 시도할 수 있다.
  */
 export const JUDGEMENT_CLAIM_MS = 30_000;
@@ -284,9 +284,9 @@ export class BotReviewProblem extends Error {
 export const notFound = (): BotReviewProblem => new BotReviewProblem('not-found', 404, '표본을 찾을 수 없습니다');
 export const retentionEnded = (): BotReviewProblem => new BotReviewProblem('retention-ended', 410, '행동 신호 보존 기한이 지나 표본을 검토할 수 없습니다');
 export const alreadyRecorded = (): BotReviewProblem => new BotReviewProblem('bot-review-already-recorded', 409, '이미 판정을 기록한 표본입니다');
-/** 같은 표본에 두 요청이 겹쳤고 다른 요청이 라벨을 반영하는 중이다. 한 요청만 ApplyLabel을 부른다 */
+/** 같은 세션(같은 표본이거나 다른 배치의 같은 세션)에 두 요청이 겹쳤고 다른 요청이 판정을 반영하는 중이다 */
 export const claimInProgress = (): BotReviewProblem =>
-  new BotReviewProblem('bot-review-claim-in-progress', 409, '다른 요청이 이 표본의 판정을 반영하는 중입니다. 잠시 뒤 다시 확인해 주세요', 1);
+  new BotReviewProblem('bot-review-claim-in-progress', 409, '다른 요청이 이 세션의 판정을 반영하는 중입니다. 잠시 뒤 다시 확인해 주세요', 1);
 export const evidenceRequired = (): BotReviewProblem =>
   new BotReviewProblem('bot-review-evidence-required', 422, '봇으로 판정하려면 행동 요약 밖의 근거를 하나 이상 골라야 합니다');
 export const labelUnavailable = (): BotReviewProblem =>

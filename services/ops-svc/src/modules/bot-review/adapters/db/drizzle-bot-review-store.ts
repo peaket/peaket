@@ -1,11 +1,21 @@
-// 표본 검토 Drizzle 저장소(ops DB, 마이그레이션 0020).
+// 표본 검토 Drizzle 저장소(ops DB, 마이그레이션 0020·0077).
 // 판정 행과 표본 상태(RECORDED)를 같은 트랜잭션에 쓰고, 표본 ID 기본 키가 마지막 가드다.
 // 멱등은 공용 idempotency_record(platform IdempotencyStore)를 업무 쓰기와 같은 트랜잭션에서 쓴다.
-import { and, asc, eq, gt, isNull, lte, ne, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, isNull, lte, or, sql } from 'drizzle-orm';
 import { type Clock, type Database, type DbTransaction, IdempotencyStore, idempotencyKeyReused } from '@peaket/platform';
 import { alreadyRecorded, claimInProgress, type BotReviewBatch, type BotReviewJudgement, type BotReviewSample } from '../../domain/bot-review.js';
-import type { BotReviewStore, BotReviewStorePage, JudgementIdempotency, RecordJudgementCommand, RecordJudgementResult } from '../../domain/ports.js';
-import { botReviewBatch, botReviewJudgement, botReviewSample } from './schema.js';
+import type {
+  BotReviewStore,
+  BotReviewStorePage,
+  ClaimSessionInput,
+  JudgementIdempotency,
+  LabelIntent,
+  RecordJudgementCommand,
+  RecordJudgementResult,
+  ReviewSession,
+  SessionClaim,
+} from '../../domain/ports.js';
+import { botReviewBatch, botReviewJudgement, botReviewSample, botReviewSessionClaim } from './schema.js';
 
 const pgCode = (e: unknown): string | undefined => {
   const any = e as { code?: unknown; cause?: { code?: unknown } } | undefined;
@@ -17,6 +27,10 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 type BatchRow = typeof botReviewBatch.$inferSelect;
 type SampleRow = typeof botReviewSample.$inferSelect;
 type JudgementRow = typeof botReviewJudgement.$inferSelect;
+type ClaimRow = typeof botReviewSessionClaim.$inferSelect;
+
+/** 판정 멱등 기록의 작업 이름(0020의 CHECK 목록) */
+const JUDGEMENT_OPERATION = 'CREATE_BOT_REVIEW_JUDGEMENT';
 
 const batchOf = (r: BatchRow): BotReviewBatch => ({
   batchId: r.id,
@@ -53,6 +67,20 @@ const judgementOf = (r: JudgementRow): BotReviewJudgement => ({
   labelResult: r.labelResult as BotReviewJudgement['labelResult'],
   recordedAtMs: r.recordedAt.getTime(),
 });
+
+/** 남은 의도. 의도 칸은 모두 있거나 모두 비어 있다(0077 bot_review_session_claim_intent_check) */
+const intentOf = (r: ClaimRow): LabelIntent | undefined =>
+  r.verdict && r.evidenceKinds && r.accountRef && r.idempotencyKey && r.requestHash
+    ? {
+        sampleId: r.sampleId,
+        verdict: r.verdict,
+        evidenceKinds: r.evidenceKinds as LabelIntent['evidenceKinds'],
+        idem: { accountRef: r.accountRef, operation: JUDGEMENT_OPERATION, key: r.idempotencyKey, requestHash: new Uint8Array(r.requestHash) },
+      }
+    : undefined;
+
+const sessionIs = (s: ReviewSession) =>
+  and(eq(botReviewSessionClaim.eventId, s.eventId.toLowerCase()), eq(botReviewSessionClaim.verdictEventKey, s.verdictEventKey.toLowerCase()));
 
 export class DrizzleBotReviewStore implements BotReviewStore {
   readonly #idem: IdempotencyStore;
@@ -162,26 +190,6 @@ export class DrizzleBotReviewStore implements BotReviewStore {
     return rows[0] ? judgementOf(rows[0]) : undefined;
   }
 
-  /** 같은 회차·같은 판정 사건 키의 다른 표본 판정 가운데 가장 먼저 기록한 것(고정 SQL) */
-  async findSessionJudgement(query: { eventId: string; verdictEventKey: string; excludeSampleId: string }): Promise<BotReviewJudgement | undefined> {
-    if (!UUID.test(query.eventId) || !UUID.test(query.verdictEventKey) || !UUID.test(query.excludeSampleId)) return undefined;
-    const rows = await this.db.db
-      .select({ judgement: botReviewJudgement })
-      .from(botReviewJudgement)
-      .innerJoin(botReviewSample, eq(botReviewJudgement.sampleId, botReviewSample.id))
-      .innerJoin(botReviewBatch, eq(botReviewSample.batchId, botReviewBatch.id))
-      .where(
-        and(
-          eq(botReviewBatch.eventId, query.eventId.toLowerCase()),
-          eq(botReviewSample.verdictEventKey, query.verdictEventKey.toLowerCase()),
-          ne(botReviewSample.id, query.excludeSampleId.toLowerCase()),
-        ),
-      )
-      .orderBy(asc(botReviewJudgement.recordedAt))
-      .limit(1);
-    return rows[0] ? judgementOf(rows[0].judgement) : undefined;
-  }
-
   async countJudgements(batchId: string): Promise<{ human: number; bot: number; undecided: number }> {
     if (!UUID.test(batchId)) return { human: 0, bot: 0, undecided: 0 };
     const rows = await this.db.db
@@ -200,73 +208,76 @@ export class DrizzleBotReviewStore implements BotReviewStore {
     return { human, bot, undecided };
   }
 
-  async claimJudgement(input: { sampleId: string; claimId: string; nowMs: number; expiresAtMs: number }): Promise<boolean> {
-    if (!UUID.test(input.sampleId)) return false;
-    // 상태·선점을 한 문장에서 조건부로 바꾼다. 두 요청이 동시에 와도 하나만 참이 된다(원자적 UPDATE)
-    const rows = await this.db.db
-      .update(botReviewSample)
-      .set({ judgementClaim: input.claimId, judgementClaimExpiresAt: new Date(input.expiresAtMs) })
-      .where(
-        and(
-          eq(botReviewSample.id, input.sampleId.toLowerCase()),
-          eq(botReviewSample.status, 'PENDING'),
-          or(isNull(botReviewSample.judgementClaim), lte(botReviewSample.judgementClaimExpiresAt, new Date(input.nowMs))),
-        ),
-      )
-      .returning({ id: botReviewSample.id });
-    return rows.length > 0;
+  async claimSession(input: ClaimSessionInput): Promise<SessionClaim> {
+    return this.db.transaction(async (tx) => {
+      const claim = { claimId: input.claimId, claimExpiresAt: new Date(input.expiresAtMs) };
+      // 세션 줄을 먼저 잠근다. 아래 조회는 이 잠금 뒤의 새 스냅숏이라, 방금 끝난 다른 요청의 판정을 놓치지 않는다
+      const locked = await tx
+        .insert(botReviewSessionClaim)
+        .values({ eventId: input.session.eventId, verdictEventKey: input.session.verdictEventKey, sampleId: input.sampleId, ...claim })
+        .onConflictDoUpdate({
+          target: [botReviewSessionClaim.eventId, botReviewSessionClaim.verdictEventKey],
+          set: claim,
+          setWhere: or(isNull(botReviewSessionClaim.claimId), lte(botReviewSessionClaim.claimExpiresAt, new Date(input.nowMs))),
+        })
+        .returning();
+      const row = locked[0];
+      if (!row) return { kind: 'BUSY' };
+
+      const judged = (
+        await tx
+          .select({ judgement: botReviewJudgement })
+          .from(botReviewBatch)
+          .innerJoin(botReviewSample, eq(botReviewSample.batchId, botReviewBatch.id))
+          .innerJoin(botReviewJudgement, eq(botReviewJudgement.sampleId, botReviewSample.id))
+          .where(and(eq(botReviewBatch.eventId, input.session.eventId), eq(botReviewSample.verdictEventKey, input.session.verdictEventKey)))
+          .orderBy(asc(botReviewJudgement.recordedAt))
+      ).map((r) => judgementOf(r.judgement));
+      if (judged.some((j) => j.sampleId === input.sampleId)) {
+        await tx.delete(botReviewSessionClaim).where(sessionIs(input.session));
+        return { kind: 'RECORDED' };
+      }
+      if (judged[0]) return { kind: 'REUSE', judgement: judged[0] };
+
+      const pending = intentOf(row);
+      if (pending) return { kind: 'RESUME', intent: pending };
+      await tx
+        .update(botReviewSessionClaim)
+        .set({
+          sampleId: input.sampleId,
+          ...(input.intent
+            ? {
+                verdict: input.intent.verdict,
+                evidenceKinds: [...input.intent.evidenceKinds],
+                accountRef: input.intent.idem.accountRef,
+                idempotencyKey: input.intent.idem.key,
+                requestHash: Buffer.from(input.intent.idem.requestHash),
+              }
+            : {}),
+        })
+        .where(sessionIs(input.session));
+      return { kind: 'NEW' };
+    });
   }
 
-  async releaseJudgementClaim(input: { sampleId: string; claimId: string }): Promise<void> {
-    if (!UUID.test(input.sampleId)) return;
-    await this.db.db
-      .update(botReviewSample)
-      .set({ judgementClaim: null, judgementClaimExpiresAt: null })
-      .where(and(eq(botReviewSample.id, input.sampleId.toLowerCase()), eq(botReviewSample.judgementClaim, input.claimId)));
+  async releaseSession(input: { session: ReviewSession; claimId: string; keepIntent: boolean }): Promise<void> {
+    const mine = and(sessionIs(input.session), eq(botReviewSessionClaim.claimId, input.claimId));
+    if (input.keepIntent) await this.db.db.update(botReviewSessionClaim).set({ claimId: null, claimExpiresAt: null }).where(mine);
+    else await this.db.db.delete(botReviewSessionClaim).where(mine);
   }
 
   async recordJudgement(command: RecordJudgementCommand): Promise<RecordJudgementResult> {
     if (!UUID.test(command.sampleId)) throw alreadyRecorded();
-    const hash = Buffer.from(command.idem.requestHash);
     try {
       return await this.db.transaction(async (tx) => {
         const rows = await tx.select().from(botReviewJudgement).where(eq(botReviewJudgement.sampleId, command.sampleId)).limit(1);
         if (rows[0]) {
-          const replay = await this.#replayOf(tx, command.idem, hash, command.sampleId);
-          if (!replay) throw alreadyRecorded();
+          if (!command.idem || !(await this.#replayOf(tx, command.idem, command.sampleId))) throw alreadyRecorded();
           return { kind: 'REPLAYED' as const, judgement: judgementOf(rows[0]) };
         }
+        if (!command.idem) return { kind: 'RECORDED' as const, judgement: await this.#write(tx, command) };
         const judgement = await this.#idem.run(tx, command.idem, {
-          execute: async () => {
-            // 선점이 아직 내 것이어야 한다. 수명이 지나 다른 요청이 가져갔으면 여기서 409다(라벨과 판정의 불일치 방지)
-            if (!command.claimId) throw claimInProgress();
-            const updated = await tx
-              .update(botReviewSample)
-              .set({ status: 'RECORDED', judgementClaim: null, judgementClaimExpiresAt: null })
-              .where(
-                and(
-                  eq(botReviewSample.id, command.sampleId),
-                  eq(botReviewSample.status, 'PENDING'),
-                  eq(botReviewSample.judgementClaim, command.claimId),
-                ),
-              )
-              .returning({ id: botReviewSample.id });
-            if (!updated[0]) throw claimInProgress();
-            const inserted = await tx
-              .insert(botReviewJudgement)
-              .values({
-                sampleId: command.sampleId,
-                verdict: command.verdict,
-                evidenceKinds: [...command.evidenceKinds],
-                labelResult: command.labelResult,
-                recordedAt: new Date(command.recordedAtMs),
-              })
-              .onConflictDoNothing()
-              .returning();
-            const value = inserted[0] ? judgementOf(inserted[0]) : undefined;
-            if (!value) throw alreadyRecorded();
-            return { resultRef: command.sampleId, value };
-          },
+          execute: async () => ({ resultRef: command.sampleId, value: await this.#write(tx, command) }),
           replay: async () => {
             const again = await tx.select().from(botReviewJudgement).where(eq(botReviewJudgement.sampleId, command.sampleId)).limit(1);
             if (!again[0]) throw alreadyRecorded();
@@ -282,8 +293,39 @@ export class DrizzleBotReviewStore implements BotReviewStore {
     }
   }
 
+  /** 선점과 의도를 지우고 표본 상태와 판정 행을 쓴다 */
+  async #write(tx: DbTransaction, command: RecordJudgementCommand): Promise<BotReviewJudgement> {
+    // 선점이 아직 내 것이어야 한다. 수명이 지나 다른 요청이 가져갔으면 여기서 409다(라벨과 판정의 불일치 방지)
+    if (!command.claim) throw claimInProgress();
+    const claimed = await tx
+      .delete(botReviewSessionClaim)
+      .where(and(sessionIs(command.claim.session), eq(botReviewSessionClaim.claimId, command.claim.claimId)))
+      .returning({ sampleId: botReviewSessionClaim.sampleId });
+    if (!claimed[0]) throw claimInProgress();
+    const updated = await tx
+      .update(botReviewSample)
+      .set({ status: 'RECORDED' })
+      .where(and(eq(botReviewSample.id, command.sampleId), eq(botReviewSample.status, 'PENDING')))
+      .returning({ id: botReviewSample.id });
+    if (!updated[0]) throw alreadyRecorded();
+    const inserted = await tx
+      .insert(botReviewJudgement)
+      .values({
+        sampleId: command.sampleId,
+        verdict: command.verdict,
+        evidenceKinds: [...command.evidenceKinds],
+        labelResult: command.labelResult,
+        recordedAt: new Date(command.recordedAtMs),
+      })
+      .onConflictDoNothing()
+      .returning();
+    if (!inserted[0]) throw alreadyRecorded();
+    return judgementOf(inserted[0]);
+  }
+
   /** 이미 끝난 표본에 같은 키·같은 지문의 재시도인지 본다. 아니면 false(409)다 */
-  async #replayOf(tx: DbTransaction, idem: JudgementIdempotency, hash: Buffer, sampleId: string): Promise<boolean> {
+  async #replayOf(tx: DbTransaction, idem: JudgementIdempotency, sampleId: string): Promise<boolean> {
+    const hash = Buffer.from(idem.requestHash);
     const rows = (
       await tx.execute(sql`select request_hash, result_ref from idempotency_record
         where account_ref = ${idem.accountRef} and operation = ${idem.operation} and idempotency_key = ${idem.key}`)

@@ -117,7 +117,8 @@ async function run(o: { sample?: string; verdict: string; evidenceKinds?: string
     verdict: o.verdict,
     evidenceKinds,
     actedBy: o.actedBy ?? ACTOR,
-    idem: idem(o.key ?? randomUUID(), body),
+    // 받는 층은 처리자와 멱등 키의 계정을 같은 Principal에서 꺼낸다
+    idem: { ...idem(o.key ?? randomUUID(), body), accountRef: o.actedBy ?? ACTOR },
   });
 }
 

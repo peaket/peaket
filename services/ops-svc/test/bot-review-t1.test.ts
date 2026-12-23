@@ -10,6 +10,7 @@ import { FixtureBotReviewSource } from '../src/modules/bot-review/adapters/fixtu
 import { MemoryBotReviewStore } from '../src/modules/bot-review/adapters/memory-bot-review-store.js';
 import { RecordBotReviewJudgement } from '../src/modules/bot-review/application/record-judgement.js';
 import {
+  BotReviewLabelFailure,
   BotReviewProblem,
   sampleView,
   type BotReviewBatch,
@@ -275,5 +276,28 @@ describe('BOT080-T1 표본 검토 잔여', () => {
       labelResult: 'APPLIED',
     });
     expect((await store.findSample(passedSample.sampleId))?.sample.status).toBe('RECORDED');
+  });
+
+  test('BOT-080 라벨 결과를 모르면 다른 배치의 다른 판정도 먼저 보낸 라벨을 이어 끝낸 뒤 그 판정을 받는다', async () => {
+    const { store, labels, app, log, passedSample, baselineSample } = await sharedSession();
+    const lost: TrustLabels = {
+      apply: async (q) => {
+        await labels.apply(q);
+        throw new BotReviewLabelFailure('unavailable');
+      },
+    };
+    const source = new FixtureBotReviewSource([candidateOf(passedSample)]);
+    const first = { sampleId: passedSample.sampleId, verdict: 'BOT', evidenceKinds: ['CONFIRMED_SIGNAL'], actedBy: ACTOR, idem: idem({ first: true }) };
+    const failed = await rejectionOf(new RecordBotReviewJudgement({ store, source, labels: lost, now: () => NOW }).run(first));
+    expect(failed).toMatchObject({ status: 503, type: 'bot-review-label-unavailable' });
+
+    const other = await app.run({ sampleId: baselineSample.sampleId, verdict: 'HUMAN', evidenceKinds: [], actedBy: id(0xa2), idem: { ...idem({ second: true }), accountRef: id(0xa2) } });
+    expect(other).toMatchObject({ sampleId: baselineSample.sampleId, verdict: 'BOT', evidenceKinds: ['CONFIRMED_SIGNAL'] });
+    expect(labels.calls).toHaveLength(2);
+    expect(labels.calls[1]).toEqual(labels.calls[0]);
+    // 이어 끝낸 판정과 옮겨 적은 판정이 따로 로그에 남는다
+    expect(log.judgements.map((j) => (j as { sampleId: string }).sampleId)).toEqual([passedSample.sampleId, baselineSample.sampleId]);
+    expect(await app.run(first)).toMatchObject({ sampleId: passedSample.sampleId, verdict: 'BOT' });
+    expect(labels.calls).toHaveLength(2);
   });
 });

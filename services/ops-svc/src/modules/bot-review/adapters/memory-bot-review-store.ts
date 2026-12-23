@@ -1,11 +1,22 @@
 // 표본 검토 메모리 저장소(local·ci·단위 시험). 실제 저장은 drizzle-bot-review-store가 한다.
 // 같은 표본에 두 판정이 겹치면 하나만 남고 다른 하나는 already-recorded(409)다.
-// ApplyLabel 전에 표본 단위 선점(claim)을 잡아 한 요청만 라벨을 부르게 한다.
+// ApplyLabel 전에 세션 단위 선점(claim)을 잡아 한 요청만 라벨을 부르게 한다(ADR-0529).
 import { idempotencyKeyReused, idempotencyRequestInProgress } from '@peaket/platform';
 import { alreadyRecorded, claimInProgress, type BotReviewBatch, type BotReviewJudgement, type BotReviewSample, type ReviewKind } from '../domain/bot-review.js';
-import type { BotReviewStore, BotReviewStorePage, JudgementIdempotency, RecordJudgementCommand, RecordJudgementResult } from '../domain/ports.js';
+import type {
+  BotReviewStore,
+  BotReviewStorePage,
+  ClaimSessionInput,
+  JudgementIdempotency,
+  LabelIntent,
+  RecordJudgementCommand,
+  RecordJudgementResult,
+  ReviewSession,
+  SessionClaim,
+} from '../domain/ports.js';
 
 const keyOf = (eventId: string, reviewKind: ReviewKind): string => `${eventId.toLowerCase()}|${reviewKind}`;
+const sessionKeyOf = (s: ReviewSession): string => `${s.eventId}|${s.verdictEventKey}`.toLowerCase();
 const idemKeyOf = (idem: JudgementIdempotency): string => `${idem.accountRef}|${idem.operation}|${idem.key}`;
 const hexOf = (bytes: Uint8Array): string => Buffer.from(bytes).toString('hex');
 
@@ -15,8 +26,8 @@ export class MemoryBotReviewStore implements BotReviewStore {
   readonly #judgements = new Map<string, BotReviewJudgement>();
   /** 멱등 기록: 계정 × 작업 × 키 → 본문 지문과 결과 표본 ID */
   readonly #idempotency = new Map<string, { readonly hash: string; readonly sampleId: string }>();
-  /** 판정 선점: 표본 ID → 선점 ID와 수명 끝 */
-  readonly #claims = new Map<string, { readonly claimId: string; readonly expiresAtMs: number }>();
+  /** 세션 선점과 남은 의도. 선점이 없으면 claimId가 null이다 */
+  readonly #claims = new Map<string, { readonly claimId: string | null; readonly expiresAtMs: number; readonly intent?: LabelIntent | undefined }>();
 
   async findBatch(eventId: string, reviewKind: ReviewKind): Promise<BotReviewBatch | undefined> {
     return this.#batches.get(keyOf(eventId, reviewKind));
@@ -59,23 +70,6 @@ export class MemoryBotReviewStore implements BotReviewStore {
     return this.#judgements.get(sampleId);
   }
 
-  /** 같은 회차·같은 판정 사건 키의 다른 표본 판정 가운데 가장 먼저 기록한 것 */
-  async findSessionJudgement(query: { eventId: string; verdictEventKey: string; excludeSampleId: string }): Promise<BotReviewJudgement | undefined> {
-    const eventId = query.eventId.toLowerCase();
-    const verdictEventKey = query.verdictEventKey.toLowerCase();
-    const excludeSampleId = query.excludeSampleId.toLowerCase();
-    const batches = new Map([...this.#batches.values()].map((b) => [b.batchId, b]));
-    let earliest: BotReviewJudgement | undefined;
-    for (const sample of this.#samples.values()) {
-      if (sample.sampleId === excludeSampleId || sample.verdictEventKey.toLowerCase() !== verdictEventKey) continue;
-      if (batches.get(sample.batchId)?.eventId.toLowerCase() !== eventId) continue;
-      const judgement = this.#judgements.get(sample.sampleId);
-      if (!judgement) continue;
-      if (!earliest || judgement.recordedAtMs < earliest.recordedAtMs) earliest = judgement;
-    }
-    return earliest;
-  }
-
   async countJudgements(batchId: string): Promise<{ human: number; bot: number; undecided: number }> {
     let human = 0;
     let bot = 0;
@@ -91,42 +85,56 @@ export class MemoryBotReviewStore implements BotReviewStore {
     return { human, bot, undecided };
   }
 
-  async claimJudgement(input: { sampleId: string; claimId: string; nowMs: number; expiresAtMs: number }): Promise<boolean> {
-    const sample = this.#samples.get(input.sampleId);
-    if (!sample || sample.status !== 'PENDING') return false;
-    if (this.#judgements.has(input.sampleId)) return false;
-    const current = this.#claims.get(input.sampleId);
-    // 수명이 지난 선점은 빼앗을 수 있다(요청이 죽어도 표본이 영영 막히지 않는다)
-    if (current && current.expiresAtMs > input.nowMs && current.claimId !== input.claimId) return false;
-    this.#claims.set(input.sampleId, { claimId: input.claimId, expiresAtMs: input.expiresAtMs });
-    return true;
+  async claimSession(input: ClaimSessionInput): Promise<SessionClaim> {
+    const key = sessionKeyOf(input.session);
+    const current = this.#claims.get(key);
+    // 수명이 지난 선점은 빼앗을 수 있다(요청이 죽어도 세션이 영영 막히지 않는다)
+    if (current && current.claimId !== null && current.expiresAtMs > input.nowMs) return { kind: 'BUSY' };
+    const judged = this.#judgementsOf(input.session);
+    if (judged.some((j) => j.sampleId === input.sampleId)) {
+      this.#claims.delete(key);
+      return { kind: 'RECORDED' };
+    }
+    const reuse = judged[0];
+    const pending = current?.intent;
+    this.#claims.set(key, { claimId: input.claimId, expiresAtMs: input.expiresAtMs, intent: pending ?? (reuse ? undefined : input.intent) });
+    if (reuse) return { kind: 'REUSE', judgement: reuse };
+    return pending ? { kind: 'RESUME', intent: pending } : { kind: 'NEW' };
   }
 
-  async releaseJudgementClaim(input: { sampleId: string; claimId: string }): Promise<void> {
-    if (this.#claims.get(input.sampleId)?.claimId === input.claimId) this.#claims.delete(input.sampleId);
+  async releaseSession(input: { session: ReviewSession; claimId: string; keepIntent: boolean }): Promise<void> {
+    const key = sessionKeyOf(input.session);
+    const current = this.#claims.get(key);
+    if (current?.claimId !== input.claimId) return;
+    if (input.keepIntent) this.#claims.set(key, { ...current, claimId: null });
+    else this.#claims.delete(key);
+  }
+
+  /** 그 세션의 판정(먼저 기록한 것부터) */
+  #judgementsOf(session: ReviewSession): BotReviewJudgement[] {
+    const batches = new Set([...this.#batches.values()].filter((b) => b.eventId.toLowerCase() === session.eventId.toLowerCase()).map((b) => b.batchId));
+    return [...this.#samples.values()]
+      .filter((s) => batches.has(s.batchId) && s.verdictEventKey.toLowerCase() === session.verdictEventKey.toLowerCase())
+      .flatMap((s) => this.#judgements.get(s.sampleId) ?? [])
+      .sort((a, b) => a.recordedAtMs - b.recordedAtMs);
   }
 
   async recordJudgement(command: RecordJudgementCommand): Promise<RecordJudgementResult> {
     const existing = this.#judgements.get(command.sampleId);
-    const idemKey = idemKeyOf(command.idem);
-    const hash = hexOf(command.idem.requestHash);
+    const idem = command.idem && { key: idemKeyOf(command.idem), hash: hexOf(command.idem.requestHash) };
+    const known = idem && this.#idempotency.get(idem.key);
     if (existing) {
-      const record = this.#idempotency.get(idemKey);
-      if (!record) throw alreadyRecorded();
-      if (record.hash !== hash) throw idempotencyKeyReused();
-      if (record.sampleId !== command.sampleId) throw idempotencyKeyReused();
+      if (!known) throw alreadyRecorded();
+      if (known.hash !== idem.hash || known.sampleId !== command.sampleId) throw idempotencyKeyReused();
       return { kind: 'REPLAYED', judgement: existing };
     }
+    if (known) throw known.hash !== idem.hash ? idempotencyKeyReused() : idempotencyRequestInProgress();
     // 선점 없이 들어온 기록은 받지 않는다(라벨을 부르지 않은 요청이 먼저 쓰면 라벨과 판정이 어긋난다)
-    if (!command.claimId || this.#claims.get(command.sampleId)?.claimId !== command.claimId) throw claimInProgress();
-    const claimed = this.#samples.get(command.sampleId);
-    if (!claimed || claimed.status !== 'PENDING') throw alreadyRecorded();
-    const idemClaim = this.#idempotency.get(idemKey);
-    if (idemClaim) {
-      if (idemClaim.hash !== hash) throw idempotencyKeyReused();
-      throw idempotencyRequestInProgress();
-    }
-    this.#idempotency.set(idemKey, { hash, sampleId: command.sampleId });
+    const sessionKey = command.claim && sessionKeyOf(command.claim.session);
+    if (!sessionKey || this.#claims.get(sessionKey)?.claimId !== command.claim.claimId) throw claimInProgress();
+    const sample = this.#samples.get(command.sampleId);
+    if (!sample || sample.status !== 'PENDING') throw alreadyRecorded();
+    if (idem) this.#idempotency.set(idem.key, { hash: idem.hash, sampleId: command.sampleId });
     const judgement: BotReviewJudgement = {
       sampleId: command.sampleId,
       verdict: command.verdict,
@@ -135,8 +143,8 @@ export class MemoryBotReviewStore implements BotReviewStore {
       recordedAtMs: command.recordedAtMs,
     };
     this.#judgements.set(command.sampleId, judgement);
-    this.#samples.set(command.sampleId, { ...claimed, status: 'RECORDED' });
-    this.#claims.delete(command.sampleId);
+    this.#samples.set(command.sampleId, { ...sample, status: 'RECORDED' });
+    this.#claims.delete(sessionKey);
     return { kind: 'RECORDED', judgement };
   }
 }

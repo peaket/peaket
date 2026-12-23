@@ -1,9 +1,10 @@
-// 표본 검토 Drizzle 스키마(ops DB bot_review_batch·bot_review_sample·bot_review_judgement, 마이그레이션 0020).
+// 표본 검토 Drizzle 스키마(ops DB bot_review_batch·bot_review_sample·bot_review_judgement, 마이그레이션 0020, 세션 선점 bot_review_session_claim은 0077).
 // 카드 표에는 pid·IP·기기 가명·계정 ID·점수 원값·가중치를 두지 않는다(POL-006).
 import { sql } from 'drizzle-orm';
-import { check, index, integer, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { check, customType, index, integer, jsonb, pgTable, primaryKey, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 import type { AppliedVerdict, ReviewBatch, ReviewKind, SampleStatus, SampleTimelineStep } from '../../domain/bot-review.js';
 
+const bytea = customType<{ data: Buffer; driverData: Buffer }>({ dataType: () => 'bytea' });
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
 export const botReviewBatch = pgTable(
@@ -43,12 +44,6 @@ export const botReviewSample = pgTable(
     ordinal: integer('ordinal').notNull(),
     reviewBatch: text('review_batch').notNull().$type<ReviewBatch>(),
     appliedVerdict: text('applied_verdict').notNull().$type<AppliedVerdict>(),
-    /**
-     * 판정 선점. ApplyLabel 전에 조건부 UPDATE로 한 요청만 잡는다.
-     * 기록이 끝나거나 실패하면 비우고, 요청이 죽으면 수명이 지나 다음 요청이 잡는다.
-     */
-    judgementClaim: uuid('judgement_claim'),
-    judgementClaimExpiresAt: at('judgement_claim_expires_at'),
     createdAt: at('created_at').notNull(),
   },
   (t) => [
@@ -78,4 +73,24 @@ export const botReviewJudgement = pgTable(
     check('bot_review_judgement_verdict_check', sql`${t.verdict} in ('HUMAN', 'BOT', 'UNDECIDED')`),
     check('bot_review_judgement_label_result_check', sql`${t.labelResult} in ('APPLIED', 'UNCHANGED', 'DEVICE_NOT_FOUND', 'SKIPPED')`),
   ],
+);
+
+/** 세션 단위 선점과 보낸 라벨의 의도(ADR-0529). 판정하는 동안에만 있고 판정 행을 쓰면 지운다. 제약은 0077에 있다 */
+export const botReviewSessionClaim = pgTable(
+  'bot_review_session_claim',
+  {
+    eventId: uuid('event_id').notNull(),
+    verdictEventKey: uuid('verdict_event_key').notNull(),
+    sampleId: uuid('sample_id')
+      .notNull()
+      .references(() => botReviewSample.id, { onDelete: 'cascade' }),
+    claimId: uuid('claim_id'),
+    claimExpiresAt: at('claim_expires_at'),
+    verdict: text('verdict').$type<'HUMAN' | 'BOT'>(),
+    evidenceKinds: text('evidence_kinds').array(),
+    accountRef: text('account_ref'),
+    idempotencyKey: uuid('idempotency_key'),
+    requestHash: bytea('request_hash'),
+  },
+  (t) => [primaryKey({ columns: [t.eventId, t.verdictEventKey] }), index('bot_review_session_claim_sample_idx').on(t.sampleId)],
 );

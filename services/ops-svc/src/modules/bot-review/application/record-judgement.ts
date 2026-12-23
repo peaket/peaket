@@ -1,11 +1,15 @@
 // 표본 판정 기록(POST /v1/ops/bot-review-samples/{sampleId}/judgement, SCR-067).
 // - 표본마다 한 번이다. Idempotency-Key 재시도는 같은 200, 같은 표본에 다른 본문은 409다(저장소가 가른다).
-// - ApplyLabel 전에 표본 단위 선점(claim)을 잡아 두 검토자가 겹쳐도 한 요청만 라벨을 부른다.
-//   선점을 못 잡으면 다른 요청이 반영 중이므로 409 bot-review-claim-in-progress다.
+// - 판정과 라벨은 세션(회차 × 판정 사건 키)마다 한 번이다(ADR-0529). 두 배치에 같은 세션이 들 수 있어서다.
+//   ApplyLabel 전에 세션 선점(claim)을 잡고 보낼 라벨(의도)을 적는다. 선점을 못 잡으면 409 bot-review-claim-in-progress다.
+//   외부 호출 동안 DB 트랜잭션을 열어 두지 않는다(선점과 기록이 각각 짧은 트랜잭션 하나).
+// - 같은 세션의 앞 판정이 있으면 그 판정을 옮겨 적고 라벨을 부르지 않는다(F-11-2 §3.1.3).
 // - HUMAN·BOT은 trust-svc ApplyLabel(source SAMPLE_REVIEW, 판 1, review_batch, applied_verdict, verdict_event_key)을 부른다.
 //   UNDECIDED는 부르지 않고 판정 행에만 남긴다(ADR-0258 결정 3).
 // - ApplyLabel이 실패하면 판정 행을 커밋하지 않고 503 bot-review-label-unavailable이다(B15).
-//   trust가 성공한 뒤 응답을 잃은 재시도는 같은 판 1이라 changed false이고, 그때 판정 행을 UNCHANGED로 쓴다.
+//   보내지 못했거나 trust가 거절했으면 의도를 지운다. 결과를 모르면(무응답, 저장 전 중단) 의도를 남기고,
+//   다음 요청이 누구의 것이든 같은 건 ID·라벨·처리자로 먼저 끝낸 뒤 제 차례를 이어 간다.
+//   trust가 이미 반영한 의도는 같은 판 1이라 changed false이고, 그때 판정 행을 UNCHANGED로 쓴다.
 import { randomUUID } from 'node:crypto';
 import {
   BotReviewLabelFailure,
@@ -24,8 +28,8 @@ import {
   type JudgementEvidenceKind,
   type LabelResultValue,
 } from '../domain/bot-review.js';
-import type { BotReviewLog, BotReviewSignals, BotReviewSource, BotReviewStore, TrustLabels } from '../domain/ports.js';
-import type { IdempotencyRequest } from '@peaket/platform';
+import type { BotReviewLog, BotReviewSignals, BotReviewSource, BotReviewStore, LabelIntent, RecordJudgementCommand, ReviewSession, TrustLabels } from '../domain/ports.js';
+import { ProblemError, type IdempotencyRequest } from '@peaket/platform';
 
 export interface RecordJudgementInput {
   readonly sampleId: string;
@@ -48,6 +52,14 @@ export interface RecordJudgementDeps {
   readonly accountRef?: ((accountId: string) => string | undefined) | undefined;
 }
 
+type FoundSample = NonNullable<Awaited<ReturnType<BotReviewStore['findSample']>>>;
+
+/** ApplyLabel의 답. unknown이면 trust-svc가 받아 반영했는지 모른다 */
+type LabelOutcome = { readonly kind: 'done'; readonly result: LabelResultValue } | { readonly kind: 'not-applied' } | { readonly kind: 'unknown' };
+
+/** 앞 의도를 끝내면 그 세션에 판정이 생기므로 두 번째에는 옮겨 적거나 끝난다. 하나는 그사이 끝난 다른 요청의 몫이다 */
+const MAX_ROUNDS = 3;
+
 export class RecordBotReviewJudgement {
   constructor(private readonly deps: RecordJudgementDeps) {}
 
@@ -57,76 +69,99 @@ export class RecordBotReviewJudgement {
     if (!isUuid(input.sampleId)) throw notFound();
     const found = await this.deps.store.findSample(input.sampleId.toLowerCase());
     if (!found) throw notFound();
-    const now = this.deps.now();
-    if (now > found.batch.retentionUntilMs) throw retentionEnded();
+    if (this.deps.now() > found.batch.retentionUntilMs) throw retentionEnded();
+    const { sampleId } = found.sample;
+    const session: ReviewSession = { eventId: found.batch.eventId, verdictEventKey: found.sample.verdictEventKey };
+    const needsEvidence = verdict === 'BOT' && evidenceKinds.length === 0;
+    const intent: LabelIntent | undefined = verdict === 'UNDECIDED' || needsEvidence ? undefined : { sampleId, verdict, evidenceKinds, idem: input.idem };
 
-    const existing = await this.deps.store.findJudgement(found.sample.sampleId);
-    let claimId: string | undefined;
-    let labelResult: LabelResultValue;
-    /** 같은 세션의 앞 판정. 있으면 새 라벨을 만들지 않고 그 판정을 복사한다 */
-    let reused: BotReviewJudgement | undefined;
-    if (existing) {
-      // 이미 끝난 표본이다. 저장소가 같은 키의 재시도면 같은 판정을, 다른 본문이면 409를 돌려준다.
-      // 라벨은 다시 부르지 않는다(같은 판 1 재시도는 trust도 changed false로 답한다).
-      labelResult = existing.labelResult;
-    } else {
-      reused = await this.deps.store.findSessionJudgement({
-        eventId: found.batch.eventId,
-        verdictEventKey: found.sample.verdictEventKey,
-        excludeSampleId: found.sample.sampleId,
-      });
-      // 재사용은 새 라벨을 만들지 않으므로 근거 필수 검사를 건너뛴다. 새 BOT 판정만 근거를 요구한다
-      if (!reused && verdict === 'BOT' && evidenceKinds.length === 0) throw evidenceRequired();
-      // 라벨을 부르기 전에 표본 단위 선점을 잡는다. 두 검토자가 다른 키로 동시에 와도 한 요청만 라벨을 부른다
-      const claim = randomUUID();
-      const claimed = await this.deps.store.claimJudgement({
-        sampleId: found.sample.sampleId,
-        claimId: claim,
+    for (let round = 0; round < MAX_ROUNDS; round++) {
+      const existing = await this.deps.store.findJudgement(sampleId);
+      if (existing) {
+        // 이미 끝난 표본이다. 저장소가 같은 키의 재시도면 같은 판정을, 아니면 409를 돌려준다. 라벨은 다시 부르지 않는다
+        return (await this.deps.store.recordJudgement({ ...existing, idem: input.idem })).judgement;
+      }
+      const claimId = randomUUID();
+      const now = this.deps.now();
+      const claim = await this.deps.store.claimSession({
+        session,
+        sampleId,
+        claimId,
         nowMs: now,
         expiresAtMs: now + JUDGEMENT_CLAIM_MS,
+        ...(intent ? { intent } : {}),
       });
-      if (!claimed) {
-        // 그사이 다른 요청이 기록을 끝냈으면 그 판정으로 이어간다(같은 키 재시도는 200, 다른 본문은 409).
-        // 아직 라벨을 반영하는 중이면 이 요청은 409다
-        const raced = await this.deps.store.findJudgement(found.sample.sampleId);
-        if (!raced) throw claimInProgress();
-        labelResult = raced.labelResult;
-      } else {
-        claimId = claim;
-        try {
-          // 앞 판정이 있으면 그 판정(verdict·evidenceKinds·labelResult)을 그대로 쓰고 ApplyLabel을 부르지 않는다.
-          // 두 배치에 같은 세션이 들어가도 trust-svc 라벨은 한 번만 바뀐다(F-11-2 §3.1.3).
-          labelResult = reused ? reused.labelResult : verdict === 'UNDECIDED' ? 'SKIPPED' : await this.#applyLabel(found, verdict, input.actedBy, now);
-        } catch (e) {
-          // 라벨을 못 반영했으면 판정 행을 쓰지 않고 선점을 푼다(같은 키로 다시 시도할 수 있게)
-          await this.#release(found.sample.sampleId, claim);
-          throw e;
+      switch (claim.kind) {
+        case 'BUSY':
+          // 그사이 다른 요청이 이 표본의 기록을 끝냈으면 그 판정으로 이어간다. 아직 반영하는 중이면 409다
+          if (await this.deps.store.findJudgement(sampleId)) continue;
+          throw claimInProgress();
+        case 'RECORDED':
+          continue;
+        case 'RESUME':
+          await this.#resume(session, claimId, claim.intent);
+          continue;
+        case 'REUSE': {
+          // 새 라벨을 만들지 않으므로 근거 필수 검사를 하지 않는다
+          const { verdict: v, evidenceKinds: kinds, labelResult } = claim.judgement;
+          const command = { sampleId, verdict: v, evidenceKinds: kinds, labelResult, recordedAtMs: now, claim: { session, claimId }, idem: input.idem };
+          return this.#record(found, command, input.actedBy, claim.judgement.sampleId);
+        }
+        case 'NEW': {
+          if (needsEvidence) {
+            await this.#release(session, claimId, false);
+            throw evidenceRequired();
+          }
+          const labelResult = intent ? await this.#label(found, session, claimId, intent, false) : 'SKIPPED';
+          return this.#record(found, { sampleId, verdict, evidenceKinds, labelResult, recordedAtMs: now, claim: { session, claimId }, idem: input.idem }, input.actedBy);
         }
       }
     }
+    throw claimInProgress();
+  }
 
-    const storedVerdict = reused?.verdict ?? verdict;
-    const storedEvidenceKinds = reused?.evidenceKinds ?? evidenceKinds;
+  /** 앞 요청이 남긴 의도를 처음 검토자의 이름으로 끝낸다: 같은 라벨을 이어 보내고 그 표본의 판정을 적는다 */
+  async #resume(session: ReviewSession, claimId: string, intent: LabelIntent): Promise<void> {
+    const found = await this.deps.store.findSample(intent.sampleId);
+    // 의도 줄은 표본을 외래 키로 가리켜 표본이 지워지면 함께 지워진다. 그사이 지워졌으면 다음 차례가 새로 시작한다
+    if (!found) return this.#release(session, claimId, false);
+    const labelResult = await this.#label(found, session, claimId, intent, true);
+    const { sampleId, verdict, evidenceKinds, idem } = intent;
+    const command = { sampleId, verdict, evidenceKinds, labelResult, recordedAtMs: this.deps.now(), claim: { session, claimId } };
+    try {
+      await this.#record(found, { ...command, idem }, idem.accountRef);
+    } catch (e) {
+      if (!(e instanceof ProblemError && e.type.endsWith('idempotency-key-reused'))) throw e;
+      // 처음 검토자가 그 키를 이미 다른 요청에 썼다. 키 때문에 세션이 막히지 않게 멱등 기록 없이 판정만 적는다.
+      // 실패한 기록이 선점을 풀었으므로 의도가 남은 채 다시 잡는다
+      const now = this.deps.now();
+      const again = await this.deps.store.claimSession({ session, sampleId, claimId, nowMs: now, expiresAtMs: now + JUDGEMENT_CLAIM_MS });
+      if (again.kind !== 'RESUME') return;
+      await this.#record(found, command, idem.accountRef);
+    }
+  }
+
+  /** 의도대로 라벨을 보낸다. 실패하면 선점을 풀고 503이다. 이어 보내는 의도(resumed)는 앞에서 반영됐을 수 있어 늘 남긴다 */
+  async #label(found: FoundSample, session: ReviewSession, claimId: string, intent: LabelIntent, resumed: boolean): Promise<LabelResultValue> {
+    const outcome = await this.#applyLabel(found, intent.verdict, intent.idem.accountRef);
+    if (outcome.kind === 'done') return outcome.result;
+    await this.#release(session, claimId, resumed || outcome.kind === 'unknown');
+    throw labelUnavailable();
+  }
+
+  /** 판정을 적고 지표·로그를 남긴다. 적지 못하면 선점만 풀고 의도는 남긴다(라벨은 이미 나갔을 수 있다) */
+  async #record(found: FoundSample, command: RecordJudgementCommand & { readonly claim: { readonly session: ReviewSession; readonly claimId: string } }, actedBy: string, reusedFromSampleId?: string): Promise<BotReviewJudgement> {
+    const labelled = reusedFromSampleId === undefined && command.verdict !== 'UNDECIDED';
     let recorded: Awaited<ReturnType<BotReviewStore['recordJudgement']>>;
     try {
-      recorded = await this.deps.store.recordJudgement({
-        sampleId: found.sample.sampleId,
-        verdict: storedVerdict,
-        evidenceKinds: storedEvidenceKinds,
-        labelResult,
-        recordedAtMs: now,
-        ...(claimId !== undefined ? { claimId } : {}),
-        idem: input.idem,
-      });
+      recorded = await this.deps.store.recordJudgement(command);
     } catch (e) {
-      if (claimId !== undefined) await this.#release(found.sample.sampleId, claimId);
+      await this.#release(command.claim.session, command.claim.claimId, labelled);
       throw e;
     }
-    // 저장소가 기록과 함께 선점을 비우지만, 재시도 경로(이미 있는 판정)는 비우지 않으므로 한 번 더 푼다
-    if (claimId !== undefined) await this.#release(found.sample.sampleId, claimId);
     if (recorded.kind === 'RECORDED') {
       this.deps.signals?.judgement(recorded.judgement.verdict, recorded.judgement.labelResult);
-      const accountRef = this.deps.accountRef?.(input.actedBy);
+      const accountRef = this.deps.accountRef?.(actedBy);
       this.deps.log?.judgement({
         sampleId: found.sample.sampleId,
         verdict: recorded.judgement.verdict,
@@ -134,60 +169,52 @@ export class RecordBotReviewJudgement {
         label: recorded.judgement.labelResult,
         atMs: recorded.judgement.recordedAtMs,
         ...(accountRef ? { accountRef } : {}),
-        ...(reused ? { reusedFromSampleId: reused.sampleId } : {}),
+        ...(reusedFromSampleId ? { reusedFromSampleId } : {}),
       });
     }
     return recorded.judgement;
   }
 
   /** 선점을 푼다. 풀지 못해도 수명이 지나면 다시 잡을 수 있으므로 원래 오류를 가리지 않는다 */
-  async #release(sampleId: string, claimId: string): Promise<void> {
+  async #release(session: ReviewSession, claimId: string, keepIntent: boolean): Promise<void> {
     try {
-      await this.deps.store.releaseJudgementClaim({ sampleId, claimId });
+      await this.deps.store.releaseSession({ session, claimId, keepIntent });
     } catch {
-      // 아래 판정 기록·503이 이미 사용자에게 갈 답이다
+      // 판정 기록 오류나 503이 이미 사용자에게 갈 답이다
     }
   }
 
-  /** ApplyLabel. 실패는 503 label-unavailable이고 판정 행을 쓰지 않는다 */
-  async #applyLabel(found: NonNullable<Awaited<ReturnType<BotReviewStore['findSample']>>>, verdict: Exclude<BotReviewVerdict, 'UNDECIDED'>, actedBy: string, now: number): Promise<LabelResultValue> {
+  async #applyLabel(found: FoundSample, label: LabelIntent['verdict'], actedBy: string): Promise<LabelOutcome> {
+    const { sampleId, verdictEventKey, reviewBatch, appliedVerdict } = found.sample;
+    const { eventId } = found.batch;
+    const failed = (reason: BotReviewLabelFailure['reason']): void => {
+      this.deps.signals?.labelFailure(reason);
+      this.deps.log?.labelFailure({ sampleId, reason, atMs: this.deps.now() });
+    };
     const labels = this.deps.labels;
     if (!labels) {
-      this.deps.signals?.labelFailure('unavailable');
-      this.deps.log?.labelFailure({ sampleId: found.sample.sampleId, reason: 'unavailable', atMs: now });
-      throw labelUnavailable();
+      failed('unavailable');
+      return { kind: 'not-applied' };
     }
     let pid: string | undefined;
     try {
-      pid = await this.deps.source.pidOf({ eventId: found.batch.eventId, verdictEventKey: found.sample.verdictEventKey });
+      pid = await this.deps.source.pidOf({ eventId, verdictEventKey });
     } catch {
       // 라벨을 부르려면 원장의 pid가 필요하다. 읽지 못하면 라벨 실패로 보고 판정 행을 쓰지 않는다
-      this.deps.signals?.labelFailure('unavailable');
-      this.deps.log?.labelFailure({ sampleId: found.sample.sampleId, reason: 'unavailable', atMs: now });
-      throw labelUnavailable();
+      failed('unavailable');
+      return { kind: 'not-applied' };
     }
     if (!pid) {
-      this.deps.signals?.labelFailure('device-not-found');
-      this.deps.log?.labelFailure({ sampleId: found.sample.sampleId, reason: 'device-not-found', atMs: now });
-      throw labelUnavailable();
+      failed('device-not-found');
+      return { kind: 'not-applied' };
     }
     try {
-      const applied = await labels.apply({
-        sampleId: found.sample.sampleId,
-        label: verdict,
-        eventId: found.batch.eventId,
-        pid,
-        reviewBatch: found.sample.reviewBatch,
-        appliedVerdict: found.sample.appliedVerdict,
-        verdictEventKey: found.sample.verdictEventKey,
-        actedBy,
-      });
-      return labelResultOf(applied);
+      return { kind: 'done', result: labelResultOf(await labels.apply({ sampleId, label, eventId, pid, reviewBatch, appliedVerdict, verdictEventKey, actedBy })) };
     } catch (e) {
       const reason = e instanceof BotReviewLabelFailure ? e.reason : 'unavailable';
-      this.deps.signals?.labelFailure(reason);
-      this.deps.log?.labelFailure({ sampleId: found.sample.sampleId, reason, atMs: now });
-      throw labelUnavailable();
+      failed(reason);
+      // 거절(INVALID_ARGUMENT·ALREADY_EXISTS·NOT_FOUND)은 trust-svc가 아무것도 바꾸지 않은 답이다. 나머지는 반영했는지 모른다
+      return { kind: reason === 'unavailable' ? 'unknown' : 'not-applied' };
     }
   }
 }

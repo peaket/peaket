@@ -651,7 +651,7 @@ export const PROBLEM_TYPES = {
   'booth-rate-limited': { status: 429, title: "부스 코드 시도가 너무 많습니다. 잠시 뒤 다시 시도해 주세요" },
   'bot-review-already-recorded': { status: 409, title: "이미 판정을 기록한 표본입니다" },
   'bot-review-assign-conflict': { status: 409, title: "표본 배치를 만드는 요청이 겹쳤습니다" },
-  'bot-review-claim-in-progress': { status: 409, title: "다른 요청이 이 표본의 판정을 반영하는 중입니다" },
+  'bot-review-claim-in-progress': { status: 409, title: "다른 요청이 이 세션의 판정을 반영하는 중입니다" },
   'bot-review-evidence-required': { status: 422, title: "봇으로 판정하려면 행동 요약 밖의 근거가 하나 이상 필요합니다" },
   'bot-review-label-unavailable': { status: 503, title: "봇 라벨을 반영하지 못했습니다" },
   'bot-review-source-unavailable': { status: 503, title: "표본 후보 원장에 닿지 못했습니다" },

@@ -68,16 +68,59 @@ export interface BotReviewStorePage {
   readonly nextOrdinal: number | null;
 }
 
+/** 두 배치에 함께 들 수 있는 같은 세션. 판정과 라벨은 이 단위로 한 번이다(ADR-0529) */
+export interface ReviewSession {
+  readonly eventId: string;
+  readonly verdictEventKey: string;
+}
+
+/**
+ * ApplyLabel을 부르기 전에 적는 의도. 결과를 모르고 끝나면 남고, 다음 요청이 같은 건 ID(sampleId)·라벨·처리자로 이어 보낸다.
+ * trust-svc는 같은 건 ID·판 1을 한 번만 반영하므로 이어 보내도 라벨이 늘지 않는다.
+ */
+export interface LabelIntent {
+  readonly sampleId: string;
+  readonly verdict: Exclude<BotReviewVerdict, 'UNDECIDED'>;
+  readonly evidenceKinds: readonly JudgementEvidenceKind[];
+  /** 처음 검토자의 멱등 키. accountRef가 처리자이고, 이어 끝낸 판정을 이 키로 기록해 그 검토자의 재시도가 같은 200을 받는다 */
+  readonly idem: JudgementIdempotency;
+}
+
+export interface ClaimSessionInput {
+  readonly session: ReviewSession;
+  readonly sampleId: string;
+  readonly claimId: string;
+  readonly nowMs: number;
+  readonly expiresAtMs: number;
+  /** 새로 보낼 라벨. 라벨을 부르지 않는 판정(UNDECIDED)과 근거가 빠진 요청은 싣지 않는다 */
+  readonly intent?: LabelIntent;
+}
+
+/**
+ * 세션 선점의 답. NEW·REUSE·RESUME만 선점을 쥔다.
+ * - BUSY: 다른 요청이 이 세션을 판정하는 중이다
+ * - RECORDED: 이 표본은 이미 판정했다
+ * - REUSE: 같은 세션의 다른 표본을 이미 판정했다. 그 판정을 옮겨 적는다
+ * - RESUME: 앞 요청이 라벨을 보냈는지 모른 채 끝났다. 그 의도부터 끝낸다
+ * - NEW: 처음이다. 넘긴 의도를 적었다
+ */
+export type SessionClaim =
+  | { readonly kind: 'BUSY' }
+  | { readonly kind: 'RECORDED' }
+  | { readonly kind: 'REUSE'; readonly judgement: BotReviewJudgement }
+  | { readonly kind: 'RESUME'; readonly intent: LabelIntent }
+  | { readonly kind: 'NEW' };
+
 export interface RecordJudgementCommand {
   readonly sampleId: string;
   readonly verdict: BotReviewVerdict;
   readonly evidenceKinds: readonly JudgementEvidenceKind[];
   readonly labelResult: LabelResultValue;
   readonly recordedAtMs: number;
-  /** 판정 선점 ID. 기록할 때 이 선점이 아직 내 것이어야 한다(겹친 요청은 409) */
-  readonly claimId?: string;
-  /** 계정 × 작업 × 키 범위의 멱등 키. 같은 키·같은 본문 재시도는 같은 판정을 돌려준다 */
-  readonly idem: JudgementIdempotency;
+  /** 세션 선점. 기록할 때 아직 내 것이어야 하고(겹친 요청은 409) 기록과 함께 지운다. 이미 끝난 표본의 재시도면 없다 */
+  readonly claim?: { readonly session: ReviewSession; readonly claimId: string };
+  /** 계정 × 작업 × 키 범위의 멱등 키. 같은 키·같은 본문 재시도는 같은 판정을 돌려준다. 이어 끝내는 판정의 키를 이미 다른 요청에 썼을 때만 없다 */
+  readonly idem?: JudgementIdempotency;
 }
 
 export interface RecordJudgementResult {
@@ -96,23 +139,11 @@ export interface BotReviewStore {
   listSamples(query: BotReviewStoreListQuery): Promise<BotReviewStorePage>;
   findSample(sampleId: string): Promise<{ readonly sample: BotReviewSample; readonly batch: BotReviewBatch } | undefined>;
   findJudgement(sampleId: string): Promise<BotReviewJudgement | undefined>;
-  /**
-   * 같은 회차·같은 판정 사건 키를 가진 다른 표본(다른 배치)의 판정. 두 묶음에 같은 세션이 들어갔을 때
-   * 앞 판정을 재사용하고 ApplyLabel을 두 번 부르지 않는 데 쓴다(F-11-2 §3.1.3, bot-defense §9).
-   */
-  findSessionJudgement(query: {
-    readonly eventId: string;
-    readonly verdictEventKey: string;
-    readonly excludeSampleId: string;
-  }): Promise<BotReviewJudgement | undefined>;
   countJudgements(batchId: string): Promise<{ readonly human: number; readonly bot: number; readonly undecided: number }>;
-  /**
-   * 표본 단위 판정 선점. ApplyLabel을 부르기 전에 한 요청만 참이 된다.
-   * 이미 기록했거나 다른 요청이 선점 중(수명이 안 지남)이면 거짓이다.
-   */
-  claimJudgement(input: { readonly sampleId: string; readonly claimId: string; readonly nowMs: number; readonly expiresAtMs: number }): Promise<boolean>;
-  /** 선점을 푼다. 내 선점일 때만 지운다(다른 요청의 선점을 지우지 않는다) */
-  releaseJudgementClaim(input: { readonly sampleId: string; readonly claimId: string }): Promise<void>;
+  /** 세션 단위 판정 선점(짧은 트랜잭션 하나). 앞 판정·남은 의도 확인과 새 의도 적기를 선점과 함께 한다 */
+  claimSession(input: ClaimSessionInput): Promise<SessionClaim>;
+  /** 선점을 푼다. 내 선점일 때만 바꾼다. keepIntent면 의도를 남기고(라벨 결과를 모름) 아니면 줄째 지운다 */
+  releaseSession(input: { readonly session: ReviewSession; readonly claimId: string; readonly keepIntent: boolean }): Promise<void>;
   recordJudgement(command: RecordJudgementCommand): Promise<RecordJudgementResult>;
 }
 

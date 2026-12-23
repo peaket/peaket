@@ -2,7 +2,7 @@
 // 마이그레이션 0020의 표 셋에 실제로 쓰고, 카드·판정 행에 pid·기기 가명·IP·점수 원값·메모 칸이 없는지 정보 스키마까지 본다.
 // 같은 표본 두 판정·같은 Idempotency-Key 재시도·HUMAN_BASELINE 근거 422·기한 지남 410을 실제 표와 실제 멱등 기록으로 본다.
 import 'reflect-metadata';
-import { randomUUID } from 'node:crypto';
+import { createHash, randomUUID } from 'node:crypto';
 import { createDatabase, createService, fakeClock, type Database } from '@peaket/platform';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -11,7 +11,9 @@ import { AppModule } from '../src/app.module.js';
 import { DrizzleBotReviewStore } from '../src/modules/bot-review/adapters/db/drizzle-bot-review-store.js';
 import { FixtureBotReviewSource } from '../src/modules/bot-review/adapters/fixture-bot-review-source.js';
 import type { BotReviewBatch, BotReviewCandidate, BotReviewSample, ApplySampleLabelInput, TrustLabels } from '../src/modules/bot-review/index.js';
-import type { AppliedSampleLabel } from '../src/modules/bot-review/domain/ports.js';
+import { RecordBotReviewJudgement } from '../src/modules/bot-review/application/record-judgement.js';
+import { BotReviewLabelFailure, JUDGEMENT_CLAIM_MS } from '../src/modules/bot-review/domain/bot-review.js';
+import type { AppliedSampleLabel, BotReviewStore } from '../src/modules/bot-review/domain/ports.js';
 import { FakeIdentity, quiet } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
@@ -243,10 +245,10 @@ describe('FR-049 표본 검토(PostgreSQL)', () => {
     const { rows } = (await adminDb.query('select count(*)::int as n from bot_review_judgement where sample_id = $1', [target])) as { rows: { n: number }[] };
     expect(rows).toEqual([{ n: 0 }]);
     // 표본은 처음 그대로 열려 있다. 뒤의 진행 시험이 같은 표본을 근거와 함께 BOT으로 판정한다
-    const sample = (await adminDb.query('select status, judgement_claim, judgement_claim_expires_at from bot_review_sample where id = $1', [target])) as {
-      rows: { status: string; judgement_claim: string | null; judgement_claim_expires_at: Date | null }[];
+    const sample = (await adminDb.query('select s.status, c.claim_id from bot_review_sample s left join bot_review_session_claim c on c.verdict_event_key = s.verdict_event_key where s.id = $1', [target])) as {
+      rows: { status: string; claim_id: string | null }[];
     };
-    expect(sample.rows).toEqual([{ status: 'PENDING', judgement_claim: null, judgement_claim_expires_at: null }]);
+    expect(sample.rows).toEqual([{ status: 'PENDING', claim_id: null }]);
   });
 
   test('FR-049 기한이 지난 배치는 진행·목록·판정이 410이고 열린 배치는 200이다', async () => {
@@ -290,11 +292,11 @@ describe('FR-049 표본 검토(PostgreSQL)', () => {
       rows: { verdict: string; n: number }[];
     };
     expect(rows).toEqual([{ verdict: 'HUMAN', n: 1 }]);
-    // 선점 칸은 기록 뒤 비어 다음 표본 판정을 막지 않는다
-    const sample = (await adminDb.query('select status, judgement_claim, judgement_claim_expires_at from bot_review_sample where id = $1', [raceSample.sampleId])) as {
-      rows: { status: string; judgement_claim: string | null; judgement_claim_expires_at: Date | null }[];
+    // 선점 줄은 기록과 함께 지워진다
+    const sample = (await adminDb.query('select s.status, c.claim_id from bot_review_sample s left join bot_review_session_claim c on c.verdict_event_key = s.verdict_event_key where s.id = $1', [raceSample.sampleId])) as {
+      rows: { status: string; claim_id: string | null }[];
     };
-    expect(sample.rows).toEqual([{ status: 'RECORDED', judgement_claim: null, judgement_claim_expires_at: null }]);
+    expect(sample.rows).toEqual([{ status: 'RECORDED', claim_id: null }]);
   });
 
   test('FR-049 진행은 실제 판정 행을 세고 UNDECIDED를 분모에서 뺀 잠정 중간 결과를 준다', async () => {
@@ -309,5 +311,193 @@ describe('FR-049 표본 검토(PostgreSQL)', () => {
     expect(pending.items).toEqual([]);
     const recorded = json(await get(`/v1/ops/events/${EVENT}/bot-review-samples?status=RECORDED`)) as { items: { sampleId: string }[] };
     expect(recorded.items.map((x) => x.sampleId).sort()).toEqual([passedSamples[0]!.sampleId, passedSamples[1]!.sampleId, passedSamples[2]!.sampleId].sort());
+  });
+});
+
+// 두 배치(PASSED_SAMPLE·HUMAN_BASELINE)에 같은 세션이 함께 든 회차. 세션마다 라벨은 한 건 ID·한 값으로만 나가야 한다(ADR-0529).
+describe('BOT-080 같은 세션의 동시 판정(PostgreSQL)', () => {
+  const LEAD = identity.ops('cs_lead');
+  const judge = (headers: Record<string, string>, sampleId: string, body: unknown, key = randomUUID()) =>
+    svc.http.inject({ method: 'POST', url: `/v1/ops/bot-review-samples/${sampleId}/judgement`, headers: { ...headers, 'idempotency-key': key, 'content-type': 'application/json' }, payload: JSON.stringify(body) });
+  const BOT = { verdict: 'BOT', evidenceKinds: ['CONFIRMED_SIGNAL'] };
+  const HUMAN = { verdict: 'HUMAN' };
+
+  /** 새 회차에 세션 n개를 두 배치에 함께 넣는다 */
+  async function sharedSessions(n: number): Promise<{ passed: BotReviewSample; baseline: BotReviewSample }[]> {
+    const eventId = randomUUID();
+    const passed = batchOf({ eventId });
+    const baseline = batchOf({ eventId, reviewKind: 'HUMAN_BASELINE' });
+    const pairs = Array.from({ length: n }, (_, i) => {
+      const verdictEventKey = randomUUID();
+      return { passed: sampleOf(passed, i, { verdictEventKey }), baseline: sampleOf(baseline, i, { verdictEventKey }) };
+    });
+    await store.insertBatch(passed, pairs.map((p) => p.passed));
+    await store.insertBatch(baseline, pairs.map((p) => p.baseline));
+    for (const { passed: s } of pairs) {
+      candidates.push({ sessionRef: s.sessionRef, verdictEventKey: s.verdictEventKey, pid: `pid-${s.sampleId}`, reviewBatch: s.reviewBatch, appliedVerdict: s.appliedVerdict, riskBand: null, behaviorSummaryBand: null, timeline: [], evidenceAvailable: [], occurredAtMs: NOW, openAtMs: NOW - 3_600_000 });
+    }
+    return pairs;
+  }
+  const callsOf = (s: BotReviewSample) => labels.calls.filter((c) => c.verdictEventKey === s.verdictEventKey);
+  const verdictsOf = async (pair: { passed: BotReviewSample; baseline: BotReviewSample }) => {
+    const { rows } = (await adminDb.query('select sample_id, verdict, evidence_kinds from bot_review_judgement where sample_id = any($1::uuid[])', [[pair.passed.sampleId, pair.baseline.sampleId]])) as {
+      rows: { sample_id: string; verdict: string; evidence_kinds: string[] }[];
+    };
+    return Object.fromEntries(rows.map((r) => [r.sample_id === pair.passed.sampleId ? 'passed' : 'baseline', r.verdict]));
+  };
+  const app = (over: { store?: BotReviewStore; labels?: TrustLabels; now?: () => number } = {}) =>
+    new RecordBotReviewJudgement({ store, source: new FixtureBotReviewSource(candidates), labels, now: () => NOW, ...over });
+  const input = (sampleId: string, body: { verdict: string; evidenceKinds?: string[] }, actedBy: string = randomUUID(), key: string = randomUUID()) => ({
+    sampleId,
+    ...body,
+    actedBy,
+    idem: { accountRef: actedBy, operation: 'CREATE_BOT_REVIEW_JUDGEMENT', key, requestHash: createHash('sha256').update(sampleId + JSON.stringify(body)).digest() },
+  });
+
+  test('BOT-080 ① 두 검토자가 두 배치의 같은 세션을 동시에 판정하면 라벨은 한 번이고 진 쪽은 409, 다시 보내면 앞 판정을 받는다', async () => {
+    const [pair] = await sharedSessions(1);
+    let started!: () => void;
+    const startedAt = new Promise<void>((resolve) => (started = resolve));
+    let release!: () => void;
+    const gate = new Promise<void>((resolve) => (release = resolve));
+    labels.holdFirst = async () => {
+      started();
+      await gate;
+    };
+    const first = judge(AGENT, pair!.passed.sampleId, HUMAN);
+    await startedAt;
+    const key = randomUUID();
+    const second = await judge(LEAD, pair!.baseline.sampleId, BOT, key);
+    release();
+    expect((await first).statusCode).toBe(200);
+    expect(callsOf(pair!.passed)).toHaveLength(1);
+    expect(second.statusCode, second.payload).toBe(409);
+    expect(String(json(second).type)).toMatch(/bot-review-claim-in-progress$/);
+    expect(second.headers['retry-after']).toBe('1');
+
+    const again = await judge(LEAD, pair!.baseline.sampleId, BOT, key);
+    expect(again.statusCode, again.payload).toBe(200);
+    expect(json(again)).toMatchObject({ sampleId: pair!.baseline.sampleId, verdict: 'HUMAN' });
+    expect(callsOf(pair!.passed)).toHaveLength(1);
+    expect(await verdictsOf(pair!)).toEqual({ passed: 'HUMAN', baseline: 'HUMAN' });
+  });
+
+  test('BOT-080 ② 세션 스무 개를 두 검토자가 한꺼번에 판정해도 세션마다 라벨은 한 번이고 판정이 서로 다르지 않다', async () => {
+    const pairs = await sharedSessions(20);
+    const answers = await Promise.all(pairs.flatMap((p) => [judge(AGENT, p.passed.sampleId, HUMAN), judge(LEAD, p.baseline.sampleId, BOT)]));
+    for (const r of answers) expect([200, 409], r.payload).toContain(r.statusCode);
+    for (const [i, pair] of pairs.entries()) {
+      expect(callsOf(pair.passed), `세션 ${i}`).toHaveLength(1);
+      expect([answers[2 * i]!.statusCode, answers[2 * i + 1]!.statusCode], `세션 ${i}`).toContain(200);
+      expect(new Set(Object.values(await verdictsOf(pair))).size, `세션 ${i}`).toBe(1);
+    }
+  });
+
+  test('BOT-080 ③ 라벨 결과를 모르면 다른 검토자의 다른 판정도 먼저 보낸 건 ID·라벨을 이어 끝낸 뒤 그 판정을 받는다', async () => {
+    const [pair] = await sharedSessions(1);
+    const lost: TrustLabels = {
+      apply: async (q) => {
+        await labels.apply(q);
+        throw new BotReviewLabelFailure('unavailable');
+      },
+    };
+    const agent = randomUUID();
+    const first = input(pair!.passed.sampleId, BOT, agent);
+    await expect(app({ labels: lost }).run(first)).rejects.toMatchObject({ status: 503, type: 'bot-review-label-unavailable' });
+    expect(await verdictsOf(pair!)).toEqual({});
+
+    const other = await app().run(input(pair!.baseline.sampleId, HUMAN));
+    expect(other).toMatchObject({ sampleId: pair!.baseline.sampleId, verdict: 'BOT', evidenceKinds: ['CONFIRMED_SIGNAL'] });
+    // 이어 보낸 요청은 처음과 글자까지 같다(건 ID·라벨·처리자). trust-svc가 같은 판으로 보고 한 번만 바꾼다
+    expect(callsOf(pair!.passed)).toHaveLength(2);
+    expect(callsOf(pair!.passed)[1]).toEqual(callsOf(pair!.passed)[0]);
+    expect(callsOf(pair!.passed)[0]).toMatchObject({ sampleId: pair!.passed.sampleId, label: 'BOT', actedBy: agent });
+    // 처음 검토자가 같은 키로 다시 보내면 제 판정을 받고 라벨은 더 나가지 않는다
+    expect(await app().run(first)).toMatchObject({ sampleId: pair!.passed.sampleId, verdict: 'BOT' });
+    expect(callsOf(pair!.passed)).toHaveLength(2);
+    expect(await verdictsOf(pair!)).toEqual({ passed: 'BOT', baseline: 'BOT' });
+  });
+
+  test('BOT-080 ④ 라벨을 보낸 뒤 저장 전에 프로세스가 죽으면 선점 수명까지 409이고, 그 뒤 요청이 앞 라벨을 이어 끝낸다', async () => {
+    const [pair] = await sharedSessions(1);
+    let dead = false;
+    const dyingStore = new Proxy(store, {
+      get(target, name) {
+        const value = Reflect.get(target, name, target) as unknown;
+        if (typeof value !== 'function') return value;
+        return async (...args: unknown[]) => {
+          if (dead) throw new Error('프로세스가 죽었다');
+          return (value as (...a: unknown[]) => unknown).apply(target, args);
+        };
+      },
+    });
+    const dying: TrustLabels = {
+      apply: async (q) => {
+        const answer = await labels.apply(q);
+        dead = true;
+        return answer;
+      },
+    };
+    await expect(app({ store: dyingStore, labels: dying }).run(input(pair!.passed.sampleId, BOT))).rejects.toThrow('프로세스가 죽었다');
+
+    const next = input(pair!.baseline.sampleId, HUMAN);
+    await expect(app().run(next)).rejects.toMatchObject({ status: 409, type: 'bot-review-claim-in-progress' });
+    expect(callsOf(pair!.passed)).toHaveLength(1);
+    const later = () => NOW + JUDGEMENT_CLAIM_MS;
+    expect(await app({ now: later }).run(next)).toMatchObject({ verdict: 'BOT' });
+    expect(callsOf(pair!.passed)).toHaveLength(2);
+    expect(callsOf(pair!.passed)[1]).toEqual(callsOf(pair!.passed)[0]);
+    expect(await verdictsOf(pair!)).toEqual({ passed: 'BOT', baseline: 'BOT' });
+  });
+
+  test('BOT-080 ⑤ trust-svc가 분명히 거절한 라벨은 남지 않아 다른 검토자가 제 판정을 새로 보낸다', async () => {
+    const [pair] = await sharedSessions(1);
+    const rejecting: TrustLabels = {
+      apply: async () => {
+        throw new BotReviewLabelFailure('invalid-argument');
+      },
+    };
+    await expect(app({ labels: rejecting }).run(input(pair!.passed.sampleId, BOT))).rejects.toMatchObject({ status: 503 });
+    expect(await app().run(input(pair!.baseline.sampleId, HUMAN))).toMatchObject({ verdict: 'HUMAN' });
+    expect(callsOf(pair!.passed)).toEqual([expect.objectContaining({ sampleId: pair!.baseline.sampleId, label: 'HUMAN' })]);
+  });
+
+  test('BOT-080 ⑥ 남은 라벨의 멱등 키를 처음 검토자가 다른 요청에 썼어도 세션이 막히지 않는다', async () => {
+    const [pair, other] = await sharedSessions(2);
+    const lost: TrustLabels = {
+      apply: async (q) => {
+        await labels.apply(q);
+        throw new BotReviewLabelFailure('unavailable');
+      },
+    };
+    const agent = randomUUID();
+    const key = randomUUID();
+    await expect(app({ labels: lost }).run(input(pair!.passed.sampleId, BOT, agent, key))).rejects.toMatchObject({ status: 503 });
+    expect(await app().run(input(other!.passed.sampleId, HUMAN, agent, key))).toMatchObject({ verdict: 'HUMAN' });
+
+    expect(await app().run(input(pair!.baseline.sampleId, HUMAN))).toMatchObject({ verdict: 'BOT' });
+    expect(new Set(callsOf(pair!.passed).map((c) => `${c.sampleId} ${c.label}`))).toEqual(new Set([`${pair!.passed.sampleId} BOT`]));
+    expect(await verdictsOf(pair!)).toEqual({ passed: 'BOT', baseline: 'BOT' });
+  });
+
+  test('BOT-080 ⑦ 판정이 끝나거나 근거 없는 봇 판정이 거절되면 선점 줄과 처리자 ID가 남지 않고, 표본이 지워지면 남은 의도도 지워진다', async () => {
+    const [done, refused, pending] = await sharedSessions(3);
+    await app().run(input(done!.passed.sampleId, HUMAN));
+    await expect(app().run(input(refused!.passed.sampleId, { verdict: 'BOT' }))).rejects.toMatchObject({ status: 422 });
+    const lost: TrustLabels = {
+      apply: async () => {
+        throw new BotReviewLabelFailure('unavailable');
+      },
+    };
+    await expect(app({ labels: lost }).run(input(pending!.passed.sampleId, HUMAN))).rejects.toMatchObject({ status: 503 });
+    const left = async () =>
+      (
+        (await adminDb.query('select sample_id, claim_id, verdict from bot_review_session_claim where verdict_event_key = any($1::uuid[])', [[done!, refused!, pending!].map((p) => p.passed.verdictEventKey)])) as {
+          rows: unknown[];
+        }
+      ).rows;
+    expect(await left()).toEqual([{ sample_id: pending!.passed.sampleId, claim_id: null, verdict: 'HUMAN' }]);
+    await adminDb.query('delete from bot_review_batch where id = $1', [pending!.passed.batchId]);
+    expect(await left()).toEqual([]);
   });
 });
