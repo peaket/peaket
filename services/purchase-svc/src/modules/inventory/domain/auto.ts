@@ -50,7 +50,7 @@ export interface AutoHoldInput {
   fingerprint: string;
   /** 희망 매수(분리 후보에서 고를 수) */
   count: number;
-  /** 이번 페이지의 후보 묶음(최대 AUTO_CANDIDATE_PAGE개) */
+  /** 이번 페이지의 후보 묶음(최대 AUTO_CANDIDATE_PAGE개). 남은 자리 찾기에서는 고른 묶음들이고, 분리 묶음은 비어 보이는 좌석만 담는다 */
   groups: readonly AutoCandidateGroup[];
   /** groups의 첫 후보 묶음 차례(0부터). 이어 찾기에서는 auto_cur에서 시작한 페이지의 첫 차례고, 남은 자리 찾기에서는 고른 첫 묶음의 차례다 */
   cursor: number;
@@ -87,7 +87,7 @@ export const AUTO_CANDIDATE_PAGE = 32;
 export const AUTO_CURSOR_PAGES = 32;
 /** 이어 찾기가 못 찾은 뒤 남은 자리를 묻는 횟수의 상한 [가정](ADR-0522). 묻기 전마다 비트맵을 새로 읽는다 */
 export const AUTO_LEFTOVER_PAGES = 32;
-/** 남은 자리를 한 번에 묻는 좌석 수의 상한 [가정](ADR-0522). 분리 묶음은 하나가 32석이라 묶음 수만 세면 Lua 한 번이 1,024석을 받아 샤드를 오래 쓴다 */
+/** 남은 자리를 한 번에 묻는 좌석 수의 상한 [가정](ADR-0522). 분리 묶음은 비어 보이는 좌석만 센다. 분리 묶음 하나가 32석까지라 묶음 수만 세면 Lua 한 번이 1,024석을 받아 샤드를 오래 쓴다 */
 export const AUTO_LEFTOVER_SEATS = 128;
 /** 한 회차의 후보 묶음 상한. 넘으면 커서가 앞쪽만 돌고, 뒤쪽 좌석은 수동 선택으로 넘어간다(5만 석에서도 1MB 안팎) */
 export const AUTO_CANDIDATE_MAX = 16_384;
@@ -193,26 +193,41 @@ export function autoCandidatesOf(seats: readonly SeatRef[], c: AutoCondition, ti
   return { groups: groups.slice(0, AUTO_CANDIDATE_MAX), tiers: [...tiers].sort(), wheelchairSeats: wheelchairSeatsByTier(seats, tiers) };
 }
 
+/** 남은 자리 찾기가 고른 묶음 하나 */
+export interface LeftoverPick {
+  /** 후보 목록에서의 차례(0부터) */
+  position: number;
+  /** Lua에 넘길 묶음. 분리 묶음이면 비어 보이는 좌석만 담은 새 객체다 */
+  group: AutoCandidateGroup;
+}
+
 /**
- * 비트맵에서 비어 보이는 후보 묶음의 차례(0부터)를 선호 차례대로 최대 AUTO_CANDIDATE_PAGE개 고른다(남은 자리 찾기, ADR-0522).
- * 고른 묶음의 좌석 수 합이 AUTO_LEFTOVER_SEATS를 넘게 되면 그 앞에서 멈추되, 적어도 한 묶음은 고른다. 뒤의 작은 묶음을 당겨 넣으면 선호 차례가 바뀌므로 건너뛰지 않는다.
+ * 비트맵에서 비어 보이는 후보 묶음을 선호 차례대로 최대 AUTO_CANDIDATE_PAGE개 고른다(남은 자리 찾기, ADR-0522).
  * 연석 묶음은 모든 좌석이, 분리 묶음은 count개 이상의 좌석이 비어야 한다(자동 배정 Lua가 잡는 조건과 같다).
+ * 분리 묶음은 비어 보이는 좌석만 선호 차례 그대로 넘긴다. 찬 좌석까지 세면 한 번에 몇 묶음 못 물어, 요청이 몰릴 때 자리가 남았는데 409가 난다.
+ * 넘길 좌석 수 합이 AUTO_LEFTOVER_SEATS를 넘게 되면 그 앞에서 멈추되, 적어도 한 묶음은 고른다. 뒤의 작은 묶음을 당겨 넣으면 선호 차례가 바뀌므로 건너뛰지 않는다.
+ * @param groups 모든 요청이 함께 쓰는 후보 목록(바꾸지 않는다)
  * @param taken SeatStore.takenSeats의 비트맵. 없는 바이트는 빈 것으로 본다
  * @param skip 이미 물어 다시 고르지 않을 묶음의 차례
  */
-export function leftoverPositions(groups: readonly AutoCandidateGroup[], count: number, taken: Uint8Array, skip: ReadonlySet<number>): number[] {
+export function leftoverPicks(groups: readonly AutoCandidateGroup[], count: number, taken: Uint8Array, skip: ReadonlySet<number>): LeftoverPick[] {
   const free = (s: SeatRef): boolean => ((taken[s.index >> 3] ?? 0) & (0x80 >> (s.index & 7))) === 0;
-  const fits = (g: AutoCandidateGroup): boolean => (g.split ? g.seats.filter(free).length >= count : g.seats.every(free));
-  const positions: number[] = [];
+  /** 넘길 묶음. 맞지 않으면 undefined */
+  const askable = (g: AutoCandidateGroup): AutoCandidateGroup | undefined => {
+    if (!g.split) return g.seats.every(free) ? g : undefined;
+    const seats = g.seats.filter(free);
+    return seats.length >= count ? { ...g, seats } : undefined;
+  };
+  const picks: LeftoverPick[] = [];
   let seats = 0;
-  for (let p = 0; p < groups.length && positions.length < AUTO_CANDIDATE_PAGE; p++) {
-    const g = groups[p]!;
-    if (skip.has(p) || !fits(g)) continue;
-    seats += g.seats.length;
-    if (positions.length > 0 && seats > AUTO_LEFTOVER_SEATS) break;
-    positions.push(p);
+  for (let position = 0; position < groups.length && picks.length < AUTO_CANDIDATE_PAGE; position++) {
+    const group = skip.has(position) ? undefined : askable(groups[position]!);
+    if (!group) continue;
+    seats += group.seats.length;
+    if (picks.length > 0 && seats > AUTO_LEFTOVER_SEATS) break;
+    picks.push({ position, group });
   }
-  return positions;
+  return picks;
 }
 
 /** 후보 목록에서 등급 ID별 휠체어석 수를 센다(희망 조건 검사용) */

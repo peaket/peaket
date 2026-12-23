@@ -16,7 +16,7 @@ import {
   SeatStoreUnavailable,
 } from '../domain/hold.js';
 import { holdSeatsView } from '../domain/hold-lifecycle.js';
-import { type AutoAssignResult, type AutoCondition, AUTO_CANDIDATE_PAGE, AUTO_CURSOR_PAGES, AUTO_LEFTOVER_PAGES, autoConditionProblem, autoFingerprint, type AutoHoldResult, leftoverPositions } from '../domain/auto.js';
+import { type AutoAssignResult, type AutoCondition, AUTO_CANDIDATE_PAGE, AUTO_CURSOR_PAGES, AUTO_LEFTOVER_PAGES, autoConditionProblem, autoFingerprint, type AutoCandidateGroup, type AutoHoldResult, leftoverPicks } from '../domain/auto.js';
 import { seatLuaErrorOf } from '../domain/lua-errors.js';
 import {
   HOLD_ATTEMPTS,
@@ -534,10 +534,10 @@ export class HoldSeats {
     const field = autoCursorField(auto);
     const keepUntilMs = config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS;
     /**
-     * 후보 묶음들(차례, 오름차순)을 한 번 묻는다. 잡았으면 응답, 모두 찼으면(NEXT) 다음 커서다. 그 밖의 답은 거절로 던진다.
-     * 묶음이 띄엄띄엄이어도 cursor는 첫 묶음의 차례다. Lua가 셈하는 다음 공유 커서가 실제로 잡은 묶음의 다음을 넘지 않는다
+     * 후보 묶음들(목록 차례)을 한 번 묻는다. first는 첫 묶음의 차례다. 잡았으면 응답, 모두 찼으면(NEXT) 다음 커서다. 그 밖의 답은 거절로 던진다.
+     * 묶음이 띄엄띄엄이어도 Lua가 셈하는 다음 공유 커서가 실제로 잡은 묶음의 다음을 넘지 않는다
      */
-    const ask = async (positions: readonly number[]): Promise<HoldResponse | number> => {
+    const ask = async (first: number, groups: readonly AutoCandidateGroup[]): Promise<HoldResponse | number> => {
       const opt = callOptions();
       let r: AutoHoldResult;
       try {
@@ -551,8 +551,8 @@ export class HoldSeats {
               idempotencyKey: c.idempotencyKey,
               fingerprint: autoFingerprint(auto),
               count: auto.count,
-              groups: positions.map((p) => list.groups[p]!),
-              cursor: positions[0]!,
+              groups,
+              cursor: first,
               cursorField: field,
               limit: policy.limit,
               keepUntilMs,
@@ -615,10 +615,11 @@ export class HoldSeats {
     // 공유 커서가 다음 자리를 건너뛰게 하므로 물은 수가 아니라 묶음의 차례를 기억한다
     const asked = new Set<number>();
     for (let page = 0; page < AUTO_CURSOR_PAGES; page++) {
-      const positions = list.groups.slice(cursor, cursor + AUTO_CANDIDATE_PAGE).map((_, i) => cursor + i);
+      const groups = list.groups.slice(cursor, cursor + AUTO_CANDIDATE_PAGE);
+      const positions = groups.map((_, i) => cursor + i);
       if (positions.every((p) => asked.has(p))) break;
       for (const p of positions) asked.add(p);
-      const r = await ask(positions);
+      const r = await ask(cursor, groups);
       if (typeof r !== 'number') return r;
       cursor = r % list.groups.length;
     }
@@ -636,10 +637,13 @@ export class HoldSeats {
         if (err instanceof SeatStoreUnavailable) throw this.#deferred(err);
         throw err;
       }
-      const positions = leftoverPositions(list.groups, auto.count, taken, retried);
-      if (positions.length === 0) break;
-      for (const p of positions) retried.add(p);
-      const r = await ask(positions);
+      const picks = leftoverPicks(list.groups, auto.count, taken, retried);
+      if (picks.length === 0) break;
+      for (const p of picks) retried.add(p.position);
+      const r = await ask(
+        picks[0]!.position,
+        picks.map((p) => p.group),
+      );
       if (typeof r !== 'number') return r;
     }
 
