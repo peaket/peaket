@@ -100,6 +100,13 @@ test('WI-16 화면 ② 지금보다 뒤여야 하는 규칙은 오픈 시각을 
   assert.deepEqual(check({ openAt: '2026-12-10T21:00' }, before, '120', late), ['openAt']);
 });
 
+test('WI-16 화면 ③ 입장 시작이나 종료 예정만 고쳐도 새 규칙 둘을 함께 봐, 그대로 둔 칸이 어긋나면 그 칸을 짚는다(서버와 같다)', () => {
+  const shortEnd = roundDraftOf(event({ endsAt: '2026-12-24T11:59:00.000Z' }));
+  assert.deepEqual(check({ entryOpensAt: '2026-12-24T18:30' }, shortEnd), ['endsAt']);
+  const earlyEntry = roundDraftOf(event({ entryOpensAt: '2026-12-23T09:59:00.000Z' }));
+  assert.deepEqual(check({ endsAt: '2026-12-24T21:30' }, earlyEntry), ['entryOpensAt']);
+});
+
 test('WI-19 ⑥ 버전이 어긋나면(412) 새로 불러오게 하고, 그 밖의 거절은 까닭과 칸을 가른다', () => {
   const of = (status, type, extensions = {}) => roundSaveProblemOf({ status, type, title: '서버 제목', detail: '서버 설명', extensions });
   const stale = of(412, 'precondition-failed');

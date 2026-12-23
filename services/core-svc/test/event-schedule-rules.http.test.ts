@@ -1,6 +1,6 @@
 // 받는 층: 회차 일정 새 규칙(WI-15·WI-16, ADR-0507 결정 1, SCR-021, FR-022).
 // 규칙: 지금 < 오픈 < 판매 종료(공연 시작 24시간 전) ≤ 입장 시작 ≤ 공연 시작, 공연 종료 예정 ≥ 공연 시작 + 러닝타임(없으면 종료 > 시작).
-// 공연 등록·회차 더하기는 모두 보고, 회차 고치기는 공연 시작·입장 시작·종료를 바꿀 때만 새 규칙 둘을 본다.
+// 공연 등록·회차 더하기는 모두 보고, 회차 고치기는 공연 시작·입장 시작·종료 가운데 하나라도 바꿀 때만 새 규칙 둘을 함께 본다.
 // 메모리 저장소로 세 경로를 HTTP로 본다. 실제 DB에서 러닝타임을 읽는지는 test-int/registration.int.test.ts의 WI-15·WI-16이 본다.
 import 'reflect-metadata';
 import { createService, fakeClock } from '@peaket/platform';
@@ -163,6 +163,17 @@ describe('회차 고치기의 새 일정 규칙(WI-16)', () => {
     const old = await oldEnd();
     invalid(await patchEvent(old.eventId, { endsAt: '2026-12-24T11:58:00Z' }), 0, '옛 회차');
     expect((await patchEvent(old.eventId, { endsAt: END_120 })).statusCode).toBe(200);
+  });
+
+  test('WI-16 ⑨ 입장 시작이나 종료 예정만 고쳐도 새 규칙 둘을 함께 봐, 그대로 둔 칸이 어긋난 옛 회차는 422이고 함께 고치면 받는다', async () => {
+    const end = await oldEnd();
+    invalid(await patchEvent(end.eventId, { entryOpensAt: START }), 0, '종료 예정이 짧은 옛 회차의 입장 시작');
+    expect(versionOf(end.eventId)).toBe(1);
+    expect((await patchEvent(end.eventId, { entryOpensAt: START, endsAt: END_120 })).statusCode).toBe(200);
+    const entry = await oldEntry();
+    invalid(await patchEvent(entry.eventId, { endsAt: END_120 }), 0, '입장 시작이 이른 옛 회차의 종료 예정');
+    expect(versionOf(entry.eventId)).toBe(1);
+    expect((await patchEvent(entry.eventId, { endsAt: END_120, entryOpensAt: SALE_END })).statusCode).toBe(200);
   });
 
   test('WI-16 ⑤ 공연 시작을 늦춰 입장 시작이나 종료 예정이 새 규칙에 어긋나면 422이고 함께 옮기면 받는다', async () => {

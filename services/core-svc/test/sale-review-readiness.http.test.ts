@@ -4,22 +4,29 @@
 // 막힌 요청을 풀 길로, 한 번도 승인되지 않은 공연은 오픈 시각이 지나도 회차 시각을 고친다(WI-20).
 // 메모리 저장소로 두 HTTP 경로를 본다. payment 지급대행 등록만 짝 대역이다. 실제 DB 읽기는 test-int/sale-review-db.int.test.ts가 본다.
 import 'reflect-metadata';
-import { createService, fakeClock } from '@peaket/platform';
+import { createService } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
-import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import type { PendingEvent } from '../src/modules/catalog/domain/registration.js';
-import { MemoryCatalogRepository } from '../src/modules/catalog/index.js';
+import { OPS_SALE_STORE, type SaleStore } from '../src/modules/catalog/domain/sale-ports.js';
+import { MemoryCatalogRepository, type PayoutRegistrationView } from '../src/modules/catalog/index.js';
 import { RecordingPayoutRegistration, type RegisterInput } from './payout-registration-double.js';
 import { seedImages } from './production-images.js';
 import { FakeIdentity, NOW_MS, quiet } from './support.js';
 
-/** 등록이 도는 사이에 다른 일이 끼어드는 순서를 만든다(답은 짝 대역 그대로) */
+/** 등록(요청)이나 등록 읽기(승인)가 도는 사이에 다른 일이 끼어드는 순서를 만든다(답은 짝 대역 그대로) */
 class InterruptedPayout extends RecordingPayoutRegistration {
   during: (() => void) | undefined;
   override async register(input: RegisterInput): Promise<{ holderChecked: boolean }> {
     const answer = await super.register(input);
     this.during?.();
+    return answer;
+  }
+  duringRead: (() => void) | undefined;
+  override async read(promoterId: string): Promise<PayoutRegistrationView> {
+    const answer = await super.read(promoterId);
+    this.duringRead?.();
     return answer;
   }
 }
@@ -55,6 +62,7 @@ beforeEach(() => {
   now = NOW_MS;
   payout.reset();
   payout.during = undefined;
+  payout.duringRead = undefined;
 });
 
 interface Seeded {
@@ -65,7 +73,7 @@ interface Seeded {
 interface Round {
   inMs: number;
   startDay?: number;
-  cancelled?: boolean;
+  status?: 'CANCELLED' | 'POSTPONED';
 }
 
 /** 공연 하나. images가 없으면 승인 요청에 필요한 최소 이미지를 갖춘다 */
@@ -84,9 +92,9 @@ function seed(o: { saleReview?: 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED';
     rejectionReason: null,
   });
   seedImages(repo, id, o.images);
-  const eventIds = (o.rounds ?? [{ inMs: DAY }]).map(({ inMs, startDay, cancelled }) => {
+  const eventIds = (o.rounds ?? [{ inMs: DAY }]).map(({ inMs, startDay, status }) => {
     const eventId = randomUUID();
-    repo.events.set(eventId, { id: eventId, productionId: id, venueId: null, openAt: new Date(NOW_MS + inMs), startsAt: new Date(NOW_MS + (startDay ?? 40) * DAY), status: cancelled ? 'CANCELLED' : 'SCHEDULED' });
+    repo.events.set(eventId, { id: eventId, productionId: id, venueId: null, openAt: new Date(NOW_MS + inMs), startsAt: new Date(NOW_MS + (startDay ?? 40) * DAY), status: status ?? 'SCHEDULED' });
     return eventId;
   });
   return { id, eventIds };
@@ -151,9 +159,10 @@ async function requestAccepted(p: Seeded, label: string): Promise<void> {
   expect(r.statusCode, `${label} ${r.payload}`).toBe(202);
   expect(repo.productions.get(p.id), label).toMatchObject({ saleReview: 'SUBMITTED', saleSubmittedAt: new Date(now) });
 }
-async function approveBlocked(p: Seeded, label: string, eventIds: string[], added: string[] = []): Promise<void> {
+/** 승인이 막혔고 공연 행과 회차 규모가 그대로다. send를 주면 그 방법으로 승인을 보낸다 */
+async function approveBlocked(p: Seeded, label: string, eventIds: string[], added: string[] = [], send = () => approve(p, added)): Promise<void> {
   const before = structuredClone(repo.productions.get(p.id));
-  const r = await approve(p, added);
+  const r = await send();
   expect(r.statusCode, `${label} ${r.payload}`).toBe(422);
   expect(problem(r), label).toMatchObject(openPassed(eventIds));
   expect(repo.productions.get(p.id), label).toEqual(before);
@@ -216,8 +225,11 @@ describe('판매 승인 요청의 오픈 시각 조건(WI-17)', () => {
     await requestAccepted(seed({ rounds: [{ inMs: 1 }] }), '1ms 뒤');
   });
 
-  test('WI-17 ② 첫 승인 요청에서 취소된 회차의 지난 오픈은 보지 않는다', async () => {
-    await requestAccepted(seed({ rounds: [{ inMs: -HOUR, cancelled: true }, { inMs: DAY }] }), '취소 회차');
+  test('WI-17 ② 첫 승인 요청에서 취소된 회차의 지난 오픈은 보지 않고, 연기된 회차의 지난 오픈은 막는다', async () => {
+    await requestAccepted(seed({ rounds: [{ inMs: -HOUR, status: 'CANCELLED' }, { inMs: DAY }] }), '취소 회차');
+    const postponed = seed({ rounds: [{ inMs: -HOUR, status: 'POSTPONED' }, { inMs: DAY, startDay: 41 }] });
+    payout.reset();
+    await requestBlocked(postponed, '연기 회차', openPassed([postponed.eventIds[0]!]));
   });
 
   test('WI-17 ③ 재승인 요청은 이미 오픈한 회차가 있어도 받고, 그 회차의 다른 칸을 고친 변경분도 받는다', async () => {
@@ -229,11 +241,12 @@ describe('판매 승인 요청의 오픈 시각 조건(WI-17)', () => {
     }
   });
 
-  test('WI-17 ④ 재승인 요청은 더한 회차와 오픈을 바꾼 회차의 지난 오픈만 시작 차례로 짚어 422다', async () => {
-    const p = seed({ saleReview: 'REJECTED', approvedBefore: true, rounds: [{ inMs: -DAY, startDay: 38 }, { inMs: DAY, startDay: 40 }] });
-    repo.eventChanges.set(p.id, { [p.eventIds[1]!]: { openAt: new Date(NOW_MS) } });
+  test('WI-17 ④ 재승인 요청은 더한 회차와 오픈을 바꾼 회차의 지난 오픈만 바꾼 뒤의 시작 차례로 짚어 422다', async () => {
+    const p = seed({ saleReview: 'REJECTED', approvedBefore: true, rounds: [{ inMs: -DAY, startDay: 38 }, { inMs: DAY, startDay: 40 }, { inMs: DAY, startDay: 41 }] });
+    // 40일 회차를 42일로 옮겨 41일 회차 뒤로 보낸다. 공개된 시작으로 줄 세우면 차례가 뒤집힌다
+    repo.eventChanges.set(p.id, { [p.eventIds[1]!]: { openAt: new Date(NOW_MS), startsAt: new Date(NOW_MS + 42 * DAY) }, [p.eventIds[2]!]: { openAt: new Date(NOW_MS) } });
     const added = addPending(p, { inMs: 0, startDay: 39 });
-    await requestBlocked(p, '더한 회차와 바꾼 회차', openPassed([added, p.eventIds[1]!]));
+    await requestBlocked(p, '더한 회차와 바꾼 회차', openPassed([added, p.eventIds[2]!, p.eventIds[1]!]));
   });
 
   test('WI-17 ⑤ 재승인 요청에서 오픈을 뒤로 바꿨거나, 바꿨다가 공개된 시각으로 되돌렸거나, 취소된 회차는 막지 않는다', async () => {
@@ -244,13 +257,24 @@ describe('판매 승인 요청의 오픈 시각 조건(WI-17)', () => {
     };
     await changedTo('뒤로 바꿈', { inMs: -HOUR }, 1);
     await changedTo('되돌림', { inMs: -HOUR }, -HOUR);
-    await changedTo('취소 회차', { inMs: DAY, cancelled: true }, -HOUR);
+    await changedTo('취소 회차', { inMs: DAY, status: 'CANCELLED' }, -HOUR);
   });
 
   test('WI-17 ⑥ 지급대행 등록이 도는 사이 오픈 시각이 되면 잠금 안에서 다시 보고 422다', async () => {
     const p = seed({ rounds: [{ inMs: 1_000 }] });
     payout.during = () => void (now = NOW_MS + 1_000);
     await requestBlocked(p, '등록 중 오픈', openPassed(p.eventIds), 1);
+  });
+
+  test('WI-17 ⑫ 이미지와 오픈 시각이 함께 걸리면 등록 전에도 등록이 도는 사이에도 이미지를 먼저 알린다', async () => {
+    await requestBlocked(seed({ images: { poster: 0, detail: 1 }, rounds: [{ inMs: -HOUR }] }), '등록 전', imagesMissing(['POSTER']));
+    const p = seed({ images: { poster: 0, detail: 0 }, rounds: [{ inMs: 1_000 }] });
+    const images = seedImages(repo, p.id);
+    payout.during = () => {
+      repo.images.delete(images.details[0]!);
+      now = NOW_MS + 1_000;
+    };
+    await requestBlocked(p, '등록 중', imagesMissing(['DETAIL']), 1);
   });
 });
 
@@ -263,8 +287,10 @@ describe('판매 승인의 오픈 시각 조건(WI-17)', () => {
     await approveAccepted(seed({ saleReview: 'SUBMITTED', rounds: [{ inMs: 1 }] }), '1ms 뒤');
   });
 
-  test('WI-17 ⑧ 첫 승인에서 취소된 회차의 지난 오픈은 보지 않는다', async () => {
-    await approveAccepted(seed({ saleReview: 'SUBMITTED', rounds: [{ inMs: -HOUR, cancelled: true }, { inMs: DAY }] }), '취소 회차');
+  test('WI-17 ⑧ 첫 승인에서 취소된 회차의 지난 오픈은 보지 않고, 연기된 회차의 지난 오픈은 막는다', async () => {
+    await approveAccepted(seed({ saleReview: 'SUBMITTED', rounds: [{ inMs: -HOUR, status: 'CANCELLED' }, { inMs: DAY }] }), '취소 회차');
+    const postponed = seed({ saleReview: 'SUBMITTED', rounds: [{ inMs: -HOUR, status: 'POSTPONED' }, { inMs: DAY, startDay: 41 }] });
+    await approveBlocked(postponed, '연기 회차', [postponed.eventIds[0]!]);
   });
 
   test('WI-17 ⑨ 재승인은 이미 오픈한 회차가 있어도 하고, 그 회차의 다른 칸을 고친 변경분과 공개된 시각으로 되돌린 오픈도 싣는다', async () => {
@@ -275,14 +301,43 @@ describe('판매 승인의 오픈 시각 조건(WI-17)', () => {
     expect(repo.events.get(added)?.openAt).toEqual(new Date(NOW_MS + 1));
   });
 
-  test('WI-17 ⑩ 재승인은 더한 회차와 오픈을 바꾼 회차의 지난 오픈만 짚어 422이고 변경분을 남긴다', async () => {
-    const p = seed({ saleReview: 'SUBMITTED', approvedBefore: true, rounds: [{ inMs: -DAY, startDay: 38 }, { inMs: DAY, startDay: 40 }] });
-    const change = { [p.eventIds[1]!]: { openAt: new Date(NOW_MS - 1) } };
+  test('WI-17 ⑩ 재승인은 더한 회차와 오픈을 바꾼 회차의 지난 오픈만 바꾼 뒤의 시작 차례로 짚어 422이고 변경분을 남긴다', async () => {
+    const p = seed({ saleReview: 'SUBMITTED', approvedBefore: true, rounds: [{ inMs: -DAY, startDay: 38 }, { inMs: DAY, startDay: 40 }, { inMs: DAY, startDay: 41 }] });
+    const change = { [p.eventIds[1]!]: { openAt: new Date(NOW_MS - 1), startsAt: new Date(NOW_MS + 42 * DAY) }, [p.eventIds[2]!]: { openAt: new Date(NOW_MS - 1) } };
     repo.eventChanges.set(p.id, change);
     const added = addPending(p, { inMs: 0, startDay: 39 });
-    await approveBlocked(p, '더한 회차와 바꾼 회차', [added, p.eventIds[1]!], [added]);
+    await approveBlocked(p, '더한 회차와 바꾼 회차', [added, p.eventIds[2]!, p.eventIds[1]!], [added]);
     expect(repo.pending.get(p.id)?.map((e) => e.eventId)).toEqual([added]);
     expect(repo.eventChanges.get(p.id)).toEqual(change);
+  });
+
+  test('WI-17 ⑬ 승인이 지급대행 등록을 읽는 사이 오픈 시각이 되면 422이며 아무것도 바꾸지 않는다', async () => {
+    const p = seed({ saleReview: 'SUBMITTED', rounds: [{ inMs: 1_000 }] });
+    payout.duringRead = () => void (now = NOW_MS + 1_000);
+    await approveBlocked(p, '읽는 중 오픈', p.eventIds);
+    expect(payout.reads).toEqual([TENANT]);
+  });
+
+  test('WI-17 ⑭ 승인이 다른 승인의 잠금을 기다리는 사이 오픈 시각이 되면 잠금 안에서 시계를 다시 읽어 422다', async () => {
+    const p = seed({ saleReview: 'SUBMITTED', rounds: [{ inMs: 1_000 }] });
+    const store = svc.app.get<SaleStore>(OPS_SALE_STORE);
+    let release = () => {};
+    const holding = store.withScaleChangeLock(TENANT, () => new Promise<void>((resolve) => (release = resolve)));
+    // 통과 감시: 진짜 잠금을 그대로 부르고, 승인이 잠금 앞에 이른 때만 안다
+    const lock = vi.spyOn(store, 'withScaleChangeLock');
+    try {
+      await approveBlocked(p, '기다리는 중 오픈', p.eventIds, [], async () => {
+        const answer = approve(p, []);
+        await vi.waitFor(() => expect(lock).toHaveBeenCalledTimes(1));
+        now = NOW_MS + 1_000;
+        release();
+        return answer;
+      });
+    } finally {
+      release();
+      lock.mockRestore();
+      await holding;
+    }
   });
 });
 
@@ -340,5 +395,18 @@ describe('오픈 뒤 잠금은 승인 이력이 있는 공연에만 건다(WI-20
     await requestAccepted(p, '고친 뒤');
     await approveAccepted(p, '고친 뒤');
     expect(repo.events.get(p.eventIds[0]!)?.openAt).toEqual(new Date(NOW_MS + 12 * DAY));
+  });
+
+  test('WI-20 ⑤ 한 번도 승인되지 않은 공연은 오픈 시각이 지나도 정렬 두 값과 좌석 배정 방식을 고친다', async () => {
+    for (const saleReview of ['DRAFT', 'REJECTED'] as const) {
+      for (const patch of [{ lobbyShuffle: false }, { openBatch: false }, { seatAssignment: 'AUTO' }]) {
+        const label = `${saleReview} ${Object.keys(patch)[0]}`;
+        const eventId = seed({ saleReview, rounds: [{ inMs: -HOUR }] }).eventIds[0]!;
+        const r = await patchEvent(eventId, patch);
+        expect(r.statusCode, `${label} ${r.payload}`).toBe(200);
+        expect(JSON.parse(r.payload), label).toEqual({ eventId, version: 2, pending: false, warnings: [] });
+        expect(repo.details.get(eventId)?.event, label).toMatchObject(patch);
+      }
+    }
   });
 });

@@ -119,7 +119,13 @@
 | `node --test test/media-uploader.test.mjs`(`packages/ds`) | 3 | 2 | `posterFirst`가 없다 |
 | `node --test src/pages/sale-review/model/sale-review.test.mjs`(`apps/console-host`) | 8 | 1 | 오픈 시각이 지난 승인의 문구(WI-17)가 없다 |
 
-서버 시험(커밋 `d010c58d6`)은 이번에 고치지도 돌리지도 않았다.
+서버 몫(서버 리뷰의 지적을 고친 뒤 2026-12-23에 작업 폴더에서 돌림, `services/core-svc`):
+
+| 명령 | 시험 | 실패 | 까닭 |
+| --- | --- | --- | --- |
+| `node node_modules/vitest/vitest.mjs run`에 이 묶음이 더하거나 바꾼 단위 시험 7파일(`registration.test.ts`와 `event-schedule-rules`·`sale-review-readiness`·`sale-policy`·`sale-reopen-approval`·`sale-review-request`·`sale-review-seating`의 `.http.test.ts`) | 93 | 33 | `registration` 3, `event-schedule-rules` 11, `sale-review-readiness` 19. 새 일정 규칙과 이미지·오픈 검사가 없어 422 대신 200·201·202가 나오고, 승인 이력이 없는 공연도 오픈 뒤 409로 잠긴다. 준비 값만 바꾼 나머지 4파일은 통과한다 |
+
+통합 시험(`test-int/`)은 고치지 않았고 다시 돌리지 않았다. `edit-rounds.test.mjs`에 WI-16 화면 ③을 더했지만, 아직 없는 모듈을 가져오는 파일이라 위 표의 수는 그대로다.
 
 **맞는 구현이 통과하는가.** 저장소 밖 임시 사본에 참고 구현을 써서 이 묶음의 파트너 시험과 ds 시험이 모두 통과하는 것을 보았다. 같은 사본에서 `apps/partner` 전체는 1,129개 가운데 24개가 실패했고, 모두 사본에 복사하지 않은 파일이나 패키지를 쓰는 다른 기능의 시험이다. 참고 구현의 타입 검사와 관제 승인 문구는 확인하지 않았다.
 
@@ -143,6 +149,20 @@
 | RV-15 | 주소를 변수에 담아 `next/link`로 넘김(공연 개요, 판매 승인) | WI-05 ⑫·⑰ |
 
 RV-08의 네 가지(실패한 줄을 모두 다시 보냄 말고)는 WI-18 ⑩을 '두 장 실패'로 넓히기 전의 시험으로 돌렸다. 넓힌 뒤에는 맞는 구현이 통과하는 것과 '모두 다시 보냄'이 떨어지는 것을 다시 보았다.
+
+**서버 몫.** 저장소 밖 임시 사본에 메모리 저장소까지의 참고 구현을 써서 서버 시험 5파일(`sale-review-readiness`·`event-schedule-rules`·`registration`·`sale-review-request`·`sale-approval`) 79개가 모두 통과하는 것을 보았다. 틀린 구현은 `sale-review-readiness`·`event-schedule-rules` 두 파일로 돌렸다. PostgreSQL 저장소의 참고 구현은 쓰지 않았다.
+
+| 지적 | 떨어진 틀린 구현 | 잡은 시험 |
+| --- | --- | --- |
+| SRV-01 | 지급대행 등록을 읽기 전에 잠금 밖에서만 봄 | WI-17 ⑬·⑭ |
+| SRV-01 | 등록을 읽은 뒤 잠금 밖에서만 봄, 잠금 안에서 보지만 기다리기 전에 읽은 시각을 씀 | WI-17 ⑭ |
+| SRV-02 | 승인 전 공연에서 오픈·공연 시작만 풀고 정렬 둘·배정 방식은 409 | WI-20 ⑤ |
+| SRV-05 | 바뀐 칸에 걸린 규칙만 봄(둘 다, 러닝타임만, 입장 하한만) | WI-16 ⑨. 화면은 '둘 다'만 돌렸고 WI-16 화면 ③이 잡았다 |
+| SRV-06 | 바꾸기 전 공연 시작으로 줄 세움, 줄 세우지 않음 | WI-17 ④·⑩ |
+| SRV-07 | 예정 상태(`SCHEDULED`)만 봄 | WI-17 ②·⑧ |
+| WI-17(이미지 먼저) | 등록 전에 오픈을 먼저 알림, 잠금 안에서 오픈을 먼저 알림 | WI-17 ⑫ |
+
+SRV-08은 쓰지 않는 가져오기를 지웠고, SRV-09는 이 절로 채웠다.
 
 RV-09는 §2의 두 표와 이 절, 담당 표로 채웠다.
 
@@ -168,6 +188,7 @@ RV-09는 §2의 두 표와 이 절, 담당 표로 채웠다.
 | test | a9efbe06020de6ed3 | claude-opus-5-6 | 2026-12-22T07:20+09:00 | 2026-12-22T08:02+09:00 |
 | plan | ec035e1d-dfeb-42ae-bc1f-55bf3899efba | claude-opus-5-6 | 2026-12-23T10:15+09:00 | |
 | test | a797e0fab484f5c63 | claude-opus-5-6 | 2026-12-23T10:08+09:00 | 2026-12-23T10:50+09:00 |
+| test | a57de6b56d16d74da | claude-opus-5-6 | 2026-12-23T10:53+09:00 | 2026-12-23T11:08+09:00 |
 | review | a3ef89b28fb387e39 | claude-opus-5-6 | 2026-12-23T10:08+09:00 | 2026-12-23T10:52+09:00 |
 
 ## 리뷰
