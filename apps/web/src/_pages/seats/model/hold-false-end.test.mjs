@@ -201,7 +201,9 @@ test('SCR-010 HE-02 ① 503 뒤 다시 보낸 답이 판매 정책 거절이어�
 });
 
 test('SCR-010 HE-02 ② 앞 바꾸기를 맞추는 답이 판매 정책 거절이면 안내 없이 새 차이로 잇는다(지금 누른 것의 답이 아니다)', async () => {
-  const h = await change(ADD, [problem(500, 'about:blank')]);
+  // 다시 읽기까지 실패해야 앞 바꾸기를 기억한다(ADR-0513 결정 2)
+  const h = await change(ADD, [problem(500, 'about:blank'), new Error('network')]);
+  assert.deepEqual(calls(h), [ADD.call, 'getHold h1']);
   assert.deepEqual(screen(h), holding(['A1'], ERROR));
   h.errors.push(denied({ reason: 'GRADE_NOT_ON_SALE' }));
   mark(h);
