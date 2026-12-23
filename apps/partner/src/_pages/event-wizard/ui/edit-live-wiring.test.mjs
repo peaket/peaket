@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { test } from 'node:test';
 
-register('./render.test.resolve.mjs', import.meta.url);
+register('../../../shared/lib/render.test.resolve.mjs', import.meta.url);
 const { createElement } = await import('react');
 const { renderToStaticMarkup } = await import('react-dom/server');
 const { EditProductionForm } = await import('./live/EditProductionForm.tsx');

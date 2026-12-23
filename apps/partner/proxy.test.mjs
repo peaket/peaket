@@ -15,7 +15,11 @@ afterEach(() => {
 
 const ID = '0190f3a1-7c2e-7a00-8000-000000000001';
 const WITH_POSTCODE = ['/events/new', `/events/${ID}/edit`];
-const OTHERS = ['/events', `/events/${ID}`, `/events/${ID}/seatmap`, `/events/${ID}/policy`, `/events/${ID}/sale-review`, `/events/${ID}/live`, '/products', '/products/new', '/settings/seller', '/login'];
+/** 마지막 여섯은 두 화면과 앞이나 끝만 같은 주소다 */
+const OTHERS = [
+  ...['/events', `/events/${ID}`, `/events/${ID}/seatmap`, `/events/${ID}/policy`, `/events/${ID}/sale-review`, `/events/${ID}/live`, '/products', '/products/new', '/settings/seller'],
+  ...['/products/p1/edit', '/events/new/x', '/events/newest', `/events/${ID}/edit/x`, `/x/events/${ID}/edit`, '/events/edit'],
+];
 
 /** 로그인한 요청의 응답(운영과 같은 막는 모드) */
 function open(path) {
@@ -43,6 +47,11 @@ test('WI-05 ② 다른 파트너 화면의 CSP는 그대로이고, 두 화면도
   assert.deepEqual(base['frame-src'], ["'none'"]);
   for (const path of OTHERS) assert.deepEqual(directives(path), base, path);
   for (const path of WITH_POSTCODE) assert.deepEqual({ ...directives(path), 'script-src': base['script-src'], 'frame-src': base['frame-src'] }, base, path);
+});
+
+test('WI-05 ⑮ 로그인 화면에는 우편번호 검색 출처가 없고, 두 화면에는 로그인 화면의 사람 확인 출처가 없다', () => {
+  assert.doesNotMatch(open('/login').headers.get('content-security-policy'), /kakao/);
+  for (const path of WITH_POSTCODE) assert.doesNotMatch(open(path).headers.get('content-security-policy'), /challenges\.cloudflare\.com/, path);
 });
 
 test('WI-04 ③ 주소 검색을 여는 화면도 COOP는 same-origin 그대로다', () => {

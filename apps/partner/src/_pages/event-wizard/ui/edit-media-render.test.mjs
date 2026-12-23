@@ -1,11 +1,10 @@
 // 등록 정보 고치기의 이미지·회차 시각(ADR-0507 결정 4, 계획 WI-18·WI-19)을 서버 그리기로 그려 본다.
-// 여기서 볼 수 없는 것(화면 검사 몫): 실제 올리기와 진행 표시, 412 뒤 [다시 불러오기]. 저장하지 않은 칸이 남는지는 edit-keep-draft.test.mjs가 본다.
+// 올리기·저장·412 뒤 [다시 불러오기]와 저장하지 않은 칸이 남는지는 edit-keep-draft.test.mjs가 실제 화면에서 본다.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { test } from 'node:test';
 
-register('./render.test.resolve.mjs', import.meta.url);
+register('../../../shared/lib/render.test.resolve.mjs', import.meta.url);
 const { createElement } = await import('react');
 const { renderToStaticMarkup } = await import('react-dom/server');
 /** 한 부품이 아직 없어도 다른 부품의 시험은 저마다 실패하게 시험 안에서 읽는다 */
@@ -13,7 +12,6 @@ const component = async (name) => (await import(`./live/${name}.tsx`))[name];
 
 const noop = () => undefined;
 const textOf = (html) => html.replace(/<[^>]+>/g, ' ').replace(/\s+/g, ' ').trim();
-const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
 const image = (kind, order, alt) => ({ imageId: `${kind}-${order}`, kind, alt, order, width: 1200, height: 1600, version: 1, url: `https://img.peaket.example/production/${kind}-${order}`, derivatives: {} });
 const images = async (list) => renderToStaticMarkup(createElement(await component('EditImages'), { productionId: 'P1', images: list, onUploaded: noop }));
@@ -85,15 +83,4 @@ test('WI-19 ⑧ 승인 이력이 있는 공연과 취소된 회차는 시각과 
 test('WI-19 ⑨ 승인된 적이 없는 공연은 오픈 시각이 지난 회차도 고칠 수 있고, 취소된 회차만 잠근다', async () => {
   const html = await rounds([event(1, { openAt: '2020-01-01T11:00:00.000Z' }), event(2, { status: 'CANCELLED' })]);
   assert.equal(timeInputs(html).length, 4);
-});
-
-test('WI-18 ⑧_WI-19 ⑩ 고치기 화면이 두 부품을 그리고, 이미지는 등록 화면의 올리기 함수를, 회차는 그 회차의 버전으로 고치기 API를 쓰며 시각을 자동으로 채우지 않는다', () => {
-  const live = read('./LiveEditProduction.tsx');
-  assert.match(live, /<EditImages\b/);
-  assert.match(live, /<EditRoundTimes\b/);
-  assert.match(read('./live/EditImages.tsx'), /runUploads\(/);
-  const round = read('./live/EditRoundTimes.tsx');
-  assert.match(round, /updatePartnerEvent\([\s\S]{0,120}ifMatchOf\(/);
-  assert.doesNotMatch(round, /fillRoundTimes/);
-  assert.match(read('../../../shared/api/partner-live.ts'), /OPERATIONS\.updatePartnerEvent\b/);
 });

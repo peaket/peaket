@@ -91,13 +91,14 @@ test('WI-13 ⑨ 기준은 바른 값만 바꾸고, 칸마다 따로 바꾼다', 
   assert.deepEqual(basis, copy);
 });
 
-/** 화면이 하는 대로 값을 차례로 넣는다: 채우고 나서 기준을 바꾼다 */
+/** 화면이 하는 대로 값을 차례로 넣는다: 공연 시작이나 러닝타임이 바뀔 때만 채우고, 채운 뒤 기준을 바꾼다 */
 function type(start, steps) {
   let basis = { startsAt: '', runningMinutes: '' };
   let r = blankRound('r1');
   for (const step of [start, ...steps]) {
     const { runningMinutes = basis.runningMinutes, ...cells } = step;
-    r = fillRoundTimes({ ...r, ...cells }, basis, runningMinutes);
+    r = { ...r, ...cells };
+    if ('startsAt' in step || 'runningMinutes' in step) r = fillRoundTimes(r, basis, runningMinutes);
     basis = nextTimeBasis(basis, r.startsAt, runningMinutes);
   }
   return times(r);
@@ -111,4 +112,10 @@ test('WI-13 ⑩ 공연 시작이나 러닝타임을 지웠다 다시 적어도 �
 
 test('WI-13 ⑪ 지웠다 다시 적어도 사람이 고친 칸은 덮지 않는다', () => {
   assert.deepEqual(type(FIRST, [{ endsAt: '2026-12-24T21:10' }, { startsAt: '' }, { startsAt: '2026-12-25T20:00' }]), ['2026-12-24T21:10', '2026-12-25T19:00']);
+});
+
+test('WI-13 ⑯ 사람이 지운 칸은 비어 있다가, 공연 시작이나 러닝타임이 바뀔 때 새 자동 값으로 찬다', () => {
+  assert.deepEqual(type(FIRST, [{ endsAt: '' }, { entryOpensAt: '' }, { openAt: '2026-12-01T20:00' }]), ['', '']);
+  assert.deepEqual(type(FIRST, [{ endsAt: '' }, { entryOpensAt: '' }, { startsAt: '2026-12-25T20:00' }]), ['2026-12-25T22:00', '2026-12-25T19:00']);
+  assert.deepEqual(type(FIRST, [{ endsAt: '' }, { runningMinutes: '150' }]), ['2026-12-24T21:30', '2026-12-24T18:00']);
 });

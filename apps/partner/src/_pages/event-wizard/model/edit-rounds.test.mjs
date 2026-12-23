@@ -77,6 +77,14 @@ test('WI-19 ⑤ 고친 칸은 등록 화면과 같은 규칙으로 본다', () =
   for (const field of ['openAt', 'startsAt', 'entryOpensAt', 'endsAt']) assert.ok(check({ [field]: '' }).includes(field), field);
 });
 
+test('WI-19 ⑯ 공연 시작을 앞당겨 그대로 둔 오픈 시각이 판매 종료와 같거나 뒤가 되면 오픈 칸을 짚는다', () => {
+  // 오픈은 12-10 20:00이다. 공연 시작을 12-11 20:00으로 앞당기면 판매 종료가 오픈과 같아진다
+  const at = (startsAt, endsAt, entryOpensAt) => check({ startsAt, endsAt, entryOpensAt });
+  assert.deepEqual(at('2026-12-11T19:00', '2026-12-11T21:00', '2026-12-11T18:00'), ['openAt']);
+  assert.deepEqual(at('2026-12-11T20:00', '2026-12-11T22:00', '2026-12-11T19:00'), ['openAt']);
+  assert.deepEqual(at('2026-12-11T20:01', '2026-12-11T22:01', '2026-12-11T19:01'), []);
+});
+
 test('WI-16 화면 ① 새 규칙에 어긋나는 옛 회차도 오픈 시각은 고칠 수 있고, 관련 칸을 고치면 새 규칙을 본다', () => {
   // 입장 시작이 판매 종료(12-23 19:00)보다 앞이고 종료가 러닝타임보다 짧은 옛 회차
   const old = roundDraftOf(event({ entryOpensAt: '2026-12-22T09:00:00.000Z', endsAt: '2026-12-24T11:00:00.000Z' }));

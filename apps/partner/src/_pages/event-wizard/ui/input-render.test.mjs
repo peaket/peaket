@@ -1,12 +1,11 @@
 // SCR-021 공연 등록 입력의 화면(ADR-0507, 계획 WI-01~WI-03·WI-06~WI-10·WI-12·WI-14). 실제 화면 부품을 서버 그리기로 그려 사람이 보는 글·칸을 본다.
-// 여기서 볼 수 없는 것(화면 검사 몫): 시각 칸이 본문 폭 768·1024·1280·1440px에서 실제로 잘리지 않는지(WI-12는 최소 너비 선언만 본다),
-// Enter·[더하기]로 아티스트가 실제로 더해지는지와 후보 실패 뒤 직접 입력(WI-06), 주소 검색 실패 뒤 다른 값이 남는지(WI-03).
+// 누르고 적은 뒤의 일(주소 찾기, 아티스트 더하기, 자동 채움, 이미지 고르기)은 input-screen·wizard-screen 시험이 본다.
 import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { register } from 'node:module';
 import { test } from 'node:test';
 
-register('./render.test.resolve.mjs', import.meta.url);
+register('../../../shared/lib/render.test.resolve.mjs', import.meta.url);
 const { createElement } = await import('react');
 const { renderToStaticMarkup } = await import('react-dom/server');
 const { blankRound, emptyDraft, problemToErrors } = await import('../model/form.ts');
@@ -101,12 +100,6 @@ test('WI-03 ③ 직접 입력의 주소 칸은 읽기 전용이고 [주소 찾�
   }
 });
 
-test('WI-03 ④_WI-04 ④ 주소 찾기 부품은 화면 안에 펼치고, 싣지 못하면 다시 시도를 보인다', () => {
-  const src = read('./parts/AddressSearch.tsx');
-  assert.match(src, /\.embed\(/);
-  assert.match(src, /다시 시도/);
-});
-
 test("WI-06 ① 아티스트는 칸 하나와 [더하기]이고 '새 이름' 버튼이 없으며, 20명이면 더 더하지 못한다", () => {
   const many = Array.from({ length: 20 }, (_, i) => ({ name: `이름${i}` }));
   for (const [name, render, from, to] of [
@@ -120,12 +113,6 @@ test("WI-06 ① 아티스트는 칸 하나와 [더하기]이고 '새 이름' 버
     assert.ok(!buttons(part()).some((b) => b.text === '새 이름'), `${name}: '새 이름' 버튼이 남았다`);
     assert.ok('disabled' in add(part({ artists: many }))[0], `${name}: 20명이면 [더하기]를 잠근다`);
   }
-});
-
-test('WI-06 ② Enter를 받는 부품은 한글 조합을 끝내는 Enter를 거른다', () => {
-  const withEnter = sources().filter(({ code }) => /['"]Enter['"]/.test(code));
-  assert.ok(withEnter.length > 0);
-  for (const { name, code } of withEnter) assert.match(code, /isComposing/, name);
 });
 
 const AGES = ['전체 관람가', ...Array.from({ length: 19 }, (_, i) => `만 ${i + 1}세 이상`)];
@@ -206,10 +193,6 @@ test('WI-09 ② 상세 이미지만 순서를 바꿀 수 있다', () => {
   assert.deepEqual(moves('상세 둘'), [true, false]);
 });
 
-test('WI-09 ③ 등록 뒤 결과 화면도 첫 줄이 아니라 종류로 포스터를 가른다', () => {
-  assert.doesNotMatch(read('./live/LiveWizard.tsx'), /images\[0\]|\bi === 0/);
-});
-
 test("WI-10 ① 포스터 칸과 상세 이미지 칸이 저마다 '판매 승인 요청에 필요'라고 알린다", () => {
   assert.equal(textOf(basic()).match(/판매 승인 요청에 필요/g)?.length, 2);
 });
@@ -217,17 +200,6 @@ test("WI-10 ① 포스터 칸과 상세 이미지 칸이 저마다 '판매 승�
 test('WI-12 ① 시각 칸 차례는 공연 시작 → 공연 종료 예정 → 입장 시작 → 오픈 시각이다', () => {
   const ids = inputs(rounds([blankRound('r1')])).filter((f) => f.type === 'datetime-local').map((f) => f.id);
   assert.deepEqual(ids, ['r-0-startsAt', 'r-0-endsAt', 'r-0-entryOpensAt', 'r-0-openAt']);
-});
-
-test('WI-12 ② 시각 칸에 최소 너비 260px 이상을 선언한다(실제로 잘리지 않는지는 화면 검사가 본다)', () => {
-  const m = /(?:min-w-\[|min-width:\s*|minmax\((?:min\()?)(\d+)px/.exec(rounds([blankRound('r1')]));
-  assert.ok(m, '최소 너비 선언이 없다');
-  assert.ok(Number(m[1]) >= 260, `최소 너비 ${m[1]}px`);
-});
-
-test('WI-13 ⑧ 실제 위저드가 자동 채움과 기준 함수를 부른다', () => {
-  const live = sources().filter(({ name }) => name.startsWith('live/'));
-  for (const re of [/fillRoundTimes\(/, /nextTimeBasis\(/]) assert.ok(live.some(({ code }) => re.test(code)), String(re));
 });
 
 test('WI-14 ③ 회차마다 판매 종료(공연 시작 24시간 전)를 한국 시각으로 보이고, 시작이 비면 깨진 값을 보이지 않는다', () => {

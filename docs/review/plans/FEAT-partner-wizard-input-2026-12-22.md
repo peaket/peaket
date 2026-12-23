@@ -52,6 +52,39 @@
 - `registration.ts`: `checkEventDraft(e, now, opts?: { runningMinutes?: number | undefined; skipDerived?: boolean })`. `skipDerived`는 새 규칙 둘(입장 시작 하한·러닝타임)만 건너뛴다.
 - `kakao-postcode.ts`: `createKakaoPostcodeLoader(doc, win)`의 `embed(el, { onComplete, onClose })`. `onComplete`는 `{ postalCode, address }`를 받는다. 스크립트 주소·값 해석은 팬웹 `postcode.ts`(ADR-0494)와 같다.
 
+시험이 기대하는 나머지 이름과 화면 규약(2026-12-23 시험 담당이 확정). 구현 담당은 이 표와 시험만 보고 만든다. 여기 없는 속성·파일 나눔·상태 꼴은 자유다.
+
+| 파일(`apps/partner/src/_pages/event-wizard/` 기준) | 이름과 꼴 |
+| --- | --- |
+| `model/round-times.ts` | 위 셋과 `nextTimeBasis(basis: { startsAt: string; runningMinutes: string }, startsAt: string, runningMinutes: string)`(같은 꼴을 돌려준다). 채우기는 화면이 공연 시작이나 러닝타임이 바뀐 때만 부른다 |
+| `model/images.ts` | `placePicked(list, kind, picked, makeKey, detailMax = 10): { list, assigned, overflow }`(다섯째 인자는 상세의 상한이고 포스터에는 걸리지 않는다), `normalizeImages(v)`, `runUploads({ …, detailBase? })`. `detailBase`는 올리기 전부터 서버에 있던 상세 장수이고 기본 0이다. `model/image-upload.ts`의 `uploadImages`도 받는다 |
+| `model/edit-images.ts`(새) | `detailSlotsLeft(images: { kind }[]): number`(10에서 상세 수를 뺀 값, 0 아래로 내려가지 않음) |
+| `model/edit-rounds.ts`(새) | `roundDraftOf(event): RoundDraft`(`key`는 회차 ID), `roundPatch(before, now)`(바뀐 시각 칸만, `+09:00`), `roundLock(event, approved): 'APPROVED' \| 'CANCELLED' \| null`, `validateRoundEdit(before, now, runningMinutes: string, nowMs: number): { field, message }[]`(`field`는 `openAt`·`startsAt`·`entryOpensAt`·`endsAt`), `roundSaveProblemOf(e): { text, reload, field: 'openAt' \| null }` |
+| `ui/live/LiveStepBasic.tsx`·`ui/live/LiveStepRounds.tsx`·`ui/live/EditProductionForm.tsx` | 지금의 속성 그대로 |
+| `ui/live/EditImages.tsx`(새) | `EditImages({ productionId, images, onUploaded })` |
+| `ui/live/EditRoundTimes.tsx`(새) | `EditRoundTimes({ events, runningMinutes: number \| null, approved: boolean, onSaved })` |
+| `packages/ds`의 `MediaUploader` | `posterFirst = true`. `false`면 모든 줄이 '상세'이고, '이제 포스터입니다'를 알리지 않으며, 고를 수 있는 장수가 `maxDetail`이다 |
+| `apps/partner/src/shared/lib/postcode-document.ts`(새) | `needsNewDocument(openedPath, path)`, `reopenForPostcode(win: Window): boolean`(다시 열면 `true`), `usePostcodeDocument(): void`(붙을 때 `reopenForPostcode(window)`를 부른다) |
+| `apps/partner/src/shared/lib/kakao-postcode.ts`(새) | `createKakaoPostcodeLoader(doc, win).embed(el, { onComplete, onClose })`. 싣지 못하면 거절하고 다음에 새로 싣는다 |
+| `model/form.ts` | 서버만 거절한 회차 오류의 `field`는 `rounds.<차례>`다. 오류 요약의 링크는 그 회차 머리의 id로 간다 |
+
+화면에서 시험이 찾는 것:
+
+| 어디 | 글자·id·역할 |
+| --- | --- |
+| 칸 id(지금 그대로) | 등록 `w-title`·`w-venue`·`w-artist`·`w-genre`·`w-age`·`w-run`, 고치기 `e-title`·`e-place`·`e-artists`·`e-aliases`·`e-runningMinutes`, 회차 `r-<차례>-startsAt`·`-endsAt`·`-entryOpensAt`·`-openAt` |
+| 공연장 직접 입력 | 버튼 [직접 입력하기]·[주소 찾기]·[목록에서 찾기]. 주소 칸은 `readonly`이고 `aria-label`이나 `placeholder`에 '주소'가 있다. 직접 입력의 이름 칸 id는 공연장 칸 id다 |
+| 주소 검색 | 외부 스크립트는 [주소 찾기]를 누른 뒤에만 싣는다. 싣지 못하면 `role="alert"`에 '주소 검색'이 든 까닭과 [다시 시도]를 보인다. 검색을 펼친 뒤 고친 이름도 주소를 고를 때 남아야 한다(펼친 때의 값을 들고 있지 않는다) |
+| 아티스트 | 칸 하나(`role="combobox"`, 후보는 `role="option"`)와 [더하기]. 100자까지 적고, 찾기 요청의 `q`는 앞 50자만 보낸다. 방향키로 고른 후보가 있을 때의 Enter는 `artistId`로, 없으면 적은 이름으로 더한다. 더하면 칸이 빈다. 찾기가 실패하면 지금 문구 '찾지 못했습니다…'를 보인다 |
+| 러닝타임 | 숫자 아닌 글자가 섞인 글은 통째로 받지 않거나 숫자만 남긴다. 칸 바로 뒤가 '분'이다 |
+| 이미지 두 칸(등록·고치기 같음) | 칸마다 `role="group"`이고 이름(`aria-label`이나 `aria-labelledby`)이 '포스터'·'상세 이미지'로 시작한다. 안에 `MediaUploader`가 하나씩 있다. 넘쳐서 놓지 못했으면 상세 칸 안에 지금 문구 '…10장까지 올릴 수 있습니다'를 보인다 |
+| 고치기의 이미지 | [이미지 올리기] 하나로 두 칸의 새 이미지를 올린다. 올린 줄은 고르기 목록에서 빠지고 서버 목록에 보인다. 실패한 줄은 까닭을 보이고, 그 칸 안에 실패한 줄마다 [다시 올리기]가 줄 차례대로 있어 그 장만 다시 보낸다. 올린 장은 다시 보내지 않으며, 순서의 기준(`detailBase`)은 묶음을 다 올릴 때까지 처음 값이다. 남은 장수는 서버의 상세와 아직 올리지 못한 줄을 한 번씩만 센다. 대체 텍스트가 비었거나 크기가 맞지 않으면 보내지 않고 까닭을 보인다. 포스터가 있으면 '포스터 바꾸기', 상세는 남은 장수를 '8장'처럼 보인다 |
+| 고치기의 회차 | 회차마다 `role="group"`이고 이름이 'N회차'로 시작한다. 시각 칸 넷은 저마다 id가 있고 등록 화면과 차례가 같다. 안에 이름에 '저장'이 든 버튼이 하나 있다. 바꾼 것이 없으면 눌러도 보내지 않는다. 틀린 칸은 `aria-invalid`와 `aria-describedby`로 까닭을 잇는다. 러닝타임은 폼에 적던 값이 아니라 서버 값으로 본다 |
+| 회차 저장 뒤 | 공연 상세를 새로 읽되 등록 정보 폼과 다른 회차에 적던 값은 남긴다. 등록 정보 저장의 If-Match는 폼을 처음 읽은 판 그대로다. 412면 `role="alert"`에 까닭과 [다시 불러오기]를 보이고, 누르면 그 회차가 서버 값과 새 판으로 바뀐다 |
+| 시각 칸의 너비 | 네 칸을 함께 담은 상자가 줄을 바꾼다(`flex-wrap`이나 `auto-fit`·`auto-fill` 격자). `grid-cols-2`처럼 열 수를 못 박지 않는다. 칸마다 최소 260px 이상을 선언한다 |
+| 두 화면으로 가는 링크 | `<a>`다. `next/link`에 변수로 담아 넘기는 것도 안 된다. 판매 승인 화면(`LiveSaleReview`)의 두 링크도 같다. `LiveEditProduction`의 로그인 링크 두 곳은 지금 그대로 `<a>`다 |
+| CSP | `proxy.ts`의 `/login`(사람 확인)처럼 두 화면 주소에만 `kakaoPostcode` 변형을 더한다. 두 변형은 섞이지 않는다 |
+
 ## 3. 운영 확인
 
 | 볼 것 | 어떻게 |
@@ -69,7 +102,7 @@
 
 | ID | 자리 |
 | --- | --- |
-| WI-01~WI-04·WI-06~WI-10·WI-12~WI-15·WI-18·WI-19와 WI-05·WI-11·WI-17의 화면 몫 | `apps/partner/src/_pages/event-wizard/`의 `*.test.mjs`(node --test). 순수 함수는 값으로, 배선은 기존 `wiring.test.mjs` 방식으로 본다 |
+| WI-01~WI-04·WI-06~WI-10·WI-12~WI-15·WI-18·WI-19와 WI-05·WI-11·WI-17의 화면 몫 | `apps/partner/src/_pages/event-wizard/`의 `*.test.mjs`(node --test). 순수 함수는 값으로 본다. 배선은 실제 화면을 열어 누르고, 칸의 값과 임시저장, 서버로 간 요청으로 본다(`ui/input-screen`·`wizard-screen`·`edit-keep-draft`·`postcode-screen`, 도우미는 `ui/wizard.test.screen.mjs`) |
 | WI-12(네 폭) | 구현 뒤 감독(plan 담당)이 실제 앱을 브라우저로 열어 768·1024·1280·1440px에서 칸 너비와 넘침을 재고 기록에 적는다. 좁은 폭에서 넘치지 않도록 너비를 고정한 두 열 격자는 쓰지 않는다 |
 | WI-05 | `apps/partner` proxy 시험. 미리보기 화면 `ui/StepBasic.tsx`의 버튼 문구는 같이 고치되 시험은 두지 않는다 |
 | WI-11·WI-15~WI-17·WI-20(서버) | `services/core-svc/test/`와, 저장소가 이미지 수를 바르게 읽는지는 `test-int/` |
@@ -78,14 +111,63 @@
 
 ## 6. 실패 확인
 
-시험 담당이 적는다.
+아직 구현이 없으므로 새 동작의 시험은 실패해야 한다. 2026-12-23에 돌린 결과다.
+
+| 명령(폴더) | 시험 | 실패 | 까닭 |
+| --- | --- | --- | --- |
+| `node --test`(`apps/partner` 전체) | 1,096 | 89 | 모두 이 묶음의 시험이다. 아직 없는 모듈이나 함수를 가져오는 파일 7개(파일마다 1건으로 센다)와 아직 없는 화면 동작이다. 다른 기능의 시험은 모두 통과했다 |
+| `node --test test/media-uploader.test.mjs`(`packages/ds`) | 3 | 2 | `posterFirst`가 없다 |
+| `node --test src/pages/sale-review/model/sale-review.test.mjs`(`apps/console-host`) | 8 | 1 | 오픈 시각이 지난 승인의 문구(WI-17)가 없다 |
+
+서버 시험(커밋 `d010c58d6`)은 이번에 고치지도 돌리지도 않았다.
+
+**맞는 구현이 통과하는가.** 저장소 밖 임시 사본에 참고 구현을 써서 이 묶음의 파트너 시험과 ds 시험이 모두 통과하는 것을 보았다. 같은 사본에서 `apps/partner` 전체는 1,129개 가운데 24개가 실패했고, 모두 사본에 복사하지 않은 파일이나 패키지를 쓰는 다른 기능의 시험이다. 참고 구현의 타입 검사와 관제 승인 문구는 확인하지 않았다.
+
+**틀린 구현이 떨어지는가.** 참고 구현을 하나씩 틀리게 바꿔 돌렸다.
+
+| 지적 | 떨어진 틀린 구현 | 잡은 시험 |
+| --- | --- | --- |
+| RV-01 | 채운 결과를 버림, 러닝타임을 따르지 않음, 되돌린 기준이 빈 값, 고칠 때마다 다시 채움, 기준을 회차 차례로 둠 | WI-13 ⑧·⑫~⑯ |
+| RV-02 | 부품·등록 화면·고치기 화면이 저마다 주소를 버림, 펼친 때의 옛 이름을 되살림, 실패를 알리지 않음, 누르기 전에 스크립트를 실음 | WI-03 ⑤~⑦ |
+| RV-03 | [더하기]나 Enter가 아무 일도 안 함, 조합 Enter로 더함, 고른 후보를 이름으로 더함, 찾기 실패 뒤 못 더함, 겹친 이름과 21명째를 더함 | WI-06 ③~⑥·⑧ |
+| RV-04 | 승인 이력 대신 지금 상태를 봄, 규칙 오류를 무시함, 안 바뀐 칸도 보냄, If-Match를 고정함, 폼의 러닝타임으로 봄 | WI-19 ⑩·⑫~⑮ |
+| RV-05 | 줄 차례로 종류를 정함, 포스터를 상세 기준으로 봄, 포스터 칸의 파일이 DETAIL이 됨 | WI-09 ③·⑬~⑮ |
+| RV-06 | `usePostcodeDocument`가 비어 있음 | WI-05 ⑬ |
+| RV-07 | 숫자 아닌 글이 그대로 들어감 | WI-08 ③ |
+| RV-08 | 올린 줄을 남김, 새 목록으로 순서 기준을 다시 셈, 실패한 줄을 모두 다시 보냄, 올린 장을 두 번 셈, 실패 문구가 없음 | WI-18 ⑩·⑪ |
+| RV-10 | 260px 칸을 두 열 고정 격자에 둠, 최소 200px | WI-12 ②·③ |
+| RV-11 | 오픈 칸을 고칠 때만 오픈을 봄 | WI-19 ⑯ |
+| RV-12 | `/edit`로 끝나기만 함, `/events/new`로 시작하기만 함, `/edit` 뒤가 더 있음 | WI-05 ② |
+| RV-13 | 이름 칸이 50자까지임, 100자를 그대로 찾음 | WI-06 ⑦ |
+| RV-14 | 회차 하나를 저장하면 모든 회차를 새 값으로 바꿈 | WI-19 ⑪ |
+| RV-15 | 주소를 변수에 담아 `next/link`로 넘김(공연 개요, 판매 승인) | WI-05 ⑫·⑰ |
+
+RV-08의 네 가지(실패한 줄을 모두 다시 보냄 말고)는 WI-18 ⑩을 '두 장 실패'로 넓히기 전의 시험으로 돌렸다. 넓힌 뒤에는 맞는 구현이 통과하는 것과 '모두 다시 보냄'이 떨어지는 것을 다시 보았다.
+
+RV-09는 §2의 두 표와 이 절, 담당 표로 채웠다.
+
+**바꾼 기존 시험과 까닭.**
+
+- 이 묶음 전에 있던 시험(처음 시험 커밋에서 바꿈)
+  - `form.test.mjs` 'd5 §6.4 서버 판정…': 서버만 거절한 회차 오류의 자리가 오픈 칸에서 회차 머리로 바뀐다(WI-15).
+  - `images.test.mjs`·`image-upload.test.mjs`: 이미지 줄에 종류가 생기고 상한을 종류마다 센다(WI-09).
+  - `edit-live-wiring.test.mjs` ⑬: 이 화면이 이미지와 회차 시각을 고치게 된다(ADR-0507 결정 4). 좌석맵·판매 정책을 저장하지 않는다는 단언은 남겼다.
+- 이 묶음의 시험(2026-12-23에 바꿈)
+  - `round-times.test.mjs`의 `type()`: 공연 시작이나 러닝타임을 넣은 단계에서만 채운다(WI-13).
+  - `edit-keep-draft.test.mjs`: 부품이 받은 속성을 보던 것을 실제 화면을 누르고 보낸 요청을 보는 것으로 다시 썼다.
+  - 소스 글자나 선언만 보던 검사 여덟 개(WI-03 ④, WI-05 ⑬, WI-06 ②, WI-09 ③, WI-12 ②, WI-13 ⑧, WI-18 ⑧_WI-19 ⑩, WI-05 ⑫의 일부)를 누르는 시험으로 바꾸거나 넓혔다.
+  - `proxy.test.mjs`: `/login`은 최신 `develop`에서 사람 확인 출처를 따로 열어(ADR-0519) '다른 화면과 같다' 목록에서 뺐다. 대신 두 권한이 섞이지 않는지 본다(WI-05 ⑮).
+  - `ui/render.test.resolve.mjs`를 지우고 공용 `shared/lib/render.test.resolve.mjs`를 쓴다(하는 일이 같다).
 
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | aaba4ad4-9f50-482c-a36c-4319902924c4 | claude-opus-5-6 | 2026-12-22T07:15+09:00 | 2026-12-22T07:25+09:00 |
-| plan(이어받음) | ec035e1d-dfeb-42ae-bc1f-55bf3899efba | claude-opus-5-6 | 2026-12-23T10:15+09:00 | |
+| test | a66a90178506d0030 | claude-opus-5-6 | 2026-12-22T07:25+09:00 | 2026-12-22T07:52+09:00 |
+| test | a9efbe06020de6ed3 | claude-opus-5-6 | 2026-12-22T07:25+09:00 | 2026-12-22T08:02+09:00 |
+| plan | ec035e1d-dfeb-42ae-bc1f-55bf3899efba | claude-opus-5-6 | 2026-12-23T10:15+09:00 | |
+| test | a797e0fab484f5c63 | claude-opus-5-6 | 2026-12-23T10:08+09:00 | 2026-12-23T10:50+09:00 |
 
 ## 리뷰
 
