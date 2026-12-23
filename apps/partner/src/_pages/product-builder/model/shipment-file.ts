@@ -58,7 +58,7 @@ const ROW_FAILURES: Record<string, string> = {
   INVALID_FORMAT: '꼴이 맞지 않습니다. 항목 번호, 택배사 코드, 송장 번호를 확인해 주세요',
   NOT_FOUND: '없는 항목입니다. 배송 명단의 항목 번호와 견줘 주세요',
   STATE_CONFLICT: '송장을 넣을 수 없는 상태입니다. 택배이면서 배송 준비나 배송 중일 때만 됩니다',
-  DUPLICATE_IN_FILE: '파일 안에 같은 항목이 겹칩니다. 앞의 줄만 등록했습니다',
+  DUPLICATE_IN_FILE: '파일 안에 같은 항목이 겹칩니다. 앞의 줄만 처리하고 이 줄은 건너뛰었습니다',
 };
 
 export function rowFailureText({ reason }: ShipmentImportResult['failedRows'][number]): string {
