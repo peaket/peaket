@@ -9,7 +9,7 @@
 # 정책(SecurityPolicy·EnvoyExtensionPolicy·BackendTrafficPolicy)은 deploy/gateways/gw-scanner.yaml에 손으로 두고 라우트 이름으로 고른다.
 # 상한을 넘어 나뉜 생성 라우트(<이름>-2 …)도 정책의 targetRefs에 모두 적는다(--check가 본다).
 ---
-# gw-scanner-public: 토큰 없이 부르는 스캐너 경로(기기 등록·기기 인가·스태프 토큰 받기. 기기 증명 DPoP·mTLS는 서비스가 본다, authz-matrix §5.2, W7-WIR-01)
+# gw-scanner-public: 토큰 없이 부르는 스캐너 경로(기기 등록·기기 인가·스태프 토큰 받기·기기에서 로그아웃. 기기 증명 DPoP·mTLS는 서비스가 본다, authz-matrix §5.2, W7-WIR-01)
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -51,6 +51,9 @@ spec:
         - path:
             type: Exact
             value: /v1/scanner/token
+        - path:
+            type: PathPrefix
+            value: /v1/scanner/sessions
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:

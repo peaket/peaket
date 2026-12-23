@@ -251,6 +251,7 @@ export type OperationId =
   | 'deleteProductionWish'
   | 'deletePushSubscription'
   | 'deleteReview'
+  | 'deleteScannerSession'
   | 'getAppeal'
   | 'getCancellation'
   | 'getCompensation'
@@ -717,6 +718,7 @@ export const OPERATIONS = {
   deleteProductionWish: {operationId: "deleteProductionWish",method: "DELETE",path: "/v1/productions/{productionId}/wish",host: "api",kind: "write",cookie: true},
   deletePushSubscription: {operationId: "deletePushSubscription",method: "DELETE",path: "/v1/push-subscriptions/{subscriptionKey}",host: "api",kind: "write",cookie: true},
   deleteReview: {operationId: "deleteReview",method: "DELETE",path: "/v1/reviews/{reviewId}",host: "api",kind: "write",cookie: true},
+  deleteScannerSession: {operationId: "deleteScannerSession",method: "DELETE",path: "/v1/scanner/sessions/{sessionId}",host: "scanner-api",kind: "write",cookie: false},
   getAppeal: {operationId: "getAppeal",method: "GET",path: "/v1/appeals/{appealId}",host: "api",kind: "read",cookie: true},
   getCancellation: {operationId: "getCancellation",method: "GET",path: "/v1/cancellations/{cancellationId}",host: "api",kind: "read",cookie: true},
   getCompensation: {operationId: "getCompensation",method: "GET",path: "/v1/compensations/{compensationId}",host: "api",kind: "read",cookie: true},

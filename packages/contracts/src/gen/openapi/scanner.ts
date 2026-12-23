@@ -76,6 +76,16 @@ export const CreateScannerTokenResponse = zod.object({
 }).describe('현장 스태프 세션 토큰(RFC 8628 §3.5). staff는 상태 띠와 승인 화면이 보일 값이다(ADR-0521 결정 6)')
 
 /**
+ * FR-046, SCR-036, ADR-0524(추천 적용 2026-12-23). 기기 인증만 요구한다. 스태프 토큰을 지운 뒤나 통신이 돌아온 뒤에도 보낼 수 있다. 이미 끝났거나 다른 기기의 세션이면 아무것도 바꾸지 않고 같은 204다(다시 보내도 결과가 같다). Origin이 스캐너 PWA 출처가 아니거나 없으면 거절한다(ADR-0065 결정 10)
+ * @summary 기기에서 로그아웃. 이 기기의 스캐너 세션을 끝낸다
+ */
+export const DeleteScannerSessionParams = zod.object({
+  "sessionId": zod.uuid().describe('스캐너 세션 ID(스태프 토큰의 sid)')
+})
+
+export const DeleteScannerSessionResponse = zod.void()
+
+/**
  * FR-035, FR-046, ADR-0051. 기기 키 DPoP + 현장 스태프 토큰(mTLS 선택지는 인증서 + 토큰). 서버가 요청마다 세션·기기 상태 확인. 배치가 없으면 409 NO_PLACEMENT. 서버 시각을 실으므로 Cache-Control: no-store. 읽기라 GET이고 준비 완료 보고는 PUT /v1/scanner/shift/readiness로 나눴다(추천 적용 2026-10-21, ADR-0081)
  * @summary 근무 준비 정보(SCR-033). 서버 시각·입장 정책·기기 배치·목록 일련번호
  */

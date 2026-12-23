@@ -64,6 +64,7 @@ import { StartDeviceAuthorization, NEW_SCANNER_SESSION_ID, NEW_USER_CODE, defaul
 import { newUserCode } from './domain/device-approval.js';
 import { DeviceApprovals } from './application/device-approvals.js';
 import { PollScannerToken } from './application/poll-scanner-token.js';
+import { SignOutScanner } from './application/sign-out-scanner.js';
 import { ScannerAuthorizationController } from './inbound/scanner-authorization.controller.js';
 import { DeviceApprovalController } from './inbound/device-approval.controller.js';
 import { MemoryDeviceAuthorizations, MemoryDeviceApprovalLimits } from './adapters/memory-device-authorizations.js';
@@ -180,6 +181,7 @@ export class SessionModule {
         StartDeviceAuthorization,
         DeviceApprovals,
         PollScannerToken,
+        SignOutScanner,
         { provide: NEW_SCANNER_SESSION_ID, useValue: o.newScannerSessionId ?? defaultScannerSessionId },
         { provide: NEW_USER_CODE, useValue: o.newUserCode ?? newUserCode },
         o.deviceAuthorizations ? { provide: DEVICE_AUTHORIZATIONS, useValue: o.deviceAuthorizations } : { provide: DEVICE_AUTHORIZATIONS, useFactory: (clock: Clock) => new MemoryDeviceAuthorizations(() => clock.now()), inject: [CLOCK] },

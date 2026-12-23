@@ -113,6 +113,16 @@ export const getCreateScannerTokenMockHandler = (overrideResponse?: ScannerToken
   }, options)
 }
 
+export const getDeleteScannerSessionMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ sessionId: string }>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.delete<{ sessionId: string }>('*/v1/scanner/sessions/:sessionId', async (info: Parameters<HttpResponseResolver<{ sessionId: string }>>[0]) => {
+  if (typeof overrideResponse === 'function') {await overrideResponse(info); }
+
+    return new HttpResponse(null,
+      { status: 204
+      })
+  }, options)
+}
+
 export const getGetScannerShiftMockHandler = (overrideResponse?: ScannerShift | ((info: Parameters<HttpResponseResolver>[0]) => Promise<ScannerShift> | ScannerShift), options?: RequestHandlerOptions) => {
   return http.get('*/v1/scanner/shift', async (info: Parameters<HttpResponseResolver>[0]) => {
 
@@ -254,6 +264,7 @@ export const getScannerMock = () => [
   getCreateScannerDeviceEnrollmentMockHandler(),
   getCreateScannerDeviceAuthorizationMockHandler(),
   getCreateScannerTokenMockHandler(),
+  getDeleteScannerSessionMockHandler(),
   getGetScannerShiftMockHandler(),
   getPutScannerShiftReadinessMockHandler(),
   getGetScannerEventPackageMockHandler(),

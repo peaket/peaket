@@ -19,7 +19,7 @@ const DEFAULT_APPROVAL_URL = 'https://scanner.peaket.example/staff/approve';
 export const USER_CODE_SAVE_ATTEMPTS = 5;
 
 export class DeviceAuthorizationError extends Error {
-  constructor(readonly code: 'DEVICE_UNREGISTERED' | 'DEVICE_REVOKED' | 'RATE_LIMITED' | 'REGISTRY_UNAVAILABLE' | 'USER_CODE_UNAVAILABLE') {
+  constructor(readonly code: 'DEVICE_UNREGISTERED' | 'DEVICE_REVOKED' | 'RATE_LIMITED' | 'USER_CODE_UNAVAILABLE') {
     super(`기기 승인 오류: ${code}`);
     this.name = 'DeviceAuthorizationError';
   }

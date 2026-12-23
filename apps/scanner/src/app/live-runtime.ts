@@ -98,6 +98,9 @@ class LiveRuntime {
   #checks: { eventId: string | undefined; checks: ManualChecks } | undefined;
   #wakeLock: WakeLock | undefined;
 
+  /** 로그아웃한 세션을 저장한 뒤 부른다. 서버에 알리는 것은 DeviceSync가 한다 */
+  onSignedOut: (() => void) | undefined;
+
   subscribe = (fn: () => void): (() => void) => {
     this.#listeners.add(fn);
     return () => this.#listeners.delete(fn);
@@ -145,7 +148,18 @@ class LiveRuntime {
   /** 승인 화면의 로그아웃. 돌던 세션도 함께 끝낸다. 남은 기록은 DeviceSync가 올린다 */
   async signOut(): Promise<void> {
     this.#leave();
+    await this.#rememberSignOut((await readStaffSession())?.token);
     await clearStaffToken().catch(() => undefined);
+    this.onSignedOut?.();
+  }
+
+  /** 서버에도 끝낼 세션을 적어 둔다. 적지 못해도 기기의 로그아웃은 막지 않는다 */
+  async #rememberSignOut(token: string | undefined): Promise<void> {
+    const signedOutSessionId = token === undefined ? undefined : scannerSessionIdOf(token);
+    if (signedOutSessionId === undefined) return;
+    await openPackageStore()
+      .then((store) => store.setMeta({ signedOutSessionId }))
+      .catch(() => undefined);
   }
 
   #launch(): void {
@@ -402,11 +416,15 @@ class LiveRuntime {
     if (this.#view.loggingOut) return;
     const session = this.#session;
     this.#set({ loggingOut: true });
-    const clearToken = () => (session ? this.#clearTokenOf(session) : clearStaffToken().catch(() => undefined));
+    const clearToken = async () => {
+      await this.#rememberSignOut(session?.token ?? (await readStaffSession())?.token);
+      await (session ? this.#clearTokenOf(session) : clearStaffToken().catch(() => undefined));
+    };
     if (session?.uploader) await logoutAfterFlush({ uploader: session.uploader, online: navigator.onLine, queue: session.queue, clearToken, now: () => Date.now() });
     else await clearToken();
     // 올리는 사이 서버가 세션을 끝냈으면 그 길이 이미 로그인 화면으로 갔다
     if (this.#session === session) this.#toLogin(undefined);
+    this.onSignedOut?.();
   }
 
   // ---- 브라우저 사건 ----

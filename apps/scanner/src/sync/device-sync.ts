@@ -1,5 +1,6 @@
 // 로그인 없이 도는 기기 동기화(offline-gate §6.5 '로그인 없이 올리기'·§7.3 '큐 비움 보고', ADR-0521 결정 5).
 // - 로그인한 실행 고리가 돌지 않으면 남은 기록을 기기 인증만으로 올린다.
+// - 로그아웃한 세션을 서버에도 끝낸다. 통신이 끊긴 채 로그아웃했으면 돌아온 뒤에 보낸다(ADR-0524).
 // - 준비 보고를 한 회차의 역할 유효 끝이 지나고 그 회차의 남은 기록이 없으면 큐 비움을 한 번 보고한다. 이것은 로그인과 상관없다.
 import type { CloseReport, PackageStore } from '../storage/package-store.ts';
 import type { ScanQueue } from '../storage/scan-queue.ts';
@@ -16,6 +17,8 @@ export interface DeviceSyncDeps {
   port: UploadPort;
   /** 답에 실린 서버 시각(ms). 읽지 못했으면 undefined */
   queueReport(eventId: string, pendingUploads: number): Promise<number | undefined>;
+  /** 서버의 스캐너 세션을 끝낸다. 기기 증명만으로 부른다 */
+  endSession(sessionId: string): Promise<void>;
   /** 로그인한 실행 고리가 돌고 있는가(그쪽이 큐를 올린다) */
   active(): boolean;
   /** 기기 시각(ms) */
@@ -24,10 +27,16 @@ export interface DeviceSyncDeps {
   exclusive?<T>(run: () => Promise<T>): Promise<T>;
 }
 
+/** 이 기기가 등록되지 않았거나 폐기돼 다시 보내도 소용없는 답 */
+function isDeviceRejected({ status, type }: { status?: number; type?: string }): boolean {
+  return status === 403 && (type === 'device-revoked' || type === 'device-unregistered');
+}
+
 export class DeviceSync {
   readonly #d: DeviceSyncDeps;
   #uploading: Promise<void> | undefined;
   #reporting: Promise<void> | undefined;
+  #signingOut: Promise<void> | undefined;
 
   constructor(d: DeviceSyncDeps) {
     this.#d = d;
@@ -38,11 +47,30 @@ export class DeviceSync {
    * 이번에 다 올라간 회차는 올리기가 끝난 뒤 바로 보고한다.
    */
   async tick(): Promise<void> {
+    this.#signingOut ??= this.#signOut().finally(() => {
+      this.#signingOut = undefined;
+    });
     const uploading = this.#upload();
     const tried = new Set<string>();
     await this.#reportClosed(tried);
     await uploading;
     await this.#reportClosed(tried);
+  }
+
+  /** 로그아웃을 서버에 알린다. 알리지 못했으면 다음 바퀴에 다시 한다. 올리기와 보고는 이것을 기다리지 않는다 */
+  async #signOut(): Promise<void> {
+    const { store, endSession } = this.#d;
+    try {
+      const { signedOutSessionId } = await store.meta();
+      if (signedOutSessionId === undefined) return;
+      await endSession(signedOutSessionId).catch((error: unknown) => {
+        if (!isDeviceRejected((error ?? {}) as { status?: number; type?: string })) throw error;
+      });
+      // 보내는 사이 다음 사람이 로그아웃했으면 그것은 남긴다
+      if ((await store.meta()).signedOutSessionId === signedOutSessionId) await store.setMeta({ signedOutSessionId: undefined });
+    } catch {
+      // 다음 바퀴에 다시 한다
+    }
   }
 
   /** 남은 기록을 올린다. 올리는 중이면 그것을 함께 기다린다 */
@@ -91,8 +119,8 @@ export class DeviceSync {
       // 서버는 역할 유효 끝 뒤에 받은 보고만 센다. 기기 시계가 빨라 일찍 보냈으면 다시 보낸다
       return receivedAtMs === undefined ? clockKnown : receivedAtMs >= roleEndsAtMs;
     } catch (error) {
-      const { status, type } = (error ?? {}) as { status?: number; type?: string };
-      return status === 409 || (status === 403 && (type === 'device-revoked' || type === 'device-unregistered'));
+      const problem = (error ?? {}) as { status?: number; type?: string };
+      return problem.status === 409 || isDeviceRejected(problem);
     }
   }
 

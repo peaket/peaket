@@ -55,6 +55,12 @@ const parseCursor = (raw: string): { validFromMs: number; assignmentId: string }
   }
 };
 
+const logoutMessage = (accountId: string, sessionId: string, at: Date) => ({
+  topic: CONTROL_TOPICS.sessionsTerminated,
+  key: accountId,
+  payload: Buffer.from(JSON.stringify({ accountId, sessionId, reason: 'LOGOUT', terminatedAt: at.toISOString() })),
+});
+
 @Injectable()
 export class DrizzleStaffAssignmentStore implements StaffAssignmentStore {
   constructor(
@@ -532,14 +538,29 @@ export class DrizzleStaffAssignmentStore implements StaffAssignmentStore {
       if (used.length === 0) return 'REAUTH_USED';
       await tx.update(scannerSession).set({ terminatedAt: at }).where(eq(scannerSession.id, row.id));
       // 같은 트랜잭션의 마지막 쓰기로 세션 종료 사건을 적는다(사유 LOGOUT, 키 계정 ID, ADR-0362 결정 6)
-      await writeOutbox(tx, this.clock, [
-        {
-          topic: CONTROL_TOPICS.sessionsTerminated,
-          key: i.accountId,
-          payload: Buffer.from(JSON.stringify({ accountId: i.accountId, sessionId: row.id, reason: 'LOGOUT', terminatedAt: at.toISOString() })),
-        },
-      ]);
+      await writeOutbox(tx, this.clock, [logoutMessage(i.accountId, row.id, at)]);
       return 'ENDED';
+    });
+  }
+
+  async signOutScannerSession(i: { deviceId: string; scannerSessionId: string; nowMs: number }): Promise<boolean> {
+    const at = new Date(i.nowMs);
+    return this.database.transaction(async (tx) => {
+      const [row] = await tx
+        .update(scannerSession)
+        .set({ terminatedAt: at })
+        .where(
+          and(
+            eq(scannerSession.id, i.scannerSessionId),
+            eq(scannerSession.scannerDeviceId, i.deviceId),
+            isNull(scannerSession.terminatedAt),
+            gt(scannerSession.expiresAt, at),
+          ),
+        )
+        .returning({ id: scannerSession.id, accountId: scannerSession.staffAccountId });
+      if (!row) return false;
+      if (row.accountId !== null) await writeOutbox(tx, this.clock, [logoutMessage(row.accountId, row.id, at)]);
+      return true;
     });
   }
 

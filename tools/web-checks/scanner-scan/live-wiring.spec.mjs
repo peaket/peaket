@@ -756,6 +756,8 @@ test('O-T54 SW-15 ① 승인 화면의 [안전하게 로그아웃]은 세션을 
   await expect(page.getByText('BCDF-GHJ2')).toBeVisible();
   await expect(page.getByRole('heading', { name: '로그인했습니다' })).toHaveCount(0);
   expect(await storedSessions(page)).toBe(0);
+  // 서버의 세션도 끝낸다. 토큰을 지운 뒤라 기기 증명만 싣는다(ADR-0524)
+  await expect.poll(() => s.sent('signOut').map((r) => [r.method, r.path, r.authorization])).toEqual([['DELETE', `/v1/scanner/sessions/${s.sid}`, null]]);
   await page.goto('/setup?live=1');
   await expect(page).toHaveURL(/\/login/);
 });
@@ -791,10 +793,12 @@ test('O-T54 SW-15 ③ SW-16 ④ 오프라인 로그아웃은 못 올린 건수�
   await expect(page).toHaveURL(/\/login/);
   await expect(page.getByText('올리지 못한 기록 1건')).toBeVisible();
   expect(s.count('scans')).toBe(0);
+  expect(s.count('signOut')).toBe(0);
   await setOffline(page, s, false);
   await advance(page, s, 60_000);
   await expect.poll(async () => (await queued(page)).length).toBe(0);
   expect(s.sent('scans').map((r) => [r.authorization, r.body.map((b) => b.ticketId)])).toEqual([[null, [T1]]]);
+  await expect.poll(() => s.sent('signOut').map((r) => r.path)).toEqual([`/v1/scanner/sessions/${s.sid}`]);
   await expect(page.getByText('올리지 못한 기록 1건')).toHaveCount(0);
 });
 

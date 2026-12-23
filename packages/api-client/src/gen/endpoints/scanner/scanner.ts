@@ -458,6 +458,107 @@ export const useCreateScannerToken = <TError = ErrorType<OAuthError | ProblemRes
       > => {
       return useMutation(getCreateScannerTokenMutationOptions(options), queryClient);
     }
+    export type deleteScannerSessionResponse204 = {
+  data: void
+  status: 204
+}
+
+export type deleteScannerSessionResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type deleteScannerSessionResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type deleteScannerSessionResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type deleteScannerSessionResponseSuccess = (deleteScannerSessionResponse204) & {
+  headers: Headers;
+};
+export type deleteScannerSessionResponseError = (deleteScannerSessionResponse400 | deleteScannerSessionResponse403 | deleteScannerSessionResponse503) & {
+  headers: Headers;
+};
+
+export const getDeleteScannerSessionUrl = (sessionId: string,) => {
+
+
+
+
+  return `/v1/scanner/sessions/${encodeURIComponent(String(sessionId))}`
+}
+
+/**
+ * FR-046, SCR-036, ADR-0524(추천 적용 2026-12-23). 기기 인증만 요구한다. 스태프 토큰을 지운 뒤나 통신이 돌아온 뒤에도 보낼 수 있다. 이미 끝났거나 다른 기기의 세션이면 아무것도 바꾸지 않고 같은 204다(다시 보내도 결과가 같다). Origin이 스캐너 PWA 출처가 아니거나 없으면 거절한다(ADR-0065 결정 10)
+ * @summary 기기에서 로그아웃. 이 기기의 스캐너 세션을 끝낸다
+ */
+export const deleteScannerSession = async (sessionId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<deleteScannerSessionResponseSuccess> => {
+
+  return orvalFetch<deleteScannerSessionResponseSuccess>(getDeleteScannerSessionUrl(sessionId),
+  {
+    ...options,
+    method: 'DELETE'
+
+
+  }
+);}
+
+
+
+
+
+export const getDeleteScannerSessionMutationKey = () => ['deleteScannerSession'] as const;
+
+export const getDeleteScannerSessionMutationOptions = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteScannerSession>>, TError,DeleteScannerSessionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof deleteScannerSession>>, TError,DeleteScannerSessionMutationVariables, TContext> => {
+
+const mutationKey = getDeleteScannerSessionMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof deleteScannerSession>>, DeleteScannerSessionMutationVariables> = (props) => {
+          const {sessionId} = props ?? {};
+
+          return  deleteScannerSession(sessionId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type DeleteScannerSessionMutationResult = NonNullable<Awaited<ReturnType<typeof deleteScannerSession>>>
+
+    export type DeleteScannerSessionMutationError = ErrorType<ProblemResponse | ServiceUnavailableResponse>
+    export type DeleteScannerSessionMutationVariables = {sessionId: string}
+
+    /**
+ * @summary 기기에서 로그아웃. 이 기기의 스캐너 세션을 끝낸다
+ */
+export const useDeleteScannerSession = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteScannerSession>>, TError,DeleteScannerSessionMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof deleteScannerSession>>,
+        TError,
+        DeleteScannerSessionMutationVariables,
+        TContext
+      > => {
+      return useMutation(getDeleteScannerSessionMutationOptions(options), queryClient);
+    }
     export type getScannerShiftResponse200 = {
   data: ScannerShift
   status: 200

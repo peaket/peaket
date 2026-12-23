@@ -249,6 +249,11 @@ export class ScannerApi {
     return Number.isFinite(serverMs) ? serverMs : undefined;
   }
 
+  /** 기기에서 로그아웃. 서버의 스캐너 세션을 끝낸다. 이미 끝났어도 성공이다 */
+  async endSession(sessionId: string): Promise<void> {
+    await this.#send('DELETE', `/v1/scanner/sessions/${encodeURIComponent(sessionId)}`);
+  }
+
   devices(eventId: string): Promise<GateStatusView> {
     return this.#json<GateStatusView>('GET', `/v1/scanner/events/${encodeURIComponent(eventId)}/devices`);
   }

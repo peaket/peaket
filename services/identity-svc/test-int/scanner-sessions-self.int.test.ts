@@ -218,4 +218,20 @@ describe('I-T89 PostgreSQL', () => {
     expect(await run(mine.scannerSessionId)).toBe('OK');
     expect(await terminatedAt(mine.scannerSessionId)).toEqual(new Date(clock.now()));
   });
+
+  test('ADR-0524 기기에서 로그아웃: 그 기기의 살아 있는 세션만 끝내고 LOGOUT 사건을 한 번 쓴다. 겹쳐 보내도 하나다', async () => {
+    const t = await setup();
+    const s = await t.login('pg-sc-8');
+    const seeded = await t.seed(s, { deviceName: '동문-71' });
+    const run = (deviceId: string, store = t.staff) => store.signOutScannerSession({ deviceId, scannerSessionId: seeded.scannerSessionId, nowMs: clock.now() });
+    expect(await run(uuid(0xfffff2))).toBe(false);
+    // 사건을 쓰지 못하면 세션도 끝나지 않는다(한 트랜잭션)
+    const far = new DrizzleStaffAssignmentStore(database, fakeClock({ now: clock.now() + 400 * DAY }));
+    await expect(run(seeded.deviceId, far)).rejects.toThrow();
+    expect(await terminatedAt(seeded.scannerSessionId)).toBeNull();
+    expect((await Promise.all([run(seeded.deviceId), run(seeded.deviceId)])).sort()).toEqual([false, true]);
+    expect(await terminatedAt(seeded.scannerSessionId)).toEqual(new Date(clock.now()));
+    expect(await events(s.accountId)).toEqual([{ accountId: s.accountId, sessionId: seeded.scannerSessionId, reason: 'LOGOUT', terminatedAt: new Date(clock.now()).toISOString() }]);
+    expect((await t.check.run({ scannerSessionId: seeded.scannerSessionId, deviceId: seeded.deviceId })).valid).toBe(false);
+  });
 });

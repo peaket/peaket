@@ -257,6 +257,11 @@ export interface StaffAssignmentStore {
    * terminated_at = nowMs를 적은 뒤 control.sessions-terminated(사유 LOGOUT, 키 계정 ID, sessionId는 스캐너 세션 ID)를 적는다
    */
   endOwnScannerSession(i: { accountId: string; scannerSessionId: string; nowMs: number; reauth: { jti: string; expiresAtMs: number } }): Promise<EndOwnScannerSessionResult>;
+  /**
+   * 기기에서 로그아웃: 그 기기의 살아 있는 세션 하나를 끝내고, 같은 트랜잭션에 control.sessions-terminated(사유 LOGOUT)를 적는다(ADR-0524).
+   * 다른 기기의 세션·끝난 세션·없는 세션이면 아무것도 쓰지 않고 거짓이다
+   */
+  signOutScannerSession(i: { deviceId: string; scannerSessionId: string; nowMs: number }): Promise<boolean>;
   /** 세션의 마지막 연락 시각. 끝난 세션이면 아무것도 하지 않는다 */
   touchScannerSession(scannerSessionId: string, atMs: number): Promise<void>;
   /** 승인 저장소가 승인을 거절했을 때 만든 세션을 되돌린다(끝난 시각을 남긴다) */

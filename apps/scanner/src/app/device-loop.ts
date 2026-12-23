@@ -1,4 +1,4 @@
-// 앱이 떠 있는 동안 로그인과 상관없이 도는 고리: 남은 기록 올리기·마감 보고(DeviceSync)와 판정 시간 지표 보내기.
+// 앱이 떠 있는 동안 로그인과 상관없이 도는 고리: 남은 기록 올리기·로그아웃 알리기·마감 보고(DeviceSync)와 판정 시간 지표 보내기.
 // 60초마다, 그리고 연결이나 화면이 돌아오면 돈다. 로그인 화면은 여기서 남은 기록 수를 읽는다.
 import { SCANNER_API_ORIGIN } from '../api/config';
 import { ScannerApi } from '../api/client';
@@ -31,6 +31,7 @@ class DeviceLoop {
     this.#started = true;
     setInterval(() => void this.tick(), TICK_MS);
     window.addEventListener('online', () => void this.tick());
+    liveRuntime.onSignedOut = () => void this.tick();
     document.addEventListener('visibilitychange', () => {
       if (!document.hidden) void this.tick();
     });
@@ -63,6 +64,7 @@ async function openDevice(): Promise<{ queue: ScanQueue; sync: DeviceSync }> {
     queue,
     port: { upload: async (batch) => (await deviceApi(store)).uploadScans(batch as Record<string, unknown>[]) },
     queueReport: async (eventId, pendingUploads) => (await deviceApi(store)).queueReport(eventId, pendingUploads),
+    endSession: async (sessionId) => (await deviceApi(store)).endSession(sessionId),
     active: () => liveRuntime.active(),
     now: () => Date.now(),
     exclusive: withUploadLock,

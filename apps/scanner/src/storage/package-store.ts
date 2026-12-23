@@ -28,6 +28,8 @@ export interface DeviceMeta {
   clockOffsetMs?: number;
   scannerSessionId?: string;
   closeReports?: CloseReport[];
+  /** 로그아웃했지만 서버에 아직 알리지 못한 스캐너 세션 */
+  signedOutSessionId?: string;
 }
 
 export interface PackageStore {
@@ -313,6 +315,7 @@ function deviceMetaOf(row: MetaRow | undefined): DeviceMeta {
     ...(row.clockOffsetMs !== undefined ? { clockOffsetMs: row.clockOffsetMs } : {}),
     ...(row.scannerSessionId !== undefined ? { scannerSessionId: row.scannerSessionId } : {}),
     ...(row.closeReports !== undefined ? { closeReports: row.closeReports } : {}),
+    ...(row.signedOutSessionId !== undefined ? { signedOutSessionId: row.signedOutSessionId } : {}),
   };
 }
 
@@ -321,6 +324,8 @@ function mergeMeta(old: MetaRow, patch: Partial<Omit<DeviceMeta, 'deviceSeq'>>):
   if (patch.clockOffsetMs !== undefined) next.clockOffsetMs = patch.clockOffsetMs;
   if (patch.scannerSessionId !== undefined) next.scannerSessionId = patch.scannerSessionId;
   if (patch.closeReports !== undefined) next.closeReports = patch.closeReports;
+  // 알린 뒤에는 undefined를 넣어 지운다
+  if ('signedOutSessionId' in patch) next.signedOutSessionId = patch.signedOutSessionId;
   return next;
 }
 

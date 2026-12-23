@@ -245,3 +245,61 @@ test('O-T54 SW-17 IR-18 ③ 서버 시각을 읽지 못한 204는 시각 보정�
     assert.deepEqual(await reportsLeft(h.store), left, `보정 ${offsetMs}`);
   }
 });
+
+// ---- 로그아웃을 서버에 알리기(ADR-0524) ----
+/** endSession 답을 차례로 준다. undefined면 성공 */
+async function signOutStage(id: string | undefined, answers: unknown[] = []) {
+  const h = await stage();
+  if (id !== undefined) await h.store.setMeta({ signedOutSessionId: id });
+  const ended: string[] = [];
+  const endSession = async (sessionId: string) => {
+    ended.push(sessionId);
+    const error = answers.shift();
+    if (error !== undefined) throw error;
+  };
+  const sync = await deviceSync({ ...h.deps, endSession } as Deps);
+  const left = async () => (await h.store.meta()).signedOutSessionId;
+  return { ended, left, tick: () => sync.tick().then(settle), store: h.store };
+}
+
+test('ADR-0524 ① 로그아웃한 세션을 한 번 끝내고, 적어 둔 것이 없으면 부르지 않는다', async () => {
+  const h = await signOutStage('session-1');
+  await h.tick();
+  await h.tick();
+  assert.deepEqual(h.ended, ['session-1']);
+  assert.equal(await h.left(), undefined);
+});
+
+test('ADR-0524 ② 닿지 못하거나 503이면 남겨 두고 다음 바퀴에 다시 보낸다', async () => {
+  const h = await signOutStage('session-1', [new TypeError('Failed to fetch'), await apiError(503, 'scanner-auth-unavailable')]);
+  await h.tick();
+  await h.tick();
+  assert.equal(await h.left(), 'session-1');
+  await h.tick();
+  assert.deepEqual(h.ended, ['session-1', 'session-1', 'session-1']);
+  assert.equal(await h.left(), undefined);
+});
+
+test('ADR-0524 ③ 폐기됐거나 등록되지 않은 기기면 더 보내지 않는다', async () => {
+  for (const type of ['device-revoked', 'device-unregistered']) {
+    const h = await signOutStage('session-1', [await apiError(403, type)]);
+    await h.tick();
+    assert.equal(await h.left(), undefined, type);
+  }
+});
+
+test('ADR-0524 ④ 보내는 사이 다음 사람이 로그아웃했으면 그 세션을 남겨 이어서 끝낸다', async () => {
+  const h = await signOutStage('session-1');
+  const first = h.tick();
+  await h.store.setMeta({ signedOutSessionId: 'session-2' });
+  await first;
+  await h.tick();
+  assert.equal(h.ended.at(-1), 'session-2');
+  assert.equal(await h.left(), undefined);
+});
+
+test('ADR-0524 ⑤ 바퀴가 겹쳐도 같은 로그아웃을 두 번 보내지 않는다', async () => {
+  const h = await signOutStage('session-1');
+  await Promise.all([h.tick(), h.tick(), h.tick()]);
+  assert.deepEqual(h.ended, ['session-1']);
+});

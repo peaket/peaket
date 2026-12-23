@@ -123,7 +123,7 @@ export async function scannerServer(page, wallet, o = {}) {
     const cors = {
       'access-control-allow-origin': headers.origin ?? '*',
       'access-control-allow-headers': 'content-type, dpop, authorization, accept, if-match',
-      'access-control-allow-methods': 'GET, POST, PUT',
+      'access-control-allow-methods': 'GET, POST, PUT, DELETE',
       'access-control-expose-headers': 'date, www-authenticate, retry-after, x-trace-id, etag',
     };
     if (s.offline) return route.abort('internetdisconnected');
@@ -146,7 +146,7 @@ export async function scannerServer(page, wallet, o = {}) {
     ];
     const name =
       names.find(([, p]) => p === path)?.[0] ??
-      (path.startsWith(`${ev}/device-placements/`) ? 'placement' : path.startsWith('/v1/scanner/queue-reports/') ? 'queueReport' : /^\/v1\/scanner\/flags\/[^/]+\/resolution$/.test(path) ? 'resolution' : 'unknown');
+      (path.startsWith(`${ev}/device-placements/`) ? 'placement' : path.startsWith('/v1/scanner/queue-reports/') ? 'queueReport' : path.startsWith('/v1/scanner/sessions/') ? 'signOut' : /^\/v1\/scanner\/flags\/[^/]+\/resolution$/.test(path) ? 'resolution' : 'unknown');
     const text = req.postData();
     const entry = { name, method: req.method(), path, query: Object.fromEntries(url.searchParams), authorization: headers.authorization ?? null, ifMatch: headers['if-match'] ?? null, body: text ? JSON.parse(text) : undefined };
     s.log.push(entry);
@@ -185,6 +185,7 @@ export async function scannerServer(page, wallet, o = {}) {
         });
       case 'readiness':
       case 'queueReport':
+      case 'signOut':
         return none();
       case 'package':
         if (s.packageGate) await until(s.packageGate);

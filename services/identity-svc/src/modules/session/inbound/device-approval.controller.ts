@@ -6,6 +6,7 @@ import { ContractBody, ContractRouteSchema, CurrentPrincipal, ProblemError, Role
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { DeviceApprovalError, DeviceApprovals } from '../application/device-approvals.js';
+import { rethrowScannerAuth } from './scanner-auth-problem.js';
 
 function reject(e: unknown): never {
   if (e instanceof DeviceApprovalError) {
@@ -22,7 +23,7 @@ function reject(e: unknown): never {
     if (e.code === 'ALREADY_HANDLED') throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
     if (e.code === 'APPROVAL_CONFLICT') throw new ProblemError({ type: 'device-approval-conflict', status: 409, title: '다른 승인이 먼저 처리되었습니다. 새 승인을 시작해 주세요' });
   }
-  throw e;
+  rethrowScannerAuth(e);
 }
 
 @Controller()

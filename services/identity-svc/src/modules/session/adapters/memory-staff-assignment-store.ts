@@ -380,6 +380,14 @@ export class MemoryStaffAssignmentStore implements StaffAssignmentStore {
     return 'ENDED';
   }
 
+  async signOutScannerSession(i: { deviceId: string; scannerSessionId: string; nowMs: number }): Promise<boolean> {
+    const s = this.sessions.get(i.scannerSessionId);
+    if (!s || s.deviceId !== i.deviceId || s.terminatedAt !== null || s.expiresAt <= i.nowMs) return false;
+    this.sessions.set(i.scannerSessionId, { ...s, terminatedAt: i.nowMs });
+    this.terminatedEvents.push({ accountId: s.accountId, sessionId: i.scannerSessionId, reason: 'LOGOUT', terminatedAt: new Date(i.nowMs).toISOString() });
+    return true;
+  }
+
   #useLocalReauth(jti: string): boolean {
     if (this.reauthUses.has(jti)) return false;
     this.reauthUses.add(jti);
