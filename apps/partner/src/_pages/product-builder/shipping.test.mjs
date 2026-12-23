@@ -287,6 +287,32 @@ test('MS-10 ⑧ 틀린 번호는 보내지 않고 까닭을 보인다', async (t
   assert.deepEqual(puts(s), []);
 });
 
+test('MS-10 ⑨ 앞 여덟 자리가 같은 주문 둘은 목록과 고르기 칸에서 다른 글로 보이고, 둘째를 고르면 둘째에만 간다', async (t) => {
+  // 주문 번호의 앞자리는 만든 때라 1분 안의 주문끼리 같다. 상품·수량·받는 분까지 같으면 남는 구별은 번호뿐이다
+  const same = { productName: thing(1), orderedAt: '2026-12-20T00:00:00.000Z' };
+  const twins = [itemOf(1, { ...same, orderId: '0194a2b3-1c2d-7a11-8e01-5f3a9c0d1e22' }), itemOf(2, { ...same, orderId: '0194a2b3-6f7e-7b34-9f52-77bb01aa42c9' })];
+  for (const [how, choose] of [
+    ['줄의 버튼', (s) => s.click(inMain(s, (n) => n.tag === 'button' && nameOf(n) === '송장 등록' && n.closest('tr') !== null)[1])],
+    ['고르기 칸', (s) => s.change(orderSelect(s), optionsOf(orderSelect(s)).filter((o) => o.text.includes(thing(1)))[1].value)],
+  ]) {
+    await t.test(how, async (t2) => {
+      const s = await open(t2, { items: twins });
+      for (const tag of ['tr', 'li']) {
+        const rows = inMain(s, (n) => n.tag === tag && textOf(n).includes(thing(1))).map((n) => squash(textOf(n)));
+        assert.equal(new Set(rows).size, rows.length, `목록에서 두 주문이 같은 글이다: ${rows[0]}`);
+      }
+      const options = optionsOf(orderSelect(s)).filter((o) => o.text.includes(thing(1))).map((o) => o.text);
+      assert.equal(options.length, 2);
+      assert.notEqual(options[0], options[1], `고르기 칸에서 두 주문이 같은 글이다: ${options[0]}`);
+      await choose(s);
+      await s.change(field(s, NUMBER), NUM);
+      await pressInvoice(s);
+      await s.until(() => doneSaid(s) !== '', '성공');
+      assert.deepEqual(puts(s), [[itemId(2), '"3"', NUM]]);
+    });
+  }
+});
+
 /* ---------- MS-11 반품 ---------- */
 
 test('MS-11 ① 반품 도착 확인은 환급이 시작된다고 알리며 한 번 묻는다. 그만두면 보내지 않는다', async (t) => {

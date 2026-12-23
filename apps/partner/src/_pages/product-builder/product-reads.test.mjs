@@ -2,11 +2,11 @@
 // 콘솔의 /products, /products/orders, /products?tab=settle을 실제로 연다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { flat, held, offline, ok, optionsOf, status } from '../../shared/lib/render.test.harness.mjs';
-import { dialog, everSaid, says } from '../../shared/lib/render.test.auth.mjs';
+import { flat, held, offline, ok, status } from '../../shared/lib/render.test.harness.mjs';
+import { dialog, everSaid, fieldName, says } from '../../shared/lib/render.test.auth.mjs';
 import { choose, inMain, isDead, select, waitAlert } from '../../shared/lib/render.test.event.mjs';
 import {
-  AGAIN, alertsShown, button, buttons, callsOf, claims, complaint, dialogs, DISPUTE, distinctKeys, doneSaid, field, FORBIDDEN, isOff, itemOf, keysOf, listed, LOADING, lost, MORE, nameOf, openMerch, PRODUCTIONS, productionId, productionOf, productOf, PRODUCTS, queries, range, RAW, readAll, ready, squash, statementId, statementOf, STATEMENTS, statRow, STATS, statsOf, textOf, thing,
+  AGAIN, alertsShown, button, buttons, callsOf, claims, complaint, dialogs, DISPUTE, distinctKeys, doneSaid, field, FORBIDDEN, isOff, itemOf, keysOf, listed, LOADING, lost, MORE, nameOf, openMerch, productOf, PRODUCTS, queries, range, RAW, readAll, ready, squash, statementId, statementOf, STATEMENTS, statRow, STATS, statsOf, textOf, thing,
 } from '../../shared/lib/render.test.merch.mjs';
 
 process.env.TZ = 'America/New_York';
@@ -124,22 +124,21 @@ test('MS-15 ① 기간은 KST 날짜다. 오전 9시 전에도, 자정 앞뒤에
   }
 });
 
-test('MS-15 ② 공연으로 거르고, 더 보기도 그 공연과 기간으로 잇는다', async (t) => {
+test('MS-15 ② 공연으로 거르는 칸이 없고, 통계를 읽을 때 공연을 싣지 않는다. 더 보기는 같은 기간으로 잇는다', async (t) => {
+  // 서버가 공연 ID를 회차 ID와 견줘 늘 0건을 준다. 칸이 있으면 주문이 없다는 거짓이 보인다(계획 Q-02)
   const s = await openOrders(t, { stats: pagedStats(MANY) });
   await ready(s);
-  assert.equal(queries(s, STATS)[0].linkedProductionId, undefined);
-  await choose(s, select(s, /공연/), '공연 2호');
+  assert.deepEqual(inMain(s, (n) => ['select', 'input'].includes(n.tag) && /공연/.test(fieldName(s, n))), []);
+  await choose(s, select(s, '기간'), '최근 7일');
   await ready(s);
   await readAll(s);
-  const asked = queries(s, STATS).slice(1);
-  assert.ok(asked.length > 1);
-  for (const q of asked) assert.deepEqual([q.linkedProductionId, q.from, q.to], [productionId(2), '2026-11-24', '2026-12-23']);
-  await choose(s, select(s, /공연/), /전체/);
-  await s.settle();
-  assert.equal(queries(s, STATS).at(-1).linkedProductionId, undefined);
+  const asked = queries(s, STATS);
+  assert.ok(asked.length > 2);
+  assert.ok(asked.every((q) => !('linkedProductionId' in q)));
+  for (const q of asked.slice(1)) assert.deepEqual([q.from, q.to], ['2026-12-17', '2026-12-23']);
 });
 
-test('MS-15 ③ 숫자는 고른 기간과 공연의 것이다. 바꾸는 순간부터 앞 숫자가 없고, 늦은 답이 덮지 않는다', async (t) => {
+test('MS-15 ③ 숫자는 고른 기간의 것이다. 바꾸는 순간부터 앞 숫자가 없고, 늦은 답이 덮지 않는다', async (t) => {
   const byPeriod = (q) => statsOf({ totals: { orderCount: q.get('from') === '2026-12-17' ? 7007 : 9009, quantity: 1, deliveryOrderCount: 1, pickupOrderCount: 0, cancelReturnCount: 0 } });
   const s = await openOrders(t, { stats: byPeriod });
   await says(s, '9,009건');
@@ -155,32 +154,7 @@ test('MS-15 ③ 숫자는 고른 기간과 공연의 것이다. 바꾸는 순간
   assert.ok(!s.shownText().includes('7,007'), '늦은 답이 덮었다');
 });
 
-test('MS-15 ④ 공연 목록을 읽지 못해도 주문 현황은 보이고, 공연이 없다고 하지 않으며 다시 읽을 수 있다', async (t) => {
-  const s = await openOrders(t, { routes: { [PRODUCTIONS]: status(500) } });
-  await says(s, '1,234건');
-  await waitAlert(s, /공연/, '공연 읽기 실패');
-  s.server.routes[PRODUCTIONS] = s.real[PRODUCTIONS];
-  const reads = queries(s, STATS).length;
-  await s.click(buttons(s, AGAIN)[0]);
-  await s.until(() => optionsOf(select(s, /공연/)).some((o) => o.text.includes('공연 2호')), '공연');
-  assert.equal(alertsShown(s), '');
-  assert.equal(queries(s, STATS).length, reads, '주문 현황까지 다시 읽었다');
-});
-
-test('MS-15 ⑤ 공연이 100개를 넘어도 모두 고를 수 있다', async (t) => {
-  const s = await openOrders(t, { productions: range(MANY, productionOf) });
-  const has = () => optionsOf(select(s, /공연/)).some((o) => o.text.includes('공연 130호'));
-  for (let i = 0; !has() && i < 10; i += 1) {
-    const [more] = buttons(s, MORE);
-    assert.ok(more, '더 볼 길이 없다');
-    await s.click(more);
-  }
-  await choose(s, select(s, /공연/), '공연 130호');
-  await s.settle();
-  assert.equal(queries(s, STATS).at(-1).linkedProductionId, productionId(130));
-});
-
-test('MS-15 ⑥ 실패하면 숫자나 주문이 없다는 말 없이 알리고 다시 읽는다', async (t) => {
+test('MS-15 ④ 실패하면 숫자나 주문이 없다는 말 없이 알리고 다시 읽는다', async (t) => {
   const s = await openOrders(t, { routes: { [STATS]: status(500) } });
   await waitAlert(s, /./, '실패');
   assert.equal(everSaid(s, '아직 주문이 없습니다'), false);
