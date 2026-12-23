@@ -270,7 +270,7 @@ export function LiveWebhooksPage() {
                   관리할 웹훅 주소
                 </label>
                 <div className="input-group">
-                  <select id="wh-endpoint" value={endpoint?.endpointId ?? ''} onChange={(e) => setEndpointId(e.target.value)}>
+                  <select id="wh-endpoint" style={{ width: '100%', minWidth: 0 }} value={endpoint?.endpointId ?? ''} onChange={(e) => setEndpointId(e.target.value)}>
                     {list.map((e) => (
                       <option key={e.endpointId} value={e.endpointId}>
                         {e.url}
@@ -345,7 +345,7 @@ export function LiveWebhooksPage() {
             </div>
 
             <div className="col" style={{ gap: 10 }}>
-              <div className="row between">
+              <div className="row between wrap" style={{ gap: 8 }}>
                 <h3 className="t-md fw-b">서명 비밀</h3>
                 {endpoint ? (
                   <span className="badge badge-success">
@@ -385,7 +385,7 @@ export function LiveWebhooksPage() {
                 <>
                   <div className="input-group is-disabled">
                     <i className="ic ic-key" aria-hidden="true" />
-                    <input className="mono" type="text" readOnly value={secretMasked(endpoint?.secretIssuedAt ?? null)} />
+                    <input className="mono" style={{ width: '100%', minWidth: 0 }} type="text" readOnly value={secretMasked(endpoint?.secretIssuedAt ?? null)} />
                   </div>
                   <div className="row between wrap" style={{ gap: 8 }}>
                     <p className="t-xs muted">비밀은 발급하거나 재발급한 직후에 한 번만 전체를 보여 드립니다.</p>

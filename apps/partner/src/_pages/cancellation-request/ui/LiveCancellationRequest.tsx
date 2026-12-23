@@ -347,7 +347,7 @@ function CancellationRequest({ events, round }: CancellationRequestProps) {
       ) : null}
 
       {confirmOpen && current ? (
-        <Modal id="cx-confirm-live" defaultOpen labelledBy="cx-confirm-h" describedBy="cx-confirm-d" maxWidth={460}>
+        <Modal id="cx-confirm-live" defaultOpen labelledBy="cx-confirm-h" describedBy="cx-confirm-d" maxWidth={460} persistent={busy} onClose={() => setConfirmOpen(false)}>
           <span className="state-icon is-warning" style={{ width: 48, height: 48 }}>
             <i className="ic ic-alert" aria-hidden="true" />
           </span>
