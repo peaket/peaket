@@ -1509,3 +1509,67 @@ for (const c of [
     await expect(startButton(page).and(page.locator(':enabled:not([aria-disabled="true"])'))).toHaveCount(0);
   });
 }
+
+// ---- IR-24 배치의 판을 무엇과 견주는가 ----
+/** 앞 세션이 북문·판 5를 저장한 기기를 폐기하고 다시 등록해, 같은 회차의 배치가 남문·판 1부터 다시 시작했다 */
+async function reEnrolled(page) {
+  const { s, wallet } = await stage(page, { state: { placement: { gateZone: '북문', mode: 'IN', version: 5 } } });
+  await startShift(page);
+  const placeAgain = () => void (s.placement = { gateZone: '남문', mode: 'IN', version: 1 });
+  return { s, wallet, placeAgain };
+}
+const UNAVAILABLE = { status: 503, type: 'scanner-auth-unavailable' };
+
+for (const [name, fail] of [['목록까지 받음', undefined], ['목록은 5xx', UNAVAILABLE]]) {
+  test(`O-T54 SW-03 IR-24 ① 저장한 배치의 판이 더 커도 새로 받은 근무 준비의 배치로 판정한다(${name})`, async ({ page }) => {
+    const { s, wallet, placeAgain } = await reEnrolled(page);
+    placeAgain();
+    s.fail.package = fail;
+    await page.goto('/setup?live=1');
+    await expect(startButton(page)).toBeEnabled();
+    await startButton(page).click();
+    await expectSouth(page, wallet);
+  });
+}
+
+for (const [name, fail] of [['첫 목록을 받음', undefined], ['첫 목록은 5xx', UNAVAILABLE]]) {
+  test(`O-T54 SW-03 IR-24 ② 오프라인으로 저장한 목록을 읽고 뜬 뒤 연결되면, 저장한 배치의 판이 더 커도 받은 배치로 판정한다(${name})`, async ({ page }) => {
+    const { s, wallet, placeAgain } = await reEnrolled(page);
+    s.offline = true;
+    await page.goto('/setup?live=1');
+    await expect(startButton(page)).toBeEnabled();
+    await startButton(page).click();
+    await expect(strip(page).getByText(/^북문/)).toBeVisible();
+    placeAgain();
+    s.fail.package = fail;
+    s.offline = false;
+    const packages = s.count('package');
+    await advance(page, s, 60_000);
+    await expect.poll(() => s.count('package')).toBeGreaterThan(packages);
+    delete s.fail.package;
+    if (fail) await advance(page, s, 60_000);
+    await expectSouth(page, wallet);
+  });
+}
+
+test('O-T54 SW-23 IR-24 ③ 같은 세션에서 변경분으로 안 배치(판 7)보다 앞선 판의 근무 준비(판 6)가 늦게 와도 되돌리지 않는다', async ({ page }) => {
+  const { s, wallet } = await stage(page);
+  await startShift(page);
+  s.changes = [{ seq: 11, kind: 'PLACEMENT', payload: { v: 1, deviceId: DEVICE, gateZone: '남문', mode: 'IN', version: 7 } }];
+  await advance(page, s, 60_000);
+  await expect(strip(page).getByText(/^남문/)).toBeVisible();
+  // 전체 목록을 다시 받게 해 근무 준비를 한 번 더 부른다. 그 답은 아직 판 6이다
+  s.resyncRequired = true;
+  await showTicket(page, wallet, T1);
+  await expect(verdict(page)).toContainText('다른 게이트 티켓입니다(북문)');
+  await advance(page, s, 5_000);
+  await expect.poll(async () => (await queued(page)).length).toBe(0);
+  s.resyncRequired = false;
+  s.placement = { gateZone: '북문', mode: 'IN', version: 6 };
+  s.lastSeq = 12;
+  const [packages, shifts] = [s.count('package'), s.count('shift')];
+  await advance(page, s, 60_000);
+  await expect.poll(() => s.count('package')).toBe(packages + 1);
+  await expect.poll(() => s.count('shift')).toBeGreaterThan(shifts);
+  await expectSouth(page, wallet);
+});
