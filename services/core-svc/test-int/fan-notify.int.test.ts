@@ -126,10 +126,11 @@ describe('BAT-455 팬 알림 원장(0045)', () => {
   });
 
   test('N-T19 ⑧ core_notify는 신청의 보낸 횟수만 고치고 다른 칸·다른 표는 고치지 못한다', async () => {
+    // 신청 저장(saveSubscription)은 팬의 요청을 받는 core_app만 부른다. 발송기 역할은 0046이 준 칸만 고친다
     const sender = new DrizzleFanNotifyStore(notify);
-    const sub = await sender.findSubscription(ACCOUNT, EVENT, 'OPEN');
-    await sender.saveSubscription({ ...sub!, sentCount: 3, status: 'ENDED', endReason: 'BOOKED', updatedAt: NOW });
+    await notify.pool.query("update notification_subscription set sent_count = 3, status = 'ENDED', end_reason = 'BOOKED', updated_at = $2 where event_id = $1", [EVENT, NOW]);
     expect(await sender.findSubscription(ACCOUNT, EVENT, 'OPEN')).toMatchObject({ sentCount: 3, status: 'ENDED' });
+    await expect(notify.pool.query("update notification_subscription set channels = array['INBOX'] where event_id = $1", [EVENT])).rejects.toThrow(/42501|permission denied/);
     await expect(admin.pool.query("update notification_subscription set account_id = gen_random_uuid() where event_id = $1", [EVENT])).resolves.toBeTruthy();
     await expect(notify.pool.query('update notification_subscription set event_id = gen_random_uuid() where event_id = $1', [EVENT])).rejects.toThrow(/42501|permission denied/);
     await expect(notify.pool.query('select 1 from wish limit 1')).rejects.toThrow(/42501|permission denied/);
