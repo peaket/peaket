@@ -1362,7 +1362,7 @@ erDiagram
         jsonb result "완료 답(옛 판·새 판·판본 목록)"
     }
     settlement_refund_scan {
-        text name PK "EVENT_REFUND. 계산 뒤 환급 미수금 훑기의 읽은 자리(2026-11-23, ADR-0380 결정 5)"
+        text name PK "EVENT_REFUND|PRODUCT_REFUND. 계산 뒤 환급 미수금 훑기의 읽은 자리(2026-11-23, ADR-0380 결정 5). PRODUCT_REFUND는 상품 주문의 환급이고 읽은 자리에서 24시간을 되돌아가 다시 읽는다(payment 0050, ADR-0538)"
         timestamptz read_through "여기까지 끝난 결제 취소를 보았다"
     }
     settlement_statement {
@@ -1401,7 +1401,7 @@ erDiagram
     }
     statement_source {
         uuid statement_id PK "정산서 판(settlement_statement.id). 판마다 따로 두고, 옛 판(SUPERSEDED)의 목록도 그대로 남는다"
-        uuid source_id PK "GROSS는 payment.id(상품 정산서는 merch_order_item.id), REFUND는 payment_cancel.id, SHIPPING은 merch_order.id"
+        uuid source_id PK "GROSS는 payment.id(상품 정산서는 merch_order_item.id), REFUND는 payment_cancel.id(상품 정산서는 환급된 항목이나, 처음 배송비 환급이면 merch_order.id), SHIPPING은 merch_order.id"
         text kind "GROSS|REFUND|SHIPPING(판매 대금에 넣은 승인이나 상품 항목, 환급에 넣은 취소·환불, 상품 정산서가 실은 주문의 처음 배송비. SHIPPING은 payment 0045, ADR-0525)"
         uuid payment_id "그 결제(REFUND도 원래 결제). 상품 정산서는 주문 항목이고, SHIPPING이면 배송비를 실은 항목"
         boolean is_product "상품 정산서의 줄(payment 0045). 참인 줄은 (source_id, kind)가 유일해 상품 항목과 주문의 배송비가 정산서 전체에서 한 번만 든다. 0045 전의 줄은 거짓이다"
@@ -1628,7 +1628,7 @@ erDiagram
         bigint amount
         bigint remaining "amount − receivable_movement 합. 같은 트랜잭션에서 함께 고치고 불변식 검사가 본다"
         text status "OPEN|OFFSET|GUARANTEE|BILLED|CLOSED|WRITTEN_OFF"
-        text source_ref "원천 참조. 배상금 미리 지급은 compensation:{id}이고 부분 유일(source_ref is not null)이라 같은 배상의 미수금은 한 행이다(payment 0024, ADR-0317)"
+        text source_ref "원천 참조. 계산 뒤 환급은 refund:{정산서}:{결제, 상품은 항목이나 주문}:{누적 환급액}(ADR-0380·0538), 배상금 미리 지급은 compensation:{id}이고 부분 유일(source_ref is not null)이라 같은 배상의 미수금은 한 행이다(payment 0024, ADR-0317)"
     }
     receivable_movement {
         uuid id PK
@@ -2161,7 +2161,8 @@ erDiagram
         timestamptz return_received_at "판매자 도착 확인(부가 상품은 CS 확인)"
         text reject_reason "판매자 거절 사유(전자상거래법 §17②1·2호)와 근거"
         timestamptz settle_eligible_at "정산 기준일(POL-039 ②, ADR-0062)"
-        uuid statement_id "들어간 상품 정산서"
+        timestamptz return_resolved_at "반품 거절 확정 시각. 정산 기준일은 이날과 원래 기준일 가운데 늦은 날이다(ADR-0538 결정 3)"
+        uuid statement_id "들어간 상품 정산서. payment-svc가 정산서를 만든 뒤 알려 준 표시이고 정산 원천에서 뺄 때만 쓴다. 한 번만 싣는 일은 payment의 statement_source가 지킨다(ADR-0538 결정 2)"
         uuid linked_ticket_id "티켓 연동 부가 상품만. 그 이용권을 단 티켓(ticket-svc 티켓 ID, 외래키 없음). 월렛 목록이 이 칸으로 찾는다(추천 적용 2026-11-18, BAT-600 계획, ADR-0301)"
         text cancel_reason "취소 사유(I2): UNCLAIMED(미수령 자동 취소)·USER_CANCEL(구매자 취소). 반품은 return_reason으로 가른다(추천 적용 2026-11-19, BAT-605, ADR-0315)"
     }
@@ -3908,6 +3909,7 @@ erDiagram
 | 같은 요청의 진행률(결제사별 멈춤)을 겹친 두 실행의 끝 쓰기·사람의 멈춤·재개·신청 창 닫기가 함께 씀 | 요청 행을 `FOR NO KEY UPDATE`로 잠근 한 트랜잭션에서 지금 DB의 멈춤에 더하고 빼서 쓴다. 실행 끝은 새로 판정한 자동 정지만 더하고, 빼는 것은 재개(그 결제사, 한꺼번에면 재개가 읽은 멈춤)뿐이다. 그래서 한쪽의 자동 정지가 다른 쪽의 쓰기로 지워져 멈춘 결제사로 환불이 다시 나가지 않는다(추천 적용 2026-11-17, W9-fix1 N8, docs/features/transfer-refund.md §5 '멈춤 표시는 합쳐 쓴다') | purchase 단위·통합 시험(GAT-110 N8) |
 | 같은 승인 업무에 승인 두 번, 요청자 본인 승인 | 자식 표 `approval_vote`의 `UNIQUE (request_id, approver_id)`와 `CHECK (approver_id <> requester_id)`(§2, ADR-0086), 상태 전이에 버전을 쓴다 | R-T7(요청자 본인 승인). 같은 승인자 두 번은 `approval_vote` 유일 제약 |
 | 같은 미수금을 두 정산서가 동시에 상계, 같은 정산서의 지급 요청 중복 | `partner_receivable` 행 잠금(`FOR UPDATE`) 안에서 남은 금액을 확인하고 상계한다. 상계는 같은 트랜잭션에서 `receivable_movement`에 한 행을 덧붙이고 `remaining`을 '금액 − 이동 기록 합'으로 고친다(추천 적용 2026-10-28, 기술 검토 중간-043). 정산서당 지급 묶음은 하나이고 `ref_payout_id`에 유일 제약을 건다. 결제사 멱등키는 고정한다 | J-T5·J-T11·J-T24 |
+| 상품 정산서를 계산한 뒤의 환급을 두 파드가 겹쳐 훑음, 계산과 환급이 겹침(2026-12-24, ADR-0538) | 정산서 행을 `FOR NO KEY UPDATE`로 잠그고 누적 환급에서 `statement_source`의 `REFUND`와 이미 만든 미수금을 뺀 몫만 넣는다. 근거 글의 부분 유일이 마지막 안전망이다. 훑기는 24시간을 되돌아가 다시 읽어, 정산서를 쓰기 전에 끝난 환급을 잡는다 | J-T48 |
 | 같은 토스 지급 건의 결과를 실행 응답·웹훅 뒤 단건 조회·재요청 일꾼이 겹쳐 반영함(추천 적용 2026-11-23, ADR-0369 결정 6·8) | 지급 건은 끝나지 않은 상태(`REQUESTED`·`IN_PROGRESS`)일 때만 바꾸는 조건부 갱신이고, 정산서는 출발 상태를 건 조건부 전이(ADR-0368 결정 2)라 겹친 반영의 둘째는 0행이며 사건을 쓰지 않는다. 새 순번은 정산서 행을 잠근 트랜잭션에서 그 정산서의 가장 큰 순번 + 1로 정하고, `payout`의 `(batch_id, statement_id, seq)` 유일과 `ref_payout_id` 유일이 마지막 가드다 | J-T15 ②, J-T38 ② |
 | 두 파드의 전송 일꾼이 같은 토스 지급 묶음을 함께 다시 보냄(추천 적용 2026-11-23, ADR-0369 결정 7) | 리더 파드만 보내고, 묶음 행의 `next_submit_at`을 읽은 값과 같을 때만 다음 시각으로 바꾸는 조건부 갱신으로 잡은 쪽만 보낸다. 겹쳐도 같은 멱등키라 결제사가 한 번만 받는다 | J-T5 |
 | 09시 `PREPARED` 토스 묶음을 일꾼이 두 번 만들거나, operator 확인 요청 둘이 같은 `PREPARED` 묶음을 함께 승인 대기로 바꿈(추천 적용 2026-11-23, ADR-0369 결정 13) | 만들기는 같은 결제사·상점·지급일의 `PREPARED`·`PENDING_APPROVAL`·`APPROVED`·`SUBMITTED` 묶음이 있으면 하지 않고, 마지막 가드로 `(pg, pg_store, payout_date)` 부분 유일 인덱스(그 네 상태, payment 0029)를 둔다. 요청 때 바꾸기는 묶음 행 `status = 'PREPARED'` 조건부 갱신과 정산서 묶기·상계를 한 트랜잭션에 쓰고, 0행이면 되돌린 뒤 409 `payout-batch-exists`다 | J-T38 ⑨ |
