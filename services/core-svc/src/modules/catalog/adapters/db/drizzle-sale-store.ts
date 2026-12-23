@@ -11,6 +11,7 @@ import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import { and, asc, count, eq, getTableColumns, gt, gte, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { insertPartnerInbox, type PartnerInboxKind, type PartnerInboxSignals } from '../../../notify/index.js';
 import { accessibleSeatingOf, type EventStatus, type SaleReview } from '../../domain/production.js';
+import type { ImageKind } from '../../domain/production-image.js';
 import type { PendingEvent } from '../../domain/registration.js';
 import { destroyTime, listEventIds, MEMBER_CHUNK } from '../../domain/sale-eligibility.js';
 import type { EventEditable, ListWrite, MaintenanceList, PendingDrop, SaleEventRow, SaleMaintenanceStore, SaleOwnerView, SaleState, SaleStore, SaleTx, StoredList } from '../../domain/sale-ports.js';
@@ -20,7 +21,7 @@ import { layoutVenueId } from '../../domain/seatmap-layout.js';
 import { SEARCH_READ_MODEL_SYNC, type SearchReadModelSync } from '../../domain/search.js';
 import { PARTNER_DATABASE } from './drizzle-catalog-repository.js';
 import { pendingOf } from './layout-rows.js';
-import { artist, event, eventContractState, priceTier, production, productionArtist, promoter, promoterContract, saleEligibilityDrop, saleEligibilityList, saleEligibilityMember, saleEligibilityUpload, venue } from './schema.js';
+import { artist, event, eventContractState, priceTier, production, productionArtist, productionImage, promoter, promoterContract, saleEligibilityDrop, saleEligibilityList, saleEligibilityMember, saleEligibilityUpload, venue } from './schema.js';
 import { sellerInfoOf } from '../../domain/promoter-contract.js';
 import { decodeSaleReviewCursor, encodeSaleReviewCursor, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView } from '../../domain/sale-review.js';
 
@@ -112,7 +113,16 @@ async function deleteMembers(tx: Tx, listId: string, chunk: number, promoterId?:
   }
 }
 
-/** 잠근(또는 읽기 전용 트랜잭션의) 공연에서 판매 상태를 읽는다 */
+/** 그 공연에 올라간 이미지의 종류. core_partner 연결에서만 부른다(core_ops는 production_image를 읽을 권한이 없다) */
+async function readImageKinds(tx: Tx, productionId: string, tenantId: string): Promise<ReadonlySet<ImageKind>> {
+  const rows = await tx
+    .selectDistinct({ kind: productionImage.kind })
+    .from(productionImage)
+    .where(and(eq(productionImage.productionId, productionId), eq(productionImage.promoterId, tenantId)));
+  return new Set(rows.map((r) => r.kind as ImageKind));
+}
+
+/** 잠근(또는 읽기 전용 트랜잭션의) 공연에서 판매 상태를 읽는다. 관제 승인·반려도 함께 쓰므로 core_ops가 읽지 못하는 표(production_image)는 여기서 읽지 않는다 */
 async function readState(tx: Tx, p: ProductionRow, tenantId: string): Promise<SaleState> {
   const events = await tx
     .select({ ...getTableColumns(event), commissionRateBp: sql<number | null>`${eventContractState.commissionRateBp}` })
@@ -146,6 +156,7 @@ async function readState(tx: Tx, p: ProductionRow, tenantId: string): Promise<Sa
       saleApprovedAt: p.saleApprovedAt,
       saleSubmittedAt: p.saleSubmittedAt,
       rejectionReason: p.rejectionReason,
+      runningMinutes: p.runningMinutes,
       hasPlace: p.placeId !== null || p.requestedPlace !== null,
       requestedPlace: (p.requestedPlace as { name: string; address: string } | null | undefined) ?? null,
       requestedArtists: Array.isArray(p.requestedArtists) ? (p.requestedArtists as { name: string; sortOrder: number }[]) : [],
@@ -209,6 +220,11 @@ export class DrizzleSaleStore implements SaleStore {
       },
       { tenantId, isolationLevel: 'repeatable read', accessMode: 'read only' },
     );
+  }
+
+  async imageKinds(productionId: string, tenantId: string): Promise<ReadonlySet<ImageKind>> {
+    if (!UUID.test(productionId)) return new Set();
+    return this.db.transaction((tx) => readImageKinds(tx, productionId, tenantId), { tenantId, accessMode: 'read only' });
   }
 
   async eventProduction(eventId: string, tenantId: string): Promise<string | undefined> {
@@ -496,6 +512,7 @@ export class DrizzleSaleStore implements SaleStore {
     const revision = async () => revisionOf((await tx.select({ pendingRevision: production.pendingRevision }).from(production).where(mineProduction))[0] ?? { pendingRevision: null });
     return {
       state: () => readState(tx, p, tenantId),
+      imageKinds: () => readImageKinds(tx, p.id, tenantId),
       // 다른 파트너의 회차는 행 보안으로 볼 수 없어 오픈 시각 한 칸만 주는 함수로 읽는다(ADR-0241 결정 5)
       otherOpenTimes: async (from, to, exclude) => {
         const r = await tx.execute(sql`select open_at from public_open_times(${from.toISOString()}::timestamptz, ${to.toISOString()}::timestamptz, ${exclude}::uuid)`);

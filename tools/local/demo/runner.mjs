@@ -11,7 +11,7 @@ import { existsSync, mkdirSync, readFileSync, readdirSync, writeFileSync } from 
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { demoAccountSecrets, demoAuth, httpsJson, issueFanReauthToken, prepareDemoSecrets, readSeed, totpAt } from '../demo-auth.mjs';
-import { purchaseSeatMapFile, resolveSeedTimes } from '../demo-seed.mjs';
+import { demoReviewImagesSql, purchaseSeatMapFile, renewedOpenAt, resolveSeedTimes } from '../demo-seed.mjs';
 import { DEMO_GATEWAY_PORTS, DEMO_HOSTS, demoExpectedWorkloads } from '../demo-objects.mjs';
 import { V1_CONSENT_VERSION } from '../v1-stage.mjs';
 import { admissionClaims, createClientKeyPair, purchaseMac, requestKey, sharedSecret } from '../../../packages/api-client/src/purchase/crypto.ts';
@@ -357,7 +357,7 @@ function sqlRead(ctx, db, statement) {
 }
 
 /**
- * 데모 전용 SQL 쓰기. 제품 API가 아직 없는 자리(판매 심사 제출)를 재생할 때만 쓴다.
+ * 데모 전용 SQL 쓰기. 제품 API가 없거나(판매 심사 제출) 데모가 파일을 올리지 않는 자리(공연 이미지)를 재생할 때만 쓴다.
  * 제품 동작을 바꾸지 않고, 시험 실행마다 같은 픽스처를 만드는 용도다.
  */
 function sqlDemoWrite(ctx, db, statement) {
@@ -1340,13 +1340,31 @@ const FLOWS = {
       });
       if (![200, 201].includes(put.status)) throw new Error(`좌석맵 등록 → ${put.status} ${tail(put.text, 600)}`);
     }
+    // 판매 승인 요청에는 포스터·상세 이미지가 있어야 하고 오픈이 지나지 않아야 한다(ADR-0507). 앞 재생이 남긴 초안이면 오픈을 다시 잡는다
+    sqlDemoWrite(ctx, 'peaket_demo_core', demoReviewImagesSql({ productionId, title, posterId: 'c0000003-0000-4000-8000-000000000001', detailId: 'c0000003-0000-4000-8000-000000000002' }));
+    const draft = sqlRead(ctx, 'peaket_demo_core', `select e.id, (extract(epoch from e.open_at) * 1000)::bigint from event e join production p on p.id = e.production_id where p.id = '${productionId}' and p.sale_approved_at is null limit 1`);
+    if (draft) {
+      const [draftEventId, openAtMs] = draft.split('|');
+      const openAt = renewedOpenAt(Number(openAtMs), '+2h', new Date(ctx.now()));
+      if (openAt !== null) {
+        const renewed = await api(ctx, 'stella-admin', {
+          method: 'PATCH',
+          host: 'partner-api',
+          path: `/v1/partner/events/${draftEventId}`,
+          headers: { 'if-match': `"${eventVersion(ctx, draftEventId)}"` },
+          body: { openAt },
+        });
+        if (renewed.status !== 200) throw new Error(`오픈 시각 다시 잡기 → ${renewed.status} ${tail(renewed.text, 600)}`);
+      }
+    }
     const submitted = await api(ctx, 'stella-admin', {
       method: 'POST',
       host: 'partner-api',
       path: `/v1/partner/productions/${productionId}/sale-review`,
       body: {
         seller: { legalName: '(주)스텔라엔터테인먼트', representative: '예시 대표', address: '서울특별시 예시구 예시로 1', phone: '02-0000-0000', email: 'stella@example.test', businessRegNo: '000-00-00000', mailOrderReportNo: '제0000-예시호' },
-        payoutAccount: { bankCode: '000', accountNumber: '000000000000', holderName: '(주)스텔라엔터테인먼트' },
+        // 은행 코드 표 안의 값이고, 시드가 pg-simulator에 예금주를 등록한 계좌다(다르면 400이나 422다)
+        payoutAccount: { bankCode: '88', accountNumber: '000000000000', holderName: '(주)스텔라엔터테인먼트' },
         accessibleSeating: { confirmed: true },
       },
     });
@@ -1444,20 +1462,6 @@ const FLOWS = {
     await visit(ctx, { screen: 'SCR-037', path: '/staff', account: 'haneul', expect: ['배정|현장|스태프'] });
     await visit(ctx, { screen: 'SCR-036', path: '/', account: 'haneul', origin: 'scanner', expect: ['스캔|스캐너|기기'] });
     await visit(ctx, { screen: 'SCR-051', path: '/staff/approve', account: 'haneul', expect: ['승인|기기'] });
-
-    // 입장 창을 지금 앞으로 당긴다(시드는 입장 시작이 공연 30시간 전이라 아직 열리지 않았다). 데모 시계와 같은 상대 값이다
-    const info = await api(ctx, 'jimin', { method: 'GET', host: 'api', path: `/v1/events/${eventId}` });
-    const entryOpen = info.json?.entryOpensAt ? Date.parse(info.json.entryOpensAt) : NaN;
-    if (!Number.isFinite(entryOpen) || entryOpen > ctx.now()) {
-      const patched = await api(ctx, 'stella-admin', {
-        method: 'PATCH',
-        host: 'partner-api',
-        path: `/v1/partner/events/${eventId}`,
-        headers: { 'if-match': `"${eventVersion(ctx, eventId)}"`, 'content-type': 'application/json' },
-        body: { entryOpensAt: new Date(ctx.now() - 60 * 60_000).toISOString() },
-      });
-      if (![200, 409].includes(patched.status)) throw new Error(`입장 시작 앞당기기 → ${patched.status} ${tail(patched.text, 600)}`);
-    }
 
     const me = await session(ctx, 'jimin');
     const ticketId = sqlRead(ctx, 'peaket_demo_ticket', `select id from ticket where event_id = '${eventId}' and account_id = '${me.accountId}' and status = 'ISSUED' order by created_at, id limit 1`);

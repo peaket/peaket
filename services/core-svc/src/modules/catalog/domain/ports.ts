@@ -108,6 +108,8 @@ export interface ProductionForUpdate {
   promoterId: string;
   saleReview: Production['saleReview'];
   saleApprovedAt: Date | null;
+  /** 지금 저장된 러닝타임(분). 더하는 회차의 종료 예정을 견준다(ADR-0507 결정 1). 적지 않은 공연은 null */
+  runningMinutes: number | null;
   /** 그 공연 회차들의 배치본(아직 없으면 null) */
   venueId: string | null;
   pendingEvents: PendingEvent[];

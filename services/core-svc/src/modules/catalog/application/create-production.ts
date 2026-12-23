@@ -48,7 +48,7 @@ export class CreateProduction {
   async run(c: { tenantId: string; accountId: string; input: ProductionInput; once: RequestOnce }): Promise<ProductionCreated> {
     return this.repo.registerOnce(c.once, c.tenantId, async (tx) => {
       const now = new Date(this.clock.now());
-      c.input.events.forEach((e, i) => assertDraft(e, i, now));
+      c.input.events.forEach((e, i) => assertDraft(e, i, now, c.input.runningMinutes));
       if (c.input.placeId !== undefined && !(await tx.placeExists(c.input.placeId))) throw notFound();
       const wanted = c.input.artists.flatMap((a) => ('artistId' in a ? [a.artistId] : []));
       if (wanted.length > 0 && (await tx.existingArtists(wanted)).length !== new Set(wanted).size) throw notFound();

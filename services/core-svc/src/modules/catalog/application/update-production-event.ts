@@ -1,7 +1,8 @@
 // 유스케이스: 회차 고치기(openapi PATCH /v1/partner/events/{eventId} updatePartnerEvent, ADR-0261 결정 4, ADR-0198 결정 2·3, BUILD_ORDER HOT-250).
 // 보낸 칸만 바꾼다. 판정 차례(먼저 걸린 것으로 답한다): 소속(404, 보안 사건) → 공연 행 잠금 → 판매 중지(409) → 승인 이력이 있는데 실무자(403)
-// → If-Match(428·412, event.version) → 오픈 뒤 잠금(409 sale-setting-locked: 지금 ≥ 오픈 시각에 정렬 두 값·배정 방식·오픈·공연 시각을 바꿈, 경계 포함)
-// → 일정·정렬(422, 회차 더하기와 같은 규칙을 바뀌는 값으로. 지금 < 오픈은 오픈 시각을 바꿀 때만 본다) → 정비 창·오픈 간격(409, 오픈 시각을 바꿀 때만)
+// → If-Match(428·412, event.version) → 오픈 뒤 잠금(409 sale-setting-locked: 승인 이력이 있는 공연에서 지금 ≥ 오픈 시각에 정렬 두 값·배정 방식·오픈·공연 시각을 바꿈, 경계 포함.
+// 한 번도 승인되지 않은 공연은 팬에게 열린 적이 없어 잠그지 않는다, ADR-0507 결정 3)
+// → 일정·정렬(422, 회차 더하기와 같은 규칙을 바뀌는 값으로. 지금 < 오픈은 오픈 시각을 바꿀 때만, 입장 시작 하한과 러닝타임은 공연 시작·입장 시작·종료 가운데 하나라도 바꿀 때만 본다) → 정비 창·오픈 간격(409, 오픈 시각을 바꿀 때만)
 // → 1인 한도가 그 회차에 걸린 판매 정책 규칙의 한도보다 작아짐(422 sale-policy-invalid).
 // 승인 이력이 없으면 event 행을 바로 고치고 판을 올리며 같은 트랜잭션에서 그 공연 명단의 잠금·파기 시각을 다시 계산하고 새 사본 판을 매긴다. 있으면 재승인 대상이라
 // event 행은 판만 올리고 바뀐 칸만 pending_revision.eventChanges[회차 ID]에 합쳐 두며 APPROVED는 SUBMITTED로 바꾼다. 응답 ETag는 새 판이다.
@@ -27,6 +28,9 @@ export interface EventUpdated {
 
 /** 오픈 뒤(지금 ≥ 오픈 시각)에는 바꾸지 못하는 칸(SCR-021, POL-035 예외 열, ADR-0261 결정 4) */
 const LOCKED_AFTER_OPEN: readonly (keyof EventEditable)[] = ['lobbyShuffle', 'openBatch', 'seatAssignment', 'openAt', 'startsAt'];
+
+/** 입장 시작 하한과 러닝타임 규칙에 쓰이는 칸. 하나라도 바뀌면 두 규칙을 함께 본다(ADR-0507 결정 1) */
+const DERIVED_RULE_FIELDS: readonly (keyof EventEditable)[] = ['startsAt', 'entryOpensAt', 'endsAt'];
 
 const same = (a: unknown, b: unknown) => (a instanceof Date || b instanceof Date ? (a as Date | null)?.getTime() === (b as Date | null)?.getTime() : a === b);
 
@@ -70,9 +74,9 @@ export class UpdateProductionEvent {
       const now = new Date(this.clock.now());
       const current: EventEditable = { ...pickEditable(row), ...st.eventChanges[q.eventId] };
       const changed = (Object.keys(q.patch) as (keyof EventEditable)[]).filter((k) => !same(q.patch[k], current[k]));
-      // 오픈 뒤 잠금은 공개본의 오픈 시각으로 본다(경계 포함)
+      // 오픈 뒤 잠금은 승인 이력이 있는 공연에만 걸고, 공개본의 오픈 시각으로 본다(경계 포함)
       const locked = changed.filter((k) => LOCKED_AFTER_OPEN.includes(k));
-      if (locked.length > 0 && now.getTime() >= row.openAt.getTime()) {
+      if (approvedBefore && locked.length > 0 && now.getTime() >= row.openAt.getTime()) {
         this.#warn({ kind: 'security', event: 'sale_setting_locked_attempt', ...at, tenantId: q.who.tenantId, fields: locked }, '오픈 뒤 바꿀 수 없는 회차 칸을 바꾸려 했다');
         throw this.#rejected(at, 409, 'sale-setting-locked', saleSettingLocked());
       }
@@ -83,7 +87,10 @@ export class UpdateProductionEvent {
       const openChanged = changed.includes('openAt');
       const draft: EventDraft = { ...next, entryOpensAt: next.entryOpensAt ?? undefined, reentryAllowed: false };
       // 지금 < 오픈은 오픈 시각을 바꿀 때만 본다(오픈 뒤에도 잠기지 않은 칸은 고친다)
-      const problem = checkEventDraft(draft, openChanged ? now : new Date(-8.64e15));
+      const problem = checkEventDraft(draft, openChanged ? now : new Date(-8.64e15), {
+        runningMinutes: st.production.runningMinutes ?? undefined,
+        skipDerived: !changed.some((k) => DERIVED_RULE_FIELDS.includes(k)),
+      });
       if (problem === 'event-schedule-invalid') throw this.#rejected(at, 422, problem, eventScheduleInvalid(0));
       if (problem === 'queue-order-invalid') throw this.#rejected(at, 422, problem, queueOrderInvalid(0));
       if (openChanged) await assertOpenSlot(tx, draft, 0, st.production.id);

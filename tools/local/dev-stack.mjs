@@ -162,6 +162,7 @@ function loadDemoSecrets() {
   });
 }
 
+/** 클러스터 안 주소를 호스트 주소로 바꾸는 표. 왼쪽이 `호스트:포트`면 오른쪽도 `호스트:포트`다(원래 값에 `http://`가 이미 붙어 있다) */
 const HOST_MAP = () => [
   ['demo-postgres.purchase.svc.cluster.local:5432', `127.0.0.1:${P.postgres}`],
   ['demo-valkey.purchase.svc.cluster.local:6379', `127.0.0.1:${P.valkey}`],
@@ -177,8 +178,8 @@ const HOST_MAP = () => [
   ['bundle.purchase.svc.cluster.local:8084', `127.0.0.1:${P.paymentHttp}`],
   ['ticket-svc.ticket.svc.cluster.local:50051', `127.0.0.1:${P.ticketGrpc}`],
   ['trust-svc.trust.svc.cluster.local:50051', `127.0.0.1:1`],
-  ['ops-svc.core.svc.cluster.local:8080', `http://127.0.0.1:${P.opsHttp}`],
-  ['pg-simulator.purchase.svc.cluster.local:8790', `http://127.0.0.1:${P.pgSim}`],
+  ['ops-svc.core.svc.cluster.local:8080', `127.0.0.1:${P.opsHttp}`],
+  ['pg-simulator.purchase.svc.cluster.local:8790', `127.0.0.1:${P.pgSim}`],
   ['mock-oidc.web.svc.cluster.local:18900', `127.0.0.1:${P.oidc}`],
   ['https://www.peaket.example:18441', 'http://localhost:3000'],
   ['https://staff.peaket.example:18441', 'http://staff.localhost:3000'],
@@ -249,6 +250,28 @@ async function syncLocalPaymentPg(tossReady) {
   await psql('peaket_demo_payment', `delete from pg_switch`);
   await psql('peaket_demo_payment', `delete from payment_entry_pause`);
   if ((updated.rowCount ?? 0) > 0) console.log(`로컬 회차 결제사 ${updated.rowCount}건을 TOSS로 맞췄다`);
+}
+
+/** 로컬 판매 승인 요청에 쓰는 정산 계좌. 데모 시드(demo-seed.mjs)와 같은 신한은행(88) 가짜 계좌다 */
+const LOCAL_PAYOUT_ACCOUNT = Object.freeze({ bank: 'SHINHAN', accountNumber: '000000000000' });
+
+/**
+ * 결제사 흉내 서버(pg-simulator)에 시드 파트너의 예금주를 등록한다. 등록한 계좌가 없으면 판매 승인 요청이 422 payout-account-holder-mismatch로 막힌다.
+ * 흉내 서버는 메모리에만 담아 두므로 up마다 다시 부른다. 외부 결제사는 부르지 않는다. 실패해도 스택은 띄운다(경고만).
+ */
+async function registerLocalPayoutHolder(simulatorKey) {
+  const { readSeed } = await import('./demo-auth.mjs');
+  const holderName = readSeed().promoters[0].legalName;
+  try {
+    const res = await fetch(`http://127.0.0.1:${P.pgSim}/sim/portone/bank-account-holders`, {
+      method: 'POST',
+      headers: { 'content-type': 'application/json', authorization: `Basic ${Buffer.from(`${simulatorKey}:`).toString('base64')}` },
+      body: JSON.stringify({ ...LOCAL_PAYOUT_ACCOUNT, holderName }),
+    });
+    if (!res.ok) console.warn(`[dev-stack] 로컬 정산 계좌 예금주 등록 응답 ${res.status}`);
+  } catch (e) {
+    console.warn(`[dev-stack] 로컬 정산 계좌 예금주 등록 실패: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 
 // ---------- 스냅샷(kind의 시드 데이터를 한 번만 옮긴다) ----------
@@ -1283,6 +1306,7 @@ async function up(argv) {
       }
     }
     for (const port of [P.queueMgmt, P.admissionMgmt, P.purchaseHttp, P.purchaseMgmt, P.paymentMgmt, P.ticketMgmt, P.opsMgmt, P.pgSim]) await waitPort(port, 120_000, `포트 ${port}`);
+    await registerLocalPayoutHolder(envs.pgSimulator.PG_SIMULATOR_SECRET_KEY);
     // 새로 시드한 회차는 판매 열기를 불러 좌석 비트맵·세대 키를 만든다(없으면 스냅샷이 503이다).
     const purchaseToken = envs.purchase.PEAKET_INTERNAL_TOKEN;
     for (const o of devContent.saleOpens) {

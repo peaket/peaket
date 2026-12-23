@@ -3,6 +3,8 @@
 // 정산 계좌는 모양만 보고 저장하지 않는다(지급대행 연동 전, LCH-110). 계좌번호 원문은 응답·로그·감사에 싣지 않는다.
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import type { AccessibleSeatingRecord, EventStatus, SaleReview } from './production.js';
+import type { ImageKind } from './production-image.js';
+import type { SaleState } from './sale-ports.js';
 import type { ShowScale } from './show-scale.js';
 import type { SellerInfo } from './promoter-contract.js';
 
@@ -45,6 +47,8 @@ export class SaleReviewProblem extends Error {
     readonly type: string,
     readonly status: number,
     readonly title: string,
+    /** 문제 응답의 확장 칸(어느 이미지가 빠졌는지, 어느 회차가 걸렸는지) */
+    readonly extensions?: Record<string, unknown>,
   ) {
     super(title);
     this.name = 'SaleReviewProblem';
@@ -63,6 +67,41 @@ export function validateSaleReviewRequest(body: SaleReviewRequestBody): void {
   if (hasReport === hasExemption) throw invalid('통신판매업 신고번호와 면제 근거 가운데 꼭 하나를 보내 주세요');
   if (body.accessibleSeating.confirmed !== true) throw invalid('휠체어석 수와 위치를 확인해 주세요');
   if (body.accessibleSeating.shortfallReason === 'OTHER' && !body.accessibleSeating.note?.trim()) throw invalid('휠체어석 부족 이유가 OTHER이면 설명이 필요합니다');
+}
+
+/** 판매 승인 요청에 필요한 이미지 종류(포스터 1장·상세 이미지 1장 이상, ADR-0507 결정 4). 응답의 missing도 이 차례다 */
+const REQUIRED_IMAGE_KINDS: readonly ImageKind[] = ['POSTER', 'DETAIL'];
+
+/** 필요한 종류의 이미지가 하나라도 없으면 422 sale-review-images-missing을 던진다 */
+export function assertSaleReviewImages(present: ReadonlySet<ImageKind>): void {
+  const missing = REQUIRED_IMAGE_KINDS.filter((kind) => !present.has(kind));
+  if (missing.length > 0) throw new SaleReviewProblem('sale-review-images-missing', 422, '판매 승인을 요청하려면 포스터와 상세 이미지가 필요합니다', { missing });
+}
+
+/**
+ * 이번 승인으로 처음 공개될 오픈 시각 가운데 지금 이전인 것(같은 시각 포함)의 회차 ID. 바꾼 뒤의 공연 시작 차례다.
+ * 첫 승인이면 취소되지 않은 모든 회차, 재승인이면 더한 회차와 오픈 시각이 공개된 값과 달라진 회차만 본다.
+ * 변경분에 openAt 칸이 있어도 공개된 값과 같으면(바꿨다가 되돌림) 이미 공개된 시각이라 보지 않는다.
+ */
+function passedUnpublishedOpens(st: Pick<SaleState, 'production' | 'events' | 'eventChanges' | 'addedEvents'>, now: Date): string[] {
+  const firstApproval = st.production.saleApprovedAt === null;
+  const existing = st.events
+    .filter((e) => e.status !== 'CANCELLED')
+    .map((e) => {
+      const next = { ...e, ...st.eventChanges[e.eventId] };
+      return { eventId: e.eventId, openAt: next.openAt, startsAt: next.startsAt, unpublished: firstApproval || next.openAt.getTime() !== e.openAt.getTime() };
+    })
+    .filter((e) => e.unpublished);
+  return [...existing, ...st.addedEvents]
+    .filter((e) => e.openAt.getTime() <= now.getTime())
+    .sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || (a.eventId < b.eventId ? -1 : 1))
+    .map((e) => e.eventId);
+}
+
+/** 아직 공개되지 않은 오픈 시각이 지났으면 422 sale-review-open-passed를 던진다. 지난 시각으로 승인하면 준비 없이 바로 판매가 열린다(ADR-0507 결정 3) */
+export function assertOpensAhead(st: Parameters<typeof passedUnpublishedOpens>[0], now: Date): void {
+  const eventIds = passedUnpublishedOpens(st, now);
+  if (eventIds.length > 0) throw new SaleReviewProblem('sale-review-open-passed', 422, '오픈 시각이 지난 회차가 있습니다', { eventIds });
 }
 
 /** 관제 목록이 받는 상태(DRAFT는 받지 않는다) */

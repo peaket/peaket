@@ -14,10 +14,11 @@ import { missingPayoutConditions, PAYOUT_REGISTRATION, PAYOUT_REGISTRATION_UNWIR
 import { OPS_SALE_STORE, type SaleStore } from '../domain/sale-ports.js';
 import type { SaleState } from '../domain/sale-ports.js';
 import { OPS_CATALOG_STORE, type OpsCatalogStore } from '../domain/ops-catalog-ports.js';
+import { assertOpensAhead } from '../domain/sale-review.js';
 import { checkLinkage, linkageProblemOf } from '../domain/sale-review-linkage.js';
 import { PublishSaleConfigs } from './publish-sale-configs.js';
 import { HomeCacheInvalidator } from './home-cache.js';
-import { notFound, productionSuspended } from './problems.js';
+import { notFound, productionSuspended, saleReviewProblem } from './problems.js';
 
 export interface ApproveSaleReviewInput {
   productionId: string;
@@ -47,7 +48,7 @@ export class ApproveSaleReview {
 
   /**
    * 승인을 적용한다. 차례: 소속(404) → 잠금 밖 연결 검사(422) → 지급대행·결제사 채널 조건(409·422·503) → 규모 잠금 → 공연 행 잠금 안에서
-   * 상태 재확인(409)·연결 재검사·수수료율 고정·회차 규모 누락(422)·명단 누락(422)·승인 쓰기 → 커밋 뒤 판매 설정 사본·CDN·홈 캐시.
+   * 상태 재확인(409)·지난 오픈(422)·연결 재검사·수수료율 고정·회차 규모 누락(422)·명단 누락(422)·승인 쓰기 → 커밋 뒤 판매 설정 사본·CDN·홈 캐시.
    * 커밋 뒤의 사본·캐시 실패는 로그만 남기고 승인은 성공으로 둔다(정비 일과 TTL이 다시 맞춘다).
    */
   async run(q: ApproveSaleReviewInput): Promise<{ applied: true; events: number }> {
@@ -75,6 +76,7 @@ export class ApproveSaleReview {
         if (st.production.saleReview !== 'SUBMITTED' && st.production.saleReview !== 'REJECTED') {
           throw new ProblemError({ type: 'sale-review-not-submitted', status: 409, title: '판매 승인 대기 중인 공연이 아닙니다' });
         }
+        this.assertOpens(st);
         // 잠금 뒤 다시 본다. 그 사이 파트너가 요청 이름·공연장을 바꿨으면 422로 멈춘다(존재 검사는 잠금 밖에서 이미 했다)
         const artistLinks = await this.checkLinks(st, q, false);
         // 같은 잠금·같은 트랜잭션에서 지금 계약 수수료율을 읽어 회차에 고정한다(ADR-0060·0320).
@@ -119,6 +121,15 @@ export class ApproveSaleReview {
     await this.homeCache?.invalidate('SALE_APPROVED');
     this.logger?.info({ event: 'sale_review_approved', productionId: q.productionId, events: out.events.length }, '판매 승인을 적용했다');
     return { applied: true, events: out.events.length };
+  }
+
+  /** 아직 공개되지 않은 오픈 시각이 지났으면 422. 지급대행 읽기와 잠금을 기다리는 사이 오픈 시각이 될 수 있어, 잠금 안에서 시계를 새로 읽는다 */
+  private assertOpens(st: SaleState): void {
+    try {
+      assertOpensAhead(st, new Date(this.clock.now()));
+    } catch (err) {
+      throw saleReviewProblem(err);
+    }
   }
 
   /** 아티스트·공연장 연결 검사. support가 참이면 존재·사용 가능도 본다(잠금 밖 1차). 도메인 오류는 ProblemError로 바꾼다 */

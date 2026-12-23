@@ -481,10 +481,12 @@ export type ProblemType =
   | 'sale-policy-denied'
   | 'sale-policy-invalid'
   | 'sale-review-artists-missing'
+  | 'sale-review-images-missing'
   | 'sale-review-list-missing'
   | 'sale-review-not-approved'
   | 'sale-review-not-cancellable'
   | 'sale-review-not-submitted'
+  | 'sale-review-open-passed'
   | 'sale-review-payout-registration-incomplete'
   | 'sale-review-pg-unavailable'
   | 'sale-review-place-missing'
@@ -1061,10 +1063,12 @@ export const PROBLEM_TYPES = {
   'sale-policy-denied': { status: 403, title: "판매 정책에 따라 지금은 예매할 수 없습니다" },
   'sale-policy-invalid': { status: 422, title: "판매 정책 규칙에 고칠 곳이 있습니다" },
   'sale-review-artists-missing': { status: 422, title: "새 이름 아티스트마다 연결할 아티스트를 골라 주세요" },
+  'sale-review-images-missing': { status: 422, title: "판매 승인을 요청하려면 포스터와 상세 이미지가 필요합니다" },
   'sale-review-list-missing': { status: 422, title: "판매 정책이 쓰는 명단이 없습니다" },
   'sale-review-not-approved': { status: 409, title: "판매 승인된 공연만 회차 설정을 쓸 수 있습니다" },
   'sale-review-not-cancellable': { status: 409, title: "거둘 판매 승인 변경 요청이 없습니다" },
   'sale-review-not-submitted': { status: 409, title: "판매 승인 대기 중인 공연이 아닙니다" },
+  'sale-review-open-passed': { status: 422, title: "오픈 시각이 지난 회차가 있습니다" },
   'sale-review-payout-registration-incomplete': { status: 409, title: "지급대행 등록이 끝나지 않아 승인할 수 없습니다" },
   'sale-review-pg-unavailable': { status: 422, title: "기본 결제사 채널이 꺼져 있어 승인할 수 없습니다" },
   'sale-review-place-missing': { status: 422, title: "새 공연장 요청은 연결할 공연장을 골라 주세요" },

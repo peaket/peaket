@@ -65,7 +65,7 @@ export class AddProductionEvent {
         const approvedBefore = p.saleApprovedAt !== null;
         if (approvedBefore && c.role !== 'partner_admin') throw partnerAdminRequired();
         const now = new Date(this.clock.now());
-        assertDraft(c.input, 0, now);
+        assertDraft(c.input, 0, now, p.runningMinutes ?? undefined);
         await assertOpenSlot(tx, c.input, 0, p.id);
         // 새 회차는 ALL 규칙에만 걸린다. 그 한도보다 1인 한도가 작으면 422(회차 고치기와 같은 판정, 리뷰 A5)
         if (p.rules.length > 0) {

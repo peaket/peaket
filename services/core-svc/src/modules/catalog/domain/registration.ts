@@ -25,16 +25,27 @@ export function withEventDefaults(e: Pick<EventDraft, 'openAt' | 'startsAt' | 'e
 
 export type EventDraftProblem = 'event-schedule-invalid' | 'queue-order-invalid';
 
+export interface EventDraftCheckOptions {
+  /** 그 공연의 러닝타임(분). 없으면 종료 예정이 공연 시작보다 늦기만 하면 된다 */
+  runningMinutes?: number | undefined;
+  /** 참이면 입장 시작 하한과 러닝타임을 보지 않는다. 두 규칙이 생기기 전에 등록한 회차의 다른 칸을 고칠 때 쓴다(ADR-0507 결정 1) */
+  skipDerived?: boolean;
+}
+
 /**
- * 회차 하나의 일정·정렬 설정 판정. 지금 < 오픈 < 판매 종료(공연 시작 − 24시간) < 공연 시작 < 공연 종료, 입장 시작 ≤ 공연 시작이 아니면 일정 오류,
+ * 회차 하나의 일정·정렬 설정 판정(ADR-0507 결정 1). 지금 < 오픈 < 판매 종료(공연 시작 − 24시간) ≤ 입장 시작 ≤ 공연 시작,
+ * 공연 종료 예정 > 공연 시작이면서 공연 종료 예정 ≥ 공연 시작 + 러닝타임이 아니면 일정 오류,
  * 로비 셔플과 오픈 직후 묶음이 둘 다 꺼졌으면 정렬 오류(ADR-0118). 맞으면 null
  */
-export function checkEventDraft(e: EventDraft, now: Date): EventDraftProblem | null {
+export function checkEventDraft(e: EventDraft, now: Date, opts: EventDraftCheckOptions = {}): EventDraftProblem | null {
   const open = e.openAt.getTime();
   const start = e.startsAt.getTime();
+  const end = e.endsAt.getTime();
+  const entry = e.entryOpensAt?.getTime();
   const saleEnd = start - SALE_END_BEFORE_START_MS;
-  const scheduleOk = now.getTime() < open && open < saleEnd && saleEnd < start && start < e.endsAt.getTime() && (e.entryOpensAt === undefined || e.entryOpensAt.getTime() <= start);
-  if (!scheduleOk) return 'event-schedule-invalid';
+  const orderOk = now.getTime() < open && open < saleEnd && start < end && (entry === undefined || entry <= start);
+  const derivedOk = opts.skipDerived === true || ((entry === undefined || saleEnd <= entry) && start + (opts.runningMinutes ?? 0) * MIN <= end);
+  if (!orderOk || !derivedOk) return 'event-schedule-invalid';
   if (!e.lobbyShuffle && !e.openBatch) return 'queue-order-invalid';
   return null;
 }

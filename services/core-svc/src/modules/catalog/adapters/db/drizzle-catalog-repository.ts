@@ -257,7 +257,7 @@ export class DrizzleCatalogRepository implements CatalogRepository {
         const added = (rev.addedEvents ?? []).map(fromStored);
         // 지금 고치는 규칙(재승인 대기 변경분이 있으면 그것). 회차 더하기가 1인 한도를 규칙 한도와 견준다(리뷰 A5)
         const rules = (Array.isArray(rev.salePolicy) ? rev.salePolicy : Array.isArray(p.salePolicy) ? p.salePolicy : []) as SalePolicyRule[];
-        return { id: p.id, promoterId: p.promoterId, saleReview: p.saleReview as SaleReview, saleApprovedAt: p.saleApprovedAt, venueId: v?.venueId ?? null, pendingEvents: added, rules };
+        return { id: p.id, promoterId: p.promoterId, saleReview: p.saleReview as SaleReview, saleApprovedAt: p.saleApprovedAt, runningMinutes: p.runningMinutes, venueId: v?.venueId ?? null, pendingEvents: added, rules };
       },
       insertEvent: async (productionId, promoterId, venueId, e) => {
         await tx.insert(event).values(eventRow(productionId, promoterId, venueId, e));

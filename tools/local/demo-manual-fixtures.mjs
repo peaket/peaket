@@ -8,7 +8,7 @@ import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { DEMO_CONTRACT_FILE, DEMO_SEED_FILE, demoUuid, demoAuth, httpsJson, prepareDemoSecrets, readSeed } from './demo-auth.mjs';
 import { DEMO_HOSTS, DEMO_GATEWAY_PORTS, demoOrigins } from './demo-objects.mjs';
-import { expandSeatMap } from './demo-seed.mjs';
+import { demoReviewImagesSql, expandSeatMap } from './demo-seed.mjs';
 import { kubectl } from './demo/runner.mjs';
 import { V1_CONSENT_VERSION } from './v1-stage.mjs';
 import { admissionClaims, createClientKeyPair, purchaseMac, requestKey, sharedSecret } from '../../packages/api-client/src/purchase/crypto.ts';
@@ -18,6 +18,8 @@ const DEMO_DEVICE_ID = Buffer.alloc(16, 7).toString('base64url');
 const DEMO_CONSENT_VERSION = V1_CONSENT_VERSION;
 const WISH_PRODUCTION_KEYS = Object.freeze(['e1', 'e3']);
 export const MANUAL_SALE_REVIEW_TITLE = '수동 테스트용 신규 공연';
+/** 판매 검토 대기 공연의 이미지(파일은 apps/web/public/production/<id>에 있다) */
+const MANUAL_SALE_REVIEW_IMAGES = Object.freeze({ posterId: 'c0000004-0000-4000-8000-000000000001', detailId: 'c0000004-0000-4000-8000-000000000002' });
 
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 const tail = (s, n = 800) => (String(s ?? '').length > n ? `…${String(s ?? '').slice(-n)}` : String(s ?? ''));
@@ -82,6 +84,7 @@ export const MANUAL_SHOWCASE_PRODUCTIONS = Object.freeze([
     placeAddress: '서울특별시 예시구 극장로 3',
     aliases: ['MIDSUMMER NIGHT DREAM'],
     posterId: 'a0000001-0000-4000-8000-000000000001',
+    detailId: 'c0000002-0000-4000-8000-000000000002',
     openAfterHours: 72,
     startAfterHours: 288,
     endAfterHours: 290,
@@ -99,6 +102,7 @@ export const MANUAL_SHOWCASE_PRODUCTIONS = Object.freeze([
     placeAddress: '서울특별시 예시구 아레나로 1',
     aliases: ['WINTER CHAMBER NIGHT'],
     posterId: 'a0000002-0000-4000-8000-000000000002',
+    detailId: 'c0000001-0000-4000-8000-000000000002',
     openAfterHours: 96,
     startAfterHours: 360,
     endAfterHours: 362,
@@ -116,6 +120,7 @@ export const MANUAL_SHOWCASE_PRODUCTIONS = Object.freeze([
     placeAddress: '서울특별시 예시구 스튜디오로 5',
     aliases: ['BEHIND THE STAGE TALK'],
     posterId: 'a0000003-0000-4000-8000-000000000003',
+    detailId: 'c0000005-0000-4000-8000-000000000002',
     openAfterHours: 120,
     startAfterHours: 432,
     endAfterHours: 434,
@@ -491,6 +496,7 @@ export async function applyManualFixtures(o = {}) {
       { 'if-match': '"0"' },
     );
     if (![200, 201].includes(seatmap.status)) throw new Error(`수동 공연 좌석맵 등록 실패: ${seatmap.status} ${tail(seatmap.text)}`);
+    psql('peaket_demo_core', demoReviewImagesSql({ productionId, title: MANUAL_SALE_REVIEW_TITLE, ...MANUAL_SALE_REVIEW_IMAGES }));
     const submitted = await apiCall('partner-api', 'POST', `/v1/partner/productions/${productionId}/sale-review`, saleReviewPayload(), partnerCookie);
     if (![200, 202, 409].includes(submitted.status)) throw new Error(`수동 공연 판매 검사 제출 실패: ${submitted.status} ${tail(submitted.text)}`);
     saleReviewCreated = 1;
@@ -570,6 +576,7 @@ export async function applyManualFixtures(o = {}) {
       if (eventIds.length === 0) eventIds = eventsOfProduction(productionId);
       if (eventIds.length === 0) throw new Error(`오픈 예정 공연 ${spec.title}의 회차를 찾지 못했습니다.`);
       await putShowcaseSeatmap(productionId, spec.prices);
+      psql('peaket_demo_core', demoReviewImagesSql({ productionId, title: spec.title, posterId: spec.posterId, detailId: spec.detailId }));
       const submitted = await apiCall('partner-api', 'POST', `/v1/partner/productions/${productionId}/sale-review`, saleReviewPayload(), partnerCookie);
       if (![200, 202, 409].includes(submitted.status)) throw new Error(`오픈 예정 공연 판매 심사 제출 실패(${spec.title}): ${submitted.status} ${tail(submitted.text)}`);
       const approved = await apiCall(
@@ -581,7 +588,7 @@ export async function applyManualFixtures(o = {}) {
       );
       if (![200, 201, 202].includes(approved.status)) throw new Error(`오픈 예정 공연 판매 승인 실패(${spec.title}): ${approved.status} ${tail(approved.text)}`);
     }
-    // 포스터 행과 검색 문서의 포스터 칸을 함께 채운다(파생본은 apps/web/public/production/<posterId>에 있다).
+    // 앞서 승인된 공연에 포스터 행이 없으면 채우고 검색 문서의 포스터 칸을 맞춘다(파생본은 apps/web/public/production/<posterId>에 있다).
     const posterAlt = `${spec.title} 포스터`;
     let posterId = psql('peaket_demo_core', `select id from production_image where production_id = ${sqlLiteral(productionId)}::uuid and kind = 'POSTER' limit 1`);
     if (!isUuid(posterId)) {
@@ -769,12 +776,12 @@ async function ensureManualTicket({ c, origins, apiCall, fan, kubectlRun, log, n
   }
   valkey(['DEL', `q:{event:${eventId}}:admitted`, `q:{event:${eventId}}:slot_of`, `q:{event:${eventId}}:req`]);
 
-  // 회차 오픈 시각이 아직이면 기다린다(시드 직후에는 오픈 +1분이다).
+  // 회차 오픈 시각이 아직이면 기다린다(시드는 승인 요청 직전에 오픈을 2분 뒤로 둔다).
   const info = await call('api', 'GET', `/v1/events/${eventId}`);
   if (info.status !== 200) throw new Error(`티켓 fixture 회차 조회 실패: ${info.status}`);
   const openAt = Date.parse(info.json?.openAt ?? '');
   if (Number.isFinite(openAt) && Date.now() < openAt) {
-    const waitMs = Math.min(openAt - Date.now() + 1_000, 90_000);
+    const waitMs = Math.min(openAt - Date.now() + 1_000, 150_000);
     log(`  회차 오픈을 ${Math.ceil(waitMs / 1000)}초 기다린다`);
     await sleep(waitMs);
   }

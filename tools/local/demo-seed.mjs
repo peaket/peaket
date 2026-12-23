@@ -9,7 +9,9 @@
 //   회차는 시작 시각 차례로 찾는다(상대 시각은 적용마다 값이 달라져 epoch로 찾을 수 없다, RV-01).
 //   두 번째에는 좌석맵을 다시 PUT하지 않는다(같은 배치를 덮어쓰지 않는다)
 // - 회차 시각 넷(오픈·시작·종료·입장 시작)은 실행 시각 기준 상대 표기(`+2h`·`+1d6h`)만 쓰고 절대 ISO로 펼친다.
-//   차례(지금 < 오픈 < 판매 종료 < 시작 < 종료, 입장 시작 <= 시작)를 --check가 먼저 보고 어기면 --apply도 멈춘다
+//   차례(지금 < 오픈 < 판매 종료 <= 입장 시작 <= 시작, 종료 >= 시작 + 러닝타임, ADR-0507)를 --check가 먼저 보고 어기면 --apply도 멈춘다
+// - 판매 승인 요청에는 포스터·상세 이미지가 있어야 하고 오픈 시각이 지나지 않아야 한다. 그래서 이미지를 요청 전에 넣고,
+//   오픈이 가까워졌거나 지났으면 요청 직전에 '지금 + 시드의 오픈 표기'로 고친다
 // - 비밀·개인정보는 출력하지 않는다. 실패하면 exit 1이고 어느 단계가 실패했는지만 낸다
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
@@ -30,6 +32,8 @@ const TIME_UNIT_MS = { d: 86_400_000, h: 3_600_000, m: 60_000 };
 const EVENT_TIME_FIELDS = ['openAt', 'startAt', 'endAt', 'entryOpensAt'];
 /** 판매는 회차 시작 24시간 전에 끝난다(core `registration.ts`의 `SALE_END_BEFORE_START_MS`와 같은 값) */
 const SALE_END_BEFORE_START_MS = 24 * 60 * 60_000;
+/** 승인 요청 직전에 오픈까지 이만큼도 남지 않았으면 오픈을 다시 잡는다(모든 공연의 요청·승인이 그 안에 끝난다) [가정] */
+const OPEN_LEAD_MS = 90_000;
 /** 로컬 데모 이미지 파생본 기준 폭·높이(파일은 `apps/web/public/{production|banner}/<id>/<폭>.<형식>`) */
 const DEMO_IMAGE_DIMENSIONS = Object.freeze({ poster: [1280, 1706], detail: [1600, 900], banner: [1600, 600] });
 /**
@@ -119,6 +123,14 @@ export function seedTime(value, now = new Date(), what = '시각') {
   return new Date(at);
 }
 
+/**
+ * 판매 승인을 요청하기 전에 고칠 오픈 시각(ISO). 오픈까지 충분히 남았으면 null이다(고치지 않는다).
+ * @param {number} openAtMs 지금 회차의 오픈 시각 @param {string} seedOpenAt 시드의 상대 표기(`+2m`) @param {Date} now
+ */
+export function renewedOpenAt(openAtMs, seedOpenAt, now) {
+  return openAtMs >= now.getTime() + OPEN_LEAD_MS ? null : seedTime(seedOpenAt, now, 'openAt').toISOString();
+}
+
 /** 시드의 회차 시각을 실행 시각 기준 절대 ISO로 펼친다(원본 시드 객체는 바꾸지 않는다) */
 export function resolveSeedTimes(seed, now = new Date()) {
   return {
@@ -167,7 +179,7 @@ export function checkSeed(file = DEMO_SEED_FILE, now = new Date()) {
       if (relativeSeedTimeMs(value) === null) problems.push(`회차 ${e.key}의 ${field}(${value})가 절대 시각이다: 상대 표기('+2h'·'+1d'·'+1d6h')만 쓴다`);
     }
   }
-  // 펼친 시각의 차례를 본다: 지금 < 오픈 < 판매 종료(시작 24시간 전) < 시작 < 종료, 입장 시작 <= 시작.
+  // 펼친 시각의 차례를 본다: 지금 < 오픈 < 판매 종료(시작 24시간 전) <= 입장 시작 <= 시작, 종료 >= 시작 + 러닝타임(core `checkEventDraft`와 같은 규칙).
   // 어기면 --apply가 422로 멈추기 전에 --check가 먼저 알린다
   let events = [];
   try {
@@ -182,6 +194,9 @@ export function checkSeed(file = DEMO_SEED_FILE, now = new Date()) {
     const end = Date.parse(e.endAt);
     const entry = e.entryOpensAt === undefined ? null : Date.parse(e.entryOpensAt);
     if (!(start < end)) problems.push(`회차 ${e.key}의 startAt(${raw('startAt')})이 endAt(${raw('endAt')})보다 늦거나 같다`);
+    const runningMinutes = Number((seed.productions ?? []).find((p) => p.key === e.productionKey)?.runningMinutes ?? 0);
+    if (start < end && end < start + runningMinutes * 60_000) problems.push(`회차 ${e.key}의 endAt(${raw('endAt')})이 시작 + 러닝타임(${runningMinutes}분)보다 이르다`);
+    if (entry !== null && entry < start - SALE_END_BEFORE_START_MS) problems.push(`회차 ${e.key}의 entryOpensAt(${raw('entryOpensAt')})이 판매 종료(시작 24시간 전)보다 이르다`);
     if (entry !== null && !(entry <= start)) problems.push(`회차 ${e.key}의 entryOpensAt(${raw('entryOpensAt')})이 startAt(${raw('startAt')})보다 늦다`);
     if (!(now.getTime() < open)) problems.push(`회차 ${e.key}의 openAt(${raw('openAt')})이 지난 시각이다: 오픈은 지금보다 미래여야 등록된다`);
     else if (!(open < start - SALE_END_BEFORE_START_MS)) problems.push(`회차 ${e.key}의 openAt(${raw('openAt')})이 판매 종료(시작 24시간 전)보다 늦다`);
@@ -519,10 +534,10 @@ async function ensurePlaces(seed, promoterId) {
 
 /** 공연·회차를 SQL로 읽는다(파트너 목록·상세 API가 아직 없어 키를 찾는 읽기만 예외로 한다) */
 async function readProductions(promoterId) {
-  const rows = await psql('peaket_demo_core', `select id, title, sale_review from production where promoter_id = ${sqlLiteral(promoterId)}`);
+  const rows = await psql('peaket_demo_core', `select id, title, sale_review, sale_approved_at is not null from production where promoter_id = ${sqlLiteral(promoterId)}`);
   return rows.map((line) => {
-    const [id, title, saleReview] = line.split('|');
-    return { id, title, saleReview };
+    const [id, title, saleReview, approvedBefore] = line.split('|');
+    return { id, title, saleReview, approvedBefore: approvedBefore === 't' };
   });
 }
 
@@ -546,6 +561,17 @@ export function matchSeedEvents(events, rows) {
   const wanted = [...events].sort((a, b) => Date.parse(a.startAt) - Date.parse(b.startAt));
   const ordered = [...rows].sort((a, b) => a.epoch - b.epoch);
   return wanted.flatMap((e, i) => (ordered[i] ? [[e.key, ordered[i].id]] : []));
+}
+
+/** 한 공연의 회차마다 지금 오픈 시각과 판(회차 고치기의 If-Match)을 SQL로 읽는다 */
+async function readEventOpens(productionId) {
+  const rows = await psql('peaket_demo_core', `select id, (extract(epoch from open_at) * 1000)::bigint, version from event where production_id = ${sqlLiteral(productionId)}`);
+  return new Map(
+    rows.map((line) => {
+      const [id, openAtMs, version] = line.split('|');
+      return [id, { openAtMs: Number(openAtMs), version }];
+    }),
+  );
 }
 
 /** 공연에 배치본(좌석맵)이 이미 있는지(회차의 venue_id가 채워졌는지) */
@@ -590,11 +616,21 @@ async function insertStaffAssignment(o) {
 }
 
 /**
- * 로컬 demo 공연 이미지·홈 배너를 DB에 넣는다(로컬 데모 전용 예외, 공개 API가 아닌 직접 SQL).
- * 이미지는 `apps/web/public`의 파생본 파일과 같은 고정 ID를 쓰고, `search_document`의 포스터 칸도 맞춘다.
- * 같은 시드를 다시 적용해도 행 ID가 같아 늘지 않는다(멱등).
+ * 시드 밖 데모 공연 하나에 포스터와 상세 이미지를 한 장씩 넣는 SQL(로컬 데모 전용 예외). 판매 승인 요청 전에 부른다(ADR-0507 결정 4).
+ * 포스터가 이미 있거나 같은 ID의 이미지가 있으면 그대로 둔다. ID는 `apps/web/public/production/<id>`에 파일이 있는 것을 쓴다.
+ * @param {{ productionId: string, title: string, posterId: string, detailId: string }} o
  */
-async function seedDemoImages({ seed, productionIds, actorId, now }) {
+export function demoReviewImagesSql(o) {
+  const row = (id, kind, alt, [width, height]) => `(${sqlLiteral(id)}::uuid, ${sqlLiteral(kind)}, ${sqlLiteral(alt)}, ${width}, ${height})`;
+  return `insert into production_image (id, production_id, promoter_id, kind, alt, display_order, width, height, version, created_at, updated_at)
+    select v.id, p.id, p.promoter_id, v.kind, v.alt, 0, v.width, v.height, 1, now(), now()
+      from production p, (values ${row(o.posterId, 'POSTER', `${o.title} 포스터`, DEMO_IMAGE_DIMENSIONS.poster)}, ${row(o.detailId, 'DETAIL', `${o.title} 상세 이미지`, DEMO_IMAGE_DIMENSIONS.detail)}) as v(id, kind, alt, width, height)
+     where p.id = ${sqlLiteral(o.productionId)}::uuid
+    on conflict do nothing`;
+}
+
+/** 로컬 demo 이미지·배너 행을 만든다(공연마다의 파트너는 DB에서 읽는다) */
+async function planDemoImages({ seed, productionIds, actorId, now }) {
   const ids = Object.values(productionIds).filter(Boolean);
   const promoterRows = ids.length
     ? await psql('peaket_demo_core', `select id, promoter_id from production where id in (${ids.map((id) => `${sqlLiteral(id)}::uuid`).join(', ')})`)
@@ -606,12 +642,18 @@ async function seedDemoImages({ seed, productionIds, actorId, now }) {
     }),
   );
   const promoterIds = Object.fromEntries(seed.productions.map((p) => [p.key, promoterByProduction.get(productionIds[p.key])]));
-  const plan = demoImageSeedRows({ seed, productionIds, promoterIds, actorId, now });
+  return demoImageSeedRows({ seed, productionIds, promoterIds, actorId, now });
+}
 
-  const countOf = async (table) => Number((await psql('peaket_demo_core', `select count(*) from ${table}`))[0] ?? 0);
-  const beforeImages = await countOf('production_image');
-  const beforeBanners = await countOf('home_banner');
+/** core DB 표의 행 수 */
+const countCoreRows = async (table) => Number((await psql('peaket_demo_core', `select count(*) from ${table}`))[0] ?? 0);
 
+/**
+ * 로컬 demo 공연 이미지를 DB에 넣고 늘어난 수를 돌려준다(로컬 데모 전용 예외, 공개 API가 아닌 직접 SQL). 판매 승인을 요청하기 전에 부른다.
+ * 이미지는 `apps/web/public`의 파생본 파일과 같은 고정 ID를 쓴다. 같은 시드를 다시 적용해도 행 ID가 같아 늘지 않는다(멱등).
+ */
+async function insertDemoProductionImages(plan) {
+  const before = await countCoreRows('production_image');
   if (plan.images.length > 0) {
     const values = plan.images
       .map((i) => `(${sqlLiteral(i.id)}::uuid, ${sqlLiteral(i.productionId)}::uuid, ${sqlLiteral(i.promoterId)}::uuid, ${sqlLiteral(i.kind)}, ${sqlLiteral(i.alt)}, ${i.order}, ${i.width}, ${i.height}, ${i.version}, now(), now())`)
@@ -623,17 +665,26 @@ async function seedDemoImages({ seed, productionIds, actorId, now }) {
        on conflict (id) do update set production_id = excluded.production_id, promoter_id = excluded.promoter_id, kind = excluded.kind, alt = excluded.alt,
          display_order = excluded.display_order, width = excluded.width, height = excluded.height, updated_at = excluded.updated_at`,
     );
-    const posters = plan.images.filter((i) => i.kind === 'POSTER');
-    if (posters.length > 0) {
-      const posterValues = posters.map((i) => `(${sqlLiteral(i.productionId)}::uuid, ${sqlLiteral(i.id)}::uuid, ${sqlLiteral(i.alt)})`).join(', ');
-      await psql(
-        'peaket_demo_core',
-        `update search_document as d set poster_image_id = v.poster_image_id, poster_alt = v.poster_alt
-         from (values ${posterValues}) as v(production_id, poster_image_id, poster_alt)
-         where d.production_id = v.production_id`,
-      );
-      await psql('peaket_demo_core', 'update search_version set version = version + 1, updated_at = now() where id = 1');
-    }
+  }
+  return Math.max(0, (await countCoreRows('production_image')) - before);
+}
+
+/**
+ * 검색 문서의 포스터 칸을 맞추고 홈 배너를 넣는다(로컬 데모 전용 예외). 늘어난 배너 수를 돌려준다.
+ * 검색 문서는 판매 승인 때 생기므로 승인 뒤에 부른다.
+ */
+async function publishDemoImages(plan) {
+  const beforeBanners = await countCoreRows('home_banner');
+  const posters = plan.images.filter((i) => i.kind === 'POSTER');
+  if (posters.length > 0) {
+    const posterValues = posters.map((i) => `(${sqlLiteral(i.productionId)}::uuid, ${sqlLiteral(i.id)}::uuid, ${sqlLiteral(i.alt)})`).join(', ');
+    await psql(
+      'peaket_demo_core',
+      `update search_document as d set poster_image_id = v.poster_image_id, poster_alt = v.poster_alt
+       from (values ${posterValues}) as v(production_id, poster_image_id, poster_alt)
+       where d.production_id = v.production_id`,
+    );
+    await psql('peaket_demo_core', 'update search_version set version = version + 1, updated_at = now() where id = 1');
   }
 
   if (plan.banners.length > 0) {
@@ -650,9 +701,28 @@ async function seedDemoImages({ seed, productionIds, actorId, now }) {
     );
   }
 
-  const afterImages = await countOf('production_image');
-  const afterBanners = await countOf('home_banner');
-  return { images: Math.max(0, afterImages - beforeImages), banners: Math.max(0, afterBanners - beforeBanners) };
+  return Math.max(0, (await countCoreRows('home_banner')) - beforeBanners);
+}
+
+/**
+ * 승인 요청을 기다리는 사이 가까워졌거나 지난 오픈 시각을 뒤로 고친다(회차 고치기 API). 오픈이 지난 공연은 승인을 요청할 수 없다(ADR-0507 결정 3).
+ * 한 번도 승인되지 않은 공연만 넘긴다: 승인된 공연의 고친 값은 재승인 전까지 공개되지 않는다.
+ * 공연끼리의 5분 간격은 이미 승인된 공연과만 견주므로, 아무 공연도 승인하기 전에 모두 고친다.
+ * @param {{ events: Array<{ key: string, openAt: string }>, eventIds: Record<string, string>, productionId: string, patchEvent: (eventId: string, version: string, openAt: string) => Promise<{ status: number, json?: any }> }} o events의 openAt은 상대 표기다
+ */
+async function renewOpens({ events, eventIds, productionId, patchEvent }) {
+  const opens = await readEventOpens(productionId);
+  for (const e of events) {
+    const eventId = eventIds[e.key];
+    const current = opens.get(eventId);
+    if (!current) continue;
+    const openAt = renewedOpenAt(current.openAtMs, e.openAt, new Date());
+    if (openAt === null) continue;
+    let res = await patchEvent(eventId, current.version, openAt);
+    // 앞서 승인된 공연과 5분 안이거나 정비 시간이면 core가 알려 준 가능 시각으로 한 번 더 보낸다
+    if (res.status === 409 && res.json?.suggestedOpenAt) res = await patchEvent(eventId, current.version, res.json.suggestedOpenAt);
+    if (res.status !== 200) throw new Error(`회차 ${e.key}의 오픈 시각 고치기 → ${res.status}`);
+  }
 }
 
 /**
@@ -666,7 +736,9 @@ export async function applySeed(o = {}) {
   const checked = checkSeed(seedFile, now);
   if (!checked.ok) throw new Error(`시드 검사에 실패했다: ${checked.problems.join('; ')}`);
   const { bootstrap } = prepareDemoSecrets({ seedFile });
-  const seed = resolveSeedTimes(readSeed(seedFile), now);
+  const rawSeed = readSeed(seedFile);
+  const seed = resolveSeedTimes(rawSeed, now);
+  const relativeOpenOf = (key) => rawSeed.events.find((e) => e.key === key).openAt;
   const c = contract();
   // core 부트스트랩(첫 promoter)만 슈퍼유저 주소를 쓴다. 실행 파드는 demo-core의 역할 주소만 받는다(RV-03)
   await runBootstrapJob({ name: 'demo-bootstrap-core', image: 'peaket/core-svc:demo', secret: 'demo-bootstrap-core' });
@@ -728,7 +800,8 @@ export async function applySeed(o = {}) {
           artists: [],
           aliases: prod.aliases ?? [],
           events: events.map((e) => ({
-            openAt: e.openAt,
+            // 앞의 부트스트랩이 몇 분 걸릴 수 있어 오픈은 등록하는 지금을 기준으로 펼친다(지난 오픈은 등록되지 않는다)
+            openAt: seedTime(relativeOpenOf(e.key), new Date()).toISOString(),
             startsAt: e.startAt,
             endsAt: e.endAt,
             entryOpensAt: e.entryOpensAt,
@@ -834,12 +907,36 @@ export async function applySeed(o = {}) {
   // pg-simulator의 포트원 예금주 조회는 제어 API로 미리 등록한 이름만 돌려준다. 등록하지 않으면
   // 판매 심사 제출이 422 payout-account-holder-mismatch로 막힌다(2026-12-01 데모에서 확인)
   await registerPayoutHolder('88', '000000000000', promoter.legalName);
-  const approvedRows = new Map((await readProductions(promoterId)).map((p) => [p.id, p.saleReview]));
+  const productionIds = Object.fromEntries(seed.productions.map((p) => [p.key, known.get(p.title)?.id]).filter(([, id]) => id));
+  const adminIds = await readAccountIds(['sujin@peaket.test']);
+  const opsActorId = adminIds.get('sujin@peaket.test') ?? demoUuid('admin:sujin');
+  // 판매 승인 요청에는 포스터와 상세 이미지가 있어야 한다(ADR-0507 결정 4)
+  const imagePlan = await planDemoImages({ seed, productionIds, actorId: opsActorId, now });
+  counts.images = await insertDemoProductionImages(imagePlan);
+  const reviewRows = new Map((await readProductions(promoterId)).map((p) => [p.id, p]));
+  for (const prod of seed.productions) {
+    const productionId = productionIds[prod.key];
+    if (!productionId || reviewRows.get(productionId)?.approvedBefore) continue;
+    await renewOpens({
+      events: rawSeed.events.filter((e) => e.productionKey === prod.key),
+      eventIds,
+      productionId,
+      patchEvent: (eventId, version, openAt) =>
+        httpsJson({
+          host: c.hosts['partner-api'],
+          port: c.ports['partner-api'],
+          method: 'PATCH',
+          path: `/v1/partner/events/${eventId}`,
+          headers: { ...partnerHeaders, 'if-match': `"${version}"` },
+          body: { openAt },
+        }),
+    });
+  }
   for (const prod of seed.productions) {
     const row = known.get(prod.title);
     if (!row) continue;
     const productionId = row.id;
-    if (approvedRows.get(productionId) === 'APPROVED') continue;
+    if (reviewRows.get(productionId)?.saleReview === 'APPROVED') continue;
     const submitted = await httpsJson({
       host: c.hosts['partner-api'],
       port: c.ports['partner-api'],
@@ -874,13 +971,8 @@ export async function applySeed(o = {}) {
     }
   }
 
-  // 공연 포스터·상세 이미지와 홈 배너(로컬 demo 이미지 시드). 판매 승인 뒤 search_document가 생긴 다음에 넣는다.
-  const productionIds = Object.fromEntries(seed.productions.map((p) => [p.key, known.get(p.title)?.id]).filter(([, id]) => id));
-  const adminIds = await readAccountIds(['sujin@peaket.test']);
-  const opsActorId = adminIds.get('sujin@peaket.test') ?? demoUuid('admin:sujin');
-  const imageSeed = await seedDemoImages({ seed, productionIds, actorId: opsActorId, now });
-  counts.images = imageSeed.images;
-  counts.banners = imageSeed.banners;
+  // 검색 문서의 포스터 칸과 홈 배너. 판매 승인 뒤 search_document가 생긴 다음에 넣는다.
+  counts.banners = await publishDemoImages(imagePlan);
 
   // 기기(관제) → 배치(파트너)
   const devices = await api({ host: c.hosts['ops-api'], port: c.ports['ops-api'], method: 'GET', path: '/v1/ops/scanner-devices', headers: opsHeaders });

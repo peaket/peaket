@@ -6,6 +6,7 @@ import type { PartnerInboxEntry } from '../../notify/index.js';
 import type { AccessibleSeatingRecord, EventStatus, SaleReview } from './production.js';
 import type { SaleApprovalInput } from './sale-approval.js';
 import type { ShowScale } from './show-scale.js';
+import type { ImageKind } from './production-image.js';
 import type { PendingEvent } from './registration.js';
 import type { OpsSaleReviewDetail, OpsSaleReviewPage, OpsSaleReviewQuery, PartnerSaleReviewView, SaleReviewRequestBody } from './sale-review.js';
 
@@ -76,6 +77,8 @@ export interface SaleState {
     saleSubmittedAt?: Date | null;
     /** 마지막 반려 사유(production.rejection_reason, BAT-616). REJECTED가 아니면 null */
     rejectionReason?: string | null;
+    /** 지금 저장된 러닝타임(분). 회차 고치기가 종료 예정과 견준다(ADR-0507 결정 1). 적지 않았거나 손으로 만든 옛 상태면 없다 */
+    runningMinutes?: number | null;
     /** 등록 공연장이나 새 공연장 요청이 있는지(판매 승인 요청 422 검사). 손으로 만든 옛 상태에는 없을 수 있다 */
     hasPlace?: boolean;
     /** 파트너가 새 이름으로 요청한 아티스트(승인 때 운영자가 잇는다, LCH-080 잔여). 없으면 없음 */
@@ -118,6 +121,8 @@ export interface ListWrite {
 
 export interface SaleTx {
   state(): Promise<SaleState>;
+  /** 잠근 공연에 올라간 이미지의 종류. 파트너 승인 요청만 부른다: 관제 DB 역할(core_ops)은 production_image를 읽을 권한이 없어 state()에 넣지 않는다 */
+  imageKinds(): Promise<ReadonlySet<ImageKind>>;
   /** from~to의 공개 중인 다른 공연 회차 오픈 시각(회차 더하기와 같은 판정, ADR-0198 결정 2) */
   otherOpenTimes(from: Date, to: Date, excludeProductionId: string): Promise<Date[]>;
   /**
@@ -175,6 +180,8 @@ export interface SaleStore {
   owner(productionId: string, tenantId: string): Promise<SaleOwnerView | undefined>;
   /** 잠금 없이 읽는 판매 상태(읽기 전용 REPEATABLE READ 한 번). 없거나 남의 것이면 undefined */
   read(productionId: string, tenantId: string): Promise<SaleState | undefined>;
+  /** 잠금 없이 읽는, 그 테넌트 공연에 올라간 이미지의 종류(SaleTx.imageKinds와 같은 값·같은 제한). 없는 공연이면 빈 집합 */
+  imageKinds(productionId: string, tenantId: string): Promise<ReadonlySet<ImageKind>>;
   /** 그 테넌트의 회차가 속한 공연 ID(없는 회차와 남의 회차는 undefined) */
   eventProduction(eventId: string, tenantId: string): Promise<string | undefined>;
   /** 관제: 회차가 속한 공연과 판매자. 공개 전(승인 대기) 회차도 본다(수요 예측 LCH-090) */

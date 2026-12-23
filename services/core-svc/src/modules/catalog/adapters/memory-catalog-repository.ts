@@ -144,7 +144,7 @@ export class MemoryCatalogRepository implements CatalogRepository {
   readonly eventChanges = new Map<string, Record<string, Partial<EventEditable>>>();
   /** 공연 ID → 등록 정보 고치기로 바꾼 다른 이름(공개본) */
   readonly productionAliases = new Map<string, string[]>();
-  /** 공연 ID → 등록 정보 고치기로 바꾼 관람 연령·러닝타임(공개본). 공연 상세 대역(details)보다 먼저 본다 */
+  /** 공연 ID → 등록 정보 고치기로 바꾼 관람 연령·러닝타임(공개본). 등록 값·공연 상세 대역(details)보다 먼저 본다(publicFieldsOf) */
   readonly productionPublic = new Map<string, { ageRating: string | null; runningMinutes: number | null }>();
   /** 명단 ID → 판매 자격 명단 */
   readonly saleLists = new Map<string, MemorySaleList>();
@@ -376,12 +376,32 @@ export class MemoryCatalogRepository implements CatalogRepository {
     this.eventDrafts.set(e.id, e);
   }
 
+  /**
+   * 그 공연의 관람 연령·러닝타임. 등록 정보에서 고친 값이 있으면 그 값(지웠으면 null), 없으면 등록할 때 적은 값,
+   * 그것도 없으면 시험이 넣은 공연 상세 대역(details)의 값이다. DB에서는 모두 production 행의 칸 하나다
+   */
+  publicFieldsOf(productionId: string): { ageRating: string | null; runningMinutes: number | null } {
+    const edited = this.productionPublic.get(productionId);
+    if (edited) return edited;
+    const registered = this.registrations.get(productionId);
+    const seeded = this.#eventsOf(productionId).map((e) => this.details.get(e.id)).find((d) => d !== undefined)?.production;
+    return {
+      ageRating: registered?.ageRating ?? seeded?.ageRating ?? null,
+      runningMinutes: registered?.runningMinutes ?? seeded?.runningMinutes ?? null,
+    };
+  }
+
+  /** 그 공연의 회차를 시작 차례로(시작이 같으면 ID 차례) */
+  #eventsOf(productionId: string): CatalogEvent[] {
+    return [...this.events.values()].filter((e) => e.productionId === productionId).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || (a.id < b.id ? -1 : 1));
+  }
+
   #forUpdate(id: string): ProductionForUpdate | undefined {
     const p = this.productions.get(id);
     if (!p) return undefined;
     const venue = [...this.events.values()].find((e) => e.productionId === id && e.venueId !== null)?.venueId ?? null;
     const policy = this.salePolicies.get(id);
-    return { id: p.id, promoterId: p.promoterId, saleReview: p.saleReview, saleApprovedAt: p.saleApprovedAt, venueId: venue, pendingEvents: this.pending.get(id) ?? [], rules: policy?.pending ?? policy?.rules ?? [] };
+    return { id: p.id, promoterId: p.promoterId, saleReview: p.saleReview, saleApprovedAt: p.saleApprovedAt, runningMinutes: this.publicFieldsOf(id).runningMinutes, venueId: venue, pendingEvents: this.pending.get(id) ?? [], rules: policy?.pending ?? policy?.rules ?? [] };
   }
 
   /** 그 공연 명단의 잠금·파기 시각을 회차와 공개본 규칙으로 다시 계산하고 새 사본 판을 매긴다 */
@@ -518,7 +538,7 @@ export class MemoryCatalogRepository implements CatalogRepository {
   async partnerProduction(productionId: string, tenantId: string): Promise<PartnerProductionSource | undefined> {
     const p = this.productions.get(productionId);
     if (!p || p.promoterId !== tenantId) return undefined;
-    const existing = [...this.events.values()].filter((e) => e.productionId === productionId).sort((a, b) => a.startsAt.getTime() - b.startsAt.getTime() || (a.id < b.id ? -1 : 1));
+    const existing = this.#eventsOf(productionId);
     const pending = this.pending.get(productionId) ?? [];
     const events: PartnerEventSource[] = [
       ...existing.map((e) => this.#partnerEvent(e, false)),
@@ -530,7 +550,7 @@ export class MemoryCatalogRepository implements CatalogRepository {
     const registeredPlace = p.placeId === null ? undefined : this.placeNames.find((x) => x.id === p.placeId);
     const place = registeredPlace ?? details?.place ?? null;
     const images = [...this.images.values()].filter((i) => i.productionId === productionId).sort((a, b) => (a.kind === b.kind ? a.order - b.order : a.kind === 'POSTER' ? -1 : 1));
-    const publicFields = this.productionPublic.get(productionId);
+    const publicFields = this.publicFieldsOf(productionId);
     const registered = this.productionArtists.get(productionId) ?? [];
     // 등록된 아티스트와 새 이름 요청을 보이는 순서대로(새 이름은 artistId가 null이다, 계약 PartnerProductionDetail.artists)
     const requestedArtists = (Array.isArray(p.requestedArtists) ? (p.requestedArtists as { name: string; sortOrder: number }[]) : []).map((a) => ({ artistId: null, name: a.name, sortOrder: a.sortOrder }));
@@ -543,8 +563,7 @@ export class MemoryCatalogRepository implements CatalogRepository {
         ...p,
         version: p.version ?? 1,
         suspensionReasonCode: p.suspensionReasonCode ?? null,
-        ageRating: publicFields ? publicFields.ageRating : (details?.production?.ageRating ?? null),
-        runningMinutes: publicFields ? publicFields.runningMinutes : (details?.production?.runningMinutes ?? null),
+        ...publicFields,
       },
       events,
       images,
@@ -573,10 +592,11 @@ export class MemoryCatalogRepository implements CatalogRepository {
     const artistIds = (q.patch.artists ?? []).flatMap((a) => ('artistId' in a ? [a.artistId] : []));
     if (artistIds.some((id) => !this.artists.has(id))) return { status: 'not-found' };
     const next = version + 1;
-    // 공개본을 바로 고친다. 관람 연령·러닝타임은 메모리에서 공연 상세 대역(details)에 있고, 고친 값은 productionPublic이 이긴다
+    // 공개본을 바로 고친다. 관람 연령·러닝타임은 고친 값을 productionPublic에 둔다(읽기는 publicFieldsOf)
     this.productions.set(q.productionId, { ...p, ...this.#patchedProduction(q.patch), version: next });
     if (q.patch.ageRating !== undefined || q.patch.runningMinutes !== undefined) {
-      const before = this.productionPublic.get(q.productionId) ?? { ageRating: null, runningMinutes: null };
+      // 보내지 않은 칸은 지금 값을 그대로 둔다(관람 연령만 고쳐도 러닝타임이 지워지지 않는다)
+      const before = this.publicFieldsOf(q.productionId);
       this.productionPublic.set(q.productionId, {
         ageRating: q.patch.ageRating !== undefined ? q.patch.ageRating : before.ageRating,
         runningMinutes: q.patch.runningMinutes !== undefined ? q.patch.runningMinutes : before.runningMinutes,

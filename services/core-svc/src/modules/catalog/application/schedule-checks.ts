@@ -4,9 +4,9 @@ import { SALE_END_BEFORE_START_MS } from '../domain/production.js';
 import { type EventDraft, OPEN_GAP_MS, SUGGEST_HORIZON_MS, checkEventDraft, checkOpenSlot } from '../domain/registration.js';
 import { eventScheduleInvalid, openMaintenanceWindow, openTooClose, queueOrderInvalid } from './problems.js';
 
-/** 일정·정렬 설정(422). DB를 읽지 않는다 */
-export function assertDraft(e: EventDraft, eventIndex: number, now: Date): void {
-  const p = checkEventDraft(e, now);
+/** 일정·정렬 설정(422). DB를 읽지 않는다. runningMinutes는 그 공연의 러닝타임(분)이고 없으면 종료 예정을 시작과만 견준다 */
+export function assertDraft(e: EventDraft, eventIndex: number, now: Date, runningMinutes: number | undefined): void {
+  const p = checkEventDraft(e, now, { runningMinutes });
   if (p === 'event-schedule-invalid') throw eventScheduleInvalid(eventIndex);
   if (p === 'queue-order-invalid') throw queueOrderInvalid(eventIndex);
 }

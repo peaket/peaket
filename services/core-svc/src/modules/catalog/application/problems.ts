@@ -1,5 +1,6 @@
 // 유스케이스 층: 이 모듈이 내는 이름 붙은 오류(openapi x-peaket-problem-types와 같은 status·title).
 import { ProblemError } from '@peaket/platform';
+import { SaleReviewProblem } from '../domain/sale-review.js';
 
 export const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
 export const eventSuspended = () => new ProblemError({ type: 'event-suspended', status: 410, title: '판매가 중지된 공연입니다' });
@@ -40,6 +41,9 @@ export const seatmapInvalid = (errors: { line: number; field: string; code: stri
 export const seatmapGeometryLocked = () => new ProblemError({ type: 'seatmap-geometry-locked', status: 409, title: '판매가 시작되어 좌석 배치는 바꿀 수 없습니다' });
 export const seatmapReplaceRequired = (existingSeatCount: number) =>
   new ProblemError({ type: 'seatmap-replace-required', status: 409, title: '좌석이 있는 좌석맵은 바꾸기로만 가져올 수 있습니다', extensions: { existingSeatCount } });
+/** 도메인의 판매 승인 오류를 openapi problem type으로 바꾼다(도메인 층은 플랫폼 형을 모른다). 다른 오류는 그대로 돌려준다 */
+export const saleReviewProblem = (err: unknown): unknown =>
+  err instanceof SaleReviewProblem ? new ProblemError({ type: err.type, status: err.status, title: err.title, ...(err.extensions !== undefined ? { extensions: err.extensions } : {}) }) : err;
 export const saleSettingLocked = () => new ProblemError({ type: 'sale-setting-locked', status: 409, title: '지금은 바꿀 수 없는 항목입니다' });
 export const seatmapPublishUnavailable = (retryAfterSeconds: number) => new ProblemError({ type: 'seatmap-publish-unavailable', status: 503, title: '좌석맵 파일을 잠시 게시할 수 없습니다', retryAfterSeconds });
 

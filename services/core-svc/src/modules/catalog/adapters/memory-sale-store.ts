@@ -6,6 +6,7 @@ import { applyApproval, type SaleApprovalInput } from '../domain/sale-approval.j
 import { accessibleSeatingOf, withOpsSeatingCheck } from '../domain/production.js';
 import { sellerInfoOf } from '../domain/promoter-contract.js';
 import { decodeSaleReviewCursor, encodeSaleReviewCursor, saleReviewSortKey, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView } from '../domain/sale-review.js';
+import type { ImageKind } from '../domain/production-image.js';
 import type { MemoryCatalogRepository } from './memory-catalog-repository.js';
 
 export class MemorySaleStore implements SaleStore {
@@ -31,6 +32,10 @@ export class MemorySaleStore implements SaleStore {
     return (await this.owner(productionId, tenantId)) ? this.#state(productionId) : undefined;
   }
 
+  async imageKinds(productionId: string, tenantId: string): Promise<ReadonlySet<ImageKind>> {
+    return new Set([...this.repo.images.values()].filter((i) => i.productionId === productionId && i.promoterId === tenantId).map((i) => i.kind));
+  }
+
   async eventProduction(eventId: string, tenantId: string): Promise<string | undefined> {
     const e = this.repo.events.get(eventId);
     return e && this.repo.productions.get(e.productionId)?.promoterId === tenantId ? e.productionId : undefined;
@@ -49,6 +54,7 @@ export class MemorySaleStore implements SaleStore {
       const writes: (() => void)[] = [];
       const tx: SaleTx = {
         state: async () => this.#state(productionId),
+        imageKinds: () => this.imageKinds(productionId, tenantId),
         otherOpenTimes: async (from, to, exclude) =>
           [...this.repo.events.values()]
             .filter((e) => {
@@ -445,6 +451,7 @@ export class MemorySaleStore implements SaleStore {
         saleApprovedAt: p.saleApprovedAt,
         saleSubmittedAt: p.saleSubmittedAt ?? null,
         rejectionReason: p.rejectionReason ?? null,
+        runningMinutes: this.repo.publicFieldsOf(productionId).runningMinutes,
         hasPlace: p.placeId !== null || p.requestedPlace != null,
         requestedPlace: (p.requestedPlace as { name: string; address: string } | null | undefined) ?? null,
         requestedArtists: Array.isArray(p.requestedArtists) ? (p.requestedArtists as { name: string; sortOrder: number }[]) : [],
