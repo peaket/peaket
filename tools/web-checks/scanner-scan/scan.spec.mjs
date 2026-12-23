@@ -744,6 +744,8 @@ test('GAT-160 업로드 응답이 resyncRequired면 다음 동기화(60초)에 �
   await expect(verdict(page, '통과')).toBeVisible();
   await page.clock.fastForward(5_000);
   await expect.poll(() => okUploads(api)).toBe(1);
+  // 답을 받아 큐가 빈 뒤에 민다. 가짜 시계는 업로드의 시간 제한(AbortSignal.timeout)도 밀어, 답이 오기 전에 밀면 앱이 끊는다
+  await expect.poll(() => queueCount(page)).toBe(0);
   const packages = api.packages;
   await page.clock.fastForward(60_000);
   await expect.poll(() => api.packages).toBeGreaterThan(packages);

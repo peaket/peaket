@@ -4,7 +4,6 @@
 import { expect, test } from '@playwright/test';
 import { staticAppHeaders } from '../../../packages/config/headers/security-headers.mjs';
 import {
-  abortByPageClock,
   advance,
   CANCELLED,
   DEVICE,
@@ -1286,7 +1285,6 @@ test('O-T54 SW-08 IR-13 ④ 다시 찍기로 끝난 확인 스캔은 처음 켠 
 });
 
 test('O-T54 SW-03 IR-15 ① 근무 준비가 답하지 않으면 10초 뒤 저장한 목록으로 판정을 연다', async ({ page }) => {
-  await abortByPageClock(page);
   const { s, wallet } = await stage(page);
   await startShift(page);
   s.fail.shift = () => new Promise(() => undefined);
@@ -1302,7 +1300,6 @@ test('O-T54 SW-03 IR-15 ① 근무 준비가 답하지 않으면 10초 뒤 저�
 });
 
 test('O-T54 SW-16 IR-15 ② 답하지 않는 업로드는 20초 뒤 잠금을 놓아, 로그아웃한 뒤 기기 인증으로 다시 올라간다', async ({ page }) => {
-  await abortByPageClock(page);
   const { s, wallet } = await stage(page);
   await startShift(page);
   s.fail.scans = (r) => (r.authorization ? new Promise(() => undefined) : undefined);

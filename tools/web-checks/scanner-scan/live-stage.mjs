@@ -108,8 +108,12 @@ export async function scannerServer(page, wallet, o = {}) {
     booth: { status: 200 },
     fail: {},
     log: [],
+    /** 시험이 일부러 답을 미루고 있는 요청. advance가 이것은 기다리지 않는다 */
+    held: new Set(),
     ...o.state,
   };
+  // 앱이 시간 제한으로 끊었거나 화면을 떠나 끊긴 요청은 더는 미루는 것이 아니다
+  page.on('requestfailed', (r) => void s.held.delete(r));
   const count = (name) => s.log.filter((r) => r.name === name).length;
   await page.route(`${API}/**`, async (route) => {
     const req = route.request();
@@ -149,7 +153,15 @@ export async function scannerServer(page, wallet, o = {}) {
     const none = () => route.fulfill({ status: 204, headers: cors });
     // 늦춘 답은 요청을 받은 때의 이상 표시를 싣는다
     const flagsThen = s.flags;
-    const f = typeof s.fail[name] === 'function' ? await s.fail[name](entry) : s.fail[name];
+    const until = async (answer) => {
+      s.held.add(req);
+      try {
+        return await answer;
+      } finally {
+        s.held.delete(req);
+      }
+    };
+    const f = typeof s.fail[name] === 'function' ? await until(s.fail[name](entry)) : s.fail[name];
     if (f) return problem(f);
     const now = new Date(Date.now() + s.skewMs).toISOString();
     switch (name) {
@@ -173,7 +185,7 @@ export async function scannerServer(page, wallet, o = {}) {
       case 'queueReport':
         return none();
       case 'package':
-        if (s.packageGate) await s.packageGate;
+        if (s.packageGate) await until(s.packageGate);
         return json(200, {
           eventId: s.eventId,
           reentryAllowed: s.reentryAllowed,
@@ -246,6 +258,24 @@ export async function deviceStage(page, { camera = 'ok', realDecode = false } = 
       const stream = await real(constraints);
       cam.tracks.push(...stream.getTracks());
       return stream;
+    };
+
+    // 답(본문까지)을 받는 중인 요청 수와 지금까지 낸 요청 수. settled()가 본다
+    window.__net = { pending: 0, started: 0 };
+    const realFetch = window.fetch.bind(window);
+    window.fetch = async (...args) => {
+      const net = window.__net;
+      net.pending += 1;
+      net.started += 1;
+      const done = () => void (net.pending -= 1);
+      try {
+        const res = await realFetch(...args);
+        res.clone().arrayBuffer().then(done, done);
+        return res;
+      } catch (error) {
+        done();
+        throw error;
+      }
     };
 
     window.__decodes = 0;
@@ -428,10 +458,37 @@ export const holdText = (page, raw) => page.evaluate((r) => void (window.__heldQ
 export const ticketQr = async (page, wallet, ticketId) => qrOf(wallet, ticketId, await page.evaluate(() => Date.now()));
 /** 카메라 앞에 그 티켓의 지금 QR을 보인다 */
 export const showTicket = async (page, wallet, ticketId) => showText(page, await ticketQr(page, wallet, ticketId));
-/** 화면과 서버의 시계를 함께 민다. 가짜 시계(page.clock.install)가 켜져 있어야 한다 */
+/**
+ * 앱이 낸 요청의 답이 모두 끝날 때까지 기다린다(시험이 일부러 미루는 것은 빼고). 답에 이어 바로 내는 요청도 기다리도록,
+ * 증명 서명(WebCrypto)과 저장소(IndexedDB)를 몇 번 오가는 동안 새 요청이 없어야 끝난 것으로 본다.
+ */
+async function settled(page, s) {
+  await expect
+    .poll(
+      () =>
+        page.evaluate(async (held) => {
+          const net = window.__net;
+          const before = net.started;
+          for (let i = 0; i < 5; i++) {
+            if (net.pending > held) return false;
+            await crypto.subtle.digest('SHA-256', new Uint8Array(1));
+            await indexedDB.databases();
+          }
+          return net.pending <= held && net.started === before;
+        }, s.held.size),
+      { message: '앱이 낸 요청의 답이 끝나지 않는다', intervals: [10], timeout: 10_000 },
+    )
+    .toBe(true);
+}
+/**
+ * 화면과 서버의 시계를 함께 민다. 가짜 시계(page.clock.install)가 켜져 있어야 한다.
+ * Playwright의 가짜 시계는 AbortSignal.timeout도 바꾼다. 답이 오기 전에 밀면 앱이 시간 제한으로 끊고 다시 보내므로, 밀기 전과 뒤에 답을 기다린다.
+ */
 export async function advance(page, s, ms) {
+  await settled(page, s);
   s.skewMs += ms;
   await page.clock.fastForward(ms);
+  await settled(page, s);
 }
 /** 앞 판정 화면(2초)과 같은 QR 창(3초)을 지나게 한다 */
 export const nextScan = (page, s) => advance(page, s, 3_100);
@@ -509,13 +566,3 @@ export async function packageStoreStage(page) {
       });
   });
 }
-
-/** AbortSignal.timeout을 화면의 가짜 시계에 따르게 한다(Playwright의 시계는 이것을 바꾸지 않는다) */
-export const abortByPageClock = (page) =>
-  page.addInitScript(() => {
-    AbortSignal.timeout = (ms) => {
-      const c = new AbortController();
-      setTimeout(() => c.abort(new DOMException('시간이 지났다', 'TimeoutError')), ms);
-      return c.signal;
-    };
-  });
