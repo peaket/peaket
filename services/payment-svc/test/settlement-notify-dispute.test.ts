@@ -475,7 +475,8 @@ describe('J-T35 ⑤ 자동 확정', () => {
 describe('J-T35 ⑧ 상품 정산서 일꾼', () => {
   /** 2026-11-23(월) 06:00 KST */
   const MONDAY_6 = Date.parse('2026-11-22T21:00:00.000Z');
-  const LAST_WEEK = { from: '2026-11-16', to: '2026-11-22' };
+  /** 지난주의 마지막 날. 이날까지의 정산되지 않은 항목을 읽는다 */
+  const LAST_SUNDAY = '2026-11-22';
 
   test('J-T35 ⑧ 주의 첫 영업일 06시에 지난주 월~일을 계산·통지하고 같은 날 다시 돌아도 한 장이며 화요일에는 계산하지 않는다', async () => {
     const products = new CountingProducts();
@@ -487,7 +488,7 @@ describe('J-T35 ⑧ 상품 정산서 일꾼', () => {
     expect(products.calls).toEqual([]);
     f.at(MONDAY_6);
     await worker.tick(false);
-    expect(products.calls).toEqual([LAST_WEEK]);
+    expect(products.calls).toEqual([LAST_SUNDAY]);
     const made = [...f.store.statements.values()].filter((s) => s.kind === 'PRODUCT');
     expect(made.map((s) => ({ periodStart: s.periodStart, periodEnd: s.periodEnd, status: s.status, grossAmount: s.grossAmount }))).toEqual([
       { periodStart: '2026-11-16', periodEnd: '2026-11-22', status: 'NOTIFIED', grossAmount: 40_000 },
@@ -498,7 +499,7 @@ describe('J-T35 ⑧ 상품 정산서 일꾼', () => {
     expect([...f.store.statements.values()].filter((s) => s.kind === 'PRODUCT')).toHaveLength(1);
     f.at(MONDAY_6 + 24 * HOUR);
     await worker.tick(false);
-    expect(products.calls.filter((c) => c.from !== LAST_WEEK.from)).toEqual([]);
+    expect(products.calls.filter((through) => through !== LAST_SUNDAY)).toEqual([]);
     expect([...f.store.statements.values()].filter((s) => s.kind === 'PRODUCT')).toHaveLength(1);
   });
 
@@ -512,7 +513,7 @@ describe('J-T35 ⑧ 상품 정산서 일꾼', () => {
     expect(f.store.statements.size).toBe(0);
     f.at(MONDAY_6 + 24 * HOUR);
     await worker.tick(false);
-    expect(products.calls).toEqual([LAST_WEEK]);
+    expect(products.calls).toEqual([LAST_SUNDAY]);
     expect([...f.store.statements.values()].map((s) => ({ kind: s.kind, periodStart: s.periodStart, status: s.status }))).toEqual([{ kind: 'PRODUCT', periodStart: '2026-11-16', status: 'NOTIFIED' }]);
   });
 });

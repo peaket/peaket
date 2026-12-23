@@ -9,9 +9,7 @@ import { uuidv7, type Clock } from '@peaket/platform';
 import type { EventCommissionRateSource, SettlementPaymentSource, SettlementSignals, SettlementStore } from '../domain/ports.js';
 import {
   isRecalculatedBy,
-  refundReceivableOf,
-  refundSourceRef,
-  type ReceivableRecord,
+  refundReceivable,
   type SettlementRecalculationRecord,
   type StatementRecord,
 } from '../domain/settlement.js';
@@ -83,27 +81,8 @@ export class RefundsAfterCalculation {
     if (refundAmount <= 0) return 0;
     const commissionRateBp = s.commissionRateBp ?? (s.eventId && this.d.eventCommission ? await this.d.eventCommission.rateBp(s.eventId) : undefined) ?? this.d.commissionRateBp;
     if (commissionRateBp === undefined) return 0;
-    const parts = refundReceivableOf({ refundAmount, commissionRateBp });
-    if (parts.amount <= 0) return 0;
-    const now = new Date(this.d.clock.now());
-    const record: ReceivableRecord = {
-      receivableId: uuidv7(this.d.clock),
-      promoterId: s.promoterId,
-      pg: s.pg,
-      cause: 'REFUND_AFTER_PAYOUT',
-      eventId: s.eventId,
-      sourceRef: refundSourceRef(s.statementId, paymentId, partnerRefund),
-      amount: parts.amount,
-      remaining: parts.amount,
-      status: 'OPEN',
-      createdAt: now,
-      updatedAt: now,
-      statementId: s.statementId,
-      commissionRateBp,
-      refundAmount,
-      commissionShare: parts.commissionShare,
-      commissionVatShare: parts.commissionVatShare,
-    };
+    const record = refundReceivable(s, { receivableId: uuidv7(this.d.clock), sourceId: paymentId, refundAmount, cumulative: partnerRefund, commissionRateBp, now: new Date(this.d.clock.now()) });
+    if (!record) return 0;
     return (await this.d.store.insertReceivableIfAbsent(record)) ? 1 : 0;
   }
 }

@@ -61,6 +61,7 @@ import {
   type TossSellerStatus,
   type ReceivableMoveRecord,
   type ReceivableRecord,
+  refundAfterProductStatement,
   type RefundScanRecord,
   type SettlementRecalculationRecord,
   type EventRecalculationView,
@@ -148,6 +149,8 @@ const receivableRecord = (r: typeof partnerReceivableFull.$inferSelect): Receiva
   ...(r.commissionShare === null ? {} : { commissionShare: r.commissionShare }),
   ...(r.commissionVatShare === null ? {} : { commissionVatShare: r.commissionVatShare }),
 });
+
+const sourceRecord = (r: typeof statementSource.$inferSelect): StatementSource => ({ statementId: r.statementId, sourceId: r.sourceId, kind: r.kind as StatementSource['kind'], paymentId: r.paymentId, amount: r.amount });
 
 /** 미수금 한 행의 넣을 값(0033 칸 포함) */
 const receivableValues = (r: ReceivableRecord) => ({
@@ -1444,6 +1447,44 @@ export class DrizzleSettlementStore implements SettlementStore {
     return { itemIds, shippingOrderIds };
   }
 
+  async findProductSources(sourceIds: readonly string[]): Promise<StatementSource[]> {
+    if (sourceIds.length === 0) return [];
+    const rows = await this.db.db
+      .select({ source: statementSource })
+      .from(statementSource)
+      .innerJoin(settlementStatement, eq(settlementStatement.id, statementSource.statementId))
+      .where(
+        and(
+          sql`${statementSource.sourceId} = any(${sql.param([...sourceIds])}::uuid[])`,
+          inArray(statementSource.kind, ['GROSS', 'SHIPPING']),
+          eq(settlementStatement.kind, 'PRODUCT'),
+          ne(settlementStatement.status, 'SUPERSEDED'),
+        ),
+      );
+    return rows.map((r) => sourceRecord(r.source));
+  }
+
+  async recordProductRefund(
+    line: { statementId: string; sourceId: string; refunded: number },
+    receivableOf: (statement: StatementRecord, refundAmount: number, cumulative: number) => ReceivableRecord | undefined,
+  ): Promise<boolean> {
+    return this.db.transaction(async (tx) => {
+      // 정산서 행 잠금으로 줄을 세운다. 두 파드가 서로 다른 누적 환급을 보았으면 근거 글이 달라 유일 제약만으로는 합이 넘칠 수 있다
+      const [row] = await tx.select().from(settlementStatement).where(eq(settlementStatement.id, line.statementId)).for('no key update');
+      if (!row || row.kind !== 'PRODUCT' || row.status === 'SUPERSEDED') return false;
+      const sources = await tx.select().from(statementSource).where(and(eq(statementSource.statementId, line.statementId), eq(statementSource.sourceId, line.sourceId)));
+      const sumOf = (refund: boolean) => sources.filter((s) => (s.kind === 'REFUND') === refund).reduce((n, s) => n + s.amount, 0);
+      const [sold, inStatement] = [sumOf(false), sumOf(true)];
+      const inReceivables = await this.#sumRefundReceivables(tx, line.statementId, line.sourceId);
+      const refundAmount = refundAfterProductStatement({ sold, refunded: line.refunded, inStatement, inReceivables });
+      if (refundAmount === 0) return false;
+      const record = receivableOf(statementRecord(row), refundAmount, inStatement + inReceivables + refundAmount);
+      if (!record) return false;
+      const inserted = await tx.insert(partnerReceivableFull).values(receivableValues(record)).onConflictDoNothing().returning({ id: partnerReceivableFull.id });
+      return inserted.length > 0;
+    });
+  }
+
   async findProductStatement(promoterId: string, pg: Pg, pgStore: PgStore, periodStart: string, periodEnd: string): Promise<StatementRecord | undefined> {
     const rows = await this.db.db
       .select()
@@ -2417,7 +2458,7 @@ export class DrizzleSettlementStore implements SettlementStore {
 
   async listStatementSources(statementId: string): Promise<StatementSource[]> {
     const rows = await this.db.db.select().from(statementSource).where(eq(statementSource.statementId, statementId));
-    return rows.map((r) => ({ statementId: r.statementId, sourceId: r.sourceId, kind: r.kind as StatementSource['kind'], paymentId: r.paymentId, amount: r.amount }));
+    return rows.map(sourceRecord);
   }
 
   async findRefundScan(name: RefundScanRecord['name']): Promise<RefundScanRecord | undefined> {
@@ -2435,7 +2476,11 @@ export class DrizzleSettlementStore implements SettlementStore {
   }
 
   async sumRefundReceivables(statementId: string, paymentId: string): Promise<number> {
-    const rows = await this.db.db
+    return this.#sumRefundReceivables(this.db.db, statementId, paymentId);
+  }
+
+  async #sumRefundReceivables(db: Database['db'] | DbTransaction, statementId: string, paymentId: string): Promise<number> {
+    const rows = await db
       .select({ total: sql<string | null>`coalesce(sum(${partnerReceivableFull.refundAmount}), 0)` })
       .from(partnerReceivableFull)
       .where(

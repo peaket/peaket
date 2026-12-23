@@ -3,6 +3,7 @@
 // - 평일 06시(KST) 정기 tick: 회차가 끝난 다음 영업일에 core-svc에서 끝난 회차를 읽어 결제가 있는 결제사·상점만 정산서를 만든다.
 //   지급일은 계산일이 아니라 회차 종료일 +5영업일이다(정본 §4.1·§5.1, A1V-02).
 // - 그날이 주의 첫 영업일(KST 공휴일 달력)이면 06시에 지난주 월~일 상품 정산서를 계산·통지한다(settlement §4.5). 같은 주는 두 번 만들지 않는다.
+//   계산하지 못한 주의 항목은 다음 주 정산서에 든다(ADR-0538).
 // - 토스 지급(F-07-6 ADR-0369 결정 10~13): 30분마다 보내지 못한 지급 쪽 CS 건 다시 보내기·대사 없는 최근 묶음의 BATCH 잔액 대사·지급일 다음 영업일 12시 미완료 점검,
 //   은행 영업일 09:00 KST 뒤 첫 tick에 다음 은행 영업일 지급분 토스 묶음(PREPARED) 미리 만들기(실패하면 다음 tick에 다시),
 //   매월 마지막 은행 영업일 22:00 KST 뒤 첫 tick에 두 상점 월 잔액 대사. 토스 지급대행 전송이 조립되지 않았으면 하지 않는다.
@@ -10,7 +11,7 @@
 //   15:00 KST 뒤 첫 tick에 실행 기록 없음 점검, 30분마다 지급 내역 동기화·출금 대사·대사 멈춤 점검, 월말 22:00 뒤 포트원 월 잔액 대사.
 //   09시에 그날 정산 내역을 읽지 못했으면 다음 tick에 다시 한다. 30분마다 만들었는지 모르는 정산건을 알린다(ADR-0466).
 //   감사·경보·CS 건 다시 보내기는 원인을 만든 일 뒤에 같은 tick에서 돈다. 포트원 플랫폼이 조립되지 않았으면 포트원 몫은 하지 않는다.
-// - 회차 취소 정산(F-07-8 ADR-0380): 30분마다 다시 계산 다시 하기·계산 뒤 환급 미수금·대사 미완 결제 풀림의 조정 제안.
+// - 회차 취소 정산(F-07-8 ADR-0380): 30분마다 다시 계산 다시 하기·계산 뒤 환급 미수금(회차, 상품은 ADR-0538)·대사 미완 결제 풀림의 조정 제안.
 import { type Clock } from '@peaket/platform';
 import type { Settlements } from './settlements.js';
 import { nextBankBusinessDay } from '../domain/payout-failure.js';
@@ -134,6 +135,7 @@ export class SettlementDueWorker {
         // 결과는 ticked 본문에 싣지 않는다(지표·저장소로 본다). 의존(결제 원천의 훑기 메서드 등)이 없으면 스스로 건너뛴다
         () => this.deps.settlements.retryEventRecalculations(),
         () => this.deps.settlements.recordRefundsAfterCalculation(),
+        () => this.deps.settlements.recordProductRefundsAfterCalculation(),
         () => this.deps.settlements.resolveExcludedPayments(),
       ]) {
         try {

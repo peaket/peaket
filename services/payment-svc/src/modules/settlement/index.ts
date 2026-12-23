@@ -168,6 +168,7 @@ export {
   isRecalculatedBy,
   partnerRefundOf,
   recalculationView,
+  refundReceivable,
   refundReceivableOf,
   refundSourceRef,
   type EventRecalculationView,
@@ -175,6 +176,7 @@ export {
   type RecalculationKind,
   type RefundFact,
   type RefundScanRecord,
+  type RefundedProductOrder,
   type SettlementRecalculationRecord,
 } from './domain/settlement.js';
 export { recalculationActionOf, type RecalculationAction } from './domain/recalculation.js';

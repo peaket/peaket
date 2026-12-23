@@ -42,6 +42,7 @@ import { z } from 'zod';
 import { PayoutAgencies, type PayoutAgencySyncInput, type PayoutAgencySyncResult } from './payout-agencies.js';
 import { EventRecalculations } from './event-recalculation.js';
 import { ExcludedPaymentResolution } from './excluded-payment-resolution.js';
+import { ProductRefundsAfterCalculation } from './product-refunds-after-calculation.js';
 import { RefundsAfterCalculation } from './refunds-after-calculation.js';
 import { checkPayoutOverlaps, payoutOverlapNotice } from './payout-overlap-check.js';
 import { PORTONE_ALERT, portoneLedgerBalance, PortonePayouts } from './portone-payouts.js';
@@ -79,6 +80,7 @@ import {
   productLinesToSettle,
   receivableOpenedEvent,
   RENOTIFY_WINDOW_BUSINESS_DAYS,
+  settledProductsOf,
   SettlementProblem,
   settlementApprovalBriefView,
   statementEvent,
@@ -321,6 +323,7 @@ export class Settlements {
   readonly #prepareFailures = new Map<string, number>();
 
   #refundsUseCase: RefundsAfterCalculation | undefined;
+  #productRefundsUseCase: ProductRefundsAfterCalculation | undefined;
   #recalcUseCase: EventRecalculations | undefined;
   #excludedUseCase: ExcludedPaymentResolution | undefined;
 
@@ -379,6 +382,12 @@ export class Settlements {
   /** 정산 일꾼 30분 tick: 계산 뒤(지급 뒤) 환급의 미수금(J-T11, ADR-0197 결정 2) */
   async recordRefundsAfterCalculation(limit?: number): Promise<{ created: number; skipped: number }> {
     return this.#refunds().run(limit);
+  }
+
+  /** 정산 일꾼 30분 tick: 상품 정산서를 계산한 뒤의 환급 미수금(J-T48, ADR-0538) */
+  async recordProductRefundsAfterCalculation(limit?: number): Promise<{ created: number }> {
+    const useCase = (this.#productRefundsUseCase ??= new ProductRefundsAfterCalculation({ store: this.d.store, products: this.d.products, clock: this.d.clock, signals: this.d.signals }));
+    return useCase.run(limit);
   }
 
   /** 정산 일꾼 30분 tick: 대사 불일치로 뺀 결제가 풀리면 조정 제안 CS 건(J-T23 ③, ADR-0380 결정 7) */
@@ -681,11 +690,17 @@ export class Settlements {
     });
   }
 
+  /**
+   * 한 주의 상품 정산서. 기준일이 그 주 끝까지인데 아직 정산되지 않은 항목을 모두 싣는다(ADR-0538 결정 1):
+   * 정산서가 있는 주에 뒤늦게 들어온 항목과 계산하지 못한 지난 주의 항목이 다음 정산서에 든다. 이미 알린 정산서는 고치지 않는다.
+   */
   async calculateProduct(input: { periodStart: string; periodEnd: string; commissionRateBp?: number }): Promise<{ created: number; items: StatementView[] }> {
     return guard(async () => {
       if (!this.d.products) throw new SettlementProblem('product-settlement-source-unavailable', 503, '상품 정산 원천을 읽을 수 없습니다');
       if (input.periodEnd < input.periodStart) throw new SettlementProblem('invalid-query', 422, '정산 기간이 맞지 않습니다');
-      const items = await this.d.products.listProductItems(input.periodStart, input.periodEnd);
+      const items = await this.d.products.listUnsettledItems(input.periodEnd);
+      const carried = await this.d.store.findProductSources([...new Set(items.flatMap((i) => [i.itemId, i.orderId]))]);
+      const settled = settledProductsOf(carried);
       const groups = new Map<string, typeof items>();
       for (const item of items) {
         const key = `${item.promoterId}/${item.pg}/${item.pgStore}`;
@@ -699,7 +714,6 @@ export class Settlements {
         const first = list[0]!;
         const existing = await this.d.store.findProductStatement(first.promoterId, first.pg, first.pgStore, input.periodStart, input.periodEnd);
         if (existing) continue;
-        const settled = await this.d.store.findSettledProducts({ itemIds: list.map((i) => i.itemId), orderIds: [...new Set(list.map((i) => i.orderId))] });
         const lines = productLinesToSettle(list, settled);
         if (lines.length === 0) continue;
         const [kyc, account] = await Promise.all([this.d.store.findKyc(first.promoterId), this.d.store.findPayoutAccount(first.promoterId)]);
@@ -715,10 +729,31 @@ export class Settlements {
         void key;
         const notified = await this.#insertNotified(record, sources, now);
         if (!notified) continue;
+        carried.push(...sources);
         out.push(statementView(notified));
       }
+      await this.#markSettledItems(carried);
       return { created: out.length, items: out };
     });
+  }
+
+  /** 정산서에 든 항목을 core에 알린다. 알리지 못해도 정산서는 그대로이고, 다음 계산이 같은 항목을 다시 받아 다시 알린다 */
+  async #markSettledItems(sources: readonly StatementSource[]): Promise<void> {
+    const itemsOf = new Map<string, string[]>();
+    for (const s of sources) {
+      if (s.kind !== 'GROSS') continue;
+      const items = itemsOf.get(s.statementId);
+      if (items) items.push(s.sourceId);
+      else itemsOf.set(s.statementId, [s.sourceId]);
+    }
+    for (const [statementId, itemIds] of itemsOf) {
+      try {
+        await this.d.products?.markSettled?.(statementId, itemIds);
+      } catch (e) {
+        this.d.log?.productMarksDeferred?.({ statementId, reason: e instanceof Error ? e.name : 'unknown', at: this.#now() });
+        return;
+      }
+    }
   }
 
   /** 그 시각(KST)이 주의 첫 영업일이면 계산할 지난주 월~일, 아니면 undefined(상품 정산서, settlement §4.5, ADR-0368 결정 12) */

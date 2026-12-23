@@ -62,6 +62,13 @@ export function settlementApprovalLog(logger: Pick<PlatformLogger, 'info' | 'war
         // 기록 실패는 목록 응답을 바꾸지 않는다
       }
     },
+    productMarksDeferred(o) {
+      try {
+        logger.warn({ event: 'settlement_product_marks_deferred', statementId: o.statementId, reason: o.reason, at: o.at.toISOString() }, '상품 정산서에 든 항목을 core에 표시하지 못해 다음 계산에서 다시 알린다');
+      } catch {
+        // 기록 실패는 정산서 계산을 바꾸지 않는다
+      }
+    },
     caseNoticeFailed(o) {
       try {
         logger.warn({ event: 'settlement_dispute_case_deferred', disputeId: o.disputeId, statementId: o.statementId, ...(o.reason ? { reason: o.reason } : {}), at: o.at.toISOString() }, 'CS 처리함 정산 이의 건을 열지 못했거나 연 표시를 쓰지 못해 다음 점검에서 다시 보낸다');

@@ -98,7 +98,7 @@ beforeAll(async () => {
   settlements = new Settlements({
     store,
     payments: new DrizzleSettlementPaymentSource(db),
-    products: { listProductItems: async (from: string, to: string) => productRows.filter((r) => r.basisDate >= from && r.basisDate <= to) },
+    products: { listUnsettledItems: async (through: string) => productRows.filter((r) => r.basisDate <= through) },
     eventCommission: { rateBp: async () => 1000 },
     approvals,
     saleSuspensions,

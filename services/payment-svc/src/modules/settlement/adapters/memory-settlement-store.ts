@@ -59,6 +59,7 @@ import {
   type ReceivableActionRecord,
   type ReceivableMoveRecord,
   type ReceivableRecord,
+  refundAfterProductStatement,
   type RefundScanRecord,
   type SettlementRecalculationRecord,
   type SettlementCaseRequestRecord,
@@ -380,7 +381,7 @@ export class MemorySettlementStore implements SettlementStore {
     if (conflicts) return false;
     if (record.kind === 'PRODUCT') {
       const settled = this.#settledProducts();
-      if (sources.some((s) => (s.kind === 'SHIPPING' ? settled.shippingOrderIds : settled.itemIds).has(s.sourceId))) throw productAlreadySettled();
+      if (sources.some((s) => s.kind !== 'REFUND' && (s.kind === 'SHIPPING' ? settled.shippingOrderIds : settled.itemIds).has(s.sourceId))) throw productAlreadySettled();
     }
     if (notify && record.status !== 'CALCULATED') throw new Error('계산한 정산서를 통지 상태로 바꾸지 못했다');
     const stored: StatementRecord = notify
@@ -694,13 +695,34 @@ export class MemorySettlementStore implements SettlementStore {
     const out = { itemIds: new Set<string>(), shippingOrderIds: new Set<string>() };
     for (const [statementId, sources] of this.sources) {
       if (this.statements.get(statementId)?.kind !== 'PRODUCT') continue;
-      for (const s of sources) (s.kind === 'SHIPPING' ? out.shippingOrderIds : out.itemIds).add(s.sourceId);
+      for (const s of sources) if (s.kind !== 'REFUND') (s.kind === 'SHIPPING' ? out.shippingOrderIds : out.itemIds).add(s.sourceId);
     }
     return out;
   }
   async findSettledProducts(refs: { itemIds: readonly string[]; orderIds: readonly string[] }) {
     const all = this.#settledProducts();
     return { itemIds: new Set(refs.itemIds.filter((id) => all.itemIds.has(id))), shippingOrderIds: new Set(refs.orderIds.filter((id) => all.shippingOrderIds.has(id))) };
+  }
+  async findProductSources(sourceIds: readonly string[]) {
+    const ids = new Set(sourceIds);
+    return [...this.statements.values()]
+      .filter((s) => s.kind === 'PRODUCT' && s.status !== 'SUPERSEDED')
+      .flatMap((s) => (this.sources.get(s.statementId) ?? []).filter((x) => x.kind !== 'REFUND' && ids.has(x.sourceId)).map((x) => ({ ...x })));
+  }
+  async recordProductRefund(line: { statementId: string; sourceId: string; refunded: number }, receivableOf: (statement: StatementRecord, refundAmount: number, cumulative: number) => ReceivableRecord | undefined) {
+    const statement = this.statements.get(line.statementId);
+    if (statement?.kind !== 'PRODUCT' || statement.status === 'SUPERSEDED') return false;
+    const sources = (this.sources.get(line.statementId) ?? []).filter((s) => s.sourceId === line.sourceId);
+    const sumOf = (refund: boolean) => sources.filter((s) => (s.kind === 'REFUND') === refund).reduce((n, s) => n + s.amount, 0);
+    const [sold, inStatement] = [sumOf(false), sumOf(true)];
+    const inReceivables = this.#sumRefundReceivables(line.statementId, line.sourceId);
+    const refundAmount = refundAfterProductStatement({ sold, refunded: line.refunded, inStatement, inReceivables });
+    if (refundAmount === 0) return false;
+    const record = receivableOf(statement, refundAmount, inStatement + inReceivables + refundAmount);
+    // 자리를 비우지 않고 바로 넣는다(진짜 저장소의 정산서 잠금과 같은 뜻)
+    if (!record || [...this.receivables.values()].some((r) => r.sourceRef === record.sourceRef)) return false;
+    this.receivables.set(record.receivableId, record);
+    return true;
   }
   async findProductStatement(promoterId: string, pg: Pg, pgStore: PgStore, periodStart: string, periodEnd: string) {
     return [...this.statements.values()].find((s) => s.promoterId === promoterId && s.kind === 'PRODUCT' && s.pg === pg && s.pgStore === pgStore && s.periodStart === periodStart && s.periodEnd === periodEnd && s.status !== 'SUPERSEDED');
@@ -808,6 +830,9 @@ export class MemorySettlementStore implements SettlementStore {
     this.refundScans.set(record.name, { ...record });
   }
   async sumRefundReceivables(statementId: string, paymentId: string) {
+    return this.#sumRefundReceivables(statementId, paymentId);
+  }
+  #sumRefundReceivables(statementId: string, paymentId: string) {
     const prefix = `refund:${statementId}:${paymentId}:`;
     return [...this.receivables.values()]
       .filter((r) => r.cause === 'REFUND_AFTER_PAYOUT' && r.statementId === statementId && (r.sourceRef ?? '').startsWith(prefix))

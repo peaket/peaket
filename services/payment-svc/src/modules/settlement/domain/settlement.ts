@@ -681,6 +681,36 @@ export function refundReceivableOf(input: { refundAmount: number; commissionRate
 /** 계산 뒤 환급 미수금의 근거(부분 유일 partner_receivable_source_ref_uidx로 한 행): refund:{정산서 ID}:{결제 ID}:{누적 환급액} */
 export const refundSourceRef = (statementId: string, paymentId: string, cumulative: number): string => `refund:${statementId}:${paymentId}:${cumulative}`;
 
+/**
+ * 계산 뒤 환급 미수금 한 행. sourceId는 결제(회차 정산서)나 주문 항목·주문(상품 정산서의 항목 값·처음 배송비)이고,
+ * cumulative는 이 행까지의 누적 환급액이다. 돌려받을 돈이 0이면 만들지 않는다
+ */
+export function refundReceivable(
+  s: Pick<StatementRecord, 'statementId' | 'promoterId' | 'pg' | 'eventId'>,
+  o: { receivableId: string; sourceId: string; refundAmount: number; cumulative: number; commissionRateBp: number; now: Date },
+): ReceivableRecord | undefined {
+  const parts = refundReceivableOf(o);
+  if (parts.amount <= 0) return undefined;
+  return {
+    receivableId: o.receivableId,
+    promoterId: s.promoterId,
+    pg: s.pg,
+    cause: 'REFUND_AFTER_PAYOUT',
+    eventId: s.eventId,
+    sourceRef: refundSourceRef(s.statementId, o.sourceId, o.cumulative),
+    amount: parts.amount,
+    remaining: parts.amount,
+    status: 'OPEN',
+    createdAt: o.now,
+    updatedAt: o.now,
+    statementId: s.statementId,
+    commissionRateBp: o.commissionRateBp,
+    refundAmount: o.refundAmount,
+    commissionShare: parts.commissionShare,
+    commissionVatShare: parts.commissionVatShare,
+  };
+}
+
 /** 회차 정산서 한 판. 판매 대금은 승인 결제의 원금, 환급은 취소된 금액이다(settlement §4.1). */
 export function calculateEventStatement(input: EventCalculationInput): { record: StatementRecord; sources: StatementSource[] } {
   if (!Number.isInteger(input.commissionRateBp) || input.commissionRateBp < 0 || input.commissionRateBp > 10000) {
@@ -778,8 +808,29 @@ export interface ProductSettlementItem {
   basisDate: string;
   returnStatus: string;
   eventEndsAt: string | null;
-  /** 처음 배송비. orderFee는 주문의 배송비, included는 그 가운데 grossAmount에 든 몫. 없으면(칸을 더하기 전의 core) grossAmount를 그대로 쓴다 */
-  shipping?: { orderFee: number; included: number };
+  /**
+   * 처음 배송비. orderFee는 주문의 배송비, included는 그 가운데 grossAmount에 든 몫. 없으면(칸을 더하기 전의 core) grossAmount를 그대로 쓴다.
+   * refunded는 그 주문에서 이미 돌려준 배송비다
+   */
+  shipping?: { orderFee: number; included: number; refunded?: number };
+}
+
+/** 끝난 환급이 있는 상품 주문의 지금까지의 환급(core-svc 내부 경로 product-settlement-refunds, ADR-0538 결정 4) */
+export interface RefundedProductOrder {
+  orderId: string;
+  shippingRefunded: number;
+  items: readonly { itemId: string; commissionRateBp: number; refundedAmount: number }[];
+}
+
+export interface RefundedProductOrderPage {
+  /** 끝난 차례의 환급. 마지막 줄이 다음 쪽의 열쇠다 */
+  refunds: readonly { refundId: string; refundedAt: Date }[];
+  orders: readonly RefundedProductOrder[];
+}
+
+/** 상품 정산서의 한 줄(항목 값이나 처음 배송비)에서, 정산서의 환급과 미수금 어디에도 아직 들지 않은 환급. 판 금액을 넘는 환급은 세지 않는다 */
+export function refundAfterProductStatement(o: { sold: number; refunded: number; inStatement: number; inReceivables: number }): number {
+  return Math.max(0, Math.min(o.refunded, o.sold) - o.inStatement - o.inReceivables);
 }
 
 /** 정산 대기 금액의 원천: 한 주문의 남은 항목(환급을 뺀 금액)과 처음 배송비(core-svc 내부 경로 product-settlement-awaiting) */
@@ -795,6 +846,11 @@ export interface SettledProducts {
   shippingOrderIds: ReadonlySet<string>;
 }
 
+export const settledProductsOf = (sources: readonly StatementSource[]): SettledProducts => ({
+  itemIds: new Set(sources.filter((s) => s.kind === 'GROSS').map((s) => s.sourceId)),
+  shippingOrderIds: new Set(sources.filter((s) => s.kind === 'SHIPPING').map((s) => s.sourceId)),
+});
+
 /**
  * 이번 상품 정산서에 실을 줄(ADR-0525 결정 4). 이미 정산서에 든 항목은 빼고, 주문의 배송비는 아직 싣지 않았을 때만 한 줄에 싣는다.
  * 남은 줄 가운데 core가 지금 배송비를 실어 준 줄이 있으면 그 줄이 싣는다. 수수료율이 항목마다 달라 싣는 줄이 바뀌면 수수료가 달라진다.
@@ -805,10 +861,11 @@ export function productLinesToSettle(items: readonly ProductSettlementItem[], se
   for (const i of remaining) if (!carrierByOrder.has(i.orderId) || (i.shipping?.included ?? 0) > 0) carrierByOrder.set(i.orderId, i.itemId);
   return remaining.map((i) => {
     if (i.shipping === undefined) return i;
-    const { orderFee, included } = i.shipping;
+    const { orderFee, included, refunded = 0 } = i.shipping;
     const carries = carrierByOrder.get(i.orderId) === i.itemId && !settled.shippingOrderIds.has(i.orderId);
     const fee = carries ? orderFee : 0;
-    return { ...i, grossAmount: i.grossAmount - included + fee, shipping: { orderFee, included: fee } };
+    const feeRefunded = carries ? refunded : 0;
+    return { ...i, grossAmount: i.grossAmount - included + fee, refundedAmount: i.refundedAmount + feeRefunded, shipping: { orderFee, included: fee, refunded: feeRefunded } };
   });
 }
 
@@ -848,11 +905,16 @@ export function calculateProductStatement(input: ProductCalculationInput): { rec
   // 회차 정산서와 같이 계산 때는 보류하지 않는다(ADR-0368 결정 1)
   const status: StatementStatus = 'CALCULATED';
   const first = input.items[0]!;
-  // 배송비를 실은 사실은 따로 한 줄로 남긴다. 다음 계산이 이 줄을 보고 다시 싣지 않는다(GROSS + SHIPPING = 판매 대금)
+  // 배송비를 실은 사실은 따로 한 줄로 남긴다. 다음 계산이 이 줄을 보고 다시 싣지 않는다(GROSS + SHIPPING = 판매 대금).
+  // 이 정산서가 센 환급도 남긴다. 계산 뒤 환급 미수금이 이 줄을 빼고 센다(REFUND 합 = 환급, ADR-0538 결정 4)
   const sources: StatementSource[] = input.items.flatMap((i) => {
     const shipping = i.shipping?.included ?? 0;
-    const line: StatementSource = { statementId: input.statementId, sourceId: i.itemId, kind: 'GROSS', paymentId: i.itemId, amount: i.grossAmount - shipping };
-    return shipping > 0 ? [line, { statementId: input.statementId, sourceId: i.orderId, kind: 'SHIPPING', paymentId: i.itemId, amount: shipping }] : [line];
+    const shippingRefunded = i.shipping?.refunded ?? 0;
+    const line = (kind: StatementSource['kind'], sourceId: string, amount: number): StatementSource => ({ statementId: input.statementId, sourceId, kind, paymentId: i.itemId, amount });
+    return [
+      line('GROSS', i.itemId, i.grossAmount - shipping),
+      ...[line('REFUND', i.itemId, i.refundedAmount - shippingRefunded), line('SHIPPING', i.orderId, shipping), line('REFUND', i.orderId, shippingRefunded)].filter((x) => x.amount > 0),
+    ];
   });
   return {
     record: {
@@ -1092,9 +1154,10 @@ export interface SettlementRecalculationRecord {
 
 /** 계산 뒤 환급 미수금 훑기의 읽은 자리(payment 0033 settlement_refund_scan). 결제 취소 끝난 시각·결제 ID 차례의 열쇠다 */
 export interface RefundScanRecord {
-  name: 'EVENT_REFUND';
+  /** PRODUCT_REFUND는 상품 주문의 환급이다(0050, ADR-0538) */
+  name: 'EVENT_REFUND' | 'PRODUCT_REFUND';
   readThrough: Date;
-  /** 같은 시각의 결제를 나눠 읽을 때 마지막으로 본 결제 ID(빈 글은 그 시각 처음부터) */
+  /** 같은 시각의 결제를 나눠 읽을 때 마지막으로 본 결제 ID(빈 글은 그 시각 처음부터). 상품은 환급 ID다 */
   readThroughPaymentId?: string;
   updatedAt?: Date;
 }

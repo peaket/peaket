@@ -1,4 +1,4 @@
-// 상품 정산 원천 HTTP 클라이언트 시험(A2-01, F-07-5, docs/features/settlement.md, docs/data.md settlement_statement·statement_source). 가짜 core HTTP가 200을 주고 실제 정산서가 계산되는지, from·to를 query로 보내는지 본다.
+// 상품 정산 원천 HTTP 클라이언트 시험(A2-01, F-07-5, docs/features/settlement.md, docs/data.md settlement_statement·statement_source). 가짜 core HTTP가 200을 주고 실제 정산서가 계산되는지, 그 주의 마지막 날만 query로 보내는지 본다(ADR-0538 결정 1).
 import 'reflect-metadata';
 import { createServer, type Server } from 'node:http';
 import { randomUUID } from 'node:crypto';
@@ -19,7 +19,7 @@ describe('A2-01 상품 정산 원천 HTTP', () => {
     server = createServer((req, res) => {
       seen.push(req.url ?? '');
       const url = new URL(req.url ?? '/', 'http://127.0.0.1');
-      if (url.pathname !== '/internal/v1/shop/product-settlement-items' || !url.searchParams.get('from') || !url.searchParams.get('to')) {
+      if (url.pathname !== '/internal/v1/shop/product-settlement-items' || !url.searchParams.get('to')) {
         res.writeHead(422, { 'content-type': 'application/json' });
         res.end(JSON.stringify({ type: 'invalid-query' }));
         return;
@@ -59,7 +59,7 @@ describe('A2-01 상품 정산 원천 HTTP', () => {
     await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
   });
 
-  test('from·to를 query로 보내고 200 원천으로 상품 정산서를 계산한다', async () => {
+  test('정산 주의 마지막 날을 query로 보내고 200 원천으로 상품 정산서를 계산한다', async () => {
     const store = new MemorySettlementStore();
     store.kycs.set(A, { promoterId: A, status: 'VERIFIED', businessVerified: true, representativeVerified: true, verifiedAt: NOW, source: 'MANUAL', updatedAt: NOW });
     const settlements = new Settlements({
@@ -76,9 +76,7 @@ describe('A2-01 상품 정산 원천 HTTP', () => {
     const out = await settlements.calculateProduct({ periodStart: '2026-11-09', periodEnd: '2026-11-15' });
     expect(out.created).toBe(1);
     expect(out.items[0]).toMatchObject({ kind: 'PRODUCT', grossAmount: 30_000, payoutAmount: 26_700, status: 'NOTIFIED' });
-    expect(seen).toHaveLength(1);
-    const url = new URL(seen[0]!, 'http://127.0.0.1');
-    expect(url.searchParams.get('from')).toBe('2026-11-09');
-    expect(url.searchParams.get('to')).toBe('2026-11-15');
+    // 원천 한 번, 실은 항목 알리기 한 번. 알리기가 422로 실패해도 정산서는 그대로다
+    expect(seen).toEqual(['/internal/v1/shop/product-settlement-items?to=2026-11-15', '/internal/v1/shop/product-settlement-marks']);
   });
 });

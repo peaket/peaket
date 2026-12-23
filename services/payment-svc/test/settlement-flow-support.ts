@@ -77,10 +77,10 @@ export class FakeAdjustmentApprovals implements AdjustmentApprovalVerifier {
 
 export class CountingProducts implements ProductSettlementSource {
   rows: ProductSettlementItem[] = [];
-  readonly calls: { from: string; to: string }[] = [];
-  async listProductItems(from: string, to: string): Promise<ProductSettlementItem[]> {
-    this.calls.push({ from, to });
-    return this.rows.filter((r) => r.basisDate >= from && r.basisDate <= to);
+  readonly calls: string[] = [];
+  async listUnsettledItems(through: string): Promise<ProductSettlementItem[]> {
+    this.calls.push(through);
+    return this.rows.filter((r) => r.basisDate <= through);
   }
 }
 

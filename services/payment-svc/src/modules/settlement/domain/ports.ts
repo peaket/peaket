@@ -20,6 +20,7 @@ import type {
   PortoneTransferRecord,
   RefundFact,
   RefundScanRecord,
+  RefundedProductOrderPage,
   SettlementRecalculationRecord,
   SettlementAlertRequestRecord,
   OpsRefusal,
@@ -382,6 +383,8 @@ export interface SettlementApprovalLog {
   statementExported?(o: { partnerId: string; accountId: string; statementIds: readonly string[]; format: StatementFileFormat; at: Date }): void;
   /** 정산 대기 금액의 원천을 읽지 못해 null을 줬다(ADR-0525 결정 3). 까닭은 오류 종류만 싣는다 */
   awaitingAmountUnavailable?(o: { promoterId: string; reason: string; at: Date }): void;
+  /** 정산서에 든 항목을 core에 표시하지 못했다. 다음 계산이 다시 알린다(ADR-0538 결정 2) */
+  productMarksDeferred?(o: { statementId: string; reason: string; at: Date }): void;
   /** CS 처리함 건을 열지 못했다(다음 점검이 다시 보낸다) */
   caseNoticeFailed?(o: { disputeId: string; statementId: string; at: Date; reason?: 'mark-failed' }): void;
   /** 지급 쪽 CS 건 요청을 보내지 못했다(다음 30분 점검이 다시 보낸다) */
@@ -622,6 +625,16 @@ export interface SettlementStore {
   listStatements(filter: { kind?: StatementKind | undefined; status?: string | undefined; pg?: Pg | undefined; pgStore?: PgStore | undefined; payoutDate?: string | undefined; limit: number }): Promise<StatementRecord[]>;
   /** 준 항목·주문 가운데 이미 정산서에 든 항목과 배송비를 이미 실은 주문(ADR-0525 결정 4) */
   findSettledProducts(refs: { itemIds: readonly string[]; orderIds: readonly string[] }): Promise<SettledProducts>;
+  /** 준 ID(항목·주문)가 든 상품 정산서의 판매 줄(GROSS·SHIPPING). 옛 판(SUPERSEDED)은 뺀다 */
+  findProductSources(sourceIds: readonly string[]): Promise<StatementSource[]>;
+  /**
+   * 상품 정산서 한 줄의 계산 뒤 환급. 정산서를 잠그고 아직 어디에도 들지 않은 환급이 있으면 receivableOf가 만든 미수금 한 행을 넣는다. 넣었으면 true.
+   * receivableOf는 (정산서, 모자란 환급액, 이 행까지의 누적 환급액)을 받고, 만들 것이 없으면 undefined를 준다(ADR-0538 결정 4)
+   */
+  recordProductRefund(
+    line: { statementId: string; sourceId: string; refunded: number },
+    receivableOf: (statement: StatementRecord, refundAmount: number, cumulative: number) => ReceivableRecord | undefined,
+  ): Promise<boolean>;
   findProductStatement(promoterId: string, pg: Pg, pgStore: PgStore, periodStart: string, periodEnd: string): Promise<StatementRecord | undefined>;
   // ---- 미수금 상계(settlement §7) ----
   insertReceivable(record: ReceivableRecord): Promise<void>;
@@ -768,8 +781,12 @@ export interface PgLedgerSource {
 }
 
 export interface ProductSettlementSource {
-  /** core-svc shop의 상품 정산 원천(정산 기준일이 [from, to]에 든 항목). */
-  listProductItems(from: string, to: string): Promise<ProductSettlementItem[]>;
+  /** core-svc shop의 상품 정산 원천: 정산 기준일이 through까지인데 정산서에 들었다는 표시가 없는 항목. 표시가 늦었을 수 있어 정산서와 한 번 더 견준다 */
+  listUnsettledItems(through: string): Promise<ProductSettlementItem[]>;
+  /** 그 정산서에 든 항목을 core에 알려 다음 원천에서 빠지게 한다. 여러 번 알려도 같다 */
+  markSettled?(statementId: string, itemIds: readonly string[]): Promise<void>;
+  /** (끝난 시각, 환급 ID) 차례로 after 뒤의 끝난 환급과 그 주문들. 없는 원천은 계산 뒤 환급 미수금을 만들지 않는다 */
+  listRefundedOrders?(after: { at: Date; refundId: string }, limit: number): Promise<RefundedProductOrderPage>;
   /** 한 판매자의 정산 대기 금액 원천(ADR-0525). 없는 원천은 읽지 못한 것과 같다 */
   listAwaitingOrders?(promoterId: string): Promise<AwaitingProductOrder[]>;
 }

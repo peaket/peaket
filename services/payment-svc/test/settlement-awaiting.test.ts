@@ -31,6 +31,10 @@ beforeEach(async () => {
       res.end(JSON.stringify({ items: [productItem({ promoterId: SELLER, grossAmount: 40_000, basisDate: '2026-11-10' })] }));
       return;
     }
+    if (url.pathname === '/internal/v1/shop/product-settlement-marks') {
+      res.writeHead(204).end();
+      return;
+    }
     asked.push({ url, token: req.headers['x-peaket-internal-token'] as string | undefined });
     answer(req, res);
   });

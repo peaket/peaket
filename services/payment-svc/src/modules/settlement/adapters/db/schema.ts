@@ -708,5 +708,5 @@ export const settlementRefundScan = pgTable(
     readThroughPaymentId: text('read_through_payment_id').notNull().default(''),
     updatedAt: at('updated_at').notNull(),
   },
-  (t) => [check('settlement_refund_scan_name_check', sql`${t.name} in ('EVENT_REFUND')`)],
+  (t) => [check('settlement_refund_scan_name_check', sql`${t.name} in ('EVENT_REFUND', 'PRODUCT_REFUND')`)],
 );

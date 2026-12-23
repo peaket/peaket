@@ -16,7 +16,7 @@ import { MemoryHeldTickets, MemoryMerchOrderStore, MemoryMerchPayments, MemoryMe
 import { FakeIdentity, testMedia } from '../../core-svc/test/support.js';
 import { loginFor } from '../../core-svc/test-int/roles.js';
 import { migratePayment } from '../scripts/migrate.mjs';
-import { DrizzleSettlementStore, HttpProductSettlementSource, ManualPortonePayoutGateway, MemoryReauthVerifier, MemorySettlementPaymentSource, MemorySettlementStore, Settlements, UnavailableTossPayoutGateway } from '../src/modules/settlement/index.js';
+import { DrizzleSettlementStore, HttpProductSettlementSource, ManualPortonePayoutGateway, MemoryReauthVerifier, MemorySettlementPaymentSource, MemorySettlementStore, refundReceivable, Settlements, UnavailableTossPayoutGateway } from '../src/modules/settlement/index.js';
 import { noApprovals, noSaleSuspensions } from '../test/settlement-support.js';
 import { failingWrites, type FailingWrites } from './failing-writes.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
@@ -52,13 +52,30 @@ interface World {
   insert(order: MerchOrderRecord, items: MerchOrderItemRecord[]): Promise<void>;
   patch(itemId: string, p: ItemPatch): Promise<void>;
   confirmPurchase(orderId: string, at: Date): Promise<void>;
+  /** 결제사 취소까지 끝난 환급 한 건. 항목 상태는 바꾸지 않는다 */
+  refund(orderId: string, itemIds: readonly string[], amount: number, at?: Date): Promise<void>;
+  /** 같은 저장소를 쓰는 다른 파드 */
+  otherPod: Settlements;
+  store: MemorySettlementStore | DrizzleSettlementStore;
+  otherStore: MemorySettlementStore | DrizzleSettlementStore;
+  link: Link;
   /** core-svc에 온 내부 요청을 그대로 보낸다 */
   core(url: string, headers?: Record<string, string>): Promise<{ statusCode: number; payload: string }>;
+  /** 정산서에 든 항목 알리기를 그대로 보낸다. 상태 코드만 준다 */
+  mark(headers: Record<string, string>, payload: object): Promise<number>;
   /** 실제 PostgreSQL일 때만: 이 일을 하는 동안 core-svc가 보낸 주문 표 질의 */
   queriesDuring?(work: () => Promise<unknown>): Promise<{ text: string; values: unknown[] }[]>;
   admin?: Database;
   /** 실제 PostgreSQL일 때만: payment의 n번째 쓰기를 실패시킨다 */
   writes?: FailingWrites;
+}
+
+/** 두 서비스 사이. 시험이 끊거나 사이에 끼어든다 */
+interface Link {
+  /** 이 글이 든 경로는 503이다 */
+  down: string | undefined;
+  /** payment가 정산 원천을 읽은 뒤, 정산서를 쓰기 전 */
+  afterItems: (() => Promise<void>) | undefined;
 }
 
 const COLUMN: Record<keyof ItemPatch, string> = {
@@ -75,12 +92,16 @@ let pgc: PostgresContainer | undefined;
 const closers: (() => Promise<unknown> | unknown)[] = [];
 
 /** payment가 부를 core의 주소. 받은 요청을 그대로 core의 HTTP 처리기에 넘긴다 */
-async function front(core: Awaited<ReturnType<typeof createService>>): Promise<string> {
+async function front(core: Awaited<ReturnType<typeof createService>>, link: Link): Promise<string> {
   const server: Server = createServer((req, res) => {
-    void core.http.inject({ method: 'GET', url: req.url ?? '/', headers: req.headers as Record<string, string> }).then((r) => {
+    void (async () => {
+      if (link.down !== undefined && req.url?.includes(link.down)) return void res.writeHead(503).end();
+      const chunks: Buffer[] = [];
+      for await (const chunk of req) chunks.push(chunk as Buffer);
+      const r = await core.http.inject({ method: req.method === 'POST' ? 'POST' : 'GET', url: req.url ?? '/', headers: req.headers as Record<string, string>, ...(chunks.length > 0 ? { payload: Buffer.concat(chunks) } : {}) });
       res.writeHead(r.statusCode, { 'content-type': 'application/json' });
       res.end(r.payload);
-    });
+    })();
   });
   await new Promise<void>((resolve) => server.listen(0, '127.0.0.1', resolve));
   closers.push(() => new Promise((resolve) => server.close(resolve)));
@@ -89,11 +110,26 @@ async function front(core: Awaited<ReturnType<typeof createService>>): Promise<s
   return `http://127.0.0.1:${address.port}`;
 }
 
-const settlementsOn = (store: MemorySettlementStore | DrizzleSettlementStore, coreUrl: string, clock: Clock) =>
+/** 진짜 원천 클라이언트 그대로이고, 항목을 읽은 뒤에 끼어들 틈만 있다 */
+class LinkedSource extends HttpProductSettlementSource {
+  constructor(
+    url: string,
+    private readonly link: Link,
+  ) {
+    super(url, TOKEN);
+  }
+  override async listUnsettledItems(through: string) {
+    const items = await super.listUnsettledItems(through);
+    await this.link.afterItems?.();
+    return items;
+  }
+}
+
+const settlementsOn = (store: MemorySettlementStore | DrizzleSettlementStore, coreUrl: string, clock: Clock, link: Link) =>
   new Settlements({
     store,
     payments: new MemorySettlementPaymentSource(),
-    products: new HttpProductSettlementSource(coreUrl, TOKEN),
+    products: new LinkedSource(coreUrl, link),
     eventCommission: { rateBp: async () => 1000 },
     approvals: noApprovals,
     saleSuspensions: noSaleSuspensions,
@@ -107,9 +143,19 @@ async function memoryWorld(): Promise<World> {
   const merch = new MemoryMerchOrderStore();
   const core = await createService({ name: 'core-svc', module: CoreAppModule.register({ memory: true, shop: { merch } }), env: { PEAKET_ENV: 'ci' }, clock, logDestination: quiet(), adminAuthz: new FakeIdentity() });
   closers.push(() => core.close());
+  const link: Link = { down: undefined, afterItems: undefined };
+  const url = await front(core, link);
+  const store = new MemorySettlementStore();
   return {
     clock,
-    settlements: settlementsOn(new MemorySettlementStore(), await front(core), clock),
+    link,
+    store,
+    otherStore: store,
+    settlements: settlementsOn(store, url, clock, link),
+    otherPod: settlementsOn(store, url, clock, link),
+    refund: async (orderId, itemIds, amount, at = new Date(clock.now())) => {
+      merch.refunds.push({ refundId: randomUUID(), orderId, itemIds, amount, refundedAt: at });
+    },
     insert: (order, items) => merch.insertOrder(order, items),
     patch: async (itemId, p) => {
       merch.items.set(itemId, { ...merch.items.get(itemId)!, ...p });
@@ -118,6 +164,7 @@ async function memoryWorld(): Promise<World> {
       merch.orders.set(orderId, { ...merch.orders.get(orderId)!, purchaseConfirmedAt: at });
     },
     core: (url, headers = {}) => core.http.inject({ method: 'GET', url, headers }),
+    mark: async (headers, payload) => (await core.http.inject({ method: 'POST', url: '/internal/v1/shop/product-settlement-marks', headers, payload })).statusCode,
   };
 }
 
@@ -132,13 +179,14 @@ async function postgresWorld(): Promise<World> {
   await migrateCore(pgc.url);
   const pay = createDatabase({ url: payUrl.toString(), profile: 'general', max: 4, applicationName: 'merch-money-pay' });
   const writes = failingWrites(pay);
+  const pay2 = createDatabase({ url: payUrl.toString(), profile: 'general', max: 4, applicationName: 'merch-money-pay-2' });
   const admin = createDatabase({ url: pgc.url, max: 4, applicationName: 'merch-money-admin' });
   // 정산서 사건의 ID는 시험 시계의 때를 담는다. 세 주를 덮는 파티션을 만든다
   await ensureOutboxPartitions(pay, fakeClock({ now: BEFORE }), { daysAhead: 40 });
   await ensureOutboxPartitions(admin, systemClock);
   const app = await loginFor(admin, pgc, 'core_app_login', 'core_app', 6);
   const partner = await loginFor(admin, pgc, 'core_partner_login', 'core_partner', 2);
-  closers.push(() => Promise.all([pay.close(), app.close(), partner.close(), admin.close()]));
+  closers.push(() => Promise.all([pay.close(), pay2.close(), app.close(), partner.close(), admin.close()]));
 
   let recording: { text: string; values: unknown[] }[] | undefined;
   app.pool.on('connect', (client) => {
@@ -164,11 +212,22 @@ async function postgresWorld(): Promise<World> {
   });
   closers.push(() => core.close());
   const seed = new DrizzleMerchOrderStore(admin);
+  const link: Link = { down: undefined, afterItems: undefined };
+  const url = await front(core, link);
+  const store = new DrizzleSettlementStore(pay, clock);
+  const otherStore = new DrizzleSettlementStore(pay2, clock);
   return {
     clock,
     admin,
     writes,
-    settlements: settlementsOn(new DrizzleSettlementStore(pay, clock), await front(core), clock),
+    link,
+    store,
+    otherStore,
+    settlements: settlementsOn(store, url, clock, link),
+    otherPod: settlementsOn(otherStore, url, clock, link),
+    refund: async (orderId, itemIds, amount, at = new Date(clock.now())) => {
+      await admin.pool.query("insert into merch_refund (id, order_id, item_ids, amount, reason, status, kind, created_at, updated_at) values ($1, $2, $3::uuid[], $4, 'RETURN', 'CANCELLED', 'RETURN', $5, $5)", [randomUUID(), orderId, itemIds, amount, at]);
+    },
     insert: (order, items) => seed.insertOrder(order, items),
     patch: async (itemId, p) => {
       const names = Object.keys(p) as (keyof ItemPatch)[];
@@ -178,6 +237,7 @@ async function postgresWorld(): Promise<World> {
       await admin.pool.query('update merch_order set purchase_confirmed_at = $2 where id = $1', [orderId, at]);
     },
     core: (url, headers = {}) => core.http.inject({ method: 'GET', url, headers }),
+    mark: async (headers, payload) => (await core.http.inject({ method: 'POST', url: '/internal/v1/shop/product-settlement-marks', headers, payload })).statusCode,
     queriesDuring: async (work) => {
       const mine: { text: string; values: unknown[] }[] = [];
       recording = mine;
@@ -327,12 +387,13 @@ describe.each([
     expect(await gross(o.promoterId)).toEqual({ [WEEKS[0].from]: 20_002 + FEE, [WEEKS[2].from]: 10_001 });
   });
 
-  test('MV-07 ③ 계산이 실패한 주를 나중에 계산해도 배송비는 한 번이다', async () => {
+  test('MV-07 ③ 앞 주의 계산이 빠진 채 뒤 주를 계산하면 앞 주의 품목도 그 정산서에 들고, 배송비는 한 번이다', async () => {
     const all: Order[] = [];
     for (const weeks of [[0, 1], [1, 0], [0, 2], [2, 0], [2, 1], [1, 2]] as const) all.push(await orderInWeeks(weeks));
     await allArrive();
     for (const n of [2, 0, 1] as const) await calculate(n);
-    for (const o of all) expect(await extras(o), `정산되는 주 ${o.weeks.map((x) => x + 1).join(', ')}`).toEqual([FEE]);
+    // 마지막 주를 먼저 계산했다. 남은 품목이 없어 앞 주의 정산서는 생기지 않는다(ADR-0538 결정 1)
+    for (const o of all) expect(await gross(o.promoterId), `정산되는 주 ${o.weeks.map((x) => x + 1).join(', ')}`).toEqual({ [WEEKS[2].from]: 30_003 + FEE });
   });
 
   test('MV-07 ④ 품목 하나의 주문과 모든 품목이 같은 주인 주문은 정산서의 모든 금액이 지금과 같다', async () => {
@@ -426,13 +487,13 @@ describe.each([
     await calculate(1);
     expect(await gross(later.promoterId)).toEqual({ [WEEKS[0].from]: 20_002 + FEE });
 
-    // 첫 주 계산이 실패한 채 둘째 주만 정산됐고, 첫 주의 품목은 계산 전에 환급된다. 남은 품목은 이미 정산서에 들었다
+    // 첫 주 계산이 실패해 둘째 주 정산서가 두 품목을 모두 실었다. 그 뒤 환급은 이미 만든 정산서를 바꾸지 않는다
     const failed = await orderInWeeks([0, 1]);
     await allArrive();
     await calculate(1);
     await w.patch(failed.items[0]!.itemId, { status: 'REFUNDED', refundedAmount: 10_001 });
     await calculate(0);
-    expect(await gross(failed.promoterId)).toEqual({ [WEEKS[1].from]: 20_002 + FEE });
+    expect(await gross(failed.promoterId)).toEqual({ [WEEKS[1].from]: 30_003 + FEE });
   });
 
   test('MV-08 ③ 반품을 다투는 동안 다른 품목이 배송비를 실었으면, 반품 거절로 돌아온 품목이 다시 싣지 않는다', async () => {
@@ -489,12 +550,13 @@ describe.each([
     expect(await awaiting(order.promoterId)).toBe(18_000);
   });
 
-  test('MV-02 MV-03 ② 정산서에 든 품목과 배송비만 빠진다. 기준일이 지났어도 계산하지 않은 주의 품목은 남는다', async () => {
+  test('MV-02 MV-03 ② 정산서에 든 품목과 배송비만 빠진다. 아직 계산하지 않은 주의 품목은 남는다', async () => {
     const o = await orderInWeeks([0, 1, 2]);
     await allArrive();
     expect(await awaiting(o.promoterId)).toBe(60_006 + FEE);
-    // 첫 주는 계산하지 못했고 둘째 주만 정산서가 생겼다
+    // 첫 주는 계산하지 못했다. 둘째 주 정산서가 첫 주의 품목까지 싣고, 셋째 주의 품목만 남는다
     await calculate(1);
+    expect(await awaiting(o.promoterId)).toBe(30_003);
     expect(await awaiting(o.promoterId)).toBe(60_006 + FEE - (await gross(o.promoterId))[WEEKS[1].from]!);
     await calculate(2);
     expect(await awaiting(o.promoterId)).toBe(60_006 + FEE - sum(await gross(o.promoterId)));
@@ -612,6 +674,197 @@ describe.each([
       expect(refused.payload).not.toContain('10001');
     }
     for (const query of ['', '?promoterId=', '?promoterId=not-a-uuid']) expect((await w.core(`${AWAITING_PATH}${query}`, token)).statusCode, query).toBe(400);
+  });
+
+  /** 다음 정산 일꾼 tick까지 30분을 보내고 두 파드가 함께 훑는다. 새로 만든 미수금 수 */
+  const tick = async () => {
+    at(w.clock.now() + 30 * 60_000);
+    const made = await Promise.all([w.settlements.recordProductRefundsAfterCalculation(), w.otherPod.recordProductRefundsAfterCalculation()]);
+    return made[0].created + made[1].created;
+  };
+  /** 그 판매자의 미수금: [환급액, 수수료 몫, 부가세, 받을 돈]을 환급액 차례로 */
+  const receivables = async (promoterId: string) =>
+    (await Promise.all((await w.settlements.listReceivables({ promoterId, limit: 100 })).items.map((r) => w.store.findReceivable(r.receivableId))))
+      .map((r) => [r!.refundAmount, r!.commissionShare, r!.commissionVatShare, r!.amount])
+      .sort((a, b) => Number(a[0]) - Number(b[0]));
+  /** 첫 주에 정산된 주문 */
+  const settledOrder = async (items: readonly Partial<MerchOrderItemRecord>[], over: Partial<MerchOrderRecord> = {}) => {
+    const order = orderOf(randomUUID(), over);
+    const lines = items.map((i) => itemOf(order, { status: 'DELIVERED', shippedAt: deliveredFor(0), deliveredAt: deliveredFor(0), ...i }));
+    await w.insert(order, lines);
+    await calculate(0);
+    return { order, ids: lines.map((l) => l.itemId), promoterId: order.promoterId };
+  };
+
+  test('[ASVS v5.0.0-2.3.4] J-T48 ① 계산 뒤 전액 환급은 정산서가 준 돈과 같은 미수금이 되고, 두 파드가 겹쳐 여러 번 훑어도 한 번이다', async () => {
+    const { order, ids, promoterId } = await settledOrder([{}]);
+    const [statement] = (await w.settlements.listProduct(promoterId, { limit: 20 })).items;
+    await w.patch(ids[0]!, { status: 'REFUNDED', refundedAmount: 10_000 });
+    await w.refund(order.orderId, ids, 10_000 + FEE);
+    expect(await tick()).toBe(2);
+    expect([await tick(), await tick()]).toEqual([0, 0]);
+    // 배송비 3,000 − 300 − 30, 항목 10,000 − 1,000 − 100. 합 11,570은 지급액 13,000 − 1,300 − 130과 같다
+    expect(await receivables(promoterId)).toEqual([[3_000, 300, 30, 2_670], [10_000, 1_000, 100, 8_900]]);
+    expect(statement!.payoutAmount).toBe(11_570);
+    for (const r of (await w.settlements.listReceivables({ promoterId, limit: 100 })).items) expect(r).toMatchObject({ cause: 'REFUND_AFTER_PAYOUT', pg: 'TOSS', eventId: null, status: 'OPEN', remaining: r.amount });
+    expect(await awaiting(promoterId)).toBe(0);
+    // 정산서는 고치지 않는다
+    expect((await w.settlements.listProduct(promoterId, { limit: 20 })).items).toEqual([statement]);
+  });
+
+  test('J-T48 ② 수량 일부 환급이 이어지면 늘어난 몫만 더한다', async () => {
+    const { order, ids, promoterId } = await settledOrder([{ quantity: 3 }]);
+    await w.refund(order.orderId, ids, 10_000);
+    expect(await tick()).toBe(1);
+    await w.refund(order.orderId, ids, 5_000);
+    expect([await tick(), await tick()]).toEqual([1, 0]);
+    expect(await receivables(promoterId)).toEqual([[5_000, 500, 50, 4_450], [10_000, 1_000, 100, 8_900]]);
+  });
+
+  test('J-T48 ③ 계산 전 환급은 정산서의 환급에만, 계산 뒤 환급은 미수금에만 든다', async () => {
+    const order = orderOf(randomUUID());
+    const item = itemOf(order, { quantity: 3, status: 'DELIVERED', shippedAt: deliveredFor(0), deliveredAt: deliveredFor(0) });
+    await w.insert(order, [item]);
+    await w.refund(order.orderId, [item.itemId], 10_000);
+    expect(await tick()).toBe(0);
+    expect(await awaiting(order.promoterId)).toBe(20_000 + FEE);
+    await calculate(0);
+    expect((await w.settlements.listProduct(order.promoterId, { limit: 20 })).items).toMatchObject([{ grossAmount: 33_000, refundAmount: 10_000, commissionAmount: 2_300, payoutAmount: 20_470 }]);
+    expect(await tick()).toBe(0);
+    await w.refund(order.orderId, [item.itemId], 10_000);
+    await tick();
+    expect(await receivables(order.promoterId)).toEqual([[10_000, 1_000, 100, 8_900]]);
+  });
+
+  test('J-T48 ④ 항목이 여럿이면 항목마다의 수수료율로 나누고, 반품 배송비를 뺀 환급은 실제로 돌려준 돈까지만 잡는다', async () => {
+    const lines = [{ unitAmount: 10_000, commissionRateBp: 1000 }, { unitAmount: 20_000, commissionRateBp: 2000 }];
+    const all = await settledOrder(lines);
+    // 상품 30,000 + 처음 배송비 3,000 − 반품 배송비 2,500
+    await w.refund(all.order.orderId, all.ids, 30_500);
+    const goodsOnly = await settledOrder(lines, { shippingFee: 0 });
+    // 10,000 : 20,000으로 나눈다. 9,000과 18,000
+    await w.refund(goodsOnly.order.orderId, goodsOnly.ids, 27_000);
+    await tick();
+    expect(await receivables(all.promoterId)).toEqual([[500, 50, 5, 445], [10_000, 1_000, 100, 8_900], [20_000, 4_000, 400, 15_600]]);
+    expect(await receivables(goodsOnly.promoterId)).toEqual([[9_000, 900, 90, 8_010], [18_000, 3_600, 360, 14_040]]);
+  });
+
+  test('J-T48 ⑤ 배송비 환급은 배송비를 실은 정산서의 미수금이 된다. 정산하지 않은 항목의 환급은 미수금이 아니다', async () => {
+    // 둘째 항목은 정산 전이다. 첫 항목을 돌려준 뒤 둘째 항목까지 취소해 배송비도 돌려줬다
+    const { order, ids, promoterId } = await settledOrder([{}, { unitAmount: 7_000, commissionRateBp: 2000, status: 'READY', shippedAt: null, deliveredAt: null }]);
+    await w.patch(ids[1]!, { status: 'REFUNDED', refundedAmount: 7_000 });
+    await w.refund(order.orderId, [ids[1]!], 7_000 + FEE);
+    await tick();
+    expect(await receivables(promoterId)).toEqual([[3_000, 300, 30, 2_670]]);
+  });
+
+  test('J-T48 ⑥ 계산이 원천을 읽은 뒤 정산서를 쓰기 전에 끝난 환급을, 훑기가 먼저 지나갔어도 놓치지 않는다', async () => {
+    const order = orderOf(randomUUID());
+    const item = itemOf(order, { status: 'DELIVERED', shippedAt: deliveredFor(0), deliveredAt: deliveredFor(0) });
+    const other = await settledOrder([{}]);
+    await w.insert(order, [item]);
+    w.link.afterItems = async () => {
+      w.link.afterItems = undefined;
+      await w.patch(item.itemId, { status: 'REFUNDED', refundedAmount: 10_000 });
+      await w.refund(order.orderId, [item.itemId], 10_000 + FEE);
+      // 뒤에 끝난 다른 주문의 환급이, 정산서가 아직 없는 이 환급 너머로 읽은 자리를 옮긴다
+      at(w.clock.now() + 60_000);
+      await w.refund(other.order.orderId, other.ids, 10_000);
+      expect(await tick()).toBe(1);
+    };
+    await calculate(0);
+    expect(await gross(order.promoterId)).toEqual({ [WEEKS[0].from]: 13_000 });
+    expect(await tick()).toBe(2);
+    expect(await receivables(order.promoterId)).toEqual([[3_000, 300, 30, 2_670], [10_000, 1_000, 100, 8_900]]);
+  });
+
+  test('J-T48 ⑦ 환급이 한 쪽을 넘어도 모두 훑고, 원천이 끊겼다가 돌아와도 빠지지 않는다', async () => {
+    const orders = [await settledOrder([{}]), await settledOrder([{}]), await settledOrder([{}])];
+    for (const o of orders) await w.refund(o.order.orderId, o.ids, 10_000, new Date(w.clock.now()));
+    w.link.down = 'product-settlement-refunds';
+    await expect(w.settlements.recordProductRefundsAfterCalculation()).rejects.toMatchObject({ status: 503 });
+    w.link.down = undefined;
+    await w.settlements.recordProductRefundsAfterCalculation(1);
+    for (const o of orders) expect(await receivables(o.promoterId)).toEqual([[10_000, 1_000, 100, 8_900]]);
+  });
+
+  test('[ASVS v5.0.0-2.3.4] J-T48 ⑧ 두 파드가 서로 다른 때의 누적 환급을 보아도 합은 큰 쪽과 같다', async () => {
+    for (let n = 0; n < 10; n += 1) {
+      const { ids, promoterId } = await settledOrder([{}]);
+      const [line] = await w.store.findProductSources(ids);
+      const now = new Date(w.clock.now());
+      const record = (store: World['store'], refunded: number) =>
+        store.recordProductRefund({ statementId: line!.statementId, sourceId: line!.sourceId, refunded }, (s, refundAmount, cumulative) => refundReceivable(s, { receivableId: randomUUID(), sourceId: line!.sourceId, refundAmount, cumulative, commissionRateBp: 1000, now }));
+      await Promise.all([record(w.store, 4_000), record(w.otherStore, 6_000), record(w.store, 6_000), record(w.otherStore, 4_000)]);
+      expect((await receivables(promoterId)).reduce((sum, r) => sum + Number(r[0]), 0)).toBe(6_000);
+    }
+  });
+
+  test('J-T49 ① 정산서가 있는 주에 뒤늦게 들어온 항목은 다음 주 정산서에 들고, 알린 정산서는 그대로이며, 대기에 남지 않는다', async () => {
+    const { order, promoterId } = await settledOrder([{}]);
+    const before = (await w.settlements.listProduct(promoterId, { limit: 20 })).items;
+    const late = orderOf(promoterId);
+    const item = itemOf(late, { unitAmount: 500, status: 'DELIVERED', shippedAt: deliveredFor(0), deliveredAt: deliveredFor(0) });
+    await w.insert(late, [item]);
+    await calculate(0);
+    expect((await w.settlements.listProduct(promoterId, { limit: 20 })).items).toEqual(before);
+    expect(await awaiting(promoterId)).toBe(500 + FEE);
+    for (const n of [1, 1, 2] as const) await calculate(n);
+    expect(await gross(promoterId)).toEqual({ [WEEKS[0].from]: 13_000, [WEEKS[1].from]: 500 + FEE });
+    expect(await awaiting(promoterId)).toBe(0);
+    expect(order.promoterId).toBe(late.promoterId);
+  });
+
+  test('J-T49 ② 반품 거절로 돌아온 항목은 거절 확정일이 든 주의 정산서에 든다', async () => {
+    const { promoterId, ids } = await settledOrder([{}, { unitAmount: 20_000, status: 'DISPUTED', returnRequestedAt: noon('2026-11-02') }]);
+    await w.patch(ids[1]!, { status: 'DELIVERED', returnResolvedAt: noon(WEEKS[2].due) });
+    await calculate(1);
+    expect(await gross(promoterId)).toEqual({ [WEEKS[0].from]: 13_000 });
+    expect(await awaiting(promoterId)).toBe(20_000);
+    await calculate(2);
+    expect(await gross(promoterId)).toEqual({ [WEEKS[0].from]: 13_000, [WEEKS[2].from]: 20_000 });
+    expect(await awaiting(promoterId)).toBe(0);
+  });
+
+  test('J-T49 ③ 두 주의 계산이 실패해도 돌아온 주의 정산서가 밀린 항목을 모두 한 번 싣는다', async () => {
+    const o = await orderInWeeks([0, 1, 2]);
+    await allArrive();
+    w.link.down = 'product-settlement-items';
+    for (const n of [0, 1] as const) await expect(calculate(n)).rejects.toMatchObject({ status: 503 });
+    w.link.down = undefined;
+    await Promise.allSettled([w.settlements, w.otherPod].map((s) => s.calculateProduct({ periodStart: WEEKS[2].from, periodEnd: WEEKS[2].to })));
+    await calculate(2);
+    expect(await gross(o.promoterId)).toEqual({ [WEEKS[2].from]: 60_006 + FEE });
+    expect(await awaiting(o.promoterId)).toBe(0);
+  });
+
+  test('J-T49 ④ 실은 항목을 core에 알리지 못해도 두 번 싣지 않고, 다음 계산이 다시 알려 원천에서 빠진다', async () => {
+    const listed = async () => (JSON.parse((await w.core(`/internal/v1/shop/product-settlement-items?to=${WEEKS[2].to}`, { 'x-peaket-internal-token': TOKEN })).payload) as { items: { itemId: string }[] }).items.map((i) => i.itemId);
+    w.link.down = 'product-settlement-marks';
+    const { ids, promoterId } = await settledOrder([{}]);
+    w.link.down = undefined;
+    expect(await listed()).toContain(ids[0]);
+    expect(await awaiting(promoterId)).toBe(0);
+    await calculate(1);
+    expect(await listed()).not.toContain(ids[0]);
+    expect(await gross(promoterId)).toEqual({ [WEEKS[0].from]: 13_000 });
+    // 앞 판의 payment-svc가 부르는 꼴(from 있음)은 알린 항목도 그대로 준다
+    const old = await w.core(`/internal/v1/shop/product-settlement-items?from=${WEEKS[0].from}&to=${WEEKS[0].to}`, { 'x-peaket-internal-token': TOKEN });
+    expect((JSON.parse(old.payload) as { items: { itemId: string }[] }).items.map((i) => i.itemId)).toContain(ids[0]);
+  });
+
+  test('[ASVS v5.0.0-8.2.2] J-T49 ⑤ 새 내부 경로 둘은 내부 토큰이 없거나 틀리면 403이고, 꼴이 틀리면 400이다', async () => {
+    const token = { 'x-peaket-internal-token': TOKEN };
+    const refunds = `/internal/v1/shop/product-settlement-refunds?at=2026-11-01T00:00:00.000Z&refundId=${randomUUID()}&limit=10`;
+    const marks = (headers: Record<string, string>, payload: object) => w.mark(headers, payload);
+    const body = { statementId: randomUUID(), itemIds: [randomUUID()] };
+    for (const headers of [{}, { 'x-peaket-internal-token': 'wrong' }] as Record<string, string>[]) {
+      expect((await w.core(refunds, headers)).statusCode).toBe(403);
+      expect(await marks(headers, body)).toBe(403);
+    }
+    expect([(await w.core(refunds, token)).statusCode, await marks(token, body)]).toEqual([200, 204]);
+    for (const url of [refunds.replace('limit=10', 'limit=0'), refunds.replace('limit=10', 'limit=501'), refunds.replace(/at=[^&]+/, 'at=yesterday'), refunds.replace(/refundId=[^&]+/, 'refundId=1')]) expect((await w.core(url, token)).statusCode, url).toBe(400);
+    for (const bad of [{}, { ...body, itemIds: [] }, { ...body, statementId: 'x' }, { ...body, extra: 1 }]) expect(await marks(token, bad)).toBe(400);
   });
 
   test('MV-06 ① 커서로 읽는 다음 쪽은 대기 금액을 세지 않거나(null) 첫 쪽과 같은 값을 준다', async () => {

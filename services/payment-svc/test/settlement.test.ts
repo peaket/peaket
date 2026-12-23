@@ -472,8 +472,13 @@ describe('상품 정산·미수금 상계', () => {
   const payments = new MemorySettlementPaymentSource();
   const products = {
     rows: [] as import('../src/modules/settlement/index.js').ProductSettlementItem[],
-    async listProductItems(from: string, to: string) {
-      return this.rows.filter((r) => r.basisDate >= from && r.basisDate <= to);
+    async listUnsettledItems(through: string) {
+      return this.rows.filter((r) => r.basisDate <= through);
+    },
+    refunds: [] as import('../src/modules/settlement/index.js').RefundedProductOrder[],
+    async listRefundedOrders(after: { at: Date; refundId: string }) {
+      const refund = { refundId: 'ffffffff-ffff-4fff-8fff-ffffffffffff', refundedAt: NOW };
+      return { refunds: this.refunds.length > 0 && refund.refundedAt > after.at ? [refund] : [], orders: this.refunds };
     },
   };
   const svc = new Settlements({ store, payments, products, eventCommission: { rateBp: async () => 1000 }, approvals: noApprovals, saleSuspensions: noSaleSuspensions, gateways: [new ManualPortonePayoutGateway(), new UnavailableTossPayoutGateway()], reauth: new MemoryReauthVerifier(), clock: fakeClock({ now: NOW.getTime() }) });
@@ -503,6 +508,7 @@ describe('상품 정산·미수금 상계', () => {
     store.receivables.clear();
     store.receivableMoves.length = 0;
     products.rows = [];
+    products.refunds = [];
     store.kycs.set(A, kyc(A, 'VERIFIED'));
     // F-07-6(ADR-0369 결정 4): 토스 정산서는 그 상점 토스 셀러가 PARTIALLY_APPROVED 이상이어야 묶인다
     await seedTossSellers(store, A);
@@ -564,5 +570,31 @@ describe('상품 정산·미수금 상계', () => {
     expect(moves).toEqual([expect.objectContaining({ receivableId: r.receivableId, amount: 445_000 })]);
     const after = await store.findStatementById(calculated.statementId);
     expect(after).toMatchObject({ offsetAmount: 445_000, payoutAmount: calculated.payoutAmount - 445_000 });
+  });
+
+  test('J-T48 ⑫ 상품 환급 미수금은 같은 결제사 정산서에서만 상계되고, 닫힘 사건과 정산서 파일에 회차 없이 실린다', async () => {
+    const PERIOD = { periodStart: '2026-11-09', periodEnd: '2026-11-15' };
+    const sold = productItem();
+    products.rows = [sold];
+    await svc.calculateProduct(PERIOD);
+    products.refunds = [{ orderId: sold.orderId, shippingRefunded: 0, items: [{ itemId: sold.itemId, commissionRateBp: 1000, refundedAmount: 30_000 }] }];
+    // 정산 일꾼의 30분 tick이 만든다
+    await new SettlementDueWorker({ settlements: svc, leader: { isLeader: () => true }, clock: fakeClock({ now: NOW.getTime() }) }).tick(false);
+    const [receivable] = [...store.receivables.values()];
+    expect(receivable).toMatchObject({ pg: 'TOSS', eventId: null, amount: 26_700, remaining: 26_700, status: 'OPEN' });
+
+    const pay = async (eventId: string, pg: 'TOSS' | 'PORTONE') => {
+      payments.set(eventId, pg, [fact({ amount: 10_000_000 })]);
+      // 앞 시험의 지급 묶음과 지급일이 겹치지 않게 회차 종료일을 준다
+      const s = await svc.calculateEvent({ promoterId: A, eventId, pg, pgStore: 'STANDARD', eventEndsAt: '2026-12-07T12:00:00.000Z' });
+      await store.saveStatement({ ...(await store.findStatementById(s.statementId))!, status: 'CONFIRMED' });
+      const batch = await svc.createPayoutBatch({ pg, pgStore: 'STANDARD', payoutDate: s.payoutDate!, ...(pg === 'PORTONE' ? { portoneBalance: { amount: s.payoutAmount, observedAt: NOW.toISOString() } } : {}), actor: randomUUID() });
+      return { statementId: s.statementId, offset: s.payoutAmount - batch.totalAmount };
+    };
+    expect((await pay(randomUUID(), 'PORTONE')).offset).toBe(0);
+    const toss = await pay(randomUUID(), 'TOSS');
+    expect(toss.offset).toBe(26_700);
+    expect(store.receivables.get(receivable!.receivableId)).toMatchObject({ remaining: 0, status: 'CLOSED' });
+    expect(await store.summarizeReceivables({ promoterId: A, statementIds: [toss.statementId], eventId: null })).toEqual([{ statementId: toss.statementId, kind: 'OFFSET', cause: 'REFUND_AFTER_PAYOUT', count: 1, amount: 26_700 }]);
   });
 });
