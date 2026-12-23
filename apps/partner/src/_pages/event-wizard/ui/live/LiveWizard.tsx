@@ -30,6 +30,18 @@ const AUTOSAVE_MS = 1000;
 const BAR = 'card row sticky bottom-3 z-10 max-md:hidden max-lg:bottom-0 max-lg:rounded-none';
 const BAR_STYLE = { padding: '12px 16px', gap: 8, boxShadow: 'var(--shadow-sm)' } as const;
 
+/** 하단 고정 막대에 가려질 수 있는 조작 요소. 묶음 상자(tabIndex=-1)는 빠진다 */
+const CONTROLS = 'input, select, textarea, button, a[href], [contenteditable]';
+
+/**
+ * 키보드로 옮기거나 글을 적으려고 초점을 받은 조작 요소가 막대에 가리면 보이는 데까지만 스크롤한다(WCAG 2.4.11).
+ * 마우스로 누르는 버튼은 이미 보이므로 스크롤하지 않는다. 누르는 사이 화면이 움직이면 누르기가 먹지 않는다
+ * (Safari는 버튼을 눌러도 버튼이 아니라 바깥 묶음 상자에 초점을 준다)
+ */
+function keepAboveBar(target: Element) {
+  if (target.matches(CONTROLS) && target.matches(':focus-visible')) target.scrollIntoView({ block: 'nearest' });
+}
+
 /** 한국 시각 HH:MM:SS */
 const kstClock = (t: number) => new Date(t + 9 * 3_600_000).toISOString().slice(11, 19);
 
@@ -428,7 +440,7 @@ export function LiveWizard() {
           }}
         />
         {/* 하단 고정 막대에 초점 칸이 가리지 않게 여유를 둔다(WCAG 2.4.11). 등록 중에는 입력을 잠근다 */}
-        <div ref={body} tabIndex={-1} className="[&_:is(input,select,textarea,button,a)]:scroll-mb-28 [&_[contenteditable]]:scroll-mb-28" style={{ outline: 'none' }} onFocusCapture={(e) => e.target.scrollIntoView({ block: 'nearest' })}>
+        <div ref={body} tabIndex={-1} className="[&_:is(input,select,textarea,button,a)]:scroll-mb-28 [&_[contenteditable]]:scroll-mb-28" style={{ outline: 'none' }} onFocusCapture={(e) => keepAboveBar(e.target)}>
           <fieldset disabled={submitting} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
             {step === 1 ? <LiveStepBasic {...props} onApiError={onApiError} editorKey={editorKey} media={{ files: media.files, attach: media.attach, drop: media.drop }} /> : step === 2 ? <LiveStepRounds {...props} /> : step === 3 ? <SeatmapNotice /> : <LiveStepPolicy {...props} />}
           </fieldset>
