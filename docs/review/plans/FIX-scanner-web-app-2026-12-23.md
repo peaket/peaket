@@ -160,6 +160,8 @@ IR-11 ②를 바꾼 까닭: 처음에는 `tickets`를 쥔 채 판정이 나오�
 | `scanner-enroll`(세 엔진), `scanner-t1` | 9개, 3개 통과 |
 | `budgets`의 `js` 가운데 스캐너, `error-sdk` | 3개, 6개 통과. 첫 JS 121.7kB(한도 150kB) |
 
+**IR-23**: 전체 목록을 다시 받을 때도 그 뒤에 근무 준비를 받아 판이 큰 배치를 쓴다. 그 근무 준비가 연결 끊김·5xx·429면 목록은 쓰고 다음 동기화가 이어 하며, 서버가 거절하면 판정을 닫는다. 처음 근무 준비할 때의 두 번째 요청도 같은 규칙이다(전에는 실패를 모두 넘겼다). 시험 a352d3cd1에서 scanner `typecheck`·`test`(323개)·`build`·ESLint, `live-wiring.spec` 96개, `scan`·`review-fix`·`sw-lifecycle` 33개, 예산 `js` 스캐너 3개가 통과했다.
+
 ## 리뷰
 
 ### 시험 리뷰

@@ -226,20 +226,35 @@ class LiveRuntime {
     this.#measure(session, first.serverTime);
     const pkg = await session.api.package(first.eventId);
     this.#measure(session, pkg.serverTime);
-    // 목록 뒤 근무 준비를 한 번 더 받아 그 배치(판)를 쓴다(offline-gate §6.3)
-    const second = await session.api.shift().catch(() => undefined);
-    if (second) this.#measure(session, second.serverTime);
-    const shift = second ?? first;
-    session.shift = shift;
+    const second = await this.#shiftAfterPackage(session);
     session.minAppVersion = pkg.minAppVersion;
     if (!this.#alive(session)) return;
-    const local = session.state ?? stored;
-    session.state = packageStateOf(pkg, placementOf(shift), local?.eventId === pkg.eventId ? local.entries : undefined);
+    const known = session.state ?? stored;
+    const local = known?.eventId === pkg.eventId ? known : undefined;
+    session.state = packageStateOf(pkg, newerPlacement(local?.placement, second ?? first), local?.entries);
     session.lastChangesAtMs = Date.now();
     session.reachable = true;
-    session.needsResync = false;
+    session.needsResync = second === undefined;
     await Promise.all([this.#saveState(session), this.#saveMeta(session)]);
     await this.#refreshFlags(session);
+  }
+
+  /**
+   * 목록 뒤에 근무 준비를 한 번 더 받는다. 목록의 번호보다 앞선 배치 변경분은 다시 오지 않으므로 그 배치를 여기서 받는다
+   * (offline-gate §6.3). 연결 끊김·5xx·한도면 undefined이고, 부르는 쪽이 다음 동기화에 이어 하게 남긴다.
+   * 서버가 거절하면 던진다. 그때는 아는 근무 준비가 없는 것이라 판정을 닫는다.
+   */
+  async #shiftAfterPackage(session: Session): Promise<ScannerShiftResponse | undefined> {
+    try {
+      const shift = await session.api.shift();
+      this.#measure(session, shift.serverTime);
+      session.shift = shift;
+      return shift;
+    } catch (error) {
+      if (!(error instanceof ScannerApiError) || error.status >= 500 || error.status === 429) return undefined;
+      session.shift = undefined;
+      throw error;
+    }
   }
 
   #run(session: Session): void {
@@ -476,25 +491,25 @@ class LiveRuntime {
     else if (!session.shift) this.#leaveOrBlock(session, error, session.state);
   }
 
-  /** 전체 목록을 다시 받는다. 한도·일시 오류면 거짓이고, 변경분을 이어 받으며 다음 동기화에 다시 해 본다 */
+  /** 전체 목록과 그 뒤의 배치를 다시 받는다. 목록이 한도·일시 오류면 거짓이고, 변경분을 이어 받으며 다음 동기화에 다시 해 본다 */
   async #refetchPackage(session: Session): Promise<boolean> {
     const current = session.state;
     if (!current) return false;
-    try {
-      const pkg = await session.api.package(current.eventId);
-      this.#measure(session, pkg.serverTime);
-      session.minAppVersion = pkg.minAppVersion;
-      // 받는 동안 끝난 통과가 든 지금 상태에서 잇는다
-      const latest = session.state ?? current;
-      session.state = packageStateOf(pkg, latest.placement, latest.entries);
-      session.needsResync = false;
-      session.lastChangesAtMs = Date.now();
-      await Promise.all([this.#saveState(session), this.#saveMeta(session)]);
-      return true;
-    } catch (error) {
-      if (error instanceof ScannerApiError && !reloginRequired(error.status, error.type)) return false;
+    const pkg = await session.api.package(current.eventId).catch((error: unknown) => {
+      if (error instanceof ScannerApiError && !reloginRequired(error.status, error.type)) return undefined;
       throw error;
-    }
+    });
+    if (!pkg) return false;
+    this.#measure(session, pkg.serverTime);
+    const shift = await this.#shiftAfterPackage(session);
+    session.minAppVersion = pkg.minAppVersion;
+    // 받는 동안 끝난 통과가 든 지금 상태에서 잇는다
+    const latest = session.state ?? current;
+    session.state = packageStateOf(pkg, shift ? newerPlacement(latest.placement, shift) : latest.placement, latest.entries);
+    session.needsResync = shift === undefined;
+    session.lastChangesAtMs = Date.now();
+    await Promise.all([this.#saveState(session), this.#saveMeta(session)]);
+    return true;
   }
 
   /** 변경분을 끝 쪽까지 받는다. 쪽마다 메모리에 바로 반영하고, 기기에는 모아서 한 번 저장한다 */
@@ -716,10 +731,15 @@ function placementOf(shift: ScannerShiftResponse): Placement {
   return { gateZone, mode, version: version ?? 0 };
 }
 
-/** 저장한 목록에 방금 받은 근무 준비의 배치와 입장 정책을 쓴다. 저장한 배치가 더 새 판이면 그대로 둔다 */
-function withShift(stored: PackageState, shift: ScannerShiftResponse): PackageState {
+/** 받은 배치와 이미 아는 배치 가운데 판이 큰 쪽. 같으면 받은 것이다 */
+function newerPlacement(known: Placement | undefined, shift: ScannerShiftResponse): Placement {
   const received = placementOf(shift);
-  return { ...stored, reentryAllowed: shift.reentryAllowed, placement: received.version >= stored.placement.version ? received : stored.placement };
+  return known && known.version > received.version ? known : received;
+}
+
+/** 저장한 목록에 방금 받은 근무 준비의 배치와 입장 정책을 쓴다 */
+function withShift(stored: PackageState, shift: ScannerShiftResponse): PackageState {
+  return { ...stored, reentryAllowed: shift.reentryAllowed, placement: newerPlacement(stored.placement, shift) };
 }
 
 /** 지금 역할은 근무 준비 응답이, 이름은 승인 때의 세션이 안다. 둘 다 없으면 모르는 것이다 */
