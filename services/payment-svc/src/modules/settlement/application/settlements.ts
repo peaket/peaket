@@ -74,6 +74,7 @@ import {
   negativeStatementSourceRef,
   payoutAmountOf,
   payoutBatchView,
+  productLinesToSettle,
   receivableOpenedEvent,
   RENOTIFY_WINDOW_BUSINESS_DAYS,
   SettlementProblem,
@@ -661,11 +662,14 @@ export class Settlements {
         const first = list[0]!;
         const existing = await this.d.store.findProductStatement(first.promoterId, first.pg, first.pgStore, input.periodStart, input.periodEnd);
         if (existing) continue;
+        const settled = await this.d.store.findSettledProducts({ itemIds: list.map((i) => i.itemId), orderIds: [...new Set(list.map((i) => i.orderId))] });
+        const lines = productLinesToSettle(list, settled);
+        if (lines.length === 0) continue;
         const [kyc, account] = await Promise.all([this.d.store.findKyc(first.promoterId), this.d.store.findPayoutAccount(first.promoterId)]);
         const { record, sources } = calculateProductStatement({
           periodStart: input.periodStart,
           periodEnd: input.periodEnd,
-          items: list,
+          items: lines,
           kyc,
           account,
           now,

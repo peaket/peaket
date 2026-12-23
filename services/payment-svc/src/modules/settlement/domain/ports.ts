@@ -33,7 +33,9 @@ import type {
   PayoutRecord,
   Pg,
   PgStore,
+  AwaitingProductOrder,
   ProductSettlementItem,
+  SettledProducts,
   ReceivableMoveRecord,
   ReceivableActionRecord,
   ReceivableRecord,
@@ -526,6 +528,7 @@ export interface SettlementStore {
    * 부분 유일 인덱스에 걸려 넣지 못하면 false(원본 목록·감사·사건도 쓰지 않는다).
    * notify가 있으면 CALCULATED로 넣은 행을 같은 트랜잭션에서 NOTIFIED(이의 기한)로 바꾸고 감사·STATEMENT_NOTIFIED를 쓴다(계산 = 통지).
    * notify 없이 부르는 것은 시험 자료 넣기뿐이다.
+   * 상품 정산서가 이미 정산된 항목이나 이미 실은 배송비를 담았으면 아무것도 쓰지 않고 409를 던진다(계산이 겹친 때, ADR-0525 결정 4).
    */
   insertStatement(record: StatementRecord, sources: readonly StatementSource[], notify?: StatementNotification): Promise<boolean>;
   /** 조건부 전이 한 건. 조건이 맞지 않으면 아무것도 쓰지 않고 false */
@@ -610,6 +613,8 @@ export interface SettlementStore {
   savePayoutAccount(record: PayoutAccountRecord): Promise<void>;
   /** 관제 목록(테넌트를 가리지 않는다) */
   listStatements(filter: { kind?: StatementKind | undefined; status?: string | undefined; pg?: Pg | undefined; pgStore?: PgStore | undefined; payoutDate?: string | undefined; limit: number }): Promise<StatementRecord[]>;
+  /** 준 항목·주문 가운데 이미 정산서에 든 항목과 배송비를 이미 실은 주문(ADR-0525 결정 4) */
+  findSettledProducts(refs: { itemIds: readonly string[]; orderIds: readonly string[] }): Promise<SettledProducts>;
   findProductStatement(promoterId: string, pg: Pg, pgStore: PgStore, periodStart: string, periodEnd: string): Promise<StatementRecord | undefined>;
   // ---- 미수금 상계(settlement §7) ----
   insertReceivable(record: ReceivableRecord): Promise<void>;

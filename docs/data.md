@@ -1401,10 +1401,11 @@ erDiagram
     }
     statement_source {
         uuid statement_id PK "정산서 판(settlement_statement.id). 판마다 따로 두고, 옛 판(SUPERSEDED)의 목록도 그대로 남는다"
-        uuid source_id PK "GROSS는 payment.id, REFUND는 payment_cancel.id"
-        text kind "GROSS|REFUND(판매 대금에 넣은 승인, 환급에 넣은 취소·환불)"
-        uuid payment_id "그 결제(REFUND도 원래 결제)"
-        bigint amount "그 판이 센 금액. GROSS 합 = gross_amount, REFUND 합 = refund_amount. 계산 트랜잭션에서 정산서 행과 함께 넣고 고치지 않는다. 정산 돈 불변식 M4·M5가 본다(docs/features/settlement.md §4.1 '계산 원본 목록', docs/verification.md §2.5, 추천 적용 2026-11-02)"
+        uuid source_id PK "GROSS는 payment.id(상품 정산서는 merch_order_item.id), REFUND는 payment_cancel.id, SHIPPING은 merch_order.id"
+        text kind "GROSS|REFUND|SHIPPING(판매 대금에 넣은 승인이나 상품 항목, 환급에 넣은 취소·환불, 상품 정산서가 실은 주문의 처음 배송비. SHIPPING은 payment 0045, ADR-0525)"
+        uuid payment_id "그 결제(REFUND도 원래 결제). 상품 정산서는 주문 항목이고, SHIPPING이면 배송비를 실은 항목"
+        boolean is_product "상품 정산서의 줄(payment 0045). 참인 줄은 (source_id, kind)가 유일해 상품 항목과 주문의 배송비가 정산서 전체에서 한 번만 든다. 0045 전의 줄은 거짓이다"
+        bigint amount "그 판이 센 금액. GROSS 합 = gross_amount(상품 정산서는 GROSS + SHIPPING), REFUND 합 = refund_amount. 계산 트랜잭션에서 정산서 행과 함께 넣고 고치지 않는다. 정산 돈 불변식 M4·M5가 본다(docs/features/settlement.md §4.1 '계산 원본 목록', docs/verification.md §2.5, 추천 적용 2026-11-02)"
     }
     statement_dispute {
         uuid id PK

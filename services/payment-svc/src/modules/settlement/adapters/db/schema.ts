@@ -75,14 +75,23 @@ export const statementSource = pgTable(
       .notNull()
       .references(() => settlementStatement.id, { onDelete: 'cascade' }),
     sourceId: uuid('source_id').notNull(),
+    // SHIPPING(0045): 상품 정산서가 실은 주문의 처음 배송비. source_id가 주문, payment_id가 배송비를 실은 항목이다(ADR-0525 결정 4)
     kind: text('kind').notNull(),
     paymentId: uuid('payment_id').notNull(),
     amount: amount('amount').notNull(),
+    // 상품 정산서의 줄인가(0045). 회차 정산서는 다시 계산한 판이 같은 결제를 또 담으므로 유일 제약을 상품 줄에만 건다
+    isProduct: boolean('is_product').notNull().default(false),
   },
   (t) => [
     primaryKey({ columns: [t.statementId, t.sourceId, t.kind] }),
-    check('statement_source_kind_check', sql`${t.kind} in ('GROSS', 'REFUND')`),
+    check('statement_source_kind_check', sql`${t.kind} in ('GROSS', 'REFUND', 'SHIPPING')`),
     check('statement_source_amount_check', sql`${t.amount} >= 0`),
+    // 이미 정산서에 든 항목·배송비 찾기(판매자마다 화면을 열 때와 주마다의 계산)
+    index('statement_source_source_idx').on(t.sourceId),
+    // 상품 항목과 주문의 배송비는 정산서 전체에서 한 번만 든다
+    uniqueIndex('statement_source_product_once_key')
+      .on(t.sourceId, t.kind)
+      .where(sql`${t.isProduct}`),
   ],
 );
 

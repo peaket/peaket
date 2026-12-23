@@ -31,6 +31,7 @@ import type {
 import type { AdjustmentRecord } from '../../domain/adjustment.js';
 import {
   ReceivableBalanceConflict,
+  productAlreadySettled,
   SettlementProblem,
   TRADE_SETTLEMENTS_TOPIC,
   receivablePromoterName,
@@ -63,6 +64,7 @@ import {
   type SettlementEventValue,
   type StatementAuditRecord,
   type StatementRecord,
+  type SettledProducts,
   type StatementSource,
 } from '../../domain/settlement.js';
 import {
@@ -559,6 +561,8 @@ const uniqueViolation = (e: unknown): boolean => {
   const code = (e as { code?: unknown; cause?: { code?: unknown } }).code ?? (e as { cause?: { code?: unknown } }).cause?.code;
   return code === '23505';
 };
+const violatedConstraint = (e: unknown): string | undefined =>
+  (e as { constraint?: string; cause?: { constraint?: string } }).constraint ?? (e as { cause?: { constraint?: string } }).cause?.constraint;
 
 const encodeCursor = (s: StatementRecord): string => Buffer.from(`${s.createdAt.getTime()}:${s.statementId}`).toString('base64url');
 const decodeCursor = (cursor: string): { at: number; id: string } | undefined => {
@@ -579,12 +583,18 @@ export class DrizzleSettlementStore implements SettlementStore {
   ) {}
 
   async insertStatement(record: StatementRecord, sources: readonly StatementSource[], notify?: StatementNotification): Promise<boolean> {
-    return this.db.transaction(async (tx) => {
-      const inserted = await this.#insertStatementIn(tx, record, sources, notify);
-      if (!inserted) return false;
-      if (notify) await writeOutbox(tx, this.clock, settlementOutbox([notify.event]));
-      return true;
-    });
+    try {
+      return await this.db.transaction(async (tx) => {
+        const inserted = await this.#insertStatementIn(tx, record, sources, notify);
+        if (!inserted) return false;
+        if (notify) await writeOutbox(tx, this.clock, settlementOutbox([notify.event]));
+        return true;
+      });
+    } catch (e) {
+      // 겹친 계산이 같은 항목이나 배송비를 먼저 실었다. 정산서까지 되돌아갔으니 다음 계산이 남은 것만 싣는다
+      if (uniqueViolation(e) && violatedConstraint(e) === 'statement_source_product_once_key') throw productAlreadySettled();
+      throw e;
+    }
   }
 
   /** 정산서 한 판·원본 목록·(있으면) CALCULATED → NOTIFIED 통지와 감사를 열린 트랜잭션에 쓴다. 부분 유일에 걸리면 false(사건은 부르는 쪽이 쓴다) */
@@ -592,7 +602,7 @@ export class DrizzleSettlementStore implements SettlementStore {
     const inserted = await tx.insert(settlementStatement).values(statementValues(record)).onConflictDoNothing().returning({ id: settlementStatement.id });
     if (inserted.length === 0) return false;
     if (sources.length > 0)
-      await tx.insert(statementSource).values(sources.map((x) => ({ statementId: x.statementId, sourceId: x.sourceId, kind: x.kind, paymentId: x.paymentId, amount: x.amount })));
+      await tx.insert(statementSource).values(sources.map((x) => ({ statementId: x.statementId, sourceId: x.sourceId, kind: x.kind, paymentId: x.paymentId, amount: x.amount, isProduct: record.kind === 'PRODUCT' })));
     if (notify) {
       // 계산 = 통지(ADR-0368 결정 1): 같은 트랜잭션에서 CALCULATED → NOTIFIED, 감사 한 줄, 사건은 마지막 문장
       const notified = await tx
@@ -1402,6 +1412,22 @@ export class DrizzleSettlementStore implements SettlementStore {
         ),
       );
     return rows.reduce((sum, r) => sum + Number(r.amount), 0);
+  }
+
+  async findSettledProducts(refs: { itemIds: readonly string[]; orderIds: readonly string[] }): Promise<SettledProducts> {
+    const itemIds = new Set<string>();
+    const shippingOrderIds = new Set<string>();
+    const ids = [...refs.itemIds, ...refs.orderIds];
+    if (ids.length === 0) return { itemIds, shippingOrderIds };
+    const rows = await this.db.db
+      .select({ sourceId: statementSource.sourceId, kind: statementSource.kind })
+      .from(statementSource)
+      .where(sql`${statementSource.sourceId} = any(${sql.param(ids)}::uuid[])`);
+    for (const r of rows) {
+      if (r.kind === 'GROSS') itemIds.add(r.sourceId);
+      if (r.kind === 'SHIPPING') shippingOrderIds.add(r.sourceId);
+    }
+    return { itemIds, shippingOrderIds };
   }
 
   async findProductStatement(promoterId: string, pg: Pg, pgStore: PgStore, periodStart: string, periodEnd: string): Promise<StatementRecord | undefined> {

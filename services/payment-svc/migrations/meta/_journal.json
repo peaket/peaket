@@ -274,6 +274,27 @@
       "when": 1797560668712,
       "tag": "0044_payment_ops_correction",
       "breakpoints": true
+    },
+    {
+      "idx": 45,
+      "version": "7",
+      "when": 1798027128213,
+      "tag": "0045_product_settlement_once",
+      "breakpoints": true
+    },
+    {
+      "idx": 46,
+      "version": "7",
+      "when": 1798027157704,
+      "tag": "0046_product_settlement_once_idx",
+      "breakpoints": true
+    },
+    {
+      "idx": 47,
+      "version": "7",
+      "when": 1798027160121,
+      "tag": "0047_product_settlement_once_validate",
+      "breakpoints": true
     }
   ]
 }

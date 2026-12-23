@@ -126,6 +126,9 @@ export class SettlementProblem extends Error {
   }
 }
 
+/** 겹친 계산이 같은 상품 항목이나 배송비를 먼저 정산서에 실었다(ADR-0525 결정 4). 아무것도 쓰지 않았다 */
+export const productAlreadySettled = () => new SettlementProblem('product-already-settled', 409, '다른 계산이 같은 상품 항목이나 배송비를 먼저 정산서에 실었습니다');
+
 /**
  * 지급 묶음의 상계가 읽은 미수금 남은 금액이 트랜잭션 안에서 달라졌다(겹친 다른 묶음·다시 계산이 먼저 썼다). 묶음은 아무것도 쓰지 않았고
  * 응용 층이 다시 판정한다(F-07-8 F-20·F-25: 같은 미수금을 겹쳐 상계해도 합계가 미수금을 넘지 않고 두 묶음 모두 만들어진다)
@@ -299,7 +302,8 @@ export interface StatementRecord {
 export interface StatementSource {
   statementId: string;
   sourceId: string;
-  kind: 'GROSS' | 'REFUND';
+  /** SHIPPING: 상품 정산서가 실은 주문의 처음 배송비. sourceId가 주문, paymentId가 그 배송비를 실은 항목이다(ADR-0525 결정 4) */
+  kind: 'GROSS' | 'REFUND' | 'SHIPPING';
   paymentId: string;
   amount: number;
 }
@@ -769,6 +773,50 @@ export interface ProductSettlementItem {
   basisDate: string;
   returnStatus: string;
   eventEndsAt: string | null;
+  /** 처음 배송비. orderFee는 주문의 배송비, included는 그 가운데 grossAmount에 든 몫. 없으면(칸을 더하기 전의 core) grossAmount를 그대로 쓴다 */
+  shipping?: { orderFee: number; included: number };
+}
+
+/** 정산 대기 금액의 원천: 한 주문의 남은 항목(환급을 뺀 금액)과 처음 배송비(core-svc 내부 경로 product-settlement-awaiting) */
+export interface AwaitingProductOrder {
+  orderId: string;
+  shippingFee: number;
+  items: readonly { itemId: string; amount: number }[];
+}
+
+/** 이미 어떤 정산서에 든 상품 항목과, 처음 배송비를 이미 실은 주문 */
+export interface SettledProducts {
+  itemIds: ReadonlySet<string>;
+  shippingOrderIds: ReadonlySet<string>;
+}
+
+/**
+ * 이번 상품 정산서에 실을 줄(ADR-0525 결정 4). 이미 정산서에 든 항목은 빼고, 주문의 배송비는 아직 싣지 않았을 때만 한 줄에 싣는다.
+ * 남은 줄 가운데 core가 지금 배송비를 실어 준 줄이 있으면 그 줄이 싣는다. 수수료율이 항목마다 달라 싣는 줄이 바뀌면 수수료가 달라진다.
+ */
+export function productLinesToSettle(items: readonly ProductSettlementItem[], settled: SettledProducts): ProductSettlementItem[] {
+  const remaining = items.filter((i) => !settled.itemIds.has(i.itemId));
+  const carrierByOrder = new Map<string, string>();
+  for (const i of remaining) if (!carrierByOrder.has(i.orderId) || (i.shipping?.included ?? 0) > 0) carrierByOrder.set(i.orderId, i.itemId);
+  return remaining.map((i) => {
+    if (i.shipping === undefined) return i;
+    const { orderFee, included } = i.shipping;
+    const carries = carrierByOrder.get(i.orderId) === i.itemId && !settled.shippingOrderIds.has(i.orderId);
+    const fee = carries ? orderFee : 0;
+    return { ...i, grossAmount: i.grossAmount - included + fee, shipping: { orderFee, included: fee } };
+  });
+}
+
+/** 정산 대기 금액: 아직 정산서에 들지 않은 항목의 합 + 그 주문의 아직 싣지 않은 배송비. 수수료를 빼기 전이다(ADR-0525 결정 1) */
+export function awaitingSettlementAmount(orders: readonly AwaitingProductOrder[], settled: SettledProducts): number {
+  let total = 0;
+  for (const order of orders) {
+    const remaining = order.items.filter((i) => !settled.itemIds.has(i.itemId));
+    if (remaining.length === 0) continue;
+    total += remaining.reduce((s, i) => s + i.amount, 0);
+    if (!settled.shippingOrderIds.has(order.orderId)) total += order.shippingFee;
+  }
+  return total;
 }
 
 export interface ProductCalculationInput {
@@ -795,7 +843,12 @@ export function calculateProductStatement(input: ProductCalculationInput): { rec
   // 회차 정산서와 같이 계산 때는 보류하지 않는다(ADR-0368 결정 1)
   const status: StatementStatus = 'CALCULATED';
   const first = input.items[0]!;
-  const sources: StatementSource[] = input.items.map((i) => ({ statementId: input.statementId, sourceId: i.itemId, kind: 'GROSS' as const, paymentId: i.itemId, amount: i.grossAmount }));
+  // 배송비를 실은 사실은 따로 한 줄로 남긴다. 다음 계산이 이 줄을 보고 다시 싣지 않는다(GROSS + SHIPPING = 판매 대금)
+  const sources: StatementSource[] = input.items.flatMap((i) => {
+    const shipping = i.shipping?.included ?? 0;
+    const line: StatementSource = { statementId: input.statementId, sourceId: i.itemId, kind: 'GROSS', paymentId: i.itemId, amount: i.grossAmount - shipping };
+    return shipping > 0 ? [line, { statementId: input.statementId, sourceId: i.orderId, kind: 'SHIPPING', paymentId: i.itemId, amount: shipping }] : [line];
+  });
   return {
     record: {
       statementId: input.statementId,

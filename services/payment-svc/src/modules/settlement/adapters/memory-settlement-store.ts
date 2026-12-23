@@ -30,6 +30,7 @@ import { isLivePayout, isUnansweredPayout, PULLED_STATEMENT_STATUSES } from '../
 import { decodeReceivableCursor, encodeReceivableCursor } from '../domain/receivable-cursor.js';
 import {
   ReceivableBalanceConflict,
+  productAlreadySettled,
   SettlementProblem,
   TRADE_SETTLEMENTS_TOPIC,
   receivablePromoterName,
@@ -374,6 +375,10 @@ export class MemorySettlementStore implements SettlementStore {
       return s.periodStart === record.periodStart && s.periodEnd === record.periodEnd;
     });
     if (conflicts) return false;
+    if (record.kind === 'PRODUCT') {
+      const settled = this.#settledProducts();
+      if (sources.some((s) => (s.kind === 'SHIPPING' ? settled.shippingOrderIds : settled.itemIds).has(s.sourceId))) throw productAlreadySettled();
+    }
     if (notify && record.status !== 'CALCULATED') throw new Error('계산한 정산서를 통지 상태로 바꾸지 못했다');
     const stored: StatementRecord = notify
       ? { ...record, status: 'NOTIFIED', disputeDueAt: notify.disputeDueAt, updatedAt: notify.audit.createdAt, adjustmentAmount: record.adjustmentAmount ?? 0, excludedPayments: [...record.excludedPayments] }
@@ -675,6 +680,18 @@ export class MemorySettlementStore implements SettlementStore {
       .filter((s) => s.promoterId === promoterId && s.pg === 'TOSS' && s.payoutDate !== null && s.payoutDate >= from && s.payoutDate <= to)
       .filter((s) => s.status === 'NOTIFIED' || s.status === 'CONFIRMED' || s.status === 'SCHEDULED' || s.status === 'HELD')
       .reduce((sum, s) => sum + s.payoutAmount, 0);
+  }
+  #settledProducts(): { itemIds: Set<string>; shippingOrderIds: Set<string> } {
+    const out = { itemIds: new Set<string>(), shippingOrderIds: new Set<string>() };
+    for (const [statementId, sources] of this.sources) {
+      if (this.statements.get(statementId)?.kind !== 'PRODUCT') continue;
+      for (const s of sources) (s.kind === 'SHIPPING' ? out.shippingOrderIds : out.itemIds).add(s.sourceId);
+    }
+    return out;
+  }
+  async findSettledProducts(refs: { itemIds: readonly string[]; orderIds: readonly string[] }) {
+    const all = this.#settledProducts();
+    return { itemIds: new Set(refs.itemIds.filter((id) => all.itemIds.has(id))), shippingOrderIds: new Set(refs.orderIds.filter((id) => all.shippingOrderIds.has(id))) };
   }
   async findProductStatement(promoterId: string, pg: Pg, pgStore: PgStore, periodStart: string, periodEnd: string) {
     return [...this.statements.values()].find((s) => s.promoterId === promoterId && s.kind === 'PRODUCT' && s.pg === pg && s.pgStore === pgStore && s.periodStart === periodStart && s.periodEnd === periodEnd && s.status !== 'SUPERSEDED');
