@@ -639,7 +639,8 @@ architecture §6.4의 원칙('앱 × 상태 종류'마다 도구 하나)을 그�
 | 메모리 | — | 재인증 토큰(로그인 수단 추가만 `POST /link/{provider}` 양식 칸으로 앱 서버에 넘겨 로그인 진행 쿠키에 봉인한다, 2026-11-04 BOT-041) | 5분, 한 번 | 쓴 뒤 | P1 |
 | sessionStorage | `peaket.withdraw.reauth` | 탈퇴 재인증으로 떠난 시각(밀리초. 토큰은 넣지 않는다, docs/features/identity.md §8 '탈퇴 화면 연결', 추천 적용 2026-11-04) | 탭(남긴 지 10분 [가정] 안일 때만 믿는다) | 재인증에서 돌아왔을 때(늘 지운다), 로그아웃. 같은 탭에 다른 계정이 로그인해도 지난 계정의 재인증 실패 창이 뜨지 않게 한다(2026-11-05, BOT-036이 넘긴 것) | 등급 밖(숫자) |
 | sessionStorage | `peaket.providers.pending` | 로그인 수단 해제·추가·계정 합치기로 재인증을 떠날 때의 할 일(종류 unlink·add·merge, 제공자, 합치기면 병합 제안 ID, 떠난 시각. 토큰은 넣지 않는다, docs/features/identity.md §2.1 '설정의 로그인 수단 연결·해제의 첫 구현'·'계정 병합의 첫 구현', 추천 적용 2026-11-04, BOT-043) | 탭(남긴 지 10분 [가정] 안일 때만 믿는다) | 재인증에서 돌아왔을 때(늘 지운다), 로그아웃(위 줄과 같은 까닭, 2026-11-05, BOT-036이 넘긴 것) | 등급 밖 |
-| sessionStorage | `peaket.devices.reauth` | 원격 로그아웃 재인증으로 떠날 때의 할 일(끝낼 세션 ID, 토스트에 보일 기기 이름, 범위(그 기기 `device`·이 기기의 다른 로그인 `others`·현장 스캐너 세션 `scanner`. `scanner`는 2026-11-23 F-05-7, ADR-0362 결정 7), 떠난 시각. 토큰은 넣지 않는다, docs/features/identity.md §8 '로그인한 기기와 다른 세션 끝내기의 첫 구현', 추천 적용 2026-11-05, ADR-0209) | 탭(남긴 지 10분 [가정] 안일 때만 믿는다) | 재인증에서 돌아왔을 때(늘 지운다. 탈퇴 재인증 표시와 함께 있으면 나중에 남긴 쪽만 잇는다), 로그아웃 | 등급 밖 |
+| sessionStorage | `peaket.devices.reauth` | 원격 로그아웃 재인증으로 떠날 때의 할 일(끝낼 세션 ID, 토스트에 보일 기기 이름, 범위(그 기기 `device`·이 기기의 다른 로그인 `others`), 떠난 시각. 토큰은 넣지 않는다, docs/features/identity.md §8 '로그인한 기기와 다른 세션 끝내기의 첫 구현', 추천 적용 2026-11-05, ADR-0209) | 탭(남긴 지 10분 [가정] 안일 때만 믿는다) | 재인증에서 돌아왔을 때(늘 지운다. 탈퇴 재인증 표시와 함께 있으면 나중에 남긴 쪽만 잇는다), 로그아웃 | 등급 밖 |
+| sessionStorage | `peaket.staff.scanner-logout` | 스캐너 로그아웃의 재인증으로 떠날 때의 할 일(끝낼 스캐너 세션 ID, 스캐너 이름, 떠난 시각. 토큰은 넣지 않는다, docs/features/identity.md §6.1, ADR-0541). 스태프 호스트에만 있다 | 탭(남긴 지 10분 [가정] 안일 때만 믿는다) | 재인증에서 돌아왔을 때(늘 지운다) | 등급 밖 |
 | sessionStorage | `peaket.providers.merged` | 지금 계정이 계정 합치기로 흡수되어 흡수 안내로 떠난 시각(밀리초). 흡수 안내(`?ended=MERGED`)를 방금 흡수 확정을 받은 이 탭에만 보이려고 둔다(docs/features/identity.md §2.1 '계정 병합의 첫 구현' 화면, 2026-11-05, BOT-043이 넘긴 것) | 탭(남긴 지 1분 [가정] 안일 때만 믿는다) | 흡수 안내 화면이 열릴 때(늘 지운다). 로그아웃 정리는 이 표시를 남기기 전에 돈다 | 등급 밖(숫자) |
 | localStorage | `peaket.autoassign.{eventId}` | 희망 조건 `{v: 1, firstTierId, count, wheelchair, secondTierId?, allowSplit, savedAt}`(등급 ID는 공개 요약 `priceTiers`, 매수 상한은 `perPersonLimit`, ADR-0212) | 판매 종료까지 | 로그아웃, 배정 확정, 판매 종료 | 등급 밖 |
 | sessionStorage | `peaket.hold.{eventId}` | 지금 홀드(`holdId`, `seatIds`, `expiresAt`). 결제 화면이 `GET /v1/holds/{holdId}`로 다시 읽을 때 쓴다(ADR-0225) | 탭 | 홀드 만료·해제, 구매 세션 끝, 로그아웃 | 등급 밖 |
@@ -1494,7 +1495,7 @@ object-src 'none'; base-uri 'none'; frame-ancestors 'none'; report-to csp
   + 파트너 로그인 화면(`/login`만): script-src와 frame-src에 https://challenges.cloudflare.com (사람 확인, ADR-0519)
   + 본인확인을 여는 화면(추가 검증 SCR-009 포함): form-action에 본인확인기관 출처(연동 계약 때 확정)
   + 로그인 화면(로그인 수단 잇기 확인 포함): form-action에 세 소셜 제공자 인가 출처 https://kauth.kakao.com https://accounts.kakao.com https://nid.naver.com https://accounts.google.com  ([가정], 연동 때 제공자 문서로 확정. 카카오는 인가 주소가 카카오계정 로그인으로 넘기고 form-action은 제출 뒤 넘김마다 본다. 로컬·CI에서 제공자 issuer를 모의 제공자로 바꾸면 그 출처, ADR-0215)
-  + 재인증을 시작하는 화면(계정 설정의 탈퇴, 로그인 수단 화면의 해제·추가(추가는 `POST /link/{provider}`도 같은 form-action, 2026-11-04 BOT-041) 등, POST /reauth/{provider} 뒤 303으로 제공자로 간다): 로그인 화면과 같은 form-action(추천 적용 2026-11-04, BUILD_ORDER BOT-036)
+  + 재인증을 시작하는 화면(내 현장 배정의 스캐너 로그아웃(ADR-0541), 계정 설정의 탈퇴, 로그인 수단 화면의 해제·추가(추가는 `POST /link/{provider}`도 같은 form-action, 2026-11-04 BOT-041) 등, POST /reauth/{provider} 뒤 303으로 제공자로 간다): 로그인 화면과 같은 form-action(추천 적용 2026-11-04, BUILD_ORDER BOT-036)
 
 [E 결제 화면: 주문·결제, 굿즈 결제]  B에 더해
 script-src 'nonce-{n}' 'strict-dynamic' https://js.tosspayments.com https://cdn.portone.io   (호스트는 CSP2 브라우저용. CSP3 브라우저는 strict-dynamic이 호스트를 무시하므로 호스트 목록은 보안 경계가 아니다, ADR-0253)

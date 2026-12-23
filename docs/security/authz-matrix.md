@@ -245,6 +245,7 @@ docs/api/openapi.yaml의 모든 작업은 허용 역할 칸 `x-peaket-roles`를 
 | --- | --- | --- | --- | --- |
 | `public` | 로그인하지 않은 누구나(공개 작업) | `{}`(빈 요구: `security: []`, 또는 `security: [{}, …]`의 첫 대안) | — | 모든 게이트웨이와 정적 파일 호스트 |
 | `fan` | 팬 계정(docs/planning/03 §3 팬 열. 역할이 없는 계정이다, §3.1) | `fanCookie`·`refreshCookie`·`linkCookie` | `admissionToken` | gw-fan·gw-queue, 계정 연결 제안은 소비자 웹 앱 서버 |
+| `staff` | 현장 스태프 계정의 휴대폰 웹(초대 수락, 스캐너 로그인 승인, 내 배정, 스캐너 로그아웃. ADR-0490·0541). 배정은 서비스가 본다 | `staffCookie`·`staffRefreshCookie` | — | gw-staff(아직 없음, ADR-0490 '남은 일') |
 | `partner_admin` | 파트너 관리자 | `partnerCookie`·`partnerRefreshCookie` | — | gw-partner |
 | `partner_member` | 파트너 실무자 | `partnerCookie`·`partnerRefreshCookie` | — | gw-partner |
 | `viewer` | 관제 역할: 대시보드와 지표 조회만(docs/features/control-tower.md §10의 관제 역할군) | `opsCookie`·`opsRefreshCookie` | — | gw-ops |
@@ -259,7 +260,7 @@ docs/api/openapi.yaml의 모든 작업은 허용 역할 칸 `x-peaket-roles`를 
 - **모든 작업에 단다**: 공개 작업도 `[public]`으로 단다. 그래서 '역할을 빠뜨린 작업'과 '일부러 연 작업'이 기계로 갈린다(guidelines §12의 `security: []` 규칙과 같은 생각이다). 칸이 없거나 비었거나, 표에 없는 값이나 같은 값이 두 번 있으면 doc-check 오류다.
 - **security와 맞춘다**: 작업의 security 요구(대안) 하나하나를 받을 값이 목록에 하나 이상 있어야 하고, 목록의 값 하나하나가 security 요구 하나 이상과 맞아야 한다. 요구와 값은, 값의 '알아보는 자격'이 그 요구에 들고 요구의 나머지 자격이 모두 그 값의 '함께 오는 자격'일 때 맞는다. 빈 요구는 `public`과만 맞는다. 예를 들어 기기 키와 스태프 토큰을 함께 내는 요구는 `gate_staff`·`gate_lead`와 맞고 `scanner_device`와는 맞지 않는다. 맞지 않으면 doc-check 오류이고, securitySchemes에 이 표에 없는 인증 방식이 생겨도 오류다.
 - **`public`의 뜻**: 세션 토큰 없이 부른다는 뜻이다. 로그인 1단계, 시간 잠금 본인 해제, 결제사 웹훅(서명), 알림 수신 거부(한 번 쓰는 토큰), 스캐너 기기 등록(등록 코드와, 기기 안의 키로 요청마다 서명한 증명인 DPoP)처럼 다른 증명을 받는 작업도 `public`이고, 그 증명은 받는 서비스가 작업 설명대로 본다. `[public, fan]`은 로그인 없이도 되고 팬 세션이 있으면 더 보이는 작업이다(숨긴 후기는 작성자에게만, catalog-review.md 8.1.2).
-- **`fan`은 계정 종류다**: 팬 계정에는 역할이 없다(§3.1). 구매 권한 `ticket:buy`와 입장 토큰은 security와 작업 설명이 정한다. 현장 스태프 초대 수락·스캐너 로그인 승인처럼 팬 계정으로 부르되 배정을 보는 작업도 `fan`이고, 배정은 서비스가 본다(§3.4).
+- **`fan`은 계정 종류다**: 팬 계정에는 역할이 없다(§3.1). 구매 권한 `ticket:buy`와 입장 토큰은 security와 작업 설명이 정한다. 현장 스태프 초대 수락·스캐너 로그인 승인은 스태프 계정의 `staff`다(ADR-0490).
 - **`scanner_device`**: 기기 자격만으로 부르는 작업(로그인 시작, 승인 확인 폴링, 로그아웃·해제 뒤 남은 스캔 기록 올리기)이다. 사람의 역할이 아니라 운영자가 등록한 ACTIVE 기기다(POL-031, docs/features/offline-gate.md §6.1).
 - **칸은 거친 검사다**: 이 칸은 서비스 가드의 처리기 역할(§5.2)의 원본이다. 게이트웨이는 2026-10-31부터 역할을 보지 않는다(ADR-0172). 본인·테넌트·배정·상태·시간과 '파트너 계정만'·'commander 계정 밖'·'요청자 제외' 같은 대상 조건은 칸에 적지 않고 서비스가 본다(§3, §6, §6.1).
 - **자기 세션 작업**: 로그아웃, 액세스 토큰 갱신, 비밀번호 바꾸기는 그 게이트웨이의 모든 역할이다(관제는 다섯, 파트너는 둘).
@@ -309,7 +310,7 @@ docs/api/openapi.yaml의 모든 작업은 허용 역할 칸 `x-peaket-roles`를 
   | --- | --- | --- | --- | --- |
   | `ACCOUNT_WITHDRAW` | `FAN_SENSITIVE` | identity-svc | `DELETE /v1/identity/account` | `account-withdraw` |
   | `SESSION_END` | `FAN_SENSITIVE` | identity-svc | `DELETE /v1/identity/sessions/{sessionId}` | `session-end` |
-  | `SCANNER_SESSION_END` | `FAN_SENSITIVE` | identity-svc | `DELETE /v1/identity/scanner-sessions/{sessionId}` | `scanner-session-end` |
+  | `SCANNER_SESSION_END` | `FAN_SENSITIVE` | identity-svc | `DELETE /v1/identity/scanner-sessions/{sessionId}` | 없음(스태프 호스트의 재인증만, 토큰은 `aud=staff`, ADR-0541) |
   | `LOGIN_METHOD_ADD` | `FAN_SENSITIVE` | identity-svc | 웹 앱 서버 `POST /link/{provider}` 뒤 identity 제공자 잇기 | `login-method-add` |
   | `LOGIN_METHOD_REMOVE` | `FAN_SENSITIVE` | identity-svc | `DELETE /v1/identity/providers/{provider}` | `login-method-remove` |
   | `ACCOUNT_MERGE` | `FAN_SENSITIVE` | identity-svc | `POST /v1/identity/merge-proposals/{proposalId}/confirmation` | `account-merge` |
