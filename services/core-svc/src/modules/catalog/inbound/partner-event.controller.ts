@@ -1,11 +1,13 @@
 // 받는 층: 회차 고치기(openapi PATCH /v1/partner/events/{eventId} updatePartnerEvent, ADR-0261 결정 4, BUILD_ORDER HOT-250).
 // 파트너 관리자·실무자(승인 이력이 있으면 관리자만, 유스케이스가 본다). 본문은 계약 PartnerEventUpdate(닫힘, 칸 하나 이상, 정의 밖 칸 400)이다.
+// 입장 정책(재입장) PUT /v1/partner/events/{eventId}/entry-policy putPartnerEventEntryPolicy도 여기서 받는다(ADR-0536).
 // If-Match는 회차의 판(event.version)이고 응답 ETag는 새 판이다. 응답은 성공·오류 모두 Cache-Control: no-store다(모듈의 미들웨어).
-import { Controller, Patch, Req, Res } from '@nestjs/common';
-import { UpdatePartnerEventBody, UpdatePartnerEventResponse } from '@peaket/contracts/openapi/partner';
+import { Controller, HttpCode, Patch, Put, Req, Res } from '@nestjs/common';
+import { PutPartnerEventEntryPolicyBody, UpdatePartnerEventBody, UpdatePartnerEventResponse } from '@peaket/contracts/openapi/partner';
 import { ContractBody, ContractParams, ContractRouteSchema, CurrentPrincipal, type Principal, Roles } from '@peaket/platform';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import type { z } from 'zod';
+import { z } from 'zod';
+import { ChangeEntryPolicy } from '../application/change-entry-policy.js';
 import { type EventUpdated, UpdateProductionEvent } from '../application/update-production-event.js';
 import type { EventEditable } from '../domain/sale-ports.js';
 import { layoutEtag } from '../domain/seatmap-layout.js';
@@ -34,7 +36,10 @@ export function toEventPatch(b: Body): Partial<EventEditable> {
 
 @Controller('v1/partner/events')
 export class PartnerEventController {
-  constructor(private readonly update: UpdateProductionEvent) {}
+  constructor(
+    private readonly update: UpdateProductionEvent,
+    private readonly entryPolicy: ChangeEntryPolicy,
+  ) {}
 
   @Patch(':eventId')
   @ContractRouteSchema({ responses: { 200: UpdatePartnerEventResponse } })
@@ -56,5 +61,26 @@ export class PartnerEventController {
     });
     void reply.header('etag', layoutEtag(out.version));
     return out;
+  }
+
+  @Put(':eventId/entry-policy')
+  @HttpCode(200)
+  @ContractRouteSchema({ responses: { 200: z.null() } })
+  @Roles(['partner_admin', 'partner_member'])
+  async putEntryPolicy(
+    @ContractParams(EventParams) params: z.output<typeof EventParams>,
+    @ContractBody(PutPartnerEventEntryPolicyBody) body: z.output<typeof PutPartnerEventEntryPolicyBody>,
+    @CurrentPrincipal() me: Principal,
+    @Req() request: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<void> {
+    const ifMatch = request.headers['if-match'];
+    const { version } = await this.entryPolicy.run({
+      eventId: params.eventId.toLowerCase(),
+      who: { tenantId: tenantOf(me), accountId: me.accountId },
+      ifMatch: typeof ifMatch === 'string' ? ifMatch : undefined,
+      reentryAllowed: body.reentryAllowed,
+    });
+    void reply.header('etag', layoutEtag(version));
   }
 }

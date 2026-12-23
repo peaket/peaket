@@ -75,6 +75,7 @@ import { SeatmapLayouts } from './application/seatmap-layouts.js';
 import { SEATMAP_TEMPLATES, SeatmapTemplates } from './application/seatmap-templates.js';
 import { UpdateProduction } from './application/update-production.js';
 import { UpdateProductionEvent } from './application/update-production-event.js';
+import { ChangeEntryPolicy } from './application/change-entry-policy.js';
 import { Wishes } from './application/wish.js';
 import { WishLifecycle } from './application/wish-lifecycle.js';
 import {
@@ -333,7 +334,7 @@ export class CatalogModule implements NestModule {
           partnerTodoSources?: PartnerTodoSources;
         },
   ): DynamicModule {
-    const shared = [GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, SellerChangeAudits, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
+    const shared = [GetEventSummary, CreateProduction, AddProductionEvent, UpdateProduction, Wishes, WishLifecycle, PartnerDirectory, ProductionImages, ImportSeatmap, FanFilePublisher, SeatmapLayouts, SeatmapTemplates, SalePolicies, UpdateProductionEvent, ChangeEntryPolicy, SaleEligibilityLists, FanSaleEligibility, SearchCatalog, PublishSaleConfigs, ApproveSaleReview, AssignEventPg, RejectSaleReview, GetDemandInputs, ChangeEventScale, Promoters, ApplyContractApproval, SellerChangeAudits, RequestSaleReview, OpsSaleReviews, OpsCatalog, PartnerHomeRead, HomeFeed, HomeCacheInvalidator, HomeFeedMetrics, { provide: HOME_FEED_METRICS, useExisting: HomeFeedMetrics }, ZeroQueryRecorder, ZeroQueryReport];
     const controllers = [EventSummaryController, SeatmapLayoutFileController, PartnerProductionController, PartnerSaleReviewController, PartnerDirectoryController, WishController, PartnerMediaController, PartnerSeatmapController, PartnerSeatmapTemplatesController, PartnerSalePolicyController, PartnerSaleEligibilityController, PartnerEventController, SearchController, OpsSaleReviewController, OpsArtistController, OpsPlaceController, OpsProductionAliasController, InternalSaleConfigController, InternalDemandInputsController, InternalEntryClosedController, InternalEventPgAssignmentController, OpsEventController, OpsPromoterController, PartnerHomeController, InternalPromoterController, HomeController, InternalHomeCacheController, BannerUploadController, OpsSearchQualityController];
     if (o.storage === 'database') {
       return {

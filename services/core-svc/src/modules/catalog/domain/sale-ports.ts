@@ -131,6 +131,8 @@ export interface SaleTx {
   saveRules(rules: SalePolicyRule[], version: number, where: 'rows' | 'pending', saleReview: SaleReview): Promise<void>;
   /** 승인 이력이 없는 공연: event 행의 칸과 판을 고친다 */
   updateEvent(eventId: string, patch: Partial<EventEditable>, version: number): Promise<void>;
+  /** 회차 입장 정책(재입장)과 판을 고친다. 재승인 대상이 아니라 승인 이력이 있어도 공개본을 바로 바꾼다(ADR-0536) */
+  setReentryAllowed(eventId: string, reentryAllowed: boolean, version: number): Promise<void>;
   /** 승인 이력이 있는 공연: event 행은 판만 올리고 바뀐 칸을 pending_revision.eventChanges[회차 ID]에 합쳐 두며 판매 승인 상태를 바꾼다 */
   savePendingEventChange(eventId: string, changes: Partial<EventEditable>, version: number, saleReview: SaleReview): Promise<void>;
   /** 명단의 잠금·파기 시각을 고친다 */

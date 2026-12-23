@@ -532,6 +532,12 @@ export class DrizzleSaleStore implements SaleStore {
           .set({ ...patch, version })
           .where(and(eq(event.id, eventId), eq(event.productionId, p.id), eq(event.promoterId, tenantId)));
       },
+      setReentryAllowed: async (eventId, reentryAllowed, version) => {
+        await tx
+          .update(event)
+          .set({ reentryAllowed, version })
+          .where(and(eq(event.id, eventId), eq(event.productionId, p.id), eq(event.promoterId, tenantId)));
+      },
       savePendingEventChange: async (eventId, changes, version, saleReview) => {
         await tx
           .update(event)

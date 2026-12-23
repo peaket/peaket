@@ -100,7 +100,7 @@ describe('GET /internal/v1/events/{eventId}/sale-config (실제 PostgreSQL)', ()
     const r = await get(EVENT);
     expect(r.statusCode).toBe(200);
     expect(r.headers['cache-control']).toBe('no-store');
-    expect(JSON.parse(r.payload)).toEqual(config);
+    expect(JSON.parse(r.payload)).toEqual({ ...config, reentryAllowed: false }); // 재입장은 사본이 아니라 회차 행의 값이다(ADR-0536)
   });
 
   test('SEC-06_ 내부 토큰이 없거나 틀리면 401이고 맞으면 200이다', async () => {

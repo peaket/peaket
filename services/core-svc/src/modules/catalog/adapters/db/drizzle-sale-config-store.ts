@@ -51,9 +51,15 @@ const onsaleOpens = async (database: Database, from: Date, to: Date, limit: numb
 export class DrizzleSaleConfigReader implements SaleConfigReader {
   constructor(@Inject(DATABASE) private readonly database: Database) {}
 
+  /** 재입장 허용 여부는 사본이 아니라 회차 행의 값이다. 파트너가 바꾸면 스캐너가 다음 동기화에 바로 알아야 한다(ADR-0536) */
   async get(eventId: string): Promise<EventSaleConfig | undefined> {
-    const [row] = await this.database.db.select({ payload: eventSaleConfig.payload }).from(eventSaleConfig).where(eq(eventSaleConfig.eventId, eventId)).limit(1);
-    return row ? (row.payload as EventSaleConfig) : undefined;
+    const [row] = await this.database.db
+      .select({ payload: eventSaleConfig.payload, reentryAllowed: event.reentryAllowed })
+      .from(eventSaleConfig)
+      .innerJoin(event, eq(event.id, eventSaleConfig.eventId))
+      .where(eq(eventSaleConfig.eventId, eventId))
+      .limit(1);
+    return row ? { ...(row.payload as EventSaleConfig), reentryAllowed: row.reentryAllowed } : undefined;
   }
 
   listEndedBefore(through: Date, limit: number): Promise<DueEventConfig[]> {

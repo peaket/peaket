@@ -44,6 +44,9 @@ export const seatmapReplaceRequired = (existingSeatCount: number) =>
 /** 도메인의 판매 승인 오류를 openapi problem type으로 바꾼다(도메인 층은 플랫폼 형을 모른다). 다른 오류는 그대로 돌려준다 */
 export const saleReviewProblem = (err: unknown): unknown =>
   err instanceof SaleReviewProblem ? new ProblemError({ type: err.type, status: err.status, title: err.title, ...(err.extensions !== undefined ? { extensions: err.extensions } : {}) }) : err;
+/** 회차 입장 정책을 바꾸지 못하는 까닭: 구매자에게 불리한 변경, 입장이 시작된 뒤(ADR-0536) */
+export type EntryPolicyLock = 'UNFAVORABLE' | 'ENTRY_STARTED';
+export const entryPolicyLocked = (reason: EntryPolicyLock) => new ProblemError({ type: 'sale-setting-locked', status: 409, title: '지금은 바꿀 수 없는 항목입니다', extensions: { reason } });
 export const saleSettingLocked = () => new ProblemError({ type: 'sale-setting-locked', status: 409, title: '지금은 바꿀 수 없는 항목입니다' });
 export const seatmapPublishUnavailable = (retryAfterSeconds: number) => new ProblemError({ type: 'seatmap-publish-unavailable', status: 503, title: '좌석맵 파일을 잠시 게시할 수 없습니다', retryAfterSeconds });
 

@@ -74,6 +74,14 @@ export class MemorySaleStore implements SaleStore {
             this.#apply(eventId, patch);
             this.repo.eventVersions.set(eventId, version);
           }),
+        setReentryAllowed: async (eventId, reentryAllowed, version) =>
+          void writes.push(() => {
+            const d = this.repo.details.get(eventId) ?? {};
+            this.repo.details.set(eventId, { ...d, event: { ...d.event, reentryAllowed } });
+            const draft = this.repo.eventDrafts.get(eventId);
+            if (draft) this.repo.eventDrafts.set(eventId, { ...draft, reentryAllowed });
+            this.repo.eventVersions.set(eventId, version);
+          }),
         savePendingEventChange: async (eventId, changes, version, saleReview) =>
           void writes.push(() => {
             this.repo.eventVersions.set(eventId, version);
@@ -419,6 +427,7 @@ export class MemorySaleStore implements SaleStore {
       openBatch: d?.openBatch ?? draft?.openBatch ?? true,
       seatAssignment: d?.seatAssignment ?? draft?.seatAssignment ?? 'PICK',
       perPersonLimit: d?.perPersonLimit ?? draft?.perPersonLimit ?? 4,
+      reentryAllowed: d?.reentryAllowed ?? draft?.reentryAllowed ?? false,
       ...(this.repo.eventScales.get(eventId) !== undefined ? { scale: this.repo.eventScales.get(eventId) } : {}),
       ...(this.repo.eventCommissionRates.get(eventId) !== undefined ? { commissionRateBp: this.repo.eventCommissionRates.get(eventId) } : {}),
       ...(e.pgPrimary !== undefined ? { pgPrimary: e.pgPrimary } : {}),
