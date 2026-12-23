@@ -126,6 +126,16 @@ export const getDeleteMyQueueEntryMockHandler = (overrideResponse?: void | ((inf
   }, options)
 }
 
+export const getCreateQueueTurnAlertMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ eventId: string }>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.post<{ eventId: string }>('*/v1/queues/:eventId/turn-alerts', async (info: Parameters<HttpResponseResolver<{ eventId: string }>>[0]) => {
+  if (typeof overrideResponse === 'function') {await overrideResponse(info); }
+
+    return new HttpResponse(null,
+      { status: 204
+      })
+  }, options)
+}
+
 export const getGetQueueSegmentStateMockHandler = (overrideResponse?: QueueState | ((info: Parameters<HttpResponseResolver<{ eventId: string; segment: string }>>[0]) => Promise<QueueState> | QueueState), options?: RequestHandlerOptions) => {
   return http.get<{ eventId: string; segment: string }>('*/v1/queues/:eventId/segment-states/:segment.json', async (info: Parameters<HttpResponseResolver<{ eventId: string; segment: string }>>[0]) => {
 
@@ -215,6 +225,7 @@ export const getQueueMock = () => [
   getCreateQueuePreVerificationMockHandler(),
   getCreateQueueEntryMockHandler(),
   getDeleteMyQueueEntryMockHandler(),
+  getCreateQueueTurnAlertMockHandler(),
   getGetQueueSegmentStateMockHandler(),
   getGetQueueShuffleResultMockHandler(),
   getGetQueueBatchResultMockHandler(),

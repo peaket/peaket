@@ -146,6 +146,8 @@ workloads:
           peaket.core.v1.ReviewModerationService: [ops-svc]
           peaket.core.v1.SaleReviewService: [ops-svc]
           peaket.core.v1.SupportCaseService: [ops-svc]
+          # 차례 임박 웹 푸시(core.proto 머리 주석 '부르는 쪽: queue-svc만', ADR-0533, 2026-12-24)
+          peaket.core.v1.TurnAlertService: [queue-svc]
       metrics: { port: 9464, callers: [prometheus] }
 
   identity-svc:

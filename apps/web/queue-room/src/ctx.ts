@@ -49,8 +49,8 @@ export interface PrefApi {
   save(p: Preference): boolean;
 }
 
-/** [차례 알림 받기](ADR-0212 결정 4) */
-export type AlertResult = 'granted' | 'denied' | 'unsupported' | 'ios-install';
+/** [차례 알림 받기](ADR-0212 결정 4). push면 창을 닫아도 서버가 보낸다(ADR-0533) */
+export type AlertResult = 'push' | 'granted' | 'denied' | 'unsupported' | 'ios-install';
 export interface AlertApi {
   on(): boolean;
   /** 마지막으로 켠 결과(다시 연 시트가 그대로 보인다) */

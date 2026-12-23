@@ -836,6 +836,8 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_QUEUE_REDIS_URL: `redis://127.0.0.1:${P.valkey}`,
       PEAKET_WEB_ORIGIN: 'http://localhost:3000',
       PEAKET_IDENTITY_GRPC_URL: `127.0.0.1:${P.identityGrpc}`,
+      // 차례 임박 웹 푸시(ADR-0533)
+      PEAKET_CORE_GRPC_URL: `127.0.0.1:${P.coreGrpc}`,
       PEAKET_BATCH_RESULT_DIR: join(DEV, 'batch-results'),
       PEAKET_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,
       PEAKET_TELEMETRY_KAFKA_BROKERS: `127.0.0.1:${P.kafka}`,

@@ -479,7 +479,7 @@ export class FanNotificationWorker {
     const msg = messageOf(job.kind as FanNoticeKind, job.vars);
     const topic = pushTopic(this.d.topicKey ?? this.d.optOutKey, job.kind, job.targetId);
     const plaintext = JSON.stringify({ v: 1, kind: job.kind, title: msg.title, body: msg.body, ...(msg.url ? { url: msg.url } : {}), tag: topic });
-    const { ttl, urgency } = pushTtlUrgency(job.kind);
+    const { ttl, urgency } = pushTtlUrgency(job.kind, typeof job.vars.validUntilMs === 'number' ? { validForMs: job.vars.validUntilMs - now.getTime() } : {});
     let success = 0;
     let retryable: string | null = null;
 

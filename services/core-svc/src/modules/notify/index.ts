@@ -307,3 +307,4 @@ export { MemoryPartnerNoticeStore } from './adapters/memory-partner-notice-store
 export { DrizzlePartnerNoticeStore } from './adapters/db/drizzle-partner-notice-store.js';
 export { PromPartnerNoticeSignals } from './adapters/prom-partner-notice-signals.js';
 export { InternalNotifyPartnerController, PartnerNoticeEventBody, PartnerNoticeEventResponse } from './inbound/internal-notify-partner.controller.js';
+export { turnAlertHandlers, turnAlertServiceDefinition } from './inbound/turn-alert.grpc.js';

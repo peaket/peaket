@@ -1,7 +1,7 @@
 // 대기실 경량 페이지 진입점(docs/frontend.md §5.1). React 없이 상태표(§3.4) + DOM 갱신으로 그린다.
 // 로비·대기열·매진(SCR-007·008·018)은 데이터에 이었다(ADR-0207·0208): 상태 기계(src/live/controller.ts)가 실제 응답으로 화면 값을 낸다.
 // 굿즈 대기(SCR-015)는 아직 퍼블리싱이라 목업(fixtures)과 `?state=`로 그린다(굿즈 단계). 다크는 `?theme=dark`.
-import { links, ORIGINS } from './config';
+import { links, ORIGINS, VAPID_PUBLIC_KEY } from './config';
 import type { AlertApi, AlertResult, BaseCtx, Ctx, LiveCtx, ModalKey, PrefApi } from './ctx';
 import { alertDue, titlePrefix } from './live/alert.ts';
 import { readPreference, writePreference } from './live/preference.ts';
@@ -14,6 +14,7 @@ import { startQueue, type Controller, type QueueView, type Schedule } from './li
 import { clearForLogout, serverLogout } from './live/logout.ts';
 import { emptyMeta, metaFromSummary, scheduleFromSummary, type EventMeta } from './live/meta.ts';
 import { createNet } from './live/net.ts';
+import { createTurnPush } from './live/turn-push.ts';
 import { parseRoute } from './route';
 import { goodsQueueScreen } from './screens/goods';
 import { isLobbyView, lobbyScreen } from './screens/lobby';
@@ -97,6 +98,28 @@ function storage(name: 'localStorage' | 'sessionStorage'): Storage | null {
     return null;
   }
 }
+
+/** 웹 푸시 구독(소비자 웹과 같은 흐름, ADR-0363 결정 7). 누른 사람만 받는 덩어리라 첫 JS에 들지 않는다. 권한은 부르기 전에 받았다 */
+async function pushSubscribe(): Promise<boolean> {
+  if (!VAPID_PUBLIC_KEY || !navigator.serviceWorker || !('PushManager' in window)) return false;
+  try {
+    const { createWebPush } = await import('../../src/features/web-push/flow.ts');
+    const r = await createWebPush({
+      origin: ORIGINS.api,
+      fetch: (u, i) => fetch(u, i),
+      serviceWorker: navigator.serviceWorker,
+      vapidKey: VAPID_PUBLIC_KEY,
+      permission: () => Notification.permission,
+      requestPermission: () => Notification.requestPermission(),
+      pushSupported: true,
+    }).enable();
+    return r.kind === 'subscribed';
+  } catch {
+    return false;
+  }
+}
+/** 시트가 서버 알림 신청을 기다리는 시간 [가정]. 넘으면 먼저 '알림과 알림음'으로 답하고 신청은 이어 간다 */
+const PUSH_WAIT_MS = 5_000;
 
 /** 웹 푸시 해제(§5.14.4 2번 맨 앞): 이 브라우저의 /push/ 구독이 있으면 DELETE /v1/push-subscriptions/{SHA-256 base64url}. 실패해도 이어 간다 */
 async function pushUnbind(): Promise<void> {
@@ -187,7 +210,8 @@ function startLive(eventId: string): void {
         }
       }
       lastResult = r;
-      return r;
+      if (r === 'granted') await Promise.race([turnPush.enable(), new Promise((done) => setTimeout(done, PUSH_WAIT_MS))]);
+      return lastResult;
     },
   };
   const ring = (): void => {
@@ -205,8 +229,8 @@ function startLive(eventId: string): void {
       /* 소리를 못 내면 넘긴다 */
     }
     try {
-      // 다른 탭을 보고 있을 때만 띄운다. 안드로이드 크롬은 new Notification을 막는다(그때는 탭 제목·알림음만)
-      if (document.visibilityState === 'hidden' && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
+      // 서버 알림을 신청했으면 같은 알림을 두 번 띄우지 않는다(ADR-0533). 아니면 다른 탭을 보고 있을 때만 띄운다. 안드로이드 크롬은 new Notification을 막는다(그때는 탭 제목·알림음만)
+      if (!turnPush.on() && document.visibilityState === 'hidden' && typeof Notification !== 'undefined' && Notification.permission === 'granted') {
         const n = new Notification('차례가 가까워졌습니다', { body: meta.title || '대기열', tag: `peaket-turn-${eventId}` });
         // 알림을 누르면 이 탭으로 돌아온다(보이는 탭이 리더가 되어 입장 확정을 보낸다)
         n.onclick = () => {
@@ -318,6 +342,18 @@ function startLive(eventId: string): void {
 
   // 머리의 공연명·회차와 상태 기계의 일정(오픈·로비 개방)은 공연 공개 요약 하나에서 읽는다(ADR-0208 결정 2). 실패하면 다음에 다시 받는다
   const net = createNet((u, i) => fetch(u, i), Date.now);
+  const turnPush = createTurnPush({
+    subscribe: pushSubscribe,
+    net,
+    queue: ORIGINS.queue,
+    eventId,
+    refresh,
+    later: (f, ms) => void setTimeout(f, ms),
+    random: Math.random,
+    onRequested: () => {
+      lastResult = 'push';
+    },
+  });
   const cancelAlert = createCancelAlert({ net, api: ORIGINS.api, eventId, refresh });
   // 머리 계정 표시(ADR-0481): 페이지마다 한 번 계정 요약을 받는다. 대기열 경로를 막지 않게 따로 받고, 늦게 오면 머리의 그 자리만 바꾼다
   void loadAccount({ net, api: ORIGINS.api, refresh }).then((a) => {
@@ -348,6 +384,7 @@ function startLive(eventId: string): void {
     view = v;
     render();
     applyTitle();
+    turnPush.view(view.state);
     // 새로 줄을 서면(다시 줄 서기·다시 참가) 다시 알린다
     if (view.state === 'enter' || view.state === 'lobby-join' || view.state === 'batching') alerted = false;
     if (alertsOn && alertDue(view, alerted)) {

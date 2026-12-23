@@ -264,7 +264,7 @@ test('V-T7 ④ demo-images --check가 기대 build-arg(ARG 선언·데모 포트
 /** 키·비밀로 읽히는 이름의 끝(계획 §3 W12S-02) */
 const SECRET_NAME = /(?:_KEY|_SECRET|_TOKEN|PASSWORD)$/i;
 /** 웹 푸시 공개키·카카오 JS 공개키는 브라우저 번들에 넣는 공개 값이다(ADR-0363, 공식 공유 SDK). 개인키와 달리 비밀이 아니다 */
-const PUBLIC_BUILD_NAMES = new Set(['NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY', 'NEXT_PUBLIC_KAKAO_JS_KEY']);
+const PUBLIC_BUILD_NAMES = new Set(['NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY', 'VITE_PEAKET_VAPID_PUBLIC_KEY', 'NEXT_PUBLIC_KAKAO_JS_KEY']);
 const isSecretName = (name) => SECRET_NAME.test(name) && !PUBLIC_BUILD_NAMES.has(name);
 
 test('LOCAL-LOGIN ③ web 이미지는 모의 OIDC 스크립트와 jose를 실행 이미지에 담는다', () => {
@@ -403,7 +403,7 @@ test('W12S-02 ③ 데모 Dockerfile의 명령(주석 뺌) 어디에도 키·비�
         .split(/\r?\n/)
         .filter((l) => !/^\s*#/.test(l))
         .join('\n')
-        .matchAll(/\b(?!NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY|NEXT_PUBLIC_KAKAO_JS_KEY)[A-Za-z0-9_]*(?:_KEY|_SECRET|_TOKEN|PASSWORD)=/gi),
+        .matchAll(/\b(?!(?:NEXT_PUBLIC|VITE)_PEAKET_VAPID_PUBLIC_KEY|NEXT_PUBLIC_KAKAO_JS_KEY)[A-Za-z0-9_]*(?:_KEY|_SECRET|_TOKEN|PASSWORD)=/gi),
     ].map((m) => m[0]);
   // 읽는 법부터 본다: RUN 안의 환경 값은 잡고 주석 줄은 보지 않는다
   assert.deepEqual(assignments('# A_KEY=x\nRUN B_SECRET=y pnpm build'), ['B_SECRET='], '표본의 RUN 안 비밀 이름 값을 잡지 못했다');

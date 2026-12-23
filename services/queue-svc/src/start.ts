@@ -20,9 +20,10 @@ import { startQueueControlServer } from './control/control-server.js';
 import { BOOKING_RESTRICTIONS, Es256AdmissionTokens, GrpcPurchaseQuotas, priorityGrantHandlers, bookingRestrictionHandlers, PromAdmissionSignals, PurchaseSessionHandler, PurchaseSessionSlots, SetPriorityGrant } from './modules/admission/index.js';
 import { AccountWithdrawnHandler, GrpcTrustRisk, kmsSealClient, MemoryDegradedLimits, PreviewWaiting, PromRiskSignals, RedisQueueWaitingReader, seedSealerFromEnv, HmacArrivalCookies, HmacFirstVisitCookies, HmacQueueTokens, PromArrivalSignals, PromEligibilitySignals, PromFirstVisitSignals, PromLeaveSignals, PromLobbySignals, PurgeWithdrawnKeys, RedisEventSchedules, RedisWithdrawnKeys, ShuffleCommits, ShuffleCommitWorker, TRUST_BREAKER, unavailableRisk } from './modules/entry/index.js';
 import { ApplySaleChange, type EdgeFlagSync, edgeSaleFlagsFromEnv, edgeSyncPausedFromEnv, EventSaleChangedHandler, PromEdgeWriterSignals, RedisQueueNotices, RedisSaleStates, SetQueueNotice, SetSaleSuspensionCopy } from './modules/sale/index.js';
-import { MIRROR_KEY, PromStateMirrorSignals } from './modules/state/index.js';
+import { MIRROR_KEY, PromStateMirrorSignals, RedisStateSnapshots } from './modules/state/index.js';
 import { IsolateWaiting, isolateWaitingHandlers, PromReassessSignals } from './modules/reassess/index.js';
 import { type CaseRequestPublisher, GetVerificationAppeal, GrpcReverification, KafkaCaseRequests, LocalCaseRequests, PromVerificationSignals, queuePackage, ResolveVerificationAppeal, verificationAppealHandlers } from './modules/verification/index.js';
+import { GrpcTurnAlertSender, PromTurnAlertSignals, RedisTurnAlertStore, TurnAlertWorker } from './modules/turn-alert/index.js';
 import { FAN_QUEUE_HISTORY, fanQueueQueryHandlers } from './modules/fan-read/index.js';
 
 const SERVICE = 'queue-svc';
@@ -159,6 +160,13 @@ export async function start(o: StartOptions): Promise<StartedService> {
     clock: systemClock,
     onDropped: queueAggregate.entryDropped,
   });
+  // 차례 임박 웹 푸시(ADR-0533): core-svc 알림으로 넘긴다. 주소가 없으면 신청은 503이고 일꾼을 띄우지 않는다(화면은 탭 안 알림만 쓴다)
+  const coreGrpc = env.PEAKET_CORE_GRPC_URL;
+  const internalGrpcToken = env.PEAKET_INTERNAL_GRPC_TOKEN ?? env.PEAKET_INTERNAL_TOKEN;
+  const turnAlertSender = coreGrpc ? new GrpcTurnAlertSender(coreGrpc, loadPlatformConfig(env).grpcLbProfile, internalGrpcToken ? { internalToken: internalGrpcToken } : {}) : undefined;
+  const turnAlertStore = new RedisTurnAlertStore(redis, podName);
+  const turnAlertSignals = new PromTurnAlertSignals();
+  const turnAlertSchedules = new RedisEventSchedules(redis, systemClock, { plainFifo });
   // 퍼널 단계 admitted(처리량 급감 경보의 분모, OPS-140). 레지스트리는 createService 뒤에 생기므로 듣기 전에 붙인다
   const funnel = new FunnelStageSignals({ stages: ['admitted'] });
   const service = await createService({
@@ -189,6 +197,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       ...(opsAudit ? { opsAudit } : {}),
       queueCounts: queueAggregate.counts,
       entryRecord: { ledger: entryLedger, recorder: entryRecorder },
+      ...(turnAlertSender ? { turnAlerts: { store: turnAlertStore, schedules: turnAlertSchedules } } : {}),
     }),
   });
   await queueAggregate.attach(service);
@@ -211,6 +220,12 @@ export async function start(o: StartOptions): Promise<StartedService> {
     logger: service.logger,
   });
   entrySweeper.start();
+  turnAlertSignals.register(service.metrics.registry);
+  const turnAlertWorker = turnAlertSender
+    ? new TurnAlertWorker({ store: turnAlertStore, sender: turnAlertSender, snapshots: new RedisStateSnapshots(redis), schedules: turnAlertSchedules, events: new RedisWithdrawnKeys(redis), clock: systemClock, signals: turnAlertSignals, logger: service.logger })
+    : undefined;
+  if (!turnAlertWorker) service.logger.warn({ dep: 'core-svc' }, 'PEAKET_CORE_GRPC_URL이 없어 차례 임박 웹 푸시 신청이 늘 503이다(화면은 탭 안 알림만 쓴다)');
+  turnAlertWorker?.start();
   arrivalSignals.register(service.metrics.registry);
   funnel.register(service.metrics.registry);
   hotPath.register(service.metrics.registry);
@@ -252,6 +267,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
     identityBreakerHolder.b?.shutdown();
     trustRisk?.close();
     reverification?.close();
+    await turnAlertWorker?.stop();
+    turnAlertSender?.close();
     edge?.close();
     mirrorStore?.close();
     await Promise.allSettled([redis.close(), waitRedis?.close(), kafkaCases?.close()]);
@@ -325,6 +342,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
     identityBreakerHolder.b?.shutdown();
     trustRisk?.close();
     reverification?.close();
+    await turnAlertWorker?.stop();
+    turnAlertSender?.close();
     edge?.close();
     mirrorStore?.close();
     await Promise.allSettled([redis.close(), waitRedis?.close(), kafkaCases?.close()]);
@@ -420,6 +439,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
         .then(() => {
           entrySweeper.stop();
           entryRecorder.stop();
+          return turnAlertWorker?.stop();
         })
         .then(() => service.close())
         .then(() => queueAggregate.close())
@@ -432,6 +452,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
           trustRisk?.close();
           reverification?.close();
           purchaseQuotas?.close();
+          turnAlertSender?.close();
           edge?.close();
           mirrorStore?.close();
           return Promise.all([redis.close(), waitRedis?.close(), kafkaCases?.close()]);

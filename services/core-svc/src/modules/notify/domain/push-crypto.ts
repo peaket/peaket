@@ -52,8 +52,10 @@ export function pushTopic(key: string, kind: string, targetId: string): string {
   return createHmac('sha256', Buffer.from(key, 'base64url')).update(`${kind}\u0000${targetId}`, 'utf8').digest().subarray(0, 16).toString('hex');
 }
 
-/** TTL·Urgency(notify §4.4). 신청 알림은 30분 [가정], 거래·안전은 24시간 [가정] */
-export function pushTtlUrgency(kind: string): { ttl: string; urgency: 'high' | 'normal' | 'very-low' } {
+/** TTL·Urgency(notify §4.4). 신청 알림은 30분 [가정], 거래·안전은 24시간 [가정], 차례 임박은 남은 유예(최대 900초) */
+export function pushTtlUrgency(kind: string, o: { validForMs?: number } = {}): { ttl: string; urgency: 'high' | 'normal' | 'very-low' } {
+  // 차례 임박은 차례 뒤 15분 유예의 끝까지만 푸시 서비스에 남긴다
+  if (kind === 'QUEUE_TURN_SOON') return { ttl: String(Math.max(0, Math.min(900, Math.floor((o.validForMs ?? 900_000) / 1000)))), urgency: 'high' };
   if (kind === 'OPEN_LOBBY' || kind === 'CANCELLATION_ALERT') return { ttl: '600', urgency: 'high' };
   if (kind === 'OPEN_VERIFY') return { ttl: '900', urgency: 'normal' };
   if (kind === 'AD') return { ttl: '86400', urgency: 'very-low' };

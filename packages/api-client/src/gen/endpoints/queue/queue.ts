@@ -655,6 +655,112 @@ export const useDeleteMyQueueEntry = <TError = ErrorType<ProblemResponse | Servi
       > => {
       return useMutation(getDeleteMyQueueEntryMutationOptions(options), queryClient);
     }
+    export type createQueueTurnAlertResponse204 = {
+  data: void
+  status: 204
+}
+
+export type createQueueTurnAlertResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createQueueTurnAlertResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createQueueTurnAlertResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createQueueTurnAlertResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
+export type createQueueTurnAlertResponseSuccess = (createQueueTurnAlertResponse204) & {
+  headers: Headers;
+};
+export type createQueueTurnAlertResponseError = (createQueueTurnAlertResponse403 | createQueueTurnAlertResponse404 | createQueueTurnAlertResponse409 | createQueueTurnAlertResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateQueueTurnAlertUrl = (eventId: string,) => {
+
+
+
+
+  return `/v1/queues/${encodeURIComponent(String(eventId))}/turn-alerts`
+}
+
+/**
+ * FR-040, POL-008. 이 사람(pid)의 지금 대기 참여(로비·묶음·번호)에 차례 임박 웹 푸시를 신청한다. 본문이 없다. 먼저 웹 푸시 구독을 등록한다(`POST /v1/push-subscriptions`). 예상 대기가 60초 [가정] 안이 되면 한 번 보낸다. 같은 참여로 다시 불러도 결과가 같다(멱등). 이미 입장했거나 대기를 떠났거나 차례 뒤 15분이 지났으면 보내지 않는다. 다시 줄을 서면 새로 신청한다. 실패하면 화면은 탭 안 알림(제목·알림음)만 쓴다
+ * @summary 차례 임박 웹 푸시 신청(대기실 [차례 알림 받기], ADR-0533)
+ */
+export const createQueueTurnAlert = async (eventId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<createQueueTurnAlertResponseSuccess> => {
+
+  return orvalFetch<createQueueTurnAlertResponseSuccess>(getCreateQueueTurnAlertUrl(eventId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCreateQueueTurnAlertMutationKey = () => ['createQueueTurnAlert'] as const;
+
+export const getCreateQueueTurnAlertMutationOptions = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createQueueTurnAlert>>, TError,CreateQueueTurnAlertMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createQueueTurnAlert>>, TError,CreateQueueTurnAlertMutationVariables, TContext> => {
+
+const mutationKey = getCreateQueueTurnAlertMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createQueueTurnAlert>>, CreateQueueTurnAlertMutationVariables> = (props) => {
+          const {eventId} = props ?? {};
+
+          return  createQueueTurnAlert(eventId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateQueueTurnAlertMutationResult = NonNullable<Awaited<ReturnType<typeof createQueueTurnAlert>>>
+
+    export type CreateQueueTurnAlertMutationError = ErrorType<ProblemResponse | ServiceUnavailableResponse>
+    export type CreateQueueTurnAlertMutationVariables = {eventId: string}
+
+    /**
+ * @summary 차례 임박 웹 푸시 신청(대기실 [차례 알림 받기], ADR-0533)
+ */
+export const useCreateQueueTurnAlert = <TError = ErrorType<ProblemResponse | ServiceUnavailableResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createQueueTurnAlert>>, TError,CreateQueueTurnAlertMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createQueueTurnAlert>>,
+        TError,
+        CreateQueueTurnAlertMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateQueueTurnAlertMutationOptions(options), queryClient);
+    }
     export type getQueueSegmentStateResponse200 = {
   data: QueueState
   status: 200

@@ -49,12 +49,13 @@ const CATEGORY_BY_KIND: Readonly<Record<FanNoticeKind, NotificationInboxCategory
   CANCELLATION_ALERT: 'BOOKING',
   WALLET_OPEN_REMINDER: 'ENTRY',
   ACCOUNT_MERGED_ABSORBED: 'SECURITY',
+  QUEUE_TURN_SOON: 'ENTRY',
   AD: 'AD',
 };
 const UNKNOWN_CATEGORY: NotificationInboxCategory = 'EVENT_ALERT';
 
-/** 알림함에 넣지 않는 종류: 흡수 계정 완료 통지는 로그인할 수 없는 계정의 것이고, SMS 대체는 대표 작업의 사본이다 */
-const SKIP_INBOX_KINDS: ReadonlySet<string> = new Set(['ACCOUNT_MERGED_ABSORBED']);
+/** 알림함에 넣지 않는 종류: 흡수 계정 완료 통지는 로그인할 수 없는 계정의 것이고, 차례 임박은 15분이 지나면 쓸모가 없다. SMS 대체는 대표 작업의 사본이다 */
+const SKIP_INBOX_KINDS: ReadonlySet<string> = new Set(['ACCOUNT_MERGED_ABSORBED', 'QUEUE_TURN_SOON']);
 
 /** 화면이 열 수 있는 같은 출처 상대 경로의 앞부분(notify §4.11). 이 밖의 링크는 대상 화면 기본 경로로 대신한다 */
 const URL_PREFIXES = ['/my/', '/events/', '/help/', '/queue/', '/productions/'] as const;

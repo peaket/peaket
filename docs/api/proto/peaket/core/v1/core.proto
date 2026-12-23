@@ -252,6 +252,37 @@ message SendAbsorbedNoticeResponse {
   bool accepted = 1;
 }
 
+// 부르는 쪽: queue-svc만(ADR-0533, docs/features/queue-admission.md §4 '차례 임박 웹 푸시'). 대기실에서 [차례 알림 받기]를 신청한 사람 가운데
+// 차례가 임박한 사람을 묶어 넘긴다. core-svc notify는 항목마다 발송 작업을 한 번만 적고(중복 키 = queue_entry_id), 대행 발송은 기다리지 않는다.
+// 같은 요청을 다시 받아도 결과가 같다(멱등). 기한(valid_until)이 지난 항목은 적지 않는다.
+service TurnAlertService {
+  rpc SendTurnAlerts(SendTurnAlertsRequest) returns (SendTurnAlertsResponse);
+}
+
+message TurnAlert {
+  // 받는 계정(진입 요청의 계정).
+  string account_id = 1;
+  // 대기 참여 하나의 ID(회차·사람·진입 요청으로 정한 UUID, ADR-0398). 다시 줄을 서면 새 값이다.
+  string queue_entry_id = 2;
+  // 이 알림이 쓸모 있는 끝(유닉스 밀리초). 차례 뒤 15분 유예의 끝을 넘지 않는다.
+  int64 valid_until_ms = 3;
+}
+
+message SendTurnAlertsRequest {
+  string event_id = 1;
+  // 한 번에 100개 [가정]까지.
+  repeated TurnAlert alerts = 2;
+}
+
+message SendTurnAlertsResponse {
+  // 새로 적은 작업 수.
+  int32 created = 1;
+  // 이미 적은 대기 참여 수.
+  int32 duplicate = 2;
+  // 기한이 지나 적지 않은 수.
+  int32 expired = 3;
+}
+
 // 부르는 쪽: ops-svc만(알림 템플릿 관리 SCR-073의 제공자 제출·상태 확인, ADR-0391 결정 5, notify §4.12.3).
 // ops-svc는 알림 템플릿 장부(`notification_template`)의 판·해시·상태·역할·감사를 쥐고, Solapi 키·HMAC·URL과
 // 제공자 필드 옮기기는 core-svc notify가 맡는다. ops-svc는 판이 READY일 때만 제출을 부르고, 같은 request_id는

@@ -93,6 +93,8 @@ import {
   HttpsWebhookTransport,
   mergeNoticeHandlers,
   mergeNoticeServiceDefinition,
+  turnAlertHandlers,
+  turnAlertServiceDefinition,
   NotificationIntake,
   NotificationTemplateSubmissions,
   NotifyBudgetGuard,
@@ -550,6 +552,11 @@ const businessGrpcServices: GrpcServiceBinding[] = [
     // F-06-1 POL-034: identity가 병합 트랜잭션 안에서 흡수 계정 주소를 한 번 넘기는 병합 통지(내부 토큰은 서버 가로채기가 본다)
     definition: mergeNoticeServiceDefinition(),
     handlers: mergeNoticeHandlers(service.app.get(NotificationIntake), (method, err) => service.logger.error({ err, method }, 'MergeNoticeService 처리 실패')),
+  },
+  {
+    // 차례 임박 웹 푸시(ADR-0533). queue-svc만 부른다(내부 토큰은 서버 가로채기가 본다)
+    definition: turnAlertServiceDefinition(),
+    handlers: turnAlertHandlers(service.app.get(NotificationIntake), (method, err) => service.logger.error({ err, method }, 'TurnAlertService 처리 실패')),
   },
   {
     // 수사기관 자료 원천(F-03-8, ADR-0430 결정 4·5): ops-svc만 부르는 관련 게시물(관람 후기) 셈·뽑기, core_app 연결로 review를 읽기만 한다.

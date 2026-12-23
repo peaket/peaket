@@ -13,6 +13,8 @@ import {
   SMS_ALLOWED_KINDS,
   TICKET_KEY_NOTICE_KINDS,
   ticketKeyNoticeDedupKey,
+  TURN_ALERT_BATCH_MAX,
+  TURN_ALERT_SEND_WITHIN_MS,
   WEB_PUSH_PRIMARY_KINDS,
   type FanNoticeKind,
   type NotificationChannel,
@@ -410,6 +412,30 @@ export class NotificationIntake {
       out[r] += 1;
     }
     return out;
+  }
+
+  /**
+   * 차례 임박 웹 푸시(ADR-0533, notify §4.18). queue-svc가 임박한 사람만 묶어 넘긴다. 대기 참여 하나에 작업 하나이고(중복 키),
+   * 구독이 없으면 워커가 조용히 지운다(문자·이메일로 대체하지 않는다). 쓸모 있는 끝이 지난 항목은 적지 않는다
+   */
+  async turnAlerts(i: { eventId: string; alerts: readonly { accountId: string; queueEntryId: string; validUntilMs: number }[] }): Promise<{ created: number; duplicate: number; expired: number }> {
+    if (!/^[A-Za-z0-9_-]{1,64}$/.test(i.eventId) || i.alerts.length > TURN_ALERT_BATCH_MAX) throw new FanNotifyProblem('INVALID', '차례 임박 알림 요청 모양이 올바르지 않습니다');
+    if (!i.alerts.every((a) => isUuid(a.accountId) && isUuid(a.queueEntryId) && Number.isSafeInteger(a.validUntilMs))) throw new FanNotifyProblem('INVALID', '차례 임박 알림 대상이 올바르지 않습니다');
+    const now = this.d.clock.now();
+    const live = i.alerts.filter((a) => a.validUntilMs > now);
+    const results = await this.enqueueMany(
+      live.map((a) => ({
+        kind: 'QUEUE_TURN_SOON' as const,
+        targetId: a.queueEntryId,
+        accountId: a.accountId,
+        channel: 'WEB_PUSH' as const,
+        vars: { url: `/queue/${i.eventId}`, validUntilMs: a.validUntilMs },
+        dedupKey: `QUEUE_TURN_SOON:${a.queueEntryId}:${a.accountId}:WEB_PUSH`,
+        expiresAt: new Date(Math.min(a.validUntilMs, now + TURN_ALERT_SEND_WITHIN_MS)),
+      })),
+    );
+    const created = results.filter((r) => r === 'created').length;
+    return { created, duplicate: results.length - created, expired: i.alerts.length - live.length };
   }
 
   async notice(i: NoticeInput): Promise<'created' | 'duplicate'> {

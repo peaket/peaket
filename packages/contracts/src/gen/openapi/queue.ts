@@ -132,6 +132,16 @@ export const DeleteMyQueueEntryParams = zod.object({
 export const DeleteMyQueueEntryResponse = zod.void()
 
 /**
+ * FR-040, POL-008. 이 사람(pid)의 지금 대기 참여(로비·묶음·번호)에 차례 임박 웹 푸시를 신청한다. 본문이 없다. 먼저 웹 푸시 구독을 등록한다(`POST /v1/push-subscriptions`). 예상 대기가 60초 [가정] 안이 되면 한 번 보낸다. 같은 참여로 다시 불러도 결과가 같다(멱등). 이미 입장했거나 대기를 떠났거나 차례 뒤 15분이 지났으면 보내지 않는다. 다시 줄을 서면 새로 신청한다. 실패하면 화면은 탭 안 알림(제목·알림음)만 쓴다
+ * @summary 차례 임박 웹 푸시 신청(대기실 [차례 알림 받기], ADR-0533)
+ */
+export const CreateQueueTurnAlertParams = zod.object({
+  "eventId": zod.string().describe('대기열 경로(/v1/queues/{eventId}/…)에서는 대기열 식별자다. 회차 대기열은 회차 ID, 인기 MD 대기열은 상품 ID(product.id, 화면 주소 /shop/[productId]/queue의 productId)를 넣는다 [가정](docs/frontend.md §6.2 31번). 두 값 모두 UUIDv7이라 겹치지 않고 queue-svc는 1~64자 불투명 문자열로 다룬다. 그래서 새 경로를 더하지 않는다')
+})
+
+export const CreateQueueTurnAlertResponse = zod.void()
+
+/**
  * FR-007, POL-007. NFR-002. 같은 구간 1,000명이 같은 파일. 매진 시 saleStatus=SOLD_OUT으로 폴링 중단(POL-015). 입장 임박 구간(그 구간의 첫 번호까지 예상 대기 60초 이내) 파일은 Expires = 생성 시각 + 1초, Cache-Control: public(max-age·stale-while-revalidate 없음)으로 내고, 그 밖 구간은 max-age=1, stale-while-revalidate=2다. 브라우저는 cache: no-store로 묻는다. 캐시 응답의 Date는 노출하지 않는다(Access-Control-Expose-Headers: Retry-After, 추천 적용 2026-10-28, ADR-0110). 순번이 없는 로비(셔플 전 참가자)·좌석 선택 화면·공연 상세는 구간 0 파일을 읽는다(ADR-0272 결정 1, ADR-0437)
  * @summary 구간별 대기 상태 파일(인증 없음, 쿠키 없음, CDN 1초 캐시. 입장 임박 구간은 다음 생성 시각까지)
  */

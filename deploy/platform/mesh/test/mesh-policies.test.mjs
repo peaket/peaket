@@ -158,6 +158,8 @@ const GRPC = {
     'peaket.core.v1.ReviewModerationService': ['ops-svc'],
     'peaket.core.v1.SaleReviewService': ['ops-svc'],
     'peaket.core.v1.SupportCaseService': ['ops-svc'],
+    // 차례 임박 웹 푸시: queue-svc만(ADR-0533)
+    'peaket.core.v1.TurnAlertService': ['queue-svc'],
   },
   'identity-svc': {
     'peaket.identity.v1.AccountHoldService': ['ops-svc'],

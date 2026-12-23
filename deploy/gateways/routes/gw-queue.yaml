@@ -48,7 +48,7 @@ spec:
           namespace: queue
           port: 8080
 ---
-# gw-queue-api: 로비·사전 검증·대기 취소·추가 검증 조회와 제출(유효한 팬 토큰)
+# gw-queue-api: 로비·사전 검증·대기 취소·차례 임박 알림 신청·추가 검증 조회와 제출(유효한 팬 토큰)
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
 metadata:
@@ -73,6 +73,9 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/queues/{eventId}/pre-verifications
+        - path:
+            type: PathPrefix
+            value: /v1/queues/{eventId}/turn-alerts
         - path:
             type: PathPrefix
             value: /v1/queues/{eventId}/verification

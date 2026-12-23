@@ -208,6 +208,27 @@ function rateOf(s: StateSnapshot, removed: Removed, generatedAtMs: number): numb
 }
 
 /**
+ * 예상 대기(앞 유효 번호 ÷ 속도)가 withinS초 안인 마지막 번호(차례 임박 웹 푸시, ADR-0533). 화면의 예상 대기와 같은 셈이다.
+ * 속도가 0이면(시작 전·멈춤) 예상 시각이 없어 지금 serving이다
+ */
+export function turnHorizon(s: StateSnapshot, generatedAtMs: number, withinS: number): number {
+  const removed = new Removed(s, s.seq >= 1 ? segmentOf(s.seq) : 0);
+  const rate = rateOf(s, removed, generatedAtMs);
+  if (rate <= 0) return s.serving;
+  const removedUpToServing = removed.upTo(s.serving);
+  // 번호 n의 앞 인원은 n에 따라 줄지 않으므로 반씩 좁힌다
+  const aheadOf = (n: number): number => n - 1 - s.serving - (removed.upTo(n - 1) - removedUpToServing);
+  let lo = s.serving;
+  let hi = Math.max(s.serving, s.seq);
+  while (lo < hi) {
+    const mid = Math.ceil((lo + hi) / 2);
+    if (aheadOf(mid) <= rate * withinS) lo = mid;
+    else hi = mid - 1;
+  }
+  return lo;
+}
+
+/**
  * 남은 좌석 수 칸: 셈이 생성 시각에서 30초 [가정] 안이면 남은 좌석 수와 평균 구매 매수(없거나 1~10 밖이면 2 [가정])를 함께, 아니면 둘 다 뺀다.
  * 셈 시각이 생성 시각보다 5초 [가정] 넘게 앞서면(시계가 어긋난 셈) 뺀다. 앞선 시각이 신선도를 늘리지 않게 한다
  */

@@ -384,6 +384,59 @@ export const coreV1Core: Record<string, unknown> = {
                     }
                   }
                 },
+                "TurnAlertService": {
+                  "methods": {
+                    "SendTurnAlerts": {
+                      "requestType": "SendTurnAlertsRequest",
+                      "responseType": "SendTurnAlertsResponse"
+                    }
+                  }
+                },
+                "TurnAlert": {
+                  "fields": {
+                    "account_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "queue_entry_id": {
+                      "type": "string",
+                      "id": 2
+                    },
+                    "valid_until_ms": {
+                      "type": "int64",
+                      "id": 3
+                    }
+                  }
+                },
+                "SendTurnAlertsRequest": {
+                  "fields": {
+                    "event_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "alerts": {
+                      "rule": "repeated",
+                      "type": "TurnAlert",
+                      "id": 2
+                    }
+                  }
+                },
+                "SendTurnAlertsResponse": {
+                  "fields": {
+                    "created": {
+                      "type": "int32",
+                      "id": 1
+                    },
+                    "duplicate": {
+                      "type": "int32",
+                      "id": 2
+                    },
+                    "expired": {
+                      "type": "int32",
+                      "id": 3
+                    }
+                  }
+                },
                 "NotificationTemplateService": {
                   "methods": {
                     "SubmitNotificationTemplate": {

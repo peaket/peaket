@@ -24,6 +24,9 @@ export const HUMAN_CHECK = {
   siteKey: typeof env.VITE_PEAKET_TURNSTILE_SITEKEY === 'string' ? env.VITE_PEAKET_TURNSTILE_SITEKEY : '',
 };
 
+/** 웹 푸시 공개키(공개 값, 소비자 웹 NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY와 같다). 없으면 탭 안 알림만 쓴다(ADR-0533) */
+export const VAPID_PUBLIC_KEY = typeof env.VITE_PEAKET_VAPID_PUBLIC_KEY === 'string' ? env.VITE_PEAKET_VAPID_PUBLIC_KEY : '';
+
 /** 로비의 숨긴 링크 경로(저장소에 두지 않는다, 빌드 값 없으면 그리지 않는다, ADR-0249) */
 export const HIDDEN_LINK_PATH: string | undefined = typeof env.VITE_PEAKET_HONEYPOT_PATH === 'string' ? env.VITE_PEAKET_HONEYPOT_PATH : undefined;
 

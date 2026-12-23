@@ -49,6 +49,7 @@ export type FanNoticeKind =
   | 'CANCELLATION_ALERT'
   | 'WALLET_OPEN_REMINDER'
   | 'ACCOUNT_MERGED_ABSORBED'
+  | 'QUEUE_TURN_SOON'
   | 'AD';
 
 /** 한 계정이 둘 수 있는 알림 신청 수 상한(남용 방지) */
@@ -98,6 +99,14 @@ const SUBSCRIPTION_KINDS: ReadonlySet<FanNoticeKind> = new Set(['OPEN_LOBBY', 'O
 export const isSubscriptionNotice = (kind: FanNoticeKind): boolean => SUBSCRIPTION_KINDS.has(kind);
 /** 밤에도 웹 푸시를 보내지 않는 채널 규칙: 이메일은 늘 보내고 웹 푸시만 nightPush를 본다 */
 export const nightSkipsWebPush = (kind: FanNoticeKind): boolean => kind !== 'AD';
+
+/**
+ * 차례 임박 알림을 보내 보는 시간 [가정](ADR-0533). 넘으면 버린다. 재시도 간격(1분부터)이 이보다 길어 다시 보내지 않는다:
+ * 늦게 다시 보내면 이미 입장한 사람에게 갈 수 있다. 화면의 탭 안 알림이 대신한다
+ */
+export const TURN_ALERT_SEND_WITHIN_MS = 60_000;
+/** 한 번에 받는 차례 임박 알림 수 [가정](core.proto SendTurnAlertsRequest) */
+export const TURN_ALERT_BATCH_MAX = 100;
 
 /** 문자로 바로 보내는 종류(d5 §9.1 4144: 공연 전날·당일 아침 월렛, 입장 24시간 전 키 미등록) */
 export const SMS_ALLOWED_KINDS: ReadonlySet<FanNoticeKind> = new Set(['WALLET_OPEN_REMINDER', 'BOOKING_CONFIRMED']);
@@ -168,6 +177,7 @@ export const FAN_NOTICE_KINDS: readonly FanNoticeKind[] = [
   'CANCELLATION_ALERT',
   'WALLET_OPEN_REMINDER',
   'ACCOUNT_MERGED_ABSORBED',
+  'QUEUE_TURN_SOON',
   'AD',
 ];
 
@@ -226,6 +236,8 @@ const VARS_ALLOWED: Record<FanNoticeKind, readonly string[]> = {
   CANCELLATION_ALERT: ['title', 'body', 'url', 'eventTitle', 'startsAt'],
   WALLET_OPEN_REMINDER: ['title', 'body', 'url'],
   ACCOUNT_MERGED_ABSORBED: [],
+  // 차례 임박(ADR-0533): 대기실 링크와 알림이 쓸모 있는 끝(밀리초)만
+  QUEUE_TURN_SOON: ['url', 'validUntilMs'],
   AD: ['title', 'body', 'url', 'sender', 'contact', 'unsubscribeUrl'],
 };
 const EMAIL_LIKE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
@@ -400,6 +412,8 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
       return { title: text('title') ?? '취소표가 나왔습니다', body: text('body') ?? '좌석이 돌아왔습니다. 공연 상세에서 확인해 주세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
     case 'WALLET_OPEN_REMINDER':
       return { title: text('title') ?? '월렛 안내', body: text('body') ?? '공연 전날과 당일 아침에 월렛에서 티켓을 열어 두세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+    case 'QUEUE_TURN_SOON':
+      return { title: '차례가 가까워졌습니다', body: '대기실로 돌아와 주세요. 차례가 온 뒤 15분 안에 입장해야 합니다.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
     case 'AD':
       return { title: text('title') ?? '피켓 소식', body: text('body') ?? '', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
   }

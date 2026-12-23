@@ -8,6 +8,7 @@ import { FanReadModule } from './modules/fan-read/index.js';
 import { MemorySaleSuspensionCopies, RedisSaleSuspensionCopies, SaleSuspensionModule, type SaleSuspensionCopies } from './modules/sale/index.js';
 import { ReassessModule, type WaitingIsolationStore } from './modules/reassess/index.js';
 import { type ShuffleProofSource, type StateMirrorSignals, type StateMirrorStore, StateModule, type StateSnapshots } from './modules/state/index.js';
+import { TurnAlertModule, type TurnAlertStore } from './modules/turn-alert/index.js';
 import { VerificationModule, type VerificationModuleOptions, type VerificationStore } from './modules/verification/index.js';
 
 @Module({})
@@ -52,6 +53,8 @@ export class AppModule {
       entryRecord?: { ledger: QueueEntryLedger; recorder: QueueEntryRecorder };
       /** 재평가 대기 격리(F-04-21-consume): 시험은 메모리 저장소·시계를 넘긴다 */
       reassess?: { store?: WaitingIsolationStore; clock?: Clock };
+      /** 차례 임박 웹 푸시 신청(ADR-0533). 알림 서비스 주소가 없으면 넘기지 않고, 신청은 503이다 */
+      turnAlerts?: { store: TurnAlertStore; schedules: EventSchedules };
     },
   ): DynamicModule {
     const entryRecord = o.entryRecord ? { entryRecord: o.entryRecord } : {};
@@ -91,7 +94,7 @@ export class AppModule {
       'redis' in o
         ? ReassessModule.register({ storage: 'redis', redis: o.redis, ...(o.reassess?.clock ? { clock: o.reassess.clock } : {}) })
         : ReassessModule.register({ storage: 'memory', ...(o.reassess?.store ? { store: o.reassess.store } : {}), ...(o.reassess?.clock ? { clock: o.reassess.clock } : {}) });
-    return { module: AppModule, imports: [entry, state, admission, verification, saleSuspension, fanRead, reassess] };
+    return { module: AppModule, imports: [entry, state, admission, verification, saleSuspension, fanRead, reassess, TurnAlertModule.register(o.turnAlerts)] };
   }
 }
 

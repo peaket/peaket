@@ -10,7 +10,7 @@ import { readFileSync } from 'node:fs';
 import type { ServiceDefinition } from '@grpc/grpc-js';
 import { describe, expect, test } from 'vitest';
 import { corePackage } from '../src/modules/catalog/index.js';
-import { mergeNoticeServiceDefinition, notificationTemplateServiceDefinition } from '../src/modules/notify/index.js';
+import { mergeNoticeServiceDefinition, notificationTemplateServiceDefinition, turnAlertServiceDefinition } from '../src/modules/notify/index.js';
 import { supportCaseServiceDefinition } from '../src/modules/support/index.js';
 
 /** 기준 트리에는 아직 없는 이음매(계획 §12.5). 시험마다 불러 없으면 그 시험이 그 까닭으로 실패한다 */
@@ -31,13 +31,14 @@ function serviceNameOf(def: ServiceDefinition): string {
   return name ?? '';
 }
 
-/** main이 업무 gRPC 포트에 싣는 정의 여섯(src/main.ts의 업무 startGrpcServer services와 같은 출처) */
+/** main이 업무 gRPC 포트에 싣는 정의 일곱(src/main.ts의 업무 startGrpcServer services와 같은 출처) */
 const businessDefinitions = async (): Promise<ServiceDefinition[]> => [
   corePackage().AccountMergeCheckService.service,
   corePackage().CatalogAdminService.service,
   supportCaseServiceDefinition(),
   notificationTemplateServiceDefinition(),
   mergeNoticeServiceDefinition(),
+  turnAlertServiceDefinition(),
   (await loadAuthority()).coreAuthorityPackage().AuthorityDataService.service,
 ];
 

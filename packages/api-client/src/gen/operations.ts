@@ -196,6 +196,7 @@ export type OperationId =
   | 'createQueueEntry'
   | 'createQueueLobbyParticipant'
   | 'createQueuePreVerification'
+  | 'createQueueTurnAlert'
   | 'createQueueVerification'
   | 'createReviewImage'
   | 'createReviewReport'
@@ -664,6 +665,7 @@ export const OPERATIONS = {
   createQueueEntry: {operationId: "createQueueEntry",method: "POST",path: "/v1/queues/{eventId}/entries",host: "queue",kind: "write",cookie: true,t0: true},
   createQueueLobbyParticipant: {operationId: "createQueueLobbyParticipant",method: "POST",path: "/v1/queues/{eventId}/lobby-participants",host: "queue",kind: "write",cookie: true},
   createQueuePreVerification: {operationId: "createQueuePreVerification",method: "POST",path: "/v1/queues/{eventId}/pre-verifications",host: "queue",kind: "write",cookie: true},
+  createQueueTurnAlert: {operationId: "createQueueTurnAlert",method: "POST",path: "/v1/queues/{eventId}/turn-alerts",host: "queue",kind: "write",cookie: true},
   createQueueVerification: {operationId: "createQueueVerification",method: "POST",path: "/v1/queues/{eventId}/verification",host: "queue",kind: "write",cookie: true},
   createReviewImage: {operationId: "createReviewImage",method: "POST",path: "/v1/review-images",host: "api",kind: "upload",cookie: true},
   createReviewReport: {operationId: "createReviewReport",method: "POST",path: "/v1/reviews/{reviewId}/reports",host: "api",kind: "write",idempotent: true,cookie: true},

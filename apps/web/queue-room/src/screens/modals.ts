@@ -273,6 +273,7 @@ export function modalBuild(key: ModalKey, d: ModalDeps): ModalBuild {
 }
 
 const ALERT_TEXT: Record<AlertResult, string> = {
+  push: '차례가 가까워지면 알림음으로 알려 드리고, 창을 닫아도 알림을 보내 드립니다',
   granted: '차례가 가까워지면 알림과 알림음으로 알려 드립니다',
   denied: '알림 권한이 없어 탭 제목과 알림음으로 알려 드립니다',
   unsupported: '이 브라우저는 알림을 지원하지 않아 탭 제목과 알림음으로 알려 드립니다',
@@ -315,7 +316,7 @@ function notifySheet(a: AlertApi): ModalBuild {
       title(m, 'np-t', '차례 알림을 이 기기로 받습니다'),
       a.iosInstall() && h('p', { class: 't-sm' }, ALERT_TEXT['ios-install']),
       h('p', { class: 't-sm muted', id: 'np-d' }, '차례가 가까워지면 알림음을 내고, 다른 탭을 보고 있으면 알림을 띄웁니다. 아래 버튼을 누른 뒤에만 브라우저가 알림 권한을 묻습니다.'),
-      h('p', { class: 't-sm muted' }, '권한을 거부하거나 지원하지 않는 브라우저라면 탭 제목과 알림음으로 알려 드립니다. 창을 닫으면 알림이 오지 않습니다.'),
+      h('p', { class: 't-sm muted' }, '권한을 거부하거나 지원하지 않는 브라우저라면 탭 제목과 알림음으로 알려 드립니다. 이때는 창을 닫으면 알림이 오지 않습니다.'),
       status,
       actions(m, on, h('button', { class: 'btn btn-ghost btn-block', type: 'button', onclick: m.close }, '닫기')),
     );

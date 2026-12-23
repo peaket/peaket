@@ -214,6 +214,14 @@ spec:
         - operation:
             paths:
               - /peaket.core.v1.SupportCaseService/*
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/queue/sa/queue-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.core.v1.TurnAlertService/*
 ---
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
