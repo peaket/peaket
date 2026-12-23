@@ -71,6 +71,7 @@ import {
   calculateEventStatement,
   calculateProductStatement,
   dateOnly,
+  disputeKeyReused,
   DISPUTE_WINDOW_BUSINESS_DAYS,
   negativeStatementSourceRef,
   payoutAmountOf,
@@ -511,8 +512,9 @@ export class Settlements {
    * 파트너 이의(T3, settlement §4.2 '이의 받기'). NOTIFIED이고 기한 전(기한 1밀리초 전까지)일 때만 받는다.
    * 이의 행·DISPUTED·감사·STATEMENT_DISPUTED를 한 트랜잭션에 쓰고, 커밋 뒤 CS 처리함 건을 연다(실패해도 이의는 남는다).
    * 남의 정산서 ID는 없는 ID와 같은 404이고 인가 실패 보안 로그를 남긴다(J-T10).
+   * 같은 멱등 키로 다시 온 같은 이의는 새로 접수하지 않고 처음 이의를 돌려준다. 거절된 요청의 키는 남지 않는다(ADR-0525 결정 5).
    */
-  async dispute(promoterId: string, accountId: string, statementId: string, body: { reasonCode: string; detail?: string | undefined }): Promise<{ disputeId: string; statement: StatementView }> {
+  async dispute(promoterId: string, accountId: string, statementId: string, body: { reasonCode: string; detail?: string | undefined }, idempotencyKey?: string): Promise<{ disputeId: string; statement: StatementView }> {
     return guard(async () => {
       validateDispute(body.reasonCode, body.detail);
       const s = await this.d.store.findStatement(promoterId, statementId);
@@ -520,6 +522,8 @@ export class Settlements {
         if (await this.d.store.findStatementById(statementId)) this.d.log?.authzDenied?.({ partnerId: promoterId, accountId, statementId, action: 'dispute', at: this.#now() });
         throw notFound();
       }
+      const replayed = await this.#replayedDispute(accountId, statementId, body, idempotencyKey);
+      if (replayed) return { disputeId: replayed.disputeId, statement: statementView(s) };
       const now = this.#now();
       if (s.status !== 'NOTIFIED') throw new SettlementProblem('settlement-not-disputable', 409, '지금은 이의를 낼 수 없는 정산서입니다');
       // 기한 시각부터 닫힌다(기한 1밀리초 전 이의는 받는다). 자동 확정은 기한 시각부터 한다(같은 시각에 둘 다 되지 않는다)
@@ -533,6 +537,7 @@ export class Settlements {
         submittedAt: now,
         result: null,
         resolvedAt: null,
+        idempotencyKey: idempotencyKey ?? null,
       };
       const audit = this.#audit(statementId, 'NOTIFIED', 'DISPUTED', `dispute-${dispute.reasonCode.toLowerCase()}`, accountId, now);
       const next: StatementRecord = { ...s, status: 'DISPUTED', updatedAt: now };
@@ -546,10 +551,24 @@ export class Settlements {
         events: [statementEvent(next, 'STATEMENT_DISPUTED', now, audit.auditId)],
         insertDispute: dispute,
       });
-      if (!ok) throw stateConflict();
+      if (!ok) {
+        // 같은 요청이 함께 와 먼저 접수됐으면 그 답을 준다
+        const raced = await this.#replayedDispute(accountId, statementId, body, idempotencyKey);
+        if (raced) return { disputeId: raced.disputeId, statement: statementView(next) };
+        throw stateConflict();
+      }
       await this.#openDisputeCase(dispute);
       return { disputeId: dispute.disputeId, statement: statementView(next) };
     });
+  }
+
+  /** 같은 키로 이미 접수한 이의. 다른 정산서나 다른 내용에 쓴 키면 422다 */
+  async #replayedDispute(accountId: string, statementId: string, body: { reasonCode: string; detail?: string | undefined }, idempotencyKey: string | undefined): Promise<DisputeRecord | undefined> {
+    if (idempotencyKey === undefined) return undefined;
+    const first = await this.d.store.findDisputeByKey(accountId, idempotencyKey);
+    if (!first) return undefined;
+    if (first.statementId !== statementId || first.reasonCode !== body.reasonCode || first.detail !== (body.detail ?? '')) throw disputeKeyReused();
+    return first;
   }
 
   /** CS 처리함 '정산 이의' 건을 연다. 열면 case_requested_at을 채우고, 못 열면 로그만 남긴다(정산 일꾼이 다시 보낸다) */

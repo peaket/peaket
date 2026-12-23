@@ -131,8 +131,13 @@ export const statementDispute = pgTable(
     // 0030: ops CS 건 받기 거절 수와 영구 실패 시각(거절 3번 [가정]째, F-07-7 계획 §5.1 (파) (마)). 일시 실패는 세지 않는다
     caseRefusedCount: integer('case_refused_count').notNull().default(0),
     caseFailedAt: at('case_failed_at'),
+    // 0048: 낸 계정이 보낸 멱등 키. 이의 행과 함께 남아, 다시 보낸 요청에 처음 답을 준다(ADR-0525 결정 5)
+    idempotencyKey: text('idempotency_key'),
   },
   (t) => [
+    uniqueIndex('statement_dispute_submitter_key_uidx')
+      .on(t.submittedBy, t.idempotencyKey)
+      .where(sql`${t.idempotencyKey} is not null`),
     check('statement_dispute_reason_check', sql`${t.reasonCode} in ('GROSS_AMOUNT', 'REFUND_AMOUNT', 'COMMISSION', 'OFFSET', 'OTHER')`),
     // SUPERSEDED: 다시 계산으로 옛 판이 바뀌어 닫힘(0033, ADR-0380 결정 6)
     check('statement_dispute_result_check', sql`${t.result} is null or ${t.result} in ('ADJUSTED', 'DISMISSED', 'SUPERSEDED')`),

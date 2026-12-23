@@ -1421,6 +1421,7 @@ erDiagram
         timestamptz case_requested_at "CS 처리함 정산 이의 건을 연 시각. 비면 정산 일꾼이 다시 보낸다(payment 0027, ADR-0368)"
         int case_refused_count "ops CS 건 받기가 거절한 횟수(202 accepted false·400·422, payment 0030, F-07-7 계획 §5.1 (파) 마). 일시 실패는 세지 않는다"
         timestamptz case_failed_at "거절 3번 [가정]째의 영구 실패 시각. 있으면 정산 일꾼이 다시 보내지 않는다"
+        text idempotency_key "낸 계정이 보낸 멱등 키(payment 0048). (submitted_by, idempotency_key)가 유일하다(빈 값 제외). 같은 키로 다시 온 같은 이의에는 처음 답을 준다. 옛 이의는 비었다(ADR-0525)"
     }
     statement_adjustment {
         uuid id PK

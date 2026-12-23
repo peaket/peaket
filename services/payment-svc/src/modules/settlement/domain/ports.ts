@@ -533,7 +533,7 @@ export interface SettlementStore {
    * 상품 정산서가 이미 정산된 항목이나 이미 실은 배송비를 담았으면 아무것도 쓰지 않고 409를 던진다(계산이 겹친 때, ADR-0525 결정 4).
    */
   insertStatement(record: StatementRecord, sources: readonly StatementSource[], notify?: StatementNotification): Promise<boolean>;
-  /** 조건부 전이 한 건. 조건이 맞지 않으면 아무것도 쓰지 않고 false */
+  /** 조건부 전이 한 건. 조건이 맞지 않으면 아무것도 쓰지 않고 false. 넣을 이의의 멱등 키를 그 계정이 다른 이의에 이미 썼으면 422를 던진다 */
   transitionStatement(t: StatementTransition): Promise<boolean>;
   /** 여러 정산서의 조건부 전이를 한 트랜잭션에. 하나라도 맞지 않으면 모두 롤백하고 false */
   transitionStatements(ts: readonly StatementTransition[]): Promise<boolean>;
@@ -550,6 +550,8 @@ export interface SettlementStore {
   /** 그 회차에 다른 파트너의 정산서가 있는가(테넌트 격리 로그, J-T10) */
   hasEventStatementOfOther(promoterId: string, eventId: string): Promise<boolean>;
   listDisputes(statementId: string): Promise<DisputeRecord[]>;
+  /** 그 계정이 그 멱등 키로 낸 이의(다시 보낸 요청의 처음 답, ADR-0525 결정 5) */
+  findDisputeByKey(submittedBy: string, idempotencyKey: string): Promise<DisputeRecord | undefined>;
   /** CS 처리함 건을 아직 열지 못한 열린 이의(오래된 차례) */
   listDisputesAwaitingCase(limit: number): Promise<DisputeRecord[]>;
   markDisputeCaseRequested(disputeId: string, at: Date): Promise<void>;

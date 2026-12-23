@@ -31,6 +31,7 @@ import type {
 import type { AdjustmentRecord } from '../../domain/adjustment.js';
 import {
   ReceivableBalanceConflict,
+  disputeKeyReused,
   productAlreadySettled,
   SettlementProblem,
   TRADE_SETTLEMENTS_TOPIC,
@@ -286,6 +287,7 @@ const disputeRecord = (r: typeof statementDispute.$inferSelect): DisputeRecord =
   caseRequestedAt: r.caseRequestedAt,
   caseRefusedCount: r.caseRefusedCount,
   caseFailedAt: r.caseFailedAt,
+  idempotencyKey: r.idempotencyKey,
 });
 
 const batchRecord = (r: typeof payoutBatch.$inferSelect): PayoutBatchRecord => ({
@@ -633,6 +635,7 @@ export class DrizzleSettlementStore implements SettlementStore {
       return true;
     } catch (e) {
       if (e instanceof TransitionRejected) return false;
+      if (uniqueViolation(e) && violatedConstraint(e) === 'statement_dispute_submitter_key_uidx') throw disputeKeyReused();
       throw e;
     }
   }
@@ -696,7 +699,7 @@ export class DrizzleSettlementStore implements SettlementStore {
     for (const r of t.reverseOffsets ?? []) await this.#reverseOffsetIn(tx, t.statementId, r);
     if (t.insertDispute) {
       const d = t.insertDispute;
-      await tx.insert(statementDispute).values({ id: d.disputeId, statementId: d.statementId, reasonCode: d.reasonCode, detail: d.detail, submittedBy: d.submittedBy, submittedAt: d.submittedAt, result: null, resolvedAt: null });
+      await tx.insert(statementDispute).values({ id: d.disputeId, statementId: d.statementId, reasonCode: d.reasonCode, detail: d.detail, submittedBy: d.submittedBy, submittedAt: d.submittedAt, result: null, resolvedAt: null, idempotencyKey: d.idempotencyKey ?? null });
     }
     if (t.resolveDispute) {
       const r = t.resolveDispute;
@@ -849,6 +852,15 @@ export class DrizzleSettlementStore implements SettlementStore {
   async listDisputes(statementId: string): Promise<DisputeRecord[]> {
     const rows = await this.db.db.select().from(statementDispute).where(eq(statementDispute.statementId, statementId)).orderBy(desc(statementDispute.submittedAt));
     return rows.map(disputeRecord);
+  }
+
+  async findDisputeByKey(submittedBy: string, idempotencyKey: string): Promise<DisputeRecord | undefined> {
+    const rows = await this.db.db
+      .select()
+      .from(statementDispute)
+      .where(and(eq(statementDispute.submittedBy, submittedBy), eq(statementDispute.idempotencyKey, idempotencyKey)))
+      .limit(1);
+    return rows[0] ? disputeRecord(rows[0]) : undefined;
   }
 
   async listDisputesAwaitingCase(limit: number): Promise<DisputeRecord[]> {

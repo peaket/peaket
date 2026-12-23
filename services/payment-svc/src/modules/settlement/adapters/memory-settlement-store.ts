@@ -30,6 +30,7 @@ import { isLivePayout, isUnansweredPayout, PULLED_STATEMENT_STATUSES } from '../
 import { decodeReceivableCursor, encodeReceivableCursor } from '../domain/receivable-cursor.js';
 import {
   ReceivableBalanceConflict,
+  disputeKeyReused,
   productAlreadySettled,
   SettlementProblem,
   TRADE_SETTLEMENTS_TOPIC,
@@ -211,6 +212,7 @@ export class MemorySettlementStore implements SettlementStore {
         moves.push({ moveId: r.reversalId, receivableId: r.receivableId, statementId: t.statementId, amount: r.amount, kind: 'REVERSAL', reversesId: r.moveId, movedAt: r.at });
       }
       statements.set(t.statementId, next);
+      if (t.insertDispute?.idempotencyKey && this.#disputeByKey(t.insertDispute.submittedBy, t.insertDispute.idempotencyKey)) throw disputeKeyReused();
       if (t.insertDispute) disputes.set(t.insertDispute.disputeId, { ...t.insertDispute, result: null, resolvedAt: null });
       if (t.resolveDispute) {
         const r = t.resolveDispute;
@@ -437,6 +439,12 @@ export class MemorySettlementStore implements SettlementStore {
   }
   async listDisputes(statementId: string) {
     return [...this.disputes.values()].filter((d) => d.statementId === statementId).sort((a, b) => b.submittedAt.getTime() - a.submittedAt.getTime());
+  }
+  #disputeByKey(submittedBy: string, idempotencyKey: string): DisputeRecord | undefined {
+    return [...this.disputes.values()].find((d) => d.submittedBy === submittedBy && d.idempotencyKey === idempotencyKey);
+  }
+  async findDisputeByKey(submittedBy: string, idempotencyKey: string) {
+    return this.#disputeByKey(submittedBy, idempotencyKey);
   }
   async listDisputesAwaitingCase(limit: number) {
     return [...this.disputes.values()]

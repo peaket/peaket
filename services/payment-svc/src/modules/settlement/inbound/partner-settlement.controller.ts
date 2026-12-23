@@ -67,9 +67,10 @@ export class PartnerSettlementController {
     @CurrentPrincipal() me: Principal,
     @Res({ passthrough: true }) reply: Reply,
   ) {
-    if (!parseIdempotencyKey(idempotencyKey)) throw idempotencyKeyInvalid();
+    const key = parseIdempotencyKey(idempotencyKey);
+    if (!key) throw idempotencyKeyInvalid();
     void reply.header('cache-control', 'no-store');
-    await this.settlements.dispute(tenantOf(me), me.accountId, params.statementId.toLowerCase(), body);
+    await this.settlements.dispute(tenantOf(me), me.accountId, params.statementId.toLowerCase(), body, key);
   }
 
   /** 지금 정산 계좌(SCR-020, F-07-7 ADR-0370 결정 5). ETag = 판, PUT의 If-Match로 보낸다 */

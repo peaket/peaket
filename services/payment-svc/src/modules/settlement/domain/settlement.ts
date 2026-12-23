@@ -126,6 +126,9 @@ export class SettlementProblem extends Error {
   }
 }
 
+/** 같은 멱등 키를 다른 정산서나 다른 내용의 이의에 썼다(docs/api/guidelines.md §4) */
+export const disputeKeyReused = () => new SettlementProblem('idempotency-key-reused', 422, '같은 멱등 키를 다른 이의에 썼습니다');
+
 /** 겹친 계산이 같은 상품 항목이나 배송비를 먼저 정산서에 실었다(ADR-0525 결정 4). 아무것도 쓰지 않았다 */
 export const productAlreadySettled = () => new SettlementProblem('product-already-settled', 409, '다른 계산이 같은 상품 항목이나 배송비를 먼저 정산서에 실었습니다');
 
@@ -327,6 +330,8 @@ export interface DisputeRecord {
   /** ops 거절 횟수·영구 실패 시각(payment 0030, F-07-7 계획 §5.1 (파) (마)) */
   caseRefusedCount?: number;
   caseFailedAt?: Date | null;
+  /** 낸 계정이 보낸 멱등 키(payment 0048). 그 전의 이의는 비었다 */
+  idempotencyKey?: string | null;
 }
 
 /** 정산서 상태 전이 감사(A1V-12). 돈이 나가는 전이의 사유·행위자·이전 상태를 남긴다. */

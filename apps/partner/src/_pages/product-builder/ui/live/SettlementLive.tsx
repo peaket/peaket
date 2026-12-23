@@ -1,6 +1,6 @@
 'use client';
 // SCR-023 [상품 정산] 실제 API 판(openapi listPartnerProductSettlements·createPartnerSettlementDispute).
-// 이의는 답을 잃고 다시 보내면 서버가 처음 답 대신 409를 준다. 그래서 거절되면 목록을 다시 읽어 접수됐는지 본다.
+// 이의를 같은 키로 다시 보내면 서버가 처음 답을 준다. 409는 다른 창이나 다른 사람이 먼저 냈다는 뜻일 수 있어 목록을 다시 읽어 본다.
 import { useState } from 'react';
 import { ADMIN_ONLY_REASON } from '@/entities/partner-user';
 import { AdminOnly, useAdminGate } from '@/features/admin-only';
