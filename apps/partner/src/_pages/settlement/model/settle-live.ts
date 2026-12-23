@@ -153,6 +153,9 @@ export const DISPUTE_REASONS: readonly { code: DisputeReasonCode; label: string;
   { code: 'OTHER', label: '그 밖의 사유', help: '위에 없는 사유입니다. 설명을 적어야 보냅니다' },
 ];
 
+/** 이의를 보냈지만 답을 듣지 못했다. 다시 보내면 처음 멱등 키를 써서 두 번 접수되지 않는다(ADR-0520) */
+export const DISPUTE_ANSWER_LOST = '답을 받지 못했습니다. 이의가 이미 접수됐을 수 있습니다. 같은 내용으로 다시 눌러도 두 번 접수되지 않습니다';
+
 /** 이의 제기 오류 → 화면 안내 글. 서버 title·detail 원문은 싣지 않는다 */
 export function disputeProblemMessage(problem: ProblemShape): string {
   if (problem.status === 409 && problem.type === 'settlement-dispute-window-closed') return '이의 기간이 끝났습니다';

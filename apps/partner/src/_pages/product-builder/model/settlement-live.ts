@@ -60,6 +60,19 @@ export function periodText(s: SettlementStatement): string {
   return `${s.periodStart ?? '—'} ~ ${s.periodEnd ?? '—'}`;
 }
 
+/**
+ * 가장 최근 주에 낸 정산서의 지급액 합계(결제 상점마다 한 장이라 여럿일 수 있다). 새 판으로 바뀐 옛 판은 뺀다.
+ * 정산서가 없으면 null이고, 모르는 금액이 섞이면 금액이 null이다.
+ */
+export function latestWeekPayout(statements: readonly SettlementStatement[]): { period: string; count: number; amount: number | null } | null {
+  const current = statements.filter((s) => s.status !== 'SUPERSEDED' && s.periodStart);
+  const start = current.map((s) => s.periodStart!).reduce((a, b) => (a > b ? a : b), '');
+  const week = current.filter((s) => s.periodStart === start);
+  if (week.length === 0) return null;
+  const amounts = week.map((s) => s.payoutAmount);
+  return { period: periodText(week[0]!), count: week.length, amount: amounts.every((a) => typeof a === 'number') ? amounts.reduce((sum, a) => sum + a, 0) : null };
+}
+
 export function statementTitle(s: SettlementStatement): string {
   return s.pgStore ? PG_STORE_LABEL[s.pgStore] : s.pg === 'PORTONE' ? '포트원' : '토스페이먼츠';
 }

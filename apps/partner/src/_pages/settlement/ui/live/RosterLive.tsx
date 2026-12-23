@@ -3,25 +3,16 @@
 // 명단 보기·내려받기는 파트너 관리자만. 내려받기는 비밀번호·TOTP·패스키 재인증(act BOOKER_EXPORT) 뒤에만 된다.
 import { useState } from 'react';
 import { useAdminGate } from '@/features/admin-only';
-import { createAttendeeExport, listAttendeeExports, listAttendees } from '@/shared/api/partner-live';
+import { createAttendeeExport, listAttendeeExports, listAttendees, type AttendeePage, type AttendeeRow } from '@/shared/api/partner-live';
 import { isPartnerAdminRequired, isProblem, isRetentionEnded } from '@/shared/api/problem';
 import { requestBookerExportReauth } from '@/shared/api/reauth';
+import { saveBlob } from '@/shared/lib/save-blob';
+import { usePagedList } from '@/shared/lib/use-paged-list';
 import { EmptyCard, ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
+import { ListRest } from '@/shared/ui/ListRest';
 import { Modal } from '@/shared/ui/Modal';
 import { checkAttendeeExportReason, downloadName, exportCount, exportFormatLabel, exportResult, exportWhen, reauthErrorView } from '../../model/roster-live';
 import { useRoundChoice } from './use-round-choice';
-
-function saveBlob(blob: Blob, filename: string) {
-  const url = URL.createObjectURL(blob);
-  const a = document.createElement('a');
-  a.href = url;
-  a.download = filename;
-  a.rel = 'noopener';
-  document.body.append(a);
-  a.click();
-  a.remove();
-  setTimeout(() => URL.revokeObjectURL(url), 30_000);
-}
 
 function AdminLock() {
   return (
@@ -43,6 +34,12 @@ function LogLock() {
     </div>
   );
 }
+
+const PAGE_SIZE = 100;
+
+/** 계약에는 PDF도 있지만 서버가 아직 만들지 못한다(503 export-format-unavailable). 만들 수 있는 형식만 고르게 한다 */
+const ROSTER_FORMATS = ['XLSX', 'CSV'] as const;
+type RosterFormat = (typeof ROSTER_FORMATS)[number];
 
 export interface LiveRound {
   eventId: string;
@@ -71,20 +68,23 @@ export function LiveRosterPanel(props: LiveRosterPanelProps) {
 function AdminRoster({ eventName, rounds, startRound }: AdminRosterProps) {
   const { noteRefusal } = useAdminGate();
   const [selected, setSelected] = useRoundChoice(rounds, startRound);
-  const page = useAsync(`attendees:${selected}`, (signal) =>
-    !selected ? Promise.resolve({ items: [], nextCursor: null, bookingCount: 0, ticketCount: 0, asOf: new Date().toISOString() }) : listAttendees(selected, { limit: 100 }, signal),
-  );
+  const { list, reload, readMore } = usePagedList<AttendeeRow, AttendeePage>({
+    key: `attendees:${selected}`,
+    start: () => (cursor, signal) => listAttendees(selected, { limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) }, signal),
+    idOf: (row) => row.orderId,
+  });
+  const roundLabelOf = (eventId: string): string => rounds.find((r) => r.eventId === eventId)?.label ?? '회차를 확인할 수 없음';
   const [open, setOpen] = useState(false);
   const [reason, setReason] = useState('');
-  const [format, setFormat] = useState<'CSV' | 'XLSX' | 'PDF'>('XLSX');
+  const [format, setFormat] = useState<RosterFormat>('XLSX');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [message, setMessage] = useState<string | null>(null);
 
-  const retention = page.status === 'error' && isRetentionEnded(page.error);
-  const forbidden = page.status === 'error' && isProblem(page.error) && page.error.status === 403;
+  const retention = list.status === 'failed' && isRetentionEnded(list.error);
+  const forbidden = list.status === 'failed' && isProblem(list.error) && list.error.status === 403;
 
   async function doExport() {
     const reasonError = checkAttendeeExportReason(reason);
@@ -142,7 +142,7 @@ function AdminRoster({ eventName, rounds, startRound }: AdminRosterProps) {
           <div className="banner-body">{message}</div>
         </div>
       ) : null}
-      {page.status === 'loading' ? <LoadingCard label="예매자 명단을 불러오는 중입니다" /> : null}
+      {list.status === 'loading' ? <LoadingCard label="예매자 명단을 불러오는 중입니다" /> : null}
       {retention ? (
         <div className="card-flat pad col" style={{ gap: 6 }}>
           <p className="t-sm fw-b">
@@ -152,13 +152,13 @@ function AdminRoster({ eventName, rounds, startRound }: AdminRosterProps) {
         </div>
       ) : null}
       {forbidden ? <AdminLock /> : null}
-      {page.status === 'error' && !retention && !forbidden ? <ErrorCard error={page.error} onRetry={page.reload} fallback="예매자 명단을 불러오지 못했습니다" /> : null}
+      {list.status === 'failed' && !retention && !forbidden ? <ErrorCard error={list.error} onRetry={reload} fallback="예매자 명단을 불러오지 못했습니다" /> : null}
 
-      {page.status === 'ready' ? (
+      {list.status === 'ready' ? (
         <>
           <div className="row between wrap" style={{ gap: 8, alignItems: 'flex-end' }}>
             <span className="t-sm muted num">
-              {`예매 ${page.data.bookingCount.toLocaleString('ko-KR')}건 · ${page.data.ticketCount.toLocaleString('ko-KR')}매`}
+              {`예매 ${list.firstPage.bookingCount.toLocaleString('ko-KR')}건 · ${list.firstPage.ticketCount.toLocaleString('ko-KR')}매`}
             </span>
             <div className="col" style={{ gap: 4, alignItems: 'flex-end' }}>
               <button className="btn btn-outline" type="button" onClick={() => setOpen(true)} aria-describedby="rs-dl-h">
@@ -170,12 +170,12 @@ function AdminRoster({ eventName, rounds, startRound }: AdminRosterProps) {
               </span>
             </div>
           </div>
-          {page.data.items.length === 0 ? (
+          {list.items.length === 0 && list.nextCursor === null ? (
             <EmptyCard title="예매자가 없습니다" />
           ) : (
             <div className="table-wrap table-scroll" role="region" aria-label="예매자 명단 표" tabIndex={0}>
               <table className="table dense">
-                <caption className="sr-only">예매자 명단, 동의 범위 항목만 가려서 표시</caption>
+                <caption className="sr-only">{eventName} 예매자 명단, 동의 범위 항목만 가려서 표시</caption>
                 <thead>
                   <tr>
                     <th scope="col">예매자</th>
@@ -189,12 +189,12 @@ function AdminRoster({ eventName, rounds, startRound }: AdminRosterProps) {
                   </tr>
                 </thead>
                 <tbody>
-                  {page.data.items.map((r) => (
+                  {list.items.map((r) => (
                     <tr key={r.orderId}>
                       <td>{r.buyerNameMasked}</td>
                       <td className="mono">{r.buyerPhoneMasked}</td>
                       <td className="mono">{r.orderId}</td>
-                      <td className="num">{r.eventId}</td>
+                      <td className="num">{roundLabelOf(r.eventId)}</td>
                       <td>{r.seats.map((s) => s.seatLabel).filter(Boolean).join(', ') || '—'}</td>
                       <td className="r">{r.ticketCount}</td>
                     </tr>
@@ -203,6 +203,7 @@ function AdminRoster({ eventName, rounds, startRound }: AdminRosterProps) {
               </table>
             </div>
           )}
+          <ListRest list={list} onMore={readMore} />
         </>
       ) : null}
 
@@ -225,7 +226,7 @@ function AdminRoster({ eventName, rounds, startRound }: AdminRosterProps) {
               파일 형식 (필수)
             </legend>
             <div className="row" style={{ gap: 24 }}>
-              {(['CSV', 'XLSX', 'PDF'] as const).map((f) => (
+              {ROSTER_FORMATS.map((f) => (
                 <label key={f} className="check-row">
                   <input className="rd" type="radio" name="dl-fmt" checked={format === f} onChange={() => setFormat(f)} />
                   {f}
@@ -287,7 +288,7 @@ export function LiveExportLogPanel(props: LiveExportLogPanelProps) {
 function AdminExportLog({ eventName, rounds, startRound }: AdminExportLogProps) {
   const [selected, setSelected] = useRoundChoice(rounds, startRound);
   const page = useAsync(`exports:${selected}`, (signal) =>
-    !selected ? Promise.resolve({ items: [], nextCursor: null }) : listAttendeeExports(selected, { limit: 100 }, signal),
+    !selected ? Promise.resolve({ items: [], nextCursor: null }) : listAttendeeExports(selected, { limit: PAGE_SIZE }, signal),
   );
   if (page.status === 'error' && isPartnerAdminRequired(page.error)) return <LogLock />;
 
@@ -319,6 +320,7 @@ function AdminExportLog({ eventName, rounds, startRound }: AdminExportLogProps) 
       {page.status === 'loading' ? <LoadingCard label="다운로드 이력을 불러오는 중입니다" /> : null}
       {page.status === 'error' ? <ErrorCard error={page.error} onRetry={page.reload} fallback="다운로드 이력을 불러오지 못했습니다" /> : null}
       {page.status === 'ready' && page.data.items.length === 0 ? <EmptyCard title="내려받은 기록이 없습니다" /> : null}
+      {page.status === 'ready' && page.data.items.length >= PAGE_SIZE ? <p className="t-xs muted">가장 최근 {PAGE_SIZE}건만 보입니다.</p> : null}
       {page.status === 'ready' && page.data.items.length > 0 ? (
         <div className="table-wrap table-scroll" role="region" aria-label="다운로드 이력 표" tabIndex={0}>
           <table className="table dense">

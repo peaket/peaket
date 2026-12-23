@@ -4,12 +4,13 @@
 // 계좌는 정산서에 끝 4자리만 오고 이 판은 계좌를 그리지 않는다. 상계 내역 줄은 다른 기능 몫이라 그리지 않는다(F-07-8).
 import { useState } from 'react';
 import { AdminOnly, useAdminGate } from '@/features/admin-only';
-import { createSettlementDispute, listEventSettlements } from '@/shared/api/partner-live';
-import { isProblem } from '@/shared/api/problem';
+import { StatementDownload } from '@/features/statement-download';
+import { createSettlementDispute, downloadEventStatements, listEventSettlements } from '@/shared/api/partner-live';
+import { isAnswerLost, isProblem } from '@/shared/api/problem';
 import { useAttemptKeys, type AttemptKeys } from '@/shared/lib/use-attempt-keys';
 import { EmptyCard, ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
 import { Modal } from '@/shared/ui/Modal';
-import { DISPUTE_REASONS, disputeProblemMessage, settleStatementsView, type DisputeReasonCode, type SettleItemView } from '../../model/settle-live';
+import { DISPUTE_ANSWER_LOST, DISPUTE_REASONS, disputeProblemMessage, settleStatementsView, type DisputeReasonCode, type SettleItemView } from '../../model/settle-live';
 import { useRoundChoice } from './use-round-choice';
 
 export interface LiveSettleRound {
@@ -19,13 +20,17 @@ export interface LiveSettleRound {
 
 function DisputeDialog({ item, keys, onClose, onDone, onRefused }: { item: SettleItemView; keys: AttemptKeys; onClose: () => void; onDone: () => void; onRefused: (text: string) => void }) {
   const { noteRefusal } = useAdminGate();
-  const [reasonCode, setReasonCode] = useState<DisputeReasonCode>('GROSS_AMOUNT');
+  const [reasonCode, setReasonCode] = useState<DisputeReasonCode | null>(null);
   const [detail, setDetail] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const needDetail = reasonCode === 'OTHER';
 
   async function submit() {
+    if (reasonCode === null) {
+      setError('이의 사유를 골라 주세요');
+      return;
+    }
     if (needDetail && !detail.trim()) {
       setError(disputeProblemMessage({ status: 422 }));
       return;
@@ -37,7 +42,7 @@ function DisputeDialog({ item, keys, onClose, onDone, onRefused }: { item: Settl
       await keys.send(item.statementId, JSON.stringify(body), (key) => createSettlementDispute(item.statementId, body, key));
       onDone();
     } catch (e) {
-      const text = isProblem(e) ? disputeProblemMessage(e) : '서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
+      const text = isAnswerLost(e) || !isProblem(e) ? DISPUTE_ANSWER_LOST : disputeProblemMessage(e);
       if (noteRefusal(e)) onRefused(text);
       else setError(text);
     } finally {
@@ -174,7 +179,8 @@ export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly LiveS
             <h3 className="t-md fw-b" id="ps-live-h">
               결제사별 정산서
             </h3>
-            <span className="t-xs muted">회차가 끝난 다음 영업일에 계산 · 통지 뒤 2영업일 안에 이의를 낼 수 있습니다</span>
+            <StatementDownload key={selected} subject={`${rounds.find((r) => r.eventId === selected)?.label ?? ''} 회차`} download={(format) => downloadEventStatements(selected, format)} />
+            <span className="t-xs muted md:w-full">회차가 끝난 다음 영업일에 계산 · 통지 뒤 2영업일 안에 이의를 낼 수 있습니다</span>
           </div>
           {view.groups.map((g) => (
             <div key={g.pg} className="col" style={{ gap: 8 }}>

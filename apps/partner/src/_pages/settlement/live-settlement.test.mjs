@@ -604,3 +604,64 @@ for (const x of LONG_WAIT) {
     assert.equal(s.alerts(), '');
   });
 }
+
+/* ---------- 정산서 내려받기·이의·명단 더 보기(ADR-0537, ADR-0520) ---------- */
+
+const pressed = async (s, name) => s.click(one(s.buttons(name), `[${name}]`));
+const openDialog = (s) => one(s.all((n) => n.getAttribute('role') === 'dialog' && n.getAttribute('aria-modal') === 'true'), '열린 창');
+
+test('FR-062 이의 창은 사유를 고르지 않은 채 열리고, 고르지 않으면 보내지 않는다. 답을 잃고 다시 보내면 처음 멱등 키를 쓴다', async (t) => {
+  const DISPUTE = `POST /v1/partner/settlements/${statementOf(R1).statementId}/disputes`;
+  const s = await openSettlement(t, { server: serverWith({ [`GET ${readOf(R1, 'settlements')}`]: ok([statementOf(R1)]), [DISPUTE]: offline }) });
+  await opened(s);
+  await s.until(() => s.buttons('이의 제기').length > 0, '정산서');
+  await s.click(s.buttons('이의 제기')[0]);
+  const reasons = () => flat(openDialog(s)).filter((n) => n.getAttribute('type') === 'radio');
+  assert.deepEqual(reasons().map((n) => n.props.checked), Array(5).fill(false));
+  await pressed(s, '이의 제기하기');
+  assert.match(textOf(openDialog(s)), /이의 사유를 골라 주세요/);
+  assert.deepEqual(s.server.writes(), []);
+  await s.check(reasons()[2]);
+  await pressed(s, '이의 제기하기');
+  await s.until(() => /이미 접수됐을 수 있습니다/.test(textOf(openDialog(s))), '답을 잃었다는 글');
+  s.server.routes[DISPUTE] = status(204);
+  await pressed(s, '이의 제기하기');
+  await s.until(() => /이의를 접수했습니다/.test(words(s)), '접수');
+  const sent = s.server.calls.filter((c) => `${c.method} ${c.path}` === DISPUTE);
+  // 연결이 끊기면 클라이언트도 스스로 다시 보내므로 수는 세지 않는다
+  assert.ok(sent.length >= 2);
+  assert.deepEqual([...new Set(sent.map((c) => c.body))].map((body) => JSON.parse(body)), [{ reasonCode: 'COMMISSION' }]);
+  assert.equal(new Set(sent.map((c) => c.headers['idempotency-key'])).size, 1);
+});
+
+test('FR-027 실무자도 고른 회차의 정산서를 고른 형식으로 내려받는다. 실패하면 창에 남아 까닭을 말한다', async (t) => {
+  const EXPORT = `POST ${readOf(R1, 'settlement-exports')}`;
+  const s = await openSettlement(t, { server: serverWith({ [SESSION]: ok(MEMBER), [`GET ${readOf(R1, 'settlements')}`]: ok([statementOf(R1)]), [EXPORT]: status(500) }) });
+  await opened(s);
+  await s.until(() => s.buttons(/정산서 내려받기$/).length > 0, '내려받기 버튼');
+  await s.click(s.buttons(/정산서 내려받기$/)[0]);
+  assert.match(textOf(openDialog(s)), /12\/25\(금\) 00:30/);
+  await s.check(flat(openDialog(s)).filter((n) => n.getAttribute('type') === 'radio')[2]);
+  await pressed(s, '파일 받기');
+  await s.until(() => /서버가 응답하지 못했습니다/.test(textOf(openDialog(s))), '실패');
+  s.server.routes[EXPORT] = () => new Response('%PDF-1.4', { headers: { 'content-type': 'application/pdf', 'content-disposition': "attachment; filename*=UTF-8''settle.pdf" } });
+  await pressed(s, '파일 받기');
+  await s.until(() => s.all((n) => n.getAttribute('aria-modal') === 'true').length === 0, '창이 닫힘');
+  assert.deepEqual(s.server.calls.filter((c) => `${c.method} ${c.path}` === EXPORT).map((c) => JSON.parse(c.body)), Array(2).fill({ format: 'PDF' }));
+});
+
+test('FR-027 예매자 명단은 [ 더 보기 ]로 끝까지 잇고 회차를 일시로 적는다. 서버가 만들지 못하는 PDF는 고를 수 없다', async (t) => {
+  const rowOf = (n) => ({ orderId: `0190f3a1-7c2e-7a00-8000-0000000${String(n).padStart(5, '0')}`, buyerNameMasked: '이*름', buyerPhoneMasked: '010-****-0000', eventId: R1, seats: [{ seatLabel: `1열 ${n}번`, tier: 'R' }], ticketCount: 1 });
+  const pageOf = (from, count, nextCursor) => ({ items: Array.from({ length: count }, (_, i) => rowOf(from + i)), nextCursor, bookingCount: 103, ticketCount: 103, asOf: '2026-12-22T00:00:00.000Z' });
+  const s = await openSettlement(t, { server: serverWith({ [`GET ${readOf(R1, 'attendees')}`]: (req) => ok(req.query.includes('cursor=next') ? pageOf(101, 3, null) : pageOf(1, 100, 'next'))() }) });
+  await opened(s);
+  await openTab(s, '예매자 명단');
+  await s.until(() => words(s).includes('1열 100번'), '첫 쪽');
+  assert.ok(!words(s).includes('1열 101번'));
+  await pressed(s, '더 보기');
+  await s.until(() => words(s).includes('1열 103번'), '다음 쪽');
+  assert.equal(s.buttons('더 보기').length, 0);
+  assert.ok(words(s).includes(KST_LABEL[R1]) && !words(s).includes(R1), '회차를 ID로 적었다');
+  await pressed(s, '명단 내려받기');
+  assert.deepEqual(flat(openDialog(s)).filter((n) => n.tag === 'label' && /^(XLSX|CSV|PDF)$/.test(nameOf(n))).map(nameOf), ['XLSX', 'CSV']);
+});

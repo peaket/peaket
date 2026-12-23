@@ -1,7 +1,7 @@
 // J-T18 상품 정산서 화면의 금액·상태·이의 기한(SCR-023 §4.5). 읽지 못했을 때는 product-reads.test.mjs의 MS-16이 본다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canDispute, periodText, statementTitle, statusBadge, statusText, won } from './settlement-live.ts';
+import { canDispute, latestWeekPayout, periodText, statementTitle, statusBadge, statusText, won } from './settlement-live.ts';
 
 const statement = (over = {}) => ({
   statementId: 's1',
@@ -43,4 +43,17 @@ test('J-T18 이의는 통지 뒤 2영업일 안에만 낼 수 있다', () => {
   assert.equal(canDispute(statement({ status: 'CONFIRMED', disputeDueAt: '2099-01-01T00:00:00.000Z' })), false);
   assert.equal(canDispute(statement({ status: 'DISPUTED', disputeDueAt: '2099-01-01T00:00:00.000Z' })), false);
   assert.equal(canDispute(statement({ disputeDueAt: undefined })), false);
+});
+
+test('SCR-023 가장 최근 주의 지급액: 그 주의 정산서만 상점마다 더한다. 옛 주와 새 판으로 바뀐 판은 빼고, 모르는 금액이 있으면 합계를 말하지 않는다', () => {
+  const week = { periodStart: '2026-10-12', periodEnd: '2026-10-18' };
+  const list = [
+    statement({ ...week, payoutAmount: 100, status: 'SUPERSEDED' }),
+    statement({ payoutAmount: 7_000 }),
+    statement({ ...week, payoutAmount: 2_000 }),
+    statement({ ...week, pgStore: 'STANDARD', payoutAmount: -500 }),
+  ];
+  assert.deepEqual(latestWeekPayout(list), { period: '2026-10-12 ~ 2026-10-18', count: 2, amount: 1_500 });
+  assert.equal(latestWeekPayout([...list, statement({ ...week, payoutAmount: undefined })]).amount, null);
+  assert.equal(latestWeekPayout([]), null);
 });

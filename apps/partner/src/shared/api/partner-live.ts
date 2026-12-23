@@ -550,6 +550,22 @@ export async function listEventSettlements(eventId: string, signal?: AbortSignal
   return partnerApi().request<SettlementStatement[]>(OPERATIONS.getPartnerEventSettlements, { params: { eventId }, signal });
 }
 
+export type StatementFileFormat = 'CSV' | 'XLSX' | 'PDF';
+
+/** 회차의 결제사별 정산서 내려받기 */
+export async function downloadEventStatements(eventId: string, format: StatementFileFormat): Promise<DownloadedFile> {
+  const { partnerApi, OPERATIONS } = await load();
+  const r = await partnerApi().send<Blob | string>(OPERATIONS.createPartnerEventSettlementExport, { params: { eventId }, body: { format }, timeoutMs: 60_000 });
+  return { blob: asBlob(r.data, r.headers), filename: filenameOf(r.headers, `회차정산서.${format.toLowerCase()}`) };
+}
+
+/** 정산서 하나 내려받기(상품 정산서) */
+export async function downloadStatement(statementId: string, format: StatementFileFormat): Promise<DownloadedFile> {
+  const { partnerApi, OPERATIONS } = await load();
+  const r = await partnerApi().send<Blob | string>(OPERATIONS.createPartnerSettlementExport, { params: { statementId }, body: { format }, timeoutMs: 60_000 });
+  return { blob: asBlob(r.data, r.headers), filename: filenameOf(r.headers, `정산서.${format.toLowerCase()}`) };
+}
+
 /* ---------- 예매자 명단·다운로드 이력 ---------- */
 
 export async function listAttendees(
@@ -709,6 +725,8 @@ export interface PartnerGateStatus {
   devices?: PartnerGateDevice[];
   /** 구역별 입장 수(PASS, VERIFY 제외) */
   entriesByZone?: Record<string, number>;
+  /** 구역별 입장할 수 있는 티켓 수. 기기를 배치할 구역 목록으로도 쓴다 */
+  ticketsByZone?: Record<string, number>;
   /** 거부 사유별 건수(REJECT) */
   rejectsByReason?: Record<string, number>;
   openFlags?: number;
@@ -739,6 +757,18 @@ export interface PartnerGateFlagPage {
 export async function getPartnerEventGateStatus(eventId: string, signal?: AbortSignal): Promise<PartnerGateStatus> {
   const { partnerApi, OPERATIONS } = await load();
   return partnerApi().request<PartnerGateStatus>(OPERATIONS.getPartnerEventGateStatus, { params: { eventId }, signal });
+}
+
+/** 기기 배치 바꾸기(계약 putPartnerEventDevicePlacement). version은 지금 배치의 판이고 새로 배치하면 0이다 */
+export async function putDevicePlacement(eventId: string, deviceId: string, body: { gateZone: string; mode: 'IN' | 'OUT' }, version: number): Promise<void> {
+  const { partnerApi, OPERATIONS } = await load();
+  await partnerApi().request(OPERATIONS.putPartnerEventDevicePlacement, { params: { eventId, deviceId }, body, ifMatch: `"${version}"` });
+}
+
+/** 회차 입장 정책 바꾸기(계약 putPartnerEventEntryPolicy). version은 공연 상세가 준 그 회차의 판이다 */
+export async function putEntryPolicy(eventId: string, reentryAllowed: boolean, version: number): Promise<void> {
+  const { partnerApi, OPERATIONS } = await load();
+  await partnerApi().request(OPERATIONS.putPartnerEventEntryPolicy, { params: { eventId }, body: { reentryAllowed }, ifMatch: `"${version}"` });
 }
 
 /** 이상 표시 목록(최근 순 커서). 더 없으면 nextCursor가 null이다 */

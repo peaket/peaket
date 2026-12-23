@@ -4,7 +4,8 @@
 import { useState } from 'react';
 import { ADMIN_ONLY_REASON } from '@/entities/partner-user';
 import { AdminOnly, useAdminGate } from '@/features/admin-only';
-import { createSettlementDispute, listProductSettlements, type ProductSettlementPage, type SettlementStatement } from '@/shared/api/partner-live';
+import { StatementDownload } from '@/features/statement-download';
+import { createSettlementDispute, downloadStatement, listProductSettlements, type ProductSettlementPage, type SettlementStatement } from '@/shared/api/partner-live';
 import { isAnswerLost, isConflict } from '@/shared/api/problem';
 import { useAttemptKeys, type AttemptKeys } from '@/shared/lib/use-attempt-keys';
 import { usePagedList } from '@/shared/lib/use-paged-list';
@@ -17,6 +18,7 @@ import {
   canDispute,
   disputeFailureText,
   disputeDueText,
+  latestWeekPayout,
   periodText,
   statementTitle,
   statusBadge,
@@ -141,6 +143,29 @@ function DisputeButton({ statement, index, block = false, onOpen }: { statement:
   );
 }
 
+/** 날짜 가운데가 아니라 '~' 뒤에서만 줄을 바꾼다 */
+function PeriodCell({ text }: { text: string }) {
+  const [start, end] = text.split(' ~ ');
+  if (end === undefined) return text;
+  return (
+    <>
+      <span className="nowrap">{start} ~</span> <span className="nowrap">{end}</span>
+    </>
+  );
+}
+
+function StatementFile({ statement, block = false }: { statement: SettlementStatement; block?: boolean }) {
+  const { statementId } = statement;
+  if (!statementId) return null;
+  return (
+    <StatementDownload
+      subject={`${statementTitle(statement)} ${periodText(statement)}`}
+      download={(format) => downloadStatement(statementId, format)}
+      className={block ? 'btn btn-outline btn-block' : 'btn btn-outline btn-sm'}
+    />
+  );
+}
+
 export function LiveSettlementSection() {
   const { list, reload, readMore, refresh } = usePagedList<SettlementStatement, ProductSettlementPage>({
     key: 'product-settlements',
@@ -151,6 +176,9 @@ export function LiveSettlementSection() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const disputeKeys = useAttemptKeys();
   const items = list.status === 'ready' ? list.items : [];
+  const latest = latestWeekPayout(items);
+  // 다음 쪽이 있는데 읽은 것이 모두 한 주면, 그 주의 나머지가 아직 뒤에 있을 수 있다
+  const isWeekUnfinished = list.status === 'ready' && list.nextCursor !== null && latest?.count === items.length;
   const awaiting = list.status === 'ready' ? list.firstPage.awaitingSettlementAmount : null;
 
   function openDispute(statement: SettlementStatement) {
@@ -182,9 +210,13 @@ export function LiveSettlementSection() {
               <span className="stat-meta">아직 정산서에 들지 않은 주문의 금액입니다. 수수료를 빼기 전이고, 반품 처리 중인 주문은 빠집니다</span>
             </div>
             <div className="stat card is-selected max-md:col-span-2">
-              <span className="stat-label">이번 정산서 지급액</span>
-              <span className="t-lg num max-md:text-[24px] max-md:leading-8">{won(items.reduce((s, i) => s + (i.payoutAmount ?? 0), 0))}</span>
-              <span className="stat-meta">{list.nextCursor === null ? '' : '지금까지 불러온 '}정산서 {items.length.toLocaleString('ko-KR')}건 합계</span>
+              <span className="stat-label">가장 최근 주의 지급액</span>
+              <span className="t-lg num max-md:text-[24px] max-md:leading-8">{latest === null ? '정산서 없음' : won(latest.amount)}</span>
+              {latest === null ? null : (
+                <span className="stat-meta">
+                  {latest.period} · {isWeekUnfinished ? '지금까지 불러온 ' : ''}정산서 {latest.count.toLocaleString('ko-KR')}건 합계
+                </span>
+              )}
             </div>
           </div>
           {items.length === 0 ? (
@@ -215,7 +247,7 @@ export function LiveSettlementSection() {
                       </th>
                       <th scope="col">상태</th>
                       <th scope="col">
-                        <span className="sr-only">이의 제기</span>
+                        <span className="sr-only">내려받기와 이의 제기</span>
                       </th>
                     </tr>
                   </thead>
@@ -223,7 +255,9 @@ export function LiveSettlementSection() {
                     {items.map((s, i) => (
                       <tr key={s.statementId ?? i}>
                         <td className="fw-b">{statementTitle(s)}</td>
-                        <td className="num">{periodText(s)}</td>
+                        <td className="num">
+                          <PeriodCell text={periodText(s)} />
+                        </td>
                         <td className="r nowrap">{won(s.grossAmount)}</td>
                         <td className="r nowrap">{won(s.refundAmount)}</td>
                         <td className="r nowrap">{won((s.commissionAmount ?? 0) + (s.commissionVat ?? 0))}</td>
@@ -236,7 +270,10 @@ export function LiveSettlementSection() {
                           </div>
                         </td>
                         <td>
-                          <DisputeButton statement={s} index={i} onOpen={() => openDispute(s)} />
+                          <div className="col" style={{ gap: 6, alignItems: 'flex-start' }}>
+                            <StatementFile statement={s} />
+                            <DisputeButton statement={s} index={i} onOpen={() => openDispute(s)} />
+                          </div>
                         </td>
                       </tr>
                     ))}
@@ -266,6 +303,7 @@ export function LiveSettlementSection() {
                       <dt>상계</dt>
                       <dd>{won(s.offsetAmount)}</dd>
                     </dl>
+                    <StatementFile statement={s} block />
                     <DisputeButton statement={s} index={i} block onOpen={() => openDispute(s)} />
                   </li>
                 ))}
