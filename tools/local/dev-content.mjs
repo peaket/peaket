@@ -370,6 +370,57 @@ async function ensureDerivatives(sourcePath, outDir, sharp) {
   }
 }
 
+/**
+ * 스냅샷의 스태프 배정을 팬 계정에서 스태프 전용 계정으로 옮긴다(ADR-0490). 스태프 계정은 같은 로그인 수단으로 만든다.
+ * 스냅샷이 계정을 나누기 전에 떠져, 옮기지 않으면 휴대폰 승인이 403 staff-assignment-missing이다. 옮긴 뒤에는 할 일이 없다.
+ */
+export const STAFF_ACCOUNT_SQL = `
+do $$
+declare
+  fan record;
+  staff uuid;
+begin
+  for fan in
+    select distinct a.id, a.email, a.nickname, p.provider, p.provider_user_id
+      from staff_assignment s
+      join account a on a.id = s.account_id and a.kind = 'fan'
+      join account_provider p on p.account_id = a.id
+     where s.status = 'ASSIGNED'
+  loop
+    select account_id into staff from staff_login_provider where provider = fan.provider and provider_user_id = fan.provider_user_id;
+    if staff is null then
+      staff := gen_random_uuid();
+      insert into account (id, kind, status, nickname, email, email_verified, created_at) values (staff, 'staff', 'ACTIVE', fan.nickname, fan.email, true, now());
+      insert into staff_login_provider (account_id, provider, provider_user_id, linked_at) values (staff, fan.provider, fan.provider_user_id, now());
+    end if;
+    update staff_assignment s set account_id = staff
+     where s.account_id = fan.id and s.status = 'ASSIGNED'
+       and not exists (select 1 from staff_assignment o where o.event_id = s.event_id and o.account_id = staff);
+  end loop;
+end $$`;
+
+/** 게이트 구역 없이 발권된 스냅샷 티켓에 좌석 값(없으면 구역 값)을 채운다. 비어 있으면 스캐너가 모두 거절한다(ADR-0524) */
+export async function fillTicketGateZones({ psql, psqlValue }) {
+  const ticket = 'peaket_demo_ticket';
+  const seats = JSON.parse((await psqlValue(ticket, `select coalesce(json_agg(distinct jsonb_build_object('event', event_id, 'seat', seat_id)), '[]') from ticket where gate_zone = ''`)) || '[]');
+  if (seats.length === 0) return;
+  const zones = await psqlValue(
+    'peaket_demo_core',
+    `select coalesce(json_agg(json_build_object('event', e.id, 'seat', s.seat_key, 'zone', coalesce(s.gate_zone, c.gate_zone))), '[]')
+       from jsonb_to_recordset(${lit(JSON.stringify(seats))}::jsonb) as t(event uuid, seat uuid)
+       join event e on e.id = t.event
+       join seat s on s.venue_id = e.venue_id and s.seat_key = t.seat
+       join section c on c.venue_id = s.venue_id and c.section_key = s.section_key
+      where coalesce(s.gate_zone, c.gate_zone) is not null`,
+  );
+  await psql(
+    ticket,
+    `update ticket set gate_zone = z.zone
+       from jsonb_to_recordset(${lit(zones)}::jsonb) as z(event uuid, seat uuid, zone text)
+      where ticket.event_id = z.event and ticket.seat_id = z.seat and ticket.gate_zone = ''`,
+  );
+}
+
 export async function applyDevContent({ root = ROOT, dev, psql, psqlValue, valkey, log = console.log }) {
   const now = new Date();
   const plan = devContentPlan(now);
@@ -601,6 +652,9 @@ export async function applyDevContent({ root = ROOT, dev, psql, psqlValue, valke
       );
     }
   }
+
+  await psql('peaket_demo_identity', STAFF_ACCOUNT_SQL);
+  await fillTicketGateZones({ psql, psqlValue });
 
   // 스캐너 시험용 기기·배치: LUMEN 회차(스태프 배정이 있는 회차)에 동문-01을 둔다. 기기 등록 코드는 관제 콘솔에서 새로 만든다
   const scannerEventId = await psqlValue(
