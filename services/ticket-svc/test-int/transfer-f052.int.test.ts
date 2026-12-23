@@ -111,6 +111,7 @@ function world() {
 
 async function issue(payer: string, eventId: string, seats = 1, startsAtMs = STARTS): Promise<string[]> {
   const r = await service.issue({ orderId: randomUUID(), eventId, payerAccountId: payer, seatIds: Array.from({ length: seats }, () => randomUUID()), issueGeneration: 0, eventStartsAtMs: startsAtMs });
+  await database.pool.query('update event_entry_time set entry_opens_at = $2 where event_id = $1', [eventId, new Date(startsAtMs - HOUR)]);
   return r.tickets.map((t) => t.ticketId);
 }
 

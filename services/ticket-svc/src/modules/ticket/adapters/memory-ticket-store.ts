@@ -31,6 +31,8 @@ import {
   walletCursorOf,
   walletTicketOf,
 } from '../domain/ticket.js';
+import { ownershipFreezeAtMs } from '../domain/entry-time.js';
+import { beforeEntryStart } from '../domain/transfer.js';
 
 interface IssueRecord {
   readonly fingerprint: string;
@@ -134,7 +136,7 @@ export class MemoryTicketStore implements TicketStore {
     if (t.accountId !== input.requestedByAccountId || t.payerAccountId !== input.requestedByAccountId) return 'NOT_PAYER_HOLDER';
     if (t.status === 'TRANSFER_PENDING' || t.transferPending) return 'TRANSFER_PENDING';
     if (t.status === 'REFUNDED' || t.status === 'VOIDED' || t.status === 'CANCEL_REQUESTED' || t.status === 'FLAGGED') return 'ALREADY_CANCELLED';
-    const started = t.eventStartsAtMs !== undefined && input.nowMs >= t.eventStartsAtMs;
+    const started = (t.eventStartsAtMs !== undefined || t.entryOpensAtMs !== undefined) && !beforeEntryStart(t, input.nowMs);
     const next: TicketRecord = {
       ...t,
       status: started ? 'VOIDED' : 'REFUNDED',
@@ -280,7 +282,8 @@ export class MemoryTicketStore implements TicketStore {
     const t = this.tickets.get(input.ticketId);
     if (!t) return undefined;
     const entered = this.entries.has(input.ticketId) || (this.scans.get(input.ticketId) ?? []).some((s) => s.direction === 'IN' && s.result === 'PASS');
-    return { ticketId: t.ticketId, payerAccountId: t.payerAccountId, holderAccountId: t.accountId, ...(t.eventStartsAtMs !== undefined ? { entryStartsAtMs: t.eventStartsAtMs } : {}), entryRecorded: entered, status: t.status };
+    const freezeAt = ownershipFreezeAtMs(t);
+    return { ticketId: t.ticketId, payerAccountId: t.payerAccountId, holderAccountId: t.accountId, ...(Number.isFinite(freezeAt) ? { entryStartsAtMs: freezeAt } : {}), entryRecorded: entered, status: t.status };
   }
 
   /** 양도 회수(F-06-3). 승인 ID로 멱등하고, 표의 보유자·입장·결제자를 다시 본다. */
@@ -299,7 +302,7 @@ export class MemoryTicketStore implements TicketStore {
     let outcome: TransferReclaimOutcome;
     if (entered) {
       outcome = { result: 'SKIPPED_ENTRY_RECORDED', ticketId: ticket.ticketId };
-    } else if (ticket.eventStartsAtMs !== undefined && input.nowMs >= ticket.eventStartsAtMs) {
+    } else if (!beforeEntryStart(ticket, input.nowMs)) {
       outcome = { result: 'SKIPPED_ENTRY_STARTED', ticketId: ticket.ticketId };
     } else if (ticket.accountId === ticket.payerAccountId) {
       outcome = { result: 'SKIPPED_NOT_TRANSFERRED', ticketId: ticket.ticketId };

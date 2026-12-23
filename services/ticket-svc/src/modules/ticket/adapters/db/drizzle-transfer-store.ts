@@ -36,7 +36,9 @@ import {
   withdrawRejectionOf,
 } from '../../domain/transfer.js';
 import { type TicketStatus } from '../../domain/ticket.js';
+import type { EventTimes } from '../../domain/entry-time.js';
 import type { DeviceKeyRevoker } from './drizzle-ticket-store.js';
+import { eventTimes, postponeEvent } from './event-entry-time.js';
 import { fraudTransferLock, ticket, ticketReturn, transferNotice, transferOffer, transferRecipientLookup, transferWithdrawalRun } from './schema.js';
 import { TransferOutbox, type TransferEventCodec } from '../../domain/transfer-events.js';
 import { writeTransferEffects } from './transfer-effects.js';
@@ -47,7 +49,7 @@ type OfferRow = typeof transferOffer.$inferSelect;
 const ticketStatusOf = (v: string): TicketStatus => v as TicketStatus;
 const offerStatusOf = (v: string): TransferStatus => v as TransferStatus;
 
-const snapshotOf = (r: TicketRow, entryClosesAtMs?: number): TransferTicketSnapshot => ({
+const snapshotOf = (r: TicketRow, times: EventTimes, entryClosesAtMs?: number): TransferTicketSnapshot => ({
   ticketId: r.id,
   accountId: r.accountId,
   payerAccountId: r.payerAccountId,
@@ -55,7 +57,7 @@ const snapshotOf = (r: TicketRow, entryClosesAtMs?: number): TransferTicketSnaps
   status: ticketStatusOf(r.status),
   transferPending: r.transferPending,
   gateZone: r.gateZone,
-  ...(r.eventStartsAt ? { eventStartsAtMs: r.eventStartsAt.getTime() } : {}),
+  ...times,
   ...(entryClosesAtMs === undefined ? {} : { entryClosesAtMs }),
   ...(r.fraudLockCaseId ? { fraudLockCaseId: r.fraudLockCaseId } : {}),
   fraudLockVersion: Number(r.fraudLockVersion),
@@ -96,7 +98,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
   async ticket(ticketId: string): Promise<TransferTicketSnapshot | undefined> {
     const [row] = await this.o.database.db.select().from(ticket).where(eq(ticket.id, ticketId)).limit(1);
     if (!row) return undefined;
-    return snapshotOf(row, await this.#entryClose(this.o.database.db, row.eventId));
+    return snapshotOf(row, await this.#times(this.o.database.db, row), await this.#entryClose(this.o.database.db, row.eventId));
   }
 
   async activeTransferLock(eventId: string, payerAccountId: string, nowMs: number): Promise<{ caseId: string; expiresAtMs: number } | undefined> {
@@ -154,7 +156,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
         if (again) fresh = again;
       }
       const lock = await this.#activeLock(tx, fresh.eventId, fresh.payerAccountId, nowMs);
-      const reason = createOfferRejectionOf(snapshotOf(fresh), { callerAccountId: offer.fromAccountId, recipientAccountId: offer.toAccountId, nowMs, lockActive: lock !== undefined, entryRecorded: await this.#entryRecorded(tx, fresh.eventId, fresh.id) });
+      const reason = createOfferRejectionOf(snapshotOf(fresh, await this.#times(tx, fresh)), { callerAccountId: offer.fromAccountId, recipientAccountId: offer.toAccountId, nowMs, lockActive: lock !== undefined, entryRecorded: await this.#entryRecorded(tx, fresh.eventId, fresh.id) });
       if (reason) {
         await writeExpired();
         return { kind: 'REJECTED', reason };
@@ -294,7 +296,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
           if (!offerRow) return { kind: 'REJECTED', reason: 'NOT_FOUND' };
           const current = recordOf(offerRow);
           if (current.toAccountId !== i.accountId) return { kind: 'REJECTED', reason: 'NOT_RECIPIENT' };
-          const reason = acceptRejectionOf(current, { accountId: i.accountId, nowMs: i.nowMs, eventStartsAtMs: t.eventStartsAt?.getTime() });
+          const reason = acceptRejectionOf(current, { accountId: i.accountId, nowMs: i.nowMs, ...(await this.#times(tx, t)) });
           if (reason) return { kind: 'REJECTED', reason };
           // 이미 수락한 요청의 재생은 표 상태와 상관없이 처음 결과다(멱등)
           if (current.status === 'ACCEPTED') return { kind: 'OK', offer: current, replayed: true };
@@ -341,7 +343,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
       const [offerRow] = await tx.select().from(transferOffer).where(eq(transferOffer.id, i.offerId)).limit(1).for('update');
       if (!offerRow) return { kind: 'REJECTED', reason: 'NOT_FOUND' };
       const offer = recordOf(offerRow);
-      const reason = rejectRejectionOf(offer, { accountId: i.accountId, nowMs: i.nowMs, eventStartsAtMs: t.eventStartsAt?.getTime() });
+      const reason = rejectRejectionOf(offer, { accountId: i.accountId, nowMs: i.nowMs, ...(await this.#times(tx, t)) });
       if (reason) return { kind: 'REJECTED', reason };
       if (offer.status === 'REJECTED') return { kind: 'OK', offer, replayed: true };
       await tx.update(transferOffer).set({ status: 'REJECTED', decidedAt: new Date(i.nowMs) }).where(eq(transferOffer.id, i.offerId));
@@ -411,10 +413,11 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
       if (recorded) return recorded.ticketId === i.ticketId ? { kind: 'OK', ticketId: recorded.ticketId, replayed: true } : { kind: 'REJECTED', reason: 'IDEMPOTENCY_KEY_REUSED' };
       const entry = await this.#entryRecorded(tx, t.eventId, t.id);
       const entryClose = await this.#entryClose(tx, t.eventId);
-      const reason = returnRejectionOf(snapshotOf(t, entryClose), {
+      const times = await this.#times(tx, t);
+      const reason = returnRejectionOf(snapshotOf(t, times, entryClose), {
         accountId: i.accountId,
         nowMs: i.nowMs,
-        eventStartsAtMs: t.eventStartsAt?.getTime(),
+        ...times,
         ...(entryClose === undefined ? {} : { entryClosesAtMs: entryClose }),
         entryRecorded: entry,
       });
@@ -498,8 +501,9 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
   // ---- F-05-11: 연기 철회·탈퇴 참여자 ----
 
   /** 연기 확정 때 그 회차의 OFFERED를 모두 WITHDRAWN(EVENT_POSTPONED)로 바꾸고 표시를 되돌린다(멱등) */
-  async withdrawForEvent(i: { eventId: string; reason: 'EVENT_POSTPONED'; nowMs: number }): Promise<{ withdrawn: readonly string[] }> {
+  async withdrawForEvent(i: { eventId: string; reason: 'EVENT_POSTPONED'; postponedToMs?: number; nowMs: number }): Promise<{ withdrawn: readonly string[] }> {
     return this.o.database.transaction(async (tx) => {
+      if (i.postponedToMs !== undefined) await postponeEvent(tx, { eventId: i.eventId, postponedToMs: i.postponedToMs, nowMs: i.nowMs });
       await this.#lockTickets(tx, and(eq(ticket.eventId, i.eventId), sql`exists (select 1 from transfer_offer o where o.ticket_id = ${ticket.id} and o.status = 'OFFERED')`));
       const rows = await tx
         .select({ offer: transferOffer, t: ticket })
@@ -556,7 +560,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
       const entry = await this.#entryRecorded(tx, t.eventId, t.id);
       if (entry) return 'ENTRY_RECORDED';
       const entryClose = await this.#entryClose(tx, t.eventId);
-      if (ownershipFrozen(t.eventStartsAt?.getTime(), entryClose, i.nowMs)) {
+      if (ownershipFrozen(await this.#times(tx, t), entryClose, i.nowMs)) {
         await this.o.deviceKeys?.revokeActiveInTx(tx, t.id, i.nowMs);
         return 'FROZEN';
       }
@@ -662,7 +666,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
         if (ENDED_STATUSES.has(ticketStatusOf(t.status))) continue;
         const entry = await this.#entryRecorded(tx, t.eventId, t.id);
         const entryClose = await this.#entryClose(tx, t.eventId);
-        if (entry || ownershipFrozen(t.eventStartsAt?.getTime(), entryClose, i.nowMs)) {
+        if (entry || ownershipFrozen(await this.#times(tx, t), entryClose, i.nowMs)) {
           if (!entry) await this.o.deviceKeys?.revokeActiveInTx(tx, t.id, i.nowMs);
           pendingReceivedTickets += 1;
           continue;
@@ -842,8 +846,9 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
         select l.case_id, l.event_id, l.account_id, l.version
         from fraud_transfer_lock l
         join ticket t on t.event_id = l.event_id and t.payer_account_id = l.account_id
+        left join event_entry_time e on e.event_id = l.event_id
         where l.locked = true
-          and (l.expires_at <= ${new Date(nowMs)} or (t.event_starts_at is not null and t.event_starts_at <= ${new Date(nowMs)}))
+          and (l.expires_at <= ${new Date(nowMs)} or coalesce(e.entry_opens_at, e.starts_at, t.event_starts_at) <= ${new Date(nowMs)})
         for update of l skip locked
       `);
       const cases = ((rows as any).rows as any[]).map((r) => r.case_id as string);
@@ -915,7 +920,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
           .orderBy(asc(ticket.id))
           .for('update');
         for (const row of rows) {
-          const result = lockResultOf(snapshotOf(row), {
+          const result = lockResultOf(snapshotOf(row, await this.#times(tx, row)), {
             caseId: input.caseId,
             version: input.version,
             locked: input.locked,
@@ -948,6 +953,11 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
   /** 여러 표를 만지는 처리는 표를 먼저 ID 차례로 잠근다. 회차 취소·스캔 묶음과 같은 차례라 서로 교착하지 않는다 */
   async #lockTickets(tx: DbTransaction, which: SQL | undefined): Promise<void> {
     await tx.select({ id: ticket.id }).from(ticket).where(which).orderBy(asc(ticket.id)).for('update');
+  }
+
+  /** 그 표의 회차 시각. 표 행 잠금을 얻은 뒤에 부르면 잠금 뒤의 값이다 */
+  #times(db: Database['db'] | DbTransaction, t: Pick<TicketRow, 'eventId' | 'eventStartsAt'>): Promise<EventTimes> {
+    return eventTimes(db, t.eventId, t.eventStartsAt);
   }
 
   /** 그 회차 entry_close.closed_at. 없으면 undefined(도메인이 시작 + 50시간을 쓴다) */
@@ -1008,8 +1018,7 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
       .where(eq(ticket.eventId, eventId))
       .orderBy(asc(ticket.createdAt))
       .limit(1);
-    const startsAt = start?.eventStartsAt?.getTime();
-    if (!lockActiveAt({ locked: true, expiresAtMs: row.expiresAt.getTime(), nowMs, eventStartsAtMs: startsAt })) return undefined;
+    if (!lockActiveAt({ locked: true, expiresAtMs: row.expiresAt.getTime(), nowMs, ...(await eventTimes(db, eventId, start?.eventStartsAt ?? null)) })) return undefined;
     return { caseId: row.caseId, expiresAtMs: row.expiresAt.getTime() };
   }
 }

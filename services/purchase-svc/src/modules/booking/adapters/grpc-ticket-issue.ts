@@ -29,6 +29,8 @@ export const TICKET_DEPENDENCY = 'ticket-svc';
 /** 설명자를 읽는 선택지(grpc-payment-confirm.ts와 같다: 필드 이름은 proto 그대로, enum은 이름, int64는 숫자, oneof 이름 칸) */
 const PROTO_LOAD_OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
 
+const timestampOf = (ms: number): { seconds: number; nanos: number } => ({ seconds: Math.floor(ms / 1000), nanos: (ms % 1000) * 1_000_000 });
+
 type Unary = (req: object, md: grpc.Metadata, opts: grpc.CallOptions, cb: (e: grpc.ServiceError | null, v?: Record<string, unknown>) => void) => grpc.ClientUnaryCall;
 type TicketPackage = { TicketService: grpc.ServiceClientConstructor };
 
@@ -102,7 +104,7 @@ export class GrpcTicketIssuer implements TicketIssuer, TicketVoider {
     const labels = c.seatLabels;
     // 이름을 읽지 못한 칸(빈 문자열·빈칸)이 하나라도 있으면 seat_labels를 통째로 싣지 않는다(IR-10, ticket이 seatId로 물러난다)
     const seatLabelsOk = labels !== undefined && labels.length === c.seatIds.length && labels.every((s): s is string => typeof s === 'string' && s.trim() !== '');
-    const request = { order_id: c.orderId, event_id: c.eventId, payer_account_id: c.payerAccountId, seat_ids: [...c.seatIds], issue_generation: c.issueGeneration ?? 0, ...(seatLabelsOk ? { seat_labels: [...labels] } : {}), ...(c.gateZones ? { gate_zones: [...c.gateZones] } : {}) };
+    const request = { order_id: c.orderId, event_id: c.eventId, payer_account_id: c.payerAccountId, seat_ids: [...c.seatIds], issue_generation: c.issueGeneration ?? 0, ...(seatLabelsOk ? { seat_labels: [...labels] } : {}), ...(c.gateZones ? { gate_zones: [...c.gateZones] } : {}), ...(c.eventStartsAtMs === undefined ? {} : { event_starts_at: timestampOf(c.eventStartsAtMs) }) };
     const once = (): Promise<Record<string, unknown>> => {
       // 데드라인은 차단기가 들여보낸 뒤부터 잰다
       const deadline = new Date(Date.now() + ms);

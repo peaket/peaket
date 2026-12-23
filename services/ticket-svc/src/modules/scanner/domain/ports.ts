@@ -197,6 +197,8 @@ export interface ScannerEventPolicy {
   reentryAllowed: boolean;
   salesOpensAtMs?: number;
   salesEndsAtMs?: number;
+  /** 공연 시작 */
+  startsAtMs?: number;
   entryOpensAtMs?: number;
   entryClosesAtMs?: number;
   endsAtMs?: number;

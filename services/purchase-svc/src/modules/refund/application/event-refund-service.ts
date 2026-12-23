@@ -241,7 +241,7 @@ export class EventRefundService {
     // 실패하면 아무것도 쓰지 않고 503(UNAVAILABLE)이다. 같은 요청 ID의 다시 부르기는 위에서 돌아가 한 번만 부른다
     if (kind === 'POSTPONE' && this.o.transfers) {
       try {
-        await this.o.transfers.withdrawForEvent({ eventId: i.eventId, nowMs });
+        await this.o.transfers.withdrawForEvent({ eventId: i.eventId, ...(window ? { postponedToMs: window.postponedToMs } : {}), nowMs });
       } catch (err) {
         this.o.log?.warn({ event: 'transfer-withdraw-failed', eventId: i.eventId, err: err instanceof Error ? err.name : 'unknown' }, '연기 확정의 양도 요청 철회가 실패했다(503, SEV2 후보)');
         throw new EventRefundError('UNAVAILABLE', `양도 요청을 철회하지 못했습니다: ${err instanceof Error ? err.name : 'unknown'}`);

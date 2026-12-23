@@ -85,7 +85,7 @@ async function issueTicket(orderId: string, seatId: string) {
     payerAccountId: ACCOUNT,
     seatIds: [seatId],
     issueGeneration: 0,
-    eventStartsAtMs: NOW + 86_400_000,
+    eventStartsAtMs: NOW + 3 * 86_400_000,
   });
   return r.tickets[0]!;
 }
@@ -121,6 +121,17 @@ afterAll(async () => {
   await database?.close().catch(() => {});
   pg?.stop();
 });
+
+/** run 동안만 회차의 문을 연다(시험들이 한 회차를 나눠 쓴다) */
+async function whileDoorsOpen<T>(openedAtMs: number, run: () => Promise<T>): Promise<T> {
+  const set = (at: Date | null) => database.pool.query('update event_entry_time set entry_opens_at = $2 where event_id = $1', [EVENT, at]);
+  await set(new Date(openedAtMs));
+  try {
+    return await run();
+  } finally {
+    await set(null);
+  }
+}
 
 describe('기기 키 PostgreSQL [GAT-140]', () => {
   test('0003_device_key.sql을 적용하고 다시 적용해도 같으며 표·부분 유니크·CHECK를 만든다', async () => {
@@ -211,9 +222,10 @@ describe('기기 키 PostgreSQL [GAT-140]', () => {
   test('입장 시작 뒤 다른 키가 유효한 티켓의 REISSUE는 재인증이 있어도 REISSUE_AT_BOOTH이고, TRANSFER는 보유자가 결제자와 다를 때만 된다', async () => {
     const t = await issueTicket(ORDER_G, SEAT_G);
     await keys.register({ ticketId: t.ticketId, accountId: ACCOUNT, sessionId: SESSION, publicKeyJwk: await publicJwk(), reason: 'ISSUE' });
-    await database.pool.query('update ticket set event_starts_at = $1 where id = $2', [new Date(NOW - 1), t.ticketId]);
-    await expect(reauthKeys.register({ ticketId: t.ticketId, accountId: ACCOUNT, sessionId: SESSION, publicKeyJwk: await publicJwk(), reason: 'REISSUE' })).rejects.toMatchObject({
-      code: 'REISSUE_AT_BOOTH',
+    await whileDoorsOpen(NOW - 1, async () => {
+      await expect(reauthKeys.register({ ticketId: t.ticketId, accountId: ACCOUNT, sessionId: SESSION, publicKeyJwk: await publicJwk(), reason: 'REISSUE' })).rejects.toMatchObject({
+        code: 'REISSUE_AT_BOOTH',
+      });
     });
 
     const payerTicket = await issueTicket(ORDER_H, SEAT_H);
@@ -295,10 +307,11 @@ describe('기기 키 PostgreSQL [GAT-140]', () => {
     expect(await keyCounts(t.ticketId)).toEqual(before);
 
     // 입장 시작 뒤에도 같은 키는 201이고 바꾸지 않는다. 다른 키는 부스로 보낸다(REISSUE_AT_BOOTH, ADR-0363 결정 2, F-05-1 시험 이의)
-    await database.pool.query('update ticket set event_starts_at = $1 where id = $2', [new Date(NOW - 1), t.ticketId]);
-    expect(await keys.register(same(t.ticketId))).toEqual({ keyId: vector.keyIdB64u });
-    await expect(keys.register({ ...same(t.ticketId), publicKeyJwk: await publicJwk() })).rejects.toMatchObject({ code: 'REISSUE_AT_BOOTH' });
-    expect(await keyCounts(t.ticketId)).toEqual(before);
+    await whileDoorsOpen(NOW - 1, async () => {
+      expect(await keys.register(same(t.ticketId))).toEqual({ keyId: vector.keyIdB64u });
+      await expect(keys.register({ ...same(t.ticketId), publicKeyJwk: await publicJwk() })).rejects.toMatchObject({ code: 'REISSUE_AT_BOOTH' });
+      expect(await keyCounts(t.ticketId)).toEqual(before);
+    });
 
     // 24시간 한도에 세지 않는다: 다시 보낸 뒤에도 재인증 뒤 첫 교체는 된다(셌다면 REISSUE_LIMIT)
     const u = await issueTicket(ORDER_L, SEAT_L);

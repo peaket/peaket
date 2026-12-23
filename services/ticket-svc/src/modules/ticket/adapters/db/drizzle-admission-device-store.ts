@@ -21,6 +21,8 @@ import {
 import type { AdmissionDeviceStore } from '../../domain/admission-device-ports.js';
 import { keyIdTextOf, publicKeyTextOf } from '../../domain/device-key.js';
 import type { ScannerChangeWriter } from './drizzle-device-key-store.js';
+import { entryStarted } from '../../domain/entry-time.js';
+import { timesOfRow } from './event-entry-time.js';
 
 interface DeviceRow {
   device_id: string;
@@ -38,6 +40,7 @@ interface TicketRow {
   id: string;
   event_id: string;
   event_starts_at: Date | string | null;
+  entry_opens_at: Date | string | null;
 }
 
 interface BindingRow {
@@ -91,17 +94,16 @@ export class DrizzleAdmissionDeviceStore implements AdmissionDeviceStore {
   /** 아직 입장이 시작되지 않은 보유 티켓의 유효 키를 이 기기로 바꾼다. 입장이 시작된 티켓은 동결하고 센다 */
   private async bindTickets(tx: DbTransaction, accountId: string, device: Pick<DeviceRow, 'key_id' | 'public_key'>, nowMs: number): Promise<{ reboundTicketCount: number; frozenTicketCount: number }> {
     const tickets = (await tx.execute(sql`
-      select id, event_id, event_starts_at
-      from ticket
-      where account_id = ${accountId} and status in ('ISSUED', 'ACTIVE')
-      order by id asc
-      for update
+      select t.id, t.event_id, coalesce(e.starts_at, t.event_starts_at) as event_starts_at, e.entry_opens_at
+      from ticket t left join event_entry_time e on e.event_id = t.event_id
+      where t.account_id = ${accountId} and t.status in ('ISSUED', 'ACTIVE')
+      order by t.id asc
+      for update of t
     `)).rows as unknown as TicketRow[];
     let reboundTicketCount = 0;
     let frozenTicketCount = 0;
     for (const t of tickets) {
-      const startsAt = atMs(t.event_starts_at);
-      if (startsAt !== undefined && startsAt <= nowMs) {
+      if (entryStarted(timesOfRow(t), nowMs)) {
         frozenTicketCount += 1;
         continue;
       }

@@ -282,7 +282,7 @@ export class Transfers {
       fromAccountId: accountId,
       toAccountId,
       status: 'OFFERED',
-      expiresAtMs: offerExpiryMs(nowMs, t.eventStartsAtMs),
+      expiresAtMs: offerExpiryMs(nowMs, t),
       createdAtMs: nowMs,
       ...(strength === 'requested' ? { weakReauth: true } : {}),
     };
@@ -395,10 +395,10 @@ export class Transfers {
   }
 
   /** 연기 확정 때 그 회차 OFFERED를 모두 철회한다(멱등). 저장소가 없으면 아무것도 하지 않는다 */
-  async withdrawForEvent(i: { readonly eventId: string; readonly nowMs?: number }): Promise<{ readonly withdrawn: readonly string[] }> {
+  async withdrawForEvent(i: { readonly eventId: string; readonly postponedToMs?: number; readonly nowMs?: number }): Promise<{ readonly withdrawn: readonly string[] }> {
     const eventId = requireUuid('eventId', i.eventId);
     if (!this.d.store.withdrawForEvent) return { withdrawn: [] };
-    return this.d.store.withdrawForEvent({ eventId, reason: 'EVENT_POSTPONED', nowMs: i.nowMs ?? this.d.clock.now() });
+    return this.d.store.withdrawForEvent({ eventId, reason: 'EVENT_POSTPONED', ...(i.postponedToMs === undefined ? {} : { postponedToMs: i.postponedToMs }), nowMs: i.nowMs ?? this.d.clock.now() });
   }
 
   /** 받은 요청·목록에 싣는 상대의 가린 닉네임. identity를 못 부르면 undefined(칸 없음) */

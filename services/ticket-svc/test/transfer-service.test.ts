@@ -243,7 +243,7 @@ describe('부정 예매 양도 잠금(ticket-svc 몫)', () => {
 describe('기한 지난 요청의 표시 해제(RV-01)', () => {
   it('R-T1 기한이 지난 요청은 새 양도 요청을 만들 때 먼저 만료되어 표시가 풀린다', async () => {
     const { tickets, store, transfers, clock } = setup();
-    const t = await issue(tickets);
+    const t = await issue(tickets, { entryOpensAtMs: NOW + 71 * HOUR });
     const first = await transfers.createOffer({ ticketId: t.ticketId, accountId: PAYER, sessionId: 's1', reauthToken: 'r', recipientRef: ref(FRIEND), idempotencyKey: '0193f2c0-0000-7000-8000-0000000000f1' });
     clock.advance(49 * HOUR);
     const second = await transfers.createOffer({ ticketId: t.ticketId, accountId: PAYER, sessionId: 's1', reauthToken: 'r', recipientRef: ref(FRIEND, clock.now() + 10 * 60_000), idempotencyKey: '0193f2c0-0000-7000-8000-0000000000f2' });

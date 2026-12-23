@@ -62,7 +62,8 @@ export function transferEventWithdrawalHandlers(uc: TransferEventWithdrawalUseCa
         return;
       }
       const nowMs = int(req.now_ms);
-      uc.withdrawForEvent({ eventId: text(req.event_id), ...(nowMs > 0 ? { nowMs } : {}) })
+      const postponedToMs = int(req.postponed_to_ms);
+      uc.withdrawForEvent({ eventId: text(req.event_id), ...(postponedToMs > 0 ? { postponedToMs } : {}), ...(nowMs > 0 ? { nowMs } : {}) })
         .then((r) => cb(null, { withdrawn: [...r.withdrawn] }))
         .catch((err: unknown) => {
           onError('WithdrawTransfersForEvent', err);

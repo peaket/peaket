@@ -107,8 +107,8 @@ export interface TransferStore {
   setTransferLock(input: SetTransferLockInput): Promise<readonly TransferLockOutcome[]>;
   /** 그 표의 잠금이 지금 유효한가(풀림·기한·입장 시작 반영) */
   lockActive(ticketId: string, nowMs: number): Promise<boolean>;
-  /** 그 회차 OFFERED 요청을 모두 WITHDRAWN·EVENT_POSTPONED로 바꾸고 표시를 되돌린다(멱등) */
-  withdrawForEvent?(i: { readonly eventId: string; readonly reason: 'EVENT_POSTPONED'; readonly nowMs: number }): Promise<{ readonly withdrawn: readonly string[] }>;
+  /** 그 회차 OFFERED 요청을 모두 WITHDRAWN·EVENT_POSTPONED로 바꾸고 표시를 되돌린다(멱등). postponedToMs가 있으면 회차의 공연 시작을 그 값으로, 입장 시작을 같은 만큼 옮긴다 */
+  withdrawForEvent?(i: { readonly eventId: string; readonly reason: 'EVENT_POSTPONED'; readonly postponedToMs?: number; readonly nowMs: number }): Promise<{ readonly withdrawn: readonly string[] }>;
   /** 탈퇴 참여자가 정리할 것: 받은 표·보낸 요청·받은 요청 */
   accountTransfers?(i: { readonly accountId: string }): Promise<{ readonly heldReceived: readonly string[]; readonly sentOffers: readonly string[]; readonly receivedOffers: readonly string[] }>;
   /** 받은 표를 결제자에게 돌려준다. 동결 중이면 키만 폐기하고 FROZEN, 입장 기록이 있으면 ENTRY_RECORDED */

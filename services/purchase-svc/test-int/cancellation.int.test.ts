@@ -30,9 +30,9 @@ import { DrizzleTicketStore } from '../../ticket-svc/src/modules/ticket/adapters
 import { TicketService } from '../../ticket-svc/src/modules/ticket/application/ticket-service.js';
 import { ticketPackage, ticketServiceHandlers } from '../../ticket-svc/src/modules/ticket/inbound/ticket.grpc.js';
 import { migrateTicket } from '../../ticket-svc/scripts/migrate.mjs';
-import { DrizzleOrderStore } from '../src/modules/booking/index.js';
+import { DrizzleOrderStore, SeatMapSaleConfigs } from '../src/modules/booking/index.js';
 import { ApprovalBasisOrders } from '../src/modules/booking/application/approval-basis.js';
-import { DrizzleSeatSales, MemorySeatMap, RedisSeatStore, seatKeys } from '../src/modules/inventory/index.js';
+import { DrizzleSeatSales, LayoutSeatMap, MemorySeatMap, RedisSeatStore, seatKeys } from '../src/modules/inventory/index.js';
 import {
   ApprovalRefunds,
   CancelTicket,
@@ -557,6 +557,48 @@ describe('견적·취소 Saga', () => {
     expect(gatewayCalls).toHaveLength(1);
     expect(gatewayCalls[0]).toMatchObject({ amount: 'ALL', reason: 'EVENT_POSTPONED' });
     expect(await paymentRow(w.paymentId)).toMatchObject({ status: 'CANCELED', cancelled_amount: PRICE });
+  });
+
+  /** 운영 조립의 판매 설정 읽기: 좌석맵 판 파일에는 입장 시작이 없고 core-svc 판매 설정 사본만 안다 */
+  const sagaWithCoreConfig = (w: World, entryOpensAtMs: number | undefined) => {
+    const layoutMap = new LayoutSeatMap({
+      clock: fakeClock({ now: NOW }),
+      source: {
+        load: async () => ({
+          perAccountLimit: 4,
+          saleEndsAt: new Date(w.saleEndsAtMs).toISOString(),
+          layout: {
+            layoutVersion: 1,
+            canvas: { width: 100, height: 100 },
+            sections: [{ sectionId: 'A', name: 'A구역', shape: { type: 'polygon', points: [] }, tierId: 'R', seatIndexRange: { from: 0, to: 9 }, seats: [{ seatId: w.seatId, row: 'A', number: 1, x: 1, y: 1, index: 3 }] }],
+          },
+        }),
+      },
+      overlay: {
+        get: async () => ({ rev: 1, perPersonLimit: 4, saleEndsAtMs: w.saleEndsAtMs, eventStartsAtMs: w.eventStartsAtMs, startsAtMs: w.eventStartsAtMs, salePolicy: [], eligLists: [], ...(entryOpensAtMs === undefined ? {} : { entryOpensAtMs }) }),
+      },
+    });
+    const orders = new DrizzleCancellationOrders(purchaseDb, new SeatMapSaleConfigs(layoutMap));
+    return new CancelTicket({ orders, calendar, tickets: ticketCancels!, payments: paymentCancels!, writes, seats: new DrizzleSeatReturns(sales, seatMap, new RedisSeatReturnNotices(redis)) });
+  };
+
+  test.each([
+    ['core 판매 설정이 입장 시작을 알려 준 회차', 2 * HOUR, -HOUR],
+    ['입장 시작을 모르는 회차(공연 시작 24시간 전부터 미룬다)', 23 * HOUR, undefined],
+  ])('GAT080 POL-032 문이 열린 뒤 팬 취소는 결제사를 부르지 않고 입장 기록 마감까지 환급을 미룬다: %s', async (_name, startsIn, entryIn) => {
+    const w = await world({ eventStartsAtMs: NOW + startsIn });
+    gatewayOutcome = 'CANCELLED';
+    gatewayCalls = [];
+    const cancellationId = randomUUID();
+    const r = await sagaWithCoreConfig(w, entryIn === undefined ? undefined : NOW + entryIn).execute({ accountId: w.accountId, ticketId: w.ticketId, cancellationId, reason: 'USER', nowMs: NOW, deadlineMs: 5_000 });
+    expect(r).toMatchObject({ status: 'ACCEPTED', cancellationId, refundAfterEntryClose: true });
+    expect(gatewayCalls).toHaveLength(0);
+    expect(await cancellationRow(cancellationId)).toMatchObject({ status: 'REQUESTED' });
+    expect(await paymentRow(w.paymentId)).toMatchObject({ status: 'APPROVED', cancelled_amount: 0 });
+    // 키는 바로 폐기돼 그 뒤의 입장은 막힌다
+    expect((await ticketRow(w.ticketId)).key_revoked_at).not.toBeNull();
+    // 뒤 시험의 환급 실행기가 이 보류 행을 집지 않게 치운다
+    await admin.pool.query('delete from order_cancellation where id = $1', [cancellationId]);
   });
 
   test('GAT080_입장시작뒤취소는_REQUESTED와_refund_due_at을_남기고_마감뒤_환급기가_결제사를_부른다', async () => {

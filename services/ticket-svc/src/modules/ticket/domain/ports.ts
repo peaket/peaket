@@ -1,4 +1,5 @@
 ﻿// 티켓 저장소 포트(BUILD_ORDER HOT-160). 메모리 구현은 단위 시험, Drizzle 구현은 운영 DB가 쓴다.
+import type { EventTimes } from './entry-time.js';
 import type { DeviceKeyReason } from './device-key.js';
 import type { BoothAuthorizeOutcome, BoothRequestOutcome, GateStatusView, OverridePassView } from './booth.js';
 import type {
@@ -212,4 +213,15 @@ export interface DeviceKeyStore {
   revokedKeyIdsByEvent(eventId: string): Promise<string[]>;
   /** 스캔 기록의 keyId가 그 티켓의 유효 키인지 폐기됐는지 모르는지 */
   keyState(ticketId: string, keyId: Uint8Array): Promise<'ACTIVE' | 'REVOKED' | 'UNKNOWN'>;
+}
+
+/** 회차 시각 표(event_entry_time, ADR-0531)를 core-svc 값으로 채우는 포트. 판정은 각 저장소가 같은 트랜잭션에서 직접 읽는다 */
+export interface EntryTimeStore {
+  /**
+   * core에 물을 때가 된 회차를 checked_at 차례로 limit개까지 고르고 checked_at을 nowMs로 민다(파드가 겹쳐도 한 회차를 한 번만).
+   * 공연 시작이 endedBeforeMs 이하인 회차는 고르지 않는다. 빈 칸이 있는 회차와 다 아는 회차는 다시 묻는 때가 다르다
+   */
+  claimStale(i: { readonly nowMs: number; readonly endedBeforeMs: number; readonly incompleteBeforeMs: number; readonly completeBeforeMs: number; readonly limit: number }): Promise<readonly string[]>;
+  /** core가 알려 준 시각을 저장한다. 연기한 회차의 공연 시작은 덮지 않는다(refreshedTimes) */
+  refresh(eventId: string, core: EventTimes): Promise<void>;
 }

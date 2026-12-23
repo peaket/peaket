@@ -112,6 +112,7 @@ import {
   RedisSeatReturnNotices,
   type RefundModuleDeps,
   WeekendBusinessCalendar,
+  eventStartsAtOf,
 } from './modules/refund/index.js';
 import { fanReauthGateFromEnv, fanReauthResultLogger, requireOpsInternalToken } from './refund-wiring.js';
 import { startPurchaseGrpcServer } from './grpc-server.js';
@@ -952,6 +953,12 @@ export async function start(o: StartOptions): Promise<StartedService> {
       log: new LoggerTicketIssueLog(service.logger),
       signals: new PromTicketIssueSignals().register(service.metrics.registry),
       clock: systemClock,
+      eventStart: {
+        of: async (eventId) => {
+          const c = await seatMap.config(eventId);
+          return c && (c.eventStartsAtMs ?? eventStartsAtOf(c.saleEndsAtMs));
+        },
+      },
       seatInfo: {
         of: async (eventId, seatIds) => {
           // resolve는 판이 없을 때와 좌석만 없을 때를 가르지 않는다

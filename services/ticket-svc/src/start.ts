@@ -18,7 +18,9 @@ import { RedisBoothAttemptLimiter } from './modules/ticket/adapters/redis-booth-
 import { GrpcBoothReverificationVerifier } from './modules/ticket/adapters/grpc-booth-reverification.js';
 import { TicketBooth } from './modules/ticket/application/booth.js';
 import { DrizzleTicketStore } from './modules/ticket/adapters/db/drizzle-ticket-store.js';
+import { DrizzleEntryTimeStore } from './modules/ticket/adapters/db/event-entry-time.js';
 import { DrizzleTransferStore } from './modules/ticket/adapters/db/drizzle-transfer-store.js';
+import { EntryTimes } from './modules/ticket/application/entry-times.js';
 import { GrpcMemberCodeDirectory } from './modules/ticket/adapters/identity-member-codes.js';
 import { DrizzleFanTicketReads } from './modules/ticket/adapters/db/drizzle-fan-ticket-reads.js';
 import { AccountMergeCheck, accountMergeCheckHandlers, DrizzleAccountMergeReads, DrizzleWalletReminderCandidateRepository, FanTicketQuery, fanTicketQueryHandlers, ListWalletReminderCandidates } from './modules/ticket/index.js';
@@ -143,6 +145,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   let alert: ((message: string, fields: Record<string, unknown>) => void) | undefined;
   let freshnessTimer: ReturnType<typeof setInterval> | undefined;
   let expireTimer: ReturnType<typeof setInterval> | undefined;
+  let entryTimesTimer: ReturnType<typeof setInterval> | undefined;
   let noticeTimer: ReturnType<typeof setInterval> | undefined;
   let transferNoticeTimer: ReturnType<typeof setInterval> | undefined;
   let transferMetricsTimer: ReturnType<typeof setInterval> | undefined;
@@ -257,7 +260,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       verifications: config.identityGrpcUrl ? new GrpcBoothReverificationVerifier(config.identityGrpcUrl, lbProfile) : { verify: async () => false },
       clock: systemClock,
       attempts: boothAttempts,
-      // 부스 요청의 '입장 시작'은 core의 entry_opens_at이다(offline-gate §9.1). 정책을 못 읽으면 저장소가 event_starts_at으로 물러난다
+      // 부스 요청의 '입장 시작'은 회차 시각(event_entry_time)이고, 아직 비었으면 이 정책의 entry_opens_at이다(offline-gate §9.1, ADR-0531)
       ...(policy ? { policy } : {}),
       onRequest: (result) => boothRequestMetric.inc({ result }),
       onAuthorize: (result) => boothAuthorizeMetric.inc({ result }),
@@ -352,6 +355,16 @@ export async function start(o: StartOptions): Promise<StartedService> {
     expireTimer = setInterval(expire, 60_000);
     expireTimer.unref?.();
     expire();
+    // 회차 시각 채우기(ADR-0531): 1분 [가정]마다 core-svc 판매 설정에서 공연·입장 시작을 읽는다. 처음 보는 회차도 이 바퀴에서 채워진다
+    if (policy) {
+      const entryTimes = new EntryTimes({ store: new DrizzleEntryTimeStore(database), core: policy, clock: systemClock });
+      const refreshEntryTimes = (): void => {
+        void entryTimes.refresh().catch((err: unknown) => service!.logger.warn({ err }, '회차 시각을 채우지 못했다(다음 틱에 다시 한다)'));
+      };
+      entryTimesTimer = setInterval(refreshEntryTimes, 60_000);
+      entryTimesTimer.unref?.();
+      refreshEntryTimes();
+    }
     // 양도 알림·Outbox 지표(정본 §13). 계정·티켓 ID는 싣지 않는다
     const transferNoticeCounter = new Counter({
       name: 'ticket_transfer_notices_total',
@@ -778,6 +791,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       started.readiness.register('shutting-down');
       if (freshnessTimer) clearInterval(freshnessTimer);
       if (expireTimer) clearInterval(expireTimer);
+      if (entryTimesTimer) clearInterval(entryTimesTimer);
       if (noticeTimer) clearInterval(noticeTimer);
       if (transferNoticeTimer) clearInterval(transferNoticeTimer);
       if (transferMetricsTimer) clearInterval(transferMetricsTimer);
@@ -803,6 +817,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   } catch (err) {
     if (freshnessTimer) clearInterval(freshnessTimer);
     if (expireTimer) clearInterval(expireTimer);
+    if (entryTimesTimer) clearInterval(entryTimesTimer);
     if (noticeTimer) clearInterval(noticeTimer);
     if (transferNoticeTimer) clearInterval(transferNoticeTimer);
     if (transferMetricsTimer) clearInterval(transferMetricsTimer);

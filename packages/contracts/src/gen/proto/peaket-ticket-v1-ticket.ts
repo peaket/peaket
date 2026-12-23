@@ -1227,6 +1227,10 @@ export const ticketV1Ticket: Record<string, unknown> = {
                     "now_ms": {
                       "type": "int64",
                       "id": 3
+                    },
+                    "postponed_to_ms": {
+                      "type": "int64",
+                      "id": 4
                     }
                   }
                 },

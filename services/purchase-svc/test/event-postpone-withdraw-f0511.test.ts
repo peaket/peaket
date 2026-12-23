@@ -53,12 +53,13 @@ const start = (service: EventRefundService, over: Partial<EventRefundStartInput>
 
 describe('F-05-11 T4 R-T25 ③ 연기 확정의 양도 철회', () => {
   test('F-05-11 T4 R-T25 ③ ① POSTPONE이면 WithdrawTransfersForEvent를 한 번, 요청·항목 쓰기 전에 부른다', async () => {
-    const calls: Array<{ eventId: string; nowMs: number }> = [];
+    const calls: Array<{ eventId: string; postponedToMs?: number; nowMs: number }> = [];
     const events: string[] = [];
     const f = fixture({ withdrawForEvent: async (i) => { calls.push(i); events.push('withdraw'); return { withdrawn: ['offer-1'] }; } }, events);
     const r = await start(f.service, { kind: 'POSTPONE', postponedToMs: NOW + 10 * 86_400_000, refundWindowClosesAtMs: NOW + 5 * 86_400_000 });
     expect(r.status).toBe('REFUND_WINDOW');
-    expect(calls).toEqual([{ eventId: EVENT, nowMs: NOW }]);
+    // 바뀐 공연 시작을 함께 보내 ticket-svc가 입장 시작을 같은 만큼 옮긴다(ADR-0531)
+    expect(calls).toEqual([{ eventId: EVENT, postponedToMs: NOW + 10 * 86_400_000, nowMs: NOW }]);
     expect(events.slice(0, 2)).toEqual(['withdraw', 'create']);
   });
 

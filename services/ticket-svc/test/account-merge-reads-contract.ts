@@ -18,6 +18,8 @@ export interface SeedTicket {
   readonly status: TicketStatus;
   /** 없으면 event_starts_at이 비어 있는 표 */
   readonly eventStartsAtMs?: number;
+  /** 회차의 입장 시작. 없으면 모르는 회차 */
+  readonly entryOpensAtMs?: number;
 }
 
 export interface AccountMergeReadsHarness {
@@ -51,6 +53,7 @@ export function accountMergeReadsContract(name: string, tag: 'T6' | 'T7', make: 
       eventId: t.eventId ?? randomUUID(),
       status: t.status ?? 'ACTIVE',
       ...('eventStartsAtMs' in t ? (t.eventStartsAtMs === undefined ? {} : { eventStartsAtMs: t.eventStartsAtMs }) : { eventStartsAtMs: NOW - HOUR }),
+      ...(t.entryOpensAtMs === undefined ? {} : { entryOpensAtMs: t.entryOpensAtMs }),
     });
     return ticketId;
   }
@@ -91,15 +94,19 @@ export function accountMergeReadsContract(name: string, tag: 'T6' | 'T7', make: 
       expect(await h.reads.absorbedTicketIds({ accountId: randomUUID(), limit: 100 })).toEqual([]);
     });
 
-    test(`${id('④')} entryCandidates는 공연 시작이 now 이하인 회차만 준다(now 정각·now −1ms 포함, now +1ms·시작 모름 제외)`, async () => {
+    test(`${id('④')} entryCandidates는 소유권 동결이 시작된 회차만 준다(입장 시작 정각·지남·입장 시작 모르면 공연 24시간 전부터·모두 모름 포함, 1ms 전 제외)`, async () => {
       const h = await make();
       const P = randomUUID();
-      const [atNow, justBefore, justAfter, unknown] = [randomUUID(), randomUUID(), randomUUID(), randomUUID()];
-      await seed(h, { accountId: P, eventId: atNow, eventStartsAtMs: NOW });
-      await seed(h, { accountId: P, eventId: justBefore, eventStartsAtMs: NOW - 1 });
-      await seed(h, { accountId: P, eventId: justAfter, eventStartsAtMs: NOW + 1 });
+      const DAY = 24 * HOUR;
+      const [opensNow, opensSoon, startOnly, startOnlySoon, unknown] = [randomUUID(), randomUUID(), randomUUID(), randomUUID(), randomUUID()];
+      await seed(h, { accountId: P, eventId: opensNow, eventStartsAtMs: NOW + HOUR, entryOpensAtMs: NOW });
+      await seed(h, { accountId: P, eventId: opensSoon, eventStartsAtMs: NOW + HOUR, entryOpensAtMs: NOW + 1 });
+      await seed(h, { accountId: P, eventId: startOnly, eventStartsAtMs: NOW + DAY });
+      await seed(h, { accountId: P, eventId: startOnlySoon, eventStartsAtMs: NOW + DAY + 1 });
       await seed(h, { accountId: P, eventId: unknown, eventStartsAtMs: undefined });
-      expect(sorted(await h.reads.entryCandidates({ accountIds: [P], nowMs: NOW }))).toEqual(sorted([cand(P, atNow, NOW), cand(P, justBefore, NOW - 1)]));
+      expect(sorted(await h.reads.entryCandidates({ accountIds: [P], nowMs: NOW }))).toEqual(
+        sorted([{ ...cand(P, opensNow, NOW + HOUR), entryOpensAtMs: NOW }, cand(P, startOnly, NOW + DAY), { accountId: P, eventId: unknown }]),
+      );
     });
 
     test(`${id('⑤')} entryCandidates는 마감이 now보다 늦거나 마감 행이 없는 회차만 준다(마감 = now 제외, 60시간 전 시작이어도 마감 행 없으면 포함)`, async () => {
@@ -113,8 +120,12 @@ export function accountMergeReadsContract(name: string, tag: 'T6' | 'T7', make: 
       await h.putEntryClose(closesLater, NOW + 1);
       await seed(h, { accountId: P, eventId: noClose, eventStartsAtMs: started });
       await seed(h, { accountId: P, eventId: longAgo, eventStartsAtMs: NOW - 60 * HOUR });
+      // 연기 전 날짜로 끝난 마감은 옮긴 날짜의 입장을 닫지 않는다(ADR-0531)
+      const postponed = randomUUID();
+      await seed(h, { accountId: P, eventId: postponed, eventStartsAtMs: NOW + HOUR, entryOpensAtMs: NOW });
+      await h.putEntryClose(postponed, NOW - 30 * 24 * HOUR);
       expect(sorted(await h.reads.entryCandidates({ accountIds: [P], nowMs: NOW }))).toEqual(
-        sorted([cand(P, closesLater, started, NOW + 1), cand(P, noClose, started), cand(P, longAgo, NOW - 60 * HOUR)]),
+        sorted([{ ...cand(P, postponed, NOW + HOUR, NOW - 30 * 24 * HOUR), entryOpensAtMs: NOW }, cand(P, closesLater, started, NOW + 1), cand(P, noClose, started), cand(P, longAgo, NOW - 60 * HOUR)]),
       );
     });
 

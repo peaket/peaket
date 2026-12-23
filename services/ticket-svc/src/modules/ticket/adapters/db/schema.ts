@@ -62,7 +62,7 @@ export const ticket = pgTable(
     /** 그 사건이 이 표에 적은 판(ADR-0171, 0010). 같은 사건의 더 큰 판만 반영한다 */
     fraudLockVersion: bigint('fraud_lock_version', { mode: 'number' }).notNull().default(0),
     version: integer('version').notNull().default(0),
-    /** 취소가 입장 시작 전인지 판정하는 회차 시작 시각. 없으면 입장 전으로 본다. */
+    /** 발권 때 받은 공연 시작. 판정은 연기까지 반영하는 event_entry_time을 먼저 본다(ADR-0531) */
     eventStartsAt: at('event_starts_at'),
     createdAt: at('created_at').notNull(),
   },
@@ -77,6 +77,16 @@ export const ticket = pgTable(
     check('ticket_status_check', sql`${t.status} IN ('ISSUED', 'ACTIVE', 'TRANSFER_PENDING', 'CANCEL_REQUESTED', 'REFUNDED', 'FLAGGED', 'VOIDED')`),
   ],
 );
+
+/** 회차의 공연 시작과 입장 시작(0031, ADR-0531). 발권이 줄을 만들고 배경 작업이 core-svc 값으로 채운다 */
+export const eventEntryTime = pgTable('event_entry_time', {
+  eventId: uuid('event_id').primaryKey(),
+  startsAt: at('starts_at'),
+  entryOpensAt: at('entry_opens_at'),
+  /** 연기로 starts_at을 옮긴 때. 있으면 core 사본의 옛 시작으로 덮지 않는다 */
+  postponedAt: at('postponed_at'),
+  checkedAt: at('checked_at'),
+});
 
 /** 양도 요청(0010, BUILD_ORDER GAT-050, docs/data.md `transfer_offer`). id = 요청의 Idempotency-Key */
 export const transferOffer = pgTable(

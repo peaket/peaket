@@ -152,6 +152,8 @@ async function harness() {
   /** 한 장 발권(결제자 = 보유자). 시계를 1초 민다 */
   const issue = async (o: { payer?: string; eventId?: string; startsAtMs?: number } = {}): Promise<string> => {
     const r = await service.issue({ orderId: randomUUID(), eventId: o.eventId ?? EVENT, payerAccountId: o.payer ?? A, seatIds: [randomUUID()], issueGeneration: 0, eventStartsAtMs: o.startsAtMs ?? STARTS });
+    const issued = tickets.tickets.get(r.tickets[0]!.ticketId)!;
+    tickets.tickets.set(issued.ticketId, { ...issued, entryOpensAtMs: issued.eventStartsAtMs! - HOUR });
     clock.advance(1_000);
     return r.tickets[0]!.ticketId;
   };

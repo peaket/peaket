@@ -44,6 +44,9 @@ accountMergeReadsContract('실제 PostgreSQL', 'T7', async () => ({
        values ($1, $2, $3, $4, $5, $6, '동문', $7, 1, 'qr', 'hash', $8, now())`,
       [t.ticketId, t.accountId, t.payerAccountId, randomUUID(), t.eventId, randomUUID(), t.status, t.eventStartsAtMs === undefined ? null : new Date(t.eventStartsAtMs)],
     );
+    if (t.entryOpensAtMs !== undefined) {
+      await database.pool.query('insert into event_entry_time (event_id, starts_at, entry_opens_at) values ($1, $2, $3) on conflict do nothing', [t.eventId, new Date(t.eventStartsAtMs!), new Date(t.entryOpensAtMs)]);
+    }
   },
   putEntryClose: async (eventId, closedAtMs) => {
     await database.pool.query(`insert into entry_close (event_id, closed_at, reason, role_ends_at) values ($1, $2, 'ALL_REPORTED', $2)`, [eventId, new Date(closedAtMs)]);

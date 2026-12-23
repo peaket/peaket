@@ -14,6 +14,7 @@ import {
 } from '../domain/admission-device.js';
 import type { AdmissionDeviceStore } from '../domain/admission-device-ports.js';
 import { keyIdTextOf, publicKeyTextOf } from '../domain/device-key.js';
+import { entryStarted } from '../domain/entry-time.js';
 
 interface StoredDevice {
   deviceId: string;
@@ -34,6 +35,7 @@ interface StoredTicket {
   accountId: string;
   status: string;
   eventStartsAtMs?: number;
+  entryOpensAtMs?: number;
 }
 
 interface StoredBinding {
@@ -93,7 +95,7 @@ export class MemoryAdmissionDeviceStore implements AdmissionDeviceStore {
     let reboundTicketCount = 0;
     let frozenTicketCount = 0;
     for (const t of this.ownedTickets(accountId)) {
-      if (t.eventStartsAtMs !== undefined && t.eventStartsAtMs <= nowMs) {
+      if (entryStarted(t, nowMs)) {
         frozenTicketCount += 1;
         continue;
       }

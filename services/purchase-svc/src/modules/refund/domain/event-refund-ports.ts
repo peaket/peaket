@@ -176,7 +176,7 @@ export interface EventRefundFanNotifier {
 
 /** ticket-svc TicketTransferService.WithdrawTransfersForEvent(F-05-11, R-T25 ③). 실패·시간 초과는 던진다 */
 export interface EventTransferWithdrawals {
-  withdrawForEvent(q: { readonly eventId: string; readonly nowMs: number }): Promise<{ readonly withdrawn: readonly string[] }>;
+  withdrawForEvent(q: { readonly eventId: string; readonly postponedToMs?: number; readonly nowMs: number }): Promise<{ readonly withdrawn: readonly string[] }>;
 }
 
 export interface EventRefundServiceDeps {

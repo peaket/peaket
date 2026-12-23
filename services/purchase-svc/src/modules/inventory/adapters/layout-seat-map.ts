@@ -108,7 +108,7 @@ export interface LayoutSeatMapOptions {
   /** 파일이 없거나 틀린 회차를 '없음'으로 기억하는 시간(ms, 기본 1000) */
   missingTtlMs?: number;
   /**
-   * core-svc의 회차 판매 설정 사본(BAT-051, HOT-252). 있으면 파일 설정 위에 salePolicy·eligLists·perPersonLimit·saleEndsAtMs를 덮는다.
+   * core-svc의 회차 판매 설정 사본(BAT-051, HOT-252). 있으면 파일 설정 위에 salePolicy·eligLists·perPersonLimit·saleEndsAtMs·entryOpensAtMs를 덮는다.
    * 사본이 없으면(404) 파일 설정을 그대로 쓴다. 읽지 못하면 던져 홀드가 503으로 닫힌다(정책을 건너뛰지 않는다)
    */
   overlay?: { get(eventId: string): Promise<EventSaleConfigOverlay | undefined> };
@@ -185,6 +185,8 @@ export class LayoutSeatMap implements SeatMap, SeatMapIndex, SeatMapSections, Se
       perAccountLimit: overlay.perPersonLimit,
       saleEndsAtMs: overlay.saleEndsAtMs,
     ...(overlay.eventStartsAtMs !== undefined ? { eventStartsAtMs: overlay.eventStartsAtMs } : {}),
+      // 입장 시작은 core 사본이 이긴다. 빠지면 문이 열린 뒤 취소가 바로 환급된다(ADR-0531)
+      ...(overlay.entryOpensAtMs !== undefined ? { entryOpensAtMs: overlay.entryOpensAtMs } : {}),
       salePolicy: overlay.salePolicy,
       eligLists: overlay.eligLists,
       saleConfigRev: overlay.rev,

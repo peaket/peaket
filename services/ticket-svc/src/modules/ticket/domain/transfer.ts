@@ -1,12 +1,12 @@
 // 양도·돌려주기의 순수 규칙(BUILD_ORDER GAT-050·GAT-055, docs/features/transfer-refund.md §3.1·§4·§4.1).
-// 저장소·HTTP와 떼어 시험한다. 시각은 모두 epoch ms이고, 입장 시작은 ticket-svc가 아는 event_starts_at을 쓴다
-// (core entry_opens_at 연결은 아직 하지 않아 남는 한계다).
+// 저장소·HTTP와 떼어 시험한다. 시각은 모두 epoch ms이고, 입장 시작은 회차 시각(event_entry_time)에서 읽는다(ADR-0531).
 import { createCipheriv, createDecipheriv, createHash } from 'node:crypto';
+import { entryStarted, type EventTimes, ownershipFreezeAtMs } from './entry-time.js';
 import type { TicketStatus } from './ticket.js';
 
 /** 양도 요청 기한(POL-017): 요청 + 48시간과 양도 마감 가운데 이른 때 */
 export const TRANSFER_OFFER_TTL_MS = 48 * 60 * 60 * 1000;
-/** 양도 마감: 공연 시작 2시간 전(POL-017) */
+/** 양도 마감: 공연 시작 2시간 전과 입장 시작 중 이른 때(POL-017)의 2시간 */
 export const TRANSFER_MARKET_CLOSE_MS = 2 * 60 * 60 * 1000;
 /** 받는 사람 참조(recipientRef) 수명 10분 [가정](docs/features/transfer-refund.md §4) */
 export const RECIPIENT_REF_TTL_MS = 10 * 60 * 1000;
@@ -52,6 +52,8 @@ export interface TransferTicketSnapshot {
   readonly status: TicketStatus;
   readonly transferPending: boolean;
   readonly eventStartsAtMs?: number;
+  /** 회차의 입장 시작. 모르면 비운다 */
+  readonly entryOpensAtMs?: number;
   /** entry_close.closed_at. 없으면 공연 시작 + 50시간을 쓴다(소유권 동결의 끝) */
   readonly entryClosesAtMs?: number;
   readonly fraudLockCaseId?: string;
@@ -98,10 +100,10 @@ export function ticketDetailOf(
   },
 ): TicketDetailView {
   const starts = t.eventStartsAtMs;
-  const close = marketCloseAtMs(starts);
+  const close = marketCloseAtMs(t);
   const payerHolds = t.accountId === t.payerAccountId;
   const ended = ENDED_STATUSES.has(t.status);
-  const beforeStart = beforeEntryStart(starts, o.nowMs);
+  const beforeStart = beforeEntryStart(t, o.nowMs);
   const pendingOffer = payerHolds && o.openOffer !== undefined && o.openOffer.expiresAtMs > o.nowMs ? o.openOffer : undefined;
   const transferable =
     payerHolds &&
@@ -128,9 +130,11 @@ export function ticketDetailOf(
   };
 }
 
-/** 양도 마감 시각. 회차 시작 시각을 모르면 기한은 48시간만 본다 */
-export function marketCloseAtMs(eventStartsAtMs: number | undefined): number | undefined {
-  return eventStartsAtMs === undefined ? undefined : eventStartsAtMs - TRANSFER_MARKET_CLOSE_MS;
+/** 양도 마감 시각 = 공연 시작 2시간 전과 입장 시작 중 이른 때. 두 시각을 모두 모르면 undefined다(그때는 요청 자체를 막는다) */
+export function marketCloseAtMs(t: EventTimes): number | undefined {
+  const freezeAt = ownershipFreezeAtMs(t);
+  if (freezeAt === Number.NEGATIVE_INFINITY) return undefined;
+  return t.eventStartsAtMs === undefined ? freezeAt : Math.min(t.eventStartsAtMs - TRANSFER_MARKET_CLOSE_MS, freezeAt);
 }
 
 /** 받은 요청 목록 커서(`[만든 ms, 요청 ID]` JSON의 base64url). guidelines §3 불투명 커서 */
@@ -158,14 +162,14 @@ export function parseTransferCursor(raw: string | undefined): TransferCursor | u
 }
 
 /** 요청 기한 = min(지금 + 48시간, 양도 마감). 마감이 없으면 48시간 */
-export function offerExpiryMs(nowMs: number, eventStartsAtMs: number | undefined): number {
-  const close = marketCloseAtMs(eventStartsAtMs);
+export function offerExpiryMs(nowMs: number, t: EventTimes): number {
+  const close = marketCloseAtMs(t);
   return close === undefined ? nowMs + TRANSFER_OFFER_TTL_MS : Math.min(nowMs + TRANSFER_OFFER_TTL_MS, close);
 }
 
-/** 입장 시작(공연 시작) 전인가. ticket-svc는 입장 시작을 event_starts_at으로 안다 */
-export function beforeEntryStart(eventStartsAtMs: number | undefined, nowMs: number): boolean {
-  return eventStartsAtMs === undefined || nowMs < eventStartsAtMs;
+/** 소유권을 옮길 수 있는 때(입장 시작 전)인가. 입장 시작을 모르면 이르게 막는다(ownershipFreezeAtMs) */
+export function beforeEntryStart(t: EventTimes, nowMs: number): boolean {
+  return nowMs < ownershipFreezeAtMs(t);
 }
 
 /** 끝난 표(환급·무효·취소 접수·부정 표시). 양도·돌려주기 대상이 아니다 */
@@ -196,10 +200,10 @@ export function createOfferRejectionOf(
   // 자기 양도는 받는 사람 참조가 자기 계정이어도 막는다(수락이 자기 키를 폐기하고 ISSUE 첫 등록으로 재인증·24시간 통제를 우회하는 길)
   if (o.recipientAccountId !== undefined && o.recipientAccountId === o.callerAccountId) return 'SELF_TRANSFER';
   if (ENDED_STATUSES.has(t.status)) return 'ALREADY_ENDED';
-  if (!beforeEntryStart(t.eventStartsAtMs, o.nowMs)) return 'ENTRY_STARTED';
+  if (!beforeEntryStart(t, o.nowMs)) return 'ENTRY_STARTED';
   // 이미 들어간 표는 수락될 수 없으므로 요청도 만들지 않는다(offline-gate §5 '양도 요청·수락·…·스캔 수신 중 하나만')
   if (o.entryRecorded === true) return 'ENTRY_STARTED';
-  const close = marketCloseAtMs(t.eventStartsAtMs);
+  const close = marketCloseAtMs(t);
   if (close !== undefined && o.nowMs >= close) return 'TRANSFER_CLOSED';
   // 잠금 판정은 지금 유효한 잠금(기한·입장 시작 반영)만 본다. 기한이 지난 사건 ID가 칸에 남아 있어도 잠금이 아니다(§4.1)
   if (o.lockActive) return 'TRANSFER_LOCKED';
@@ -212,7 +216,7 @@ export type AcceptRejection = 'NOT_RECIPIENT' | 'NOT_OFFERED' | 'EXPIRED' | 'ENT
 /** 받는 사람이 수락할 수 있는가. 이미 수락된 요청은 재생(성공)이고, 만료된 요청은 수락할 수 없다(R-T1) */
 export function acceptRejectionOf(
   offer: TransferOfferRecord,
-  o: { readonly accountId: string; readonly nowMs: number; readonly eventStartsAtMs: number | undefined },
+  o: EventTimes & { readonly accountId: string; readonly nowMs: number },
 ): AcceptRejection | undefined {
   if (offer.fromAccountId === offer.toAccountId) return 'NOT_OFFERED';
   if (offer.toAccountId !== o.accountId) return 'NOT_RECIPIENT';
@@ -220,7 +224,7 @@ export function acceptRejectionOf(
   if (offer.status === 'EXPIRED') return 'EXPIRED';
   if (offer.status !== 'OFFERED') return 'NOT_OFFERED';
   if (o.nowMs >= offer.expiresAtMs) return 'EXPIRED';
-  if (!beforeEntryStart(o.eventStartsAtMs, o.nowMs)) return 'ENTRY_STARTED';
+  if (!beforeEntryStart(o, o.nowMs)) return 'ENTRY_STARTED';
   return undefined;
 }
 
@@ -229,14 +233,14 @@ export type RejectRejection = 'NOT_RECIPIENT' | 'NOT_OFFERED' | 'EXPIRED' | 'ENT
 /** 받는 사람이 거절할 수 있는가. 이미 거절된 요청은 재생(성공)이다(R-T21 ①) */
 export function rejectRejectionOf(
   offer: TransferOfferRecord,
-  o: { readonly accountId: string; readonly nowMs: number; readonly eventStartsAtMs: number | undefined },
+  o: EventTimes & { readonly accountId: string; readonly nowMs: number },
 ): RejectRejection | undefined {
   if (offer.toAccountId !== o.accountId) return 'NOT_RECIPIENT';
   if (offer.status === 'REJECTED') return undefined;
   if (offer.status === 'EXPIRED') return 'EXPIRED';
   if (offer.status !== 'OFFERED') return 'NOT_OFFERED';
   if (o.nowMs >= offer.expiresAtMs) return 'EXPIRED';
-  if (!beforeEntryStart(o.eventStartsAtMs, o.nowMs)) return 'ENTRY_STARTED';
+  if (!beforeEntryStart(o, o.nowMs)) return 'ENTRY_STARTED';
   return undefined;
 }
 
@@ -251,11 +255,13 @@ export function withdrawRejectionOf(offer: TransferOfferRecord, o: { readonly ac
 }
 
 /** 입장 시작부터 마감까지 소유권 이전이 막힌다. 마감을 모르면 시작 + 50시간 [가정] */
-export function ownershipFrozen(startsAtMs: number | undefined, entryClosesAtMs: number | undefined, nowMs: number): boolean {
-  // 공연 시작을 모르면 동결하지 않는다(기존 규칙과 같다). 시작 전이면 마감과 상관없이 동결이 아니다
-  if (startsAtMs === undefined || nowMs < startsAtMs) return false;
-  const closes = entryClosesAtMs ?? startsAtMs + ENTRY_FREEZE_FALLBACK_MS;
-  return nowMs < closes;
+export function ownershipFrozen(t: EventTimes, entryClosesAtMs: number | undefined, nowMs: number): boolean {
+  const freezeAt = ownershipFreezeAtMs(t);
+  if (nowMs < freezeAt) return false;
+  // 입장 시작보다 이른 마감은 연기하기 전 날짜의 마감이라 이 입장의 끝이 아니다
+  if (entryClosesAtMs !== undefined && entryClosesAtMs > freezeAt) return nowMs < entryClosesAtMs;
+  const startsAtMs = t.eventStartsAtMs ?? t.entryOpensAtMs;
+  return startsAtMs === undefined || nowMs < startsAtMs + ENTRY_FREEZE_FALLBACK_MS;
 }
 
 export type ReturnRejection = 'NOT_HOLDER' | 'PAYER_HOLDS' | 'ENTRY_STARTED' | 'ENTRY_RECORDED' | 'ALREADY_ENDED';
@@ -266,12 +272,12 @@ export type ReturnRejection = 'NOT_HOLDER' | 'PAYER_HOLDS' | 'ENTRY_STARTED' | '
  */
 export function returnRejectionOf(
   t: TransferTicketSnapshot,
-  o: { readonly accountId: string; readonly nowMs: number; readonly eventStartsAtMs: number | undefined; readonly entryClosesAtMs?: number; readonly entryRecorded: boolean },
+  o: EventTimes & { readonly accountId: string; readonly nowMs: number; readonly entryClosesAtMs?: number; readonly entryRecorded: boolean },
 ): ReturnRejection | undefined {
   if (t.accountId !== o.accountId) return 'NOT_HOLDER';
   if (t.accountId === t.payerAccountId) return 'PAYER_HOLDS';
   if (ENDED_STATUSES.has(t.status)) return 'ALREADY_ENDED';
-  if (ownershipFrozen(o.eventStartsAtMs, o.entryClosesAtMs, o.nowMs)) return 'ENTRY_STARTED';
+  if (ownershipFrozen(o, o.entryClosesAtMs, o.nowMs)) return 'ENTRY_STARTED';
   if (o.entryRecorded) return 'ENTRY_RECORDED';
   return undefined;
 }
@@ -337,15 +343,15 @@ export function lockResultOf(
 ): TransferLockResult {
   if (ENDED_STATUSES.has(t.status)) return 'TICKET_CLOSED';
   if (t.fraudLockCaseId !== undefined && t.fraudLockCaseId !== o.caseId) return 'OTHER_CASE';
-  if (o.locked && !beforeEntryStart(t.eventStartsAtMs, o.nowMs)) return 'ENTRY_STARTED';
+  if (o.locked && entryStarted(t, o.nowMs)) return 'ENTRY_STARTED';
   if (t.fraudLockCaseId === o.caseId && (t.fraudLockVersion ?? 0) >= o.version) return 'UNCHANGED';
   if (!o.locked && t.fraudLockCaseId === undefined) return 'UNCHANGED';
   return o.locked ? 'LOCKED' : 'UNLOCKED';
 }
 
 /** 잠금이 지금 유효한가. 풀림(false)·최대 기한 도과·입장 시작은 유효하지 않다(ticket-svc가 스스로 푼다, R-T31 ⑨⑩) */
-export function lockActiveAt(o: { readonly locked: boolean; readonly expiresAtMs: number; readonly nowMs: number; readonly eventStartsAtMs: number | undefined }): boolean {
+export function lockActiveAt(o: EventTimes & { readonly locked: boolean; readonly expiresAtMs: number; readonly nowMs: number }): boolean {
   if (!o.locked) return false;
   if (o.nowMs >= o.expiresAtMs) return false;
-  return beforeEntryStart(o.eventStartsAtMs, o.nowMs);
+  return !entryStarted(o, o.nowMs);
 }

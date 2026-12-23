@@ -369,6 +369,18 @@ describe('LayoutSeatMap: core-svc 판매 설정 사본을 파일 설정 위에 �
     expect((await map.resolve(EVENT, ['A01']))[0]?.seatId).toBe('A01');
   });
 
+  test('GAT080 core 사본의 입장 시작이 파일 값을 이기고, 사본에 없으면 파일 값이 남는다(ADR-0531)', async () => {
+    const overlayWith = (entry: object) => ({ get: async () => ({ rev: 9, perPersonLimit: 3, saleEndsAtMs: SALE_END_MS, salePolicy: [], eligLists: [], ...entry }) });
+    const fileEntry = SALE_END_MS + 3_600_000;
+    const withFile = (o: object) => {
+      const s = setup({ overlay: overlayWith(o) });
+      s.source.files.set(EVENT, { ...validFile(), entryOpensAt: new Date(fileEntry).toISOString() });
+      return s.map;
+    };
+    expect((await withFile({ entryOpensAtMs: fileEntry + 60_000 }).config(EVENT))?.entryOpensAtMs).toBe(fileEntry + 60_000);
+    expect((await withFile({}).config(EVENT))?.entryOpensAtMs).toBe(fileEntry);
+  });
+
   test('overlay가 없으면(404) 파일 설정 그대로다. 읽기 실패는 던져 홀드가 닫힌다', async () => {
     const none = setup({ overlay: { get: async () => undefined } });
     expect(await none.map.config(EVENT)).toEqual(CONFIG_V7);

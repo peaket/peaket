@@ -29,22 +29,29 @@ const issue = (eventStartsAtMs: number) => ({
 });
 const cancel = (ticketId: string) => ({ orderId: ORDER, ticketIds: [ticketId], requestedByAccountId: ACCOUNT, cancellationId: CANCEL, nowMs: NOW });
 
+/** 문이 열리는 때가 정해진 회차의 표 한 장(공연은 그 1시간 뒤) */
+async function issuedWithEntryAt(w: ReturnType<typeof world>, entryOpensAtMs: number): Promise<string> {
+  const t = w.store.tickets.get((await w.service.issue(issue(entryOpensAtMs + 3_600_000))).tickets[0]!.ticketId)!;
+  w.store.tickets.set(t.ticketId, { ...t, entryOpensAtMs });
+  return t.ticketId;
+}
+
 describe('R-622 REFUND_AFTER_CLOSE 경계', () => {
   test('입장 시작 1ms 전은 REFUND_NOW·REFUNDED, 정확히 시작 시각과 그 뒤는 REFUND_AFTER_CLOSE·VOIDED다', async () => {
     const before = world();
-    const b = await before.service.issue(issue(NOW + 1));
-    expect(await before.service.cancel(cancel(b.tickets[0]!.ticketId))).toEqual([{ ticketId: b.tickets[0]!.ticketId, result: 'REFUND_NOW' }]);
-    expect(before.store.tickets.get(b.tickets[0]!.ticketId)).toMatchObject({ status: 'REFUNDED', keyRevokedAtMs: NOW });
+    const b = await issuedWithEntryAt(before, NOW + 1);
+    expect(await before.service.cancel(cancel(b))).toEqual([{ ticketId: b, result: 'REFUND_NOW' }]);
+    expect(before.store.tickets.get(b)).toMatchObject({ status: 'REFUNDED', keyRevokedAtMs: NOW });
 
     const at = world();
-    const a = await at.service.issue(issue(NOW));
-    expect(await at.service.cancel(cancel(a.tickets[0]!.ticketId))).toEqual([{ ticketId: a.tickets[0]!.ticketId, result: 'REFUND_AFTER_CLOSE' }]);
-    expect(at.store.tickets.get(a.tickets[0]!.ticketId)).toMatchObject({ status: 'VOIDED', keyRevokedAtMs: NOW });
+    const a = await issuedWithEntryAt(at, NOW);
+    expect(await at.service.cancel(cancel(a))).toEqual([{ ticketId: a, result: 'REFUND_AFTER_CLOSE' }]);
+    expect(at.store.tickets.get(a)).toMatchObject({ status: 'VOIDED', keyRevokedAtMs: NOW });
 
     const after = world();
-    const c = await after.service.issue(issue(NOW - 1));
-    expect(await after.service.cancel(cancel(c.tickets[0]!.ticketId))).toEqual([{ ticketId: c.tickets[0]!.ticketId, result: 'REFUND_AFTER_CLOSE' }]);
-    expect(after.store.tickets.get(c.tickets[0]!.ticketId)!.status).toBe('VOIDED');
+    const c = await issuedWithEntryAt(after, NOW - 1);
+    expect(await after.service.cancel(cancel(c))).toEqual([{ ticketId: c, result: 'REFUND_AFTER_CLOSE' }]);
+    expect(after.store.tickets.get(c)!.status).toBe('VOIDED');
   });
 
   test('같은 cancellation_id 재시도는 같은 결과를 주고 취소표를 늘리지 않는다', async () => {

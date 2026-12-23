@@ -54,6 +54,16 @@ async function ticket(startsAtMs = T0 + 3 * DAY): Promise<string> {
   });
   return r.tickets[0]!.ticketId;
 }
+/** run 동안만 회차의 문을 연다(시험들이 한 회차를 나눠 쓴다) */
+async function whileDoorsOpen<T>(openedAtMs: number, run: () => Promise<T>): Promise<T> {
+  const set = (at: Date | null) => database.pool.query('update event_entry_time set entry_opens_at = $2 where event_id = $1', [EVENT, at]);
+  await set(new Date(openedAtMs));
+  try {
+    return await run();
+  } finally {
+    await set(null);
+  }
+}
 const reg = (ticketId: string, publicKeyJwk: PublicKeyJwk, reason: 'ISSUE' | 'REISSUE', token?: string) =>
   keys.register({ ticketId, accountId: ACCOUNT, sessionId: SESSION, publicKeyJwk, reason, ...(token ? { reauthToken: token } : {}) });
 
@@ -151,28 +161,31 @@ describe('O-T47 Drizzle 403 가르기 [GAT-020]', () => {
   test('O-T47 ⑥ 입장 시작 뒤 다른 키가 유효하면 맞는 토큰의 REISSUE·ISSUE와 토큰 없는 ISSUE 모두 REISSUE_AT_BOOTH이고 행·폐기·변경분·알림이 그대로다', async () => {
     const t = await ticket();
     await reg(t, await deviceJwk(), 'ISSUE');
-    await database.pool.query('update ticket set event_starts_at = $1 where id = $2', [new Date(clock.now() - 1), t]);
-    const before = await counts(t);
-    const revokedBefore = await store.revokedKeyIdsByEvent(EVENT);
-    for (const [reason, token] of [
-      ['REISSUE', 'ok'],
-      ['ISSUE', 'ok'],
-      ['ISSUE', undefined],
-    ] as const) {
-      await expect(reg(t, await deviceJwk(), reason, token), `${reason} ${token}`).rejects.toMatchObject({ code: 'REISSUE_AT_BOOTH' });
-    }
-    expect(await counts(t)).toEqual(before);
-    expect(await store.revokedKeyIdsByEvent(EVENT)).toEqual(revokedBefore);
+    await whileDoorsOpen(clock.now() - 1, async () => {
+      const before = await counts(t);
+      const revokedBefore = await store.revokedKeyIdsByEvent(EVENT);
+      for (const [reason, token] of [
+        ['REISSUE', 'ok'],
+        ['ISSUE', 'ok'],
+        ['ISSUE', undefined],
+      ] as const) {
+        await expect(reg(t, await deviceJwk(), reason, token), `${reason} ${token}`).rejects.toMatchObject({ code: 'REISSUE_AT_BOOTH' });
+      }
+      expect(await counts(t)).toEqual(before);
+      expect(await store.revokedKeyIdsByEvent(EVENT)).toEqual(revokedBefore);
+    });
   });
 
   test('O-T47 ⑦ 입장 시작 뒤 키가 없는 티켓은 토큰 없는 ISSUE가 ENTRY_STARTED이고 맞는 토큰 ISSUE가 등록되며 DEVICE_KEY_LATE_ISSUE 알림 행이 하나다', async () => {
-    const t = await ticket(clock.now() - 60_000);
-    await expect(reg(t, await deviceJwk(), 'ISSUE')).rejects.toMatchObject({ code: 'ENTRY_STARTED' });
-    expect(await counts(t)).toEqual({ keyRows: 0, revokedRows: 0, keyRegistered: 0, keyRevoked: 0, notices: 0 });
-    const b = await deviceJwk();
-    expect(await reg(t, b, 'ISSUE', 'ok')).toEqual({ keyId: keyIdOf(b) });
-    expect(await counts(t)).toEqual({ keyRows: 1, revokedRows: 0, keyRegistered: 1, keyRevoked: 0, notices: 1 });
-    expect((await noticesOf(t)).map((n) => n.type)).toEqual(['DEVICE_KEY_LATE_ISSUE']);
+    const t = await ticket();
+    await whileDoorsOpen(clock.now() - 60_000, async () => {
+      await expect(reg(t, await deviceJwk(), 'ISSUE')).rejects.toMatchObject({ code: 'ENTRY_STARTED' });
+      expect(await counts(t)).toEqual({ keyRows: 0, revokedRows: 0, keyRegistered: 0, keyRevoked: 0, notices: 0 });
+      const b = await deviceJwk();
+      expect(await reg(t, b, 'ISSUE', 'ok')).toEqual({ keyId: keyIdOf(b) });
+      expect(await counts(t)).toEqual({ keyRows: 1, revokedRows: 0, keyRegistered: 1, keyRevoked: 0, notices: 1 });
+      expect((await noticesOf(t)).map((n) => n.type)).toEqual(['DEVICE_KEY_LATE_ISSUE']);
+    });
   });
 
   test('O-T47 ⑤ ② 뒤 23시간 59분의 두 번째 REISSUE는 REISSUE_LIMIT이고 24시간 정각부터 된다', async () => {
@@ -295,8 +308,8 @@ describe('O-T48 보내기 반복 임대·다시 보내기·정리(Drizzle) [GAT-
     const t1 = await ticket();
     await deviceKeys.register({ ticketId: t1, accountId: ACCOUNT, sessionId: SESSION, publicKeyJwk: await deviceJwk(), reason: 'ISSUE' });
     await deviceKeys.register({ ticketId: t1, accountId: ACCOUNT, sessionId: SESSION, publicKeyJwk: await deviceJwk(), reason: 'REISSUE', reauthToken: 'ok' });
-    const t2 = await ticket(clock.now() - 1);
-    await deviceKeys.register({ ticketId: t2, accountId: ACCOUNT, sessionId: SESSION, publicKeyJwk: await deviceJwk(), reason: 'ISSUE', reauthToken: 'ok' });
+    const t2 = await ticket();
+    await whileDoorsOpen(clock.now() - 1, async () => deviceKeys.register({ ticketId: t2, accountId: ACCOUNT, sessionId: SESSION, publicKeyJwk: await deviceJwk(), reason: 'ISSUE', reauthToken: 'ok' }));
     const start = clock.now();
     expect(await notices!.runOnce()).toMatchObject({ attempted: 2, sent: 0, retried: 2 });
     const rows = [...(await noticesOf(t1)), ...(await noticesOf(t2))];

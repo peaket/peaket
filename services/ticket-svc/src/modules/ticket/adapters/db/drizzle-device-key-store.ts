@@ -17,6 +17,8 @@ import {
   type DeviceKeyStore,
 } from '../../domain/ports.js';
 import { deviceKey, deviceKeyNotice, ticketReturn } from './schema.js';
+import { entryStarted } from '../../domain/entry-time.js';
+import { timesOfRow } from './event-entry-time.js';
 
 export interface ScannerChangeWriter {
   append(tx: DbTransaction, eventId: string, kind: string, payload: Record<string, unknown>): Promise<number>;
@@ -28,6 +30,7 @@ interface TicketRow {
   account_id: string;
   payer_account_id: string;
   event_starts_at: Date | string | null;
+  entry_opens_at: Date | string | null;
 }
 
 const atMs = (v: Date | string | null): number | undefined => (v === null ? undefined : v instanceof Date ? v.getTime() : Date.parse(v));
@@ -46,7 +49,7 @@ export class DrizzleDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeSto
     return this.o.database.transaction(async (tx) => {
       // 재인증 없는 REISSUE는 보유자 확인보다 403이 먼저다(offline-gate §2, RV350-1). 이름은 reissue-required(ADR-0363 결정 2)
       const reissueUnverified = i.reason === 'REISSUE' && !i.reauthVerified;
-      const rows = (await tx.execute(sql`select id, event_id, account_id, payer_account_id, event_starts_at from ticket where id = ${i.ticketId} for update`)).rows as unknown as TicketRow[];
+      const rows = (await tx.execute(sql`select t.id, t.event_id, t.account_id, t.payer_account_id, coalesce(e.starts_at, t.event_starts_at) as event_starts_at, e.entry_opens_at from ticket t left join event_entry_time e on e.event_id = t.event_id where t.id = ${i.ticketId} for update of t`)).rows as unknown as TicketRow[];
       const ticket = rows[0];
       if (!ticket) return reissueUnverified ? { kind: 'REISSUE_REQUIRED' } : { kind: 'NOT_FOUND' };
       if (ticket.account_id !== i.accountId) return reissueUnverified ? { kind: 'REISSUE_REQUIRED' } : { kind: 'NOT_HOLDER' };
@@ -61,8 +64,7 @@ export class DrizzleDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeSto
       // 지금 유효 키와 keyId가 같으면 새 행·폐기·scanner_change·24시간 셈·알림 행 없이 같은 keyId로 답한다. 겹친 두 요청은 잠금으로 차례가 되어
       // 먼저 온 쪽이 등록하고 뒤엣것은 여기서 바꾸지 않고 받는다. 재인증 없는 REISSUE는 같은 키여도 여기를 지나지 않는다
       if (!reissueUnverified && activeKeyId && Buffer.from(activeKeyId).equals(Buffer.from(i.keyId))) return { kind: 'REGISTERED', keyId: keyIdTextOf(activeKeyId), unchanged: true };
-      const startsAt = atMs(ticket.event_starts_at);
-      const started = startsAt !== undefined && i.nowMs >= startsAt;
+      const started = entryStarted(timesOfRow(ticket), i.nowMs);
       const hasActive = activeKeyId !== undefined;
       // 입장 시작 뒤에는 소유권이 동결된다(ADR-0363 결정 2): 다른 키가 유효하면 재인증·이유와 상관없이 부스로 보낸다(키는 그대로).
       // TRANSFER와 유효 키 없는 REISSUE는 지금처럼 거절, 유효 키 없는 첫 ISSUE만 재인증으로 받는다

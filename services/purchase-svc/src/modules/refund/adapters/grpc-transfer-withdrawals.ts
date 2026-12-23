@@ -39,10 +39,10 @@ export class GrpcTransferWithdrawals implements EventTransferWithdrawals {
   }
 
   /** 연기 확정 시작 때 한 번 부른다. withdrawn에 글이 아닌 값이 섞이면 모양 오류로 던져 확정이 503으로 끝나게 한다(칸이 없거나 목록이 아니면 빈 목록으로 본다) */
-  async withdrawForEvent(q: { eventId: string; nowMs: number }): Promise<{ withdrawn: readonly string[] }> {
+  async withdrawForEvent(q: { eventId: string; postponedToMs?: number; nowMs: number }): Promise<{ withdrawn: readonly string[] }> {
     const v = await new Promise<Record<string, unknown>>((resolve, reject) => {
       this.#client.WithdrawTransfersForEvent(
-        { event_id: q.eventId, reason: 'EVENT_POSTPONED', now_ms: q.nowMs },
+        { event_id: q.eventId, reason: 'EVENT_POSTPONED', now_ms: q.nowMs, ...(q.postponedToMs === undefined ? {} : { postponed_to_ms: q.postponedToMs }) },
         new grpc.Metadata(),
         { deadline: new Date(Date.now() + WITHDRAW_DEADLINE_MS) },
         (e, r) => (e ? reject(e) : resolve(r ?? {})),

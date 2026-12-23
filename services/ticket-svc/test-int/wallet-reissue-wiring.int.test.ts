@@ -298,7 +298,7 @@ describe('월렛 재발급 연결 [GAT-020]', () => {
     const t = await ticket(clock.now() + 72 * HOUR);
     const deviceA = await flow.generateDeviceKey();
     await flow.registerDeviceKey({ ticketId: t, publicKeyJwk: deviceA.publicKeyJwk, keyId: deviceA.keyIdText, reason: 'ISSUE', ...opts });
-    await database.pool.query('update ticket set event_starts_at = $1 where id = $2', [new Date(clock.now() - 60_000), t]);
+    await database.pool.query('update event_entry_time set entry_opens_at = $1 where event_id = (select event_id from ticket where id = $2)', [new Date(clock.now() - 60_000), t]);
     const before = await dbCounts(t);
     const st = await flow.enrollDeviceKey(t, opts);
     expect(st).toEqual({ phase: 'reissue-at-booth' });
@@ -309,6 +309,7 @@ describe('월렛 재발급 연결 [GAT-020]', () => {
     expect(await flow.registerDeviceKey({ ticketId: t, publicKeyJwk: deviceB.publicKeyJwk, keyId: deviceB.keyIdText, reason: 'REISSUE', reauthToken: reauthToken(), ...opts })).toEqual({ kind: 'reissue-at-booth' });
     expect(await activeKeyIds(t)).toEqual([deviceA.keyIdText]);
     expect(await dbCounts(t)).toEqual(before);
+    await database.pool.query('update event_entry_time set entry_opens_at = null where event_id = $1', [EVENT]);
 
     // 입장 시작 전 티켓: 재인증 뒤 재발급되고 옛 키가 폐기 목록에 오르며, 24시간 안 두 번째는 429
     const u = await ticket(clock.now() + 72 * HOUR);

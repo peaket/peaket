@@ -16,6 +16,7 @@ GRANT SELECT, INSERT, UPDATE ON "account_admission_device" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE ON "device_key" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "device_key_notice" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE ON "entry_close" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ON "event_entry_time" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE ON "fraud_transfer_lock" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE ON "gate_flag" TO "ticket_app";
 GRANT SELECT, INSERT ON "gate_flag_scan" TO "ticket_app";

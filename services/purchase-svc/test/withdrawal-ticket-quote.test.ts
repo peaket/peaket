@@ -109,7 +109,7 @@ describe('POL-032 구간과 끝수(I-T26 ①)', () => {
   ];
 
   test.each(CASES)('I-T26①_관람일%d일전이면공제%d원·환급%d원이고_결제금액은권면가33333원이다', async (days, deduction, refund) => {
-    const { q } = await quoteOne(days);
+    const { q } = await quoteOne(days, { entryOpensAtMs: startDaysAfter(days) - HOUR });
     // 관람일 당일 12:00은 지금(10:23)보다 뒤라 공연 전이지만 양도 마감(2시간 전 10:00)은 지났다
     expect(q).toEqual({ count: 1, ticketAmount: 33_333, deductionAmount: deduction, refundAmount: refund, transferableCount: days === 0 ? 0 : 1, deferredRefundCount: 0 });
   });
@@ -140,7 +140,7 @@ describe('POL-032 구간과 끝수(I-T26 ①)', () => {
     const eventStartsAtMs = Date.parse('2026-11-20T03:00:00Z');
     const eventId = `ev-start-edge-${seq++}`;
     const h = harness({ rows: [row(eventId)], configs: new Map([[eventId, eventAt(eventStartsAtMs)]]) });
-    expect(await h.quote(eventStartsAtMs - 1)).toEqual({ count: 1, ticketAmount: 33_333, deductionAmount: 29_999, refundAmount: 3_334, transferableCount: 0, deferredRefundCount: 0 });
+    expect(await h.quote(eventStartsAtMs - 1)).toEqual({ count: 1, ticketAmount: 33_333, deductionAmount: 29_999, refundAmount: 3_334, transferableCount: 0, deferredRefundCount: 1 });
     expect(await h.quote(eventStartsAtMs)).toEqual({ count: 0, ticketAmount: 0, deductionAmount: 0, refundAmount: 0, transferableCount: 0, deferredRefundCount: 0 });
   });
 
@@ -209,7 +209,7 @@ describe('양도 가능·마감 뒤 환급(I-T26 ①)', () => {
     // 공연 7일 뒤: 마감은 공연 2시간 전. 그 1ms 전은 가능, 정각은 불가
     const eventId = `ev-transfer-${seq++}`;
     const eventStartsAtMs = startDaysAfter(7);
-    const configs = new Map([[eventId, eventAt(eventStartsAtMs)]]);
+    const configs = new Map([[eventId, eventAt(eventStartsAtMs, eventStartsAtMs - HOUR)]]);
     const h = harness({ rows: [row(eventId)], configs });
     const deadline = eventStartsAtMs - 2 * HOUR;
     expect(await h.quote(deadline - 1)).toMatchObject({ transferableCount: 1 });

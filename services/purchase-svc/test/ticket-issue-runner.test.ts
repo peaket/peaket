@@ -394,6 +394,13 @@ describe('runJob: 맞는 답이면 성공 반영(설계 4)', () => {
     notCalled('jobs.stop', 'jobs.complete');
   });
 
+  test('GAT060 공연 시작을 발권에 싣고, 읽지 못하면 그 칸 없이 발권한다(ticket-svc가 core에서 채운다, ADR-0531)', async () => {
+    expect(await runner({ eventStart: { of: async () => 1_800_000_000_000 } }).runJob(issueJob())).toEqual({ kind: 'ISSUED' });
+    expect(fx.issueCommands[0]).toMatchObject({ eventStartsAtMs: 1_800_000_000_000 });
+    expect(await runner({ eventStart: { of: async () => Promise.reject(new Error('core 없음')) } }).runJob(issueJob())).toEqual({ kind: 'ISSUED' });
+    expect(fx.issueCommands[1]).not.toHaveProperty('eventStartsAtMs');
+  });
+
   test('onOrderChanged는 complete 커밋 뒤에 부른다(같은 파드의 long polling 기다림을 깨운다) (ADR0106)', async () => {
     await runner().runJob(issueJob());
     expect(fx.calls.indexOf('onOrderChanged')).toBeGreaterThan(fx.calls.indexOf('jobs.complete'));

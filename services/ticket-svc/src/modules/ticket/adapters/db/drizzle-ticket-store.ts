@@ -38,6 +38,9 @@ import {
 import { ticket, ticketCancellation, ticketIssue, ticketIssueGuard, ticketOperatorCancellation, fraudTransferLock, transferOffer, transferReclaim } from './schema.js';
 import { TransferOutbox, type TransferEventCodec } from '../../domain/transfer-events.js';
 import { writeTransferEffects } from './transfer-effects.js';
+import { ownershipFreezeAtMs } from '../../domain/entry-time.js';
+import { beforeEntryStart } from '../../domain/transfer.js';
+import { ensureEventTimes, eventTimes } from './event-entry-time.js';
 
 /** 발권·취소와 같은 트랜잭션에 스캐너 변경 기록을 넣는 포트(offline-gate §6.3) */
 export interface ScannerChangeWriter {
@@ -172,6 +175,7 @@ export class DrizzleTicketStore implements TicketStore {
         )
         .orderBy(desc(fraudTransferLock.version))
         .limit(1);
+      await ensureEventTimes(tx, input.eventId, input.eventStartsAtMs);
       await tx.insert(ticket).values(candidates.map((c) => ({ ...valuesOf(c), ...(lock ? { fraudLockCaseId: lock.caseId, fraudLockVersion: lock.version } : {}) })));
       if (this.o.changes) {
         for (const t of candidates) {
@@ -349,7 +353,9 @@ export class DrizzleTicketStore implements TicketStore {
     if (row.accountId !== input.requestedByAccountId || row.payerAccountId !== input.requestedByAccountId) return 'NOT_PAYER_HOLDER';
     if (row.status === 'TRANSFER_PENDING' || row.transferPending) return 'TRANSFER_PENDING';
     if (row.status === 'REFUNDED' || row.status === 'VOIDED' || row.status === 'CANCEL_REQUESTED' || row.status === 'FLAGGED') return 'ALREADY_CANCELLED';
-    const started = row.eventStartsAt !== null && input.nowMs >= row.eventStartsAt.getTime();
+    const times = await eventTimes(tx, row.eventId, row.eventStartsAt);
+    // 두 시각을 모두 모르면 바로 환급으로 답한다: 미룰지는 회차 설정을 아는 purchase-svc 견적이 정한다
+    const started = (times.eventStartsAtMs !== undefined || times.entryOpensAtMs !== undefined) && !beforeEntryStart(times, input.nowMs);
     const status: TicketStatus = started ? 'VOIDED' : 'REFUNDED';
     const result: CancelTicketOutcome['result'] = started ? 'REFUND_AFTER_CLOSE' : 'REFUND_NOW';
     const revokedKeyId = await this.o.deviceKeys?.revokeActiveInTx(tx, ticketId, input.nowMs);
@@ -428,7 +434,8 @@ export class DrizzleTicketStore implements TicketStore {
     const rows = await this.o.database.db.select().from(ticket).where(eq(ticket.id, input.ticketId)).limit(1);
     const row = rows[0];
     if (!row) return undefined;
-    return { ticketId: row.id, payerAccountId: row.payerAccountId, holderAccountId: row.accountId, ...(row.eventStartsAt ? { entryStartsAtMs: row.eventStartsAt.getTime() } : {}), entryRecorded: await this.#entryRecorded(this.o.database.db as never, row.eventId, row.id), status: statusOf(row.status) };
+    const freezeAt = ownershipFreezeAtMs(await eventTimes(this.o.database.db, row.eventId, row.eventStartsAt));
+    return { ticketId: row.id, payerAccountId: row.payerAccountId, holderAccountId: row.accountId, ...(Number.isFinite(freezeAt) ? { entryStartsAtMs: freezeAt } : {}), entryRecorded: await this.#entryRecorded(this.o.database.db as never, row.eventId, row.id), status: statusOf(row.status) };
   }
 
   /**
@@ -456,7 +463,7 @@ export class DrizzleTicketStore implements TicketStore {
       let previousHolderAccountId: string | undefined;
       if (await this.#entryRecorded(tx, row.eventId, row.id)) {
         result = 'SKIPPED_ENTRY_RECORDED';
-      } else if (row.eventStartsAt !== null && input.nowMs >= row.eventStartsAt.getTime()) {
+      } else if (!beforeEntryStart(await eventTimes(tx, row.eventId, row.eventStartsAt), input.nowMs)) {
         result = 'SKIPPED_ENTRY_STARTED';
       } else if (row.accountId === row.payerAccountId) {
         result = 'SKIPPED_NOT_TRANSFERRED';

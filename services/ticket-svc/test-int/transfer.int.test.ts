@@ -284,7 +284,7 @@ describe('R-T31 ticket 몫 잠금 풀림·기한·잠금 뒤 발권(F-05-11-t1)'
 describe('만료·같은 키 경합(RV-01·RV-04)', () => {
   test('R-T1 기한 지난 요청은 새 요청을 만들 때 먼저 만료되어 표시가 풀린다', async () => {
     const event = randomUUID();
-    const [t] = (await issue(event)).tickets;
+    const [t] = (await issue(event, NOW + 100 * HOUR)).tickets;
     const first = { offerId: randomUUID(), ticketId: t!.ticketId, fromAccountId: PAYER, toAccountId: FRIEND, status: 'OFFERED' as const, expiresAtMs: NOW + 48 * HOUR, createdAtMs: NOW };
     expect((await transfers.createOffer(first, NOW)).kind).toBe('CREATED');
     const second = { ...first, offerId: randomUUID(), expiresAtMs: NOW + 48 * HOUR };

@@ -114,6 +114,8 @@ export interface TicketIssueDeps {
    * 발권 뒤에 구역을 채우는 길이 없다(ADR-0524)
    */
   seatInfo?: { of(eventId: string, seatIds: readonly string[]): Promise<readonly { readonly label?: string; readonly gateZone?: string }[]> };
+  /** 회차의 공연 시작(epoch ms). 모르거나 읽지 못하면 undefined이고 발권은 그대로 한다 */
+  eventStart?: { of(eventId: string): Promise<number | undefined> };
   /**
    * TICKET_NOT_ISSUED CS 건 열기(F-06-3 T1, ADR-0106). csOutbox와 함께 꽂아야 동작한다(없으면 건을 열지 않는 옛 조립).
    * 틱 끝에서 열지 않은 후보를 100건 [가정]까지 열고, ops-svc가 2xx로 받은 행만 연 시각을 적는다. 실패는 다음 틱에 다시 한다
@@ -398,6 +400,8 @@ export class TicketIssueRunner {
       this.#runError('issue', err, job.orderId);
       return this.#retry(job, 'UNAVAILABLE');
     }
+    // 시작을 읽지 못한 것으로 발권을 미루지 않는다: ticket-svc가 core에서 채울 때까지 양도만 막힌다(ADR-0531)
+    const eventStartsAtMs = await this.deps.eventStart?.of(job.eventId).catch(() => undefined);
     try {
       tickets = await this.deps.issuer.issue({
         orderId: job.orderId,
@@ -405,6 +409,7 @@ export class TicketIssueRunner {
         payerAccountId: job.payerAccountId,
         seatIds: job.seatIds,
         ...(seats !== undefined ? { seatLabels: seats.map((s) => s.label), gateZones: seats.map((s) => s.gateZone ?? '') } : {}),
+        ...(eventStartsAtMs !== undefined ? { eventStartsAtMs } : {}),
         deadlineMs: this.deps.callDeadlineMs ?? TICKET_ISSUE_CALL_DEADLINE_MS,
         // 0은 세대를 적지 않은 옛 행이다(칸을 비운다)
         ...(job.issueGeneration > 0 ? { issueGeneration: job.issueGeneration } : {}),

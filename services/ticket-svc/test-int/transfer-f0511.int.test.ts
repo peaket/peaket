@@ -316,7 +316,7 @@ describe('F-05-11 T4 I-T43 ① 탈퇴 참여자 한 트랜잭션·deadline(Postg
   /** 앞 시험이 시계를 50시간 앞으로 옮겼다. 이 묶음은 회차 시작을 지금 + 30일로 두어 동결 전에 만든다 */
   const issueFuture = async (payer: string, eventId: string): Promise<string> => {
     const id = (await issue(payer, eventId, 1))[0]!;
-    await database.pool.query('update ticket set event_starts_at = $2 where id = $1', [id, new Date(clock.now() + 30 * 24 * HOUR)]);
+    await database.pool.query('update event_entry_time set starts_at = $2 where event_id = $1', [eventId, new Date(clock.now() + 30 * 24 * HOUR)]);
     return id;
   };
 
@@ -355,7 +355,7 @@ describe('F-05-11 T4 I-T43 ① 탈퇴 참여자 한 트랜잭션·deadline(Postg
     const t = await issueFuture(w.a, w.event);
     const offerId = await offerDirect(t, w.a, w.b);
     expect((await transfers.accept({ offerId, accountId: w.b })).status).toBe('ACCEPTED');
-    await database.pool.query('update ticket set event_starts_at = $2 where id = $1', [t, new Date(clock.now() + 1_000)]);
+    await database.pool.query('update event_entry_time set entry_opens_at = $2 where event_id = $1', [w.event, new Date(clock.now() + 1_000)]);
     await database.pool.query('insert into entry_close (event_id, closed_at, reason, role_ends_at) values ($1, $2, $3, $2) on conflict (event_id) do update set closed_at = excluded.closed_at', [w.event, new Date(clock.now() + 3 * HOUR), 'ALL_REPORTED']);
     clock.advance(1_000);
     const p = await processWithdrawal({ accountId: w.b, nowMs: clock.now(), deadlineAtMs: clock.now() + 3_000 });

@@ -86,6 +86,15 @@ describe('POL-032 공제 구간과 끝수', () => {
     expect(q.quote.refundAfterEntryClose).toBe(true);
     expect(q.quote.deductionAmount).toBe(9_000);
   });
+
+  test('POL-032 입장 시작을 모르면 공연 시작 24시간 전부터 환급을 미룬다(ADR-0531)', () => {
+    const deferredAt = (nowMs: number) => {
+      const q = quoteRefund({ ticketPrice: 10_000, eventStartsAtMs: EVENT, bookedAtMs: kst('2026-11-01T10:00:00'), nowMs, calendar });
+      return q.status === 'OK' && q.quote.refundAfterEntryClose;
+    };
+    expect(deferredAt(EVENT - 24 * 3_600_000 - 1)).toBe(false);
+    expect(deferredAt(EVENT - 24 * 3_600_000)).toBe(true);
+  });
 });
 
 describe('영업시간 24시간과 공휴일', () => {

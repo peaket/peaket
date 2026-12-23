@@ -15,7 +15,7 @@ const service = new TicketService({ store: tickets, clock: fakeClock({ now: NOW 
 
 const seed = async (status: 'ACTIVE' | 'TRANSFER_PENDING' = 'ACTIVE') => {
   const t = await tickets.issue(
-    { orderId: randomUUID(), eventId: EVENT, payerAccountId: PAYER, seatIds: [randomUUID()], issueGeneration: 0, eventStartsAtMs: NOW + 86_400_000, fingerprint: randomUUID() },
+    { orderId: randomUUID(), eventId: EVENT, payerAccountId: PAYER, seatIds: [randomUUID()], issueGeneration: 0, eventStartsAtMs: NOW + 3 * 86_400_000, fingerprint: randomUUID() },
     [
       {
         ticketId: randomUUID(),
@@ -32,7 +32,7 @@ const seed = async (status: 'ACTIVE' | 'TRANSFER_PENDING' = 'ACTIVE') => {
         transferPending: status === 'TRANSFER_PENDING',
         version: 0,
         issuedAtMs: NOW,
-        eventStartsAtMs: NOW + 86_400_000,
+        eventStartsAtMs: NOW + 3 * 86_400_000,
       },
     ],
   );

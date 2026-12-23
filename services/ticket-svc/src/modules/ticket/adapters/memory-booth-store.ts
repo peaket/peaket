@@ -12,6 +12,7 @@ interface TicketLike {
   eventId: string;
   accountId?: string;
   eventStartsAtMs?: number;
+  entryOpensAtMs?: number;
   seatId?: string;
   seatLabel?: string;
 }
@@ -89,8 +90,8 @@ export class MemoryBoothStore implements BoothStore {
   async createRequest(i: { ticketId: string; accountId: string; codeHash: string; nowMs: number; dayKey: string; expiresAtMs: number; reverificationId?: string; entryOpensAtMs?: number }) {
     const t = this.d.deviceKeys.tickets.get(i.ticketId);
     if (!t || t.accountId !== i.accountId) return { kind: 'not_found' as const };
-    // 정본은 core의 entry_opens_at이다. 정책을 읽지 못했으면 지금처럼 ticket.event_starts_at으로 물러난다
-    const entryAt = i.entryOpensAtMs ?? t.eventStartsAtMs;
+    // Drizzle 짝과 같은 차례: 회차 시각 → core 정책 값 → 공연 시작
+    const entryAt = t.entryOpensAtMs ?? i.entryOpensAtMs ?? t.eventStartsAtMs;
     if (entryAt === undefined || i.nowMs < entryAt) return { kind: 'before_entry' as const };
     if ([...this.rows.values()].filter((r) => r.ticketId === i.ticketId && r.dayKey === i.dayKey).length >= 3) return { kind: 'limit' as const };
     // 새 요청은 아직 찍히지 않은 옛 코드(PENDING)만 무효로 한다. 이미 허용된(ALLOWED) 코드는 그 허용으로 쓴다

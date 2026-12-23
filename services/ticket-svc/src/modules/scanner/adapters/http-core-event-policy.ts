@@ -29,6 +29,7 @@ export function eventPolicyOf(raw: unknown): ScannerEventPolicy | undefined {
   const salesOpensAtMs = int(o.opensAtMs);
   const salesEndsAtMs = int(o.saleEndsAtMs);
   const endsAtMs = int(o.endsAtMs);
+  const startsAtMs = int(o.startsAtMs);
   const entryOpensAtMs = o.entryOpensAtMs === null ? null : int(o.entryOpensAtMs);
   const entryClosesAtMs = o.entryClosedAtMs === null ? null : int(o.entryClosedAtMs);
   return {
@@ -37,6 +38,7 @@ export function eventPolicyOf(raw: unknown): ScannerEventPolicy | undefined {
     ...(salesOpensAtMs !== undefined ? { salesOpensAtMs } : {}),
     ...(salesEndsAtMs !== undefined ? { salesEndsAtMs } : {}),
     ...(endsAtMs !== undefined ? { endsAtMs } : {}),
+    ...(startsAtMs !== undefined ? { startsAtMs } : {}),
     ...(entryOpensAtMs !== undefined && entryOpensAtMs !== null ? { entryOpensAtMs } : {}),
     ...(entryClosesAtMs !== undefined && entryClosesAtMs !== null ? { entryClosesAtMs } : {}),
   };

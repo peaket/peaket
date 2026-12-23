@@ -3,6 +3,7 @@
 // - ABSORBED_HAS_TICKETS: 보유자나 결제자가 흡수 계정인 표(상태 무관). 흡수 계정은 본인확인 전이라 표가 없어야 한다(불변식).
 // - TICKET_IN_ENTRY_WINDOW: 보유자가 두 계정 가운데 하나이고 끝난 상태(REFUNDED·VOIDED)가 아니며 입장 동결 중인 회차(ADR-0051 결정 10).
 //   동결 판정은 양도·돌려주기와 같은 ownershipFrozen 하나를 쓴다(마감을 모를 때의 대체값도 그쪽에만 있다).
+import type { EventTimes } from './entry-time.js';
 import type { TicketStatus } from './ticket.js';
 import { ownershipFrozen } from './transfer.js';
 
@@ -16,11 +17,10 @@ export interface MergeBlock {
   readonly refId: string;
 }
 
-/** 입장 창 후보: 보유자·회차마다 한 줄. 시작은 ticket.event_starts_at, 마감은 entry_close.closed_at(없으면 생략) */
-export interface MergeEntryCandidate {
+/** 입장 창 후보: 보유자·회차마다 한 줄. 시각은 event_entry_time(없으면 ticket.event_starts_at), 모르는 시각은 비운다. 마감은 entry_close.closed_at(없으면 생략) */
+export interface MergeEntryCandidate extends EventTimes {
   readonly accountId: string;
   readonly eventId: string;
-  readonly eventStartsAtMs: number;
   readonly entryClosesAtMs?: number;
 }
 
@@ -38,8 +38,8 @@ export interface AccountMergeReads {
   /** 보유자나 결제자가 accountId인 티켓 ID. 상태 무관, 겹침 없이 오름차순, limit개까지 */
   absorbedTicketIds(i: { readonly accountId: string; readonly limit: number }): Promise<readonly string[]>;
   /**
-   * 보유자가 accountIds 가운데 하나, 상태가 MERGE_WINDOW_EXCLUDED_STATUSES 밖, event_starts_at이 있고 ≤ nowMs,
-   * entry_close 행이 없거나 closed_at > nowMs인 (보유자, 회차) 후보. 마감을 모를 때의 대체값은 여기서 적용하지 않는다(ownershipFrozen 몫)
+   * 보유자가 accountIds 가운데 하나, 상태가 MERGE_WINDOW_EXCLUDED_STATUSES 밖, 소유권 동결 시작(ownershipFreezeAtMs, 시각을 모르면 늘 지난 것) ≤ nowMs,
+   * entry_close 행이 없거나 closed_at > nowMs이거나 closed_at이 동결 시작보다 이른(연기 전 날짜의 마감) (보유자, 회차) 후보. 마감을 모를 때의 대체값은 여기서 적용하지 않는다(ownershipFrozen 몫)
    */
   entryCandidates(i: { readonly accountIds: readonly string[]; readonly nowMs: number }): Promise<readonly MergeEntryCandidate[]>;
 }
@@ -69,7 +69,7 @@ export function mergeBlocksOf(i: {
   for (const accountId of accountOrder) {
     const events = new Set<string>();
     for (const c of i.entryCandidates) {
-      if (c.accountId === accountId && ownershipFrozen(c.eventStartsAtMs, c.entryClosesAtMs, i.nowMs)) events.add(c.eventId);
+      if (c.accountId === accountId && ownershipFrozen(c, c.entryClosesAtMs, i.nowMs)) events.add(c.eventId);
     }
     for (const eventId of [...events].sort(byId)) window.push({ reason: 'TICKET_IN_ENTRY_WINDOW', accountId, refId: eventId });
   }

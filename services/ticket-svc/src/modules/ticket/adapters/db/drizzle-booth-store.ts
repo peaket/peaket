@@ -7,6 +7,7 @@ import { sql } from 'drizzle-orm';
 import { ScannerPlacementMissing } from '../../../scanner/index.js';
 import type { GateStatusView, OverridePassView, OverrideReviewStatus } from '../../domain/booth.js';
 import type { BoothStore } from '../../domain/ports.js';
+import { timesOfRow } from './event-entry-time.js';
 
 interface Row {
   id: string;
@@ -37,11 +38,12 @@ export class DrizzleBoothStore implements BoothStore {
 
   async createRequest(i: { ticketId: string; accountId: string; codeHash: string; nowMs: number; dayKey: string; expiresAtMs: number; reverificationId?: string; entryOpensAtMs?: number }) {
     return this.o.database.transaction(async (tx) => {
-      const rows = (await tx.execute(sql`select id, account_id, event_id, event_starts_at from ticket where id = ${i.ticketId} limit 1 for update`)).rows as unknown as { id: string; account_id: string; event_id: string; event_starts_at: Date | string | null }[];
+      const rows = (await tx.execute(sql`select t.id, t.account_id, t.event_id, coalesce(e.starts_at, t.event_starts_at) as event_starts_at, e.entry_opens_at from ticket t left join event_entry_time e on e.event_id = t.event_id where t.id = ${i.ticketId} limit 1 for update of t`)).rows as unknown as { id: string; account_id: string; event_id: string; event_starts_at: Date | string | null; entry_opens_at: Date | string | null }[];
       const t = rows[0];
       if (!t || t.account_id !== i.accountId) return { kind: 'not_found' as const };
-      // 정본은 core의 entry_opens_at이다. 정책을 읽지 못했으면 지금처럼 ticket.event_starts_at으로 물러난다
-      const entryAt = i.entryOpensAtMs ?? (t.event_starts_at === null ? undefined : ms(t.event_starts_at));
+      // 회차 시각이 먼저다(연기로 옮긴 입장 시작을 안다). 비었으면 core 정책 값, 그것도 없으면 공연 시작으로 물러난다
+      const times = timesOfRow(t);
+      const entryAt = times.entryOpensAtMs ?? i.entryOpensAtMs ?? times.eventStartsAtMs;
       if (entryAt === undefined || i.nowMs < entryAt) return { kind: 'before_entry' as const };
       // 하루 3회 [가정]. 정본 값은 domain/booth.ts의 BOOTH_REQUESTS_PER_DAY이고, 이 SQL은 같은 수를 직접 쓴다
       const used = (await tx.execute(sql`select count(*)::int n from booth_authorization where ticket_id = ${i.ticketId} and day_key = ${i.dayKey}`)).rows as { n: number }[];

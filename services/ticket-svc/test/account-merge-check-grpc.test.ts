@@ -90,7 +90,7 @@ async function serve(o: { nowMs: number; memory?: MemoryAccountMergeReads; wrap?
 }
 
 /** 표 하나를 심는다. 기본은 보유자·결제자 같음, 공연 시작 STARTS, ACTIVE */
-function put(m: MemoryAccountMergeReads, t: { accountId: string; payerAccountId?: string; eventId?: string; status?: TicketStatus; eventStartsAtMs?: number | null; ticketId?: string }): string {
+function put(m: MemoryAccountMergeReads, t: { accountId: string; payerAccountId?: string; eventId?: string; status?: TicketStatus; eventStartsAtMs?: number | null; entryOpensAtMs?: number | null; ticketId?: string }): string {
   const ticketId = t.ticketId ?? randomUUID();
   m.putTicket({
     ticketId,
@@ -99,6 +99,7 @@ function put(m: MemoryAccountMergeReads, t: { accountId: string; payerAccountId?
     eventId: t.eventId ?? randomUUID(),
     status: t.status ?? 'ACTIVE',
     ...(t.eventStartsAtMs === null ? {} : { eventStartsAtMs: t.eventStartsAtMs ?? STARTS }),
+    ...(t.entryOpensAtMs === undefined || t.entryOpensAtMs === null ? {} : { entryOpensAtMs: t.entryOpensAtMs }),
   });
   return ticketId;
 }
@@ -175,18 +176,18 @@ describe('F-05-11-merge T1 흡수 계정 불변식(ABSORBED_HAS_TICKETS) [I-T31]
 describe('F-05-11-merge T2 입장 창 경계(TICKET_IN_ENTRY_WINDOW) [I-T31]', () => {
   const EVENT = '0190f3a1-7c2e-7a00-8000-00000005be01';
   /** 대표 계정이 보유한 표 하나(마감 행은 closeAtMs가 있을 때만) */
-  async function probe(nowMs: number, o: { closeAtMs?: number; status?: TicketStatus; startsAtMs?: number | null } = {}) {
+  async function probe(nowMs: number, o: { closeAtMs?: number; status?: TicketStatus; startsAtMs?: number | null; entryOpensAtMs?: number | null } = {}) {
     const s = await serve({ nowMs });
-    put(s.memory, { accountId: PRIMARY, eventId: EVENT, status: o.status ?? 'ACTIVE', eventStartsAtMs: o.startsAtMs === undefined ? STARTS : o.startsAtMs });
+    put(s.memory, { accountId: PRIMARY, eventId: EVENT, status: o.status ?? 'ACTIVE', eventStartsAtMs: o.startsAtMs === undefined ? STARTS : o.startsAtMs, entryOpensAtMs: o.entryOpensAtMs === undefined ? STARTS : o.entryOpensAtMs });
     if (o.closeAtMs !== undefined) s.memory.putEntryClose(EVENT, o.closeAtMs);
     return s.call(PRIMARY, ABSORBED);
   }
   const blocked = ok([windowBlock(PRIMARY, EVENT)]);
 
-  test('F-05-11-merge T2-① I-T31 마감 행 없음: 공연 시작 1ms 전에는 막지 않는다', async () => {
+  test('F-05-11-merge T2-① I-T31 마감 행 없음: 입장 시작(이 시험은 공연 시작과 같은 때) 1ms 전에는 막지 않는다', async () => {
     expect(await probe(STARTS - 1)).toEqual(ok([]));
   });
-  test('F-05-11-merge T2-② I-T31 마감 행 없음: 공연 시작 정각부터 그 회차로 막는다', async () => {
+  test('F-05-11-merge T2-② I-T31 마감 행 없음: 입장 시작 정각부터 그 회차로 막는다', async () => {
     expect(await probe(STARTS)).toEqual(blocked);
   });
   test('F-05-11-merge T2-③ I-T31 마감 행 없음: 시작 + 50시간 1ms 전까지 막는다', async () => {
@@ -206,8 +207,14 @@ describe('F-05-11-merge T2 입장 창 경계(TICKET_IN_ENTRY_WINDOW) [I-T31]', (
   test('F-05-11-merge T2-⑦ I-T31 마감(시작 + 61시간)이 50시간보다 늦으면 시작 + 55시간에도 막는다(대체값에서 끊지 않는다)', async () => {
     expect(await probe(STARTS + 55 * HOUR, { closeAtMs: STARTS + 61 * HOUR })).toEqual(blocked);
   });
-  test('F-05-11-merge T2-⑧ I-T31 공연 시작(event_starts_at)을 모르는 표는 막지 않는다', async () => {
-    expect(await probe(STARTS + HOUR, { startsAtMs: null })).toEqual(ok([]));
+  test('F-05-11-merge T2-⑧ I-T31 공연 시작과 입장 시작을 모두 모르는 표는 막는다(ADR-0531)', async () => {
+    expect(await probe(STARTS - 100 * HOUR, { startsAtMs: null, entryOpensAtMs: null })).toEqual(blocked);
+  });
+  test('F-05-11-merge T2-⑩ I-T31 문이 공연 시작보다 먼저 열리면 그때부터 막고, 입장 시작을 모르면 공연 시작 24시간 전부터 막는다(ADR-0531)', async () => {
+    expect(await probe(STARTS - HOUR - 1, { entryOpensAtMs: STARTS - HOUR })).toEqual(ok([]));
+    expect(await probe(STARTS - HOUR, { entryOpensAtMs: STARTS - HOUR })).toEqual(blocked);
+    expect(await probe(STARTS - 24 * HOUR - 1, { entryOpensAtMs: null })).toEqual(ok([]));
+    expect(await probe(STARTS - 24 * HOUR, { entryOpensAtMs: null })).toEqual(blocked);
   });
   test.each(['ISSUED', 'ACTIVE', 'TRANSFER_PENDING', 'CANCEL_REQUESTED', 'FLAGGED'] as const)('F-05-11-merge T2-⑨ I-T31 입장 창 안 %s 표는 막는다', async (status) => {
     expect(await probe(STARTS + HOUR, { status })).toEqual(blocked);

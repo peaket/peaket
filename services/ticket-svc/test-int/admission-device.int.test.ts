@@ -120,7 +120,7 @@ describe('계정 입장 기기 PostgreSQL [ADR-0493]', () => {
 
   test('입장이 시작된 티켓은 자동 키 교체에서 동결하고 frozenTicketCount로 센다', async () => {
     const account = '0190f3a1-7c2e-7a00-8000-000000000299';
-    const started = await tickets.issue({ orderId: randomUUID(), eventId: EVENT, payerAccountId: account, seatIds: [randomUUID()], issueGeneration: 0, eventStartsAtMs: NOW - 1 });
+    const started = await tickets.issue({ orderId: randomUUID(), eventId: randomUUID(), payerAccountId: account, seatIds: [randomUUID()], issueGeneration: 0, eventStartsAtMs: NOW - 1 });
     const ticketId = started.tickets[0]!.ticketId;
     const out = await devices.register(account, { publicKeyJwk: await jwk(), name: 'Started', platform: 'desktop' });
     expect(out.frozenTicketCount).toBe(1);

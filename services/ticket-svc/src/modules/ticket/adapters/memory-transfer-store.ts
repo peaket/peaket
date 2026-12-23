@@ -40,6 +40,7 @@ import { TransferOutbox, type TransferEventCodec } from '../domain/transfer-even
 import type { MemoryTicketStore } from './memory-ticket-store.js';
 import { memoryTicketRegistry } from './memory-ticket-store.js';
 import { revokeMemoryDeviceKeys } from './memory-device-key-store.js';
+import type { EventTimes } from '../domain/entry-time.js';
 
 interface LockRow {
   readonly caseId: string;
@@ -56,6 +57,11 @@ type NoticeRow = Omit<StoredTransferNotice, 'attempts'> & {
   leaseUntilMs?: number;
   sentAtMs?: number;
 };
+
+const timesOf = (t: TicketRecord): EventTimes => ({
+  ...(t.eventStartsAtMs === undefined ? {} : { eventStartsAtMs: t.eventStartsAtMs }),
+  ...(t.entryOpensAtMs === undefined ? {} : { entryOpensAtMs: t.entryOpensAtMs }),
+});
 
 export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
   /** 양도 요청(offerId = Idempotency-Key) */
@@ -181,7 +187,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
     if (!offer) return { kind: 'REJECTED', reason: 'NOT_FOUND' };
     const t = this.o.tickets.tickets.get(offer.ticketId);
     if (!t) return { kind: 'REJECTED', reason: 'NOT_FOUND' };
-    const reason = acceptRejectionOf(offer, { accountId: i.accountId, nowMs: i.nowMs, eventStartsAtMs: t.eventStartsAtMs });
+    const reason = acceptRejectionOf(offer, { accountId: i.accountId, nowMs: i.nowMs, ...timesOf(t) });
     if (reason) return { kind: 'REJECTED', reason };
     // 이미 수락한 요청의 재생은 표 상태와 상관없이 처음 결과다(멱등)
     if (offer.status === 'ACCEPTED') return { kind: 'OK', offer, replayed: true };
@@ -202,7 +208,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
     if (!offer) return { kind: 'REJECTED', reason: 'NOT_FOUND' };
     const t = this.o.tickets.tickets.get(offer.ticketId);
     if (!t) return { kind: 'REJECTED', reason: 'NOT_FOUND' };
-    const reason = rejectRejectionOf(offer, { accountId: i.accountId, nowMs: i.nowMs, eventStartsAtMs: t.eventStartsAtMs });
+    const reason = rejectRejectionOf(offer, { accountId: i.accountId, nowMs: i.nowMs, ...timesOf(t) });
     if (reason) return { kind: 'REJECTED', reason };
     if (offer.status === 'REJECTED') return { kind: 'OK', offer, replayed: true };
     const decided: TransferOfferRecord = { ...offer, status: 'REJECTED', decidedAtMs: i.nowMs };
@@ -235,7 +241,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
     const reason = returnRejectionOf(this.#snapshot(t), {
       accountId: i.accountId,
       nowMs: i.nowMs,
-      eventStartsAtMs: t.eventStartsAtMs,
+      ...timesOf(t),
       ...(this.entryCloses.get(t.eventId) === undefined ? {} : { entryClosesAtMs: this.entryCloses.get(t.eventId)! }),
       entryRecorded: this.o.tickets.entries.has(t.ticketId),
     });
@@ -264,7 +270,13 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
 
   // ---- F-05-11: 연기 철회·탈퇴 참여자 ----
 
-  async withdrawForEvent(i: { eventId: string; reason: 'EVENT_POSTPONED'; nowMs: number }): Promise<{ withdrawn: readonly string[] }> {
+  async withdrawForEvent(i: { eventId: string; reason: 'EVENT_POSTPONED'; postponedToMs?: number; nowMs: number }): Promise<{ withdrawn: readonly string[] }> {
+    if (i.postponedToMs !== undefined) {
+      for (const t of [...this.o.tickets.tickets.values()].filter((x) => x.eventId === i.eventId)) {
+        const entry = t.entryOpensAtMs === undefined || t.eventStartsAtMs === undefined ? undefined : i.postponedToMs - (t.eventStartsAtMs - t.entryOpensAtMs);
+        this.#put({ ...t, eventStartsAtMs: i.postponedToMs, entryOpensAtMs: entry });
+      }
+    }
     const withdrawn: string[] = [];
     for (const offer of [...this.offers.values()]) {
       if (offer.status !== 'OFFERED') continue;
@@ -300,7 +312,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
     if (!t || t.accountId !== i.accountId || t.payerAccountId === i.accountId) throw new Error('돌려줄 받은 표가 아니다');
     if (ENDED_STATUSES.has(t.status)) throw new Error('이미 끝난 표다');
     if (this.o.tickets.entries.has(t.ticketId)) return 'ENTRY_RECORDED';
-    if (ownershipFrozen(t.eventStartsAtMs, this.entryCloses.get(t.eventId), i.nowMs)) {
+    if (ownershipFrozen(t, this.entryCloses.get(t.eventId), i.nowMs)) {
       // 동결 중에는 키만 폐기하고 보유자는 그대로 둔다(마감 뒤 고리가 다시 부른다)
       this.#revokeKeys(t.ticketId, i.nowMs);
       return 'FROZEN';
@@ -408,8 +420,8 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
   async expireFraudLocks(nowMs: number): Promise<number> {
     let n = 0;
     for (const [key, row] of this.locks) {
-      const start = this.#eventStartsAt(row.eventId);
-      if (lockActiveAt({ locked: row.locked, expiresAtMs: row.expiresAtMs, nowMs, eventStartsAtMs: start })) continue;
+      const start = this.#timesOfEvent(row.eventId);
+      if (lockActiveAt({ locked: row.locked, expiresAtMs: row.expiresAtMs, nowMs, ...start })) continue;
       if (!row.locked) continue;
       this.locks.set(key, { ...row, locked: false });
       for (const t of this.o.tickets.tickets.values()) {
@@ -527,17 +539,17 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
   }
 
   #activeLockRow(eventId: string, payerAccountId: string, nowMs: number): LockRow | undefined {
-    const start = this.#eventStartsAt(eventId);
+    const start = this.#timesOfEvent(eventId);
     for (const row of this.locks.values()) {
       if (row.eventId !== eventId || row.accountId !== payerAccountId) continue;
-      if (lockActiveAt({ locked: row.locked, expiresAtMs: row.expiresAtMs, nowMs, eventStartsAtMs: start })) return row;
+      if (lockActiveAt({ locked: row.locked, expiresAtMs: row.expiresAtMs, nowMs, ...start })) return row;
     }
     return undefined;
   }
 
-  #eventStartsAt(eventId: string): number | undefined {
-    for (const t of this.o.tickets.tickets.values()) if (t.eventId === eventId && t.eventStartsAtMs !== undefined) return t.eventStartsAtMs;
-    return undefined;
+  #timesOfEvent(eventId: string): EventTimes {
+    for (const t of this.o.tickets.tickets.values()) if (t.eventId === eventId && (t.eventStartsAtMs !== undefined || t.entryOpensAtMs !== undefined)) return timesOf(t);
+    return {};
   }
 
   /** 양도 표시를 끄고 표를 보낸 사람에게 둔다 */
@@ -560,7 +572,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
       status: t.status,
       transferPending: t.transferPending,
       gateZone: t.gateZone,
-      ...(t.eventStartsAtMs === undefined ? {} : { eventStartsAtMs: t.eventStartsAtMs }),
+      ...timesOf(t),
       ...(close === undefined ? {} : { entryClosesAtMs: close }),
       ...(t.fraudLockCaseId === undefined ? {} : { fraudLockCaseId: t.fraudLockCaseId }),
       ...(t.fraudLockVersion === undefined ? {} : { fraudLockVersion: t.fraudLockVersion }),

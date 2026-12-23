@@ -6,7 +6,7 @@
 import { WITHDRAWAL_STATEMENT_TIMEOUT_MS, type UnusedTicketsQuote, type WithdrawalParticipantLogger, type WithdrawalParticipantSignals, WithdrawalOrdersUnavailable, type WithdrawalTickets, type WithdrawalTicketsCancelResult } from '../../booking/index.js';
 import { TRANSFER_CLOSE_BEFORE_START_MS, type WithdrawalTicket, type WithdrawalTicketStore, withdrawalTicketCancellationId } from '../domain/account-withdrawal-tickets.js';
 import type { CancellationConfigs } from '../domain/ports.js';
-import { type BusinessCalendar, quoteRefund } from '../domain/refund-policy.js';
+import { type BusinessCalendar, quoteRefund, refundDeferralStartMs } from '../domain/refund-policy.js';
 import type { CancelTicket } from './cancel-ticket.js';
 
 const EVENT_START_OFFSET_MS = 24 * 60 * 60 * 1000;
@@ -160,7 +160,7 @@ export class AccountWithdrawalTickets implements WithdrawalTickets {
     });
     if (r.status === 'EVENT_STARTED') return undefined;
     if (r.status !== 'OK') throw new Error('표 금액이 0 이상의 정수가 아니다');
-    const transferDeadline = config.entryOpensAtMs !== undefined ? Math.min(config.eventStartsAtMs - TRANSFER_CLOSE_BEFORE_START_MS, config.entryOpensAtMs) : config.eventStartsAtMs - TRANSFER_CLOSE_BEFORE_START_MS;
-    return { deductionAmount: r.quote.deductionAmount, refundAmount: r.quote.refundAmount, transferable: nowMs < transferDeadline, deferred: config.entryOpensAtMs !== undefined && nowMs >= config.entryOpensAtMs };
+    const transferDeadline = Math.min(config.eventStartsAtMs - TRANSFER_CLOSE_BEFORE_START_MS, refundDeferralStartMs(config));
+    return { deductionAmount: r.quote.deductionAmount, refundAmount: r.quote.refundAmount, transferable: nowMs < transferDeadline, deferred: r.quote.refundAfterEntryClose };
   }
 }

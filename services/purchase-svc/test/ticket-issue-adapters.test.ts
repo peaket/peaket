@@ -313,8 +313,7 @@ describe('GrpcTicketIssuer와 가짜 ticket-svc', () => {
         { seatId: SEAT_2, ticketId: TICKET_2, status: 'ISSUED' },
       ]);
       expect(srv.requests).toHaveLength(1);
-      // event_starts_at은 BAT-050에서 더한 google.protobuf.Timestamp 칸이다. 이 경로는 아직 회차 시작 시각을 싣지 않으므로
-      // protoLoader defaults가 null로 채운다(payment-svc TicketGrpcIssuer는 eventStartsAtMs가 있으면 싣는다).
+      // 공연 시작을 읽지 못한 발권은 event_starts_at을 싣지 않고, protoLoader defaults가 null로 채운다
       expect(srv.requests[0]).toEqual({ order_id: ORDER_ID, event_id: EVENT, payer_account_id: ACCOUNT, seat_ids: [SEAT_2, SEAT_1], issue_generation: 0, event_starts_at: null, seat_labels: [], gate_zones: [] });
       // protoLoader 기본값은 repeated를 빈 배열로 채운다. 서버는 길이 0이면 seat_labels를 보내지 않은 것으로 본다.
       expect(srv.requests[0]!.seat_labels).toEqual([]);
@@ -325,6 +324,9 @@ describe('GrpcTicketIssuer와 가짜 ticket-svc', () => {
       // 게이트 구역은 구역이 없는 좌석이 섞여도 나머지를 싣는다(ADR-0524)
       await c.issue(command({ gateZones: ['동문', ''] }));
       expect(srv.requests[2]).toMatchObject({ gate_zones: ['동문', ''] });
+      // 공연 시작을 알면 싣는다(ADR-0531)
+      await c.issue(command({ eventStartsAtMs: 1_800_000_000_250 }));
+      expect(srv.requests[3]).toMatchObject({ event_starts_at: { seconds: 1_800_000_000, nanos: 250_000_000 } });
     } finally {
       srv.close();
       c.close();

@@ -2,6 +2,7 @@
 // 같은 키 다시 등록은 바꾸지 않고 받음, 403 세 이름(ADR-0363 결정 2), 성공한 교체·입장 시작 뒤 첫 등록의 알림 행(결정 4))을 메모리에서 지킨다.
 import { randomUUID } from 'node:crypto';
 import { keyIdTextOf, publicKeyTextOf } from '../domain/device-key.js';
+import { entryStarted } from '../domain/entry-time.js';
 import {
   deviceKeyNoticeTypeOf,
   type DeviceKeyNotice,
@@ -26,6 +27,7 @@ function memoryDeviceKeyTicketOf(ticketId: string): MemoryDeviceKeyTicket | unde
         accountId: t.accountId,
         payerAccountId: t.payerAccountId,
         ...(t.eventStartsAtMs === undefined ? {} : { eventStartsAtMs: t.eventStartsAtMs }),
+        ...(t.entryOpensAtMs === undefined ? {} : { entryOpensAtMs: t.entryOpensAtMs }),
       };
 }
 
@@ -35,6 +37,7 @@ export interface MemoryDeviceKeyTicket {
   accountId: string;
   payerAccountId?: string;
   eventStartsAtMs?: number;
+  entryOpensAtMs?: number;
 }
 
 interface StoredKey {
@@ -91,7 +94,7 @@ export class MemoryDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeStor
     // 지금 유효 키와 keyId가 같으면 아무것도 바꾸지 않고 같은 keyId로 답한다(새 키·폐기·24시간 셈·알림 행 없음). 입장 시작 뒤에도 같다.
     // 재인증 없는 REISSUE는 같은 키여도 여기를 지나지 않는다(그 확인을 못 지나면 같은 키여도 403)
     if (!reissueUnverified && active && sameBytes(active.keyId, i.keyId)) return { kind: 'REGISTERED', keyId: keyIdTextOf(active.keyId), unchanged: true };
-    const started = ticket.eventStartsAtMs !== undefined && i.nowMs >= ticket.eventStartsAtMs;
+    const started = entryStarted(ticket, i.nowMs);
     // 입장 시작 뒤에는 소유권이 동결된다(ADR-0363 결정 2): 다른 키가 유효하면 재인증·이유와 상관없이 부스로 보낸다(키는 그대로).
     // TRANSFER와 유효 키 없는 REISSUE는 지금처럼 거절, 유효 키 없는 첫 ISSUE만 재인증으로 받는다
     if (started) {
