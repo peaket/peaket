@@ -100,7 +100,7 @@ export interface ScannerGateStore {
   acceptScans(i: {
     eventId: string;
     deviceId: string;
-    /** 스태프 토큰의 지금 계정. 기기 단독 업로드는 세션 조회로 기록마다 정한다(C1-11) */
+    /** 스태프 토큰의 지금 계정. sessionId의 기록에만 적는다. 다른 세션의 기록은 sessions에서 찾은 계정만 적는다(C1-11) */
     staffAccountId?: string;
     sessionId?: string;
     /** 기기 배치(offline-gate §7.1). 없으면 구역·모드 재판정을 하지 않는다(시험 기본값) */

@@ -1,6 +1,6 @@
 // 스캐너 목록·변경분·스캔·이상 표시 쓰임새(BUILD_ORDER GAT-180·GAT-190, offline-gate §6.3~§7.2).
 // 회차는 스태프 세션의 회차와 같아야 한다. 다른 회차를 경로로 부르면 403으로 닫는다.
-import type { Clock, ScannerSessionCheck } from '@peaket/platform';
+import type { Clock, ScannerSessionAnswer, ScannerSessionCheck } from '@peaket/platform';
 import { assertQueueReport } from '../domain/entry-close.js';
 import type { EntryCloseStore, PackageRateLimiter, ScannerDeviceStore, ScannerEventPolicyProvider, ScannerGateStore, ScannerShiftStore } from '../domain/ports.js';
 import { ScannerPlacementMissing } from '../domain/scanner-shift.js';
@@ -62,6 +62,9 @@ export class ScannerPackageRateLimited extends Error {
     this.name = 'ScannerPackageRateLimited';
   }
 }
+
+/** 한 묶음에서 identity-svc에 나란히 확인하는 세션 수. 묶음에는 서로 다른 세션이 500개까지 들 수 있다 */
+const SESSION_CHECK_CONCURRENCY = 8;
 
 /** 기록을 만든 세션. 계정·유효 창은 저장소가 기록마다 쓰고, lead는 책임자 본인 세션인가다 */
 interface ScanSession {
@@ -184,13 +187,14 @@ export class ScannerGate {
     this.#sameEvent(eventId, i.sessionEventId);
     const scans = normalizeScanBatch(i.body);
     if (scans.some((s) => s.eventId !== eventId)) throw new ScannerGateForbidden();
-    const { sessions, failures } = await this.#sessionsOf(eventId, scans, i);
-    this.#assertLeadScans(scans, sessions, failures);
     // 배치가 없는 기기의 기록은 스태프 토큰이 있어도 받지 않는다(offline-gate §6.2). 기기 단독 업로드도 같다.
     const placement = this.d.shifts ? await this.d.shifts.placementOf(eventId, i.deviceId) : undefined;
     if (this.d.shifts && !placement) throw new ScannerGateForbidden();
+    // 세션 확인은 바깥 호출이라 배치 확인 뒤에 한다. 배치 없는 기기가 identity-svc를 부르게 하지 않는다
+    const { sessions, failures } = await this.#sessionsOf(eventId, scans, i);
+    this.#assertLeadScans(scans, sessions, failures);
     const now = this.d.clock.now();
-    const policy = await this.#policy(eventId);
+    const reentryAllowed = await this.#reentryAllowed(eventId, now);
     const staleIds = scans
       .filter((s) => s.versionVector !== undefined && isVersionVectorStale(s.versionVector, now, this.#maxOfflineMs))
       .map((s) => s.id);
@@ -201,7 +205,7 @@ export class ScannerGate {
         ...(i.staffAccountId !== undefined ? { staffAccountId: i.staffAccountId } : {}),
         ...(i.sessionId !== undefined ? { sessionId: i.sessionId } : {}),
         ...(placement ? { placement: { gateZone: placement.gateZone, mode: placement.mode } } : {}),
-        ...(policy ? { reentryAllowed: policy.reentryAllowed } : {}),
+        ...(reentryAllowed !== undefined ? { reentryAllowed } : {}),
         ...(sessions.size > 0 ? { sessions: Object.fromEntries([...sessions].map(([id, v]) => [id, v.stored])) } : {}),
         scans,
         nowMs: now,
@@ -280,7 +284,8 @@ export class ScannerGate {
 
   /**
    * 기록을 만든 세션을 한 번씩만 찾는다. 지금 세션이면 가드가 이미 확인한 값을 쓰고, 지난 세션(기기 단독 업로드·교대 전 큐)이면
-   * identity-svc에 기기 ID와 함께 묻는다(C1-11). 다른 회차의 세션은 sessions에 넣지 않고, 확인 호출이 실패한 세션은 failures에 까닭을 남긴다.
+   * identity-svc에 기기 ID와 함께 묻는다(C1-11). 모르는 세션과 다른 회차의 세션은 sessions에 넣지 않고, 확인 호출이 실패한 세션은
+   * failures에 까닭을 남긴다.
    */
   async #sessionsOf(
     eventId: string,
@@ -289,36 +294,52 @@ export class ScannerGate {
   ): Promise<{ sessions: Map<string, ScanSession>; failures: Map<string, unknown> }> {
     const sessions = new Map<string, ScanSession>();
     const failures = new Map<string, unknown>();
+    const past: string[] = [];
     for (const sessionId of new Set(scans.map((s) => s.scannerSessionId))) {
-      if (i.sessionId === sessionId) {
-        sessions.set(sessionId, {
-          lead: i.role === 'gate_lead' && i.proxy !== true,
-          stored: {
-            ...(i.staffAccountId !== undefined ? { accountId: i.staffAccountId } : {}),
-            ...(i.sessionValidFromMs !== undefined ? { validFromMs: i.sessionValidFromMs } : {}),
-            ...(i.sessionValidUntilMs !== undefined ? { validUntilMs: i.sessionValidUntilMs } : {}),
-          },
-        });
-      } else if (this.d.sessions) {
+      if (i.sessionId !== sessionId) {
+        past.push(sessionId);
+        continue;
+      }
+      sessions.set(sessionId, {
+        lead: i.role === 'gate_lead' && i.proxy !== true,
+        stored: {
+          ...(i.staffAccountId !== undefined ? { accountId: i.staffAccountId } : {}),
+          ...(i.sessionValidFromMs !== undefined ? { validFromMs: i.sessionValidFromMs } : {}),
+          ...(i.sessionValidUntilMs !== undefined ? { validUntilMs: i.sessionValidUntilMs } : {}),
+        },
+      });
+    }
+    const check = this.d.sessions;
+    if (!check) return { sessions, failures };
+    const checkNext = async (): Promise<void> => {
+      for (let id = past.pop(); id !== undefined; id = past.pop()) {
         try {
-          const a = await this.d.sessions.check({ scannerSessionId: sessionId, deviceId: i.deviceId });
-          if (a.eventId !== undefined && a.eventId !== eventId) continue;
-          sessions.set(sessionId, {
-            // 세션이 끝났는지(valid)는 보지 않는다. 오프라인에서 남긴 기록은 로그아웃·교대 뒤에 올라온다(ADR-0521 결정 2)
-            lead: a.role === 'gate_lead' && a.proxy !== true && a.eventId === eventId,
-            stored: {
-              ...(a.accountId !== undefined ? { accountId: a.accountId } : {}),
-              ...(a.validFromMs !== undefined ? { validFromMs: a.validFromMs } : {}),
-              ...(a.validUntilMs !== undefined ? { validUntilMs: a.validUntilMs } : {}),
-            },
-          });
+          const found = this.#pastSession(await check.check({ scannerSessionId: id, deviceId: i.deviceId }), eventId);
+          if (found) sessions.set(id, found);
         } catch (e) {
           // 보통 스캔은 저장소가 OUT_OF_SESSION으로 표시하고 받는다(버리지 않는다). 책임자만 만드는 기록은 #assertLeadScans가 막는다
-          failures.set(sessionId, e);
+          failures.set(id, e);
         }
       }
-    }
+    };
+    await Promise.all(Array.from({ length: Math.min(SESSION_CHECK_CONCURRENCY, past.length) }, checkNext));
     return { sessions, failures };
+  }
+
+  /** identity-svc의 답을 기록의 세션으로 옮긴다. 모르는 세션이거나 다른 회차의 세션이면 undefined다 */
+  #pastSession(a: ScannerSessionAnswer, eventId: string): ScanSession | undefined {
+    // 모르는 세션·다른 기기의 세션에는 identity-svc가 valid만 준다(CheckScannerSession)
+    if (a.accountId === undefined && a.validFromMs === undefined && a.validUntilMs === undefined) return undefined;
+    if (a.eventId !== undefined && a.eventId !== eventId) return undefined;
+    return {
+      // 세션이 끝났는지(valid)는 보지 않는다. 오프라인에서 남긴 기록은 로그아웃·교대 뒤에 올라온다(ADR-0521 결정 2)
+      lead: a.role === 'gate_lead' && a.proxy !== true && a.eventId === eventId,
+      stored: {
+        ...(a.accountId !== undefined ? { accountId: a.accountId } : {}),
+        ...(a.validFromMs !== undefined ? { validFromMs: a.validFromMs } : {}),
+        ...(a.validUntilMs !== undefined ? { validUntilMs: a.validUntilMs } : {}),
+      },
+    };
   }
 
   /** 예외 통과·확인 스캔은 책임자 본인 세션이 만든 것만 받는다. 하나라도 아니면 묶음을 저장하기 전에 닫는다 */
@@ -333,6 +354,14 @@ export class ScannerGate {
   #policyChanged(eventId: string, synced: { reentryAllowed?: boolean; changedSeq?: number }): void {
     if (synced.changedSeq === undefined || synced.reentryAllowed === undefined) return;
     this.d.onPolicyChanged?.({ eventId, reentryAllowed: synced.reentryAllowed, seq: synced.changedSeq });
+  }
+
+  /** 업로드 판정에 쓸 재입장 정책. core-svc에 닿지 못하면 정책 사본을 쓰고, 사본도 없으면 undefined(저장소가 불허로 본다)다 */
+  async #reentryAllowed(eventId: string, nowMs: number): Promise<boolean | undefined> {
+    const core = await this.#policy(eventId);
+    if (core) return core.reentryAllowed;
+    // core 값을 넘기지 않으면 사본을 읽기만 한다
+    return (await this.d.store.syncPolicy({ eventId, atMs: nowMs })).reentryAllowed;
   }
 
   async #policy(eventId: string) {

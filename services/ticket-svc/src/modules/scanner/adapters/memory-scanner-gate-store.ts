@@ -320,13 +320,14 @@ export class MemoryScannerGateStore implements ScannerGateStore {
         }
       } else if (scan.direction === 'IN' && result === 'PASS') {
         const firstIn = existing.find((s) => s.direction === 'IN');
-        if (firstIn && orderOf(scan, firstIn) > 0) {
+        // 시각과 번호가 모두 같으면 먼저 저장된 기록이 정상이다
+        if (firstIn && orderOf(scan, firstIn) >= 0) {
           result = 'REJECT';
           reason = 'ALREADY_IN';
           kinds.push('DUPLICATE');
           // 옛 행(state_seq 없음)은 PG와 같이 null로 넘겨 CONCURRENT가 되게 한다(offline-gate §7.1, IR-06)
           duplicateBase = firstIn.stateSeq ?? null;
-        } else if (firstIn && orderOf(scan, firstIn) < 0) {
+        } else if (firstIn) {
           // 늦게 올라온 더 이른 기록이 정상이 된다. 먼저 통과했던 뒤 기록은 중복으로 내린다(C1-03).
           demoted.push(...existing.filter(demotable));
         }
@@ -350,7 +351,7 @@ export class MemoryScannerGateStore implements ScannerGateStore {
         ...scan,
         result,
         ...(reason !== undefined ? { reason } : {}),
-        ...(session?.accountId !== undefined ? { staffAccountId: session.accountId } : i.staffAccountId !== undefined ? { staffAccountId: i.staffAccountId } : {}),
+        ...(session?.accountId !== undefined ? { staffAccountId: session.accountId } : i.staffAccountId !== undefined && scan.scannerSessionId === i.sessionId ? { staffAccountId: i.staffAccountId } : {}),
         receivedAt: new Date(i.nowMs).toISOString(),
         flag: kinds[0] ?? 'NONE',
       };

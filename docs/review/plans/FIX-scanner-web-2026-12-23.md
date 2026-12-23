@@ -181,6 +181,22 @@ IR-08에서 시험이 정한 것: 경고는 `new RedisPackageRateLimiter(redis, 
 
 기기 목록 쿼리의 실행 계획(EXPLAIN)은 재지 않았다. 새 갈래는 파트너와 상태로 거르고 그 두 칸이 앞인 색인(`scanner_device_promoter_status_idx`)이 있다.
 
+**리뷰 반영**(2026-12-23, IR-01·02·05·06·08·09. IR-03·04·07은 정한 대로 고치지 않았다)
+
+- IR-01: 배치 확인 뒤에 세션을 확인하고, 지난 세션은 같은 때 8개까지 나란히 묻는다.
+- IR-02: 계정도 유효 시간도 없는 답은 모르는 세션으로 본다. 두 저장소는 올린 사람의 계정을 지금 세션의 기록에만 적는다.
+- IR-05: core-svc가 답하지 않을 때만 정책 사본을 읽어 업로드를 판정한다. 사본도 없으면 불허다.
+- IR-06: 시각과 번호가 모두 같으면 두 저장소 모두 먼저 저장된 기록이 정상이다.
+- IR-08: `RedisPackageRateLimiter`가 `alert`로 `scanner-package-limit.unavailable`을 1분에 한 번까지 남기고, `start()`가 경고 로그에 잇는다.
+- IR-09: 데모 `/assets/` 응답에도 문서와 같은 보안 헤더를 단다.
+
+| 명령(고정된 재현 시험 e8c48cd8a 트리) | 결과 |
+| --- | --- |
+| ticket-svc 단위 전체 | `--maxWorkers=4`로 688개 통과. 기본 병렬로 돌린 세 번은 1~5개가 실패했다. 5초 시간 초과(실행마다 다른 파일)와 `admission-devices-http` 'PUT activation…'의 단언 실패다. 뒤의 것은 고정 시계에서 기기 셋의 차례가 무작위 ID로 갈려 가끔 실패하는 시험이고(따로 돌려도 5번에 1번), 이번에 고친 코드를 지나지 않는다 |
+| `test:integration scanner-web-fix scanner-f055` | 63개 통과(새 재현 시험 포함) |
+| `test:integration scanner gate booth entry-close device-key ticket-event-outbox` | 재현 시험이 더해지는 동안 돌렸다. 24파일 180개 중 179개 통과. `scanner-f055` O-T37 ①이 기기 등록 gRPC의 `INTERNAL`로 한 번 실패했고 까닭은 찾지 못했다. 다시 돌리면 통과한다(위 줄) |
+| 데모 헤더와 `demo-images` 시험, `tsc --noEmit`, 바꾼 파일 ESLint | 23개 통과, 통과, 통과 |
+
 ## 리뷰
 
 ### 시험 리뷰

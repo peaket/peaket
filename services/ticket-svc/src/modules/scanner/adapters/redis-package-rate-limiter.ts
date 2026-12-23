@@ -14,19 +14,39 @@ end
 return {n, ttl}
 `);
 
-export class RedisPackageRateLimiter implements PackageRateLimiter {
-  constructor(private readonly redis: Pick<HotRedis, 'evalScript'>) {}
+/** 셈 저장소가 죽어 있는 동안 경고를 되풀이하지 않는 간격 */
+const ALERT_EVERY_MS = 60_000;
 
-  async take(i: { eventId: string; deviceId: string }): Promise<{ allowed: true } | { allowed: false; retryAfterSec: number }> {
+export interface RedisPackageRateLimiterOptions {
+  /** 셈 저장소 오류로 한도가 풀렸음을 알린다. 없으면 남기지 않는다 */
+  readonly alert?: (message: string, fields: Record<string, unknown>) => void;
+}
+
+export class RedisPackageRateLimiter implements PackageRateLimiter {
+  #lastAlertAtMs = Number.NEGATIVE_INFINITY;
+
+  constructor(
+    private readonly redis: Pick<HotRedis, 'evalScript'>,
+    private readonly options: RedisPackageRateLimiterOptions = {},
+  ) {}
+
+  async take(i: { eventId: string; deviceId: string; nowMs: number }): Promise<{ allowed: true } | { allowed: false; retryAfterSec: number }> {
     let reply: unknown;
     try {
       reply = await this.redis.evalScript(TAKE, [`scanner:package:${i.eventId}:${i.deviceId}`], [String(SCANNER_PACKAGE_WINDOW_MS)]);
-    } catch {
+    } catch (e) {
+      this.#alertUnavailable(e, i.nowMs);
       // 한도는 서버를 아끼려는 것이라, 셈 저장소가 죽었다고 현장 입장을 멈추지 않는다(ADR-0521 결정 8)
       return { allowed: true };
     }
     const [count, ttlMs] = Array.isArray(reply) ? reply.map(Number) : [];
     if (count === undefined || ttlMs === undefined || !(count > SCANNER_PACKAGE_LIMIT)) return { allowed: true };
     return { allowed: false, retryAfterSec: Math.max(1, Math.ceil(ttlMs / 1000)) };
+  }
+
+  #alertUnavailable(e: unknown, nowMs: number): void {
+    if (nowMs - this.#lastAlertAtMs < ALERT_EVERY_MS) return;
+    this.#lastAlertAtMs = nowMs;
+    this.options.alert?.('scanner-package-limit.unavailable', { err: e });
   }
 }

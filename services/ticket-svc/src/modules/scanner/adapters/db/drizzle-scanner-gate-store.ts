@@ -61,10 +61,10 @@ interface PassScanRow {
 
 /** 보정 시각 = scannedAtDevice(이미 기기 시계 오차를 더한 값). 서버는 clock_offset_ms를 다시 더하지 않는다(offline-gate §7.1) */
 const correctedOf = (r: { scanned_at_device: Date | string }): number => (r.scanned_at_device instanceof Date ? r.scanned_at_device.getTime() : Date.parse(r.scanned_at_device));
-/** 올라온 기록이 저장된 기록보다 뒤인가(보정 시각, 같으면 기기 일련번호) */
+/** 올라온 기록이 저장된 기록보다 뒤인가(보정 시각, 같으면 기기 일련번호). 둘 다 같으면 먼저 저장된 기록이 앞이다 */
 const isLater = (scan: Pick<ScanEventInput, 'scannedAtDevice' | 'deviceSeq'>, old: PassScanRow): boolean => {
   const gap = Date.parse(scan.scannedAtDevice) - correctedOf(old);
-  return gap > 0 || (gap === 0 && scan.deviceSeq > Number(old.device_seq));
+  return gap > 0 || (gap === 0 && scan.deviceSeq >= Number(old.device_seq));
 };
 /** 늦게 올라온 더 이른 입장이 중복으로 내릴 수 있는 기록. 예외 통과는 거부로 바꾸지 않는다(ADR-0521 결정 3) */
 const demotable = (old: PassScanRow): boolean => old.direction === 'IN' && old.method !== 'OVERRIDE';
@@ -479,7 +479,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
         if (scan.clockOffsetMs !== undefined && Math.abs(scan.clockOffsetMs) > CLOCK_UNCERTAIN_MS) kinds.push('TIME_UNCERTAIN');
         if (stale.has(scan.id)) kinds.push('STALE_VERSION');
         if (scan.method === 'OVERRIDE') kinds.push('OVERRIDE_REVIEW');
-        const staffAccountId = session?.accountId ?? i.staffAccountId;
+        const staffAccountId = session?.accountId ?? (scan.scannerSessionId === i.sessionId ? i.staffAccountId : undefined);
         const inserted = await tx
           .insert(scanEvent)
           .values({

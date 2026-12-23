@@ -295,7 +295,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
           shift: shiftStore,
           ...(policy ? { policy } : {}),
           limiter,
-          packageLimiter: redis ? new RedisPackageRateLimiter(redis) : new MemoryPackageRateLimiter(),
+          packageLimiter: redis ? new RedisPackageRateLimiter(redis, { alert: (message, fields) => alert?.(message, fields) }) : new MemoryPackageRateLimiter(),
           freshness: freshnessForGate,
           sessions: scannerSessions,
           sessionLookup: scannerSessions,
