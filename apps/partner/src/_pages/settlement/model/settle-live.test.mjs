@@ -120,7 +120,7 @@ test('J-T42 ② 정산서 탭 실제 판이 회차 정산서 읽기와 이의 �
   // listEventSettlements의 계약 호출은 shared/api/partner-live.test.mjs J-T42 ②가 본다
   assert.match(live, /\blistEventSettlements\b/);
   assert.match(live, /\bcreateSettlementDispute\b/);
-  assert.match(api, /OPERATIONS\.createPartnerSettlementDispute,[\s\S]{0,120}?idempotencyKey: newIdempotencyKey\(\)/);
+  assert.match(api, /OPERATIONS\.createPartnerSettlementDispute,[\s\S]{0,120}?\bidempotencyKey\b/);
   assert.doesNotMatch(live, /\bfetch\s*\(/);
   assert.match(live, /settleStatementsView\(/);
   assert.match(live, /disputeProblemMessage\(/);

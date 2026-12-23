@@ -10,7 +10,7 @@ import { expect } from '@playwright/test';
 import { SEATMAP_VERSIONS, seatmapLayoutV } from '../../../apps/web/scripts/mock-api/seatmap.mjs';
 import { APPS, HOST, MOCK_API_ORIGIN, portOf } from '../seed-css/apps.mjs';
 import { FAN_API_ORIGIN } from '../csp/pages.mjs';
-import { eventRoutes, hasPartnerApi, PARTNER_SHOWS, signInPartner, stubPartnerApi } from './partner-api.mjs';
+import { hasPartnerApi, partnerRoutes, PARTNER_SHOWS, signInPartner, stubPartnerApi, unansweredReads } from './partner-api.mjs';
 
 export const BASE = Object.fromEntries(APPS.map((a) => [a.name, `http://${HOST}:${portOf(a, 'prod')}`]));
 
@@ -70,7 +70,7 @@ export async function openReflowPage(page, p) {
   const ownStub = hasPartnerApi(page);
   if (signedIn) {
     await signInPartner(page);
-    if (!ownStub) await stubPartnerApi(page, eventRoutes);
+    if (!ownStub) await stubPartnerApi(page, partnerRoutes);
   }
   const res = await page.goto(`${BASE[p.app]}${p.path}`, { waitUntil: 'networkidle' });
   expect(res?.status(), `${p.app}${p.path}`).toBeLessThan(400);
@@ -88,8 +88,12 @@ export async function openReflowPage(page, p) {
     // 로그인으로 넘어가거나(세션 없음) 없는 공연·오류 화면이면 빈 결과다. 대역을 시험이 따로 건 화면의 글은 그 시험이 본다
     expect(finalPath, `${p.path} 도착 경로가 다르다(빈 결과)`).toBe(p.path);
     await expect(page.getByRole('heading', { name: '공연을 찾을 수 없습니다' }), `${p.path} 없는 공연 화면이다(빈 결과)`).toHaveCount(0);
-    const shows = ownStub ? undefined : PARTNER_SHOWS[p.path];
-    if (shows) await expect(page.locator('main').getByText(shows).filter({ visible: true }).first(), `${p.path} 대역의 답으로 그려지지 않았다(빈 결과)`).toBeVisible({ timeout: 15_000 });
+    if (!ownStub) {
+      const shows = PARTNER_SHOWS[p.path];
+      expect(shows, `${p.path} 떴는지 볼 글이 없다. partner-api.mjs의 PARTNER_SHOWS에 적는다`).toBeDefined();
+      await expect(page.locator('main').getByText(shows).filter({ visible: true }).first(), `${p.path} 대역의 답으로 그려지지 않았다(빈 결과)`).toBeVisible({ timeout: 15_000 });
+      expect(unansweredReads(page), `${p.path} 대역에 답이 없는 읽기가 있어 화면 일부가 실패로 그려졌다`).toEqual([]);
+    }
   }
   return finalPath;
 }

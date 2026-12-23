@@ -261,3 +261,74 @@ test('ET 도우미 ④ 고르기 칸은 처음의 defaultValue로 고르고, 값
   }
   assert.deepEqual(seen, ['a', 'a', 'c']);
 });
+
+/* 상품 화면의 시험(FEAT-partner-merch-screens-2026-12-23)이 기대는 규칙 */
+
+test('MS 도우미 ① 꺼진 칸은 초점을 받지 못하고, 초점이 있던 칸을 끄면 초점을 잃는다', async (t) => {
+  let set;
+  let field;
+  function Page() {
+    const [off, change] = useState(false);
+    set = change;
+    field = useRef(null);
+    return h('input', { ref: field, disabled: off });
+  }
+  const s = await openPage(t, Page);
+  field.current.focus();
+  assert.equal(s.focused(), field.current);
+  set(true);
+  await s.settle();
+  assert.equal(s.focused(), null);
+  field.current.focus();
+  assert.equal(s.focused(), null);
+  set(false);
+  await s.settle();
+  field.current.focus();
+  assert.equal(s.focused(), field.current);
+});
+
+test('MS 도우미 ② 코드로 누른 내려받기 링크와 그 내용이 남는다', async (t) => {
+  function save() {
+    const a = document.createElement('a');
+    a.href = URL.createObjectURL(new Blob(['가,나']));
+    a.download = '양식.csv';
+    document.body.append(a);
+    a.click();
+    a.remove();
+  }
+  const s = await openPage(t, () => h('button', { type: 'button', onClick: save }, '받기'));
+  await s.click(s.button('받기'));
+  assert.deepEqual([s.downloads.map((d) => d.name), await s.downloads[0].text()], [['양식.csv'], '가,나']);
+});
+
+test('MS 도우미 ③ FileReader로도 파일을 읽는다. 읽을 글자 표를 고를 수 있다', async (t) => {
+  const seen = [];
+  const read = (e) => {
+    const reader = new FileReader();
+    reader.onload = () => seen.push(reader.result);
+    reader.readAsText(e.target.files[0], 'euc-kr');
+  };
+  const s = await openPage(t, () => h('input', { type: 'file', onChange: read }));
+  await s.attach(s.all((n) => n.tag === 'input')[0], new File([new Uint8Array([0xb0, 0xa1])], 'x.csv'));
+  assert.deepEqual(seen, ['가']);
+});
+
+test('MS 도우미 ④ 이어 치면 있던 글 뒤에 붙고, 글을 모두 고른 뒤 치면 바뀐다. 초점이 없으면 쳐지지 않는다', async (t) => {
+  let field;
+  function Page() {
+    const [value, set] = useState('');
+    field = useRef(null);
+    return h('input', { ref: field, value, onChange: (e) => set(e.target.value) });
+  }
+  const s = await openPage(t, Page);
+  const seen = [];
+  const type = async (text) => (await s.type(text), seen.push(field.current.value));
+  await type('가');
+  field.current.focus();
+  await type('나');
+  await type('다');
+  field.current.select();
+  await type('라');
+  await type('마');
+  assert.deepEqual(seen, ['', '나', '나다', '라', '라마']);
+});

@@ -1,10 +1,7 @@
 // POL-016·FR-024 배송·반품 처리의 상태별 버튼과 송장·거절 입력 검사(SCR-023).
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { canConfirmReturn, canRegisterInvoice, canRejectReturn, checkExportReason, checkInvoice, checkRejection, recipientText } from './shipping-live.ts';
-
-const ui = readFileSync(new URL('../ui/live/ShippingLive.tsx', import.meta.url), 'utf8');
 
 const item = (over = {}) => ({
   itemId: 'i1',
@@ -70,10 +67,4 @@ test('FR-064 배송 명단 사유는 1~500자다', () => {
   assert.equal(checkExportReason('  '), '다운로드 사유를 적어 주세요');
   assert.equal(checkExportReason('가'.repeat(501)), '다운로드 사유는 500자까지입니다');
   assert.equal(checkExportReason('10/15 발송분 송장 출력'), null);
-});
-
-test('FR-024 송장·반품 쓰기는 목록의 version과 멱등 키를 쓴다', () => {
-  assert.match(ui, /putShipment\(selectedInvoice\.itemId, \{ carrier, trackingNo \}, selectedInvoice\.version\)/);
-  assert.match(ui, /confirmArrival\(item\.itemId\)/);
-  assert.match(ui, /rejectArrival\(rejectItem\.itemId, \{ reasonCode: rejectReason as 'DAMAGED_BY_BUYER' \| 'VALUE_LOST_BY_USE', evidence: rejectEvidence\.trim\(\) \}\)/);
 });

@@ -23,6 +23,9 @@ const opensDialog = (gate) => async (s) => {
 };
 const dispute = async (s) => {
   await opensDialog('이의 제기')(s);
+  // 사유가 고르지 않은 채 열리는 창(상품 정산, MS-11)에서는 먼저 고른다
+  const reasons = s.all((n) => n.getAttribute('type') === 'radio' && n.closest('[aria-modal]') !== null);
+  if (!reasons.some((n) => n.props.checked === true)) await s.check(reasons[0]);
   await s.click(s.button('이의 제기하기'));
   assert.deepEqual(s.server.writes(), [`POST /v1/partner/settlements/${STATEMENT}/disputes`]);
 };

@@ -1,13 +1,18 @@
 // 파트너 콘솔의 운영 빌드를 여는 검사(reflow.spec·keyboard.spec·partner-mobile.spec)가 함께 쓰는 세션과 partner-api 대역.
 // - 운영 빌드의 proxy.ts는 세션 쿠키가 없으면 모든 화면을 /login으로 넘긴다. 쿠키 없이 열면 로그인 화면을 재고도 통과한다
 // - 시안 공연 ID(evt-…)는 운영 빌드에서 404다(ADR-0520 결정 7, ET-19). 공연 화면은 실제 공연 ID(UUID)와 대역의 답으로 연다
-// 답의 꼴은 docs/api/openapi.yaml이다. apps/partner의 render.test.event.mjs는 그리기 도우미(React 실행부)를 함께 불러와 여기서 가져오지 않는다.
+// - 답은 있는 상태(줄이 있는 목록, 채워진 칸)이고, 이름 하나는 길게 두어 밀리는 화면을 잡는다(RV-27)
+// 답의 꼴은 docs/api/openapi.yaml이고 partner-pages.test.mjs가 계약 스키마로 읽는다(RV-28). apps/partner의 render.test.event.mjs는 그리기 도우미(React 실행부)를 함께 불러와 여기서 가져오지 않는다.
 import { HOST, APPS, portOf } from '../seed-css/apps.mjs';
 
 export const PARTNER_API = 'https://partner-api.peaket.example';
 const PARTNER_BASE = `http://${HOST}:${portOf(APPS.find((a) => a.name === 'partner'), 'prod')}`;
 /** 대역이 답하는 실제 공연 */
 export const LIVE_PRODUCTION = '0190f3a1-7c2e-7a00-8000-000000000401';
+/** 대역이 답하는 고칠 상품 */
+export const LIVE_PRODUCT = '0190f3a1-7c2e-7a00-8000-000000000a01';
+/** 좁은 폭에서 밀리기 쉬운 이름 */
+const LONG_NAME = 'LUMEN 투어 티셔츠(블랙) — 이름이 길어도 표와 카드에서 잘리거나 화면을 밀지 않는지 보는 값';
 
 export const LIVE_EVENT = {
   eventId: '0190f3a1-7c2e-7a00-8000-000000000402',
@@ -88,8 +93,33 @@ export const layoutOf = () => ({
 
 const PRODUCTION_PATH = `/v1/partner/productions/${LIVE_PRODUCTION}`;
 const EVENT_PATH = `/v1/partner/events/${LIVE_EVENT.eventId}`;
-/** 실제 공연 하나의 여덟 화면이 읽는 답. 표에 없는 경로는 503이다 */
-export const eventRoutes = {
+const id = (n) => `0190f3a1-7c2e-7a00-8000-000000000${n}`;
+
+const production = (over) => ({ productionId: LIVE_PRODUCTION, title: 'LUMEN 라이브 공연', eventCount: 1, saleReview: 'APPROVED', hasApprovalHistory: true, rejectionReason: null, suspensionReasonCode: null, firstOpenAt: '2026-10-14T11:00:00.000Z', saleStatus: 'ON_SALE', pgPrimary: 'TOSS', payoutHoldReason: null, ...over });
+const product = (over) => ({ productId: LIVE_PRODUCT, name: 'LUMEN 공식 응원봉', type: 'MERCH', ticketLinked: false, status: 'ON_SALE', price: 45_000, shippingFee: 3000, fulfillments: ['DELIVERY', 'PICKUP'], stockRemaining: 120, stockTotal: 680, saleStartsAt: '2026-10-01T03:00:00.000Z', saleEndsAt: null, linkedProductionId: null, linkedProductionTitle: null, ...over });
+const statRow = (over) => ({ productId: LIVE_PRODUCT, productName: 'LUMEN 공식 응원봉', orderCount: 804, quantity: 1204, deliveryQuantity: 804, pickupQuantity: 400, cancelCount: 21, returnCount: 3, ...over });
+const team = (over) => ({ displayName: '한하늘', emailMasked: 'ha***@example.test', role: 'partner_admin', status: 'ACTIVE', locked: false, lastLoginAt: '2026-10-20T01:00:00.000Z', ...over });
+const WEBHOOK = id(910);
+
+/** 공연이 아닌 화면(목록·상품·설정)이 읽는 답 */
+const listRoutes = {
+  '/v1/partner/productions': { items: [production(), production({ productionId: id(403), title: '가을 뮤지컬 — 이름이 길어도 표와 카드에서 잘리지 않는지 보는 값', eventCount: 12, saleReview: 'REJECTED', hasApprovalHistory: false, rejectionReason: '통신판매업 신고번호 누락', firstOpenAt: '2026-11-02T11:00:00.000Z', saleStatus: null, pgPrimary: null })], nextCursor: null },
+  '/v1/partner/todo-summary': { asOf: '2026-12-02T00:00:00.000Z', rejectedSaleReviewCount: 1, settlementDisputeDueCount: 1, settlementDisputeEarliestDueAt: '2026-12-03T09:00:00.000Z', openGateFlagCount: 2, pendingStaffInvitationCount: 3 },
+  '/v1/partner/products': { items: [product(), product({ productId: id('a02'), name: LONG_NAME, status: 'SOLD_OUT', stockRemaining: 0, fulfillments: ['DELIVERY'], linkedProductionId: LIVE_PRODUCTION, linkedProductionTitle: 'LUMEN 라이브 공연' })], nextCursor: null },
+  [`/v1/partner/products/${LIVE_PRODUCT}`]: { ...product(), version: 3, linkedEventId: null, returnShippingFee: 3000, returnAddress: '서울 마포구 어딘가로 1, 12층 반품 담당 앞(이름이 긴 주소)', limitedQty: 680, transferable: false, attributes: { description: '공식 응원봉입니다', options: '색상: 인디고, 화이트' } },
+  '/v1/partner/merch-order-stats': { totals: { orderCount: 1204, quantity: 1890, deliveryOrderCount: 804, pickupOrderCount: 400, cancelReturnCount: 41 }, daily: [{ date: '2026-10-13', orderCount: 640 }, { date: '2026-10-14', orderCount: 564 }], items: [statRow(), statRow({ productId: id('a02'), productName: LONG_NAME, orderCount: 400, quantity: 686 })], nextCursor: null },
+  '/v1/partner/auth/security-settings': { totpRegistered: true, recoveryCodesRemaining: 9, passkeyCount: 1, sessionLimit: 2 },
+  '/v1/partner/auth/sessions': { items: [{ sessionId: id(920), deviceName: 'Windows의 Chrome', lastActiveAt: '2026-10-20T01:00:00.000Z', current: true, otherSessions: 0 }] },
+  '/v1/partner/auth/passkeys': { items: [{ passkeyId: id(930), name: '사무실 노트북', createdAt: '2026-10-01T15:30:00.000Z', lastUsedAt: null, backedUp: true, deviceType: 'multiDevice', transports: ['internal'] }] },
+  '/v1/partner/payout-account': { bankCode: '20', payoutAccountLast4: '1234', holderVerified: true, holdUntil: null, agencySyncPending: false, version: 1 },
+  '/v1/partner/team-accounts': { items: [team(), team({ displayName: '매표 담당 이름이 아주 긴 사람', emailMasked: 'ti***@a-very-long-company-name.example.test', role: 'partner_member', status: 'INVITED' })], nextCursor: null },
+  '/v1/partner/webhooks': { items: [{ endpointId: WEBHOOK, url: 'https://hooks.example.test/peaket/a/very/long/path/that/should/not/push/the/page', eventTypes: ['order.confirmed', 'order.cancelled', 'event.sold_out'], status: 'ACTIVE', disabledReason: null, secretIssuedAt: '2026-10-01T00:00:00.000Z', previousSecretValidUntil: null, version: 1 }], nextCursor: null },
+  [`/v1/partner/webhooks/${WEBHOOK}/deliveries`]: { items: [{ deliveryId: id(940), webhookId: 'evt_order_confirmed_0001', eventType: 'order.confirmed', status: 'RETRYING', attemptCount: 3, lastHttpStatus: 500, lastError: null, nextAttemptAt: '2026-10-20T02:00:00.000Z', createdAt: '2026-10-20T01:00:00.000Z', finishedAt: null }], nextCursor: null },
+};
+
+/** 파트너 스무 화면이 읽는 답. 표에 없는 경로는 503이고, 그런 읽기가 있으면 openReflowPage가 실패한다 */
+export const partnerRoutes = {
+  ...listRoutes,
   '/v1/partner/auth/sessions/me': { displayName: '한하늘', emailMasked: 'ha***@example.test', role: 'partner_admin' },
   '/v1/partner/notification-unread-count': { count: 0, capped: false },
   '/v1/partner/seller-profile': LIVE_SELLER,
@@ -113,20 +143,35 @@ export const eventRoutes = {
   [`${EVENT_PATH}/cancellation`]: { requestId: '0190f3a1-7c2e-7a00-8000-000000000701', eventId: LIVE_EVENT.eventId, kind: 'CANCEL', status: 'REQUESTED', requestedAt: '2026-10-20T01:00:00.000Z', reason: '출연진 부상', evidenceRef: null, faultOpinion: null, newStartsAt: null, judgementDueAt: '2026-10-21T01:00:00.000Z', fault: null, judgementSummary: null, rejectionReason: null, refundProgress: null, pausedBy: null, postponement: null, compensation: null },
 };
 
-/** 화면이 대역의 답으로 다 그려졌을 때만 있는 글. 이 글이 없으면 오류·404·로그인 화면을 잰 것이다 */
-export const PARTNER_SHOWS = Object.fromEntries(
-  [
-    ['', '10/25(일) 18:00 KST'],
-    ['/edit', '바꾼 칸이 없습니다'],
-    ['/sale-review', /판매 승인이 끝났습니다/],
-    ['/seatmap', '예상 매출'],
-    ['/policy', '팬클럽 선예매'],
-    ['/live', '1,204석'],
-    ['/staff', '동문'],
-    ['/settlement', '토스페이먼츠'],
-    ['/cancellation', '판정 대기'],
-  ].map(([tab, text]) => [`/events/${LIVE_PRODUCTION}${tab}`, text]),
-);
+/** 화면이 대역의 답으로 다 그려졌을 때만 있는 글. 이 글이 없으면 오류·404·로그인 화면을 잰 것이다. 360과 768 두 폭에서 모두 보이는 글이어야 한다 */
+export const PARTNER_SHOWS = {
+  ...Object.fromEntries(
+    [
+      ['', '10/25(일) 18:00 KST'],
+      ['/edit', '바꾼 칸이 없습니다'],
+      ['/sale-review', /판매 승인이 끝났습니다/],
+      ['/seatmap', '예상 매출'],
+      ['/policy', '팬클럽 선예매'],
+      ['/live', '1,204석'],
+      ['/staff', '동문'],
+      ['/settlement', '토스페이먼츠'],
+      ['/cancellation', '판정 대기'],
+    ].map(([tab, text]) => [`/events/${LIVE_PRODUCTION}${tab}`, text]),
+  ),
+  '/events': 'LUMEN 라이브 공연',
+  // 읽는 것이 없는 화면이다. 제목만 본다
+  '/events/new': '새 공연 등록',
+  '/products': 'LUMEN 공식 응원봉',
+  '/products/new': '새 상품',
+  '/products/orders': '1,204건',
+  // 앞의 글은 휴대폰, 뒤의 글은 그 밖의 폭이다. 둘 다 상품을 읽은 뒤에만 있다
+  [`/products/${LIVE_PRODUCT}`]: /상품 만들기·게시는 태블릿이나 데스크톱에서 합니다|칸을 채워야 게시할 수 있습니다/,
+  '/settings/account': '사무실 노트북',
+  '/settings/seller': '(주)피켓공연',
+  '/settings/payout': /\*{4}\s?1234/,
+  '/settings/team': '매표 담당 이름이 아주 긴 사람',
+  '/settings/webhooks': 'order.confirmed',
+};
 
 export const cors = (req) => ({
   'access-control-allow-origin': req.headers().origin ?? PARTNER_BASE,
@@ -139,16 +184,21 @@ export const cors = (req) => ({
 /** 이미 대역을 건 화면. openReflowPage가 시험의 대역을 덮지 않게 한다 */
 const stubbed = new WeakSet();
 export const hasPartnerApi = (page) => stubbed.has(page);
+/** 화면이 읽었는데 대역에 답이 없던 경로(503으로 닫았다) */
+const unanswered = new WeakMap();
+export const unansweredReads = (page) => unanswered.get(page) ?? [];
 
 /** partner-api 대역. 시험이 정한 경로만 답하고 나머지는 503으로 닫는다. */
 export async function stubPartnerApi(page, routes = {}) {
   stubbed.add(page);
+  unanswered.set(page, []);
   await page.route(`${PARTNER_API}/**`, async (route) => {
     const req = route.request();
     if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(req) });
     const path = new URL(req.url()).pathname;
     const hit = routes[path];
     if (hit === undefined) {
+      if (req.method() === 'GET') unanswered.get(page).push(path);
       return route.fulfill({
         status: 503,
         headers: { ...cors(req), 'content-type': 'application/problem+json', 'cache-control': 'no-store' },

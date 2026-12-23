@@ -1,7 +1,7 @@
-// J-T18 상품 정산서 화면의 금액·상태·이의 기한과, payment-svc 정산 모듈이 없을 때의 안내(SCR-023 §4.5).
+// J-T18 상품 정산서 화면의 금액·상태·이의 기한(SCR-023 §4.5). 읽지 못했을 때는 product-reads.test.mjs의 MS-16이 본다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { canDispute, periodText, settlementBlocked, statementTitle, statusBadge, statusText, won } from './settlement-live.ts';
+import { canDispute, periodText, statementTitle, statusBadge, statusText, won } from './settlement-live.ts';
 
 const statement = (over = {}) => ({
   statementId: 's1',
@@ -43,13 +43,4 @@ test('J-T18 이의는 통지 뒤 2영업일 안에만 낼 수 있다', () => {
   assert.equal(canDispute(statement({ status: 'CONFIRMED', disputeDueAt: '2099-01-01T00:00:00.000Z' })), false);
   assert.equal(canDispute(statement({ status: 'DISPUTED', disputeDueAt: '2099-01-01T00:00:00.000Z' })), false);
   assert.equal(canDispute(statement({ disputeDueAt: undefined })), false);
-});
-
-test('J-T18 payment-svc 정산 모듈이 없으면 404/501/503을 준비 중으로 안내한다', () => {
-  assert.deepEqual(settlementBlocked({ status: 404, type: 'not-found' }), {
-    blocked: true,
-    title: '상품 정산서를 아직 받을 수 없습니다',
-    detail: 'payment-svc 정산 모듈과 정산서 표, 결제사 지급대행 연결이 아직 없습니다. 상품 빌더·배송·웹훅은 그대로 쓸 수 있습니다.',
-  });
-  assert.equal(settlementBlocked({ status: 500 }).blocked, false);
 });

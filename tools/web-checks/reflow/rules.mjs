@@ -194,7 +194,7 @@ export const REFLOW_PAGES = [
   { app: 'partner', locale: 'ko', path: '/products' },
   { app: 'partner', locale: 'ko', path: '/products/new' },
   { app: 'partner', locale: 'ko', path: '/products/orders' },
-  { app: 'partner', locale: 'ko', path: '/products/prd-lightstick' },
+  { app: 'partner', locale: 'ko', path: '/products/0190f3a1-7c2e-7a00-8000-000000000a01' },
   { app: 'partner', locale: 'ko', path: '/settings/account' },
   { app: 'partner', locale: 'ko', path: '/settings/seller' },
   { app: 'partner', locale: 'ko', path: '/settings/payout' },

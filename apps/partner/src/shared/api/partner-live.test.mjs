@@ -26,8 +26,9 @@ test('FR-024 송장 등록은 목록의 version을 If-Match로 보낸다', () =>
 });
 
 test('POL-016 반품 도착 확인·거절은 멱등 키를 보낸다', () => {
-  assert.match(src, /createPartnerMerchOrderItemArrivalConfirmation,[\s\S]{0,80}?idempotencyKey: newIdempotencyKey\(\)/);
-  assert.match(src, /createPartnerMerchOrderItemArrivalRejection,[\s\S]{0,100}?idempotencyKey: newIdempotencyKey\(\)/);
+  // 부를 때마다 새로 만들면 답을 잃고 다시 보낼 때 두 번째 요청이 된다. 같은 키를 다시 쓰는지는 product-builder/shipping.test.mjs MS-11이 본다
+  assert.match(src, /createPartnerMerchOrderItemArrivalConfirmation,[\s\S]{0,80}?\bidempotencyKey\b/);
+  assert.match(src, /createPartnerMerchOrderItemArrivalRejection,[\s\S]{0,100}?\bidempotencyKey\b/);
 });
 
 test('J-T26 배송·예매자 명단 내려받기는 X-Reauth-Token과 60초 제한을 쓴다', () => {

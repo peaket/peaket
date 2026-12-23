@@ -1,0 +1,465 @@
+// 배송·반품 처리의 목록과 한 건 처리(SCR-023, d5 §6.6, POL-016·037). 계획 FEAT-partner-merch-screens-2026-12-23 MS-08~MS-11, MS-17, MS-18.
+// 콘솔의 /products?tab=ship을 실제로 연다. 다른 주문에 송장이 들어가는 길과, 처리됐는데 안 됐다고 하는 길을 본다.
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { flat, held, offline, optionsOf, status } from '../../shared/lib/render.test.harness.mjs';
+import { dialog, goOn, says } from '../../shared/lib/render.test.auth.mjs';
+import { askedFirst, cancelDialog, chosenValue, inMain, isDead, select, waitAlert } from '../../shared/lib/render.test.event.mjs';
+import {
+  AGAIN, alertsShown, ARRIVE, button, buttons, callsOf, complaint, csv, dialogs, distinctKeys, doneSaid, FORBIDDEN, fields, field, fileOf, frameHasList, IMPORT, isOff, itemId, itemOf, ITEMS, keysOf, listed, lost, lostAs502, MORE, nameOf, openMerch, pickupItem, queries, range, RAW, readAll, ready, REJECT, returning, rowButton, SHIP, squash, STALE, STATE_CONFLICT, textOf, thing,
+} from '../../shared/lib/render.test.merch.mjs';
+
+const MANY = 120;
+const NUMBER = '송장 번호';
+const SEND = '송장 등록하기';
+const open = async (t, options = {}) => {
+  const s = await openMerch(t, 'ship', { items: range(5, itemOf), ...options });
+  await ready(s);
+  return s;
+};
+const orderSelect = (s) => select(s, /^주문/);
+/** 이 줄의 [송장 등록]을 눌러 고르고 번호를 적는다 */
+async function writeInvoice(s, n, number) {
+  await s.click(rowButton(s, n, /^송장 등록$/));
+  assert.equal(chosenValue(orderSelect(s)), itemId(n));
+  await s.change(field(s, NUMBER), number);
+}
+const puts = (s) => s.server.calls.filter((c) => c.method === 'PUT').map((c) => [c.path.split('/').at(-2), c.headers['if-match'], JSON.parse(c.body).trackingNo]);
+const pressInvoice = async (s) => {
+  const [go] = buttons(s, SEND);
+  if (go) await s.click(go);
+};
+const reasonRadios = (s) => s.shown((n) => n.tag === 'input' && n.getAttribute('type') === 'radio' && dialog(s).contains(n));
+const chosen = (s) => reasonRadios(s).filter((n) => n.props.checked === true).length;
+const evidence = (s) => field(s, /근거/, dialog(s));
+const rejectGo = (s) => button(s, /거절하기/, dialog(s));
+async function writeRejection(s, n, words = '포장이 뜯기고 얼룩이 있습니다', reason = 0) {
+  await s.click(rowButton(s, n, /^거절$/));
+  await s.check(reasonRadios(s)[reason]);
+  await s.change(evidence(s), words);
+}
+async function confirmReturn(s, n) {
+  await askedFirst(s, rowButton(s, n, /도착 확인/));
+  await goOn(s);
+}
+
+/* ---------- MS-08 이어 보기 ---------- */
+
+test('MS-08 ① 배송 목록은 다음 쪽이 있으면 [ 더 보기 ]로 같은 조건을 이어 끝까지 읽는다', async (t) => {
+  const s = await open(t, { items: [...range(MANY, itemOf), pickupItem(500)] });
+  await s.change(select(s, '상태'), 'READY');
+  await s.change(select(s, '수령 방식'), 'DELIVERY');
+  await ready(s);
+  const first = listed(s);
+  assert.ok(first.length < MANY);
+  assert.equal(buttons(s, MORE).length, 1);
+  const from = queries(s, ITEMS).length - 1;
+  await readAll(s);
+  assert.deepEqual(listed(s), range(MANY, (n) => n));
+  const [start, ...next] = queries(s, ITEMS).slice(from);
+  assert.deepEqual([start.status, start.fulfillment, start.cursor], ['READY', 'DELIVERY', undefined]);
+  for (const q of next) assert.deepEqual({ ...q, cursor: undefined }, { ...start, cursor: undefined });
+});
+
+test('MS-08 ② 두 번 눌러도 한 번만 가고, 읽는 동안 앞 목록이 남는다', async (t) => {
+  const s = await open(t, { items: range(MANY, itemOf) });
+  const first = listed(s);
+  const answer = held(s.real[ITEMS]);
+  s.server.routes[ITEMS] = answer;
+  const more = button(s, MORE);
+  await Promise.all([s.click(more), s.click(more)]);
+  for (const b of buttons(s, MORE)) await s.click(b);
+  assert.equal(queries(s, ITEMS).length, 2);
+  assert.deepEqual(listed(s), first);
+  answer.release();
+  await s.until(() => listed(s).length > first.length, '이어 붙임');
+});
+
+test('MS-08 ③ 더 읽기에 실패하면 앞 목록이 남고, 다시 누르면 같은 자리에서 잇는다', async (t) => {
+  const s = await open(t, { items: range(MANY, itemOf) });
+  const first = listed(s);
+  s.server.routes[ITEMS] = status(500);
+  await s.click(button(s, MORE));
+  await waitAlert(s, /./, '실패');
+  assert.deepEqual(listed(s), first);
+  s.server.routes[ITEMS] = s.real[ITEMS];
+  await s.click(buttons(s, /더 보기|다시/).at(-1));
+  await s.until(() => listed(s).length > first.length, '이어 붙임');
+  assert.equal(alertsShown(s), '');
+  const [, failed, again] = queries(s, ITEMS);
+  assert.deepEqual(again, failed);
+});
+
+test('MS-08 ④ 조건이 바뀌면 앞 조건의 늦은 답을 버리고, 겹쳐 온 줄은 한 번만 보인다', async (t) => {
+  const s = await open(t, { items: [...range(MANY, itemOf), ...range(MANY, (n) => returning(n), 201)] });
+  const late = held(s.real[ITEMS]);
+  s.server.routes[ITEMS] = late;
+  await s.click(button(s, MORE));
+  s.server.routes[ITEMS] = s.real[ITEMS];
+  await s.change(select(s, '상태'), 'RETURN_REQUESTED');
+  await s.until(() => listed(s)[0] === 201, '새 조건');
+  late.release();
+  await s.settle();
+  assert.ok(listed(s).every((n) => n > 200), '앞 조건의 줄이 섞였다');
+  // 새 주문이 앞에 끼어 쪽이 밀리면 앞에서 본 줄이 또 온다
+  s.server.routes[ITEMS] = async (req) => {
+    const page = await (await s.real[ITEMS](req)).json();
+    const again = s.db.items.find((x) => x.productName === thing(201));
+    return new Response(JSON.stringify({ ...page, items: [again, ...page.items] }), { headers: { 'content-type': 'application/json' } });
+  };
+  await readAll(s);
+  assert.deepEqual(listed(s), range(MANY, (n) => n, 201));
+});
+
+/* ---------- MS-09 처리한 뒤 ---------- */
+
+const NUM = '6880-0000-0123';
+const LAST = 118;
+const ACTIONS = {
+  '송장 등록': { make: itemOf, route: SHIP, did: /송장/, act: async (s) => (await writeInvoice(s, LAST, NUM), pressInvoice(s)), after: 'SHIPPED' },
+  '반품 도착 확인': { make: returning, route: ARRIVE, did: /도착/, act: (s) => confirmReturn(s, LAST), after: 'RETURN_RECEIVED' },
+  '반품 거절': { make: returning, route: REJECT, did: /거절/, act: async (s) => (await writeRejection(s, LAST), s.click(rejectGo(s))), after: 'DISPUTED' },
+  '송장 파일': {
+    make: itemOf, did: /반영/, after: 'SHIPPED',
+    act: async (s) => {
+      const input = () => inMain(s, (n) => n.tag === 'input' && n.getAttribute('type') === 'file');
+      if (input().length === 0) await s.click(button(s, '파일로 여러 건 등록'));
+      await s.attach(input()[0], fileOf(csv(`${itemId(LAST)},CJ,${NUM}`)));
+      await s.until(() => !isOff(button(s, '파일 등록하기')), '파일 읽기');
+      await s.click(button(s, '파일 등록하기'));
+    },
+  },
+};
+for (const [i, [what, { make, act, did, after }]] of Object.entries(ACTIONS).entries()) {
+  test(`MS-09 ①-${i + 1} ${what} 뒤에 보던 만큼 다시 읽고, 그동안 목록이 사라지지 않는다`, async (t) => {
+    const s = await open(t, { items: range(MANY, make) });
+    await readAll(s);
+    const before = queries(s, ITEMS).length;
+    const start = s.frames.length;
+    // 다시 읽는 답을 붙잡아 둔다. 답이 바로 오면 잠깐 사라지는 것을 보지 못한다
+    const answer = held(s.real[ITEMS]);
+    s.server.routes[ITEMS] = answer;
+    await act(s);
+    await s.until(() => queries(s, ITEMS).length > before && did.test(doneSaid(s) || s.shownText()), '처리와 다시 읽기');
+    await s.settle();
+    assert.deepEqual(listed(s), range(MANY, (n) => n), '다시 읽는 동안 목록이 사라졌다');
+    answer.release();
+    await s.until(() => queries(s, ITEMS).length > before + 1, '둘째 쪽');
+    await s.settle();
+    assert.equal(s.db.items[LAST - 1].status, after);
+    assert.deepEqual(listed(s), range(MANY, (n) => n), '보던 줄이 줄었다');
+    assert.ok(s.frames.slice(start).every(frameHasList), '다시 읽는 동안 목록이 사라졌다');
+    assert.equal(buttons(s, MORE).length, 0);
+    const [row] = inMain(s, (n) => ['tr', 'li'].includes(n.tag) && textOf(n).includes(thing(LAST)));
+    assert.match(textOf(row), { SHIPPED: /배송 중/, RETURN_RECEIVED: /도착 확인/, DISPUTED: /분쟁/ }[after], '새 상태가 아니다');
+    assert.equal(alertsShown(s), '');
+  });
+
+  test(`MS-09 ②-${i + 1} ${what}은(는) 됐는데 다시 읽기가 실패하면, 됐다고 알리고 목록에만 실패를 보인다`, async (t) => {
+    const s = await open(t, { items: range(MANY, make) });
+    await readAll(s);
+    s.server.routes[ITEMS] = status(500);
+    await act(s);
+    await waitAlert(s, /목록|불러오|읽/, '목록 실패');
+    await s.settle();
+    assert.match(doneSaid(s) || s.shownText(), did);
+    assert.doesNotMatch(s.shownText(), /(등록|확인|거절|처리)하지 못했/);
+    const writes = s.server.writes().length;
+    s.server.routes[ITEMS] = s.real[ITEMS];
+    await s.click(buttons(s, AGAIN).find((b) => /불러오|읽/.test(nameOf(b))) ?? buttons(s, AGAIN)[0]);
+    await s.until(() => alertsShown(s) === '' && listed(s).length > 0, '목록');
+    assert.equal(s.server.writes().length, writes, '목록을 다시 읽으려다 또 처리했다');
+  });
+}
+
+test('MS-09 ③ 상태로 거른 목록에서는 처리한 줄만 빠지고 나머지는 보던 그대로다', async (t) => {
+  const s = await open(t, { items: range(MANY, itemOf) });
+  await s.change(select(s, '상태'), 'READY');
+  await ready(s);
+  await readAll(s);
+  await writeInvoice(s, 7, NUM);
+  await pressInvoice(s);
+  await s.until(() => !listed(s).includes(7), '처리한 줄');
+  await s.settle();
+  assert.deepEqual(listed(s), range(MANY, (n) => n).filter((n) => n !== 7));
+});
+
+/* ---------- MS-10 송장 한 건 ---------- */
+
+test('MS-10 ① 고른 주문의 판으로 그 주문에만 보내고, 끝나면 적던 번호를 비운다', async (t) => {
+  const s = await open(t);
+  await writeInvoice(s, 3, NUM);
+  await pressInvoice(s);
+  await s.until(() => doneSaid(s) !== '', '성공');
+  assert.deepEqual(puts(s), [[itemId(3), '"3"', NUM]]);
+  assert.equal(field(s, NUMBER).value, '');
+});
+
+test('MS-10 ② 412면 다른 사람이 먼저 고쳤다고 알리고 다시 읽는다. 적던 번호는 남고, 다시 누르면 새 판으로 같은 주문에 간다', async (t) => {
+  const s = await open(t);
+  await writeInvoice(s, 3, NUM);
+  Object.assign(s.db.items[2], { version: 9, status: 'SHIPPED', trackingCarrier: 'POST', trackingNo: '99990000111' });
+  await pressInvoice(s);
+  await waitAlert(s, /먼저 고쳤/, '412');
+  await says(s, '99990000111', '다른 사람이 넣은 송장');
+  assert.equal(field(s, NUMBER).value, NUM);
+  assert.equal(chosenValue(orderSelect(s)), itemId(3));
+  assert.equal(puts(s).length, 1, '묻지 않고 덮어썼다');
+  await pressInvoice(s);
+  await s.until(() => s.db.items[2].trackingNo === NUM, '다시 등록');
+  assert.deepEqual(puts(s)[1], [itemId(3), '"9"', NUM]);
+});
+
+test('MS-10 ③ 409면 상태가 바뀌었다고 알리고 적던 번호는 남는다. 그 주문이 고를 것에서 빠져도 다른 주문에 보내지 않는다', async (t) => {
+  const s = await open(t);
+  await writeInvoice(s, 3, NUM);
+  Object.assign(s.db.items[2], { version: 4, status: 'DELIVERED', trackingCarrier: 'POST', trackingNo: '99990000111' });
+  await pressInvoice(s);
+  await waitAlert(s, /상태/, '409');
+  await s.settle();
+  assert.equal(field(s, NUMBER).value, NUM);
+  await pressInvoice(s);
+  assert.deepEqual(puts(s).filter(([id]) => id !== itemId(3)), [], '다른 주문에 송장이 들어갔다');
+  assert.deepEqual(s.db.items.filter((x) => x.trackingNo === NUM), []);
+});
+
+test('MS-10 ④ 주문을 고르고 번호를 적는 사이에 목록에서 사라지면, 다시 고르기 전에는 보내지 않는다', async (t) => {
+  for (const [what, leave] of [
+    ['거르기를 바꿈', async (s) => (await s.change(select(s, '상태'), 'SHIPPED'), ready(s))],
+    ['다른 줄을 처리해 목록을 다시 읽음', async (s) => {
+      s.db.items[2].status = 'CANCELLED';
+      await confirmReturn(s, 9);
+      await s.until(() => doneSaid(s) !== '', '반품 확인');
+      await s.settle();
+    }],
+  ]) {
+    await t.test(what, async (t2) => {
+      const s = await open(t2, { items: [...range(5, itemOf), itemOf(6, { status: 'SHIPPED', trackingCarrier: 'CJ', trackingNo: '55550000111' }), returning(9)] });
+      await writeInvoice(s, 3, NUM);
+      await leave(s);
+      await pressInvoice(s);
+      assert.deepEqual(puts(s), [], '고르지 않은 주문에 송장이 들어갔다');
+      if (fields(s, NUMBER).length === 0) return;
+      // 고르면 그 주문에 보낼 수 있다
+      const other = optionsOf(orderSelect(s)).find((o) => o.value !== '' && o.value !== itemId(3));
+      await s.change(orderSelect(s), other.value);
+      await s.change(field(s, NUMBER), NUM);
+      await pressInvoice(s);
+      await s.until(() => puts(s).length === 1, '고른 주문');
+      assert.equal(puts(s)[0][0], other.value);
+    });
+  }
+});
+
+test('MS-10 ⑤ 두 번 눌러도 한 번만 간다', async (t) => {
+  const s = await open(t);
+  const answer = held(s.real[SHIP(itemId(3))]);
+  s.server.routes[SHIP(itemId(3))] = answer;
+  await writeInvoice(s, 3, NUM);
+  const go = button(s, SEND);
+  await Promise.all([s.click(go), s.click(go)]);
+  await pressInvoice(s);
+  assert.equal(puts(s).length, 1);
+  answer.release();
+  await s.until(() => doneSaid(s) !== '', '성공');
+});
+
+for (const [n, what, broken] of [['⑥', '연결이 끊겨', lost], ['⑦', '502가 와', lostAs502]]) {
+  test(`MS-10 ${n} 서버는 등록했는데 ${what} 답을 잃으면, 등록된 송장이 보이거나 확인하라고 한다`, async (t) => {
+    const s = await open(t);
+    s.server.routes[SHIP(itemId(3))] = broken(s.real[SHIP(itemId(3))]);
+    await writeInvoice(s, 3, NUM);
+    await pressInvoice(s);
+    await s.until(() => alertsShown(s) !== '' || doneSaid(s) !== '', '알림');
+    await s.settle();
+    const inList = inMain(s, (x) => ['tr', 'li'].includes(x.tag) && textOf(x).includes(NUM)).length > 0;
+    assert.ok(inList || /확인|됐을 수|되었을 수/.test(alertsShown(s)), `등록됐는데 안 됐다고만 한다: ${alertsShown(s)}`);
+  });
+}
+
+test('MS-10 ⑧ 틀린 번호는 보내지 않고 까닭을 보인다', async (t) => {
+  const s = await open(t);
+  for (const wrong of ['', '1234', '6880 0000 0123 가']) {
+    await writeInvoice(s, 3, wrong);
+    await pressInvoice(s);
+    assert.match(complaint(s), /송장 번호/);
+  }
+  assert.deepEqual(puts(s), []);
+});
+
+/* ---------- MS-11 반품 ---------- */
+
+test('MS-11 ① 반품 도착 확인은 환급이 시작된다고 알리며 한 번 묻는다. 그만두면 보내지 않는다', async (t) => {
+  const s = await open(t, { items: [returning(1), returning(2)] });
+  const box = await askedFirst(s, rowButton(s, 2, /도착 확인/));
+  assert.match(textOf(box), /환급/);
+  assert.ok(textOf(box).includes(thing(2)), '어느 상품인지 알 수 없다');
+  await cancelDialog(s);
+  assert.equal(dialogs(s).length, 0);
+  assert.deepEqual(s.server.writes(), []);
+  await confirmReturn(s, 2);
+  await s.until(() => doneSaid(s) !== '', '성공');
+  assert.deepEqual(s.server.writes(), [ARRIVE(itemId(2))]);
+  assert.deepEqual(s.db.items.map((x) => x.status), ['RETURN_REQUESTED', 'RETURN_RECEIVED']);
+});
+
+test('MS-11 ② 거절 사유는 고르지 않은 채 열리고, 사유나 근거가 없으면 보내지 않고 까닭을 보인다', async (t) => {
+  const s = await open(t, { items: [returning(1), returning(2)] });
+  await s.click(rowButton(s, 1, /^거절$/));
+  assert.equal(reasonRadios(s).length, 2);
+  assert.equal(chosen(s), 0, '사유가 이미 골라져 있다');
+  await s.change(evidence(s), '포장이 뜯기고 얼룩이 있습니다');
+  const go = rejectGo(s);
+  if (!isOff(go)) {
+    await s.click(go);
+    assert.match(complaint(s), /사유/);
+  }
+  await s.check(reasonRadios(s)[1]);
+  await s.change(evidence(s), '  ');
+  if (!isOff(rejectGo(s))) {
+    await s.click(rejectGo(s));
+    assert.match(complaint(s), /근거/);
+  }
+  assert.deepEqual(s.server.writes(), []);
+  await s.change(evidence(s), '포장이 뜯기고 얼룩이 있습니다');
+  await s.click(rejectGo(s));
+  await s.until(() => doneSaid(s) !== '', '성공');
+  assert.deepEqual(callsOf(s, REJECT(itemId(1))).map((c) => JSON.parse(c.body)), [{ reasonCode: 'VALUE_LOST_BY_USE', evidence: '포장이 뜯기고 얼룩이 있습니다' }]);
+});
+
+test('MS-11 ③ 닫고(버튼이나 Esc) 다시 열면 사유와 근거가 비어 있다. 앞 주문의 것이 따라오지 않는다', async (t) => {
+  const s = await open(t, { items: [returning(1), returning(2)] });
+  for (const how of ['버튼', 'Esc']) {
+    for (const next of [2, 1, 1]) {
+      await writeRejection(s, 1, '앞 주문의 근거');
+      if (how === 'Esc') {
+        evidence(s).focus();
+        await s.key('Escape');
+      } else await cancelDialog(s);
+      assert.equal(dialogs(s).length, 0, '닫히지 않았다');
+      await s.click(rowButton(s, next, /^거절$/));
+      assert.equal(dialogs(s).length, 1, `${how}로 닫은 뒤 다시 열리지 않는다`);
+      assert.ok(textOf(dialog(s)).includes(thing(next)));
+      assert.deepEqual([chosen(s), evidence(s).value], [0, '']);
+      await cancelDialog(s);
+    }
+  }
+});
+
+const RETURNS = [
+  ['도착 확인', ARRIVE, (s, n) => confirmReturn(s, n), 'RETURN_RECEIVED'],
+  ['거절', REJECT, async (s, n) => {
+    if (dialogs(s).length === 0) await writeRejection(s, n);
+    await s.click(rejectGo(s));
+  }, 'DISPUTED'],
+];
+const closeAny = async (s) => {
+  if (dialogs(s).length > 0) await cancelDialog(s);
+};
+for (const [i, [what, route, act, after]] of RETURNS.entries()) {
+  for (const [j, [how, broken]] of [['연결이 끊겨', lost], ['502가 와', lostAs502]].entries()) {
+    test(`MS-11 ④-${i * 2 + j + 1} 서버는 처리했는데 ${how} 답을 잃으면, 창을 닫고 다시 ${what}해도 같은 멱등 키를 써서 됐다고 한다`, async (t) => {
+      const s = await open(t, { items: [returning(1), returning(2)] });
+      s.server.routes[route(itemId(1))] = broken(s.real[route(itemId(1))]);
+      // 목록은 옛것이 남는다: 다시 읽어도 앞의 상태가 온다
+      const stale = structuredClone(s.db.items);
+      s.server.routes[ITEMS] = () => new Response(JSON.stringify({ items: stale, nextCursor: null }), { headers: { 'content-type': 'application/json' } });
+      await act(s, 1);
+      await waitAlert(s, /./, '답을 잃음');
+      await closeAny(s);
+      s.server.routes[route(itemId(1))] = s.real[route(itemId(1))];
+      s.server.routes[ITEMS] = s.real[ITEMS];
+      await act(s, 1);
+      await s.until(() => doneSaid(s) !== '', '성공');
+      assert.equal(alertsShown(s), '');
+      assert.equal(distinctKeys(s, route(itemId(1))).length, 1, '다시 보내며 새 키를 만들었다');
+      assert.equal(s.db.items[0].status, after);
+    });
+  }
+
+  test(`MS-11 ⑤-${i + 1} ${what}의 답을 잃고 다른 주문을 처리한 뒤 돌아와도 첫 주문의 멱등 키를 쓰고, 주문끼리는 키가 다르다`, async (t) => {
+    const s = await open(t, { items: [returning(1), returning(2)] });
+    s.server.routes[route(itemId(1))] = offline;
+    await act(s, 1);
+    await waitAlert(s, /./, '연결 실패');
+    await closeAny(s);
+    await act(s, 2);
+    await s.until(() => doneSaid(s) !== '' && s.db.items[1].status === after, '다른 주문');
+    s.server.routes[route(itemId(1))] = s.real[route(itemId(1))];
+    await s.settle();
+    await act(s, 1);
+    await s.until(() => s.db.items[0].status === after, '첫 주문');
+    assert.equal(distinctKeys(s, route(itemId(1))).length, 1);
+    assert.notEqual(distinctKeys(s, route(itemId(1)))[0], distinctKeys(s, route(itemId(2)))[0]);
+  });
+
+  test(`MS-11 ⑥-${i + 1} ${what}은(는) 두 번 눌러도 한 번만 간다`, async (t) => {
+    const s = await open(t, { items: [returning(1), returning(2)] });
+    const answer = held(s.real[route(itemId(1))]);
+    s.server.routes[route(itemId(1))] = answer;
+    await act(s, 1);
+    for (const b of dialogs(s).length > 0 ? flat(dialog(s)).filter((n) => n.tag === 'button' && !/닫기|취소/.test(nameOf(n))) : []) await s.click(b);
+    assert.equal(keysOf(s, route(itemId(1))).length, 1);
+    answer.release();
+    await s.until(() => doneSaid(s) !== '', '성공');
+    assert.equal(keysOf(s, route(itemId(1))).length, 1);
+  });
+
+  test(`MS-11 ⑦-${i + 1} ${what}이(가) 409면 상태가 바뀌었다고 알린다`, async (t) => {
+    const s = await open(t, { items: [returning(1), returning(2)], routes: { [route(itemId(1))]: STATE_CONFLICT } });
+    await act(s, 1);
+    await waitAlert(s, /상태/, '409');
+    assert.equal(doneSaid(s), '');
+  });
+}
+
+test('MS-11 ⑧ 거절의 근거를 고쳐 다시 보내면 새 키다(같은 키로 다른 본문을 보내면 서버가 422로 막는다)', async (t) => {
+  const s = await open(t, { items: [returning(1)] });
+  s.server.routes[REJECT(itemId(1))] = offline;
+  await writeRejection(s, 1);
+  await s.click(rejectGo(s));
+  await waitAlert(s, /./, '연결 실패');
+  await closeAny(s);
+  s.server.routes[REJECT(itemId(1))] = s.real[REJECT(itemId(1))];
+  await writeRejection(s, 1, '고쳐 적은 근거');
+  await s.click(rejectGo(s));
+  await s.until(() => doneSaid(s) !== '', '성공');
+  assert.equal(distinctKeys(s, REJECT(itemId(1))).length, 2);
+});
+
+/* ---------- MS-17·MS-18 ---------- */
+
+test('MS-17 ① 배송 화면의 글에 서비스 이름·코드·API라는 말과, 없는 주문별 보기 안내가 없다. 주소는 배송 명단에서 본다고 한다', async (t) => {
+  const s = await open(t, { items: [itemOf(1), returning(2), pickupItem(3), itemOf(4, { status: 'DISPUTED', returnReason: 'DEFECT_OR_MISMATCH' })] });
+  const words = s.shownText();
+  assert.doesNotMatch(words, RAW);
+  assert.doesNotMatch(words, /API|주문별 보기/);
+  assert.match(words, /주소[^.]*배송 명단|배송 명단[^.]*주소/);
+});
+
+test('MS-18 ① 실무자는 배송 명단 내려받기만 꺼져 있고 까닭이 보인다. 송장·반품·수령·파일은 된다', async (t) => {
+  const s = await open(t, { items: [itemOf(1), returning(2), returning(3)], member: true });
+  await s.settle();
+  const download = buttons(s, /배송 명단 내려받기/).find((n) => n.tag === 'button');
+  assert.match(squash(s.described(download)), /관리자/);
+  assert.equal(await isDead(s, download), true);
+  await writeInvoice(s, 1, NUM);
+  await pressInvoice(s);
+  await s.until(() => s.db.items[0].trackingNo === NUM, '송장');
+  await confirmReturn(s, 2);
+  await s.until(() => s.db.items[1].status === 'RETURN_RECEIVED', '도착 확인');
+  await writeRejection(s, 3);
+  await s.click(rejectGo(s));
+  await s.until(() => s.db.items[2].status === 'DISPUTED', '거절');
+  for (const name of ['현장 수령 확인', '파일로 여러 건 등록']) for (const b of buttons(s, name)) assert.equal(isOff(b), false, name);
+});
+
+for (const [i, [what, { make, route, act }]] of Object.entries(ACTIONS).filter(([, a]) => a.route).entries()) {
+  test(`MS-18 ②-${i + 1} ${what}이(가) 403이면 할 수 없는 까닭을 알린다`, async (t) => {
+    const s = await open(t, { items: range(MANY, make), routes: { [route(itemId(LAST))]: FORBIDDEN } });
+    await readAll(s);
+    await act(s);
+    await waitAlert(s, /권한|관리자|할 수 없/, '403');
+    assert.equal(doneSaid(s), '');
+  });
+}

@@ -2,7 +2,7 @@
 // 콘솔 레이아웃 아래에 경로 파일(app/)의 페이지를 그대로 얹어 연다. 칸과 버튼은 사람이 읽는 이름으로 찾는다.
 // 서버 대역의 답은 core-svc modules/catalog와 ops-svc realtime-table의 처리기가 내는 꼴이고, 꼴은 event-fixtures.test.mjs가 계약 스키마로 확인한다.
 import assert from 'node:assert/strict';
-import { createElement, useState } from 'react';
+import { createElement, Fragment, useState } from 'react';
 import { flat, isOff, nameOf, ok, open, optionsOf, status, textOf } from './render.test.harness.mjs';
 import { consoleServer, TOUCHED_KEY } from './render.test.console.mjs';
 import { alertsShown, dialogs, fieldName, press, squash } from './render.test.auth.mjs';
@@ -54,13 +54,15 @@ const PAGES = {
 export async function openPage(t, { pathname, file, params = {}, search = '', routes = {}, ...rest }) {
   let make;
   let replace;
+  let load;
   const s = await open(t, {
     ...rest,
     pathname,
     search,
     server: consoleServer(routes),
     storage: { [TOUCHED_KEY]: String(Date.now()) },
-    screen: async (load) => {
+    screen: async (loadHere) => {
+      load = loadHere;
       const { default: Console } = await load('_app/layouts/ConsoleLayout.tsx');
       const { default: Page } = await load(`../app/(console)/${file}`);
       make = (query) => Page({ params: Promise.resolve(params), searchParams: Promise.resolve(Object.fromEntries(new URLSearchParams(query))) });
@@ -75,6 +77,17 @@ export async function openPage(t, { pathname, file, params = {}, search = '', ro
   });
   s.go = async (query) => {
     Object.assign(globalThis.testNext, { search: query });
+    replace(await make(query));
+    await s.settle();
+  };
+  /** 같은 문서에서 다른 경로로 옮긴다(라우터의 push·replace와 링크). 콘솔은 남고 본문은 새로 만들어진다 */
+  s.visit = async (to) => {
+    const { default: Page } = await load(`../app/(console)/${to.file}`);
+    const query = to.search ?? '';
+    const show = (q) => Page({ params: Promise.resolve(to.params ?? {}), searchParams: Promise.resolve(Object.fromEntries(new URLSearchParams(q))) });
+    make = async (q) => createElement(Fragment, { key: to.pathname }, await show(q));
+    Object.assign(globalThis.testNext, { pathname: to.pathname, search: query, params: to.params ?? {} });
+    Object.assign(s.window.location, { pathname: to.pathname, search: query, href: `${s.window.location.origin}${to.pathname}${query}` });
     replace(await make(query));
     await s.settle();
   };

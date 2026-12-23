@@ -22,6 +22,9 @@ const changed = (a, b) => !a || !b || a.length !== b.length || a.some((x, i) => 
 const ACTIVITY = Symbol.for('react.activity');
 const PASS_THROUGH = new Set([TYPE.fragment, TYPE.strict_mode, TYPE.suspense, TYPE.profiler, ACTIVITY]);
 
+/** 선택자의 풀이. 줄이 백 개를 넘는 표에서는 요소마다 다시 풀면 시험이 느려진다 */
+const parsed = new Map();
+const selectorsOf = (selector) => parsed.get(selector) ?? (parsed.set(selector, selector.split(',').map(selectorOf)), parsed.get(selector));
 /** 선택자 하나(콤마 없이): 태그, [속성], [속성="값"], :not([속성…]) */
 function selectorOf(one) {
   const m = /^([a-z]*)((?:\[[\w-]+(?:="[^"]*")?\]|:not\(\[[\w-]+(?:="[^"]*")?\]\))*)$/.exec(one.trim());
@@ -78,7 +81,7 @@ class Node {
     return v === undefined || v === null || v === false ? null : String(v);
   }
   matches(selector) {
-    return selector.split(',').map(selectorOf).some(({ tag, attributes }) => {
+    return selectorsOf(selector).some(({ tag, attributes }) => {
       if (tag && tag !== this.tag) return false;
       return attributes.every(({ wanted, name, value }) => {
         const v = this.getAttribute(name);
@@ -113,8 +116,17 @@ class Node {
   fire(type, event) {
     for (const fn of this.#listeners.get(type) ?? []) fn(event);
   }
+  /** 브라우저처럼 꺼진 칸은 초점을 받지 못한다 */
   focus() {
-    if (this.isConnected) globalThis.document.activeElement = this;
+    if (this.isConnected && !isDisabled(this)) globalThis.document.activeElement = this;
+  }
+  /** 글을 모두 고른다. 고른 채 치면 있던 글이 새 글로 바뀐다(typeInto) */
+  select() {
+    this.focus();
+    this.selected = true;
+  }
+  setSelectionRange(from, to) {
+    this.selected = from === 0 && to >= this.value.length;
   }
 }
 
@@ -133,6 +145,25 @@ class ScreenFormData extends FormData {
       if (n.getAttribute('type') === 'file') for (const f of n.files) this.append(name, f);
       else this.append(name, n.value);
     }
+  }
+}
+
+/** 브라우저에만 있는 파일 읽기(Node에 없다). 화면이 file.arrayBuffer() 대신 써도 된다 */
+class ScreenFileReader extends EventTarget {
+  result = null;
+  error = null;
+  #read(file, make) {
+    const say = (type) => {
+      this[`on${type}`]?.({ type, target: this, currentTarget: this });
+      this.dispatchEvent(new Event(type));
+    };
+    file.arrayBuffer().then((bytes) => ((this.result = make(bytes)), say('load'), say('loadend')), (error) => ((this.error = error), say('error'), say('loadend')));
+  }
+  readAsArrayBuffer(file) {
+    this.#read(file, (bytes) => bytes);
+  }
+  readAsText(file, label = 'utf-8') {
+    this.#read(file, (bytes) => new TextDecoder(label).decode(bytes));
   }
 }
 
@@ -161,6 +192,11 @@ class LooseElement {
   }
   remove() {
     this.isConnected = false;
+  }
+  /** 내려받기 링크를 코드로 누른 것(<a download>). 화면의 downloads에 쌓인다 */
+  click() {
+    if (this.tagName === 'A' && this.download !== undefined) this.onDownload?.({ name: this.download, href: this.href });
+    this.fire('click');
   }
   fire(type) {
     const event = { type, target: this, currentTarget: this };
@@ -390,7 +426,8 @@ function createRoot(element) {
         detachRef(gone);
       }
       nodes = drawn;
-      if (globalThis.document?.activeElement?.isConnected === false) globalThis.document.activeElement = null;
+      const focused = globalThis.document?.activeElement;
+      if (focused?.isConnected === false || (focused instanceof Node && isDisabled(focused))) globalThis.document.activeElement = null;
       // 그리는 중에 상태가 바뀐 그림(이전 값과 견주는 꼴)은 React가 화면에 내보내지 않으므로 세지 않는다.
       // 그 판의 효과는 버리지 않고 그대로 돌린다: React와 달라도 지금 화면들에서는 결과가 같다
       if (!dirty) frames.push(snapshot(root));
@@ -509,6 +546,8 @@ function eventTarget() {
   };
 }
 
+/** blob:과 data: 주소를 읽는 Node의 fetch(화면의 fetch는 서버 대역으로 바뀐다) */
+const fetchHere = globalThis.fetch;
 const tick = () => new Promise((resolve) => setImmediate(resolve));
 let versions = 0;
 
@@ -560,6 +599,9 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
     const src = /\[src[\^*]?="?([^"\]]*)"?\]/.exec(selector)?.[1];
     return src === undefined ? [framework] : scripts.filter((x) => x.isConnected && x.src.includes(src));
   };
+  /** 화면이 내려받게 한 파일. href가 blob:이면 text()로 읽는다 */
+  const downloads = [];
+  const onDownload = ({ name, href }) => void downloads.push({ name, href, text: async () => (await fetchHere(href)).text() });
   const logs = [];
   const consoleBefore = Object.fromEntries(['log', 'info', 'warn', 'error', 'debug'].map((k) => [k, console[k]]));
   for (const k of Object.keys(consoleBefore)) {
@@ -568,11 +610,11 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
       consoleBefore[k](...a);
     };
   }
-  const document = { ...doc, visibilityState: 'visible', hidden: false, activeElement: null, body: new Node('body', {}, null), documentElement: new Node('html', {}, null), contains: (node) => node?.isConnected === true, querySelector: (selector) => findScripts(selector)[0] ?? null, querySelectorAll: findScripts, getElementById: () => null, createElement: (tag) => new LooseElement(tag), head: place, cookie: '' };
+  const document = { ...doc, visibilityState: 'visible', hidden: false, activeElement: null, body: new Node('body', {}, null), documentElement: new Node('html', {}, null), contains: (node) => node?.isConnected === true, querySelector: (selector) => findScripts(selector)[0] ?? null, querySelectorAll: findScripts, getElementById: () => null, createElement: (tag) => Object.assign(new LooseElement(tag), { onDownload }), head: place, cookie: '' };
   Object.assign(document.body, place);
   const window = { ...win, location, history, document, localStorage, sessionStorage: memoryStorage({}), navigator: globalThis.navigator, confirm: () => assert.fail('브라우저의 묻는 창(confirm)을 열었다'), matchMedia: () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, performance: { now: () => 0, getEntriesByType: () => [] } };
   const navigate = (to) => void moves.push(`router:${to}`);
-  const globals = { window, document, localStorage, location, history, FormData: ScreenFormData, fetch: (u, i) => server.fetch(u, i), testNext: { pathname, search, nonce, router: { push: navigate, replace: navigate, refresh() {}, prefetch() {}, back() {} } } };
+  const globals = { window, document, localStorage, location, history, FormData: ScreenFormData, FileReader: ScreenFileReader, fetch: (u, i) => server.fetch(u, i), testNext: { pathname, search, nonce, router: { push: navigate, replace: navigate, refresh() {}, prefetch() {}, back() {} } } };
   const before = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
   for (const [k, value] of Object.entries(globals)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
 
@@ -630,6 +672,7 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
     addresses,
     historyStates,
     scripts,
+    downloads,
     logs,
     window,
     serverHtml,
@@ -733,6 +776,14 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
       const at = { value, checked: value, name: node.getAttribute('name'), id: node.id };
       node.props.onChange?.({ target: at, currentTarget: at });
       await s.settle();
+    },
+    /** 지금 초점이 있는 칸에 이어 친다(QR 리더기도 이렇게 친다). 초점이 없거나 꺼졌거나 읽기 전용이면 아무 일도 없다 */
+    async type(text) {
+      const at = document.activeElement;
+      if (!['input', 'textarea'].includes(at?.tag) || isDisabled(at) || at.props.readOnly === true) return;
+      const before = at.selected ? '' : at.value;
+      at.selected = false;
+      await s.change(at, before + text);
     },
     /** 체크 상자나 라디오를 켠다(끈다). 브라우저처럼 value는 그 칸의 값 그대로다 */
     async check(node, checked = true) {

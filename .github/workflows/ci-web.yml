@@ -56,7 +56,8 @@ jobs:
           pm=$(node -p "require('./package.json').packageManager")
           case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
           npm install --global "$pm"
-      - run: pnpm install --frozen-lockfile --filter "@peaket/queue-room..." --filter "@peaket/ds..."
+      # contracts: 도구 작업 공간의 node 시험이 파트너 대역의 답을 계약 스키마(Zod)로 읽는다(reflow/partner-pages.test.mjs, MS-19)
+      - run: pnpm install --frozen-lockfile --filter "@peaket/queue-room..." --filter "@peaket/ds..." --filter "@peaket/contracts..."
       - run: pnpm --filter @peaket/queue-room build
       # ds Storybook은 뿌리와 따로 둔 작업 공간이다(자기 잠금 파일). 사용 통계 전송은 .storybook/main.ts에서 끄고, 환경 변수로도 끈다
       - run: pnpm install --frozen-lockfile
