@@ -124,9 +124,9 @@ export function prepareDemoSecrets(o = {}) {
   if (existsSync(secretsFile)) {
     const secrets = JSON.parse(readFileSync(secretsFile, 'utf8'));
     // 예전 파일(그 값을 더하기 전)에는 identity의 연계정보·pid 키, Next 서버 액션 암호화 키(W12-ci-sec),
-    // 기기·연락처 가명 라벨 키(identity §9.1)가 없다. 새로 만들지 않고 없는 값만 채워 넣는다(멱등)
+    // 기기·연락처 가명 라벨 키(identity §9.1), 굿즈 교환권 키(core)가 없다. 새로 만들지 않고 없는 값만 채워 넣는다(멱등)
     let changed = false;
-    for (const name of ['pidHmacKey', 'ciHmacKey', 'serverActionsKey', 'webAuthSecret', 'invRefDeviceKey', 'invRefContactKey']) {
+    for (const name of ['pidHmacKey', 'ciHmacKey', 'serverActionsKey', 'webAuthSecret', 'invRefDeviceKey', 'invRefContactKey', 'merchVoucherKey']) {
       if (!secrets[name]) {
         secrets[name] = randomBytes(32).toString('base64');
         changed = true;
@@ -179,6 +179,8 @@ export function prepareDemoSecrets(o = {}) {
     // identity가 기기·연락처를 가명 라벨로 묶는 키(local·ci·demo 전용, 운영은 KMS). 없으면 device_id가 비어 기기 한도가 로그인마다 늘어난다
     invRefDeviceKey: randomBytes(32).toString('base64'),
     invRefContactKey: randomBytes(32).toString('base64'),
+    // core-svc가 굿즈 교환권을 만들고 현장 수령 때 확인하는 키. 없으면 현장 수령 확인이 늘 503이다
+    merchVoucherKey: randomBytes(32).toString('base64'),
     internalToken: randomBytes(32).toString('base64url'),
     queueTokenKey: `demoq${randomBytes(8).toString('hex')}:${randomBytes(32).toString('base64')}`,
     admission: { privateJwk: admission.privateJwk, jwks: publicJwksOf(admission.privateJwk) },

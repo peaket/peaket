@@ -560,6 +560,8 @@ export function demoSecrets(o) {
       PEAKET_INTERNAL_TOKEN: k.internalToken,
       // 서비스 사이 gRPC 공유 토큰(identity AdminAuthzService가 요구한다)
       PEAKET_INTERNAL_GRPC_TOKEN: k.internalToken,
+      // 굿즈 교환권 키(core만 받는다). 없으면 현장 수령 확인이 503이다
+      PEAKET_MERCH_VOUCHER_KEY: k.merchVoucherKey,
       // SES·Solapi·VAPID 실제 발송 값(demo 비밀 파일에 있을 때만). 없으면 local 대역으로 뜬다
       ...demoNotifyEnv(k.notify),
     }),
