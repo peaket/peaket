@@ -139,19 +139,26 @@ describe('O-T54 SW-09 예외 통과·확인 스캔의 권한은 기록을 만든
 
     test(`O-T54 SW-09 ⑥ 로그인한 일반 스태프·대리의 ${method}는 403이고 아무것도 저장하지 않는다`, async () => {
       const s = await scene();
-      for (const proxy of [false, true]) {
-        const sessionId = s.session({ role: 'gate_staff', accountId: STAFF, proxy });
+      // 마지막은 identity-svc가 주지 않는 답이다. 역할이 낮춰지지 않아도 대리 표시만으로 막는다
+      for (const answer of [
+        { role: 'gate_staff', proxy: false },
+        { role: 'gate_staff', proxy: true },
+        { role: 'gate_lead', proxy: true },
+      ] as const) {
+        const what = `${answer.role} 대리 ${answer.proxy}`;
+        const sessionId = s.session({ ...answer, accountId: STAFF });
         const r = await s.upload([s.scan(sessionId, { method })], { accountId: STAFF, sessionId });
-        expect(r.statusCode, `대리 ${proxy}`).toBe(403);
-        expect(typeOf(r), `대리 ${proxy}`).toBe(FORBIDDEN);
-        expect(s.traces(), `대리 ${proxy}`).toEqual(NOTHING);
+        expect(r.statusCode, what).toBe(403);
+        expect(typeOf(r), what).toBe(FORBIDDEN);
+        expect(s.traces(), what).toEqual(NOTHING);
       }
     });
 
-    test(`O-T54 SW-09 ⑦ 책임자 토큰으로 올려도 일반 스태프 세션이 만든 ${method} 기록은 403이고 아무것도 저장하지 않는다`, async () => {
+    test(`O-T54 SW-09 ⑦ 책임자 토큰으로 본인 기록과 함께 올려도 일반 스태프 세션이 만든 ${method} 기록이 있으면 403이고 아무것도 저장하지 않는다`, async () => {
       const s = await scene();
       const lead = { accountId: LEAD, sessionId: s.session() };
-      const r = await s.upload([s.scan(s.session({ valid: false, role: 'gate_staff', accountId: STAFF }), { method })], lead);
+      const own = s.scan(lead.sessionId, { method });
+      const r = await s.upload([own, s.scan(s.session({ valid: false, role: 'gate_staff', accountId: STAFF }), { method })], lead);
       expect(r.statusCode).toBe(403);
       expect(typeOf(r)).toBe(FORBIDDEN);
       expect(s.traces()).toEqual(NOTHING);

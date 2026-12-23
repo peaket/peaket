@@ -46,7 +46,9 @@ describe('O-T54 SW-18 셈 저장소 장애', () => {
     const redis: Pick<HotRedis, 'command' | 'evalScript'> = { command: fail, evalScript: fail };
     const Limiter = await scannerExport<new (r: Pick<HotRedis, 'command' | 'evalScript'>) => PackageRateLimiterShape>('RedisPackageRateLimiter');
     const limiter = new Limiter(redis);
-    for (let i = 1; i <= 5; i++) expect(await limiter.take({ eventId: randomUUID(), deviceId: randomUUID(), nowMs: NOW }), `${i}번째`).toEqual({ allowed: true });
+    // 같은 회차·기기라, 장애 때 다른 셈으로 물러나 막는 구현도 떨어진다
+    const same = { eventId: randomUUID(), deviceId: randomUUID(), nowMs: NOW };
+    for (let i = 1; i <= 5; i++) expect(await limiter.take(same), `${i}번째`).toEqual({ allowed: true });
     expect(calls).toBeGreaterThanOrEqual(5);
   });
 });

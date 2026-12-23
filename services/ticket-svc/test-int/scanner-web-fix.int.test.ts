@@ -186,8 +186,12 @@ describe('O-T54 SW-18 Redis 셈의 만료·장애', () => {
     // 창이 거의 끝난 때를 만든다(실제로 60초를 기다리지 않는다)
     await redis.command(['PEXPIRE', keyOf(i), '2000']);
     const rest = [];
-    for (let n = 0; n < 4; n++) rest.push((await limiter.take({ ...i, nowMs: Date.now() })).allowed);
-    expect(rest).toEqual([true, true, false, false]);
+    for (let n = 0; n < 4; n++) rest.push(await limiter.take({ ...i, nowMs: Date.now() }));
+    expect(rest.map((r) => r.allowed)).toEqual([true, true, false, false]);
+    // 남은 초는 창이 끝날 때까지다. 창 길이(60)를 그대로 주면 떨어진다
+    const waits = rest.flatMap((r) => (r.allowed ? [] : [r.retryAfterSec]));
+    expect(waits).toHaveLength(2);
+    for (const sec of waits) expect([1, 2]).toContain(sec);
     expect(await ttlOf(i)).toBeLessThanOrEqual(2_000);
     await expect.poll(() => ttlOf(i), { timeout: 10_000 }).toBe(-2);
     expect(await limiter.take({ ...i, nowMs: Date.now() })).toEqual({ allowed: true });
@@ -295,7 +299,7 @@ describe('O-T54 start()로 띄운 ticket-svc', () => {
     const r = await send('GET', `/v1/scanner/events/${eventId}/devices`, d, { staff: session(eventId, d, { role: 'lead' }) });
     expect(r.status).toBe(200);
     const rows = r.body.devices as { deviceId: string }[];
-    expect(rows[0]).toMatchObject({ deviceId: d.deviceId, placement: { gateZone: '동문', mode: 'IN' } });
+    expect(rows[0]).toMatchObject({ deviceId: d.deviceId, placement: { gateZone: '동문', mode: 'IN', version: 1 } });
     expect(rows.find((x) => x.deviceId === spare.deviceId)).toStrictEqual({ deviceId: spare.deviceId, name: '예비-77', ready: false, pendingUploads: 0 });
   });
 });

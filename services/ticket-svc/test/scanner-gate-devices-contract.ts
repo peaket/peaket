@@ -33,7 +33,8 @@ export function gateDevicesContract(name: string, world: () => GateDevicesWorld)
       await place(randomUUID(), elsewhere, '서문');
       const { devices } = await world().booth.gateStatus({ eventId, deviceId: mine });
       expect(devices.map((d) => d.deviceId)).toEqual([mine, spare, elsewhere]);
-      expect(devices[0]).toMatchObject({ name: '동문-01', placement: { gateZone: '동문', mode: 'IN' } });
+      // 판은 앱이 배치를 바꿀 때 If-Match에 쓴다
+      expect(devices[0]).toMatchObject({ name: '동문-01', placement: { gateZone: '동문', mode: 'IN', version: 1 } });
       // toStrictEqual이라 placement 칸이 undefined로 남아도 떨어진다
       expect(devices.slice(1)).toStrictEqual([
         { deviceId: spare, name: '예비-01', ready: false, pendingUploads: 0 },
@@ -55,12 +56,12 @@ export function gateDevicesContract(name: string, world: () => GateDevicesWorld)
 
     test(`O-T54 SW-11 ③ 배치한 기기가 앞이고 그 안에서 이름 차례다(${name})`, async () => {
       const [eventId, partner] = [randomUUID(), randomUUID()];
-      // 기기 ID 차례를 이름 차례와 거꾸로 두어, ID로 늘어놓은 구현이 통과하지 않게 한다
-      const ids = Array.from({ length: 4 }, () => randomUUID()).sort().reverse() as [string, string, string, string];
-      await register(partner, 'GATE-11', ids[0]);
-      await register(partner, 'GATE-12', ids[1]);
-      await register(partner, 'GATE-01', ids[2]);
-      await register(partner, 'GATE-02', ids[3]);
+      // 기기 ID·등록·배치 차례를 모두 이름 차례와 거꾸로 두어, 그 차례로 늘어놓은 구현이 통과하지 않게 한다
+      const ids = Array.from({ length: 4 }, () => randomUUID()).sort() as [string, string, string, string];
+      await register(partner, 'GATE-12', ids[0]);
+      await register(partner, 'GATE-11', ids[1]);
+      await register(partner, 'GATE-02', ids[2]);
+      await register(partner, 'GATE-01', ids[3]);
       await place(eventId, ids[0], '동문');
       await place(eventId, ids[1], '서문');
       const { devices } = await world().booth.gateStatus({ eventId, deviceId: ids[0] });

@@ -152,5 +152,31 @@ export function overrideStoreContract(name: string, world: () => OverrideStoreWo
       await accept(eventId, [s]);
       expect(await world().saved(s.id)).toMatchObject({ result: 'REJECT', reason: 'UNKNOWN_TICKET' });
     });
+
+    for (const [n, mode, what] of [
+      ['⑪', 'OUT', '퇴장 모드 기기에서'],
+      ['⑫', 'IN', '입장 모드 기기에서'],
+    ] as const) {
+      test(`O-T54 SW-10 ${n} ${what} 입장 기록이 없는 티켓의 퇴장 예외 통과도 PASS와 보낸 사유로 남는다(${name})`, async () => {
+        const eventId = randomUUID();
+        const s = overrideOf(eventId, await world().ticket({ eventId, gateZone: '동문' }), { direction: 'OUT' });
+        const r = await accept(eventId, [s], { mode, reentryAllowed: true });
+        expect(kindsOf(r)).toEqual(['OVERRIDE_REVIEW']);
+        expect(await world().saved(s.id)).toEqual(passed);
+        const page = await world().store.changes({ eventId, after: 0, limit: 100, nowMs: CONTRACT_NOW });
+        expect(page.changes.filter((c) => c.kind === 'SCAN_STATE').map((c) => [c.payload.ticketId, c.payload.direction])).toEqual([[s.ticketId, 'OUT']]);
+      });
+    }
+
+    test(`O-T54 SW-10 ⑬ 늦게 올라온 더 이른 예외 통과는 먼저 저장된 늦은 QR 입장을 중복으로 내린다(${name})`, async () => {
+      const eventId = randomUUID();
+      const ticketId = await world().ticket({ eventId, gateZone: '동문' });
+      const qr = scanOf(eventId, ticketId);
+      expect((await accept(eventId, [qr])).flags).toEqual([]);
+      const s = overrideOf(eventId, ticketId, { scannedAtDevice: new Date(CONTRACT_NOW - 10 * MIN).toISOString() });
+      expect(kindsOf(await accept(eventId, [s]))).toEqual(['DUPLICATE', 'OVERRIDE_REVIEW']);
+      expect(await world().saved(s.id)).toEqual(passed);
+      expect(await world().saved(qr.id)).toEqual({ result: 'REJECT', reason: 'ALREADY_IN', flag: 'DUPLICATE' });
+    });
   });
 }

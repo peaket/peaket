@@ -213,7 +213,7 @@ describe('SCR-052 기기 현황·내 예외 통과', () => {
       entryClosedAt?: string;
     };
     expect(body.devices.find((d) => d.deviceId === DEVICE)).toEqual(
-      expect.objectContaining({ deviceId: DEVICE, name: '동문-01', placement: { gateZone: '동문', mode: 'IN' }, ready: true, packageSeq: 7, lastSyncAt: new Date(LAST_SYNC_MS).toISOString(), pendingUploads: 2 }),
+      expect.objectContaining({ deviceId: DEVICE, name: '동문-01', placement: { gateZone: '동문', mode: 'IN', version: 1 }, ready: true, packageSeq: 7, lastSyncAt: new Date(LAST_SYNC_MS).toISOString(), pendingUploads: 2 }),
     );
     // 회차 전체: 예외 통과 6건(A 두 번 + B + C·D·E). 예외 통과는 이미 입장이어도 거부로 바뀌지 않으므로(ADR-0521 결정 3)
     // 통과 기록도 6건이고 거부는 없다. 표시는 기록마다 OVERRIDE_REVIEW 하나씩이다

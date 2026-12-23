@@ -100,23 +100,23 @@
 
 ### 서버
 
-구현 전 트리(dba296267)에서 돌렸다. 실패는 모두 아래 까닭의 단언 실패이고, 불러오기 오류나 준비 단계 실패는 없다. `tsc --noEmit`은 ticket-svc가 통과한다.
+구현 전 트리(dba296267)에서 돌렸고, 시험 리뷰 RV-01~RV-08을 고친 뒤 ticket-svc 몫을 다시 돌린 수다. 실패는 모두 아래 까닭의 단언 실패이고, 불러오기 오류나 준비 단계 실패는 없다. `tsc --noEmit`은 ticket-svc가 통과한다.
 
 | 명령 | 결과 | 실패한 까닭 |
 | --- | --- | --- |
-| `pnpm --filter @peaket/ticket-svc test test/scanner-override-authority.test.ts` | 25개 중 16개 실패 | SW-09: 끝난 책임자 세션의 기록이 403이고, `VERIFY`는 권한을 보지 않아 200이며, 책임자 토큰이면 남의 기록도 200이고, 확인 실패가 503이 아니다. SW-10(메모리): 다른 구역·모드·모르는 키가 `REJECT`, 이미 입장이 `DUPLICATE`, 퇴장 기록 없음이 `NO_EXIT`이고, 늦게 온 이른 QR이 예외 통과를 내린다 |
+| `pnpm --filter @peaket/ticket-svc test test/scanner-override-authority.test.ts` | 28개 중 18개 실패 | SW-09: 끝난 책임자 세션의 기록이 403이고, `VERIFY`는 권한을 보지 않아 200이며, 책임자 토큰이면 남의 기록도 200이고, 확인 실패가 503이 아니다. SW-10(메모리): 다른 구역·모드·모르는 키가 `REJECT`, 이미 입장이 `DUPLICATE`, 퇴장 기록 없음이 `NO_EXIT`, 입장 기록 없는 퇴장이 `CHECK`이고, 늦게 온 이른 QR이 예외 통과를 내린다 |
 | `… test test/scanner-package-limit.test.ts` | 8개 중 8개 실패 | `MemoryPackageRateLimiter`·`RedisPackageRateLimiter`가 없고, 목록 요청이 한도를 부르지 않는다 |
 | `… test test/scanner-gate-devices.test.ts` | 4개 중 3개 실패 | 배치 없는 기기가 목록에 없고 차례가 기기 ID·넣은 차례다 |
-| `… test test/scanner-manage-http.test.ts` | 4개 중 1개 실패 | 있던 시험을 새 규칙으로 고친 것(아래). 두 번째 예외 통과가 아직 `REJECT`다 |
+| `… test test/scanner-manage-http.test.ts` | 4개 중 1개 실패 | 있던 시험을 새 규칙으로 고친 것(아래). 메모리 저장소가 `placement.version`을 주지 않는다. 그 뒤의 수(입장 6, 거부 0, 표시 6·3)는 이 단언에서 멈춰 아직 돌지 않는다 |
 | `pnpm --filter @peaket/identity-svc test test/scanner-token-staff.test.ts` | 4개 중 4개 실패 | 토큰은 200인데 응답에 `staff`가 없다 |
-| `pnpm --filter @peaket/ticket-svc test:integration test-int/scanner-web-fix.int.test.ts` | 23개 중 20개 실패 | 위와 같은 까닭이 PostgreSQL·Valkey·`start()` 조립에서도 난다 |
+| `pnpm --filter @peaket/ticket-svc test:integration test-int/scanner-web-fix.int.test.ts` | 26개 중 22개 실패 | 위와 같은 까닭이 PostgreSQL·Valkey·`start()` 조립에서도 난다 |
 | `node --test deploy/workloads/test/scanner-demo-headers.test.mjs` | 4개 중 4개 실패 | CSP에 `'wasm-unsafe-eval'`이 없고 지시문이 다르며 `Permissions-Policy`가 없다 |
 
-처음부터 통과하는 시험은 바뀌지 않는 규칙을 지키는 것이다: SW-09 ③·④·⑤(예외 통과)·⑥(예외 통과)·⑨·⑩, SW-10 ⑥·⑨·⑩, SW-11 ④.
+처음부터 통과하는 시험은 바뀌지 않는 규칙을 지키는 것이다: SW-09 ③·④·⑤(예외 통과)·⑥(예외 통과)·⑨·⑩, SW-10 ⑥·⑨·⑩·⑬, SW-11 ④.
 
 **바뀐 규칙 때문에 고친 있던 시험**
 
-- `scanner-manage-http.test.ts` 'SCR-052 책임자는 기기 현황의 모든 칸과…': 같은 티켓을 두 번 예외 통과하면 두 번째가 `ALREADY_IN`·`DUPLICATE`가 된다고 단언했다. 이제 거부로 바꾸지 않으므로(ADR-0521 결정 3) 입장 5 → 6, 거부 1 → 0, 미처리 표시 7 → 6과 4 → 3이다.
+- `scanner-manage-http.test.ts` 'SCR-052 책임자는 기기 현황의 모든 칸과…': 같은 티켓을 두 번 예외 통과하면 두 번째가 `ALREADY_IN`·`DUPLICATE`가 된다고 단언했다. 이제 거부로 바꾸지 않으므로(ADR-0521 결정 3) 입장 5 → 6, 거부 1 → 0, 미처리 표시 7 → 6과 4 → 3이다. 배치한 기기의 `placement`에 `version: 1`도 더했다. 메모리 저장소도 PostgreSQL처럼 판을 주기로 정했고 앱이 If-Match에 쓴다(RV-01).
 - `device-approval.test.ts` '승인하면 세션을 만들고…': 토큰 응답이 세 칸뿐이라고 단언했다. `staff`를 떼고 나머지가 세 칸뿐인지 그대로 본다. 값은 `scanner-token-staff.test.ts`가 본다.
 - '예외 통과는 책임자만 403' 시험 셋(`scanner-gate`·`scanner-gate-http`·`scanner-gate-regression`)은 고치지 않았다. 세션 확인 포트가 없는 조립이라 지난 세션을 찾지 못해 403인 것이 새 규칙에서도 맞다.
 
