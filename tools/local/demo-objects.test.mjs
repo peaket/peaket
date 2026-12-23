@@ -42,7 +42,7 @@ import { renderCsp } from '../../packages/config/headers/security-headers.mjs';
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const GATEWAY_DIR = join(REPO, 'deploy', 'gateways');
 /** backendRef로 설 수 있는 워크로드 이름(계획 §6 DS-03). realtime-gw는 gw-fan 좌석 델타 WebSocket 라우트의 백엔드다(ADR-0429 결정 1, F-09-9 시험 이의 TO-01) */
-const ALLOWED_BACKENDS = new Set(['identity-svc', 'core-svc', 'ticket-svc', 'purchase-svc', 'payment-svc', 'queue-svc', 'ops-svc', 'realtime-gw', 'web', 'partner', 'console-host', 'scanner', 'queue-room', 'mock-oidc', 'mock-idv']);
+const ALLOWED_BACKENDS = new Set(['identity-svc', 'core-svc', 'ticket-svc', 'purchase-svc', 'payment-svc', 'queue-svc', 'ops-svc', 'realtime-gw', 'web', 'partner', 'console-host', 'scanner', 'queue-room', 'mock-oidc', 'mock-idv', 'demo-image-origin']);
 /** 게이트웨이 다섯 + console·scanner 앱 호스트(포트는 게이트웨이별) */
 const HOST_KEYS = ['www', 'api', 'queue', 'queue-files', 'partner', 'partner-api', 'ops-api', 'console', 'scanner-api', 'scanner'];
 /** 대기실 정규식 셋(계획 §5 B5·DS-04) */
@@ -454,6 +454,55 @@ test('DS-04 로컬 데모 www 좌석맵 파일 경로는 core-svc의 공개 파�
   }
 });
 
+const PHOTO = '/review/01a27d5d-76f8-71ca-8a3e-f33e4eca4fdf/240.webp';
+/** 라우트가 그 경로를 잡는가(게이트웨이처럼 정규식은 경로 전체로 본다) */
+const routeTakes = (route, path) =>
+  (route.spec?.rules ?? []).some((r) =>
+    (r.matches ?? []).some(({ path: m }) => {
+      if (m?.type === 'RegularExpression') return new RegExp(`^(?:${m.value})$`).test(path);
+      if (m?.type === 'Exact') return m.value === path;
+      const prefix = (m?.value ?? '/').replace(/\/$/, '');
+      return path === prefix || path.startsWith(`${prefix}/`);
+    }),
+  );
+
+test('LCH150-T2 ① [F-07-10] 로컬 데모 www의 게시된 이미지 경로만 이미지 출처로 가고, 원본·준비 위치·버킷 경로는 가지 않는다', () => {
+  const route = routesByName(objects(), 'demo-www-images');
+  assert.ok(route, 'www 이미지 HTTPRoute가 없다');
+  assert.deepEqual(route.spec.parentRefs, [{ name: 'gw-fan', sectionName: 'www' }], 'www 리스너에 붙지 않았다');
+  assert.deepEqual(route.spec.hostnames, [DEMO_HOSTS.www], 'www 호스트가 아니다');
+  assert.equal(route.spec.rules.length, 1);
+  assert.deepEqual(route.spec.rules[0].backendRefs, [{ group: '', kind: 'Service', name: 'demo-image-origin', namespace: 'core', port: 8080 }], '이미지 출처로 보내지 않는다');
+  assert.ok(routeTakes(route, PHOTO), '후기 사진 경로를 잡지 않는다');
+  for (const name of ['production', 'banner']) assert.ok(routeTakes(route, PHOTO.replace('/review/', `/${name}/`).replace('240.webp', '640.avif')), `${name} 경로를 잡지 않는다`);
+  // 반복 횟수를 적은 정규식은 Envoy가 '너무 크다'며 거절해 www 라우트 전체가 적용되지 않는다
+  assert.doesNotMatch(route.spec.rules[0].matches[0].path.value, /\{\d/, '게이트웨이 정규식에 반복 횟수를 적었다');
+  for (const bad of [`/quarantine${PHOTO}`, `/staging${PHOTO}`, `/peaket-image${PHOTO}`, '/review', '/review/', PHOTO.replace('/240.webp', ''), '/events/abc', '/']) {
+    assert.ok(!routeTakes(route, bad), `${bad}를 잡으면 안 된다`);
+  }
+  // core-svc가 만드는 사진 주소의 출처가 이 라우트의 호스트다(포트를 옮긴 무대 포함)
+  assert.equal(demoChartValues('core-svc').env.PEAKET_IMAGE_BASE_URL, demoOrigins(DEMO_GATEWAY_PORTS).www);
+  const moved = demoGatewayPorts(19441);
+  assert.equal(demoObjects.demoPortEnvOverrides(moved)['core-svc'].PEAKET_IMAGE_BASE_URL, demoOrigins(moved).www);
+});
+
+test('LCH150-T2 ② [F-07-10] 이미지 출처 길은 로컬 데모에만 있다: 운영 게이트웨이 정의·다른 환경 값·워크로드 값에 없다', () => {
+  // 운영 정의(deploy/gateways)에는 사진 경로를 따로 잡는 라우트도 이 백엔드도 없다. www의 모든 경로를 받는 웹 라우트만 겹친다
+  const prod = readGatewayObjects(GATEWAY_DIR);
+  const routes = prod.filter((o) => o.kind === 'HTTPRoute' && (o.spec?.hostnames ?? []).includes(DEMO_HOSTS.www));
+  assert.ok(routes.length > 0, 'www 라우트를 하나도 찾지 못했다');
+  const backends = routes.filter((r) => routeTakes(r, PHOTO)).flatMap((r) => backendRefs([r]).map((b) => b.name));
+  assert.ok(backends.every((b) => b === 'web'), `운영 www의 사진 경로 백엔드: ${backends}`);
+  // demoGatewayObjects 밖(kind CI 무대·운영·스테이징·클라우드 데모)의 파일 어디에도 이름이 없다
+  const files = (dir) => readdirSync(join(REPO, dir), { recursive: true, withFileTypes: true }).filter((e) => e.isFile() && /\.(ya?ml|json)$/.test(e.name)).map((e) => join(e.parentPath, e.name));
+  const deployed = files('deploy');
+  assert.ok(deployed.length > 50, `deploy 파일 수 ${deployed.length}`);
+  for (const f of deployed) assert.doesNotMatch(readFileSync(f, 'utf8'), /demo-image-origin|demo-www-images/, `${f}에 로컬 데모 전용 길이 섞였다`);
+  for (const f of ['gateway-objects.mjs', 'v1-objects.mjs', 'f028-objects.mjs', 'mesh-netpol-objects.mjs']) {
+    assert.doesNotMatch(readFileSync(join(REPO, 'tools', 'local', f), 'utf8'), /demo-image-origin|demo-www-images/, `${f}에 로컬 데모 전용 길이 섞였다`);
+  }
+});
+
 test('DS-04 로컬 데모 www도 기기실 경로(/_q/·/queue/{id}·/shop/{id}/queue)를 같은 출처로 연다', () => {
   const defs = objects();
   const route = routesByName(defs, 'demo-www-queue-room');
@@ -585,15 +634,16 @@ test('DS-12 데모 객체·시드에 개인 키·Bearer 토큰·비밀 값이 �
   assert.equal(workloadNames.size, 14, `데모 워크로드 수 ${workloadNames.size}`);
 });
 
-test('DS-12 demo-status가 견줄 기대 워크로드는 18개이고 차트 밖 넷을 포함한다', () => {
+test('DS-12 demo-status가 견줄 기대 워크로드는 19개이고 차트 밖 다섯을 포함한다', () => {
   const expected = demoExpectedWorkloads();
-  assert.equal(expected.length, 18, `기대 워크로드 수 ${expected.length}`);
+  assert.equal(expected.length, 19, `기대 워크로드 수 ${expected.length}`);
   assert.deepEqual(expected.slice(0, 14).map((w) => w.name), DEMO_WORKLOADS.map((w) => w.name), '차트 워크로드 순서');
   assert.deepEqual(expected.slice(14), [
     { name: 'mock-idv', namespace: 'core', expected: 1 },
     { name: 'mock-oidc', namespace: 'web', expected: 1 },
     { name: 'core-seatmap-worker', namespace: 'core', expected: 1 },
     { name: 'mock-malware-scanner', namespace: 'core', expected: 1 },
+    { name: 'demo-image-origin', namespace: 'core', expected: 1 },
   ]);
   for (const w of expected) {
     assert.ok(w.name && w.namespace, '워크로드 이름·네임스페이스가 비었다');
@@ -982,6 +1032,34 @@ test('LCH150 ④ 데모 모의 스캐너 ConfigMap·Deployment는 DB·Kafka·Red
   assert.equal(iw.replicas, 1, 'image-worker 복제 수');
   assert.equal(demoObjects.DEMO_IMAGES['image-worker'], 'peaket/core-svc:demo', 'image-worker 이미지는 core-svc와 같다');
   assert.equal(demoObjects.DEMO_IMAGES['image-worker'], demoObjects.DEMO_IMAGES['core-svc'], 'core-svc 이미지 재사용');
+});
+
+test('LCH150-T2 ③ [F-07-10] 이미지 출처 파드는 S3 자격 증명·비밀·서비스 계정 토큰 없이 읽기 전용으로 뜬다', () => {
+  const script = readFileSync(join(REPO, 'tools', 'local', 'demo-image-origin.mjs'), 'utf8');
+  const list = demoObjects.demoImageOriginObjects(script);
+  const [cm, dep, svc] = ['ConfigMap', 'Deployment', 'Service'].map((kind) => list.find((o) => o.kind === kind));
+  assert.deepEqual(cm.data, { 'demo-image-origin.mjs': script }, 'ConfigMap에 저장소 스크립트 원문만 싣는다');
+  // 파드에는 이 파일 하나만 있으므로 상대 경로 가져오기가 있으면 뜨지 않는다
+  assert.doesNotMatch(script, /from\s+['"]\.|import\(/, '스크립트가 다른 파일을 가져온다');
+  for (const o of list) assert.equal(o.metadata.namespace, 'core', `${o.kind} 네임스페이스`);
+  const pod = dep.spec.template.spec;
+  const [c] = pod.containers;
+  assert.deepEqual(dep.spec.selector.matchLabels, dep.spec.template.metadata.labels);
+  assert.deepEqual(svc.spec.selector, dep.spec.template.metadata.labels, 'Service가 파드를 고른다');
+  assert.equal(svc.metadata.name, 'demo-image-origin');
+  assert.deepEqual(svc.spec.ports, [{ name: 'http', port: 8080, targetPort: 8080 }]);
+  assert.equal(svc.spec.type, undefined, '클러스터 밖으로 따로 열지 않는다');
+  assert.equal(c.image, 'peaket/core-svc:demo');
+  assert.equal(c.imagePullPolicy, 'Never');
+  assert.deepEqual(c.command, ['node', '/scripts/demo-image-origin.mjs', '--endpoint', 'http://aws.peaket-local.svc.cluster.local:5000', '--bucket', 'peaket-image', '--host', '0.0.0.0', '--port', '8080']);
+  assert.deepEqual(c.env, [{ name: 'PEAKET_ENV', value: 'local' }], '환경 값은 환경 이름 하나다');
+  assert.equal(c.envFrom, undefined, 'Secret을 받지 않는다');
+  assert.equal(pod.automountServiceAccountToken, false);
+  assert.equal(pod.securityContext.runAsNonRoot, true);
+  assert.equal(c.securityContext.readOnlyRootFilesystem, true);
+  assert.equal(c.securityContext.allowPrivilegeEscalation, false);
+  assert.equal(c.volumeMounts.every((m) => m.readOnly), true);
+  assert.throws(() => demoObjects.demoImageOriginObjects(' '), TypeError);
 });
 
 // 배포 단위 기본 값은 ExternalSecret을 켜지만(판매 자격 명단 파일 확인 키, ADR-0471 결정 3) 로컬에는 비밀 보관소가 없다.

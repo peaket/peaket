@@ -54,6 +54,18 @@ export const DEMO_MOCK_SCANNER = Object.freeze({
   mountPath: '/scripts',
   intervalMs: 100,
 });
+/** 로컬 이미지 출처(LCH-150 T2, ADR-0528). 운영의 CDN 자리에서 게시된 파생본만 읽어 준다. core-svc 이미지의 node로 ConfigMap 스크립트를 돌린다 */
+export const DEMO_IMAGE_ORIGIN = Object.freeze({
+  name: 'demo-image-origin',
+  configMap: 'demo-image-origin-script',
+  namespace: 'core',
+  file: 'demo-image-origin.mjs',
+  mountPath: '/scripts',
+  port: 8080,
+  // 게이트웨이는 갈래만 나누고 정확한 꼴은 이미지 출처가 본다. Envoy는 큰 정규식(반복 횟수 {8} 등을 펼친 크기 100 초과)을 거절하고,
+  // 그러면 www 라우트 설정 전체가 적용되지 않는다(2026-12-23 Envoy v1.40.2에서 봄). 반복 횟수를 적지 않는다
+  routePath: '^/(production|banner|review)/[0-9a-f-]+/[0-9]+\\.(avif|webp)$',
+});
 /** demo-down이 지우는 네임스페이스: 데모 여섯 + moto의 peaket-local */
 export const DEMO_CLEANUP_NAMESPACES = Object.freeze([...DEMO_NAMESPACES, DEMO_LOCAL_NAMESPACE]);
 /** 이 PC 포트의 시작 값과 워크로드별 포트(deploy/gateways 리스너 이름 차례와 같다) */
@@ -789,6 +801,51 @@ export function demoMockScannerObjects(script) {
 }
 
 /**
+ * 로컬 이미지 출처(LCH-150 T2, ADR-0528). Secret·서비스 계정 토큰·S3 자격 증명을 받지 않는다.
+ * @param {string} script tools/local/demo-image-origin.mjs 원문
+ */
+export function demoImageOriginObjects(script) {
+  if (typeof script !== 'string' || script.trim() === '') throw new TypeError('이미지 출처 스크립트가 비었다');
+  const { name, configMap, namespace, file, mountPath, port } = DEMO_IMAGE_ORIGIN;
+  const l = labels(name);
+  return [
+    { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: configMap, namespace, labels: labels(configMap) }, data: { [file]: script } },
+    {
+      apiVersion: 'apps/v1',
+      kind: 'Deployment',
+      metadata: { name, namespace, labels: l },
+      spec: {
+        replicas: 1,
+        selector: { matchLabels: l },
+        template: {
+          metadata: { labels: l },
+          spec: {
+            automountServiceAccountToken: false,
+            securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: { type: 'RuntimeDefault' } },
+            containers: [
+              {
+                name: 'origin',
+                image: DEMO_IMAGES['core-svc'],
+                imagePullPolicy: 'Never',
+                command: ['node', `${mountPath}/${file}`, '--endpoint', DEMO_IMAGE_S3_ENDPOINT, '--bucket', DEMO_IMAGE_BUCKET, '--host', '0.0.0.0', '--port', String(port)],
+                env: [{ name: 'PEAKET_ENV', value: DEMO_ENV }],
+                ports: [{ name: 'http', containerPort: port }],
+                readinessProbe: { tcpSocket: { port }, periodSeconds: 2 },
+                resources: { requests: { cpu: '20m', memory: '32Mi' }, limits: { memory: '128Mi' } },
+                securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, runAsNonRoot: true, capabilities: { drop: ['ALL'] }, seccompProfile: { type: 'RuntimeDefault' } },
+                volumeMounts: [{ name: 'origin-script', mountPath, readOnly: true }],
+              },
+            ],
+            volumes: [{ name: 'origin-script', configMap: { name: configMap } }],
+          },
+        },
+      },
+    },
+    { apiVersion: 'v1', kind: 'Service', metadata: { name, namespace, labels: l }, spec: { selector: l, ports: [{ name: 'http', port, targetPort: port }] } },
+  ];
+}
+
+/**
  * moto S3에 이미지 버킷을 멱등하게 만든다(NoSuchBucket이면 PUT, 이미 있음 409는 성공).
  * 호스트에서 ClusterIP에 닿지 않으므로 moto 파드 안의 python으로 로컬 moto에 PUT한다.
  * @param {string} bucket
@@ -947,6 +1004,8 @@ export function demoGatewayObjects(objects, origins = demoOrigins()) {
       { type: 'RegularExpression', value: '^/v1/events/[^/]+/seatmap-layouts/[1-9]\\d{0,9}\\.json$' },
     ], 'core'),
   );
+  // www 이미지 파일(후기 사진·공연 이미지·배너): 운영은 이미지 출처(CDN)가 맡고, 로컬 데모는 게시된 파생본만 읽어 주는 대역이 답한다(ADR-0528)
+  out.push(appRoute('demo-www-images', 'gw-fan', 'www', DEMO_HOSTS.www, DEMO_IMAGE_ORIGIN.name, DEMO_IMAGE_ORIGIN.port, [{ type: 'RegularExpression', value: DEMO_IMAGE_ORIGIN.routePath }], DEMO_IMAGE_ORIGIN.namespace));
   // 로컬 소셜 로그인의 모의 OIDC 제공자: 브라우저는 www 호스트의 /mock-oidc로 들어온다(같은 출처라 로그인 화면 form-action 'self'로 열린다).
   out.push(appRoute('demo-mock-oidc', 'gw-fan', 'www', DEMO_HOSTS.www, DEMO_MOCK_OIDC.name, DEMO_MOCK_OIDC.port, [{ type: 'PathPrefix', value: DEMO_MOCK_OIDC.pathPrefix }]));
   // 로컬 본인확인의 모의 기관: 브라우저는 www 호스트의 /mock-idv로 들어온다(같은 출처 HTTPS라 HTTPS 화면의 혼합 콘텐츠 차단을 받지 않는다).
@@ -1046,11 +1105,12 @@ export function demoHosts() {
 export function demoExpectedWorkloads() {
   return [
     ...DEMO_WORKLOADS.map(({ name, namespace, replicas }) => ({ name, namespace, expected: replicas })),
-    // 차트 밖에서 raw 객체로 띄우는 넷(모의 기관·모의 OIDC·좌석맵 작업자·모의 악성 코드 검사기)
+    // 차트 밖에서 raw 객체로 띄우는 다섯(모의 기관·모의 OIDC·좌석맵 작업자·모의 악성 코드 검사기·이미지 출처)
     { name: 'mock-idv', namespace: 'core', expected: 1 },
     { name: DEMO_MOCK_OIDC.name, namespace: DEMO_MOCK_OIDC.namespace, expected: 1 },
     { name: 'core-seatmap-worker', namespace: 'core', expected: 1 },
     { name: DEMO_MOCK_SCANNER.name, namespace: DEMO_MOCK_SCANNER.namespace, expected: 1 },
+    { name: DEMO_IMAGE_ORIGIN.name, namespace: DEMO_IMAGE_ORIGIN.namespace, expected: 1 },
   ];
 }
 

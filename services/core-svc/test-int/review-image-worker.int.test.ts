@@ -23,6 +23,8 @@ const BUCKET = 'peaket-it-review-worker';
 const REGION = 'ap-northeast-2';
 const TAG_KEY = 'GuardDutyMalwareScanStatus';
 const SCANNER = join(REPO, 'tools', 'local', 'mock-malware-scanner.mjs');
+/** 로컬 데모에서 CDN 자리를 대신하는 이미지 출처(ADR-0528) */
+const IMAGE_ORIGIN = join(REPO, 'tools', 'local', 'demo-image-origin.mjs');
 const AUTH = 'AWS4-HMAC-SHA256 Credential=test/20260101/ap-northeast-1/s3/aws4_request, SignedHeaders=host, Signature=abc';
 const EICAR = 'X5O!P%@AP[4\\PZX54(P^)7CC)7}$EICAR-STANDARD-ANTIVIRUS-TEST-FILE!$H+H*';
 const NOW = Date.parse('2026-12-02T05:00:00.000Z');
@@ -88,6 +90,7 @@ let images: ReviewImages;
 let worker: ImageJobWorker | undefined;
 let imageWorker: ChildProcess | undefined;
 let grpcProcessing: GrpcImageProcessing | undefined;
+let imageOrigin: ChildProcess | undefined;
 let container = '';
 let endpoint = '';
 let startFailure: string | undefined;
@@ -189,6 +192,10 @@ afterAll(async () => {
   if (imageWorker && imageWorker.exitCode === null) {
     imageWorker.kill();
     await new Promise((r) => imageWorker!.once('exit', r));
+  }
+  if (imageOrigin && imageOrigin.exitCode === null) {
+    imageOrigin.kill();
+    await new Promise((r) => imageOrigin!.once('exit', r));
   }
   await app?.close();
   await maintenance?.close();
@@ -314,5 +321,39 @@ describe('F-07-10 후기 사진 image-worker·S3 통합', () => {
     await task!.run();
     expect(await appStore.imageRowsByAccount(account)).toEqual([]);
     expect(await exists(row.thumbKey)).toBe(false);
+  });
+
+  test('IMG-27 [F-07-10] 올린 사진은 로컬 데모 이미지 출처의 공개 주소로 200이고, 검사 전 원본·준비 위치·지운 사진은 404다', async () => {
+    ready();
+    const port = await freePort();
+    imageOrigin = spawn(process.execPath, [IMAGE_ORIGIN, '--endpoint', endpoint, '--bucket', BUCKET, '--host', '127.0.0.1', '--port', String(port)], { env: { ...process.env, PEAKET_ENV: 'ci' }, stdio: ['ignore', 'pipe', 'pipe'] });
+    let output = '';
+    imageOrigin.stdout!.on('data', (d) => (output += String(d)));
+    imageOrigin.stderr!.on('data', (d) => (output += String(d)));
+    await until(() => output.includes('demo_image_origin_started') || imageOrigin!.exitCode !== null, () => `이미지 출처 시작 실패:\n${output}`, 10_000);
+    const open = (path: string) => fetch(`http://127.0.0.1:${port}${path}`);
+
+    const out = await images.upload({ accountId: randomUUID(), file: fileOf(png(1600, 1200)) });
+    const photo = new URL(out.thumbnailUrl!).pathname;
+    // 데모의 모의 검사기는 게시된 파생본에도 태그를 붙이며 다시 넣는다. 그 뒤에도 형식이 바뀌지 않아야 한다
+    scanOnce();
+    for (const path of [photo, photo.replace('/240.webp', '/1280.webp')]) {
+      const r = await open(path);
+      expect(r.status, path).toBe(200);
+      expect(r.headers.get('content-type')).toBe('image/webp');
+      expect(Buffer.from(await r.arrayBuffer())).toEqual(await get(path.slice(1)));
+    }
+
+    // 검사 전 원본과 준비 위치는 S3에 실제로 있어도 나가지 않는다
+    const imageId = randomUUID();
+    const hidden = [reviewImageQuarantineKey(imageId), `staging/review/${imageId}/240.webp`];
+    for (const key of hidden) {
+      expect((await fetch(url(key), { method: 'PUT', headers: { authorization: AUTH }, body: 'x' })).status).toBe(200);
+      expect(await exists(key)).toBe(true);
+      expect((await open(`/${key}`)).status, key).toBe(404);
+    }
+
+    await objects.deletePublic(photo.slice(1));
+    expect((await open(photo)).status).toBe(404);
   });
 });

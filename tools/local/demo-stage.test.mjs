@@ -121,9 +121,9 @@ function runStage(dir, cmd, env = {}) {
   return { ...r, calls: recorded };
 }
 
-test('DS-11 demo-status가 견줄 기대는 18개이고 빈 목록은 통과가 아니다', () => {
+test('DS-11 demo-status가 견줄 기대는 19개이고 빈 목록은 통과가 아니다', () => {
   const expected = demoExpectedWorkloads();
-  assert.equal(expected.length, 18, `기대 워크로드 수 ${expected.length}`);
+  assert.equal(expected.length, 19, `기대 워크로드 수 ${expected.length}`);
   const dir = fakeDir();
   const r = runStage(dir, 'status', { PEAKET_FAKE_EMPTY_WORKLOADS: '1' });
   assert.equal(r.status, 1, `빈 목록인데 exit ${r.status}다(0건을 통과로 셌다)`);
@@ -131,13 +131,13 @@ test('DS-11 demo-status가 견줄 기대는 18개이고 빈 목록은 통과가 
   assert.equal(r.calls.length, 0, '빈 목록인데 kubectl을 불렀다');
 });
 
-test('DS-11 모든 워크로드가 준비되면 demo-status가 exit 0이고 18개를 찍는다', () => {
+test('DS-11 모든 워크로드가 준비되면 demo-status가 exit 0이고 19개를 찍는다', () => {
   const dir = fakeDir();
   const r = runStage(dir, 'status', { PEAKET_FAKE_MODE: 'ready' });
   assert.equal(r.status, 0, `demo-status 실패: ${r.stderr}`);
   const out = JSON.parse(r.stdout);
   assert.equal(out.ok, true);
-  assert.equal(out.workloads.length, 18, `읽은 워크로드 수 ${out.workloads.length}`);
+  assert.equal(out.workloads.length, 19, `읽은 워크로드 수 ${out.workloads.length}`);
   for (const w of out.workloads) assert.equal(w.ready, w.expected, `${w.namespace}/${w.name} ready ${w.ready}/${w.expected}`);
   assert.deepEqual(out.problems, []);
   // deployment 하나를 실제로 읽는다(이름·네임스페이스)
@@ -152,7 +152,7 @@ test('DS-11 파드가 0개(readyReplicas 0)면 demo-status가 exit 1이고 pods-
   assert.match(r.stderr + r.stdout, /identity-svc/, '준비 안 된 워크로드 이름이 없다');
   const out = JSON.parse(r.stdout);
   assert.equal(out.ok, false);
-  assert.equal(out.workloads.length, 18);
+  assert.equal(out.workloads.length, 19);
 });
 
 test('DS-11 하나만 미준비여도 exit 1이고 그 이름을 찍는다', () => {
@@ -242,6 +242,8 @@ test('LCH150 ⑦ cluster.mjs demo가 moto aws.yaml·버킷·모의 스캐너를 
   assert.match(source, /demoS3BucketEnsureArgs\s*\(/, '버킷을 멱등 생성한다');
   assert.match(source, /demoMockScannerObjects\s*\(/, '모의 스캐너 ConfigMap·Deployment를 적용한다');
   assert.match(source, /mock-malware-scanner/, '스캐너 rollout/준비 대기가 있다');
+  assert.match(source, /\.\.\.demoImageOriginObjects\s*\(/, '이미지 출처를 적용한다(LCH-150 T2)');
+  assert.match(source, /\['core',\s*'demo-image-origin'\]/, '이미지 출처의 준비를 기다린다');
   const down = source.slice(source.indexOf('export async function demoDown'));
   assert.match(down.slice(0, down.indexOf('\n}\n') + 1), /DEMO_CLEANUP_NAMESPACES/, 'demo-down이 DEMO_CLEANUP_NAMESPACES를 지운다');
   assert.doesNotMatch(down.slice(0, down.indexOf('\n}\n') + 1), /await down\(\)|kind\(\[/, 'demo-down이 클러스터 삭제를 부른다');

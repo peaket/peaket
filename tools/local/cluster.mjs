@@ -45,7 +45,7 @@ import { DEFAULT_ROOT, ensureTool, httpsDownload } from './tools.mjs';
 import { admissionJwks, admissionJwksConfigMap, admissionKeySet, ADMISSION_JWKS_CONFIGMAP, assertRatelimitBackend, echoObjects, GATEWAY_BASE_PORT, GATEWAY_CONTROLLER_IMAGE, GATEWAY_ECHO, GATEWAY_ECHO_IMAGE, GATEWAY_NAMES, GATEWAY_NAMESPACE, GATEWAY_NODE_PORTS, GATEWAY_PROXY_IMAGE, GATEWAY_RATELIMIT, gatewayCertArgs, gatewayContract, gatewayHostPorts, gatewayInstall, gatewayNodePortService, gatewayPortMappings, gatewaysAdmissionMode, gatewaySecrets, hostsOf, listenerCertificates, localGatewayObjects, RATELIMIT_REDIS, RATELIMIT_REDIS_IMAGE, ratelimitRedisObjects, ratelimitRedisSecret, ratelimitRedisTlsNames, readGatewayObjects } from './gateway-objects.mjs';
 import { MESH_NETPOL_POLICIES, MESH_NETPOL_SOURCE, meshNetpolContract, meshNetpolLayout, meshNetpolRolloutTargets, meshNetpolStandIns } from './mesh-netpol-objects.mjs';
 import { TELEMETRY, telemetryBuildArgs, telemetryHelmArgs, telemetryOverlay } from './telemetry-objects.mjs';
-import { DEMO_CLEANUP_NAMESPACES, DEMO_CLUSTER, DEMO_DATABASES, DEMO_IMAGES as DEMO_WORKLOAD_IMAGES, DEMO_NAMESPACES, DEMO_PORTS, DEMO_WORKLOADS, demoAppObjects, demoCoreRolesSql, demoDatabaseInitSql, demoDatabaseUrls, demoExpectedWorkloads, demoGatewayBasePort, demoGatewayObjects, demoGrpcNodePortService, demoLocalNamespace, demoMockScannerObjects, demoNamespaces, demoOpsRolesSql, demoOrigins, demoPortEnvOverrides, demoPostgresObjects, demoS3BucketEnsureArgs, demoSecrets, demoTopics, demoValkeyObjects } from './demo-objects.mjs';
+import { DEMO_CLEANUP_NAMESPACES, DEMO_CLUSTER, DEMO_DATABASES, DEMO_IMAGES as DEMO_WORKLOAD_IMAGES, DEMO_NAMESPACES, DEMO_PORTS, DEMO_WORKLOADS, demoAppObjects, demoCoreRolesSql, demoDatabaseInitSql, demoDatabaseUrls, demoExpectedWorkloads, demoGatewayBasePort, demoGatewayObjects, demoGrpcNodePortService, demoImageOriginObjects, demoLocalNamespace, demoMockScannerObjects, demoNamespaces, demoOpsRolesSql, demoOrigins, demoPortEnvOverrides, demoPostgresObjects, demoS3BucketEnsureArgs, demoSecrets, demoTopics, demoValkeyObjects } from './demo-objects.mjs';
 import { DEMO_IMAGES as DEMO_NEW_IMAGES, DEMO_TOOL_IMAGES, buildImage as buildDemoImage } from './demo-images.mjs';
 import { DEMO_CONTRACT_FILE, prepareDemoSecrets } from './demo-auth.mjs';
 import { demoUpdatePlan } from './demo-update.mjs';
@@ -1688,10 +1688,11 @@ export async function demo(argv = []) {
   await kubectl(['-n', 'peaket-local', 'rollout', 'status', 'deploy/aws', '--timeout=300s']);
   await kubectl(demoS3BucketEnsureArgs());
 
-  step('PostgreSQL 하나(논리 DB 넷)·Valkey 하나·모의 기관·좌석맵 작업자·모의 악성 코드 검사기');
+  step('PostgreSQL 하나(논리 DB 넷)·Valkey 하나·모의 기관·좌석맵 작업자·모의 악성 코드 검사기·이미지 출처');
   const scannerScript = readFileSync(join(REPO, 'tools', 'local', 'mock-malware-scanner.mjs'), 'utf8');
-  await applyList([...demoPostgresObjects(), ...demoValkeyObjects(), ...demoAppObjects(), demoGrpcNodePortService(), ...demoMockScannerObjects(scannerScript)]);
-  for (const [ns, d] of [['purchase', 'demo-postgres'], ['purchase', 'demo-valkey'], ['core', 'mock-idv'], ['web', 'mock-oidc'], ['core', 'core-seatmap-worker'], ['core', 'mock-malware-scanner']]) {
+  const imageOriginScript = readFileSync(join(REPO, 'tools', 'local', 'demo-image-origin.mjs'), 'utf8');
+  await applyList([...demoPostgresObjects(), ...demoValkeyObjects(), ...demoAppObjects(), demoGrpcNodePortService(), ...demoMockScannerObjects(scannerScript), ...demoImageOriginObjects(imageOriginScript)]);
+  for (const [ns, d] of [['purchase', 'demo-postgres'], ['purchase', 'demo-valkey'], ['core', 'mock-idv'], ['web', 'mock-oidc'], ['core', 'core-seatmap-worker'], ['core', 'mock-malware-scanner'], ['core', 'demo-image-origin']]) {
     await kubectl(['-n', ns, 'rollout', 'restart', `deploy/${d}`]);
     await kubectl(['-n', ns, 'rollout', 'status', `deploy/${d}`, '--timeout=300s']);
   }
