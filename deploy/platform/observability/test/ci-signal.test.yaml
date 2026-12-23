@@ -1,0 +1,58 @@
+# CI 가지 신호 경보의 합성 시계열 시험(F-01-11, OPS-140). 규칙 모양은 tools/ci/ci-signal.test.mjs가 본다.
+# 정본: docs/observability.md §5 '변경 신호'(30분·15분, SEV3), docs/devops.md §13.
+# 밀기는 5분마다지만 Prometheus는 Pushgateway를 15초마다 긁는다. promtool의 시각 0은 1970-01-01이라 마지막 밀기 시각도 0부터 센다.
+# 실행: node tools/ci/prom-rules.mjs test(CI는 V-T51 ⑧이 모든 시험 파일을 돌린다)
+rule_files:
+  - deploy/platform/observability/alerts/ci-signal.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'OPS-140 가지가 30분을 넘게 깨져 있으면 1분 뒤 SEV3이고 정확히 30분은 대기도 없다'
+    interval: 15s
+    input_series:
+      - series: 'ci_branch_failing_seconds{repo="peaket/peaket",branch="develop"}'
+        values: '1801x12'
+      - series: 'ci_branch_failing_seconds{repo="peaket/peaket",branch="main"}'
+        values: '1800x12'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="ci_branch_broken_30m"}'
+        eval_time: 30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="ci_branch_broken_30m",alertstate="pending",branch="develop",kind="change",repo="peaket/peaket",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="ci_branch_broken_30m"}'
+        eval_time: 1m
+        exp_samples:
+          - labels: 'ALERTS{alertname="ci_branch_broken_30m",alertstate="firing",branch="develop",kind="change",repo="peaket/peaket",severity="sev3"}'
+            value: 1
+
+  # 0초에 한 번 밀고 멈춘다. 900초까지는 조용하고, 930초부터 대기, 5분 뒤 발생한다
+  - name: 'OPS-140 마지막 밀기가 15분을 넘으면 5분 뒤 SEV3이다'
+    interval: 15s
+    input_series:
+      - series: 'ci_signal_last_success_timestamp_seconds{repo="peaket/peaket"}'
+        values: '0x100'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="ci_signal_stale"}'
+        eval_time: 15m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="ci_signal_stale",alertstate="firing"}'
+        eval_time: 20m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="ci_signal_stale"}'
+        eval_time: 20m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="ci_signal_stale",alertstate="firing",kind="change",repo="peaket/peaket",severity="sev3"}'
+            value: 1
+
+  - name: 'OPS-140 수집기 지표가 아예 없어도 5분 뒤 SEV3이다'
+    interval: 15s
+    input_series: []
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="ci_signal_stale",alertstate="firing"}'
+        eval_time: 4m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="ci_signal_stale",alertstate="firing"}'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'ALERTS{alertname="ci_signal_stale",alertstate="firing",kind="change",severity="sev3"}'
+            value: 1
