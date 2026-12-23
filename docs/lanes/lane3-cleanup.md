@@ -153,7 +153,7 @@
 - F-05-8 IR-11 중간: 계획 §6의 GAT-260 화면 시험 `apps/web/src/_pages/likes/model/live.test.mjs`가 없다. `serverLikeCards`·찜 해제 실패 되돌림을 단위로 본다
 - F-05-8 IR-12 낮음: 화면이 `limit:100` 한 쪽만 받아 101번째 찜부터 안 보이고, 안 쓰는 import·부품(`CoreAccountEventHandler`·`serverLikeCards`·`LikesClient.UnlikeButton`)과 `WISH_PAGE_DEFAULT`/`?? 20` 중복이 있다(`LikesLive.tsx`·`main.ts`·`LikesPage.tsx`·`wish.ts`)
 - F-05-10 IR-09 중간: 판정 소리가 매번 새 `AudioContext`를 만들고 `resume()`을 부르지 않아 자동재생 정책에서 무음일 수 있고, d5 §8.3의 거부 '두 번 비프'가 한 번의 120ms 음이다. `emitFeedback`이 `play` Promise를 기다린 뒤 낭독해 `play`가 끝나지 않으면 낭독이 막힌다(`apps/scanner/src/app/feedback-io.ts`, `src/judge/feedback.ts`). 실기 확인 뒤 고친다.
-- F-05-10 IR-10 중간: 카메라 프레임을 계획의 `createImageBitmap` 대신 메인 스레드 `OffscreenCanvas.getImageData`로 만들어 `ImageData`를 구조적 복사한다. 판정 예산 1단계 10ms에 readback·복사가 들어가고 transfer 목록도 쓰지 않는다(`apps/scanner/src/screens/ScanScreen.tsx`, `src/workers/scan-worker-client.ts`).
+- F-05-10 IR-10 중간: 카메라 프레임을 계획의 `createImageBitmap` 대신 메인 스레드 `OffscreenCanvas.getImageData`로 만들어 `ImageData`를 구조적 복사한다. 판정 예산 1단계 10ms에 readback·복사가 들어가고 transfer 목록도 쓰지 않는다(`apps/scanner/src/app/useQrReader.ts`, `src/workers/scan-worker-client.ts`).
 - F-05-10 IR-11 낮음: Worker self 래퍼가 `parseScanWorkerRequest` 전에 `{type:'prepare'}`의 `state`를 저장해 모양이 틀린 prepare도 판정 state를 바꾸고, `judged`의 `outcome`은 결과·필수 칸을 확인하지 않는다. ASVS 3.5.5의 심층 방어를 더한다(`apps/scanner/src/workers/scan.worker.ts`, `src/workers/qr-protocol.ts`).
 - F-05-10 IR-12 낮음: `staleDevices`가 배치마다 `findById`를 불러 N+1이고 같은 구역을 고르기 전에 다른 구역 기기도 읽는다. 입장 창 판정이 `inEntryWindow`와 `staleDevicesOf`에 두 번 적혀 있고, `isFreshnessStale`·`shouldRegisterBackgroundSync`는 시험에만 쓰인다(`services/ticket-svc/src/modules/scanner/application/scanner-freshness.ts`, `apps/scanner/src/app/freshness-notice.ts`, `src/sync/background-sync.ts`).
 - F-05-10 IR-13 낮음: 서비스 워커 업로드가 실패·부분 수락에서 `queue.fail`을 부르지 않아 시도 수·다음 시각이 남지 않고 화면 업로더와 다른 재시도 규칙이 된다(`apps/scanner/src/sync/background-sync.ts` `runBackgroundUpload`).
@@ -180,3 +180,13 @@
 - F-05-11 IR-14(중간): Drizzle `withdrawForEvent`는 `transfer_offer JOIN ticket … FOR UPDATE`로 잠그고 `accept`는 티켓 → 요청 차례로 잠근다. 같은 표에서 겹치면 교착(40P01)이 날 수 있으니 잠금 차례를 티켓 → 요청으로 맞추고 교착 재시도를 더한다.
 - F-05-11 IR-16(중간): 받은 요청 목록이 요청 한 건마다 identity `BatchGetNicknames`를 한 번씩 부른다(페이지 20이면 20 RPC). 결제자 계정을 모아 500개까지 한 번에 묻도록 줄인다.
 - F-05-11 IR-17(낮음): `memoryTicketRegistry`(module 전역 Map)와 `MemoryDeviceKeyStore.instances`(static 배열)가 테스트·로컬 조립에 전역 상태를 만든다. `deviceKeys` 포트 주입 짝으로 바꿔 가짜가 진짜와 같은 계약을 쓰게 한다.
+
+## FIX-scanner-web-2026-12-23 뒤에 남은 일(2026-12-23, R-1147)
+
+- 확인하지 않은 것: 실제 서버와 이은 스캐너, 실기기의 카메라·화면 꺼짐 방지·진동, 관리형 태블릿에서의 저장 시간.
+- 현장 정리 절차에 넣을 것: 공연 종료 2시간 뒤부터 24시간 안에 스캐너 앱을 한 번 켠다. 켜지 않은 기기는 미보고 건(마감 때 남은 기록이 없다고 알리지 않은 기기)이 된다(ADR-0521).
+- 근무 준비 화면에 공연 이름이 없다. `GET /v1/scanner/shift`에 회차 이름이 없어서다.
+- 데모 nginx에 `/_t/rum`·`/_t/csp`가 없어 데모에서는 판정 시간 지표가 수집되지 않는다.
+- 전부터 있던 흔들리는 시험: `services/ticket-svc/test/admission-devices-http.test.ts` 'PUT activation…'. 시계가 고정돼 기기 차례가 무작위 ID로 갈린다(서버 구현 담당이 따로 돌려 다섯 번에 한 번 실패, 기록 담당이 전체를 두 번 돌려 한 번 실패).
+- 전체 목록 저장이 `keys` 표에도 같은 키를 한 번 더 쓴다. 읽는 곳이 없으므로(`apps/scanner/src/storage/package-store.ts`) 빼서 저장 시간을 줄인다.
+- 낮음: 운영 빌드도 주소에 `?live=0`을 붙이면 시안 화면이 열린다(전부터).
