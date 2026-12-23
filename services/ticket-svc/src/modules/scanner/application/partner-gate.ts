@@ -27,7 +27,7 @@ function assertPartnerFlagCursor(raw: unknown): string | undefined {
 export interface PartnerGateDeps {
   gate: ScannerGateStore;
   shifts: Pick<ScannerShiftStore, 'placementsOf' | 'readinessOf'>;
-  devices: Pick<ScannerDeviceStore, 'findById'>;
+  devices: Pick<ScannerDeviceStore, 'findById' | 'activeOf'>;
   /** core-svc 회차 판매 설정. 없으면 모든 요청을 404로 닫는다(회차 소유를 확인할 수 없으므로) */
   policy?: ScannerEventPolicyProvider;
   clock: Clock;
@@ -69,12 +69,18 @@ export class PartnerGate {
           : { pendingUploads: 0 }),
       });
     }
+    // 배치한 기기 뒤에 아직 배치하지 않은 이 파트너의 기기를 더한다. 화면이 배치할 기기를 고른다
+    const placed = new Set(placements.map((p) => p.deviceId));
+    for (const spare of await this.d.devices.activeOf(i.tenantId)) {
+      if (!placed.has(spare.deviceId)) devices.push({ deviceId: spare.deviceId, name: spare.name, ready: false, pendingUploads: 0 });
+    }
     const summary = await this.#summaryOf(eventId);
     // staffLoggedIn(스캐너 세션)은 identity 데이터이고 ticket-svc에 세션 조회 포트가 아직 없다.
     // 계약에서 선택 칸 [가정]이라, 모르는 값을 false로 단정하지 않고 싣지 않는다.
     return {
       devices,
       entriesByZone: summary.entriesByZone,
+      ticketsByZone: summary.ticketsByZone,
       rejectsByReason: summary.rejectsByReason,
       openFlags: summary.openFlags,
       boothCount: summary.boothCount,

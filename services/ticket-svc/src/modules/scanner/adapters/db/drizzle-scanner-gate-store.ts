@@ -6,7 +6,7 @@ import { and, asc, eq, gte, inArray, sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { TicketEventOutbox, type EntryScannedRecord, type TransferEventCodec } from '../../../ticket/index.js';
 import type { ScannerGateStore } from '../../domain/ports.js';
-import type { PartnerGateSummary } from '../../domain/partner-gate.js';
+import { ENTERABLE_TICKET_STATUSES, type PartnerGateSummary } from '../../domain/partner-gate.js';
 import type {
   GateFlagAwareness,
   GateFlagKind,
@@ -611,6 +611,8 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
 
   async gateSummary(eventId: string): Promise<PartnerGateSummary> {
     const entries = (await this.database.db.execute(sql`select gate_zone, count(*)::int n from scan_event where event_id = ${eventId} and result = 'PASS' and method <> 'VERIFY' group by gate_zone`)).rows as { gate_zone: string; n: number }[];
+    const statuses = sql.join(ENTERABLE_TICKET_STATUSES.map((s) => sql`${s}`), sql`, `);
+    const tickets = (await this.database.db.execute(sql`select gate_zone, count(*)::int n from ticket where event_id = ${eventId} and status in (${statuses}) group by gate_zone`)).rows as { gate_zone: string; n: number }[];
     const rejects = (await this.database.db.execute(sql`select reason, count(*)::int n from scan_event where event_id = ${eventId} and result = 'REJECT' and reason is not null group by reason`)).rows as { reason: string; n: number }[];
     const open = (await this.database.db.execute(sql`select count(*)::int n from gate_flag where event_id = ${eventId} and status = 'OPEN'`)).rows as { n: number }[];
     const booths = (await this.database.db.execute(sql`select count(*)::int n from booth_authorization where event_id = ${eventId} and status = 'USED'`)).rows as { n: number }[];
@@ -618,6 +620,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
     const close = (await this.database.db.execute(sql`select closed_at from entry_close where event_id = ${eventId} limit 1`)).rows as { closed_at: Date | string }[];
     return {
       entriesByZone: Object.fromEntries(entries.filter((e) => e.gate_zone !== '').map((e) => [e.gate_zone, e.n])),
+      ticketsByZone: Object.fromEntries(tickets.filter((t) => t.gate_zone !== '').map((t) => [t.gate_zone, t.n])),
       rejectsByReason: Object.fromEntries(rejects.map((r) => [r.reason, r.n])),
       openFlags: open[0]?.n ?? 0,
       boothCount: booths[0]?.n ?? 0,

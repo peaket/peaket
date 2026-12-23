@@ -18,6 +18,13 @@ export class MemoryScannerDeviceStore implements ScannerDeviceStore {
     return d ? structuredClone(d) : undefined;
   }
 
+  async activeOf(promoterId: string): Promise<ScannerDeviceRecord[]> {
+    return [...this.devices.values()]
+      .filter((d) => d.promoterId === promoterId && d.status === 'ACTIVE')
+      .sort((a, b) => (a.name < b.name ? -1 : a.name > b.name ? 1 : a.deviceId < b.deviceId ? -1 : 1))
+      .map((d) => structuredClone(d));
+  }
+
   async register(i: { deviceId: string; name: string; promoterId: string; enrolledBy: string; atMs: number }): Promise<ScannerDeviceRecord> {
     const d: ScannerDeviceRecord = {
       deviceId: i.deviceId,

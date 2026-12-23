@@ -7,6 +7,8 @@ import type { GateFlagView } from './scanner-gate.js';
 export interface PartnerGateSummary {
   /** 구역별 입장 수(result PASS, VERIFY 제외). 빈 구역은 넣지 않는다 */
   entriesByZone: Record<string, number>;
+  /** 구역별 입장할 수 있는 티켓 수(ISSUED·ACTIVE·TRANSFER_PENDING·FLAGGED). 빈 구역은 넣지 않는다 */
+  ticketsByZone: Record<string, number>;
   /** 거부 사유별 건수(result REJECT, reason 있음) */
   rejectsByReason: Record<string, number>;
   /** 아직 처리하지 않은(OPEN) 이상 표시 수 */
@@ -19,11 +21,14 @@ export interface PartnerGateSummary {
   entryClosedAtMs?: number;
 }
 
-/** gate-status의 기기 한 줄(openapi GateStatus.devices[]). 배치가 없는 기기는 넣지 않는다 */
+/** 아직 입장할 수 있는 티켓 상태(취소 접수·환불·무효 제외) */
+export const ENTERABLE_TICKET_STATUSES = ['ISSUED', 'ACTIVE', 'TRANSFER_PENDING', 'FLAGGED'] as const;
+
+/** gate-status의 기기 한 줄(openapi GateStatus.devices[]). 배치하지 않은 기기는 placement가 없다 */
 export interface PartnerGateDeviceView {
   deviceId: string;
   name: string;
-  placement: { gateZone: string; mode: ScannerPlacementMode; version: number };
+  placement?: { gateZone: string; mode: ScannerPlacementMode; version: number };
   /** 마지막 근무 준비 보고가 있는가(SCR-033 보고) */
   ready: boolean;
   packageSeq?: number;
@@ -35,6 +40,7 @@ export interface PartnerGateDeviceView {
 export interface PartnerGateStatusView {
   devices: PartnerGateDeviceView[];
   entriesByZone: Record<string, number>;
+  ticketsByZone: Record<string, number>;
   rejectsByReason: Record<string, number>;
   openFlags: number;
   boothCount: number;

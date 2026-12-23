@@ -227,6 +227,7 @@ describe('파트너 현장 운영 현황 [FR-066/FR-067]', () => {
       { deviceId: D2, name: '서문-01', placement: { gateZone: '서문', mode: 'IN', version: 1 }, ready: false, pendingUploads: 0 },
     ]);
     expect(body.entriesByZone).toEqual({ 동문: 4, 서문: 1 });
+    expect(body.ticketsByZone).toEqual({ 동문: 5, 서문: 1 });
     expect(body.rejectsByReason).toEqual({ ALREADY_IN: 1 });
     expect(body.openFlags).toBe(2);
     expect(body.overrideCount).toBe(1);
@@ -280,7 +281,14 @@ describe('파트너 현장 운영 현황 [FR-066/FR-067]', () => {
     expect(JSON.parse(flags.payload)).toEqual({ items: [], nextCursor: null });
     const status = await call(ADMIN, SESSION, `/v1/partner/events/${EMPTY_EVENT}/gate-status`);
     expect(status.statusCode).toBe(200);
-    expect(JSON.parse(status.payload)).toEqual({ devices: [], entriesByZone: {}, rejectsByReason: {}, openFlags: 0, boothCount: 0, overrideCount: 0 });
+    expect(JSON.parse(status.payload)).toEqual({
+      // 이 회차에 배치하지 않은 이 파트너의 기기만 온다
+      devices: [
+        { deviceId: D1, name: '동문-01', ready: false, pendingUploads: 0 },
+        { deviceId: D2, name: '서문-01', ready: false, pendingUploads: 0 },
+      ],
+      entriesByZone: {}, ticketsByZone: {}, rejectsByReason: {}, openFlags: 0, boothCount: 0, overrideCount: 0,
+    });
   });
 
   test('⑤ partner_member는 읽고, 다른 역할·세션 테넌트 없음·끝난 세션은 막는다', async () => {

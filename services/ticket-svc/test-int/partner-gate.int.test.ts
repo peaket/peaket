@@ -117,11 +117,14 @@ describe('파트너 현장 운영 회차 요약(실제 PostgreSQL)', () => {
 
     const summary = await store.gateSummary(eventId);
     expect(summary.entriesByZone).toEqual({ 동문: 4, 서문: 1 });
+    // 취소 접수·환불·무효 티켓은 입장할 수 없어 구역별 티켓 수에서 뺀다
+    await database.pool.query(`update ticket set status = 'REFUNDED' where id = $1`, [dupTicket]);
+    expect((await store.gateSummary(eventId)).ticketsByZone).toEqual({ 동문: 5, 서문: 1 });
     expect(summary.rejectsByReason).toEqual({ ALREADY_IN: 1 });
     expect(summary.openFlags).toBe(1);
     expect(summary.overrideCount).toBe(1);
     expect(summary.boothCount).toBe(1);
     expect(summary.entryClosedAtMs).toBe(NOW - 1_500);
-    expect(await store.gateSummary(otherEvent)).toEqual({ entriesByZone: { 동문: 1 }, rejectsByReason: {}, openFlags: 0, boothCount: 0, overrideCount: 0 });
+    expect(await store.gateSummary(otherEvent)).toEqual({ entriesByZone: { 동문: 1 }, ticketsByZone: { 동문: 1 }, rejectsByReason: {}, openFlags: 0, boothCount: 0, overrideCount: 0 });
   });
 });

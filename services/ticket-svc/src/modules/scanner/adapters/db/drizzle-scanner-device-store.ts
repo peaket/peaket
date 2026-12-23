@@ -53,6 +53,15 @@ export class DrizzleScannerDeviceStore implements ScannerDeviceStore {
     return row ? recordOf(row) : undefined;
   }
 
+  async activeOf(promoterId: string): Promise<ScannerDeviceRecord[]> {
+    const rows = await this.database.db
+      .select()
+      .from(scannerDevice)
+      .where(and(eq(scannerDevice.promoterId, promoterId), eq(scannerDevice.status, 'ACTIVE')))
+      .orderBy(asc(scannerDevice.name), asc(scannerDevice.id));
+    return rows.map(recordOf);
+  }
+
   async register(i: { deviceId: string; name: string; promoterId: string; enrolledBy: string; atMs: number }): Promise<ScannerDeviceRecord> {
     const [row] = await this.database.db
       .insert(scannerDevice)

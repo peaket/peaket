@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { TicketEventOutbox, type DeviceKeyStore, type EntryScannedRecord, type TransferEventCodec, type TransferOutboxMessage } from '../../ticket/index.js';
 import type { ScannerGateStore } from '../domain/ports.js';
-import type { PartnerGateSummary } from '../domain/partner-gate.js';
+import { ENTERABLE_TICKET_STATUSES, type PartnerGateSummary } from '../domain/partner-gate.js';
 import type {
   GateFlagAwareness,
   GateFlagKind,
@@ -443,10 +443,16 @@ export class MemoryScannerGateStore implements ScannerGateStore {
       if (s.result === 'PASS' && s.method !== 'VERIFY' && zone !== '') entriesByZone[zone] = (entriesByZone[zone] ?? 0) + 1;
       if (s.result === 'REJECT' && s.reason !== undefined) rejectsByReason[s.reason] = (rejectsByReason[s.reason] ?? 0) + 1;
     }
+    const ticketsByZone: Record<string, number> = {};
+    for (const t of this.tickets.values()) {
+      if (t.eventId !== eventId || t.gateZone === '' || !(ENTERABLE_TICKET_STATUSES as readonly string[]).includes(t.status)) continue;
+      ticketsByZone[t.gateZone] = (ticketsByZone[t.gateZone] ?? 0) + 1;
+    }
     const openFlags = [...this.flags.values()].filter((f) => f.eventId === eventId && f.status === 'OPEN').length;
     const closedAtMs = this.entryCloses.get(eventId);
     return {
       entriesByZone,
+      ticketsByZone,
       rejectsByReason,
       openFlags,
       boothCount: this.boothCounts.get(eventId) ?? 0,
