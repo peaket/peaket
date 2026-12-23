@@ -38,6 +38,11 @@ const soldSeats = async (w: AutoNextWorld): Promise<number> => {
   const key = seatKeys.bitmap(w.eventId);
   return Number(await redis.command(['BITCOUNT', key], { key }));
 };
+/** 공유 커서를 둔다 */
+async function setCursor(w: AutoNextWorld, cursor: number): Promise<void> {
+  const key = seatKeys.autoCur(w.eventId);
+  await redis.command(['HSET', key, w.cursorField, String(cursor)], { key });
+}
 /**
  * 연결 라이브러리의 명령 시간 초과(100ms, patient가 늘리지 않는다)면 같은 멱등 키로 다시 보내는 요청. 바쁜 PC에서 명령이 소켓에 쓰이기 전에 밀린 것이라
  * 그 명령은 좌석을 바꾸지 않았다. 503을 비롯한 다른 거절은 제품의 답이므로 그대로 던진다
@@ -52,9 +57,9 @@ async function askAgain(w: AutoNextWorld): Promise<HoldResponse> {
     }
   }
 }
-/** total건을 늘 WIDTH건씩 겹쳐 돌린다 */
+/** total건을 늘 width건씩 겹쳐 돌린다 */
 const WIDTH = 4;
-async function overlapped<T>(total: number, run: () => Promise<T>): Promise<PromiseSettledResult<T>[]> {
+async function overlapped<T>(total: number, run: () => Promise<T>, width = WIDTH): Promise<PromiseSettledResult<T>[]> {
   const settled: PromiseSettledResult<T>[] = [];
   let started = 0;
   const worker = async (): Promise<void> => {
@@ -63,7 +68,7 @@ async function overlapped<T>(total: number, run: () => Promise<T>): Promise<Prom
       settled.push(...(await Promise.allSettled([run()])));
     }
   };
-  await Promise.all(range(0, WIDTH).map(worker));
+  await Promise.all(range(0, width).map(worker));
   return settled;
 }
 const WALK_1024: Page[] = range(0, 1_024, 32).map((start) => [start, 32]);
@@ -137,21 +142,33 @@ describe('자동 배정의 남은 자리 찾기(실제 Valkey) [S-T19]', () => {
     expect(await soldSeats(w)).toBe(1_100);
   });
 
-  test('S-T19 AL-15 ⑪ 흩어진 자리는 분리 묶음 4개(128석)씩만 묻고, 그사이 다른 32건이 그 묶음들을 다 사면 다음 4개로 넘어가 잡는다', async () => {
+  test('S-T19 AL-15 ⑮ 흩어진 자리는 빈 좌석 128석(16자리씩 빈 분리 묶음 8개)만 묻고, 그사이 다른 64건이 그 묶음들을 다 사면 다음 묶음으로 넘어가 잡는다', async () => {
     // 320석: 연석 묶음 319개 뒤에 32석짜리 분리 묶음 10개. 커서는 끝이다
     const w = await world({ seats: 320, auto: TWO_SPLIT });
     await take(w.eventId, range(0, 320, 2));
-    const cur = seatKeys.autoCur(w.eventId);
-    await redis.command(['HSET', cur, w.cursorField, '329'], { key: cur });
+    await setCursor(w, 329);
     const others: string[] = [];
     w.recorder.afterRead = async (n) => {
-      if (n === 0) for (let i = 0; i < 32; i++) others.push(...(await w.other()).seatIds);
+      if (n === 0) for (let i = 0; i < 64; i++) others.push(...(await w.other()).seatIds);
     };
-    expect((await w.ask()).seatIds).toEqual(['R0130', 'R0132']);
-    expect(others).toEqual(range(1, 128, 2).map((i) => seatId('R', i)));
-    expect(w.recorder.pages).toEqual([[0, 32], [319, 4], [323, 4]]);
-    expect(w.recorder.seatCounts.slice(1)).toEqual([128, 128]);
-    expect(await soldSeats(w)).toBe(160 + 66);
+    expect((await w.ask()).seatIds).toEqual(['R0258', 'R0260']);
+    expect(others).toEqual(range(1, 256, 2).map((i) => seatId('R', i)));
+    expect(w.recorder.pages).toEqual([[0, 32], [319, 8], [327, 2]]);
+    expect(w.recorder.groupIndexes.slice(1).map((page) => page.flat())).toEqual([range(1, 256, 2), range(257, 320, 2)]);
+    expect(await soldSeats(w)).toBe(160 + 130);
+  });
+
+  test('S-T19 AL-15 ⑯ 두 자리씩만 빈 분리 묶음 160개에 두 장 요청 160건을 8건씩 겹쳐 보내도 409 없이 320자리가 겹침 없이 모두 나간다', async () => {
+    // 5,120석: 연석 묶음 5,119개 뒤에 분리 묶음 160개. 커서는 끝이다
+    const w = await world({ seats: 5_120, auto: TWO_SPLIT });
+    const free = range(0, 160).flatMap((k) => [k * 32 + 1, k * 32 + 3]);
+    const open = new Set(free);
+    await take(w.eventId, range(0, 5_120).filter((i) => !open.has(i)));
+    await setCursor(w, 5_279);
+    const settled = await overlapped(160, () => askAgain(w), 8);
+    expect(settled.filter((s) => s.status === 'rejected')).toEqual([]);
+    expect(settled.flatMap((s) => (s.status === 'fulfilled' ? s.value.seatIds : [])).sort()).toEqual(free.map((i) => seatId('R', i)));
+    expect(await soldSeats(w)).toBe(5_120);
   });
 
   test('S-T19 AL-13 ④ 지나간 빈자리 40개에 60건을 4건씩 겹쳐 보내면(처음 4건은 같은 비트맵을 본다) 40건만 서로 다른 자리를 잡고 20건은 409다', async () => {
