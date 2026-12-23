@@ -183,6 +183,8 @@ export const merchOrderItem = pgTable(
     index('merch_order_item_promoter_event_idx').on(t.promoterId, t.eventId),
     index('merch_order_item_order_idx').on(t.orderId),
     index('merch_order_item_linked_ticket_idx').on(t.linkedTicketId),
+    // 아직 상품 정산서에 들지 않은 항목(정산 대기 금액·주마다의 계산, 0096, ADR-0538)
+    index('merch_order_item_unsettled_idx').on(t.promoterId, t.orderId).where(sql`${t.statementId} is null`),
     check('merch_order_item_cancel_reason_check', sql`${t.cancelReason} in ('UNCLAIMED', 'USER_CANCEL')`),
     check('merch_order_item_return_reason_check', sql`${t.returnReason} in ('CHANGE_OF_MIND', 'DEFECT_OR_MISMATCH')`),
     // 반품 처리 지연(3영업일) 감시가 여는 대상(ADR-0315, BAT-610 잔여)
@@ -266,6 +268,8 @@ export const merchRefund = pgTable(
     check('merch_refund_replaces_check', sql`${t.replacesRefundId} is null or ${t.replacesRefundId} <> ${t.id}`),
     index('merch_refund_due_idx').on(t.nextAt).where(sql`${t.status} in ('REQUESTED', 'CANCEL_PENDING')`),
     index('merch_refund_order_idx').on(t.orderId),
+    // 끝난 환급을 끝난 차례로 훑기(계산 뒤 환급 미수금, 0096, ADR-0538)
+    index('merch_refund_settled_idx').on(t.updatedAt, t.id).where(sql`${t.status} = 'CANCELLED'`),
     index('merch_refund_kind_due_idx').on(t.kind, t.nextAt).where(sql`${t.status} in ('REQUESTED', 'CANCEL_PENDING')`),
     // 옛 행 하나는 새 행 하나로만 대신한다(계좌 다시 받기를 두 번 눌러도 새 행이 둘이 되지 않는다)
     uniqueIndex('merch_refund_replaces_uq').on(t.replacesRefundId).where(sql`${t.replacesRefundId} is not null`),

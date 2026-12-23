@@ -62,6 +62,8 @@ export interface MerchOrderItemRecord {
   cancelReason?: string | null;
   /** 주문 때 고른 옵션과 상품 이름·유형·스키마 판(ADR-0101 결정 7) */
   optionSnapshot?: Record<string, unknown> | null;
+  /** 들어간 상품 정산서. payment-svc가 알려 준 표시다(ADR-0538 결정 2) */
+  statementId?: string | null;
 }
 
 /** 정산서에 실릴 주문 항목 한 줄(payment-svc가 계산한다, settlement §4.5 'shop에서 넘겨받는 값'). */
@@ -77,6 +79,7 @@ export interface ProductSettlementItem {
   quantity: number;
   /** 결제 금액(수량 포함) + 구매자가 낸 처음 배송비 */
   grossAmount: number;
+  /** 끝난 환급 가운데 이 항목의 몫(배송비 몫은 shipping.refunded) */
   refundedAmount: number;
   commissionRateBp: number;
   /** KST 날짜(YYYY-MM-DD) */
@@ -86,9 +89,37 @@ export interface ProductSettlementItem {
   eventEndsAt: string | null;
   /**
    * 처음 배송비. orderFee는 주문의 배송비(한 주문의 모든 줄이 같다), included는 그 가운데 이 줄의 grossAmount에 넣은 몫이다.
+   * refunded는 그 주문에서 이미 돌려준 배송비다(한 주문의 모든 줄이 같다).
    * 정산서 전체에서 한 번만 싣는 일은 정산서를 가진 payment-svc가 정한다(ADR-0525 결정 4)
    */
-  shipping: { orderFee: number; included: number };
+  shipping: { orderFee: number; included: number; refunded: number };
+}
+
+/** 결제사 취소까지 끝난 환급 한 건(merch_refund CANCELLED). 금액은 실제로 돌려준 돈이다 */
+export interface SettledRefund {
+  refundId: string;
+  orderId: string;
+  itemIds: readonly string[];
+  amount: number;
+  refundedAt: Date;
+}
+
+/** 한 주문의 끝난 환급을 항목과 처음 배송비로 나눈 누적 금액 */
+export interface RefundAllocation {
+  byItem: ReadonlyMap<string, number>;
+  shipping: number;
+}
+
+/** 계산 뒤 환급 미수금의 원천: 끝난 환급이 있는 주문의 지금까지의 환급(ADR-0538 결정 4) */
+export interface RefundedOrder {
+  orderId: string;
+  shippingRefunded: number;
+  items: { itemId: string; commissionRateBp: number; refundedAmount: number }[];
+}
+
+export interface RefundedOrderPage {
+  refunds: { refundId: string; orderId: string; refundedAt: Date }[];
+  orders: RefundedOrder[];
 }
 
 /** 결제됐고 취소·환급·반품 처리 중이 아닌 주문 항목 하나와 그 금액(수량 포함, 환급을 뺀 값, 배송비 없이). */
@@ -138,9 +169,61 @@ export const UNSETTLEABLE_ITEM_STATUSES = ['CANCELLED', 'REFUNDED', 'RETURN_REQU
 const isSettleable = (item: Pick<MerchOrderItemRecord, 'status'>, order: Pick<MerchOrderRecord, 'status'>): boolean =>
   order.status === 'PAID' && !(UNSETTLEABLE_ITEM_STATUSES as readonly MerchItemStatus[]).includes(item.status);
 
-/** 그날이 지나야 정산서에 들어간다(settlement §4.5 표). 넣지 않을 항목은 null이다. 주문 상태는 PAID만 보고 취소·환급은 항목 상태로 거른다(ADR-0300 결정 9) */
+const lineAmount = (item: Pick<MerchOrderItemRecord, 'unitAmount' | 'quantity'>): number => item.unitAmount * item.quantity;
+
+/** total원을 남은 자리(room)에 비례해 나눈다. 버린 끝수는 앞에서부터 1원씩 준다. total은 자리의 합을 넘지 않아야 한다 */
+function splitByRoom(total: number, rooms: readonly number[]): number[] {
+  const sum = rooms.reduce((a, b) => a + b, 0);
+  if (sum === 0) return rooms.map(() => 0);
+  // 금액 × 금액은 안전한 정수를 넘을 수 있어 큰 정수로 곱한다
+  const shares = rooms.map((room) => Number((BigInt(total) * BigInt(room)) / BigInt(sum)));
+  let left = total - shares.reduce((a, b) => a + b, 0);
+  for (let i = 0; left > 0; i = (i + 1) % rooms.length) {
+    if (shares[i]! >= rooms[i]!) continue;
+    shares[i]! += 1;
+    left -= 1;
+  }
+  return shares;
+}
+
+/**
+ * 한 주문의 끝난 환급을 항목과 처음 배송비에 나눈다(ADR-0538 결정 5). 환급은 끝난 차례대로 본다.
+ * 환급액은 그 환급이 덮는 항목의 남은 금액을 먼저 채우고, 넘는 돈이 처음 배송비 환급이다. 반품 배송비를 뺀 환급은 그만큼 적게 채운다.
+ * 환급 기록이 없는 항목은 항목에 적힌 환급 금액을 쓴다. 판 금액과 배송비를 넘는 몫은 세지 않는다.
+ */
+export function allocateRefunds(
+  order: Pick<MerchOrderRecord, 'shippingFee'>,
+  items: readonly Pick<MerchOrderItemRecord, 'itemId' | 'unitAmount' | 'quantity' | 'refundedAmount'>[],
+  refunds: readonly SettledRefund[],
+): RefundAllocation {
+  const byItem = new Map<string, number>();
+  let shipping = 0;
+  const inOrder = [...refunds].sort((a, b) => a.refundedAt.getTime() - b.refundedAt.getTime() || a.refundId.localeCompare(b.refundId));
+  for (const refund of inOrder) {
+    const covered = items.filter((i) => refund.itemIds.includes(i.itemId)).sort((a, b) => a.itemId.localeCompare(b.itemId));
+    const rooms = covered.map((i) => lineAmount(i) - (byItem.get(i.itemId) ?? 0));
+    const goods = Math.min(refund.amount, rooms.reduce((a, b) => a + b, 0));
+    splitByRoom(goods, rooms).forEach((share, n) => byItem.set(covered[n]!.itemId, (byItem.get(covered[n]!.itemId) ?? 0) + share));
+    shipping += Math.min(refund.amount - goods, order.shippingFee - shipping);
+  }
+  for (const i of items) if (!byItem.has(i.itemId)) byItem.set(i.itemId, Math.min(i.refundedAmount, lineAmount(i)));
+  return { byItem, shipping };
+}
+
+/**
+ * 그날이 지나야 정산서에 들어간다(settlement §4.5 표). 넣지 않을 항목은 null이다. 주문 상태는 PAID만 보고 취소·환급은 항목 상태로 거른다(ADR-0300 결정 9).
+ * 반품 거절로 돌아온 항목은 거절 확정일이다. 표의 기준일이 더 늦으면 그날이다: 반품 기한과 에스크로 구매 확정을 앞지르지 않는다(ADR-0538 결정 3)
+ */
 export function settlementBasisDate(item: MerchOrderItemRecord, order: MerchOrderRecord): string | null {
-  if (!isSettleable(item, order) || order.pg === null) return null;
+  if (!isSettleable(item, order)) return null;
+  const basis = basisByFulfillment(item, order);
+  if (basis === null || item.returnResolvedAt === null) return basis;
+  const denied = kstDateOnly(item.returnResolvedAt);
+  return denied > basis ? denied : basis;
+}
+
+function basisByFulfillment(item: MerchOrderItemRecord, order: MerchOrderRecord): string | null {
+  if (order.pg === null) return null;
   if (item.ticketLinked) {
     if (!item.eventEndsAt) return null;
     return addDays(kstDateOnly(item.eventEndsAt), 1);
@@ -158,7 +241,7 @@ export function settlementBasisDate(item: MerchOrderItemRecord, order: MerchOrde
   return null;
 }
 
-export function productSettlementItem(item: MerchOrderItemRecord, order: MerchOrderRecord, includeShipping = false): ProductSettlementItem | null {
+export function productSettlementItem(item: MerchOrderItemRecord, order: MerchOrderRecord, includeShipping = false, refunded: RefundAllocation = allocateRefunds(order, [item], [])): ProductSettlementItem | null {
   const basisDate = settlementBasisDate(item, order);
   if (!basisDate) return null;
   const includedShipping = includeShipping ? order.shippingFee : 0;
@@ -172,39 +255,57 @@ export function productSettlementItem(item: MerchOrderItemRecord, order: MerchOr
     productId: item.productId,
     productName: item.productName,
     quantity: item.quantity,
-    grossAmount: item.unitAmount * item.quantity + includedShipping,
-    refundedAmount: item.refundedAmount,
+    grossAmount: lineAmount(item) + includedShipping,
+    refundedAmount: refunded.byItem.get(item.itemId) ?? 0,
     commissionRateBp: item.commissionRateBp,
     basisDate,
     returnStatus: item.status,
     eventEndsAt: item.eventEndsAt?.toISOString() ?? null,
-    shipping: { orderFee: order.shippingFee, included: includedShipping },
+    shipping: { orderFee: order.shippingFee, included: includedShipping, refunded: refunded.shipping },
   };
 }
 
 /** 한 판매자의 주문 항목을 정산 대기 금액의 원천으로 묶는다. 기준일은 보지 않는다(기준일이 없거나 지났어도 정산서에 들지 않았으면 대기다). */
 export function unsettledOrders(
-  rows: Iterable<{
-    item: Pick<MerchOrderItemRecord, 'itemId' | 'orderId' | 'status' | 'unitAmount' | 'quantity' | 'refundedAmount'>;
-    order: Pick<MerchOrderRecord, 'status' | 'shippingFee'>;
+  orders: Iterable<{
+    items: readonly (Pick<MerchOrderItemRecord, 'itemId' | 'orderId' | 'status' | 'unitAmount' | 'quantity' | 'refundedAmount'> & Pick<MerchOrderItemRecord, 'statementId'>)[];
+    order: Pick<MerchOrderRecord, 'orderId' | 'status' | 'shippingFee'>;
+    refunds: readonly SettledRefund[];
   }>,
 ): UnsettledOrder[] {
-  const byOrder = new Map<string, UnsettledOrder>();
-  for (const { item, order } of rows) {
-    if (!isSettleable(item, order)) continue;
-    const group = byOrder.get(item.orderId) ?? { orderId: item.orderId, shippingFee: order.shippingFee, items: [] };
-    group.items.push({ itemId: item.itemId, amount: item.unitAmount * item.quantity - item.refundedAmount });
-    byOrder.set(item.orderId, group);
+  const out: UnsettledOrder[] = [];
+  for (const { items, order, refunds } of orders) {
+    const remaining = items.filter((i) => isUnsettled(i) && isSettleable(i, order));
+    if (remaining.length === 0) continue;
+    const refunded = allocateRefunds(order, items, refunds);
+    out.push({
+      orderId: order.orderId,
+      shippingFee: order.shippingFee - refunded.shipping,
+      items: remaining.map((i) => ({ itemId: i.itemId, amount: lineAmount(i) - (refunded.byItem.get(i.itemId) ?? 0) })),
+    });
   }
-  return [...byOrder.values()];
+  return out;
+}
+
+/** 아직 어떤 정산서에 들었다고 표시되지 않은 항목. 표시가 늦을 수 있어 받는 쪽이 정산서와 한 번 더 견준다(ADR-0538 결정 2) */
+export const isUnsettled = (item: Pick<MerchOrderItemRecord, 'statementId'>): boolean => (item.statementId ?? null) === null;
+
+/** 환급이 있는 한 주문의 지금까지의 환급(계산 뒤 환급 미수금의 원천) */
+export function refundedOrder(order: MerchOrderRecord, items: readonly MerchOrderItemRecord[], refunds: readonly SettledRefund[]): RefundedOrder {
+  const refunded = allocateRefunds(order, items, refunds);
+  return {
+    orderId: order.orderId,
+    shippingRefunded: refunded.shipping,
+    items: items.map((i) => ({ itemId: i.itemId, commissionRateBp: i.commissionRateBp, refundedAmount: refunded.byItem.get(i.itemId) ?? 0 })),
+  };
 }
 
 /** 한 주문의 정산 항목. 배송비는 주문에 한 번만 더한다(정산 대상이 된 첫 품목에 붙인다). */
-export function productSettlementItems(items: readonly MerchOrderItemRecord[], order: MerchOrderRecord): ProductSettlementItem[] {
+export function productSettlementItems(items: readonly MerchOrderItemRecord[], order: MerchOrderRecord, refunded: RefundAllocation = allocateRefunds(order, items, [])): ProductSettlementItem[] {
   let shipping = order.shippingFee > 0;
   const out: ProductSettlementItem[] = [];
   for (const item of items) {
-    const row = productSettlementItem(item, order, shipping);
+    const row = productSettlementItem(item, order, shipping, refunded);
     if (!row) continue;
     out.push(row);
     shipping = false;

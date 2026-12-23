@@ -7,7 +7,7 @@ import type {
   MerchRefundOpsConfirmRequest,
   MerchRefundOpsResendRequest,
 } from './merch-refund-ops.js';
-import type { MerchOrderItemRecord, MerchOrderRecord, ProductSettlementItem, UnsettledOrder } from './merch.js';
+import type { MerchOrderItemRecord, MerchOrderRecord, ProductSettlementItem, RefundedOrderPage, UnsettledOrder } from './merch.js';
 import type {
   AcceptBody,
   CancelStatus,
@@ -32,8 +32,12 @@ import type {
 
 // 명단 원천(listAttendees·countAttendees)은 이 포트에 두지 않는다. 운영은 purchase-svc 내부 HTTP(A2-03), 메모리 조립은 MemoryMerchOrderStore를 직접 쓴다(W7-audit A2-17)
 export interface MerchOrderStore {
-  /** 정산 기준일이 [from, to]에 든 항목(상품 정산서 원천). */
-  listSettlementItems(from: string, to: string): Promise<ProductSettlementItem[]>;
+  /** 정산 기준일이 to까지인 항목(상품 정산서 원천). from이 있으면 그날부터의 모든 항목, 없으면 정산서에 들었다는 표시가 없는 항목이다(ADR-0538 결정 1) */
+  listSettlementItems(from: string | undefined, to: string): Promise<ProductSettlementItem[]>;
+  /** 그 정산서에 든 항목에 표시한다. 이미 표시된 항목은 바꾸지 않는다 */
+  markSettled(statementId: string, itemIds: readonly string[]): Promise<void>;
+  /** (끝난 시각, 환급 ID) 차례로 after 뒤의 끝난 환급과, 그 주문들의 지금까지의 환급 */
+  listRefundedOrders(after: { at: Date; refundId: string }, limit: number): Promise<RefundedOrderPage>;
   /** 한 판매자의 결제된 주문 가운데 정산할 수 있는 항목(정산 대기 금액의 원천). 다른 판매자의 줄은 읽지 않는다 */
   listUnsettledOrders(promoterId: string): Promise<UnsettledOrder[]>;
   /** 시험·개발용 넣기(정산 원천 모양). 팬 주문은 ShopOrderStore.insertOrder로 만든다 */

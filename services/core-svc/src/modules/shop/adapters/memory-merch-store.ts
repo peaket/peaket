@@ -1,11 +1,13 @@
 // shop 주문·정산 원천 메모리 저장소(단위 시험·개발).
 import type { MerchOrderStore } from '../domain/merch-ports.js';
-import type { AttendeeRecord, MerchOrderItemRecord, MerchOrderRecord, ProductSettlementItem, UnsettledOrder } from '../domain/merch.js';
-import { productSettlementItems, unsettledOrders } from '../domain/merch.js';
+import type { AttendeeRecord, MerchOrderItemRecord, MerchOrderRecord, ProductSettlementItem, RefundedOrderPage, SettledRefund, UnsettledOrder } from '../domain/merch.js';
+import { allocateRefunds, isUnsettled, productSettlementItems, refundedOrder, unsettledOrders } from '../domain/merch.js';
 
 export class MemoryMerchOrderStore implements MerchOrderStore {
   readonly orders = new Map<string, MerchOrderRecord>();
   readonly items = new Map<string, MerchOrderItemRecord>();
+  /** 끝난 환급(merch_refund CANCELLED) */
+  readonly refunds: SettledRefund[] = [];
 
   async insertOrder(order: MerchOrderRecord, items: readonly MerchOrderItemRecord[]): Promise<void> {
     this.orders.set(order.orderId, { ...order });
@@ -44,28 +46,41 @@ export class MemoryMerchOrderStore implements MerchOrderStore {
     return { bookings: rows.length, tickets: rows.reduce((s, r) => s + r.quantity, 0) };
   }
 
-  async listUnsettledOrders(promoterId: string): Promise<UnsettledOrder[]> {
-    return unsettledOrders(
-      [...this.items.values()].flatMap((item) => {
-        const order = this.orders.get(item.orderId);
-        return item.promoterId === promoterId && order?.promoterId === promoterId ? [{ item, order }] : [];
-      }),
-    );
+  #orders(): { order: MerchOrderRecord; items: MerchOrderItemRecord[]; refunds: SettledRefund[] }[] {
+    return [...this.orders.values()].map((order) => ({
+      order,
+      items: [...this.items.values()].filter((i) => i.orderId === order.orderId),
+      refunds: this.refunds.filter((r) => r.orderId === order.orderId),
+    }));
   }
 
-  async listSettlementItems(from: string, to: string): Promise<ProductSettlementItem[]> {
-    const byOrder = new Map<string, { order: MerchOrderRecord; items: MerchOrderItemRecord[] }>();
-    for (const item of this.items.values()) {
-      const order = this.orders.get(item.orderId);
-      if (!order) continue;
-      const group = byOrder.get(order.orderId) ?? { order, items: [] };
-      group.items.push(item);
-      byOrder.set(order.orderId, group);
-    }
-    const out: ProductSettlementItem[] = [];
-    for (const { order, items } of byOrder.values()) {
-      for (const row of productSettlementItems(items, order)) if (row.basisDate >= from && row.basisDate <= to) out.push(row);
-    }
+  async listUnsettledOrders(promoterId: string): Promise<UnsettledOrder[]> {
+    return unsettledOrders(this.#orders().filter((o) => o.order.promoterId === promoterId));
+  }
+
+  async listSettlementItems(from: string | undefined, to: string): Promise<ProductSettlementItem[]> {
+    const out = this.#orders().flatMap(({ order, items, refunds }) =>
+      productSettlementItems(from === undefined ? items.filter(isUnsettled) : items, order, allocateRefunds(order, items, refunds)).filter((row) => row.basisDate <= to && (from === undefined || row.basisDate >= from)),
+    );
     return out.sort((a, b) => a.basisDate.localeCompare(b.basisDate) || a.itemId.localeCompare(b.itemId));
+  }
+
+  async markSettled(statementId: string, itemIds: readonly string[]): Promise<void> {
+    for (const id of itemIds) {
+      const item = this.items.get(id);
+      if (item && isUnsettled(item)) this.items.set(id, { ...item, statementId });
+    }
+  }
+
+  async listRefundedOrders(after: { at: Date; refundId: string }, limit: number): Promise<RefundedOrderPage> {
+    const refunds = this.refunds
+      .filter((r) => r.refundedAt.getTime() > after.at.getTime() || (r.refundedAt.getTime() === after.at.getTime() && r.refundId > after.refundId))
+      .sort((a, b) => a.refundedAt.getTime() - b.refundedAt.getTime() || a.refundId.localeCompare(b.refundId))
+      .slice(0, limit);
+    const ids = new Set(refunds.map((r) => r.orderId));
+    return {
+      refunds: refunds.map(({ refundId, orderId, refundedAt }) => ({ refundId, orderId, refundedAt })),
+      orders: this.#orders().filter((o) => ids.has(o.order.orderId)).map((o) => refundedOrder(o.order, o.items, o.refunds)),
+    };
   }
 }
