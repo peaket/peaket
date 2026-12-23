@@ -4,7 +4,7 @@ import 'reflect-metadata';
 import { fakeClock } from '@peaket/platform';
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
-import { type AutoCondition, MemorySeatStore } from '../src/modules/inventory/index.js';
+import { type AutoCondition, type HoldResponse, MemorySeatStore } from '../src/modules/inventory/index.js';
 import { autoNextWorld, expectManual, expectPages, ONE, type Page, seatId } from './auto-next-world.js';
 
 const NOW = Date.parse('2026-11-04T03:00:00.000Z');
@@ -57,6 +57,23 @@ describe('자동 배정의 이어 찾기 끝내기 [S-T19]', () => {
     ]);
   });
 
+  test('S-T19 AN-01 ④ 마지막 쪽을 물은 바로 뒤 풀린 자리를 같은 멱등 키의 요청이 먼저 잡으면, 더 묻지 않고도 409가 아니라 그 요청의 처음 응답을 돌려준다', async () => {
+    const w = await world({ seats: 20, cursor: 20 });
+    const who = w.person();
+    const first: HoldResponse[] = [];
+    w.recorder.afterAsk = async (n) => {
+      if (n !== 0) return;
+      w.ev.bits.delete(7);
+      first.push(await w.other(who));
+    };
+    const answer = await w.ask(who);
+    expect(answer.seatIds).toEqual([seatId('R', 7)]);
+    expect([answer]).toEqual(first);
+    expectPages(w, [[0, 20]]);
+    // 재생은 새 시도가 아니라 시도 기록을 남기지 않는다
+    expect(w.attempts.records).toEqual([]);
+  });
+
   test.each<{ no: string; seats: number; cursor: number; pages: Page[] }>([
     { no: '①', seats: 40, cursor: 40, pages: [[0, 32]] },
     { no: '②', seats: 40, cursor: 0, pages: [[0, 32], [32, 8]] },
@@ -78,6 +95,14 @@ describe('자동 배정의 이어 찾기 끝내기 [S-T19]', () => {
     const w = await world({ seats, cursor, free: [free] });
     expect((await w.ask()).seatIds).toEqual([seatId('R', free)]);
     expectPages(w, pages);
+  });
+
+  test('S-T19 AN-03 ④ 연석이 없고 분리를 허용하면(33석, 두 장, 한 칸 걸러 참), 좌석은 연석 묶음에서 모두 봤어도 아직 묻지 않은 분리 묶음을 물어 앞에서부터 두 자리를 잡는다', async () => {
+    const free = Array.from({ length: 16 }, (_, i) => i * 2 + 1);
+    const w = await world({ seats: 33, cursor: 0, free, auto: { ...ONE, count: 2, allowSplit: true } });
+    expect(await w.ask()).toMatchObject({ seatIds: ['R0002', 'R0004'], assignResult: 'FIRST_SPLIT' });
+    // 연석 묶음 32개 뒤에 분리 묶음 둘(좌석 32개와 1개)이 있다
+    expect(w.recorder.pages).toEqual([[0, 32], [32, 2]]);
   });
 
   test('S-T19 AN-04 ① 첫 쪽을 묻기 전에 다른 요청이 공유 커서를 64에서 151로 옮기면, 151부터 이어 물어 남은 자리를 잡는다', async () => {

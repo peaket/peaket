@@ -5,6 +5,7 @@ import { createHotRedis, fakeClock, type HotRedis } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { RedisSeatStore, seatKeys } from '../src/modules/inventory/index.js';
 import { autoNextWorld, type AutoNextWorld, expectManual, expectPages, ONE, type Page, seatId } from '../test/auto-next-world.js';
+import { patient } from './patient-redis.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
 
 let valkey: ValkeyContainer | undefined;
@@ -12,7 +13,7 @@ let redis: HotRedis;
 
 beforeAll(async () => {
   valkey = await startValkey();
-  redis = await createHotRedis({ url: valkey.url });
+  redis = patient(await createHotRedis({ url: valkey.url }));
 });
 
 afterAll(async () => {

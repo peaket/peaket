@@ -26,12 +26,13 @@ const DAY = 86_400_000;
 /** 물은 쪽 하나: [첫 후보 묶음 차례, 묶음 수] */
 export type Page = readonly [start: number, count: number];
 
-/** 저장소를 그대로 부르면서 물은 쪽만 적는다. beforeAsk는 n번째(0부터) 쪽을 묻기 바로 앞에 다른 요청을 끼워 넣는 자리다(답은 바꾸지 않는다) */
+/** 저장소를 그대로 부르면서 물은 쪽만 적는다. beforeAsk·afterAsk는 n번째(0부터) 쪽을 묻기 바로 앞·답을 받은 바로 뒤에 다른 요청을 끼워 넣는 자리다(답은 바꾸지 않는다) */
 class PageRecorder implements SeatStore {
   readonly pages: Page[] = [];
-  /** 물은 쪽마다 첫 묶음의 첫 좌석 색인. 이 조립의 판은 좌석이 한 줄이라 묶음 차례와 같다 */
+  /** 물은 쪽마다 첫 묶음의 첫 좌석 색인. 좌석이 한 줄이라 연석 묶음에서는 묶음 차례와 같다 */
   readonly firstSeats: number[] = [];
   beforeAsk: ((n: number) => Promise<void>) | undefined;
+  afterAsk: ((n: number) => Promise<void>) | undefined;
   constructor(private readonly inner: SeatStore) {}
   hold: SeatStore['hold'] = (i, o) => this.inner.hold(i, o);
   replay: SeatStore['replay'] = (i, o) => this.inner.replay(i, o);
@@ -41,7 +42,9 @@ class PageRecorder implements SeatStore {
     await this.beforeAsk?.(this.pages.length);
     this.pages.push([i.cursor, i.groups.length]);
     this.firstSeats.push(i.groups[0]!.seats[0]!.index);
-    return this.inner.holdAuto(i, o);
+    const r = await this.inner.holdAuto(i, o);
+    await this.afterAsk?.(this.pages.length - 1);
+    return r;
   }
 }
 
@@ -69,13 +72,13 @@ export async function autoNextWorld(store: SeatStore, clock: FakeClock, o: { sea
   const watched = new HoldSeats(recorder, map, sessions, attempts, clock, noSeatSignals, undefined, undefined, map);
   const plain = new HoldSeats(store, map, sessions, new RecordingHoldAttempts(), clock, noSeatSignals, undefined, undefined, map);
   let people = 0;
-  /** 새 계정 하나의 요청 */
-  const request = (uc: HoldSeats, body: { auto: AutoCondition } | { seatIds: string[] }): Promise<HoldResponse> => {
+  /** 새 계정 하나와 그 요청의 멱등 키 */
+  const person = () => {
     const n = ++people;
     const accountId = `acct-${eventId}-${n}`;
     const purchaseSessionId = `ps-${eventId}-${n}`;
     sessions.open({ sessionId: purchaseSessionId, accountId, eventId, journeyId: `jny-${n}`, loginSessionId: `ls-${n}`, key: Buffer.alloc(32, 7) });
-    return uc.execute({ eventId, accountId, purchaseSessionId, idempotencyKey: randomUUID(), body });
+    return { eventId, accountId, purchaseSessionId, idempotencyKey: randomUUID() };
   };
   return {
     eventId,
@@ -83,12 +86,13 @@ export async function autoNextWorld(store: SeatStore, clock: FakeClock, o: { sea
     recorder,
     /** 공유 커서의 칸 이름 */
     cursorField: autoFingerprint(auto),
+    person,
     /** 물은 쪽을 적는 자동 배정 요청 */
-    ask: () => request(watched, { auto }),
-    /** 물은 쪽을 적지 않는 다른 사람의 자동 배정 요청 */
-    other: () => request(plain, { auto }),
+    ask: (who = person()) => watched.execute({ ...who, body: { auto } }),
+    /** 물은 쪽을 적지 않는 다른 자동 배정 요청. who를 주면 그 사람이 같은 멱등 키로 다시 보낸 요청이다 */
+    other: (who = person()) => plain.execute({ ...who, body: { auto } }),
     /** 다른 사람의 직접 선택 */
-    pick: (id: string) => request(plain, { seatIds: [id] }),
+    pick: (id: string) => plain.execute({ ...person(), body: { seatIds: [id] } }),
   };
 }
 
