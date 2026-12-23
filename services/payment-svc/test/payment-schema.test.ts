@@ -73,6 +73,13 @@ const TAG_0042 = '0042_f06_3_payout_batch_postponed_promoters';
 const TAG_0043 = '0043_partition_maintenance_functions';
 /** 운영 결제 도구 원장 보정 표(payment_ops_correction, FEAT-payment-ops-tools-2026-12-18) */
 const TAG_0044 = '0044_payment_ops_correction';
+/** 상품 항목과 처음 배송비를 정산서 전체에서 한 번만(ADR-0525 결정 4, FEAT-partner-merch-money-2026-12-23): 칸과 종류, 인덱스, 검증 */
+const TAG_0045 = '0045_product_settlement_once';
+const TAG_0046 = '0046_product_settlement_once_idx';
+const TAG_0047 = '0047_product_settlement_once_validate';
+/** 이의 제기의 멱등 키(ADR-0525 결정 5, 같은 묶음): 칸, 인덱스 */
+const TAG_0048 = '0048_statement_dispute_key';
+const TAG_0049 = '0049_statement_dispute_key_idx';
 /** 비워 둔 번호(docs/lanes/coord.md)가 있으면 그 자리를 건너 견준다. 지금은 없다(0022를 BAT-600이 채웠다) */
 const RESERVED_ELSEWHERE = new Set<number>([31]);
 const reservedFile = (f: string) => [...RESERVED_ELSEWHERE].some((n) => f.startsWith(`${String(n).padStart(4, '0')}_`));
@@ -120,6 +127,11 @@ const KNOWN_MIGRATIONS: [number, string][] = [
   [42, TAG_0042],
   [43, TAG_0043],
   [44, TAG_0044],
+  [45, TAG_0045],
+  [46, TAG_0046],
+  [47, TAG_0047],
+  [48, TAG_0048],
+  [49, TAG_0049],
 ];
 const ADDED_COLUMN_0012 = 'virtual_account_allowed';
 const ADDED_COLUMN_0014 = 'cancelled_amount';
@@ -709,6 +721,7 @@ describe('마이그레이션 기록(migrations/meta)', () => {
   // BAT-600이 비워 두었던 0022(payment.order_kind)를 채웠다. 비워 둔 번호가 다시 생기면 reservedFile이 그 자리를 건너 견준다
   // FIX-invariant-m3: 0028(미수금 이동 기록 표 이름 바꾸기)을 더했다. 시험 이름은 계획(기존 시험 이름 그대로)에 따라 두고 아래 목록·차례만 따라잡는다
   // FEAT-payment-ops-tools-2026-12-18: 0044(payment_ops_correction)를 더했다. 목록·차례만 따라잡는다
+  // FEAT-partner-merch-money-2026-12-23: 0045~0049(상품 정산 한 번, 이의의 멱등 키)를 더했다. 목록·차례만 따라잡는다
   test('PRF182_PRF183_기록은 0000~0027 차례이고 SQL 파일과 맞는다(0021은 GAT-080 payment_cancel, 0022는 BAT-600 주문 종류, 0023은 fail_reason, 0024는 BAT-425 시도 번호·배상 송금, 0025는 BAT-625 승인 감사, 0026은 BAT-630 보증 충당·KYC 셀러 상태, 0027은 F-07-5 수기 조정·이의 처리)', () => {
     expect(journal.dialect).toBe('postgresql');
     for (const e of journal.entries.filter((x) => RESERVED_ELSEWHERE.has(x.idx))) expect(e.tag, `${e.idx}`).toMatch(new RegExp(`^${String(e.idx).padStart(4, '0')}_`));

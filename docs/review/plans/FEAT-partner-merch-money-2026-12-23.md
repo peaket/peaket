@@ -165,6 +165,9 @@ MV-17 ③(환급 차감), MV-07 ⑤(수수료율이 다른 품목이 함께 정�
 | core-svc `test-int/webhook-merch-grants.int.test.ts` | 정산 원천의 첫 응답을 적어 둔 칸만 본다 | Q-01대로 칸이 더해질 수 있다. 줄의 수와 적어 둔 칸은 그대로 본다 |
 | core-svc `test-int/idempotency-rls.int.test.ts`, `test/review-idempotency-migration.test.ts` | 작업 목록에 `CREATE_PARTNER_PRODUCT` | MV-11 |
 | 상품을 HTTP로 만드는 시험 다섯(core-svc `shop-product.http`·`shop-catalog.http`·`shop-notify.int`·`shop-order.int`, payment-svc `merch-path-e2e.int`) | 만들기에 `Idempotency-Key`를 싣는다 | MV-11. 지금 서버에서도 통과한다 |
+| payment-svc `test/payment-schema.test.ts` | 마이그레이션 목록에 0045~0049 | 구현이 더한 파일이다. 이름을 손으로 적어 이미 적용한 파일이 바뀌거나 빠지는 것을 잡는 목록이라 자동으로 만들지 않는다 |
+| core-svc `test/promoter-contract.migration.test.ts` | 작업 CHECK를 마지막으로 다시 만든 파일을 0072에서 0093으로 | 0093은 0072의 작업 열일곱을 모두 담고 `CREATE_PARTNER_PRODUCT`만 더했다. 스키마와 같은지, 0033의 작업을 빠뜨리지 않는지 보는 단언은 그대로다 |
+| payment-svc `test-int/payment-grpc.int.test.ts` | 표 목록에 `payment_ops_correction` | 앞 묶음(FEAT-payment-ops-tools-2026-12-18)의 0044가 만든 표가 빠져 있었다. 이 묶음과 상관없다 |
 
 core-svc의 배송비 시험 둘(`merch-settlement.test.ts`, `merch-settlement-shipping.test.ts`)은 고치지 않았다. core가 첫 정산 대상 품목의 금액에 배송비를 넣어 주는 것을 붙들고 있다. 칸을 더하는 구현(Q-01의 추천)은 그대로 통과한다. 그 뜻까지 바꾸려면 두 파일을 함께 고쳐야 한다.
 
@@ -230,6 +233,7 @@ core-svc의 배송비 시험 둘(`merch-settlement.test.ts`, `merch-settlement-s
 | test | ac891b2462767abeb | claude-opus-5-6 | 2026-12-23T20:31+09:00 | 2026-12-23T20:45+09:00 |
 | review | aa7cee61423a2f3ec | claude-opus-5-6 | 2026-12-23T20:46+09:00 | 2026-12-23T20:52+09:00 |
 | impl | af0da91d5534fa0c4 | claude-opus-5-6 | 2026-12-23T20:53+09:00 | 2026-12-23T21:55+09:00 |
+| test | ac891b2462767abeb | claude-opus-5-6 | 2026-12-23T21:57+09:00 | 2026-12-23T21:58+09:00 |
 
 ## 리뷰
 

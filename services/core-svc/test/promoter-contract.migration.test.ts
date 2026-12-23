@@ -1,7 +1,7 @@
 // BAT-615 리뷰 2 RV-14: 0033이 `idempotency_record_operation_check`를 drop/re-add하면서 BAT-425(0032)가 더한
 // `SHOP_CANCEL_REFUND_ACCOUNT`를 빠뜨리면 굿즈 지연 환급 계좌 다시 받기 경로의 멱등 기록 INSERT가 23514로 500이 된다.
 // 0033은 그때의 목록을 지키고, 지금 스키마(`schema.ts`의 `idempotencyRecord`)와는 마지막으로 CHECK를 다시 만든
-// 마이그레이션(현재 0072)이 같은지 본다. 뒤 마이그레이션이 앞 목록을 빠뜨리지 않는지도 함께 본다.
+// 마이그레이션(현재 0093)이 같은지 본다. 뒤 마이그레이션이 앞 목록을 빠뜨리지 않는지도 함께 본다.
 import { readFileSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -45,8 +45,8 @@ describe('BAT-615 promoter_contract 마이그레이션', () => {
   });
 
   test('마지막으로 CHECK를 다시 만든 마이그레이션의 작업 목록이 스키마와 같다(RV-14)', () => {
-    // 0072(LCH-150 후기 쓰기·신고 멱등 작업, ADR-0402)가 마지막으로 다시 만들었다
-    expect(latestCheckFile).toBe('0072_review_idempotency.sql');
+    // 0093(상품 만들기 멱등 작업, ADR-0525 결정 5)이 마지막으로 다시 만들었다. 0072(후기 쓰기·신고)의 작업 열일곱에 하나를 더했다
+    expect(latestCheckFile).toBe('0093_partner_product_idempotency.sql');
     expect(latestOps).toEqual(schemaOps);
   });
 
