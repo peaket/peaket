@@ -83,7 +83,7 @@ const productBody = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 const createProduct = (tenant = A, over: Record<string, unknown> = {}) =>
-  svc.http.inject({ method: 'POST', url: '/v1/partner/products', headers: headers(tenant), payload: JSON.stringify(productBody(over)) });
+  svc.http.inject({ method: 'POST', url: '/v1/partner/products', headers: { ...headers(tenant), 'idempotency-key': randomUUID() }, payload: JSON.stringify(productBody(over)) });
 const listProducts = (tenant = A, qs = '') => svc.http.inject({ method: 'GET', url: `/v1/partner/products${qs}`, headers: headers(tenant) });
 const getProduct = (id: string, tenant = A) => svc.http.inject({ method: 'GET', url: `/v1/partner/products/${id}`, headers: headers(tenant) });
 const patchProduct = (id: string, body: Record<string, unknown>, ifMatch?: string, tenant = A) =>

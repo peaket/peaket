@@ -211,7 +211,8 @@ describe('정산 HTTP·유스케이스', () => {
     expect(JSON.parse(event.payload)).toHaveLength(1);
     expect(event.headers['cache-control']).toBe('no-store');
     const product = await svc.http.inject({ method: 'GET', url: '/v1/partner/product-settlements?limit=20', headers: headers() });
-    expect(JSON.parse(product.payload)).toEqual({ items: [], nextCursor: null, awaitingSettlementAmount: 0 });
+    // MV-05(ADR-0525 결정 3): 이 조립에는 상품 주문 원천이 없다. 못 읽은 금액은 0이 아니라 null이다(옛 기대: 늘 0)
+    expect(JSON.parse(product.payload)).toEqual({ items: [], nextCursor: null, awaitingSettlementAmount: null });
     const other = await svc.http.inject({ method: 'GET', url: `/v1/partner/events/${EVENT}/settlements`, headers: headers(B) });
     expect(JSON.parse(other.payload)).toEqual([]);
   });

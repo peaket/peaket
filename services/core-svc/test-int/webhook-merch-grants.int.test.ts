@@ -408,7 +408,8 @@ describe('웹훅 끝점·굿즈 주문·상품 수수료율의 앱 역할 쓰기
     });
     const before = await settlement();
     // 시작 응답: 배송 완료 항목 둘. A의 총액 = 단가 15,000 × 2 + 배송비 3,000(주문에 한 번, settlement.md §4.5)
-    expect(before).toEqual({
+    // 정산이 배송비를 가르는 데 쓰는 칸이 더해질 수 있어 여기 적은 칸만 본다(MV-07, ADR-0525 결정 4). 고치기 뒤 응답은 아래에서 이 응답과 통째로 견준다
+    expect(before).toMatchObject({
       statusCode: 200,
       body: {
         from: BASIS,

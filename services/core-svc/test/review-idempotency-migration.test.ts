@@ -31,6 +31,8 @@ const BEFORE = [
 ];
 /** 0061까지의 core_app 정책 작업 10개(0061_support_inquiry.sql) */
 const APP_BEFORE = ['CREATE_MERCH_ORDER', 'START_MERCH_PAYMENT', 'ACCEPT_MERCH_PAYMENT', 'CREATE_TICKET_ADDON', 'CANCEL_MERCH_ORDER', 'RETURN_MERCH_ORDER', 'SHOP_CANCEL_REFUND_ACCOUNT', 'CREATE_APPEAL', 'CREATE_INQUIRY', 'CREATE_INQUIRY_MESSAGE'];
+/** 0072 뒤에 더한 작업: 상품 만들기(ADR-0525 결정 5, MV-11). 스키마는 지금 목록이고 0072의 문장은 그대로다 */
+const LATER = ['CREATE_PARTNER_PRODUCT'];
 const NEW = ['CREATE_REVIEW', 'CREATE_REVIEW_REPORT'];
 const sorted = (xs: readonly string[]) => [...xs].sort();
 const quoted = (s: string) => [...s.matchAll(/'([A-Z][A-Z0-9_]*)'/g)].map((m) => m[1]!);
@@ -66,7 +68,7 @@ describe('core 0072 후기 멱등 작업', () => {
     expect(sorted(quoted(st!))).toEqual(sorted([...BEFORE, ...NEW]));
     const schema = readFileSync(schemaFile, 'utf8');
     const block = /idempotencyRecordTable\(\[([\s\S]*?)\]\)/.exec(schema)?.[1] ?? '';
-    expect(sorted(quoted(block.replace(/\/\/[^\n]*/g, '')))).toEqual(sorted([...BEFORE, ...NEW]));
+    expect(sorted(quoted(block.replace(/\/\/[^\n]*/g, '')))).toEqual(sorted([...BEFORE, ...NEW, ...LATER]));
   });
 
   test('LCH-150 MIG-72 ③ core_app 읽기·넣기·고치기 정책에만 두 작업을 더하고(기존 10개 유지) 다른 역할 정책·권한은 건드리지 않는다', () => {

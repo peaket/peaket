@@ -1,12 +1,13 @@
-// 상품 목록·굿즈 주문 현황·상품 정산의 읽기(SCR-023, d5 §6.6). 계획 FEAT-partner-merch-screens-2026-12-23 MS-08, MS-11, MS-15~MS-18.
+// 상품 목록·굿즈 주문 현황·상품 정산의 읽기(SCR-023, d5 §6.6). 계획 FEAT-partner-merch-screens-2026-12-23 MS-08, MS-11, MS-15~MS-18과
+// FEAT-partner-merch-money-2026-12-23 MV-05, MV-10, MV-16.
 // 콘솔의 /products, /products/orders, /products?tab=settle을 실제로 연다.
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { flat, held, offline, ok, status } from '../../shared/lib/render.test.harness.mjs';
-import { dialog, everSaid, fieldName, says } from '../../shared/lib/render.test.auth.mjs';
+import { flat, held, offline, ok, optionsOf, status } from '../../shared/lib/render.test.harness.mjs';
+import { dialog, everSaid, says } from '../../shared/lib/render.test.auth.mjs';
 import { choose, inMain, isDead, select, waitAlert } from '../../shared/lib/render.test.event.mjs';
 import {
-  AGAIN, alertsShown, button, buttons, callsOf, claims, complaint, dialogs, DISPUTE, distinctKeys, doneSaid, field, FORBIDDEN, inMainAnyWidth, isOff, itemOf, keysOf, listed, LOADING, lost, MORE, nameOf, openMerch, PHONE, productOf, PRODUCTS, queries, range, RAW, readAll, ready, squash, statementId, statementOf, STATEMENTS, statRow, STATS, statsOf, textOf, thing,
+  AGAIN, alertsShown, button, buttons, callsOf, claims, complaint, dialogs, DISPUTE, distinctKeys, doneSaid, field, FORBIDDEN, inMainAnyWidth, isOff, itemOf, keysOf, listed, LOADING, lost, MORE, nameOf, openMerch, PHONE, productionId, productionOf, PRODUCTIONS, productOf, PRODUCTS, queries, range, RAW, readAll, ready, squash, statementId, statementOf, STATEMENTS, statRow, STATS, statsOf, textOf, thing,
 } from '../../shared/lib/render.test.merch.mjs';
 
 process.env.TZ = 'America/New_York';
@@ -70,6 +71,16 @@ for (const [i, [what, page, route, options, rows]] of LISTS.entries()) {
   });
 }
 
+// RV-16(docs/lanes/lane2-cleanup.md R-1150): 휴대폰 폭에서 버튼이 숨어 있으면 뒤의 줄을 볼 길이 없다
+for (const [i, [what, page, , options, rows]] of LISTS.entries())
+  test(`MS-08 ${'⑤⑥⑦'[i]}-3 ${what}: 휴대폰에서도 [ 더 보기 ]로 끝까지 이어 읽는다`, async (t) => {
+    const s = await openMerch(t, page, options, PHONE);
+    await s.until(() => rows(s).length > 0, what);
+    assert.equal(buttons(s, MORE).length, 1);
+    await readAll(s);
+    assert.deepEqual(rows(s), range(MANY, (n) => n));
+  });
+
 test('MS-08 ⑧ 상품: 조건이 바뀌면 앞 조건의 늦은 답을 버린다', async (t) => {
   const s = await openMerch(t, 'list', { products: [...range(MANY, productOf), ...range(3, (n) => productOf(n, { ticketLinked: true, type: 'PARKING' }), 201)] });
   await ready(s);
@@ -124,19 +135,93 @@ test('MS-15 ① 기간은 KST 날짜다. 오전 9시 전에도, 자정 앞뒤에
   }
 });
 
-test('MS-15 ② 공연으로 거르는 칸이 없고, 통계를 읽을 때 공연을 싣지 않는다. 더 보기는 같은 기간으로 잇는다', async (t) => {
-  // 서버가 공연 ID를 회차 ID와 견줘 늘 0건을 준다. 칸이 있으면 주문이 없다는 거짓이 보인다(계획 Q-02)
-  const s = await openOrders(t, { stats: pagedStats(MANY) });
-  await ready(s);
-  assert.deepEqual(inMain(s, (n) => ['select', 'input'].includes(n.tag) && /공연/.test(fieldName(s, n))), []);
+/* ---------- MV-10 공연으로 거르기(계획 FEAT-partner-merch-money-2026-12-23) ---------- */
+// MS-15 ②('공연으로 거르는 칸이 없다')를 바꾼다. 서버가 공연의 회차로 세므로(MV-09) 이제 고를 수 있다.
+
+const SHOW = /공연/;
+const SHOW_NOTE = '이 공연에서 현장 수령하는 주문만 셉니다. 택배 주문은 공연과 이어지지 않습니다';
+/** 공연마다 다른 주문 수: 전체 9,009건, n번 공연 7,00n건 */
+const byShow = (q) => {
+  const id = q.get('linkedProductionId');
+  const n = id === null ? 0 : Number(id.slice(0, 8));
+  return { ...pagedStats(MANY)(q), totals: { orderCount: id === null ? 9009 : 7000 + n, quantity: 1, deliveryOrderCount: 0, pickupOrderCount: 1, cancelReturnCount: 0 } };
+};
+/** 이어 읽어서라도 이 공연을 고른다 */
+async function pickShow(s, title) {
+  for (let i = 0; !optionsOf(select(s, SHOW)).some((o) => o.text.includes(title)); i += 1) {
+    assert.ok(i < 10, `'${title}'을(를) 고를 수 없다`);
+    const box = select(s, SHOW).parent;
+    const [more] = inMain(s, (n) => n.tag === 'button' && MORE.test(nameOf(n)) && box.contains(n));
+    if (more) await s.click(more);
+    await s.settle();
+  }
+  await choose(s, select(s, SHOW), title);
+}
+
+test('MV-10 ① 고르기 전에는 전체를 세고, 공연을 고르면 그 공연으로 이어 읽으며 무엇을 세는지 알린다. 되돌리면 전체다', async (t) => {
+  const s = await openOrders(t, { stats: byShow });
+  await says(s, '9,009건');
+  assert.ok(!('linkedProductionId' in queries(s, STATS)[0]), '고르지 않았는데 공연을 실었다');
+  assert.ok(!squash(s.shownText()).includes(SHOW_NOTE), '전체를 세면서 한 공연만 센다고 한다');
+  const from = queries(s, STATS).length;
+  await pickShow(s, '공연 2호');
+  await says(s, '7,002건');
+  assert.ok(squash(s.shownText()).includes(SHOW_NOTE), '현장 수령만 센다고 알리지 않는다');
   await choose(s, select(s, '기간'), '최근 7일');
   await ready(s);
   await readAll(s);
-  const asked = queries(s, STATS);
+  const asked = queries(s, STATS).slice(from);
   assert.ok(asked.length > 2);
-  assert.ok(asked.every((q) => !('linkedProductionId' in q)));
-  for (const q of asked.slice(1)) assert.deepEqual([q.from, q.to], ['2026-12-17', '2026-12-23']);
+  for (const q of asked) assert.equal(q.linkedProductionId, productionId(2), '고른 공연을 빠뜨리고 읽었다');
+  await s.change(select(s, SHOW), optionsOf(select(s, SHOW))[0].value);
+  await says(s, '9,009건');
+  assert.ok(!('linkedProductionId' in queries(s, STATS).at(-1)));
 });
+
+test('MV-10 ② 고른 공연에 주문이 없어도 무엇을 세는지 보이고, 읽지 못한 것처럼 말하지 않는다', async (t) => {
+  const none = statsOf({ totals: { orderCount: 0, quantity: 0, deliveryOrderCount: 0, pickupOrderCount: 0, cancelReturnCount: 0 }, daily: [], items: [] });
+  const s = await openOrders(t, { stats: (q) => (q.has('linkedProductionId') ? none : statsOf()) });
+  await pickShow(s, '공연 1호');
+  await says(s, /주문이 없습니다/);
+  assert.ok(squash(s.shownText()).includes(SHOW_NOTE));
+  assert.equal(alertsShown(s), '');
+});
+
+test('MV-10 ③ 공연 목록을 읽지 못하면 실패를 알리고 다시 읽는다. 전체 숫자는 그대로 보인다', async (t) => {
+  const s = await openOrders(t, { stats: byShow, routes: { [PRODUCTIONS]: status(500) } });
+  await waitAlert(s, SHOW, '공연 실패');
+  await says(s, '9,009건');
+  const asked = queries(s, STATS).length;
+  s.server.routes[PRODUCTIONS] = s.real[PRODUCTIONS];
+  await s.click(buttons(s, AGAIN)[0]);
+  await pickShow(s, '공연 1호');
+  await says(s, '7,001건');
+  assert.equal(alertsShown(s), '');
+  assert.equal(queries(s, STATS).length, asked + 1, '공연을 다시 읽으며 숫자까지 다시 읽었다');
+});
+
+test('MV-10 ④ 공연이 100개를 넘어도 모두 고를 수 있다', async (t) => {
+  const s = await openOrders(t, { stats: byShow, productions: range(MANY, productionOf) });
+  await pickShow(s, '공연 130호');
+  await says(s, '7,130건');
+});
+
+test('MV-10 ⑤ 공연을 바꾸는 순간부터 앞 숫자가 없고, 앞 공연의 늦은 답이 덮지 않는다', async (t) => {
+  const s = await openOrders(t, { stats: byShow });
+  await says(s, '9,009건');
+  const late = held(s.real[STATS]);
+  s.server.routes[STATS] = late;
+  await pickShow(s, '공연 1호');
+  assert.ok(!s.shownText().includes('9,009'), '공연을 골랐는데 전체 숫자가 보인다');
+  s.server.routes[STATS] = s.real[STATS];
+  await pickShow(s, '공연 2호');
+  await says(s, '7,002건');
+  late.release();
+  await s.settle();
+  assert.ok(s.shownText().includes('7,002') && !s.shownText().includes('7,001'), '늦은 답이 덮었다');
+});
+
+/* ---------- MS-15 주문 현황(이어서) ---------- */
 
 test('MS-15 ③ 숫자는 고른 기간의 것이다. 바꾸는 순간부터 앞 숫자가 없고, 늦은 답이 덮지 않는다', async (t) => {
   const byPeriod = (q) => statsOf({ totals: { orderCount: q.get('from') === '2026-12-17' ? 7007 : 9009, quantity: 1, deliveryOrderCount: 1, pickupOrderCount: 0, cancelReturnCount: 0 } });
@@ -177,21 +262,40 @@ for (const [n, what, answer] of [['①', '503', status(503)], ['②', '404', sta
   });
 }
 
+/** '정산 대기' 칸: 그 이름과 값과 설명을 담은 가장 작은 자리 */
+const awaitingCell = (s) => {
+  const [label] = inMain(s, (n) => squash(textOf(n)) === '정산 대기');
+  assert.ok(label, '정산 대기 칸이 없다');
+  return squash(textOf(label.parent));
+};
+
 test('MS-16 ⑤ 정산 대기 금액은 답에 없으면 확인할 수 없음이고, 0이면 ₩0이다', async (t) => {
-  /** '정산 대기' 칸: 그 이름과 값만 담은 가장 작은 자리 */
-  const waiting = (s) => {
-    const [label] = inMain(s, (n) => squash(textOf(n)) === '정산 대기');
-    assert.ok(label, '정산 대기 칸이 없다');
-    return squash(textOf(label.parent));
-  };
   for (const [awaiting, words] of [[undefined, /확인할 수 없음/], [0, /₩0(\D|$)/], [1_234_000, /₩1,234,000/]]) {
     await t.test(String(awaiting), async (t2) => {
       const s = await openMerch(t2, 'settle', { statements: [statementOf(1)], routes: awaiting === undefined ? { [STATEMENTS]: ok({ items: [statementOf(1)], nextCursor: null }) } : {}, awaiting });
       await s.until(() => statementsListed(s).length === 1, '정산서');
-      assert.match(waiting(s), words);
-      if (awaiting === undefined) assert.doesNotMatch(waiting(s), /₩/);
+      assert.match(awaitingCell(s), words);
+      if (awaiting === undefined) assert.doesNotMatch(awaitingCell(s), /₩/);
     });
   }
+});
+
+test('MV-05 ⑧ 서버가 대기 금액을 세지 못해 null을 주면 ₩0이 아니라 확인할 수 없음이고, 정산서는 그대로 보인다', async (t) => {
+  const s = await openMerch(t, 'settle', { statements: [statementOf(1)], awaiting: null });
+  await s.until(() => statementsListed(s).length === 1, '정산서');
+  assert.match(awaitingCell(s), /확인할 수 없음/);
+  assert.doesNotMatch(awaitingCell(s), /₩/);
+});
+
+test('MV-16 정산 대기의 글이 셈과 맞다: 정산서에 들지 않은 주문이고, 수수료를 빼기 전이며, 반품 처리 중인 주문은 빠진다', async (t) => {
+  const s = await openMerch(t, 'settle', { statements: [statementOf(1)], awaiting: 1_234_000 });
+  await s.until(() => statementsListed(s).length === 1, '정산서');
+  const said = awaitingCell(s);
+  assert.match(said, /정산서에 (아직 )?(들지|들어가지) 않은/);
+  assert.match(said, /수수료[^.]*(빼기|떼기) 전/);
+  assert.match(said, /반품[^.]*(빠|빼|제외)/);
+  // 옛 글: 기준일이 지난 주문만 모은 금액으로 읽혔다
+  assert.doesNotMatch(said, /지난 주문부터/);
 });
 
 /* ---------- MS-11 이의 제기 ---------- */

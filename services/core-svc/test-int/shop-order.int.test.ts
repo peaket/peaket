@@ -173,7 +173,7 @@ async function product(o: { limitedQty?: number | null; price?: number; attribut
   const r = await svc.http.inject({
     method: 'POST',
     url: '/v1/partner/products',
-    headers: { ...identity.partner(SELLER), 'content-type': 'application/json' },
+    headers: { ...identity.partner(SELLER), 'content-type': 'application/json', 'idempotency-key': randomUUID() },
     payload: JSON.stringify({
       type: 'MERCH',
       name: `시험 굿즈 ${seq}`,

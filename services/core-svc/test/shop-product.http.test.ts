@@ -49,7 +49,7 @@ const body = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 const create = (tenant = TENANT, over: Record<string, unknown> = {}) =>
-  svc.http.inject({ method: 'POST', url: '/v1/partner/products', headers: headers(tenant), payload: JSON.stringify(body(over)) });
+  svc.http.inject({ method: 'POST', url: '/v1/partner/products', headers: { ...headers(tenant), 'idempotency-key': randomUUID() }, payload: JSON.stringify(body(over)) });
 const list = (tenant = TENANT, qs = '') => svc.http.inject({ method: 'GET', url: `/v1/partner/products${qs}`, headers: headers(tenant) });
 const get = (id: string, tenant = TENANT) => svc.http.inject({ method: 'GET', url: `/v1/partner/products/${id}`, headers: headers(tenant) });
 const patch = (id: string, over: Record<string, unknown>, ifMatch?: string, tenant = TENANT) =>
@@ -127,6 +127,71 @@ describe('파트너 상품', () => {
     const draft = await create(TENANT, { name: '초안 상품', status: 'DRAFT' });
     expect(draft.statusCode).toBe(201);
     expect(JSON.parse(draft.payload).status).toBe('DRAFT');
+  });
+});
+
+// ---- 상품 만들기를 다시 보낼 때(계획 FEAT-partner-merch-money-2026-12-23 MV-11, ADR-0525 결정 5) ----
+// 정본: docs/api/guidelines.md §4(키 규칙·오류 이름·돌려주는 응답). 동시에 두 번 온 요청과 실제 DB는 test-int/shop-product-idempotency.int.test.ts가 본다.
+describe('MV-11 상품 만들기의 멱등 키', () => {
+  /** 한 사람의 한 번 누르기. 다시 보내도 신원과 키와 본문이 같다 */
+  const attempt = (tenant = randomUUID()) => {
+    const who = headers(tenant);
+    const key = randomUUID();
+    const send = (over: Record<string, unknown> = {}, extra: Record<string, string> = {}) =>
+      svc.http.inject({ method: 'POST', url: '/v1/partner/products', headers: { ...who, 'idempotency-key': key, ...extra }, payload: JSON.stringify(body({ name: '한 번만 만든 상품', ...over })) });
+    return { tenant, who, key, send };
+  };
+  const madeBy = (tenant: string) => [...store.rows.values()].filter((p) => p.promoterId === tenant).length;
+  const typeOf = (res: { payload: string }) => String(JSON.parse(res.payload).type).split('/').pop();
+
+  test('[ASVS v5.0.0-2.3.4] MV-11 ① 같은 키와 같은 내용이면 상품은 하나이고, 그사이 상품이 바뀌었어도 처음 답(201, 같은 ID와 ETag)이다', async () => {
+    const a = attempt();
+    const first = await a.send();
+    expect(first.statusCode).toBe(201);
+    const made = JSON.parse(first.payload) as { productId: string };
+    const again = await a.send();
+    expect([again.statusCode, again.headers.etag, JSON.parse(again.payload)]).toEqual([201, '"1"', made]);
+    expect((await patch(made.productId, { name: '그사이 고친 이름' }, '"1"', a.tenant)).statusCode).toBe(200);
+    const late = await a.send();
+    expect([late.statusCode, late.headers.etag, JSON.parse(late.payload)]).toEqual([201, '"1"', made]);
+    expect(madeBy(a.tenant)).toBe(1);
+    expect(store.rows.get(made.productId)).toMatchObject({ name: '그사이 고친 이름', version: 2 });
+  });
+
+  test('MV-11 ② 같은 키에 다른 내용이면 422 idempotency-key-reused이고 상품이 늘지 않는다. 다른 키면 새 상품이다', async () => {
+    const a = attempt();
+    await a.send();
+    const other = await a.send({ price: 46_000 });
+    expect([other.statusCode, typeOf(other)]).toEqual([422, 'idempotency-key-reused']);
+    expect(madeBy(a.tenant)).toBe(1);
+    expect((await a.send({}, { 'idempotency-key': randomUUID() })).statusCode).toBe(201);
+    expect(madeBy(a.tenant)).toBe(2);
+  });
+
+  test('MV-11 ③ 키가 없거나 UUID v4가 아니면 400 idempotency-key-invalid이고 만들지 않는다', async () => {
+    const a = attempt();
+    const refused = [await svc.http.inject({ method: 'POST', url: '/v1/partner/products', headers: a.who, payload: JSON.stringify(body()) })];
+    for (const key of ['', 'abc', `"${randomUUID()}"`, '01a1bcf5-fc80-7ddc-85f2-de3db300c745']) refused.push(await a.send({}, { 'idempotency-key': key }));
+    expect(refused.map((r) => [r.statusCode, typeOf(r)])).toEqual(Array(5).fill([400, 'idempotency-key-invalid']));
+    expect(madeBy(a.tenant)).toBe(0);
+  });
+
+  test('MV-11 ④ 422로 거절된 요청은 만들지 않은 것이다. 고쳐서 새 키로 보내면 만들어진다', async () => {
+    const a = attempt();
+    const refused = await a.send({ ticketLinked: true, linkedEventId: null });
+    expect([refused.statusCode, typeOf(refused)]).toEqual([422, 'product-ticket-link-invalid']);
+    expect(madeBy(a.tenant)).toBe(0);
+    expect((await a.send({}, { 'idempotency-key': randomUUID() })).statusCode).toBe(201);
+    expect(madeBy(a.tenant)).toBe(1);
+  });
+
+  test('[ASVS v5.0.0-8.2.2] MV-11 ⑤ 남이 같은 키를 보내면 처음 답을 주지 않고 그 사람의 상품을 따로 만든다', async () => {
+    const [a, b] = [attempt(), attempt()];
+    const mine = JSON.parse((await a.send()).payload) as { productId: string };
+    const theirs = await b.send({}, { 'idempotency-key': a.key });
+    expect(theirs.statusCode).toBe(201);
+    expect((JSON.parse(theirs.payload) as { productId: string }).productId).not.toBe(mine.productId);
+    expect([madeBy(a.tenant), madeBy(b.tenant)]).toEqual([1, 1]);
   });
 });
 

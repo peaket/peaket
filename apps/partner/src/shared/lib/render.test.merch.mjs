@@ -226,14 +226,25 @@ export function merchServer({ items = [], products = [], productions = range(2, 
     return { answer: { orderId: order, pickedUpAt: db.pickedUpAt, items: left.map((x) => ({ itemId: x.itemId, productName: x.productName, optionSummary: x.optionSummary, quantity: x.quantity, status: 'PICKED_UP' })) } };
   });
 
-  /** 만들기는 멱등 키를 받지 않는다(openapi에 없고 컨트롤러도 읽지 않는다). 두 번 오면 상품이 둘이다 */
+  /**
+   * 만들기: 같은 키와 같은 본문이면 처음 답(201, 같은 ID와 ETag), 본문이 다르면 422다(계획 FEAT-partner-merch-money-2026-12-23 MV-11).
+   * 서버는 키가 없으면 400이다. 여기서는 받아 두고 두 번 오면 둘을 만든다. 키를 실었는지는 MV-12 ①이 본다
+   */
   const create = async (req) => {
-    const body = (await contractOf('PartnerProductCreate')).parse(JSON.parse(req.body));
+    const key = req.headers['idempotency-key'];
+    const seen = key === undefined ? undefined : db.keys.get(`create ${key}`);
+    if (seen && seen.print !== String(req.body)) return REUSED();
+    const made = seen?.answer ?? (await make(JSON.parse(req.body)));
+    if (key !== undefined) db.keys.set(`create ${key}`, { print: String(req.body), answer: structuredClone(made) });
+    return new Response(JSON.stringify(made), { status: 201, headers: { 'content-type': 'application/json', etag: '"1"' } });
+  };
+  const make = async (sent) => {
+    const body = (await contractOf('PartnerProductCreate')).parse(sent);
     const made = productOf(900 + db.products.length, { ...body, status: body.status === 'DRAFT' ? 'DRAFT' : 'ON_SALE', version: 1, ...linkOf(body.ticketLinked ? body.linkedEventId : null), attributes: body.attributes ?? {}, stockTotal: body.limitedQty ?? null, stockRemaining: body.limitedQty ?? null });
     (await contractOf('PartnerProductDetail')).parse(made);
     db.products.push(made);
     addProduct(made);
-    return new Response(JSON.stringify(made), { status: 201, headers: { 'content-type': 'application/json', etag: '"1"' } });
+    return made;
   };
   /** 연결 회차의 공연. 모르는 회차면 null이다 */
   const linkOf = (event) => ({ linkedProductionId: linked[event]?.productionId ?? null, linkedProductionTitle: linked[event]?.title ?? null });

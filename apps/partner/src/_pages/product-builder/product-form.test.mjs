@@ -1,12 +1,12 @@
 // 상품 만들기·고치기(SCR-023, d5 §6.6, openapi createPartnerProduct·updatePartnerProduct). 계획 FEAT-partner-merch-screens-2026-12-23 MS-12~MS-14.
-// 콘솔의 /products/new와 /products/[id]를 실제로 연다. 상품 만들기에는 멱등 키가 없다(계약과 서버 모두). 대역도 두 번 받으면 둘을 만든다.
+// 콘솔의 /products/new와 /products/[id]를 실제로 연다. 만들기는 멱등 키를 싣는다(계획 FEAT-partner-merch-money-2026-12-23 MV-11·MV-12).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { held, offline, ok, optionsOf, status } from '../../shared/lib/render.test.harness.mjs';
-import { fill, says } from '../../shared/lib/render.test.auth.mjs';
+import { dialog, fill, goOn, says } from '../../shared/lib/render.test.auth.mjs';
 import { cancelDialog, choose, chosenValue, detailOf, eventOf, inMain, select, shownChoice, waitAlert } from '../../shared/lib/render.test.event.mjs';
 import {
-  AGAIN, alertsShown, button, buttons, callsOf, complaint, CREATE, dialogs, eventId, field, FORBIDDEN, LOADING, LOSSES, MORE, openMerch, PRODUCT, PRODUCTION, productionId, PRODUCTIONS, productId, productionOf, productOf, range, squash, textOf, UPDATE,
+  AGAIN, alertsShown, button, buttons, callsOf, complaint, CREATE, dialogs, distinctKeys, eventId, field, FORBIDDEN, IN_PROGRESS, LOADING, LOSSES, MORE, openMerch, PRODUCT, PRODUCTION, productionId, PRODUCTIONS, productId, productionOf, productOf, range, squash, textOf, UPDATE,
 } from '../../shared/lib/render.test.merch.mjs';
 
 const NAME = /^상품명/;
@@ -111,28 +111,83 @@ test('MS-12 ④ 두 번 눌러도, 답이 온 뒤 화면이 바뀌기 전에 또
   assert.equal(s.db.products.length, 1);
 });
 
+/* ---------- MV-12 답을 잃은 만들기(계획 FEAT-partner-merch-money-2026-12-23) ---------- */
+// MS-12 ⑤⑥⑧을 바꾼다. 서버가 멱등 키를 받으므로(MV-11), 같은 내용을 다시 저장하는 것은 더 만드는 일이 아니라 처음 답을 듣는 일이다.
+
+/** 만들기에 실은 키를 누른 차례대로. 클라이언트가 저절로 다시 보낸 것은 같은 키라 하나로 센다 */
+const createKeys = (s) => distinctKeys(s, CREATE);
+const MAYBE_MADE = /만들어졌을 수|만들어졌는지|이미 만들|저장됐을 수|됐을 수|되었을 수/;
+/** 서버는 만들었는데 답을 잃은 폼 */
+async function lostForm(t, broken) {
+  const s = await openMerch(t, 'new');
+  s.server.routes[CREATE] = broken(s.real[CREATE]);
+  await fillGoods(s);
+  await save(s);
+  await waitAlert(s, MAYBE_MADE, '만들어졌을 수 있다는 알림');
+  assert.deepEqual(s.moves, []);
+  s.server.routes[CREATE] = s.real[CREATE];
+  return s;
+}
+
 for (const [i, [what, broken]] of LOSSES.entries()) {
-  const n = ['⑤', '⑥', '⑧'][i];
-  test(`MS-12 ${n} 서버는 만들었는데 ${what} 답을 잃으면, 저장됐을 수 있으니 확인하라고 하고 다시 눌러도, 칸을 고쳐 눌러도 바로 하나 더 만들지 않는다`, async (t) => {
-    const s = await openMerch(t, 'new');
-    s.server.routes[CREATE] = broken(s.real[CREATE]);
-    await fillGoods(s);
+  test(`MV-12 ${'①②③'[i]} 서버는 만들었는데 ${what} 답을 잃으면, 같은 내용으로 다시 저장할 때 묻지 않고 같은 키로 보내 그 상품의 고치기 화면으로 간다`, async (t) => {
+    const s = await lostForm(t, broken);
     await save(s);
-    await waitAlert(s, /./, '답을 잃음');
-    assert.match(alertsShown(s), /확인|됐을 수|되었을 수/, '만들어졌을 수 있다는 것을 알리지 않는다');
-    s.server.routes[CREATE] = s.real[CREATE];
-    await save(s);
-    await s.settle();
-    assert.equal(s.db.products.length, 1, '묻지 않고 같은 상품을 또 만들었다');
-    assert.equal(field(s, NAME).value, '새 응원봉', '적은 값을 지웠다');
-    // 물었으면 그만두고, 칸을 고친 뒤 누른다. 고쳤다고 앞의 것이 만들어지지 않은 게 되지 않는다
-    if (dialogs(s).length > 0) await cancelDialog(s);
-    await fill(s, PRICE, '46000');
-    await save(s);
-    await s.settle();
-    assert.equal(s.db.products.length, 1, '칸을 고쳤더니 묻지 않고 또 만들었다');
+    await s.until(() => s.moves.length > 0, '이동');
+    assert.equal(dialogs(s).length, 0);
+    assert.equal(s.db.products.length, 1, '같은 상품을 또 만들었다');
+    assert.equal(createKeys(s).length, 1, '다시 보내며 새 키를 만들었다');
+    assert.match(createKeys(s)[0] ?? '', /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/, '멱등 키를 싣지 않았다');
+    assert.equal(await follow(s), s.db.products[0].productId);
+    assert.equal(alertsShown(s), '');
   });
 }
+
+test('MV-12 ④ 답을 잃은 뒤 내용을 고쳐 저장하면, 이미 만들어졌을 수 있다고 묻고 그러겠다고 하기 전에는 보내지 않는다. 그러겠다고 하면 새 키로 하나 더 만든다', async (t) => {
+  const s = await lostForm(t, LOSSES[0][1]);
+  await fill(s, PRICE, '46000');
+  const before = creates(s);
+  await save(s);
+  assert.match(textOf(dialog(s)), MAYBE_MADE);
+  await cancelDialog(s);
+  await s.settle();
+  assert.deepEqual([creates(s), s.db.products.length], [before, 1], '그만뒀는데 보냈다');
+  assert.match(field(s, PRICE).value, /^46,?000$/, '적은 값을 지웠다');
+  await save(s);
+  await goOn(s);
+  await s.until(() => s.moves.length > 0, '이동');
+  assert.deepEqual(s.db.products.map((p) => p.price), [45_000, 46_000]);
+  assert.equal(createKeys(s).length, 2);
+  assert.equal(await follow(s), s.db.products[1].productId);
+});
+
+test('MV-12 ⑤ 고쳤다가 처음 내용으로 되돌려 저장하면 처음 키로 보내 처음 상품으로 간다', async (t) => {
+  const s = await lostForm(t, LOSSES[0][1]);
+  await fill(s, PRICE, '46000');
+  await save(s);
+  await cancelDialog(s);
+  await fill(s, PRICE, '45000');
+  await save(s);
+  if (dialogs(s).length > 0) await goOn(s);
+  await s.until(() => s.moves.length > 0, '이동');
+  assert.deepEqual([s.db.products.length, createKeys(s).length], [1, 1]);
+  assert.equal(await follow(s), s.db.products[0].productId);
+});
+
+test('MV-12 ⑥ 서버에 닿지 못했거나(연결 실패) 앞 요청을 처리하는 중이어도, 다시 저장하면 상품은 하나다', async (t) => {
+  for (const [what, answer] of [['연결 실패', offline], ['처리 중', IN_PROGRESS]]) {
+    await t.test(what, async (t2) => {
+      const s = await openMerch(t2, 'new', { routes: { [CREATE]: answer } });
+      await fillGoods(s);
+      await save(s);
+      await waitAlert(s, /./, what);
+      s.server.routes[CREATE] = s.real[CREATE];
+      await save(s);
+      await s.until(() => s.moves.length > 0, '이동');
+      assert.deepEqual([s.db.products.length, createKeys(s).length], [1, 1]);
+    });
+  }
+});
 
 test('MS-12 ⑦ 거절(422·403)이면 만들어지지 않은 것이라, 적은 값을 두고 고쳐 바로 다시 보낼 수 있다', async (t) => {
   for (const [what, answer, words] of [['422', status(422, 'product-type-invalid'), /유형/], ['403', FORBIDDEN, /권한|관리자|할 수 없/]]) {

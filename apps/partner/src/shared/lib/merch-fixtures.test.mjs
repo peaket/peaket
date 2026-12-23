@@ -58,7 +58,7 @@ test('MS 준비 ④ 송장 파일은 줄마다 판정하고, 지문은 파일의
   assert.equal((await table[IMPORT](await upload(csv(...range(5001, row)), KEY(3)))).status, 422);
 });
 
-test('MS 준비 ⑤ 쪽은 커서로 이어지고, 상품은 쪽을 나눈 뒤 상태로 거른다. 상품 만들기는 멱등 키를 보지 않는다', async () => {
+test('MS 준비 ⑤ 쪽은 커서로 이어지고, 상품은 쪽을 나눈 뒤 상태로 거른다. 상품 만들기는 같은 키면 처음 상품이고 본문이 다르면 422다', async () => {
   const { table, db } = merchServer({ items: range(120, itemOf), products: [...range(20, productOf), productOf(21, { status: 'HIDDEN' })] });
   const first = await (await table[ITEMS](read('x', '?limit=100'))).json();
   const second = await (await table[ITEMS](read('x', `?limit=100&cursor=${encodeURIComponent(first.nextCursor)}`))).json();
@@ -67,7 +67,16 @@ test('MS 준비 ⑤ 쪽은 커서로 이어지고, 상품은 쪽을 나눈 뒤 �
   assert.equal(hidden.items.length, 0);
   assert.ok(hidden.nextCursor);
   const body = { type: 'MERCH', name: '응원봉', price: 1, ticketLinked: false, fulfillments: ['PICKUP'], status: 'DRAFT' };
-  for (let i = 0; i < 2; i += 1) assert.equal((await table[CREATE](write('/v1/partner/products', body, { 'idempotency-key': KEY(1) }))).status, 201);
+  const create = async (n, over = {}) => {
+    const answer = await table[CREATE](write('/v1/partner/products', { ...body, ...over }, { 'idempotency-key': KEY(n) }));
+    return [answer.status, answer.status === 201 ? (await answer.json()).productId : null];
+  };
+  const made = await create(1);
+  assert.equal(made[0], 201);
+  assert.deepEqual(await create(1), made);
+  assert.deepEqual(await create(1, { price: 2 }), [422, null]);
+  assert.equal(db.products.length, 22);
+  assert.equal((await create(2))[0], 201);
   assert.equal(db.products.length, 23);
 });
 

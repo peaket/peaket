@@ -317,9 +317,16 @@ for (const [n, what, answer] of [['⑪', '연결 실패', offline], ['⑫', '500
   });
 }
 
-test('MS-10 ⑬ 송장을 적는 사이 다른 줄을 처리해 목록이 다시 읽혔고 그동안 남이 그 주문에 송장을 넣었으면, 모르고 덮지 않는다', async (t) => {
+/** 줄의 [송장 등록] 대신 고르기 칸으로 고른다 */
+async function writeInvoiceByField(s, n, number) {
+  await s.change(orderSelect(s), itemId(n));
+  await pickCarrier(s);
+  await s.change(field(s, NUMBER), number);
+}
+// RV-13(docs/lanes/lane2-cleanup.md R-1150): 줄의 버튼으로 고른 때만 보던 것을 고르기 칸으로 고른 때까지 본다
+for (const [n, how, write] of [['⑬', '줄의 버튼', writeInvoice], ['⑬-2', '고르기 칸', writeInvoiceByField]]) test(`MS-10 ${n} ${how}으로 골라 송장을 적는 사이 다른 줄을 처리해 목록이 다시 읽혔고 그동안 남이 그 주문에 송장을 넣었으면, 모르고 덮지 않는다`, async (t) => {
   const s = await open(t, { items: [...range(5, itemOf), returning(9)] });
-  await writeInvoice(s, 3, NUM);
+  await write(s, 3, NUM);
   const THEIRS = '99990000111';
   Object.assign(s.db.items[2], { version: 9, status: 'SHIPPED', trackingCarrier: 'POST', trackingNo: THEIRS });
   await confirmReturn(s, 9);

@@ -7,7 +7,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
-import { promoter } from '../src/modules/catalog/adapters/db/schema.js';
+import { event as eventTable, place, production, promoter } from '../src/modules/catalog/adapters/db/schema.js';
 import { MemoryHeldTickets, MemoryMerchPayments, MemoryMerchStock, merchVoucherToken } from '../src/modules/shop/index.js';
 import { FakeIdentity, quiet, testMedia } from '../test/support.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
@@ -280,5 +280,83 @@ describe('파트너 굿즈 배송·반품(실제 PostgreSQL)', () => {
       payload: JSON.stringify({ reason: '배송 준비', format: 'CSV' }),
     });
     expect(noReauth.statusCode).toBe(403);
+  });
+
+  // 계획 FEAT-partner-merch-money-2026-12-23 MV-09(ADR-0525 결정 6). 옛 코드는 공연 ID를 회차 ID와 견줘 늘 0건이었다.
+  // 주문에는 회차 ID만 있어 공연과 잇는 일은 실제 event 표로 본다. 메모리 저장소에는 그 표가 없다
+  describe('MV-09 공연으로 거른 주문 현황', () => {
+    /** 판매자 하나의 공연 둘과 주문. 공연 가에는 회차가 둘이다 */
+    async function shows() {
+      const seller = randomUUID();
+      await admin.db.insert(promoter).values({ id: seller, legalName: '(주)공연별굿즈' });
+      const venue = randomUUID();
+      await admin.db.insert(place).values({ id: venue, name: '피켓홀', address: '서울 어딘가 1', region: '서울', createdBy: seller });
+      const show = async () => {
+        const id = randomUUID();
+        await admin.db.insert(production).values({ id, promoterId: seller, placeId: venue, title: '겨울 공연', genre: '콘서트', saleReview: 'DRAFT' });
+        return id;
+      };
+      const round = async (productionId: string) => {
+        const id = randomUUID();
+        await admin.db.insert(eventTable).values({ id, productionId, promoterId: seller, venueId: null, openAt: new Date('2027-01-01T00:00:00Z'), startsAt: new Date('2027-02-01T10:00:00Z'), endsAt: new Date('2027-02-01T12:00:00Z') });
+        return id;
+      };
+      const [light, stick] = [randomUUID(), randomUUID()];
+      const order = async (o: { fulfillment: 'DELIVERY' | 'PICKUP' | 'WALLET'; eventId: string | null; at: string; items: { productId: string; quantity: number; status?: string }[] }) => {
+        const orderId = randomUUID();
+        let slotId: string | null = null;
+        if (o.fulfillment === 'PICKUP') {
+          const productId = randomUUID();
+          await admin.pool.query("insert into product (id, promoter_id, type, name, status, price, fulfillments, updated_at) values ($1, $2, 'MERCH', '자리', 'DRAFT', 10000, array['PICKUP'], now())", [productId, seller]);
+          slotId = randomUUID();
+          await admin.pool.query('insert into pickup_slot (id, product_id, event_id, starts_at, ends_at, ticket_holders_only) values ($1, $2, $3, $4, $5, false)', [slotId, productId, o.eventId, new Date(NOW), new Date(NOW + 3_600_000)]);
+        }
+        await admin.pool.query(
+          `insert into merch_order (id, account_id, promoter_id, event_id, fulfillment, status, amount, stock_reserved_until, pg, pg_store, escrow, shipping_fee, pickup_slot_id, ordered_at)
+           values ($1, $2, $3, $4, $5, 'PAID', 10000, now(), 'SIMULATOR', 'STANDARD', false, 0, $6, $7)`,
+          [orderId, randomUUID(), seller, o.eventId, o.fulfillment, slotId, new Date(o.at)],
+        );
+        for (const i of o.items)
+          await admin.pool.query(
+            `insert into merch_order_item (id, order_id, promoter_id, event_id, product_id, product_name, quantity, unit_amount, commission_rate_bp, status, fulfillment, ticket_linked)
+             values ($1, $2, $3, $4, $5, '굿즈', $6, 10000, 1000, $7, $8, $9)`,
+            [randomUUID(), orderId, seller, o.eventId, i.productId, i.quantity, i.status ?? 'READY', o.fulfillment, o.fulfillment === 'WALLET'],
+          );
+      };
+      const [a, b] = [await show(), await show()];
+      const [a1, a2, b1] = [await round(a), await round(a), await round(b)];
+      await order({ fulfillment: 'PICKUP', eventId: a1, at: '2026-11-01T01:00:00Z', items: [{ productId: light, quantity: 2 }, { productId: stick, quantity: 1, status: 'CANCELLED' }] });
+      await order({ fulfillment: 'PICKUP', eventId: a2, at: '2026-11-02T01:00:00Z', items: [{ productId: light, quantity: 3 }] });
+      await order({ fulfillment: 'PICKUP', eventId: b1, at: '2026-11-02T02:00:00Z', items: [{ productId: stick, quantity: 40 }] });
+      await order({ fulfillment: 'DELIVERY', eventId: null, at: '2026-11-03T01:00:00Z', items: [{ productId: light, quantity: 500 }] });
+      await order({ fulfillment: 'WALLET', eventId: a1, at: '2026-11-03T02:00:00Z', items: [{ productId: randomUUID(), quantity: 6000 }] });
+      return { seller, a, b, a1, light, stick, order, h: identity.partner(seller) };
+    }
+    const stats = async (h: Record<string, string>, query = '') => {
+      const res = await svc.http.inject({ method: 'GET', url: `/v1/partner/merch-order-stats?from=2026-11-01&to=2026-11-05${query}`, headers: h });
+      expect(res.statusCode, res.payload).toBe(200);
+      return JSON.parse(res.payload) as { totals: Record<string, number>; daily: { date: string; orderCount: number }[]; items: { productId: string; orderCount: number; quantity: number }[]; nextCursor: string | null };
+    };
+    const NONE = { totals: { orderCount: 0, quantity: 0, deliveryOrderCount: 0, pickupOrderCount: 0, cancelReturnCount: 0 }, daily: [], items: [], nextCursor: null };
+
+    test('MV-09 ① 고른 공연의 모든 회차에 이어진 현장 수령 주문만, 합계·날짜별·상품별에서 같은 조건으로 센다', async () => {
+      const s = await shows();
+      const seen = await stats(s.h, `&linkedProductionId=${s.a.toUpperCase()}`);
+      expect(seen.totals).toEqual({ orderCount: 2, quantity: 5, deliveryOrderCount: 0, pickupOrderCount: 2, cancelReturnCount: 1 });
+      expect(seen.daily).toEqual([{ date: '2026-11-01', orderCount: 1 }, { date: '2026-11-02', orderCount: 1 }]);
+      expect(seen.items.map((i) => [i.productId, i.orderCount, i.quantity])).toEqual([[s.light, 2, 5], [s.stick, 1, 0]]);
+      const first = await stats(s.h, `&linkedProductionId=${s.a}&limit=1`);
+      const next = await stats(s.h, `&linkedProductionId=${s.a}&limit=1&cursor=${encodeURIComponent(first.nextCursor!)}`);
+      expect([next.items.map((i) => i.productId), next.totals]).toEqual([[s.stick], seen.totals]);
+      // 거르지 않은 값은 지금과 같다
+      expect((await stats(s.h)).totals).toEqual({ orderCount: 4, quantity: 545, deliveryOrderCount: 1, pickupOrderCount: 3, cancelReturnCount: 1 });
+    });
+
+    test('[ASVS v5.0.0-8.2.2] MV-09 ② 남의 공연, 없는 공연, 회차 ID는 모두 같은 0건이다', async () => {
+      const [mine, other] = [await shows(), await shows()];
+      // 남의 공연에서 내 굿즈를 나눠 준 주문이 있어도 그 공연으로는 거르지 못한다
+      await mine.order({ fulfillment: 'PICKUP', eventId: other.a1, at: '2026-11-04T01:00:00Z', items: [{ productId: mine.light, quantity: 1 }] });
+      for (const id of [other.a, randomUUID(), mine.a1]) expect(await stats(mine.h, `&linkedProductionId=${id}`)).toEqual(NONE);
+    });
   });
 });

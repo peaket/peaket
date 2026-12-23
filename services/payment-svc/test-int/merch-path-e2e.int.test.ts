@@ -250,7 +250,7 @@ async function createProduct(over: Record<string, unknown>): Promise<string> {
   const res = await core.http.inject({
     method: 'POST',
     url: '/v1/partner/products',
-    headers: { ...identity.partner(PROMOTER), 'content-type': 'application/json' },
+    headers: { ...identity.partner(PROMOTER), 'content-type': 'application/json', 'idempotency-key': randomUUID() },
     payload: JSON.stringify({
       type: 'MERCH',
       name: '시험 굿즈',

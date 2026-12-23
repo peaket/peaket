@@ -14,6 +14,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { checkServerActionsKey } from '../../packages/config/next/server-actions-key.mjs';
 import { DEMO_SECRETS_FILE, bootstrapOf, cookiesOf, demoAuth, demoUuid, httpsJson, prepareDemoSecrets, totpAt, readSeed } from './demo-auth.mjs';
+import { demoSecrets } from './demo-objects.mjs';
 import { gatewayCertArgs } from './gateway-objects.mjs';
 
 const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
@@ -224,6 +225,50 @@ test('W12S-04 ③ serverActionsKey가 없는 예전 파일에는 그 값만 채�
     const third = prepareDemoSecrets({ secretsFile: f });
     assert.equal(readFileSync(f, 'utf8'), afterFill, '다시 부르면 비밀 파일이 바뀐다(멱등이 아니다)');
     assert.equal(third.secrets.serverActionsKey, filled.serverActionsKey, '다시 부르면 serverActionsKey가 바뀐다');
+  });
+});
+
+// ---------- MV-14 굿즈 교환권 열쇠(계획 FEAT-partner-merch-money-2026-12-23) ----------
+// 로컬 서버 묶음(dev-stack.mjs)과 kind 무대는 core-svc의 비밀을 demo-core에서 받는다. 열쇠가 없으면 현장 수령 확인이 늘 503이다.
+// 비밀 파일 안의 칸 이름은 정하지 않고, core가 받는 값으로 찾는다.
+const VOUCHER_ENV = 'PEAKET_MERCH_VOUCHER_KEY';
+const givenBy = (out) => demoSecrets({ keys: out.secrets, bootstrap: out.bootstrap });
+const voucherOf = (out) => givenBy(out).find((o) => o.metadata?.name === 'demo-core')?.stringData?.[VOUCHER_ENV];
+const bytesOf = (key) => Buffer.from(key, /[-_]/.test(key) ? 'base64url' : 'base64').length;
+
+test('[ASVS v5.0.0-13.3.1] MV-14 ① 새 비밀 파일은 교환권 열쇠를 무작위로 만들어 core에만 준다', async () => {
+  await withTempSecrets(({ file }) => {
+    const [a, b] = ['a', 'b'].map((n) => prepareDemoSecrets({ secretsFile: file(n) }));
+    const key = voucherOf(a);
+    assert.equal(typeof key, 'string', `demo-core에 ${VOUCHER_ENV}가 없다`);
+    assert.ok(bytesOf(key) >= 32, '교환권 열쇠가 32바이트보다 짧다');
+    assert.notEqual(key, voucherOf(b), '컴퓨터마다 같은 열쇠다(저장소에 적힌 값이거나 무작위가 아니다)');
+    const others = givenBy(a).filter((o) => o.metadata?.name !== 'demo-core');
+    assert.ok(others.length > 0);
+    for (const o of others) assert.ok(!JSON.stringify(o).includes(VOUCHER_ENV) && !JSON.stringify(o).includes(key), `${o.metadata?.name}에도 교환권 열쇠를 주었다`);
+    // 다른 용도의 비밀을 돌려 쓰지 않는다
+    const same = Object.entries(a.secrets).filter(([, v]) => v === key);
+    assert.equal(same.length, 1, '다른 비밀과 같은 값이다');
+    assert.equal(voucherOf(prepareDemoSecrets({ secretsFile: file('a') })), key, '다시 켜니 열쇠가 바뀌어 앞서 준 교환권이 모두 틀린 것이 된다');
+  });
+});
+
+test('MV-14 ② 교환권 열쇠가 없던 예전 비밀 파일에는 그 열쇠만 채우고 다른 값은 바꾸지 않는다', async () => {
+  await withTempSecrets(({ file }) => {
+    const f = file('old');
+    const key = voucherOf(prepareDemoSecrets({ secretsFile: f }));
+    const old = JSON.parse(readFileSync(f, 'utf8'));
+    const [name] = Object.entries(old).find(([, v]) => typeof v === 'string' && v === key) ?? [];
+    assert.ok(name, '교환권 열쇠가 비밀 파일에 없다');
+    delete old[name];
+    writeFileSync(f, `${JSON.stringify(old, null, 2)}\n`);
+    const filled = voucherOf(prepareDemoSecrets({ secretsFile: f }));
+    assert.ok(typeof filled === 'string' && bytesOf(filled) >= 32, '빠진 교환권 열쇠를 채우지 않았다');
+    const now = JSON.parse(readFileSync(f, 'utf8'));
+    assert.equal(now[name], filled);
+    delete now[name];
+    assert.deepEqual(now, old, '채워 넣으면서 다른 비밀 값을 바꿨다');
+    assert.equal(voucherOf(prepareDemoSecrets({ secretsFile: f })), filled, '다시 부르면 열쇠가 바뀐다');
   });
 });
 

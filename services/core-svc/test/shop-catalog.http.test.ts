@@ -87,7 +87,7 @@ const body = (over: Record<string, unknown> = {}) => ({
   ...over,
 });
 const create = (over: Record<string, unknown> = {}, tenant = TENANT) =>
-  svc.http.inject({ method: 'POST', url: '/v1/partner/products', headers: headers(tenant), payload: JSON.stringify(body(over)) });
+  svc.http.inject({ method: 'POST', url: '/v1/partner/products', headers: { ...headers(tenant), 'idempotency-key': randomUUID() }, payload: JSON.stringify(body(over)) });
 const createId = async (over: Record<string, unknown> = {}) => {
   const res = await create(over);
   expect(res.statusCode, res.payload).toBe(201);

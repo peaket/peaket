@@ -603,6 +603,28 @@ test('HOT-250 core-svc 배포 단위: 명단 파일 확인 키는 ExternalSecret
   assert.equal((container.env ?? []).some((e) => e.name === FILE_KEY_ENV), false, `${FILE_KEY_ENV}를 env에 두었다`);
 });
 
+// ---- FEAT-partner-merch-money-2026-12-23 MV-15: 굿즈 교환권 열쇠 ----
+// 없으면 운영의 현장 수령 확인(POST /v1/partner/merch-pickups)이 늘 503이다. 이름과 경로는 계획 §6.2가 정했다.
+const VOUCHER_KEY_ENV = 'PEAKET_MERCH_VOUCHER_KEY';
+
+test('MV-15 ① core-svc 배포 단위: 교환권 열쇠는 ExternalSecret 경로로만 오고, 서비스 파드가 받는 Secret에 든다 [ASVS v5.0.0-13.3.1]', () => {
+  const v = load('core-svc');
+  assert.deepEqual((v.externalSecret?.data ?? []).filter((d) => d.secretKey === VOUCHER_KEY_ENV), [{ secretKey: VOUCHER_KEY_ENV, remoteRef: { key: 'core/merch-voucher-key' } }]);
+  assertNoSecrets(v, [VOUCHER_KEY_ENV], 'core-svc');
+  for (const { file, v: over } of overlays('core-svc')) if (over) assert.equal(envOf(over, file)[VOUCHER_KEY_ENV], undefined, `${file}: 비밀을 env에 두었다`);
+  const { objects, error } = renderCoreNs('core-svc', 'staging', ['externalSecret.environment=staging', 'image.tag=', `image.digest=sha256:${'a'.repeat(64)}`, 'diagnose.bucket=peaket-staging-diagnose']);
+  assert.equal(error, undefined, error);
+  const rendered = findObject(objects, 'ExternalSecret', 'core-svc');
+  assert.deepEqual(rendered?.spec.data.filter((d) => d.secretKey === VOUCHER_KEY_ENV), [{ secretKey: VOUCHER_KEY_ENV, remoteRef: { key: 'peaket/staging/core/merch-voucher-key' } }]);
+  assert.deepEqual(findObject(objects, 'Deployment', 'core-svc')?.spec.template.spec.containers[0].envFrom, [{ secretRef: { name: rendered.spec.target.name } }]);
+});
+
+test('MV-15 ② 비밀 목록에 교환권 열쇠 한 줄이 있고, 배포 값과 같은 경로·쓰는 곳·바꾸는 법이 적혀 있다', () => {
+  const rows = readFileSync(join(REPO, 'docs/security/secrets-and-keys.md'), 'utf8').split(/\r?\n/).filter((l) => l.startsWith('|') && l.includes(VOUCHER_KEY_ENV));
+  assert.equal(rows.length, 1, `docs/security/secrets-and-keys.md에 ${VOUCHER_KEY_ENV} 줄이 하나가 아니다`);
+  for (const words of [/교환권/, /core\/merch-voucher-key/, /core-svc/, /교체/]) assert.match(rows[0], words);
+});
+
 // ---- F-07-12-todo-addr: 파트너 홈 할 일 카드 원천 주소(계획 docs/review/plans/F-07-12-todo-addr.md §2 AD-06, ADR-0506) ----
 // 정본: 업무 gRPC 주소는 <워크로드>-grpc:<포트>(ADR-0285 결정 5·6), 포트는 메시 원천 deploy/platform/mesh/port-allow.yaml.
 test('F-07-12-todo-addr AD-06 ① core-svc가 할 일 카드 원천 셋의 주소를 받고 포트가 메시 원천과 같다', () => {
