@@ -439,7 +439,7 @@
 
 결함은 모두 이 고침 앞부터 있던 것이다. 자세한 것은 계획 `docs/review/plans/FIX-hold-list-atomic-2026-12-22.md` §5와 '구현 리뷰'. 아래 `inventory/`는 `services/purchase-svc/src/modules/inventory/`다.
 
-- IR-02(중간): 맞는 자리가 없으면 자동 배정이 후보 쪽을 늘 32번 부른다. 후보 묶음이 32개 이하면 같은 쪽만 되풀이한다(`inventory/application/hold-seats.ts` `case 'NEXT'`의 `break`가 `for`가 아니라 `switch`만 빠져나간다). 20석·40석 등급에서 요청 하나가 좌석 Valkey를 4.9~11.5ms 붙들었다. 본 묶음 수가 전체에 이르면 `for`를 끝낸다.
+- ~~IR-02(중간): 맞는 자리가 없으면 자동 배정이 후보 쪽을 늘 32번 부른다. 후보 묶음이 32개 이하면 같은 쪽만 되풀이한다(`inventory/application/hold-seats.ts` `case 'NEXT'`의 `break`가 `for`가 아니라 `switch`만 빠져나간다). 20석·40석 등급에서 요청 하나가 좌석 Valkey를 4.9~11.5ms 붙들었다. 본 묶음 수가 전체에 이르면 `for`를 끝낸다.~~ — **닫힘(2026-12-23, R-1143 FIX-auto-next-loop-2026-12-23)**: 다음 쪽의 후보 묶음을 이미 모두 물었으면 끝낸다. '본 묶음 수가 전체에 이르면'은 겹쳐 본 것과 건너뛴 것 때문에 맞지 않아 쓰지 않았다. 매진 뒤 요청 하나가 묻는 횟수는 32번에서 20·40석 1~2번, 320석 1~6번으로 줄었다. 1,000석·1,500석 등급에서 커서가 가운데면 17번·25번이고, 시간이 줄었는지는 이 측정으로 말할 수 없다. 계획 `docs/review/plans/FIX-auto-next-loop-2026-12-23.md`.
 - ~~IR-03(낮음): 주문 생성이 홀드를 확인한 직후 같은 세션의 바꾸기가 끼어들면 주문의 좌석과 홀드의 좌석이 달라진다. 뒤에 더한 좌석을 만료까지 놓지 못하거나, 결제가 실패한 뒤 살아 있는 홀드가 404이고 바꾸기의 200 본문에 이미 풀린 좌석이 들어갈 수 있다. 실패 해제 Lua(`inventory/adapters/pin-lua.ts` `RELEASE_FAILED_LUA`)가 푼 좌석을 목록에서도 빼고, 세션 끝의 해제(`inventory/adapters/hold-lifecycle-lua.ts` `HOLD_RELEASE_LUA`)가 묶이지 않은 좌석은 풀게 한다.~~ — **닫힘(2026-12-23, R-1145 FIX-hold-overlap-2026-12-23)**: 결제 실패 해제가 푼 좌석을 목록에서도 빼고, 세션 끝과 예매 제한의 해제가 묶인 좌석만 두고 나머지를 푼다. 주문의 좌석과 홀드의 좌석이 달라지는 일 자체는 막지 않는다. 뒤에 남은 것은 아래 절에 있다.
 - ~~IR-08(낮음): 판매 설정을 읽지 못하면(core-svc 장애, 사본 수명도 지남) 새 홀드는 503인데 조회·연장·해제·바꾸기·주문 확인은 500이다. `SaleConfigUnavailable`을 `inventory/application/manage-holds.ts` `#listed`는 `NOT_READY`로, `inventory/adapters/redis-order-holds.ts` `check`는 `STORE_UNAVAILABLE`로 바꾼다.~~ — **닫힘(2026-12-23, R-1145 FIX-hold-overlap-2026-12-23)**: 조회·연장·결제 화면 진입·해제·바꾸기와 주문 확인이 모두 503이다. 판매 설정을 못 읽은 것이 아닌 다른 오류는 그대로 던진다.
 - ~~홀드·자동 배정 Lua(`inventory/adapters/hold-lua.ts`·`auto-hold-lua.ts`)의 좌석 키 만료 시각 `keepUntil`(`ARGV` 7)이 `NaN`·`Infinity`·`1e20`이면 비트(좌석이 잡혔다는 표시)를 켠 뒤 오류로 끝난다. 지금 조립에서는 그런 값이 오지 않는다. 목록 만료 시각(IR-06)처럼 글의 꼴로 거른다.~~ — **닫힘(2026-12-23, R-1145 FIX-hold-overlap-2026-12-23)**: 1 이상의 10진 정수 글(16자리 이하)이 아니면 아무것도 쓰지 않고 인자 오류로 끝난다. 다른 Lua의 `keepUntil`은 아래 절에 남는다.
@@ -464,3 +464,10 @@
 - 만료·묶기·실패 해제·해제·바꾸기 등 다른 Lua는 아직 `keepUntil`을 `tonumber`로만 본다. 지금은 틀린 값이 오지 않는다. 홀드·자동 배정과 같은 규칙으로 넓힌다.
 - 구현 리뷰 IR-03(낮음, 시험 대역): 메모리 자동 배정(`inventory/adapters/memory-seat-store.ts`)은 `keepUntil`을 세대 키·멱등 기록·정지 뒤에 본다. 세대 키가 없는 회차에서 `NaN`이면 Redis는 인자 오류, 메모리는 `NOT_READY`다. 두 `keepUntil` 검사를 세대 키 앞으로 옮기고 HL-17에 한 줄을 더한다. 운영에는 영향이 없다.
 - 재지 못한 것: 홀드 Lua의 p99 한도 300µs를 이 PC에서 확인하지 못했다. 세 번 쟀지만 옛 판도 412~721µs로 한도를 넘어 판정할 수 없었다(셋째는 다른 시험이 없을 때였다. 앞 묶음이 한가할 때 잰 값은 289µs). 옛 판과 새 판의 차이는 모두 잡음 안이었다. 한가할 때 `loadtest/micro/lua-compare.mjs`를 `--only hold-4`로 다시 돌린다. 위 절의 S-T27 정식 부하와 함께 잰다.
+
+## FIX-auto-next-loop-2026-12-23 뒤에 남은 일(2026-12-23, R-1143)
+
+둘 다 이 고침 앞부터 있던 것이다. 자세한 것은 계획 `docs/review/plans/FIX-auto-next-loop-2026-12-23.md` §4와 '구현 리뷰'.
+
+- 공유 커서(모든 요청이 함께 쓰는 '여기까지 나갔다' 표시)가 지나간 빈자리를 자동 배정이 찾지 못한다(중간, 구현 리뷰 IR-01). 좌석은 수동 선택으로 살 수 있다. ① 팔리지 않은 자리: 분리 허용의 묶음 하나에는 좌석이 32개까지 들어 있는데 두 장만 잡아도 커서가 그 묶음을 지나간다. 600석이 한 칸 걸러 찬 등급에서 한 명씩 두 장을 사면 빈자리 300개 가운데 38개만 나가고 20번째 사람부터 409다. ② 돌아온 자리: 한 바퀴 돈 뒤에는 '처음 32개'와 '공유 커서부터 끝까지'만 본다. 320석이 매진된 뒤 100번 자리가 풀리면 409이고 10번 자리면 잡는다. 정본 `docs/features/seat-hold.md` §3 '2026-11-13 HOT-080 구현'의 '커서가 목록을 한 바퀴 돌아 돌아온 좌석도 찾는다'와 어긋난다. 고치는 길: 처음으로 돌아온 뒤에는 공유 커서로 건너뛰지 않고 아직 묻지 않은 후보로 간다(①에도 맞아 보이나 돌려 보지는 않았다).
+- IR-03(낮음): 통합 시험의 `patient`(`services/purchase-svc/test-int/patient-redis.ts`)는 호출 마감만 5초로 늘린다. 소켓에 쓰기 전의 100ms 제한(`REDIS_COMMAND_TIMEOUT_MS`)은 남아, PC가 바쁘면 AN-08이 드물게 깨질 수 있다. 또 그 오류(`TimeoutError`)는 `isRedisUnavailable`(`packages/platform/src/redis.ts`)에 들지 않아 503이 아닌 다른 오류로 올라간다. 운영에서는 호출 마감이 대개 먼저 끊는다.
