@@ -7,6 +7,7 @@
 // 환경 값: EVENT_ID RATE WARM_S MAIN_S(진입 단계) 또는 EVENT_ID TOKENS_TOTAL TOKENS_RATE(정렬 비교)
 //          (+ v1-common.js의 주소·신원). 토큰 번호 i는 두 경우 모두 0부터 센다.
 import exec from 'k6/execution';
+import { Counter } from 'k6/metrics';
 import { envInt, envStr, jsonOf, QUEUE_BASE, vcall } from './v1-common.js';
 
 const EVENT_ID = envStr('EVENT_ID');
@@ -24,6 +25,12 @@ const NEEDED = RATE * (MAIN_S + 1) + WARM_SLOTS + 2;
 const USERS = RATE * (WARM_S + MAIN_S) + 2;
 /** TOKENS_TOTAL을 주면 그 수만큼 만든다(F-08-4는 정확한 사람 수를 안다). 없으면 진입 단계 셈을 쓴다 */
 const TOTAL = TOKENS_TOTAL > 0 ? TOKENS_TOTAL : Math.max(NEEDED, Math.ceil(USERS * 1.5));
+
+// 모자란 까닭(MSR-040-tokens-2026-12-24): R-1125의 회차들은 시작하지 못한 반복과 거절된 요청을 가르지 못했다. 회차마다 끝에 한 줄로 남긴다
+const made = new Counter('tokens_made');
+const FAILED = ['http_429', 'http_503', 'http_other', 'no_response', 'bad_body'];
+const failed = Object.fromEntries(FAILED.map((k) => [k, new Counter(`tokens_failed_${k}`)]));
+const failureOf = (status) => (status === 201 ? 'bad_body' : status === 0 ? 'no_response' : status === 429 || status === 503 ? `http_${status}` : 'http_other');
 
 export const options = {
   scenarios: {
@@ -56,5 +63,15 @@ export function tokens() {
   const token = r.status === 201 ? jsonOf(r)?.preverifyToken : undefined;
   if (typeof token === 'string') {
     console.log(JSON.stringify({ i, token }));
+    made.add(1);
+  } else {
+    failed[failureOf(r.status)].add(1);
   }
+}
+
+/** 회차 요약 한 줄(표준 출력). 실행 도구가 ordering.mjs tokenPassStats로 읽는다. dropped는 가상 사용자가 모자라 시작하지 못한 반복이다 */
+export function handleSummary(data) {
+  const count = (name) => data.metrics[name]?.values?.count ?? 0;
+  const reasons = Object.fromEntries(FAILED.map((k) => [k, count(`tokens_failed_${k}`)]).filter(([, n]) => n > 0));
+  return { stdout: `${JSON.stringify({ kind: 'token_pass', made: count('tokens_made'), dropped: count('dropped_iterations'), failed: reasons })}\n` };
 }

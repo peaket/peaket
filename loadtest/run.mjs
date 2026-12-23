@@ -42,7 +42,7 @@ import { pollStages } from './lib/model.mjs';
 import { seatCount } from './lib/seats.mjs';
 import { accountRef, pidOf, sidOf } from './lib/users.mjs';
 import { DEFAULTS, SCENARIOS, UsageError, V1_ENTRY_SCENARIO, V1_SCENARIOS, parseArgs } from './runner/args.mjs';
-import { alignOrderingOpen, fillOrderingTokens, orderingStageProblem, spearman, tightOrderingOpen, tokenAgeProblem } from './runner/ordering.mjs';
+import { alignOrderingOpen, fillOrderingTokens, orderingStageProblem, spearman, tightOrderingOpen, tokenAgeProblem, tokenBudgetMs, tokenPassStats } from './runner/ordering.mjs';
 import { writeStagedFile } from './runner/staging.mjs';
 import { assertLocalConfig, compareExperiment, experimentFor, manifestNotes, renderComparison } from './runner/split-compare.mjs';
 import { paymentVuPlan } from './runner/vu-plan.mjs';
@@ -3819,6 +3819,8 @@ const ORDERING_BATCH_WINDOW_MS = 2000;
 const ORDERING_DRAND = Object.freeze({ genesisMs: 1_692_803_367_000, periodMs: 3_000, minDelayMs: 3_000 });
 /** 100k 루트 공시 실측 3.9초 + 1.1초 여유 [가정, F-08-4-t1 계획]. 제품의 비콘 최소 지연은 바꾸지 않는다 */
 const ORDERING_ROOT_BUDGET_MS = 5_000;
+/** 토큰 회차 수의 안전 상한 [가정]. 실제 한도는 토큰 수명이다(tokenBudgetMs) */
+const ORDERING_TOKEN_PASSES = 20;
 
 /**
  * 회차 일정 사본(q:{event:E}:cfg)의 lobbyShuffle·openBatch를 바꾼다(seed-cli는 K1 모양으로 연다).
@@ -3901,8 +3903,9 @@ try {
 /**
  * 사전 검증 토큰을 측정 전에 한 번 만든다(v1-entry-tokens.js). k6는 준비 시나리오와 본 시나리오의 VU 상태를 잇지 못하므로
  * 토큰을 파일로 떼어 낸다(2026-11-24 리허설 고침). 모자란 수는 다음 회차가 채우고 끝까지 모자라면 시작하지 않는다(fillOrderingTokens).
+ * 회차마다 k6 로그(`prep-k6-<회차>.log`)와 `prep.json`을 실패한 실행에도 남긴다(R-1125의 fifo r2·r3은 남은 것이 없어 까닭을 가르지 못했다).
  */
-async function prepareOrderingTokens({ pod, hostDir, eventId, need, start, rate, runTag, outDir }) {
+async function prepareOrderingTokens({ pod, hostDir, eventId, need, start, rate, budgetMs, runTag, outDir }) {
   onNode(['rm', '-f', `${hostDir}/out/prep.ndjson`]);
   const runPass = async (plan, attempt) => {
     const file = `out/prep-${attempt}.ndjson`;
@@ -3910,19 +3913,33 @@ async function prepareOrderingTokens({ pod, hostDir, eventId, need, start, rate,
     const env = { EVENT_ID: eventId, TOKENS_TOTAL: plan.total, TOKENS_START: plan.start, TOKENS_RATE: plan.rate, RUN_TAG: runTag };
     putNodeFile(hostDir, 'token.env', `${Object.entries(env).map(([k, v]) => `${k}=${v}`).join('\n')}\n`);
     const timeout = Math.max(120_000, Math.ceil(plan.total / Math.max(1, plan.rate)) * 4000 + 300_000);
+    // 회차가 오류로 끝나도 그때까지 만든 토큰과 로그는 읽는다
+    let error;
     await kc(
       ['-n', NS, 'exec', pod, '--', 'sh', '-c', `cd /work && set -a && . ./token.env && set +a && rm -f ${file} ${log} && k6 run --quiet --no-usage-report --log-format=raw --console-output=${file} loadtest/scenarios/v1-entry-tokens.js > ${log} 2>&1`],
       { timeout },
-    );
-    return onNode(['sh', '-c', `cat ${hostDir}/${file} 2>/dev/null || true`], { stdio: ['ignore', 'pipe', 'ignore'] });
+    ).catch((e) => {
+      error = String(e.message ?? e).split('\n')[0];
+    });
+    const read = (f) => onNode(['sh', '-c', `cat ${hostDir}/${f} 2>/dev/null || true`], { stdio: ['ignore', 'pipe', 'ignore'] });
+    const k6log = read(log);
+    writeFileSync(join(outDir, `prep-k6-${attempt}.log`), k6log);
+    return { text: read(file), stats: tokenPassStats(k6log), ...(error ? { error } : {}) };
   };
-  const { rows, attempts, firstAtMs } = await fillOrderingTokens({ need, start, rate, runPass, nowMs: () => Date.now() });
+  const filled = await fillOrderingTokens({ need, start, rate, maxAttempts: ORDERING_TOKEN_PASSES, maxEmpty: 3, budgetMs, runPass, nowMs: () => Date.now() }).catch((e) => {
+    writeFileSync(join(outDir, 'prep.json'), JSON.stringify({ need, rate, budgetMs, attempts: e.attempts ?? [], problem: e.message }, null, 2));
+    throw e;
+  });
+  const { rows, attempts, firstAtMs } = filled;
   const lines = [...rows.entries()]
     .sort(([a], [b]) => a - b)
     .map(([i, token]) => JSON.stringify({ i, token }))
     .join('\n');
   putNodeFile(hostDir, 'out/prep.ndjson', `${lines}\n`);
-  const prep = { need, made: rows.size, rate, attempts, firstAtMs, path: '/work/out/prep.ndjson' };
+  // k6가 읽을 파일을 노드에서 다시 센다(옮기다 잘리면 재는 도중에 토큰 없는 진입이 된다)
+  const placed = Number(onNode(['sh', '-c', `grep -c '"token"' ${hostDir}/out/prep.ndjson || true`]).trim());
+  if (placed !== need) throw new Error(`발생기에 놓인 사전 검증 토큰이 ${placed}개다(필요 ${need}개). 측정을 시작하지 않는다`);
+  const prep = { need, made: rows.size, rate, budgetMs, attempts, firstAtMs, path: '/work/out/prep.ndjson' };
   writeFileSync(join(outDir, 'prep.json'), JSON.stringify(prep, null, 2));
   return prep;
 }
@@ -4061,7 +4078,10 @@ async function runOrdering(a, runTag) {
       await createObject(generatorPod({ name, cpus: a.cpus, memoryMi: a.memoryMi, hostDir, deadlineS: Math.min(11400, Math.ceil(busyS * 2 + 900)), ...(split ? { index: sg.index } : {}) }));
     }
     for (const p of pods) await waitPodReady(p);
-    const prep = await prepareOrderingTokens({ pod: pods[0], hostDir, eventId, need: needTokens, start: tokenStart, rate: a.tokenRate, runTag, outDir });
+    // 토큰을 다 만든 뒤 오픈까지: 아래 earliestMs의 40초 + 로비 + 예열, 라운드 맞추기(한 주기 + 여유 이하), 파일 옮기기 10초 [가정]
+    const untilOpenMs = 40_000 + (prepS + a.warmS) * 1000 + ORDERING_DRAND.periodMs + ORDERING_ROOT_BUDGET_MS + 10_000;
+    const budgetMs = tokenBudgetMs({ untilOpenMs, mainMs: (2 + mainS) * 1000 });
+    const prep = await prepareOrderingTokens({ pod: pods[0], hostDir, eventId, need: needTokens, start: tokenStart, rate: a.tokenRate, budgetMs, runTag, outDir });
 
     // 토큰을 만든 뒤에 최종 오픈 시각을 정한다(로비 참가는 오픈 전이어야 하고, 토큰은 15분 안에 쓴다).
     // safe: 루트 공시가 drand 라운드보다 늦어 late_root로 멈추지 않게, 라운드 여유가 5초 이상인 가장 이른 시각을 고른다.

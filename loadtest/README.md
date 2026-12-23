@@ -205,6 +205,7 @@ node loadtest/run.mjs gw limits --from <a/sweep.json>,<b/sweep.json> --saturatio
 
 ## 알아 둘 것
 
+- `v1 ordering`은 측정 전에 사전 검증 토큰을 필요한 수만큼 만듭니다. 모자라면 토큰 수명(15분) 안에서 끝낼 수 있는 동안 남은 수만 다시 만들고, 그래도 모자라거나 세 회차 이어서 하나도 못 만들면 k6 본 실행 전에 멈춥니다. 회차마다 만든 수·놓친 반복·거절 상태는 실패한 실행에도 `prep.json`과 `prep-k6-<회차>.log`에 남습니다.
 - 가상 사용자 수 상한은 발생기 메모리 × 0.6 ÷ 가상 사용자당 2MiB [가정]로 잡습니다(`run.mjs`의 `ASSUMED_VU_MI`). 보정이 잰 값은 0.9~1.3MB라 넉넉한 쪽입니다(docs/verification.md §3.9 '보정 결과'). 대상이 느려져 가상 사용자가 모자라면 `dropped_iterations`가 생겨 그 실행은 무효입니다.
 - 이 PC에서 발생기 하나(CPU 4개)가 놓침 없이 보내는 도착률은 1,000/s까지였습니다(2026-11-03 보정). 그보다 높으면 CPU가 남아도 드물게 반복을 놓쳐 무효가 될 수 있습니다(docs/verification.md §3.9 '보정 결과').
 - K4(변경분 연결 5,000개)는 `v0 seat-deltas`의 받는 파드(가벼운 Node 클라이언트), K5는 `k5/seatmap-lab.mjs`, K10은 `v0 gate`, K9는 `--hpa-timeline`으로 잽니다. K6(봇)·K8(경보)은 그 측정 단계(BOT-170·OPS-500)에서 함께 잽니다(docs/verification.md §3.10).

@@ -134,34 +134,83 @@ export function mergeTokenRows(previous, text) {
 
 /**
  * 사전 검증 토큰을 필요한 수만큼 채운다. 모자라면 남은 수만 다음 회차에 낮은 속도로 만들고, 한 회차가 실패해도 다음 회차로 간다.
- * `runPass(plan, attempt)`는 회차를 돌리고 결과 파일의 글을 준다. 끝까지 모자라면 던진다(모자란 채 재기 시작하지 않는다).
+ * `runPass(plan, attempt)`는 회차를 돌리고 결과 파일의 글이나 `{ text, stats, error }`를 준다. 끝까지 모자라면 던진다(모자란 채 재기 시작하지 않는다).
  * `firstAtMs`는 쓸 토큰을 처음 만든 회차를 시작한 때다(가장 오래된 토큰의 나이, tokenAgeProblem).
+ *
+ * 회차 수가 아니라 토큰 수명이 진짜 한도다(MSR-040-tokens-2026-12-24). 회차마다 만드는 비율은 서버 상태에 따라 21%~100%로 흔들려
+ * 네 회차 상한은 수명이 남은 실행도 버렸다(R-1125 fifo r2·r3). 그래서 실행기는 `budgetMs`(첫 토큰부터 만들 수 있는 시간, tokenBudgetMs)를 주고,
+ * 그 안에 끝나지 않을 회차는 시작하지 않는다. `maxEmpty`번 이어서 하나도 못 만들면 서버가 답하지 않는 것으로 보고 일찍 멈춘다.
  */
-export async function fillOrderingTokens({ need, start, rate, maxAttempts = 4, retryRate = 500, runPass, nowMs }) {
+export async function fillOrderingTokens({ need, start, rate, maxAttempts = 4, retryRate = 500, budgetMs = Infinity, maxEmpty = Infinity, runPass, nowMs }) {
   let rows = new Map();
   let firstAtMs = null;
+  let empty = 0;
+  let stopped = `회차 상한 ${maxAttempts}번`;
   const attempts = [];
   for (let attempt = 0; attempt < maxAttempts; attempt++) {
     const plan = tokenPassPlan({ need, made: rows.size, start, rate, attempt, retryRate });
     if (plan === null) break;
     const startedAtMs = nowMs();
+    const passMs = (Math.ceil(plan.total / plan.rate) + 1) * 1000;
+    if (firstAtMs !== null && startedAtMs + passMs > firstAtMs + budgetMs) {
+      stopped = `다음 회차 ${passMs / 1000}초가 토큰 수명 안에 끝나지 않는다(첫 토큰 뒤 ${Math.round((startedAtMs - firstAtMs) / 1000)}초 지남, 한도 ${Math.round(budgetMs / 1000)}초)`;
+      break;
+    }
+    const before = rows.size;
+    const entry = { attempt, ...plan, startedAtMs };
     try {
-      rows = mergeTokenRows(rows, await runPass(plan, attempt));
+      const out = await runPass(plan, attempt);
+      const { text, stats = null, error } = typeof out === 'string' ? { text: out } : out;
+      rows = mergeTokenRows(rows, text);
       if (rows.size > 0) firstAtMs ??= startedAtMs;
-      attempts.push({ attempt, ...plan, made: rows.size });
+      attempts.push({ ...entry, made: rows.size, ...(stats ? { stats } : {}), ...(error ? { error } : {}) });
     } catch (e) {
-      attempts.push({ attempt, ...plan, made: rows.size, error: e instanceof Error ? e.message : String(e) });
+      attempts.push({ ...entry, made: rows.size, error: e instanceof Error ? e.message : String(e) });
+    }
+    empty = rows.size > before ? 0 : empty + 1;
+    if (empty >= maxEmpty) {
+      stopped = `하나도 못 만든 회차가 ${empty}번 이어졌다`;
+      break;
     }
   }
   if (rows.size < need) {
-    const detail = attempts.map((a) => `#${a.attempt + 1} ${a.made}/${need} (${a.rate}/s${a.error ? `, 실패: ${a.error}` : ''})`).join(', ');
-    throw new Error(`사전 검증 토큰이 모자란다: ${rows.size} < ${need} (${detail})`);
+    const detail = attempts.map((a) => `#${a.attempt + 1} ${a.made}/${need} (${a.rate}/s${passReason(a.stats)}${a.error ? `, 실패: ${a.error}` : ''})`).join(', ');
+    const err = new Error(`사전 검증 토큰이 모자란다: ${rows.size} < ${need}. 멈춘 까닭: ${stopped} (${detail})`);
+    err.attempts = attempts;
+    throw err;
   }
   return { rows, attempts, firstAtMs };
 }
 
+const passReason = (stats) => (stats ? `, 놓침 ${stats.dropped}${Object.entries(stats.failed ?? {}).map(([k, n]) => `, ${k} ${n}`).join('')}` : '');
+
+/** 토큰 회차의 k6 로그에서 v1-entry-tokens.js가 끝에 쓴 요약 줄을 읽는다. 없으면 null(모른다) */
+export function tokenPassStats(log) {
+  for (const line of String(log ?? '').split(/\r?\n/).reverse()) {
+    if (!line.startsWith('{')) continue;
+    try {
+      const o = JSON.parse(line);
+      if (o?.kind === 'token_pass') return { made: o.made, dropped: o.dropped, failed: o.failed };
+    } catch {
+      // 잘린 줄은 요약이 아니다
+    }
+  }
+  return null;
+}
+
+/** 사전 검증 토큰의 수명 15분(docs/features/queue-admission.md §3 '사전 검증')과 본구간 끝 뒤에 남길 여유 */
+const TOKEN_TTL_MS = 900_000;
+const TOKEN_MARGIN_MS = 30_000;
+
+/** 첫 토큰부터 토큰 만들기에 쓸 수 있는 시간. `untilOpenMs`는 다 만든 뒤 오픈까지, `mainMs`는 오픈부터 마지막 진입까지다 */
+export function tokenBudgetMs({ untilOpenMs, mainMs, ttlMs = TOKEN_TTL_MS, marginMs = TOKEN_MARGIN_MS }) {
+  const budget = ttlMs - marginMs - untilOpenMs - mainMs;
+  if (!(budget > 0)) throw new Error(`토큰 수명 ${ttlMs / 1000}초 안에 오픈 준비 ${untilOpenMs / 1000}초와 본구간 ${mainMs / 1000}초가 들어가지 않는다. 인원을 줄이거나 속도를 올린다`);
+  return budget;
+}
+
 /** 가장 먼저 만든 토큰이 본구간이 끝나기 전에(여유 30초 포함) 만료되면 까닭, 아니면 null. 토큰 수명은 15분이다(docs/features/queue-admission.md §3 '사전 검증') */
-export function tokenAgeProblem({ firstAtMs, endAtMs, ttlMs = 900_000, marginMs = 30_000 }) {
+export function tokenAgeProblem({ firstAtMs, endAtMs, ttlMs = TOKEN_TTL_MS, marginMs = TOKEN_MARGIN_MS }) {
   const shortMs = endAtMs + marginMs - (firstAtMs + ttlMs);
   if (shortMs <= 0) return null;
   return `먼저 만든 사전 검증 토큰이 측정 중에 만료된다: 만료가 본구간 끝 + ${marginMs / 1000}초보다 ${shortMs}ms 이르다. 토큰 속도(--token-rate)를 올리거나 인원을 줄인다`;
