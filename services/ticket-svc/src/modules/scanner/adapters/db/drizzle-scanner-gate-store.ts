@@ -379,6 +379,11 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
           createdAt: new Date(i.nowMs).toISOString(),
         });
       };
+      // 이 묶음의 표를 수락·돌려주기·회차 취소와 같은 행 잠금으로 줄 세운다(transfer-refund §3.1·§9 4번, offline-gate O-T18). 잠금을 얻은 뒤의 문장들이
+      // 키·상태·앞 기록을 새로 읽으므로, 겹친 수락이 먼저 끝났으면 옛 QR은 KEY_REVOKED다. 같은 표의 두 IN도 이 잠금으로 한 차례씩 최신 PASS를 본다.
+      // 묶음이 엇갈려도 교착하지 않게 회차 취소처럼 티켓 ID 차례로 한 번에 잡는다. 회차 일련번호(scanner_seq)보다 늘 먼저다
+      const ticketIds = sql.join([...new Set(i.scans.map((s) => s.ticketId))].map((id) => sql`${id}::uuid`), sql`, `);
+      await tx.execute(sql`select id from ticket where event_id = ${i.eventId}::uuid and id in (${ticketIds}) order by id for no key update`);
       for (const scan of i.scans) {
         const existing = (await tx.execute(sql`select id from scan_event where event_id = ${i.eventId} and id = ${scan.id} limit 1`)).rows as { id: string }[];
         if (existing[0]) {
@@ -386,8 +391,6 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
           duplicateIds.push(scan.id);
           continue;
         }
-        // 같은 티켓의 두 IN이 동시에 들어와도 한 트랜잭션씩 최신 PASS를 보게 한다.
-        await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${i.eventId} || ':' || ${scan.ticketId}, 0))`);
         const ticket = (
           (await tx.execute(sql`
             select t.id, t.account_id, t.order_id, t.seat_id, t.seat_label, t.gate_zone, t.status,

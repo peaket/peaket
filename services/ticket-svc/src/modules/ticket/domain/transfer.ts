@@ -187,7 +187,7 @@ export type CreateOfferRejection =
  */
 export function createOfferRejectionOf(
   t: TransferTicketSnapshot,
-  o: { readonly callerAccountId: string; readonly recipientAccountId?: string; readonly nowMs: number; readonly lockActive: boolean },
+  o: { readonly callerAccountId: string; readonly recipientAccountId?: string; readonly nowMs: number; readonly lockActive: boolean; readonly entryRecorded?: boolean },
 ): CreateOfferRejection | undefined {
   // 보유자·결제자 검사가 먼저다. 비보유자가 자기에게 보내는 요청도 남의 표를 남에게 보내는 요청과 같은 404여야
   // 티켓 ID를 아는 사람이 422/404로 표 존재를 가르지 않는다(authz-matrix §4.1·§5.2).
@@ -197,6 +197,8 @@ export function createOfferRejectionOf(
   if (o.recipientAccountId !== undefined && o.recipientAccountId === o.callerAccountId) return 'SELF_TRANSFER';
   if (ENDED_STATUSES.has(t.status)) return 'ALREADY_ENDED';
   if (!beforeEntryStart(t.eventStartsAtMs, o.nowMs)) return 'ENTRY_STARTED';
+  // 이미 들어간 표는 수락될 수 없으므로 요청도 만들지 않는다(offline-gate §5 '양도 요청·수락·…·스캔 수신 중 하나만')
+  if (o.entryRecorded === true) return 'ENTRY_STARTED';
   const close = marketCloseAtMs(t.eventStartsAtMs);
   if (close !== undefined && o.nowMs >= close) return 'TRANSFER_CLOSED';
   // 잠금 판정은 지금 유효한 잠금(기한·입장 시작 반영)만 본다. 기한이 지난 사건 ID가 칸에 남아 있어도 잠금이 아니다(§4.1)

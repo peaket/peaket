@@ -123,7 +123,7 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
     const t = this.o.tickets.tickets.get(offer.ticketId);
     if (!t) return { kind: 'REJECTED', reason: 'NOT_HOLDER' };
     const lock = this.#activeLockRow(t.eventId, t.payerAccountId, nowMs);
-    const reason = createOfferRejectionOf(this.#snapshot(t), { callerAccountId: offer.fromAccountId, recipientAccountId: offer.toAccountId, nowMs, lockActive: lock !== undefined });
+    const reason = createOfferRejectionOf(this.#snapshot(t), { callerAccountId: offer.fromAccountId, recipientAccountId: offer.toAccountId, nowMs, lockActive: lock !== undefined, entryRecorded: this.o.tickets.entries.has(t.ticketId) });
     if (reason) return { kind: 'REJECTED', reason };
     this.offers.set(offer.offerId, offer);
     this.#put({ ...t, status: 'TRANSFER_PENDING', transferPending: true, version: t.version + 1 });
@@ -187,6 +187,8 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
     if (offer.status === 'ACCEPTED') return { kind: 'OK', offer, replayed: true };
     // 겹친 가드 D2: 요청이 남아 있어도 끝난 표는 받지 않는다(환급된 표가 되살아나지 않게)
     if (ENDED_STATUSES.has(t.status)) return { kind: 'REJECTED', reason: 'ALREADY_ENDED' };
+    // 보낸 사람이 이미 들어간 표는 넘기지 않는다(§9 4번)
+    if (this.o.tickets.entries.has(t.ticketId)) return { kind: 'REJECTED', reason: 'ENTRY_STARTED' };
     const decided: TransferOfferRecord = { ...offer, status: 'ACCEPTED', decidedAtMs: i.nowMs };
     this.offers.set(offer.offerId, decided);
     this.#revokeKeys(t.ticketId, i.nowMs);

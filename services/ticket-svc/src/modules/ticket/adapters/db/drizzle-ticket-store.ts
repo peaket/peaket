@@ -296,6 +296,8 @@ export class DrizzleTicketStore implements TicketStore {
       });
     }
     return this.o.database.transaction(async (tx) => {
+      // 여러 장이면 스캔 묶음·회차 취소와 같이 표 ID 차례로 먼저 잡는다(요청 차례로 잡으면 서로 교착할 수 있다)
+      if (input.ticketIds.length > 1) await tx.select({ id: ticket.id }).from(ticket).where(inArray(ticket.id, [...input.ticketIds])).orderBy(asc(ticket.id)).for('update');
       const out: CancelTicketOutcome[] = [];
       for (const ticketId of input.ticketIds) {
         const recorded = await tx

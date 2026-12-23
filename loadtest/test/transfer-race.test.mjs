@@ -30,7 +30,7 @@ const good = ({ params: { tags: { action, branch } } }) => {
   if (action === 'offer') return { status: 201, body: '{}' };
   if ((branch === 'accept-withdraw' || branch === 'reject-withdraw') && action === 'withdraw') return LOST.withdraw;
   if (action === 'return2') return LOST.return2;
-  if (branch === 'accept-scan' && action === 'accept') return problem(409, 'entry-recorded');
+  if (branch === 'accept-scan' && action === 'accept') return problem(409, 'entry-started');
   return { status: 200, body: '{}' };
 };
 

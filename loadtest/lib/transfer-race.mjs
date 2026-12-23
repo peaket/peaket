@@ -27,7 +27,7 @@ const LOST = Object.freeze({
   // 회차 취소는 갈래마다 회차를 따로 써서 409가 나올 까닭이 없고, 스캔 수신은 거절도 200으로 답한다
   'scan-cancel': {},
   // 스캔이 먼저면 수락은 409다(§9 4번)
-  'accept-scan': { accept: ['409 entry-started', '409 entry-recorded'] },
+  'accept-scan': { accept: ['409 entry-started'] },
 });
 
 /** 문제 응답의 type은 짧은 이름이거나 그 이름으로 끝나는 주소다 */
