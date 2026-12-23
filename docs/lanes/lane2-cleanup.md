@@ -431,7 +431,7 @@
 - 굿즈와 티켓 추가 상품의 결제 시도가 누를 때마다 새 멱등 키(같은 요청이 두 번 처리되지 않게 붙이는 번호)를 쓴다(전부터). `apps/web/src/_pages/shop-checkout/ui/ShopCheckoutLive.tsx` 239행, `apps/web/src/_pages/ticket-addons/ui/TicketAddonsLive.tsx` 218행. 계약과 core-svc 주석은 앞 시도를 '대체됨'으로 닫는다고 하므로 이중 결제로 이어지지 않는다고 보지만, 트랜잭션 코드는 확인하지 않았다. 실패가 일찍 보이므로 조금 더 자주 생긴다. 티켓 결제처럼 키를 지키게 한다.
 - 결제 결과 조회의 30초 한도 빈틈(코드로만 봄): `apps/web/src/_pages/booking-result/model/result-runtime.ts`의 `POLL_TIMEOUT_MS`는 요청 코드의 기다림까지 합쳐 30초에 끊는다. 서버가 20초 넘게 붙잡았다가 503을 주면 기다리는 도중에 끊겨 `Retry-After`를 잃고 0.5~1.5초 뒤 되물을 수 있다. 되묻는 화면의 자동 재시도를 끌지, 30초를 시도마다 잴지 정해야 한다.
 - 503을 '없음'처럼 보이는 자리(이 묶음과 상관없이 전부터):
-  - 파트너 판매 정책 `apps/partner/src/_pages/sale-policy/ui/LiveSalePolicy.tsx` 51행·206행: 명단을 못 읽으면 '올린 명단이 없습니다'.
+  - ~~파트너 판매 정책 `apps/partner/src/_pages/sale-policy/ui/LiveSalePolicy.tsx` 51행·206행: 명단을 못 읽으면 '올린 명단이 없습니다'.~~ — **닫힘(2026-12-23, R-1144)**: 실패를 따로 알리고 명단만 다시 읽는다(ET-01, ADR-0520).
   - 파트너 상품 정산 `apps/partner/src/_pages/product-builder/model/settlement-live.ts` 103행, `apps/partner/src/shared/api/problem.ts` 53행: 503을 아직 만들지 않은 기능으로 보아 '결제사 지급대행 연결이 아직 없습니다'. 다시 읽는 버튼이 없다.
   - 관제 계약 조건 승인 `apps/console-host/src/pages/cs-approvals/ui/ContractApprovalCard.tsx` 52행: 목록을 못 읽으면 카드가 사라져 기다리는 승인이 없는 것처럼 보인다.
   - 관제 CS 처리함 `apps/console-host/src/pages/cs-inbox/ui/ConnectedPage.tsx` 178행: 이어진 승인을 못 읽은 것과 없는 것을 같은 값(null)으로 둔다.
@@ -444,7 +444,7 @@
 ## FEAT-partner-inbox-settle-2026-12-22 뒤에 남은 일(2026-12-22, R-1138)
 
 - ~~로컬 개발 서버에서 총괄(commander) 계정이 패스키 설정이 없어 관제 콘솔에 로그인하지 못한다(503 `admin-login-unavailable`).~~ — **바로잡음(2026-12-23, R-1139)**: 틀린 기록이었다. 그 503은 한때의 오류였고 원인은 확정하지 못했다. 총괄 계정은 로그인이 된다.
-- 회차 취소 화면에서 회차를 빨리 바꾸면 늦게 온 앞 회차의 상태 답이 지금 회차의 것을 덮을 수 있다(코드로만 확인). `apps/partner/src/_pages/cancellation-request/ui/LiveCancellationRequest.tsx`의 `loadStatus`가 답이 왔을 때 아직 그 회차를 보고 있는지 확인하지 않는다.
+- ~~회차 취소 화면에서 회차를 빨리 바꾸면 늦게 온 앞 회차의 상태 답이 지금 회차의 것을 덮을 수 있다(코드로만 확인). `apps/partner/src/_pages/cancellation-request/ui/LiveCancellationRequest.tsx`의 `loadStatus`가 답이 왔을 때 아직 그 회차를 보고 있는지 확인하지 않는다.~~ — **닫힘(2026-12-23, R-1144)**: 마지막에 고른 회차의 상태만 보인다(ET-18).
 - 이 묶음 전부터 실패: `deploy/workloads/test/notify-sender.test.mjs`의 GAT-250 F-06-6 ⑳. 부르는 쪽이 하나이길 바라는데 메시(서비스 사이 통신 규칙) 원천에는 셋이 있다. 시험과 원천 가운데 어느 쪽이 맞는지 정해야 한다.
 - 로컬 DB에 굿즈 결제는 `APPROVED`인데 core-svc 주문은 `CREATED`로 남은 것이 1건 있다(2026-12-21에 생김, 까닭 미확인).
 - 보낼 판정 알림을 고르는 질의의 실행 계획(DB가 어떤 순서로 찾는지)을 재지 않았다. `docs/data.md` §5.1의 기대 계획은 [추정]이다.
@@ -466,13 +466,29 @@
 
 - 정해야 할 것: 파트너 로그인이 `deviceId`(브라우저 기기 식별값)를 보내지 않아, 로그인 실패를 세는 출발지 묶음이 IP만으로 갈린다. 정본(`docs/security/auth-controls.md` §3.1)은 IP와 기기 식별값으로 정한다. 그래서 본인이 메일 링크로 잠금을 풀어도 같은 인터넷 연결에서는 잠금 시간이 끝나야 로그인된다. 식별값을 보내기로 하면 잠금 풀기 화면의 안내 글(`apps/partner/src/_pages/partner-auth/ui/UnlockLive.tsx`, d5 §6.1)도 고친다.
 - 로그인의 시간 잠금 안내 글 '바로 풀립니다'(`apps/partner/src/shared/lib/account-lock.ts`, d5 §6.1)는 같은 연결에서 사실과 어긋난다. 앞의 결정과 함께 고친다.
-- 낮음(시험 도우미, 시험 리뷰 RV-14): `apps/partner/src/shared/lib/render.test.harness.mjs`가 남아 있는 두 요소 사이에서 ref를 뒤 요소에서 앞 요소로 옮기면 `null`로 만든다. 끊기를 모두 먼저 하고 이어야 한다.
-- 낮음(시험 도우미, RV-15): 같은 도우미가 포털(화면의 다른 자리에 그리는 React 기능)을 받지 못해 `@peaket/ds/Dialog`를 쓴 화면은 시험이 멈춘다. 지금은 앱의 `shared/ui/Modal`을 쓴다.
+- ~~낮음(시험 도우미, 시험 리뷰 RV-14): `apps/partner/src/shared/lib/render.test.harness.mjs`가 남아 있는 두 요소 사이에서 ref를 뒤 요소에서 앞 요소로 옮기면 `null`로 만든다. 끊기를 모두 먼저 하고 이어야 한다.~~ — **닫힘(2026-12-23, R-1144)**: 끊기를 모두 먼저 하고 잇는다.
+- ~~낮음(시험 도우미, RV-15): 같은 도우미가 포털(화면의 다른 자리에 그리는 React 기능)을 받지 못해 `@peaket/ds/Dialog`를 쓴 화면은 시험이 멈춘다. 지금은 앱의 `shared/ui/Modal`을 쓴다.~~ — **닫힘(2026-12-23, R-1144)**: 도우미가 `body`로 보내는 포털을 그린다.
 - 낮음(시험 도우미): `render.test.auth.mjs`의 `errorOf`가 `aria-describedby` 없는 칸에서 id 없는 요소를 잡는다. 설명이 없는 맞는 칸도 떨어질 수 있다.
 - 시험이 없는 것(브라우저로만 봤다): 세션 쿠키가 없는 화면 데이터 요청에 401을 주는 `apps/partner/proxy.ts`의 동작, 비밀번호 카드가 사라진 뒤의 초점.
-- 전부터 있던 부품의 결함: 휴대폰 폭(375px)에서 화면 제목 옆 도움말 풍선(`partner-info-tip-bubble`, `apps/partner/src/shared/ui/info-tip.ts`)이 화면 밖으로 나가 가로로 밀린다. 내 계정은 430px, 정산 계좌는 450px이 된다.
+- ~~전부터 있던 부품의 결함: 휴대폰 폭(375px)에서 화면 제목 옆 도움말 풍선(`partner-info-tip-bubble`, `apps/partner/src/shared/ui/info-tip.ts`)이 화면 밖으로 나가 가로로 밀린다. 내 계정은 430px, 정산 계좌는 450px이 된다.~~ — **닫힘(2026-12-23, R-1144)**: 풍선이 휴대폰 폭 안에 열린다(ET-21). 폭 360·430px 일곱 화면의 가로 넘침이 0이다(구현 담당). 감독은 375px에서 보았다. iOS 사파리는 보지 못했다.
 - 재인증에서 비밀번호가 틀린 때와 계정이 잠긴 때의 글이 모두 '요청을 마치지 못했습니다'다. 까닭을 갈라 알려야 한다.
 - 다른 탭에서 비밀번호를 바꿔도 이 탭의 비밀번호 카드는 새로 고칠 때까지 남는다.
 - `tools/web-checks/budgets`의 CIFIX-WB ⑥·⑧이 실패한다(구현 담당의 보고). 변경 전 트리와 견주지 않아 이 묶음 때문인지는 확인하지 않았다.
 - Trusted Types(스크립트 주소를 정한 규칙으로만 넣게 하는 브라우저 기능)를 막는 모드로 바꾸기 전에 Turnstile 주소를 받는 정책이 필요하다(`docs/frontend.md` §5.14.1).
 - 확인하지 않은 것: 실제 Turnstile과 막는 모드의 CSP(개발 서버는 보고 모드), 실제 기기의 패스키, 평소 쓰는 3001 서버. 본 폴더에는 아직 넣지 않았다. 초대 화면 묶음과 qrcode 설치가 먼저 필요하다.
+
+## FEAT-partner-event-truth-2026-12-23 뒤에 남은 일(2026-12-23, R-1144)
+
+- 공용 클라이언트 `packages/api-client/src/client.ts`의 `request`·`send`가 배열 쿼리(한 조건에 값이 여럿인 것)를 같은 이름으로 되풀이해 보내고, 서버는 그것을 400으로 거절한다. 지금 깨지는 화면은 없다. 상품·배송·웹훅 목록은 늘 한 값만 보내고, 파트너 홈은 화면이 쉼표로 이어 보낸다. 이 한 곳에서 고쳐야 한다. 생성된 호출 함수는 쉼표로 이어 해당하지 않는다.
+- 승인 이력이 있는 공연에서 바꾼 규칙이 승인된 뒤, core-svc가 명단의 잠금 시각(명단을 더 바꿀 수 없게 되는 때)을 다시 계산하지 않아 화면에 '잠금 시각 없음'이 남을 수 있다(코드로만 봄. 잠긴 명단을 막는 것은 된다). `services/core-svc/src/modules/catalog/application/sale-policy.ts`의 주석은 판매 승인이 다시 계산한다고 적어 코드와 다르다.
+- 실시간 집계(`getPartnerEventLiveSnapshot`)가 주는 404(승인 전 회차)와 503(집계를 읽지 못함)이 계약 `docs/api/openapi.yaml`에 없다(계획 §6.3 Q-01).
+- 판매 정책 화면이 등급 이름을 얻으려고 좌석맵 전체를 받는다.
+- 회차 취소는 요청 본문이 같으면 다른 회차에도 같은 멱등 키(같은 요청이 두 번 처리되지 않게 붙이는 번호)를 쓴다. `apps/partner/src/_pages/cancellation-request/ui/LiveCancellationRequest.tsx`의 `attemptRef`가 본문만 견준다.
+- 상품·배송 묶음에서 고친다(재배치 검사 리뷰 RV-26, 중간): `tools/web-checks/reflow`가 상품·정산 계좌·팀 계정·웹훅 화면은 아직 오류 화면을 재고 통과한다. `/events`도 `reflow.spec`과 `keyboard.spec`에서는 목록 실패 화면이다. 이 경로들의 답과 볼 글을 더하고, 볼 글이 없는 파트너 화면은 실패하게 한다.
+- 낮음(RV-27): 같은 검사의 대역 답이 짧다(회차 하나, 등급 하나, 짧은 공연 이름). 긴 이름이나 여러 줄에서 밀리는 것은 잡기 어렵다.
+- 낮음(RV-28): 같은 대역(`partner-api.mjs`)의 답이 계약과 같은 꼴인지 지키는 시험이 없다.
+- 예산 검사(`tools/web-checks/budgets/js.spec.mjs`, Lighthouse, `seed-css/css.spec.mjs`)도 파트너 화면을 세션 쿠키 없이 연다. 운영 빌드는 쿠키가 없으면 로그인으로 넘기므로 실제 화면을 재지 못한다.
+- 낮음(시험 도우미, RV-24): `apps/partner/src/shared/lib/render.test.harness.mjs`가 `React.lazy`(부품을 나중에 받는 React 기능)를 그리지 못한다. 지금은 `import()`를 쓴다.
+- `apps/README.md` '띄워 보기'에 더한다: 파트너 개발 서버도 판매 정책 규칙을 `packages/validation`의 빌드 결과(`dist`)로 읽는다. 처음 띄우기 전과 그 패키지를 고친 뒤에 `pnpm exec turbo run build --filter=@peaket/validation`으로 빌드해야 한다. 없으면 판매 정책 화면과 같은 서버의 다른 화면까지 열리지 않는다. 기록 커밋은 `apps/` 아래를 고칠 수 없어(`tools/ci/roles-check.mjs`) 여기에 남긴다.
+- 낮음(시험, RV-22): `apps/partner/src/_pages/sale-policy/policy-rules.test.mjs`의 ET-03 ⑦·⑧·⑬·⑭가 화면이 준비되기를 기다리기 전에 머리의 상태를 읽는다. 첫 읽기가 늦으면 떨어질 수 있다. 두 줄의 차례를 바꾼다.
+- 확인하지 않은 것: 실제 서버의 승인된 공연에 규칙 저장하기, 등록 정보 탭(다른 가지가 고치는 중), 명단 바꿔 넣기의 409, iOS 사파리의 도움말 풍선, 재배치 검사의 Firefox와 팬 웹·관제 몫. 운영 빌드에서 시안 주소가 404인 것은 감독이 직접 보지 않았다.
