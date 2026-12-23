@@ -763,6 +763,38 @@ describe('F-04-13 FRAUD_ACTION 조치·승인', () => {
     clock.advance(NOW - clock.now());
   });
 
+  test('FX-T12 94 기한이 지난 잠금의 풀림은 ops-svc를 다시 시작해도 한 번만 남기고 알리며, 다시 잠그면 새로 남긴다', async () => {
+    const actions = svc.app.get(FraudActionsClass as any) as { d: unknown; expireDue(nowMs: number): Promise<number> };
+    const restarted = () => new FraudActionsClass!(actions.d) as typeof actions;
+    const c = await seedCase({ status: 'ACTIONED', members: [memberOf(A(97), { appealResult: 'REJECTED', actionNotifiedAtMs: NOW - DAY, lockExpiresAtMs: NOW - 1 })] });
+    seedTicket({ ticketId: T(97), payerAccountId: A(97) });
+    const releases = async () => (await store.getCase(c.caseId))!.events.filter((e) => e.kind === 'LOCK_RELEASED').length;
+    const notices = () => noticeCalls.filter((x) => x.kind === 'transferLockReleased' && x.caseId === c.caseId).length;
+    const copies = () => appealCopies.filter((x) => x.caseId === c.caseId && x.accountId === A(97));
+
+    await actions.expireDue(NOW);
+    expect([await releases(), notices(), copies().length]).toEqual([1, 1, 1]);
+    // 사본을 보내기 전에 죽었을 때를 위해 같은 판으로 사본만 한 번 다시 보낸다
+    const second = restarted();
+    await second.expireDue(NOW);
+    await second.expireDue(NOW);
+    expect([await releases(), notices(), copies().length]).toEqual([1, 1, 2]);
+    expect(copies()[1].version).toBe(copies()[0].version);
+
+    // 뒤에 다른 기록이 붙었으면 옛 내용으로 덮지 않게 사본도 보내지 않는다
+    const append = async (kind: string, detail: Record<string, unknown>) => {
+      const now = (await store.getCase(c.caseId))!;
+      await store.updateCase({ ...now, version: now.version + 1 }, now.version, [{ seq: now.events.at(-1)!.seq + 1, kind, actorId: null, note: null, detail, occurredAtMs: NOW } as FraudCaseRecord['events'][number]]);
+    };
+    await append('NOTE', {});
+    await restarted().expireDue(NOW);
+    expect([await releases(), notices(), copies().length]).toEqual([1, 1, 2]);
+
+    await append('LOCK_APPLIED', { accountIds: [A(97)] });
+    await restarted().expireDue(NOW);
+    expect([await releases(), notices(), copies().length]).toEqual([2, 2, 3]);
+  });
+
   test('FX-T12 93 사건이 1,000건을 넘어도 가장 새 사건의 잠금 사본을 풀고 이의 창이 지난 사건을 닫는다', async () => {
     const who = investigator();
     const older: FraudCaseRecord[] = [];

@@ -156,11 +156,24 @@ interface RestrictionExecution {
   readonly applied: ReadonlyMap<string, AppliedRestriction>;
 }
 const active = (c: FraudCaseRecord): FraudClusterMemberRecord[] => c.members.filter((m) => m.removedAtMs === null);
+/**
+ * 이 계정의 잠금이 기한·입장 시작으로 풀렸다고 사건 기록에 이미 남겼는가. 그 뒤에 다시 잠갔으면(LOCK_APPLIED) 아니다.
+ * 프로세스 메모리가 아니라 기록으로 판단해야 다시 시작하거나 파드가 여럿이어도 한 번만 남는다
+ */
+const lockExpiryRecorded = (c: FraudCaseRecord, accountId: string): boolean => {
+  const last = c.events.findLast(
+    (e) =>
+      (e.kind === 'LOCK_APPLIED' && Array.isArray(e.detail?.accountIds) && e.detail.accountIds.includes(accountId)) ||
+      (e.kind === 'LOCK_RELEASED' && e.detail?.accountId === accountId && (e.detail.releaseReason === 'MAX_DEADLINE' || e.detail.releaseReason === 'ENTRY_STARTED')),
+  );
+  return last?.kind === 'LOCK_RELEASED';
+};
 const openStatuses: readonly FraudApprovalStatus[] = ['PENDING_APPROVAL', 'EXECUTING', 'FAILED'];
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
 
 export class FraudActions {
   readonly executions = new Map<string, { results: readonly any[]; restrictions: Map<string, { restrictionId: string; version: number }> }>();
+  /** 이 프로세스가 풀림 사본을 보낸 계정(`사건:계정`). 풀림을 남겼는지는 사건 기록으로 본다(lockExpiryRecorded) */
   readonly #copied = new Set<string>();
   #evidence: FraudActionsDeps['evidence'];
   constructor(private readonly d: FraudActionsDeps) {
@@ -1197,7 +1210,12 @@ export class FraudActions {
         if (m.lockExpiresAtMs === null) return false;
         return nowMs >= m.lockExpiresAtMs || (entryOpensAtMs !== null && nowMs >= entryOpensAtMs);
       });
-      const pending = due.filter((m) => !this.#copied.has(`${c.caseId}:${m.accountId}`));
+      const uncopied = due.filter((m) => !this.#copied.has(`${c.caseId}:${m.accountId}`));
+      const pending = uncopied.filter((m) => !lockExpiryRecorded(c, m.accountId));
+      // 기록만 남기고 사본을 보내기 전에 죽었을 수 있다. 풀림이 마지막 기록이면 같은 판으로 사본만 다시 보낸다(이미 받은 판은 core-svc가 버린다)
+      const recorded = uncopied.filter((m) => !pending.includes(m));
+      if (recorded.length > 0 && pending.length === 0 && c.events.at(-1)?.kind === 'LOCK_RELEASED') await this.#writeReleaseCopies(c, recorded);
+      for (const m of recorded) this.#copied.add(`${c.caseId}:${m.accountId}`);
       if (pending.length === 0) continue;
       const events: FraudCaseEventRecord[] = pending.map((m, i) => ({
         seq: (c.events.at(-1)?.seq ?? 0) + 1 + i,
@@ -1210,8 +1228,7 @@ export class FraudActions {
       const next = { ...clone(c), version: c.version + 1, events: [...c.events, ...events] };
       const out = await this.d.store.updateCase(next, c.version, events, {});
       if (!out.ok) continue;
-      const ticketRows = this.d.tickets ? await this.d.tickets.listForAction({ eventId: c.eventId, payerAccountIds: pending.map((m) => m.accountId) }).catch(() => []) : [];
-      await this.#writeActionCopies({ c: next, version: next.version, accounts: pending.map((m) => m.accountId), targets: ticketRows, results: lastActionResultRows(next), priority: allPriorityGrants(next) });
+      await this.#writeReleaseCopies(next, pending);
       for (const m of pending) {
         this.#copied.add(`${c.caseId}:${m.accountId}`);
         if (nowMs >= (m.lockExpiresAtMs ?? Infinity)) {
@@ -1224,6 +1241,13 @@ export class FraudActions {
       }
     }
     return n;
+  }
+
+  /** 풀린 계정의 팬 화면 사본(lockActive false)을 사건의 지금 판으로 보낸다 */
+  async #writeReleaseCopies(c: FraudCaseRecord, members: readonly FraudClusterMemberRecord[]): Promise<void> {
+    const accounts = members.map((m) => m.accountId);
+    const targets = this.d.tickets ? await this.d.tickets.listForAction({ eventId: c.eventId, payerAccountIds: accounts }).catch(() => []) : [];
+    await this.#writeActionCopies({ c, version: c.version, accounts, targets, results: lastActionResultRows(c), priority: allPriorityGrants(c) });
   }
 
   async notifyDeadlines(nowMs: number): Promise<number> {
