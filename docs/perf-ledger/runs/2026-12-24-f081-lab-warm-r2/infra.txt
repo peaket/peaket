@@ -1,0 +1,9 @@
+## F-08-1 T2 좌석맵 랩(공식 20회, 미리 받은 캐시) 호스트 기록
+
+- 때: 2026-12-24 02:56:55~03:04:05 KST.
+- 측정 트리: 가지 integrate/2026-12-24-night, 커밋 ff62f5c33(develop 382c1d0be 위). 좌석맵 늦은 묶음 미리 받기(ADR-0475, R-1121)가 들어 있다.
+- 명령(tools/web-checks): PEAKET_LAB_CACHE=warm PEAKET_LAB_REPS=20 PEAKET_LAB_NETWORK=1 corepack pnpm run seatmap-lab
+- CPU: Intel(R) Core(TM) i9-14900HX, 24코어·32논리 프로세서. RAM 31.7GB, 실행 동안 여유 7.8~9.1GB. 전원 연결.
+- Docker: 측정용으로 띄운 것은 없음. 상시 개발 컨테이너(peaket-dev-*)와 postgres 컨테이너는 켜져 있었다.
+- 호스트 CPU(실행 구간, 5초 표본 85개, typeperf): 중앙값 12.6%, p95 19.6%, 최대 36.6%.
+- 대조 실행(공식 아님, 각 2회, 같은 날 03:05~03:12): control-runs.json.

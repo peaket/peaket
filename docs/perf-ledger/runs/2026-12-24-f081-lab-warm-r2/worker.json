@@ -1,0 +1,1563 @@
+{
+  "name": "worker",
+  "label": "Worker(OffscreenCanvas)",
+  "reps": 20,
+  "profile": "412×823·배율 2.625·CPU 4배·왕복 150ms·1.6Mbps",
+  "network": true,
+  "cache": "warm",
+  "official": true,
+  "preload": {
+    "cache": "warm",
+    "official": true,
+    "layout": {
+      "br": 20,
+      "gzip": 0,
+      "identity": 0,
+      "none": 0
+    },
+    "list": 20,
+    "assets": {
+      "expected": 60,
+      "fetched": 60
+    }
+  },
+  "runs": [
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 727.699951171875,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 1,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": null,
+        "lcpMs": 236,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 0
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1038.10009765625,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1.5999999940395355,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 32,
+        "lcpMs": 404,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 135.3,
+          "top": [
+            {
+              "startTime": 2917.399999976158,
+              "duration": 135.30000001192093,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 3
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 562.699951171875,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0.699999988079071,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": null,
+        "lcpMs": 220,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 0
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 560.000244140625,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 1.199999988079071,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": null,
+        "lcpMs": 216,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 0
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 568.60009765625,
+      "longTasks": [
+        69,
+        84
+      ],
+      "loafCount": 3,
+      "messageP95Ms": 2.5,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 56,
+        "lcpMs": 224,
+        "cls": 0,
+        "loaf": {
+          "count": 3,
+          "totalMs": 242.4,
+          "top": [
+            {
+              "startTime": 2012.199999988079,
+              "duration": 88,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 3358.899999976158,
+              "duration": 84.5,
+              "blockingDuration": 34.4,
+              "scripts": [
+                {
+                  "invoker": "PerformanceObserverCallback",
+                  "sourceURL": "",
+                  "duration": 35.599999994039536,
+                  "forcedStyleAndLayoutDuration": 0
+                },
+                {
+                  "invoker": "PerformanceObserverCallback",
+                  "sourceURL": "",
+                  "duration": 17.5,
+                  "forcedStyleAndLayoutDuration": 0
+                },
+                {
+                  "invoker": "PerformanceObserverCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 8.099999994039536,
+                  "forcedStyleAndLayoutDuration": 0
+                },
+                {
+                  "invoker": "PerformanceObserverCallback",
+                  "sourceURL": "",
+                  "duration": 20.69999998807907,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 3242.399999976158,
+              "duration": 69.9,
+              "blockingDuration": 19.8,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 6.699999988079071,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 2,
+          "totalMs": 153
+        },
+        "interactions": 3
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 768.699951171875,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0.5,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 9
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 396,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 1
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 763.39990234375,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0.5,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 316,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 1
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 763.400146484375,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1.300000011920929,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 280,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 93,
+          "top": [
+            {
+              "startTime": 2620.5,
+              "duration": 93,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 4
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 705.10009765625,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 248,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 175,
+          "top": [
+            {
+              "startTime": 2600.399999976158,
+              "duration": 175,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 4
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 820.7001953125,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0.6000000238418579,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 9
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 300,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 2
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1117.7998046875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.5,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 424,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 169.4,
+          "top": [
+            {
+              "startTime": 3982.4000000059605,
+              "duration": 169.40000000596046,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 1
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 994.500244140625,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 1.0999999940395355,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 380,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 2
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 570.39990234375,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0.20000001788139343,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 9
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 24,
+        "lcpMs": 248,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 1
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 961.400146484375,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 1.0999999940395355,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 296,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 1
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 564.599853515625,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0.6000000238418579,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": null,
+        "lcpMs": 208,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 0
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1119.2001953125,
+      "longTasks": [],
+      "loafCount": 0,
+      "messageP95Ms": 0.4000000059604645,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 464,
+        "cls": 0,
+        "loaf": {
+          "count": 0,
+          "totalMs": 0,
+          "top": []
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 1
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 602.199951171875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.29999998211860657,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 9
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": null,
+        "lcpMs": 244,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 181.8,
+          "top": [
+            {
+              "startTime": 2061,
+              "duration": 181.7999999821186,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 0
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 650.199951171875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.29999998211860657,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 16,
+        "lcpMs": 232,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 71,
+          "top": [
+            {
+              "startTime": 2555.300000011921,
+              "duration": 71,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 2
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 664.300048828125,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 0.7999999821186066,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": null,
+        "lcpMs": 268,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 55.3,
+          "top": [
+            {
+              "startTime": 2096.9000000059605,
+              "duration": 55.29999998211861,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 0
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "worker",
+      "expectedMode": "worker",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 624.699951171875,
+      "longTasks": [],
+      "loafCount": 1,
+      "messageP95Ms": 1.0999999940395355,
+      "heapMB": 5.13,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 32,
+        "lcpMs": 240,
+        "cls": 0,
+        "loaf": {
+          "count": 1,
+          "totalMs": 111.5,
+          "top": [
+            {
+              "startTime": 2059.2000000178814,
+              "duration": 111.5,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 0,
+          "totalMs": 0
+        },
+        "interactions": 5
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    }
+  ],
+  "summary": {
+    "reps": 20,
+    "n": 20,
+    "invalid": [],
+    "provisional": false,
+    "metrics": {
+      "firstPaintMs": {
+        "p75": 820.7001953125,
+        "max": 1119.2001953125,
+        "n": 20
+      },
+      "inpMs": {
+        "p75": 16,
+        "max": 56,
+        "n": 20
+      },
+      "lcpMs": {
+        "p75": 316,
+        "max": 464,
+        "n": 20
+      },
+      "cls": {
+        "p75": 0,
+        "max": 0,
+        "n": 20
+      },
+      "messageP95Ms": {
+        "p75": 1.0999999940395355,
+        "max": 2.5,
+        "n": 20
+      }
+    },
+    "longTasks": {
+      "count": 2,
+      "totalMs": 153
+    },
+    "loaf": {
+      "count": 11
+    },
+    "heapMB": {
+      "p75": 5.13,
+      "max": 5.13,
+      "n": 20
+    },
+    "mode": "worker",
+    "cache": "warm",
+    "official": true,
+    "preload": {
+      "cache": "warm",
+      "official": true,
+      "layout": {
+        "br": 20,
+        "gzip": 0,
+        "identity": 0,
+        "none": 0
+      },
+      "list": 20,
+      "assets": {
+        "expected": 60,
+        "fetched": 60
+      }
+    }
+  },
+  "verdict": {
+    "status": "fail",
+    "reasons": [
+      "메시지 p95 최댓값 2.5 > 2",
+      "긴 작업 2건(합 153ms)"
+    ],
+    "metrics": {
+      "firstPaintMs": {
+        "value": 820.7001953125,
+        "limit": 1000,
+        "status": "pass"
+      },
+      "inpMs": {
+        "value": 16,
+        "limit": 200,
+        "status": "pass"
+      },
+      "lcpMs": {
+        "value": 316,
+        "limit": 2500,
+        "status": "pass"
+      },
+      "cls": {
+        "value": 0,
+        "limit": 0.1,
+        "status": "pass"
+      },
+      "messageP95Ms": {
+        "value": 2.5,
+        "limit": 2,
+        "status": "fail"
+      },
+      "longTasks": {
+        "value": 2,
+        "limit": 0,
+        "status": "fail"
+      }
+    },
+    "longTasks": {
+      "count": 2,
+      "totalMs": 153
+    },
+    "provisional": false
+  }
+}

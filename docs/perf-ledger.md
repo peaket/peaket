@@ -631,6 +631,17 @@ Git에 두는 것과 S3 원본 버킷에 두는 것은 나눈다(추천 적용 2
 | 2026-12-11 | 2026-12-11-f059-k10-r6 | O-T40 | v1 | local-chromium | - | - | - | fail | 측정함 | - | perf-ledger/runs/2026-12-11-f059-k10-r6/ |
 | 2026-12-11 | 2026-12-11-f081-lab-net-r1 | FE-T10 | v1 | local-lab | - | - | - | 무효(가지 쪽 랩 참고값, develop 랩 재측정 필요) | 측정함 | - | perf-ledger/runs/2026-12-11-f081-lab-net-r1/ |
 | 2026-12-16 | 2026-12-16-f081-lab-warm-r1 | FE-T10 | v1 | local-lab | - | - | - | fail | 측정함 | - | perf-ledger/runs/2026-12-16-f081-lab-warm-r1/ |
+| 2026-12-17 | 2026-12-17-f084-fifo-ordering-r1 | Q-T23 | v1 | local-100k | 100,000명, 5,000 RPS | 1,748 | 27.4% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-12-17-f084-fifo-ordering-r1/ |
+| 2026-12-17 | 2026-12-17-f084-hybrid-ordering-r1 | Q-T23 | v1 | local-100k | 100,000명, 5,000 RPS | 27,679 | 27.3% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-12-17-f084-hybrid-ordering-r1/ |
+| 2026-12-17 | 2026-12-17-f084-hybrid-ordering-r2 | Q-T23 | v1 | local-100k | 100,000명, 5,000 RPS | 4,463 | 18.1% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-12-17-f084-hybrid-ordering-r2/ |
+| 2026-12-17 | 2026-12-17-f084-hybrid-ordering-r3 | Q-T23 | v1 | local-100k | 100,000명, 5,000 RPS | 1,699 | 6.9% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-12-17-f084-hybrid-ordering-r3/ |
+| 2026-12-17 | 2026-12-17-f084-none-ordering-r1 | Q-T23 | v1 | local-100k | 100,000명, 5,000 RPS | 2,645 | 50.1% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-12-17-f084-none-ordering-r1/ |
+| 2026-12-17 | 2026-12-17-f084-none-ordering-r2 | Q-T23 | v1 | local-100k | 100,000명, 5,000 RPS | 8,935 | 67.1% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-12-17-f084-none-ordering-r2/ |
+| 2026-12-17 | 2026-12-17-f084-none-ordering-r3 | Q-T23 | v1 | local-100k | 100,000명, 5,000 RPS | 3,719 | 45.6% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-12-17-f084-none-ordering-r3/ |
+| 2026-12-17 | 2026-12-17-f084-prequeue-ordering-r1 | Q-T23 | v1 | local-100k | 100,000명, 5,000 RPS | 2,112 | 8.5% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-12-17-f084-prequeue-ordering-r1/ |
+| 2026-12-17 | 2026-12-17-f084-prequeue-ordering-r2 | Q-T23 | v1 | local-100k | 100,000명, 5,000 RPS | 1,887 | 6.2% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-12-17-f084-prequeue-ordering-r2/ |
+| 2026-12-17 | 2026-12-17-f084-prequeue-ordering-r3 | Q-T23 | v1 | local-100k | 100,000명, 5,000 RPS | 2,293 | 3.4% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-12-17-f084-prequeue-ordering-r3/ |
+| 2026-12-24 | 2026-12-24-f081-lab-warm-r2 | FE-T10 | v1 | local-lab | - | - | - | fail | 측정함 | - | perf-ledger/runs/2026-12-24-f081-lab-warm-r2/ |
 <!-- ledger:end -->
 
 표준 서식 예시 (참고용 Mock 데이터):

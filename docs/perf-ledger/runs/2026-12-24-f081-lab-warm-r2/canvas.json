@@ -1,0 +1,3019 @@
+{
+  "name": "canvas",
+  "label": "Canvas(메인 스레드)",
+  "reps": 20,
+  "profile": "412×823·배율 2.625·CPU 4배·왕복 150ms·1.6Mbps",
+  "network": true,
+  "cache": "warm",
+  "official": true,
+  "preload": {
+    "cache": "warm",
+    "official": true,
+    "layout": {
+      "br": 20,
+      "gzip": 0,
+      "identity": 0,
+      "none": 0
+    },
+    "list": 20,
+    "assets": {
+      "expected": 60,
+      "fetched": 60
+    }
+  },
+  "runs": [
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1240.300048828125,
+      "longTasks": [
+        156,
+        8858,
+        99,
+        1171,
+        549,
+        619,
+        625,
+        545,
+        591,
+        535,
+        637,
+        619,
+        516,
+        493,
+        384,
+        414
+      ],
+      "loafCount": 18,
+      "messageP95Ms": 607.8000000119209,
+      "heapMB": 6.58,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 752,
+        "lcpMs": 380,
+        "cls": 0,
+        "loaf": {
+          "count": 18,
+          "totalMs": 19635.1,
+          "top": [
+            {
+              "startTime": 1684.199999988079,
+              "duration": 8765.700000017881,
+              "blockingDuration": 8704,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 8751.700000017881,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 10680.800000011921,
+              "duration": 1359.3999999761581,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 12066.09999999404,
+              "duration": 1315.4000000059605,
+              "blockingDuration": 1215.4,
+              "scripts": [
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 1171.4000000059605,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 14480.199999988079,
+              "duration": 742.8000000119209,
+              "blockingDuration": 571.1,
+              "scripts": [
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 619.6999999880791,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 18693.80000001192,
+              "duration": 736.8999999761581,
+              "blockingDuration": 587.8,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 627.5,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 16,
+          "totalMs": 16811
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1247.300048828125,
+      "longTasks": [
+        99,
+        4329,
+        76,
+        81,
+        62,
+        109,
+        66,
+        153,
+        207,
+        345,
+        592,
+        447,
+        78,
+        672
+      ],
+      "loafCount": 15,
+      "messageP95Ms": 583,
+      "heapMB": 6.57,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 712,
+        "lcpMs": 348,
+        "cls": 0,
+        "loaf": {
+          "count": 15,
+          "totalMs": 8033.2,
+          "top": [
+            {
+              "startTime": 1651.5999999940395,
+              "duration": 4325.300000011921,
+              "blockingDuration": 4260.4,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 4310,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 10437.199999988079,
+              "duration": 698.4000000059605,
+              "blockingDuration": 622.9,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 657,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 8454,
+              "duration": 695.1999999880791,
+              "blockingDuration": 542.8,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 586.6999999880791,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 9316.799999982119,
+              "duration": 549.8000000119209,
+              "blockingDuration": 397.2,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 441.30000001192093,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 7891.9000000059605,
+              "duration": 466.5,
+              "blockingDuration": 295.6,
+              "scripts": [
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 345.5,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 14,
+          "totalMs": 7316
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 667.10009765625,
+      "longTasks": [
+        83,
+        1237,
+        78,
+        148,
+        303,
+        58,
+        56,
+        53,
+        177,
+        72,
+        295,
+        442,
+        825,
+        650
+      ],
+      "loafCount": 14,
+      "messageP95Ms": 636.2000000178814,
+      "heapMB": 6.57,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 952,
+        "lcpMs": 320,
+        "cls": 0,
+        "loaf": {
+          "count": 14,
+          "totalMs": 5229.9,
+          "top": [
+            {
+              "startTime": 937.4000000059605,
+              "duration": 1234.9000000059605,
+              "blockingDuration": 1171.1,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 1220.300000011921,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 5863.700000017881,
+              "duration": 935.5,
+              "blockingDuration": 775.6,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 817.7999999821186,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 7006.5,
+              "duration": 768.4000000059605,
+              "blockingDuration": 600.7,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 644.0999999940395,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 5048.9000000059605,
+              "duration": 589.0999999940395,
+              "blockingDuration": 393.4,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 440.60000002384186,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 4471.4000000059605,
+              "duration": 413.30000001192093,
+              "blockingDuration": 246.1,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 290.30000001192093,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 14,
+          "totalMs": 4477
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1256.39990234375,
+      "longTasks": [
+        1145,
+        84,
+        105,
+        159,
+        219,
+        448,
+        416,
+        399,
+        163,
+        63,
+        61,
+        53,
+        61
+      ],
+      "loafCount": 15,
+      "messageP95Ms": 215.59999999403954,
+      "heapMB": 6.57,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 440,
+        "lcpMs": 380,
+        "cls": 0,
+        "loaf": {
+          "count": 15,
+          "totalMs": 3921.9,
+          "top": [
+            {
+              "startTime": 1784.6000000238419,
+              "duration": 1148.8999999761581,
+              "blockingDuration": 1082,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 1131.5,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 5076.200000017881,
+              "duration": 545.0999999940395,
+              "blockingDuration": 366.5,
+              "scripts": [
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 416,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 4540.800000011921,
+              "duration": 533.6999999880791,
+              "blockingDuration": 433.8,
+              "scripts": [
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 448.09999999403954,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 5654.600000023842,
+              "duration": 431.69999998807907,
+              "blockingDuration": 349.8,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 391.5,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 4087.4000000059605,
+              "duration": 251.5,
+              "blockingDuration": 169.6,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 217,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 13,
+          "totalMs": 3376
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1172.800048828125,
+      "longTasks": [
+        97,
+        5639,
+        73,
+        147,
+        96,
+        51,
+        54,
+        93,
+        194,
+        81,
+        94,
+        254,
+        130,
+        52,
+        239,
+        53
+      ],
+      "loafCount": 14,
+      "messageP95Ms": 236.30000001192093,
+      "heapMB": 6.58,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 304,
+        "lcpMs": 292,
+        "cls": 0,
+        "loaf": {
+          "count": 14,
+          "totalMs": 7603.4,
+          "top": [
+            {
+              "startTime": 1656.300000011921,
+              "duration": 5641.9000000059605,
+              "blockingDuration": 5576,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 5623.800000011921,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 9380,
+              "duration": 293.60000002384186,
+              "blockingDuration": 204.4,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 252.60000002384186,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 10305.100000023842,
+              "duration": 249.59999999403954,
+              "blockingDuration": 189,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 237.09999999403954,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 8826.90000000596,
+              "duration": 209,
+              "blockingDuration": 144.2,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 190.2999999821186,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 9045,
+              "duration": 206.60000002384186,
+              "blockingDuration": 75.7,
+              "scripts": [
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 81.5,
+                  "forcedStyleAndLayoutDuration": 0
+                },
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 94,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 16,
+          "totalMs": 7347
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 566.60009765625,
+      "longTasks": [
+        5236,
+        137,
+        56,
+        95,
+        50,
+        79,
+        214,
+        50,
+        101,
+        88,
+        53,
+        50,
+        308
+      ],
+      "loafCount": 14,
+      "messageP95Ms": 213.80000001192093,
+      "heapMB": 6.58,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 368,
+        "lcpMs": 212,
+        "cls": 0,
+        "loaf": {
+          "count": 14,
+          "totalMs": 7076.4,
+          "top": [
+            {
+              "startTime": 808.7999999821186,
+              "duration": 5223.9000000059605,
+              "blockingDuration": 5161.1,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 5202.0999999940395,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 8957.5,
+              "duration": 352.40000000596046,
+              "blockingDuration": 259.1,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 302,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 6196.699999988079,
+              "duration": 256.7000000178814,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 7626.299999982119,
+              "duration": 226.80000001192093,
+              "blockingDuration": 164.9,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 214.5,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 6460.699999988079,
+              "duration": 156.2000000178814,
+              "blockingDuration": 87.9,
+              "scripts": [
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 137.7000000178814,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 13,
+          "totalMs": 6517
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 890.10009765625,
+      "longTasks": [
+        1946,
+        217,
+        52,
+        191,
+        68,
+        73,
+        112,
+        167,
+        105,
+        57,
+        53,
+        65,
+        71
+      ],
+      "loafCount": 13,
+      "messageP95Ms": 189.7000000178814,
+      "heapMB": 6.57,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 248,
+        "lcpMs": 420,
+        "cls": 0,
+        "loaf": {
+          "count": 13,
+          "totalMs": 3486.6,
+          "top": [
+            {
+              "startTime": 1123,
+              "duration": 1925.4000000059605,
+              "blockingDuration": 1860.4,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 1909.5999999940395,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 3499.100000023842,
+              "duration": 232.69999998807907,
+              "blockingDuration": 167.8,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 214.2999999821186,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 4550.4000000059605,
+              "duration": 214.30000001192093,
+              "blockingDuration": 85.7,
+              "scripts": [
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 73.7000000178814,
+                  "forcedStyleAndLayoutDuration": 0
+                },
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 112,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 4070.9000000059605,
+              "duration": 204,
+              "blockingDuration": 141.1,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 190,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 4837.600000023842,
+              "duration": 177.2999999821186,
+              "blockingDuration": 117.1,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 162.69999998807907,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 13,
+          "totalMs": 3177
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 608,
+      "longTasks": [
+        1723,
+        71,
+        73,
+        51,
+        60,
+        268,
+        53,
+        54,
+        79,
+        112,
+        108,
+        58,
+        124
+      ],
+      "loafCount": 15,
+      "messageP95Ms": 119.10000002384186,
+      "heapMB": 6.57,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 368,
+        "lcpMs": 268,
+        "cls": 0,
+        "loaf": {
+          "count": 15,
+          "totalMs": 3356.2,
+          "top": [
+            {
+              "startTime": 903.5,
+              "duration": 1723.5999999940395,
+              "blockingDuration": 1657,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 1704.0999999940395,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 3640.0999999940395,
+              "duration": 356.7000000178814,
+              "blockingDuration": 219.2,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 264.89999997615814,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 4883,
+              "duration": 153.80000001192093,
+              "blockingDuration": 58.4,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 105.7000000178814,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 4612.199999988079,
+              "duration": 139.40000000596046,
+              "blockingDuration": 63,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 112.39999997615814,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 5568.699999988079,
+              "duration": 136.2000000178814,
+              "blockingDuration": 74.2,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 119.30000001192093,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 13,
+          "totalMs": 2834
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1299.5,
+      "longTasks": [
+        57,
+        2122,
+        75,
+        282,
+        214,
+        88,
+        110,
+        59,
+        371,
+        115,
+        122,
+        177,
+        158,
+        119,
+        283
+      ],
+      "loafCount": 16,
+      "messageP95Ms": 278.09999999403954,
+      "heapMB": 6.57,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 456,
+        "lcpMs": 384,
+        "cls": 0,
+        "loaf": {
+          "count": 16,
+          "totalMs": 5163.1,
+          "top": [
+            {
+              "startTime": 1587.699999988079,
+              "duration": 2119.199999988079,
+              "blockingDuration": 2054.3,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 2102.0999999940395,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 5773,
+              "duration": 448.69999998807907,
+              "blockingDuration": 321.8,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 365,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 4381.199999988079,
+              "duration": 362.09999999403954,
+              "blockingDuration": 232.1,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 275.69999998807907,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 7809.699999988079,
+              "duration": 347.09999999403954,
+              "blockingDuration": 233.6,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 280.5,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 3851.199999988079,
+              "duration": 330.90000000596046,
+              "blockingDuration": 0,
+              "scripts": []
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 15,
+          "totalMs": 4352
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1049.300048828125,
+      "longTasks": [
+        2666,
+        67,
+        133,
+        80,
+        194,
+        333,
+        233,
+        143,
+        217,
+        139,
+        197,
+        178,
+        72,
+        192
+      ],
+      "loafCount": 15,
+      "messageP95Ms": 193.39999997615814,
+      "heapMB": 6.57,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 288,
+        "lcpMs": 416,
+        "cls": 0,
+        "loaf": {
+          "count": 15,
+          "totalMs": 5758.9,
+          "top": [
+            {
+              "startTime": 1314.9000000059605,
+              "duration": 2640.199999988079,
+              "blockingDuration": 2573.9,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 2621.699999988079,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 5699.4000000059605,
+              "duration": 391.59999999403954,
+              "blockingDuration": 283.3,
+              "scripts": [
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 333.19999998807907,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 6101,
+              "duration": 332.7999999821186,
+              "blockingDuration": 232.8,
+              "scripts": [
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 233.40000000596046,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 7459,
+              "duration": 278.2999999821186,
+              "blockingDuration": 147.7,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 193.5,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 5190.9000000059605,
+              "duration": 272.5,
+              "blockingDuration": 144.6,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 191.09999999403954,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 14,
+          "totalMs": 4844
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1191,
+      "longTasks": [
+        75,
+        2233,
+        513,
+        289,
+        186,
+        199,
+        269,
+        223,
+        192,
+        221,
+        436,
+        216,
+        184,
+        132
+      ],
+      "loafCount": 15,
+      "messageP95Ms": 428.7999999821186,
+      "heapMB": 6.57,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 624,
+        "lcpMs": 364,
+        "cls": 0,
+        "loaf": {
+          "count": 15,
+          "totalMs": 6624.3,
+          "top": [
+            {
+              "startTime": 1574.5999999940395,
+              "duration": 2197.0999999940395,
+              "blockingDuration": 2131.1,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 2179.4000000059605,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 3952.399999976158,
+              "duration": 605.1000000238419,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 4695.299999982119,
+              "duration": 579.0999999940395,
+              "blockingDuration": 463.2,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 508,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 8204,
+              "duration": 484.39999997615814,
+              "blockingDuration": 386.2,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 429.69999998807907,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 5436.699999988079,
+              "duration": 374,
+              "blockingDuration": 239.3,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 283.10000002384186,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 14,
+          "totalMs": 5368
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 928.60009765625,
+      "longTasks": [
+        72,
+        3986,
+        259,
+        131,
+        280,
+        83,
+        241,
+        190,
+        378,
+        250,
+        456,
+        155,
+        295,
+        123,
+        187
+      ],
+      "loafCount": 16,
+      "messageP95Ms": 373,
+      "heapMB": 6.57,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 504,
+        "lcpMs": 280,
+        "cls": 0,
+        "loaf": {
+          "count": 16,
+          "totalMs": 8183,
+          "top": [
+            {
+              "startTime": 1430.0999999940395,
+              "duration": 3959.2000000178814,
+              "blockingDuration": 3893.5,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 3941,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 9165.90000000596,
+              "duration": 497.69999998807907,
+              "blockingDuration": 406.9,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 451.40000000596046,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 8072.199999988079,
+              "duration": 483.60000002384186,
+              "blockingDuration": 329,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 373.80000001192093,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 5550.0999999940395,
+              "duration": 482.40000000596046,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 6938.4000000059605,
+              "duration": 336.2999999821186,
+              "blockingDuration": 230.9,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 275.5,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 15,
+          "totalMs": 7086
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 803.10009765625,
+      "longTasks": [
+        3503,
+        199,
+        151,
+        54,
+        326,
+        260,
+        206,
+        165,
+        223,
+        334,
+        276,
+        191,
+        197,
+        339
+      ],
+      "loafCount": 16,
+      "messageP95Ms": 326.30000001192093,
+      "heapMB": 6.57,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 440,
+        "lcpMs": 276,
+        "cls": 0,
+        "loaf": {
+          "count": 16,
+          "totalMs": 8079.2,
+          "top": [
+            {
+              "startTime": 1093.7999999821186,
+              "duration": 3494.100000023842,
+              "blockingDuration": 3427.3,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 3470.699999988079,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 4738.699999988079,
+              "duration": 993.8000000119209,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 10167.90000000596,
+              "duration": 431.5,
+              "blockingDuration": 289.3,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 336.80000001192093,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 8536.299999982119,
+              "duration": 373.5,
+              "blockingDuration": 284.2,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 331.2000000178814,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 6757.799999982119,
+              "duration": 362,
+              "blockingDuration": 276.3,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 324.7000000178814,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 14,
+          "totalMs": 6424
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 895.300048828125,
+      "longTasks": [
+        53,
+        4059,
+        85,
+        173,
+        260,
+        230,
+        69,
+        407,
+        168,
+        139,
+        278,
+        186,
+        228,
+        197,
+        118,
+        185
+      ],
+      "loafCount": 15,
+      "messageP95Ms": 252.80000001192093,
+      "heapMB": 6.57,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 320,
+        "lcpMs": 296,
+        "cls": 0,
+        "loaf": {
+          "count": 15,
+          "totalMs": 7700.4,
+          "top": [
+            {
+              "startTime": 1463.4000000059605,
+              "duration": 4039.7000000178814,
+              "blockingDuration": 3972.9,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 4021,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 7557.700000017881,
+              "duration": 477.09999999403954,
+              "blockingDuration": 368,
+              "scripts": [
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 407.40000000596046,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 5666.200000017881,
+              "duration": 452.09999999403954,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 6622.600000023842,
+              "duration": 314.2999999821186,
+              "blockingDuration": 210.1,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 253.09999999403954,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 8577.700000017881,
+              "duration": 313.40000000596046,
+              "blockingDuration": 228.4,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 276,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 16,
+          "totalMs": 6835
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 801.89990234375,
+      "longTasks": [
+        62,
+        9550,
+        160,
+        76,
+        112,
+        234,
+        60,
+        59,
+        449,
+        64,
+        73,
+        153,
+        547
+      ],
+      "loafCount": 14,
+      "messageP95Ms": 419.40000000596046,
+      "heapMB": 6.57,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 552,
+        "lcpMs": 276,
+        "cls": 0,
+        "loaf": {
+          "count": 14,
+          "totalMs": 11928.5,
+          "top": [
+            {
+              "startTime": 1058,
+              "duration": 9412.699999988079,
+              "blockingDuration": 9347.3,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 9393.100000023842,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 12893.5,
+              "duration": 500.09999999403954,
+              "blockingDuration": 400.4,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 448.09999999403954,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 10814.09999999404,
+              "duration": 464.2000000178814,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 14244.40000000596,
+              "duration": 426.19999998807907,
+              "blockingDuration": 375.2,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 420.59999999403954,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 11941.59999999404,
+              "duration": 249.40000000596046,
+              "blockingDuration": 184.2,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 230.90000000596046,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 13,
+          "totalMs": 11599
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 543.10009765625,
+      "longTasks": [
+        1624,
+        88,
+        451,
+        52,
+        60,
+        93,
+        110,
+        77,
+        160,
+        237,
+        51,
+        63
+      ],
+      "loafCount": 14,
+      "messageP95Ms": 229.30000001192093,
+      "heapMB": 6.56,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 520,
+        "lcpMs": 228,
+        "cls": 0,
+        "loaf": {
+          "count": 14,
+          "totalMs": 3511.8,
+          "top": [
+            {
+              "startTime": 856.9000000059605,
+              "duration": 1622.9000000059605,
+              "blockingDuration": 1562.9,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 1610,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 3084.5,
+              "duration": 517.2000000178814,
+              "blockingDuration": 402.1,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 448.2000000178814,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 5210.800000011921,
+              "duration": 255.59999999403954,
+              "blockingDuration": 187.3,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 232.40000000596046,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 4846.800000011921,
+              "duration": 199,
+              "blockingDuration": 111,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 157,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 3986.2000000178814,
+              "duration": 141.69999998807907,
+              "blockingDuration": 43.7,
+              "scripts": [
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 93.09999999403954,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 12,
+          "totalMs": 3066
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 754.5,
+      "longTasks": [
+        3450,
+        72,
+        364,
+        224,
+        366,
+        212,
+        267,
+        305,
+        248,
+        244,
+        333,
+        228,
+        402,
+        307
+      ],
+      "loafCount": 14,
+      "messageP95Ms": 344.40000000596046,
+      "heapMB": 6.57,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 712,
+        "lcpMs": 212,
+        "cls": 0,
+        "loaf": {
+          "count": 14,
+          "totalMs": 8729.9,
+          "top": [
+            {
+              "startTime": 1039.5999999940395,
+              "duration": 3440.199999988079,
+              "blockingDuration": 3374.3,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 3421.199999988079,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 4636.5,
+              "duration": 1008.6999999880791,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 6877.0999999940395,
+              "duration": 695.5,
+              "blockingDuration": 478.8,
+              "scripts": [
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 366,
+                  "forcedStyleAndLayoutDuration": 0
+                },
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 208.2999999821186,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 10413.199999988079,
+              "duration": 578.9000000059605,
+              "blockingDuration": 353,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 398.69999998807907,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 5795.199999988079,
+              "duration": 388.5,
+              "blockingDuration": 314.6,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 352.5,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 14,
+          "totalMs": 7022
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 905.10009765625,
+      "longTasks": [
+        114,
+        6049,
+        712,
+        387,
+        319,
+        339,
+        243,
+        286,
+        159,
+        601,
+        250,
+        371,
+        118,
+        257,
+        171
+      ],
+      "loafCount": 17,
+      "messageP95Ms": 366.80000001192093,
+      "heapMB": 6.58,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 712,
+        "lcpMs": 284,
+        "cls": 0,
+        "loaf": {
+          "count": 17,
+          "totalMs": 12004.2,
+          "top": [
+            {
+              "startTime": 1439.0999999940395,
+              "duration": 5999.200000017881,
+              "blockingDuration": 5941.2,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 5988,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 8387.59999999404,
+              "duration": 804,
+              "blockingDuration": 663.1,
+              "scripts": [
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 712.3000000119209,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 7616.300000011921,
+              "duration": 735.1999999880791,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 12342.40000000596,
+              "duration": 701.9000000059605,
+              "blockingDuration": 551.9,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 595.3000000119209,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 13651.300000011921,
+              "duration": 455.2999999821186,
+              "blockingDuration": 321.9,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 367.40000000596046,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 15,
+          "totalMs": 10376
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 945,
+      "longTasks": [
+        124,
+        4439,
+        54,
+        284,
+        275,
+        186,
+        165,
+        249,
+        265,
+        173,
+        399,
+        466,
+        218,
+        155,
+        367
+      ],
+      "loafCount": 17,
+      "messageP95Ms": 397.7000000178814,
+      "heapMB": 6.57,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 496,
+        "lcpMs": 328,
+        "cls": 0,
+        "loaf": {
+          "count": 17,
+          "totalMs": 9220.9,
+          "top": [
+            {
+              "startTime": 1249,
+              "duration": 4427.300000011921,
+              "blockingDuration": 4372.1,
+              "scripts": [
+                {
+                  "invoker": "DOMWebSocket.onmessage",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 7.4000000059604645,
+                  "forcedStyleAndLayoutDuration": 0
+                },
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 4413.600000023842,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 5818.100000023842,
+              "duration": 683.3999999761581,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 10282.5,
+              "duration": 492.40000000596046,
+              "blockingDuration": 416.9,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 460.40000000596046,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 9675.200000017881,
+              "duration": 461.40000000596046,
+              "blockingDuration": 350,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 398.5,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 11688.200000017881,
+              "duration": 436.5,
+              "blockingDuration": 318.2,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 364.40000000596046,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 15,
+          "totalMs": 7819
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    },
+    {
+      "mode": "main-thread",
+      "expectedMode": "main-thread",
+      "seats": 50000,
+      "sectionCount": 25,
+      "firstPaintMs": 1290,
+      "longTasks": [
+        66,
+        4617,
+        135,
+        351,
+        149,
+        303,
+        323,
+        266,
+        328,
+        217,
+        344,
+        529,
+        296,
+        164,
+        300
+      ],
+      "loafCount": 15,
+      "messageP95Ms": 336.09999999403954,
+      "heapMB": 6.57,
+      "clicks": {
+        "asked": 10,
+        "hits": 10
+      },
+      "vitals": {
+        "status": "ready",
+        "error": null,
+        "inpMs": 656,
+        "lcpMs": 284,
+        "cls": 0,
+        "loaf": {
+          "count": 15,
+          "totalMs": 9896.1,
+          "top": [
+            {
+              "startTime": 1564.5999999940395,
+              "duration": 4514.299999982119,
+              "blockingDuration": 4449.1,
+              "scripts": [
+                {
+                  "invoker": "FrameRequestCallback",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 4495.4000000059605,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 6355.5,
+              "duration": 931.0999999940395,
+              "blockingDuration": 0,
+              "scripts": []
+            },
+            {
+              "startTime": 11321.59999999404,
+              "duration": 634.6999999880791,
+              "blockingDuration": 480.3,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 525.7999999821186,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 9790.799999982119,
+              "duration": 433.09999999403954,
+              "blockingDuration": 279,
+              "scripts": [
+                {
+                  "invoker": "CANVAS#map.onpointerup",
+                  "sourceURL": "http://127.0.0.1:4131/assets/index-B_S_dhlK.js",
+                  "duration": 322,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            },
+            {
+              "startTime": 8910.199999988079,
+              "duration": 398.69999998807907,
+              "blockingDuration": 273.4,
+              "scripts": [
+                {
+                  "invoker": "Response.arrayBuffer.then",
+                  "sourceURL": "http://127.0.0.1:4131/assets/src-2GeOvwv2.js",
+                  "duration": 323,
+                  "forcedStyleAndLayoutDuration": 0
+                }
+              ]
+            }
+          ]
+        },
+        "longTasks": {
+          "count": 15,
+          "totalMs": 8388
+        },
+        "interactions": 10
+      },
+      "network": true,
+      "cache": "warm",
+      "warm": {
+        "complete": true,
+        "list": true,
+        "layout": "br",
+        "assets": {
+          "expected": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "fetched": [
+            "/assets/index-B_S_dhlK.js",
+            "/assets/src-2GeOvwv2.js",
+            "/assets/worker-Bqw6i6H9.js"
+          ],
+          "missing": []
+        }
+      },
+      "refetchedWarm": [],
+      "transfer": {
+        "layout": null,
+        "assets": {
+          "count": 1,
+          "bytes": 361,
+          "rawBytes": 743,
+          "encodings": {
+            "br": 1,
+            "gzip": 0,
+            "identity": 0
+          }
+        }
+      }
+    }
+  ],
+  "summary": {
+    "reps": 20,
+    "n": 20,
+    "invalid": [],
+    "provisional": false,
+    "metrics": {
+      "firstPaintMs": {
+        "p75": 1191,
+        "max": 1299.5,
+        "n": 20
+      },
+      "inpMs": {
+        "p75": 656,
+        "max": 952,
+        "n": 20
+      },
+      "lcpMs": {
+        "p75": 364,
+        "max": 420,
+        "n": 20
+      },
+      "cls": {
+        "p75": 0,
+        "max": 0,
+        "n": 20
+      },
+      "messageP95Ms": {
+        "p75": 397.7000000178814,
+        "max": 636.2000000178814,
+        "n": 20
+      }
+    },
+    "longTasks": {
+      "count": 284,
+      "totalMs": 135034
+    },
+    "loaf": {
+      "count": 302
+    },
+    "heapMB": {
+      "p75": 6.57,
+      "max": 6.58,
+      "n": 20
+    },
+    "mode": "main-thread",
+    "cache": "warm",
+    "official": true,
+    "preload": {
+      "cache": "warm",
+      "official": true,
+      "layout": {
+        "br": 20,
+        "gzip": 0,
+        "identity": 0,
+        "none": 0
+      },
+      "list": 20,
+      "assets": {
+        "expected": 60,
+        "fetched": 60
+      }
+    }
+  },
+  "verdict": {
+    "status": "fail",
+    "reasons": [
+      "첫 그림 p75 1191 > 1000",
+      "INP p75 656 > 200",
+      "메시지 p95 최댓값 636.2000000178814 > 2",
+      "긴 작업 284건(합 135034ms)"
+    ],
+    "metrics": {
+      "firstPaintMs": {
+        "value": 1191,
+        "limit": 1000,
+        "status": "fail"
+      },
+      "inpMs": {
+        "value": 656,
+        "limit": 200,
+        "status": "fail"
+      },
+      "lcpMs": {
+        "value": 364,
+        "limit": 2500,
+        "status": "pass"
+      },
+      "cls": {
+        "value": 0,
+        "limit": 0.1,
+        "status": "pass"
+      },
+      "messageP95Ms": {
+        "value": 636.2000000178814,
+        "limit": 2,
+        "status": "fail"
+      },
+      "longTasks": {
+        "value": 284,
+        "limit": 0,
+        "status": "fail"
+      }
+    },
+    "longTasks": {
+      "count": 284,
+      "totalMs": 135034
+    },
+    "provisional": false
+  }
+}

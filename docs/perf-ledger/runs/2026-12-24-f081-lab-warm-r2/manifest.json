@@ -1,0 +1,59 @@
+{
+  "run_id": "2026-12-24-f081-lab-warm-r2",
+  "kpi": "FE-T10",
+  "version": "v1",
+  "profile": "local-lab",
+  "scale": {
+    "users": null,
+    "arrival_rps": null,
+    "duration_s": null,
+    "warmup_s": 0
+  },
+  "scenario": {
+    "path": "tools/web-checks/seats/lab.spec.mjs",
+    "args": "PEAKET_LAB_CACHE=warm PEAKET_LAB_REPS=20 PEAKET_LAB_NETWORK=1 pnpm run seatmap-lab",
+    "open_model": true
+  },
+  "commit": {
+    "code": "ff62f5c33616c31aa0126940b360e082a93e0c59",
+    "docs": null
+  },
+  "experiment": null,
+  "raw_uri": null,
+  "redis_tls": null,
+  "paired_run": null,
+  "host": null,
+  "generator": {
+    "description": null,
+    "dropped_iterations": null
+  },
+  "started_at": "2026-12-23T17:56:55Z",
+  "ended_at": "2026-12-23T18:04:05Z",
+  "region": "local",
+  "cost_krw": null,
+  "exchange_rate": null,
+  "k6": null,
+  "bench": null,
+  "k6_eval": null,
+  "k6_plan": null,
+  "k6_cost": null,
+  "attachments": {
+    "infra": "infra.txt",
+    "extra": [
+      "worker.json",
+      "canvas.json",
+      "summary.json",
+      "report.md",
+      "control-runs.json"
+    ]
+  },
+  "valid": true,
+  "invalid_reason": null,
+  "checks": null,
+  "latency_crosscheck": null,
+  "evidence": "측정함",
+  "verdict": "fail",
+  "notes": "F-08-1 T2 공식 20회(좌석맵 늦은 묶음 미리 받기 뒤, ADR-0475). Worker 20/20 유효·FE-T10 미달: 메시지 p95 최댓값 2.5ms(한도 2)와 긴 작업 2건(합 153ms, 5회차 한 번). 첫 그림 p75 821ms는 처음으로 한도 1,000ms 안이다. INP p75 16ms·LCP 316ms·CLS 0. Canvas(비교용) 20/20 유효·실패(INP p75 656ms·긴 작업 284건). 같은 날 2026-12-16 공식 코드를 다시 돌려도 Canvas가 똑같이 느려(control-runs.json) PC 환경이 달라진 것으로 본다. 미달이 제품 탓인지 환경 탓인지는 가리지 못했다.",
+  "collected_at": "2026-12-23T18:11:09Z",
+  "tool": "tools/perf-ledger/collect.py"
+}

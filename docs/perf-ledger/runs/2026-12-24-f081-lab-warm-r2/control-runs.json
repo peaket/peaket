@@ -1,0 +1,11 @@
+{
+  "official": false,
+  "purpose": "Canvas가 2026-12-16보다 크게 느린 까닭이 코드인지 PC 환경인지 가린다",
+  "repsPerMode": 2,
+  "runs": [
+    { "source": "packages/seatmap/src를 1237fa7b6 바로 앞으로", "worker": { "firstPaintMs": [1016, 754], "messageP95Ms": [0.4, 0.7] }, "canvas": { "firstPaintMs": [1599, 1456], "messageP95Ms": [779.4, 565.6], "longTasks": [16, 16], "maxLongTaskMs": [10825, 10865] } },
+    { "source": "packages/seatmap/src를 1237fa7b6으로", "worker": { "firstPaintMs": [630, 710], "messageP95Ms": [1.4, 1.6] }, "canvas": { "firstPaintMs": [667, 633], "messageP95Ms": [203.4, 419.9], "longTasks": [12, 15], "maxLongTaskMs": [1059, 1770] } },
+    { "source": "2026-12-16 공식 실행의 코드(aadae3ddb의 packages/seatmap/src와 tools/web-checks/seats)", "worker": { "firstPaintMs": [1401, 1530], "messageP95Ms": [0.5, 0.5] }, "canvas": { "firstPaintMs": [958, 1412], "messageP95Ms": [443.1, 714], "longTasks": [13, 16], "maxLongTaskMs": [1694, 10660] } }
+  ],
+  "finding": "2026-12-16에 긴 작업이 20회 합쳐 6건이던 코드가 이날은 한 회에 13~16건을 냈다. 코드가 아니라 PC 환경(브라우저 그리기 경로 추정)이 달라졌다. 무엇이 달라졌는지는 모른다."
+}

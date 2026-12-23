@@ -201,8 +201,8 @@
       "command": "cd tools/web-checks && PEAKET_LAB_CACHE=warm PEAKET_LAB_REPS=20 PEAKET_LAB_NETWORK=1 pnpm run seatmap-lab",
       "reps": "모드마다 20회 × 2(공식은 2026-12-16 2차 실행; 1차 확인은 호스트 CPU 표본 없음)",
       "verdict": "fail",
-      "evidence": "docs/perf-ledger/runs/2026-12-16-f081-lab-warm-r1/, docs/review/measurements/F-08-1.md §8",
-      "notes": "2026-12-16 공식 20회(개발 랩·대기 중 미리 받은 캐시, `2026-12-16-f081-lab-warm-r1`, fail; 09:41:25~09:45:21 KST, 트리 `aadae3ddb`, `tools/web-checks/seats`는 develop `98e510ce1`과 같음): Worker 20/20 유효·FE-T10 미달 — 첫 그림 p75 1,313.5ms > 1,000ms(INP 16ms·LCP 244ms·CLS 0·긴 작업 0·메시지 p95 최대 1.8ms는 한도 안). Canvas(메인 스레드 대체, 비교용) 20/20 유효·실패(첫 그림 p75 1,078.1ms·메시지 p95 최대 11.8ms·긴 작업 6건 합 484ms). 호스트 CPU 표본 46개 중앙값 7.2%·p95 9.4%·최대 13.1%. 1차 확인 실행(09:34:28~09:38:46)은 호스트 CPU 표본이 없어 공식 판정에 쓰지 않았다. 원인 관찰: develop 랩(`seats/page/main.ts`)의 좌석맵 `await import` 늦은 묶음이 `seats/preload.mjs` 목록에 없어 미리 받기 뒤 첫 그림까지 청크를 따로 받는다(2026-12-11 가지 참고값 822.6ms는 정적 import 조건). FE-T10 통과로 적지 않으며, 좌석맵 늦은 묶음 미리 받기 여부(제품·정본 결정)와 그 뒤 재측정이 남는다. 아래는 앞선 2026-12-11 참고값 기록이다. 가지 쪽 랩으로 잰 참고값, develop 랩으로 다시 재야 함(2026-12-14 통합, 감독 결정): 이 값은 가지 랩 seats/warm.mjs로 쟀고 develop 랩은 seats/preload.mjs(F-08-1-preload, R-1023)라 FE-T10 통과로 쓰지 않는다. 아래는 가지에서 적은 기록이다. 2026-12-11 07:18:54~07:21:18 공식 2차 실행. Worker 20/20 유효·0 무효, FE-T10 통과: 첫 그림 p50/p75/p95 817.3/822.6/839.9ms, INP 16ms, LCP p50/p95 192/216ms, CLS 0, 긴 작업 0, 메시지 p95 최대 0.5ms. 캐시 20/20 적중·미스 0·재수신 0, 좌석맵 전송 0, 정적 자원 최대 br 37,710B. 호스트 CPU p95 7.2%. Canvas는 비교용(20/20 유효, 메시지 p95 최대 5.6ms로 실패). 1차 확인 실행(06:37~06:39)은 호스트 CPU 표본이 없어 공식에 쓰지 않았다."
+      "evidence": "docs/perf-ledger/runs/2026-12-24-f081-lab-warm-r2/, docs/review/measurements/F-08-1.md §9, docs/perf-ledger/runs/2026-12-16-f081-lab-warm-r1/, docs/review/measurements/F-08-1.md §8",
+      "notes": "2026-12-24 공식 20회(`2026-12-24-f081-lab-warm-r2`, fail, 커밋 ff62f5c33): Worker 20/20 유효·FE-T10 미달 — 메시지 p95 최댓값 2.5ms > 2ms, 긴 작업 2건(합 153ms). 첫 그림 p75 821ms는 한도 안. 대조 실행에서 PC 환경이 2026-12-16과 달라진 것을 확인했고 미달의 까닭은 가리지 못했다. 아래는 앞선 기록이다. 2026-12-16 공식 20회(개발 랩·대기 중 미리 받은 캐시, `2026-12-16-f081-lab-warm-r1`, fail; 09:41:25~09:45:21 KST, 트리 `aadae3ddb`, `tools/web-checks/seats`는 develop `98e510ce1`과 같음): Worker 20/20 유효·FE-T10 미달 — 첫 그림 p75 1,313.5ms > 1,000ms(INP 16ms·LCP 244ms·CLS 0·긴 작업 0·메시지 p95 최대 1.8ms는 한도 안). Canvas(메인 스레드 대체, 비교용) 20/20 유효·실패(첫 그림 p75 1,078.1ms·메시지 p95 최대 11.8ms·긴 작업 6건 합 484ms). 호스트 CPU 표본 46개 중앙값 7.2%·p95 9.4%·최대 13.1%. 1차 확인 실행(09:34:28~09:38:46)은 호스트 CPU 표본이 없어 공식 판정에 쓰지 않았다. 원인 관찰: develop 랩(`seats/page/main.ts`)의 좌석맵 `await import` 늦은 묶음이 `seats/preload.mjs` 목록에 없어 미리 받기 뒤 첫 그림까지 청크를 따로 받는다(2026-12-11 가지 참고값 822.6ms는 정적 import 조건). FE-T10 통과로 적지 않으며, 좌석맵 늦은 묶음 미리 받기 여부(제품·정본 결정)와 그 뒤 재측정이 남는다. 아래는 앞선 2026-12-11 참고값 기록이다. 가지 쪽 랩으로 잰 참고값, develop 랩으로 다시 재야 함(2026-12-14 통합, 감독 결정): 이 값은 가지 랩 seats/warm.mjs로 쟀고 develop 랩은 seats/preload.mjs(F-08-1-preload, R-1023)라 FE-T10 통과로 쓰지 않는다. 아래는 가지에서 적은 기록이다. 2026-12-11 07:18:54~07:21:18 공식 2차 실행. Worker 20/20 유효·0 무효, FE-T10 통과: 첫 그림 p50/p75/p95 817.3/822.6/839.9ms, INP 16ms, LCP p50/p95 192/216ms, CLS 0, 긴 작업 0, 메시지 p95 최대 0.5ms. 캐시 20/20 적중·미스 0·재수신 0, 좌석맵 전송 0, 정적 자원 최대 br 37,710B. 호스트 CPU p95 7.2%. Canvas는 비교용(20/20 유효, 메시지 p95 최대 5.6ms로 실패). 1차 확인 실행(06:37~06:39)은 호스트 CPU 표본이 없어 공식에 쓰지 않았다."
     },
     {
       "id": "F-05-9-T2",
@@ -377,6 +377,46 @@
     "note": "S4·O-T40 재측정 뒤 정리. f048 이름표 컨테이너 0, kind 클러스터 0, docker 잠금 빔."
   },
   "runs": [
+    {
+      "id": "2026-12-24-f081-lab-warm-r2",
+      "item": "F-08-1-T2",
+      "at": "2026-12-24T02:56:55+09:00",
+      "endedAt": "2026-12-24T03:04:05+09:00",
+      "command": "cd tools/web-checks && PEAKET_LAB_CACHE=warm PEAKET_LAB_REPS=20 PEAKET_LAB_NETWORK=1 pnpm run seatmap-lab",
+      "host": "i9-14900HX 24C/32L, RAM 31.7GB, 상시 개발 컨테이너 켜짐",
+      "output": "docs/perf-ledger/runs/2026-12-24-f081-lab-warm-r2/",
+      "result": {
+        "tests": "3 passed (7.1m)",
+        "tree": "integrate/2026-12-24-night, ff62f5c33",
+        "worker": {
+          "valid": 20,
+          "invalid": 0,
+          "verdict": "fail",
+          "firstPaintP75Ms": 821,
+          "inpP75Ms": 16,
+          "messageP95MaxMs": 2.5,
+          "longTasks": 2
+        },
+        "canvas": {
+          "valid": 20,
+          "invalid": 0,
+          "verdict": "fail",
+          "firstPaintP75Ms": 1191,
+          "inpP75Ms": 656,
+          "messageP95MaxMs": 636.2,
+          "longTasks": 284
+        },
+        "hostCpu": {
+          "samples": 85,
+          "medianPct": 12.6,
+          "p95Pct": 19.6,
+          "maxPct": 36.6
+        }
+      },
+      "valid": true,
+      "verdict": "fail",
+      "evidence": "docs/perf-ledger/runs/2026-12-24-f081-lab-warm-r2/"
+    },
     {
       "id": "2026-12-16-f081-lab-warm-r1",
       "item": "F-08-1-T2",
