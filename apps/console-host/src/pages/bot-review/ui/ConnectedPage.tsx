@@ -19,6 +19,7 @@ import {
   mapSamples,
   needsEvidence,
   parseReviewKind,
+  recordedNotice,
   REVIEW_KINDS,
   reviewKindHint,
   reviewKindIntro,
@@ -122,7 +123,7 @@ export function ConnectedPage() {
     idempotency.current = { sampleId: sample.sampleId, key };
     try {
       const [{ createOpsBotReviewSampleJudgement }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      await createOpsBotReviewSampleJudgement(
+      const recorded = await createOpsBotReviewSampleJudgement(
         sample.sampleId,
         {
           verdict: verdict!,
@@ -133,7 +134,7 @@ export function ConnectedPage() {
       idempotency.current = null;
       setVerdict(null);
       setEvidence([]);
-      setNotice(`${verdictLabel(verdict!)}로 기록했습니다. 다음 표본을 불러옵니다.`);
+      setNotice(recordedNotice(verdict!, recorded.data.verdict ?? verdict!));
       await refresh();
     } catch (e) {
       const failure = judgementFailure(e);
@@ -404,6 +405,8 @@ function loadFailure(e: unknown): Load {
 
 function judgementFailure(e: unknown): { kind: 'notice' | 'expired' | 'no-access'; message: string; clearKey: boolean; refresh: boolean } {
   if (e instanceof ApiError) {
+    if (e.type === 'bot-review-claim-in-progress') return { kind: 'notice', message: '다른 검토자가 같은 세션을 판정하고 있습니다. 잠시 뒤 다시 기록해 주세요.', clearKey: false, refresh: false };
+    if (e.type === 'idempotency-key-reused') return { kind: 'notice', message: '앞서 보낸 판정이 이미 기록됐습니다. 목록을 새로 고칩니다.', clearKey: true, refresh: true };
     if (e.status === 409) return { kind: 'notice', message: '이미 기록한 표본입니다. 목록을 새로 고칩니다.', clearKey: true, refresh: true };
     if (e.status === 410) return { kind: 'expired', message: '검토 기한이 지났습니다.', clearKey: true, refresh: false };
     if (e.status === 403) return { kind: 'no-access', message: '이 화면을 쓸 권한이 없습니다.', clearKey: true, refresh: false };

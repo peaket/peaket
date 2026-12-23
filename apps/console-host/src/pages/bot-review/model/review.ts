@@ -189,3 +189,9 @@ export function formatKst(iso: string | null): string {
   if (!Number.isFinite(ms)) return '—';
   return formatter.format(new Date(ms));
 }
+
+/** 기록 뒤 안내. 같은 세션을 다른 검토자가 먼저 판정했으면 서버가 그 판정을 옮겨 적으므로(ADR-0529) 기록된 값을 말한다 */
+export function recordedNotice(sent: Verdict, saved: Verdict): string {
+  if (sent === saved) return `${verdictLabel(saved)}${saved === 'UNDECIDED' ? '로' : '으로'} 기록했습니다. 다음 표본을 불러옵니다.`;
+  return `같은 세션의 앞 판정(${verdictLabel(saved)})으로 기록했습니다. 다음 표본을 불러옵니다.`;
+}

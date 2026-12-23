@@ -18,6 +18,7 @@ import {
   mapSamples,
   needsEvidence,
   parseReviewKind,
+  recordedNotice,
   reviewKindHint,
   reviewKindIntro,
   reviewKindLabel,
@@ -195,4 +196,9 @@ test('FR-049 계약은 진행 GET의 400·410, 목록 400의 잘못된 커서, t
   assert.match(list, /잘못된 커서/);
   // targetCount는 고정 200·400이 아니라 모집단이 더 작으면 그 수(전수 검토)다(계획 B18)
   assert.match(OPENAPI, /targetCount:.*모집단이 더 작으면 그 수/);
+});
+
+test('BOT-080 기록 안내는 보낸 판정이 아니라 서버가 적은 판정을 말한다', () => {
+  assert.equal(recordedNotice('BOT', 'BOT'), '봇으로 기록했습니다. 다음 표본을 불러옵니다.');
+  assert.equal(recordedNotice('BOT', 'HUMAN'), '같은 세션의 앞 판정(사람)으로 기록했습니다. 다음 표본을 불러옵니다.');
 });
