@@ -44,12 +44,12 @@ test('F081-08 §5.8에서 Worker 60KB와 랩 20회를 읽는다', () => {
   assert.equal(loadJsBudgets().get('좌석 화면'), 200);
 });
 
-test('CIFIX-WB ⑧ F081-06 경로 원천을 읽어 화면 47개·처리기 9개로 가른다', () => {
+test('CIFIX-WB ⑧ F081-06 경로 원천을 읽어 화면 49개·처리기 12개로 가른다', () => {
   const src = readFileSync(join(repoRoot, 'apps/web/src/_app/security/page-headers.ts'), 'utf8');
   const entries = parseRouteSource(src);
-  assert.equal(entries.length, 56);
-  assert.equal(entries.filter((e) => e.kind === 'page').length, 47);
-  assert.equal(entries.filter((e) => e.kind === 'handler').length, 9);
+  assert.equal(entries.length, 61);
+  assert.equal(entries.filter((e) => e.kind === 'page').length, 49);
+  assert.equal(entries.filter((e) => e.kind === 'handler').length, 12);
   assert.deepEqual(parseRouteSource(SOURCE).map((e) => e.kind), ['page', 'page', 'page', 'page', 'page', 'page', 'handler', 'handler']);
 });
 
@@ -57,7 +57,7 @@ test('CIFIX-WB ⑧ F081-06b 경로 표는 모든 화면 경로를 §5.8 행에 �
   const src = readFileSync(join(repoRoot, 'apps/web/src/_app/security/page-headers.ts'), 'utf8');
   const entries = parseRouteSource(src);
   const table = routeBudgetTable({ source: src });
-  assert.equal(table.length, 47);
+  assert.equal(table.length, 49);
   assert.equal(table.filter((r) => r.kind !== 'page').length, 0, '처리기는 HTML이 아니라 표에서 뺀다');
   assert.deepEqual(missingRouteRows(entries, table), []);
 
@@ -72,6 +72,9 @@ test('CIFIX-WB ⑧ F081-06b 경로 표는 모든 화면 경로를 §5.8 행에 �
   // 2026-12 원천에 더해진 두 화면(CIFIX-3 2.6): 굿즈 결제 결과는 결제 결과라 결제, 알림함은 월렛 셸이 아니라 그 밖(routes.mjs 판단 규칙)
   assert.equal(by('/shop/checkout/return').row, '결제 화면');
   assert.equal(by('/my/notifications').row, '그 밖 소비자 화면');
+  // 알림 수신 방법과 스태프 로그인(ADR-0490)
+  assert.equal(by('/my/settings/notifications').row, '그 밖 소비자 화면');
+  assert.equal(by('/staff/login').row, '그 밖 소비자 화면');
   assert.equal(by('/my/tickets').row, '월렛');
   assert.equal(by('/my/tickets/[ticketId]').row, '월렛');
   // 부스 재발급 별도 경로(CIFIX-WB ⑥·⑧): 월렛 셸이 아니라 그 밖 소비자 화면이다(§5.8 측정 목록 밖)
