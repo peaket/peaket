@@ -33,3 +33,9 @@ test('저장값은 새 JSON 객체와 옛 문자열 토큰을 모두 읽고, 깨
   assert.equal(parseStoredSession(JSON.stringify({ token: '' })), undefined);
   assert.equal(parseStoredSession(JSON.stringify({ token: 'a', expiresAtMs: 'soon' })), undefined);
 });
+
+test('O-T54 SW-14 ② 저장한 세션은 스태프의 닉네임·역할·유효 시간을 함께 읽고, 모양이 틀린 staff는 토큰을 살린 채 버린다', () => {
+  const staff = { nickname: '바람', role: 'gate_staff', proxy: true, eventId: 'ev-1', validFrom: '2026-12-23T06:00:00.000Z', validUntil: '2026-12-23T13:00:00.000Z' };
+  assert.deepEqual(parseStoredSession(JSON.stringify({ token: 'a', expiresAtMs: 2_000, staff })), { token: 'a', expiresAtMs: 2_000, staff });
+  assert.deepEqual(parseStoredSession(JSON.stringify({ token: 'a', expiresAtMs: 2_000, staff: 'broken' })), { token: 'a', expiresAtMs: 2_000 });
+});

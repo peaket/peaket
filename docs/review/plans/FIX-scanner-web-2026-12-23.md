@@ -130,6 +130,35 @@
 
 ## 시험 결과
 
+### 서버
+
+2026-12-23 구현 뒤. 시험 파일은 고치지 않았고 시험 이의는 없다.
+
+| 기준 | 바꾼 것 |
+| --- | --- |
+| SW-09 | `ScannerGate.scans`가 기록의 세션을 묶음마다 한 번씩만 찾고(지금 세션은 요청 값, 나머지는 `CheckScannerSession`에 기기 ID와 함께), 예외 통과·확인 스캔이 하나라도 책임자 본인 세션의 것이 아니면 저장 전에 403이다. 확인 호출만 실패했으면 503이고, 한 묶음에 둘이 섞이면 다시 보내도 받지 못하므로 403이 먼저다 |
+| SW-10 | 메모리·PostgreSQL 저장소가 취소 확인 뒤 예외 통과를 바로 `PASS`로 둔다. 늦게 온 더 이른 기록은 QR 입장만 중복으로 내리고 예외 통과는 내리지 않는다 |
+| SW-11 | `gateStatus`가 배치 없는 같은 파트너의 `ACTIVE` 기기를 `placement` 없이 뒤에 붙이고 이름 차례로 준다. 메모리 저장소도 `placement.version`을 준다. 파트너 콘솔 경로는 그대로다 |
+| SW-14 | 승인 값에 유효 시작을 더하고 토큰 응답에 `staff`를 싣는다. 닉네임을 못 읽으면 경고 로그만 남기고 그 칸을 뺀다. 배포 때 Redis에 남은 옛 승인 값(수명 5분)은 유효 시작이 없어 `staff`를 통째로 뺀다 |
+| SW-18 | `MemoryPackageRateLimiter`·`RedisPackageRateLimiter`를 더하고 `start()`가 Redis 유무로 고른다 |
+| SW-22 | 데모 `scanner.conf`를 생성기 값에 맞췄다. 지금 CSP에는 팬 API 출처가 없어 `PEAKET_SCANNER_WEB_API_ORIGIN` 인자는 받아 두기만 한다(빌드 계획 시험이 그 인자를 요구한다) |
+
+데모 시나리오 S8(`tools/local/demo/runner.mjs`)은 고치지 않았다. 확인 스캔을 올리는 하늘의 배정은 `gate_lead`이고 대리가 아니며 자기 토큰으로 올린다(시드와 코드로 확인, 데모 무대에서는 돌리지 않았다).
+
+| 명령 | 결과 |
+| --- | --- |
+| `pnpm --filter @peaket/ticket-svc test` | 671개 통과 |
+| `pnpm --filter @peaket/identity-svc test` | 첫 실행은 893개 중 2개가 5초 시간 초과(`tenant-rate-limit-wiring` D-T50 ⑦, `terminated-session-consume` I-T3 ③-6). 그 둘만 돌리면 통과하고, 전체를 다시 돌리면 893개 통과. 변경 전 트리에서는 돌려 보지 않았다 |
+| `pnpm --filter @peaket/ticket-svc test:integration scanner gate booth` | 18파일 112개 통과(`scanner-web-fix` 포함) |
+| `… test:integration entry-close` | 3파일 32개 통과 |
+| `pnpm --filter @peaket/identity-svc test:integration` 가운데 `device-approval`·`scanner-sessions-self` | 15개·8개 통과 |
+| `turbo run typecheck`(ticket·identity·ops·purchase·core) | 통과 |
+| `node --test deploy/workloads/test/scanner-demo-headers.test.mjs tools/local/demo-images.test.mjs` | 21개 통과 |
+| `eslint services/ticket-svc/src services/identity-svc/src` | 통과 |
+| 고정한 nginx 이미지로 `nginx -t`와 `GET /scan` | 설정이 맞고, 받은 응답 앞부분에서 CSP·Reporting-Endpoints·Referrer-Policy·COOP을 봤다 |
+
+기기 목록 쿼리의 실행 계획(EXPLAIN)은 재지 않았다. 새 갈래는 파트너와 상태로 거르고 그 두 칸이 앞인 색인(`scanner_device_promoter_status_idx`)이 있다.
+
 ## 리뷰
 
 ### 시험 리뷰

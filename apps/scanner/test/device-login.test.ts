@@ -86,3 +86,14 @@ test('기기 등록은 코드와 DPoP 증명을 보내고, 만료 코드(410)는
   const gone = fakeFetch(410, { type: 'https://peaket.example/problems/enrollment-code-expired', title: '등록 코드가 만료·사용됐습니다' });
   await assert.rejects(() => enrollDevice({ origin: ORIGIN, key, code: 'BCDF-GHJK-LMNP', fetch: gone.fetch }), (e: unknown) => e instanceof DeviceLoginError && e.code === 'expired_token' && e.status === 410);
 });
+
+test('O-T54 SW-14 ① 토큰 응답의 staff를 그대로 주고, staff가 없는 옛 응답과 모양이 틀린 staff는 로그인을 막지 않고 칸만 뺀다', async () => {
+  const staff = { nickname: '바람', role: 'gate_lead', proxy: false, eventId: 'ev-1', validFrom: '2026-12-23T06:00:00.000Z', validUntil: '2026-12-23T13:00:00.000Z' };
+  const grant = async (extra: Record<string, unknown>) =>
+    pollDeviceToken({ origin: ORIGIN, key, deviceCode: 'd', fetch: fakeFetch(200, { access_token: 't', token_type: 'DPoP', expires_in: 3600, ...extra }).fetch });
+  assert.deepEqual(await grant({ staff }), { accessToken: 't', expiresIn: 3600, staff });
+  const { nickname: _, ...nameless } = staff;
+  assert.deepEqual(await grant({ staff: nameless }), { accessToken: 't', expiresIn: 3600, staff: nameless });
+  assert.deepEqual(await grant({}), { accessToken: 't', expiresIn: 3600 });
+  assert.deepEqual(await grant({ staff: { nickname: '바람', role: 'admin' } }), { accessToken: 't', expiresIn: 3600 });
+});

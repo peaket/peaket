@@ -46,7 +46,7 @@ async function qrOf(k, ticketId, atMs) {
   return base45(new Uint8Array(Buffer.concat([Buffer.from([1]), id, Buffer.from(k.keyIdBytes), ts, sig])));
 }
 const part = (o) => Buffer.from(JSON.stringify(o)).toString('base64url');
-const tokenFor = (session) => `${part({ alg: 'ES256', typ: 'JWT' })}.${part({ sub: 'acc-1', sid: session, aud: 'scanner', exp: Math.floor(Date.now() / 1000) + 7200 })}.c2lnbmF0dXJl`;
+const tokenFor = (session) => `${part({ alg: 'ES256', typ: 'JWT' })}.${part({ sub: 'acc-1', sid: session, evt: EVENT, aud: 'scanner', exp: Math.floor(Date.now() / 1000) + 7200 })}.c2lnbmF0dXJl`;
 const vector = (seq) => ({ eventId: EVENT, seq, ticketSeq: 0, keySeq: seq, policySeq: 0, placementSeq: 1, flagSeq: 0, issuedAt: new Date().toISOString(), maxOfflineMs: 86_400_000 });
 
 async function scannerApi(page, wallet, o = {}) {

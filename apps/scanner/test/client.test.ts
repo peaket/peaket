@@ -185,3 +185,68 @@ test('O-T21 ③ authErrorOf는 DPoP 머리의 error 값 둘만 고르고 나머�
   assert.equal(f(''), undefined);
   assert.equal(f(null), undefined);
 });
+
+// ---- O-T54 스캐너 웹 고침: 배치 바꾸기·이상 표시 쪽·Retry-After ----
+interface FixMethods {
+  putPlacement(eventId: string, deviceId: string, body: { gateZone: string; mode: 'IN' | 'OUT' }, version?: number): Promise<unknown>;
+  flags(eventId: string): Promise<{ flagId: string }[]>;
+}
+const fixApi = (fetchImpl: typeof fetch): FixMethods => apiWithout(fetchImpl) as unknown as FixMethods; // type-escape: putPlacement는 구현 뒤 생긴다 SW-11
+
+test('O-T54 SW-11 ① 배치 바꾸기는 PUT device-placements에 구역·모드만 싣고, If-Match는 배치 판("3")이며 배치가 없던 기기는 "0"이다', async () => {
+  const r = recording(200, { gateZone: '북문', mode: 'IN', version: 4 });
+  assert.equal(typeof fixApi(r.fetch).putPlacement, 'function', 'ScannerApi.putPlacement가 없다');
+  await fixApi(r.fetch).putPlacement('ev-1', 'dev-2', { gateZone: '북문', mode: 'IN' }, 3);
+  await fixApi(r.fetch).putPlacement('ev-1', 'dev-3', { gateZone: '북문', mode: 'OUT' });
+  assert.deepEqual(
+    r.calls.map((c) => [c.init.method, c.url, c.headers.get('if-match'), JSON.parse(String(c.init.body))]),
+    [
+      ['PUT', `${API}/v1/scanner/events/ev-1/device-placements/dev-2`, '"3"', { gateZone: '북문', mode: 'IN' }],
+      ['PUT', `${API}/v1/scanner/events/ev-1/device-placements/dev-3`, '"0"', { gateZone: '북문', mode: 'OUT' }],
+    ],
+  );
+});
+
+/** 이상 표시 total건을 요청한 limit씩 커서로 나눠 주는 서버(openapi GateFlagPage) */
+function flagServer(total: number) {
+  const queries: (string | null)[][] = [];
+  const fetchImpl = (async (input: string | URL | Request) => {
+    const url = new URL(String(input));
+    queries.push([url.searchParams.get('cursor'), url.searchParams.get('limit')]);
+    const from = Number((url.searchParams.get('cursor') ?? 'c0').slice(1));
+    const limit = Number(url.searchParams.get('limit') ?? '20');
+    const items = Array.from({ length: Math.max(0, Math.min(limit, total - from)) }, (_, i) => ({ flagId: `f-${from + i}` }));
+    const next = from + items.length;
+    return new Response(JSON.stringify({ items, nextCursor: next < total ? `c${next}` : null }), { status: 200 });
+  }) as typeof fetch;
+  return { fetch: fetchImpl, queries };
+}
+
+test('O-T54 SW-12 ① 이상 표시는 100건씩 다음 쪽을 끝까지 받는다(100건이면 한 쪽, 101건이면 두 쪽)', async () => {
+  const one = flagServer(100);
+  assert.equal((await fixApi(one.fetch).flags('ev-1')).length, 100);
+  assert.deepEqual(one.queries, [[null, '100']]);
+  const two = flagServer(101);
+  const items = await fixApi(two.fetch).flags('ev-1');
+  assert.deepEqual([items.length, items[0]!.flagId, items[100]!.flagId], [101, 'f-0', 'f-100']);
+  assert.deepEqual(two.queries, [[null, '100'], ['c100', '100']]);
+});
+
+test('O-T54 SW-12 ② 이상 표시는 5쪽(500건)에서 멈춘다', async () => {
+  const many = flagServer(1_000);
+  assert.equal((await fixApi(many.fetch).flags('ev-1')).length, 500);
+  assert.equal(many.queries.length, 5);
+});
+
+test('O-T54 SW-02 ④ 429 오류는 Retry-After 초를 싣고, 머리가 없거나 숫자가 아니면 칸이 없다', async () => {
+  const errorWith = async (headers: Record<string, string>) => {
+    const r = recording(429, { type: 'https://peaket.example/problems/scanner-package-rate-limited', title: '제한', status: 429 }, headers);
+    return apiWithout(r.fetch).package('ev-1').then(
+      () => assert.fail('던지지 않았다'),
+      (e: unknown) => e as { status: number; retryAfterSec?: number },
+    );
+  };
+  assert.equal((await errorWith({ 'retry-after': '37' })).retryAfterSec, 37);
+  assert.equal((await errorWith({})).retryAfterSec, undefined);
+  assert.equal((await errorWith({ 'retry-after': 'soon' })).retryAfterSec, undefined);
+});

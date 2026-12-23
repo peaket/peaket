@@ -290,3 +290,46 @@ test('GAT-140 IR-07 서비스 워커 DPoP iat는 저장한 시계 오차를 더�
   const claims = JSON.parse(Buffer.from(payload, 'base64url').toString('utf8')) as { iat: number };
   assert.equal(claims.iat, Math.floor((T0 + 120_000) / 1000), '기기 시계 대신 보정 시각으로 iat를 만든다');
 });
+
+// ---- O-T54 SW-01 서비스 워커 업로드도 회차마다 나눈다(offline-gate §6.5, ADR-0521 결정 1) ----
+const OLD_EVENT = '0190f3a1-7c2e-7a00-8000-0000000f0599';
+function oldRecord(n: number): ScanQueueRecord {
+  const base = record(n);
+  return { ...base, eventId: OLD_EVENT, payload: JSON.stringify({ ...(JSON.parse(base.payload) as Record<string, unknown>), eventId: OLD_EVENT }) };
+}
+const refusal = (status: number, type: string) => Object.assign(new Error(type), { status, type });
+
+test('O-T54 SW-01 ⑩ 서비스 워커는 두 회차를 묶음 둘로 나눠 올린다', async () => {
+  const queue = new MemoryScanQueue();
+  for (const r of [oldRecord(1), record(2), oldRecord(3)]) await queue.put(r);
+  const port = new ScriptedPort();
+  const r = await bg().runBackgroundUpload({ queue, port, nowMs: 1 });
+  assert.deepEqual(port.calls, [
+    { ids: [record(1).id, record(3).id], withToken: false },
+    { ids: [record(2).id], withToken: false },
+  ]);
+  assert.deepEqual([r.accepted, r.remaining], [3, 0]);
+});
+
+test('O-T54 SW-01 ⑪ 서비스 워커에서 지난 회차 500건이 403이어도 지금 회차 1건은 올라가고 500건은 남는다', async () => {
+  const queue = new MemoryScanQueue();
+  for (let i = 1; i <= 500; i++) await queue.put(oldRecord(i));
+  // 판정 시각이 가장 늦은 기록이다
+  await queue.put({ ...record(501), scannedAtMs: T0 + 1 });
+  const port: ScriptedPort = new ScriptedPort([{ throws: refusal(403, 'scanner-override-forbidden') }]);
+  const r = await bg().runBackgroundUpload({ queue, port, nowMs: 1 });
+  assert.deepEqual(port.calls.map((c) => c.ids.length), [500, 1]);
+  assert.deepEqual([r.accepted, r.remaining], [1, 500]);
+});
+
+test('O-T54 SW-01 ⑫ 서비스 워커도 연결 끊김·503·기기 폐기면 다음 묶음으로 가지 않는다', async () => {
+  for (const error of [new TypeError('연결 끊김'), refusal(503, 'scanner-auth-unavailable'), refusal(403, 'device-revoked')]) {
+    const queue = new MemoryScanQueue();
+    await queue.put(oldRecord(1));
+    await queue.put(record(2));
+    const port = new ScriptedPort([{ throws: error }]);
+    const r = await bg().runBackgroundUpload({ queue, port, nowMs: 1 });
+    assert.equal(port.calls.length, 1, String(error));
+    assert.equal(r.remaining, 2, String(error));
+  }
+});

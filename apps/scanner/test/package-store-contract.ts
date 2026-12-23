@@ -94,4 +94,16 @@ export function packageStoreContract(name: string, make: () => Promise<PackageSt
     assert.deepEqual([...names].filter((n) => PERSONAL_FIELD.test(n)), []);
     assert.deepEqual([...names].filter((n) => /token|authorization|dpop/i.test(n)), []);
   });
+
+  test(`O-T54 SW-17 ⑨ ${name}: 마감 보고할 회차(closeReports)를 저장하고, 다른 칸을 바꾸거나 목록을 다시 저장해도 남으며, 빈 목록으로 지운다`, async () => {
+    const store = await make();
+    const closeReports = [{ eventId: EVENT, roleEndsAtMs: Date.parse('2026-12-23T13:00:00.000Z') }];
+    await store.setMeta({ closeReports } as Partial<DeviceMeta>);
+    await store.setMeta({ clockOffsetMs: 400 });
+    await store.save(sampleState());
+    await store.nextDeviceSeq();
+    assert.deepEqual(await store.meta(), { deviceSeq: 1, clockOffsetMs: 400, closeReports });
+    await store.setMeta({ closeReports: [] } as Partial<DeviceMeta>);
+    assert.deepEqual(((await store.meta()) as { closeReports?: unknown[] }).closeReports ?? [], []);
+  });
 }

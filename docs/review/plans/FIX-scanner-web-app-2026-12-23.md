@@ -39,6 +39,22 @@
 
 ## 실패 확인
 
+### 앱
+
+제품 코드를 고치기 전 트리(dba296267의 앱)에서 2026-12-23에 돌렸다.
+
+| 명령 | 결과 | 까닭 |
+| --- | --- | --- |
+| `pnpm --filter @peaket/scanner test` | 290개 가운데 새 시험 68개 실패, 222개 통과 | 새 모듈 열(upload-groups·verify-mode·override·start-outcome·camera·wake-lock·strip-view·device-sync·qr-codes·judge-rum)이 없다 47개. 있던 모듈의 새 규칙 21개: 섞인 회차를 한 묶음으로 토큰과 함께 보냄, 4xx 뒤 멈춤(서비스 워커 포함), `mode`·`seatLabel`·`eventIdOf`·`putPlacement`·`retryAfterSec`·`closeReports`·`staff`가 없음, 이상 표시를 첫 쪽만 받음 |
+| `playwright test -c playwright.scanner-scan.config.mjs live-wiring.spec`(tools/web-checks, 운영 빌드, 묶음 일곱으로 나눠) | 60개 가운데 57개 실패, 3개 통과 | 섞인 회차를 한 묶음으로 올림(SW-01), 까닭 대신 퍼블리싱 '준비 중'이 보임(SW-02), 연결이 끊기면 저장한 목록이 있어도 [스캔 시작]이 막힘(SW-03), 영상 1px·판정마다 `getUserMedia`(SW-04), 카메라 실패를 삼킴(SW-05), `wakeLock` 요청 0번(SW-06), 버튼·배치 칸·점검표·배너·최근 판정이 없음(SW-07·08·11·20), 영문 종류 이름과 다시 받지 않음(SW-12), 퍼블리싱 값 네 가지가 근무 준비에 보임(SW-13), 닉네임·까닭·남은 건수 없음(SW-14·15), 로그인 화면에서 올리기·보고 0번(SW-16·17), 부스·등록 카메라 0번(SW-19), `/_t/rum` 0번(SW-21), `hasMore`를 이어 받지 않고 읽지 못한 키 뒤 목록을 다시 받지 않음(SW-23) |
+
+처음부터 통과한 새 시험(회귀 막이) 여섯: SW-01 ⑧·⑫(연결 끊김·5xx·429·폐기면 멈춤), SW-08 ④(확인 스캔도 취소·구역·만료는 거부), SW-04 ③(판정 중 디코딩 멈춤. 지금은 카메라째 꺼서 통과한다), SW-07 ⑫ 둘(일반 스태프·대리에게 버튼 없음. 지금은 누구에게도 없다).
+
+고친 있던 시험:
+
+- `manage-controller.test.ts`의 화면 소스 단언에서 [확인 스캔하기]가 비활성이고 까닭을 보인다는 세 줄을 뺐다. SW-08이 그 버튼을 잇는 것으로 규칙을 바꿨고, 동작은 화면 시험 SW-08 ⑩이 본다.
+- `scan.spec.mjs`·`review-fix.spec.mjs`의 가짜 스태프 토큰에 회차 클레임 `evt`를 넣었다. 진짜 토큰(identity-svc `jose-token-signer`)에는 늘 있고, SW-01·03이 이 값으로 회차를 견준다. 단언은 그대로이고 33개 모두 통과한다.
+
 ## 시험 결과
 
 ## 리뷰

@@ -38,6 +38,7 @@ type UploaderModule = {
     onState(s: UploadState): void;
     onResync(): void;
     onSignedOut(): void;
+    sessionEventId?(): string | undefined;
   }) => Uploader;
   logoutAfterFlush(d: {
     uploader: Uploader;
@@ -116,7 +117,7 @@ function record(n: number, atMs: number): ScanQueueRecord {
 }
 
 /** 가짜 시계·타이머·토큰을 잇는 업로더 묶음 */
-function harness(port: UploadPort, o: { token?: boolean } = {}) {
+function harness(port: UploadPort, o: { token?: boolean; sessionEventId?: () => string | undefined } = {}) {
   let now = T0;
   let seq = 0;
   let token = o.token ?? true;
@@ -147,6 +148,7 @@ function harness(port: UploadPort, o: { token?: boolean } = {}) {
     onState: (s) => log.states.push(s),
     onResync: () => log.resync++,
     onSignedOut: () => log.signedOut++,
+    ...(o.sessionEventId ? { sessionEventId: o.sessionEventId } : {}),
   });
   let n = 0;
   return {
@@ -537,4 +539,89 @@ test('GAT-140 7.4.4 오프라인 로그아웃은 보내지 않고 바로 토큰�
   assert.equal(cleared, 1);
   assert.equal(port.calls.length, 0);
   assert.equal(await h.queue.count(), 3);
+});
+
+// ---- O-T54 SW-01 회차마다 나눠 올리기(offline-gate §6.5 '회차마다 나눠 올리기', ADR-0521 결정 1) ----
+const OLD_EVENT = '0190f3a1-7c2e-7a00-8000-0000000f0599';
+/** 다른 회차·다른 방식의 기록. 큐 행과 본문의 회차가 같다 */
+function recordOf(n: number, eventId: string, method = 'QR'): ScanQueueRecord {
+  const base = record(n, T0 - 1_000_000 + n);
+  return { ...base, eventId, payload: JSON.stringify({ ...(JSON.parse(base.payload) as Body), eventId, method }) };
+}
+const idsOf = (rows: ScanQueueRecord[]) => rows.map((r) => r.id);
+/** 두 회차를 담은 업로더. 지금 세션은 EVENT다 */
+async function twoEvents(port: ScriptedPort, old: ScanQueueRecord[], mine: ScanQueueRecord[], sessionEventId: () => string | undefined = () => EVENT) {
+  const h = harness(port, { sessionEventId });
+  for (const r of [...old, ...mine]) await h.queue.put(r);
+  return h;
+}
+
+test('O-T54 SW-01 ④ 두 회차가 섞인 큐는 지난 회차는 토큰 없이, 지금 회차는 토큰과 함께 따로 올라가 비고 예외 통과는 또 따로다', async () => {
+  const port = new ScriptedPort();
+  const old = [recordOf(1, OLD_EVENT), recordOf(2, OLD_EVENT)];
+  const mine = [recordOf(3, EVENT), recordOf(4, EVENT, 'OVERRIDE')];
+  const h = await twoEvents(port, old, mine);
+  await h.uploader.flushNow();
+  assert.deepEqual(
+    port.calls.map((c) => [c.ids, c.withToken]),
+    [
+      [idsOf(old), false],
+      [idsOf([mine[0]!]), true],
+      [idsOf([mine[1]!]), true],
+    ],
+  );
+  assert.equal(await h.queue.count(), 0);
+  assert.deepEqual(h.lastState(), { pending: 0, failed: false, lastUploadAtMs: T0 });
+});
+
+test('O-T54 SW-01 ⑤ 지난 회차 묶음이 4xx(400·403·409·422)로 거절돼도 지금 회차는 올라가고, 거절된 묶음만 미뤄져 업로드 실패로 보인다', async () => {
+  for (const [status, type] of [[400, 'invalid-scan'], [403, 'scanner-override-forbidden'], [409, 'no-placement'], [422, 'invalid-scan']] as const) {
+    const port = new ScriptedPort([{ throws: await apiError(status, { type }) }]);
+    const h = await twoEvents(port, [recordOf(1, OLD_EVENT)], [recordOf(2, EVENT)]);
+    await h.uploader.flushNow();
+    assert.deepEqual(port.calls.map((c) => c.ids), [[record(1, 0).id], [record(2, 0).id]], `${status}`);
+    const left = await rowsOf(h.queue);
+    assert.deepEqual(left.map((x) => [x.eventId, x.attempts, x.nextAttemptAtMs]), [[OLD_EVENT, 1, T0 + (status === 400 ? 300_000 : 5_000)]], `${status}`);
+    assert.deepEqual([h.lastState()!.pending, h.lastState()!.failed], [1, true], `${status}`);
+  }
+});
+
+test('O-T54 SW-01 ⑥ 거절된 지난 회차 기록이 500건이어도 그 뒤의 지금 회차 1건이 같은 즉시 올리기에서 올라가고, 거절된 묶음은 한 번만 보낸다', async () => {
+  const port = new ScriptedPort([{ throws: await apiError(403, { type: 'scanner-override-forbidden' }) }]);
+  const old = Array.from({ length: 500 }, (_, i) => recordOf(i + 1, OLD_EVENT));
+  const h = await twoEvents(port, old, [recordOf(501, EVENT)]);
+  await h.uploader.flushNow();
+  assert.deepEqual(port.calls.map((c) => c.ids.length), [500, 1]);
+  assert.deepEqual(port.calls[1]!.ids, [record(501, 0).id]);
+  assert.equal(await h.queue.count(), 500);
+});
+
+test('O-T54 SW-01 ⑦ 5초 타이머로 도는 업로드도 거절된 회차를 건너뛰고 지금 회차를 올린다', async () => {
+  const port = new ScriptedPort([{ throws: await apiError(403, { type: 'scanner-override-forbidden' }) }]);
+  const h = await twoEvents(port, [recordOf(1, OLD_EVENT)], [recordOf(2, EVENT)]);
+  await h.uploader.queued();
+  await h.advance(5_000);
+  assert.deepEqual(idsOf(await rowsOf(h.queue)), [record(1, 0).id]);
+});
+
+test('O-T54 SW-01 ⑧ 연결 끊김·503·429와 기기 폐기는 다음 묶음으로 가지 않고 멈춘다', async () => {
+  for (const [label, error] of [
+    ['연결 끊김', new TypeError('fetch failed')],
+    ['503', await apiError(503, { type: 'scanner-auth-unavailable' })],
+    ['429', await apiError(429, { type: 'rate-limited' })],
+    ['폐기', await apiError(403, { type: 'device-revoked' })],
+  ] as const) {
+    const port = new ScriptedPort([{ throws: error }]);
+    const h = await twoEvents(port, [recordOf(1, OLD_EVENT)], [recordOf(2, EVENT)]);
+    await h.uploader.flushNow();
+    assert.equal(port.calls.length, 1, label);
+    assert.equal(await h.queue.count(), 2, label);
+  }
+});
+
+test('O-T54 SW-01 ⑨ 세션 회차를 모르면 토큰이 있어도 붙이지 않는다', async () => {
+  const port = new ScriptedPort();
+  const h = await twoEvents(port, [recordOf(1, OLD_EVENT)], [recordOf(2, EVENT)], () => undefined);
+  await h.uploader.flushNow();
+  assert.deepEqual(port.calls.map((c) => c.withToken), [false, false]);
 });
