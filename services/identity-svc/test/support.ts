@@ -68,7 +68,8 @@ export async function kit(store: SessionStore, o: { keyless?: boolean; clock?: F
   const clock = o.clock ?? fakeClock({ now: Date.parse('2026-11-03T03:00:00.000Z') });
   const signals = recordingSignals();
   const { privateJwk, publicJwk } = await fanKey();
-  const keys = await TokenKeyRing.fromEnv({ PEAKET_ENV: 'ci', PEAKET_FAN_TOKEN_KEY: JSON.stringify(privateJwk) });
+  const staff = await fanKey();
+  const keys = await TokenKeyRing.fromEnv({ PEAKET_ENV: 'ci', PEAKET_FAN_TOKEN_KEY: JSON.stringify(privateJwk), PEAKET_STAFF_TOKEN_KEY: JSON.stringify(staff.privateJwk) });
   const signer = new JoseTokenSigner(keys, ISSUER);
   const invRefs = o.invRefs;
   const devices: DeviceRefs = invRefs ? deviceRefsOf(invRefs) : testDeviceRefs(o.keyless);

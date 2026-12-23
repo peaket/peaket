@@ -1,6 +1,6 @@
 // 내 스캐너 세션 목록(openapi GET /v1/identity/scanner-sessions, docs/features/identity.md §6.1 '휴대폰 화면 실제 연결' ④, BUILD_ORDER F-05-7 = GAT-230,
 // ADR-0362 결정 6, I-T89). 세션 계정의 끝나지 않았고 역할 유효 끝이 아직 오지 않은(expires_at > now) 스캐너 세션을 준다. 계정마다 하나뿐이라 많아야 한 줄이다.
-// 부른 팬 세션이 이미 끝났으면 SESSION_ENDED(받는 층이 401로 바꾼다, 로그인한 기기 목록과 같다). 스태프 토큰·기기 키·기기 ID는 싣지 않는다.
+// 부른 스태프 세션이 이미 끝났으면 SESSION_ENDED(받는 층이 401로 바꾼다, 로그인한 기기 목록과 같다). 스태프 토큰·기기 키·기기 ID는 싣지 않는다.
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
 import { SESSION_STORE, type SessionStore } from '../domain/ports.js';

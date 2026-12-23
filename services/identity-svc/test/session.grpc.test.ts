@@ -250,7 +250,9 @@ describe('SessionService(gRPC)', () => {
   test('I-T85 ②-1 IssueReauthToken은 열다섯 작업마다 토큰의 op에 그 작업을, act에 표의 묶음을 싣는다(옛 purpose는 반대 묶음이어도 읽지 않는다)', async () => {
     expect(OP_ACT).toHaveLength(15);
     for (const [op, act] of OP_ACT) {
-      const r = await create({ provider_user_id: `op-${op}` });
+      // 스캐너 세션 끝내기만 현장 스태프 계정의 작업이다(ADR-0541)
+      const staff = op === 'SCANNER_SESSION_END';
+      const r = await create({ provider_user_id: `op-${op}`, staff });
       const got = await call('IssueReauthToken', {
         session_id: r.session.session_id,
         account_id: r.session.account_id,
@@ -264,8 +266,25 @@ describe('SessionService(gRPC)', () => {
       expect(decodeProtectedHeader(got.reauth_token)).toMatchObject({ typ: 'reauth+jwt' });
       const claims = decodeJwt(got.reauth_token);
       expect({ op: claims.op, act: claims.act }, op).toEqual({ op, act });
-      expect(claims).toMatchObject({ sub: r.session.account_id, sid: r.session.session_id, aud: 'fan' });
+      expect(claims).toMatchObject({ sub: r.session.account_id, sid: r.session.session_id, aud: staff ? 'staff' : 'fan' });
     }
+  });
+
+  test('I-T85 ②-4 스태프 계정은 스캐너 세션 끝내기만, 팬 계정은 그 밖의 작업만 재인증 토큰을 받는다(ADR-0541)', async () => {
+    // 같은 제공자 계정으로 팬 계정과 스태프 계정을 둘 다 만든다. 두 계정은 서로의 로그인 수단으로 보이지 않아야 한다
+    const sub = 'op-both';
+    const ask = (s: Record<string, any>, operation: string, provider_user_id = sub) =>
+      call('IssueReauthToken', { session_id: s.session_id, account_id: s.account_id, provider: 'PROVIDER_KAKAO', provider_user_id, strength: 'REAUTH_STRENGTH_VERIFIED', operation: `REAUTH_OPERATION_${operation}` });
+    const fan = (await create({ provider_user_id: sub })).session;
+    const staff = (await create({ provider_user_id: sub, staff: true })).session;
+    expect(staff.account_id).not.toBe(fan.account_id);
+    expect(await status(ask(fan, 'SCANNER_SESSION_END'))).toBe('FAILED_PRECONDITION');
+    expect(await status(ask(staff, 'SESSION_END'))).toBe('FAILED_PRECONDITION');
+    expect(await status(ask(staff, 'ACCOUNT_WITHDRAW'))).toBe('FAILED_PRECONDITION');
+    expect((await ask(staff, 'SCANNER_SESSION_END')).result).toBe('REAUTH_RESULT_ISSUED');
+    // 다른 스태프의 소셜 계정으로 다시 로그인하면 계정 불일치다
+    await create({ provider_user_id: 'op-other-staff', staff: true });
+    for (const other of ['op-other-staff', 'op-nobody']) expect(await ask(staff, 'SCANNER_SESSION_END', other)).toMatchObject({ result: 'REAUTH_RESULT_ACCOUNT_MISMATCH', reauth_token: '' });
   });
 
   test('I-T85 ②-2 operation이 UNSPECIFIED·칸 없음·모르는 번호면 INVALID_ARGUMENT이고 토큰을 주지 않는다(옛 purpose만 채워도)', async () => {

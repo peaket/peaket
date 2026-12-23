@@ -1,5 +1,5 @@
 // 받는 층: 내 스캐너 세션(휴대폰 쪽, openapi GET /v1/identity/scanner-sessions, DELETE /v1/identity/scanner-sessions/{sessionId}, docs/features/identity.md §6.1
-// '휴대폰 화면 실제 연결' ④, BUILD_ORDER F-05-7 = GAT-230, ADR-0362 결정 6). gw-fan이 넘긴 신원(계정·세션)과 재인증 토큰 머리(X-Reauth-Token)를 쓴다. 응답은 캐시하지 않는다.
+// '휴대폰 화면 실제 연결' ④, BUILD_ORDER F-05-7 = GAT-230, ADR-0362 결정 6, ADR-0541). 현장 스태프 계정만 부른다. 게이트웨이가 넘긴 신원(계정·세션)과 재인증 토큰 머리(X-Reauth-Token)를 쓴다. 응답은 캐시하지 않는다.
 import { Controller, Delete, Get, Headers, HttpCode, Param, Res, UnauthorizedException } from '@nestjs/common';
 import { GetIdentityScannerSessionsResponse } from '@peaket/contracts/openapi/identity';
 import { ContractRouteSchema, COOKIE_CHALLENGE, CurrentPrincipal, type Principal, ProblemError, Roles } from '@peaket/platform';
@@ -16,10 +16,10 @@ export class ScannerSessionsController {
     private readonly end: EndScannerSession,
   ) {}
 
-  /** 살아 있는 내 스캐너 세션(많아야 한 줄, I-T89 ①②). 스태프가 아니면 빈 items. 부른 세션이 이미 끝났으면 401 */
+  /** 살아 있는 내 스캐너 세션(많아야 한 줄, I-T89 ①②). 부른 세션이 이미 끝났으면 401 */
   @Get()
   @ContractRouteSchema({ responses: { 200: GetIdentityScannerSessionsResponse } })
-  @Roles(['fan'])
+  @Roles(['staff'])
   async sessions(@CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: FastifyReply): Promise<{ items: ScannerSessionSelfView[] }> {
     void reply.header('cache-control', 'no-store');
     try {
@@ -35,7 +35,7 @@ export class ScannerSessionsController {
 
   /** 끝내기(I-T89 ③~⑤): 재인증 먼저, 남의·끝난·없는 세션은 같은 404(토큰을 쓰지 않는다) */
   @Delete(':sessionId')
-  @Roles(['fan'])
+  @Roles(['staff'])
   @HttpCode(204)
   // 경로 인자는 스키마로 거르지 않는다: 모양이 틀린 ID도 재인증을 먼저 본 뒤 같은 404여야 해서다(I-T89 ⑤)
   @ContractRouteSchema({ responses: { 204: z.object({}).strict() } })

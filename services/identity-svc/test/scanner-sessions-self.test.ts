@@ -20,7 +20,8 @@ const clock = fakeClock({ now: Date.parse('2026-11-23T05:12:30.250Z') });
 
 beforeAll(async () => {
   const fan = await fanKey();
-  const keys = await TokenKeyRing.fromEnv({ PEAKET_ENV: 'ci', PEAKET_FAN_TOKEN_KEY: JSON.stringify(fan.privateJwk) });
+  const staffKey = await fanKey();
+  const keys = await TokenKeyRing.fromEnv({ PEAKET_ENV: 'ci', PEAKET_FAN_TOKEN_KEY: JSON.stringify(fan.privateJwk), PEAKET_STAFF_TOKEN_KEY: JSON.stringify(staffKey.privateJwk) });
   signer = new JoseTokenSigner(keys, ISSUER);
   svc = await createService({
     name: 'identity-svc',
@@ -35,20 +36,20 @@ afterAll(async () => {
   await svc?.close();
 });
 
-type Fan = { accountId: string; sessionId: string };
+type Staff = { accountId: string; sessionId: string };
 let seq = 0;
 const login = (sub: string, deviceId = 'dev-phone') =>
-  svc.app.get(CreateSession).run({ idempotencyKey: newKey(), provider: 'kakao', providerUserId: sub, email: null, emailVerified: false, deviceId });
-const fanHeaders = (s: Fan) => ({ 'x-user-id': s.accountId, 'x-session-id': s.sessionId, 'x-user-aud': 'fan', 'x-user-scope': '' });
-const reauth = async (s: Fan, operation: ReauthOperation) => (await signer.reauth({ accountId: s.accountId, sessionId: s.sessionId, provider: 'kakao', strength: 'verified', operation }, svc.clock.now())).token;
-const list = (s: Fan) => svc.http.inject({ method: 'GET', url: URL_BASE, headers: fanHeaders(s) });
-const end = (s: Fan, id: string, token?: string) =>
-  svc.http.inject({ method: 'DELETE', url: `${URL_BASE}/${id}`, headers: { ...fanHeaders(s), ...(token === undefined ? {} : { 'x-reauth-token': token }) } });
+  svc.app.get(CreateSession).run({ idempotencyKey: newKey(), provider: 'kakao', providerUserId: sub, email: null, emailVerified: false, deviceId, accountKind: 'staff' });
+const staffHeaders = (s: Staff, aud = 'staff') => ({ 'x-user-id': s.accountId, 'x-session-id': s.sessionId, 'x-user-aud': aud, 'x-user-scope': '' });
+const reauth = async (s: Staff, operation: ReauthOperation) => (await signer.reauth({ accountId: s.accountId, sessionId: s.sessionId, provider: 'kakao', strength: 'verified', operation }, svc.clock.now())).token;
+const list = (s: Staff) => svc.http.inject({ method: 'GET', url: URL_BASE, headers: staffHeaders(s) });
+const end = (s: Staff, id: string, token?: string) =>
+  svc.http.inject({ method: 'DELETE', url: `${URL_BASE}/${id}`, headers: { ...staffHeaders(s), ...(token === undefined ? {} : { 'x-reauth-token': token }) } });
 const problem = (r: { body: string }) => JSON.parse(r.body) as { type: string; status: number; title: string };
 const uuid = (n: number) => `0190f3a1-7c2e-7a00-8000-${n.toString(16).padStart(12, '0')}`;
 
 /** 그 계정에 배정 하나와 스캐너 세션 하나를 둔다(기기 승인이 만드는 것과 같은 저장소 포트 createScannerSession). 기기 이름은 코드 상수와 다른 값 */
-async function seedScanner(s: Fan, o: { deviceName?: string | null; expiresInMs?: number; role?: 'gate_staff' | 'gate_lead'; proxy?: boolean } = {}) {
+async function seedScanner(s: Staff, o: { deviceName?: string | null; expiresInMs?: number; role?: 'gate_staff' | 'gate_lead'; proxy?: boolean } = {}) {
   const n = ++seq;
   const assignmentId = uuid(0x9000 + n);
   const eventId = uuid(0xe000 + n);
@@ -82,7 +83,7 @@ async function seedScanner(s: Fan, o: { deviceName?: string | null; expiresInMs?
 const terminatedAt = (id: string) => staff.sessions.get(id)?.terminatedAt;
 
 describe('GET /v1/identity/scanner-sessions(I-T89 ①②)', () => {
-  test('I-T89 ① 스캐너 세션이 없는 계정(스태프가 아닌 계정)은 200 빈 items이고 no-store다', async () => {
+  test('I-T89 ① 스캐너 세션이 없는 스태프 계정은 200 빈 items이고 no-store다', async () => {
     const s = await login('scn-none');
     const r = await list(s);
     expect(r.statusCode).toBe(200);
@@ -166,7 +167,7 @@ describe('DELETE /v1/identity/scanner-sessions/{sessionId}(I-T89 ③~⑤)', () =
     expect(terminatedAt(seeded.scannerSessionId)).toBeNull();
   });
 
-  test('I-T89 ③ 같은 계정의 다른 팬 세션이 받은 토큰은 403이고 세션은 그대로다 [ASVS v5.0.0-7.5.2]', async () => {
+  test('I-T89 ③ 같은 계정의 다른 스태프 세션이 받은 토큰은 403이고 세션은 그대로다 [ASVS v5.0.0-7.5.2]', async () => {
     const phone = await login('scn-del-sid', 'dev-phone-1');
     const laptop = await login('scn-del-sid', 'dev-laptop-1');
     expect(laptop.accountId).toBe(phone.accountId);
@@ -238,6 +239,15 @@ describe('DELETE /v1/identity/scanner-sessions/{sessionId}(I-T89 ③~⑤)', () =
     const ok = await end(me, mine.scannerSessionId, token);
     expect(ok.statusCode).toBe(204);
     expect(terminatedAt(mine.scannerSessionId)).toBe(svc.clock.now());
+  });
+
+  test('I-T89 ⑦ 팬 신원으로는 두 경로 모두 열리지 않고 세션은 그대로다(ADR-0541)', async () => {
+    const s = await login('scn-fan-aud');
+    const seeded = await seedScanner(s, { deviceName: '동문-41' });
+    const headers = { ...staffHeaders(s, 'fan'), 'x-reauth-token': await reauth(s, 'SCANNER_SESSION_END') };
+    const got = [await svc.http.inject({ method: 'GET', url: URL_BASE, headers }), await svc.http.inject({ method: 'DELETE', url: `${URL_BASE}/${seeded.scannerSessionId}`, headers })];
+    expect(got.map((r) => r.statusCode)).toEqual([401, 401]);
+    expect(terminatedAt(seeded.scannerSessionId)).toBeNull();
   });
 
   test('I-T89 신원 없는 요청은 401이다(조회·끝내기)', async () => {

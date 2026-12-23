@@ -221,13 +221,13 @@ describe('I-T85 ④ 재인증 토큰의 받는 쪽 작업(op)', () => {
   });
 
   // 리뷰 반영(BAT-408 리뷰 RV-02·RV-03, 2026-11-19, identity §7.1 ④ '관리·현장 스태프 키 셋에 op를 넘긴 부르는 쪽 결함을 토큰을 풀기 전에')
-  test('I-T85 ④-8 현장 스태프 키 셋에 기대 op를 넘기면 부르는 쪽 결함 오류다(op 없이 부르면 토큰 거절로 간다) (RV-02)', async () => {
+  test('I-T85 ④-8 현장 스태프 키 셋도 기대 op가 있어야 한다: 없거나 비면 부르는 쪽 결함 오류이고, 있으면 토큰 확인으로 간다(ADR-0541)', async () => {
     const staffReauth = await sign(admission, { typ: 'reauth+jwt', aud: 'scanner', claims: { act: 'FAN_SENSITIVE', jti: 'j-stf' } });
     const staffQ = { keySet: 'staff' as const, audience: 'scanner', sessionId: 's-1', act: 'FAN_SENSITIVE' };
-    expect(await callerBug(verifier.verifyReauth(staffReauth, { ...staffQ, op: 'SESSION_END' }))).toBe('error');
+    expect(await callerBug(verifier.verifyReauth(staffReauth, staffQ))).toBe('error');
     expect(await callerBug(verifier.verifyReauth(staffReauth, { ...staffQ, op: '' }))).toBe('error');
-    // 대조: op를 넘기지 않으면 결함 오류가 아니라 토큰 확인으로 간다(스태프 공개키 묶음이 비어 kid 거절)
-    expect(await callerBug(verifier.verifyReauth(staffReauth, staffQ))).toBe('rejected:kid');
+    // 대조: op를 넘기면 결함 오류가 아니라 토큰 확인으로 간다(스태프 공개키 묶음이 비어 kid 거절)
+    expect(await callerBug(verifier.verifyReauth(staffReauth, { ...staffQ, op: 'SCANNER_SESSION_END' }))).toBe('rejected:kid');
   });
 
   test('I-T85 ④-9 부르는 쪽 결함은 토큰을 풀기 전에 던진다: 형식이 깨진 토큰·서명이 틀린 토큰에도 format·signature 거절이 아니라 결함 오류다 (RV-03)', async () => {

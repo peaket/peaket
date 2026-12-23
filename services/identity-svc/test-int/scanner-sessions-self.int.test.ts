@@ -43,7 +43,7 @@ async function setup() {
   const staff = new DrizzleStaffAssignmentStore(database, clock);
   const k = await kit(sessions, { clock });
   const reauth = new JoseReauthVerifier(k.keys, ISSUER, clock);
-  const login = (sub: string, deviceId = 'dev-phone') => k.create.run({ idempotencyKey: newKey(), provider: 'kakao', providerUserId: sub, email: null, deviceId });
+  const login = (sub: string, deviceId = 'dev-phone') => k.create.run({ idempotencyKey: newKey(), provider: 'kakao', providerUserId: sub, email: null, deviceId, accountKind: 'staff' });
   const token = async (s: { accountId: string; sessionId: string }, operation: ReauthOperation) =>
     (await k.signer.reauth({ accountId: s.accountId, sessionId: s.sessionId, provider: 'kakao', strength: 'verified', operation }, clock.now())).token;
   /** 그 계정의 ASSIGNED 배정 하나와(SQL) 스캐너 세션 하나(저장소 포트 createScannerSession = 기기 승인이 쓰는 길) */
@@ -188,7 +188,7 @@ describe('I-T89 PostgreSQL', () => {
     expect(await t.staff.endOwnScannerSession({ accountId: s.accountId, scannerSessionId: seeded.scannerSessionId, nowMs: clock.now(), reauth: { jti, expiresAtMs: clock.now() + 300_000 } })).toBe('ENDED');
   });
 
-  test('I-T89 ③ 다른 작업(SESSION_END) 토큰·다른 팬 세션 토큰·토큰 없음은 REAUTH_REQUIRED이고 세션·기록은 그대로다 [ASVS v5.0.0-7.5.2]', async () => {
+  test('I-T89 ③ 다른 작업(SESSION_END) 토큰·다른 스태프 세션 토큰·토큰 없음은 REAUTH_REQUIRED이고 세션·기록은 그대로다 [ASVS v5.0.0-7.5.2]', async () => {
     const t = await setup();
     const phone = await t.login('pg-sc-6', 'dev-phone-6');
     const laptop = await t.login('pg-sc-6', 'dev-laptop-6');
@@ -217,6 +217,19 @@ describe('I-T89 PostgreSQL', () => {
     expect(await q('select 1 from reauth_token_use where account_id = $1', [me.accountId])).toHaveLength(0);
     expect(await run(mine.scannerSessionId)).toBe('OK');
     expect(await terminatedAt(mine.scannerSessionId)).toEqual(new Date(clock.now()));
+  });
+
+  test('I-T85 ②-4 스태프 계정의 재인증 토큰은 staff_login_provider의 로그인 수단으로 나오고, 같은 소셜 계정의 팬 계정에는 나오지 않는다(ADR-0541)', async () => {
+    const sessions = new DrizzleSessionStore(database, clock);
+    const k = await kit(sessions, { clock });
+    const login = (accountKind: 'fan' | 'staff') => k.create.run({ idempotencyKey: newKey(), provider: 'kakao', providerUserId: 'pg-both', email: null, deviceId: 'dev-both', accountKind });
+    const staffMe = await login('staff');
+    const fanMe = await login('fan');
+    const ask = (s: { accountId: string; sessionId: string }, providerUserId = 'pg-both') =>
+      k.reauth.run({ accountId: s.accountId, sessionId: s.sessionId, provider: 'kakao', providerUserId, strength: 'verified', operation: 'SCANNER_SESSION_END' });
+    expect((await ask(staffMe)).result).toBe('ISSUED');
+    expect((await ask(staffMe, 'pg-nobody')).result).toBe('ACCOUNT_MISMATCH');
+    await expect(ask(fanMe)).rejects.toMatchObject({ code: 'FAILED_PRECONDITION' });
   });
 
   test('ADR-0524 기기에서 로그아웃: 그 기기의 살아 있는 세션만 끝내고 LOGOUT 사건을 한 번 쓴다. 겹쳐 보내도 하나다', async () => {

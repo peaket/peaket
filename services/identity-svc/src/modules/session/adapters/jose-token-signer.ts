@@ -3,7 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { SignJWT } from 'jose';
 import type { SignedToken, TokenSigner } from '../domain/ports.js';
-import { ACCESS_TOKEN_TTL_MS, FAN_REAUTH_OPS, REAUTH_TOKEN_TTL_MS, type ReauthOperation } from '../domain/session.js';
+import { ACCESS_TOKEN_TTL_MS, FAN_REAUTH_OPS, reauthAccountKind, REAUTH_TOKEN_TTL_MS, type ReauthOperation } from '../domain/session.js';
 import type { TokenKeyRing } from './token-keys.js';
 
 export const TOKEN_ISSUER_ENV = 'PEAKET_TOKEN_ISSUER';
@@ -70,13 +70,15 @@ export class JoseTokenSigner implements TokenSigner {
 
   /** 팬 재인증 토큰: 받는 쪽 작업 op와 그 작업 묶음 act를 함께 싣는다(op 하나에 act 하나, ADR-0293 결정 1) */
   async reauth(c: { accountId: string; sessionId: string; provider: string; strength: string; operation: ReauthOperation }, now: number): Promise<SignedToken> {
-    const { kid, key } = this.#keys.signingKey('fan');
+    // 키 셋과 aud는 작업이 정한다: 스태프 전용 작업은 staff, 그 밖은 fan(ADR-0541)
+    const kind = reauthAccountKind(c.operation);
+    const { kid, key } = this.#keys.signingKey(kind);
     const exp = seconds(now + REAUTH_TOKEN_TTL_MS);
     const token = await new SignJWT({ sid: c.sessionId, op: c.operation, act: FAN_REAUTH_OPS[c.operation], provider: c.provider, strength: c.strength })
       .setProtectedHeader({ alg: 'ES256', typ: 'reauth+jwt', kid })
       .setIssuer(this.#issuer)
       .setSubject(c.accountId)
-      .setAudience('fan')
+      .setAudience(kind)
       .setIssuedAt(seconds(now))
       .setExpirationTime(exp)
       .setJti(randomUUID())

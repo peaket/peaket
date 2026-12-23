@@ -42,6 +42,11 @@ export const FAN_REAUTH_OPS = Object.freeze({
   SHOP_CANCEL_REFUND_ACCOUNT: 'FAN_HIGH_RISK',
 } as const satisfies Record<string, 'FAN_SENSITIVE' | 'FAN_HIGH_RISK'>);
 export type ReauthOperation = keyof typeof FAN_REAUTH_OPS;
+/**
+ * 현장 스태프 계정만 받는 작업(ADR-0490·0541). 이 작업의 재인증 토큰은 스태프 키로 서명한 aud staff이고 팬 계정에는 주지 않는다.
+ * 그 밖의 작업은 팬 계정만 받는다. 토큰을 주는 쪽과 확인하는 쪽이 같은 함수로 정해 둘이 어긋나지 않는다
+ */
+export const reauthAccountKind = (op: ReauthOperation): 'fan' | 'staff' => (op === 'SCANNER_SESSION_END' ? 'staff' : 'fan');
 export const isReauthOperation = (v: unknown): v is ReauthOperation => typeof v === 'string' && Object.hasOwn(FAN_REAUTH_OPS, v);
 
 export type LoginVerdict = 'ALLOW' | 'CHALLENGE' | 'UNKNOWN';

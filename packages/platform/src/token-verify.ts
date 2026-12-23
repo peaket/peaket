@@ -170,13 +170,13 @@ export class TokenVerifier {
 
   /**
    * 재인증 토큰(typ reauth+jwt): 요청의 세션·작업 묶음과 같아야 한다(identity §3 '재인증 토큰의 묶음'). 한 번 쓰기(jti)는 부르는 쪽이 본다.
-   * 팬 키 셋은 받는 쪽 작업 op도 같아야 한다(ADR-0293 결정 5). 기대 op는 부르는 쪽이 요청의 작업으로 정해 넘긴다(토큰에서 읽지 않는다).
-   * 팬 키 셋에 기대 op가 없거나 관리·현장 스태프 키 셋에 op를 넘기면 부르는 쪽 코드 결함이라 TokenRejected가 아닌 오류를 던진다
+   * 팬·현장 스태프 키 셋은 받는 쪽 작업 op도 같아야 한다(ADR-0293 결정 5, ADR-0541). 기대 op는 부르는 쪽이 요청의 작업으로 정해 넘긴다(토큰에서 읽지 않는다).
+   * 팬·현장 스태프 키 셋에 기대 op가 없거나 관리 키 셋에 op를 넘기면 부르는 쪽 코드 결함이라 TokenRejected가 아닌 오류를 던진다
    */
   async verifyReauth(token: string, o: { keySet: TokenKeySet; audience: string; sessionId: string; act: string; op?: string }): Promise<VerifiedReauth> {
     let expectedOp: string | undefined;
-    if (o.keySet === 'fan') {
-      if (typeof o.op !== 'string' || o.op === '') throw new Error('팬 재인증 토큰 확인에 기대 op가 없다(부르는 쪽 결함)');
+    if (o.keySet === 'fan' || o.keySet === 'staff') {
+      if (typeof o.op !== 'string' || o.op === '') throw new Error(`${o.keySet === 'fan' ? '팬' : '현장 스태프'} 재인증 토큰 확인에 기대 op가 없다(부르는 쪽 결함)`);
       expectedOp = o.op;
     } else if (o.op !== undefined) {
       throw new Error(`${o.keySet} 재인증 토큰에는 op가 없다(부르는 쪽 결함)`);

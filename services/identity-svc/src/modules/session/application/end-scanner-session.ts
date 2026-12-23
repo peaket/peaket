@@ -34,7 +34,7 @@ export class EndScannerSession {
     }
     if (token.accountId.toLowerCase() !== accountId) throw new AccountError('REAUTH_REQUIRED', '재인증 토큰의 계정이 다르다');
     const now = this.clock.now();
-    // 부른 팬 세션이 살아 있어야 한다(원격 로그아웃 뒤 남은 액세스 토큰과 재인증 토큰으로 끝내지 못하게)
+    // 부른 스태프 세션이 살아 있어야 한다(원격 로그아웃 뒤 남은 액세스 토큰과 재인증 토큰으로 끝내지 못하게)
     const me = await this.sessions.sessionOf(sessionId);
     if (!me || me.accountId !== accountId || !sessionAlive(me, now)) throw new AccountError('REAUTH_REQUIRED', '세션이 끝났다');
     // 재인증을 확인한 뒤에야 대상을 본다(재인증 없이 세션 ID를 떠보지 못하게). 모양이 틀린 ID도 같은 404다
