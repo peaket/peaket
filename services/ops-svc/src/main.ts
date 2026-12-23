@@ -52,7 +52,7 @@ import { FUNNEL_BASELINE_TICK_MS, ONSALE_WINDOW_TICK_MS, PromOnsaleWindowGauge, 
 import { PromBotReviewSignals } from './modules/bot-review/index.js';
 import { botReviewLabelsFromEnv, botReviewSourceFromEnv } from './bot-review-wiring.js';
 import { realtimeTableFromEnv } from './rt-wiring.js';
-import { DrizzlePseudonymizationLog, DrizzleResearchExportStore, LoggingResearchAlerts, MemoryResearchExportBuffer, ResearchExports, UnavailableResearchSilverSource, researchWiringFromEnv, startResearchExportSweep } from './modules/research-exports/index.js';
+import { DrizzlePseudonymizationLog, DrizzleResearchExportStore, LoggingResearchAlerts, MemoryResearchExportBuffer, ResearchExports, researchSilverFromEnv, researchWiringFromEnv, startResearchExportSweep } from './modules/research-exports/index.js';
 import { HttpCoreContract } from './adapters/http-core-contract.js';
 import {
   DrizzleInvestigationStore,
@@ -375,13 +375,19 @@ const investigations = {
   now: () => Date.now(),
 };
 // F-04-19 연구 내보내기(동결 로컬). 다섯 환경 값이 없으면 모듈을 만들지 않아 경로가 404다.
-// 실제 ClickHouse an_forensic_reader·ArrowStream→IPC 어댑터는 아직 연결하지 않았다(UnavailableResearchSilverSource).
+// 실버 원천은 비밀번호·좌석맵 판 폴더까지 있어야 켜지고, 없으면 닫힌 대역이라 내보내기가 FAILED로 끝난다(ADR-0526).
 const researchWiring = researchWiringFromEnv(process.env);
-const research = researchWiring.enabled
+const researchSilver = researchWiring.enabled
+  ? researchSilverFromEnv(process.env, {
+      schedule: investigations.schedule,
+      onError: (code) => service.logger.warn({ event: 'research-silver-failed', code }, '연구 내보내기 파일을 만들지 못했다'),
+    })
+  : undefined;
+const research = researchSilver
   ? {
       store: new DrizzleResearchExportStore(database),
       buffer: new MemoryResearchExportBuffer(),
-      silver: new UnavailableResearchSilverSource(),
+      silver: researchSilver.silver,
       audit: new DrizzleAuditChain(database),
       log: new DrizzlePseudonymizationLog(database),
       config: researchWiring.config!,
@@ -492,6 +498,7 @@ const alertWebhook = alertmanager.webhook && alertmanager.webhookListen
     })
   : undefined;
 alertmanager.sync?.start(ALERT_SYNC_INTERVAL_MS);
+for (const reason of researchSilver?.warnings ?? []) service.logger.warn({ event: 'research-silver-wiring', reason }, '연구 실버 원천을 켜지 않았다. 내보내기는 FAILED로 끝난다');
 const researchSweep = research
   ? startResearchExportSweep({
       buildDue: (nowMs) => service.app.get(ResearchExports).buildDue(nowMs),

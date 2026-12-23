@@ -245,18 +245,33 @@ flowchart LR
 | 값 | 종류 | 뜻 | 조사 원천(`inv`) | 연구 원천(analytics 실버) | 시험·시연 |
 | --- | --- | --- | --- | --- | --- |
 | 7 | `QUEUE_ENTER` | 대기열 진입(로비 입장 포함) | `inv_step` QUEUE_ENTER | `slv_queue_entry` | 생성기·부하 시험 기록 |
-| 1 | `ADMIT` | 입장 확정(구매 세션 시작) | `inv_step` ADMIT | `slv_queue_entry`·`slv_purchase_session` | 같다 |
+| 1 | `ADMIT` | 입장 확정(구매 세션 시작) | `inv_step` ADMIT | `slv_purchase_session`(없으면 `slv_queue_entry`) | 같다 |
 | 2 | `HOLD_TRY` | 홀드 시도. 결과 HELD·CONFLICT·LIMIT·ERROR, 재시도 순번, 지연을 담는다 | `inv_step` HOLD_TRY(좌석 번호와 잡은 시각) | `slv_hold_attempt` | 같다 |
 | 3 | `HOLD_END` | 홀드 끝(만료, 풀기, 결제로 넘어가기) | `inv_step` HOLD_END | `slv_seat_change` | 같다 |
-| 4 | `PAY_TRY` | 결제 시도 시작 | `inv_step` PAY_TRY | `slv_payment_attempt` | 같다 |
-| 5 | `SALE` | 판매 확정 | `inv_step` SALE | `slv_seat_change`·`slv_ticket` | 같다 |
-| 6 | `PAY_FAIL` | 과금 없는 결제 실패·자동 취소 | `inv_step` PAY_TRY의 실패 결과 | `slv_payment_attempt` | 같다 |
+| 4 | `PAY_TRY` | 결제 시도 시작 | `inv_step` PAY_TRY | `slv_seat_change` | 같다 |
+| 5 | `SALE` | 판매 확정 | `inv_step` SALE | `slv_seat_change` | 같다 |
+| 6 | `PAY_FAIL` | 과금 없는 결제 실패·자동 취소 | `inv_step` PAY_TRY의 실패 결과 | `slv_seat_change` | 같다 |
 
 - 값 1~6은 지난 설계의 순서 그대로이고, 7은 이번에 더했다(추천 적용 2026-10-31). 양도(TRANSFER)·입장(ENTRY_SCAN)·취소(CANCEL)는 리플레이 파일에 싣지 않고, 연결 그래프와 증거 묶음에서만 쓴다(§6.7).
 - **세션마다 붙는 값**: 기기 가명 묶음, 네트워크 유형·ASN, 포인터 이동 엔트로피 범주(행동 요약값), 봇 등급, 묶음 계정 여부, 외부 게시물 좌석 여부다. 원천마다 싣는 것이 다르다.
   - 시험·시연: 앞의 넷을 생성기가 만든다(봇 등급은 생성기 정답). 묶음 계정 여부와 외부 게시물 좌석 여부는 없다.
   - 연구: 봇 등급만 붙는다(사후 라벨 `slv_trust_label`이 있을 때만). 앞의 셋은 trust-svc 원시 표(`trust.behavior_raw`)에만 있고 분석 저장소의 회차 가명과 이을 키가 없기 때문이다(§6.3, 추천 적용 2026-10-28, 기술 검토 중간-093).
   - 조사: 묶음 계정의 여정에만 기기 묶음·네트워크 유형·ASN·엔트로피를 싣고, 묶음 밖 여정은 비운다(§6.7.1). 봇 등급은 싣지 않는다.
+
+**연구 원천의 칸 매핑(추천 적용 2026-12-24, ADR-0526)**: 실버 표의 칸은 dbt 모델(`data/models/silver`)이 정본이다. 질의는 `services/ops-svc/src/modules/research-exports/domain/research-export.ts`의 `researchQuery` 하나다.
+
+| 사건 | 시각 | 세션 | 그 밖의 칸 |
+| --- | --- | --- | --- |
+| `QUEUE_ENTER` | `slv_queue_entry.entered_at` | 입장 자리 가명 `admission_ref`가 같은 구매 세션, 없으면 대기 기록 가명 | — |
+| `ADMIT` | `slv_purchase_session.started_at`. 구매 세션이 없는 대기 기록은 `admitted_at` | 위와 같다 | 첫 홀드 시도까지의 시간 |
+| `HOLD_TRY` | 잡았으면 `held_at`, 아니면 `occurred_at` | `purchase_session_ref` | 좌석마다 한 행(좌석이 없으면 좌석 없음 한 행). `RECENTLY_RELEASED`는 CONFLICT로 적는다. 재시도·지연은 열의 최댓값에서 자른다 |
+| `HOLD_END` | `slv_seat_change`의 `RELEASED`·`EXPIRED` | `purchase_session_ref` | 결제로 넘어간 뒤의 `RELEASED`는 홀드의 끝이 아니라 싣지 않는다. 결제로 넘어간 홀드는 `PAY_TRY`가 끝을 나타낸다 |
+| `PAY_TRY`·`PAY_FAIL`·`SALE` | `slv_seat_change`의 `PENDING`·`AVAILABLE`·`SOLD` | `purchase_session_ref`. 비어 있으면 그 좌석을 마지막으로 잡은 세션 | 결제사 응답 시간은 없다(0) |
+
+- 결제 표와 티켓 표에는 주문 가명만 있어 읽지 않는다. 주문 표는 연구 읽기 사용자의 권한 밖이다(§6.3).
+- 세션을 알 수 없는 사건(우선 구매 보류 등)은 싣지 않는다. 시간창은 시작을 넣고 끝을 뺀다.
+- 봇 등급은 가장 늦은 사후 라벨이 `LABELED_BOT`이면 1, 아니면 0이다. 라벨에는 1~3등급이 없다.
+- 좌석·구역 번호는 좌석맵 판 파일(§4.4)에서 얻는다. 판에 없는 좌석이 나오면 파일을 만들지 않는다.
 
 ### 4.2 파일 형식과 검증
 
@@ -316,7 +331,7 @@ Apache Arrow IPC 파일 형식(`.arrow`, 앞뒤 매직 `ARROW1`. Arrow는 열 �
 
 ### 4.4 좌석 배치
 
-생성기는 파트너 좌석맵 템플릿(CMP-078의 10종) 가운데 '아레나'·'원형 경기장' 모양을 쓴다. 실제 공연장의 배치도가 아니다(CMP-078과 같은 원칙). 운영 원천은 그 회차의 좌석맵 판을 쓴다.
+생성기는 파트너 좌석맵 템플릿(CMP-078의 10종) 가운데 '아레나'·'원형 경기장' 모양을 쓴다. 실제 공연장의 배치도가 아니다(CMP-078과 같은 원칙). 운영 원천은 그 회차의 좌석맵 판을 쓴다. 연구 내보내기는 purchase-svc와 같은 판 파일(`PEAKET_SEATMAP_DIR`, docs/features/seat-hold.md §2 '운영 좌석맵 판')을 읽는다(ADR-0526).
 
 ## 5. 시험·시연 원천: 합성 시나리오 생성기와 부하 시험 기록
 
@@ -433,7 +448,7 @@ Apache Arrow IPC 파일 형식(`.arrow`, 앞뒤 매직 `ARROW1`. Arrow는 열 �
 | POST | `/v1/ops/research-exports` | 호스트 `ops-api`, `x-peaket-roles: [commander]`, `PSEUDONYM_HANDLER` 지정 확인(없으면 403 `pseudonym-handler-required`, `FRAUD_INVESTIGATOR` 지정이 함께 있어도 같은 403). 지금 열 허용 목록의 판에 승인된 가명처리 적정성 검토 결과서가 없으면 403 `pseudonymization-review-pending`이다(§6.1, 추천 적용 2026-10-31, ADR-0173). 본문은 `{eventId, fromMs, toMs, reason}`이다. `fromMs`·`toMs`는 판매 시작 기준 밀리초이고 `0 ≤ fromMs < toMs ≤ 1,800,000`(30분 [가정])만 받는다. 회차는 실버 보존 기간(90일) 안이어야 하며, 적재 시각을 알 수 없어 **판매 종료 + 90일 [가정]**로 근사한다. 시간창·보존이 틀리면 422, 사유가 없거나 500자를 넘으면 400 `invalid-body`다(openapi `ResearchExportCreate.reason`). 하루 한도(계정당 UTC 날짜로 5회 [가정])를 넘으면 429와 `Retry-After`다. 응답은 202 `{exportId, eventId, status:'PENDING', createdAt}`이다(구현 세부는 아래 '구현 세부' 참조) |
 | GET | `/v1/ops/research-exports/{exportId}` | 만든 계정과 **같은 세션**만 받는다(다르면 403). 응답은 200 `application/vnd.apache.arrow.file`, `Cache-Control: no-store`다. 결과는 서버에 남기지 않고 흘려보낸다. `Content-Disposition`은 붙이지 않는다. `attachment`를 붙이면 같은 세션이 주소를 직접 열 때 가명정보 파일이 디스크에 저장되어, '브라우저 메모리에만 둔다'(§6.5)와 어긋나기 때문이다. 같은 이유로 `Sec-Fetch-Mode`가 `navigate`(주소창·링크로 연 요청)이면 Problem 403으로 거절하고, `cors`·`same-origin`이면서 `Sec-Fetch-Site`가 `same-origin`인 요청만 받는다. 앱은 `fetch`로만 받아 메모리에 둔다(추천 적용 2026-10-28, 기술 검토 낮음-051). 아직 만드는 중이면 409 `research-export-not-ready`와 `Retry-After`다 |
 
-- **열 허용 목록**: §4.2의 열만 낸다(원천 `RESEARCH`). `entropy`는 NaN, `net_type`·`asn`·`device_group`·`member`·`post_seat`는 0으로 비워 낸다. 원본 pid·IP·기기 원문·계정 정보는 없다. ClickHouse(대량 이벤트 집계에 강한 분석용 데이터베이스)에서는 ops-svc의 연구 갈래 배포 `ops-research`(조사 배포와 다른 IAM 역할, 2026-10-31)가 `an_forensic_reader`(실버의 해당 표만 읽는다. `trust.behavior_raw`와 조사 저장소 `inv`는 읽지 않는다)로 읽고, `FORMAT ArrowStream` 출력을 파일 형식으로 바꿔 낸다. 쿼리에는 `SETTINGS output_format_arrow_compression_method = 'none', output_format_arrow_low_cardinality_as_dictionary = 0`을 붙인다. 앞의 것은 기본값이 `lz4_frame`이라, 그대로 두면 앱의 파일 검증(§4.2 '몸통 버퍼 압축 없음')이 내보내기를 모두 거절한다. 뒤의 것은 사전 열이 생기지 않게 하는 설정이고, 기본값도 꺼짐이지만 적어 둔다(ClickHouse 26.8 소스 `FormatFactorySettings.h`, 2026-10-28 확인, 기술 검토 낮음-051).
+- **열 허용 목록**: §4.2의 열만 낸다(원천 `RESEARCH`). `entropy`는 NaN, `net_type`·`asn`·`device_group`·`member`·`post_seat`는 0으로 비워 낸다. 원본 pid·IP·기기 원문·계정 정보는 없다. ClickHouse(대량 이벤트 집계에 강한 분석용 데이터베이스)에서는 ops-svc의 연구 갈래 배포 `ops-research`(조사 배포와 다른 IAM 역할, 2026-10-31)가 `an_forensic_reader`(실버의 해당 표만 읽는다. `trust.behavior_raw`와 조사 저장소 `inv`는 읽지 않는다)로 읽고, `FORMAT ArrowStream` 출력을 파일 형식으로 바꿔 낸다. 쿼리에는 `SETTINGS output_format_arrow_compression_method = 'none', output_format_arrow_low_cardinality_as_dictionary = 0`을 붙인다. 앞의 것은 기본값이 `lz4_frame`이라, 그대로 두면 앱의 파일 검증(§4.2 '몸통 버퍼 압축 없음')이 내보내기를 모두 거절한다. 뒤의 것은 사전 열이 생기지 않게 하는 설정이고, 기본값도 꺼짐이지만 적어 둔다(ClickHouse 26.8 소스 `FormatFactorySettings.h`, 2026-10-28 확인, 기술 검토 낮음-051). 읽기 전용 프로필은 질의가 설정을 바꾸지 못하게 하므로 같은 값을 프로필 `an_forensic_profile`에도 둔다(2026-12-24, ADR-0526).
 - **구현 세부(추천 적용 2026-11-27, F-04-19)**: 내보내기는 `PENDING` → `READY`/`FAILED` 상태를 쓴다. 만든 파일 바이트는 DB·S3에 넣지 않고 ops-svc의 **메모리 버퍼**에 30분 [가정]만 둔다. 같은 계정·같은 세션은 그동안 여러 번 받을 수 있고, 30분이 지나면 404다. 운영에서 여러 파드가 받기를 나눠 맡으면 세션 어피니티나 공유 버퍼가 필요하다(동결 로컬은 단일 메모리 버퍼, 배포는 미실행). 만들기·받기·거절·실패마다 관제 감사 기록과 `pseudonymization_log`의 목적 `SCIENTIFIC_RESEARCH` 줄에 남기고, 거절도 이용 내역에 남긴다. 같은 계정의 거절이 10분 [가정] 안에 3번 [가정]이면 보안 경보를 한 번 낸다. 사유가 없거나 500자를 넘으면 openapi 계약대로 400 `invalid-body`다(§8 FX-T10의 '422' 문구를 계약에 맞춘다).
 - **행동 요약·기기 묶음을 내보내지 않는 이유(추천 적용 2026-10-28, 기술 검토 중간-093)**: 실버의 사건은 회차별 분석 가명이고, `trust.behavior_raw`는 trust-svc의 사람 식별값(pid)과 탐지 가명(`deviceRef`)을 쓴다. 둘을 이을 키가 없다. 분석 가명 키는 원본 적재 작업자만 쓰고(analytics §11, 개인정보 보호법 §28의4①), 분석 저장소는 행동 신호를 싣지 않으며(analytics §3.1), 연구 갈래는 운영 DB·trust-svc·조사 저장소 원천과 잇지 않는다(§6.6). 세 안을 견줬다.
   - (가) 원본 적재 작업자가 `telemetry.behavior`의 요약 열만 회차 가명으로 바꿔 실버에 싣는다(30일 보존): 산점도 두 축과 기기 묶음이 살아난다. 하지만 분석 저장소에 행동 신호와 기기 묶음이 새로 들어와 가명정보의 범위가 넓어지고, 한 회차 안에서 행동·기기·네트워크를 함께 보게 되어 다시 알아볼 위험이 커진다. 처리 목적도 넓어지고, 가명처리 적정성 검토를 처음부터 다시 해야 한다(§6.1, ADR-0173 결정 8).

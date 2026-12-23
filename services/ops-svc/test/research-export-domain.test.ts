@@ -103,23 +103,14 @@ describe('F-04-19 연구 내보내기 순수 모델', () => {
       else if (col === 'asn' || col === 'device_group') expect(m.researchMaskExpression(col)).toBe('toUInt32(0)');
       else expect(m.researchMaskExpression(col)).toBe(col);
     }
-    const select = m.researchSelectList();
-    expect(select).toHaveLength(16);
-    expect(select).toEqual([
-      't_ms AS t_ms', 'kind AS kind', 'seat AS seat', 'section AS section',
-      'dense_rank() OVER (ORDER BY session_ref) AS session',
+    // 좌석·구역 번호는 실버에 없어 좌석 ID 하나로 받고 어댑터가 좌석맵 판으로 채운다(ADR-0526). 회차 가명은 번호로만 나온다
+    expect(m.researchSelectList()).toEqual([
+      't_ms AS t_ms', 'kind AS kind', 'seat_id',
+      'toUInt32(dense_rank() OVER (ORDER BY session_ref)) AS session',
       'result AS result', 'retry AS retry', 'latency_ms AS latency_ms', 'first_hold_ms AS first_hold_ms',
       "toFloat32('nan') AS entropy", 'toUInt8(0) AS net_type', 'toUInt32(0) AS asn', 'toUInt32(0) AS device_group',
       'bot_tier AS bot_tier', 'toUInt8(0) AS member', 'toUInt8(0) AS post_seat',
     ]);
-    expect(select.map((x: string) => x.split(' AS ')[1])).toEqual(COLUMNS);
-    expect(select[4]).toBe('dense_rank() OVER (ORDER BY session_ref) AS session');
-    expect(select[9]).toBe("toFloat32('nan') AS entropy");
-    expect(select[10]).toBe('toUInt8(0) AS net_type');
-    expect(select[11]).toBe('toUInt32(0) AS asn');
-    expect(select[12]).toBe('toUInt32(0) AS device_group');
-    expect(select[14]).toBe('toUInt8(0) AS member');
-    expect(select[15]).toBe('toUInt8(0) AS post_seat');
 
     const ok = { byteLength: 12, head: 'ARROW1', tail: 'ARROW1', columns: COLUMNS, rowCount: 0 };
     expect(m.researchFileProblem(ok)).toBeNull();
@@ -137,8 +128,8 @@ describe('F-04-19 연구 내보내기 순수 모델', () => {
     const m = await moduleOf();
     if (!m) return;
     const evil = "x' OR 1=1 --";
-    const q = m.researchQuery({ eventId: evil, fromMs: 100, toMs: 200 });
-    expect(q.params).toEqual({ eventId: evil, fromMs: 100, toMs: 200 });
+    const q = m.researchQuery({ eventId: evil, fromMs: 100, toMs: 200, saleStartMs: 1_000 });
+    expect(q.params).toEqual({ eventId: evil, fromMs: 100, toMs: 200, saleStartMs: 1_000 });
     expect(q.sql).not.toContain(evil);
     expect(q.sql).not.toContain('OR 1=1');
     expect(q.sql).toContain('{eventId:String}');
@@ -146,15 +137,13 @@ describe('F-04-19 연구 내보내기 순수 모델', () => {
     expect(q.sql).toContain('{toMs:Int64}');
   });
 
-  test('FX-T17 ② [ASVS v5.0.0-13.2.2] 연구 질의는 실버 7표만 읽고 inv·trust.behavior_raw를 읽지 않는다', async () => {
+  test('FX-T17 ② [ASVS v5.0.0-13.2.2] 연구 질의는 허용한 실버 표만 읽고 inv·trust.behavior_raw를 읽지 않는다', async () => {
     const m = await moduleOf();
     if (!m) return;
-    const q = m.researchQuery({ eventId: 'e', fromMs: 0, toMs: 1 });
-    const tables = ['slv_queue_entry', 'slv_purchase_session', 'slv_hold_attempt', 'slv_seat_change', 'slv_payment_attempt', 'slv_ticket', 'slv_trust_label'];
-    for (const t of tables) expect(q.sql, t).toContain(`silver.${t}`);
+    const q = m.researchQuery({ eventId: 'e', fromMs: 0, toMs: 1, saleStartMs: 0 });
+    // 결제 표와 티켓 표에는 구매 세션이 없고 주문 가명만 있어 읽지 않는다(이으려면 권한 밖인 주문 표가 있어야 한다, ADR-0526)
     const refs = [...q.sql.matchAll(/silver\.([a-z_]+)/g)].map((x: RegExpMatchArray) => x[1]);
-    expect(new Set(refs)).toEqual(new Set(tables));
-    expect(refs).toHaveLength(7);
+    expect([...refs].sort()).toEqual(['slv_hold_attempt', 'slv_purchase_session', 'slv_queue_entry', 'slv_seat_change', 'slv_trust_label']);
     expect(q.sql).not.toMatch(/\b(bronze|gold|trust|inv)\./);
     expect(q.sql).toContain('FORMAT ArrowStream');
     const settingsAt = q.sql.indexOf('SETTINGS');
@@ -169,9 +158,10 @@ describe('F-04-19 연구 내보내기 순수 모델', () => {
     for (const col of ['entropy', 'net_type', 'asn', 'device_group', 'member', 'post_seat']) {
       expect(q.sql, col).toContain(m.researchMaskExpression(col));
     }
+    const finalSelect = q.sql.slice(q.sql.lastIndexOf('SELECT '));
     let last = -1;
     for (const expr of m.researchSelectList()) {
-      const at = q.sql.indexOf(expr);
+      const at = finalSelect.indexOf(expr);
       expect(at, expr).toBeGreaterThan(last);
       last = at;
     }

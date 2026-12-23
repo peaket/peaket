@@ -136,10 +136,17 @@ export function researchMaskExpression(column: ResearchColumn): string {
   }
 }
 
-/** SELECT 목록 16개. `session`은 구매 세션 가명을 파일 안 번호로 바꾸는 창 함수다. */
+/** 한 파일에 담는 사건 수 상한(forensic-replay §4.3). 넘으면 잘라 내지 않고 실패로 닫는다 */
+export const RESEARCH_MAX_EVENTS = 3_000_000;
+
+/**
+ * ClickHouse가 내는 칸 15개. 파일의 `seat`·`section` 두 칸 대신 `seat_id` 하나를 내고, 어댑터가 좌석맵 판으로 번호를 채운다(ADR-0526).
+ * `session`은 회차 가명을 파일 안 번호로 바꾸는 창 함수라, 가명 원문은 ClickHouse 밖으로 나오지 않는다.
+ */
 export function researchSelectList(): readonly string[] {
-  return RESEARCH_COLUMNS.map((column) => {
-    if (column === 'session') return 'dense_rank() OVER (ORDER BY session_ref) AS session';
+  return RESEARCH_COLUMNS.filter((column) => column !== 'section').map((column) => {
+    if (column === 'session') return 'toUInt32(dense_rank() OVER (ORDER BY session_ref)) AS session';
+    if (column === 'seat') return 'seat_id';
     return `${researchMaskExpression(column)} AS ${column}`;
   });
 }
@@ -163,67 +170,113 @@ export function researchFileProblem(i: {
   return null;
 }
 
-export function researchQuery(i: { eventId: string; fromMs: number; toMs: number }): {
+/**
+ * 실버에서 사건 일곱 종류를 뽑는 고정 문장(칸 매핑의 정본은 forensic-replay §4.1 '연구 원천의 칸 매핑', ADR-0526).
+ * 사용자 값은 매개변수로만 보낸다. 시각은 판매 시작(saleStartMs) 기준 밀리초로 바꾼다.
+ * - 결제 시작·실패·판매는 좌석 변경(PENDING·AVAILABLE·SOLD)에서 뽑는다. 결제 표와 티켓 표에는 주문 가명만 있어 구매 세션과 이을 수 없다.
+ * - 판매 사건에 구매 세션이 비어 있으면 그 좌석을 마지막으로 잡은 세션을 쓴다. 그래도 없으면(우선 구매 보류 등) 싣지 않는다.
+ */
+export function researchQuery(i: { eventId: string; fromMs: number; toMs: number; saleStartMs: number }): {
   sql: string;
-  params: { eventId: string; fromMs: number; toMs: number };
+  params: { eventId: string; fromMs: number; toMs: number; saleStartMs: number };
 } {
-  // 실제 ClickHouse 실행은 미실행이다. 문장은 고정이고 사용자 값은 매개변수로만 보낸다.
-  // 표마다 한 번만 읽고, 공통 사건 모양으로 맞춘 뒤 마지막 SELECT가 researchSelectList()를 쓴다.
   const select = researchSelectList().join(',\n       ');
   const sql = `WITH
-  queue AS (
-    SELECT event_id, t_ms, toUInt8(kind) AS kind, toUInt32(seat) AS seat, toUInt16(section) AS section,
-           session_ref, toUInt8(result) AS result, toUInt8(retry) AS retry, toUInt16(latency_ms) AS latency_ms,
-           toUInt32(first_hold_ms) AS first_hold_ms, toUInt8(bot_tier) AS bot_tier
-    FROM silver.slv_queue_entry
-  ),
   purchase AS (
-    SELECT event_id, t_ms, toUInt8(kind) AS kind, toUInt32(seat) AS seat, toUInt16(section) AS section,
-           session_ref, toUInt8(result) AS result, toUInt8(retry) AS retry, toUInt16(latency_ms) AS latency_ms,
-           toUInt32(first_hold_ms) AS first_hold_ms, toUInt8(bot_tier) AS bot_tier
+    SELECT purchase_session_ref, admission_ref, started_at
     FROM silver.slv_purchase_session
+    WHERE event_id = {eventId:String} AND purchase_session_ref != ''
+  ),
+  admitted AS (
+    SELECT admission_ref, any(purchase_session_ref) AS purchase_session_ref
+    FROM purchase WHERE admission_ref != '' GROUP BY admission_ref
+  ),
+  queue AS (
+    SELECT q.queue_entry_ref AS queue_entry_ref, q.entered_at AS entered_at, q.admitted_at AS admitted_at,
+           a.purchase_session_ref AS purchase_session_ref,
+           if(a.purchase_session_ref != '', a.purchase_session_ref, q.queue_entry_ref) AS session_ref
+    FROM (
+      SELECT queue_entry_ref, admission_ref, entered_at, admitted_at
+      FROM silver.slv_queue_entry
+      WHERE event_id = {eventId:String} AND queue_entry_ref != ''
+    ) AS q
+    LEFT JOIN admitted AS a ON a.admission_ref = q.admission_ref
   ),
   hold AS (
-    SELECT event_id, t_ms, toUInt8(kind) AS kind, toUInt32(seat) AS seat, toUInt16(section) AS section,
-           session_ref, toUInt8(result) AS result, toUInt8(retry) AS retry, toUInt16(latency_ms) AS latency_ms,
-           toUInt32(first_hold_ms) AS first_hold_ms, toUInt8(bot_tier) AS bot_tier
+    SELECT purchase_session_ref AS session_ref, coalesce(held_at, occurred_at) AS at, seat_ids,
+           multiIf(result = 'HELD', 1, result IN ('CONFLICT', 'RECENTLY_RELEASED'), 2, result = 'LIMIT', 3, 4) AS result_code,
+           least(greatest(retry_no, 0), 255) AS retry_count, least(greatest(latency_ms, 0), 65535) AS latency
     FROM silver.slv_hold_attempt
+    WHERE event_id = {eventId:String} AND purchase_session_ref != ''
   ),
-  seat_change AS (
-    SELECT event_id, t_ms, toUInt8(kind) AS kind, toUInt32(seat) AS seat, toUInt16(section) AS section,
-           session_ref, toUInt8(result) AS result, toUInt8(retry) AS retry, toUInt16(latency_ms) AS latency_ms,
-           toUInt32(first_hold_ms) AS first_hold_ms, toUInt8(bot_tier) AS bot_tier
+  first_hold AS (
+    SELECT h.session_ref AS session_ref,
+           toUInt32(greatest(0, toUnixTimestamp64Milli(min(h.at)) - toUnixTimestamp64Milli(assumeNotNull(any(p.started_at))))) AS first_hold_ms
+    FROM hold AS h INNER JOIN purchase AS p ON p.purchase_session_ref = h.session_ref
+    WHERE p.started_at IS NOT NULL
+    GROUP BY h.session_ref
+  ),
+  seat AS (
+    SELECT occurred_at AS at, seat_id, type,
+           lagInFrame(type) OVER seat_order AS previous_type,
+           if(purchase_session_ref != '', purchase_session_ref,
+              coalesce(anyLast(if(type = 'HELD', purchase_session_ref, NULL)) OVER seat_order, '')) AS session_ref
     FROM silver.slv_seat_change
+    WHERE event_id = {eventId:String} AND seat_id != ''
+    WINDOW seat_order AS (PARTITION BY seat_id ORDER BY occurred_at, kafka_partition, kafka_offset ROWS BETWEEN UNBOUNDED PRECEDING AND CURRENT ROW)
   ),
-  payment AS (
-    SELECT event_id, t_ms, toUInt8(kind) AS kind, toUInt32(seat) AS seat, toUInt16(section) AS section,
-           session_ref, toUInt8(result) AS result, toUInt8(retry) AS retry, toUInt16(latency_ms) AS latency_ms,
-           toUInt32(first_hold_ms) AS first_hold_ms, toUInt8(bot_tier) AS bot_tier
-    FROM silver.slv_payment_attempt
-  ),
-  ticket AS (
-    SELECT event_id, t_ms, toUInt8(kind) AS kind, toUInt32(seat) AS seat, toUInt16(section) AS section,
-           session_ref, toUInt8(result) AS result, toUInt8(retry) AS retry, toUInt16(latency_ms) AS latency_ms,
-           toUInt32(first_hold_ms) AS first_hold_ms, toUInt8(bot_tier) AS bot_tier
-    FROM silver.slv_ticket
-  ),
-  trust_label AS (
-    SELECT event_id, t_ms, toUInt8(kind) AS kind, toUInt32(seat) AS seat, toUInt16(section) AS section,
-           session_ref, toUInt8(result) AS result, toUInt8(retry) AS retry, toUInt16(latency_ms) AS latency_ms,
-           toUInt32(first_hold_ms) AS first_hold_ms, toUInt8(bot_tier) AS bot_tier
-    FROM silver.slv_trust_label
+  label AS (
+    SELECT q.session_ref AS session_ref, toUInt8(argMax(l.category, l.occurred_at) = 'LABELED_BOT') AS bot
+    FROM (
+      SELECT queue_entry_ref, category, occurred_at
+      FROM silver.slv_trust_label
+      WHERE event_id = {eventId:String} AND queue_entry_ref != '' AND category IN ('LABELED_BOT', 'LABELED_HUMAN')
+    ) AS l
+    INNER JOIN queue AS q ON q.queue_entry_ref = l.queue_entry_ref
+    GROUP BY q.session_ref
   ),
   events AS (
-    SELECT * FROM queue UNION ALL SELECT * FROM purchase UNION ALL SELECT * FROM hold UNION ALL
-    SELECT * FROM seat_change UNION ALL SELECT * FROM payment UNION ALL SELECT * FROM ticket UNION ALL
-    SELECT * FROM trust_label
+    SELECT assumeNotNull(entered_at) AS at, 7 AS kind, 1 AS stage, '' AS seat_id, session_ref, 0 AS result, 0 AS retry, 0 AS latency
+    FROM queue WHERE entered_at IS NOT NULL
+    UNION ALL
+    SELECT assumeNotNull(admitted_at), 1, 2, '', session_ref, 0, 0, 0
+    FROM queue WHERE admitted_at IS NOT NULL AND purchase_session_ref = ''
+    UNION ALL
+    SELECT assumeNotNull(started_at), 1, 2, '', purchase_session_ref, 0, 0, 0
+    FROM purchase WHERE started_at IS NOT NULL
+    UNION ALL
+    SELECT at, 2, 3, arrayJoin(if(empty(seat_ids), [''], seat_ids)), session_ref, result_code, retry_count, latency
+    FROM hold
+    UNION ALL
+    SELECT at, 3, 4, seat_id, session_ref, 0, 0, 0
+    FROM seat WHERE type IN ('RELEASED', 'EXPIRED') AND previous_type NOT IN ('PENDING', 'SOLD', 'AVAILABLE')
+    UNION ALL
+    SELECT at, 4, 5, seat_id, session_ref, 0, 0, 0
+    FROM seat WHERE type = 'PENDING'
+    UNION ALL
+    SELECT at, 6, 6, seat_id, session_ref, 6, 0, 0
+    FROM seat WHERE type = 'AVAILABLE'
+    UNION ALL
+    SELECT at, 5, 7, seat_id, session_ref, 5, 0, 0
+    FROM seat WHERE type = 'SOLD'
+  ),
+  shaped AS (
+    SELECT toInt32(toUnixTimestamp64Milli(e.at) - {saleStartMs:Int64}) AS t_ms, toUInt8(e.kind) AS kind, e.stage AS stage, e.seat_id AS seat_id,
+           e.session_ref AS session_ref, toUInt8(e.result) AS result, toUInt8(e.retry) AS retry, toUInt16(e.latency) AS latency_ms,
+           if(e.kind IN (1, 2), f.first_hold_ms, toUInt32(0)) AS first_hold_ms, l.bot AS bot_tier
+    FROM events AS e
+    LEFT JOIN first_hold AS f ON f.session_ref = e.session_ref
+    LEFT JOIN label AS l ON l.session_ref = e.session_ref
+    WHERE e.session_ref != ''
+      AND toUnixTimestamp64Milli(e.at) >= {saleStartMs:Int64} + {fromMs:Int64} AND toUnixTimestamp64Milli(e.at) < {saleStartMs:Int64} + {toMs:Int64}
   )
 SELECT ${select}
-FROM events
-WHERE event_id = {eventId:String} AND t_ms >= {fromMs:Int64} AND t_ms < {toMs:Int64}
+FROM shaped
+ORDER BY t_ms, stage, session_ref, seat_id
+LIMIT ${RESEARCH_MAX_EVENTS + 1}
 SETTINGS output_format_arrow_compression_method = 'none', output_format_arrow_low_cardinality_as_dictionary = 0
 FORMAT ArrowStream`;
-  return { sql, params: { eventId: i.eventId, fromMs: i.fromMs, toMs: i.toMs } };
+  return { sql, params: { eventId: i.eventId, fromMs: i.fromMs, toMs: i.toMs, saleStartMs: i.saleStartMs } };
 }
 
 /** 최근 10분 창(nowMs 기준) 안의 거절 수. 경계는 창의 시작과 끝을 모두 포함한다 */

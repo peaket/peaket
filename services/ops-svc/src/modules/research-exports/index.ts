@@ -5,6 +5,9 @@ export { ResearchExportsController } from './inbound/research-exports.controller
 export { MemoryResearchExportStore } from './adapters/memory-research-store.js';
 export { MemoryResearchExportBuffer } from './adapters/memory-buffer.js';
 export { UnavailableResearchSilverSource } from './adapters/unavailable-silver.js';
+export { ClickHouseResearchSilverSource, RESEARCH_CLICKHOUSE_READER, type ClickHouseResearchSilverOptions } from './adapters/clickhouse-silver.js';
+export { FileResearchSeatLayouts, parseResearchSeatLayout, type ResearchSeatLayout, type ResearchSeatLayouts } from './adapters/seat-layout-file.js';
+export { researchSilverFromEnv } from './adapters/silver-wiring.js';
 export { LoggingResearchAlerts } from './adapters/logging-alerts.js';
 export { DrizzleResearchExportStore } from './adapters/db/drizzle-research-store.js';
 export { DrizzlePseudonymizationLog } from './adapters/db/drizzle-pseudonymization-log.js';
