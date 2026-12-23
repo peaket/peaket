@@ -1,13 +1,12 @@
 // 송장을 파일로 여러 건 등록하기(SCR-023 [배송·반품 처리], d5 §6.6, openapi createPartnerMerchShipmentImport). 계획 FEAT-partner-merch-screens-2026-12-23 MS-01~MS-04.
 // 콘솔의 /products?tab=ship을 실제로 연다. 서버 대역은 파일을 core-svc parseShipmentCsv와 같은 규칙으로 읽어 줄마다 판정한다.
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { held, offline, ok, status } from '../../shared/lib/render.test.harness.mjs';
 import { everSaid, says } from '../../shared/lib/render.test.auth.mjs';
 import { inMain, waitAlert } from '../../shared/lib/render.test.event.mjs';
 import {
-  AGAIN, alertsShown, badFile, button, buttons, complaint, cp949, csv, distinctKeys, FORBIDDEN, fileOf, HEAD, IMPORT, IN_PROGRESS, isOff, itemId, itemOf, ITEMS, keysOf, listed, lost, LOSSES, nameOf, openMerch, range, RAW, ready, sentFiles, squash, textOf, TOO_LARGE,
+  AGAIN, alertsShown, badFile, button, buttons, complaint, cp949, csv, distinctKeys, FORBIDDEN, fileOf, HEAD, IMPORT, IN_PROGRESS, isOff, itemId, itemOf, ITEMS, keysOf, listed, lost, LOSSES, nameOf, openMerch, orderNumber, pickupItem, range, RAW, ready, sentFiles, squash, textOf, TOO_LARGE,
 } from '../../shared/lib/render.test.merch.mjs';
 
 const OPEN = '파일로 여러 건 등록';
@@ -108,14 +107,33 @@ test('MS-01 ⑩ 파일을 고르지 않으면 보내지 않는다', async (t) =>
   assert.equal(imports(s), 0);
 });
 
-test('MS-01 ⑪ 양식을 내려받을 수 있고, 그 양식의 머리 줄은 서버가 받는 것이다', async (t) => {
+test('MS-01 ⑪ 양식에는 지금 목록의 배송 준비 중인 택배가 항목 번호와 주문 번호로 채워지고, 받는 분의 정보는 없다', async (t) => {
+  const items = [itemOf(1), itemOf(2, { status: 'SHIPPED', trackingCarrier: 'CJ', trackingNo: NO(2) }), pickupItem(3), itemOf(4, { orderNumber: '=1+1,"x"' })];
+  const s = await openFile(t, { items });
+  await s.click(button(s, /양식/));
+  const text = await s.downloads[0].text();
+  assert.equal(text, [`${HEAD},orderNumber`, `${itemId(1)},,,${orderNumber(1)}`, `${itemId(4)},,,'=1+1  x `, ''].join('\r\n'));
+  assert.doesNotMatch(text, /김|010/);
+});
+
+test('MS-01 ⑪-2 내려받은 양식에서 보낸 주문의 줄만 적어 올리면 그 주문만 등록되고, 비워 둔 줄은 건너뛴다', async (t) => {
   const s = await openFile(t);
-  const to = await s.click(button(s, /양식/));
-  let text;
-  if (s.downloads.length > 0) text = await s.downloads[0].text();
-  else if (to?.startsWith('data:')) text = decodeURIComponent(to.slice(to.indexOf(',') + 1));
-  else text = readFileSync(new URL(`../../../public${to}`, import.meta.url), 'utf8');
-  assert.equal(text.replace(/^\uFEFF/, '').split(/\r?\n/)[0], HEAD);
+  await s.click(button(s, /양식/));
+  const filled = (await s.downloads[0].text()).replace(`${itemId(2)},,,`, `${itemId(2)},CJ,${NO(2)},`);
+  await pick(s, filled);
+  assert.match(s.shownText(), /(^|\D)1(건|행|줄)/);
+  await send(s);
+  await says(s, RESULT, '결과');
+  assert.match(squash(s.shownText()), /전체 1건 · 반영 1건 · 실패 0건/);
+  assert.deepEqual(s.db.items.map((x) => x.trackingNo), [null, NO(2), null, null, null]);
+});
+
+test('MS-01 ⑪-3 양식을 채우지 않고 올리면 보내지 않고 송장을 적으라고 한다', async (t) => {
+  const s = await openFile(t);
+  await s.click(button(s, /양식/));
+  await pick(s, await s.downloads[0].text());
+  assert.match(complaint(s), /송장을 적은 줄이 없습니다/);
+  assert.equal(imports(s), 0);
 });
 
 test('MS-01 ⑫ 항목 번호가 배송 명단에 있다는 것과 택배사 코드 목록을 보인다', async (t) => {

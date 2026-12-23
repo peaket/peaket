@@ -13,6 +13,7 @@ import { inMain, openPage } from './render.test.event.mjs';
 /* ---------- 경로 ---------- */
 
 export const ITEMS = 'GET /v1/partner/merch-order-items';
+export const ADDRESS = (orderId) => `GET /v1/partner/merch-orders/${orderId}/delivery`;
 export const SHIP = (itemId) => `PUT /v1/partner/merch-order-items/${itemId}/shipment`;
 export const ARRIVE = (itemId) => `POST /v1/partner/merch-order-items/${itemId}/arrival-confirmation`;
 export const REJECT = (itemId) => `POST /v1/partner/merch-order-items/${itemId}/arrival-rejection`;
@@ -41,12 +42,16 @@ export const statementId = (n) => uuid(n, 'f');
 
 /** 상품 이름의 번호가 줄의 번호다 */
 export const thing = (n) => `기념품 ${n}호`;
+/** 사람이 읽는 주문 번호 */
+export const orderNumber = (n) => `M261220${String(n).padStart(6, '0')}`;
 export const itemOf = (n, over = {}) => ({
-  itemId: itemId(n), orderId: orderId(n), version: 3, status: 'READY', fulfillment: 'DELIVERY', productId: productId(n), productName: thing(n), ticketLinked: false, optionSummary: null, quantity: 1,
+  itemId: itemId(n), orderId: orderId(n), orderNumber: orderNumber(n), version: 3, status: 'READY', fulfillment: 'DELIVERY', productId: productId(n), productName: thing(n), ticketLinked: false, optionSummary: null, quantity: 1,
   orderedAt: new Date(Date.parse('2026-12-20T00:00:00.000Z') - n * 60_000).toISOString(), escrow: false, recipient: { nameMasked: '김*민', phoneMasked: '010-****-1234' },
   trackingCarrier: null, trackingNo: null, deliveredAt: null, pickedUpAt: null, returnReason: null, returnTrackingNo: null, returnReceivedAt: null, ...over,
 });
 export const returning = (n, over = {}) => itemOf(n, { status: 'RETURN_REQUESTED', trackingCarrier: 'CJ', trackingNo: `77000000${n}`, deliveredAt: '2026-12-18T00:00:00.000Z', returnReason: 'CHANGE_OF_MIND', ...over });
+/** 주문 n의 배송지 원문. 주문마다 다르다 */
+export const addressOf = (n, over = {}) => ({ orderId: orderId(n), recipientName: `김강민${n}`, recipientPhone: `010-2345-${1000 + n}`, address: `04524 서울특별시 중구 세종대로 ${n} 3층`, retentionEndsAt: null, ...over });
 export const pickupItem = (n, over = {}) => itemOf(n, { fulfillment: 'PICKUP', recipient: null, ...over });
 export const range = (n, make, from = 1) => Array.from({ length: n }, (_, i) => make(from + i));
 
@@ -103,7 +108,7 @@ export const lostByTimeout = (answer) => async (req) => {
 export const LOSSES = [['연결이 끊겨', lost], ['502가 와', lostAs502], ['시간이 지나', lostByTimeout]];
 
 /** 계약 스키마를 미리 읽어 둔다. 첫 요청에서 읽으면 느린 컴퓨터에서 답이 늦게 온 것처럼 보인다 */
-const SCHEMAS = ['PartnerMerchShipmentInput', 'PartnerMerchItemState', 'PartnerMerchReturnRejection', 'PartnerMerchShipmentImportResult', 'PartnerMerchPickupCreate', 'PartnerMerchPickupResult', 'PartnerMerchOrderItemPage', 'PartnerMerchOrderStatsPage', 'PartnerProductCreate', 'PartnerProductUpdate', 'PartnerProductDetail', 'PartnerProductPage', 'PartnerProductionPage', 'ListPartnerProductSettlements200', 'CreatePartnerSettlementDisputeBody'];
+const SCHEMAS = ['PartnerMerchShipmentInput', 'PartnerMerchItemState', 'PartnerMerchReturnRejection', 'PartnerMerchShipmentImportResult', 'PartnerMerchPickupCreate', 'PartnerMerchPickupResult', 'PartnerMerchOrderItemPage', 'PartnerMerchDeliveryAddress', 'PartnerMerchOrderStatsPage', 'PartnerProductCreate', 'PartnerProductUpdate', 'PartnerProductDetail', 'PartnerProductPage', 'PartnerProductionPage', 'ListPartnerProductSettlements200', 'CreatePartnerSettlementDisputeBody'];
 const checked = async (name, body) => ((await contractOf(name)).parse(body), ok(body)());
 const digest = async (bytes) => Buffer.from(await crypto.subtle.digest('SHA-256', bytes)).toString('hex');
 
@@ -131,14 +136,17 @@ function parseShipments(bytes) {
     return { refused: badFile('UTF-8이 아닙니다') };
   }
   const lines = text.replace(/^\uFEFF/, '').split('\n').map((l) => l.replace(/\r$/, ''));
-  if (lines[0].split(',').map((c) => c.trim()).join() !== 'itemId,carrier,trackingNo') return { refused: badFile('머리 줄이 itemId,carrier,trackingNo가 아닙니다') };
+  const head = lines[0].split(',').map((c) => c.trim()).join();
+  const isTemplate = head === 'itemId,carrier,trackingNo,orderNumber';
+  if (!isTemplate && head !== 'itemId,carrier,trackingNo') return { refused: badFile('머리 줄이 itemId,carrier,trackingNo가 아닙니다') };
   const seen = new Set();
   const rows = [];
   for (const [i, line] of lines.entries()) {
     if (i === 0 || line.trim() === '') continue;
     const [id = '', carrier = '', trackingNo = '', ...more] = line.split(',').map((c) => c.trim());
+    if (isTemplate && more.length === 1 && carrier === '' && trackingNo === '') continue;
     const item = UUID.test(id) ? id.toLowerCase() : null;
-    const wrong = more.length > 0 || item === null || !/^[A-Z0-9_]{2,30}$/.test(carrier) || !/^[0-9A-Za-z-]{8,30}$/.test(trackingNo);
+    const wrong = more.length !== (isTemplate ? 1 : 0) || item === null || !/^[A-Z0-9_]{2,30}$/.test(carrier) || !/^[0-9A-Za-z-]{8,30}$/.test(trackingNo);
     const reason = wrong ? 'INVALID_FORMAT' : seen.has(item) ? 'DUPLICATE_IN_FILE' : undefined;
     if (!wrong) seen.add(item);
     rows.push({ row: i + 1, itemId: item, carrier, trackingNo, reason });
@@ -148,9 +156,10 @@ function parseShipments(bytes) {
 
 /**
  * 상태를 든 서버. db의 자료를 시험이 바꾸면 다음 답부터 바뀐다. real은 제 경로의 답이라, 잠시 다른 답으로 바꿨다가 되돌릴 때 쓴다.
+ * addresses: 주문 ID → 배송지에서 다르게 할 칸
  * vouchers: 교환권 값 → 주문 번호. linked: 회차 ID → 그 회차의 공연 { productionId, title }(서버는 연결 회차로 공연을 찾아 싣는다, products.ts #view). stats: (쿼리) → 답
  */
-export function merchServer({ items = [], products = [], productions = range(2, productionOf), rounds = {}, statements = [], awaiting = 0, vouchers = {}, linked = {}, stats = () => statsOf(), member = false, routes = {} } = {}) {
+export function merchServer({ items = [], products = [], productions = range(2, productionOf), rounds = {}, statements = [], awaiting = 0, addresses = {}, vouchers = {}, linked = {}, stats = () => statsOf(), member = false, routes = {} } = {}) {
   const db = { items: structuredClone(items), products: structuredClone(products), productions, statements: structuredClone(statements), keys: new Map(), disputes: 0, imports: [], pickedUpAt: '2027-02-06T15:30:00.000Z' };
   const find = (id) => db.items.find((x) => x.itemId === id);
 
@@ -270,6 +279,7 @@ export function merchServer({ items = [], products = [], productions = range(2, 
       return checked('PartnerMerchOrderItemPage', paged(rows, q, (x) => x.itemId, 50));
     },
     ...Object.assign({}, ...db.items.map(writesOf)),
+    ...Object.fromEntries(db.items.filter((x) => x.fulfillment === 'DELIVERY').map((x) => [ADDRESS(x.orderId), () => checked('PartnerMerchDeliveryAddress', addressOf(Number(x.orderId.slice(0, 8)), { orderId: x.orderId, ...addresses[x.orderId] }))])),
     [IMPORT]: importFile,
     [PICKUP]: pickup,
     [STATS]: (req) => checked('PartnerMerchOrderStatsPage', stats(queryOf(req))),

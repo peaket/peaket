@@ -2,11 +2,11 @@
 // 송장을 파일로 여러 건 등록한다(openapi createPartnerMerchShipmentImport). 보내기 전에 파일을 읽어 확인하고(model/shipment-file.ts),
 // 답을 잃어 같은 내용을 다시 보내면 처음 멱등 키를 써서 처음 결과를 받는다.
 import { useRef, useState } from 'react';
-import { importShipments, type ShipmentImportResult } from '@/shared/api/partner-live';
+import { importShipments, type MerchOrderItem, type ShipmentImportResult } from '@/shared/api/partner-live';
 import { saveBlob } from '@/shared/lib/save-blob';
 import { useAttemptKeys } from '@/shared/lib/use-attempt-keys';
 import { useSending } from '@/shared/lib/use-sending';
-import { SHIPMENT_FILE_HEAD, importFailureText, readShipmentFile, rowFailureText, shipmentUpload } from '../../../model/shipment-file';
+import { SHIPMENT_FILE_HEAD, awaitingShipment, importFailureText, readShipmentFile, rowFailureText, shipmentTemplate, shipmentUpload } from '../../../model/shipment-file';
 import { CARRIERS } from '../../../model/shipping-live';
 
 const n = (v: number) => v.toLocaleString('ko-KR');
@@ -19,7 +19,15 @@ interface PickedFile {
   rowCount: number;
 }
 
-export function ShipmentFile({ onApplied }: { onApplied: () => void }) {
+export interface ShipmentFileProps {
+  /** 지금 화면의 목록. 양식에 채운다 */
+  items: readonly MerchOrderItem[];
+  /** 아직 불러오지 않은 주문이 더 있는가 */
+  hasMore: boolean;
+  onApplied: () => void;
+}
+
+export function ShipmentFile({ items, hasMore, onApplied }: ShipmentFileProps) {
   const [isOpen, setIsOpen] = useState(false);
   const [file, setFile] = useState<PickedFile | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
@@ -65,7 +73,7 @@ export function ShipmentFile({ onApplied }: { onApplied: () => void }) {
       <div id="ship-file" className="col" style={{ gap: 14 }}>
         {isOpen ? (
           <>
-            <FileGuide />
+            <FileGuide items={items} hasMore={hasMore} />
             <div className="row wrap" style={{ gap: 8, position: 'relative' }}>
               <input
                 ref={inputRef}
@@ -107,13 +115,18 @@ export function ShipmentFile({ onApplied }: { onApplied: () => void }) {
   );
 }
 
-function FileGuide() {
+function FileGuide({ items, hasMore }: Pick<ShipmentFileProps, 'items' | 'hasMore'>) {
+  const awaiting = awaitingShipment(items);
   return (
     <div className="card-flat pad col t-sm" style={{ gap: 8 }}>
       <p style={{ overflowWrap: 'anywhere' }}>
         첫 줄이 <span className="mono">{SHIPMENT_FILE_HEAD}</span>인 CSV 파일입니다. 차례로 항목 번호, 택배사 코드, 송장 번호이고 한 번에 5,000행, 5MB까지 올립니다.
       </p>
-      <p>항목 번호는 배송 명단에 있습니다. 송장 번호가 엑셀에서 1.23E+11처럼 바뀌면 칸의 서식을 텍스트로 바꿔 주세요.</p>
+      <p>
+        양식에는 위 목록의 배송 준비 중인 택배 {n(awaiting.length)}건의 항목 번호와 주문 번호가 채워집니다.{hasMore ? ' 목록이 더 있으면 [ 더 보기 ]로 불러온 뒤 내려받아 주세요.' : null} 보낸 주문의 줄에만 택배사 코드와 송장 번호를
+        적으면 되고, 비워 둔 줄은 건너뜁니다. 받는 분의 정보는 들어가지 않습니다.
+      </p>
+      <p>항목 번호는 배송 명단에도 있습니다. 송장 번호가 엑셀에서 1.23E+11처럼 바뀌면 칸의 서식을 텍스트로 바꿔 주세요.</p>
       <ul className="row wrap" style={{ gap: '4px 16px' }} aria-label="택배사 코드">
         {CARRIERS.map((c) => (
           <li key={c.code}>
@@ -121,7 +134,7 @@ function FileGuide() {
           </li>
         ))}
       </ul>
-      <button className="btn btn-ghost btn-sm" type="button" style={{ alignSelf: 'flex-start' }} onClick={() => saveBlob(new Blob([`${SHIPMENT_FILE_HEAD}\r\n`], { type: 'text/csv' }), '송장 양식.csv')}>
+      <button className="btn btn-ghost btn-sm" type="button" style={{ alignSelf: 'flex-start' }} onClick={() => saveBlob(new Blob([shipmentTemplate(awaiting)], { type: 'text/csv' }), '송장 양식.csv')}>
         <i className="ic ic-download" aria-hidden="true" />
         양식 내려받기
       </button>

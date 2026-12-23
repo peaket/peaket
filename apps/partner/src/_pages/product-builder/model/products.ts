@@ -138,7 +138,6 @@ export interface ShipOrder {
   item: string;
   recipient: string;
   phone: string;
-  address: string;
   status: '배송 준비' | '배송 중' | '배송 완료' | '반품 요청' | '반품 확인 중(분쟁)';
   /** 상태 아래 작은 글 */
   statusNote?: string;
@@ -158,24 +157,32 @@ export const SHIP_STATUS_BADGE: Record<ShipOrder['status'], string> = {
 };
 
 export const shipOrders: readonly ShipOrder[] = [
-  { no: '2026101400412', item: 'LUMEN 투어 티셔츠 · L · 1개', recipient: '김*수', phone: '010-****-2841', address: '서울특별시 마포구 ****', status: '배송 준비', escrow: true, mobile: true },
-  { no: '2026101300298', item: 'LUMEN 포토카드 세트 · 2개', recipient: '이*영', phone: '010-****-7730', address: '경기도 성남시 ****', status: '배송 준비' },
-  { no: '2026101200175', item: 'LUMEN 포토카드 세트 · 1개', recipient: '박*준', phone: '010-****-0412', address: '부산광역시 해운대구 ****', status: '배송 중', invoice: '[택배사] 601233457781', mobile: true },
-  { no: '2026100900156', item: 'LUMEN 투어 티셔츠 · M · 1개', recipient: '한*결', phone: '010-****-6623', address: '대전광역시 유성구 ****', status: '배송 완료', statusNote: '10/10(토) 받음', invoice: '[택배사] 601233451204' },
+  { no: '2026101400412', item: 'LUMEN 투어 티셔츠 · L · 1개', recipient: '김*수', phone: '010-****-2841', status: '배송 준비', escrow: true, mobile: true },
+  { no: '2026101300298', item: 'LUMEN 포토카드 세트 · 2개', recipient: '이*영', phone: '010-****-7730', status: '배송 준비' },
+  { no: '2026101200175', item: 'LUMEN 포토카드 세트 · 1개', recipient: '박*준', phone: '010-****-0412', status: '배송 중', invoice: '[택배사] 601233457781', mobile: true },
+  { no: '2026100900156', item: 'LUMEN 투어 티셔츠 · M · 1개', recipient: '한*결', phone: '010-****-6623', status: '배송 완료', statusNote: '10/10(토) 받음', invoice: '[택배사] 601233451204' },
   {
     no: '2026100800231',
     item: 'LUMEN 포토카드 세트 · 1개',
     recipient: '최*아',
     phone: '010-****-5568',
-    address: '서울특별시 송파구 ****',
     status: '반품 요청',
     statusNote: '단순 변심 · 10/12(월) 요청',
     invoice: '[택배사] 601233449981',
     returnInvoice: '[택배사] 702145530018',
     mobile: true,
   },
-  { no: '2026100700087', item: 'LUMEN 투어 티셔츠 · L · 1개', recipient: '정*호', phone: '010-****-1906', address: '인천광역시 연수구 ****', status: '반품 확인 중(분쟁)', statusNote: 'CS 처리함 분쟁 접수', invoice: '[택배사] 601233440126', mobile: true },
+  { no: '2026100700087', item: 'LUMEN 투어 티셔츠 · L · 1개', recipient: '정*호', phone: '010-****-1906', status: '반품 확인 중(분쟁)', statusNote: 'CS 처리함 분쟁 접수', invoice: '[택배사] 601233440126', mobile: true },
 ];
+
+/** [배송지 보기]로 연 주문의 예시(지어낸 값) */
+export const SHIP_ADDRESS = {
+  no: '2026101400412',
+  item: 'LUMEN 투어 티셔츠 · L · 1개',
+  recipientName: '김예수',
+  recipientPhone: '010-0000-2841',
+  address: '04100 서울특별시 마포구 예시로 1 2층',
+} as const;
 
 /** 반품 요청 행(보드에서 고른 행, 반품 거절 대화상자의 대상) */
 export const RETURN_ORDER_NO = '2026100800231';

@@ -6,7 +6,7 @@ import { flat, held, offline, optionsOf, status } from '../../shared/lib/render.
 import { dialog, fieldName, goOn, says } from '../../shared/lib/render.test.auth.mjs';
 import { askedFirst, cancelDialog, choose, chosenValue, inMain, isDead, select, shownChoice, waitAlert } from '../../shared/lib/render.test.event.mjs';
 import {
-  AGAIN, alertsShown, ARRIVE, bigScreenNotices, button, buttons, callsOf, complaint, csv, dialogs, distinctKeys, doneSaid, FORBIDDEN, fields, field, fileOf, frameHasList, IMPORT, isOff, itemId, itemOf, ITEMS, keysOf, listed, LOSSES, MORE, nameOf, openMerch, PHONE, pickupItem, queries, range, RAW, readAll, ready, REJECT, returning, rowButton, SHIP, squash, STALE, STATE_CONFLICT, TABLET, textOf, thing,
+  AGAIN, alertsShown, ARRIVE, bigScreenNotices, button, buttons, callsOf, complaint, csv, dialogs, distinctKeys, doneSaid, FORBIDDEN, fields, field, fileOf, frameHasList, IMPORT, isOff, itemId, itemOf, ITEMS, keysOf, listed, LOSSES, MORE, nameOf, openMerch, orderNumber, PHONE, pickupItem, queries, range, RAW, readAll, ready, REJECT, returning, rowButton, SHIP, squash, STALE, STATE_CONFLICT, TABLET, textOf, thing,
 } from '../../shared/lib/render.test.merch.mjs';
 
 const MANY = 120;
@@ -351,8 +351,8 @@ test('MS-10 ⑧ 틀린 번호는 보내지 않고 까닭을 보인다', async (t
   assert.deepEqual(puts(s), []);
 });
 
-test('MS-10 ⑨ 앞 여덟 자리가 같은 주문 둘은 목록과 고르기 칸에서 다른 글로 보이고, 둘째를 고르면 둘째에만 간다', async (t) => {
-  // 주문 번호의 앞자리는 만든 때라 1분 안의 주문끼리 같다. 상품·수량·받는 분까지 같으면 남는 구별은 번호뿐이다
+test('MS-10 ⑨ 상품·수량·받는 분이 같은 주문 둘은 목록과 고르기 칸에서 다른 글로 보이고, 둘째를 고르면 둘째에만 간다', async (t) => {
+  // 상품·수량·받는 분까지 같으면 남는 구별은 주문 번호뿐이다
   const same = { productName: thing(1), orderedAt: '2026-12-20T00:00:00.000Z' };
   const twins = [itemOf(1, { ...same, orderId: '0194a2b3-1c2d-7a11-8e01-5f3a9c0d1e22' }), itemOf(2, { ...same, orderId: '0194a2b3-6f7e-7b34-9f52-77bb01aa42c9' })];
   for (const [how, pickOrder] of [
@@ -368,6 +368,9 @@ test('MS-10 ⑨ 앞 여덟 자리가 같은 주문 둘은 목록과 고르기 �
       const options = optionsOf(orderSelect(s)).filter((o) => o.text.includes(thing(1))).map((o) => o.text);
       assert.equal(options.length, 2);
       assert.notEqual(options[0], options[1], `고르기 칸에서 두 주문이 같은 글이다: ${options[0]}`);
+      // 사람이 읽는 번호를 보이고 내부 주문 ID는 보이지 않는다
+      for (const [i, order] of twins.entries()) assert.ok(options[i].includes(order.orderNumber));
+      assert.ok(!s.shownText().includes('0194a2b3'));
       await pickOrder(s);
       await pickCarrier(s);
       await s.change(field(s, NUMBER), NUM);
@@ -533,7 +536,8 @@ test('MS-21 ① 휴대폰에서 주문이 카드로 보인다: 상품·주문 �
   for (const words of ['색상: 인디고', /2\s?개/, '배송 준비', '김*민', '010-****-1234']) assert.match(first, words instanceof RegExp ? words : new RegExp(words.replaceAll('*', '\\*')));
   assert.match(second, /반품 요청/);
   assert.match(second, /770000002/);
-  assert.notEqual(first, twin, '앞 여덟 자리가 같은 주문 둘이 같은 카드로 보인다');
+  assert.ok(first.includes(orderNumber(1)), '주문 번호가 없다');
+  assert.notEqual(first, twin, '주문 번호만 다른 주문 둘이 같은 카드로 보인다');
   assert.doesNotMatch(s.shownText(), RAW);
 });
 
@@ -625,12 +629,12 @@ test('MS-21 ⑦ 태블릿에서는 큰 화면의 일이 모두 있고 휴대폰 
 
 /* ---------- MS-17·MS-18 ---------- */
 
-test('MS-17 ① 배송 화면의 글에 서비스 이름·코드·API라는 말과, 없는 주문별 보기 안내가 없다. 주소는 배송 명단에서 본다고 한다', async (t) => {
+test('MS-17 ① 배송 화면의 글에 서비스 이름·코드·API라는 말이 없다. 주소는 [배송지 보기]로 보고 볼 때마다 기록된다고 한다', async (t) => {
   const s = await open(t, { items: [itemOf(1), returning(2), pickupItem(3), itemOf(4, { status: 'DISPUTED', returnReason: 'DEFECT_OR_MISMATCH' })] });
   const words = s.shownText();
   assert.doesNotMatch(words, RAW);
-  assert.doesNotMatch(words, /API|주문별 보기/);
-  assert.match(words, /주소[^.]*배송 명단|배송 명단[^.]*주소/);
+  assert.doesNotMatch(words, /API/);
+  assert.match(words, /주소[^.]*배송지 보기[^.]*접속기록/);
 });
 
 test('MS-18 ① 실무자는 배송 명단 내려받기만 꺼져 있고 까닭이 보인다. 송장·반품·수령·파일은 된다', async (t) => {

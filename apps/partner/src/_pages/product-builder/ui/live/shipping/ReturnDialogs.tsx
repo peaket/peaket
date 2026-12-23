@@ -54,6 +54,7 @@ export function ArrivalDialog(props: ArrivalDialogProps) {
   return (
     <ConfirmDialog title="반품이 도착했습니까?" confirmLabel="도착 확인하기" isBusy={isSending} onConfirm={() => void send(confirm)} onCancel={onClose}>
       <p className="fw-b">{itemText(item)}</p>
+      <p className="muted">주문 {item.orderNumber}</p>
       <p>확인하면 구매자에게 환급이 시작되고, 되돌릴 수 없습니다. 상품을 받아 살펴본 뒤에 눌러 주세요.</p>
     </ConfirmDialog>
   );
@@ -102,7 +103,7 @@ export function RejectionDialog(props: RejectionDialogProps) {
         반품 거절
       </h2>
       <p className="t-sm muted" id="rj-d">
-        {itemText(item)} · 반품 사유 {item.returnReason ? RETURN_REASON_LABEL[item.returnReason] : '—'}
+        주문 {item.orderNumber} · {itemText(item)} · 반품 사유 {item.returnReason ? RETURN_REASON_LABEL[item.returnReason] : '—'}
       </p>
       <NoticeBanner notice={failure} />
       <fieldset className="col" style={{ gap: 8 }} role="radiogroup" aria-labelledby="rj-code-l" aria-describedby={errors.reasonCode ? 'rj-code-e' : undefined}>

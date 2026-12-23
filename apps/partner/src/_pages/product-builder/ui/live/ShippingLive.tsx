@@ -1,6 +1,6 @@
 'use client';
 // SCR-023 [배송·반품 처리] 실제 API 판(openapi listPartnerMerchOrderItems). 목록과 거르기를 들고, 처리는 shipping/의 부품이 한다.
-// 받는 분은 가린 값만 보인다. 휴대폰은 주문 보기와 반품 도착 확인만 하고 나머지는 안내 카드다(d5 §3.9).
+// 받는 분은 가린 값만 보이고, 원문은 [배송지 보기]로 주문마다 연다. 휴대폰은 주문·배송지 보기와 반품 도착 확인만 하고 나머지는 안내 카드다(d5 §3.9).
 import { useState } from 'react';
 import { useAdminGate } from '@/features/admin-only';
 import { listMerchOrderItems, type Fulfillment, type MerchOrderItem, type MerchOrderItemPage } from '@/shared/api/partner-live';
@@ -11,6 +11,7 @@ import { BigScreenNotice } from '@/shared/ui/BigScreenNotice';
 import { ListRefreshError, ListRest } from '@/shared/ui/ListRest';
 import { NoticeBanner, type Notice } from './NoticeBanner';
 import { SelectField } from './SelectField';
+import { DeliveryAddressDialog } from './shipping/DeliveryAddressDialog';
 import { DeliveryExport } from './shipping/DeliveryExport';
 import { InvoiceForm } from './shipping/InvoiceForm';
 import { OrderCards } from './shipping/OrderCards';
@@ -18,6 +19,7 @@ import { OrderTable } from './shipping/OrderTable';
 import { PickupDesk } from './shipping/PickupDesk';
 import { ArrivalDialog, RejectionDialog } from './shipping/ReturnDialogs';
 import { ShipmentFile } from './shipping/ShipmentFile';
+import { useDeliveryAddress } from './shipping/use-delivery-address';
 import { useInvoice } from './shipping/use-invoice';
 
 const STATUS_FILTERS = [
@@ -58,6 +60,7 @@ export function LiveShippingSection() {
   const sayAtList = (next: Notice | null) => setNotice(next && { ...next, at: 'list' });
 
   const invoice = useInvoice({ items, refresh, say: (next) => setNotice(next && { ...next, at: 'invoice' }) });
+  const address = useDeliveryAddress();
   const returnKeys = useAttemptKeys();
   const [arriving, setArriving] = useState<MerchOrderItem | null>(null);
   const [rejecting, setRejecting] = useState<MerchOrderItem | null>(null);
@@ -71,7 +74,7 @@ export function LiveShippingSection() {
         <i className="ic ic-shield" aria-hidden="true" />
         <div className="banner-body">
           <span className="banner-title">주문서에서 받은 제3자 제공 동의 범위의 항목만 가려서 보입니다</span>
-          받는 분 이름·연락처는 가린 값으로, 배송 완료 후 3개월까지 봅니다. 가리지 않은 값과 배송 주소는 파트너 관리자가 내려받는 배송 명단에만 있습니다.
+          받는 분 이름·연락처는 가린 값으로, 배송 완료 후 3개월까지 봅니다. 가리지 않은 값과 배송 주소는 [ 배송지 보기 ]로 주문마다 열고, 열 때마다 누가 언제 봤는지 접속기록에 남습니다.
         </div>
       </div>
       {isMember ? (
@@ -98,8 +101,8 @@ export function LiveShippingSection() {
 
       {items.length > 0 ? (
         <>
-          <OrderTable items={items} isInvoiceBusy={invoice.isSending} onInvoice={invoice.pickFromList} onArrive={setArriving} onReject={setRejecting} />
-          <OrderCards items={items} onArrive={setArriving} />
+          <OrderTable items={items} isInvoiceBusy={invoice.isSending} onViewAddress={address.open} onInvoice={invoice.pickFromList} onArrive={setArriving} onReject={setRejecting} />
+          <OrderCards items={items} onViewAddress={address.open} onArrive={setArriving} />
         </>
       ) : null}
       <ListRest list={list} onMore={orders.readMore} />
@@ -117,7 +120,7 @@ export function LiveShippingSection() {
           </h3>
           <InvoiceForm invoice={invoice} notice={noticeAt('invoice')} />
           <hr className="divider" />
-          <ShipmentFile onApplied={() => void refresh()} />
+          <ShipmentFile items={items} hasMore={list.status === 'ready' && list.nextCursor !== null} onApplied={() => void refresh()} />
         </section>
         <section className="card pad-lg col lg:col-span-5" style={{ gap: 14, minWidth: 0 }} aria-labelledby="h-pick">
           <h3 className="t-md fw-b" id="h-pick">
@@ -127,6 +130,7 @@ export function LiveShippingSection() {
         </section>
       </div>
 
+      {address.view ? <DeliveryAddressDialog key={address.view.item.itemId} view={address.view} onRetry={() => address.view && address.open(address.view.item)} onClose={address.close} /> : null}
       {arriving ? <ArrivalDialog item={arriving} keys={returnKeys} refresh={refresh} say={sayAtList} onClose={() => setArriving(null)} /> : null}
       {rejecting ? <RejectionDialog item={rejecting} keys={returnKeys} refresh={refresh} say={sayAtList} onClose={() => setRejecting(null)} /> : null}
     </section>

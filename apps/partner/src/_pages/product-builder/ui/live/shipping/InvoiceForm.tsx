@@ -1,5 +1,5 @@
 'use client';
-import { CARRIERS, carrierLabel, itemText, orderTail } from '../../../model/shipping-live';
+import { CARRIERS, carrierLabel, itemText } from '../../../model/shipping-live';
 import { NoticeBanner, type Notice } from '../NoticeBanner';
 import type { Invoice } from './use-invoice';
 
@@ -33,7 +33,7 @@ export function InvoiceForm({ invoice, notice }: { invoice: Invoice; notice: Not
             <option value="">{choices.length > 0 ? '주문 고르기' : '지금 목록에는 송장을 넣을 주문이 없습니다'}</option>
             {choices.map((o) => (
               <option key={o.itemId} value={o.itemId}>
-                {itemText(o)} · 주문 {orderTail(o.orderId)}
+                {itemText(o)} · 주문 {o.orderNumber}
               </option>
             ))}
           </select>
@@ -42,7 +42,7 @@ export function InvoiceForm({ invoice, notice }: { invoice: Invoice; notice: Not
         <span className="hint" id="inv-order-h">
           {target?.trackingNo
             ? `지금 등록된 송장은 ${carrierLabel(target.trackingCarrier)} ${target.trackingNo}입니다. 등록하면 새 송장으로 바뀝니다.`
-            : '위 목록에 불러온 주문만 고를 수 있습니다. 주문 번호는 끝자리를 보입니다.'}
+            : '위 목록에 불러온 주문만 고를 수 있습니다.'}
         </span>
         {errors.order ? <span className="error-msg">{errors.order}</span> : null}
       </div>

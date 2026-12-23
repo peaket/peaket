@@ -5,7 +5,7 @@
 import { AdminOnly } from '@/features/admin-only';
 import { Modal } from '@/shared/ui/Modal';
 import { CopyLinkButton } from './CopyLinkButton';
-import { RETURN_ORDER_NO, SHIP_STATUS_BADGE, shipOrders, type ShipOrder } from '../model/products';
+import { RETURN_ORDER_NO, SHIP_ADDRESS, SHIP_STATUS_BADGE, shipOrders, type ShipOrder } from '../model/products';
 
 export interface ShippingSectionProps {
   isMember: boolean;
@@ -51,6 +51,14 @@ function StatusCell({ o }: { o: ShipOrder }) {
   return <span className={SHIP_STATUS_BADGE[o.status]}>{o.status}</span>;
 }
 
+function AddressButton({ className }: { className: string }) {
+  return (
+    <button className={className} type="button" aria-haspopup="dialog" data-modal-open="ship-address">
+      배송지 보기
+    </button>
+  );
+}
+
 function Actions({ o }: { o: ShipOrder }) {
   if (o.status === '배송 준비')
     return (
@@ -86,7 +94,7 @@ export function ShippingSection({ isMember, openDownload, openReject }: Shipping
         <i className="ic ic-shield" aria-hidden="true" />
         <div className="banner-body">
           <span className="banner-title">주문서에서 받은 제3자 제공 동의 범위의 항목만 가려서 보입니다</span>
-          받는 분 이름·연락처·배송 주소, 주문번호, 주문 상품·수량만 보이고, 배송 완료 후 3개월까지 봅니다.
+          받는 분 이름·연락처는 가린 값으로, 배송 완료 후 3개월까지 봅니다. 가리지 않은 값과 배송 주소는 [ 배송지 보기 ]로 주문마다 열고, 열 때마다 누가 언제 봤는지 접속기록에 남습니다.
           <span className="max-md:hidden"> 택배는 판매자가 보내고 송장을 등록합니다.</span>
         </div>
       </div>
@@ -140,7 +148,7 @@ export function ShippingSection({ isMember, openDownload, openReject }: Shipping
           <thead>
             <tr>
               <th scope="col">주문번호 · 주문 상품·수량</th>
-              <th scope="col">받는 분 · 연락처 · 배송 주소</th>
+              <th scope="col">받는 분 · 연락처</th>
               <th scope="col">상태</th>
               <th scope="col">송장</th>
               <th scope="col">
@@ -158,11 +166,11 @@ export function ShippingSection({ isMember, openDownload, openReject }: Shipping
                   </div>
                 </td>
                 <td>
-                  <div className="col" style={{ gap: 2 }}>
+                  <div className="col" style={{ gap: 4, alignItems: 'flex-start' }}>
                     <span>
                       {o.recipient} · <span className="mono">{o.phone}</span>
                     </span>
-                    <span className="t-xs muted">{o.address}</span>
+                    <AddressButton className="btn btn-outline btn-sm" />
                   </div>
                 </td>
                 <td>
@@ -233,8 +241,6 @@ export function ShippingSection({ isMember, openDownload, openReject }: Shipping
                   <dd>
                     {o.recipient} · <span className="mono">{o.phone}</span>
                   </dd>
-                  <dt>배송 주소</dt>
-                  <dd>{o.address}</dd>
                   {isReturn ? (
                     <>
                       <dt>반품 사유</dt>
@@ -254,6 +260,7 @@ export function ShippingSection({ isMember, openDownload, openReject }: Shipping
                     </>
                   )}
                 </dl>
+                <AddressButton className="btn btn-outline btn-lg btn-block" />
                 {isReturn ? (
                   <>
                     <button className="btn btn-primary btn-lg btn-block" type="button" aria-label={`${o.no} 반품 도착 확인`}>
@@ -355,6 +362,35 @@ export function ShippingSection({ isMember, openDownload, openReject }: Shipping
           </button>
         </section>
       </div>
+
+      {/* 대화상자: 주문 하나의 배송지(ADR-0531) */}
+      <Modal id="ship-address" labelledBy="sad-t" describedBy="sad-d" maxWidth={480}>
+        <h2 className="dialog-title" id="sad-t">
+          배송지
+        </h2>
+        <p className="t-sm muted">
+          주문 {SHIP_ADDRESS.no} · {SHIP_ADDRESS.item}
+        </p>
+        <div className="banner banner-info" role="note" id="sad-d">
+          <i className="ic ic-shield" aria-hidden="true" />
+          <div className="banner-body">배송지를 볼 때마다 누가 언제 어느 주문을 봤는지 접속기록에 남습니다. 상품을 보내는 일에만 써 주세요.</div>
+        </div>
+        <dl className="kv">
+          <dt>받는 분</dt>
+          <dd>{SHIP_ADDRESS.recipientName}</dd>
+          <dt>연락처</dt>
+          <dd className="mono">{SHIP_ADDRESS.recipientPhone}</dd>
+          <dt>주소</dt>
+          <dd>{SHIP_ADDRESS.address}</dd>
+          <dt>볼 수 있는 기간</dt>
+          <dd>배송 완료 뒤 3개월까지</dd>
+        </dl>
+        <div className="dialog-actions">
+          <button className="btn btn-ghost" type="button" data-modal-close>
+            닫기
+          </button>
+        </div>
+      </Modal>
 
       {/* 대화상자: 배송 명단 내려받기(파트너 관리자) */}
       {!isMember ? (

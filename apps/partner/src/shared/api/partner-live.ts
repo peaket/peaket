@@ -101,6 +101,8 @@ export interface WebhookDelivery {
 export interface MerchOrderItem {
   itemId: string;
   orderId: string;
+  /** 사람이 읽는 주문 번호(예: M261203000001) */
+  orderNumber: string;
   version: number;
   status:
     | 'READY'
@@ -134,6 +136,15 @@ export interface MerchOrderItem {
 export interface MerchOrderItemPage {
   items: MerchOrderItem[];
   nextCursor: string | null;
+}
+
+/** 주문 하나의 배송지 원문. 저장소·주소·로그에 남기지 않는다 */
+export interface MerchDeliveryAddress {
+  recipientName: string;
+  recipientPhone: string;
+  /** 우편번호부터 상세 주소까지 한 줄 */
+  address: string;
+  retentionEndsAt: string | null;
 }
 
 export interface ArrivalRejection {
@@ -428,6 +439,12 @@ export async function listMerchOrderItems(
 ): Promise<MerchOrderItemPage> {
   const { partnerApi, OPERATIONS } = await load();
   return partnerApi().request<MerchOrderItemPage>(OPERATIONS.listPartnerMerchOrderItems, { query, signal });
+}
+
+/** 부를 때마다 개인정보 접속기록이 남는다. 미리 읽지 않는다 */
+export async function getMerchDeliveryAddress(orderId: string, signal?: AbortSignal): Promise<MerchDeliveryAddress> {
+  const { partnerApi, OPERATIONS } = await load();
+  return partnerApi().request<MerchDeliveryAddress>(OPERATIONS.getPartnerMerchOrderDelivery, { params: { orderId }, signal });
 }
 
 export async function putShipment(itemId: string, body: { carrier: string; trackingNo: string }, version: number): Promise<{ itemId: string; version: number; status: MerchOrderItem['status'] }> {

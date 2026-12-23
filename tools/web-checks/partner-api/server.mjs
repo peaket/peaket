@@ -174,6 +174,7 @@ const merchItems = [
   {
     itemId: '66666666-6666-4666-8666-666666666661',
     orderId: '77777777-7777-4777-8777-777777777771',
+    orderNumber: 'M261014000001',
     version: 1,
     status: 'READY',
     fulfillment: 'DELIVERY',
@@ -196,6 +197,7 @@ const merchItems = [
   {
     itemId: '66666666-6666-4666-8666-666666666662',
     orderId: '77777777-7777-4777-8777-777777777772',
+    orderNumber: 'M261014000002',
     version: 1,
     status: 'SHIPPED',
     fulfillment: 'DELIVERY',
@@ -218,6 +220,7 @@ const merchItems = [
   {
     itemId: '66666666-6666-4666-8666-666666666663',
     orderId: '77777777-7777-4777-8777-777777777773',
+    orderNumber: 'M261014000003',
     version: 1,
     status: 'RETURN_REQUESTED',
     fulfillment: 'DELIVERY',
@@ -240,6 +243,7 @@ const merchItems = [
   {
     itemId: '66666666-6666-4666-8666-666666666665',
     orderId: '77777777-7777-4777-8777-777777777775',
+    orderNumber: 'M261014000005',
     version: 1,
     status: 'RETURN_REQUESTED',
     fulfillment: 'DELIVERY',
@@ -262,6 +266,7 @@ const merchItems = [
   {
     itemId: '66666666-6666-4666-8666-666666666664',
     orderId: '77777777-7777-4777-8777-777777777774',
+    orderNumber: 'M261014000004',
     version: 1,
     status: 'READY',
     fulfillment: 'PICKUP',
@@ -498,6 +503,12 @@ const server = createServer(async (req, res) => {
       const items = merchItems.filter((i) => (status.length === 0 || status.includes(i.status)) && (!fulfillment || i.fulfillment === fulfillment));
       return json(res, 200, { items, nextCursor: null });
     }
+    const deliveryMatch = /^\/v1\/partner\/merch-orders\/([^/]+)\/delivery$/.exec(path);
+    if (method === 'GET' && deliveryMatch) {
+      const i = merchItems.find((x) => x.orderId === deliveryMatch[1] && x.fulfillment === 'DELIVERY');
+      if (!i) return problem(res, 404, 'not-found', '찾을 수 없습니다');
+      return json(res, 200, { orderId: i.orderId, recipientName: '김예수', recipientPhone: '010-0000-2841', address: '04100 서울특별시 마포구 예시로 1 2층', retentionEndsAt: null });
+    }
     const shipmentMatch = /^\/v1\/partner\/merch-order-items\/([^/]+)\/shipment$/.exec(path);
     if (method === 'PUT' && shipmentMatch) {
       const i = merchItems.find((x) => x.itemId === shipmentMatch[1]);
@@ -524,7 +535,7 @@ const server = createServer(async (req, res) => {
     if (method === 'POST' && path === '/v1/partner/merch-delivery-exports') {
       if (req.headers['x-reauth-token'] !== REAUTH_TOKEN) return problem(res, 403, 'reauth-required', '다시 인증해 주세요');
       const rows = ['주문번호,받는분,연락처,주소,상품,수량'];
-      for (const i of merchItems.filter((x) => x.fulfillment === 'DELIVERY')) rows.push(`${i.orderId},${i.recipient?.nameMasked ?? ''},${i.recipient?.phoneMasked ?? ''},서울특별시 마포구 ****,${i.productName},${i.quantity}`);
+      for (const i of merchItems.filter((x) => x.fulfillment === 'DELIVERY')) rows.push(`${i.orderNumber},${i.recipient?.nameMasked ?? ''},${i.recipient?.phoneMasked ?? ''},서울특별시 마포구 ****,${i.productName},${i.quantity}`);
       return text(res, 200, `\uFEFF${rows.join('\n')}`, 'text/csv; charset=utf-8', '배송명단.csv');
     }
 

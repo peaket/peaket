@@ -1,7 +1,8 @@
 // SCR-023 [배송·반품 처리]가 계약의 항목 상태를 화면 말로 바꾸고, 송장·반품 거절 입력을 먼저 검사한다.
 // 실제 상태 전이는 서버가 한다(openapi putPartnerMerchOrderItemShipment·arrival-confirmation·arrival-rejection).
 import type { MerchOrderItem } from '@/shared/api/partner-live';
-import { isAnswerLost, isConflict, isForbidden, isPreconditionFailed, isStillProcessing, problemMessage } from '../../../shared/api/problem.ts';
+import { isAnswerLost, isConflict, isForbidden, isNotFound, isPreconditionFailed, isRetentionEnded, isStillProcessing, problemMessage } from '../../../shared/api/problem.ts';
+import { kstDate, kstDayLong } from '../../../shared/lib/kst.ts';
 
 export const SHIP_STATUS_LABEL: Record<MerchOrderItem['status'], string> = {
   READY: '배송 준비',
@@ -77,9 +78,24 @@ export function itemText(item: MerchOrderItem): string {
   return `${item.productName}${option} · ${item.quantity}개`;
 }
 
-/** 주문 번호의 앞자리는 만든 때라 가까운 주문끼리 같다. 고르기 칸처럼 좁은 곳에서는 저마다 다른 끝자리로 구별한다 */
-export function orderTail(orderId: string): string {
-  return `…${orderId.slice(-12)}`;
+/** 배송지가 있는 주문인가. 볼 수 있는 기간인지는 주문 전체로 세므로 서버가 정한다 */
+export function hasDeliveryAddress(item: MerchOrderItem): boolean {
+  return item.fulfillment === 'DELIVERY';
+}
+
+/** 배송지를 볼 수 있는 마지막 날. 서버의 끝은 그다음 날 0시다 */
+export function viewableUntilText(retentionEndsAt: string | null): string {
+  if (retentionEndsAt === null) return '배송 완료 뒤 3개월까지';
+  const lastMoment = new Date(Date.parse(retentionEndsAt) - 1);
+  return `${kstDate(lastMoment).slice(0, 4)}년 ${kstDayLong(lastMoment)}까지`;
+}
+
+/** 배송지를 읽지 못한 까닭. 다시 읽어도 같은 답이면 다시 읽기를 권하지 않는다 */
+export function addressFailure(e: unknown): { text: string; canRetry: boolean } {
+  if (isRetentionEnded(e)) return { text: '배송지를 볼 수 있는 기간이 끝났습니다. 배송 완료 뒤 3개월까지만 볼 수 있습니다.', canRetry: false };
+  if (isNotFound(e)) return { text: '볼 수 있는 배송지가 없습니다. 보내기 전에 취소됐거나 배송지가 남아 있지 않은 주문입니다.', canRetry: false };
+  if (isForbidden(e)) return { text: '배송지를 볼 권한이 없습니다. 파트너 관리자에게 물어봐 주세요.', canRetry: false };
+  return { text: '배송지를 불러오지 못했습니다. 다시 불러와 주세요.', canRetry: true };
 }
 
 /** 배송·반품 쓰기가 거절됐을 때의 글. 답을 듣지 못한 때(isAnswerLost)는 화면마다 다음에 할 일이 달라 부르는 쪽이 먼저 가른다 */
