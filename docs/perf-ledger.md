@@ -643,6 +643,8 @@ Git에 두는 것과 S3 원본 버킷에 두는 것은 나눈다(추천 적용 2
 | 2026-12-17 | 2026-12-17-f084-prequeue-ordering-r3 | Q-T23 | v1 | local-100k | 100,000명, 5,000 RPS | 2,293 | 3.4% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-12-17-f084-prequeue-ordering-r3/ |
 | 2026-12-24 | 2026-12-24-f059-k10-r7 | O-T41 | v1 | local-chromium | - | - | - | pass | 측정함 | - | perf-ledger/runs/2026-12-24-f059-k10-r7/ |
 | 2026-12-24 | 2026-12-24-f081-lab-warm-r2 | FE-T10 | v1 | local-lab | - | - | - | fail | 측정함 | - | perf-ledger/runs/2026-12-24-f081-lab-warm-r2/ |
+| 2026-12-24 | 2026-12-24-nt32-load-after | N-T32 | v1 | local-sim | 28 RPS | - | - | pass | 측정함 | - | perf-ledger/runs/2026-12-24-nt32-load-after/ |
+| 2026-12-24 | 2026-12-24-nt32-load-before | N-T32 | v1 | local-sim | 28 RPS | - | - | fail | 측정함 | - | perf-ledger/runs/2026-12-24-nt32-load-before/ |
 <!-- ledger:end -->
 
 표준 서식 예시 (참고용 Mock 데이터):

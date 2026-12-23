@@ -1,0 +1,63 @@
+{
+  "run_id": "2026-12-24-nt32-load-before",
+  "kpi": "N-T32",
+  "version": "v1",
+  "profile": "local-sim",
+  "scale": {
+    "users": null,
+    "arrival_rps": 28,
+    "duration_s": 900,
+    "warmup_s": 0
+  },
+  "scenario": {
+    "path": "services/core-svc/test-sim/nt32-load.sim.test.ts",
+    "args": "예매 확정 열린 도착 초당 28건 × 900초, 워커 파드 2(연결 2, 파드별 우리 쪽 한도 초당 28통 = 쿼터 ÷ 파드 수), SES 흉내 계정 초당 56통(1초 버킷)·0.2% 영구 거절·10초 막힘, Solapi 흉내 30% 문자 대체·일일 한도 10초·허용 IP 거절 5초",
+    "open_model": true
+  },
+  "commit": {
+    "code": "bbbca5d97a5f0f3880a9382c5463d8e61723bc5c",
+    "docs": null
+  },
+  "experiment": null,
+  "raw_uri": null,
+  "redis_tls": null,
+  "paired_run": null,
+  "host": {
+    "cpu": "Intel Core i9-14900HX",
+    "logical_cpus": 32,
+    "memory_gib": 31.7,
+    "docker": "상시 개발 컨테이너 켜짐",
+    "tags": [
+      "host-i9-14900hx",
+      "dev-containers-running"
+    ]
+  },
+  "generator": {
+    "description": "같은 프로세스 안 열린 도착 발생기",
+    "dropped_iterations": 0
+  },
+  "started_at": "2026-12-23T19:23:38.826Z",
+  "ended_at": "2026-12-23T19:50:44.342Z",
+  "region": "local",
+  "cost_krw": null,
+  "exchange_rate": null,
+  "k6": null,
+  "bench": null,
+  "k6_eval": null,
+  "k6_plan": null,
+  "k6_cost": null,
+  "attachments": {
+    "extra": [
+      "result.json"
+    ]
+  },
+  "valid": true,
+  "invalid_reason": null,
+  "checks": null,
+  "latency_crosscheck": null,
+  "evidence": "측정함",
+  "verdict": "fail",
+  "notes": "유효·**미달**: 고치기 전 코드. N-T32 ㉑ 판정 실패: 지연 {\"n\":40164,\"p50\":290.612,\"p95\":908.944,\"p99\":1100.372,\"max\":1456.919}초, 백로그 {\"max_due\":26153,\"max_jobs\":26153,\"drained_after_last_arrival_s\":null}, DEAD 38/51, 비용 원장 295923.8·지표 295923.8원, 라벨 개인정보 0",
+  "collected_at": "2026-12-23T20:20:00Z",
+  "tool": "manual — test-sim/record.ts 결과를 옮겨 적음"
+}

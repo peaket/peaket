@@ -1,0 +1,66 @@
+{
+  "test": "N-T32 ㉑",
+  "seconds": 900,
+  "arrivals_per_s": 28,
+  "bookings": 25200,
+  "pods": 2,
+  "ingested": {
+    "created": 50400,
+    "duplicate": 504
+  },
+  "generator": {
+    "late": 0,
+    "late_ratio": 0,
+    "max_late_ms": 54,
+    "late_limit_ms": 1000,
+    "invalid": false
+  },
+  "latency_s": {
+    "n": 50349,
+    "p50": 1.258,
+    "p95": 5.699,
+    "p99": 63.649,
+    "max": 94.619
+  },
+  "backlog": {
+    "max_due": 150,
+    "max_jobs": 150,
+    "drained_after_last_arrival_s": 5.044
+  },
+  "jobs_left": 0,
+  "deliveries": {
+    "total": 50400,
+    "sent": 50349,
+    "dead": 51,
+    "injected_dead": 51,
+    "by_channel": {
+      "EMAIL": 25149,
+      "ALIMTALK": 17640,
+      "SMS": 7560
+    }
+  },
+  "provider_retries": {
+    "ses_429_window": 275,
+    "ses_429_rate": 0,
+    "solapi_rejected": 464
+  },
+  "transport_errors": {
+    "EMAIL:PERMANENT:400:Message rejected.": 51,
+    "EMAIL:RETRYABLE:429:rate-limited": 1656,
+    "ALIMTALK:RETRYABLE:429:rate-limited": 1654,
+    "EMAIL:RETRYABLE:429:Maximum sending rate exceeded.": 275,
+    "ALIMTALK:RETRYABLE:429:http-429": 341,
+    "ALIMTALK:RETRYABLE:403:http-403": 123
+  },
+  "cost_krw": {
+    "ledger": 371033.376,
+    "metric": 371033.376,
+    "canon": 371033.376
+  },
+  "label_pii": 0,
+  "cs_cases": {
+    "total": 51,
+    "done": 51
+  },
+  "pass": true
+}
