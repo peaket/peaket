@@ -1,0 +1,121 @@
+Error: Invariant q_inv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ entry_key_reject_entry_made = 0
+/\ entry_key_reject_entry_scans = << [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_key_reject_entry_views = << [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_key_reject_entry_normal = {}
+/\ entry_key_reject_entry_flagged = {}
+/\ entry_key_reject_entry_phase = [opened |-> FALSE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_key_reject_entry_holderAtOpen = 0
+/\ entry_key_reject_entry_ticket = [key |-> 0, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 0]
+
+State 2: <entry_key_reject_entry_registerKey line 520, col 3 to line 533, col 38 of module entry_key_reject>
+/\ entry_key_reject_entry_made = 0
+/\ entry_key_reject_entry_scans = << [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_key_reject_entry_views = << [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_key_reject_entry_normal = {}
+/\ entry_key_reject_entry_flagged = {}
+/\ entry_key_reject_entry_phase = [opened |-> FALSE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_key_reject_entry_holderAtOpen = 0
+/\ entry_key_reject_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+
+State 3: <entry_key_reject_entry_sync(1) line 197, col 3 to line 224, col 44 of module entry_key_reject>
+/\ entry_key_reject_entry_made = 0
+/\ entry_key_reject_entry_scans = << [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_key_reject_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_key_reject_entry_normal = {}
+/\ entry_key_reject_entry_flagged = {}
+/\ entry_key_reject_entry_phase = [opened |-> FALSE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_key_reject_entry_holderAtOpen = 0
+/\ entry_key_reject_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+
+State 4: <entry_key_reject_entry_registerKey line 520, col 3 to line 533, col 38 of module entry_key_reject>
+/\ entry_key_reject_entry_made = 0
+/\ entry_key_reject_entry_scans = << [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_key_reject_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_key_reject_entry_normal = {}
+/\ entry_key_reject_entry_flagged = {}
+/\ entry_key_reject_entry_phase = [opened |-> FALSE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_key_reject_entry_holderAtOpen = 0
+/\ entry_key_reject_entry_ticket = [key |-> 2, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 2]
+
+State 5: <entry_key_reject_entry_openEntry line 539, col 3 to line 545, col 38 of module entry_key_reject>
+/\ entry_key_reject_entry_made = 0
+/\ entry_key_reject_entry_scans = << [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_key_reject_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_key_reject_entry_normal = {}
+/\ entry_key_reject_entry_flagged = {}
+/\ entry_key_reject_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_key_reject_entry_holderAtOpen = 1
+/\ entry_key_reject_entry_ticket = [key |-> 2, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 2]
+
+State 6: <entry_key_reject_entry_scan(1,"IN") line 241, col 3 to line 279, col 44 of module entry_key_reject>
+/\ entry_key_reject_entry_made = 1
+/\ entry_key_reject_entry_scans = << [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_key_reject_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 1],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_key_reject_entry_normal = {}
+/\ entry_key_reject_entry_flagged = {}
+/\ entry_key_reject_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_key_reject_entry_holderAtOpen = 1
+/\ entry_key_reject_entry_ticket = [key |-> 2, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 2]
+
+State 7: <entry_key_reject_entry_upload(1) line 363, col 3 to line 407, col 44 of module entry_key_reject>
+/\ entry_key_reject_entry_made = 1
+/\ entry_key_reject_entry_scans = << [key |-> 1, dir |-> "IN", up |-> TRUE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_key_reject_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 1],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_key_reject_entry_normal = {}
+/\ entry_key_reject_entry_flagged = {}
+/\ entry_key_reject_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_key_reject_entry_holderAtOpen = 1
+/\ entry_key_reject_entry_ticket = [key |-> 2, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 2]
+
+State 8: <entry_key_reject_entry_sync(2) line 197, col 3 to line 224, col 44 of module entry_key_reject>
+/\ entry_key_reject_entry_made = 1
+/\ entry_key_reject_entry_scans = << [key |-> 1, dir |-> "IN", up |-> TRUE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_key_reject_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 1],
+   [key |-> 2, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_key_reject_entry_normal = {}
+/\ entry_key_reject_entry_flagged = {}
+/\ entry_key_reject_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_key_reject_entry_holderAtOpen = 1
+/\ entry_key_reject_entry_ticket = [key |-> 2, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 2]
+
+State 9: <entry_key_reject_entry_scan(2,"IN") line 241, col 3 to line 279, col 44 of module entry_key_reject>
+/\ entry_key_reject_entry_made = 2
+/\ entry_key_reject_entry_scans = << [key |-> 1, dir |-> "IN", up |-> TRUE, afterCancel |-> FALSE],
+   [key |-> 2, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_key_reject_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 1],
+   [key |-> 2, ended |-> FALSE, last |-> "IN", lastAt |-> 2] >>
+/\ entry_key_reject_entry_normal = {}
+/\ entry_key_reject_entry_flagged = {}
+/\ entry_key_reject_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_key_reject_entry_holderAtOpen = 1
+/\ entry_key_reject_entry_ticket = [key |-> 2, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 2]
+
+State 10: <entry_key_reject_entry_upload(2) line 363, col 3 to line 407, col 44 of module entry_key_reject>
+/\ entry_key_reject_entry_made = 2
+/\ entry_key_reject_entry_scans = << [key |-> 1, dir |-> "IN", up |-> TRUE, afterCancel |-> FALSE],
+   [key |-> 2, dir |-> "IN", up |-> TRUE, afterCancel |-> FALSE] >>
+/\ entry_key_reject_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 1],
+   [key |-> 2, ended |-> FALSE, last |-> "IN", lastAt |-> 2] >>
+/\ entry_key_reject_entry_normal = {2}
+/\ entry_key_reject_entry_flagged = {}
+/\ entry_key_reject_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_key_reject_entry_holderAtOpen = 1
+/\ entry_key_reject_entry_ticket = [key |-> 2, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 2]

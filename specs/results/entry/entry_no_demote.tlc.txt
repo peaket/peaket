@@ -1,0 +1,109 @@
+Error: Invariant q_inv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ entry_no_demote_entry_flagged = {}
+/\ entry_no_demote_entry_holderAtOpen = 0
+/\ entry_no_demote_entry_ticket = [key |-> 0, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 0]
+/\ entry_no_demote_entry_made = 0
+/\ entry_no_demote_entry_scans = << [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_no_demote_entry_views = << [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_no_demote_entry_phase = [opened |-> FALSE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_no_demote_entry_normal = {}
+
+State 2: <entry_no_demote_entry_registerKey line 512, col 3 to line 524, col 37 of module entry_no_demote>
+/\ entry_no_demote_entry_flagged = {}
+/\ entry_no_demote_entry_holderAtOpen = 0
+/\ entry_no_demote_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_no_demote_entry_made = 0
+/\ entry_no_demote_entry_scans = << [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_no_demote_entry_views = << [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_no_demote_entry_phase = [opened |-> FALSE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_no_demote_entry_normal = {}
+
+State 3: <entry_no_demote_entry_openEntry line 530, col 3 to line 536, col 37 of module entry_no_demote>
+/\ entry_no_demote_entry_flagged = {}
+/\ entry_no_demote_entry_holderAtOpen = 1
+/\ entry_no_demote_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_no_demote_entry_made = 0
+/\ entry_no_demote_entry_scans = << [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_no_demote_entry_views = << [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_no_demote_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_no_demote_entry_normal = {}
+
+State 4: <entry_no_demote_entry_sync(1) line 197, col 3 to line 223, col 80 of module entry_no_demote>
+/\ entry_no_demote_entry_flagged = {}
+/\ entry_no_demote_entry_holderAtOpen = 1
+/\ entry_no_demote_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_no_demote_entry_made = 0
+/\ entry_no_demote_entry_scans = << [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_no_demote_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_no_demote_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_no_demote_entry_normal = {}
+
+State 5: <entry_no_demote_entry_sync(2) line 197, col 3 to line 223, col 80 of module entry_no_demote>
+/\ entry_no_demote_entry_flagged = {}
+/\ entry_no_demote_entry_holderAtOpen = 1
+/\ entry_no_demote_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_no_demote_entry_made = 0
+/\ entry_no_demote_entry_scans = << [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_no_demote_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 1, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_no_demote_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_no_demote_entry_normal = {}
+
+State 6: <entry_no_demote_entry_scan(1,"IN") line 240, col 3 to line 277, col 80 of module entry_no_demote>
+/\ entry_no_demote_entry_flagged = {}
+/\ entry_no_demote_entry_holderAtOpen = 1
+/\ entry_no_demote_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_no_demote_entry_made = 1
+/\ entry_no_demote_entry_scans = << [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_no_demote_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 1],
+   [key |-> 1, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_no_demote_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_no_demote_entry_normal = {}
+
+State 7: <entry_no_demote_entry_scan(2,"IN") line 240, col 3 to line 277, col 80 of module entry_no_demote>
+/\ entry_no_demote_entry_flagged = {}
+/\ entry_no_demote_entry_holderAtOpen = 1
+/\ entry_no_demote_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_no_demote_entry_made = 2
+/\ entry_no_demote_entry_scans = << [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_no_demote_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 1],
+   [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 2] >>
+/\ entry_no_demote_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_no_demote_entry_normal = {}
+
+State 8: <entry_no_demote_entry_upload(2) line 360, col 3 to line 403, col 80 of module entry_no_demote>
+/\ entry_no_demote_entry_flagged = {}
+/\ entry_no_demote_entry_holderAtOpen = 1
+/\ entry_no_demote_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_no_demote_entry_made = 2
+/\ entry_no_demote_entry_scans = << [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 1, dir |-> "IN", up |-> TRUE, afterCancel |-> FALSE] >>
+/\ entry_no_demote_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 1],
+   [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 2] >>
+/\ entry_no_demote_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_no_demote_entry_normal = {2}
+
+State 9: <entry_no_demote_entry_upload(1) line 360, col 3 to line 403, col 80 of module entry_no_demote>
+/\ entry_no_demote_entry_flagged = {}
+/\ entry_no_demote_entry_holderAtOpen = 1
+/\ entry_no_demote_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_no_demote_entry_made = 2
+/\ entry_no_demote_entry_scans = << [key |-> 1, dir |-> "IN", up |-> TRUE, afterCancel |-> FALSE],
+   [key |-> 1, dir |-> "IN", up |-> TRUE, afterCancel |-> FALSE] >>
+/\ entry_no_demote_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 1],
+   [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 2] >>
+/\ entry_no_demote_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_no_demote_entry_normal = {1, 2}

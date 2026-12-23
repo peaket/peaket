@@ -1,0 +1,282 @@
+{
+  "spec": "entry",
+  "file": "specs/entry.qnt",
+  "specSha256": "aaa2c63b42fd89302754511a0535ebc454f45b03bc665a40cc811113d55e5f75",
+  "commit": {
+    "sha": "6107d51c06cebfefb2b866f800ee0420156a0b27",
+    "dirty": false
+  },
+  "date": "2026-12-24T00:06:30+09:00",
+  "scope": "정본 범위(docs/verification.md §2.1 `entry` 행): 티켓 1장, 계정 2명(결제자·받는 사람), 스캐너 2대(변경분을 받지 않는 동안이 오프라인). 전수 검사는 통과 기록 3건·입장용 휴대폰 키 3개까지이고, 재입장 불허(한 기기가 같은 티켓을 두 번 통과시키지 않아 스캐너 3대)와 허용(스캐너 2대)을 따로 본다. 더 넓은 범위(스캐너 3대, 통과 기록 5건, 키 4개)는 시뮬레이션으로 본다. 진행성은 통과 기록 2건·키 1개. 시간은 입장 시작 → 공연 시작 → 입장 기록 마감의 순서로만 두고, '공연 시작 + 50시간'은 마감 뒤에 온다는 전제로 둔다. 변형은 반례가 나오는 작은 범위로 줄였다",
+  "adrs": [
+    "0051"
+  ],
+  "tools": {
+    "quint": "0.33.1",
+    "apalache": "0.62.4",
+    "tlc": "Apalache 0.62.4 묶음(apalache.jar)",
+    "java": "21.0.13"
+  },
+  "ok": true,
+  "checks": [
+    {
+      "main": "entry_hold",
+      "expect": "hold",
+      "why": "재입장 불허: 양도·돌려주기·회수·취소·키 등록이 입장·오프라인 스캔·늦은 업로드와 어떻게 섞여도 ① 입장 시작부터 마감까지 소유권 이전 0 ② 올라온 두 번째 통과 기록부터 이상 표시 ③ 취소 전 가장 이른 기록은 정상",
+      "invariants": [
+        "inv_noFrozenTransfer",
+        "inv_secondInFlagged",
+        "inv_earliestInNormal"
+      ],
+      "method": "tlc",
+      "result": "hold",
+      "ok": true,
+      "statesGenerated": 73654777,
+      "distinctStates": 3596989,
+      "depth": 24,
+      "fingerprintCollision": "1.4E-5",
+      "seconds": 225.166
+    },
+    {
+      "main": "entry_reentry",
+      "expect": "hold",
+      "why": "재입장 허용(스캐너 2대·통과 기록 3건·키 3개): ①과 ④ 보정 시각 순으로 IN 다음 IN이면 이상 표시",
+      "invariants": [
+        "inv_noFrozenTransfer",
+        "inv_missingExitFlagged"
+      ],
+      "method": "tlc",
+      "result": "hold",
+      "ok": true,
+      "statesGenerated": 9661511,
+      "distinctStates": 678437,
+      "depth": 23,
+      "fingerprintCollision": "3.3E-7",
+      "seconds": 50.956
+    },
+    {
+      "main": "entry_full",
+      "expect": "hold",
+      "why": "더 넓은 범위(스캐너 3대·통과 기록 5건·키 4개), 재입장 불허. 전수 검사는 entry_hold가 한다",
+      "invariants": [
+        "inv_noFrozenTransfer",
+        "inv_secondInFlagged",
+        "inv_earliestInNormal"
+      ],
+      "method": "simulate",
+      "result": "hold",
+      "ok": true,
+      "samples": 10000,
+      "maxSteps": 40,
+      "seed": "0x5eed",
+      "statesGenerated": null,
+      "distinctStates": null,
+      "depth": null,
+      "fingerprintCollision": null,
+      "seconds": 8.836
+    },
+    {
+      "main": "entry_full_reentry",
+      "expect": "hold",
+      "why": "더 넓은 범위(스캐너 3대·통과 기록 5건·키 4개), 재입장 허용. 전수 검사는 entry_reentry가 한다",
+      "invariants": [
+        "inv_noFrozenTransfer",
+        "inv_missingExitFlagged"
+      ],
+      "method": "simulate",
+      "result": "hold",
+      "ok": true,
+      "samples": 10000,
+      "maxSteps": 40,
+      "seed": "0x5eed",
+      "statesGenerated": null,
+      "distinctStates": null,
+      "depth": null,
+      "fingerprintCollision": null,
+      "seconds": 8.979
+    },
+    {
+      "main": "entry_live",
+      "expect": "hold",
+      "temporal": "fairLiveness",
+      "why": "진행성: 업로드가 멈추지 않으면 찍은 기록이 모두, 마감 뒤에 와도, 결국 서버 판정 표에 들어간다",
+      "invariants": [],
+      "method": "tlc",
+      "result": "hold",
+      "ok": true,
+      "statesGenerated": 29877,
+      "distinctStates": 3303,
+      "depth": 18,
+      "fingerprintCollision": "4.8E-12",
+      "seconds": 22.475
+    },
+    {
+      "main": "entry_no_freeze",
+      "expect": "violate",
+      "targetInvariant": "inv_noFrozenTransfer",
+      "why": "V-T1: 동결을 끄면 입장 중에 수락·돌려주기·회수로 보유자가 바뀐다(ADR-0051 결정 10)",
+      "invariants": [
+        "inv_noFrozenTransfer"
+      ],
+      "method": "tlc",
+      "result": "violate",
+      "ok": true,
+      "statesGenerated": 151,
+      "distinctStates": 72,
+      "depth": 7,
+      "fingerprintCollision": null,
+      "seconds": 17.225,
+      "tlcTrace": "specs/results/entry/entry_no_freeze.tlc.txt",
+      "counterexample": "specs/results/entry/entry_no_freeze.itf.json"
+    },
+    {
+      "main": "entry_freeze_from_show",
+      "expect": "violate",
+      "targetInvariant": "inv_noFrozenTransfer",
+      "why": "V-T1: 동결을 입장 시작이 아니라 공연 시작부터 걸면 입장이 시작된 뒤 공연 시작 전까지 돌려주기가 된다(offline-gate §5는 event.entry_opens_at부터 막는다)",
+      "invariants": [
+        "inv_noFrozenTransfer"
+      ],
+      "method": "tlc",
+      "result": "violate",
+      "ok": true,
+      "statesGenerated": 248,
+      "distinctStates": 111,
+      "depth": 8,
+      "fingerprintCollision": null,
+      "seconds": 16.428,
+      "tlcTrace": "specs/results/entry/entry_freeze_from_show.tlc.txt",
+      "counterexample": "specs/results/entry/entry_freeze_from_show.itf.json"
+    },
+    {
+      "main": "entry_early_fallback",
+      "expect": "violate",
+      "targetInvariant": "inv_noFrozenTransfer",
+      "why": "V-T1: '공연 시작 + 50시간'이 입장 기록 마감보다 먼저 오면 마감 전에 동결이 풀린다(전제: 공연 길이 24시간 이하)",
+      "invariants": [
+        "inv_noFrozenTransfer"
+      ],
+      "method": "tlc",
+      "result": "violate",
+      "ok": true,
+      "statesGenerated": 484,
+      "distinctStates": 199,
+      "depth": 9,
+      "fingerprintCollision": null,
+      "seconds": 17.888,
+      "tlcTrace": "specs/results/entry/entry_early_fallback.tlc.txt",
+      "counterexample": "specs/results/entry/entry_early_fallback.itf.json"
+    },
+    {
+      "main": "entry_no_flag",
+      "expect": "violate",
+      "targetInvariant": "inv_secondInFlagged",
+      "why": "V-T1: 중복 입장 표시를 끄면 오프라인 스캐너 두 대가 통과시킨 두 번째 기록이 표시 없이 남는다(offline-gate §7.1)",
+      "invariants": [
+        "inv_secondInFlagged"
+      ],
+      "method": "tlc",
+      "result": "violate",
+      "ok": true,
+      "statesGenerated": 5585,
+      "distinctStates": 741,
+      "depth": 11,
+      "fingerprintCollision": null,
+      "seconds": 15.323,
+      "tlcTrace": "specs/results/entry/entry_no_flag.tlc.txt",
+      "counterexample": "specs/results/entry/entry_no_flag.itf.json"
+    },
+    {
+      "main": "entry_no_demote",
+      "expect": "violate",
+      "targetInvariant": "inv_secondInFlagged",
+      "why": "V-T1: 늦게 올라온 더 이른 기록이 앞 기록을 내리지 않으면 늦은 기록이 표시 없이 정상으로 남는다(C1-03)",
+      "invariants": [
+        "inv_secondInFlagged"
+      ],
+      "method": "tlc",
+      "result": "violate",
+      "ok": true,
+      "statesGenerated": 5225,
+      "distinctStates": 707,
+      "depth": 10,
+      "fingerprintCollision": null,
+      "seconds": 16.815,
+      "tlcTrace": "specs/results/entry/entry_no_demote.tlc.txt",
+      "counterexample": "specs/results/entry/entry_no_demote.itf.json"
+    },
+    {
+      "main": "entry_key_reject",
+      "expect": "violate",
+      "targetInvariant": "inv_secondInFlagged",
+      "why": "V-T1: 올라온 통과 기록을 지금 폐기된 키라는 까닭으로 표시 없이 버리면, 옛 키와 새 키로 두 사람이 들어가도 표시가 없다(offline-gate §5·O-T7)",
+      "invariants": [
+        "inv_secondInFlagged"
+      ],
+      "method": "tlc",
+      "result": "violate",
+      "ok": true,
+      "statesGenerated": 21111,
+      "distinctStates": 2894,
+      "depth": 11,
+      "fingerprintCollision": null,
+      "seconds": 16.694,
+      "tlcTrace": "specs/results/entry/entry_key_reject.tlc.txt",
+      "counterexample": "specs/results/entry/entry_key_reject.itf.json"
+    },
+    {
+      "main": "entry_cancel_by_upload",
+      "expect": "violate",
+      "targetInvariant": "inv_earliestInNormal",
+      "why": "V-T1: 취소 뒤인지를 찍은 시각이 아니라 올라온 때로 가르면 취소 전에 들어간 기록이 정상이 아니게 된다(C1-04)",
+      "invariants": [
+        "inv_earliestInNormal"
+      ],
+      "method": "tlc",
+      "result": "violate",
+      "ok": true,
+      "statesGenerated": 461,
+      "distinctStates": 204,
+      "depth": 10,
+      "fingerprintCollision": null,
+      "seconds": 19.612,
+      "tlcTrace": "specs/results/entry/entry_cancel_by_upload.tlc.txt",
+      "counterexample": "specs/results/entry/entry_cancel_by_upload.itf.json"
+    },
+    {
+      "main": "entry_latest_only",
+      "expect": "violate",
+      "targetInvariant": "inv_missingExitFlagged",
+      "why": "V-T1: 재입장 허용 회차에서 가장 늦은 기록하고만 견주면 늦게 올라온 가운데 기록의 IN 다음 IN을 놓친다(offline-gate §7.1 둘째 줄)",
+      "invariants": [
+        "inv_missingExitFlagged"
+      ],
+      "method": "tlc",
+      "result": "violate",
+      "ok": true,
+      "statesGenerated": 9965,
+      "distinctStates": 1092,
+      "depth": 10,
+      "fingerprintCollision": null,
+      "seconds": 17.883,
+      "tlcTrace": "specs/results/entry/entry_latest_only.tlc.txt",
+      "counterexample": "specs/results/entry/entry_latest_only.itf.json"
+    },
+    {
+      "main": "entry_live_no_late",
+      "expect": "violate",
+      "temporal": "fairLiveness",
+      "why": "V-T1(진행성): 마감 뒤에 올라온 기록을 받지 않으면 그 기록은 끝내 판정 표에 들어가지 않는다(offline-gate §7.3)",
+      "invariants": [],
+      "method": "tlc",
+      "result": "violate",
+      "ok": true,
+      "statesGenerated": 24645,
+      "distinctStates": 3175,
+      "depth": 18,
+      "fingerprintCollision": null,
+      "seconds": 17.287,
+      "tlcTrace": "specs/results/entry/entry_live_no_late.tlc.txt"
+    }
+  ]
+}

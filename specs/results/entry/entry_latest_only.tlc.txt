@@ -1,0 +1,118 @@
+Error: Invariant q_inv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ entry_latest_only_entry_phase = [opened |-> FALSE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_latest_only_entry_normal = {}
+/\ entry_latest_only_entry_made = 0
+/\ entry_latest_only_entry_ticket = [key |-> 0, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 0]
+/\ entry_latest_only_entry_scans = << [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_latest_only_entry_flagged = {}
+/\ entry_latest_only_entry_views = << [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_latest_only_entry_holderAtOpen = 0
+
+State 2: <entry_latest_only_entry_registerKey line 526, col 3 to line 540, col 39 of module entry_latest_only>
+/\ entry_latest_only_entry_phase = [opened |-> FALSE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_latest_only_entry_normal = {}
+/\ entry_latest_only_entry_made = 0
+/\ entry_latest_only_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_latest_only_entry_scans = << [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_latest_only_entry_flagged = {}
+/\ entry_latest_only_entry_views = << [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_latest_only_entry_holderAtOpen = 0
+
+State 3: <entry_latest_only_entry_openEntry line 546, col 3 to line 552, col 39 of module entry_latest_only>
+/\ entry_latest_only_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_latest_only_entry_normal = {}
+/\ entry_latest_only_entry_made = 0
+/\ entry_latest_only_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_latest_only_entry_scans = << [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_latest_only_entry_flagged = {}
+/\ entry_latest_only_entry_views = << [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_latest_only_entry_holderAtOpen = 1
+
+State 4: <entry_latest_only_entry_sync(1) line 197, col 3 to line 224, col 45 of module entry_latest_only>
+/\ entry_latest_only_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_latest_only_entry_normal = {}
+/\ entry_latest_only_entry_made = 0
+/\ entry_latest_only_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_latest_only_entry_scans = << [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_latest_only_entry_flagged = {}
+/\ entry_latest_only_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_latest_only_entry_holderAtOpen = 1
+
+State 5: <entry_latest_only_entry_scan(1,"IN") line 241, col 3 to line 279, col 45 of module entry_latest_only>
+/\ entry_latest_only_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_latest_only_entry_normal = {}
+/\ entry_latest_only_entry_made = 1
+/\ entry_latest_only_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_latest_only_entry_scans = << [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_latest_only_entry_flagged = {}
+/\ entry_latest_only_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 1],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_latest_only_entry_holderAtOpen = 1
+
+State 6: <entry_latest_only_entry_scan(1,"OUT") line 241, col 3 to line 279, col 45 of module entry_latest_only>
+/\ entry_latest_only_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_latest_only_entry_normal = {}
+/\ entry_latest_only_entry_made = 2
+/\ entry_latest_only_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_latest_only_entry_scans = << [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 1, dir |-> "OUT", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_latest_only_entry_flagged = {}
+/\ entry_latest_only_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "OUT", lastAt |-> 2],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_latest_only_entry_holderAtOpen = 1
+
+State 7: <entry_latest_only_entry_scan(1,"IN") line 241, col 3 to line 279, col 45 of module entry_latest_only>
+/\ entry_latest_only_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_latest_only_entry_normal = {}
+/\ entry_latest_only_entry_made = 3
+/\ entry_latest_only_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_latest_only_entry_scans = << [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 1, dir |-> "OUT", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE] >>
+/\ entry_latest_only_entry_flagged = {}
+/\ entry_latest_only_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 3],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_latest_only_entry_holderAtOpen = 1
+
+State 8: <entry_latest_only_entry_upload(3) line 367, col 3 to line 413, col 45 of module entry_latest_only>
+/\ entry_latest_only_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_latest_only_entry_normal = {3}
+/\ entry_latest_only_entry_made = 3
+/\ entry_latest_only_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_latest_only_entry_scans = << [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 1, dir |-> "OUT", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 1, dir |-> "IN", up |-> TRUE, afterCancel |-> FALSE] >>
+/\ entry_latest_only_entry_flagged = {}
+/\ entry_latest_only_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 3],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_latest_only_entry_holderAtOpen = 1
+
+State 9: <entry_latest_only_entry_upload(1) line 367, col 3 to line 413, col 45 of module entry_latest_only>
+/\ entry_latest_only_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_latest_only_entry_normal = {1, 3}
+/\ entry_latest_only_entry_made = 3
+/\ entry_latest_only_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_latest_only_entry_scans = << [key |-> 1, dir |-> "IN", up |-> TRUE, afterCancel |-> FALSE],
+   [key |-> 1, dir |-> "OUT", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 1, dir |-> "IN", up |-> TRUE, afterCancel |-> FALSE] >>
+/\ entry_latest_only_entry_flagged = {1}
+/\ entry_latest_only_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 3],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_latest_only_entry_holderAtOpen = 1

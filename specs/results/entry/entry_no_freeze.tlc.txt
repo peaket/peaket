@@ -1,0 +1,41 @@
+Error: Invariant q_inv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ entry_no_freeze_entry_flagged = {}
+/\ entry_no_freeze_entry_views = <<[key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0]>>
+/\ entry_no_freeze_entry_made = 0
+/\ entry_no_freeze_entry_ticket = [key |-> 0, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 0]
+/\ entry_no_freeze_entry_phase = [opened |-> FALSE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_no_freeze_entry_holderAtOpen = 0
+/\ entry_no_freeze_entry_scans = <<[key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE]>>
+/\ entry_no_freeze_entry_normal = {}
+
+State 2: <entry_no_freeze_entry_offer line 448, col 3 to line 456, col 37 of module entry_no_freeze>
+/\ entry_no_freeze_entry_flagged = {}
+/\ entry_no_freeze_entry_views = <<[key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0]>>
+/\ entry_no_freeze_entry_made = 0
+/\ entry_no_freeze_entry_ticket = [key |-> 0, ended |-> FALSE, holder |-> 1, offered |-> TRUE, issued |-> 0]
+/\ entry_no_freeze_entry_phase = [opened |-> FALSE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_no_freeze_entry_holderAtOpen = 0
+/\ entry_no_freeze_entry_scans = <<[key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE]>>
+/\ entry_no_freeze_entry_normal = {}
+
+State 3: <entry_no_freeze_entry_openEntry line 527, col 3 to line 533, col 37 of module entry_no_freeze>
+/\ entry_no_freeze_entry_flagged = {}
+/\ entry_no_freeze_entry_views = <<[key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0]>>
+/\ entry_no_freeze_entry_made = 0
+/\ entry_no_freeze_entry_ticket = [key |-> 0, ended |-> FALSE, holder |-> 1, offered |-> TRUE, issued |-> 0]
+/\ entry_no_freeze_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_no_freeze_entry_holderAtOpen = 1
+/\ entry_no_freeze_entry_scans = <<[key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE]>>
+/\ entry_no_freeze_entry_normal = {}
+
+State 4: <entry_no_freeze_entry_accept line 587, col 3 to line 590, col 38 of module entry_no_freeze>
+/\ entry_no_freeze_entry_flagged = {}
+/\ entry_no_freeze_entry_views = <<[key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0]>>
+/\ entry_no_freeze_entry_made = 0
+/\ entry_no_freeze_entry_ticket = [key |-> 0, ended |-> FALSE, holder |-> 2, offered |-> FALSE, issued |-> 0]
+/\ entry_no_freeze_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_no_freeze_entry_holderAtOpen = 1
+/\ entry_no_freeze_entry_scans = <<[key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE]>>
+/\ entry_no_freeze_entry_normal = {}

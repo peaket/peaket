@@ -1,0 +1,71 @@
+Error: Invariant q_inv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ entry_early_fallback_entry_views = <<[key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0]>>
+/\ entry_early_fallback_entry_ticket = [key |-> 0, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 0]
+/\ entry_early_fallback_entry_phase = [opened |-> FALSE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_early_fallback_entry_made = 0
+/\ entry_early_fallback_entry_holderAtOpen = 0
+/\ entry_early_fallback_entry_flagged = {}
+/\ entry_early_fallback_entry_scans = <<[key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE]>>
+/\ entry_early_fallback_entry_normal = {}
+
+State 2: <entry_early_fallback_entry_offer line 469, col 3 to line 478, col 42 of module entry_early_fallback>
+/\ entry_early_fallback_entry_views = <<[key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0]>>
+/\ entry_early_fallback_entry_ticket = [key |-> 0, ended |-> FALSE, holder |-> 1, offered |-> TRUE, issued |-> 0]
+/\ entry_early_fallback_entry_phase = [opened |-> FALSE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_early_fallback_entry_made = 0
+/\ entry_early_fallback_entry_holderAtOpen = 0
+/\ entry_early_fallback_entry_flagged = {}
+/\ entry_early_fallback_entry_scans = <<[key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE]>>
+/\ entry_early_fallback_entry_normal = {}
+
+State 3: <entry_early_fallback_entry_accept line 617, col 3 to line 620, col 43 of module entry_early_fallback>
+/\ entry_early_fallback_entry_views = <<[key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0]>>
+/\ entry_early_fallback_entry_ticket = [key |-> 0, ended |-> FALSE, holder |-> 2, offered |-> FALSE, issued |-> 0]
+/\ entry_early_fallback_entry_phase = [opened |-> FALSE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_early_fallback_entry_made = 0
+/\ entry_early_fallback_entry_holderAtOpen = 0
+/\ entry_early_fallback_entry_flagged = {}
+/\ entry_early_fallback_entry_scans = <<[key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE]>>
+/\ entry_early_fallback_entry_normal = {}
+
+State 4: <entry_early_fallback_entry_openEntry line 554, col 3 to line 560, col 42 of module entry_early_fallback>
+/\ entry_early_fallback_entry_views = <<[key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0]>>
+/\ entry_early_fallback_entry_ticket = [key |-> 0, ended |-> FALSE, holder |-> 2, offered |-> FALSE, issued |-> 0]
+/\ entry_early_fallback_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_early_fallback_entry_made = 0
+/\ entry_early_fallback_entry_holderAtOpen = 2
+/\ entry_early_fallback_entry_flagged = {}
+/\ entry_early_fallback_entry_scans = <<[key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE]>>
+/\ entry_early_fallback_entry_normal = {}
+
+State 5: <entry_early_fallback_entry_startShow line 566, col 3 to line 573, col 42 of module entry_early_fallback>
+/\ entry_early_fallback_entry_views = <<[key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0]>>
+/\ entry_early_fallback_entry_ticket = [key |-> 0, ended |-> FALSE, holder |-> 2, offered |-> FALSE, issued |-> 0]
+/\ entry_early_fallback_entry_phase = [opened |-> TRUE, shown |-> TRUE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_early_fallback_entry_made = 0
+/\ entry_early_fallback_entry_holderAtOpen = 2
+/\ entry_early_fallback_entry_flagged = {}
+/\ entry_early_fallback_entry_scans = <<[key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE]>>
+/\ entry_early_fallback_entry_normal = {}
+
+State 6: <entry_early_fallback_entry_fallbackPasses line 592, col 3 to line 601, col 42 of module entry_early_fallback>
+/\ entry_early_fallback_entry_views = <<[key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0]>>
+/\ entry_early_fallback_entry_ticket = [key |-> 0, ended |-> FALSE, holder |-> 2, offered |-> FALSE, issued |-> 0]
+/\ entry_early_fallback_entry_phase = [opened |-> TRUE, shown |-> TRUE, closed |-> FALSE, fallback |-> TRUE]
+/\ entry_early_fallback_entry_made = 0
+/\ entry_early_fallback_entry_holderAtOpen = 2
+/\ entry_early_fallback_entry_flagged = {}
+/\ entry_early_fallback_entry_scans = <<[key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE]>>
+/\ entry_early_fallback_entry_normal = {}
+
+State 7: <entry_early_fallback_entry_returnTicket line 626, col 3 to line 630, col 43 of module entry_early_fallback>
+/\ entry_early_fallback_entry_views = <<[key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0]>>
+/\ entry_early_fallback_entry_ticket = [key |-> 0, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 0]
+/\ entry_early_fallback_entry_phase = [opened |-> TRUE, shown |-> TRUE, closed |-> FALSE, fallback |-> TRUE]
+/\ entry_early_fallback_entry_made = 0
+/\ entry_early_fallback_entry_holderAtOpen = 2
+/\ entry_early_fallback_entry_flagged = {}
+/\ entry_early_fallback_entry_scans = <<[key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE]>>
+/\ entry_early_fallback_entry_normal = {}

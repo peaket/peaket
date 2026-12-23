@@ -1,0 +1,81 @@
+Error: Invariant q_inv is violated.
+Error: The behavior up to this point is:
+State 1: <Initial predicate>
+/\ entry_cancel_by_upload_entry_ticket = [key |-> 0, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 0]
+/\ entry_cancel_by_upload_entry_scans = <<[key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE]>>
+/\ entry_cancel_by_upload_entry_holderAtOpen = 0
+/\ entry_cancel_by_upload_entry_views = <<[key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0]>>
+/\ entry_cancel_by_upload_entry_flagged = {}
+/\ entry_cancel_by_upload_entry_made = 0
+/\ entry_cancel_by_upload_entry_phase = [opened |-> FALSE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_cancel_by_upload_entry_normal = {}
+
+State 2: <entry_cancel_by_upload_entry_offer line 491, col 3 to line 500, col 44 of module entry_cancel_by_upload>
+/\ entry_cancel_by_upload_entry_ticket = [key |-> 0, ended |-> FALSE, holder |-> 1, offered |-> TRUE, issued |-> 0]
+/\ entry_cancel_by_upload_entry_scans = <<[key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE]>>
+/\ entry_cancel_by_upload_entry_holderAtOpen = 0
+/\ entry_cancel_by_upload_entry_views = <<[key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0]>>
+/\ entry_cancel_by_upload_entry_flagged = {}
+/\ entry_cancel_by_upload_entry_made = 0
+/\ entry_cancel_by_upload_entry_phase = [opened |-> FALSE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_cancel_by_upload_entry_normal = {}
+
+State 3: <entry_cancel_by_upload_entry_registerKey line 556, col 3 to line 570, col 44 of module entry_cancel_by_upload>
+/\ entry_cancel_by_upload_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> TRUE, issued |-> 1]
+/\ entry_cancel_by_upload_entry_scans = <<[key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE]>>
+/\ entry_cancel_by_upload_entry_holderAtOpen = 0
+/\ entry_cancel_by_upload_entry_views = <<[key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0]>>
+/\ entry_cancel_by_upload_entry_flagged = {}
+/\ entry_cancel_by_upload_entry_made = 0
+/\ entry_cancel_by_upload_entry_phase = [opened |-> FALSE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_cancel_by_upload_entry_normal = {}
+
+State 4: <entry_cancel_by_upload_entry_openEntry line 576, col 3 to line 583, col 44 of module entry_cancel_by_upload>
+/\ entry_cancel_by_upload_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> TRUE, issued |-> 1]
+/\ entry_cancel_by_upload_entry_scans = <<[key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE]>>
+/\ entry_cancel_by_upload_entry_holderAtOpen = 1
+/\ entry_cancel_by_upload_entry_views = <<[key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0]>>
+/\ entry_cancel_by_upload_entry_flagged = {}
+/\ entry_cancel_by_upload_entry_made = 0
+/\ entry_cancel_by_upload_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_cancel_by_upload_entry_normal = {}
+
+State 5: <entry_cancel_by_upload_entry_sync(1) line 202, col 3 to line 234, col 50 of module entry_cancel_by_upload>
+/\ entry_cancel_by_upload_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> TRUE, issued |-> 1]
+/\ entry_cancel_by_upload_entry_scans = <<[key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE]>>
+/\ entry_cancel_by_upload_entry_holderAtOpen = 1
+/\ entry_cancel_by_upload_entry_views = <<[key |-> 1, ended |-> FALSE, last |-> "NONE", lastAt |-> 0]>>
+/\ entry_cancel_by_upload_entry_flagged = {}
+/\ entry_cancel_by_upload_entry_made = 0
+/\ entry_cancel_by_upload_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_cancel_by_upload_entry_normal = {}
+
+State 6: <entry_cancel_by_upload_entry_scan(1,"IN") line 251, col 3 to line 293, col 50 of module entry_cancel_by_upload>
+/\ entry_cancel_by_upload_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> TRUE, issued |-> 1]
+/\ entry_cancel_by_upload_entry_scans = <<[key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE]>>
+/\ entry_cancel_by_upload_entry_holderAtOpen = 1
+/\ entry_cancel_by_upload_entry_views = <<[key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 1]>>
+/\ entry_cancel_by_upload_entry_flagged = {}
+/\ entry_cancel_by_upload_entry_made = 1
+/\ entry_cancel_by_upload_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_cancel_by_upload_entry_normal = {}
+
+State 7: <entry_cancel_by_upload_entry_cancelTicket line 538, col 3 to line 550, col 44 of module entry_cancel_by_upload>
+/\ entry_cancel_by_upload_entry_ticket = [key |-> 0, ended |-> TRUE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_cancel_by_upload_entry_scans = <<[key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE]>>
+/\ entry_cancel_by_upload_entry_holderAtOpen = 1
+/\ entry_cancel_by_upload_entry_views = <<[key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 1]>>
+/\ entry_cancel_by_upload_entry_flagged = {}
+/\ entry_cancel_by_upload_entry_made = 1
+/\ entry_cancel_by_upload_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_cancel_by_upload_entry_normal = {}
+
+State 8: <entry_cancel_by_upload_entry_upload(1) line 388, col 3 to line 441, col 50 of module entry_cancel_by_upload>
+/\ entry_cancel_by_upload_entry_ticket = [key |-> 0, ended |-> TRUE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_cancel_by_upload_entry_scans = <<[key |-> 1, dir |-> "IN", up |-> TRUE, afterCancel |-> FALSE]>>
+/\ entry_cancel_by_upload_entry_holderAtOpen = 1
+/\ entry_cancel_by_upload_entry_views = <<[key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 1]>>
+/\ entry_cancel_by_upload_entry_flagged = {1}
+/\ entry_cancel_by_upload_entry_made = 1
+/\ entry_cancel_by_upload_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_cancel_by_upload_entry_normal = {}

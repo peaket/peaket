@@ -1,0 +1,150 @@
+Error: Temporal property q_temporalProps was violated.
+
+Error: The following behavior constitutes a counter-example:
+
+State 1: <Initial predicate>
+/\ entry_live_no_late_entry_flagged = {}
+/\ entry_live_no_late_entry_views = << [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_live_no_late_entry_holderAtOpen = 0
+/\ entry_live_no_late_entry_phase = [opened |-> FALSE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_live_no_late_entry_made = 0
+/\ entry_live_no_late_entry_normal = {}
+/\ entry_live_no_late_entry_ticket = [key |-> 0, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 0]
+/\ entry_live_no_late_entry_scans = << [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+
+State 2: <entry_live_no_late_entry_registerKey line 537, col 3 to line 551, col 40 of module entry_live_no_late>
+/\ entry_live_no_late_entry_flagged = {}
+/\ entry_live_no_late_entry_views = << [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_live_no_late_entry_holderAtOpen = 0
+/\ entry_live_no_late_entry_phase = [opened |-> FALSE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_live_no_late_entry_made = 0
+/\ entry_live_no_late_entry_normal = {}
+/\ entry_live_no_late_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_live_no_late_entry_scans = << [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+
+State 3: <entry_live_no_late_entry_openEntry line 557, col 3 to line 563, col 40 of module entry_live_no_late>
+/\ entry_live_no_late_entry_flagged = {}
+/\ entry_live_no_late_entry_views = << [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_live_no_late_entry_holderAtOpen = 1
+/\ entry_live_no_late_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_live_no_late_entry_made = 0
+/\ entry_live_no_late_entry_normal = {}
+/\ entry_live_no_late_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_live_no_late_entry_scans = << [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+
+State 4: <entry_live_no_late_entry_sync(2) line 197, col 3 to line 226, col 46 of module entry_live_no_late>
+/\ entry_live_no_late_entry_flagged = {}
+/\ entry_live_no_late_entry_views = << [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 1, ended |-> FALSE, last |-> "NONE", lastAt |-> 0] >>
+/\ entry_live_no_late_entry_holderAtOpen = 1
+/\ entry_live_no_late_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_live_no_late_entry_made = 0
+/\ entry_live_no_late_entry_normal = {}
+/\ entry_live_no_late_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_live_no_late_entry_scans = << [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+
+State 5: <entry_live_no_late_entry_scan(2,"IN") line 243, col 3 to line 281, col 46 of module entry_live_no_late>
+/\ entry_live_no_late_entry_flagged = {}
+/\ entry_live_no_late_entry_views = << [key |-> 0, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 1] >>
+/\ entry_live_no_late_entry_holderAtOpen = 1
+/\ entry_live_no_late_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_live_no_late_entry_made = 1
+/\ entry_live_no_late_entry_normal = {}
+/\ entry_live_no_late_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_live_no_late_entry_scans = << [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+
+State 6: <entry_live_no_late_entry_sync(1) line 197, col 3 to line 226, col 46 of module entry_live_no_late>
+/\ entry_live_no_late_entry_flagged = {}
+/\ entry_live_no_late_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 1] >>
+/\ entry_live_no_late_entry_holderAtOpen = 1
+/\ entry_live_no_late_entry_phase = [opened |-> TRUE, shown |-> FALSE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_live_no_late_entry_made = 1
+/\ entry_live_no_late_entry_normal = {}
+/\ entry_live_no_late_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_live_no_late_entry_scans = << [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+
+State 7: <entry_live_no_late_entry_startShow line 569, col 3 to line 576, col 40 of module entry_live_no_late>
+/\ entry_live_no_late_entry_flagged = {}
+/\ entry_live_no_late_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "NONE", lastAt |-> 0],
+   [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 1] >>
+/\ entry_live_no_late_entry_holderAtOpen = 1
+/\ entry_live_no_late_entry_phase = [opened |-> TRUE, shown |-> TRUE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_live_no_late_entry_made = 1
+/\ entry_live_no_late_entry_normal = {}
+/\ entry_live_no_late_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_live_no_late_entry_scans = << [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 0, dir |-> "NONE", up |-> FALSE, afterCancel |-> FALSE] >>
+
+State 8: <entry_live_no_late_entry_scan(1,"IN") line 243, col 3 to line 281, col 46 of module entry_live_no_late>
+/\ entry_live_no_late_entry_flagged = {}
+/\ entry_live_no_late_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 2],
+   [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 1] >>
+/\ entry_live_no_late_entry_holderAtOpen = 1
+/\ entry_live_no_late_entry_phase = [opened |-> TRUE, shown |-> TRUE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_live_no_late_entry_made = 2
+/\ entry_live_no_late_entry_normal = {}
+/\ entry_live_no_late_entry_ticket = [key |-> 1, ended |-> FALSE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_live_no_late_entry_scans = << [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE] >>
+
+State 9: <entry_live_no_late_entry_cancelTicket line 519, col 3 to line 531, col 40 of module entry_live_no_late>
+/\ entry_live_no_late_entry_flagged = {}
+/\ entry_live_no_late_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 2],
+   [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 1] >>
+/\ entry_live_no_late_entry_holderAtOpen = 1
+/\ entry_live_no_late_entry_phase = [opened |-> TRUE, shown |-> TRUE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_live_no_late_entry_made = 2
+/\ entry_live_no_late_entry_normal = {}
+/\ entry_live_no_late_entry_ticket = [key |-> 0, ended |-> TRUE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_live_no_late_entry_scans = << [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE] >>
+
+State 10: <entry_live_no_late_entry_sync(2) line 197, col 3 to line 226, col 46 of module entry_live_no_late>
+/\ entry_live_no_late_entry_flagged = {}
+/\ entry_live_no_late_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 2],
+   [key |-> 0, ended |-> TRUE, last |-> "IN", lastAt |-> 1] >>
+/\ entry_live_no_late_entry_holderAtOpen = 1
+/\ entry_live_no_late_entry_phase = [opened |-> TRUE, shown |-> TRUE, closed |-> FALSE, fallback |-> FALSE]
+/\ entry_live_no_late_entry_made = 2
+/\ entry_live_no_late_entry_normal = {}
+/\ entry_live_no_late_entry_ticket = [key |-> 0, ended |-> TRUE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_live_no_late_entry_scans = << [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE] >>
+
+State 11: <entry_live_no_late_entry_closeEntry line 582, col 3 to line 589, col 40 of module entry_live_no_late>
+/\ entry_live_no_late_entry_flagged = {}
+/\ entry_live_no_late_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 2],
+   [key |-> 0, ended |-> TRUE, last |-> "IN", lastAt |-> 1] >>
+/\ entry_live_no_late_entry_holderAtOpen = 1
+/\ entry_live_no_late_entry_phase = [opened |-> TRUE, shown |-> TRUE, closed |-> TRUE, fallback |-> FALSE]
+/\ entry_live_no_late_entry_made = 2
+/\ entry_live_no_late_entry_normal = {}
+/\ entry_live_no_late_entry_ticket = [key |-> 0, ended |-> TRUE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_live_no_late_entry_scans = << [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE] >>
+
+State 12: <entry_live_no_late_entry_fallbackPasses line 595, col 3 to line 604, col 40 of module entry_live_no_late>
+/\ entry_live_no_late_entry_flagged = {}
+/\ entry_live_no_late_entry_views = << [key |-> 1, ended |-> FALSE, last |-> "IN", lastAt |-> 2],
+   [key |-> 0, ended |-> TRUE, last |-> "IN", lastAt |-> 1] >>
+/\ entry_live_no_late_entry_holderAtOpen = 1
+/\ entry_live_no_late_entry_phase = [opened |-> TRUE, shown |-> TRUE, closed |-> TRUE, fallback |-> TRUE]
+/\ entry_live_no_late_entry_made = 2
+/\ entry_live_no_late_entry_normal = {}
+/\ entry_live_no_late_entry_ticket = [key |-> 0, ended |-> TRUE, holder |-> 1, offered |-> FALSE, issued |-> 1]
+/\ entry_live_no_late_entry_scans = << [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE],
+   [key |-> 1, dir |-> "IN", up |-> FALSE, afterCancel |-> FALSE] >>
+
+State 13: Stuttering
+Warning: The stuttering counterexample above may be caused by the absence of a behavior specification (SPECIFICATION). Only INIT and NEXT have been provided, so TLC permits infinite stuttering. To rule out such counterexamples, use SPECIFICATION Spec, with Spec asserting a suitable fairness constraint (compare Chapter 8, page 87ff of Specifying Systems at https://lamport.azurewebsites.net/tla/book.html).
