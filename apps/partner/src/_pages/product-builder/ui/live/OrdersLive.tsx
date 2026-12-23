@@ -6,6 +6,7 @@ import { kstDate } from '@/shared/lib/kst';
 import { usePagedList } from '@/shared/lib/use-paged-list';
 import { EmptyCard, ErrorCard, LoadingCard } from '@/shared/ui/Async';
 import { ListRest, readCountText } from '@/shared/ui/ListRest';
+import { ProductionsReadState, useAllProductions } from './productions-read';
 import { SelectField } from './SelectField';
 
 const n = (v: number) => v.toLocaleString('ko-KR');
@@ -20,11 +21,14 @@ function recentRange(days: number): { from: string; to: string } {
 
 export function LiveOrdersSection() {
   const [period, setPeriod] = useState('30');
+  /** 비었으면 전체 */
+  const [productionId, setProductionId] = useState('');
+  const productionsRead = useAllProductions();
   const { list, reload, readMore } = usePagedList<MerchOrderStats['items'][number], MerchOrderStats>({
-    key: period,
+    key: `${period}|${productionId}`,
     start: () => {
-      const range = recentRange(Number(period));
-      return (cursor, signal) => listMerchOrderStats({ ...range, ...(cursor ? { cursor } : {}), limit: 100 }, signal);
+      const filter = { ...recentRange(Number(period)), ...(productionId ? { linkedProductionId: productionId } : {}) };
+      return (cursor, signal) => listMerchOrderStats({ ...filter, ...(cursor ? { cursor } : {}), limit: 100 }, signal);
     },
     idOf: (row) => row.productId,
   });
@@ -53,7 +57,16 @@ export function LiveOrdersSection() {
             { value: '90', label: '최근 90일' },
           ]}
         />
+        <SelectField
+          id="o-production"
+          label="공연"
+          value={productionId}
+          onChange={setProductionId}
+          options={[{ value: '', label: '전체' }, ...productionsRead.productions.map((p) => ({ value: p.productionId, label: p.title }))]}
+        />
       </div>
+      <ProductionsReadState read={productionsRead} />
+      {productionId ? <p className="t-sm muted">이 공연에서 현장 수령하는 주문만 셉니다. 택배 주문은 공연과 이어지지 않습니다.</p> : null}
 
       {list.status === 'loading' ? <LoadingCard label="주문 현황을 불러오는 중입니다" /> : null}
       {list.status === 'failed' ? <ErrorCard title="주문 현황을 불러오지 못했습니다" error={list.error} onRetry={reload} fallback="잠시 뒤 다시 불러와 주세요." /> : null}

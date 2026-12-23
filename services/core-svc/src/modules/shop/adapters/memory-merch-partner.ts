@@ -51,6 +51,8 @@ const hashOf = (bytes: Uint8Array): Buffer => Buffer.from(bytes);
 export class MemoryMerchPartnerStore implements MerchPartnerStore {
   /** 멱등 기록(시험이 보도록 공개) */
   readonly idempotency = new Map<string, IdempotentRecord>();
+  /** 회차 → 공연과 그 판매자(운영은 event 표를 읽는다) */
+  readonly productionOfEvent = new Map<string, { productionId: string; promoterId: string }>();
   /** 바뀐 항목 수(시험이 '다시 온 요청은 쓰지 않는다'를 본다) */
   writes = 0;
 
@@ -134,6 +136,11 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
     return { items, nextCursor: rows.length > q.limit && items.length > 0 ? encodeItemCursor(items[items.length - 1]!) : null };
   }
 
+  #isOfProduction(eventId: string | null, productionId: string, promoterId: string): boolean {
+    const linked = eventId === null ? undefined : this.productionOfEvent.get(eventId);
+    return linked?.productionId === productionId && linked.promoterId === promoterId;
+  }
+
   async stats(q: PartnerStatsQuery): Promise<PartnerStats> {
     const candidates = [...this.orders.orders.values()].filter(
       (o) =>
@@ -142,7 +149,7 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
         o.fulfillment !== 'WALLET' &&
         o.orderedAt.getTime() >= q.fromMs &&
         o.orderedAt.getTime() < q.toMsExclusive &&
-        (q.linkedEventId === undefined || o.eventId === q.linkedEventId),
+        (q.linkedProductionId === undefined || this.#isOfProduction(o.eventId, q.linkedProductionId, q.promoterId)),
     );
     const candidateIds = new Set(candidates.map((o) => o.orderId));
     // 대상은 굿즈(ticket_linked 거짓) 항목이 있는 주문이다. 부가 상품만 있는 주문은 세지 않는다(openapi [가정])

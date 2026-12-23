@@ -1,14 +1,11 @@
 'use client';
 // 부가 상품을 연결할 공연과 회차. 읽는 중·실패·없음을 칸마다 다르게 보이고 그 칸만 다시 읽는다(ADR-0520 결정 1).
 // 이미 연결된 공연과 회차는 목록을 읽지 못해도 선택지로 남긴다. 회차는 하나뿐이어도 대신 고르지 않는다.
-import { useEffect } from 'react';
-import { listProductionEvents, listProductions, type PartnerProductDetail, type ProductionOption } from '@/shared/api/partner-live';
-import { usePagedList } from '@/shared/lib/use-paged-list';
+import { listProductionEvents, type PartnerProductDetail } from '@/shared/api/partner-live';
 import { ErrorCard, useAsync } from '@/shared/ui/Async';
 import { kstText } from '../../model/product-live';
 import { FieldError, FormSelect, invalidProps } from './product-fields';
-
-const RETRY_LATER = '잠시 뒤 다시 불러와 주세요.';
+import { ProductionsReadState, useAllProductions } from './productions-read';
 
 export interface LinkedEventFieldsProps {
   productionId: string;
@@ -31,22 +28,10 @@ export function LinkedEventFields({ productionId, eventId, linked, errors, onPro
 }
 
 function ProductionField({ value, linked, error, onChange }: { value: string; linked: LinkedEventFieldsProps['linked']; error?: string; onChange: (id: string) => void }) {
-  const { list, reload, readMore } = usePagedList<ProductionOption, { items: ProductionOption[]; nextCursor: string | null }>({
-    key: 'productions',
-    start: () => listProductions,
-    idOf: (p) => p.productionId,
-  });
-  const canReadOn = list.status === 'ready' && list.nextCursor !== null && list.more === 'idle';
-  // 고르기 칸에는 [ 더 보기 ]를 둘 자리가 없어 끝까지 저절로 잇는다
-  useEffect(() => {
-    if (canReadOn) readMore();
-  }, [canReadOn, readMore]);
-
-  const productions = list.status === 'ready' ? list.items : [];
+  const read = useAllProductions();
+  const { productions } = read;
   const savedId = linked?.linkedProductionId;
   const isSavedMissing = savedId != null && !productions.some((p) => p.productionId === savedId);
-  const isReading = list.status === 'loading' || canReadOn || (list.status === 'ready' && list.more === 'loading');
-  const isPartial = list.status === 'ready' && list.more === 'failed';
 
   return (
     <div className="field">
@@ -62,19 +47,8 @@ function ProductionField({ value, linked, error, onChange }: { value: string; li
           </option>
         ))}
       </FormSelect>
-      {isReading ? <span className="hint">공연을 불러오는 중입니다</span> : null}
-      {list.status === 'ready' && list.nextCursor === null && productions.length === 0 ? <span className="hint">등록한 공연이 없습니다. 공연을 먼저 등록해 주세요</span> : null}
-      {list.status === 'failed' ? <ErrorCard title="공연을 불러오지 못했습니다" error={list.error} onRetry={reload} fallback={RETRY_LATER} /> : null}
-      {isPartial ? (
-        <div className="row wrap" style={{ gap: 8 }}>
-          <span className="t-sm tx-danger" role="alert">
-            공연을 끝까지 불러오지 못했습니다
-          </span>
-          <button className="btn btn-outline btn-sm" type="button" onClick={readMore}>
-            다시 불러오기
-          </button>
-        </div>
-      ) : null}
+      {read.isNone ? <span className="hint">등록한 공연이 없습니다. 공연을 먼저 등록해 주세요</span> : null}
+      <ProductionsReadState read={read} />
       <FieldError id="p-production-e">{error}</FieldError>
     </div>
   );
@@ -109,7 +83,7 @@ function EventField({ productionId, value, savedEventId, error, onChange }: Even
       </FormSelect>
       {productionId && read.status === 'loading' ? <span className="hint">회차를 불러오는 중입니다</span> : null}
       {productionId && read.status === 'ready' && events.length === 0 ? <span className="hint">이 공연에는 회차가 없습니다</span> : null}
-      {read.status === 'error' ? <ErrorCard title="회차를 불러오지 못했습니다" error={read.error} onRetry={read.reload} fallback={RETRY_LATER} /> : null}
+      {read.status === 'error' ? <ErrorCard title="회차를 불러오지 못했습니다" error={read.error} onRetry={read.reload} fallback="잠시 뒤 다시 불러와 주세요." /> : null}
       <FieldError id="p-event-e">{error}</FieldError>
     </div>
   );

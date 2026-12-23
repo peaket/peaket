@@ -56,7 +56,8 @@ export interface PartnerStatsQuery {
   to: string;
   fromMs: number;
   toMsExclusive: number;
-  linkedEventId?: string | undefined;
+  /** 이 판매자의 이 공연 회차에 이어진 주문만(현장 수령). 택배 주문에는 회차가 없어 들지 않는다(ADR-0525 결정 6) */
+  linkedProductionId?: string | undefined;
   cursor?: string | undefined;
   limit: number;
 }

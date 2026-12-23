@@ -3704,7 +3704,7 @@ export const listPartnerMerchOrderStatsQueryLimitMax = 100;
 export const ListPartnerMerchOrderStatsQueryParams = zod.object({
   "from": zod.iso.date().optional().describe('주문 날짜(KST) 시작'),
   "to": zod.iso.date().optional().describe('주문 날짜(KST) 끝, 그날 포함'),
-  "linkedProductionId": zod.uuid().optional().describe('연결 공연'),
+  "linkedProductionId": zod.uuid().optional().describe('공연. 이 공연의 회차에 이어진 주문(현장 수령)만 센다. 택배 주문은 회차가 없어 들지 않는다. 다른 파트너의 공연과 없는 공연은 모두 0건이다(ADR-0525)'),
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
   "limit": zod.int().min(1).max(listPartnerMerchOrderStatsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
 })

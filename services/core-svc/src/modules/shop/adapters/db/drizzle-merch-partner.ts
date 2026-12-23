@@ -123,11 +123,16 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
     // 통계의 하루 경계는 KST 달력 날짜다. UTC 시각에 9시간을 더해 날짜로 자른다
     // (openapi listPartnerMerchOrderStats의 from·to가 '주문 날짜(KST)'다).
     // 부가 상품(ticket_linked)은 굿즈 통계에서 뺀다. 취소·환급된 항목은 수량 합에서 빼되 취소 수로 센다.
+    // 공연은 회차 표에서 잇는다. 남의 공연과 없는 공연은 회차가 하나도 걸리지 않아 똑같이 0건이다
+    const ofProduction =
+      q.linkedProductionId === undefined
+        ? sql``
+        : sql`and o.event_id in (select e.id from event e where e.production_id = ${q.linkedProductionId} and e.promoter_id = ${q.promoterId})`;
     const common = sql`
       o.promoter_id = ${q.promoterId} and o.status = 'PAID' and o.fulfillment in ('DELIVERY', 'PICKUP')
       and o.ordered_at >= ${new Date(q.fromMs)} and o.ordered_at < ${new Date(q.toMsExclusive)}
       and i.ticket_linked = false
-      ${q.linkedEventId === undefined ? sql`` : sql`and o.event_id = ${q.linkedEventId}`}`;
+      ${ofProduction}`;
     const totalsRow =
       rowsOf(
         await this.db.db.execute(sql`
@@ -146,7 +151,7 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
         from merch_order o
         where o.promoter_id = ${q.promoterId} and o.status = 'PAID' and o.fulfillment in ('DELIVERY', 'PICKUP')
           and o.ordered_at >= ${new Date(q.fromMs)} and o.ordered_at < ${new Date(q.toMsExclusive)}
-          ${q.linkedEventId === undefined ? sql`` : sql`and o.event_id = ${q.linkedEventId}`}
+          ${ofProduction}
           and exists (select 1 from merch_order_item g where g.order_id = o.id and g.ticket_linked = false)
         group by 1 order by 1`),
     ).map((r) => ({ date: s(r.date), orderCount: n(r.order_count) }));

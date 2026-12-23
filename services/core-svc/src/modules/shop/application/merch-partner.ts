@@ -84,7 +84,7 @@ export class MerchPartner {
     return this.d.store.stats({
       promoterId,
       ...range,
-      ...(q.linkedProductionId === undefined ? {} : { linkedEventId: q.linkedProductionId.toLowerCase() }),
+      ...(q.linkedProductionId === undefined ? {} : { linkedProductionId: q.linkedProductionId.toLowerCase() }),
       ...(q.cursor === undefined ? {} : { cursor: q.cursor }),
       limit: q.limit,
     });
