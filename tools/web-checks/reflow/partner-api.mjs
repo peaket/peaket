@@ -1,0 +1,179 @@
+// 파트너 콘솔의 운영 빌드를 여는 검사(reflow.spec·keyboard.spec·partner-mobile.spec)가 함께 쓰는 세션과 partner-api 대역.
+// - 운영 빌드의 proxy.ts는 세션 쿠키가 없으면 모든 화면을 /login으로 넘긴다. 쿠키 없이 열면 로그인 화면을 재고도 통과한다
+// - 시안 공연 ID(evt-…)는 운영 빌드에서 404다(ADR-0520 결정 7, ET-19). 공연 화면은 실제 공연 ID(UUID)와 대역의 답으로 연다
+// 답의 꼴은 docs/api/openapi.yaml이다. apps/partner의 render.test.event.mjs는 그리기 도우미(React 실행부)를 함께 불러와 여기서 가져오지 않는다.
+import { HOST, APPS, portOf } from '../seed-css/apps.mjs';
+
+export const PARTNER_API = 'https://partner-api.peaket.example';
+const PARTNER_BASE = `http://${HOST}:${portOf(APPS.find((a) => a.name === 'partner'), 'prod')}`;
+/** 대역이 답하는 실제 공연 */
+export const LIVE_PRODUCTION = '0190f3a1-7c2e-7a00-8000-000000000401';
+
+export const LIVE_EVENT = {
+  eventId: '0190f3a1-7c2e-7a00-8000-000000000402',
+  version: 1,
+  pending: false,
+  openAt: '2026-10-14T11:00:00.000Z',
+  lobbyMinutes: 10,
+  entryOpensAt: '2026-10-25T07:30:00.000Z',
+  startsAt: '2026-10-25T09:00:00.000Z',
+  endsAt: '2026-10-25T11:00:00.000Z',
+  reentryAllowed: false,
+  lobbyShuffle: true,
+  openBatch: true,
+  seatAssignment: 'PICK',
+  perPersonLimit: 4,
+  status: 'SCHEDULED',
+  saleStatus: 'ON_SALE',
+  soldPercent: 50,
+  entryClosedAt: null,
+};
+
+export const liveDetail = (events) => ({
+  productionId: LIVE_PRODUCTION,
+  version: 1,
+  title: 'LUMEN 라이브 공연',
+  genre: '콘서트',
+  ageRating: null,
+  runningMinutes: null,
+  place: null,
+  requestedPlace: null,
+  artists: [],
+  aliases: [],
+  saleReview: 'APPROVED',
+  hasApprovalHistory: true,
+  saleApprovedAt: '2026-10-08T05:00:00.000Z',
+  rejectionReason: null,
+  suspensionReasonCode: null,
+  hasPendingRevision: false,
+  pendingRevisionFields: [],
+  progressStage: 'SALE',
+  images: [],
+  events,
+});
+
+export const LIVE_SELLER = {
+  seller: {
+    legalName: '(주)피켓공연',
+    representative: '대표자',
+    address: '서울 어딘가 1',
+    phone: '02-0000-0000',
+    email: 'seller@example.test',
+    businessRegNo: '123-45-67890',
+    mailOrderReportNo: '2026-서울-0001',
+  },
+  verifiedAt: '2026-10-01T00:00:00.000Z',
+  pendingChange: null,
+};
+
+/** 배치본(openapi SeatMapLayout). 등급 R 하나와 두 좌석 */
+export const layoutOf = () => ({
+  layoutVersion: 1,
+  priceTiers: [{ tierId: 'R', name: 'R석', price: 150_000 }],
+  geometryLocked: false,
+  warnings: [],
+  canvas: { width: 4000, height: 3000 },
+  stage: [{ kind: 'RECT', points: [[1000, 100], [3000, 100], [3000, 500], [1000, 500]], name: '무대' }],
+  sections: [
+    {
+      sectionId: 'r1',
+      name: 'R1',
+      level: '1층',
+      shape: { kind: 'RECT', points: [[1000, 800], [3000, 800], [3000, 2000], [1000, 2000]] },
+      tierId: 'R',
+      seats: [{ seatId: 'r1-1-1', row: '1', number: 1, x: 1200, y: 1000 }, { seatId: 'r1-1-2', row: '1', number: 2, x: 1260, y: 1000 }],
+    },
+  ],
+});
+
+const PRODUCTION_PATH = `/v1/partner/productions/${LIVE_PRODUCTION}`;
+const EVENT_PATH = `/v1/partner/events/${LIVE_EVENT.eventId}`;
+/** 실제 공연 하나의 여덟 화면이 읽는 답. 표에 없는 경로는 503이다 */
+export const eventRoutes = {
+  '/v1/partner/auth/sessions/me': { displayName: '한하늘', emailMasked: 'ha***@example.test', role: 'partner_admin' },
+  '/v1/partner/notification-unread-count': { count: 0, capped: false },
+  '/v1/partner/seller-profile': LIVE_SELLER,
+  [PRODUCTION_PATH]: liveDetail([LIVE_EVENT]),
+  [`${PRODUCTION_PATH}/sale-review`]: { title: 'LUMEN 라이브 공연', saleReview: 'APPROVED', rejectionReason: null, hasApprovalHistory: true, submittedAt: '2026-10-07T05:00:00.000Z', seller: LIVE_SELLER.seller, events: [{ eventId: LIVE_EVENT.eventId, openAt: LIVE_EVENT.openAt, startsAt: LIVE_EVENT.startsAt, scale: 'MEDIUM' }] },
+  [`${PRODUCTION_PATH}/seatmap`]: layoutOf(),
+  [`${PRODUCTION_PATH}/sale-policy`]: {
+    version: 3,
+    pending: false,
+    rules: [
+      { version: 1, name: '팬클럽 선예매', rounds: 'ALL', rule: { if: { fact: 'buyer.lists', has: 'fanclub' }, then: { limitPerPerson: 2 }, else: { deny: 'PRESALE_ONLY' } } },
+      { version: 1, name: 'R등급 판매 중지', rounds: 'ALL', rule: { if: { fact: 'grade', eq: 'R' }, then: { deny: 'GRADE_NOT_ON_SALE' } } },
+    ],
+  },
+  [`${PRODUCTION_PATH}/sale-eligibility-lists`]: { items: [{ key: 'fanclub', name: 'LUMEN 팬클럽 2026', memberCount: 12_345, lockedAt: '2026-10-13T11:00:00.000Z', destroyDueAt: '2026-10-25T09:00:00.000Z', uploadedAt: '2026-10-10T01:00:00.000Z', version: 1 }] },
+  [`${EVENT_PATH}/live-snapshot`]: () => ({ asOf: new Date().toISOString(), nextUpdateAt: new Date(Date.now() + 60_000).toISOString(), sold: 1204, remaining: 1196, projectedSoldOutAt: null, waiting: 9214, queueEntries: 48_000, sections: [{ sectionId: 'R1', remaining: 700 }, { sectionId: 'S1', remaining: 496 }], soldPerMinute: [{ minute: '2026-10-14T11:00:00.000Z', sold: 120 }, { minute: '2026-10-14T11:01:00.000Z', sold: 84 }] }),
+  [`${EVENT_PATH}/staff`]: { items: [{ assignmentId: '0190f3a1-7c2e-7a00-8000-000000000501', eventId: LIVE_EVENT.eventId, nickname: '도윤', role: 'gate_lead', status: 'ASSIGNED' }], nextCursor: null },
+  [`${EVENT_PATH}/gate-status`]: { devices: [{ deviceId: '0190f3a1-7c2e-7a00-8000-000000000801', name: '동문-04', placement: { gateZone: '동문', mode: 'IN', version: 1 }, ready: true, packageSeq: 3, lastSyncAt: '2026-10-25T08:59:00.000Z', pendingUploads: 0, staffLoggedIn: true }], entriesByZone: { 동문: 812 }, rejectsByReason: {}, openFlags: 0, boothCount: 2, overrideCount: 1 },
+  [`${EVENT_PATH}/flags`]: { items: [], nextCursor: null },
+  [`${EVENT_PATH}/settlements`]: [{ statementId: '0190f3a1-7c2e-7a00-8000-000000000601', kind: 'EVENT', eventId: LIVE_EVENT.eventId, pg: 'TOSS', pgStore: 'STANDARD', grossAmount: 312_884_000, refundAmount: 0, commissionAmount: 15_644_200, commissionVat: 1_564_420, offsetAmount: 0, payoutAmount: 295_675_380, revision: 1, status: 'CONFIRMED', payoutDate: '2026-11-04' }],
+  [`${EVENT_PATH}/cancellation`]: { requestId: '0190f3a1-7c2e-7a00-8000-000000000701', eventId: LIVE_EVENT.eventId, kind: 'CANCEL', status: 'REQUESTED', requestedAt: '2026-10-20T01:00:00.000Z', reason: '출연진 부상', evidenceRef: null, faultOpinion: null, newStartsAt: null, judgementDueAt: '2026-10-21T01:00:00.000Z', fault: null, judgementSummary: null, rejectionReason: null, refundProgress: null, pausedBy: null, postponement: null, compensation: null },
+};
+
+/** 화면이 대역의 답으로 다 그려졌을 때만 있는 글. 이 글이 없으면 오류·404·로그인 화면을 잰 것이다 */
+export const PARTNER_SHOWS = Object.fromEntries(
+  [
+    ['', '10/25(일) 18:00 KST'],
+    ['/edit', '바꾼 칸이 없습니다'],
+    ['/sale-review', /판매 승인이 끝났습니다/],
+    ['/seatmap', '예상 매출'],
+    ['/policy', '팬클럽 선예매'],
+    ['/live', '1,204석'],
+    ['/staff', '동문'],
+    ['/settlement', '토스페이먼츠'],
+    ['/cancellation', '판정 대기'],
+  ].map(([tab, text]) => [`/events/${LIVE_PRODUCTION}${tab}`, text]),
+);
+
+export const cors = (req) => ({
+  'access-control-allow-origin': req.headers().origin ?? PARTNER_BASE,
+  'access-control-allow-credentials': 'true',
+  'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
+  'access-control-allow-headers': req.headers()['access-control-request-headers'] ?? 'content-type,if-match,x-requested-with',
+  vary: 'Origin',
+});
+
+/** 이미 대역을 건 화면. openReflowPage가 시험의 대역을 덮지 않게 한다 */
+const stubbed = new WeakSet();
+export const hasPartnerApi = (page) => stubbed.has(page);
+
+/** partner-api 대역. 시험이 정한 경로만 답하고 나머지는 503으로 닫는다. */
+export async function stubPartnerApi(page, routes = {}) {
+  stubbed.add(page);
+  await page.route(`${PARTNER_API}/**`, async (route) => {
+    const req = route.request();
+    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(req) });
+    const path = new URL(req.url()).pathname;
+    const hit = routes[path];
+    if (hit === undefined) {
+      return route.fulfill({
+        status: 503,
+        headers: { ...cors(req), 'content-type': 'application/problem+json', 'cache-control': 'no-store' },
+        body: JSON.stringify({ type: 'about:blank', title: 'Service Unavailable', status: 503 }),
+      });
+    }
+    return route.fulfill({
+      status: 200,
+      headers: { ...cors(req), 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
+      body: JSON.stringify(typeof hit === 'function' ? hit(req) : hit),
+    });
+  });
+}
+
+/** proxy.ts가 보는 세션 쿠키. 값은 proxy.ts가 있는지만 본다(확인은 API가 한다) */
+const SESSION_COOKIE = '__Secure-peaket_partner_at';
+/**
+ * 문서 요청에 세션 쿠키를 실어 보낸다. `__Secure-` 쿠키는 http 주소에서 엔진마다 다르게 다뤄(WebKit은 보내지 않는다)
+ * 브라우저의 쿠키 저장소에 넣지 않고, 시험이 대신 요청해 답을 그대로 돌려준다
+ */
+export async function signInPartner(page) {
+  await page.route((url) => url.origin === PARTNER_BASE && !url.pathname.startsWith('/_next/'), async (route) => {
+    // 링크 미리 받기는 잴 화면과 상관없고 시험이 끝난 뒤까지 이어질 수 있어 그대로 보낸다(쿠키가 없어 proxy.ts가 401로 답하고 화면은 바뀌지 않는다)
+    if (route.request().resourceType() !== 'document') return route.continue();
+    const response = await route.fetch({ headers: { ...route.request().headers(), cookie: `${SESSION_COOKIE}=web-checks` }, maxRedirects: 0 });
+    await route.fulfill({ response });
+  });
+}

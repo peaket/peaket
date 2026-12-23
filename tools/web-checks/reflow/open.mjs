@@ -4,11 +4,13 @@
 //   운영 빌드는 좌석맵 파일(www 출처 정적 파일, 운영은 CDN·S3)을 내지 않고, 브라우저의 팬 API는 빌드에 넣은 운영 기본 출처라 csp/pages.mjs의
 //   stubFanApi가 503으로 답한다. 그대로 두면 화면이 '좌석맵을 불러오지 못했습니다'에 머물러 지도 상자를 그리지 않는다(BAT-171 F5, 첫 CI 실행 44345964869)
 // - 좌석 화면은 좌석 경로에 남고 좌석맵 예외 상자가 보여야 잰 것으로 친다. 아니면 빈 결과다
+// - 파트너 화면은 세션 쿠키를 싣고 partner-api 대역으로 연다(partner-api.mjs). 쿠키가 없으면 운영 빌드가 로그인으로 넘긴다
 // BAT-171 시험 담당(l2-bat171-test)이 썼다(계획 §3 T7, 시험 이의 1).
 import { expect } from '@playwright/test';
 import { SEATMAP_VERSIONS, seatmapLayoutV } from '../../../apps/web/scripts/mock-api/seatmap.mjs';
 import { APPS, HOST, MOCK_API_ORIGIN, portOf } from '../seed-css/apps.mjs';
 import { FAN_API_ORIGIN } from '../csp/pages.mjs';
+import { eventRoutes, hasPartnerApi, PARTNER_SHOWS, signInPartner, stubPartnerApi } from './partner-api.mjs';
 
 export const BASE = Object.fromEntries(APPS.map((a) => [a.name, `http://${HOST}:${portOf(a, 'prod')}`]));
 
@@ -63,6 +65,13 @@ export async function openReflowPage(page, p) {
     }, p.sessionStorage);
   }
   if (SEATS.test(p.path)) await routeSeatDoubles(page);
+  const signedIn = p.app === 'partner' && p.path !== '/login';
+  /** 시험이 대역을 따로 걸었는가 */
+  const ownStub = hasPartnerApi(page);
+  if (signedIn) {
+    await signInPartner(page);
+    if (!ownStub) await stubPartnerApi(page, eventRoutes);
+  }
   const res = await page.goto(`${BASE[p.app]}${p.path}`, { waitUntil: 'networkidle' });
   expect(res?.status(), `${p.app}${p.path}`).toBeLessThan(400);
   const u = new URL(page.url());
@@ -74,6 +83,13 @@ export async function openReflowPage(page, p) {
     // 불러오는 중에도 지도 상자는 있다. 지도를 다 그린 뒤(준비 상태에만 [목록으로 보기]가 있다)에 잰다
     await expect(page.getByRole('button', { name: '목록으로 보기' }), `${p.path} 좌석맵을 다 그리지 못했다(빈 결과)`).toBeVisible({ timeout: 15_000 });
     await expect(page.getByRole('heading', { name: '좌석맵을 불러오지 못했습니다' }), `${p.path} 좌석맵을 불러오지 못했다(빈 결과)`).toHaveCount(0);
+  }
+  if (signedIn) {
+    // 로그인으로 넘어가거나(세션 없음) 없는 공연·오류 화면이면 빈 결과다. 대역을 시험이 따로 건 화면의 글은 그 시험이 본다
+    expect(finalPath, `${p.path} 도착 경로가 다르다(빈 결과)`).toBe(p.path);
+    await expect(page.getByRole('heading', { name: '공연을 찾을 수 없습니다' }), `${p.path} 없는 공연 화면이다(빈 결과)`).toHaveCount(0);
+    const shows = ownStub ? undefined : PARTNER_SHOWS[p.path];
+    if (shows) await expect(page.locator('main').getByText(shows).filter({ visible: true }).first(), `${p.path} 대역의 답으로 그려지지 않았다(빈 결과)`).toBeVisible({ timeout: 15_000 });
   }
   return finalPath;
 }

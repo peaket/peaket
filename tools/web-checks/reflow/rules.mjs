@@ -180,17 +180,17 @@ export const REFLOW_PAGES = [
   { app: 'partner', locale: 'ko', path: '/events' },
   // F-07-12(HOT-260): SCR-063 라이브 경로. 소문자 UUID+?state= 없음이라 실제 API를 부른다(TR-13).
   { app: 'partner', locale: 'ko', path: '/events/0190f3a1-7c2e-7a00-8000-000000000401' },
-  // F-07-9(LCH-130): 파트너 콘솔 전 화면. 목업 공연·상품 ID라 실제 API를 부르지 않는다.
+  // F-07-9(LCH-130): 파트너 콘솔 전 화면. 시안 공연 ID(evt-…)는 운영 빌드에서 404라(ET-19, ADR-0520 결정 7) 공연 화면은 실제 공연 ID로 연다.
+  // 세션 쿠키와 답은 partner-api.mjs가 준다. 개요는 위의 한 줄이다
   { app: 'partner', locale: 'ko', path: '/events/new' },
-  { app: 'partner', locale: 'ko', path: '/events/evt-lumen-2026' },
-  { app: 'partner', locale: 'ko', path: '/events/evt-lumen-2026/edit' },
-  { app: 'partner', locale: 'ko', path: '/events/evt-lumen-2026/sale-review' },
-  { app: 'partner', locale: 'ko', path: '/events/evt-lumen-2026/seatmap' },
-  { app: 'partner', locale: 'ko', path: '/events/evt-lumen-2026/policy' },
-  { app: 'partner', locale: 'ko', path: '/events/evt-lumen-2026/live' },
-  { app: 'partner', locale: 'ko', path: '/events/evt-lumen-2026/staff' },
-  { app: 'partner', locale: 'ko', path: '/events/evt-lumen-2026/settlement' },
-  { app: 'partner', locale: 'ko', path: '/events/evt-lumen-2026/cancellation' },
+  { app: 'partner', locale: 'ko', path: '/events/0190f3a1-7c2e-7a00-8000-000000000401/edit' },
+  { app: 'partner', locale: 'ko', path: '/events/0190f3a1-7c2e-7a00-8000-000000000401/sale-review' },
+  { app: 'partner', locale: 'ko', path: '/events/0190f3a1-7c2e-7a00-8000-000000000401/seatmap' },
+  { app: 'partner', locale: 'ko', path: '/events/0190f3a1-7c2e-7a00-8000-000000000401/policy' },
+  { app: 'partner', locale: 'ko', path: '/events/0190f3a1-7c2e-7a00-8000-000000000401/live' },
+  { app: 'partner', locale: 'ko', path: '/events/0190f3a1-7c2e-7a00-8000-000000000401/staff' },
+  { app: 'partner', locale: 'ko', path: '/events/0190f3a1-7c2e-7a00-8000-000000000401/settlement' },
+  { app: 'partner', locale: 'ko', path: '/events/0190f3a1-7c2e-7a00-8000-000000000401/cancellation' },
   { app: 'partner', locale: 'ko', path: '/products' },
   { app: 'partner', locale: 'ko', path: '/products/new' },
   { app: 'partner', locale: 'ko', path: '/products/orders' },

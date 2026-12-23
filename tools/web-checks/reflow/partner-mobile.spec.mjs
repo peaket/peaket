@@ -7,70 +7,11 @@
 // TR-02: SCR-024는 UUID 분기(+partner-api 대역)를 열어 실제 LiveSalePolicy를 보고,
 //   SCR-023 주문은 listPartnerMerchOrderStats 대역으로 실제 카드를 본다.
 import { expect, test } from '@playwright/test';
-import { BASE, openReflowPage } from './open.mjs';
+import { openReflowPage } from './open.mjs';
+import { cors, layoutOf, LIVE_EVENT, LIVE_PRODUCTION, LIVE_SELLER, liveDetail, PARTNER_API, stubPartnerApi } from './partner-api.mjs';
+import { REFLOW_PAGES } from './rules.mjs';
 
-const PARTNER_API = 'https://partner-api.peaket.example';
-const PARTNER_ORIGIN = new URL(BASE.partner).origin;
 const POLICY_PRODUCTION = '0190f3a1-7c2e-7a00-8000-000000000301';
-const LIVE_PRODUCTION = '0190f3a1-7c2e-7a00-8000-000000000401';
-
-const LIVE_EVENT = {
-  eventId: '0190f3a1-7c2e-7a00-8000-000000000402',
-  version: 1,
-  pending: false,
-  openAt: '2026-10-14T11:00:00.000Z',
-  lobbyMinutes: 10,
-  entryOpensAt: '2026-10-25T07:30:00.000Z',
-  startsAt: '2026-10-25T09:00:00.000Z',
-  endsAt: '2026-10-25T11:00:00.000Z',
-  reentryAllowed: false,
-  lobbyShuffle: true,
-  openBatch: true,
-  seatAssignment: 'PICK',
-  perPersonLimit: 4,
-  status: 'SCHEDULED',
-  saleStatus: 'ON_SALE',
-  soldPercent: 50,
-  entryClosedAt: null,
-};
-
-const liveDetail = (events) => ({
-  productionId: LIVE_PRODUCTION,
-  version: 1,
-  title: 'LUMEN 라이브 공연',
-  genre: '콘서트',
-  ageRating: null,
-  runningMinutes: null,
-  place: null,
-  requestedPlace: null,
-  artists: [],
-  aliases: [],
-  saleReview: 'APPROVED',
-  hasApprovalHistory: true,
-  saleApprovedAt: '2026-10-08T05:00:00.000Z',
-  rejectionReason: null,
-  suspensionReasonCode: null,
-  hasPendingRevision: false,
-  pendingRevisionFields: [],
-  progressStage: 'SALE',
-  images: [],
-  events,
-});
-
-const LIVE_SELLER = {
-  seller: {
-    legalName: '(주)피켓공연',
-    representative: '대표자',
-    address: '서울 어딘가 1',
-    phone: '02-0000-0000',
-    email: 'seller@example.test',
-    businessRegNo: '123-45-67890',
-    mailOrderReportNo: '2026-서울-0001',
-  },
-  verifiedAt: '2026-10-01T00:00:00.000Z',
-  pendingChange: null,
-};
-
 /** F-07-9 SCR-020 판매자 정보 대역. 계좌는 은행·끝 4자리만 싣는다(openapi PartnerSellerProfile·PartnerPayoutAccount). */
 const PAYOUT_ACCOUNT = {
   bankCode: '20',
@@ -196,37 +137,10 @@ const ORDERS = {
   nextCursor: null,
 };
 
-const cors = (req) => ({
-  'access-control-allow-origin': req.headers().origin ?? PARTNER_ORIGIN,
-  'access-control-allow-credentials': 'true',
-  'access-control-allow-methods': 'GET,POST,PUT,PATCH,DELETE,OPTIONS',
-  'access-control-allow-headers': req.headers()['access-control-request-headers'] ?? 'content-type,if-match,x-requested-with',
-  vary: 'Origin',
-});
-
-/** partner-api 대역. 시험이 정한 경로만 답하고 나머지는 503으로 닫는다. */
-async function stubPartnerApi(page, routes = {}) {
-  await page.route(`${PARTNER_API}/**`, async (route) => {
-    const req = route.request();
-    if (req.method() === 'OPTIONS') return route.fulfill({ status: 204, headers: cors(req) });
-    const path = new URL(req.url()).pathname;
-    const hit = routes[path];
-    if (hit === undefined) {
-      return route.fulfill({
-        status: 503,
-        headers: { ...cors(req), 'content-type': 'application/problem+json', 'cache-control': 'no-store' },
-        body: JSON.stringify({ type: 'about:blank', title: 'Service Unavailable', status: 503 }),
-      });
-    }
-    return route.fulfill({
-      status: 200,
-      headers: { ...cors(req), 'content-type': 'application/json; charset=utf-8', 'cache-control': 'no-store' },
-      body: JSON.stringify(typeof hit === 'function' ? hit(req) : hit),
-    });
-  });
-}
-
+// 승인받은 적 없는 공연이라 규칙의 상태가 '초안'이다(ET-03). 공연과 좌석맵까지 답해야 상태와 등급을 안다. 답하지 않으면 화면은 '초안'이라고 단정하지 않는다
 const policyRoutes = {
+  [`/v1/partner/productions/${POLICY_PRODUCTION}`]: { ...liveDetail([{ ...LIVE_EVENT, saleStatus: null, soldPercent: null }]), productionId: POLICY_PRODUCTION, saleReview: 'DRAFT', hasApprovalHistory: false, saleApprovedAt: null, progressStage: 'REGISTRATION' },
+  [`/v1/partner/productions/${POLICY_PRODUCTION}/seatmap`]: layoutOf(),
   [`/v1/partner/productions/${POLICY_PRODUCTION}/sale-policy`]: POLICY,
   [`/v1/partner/productions/${POLICY_PRODUCTION}/sale-eligibility-lists`]: { items: [] },
   '/v1/partner/productions': { items: [] },
@@ -234,29 +148,8 @@ const policyRoutes = {
 
 const orderRoutes = (stats) => ({ '/v1/partner/merch-order-stats': stats });
 
-const PARTNER = [
-  '/events',
-  '/events/0190f3a1-7c2e-7a00-8000-000000000401',
-  '/events/new',
-  '/events/evt-lumen-2026',
-  '/events/evt-lumen-2026/edit',
-  '/events/evt-lumen-2026/sale-review',
-  '/events/evt-lumen-2026/seatmap',
-  '/events/evt-lumen-2026/policy',
-  '/events/evt-lumen-2026/live',
-  '/events/evt-lumen-2026/staff',
-  '/events/evt-lumen-2026/settlement',
-  '/events/evt-lumen-2026/cancellation',
-  '/products',
-  '/products/new',
-  '/products/orders',
-  '/products/prd-lightstick',
-  '/settings/account',
-  '/settings/seller',
-  '/settings/payout',
-  '/settings/team',
-  '/settings/webhooks',
-];
+/** 파트너 전 화면(rules.mjs의 목록과 같다. 개수는 partner-pages.test.mjs가 붙든다) */
+const PARTNER = REFLOW_PAGES.filter((p) => p.app === 'partner').map((p) => p.path);
 
 const SIZES = [
   { token: ' 320: ', name: '휴대폰 360', width: 360, height: 640 },
@@ -373,7 +266,7 @@ test.describe('FE-T31 파트너 320: 휴대폰에서 큰 화면 전용 일은 �
     await stubPartnerApi(page, sellerRoutes());
     await openReflowPage(page, { app: 'partner', path: '/settings/seller' });
     await expect(page.getByRole('heading', { name: '판매자 정보' })).toBeVisible();
-    await expect(page.getByText('(주)피켓공연').first()).toBeVisible();
+    await expect(page.getByRole('main').getByText('(주)피켓공연').first()).toBeVisible(); // 셸의 소속 이름은 360에서 숨는다
     await expect(page.getByText(/PEAKET은 통신판매중개자로서 이 공연의 당사자가 아닙니다/)).toBeVisible();
     await expect(page.getByText('중개자 지위와 정산')).toBeVisible();
     await expect(page.getByText('중개수수료율', { exact: true })).toBeVisible();

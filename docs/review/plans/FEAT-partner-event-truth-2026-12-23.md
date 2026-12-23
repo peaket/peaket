@@ -205,8 +205,12 @@
 | `shared/lib/render.test.harness.mjs` | ref를 모두 끊은 뒤 잇는다(앞 묶음 RV-14). body로 보내는 포털을 그린다(RV-15). 고르기 칸의 처음 값(`defaultValue`는 처음 만들 때만 쓴다, RV-05), 라디오 누르기, 파일 고르기를 더했다 | 맞는 구현을 떨어뜨리지 않으려고 |
 | `shared/lib/render.test.auth.mjs` | 칸 이름 찾는 함수를 내보낸다 | 고르기 칸을 이름으로 찾는다 |
 | `shared/lib/render-harness.test.mjs` | 더한 규칙의 시험 넷 | 도우미가 틀리면 위 시험의 뜻이 없어진다 |
+| `tools/web-checks/reflow/partner-api.mjs`(새 파일), `open.mjs` | 파트너 화면을 세션 쿠키와 partner-api 대역으로 연다. 도착 주소가 요청한 주소인지, 없는 공연 화면이 아닌지, 대역의 답으로 그린 글이 보이는지 확인한다 | 2026-12-21(`e4d64f2dc`)부터 운영 빌드는 쿠키가 없으면 로그인으로 넘긴다. `partner-mobile.spec.mjs`의 전 화면 검사는 이때부터 로그인 화면을 재고 통과했다. 시안 공연 ID는 이제 404다(ET-19) |
+| 같은 폴더 `rules.mjs`, `partner-pages.test.mjs`, `partner-mobile.spec.mjs` | `/events/evt-lumen-2026…` 아홉을 실제 공연 ID로 바꿨다. 개요는 있던 줄과 같아져 파트너 화면은 21개에서 20개가 됐다. SCR-024는 공연과 좌석맵까지 답해 '초안'을 본다. 판매자 정보의 상호는 본문에서 찾는다(셸의 소속 이름은 360에서 숨는다) | ET-03, ET-19 |
 
 홈과 개요의 그리기 함수 시험(`partner-home/live-view.test.mjs`, `event-overview/live-view.test.mjs`)은 새 기준과 어긋나지 않아 그대로 뒀다. `ui/live-view.ts`의 `HomeLiveView`·`OverviewLiveView`와 그 속성 이름은 남겨야 한다.
+
+브라우저 검사(`tools/web-checks/reflow`)의 결과: 운영 빌드에서 파트너 화면만 돌렸다. Chromium은 reflow·keyboard·partner-mobile 186개 가운데 185개, WebKit과 Firefox는 partner-mobile 61개 가운데 60개와 61개가 통과했다. 떨어진 것은 Chromium과 WebKit의 같은 검사 하나로, 태블릿 폭 768에서 정산·명단 화면이 가로로 밀린다(문서 폭 931~932). 정산서 표 머리의 숨김 글(`.sr-only`)이 표의 스크롤 상자 밖으로 나가서다. 로그인 화면을 재던 동안 가려졌던 제품 결함이라 시험을 느슨하게 하지 않았다.
 
 ### 6.5 넣어 본 틀린 구현
 
@@ -271,6 +275,7 @@
 | test | a30b0e29b03634025 | claude-opus-5-6 | 2026-12-23T08:39+09:00 | 2026-12-23T09:13+09:00 |
 | review | a0bb37e95699fe005 | claude-opus-5-6 | 2026-12-23T09:18+09:00 | 2026-12-23T10:28+09:00 |
 | impl | a9913e299549dc32f | claude-opus-5-6 | 2026-12-23T10:29+09:00 | 2026-12-23T11:07+09:00 |
+| test | a30b0e29b03634025 | claude-opus-5-6 | 2026-12-23T11:08+09:00 | 2026-12-23T11:42+09:00 |
 | impl | a9913e299549dc32f | claude-opus-5-6 | 2026-12-23T11:13+09:00 | 2026-12-23T11:28+09:00 |
 
 ## 리뷰
