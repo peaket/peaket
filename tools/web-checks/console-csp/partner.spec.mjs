@@ -8,14 +8,22 @@ import { PARTNER_PORT } from '../playwright.console-csp.config.mjs';
 const BASE = `http://127.0.0.1:${PARTNER_PORT}`;
 const PARTNER_POLICIES = ['peaket', 'peaket-paste', 'nextjs', 'default'];
 const UUID = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
-/** 위저드 밖 화면 셋 이상 포함(로그인·공연 목록·정산·좌석맵 에디터·없는 화면) */
-const PAGES = ['/login', '/events', '/settlements', '/events/new', `/events/${UUID}/seatmap`, '/no-such-screen'];
+/** 화면 → CSP 변형. 위저드 밖 화면 셋 이상을 넣는다. 사람 확인은 로그인만(ADR-0519), 주소 검색은 공연 등록·등록 정보 고치기만(ADR-0507) 연다 */
+const PAGES = [
+  ['/login', ['partner', 'humanCheck']],
+  ['/events', ['partner']],
+  ['/settlements', ['partner']],
+  ['/events/new', ['partner', 'kakaoPostcode']],
+  [`/events/${UUID}/edit`, ['partner', 'kakaoPostcode']],
+  [`/events/${UUID}/seatmap`, ['partner']],
+  ['/no-such-screen', ['partner']],
+];
 
 const withoutNonce = (csp) => csp.replace(/'nonce-[^']+'/g, "'nonce-N'");
 
-test('F-03-1 T11 [ASVS v5.0.0-3.4.3][ASVS v5.0.0-3.4.5][ASVS v5.0.0-3.4.6][ASVS v5.0.0-3.4.7][ASVS v5.0.0-3.4.8][ASVS v5.0.0-3.7.1] 파트너 화면 응답(위저드 밖 포함)이 renderCsp(B, partner)·PAGE_HEADERS.partner·Trusted Types 이름 목록을 단다', async ({ request }) => {
-  const want = withoutNonce(renderCsp('B', { nonce: 'N'.repeat(24), variants: ['partner'] }));
-  for (const path of PAGES) {
+test('F-03-1 T11 [ASVS v5.0.0-3.4.3][ASVS v5.0.0-3.4.5][ASVS v5.0.0-3.4.6][ASVS v5.0.0-3.4.7][ASVS v5.0.0-3.4.8][ASVS v5.0.0-3.7.1] 파트너 화면 응답(위저드 밖 포함)이 화면마다의 renderCsp(B, partner + 변형)·PAGE_HEADERS.partner·Trusted Types 이름 목록을 단다', async ({ request }) => {
+  for (const [path, variants] of PAGES) {
+    const want = withoutNonce(renderCsp('B', { nonce: 'N'.repeat(24), variants }));
     const res = await request.get(`${BASE}${path}`, { maxRedirects: 0 });
     const h = res.headers();
     expect(h['content-security-policy'], `${path} CSP`).toBeDefined();
