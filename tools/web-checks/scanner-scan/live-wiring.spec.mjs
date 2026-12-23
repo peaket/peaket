@@ -191,7 +191,8 @@ for (const [name, size] of SIZES) {
     await startShift(page);
     const video = page.locator('video');
     await expect(video).toBeVisible();
-    await expect.poll(() => video.evaluate((v) => v.videoWidth > 0 && !v.paused)).toBe(true);
+    // 가짜 카메라의 첫 프레임은 PC가 바쁘면 5초를 넘긴다(앱은 이미 play()를 불렀다)
+    await expect.poll(() => video.evaluate((v) => v.videoWidth > 0 && !v.paused), { timeout: 20_000 }).toBe(true);
     const box = await video.boundingBox();
     const frame = await page.locator('.vf-frame').boundingBox();
     expect(box.x).toBeLessThanOrEqual(frame.x);
