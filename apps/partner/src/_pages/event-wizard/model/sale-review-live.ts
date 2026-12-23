@@ -199,8 +199,18 @@ function requestBlockedText(p: Partial<ProblemShape>): string {
 
 export type SaleReviewProblemKind = 'member' | 'conflict' | 'validation' | 'notfound' | 'server' | 'unknown';
 
+export interface SaleReviewProblem {
+  kind: SaleReviewProblemKind;
+  message: string;
+  reload: boolean;
+  /** 등록 정보 고치기에서 풀 수 있는 까닭이다 */
+  fixInEdit?: true;
+}
+
+const FIX_IN_EDIT: readonly unknown[] = ['sale-review-images-missing', 'sale-review-open-passed'];
+
 /** 문제 응답을 화면 문구와 새로고침 여부로 바꾼다. 서버 title·detail 원문은 그대로 보이지 않는다 */
-export function problemOf(e: unknown): { kind: SaleReviewProblemKind; message: string; reload: boolean } {
+export function problemOf(e: unknown): SaleReviewProblem {
   const p = (typeof e === 'object' && e !== null ? e : {}) as Partial<ProblemShape>;
   if (p.status === 403) {
     // 요청·취소는 관리자 전용이고 공용 가드는 역할 거절을 이름 없는 403(about:blank)으로 준다
@@ -211,7 +221,7 @@ export function problemOf(e: unknown): { kind: SaleReviewProblemKind; message: s
     if (p.type === 'production-suspended' || p.type === 'sale-review-suspended') return { kind: 'conflict', message: '판매 중지된 공연은 판매 승인을 요청할 수 없습니다.', reload: true };
     return { kind: 'conflict', message: '지금 상태에서는 할 수 없습니다. 새로 고친 뒤 다시 시도해 주세요.', reload: true };
   }
-  if (p.status === 422) return { kind: 'validation', message: requestBlockedText(p), reload: false };
+  if (p.status === 422) return { kind: 'validation', message: requestBlockedText(p), reload: false, ...(FIX_IN_EDIT.includes(p.type) ? { fixInEdit: true as const } : {}) };
   if (p.status === 400) return { kind: 'validation', message: '입력한 값을 다시 확인해 주세요.', reload: false };
   if (p.status === 404) return { kind: 'notfound', message: '공연을 찾을 수 없습니다.', reload: false };
   if (typeof p.status === 'number' && p.status >= 500) return { kind: 'server', message: '서버가 잠시 응답하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };

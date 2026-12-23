@@ -4,7 +4,7 @@
 // partner_admin이 POST로 요청하거나 DELETE로 변경을 취소한다. 계좌는 요청 본문에만 쓰고 저장하지 않는다.
 // partner_member에게는 요청·취소 단추를 이유 글과 함께 꺼 두고, 역할을 모를 때 서버가 403으로 거절하면 이 방문 동안 끈다(ADR-0508).
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { adminButtonProps, useAdminGate } from '@/features/admin-only';
 import { isProblem, problemMessage, problemType } from '@/shared/api/problem';
 import { routes } from '@/shared/config/routes';
@@ -39,6 +39,14 @@ const MEMBER_WHY = 'sr-role';
 
 const fieldId = (field: string) => `f-${field.replaceAll('.', '-')}`;
 
+/** 요청·변경 취소의 결과 */
+interface Notice {
+  tone: 'ok' | 'bad';
+  text: string;
+  /** 등록 정보 고치기로 가는 링크를 단다 */
+  fixInEdit?: true | undefined;
+}
+
 export function LiveSaleReview({ productionId }: { productionId: string }) {
   const [screen, setScreen] = useState<Load>({ kind: 'loading' });
   const [form, setForm] = useState<SaleReviewForm>(() => emptySaleReviewForm());
@@ -46,7 +54,10 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
   const [busy, setBusy] = useState(false);
   const { isMember, noteRefusal } = useAdminGate();
   const [confirm, setConfirm] = useState<'request' | 'cancel' | null>(null);
-  const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
+  const [notice, setNotice] = useState<Notice | null>(null);
+  const noticeRef = useRef<HTMLDivElement>(null);
+  /** 이미 초점을 옮긴 알림. 새로 고칠 때마다 다시 옮기지 않는다 */
+  const announced = useRef<Notice | null>(null);
 
   const status = screen.kind === 'ready' ? screen.status : null;
   const view = useMemo(() => (status ? saleReviewView(status) : null), [status]);
@@ -74,6 +85,16 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
     if (issues.length === 0) return;
     document.getElementById(fieldId(issues[0]!.field))?.focus();
   }, [issues]);
+
+  // 버튼은 화면 아래에 있고 알림은 위에 있다. 결과가 나오면 알림으로 초점을 옮기고 화면 가운데로 올린다(고정 머리에 가리지 않는다).
+  // 확인 창은 닫히며 초점을 버튼으로 돌려놓지만, 그 정리는 이 효과보다 먼저 돈다. 현황을 다시 불러오는 동안에는 알림이 없어 다 불러온 뒤에 옮긴다
+  useEffect(() => {
+    const el = noticeRef.current;
+    if (!notice || !el || announced.current === notice) return;
+    announced.current = notice;
+    el.focus({ preventScroll: true });
+    el.scrollIntoView({ block: 'center' });
+  }, [notice, screen]);
 
   const updateSeller = (key: keyof SaleReviewForm['seller'], value: string) => setForm((f) => ({ ...f, seller: { ...f.seller, [key]: value } }));
   const updatePayout = (key: keyof SaleReviewForm['payout'], value: string) => setForm((f) => ({ ...f, payout: { ...f.payout, [key]: value } }));
@@ -106,7 +127,7 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
       const p = problemOf(e);
       noteRefusal(e);
       setConfirmOpen(false);
-      setNotice({ tone: 'bad', text: p.message });
+      setNotice({ tone: 'bad', text: p.message, fixInEdit: p.fixInEdit });
       if (p.reload) await load();
     } finally {
       setBusy(false);
@@ -127,12 +148,34 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
       const p = problemOf(e);
       noteRefusal(e);
       setConfirmOpen(false);
-      setNotice({ tone: 'bad', text: p.message });
+      setNotice({ tone: 'bad', text: p.message, fixInEdit: p.fixInEdit });
       if (p.reload) await load();
     } finally {
       setBusy(false);
     }
   };
+
+  const noticeBanner = notice ? (
+    <div
+      ref={noticeRef}
+      tabIndex={-1}
+      className={`banner ${notice.tone === 'ok' ? 'banner-info' : 'banner-danger'}`}
+      role={notice.tone === 'ok' ? 'status' : 'alert'}
+      style={{ marginBottom: 12 }}
+    >
+      <div className="banner-body">
+        {notice.text}
+        {notice.fixInEdit ? (
+          <div className="row" style={{ marginTop: 8 }}>
+            {/* 등록 정보 화면은 주소 검색 권한이 있는 문서로 새로 연다(ADR-0507 결정 5) */}
+            <a className="btn btn-outline btn-sm" href={routes.eventTab(productionId, 'edit')}>
+              등록 정보 고치기
+            </a>
+          </div>
+        ) : null}
+      </div>
+    </div>
+  ) : null;
 
   if (screen.kind === 'loading' && !status) {
     return (
@@ -157,13 +200,17 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
 
   if (screen.kind === 'error') {
     return (
-      <section className="card pad-lg col" style={{ gap: 10 }} role="alert">
-        <h1 className="t-lg">판매 승인 현황을 불러오지 못했습니다</h1>
-        <p className="t-sm">{screen.message}</p>
-        <button className="btn btn-outline" type="button" onClick={() => void load()}>
-          다시 시도
-        </button>
-      </section>
+      <>
+        {/* 요청은 끝났는데 현황만 다시 못 읽었을 수 있다. 요청의 결과를 잃지 않는다 */}
+        {noticeBanner}
+        <section className="card pad-lg col" style={{ gap: 10 }} role="alert">
+          <h1 className="t-lg">판매 승인 현황을 불러오지 못했습니다</h1>
+          <p className="t-sm">{screen.message}</p>
+          <button className="btn btn-outline" type="button" onClick={() => void load()}>
+            다시 시도
+          </button>
+        </section>
+      </>
     );
   }
 
@@ -212,11 +259,7 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
         </div>
       ) : null}
 
-      {notice ? (
-        <div className={`banner ${notice.tone === 'ok' ? 'banner-info' : 'banner-danger'}`} role={notice.tone === 'ok' ? 'status' : 'alert'} style={{ marginBottom: 12 }}>
-          <div className="banner-body">{notice.text}</div>
-        </div>
-      ) : null}
+      {noticeBanner}
 
       <section className="card pad-lg col" style={{ gap: 12, marginBottom: 16 }} aria-labelledby="sr-rounds">
         <div className="section-title">
