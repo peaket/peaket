@@ -172,6 +172,29 @@ node loadtest/run.mjs gw limits --from <a/sweep.json>,<b/sweep.json> --saturatio
 - 산출물은 `.cache/peaket-loadtest/<날짜>-gw-<명령>-<실행>/`(또는 `--out`)의 `sweep.json`·`capacity.json`·`ip-limit.json`(단계마다 세 상한 값·도착률·지연 꼴·보낸 수·상태별 수·넘침 카운터·처리 중·보류 최대·2xx와 503의 p50·p99·최대·`Retry-After` 있음·없음·값 목록·Problem 본문 맞는 수·접근 로그 503의 3ms 이하 비율·발생기 CPU·`dropped_iterations`·`valid`·`invalid_reason`·판정)과 `step-<번호>/`(요약·k6 로그·콘솔)입니다. `--record --run-id-prefix <YYYY-MM-DD-…>`는 단계마다 성능 장부 실행 하나(프로파일 `local-gw`, 실행 ID `<접두>-sweep-<번호>-p<동시>-q<보류>-c<연결>-r<되풀이>` 등)를 남깁니다.
 - 임시 정책과 CPU 묶음은 정상 끝·오류·종료 신호 모두에서 되돌리고, `node loadtest/run.mjs cleanup`도 이름표로 임시 정책을 지우고 남은 CPU 묶음 주석을 되돌립니다. 종료 코드는 위와 같습니다(0 실행을 마치고 결과를 씀(판정이 실패·무효여도), 1 도구 오류, 2 인자 오류, 128 + 신호).
 
+## 양도 경합(R-T5)
+
+정본은 docs/features/transfer-refund.md §11 R-T5입니다. 한 반복이 표 한 장을 두고 두 동작을 동시에 보내고, 갈래 여섯(수락·철회, 거절·철회, 돌려주기 둘, 수락·회차 취소, 입장 스캔·회차 취소, 수락·입장 스캔)을 고르게 돕니다. 갈래와 '졌을 때의 정상 답'은 `lib/transfer-race.mjs`, 준비와 판정은 `runner/transfer-race.mjs`에 있습니다.
+
+무대에는 purchase-svc·ticket-svc와 두 DB가 있어야 합니다. ticket-svc에는 `PEAKET_IDENTITY_FAN_JWKS_URL`(아래 `jwks.json`을 주는 주소)과 `PEAKET_IDENTITY_ISSUER`를 주고, purchase-svc에는 `PEAKET_TICKET_GRPC_ADDR`를 줍니다. `cancel-events.txt`의 회차마다 purchase-svc의 `PEAKET_SEATMAP_DIR`에 판매 설정 `{회차}.json`이 있어야 회차 취소가 대상을 읽습니다(없으면 그 갈래가 뜻밖 응답으로 끝납니다).
+
+```bash
+DIR=.cache/peaket-loadtest/r-t5
+node loadtest/runner/transfer-race.mjs seed --dir $DIR --iterations 1000
+psql "$TICKET_DB" -v ON_ERROR_STOP=1 -q -f $DIR/seed-ticket.sql
+psql "$PURCHASE_DB" -v ON_ERROR_STOP=1 -q -f $DIR/seed-purchase.sql
+# 토큰과 기기 증명은 5분만 산다. 서명하고 바로 잰다(1,000회 ÷ 20/s = 50초)
+node loadtest/runner/transfer-race.mjs sign --dir $DIR --issuer "$PEAKET_IDENTITY_ISSUER" --scan-url http://ticket:8080/v1/scanner/scans --transfer-ref-secret "$PEAKET_TRANSFER_REF_SECRET"
+docker run --rm --network <무대 망> -v "$PWD:/repo:ro" -v "$PWD/$DIR:/work" -w /repo -e INPUT_FILE=/work/input.json -e OUT_DIR=/work -e TICKET_BASE=http://ticket:8080 -e PURCHASE_BASE=http://purchase:8080 grafana/k6:1.4.2 run --log-format=raw --console-output=/work/console.ndjson loadtest/scenarios/transfer-race.js
+psql "$TICKET_DB" -qtA -f $DIR/state.sql > $DIR/state.json
+node loadtest/runner/transfer-race.mjs judge --dir $DIR
+```
+
+- `--scan-url`은 서버가 보는 스캔 주소와 글자까지 같아야 합니다. ticket-svc에 `PEAKET_PUBLIC_ORIGIN`이 있으면 그 출처를 씁니다.
+- `verdict.json`의 판정은 셋입니다. '통과'는 모든 반복이 하나만 성공하고 모든 표의 주인이 하나이며 뜻밖 응답과 놓친 반복이 0일 때뿐입니다. 자료가 빠졌거나 정본이 가르지 못하는 반복이 있으면 '판정 못 함'입니다.
+- 스캔을 먼저 통과시킨 뒤 회차 취소도 된 반복은 '판정 못 함'으로 셉니다. transfer-refund §4는 하나만 성공한다고 하고, §5는 회차 취소가 입장과 관계없이 환급한다고 하기 때문입니다.
+- 폴더에는 측정 무대 전용 개인키(`keys.json`)와 토큰이 있으니 `.cache` 아래에만 둡니다.
+
 ## 파일
 
 | 파일 | 하는 일 |
@@ -187,6 +210,7 @@ node loadtest/run.mjs gw limits --from <a/sweep.json>,<b/sweep.json> --saturatio
 | `runner/gw.mjs`·`runner/gw-run.mjs`·`scenarios/gw.js` | 게이트웨이 차단 상한·검색 IP 한도 측정(`gw`): 인자·단계 펼치기·임시 정책·통계 읽기·판정·장부 점검(순수 함수), 실행 조립(클러스터는 주입), k6 시나리오 |
 | `test/*.test.mjs` | 계산·실행 도구 시험과 시나리오 형식 검사(`node --test "loadtest/test/*.test.mjs"`, CI `loadtest-check.yml`) |
 | `scenarios/v1-*.js`·`v1-common.js`, `lib/v1.mjs`·`lib/purchase-auth.mjs`, `queries/v1.txt` | v1 경로의 시나리오와 계산(신원·좌석 UUID·시각 기반 일련번호·VU별 사용자 나누기, k6·Node 공용 구매 요청 인증), 합본 서버 지표 질의(BUILD_ORDER PRF-215) |
+| `scenarios/transfer-race.js`·`lib/transfer-race.mjs`·`runner/transfer-race.mjs` | 양도 경합 R-T5: k6 시나리오, 갈래와 응답 가르기, 준비(씨앗 SQL·한 번만 쓰는 토큰)와 판정 |
 | `lib/journey.mjs` | F-08-10-tools 여정 기록(`pay_step`) 한 줄 검증·콘솔에서 떼기·단계별 요약·무효 조건(`journeyProblems`) |
 | `runner/vu-plan.mjs`·`runner/stage-cpu.mjs`·`runner/compare-run.mjs` | F-08-10-tools: 결제 일꾼 수 상한 확인(`paymentVuPlan`), cAdvisor 파싱·파드별 CPU 코어·스로틀 비율(`parseCadvisor`·`stageCpuBetween`), 결제·진입을 겹치는 실행기(`comparePlan`·`runCompare`·`judgeOverlap`) |
 | `runner/fault-injector.mjs`·`runner/relay-evidence.mjs`·`runner/relay-run.mjs`·`runner/relay-consumer.mjs` | F-08-9-tools: 결과로 확인하는 장애 주입기(`injectFault`·`scheduleFaults`·`judgeInjection`·`faultPreflight`·`toxicPlan`·`toxicDeps`·`kindFaultDeps`), 받은 도착을 모두 남기는 증거 표·세는 SQL·보낸 행 식(`relayRow`·`loadPace`·`RELAY_EVIDENCE_DDL`·`RELAY_EVIDENCE_SQL`), 릴레이 장애 실행기(`relayRunPlan`·`runRelayFault`), 합본 이미지 소비자 파드 스크립트 |
