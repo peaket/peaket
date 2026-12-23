@@ -57,6 +57,7 @@ export type OperationId =
   | 'createOpsAuthUnlock'
   | 'createOpsAuthUnlockLink'
   | 'createOpsBotReviewSampleJudgement'
+  | 'createOpsCaseAbuseFlagHandover'
   | 'createOpsCaseCancellationDecision'
   | 'createOpsCaseReply'
   | 'createOpsCaseSystemRefund'
@@ -526,6 +527,7 @@ export const OPERATIONS = {
   createOpsAuthUnlock: {operationId: "createOpsAuthUnlock",method: "POST",path: "/v1/ops/auth/unlocks",host: "ops-api",kind: "write",cookie: false},
   createOpsAuthUnlockLink: {operationId: "createOpsAuthUnlockLink",method: "POST",path: "/v1/ops/auth/unlock-links",host: "ops-api",kind: "write",cookie: false},
   createOpsBotReviewSampleJudgement: {operationId: "createOpsBotReviewSampleJudgement",method: "POST",path: "/v1/ops/bot-review-samples/{sampleId}/judgement",host: "ops-api",kind: "write",idempotent: true,cookie: true},
+  createOpsCaseAbuseFlagHandover: {operationId: "createOpsCaseAbuseFlagHandover",method: "POST",path: "/v1/ops/cases/{caseId}/abuse-flag-handover",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   createOpsCaseCancellationDecision: {operationId: "createOpsCaseCancellationDecision",method: "POST",path: "/v1/ops/cases/{caseId}/cancellation-decision",host: "ops-api",kind: "write",cookie: true},
   createOpsCaseReply: {operationId: "createOpsCaseReply",method: "POST",path: "/v1/ops/cases/{caseId}/replies",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsCaseSystemRefund: {operationId: "createOpsCaseSystemRefund",method: "POST",path: "/v1/ops/cases/{caseId}/system-refund",host: "ops-api",kind: "write",cookie: true},

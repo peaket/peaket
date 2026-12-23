@@ -1949,6 +1949,7 @@ erDiagram
         uuid resolved_by "gate_lead 또는 CS"
         timestamptz resolved_at
         text note "개인정보 금지"
+        timestamptz case_opened_at "ops-svc가 SUSPECT·UNDETERMINED 결과를 CS 처리함 건(FLAGGED)으로 받은 시각. 비면 다시 보낸다(부분 인덱스 gate_flag_case_pending_idx, 마이그레이션 0029·0030, 추천 적용 2026-12-23, ADR-0532)"
     }
     booth_authorization {
         uuid id PK "boothRequestId"

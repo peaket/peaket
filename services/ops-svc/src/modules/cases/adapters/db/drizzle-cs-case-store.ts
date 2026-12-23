@@ -10,6 +10,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { DATABASE, IdempotencyStore, systemClock, type Database, type DbTransaction } from '@peaket/platform';
 import { sql, type SQL } from 'drizzle-orm';
 import { appendAuditIn, type AuditRecord } from '../../../audit/index.js';
+import { HANDOVER_KEY_PATTERN, flaggedCaseIdOfKey, handoverEventKey, type AbuseHandoverStore, type HandoverWrite } from '../../domain/abuse-handover.js';
 import type { CsCase, CsCaseKind, CsCaseListQuery, CsCaseOpenInput, CsCaseReceiveResult, CsCaseStatus, CsCaseStore } from '../../domain/cs-case.js';
 import {
   APPEAL_ACCOUNT_MISSING,
@@ -147,7 +148,7 @@ class StaleDecision extends Error {}
 const CALL_ORDER = sql`array['APPEAL_COPY', 'ACCOUNT_HOLD_OPEN', 'QUEUE_RESOLVE', 'TRUST_LABEL', 'ACCOUNT_HOLD_CLOSE']::text[]`;
 
 @Injectable()
-export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore {
+export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHandoverStore {
   readonly #idem: IdempotencyStore;
 
   constructor(@Inject(DATABASE) private readonly database: Database) {
@@ -275,22 +276,61 @@ export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore {
   async update(next: CsCase, expectedVersion: number, audit?: AuditRecord): Promise<boolean> {
     if (!UUID.test(next.caseId)) return false;
     return this.database.transaction(async (tx) => {
-      const updated = await tx.execute(sql`
-        update cs_case set
-          status = ${next.status},
-          assignee = ${next.assignee === null ? sql`null` : sql`${next.assignee}::uuid`},
-          result_note = ${next.resultNote},
-          resolved_at = ${ts(next.resolvedAtMs)},
-          version = ${next.version},
-          updated_at = ${new Date(next.updatedAtMs)}::timestamptz
-        where id = ${next.caseId}::uuid and version = ${expectedVersion}
-        returning id`);
-      if (updated.rows.length === 0) return false;
+      if (!(await this.#updateRow(tx, next, expectedVersion))) return false;
       // 소명 건을 해결하면 병합 막기 CLOSE(해결한 판)를 같은 트랜잭션에 넣는다(ADR-0415). 해결은 끝이라 한 번뿐이다
       if (next.kind === APPEAL_KIND && next.status === 'RESOLVED') await this.#insertHold(tx, next.caseId, 'ACCOUNT_HOLD_CLOSE', next.version, next.updatedAtMs);
       if (audit) await appendAuditIn(tx, audit);
       return true;
     });
+  }
+
+  /** 판이 맞을 때만 상태·배정·결과를 바꾼다 */
+  async #updateRow(ex: Executor, next: CsCase, expectedVersion: number): Promise<boolean> {
+    const updated = await ex.execute(sql`
+      update cs_case set
+        status = ${next.status},
+        assignee = ${next.assignee === null ? sql`null` : sql`${next.assignee}::uuid`},
+        result_note = ${next.resultNote},
+        resolved_at = ${ts(next.resolvedAtMs)},
+        version = ${next.version},
+        updated_at = ${new Date(next.updatedAtMs)}::timestamptz
+      where id = ${next.caseId}::uuid and version = ${expectedVersion}
+      returning id`);
+    return updated.rows.length > 0;
+  }
+
+  // ---- 현장 확인 건을 남용 표시로 넘기기(GAT-310, ADR-0532) ----
+
+  async handOver(w: HandoverWrite): Promise<{ abuseCase: CsCase; opened: boolean } | undefined> {
+    return this.database.transaction(async (tx) => {
+      // 현장 확인 건의 행 갱신이 겨루는 요청을 줄 세운다. 진 쪽은 판이 달라 아무것도 쓰지 않는다
+      if (!(await this.#updateRow(tx, w.resolved, w.expectedVersion))) return undefined;
+      const { case: abuseCase, created } = await this.#insertOpen(tx, w.open);
+      await tx.execute(sql`
+        insert into cs_case_request (event_key, case_id, kind, received_at)
+        values (${handoverEventKey(w.resolved.caseId)}, ${abuseCase.caseId}::uuid, 'ABUSE_FLAG', ${new Date(w.open.nowMs)}::timestamptz)`);
+      await w.inTx(tx, abuseCase);
+      await appendAuditIn(tx, w.audit(abuseCase));
+      return { abuseCase, opened: created };
+    });
+  }
+
+  async handoverOf(flaggedCaseId: string): Promise<CsCase | undefined> {
+    const rows = (await this.database.db.execute(sql`select c.* from cs_case_request r join cs_case c on c.id = r.case_id where r.event_key = ${handoverEventKey(flaggedCaseId)}`)).rows as unknown as Row[];
+    return rows[0] ? toCase(rows[0]) : undefined;
+  }
+
+  async handedOverTo(abuseCaseId: string, limit: number): Promise<CsCase[]> {
+    const keys = (
+      await this.database.db.execute(sql`
+        select event_key from cs_case_request where case_id = ${abuseCaseId}::uuid and event_key like ${HANDOVER_KEY_PATTERN}
+        order by received_at, event_key limit ${limit}`)
+    ).rows as unknown as { event_key: string }[];
+    const ids = keys.flatMap((k) => flaggedCaseIdOfKey(k.event_key) ?? []);
+    if (ids.length === 0) return [];
+    const rows = (await this.database.db.execute(sql`select ${COLUMNS} from cs_case where id in (${sql.join(ids.map((id) => sql`${id}::uuid`), sql`, `)})`)).rows as unknown as Row[];
+    const byId = new Map(rows.map((r) => [r.id, toCase(r)]));
+    return ids.flatMap((id) => byId.get(id) ?? []);
   }
 
   async markAlerted(caseId: string, marks: { readonly dueSoonForMs?: number; readonly overdueForMs?: number }): Promise<void> {

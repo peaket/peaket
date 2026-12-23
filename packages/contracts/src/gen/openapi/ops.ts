@@ -2837,7 +2837,7 @@ export const ListOpsCasesResponse = zod.object({
   "progressDueAt": zod.iso.datetime({"offset":true}).optional(),
   "resultDueAt": zod.iso.datetime({"offset":true}).optional(),
   "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
-  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
+  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 현장 확인 건이면 SUSPECT·UNDETERMINED, 남용 표시면 CANCEL_COUNT·ENTRY_SUSPECT, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
   "assignee": zod.string().nullish().describe('담당 관리 계정 ID. 이름은 싣지 않는다. cs_agent는 자기만 맡고 풀며, cs_lead는 활성 CS 담당자 누구에게나 맡긴다(ADR-0364 결정 5)'),
   "version": zod.int().optional().describe('판 번호(data.md cs_case.version). 단건 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다'),
   "dueState": zod.enum(['ON_TRACK', 'DUE_SOON', 'OVERDUE', 'NONE']).optional().describe('서버가 영업일 달력으로 센 기한 상태. DUE_SOON은 이른 기한의 1영업일 전이 지남, OVERDUE는 기한이 지남, NONE은 기한 없음이나 해결(추천 적용 2026-11-23, ADR-0364 결정 1·3). 화면은 이 값으로 배지와 위 배너를 그린다(공휴일 달력을 화면이 갖지 않는다)'),
@@ -2875,7 +2875,7 @@ export const GetOpsCaseResponse = zod.object({
   "progressDueAt": zod.iso.datetime({"offset":true}).optional(),
   "resultDueAt": zod.iso.datetime({"offset":true}).optional(),
   "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
-  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
+  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 현장 확인 건이면 SUSPECT·UNDETERMINED, 남용 표시면 CANCEL_COUNT·ENTRY_SUSPECT, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
   "assignee": zod.string().nullish().describe('담당 관리 계정 ID. 이름은 싣지 않는다. cs_agent는 자기만 맡고 풀며, cs_lead는 활성 CS 담당자 누구에게나 맡긴다(ADR-0364 결정 5)'),
   "version": zod.int().optional().describe('판 번호(data.md cs_case.version). 단건 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다'),
   "dueState": zod.enum(['ON_TRACK', 'DUE_SOON', 'OVERDUE', 'NONE']).optional().describe('서버가 영업일 달력으로 센 기한 상태. DUE_SOON은 이른 기한의 1영업일 전이 지남, OVERDUE는 기한이 지남, NONE은 기한 없음이나 해결(추천 적용 2026-11-23, ADR-0364 결정 1·3). 화면은 이 값으로 배지와 위 배너를 그린다(공휴일 달력을 화면이 갖지 않는다)'),
@@ -2915,6 +2915,50 @@ export const GetOpsCaseResponse = zod.object({
   "height": zod.int().optional()
 }).describe('후기에 붙은 사진(ADR-0066). 메타데이터를 지운 파생본 2종만 있고 원본은 없다. 이름은 서버가 만든 ID')).optional()
 }).nullish().describe('신고 대상 후기(본문·별점·사진 파생본)'),
+  "entryReview": zod.object({
+  "state": zod.enum(['AVAILABLE', 'NOT_FOUND', 'UNAVAILABLE']).describe('UNAVAILABLE은 ticket-svc에 닿지 못함. AVAILABLE이 아니면 나머지 칸이 없다'),
+  "flagKind": zod.enum(['DUPLICATE', 'NO_EXIT', 'AFTER_CANCEL', 'OUT_OF_SESSION', 'AFTER_CLOSE', 'TIME_UNCERTAIN', 'OVERRIDE_REVIEW', 'STALE_VERSION']).optional(),
+  "flagStatus": zod.enum(['OPEN', 'OK', 'SUSPECT', 'UNDETERMINED']).optional().describe('지금 현장 확인 결과. 건을 연 뒤 책임자가 고쳤으면 category와 다르다'),
+  "note": zod.string().nullish().describe('현장 책임자 메모(평문)'),
+  "resolvedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "ticketId": zod.string().optional(),
+  "eventId": zod.string().optional(),
+  "seatLabel": zod.string().optional(),
+  "gateZone": zod.string().optional(),
+  "accountId": zod.string().nullish().describe('넘기면 남용 표시의 대상이 될 계정. 없으면 넘길 수 없다'),
+  "scans": zod.array(zod.object({
+  "scannedAt": zod.iso.datetime({"offset":true}),
+  "gateZone": zod.string(),
+  "direction": zod.enum(['IN', 'OUT']),
+  "method": zod.enum(['QR', 'OVERRIDE', 'VERIFY']),
+  "result": zod.enum(['PASS', 'REJECT', 'CHECK']),
+  "reason": zod.string().nullable(),
+  "keyNumber": zod.int().nullable().describe('keys의 number. 키를 모르면 null'),
+  "inFlag": zod.boolean().describe('이 이상 표시에 든 스캔')
+})).optional().describe('그 표의 스캔(오래된 것부터, 50개 [가정]까지)'),
+  "keys": zod.array(zod.object({
+  "number": zod.int(),
+  "reason": zod.enum(['ISSUE', 'REISSUE', 'TRANSFER', 'BOOTH']),
+  "registeredAt": zod.iso.datetime({"offset":true}),
+  "revokedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "byAccount": zod.boolean().describe('accountId가 등록한 키인가')
+})).optional().describe('그 표의 입장 키(등록 차례, 20개 [가정]까지)'),
+  "transfers": zod.array(zod.object({
+  "status": zod.enum(['OFFERED', 'ACCEPTED', 'REJECTED', 'WITHDRAWN', 'EXPIRED', 'RECLAIMED']),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "decidedAt": zod.iso.datetime({"offset":true}).nullable()
+})).optional().describe('그 표의 양도 요청(20개 [가정]까지)')
+}).optional().describe('현장 확인 건(FLAGGED, category SUSPECT·UNDETERMINED)의 대조 자료. 상세를 열 때 ticket-svc GetGateFlagReview를 읽는다. 공개키·keyId·QR·스태프 계정·기기 ID는 싣지 않는다(GAT-310, ADR-0532 결정 2)'),
+  "abuseHandover": zod.union([zod.object({
+  "caseId": zod.uuid(),
+  "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED'])
+}).describe('이어진 CS 건 하나(GAT-310, ADR-0532)'),zod.null()]).optional().describe('현장 확인 건을 넘긴 남용 표시 건. 넘기지 않았으면 null이고 그 밖 종류에는 칸이 없다(GAT-310, ADR-0532)'),
+  "handedOverFrom": zod.array(zod.object({
+  "caseId": zod.uuid(),
+  "category": zod.string(),
+  "resultNote": zod.string().nullable(),
+  "resolvedAt": zod.iso.datetime({"offset":true}).nullable()
+})).optional().describe('ABUSE_FLAG만. 이 표시로 넘어온 현장 확인 건(넘긴 차례, 20개 [가정]까지)'),
   "verificationAppeal": zod.object({
   "appealId": zod.uuid().describe('이의 ID(건의 targetRef와 같다)'),
   "content": zod.enum(['AVAILABLE', 'PENDING', 'GONE']).describe('AVAILABLE 이의 내용을 ops DB(verification_case)에 옮김. PENDING 아직 옮기지 못함(queue-svc에 닿지 못함). GONE 옮기기 전에 queue-svc 보관 기간이 지나 내용이 없음(docs/data.md q:appeal \'남는 한계\')'),
@@ -3003,7 +3047,7 @@ export const UpdateOpsCaseResponse = zod.object({
   "progressDueAt": zod.iso.datetime({"offset":true}).optional(),
   "resultDueAt": zod.iso.datetime({"offset":true}).optional(),
   "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
-  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
+  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 현장 확인 건이면 SUSPECT·UNDETERMINED, 남용 표시면 CANCEL_COUNT·ENTRY_SUSPECT, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
   "assignee": zod.string().nullish().describe('담당 관리 계정 ID. 이름은 싣지 않는다. cs_agent는 자기만 맡고 풀며, cs_lead는 활성 CS 담당자 누구에게나 맡긴다(ADR-0364 결정 5)'),
   "version": zod.int().optional().describe('판 번호(data.md cs_case.version). 단건 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다'),
   "dueState": zod.enum(['ON_TRACK', 'DUE_SOON', 'OVERDUE', 'NONE']).optional().describe('서버가 영업일 달력으로 센 기한 상태. DUE_SOON은 이른 기한의 1영업일 전이 지남, OVERDUE는 기한이 지남, NONE은 기한 없음이나 해결(추천 적용 2026-11-23, ADR-0364 결정 1·3). 화면은 이 값으로 배지와 위 배너를 그린다(공휴일 달력을 화면이 갖지 않는다)'),
@@ -3049,7 +3093,7 @@ export const CreateOpsCaseVerificationAppealDecisionResponse = zod.object({
   "progressDueAt": zod.iso.datetime({"offset":true}).optional(),
   "resultDueAt": zod.iso.datetime({"offset":true}).optional(),
   "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
-  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
+  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 현장 확인 건이면 SUSPECT·UNDETERMINED, 남용 표시면 CANCEL_COUNT·ENTRY_SUSPECT, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
   "assignee": zod.string().nullish().describe('담당 관리 계정 ID. 이름은 싣지 않는다. cs_agent는 자기만 맡고 풀며, cs_lead는 활성 CS 담당자 누구에게나 맡긴다(ADR-0364 결정 5)'),
   "version": zod.int().optional().describe('판 번호(data.md cs_case.version). 단건 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다'),
   "dueState": zod.enum(['ON_TRACK', 'DUE_SOON', 'OVERDUE', 'NONE']).optional().describe('서버가 영업일 달력으로 센 기한 상태. DUE_SOON은 이른 기한의 1영업일 전이 지남, OVERDUE는 기한이 지남, NONE은 기한 없음이나 해결(추천 적용 2026-11-23, ADR-0364 결정 1·3). 화면은 이 값으로 배지와 위 배너를 그린다(공휴일 달력을 화면이 갖지 않는다)'),
@@ -3090,7 +3134,7 @@ export const CreateOpsCaseCancellationDecisionResponse = zod.object({
   "progressDueAt": zod.iso.datetime({"offset":true}).optional(),
   "resultDueAt": zod.iso.datetime({"offset":true}).optional(),
   "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
-  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
+  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 현장 확인 건이면 SUSPECT·UNDETERMINED, 남용 표시면 CANCEL_COUNT·ENTRY_SUSPECT, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
   "assignee": zod.string().nullish().describe('담당 관리 계정 ID. 이름은 싣지 않는다. cs_agent는 자기만 맡고 풀며, cs_lead는 활성 CS 담당자 누구에게나 맡긴다(ADR-0364 결정 5)'),
   "version": zod.int().optional().describe('판 번호(data.md cs_case.version). 단건 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다'),
   "dueState": zod.enum(['ON_TRACK', 'DUE_SOON', 'OVERDUE', 'NONE']).optional().describe('서버가 영업일 달력으로 센 기한 상태. DUE_SOON은 이른 기한의 1영업일 전이 지남, OVERDUE는 기한이 지남, NONE은 기한 없음이나 해결(추천 적용 2026-11-23, ADR-0364 결정 1·3). 화면은 이 값으로 배지와 위 배너를 그린다(공휴일 달력을 화면이 갖지 않는다)'),
@@ -3102,6 +3146,56 @@ export const CreateOpsCaseCancellationDecisionResponse = zod.object({
   "byCategory": zod.record(zod.string(), zod.int()).optional()
 }).optional().describe('CONTENT_REPORT·RIGHTS_REQUEST만. 신고 수와 사유별 수. 신고자는 싣지 않는다(ADR-0066)')
 }).describe('CS 처리함 건(POL-038)')
+
+/**
+ * GAT-310, F-06-4, ADR-0532. 현장 책임자가 '부정 의심'·'판단 불가'로 기록해 열린 FLAGGED 건(category SUSPECT·UNDETERMINED)만 받는다. 그 건을 해결하고, 표시에 든 스캔의 키를 등록한 계정(없으면 보유자)의 남용 표시(ABUSE_FLAG, category ENTRY_SUSPECT) 건과 cs_lead 확인 승인 업무(BOOKING_RESTRICTION)를 한 트랜잭션에 만든다. 같은 계정의 열린 남용 표시 건이 있으면 그 건에 잇는다. 넘기기는 예매를 제한하지 않는다. 제한은 넘긴 사람이 아닌 cs_lead가 승인해야 걸린다. 같은 건을 다시 넘기면 같은 답이고(판을 보지 않는다) 남용 표시는 하나다. 확인 차례: 본문 400 → 404 → 종류 409 case-action-not-applicable → 이미 넘긴 건 200 → 이미 해결한 건 409 case-already-resolved → 428·412 → 대조 자료 503 → 계정 없음 409 case-action-not-applicable
+ * @summary 현장 확인 건을 남용 표시 건으로 넘기기(CS 담당자)
+ */
+export const CreateOpsCaseAbuseFlagHandoverParams = zod.object({
+  "caseId": zod.string()
+})
+
+export const CreateOpsCaseAbuseFlagHandoverHeader = zod.object({
+  "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
+})
+
+export const createOpsCaseAbuseFlagHandoverBodyReasonMax = 1000;
+
+
+
+export const CreateOpsCaseAbuseFlagHandoverBody = zod.object({
+  "reason": zod.string().min(1).max(createOpsCaseAbuseFlagHandoverBodyReasonMax).describe('넘기는 까닭(1~1,000자, 평문). 건의 결과 메모와 승인 업무의 사유에 남는다. 개인정보를 적지 않는다')
+}).strict()
+
+export const createOpsCaseAbuseFlagHandoverResponseCaseResultNoteMax = 2000;
+
+
+
+export const CreateOpsCaseAbuseFlagHandoverResponse = zod.object({
+  "case": zod.object({
+  "caseId": zod.string().optional(),
+  "kind": zod.enum(['UNKNOWN_PAYMENT', 'REFUND_FAILED', 'FLAGGED', 'REFUND_ACCOUNT_PENDING', 'COMPENSATION_PENDING', 'ABUSE_FLAG', 'DISPUTE', 'JUDGEMENT_PENDING', 'STATEMENT_DISPUTE', 'SELLER_KYC_REQUIRED', 'PAYOUT_ERROR', 'PAYOUT_FAILED', 'PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'SCANNER_UNREPORTED', 'KOPIS_REPORT_FAILED', 'VERIFICATION_APPEAL', 'APPROVAL_EXECUTION_FAILED', 'RETURN_DELAYED', 'MINOR_CONTRACT_CANCEL', 'INQUIRY', 'CONTENT_REPORT', 'RIGHTS_REQUEST', 'PORTONE_LEDGER_MISMATCH', 'TICKET_NOT_ISSUED', 'PG_BALANCE_MISMATCH', 'APPEAL', 'FRAUD_OBJECTION_COMPENSATION', 'NOTIFICATION_UNDELIVERED', 'SETTLEMENT_ADJUSTMENT_SUGGESTED', 'CHARGED_ON_CLOSED_ORDER']).optional().describe('CHARGED_ON_CLOSED_ORDER는 닫힌 주문에 과금(실패·만료·보상으로 끝난 주문에 결제 승인·입금 대기가 늦게 옴. 대상 = 주문 ID, category = 과금 사건 종류 APPROVED·AWAITING_DEPOSIT, 확인 4시간 [가정]. purchase-svc가 그 결과를 반영하지 않고 보류한 뒤 연다. POST /v1/ops/cases/{caseId}/system-refund의 \'시스템 잘못이 확인된 환불\'로 닫는다, docs/features/payment.md §2 \'닫힌 주문에 과금\', ADR-0106 결정 3, ADR-0400). NOTIFICATION_UNDELIVERED는 예매 확정 알림이 끝내 닿지 않은 건(대상 = deliveryId, 기한 1영업일 [가정]. SCR-045 알림 미도달 건의 [다시 보내기]는 POST /v1/ops/notification-deliveries/{deliveryId}/resends, docs/features/notify.md §4.10.1, ADR-0389). SETTLEMENT_ADJUSTMENT_SUGGESTED는 대사 불일치로 계산에서 뺀 결제가 풀린 뒤의 조정 제안(대상은 조정할 정산서 ID, 본문에 결제 ID·순액. 조정 행은 2인 승인 뒤 적용한다, settlement §4.1, 추천 적용 2026-11-23, ADR-0380 결정 7). APPEAL은 소명(예매 제한·양도 회수 대상 팬의 사정 설명, POST /v1/appeals). core-svc support 모듈이 받아 건을 요청하고, 건은 그 대상(예매 제한, 양도 회수 승인 업무)에 이어진다. 결과 기한은 예매 제한 소명이 3영업일 [가정], 양도 회수 소명이 그 승인 업무의 기한(입장 시작 전)이다(추천 적용 2026-10-30, docs/features/transfer-refund.md §7.1). PG_BALANCE_MISMATCH는 결제사 잔액 대사 차이(결제사·상점별 지급대행 잔액이 PEAKET 원장과 다름. 차이가 0이 아니면 건을 만들고 1만 원 [가정]을 넘으면 SEV3, 지급 묶음은 멈추지 않는다, settlement §5.5, 추천 적용 2026-10-28, 기술 검토 중간-043). TICKET_NOT_ISSUED는 결제 뒤 미발권(승인 뒤 발권 기한 30분 [가정]을 넘겼거나 다시 보내도 같은 오류로 자동 재시도를 멈춘 주문. 확인 4시간 [가정], 발권 다시 실행 또는 \'시스템 잘못이 확인된 환불\', 추천 적용 2026-10-28, ADR-0106). PORTONE_LEDGER_MISMATCH는 포트원 원장 불일치(PEAKET 지급과 이어지지 않거나 금액·받는 계좌가 다른 출금, 콘솔에서 바뀐 파트너 정산 계좌, 이체 원장과 다른 잔액 입력). targetRef는 포트원 이체 ID·파트너 ID·지급 묶음 ID이고, 열린 건에서 (kind, targetRef)가 하나다(settlement §5.3, 추천 적용 2026-10-28, ADR-0108). RETURN_DELAYED는 굿즈 반품 요청 뒤 7일 [가정] 동안 판매자 도착 확인이 없는 건(transfer-refund §7.1). MINOR_CONTRACT_CANCEL은 미성년자 계약 취소 요청(확인 결과 안내 3영업일, 승인 뒤 환급 3영업일, POL-038 ⑧). 추천 적용 2026-10-14, ADR-0062. INQUIRY는 고객 문의(답변 3영업일 [가정], 문의 유형 \'공연(판매자) 관련 분쟁\'은 DISPUTE, \'미성년자 계약 취소\'는 MINOR_CONTRACT_CANCEL로 온다), CONTENT_REPORT는 게시물 신고(같은 후기의 신고는 한 건, 결과 3영업일 [가정]), RIGHTS_REQUEST는 권리 침해 삭제 요청(정보통신망법 §44의2, 1영업일 [가정]). 추천 적용 2026-10-19, ADR-0066'),
+  "targetRef": zod.string().optional().describe('문의 건은 inquiryId, 신고 건은 신고된 reviewId, 소명 건은 appealId, 포트원 원장 불일치는 포트원 이체 ID·파트너 ID·지급 묶음 ID, 그 가운데 포트원 실행 기록 거절은 {묶음 ID}:{일괄 지급 ID}'),
+  "progressDueAt": zod.iso.datetime({"offset":true}).optional(),
+  "resultDueAt": zod.iso.datetime({"offset":true}).optional(),
+  "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
+  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 현장 확인 건이면 SUSPECT·UNDETERMINED, 남용 표시면 CANCEL_COUNT·ENTRY_SUSPECT, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
+  "assignee": zod.string().nullish().describe('담당 관리 계정 ID. 이름은 싣지 않는다. cs_agent는 자기만 맡고 풀며, cs_lead는 활성 CS 담당자 누구에게나 맡긴다(ADR-0364 결정 5)'),
+  "version": zod.int().optional().describe('판 번호(data.md cs_case.version). 단건 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다'),
+  "dueState": zod.enum(['ON_TRACK', 'DUE_SOON', 'OVERDUE', 'NONE']).optional().describe('서버가 영업일 달력으로 센 기한 상태. DUE_SOON은 이른 기한의 1영업일 전이 지남, OVERDUE는 기한이 지남, NONE은 기한 없음이나 해결(추천 적용 2026-11-23, ADR-0364 결정 1·3). 화면은 이 값으로 배지와 위 배너를 그린다(공휴일 달력을 화면이 갖지 않는다)'),
+  "createdAt": zod.iso.datetime({"offset":true}).optional(),
+  "resolvedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "resultNote": zod.string().max(createOpsCaseAbuseFlagHandoverResponseCaseResultNoteMax).nullish().describe('해결 메모(평문). 해결할 때 필수'),
+  "reportSummary": zod.object({
+  "total": zod.int().optional(),
+  "byCategory": zod.record(zod.string(), zod.int()).optional()
+}).optional().describe('CONTENT_REPORT·RIGHTS_REQUEST만. 신고 수와 사유별 수. 신고자는 싣지 않는다(ADR-0066)')
+}).describe('CS 처리함 건(POL-038)'),
+  "abuseFlag": zod.object({
+  "caseId": zod.uuid(),
+  "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED'])
+}).describe('이어진 CS 건 하나(GAT-310, ADR-0532)')
+}).describe('현장 확인 건을 남용 표시로 넘긴 결과(GAT-310, ADR-0532)')
 
 /**
  * GAT-300, F-06-3 IR-11, PRF-175. 결제 뒤 미발권(TICKET_NOT_ISSUED)이나 닫힌 주문에 과금(CHARGED_ON_CLOSED_ORDER) 건에서 그 주문의 남은 환급액으로 시스템 잘못 환불(SYSTEM_FAULT_REFUND, reasonCode는 건 종류) 승인 업무를 만들고 CS 건을 해결한다. 남은 환급액이 0이면 409 case-nothing-to-refund이고 건은 그대로다(보상으로 결제를 전액 취소한 COMPENSATED 주문도 0이다). 승인 업무는 건마다 하나다: 승인 ID를 건에서 고정하고, 이미 해결한 건의 다시 요청과 같은 건의 겨룬 요청은 purchase를 부르지 않고 409 case-already-resolved다. 승인 업무만 남고 건 해결이 실패한 다시 누름은 건을 마저 해결하고 409 case-already-resolved다. 승인 업무의 요청 역할은 실제 역할(cs_lead)로 남는다(ADR-0106 결정 3, ADR-0400, ADR-0423 결정 1·2·4)
@@ -7740,7 +7834,7 @@ export const ListOpsFanCasesResponse = zod.object({
   "progressDueAt": zod.iso.datetime({"offset":true}).optional(),
   "resultDueAt": zod.iso.datetime({"offset":true}).optional(),
   "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
-  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
+  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 현장 확인 건이면 SUSPECT·UNDETERMINED, 남용 표시면 CANCEL_COUNT·ENTRY_SUSPECT, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
   "assignee": zod.string().nullish().describe('담당 관리 계정 ID. 이름은 싣지 않는다. cs_agent는 자기만 맡고 풀며, cs_lead는 활성 CS 담당자 누구에게나 맡긴다(ADR-0364 결정 5)'),
   "version": zod.int().optional().describe('판 번호(data.md cs_case.version). 단건 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다'),
   "dueState": zod.enum(['ON_TRACK', 'DUE_SOON', 'OVERDUE', 'NONE']).optional().describe('서버가 영업일 달력으로 센 기한 상태. DUE_SOON은 이른 기한의 1영업일 전이 지남, OVERDUE는 기한이 지남, NONE은 기한 없음이나 해결(추천 적용 2026-11-23, ADR-0364 결정 1·3). 화면은 이 값으로 배지와 위 배너를 그린다(공휴일 달력을 화면이 갖지 않는다)'),

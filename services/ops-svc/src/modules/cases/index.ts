@@ -76,6 +76,9 @@ export { InquiryRecordDetail, type InquiryRecordDetailDeps } from './application
 export { HttpTicketIssueRequeue } from './adapters/http-ticket-issue-requeue.js';
 export { supportCaseWiringFromEnv } from './wiring.js';
 export { PromCsDispatchSignals } from './adapters/prom-cs-dispatch-signals.js';
+export type { AbuseConfirmations, AbuseHandoverStore, GateFlagReview, GateFlagReviews } from './domain/abuse-handover.js';
+export { AbuseHandover } from './application/abuse-handover.js';
+export { GrpcGateFlagReviews } from './adapters/grpc-gate-flag-reviews.js';
 export { MemoryCsCaseStore } from './adapters/memory-cs-case-store.js';
 export { DrizzleCsCaseStore } from './adapters/db/drizzle-cs-case-store.js';
 export { IdentityCsAssigneeDirectory } from './adapters/cs-assignee-directory.js';

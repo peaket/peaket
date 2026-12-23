@@ -2,6 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { TicketEventOutbox, type DeviceKeyStore, type EntryScannedRecord, type TransferEventCodec, type TransferOutboxMessage } from '../../ticket/index.js';
 import type { ScannerGateStore } from '../domain/ports.js';
+import { reviewHistoryOf, type GateFlagReview, type PendingGateFlagCase } from '../domain/gate-flag-review.js';
 import { ENTERABLE_TICKET_STATUSES, type PartnerGateSummary } from '../domain/partner-gate.js';
 import type {
   GateFlagAwareness,
@@ -65,6 +66,8 @@ interface StoredFlag {
   scanEventId?: string;
   resolvedBy?: string;
   resolvedAt?: string;
+  /** CS 처리함 건으로 보낸 시각(gate_flag.case_opened_at 대역) */
+  caseOpenedAtMs?: number;
   note?: string;
   createdAt: string;
 }
@@ -468,6 +471,55 @@ export class MemoryScannerGateStore implements ScannerGateStore {
     this.flags.set(i.flagId, next);
     this.#appendChange(i.eventId, 'FLAG', { v: 1, flagId: next.flagId, ticketId: next.ticketId, kind: next.kind, status: next.status });
     return this.#flagView(next);
+  }
+
+  async pendingFlagCases(limit: number): Promise<PendingGateFlagCase[]> {
+    const pending: PendingGateFlagCase[] = [];
+    for (const f of this.flags.values()) {
+      if ((f.status !== 'SUSPECT' && f.status !== 'UNDETERMINED') || f.resolvedAt === undefined || f.caseOpenedAtMs !== undefined) continue;
+      pending.push({ flagId: f.flagId, category: f.status, resolvedAtMs: Date.parse(f.resolvedAt) });
+    }
+    return pending.sort((a, b) => a.resolvedAtMs - b.resolvedAtMs || (a.flagId < b.flagId ? -1 : 1)).slice(0, limit);
+  }
+
+  async markFlagCaseOpened(flagId: string, nowMs: number): Promise<void> {
+    const f = this.flags.get(flagId);
+    if (f && f.caseOpenedAtMs === undefined) this.flags.set(flagId, { ...f, caseOpenedAtMs: nowMs });
+  }
+
+  /** 시험·로컬 대역은 키 등록·양도 이력을 갖지 않는다(운영은 DrizzleScannerGateStore가 표에서 읽는다) */
+  async flagReview(flagId: string): Promise<GateFlagReview | undefined> {
+    const f = this.flags.get(flagId);
+    if (!f) return undefined;
+    const ticket = this.tickets.get(f.ticketId);
+    const scans = [...this.scans.values()].filter((s) => s.eventId === f.eventId && s.ticketId === f.ticketId).sort(orderOf);
+    return {
+      flagId: f.flagId,
+      eventId: f.eventId,
+      ticketId: f.ticketId,
+      kind: f.kind,
+      awareness: f.awareness,
+      status: f.status,
+      note: f.note ?? null,
+      createdAtMs: Date.parse(f.createdAt),
+      resolvedAtMs: f.resolvedAt === undefined ? null : Date.parse(f.resolvedAt),
+      ticket: ticket ? { seatLabel: ticket.seatLabel ?? ticket.seatId, gateZone: ticket.gateZone, status: ticket.status } : null,
+      ...reviewHistoryOf({
+        holderAccountId: ticket?.accountId ?? null,
+        scans: scans.map((s) => ({
+          scannedAtMs: correctedMs(s),
+          gateZone: s.gateZone ?? '',
+          direction: s.direction,
+          method: s.method,
+          result: s.result,
+          reason: s.reason ?? null,
+          keyId: s.keyId ?? null,
+          inFlag: s.id === f.scanEventId,
+        })),
+        keys: [],
+      }),
+      transfers: [],
+    };
   }
 
   /** 그 티켓의 통과 기록을 보정 시각·기기 일련번호 순으로. 마지막이 지금 입장 상태다 */

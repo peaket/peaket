@@ -19,6 +19,9 @@ export { MemoryEnrollmentAttemptLimiter } from './adapters/memory-enrollment-att
 export { DrizzleScannerDeviceStore, DrizzleScannerDeviceCommandStore } from './adapters/db/drizzle-scanner-device-store.js';
 export { DrizzleScannerGateStore } from './adapters/db/drizzle-scanner-gate-store.js';
 export { PARTNER_TODO_EVENT_IDS_MAX, partnerTodoQueryHandlers, ticketPartnerTodoPackage } from './inbound/partner-todo.grpc.js';
+export { GateFlagCases, GATE_FLAG_CASES_EVERY_MS, type GateFlagCasesDeps } from './application/gate-flag-cases.js';
+export { gateFlagCaseEventKey, reviewHistoryOf, type GateFlagReview, type PendingGateFlagCase } from './domain/gate-flag-review.js';
+export { gateFlagReviewHandlers, ticketGateFlagReviewPackage } from './inbound/gate-flag-review.grpc.js';
 export { DrizzleScannerShiftStore } from './adapters/db/drizzle-scanner-shift-store.js';
 export { DrizzleEntryCloseStore } from './adapters/db/drizzle-entry-close-store.js';
 export { MemoryEnrollmentCodeStore } from './adapters/memory-enrollment-code-store.js';

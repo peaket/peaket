@@ -1533,6 +1533,14 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.ticket.v1.GateFlagReviewService/*
+    - from:
+        - source:
+            principals:
               - cluster.local/ns/core/sa/core-svc
       to:
         - operation:

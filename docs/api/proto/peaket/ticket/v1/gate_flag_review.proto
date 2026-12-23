@@ -1,0 +1,85 @@
+// ticket-svc가 제공하는 현장 확인 건의 대조 자료 계약(CS 처리함 '부정 의심'·'판단 불가' 건). 추천 적용 2026-12-23, ADR-0532.
+// 정본: docs/design/d5 §7.6 '현장 확인 결과 부정 의심·판단 불가' 행, docs/features/transfer-refund.md §7.1 '현장 확인 건을 남용 표시로 넘기기'.
+// 부르는 쪽: ops-svc만. 내부 gRPC 공유 토큰(x-peaket-internal-grpc-token)이 없거나 틀리면 UNAUTHENTICATED,
+// 호출자 머리 값(x-peaket-internal-grpc-caller)이 ops-svc가 아니면 PERMISSION_DENIED다.
+// 읽기라 멱등 키가 없다. 데드라인은 호출 한 번 2초 [가정]이다.
+// 공개키·keyId·QR·스태프 계정·기기 ID는 싣지 않는다. 키는 그 표 안의 차례 번호로만 가리킨다.
+syntax = "proto3";
+
+package peaket.ticket.v1;
+
+service GateFlagReviewService {
+  // 이상 표시 하나와 그 표의 스캔·키·양도 이력. 없는 표시면 NOT_FOUND.
+  rpc GetGateFlagReview(GetGateFlagReviewRequest) returns (GetGateFlagReviewResponse);
+}
+
+message GetGateFlagReviewRequest {
+  // 이상 표시 ID(gate_flag.id, UUID). CS 건의 target_ref와 같다. UUID가 아니면 INVALID_ARGUMENT
+  string flag_id = 1;
+}
+
+message GateFlagReviewScan {
+  // 보정한 스캔 시각(밀리초)
+  int64 scanned_at_ms = 1;
+  string gate_zone = 2;
+  // IN·OUT
+  string direction = 3;
+  // QR·OVERRIDE·VERIFY
+  string method = 4;
+  // PASS·REJECT·CHECK
+  string result = 5;
+  // 사유 코드(offline-gate §6.5). 없으면 빈 값
+  string reason = 6;
+  // 이 스캔에 쓴 키의 차례 번호(GateFlagReviewKey.number). 키가 없거나 그 표의 키가 아니면 0
+  int32 key_number = 7;
+  // 이 이상 표시에 든 스캔인가
+  bool in_flag = 8;
+}
+
+message GateFlagReviewKey {
+  // 등록 차례 번호(1부터)
+  int32 number = 1;
+  // ISSUE·REISSUE·TRANSFER·BOOTH
+  string reason = 2;
+  int64 registered_at_ms = 3;
+  // 폐기하지 않았으면 0
+  int64 revoked_at_ms = 4;
+  // 등록한 계정이 아래 suspect_account_id와 같은가
+  bool by_suspect = 5;
+}
+
+message GateFlagReviewTransfer {
+  // OFFERED·ACCEPTED·REJECTED·WITHDRAWN·EXPIRED·RECLAIMED
+  string status = 1;
+  int64 created_at_ms = 2;
+  // 아직 정해지지 않았으면 0
+  int64 decided_at_ms = 3;
+}
+
+message GetGateFlagReviewResponse {
+  string flag_id = 1;
+  string event_id = 2;
+  string ticket_id = 3;
+  // 이상 표시 종류(DUPLICATE 등)
+  string kind = 4;
+  // CONCURRENT·KNOWN
+  string awareness = 5;
+  // 지금 현장 확인 결과(OPEN·OK·SUSPECT·UNDETERMINED). CS 건을 연 뒤 책임자가 고쳤으면 건의 category와 다르다
+  string status = 6;
+  // 현장 책임자 메모(100자, 개인정보 금지). 없으면 빈 값
+  string note = 7;
+  int64 created_at_ms = 8;
+  int64 resolved_at_ms = 9;
+  // 아래 셋은 표를 찾지 못하면 빈 값이다
+  string seat_label = 10;
+  string gate_zone = 11;
+  string ticket_status = 12;
+  // 남용 표시로 넘길 계정: 이 표시에 든 가장 늦은 스캔의 키를 등록한 계정, 없으면 지금 보유자. 표를 찾지 못하면 빈 값
+  string suspect_account_id = 13;
+  // 시각 차례(오래된 것부터). 가장 늦은 50개 [가정]까지와 표시에 든 스캔
+  repeated GateFlagReviewScan scans = 14;
+  // 등록 차례. 가장 늦은 20개 [가정]까지
+  repeated GateFlagReviewKey keys = 15;
+  // 요청 차례. 가장 늦은 20개 [가정]까지
+  repeated GateFlagReviewTransfer transfers = 16;
+}

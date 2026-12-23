@@ -1,4 +1,5 @@
 // 스캐너 기기 원장·등록 코드·DPoP jti·목록/스캔/이상 표시 저장소의 포트(BUILD_ORDER GAT-170·GAT-180).
+import type { GateFlagReview, PendingGateFlagCase } from './gate-flag-review.js';
 import type {
   GateFlagPage,
   GateFlagStatus,
@@ -137,6 +138,11 @@ export interface ScannerGateStore {
   /** sinceMs 뒤에 만든 DUPLICATE 이상 표시 수(회차별 중복 입장 급증, GAT-360) */
   countDuplicateFlags(i: { eventId: string; sinceMs: number }): Promise<number>;
   resolveFlag(i: { eventId: string; flagId: string; status: GateFlagStatus; note?: string; resolvedBy: string; nowMs: number }): Promise<GateFlagView | undefined>;
+  /** CS 처리함에 아직 보내지 않은 '부정 의심'·'판단 불가' 결과를 적은 차례로(GAT-310, ADR-0532 결정 1) */
+  pendingFlagCases(limit: number): Promise<PendingGateFlagCase[]>;
+  markFlagCaseOpened(flagId: string, nowMs: number): Promise<void>;
+  /** 이상 표시 하나와 그 표의 스캔·키·양도 이력(ADR-0532 결정 2). 없는 표시면 undefined */
+  flagReview(flagId: string): Promise<GateFlagReview | undefined>;
 }
 
 export const SCANNER_GATE_STORE = Symbol('ticket.ScannerGateStore');
@@ -289,5 +295,5 @@ export interface EntryCloseCoreSink {
 
 /** ops-svc CS 처리함 POST /internal/v1/cs-cases. 2xx ∧ accepted true만 true */
 export interface ScannerCaseSink {
-  open(c: { eventKey: string; kind: 'SCANNER_UNREPORTED'; sourceId: string; category: string; createdAt: string; dueBaseAt: string }): Promise<boolean>;
+  open(c: { eventKey: string; kind: 'SCANNER_UNREPORTED' | 'FLAGGED'; sourceId: string; category: string; createdAt: string; dueBaseAt: string }): Promise<boolean>;
 }

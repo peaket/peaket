@@ -92,6 +92,7 @@ import type {
   CreateOpsArtist201,
   CreateOpsArtistBody,
   CreateOpsAuditCheckpointBody,
+  CreateOpsCaseAbuseFlagHandoverBody,
   CreateOpsCaseCancellationDecisionBody,
   CreateOpsCaseSystemRefundBody,
   CreateOpsCaseTicketReissue202,
@@ -137,6 +138,7 @@ import type {
   CreateOpsSettlementAdjustmentBody,
   CreateOpsSettlementDisputeDismissalBody,
   CsCase,
+  CsCaseAbuseHandover,
   CsCaseDetail,
   CsCasePage,
   DataRequest,
@@ -8551,6 +8553,142 @@ export const useCreateOpsCaseCancellationDecision = <TError = ErrorType<ProblemR
         TContext
       > => {
       return useMutation(getCreateOpsCaseCancellationDecisionMutationOptions(options), queryClient);
+    }
+    export type createOpsCaseAbuseFlagHandoverResponse200 = {
+  data: CsCaseAbuseHandover
+  status: 200
+}
+
+export type createOpsCaseAbuseFlagHandoverResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsCaseAbuseFlagHandoverResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsCaseAbuseFlagHandoverResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsCaseAbuseFlagHandoverResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsCaseAbuseFlagHandoverResponse412 = {
+  data: ProblemResponse
+  status: 412
+}
+
+export type createOpsCaseAbuseFlagHandoverResponse428 = {
+  data: ProblemResponse
+  status: 428
+}
+
+export type createOpsCaseAbuseFlagHandoverResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createOpsCaseAbuseFlagHandoverResponseSuccess = (createOpsCaseAbuseFlagHandoverResponse200) & {
+  headers: Headers;
+};
+export type createOpsCaseAbuseFlagHandoverResponseError = (createOpsCaseAbuseFlagHandoverResponse400 | createOpsCaseAbuseFlagHandoverResponse403 | createOpsCaseAbuseFlagHandoverResponse404 | createOpsCaseAbuseFlagHandoverResponse409 | createOpsCaseAbuseFlagHandoverResponse412 | createOpsCaseAbuseFlagHandoverResponse428 | createOpsCaseAbuseFlagHandoverResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsCaseAbuseFlagHandoverUrl = (caseId: string,) => {
+
+
+
+
+  return `/v1/ops/cases/${encodeURIComponent(String(caseId))}/abuse-flag-handover`
+}
+
+/**
+ * GAT-310, F-06-4, ADR-0532. 현장 책임자가 '부정 의심'·'판단 불가'로 기록해 열린 FLAGGED 건(category SUSPECT·UNDETERMINED)만 받는다. 그 건을 해결하고, 표시에 든 스캔의 키를 등록한 계정(없으면 보유자)의 남용 표시(ABUSE_FLAG, category ENTRY_SUSPECT) 건과 cs_lead 확인 승인 업무(BOOKING_RESTRICTION)를 한 트랜잭션에 만든다. 같은 계정의 열린 남용 표시 건이 있으면 그 건에 잇는다. 넘기기는 예매를 제한하지 않는다. 제한은 넘긴 사람이 아닌 cs_lead가 승인해야 걸린다. 같은 건을 다시 넘기면 같은 답이고(판을 보지 않는다) 남용 표시는 하나다. 확인 차례: 본문 400 → 404 → 종류 409 case-action-not-applicable → 이미 넘긴 건 200 → 이미 해결한 건 409 case-already-resolved → 428·412 → 대조 자료 503 → 계정 없음 409 case-action-not-applicable
+ * @summary 현장 확인 건을 남용 표시 건으로 넘기기(CS 담당자)
+ */
+export const createOpsCaseAbuseFlagHandover = async (caseId: string,
+    createOpsCaseAbuseFlagHandoverBody: CreateOpsCaseAbuseFlagHandoverBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsCaseAbuseFlagHandoverResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsCaseAbuseFlagHandoverResponseSuccess>(getCreateOpsCaseAbuseFlagHandoverUrl(caseId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createOpsCaseAbuseFlagHandoverBody)
+  }
+);}
+
+
+
+
+
+export const getCreateOpsCaseAbuseFlagHandoverMutationKey = () => ['createOpsCaseAbuseFlagHandover'] as const;
+
+export const getCreateOpsCaseAbuseFlagHandoverMutationOptions = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsCaseAbuseFlagHandover>>, TError,CreateOpsCaseAbuseFlagHandoverMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createOpsCaseAbuseFlagHandover>>, TError,CreateOpsCaseAbuseFlagHandoverMutationVariables, TContext> => {
+
+const mutationKey = getCreateOpsCaseAbuseFlagHandoverMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsCaseAbuseFlagHandover>>, CreateOpsCaseAbuseFlagHandoverMutationVariables> = (props) => {
+          const {caseId,data} = props ?? {};
+
+          return  createOpsCaseAbuseFlagHandover(caseId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateOpsCaseAbuseFlagHandoverMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsCaseAbuseFlagHandover>>>
+    export type CreateOpsCaseAbuseFlagHandoverMutationBody = BodyType<CreateOpsCaseAbuseFlagHandoverBody>
+    export type CreateOpsCaseAbuseFlagHandoverMutationError = ErrorType<ProblemResponse>
+    export type CreateOpsCaseAbuseFlagHandoverMutationVariables = {caseId: string;data: BodyType<CreateOpsCaseAbuseFlagHandoverBody>}
+
+    /**
+ * @summary 현장 확인 건을 남용 표시 건으로 넘기기(CS 담당자)
+ */
+export const useCreateOpsCaseAbuseFlagHandover = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsCaseAbuseFlagHandover>>, TError,CreateOpsCaseAbuseFlagHandoverMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createOpsCaseAbuseFlagHandover>>,
+        TError,
+        CreateOpsCaseAbuseFlagHandoverMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateOpsCaseAbuseFlagHandoverMutationOptions(options), queryClient);
     }
     export type createOpsCaseSystemRefundResponse201 = {
   data: ApprovalRequest

@@ -100,7 +100,7 @@ import {
 } from './modules/investigations/index.js';
 import { GrantPriority, ResolveFraudObjection, WithdrawPriority } from './modules/priority/index.js';
 import { HttpCoreSaleSchedule, UnavailableSaleSchedule } from './modules/readiness/index.js';
-import { HttpTicketIssueRequeue, PromCsCaseSignals, PromCsDispatchSignals, ReceiveCaseRequested, loadBusinessCalendar } from './modules/cases/index.js';
+import { GrpcGateFlagReviews, HttpTicketIssueRequeue, PromCsCaseSignals, PromCsDispatchSignals, ReceiveCaseRequested, loadBusinessCalendar } from './modules/cases/index.js';
 import { csAppealPortsFromEnv } from './cs-appeal-wiring.js';
 import { PromFanLookupSignals, RedisUnmaskDailyCounter, fanLookupWiringFromEnv } from './modules/fan-lookup/index.js';
 
@@ -467,6 +467,7 @@ const service = await createService({
       ...(csAppealPorts.holds ? { holds: csAppealPorts.holds } : {}),
       signals: csDispatchSignals,
     },
+    ...(ticketGrpcUrl ? { gateFlagReviews: new GrpcGateFlagReviews({ address: ticketGrpcUrl, ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) }) } : {}),
     ...(purchaseUrl ? { ticketReissue: new HttpTicketIssueRequeue(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: purchaseUrl, timeoutCapMs: 3_000 }), internalToken) } : {}),
   }),
 });

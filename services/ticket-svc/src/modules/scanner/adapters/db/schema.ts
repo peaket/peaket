@@ -182,9 +182,12 @@ export const gateFlag = pgTable(
     resolvedAt: at('resolved_at'),
     note: text('note'),
     createdAt: at('created_at').notNull(),
+    /** ops-svc가 이 결과를 CS 처리함 건으로 받은 시각(마이그레이션 0029, ADR-0532). 비면 다시 보낸다 */
+    caseOpenedAt: at('case_opened_at'),
   },
   (t) => [
     index('gate_flag_event_created_idx').on(t.eventId, t.createdAt, t.id),
+    index('gate_flag_case_pending_idx').on(t.resolvedAt, t.id).where(sql`${t.caseOpenedAt} IS NULL AND ${t.status} IN ('SUSPECT', 'UNDETERMINED')`),
     check('gate_flag_kind_check', sql`${t.kind} IN ('DUPLICATE', 'NO_EXIT', 'AFTER_CANCEL', 'OUT_OF_SESSION', 'AFTER_CLOSE', 'TIME_UNCERTAIN', 'OVERRIDE_REVIEW', 'STALE_VERSION')`),
     check('gate_flag_awareness_check', sql`${t.awareness} IN ('CONCURRENT', 'KNOWN')`),
     check('gate_flag_status_check', sql`${t.status} IN ('OPEN', 'OK', 'SUSPECT', 'UNDETERMINED')`),

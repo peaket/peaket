@@ -42,7 +42,7 @@ function dueTextOf(c: Pick<CaseView, 'progressDueAt' | 'resultDueAt'>): string {
 
 const STATUS_LABELS: Readonly<Record<string, string>> = { OPEN: '열림', IN_PROGRESS: '진행 중', RESOLVED: '해결' };
 
-const CATEGORY_LABELS: Readonly<Record<string, string>> = { CANCEL_COUNT: '고객 취소 수' };
+const CATEGORY_LABELS: Readonly<Record<string, string>> = { CANCEL_COUNT: '고객 취소 수', ENTRY_SUSPECT: '현장 확인 부정 의심' };
 
 /** 사유 범주 이름. 모르는 값은 원값을 그대로 두지 않고 '—' */
 export function abuseCategoryLabel(category: string | null | undefined): string {
@@ -52,6 +52,7 @@ export function abuseCategoryLabel(category: string | null | undefined): string 
 const CS_ROLES: ReadonlySet<string> = new Set(['cs_agent', 'cs_lead', 'operator', 'commander']);
 
 const FLAG_GUIDE = '지난 30일 고객 취소 50장 이상으로 표시된 계정입니다. 시스템은 표시만 하고, CS 책임자가 확인해야 예매 제한이 걸립니다. 확인 전에는 예매할 수 있습니다. 이 건은 확인 결과에 따라 시스템이 닫습니다.';
+const ENTRY_GUIDE = 'CS 담당자가 현장 확인 건을 대조해 넘긴 계정입니다. 넘긴 사람이 아닌 CS 책임자가 확인해야 예매 제한이 걸립니다. 확인 전에는 예매할 수 있습니다. 이 건은 확인 결과에 따라 시스템이 닫습니다.';
 const APPEAL_GUIDE = '기한 안에 들어온 소명입니다. 인정·반려는 CS 책임자가 승인 업무에서 합니다. 이 건은 결정 뒤 시스템이 닫습니다.';
 
 const approvalHrefOf = (approvalId: string | null | undefined): string => (approvalId ? `/cs/approvals/${approvalId}` : '/cs/approvals');
@@ -73,7 +74,7 @@ export function abuseFlagPanelOf(c: CaseView | null | undefined, role: string, a
     category: abuseCategoryLabel(c.category),
     targetRef: c.targetRef,
     fanHref: `/customers/${c.targetRef}`,
-    guide: FLAG_GUIDE,
+    guide: c.category === 'ENTRY_SUSPECT' ? ENTRY_GUIDE : FLAG_GUIDE,
     dueText: dueTextOf(c),
     approvalLabel: '확인 승인 업무 열기',
     approvalHref: approvalHrefOf(approvalId),

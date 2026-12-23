@@ -360,6 +360,8 @@ workloads:
           peaket.ticket.v1.AccountMergeCheckService: [identity-svc]
           # 팬 조회의 티켓·양도 읽기(ticket.proto 머리 주석 '부르는 쪽: ops-svc만', SCR-066, 2026-12-03)
           peaket.ticket.v1.FanTicketQueryService: [ops-svc]
+          # 현장 확인 건의 대조 자료(ADR-0532, gate_flag_review.proto 머리 주석 '부르는 쪽: ops-svc만', GAT-310)
+          peaket.ticket.v1.GateFlagReviewService: [ops-svc]
           # 파트너 홈 할 일 카드의 미처리 이상 표시 개수(ADR-0506 결정 1·2, partner_todo.proto 머리 주석 '부르는 쪽: core-svc만', F-07-12-todo)
           peaket.ticket.v1.PartnerTodoQueryService: [core-svc]
           peaket.ticket.v1.ScannerDeviceLookupService: [identity-svc]

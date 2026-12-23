@@ -26,7 +26,7 @@ export interface CsCase {
   progressDueAt?: string;
   resultDueAt?: string;
   status?: CsCaseStatus;
-  /** 건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364) */
+  /** 건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 현장 확인 건이면 SUSPECT·UNDETERMINED, 남용 표시면 CANCEL_COUNT·ENTRY_SUSPECT, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364) */
   category?: string;
   /**
      * 담당 관리 계정 ID. 이름은 싣지 않는다. cs_agent는 자기만 맡고 풀며, cs_lead는 활성 CS 담당자 누구에게나 맡긴다(ADR-0364 결정 5)

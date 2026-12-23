@@ -1,15 +1,15 @@
 // BOOKING_RESTRICTION 승인 업무(남용 제한 확인·소명 풀기)의 Drizzle 판(ops DB approval_request·approval_vote, F-06-4 남은 몫 2026-12-04, ADR-0422 결정 4).
 // kind BOOKING_RESTRICTION, reason_code ABUSE_FLAG(걸기 확인, target_ref = 남용 표시 건 ID)·APPEAL(소명 풀기, target_ref = 소명 ID), target_account_id = 계정,
-// 요청자는 시스템(requester_role system), 승인 인원은 cs_lead 1인(required_approvals 1, docs/data.md approval_request). 처리 기한은 execution_due_at(ops 0060).
+// 요청자는 시스템(requester_role system)이나 현장 확인 건을 넘긴 CS 담당자(ADR-0532), 승인 인원은 cs_lead 1인(required_approvals 1, docs/data.md approval_request). 처리 기한은 execution_due_at(ops 0060).
 // 승인 ID는 갈래·대상이 정해 같은 건·소명에 둘 생기지 않는다(ON CONFLICT DO NOTHING). 상태는 from일 때만 바꾸고 판을 1 올린다(비교 뒤 바꾸기).
 import { sql } from 'drizzle-orm';
-import type { Database } from '@peaket/platform';
+import type { Database, DbTransaction } from '@peaket/platform';
 import type { BookingRestrictionApproval, BookingRestrictionApprovalStore, BookingRestrictionReason } from '../../domain/abuse-restriction.js';
 import type { FraudApprovalStatus } from '../../domain/fraud-action.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ms = (v: Date | string | null | undefined): number | null => (v === null || v === undefined ? null : new Date(v).getTime());
-const COLUMNS = sql`id, reason_code, target_ref, target_account_id, reason_text, requested_by, status, due_at, execution_due_at, approver_id, close_reason, created_at, updated_at, version`;
+const COLUMNS = sql`id, reason_code, target_ref, target_account_id, reason_text, requested_by, requester_role, status, due_at, execution_due_at, approver_id, close_reason, created_at, updated_at, version`;
 
 interface Row {
   id: string;
@@ -18,6 +18,7 @@ interface Row {
   target_account_id: string;
   reason_text: string;
   requested_by: string;
+  requester_role: string;
   status: string;
   due_at: Date | string;
   execution_due_at: Date | string | null;
@@ -35,6 +36,7 @@ const recordOf = (r: Row): BookingRestrictionApproval => ({
   targetAccountId: r.target_account_id,
   reasonText: r.reason_text,
   requestedBy: r.requested_by,
+  requesterRole: r.requester_role,
   status: r.status as FraudApprovalStatus,
   dueAtMs: ms(r.due_at) ?? 0,
   executionDueAtMs: ms(r.execution_due_at),
@@ -49,11 +51,13 @@ const rowsOf = (r: unknown): Row[] => (r as { rows: Row[] }).rows;
 export class DrizzleBookingRestrictionApprovals implements BookingRestrictionApprovalStore {
   constructor(private readonly database: Database) {}
 
-  async insert(r: BookingRestrictionApproval): Promise<boolean> {
-    const out = await this.database.db.execute(sql`
+  async insert(r: BookingRestrictionApproval, tx?: unknown): Promise<boolean> {
+    // type-escape: 포트가 드라이버 형을 모르게 tx를 unknown으로 받는다. 넘기는 쪽은 같은 DB의 cs_case 저장소뿐이다 ADR-0532
+    const executor = (tx as DbTransaction | undefined) ?? this.database.db;
+    const out = await executor.execute(sql`
       insert into approval_request (id, kind, target_ref, target_account_id, reason_code, reason_text, requested_by, requester_role, required_approvals, status, due_at,
                                     execution_due_at, approver_id, close_reason, created_at, updated_at, version)
-      values (${r.approvalId}::uuid, 'BOOKING_RESTRICTION', ${r.targetRef}, ${r.targetAccountId}::uuid, ${r.reasonCode}, ${r.reasonText}, ${r.requestedBy}::uuid, 'system', 1, ${r.status},
+      values (${r.approvalId}::uuid, 'BOOKING_RESTRICTION', ${r.targetRef}, ${r.targetAccountId}::uuid, ${r.reasonCode}, ${r.reasonText}, ${r.requestedBy}::uuid, ${r.requesterRole}, 1, ${r.status},
               ${new Date(r.dueAtMs)}::timestamptz, ${r.executionDueAtMs === null ? null : new Date(r.executionDueAtMs)}::timestamptz, ${r.approverId}::uuid, ${r.closeReason},
               ${new Date(r.createdAtMs)}::timestamptz, ${new Date(r.updatedAtMs)}::timestamptz, ${r.version})
       on conflict (id) do nothing`);

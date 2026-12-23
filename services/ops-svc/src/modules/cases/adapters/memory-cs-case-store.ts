@@ -6,6 +6,7 @@
 // 소명 ID → 계정 링크(appeal_account)를 적으면 그 소명 건에서 링크를 기다리던(APPEAL_ACCOUNT_MISSING) 병합 막기 호출을 지금으로 당긴다.
 import { idempotencyKeyReused, idempotencyRequestInProgress } from '@peaket/platform';
 import type { AuditChain, AuditRecord } from '../../audit/index.js';
+import { flaggedCaseIdOfKey, handoverEventKey, type AbuseHandoverStore, type HandoverWrite } from '../domain/abuse-handover.js';
 import { compareByDue, newCsCase, nextDueOf, type CsCase, type CsCaseKind, type CsCaseListQuery, type CsCaseOpenInput, type CsCaseReceiveResult, type CsCaseStore } from '../domain/cs-case.js';
 import {
   ACCOUNT_HOLD_CALLS,
@@ -39,7 +40,7 @@ const plusYears = (ms: number, years: number): number => {
   return d.getTime();
 };
 
-export class MemoryCsCaseStore implements CsCaseStore, CsAppealStore {
+export class MemoryCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHandoverStore {
   readonly cases = new Map<string, CsCase>();
   /** cs_case_request: eventKey → caseId */
   readonly requests = new Map<string, { caseId: string; kind: CsCaseKind; receivedAtMs: number }>();
@@ -143,6 +144,42 @@ export class MemoryCsCaseStore implements CsCaseStore, CsAppealStore {
       this.dispatch.set(next.caseId, rows);
     }
     return true;
+  }
+
+  // ---- 현장 확인 건을 남용 표시로 넘기기(GAT-310, ADR-0532) ----
+
+  async handOver(w: HandoverWrite): Promise<{ abuseCase: CsCase; opened: boolean } | undefined> {
+    const flagged = this.cases.get(w.resolved.caseId);
+    if (!flagged || flagged.version !== w.expectedVersion) return undefined;
+    const existing = this.#openOf(w.open.kind, w.open.targetRef);
+    const abuseCase = existing ?? newCsCase(w.open);
+    const key = handoverEventKey(flagged.caseId);
+    this.cases.set(flagged.caseId, w.resolved);
+    this.cases.set(abuseCase.caseId, abuseCase);
+    this.requests.set(key, { caseId: abuseCase.caseId, kind: 'ABUSE_FLAG', receivedAtMs: w.open.nowMs });
+    try {
+      await w.inTx(undefined, abuseCase);
+      await this.audit?.append(w.audit(abuseCase));
+    } catch (err) {
+      // DB 저장소의 한 트랜잭션과 같이 모두 되돌린다
+      this.cases.set(flagged.caseId, flagged);
+      if (!existing) this.cases.delete(abuseCase.caseId);
+      this.requests.delete(key);
+      throw err;
+    }
+    return { abuseCase, opened: !existing };
+  }
+
+  async handoverOf(flaggedCaseId: string): Promise<CsCase | undefined> {
+    const r = this.requests.get(handoverEventKey(flaggedCaseId));
+    return r ? this.cases.get(r.caseId) : undefined;
+  }
+
+  async handedOverTo(abuseCaseId: string, limit: number): Promise<CsCase[]> {
+    return [...this.requests]
+      .filter(([, r]) => r.caseId === abuseCaseId)
+      .flatMap(([key]) => this.cases.get(flaggedCaseIdOfKey(key) ?? '') ?? [])
+      .slice(0, limit);
   }
 
   async markAlerted(caseId: string, marks: { readonly dueSoonForMs?: number; readonly overdueForMs?: number }): Promise<void> {

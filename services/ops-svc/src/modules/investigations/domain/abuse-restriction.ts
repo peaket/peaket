@@ -31,6 +31,8 @@ export interface BookingRestrictionApproval {
   readonly targetAccountId: string;
   readonly reasonText: string;
   readonly requestedBy: string;
+  /** 요청자 역할. 시스템 표시·소명이면 system, 사람이 현장 확인 건에서 넘겼으면 그 사람의 역할(ADR-0532) */
+  readonly requesterRole: string;
   readonly status: FraudApprovalStatus;
   readonly dueAtMs: number;
   readonly executionDueAtMs: number | null;
@@ -43,8 +45,8 @@ export interface BookingRestrictionApproval {
 
 /** BOOKING_RESTRICTION 승인 업무 저장소(ops approval_request, ADR-0422 결정 4) */
 export interface BookingRestrictionApprovalStore {
-  /** 넣는다. 같은 승인 ID(같은 갈래·대상)가 이미 있으면 그대로 두고 false */
-  insert(r: BookingRestrictionApproval): Promise<boolean>;
+  /** 넣는다. 같은 승인 ID(같은 갈래·대상)가 이미 있으면 그대로 두고 false. tx는 부르는 쪽의 DB 트랜잭션이다(메모리판은 쓰지 않는다) */
+  insert(r: BookingRestrictionApproval, tx?: unknown): Promise<boolean>;
   get(approvalId: string): Promise<BookingRestrictionApproval | null>;
   list(q: { status?: readonly string[]; limit: number }): Promise<BookingRestrictionApproval[]>;
   /** from 상태일 때만 바꾸고 판을 1 올린다(비교 뒤 바꾸기). approverId·reason이 있으면 승인 표를 남긴다 */

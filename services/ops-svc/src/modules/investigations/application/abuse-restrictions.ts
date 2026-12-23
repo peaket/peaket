@@ -13,7 +13,7 @@
 //   건 해결이 실패하면 승인은 EXECUTING에 남아 다음 마무리가 다시 한다.
 import { randomUUID } from 'node:crypto';
 import type { ApprovalReauthVerifier, OpsActor } from '../../payouts/index.js';
-import { addBusinessDays, weekendOnlyCalendar, type ApprovalFailureCases, type BusinessCalendar } from '../../cases/index.js';
+import { addBusinessDays, weekendOnlyCalendar, type AbuseConfirmations, type ApprovalFailureCases, type BusinessCalendar } from '../../cases/index.js';
 import { bareProblem } from './bare-problem.js';
 import {
   ABUSE_APPEAL_DAYS,
@@ -46,6 +46,8 @@ const EXECUTION_BUSINESS_DAYS = 1;
 const EXECUTION_DEADLINE = 'EXECUTION_DEADLINE';
 const iso = (ms: number): string => new Date(ms).toISOString();
 const APPROVER_ROLE = 'cs_lead';
+/** 아직 승인·반려할 수 있는 상태 */
+const OPEN_STATUSES: ReadonlySet<string> = new Set(['PENDING_APPROVAL', 'FAILED']);
 const NOTES: Record<BookingRestrictionReason, { done: string; rejected: string }> = {
   ABUSE_FLAG: { done: '남용 기준을 확인해 예매 제한을 걸었음(시스템이 닫음)', rejected: '남용 표시 확인을 반려해 예매 제한을 걸지 않음(시스템이 닫음)' },
   APPEAL: { done: '소명을 받아들여 예매 제한을 풀었음(시스템이 닫음)', rejected: '소명을 받아들이지 않아 예매 제한을 유지함(시스템이 닫음)' },
@@ -89,6 +91,17 @@ export class AbuseRestrictions {
     await this.#request('ABUSE_FLAG', c.caseId, c.targetRef, '취소 남용 기준(지난 30일 고객 취소 50장) 확인', nowMs);
   }
 
+  /** 현장 확인 건을 넘길 때 CS 처리함이 쓰는 면(GAT-310, ADR-0532 결정 3·5·6) */
+  readonly confirmations: AbuseConfirmations = {
+    restricted: async (accountId, nowMs) => (await this.d.rows.activeOfAccount(accountId, nowMs)).length > 0,
+    closed: async (abuseCaseId, nowMs) => {
+      const r = await this.d.approvals.get(bookingRestrictionApprovalId('ABUSE_FLAG', abuseCaseId));
+      if (!r) return false;
+      return r.status !== 'EXECUTING' && (!OPEN_STATUSES.has(r.status) || nowMs >= r.dueAtMs);
+    },
+    requestIn: (tx, i) => this.#request('ABUSE_FLAG', i.abuseCaseId, i.accountId, i.reasonText, i.nowMs, { requestedBy: i.requestedBy, requesterRole: i.requesterRole, tx }),
+  };
+
   /** 그 제한 ID가 사유 ABUSE 제한이면 그 행(소명 경로가 이쪽으로 넘길지 본다). 아니면 undefined */
   async abuseRestrictionOf(restrictionId: string): Promise<RestrictionRowOfApproval | undefined> {
     const row = await this.d.rows.restrictionOf(restrictionId);
@@ -114,14 +127,22 @@ export class AbuseRestrictions {
     return { result: 'SUBMITTED' };
   }
 
-  async #request(reason: BookingRestrictionReason, targetRef: string, accountId: string, text: string, nowMs: number): Promise<void> {
-    await this.d.approvals.insert({
+  async #request(
+    reason: BookingRestrictionReason,
+    targetRef: string,
+    accountId: string,
+    text: string,
+    nowMs: number,
+    by: { requestedBy: string; requesterRole: string; tx?: unknown } = { requestedBy: SYSTEM_REQUESTER, requesterRole: 'system' },
+  ): Promise<void> {
+    const request: BookingRestrictionApproval = {
       approvalId: bookingRestrictionApprovalId(reason, targetRef),
       reasonCode: reason,
       targetRef,
       targetAccountId: accountId,
       reasonText: text,
-      requestedBy: SYSTEM_REQUESTER,
+      requestedBy: by.requestedBy,
+      requesterRole: by.requesterRole,
       status: 'PENDING_APPROVAL',
       dueAtMs: addBusinessDays(this.#calendar, nowMs, ABUSE_APPROVAL_BUSINESS_DAYS),
       executionDueAtMs: null,
@@ -130,7 +151,8 @@ export class AbuseRestrictions {
       createdAtMs: nowMs,
       updatedAtMs: nowMs,
       version: 1,
-    });
+    };
+    await this.d.approvals.insert(request, by.tx);
   }
 
   async exists(approvalId: string): Promise<boolean> {
@@ -138,9 +160,8 @@ export class AbuseRestrictions {
   }
 
   async list(filter: { status?: readonly string[] | undefined; awaitingMyApproval?: boolean | undefined; requestedByMe?: boolean | undefined; limit: number }, actor: OpsActor): Promise<{ items: Record<string, unknown>[] }> {
-    if (filter.requestedByMe) return { items: [] };
     const rows = await this.d.approvals.list({ ...(filter.status ? { status: filter.status } : {}), limit: filter.limit });
-    return { items: rows.filter((r) => !filter.awaitingMyApproval || this.#canApprove(r, actor)).map((r) => this.view(r, actor)) };
+    return { items: rows.filter((r) => (!filter.awaitingMyApproval || this.#canApprove(r, actor)) && (!filter.requestedByMe || r.requestedBy === actor.accountId)).map((r) => this.view(r, actor)) };
   }
 
   async get(approvalId: string, actor: OpsActor): Promise<Record<string, unknown>> {
@@ -161,7 +182,7 @@ export class AbuseRestrictions {
       requiredApprovals: 1,
       approvals: r.approverId ? [r.approverId] : [],
       status: r.status,
-      requestedBy: { adminAccountId: r.requestedBy, displayName: null, role: 'system' },
+      requestedBy: { adminAccountId: r.requestedBy, displayName: null, role: r.requesterRole },
       requestedAt: iso(r.createdAtMs),
       canApprove: this.#canApprove(r, actor),
       dueAt: iso(r.dueAtMs),
@@ -171,7 +192,12 @@ export class AbuseRestrictions {
   }
 
   #canApprove(r: BookingRestrictionApproval, actor: OpsActor): boolean {
-    return (r.status === 'PENDING_APPROVAL' || r.status === 'FAILED') && actor.role === APPROVER_ROLE;
+    return OPEN_STATUSES.has(r.status) && actor.role === APPROVER_ROLE && r.requestedBy !== actor.accountId;
+  }
+
+  /** 현장 확인 건을 넘긴 사람은 그 표시를 스스로 승인·반려하지 못한다(ADR-0532 결정 5) */
+  #assertNotRequester(r: BookingRestrictionApproval, actor: OpsActor): void {
+    if (r.requestedBy === actor.accountId) throw bareProblem('approval-self-not-allowed', 403, '요청자는 승인할 수 없습니다');
   }
 
   /** 만료 시각이 지났으면 EXPIRED로 닫고 409(건은 열린 채 둔다, ADR-0422 결정 4) */
@@ -193,6 +219,7 @@ export class AbuseRestrictions {
     if (!r) throw bareProblem('not-found', 404, '승인 업무를 찾을 수 없습니다');
     await this.#assertOpen(r, ifMatch, nowMs);
     if (actor.role !== APPROVER_ROLE) throw bareProblem('approval-role-required', 403, 'cs_lead만 예매 제한을 확인할 수 있습니다');
+    this.#assertNotRequester(r, actor);
     if (!this.d.reauth || !reauthToken) throw bareProblem('reauth-required', 403, '재인증이 필요합니다');
     let verified: { accountId: string };
     try {
@@ -231,6 +258,7 @@ export class AbuseRestrictions {
     await this.#assertOpen(r, ifMatch, nowMs);
     // 반려도 승인 역할(cs_lead)만 한다. openapi 반려 경로는 commander도 받지만 이 종류의 승인 역할이 아니다(ADR-0422 결정 4)
     if (actor.role !== APPROVER_ROLE) throw bareProblem('approval-role-required', 403, 'cs_lead만 예매 제한 확인을 반려할 수 있습니다');
+    this.#assertNotRequester(r, actor);
     // openapi createOpsApprovalRequestRejection: 앞뒤 공백을 빼면 비는 사유는 400 invalid-body
     const text = reason.trim();
     if (text === '') throw bareProblem('invalid-body', 400, '반려 사유를 적어 주세요');

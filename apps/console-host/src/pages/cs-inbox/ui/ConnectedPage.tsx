@@ -5,7 +5,7 @@
 // 추가 검증 이의(F-06-7 GAT-280, B-T28 ⑦, d5 §7.6): 이의 건은 '이의 심사' 패널(appealPanelOf 값)과 [이의 인정]·[이의 기각] → 확인 대화상자 →
 // 이의 결정 생성 호출(If-Match·Idempotency-Key를 싣는다)이고 [일반 해결] 단추가 없다. 요청 키는 대화상자를 열 때 하나 만들고,
 // 네트워크 실패·503·처리 중 뒤 다시 누르면 같은 키, 성공·그 밖 4xx 뒤에는 버린다(decisionKeyAfter). 202 뒤 상세를 다시 읽는다.
-import { type KeyboardEvent, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
+import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
 import { useLayout } from '@/shared/lib/layout';
@@ -43,9 +43,11 @@ import {
   type ReviewDetail,
   type VerificationAppealView,
 } from '../model/live';
+import { entryReviewCategoryLabel, entryReviewOf, handedOverFromOf, handoverErrorOf, type EntryReviewView } from '../model/entry-review';
 import { inquiryRecordOf, type InquiryRecord } from '../model/inquiry-record';
 import { replyAvailability, replyIssue, replyProblem, type InquiryReplyKind } from '../model/inquiry-reply';
 import { AbuseFlagPanel } from './AbuseFlagPanel';
+import { EntryReviewPanel, HandedOverFrom } from './EntryReviewPanel';
 import { ViewerNotice } from './ViewerNotice';
 import { NotificationDeliveriesPanel } from './NotificationDeliveriesPanel';
 import { InquiryRecordPanel } from './InquiryRecordPanel';
@@ -62,7 +64,7 @@ type ListLoad = { kind: 'loading' } | { kind: 'ready'; items: CaseView[]; nextCu
 type DetailLoad =
   | { kind: 'none' }
   | { kind: 'loading' }
-  | { kind: 'ready'; c: CaseView; version: number; appeal: VerificationAppealView | null; record: InquiryRecord; approvalId: string | null }
+  | { kind: 'ready'; c: CaseView; version: number; appeal: VerificationAppealView | null; record: InquiryRecord; approvalId: string | null; entryReview: EntryReviewView | null; handedOverFrom: ReturnType<typeof handedOverFromOf> }
   | { kind: 'missing' }
   | { kind: 'error'; text: string };
 type AppealOutcome = 'ACCEPTED' | 'REJECTED';
@@ -197,7 +199,7 @@ export function ConnectedPage() {
       else {
         const approvalId = await loadRelatedApproval(c);
         // 문의가 이어진 건은 같은 응답의 messages 칸이 문의 기록이다(F-06-5 K4, 칸이 없으면 못 읽음)
-        setDetail({ kind: 'ready', c, version, appeal: c.kind === 'VERIFICATION_APPEAL' ? verificationAppealOf(r.data) : null, record: inquiryRecordOf(r.data, c.kind), approvalId });
+        setDetail({ kind: 'ready', c, version, appeal: c.kind === 'VERIFICATION_APPEAL' ? verificationAppealOf(r.data) : null, record: inquiryRecordOf(r.data, c.kind), approvalId, entryReview: entryReviewOf(r.data, c), handedOverFrom: handedOverFromOf(r.data) });
         void loadReview(c);
       }
     } catch (e) {
@@ -261,6 +263,8 @@ export function ConnectedPage() {
           appeal: prev.kind === 'ready' ? prev.appeal : null,
           record: prev.kind === 'ready' ? prev.record : { state: 'none' },
           approvalId: prev.kind === 'ready' ? prev.approvalId : null,
+          entryReview: prev.kind === 'ready' ? prev.entryReview : null,
+          handedOverFrom: prev.kind === 'ready' ? prev.handedOverFrom : [],
         }));
       else await loadDetail(c.caseId);
       if (body.status === 'RESOLVED') setNote('');
@@ -272,6 +276,24 @@ export function ConnectedPage() {
       if (mapped.kind === 'stale' || mapped.kind === 'precondition-required') setStale(true);
       else if (mapped.kind === 'note-required') showNoteError(mapped.text);
       else setNotice({ tone: 'bad', text: mapped.text });
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  /** 현장 확인 건을 남용 표시로 넘긴다(GAT-310, ADR-0532). 다시 눌러도 서버가 같은 표시를 답한다 */
+  const handOverToAbuseFlag = async (c: CaseView, version: number, reason: string) => {
+    setBusy(true);
+    setNotice(null);
+    try {
+      const { createOpsCaseAbuseFlagHandover } = await ops();
+      await createOpsCaseAbuseFlagHandover(c.caseId, { reason }, { headers: { 'If-Match': ifMatchOf(version) } });
+      await loadDetail(c.caseId);
+      await loadList(filter);
+    } catch (e) {
+      const p = handoverErrorOf(e);
+      setNotice({ tone: 'bad', text: p.text });
+      if (p.reload) setStale(true);
     } finally {
       setBusy(false);
     }
@@ -662,7 +684,20 @@ export function ConnectedPage() {
                 onSystemRefund={() => void requestSystemRefund(selected.c)}
                 reissueBusy={reissueBusy}
                 onReissue={() => void requestTicketReissue(selected.c)}
-              />
+              >
+                {selected.entryReview ? (
+                  <EntryReviewPanel
+                    key={selected.c.caseId}
+                    view={selected.entryReview}
+                    c={selected.c}
+                    role={role}
+                    busy={busy}
+                    onReload={() => void loadDetail(selected.c.caseId)}
+                    onHandover={(reason) => void handOverToAbuseFlag(selected.c, selected.version, reason)}
+                  />
+                ) : null}
+                <HandedOverFrom items={selected.handedOverFrom} />
+              </CaseDetail>
             ) : null}
             {selected ? <InquiryRecordPanel record={selected.record} onReload={() => void loadDetail(selected.c.caseId)} /> : null}
             {selected ? (
@@ -743,6 +778,8 @@ interface CaseDetailProps {
   onSystemRefund(): void;
   reissueBusy: boolean;
   onReissue(): void;
+  /** 판단에 쓰는 자료. 결과 메모보다 먼저 보인다 */
+  children?: ReactNode;
 }
 
 function CaseDetail(p: CaseDetailProps) {
@@ -781,7 +818,7 @@ function CaseDetail(p: CaseDetailProps) {
         <dt>대상</dt>
         <dd className="mono t-xs">{c.targetRef}</dd>
         <dt>세부</dt>
-        <dd>{abusePanel?.category ?? (c.category || '—')}</dd>
+        <dd>{abusePanel?.category ?? entryReviewCategoryLabel(c) ?? (c.category || '—')}</dd>
         <dt>기한</dt>
         <dd>
           <span className={`badge badge-${badge.tone}`}>{badge.label}</span> {dueText(c)}
@@ -807,6 +844,8 @@ function CaseDetail(p: CaseDetailProps) {
       </dl>
 
       {abusePanel ? <AbuseFlagPanel panel={abusePanel} /> : null}
+
+      {p.children}
 
       {panel ? <AppealReview panel={panel} /> : null}
 

@@ -98,7 +98,8 @@ export function restrictionSummaryOf(view: ApprovalView | null | undefined): Res
     targetRef: view.targetRef,
     targetHref: branch === 'ABUSE_FLAG' ? `/cs/inbox/${view.targetRef}` : '/cs/inbox?kind=APPEAL',
     targetLinkLabel: branch === 'ABUSE_FLAG' ? '남용 표시 건 열기' : '소명 건 목록 열기',
-    reasonCategory: REASON_CATEGORIES[branch],
+    // 사람이 넘긴 남용 표시는 현장 확인 건에서 왔다(ADR-0532). 시스템 표시는 고객 취소 수다
+    reasonCategory: branch === 'ABUSE_FLAG' && requester !== '시스템' ? '현장 확인 부정 의심' : REASON_CATEGORIES[branch],
     reasonText: view.reasonText,
     requesterText: requester,
     requestedAtText: kstText(view.requestedAt),
@@ -163,6 +164,7 @@ export interface RestrictionError {
 export function restrictionErrorOf(problem: unknown, status: number): RestrictionError {
   const type = typeOf(isRecord(problem) ? problem.type : undefined);
   if (status === 403 && type === 'reauth-required') return { kind: 'reauth', text: '재인증이 만료되었거나 이미 썼습니다. 다시 본인확인한 뒤 확인해 주세요.' };
+  if (status === 403 && type === 'approval-self-not-allowed') return { kind: 'role', text: '이 표시를 넘긴 분은 확인할 수 없습니다. 다른 CS 책임자가 확인합니다.' };
   if (status === 403) return { kind: 'role', text: '예매 제한 확인은 CS 책임자(cs_lead)만 합니다.' };
   if (status === 409 && type === 'approval-expired') return { kind: 'expired', text: '승인 기한이 지나 만료되었습니다. 건은 열린 채 남습니다.' };
   if (status === 409) return { kind: 'not-pending', text: '이미 처리했거나 승인 대기 상태가 아닙니다. 다시 불러와 확인해 주세요.' };

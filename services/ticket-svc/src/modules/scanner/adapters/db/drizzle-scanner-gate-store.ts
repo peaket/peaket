@@ -2,10 +2,11 @@
 // 목록은 REPEATABLE READ 한 스냅샷에서 scanner_seq와 내용을 함께 읽고(offline-gate §6.3),
 // 스캔 판정·이상 표시·변경 기록은 한 트랜잭션에서 끝낸다. 티켓 표는 ticket 모듈 소유라 이름으로만 읽는다.
 import { systemClock, writeOutbox, type Clock, type Database, type DbTransaction } from '@peaket/platform';
-import { and, asc, eq, gte, inArray, sql } from 'drizzle-orm';
+import { and, asc, eq, gte, inArray, sql, type SQL } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { TicketEventOutbox, type EntryScannedRecord, type TransferEventCodec } from '../../../ticket/index.js';
 import type { ScannerGateStore } from '../../domain/ports.js';
+import { GATE_FLAG_REVIEW_SCANS_MAX, GATE_FLAG_REVIEW_TRANSFERS_MAX, reviewHistoryOf, type GateFlagReview, type PendingGateFlagCase } from '../../domain/gate-flag-review.js';
 import { ENTERABLE_TICKET_STATUSES, type PartnerGateSummary } from '../../domain/partner-gate.js';
 import type {
   GateFlagAwareness,
@@ -83,6 +84,7 @@ interface FlagRow {
   created_at: Date | string;
 }
 
+const msOf = (v: Date | string): number => new Date(v).getTime();
 const iso = (v: Date | string): string => (v instanceof Date ? v : new Date(v)).toISOString();
 
 const cursorOf = (createdAt: string, flagId: string): string => Buffer.from(JSON.stringify([Date.parse(createdAt), flagId]), 'utf8').toString('base64url');
@@ -649,6 +651,78 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
       await this.appendChange(tx, i.eventId, 'FLAG', { v: 1, flagId: i.flagId, ticketId: updated.ticketId, kind: updated.kind, status: i.status });
       return rows[0] ? flagView(rows[0]) : undefined;
     });
+  }
+
+  async pendingFlagCases(limit: number): Promise<PendingGateFlagCase[]> {
+    // 부분 인덱스 gate_flag_case_pending_idx의 조건·차례와 같다(마이그레이션 0030)
+    const rows = (
+      await this.database.db.execute(sql`
+        select id, status, resolved_at from gate_flag
+        where case_opened_at is null and status in ('SUSPECT', 'UNDETERMINED') and resolved_at is not null
+        order by resolved_at, id limit ${limit}
+      `)
+    ).rows as unknown as { id: string; status: PendingGateFlagCase['category']; resolved_at: Date | string }[];
+    return rows.map((r) => ({ flagId: r.id, category: r.status, resolvedAtMs: msOf(r.resolved_at) }));
+  }
+
+  async markFlagCaseOpened(flagId: string, nowMs: number): Promise<void> {
+    await this.database.db.execute(sql`update gate_flag set case_opened_at = ${new Date(nowMs)} where id = ${flagId} and case_opened_at is null`);
+  }
+
+  async flagReview(flagId: string): Promise<GateFlagReview | undefined> {
+    const [flag] = await this.database.db.select().from(gateFlag).where(eq(gateFlag.id, flagId)).limit(1);
+    if (!flag) return undefined;
+    const { ticketId, eventId } = flag;
+    const rowsOf = async <T>(q: SQL): Promise<T[]> => (await this.database.db.execute(q)).rows as unknown as T[];
+    const [tickets, scans, keys, transfers] = await Promise.all([
+      rowsOf<{ account_id: string; seat_id: string; seat_label: string | null; gate_zone: string; status: string }>(
+        sql`select account_id, seat_id, seat_label, gate_zone, status from ticket where id = ${ticketId} limit 1`,
+      ),
+      // 표시에 든 스캔은 상한 밖이어도 늘 읽는다(넘길 계정을 그 스캔의 키로 정한다)
+      rowsOf<{ scanned_at_device: Date | string; gate_zone: string; direction: string; method: string; result: string; reason: string | null; key_hex: string | null; in_flag: boolean }>(sql`
+        select * from (
+          select s.scanned_at_device, s.device_seq, s.gate_zone, s.direction, s.method, s.result, s.reason, encode(s.key_id, 'hex') as key_hex,
+                 exists (select 1 from gate_flag_scan l where l.flag_id = ${flagId} and l.scan_event_id = s.id) as in_flag,
+                 row_number() over (order by s.scanned_at_device desc, s.device_seq desc) as recent
+          from scan_event s where s.event_id = ${eventId} and s.ticket_id = ${ticketId}
+        ) x where x.recent <= ${GATE_FLAG_REVIEW_SCANS_MAX} or x.in_flag
+        order by x.scanned_at_device, x.device_seq
+      `),
+      rowsOf<{ key_hex: string; account_id: string | null; reason: string; registered_at: Date | string; revoked_at: Date | string | null }>(
+        sql`select encode(key_id, 'hex') as key_hex, account_id, reason, registered_at, revoked_at from device_key where ticket_id = ${ticketId} order by registered_at, id`,
+      ),
+      rowsOf<{ status: string; created_at: Date | string; decided_at: Date | string | null }>(
+        sql`select status, created_at, decided_at from transfer_offer where ticket_id = ${ticketId} order by created_at desc, id desc limit ${GATE_FLAG_REVIEW_TRANSFERS_MAX}`,
+      ),
+    ]);
+    const ticket = tickets[0];
+    return {
+      flagId: flag.id,
+      eventId,
+      ticketId,
+      kind: flag.kind as GateFlagKind,
+      awareness: flag.awareness as GateFlagAwareness,
+      status: flag.status as GateFlagStatus,
+      note: flag.note,
+      createdAtMs: flag.createdAt.getTime(),
+      resolvedAtMs: flag.resolvedAt?.getTime() ?? null,
+      ticket: ticket ? { seatLabel: ticket.seat_label ?? ticket.seat_id, gateZone: ticket.gate_zone, status: ticket.status } : null,
+      ...reviewHistoryOf({
+        holderAccountId: ticket?.account_id ?? null,
+        scans: scans.map((s) => ({
+          scannedAtMs: msOf(s.scanned_at_device),
+          gateZone: s.gate_zone,
+          direction: s.direction,
+          method: s.method,
+          result: s.result,
+          reason: s.reason,
+          keyId: s.key_hex,
+          inFlag: s.in_flag,
+        })),
+        keys: keys.map((k) => ({ keyId: k.key_hex, accountId: k.account_id, reason: k.reason, registeredAtMs: msOf(k.registered_at), revokedAtMs: k.revoked_at === null ? null : msOf(k.revoked_at) })),
+      }),
+      transfers: transfers.map((t) => ({ status: t.status, createdAtMs: msOf(t.created_at), decidedAtMs: t.decided_at === null ? null : msOf(t.decided_at) })).toReversed(),
+    };
   }
 
   async #lastSeq(tx: DbTransaction, eventId: string): Promise<number> {

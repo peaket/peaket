@@ -466,6 +466,7 @@ export function ConnectedPage() {
             <BookingRestrictionActions
               summary={restriction}
               decision={restrictionDecision}
+              ownRequest={view?.status === 'PENDING_APPROVAL' && view.requestedBy?.adminAccountId === actor?.accountId}
               role={actor?.role ?? ''}
               busy={busy}
               reason={reason}

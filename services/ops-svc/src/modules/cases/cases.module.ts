@@ -6,6 +6,8 @@ import { type DynamicModule, Inject, Injectable, Module, type OnApplicationBoots
 import { CLOCK, type Clock, INTERNAL_TOKEN, InternalTokenGuard, PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
 import { MemoryAuditChain, type AuditChain, type AuditChainReader } from '../audit/index.js';
 import { RecordOpsAlert, type OpsAlertStore } from '../alerts/index.js';
+import { AbuseHandover } from './application/abuse-handover.js';
+import { EntryReviewDetail, HandedOverFromDetail } from './application/abuse-handover-detail.js';
 import { CsApprovalFailureCases } from './application/approval-failure-cases.js';
 import { CaseReplies } from './application/case-replies.js';
 import { CS_CASE_DEADLINE_TICK_MS, CsCaseDeadlineTick } from './application/cs-case-deadline-tick.js';
@@ -15,6 +17,7 @@ import { InquiryRecordDetail } from './application/inquiry-record-detail.js';
 import { ReceiveCaseRequested } from './application/receive-case-requested.js';
 import { VerificationAppealDecision } from './application/verification-appeal-decision.js';
 import { VerificationAppealDetail } from './application/verification-appeal-detail.js';
+import type { AbuseConfirmations, AbuseHandoverStore, GateFlagReviews } from './domain/abuse-handover.js';
 import { weekendOnlyCalendar, type BusinessCalendar } from './domain/business-calendar.js';
 import { INQUIRY_LINKED_KINDS, type CsAssigneeDirectory, type CsCaseDetailReader, type CsCaseKind, type CsCaseSignals, type CsCaseStore } from './domain/cs-case.js';
 import { TICKET_ISSUE_REQUEUE, type TicketIssueRequeue } from './domain/ticket-reissue.js';
@@ -25,7 +28,7 @@ import { OpsCasesController } from './inbound/ops-cases.controller.js';
 
 export interface CsCaseKitOptions {
   /** 건 저장소(추가 검증 이의 행·보낼 호출도 같은 저장소가 한 트랜잭션으로 쓴다) */
-  readonly store: CsCaseStore & CsAppealStore;
+  readonly store: CsCaseStore & CsAppealStore & AbuseHandoverStore;
   /** ops_alert 저장소(기한 경보 CS_CASE_DUE_SOON·CS_CASE_OVERDUE) */
   readonly alerts: OpsAlertStore;
   /** 영업일 달력(없으면 주말만 뺀다, local·ci) */
@@ -39,7 +42,7 @@ export interface CsCaseKitOptions {
 
 /** 조립 때 한 벌만 만드는 CS 처리함 부품 */
 export interface CsCaseKit {
-  readonly store: CsCaseStore & CsAppealStore;
+  readonly store: CsCaseStore & CsAppealStore & AbuseHandoverStore;
   readonly calendar: BusinessCalendar;
   readonly receive: ReceiveCaseRequested;
   readonly tick: CsCaseDeadlineTick;
@@ -48,6 +51,9 @@ export interface CsCaseKit {
   readonly dispatch: CsCaseDispatch;
   /** 시스템이 건을 해결로 닫는다(다른 모듈의 자동 해결, 예: 남용 제한 Done·반려, ADR-0422 결정 4) */
   readonly system: Pick<CsCases, 'resolveAsSystem'>;
+  readonly signals?: CsCaseSignals;
+  /** 남용 표시의 확인 승인 업무 쪽(다른 모듈의 부품이라 시작 조립이 늦게 꽂는다). 비면 넘기기가 503이다(GAT-310) */
+  readonly abuse: { confirmations?: AbuseConfirmations };
   readonly audit?: AuditChain & Partial<Pick<AuditChainReader, 'entriesOfRecord'>>;
 }
 
@@ -61,7 +67,7 @@ export function csCaseKit(o: CsCaseKitOptions): CsCaseKit {
   const appealPorts = o.appeals ?? {};
   // 반영 실패 경보 시각은 부르는 쪽 시각(앱 시계)으로 적는다
   const dispatch = new CsCaseDispatch({ store: o.store, ports: appealPorts, alerts: new RecordOpsAlert(o.alerts, () => Date.now()) });
-  return { store: o.store, calendar, receive, tick, approvalFailures: new CsApprovalFailureCases(receive, o.store, systemCases), appealPorts, dispatch, system: systemCases, ...(o.audit ? { audit: o.audit } : {}) };
+  return { store: o.store, calendar, receive, tick, approvalFailures: new CsApprovalFailureCases(receive, o.store, systemCases), appealPorts, dispatch, system: systemCases, abuse: {}, ...(o.signals ? { signals: o.signals } : {}), ...(o.audit ? { audit: o.audit } : {}) };
 }
 
 export interface CasesModuleOptions {
@@ -80,6 +86,8 @@ export interface CasesModuleOptions {
   readonly supportCases?: SupportCaseReplyPort;
   /** CS '다시 발권'(F-06-3 T3) purchase 내부 HTTP. 없으면 그 경로가 503이다 */
   readonly ticketReissue?: TicketIssueRequeue;
+  /** 현장 확인 건의 대조 자료(ticket-svc gRPC, GAT-310). 없으면 상세는 '읽지 못함'이고 넘기기가 503이다 */
+  readonly gateFlagReviews?: GateFlagReviews;
 }
 
 const CS_CASE_KIT = Symbol.for('peaket.ops.cs-case-kit');
@@ -193,6 +201,8 @@ export class CasesModule {
               ...(o.assignees ? { assignees: o.assignees } : {}),
               detailReaders: new Map<CsCaseKind, CsCaseDetailReader>([
                 ...inquiryRecordReaders(o.supportCases, logger),
+                ['FLAGGED', new EntryReviewDetail({ store: kit.store, ...(o.gateFlagReviews ? { reviews: o.gateFlagReviews } : {}), ...(logger ? { log: { warn: (obj: object, msg: string) => logger.warn(obj, msg) } } : {}) })],
+                ['ABUSE_FLAG', new HandedOverFromDetail(kit.store)],
                 ...(o.detailReaders ?? new Map<CsCaseKind, CsCaseDetailReader>()),
                 ['VERIFICATION_APPEAL', new VerificationAppealDetail({ store: kit.store, ports: kit.appealPorts, dispatch: kit.dispatch, clock })],
               ]),
@@ -209,6 +219,20 @@ export class CasesModule {
               audit: kit.audit ?? new MemoryAuditChain(),
               ...(o.supportCases ? { supportCases: o.supportCases } : {}),
               ...(logger ? { log: { warn: (obj: object, msg: string) => logger.warn(obj, msg) } } : {}),
+            }),
+        },
+        {
+          provide: AbuseHandover,
+          inject: [CsCases, CLOCK],
+          useFactory: (cases: CsCases, clock: Clock) =>
+            new AbuseHandover({
+              cases,
+              store: kit.store,
+              clock,
+              calendar: kit.calendar,
+              ...(kit.signals ? { signals: kit.signals } : {}),
+              ...(o.gateFlagReviews ? { reviews: o.gateFlagReviews } : {}),
+              confirmations: () => kit.abuse.confirmations,
             }),
         },
         {

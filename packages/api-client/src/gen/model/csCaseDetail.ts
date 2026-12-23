@@ -10,16 +10,19 @@
  * OpenAPI spec version: 1.0.0-draft
  */
 import type { CsCase } from './csCase';
+import type { CsCaseDetailHandedOverFromItem } from './csCaseDetailHandedOverFromItem';
 import type { CsCaseDetailReportsItem } from './csCaseDetailReportsItem';
 import type { CsCaseDetailReview } from './csCaseDetailReview';
 import type { CsCaseDetailStatementDispute } from './csCaseDetailStatementDispute';
 import type { CsCaseDetailVerificationAppeal } from './csCaseDetailVerificationAppeal';
+import type { CsCaseEntryReview } from './csCaseEntryReview';
+import type { CsCaseLink } from './csCaseLink';
 import type { InquiryMessage } from './inquiryMessage';
 
 /**
  * CS 처리함 건 상세(GET /v1/ops/cases/{caseId}, 추천 적용 2026-10-19, ADR-0066). 신고한 계정은 싣지 않는다
  */
-export type CsCaseDetail = CsCase & {
+export type CsCaseDetail = CsCase & ({
   /** 문의 건만. 시간 순 기록(팬·답변·진행 경과) */
   messages?: InquiryMessage[];
   /** CONTENT_REPORT·RIGHTS_REQUEST만. 신고마다 사유·자세한 내용·접수 시각(신고한 계정 없음) */
@@ -29,6 +32,11 @@ export type CsCaseDetail = CsCase & {
      * @nullable
      */
   review?: CsCaseDetailReview;
+  entryReview?: CsCaseEntryReview;
+  /** 현장 확인 건을 넘긴 남용 표시 건. 넘기지 않았으면 null이고 그 밖 종류에는 칸이 없다(GAT-310, ADR-0532) */
+  abuseHandover?: CsCaseLink | null;
+  /** ABUSE_FLAG만. 이 표시로 넘어온 현장 확인 건(넘긴 차례, 20개 [가정]까지) */
+  handedOverFrom?: CsCaseDetailHandedOverFromItem[];
   /**
      * VERIFICATION_APPEAL만(그 밖 종류에는 칸이 없다). 이의 글·사유 범주·판정 근거의 범주 값·대기 참여 상태·결정·반영 상태다. pid·계정 ID·기기 가명·점수 원값·가중치·기준값·프로필 판은 싣지 않는다(docs/features/bot-defense.md §12 '판정에 쓰는 자료'·'CS 처리 첫 구현', 추천 적용 2026-11-23, 기능 F-06-7, ADR-0364 결정 9, B-T28 ①)
      * @nullable
@@ -39,4 +47,4 @@ export type CsCaseDetail = CsCase & {
      * @nullable
      */
   statementDispute?: CsCaseDetailStatementDispute;
-};
+});

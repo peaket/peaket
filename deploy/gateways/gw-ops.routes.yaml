@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 ed7b8753e5aa5ba9649f19a6b065c11c61274f1f930578f1a48da7f926f8a86f
+# openapi info.version 1.0.0-draft · 계약 sha256 ddd08d5be8f54d06b07a80a50d367e627edc63f8a8c3baeedde52e09622283ff
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -1209,6 +1209,14 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
+            value: /v1/ops/cases/[^/]+/abuse-flag-handover
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/abuse-flag-handover
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/cases/[^/]+/cancellation-decision
           method: POST
         - path:
@@ -1255,14 +1263,6 @@ spec:
             type: Exact
             value: /v1/ops/command-dry-runs
           method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/commands
-          method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/commands
-          method: POST
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -1288,6 +1288,14 @@ spec:
         - path:
             type: Exact
             value: /v1/ops/commands
+          method: GET
+        - path:
+            type: Exact
+            value: /v1/ops/commands
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/commands
           method: OPTIONS
         - path:
             type: RegularExpression
@@ -1532,14 +1540,6 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/compliance/notices/[^/]+/action-reports
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/notices/[^/]+/action-reports
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/notices/[^/]+/documents
           method: POST
       filters:
         - type: RequestHeaderModifier
@@ -1579,6 +1579,14 @@ spec:
     - ops-api.peaket.example
   rules:
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/compliance/notices/[^/]+/action-reports
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/compliance/notices/[^/]+/documents
+          method: POST
         - path:
             type: RegularExpression
             value: /v1/ops/compliance/notices/[^/]+/documents
@@ -1827,14 +1835,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/fans/[^/]+/unmaskings
           method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fans/[^/]+/unmaskings
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/fraud-cases
-          method: GET
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -1857,6 +1857,14 @@ spec:
           namespace: core
           port: 8080
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+/unmaskings
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/fraud-cases
+          method: GET
         - path:
             type: Exact
             value: /v1/ops/fraud-cases
@@ -2105,14 +2113,6 @@ spec:
             type: Exact
             value: /v1/ops/payment-tools/pg-lookups
           method: GET
-        - path:
-            type: Exact
-            value: /v1/ops/payment-tools/pg-lookups
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/payment-tools/refund-resends
-          method: POST
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -2151,6 +2151,14 @@ spec:
     - ops-api.peaket.example
   rules:
     - matches:
+        - path:
+            type: Exact
+            value: /v1/ops/payment-tools/pg-lookups
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/payment-tools/refund-resends
+          method: POST
         - path:
             type: Exact
             value: /v1/ops/payment-tools/refund-resends

@@ -25,7 +25,7 @@ export const CsCaseDetail = zod.object({
   "progressDueAt": zod.iso.datetime({"offset":true}).optional(),
   "resultDueAt": zod.iso.datetime({"offset":true}).optional(),
   "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
-  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
+  "category": zod.string().optional().describe('건 요청의 category(문의 유형·신고 사유·소명 대상 종류·DEDUCTION_GAP·ENTRY_AFTER_CANCEL, 현장 확인 건이면 SUSPECT·UNDETERMINED, 남용 표시면 CANCEL_COUNT·ENTRY_SUSPECT, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)'),
   "assignee": zod.string().nullish().describe('담당 관리 계정 ID. 이름은 싣지 않는다. cs_agent는 자기만 맡고 풀며, cs_lead는 활성 CS 담당자 누구에게나 맡긴다(ADR-0364 결정 5)'),
   "version": zod.int().optional().describe('판 번호(data.md cs_case.version). 단건 응답의 ETag와 같은 값이고 PATCH의 If-Match에 쓴다'),
   "dueState": zod.enum(['ON_TRACK', 'DUE_SOON', 'OVERDUE', 'NONE']).optional().describe('서버가 영업일 달력으로 센 기한 상태. DUE_SOON은 이른 기한의 1영업일 전이 지남, OVERDUE는 기한이 지남, NONE은 기한 없음이나 해결(추천 적용 2026-11-23, ADR-0364 결정 1·3). 화면은 이 값으로 배지와 위 배너를 그린다(공휴일 달력을 화면이 갖지 않는다)'),
@@ -65,6 +65,50 @@ export const CsCaseDetail = zod.object({
   "height": zod.int().optional()
 }).describe('후기에 붙은 사진(ADR-0066). 메타데이터를 지운 파생본 2종만 있고 원본은 없다. 이름은 서버가 만든 ID')).optional()
 }).nullish().describe('신고 대상 후기(본문·별점·사진 파생본)'),
+  "entryReview": zod.object({
+  "state": zod.enum(['AVAILABLE', 'NOT_FOUND', 'UNAVAILABLE']).describe('UNAVAILABLE은 ticket-svc에 닿지 못함. AVAILABLE이 아니면 나머지 칸이 없다'),
+  "flagKind": zod.enum(['DUPLICATE', 'NO_EXIT', 'AFTER_CANCEL', 'OUT_OF_SESSION', 'AFTER_CLOSE', 'TIME_UNCERTAIN', 'OVERRIDE_REVIEW', 'STALE_VERSION']).optional(),
+  "flagStatus": zod.enum(['OPEN', 'OK', 'SUSPECT', 'UNDETERMINED']).optional().describe('지금 현장 확인 결과. 건을 연 뒤 책임자가 고쳤으면 category와 다르다'),
+  "note": zod.string().nullish().describe('현장 책임자 메모(평문)'),
+  "resolvedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "ticketId": zod.string().optional(),
+  "eventId": zod.string().optional(),
+  "seatLabel": zod.string().optional(),
+  "gateZone": zod.string().optional(),
+  "accountId": zod.string().nullish().describe('넘기면 남용 표시의 대상이 될 계정. 없으면 넘길 수 없다'),
+  "scans": zod.array(zod.object({
+  "scannedAt": zod.iso.datetime({"offset":true}),
+  "gateZone": zod.string(),
+  "direction": zod.enum(['IN', 'OUT']),
+  "method": zod.enum(['QR', 'OVERRIDE', 'VERIFY']),
+  "result": zod.enum(['PASS', 'REJECT', 'CHECK']),
+  "reason": zod.string().nullable(),
+  "keyNumber": zod.int().nullable().describe('keys의 number. 키를 모르면 null'),
+  "inFlag": zod.boolean().describe('이 이상 표시에 든 스캔')
+})).optional().describe('그 표의 스캔(오래된 것부터, 50개 [가정]까지)'),
+  "keys": zod.array(zod.object({
+  "number": zod.int(),
+  "reason": zod.enum(['ISSUE', 'REISSUE', 'TRANSFER', 'BOOTH']),
+  "registeredAt": zod.iso.datetime({"offset":true}),
+  "revokedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "byAccount": zod.boolean().describe('accountId가 등록한 키인가')
+})).optional().describe('그 표의 입장 키(등록 차례, 20개 [가정]까지)'),
+  "transfers": zod.array(zod.object({
+  "status": zod.enum(['OFFERED', 'ACCEPTED', 'REJECTED', 'WITHDRAWN', 'EXPIRED', 'RECLAIMED']),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "decidedAt": zod.iso.datetime({"offset":true}).nullable()
+})).optional().describe('그 표의 양도 요청(20개 [가정]까지)')
+}).optional().describe('현장 확인 건(FLAGGED, category SUSPECT·UNDETERMINED)의 대조 자료. 상세를 열 때 ticket-svc GetGateFlagReview를 읽는다. 공개키·keyId·QR·스태프 계정·기기 ID는 싣지 않는다(GAT-310, ADR-0532 결정 2)'),
+  "abuseHandover": zod.union([zod.object({
+  "caseId": zod.uuid(),
+  "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED'])
+}).describe('이어진 CS 건 하나(GAT-310, ADR-0532)'),zod.null()]).optional().describe('현장 확인 건을 넘긴 남용 표시 건. 넘기지 않았으면 null이고 그 밖 종류에는 칸이 없다(GAT-310, ADR-0532)'),
+  "handedOverFrom": zod.array(zod.object({
+  "caseId": zod.uuid(),
+  "category": zod.string(),
+  "resultNote": zod.string().nullable(),
+  "resolvedAt": zod.iso.datetime({"offset":true}).nullable()
+})).optional().describe('ABUSE_FLAG만. 이 표시로 넘어온 현장 확인 건(넘긴 차례, 20개 [가정]까지)'),
   "verificationAppeal": zod.object({
   "appealId": zod.uuid().describe('이의 ID(건의 targetRef와 같다)'),
   "content": zod.enum(['AVAILABLE', 'PENDING', 'GONE']).describe('AVAILABLE 이의 내용을 ops DB(verification_case)에 옮김. PENDING 아직 옮기지 못함(queue-svc에 닿지 못함). GONE 옮기기 전에 queue-svc 보관 기간이 지나 내용이 없음(docs/data.md q:appeal \'남는 한계\')'),

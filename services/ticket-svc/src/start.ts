@@ -41,6 +41,7 @@ import { TicketService } from './modules/ticket/application/ticket-service.js';
 import { ticketPackage, ticketServiceHandlers, transferLockHandlers } from './modules/ticket/inbound/ticket.grpc.js';
 import { scannerDeviceHandlers } from './modules/scanner/inbound/scanner-device.grpc.js';
 import { scannerDeviceLookupHandlers } from './modules/scanner/inbound/scanner-device-lookup.grpc.js';
+import { gateFlagReviewHandlers, ticketGateFlagReviewPackage } from './modules/scanner/inbound/gate-flag-review.grpc.js';
 import { partnerTodoQueryHandlers, ticketPartnerTodoPackage } from './modules/scanner/inbound/partner-todo.grpc.js';
 import {
   DrizzleEntryCloseStore,
@@ -49,6 +50,8 @@ import {
   DrizzleScannerGateStore,
   DrizzleScannerShiftStore,
   EntryCloseTick,
+  GATE_FLAG_CASES_EVERY_MS,
+  GateFlagCases,
   ENTRY_CLOSE_EVERY_MS,
   GrpcScannerSessionCheck,
   HttpCoreEntryClose,
@@ -117,6 +120,8 @@ export interface StartOptions {
   logDestination?: Writable;
   /** 입장 기록 마감 판단 주기(기본 ENTRY_CLOSE_EVERY_MS). 시험이 줄인다 */
   entryCloseEveryMs?: number;
+  /** 현장 확인 건 보내기 주기(시험만 줄인다, 기본 1분 [가정], GAT-310) */
+  gateFlagCasesEveryMs?: number;
 }
 
 export interface StartedService {
@@ -144,6 +149,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   let lastWithdrawalRunPurgeMs = 0;
   let transferNoticeMetric: ((o: { readonly type: string; readonly result: 'sent' | 'retry' }) => void) | undefined;
   let entryCloseTimer: ReturnType<typeof setInterval> | undefined;
+  let flagCaseTimer: ReturnType<typeof setInterval> | undefined;
   let controlSync: { close(): Promise<void> } | undefined;
   // 스캐너 가드 거절 이유 지표(O-T37 ⑨). 서비스 지표 묶음은 createService 뒤에 생기므로 그때 잇는다
   let scannerRejections: Counter<'service' | 'reason'> | undefined;
@@ -484,7 +490,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     });
     const caseSendFailures = new Counter({
       name: 'ticket_cs_case_send_failures_total',
-      help: 'ops-svc CS 처리함에 보내지 못한 수(kind: SCANNER_UNREPORTED, offline-gate §7.4)',
+      help: 'ops-svc CS 처리함에 보내지 못한 수(kind: SCANNER_UNREPORTED·FLAGGED, offline-gate §7.4)',
       labelNames: ['service', 'kind'],
       registers: [service.metrics.registry],
     });
@@ -494,9 +500,35 @@ export async function start(o: StartOptions): Promise<StartedService> {
       labelNames: ['service', 'reason'],
       registers: [service.metrics.registry],
     });
+    const opsClient = config.opsHttpUrl ? createExternalHttpClient({ provider: 'ops-svc', baseUrl: config.opsHttpUrl, timeoutCapMs: 2_000, clock: systemClock }) : undefined;
+    // 현장 확인 '부정 의심'·'판단 불가'를 CS 처리함으로 보낸다(GAT-310, ADR-0532 결정 1). ops 주소가 없으면 행만 남고 주소가 생기면 보낸다
+    if (opsClient) {
+      const flagCases = new GateFlagCases({
+        store: gateStore,
+        cases: new HttpOpsCaseSink(opsClient, config.internalToken),
+        clock: systemClock,
+        log: service.logger,
+        sendFailed: (kind) => caseSendFailures.inc({ service: SERVICE, kind }),
+      });
+      let sending = false;
+      const sendFlagCases = (): void => {
+        if (sending) return;
+        sending = true;
+        void flagCases
+          .run()
+          .catch((err: unknown) => service!.logger.warn({ err: errorSummary(err) }, '현장 확인 건 보내기가 실패했다(다음 차례에 다시 한다)'))
+          .finally(() => {
+            sending = false;
+          });
+      };
+      flagCaseTimer = setInterval(sendFlagCases, o.gateFlagCasesEveryMs ?? GATE_FLAG_CASES_EVERY_MS);
+      flagCaseTimer.unref?.();
+      sendFlagCases();
+    } else {
+      service.logger.warn({}, 'PEAKET_OPS_HTTP_URL이 없어 현장 확인 건을 CS 처리함에 보내지 않는다(gate_flag 행만 남는다)');
+    }
     if (config.coreHttpUrl && policy) {
       const coreClient = createExternalHttpClient({ provider: 'core-svc', baseUrl: config.coreHttpUrl, timeoutCapMs: 2_000, clock: systemClock });
-      const opsClient = config.opsHttpUrl ? createExternalHttpClient({ provider: 'ops-svc', baseUrl: config.opsHttpUrl, timeoutCapMs: 2_000, clock: systemClock }) : undefined;
       const closeTick = new EntryCloseTick({
         store: entryCloseStore,
         policy,
@@ -710,6 +742,17 @@ export async function start(o: StartOptions): Promise<StartedService> {
           ),
         },
         {
+          // 현장 확인 건의 대조 자료(ops-svc만, GAT-310, ADR-0532 결정 2). 처리기가 토큰·호출자를 늘 본다
+          definition: ticketGateFlagReviewPackage().GateFlagReviewService.service,
+          handlers: gateFlagReviewHandlers(
+            { store: gateStore },
+            (method, err) => {
+              service!.logger.error({ method, err: errorSummary(err) }, 'GateFlagReviewService 처리 실패');
+            },
+            { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
+          ),
+        },
+        {
           // 계정 병합 확인(identity-svc만, I-T31). 내부 토큰은 서버 가로채기(아래 internal.services)가 보고 호출자는 보지 않는다(계획 D-2).
           // 드라이버 오류는 쿼리 매개변수(계정 ID)를 실을 수 있어 errorSummary로 줄여 싣는다
           definition: ticketPackage().AccountMergeCheckService.service,
@@ -739,6 +782,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       if (transferNoticeTimer) clearInterval(transferNoticeTimer);
       if (transferMetricsTimer) clearInterval(transferMetricsTimer);
       if (entryCloseTimer) clearInterval(entryCloseTimer);
+      if (flagCaseTimer) clearInterval(flagCaseTimer);
       fraudLockSweep.stop();
       return (closing ??= (async () => {
         try {
@@ -763,6 +807,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     if (transferNoticeTimer) clearInterval(transferNoticeTimer);
     if (transferMetricsTimer) clearInterval(transferMetricsTimer);
     if (entryCloseTimer) clearInterval(entryCloseTimer);
+      if (flagCaseTimer) clearInterval(flagCaseTimer);
     await grpc?.close().catch(() => {});
     await service?.close().catch(() => {});
     await controlSync?.close();

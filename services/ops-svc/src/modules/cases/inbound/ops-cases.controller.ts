@@ -6,10 +6,11 @@
 // 결정은 CS 담당자만 한다. Idempotency-Key(@Idempotent)·If-Match를 읽고 202에 해결한 새 판의 ETag를 싣는다.
 // 문의 답변·진행 경과(F-06-5, openapi createOpsCaseReply): cs_agent·cs_lead만, Idempotency-Key 필수, core SupportCaseService.AddInquiryReply.
 import { Body, Controller, Get, Header, Headers, HttpCode, Inject, Optional, Param, Patch, Post, Query, Res } from '@nestjs/common';
-import { CreateOpsCaseReplyResponse, CreateOpsCaseVerificationAppealDecisionResponse, GetOpsCaseResponse, ListOpsCasesResponse, UpdateOpsCaseResponse } from '@peaket/contracts/openapi/ops';
+import { CreateOpsCaseAbuseFlagHandoverResponse, CreateOpsCaseReplyResponse, CreateOpsCaseVerificationAppealDecisionResponse, GetOpsCaseResponse, ListOpsCasesResponse, UpdateOpsCaseResponse } from '@peaket/contracts/openapi/ops';
 import { ContractRouteSchema, CurrentPrincipal, Idempotent, IdempotencyRequest, idempotencyKeyInvalid, parseIdempotencyKey, ProblemError, Roles, type Principal } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
+import { AbuseHandover } from '../application/abuse-handover.js';
 import { CsCases } from '../application/cs-cases.js';
 import { CaseReplies } from '../application/case-replies.js';
 import { ApprovalLifecycle } from '../../approvals/index.js';
@@ -43,6 +44,8 @@ const DecisionBody = z
   .strict();
 
 const CancellationDecisionBody = z.object({ decision: z.enum(['VOID', 'REFUND']), reason: z.string().min(1).max(2_000) }).strict();
+/** 넘기는 까닭(openapi createOpsCaseAbuseFlagHandover). 받는 층은 모양만 보고 1~1,000자(코드 포인트)는 AbuseHandover가 센다 */
+const AbuseHandoverBody = z.object({ reason: z.string().max(4_000) }).strict();
 const SystemRefundBody = z.object({ reason: z.string().min(1).max(2_000) }).strict();
 /**
  * 문의 답변 본문(openapi CaseReply). 모양(종류·8,000자 상한)만 여기서 보고,
@@ -65,6 +68,7 @@ export class OpsCasesController {
     @Optional() private readonly approvalLifecycle?: ApprovalLifecycle,
     @Optional() private readonly caseReplies?: CaseReplies,
     @Optional() @Inject(TICKET_ISSUE_REQUEUE) private readonly ticketReissuePort?: TicketIssueRequeue,
+    @Optional() private readonly abuseHandover?: AbuseHandover,
   ) {}
 
   @Get()
@@ -268,6 +272,27 @@ export class OpsCasesController {
     }
     await this.#resolveCase(id, `system-refund:${parsed.data.reason}`, me);
     return approval;
+  }
+
+  /** 현장 확인 건을 남용 표시로 넘기기(GAT-310, ADR-0532). 예매 제한은 걸지 않는다. 같은 건을 다시 넘기면 같은 답이다 */
+  @Post(':caseId/abuse-flag-handover')
+  @HttpCode(200)
+  @Header('Cache-Control', 'no-store')
+  @Roles(['cs_agent', 'cs_lead'])
+  @ContractRouteSchema({ responses: { 200: CreateOpsCaseAbuseFlagHandoverResponse } })
+  async handOverToAbuseFlag(
+    @Param('caseId') caseId: string,
+    @Body() body: unknown,
+    @CurrentPrincipal() me: Principal,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    const parsed = AbuseHandoverBody.safeParse(body ?? {});
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    if (!this.abuseHandover) throw new ProblemError({ type: 'approval-link-unavailable', status: 503, title: '승인 업무 연결을 사용할 수 없습니다' });
+    const out = await this.abuseHandover.handle(actorOf(me), caseId, ifMatch, parsed.data.reason);
+    void reply.header('etag', etagOf(out.version));
+    return out.result;
   }
 
   /** GAT-300 TICKET_NOT_ISSUED의 '다시 발권'(F-06-3 T3). cs_agent·cs_lead가 발권 큐의 다음 시도를 당긴다. 건은 유지한다. */
