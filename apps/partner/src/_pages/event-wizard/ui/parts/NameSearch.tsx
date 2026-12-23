@@ -131,7 +131,8 @@ export function NameSearch({ inputId, placeholder, listLabel, emptyText, describ
   }
 
   const combobox = (
-    <div className="relative grow">
+    // 칸이 좁아져 이름이 잘리지 않게, 자리가 모자라면 옆 버튼이 다음 줄로 간다
+    <div className="relative" style={{ flex: '1 1 260px', minWidth: 0 }}>
       <div className={invalid ? 'input-group is-error' : 'input-group'}>
         <i className="ic ic-search" aria-hidden="true" />
         <input
@@ -189,7 +190,7 @@ export function NameSearch({ inputId, placeholder, listLabel, emptyText, describ
   );
   if (!freeText) return combobox;
   return (
-    <div className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
+    <div className="row wrap" style={{ gap: 8, alignItems: 'flex-start' }}>
       {combobox}
       <button className="btn btn-outline" type="button" style={{ minHeight: 48, flex: 'none' }} disabled={disabled || freeText.full} onClick={() => addText(freeText)}>
         더하기

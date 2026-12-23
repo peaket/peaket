@@ -42,6 +42,9 @@ export const roundFieldId = (i: number, name: string) => `r-${i}-${name}`;
 /** 고른 값 한 줄(공연장·아티스트·다른 이름) */
 export const CHIP_STYLE = { gap: 8, padding: '4px 4px 4px 12px', borderRadius: 'var(--r-md)', background: 'var(--surface-muted)' } as const;
 
+/** 짧은 고르기 칸(장르·관람 연령·러닝타임)을 한 줄에 나눠 담는다. 자리가 모자라면 줄을 바꾸고 남는 너비를 나눠 가져 빈자리가 남지 않는다 */
+export const SHORT_FIELDS = 'col-span-2 flex flex-wrap items-start gap-4 [&>.field]:flex-[1_1_180px]';
+
 const errorIdOf = (id: string) => `${id}-e`;
 
 /** 입력 요소에 줄 접근성 속성 */

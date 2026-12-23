@@ -29,7 +29,7 @@ export function ArtistField({ id, artists, error, disabled, onChange, onSearchEr
   }
 
   return (
-    <div className="field max-lg:col-span-2">
+    <div className="field col-span-2">
       <FieldLabel htmlFor={id} required>
         아티스트
       </FieldLabel>

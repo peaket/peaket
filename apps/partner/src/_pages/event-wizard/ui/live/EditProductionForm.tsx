@@ -6,7 +6,7 @@ import { useState, type KeyboardEvent } from 'react';
 import type { PartnerProductionOverview } from '@/shared/api/partner-live';
 import { EDIT_LIMITS, editFieldId, GENRE_OPTIONS, placeText, type EditDraft, type EditField, type EditFieldError } from '../../model/edit-live';
 import { ArtistField } from './ArtistField';
-import { AgeRatingField, CHIP_STYLE, errorAttrs, FieldLabel, FieldMessage, RunningMinutesField, TextField } from './fields';
+import { AgeRatingField, CHIP_STYLE, errorAttrs, FieldLabel, FieldMessage, RunningMinutesField, SHORT_FIELDS, TextField } from './fields';
 import { PlaceField } from './PlaceField';
 
 export interface EditProductionFormProps {
@@ -164,41 +164,43 @@ export function EditProductionForm(props: EditProductionFormProps) {
           error={errorOf('title')}
           onChange={(title) => onUpdate({ title }, 'title')}
         />
-        <div className="field max-lg:col-span-2">
-          <FieldLabel htmlFor={fieldId('genre')} required>
-            장르
-          </FieldLabel>
-          <div className={errorOf('genre') ? 'input-group is-error' : 'input-group'}>
-            <select
-              id={fieldId('genre')}
-              value={draft.genre}
-              disabled={busy}
-              onChange={(e) => onUpdate({ genre: e.target.value }, 'genre')}
-              {...errorAttrs(fieldId('genre'), errorOf('genre'))}
-            >
-              <option value="">장르 고르기</option>
-              {GENRE_OPTIONS.map((g) => (
-                <option key={g}>{g}</option>
-              ))}
-            </select>
-            <i className="ic ic-chevron-down" aria-hidden="true" />
+        <div className={SHORT_FIELDS}>
+          <div className="field">
+            <FieldLabel htmlFor={fieldId('genre')} required>
+              장르
+            </FieldLabel>
+            <div className={errorOf('genre') ? 'input-group is-error' : 'input-group'}>
+              <select
+                id={fieldId('genre')}
+                value={draft.genre}
+                disabled={busy}
+                onChange={(e) => onUpdate({ genre: e.target.value }, 'genre')}
+                {...errorAttrs(fieldId('genre'), errorOf('genre'))}
+              >
+                <option value="">장르 고르기</option>
+                {GENRE_OPTIONS.map((g) => (
+                  <option key={g}>{g}</option>
+                ))}
+              </select>
+              <i className="ic ic-chevron-down" aria-hidden="true" />
+            </div>
+            <FieldMessage id={fieldId('genre')} error={errorOf('genre')} />
           </div>
-          <FieldMessage id={fieldId('genre')} error={errorOf('genre')} />
+          <AgeRatingField
+            id={fieldId('ageRating')}
+            disabled={busy}
+            value={draft.ageRating}
+            error={errorOf('ageRating')}
+            onChange={(ageRating) => onUpdate({ ageRating }, 'ageRating')}
+          />
+          <RunningMinutesField
+            id={fieldId('runningMinutes')}
+            disabled={busy}
+            value={draft.runningMinutes}
+            error={errorOf('runningMinutes')}
+            onChange={(runningMinutes) => onUpdate({ runningMinutes }, 'runningMinutes')}
+          />
         </div>
-        <AgeRatingField
-          id={fieldId('ageRating')}
-          disabled={busy}
-          value={draft.ageRating}
-          error={errorOf('ageRating')}
-          onChange={(ageRating) => onUpdate({ ageRating }, 'ageRating')}
-        />
-        <RunningMinutesField
-          id={fieldId('runningMinutes')}
-          disabled={busy}
-          value={draft.runningMinutes}
-          error={errorOf('runningMinutes')}
-          onChange={(runningMinutes) => onUpdate({ runningMinutes }, 'runningMinutes')}
-        />
         {placeLocked ? (
           <LockedPlace detail={detail} error={errorOf('place')} />
         ) : (

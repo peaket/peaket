@@ -64,7 +64,7 @@ export function PlaceField({ id, place, error, hint, disabled, onChange, onSearc
           </button>
         </div>
       ) : (
-        <div key="search" className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
+        <div key="search" className="row wrap" style={{ gap: 8, alignItems: 'flex-start' }}>
           <NameSearch
             inputId={id}
             placeholder="공연장 찾기"

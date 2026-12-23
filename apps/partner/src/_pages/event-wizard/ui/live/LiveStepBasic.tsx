@@ -5,7 +5,7 @@ import { isEmptyDoc, type PeaketDoc } from '@/features/rich-text/doc';
 import { GENRES, kopisRows } from '../../model/fixtures';
 import { ALIAS_MAX, kopisStatus } from '../../model/form';
 import { ArtistField } from './ArtistField';
-import { AgeRatingField, CHIP_STYLE, errorAttrs, FieldLabel, FieldMessage, RunningMinutesField, TextField, type StepProps } from './fields';
+import { AgeRatingField, CHIP_STYLE, errorAttrs, FieldLabel, FieldMessage, RunningMinutesField, SHORT_FIELDS, TextField, type StepProps } from './fields';
 import { ImageField, type ImageFieldProps } from './ImageField';
 import { PlaceField } from './PlaceField';
 
@@ -116,23 +116,25 @@ export function LiveStepBasic(props: StepProps & { onApiError: (e: unknown) => v
             onSearchError={onApiError}
           />
           <ArtistField id="w-artist" artists={draft.artists} error={errorOf('artists')} onChange={(artists) => update({ artists }, 'artists')} onSearchError={onApiError} />
-          <div className="field max-lg:col-span-2">
-            <FieldLabel htmlFor="w-genre" required>
-              장르
-            </FieldLabel>
-            <div className={genreError ? 'input-group is-error' : 'input-group'}>
-              <select id="w-genre" value={draft.genre} onChange={(e) => update({ genre: e.target.value }, 'genre')} {...errorAttrs('w-genre', genreError)}>
-                <option value="">장르 고르기</option>
-                {GENRES.map((g) => (
-                  <option key={g}>{g}</option>
-                ))}
-              </select>
-              <i className="ic ic-chevron-down" aria-hidden="true" />
+          <div className={SHORT_FIELDS}>
+            <div className="field">
+              <FieldLabel htmlFor="w-genre" required>
+                장르
+              </FieldLabel>
+              <div className={genreError ? 'input-group is-error' : 'input-group'}>
+                <select id="w-genre" value={draft.genre} onChange={(e) => update({ genre: e.target.value }, 'genre')} {...errorAttrs('w-genre', genreError)}>
+                  <option value="">장르 고르기</option>
+                  {GENRES.map((g) => (
+                    <option key={g}>{g}</option>
+                  ))}
+                </select>
+                <i className="ic ic-chevron-down" aria-hidden="true" />
+              </div>
+              <FieldMessage id="w-genre" error={genreError} />
             </div>
-            <FieldMessage id="w-genre" error={genreError} />
+            <AgeRatingField id="w-age" required value={draft.ageRating} error={errorOf('ageRating')} onChange={(ageRating) => update({ ageRating }, 'ageRating')} />
+            <RunningMinutesField id="w-run" required value={draft.runningMinutes} error={errorOf('runningMinutes')} onChange={(runningMinutes) => update({ runningMinutes }, 'runningMinutes')} />
           </div>
-          <AgeRatingField id="w-age" required value={draft.ageRating} error={errorOf('ageRating')} onChange={(ageRating) => update({ ageRating }, 'ageRating')} />
-          <RunningMinutesField id="w-run" required value={draft.runningMinutes} error={errorOf('runningMinutes')} onChange={(runningMinutes) => update({ runningMinutes }, 'runningMinutes')} />
           <TextField
             className="field col-span-2"
             id="w-prod"
