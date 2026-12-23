@@ -52,7 +52,7 @@ export interface AutoHoldInput {
   count: number;
   /** 이번 페이지의 후보 묶음(최대 AUTO_CANDIDATE_PAGE개) */
   groups: readonly AutoCandidateGroup[];
-  /** 이번 페이지의 첫 후보 묶음 차례(0부터, auto_cur의 값) */
+  /** groups의 첫 후보 묶음 차례(0부터). 이어 찾기에서는 auto_cur에서 시작한 페이지의 첫 차례고, 남은 자리 찾기에서는 고른 첫 묶음의 차례다 */
   cursor: number;
   /** auto_cur Hash의 칸 이름(등급·매수·휠체어·분리 조건) */
   cursorField: string;
@@ -87,6 +87,8 @@ export const AUTO_CANDIDATE_PAGE = 32;
 export const AUTO_CURSOR_PAGES = 32;
 /** 이어 찾기가 못 찾은 뒤 남은 자리를 묻는 횟수의 상한 [가정](ADR-0522). 묻기 전마다 비트맵을 새로 읽는다 */
 export const AUTO_LEFTOVER_PAGES = 32;
+/** 남은 자리를 한 번에 묻는 좌석 수의 상한 [가정](ADR-0522). 분리 묶음은 하나가 32석이라 묶음 수만 세면 Lua 한 번이 1,024석을 받아 샤드를 오래 쓴다 */
+export const AUTO_LEFTOVER_SEATS = 128;
 /** 한 회차의 후보 묶음 상한. 넘으면 커서가 앞쪽만 돌고, 뒤쪽 좌석은 수동 선택으로 넘어간다(5만 석에서도 1MB 안팎) */
 export const AUTO_CANDIDATE_MAX = 16_384;
 /** 분리 좌석 후보 묶음 하나에 담는 낱개 좌석 수(한 Lua 호출의 비트 확인 상한과 같다) */
@@ -193,6 +195,7 @@ export function autoCandidatesOf(seats: readonly SeatRef[], c: AutoCondition, ti
 
 /**
  * 비트맵에서 비어 보이는 후보 묶음의 차례(0부터)를 선호 차례대로 최대 AUTO_CANDIDATE_PAGE개 고른다(남은 자리 찾기, ADR-0522).
+ * 고른 묶음의 좌석 수 합이 AUTO_LEFTOVER_SEATS를 넘게 되면 그 앞에서 멈추되, 적어도 한 묶음은 고른다. 뒤의 작은 묶음을 당겨 넣으면 선호 차례가 바뀌므로 건너뛰지 않는다.
  * 연석 묶음은 모든 좌석이, 분리 묶음은 count개 이상의 좌석이 비어야 한다(자동 배정 Lua가 잡는 조건과 같다).
  * @param taken SeatStore.takenSeats의 비트맵. 없는 바이트는 빈 것으로 본다
  * @param skip 이미 물어 다시 고르지 않을 묶음의 차례
@@ -201,8 +204,13 @@ export function leftoverPositions(groups: readonly AutoCandidateGroup[], count: 
   const free = (s: SeatRef): boolean => ((taken[s.index >> 3] ?? 0) & (0x80 >> (s.index & 7))) === 0;
   const fits = (g: AutoCandidateGroup): boolean => (g.split ? g.seats.filter(free).length >= count : g.seats.every(free));
   const positions: number[] = [];
+  let seats = 0;
   for (let p = 0; p < groups.length && positions.length < AUTO_CANDIDATE_PAGE; p++) {
-    if (!skip.has(p) && fits(groups[p]!)) positions.push(p);
+    const g = groups[p]!;
+    if (skip.has(p) || !fits(g)) continue;
+    seats += g.seats.length;
+    if (positions.length > 0 && seats > AUTO_LEFTOVER_SEATS) break;
+    positions.push(p);
   }
   return positions;
 }
