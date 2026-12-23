@@ -20,7 +20,7 @@ import { DrizzleBoothStore } from '../src/modules/ticket/adapters/db/drizzle-boo
 import { start, type StartedService } from '../src/start.js';
 import { packageRateLimiterContract, scannerExport, type PackageRateLimiterShape } from '../test/package-rate-limiter-contract.js';
 import { gateDevicesContract } from '../test/scanner-gate-devices-contract.js';
-import { overrideStoreContract } from '../test/scanner-override-store-contract.js';
+import { offlinePolicyContract, overrideStoreContract, type OverrideStoreWorld } from '../test/scanner-override-store-contract.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
 
@@ -39,6 +39,7 @@ let redis: HotRedis;
 let svc: StartedService;
 let appPort = 0;
 let contractDevice = '';
+const logLines: Record<string, unknown>[] = [];
 
 // ---- identity-svc 자리 ----
 interface SessionRow {
@@ -151,8 +152,14 @@ beforeAll(async () => {
       PEAKET_GRPC_PORT: String(await freePort()),
       PEAKET_GRPC_HOST: '127.0.0.1',
       PEAKET_LOG_PSEUDONYM_KEY: Buffer.alloc(32, 7).toString('base64'),
+      PEAKET_LOG_LEVEL: 'info',
     },
-    logDestination: new Writable({ write: (_c, _e, cb) => cb() }),
+    logDestination: new Writable({
+      write: (c: Buffer, _e, cb) => {
+        for (const line of c.toString('utf8').split('\n')) if (line.startsWith('{')) logLines.push(JSON.parse(line) as Record<string, unknown>);
+        cb();
+      },
+    }),
   });
 }, 180_000);
 
@@ -165,7 +172,9 @@ afterAll(async () => {
   pg?.stop();
 });
 
-overrideStoreContract('PostgreSQL', () => ({ store: new DrizzleScannerGateStore(database), deviceId: contractDevice, ticket, saved }));
+const postgresWorld = (): OverrideStoreWorld => ({ store: new DrizzleScannerGateStore(database), deviceId: contractDevice, ticket, saved });
+overrideStoreContract('PostgreSQL', postgresWorld);
+offlinePolicyContract('PostgreSQL', postgresWorld);
 
 gateDevicesContract('PostgreSQL', () => ({ devices: new DrizzleScannerDeviceStore(database), shifts: new DrizzleScannerShiftStore(database), booth: new DrizzleBoothStore({ database }) }));
 
@@ -207,7 +216,7 @@ describe('O-T54 SW-18 Redis 셈의 만료·장애', () => {
 });
 
 describe('O-T54 start()로 띄운 ticket-svc', () => {
-  const scanOf = (eventId: string, ticketId: string, scannerSessionId: string, method: 'OVERRIDE' | 'VERIFY') => ({
+  const scanOf = (eventId: string, ticketId: string, scannerSessionId: string, method: 'OVERRIDE' | 'VERIFY' | 'QR') => ({
     id: randomUUID(),
     eventId,
     ticketId,
@@ -277,6 +286,26 @@ describe('O-T54 start()로 띄운 ticket-svc', () => {
     const again = await send('POST', '/v1/scanner/scans', d, { body: [s] });
     expect(again.status).toBe(200);
     expect(await saved(s.id)).toEqual({ result: 'PASS', reason: 'OVERRIDE_CAMERA', flag: 'OVERRIDE_REVIEW' });
+  });
+
+  test('O-T54 SW-09 IR-02 ② 모르는 세션의 QR 기록은 세션 밖 기록으로 남고, 올린 스태프의 계정이 행에 적히지 않는다', async () => {
+    const eventId = randomUUID();
+    const d = await device('동문-01', eventId);
+    const s = scanOf(eventId, await ticket({ eventId, gateZone: '동문' }), randomUUID(), 'QR');
+    const r = await send('POST', '/v1/scanner/scans', d, { staff: session(eventId, d, { role: 'staff' }), body: [s] });
+    expect(r.status).toBe(200);
+    expect(r.body).toMatchObject({ acceptedIds: [s.id], flags: [{ kind: 'OUT_OF_SESSION' }] });
+    expect((await database.pool.query('select result, flag, staff_account_id::text from scan_event where id = $1', [s.id])).rows).toEqual([{ result: 'PASS', flag: 'OUT_OF_SESSION', staff_account_id: null }]);
+  });
+
+  test('O-T54 SW-18 IR-08 ② 한도 셈만 고장 나면 목록은 계속 주고 경고 로그 scanner-package-limit.unavailable이 한 줄 남는다', async () => {
+    const eventId = randomUUID();
+    const d = await device('동문-01', eventId);
+    // 이 기기의 셈 키만 다른 자료형으로 두어 셈 스크립트가 실제 Redis 오류(WRONGTYPE)를 낸다. DPoP jti 저장은 그대로 된다
+    await redis.command(['HSET', `scanner:package:${eventId}:${d.deviceId}`, 'x', '1']);
+    const staff = session(eventId, d, { role: 'staff' });
+    for (let n = 1; n <= 4; n++) expect((await send('GET', `/v1/scanner/events/${eventId}/package`, d, { staff })).status, `${n}번째`).toBe(200);
+    expect(logLines.filter((l) => l.msg === 'scanner-package-limit.unavailable').map((l) => l.level)).toEqual(['warn']);
   });
 
   test('O-T54 SW-18 ⑪ 네 번째 목록 요청은 429와 Retry-After이고 같은 회차의 다른 기기는 받는다', async () => {

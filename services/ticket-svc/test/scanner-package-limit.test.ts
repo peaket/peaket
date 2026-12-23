@@ -51,6 +51,27 @@ describe('O-T54 SW-18 셈 저장소 장애', () => {
     for (let i = 1; i <= 5; i++) expect(await limiter.take(same), `${i}번째`).toEqual({ allowed: true });
     expect(calls).toBeGreaterThanOrEqual(5);
   });
+
+  test('O-T54 SW-18 IR-08 ① 셈 저장소 오류는 경고 scanner-package-limit.unavailable을 1분에 한 번만 남긴다', async () => {
+    let broken = true;
+    const evalScript = async (): Promise<unknown> => {
+      if (broken) throw new Error('connect ECONNREFUSED 127.0.0.1:6379');
+      return [1, 60_000];
+    };
+    const alerts: string[] = [];
+    type Alert = (message: string, fields: Record<string, unknown>) => void;
+    const Limiter = await scannerExport<new (r: Pick<HotRedis, 'evalScript'>, o: { alert: Alert }) => PackageRateLimiterShape>('RedisPackageRateLimiter');
+    const limiter = new Limiter({ evalScript }, { alert: (message) => void alerts.push(message) });
+    // 기기가 달라도 저장소 오류는 하나다
+    const at = (ms: number) => limiter.take({ eventId: randomUUID(), deviceId: randomUUID(), nowMs: NOW + ms });
+    for (const ms of [0, 1, 30_000, 59_999]) expect(await at(ms)).toEqual({ allowed: true });
+    expect(alerts).toEqual(['scanner-package-limit.unavailable']);
+    await at(60_000);
+    expect(alerts).toEqual(['scanner-package-limit.unavailable', 'scanner-package-limit.unavailable']);
+    broken = false;
+    await at(180_000);
+    expect(alerts).toHaveLength(2);
+  });
 });
 
 describe('O-T54 SW-18 GET /v1/scanner/events/{eventId}/package', () => {

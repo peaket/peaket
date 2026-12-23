@@ -6,7 +6,7 @@ import type { ScannerSessionAnswer } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { MemoryScannerGateStore } from '../src/modules/scanner/adapters/memory-scanner-gate-store.js';
 import { scannerHttpWorld, type ScannerHttpWorld, type Staff } from './scanner-http-world.js';
-import { overrideStoreContract } from './scanner-override-store-contract.js';
+import { offlinePolicyContract, overrideStoreContract, type OverrideStoreWorld } from './scanner-override-store-contract.js';
 
 const NOW = Date.parse('2026-12-23T10:00:00.000Z');
 const HOUR = 3_600_000;
@@ -205,10 +205,73 @@ describe('O-T54 SW-09 예외 통과·확인 스캔의 권한은 기록을 만든
     expect(r.statusCode).toBe(200);
     expect(flagKinds(r)).toEqual(['OUT_OF_SESSION', 'OVERRIDE_REVIEW']);
   });
+
+  test('O-T54 SW-09 IR-01 ① 그 회차에 배치 없는 기기의 묶음은 세션 확인을 한 번도 부르지 않고 403이며 아무것도 저장하지 않는다', async () => {
+    const s = await scene();
+    const unplaced = await w.device('예비-01');
+    const sessions = Array.from({ length: 3 }, () => s.session({ valid: false }, unplaced));
+    // 확인이 실패하는 세션이어도 503이 아니다(503이면 앱이 계속 다시 보낸다)
+    w.sessions.down.add(sessions[0]!);
+    const before = w.sessions.calls.length;
+    const body = sessions.map((id, n) => s.scan(id, n === 0 ? {} : { method: 'QR', reason: undefined }));
+    const r = await w.send('POST', PATH, unplaced, { body });
+    expect(r.statusCode).toBe(403);
+    expect(typeOf(r)).toBe('https://peaket.example/problems/scanner-event-mismatch');
+    expect(w.sessions.calls.length - before).toBe(0);
+    expect(s.traces()).toEqual(NOTHING);
+  });
+
+  test('O-T54 SW-09 IR-01 ② 세션이 여럿이면 한 번씩만, 같은 때 여덟까지 나란히 확인하고 답을 제 기록에 붙인다', async () => {
+    const s = await scene();
+    const made = Array.from({ length: 20 }, () => {
+      const accountId = randomUUID();
+      return { accountId, sessionId: s.session({ valid: false, accountId }) };
+    });
+    const down = made[4]!;
+    w.sessions.down.add(down.sessionId);
+    // 세션마다 기록 둘. 티켓을 모두 다르게 해 중복 입장이 섞이지 않게 한다
+    const records = [...made, ...made].map((m) => {
+      const ticketId = randomUUID();
+      w.gate.seedTicket({ ticketId, eventId: s.eventId, seatId: 'A-1', gateZone: '동문', status: 'ACTIVE' });
+      return { ...m, record: s.scan(m.sessionId, { method: 'QR', reason: undefined, ticketId }) };
+    });
+    const before = w.sessions.calls.length;
+    w.sessions.peak = 0;
+    const r = await s.upload(records.map((x) => x.record));
+    expect(r.statusCode).toBe(200);
+    expect(w.sessions.calls.slice(before).sort()).toEqual(made.map((m) => m.sessionId).sort());
+    expect(w.sessions.peak).toBe(8);
+    for (const { accountId, sessionId, record } of records) {
+      const saved = w.gate.scans.get(record.id);
+      expect([saved?.staffAccountId, saved?.flag]).toEqual(sessionId === down.sessionId ? [undefined, 'OUT_OF_SESSION'] : [accountId, 'NONE']);
+    }
+  });
+
+  test('O-T54 SW-09 IR-02 ① 모르는 세션·다른 기기 세션의 QR 기록은 받되 세션 밖 기록으로 표시하고 올린 스태프의 계정을 적지 않는다', async () => {
+    const s = await scene();
+    const staff = { accountId: STAFF, sessionId: s.session({ role: 'gate_staff', accountId: STAFF }) };
+    const otherDevice = await w.device('서문-02');
+    for (const [what, sessionId] of [
+      ['모르는 세션', randomUUID()],
+      ['다른 기기의 세션', s.session({ valid: false }, otherDevice)],
+    ] as const) {
+      for (const by of [staff, undefined]) {
+        const ticketId = randomUUID();
+        w.gate.seedTicket({ ticketId, eventId: s.eventId, seatId: 'A-1', gateZone: '동문', status: 'ACTIVE' });
+        const record = s.scan(sessionId, { method: 'QR', reason: undefined, ticketId });
+        const r = await s.upload([record], by);
+        const label = `${what}, ${by ? '스태프 토큰' : '기기 인증만'}`;
+        expect(r.statusCode, label).toBe(200);
+        expect(flagKinds(r), label).toEqual(['OUT_OF_SESSION']);
+        expect(w.gate.scans.get(record.id), label).toMatchObject({ result: 'PASS' });
+        expect(w.gate.scans.get(record.id)?.staffAccountId, label).toBeUndefined();
+      }
+    }
+  });
 });
 
 const memory = new MemoryScannerGateStore();
-overrideStoreContract('메모리', () => ({
+const memoryWorld = (): OverrideStoreWorld => ({
   store: memory,
   deviceId: randomUUID(),
   ticket: async ({ eventId, gateZone, cancelledAtMs }) => {
@@ -220,4 +283,6 @@ overrideStoreContract('메모리', () => ({
     const s = memory.scans.get(scanId);
     return s && { result: s.result, reason: s.reason ?? null, flag: s.flag };
   },
-}));
+});
+overrideStoreContract('메모리', memoryWorld);
+offlinePolicyContract('메모리', memoryWorld);

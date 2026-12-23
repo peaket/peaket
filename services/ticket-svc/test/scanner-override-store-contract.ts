@@ -2,8 +2,10 @@
 // 같은 묶음을 메모리 저장소(단위, scanner-override-authority.test.ts)와 실제 PostgreSQL 저장소(통합, scanner-web-fix.int.test.ts)에 돌린다.
 // 시험 파일이 아니라 두 시험 파일이 부르는 모듈이다.
 import { randomUUID } from 'node:crypto';
+import { fakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
-import type { ScannerGateStore } from '../src/modules/scanner/domain/ports.js';
+import { ScannerGate } from '../src/modules/scanner/application/scanner-gate.js';
+import type { ScannerEventPolicyProvider, ScannerGateStore } from '../src/modules/scanner/domain/ports.js';
 import type { ScanEventInput } from '../src/modules/scanner/domain/scanner-gate.js';
 
 export const CONTRACT_NOW = Date.parse('2026-12-23T10:00:00.000Z');
@@ -178,5 +180,125 @@ export function overrideStoreContract(name: string, world: () => OverrideStoreWo
       expect(await world().saved(s.id)).toEqual(passed);
       expect(await world().saved(qr.id)).toEqual({ result: 'REJECT', reason: 'ALREADY_IN', flag: 'DUPLICATE' });
     });
+
+    test(`O-T54 SW-10 IR-06 ① 보정 시각과 기기 번호가 모두 같은 두 QR 입장은 먼저 저장된 쪽이 정상이고 나중 쪽이 중복이다(${name})`, async () => {
+      const eventId = randomUUID();
+      const ticketId = await world().ticket({ eventId, gateZone: '동문' });
+      const first = scanOf(eventId, ticketId, { deviceSeq: 5 });
+      const second = scanOf(eventId, ticketId, { deviceSeq: 5 });
+      expect((await accept(eventId, [first])).flags).toEqual([]);
+      expect(kindsOf(await accept(eventId, [second]))).toEqual(['DUPLICATE']);
+      expect(await world().saved(first.id)).toMatchObject({ result: 'PASS', flag: 'NONE' });
+      expect(await world().saved(second.id)).toEqual({ result: 'REJECT', reason: 'ALREADY_IN', flag: 'DUPLICATE' });
+    });
+
+    test(`O-T54 SW-10 IR-06 ② 시각과 번호가 같은 예외 통과는 먼저 저장된 QR 입장을 내리지 않는다(${name})`, async () => {
+      const eventId = randomUUID();
+      const ticketId = await world().ticket({ eventId, gateZone: '동문' });
+      const qr = scanOf(eventId, ticketId, { deviceSeq: 5 });
+      const s = overrideOf(eventId, ticketId, { deviceSeq: 5 });
+      await accept(eventId, [qr]);
+      expect(kindsOf(await accept(eventId, [s]))).toEqual(['OVERRIDE_REVIEW']);
+      expect(await world().saved(qr.id)).toMatchObject({ result: 'PASS', flag: 'NONE' });
+      expect(await world().saved(s.id)).toEqual(passed);
+    });
+
+    test(`O-T54 SW-10 IR-06 ③ 시각과 번호가 같은 QR 입장이 예외 통과 뒤에 올라오면 QR 쪽이 중복이다(${name})`, async () => {
+      const eventId = randomUUID();
+      const ticketId = await world().ticket({ eventId, gateZone: '동문' });
+      const s = overrideOf(eventId, ticketId, { deviceSeq: 5 });
+      const qr = scanOf(eventId, ticketId, { deviceSeq: 5 });
+      await accept(eventId, [s]);
+      expect(kindsOf(await accept(eventId, [qr]))).toEqual(['DUPLICATE']);
+      expect(await world().saved(s.id)).toEqual(passed);
+      expect(await world().saved(qr.id)).toEqual({ result: 'REJECT', reason: 'ALREADY_IN', flag: 'DUPLICATE' });
+    });
+  });
+}
+
+/**
+ * core-svc에 닿지 못할 때의 재입장 정책(계획 §2 '서버 구현 리뷰 뒤 정한 것' IR-05).
+ * 정책을 고르는 쓰임새(ScannerGate)와 사본을 가진 저장소를 함께 돌린다. 정책 포트만 장애 대역이다.
+ */
+export function offlinePolicyContract(name: string, world: () => OverrideStoreWorld): void {
+  describe(`O-T54 SW-10 IR-05 core-svc 장애 때의 재입장 정책(${name})`, () => {
+    const down: [string, ScannerEventPolicyProvider['get']][] = [
+      ['답이 없음', async () => undefined],
+      [
+        '던짐',
+        async () => {
+          throw new Error('connect ECONNREFUSED');
+        },
+      ],
+    ];
+    const sessionId = randomUUID();
+    let deviceSeq = 0;
+    const entry = (eventId: string, ticketId: string, agoMin: number, method: 'QR' | 'OVERRIDE' = 'QR'): ScanEventInput => ({
+      id: randomUUID(),
+      eventId,
+      ticketId,
+      scannerSessionId: sessionId,
+      direction: 'IN',
+      method,
+      result: 'PASS',
+      ...(method === 'OVERRIDE' ? { reason: 'OVERRIDE_OTHER' as const } : {}),
+      gateZone: '동문',
+      scannedAtDevice: new Date(CONTRACT_NOW - agoMin * MIN).toISOString(),
+      knownSeq: 0,
+      deviceSeq: ++deviceSeq,
+    });
+    async function scene(get: ScannerEventPolicyProvider['get'], copy?: boolean) {
+      const { store, deviceId } = world();
+      const eventId = randomUUID();
+      if (copy !== undefined) await store.syncPolicy({ eventId, coreReentryAllowed: copy, atMs: CONTRACT_NOW });
+      const gate = new ScannerGate({ store, clock: fakeClock({ now: CONTRACT_NOW }), policy: { get } });
+      const upload = async (scan: ScanEventInput) =>
+        (
+          await gate.scans({
+            eventIdRaw: eventId,
+            sessionEventId: eventId,
+            deviceId,
+            staffAccountId: randomUUID(),
+            sessionId,
+            role: 'gate_lead',
+            sessionValidFromMs: CONTRACT_NOW - 60 * MIN,
+            sessionValidUntilMs: CONTRACT_NOW + 60 * MIN,
+            body: [scan],
+          })
+        ).flags
+          .map((f) => f.kind)
+          .sort();
+      return { eventId, ticketId: await world().ticket({ eventId, gateZone: '동문' }), upload };
+    }
+
+    for (const [how, get] of down) {
+      test(`O-T54 SW-10 IR-05 ① 사본이 재입장 허용이면 늦게 온 이른 예외 통과가 정상 QR 입장을 내리지 않는다(${how}, ${name})`, async () => {
+        const s = await scene(get, true);
+        const qr = entry(s.eventId, s.ticketId, 10);
+        const override = entry(s.eventId, s.ticketId, 30, 'OVERRIDE');
+        expect(await s.upload(qr)).toEqual([]);
+        expect(await s.upload(override)).toEqual(['OVERRIDE_REVIEW']);
+        expect(await world().saved(qr.id)).toMatchObject({ result: 'PASS', flag: 'NONE' });
+        expect(await world().saved(override.id)).toMatchObject({ result: 'PASS', reason: 'OVERRIDE_OTHER' });
+      });
+
+      test(`O-T54 SW-10 IR-05 ② 사본이 재입장 허용이면 두 번째 QR 입장은 중복 거부가 아니라 퇴장 기록 없음이다(${how}, ${name})`, async () => {
+        const s = await scene(get, true);
+        const second = entry(s.eventId, s.ticketId, 10);
+        await s.upload(entry(s.eventId, s.ticketId, 30));
+        expect(await s.upload(second)).toEqual(['NO_EXIT']);
+        expect(await world().saved(second.id)).toMatchObject({ result: 'CHECK', reason: 'NO_EXIT_RECORD' });
+      });
+    }
+
+    for (const copy of [false, undefined]) {
+      test(`O-T54 SW-10 IR-05 ③ 사본이 ${copy === undefined ? '없으면' : '불허면'} 재입장 불허로 보아 두 번째 QR 입장을 중복으로 거부한다(${name})`, async () => {
+        const s = await scene(async () => undefined, copy);
+        const second = entry(s.eventId, s.ticketId, 10);
+        await s.upload(entry(s.eventId, s.ticketId, 30));
+        expect(await s.upload(second)).toEqual(['DUPLICATE']);
+        expect(await world().saved(second.id)).toMatchObject({ result: 'REJECT', reason: 'ALREADY_IN' });
+      });
+    }
   });
 }

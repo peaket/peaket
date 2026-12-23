@@ -13,6 +13,8 @@ const expected = staticAppHeaders('scanner', { origins: { scannerApi: 'https://s
 const locations = [...conf.matchAll(/^ {2}location ([^{]+?) \{\n([\s\S]*?)\n {2}\}/gm)].map((m) => ({ selector: m[1], body: m[2] }));
 /** 앱 문서(index.html)를 주는 경로. nginx는 블록에 add_header가 있으면 바깥 것을 물려받지 않으므로 블록마다 본다 */
 const documents = ['= /index.html', '/'];
+/** 해시 자산 경로. 판정 Worker의 CSP는 문서가 아니라 이 스크립트 응답에서 온다 */
+const ASSETS = '/assets/';
 
 /** 모든 상태 코드에 붙는(always) 헤더를 이름→값으로 */
 function headersOf(selector) {
@@ -33,14 +35,15 @@ const cspOf = (policy) =>
       .map(([name, ...sources]) => [name, sources.sort()]),
   );
 
-for (const selector of documents) {
-  test(`O-T54 SW-22 ① ${selector} 응답의 CSP가 생성기의 스캐너 정책과 같은 뜻이고 WebAssembly 판독을 허용한다 [ASVS v5.0.0-3.4.3]`, () => {
+for (const selector of [...documents, ASSETS]) {
+  const ir = selector === ASSETS ? 'IR-09 ' : '';
+  test(`O-T54 SW-22 ${ir}① ${selector} 응답의 CSP가 생성기의 스캐너 정책과 같은 뜻이고 WebAssembly 판독을 허용한다 [ASVS v5.0.0-3.4.3]`, () => {
     const csp = cspOf(headersOf(selector)['content-security-policy']);
     assert.deepEqual(csp['script-src'], ["'self'", "'wasm-unsafe-eval'"]);
     assert.deepEqual(csp, cspOf(expected['Content-Security-Policy']));
   });
 
-  test(`O-T54 SW-22 ② ${selector} 응답이 카메라를 이 출처에만 열고 나머지 헤더도 생성기와 같다`, () => {
+  test(`O-T54 SW-22 ${ir}② ${selector} 응답이 카메라를 이 출처에만 열고 나머지 헤더도 생성기와 같다`, () => {
     const got = headersOf(selector);
     assert.match(got['permissions-policy'] ?? '', /(^|, )camera=\(self\)(,|$)/);
     for (const [name, value] of Object.entries(expected)) {

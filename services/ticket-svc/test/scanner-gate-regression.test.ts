@@ -250,7 +250,8 @@ describe('R-622 C1-11 기기 단독 업로드는 서버가 세션으로 계정·
       sessions: {
         check: async (q) => {
           calls.push(q);
-          if (q.scannerSessionId === UNKNOWN_SESSION) throw new Error('세션 없음');
+          // 실제 CheckScannerSession은 모르는 세션에 던지지 않고 valid만 준다(O-T54 IR-02)
+          if (q.scannerSessionId === UNKNOWN_SESSION) return { valid: false };
           if (q.scannerSessionId === OTHER_SESSION) {
             return { valid: false, eventId: OTHER, accountId: ticketId(99), validFromMs: NOW - 1_000, validUntilMs: NOW + 1_000 };
           }

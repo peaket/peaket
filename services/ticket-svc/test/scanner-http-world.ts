@@ -28,14 +28,27 @@ export class SessionLedger implements ScannerSessionCheck {
   readonly answers = new Map<string, ScannerSessionAnswer>();
   /** 여기 든 세션은 확인 호출이 실패한다(identity-svc가 답하지 않음) */
   readonly down = new Set<string>();
+  /** 확인 호출을 받은 차례대로(세션 ID) */
+  readonly calls: string[] = [];
+  /** 한때 겹친 확인 호출의 최댓값. 시험이 0으로 되돌려 쓴다 */
+  peak = 0;
+  #inFlight = 0;
 
   put(sessionId: string, deviceId: string, answer: ScannerSessionAnswer): void {
     this.answers.set(`${sessionId}/${deviceId}`, answer);
   }
 
   async check(q: { scannerSessionId: string; deviceId: string }): Promise<ScannerSessionAnswer> {
-    if (this.down.has(q.scannerSessionId)) throw new Error('14 UNAVAILABLE: identity-svc가 답하지 않는다');
-    return this.answers.get(`${q.scannerSessionId}/${q.deviceId}`) ?? { valid: false };
+    this.calls.push(q.scannerSessionId);
+    this.peak = Math.max(this.peak, ++this.#inFlight);
+    try {
+      // 답을 다음 차례로 미뤄, 나란히 부른 호출이 겹쳐 보이게 한다
+      await new Promise<void>((resolve) => setImmediate(resolve));
+      if (this.down.has(q.scannerSessionId)) throw new Error('14 UNAVAILABLE: identity-svc가 답하지 않는다');
+      return this.answers.get(`${q.scannerSessionId}/${q.deviceId}`) ?? { valid: false };
+    } finally {
+      this.#inFlight--;
+    }
   }
 }
 
