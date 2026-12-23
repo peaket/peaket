@@ -147,6 +147,8 @@ export async function scannerServer(page, wallet, o = {}) {
     const json = (status, body, extra = {}) => route.fulfill({ status, headers: { ...cors, 'content-type': status < 300 ? 'application/json' : 'application/problem+json', ...extra }, body: JSON.stringify(body) });
     const problem = (f) => json(f.status, { type: `https://peaket.example/problems/${f.type}`, title: f.title ?? '대역 거절', status: f.status }, f.headers);
     const none = () => route.fulfill({ status: 204, headers: cors });
+    // 늦춘 답은 요청을 받은 때의 이상 표시를 싣는다
+    const flagsThen = s.flags;
     const f = typeof s.fail[name] === 'function' ? await s.fail[name](entry) : s.fail[name];
     if (f) return problem(f);
     const now = new Date(Date.now() + s.skewMs).toISOString();
@@ -193,7 +195,7 @@ export async function scannerServer(page, wallet, o = {}) {
         const from = Number((url.searchParams.get('cursor') ?? 'c0').slice(1));
         const limit = Number(url.searchParams.get('limit') ?? '20');
         const next = from + limit;
-        return json(200, { items: s.flags.slice(from, next), nextCursor: next < s.flags.length ? `c${next}` : null });
+        return json(200, { items: flagsThen.slice(from, next), nextCursor: next < flagsThen.length ? `c${next}` : null });
       }
       case 'resolution': {
         const id = path.split('/').at(-2);
@@ -252,6 +254,9 @@ export async function deviceStage(page, { camera = 'ok', realDecode = false } = 
     window.__heldQr = undefined;
     window.__decodeReplies = [];
     window.__workers = [];
+    // __holdDecode면 QR을 읽은 답을 __releaseDecode()까지 붙든다(디코딩이 오래 걸리는 기기)
+    window.__holdDecode = false;
+    window.__releaseDecode = undefined;
     const Native = window.Worker;
     window.Worker = class extends Native {
       constructor(...args) {
@@ -266,7 +271,9 @@ export async function deviceStage(page, { camera = 'ok', realDecode = false } = 
         window.__qr = undefined;
         if (!raw && realDecode) return super.postMessage(message, transfer ?? []);
         const data = raw ? { type: 'decoded', id: message.id, raw } : { type: 'decode-failed', id: message.id, reason: 'EMPTY' };
-        queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', { data })));
+        const answer = () => void this.dispatchEvent(new MessageEvent('message', { data }));
+        if (raw && window.__holdDecode) window.__releaseDecode = answer;
+        else queueMicrotask(answer);
         return undefined;
       }
     };
@@ -460,12 +467,20 @@ export const storeRows = (page, store) =>
  */
 export async function packageStoreStage(page) {
   await page.addInitScript(() => {
-    const idb = { writes: [], scopes: [], released: false, release: () => void (idb.released = true) };
+    const idb = { writes: [], scopes: [], cutAt: undefined, cut: false, released: false, release: () => void (idb.released = true) };
     window.__idb = idb;
     for (const op of ['put', 'add', 'delete', 'clear']) {
       const real = IDBObjectStore.prototype[op];
       IDBObjectStore.prototype[op] = function (...args) {
-        if (this.transaction.db.name === 'peaket-scanner') idb.writes.push(`${op} ${this.name}`);
+        if (this.transaction.db.name === 'peaket-scanner') {
+          idb.writes.push(`${op} ${this.name}`);
+          // cutAt에 적은 표에 처음 쓸 때부터 새로고침까지 모든 쓰기가 되지 않는다(저장 도중에 앱이 닫힌 것)
+          if (this.name === idb.cutAt) idb.cut = true;
+          if (idb.cut) {
+            this.transaction.abort();
+            throw new DOMException('시험이 끊은 쓰기', 'AbortError');
+          }
+        }
         return real.apply(this, args);
       };
     }

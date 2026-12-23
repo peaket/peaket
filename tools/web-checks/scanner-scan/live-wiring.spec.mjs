@@ -445,6 +445,7 @@ test('O-T54 SW-08 ⑧ 확인 스캔은 이미 입장한 티켓도 통과와 입�
 test('O-T54 SW-08 ⑪ 3초 안에 다시 읽혀 버린 같은 QR은 확인 스캔의 한 번을 쓰지 않는다', async ({ page }) => {
   const { wallet } = await stage(page, { staff: LEAD });
   await startShift(page);
+  await expect.poll(() => page.evaluate(() => window.__decodes)).toBeGreaterThan(0); // 카메라가 켜져 읽기 시작한 뒤에 멈춘다
   await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000); // 이 뒤로는 시계를 민 만큼만 타이머가 돈다
   const raw = await ticketQr(page, wallet, ENTERED);
   await showText(page, raw);
@@ -1131,20 +1132,41 @@ test('O-T54 SW-20 IR-11 ① 통과 한 번이 티켓·키·폐기 목록에 쓰�
   expect(await page.evaluate(() => [...new Set(window.__idb.writes)].sort())).toEqual(['put entryState', 'put meta']);
 });
 
-test('O-T54 SW-20 IR-11 ② 변경분을 저장하는 동안에도 판정이 나고, 그 사이의 입장 상태와 변경분이 모두 남는다', async ({ page }) => {
+const flagged = (seq, ticketId) => ({ seq, kind: 'TICKET_STATUS', payload: { v: 1, ticketId, status: 'FLAGGED', version: 1 } });
+
+test('O-T54 SW-20 IR-11 ② 변경분 저장이 쓰는 줄은 바뀐 만큼이고 목록 크기에 비례하지 않는다', async ({ page }) => {
+  await packageStoreStage(page);
+  const { s } = await stage(page);
+  for (let i = 0; i < 300; i++) s.tickets.push({ ticketId: `0190f3a1-7c2e-7a00-8b2a-1${String(i).padStart(11, '0')}`, seatLabel: `M구역 1열 ${i + 1}번` });
+  await startShift(page);
+  expect((await storeRows(page, 'tickets')).length, '전제: 큰 목록').toBe(305);
+  await page.evaluate(() => void (window.__idb.writes.length = 0));
+  s.changes = [entered(11, T2), flagged(12, T3)];
+  await advance(page, s, 60_000);
+  await expect.poll(async () => (await storeRows(page, 'cursor')).map((r) => r.lastSeq)).toEqual([12]);
+  const writes = await page.evaluate(() => window.__idb.writes);
+  const to = (store) => writes.filter((w) => w.endsWith(` ${store}`));
+  expect({ tickets: to('tickets'), entryState: to('entryState'), revoked: to('revoked') }).toEqual({ tickets: ['put tickets'], entryState: ['put entryState'], revoked: [] });
+  // 바뀐 티켓의 키는 하나다. 지우고 다시 써도 두 번이다
+  expect(to('keys').length).toBeLessThanOrEqual(2);
+  expect(to('keys')).not.toContain('clear keys');
+});
+
+test('O-T54 SW-20 IR-11 ⑥ 변경분 저장과 겹친 통과는 큐와 입장 상태에 남고 변경분도 모두 남는다', async ({ page }) => {
   await packageStoreStage(page);
   const { s, wallet } = await stage(page);
   await startShift(page);
   await page.evaluate(() => window.__idb.hold());
   await page.evaluate(() => void (window.__idb.scopes.length = 0));
-  s.changes = [entered(11, T2), { seq: 12, kind: 'TICKET_STATUS', payload: { v: 1, ticketId: T3, status: 'FLAGGED', version: 1 } }];
+  s.changes = [entered(11, T2), flagged(12, T3)];
   await advance(page, s, 60_000);
-  // 앱의 목록 저장이 tickets를 기다리기 시작했다
+  // 앱의 목록 저장이 tickets를 기다리기 시작했다. Chromium은 한 DB의 쓰기를 하나씩만 돌리므로 통과의 쓰기도 그 뒤에 선다
   await expect.poll(() => page.evaluate(() => window.__idb.scopes.some((x) => x.includes('tickets')))).toBe(true);
   await showTicket(page, wallet, T1);
+  await expect.poll(() => page.evaluate(() => window.__qr)).toBeUndefined();
+  await page.evaluate(() => window.__idb.release());
   await expect(verdict(page)).toContainText('통과');
   await expect.poll(async () => (await queued(page)).map((b) => b.ticketId)).toEqual([T1]);
-  await page.evaluate(() => window.__idb.release());
   await expect.poll(() => enteredIds(page)).toEqual([T1, T2, ENTERED].sort());
   await expect.poll(async () => (await storeRows(page, 'cursor')).map((r) => r.lastSeq)).toEqual([12]);
   expect((await storeRows(page, 'tickets')).find((t) => t.ticketId === T3).status).toBe('FLAGGED');
@@ -1160,6 +1182,89 @@ test('O-T54 SW-23 IR-11 ③ 여러 쪽의 변경분은 모아서 한 번 저장�
   await expect.poll(async () => (await storeRows(page, 'cursor')).map((r) => r.lastSeq)).toEqual([13]);
   expect(s.count('changes')).toBe(3);
   expect(await page.evaluate(() => window.__idb.writes.filter((w) => w === 'put cursor').length)).toBe(1);
+});
+
+test('O-T54 SW-23 IR-11 RV-30 ④ 쪽과 쪽 사이에 끝난 통과를 잃지 않는다', async ({ page }) => {
+  const { s, wallet } = await stage(page, { state: { changesPageSize: 1 } });
+  await startShift(page);
+  let answer;
+  const second = new Promise((r) => (answer = r));
+  s.fail.changes = async (r) => (r.query.after === '11' ? (await second, undefined) : undefined);
+  s.changes = [entered(11, T2), entered(12, T3)];
+  await advance(page, s, 60_000);
+  await expect.poll(() => s.sent('changes').map((r) => r.query.after)).toEqual(['10', '11']);
+  await showTicket(page, wallet, T1);
+  await expect(verdict(page)).toContainText('통과');
+  answer();
+  await expect.poll(async () => (await storeRows(page, 'cursor')).map((r) => r.lastSeq)).toEqual([12]);
+  await expect.poll(() => enteredIds(page)).toEqual([T1, T2, T3, ENTERED].sort());
+  await nextScan(page, s);
+  await showTicket(page, wallet, T1);
+  await expect(verdict(page)).toContainText('이미 입장한 티켓입니다');
+});
+
+test('O-T54 SW-20 IR-11 RV-29 ⑤ 목록을 저장하다 어느 표에서 앱이 닫혀도, 다시 켜면 이 기기가 통과시킨 티켓을 이미 입장으로 안다', async ({ page }) => {
+  test.setTimeout(90_000);
+  await packageStoreStage(page);
+  const { s, wallet } = await stage(page);
+  await startShift(page);
+  await showTicket(page, wallet, T1);
+  await expect(verdict(page)).toContainText('통과');
+  await expect.poll(() => enteredIds(page)).toEqual([T1, ENTERED].sort());
+  // 끊지 않은 저장 한 번으로, 변경분 저장이 실제로 쓰는 표를 알아낸다(표 구성은 구현이 정한다)
+  await page.evaluate(() => void (window.__idb.writes.length = 0));
+  // T2의 입장 시각을 바퀴마다 늦춰, 바뀐 줄만 쓰는 구현도 같은 표에 다시 쓰게 한다
+  const changesAt = (round) => {
+    const scan = entered(11, T2);
+    scan.payload.scannedAtDevice = new Date(Date.now() + round * 1_000).toISOString();
+    return [scan, flagged(12, T3)];
+  };
+  s.changes = changesAt(0);
+  await advance(page, s, 60_000);
+  await expect.poll(async () => (await storeRows(page, 'cursor')).map((r) => r.lastSeq)).toEqual([12]);
+  await expect.poll(() => enteredIds(page)).toEqual([T1, T2, ENTERED].sort());
+  const written = await page.evaluate(() => [...new Set(window.__idb.writes.map((w) => w.split(' ')[1]))]);
+  expect(written).toContain('tickets');
+  for (const [i, store] of written.entries()) {
+    await test.step(`${store}에 쓰다 닫힘`, async () => {
+      // 다시 켜면 서버의 목록(번호 10)부터 받으므로 같은 변경분이 다시 온다
+      await page.goto('/setup?live=1');
+      await expect(startButton(page)).toBeEnabled();
+      await page.evaluate((name) => void (window.__idb.cutAt = name), store);
+      s.changes = changesAt(i + 1);
+      await advance(page, s, 60_000);
+      await expect.poll(() => page.evaluate(() => window.__idb.cut)).toBe(true);
+      // 서버의 목록에는 T1의 입장이 없다(다른 기기도 서버도 아직 모르는 통과)
+      await page.goto('/setup?live=1');
+      await expect(startButton(page)).toBeEnabled();
+      await startButton(page).click();
+      await showTicket(page, wallet, T1);
+      await expect(verdict(page)).toContainText('이미 입장한 티켓입니다');
+    });
+  }
+});
+
+test('O-T54 SW-08 IR-13 RV-34 ⑤ 디코딩하는 사이 확인 스캔을 켜도 켜기 전에 뜬 프레임은 입장 기록으로 남고 대기는 그대로다', async ({ page }) => {
+  const { wallet } = await stage(page, { staff: LEAD });
+  await startShift(page);
+  await expect.poll(() => page.evaluate(() => window.__decodes)).toBeGreaterThan(0); // 카메라가 켜져 읽기 시작한 뒤에 멈춘다
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000); // 이 뒤로는 시계를 민 만큼만 타이머가 돈다
+  await page.evaluate(() => void (window.__holdDecode = true));
+  await showTicket(page, wallet, T1);
+  await expect
+    .poll(async () => {
+      await page.clock.runFor(150);
+      return page.evaluate(() => typeof window.__releaseDecode);
+    })
+    .toBe('function');
+  await page.clock.runFor(100);
+  await page.getByRole('button', { name: '확인 스캔', exact: true }).click();
+  await page.clock.runFor(100);
+  await page.evaluate(() => window.__releaseDecode());
+  await expect(verdict(page)).toContainText('통과');
+  await expect(verdict(page)).not.toContainText('입장 기록 안 함');
+  expect((await queued(page)).map((b) => b.method)).toEqual(['QR']);
+  await expect(page.getByRole('button', { name: '확인 스캔 대기(한 번)' })).toHaveAttribute('aria-pressed', 'true');
 });
 
 test('O-T54 SW-08 IR-13 ④ 다시 찍기로 끝난 확인 스캔은 처음 켠 때부터 60초에 풀리고, 화면의 대기 표시와 실제 판정이 같다', async ({ page }) => {
@@ -1212,7 +1317,7 @@ test('O-T54 SW-16 IR-15 ② 답하지 않는 업로드는 20초 뒤 잠금을 �
     .poll(async () => {
       await advance(page, s, 10_000);
       return (await queued(page)).length;
-    })
+    }, { timeout: 20_000, intervals: [100] })
     .toBe(0);
   expect(s.sent('scans').at(-1).authorization).toBeNull();
 });
@@ -1230,7 +1335,7 @@ test('O-T54 SW-03 IR-17 근무 준비는 받았는데 목록만 5xx면 저장한
   await expect(verdict(page)).toContainText('다른 게이트 티켓입니다(북문)');
 });
 
-test('O-T54 SW-12 IR-19 가로 배치에서 보고 있던 이상 표시는 새 표시가 앞에 끼어도 그대로다', async ({ page }) => {
+test('O-T54 SW-12 IR-19 ① 가로 배치에서 보고 있던 이상 표시는 새 표시가 앞에 끼어도 그대로다', async ({ page }) => {
   await page.setViewportSize({ width: 780, height: 360 });
   const { s } = await stage(page, { staff: LEAD, state: { flags: [flagOf(1), flagOf(2)] } });
   await startShift(page);
@@ -1246,12 +1351,53 @@ test('O-T54 SW-12 IR-19 가로 배치에서 보고 있던 이상 표시는 새 �
   await expect.poll(() => s.sent('resolution').map((r) => r.path.split('/').at(-2))).toEqual(['flag-1']);
 });
 
+test('O-T54 SW-12 IR-19 ② 처리하기 직전에 시작한 다시 받기가 늦게 끝나도 처리 결과를 덮지 않는다(현장 관리와 근무 화면)', async ({ page }) => {
+  const { s } = await stage(page, { staff: LEAD, state: { flags: [flagOf(1), flagOf(2)] } });
+  await startShift(page);
+  await goInApp(page, '/manage?live=1&tab=flags');
+  const resolve = page.getByRole('button', { name: 'K구역 9열 1번 정상 확인' });
+  await expect(resolve).toBeVisible();
+  // 60초 갱신의 이상 표시 답을 붙든다. 답은 요청을 받은 때의 값(둘 다 처리 전)이다
+  let holding = true;
+  let held = 0;
+  let answer;
+  const late = new Promise((r) => (answer = r));
+  s.fail.flags = async () => {
+    if (!holding) return undefined;
+    held += 1;
+    await late;
+    return undefined;
+  };
+  await advance(page, s, 60_000);
+  await expect.poll(() => held).toBeGreaterThan(0);
+  holding = false;
+  await resolve.click();
+  await expect.poll(() => s.sent('resolution').length).toBe(1);
+  await expect(resolve).toHaveCount(0);
+  let answered = 0;
+  page.on('requestfinished', (r) => void (/\/flags(\?|$)/.test(r.url()) && r.method() === 'GET' && (answered += 1)));
+  answer();
+  await expect.poll(() => answered).toBeGreaterThanOrEqual(held);
+  // 받은 답이 화면에 닿도록 두 번 그린 뒤에 본다
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await expect(resolve).toHaveCount(0);
+  await expect(page.getByRole('button', { name: 'K구역 9열 2번 정상 확인' })).toBeVisible();
+  await goInApp(page, '/sync?live=1');
+  await expect(page.getByRole('row', { name: /K구역 9열 1번/ })).toContainText('정상');
+});
+
 test('O-T54 SW-14 IR-20 승인 뒤 근무 준비로 가면 초점이 새 화면의 h1에 있다', async ({ page }) => {
   const s = await loginStage(page);
   await approve(page, s);
   await page.getByRole('link', { name: '근무 준비로 가기' }).click();
   await expect(startButton(page)).toBeEnabled();
   await expect(page.getByRole('heading', { level: 1, name: '근무 준비' })).toBeFocused();
+  // 한 번만 옮긴다: 60초 갱신으로 다시 그려도 사람이 옮긴 초점을 빼앗지 않는다
+  await startButton(page).focus();
+  const before = s.count('changes');
+  await advance(page, s, 60_000);
+  await expect.poll(() => s.count('changes')).toBeGreaterThan(before);
+  await expect(startButton(page)).toBeFocused();
 });
 
 test('O-T54 SW-05 IR-22 ① 판정 Worker 스크립트를 받지 못하면 일반 스태프는 카메라 고장 안내를 본다', async ({ page }) => {

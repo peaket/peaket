@@ -261,11 +261,15 @@ function fakeClock(t: TestContext) {
     return c.signal;
   });
 }
-/** 답하지 않는 서버. 신호가 끊기면 진짜 fetch처럼 그 까닭으로 거절한다 */
-function silentServer() {
+/** 답하지 않는 서버. 신호가 끊기면 진짜 fetch처럼 그 까닭으로 거절한다. stalledBody면 머리는 바로 주고 본문이 멈춘다 */
+function silentServer(stalledBody: boolean) {
   let asked = 0;
   const fetchImpl = ((_url: unknown, init?: RequestInit) => {
     asked += 1;
+    if (stalledBody) {
+      const body = new ReadableStream({ start: (c) => void init?.signal?.addEventListener('abort', () => c.error(init.signal!.reason)) });
+      return Promise.resolve(new Response(body, { status: 200, headers: { 'content-type': 'application/json' } }));
+    }
     return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)));
   }) as typeof fetch;
   return { fetch: fetchImpl, asked: () => asked };
@@ -274,8 +278,8 @@ const turns = async (until: () => boolean) => {
   for (let i = 0; i < 1_000 && !until(); i++) await new Promise<void>((r) => setImmediate(r));
 };
 /** 답이 없는 요청이 limitMs 정각에 끝나는지 본다. 끝난 까닭은 서버의 답(ScannerApiError)이 아니어야 한다 */
-async function assertTimesOut(t: TestContext, label: string, limitMs: number, call: (f: typeof fetch) => Promise<unknown>) {
-  const server = silentServer();
+async function assertTimesOut(t: TestContext, label: string, limitMs: number, call: (f: typeof fetch) => Promise<unknown>, { stalledBody = false } = {}) {
+  const server = silentServer(stalledBody);
   let ended: unknown;
   void call(server.fetch).then(
     () => (ended = 'answered'),
@@ -299,6 +303,8 @@ test('O-T54 SW-03 IR-15 답이 없는 요청은 보통 10초, 업로드 20초, �
   await assertTimesOut(t, 'queueReport', 10_000, (f) => apiWithout(f).queueReport('ev-1', 0));
   await assertTimesOut(t, 'uploadScans', 20_000, (f) => apiWithout(f).uploadScans([{ id: 'a' }]));
   await assertTimesOut(t, 'package', 30_000, (f) => apiWithout(f).package('ev-1'));
+  // 머리만 오고 본문이 멈춘 목록(5MB까지 [가정])도 같은 제한에 든다
+  await assertTimesOut(t, 'package 본문', 30_000, (f) => apiWithout(f).package('ev-1'), { stalledBody: true });
 });
 
 test('O-T54 SW-15 IR-15 로그인(확인 코드·승인 확인)과 기기 등록 요청도 10초에 끝난다', async (t) => {

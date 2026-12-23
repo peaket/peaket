@@ -650,7 +650,8 @@ test('O-T54 SW-01 IR-14 영영 거절되는 옛 세션의 예외 통과가 있�
 
 test('O-T54 SW-01 IR-16 ① 시도한 적이 있는 기록이 남아 있으면 다른 기록이 올라간 바퀴 뒤에도 업로드 실패다. 아직 시도하지 않은 기록만 남으면 실패가 아니다', async () => {
   const refused = harness(new ScriptedPort());
-  await refused.queue.put({ ...record(1, T0), attempts: 1, nextAttemptAtMs: T0 + 300_000 });
+  // 번호가 add()가 만드는 기록(1번부터)과 겹치면 덮어써진다
+  await refused.queue.put({ ...record(99, T0), attempts: 1, nextAttemptAtMs: T0 + 300_000 });
   await refused.add();
   await refused.advance(5_000);
   assert.deepEqual(refused.lastState(), { pending: 1, failed: true, lastUploadAtMs: T0 + 5_000 });
