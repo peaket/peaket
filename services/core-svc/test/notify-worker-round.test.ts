@@ -269,6 +269,48 @@ describe('F-06-9-load N-T32 ⑰ 부하를 받는 워커 바퀴(L0, 가짜 시계
       expect(t.store.leases).toHaveLength(before);
       expect(t.store.jobs.size).toBe(10);
     }, 10_000);
+
+    test('N-T32 ⑰-f 우리 쪽 초당 한도에 막혀 끝난 바퀴는 5초를 기다리지 않고 1초 뒤에 이어 돌아 한도만큼 계속 보낸다', async () => {
+      vi.useFakeTimers({ toFake: ['setInterval', 'clearInterval', 'setTimeout', 'clearTimeout'] });
+      const client = new SesClientDouble();
+      const t = harness({ mail: (clock) => ses(client, clock, 2) });
+      await t.emails(9);
+      const second = async () => {
+        t.clock.advance(1_000);
+        await vi.advanceTimersByTimeAsync(1_000);
+        // 바퀴 안의 마이크로 작업이 다 끝날 때까지 둔다
+        for (let i = 0; i < 50; i += 1) await new Promise<void>((r) => setImmediate(r));
+      };
+      t.worker.start();
+      try {
+        const sentAt: number[] = [];
+        for (let s = 1; s <= 10; s += 1) {
+          await second();
+          sentAt.push(client.sent.length);
+        }
+        // 첫 바퀴는 5초에 돌고, 그 뒤로는 초마다 한도 2통씩 간다(전에는 10초에 4통이었다)
+        expect(sentAt).toEqual([0, 0, 0, 0, 2, 4, 6, 8, 9, 9]);
+        expect(t.store.jobs.size).toBe(0);
+
+        // 막힌 것이 없으면 다시 5초 간격이다: 마지막 막힌 바퀴 뒤로 1초마다 집지 않는다
+        const leases = t.store.leases.length;
+        for (let s = 1; s <= 4; s += 1) await second();
+        expect(t.store.leases).toHaveLength(leases);
+        await second();
+        expect(t.store.leases).toHaveLength(leases + 1);
+
+        // 이어 돌기를 기다리는 중에 멈추면 더 돌지 않는다
+        await t.emails(5);
+        while (client.sent.length < 11) await second();
+        t.worker.stop();
+        const stopped = t.store.leases.length;
+        for (let s = 1; s <= 10; s += 1) await second();
+        expect(t.store.leases).toHaveLength(stopped);
+        expect(t.store.jobs.size).toBe(3);
+      } finally {
+        t.worker.stop();
+      }
+    }, 10_000);
   });
 });
 

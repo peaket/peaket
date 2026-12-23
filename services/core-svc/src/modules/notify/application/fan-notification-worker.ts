@@ -134,30 +134,52 @@ const subscriptionKindOf = (kind: string): 'OPEN' | 'CANCELLATION' | null => {
 
 export class FanNotificationWorker {
   #timer: NodeJS.Timeout | undefined;
+  /** 우리 쪽 초당 한도에 막혀 끝난 바퀴를 이어 도는 타이머(notify §4.1, ADR-0540) */
+  #followUp: NodeJS.Timeout | undefined;
   #running = false;
+  /** 바로 앞 processRound가 우리 쪽 초당 한도에 막힌 일을 남기고 끝났다 */
+  #locallyLimited = false;
   /** CS 건 sink가 실패한 뒤 다음 시도 시각. ops 장애가 발송 작업을 붙잡지 않게 30초 쉰다(행은 RETRYING으로 남는다) */
   #csCaseUnavailableUntilMs = 0;
 
   constructor(private readonly d: FanNotificationWorkerDeps) {}
 
-  /** 운영 경로(src/main.ts). 바퀴 간격마다 processRound를 부른다. 앞 바퀴가 아직 돌면 그 틱은 건너뛴다 */
+  /**
+   * 운영 경로(src/main.ts). 바퀴 간격마다 processRound를 부른다. 앞 바퀴가 아직 돌면 그 틱은 건너뛴다.
+   * 우리 쪽 초당 한도에 막힌 일을 남기고 끝난 바퀴는 다음 틱을 기다리지 않고, 미룬 일을 다시 집을 수 있는 1초 뒤에 이어 돈다.
+   * 한도 통은 1초 몫만 담으므로 5초를 쉬면 한도의 5분의 1 남짓만 쓴다(ADR-0540, N-T32 ㉑ 2026-12-24 측정)
+   */
   start(intervalMs = NOTIFY_ROUND_INTERVAL_MS): void {
     if (this.#timer) return;
-    this.#timer = setInterval(() => {
-      if (this.#running) return;
-      this.#running = true;
-      void this.processRound(new Date(this.d.clock.now()))
-        .catch((e) => this.d.log?.({ kind: 'notify-worker', error: e instanceof Error ? e.message : String(e) }))
-        .finally(() => {
-          this.#running = false;
-        });
-    }, intervalMs);
+    this.#timer = setInterval(() => this.#tick(), intervalMs);
     this.#timer.unref?.();
   }
 
   stop(): void {
     if (this.#timer) clearInterval(this.#timer);
     this.#timer = undefined;
+    this.#clearFollowUp();
+  }
+
+  #tick(): void {
+    if (this.#running) return;
+    this.#clearFollowUp();
+    this.#running = true;
+    this.#locallyLimited = false;
+    void this.processRound(new Date(this.d.clock.now()))
+      .catch((e) => this.d.log?.({ kind: 'notify-worker', error: e instanceof Error ? e.message : String(e) }))
+      .finally(() => {
+        this.#running = false;
+        // 도는 사이 stop()이 불렸으면 이어 돌지 않는다
+        if (!this.#locallyLimited || !this.#timer) return;
+        this.#followUp = setTimeout(() => this.#tick(), NOTIFY_LOCAL_LIMIT_DEFER_MS);
+        this.#followUp.unref?.();
+      });
+  }
+
+  #clearFollowUp(): void {
+    if (this.#followUp) clearTimeout(this.#followUp);
+    this.#followUp = undefined;
   }
 
   /** 내부 입구가 한 번 처리한 결과를 확인할 때 쓴다(운영 대행이 없는 fake 모드 시험) */
@@ -197,6 +219,7 @@ export class FanNotificationWorker {
     }
     // 이 바퀴에 집은 예매 확정 행 수. 보낼 것이 없으면 0을 낸다(비었을 때 지난 값이 남지 않게, notify §11)
     this.d.signals?.dueBacklog?.('BOOKING_CONFIRMED', bookingDue);
+    this.#locallyLimited = limited.size > 0;
     return out;
   }
 
