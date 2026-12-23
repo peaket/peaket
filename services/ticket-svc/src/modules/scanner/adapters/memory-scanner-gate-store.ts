@@ -52,6 +52,8 @@ const orderOf = (a: Pick<ScanEventInput, 'scannedAtDevice' | 'deviceSeq'>, b: Pi
   correctedMs(a) - correctedMs(b) || a.deviceSeq - b.deviceSeq;
 /** 늦게 올라온 더 이른 입장이 중복으로 내릴 수 있는 기록. 예외 통과는 거부로 바꾸지 않는다(ADR-0521 결정 3) */
 const demotable = (s: Pick<ScanEventInput, 'direction' | 'method'>): boolean => s.direction === 'IN' && s.method !== 'OVERRIDE';
+/** 바로 앞에 입장이 끼어들면 '퇴장 기록 없음'이 되는 기록. 이미 표시된 기록은 다시 표시하지 않는다 */
+const missesExit = (s: StoredScan): boolean => demotable(s) && s.flag !== 'NO_EXIT';
 /** 마지막 보정 뒤 ±2분 [가정] 넘게 어긋나면 시각 불확실(offline-gate §7.1) */
 const CLOCK_UNCERTAIN_MS = 2 * 60_000;
 
@@ -273,12 +275,18 @@ export class MemoryScannerGateStore implements ScannerGateStore {
       const ticket = this.tickets.get(scan.ticketId);
       const session = i.sessions?.[scan.scannerSessionId];
       const corrected = correctedMs(scan);
-      const existing = this.#passScans(scan.ticketId);
-      const latest = existing.at(-1);
+      const records = this.#orderedScans(scan.ticketId);
+      const existing = records.filter((s) => s.result === 'PASS');
+      // 늦게 올라온 기록은 찍은 시각의 바로 앞·뒤 기록과 견준다(운영 Drizzle 어댑터와 같은 규칙).
+      // 이미 '퇴장 기록 없음'이 붙은 입장과 '입장 기록 없음'으로 받은 퇴장도 순서에 든다: 빼면 그 뒤 입장을 놓치거나, 출구 기록이 입구 기록보다 먼저 올라온 정상 관객에게 표시가 붙는다
+      const previous = records.filter((old) => orderOf(scan, old) >= 0).at(-1);
+      const following = records.find((old) => orderOf(scan, old) < 0);
       let result: ScanResult = scan.result;
       let reason: string | undefined = scan.reason;
       const kinds: GateFlagKind[] = [];
       const demoted: StoredScan[] = [];
+      /** 이 기록이 끼어들어 '퇴장 기록 없음'이 된 바로 뒤 입장 */
+      let noExitAfter: StoredScan | undefined;
       /** 이 기록이 '중복 입장'일 때 견줄 정상 기록의 state_seq(null이면 옛 행) */
       let duplicateBase: number | null | undefined;
       let keyBad: 'INVALID_QR' | 'KEY_REVOKED' | 'KEY_UNKNOWN' | undefined;
@@ -308,6 +316,7 @@ export class MemoryScannerGateStore implements ScannerGateStore {
         // 재입장 불허 회차에서 그보다 늦은 QR 입장이 먼저 올라와 있으면 그 기록을 중복으로 내린다.
         result = 'PASS';
         if (scan.direction === 'IN' && i.reentryAllowed !== true) demoted.push(...existing.filter((old) => demotable(old) && orderOf(scan, old) < 0));
+        else if (scan.direction === 'IN' && following && missesExit(following)) noExitAfter = following;
       } else if (keyBad) {
         result = 'REJECT';
         reason = keyBad;
@@ -316,10 +325,12 @@ export class MemoryScannerGateStore implements ScannerGateStore {
         result = 'REJECT';
         reason = 'WRONG_ZONE';
       } else if (scan.direction === 'IN' && i.reentryAllowed === true && result !== 'REJECT') {
-        if (latest?.direction === 'IN') {
+        if (previous?.direction === 'IN') {
           result = 'CHECK';
           reason = 'NO_EXIT_RECORD';
           kinds.push('NO_EXIT');
+        } else if (result === 'PASS' && following && missesExit(following)) {
+          noExitAfter = following;
         }
       } else if (scan.direction === 'IN' && result === 'PASS') {
         const firstIn = existing.find((s) => s.direction === 'IN');
@@ -334,7 +345,7 @@ export class MemoryScannerGateStore implements ScannerGateStore {
           // 늦게 올라온 더 이른 기록이 정상이 된다. 먼저 통과했던 뒤 기록은 중복으로 내린다(C1-03).
           demoted.push(...existing.filter(demotable));
         }
-      } else if (scan.direction === 'OUT' && latest?.direction !== 'IN') {
+      } else if (scan.direction === 'OUT' && previous?.direction !== 'IN') {
         result = 'CHECK';
         reason = 'NO_ENTRY_RECORD';
       }
@@ -378,15 +389,16 @@ export class MemoryScannerGateStore implements ScannerGateStore {
         // 이 기록이 적은 SCAN_STATE 변경 번호(중복 입장의 갈림이 이 값과 견준다, C1-03)
         this.scans.set(scan.id, { ...stored, stateSeq });
       }
-      for (const old of demoted) {
-        const next: StoredScan = { ...old, result: 'REJECT', reason: 'ALREADY_IN', flag: 'DUPLICATE' };
+      for (const [old, kind] of [...demoted.map((s) => [s, 'DUPLICATE'] as const), ...(noExitAfter ? [[noExitAfter, 'NO_EXIT'] as const] : [])]) {
+        const verdict = kind === 'DUPLICATE' ? ({ result: 'REJECT', reason: 'ALREADY_IN' } as const) : ({ result: 'CHECK', reason: 'NO_EXIT_RECORD' } as const);
+        const next: StoredScan = { ...old, ...verdict, flag: kind };
         this.scans.set(old.id, next);
         // 내려간 기록은 새로 정상이 된 기록의 state_seq와 견준다
-        const flag = this.#createFlag(i.eventId, old.ticketId, 'DUPLICATE', old.knownSeq, i.nowMs, stateSeq ?? null, old.id);
+        const flag = this.#createFlag(i.eventId, old.ticketId, kind, old.knownSeq, i.nowMs, stateSeq ?? null, old.id);
         createdFlags.push(this.#flagView(flag));
         this.#appendChange(i.eventId, 'FLAG', { v: 1, flagId: flag.flagId, ticketId: flag.ticketId, kind: flag.kind, status: flag.status });
         const before = outboxByScan.get(old.id);
-        if (before) outboxByScan.set(old.id, { ...before, scanResult: 'REJECT', reason: 'ALREADY_IN' });
+        if (before) outboxByScan.set(old.id, { ...before, scanResult: verdict.result, reason: verdict.reason });
       }
       outboxByScan.set(scan.id, {
         scanId: scan.id,
@@ -523,14 +535,15 @@ export class MemoryScannerGateStore implements ScannerGateStore {
   }
 
   /** 그 티켓의 통과 기록을 보정 시각·기기 일련번호 순으로. 마지막이 지금 입장 상태다 */
-  #passScans(ticketId: string): StoredScan[] {
+  /** 통과 기록과, 입퇴장 순서에 드는 확인 기록을 찍은 시각 순으로 준다 */
+  #orderedScans(ticketId: string): StoredScan[] {
     return [...this.scans.values()]
-      .filter((s) => s.ticketId === ticketId && s.method !== 'VERIFY' && s.result === 'PASS')
+      .filter((s) => s.ticketId === ticketId && s.method !== 'VERIFY' && (s.result === 'PASS' || (s.direction === 'OUT' ? s.reason === 'NO_ENTRY_RECORD' : s.flag === 'NO_EXIT')))
       .sort(orderOf);
   }
 
   #latestScan(ticketId: string): StoredScan | undefined {
-    return this.#passScans(ticketId).at(-1);
+    return this.#orderedScans(ticketId).filter((s) => s.result === 'PASS').at(-1);
   }
 
   #createFlag(eventId: string, ticketId: string, kind: GateFlagKind, knownSeq: number, nowMs: number, awarenessBase?: number | null, scanEventId?: string): StoredFlag {

@@ -52,6 +52,8 @@ interface LatestScanRow {
 interface PassScanRow {
   id: string;
   direction: 'IN' | 'OUT';
+  result: string;
+  flag: string;
   method: 'QR' | 'OVERRIDE';
   scanned_at_device: Date | string;
   clock_offset_ms: number | null;
@@ -69,6 +71,8 @@ const isLater = (scan: Pick<ScanEventInput, 'scannedAtDevice' | 'deviceSeq'>, ol
 };
 /** 늦게 올라온 더 이른 입장이 중복으로 내릴 수 있는 기록. 예외 통과는 거부로 바꾸지 않는다(ADR-0521 결정 3) */
 const demotable = (old: PassScanRow): boolean => old.direction === 'IN' && old.method !== 'OVERRIDE';
+/** 바로 앞에 입장이 끼어들면 '퇴장 기록 없음'이 되는 기록. 이미 표시된 기록은 다시 표시하지 않는다 */
+const missesExit = (old: PassScanRow): boolean => demotable(old) && old.flag !== 'NO_EXIT';
 /** 마지막 보정 뒤 ±2분 [가정] 넘게 어긋나면 시각 불확실(offline-gate §7.1) */
 const CLOCK_UNCERTAIN_MS = 2 * 60_000;
 
@@ -400,19 +404,26 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
             from ticket t where t.event_id = ${i.eventId} and t.id = ${scan.ticketId} limit 1
           `)).rows as unknown as TicketRow[]
         )[0];
-        const passRows = (
+        const records = (
           await tx.execute(sql`
-            select id, direction, method, scanned_at_device, clock_offset_ms, device_seq, known_seq, state_seq
+            select id, direction, method, result, flag, scanned_at_device, clock_offset_ms, device_seq, known_seq, state_seq
             from scan_event
-            where event_id = ${i.eventId} and ticket_id = ${scan.ticketId} and result = 'PASS' and method <> 'VERIFY'
+            where event_id = ${i.eventId} and ticket_id = ${scan.ticketId} and method <> 'VERIFY'
+              and (result = 'PASS' or (direction = 'OUT' and reason = 'NO_ENTRY_RECORD') or (direction = 'IN' and flag = 'NO_EXIT'))
             order by scanned_at_device asc, device_seq asc
           `)
         ).rows as unknown as PassScanRow[];
-        const latest = passRows.at(-1);
+        // 늦게 올라온 기록은 마지막 기록이 아니라 찍은 시각의 바로 앞·뒤 기록과 견준다(offline-gate §7.1 둘째 줄).
+        // 이미 '퇴장 기록 없음'이 붙은 입장과 '입장 기록 없음'으로 받은 퇴장도 순서에 든다: 빼면 그 뒤 입장을 놓치거나, 출구 기록이 입구 기록보다 먼저 올라온 정상 관객에게 표시가 붙는다
+        const passRows = records.filter((old) => old.result === 'PASS');
+        const previous = records.filter((old) => isLater(scan, old)).at(-1);
+        const following = records.find((old) => !isLater(scan, old));
         const corrected = Date.parse(scan.scannedAtDevice);
         const session = i.sessions?.[scan.scannerSessionId];
         const kinds: GateFlagKind[] = [];
         const demoted: PassScanRow[] = [];
+        /** 이 기록이 끼어들어 '퇴장 기록 없음'이 된 바로 뒤 입장 */
+        let noExitAfter: PassScanRow | undefined;
         /** 이 기록이 '중복 입장'일 때 견줄 정상 기록의 state_seq(null이면 옛 행) */
         let duplicateBase: number | null | undefined;
         let result: ScanResult = scan.result;
@@ -445,6 +456,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
           // 재입장 불허 회차에서 그보다 늦은 QR 입장이 먼저 올라와 있으면 그 기록을 중복으로 내린다.
           result = 'PASS';
           if (scan.direction === 'IN' && i.reentryAllowed !== true) demoted.push(...passRows.filter((old) => demotable(old) && !isLater(scan, old)));
+          else if (scan.direction === 'IN' && following && missesExit(following)) noExitAfter = following;
         } else if (keyBad) {
           result = 'REJECT';
           reason = keyBad;
@@ -453,10 +465,12 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
           result = 'REJECT';
           reason = 'WRONG_ZONE';
         } else if (scan.direction === 'IN' && i.reentryAllowed === true && result !== 'REJECT') {
-          if (latest?.direction === 'IN') {
+          if (previous?.direction === 'IN') {
             result = 'CHECK';
             reason = 'NO_EXIT_RECORD';
             kinds.push('NO_EXIT');
+          } else if (result === 'PASS' && following && missesExit(following)) {
+            noExitAfter = following;
           }
         } else if (scan.direction === 'IN' && result === 'PASS') {
           const firstIn = passRows.find((s) => s.direction === 'IN');
@@ -470,7 +484,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
             // 늦게 올라온 더 이른 기록이 정상이 된다. 먼저 통과했던 뒤 기록은 중복으로 내린다(C1-03).
             demoted.push(...passRows.filter(demotable));
           }
-        } else if (scan.direction === 'OUT' && latest?.direction !== 'IN') {
+        } else if (scan.direction === 'OUT' && previous?.direction !== 'IN') {
           result = 'CHECK';
           reason = 'NO_ENTRY_RECORD';
         }
@@ -537,6 +551,12 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
           await makeFlag(ticket, scan.ticketId, 'DUPLICATE', Number(old.known_seq), old.id, stateSeq ?? null);
           const before = outboxByScan.get(old.id);
           if (before) outboxByScan.set(old.id, { ...before, scanResult: 'REJECT', reason: 'ALREADY_IN' });
+        }
+        if (noExitAfter) {
+          await tx.execute(sql`update scan_event set result = 'CHECK', reason = 'NO_EXIT_RECORD', flag = 'NO_EXIT' where event_id = ${i.eventId} and id = ${noExitAfter.id}`);
+          await makeFlag(ticket, scan.ticketId, 'NO_EXIT', Number(noExitAfter.known_seq), noExitAfter.id, stateSeq ?? null);
+          const before = outboxByScan.get(noExitAfter.id);
+          if (before) outboxByScan.set(noExitAfter.id, { ...before, scanResult: 'CHECK', reason: 'NO_EXIT_RECORD' });
         }
         // 올린 기록마다 ENTRY_SCANNED를 남긴다. 티켓을 모르는 기록은 계약의 필수 문자열 칸을 빈 값으로 둔다
         outboxByScan.set(scan.id, {

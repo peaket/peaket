@@ -288,13 +288,14 @@ export function offlinePolicyContract(name: string, world: () => OverrideStoreWo
     }
 
     for (const [how, get] of down) {
-      test(`O-T54 SW-10 IR-05 ① 사본이 재입장 허용이면 늦게 온 이른 예외 통과가 정상 QR 입장을 내리지 않는다(${how}, ${name})`, async () => {
+      test(`O-T54 SW-10 IR-05 ① 사본이 재입장 허용이면 늦게 온 이른 예외 통과가 뒤의 QR 입장을 중복으로 내리지 않고 '퇴장 기록 없음'만 붙인다(${how}, ${name})`, async () => {
         const s = await scene(get, true);
         const qr = entry(s.eventId, s.ticketId, 10);
         const override = entry(s.eventId, s.ticketId, 30, 'OVERRIDE');
         expect(await s.upload(qr)).toEqual([]);
-        expect(await s.upload(override)).toEqual(['OVERRIDE_REVIEW']);
-        expect(await world().saved(qr.id)).toMatchObject({ result: 'PASS', flag: 'NONE' });
+        // 찍은 차례로 올렸을 때와 같은 표시다(offline-gate §7.1 둘째 줄)
+        expect(await s.upload(override)).toEqual(['NO_EXIT', 'OVERRIDE_REVIEW']);
+        expect(await world().saved(qr.id)).toMatchObject({ result: 'CHECK', reason: 'NO_EXIT_RECORD', flag: 'NO_EXIT' });
         expect(await world().saved(override.id)).toMatchObject({ result: 'PASS', reason: 'OVERRIDE_OTHER' });
       });
 
