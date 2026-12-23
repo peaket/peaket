@@ -217,6 +217,11 @@ test('BSL050_이미지에드는곳·작업공간파일·이미지워크플로와
     // 증거 수집기 이미지(INF-020 ⑪, services/evidence-collector/Dockerfile)
     'services/evidence-collector/Dockerfile',
     'services/evidence-collector/src/main.ts',
+    // 분석 마감 실행기 이미지는 dbt 모델과 그 잠금 파일도 담는다(ADR-0526 결정 15)
+    'services/close-runner/Dockerfile',
+    'services/close-runner/src/main.ts',
+    'data/uv.lock',
+    'data/models/staging/stg_ops_fraud_summary.sql',
     // 서비스 뼈대 이미지(packages/platform/template/Dockerfile)와 이미지가 담는 공용 패키지
     'packages/platform/template/Dockerfile',
     'packages/platform/src/service.ts',

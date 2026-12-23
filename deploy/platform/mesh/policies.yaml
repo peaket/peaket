@@ -640,6 +640,7 @@ spec:
         - source:
             principals:
               - cluster.local/ns/platform/sa/alert-hygiene-report
+              - cluster.local/ns/data/sa/close-runner
               - cluster.local/ns/core/sa/core-svc
               - cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-ops-72791c8c
               - cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-partner-9b6ecb24

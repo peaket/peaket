@@ -49,11 +49,17 @@ async function main(argv: readonly string[], env: NodeJS.ProcessEnv): Promise<nu
   const nowArg = arg(argv, '--now');
   const fixed = nowArg ? new Date(nowArg) : null;
   if (fixed && Number.isNaN(fixed.getTime())) return 2;
+  // 운영·스테이징·데모는 아래 설정이 꼭 있어야 한다. local·ci와 PEAKET_ENV가 없는 개발 실행은 없어도 돈다
+  const production = env.PEAKET_ENV !== undefined && env.PEAKET_ENV !== 'local' && env.PEAKET_ENV !== 'ci';
+  // 공휴일을 모르면 R1·R3 예정(다음 영업일 10시)이 공휴일에 잡힌다. ops-svc·payment-svc와 같게 파일 없이는 시작하지 않는다
+  if (production && !env.PEAKET_HOLIDAY_CALENDAR_FILE) {
+    log({ kind: 'config-error', missing: ['PEAKET_HOLIDAY_CALENDAR_FILE'] });
+    return 2;
+  }
   const holidays = env.PEAKET_HOLIDAY_CALENDAR_FILE ? parseHolidayCalendar(readFileSync(env.PEAKET_HOLIDAY_CALENDAR_FILE, 'utf8')) : new Set<string>();
   const projectDir = env.PEAKET_DBT_PROJECT_DIR ?? resolve(fileURLToPath(new URL('../../../data', import.meta.url)));
   const statistics = statisticsFromEnv(env);
-  // 운영·스테이징·데모는 가명정보 처리 기록 호출이 꼭 있어야 한다. local·ci와 PEAKET_ENV가 없는 개발 실행은 끈다.
-  const production = env.PEAKET_ENV !== undefined && env.PEAKET_ENV !== 'local' && env.PEAKET_ENV !== 'ci';
+  // 가명정보 처리 기록 호출. local·ci는 끈다
   if (!statistics && production) {
     log({ kind: 'config-error', missing: ['PEAKET_OPS_HTTP_URL', 'PEAKET_INTERNAL_TOKEN'] });
     return 2;

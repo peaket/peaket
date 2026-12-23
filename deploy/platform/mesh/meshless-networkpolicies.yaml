@@ -447,6 +447,12 @@ spec:
               app.kubernetes.io/name: alert-hygiene-report
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: data
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: close-runner
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: core
           podSelector:
             matchLabels:

@@ -1,0 +1,140 @@
+# 분석 마감 실행기 CronJob(OPS-240, LCH-330, ADR-0526 결정 15, docs/features/analytics.md §4.1·§4.2).
+# 10분마다 수집 버킷의 새 파일을 브론즈에 싣고, 예정이 지난 회차의 마감 단계(R0~R3)와 매일 쌓기를 dbt로 처리한다.
+# 끝 코드 0 성공, 1 수집·마감 실패(다음 실행이 다시 한다), 2 설정 오류.
+# deploy/jobs(platform 네임스페이스)와 폴더를 나눈다: 마감 실행기는 data 네임스페이스·data AppProject 몫이다(docs/devops.md §5.2).
+# T4 전에는 suspend: true다. 풀기 전에 할 일은 deploy/jobs/README.md 'close-runner'에 있다.
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: close-runner
+  namespace: data
+  labels:
+    app.kubernetes.io/name: close-runner
+    app.kubernetes.io/part-of: peaket
+---
+# 값은 Secrets Manager에만 있고, 이 파일은 경로만 가리킨다
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: close-runner-secrets
+  namespace: data
+  labels:
+    app.kubernetes.io/name: close-runner
+    app.kubernetes.io/part-of: peaket
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: peaket-secrets
+  target:
+    name: close-runner-secrets
+    creationPolicy: Owner
+  data:
+    # an_transform: 실버·골드를 만든다. 브론즈 쓰기 권한은 없다
+    - secretKey: PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD
+      remoteRef:
+        key: peaket/close-runner/an-transform-password
+    # an_intake: 수집 파일을 브론즈에 싣는다
+    - secretKey: PEAKET_CLOSE_INTAKE_CLICKHOUSE_PASSWORD
+      remoteRef:
+        key: peaket/close-runner/an-intake-password
+    # ops-svc 가명정보 처리 기록 경로의 내부 토큰(ops-svc의 PEAKET_INTERNAL_TOKEN과 같은 값)
+    - secretKey: PEAKET_INTERNAL_TOKEN
+      remoteRef:
+        key: peaket/close-runner/internal-token
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: close-runner
+  namespace: data
+  labels:
+    app.kubernetes.io/name: close-runner
+    app.kubernetes.io/part-of: peaket
+spec:
+  # 10분마다 [가정]
+  schedule: "*/10 * * * *"
+  timeZone: "Etc/UTC"
+  # 한 번에 하나만. 앞 실행이 길어지면 그 사이 예정은 건너뛰고, 다음 실행이 밀린 단계를 모두 찾는다
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 300
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  suspend: true
+  jobTemplate:
+    spec:
+      # 다시 하기는 다음 실행이 한다(docs/architecture.md §5: 실행기 안에서 재시도하지 않는다)
+      backoffLimit: 0
+      # 회차당 상한 20분을 여러 회차가 차례로 쓴다. 끊겨도 현재 판은 바뀌지 않고 다음 실행이 그 회차부터 다시 한다 [가정]
+      activeDeadlineSeconds: 7200
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: close-runner
+            app.kubernetes.io/part-of: peaket
+        spec:
+          restartPolicy: Never
+          # 수집 버킷 읽기 역할을 Pod Identity로 붙인다. Kubernetes API는 쓰지 않는다
+          serviceAccountName: close-runner
+          automountServiceAccountToken: false
+          nodeSelector:
+            peaket.io/pool: data
+          tolerations:
+            - key: peaket.io/pool
+              operator: Equal
+              value: data
+              effect: NoSchedule
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: close-runner
+              # T4에서 서명된 다이제스트로 고정한다(docs/devops.md §5.2, ADR-0288).
+              image: ghcr.io/peaket/close-runner:0.1.0
+              imagePullPolicy: IfNotPresent
+              command: ["node", "dist/main.js", "run-once"]
+              env:
+                # Kyverno peaket-pod-baseline은 PEAKET_ENV를 env에 직접 둔 값으로 본다.
+                - { name: PEAKET_ENV, value: prod }
+                - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
+                - { name: AWS_REGION, value: ap-northeast-2 }
+                - { name: PEAKET_CLOSE_INTAKE_BUCKET, value: peaket-analytics-intake }
+                - { name: PEAKET_ANALYTICS_CLICKHOUSE_HOST, value: clickhouse.analytics.svc.cluster.local }
+                - { name: PEAKET_ANALYTICS_CLICKHOUSE_PORT, value: "8123" }
+                - { name: PEAKET_ANALYTICS_CLICKHOUSE_USER, value: an_transform }
+                - { name: PEAKET_CLOSE_INTAKE_CLICKHOUSE_USER, value: an_intake }
+                - { name: PEAKET_OPS_HTTP_URL, value: "http://ops-svc.core.svc.cluster.local:8080" }
+                - { name: PEAKET_HOLIDAY_CALENDAR_FILE, value: /etc/peaket/holidays/holidays.json }
+                - name: PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD
+                  valueFrom:
+                    secretKeyRef: { name: close-runner-secrets, key: PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD, optional: false }
+                - name: PEAKET_CLOSE_INTAKE_CLICKHOUSE_PASSWORD
+                  valueFrom:
+                    secretKeyRef: { name: close-runner-secrets, key: PEAKET_CLOSE_INTAKE_CLICKHOUSE_PASSWORD, optional: false }
+                - name: PEAKET_INTERNAL_TOKEN
+                  valueFrom:
+                    secretKeyRef: { name: close-runner-secrets, key: PEAKET_INTERNAL_TOKEN, optional: false }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              # data 네임스페이스의 자원 할당량이 CPU 상한도 세므로 limits.cpu를 둔다. dbt는 스레드 1이고 계산은 ClickHouse가 한다 [가정]
+              resources:
+                requests: { cpu: 250m, memory: 512Mi }
+                limits: { cpu: "1", memory: 1Gi }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+                - { name: holidays, mountPath: /etc/peaket/holidays, readOnly: true }
+          volumes:
+            # dbt의 target·log 폴더
+            - name: tmp
+              emptyDir: { sizeLimit: 512Mi }
+            # 다른 서비스와 같은 공휴일 달력 파일. 없으면 파드가 뜨지 않는다
+            - name: holidays
+              configMap: { name: peaket-holiday-calendar }

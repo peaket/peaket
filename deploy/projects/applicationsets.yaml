@@ -240,3 +240,28 @@ spec:
   syncPolicy:
     automated: { prune: true, selfHeal: true }
     syncOptions: [CreateNamespace=false]
+
+---
+# data 네임스페이스의 정적 CronJob(분석 마감 실행기, ADR-0526 결정 15). platform 프로젝트는 data에 배포할 수 없어 data 프로젝트로 나눈다.
+# deploy/jobs-data는 v1.0.0 태그 뒤에 생겼다. 그 폴더가 든 출시 태그로 targetRevision을 올릴 때 처음 적용된다.
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: peaket-jobs-data
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  project: peaket-data
+  source:
+    repoURL: https://github.com/peaket/peaket
+    targetRevision: v1.0.0
+    path: deploy/jobs-data
+    directory:
+      recurse: true
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: data
+  syncPolicy:
+    automated: { prune: true, selfHeal: true }
+    syncOptions: [CreateNamespace=false]

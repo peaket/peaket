@@ -9,7 +9,7 @@ analytics:
       user: "{{ env_var('PEAKET_ANALYTICS_CLICKHOUSE_USER', 'an_transform') }}"
       password: "{{ env_var('PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD', '') }}"
       schema: default
-      secure: false
+      secure: "{{ (env_var('PEAKET_ANALYTICS_CLICKHOUSE_SECURE', 'false') == 'true') | as_bool }}"
       threads: 1
       connect_timeout: 10
       send_receive_timeout: 1200

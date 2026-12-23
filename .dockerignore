@@ -24,6 +24,16 @@ services
 !services/ops-svc
 # 조사 계산기 CLI 단독 이미지와 ops-svc 이미지에 굽는 같은 CLI(F-04-19, ADR-0403 결정 1)
 !services/inv-forensics
+# 분석 마감 실행기(OPS-240)와 그것이 부르는 dbt 모델. data 전체를 열지 않아 로컬 .venv·target이 맥락에 들지 않는다
+!services/close-runner
+!data/pyproject.toml
+!data/uv.lock
+!data/dbt_project.yml
+!data/profiles.yml
+!data/macros
+!data/models
+!data/seeds
+!data/tests
 # 관측 보조 이미지 둘: 증거 수집기(F-01-1)와 경보 티켓 중계(F-01-6). 빠지면 Dockerfile의 COPY가 빌드 맥락에서 못 찾는다(2026-12-03)
 !services/evidence-collector
 !services/alert-issue-relay

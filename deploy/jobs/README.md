@@ -131,17 +131,25 @@ WAF 로그와 CloudTrail 이벤트를 읽어 창 안 건수를 Pushgateway 지�
 - 명령: ops-svc 이미지의 일회 진입점 `node --import @peaket/platform/telemetry/register dist/jobs/fraud-summary-export.js`(package.json `fraud-summary:export`). 끝 코드 0 성공(쓸 회차 0 포함), 1 읽기·쓰기 실패가 하나라도 있음, 2 설정 오류.
 - 결과: `ops-fraud-summary/<회차 ID>-<실행 시각>.jsonl`. 계정·사건 ID는 없다. 같은 날 다시 돌려도 staging이 가장 늦은 줄 하나만 쓴다(ADR-0470 결정 3).
 - 값: `PEAKET_ANALYTICS_INTAKE_BUCKET`(운영)과 `PEAKET_ANALYTICS_INTAKE_DIR`(local) 가운데 꼭 하나. `PEAKET_DATABASE_URL`은 Secret `ops-svc-secrets`에서 받는다.
-- **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 ops-svc 이미지 다이제스트 고정 (2) 버킷 `peaket-analytics-intake`와, 이 서비스 계정에 `ops-fraud-summary/*`의 `s3:PutObject`만 주는 Pod Identity 역할 (3) ops DB·S3 네트워크 허용 (4) 버킷을 읽는 마감 실행기의 배포(아래 '마감 실행기의 수집 버킷 값').
+- **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 ops-svc 이미지 다이제스트 고정 (2) 버킷 `peaket-analytics-intake`와, 이 서비스 계정에 `ops-fraud-summary/*`의 `s3:PutObject`만 주는 Pod Identity 역할 (3) ops DB·S3 네트워크 허용 (4) 버킷을 읽는 마감 실행기의 배포(아래 'close-runner').
 - 정적 시험: `node --test tools/ci/fraud-summary-export-cronjob.test.mjs`. 끝에서 끝까지: `services/ops-svc/test-int/fraud-summary-export.int.test.ts`.
 
-## 마감 실행기의 수집 버킷 값
+# close-runner — 분석 마감 실행기 (OPS-240, LCH-330)
 
-`services/close-runner`는 아직 이미지와 CronJob이 없다. 배포할 때 넣을 값만 적어 둔다(ADR-0526 결정 11~14, 실제 AWS는 T4).
+`data` 네임스페이스의 CronJob `close-runner`가 10분마다 [가정] 수집 버킷의 새 파일을 브론즈에 싣고, 예정이 지난 회차의 마감 단계(R0~R3)와 매일 쌓기를 dbt로 처리한다. 정본은 [docs/features/analytics.md](../../docs/features/analytics.md) §3.2·§4이고, 결정은 [ADR-0526](../../docs/adr/0526-research-export-silver-mapping-and-fraud-summary-producer.md) 11~15다.
+
+- 파일: `deploy/jobs-data/close-runner.yaml`(ServiceAccount, ExternalSecret `close-runner-secrets`, CronJob). 이 폴더와 나눈 까닭은 배포하는 프로젝트가 달라서다. `peaket-jobs-data` Application(data 프로젝트)이 적용하고, 그 폴더가 든 출시 태그로 `targetRevision`을 올릴 때 처음 적용된다.
+- 이미지: `services/close-runner/Dockerfile`. dbt(`data/uv.lock`)와 모델(`data/`)을 함께 담는다. 뿌리 파일 시스템은 읽기 전용이고 dbt는 `/tmp`에만 쓴다.
+- 끝 코드: 0 성공, 1 수집·마감 실패(다음 실행이 다시 한다), 2 설정 오류. 버킷이 답하지 않으면 마감을 시작하지 않는다.
 
 | 값 | 뜻 |
 | --- | --- |
-| `PEAKET_CLOSE_INTAKE_BUCKET` | 수집 버킷 `peaket-analytics-intake`. local·ci 밖에서 없으면 끝 코드 2로 멈춘다 |
-| `PEAKET_CLOSE_INTAKE_CLICKHOUSE_USER`·`_PASSWORD` | 브론즈에 싣는 사용자 `an_intake`. 마감 사용자 `an_transform`에는 브론즈 쓰기 권한이 없다. 비밀번호는 Secret으로만 준다 |
+| `PEAKET_CLOSE_INTAKE_BUCKET` | 수집 버킷 `peaket-analytics-intake`. local·ci 밖에서 없으면 끝 코드 2로 멈춘다. 폴더 `PEAKET_CLOSE_INTAKE_DIR`은 local용이고 버킷과 함께 줄 수 없다 |
+| `PEAKET_ANALYTICS_CLICKHOUSE_USER`·`_PASSWORD` | 마감 사용자 `an_transform`. 브론즈 쓰기 권한이 없다 |
+| `PEAKET_CLOSE_INTAKE_CLICKHOUSE_USER`·`_PASSWORD` | 브론즈에 싣는 사용자 `an_intake` |
+| `PEAKET_OPS_HTTP_URL`·`PEAKET_INTERNAL_TOKEN` | ops-svc 가명정보 처리 기록 경로. 메시 허용은 `deploy/platform/mesh/port-allow.yaml`의 `close-runner`다 |
+| `PEAKET_HOLIDAY_CALENDAR_FILE` | 공휴일 달력. ConfigMap `peaket-holiday-calendar`의 `holidays.json`(ops-svc·purchase-svc와 같은 꼴) |
 | Pod Identity 역할 | 읽기만: `ref-event/*`·`ref-seat-map/*`·`ops-forecast/*`·`ops-fraud-summary/*`의 `s3:GetObject`와, 같은 접두사 조건을 건 `s3:ListBucket`. 쓰기·지우기는 주지 않는다 |
 
-`PEAKET_CLOSE_INTAKE_DIR`(폴더)은 local용이고 버킷과 함께 줄 수 없다.
+- **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 close-runner 이미지 다이제스트 고정 (2) 위 표의 Pod Identity 역할 (3) Secrets Manager `peaket/close-runner/an-transform-password`·`an-intake-password`·`internal-token` 채우기 (4) `data` 네임스페이스에 ConfigMap `peaket-holiday-calendar` 만들기 (5) ClickHouse에 `data/clickhouse/`의 표와 사용자 적용 (6) ClickHouse·S3 네트워크 허용 (7) 첫 실행 뒤 `gold.close_run_log`와 끝 코드 확인.
+- 정적 시험: `node --test tools/ci/close-runner-deploy.test.mjs`. 끝에서 끝까지: `data/tests_int/test_close_runner.py`(이미지로 돌리려면 `PEAKET_CLOSE_RUNNER_IMAGE`에 이미지 이름을 준다).

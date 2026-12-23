@@ -6,6 +6,7 @@
 
 돌리기(data 폴더에서, Docker 잠금을 잡은 뒤, 먼저 `pnpm --filter @peaket/close-runner build`):
   PYTHONUTF8=1 .venv/Scripts/python -m unittest tests_int.test_close_runner -v
+배포 이미지(services/close-runner/Dockerfile)로 돌리려면 PEAKET_CLOSE_RUNNER_IMAGE에 이미지 이름을 준다. CronJob처럼 읽기 전용 뿌리·비루트로 띄운다.
 """
 import json
 import os
@@ -24,6 +25,8 @@ from tests_int.test_dbt_models import DATA, DBT, IMAGE, PASSWORD, USER, free_por
 
 ROOT = DATA.parent
 RUNNER = ROOT / 'services' / 'close-runner' / 'dist' / 'main.js'
+# 주면 호스트의 node·dbt 대신 이 이미지를 띄운다
+RUNNER_IMAGE = os.environ.get('PEAKET_CLOSE_RUNNER_IMAGE')
 KST = timezone(timedelta(hours=9))
 L, M = str(uuid.uuid4()), str(uuid.uuid4())
 L_OPEN = datetime(2026, 3, 6, 11, 0, tzinfo=KST)   # 금요일
@@ -44,7 +47,7 @@ class CloseRunner(unittest.TestCase):
 
     @classmethod
     def setUpClass(cls):
-        assert RUNNER.exists(), f'{RUNNER}가 없다. pnpm --filter @peaket/close-runner build를 먼저 돌린다'
+        assert RUNNER_IMAGE or RUNNER.exists(), f'{RUNNER}가 없다. pnpm --filter @peaket/close-runner build를 먼저 돌린다'
         cls.port = free_port()
         cls.container = subprocess.check_output([
             'docker', 'run', '-d', '-e', f'CLICKHOUSE_USER={USER}', '-e', f'CLICKHOUSE_PASSWORD={PASSWORD}', '-e', 'CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1',
@@ -125,12 +128,19 @@ class CloseRunner(unittest.TestCase):
                                                                                            'type': 'STATEMENT_NOTIFIED', 'salesAmount': sales, 'refundAmount': refund, 'revision': revision})])
 
     # ---- 실행기 ----
+    def image_command(self, now: datetime, dbt_bin: str | None) -> list[str]:
+        env = {'PEAKET_ENV': 'local', 'PEAKET_ANALYTICS_CLICKHOUSE_HOST': '127.0.0.1', 'PEAKET_ANALYTICS_CLICKHOUSE_USER': USER, 'PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD': PASSWORD,
+               'PEAKET_CLOSE_INTAKE_DIR': '/intake', 'PEAKET_HOLIDAY_CALENDAR_FILE': '/intake/holidays.json', **({'PEAKET_DBT_BIN': dbt_bin} if dbt_bin else {})}
+        return ['docker', 'run', '--rm', '--network', f'container:{self.container}', '--read-only', '--tmpfs', '/tmp', '--user', '1000:1000', '--cap-drop', 'ALL',
+                '-v', f'{self.intake}:/intake:ro', *[a for k, v in env.items() for a in ('-e', f'{k}={v}')], RUNNER_IMAGE, 'node', 'dist/main.js', 'run-once', '--now', iso(now)]
+
     def run_once(self, now: datetime, dbt_bin: str | None = None) -> tuple[int, list[dict]]:
         env = {**os.environ, 'PYTHONUTF8': '1', 'PEAKET_ANALYTICS_CLICKHOUSE_HOST': '127.0.0.1', 'PEAKET_ANALYTICS_CLICKHOUSE_PORT': str(self.port),
                'PEAKET_ANALYTICS_CLICKHOUSE_USER': USER, 'PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD': PASSWORD,
                'PEAKET_DBT_BIN': dbt_bin or DBT, 'PEAKET_DBT_PROJECT_DIR': str(DATA), 'PEAKET_CLOSE_INTAKE_DIR': self.intake,
                'PEAKET_HOLIDAY_CALENDAR_FILE': self.holidays}
-        r = subprocess.run(['node', str(RUNNER), 'run-once', '--now', iso(now)], cwd=ROOT, env=env, capture_output=True, text=True, encoding='utf-8', timeout=1500)
+        command = self.image_command(now, dbt_bin) if RUNNER_IMAGE else ['node', str(RUNNER), 'run-once', '--now', iso(now)]
+        r = subprocess.run(command, cwd=ROOT, env=env, capture_output=True, text=True, encoding='utf-8', timeout=1500)
         lines = [json.loads(l) for l in r.stdout.splitlines() if l.startswith('{')]
         return r.returncode, lines
 
