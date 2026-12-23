@@ -91,7 +91,7 @@ async function stateOf(w: World, offerId?: string) {
   const [t] = await q<{ account_id: string; transfer_pending: boolean; version: number }>('select account_id, transfer_pending, version from ticket where id = $1', [w.ticket]);
   const [o] = await q<{ status: string }>('select status from transfer_offer where id = $1', [offerId ?? null]);
   const [k] = await q<{ n: number }>('select count(*)::int as n from device_key where ticket_id = $1 and revoked_at is null', [w.ticket]);
-  const scans = await q<{ result: string; reason: string | null }>('select result, reason from scan_event where ticket_id = $1 order by device_seq', [w.ticket]);
+  const scans = await q<{ result: string; reason: string | null; flag: string }>('select result, reason, flag from scan_event where ticket_id = $1 order by device_seq', [w.ticket]);
   return { holder: t!.account_id === w.a ? 'A' : t!.account_id === w.b ? 'B' : t!.account_id, pending: t!.transfer_pending, version: Number(t!.version), offer: o?.status, activeKeys: k!.n, scans };
 }
 
@@ -106,17 +106,17 @@ describe('입장 스캔과 양도(PostgreSQL)', () => {
     expect(await stateOf(w, id)).toEqual(before);
   });
 
-  test('O-T18 R-T5 ② 수락이 먼저면 옛 보유자의 QR은 통과하지 않는다', async () => {
+  test('O-T18 R-T5 ② 수락이 먼저면 그 뒤에 옛 보유자의 QR을 들여보낸 기록에 표시가 붙는다', async () => {
     const w = await world();
     const id = await offer(w);
     expect((await accept(w, id)).kind).toBe('OK');
     await upload(w.event, [scanOf(w)]);
-    expect(await stateOf(w, id)).toMatchObject({ holder: 'B', offer: 'ACCEPTED', activeKeys: 0, scans: [{ result: 'REJECT', reason: 'KEY_REVOKED' }] });
+    expect(await stateOf(w, id)).toMatchObject({ holder: 'B', offer: 'ACCEPTED', activeKeys: 0, scans: [{ result: 'PASS', reason: null, flag: 'STALE_VERSION' }] });
     // 처음 결과의 재생은 뒤에 온 스캔과 상관없다
     expect(await accept(w, id)).toMatchObject({ kind: 'OK', replayed: true });
   });
 
-  test('O-T18 R-T5 ③ 둘을 동시에 60번 겹쳐도 하나만 성공한다', async () => {
+  test('O-T18 R-T5 ③ 둘을 동시에 60번 겹쳐도 둘 다 표시 없이 성공하지 않는다', async () => {
     for (let i = 0; i < 60; i += 1) {
       const w = await world();
       const id = await offer(w);
@@ -126,13 +126,13 @@ describe('입장 스캔과 양도(PostgreSQL)', () => {
       await (scanFirst ?? upload(w.event, [scanOf(w)]));
       const accepted = (await accepting).kind === 'OK';
       const s = await stateOf(w, id);
-      const passed = s.scans[0]!.result === 'PASS';
+      const passed = s.scans[0]!.flag === 'NONE';
       expect({ accepted, passed }, `${i}번째`).toEqual({ accepted, passed: !accepted });
       expect(s.holder).toBe(accepted ? 'B' : 'A');
     }
   }, 60_000);
 
-  test('O-T18 R-T5 ④ 수락이 커밋되기 전에 온 스캔은 표 잠금을 기다렸다가 폐기된 키로 거부한다', async () => {
+  test('O-T18 R-T5 ④ 수락이 커밋되기 전에 온 스캔은 표 잠금을 기다렸다가 폐기된 키의 기록으로 표시한다', async () => {
     const w = await world();
     const id = await offer(w);
     const other = await database.pool.connect();
@@ -152,7 +152,7 @@ describe('입장 스캔과 양도(PostgreSQL)', () => {
       await other.query('rollback').catch(() => undefined);
       other.release();
     }
-    expect((await stateOf(w, id)).scans).toEqual([{ result: 'REJECT', reason: 'KEY_REVOKED' }]);
+    expect((await stateOf(w, id)).scans).toEqual([{ result: 'PASS', reason: null, flag: 'STALE_VERSION' }]);
   });
 
   test('O-T18 R-T5 ⑤ 입장 기록이 있으면 새 양도 요청도 ENTRY_STARTED이고, 거부된 스캔과 나감 기록은 막지 않는다', async () => {

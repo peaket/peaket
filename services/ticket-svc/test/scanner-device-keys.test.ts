@@ -10,6 +10,7 @@ import type { ScanEventInput } from '../src/modules/scanner/domain/scanner-gate.
 import { MemoryDeviceKeyStore } from '../src/modules/ticket/adapters/memory-device-key-store.js';
 import { DeviceKeys } from '../src/modules/ticket/application/device-keys.js';
 import type { PublicKeyJwk } from '../src/modules/ticket/domain/device-key.js';
+import { revokedKeyStoreContract } from './scanner-revoked-key-store-contract.js';
 
 const NOW = Date.parse('2026-11-14T03:00:00.000Z');
 const EVENT = '0190f3a1-7c2e-7a00-8000-000000000001';
@@ -79,14 +80,15 @@ describe('스캐너 기기 키 [GAT-140]', () => {
     expect(gateStore.scans.get(bad.acceptedIds[0]!)).toMatchObject({ result: 'REJECT', reason: 'INVALID_QR' });
   });
 
-  test('키를 다시 등록하면 옛 keyId는 폐기 목록에 실리고 옛 QR은 KEY_REVOKED로 거절한다', async () => {
+  test('키를 다시 등록하면 옛 keyId는 폐기 목록에 실리고, 스캐너가 거절한 옛 QR 기록은 KEY_REVOKED로 남는다', async () => {
     const first = await keys.register({ ticketId: TICKET, accountId: ACCOUNT, sessionId: SESSION, publicKeyJwk: await jwk(), reason: 'ISSUE' });
     const second = await reauthKeys.register({ ticketId: TICKET, accountId: ACCOUNT, sessionId: SESSION, publicKeyJwk: await jwk(), reason: 'ISSUE' });
     const p = await gate.package(EVENT, EVENT);
     expect(p.tickets[0]!.keys).toEqual([expect.objectContaining({ keyId: second.keyId })]);
     expect(p.revokedKeyIds).toEqual([first.keyId]);
-    const r = await scans([scan({ keyId: first.keyId })]);
+    const r = await scans([scan({ keyId: first.keyId, result: 'REJECT', reason: 'KEY_REVOKED' })]);
     expect(gateStore.scans.get(r.acceptedIds[0]!)).toMatchObject({ result: 'REJECT', reason: 'KEY_REVOKED' });
+    expect(r.flags).toEqual([]);
     const ok = await scans([scan({ keyId: second.keyId })]);
     expect(gateStore.scans.get(ok.acceptedIds[0]!)).toMatchObject({ result: 'PASS' });
   });
@@ -149,4 +151,26 @@ describe('스캐너 keyId 맞물림 [O-T45]', () => {
     expect(gateStore.scans.get(ok.acceptedIds[0]!)).toMatchObject({ result: 'PASS' });
     expect(gateStore.scans.get(ok.acceptedIds[0]!)!.reason ?? null).toBeNull();
   });
+});
+
+revokedKeyStoreContract('메모리', async () => {
+  const clock = fakeClock({ now: NOW });
+  const store = new MemoryDeviceKeyStore();
+  store.seedTicket({ ticketId: TICKET, eventId: EVENT, accountId: ACCOUNT });
+  const reg = new DeviceKeys({ store, clock, reauth: { verify: async () => true } });
+  const register = async () => (await reg.register({ ticketId: TICKET, accountId: ACCOUNT, sessionId: SESSION, publicKeyJwk: await jwk(), reason: 'ISSUE' })).keyId;
+  const oldKey = await register();
+  clock.advance(60_000);
+  const newKey = await register();
+  const gateMemory = new MemoryScannerGateStore(store);
+  gateMemory.seedTicket({ ticketId: TICKET, eventId: EVENT, seatId: 'A-1', gateZone: '', status: 'ACTIVE' });
+  return {
+    store: gateMemory,
+    eventId: EVENT,
+    ticketId: TICKET,
+    oldKey,
+    newKey,
+    revokedAtMs: clock.now(),
+    verdicts: async () => [...gateMemory.scans.values()].sort((a, b) => a.scannedAtDevice.localeCompare(b.scannedAtDevice)).map((s) => [s.result, s.reason ?? null] as const),
+  };
 });

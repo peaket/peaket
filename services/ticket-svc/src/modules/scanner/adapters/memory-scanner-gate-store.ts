@@ -112,7 +112,7 @@ export class MemoryScannerGateStore implements ScannerGateStore {
   readonly #policyChains = new Map<string, Promise<unknown>>();
 
   constructor(
-    private readonly deviceKeys?: DeviceKeyStore,
+    private readonly deviceKeys?: DeviceKeyStore & { revokedAtMs(ticketId: string, keyId: Uint8Array): Promise<number | undefined> },
     options: { readonly outboxCodec?: TransferEventCodec } = {},
   ) {
     this.#outbox = new TicketEventOutbox(options.outboxCodec === undefined ? {} : { codec: options.outboxCodec });
@@ -289,13 +289,19 @@ export class MemoryScannerGateStore implements ScannerGateStore {
       let noExitAfter: StoredScan | undefined;
       /** 이 기록이 '중복 입장'일 때 견줄 정상 기록의 state_seq(null이면 옛 행) */
       let duplicateBase: number | null | undefined;
+      /** 폐기된 뒤에 그 사실을 모르는 스캐너를 통과한 옛 QR */
+      let revokedPass = false;
       let keyBad: 'INVALID_QR' | 'KEY_REVOKED' | 'KEY_UNKNOWN' | undefined;
       if (scan.keyId !== undefined) {
         const keyId = /^[A-Za-z0-9_-]{11}$/.test(scan.keyId) ? Buffer.from(scan.keyId, 'base64url') : undefined;
         if (!keyId || keyId.length !== 8) keyBad = 'INVALID_QR';
         else {
           const state = this.deviceKeys ? await this.deviceKeys.keyState(scan.ticketId, new Uint8Array(keyId)) : 'UNKNOWN';
-          if (state === 'REVOKED') keyBad = 'KEY_REVOKED';
+          // 찍은 때의 키로 본다(운영 Drizzle 어댑터와 같은 규칙)
+          if (state === 'REVOKED' && corrected >= ((await this.deviceKeys?.revokedAtMs(scan.ticketId, new Uint8Array(keyId))) ?? 0)) {
+            if (scan.result === 'PASS') revokedPass = true;
+            else keyBad = 'KEY_REVOKED';
+          }
           else if (state === 'UNKNOWN') keyBad = 'KEY_UNKNOWN';
         }
       }
@@ -359,7 +365,7 @@ export class MemoryScannerGateStore implements ScannerGateStore {
       const closedAtMs = this.entryCloses.get(i.eventId);
       if (closedAtMs !== undefined && i.nowMs > closedAtMs) kinds.push('AFTER_CLOSE');
       if (scan.clockOffsetMs !== undefined && Math.abs(scan.clockOffsetMs) > CLOCK_UNCERTAIN_MS) kinds.push('TIME_UNCERTAIN');
-      if (stale.has(scan.id)) kinds.push('STALE_VERSION');
+      if (stale.has(scan.id) || revokedPass) kinds.push('STALE_VERSION');
       if (scan.method === 'OVERRIDE') kinds.push('OVERRIDE_REVIEW');
       const stored: StoredScan = {
         ...scan,

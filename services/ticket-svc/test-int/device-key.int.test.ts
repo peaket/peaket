@@ -239,7 +239,7 @@ describe('기기 키 PostgreSQL [GAT-140]', () => {
     expect(registered.keyId).toMatch(/^[A-Za-z0-9_-]{11}$/);
   });
 
-  test('스캔 keyId가 유효하면 PASS, 폐기면 KEY_REVOKED, 모르면 KEY_UNKNOWN, 형식이 틀리면 INVALID_QR이다', async () => {
+  test('스캔 keyId가 유효하면 PASS, 스캐너가 폐기된 키로 거절한 기록은 KEY_REVOKED, 모르면 KEY_UNKNOWN, 형식이 틀리면 INVALID_QR이다', async () => {
     const active = await issueTicket(ORDER_C, SEAT_C);
     const activeKey = await keys.register({ ticketId: active.ticketId, accountId: ACCOUNT, sessionId: SESSION, publicKeyJwk: await publicJwk(), reason: 'ISSUE' });
 
@@ -251,7 +251,7 @@ describe('기기 키 PostgreSQL [GAT-140]', () => {
     const invalid = await issueTicket(ORDER_F, SEAT_F);
     const scans = [
       scan(active.ticketId, activeKey.keyId, 1),
-      scan(rotated.ticketId, oldKey.keyId, 2),
+      { ...scan(rotated.ticketId, oldKey.keyId, 2), result: 'REJECT' as const, reason: 'KEY_REVOKED' as const },
       scan(unknown.ticketId, 'AAAAAAAAAAA', 3),
       scan(invalid.ticketId, 'short', 4),
     ];

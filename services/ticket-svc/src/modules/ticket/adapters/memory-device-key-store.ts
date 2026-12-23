@@ -191,6 +191,12 @@ export class MemoryDeviceKeyStore implements DeviceKeyStore, DeviceKeyNoticeStor
     return [...out];
   }
 
+  /** 폐기한 때(ms). 폐기된 적이 없으면 undefined */
+  async revokedAtMs(ticketId: string, keyId: Uint8Array): Promise<number | undefined> {
+    const at = (this.keys.get(ticketId) ?? []).filter((k) => Buffer.from(k.keyId).equals(keyId)).flatMap((k) => (k.revokedAtMs === undefined ? [] : [k.revokedAtMs]));
+    return at.length === 0 ? undefined : Math.max(...at);
+  }
+
   async keyState(ticketId: string, keyId: Uint8Array): Promise<'ACTIVE' | 'REVOKED' | 'UNKNOWN'> {
     const list = this.keys.get(ticketId) ?? [];
     const match = list.filter((k) => k.keyId.length === keyId.length && k.keyId.every((v, i) => v === keyId[i]));

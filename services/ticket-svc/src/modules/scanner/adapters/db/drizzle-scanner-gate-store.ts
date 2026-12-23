@@ -386,7 +386,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
         });
       };
       // 이 묶음의 표를 수락·돌려주기·회차 취소와 같은 행 잠금으로 줄 세운다(transfer-refund §3.1·§9 4번, offline-gate O-T18). 잠금을 얻은 뒤의 문장들이
-      // 키·상태·앞 기록을 새로 읽으므로, 겹친 수락이 먼저 끝났으면 옛 QR은 KEY_REVOKED다. 같은 표의 두 IN도 이 잠금으로 한 차례씩 최신 PASS를 본다.
+      // 키·상태·앞 기록을 새로 읽으므로, 겹친 수락이 먼저 끝났으면 옛 QR 기록에 표시가 붙는다. 같은 표의 두 IN도 이 잠금으로 한 차례씩 최신 PASS를 본다.
       // 묶음이 엇갈려도 교착하지 않게 회차 취소처럼 티켓 ID 차례로 한 번에 잡는다. 회차 일련번호(scanner_seq)보다 늘 먼저다
       const ticketIds = sql.join([...new Set(i.scans.map((s) => s.ticketId))].map((id) => sql`${id}::uuid`), sql`, `);
       await tx.execute(sql`select id from ticket where event_id = ${i.eventId}::uuid and id in (${ticketIds}) order by id for no key update`);
@@ -428,14 +428,21 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
         let duplicateBase: number | null | undefined;
         let result: ScanResult = scan.result;
         let reason: string | undefined = scan.reason;
+        /** 폐기된 뒤에 그 사실을 모르는 스캐너를 통과한 옛 QR */
+        let revokedPass = false;
         let keyBad: 'INVALID_QR' | 'KEY_REVOKED' | 'KEY_UNKNOWN' | undefined;
         if (scan.keyId !== undefined) {
           const keyId = /^[A-Za-z0-9_-]{11}$/.test(scan.keyId) ? Buffer.from(scan.keyId, 'base64url') : undefined;
           if (!keyId || keyId.length !== 8) keyBad = 'INVALID_QR';
           else {
             const state = await this.#keyState(tx, scan.ticketId, keyId);
-            if (state === 'REVOKED') keyBad = 'KEY_REVOKED';
-            else if (state === 'UNKNOWN') keyBad = 'KEY_UNKNOWN';
+            // 키는 올라온 때가 아니라 찍은 때로 본다(offline-gate §7.1). 폐기 전에 찍었으면 정상이다.
+            // 폐기 뒤라도 이미 들여보낸 기록은 버리지 않고 입장으로 세며 '낡은 목록으로 판정' 표시를 단다
+            if (state.kind === 'REVOKED' && corrected >= state.revokedAtMs) {
+              if (scan.result === 'PASS') revokedPass = true;
+              else keyBad = 'KEY_REVOKED';
+            }
+            else if (state.kind === 'UNKNOWN') keyBad = 'KEY_UNKNOWN';
           }
         }
         // 취소 접수 뒤의 입장만 취소다. 취소 시각보다 이른 기록은 정상 판정으로 넘긴다(C1-04).
@@ -496,7 +503,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
         // '마감 뒤 도착'은 받은 시각이 ticket-svc 마감 행의 시각보다 뒤일 때다(core 사본 값이 아니다, offline-gate §7.3)
         if (closedAtMs !== undefined && i.nowMs > closedAtMs) kinds.push('AFTER_CLOSE');
         if (scan.clockOffsetMs !== undefined && Math.abs(scan.clockOffsetMs) > CLOCK_UNCERTAIN_MS) kinds.push('TIME_UNCERTAIN');
-        if (stale.has(scan.id)) kinds.push('STALE_VERSION');
+        if (stale.has(scan.id) || revokedPass) kinds.push('STALE_VERSION');
         if (scan.method === 'OVERRIDE') kinds.push('OVERRIDE_REVIEW');
         const staffAccountId = session?.accountId ?? (scan.scannerSessionId === i.sessionId ? i.staffAccountId : undefined);
         const inserted = await tx
@@ -751,17 +758,11 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
   }
 
   /** 스캔 기록의 keyId가 그 티켓의 유효 키인지 폐기됐는지 모르는지(같은 트랜잭션 스냅샷) */
-  async #keyState(tx: DbTransaction, ticketId: string, keyId: Buffer): Promise<'ACTIVE' | 'REVOKED' | 'UNKNOWN'> {
-    const rows = (
-      await tx.execute(sql`
-        select count(*) filter (where revoked_at is null)::int as active,
-               count(*) filter (where revoked_at is not null)::int as revoked
-        from device_key where ticket_id = ${ticketId} and key_id = ${keyId}
-      `)
-    ).rows as { active: number; revoked: number }[];
-    const r = rows[0];
-    if (Number(r?.active ?? 0) > 0) return 'ACTIVE';
-    if (Number(r?.revoked ?? 0) > 0) return 'REVOKED';
-    return 'UNKNOWN';
+  /** 그 표에 등록된 키의 상태. 같은 키가 다시 등록됐으면 유효한 쪽이 이긴다 */
+  async #keyState(tx: DbTransaction, ticketId: string, keyId: Buffer): Promise<{ kind: 'ACTIVE' | 'UNKNOWN' } | { kind: 'REVOKED'; revokedAtMs: number }> {
+    const rows = (await tx.execute(sql`select revoked_at from device_key where ticket_id = ${ticketId} and key_id = ${keyId}`)).rows as { revoked_at: Date | string | null }[];
+    if (rows.length === 0) return { kind: 'UNKNOWN' };
+    const revokedAts = rows.flatMap((r) => (r.revoked_at === null ? [] : [msOf(r.revoked_at)]));
+    return revokedAts.length < rows.length ? { kind: 'ACTIVE' } : { kind: 'REVOKED', revokedAtMs: Math.max(...revokedAts) };
   }
 }
