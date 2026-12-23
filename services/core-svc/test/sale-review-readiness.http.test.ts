@@ -397,7 +397,7 @@ describe('오픈 뒤 잠금은 승인 이력이 있는 공연에만 건다(WI-20
     expect(repo.events.get(p.eventIds[0]!)?.openAt).toEqual(new Date(NOW_MS + 12 * DAY));
   });
 
-  test('WI-20 ⑤ 한 번도 승인되지 않은 공연은 오픈 시각이 지나도 정렬 두 값과 좌석 배정 방식을 고친다', async () => {
+  test('WI-20 ⑥ 한 번도 승인되지 않은 공연은 오픈 시각이 지나도 정렬 두 값과 좌석 배정 방식을 고친다', async () => {
     for (const saleReview of ['DRAFT', 'REJECTED'] as const) {
       for (const patch of [{ lobbyShuffle: false }, { openBatch: false }, { seatAssignment: 'AUTO' }]) {
         const label = `${saleReview} ${Object.keys(patch)[0]}`;
