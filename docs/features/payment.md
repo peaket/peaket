@@ -803,7 +803,7 @@ sequenceDiagram
     - ④ 묶음이 일부만 겹치거나, 그런 사슬 둘과 만나거나, 금액이 다르거나, 시도 번호가 3을 넘으면 아무것도 쓰지 않고 409 `merch-cancel-not-allowed`이며 SEV2 `merch-refund-unresolved`(주문 ID·까닭)를 남긴다. 팬은 앞 환급과 같은 묶음으로 취소하거나 앞 환급의 계좌를 다시 넣을 수 있고, 둘 다 안 되면 사람이 RB-19대로 본다.
     - 미수령 자동 취소는 ③·④에 드는 항목을 빼고 만들며 같은 SEV2를 남긴다. ①에 드는 항목도 빼지만 SEV2는 없다.
     - payment-svc 호출의 오류(`INVALID_ARGUMENT` 포함)는 업무 거절이 아니라 결과 모름으로 둔다. 거절로 적으면 늦게 나간 앞 시도를 놓친다.
-  - **반품(I7~I10)**: `DELIVERY`는 `SHIPPED`(수취 거부)·`DELIVERED`, `PICKUP`은 `PICKED_UP`, 부가 상품은 `READY`·`LOCKED`(입장 시작 뒤에는 이상·다름만)일 때 받는다. 단순 변심은 받은 날부터 7일, 이상·다름은 3개월(안 날부터 30일은 서버가 알 수 없어 보지 않는다)이고 받은 날 기록이 없으면 기한 안으로 받는다. 반품은 결제사를 부르지 않고 계좌도 받지 않으며 `RETURN_REQUESTED`·사유·반품 송장(선택)·요청 시각만 쓴다. 에스크로는 구매 확정 전 주문 전체 항목만 받는다. 판매자 도착 확인·거절·환급(I11~I15)은 순수 전이 함수(`sellerReturnTransition`)만 두고 HTTP는 BAT-610 잔여(7.2.1)가 연다.
+  - **반품(I7~I10)**: `DELIVERY`는 `SHIPPED`(수취 거부)·`DELIVERED`, `PICKUP`은 `PICKED_UP`, 부가 상품은 `READY`·`LOCKED`(입장 시작 뒤에는 이상·다름만)일 때 받는다. 단순 변심은 받은 날부터 7일, 이상·다름은 3개월(안 날부터 30일은 서버가 알 수 없어 보지 않는다)이고 받은 날 기록이 없으면 기한 안으로 받는다. 반품은 결제사를 부르지 않고 계좌도 받지 않으며 `RETURN_REQUESTED`·사유·반품 송장(선택)·요청 시각만 쓴다. 에스크로는 구매 확정 전 주문 전체 항목만 받는다. 반품 송장은 판매자가 넣는 값으로 옮긴다(ADR-0539, 아직 구현하지 않았다). 판매자 도착 확인·거절·환급(I11~I15)은 순수 전이 함수(`sellerReturnTransition`)만 두고 HTTP는 BAT-610 잔여(7.2.1)가 연다.
   - **지표·로그**: `shop_escrow_payments_total{result}`·`shop_deposit_total{result}`·`shop_cancellations_total{result}`·`shop_returns_total{result}`·`shop_refund_total{result}`·`shop_reauth_total{result,reason}`. 계좌·결제 키는 싣지 않는다.
 
 ## 7. 비밀·보안(NFR-016)

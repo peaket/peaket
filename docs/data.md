@@ -2157,7 +2157,7 @@ erDiagram
         timestamptz delivered_at "배송 완료 기록, 택배 반품 기한의 기준(POL-016 §1.4)"
         timestamptz picked_up_at "교환권 확인(현장 수령), 반품 기한의 기준"
         text return_reason "CHANGE_OF_MIND|DEFECT_OR_MISMATCH(단순 변심, 상품 이상·설명과 다름)"
-        text return_tracking_no "반품 송장(선택)"
+        text return_tracking_no "반품 송장(선택). 판매자가 넣는 값으로 옮긴다(ADR-0539, 아직 구현하지 않음)"
         timestamptz return_received_at "판매자 도착 확인(부가 상품은 CS 확인)"
         text reject_reason "판매자 거절 사유(전자상거래법 §17②1·2호)와 근거"
         timestamptz settle_eligible_at "정산 기준일(POL-039 ②, ADR-0062)"
