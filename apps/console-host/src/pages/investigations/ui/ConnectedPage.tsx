@@ -6,6 +6,7 @@ import { ApiError } from '@peaket/api-client';
 import { ensureConsoleApi } from '@/shared/api';
 import { Overlay } from '@/shared/ui/Overlay';
 import {
+  appendRows,
   canRerun,
   candidateRetryText,
   capturedAtIso,
@@ -22,6 +23,7 @@ import {
   mapCluster,
   mapOverview,
   maskRegionOfDrag,
+  nextCursorOf,
   POST_CHECK_LABELS,
   postUrlDisplay,
   REASON_OPTIONS,
@@ -35,6 +37,14 @@ import {
 } from '../model/investigations';
 
 const TITLE = '부정 거래 조사';
+const PAGE = 100;
+
+type ListName = 'clusters' | 'cases' | 'posts';
+type Cursors = Record<ListName, string | null>;
+const NO_MORE: Cursors = { clusters: null, cases: null, posts: null };
+const postIdOf = (p: Record<string, unknown>) => String(p.postId);
+/** 상태 거르기는 서버가 한다. 받은 쪽 안에서만 거르면 뒤쪽 사건이 없는 것처럼 보인다 */
+const caseQuery = (eventId: string, filter: CaseFilter) => ({ eventId, limit: PAGE, ...(filter === 'ALL' ? {} : { status: [filter] }) });
 
 export function ConnectedPage() {
   const [sp, setSp] = useSearchParams();
@@ -68,8 +78,13 @@ export function ConnectedPage() {
   const [maskInput, setMaskInput] = useState({ x: '', y: '', w: '', h: '' });
   const [captureUrl, setCaptureUrl] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
+  const [cursors, setCursors] = useState<Cursors>(NO_MORE);
+  const [loadingMore, setLoadingMore] = useState<ListName | null>(null);
+  /** 회차나 거르기가 바뀐 뒤 늦게 온 답을 버린다 */
+  const loadSeq = useRef(0);
 
   const load = useCallback(async () => {
+    const seq = ++loadSeq.current;
     if (!ensureConsoleApi()) {
       setScreen('config');
       return;
@@ -83,19 +98,22 @@ export function ConnectedPage() {
       const [{ getOpsEventFraudOverview, listOpsFraudClusters, listOpsFraudCases, listOpsExternalPosts }] = await Promise.all([import('@peaket/api-client/endpoints/investigations')]);
       const [o, cl, cs, ps] = await Promise.all([
         getOpsEventFraudOverview(eventId),
-        listOpsFraudClusters({ eventId, limit: 100 }),
-        listOpsFraudCases({ eventId, limit: 100 }),
-        listOpsExternalPosts({ eventId, limit: 100 }).catch((e: unknown) => {
+        listOpsFraudClusters({ eventId, limit: PAGE }),
+        listOpsFraudCases(caseQuery(eventId, filter)),
+        listOpsExternalPosts({ eventId, limit: PAGE }).catch((e: unknown) => {
           if (e instanceof ApiError && e.status === 404) return null;
           throw e;
         }),
       ]);
+      if (seq !== loadSeq.current) return;
       setOverview(mapOverview(o.data as unknown as Record<string, unknown>, eventId));
       setClusters((cl.data.items as unknown as Record<string, unknown>[]).map(mapCluster));
       setCases((cs.data.items as unknown as Record<string, unknown>[]).map(mapCase));
       setPosts(ps ? (ps.data.items as unknown as Record<string, unknown>[]) : null);
+      setCursors({ clusters: nextCursorOf(cl.data), cases: nextCursorOf(cs.data), posts: ps ? nextCursorOf(ps.data) : null });
       setScreen('ready');
     } catch (e) {
+      if (seq !== loadSeq.current) return;
       if (e instanceof ApiError && e.status === 403) setScreen('forbidden');
       else {
         const p = investigationsProblem(e);
@@ -103,7 +121,45 @@ export function ConnectedPage() {
         setScreen('error');
       }
     }
-  }, [eventId]);
+  }, [eventId, filter]);
+
+  const loadMore = async (list: ListName) => {
+    const cursor = cursors[list];
+    if (!cursor || loadingMore) return;
+    const seq = loadSeq.current;
+    setLoadingMore(list);
+    try {
+      const [{ listOpsFraudClusters, listOpsFraudCases, listOpsExternalPosts }] = await Promise.all([import('@peaket/api-client/endpoints/investigations')]);
+      const page = await (list === 'clusters'
+        ? listOpsFraudClusters({ eventId, limit: PAGE, cursor })
+        : list === 'cases'
+          ? listOpsFraudCases({ ...caseQuery(eventId, filter), cursor })
+          : listOpsExternalPosts({ eventId, limit: PAGE, cursor }));
+      if (seq !== loadSeq.current) return;
+      const items = page.data.items as unknown as Record<string, unknown>[];
+      if (list === 'clusters') setClusters((xs) => appendRows(xs, items.map(mapCluster), (c) => c.clusterId));
+      else if (list === 'cases') setCases((xs) => appendRows(xs, items.map(mapCase), (c) => c.caseId));
+      else setPosts((xs) => appendRows(xs ?? [], items, postIdOf));
+      setCursors((c) => ({ ...c, [list]: nextCursorOf(page.data) }));
+      setMessage('');
+    } catch (e) {
+      if (seq !== loadSeq.current) return;
+      // 넘기는 사이 새 판의 후보가 나오면 앞 판의 커서는 쓸 수 없다. 섞어 보이지 않게 첫 쪽부터 다시 읽는다
+      if (e instanceof ApiError && e.type === 'invalid-cursor') {
+        await load();
+        setMessage('목록이 새로 바뀌어 처음부터 다시 불러왔습니다');
+      } else setMessage(investigationsProblem(e).message);
+    } finally {
+      setLoadingMore(null);
+    }
+  };
+
+  const moreButton = (list: ListName, label: string) =>
+    cursors[list] ? (
+      <button className="btn btn-outline btn-sm" type="button" disabled={loadingMore !== null} onClick={() => void loadMore(list)}>
+        {loadingMore === list ? '더 불러오는 중…' : `${label} 더 보기`}
+      </button>
+    ) : null;
 
   useEffect(() => {
     void load();
@@ -327,6 +383,7 @@ export function ConnectedPage() {
             ))}
           </tbody>
         </table>
+        {moreButton('clusters', '후보 묶음')}
       </section>
       <section className="widget">
         <h2 className="t-sm fw-b">사건</h2>
@@ -340,6 +397,7 @@ export function ConnectedPage() {
             ))}
           </tbody>
         </table>
+        {moreButton('cases', '사건')}
       </section>
       <section className="widget">
         <h2 className="t-sm fw-b">외부 게시물</h2>
@@ -417,6 +475,7 @@ export function ConnectedPage() {
             );
           })}
         </ul>
+        {moreButton('posts', '외부 게시물')}
         {captureUrl ? <img src={captureUrl} alt="게시물 보기용 사본" style={{ maxWidth: 480 }} /> : null}
       </section>
     </div>

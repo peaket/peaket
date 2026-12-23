@@ -116,6 +116,17 @@ export function mapCase(raw: Record<string, unknown>): CaseRow {
   };
 }
 
+/** 목록의 커서: 다음 쪽이 없으면 null */
+export function nextCursorOf(data: unknown): string | null {
+  return isObj(data) && typeof data.nextCursor === 'string' && data.nextCursor !== '' ? data.nextCursor : null;
+}
+
+/** 다음 쪽을 이어 붙인다. 이미 있는 행은 겹쳐 넣지 않는다 */
+export function appendRows<T>(rows: readonly T[], more: readonly T[], idOf: (row: T) => string): T[] {
+  const seen = new Set(rows.map(idOf));
+  return [...rows, ...more.filter((r) => !seen.has(idOf(r)))];
+}
+
 export function filterCases(rows: readonly CaseRow[], filter: CaseFilter): CaseRow[] {
   return filter === 'ALL' ? [...rows] : rows.filter((r) => r.status === filter);
 }

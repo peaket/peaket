@@ -180,3 +180,11 @@ test('SCR-070 사유 범주와 확인 셋의 글은 정한 값(entities/fraud-ca
   assert.match(capturedAtIso('2026-12-22T10:00', 0), /Z$/);
   assert.equal(capturedAtIso('', Date.parse('2026-12-22T01:00:00.000Z')), '2026-12-22T01:00:00.000Z');
 });
+
+test('SCR-070 다음 쪽은 겹치지 않게 이어 붙고, 커서가 없거나 비면 더 보기를 숨긴다', async () => {
+  const { appendRows, nextCursorOf } = await import('./investigations.ts');
+  const row = (id) => ({ id });
+  assert.deepEqual(appendRows([row('a'), row('b')], [row('b'), row('c')], (r) => r.id), [row('a'), row('b'), row('c')]);
+  assert.equal(nextCursorOf({ items: [], nextCursor: 'x' }), 'x');
+  for (const data of [{ nextCursor: null }, { nextCursor: '' }, {}, null]) assert.equal(nextCursorOf(data), null);
+});
