@@ -186,6 +186,7 @@ export type OperationId =
   | 'createPartnerSaleEligibilityList'
   | 'createPartnerSellerProfileChangeRequest'
   | 'createPartnerSettlementDispute'
+  | 'createPartnerSettlementExport'
   | 'createPartnerStaffInvitation'
   | 'createPartnerWebhook'
   | 'createPartnerWebhookDeliveryRedelivery'
@@ -653,6 +654,7 @@ export const OPERATIONS = {
   createPartnerSaleEligibilityList: {operationId: "createPartnerSaleEligibilityList",method: "POST",path: "/v1/partner/productions/{productionId}/sale-eligibility-lists",host: "partner-api",kind: "upload",cookie: true},
   createPartnerSellerProfileChangeRequest: {operationId: "createPartnerSellerProfileChangeRequest",method: "POST",path: "/v1/partner/seller-profile/change-requests",host: "partner-api",kind: "write",idempotent: true,cookie: true},
   createPartnerSettlementDispute: {operationId: "createPartnerSettlementDispute",method: "POST",path: "/v1/partner/settlements/{statementId}/disputes",host: "partner-api",kind: "write",idempotent: true,cookie: true},
+  createPartnerSettlementExport: {operationId: "createPartnerSettlementExport",method: "POST",path: "/v1/partner/settlements/{statementId}/exports",host: "partner-api",kind: "write",cookie: true},
   createPartnerStaffInvitation: {operationId: "createPartnerStaffInvitation",method: "POST",path: "/v1/partner/staff/{assignmentId}/invitation",host: "partner-api",kind: "write",cookie: true},
   createPartnerWebhook: {operationId: "createPartnerWebhook",method: "POST",path: "/v1/partner/webhooks",host: "partner-api",kind: "write",cookie: true},
   createPartnerWebhookDeliveryRedelivery: {operationId: "createPartnerWebhookDeliveryRedelivery",method: "POST",path: "/v1/partner/webhook-deliveries/{deliveryId}/redeliveries",host: "partner-api",kind: "write",cookie: true},

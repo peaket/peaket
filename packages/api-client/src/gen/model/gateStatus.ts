@@ -12,11 +12,14 @@
 import type { GateStatusDevicesItem } from './gateStatusDevicesItem';
 import type { GateStatusEntriesByZone } from './gateStatusEntriesByZone';
 import type { GateStatusRejectsByReason } from './gateStatusRejectsByReason';
+import type { GateStatusTicketsByZone } from './gateStatusTicketsByZone';
 
 /**
- * 파트너 현장 운영 탭(SCR-037)·관제 입장 탭(SCR-029)용 집계. 개인정보 없음
+ * 파트너 현장 운영 탭(SCR-037)·관제 입장 탭(SCR-029)용 집계. 개인정보 없음. devices에는 그 회차에 배치한 기기 뒤에, 아직 배치하지 않은 같은 파트너의 쓸 수 있는 기기가 placement 없이 온다
  */
 export interface GateStatus {
+  /** 게이트 구역별 입장할 수 있는 티켓 수(취소 접수·환불·무효 제외). 구역이 비어 있는 티켓은 빼고, 기기 배치가 고를 구역 목록으로도 쓴다. 파트너 현황만 싣는다(ADR-0536) */
+  ticketsByZone?: GateStatusTicketsByZone;
   devices?: GateStatusDevicesItem[];
   entriesByZone?: GateStatusEntriesByZone;
   rejectsByReason?: GateStatusRejectsByReason;

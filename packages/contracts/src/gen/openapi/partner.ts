@@ -757,7 +757,7 @@ export const ListPartnerPlacesResponse = zod.object({
 })
 
 /**
- * FR-022, POL-018. 오픈 뒤에는 불가 → 허용만. 스캐너 목록 묶음·1분 변경분에 반영
+ * FR-022, POL-018, ADR-0536. If-Match는 공연 상세가 준 그 회차의 version이고 응답 ETag는 새 판이다. 재승인 대상이 아니라 바로 반영한다. 승인 이력이 있는 공연은 오픈 뒤에 불가 → 허용만 되고, 입장 시작(없으면 공연 시작) 뒤에는 어느 쪽으로도 바꾸지 못한다. 지금 값과 같으면 아무것도 바꾸지 않고 200이다. 스캐너 목록 묶음·1분 변경분에 반영
  * @summary 회차 입장 정책(재입장 허용 여부, 기본 불가)
  */
 export const PutPartnerEventEntryPolicyParams = zod.object({
@@ -1117,6 +1117,20 @@ export const CreatePartnerSettlementDisputeBody = zod.object({
 export const CreatePartnerSettlementDisputeResponse = zod.void()
 
 /**
+ * FR-062, POL-039 ②, SCR-023, ADR-0537. 칸·형식·기록은 회차 정산 리포트 내보내기(createPartnerEventSettlementExport)와 같다. 금액은 정산서에 저장된 값이다. 개인정보가 없어 사유·재인증을 받지 않는다
+ * @summary 정산서 하나 내려받기(CSV·XLSX·PDF). 상품 정산서가 쓴다
+ */
+export const CreatePartnerSettlementExportParams = zod.object({
+  "statementId": zod.string()
+})
+
+export const CreatePartnerSettlementExportBody = zod.object({
+  "format": zod.enum(['CSV', 'XLSX', 'PDF'])
+}).strict().describe('회차 정산 리포트 내보내기 본문')
+
+export const CreatePartnerSettlementExportResponse = zod.unknown()
+
+/**
  * FR-062, POL-039, ADR-0370 결정 5. SCR-020 정산 계좌가 읽고, 응답의 ETag(판)를 PUT의 If-Match로 보낸다. 계좌가 아직 없으면 bankCode·payoutAccountLast4가 null이고 version은 0이다. 계좌번호 전체는 싣지 않는다. Cache-Control: no-store
  * @summary 지금 정산 계좌(은행·끝 4자리·보류·판)
  */
@@ -1366,6 +1380,7 @@ export const getPartnerEventGateStatusResponseDevicesItemPlacementVersionMin = 0
 
 
 export const GetPartnerEventGateStatusResponse = zod.object({
+  "ticketsByZone": zod.record(zod.string(), zod.int()).optional().describe('게이트 구역별 입장할 수 있는 티켓 수(취소 접수·환불·무효 제외). 구역이 비어 있는 티켓은 빼고, 기기 배치가 고를 구역 목록으로도 쓴다. 파트너 현황만 싣는다(ADR-0536)'),
   "devices": zod.array(zod.object({
   "deviceId": zod.string().optional(),
   "name": zod.string().optional(),
@@ -1386,7 +1401,7 @@ export const GetPartnerEventGateStatusResponse = zod.object({
   "boothCount": zod.int().optional(),
   "overrideCount": zod.int().optional(),
   "entryClosedAt": zod.iso.datetime({"offset":true}).optional()
-}).describe('파트너 현장 운영 탭(SCR-037)·관제 입장 탭(SCR-029)용 집계. 개인정보 없음')
+}).describe('파트너 현장 운영 탭(SCR-037)·관제 입장 탭(SCR-029)용 집계. 개인정보 없음. devices에는 그 회차에 배치한 기기 뒤에, 아직 배치하지 않은 같은 파트너의 쓸 수 있는 기기가 placement 없이 온다')
 
 /**
  * FR-066, FR-067

@@ -239,6 +239,9 @@ spec:
     - matches:
         - path:
             type: PathPrefix
+            value: /v1/partner/events/{eventId}/settlement-exports
+        - path:
+            type: PathPrefix
             value: /v1/partner/events/{eventId}/settlements
         - path:
             type: PathPrefix
@@ -331,9 +334,6 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/partner/events/{eventId}/entry-policy
-        - path:
-            type: PathPrefix
-            value: /v1/partner/events/{eventId}/settlement-exports
         - path:
             type: PathPrefix
             value: /v1/partner/artists

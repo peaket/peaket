@@ -3062,6 +3062,11 @@ export type putPartnerEventEntryPolicyResponse200 = {
   status: 200
 }
 
+export type putPartnerEventEntryPolicyResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
 export type putPartnerEventEntryPolicyResponse409 = {
   data: ProblemResponse
   status: 409
@@ -3080,7 +3085,7 @@ export type putPartnerEventEntryPolicyResponse428 = {
 export type putPartnerEventEntryPolicyResponseSuccess = (putPartnerEventEntryPolicyResponse200) & {
   headers: Headers;
 };
-export type putPartnerEventEntryPolicyResponseError = (putPartnerEventEntryPolicyResponse409 | putPartnerEventEntryPolicyResponse412 | putPartnerEventEntryPolicyResponse428) & {
+export type putPartnerEventEntryPolicyResponseError = (putPartnerEventEntryPolicyResponse404 | putPartnerEventEntryPolicyResponse409 | putPartnerEventEntryPolicyResponse412 | putPartnerEventEntryPolicyResponse428) & {
   headers: Headers;
 };
 
@@ -3093,7 +3098,7 @@ export const getPutPartnerEventEntryPolicyUrl = (eventId: string,) => {
 }
 
 /**
- * FR-022, POL-018. 오픈 뒤에는 불가 → 허용만. 스캐너 목록 묶음·1분 변경분에 반영
+ * FR-022, POL-018, ADR-0536. If-Match는 공연 상세가 준 그 회차의 version이고 응답 ETag는 새 판이다. 재승인 대상이 아니라 바로 반영한다. 승인 이력이 있는 공연은 오픈 뒤에 불가 → 허용만 되고, 입장 시작(없으면 공연 시작) 뒤에는 어느 쪽으로도 바꾸지 못한다. 지금 값과 같으면 아무것도 바꾸지 않고 200이다. 스캐너 목록 묶음·1분 변경분에 반영
  * @summary 회차 입장 정책(재입장 허용 여부, 기본 불가)
  */
 export const putPartnerEventEntryPolicy = async (eventId: string,
@@ -4264,6 +4269,117 @@ export const useCreatePartnerSettlementDispute = <TError = ErrorType<ProblemResp
         TContext
       > => {
       return useMutation(getCreatePartnerSettlementDisputeMutationOptions(options), queryClient);
+    }
+    export type createPartnerSettlementExportResponse200 = {
+  data: void
+  status: 200
+}
+
+export type createPartnerSettlementExportResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createPartnerSettlementExportResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createPartnerSettlementExportResponseSuccess = (createPartnerSettlementExportResponse200) & {
+  headers: Headers;
+};
+export type createPartnerSettlementExportResponseError = (createPartnerSettlementExportResponse401 | createPartnerSettlementExportResponse404) & {
+  headers: Headers;
+};
+
+export const getCreatePartnerSettlementExportUrl = (statementId: string,) => {
+
+
+
+
+  return `/v1/partner/settlements/${encodeURIComponent(String(statementId))}/exports`
+}
+
+/**
+ * FR-062, POL-039 ②, SCR-023, ADR-0537. 칸·형식·기록은 회차 정산 리포트 내보내기(createPartnerEventSettlementExport)와 같다. 금액은 정산서에 저장된 값이다. 개인정보가 없어 사유·재인증을 받지 않는다
+ * @summary 정산서 하나 내려받기(CSV·XLSX·PDF). 상품 정산서가 쓴다
+ */
+export const createPartnerSettlementExport = async (statementId: string,
+    partnerSettlementExportCreate: PartnerSettlementExportCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerSettlementExportResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createPartnerSettlementExportResponseSuccess>(getCreatePartnerSettlementExportUrl(statementId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(partnerSettlementExportCreate)
+  }
+);}
+
+
+
+
+
+export const getCreatePartnerSettlementExportMutationKey = () => ['createPartnerSettlementExport'] as const;
+
+export const getCreatePartnerSettlementExportMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerSettlementExport>>, TError,CreatePartnerSettlementExportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createPartnerSettlementExport>>, TError,CreatePartnerSettlementExportMutationVariables, TContext> => {
+
+const mutationKey = getCreatePartnerSettlementExportMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createPartnerSettlementExport>>, CreatePartnerSettlementExportMutationVariables> = (props) => {
+          const {statementId,data} = props ?? {};
+
+          return  createPartnerSettlementExport(statementId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreatePartnerSettlementExportMutationResult = NonNullable<Awaited<ReturnType<typeof createPartnerSettlementExport>>>
+    export type CreatePartnerSettlementExportMutationBody = BodyType<PartnerSettlementExportCreate>
+    export type CreatePartnerSettlementExportMutationError = ErrorType<UnauthorizedResponse | ProblemResponse>
+    export type CreatePartnerSettlementExportMutationVariables = {statementId: string;data: BodyType<PartnerSettlementExportCreate>}
+
+    /**
+ * @summary 정산서 하나 내려받기(CSV·XLSX·PDF). 상품 정산서가 쓴다
+ */
+export const useCreatePartnerSettlementExport = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createPartnerSettlementExport>>, TError,CreatePartnerSettlementExportMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createPartnerSettlementExport>>,
+        TError,
+        CreatePartnerSettlementExportMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreatePartnerSettlementExportMutationOptions(options), queryClient);
     }
     export type getPartnerPayoutAccountResponse200 = {
   data: PartnerPayoutAccount

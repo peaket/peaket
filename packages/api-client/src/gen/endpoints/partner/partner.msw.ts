@@ -232,7 +232,9 @@ export const getListPartnerEventStaffResponseMock = (overrideResponse: Partial<E
 
 export const getCreatePartnerStaffInvitationResponseMock = (overrideResponse: Partial<Extract<StaffAssignment, object>> = {}): StaffAssignment => ({assignmentId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), eventId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), nickname: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), role: faker.helpers.arrayElement([faker.helpers.arrayElement(['gate_staff','gate_lead'] as const), undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['INVITED','ASSIGNED','REVOKED','ENDED','EXPIRED'] as const), undefined]), inviteExpiresAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), validFrom: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), validUntil: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), scanCount: faker.helpers.arrayElement([faker.number.int(), undefined]), overrideCount: faker.helpers.arrayElement([faker.number.int(), undefined]), ...overrideResponse})
 
-export const getGetPartnerEventGateStatusResponseMock = (overrideResponse: Partial<Extract<GateStatus, object>> = {}): GateStatus => ({devices: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({deviceId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), placement: faker.helpers.arrayElement([{gateZone: faker.string.alpha({length: {min: 10, max: 20}}), mode: faker.helpers.arrayElement(['IN','OUT'] as const), version: faker.helpers.arrayElement([faker.number.int({min: 0}), undefined])}, undefined]), ready: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), packageSeq: faker.helpers.arrayElement([faker.number.int(), undefined]), lastSyncAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), pendingUploads: faker.helpers.arrayElement([faker.number.int(), undefined]), staffLoggedIn: faker.helpers.arrayElement([faker.datatype.boolean(), undefined])})), undefined]), entriesByZone: faker.helpers.arrayElement([{
+export const getGetPartnerEventGateStatusResponseMock = (overrideResponse: Partial<Extract<GateStatus, object>> = {}): GateStatus => ({ticketsByZone: faker.helpers.arrayElement([{
+        [faker.string.alphanumeric(5)]: faker.number.int()
+      }, undefined]), devices: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({deviceId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), name: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), placement: faker.helpers.arrayElement([{gateZone: faker.string.alpha({length: {min: 10, max: 20}}), mode: faker.helpers.arrayElement(['IN','OUT'] as const), version: faker.helpers.arrayElement([faker.number.int({min: 0}), undefined])}, undefined]), ready: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), packageSeq: faker.helpers.arrayElement([faker.number.int(), undefined]), lastSyncAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), pendingUploads: faker.helpers.arrayElement([faker.number.int(), undefined]), staffLoggedIn: faker.helpers.arrayElement([faker.datatype.boolean(), undefined])})), undefined]), entriesByZone: faker.helpers.arrayElement([{
         [faker.string.alphanumeric(5)]: faker.number.int()
       }, undefined]), rejectsByReason: faker.helpers.arrayElement([{
         [faker.string.alphanumeric(5)]: faker.number.int()
@@ -727,6 +729,16 @@ export const getCreatePartnerSettlementDisputeMockHandler = (overrideResponse?: 
 
     return new HttpResponse(null,
       { status: 202
+      })
+  }, options)
+}
+
+export const getCreatePartnerSettlementExportMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ statementId: string }, PartnerSettlementExportCreate>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.post<{ statementId: string }, PartnerSettlementExportCreate>('*/v1/partner/settlements/:statementId/exports', async (info: Parameters<HttpResponseResolver<{ statementId: string }, PartnerSettlementExportCreate>>[0]) => {
+  if (typeof overrideResponse === 'function') {await overrideResponse(info); }
+
+    return new HttpResponse(null,
+      { status: 200
       })
   }, options)
 }
@@ -1525,6 +1537,7 @@ export const getPartnerMock = () => [
   getListPartnerProductSettlementsMockHandler(),
   getGetPartnerEventReportMockHandler(),
   getCreatePartnerSettlementDisputeMockHandler(),
+  getCreatePartnerSettlementExportMockHandler(),
   getGetPartnerPayoutAccountMockHandler(),
   getPutPartnerPayoutAccountMockHandler(),
   getGetPartnerSellerProfileMockHandler(),

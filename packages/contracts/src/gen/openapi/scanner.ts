@@ -349,6 +349,7 @@ export const getScannerEventDevicesResponseDevicesItemPlacementVersionMin = 0;
 
 
 export const GetScannerEventDevicesResponse = zod.object({
+  "ticketsByZone": zod.record(zod.string(), zod.int()).optional().describe('게이트 구역별 입장할 수 있는 티켓 수(취소 접수·환불·무효 제외). 구역이 비어 있는 티켓은 빼고, 기기 배치가 고를 구역 목록으로도 쓴다. 파트너 현황만 싣는다(ADR-0536)'),
   "devices": zod.array(zod.object({
   "deviceId": zod.string().optional(),
   "name": zod.string().optional(),
@@ -369,7 +370,7 @@ export const GetScannerEventDevicesResponse = zod.object({
   "boothCount": zod.int().optional(),
   "overrideCount": zod.int().optional(),
   "entryClosedAt": zod.iso.datetime({"offset":true}).optional()
-}).describe('파트너 현장 운영 탭(SCR-037)·관제 입장 탭(SCR-029)용 집계. 개인정보 없음')
+}).describe('파트너 현장 운영 탭(SCR-037)·관제 입장 탭(SCR-029)용 집계. 개인정보 없음. devices에는 그 회차에 배치한 기기 뒤에, 아직 배치하지 않은 같은 파트너의 쓸 수 있는 기기가 placement 없이 온다')
 
 /**
  * FR-066, SCR-052 ⑥. 그 회차·그 스태프 계정이 남긴 method=OVERRIDE 기록만 최신순으로 준다. limit 기본 50·최대 200. reviewStatus는 연결된 OVERRIDE_REVIEW gate_flag의 상태(OPEN→WAITING, OK→OK, SUSPECT→SUSPECT, UNDETERMINED→UNDETERMINED)다. 배치가 없으면 409 no-placement(docs/design/d5 §8.5, docs/review/plans/F-05-12.md §3 결정 6)

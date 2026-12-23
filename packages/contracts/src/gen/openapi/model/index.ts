@@ -346,6 +346,7 @@ export * from './createPartnerSellerProfileChangeRequestBody.zod.js';
 export * from './createPartnerSellerProfileChangeRequestHeaders.zod.js';
 export * from './createPartnerSettlementDisputeBody.zod.js';
 export * from './createPartnerSettlementDisputeHeaders.zod.js';
+export * from './createPartnerSettlementExportBody.zod.js';
 export * from './createPartnerWebhook201.zod.js';
 export * from './createPartnerWebhookBody.zod.js';
 export * from './createPartnerWebhookSecretRotation201.zod.js';

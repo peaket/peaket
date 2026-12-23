@@ -593,6 +593,7 @@ export * from './gateStatus';
 export * from './gateStatusDevicesItem';
 export * from './gateStatusEntriesByZone';
 export * from './gateStatusRejectsByReason';
+export * from './gateStatusTicketsByZone';
 export * from './genre';
 export * from './getEventSeatmapSnapshotParams';
 export * from './getIdentityProviders200';

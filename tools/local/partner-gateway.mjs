@@ -34,7 +34,7 @@ const PUBLIC_PREFIXES = [
 const IDENTITY_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:staff|staff-invitations)(?:\/|$)/;
 const TICKET_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:device-placements|flags|gate-status)(?:\/|$)/;
 const OPS_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:cancellation|live-snapshot|fraud-report|report)(?:\/|$)/;
-const PAYMENT_EVENT = /^\/v1\/partner\/events\/[^/]+\/settlements(?:\/|$)/;
+const PAYMENT_EVENT = /^\/v1\/partner\/events\/[^/]+\/(?:settlements|settlement-exports)(?:\/|$)/;
 const PAYMENT_PREFIXES = ['/v1/partner/payout-account', '/v1/partner/product-settlements', '/v1/partner/settlements'];
 
 const under = (path, prefix) => path === prefix || path.startsWith(`${prefix}/`);
