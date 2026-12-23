@@ -3,7 +3,7 @@
 // 샤드 Pub/Sub(SSUBSCRIBE)로 받은 델타 글, 만료 반복(ExpirySweeper) 틱이 묶은 좌석을 건드리지 않음.
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
-import { createHotRedis, fakeClock, type HotRedis, type RedisScript, systemClock } from '@peaket/platform';
+import { createHotRedis, fakeClock, type HotRedis, type RedisScript, redisScript, systemClock } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import {
   EXPIRY_BATCH_SIZE,
@@ -19,7 +19,7 @@ import {
   slotOf,
 } from '../src/modules/inventory/index.js';
 import { expireSeatsOf, okOf } from '../test/expiry-cases.js';
-import { ACCOUNT_A, ACCOUNT_B, DAY, held, holdInput, idx, newEvent, ref, SEAT_COUNT, SEAT_DEFS } from '../test/hold-cases.js';
+import { ACCOUNT_A, ACCOUNT_B, DAY, held, holdInput, holdListKey, idx, newEvent, ref, SEAT_COUNT, SEAT_DEFS } from '../test/hold-cases.js';
 import { type PinHarness, pinCases } from '../test/pin-cases.js';
 import { type ShardSubscriber, shardSubscriber, startValkey, type ValkeyContainer } from './valkey.js';
 
@@ -119,6 +119,12 @@ function harness(r: HotRedis = redis): PinHarness {
       return h.epoch === undefined ? null : { epoch: Number(h.epoch), node: String(h.node) };
     },
     gen: async (e) => numOrNull(await cmd(seatKeys.epoch(e), ['HGET', seatKeys.epoch(e), 'gen'])),
+    holdList: async (e, ps) => {
+      const k = holdListKey(e, ps);
+      const fields = hash(await cmd(k, ['HGETALL', k]));
+      return Object.keys(fields).length ? { fields, expireAtMs: timeOrNull(await cmd(k, ['PEXPIRETIME', k])) } : null;
+    },
+    endSession: async (e, ps) => void (await cmd(holdListKey(e, ps), ['HSET', holdListKey(e, ps), 'end', '1'])),
   };
 }
 
@@ -198,6 +204,66 @@ describe('묶기·실패 해제 Lua의 모양(pin-lua.ts 계약, ADR-0086)', () 
     ]);
     expect(r.args).toEqual([ACCOUNT_A, i.holdId, String(keepUntilMs), seatKeys.section(e, ''), ...seatArgs]);
     expect(new Set([...p.keys, ...r.keys].map(slotOf)).size).toBe(1);
+  });
+
+  /** 계정 A가 좌석 A01·B02를 잡아 묶은 회차와, 실패 해제의 입력·KEYS·ARGV */
+  async function pinnedOrder() {
+    const store = new RedisSeatStore(redis);
+    const e = newEvent();
+    const keepUntilMs = Date.now() + 2 * DAY;
+    await store.openSale({ eventId: e, seatCount: SEAT_COUNT, keepUntilMs });
+    const i = holdInput(e, ['A01', 'B02'], { accountId: ACCOUNT_A, purchaseSessionId: 'ps-shape', keepUntilMs });
+    held(await store.hold(i));
+    expect((await store.pin({ eventId: e, accountId: ACCOUNT_A, purchaseSessionId: 'ps-shape', holdId: i.holdId, seats: i.seats, limit: 4, orderGen: 1, keepUntilMs })).kind).toBe('OK');
+    const list = holdListKey(e, 'ps-shape');
+    const base = [
+      ...[seatKeys.bitmap(e), seatKeys.expiry(e), seatKeys.quota(e, ACCOUNT_A), seatKeys.stream(e), seatKeys.epoch(e), seatKeys.secver(e)],
+      ...[seatKeys.hold(e, idx('A01')), seatKeys.hold(e, idx('B02'))],
+      ...[`s:{event:${e}}:failed:${i.holdId}`, seatKeys.ordered(e), seatKeys.paused(e)],
+    ];
+    const args = [ACCOUNT_A, i.holdId, String(keepUntilMs), seatKeys.section(e, ''), ...['0', '0', '0', 'A01', 'R', 'SEC-A'], ...['21', '1', '1', 'B02', 'S', 'SEC-B']];
+    const cmd = (args: string[], binary = false) => redis.command(args, { key: seatKeys.epoch(e), ...(binary ? { binary } : {}) });
+    /** 회차 슬롯 키 전부의 값과 만료 시각 */
+    const dump = async () => {
+      const keys = ((await cmd(['KEYS', `s:{event:${e}}:*`])) as unknown[]).map(String).sort();
+      return Promise.all(keys.map(async (k) => [k, Buffer.from((await cmd(['DUMP', k], true)) as Uint8Array).toString('hex'), Number(await cmd(['PEXPIRETIME', k]))]));
+    };
+    return { e, list, base, args, cmd, dump, input: { eventId: e, accountId: ACCOUNT_A, holdId: i.holdId, seats: i.seats, keepUntilMs } };
+  }
+
+  test('releaseFailed_FR-010 HL-13 ⑩ 구매 세션을 주면 그 세션의 목록 키가 KEYS의 맨 끝에 하나 더 붙고 ARGV는 그대로다. 없거나 빈 글이면 싣지 않는다. KEYS는 모두 회차 슬롯 하나다 [ASVS v5.0.0-15.4.2]', async () => {
+    const { list, base, args, input } = await pinnedOrder();
+    const rec = recording(redis);
+    const store = new RedisSeatStore(rec.redis);
+    for (const [purchaseSessionId, released] of [['ps-shape', 2], [undefined, 0], ['', 0]] as const) expect(await store.releaseFailed({ ...input, purchaseSessionId })).toEqual({ kind: 'OK', released });
+    expect(rec.calls.map((c) => c.script.source)).toEqual([RELEASE_FAILED_LUA, RELEASE_FAILED_LUA, RELEASE_FAILED_LUA]);
+    expect(rec.calls.map((c) => c.keys)).toEqual([[...base, list], base, base]);
+    expect(rec.calls.map((c) => c.args)).toEqual([args, args, args]);
+    expect(new Set([...base, list].map(slotOf)).size).toBe(1);
+  });
+
+  test('releaseFailed_FR-010 HL-13 ⑪ KEYS가 좌석 수 + 9나 + 10이 아니거나 ARGV가 좌석 여섯 칸씩이 아니면 PEAKET_RELEASE_ARGS이고, 목록 키의 형이 틀리면 풀 좌석이 있든 없든 PEAKET_CORRUPT_KEY이며 아무것도 쓰지 않는다 [ASVS v5.0.0-2.2.3]', async () => {
+    const { list, base, args, cmd, dump, input } = await pinnedOrder();
+    const script = redisScript(RELEASE_FAILED_LUA);
+    const before = await dump();
+    for (const [what, keys, argv] of [
+      ['키가 하나 모자람', base.slice(0, -1), args],
+      ['키가 하나 많음', [...base, list, list], args],
+      ['인자가 하나 모자람', [...base, list], args.slice(0, -1)],
+      ['인자가 하나 많음', [...base, list], [...args, '1']],
+      ['좌석이 없음', [...base.slice(0, 6), ...base.slice(-3), list], args.slice(0, 4)],
+    ] as [string, string[], string[]][]) {
+      await expect(redis.evalScript(script, keys, argv), what).rejects.toThrow('PEAKET_RELEASE_ARGS');
+    }
+    expect(await dump()).toEqual(before);
+
+    await cmd(['SET', list, 'x']);
+    const broken = await dump();
+    const store = new RedisSeatStore(redis);
+    for (const holdId of [input.holdId, randomUUID()]) {
+      await expect(store.releaseFailed({ ...input, holdId, purchaseSessionId: 'ps-shape' }), holdId === input.holdId ? '풀 좌석이 있음' : '풀 좌석이 없음').rejects.toThrow(`PEAKET_CORRUPT_KEY ${list}`);
+      expect(await dump()).toEqual(broken);
+    }
   });
 
   test('pin_restorePriority_ 결제 실패 복귀는 PRIORITY 보류의 주문 표시만 지우고 좌석은 남긴다', async () => {

@@ -1018,6 +1018,60 @@ export function holdCases(name: string, setup: () => Promise<SeatHarness>): void
     for (const a of [ACCOUNT_A, ACCOUNT_B]) expect([last, last + 1], a).toContain((await holdList(e, sessionOf(a)))?.expireAtMs);
   });
 
+  /**
+   * 키 만료 시각(keepUntilMs)이 될 수 없는 값(계획 FIX-hold-overlap-2026-12-23 §3.5): 위 목록과 같은 꼴 규칙이다.
+   * 좌석 비트를 켠 뒤 PEXPIREAT에서 멈추면 쓰다 만 좌석이 남으므로, 쓰기 전에 글의 꼴과 길이로 거른다. 끝의 셋은 tonumber가 앞날의 시각으로 읽는 글이다
+   */
+  const BAD_KEEP_UNTILS: [string, (nowMs: number) => unknown][] = [
+    ...BAD_SESSION_KEEPS,
+    ['앞에 0이 붙은 글', (nowMs) => `0${nowMs + DAY}`],
+    ['빈칸이 붙은 글', (nowMs) => ` ${nowMs + DAY}`],
+    ['16진 글', (nowMs) => `0x${(nowMs + DAY).toString(16)}`],
+  ];
+
+  test.each(BAD_KEEP_UNTILS)(`[${name}] FR-010 HL-17 ① 키 만료 시각이 %s이면 홀드도 자동 배정도 일시 장애가 아닌 인자 오류이고 아무것도 쓰지 않는다: 쓰다 만 좌석이 남지 않는다 [ASVS v5.0.0-2.2.1]`, async (_what, valueAt) => {
+    const { h, e, keepUntilMs, input } = await world();
+    const { holdList } = listToolsOf(h);
+    const direct = input(['A01', 'B01'], { idempotencyKey: 'direct' });
+    const auto = autoHoldInput(e, [ref('A05'), ref('A06')], { keepUntilMs, idempotencyKey: 'auto' });
+    const bad = { keepUntilMs: valueAt(h.clock.now()) as number };
+    const before = await snapshot(h, e);
+    const outcome = (p: Promise<HoldResult | AutoHoldResult>, code: string) =>
+      p.then(
+        (r) => r.kind,
+        (x: unknown) => (x instanceof Error && !(x instanceof SeatStoreUnavailable) && x.message.includes(code) ? '인자 오류' : x),
+      );
+    // 오류의 이름이 달라도 쓰다 만 좌석이 있는지는 따로 드러나게 soft로 본다
+    expect.soft(await outcome(h.store.hold({ ...direct, ...bad }), 'PEAKET_HOLD_ARGS')).toBe('인자 오류');
+    expect.soft(await snapshot(h, e)).toEqual(before);
+    expect.soft(await outcome(h.store.holdAuto({ ...auto, ...bad }), 'PEAKET_AUTO_ARGS')).toBe('인자 오류');
+    expect(await snapshot(h, e)).toEqual(before);
+    expect([await h.idem(e, ACCOUNT_A, 'direct'), await h.idem(e, ACCOUNT_A, 'auto'), await holdList(e, direct.purchaseSessionId)]).toEqual([null, null, null]);
+    // 같은 요청이 맞는 값이면 잡힌다: 위의 오류는 그 값 때문이다
+    expect(await h.store.hold(direct)).toMatchObject({ kind: 'OK', firstInSession: true });
+    expect(await h.store.holdAuto(auto)).toMatchObject({ kind: 'OK', firstInSession: false });
+  });
+
+  test(`[${name}] FR-010 HL-17 ② 꼴은 맞는데 지금 이하인 키 만료 시각은 전처럼 PEAKET_KEEP_UNTIL_PAST이고 아무것도 쓰지 않는다. 1도 인자 오류가 아니라 지난 시각이다`, async () => {
+    const { h, e, keepUntilMs, input } = await world();
+    const before = await snapshot(h, e);
+    for (const past of [1, h.clock.now() - h.skewMs]) {
+      await expect(h.store.hold({ ...input(['A01']), keepUntilMs: past }), `홀드 ${past}`).rejects.toThrow('PEAKET_KEEP_UNTIL_PAST');
+      await expect(h.store.holdAuto({ ...autoHoldInput(e, [ref('A05')], { keepUntilMs }), keepUntilMs: past }), `자동 배정 ${past}`).rejects.toThrow('PEAKET_KEEP_UNTIL_PAST');
+    }
+    expect(await snapshot(h, e)).toEqual(before);
+  });
+
+  test(`[${name}] FR-010 HL-17 ③ 키 만료 시각으로 안전한 정수의 끝(2^53 − 1, 16자리)까지 받는다: 홀드도 자동 배정도 잡히고 홀드 기록은 그 시각에 사라진다`, async () => {
+    const { h, e, keepUntilMs, input } = await world();
+    const last = Number.MAX_SAFE_INTEGER;
+    const sessionKeepUntilMs = h.clock.now() + SESSION_KEEP_MS;
+    expect((await h.store.hold({ ...input(['A01'], { sessionKeepUntilMs }), keepUntilMs: last })).kind).toBe('OK');
+    expect((await h.store.holdAuto({ ...autoHoldInput(e, [ref('A05')], { keepUntilMs, sessionKeepUntilMs }), keepUntilMs: last })).kind).toBe('OK');
+    // Redis 클라이언트는 이 수의 답을 1 크게 읽는다(HL-08 ㉖과 같다)
+    for (const id of ['A01', 'A05']) expect([last, last + 1], id).toContain(await h.expireAt(e, seatKeys.hold(e, idx(id))));
+  });
+
   type World = Awaited<ReturnType<typeof world>>;
   /** 이미 A09를 잡아 목록이 있는 세션이 한 번 더 부르기 전의 준비. 멱등 키를 돌려주면 그 호출이 그 키를 쓴다 */
   type Arrange = (w: World, firstKey: string) => Promise<string | void>;

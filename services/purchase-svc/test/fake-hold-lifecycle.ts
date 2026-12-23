@@ -1,6 +1,6 @@
 // 홀드 수명 포트(HoldLifecycle)의 시험 대역. 쓰임새(ManageHolds와 그 위의 EndPurchaseSession·SessionSweeper) 시험이 Lua 한 번의 결과를 정해 넣고, 무엇을 어떤 인자로 불렀는지 본다.
 // - 타입 짝: 포트를 implements한다. 포트의 메서드나 결과 모양이 바뀌면 타입 검사가 잡는다.
-// - 답의 출처: 결과 종류와 모양은 정본 docs/features/seat-hold.md §3·§5와 계획 FIX-hold-list-atomic-2026-12-22 §3.1·§3.2의 것이다(지어낸 모양이 아니다).
+// - 답의 출처: 결과 종류와 모양은 정본 docs/features/seat-hold.md §3·§5와 계획 FIX-hold-list-atomic-2026-12-22 §3.1·§3.2, FIX-hold-overlap-2026-12-23 §3.2의 것이다(지어낸 모양이 아니다).
 // - 행동 짝: 어느 조건에서 그 결과가 나는지는 진짜 Lua로 도는 test-int/hold-lifecycle*.int.test.ts·hold-list.int.test.ts가 본다. 여기서는 Lua를 흉내 내지 않는다.
 // 답을 정하지 않은 연산을 부르면 던진다. 시험이 모르는 호출이 조용히 지나가지 않게 한다. 너무 많이 불러도 던진다: 답이 바로 오므로 끝없는 되풀이는 시간 초과로도 끝나지 않는다.
 import type {
@@ -14,6 +14,7 @@ import type {
   HoldMarkResult,
   HoldMemberPage,
   HoldReadResult,
+  HoldReleaseOptions,
   HoldReleaseResult,
   HoldTarget,
   SeatCallOptions,
@@ -116,7 +117,7 @@ export class FakeHoldLifecycle implements HoldLifecycle {
     return this.#take('read', [t, o]);
   }
 
-  async release(t: HoldTarget, keepUntilMs: number, o?: SeatCallOptions): Promise<HoldReleaseResult> {
+  async release(t: HoldTarget, keepUntilMs: number, o?: HoldReleaseOptions): Promise<HoldReleaseResult> {
     return this.#take('release', [t, keepUntilMs, o]);
   }
 

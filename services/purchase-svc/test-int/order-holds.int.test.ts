@@ -18,11 +18,14 @@ import {
   RedisPurchaseSessionStore,
   RedisSeatStore,
   type OrderHoldCheck,
+  type OrderHoldQuery,
+  SaleConfigUnavailable,
   seatKeys,
   sessionKeys,
   slotOf,
 } from '../src/modules/inventory/index.js';
-import { ACCOUNT_A, ACCOUNT_B, DAY, held, holdInput, holdListKey, idx, newEvent, SEAT_COUNT, SEAT_DEFS } from '../test/hold-cases.js';
+import { ACCOUNT_A, ACCOUNT_B, DAY, held, holdInput, holdListKey, idx, newEvent, ref, SEAT_COUNT, SEAT_DEFS } from '../test/hold-cases.js';
+import { type HoldFields, pinnedOrderHoldCases } from '../test/order-hold-cases.js';
 import { newJti, openInput } from '../test/purchase-session-cases.js';
 import { patient } from './patient-redis.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
@@ -356,6 +359,40 @@ describe('RedisOrderHolds.check: 남의 것·없는 것·끝난 것은 가리지
   });
 });
 
+/** 우선 구매 보류 하나와 그것을 묻는 질의 */
+async function priorityOf(w: World, seatId: string): Promise<OrderHoldQuery> {
+  const grantId = uuidv7(systemClock);
+  expect(await new RedisSeatStore(redis).holdPriority({ eventId: w.eventId, accountId: w.accountId, grantId, seat: ref(seatId), expiresAtMs: Date.now() + DAY, keepUntilMs: w.keepUntilMs })).toMatchObject({ kind: 'OK' });
+  return { ...query(w), holdId: grantId, priorityGrantId: grantId, prioritySeatId: seatId };
+}
+
+pinnedOrderHoldCases(async (seatIds) => {
+  const w = await heldWorld({ seatIds });
+  return {
+    holds: new RedisOrderHolds(redis, seatMapWith(w.eventId)),
+    query: query(w),
+    nowMs: await redisNowMs(),
+    heldAtMs: w.heldAtMs,
+    set: async (seatId, { pin, ...fields }: HoldFields) => {
+      const key = seatKeys.hold(w.eventId, idx(seatId));
+      const put = Object.entries({ ...(pin ? { pin } : {}), ...fields }).flatMap(([k, v]) => [k, String(v)]);
+      if (put.length > 0) await cmd(key, ['HSET', key, ...put]);
+      if (pin === null) await cmd(key, ['HDEL', key, 'pin']);
+    },
+    priority: (seatId) => priorityOf(w, seatId),
+  };
+});
+
+test.each(['0', '', 'true'])("FR-010 HL-16 ⑩ pin 칸이 '1'이 아니면('%s') 묶인 좌석이 아니다: 만료가 지났으면 NOT_FOUND다", async (pin) => {
+  const w = await heldWorld({ seatIds: ['A07'] });
+  const holds = new RedisOrderHolds(redis, seatMapWith(w.eventId));
+  const key = seatKeys.hold(w.eventId, idx('A07'));
+  await cmd(key, ['HSET', key, 'pin', pin, 'exp', String((await redisNowMs()) - 60_000)]);
+  expect(await holds.check(query(w))).toEqual(NOT_FOUND);
+  await cmd(key, ['HSET', key, 'pin', '1']);
+  expect((await holds.check(query(w))).status).toBe('OK');
+});
+
 // 리뷰 고침(2026-11-05, B가 놓친 것): 만료 경계를 Redis TIME에 기대지 않고 정확히 본다. TIME 한 번을 ARGV 4(초)로 바꾼 사본을 부른다
 describe('ORDER_HOLD_LUA: 만료 경계(TIME을 고정한 사본)', () => {
   const NEEDLE = "redis.call('TIME')";
@@ -403,6 +440,29 @@ describe('RedisOrderHolds.check: 저장소를 쓸 수 없음(STORE_UNAVAILABLE)'
     const holds = new RedisOrderHolds(rec.redis, seatMapWith(newEvent()));
     expect(await holds.check(query(w))).toEqual(STORE_UNAVAILABLE);
     expect(rec.scripts.map((c) => c.script.source)).not.toContain(ORDER_HOLD_LUA);
+  });
+
+  test('FR-010 HL-15 ② 판매 설정을 읽지 못하면(SaleConfigUnavailable) 일반 홀드도 우선 구매 보류도 던지지 않고 STORE_UNAVAILABLE이고 홀드 확인 Lua를 부르지 않는다. 돌아오면 같은 질의가 OK다. 다른 오류는 그대로 던진다', async () => {
+    const w = await heldWorld();
+    const priority = await priorityOf(w, 'A02');
+    const inner = seatMapWith(w.eventId);
+    let failure: Error | undefined = new SaleConfigUnavailable('request');
+    const map = {
+      resolve: inner.resolve.bind(inner),
+      config: async (eventId: string) => {
+        if (failure) throw failure;
+        return inner.config(eventId);
+      },
+    };
+    const rec = recording(redis);
+    const holds = new RedisOrderHolds(rec.redis, map);
+    for (const q of [query(w), priority]) expect(await holds.check(q)).toEqual(STORE_UNAVAILABLE);
+    const bug = new Error('좌석맵 판이 망가졌다');
+    failure = bug;
+    for (const q of [query(w), priority]) await expect(holds.check(q)).rejects.toBe(bug);
+    expect(rec.scripts.map((c) => c.script.source)).not.toContain(ORDER_HOLD_LUA);
+    failure = undefined;
+    for (const q of [query(w), priority]) expect((await holds.check(q)).status).toBe('OK');
   });
 
   test('좌석 Redis가 마감 안에 답하지 않으면(CLIENT PAUSE로 멈춤, deadlineMs 50) 던지지 않고 STORE_UNAVAILABLE이다', async () => {

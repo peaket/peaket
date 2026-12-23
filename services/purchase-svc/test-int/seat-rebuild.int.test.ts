@@ -1104,10 +1104,10 @@ describe('구매 세션의 홀드 좌석 목록 되살리기(ADR-0512 결정 5, 
   const life = () => new RedisHoldLifecycle(redis);
   /** 그 회차에 있는 목록 키의 구매 세션 ID들 */
   const listedSessions = async (e: string) => ((await cmd(seatKeys.epoch(e), ['KEYS', holdListKey(e, '*')])) as unknown[]).map((k) => String(k).slice(holdListKey(e, '').length)).sort();
-  /** 좌석 Redis의 Stream을 원장에 적재한다(릴레이의 바꾸기 → 원장 사건 → 적용, Kafka는 건너뜀) */
-  async function relayToLedger(e: string): Promise<void> {
+  /** 좌석 Redis의 Stream을 원장에 적재한다(릴레이의 바꾸기 → 원장 사건 → 적용, Kafka는 건너뜀). upTo는 앞에서부터 적재할 항목 수다 */
+  async function relayToLedger(e: string, upTo?: number): Promise<void> {
     const ledger = new DrizzleSeatHoldLedger(admin);
-    for (const item of await streamItems(redis, e)) {
+    for (const item of (await streamItems(redis, e)).slice(0, upTo)) {
       const route = routeStreamEntry(e, item);
       if (route.kind !== 'send') continue;
       const ev = toLedgerHoldEvent(JSON.parse(JSON.stringify(route.message)));
@@ -1160,8 +1160,8 @@ describe('구매 세션의 홀드 좌석 목록 되살리기(ADR-0512 결정 5, 
         throw e;
       },
     );
-  /** 구매 세션 하나가 좌석 4·5를 잡았고 그 사건이 원장에도 적재된 판매 중 회차 */
-  async function fanHolding() {
+  /** 구매 세션 하나가 좌석 4·5를 잡은 판매 중 회차. 그 사건 둘은 원장에도 적재됐다(relayed를 주면 앞에서부터 그만큼만) */
+  async function fanHolding(relayed?: number) {
     const eventId = uuidv7(systemClock);
     const keepUntilMs = Date.now() + 2 * DAY;
     const seatMap = seatMapOf(eventId);
@@ -1172,7 +1172,7 @@ describe('구매 세션의 홀드 좌석 목록 되살리기(ADR-0512 결정 5, 
     await store.openSale({ eventId, seatCount: SEAT_COUNT, keepUntilMs });
     const hold: HoldInput = { ...holdOf(eventId, [4, 5], accountId, keepUntilMs), purchaseSessionId: jti };
     expect((await store.hold(hold)).kind).toBe('OK');
-    await relayToLedger(eventId);
+    await relayToLedger(eventId, relayed);
 
     const mine = { accountId, purchaseSessionId: jti, holdId: hold.holdId };
     const token = signAdmission(key, claimsOf({ nowMs: Date.now(), jti, accountId, eventId }));
@@ -1189,8 +1189,8 @@ describe('구매 세션의 홀드 좌석 목록 되살리기(ADR-0512 결정 5, 
     return { eventId, keepUntilMs, seatMap, sessions, manage, hold, mine, seatIds: [S(4).seatId, S(5).seatId], read, askAll };
   }
   /** 그 팬이 결제를 접수했다: 좌석을 묶고 판매 예약(PENDING)까지 쓰고 승인 결과를 기다린다 */
-  async function fanAwaitingApproval() {
-    const w = await fanHolding();
+  async function fanAwaitingApproval(relayed?: number) {
+    const w = await fanHolding(relayed);
     const { accountId, purchaseSessionId, holdId } = w.mine;
     const sales = new DrizzleSeatSales(admin);
     const sale = { eventId: w.eventId, orderId: uuidv7(systemClock), seatIds: w.seatIds };
@@ -1379,6 +1379,33 @@ describe('구매 세션의 홀드 좌석 목록 되살리기(ADR-0512 결정 5, 
     expect(await w.askAll()).toEqual(waiting);
     await w.loseAndRebuild();
     expect(await w.askAll()).toEqual(waiting);
+  });
+
+  test.each<[string, number | undefined, boolean]>([
+    ['홀드 사건이 하나도 원장에 적재되기 전에', 0, false],
+    ['홀드 사건이 한 좌석만 원장에 적재된 채', 1, false],
+    ['처음 만료(7분)가 지나 묶임으로만 살아 있을 때', undefined, true],
+    ['한 좌석만 적재된 채 처음 만료도 지났을 때', 1, true],
+  ])('FR-010 HL-16 ⑪ 결제 승인을 기다리는데 %s 회차 슬롯을 잃고 다시 만들어도 답이 유실 전과 같다: 주문 확인은 OK다(같은 주문을 다시 보내면 404가 아니라 409다) [S-T26]', async (_what, relayed, overdue) => {
+    const w = await fanAwaitingApproval(relayed);
+    if (overdue) {
+      // 잡은 지 8분이 지났다: 홀드 Hash와 원장의 처음 만료가 1분 전이다(묶인 홀드는 사건을 내지 않아 원장 만료를 늘리지 않는다)
+      const [heldAt, exp] = [Date.now() - 8 * MIN, Date.now() - MIN];
+      for (const i of [4, 5]) await cmd(seatKeys.hold(w.eventId, i), ['HSET', seatKeys.hold(w.eventId, i), 'heldAt', String(heldAt), 'exp', String(exp)]);
+      await q('update seat_hold set held_at = $2, expires_at = $3 where event_id = $1', [w.eventId, new Date(heldAt), new Date(exp)]);
+    }
+    const ask = async () => {
+      const holds = new RedisOrderHolds(redis, w.seatMap);
+      const checked = await holds.check({ ...w.mine, eventId: w.eventId });
+      return { 확인: checked.status, 좌석: checked.status === 'OK' ? checked.seats.map((s) => s.seatId) : null, 조회: await w.read() };
+    };
+    const waiting = { 확인: 'OK', 좌석: w.seatIds, 조회: { frozen: true, seatIds: w.seatIds } };
+    const before = await ask();
+    await w.loseAndRebuild();
+    // 다시 만든 뒤의 답을 먼저 본다(고칠 결함). 유실이 없던 때의 답도 같아야 한다
+    expect([await ask(), before]).toEqual([waiting, waiting]);
+    // 묶여 있어도 남의 계정에는 없는 홀드다
+    expect(await new RedisOrderHolds(redis, w.seatMap).check({ ...w.mine, eventId: w.eventId, accountId: randomUUID() })).toEqual({ status: 'NOT_FOUND' });
   });
 
   /** 구매 세션을 끝낸다. 떠나면(LEFT) 목록의 홀드를 풀려고 하고, 결제 확정(COMPLETED)이면 목록만 닫는다 */

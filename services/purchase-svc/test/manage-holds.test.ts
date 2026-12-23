@@ -17,6 +17,7 @@ import {
   type MemorySeatDef,
   MemoryPurchaseSessionStore,
   MemorySeatMap,
+  SaleConfigUnavailable,
   SeatStoreUnavailable,
 } from '../src/modules/inventory/index.js';
 import { claimsOf, ISS, newKey, signAdmission } from './admission-fixtures.js';
@@ -46,6 +47,15 @@ const seat = (seatId: string, index: number, sectionIndex: number, seatOffset: n
 const SEATS = [seat('A01', 0, 0, 0, 'R'), seat('A02', 1, 0, 1, 'R'), seat('B01', 2, 1, 0, 'S'), seat('B02', 3, 1, 1, 'S')];
 const refOf = (seatId: string) => SEATS.find((s) => s.seatId === seatId)!;
 
+/** 판매 설정을 읽다 실패하게 할 수 있는 좌석맵 판. 읽지 못하면 진짜(LayoutSeatMap)도 config가 SaleConfigUnavailable을 던진다 */
+class FailingSeatMap extends MemorySeatMap {
+  failure: Error | undefined;
+  override async config(eventId: string) {
+    if (this.failure) throw this.failure;
+    return super.config(eventId);
+  }
+}
+
 interface WorldOptions {
   /** 홀드 수명 연산의 답(정하지 않은 것은 아래 기본 답) */
   answers?: Partial<LifecycleAnswers>;
@@ -62,7 +72,7 @@ interface WorldOptions {
 
 async function world(o: WorldOptions = {}) {
   const clock = fakeClock({ now: NOW });
-  const seatMap = new MemorySeatMap();
+  const seatMap = new FailingSeatMap();
   seatMap.put(
     {
       eventId: EVENT,
@@ -119,7 +129,7 @@ async function world(o: WorldOptions = {}) {
   });
   /** 부른 차례. 다시 부를 때 세션 상태까지 다시 읽는지는 정본이 정하지 않아 세션 읽기는 뺀다 */
   const order = () => timeline.filter((x) => x !== '세션.read');
-  return { clock, store, sessionCalls, order, lifecycle, released, counted, log, uc };
+  return { clock, seatMap, store, sessionCalls, order, lifecycle, released, counted, log, uc };
 }
 type World = Awaited<ReturnType<typeof world>>;
 
@@ -234,6 +244,32 @@ describe('Lua 결과 → 오류 코드', () => {
     await a.prepare?.(w);
     expect(await code(a.run(w))).toBe('NOT_READY');
     expect(w.lifecycle.ops()).toEqual(['heldSeats', a.op]);
+  });
+  test.each(LISTED)('FR-010 HL-15 ③ $name: 판매 설정을 읽지 못하면 NOT_READY(503)이고 홀드 Lua도 세션 시한 늘리기도 부르지 않는다. 설정이 돌아오면 같은 요청이 된다', async (a) => {
+    const w = await world();
+    await a.prepare?.(w);
+    const before = await w.store.read(JTI);
+    w.seatMap.failure = new SaleConfigUnavailable('status 503');
+    expect(await code(a.run(w))).toBe('NOT_READY');
+    expect(w.order()).toEqual(['heldSeats']);
+    expect(await w.store.read(JTI)).toEqual(before);
+    expect([w.released, w.counted]).toEqual([[], []]);
+    w.seatMap.failure = undefined;
+    expect(await code(a.run(w))).toBe('OK');
+    expect(w.lifecycle.args(a.op)).toHaveLength(1);
+  });
+  test.each(LISTED)('FR-010 HL-15 ④ $name: 판매 설정을 읽다 난 다른 오류는 503으로 숨기지 않고 그대로 던진다', async (a) => {
+    const w = await world();
+    await a.prepare?.(w);
+    const bug = new Error('좌석맵 판이 망가졌다');
+    w.seatMap.failure = bug;
+    await expect(a.run(w)).rejects.toBe(bug);
+    expect(w.order()).toEqual(['heldSeats']);
+  });
+  test('FR-010 HL-15 ⑤ 목록이 바뀌어 다시 읽는 사이 판매 설정을 읽지 못하게 되어도 NOT_READY이고 Lua를 다시 부르지 않는다', async () => {
+    const w = await world({ answers: { read: [{ kind: 'LIST_CHANGED' }] }, onCall: (op) => void (op === 'read' && (w.seatMap.failure = new SaleConfigUnavailable('request'))) });
+    expect(await code(w.uc.read(get))).toBe('NOT_READY');
+    expect(w.lifecycle.ops()).toEqual(['heldSeats', 'read', 'heldSeats']);
   });
   test('FR-010 HL-11 ㉘ 마지막 좌석 빼기: 해제 Lua가 NOT_READY면 204(null)가 아니라 NOT_READY(503)다. 다시 만들면 되살아날 홀드이므로 풀었다고 답하지 않고, 고리도 지표도 부르지 않는다 [S-T26]', async () => {
     const w = await world({ answers: { heldSeats: [listOf('A01')], release: lostBetween } });
@@ -392,7 +428,7 @@ describe('세션이 끝날 때 목록 닫기(closeSession, seat-hold §5 구매 
     expect(empty.released).toEqual([]);
   });
 
-  test('S-T33 ⑥ FR-010 HL-03 ⑭ 결제 접수 뒤 묶인 홀드(PINNED)와 이미 풀린 홀드(NOT_FOUND)는 건너뛰고 나머지를 푼다', async () => {
+  test('S-T33 ⑥ FR-010 HL-03 ⑭ 좌석이 모두 묶인 홀드(PINNED)와 이미 풀린 홀드(NOT_FOUND)는 건너뛰고 나머지를 푼다', async () => {
     const release: HoldReleaseResult[] = [{ kind: 'PINNED' }, { kind: 'NOT_FOUND' }, { kind: 'OK', released: 1 }];
     const w = await world({ answers: { closeSession: [[...two, { holdId: 'h3', seatIds: ['B02'] }]], release } });
     await w.uc.closeSession({ ...ended, accountId: ME, reason: 'max_stay' });
@@ -482,6 +518,34 @@ describe('예매 제한 403의 같은 처리(releaseSession, payment §2 예매 
     expect(w.released).toEqual([{ eventId: EVENT, holdIds: ['h3'] }]);
     expect(w.counted).toEqual([['restricted', 1]]);
     expect(w.log.lines()).toEqual([]);
+  });
+});
+
+describe('일부만 묶인 홀드를 푸는 두 가지 뜻(seat-hold §5 구매 세션 끝, 계획 FIX-hold-overlap-2026-12-23 §3.2)', () => {
+  const holds = [
+    { holdId: 'h1', seatIds: ['A01', 'B01'] },
+    { holdId: 'h2', seatIds: ['A02'] },
+  ];
+  /** 해제를 부를 때마다 '묶인 좌석을 두고 나머지를 푼다'(leavePinned)로 불렀나 */
+  const leaves = (w: World) => w.lifecycle.args('release').map(([, , o]) => typeof o === 'object' && o !== null && 'leavePinned' in o && o.leavePinned === true);
+
+  test.each(['left', 'idle', 'max_stay'] as const)('S-T33 ⑥ FR-010 HL-14 ① 까닭 %s로 끝난 세션의 홀드는 묶인 좌석을 두고 나머지를 푼다', async (reason) => {
+    const w = await world({ answers: { closeSession: [holds] } });
+    await w.uc.closeSession({ eventId: EVENT, sessionId: JTI, accountId: ME, reason });
+    expect(leaves(w)).toEqual([true, true]);
+  });
+  test('FR-010 HL-14 ② 예매 제한(403)의 해제도 묶인 좌석을 두고 나머지를 푼다', async () => {
+    const w = await world({ answers: { sessionHolds: [holds] } });
+    await w.uc.releaseSession({ eventId: EVENT, accountId: ME, sessionId: JTI });
+    expect(leaves(w)).toEqual([true, true]);
+  });
+  test('FR-010 HL-14 ③ 사용자의 해제와 마지막 좌석 빼기는 그렇게 부르지 않는다: 하나라도 묶였으면 홀드 전체가 409다. 남은 시간은 전처럼 마감으로 넘긴다', async () => {
+    const w = await world();
+    const deadline = () => Deadline.after(60, w.clock);
+    await w.uc.release({ ...action, deadline: deadline() });
+    await w.uc.amend({ ...action, change: { remove: ['A01', 'B01'] }, lists: [], deadline: deadline() });
+    expect(leaves(w)).toEqual([false, false]);
+    expect(w.lifecycle.args('release').map((a) => a[2])).toMatchObject([{ deadlineMs: 60 }, { deadlineMs: 60 }]);
   });
 });
 

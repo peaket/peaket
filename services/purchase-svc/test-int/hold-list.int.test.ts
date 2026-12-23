@@ -1,11 +1,12 @@
 // 좌석 기록과 구매 세션의 홀드 좌석 목록(s:{event:E}:holds:{jti})이 늘 같은지를 실제 Valkey 8.1과 운영 어댑터·쓰임새로 본다
 // (docs/adr/0512-hold-seat-list-in-event-slot.md, docs/features/seat-hold.md §3 '구매 세션의 홀드 좌석 목록과 첫 홀드 표시'·'홀드 좌석 변경'·§5, docs/data.md §3,
-// 계획 docs/review/plans/FIX-hold-list-atomic-2026-12-22.md §2·§4 HL-01~05·07·08·11).
+// 계획 docs/review/plans/FIX-hold-list-atomic-2026-12-22.md §2·§4 HL-01~05·07·08·11, FIX-hold-overlap-2026-12-23.md §2·§4 HL-13~15).
 //
 // 지키는 것(계획 §2)
 // - I1: 잡힌(묶이지 않은) 일반 홀드의 좌석은 그 세션 목록의 h:{holdId}에 있다. 목록이 더 많은 것(만료로 풀린 좌석)은 된다.
-// - I2: 닫은 세션은 좌석을 더 잡지 않고, 닫기가 돌려준 홀드를 풀면 남는 좌석이 없다.
+// - I2: 닫은 세션은 좌석을 더 잡지 않고, 닫기가 돌려준 홀드를 풀면 묶이지 않은 좌석이 남지 않는다.
 // - I3: Lua가 OK가 아니면 목록의 칸과 수명이 그대로다.
+// - I4: 닫히지 않은 목록에서, 결제 실패 해제가 푼 좌석은 목록에서도 빠진다.
 // - 목록에서 읽은 좌석으로 부르는 다섯 Lua(다시 읽기·연장·결제 화면 진입 3분·바꾸기·해제)는 앱이 본 목록과 지금 목록이 같을 때만 일한다(ADR-0512 결정 3).
 // - 회차 슬롯을 통째로 잃고 다시 만들기 전에는 목록도 없다. 그때의 답은 '없는 홀드'(404)가 아니라 '준비 안 됨'(503)이다(seat-hold.md §3 '목록을 읽을 때 세대 키도 본다').
 //
@@ -19,6 +20,7 @@ import { randomUUID } from 'node:crypto';
 import { createHotRedis, Deadline, fakeClock, type HotRedis, REDIS_CALL_DEADLINE_MS, RedisDeadlineError, redisScript, systemClock, uuidv7 } from '@peaket/platform';
 import fc, { type Scheduler } from 'fast-check';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { InventoryOrderSeatPins } from '../src/modules/booking/index.js';
 import { AUTO_HOLD_LUA } from '../src/modules/inventory/adapters/auto-hold-lua.js';
 import { HELD_SEATS_LUA, HOLD_AMEND_LUA, HOLD_EXTEND_LUA, HOLD_GRACE_LUA, HOLD_READ_LUA, HOLD_RELEASE_LUA } from '../src/modules/inventory/adapters/hold-lifecycle-lua.js';
 import { HOLD_LUA } from '../src/modules/inventory/adapters/hold-lua.js';
@@ -43,6 +45,7 @@ import {
   RedisPurchaseSessionStore,
   RedisSeatStore,
   RedisSessionEndedLog,
+  SaleConfigUnavailable,
   type SeatRef,
   seatKeys,
   sessionKeys,
@@ -134,16 +137,18 @@ interface SeatNow {
   holdId: string;
   owner: string;
   psid: string;
+  /** 결제 접수로 묶였나(pin '1') */
+  pinned: boolean;
 }
-/** 비트가 켜진 좌석과 그 홀드 Hash(회차 판의 좌석을 모두 훑는다). 이 파일은 결제 접수와 우선 구매를 하지 않으므로 모두 묶이지 않은 일반 홀드다 */
+/** 비트가 켜진 좌석과 그 홀드 Hash(회차 판의 좌석을 모두 훑는다). 이 파일은 우선 구매를 하지 않으므로 모두 일반 홀드다 */
 async function seatsNow(e: string, defs: readonly SeatRef[]): Promise<SeatNow[]> {
   const rows = await Promise.all(
     defs.map(async (d) => {
       const key = seatKeys.hold(e, d.index);
       const [bit, h] = await Promise.all([cmd(seatKeys.bitmap(e), ['GETBIT', seatKeys.bitmap(e), String(d.index)]), cmd(key, ['HGETALL', key])]);
-      const { holdId = '', owner = '', psid = '' } = hash(h);
+      const { holdId = '', owner = '', psid = '', pin } = hash(h);
       if ((Number(bit) === 1) !== (holdId !== '')) throw new Error(`좌석 ${d.seatId}: 비트 ${String(bit)}인데 홀드 Hash의 holdId가 '${holdId}'다`);
-      return { seatId: d.seatId, holdId, owner, psid };
+      return { seatId: d.seatId, holdId, owner, psid, pinned: pin === '1' };
     }),
   );
   return rows.filter((r) => r.holdId !== '');
@@ -204,14 +209,24 @@ const CLOCK_GAP_MS = 5_000;
 const LOST = { status: 503, type: 'seat-store-unavailable', retryAfterSeconds: 2 };
 const ENDED = { status: 401, type: 'purchase-session-ended' };
 
+/** 판매 설정을 읽다 실패하게 할 수 있는 좌석맵 판. 읽지 못하면 운영(LayoutSeatMap)도 config가 SaleConfigUnavailable을 던진다 */
+class FailingSeatMap extends MemorySeatMap {
+  failure: Error | undefined;
+  override async config(eventId: string) {
+    if (this.failure) throw this.failure;
+    return super.config(eventId);
+  }
+}
+
 /** 판매 중인 회차 하나와 계정 A가 연 구매 세션 하나, 그 위의 운영 쓰임새 */
 async function stage(defs: readonly MemorySeatDef[] = SEAT_DEFS) {
   const eventId = newEvent();
   const jti = newJti();
   const saleEndsAtMs = Date.now() + DAY;
   const keepUntilMs = saleEndsAtMs + DAY;
-  const seatMap = new MemorySeatMap();
-  seatMap.put({ eventId, layoutVersion: 'v1', seatCount: SEAT_COUNT, perAccountLimit: 4, saleEndsAtMs }, defs);
+  const seatMap = new FailingSeatMap();
+  const saleUntil = (endsAtMs: number) => seatMap.put({ eventId, layoutVersion: 'v1', seatCount: SEAT_COUNT, perAccountLimit: 4, saleEndsAtMs: endsAtMs }, defs);
+  saleUntil(saleEndsAtMs);
   const sessions = new RedisPurchaseSessionStore(redis);
   /** 홀드·자동 배정 Lua의 연결과, 앱이 읽은 목록을 견주는 다섯 Lua(다시 읽기·연장·결제 화면 진입·바꾸기·해제)의 연결 */
   const onHold = tapped(redis, [HOLD_LUA, AUTO_HOLD_LUA]);
@@ -233,6 +248,8 @@ async function stage(defs: readonly MemorySeatDef[] = SEAT_DEFS) {
   const mine = { accountId: ACCOUNT_A, purchaseSessionId: jti };
   const refs = (seatIds: readonly string[]) => seatIds.map((id) => defs.find((d) => d.seatId === id)!);
   const relKey = seatKeys.rel(eventId, ACCOUNT_A);
+  /** 결제 접수와 실패 해제는 결제 Saga가 쓰는 다리로 부른다(다른 연결) */
+  const orderPins = new InventoryOrderSeatPins({ pins: new RedisSeatStore(rival), seatMap });
   const s = {
     eventId,
     jti,
@@ -279,6 +296,19 @@ async function stage(defs: readonly MemorySeatDef[] = SEAT_DEFS) {
       expect(await store.finish(eventId, { quotas: new Map([[ACCOUNT_A, seatIds.length]]), gen: 2, keepUntilMs, sessionHolds: [{ purchaseSessionId: jti, holdId, seatIds }] })).toEqual({ result: 'OK' });
     },
     end: (reason: 'LEFT' | 'COMPLETED') => ending.execute({ sessionId: jti, reason }),
+    /** 결제 접수 뒤의 좌석 묶기와, 결제가 실패한 주문의 해제(푼 좌석 수) */
+    pin: async (holdId: string, seatIds: readonly string[]) => expect(await orderPins.pin({ ...mine, eventId, holdId, seatIds, limit: 4, orderGen: 1, keepUntilMs })).toEqual({ status: 'OK', gen: 1 }),
+    fail: async (holdId: string, seatIds: readonly string[]) => {
+      const r = await orderPins.releaseFailed({ ...mine, eventId, holdId, seatIds, keepUntilMs });
+      expect(r.status).toBe('OK');
+      return r.status === 'OK' ? r.released : -1;
+    },
+    /** 예매 제한(403)인 계정의 홀드를 모두 푼다. 세션은 이어진다 */
+    restrict: () => manage.releaseSession({ eventId, accountId: ACCOUNT_A, sessionId: jti }),
+    /** 판매 설정을 읽지 못하게 하거나(오류) 돌아오게 한다(undefined) */
+    breakConfig: (failure: Error | undefined) => void (seatMap.failure = failure),
+    /** 판매가 방금 끝났다 */
+    endSale: () => saleUntil(Date.now() - 1),
     pauseSale: (on: boolean) => cmd(seatKeys.ctl(eventId), ['HSET', seatKeys.ctl(eventId), 'paused', on ? '1' : '0']),
     expire: (seatIds: readonly string[]) => expireSeats(store, eventId, refs(seatIds), keepUntilMs),
     target: (holdId: string, seatIds: readonly string[]): HoldTarget => ({ ...mine, eventId, holdId, seats: refs(seatIds) }),
@@ -286,6 +316,8 @@ async function stage(defs: readonly MemorySeatDef[] = SEAT_DEFS) {
     seats: () => seatsNow(eventId, defs),
     quota: (accountId = ACCOUNT_A) => quotaOf(eventId, accountId),
     dump: () => dumpOf(eventId),
+    /** 구매 세션 상태(다른 슬롯)의 칸 */
+    session: async () => hash(await cmd(sessionKeys.session(jti), ['HGETALL', sessionKeys.session(jti)])),
     /** 그 홀드로 잡힌 좌석, 목록에 적힌 좌석(칸이 없으면 null), 계정 보유 수. 앞의 둘은 좌석 ID 차례 */
     both: async (holdId: string) => ({
       seats: (await seatsNow(eventId, defs)).filter((x) => x.holdId === holdId).map((x) => x.seatId).sort(),
@@ -953,15 +985,15 @@ describe('HL-05 바꾸기·해제 Lua가 거절하면 아무것도 바뀌지 않
 // ───────────────────────────── HL-07 ─────────────────────────────
 
 /**
- * 회차의 모습을 한순간에 읽는다(Lua 한 번이라 다른 요청의 쓰기 사이에 끼지 않는다): 좌석마다 비트, 홀드 Hash의 주인과 만료 시각, 만료 인덱스 점수, 구매 세션마다 목록, 계정마다 보유 수.
+ * 회차의 모습을 한순간에 읽는다(Lua 한 번이라 다른 요청의 쓰기 사이에 끼지 않는다): 좌석마다 비트, 홀드 Hash의 주인·만료 시각·묶임, 만료 인덱스 점수, 구매 세션마다 목록, 계정마다 보유 수.
  * KEYS: 1 비트맵, 2 만료 인덱스, 그다음 좌석 n개의 홀드, 세션 m개의 목록, 계정들의 보유 수. ARGV: 1 n, 2 m, 3.. 좌석 색인
  */
 const SCAN = redisScript(`#!lua flags=no-writes
 local n, m = tonumber(ARGV[1]), tonumber(ARGV[2])
 local seats, lists, quotas = {}, {}, {}
 for i = 1, n do
-  local h = redis.call('HMGET', KEYS[2 + i], 'holdId', 'owner', 'psid', 'exp')
-  seats[i] = {redis.call('GETBIT', KEYS[1], ARGV[2 + i]), h[1] or '', h[2] or '', h[3] or '', h[4] or '', redis.call('ZSCORE', KEYS[2], ARGV[2 + i]) or ''}
+  local h = redis.call('HMGET', KEYS[2 + i], 'holdId', 'owner', 'psid', 'exp', 'pin')
+  seats[i] = {redis.call('GETBIT', KEYS[1], ARGV[2 + i]), h[1] or '', h[2] or '', h[3] or '', h[4] or '', redis.call('ZSCORE', KEYS[2], ARGV[2 + i]) or '', h[5] or ''}
 end
 for j = 1, m do lists[j] = redis.call('HGETALL', KEYS[2 + n + j]) end
 for k = 3 + n + m, #KEYS do quotas[#quotas + 1] = redis.call('GET', KEYS[k]) or '0' end
@@ -1003,28 +1035,30 @@ function inRandomOrder(inner: HotRedis, sch: Scheduler) {
   return { redis: outer, drive };
 }
 
-describe('HL-07 무작위 차례에서도 I1·I2가 지켜진다', () => {
+describe('HL-07 무작위 차례에서도 I1·I2·I4가 지켜진다', () => {
   /** 좌석 여덟(두 계정의 한도를 더한 수): 좌석 ID 차례와 색인 차례가 다르다(자동 배정의 목록은 색인 차례, 나머지는 좌석 ID 차례) */
   const DEFS: MemorySeatDef[] = ['Z01', 'A02', 'M03', 'B04', 'Y05', 'C06', 'X07', 'D08'].map((seatId, index) => ({ seatId, index, sectionId: 'SEC-A', sectionIndex: 0, seatOffset: index, tierId: 'R' }));
   const ACCOUNTS = [ACCOUNT_A, ACCOUNT_B];
   /** 세션 자리 셋의 계정: 앞의 둘은 한 계정의 두 탭이다 */
   const OWNERS = [ACCOUNT_A, ACCOUNT_A, ACCOUNT_B];
 
-  /** 홀드 하나를 다루는 요청. pick은 살아 있는 홀드 가운데 몇 번째인지, add는 좌석 색인, remove는 그 홀드의 좌석 가운데 몇 번째인지다. 연장과 결제 화면 진입은 저마다 만료를 3분 늘린다 */
-  type OnHold = { op: 'amend'; pick: number; add: number[]; remove: number[] } | { op: 'read' | 'release' | 'extend' | 'checkout'; pick: number };
+  /** 홀드 하나를 다루는 요청. pick은 살아 있는 홀드 가운데 몇 번째인지, add는 좌석 색인, remove는 그 홀드의 좌석 가운데 몇 번째인지다. 연장과 결제 화면 진입은 저마다 만료를 3분 늘린다. order는 홀드 확인과 확인한 좌석의 묶기까지이고, meanwhile은 그사이 다른 탭이 더하는 빈 좌석이 몇 번째인지다(일부만 묶인 홀드가 된다) */
+  type OnHold = { op: 'amend'; pick: number; add: number[]; remove: number[] } | { op: 'read' | 'release' | 'extend' | 'checkout'; pick: number } | { op: 'order'; pick: number; meanwhile: number };
   /** 새로 잡는 요청. who는 세션 자리다 */
   type NewHold = { op: 'hold'; who: number; seats: number[] } | { op: 'auto'; who: number; count: number };
-  /** 함께 보내도 되는 요청. again은 앞서 보낸 홀드·자동 배정을 같은 멱등 키로 다시 보낸다 */
-  type Request = OnHold | NewHold | { op: 'again'; pick: number } | { op: 'end'; who: number };
+  /** 함께 보내도 되는 요청. again은 앞서 보낸 홀드·자동 배정을 같은 멱등 키로 다시 보내고, fail은 묶은 주문 하나의 결제가 실패해 좌석을 푼다 */
+  type Request = OnHold | NewHold | { op: 'again'; pick: number } | { op: 'end'; who: number } | { op: 'fail'; pick: number };
   /** 혼자 도는 걸음: 홀드 하나의 만료 */
   type Alone = { op: 'expire'; pick: number };
 
   const who = fc.nat(OWNERS.length - 1);
   const seat = fc.nat(DEFS.length - 1);
+  const order: fc.Arbitrary<OnHold> = fc.record({ op: fc.constant('order' as const), pick: fc.nat(), meanwhile: fc.nat() });
   const onHold: fc.Arbitrary<OnHold> = fc.oneof(
     { weight: 6, arbitrary: fc.record({ op: fc.constant('amend' as const), pick: fc.nat(), add: fc.uniqueArray(seat, { maxLength: 2 }), remove: fc.array(fc.nat(), { maxLength: 1 }) }) },
     { weight: 6, arbitrary: fc.record({ op: fc.constantFrom('read' as const, 'extend' as const, 'checkout' as const), pick: fc.nat() }) },
     { weight: 2, arbitrary: fc.record({ op: fc.constant('release' as const), pick: fc.nat() }) },
+    { weight: 3, arbitrary: order },
   );
   const newHold: fc.Arbitrary<NewHold> = fc.oneof(
     { weight: 2, arbitrary: fc.record({ op: fc.constant('hold' as const), who, seats: fc.uniqueArray(seat, { minLength: 1, maxLength: 2 }) }) },
@@ -1035,6 +1069,7 @@ describe('HL-07 무작위 차례에서도 I1·I2가 지켜진다', () => {
     { weight: 5, arbitrary: fc.record({ op: fc.constant('again' as const), pick: fc.nat() }) },
     { weight: 7, arbitrary: onHold },
     { weight: 2, arbitrary: fc.record({ op: fc.constant('end' as const), who }) },
+    { weight: 4, arbitrary: fc.record({ op: fc.constant('fail' as const), pick: fc.nat() }) },
   );
   /** 한 홀드에 겹치는 요청 둘이나 셋 */
   const clash: fc.Arbitrary<Request[]> = fc.tuple(fc.nat(), fc.array(onHold, { minLength: 2, maxLength: 3 })).map(([pick, requests]) => requests.map((r) => ({ ...r, pick })));
@@ -1045,6 +1080,7 @@ describe('HL-07 무작위 차례에서도 I1·I2가 지켜진다', () => {
     { weight: 4, arbitrary: fc.array(request, { minLength: 1, maxLength: 3 }) },
     { weight: 5, arbitrary: clash },
     { weight: 1, arbitrary: closing },
+    { weight: 2, arbitrary: fc.tuple(order) },
     { weight: 1, arbitrary: fc.tuple(fc.record({ op: fc.constant('expire' as const), pick: fc.nat() })) },
   );
 
@@ -1068,6 +1104,13 @@ describe('HL-07 무작위 차례에서도 I1·I2가 지켜진다', () => {
     const ended = new Map<string, number>();
     let steps = 0;
     const holds: { holdId: string; jti: string; accountId: string }[] = [];
+    /** 묶기를 보낸 주문. 실패하면 뺀다 */
+    const orders: { holdId: string; jti: string; accountId: string; seatIds: string[] }[] = [];
+    /** 주문을 만든 홀드 */
+    const ordered = new Set<string>();
+    /** 만료로 풀린 좌석이 목록에 남아 있을 수 있는 홀드(만료 Lua는 목록을 쓰지 않는다, ADR-0512 결정 2) */
+    const expired = new Set<string>();
+    const orderHolds = new RedisOrderHolds(calls.redis, seatMap);
     const tokens = new Map<string, string>();
     /** 이번 걸음에서 홀드 하나를 다룬 요청과 그 답(거절이면 오류 코드) */
     let answers: { what: string; holdId: string; got: string[] | null | string }[] = [];
@@ -1105,21 +1148,35 @@ describe('HL-07 무작위 차례에서도 I1·I2가 지켜진다', () => {
       const [seats, lists, quotas] = (await connection.evalScript(SCAN, keys, [String(DEFS.length), String(jtis.length), ...DEFS.map((d) => String(d.index))])) as [unknown[][], unknown[], unknown[]];
       const listed = new Map(jtis.map((jti, k) => [jti, hash(lists[k])]));
       const live = seats
-        .map(([bit, holdId, owner, psid, exp, score], k) => ({ seatId: DEFS[k]!.seatId, bit: Number(bit), holdId: String(holdId), owner: String(owner), psid: String(psid), exp: Number(exp), score: Number(score) }))
+        .map(([bit, holdId, owner, psid, exp, score, pin], k) => ({ seatId: DEFS[k]!.seatId, bit: Number(bit), holdId: String(holdId), owner: String(owner), psid: String(psid), exp: Number(exp), score: String(score), pinned: String(pin) === '1' }))
         .filter((x) => x.bit === 1 || x.holdId !== '');
       return { live, listed, quotas: quotas.map(Number) };
     }
     type Snapshot = Awaited<ReturnType<typeof scan>>;
-    /** 언제 보아도 참이어야 하는 것: 비트와 홀드 Hash가 같고, 잡힌 좌석이 목록에 있고(I1), 한 홀드의 좌석은 같은 때 만료되고, 보유 수가 잡은 좌석 수다 */
+    /**
+     * 언제 보아도 참이어야 하는 것: 비트와 홀드 Hash가 같고, 묶이지 않은 좌석이 목록에 있고(I1), 닫히지 않은 목록에 풀린 좌석이 없고(I4, 만료만 예외),
+     * 한 홀드의 묶이지 않은 좌석은 같은 때 만료되고 묶인 좌석은 만료 인덱스에 없으며, 보유 수가 잡은 좌석 수다
+     */
     const torn = ({ live, listed, quotas }: Snapshot): string[] => [
+      ...[...listed.values()]
+        .filter((fields) => fields.end === undefined)
+        .flatMap((fields) => Object.entries(fields).filter(([f]) => f.startsWith('h:') && !expired.has(f.slice(2))))
+        .flatMap(([f, text]) => text.split(',').filter((id) => !live.some((x) => x.seatId === id && x.holdId === f.slice(2))).map((id) => `I4 좌석 ${id}: 풀렸는데 목록 ${f}가 '${text}'다`)),
+      ...live.filter((x) => x.pinned && x.score !== '').map((x) => `좌석 ${x.seatId}: 묶였는데 만료 인덱스에 ${x.score}가 있다`),
       ...live.filter((x) => x.bit !== 1 || x.holdId === '').map((x) => `좌석 ${x.seatId}: 비트 ${x.bit}인데 홀드 Hash의 holdId가 '${x.holdId}'다`),
-      ...live.filter((x) => !(listed.get(x.psid)?.[`h:${x.holdId}`] ?? '').split(',').includes(x.seatId)).map((x) => `I1 좌석 ${x.seatId}: 홀드 ${x.holdId}의 목록이 '${listed.get(x.psid)?.[`h:${x.holdId}`]}'다`),
+      ...live.filter((x) => !x.pinned && !(listed.get(x.psid)?.[`h:${x.holdId}`] ?? '').split(',').includes(x.seatId)).map((x) => `I1 좌석 ${x.seatId}: 홀드 ${x.holdId}의 목록이 '${listed.get(x.psid)?.[`h:${x.holdId}`]}'다`),
       ...live
-        .filter((x) => x.score !== x.exp || x.exp !== live.find((y) => y.holdId === x.holdId)!.exp)
-        .map((x) => `좌석 ${x.seatId}: 홀드 ${x.holdId}의 만료 ${live.find((y) => y.holdId === x.holdId)!.exp}인데 이 좌석은 exp ${x.exp}, 만료 인덱스 ${x.score}다`),
+        .filter((x) => !x.pinned && (Number(x.score) !== x.exp || x.exp !== live.find((y) => y.holdId === x.holdId && !y.pinned)!.exp))
+        .map((x) => `좌석 ${x.seatId}: 홀드 ${x.holdId}의 만료 ${live.find((y) => y.holdId === x.holdId && !y.pinned)!.exp}인데 이 좌석은 exp ${x.exp}, 만료 인덱스 ${x.score}다`),
       ...ACCOUNTS.filter((a, k) => live.filter((x) => x.owner === a).length !== quotas[k]).map((a) => `보유 수 ${quotas[ACCOUNTS.indexOf(a)]}인데 잡은 좌석은 ${live.filter((x) => x.owner === a).length}개다(${a})`),
     ];
 
+    const failOrder = async (o: (typeof orders)[number]) => {
+      const r = await store.releaseFailed({ eventId, accountId: o.accountId, purchaseSessionId: o.jti, holdId: o.holdId, seats: refs(o.seatIds.map((id) => DEFS.findIndex((d) => d.seatId === id))), keepUntilMs });
+      if (r.kind !== 'OK') throw new Error(`실패 해제가 ${r.kind}다`);
+      // 묶이지 않은 좌석이 남은 홀드(주문 확인 뒤에 바꾸기가 좌석을 더했다)에서 푼 것이 이 시험의 핵심이다
+      seen.add(r.released > 0 && last.live.some((x) => x.holdId === o.holdId && !x.pinned) ? 'fail 일부만 묶인 홀드' : 'fail');
+    };
     const run = async (a: Request | Alone): Promise<void> => {
       switch (a.op) {
         case 'hold': {
@@ -1154,6 +1211,36 @@ describe('HL-07 무작위 차례에서도 I1·I2가 지켜진다', () => {
           return manageOne('extend', a.pick, (c) => manage.extend(c));
         case 'checkout':
           return manageOne('checkout', a.pick, (c) => manage.checkoutGrace(c));
+        case 'order': {
+          // 한 홀드에 주문은 하나다(purchase_order.hold_id 유일)
+          const fresh = holds.filter((h) => !ordered.has(h.holdId) && last.live.some((x) => x.holdId === h.holdId));
+          const h = fresh[a.pick % fresh.length];
+          if (!h) return;
+          const mine = { eventId, accountId: h.accountId, purchaseSessionId: h.jti, holdId: h.holdId };
+          const checked = await orderHolds.check(mine);
+          seen.add(`order ${checked.status}`);
+          if (checked.status !== 'OK' || ordered.has(h.holdId)) return;
+          ordered.add(h.holdId);
+          const seatIds = checked.seats.map((x) => x.seatId).sort();
+          const free = DEFS.filter((d) => !last.live.some((x) => x.seatId === d.seatId));
+          if (free.length > 0) {
+            const added = await answer(manage.amend({ accountId: h.accountId, purchaseSessionId: h.jti, holdId: h.holdId, change: { add: [free[a.meanwhile % free.length]!.seatId] } }));
+            answers.push({ what: 'amend', holdId: h.holdId, got: added });
+          }
+          orders.push({ ...h, seatIds });
+          const r = await store.pin({ ...mine, seats: refs(seatIds.map((id) => DEFS.findIndex((d) => d.seatId === id))), limit: 4, orderGen: 1, keepUntilMs });
+          seen.add(`pin ${r.kind}`);
+          return;
+        }
+        case 'fail': {
+          // 좌석이 아직 잡힌 주문이 있으면 그 가운데서 고른다(이미 놓은 홀드의 주문만 실패하면 헛돈다)
+          const alive = orders.filter((o) => last.live.some((x) => x.holdId === o.holdId));
+          const from = alive.length > 0 ? alive : orders;
+          const o = from[a.pick % from.length];
+          if (!o) return;
+          orders.splice(orders.indexOf(o), 1);
+          return failOrder(o);
+        }
         case 'end': {
           const jti = slots[a.who]!;
           if (await ending.execute({ sessionId: jti, reason: 'LEFT' })) seen.add('end');
@@ -1162,9 +1249,11 @@ describe('HL-07 무작위 차례에서도 I1·I2가 지켜진다', () => {
         }
         case 'expire': {
           const { live } = await scan(redis);
-          const one = live[a.pick % live.length];
+          const running = live.filter((x) => !x.pinned);
+          const one = running[a.pick % running.length];
           if (!one) return;
-          const seats = DEFS.filter((d) => live.some((x) => x.seatId === d.seatId && x.holdId === one.holdId));
+          expired.add(one.holdId);
+          const seats = DEFS.filter((d) => running.some((x) => x.seatId === d.seatId && x.holdId === one.holdId));
           expect(await expireSeats(plain, eventId, seats, keepUntilMs)).toBe(seats.length);
           seen.add('expire');
         }
@@ -1181,16 +1270,20 @@ describe('HL-07 무작위 차례에서도 I1·I2가 지켜진다', () => {
       for (const k of OWNERS.keys()) if (steps - (ended.get(slots[k]!) ?? steps) > 1) await open(k);
       const [during] = await calls.drive(Promise.all([scan(calls.redis), ...requests.map(run)]));
       last = await scan(redis);
-      const leftovers = last.live.filter((x) => ended.has(x.psid)).map((x) => `I2 좌석 ${x.seatId}: 끝난 세션 ${x.psid}가 잡고 있다`);
+      const leftovers = last.live.filter((x) => !x.pinned && ended.has(x.psid)).map((x) => `I2 좌석 ${x.seatId}: 끝난 세션 ${x.psid}가 잡고 있다`);
       // 풀린 홀드는 돌아오지 않으니, 걸음 앞뒤로 살아 있으면 내내 살아 있었다. 함께 보낸 요청이 셋이라 세 번 내리 어긋나는 일(503)도 없다
-      const alive = (holdId: string) => [before, last].every((snap) => snap.live.some((x) => x.holdId === holdId));
+      const alive = (holdId: string) => [before, last].every((snap) => snap.live.some((x) => x.holdId === holdId && !x.pinned));
       const denied = answers.filter((x) => x.got === 'STORE_UNAVAILABLE' || (x.got === 'HOLD_NOT_FOUND' && alive(x.holdId))).map((x) => `${x.what}: 홀드 ${x.holdId}에 ${String(x.got)}로 답했다`);
       return [...torn(during).map((x) => `도는 중 ${x}`), ...torn(last), ...leftovers, ...denied];
     }
-    return { takeStep, scan };
+    /** 아직 결과를 모르던 결제가 모두 실패한다 */
+    const failAll = async () => {
+      for (const o of orders.splice(0)) await failOrder(o);
+    };
+    return { takeStep, scan, failAll, drive: calls.drive };
   }
 
-  test('FR-010 HL-07 ① 홀드·자동 배정·바꾸기·해제·조회·연장·결제 화면 진입·만료·세션 끝·재생을 섞고 셋까지 어떤 차례로 겹쳐도, 잡힌 좌석은 목록에 있고 한 홀드의 좌석은 같은 때 만료되며 살아 있는 홀드를 없다고 답하지 않고 끝난 세션이 잡은 좌석은 없다. 모두 끝내면 좌석이 남지 않는다', async () => {
+  test('FR-010 HL-07 ① HL-13 HL-14 홀드·자동 배정·바꾸기·해제·조회·연장·결제 화면 진입·주문(묶기)·결제 실패·만료·세션 끝·재생을 섞고 셋까지 어떤 차례로 겹쳐도, 잡힌 좌석은 목록에 있고 한 홀드의 좌석은 같은 때 만료되며 살아 있는 홀드를 없다고 답하지 않고 끝난 세션이 잡은 좌석은 묶인 것뿐이고 결제 실패로 풀린 좌석은 목록에 없다. 모두 끝내고 결제가 모두 실패하면 좌석이 남지 않는다', async () => {
     const seen = new Set<string>();
     let runs = 0;
     const until = Date.now() + 35_000;
@@ -1201,7 +1294,9 @@ describe('HL-07 무작위 차례에서도 I1·I2가 지켜진다', () => {
         const w = await world(seen, sch);
         for (const [k, requests] of steps.entries()) expect(await w.takeStep(requests), `걸음 ${k + 1} ${JSON.stringify(requests)}`).toEqual([]);
         expect(await w.takeStep(OWNERS.map((_, k) => ({ op: 'end', who: k })))).toEqual([]);
-        expect((await w.scan(redis)).live).toEqual([]);
+        await w.drive(w.failAll());
+        const rest = await w.scan(redis);
+        expect([rest.live, rest.quotas]).toEqual([[], [0, 0]]);
         runs += 1;
       }),
       {
@@ -1213,8 +1308,254 @@ describe('HL-07 무작위 차례에서도 I1·I2가 지켜진다', () => {
     );
     // 갈래가 다 나와야 차례를 섞어 본 것이다
     expect(runs).toBeGreaterThanOrEqual(5);
-    expect([...seen]).toEqual(expect.arrayContaining(['hold OK', 'hold IDEM_REPLAY', 'hold SESSION_ENDED', 'auto OK', 'auto IDEM_REPLAY', 'amend OK', 'read OK', 'release OK', 'extend OK', 'checkout OK', 'expire', 'end']));
+    expect([...seen]).toEqual(expect.arrayContaining(['hold OK', 'hold IDEM_REPLAY', 'hold SESSION_ENDED', 'auto OK', 'auto IDEM_REPLAY', 'amend OK', 'read OK', 'release OK', 'extend OK', 'checkout OK', 'order OK', 'pin OK', 'fail 일부만 묶인 홀드', 'expire', 'end']));
   }, 60_000);
+});
+
+// ───────────────────────────── HL-13·HL-14: 주문 확인과 바꾸기가 겹쳐 일부만 묶인 홀드 ─────────────────────────────
+
+/** 주문 확인 직후 같은 세션의 바꾸기가 좌석을 더했다: 주문의 좌석(기본 A01·A02)만 묶이고, 더한 좌석(기본 A03)은 묶이지 않은 채 같은 홀드에 있다 */
+async function partlyPinned(s: Stage, { ordered = ['A01', 'A02'], added = ['A03'] } = {}) {
+  const { holdId } = held(await s.holdLua(ordered));
+  expect(await s.order(holdId)).toMatchObject({ status: 'OK', seats: ordered.map((seatId) => ({ seatId })) });
+  expect(await s.amend(holdId, { add: added })).toEqual([...ordered, ...added].sort());
+  await s.pin(holdId, ordered);
+  return { holdId, ordered, added };
+}
+const pinnedOf = async (s: Stage) => (await s.seats()).map((x) => `${x.seatId}${x.pinned ? ' 묶임' : ''}`);
+
+describe('HL-13 결제가 실패한 주문의 좌석은 목록에서도 빠져, 같은 홀드에 남은 좌석을 계속 쓴다(I4)', () => {
+  /** A03 하나만 남은 홀드로 오는 요청과 그 답, 그 뒤의 좌석 */
+  const REQUESTS: { what: string; ask: (s: Stage, holdId: string) => Promise<unknown>; got: unknown; after: string[] }[] = [
+    { what: '조회', ask: (s, holdId) => s.read(holdId), got: ['A03'], after: ['A03'] },
+    { what: '연장', ask: (s, holdId) => s.extend(holdId), got: ['A03'], after: ['A03'] },
+    { what: '결제 화면 진입', ask: (s, holdId) => s.checkout(holdId), got: ['A03'], after: ['A03'] },
+    { what: '더하기', ask: (s, holdId) => s.amend(holdId, { add: ['A04'] }), got: ['A03', 'A04'], after: ['A03', 'A04'] },
+    { what: '맞바꾸기', ask: (s, holdId) => s.amend(holdId, { add: ['A04'], remove: ['A03'] }), got: ['A04'], after: ['A04'] },
+    { what: '마지막 좌석 빼기', ask: (s, holdId) => s.amend(holdId, { remove: ['A03'] }), got: null, after: [] },
+    { what: '해제', ask: (s, holdId) => s.release(holdId), got: null, after: [] },
+  ];
+
+  test.each(REQUESTS)('FR-010 HL-13 ⑭ 실패 해제 뒤의 $what: 남은 좌석으로 답하고 본문에 풀린 좌석이 없다. 좌석·목록·보유 수가 같다', async ({ ask, got, after }) => {
+    const s = await stage();
+    const { holdId, ordered } = await partlyPinned(s);
+    expect(await s.fail(holdId, ordered)).toBe(2);
+    expect(await s.both(holdId)).toEqual(settled(['A03']));
+    expect(await s.list()).toEqual({ fields: { [`h:${holdId}`]: 'A03', fh: '1' }, expireAtMs: s.sessionKeepUntilMs });
+    expect(await ask(s, holdId)).toEqual(got);
+    expect(await s.both(holdId)).toEqual(settled(after));
+  });
+
+  test.each(REQUESTS)('FR-010 HL-13 ⑮ $what: 목록을 읽은 뒤 실패 해제가 끼어들어도 목록부터 다시 읽어 남은 좌석으로 답한다', async ({ ask, got, after }) => {
+    const s = await stage();
+    const { holdId, ordered } = await partlyPinned(s);
+    const freed: number[] = [];
+    s.onList.beforeNext(async () => freed.push(await s.fail(holdId, ordered)));
+    const answered = await ask(s, holdId);
+    expect(freed).toEqual([2]);
+    expect(answered).toEqual(got);
+    expect(await s.both(holdId)).toEqual(settled(after));
+  });
+
+  test('FR-010 HL-13 ⑯ 판매 종료 뒤에는 결제 실패로 풀린 좌석을 다시 더할 수 없다(410 sale-ended). 남은 좌석을 빼는 것은 된다', async () => {
+    const s = await stage();
+    const { holdId, ordered } = await partlyPinned(s, { ordered: ['A01', 'A02'], added: ['A03', 'A04'] });
+    expect(await s.fail(holdId, ordered)).toBe(2);
+    s.endSale();
+    expect(await problemOf(s.amendRaw(holdId, { add: ['A01'] }))).toMatchObject({ status: 410, type: 'sale-ended' });
+    expect(await s.both(holdId)).toEqual(settled(['A03', 'A04']));
+    expect(await s.amend(holdId, { remove: ['A03'] })).toEqual(['A04']);
+  });
+
+  test('FR-010 HL-13 ⑰ 주문의 좌석이 홀드의 전부였으면 실패 해제 뒤 칸이 없고 조회와 주문 확인은 없는 홀드로 답한다. 같은 세션의 다른 홀드는 그대로 쓴다', async () => {
+    const s = await stage();
+    const { holdId } = held(await s.holdLua(['A01', 'A02']));
+    const another = held(await s.holdLua(['B01']));
+    await s.pin(holdId, ['A01', 'A02']);
+    expect(await s.fail(holdId, ['A01', 'A02'])).toBe(2);
+    expect(await s.list()).toEqual({ fields: { [`h:${another.holdId}`]: 'B01', fh: '1' }, expireAtMs: s.sessionKeepUntilMs });
+    expect(await s.read(holdId)).toBe('HOLD_NOT_FOUND');
+    expect(await s.order(holdId)).toEqual({ status: 'NOT_FOUND' });
+    expect(await s.extend(another.holdId)).toEqual(['B01']);
+  });
+});
+
+describe('HL-14 끝난 세션의 묶이지 않은 좌석은 풀리고 묶인 좌석은 남는다(I2)', () => {
+  /** 세션을 그 까닭으로 끝낸다. 예매 제한은 세션을 끝내지 않는다 */
+  const FINISH: [string, (s: Stage) => Promise<unknown>][] = [
+    ...(['LEFT', 'IDLE', 'MAX_STAY'] as const).map((reason): [string, (s: Stage) => Promise<unknown>] => [
+      reason,
+      async (s) => {
+        const gone = await s.sessions.end(s.jti);
+        await s.ending.recordEnded({ eventId: s.eventId, sessionId: s.jti, reason, endedAtMs: Date.now(), accountId: gone!.accountId });
+      },
+    ]),
+    ['예매 제한', (s) => s.restrict()],
+  ];
+  const bitCount = async (s: Stage) => Number(await cmd(seatKeys.bitmap(s.eventId), ['BITCOUNT', seatKeys.bitmap(s.eventId)]));
+
+  test.each(FINISH)('S-T33 ⑥ FR-010 HL-14 ④ %s: 묶인 좌석의 기록·보유 수는 그대로이고 나머지는 보통 해제와 같은 흔적을 남기며 풀린다. 목록에는 묶인 좌석만 남는다. 그 뒤 결제가 실패하면 좌석도 보유 수도 0이다', async (what, finish) => {
+    const s = await stage();
+    const { holdId, ordered } = await partlyPinned(s, { ordered: ['A01', 'B01'], added: ['A02'] });
+    // 같은 세션의 묶이지 않은 다른 홀드는 통째로 풀린다
+    held(await s.holdLua(['A05']));
+    const hashOf = async (seatId: string) => hash(await cmd(seatKeys.hold(s.eventId, ref(seatId).index), ['HGETALL', seatKeys.hold(s.eventId, ref(seatId).index)]));
+    const versions = async () => hash(await cmd(seatKeys.secver(s.eventId), ['HGETALL', seatKeys.secver(s.eventId)]));
+    const rel = (seatId: string) => cmd(seatKeys.rel(s.eventId, ACCOUNT_A), ['ZSCORE', seatKeys.rel(s.eventId, ACCOUNT_A), String(ref(seatId).index)]);
+    const kept = await Promise.all(ordered.map(hashOf));
+    const started = (await s.traces()).events.length;
+    const before = await versions();
+
+    await finish(s);
+
+    expect(await pinnedOf(s)).toEqual(['A01 묶임', 'B01 묶임']);
+    expect(await Promise.all(ordered.map(hashOf))).toEqual(kept);
+    expect([await s.quota(), await bitCount(s)]).toEqual([2, 2]);
+    const list = (await s.list())!;
+    expect(list.fields).toEqual({ [`h:${holdId}`]: 'A01,B01', fh: '1', ...(what === '예매 제한' ? {} : { end: '1' }) });
+    if (what === '예매 제한') expect(list.expireAtMs).toBe(s.sessionKeepUntilMs);
+    else expect(Math.abs(list.expireAtMs! - Date.now() - 60_000)).toBeLessThanOrEqual(CLOCK_GAP_MS);
+    // 푼 좌석의 흔적: 좌석마다 RELEASED 한 건, 30초 다시 잡기 대기, 바뀐 구역의 번호(홀드 둘을 따로 풀어 구역 A만 +2)
+    const freed = (await s.traces()).events.slice(started).filter((x) => x.type !== 'SESSION_ENDED');
+    expect(freed.map((x) => `${x.type} ${x.seatId}`).sort()).toEqual(['RELEASED A02', 'RELEASED A05']);
+    for (const id of ['A02', 'A05']) expect(Math.abs(Number(await rel(id)) - Date.now() - 30_000), id).toBeLessThanOrEqual(CLOCK_GAP_MS);
+    expect(await rel('A01')).toBeNull();
+    expect(await versions()).toEqual({ ...before, '0': String(Number(before['0']) + 2) });
+
+    expect(await s.fail(holdId, ordered)).toBe(2);
+    expect(await s.seats()).toEqual([]);
+    expect([await s.quota(), await bitCount(s)]).toEqual([0, 0]);
+  });
+
+  /** 끝난 세션의 닫기 → 해제 사이나 앞뒤 어디에 결제 쪽이 끼어드는가 */
+  const settle = async (s: Stage, holdId: string) => void (await s.fail(holdId, ['A01', 'A02']));
+  test.each<[string, (s: Stage, holdId: string) => Promise<unknown>]>([
+    ['실패 해제 → 닫기 → 해제', async (s, holdId) => [await settle(s, holdId), await s.end('LEFT')]],
+    ['닫기 → 실패 해제 → 해제', async (s, holdId) => [s.onList.beforeNext(() => settle(s, holdId)), await s.end('LEFT'), expect(s.onList.sent.count).toBe(1)]],
+    ['닫기 → 해제 → 실패 해제', async (s, holdId) => [await s.end('LEFT'), await settle(s, holdId)]],
+    ['예매 제한의 목록 읽기 → 해제 → 실패 해제 → 세션 끝', async (s, holdId) => [await s.restrict(), await settle(s, holdId), await s.end('LEFT')]],
+  ])('FR-010 HL-14 ⑤ %s 차례로 겹쳐도 좌석·보유 수·비트가 남지 않는다', async (_what, run) => {
+    const s = await stage();
+    const { holdId } = await partlyPinned(s);
+    s.onList.sent.count = 0;
+    await run(s, holdId);
+    expect(await s.seats()).toEqual([]);
+    expect([await s.quota(), await bitCount(s)]).toEqual([0, 0]);
+  });
+
+  test('FR-010 HL-14 ⑥ 닫기와 해제 사이에 결제 접수가 좌석을 묶어도 묶인 좌석만 남고, 결제가 실패하면 모두 풀린다', async () => {
+    const s = await stage();
+    const { holdId } = held(await s.holdLua(['A01', 'A02', 'A03']));
+    s.onList.beforeNext(() => s.pin(holdId, ['A01', 'A02']));
+    expect(await s.end('LEFT')).toBe(true);
+    expect(await pinnedOf(s)).toEqual(['A01 묶임', 'A02 묶임']);
+    expect(await s.quota()).toBe(2);
+    expect(await s.fail(holdId, ['A01', 'A02'])).toBe(2);
+    expect([await s.seats(), await s.quota()]).toEqual([[], 0]);
+  });
+
+  test('S-T29 FR-010 HL-14 ⑦ 사용자의 해제와 비우는 바꾸기는 일부만 묶였어도 409 hold-in-payment이고 회차 키가 하나도 바뀌지 않는다', async () => {
+    const s = await stage();
+    const { holdId } = await partlyPinned(s);
+    const before = await s.dump();
+    expect(await problemOf(s.releaseRaw(holdId))).toMatchObject({ status: 409, type: 'hold-in-payment' });
+    expect(await problemOf(s.amendRaw(holdId, { remove: ['A01', 'A02', 'A03'] }))).toMatchObject({ status: 409, type: 'hold-in-payment' });
+    expect(await s.dump()).toEqual(before);
+  });
+
+  const leave = { leavePinned: true };
+  const expireThem = (seatIds: string[]) => async (s: Stage) => void expect(await s.expire(seatIds)).toBe(seatIds.length);
+  test.each<[string, string, string[], ((s: Stage, holdId: string) => Promise<unknown>) | undefined, string[]?]>([
+    ['PINNED', '모두 묶임', ['A01', 'A02', 'A03'], undefined],
+    ['PINNED', '묶이지 않은 좌석은 이미 만료로 풀림', ['A01', 'A02'], expireThem(['A03'])],
+    ['NOT_FOUND', '묶인 좌석 없이 모두 만료로 풀림', [], expireThem(['A01', 'A02', 'A03'])],
+    ['NOT_FOUND', '목록에 없는 홀드', ['A01'], (s, holdId) => cmd(holdListKey(s.eventId, s.jti), ['HDEL', holdListKey(s.eventId, s.jti), `h:${holdId}`])],
+    ['LIST_CHANGED', '앱이 읽은 목록이 지금과 다름', ['A01'], undefined, ['A01', 'A03']],
+    ['NOT_READY', '세대 키 없음', ['A01'], (s) => cmd(seatKeys.epoch(s.eventId), ['DEL', seatKeys.epoch(s.eventId)])],
+  ])('FR-010 HL-14 ⑧ 묶인 좌석을 두고 푸는 해제가 %s(%s)이면 회차 키가 하나도 바뀌지 않는다', async (kind, _why, pinned, arrange, seen = ['A01', 'A02', 'A03']) => {
+    const s = await stage();
+    const { holdId } = held(await s.holdLua(['A01', 'A02', 'A03']));
+    if (pinned.length > 0) await s.pin(holdId, pinned);
+    await arrange?.(s, holdId);
+    const before = await s.dump();
+    expect(await s.lifecycle.release(s.target(holdId, seen), s.keepUntilMs + DAY, leave)).toEqual({ kind });
+    expect(await s.dump()).toEqual(before);
+  });
+
+  test('FR-010 HL-14 ⑨ 남긴 목록은 묶인 좌석만, 적힌 차례(자동 배정은 색인 차례) 그대로다. 이미 만료로 풀린 좌석도 떨어지고 수명은 그대로다. 묶인 좌석이 없으면 칸을 지운다', async () => {
+    const defs: MemorySeatDef[] = ['Z01', 'M02', 'X03', 'A04'].map((seatId, index) => ({ seatId, index, sectionId: 'SEC-A', sectionIndex: 0, seatOffset: index, tierId: 'R' }));
+    const all = defs.map((d) => d.seatId);
+    const s = await stage(defs);
+    const auto = async () => {
+      const i = autoHoldInput(s.eventId, s.refs(all), { accountId: ACCOUNT_A, purchaseSessionId: s.jti, keepUntilMs: s.keepUntilMs, sessionKeepUntilMs: s.sessionKeepUntilMs });
+      expect((await s.store.holdAuto(i)).kind).toBe('OK');
+      return i.holdId;
+    };
+    const holdId = await auto();
+    await s.pin(holdId, ['A04', 'Z01']);
+    await expireThem(['M02'])(s);
+    expect(await s.lifecycle.release(s.target(holdId, all), s.keepUntilMs + DAY, leave)).toEqual({ kind: 'OK', released: 1 });
+    expect(await pinnedOf(s)).toEqual(['Z01 묶임', 'A04 묶임']);
+    expect(await s.list()).toEqual({ fields: { [`h:${holdId}`]: 'Z01,A04', fh: '1' }, expireAtMs: s.sessionKeepUntilMs });
+
+    expect(await s.fail(holdId, ['A04', 'Z01'])).toBe(2);
+    await cmd(seatKeys.rel(s.eventId, ACCOUNT_A), ['DEL', seatKeys.rel(s.eventId, ACCOUNT_A)]);
+    const free = await auto();
+    expect(await s.lifecycle.release(s.target(free, all), s.keepUntilMs, leave)).toEqual({ kind: 'OK', released: 4 });
+    expect(await s.list()).toEqual({ fields: { fh: '1' }, expireAtMs: s.sessionKeepUntilMs });
+    expect([await s.seats(), await s.quota()]).toEqual([[], 0]);
+  });
+
+  test("FR-010 HL-14 ⑩ 묶인 좌석을 두라는 뜻은 ARGV 맨 끝의 '1' 하나다. 주지 않으면 전과 같은 인자다. 그 밖의 값이나 개수는 PEAKET_RELEASE_ARGS이고 아무것도 쓰지 않는다 [ASVS v5.0.0-2.2.1]", async () => {
+    const s = await stage();
+    const { holdId } = held(await s.holdLua(['A01', 'A02']));
+    await s.pin(holdId, ['A01', 'A02']);
+    const sent: { keys: string[]; args: string[] }[] = [];
+    const watching: HotRedis = {
+      command: (args, o) => redis.command(args, o),
+      sendCommand: (args) => redis.sendCommand(args),
+      evalScript: (script, keys, args, o) => {
+        sent.push({ keys: [...keys], args: [...args] });
+        return redis.evalScript(script, keys, args, o);
+      },
+      close: () => redis.close(),
+    };
+    const life = new RedisHoldLifecycle(watching);
+    const mine = s.target(holdId, ['A01', 'A02']);
+    for (const o of [undefined, { leavePinned: false }, leave]) expect(await life.release(mine, s.keepUntilMs, o)).toEqual({ kind: 'PINNED' });
+    const [plain, off, on] = sent as [(typeof sent)[number], (typeof sent)[number], (typeof sent)[number]];
+    expect(plain.args).toHaveLength(7 + 6 * 2);
+    expect(off).toEqual(plain);
+    expect(on).toEqual({ keys: plain.keys, args: [...plain.args, '1'] });
+
+    const before = await s.dump();
+    const script = redisScript(HOLD_RELEASE_LUA);
+    for (const tail of [['0'], [''], ['true'], ['1', '1']]) await expect(redis.evalScript(script, plain.keys, [...plain.args, ...tail], {}), JSON.stringify(tail)).rejects.toThrow('PEAKET_RELEASE_ARGS');
+    expect(await s.dump()).toEqual(before);
+  });
+});
+
+// ───────────────────────────── HL-15 ─────────────────────────────
+
+describe('HL-15 판매 설정을 읽지 못하면 홀드 요청은 500이 아니라 503이다', () => {
+  test.each<[string, (s: Stage, holdId: string) => Promise<unknown>, string[] | null]>([
+    ['조회', (s, holdId) => s.readRaw(holdId), ['A01', 'A02']],
+    ['연장', (s, holdId) => s.extendRaw(holdId), ['A01', 'A02']],
+    ['결제 화면 진입', (s, holdId) => s.checkoutRaw(holdId), ['A01', 'A02']],
+    ['바꾸기', (s, holdId) => s.amendRaw(holdId, { add: ['A03'] }), ['A01', 'A02', 'A03']],
+    ['해제', (s, holdId) => s.releaseRaw(holdId), null],
+  ])('NFR-015 FR-010 HL-15 ⑥ %s: 503 seat-store-unavailable이고 구매 세션의 시한도 회차 키도 그대로다. 설정이 돌아오면 같은 요청이 된다', async (_what, ask, after) => {
+    const s = await stage();
+    const { holdId } = held(await s.holdLua(['A01', 'A02']));
+    const before = [await s.session(), await s.dump()];
+    s.breakConfig(new SaleConfigUnavailable('status 503'));
+    // 새 홀드도 같은 답이다
+    expect(await problemOf(s.hold({ seatIds: ['B01'] }))).toMatchObject(LOST);
+    expect(await problemOf(ask(s, holdId))).toMatchObject(LOST);
+    expect([await s.session(), await s.dump()]).toEqual(before);
+    s.breakConfig(undefined);
+    expect(await ask(s, holdId).then((r) => (r ? (r as HoldView).seatIds : null))).toEqual(after);
+  });
 });
 
 // ───────────────────────────── HL-08 ─────────────────────────────

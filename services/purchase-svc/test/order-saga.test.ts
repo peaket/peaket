@@ -469,7 +469,8 @@ const t8 = (reason: string) => ({ orderId: ORDER_ID, transition: 'T8', reason, a
 /** 실패 해제 입력(좌석 차례는 보지 않는다) */
 function expectRelease(input: OrderReleaseInput | undefined): void {
   expect(input).toBeDefined();
-  expect({ ...input!, seatIds: [...input!.seatIds].sort() }).toEqual({ eventId: EVENT, accountId: ACCOUNT, holdId: HOLD_ID, seatIds: SEAT_IDS_SORTED, keepUntilMs: KEEP_UNTIL });
+  // 구매 세션 ID는 푼 좌석을 그 세션의 홀드 좌석 목록에서 빼는 데 쓴다(seat-hold §6 `releaseFailed`, FR-010 HL-13)
+  expect({ ...input!, seatIds: [...input!.seatIds].sort() }).toEqual({ eventId: EVENT, accountId: ACCOUNT, holdId: HOLD_ID, purchaseSessionId: SAGA_PSID, seatIds: SEAT_IDS_SORTED, keepUntilMs: KEEP_UNTIL });
 }
 
 describe('RESERVE ① 승인 기한', () => {
@@ -821,6 +822,18 @@ describe('실패 해제', () => {
     expect(fx.deletes).toEqual([{ orderId: ORDER_ID, step: 'RELEASE' }]);
     expectInOrder(fx.calls, ['failures.fail', 'pins.releaseFailed', 'jobs.delete']);
     notCalled('jobs.reschedule');
+  });
+
+  test('FR-010 HL-13 ⑫ 결제가 실패하면(접수 뒤 실패도, 나중에 다시 하는 RELEASE 작업도) Saga는 그 주문의 구매 세션 ID를 실패 해제에 넘긴다', async () => {
+    const taken = sagaOrder({ purchaseSessionId: 'jti_other-7' });
+    fx.put(taken);
+    fx.pinQueue = [{ status: 'TAKEN' }];
+    expect(await runner().reserveStep(sagaJob(), taken)).toMatchObject({ kind: 'FAILED', reason: 'SEAT_TAKEN' });
+    const failed = sagaOrder({ status: 'FAILED', purchaseSessionId: 'jti_other-7' });
+    const job = sagaJob({ step: 'RELEASE', attempts: 2 });
+    fx.put(failed, job);
+    expect(await runner().runJob(job)).toEqual({ kind: 'RELEASED' });
+    expect(fx.releaseInputs.map((i) => i.purchaseSessionId)).toEqual(['jti_other-7', 'jti_other-7']);
   });
 
   test('M4_RELEASE 작업은 묶기·판매 예약·승인 없이 실패 해제를 다시 하고, OK면 작업 행을 지워 RELEASED다', async () => {

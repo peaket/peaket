@@ -28,7 +28,7 @@ import {
   seatKeys,
 } from '../src/modules/inventory/index.js';
 import { expireSeatsOf, okOf } from './expiry-cases.js';
-import { ACCOUNT_A, ACCOUNT_B, ACCOUNT_C, ACCOUNT_D, DAY, held, holdInput, idx, newEvent, ref, SEAT_COUNT, SEAT_DEFS } from './hold-cases.js';
+import { ACCOUNT_A, ACCOUNT_B, ACCOUNT_C, ACCOUNT_D, autoHoldInput, DAY, held, holdInput, idx, listToolsOf, newEvent, ref, SEAT_COUNT, SEAT_DEFS, type SeatHarness } from './hold-cases.js';
 
 /** 저장소 하나와 그 키를 직접 채우고 읽는 도구. 키 이름은 docs/data.md §3(seatKeys)이다. 상태는 저장소 메서드가 아니라 이 도구로 읽는다 */
 export interface PinHarness {
@@ -77,6 +77,9 @@ export interface PinHarness {
   epoch(eventId: string): Promise<{ epoch: number; node: string } | null>;
   /** 세대 키의 gen 칸(수). 칸이나 키가 없으면 null */
   gen(eventId: string): Promise<number | null>;
+  /** 구매 세션의 홀드 좌석 목록을 읽고 끝 표시를 두는 도구(hold-cases.ts와 같다). 메모리 하네스는 주지 않아도 된다(listToolsOf) */
+  holdList?: SeatHarness['holdList'];
+  endSession?: SeatHarness['endSession'];
 }
 
 /** 주문 하나(결제 접수 때 정해진 계정·holdId·구매 세션·좌석). holdId는 UUID, 구매 세션은 키 조각이다(기본값은 UUID) */
@@ -619,6 +622,144 @@ export function pinCases(make: () => Promise<PinHarness>): void {
     await b.h.setQuota(b.e, ACCOUNT_A, 1);
     expect(await b.release(o2)).toEqual({ kind: 'OK', released: 2 });
     expect((await b.h.quota(b.e, ACCOUNT_A)) ?? 0).toBe(0);
+  });
+
+  // ---- 결제 실패 해제와 구매 세션의 홀드 좌석 목록(계획 FIX-hold-overlap-2026-12-23 I4, seat-hold.md §6 `releaseFailed`) ----
+
+  /** 목록 수명을 회차 키 수명(keepUntil)과 다르게 둔 구매 세션 하나. 실패 해제가 목록의 수명을 늘리면 드러난다 */
+  async function listed() {
+    const w = await world();
+    const { holdList, endSession } = listToolsOf(w.h);
+    const ps = 'ps-order';
+    const sessionKeepUntilMs = w.h.clock.now() + 46 * 60_000;
+    const order = (seatIds: readonly string[], c: Partial<Omit<Order, 'seatIds'>> = {}) => w.order(seatIds, { purchaseSessionId: ps, ...c });
+    const hold = async (x: Order) => held(await w.h.store.hold(holdInput(w.e, x.seatIds, { accountId: x.accountId, holdId: x.holdId, purchaseSessionId: x.purchaseSessionId, keepUntilMs: w.keepUntilMs, sessionKeepUntilMs, limit: 10 })));
+    /** 그 주문의 실패 해제(구매 세션 ID를 함께 넘긴다) */
+    const fail = (x: Order, c: Partial<ReleaseFailedInput> = {}) => w.release(x, { purchaseSessionId: x.purchaseSessionId, ...c });
+    const list = (purchaseSessionId = ps) => holdList(w.e, purchaseSessionId);
+    return { ...w, ps, sessionKeepUntilMs, order, hold, fail, list, closeList: () => endSession(w.e, ps) };
+  }
+
+  test(`releaseFailed_FR-010 HL-13 ① 실패 해제는 푼 좌석만 그 세션 목록에서 빼고 남은 차례를 지킨다. 목록의 수명·fh·다른 홀드의 칸·다른 세션의 목록은 그대로이고, 같은 호출을 두 번 해도 같다`, async () => {
+    const { h, e, ps, sessionKeepUntilMs, order, hold, pin, fail, list } = await listed();
+    const mine = order(['A01', 'A02', 'A03', 'B01']);
+    await hold(mine);
+    const another = order(['A05']);
+    await hold(another);
+    const neighbor = order(['A06'], { accountId: ACCOUNT_B, purchaseSessionId: 'ps-neighbor' });
+    await hold(neighbor);
+    // 주문은 홀드의 좌석 일부로 만들어졌다(나머지는 홀드 확인 뒤에 바꾸기가 더한 것과 같다)
+    const paid = { ...mine, seatIds: ['A02', 'B01'] };
+    okPin(await pin(paid, { limit: 10 }));
+    const theirs = await list('ps-neighbor');
+    expect(await fail(paid)).toEqual({ kind: 'OK', released: 2 });
+    const after = { fields: { [`h:${mine.holdId}`]: 'A01,A03', [`h:${another.holdId}`]: 'A05', fh: '1' }, expireAtMs: sessionKeepUntilMs };
+    expect(await list(ps)).toEqual(after);
+    expect(await list('ps-neighbor')).toEqual(theirs);
+    expect(await Promise.all(['A01', 'A02', 'A03', 'B01'].map((id) => h.bit(e, idx(id))))).toEqual([1, 0, 1, 0]);
+    expect(await fail(paid)).toEqual({ kind: 'OK', released: 0 });
+    expect(await list(ps)).toEqual(after);
+  });
+
+  test(`releaseFailed_FR-010 HL-13 ② 자동 배정으로 잡아 목록의 차례가 좌석 ID 차례와 다른 홀드도 남은 좌석을 적힌 차례 그대로 둔다`, async () => {
+    const { h, e, keepUntilMs, sessionKeepUntilMs, ps, order, fail, list } = await listed();
+    const seats: SeatRef[] = [{ ...ref('A05'), seatId: 'Z05' }, { ...ref('A06'), seatId: 'M06' }, ref('A07')];
+    const auto = autoHoldInput(e, seats, { accountId: ACCOUNT_A, purchaseSessionId: ps, keepUntilMs, sessionKeepUntilMs });
+    expect((await h.store.holdAuto(auto)).kind).toBe('OK');
+    expect((await list())?.fields).toEqual({ [`h:${auto.holdId}`]: 'Z05,M06,A07', fh: '1' });
+    expect(await fail(order([], { holdId: auto.holdId }), { seats: [seats[1]!] })).toEqual({ kind: 'OK', released: 1 });
+    expect(await list()).toEqual({ fields: { [`h:${auto.holdId}`]: 'Z05,A07', fh: '1' }, expireAtMs: sessionKeepUntilMs });
+  });
+
+  test(`releaseFailed_FR-010 HL-13 ③ 남는 좌석이 없으면 그 홀드의 칸이 없어지고 첫 홀드 표시(fh)와 수명은 남는다`, async () => {
+    const { sessionKeepUntilMs, order, hold, pin, fail, list } = await listed();
+    const o = order(['A01', 'B01']);
+    await hold(o);
+    okPin(await pin(o));
+    expect(await fail(o)).toEqual({ kind: 'OK', released: 2 });
+    expect(await list()).toEqual({ fields: { fh: '1' }, expireAtMs: sessionKeepUntilMs });
+  });
+
+  test(`releaseFailed_FR-010 HL-13 ④ 이번에 풀지 않은 좌석은 목록에서 빼지 않는다: 이미 만료로 풀린 좌석과 그 뒤 남이 잡은 좌석은 적힌 그대로다`, async () => {
+    const { h, e, order, hold, fail, list, expireNow } = await listed();
+    const o = order(['A01', 'A02', 'A03']);
+    await hold(o);
+    await expireNow(['A02', 'A03']);
+    await hold(order(['A03'], { accountId: ACCOUNT_B, purchaseSessionId: 'ps-neighbor' }));
+    expect(await fail(o)).toEqual({ kind: 'OK', released: 1 });
+    expect((await list())?.fields).toEqual({ [`h:${o.holdId}`]: 'A02,A03', fh: '1' });
+    expect((await h.holdHash(e, idx('A03')))?.owner).toBe(ACCOUNT_B);
+  });
+
+  test(`releaseFailed_FR-010 HL-13 ⑤ 목록이나 그 홀드의 칸이 없으면 만들지 않는다(잃은 뒤 묶기가 다시 잡은 좌석)`, async () => {
+    const { sessionKeepUntilMs, order, hold, pin, fail, list } = await listed();
+    const first = order(['A01']);
+    expect(okPin(await pin(first)).regrabbed).toBe(1);
+    expect(await list()).toBeNull();
+    expect(await fail(first)).toEqual({ kind: 'OK', released: 1 });
+    expect(await list()).toBeNull();
+    const kept = order(['A05']);
+    await hold(kept);
+    const second = order(['A02']);
+    expect(okPin(await pin(second)).regrabbed).toBe(1);
+    expect(await fail(second)).toEqual({ kind: 'OK', released: 1 });
+    expect(await list()).toEqual({ fields: { [`h:${kept.holdId}`]: 'A05', fh: '1' }, expireAtMs: sessionKeepUntilMs });
+  });
+
+  test(`releaseFailed_FR-010 HL-13 ⑥ 닫힌 목록(end)은 고치지 않는다: 좌석은 풀지만 칸도 수명도 그대로다(닫기가 돌려준 글이 바뀌면 이어서 푸는 해제가 멈춘다)`, async () => {
+    const { h, e, order, hold, pin, fail, list, closeList } = await listed();
+    const mine = order(['A01', 'A02', 'A03']);
+    await hold(mine);
+    const paid = { ...mine, seatIds: ['A01', 'A02'] };
+    okPin(await pin(paid));
+    await closeList();
+    const before = await list();
+    expect(before?.fields).toEqual({ [`h:${mine.holdId}`]: 'A01,A02,A03', fh: '1', end: '1' });
+    expect(await fail(paid)).toEqual({ kind: 'OK', released: 2 });
+    expect(await h.bit(e, idx('A01'))).toBe(0);
+    expect(await list()).toEqual(before);
+  });
+
+  test(`releaseFailed_FR-010 HL-13 ⑦ 세대 키가 없거나(NOT_READY) 보유 수가 망가졌거나 키 만료 시각이 지났으면 좌석도 목록도 그대로다 [S-T26]`, async () => {
+    const { h, e, order, hold, fail, list } = await listed();
+    const o = order(['A01', 'A02']);
+    await hold(o);
+    const now = async () => [await look(h, e), await list()];
+    const whole = await now();
+    await expect(fail(o, { keepUntilMs: h.clock.now() - PAST_MS })).rejects.toThrow(/PEAKET_KEEP_UNTIL_PAST/);
+    expect(await now()).toEqual(whole);
+    await h.setQuota(e, ACCOUNT_A, 1.5);
+    const broken = await now();
+    await expect(fail(o)).rejects.toThrow(/PEAKET_CORRUPT_KEY \S*:quota/);
+    expect(await now()).toEqual(broken);
+    await h.dropEpoch(e);
+    const lost = await now();
+    expect(await fail(o)).toEqual({ kind: 'NOT_READY' });
+    expect(await now()).toEqual(lost);
+    expect((await list())?.fields).toEqual({ [`h:${o.holdId}`]: 'A01,A02', fh: '1' });
+  });
+
+  test.each([['없으면', undefined], ['빈 글이면', '']] as const)(`releaseFailed_FR-010 HL-13 ⑧ 구매 세션 ID가 %s(우선 구매) 좌석만 풀고 목록은 보지 않는다`, async (_what, purchaseSessionId) => {
+    const { h, e, order, hold, fail, list } = await listed();
+    const o = order(['A01', 'A02']);
+    await hold(o);
+    const before = await list();
+    expect(await fail(o, { purchaseSessionId })).toEqual({ kind: 'OK', released: 2 });
+    expect(await h.quota(e, ACCOUNT_A)).toBeNull();
+    expect(await list()).toEqual(before);
+  });
+
+  test(`releaseFailed_FR-010 HL-13 ⑨ 구매 세션 ID가 키 조각 모양이 아니면 RangeError이고 아무것도 쓰지 않는다. 64자 키 조각과 빈 글은 받는다 [ASVS v5.0.0-2.2.1]`, async () => {
+    const { h, e, order, hold, fail, releaseInput, list } = await listed();
+    const o = order(['A01']);
+    await hold(o);
+    const before = [await look(h, e), await list()];
+    for (const purchaseSessionId of ['a{b}', 'a:b', 'jti 1', '한글', 'x'.repeat(65)]) {
+      expect.soft(() => assertReleaseFailedInput(releaseInput(o, { purchaseSessionId })), purchaseSessionId).toThrow(RangeError);
+      await expect.soft(fail(o, { purchaseSessionId }), purchaseSessionId).rejects.toBeInstanceOf(RangeError);
+    }
+    expect([await look(h, e), await list()]).toEqual(before);
+    for (const purchaseSessionId of ['jti_9f2c-AB', 'x'.repeat(64), '']) expect.soft(() => assertReleaseFailedInput(releaseInput(o, { purchaseSessionId })), purchaseSessionId).not.toThrow();
   });
 
   // ---- 입력 검사 ----

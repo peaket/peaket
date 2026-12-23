@@ -53,6 +53,7 @@ import {
   type HoldInput,
   KEEP_AFTER_SALE_END_MS,
   MemorySeatMap,
+  RedisHoldLifecycle,
   RedisSeatSlots,
   RedisSeatStore,
   SeatRebuilder,
@@ -553,6 +554,31 @@ async function loseAndRebuild(w: World): Promise<number> {
   expect(r.result).toBe('REBUILT');
   return (await q<{ gen: number }>('select gen from seat_rebuild where event_id = $1', [w.eventId]))[0]!.gen;
 }
+
+describe('실패 해제와 구매 세션의 홀드 좌석 목록(seat-hold §6 `releaseFailed`, FR-010 HL-13)', () => {
+  test('FR-010 HL-13 ⑱ 결제가 실패하면 Saga의 실패 해제가 푼 좌석을 그 주문의 구매 세션 목록에서도 뺀다. 같은 홀드에 남은 좌석과 다른 홀드의 칸은 그대로다', async () => {
+    const w = await world();
+    const a = assemble();
+    const psid = randomUUID();
+    const p = await placeAndAccept(a, w, { psid });
+    const another = await holdSeats(w, p.o.accountId, [w.refs[4]!], psid);
+    // 주문 확인 뒤에 바꾸기가 좌석 하나를 더했다
+    const added = await new RedisHoldLifecycle(redis).amend(
+      { eventId: w.eventId, holdId: p.hold.holdId, accountId: p.o.accountId, purchaseSessionId: psid, seats: p.hold.seats },
+      { add: [w.refs[2]!], remove: [], limit: LIMIT },
+      w.keepUntilMs,
+    );
+    expect(added.kind).toBe('OK');
+    clock.advance(10 * MIN);
+    expect(await a.runner.runOne(p.o.id)).toEqual({ kind: 'FAILED', transition: 'T8', reason: 'EXPIRED' });
+
+    const list = `s:{event:${w.eventId}}:holds:${psid}`;
+    const listed = async (holdId: string) => String(await cmd(list, ['HGET', list, `h:${holdId}`]));
+    expect(await listed(p.hold.holdId)).toBe(w.refs[2]!.seatId);
+    expect(await listed(another.holdId)).toBe(w.refs[4]!.seatId);
+    expect(await Promise.all([0, 1, 2, 4].map((i) => bit(w.eventId, i)))).toEqual([0, 0, 1, 1]);
+  });
+});
 
 describe('실패 해제가 끝나지 못한 작업(리뷰 고침 M4)', () => {
   test('M4_실패 해제가 좌석 Redis 장애로 끝나지 못하면 작업 행이 RELEASE로 남고, 다음 실행이 실패 해제를 마친 뒤 작업 행을 지운다(RELEASED) [ASVS v5.0.0-15.4.2]', async () => {

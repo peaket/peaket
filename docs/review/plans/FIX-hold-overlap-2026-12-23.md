@@ -101,13 +101,31 @@
 
 ## 실패 확인
 
-시험 담당이 적는다.
+제품 코드를 바꾸지 않은 d78e58c61에서 2026-12-23에 돌렸다(`services/purchase-svc`). 결함 다섯이 모두 실제 Valkey 8.1에서 재현됐고, 모양 차이(`TypeError`)로만 난 실패는 없다. 새 칸(`purchaseSessionId`·`leavePinned`·`HoldReleaseOptions`)이 없어 나는 타입 오류는 구현 전이라 남아 있다.
+
+| 명령 | 시험 | 실패 | 실패 까닭 |
+| --- | ---: | ---: | --- |
+| `vitest run test/{pin,hold-seats,manage-holds,order-holds-memory,order-saga,saga-adapters}.test.ts` | 523 | 49 | 메모리 구현이 같은 결함을 가진다(HL-13·16·17). 설정 오류가 그대로 던져진다(HL-15). 세션 끝이 나눠 풀지 않는다(HL-14). Saga가 구매 세션 ID를 넘기지 않는다(HL-13 ⑫⑬과, 입력 전체를 보는 옛 시험 아홉) |
+| 통합 `hold-list` | 150 | 28 | ①: 끝난 세션의 더한 좌석이 남음(HL-14 ④⑤⑥). ②: 풀린 좌석이 목록에 남아 조회·연장이 404, 바꾸기 본문에 풀린 좌석, 판매 종료 뒤 다시 더해짐(HL-13 ⑭~⑰). ③: 503 대신 `SaleConfigUnavailable`(HL-15 ⑥). HL-07 ①도 결제 실패 뒤 목록에 남은 좌석(I4)으로 실패 |
+| 통합 `pin` | 44 | 7 | 실패 해제가 목록을 고치지 않고, 목록 키와 구매 세션 ID의 모양을 보지 않음(HL-13) |
+| 통합 `order-holds` | 74 | 11 | ④: 묶인 좌석의 만료·`heldAt` 때문에 `NOT_FOUND`(HL-16). ③: 오류가 그대로 나감(HL-15 ②) |
+| 통합 `seat-rebuild` | 47 | 4 | ④: 유실 → 다시 만들기 뒤 주문 확인이 `NOT_FOUND`(HL-16 ⑪) |
+| 통합 `seat-store` | 183 | 14 | ⑤: `NaN`·`Infinity`·1e20·1e21은 `PEXPIREAT` 오류로 끝나며 좌석 기록이 바뀐 채 남고, 소수·1e16·꼴이 틀린 글은 `OK`다(HL-17 ①). 0·음수·`-Infinity`·빈 글은 쓰지는 않지만 오류 이름이 다르다 |
+| 통합 `saga-e2e` | 23 | 1 | ②: Saga → 다리 → Lua까지 이어도 목록에 남음(HL-13 ⑱) |
+
+통합 명령은 `vitest run --config vitest.integration.config.mjs --maxWorkers=1 test-int/<이름>.int.test.ts`다.
+
+- **④는 유실이 없어도 난다**: 결제를 기다리는 동안 처음 만료가 지나기만 해도 지금 주문 확인은 `NOT_FOUND`다.
+- **처음부터 통과한 새 시험**: HL-13 ⑤~⑧, HL-14 ③⑦⑧과 ⑤의 넷 가운데 셋, HL-15 ④, HL-16 ④⑤⑦⑧, HL-17 ②③. 지금도 맞는 동작을 고침이 깨지 않는지 본다. 버릴 구현 위에 틀린 구현을 하나씩 얹어 저마다 한 번은 실패를 봤다.
+- **맞는 구현을 막지 않는가**: 버릴 구현으로 이 표의 시험과 `purchase-svc` 단위 시험, `hold-lifecycle*`·`pin-failed-mark`·`seat-model`·`sale-state`·`payment-pull`·`consumers`·`sale-policy` 통합 시험이 통과했고 타입 검사도 깨끗했다(단위 전체 5,118개 가운데 넷은 바쁜 PC에서 5초 한도를 넘겼고, 제품 코드를 되돌린 뒤 그 네 파일만 돌리면 통과한다. 이 일과 닿지 않는 시험이다). 틀린 구현 41가지는 모두 잡혔다. 버릴 구현은 남기지 않았다.
+- **고친 옛 시험**: 실패 해제 입력 전체를 견주는 `order-saga`의 `expectRelease`와 `saga-adapters`에 구매 세션 ID를 더했다(§3.1). HL-07 ①은 주문(묶기)과 결제 실패를 섞어, 묶인 좌석을 I1·I2·만료 대조에서 빼고 I4를 더했다. HL-03 ⑭는 이름만 '좌석이 모두 묶인 홀드'로 바로잡았다. 해제가 묶인 홀드를 통째로 거절한다는 옛 시험은 사용자 해제의 뜻이라 그대로다.
 
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | b2b2e2c9-f696-4b3f-b246-5f850cdc851a | claude-opus-5-6 | 2026-12-23T08:50+09:00 | 2026-12-23T08:54+09:00 |
+| test | a5dca1cce6ddebf26 | claude-opus-5-6 | 2026-12-23T08:57+09:00 | 2026-12-23T10:28+09:00 |
 
 ## 시험 결과
 

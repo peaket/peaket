@@ -7,6 +7,7 @@ import {
   InventoryOrderSeatPins,
   LoggerSagaLog,
   type OrderPinInput,
+  type OrderReleaseInput,
   OrderSeatStoreUnavailable,
   type PinResultShape,
   type SeatPinSource,
@@ -100,12 +101,12 @@ describe('InventoryOrderSeatPins.pin', () => {
 });
 
 describe('InventoryOrderSeatPins.releaseFailed', () => {
-  const release = { eventId: EVENT, accountId: ACCOUNT, holdId: HOLD_ID, seatIds: [SEAT_2, SEAT_1], keepUntilMs: NOW + 3 * DAY };
+  const release: OrderReleaseInput = { eventId: EVENT, accountId: ACCOUNT, holdId: HOLD_ID, purchaseSessionId: SAGA_PSID, seatIds: [SEAT_2, SEAT_1], keepUntilMs: NOW + 3 * DAY };
 
-  test('FR011_좌석 색인을 붙여(좌석 ID 오름차순) 실패 해제를 부르고 { OK, released }·NOT_READY를 주문 모습으로 돌려준다', async () => {
+  test('FR011_ FR-010 HL-13 ⑬ 좌석 색인을 붙여(좌석 ID 오름차순) 구매 세션 ID와 함께 실패 해제를 부르고 { OK, released }·NOT_READY를 주문 모습으로 돌려준다', async () => {
     const s = source({ release: { kind: 'OK', released: 2 } });
     expect(await new InventoryOrderSeatPins(s.src).releaseFailed(release, { deadlineMs: 50 })).toEqual({ status: 'OK', released: 2 });
-    expect(s.releases).toEqual([[{ eventId: EVENT, accountId: ACCOUNT, holdId: HOLD_ID, seats: [REFS[SEAT_1], REFS[SEAT_2]], keepUntilMs: NOW + 3 * DAY }, { deadlineMs: 50 }]]);
+    expect(s.releases).toEqual([[{ eventId: EVENT, accountId: ACCOUNT, holdId: HOLD_ID, purchaseSessionId: SAGA_PSID, seats: [REFS[SEAT_1], REFS[SEAT_2]], keepUntilMs: NOW + 3 * DAY }, { deadlineMs: 50 }]]);
     expect(await new InventoryOrderSeatPins(source({ release: { kind: 'NOT_READY' } }).src).releaseFailed(release)).toEqual({ status: 'NOT_READY' });
   });
 

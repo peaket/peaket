@@ -10,9 +10,11 @@ import {
   MemorySeatStore,
   type OrderHoldCheck,
   type OrderHoldQuery,
+  SaleConfigUnavailable,
   seatKeys,
 } from '../src/modules/inventory/index.js';
 import { ACCOUNT_A, ACCOUNT_B, DAY, held, holdInput, idx, newEvent, ref, SEAT_COUNT, SEAT_DEFS } from './hold-cases.js';
+import { type HoldFields, pinnedOrderHoldCases } from './order-hold-cases.js';
 import { newJti } from './purchase-session-cases.js';
 
 const NOW = Date.parse('2026-11-05T03:00:00.000Z');
@@ -151,6 +153,29 @@ describe('MemoryOrderHolds.check: NOT_FOUND(가리지 않는다)', () => {
   });
 });
 
+/** 우선 구매 보류 하나와 그것을 묻는 질의 */
+async function priorityOf(w: World, seatId: string): Promise<OrderHoldQuery> {
+  const grantId = uuidv7(clock);
+  expect(await seats.holdPriority({ eventId: w.eventId, accountId: w.accountId, grantId, seat: ref(seatId), expiresAtMs: NOW + DAY, keepUntilMs: NOW + 2 * DAY })).toMatchObject({ kind: 'OK' });
+  return query(w, { holdId: grantId, priorityGrantId: grantId, prioritySeatId: seatId });
+}
+
+pinnedOrderHoldCases(async (seatIds) => {
+  const w = await heldWorld({ seatIds });
+  return {
+    holds,
+    query: query(w),
+    nowMs: clock.now(),
+    heldAtMs: w.heldAtMs,
+    set: async (seatId, { pin, ...fields }: HoldFields) => {
+      const h = Object.assign(holdHash(w, seatId), fields);
+      if (pin === null) delete h.pin;
+      else if (pin) h.pin = pin;
+    },
+    priority: (seatId) => priorityOf(w, seatId),
+  };
+});
+
 describe('MemoryOrderHolds.check: STORE_UNAVAILABLE와 망가진 값', () => {
   test('좌석맵 판이 없거나, 세대 키가 없거나, 좌석 Redis 장애 흉내(unavailable)면 STORE_UNAVAILABLE이다', async () => {
     const w = await heldWorld();
@@ -161,6 +186,26 @@ describe('MemoryOrderHolds.check: STORE_UNAVAILABLE와 망가진 값', () => {
     expect(await noMap.check(query(w))).toEqual(STORE_UNAVAILABLE);
     seats.db.peek(w.eventId)!.epoch = undefined;
     expect(await holds.check(query(w))).toEqual(STORE_UNAVAILABLE);
+  });
+
+  test('FR-010 HL-15 ① 판매 설정을 읽지 못하면(SaleConfigUnavailable) 일반 홀드도 우선 구매 보류도 던지지 않고 STORE_UNAVAILABLE이고, 돌아오면 같은 질의가 OK다. 다른 오류는 그대로 던진다', async () => {
+    const w = await heldWorld();
+    const priority = await priorityOf(w, 'A02');
+    let failure: Error | undefined = new SaleConfigUnavailable('status 503');
+    const map = {
+      resolve: seatMap.resolve.bind(seatMap),
+      config: async (eventId: string) => {
+        if (failure) throw failure;
+        return seatMap.config(eventId);
+      },
+    };
+    const flaky = new MemoryOrderHolds({ seats, seatMap: map, clock });
+    for (const q of [query(w), priority]) expect(await flaky.check(q)).toEqual(STORE_UNAVAILABLE);
+    const bug = new Error('좌석맵 판이 망가졌다');
+    failure = bug;
+    for (const q of [query(w), priority]) await expect(flaky.check(q)).rejects.toBe(bug);
+    failure = undefined;
+    for (const q of [query(w), priority]) expect((await flaky.check(q)).status).toBe('OK');
   });
 
   test('FR-010 HL-11 ㉓ 회차 슬롯을 통째로 잃으면 세대 키와 목록이 함께 없다: 곧 되살아날 홀드이므로 NOT_FOUND가 아니라 STORE_UNAVAILABLE이다 [S-T26]', async () => {
