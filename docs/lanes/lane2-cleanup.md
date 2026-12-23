@@ -454,7 +454,7 @@
 
 ## FEAT-partner-urgent-notice-2026-12-22 뒤에 남은 일(2026-12-23, R-1139)
 
-- 결함(이 묶음 전부터): 알림 발송기의 DB 역할 `core_notify`로 팬의 알림 신청을 고치면 권한 오류(42501)가 난다. core 0086이 `notification_subscription`에 `channels` 칸을 더하면서 이 역할에 고치기 권한을 주지 않았는데, `services/core-svc/src/modules/notify/adapters/db/drizzle-fan-notify-store.ts`의 `saveSubscription`이 늘 그 칸을 쓴다. `services/core-svc/test-int/fan-notify.int.test.ts`의 N-T19 ⑧이 이것으로 실패한다. 지금 코드에서 `saveSubscription`을 부르는 곳은 팬이 신청을 바꾸는 길(`core_app`)뿐이라, 발송기가 보낸 횟수나 끝남을 적기 시작하면 실제로 막힌다(코드로만 확인). 권한만 더하면 발송기가 사용자가 고른 채널을 옛 값으로 덮어쓸 수 있으므로, 발송기가 그 칸을 쓰지 않게 하는 쪽을 먼저 본다.
+- ~~결함(이 묶음 전부터): 알림 발송기의 DB 역할 `core_notify`로 팬의 알림 신청을 고치면 권한 오류(42501)가 난다. core 0086이 `notification_subscription`에 `channels` 칸을 더하면서 이 역할에 고치기 권한을 주지 않았는데, `services/core-svc/src/modules/notify/adapters/db/drizzle-fan-notify-store.ts`의 `saveSubscription`이 늘 그 칸을 쓴다. `services/core-svc/test-int/fan-notify.int.test.ts`의 N-T19 ⑧이 이것으로 실패한다. 지금 코드에서 `saveSubscription`을 부르는 곳은 팬이 신청을 바꾸는 길(`core_app`)뿐이라, 발송기가 보낸 횟수나 끝남을 적기 시작하면 실제로 막힌다(코드로만 확인). 권한만 더하면 발송기가 사용자가 고른 채널을 옛 값으로 덮어쓸 수 있으므로, 발송기가 그 칸을 쓰지 않게 하는 쪽을 먼저 본다.~~ — **닫힘(2026-12-24, R-1156)**
 - 이메일이 빈 판매자의 긴급 공지 메일은 다시 시도하다 미배달로 끝난다. 전체 공지 한 번에 지표 `notify_partner_undelivered`가 그런 판매자 수만큼 오르고 같은 이름의 경보가 울릴 수 있다.
 - 파트너 메일은 한 통씩 차례로 나간다. 판매자가 많으면 오래 걸리고, 지급 연기 메일도 그 뒤에 선다.
 - 관제가 답을 받지 못한 채 화면을 새로 고치면 멱등 키(같은 요청이 두 번 처리되지 않게 붙이는 번호)가 사라진다. 같은 글을 다시 쓰면 새 공지로 나간다. 이력에 앞 공지가 있는지 먼저 봐야 한다.
@@ -531,7 +531,7 @@
 - ~~보통(RV-13): `apps/partner/src/_pages/product-builder/shipping.test.mjs`의 MS-10 ⑬이 줄의 버튼으로 고른 때만 본다. 고르기 칸으로 고른 때도 남의 송장을 덮지 않는지 더한다. 지금 코드는 두 길이 같은 함수(`use-invoice.ts`의 `pick`)를 쓴다.~~ — **닫힘(2026-12-23, R-1152)**: 고르기 칸으로 고른 때를 보는 시험을 더했다(MS-10 ⑬-2).
 - 낮음(RV-15): `apps/partner/src/shared/lib/render.test.harness.mjs`의 폭 판정이 `md:flex max-lg:hidden`과 `hidden flex`에서 Tailwind와 다르다.
 - ~~낮음(RV-16): 상품 목록·주문 현황·상품 정산의 [더 보기]가 휴대폰 폭에서도 보이는지 보는 시험이 없다.~~ — **닫힘(2026-12-23, R-1152)**: `product-reads.test.mjs`에 세 화면의 시험을 더했다.
-- `tools/web-checks` 단위 시험 넷이 `develop`에서 떨어진다. 셋(CIFIX-WB ⑥, ⑧ F081-06·06b)은 팬 웹의 새 화면(`/my/settings/notifications` 등)이 `budgets/routes.mjs`의 예산 표에 없어서다. 하나(`lib/canon.test.mjs`의 외부 스크립트 결정 표)는 `docs/frontend.md` §5.14.2에 늘어난 `dapi.kakao.com`을 시험이 몰라서다.
+- ~~`tools/web-checks` 단위 시험 넷이 `develop`에서 떨어진다. 셋(CIFIX-WB ⑥, ⑧ F081-06·06b)은 팬 웹의 새 화면(`/my/settings/notifications` 등)이 `budgets/routes.mjs`의 예산 표에 없어서다. 하나(`lib/canon.test.mjs`의 외부 스크립트 결정 표)는 `docs/frontend.md` §5.14.2에 늘어난 `dapi.kakao.com`을 시험이 몰라서다.~~ — **닫힘(2026-12-24, R-1156)**
 
 확인하지 않은 것: 실제 서버의 현장 수령과 반품 도착 확인(응답을 흉내 내어 봄), 반품 거절 보내기, 실제 환급, 진짜 QR 리더기, 실제 엑셀이 저장한 파일, Firefox, 이의 제기의 실제 전송. 이 가운데 현장 수령과 이의 제기의 실제 전송은 R-1152에서 로컬 서버로 보았다.
 
@@ -562,7 +562,7 @@ FEAT-partner-merch-money-2026-12-23이 남긴 일(2026-12-23, R-1152):
 - 명단 다운로드 이력은 서버가 커서를 쓰지 않아 최근 100건만 보인다. 100건이 차면 화면이 알린다.
 - 휴대폰에서도 예매자 명단 표가 그대로 보인다. 정본(d5)은 안내 카드로 대신하라고 한다.
 - 예매자 명단의 PDF는 서버가 만들지 못해(503) 화면에서 뺐다. 계약에는 남아 있다.
-- `node tools/ci/app-role-grants.mjs check`가 identity-svc `staff_login_provider`의 DELETE 권한을 위반으로 낸다(구현 담당의 보고, 이 묶음과 상관없음). 푸시 전에 본다.
+- ~~`node tools/ci/app-role-grants.mjs check`가 identity-svc `staff_login_provider`의 DELETE 권한을 위반으로 낸다(구현 담당의 보고, 이 묶음과 상관없음). 푸시 전에 본다.~~ — **닫힘(2026-12-24, R-1156)**
 - 배포: 정산서는 payment-svc → 게이트웨이 라우트 → 파트너 화면, 재입장은 core-svc(0095)가 파트너 화면보다 먼저, 현장 현황은 파트너 화면이 ticket-svc보다 먼저다.
 
 ## FIX-product-settlement-late-items-2026-12-24 뒤에 남은 일(2026-12-24, R-1155)
@@ -573,3 +573,7 @@ FEAT-partner-merch-money-2026-12-23이 남긴 일(2026-12-23, R-1152):
 - 정산서 한 장에 그 기간보다 이른 기준일의 항목이 들 수 있는데 파트너 화면에 그 안내가 없다.
 - 새 인덱스(core 0096)의 실행 계획과 큰 자료의 속도를 재지 않았다.
 - 배포는 core-svc가 먼저, payment-svc가 나중이다.
+
+## FIX-pre-push-checks-2026-12-24 뒤에 남은 일(2026-12-24, R-1156)
+
+- 보통(푸시 전): 스태프가 휴대폰에서 자기 스캐너 세션을 보고 끝낼 수 없다. 정본 identity.md는 할 수 있다고 하는데, ADR-0490이 스태프 계정을 나눈 뒤에도 `GET`·`DELETE /v1/identity/scanner-sessions`가 팬만 받는다(`services/identity-svc/src/modules/session/inbound/scanner-sessions.controller.ts`). 끝내기에 필요한 재인증 토큰도 팬 것뿐이다. 스태프 화면에 두는 길을 정해 고치고, 팬 설정 화면의 빈 구역을 정리한다. 통합 시험 `services/identity-svc/test-int/staff-screens-wiring.int.test.ts`가 팬 계정으로 스태프 초대를 열어 떨어지므로, 스태프 계정과 `apps/web/scripts/staff-gateway.mjs`로 함께 바꾼다.
