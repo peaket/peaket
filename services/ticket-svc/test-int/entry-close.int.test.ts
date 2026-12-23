@@ -13,6 +13,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateTicket } from '../scripts/migrate.mjs';
 import { DrizzleScannerGateStore } from '../src/modules/scanner/adapters/db/drizzle-scanner-gate-store.js';
 import { DrizzleScannerShiftStore } from '../src/modules/scanner/adapters/db/drizzle-scanner-shift-store.js';
+import { DrizzleTransferStore } from '../src/modules/ticket/adapters/db/drizzle-transfer-store.js';
+import { DrizzleEntryTimeStore } from '../src/modules/ticket/adapters/db/event-entry-time.js';
 import type { EntryCloseCoreSink, EntryCloseStore, ScannerCaseSink, ScannerEventPolicy, ScannerEventPolicyProvider } from '../src/modules/scanner/domain/ports.js';
 import type { ScanEventInput } from '../src/modules/scanner/domain/scanner-gate.js';
 import { entryCloseStoreContract } from '../test/entry-close-store-contract.js';
@@ -137,6 +139,35 @@ describe('두 파드의 동시 판단(O-T29 ④)', () => {
       expect(keys, `회차 ${round}`).toEqual(new Set(devices.map((d) => unreportedKey(eventId, d))));
     }
   }, 120_000);
+});
+
+describe('연기한 회차의 마감(O-T29, R-T25, ADR-0541)', () => {
+  test('O-T29 연기한 회차는 옛 날짜로 마감하지 않고, core 사본이 따라온 뒤 바뀐 끝 시각으로 마감한다', async () => {
+    const { DrizzleEntryCloseStore } = await loadDrizzle();
+    const HOUR = 3_600_000;
+    const oldStart = Date.parse('2026-11-10T10:00:00.000Z');
+    const newStart = oldStart + 168 * HOUR;
+    const eventId = randomUUID();
+    await seedEvent(eventId, oldStart);
+    const transfers = new DrizzleTransferStore({ database, clock: fakeClock({ now: oldStart - HOUR }) });
+    await transfers.withdrawForEvent({ eventId, reason: 'EVENT_POSTPONED', postponedToMs: newStart, nowMs: oldStart - HOUR });
+    const clock = fakeClock({ now: oldStart + 5 * HOUR });
+    const policy = new Policy();
+    const tick = await tickOf(new DrizzleEntryCloseStore(database), policy, new Cases(), clock);
+    const times = new DrizzleEntryTimeStore(database);
+
+    policy.ends.set(eventId, oldStart + 2 * HOUR); // core 사본이 아직 옛 끝 시각이다
+    await tick.run();
+    expect(await rowsOf('entry_close', eventId), '옛 날짜가 지난 뒤').toBe(0);
+    clock.advance(168 * HOUR);
+    await tick.run();
+    expect(await rowsOf('entry_close', eventId), '바뀐 날짜가 지났지만 사본은 옛 시각').toBe(0);
+
+    policy.ends.set(eventId, newStart + 2 * HOUR);
+    await times.refresh(eventId, { eventStartsAtMs: newStart });
+    await tick.run();
+    expect((await database.pool.query('select role_ends_at from entry_close where event_id = $1', [eventId])).rows).toEqual([{ role_ends_at: new Date(newStart + 2 * HOUR + ROLE_END_AFTER_ENDS_MS) }]);
+  });
 });
 
 describe('마감과 늦은 업로드(O-T29 ④)', () => {

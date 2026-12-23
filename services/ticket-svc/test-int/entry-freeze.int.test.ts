@@ -244,6 +244,19 @@ describe('입장 시작을 모르거나 바뀔 때(ADR-0541)', () => {
     expect(await giveBack(s, w)).toEqual({ kind: 'REJECTED', reason: 'ENTRY_STARTED' });
   });
 
+  test('R-T25 core 사본이 연기를 따라온 뒤에는 바뀐 날짜에서 고친 시각도 그대로 따른다', async () => {
+    const s = stage();
+    const w = await world(s);
+    const moved = STARTS + 7 * 24 * HOUR;
+    await s.transfers.withdrawForEvent({ eventId: w.eventId, reason: 'EVENT_POSTPONED', postponedToMs: moved, nowMs: NOW });
+    s.core.set(w.eventId, { startsAtMs: moved, entryOpensAtMs: moved - 3 * HOUR });
+    await s.times.refresh();
+    s.core.set(w.eventId, { startsAtMs: moved - HOUR, entryOpensAtMs: moved - 5 * HOUR });
+    s.clock.advance(5 * MIN);
+    await s.times.refresh();
+    expect(await timesRow(w.eventId)).toEqual({ starts: moved - HOUR, entry: moved - 5 * HOUR });
+  });
+
   test('R-T25 입장 시작을 모른 채 연기한 회차는 뒤에 core의 입장 간격을 옮긴 시작에 맞춰 쓴다', async () => {
     const s = stage();
     const w = await world(s, { coreKnows: false });

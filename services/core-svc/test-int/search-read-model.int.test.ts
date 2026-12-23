@@ -1725,6 +1725,22 @@ describe('R-T41·SR-T8 ③ core 회차 상태 반영 [PostgreSQL·실제 HTTP]',
     expect((await eventRow(e)).version).toBe(after.version);
   });
 
+  test('R-T41 ④ 연기는 판매 설정 사본의 시작·끝·판매 종료·입장 시작도 같은 트랜잭션에서 옮기고, 대기열이 새 값으로 받도록 판이 옛 사본보다 크다', async () => {
+    const p = await seeded('회차연기사본 공연', 1);
+    const e = p.eventIds[0]!;
+    await admin.pool.query("update event set entry_opens_at = starts_at - interval '90 minutes' where id = $1", [e]);
+    const before = await eventRow(e);
+    const old = { eventId: e, rev: 7, startsAtMs: before.starts_at.getTime(), endsAtMs: before.ends_at.getTime(), saleEndsAtMs: before.starts_at.getTime() - D, entryOpensAtMs: before.entry_opens_at!.getTime(), perPersonLimit: 4 };
+    await admin.pool.query('insert into event_sale_config (event_id, production_id, promoter_id, rev, payload, updated_at) select id, production_id, promoter_id, 7, $2, now() from event where id = $1', [e, JSON.stringify(old)]);
+    const shift = 7 * D;
+    const to = new Date(old.startsAtMs + shift);
+    expect((await apply(e, { requestId: randomUUID(), kind: 'POSTPONE', postponedTo: to.toISOString() })).statusCode).toBe(204);
+    const copy = (await rows(admin, 'select rev, payload from event_sale_config where event_id = $1', [e]))[0] as { rev: number; payload: Record<string, unknown> };
+    expect(copy.rev).toBeGreaterThan(7);
+    expect(copy.rev).toBe((await eventRow(e)).version);
+    expect(copy.payload).toMatchObject({ rev: copy.rev, startsAtMs: to.getTime(), endsAtMs: old.endsAtMs + shift, saleEndsAtMs: to.getTime() - D, entryOpensAtMs: old.entryOpensAtMs + shift, perPersonLimit: 4 });
+  });
+
   test('R-T41 ⑤ 없는 회차 404 not-found, CANCELLED 회차의 연기·지금보다 이른 연기 409 event-status-conflict, 공유 토큰 없음·틀림 401, 종류와 연기 시작이 맞지 않으면 400이고 모두 core 쓰기·검색 판이 0이다', async () => {
     const p = await seeded('회차반영거절 공연', 2);
     const [cancelled, live] = p.eventIds as [string, string];

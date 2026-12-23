@@ -1,7 +1,9 @@
 // core 회차 상태 반영의 판정(R-T41 ②④⑤, BUILD_ORDER GAT-110, BAT-420-rest, 시험 담당 l3-b420-test). DB 없이 돈다.
 // 정본: docs/features/transfer-refund.md §5 'core 회차 상태 반영'(멱등 204, CANCELLED 회차의 연기·지금보다 이른 연기 시작은 409 event-status-conflict),
 // 'core 반영의 구현에서 정한 것' ①(연기는 시작·끝·입장 시작을 같은 만큼 옮김) ②(같은 상태의 판정). 실제 PostgreSQL·HTTP·검색 동기화는 test-int/search-read-model.int.test.ts.
+import { fakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
+import { ApplyEventCancellationStatus } from '../src/modules/catalog/application/apply-event-cancellation-status.js';
 import { decideEventStatus, EventStatusConflict, type LockedEventStatus } from '../src/modules/catalog/domain/event-cancellation-status.js';
 
 const NOW = new Date('2026-11-19T01:00:00.000Z');
@@ -10,6 +12,7 @@ const D = 24 * H;
 const PRODUCTION = '0193a000-0000-7000-8000-000000000501';
 const base = (over: Partial<LockedEventStatus> = {}): LockedEventStatus => ({
   productionId: PRODUCTION,
+  promoterId: '0193a000-0000-7000-8000-000000000502',
   status: 'SCHEDULED',
   startsAt: new Date(NOW.getTime() + 20 * D),
   endsAt: new Date(NOW.getTime() + 20 * D + 150 * 60_000),
@@ -70,5 +73,49 @@ describe('R-T41 회차 상태 판정', () => {
     const later = new Date(to.getTime() + 1);
     expect(decideEventStatus(postponed, { kind: 'POSTPONE', postponedTo: to }, later)).toBeUndefined();
     expect(() => decideEventStatus(postponed, { kind: 'POSTPONE', postponedTo: new Date(to.getTime() - 1) }, later)).toThrow(EventStatusConflict);
+  });
+});
+
+describe('R-T41 연기 뒤 판매 설정 다시 내기', () => {
+  function stage(publishFails = false) {
+    let row = base();
+    const published: unknown[] = [];
+    const uc = new ApplyEventCancellationStatus(
+      {
+        transaction: (work) => work({} as never),
+        lock: async () => row,
+        write: async (_tx, _id, next) => {
+          row = { ...row, ...next };
+        },
+      },
+      { sync: async () => ({ removed: [] }) } as never,
+      { invalidate: async () => undefined, invalidatePaths: async () => undefined } as never,
+      fakeClock({ now: NOW.getTime() }),
+      undefined,
+      undefined,
+      {
+        run: async (q) => {
+          published.push(q);
+          if (publishFails) throw new Error('purchase 무응답');
+          return { events: 1, rev: 2 };
+        },
+      },
+    );
+    return { uc, published };
+  }
+  const to = new Date(NOW.getTime() + 30 * D);
+  const postpone = { eventId: 'e', requestId: 'r', kind: 'POSTPONE', postponedTo: to } as const;
+
+  test('R-T41 ④ 연기가 반영되면 그 공연의 판매 설정을 한 번 다시 내고, 같은 연기를 다시 받거나 취소하면 내지 않는다', async () => {
+    const { uc, published } = stage();
+    expect(await uc.execute(postpone)).toBe('APPLIED');
+    expect(await uc.execute(postpone)).toBe('UNCHANGED');
+    expect(await uc.execute({ eventId: 'e', requestId: 'c', kind: 'CANCEL' })).toBe('APPLIED');
+    expect(published).toEqual([{ productionId: PRODUCTION, tenantId: base().promoterId }]);
+  });
+
+  test('R-T41 ④ 다시 내기가 실패해도 연기는 반영된 것으로 답한다', async () => {
+    const { uc } = stage(true);
+    expect(await uc.execute(postpone)).toBe('APPLIED');
   });
 });

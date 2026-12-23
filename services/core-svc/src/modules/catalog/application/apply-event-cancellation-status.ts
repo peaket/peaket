@@ -9,6 +9,7 @@ import { EVENT_STATUS_STORE, type EventCancellationKind, EventNotFound, type Eve
 import { CDN_INVALIDATION, type CdnInvalidation } from '../domain/media-ports.js';
 import { SEARCH_READ_MODEL_SYNC, type SearchReadModelSync } from '../domain/search.js';
 import { HomeCacheInvalidator } from './home-cache.js';
+import { PublishSaleConfigs } from './publish-sale-configs.js';
 import { withSearchSync } from './search-maintenance.js';
 
 /** search_removed 줄의 이유(transfer-refund §5) */
@@ -31,6 +32,8 @@ export class ApplyEventCancellationStatus {
     @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: Pick<PlatformLogger, 'info' | 'warn'>,
     /** 홈 피드 CDN·Next 캐시 무효화(HOT-305). 없으면(직접 조립한 시험) 건너뛴다 */
     @Optional() @Inject(HomeCacheInvalidator) private readonly homeCache?: Pick<HomeCacheInvalidator, 'invalidate'>,
+    /** 연기한 회차의 판매 설정 다시 내기. 없으면(직접 조립한 시험) 건너뛴다 */
+    @Optional() @Inject(PublishSaleConfigs) private readonly publish?: Pick<PublishSaleConfigs, 'run'>,
   ) {}
 
   /**
@@ -40,6 +43,7 @@ export class ApplyEventCancellationStatus {
   async execute(i: ApplyEventCancellationStatusInput): Promise<'APPLIED' | 'UNCHANGED'> {
     const now = new Date(this.clock.now());
     const logger = this.logger ?? silent;
+    const postponed: { productionId: string; tenantId: string }[] = [];
     const outcome = await withSearchSync(
       { database: { transaction: (work) => this.store.transaction(work) }, sync: this.sync, cdn: this.cdn, logger, reason: EVENT_CANCELLED_SEARCH_REASON, at: now },
       async (tx) => {
@@ -48,13 +52,31 @@ export class ApplyEventCancellationStatus {
         const next = decideEventStatus(current, { kind: i.kind, ...(i.postponedTo !== undefined ? { postponedTo: i.postponedTo } : {}) }, now);
         if (!next) return { result: 'UNCHANGED' as const, productionIds: [] };
         await this.store.write(tx, i.eventId, next);
+        if (next.status === 'POSTPONED') postponed.push({ productionId: current.productionId, tenantId: current.promoterId });
         return { result: 'APPLIED' as const, productionIds: [current.productionId] };
       },
     );
     safeInfo(logger, { event: 'event-cancellation-status-applied', eventId: i.eventId, requestId: i.requestId, kind: i.kind, changed: outcome === 'APPLIED' });
     // 홈 피드의 회차 수·판매 종료 시각·공연장 수가 바뀌었다. 취소·연기 모두 home 태그와 웹 ISR을 함께 비운다(정본 search §2.4 78줄).
     if (outcome === 'APPLIED') await this.homeCache?.invalidate(i.kind === 'CANCEL' ? 'EVENT_CANCELLED' : 'EVENT_RESCHEDULED');
+    for (const p of postponed) await this.#republish(p, i.eventId, logger);
     return outcome;
+  }
+
+  /**
+   * 대기열 Redis 사본과 좌석 키 수명도 새 날짜로 옮긴다. core DB 사본은 위 트랜잭션이 이미 옮겼다.
+   * 실패해도 연기는 그대로다. 하루 한 번 도는 정비 일 sale-config-publish가 같은 일을 다시 한다.
+   */
+  async #republish(q: { productionId: string; tenantId: string }, eventId: string, logger: Pick<PlatformLogger, 'warn'>): Promise<void> {
+    try {
+      await this.publish?.run(q);
+    } catch (err) {
+      try {
+        logger.warn({ event: 'postponed_sale_config_publish_failed', eventId, err: (err as Error).name }, '연기한 회차의 판매 설정을 다시 내지 못했다(정비 일이 다시 낸다)');
+      } catch {
+        // 기록 실패는 처리를 바꾸지 않는다
+      }
+    }
   }
 }
 

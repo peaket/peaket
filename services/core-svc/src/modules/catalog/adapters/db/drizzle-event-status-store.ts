@@ -3,6 +3,7 @@
 // 한 트랜잭션 안에서 회차 행을 FOR UPDATE로 잠그고 읽은 뒤 쓴다. 같은 트랜잭션에서 검색 동기화를 부르는 것은 유스케이스(withSearchSync)다.
 import type { Database, DbTransaction } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
+import { saleEndsAt } from '../../domain/production.js';
 import type { CoreEventStatus, EventStatusStore, EventStatusWrite, LockedEventStatus } from '../../domain/event-cancellation-status.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -17,12 +18,13 @@ export class DrizzleEventStatusStore implements EventStatusStore<DbTransaction> 
   async lock(tx: DbTransaction, eventId: string): Promise<LockedEventStatus | undefined> {
     if (!UUID.test(eventId)) return undefined;
     const r = await tx.execute(sql`
-      select production_id::text as production_id, status, starts_at, ends_at, entry_opens_at
+      select production_id::text as production_id, promoter_id::text as promoter_id, status, starts_at, ends_at, entry_opens_at
         from event where id = ${eventId}::uuid for update`);
-    const row = r.rows[0] as { production_id: string; status: CoreEventStatus; starts_at: Date | string; ends_at: Date | string; entry_opens_at: Date | string | null } | undefined;
+    const row = r.rows[0] as { production_id: string; promoter_id: string; status: CoreEventStatus; starts_at: Date | string; ends_at: Date | string; entry_opens_at: Date | string | null } | undefined;
     if (!row) return undefined;
     return {
       productionId: row.production_id,
+      promoterId: row.promoter_id,
       status: row.status,
       startsAt: new Date(row.starts_at),
       endsAt: new Date(row.ends_at),
@@ -37,13 +39,29 @@ export class DrizzleEventStatusStore implements EventStatusStore<DbTransaction> 
       await tx.execute(sql`update event set status = 'CANCELLED', version = version + 1 where id = ${eventId}::uuid`);
       return;
     }
-    await tx.execute(sql`
+    // 판은 판매 설정 사본의 rev보다도 커야 한다: 대기열 Redis는 rev가 커질 때만 새 값을 받는다(QueueSaleConfigStore)
+    const r = await tx.execute(sql`
       update event
          set status = 'POSTPONED',
              starts_at = ${next.startsAt ?? null}::timestamptz,
              ends_at = ${next.endsAt ?? null}::timestamptz,
              entry_opens_at = coalesce(${next.entryOpensAt ?? null}::timestamptz, entry_opens_at),
-             version = version + 1
-       where id = ${eventId}::uuid`);
+             version = greatest(version, coalesce((select c.rev from event_sale_config c where c.event_id = event.id), 0)) + 1
+       where id = ${eventId}::uuid
+      returning version, starts_at, ends_at, entry_opens_at`);
+    const row = r.rows[0] as { version: number; starts_at: Date | string; ends_at: Date | string; entry_opens_at: Date | string | null };
+    const startsAt = new Date(row.starts_at);
+    // 사본의 시각도 같은 트랜잭션에서 옮긴다. 옛 끝 시각이 남으면 그 날짜로 입장 기록이 마감되고 정산이 시작된다.
+    // 사본이 없으면(판매 승인 전) 아무것도 바뀌지 않는다
+    const times = {
+      rev: Number(row.version),
+      startsAtMs: startsAt.getTime(),
+      endsAtMs: new Date(row.ends_at).getTime(),
+      saleEndsAtMs: saleEndsAt({ startsAt }).getTime(),
+      entryOpensAtMs: row.entry_opens_at === null ? null : new Date(row.entry_opens_at).getTime(),
+    };
+    await tx.execute(sql`
+      update event_sale_config set rev = ${times.rev}, payload = payload || ${JSON.stringify(times)}::jsonb, updated_at = now()
+       where event_id = ${eventId}::uuid`);
   }
 }

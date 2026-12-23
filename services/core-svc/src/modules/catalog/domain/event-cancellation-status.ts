@@ -9,6 +9,8 @@ export type CoreEventStatus = 'SCHEDULED' | 'CANCELLED' | 'POSTPONED';
 /** 행 잠금으로 읽은 회차 */
 export interface LockedEventStatus {
   readonly productionId: string;
+  /** 공연의 판매자(테넌트). 연기 뒤 판매 설정을 다시 낼 때 쓴다 */
+  readonly promoterId: string;
   readonly status: CoreEventStatus;
   readonly startsAt: Date;
   readonly endsAt: Date;

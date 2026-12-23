@@ -66,7 +66,7 @@ export class DrizzleEntryTimeStore implements EntryTimeStore {
       const row = r.rows[0] as { event_starts_at: At; entry_opens_at: At; postponed_at: At } | undefined;
       if (!row) return;
       const next = refreshedTimes({ ...timesOfRow(row), postponed: row.postponed_at !== null }, core);
-      await tx.execute(sql`update event_entry_time set starts_at = ${dateOf(next.eventStartsAtMs)}, entry_opens_at = ${dateOf(next.entryOpensAtMs)} where event_id = ${eventId}::uuid`);
+      await tx.execute(sql`update event_entry_time set starts_at = ${dateOf(next.eventStartsAtMs)}, entry_opens_at = ${dateOf(next.entryOpensAtMs)}, postponed_at = case when ${next.postponed}::boolean then postponed_at end where event_id = ${eventId}::uuid`);
     });
   }
 }

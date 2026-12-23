@@ -33,12 +33,24 @@ export function entryStarted(t: EventTimes, nowMs: number): boolean {
   return at !== undefined && nowMs >= at;
 }
 
-/** core-svc가 알려 준 시각으로 저장된 시각을 고친다. 연기한 회차는 core 사본이 옛 시작이라 입장 간격만 옮겨 쓴다 */
-export function refreshedTimes(stored: EventTimes & { readonly postponed: boolean }, core: EventTimes): EventTimes {
-  if (!stored.postponed || stored.eventStartsAtMs === undefined) {
+/** 저장된 회차 시각과, 연기를 core-svc 사본이 아직 따라오지 못했다는 표시 */
+export interface StoredEventTimes extends EventTimes {
+  readonly postponed: boolean;
+}
+
+/**
+ * core-svc가 알려 준 시각으로 저장된 시각을 고친다. 연기 직후에는 core 사본이 아직 옛 시작일 수 있어 입장 간격만 옮겨 쓰고,
+ * 사본의 시작이 바뀐 시작과 같아지면 표시를 풀어 그 뒤로는 사본을 그대로 따른다.
+ */
+export function refreshedTimes(stored: StoredEventTimes, core: EventTimes): StoredEventTimes {
+  if (!stored.postponed || stored.eventStartsAtMs === undefined || core.eventStartsAtMs === stored.eventStartsAtMs) {
     const starts = core.eventStartsAtMs ?? stored.eventStartsAtMs;
-    return { ...(starts === undefined ? {} : { eventStartsAtMs: starts }), ...(core.entryOpensAtMs === undefined ? {} : { entryOpensAtMs: core.entryOpensAtMs }) };
+    return {
+      ...(starts === undefined ? {} : { eventStartsAtMs: starts }),
+      ...(core.entryOpensAtMs === undefined ? {} : { entryOpensAtMs: core.entryOpensAtMs }),
+      postponed: false,
+    };
   }
-  if (core.eventStartsAtMs === undefined || core.entryOpensAtMs === undefined) return { eventStartsAtMs: stored.eventStartsAtMs };
-  return { eventStartsAtMs: stored.eventStartsAtMs, entryOpensAtMs: stored.eventStartsAtMs - (core.eventStartsAtMs - core.entryOpensAtMs) };
+  if (core.eventStartsAtMs === undefined || core.entryOpensAtMs === undefined) return { eventStartsAtMs: stored.eventStartsAtMs, postponed: true };
+  return { eventStartsAtMs: stored.eventStartsAtMs, entryOpensAtMs: stored.eventStartsAtMs - (core.eventStartsAtMs - core.entryOpensAtMs), postponed: true };
 }
