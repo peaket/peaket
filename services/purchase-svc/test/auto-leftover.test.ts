@@ -411,12 +411,12 @@ describe('자동 배정의 남은 자리 찾기 [S-T19]', () => {
     expect(w.recorder.seatCounts.slice(1)).toEqual([128, 128]);
   });
 
-  test('S-T19 AL-15 ⑩ 앞의 분리 묶음 4개에 같은 계정이 방금 놓은 자리만 비었으면, 그것을 빼고 다음 4개로 넘어가 잡는다', async () => {
+  test('S-T19 AL-15 ⑩ 앞의 분리 묶음 8개에 같은 계정이 방금 놓은 자리만 비었으면, 4개씩 두 번 거절당한 묶음을 모두 빼고 그다음 묶음으로 넘어가 잡는다', async () => {
     const w = await soldOut(DOTTED, { auto: TWO_SPLIT, cursor: 329 });
     const who = w.person();
-    w.ev.rel.set(who.accountId, new Map(range(1, 128, 2).map((i) => [i, NOW + 30_000])));
-    expect((await w.ask(who)).seatIds).toEqual(['R0130', 'R0132']);
-    expect(w.recorder.pages).toEqual([[0, 32], [319, 4], [323, 4]]);
+    w.ev.rel.set(who.accountId, new Map(range(1, 256, 2).map((i) => [i, NOW + 30_000])));
+    expect((await w.ask(who)).seatIds).toEqual(['R0258', 'R0260']);
+    expect(w.recorder.pages).toEqual([[0, 32], [319, 4], [323, 4], [327, 2]]);
   });
 
   /** 후보 묶음 하나: 연석은 그 좌석 모두, 분리는 32석 가운데 앞의 빈 좌석을 매수만큼 잡는다 */
