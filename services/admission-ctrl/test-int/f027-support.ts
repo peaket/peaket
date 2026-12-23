@@ -171,7 +171,9 @@ export async function startS3Relay(target: string): Promise<S3Relay> {
         ...(item.method === 'GET' || item.method === 'HEAD' ? {} : { body: item.body }),
       });
       const body = Buffer.from(await forwarded.arrayBuffer());
-      res.writeHead(forwarded.status, { 'content-type': forwarded.headers.get('content-type') ?? 'application/xml' });
+      // 체크섬·보존 잠금(x-amz-*)도 그대로 넘긴다(ops-svc의 앵커 편입이 읽는다)
+      const amz = [...forwarded.headers].filter(([name]) => name.startsWith('x-amz-'));
+      res.writeHead(forwarded.status, { 'content-type': forwarded.headers.get('content-type') ?? 'application/xml', ...Object.fromEntries(amz) });
       res.end(body);
     })().catch((err: unknown) => {
       res.writeHead(500, { 'content-type': 'application/xml' });

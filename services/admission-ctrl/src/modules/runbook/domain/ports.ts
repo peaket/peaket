@@ -38,6 +38,8 @@ export interface RunbookAuditResult {
   readonly v: 1;
   readonly type: 'result';
   readonly commandId: string;
+  /** 이 결과가 어느 묶음의 것인지(정규화한 묶음 바이트의 SHA-256). ops-svc가 감사 체인에 넣을 때 묶음과 잇는다(ADR-0535). 옛 결과에는 없다 */
+  readonly bundleSha256?: string;
   readonly outcome: 'APPLIED' | 'REJECTED' | 'PARTIAL' | 'FAILED';
   /** replayed: 다시 보냈더니 받는 쪽이 '이미 적용됨'으로 답한 줄(적용으로 센다, 계획 §3.3) */
   readonly applied: readonly {

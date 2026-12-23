@@ -262,6 +262,10 @@ async function run(args: string[], deps: ControlCliDeps): Promise<number> {
   } catch {
     throw new ControlCliError('감사 sink를 읽지 못했다', EXIT.external);
   }
+  if (earlier?.bundleSha256 !== undefined && earlier.bundleSha256 !== verified.digest) {
+    // 앞 결과의 적용 줄을 다른 묶음의 결과에 합치지 않는다
+    throw new ControlCliError(`같은 명령 ID의 다른 묶음이 이미 실행됐다. 새 명령 ID로 다시 만든다 (명령 ID ${bundle.commandId})`, EXIT.verify);
+  }
   if (earlier?.outcome === 'APPLIED') {
     deps.print(`이미 적용됐다: APPLIED (명령 ID ${bundle.commandId})`);
     return EXIT.ok;
@@ -344,6 +348,7 @@ async function run(args: string[], deps: ControlCliDeps): Promise<number> {
       v: 1,
       type: 'result',
       commandId: bundle.commandId,
+      bundleSha256: verified.digest,
       outcome,
       applied,
       failed,

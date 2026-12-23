@@ -72,6 +72,7 @@ interface AuditResult {
   v: 1;
   type: 'result';
   commandId: string;
+  bundleSha256?: string;
   outcome: 'APPLIED' | 'REJECTED' | 'PARTIAL' | 'FAILED';
   applied: { service: string; address: string; podName: string; appliedVersion: number; appliedAtMs: number }[];
   failed: { service: string; address: string; reason: string }[];
@@ -379,6 +380,26 @@ describe('F-02-7 런북 CLI 제어 명령', () => {
     const merged = partial.audits.find((a): a is AuditResult => a.type === 'result')!;
     expect(merged).toMatchObject({ outcome: 'APPLIED', failed: [] });
     expect(merged.applied.map((a) => a.service).sort()).toEqual(['purchase-svc', 'queue-svc']);
+
+    // OPS-310 ADR-0535: 같은 명령 ID의 다른 묶음이 남긴 결과에는 합치지 않고 보내지도 않는다
+    const swapped = harness({
+      existing: {
+        v: 1,
+        type: 'result',
+        commandId: UUID(1),
+        bundleSha256: '0'.repeat(64),
+        outcome: 'PARTIAL',
+        applied: [{ service: 'purchase-svc', address: 'purchase-svc:50061', podName: 'purchase-old', appliedVersion: NOW - 1_000, appliedAtMs: NOW - 1_000 }],
+        failed: [{ service: 'queue-svc', address: 'queue-svc:50061', reason: 'send-failed' }],
+        postReviewRequired: true,
+        finishedAtMs: NOW,
+      },
+    });
+    expect(await draft(swapped, 'sale-pause')).toBe(0);
+    expect(await signAs(swapped, 'commander-a')).toBe(0);
+    expect(await runRunbookCli(['run', '--in', 'bundle.json'], swapped.deps)).toBe(3);
+    expect(swapped.sent).toHaveLength(0);
+    expect(swapped.audits).toHaveLength(0);
   });
 
   test('[ASVS v5.0.0-4.1.5] run은 보내기 전에 키 목록·역할·시간·창을 다시 확인한다', async () => {

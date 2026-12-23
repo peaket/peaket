@@ -322,7 +322,7 @@ describe('F-02-7-local moto KMS·S3·Valkey 실제 받는 쪽', () => {
 
     const result = await readResult(id);
     expect(result).toBeDefined();
-    expect(Object.keys(result!).sort()).toEqual(['applied', 'commandId', 'failed', 'finishedAtMs', 'outcome', 'postReviewRequired', 'type', 'v']);
+    expect(Object.keys(result!).sort()).toEqual(['applied', 'bundleSha256', 'commandId', 'failed', 'finishedAtMs', 'outcome', 'postReviewRequired', 'type', 'v']);
     expect(result).toMatchObject({ v: 1, type: 'result', commandId: id, outcome: 'APPLIED', postReviewRequired: false, failed: [] });
     expect(result!.applied).toHaveLength(1);
     expect(result!.applied[0]).toMatchObject({ service: SERVICE, address: `127.0.0.1:${admissionPort}`, podName: 'admission-f027-local', appliedVersion: file.bundle.version });
