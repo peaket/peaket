@@ -45,6 +45,10 @@ export interface InvestigationStore {
   putCase(c: FraudCaseRecord, o?: CaseWriteOptions): Promise<CaseWriteOutcome | undefined>;
   getCase(caseId: string): Promise<FraudCaseRecord | null>;
   findCaseByCluster(clusterId: string): Promise<FraudCaseRecord | null>;
+  /**
+   * 만든 시각, 사건 ID 순. 커서는 앞 쪽의 마지막 사건 ID이고, 다음 쪽은 그 사건의 저장된 (만든 시각, ID) 바로 뒤부터다.
+   * 모르는 커서면 InvalidCaseCursorError를 던진다(빈 쪽을 주면 목록이 끝난 것으로 보인다)
+   */
   listCases(q: {
     eventId?: string;
     status?: readonly FraudCaseStatus[];
@@ -118,6 +122,15 @@ export class CaseAlreadyExistsError extends Error {
   constructor() {
     super('이 묶음으로 만든 사건이 이미 있습니다');
     this.name = 'CaseAlreadyExistsError';
+  }
+}
+
+/** 사건 목록의 커서가 가리키는 사건이 없다. DB 판과 메모리 판이 같은 이름을 쓴다 */
+export class InvalidCaseCursorError extends Error {
+  readonly code = 'CASE_CURSOR_INVALID';
+  constructor() {
+    super('사건 목록의 커서가 올바르지 않습니다');
+    this.name = 'InvalidCaseCursorError';
   }
 }
 

@@ -23,9 +23,11 @@ import type {
   IdempotentWrite,
   InvestigationStore,
 } from '../../domain/ports.js';
+import { InvalidCaseCursorError } from '../../domain/ports.js';
 import { fraudCase, fraudCaseEvent, fraudCluster, fraudClusterMember, fraudClusterRun, fraudSnapshot } from './schema.js';
 
 const OPEN: readonly FraudCaseStatus[] = ['INVESTIGATING', 'APPEAL_PENDING', 'DECISION_PENDING', 'ACTIONED', 'OBJECTED'];
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
 const scoreRank = (b: FraudClusterRecord['scoreBand']): number => (b === 'HIGH' ? 0 : b === 'MEDIUM' ? 1 : 2);
 const ms = (d: Date | null): number | null => (d === null ? null : d.getTime());
@@ -269,8 +271,10 @@ export class DrizzleInvestigationStore implements InvestigationStore {
     const where = [
       ...(q.eventId ? [eq(fraudCase.eventId, q.eventId)] : []),
       ...(q.status && q.status.length > 0 ? [inArray(fraudCase.status, [...q.status])] : []),
-      ...(q.cursor ? [gt(fraudCase.id, q.cursor)] : []),
+      // 커서 사건의 시각을 DB에서 읽어 견준다. JS로 옮기면 마이크로초가 잘려 같은 밀리초의 사건이 빠지거나 겹친다
+      ...(q.cursor === undefined ? [] : [sql`(${fraudCase.createdAt}, ${fraudCase.id}) > (select c.created_at, c.id from fraud_case c where c.id = ${q.cursor}::uuid)`]),
     ];
+    if (q.cursor !== undefined && !(await this.#caseExists(q.cursor))) throw new InvalidCaseCursorError();
     const rows = await this.db.db
       .select()
       .from(fraudCase)
@@ -284,6 +288,10 @@ export class DrizzleInvestigationStore implements InvestigationStore {
       if (got) items.push(got);
     }
     return { items, nextCursor: rows.length > q.limit ? (page.at(-1)?.id ?? null) : null };
+  }
+  async #caseExists(caseId: string): Promise<boolean> {
+    if (!UUID.test(caseId)) return false;
+    return (await this.db.db.select({ id: fraudCase.id }).from(fraudCase).where(eq(fraudCase.id, caseId)).limit(1)).length > 0;
   }
   async updateCase(c: FraudCaseRecord, expectedVersion: number, events: readonly FraudCaseRecord['events'][number][], o?: CaseWriteOptions): Promise<CaseUpdateOutcome> {
     const idem = o?.idem;

@@ -19,7 +19,7 @@ import {
   type FraudRunRecord,
   type FraudSnapshotRecord,
 } from '../domain/investigation.js';
-import { CaseAlreadyExistsError, type CaseAuditRecord, type IdempotentWrite } from '../domain/ports.js';
+import { CaseAlreadyExistsError, InvalidCaseCursorError, type CaseAuditRecord, type IdempotentWrite } from '../domain/ports.js';
 import type {
   FraudAlerts,
   FraudAppealCopies,
@@ -518,7 +518,10 @@ export class Investigations {
     q: { eventId?: string; status?: readonly FraudCaseRecord['status'][]; cursor?: string; limit: number },
   ): Promise<Record<string, unknown>> {
     await this.authorize(actor, 'FRAUD_CASE_LIST', q.eventId ? { eventId: q.eventId } : {});
-    const page = await this.d.store.listCases(q);
+    const page = await this.d.store.listCases(q).catch((e: unknown) => {
+      if (e instanceof InvalidCaseCursorError) throw problem('invalid-cursor', 400, '커서가 올바르지 않습니다');
+      throw e;
+    });
     const items = page.items.map((c) => this.caseView(c, this.d.now()));
     await this.allow(actor, 'FRAUD_CASE_LIST', q.eventId ? { eventId: q.eventId } : {}, items.length);
     return { items, nextCursor: page.nextCursor };

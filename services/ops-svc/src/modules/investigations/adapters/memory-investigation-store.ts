@@ -17,7 +17,7 @@ import type {
   IdempotentWrite,
   InvestigationStore,
 } from '../domain/ports.js';
-import { CaseAlreadyExistsError } from '../domain/ports.js';
+import { CaseAlreadyExistsError, InvalidCaseCursorError } from '../domain/ports.js';
 
 const clone = <T>(v: T): T => structuredClone(v);
 const OPEN: readonly FraudCaseStatus[] = ['INVESTIGATING', 'APPEAL_PENDING', 'DECISION_PENDING', 'ACTIONED', 'OBJECTED'];
@@ -177,7 +177,9 @@ export class MemoryInvestigationStore implements InvestigationStore {
       .filter((c) => (q.eventId === undefined ? true : c.eventId === q.eventId))
       .filter((c) => (q.status === undefined || q.status.length === 0 ? true : q.status.includes(c.status)))
       .sort((a, b) => a.createdAtMs - b.createdAtMs || cmp(a.caseId, b.caseId));
-    const after = q.cursor ? rows.filter((c) => c.caseId > q.cursor!) : rows;
+    const from = q.cursor === undefined ? undefined : this.cases.get(q.cursor);
+    if (q.cursor !== undefined && !from) throw new InvalidCaseCursorError();
+    const after = from ? rows.filter((c) => c.createdAtMs > from.createdAtMs || (c.createdAtMs === from.createdAtMs && cmp(c.caseId, from.caseId) > 0)) : rows;
     const page = after.slice(0, q.limit);
     return { items: page.map(clone), nextCursor: after.length > q.limit ? (page.at(-1)?.caseId ?? null) : null };
   }
