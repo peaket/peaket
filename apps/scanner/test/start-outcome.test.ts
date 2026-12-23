@@ -45,6 +45,13 @@ test('O-T54 SW-02 ① 서버가 거절한 답은 저장한 같은 회차 목록�
   }
 });
 
+test('O-T54 SW-02 ⑦ 목록에 없는 4xx(400·404, 모르는 종류의 403·409)도 서버가 거절한 답이라 저장한 같은 회차 목록이 있어도 offline이 아니라 목록 받기 거부다', async () => {
+  const f = await outcomeOf();
+  for (const [status, type] of [[400, 'validation-failed'], [404, 'not-found'], [403, 'some-new-refusal'], [409, 'some-new-conflict']] as const) {
+    assert.deepEqual(f({ error: await apiError(status, type), stored, sessionEventId: EVENT }), { kind: 'blocked', setupState: '목록 받기 거부' }, `${status} ${type}`);
+  }
+});
+
 test('O-T54 SW-02 ② 429는 목록 받기 제한이고 Retry-After 초를 함께 준다', async () => {
   const f = await outcomeOf();
   const error = await apiError(429, 'scanner-package-rate-limited', { 'retry-after': '37' });

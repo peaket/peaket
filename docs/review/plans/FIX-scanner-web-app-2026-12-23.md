@@ -41,14 +41,14 @@
 
 ### 앱
 
-제품 코드를 고치기 전 트리(dba296267의 앱)에서 2026-12-23에 돌렸다.
+제품 코드를 고치기 전 트리(dba296267의 앱)에서 2026-12-23에 돌렸다. 수는 시험 리뷰의 지적(RV-09~RV-23)을 반영한 뒤 다시 센 것이다.
 
 | 명령 | 결과 | 까닭 |
 | --- | --- | --- |
-| `pnpm --filter @peaket/scanner test` | 290개 가운데 새 시험 68개 실패, 222개 통과 | 새 모듈 열(upload-groups·verify-mode·override·start-outcome·camera·wake-lock·strip-view·device-sync·qr-codes·judge-rum)이 없다 47개. 있던 모듈의 새 규칙 21개: 섞인 회차를 한 묶음으로 토큰과 함께 보냄, 4xx 뒤 멈춤(서비스 워커 포함), `mode`·`seatLabel`·`eventIdOf`·`putPlacement`·`retryAfterSec`·`closeReports`·`staff`가 없음, 이상 표시를 첫 쪽만 받음 |
-| `playwright test -c playwright.scanner-scan.config.mjs live-wiring.spec`(tools/web-checks, 운영 빌드, 묶음 일곱으로 나눠) | 60개 가운데 57개 실패, 3개 통과 | 섞인 회차를 한 묶음으로 올림(SW-01), 까닭 대신 퍼블리싱 '준비 중'이 보임(SW-02), 연결이 끊기면 저장한 목록이 있어도 [스캔 시작]이 막힘(SW-03), 영상 1px·판정마다 `getUserMedia`(SW-04), 카메라 실패를 삼킴(SW-05), `wakeLock` 요청 0번(SW-06), 버튼·배치 칸·점검표·배너·최근 판정이 없음(SW-07·08·11·20), 영문 종류 이름과 다시 받지 않음(SW-12), 퍼블리싱 값 네 가지가 근무 준비에 보임(SW-13), 닉네임·까닭·남은 건수 없음(SW-14·15), 로그인 화면에서 올리기·보고 0번(SW-16·17), 부스·등록 카메라 0번(SW-19), `/_t/rum` 0번(SW-21), `hasMore`를 이어 받지 않고 읽지 못한 키 뒤 목록을 다시 받지 않음(SW-23) |
+| `pnpm --filter @peaket/scanner test` | 293개 가운데 새 시험 69개 실패, 224개 통과(목록에서 빠져 있던 `config.test.ts` 두 개를 더했다) | 새 모듈 열(upload-groups·verify-mode·override·start-outcome·camera·wake-lock·strip-view·device-sync·qr-codes·judge-rum)이 없다 48개. 있던 모듈의 새 규칙 21개: 섞인 회차를 한 묶음으로 토큰과 함께 보냄, 4xx 뒤 멈춤(서비스 워커 포함), `mode`·`seatLabel`·`eventIdOf`·`putPlacement`·`retryAfterSec`·`closeReports`·`staff`가 없음, 이상 표시를 첫 쪽만 받음 |
+| `playwright test -c playwright.scanner-scan.config.mjs live-wiring.spec`(tools/web-checks, 운영 빌드, 묶음 아홉으로 나눠) | 72개 가운데 68개 실패, 4개 통과 | 섞인 회차를 한 묶음으로 올림(SW-01), 까닭 대신 퍼블리싱 '준비 중'이 보임(SW-02), 연결이 끊기면 저장한 목록이 있어도 [스캔 시작]이 막힘(SW-03), 영상 1px·판정마다 `getUserMedia`(SW-04), 카메라 실패를 삼킴(SW-05), `wakeLock` 요청 0번(SW-06), 버튼·배치 칸·점검표·배너·최근 판정이 없음(SW-07·08·11·20), 영문 종류 이름과 다시 받지 않음(SW-12), 퍼블리싱 값 네 가지가 근무 준비에 보임(SW-13), 닉네임·까닭·남은 건수 없음(SW-14·15), 로그인 화면에서 올리기·보고 0번(SW-16·17), 부스·등록 카메라 0번(SW-19), `/_t/rum` 0번(SW-21), `hasMore`를 이어 받지 않고 읽지 못한 키 뒤 목록을 다시 받지 않음(SW-23) |
 
-처음부터 통과한 새 시험(회귀 막이) 여섯: SW-01 ⑧·⑫(연결 끊김·5xx·429·폐기면 멈춤), SW-08 ④(확인 스캔도 취소·구역·만료는 거부), SW-04 ③(판정 중 디코딩 멈춤. 지금은 카메라째 꺼서 통과한다), SW-07 ⑫ 둘(일반 스태프·대리에게 버튼 없음. 지금은 누구에게도 없다).
+처음부터 통과한 새 시험(회귀 막이) 일곱: SW-01 ⑧·⑫(연결 끊김·5xx·429·폐기면 멈춤), SW-08 ④(확인 스캔도 취소·구역·만료는 거부), SW-04 ③(판정 중 디코딩 멈춤. 지금은 카메라째 꺼서 통과한다), SW-07 ⑫ 둘(일반 스태프·대리에게 버튼 없음. 지금은 누구에게도 없다), SW-22 ⑤(운영 헤더로 앱이 뜸). SW-22 ⑤는 헤더를 일부러 틀리게 해 떨어지는 것을 봤다: `'wasm-unsafe-eval'`을 빼면 디코딩이 오류, `camera=()`면 카메라 0개, `worker-src 'none'`이면 Worker 답이 없다.
 
 고친 있던 시험:
 

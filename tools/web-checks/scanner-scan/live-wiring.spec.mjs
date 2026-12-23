@@ -1,7 +1,8 @@
-// O-T54 스캐너 웹의 끊긴 연결 화면 시험(계획 docs/review/plans/FIX-scanner-web-2026-12-23.md §3 SW-01~08·11~17·19~21·23).
+// O-T54 스캐너 웹의 끊긴 연결 화면 시험(계획 docs/review/plans/FIX-scanner-web-2026-12-23.md §3 SW-01~08·11~17·19~23).
 // 정본: docs/features/offline-gate.md §6.2~§6.5·§7.3·§9.1, docs/design/d5-screen-blueprint.md §8, docs/adr/0521-scanner-app-live-wiring.md. 화면 문구는 계획 §3 '화면 문구'.
 // 순수 모듈의 경계 값은 apps/scanner/test가 보고, 여기서는 운영 빌드의 화면·카메라·요청이 실제로 이어졌는지만 본다. 무대와 대역은 live-stage.mjs.
 import { expect, test } from '@playwright/test';
+import { staticAppHeaders } from '../../../packages/config/headers/security-headers.mjs';
 import {
   advance,
   CANCELLED,
@@ -13,6 +14,7 @@ import {
   EVENT,
   flagOf,
   goInApp,
+  holdText,
   HOUR,
   kst,
   LEAD,
@@ -22,6 +24,7 @@ import {
   queued,
   scannerServer,
   SEAT,
+  SESSION,
   setOffline,
   showText,
   showTicket,
@@ -32,6 +35,7 @@ import {
   T1,
   T2,
   T3,
+  ticketQr,
   tokenFor,
   verdict,
   viewfinderText,
@@ -55,6 +59,13 @@ const camera = (page) => page.evaluate(() => ({ calls: window.__camera.calls, li
 const wake = (page) => page.evaluate(() => window.__wake.requests);
 const strip = (page) => page.getByRole('banner');
 const scanBodies = (s) => s.sent('scans').flatMap((r) => r.body);
+/** 현장 책임자에게만 있는 것 셋 */
+const leadTools = (page) => [
+  page.getByRole('button', { name: '예외 통과', exact: true }),
+  page.getByRole('button', { name: '확인 스캔', exact: true }),
+  page.getByRole('link', { name: '현장 관리' }),
+];
+const SIZES = [['휴대폰 세로', { width: 390, height: 844 }], ['휴대폰 가로', { width: 780, height: 360 }], ['태블릿', { width: 768, height: 1024 }]];
 const overrideDialog = (page) => page.getByRole('dialog', { name: '예외 통과' });
 
 // ---- SW-01 업로드 ----
@@ -123,17 +134,27 @@ test('O-T54 SW-02 ⑥ 429면 목록 받기 제한을 보이고, Retry-After초�
 });
 
 // ---- SW-03 연결 끊김 ----
+const unreachable = { '연결 끊김': (s) => (s.offline = true), 503: (s) => (s.fail.shift = { status: 503, type: 'scanner-auth-unavailable' }) };
 for (const c of [
-  { name: '연결 끊김', set: (s) => (s.offline = true) },
-  { name: '503', set: (s) => (s.fail.shift = { status: 503, type: 'scanner-auth-unavailable' }) },
+  { why: '연결 끊김', who: '책임자', staff: LEAD, lead: true },
+  { why: '503', who: '일반 스태프', staff: {}, lead: false },
+  { why: '연결 끊김', who: '대리 승인', staff: { proxy: true }, lead: false },
+  // 서버는 책임자라고 알지만 기기가 역할을 모른다(ScannerTokenStaff가 없던 때의 세션). 모르면 일반 스태프다
+  { why: '연결 끊김', who: '역할을 모르는 세션', staff: LEAD, lead: false, withStaff: false },
 ]) {
-  test(`O-T54 SW-03 ③ ${c.name}, 저장한 목록이 같은 회차면 근무 준비에서 [스캔 시작]이 열리고 판정한다`, async ({ page }) => {
-    const { s, wallet } = await stage(page);
+  test(`O-T54 SW-03 ③ ${c.why}으로 앱을 새로 켜도 저장한 목록이 같은 회차면 [스캔 시작]이 열려 판정하고, 역할은 저장한 세션을 따른다(${c.who})`, async ({ page }) => {
+    const { s, wallet } = await stage(page, { staff: c.staff });
+    if (c.withStaff === false) await signIn(page, s, EVENT, { withStaff: false });
     await startShift(page);
-    c.set(s);
+    unreachable[c.why](s);
     await page.goto('/setup?live=1');
     await expect(startButton(page)).toBeEnabled();
     await startButton(page).click();
+    await expect(viewfinderText(page)).toBeVisible();
+    for (const tool of leadTools(page)) {
+      if (c.lead) await expect(tool).toBeVisible();
+      else await expect(tool).toHaveCount(0);
+    }
     await showTicket(page, wallet, T1);
     await expect(verdict(page)).toContainText('통과');
   });
@@ -145,6 +166,10 @@ test('O-T54 SW-03 ④ 저장한 목록이 다른 회차면 연결 안내와 [다
   // 다음 근무: 다른 회차로 로그인했는데 서버에 닿지 않는다
   s.offline = true;
   await signIn(page, s, OTHER_EVENT);
+  await page.goto('/scan?live=1');
+  await expect(page.getByText('준비 안 됨')).toBeVisible();
+  await expect(viewfinderText(page)).toHaveCount(0);
+  expect((await camera(page)).calls, '옛 회차 목록으로 판정을 열지 않는다').toBe(0);
   await page.goto('/setup?live=1');
   await expect(page.getByText('스캐너 서버에 닿지 못했습니다')).toBeVisible();
   const retry = page.getByRole('button', { name: '다시 시도' });
@@ -156,35 +181,38 @@ test('O-T54 SW-03 ④ 저장한 목록이 다른 회차면 연결 안내와 [다
 });
 
 // ---- SW-04·05 카메라 ----
-test('O-T54 SW-04 ① 카메라 영상이 네모 뒤에 실제 크기로 보인다', async ({ page }) => {
-  await stage(page);
-  await startShift(page);
-  const video = page.locator('video');
-  await expect(video).toBeVisible();
-  await expect.poll(() => video.evaluate((v) => v.videoWidth > 0 && !v.paused)).toBe(true);
-  const box = await video.boundingBox();
-  const frame = await page.locator('.vf-frame').boundingBox();
-  expect(box.x).toBeLessThanOrEqual(frame.x);
-  expect(box.y).toBeLessThanOrEqual(frame.y);
-  expect(box.x + box.width).toBeGreaterThanOrEqual(frame.x + frame.width);
-  expect(box.y + box.height).toBeGreaterThanOrEqual(frame.y + frame.height);
-  // 조상까지 곱한 불투명도가 1이고, 안내 글은 영상에 가리지 않는다
-  expect(
-    await video.evaluate((v) => {
-      let o = 1;
-      for (let e = v; e; e = e.parentElement) o *= Number(getComputedStyle(e).opacity);
-      return o;
-    }),
-  ).toBe(1);
-  expect(
-    await viewfinderText(page).evaluate((el) => {
-      const r = el.getBoundingClientRect();
-      const stack = document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2);
-      const video = stack.findIndex((x) => x.tagName === 'VIDEO');
-      return video === -1 || stack.indexOf(el) < video;
-    }),
-  ).toBe(true);
-});
+for (const [name, size] of SIZES) {
+  test(`O-T54 SW-04 ① 카메라 영상이 네모 뒤에 실제 크기로 보인다(${name})`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await stage(page);
+    await startShift(page);
+    const video = page.locator('video');
+    await expect(video).toBeVisible();
+    await expect.poll(() => video.evaluate((v) => v.videoWidth > 0 && !v.paused)).toBe(true);
+    const box = await video.boundingBox();
+    const frame = await page.locator('.vf-frame').boundingBox();
+    expect(box.x).toBeLessThanOrEqual(frame.x);
+    expect(box.y).toBeLessThanOrEqual(frame.y);
+    expect(box.x + box.width).toBeGreaterThanOrEqual(frame.x + frame.width);
+    expect(box.y + box.height).toBeGreaterThanOrEqual(frame.y + frame.height);
+    // 조상까지 곱한 불투명도가 1이고, 안내 글은 영상에 가리지 않는다
+    expect(
+      await video.evaluate((v) => {
+        let o = 1;
+        for (let e = v; e; e = e.parentElement) o *= Number(getComputedStyle(e).opacity);
+        return o;
+      }),
+    ).toBe(1);
+    expect(
+      await viewfinderText(page).evaluate((el) => {
+        const r = el.getBoundingClientRect();
+        const stack = document.elementsFromPoint(r.x + r.width / 2, r.y + r.height / 2);
+        const video = stack.findIndex((x) => x.tagName === 'VIDEO');
+        return video === -1 || stack.indexOf(el) < video;
+      }),
+    ).toBe(true);
+  });
+}
 
 test('O-T54 SW-04 ② 판정을 세 번 해도 카메라 요청은 한 번이고, 화면을 떠나면 카메라가 꺼진다', async ({ page }) => {
   const { s, wallet } = await stage(page);
@@ -228,6 +256,7 @@ test('O-T54 SW-05 ② 권한을 기다리면 허용 안내를, 허용하면 뷰�
   await stage(page, { camera: 'pending' });
   await startShift(page);
   await expect(page.getByRole('heading', { name: '카메라 권한을 허용해 주세요' })).toBeVisible();
+  await expect.poll(async () => (await camera(page)).calls).toBe(1);
   await page.evaluate(() => window.__camera.allow());
   await expect(viewfinderText(page)).toBeVisible();
   await expect(page.getByRole('heading', { name: '카메라 권한을 허용해 주세요' })).toHaveCount(0);
@@ -358,7 +387,14 @@ test('O-T54 SW-07 ⑪ 취소 티켓은 고를 수 없고, 이미 입장한 티�
   await dialog.getByRole('radio', { name: new RegExp(SEAT[ENTERED]) }).check();
   await expect(dialog).toContainText('이미 입장한 티켓입니다');
   await dialog.getByRole('combobox', { name: '사유' }).selectOption({ label: '기타' });
-  await dialog.getByRole('button', { name: '예외 통과 기록' }).click();
+  const record = dialog.getByRole('button', { name: '예외 통과 기록' });
+  await expect(record).toBeEnabled();
+  // 검색어를 바꿔 고른 티켓이 목록에서 사라지면 보이지 않는 티켓을 기록할 수 없다
+  await dialog.getByRole('searchbox', { name: '좌석 표시 검색' }).fill('K구역 3열 5');
+  await expect(record).toBeDisabled();
+  await dialog.getByRole('searchbox', { name: '좌석 표시 검색' }).fill('K구역 4열');
+  await dialog.getByRole('radio', { name: new RegExp(SEAT[ENTERED]) }).check();
+  await record.click();
   await expect(verdict(page)).toContainText(SEAT[ENTERED]);
 });
 
@@ -367,8 +403,21 @@ for (const [who, staff] of [['일반 스태프', {}], ['대리 승인 세션', {
     await stage(page, { staff });
     await startShift(page);
     await expect(viewfinderText(page)).toBeVisible();
-    await expect(page.getByRole('button', { name: /예외 통과|확인 스캔/ })).toHaveCount(0);
-    await expect(page.getByRole('link', { name: '현장 관리' })).toHaveCount(0);
+    for (const tool of leadTools(page)) await expect(tool).toHaveCount(0);
+  });
+}
+
+for (const [name, size] of SIZES) {
+  test(`O-T54 SW-07 ⑬ 책임자는 [예외 통과]·[확인 스캔]·[현장 관리]를 보고 누를 수 있다(${name})`, async ({ page }) => {
+    await page.setViewportSize(size);
+    await stage(page, { staff: LEAD });
+    await startShift(page);
+    const [override, verify, manage] = leadTools(page);
+    await expect(manage).toBeVisible();
+    await verify.click();
+    await expect(page.getByRole('button', { name: '확인 스캔 대기(한 번)' })).toBeVisible();
+    await override.click();
+    await expect(overrideDialog(page)).toBeVisible();
   });
 }
 
@@ -387,6 +436,30 @@ test('O-T54 SW-08 ⑧ 확인 스캔은 이미 입장한 티켓도 통과와 입�
   await expect(verdict(page)).toContainText('이미 입장한 티켓입니다');
   await advance(page, s, 5_000);
   await expect.poll(() => scanBodies(s).map((b) => [b.method, b.result]).sort()).toEqual([['QR', 'REJECT'], ['VERIFY', 'PASS']]);
+});
+
+test('O-T54 SW-08 ⑪ 3초 안에 다시 읽혀 버린 같은 QR은 확인 스캔의 한 번을 쓰지 않는다', async ({ page }) => {
+  const { wallet } = await stage(page, { staff: LEAD });
+  await startShift(page);
+  await page.clock.pauseAt((await page.evaluate(() => Date.now())) + 1_000); // 이 뒤로는 시계를 민 만큼만 타이머가 돈다
+  const raw = await ticketQr(page, wallet, ENTERED);
+  await showText(page, raw);
+  await page.clock.runFor(400);
+  await expect(verdict(page)).toContainText('이미 입장한 티켓입니다');
+  await page.getByRole('button', { name: '확인 스캔', exact: true }).click();
+  await page.clock.runFor(2_000);
+  await expect(verdict(page)).toHaveCount(0);
+  // 첫 읽기 뒤 많아야 2.7초: 버린다
+  await showText(page, raw);
+  await page.clock.runFor(300);
+  await expect.poll(() => page.evaluate(() => window.__qr)).toBeUndefined();
+  await expect(verdict(page)).toHaveCount(0);
+  await expect(page.getByRole('button', { name: '확인 스캔 대기(한 번)' })).toHaveAttribute('aria-pressed', 'true');
+  // 3초가 지난 다음 읽기가 그 한 번이다
+  await page.clock.runFor(700);
+  await showText(page, raw);
+  await page.clock.runFor(300);
+  await expect(verdict(page)).toContainText('입장 기록 안 함');
 });
 
 test('O-T54 SW-08 ⑨ 확인 스캔을 켜고 60초 동안 찍지 않으면 저절로 풀려 입장 판정을 한다', async ({ page }) => {
@@ -486,6 +559,8 @@ for (const [allowed, label] of [[false, '불허 회차에서는 고를 수 없�
 test('O-T54 SW-11 ⑥ 오프라인이면 마지막 목록을 남기고 배치 바꾸기를 막으며 까닭을 보인다', async ({ page }) => {
   const { s } = await stage(page, { staff: LEAD });
   await openDevices(page);
+  await choose(page, { device: '북문-08', zone: '남문' });
+  await expect(placeButton(page), '전제: 온라인이면 누를 수 있다').toBeEnabled();
   await setOffline(page, s, true);
   await expect(page.getByText('오프라인: 배치 변경·부스 허용은 연결된 뒤에 됩니다')).toBeVisible();
   await expect(page.getByRole('cell', { name: '북문-08' })).toBeVisible();
@@ -537,7 +612,7 @@ test('O-T54 SW-12 ⑥ 현장 관리를 오프라인에서 열었다가 연결되
 
 // ---- SW-13 퍼블리싱 값 없음 ----
 /** fixtures/scanner.ts·manage-demo.ts·LoginScreen·SetupScreen·SystemScreen에 박힌 값. 무대의 값(바람·북문·K구역)과 겹치지 않는다 */
-const PUBLISHED = ['하늘', '도윤', '동문', '스텔라', '피켓엔터', 'LUMEN', 'WDJB', 'KTNB', '82%', '48213', '48291', '+0.4초', '마지막 업로드 18:42', '18:41에', '18:41 수신', '18:44 수신', '18:44 허용', '대기 12', '12건', 'R구역', 'S구역', 'A구역', '40초 뒤', '12:40', '18초 뒤 자동으로'];
+const PUBLISHED = ['하늘', '도윤', '동문', '스텔라', '피켓엔터', 'LUMEN', 'WDJB', 'KTNB', '82%', '48213', '48291', '+0.4초', '마지막 업로드 18:42', '18:41에', '18:41 수신', '18:44 수신', '18:44 허용', '대기 12', '12건', 'R구역', 'S구역', 'A구역', '40초 뒤', '12분 40초', '10/25', '13:30~22:00', '18초 뒤 자동으로'];
 async function expectNoPublished(page, where) {
   const text = await page.locator('body').innerText();
   expect(PUBLISHED.filter((v) => text.includes(v)), where).toEqual([]);
@@ -609,7 +684,7 @@ test('O-T54 SW-13 ⑦ 대리 승인 세션의 띠는 대리 권한을 보인다'
 async function waitingUpdate(page) {
   await page.addInitScript(() => {
     const registration = Object.assign(new EventTarget(), { waiting: { postMessage() {} }, installing: null, active: {}, update: async () => undefined });
-    const container = Object.assign(new EventTarget(), { ready: Promise.resolve(registration), controller: null, register: async () => registration, getRegistration: async () => registration });
+    const container = Object.assign(new EventTarget(), { ready: Promise.resolve(registration), controller: { postMessage() {} }, register: async () => registration, getRegistration: async () => registration });
     Object.defineProperty(Navigator.prototype, 'serviceWorker', { get: () => container, configurable: true });
   });
 }
@@ -684,6 +759,7 @@ const INVALID = { status: 401, type: 'unauthorized', headers: { 'www-authenticat
 for (const c of [
   { name: '역할 유효 끝이 지난 401로', until: 30 * 60_000, wait: 31 * 60_000, set: (s) => (s.fail.changes = INVALID), text: '근무 시간이 끝나 로그아웃되었습니다' },
   { name: '기기 폐기 변경분으로', until: HOUR, wait: 60_000, set: (s) => (s.changes = [{ seq: 11, kind: 'SESSION_TERMINATED', payload: { v: 1, deviceId: DEVICE, reason: 'DEVICE_REVOKED' } }]), text: '이 기기가 폐기되었습니다' },
+  { name: '기기 폐기 403(확인 코드 요청도 403)으로', until: HOUR, wait: 60_000, set: (s) => (s.fail.changes = s.fail.authorize = { status: 403, type: 'device-revoked' }), text: '이 기기가 폐기되었습니다' },
   { name: '까닭을 모르는 401로', until: HOUR, wait: 60_000, set: (s) => (s.fail.changes = INVALID), text: '세션이 끝나 로그아웃되었습니다' },
 ]) {
   test(`O-T54 SW-15 ② ${c.name} 세션이 끝나면 로그인 화면이 그 까닭만 알린다`, async ({ page }) => {
@@ -717,25 +793,53 @@ test('O-T54 SW-15 ③ SW-16 ④ 오프라인 로그아웃은 못 올린 건수�
 });
 
 // ---- SW-17 마감 보고 ----
-for (const reload of [false, true]) {
-  test(`O-T54 SW-17 ⑩ 로그아웃한 뒤 역할 유효 끝(공연 종료 2시간 뒤)이 되면 기기 인증만으로 큐 비움 보고를 한 번 한다${reload ? '(새로고침 뒤에도)' : ''}`, async ({ page }) => {
-    // 역할 유효 끝 = endsAt + 2시간 = 지금부터 10분 뒤. 배정 끝(validUntil, 1시간 뒤)보다 이르다
-    const { s } = await stage(page, { state: { endsAt: new Date(Date.now() - 2 * HOUR + 10 * 60_000).toISOString() } });
+const closing = (s) => s.sent('queueReport').filter((r) => r.authorization === null).map((r) => [r.path, r.body]);
+const closed = (eventId) => [`/v1/scanner/queue-reports/${eventId}`, { pendingUploads: 0 }];
+const minutes = async (page, s, n) => {
+  for (let i = 0; i < n; i++) await advance(page, s, 60_000);
+};
+const inTenMinutes = () => Date.now() + 10 * 60_000;
+
+for (const c of [
+  // 배정 끝(validUntil, 1시간 뒤)보다 공연 종료 + 2시간이 먼저다
+  { name: '공연 종료 2시간 뒤', make: () => ({ state: { endsAt: new Date(inTenMinutes() - 2 * HOUR).toISOString() } }), reload: false },
+  { name: '공연 종료 시각을 모르면 배정의 끝, 새로고침 뒤에도', make: () => ({ staff: { validUntil: new Date(inTenMinutes()).toISOString() } }), reload: true },
+]) {
+  test(`O-T54 SW-17 ⑩ 로그아웃한 뒤 역할 유효 끝(${c.name})이 되면 기기 인증만으로 큐 비움 보고를 한 번 한다`, async ({ page }) => {
+    const { s } = await stage(page, c.make());
     await startShift(page);
     await expect.poll(() => s.count('readiness')).toBe(1);
     await page.getByRole('button', { name: '로그아웃' }).click();
     await expect(page).toHaveURL(/\/login/);
-    if (reload) await page.goto('/login?live=1');
-    const closing = () => s.sent('queueReport').filter((r) => r.authorization === null).map((r) => [r.path, r.body]);
-    for (let i = 0; i < 9; i++) await advance(page, s, 60_000);
-    expect(closing()).toEqual([]);
-    for (let i = 0; i < 3; i++) await advance(page, s, 60_000);
-    const once = [[`/v1/scanner/queue-reports/${EVENT}`, { pendingUploads: 0 }]];
-    await expect.poll(closing).toEqual(once);
-    for (let i = 0; i < 3; i++) await advance(page, s, 60_000);
-    expect(closing()).toEqual(once);
+    if (c.reload) await page.goto('/login?live=1');
+    await minutes(page, s, 9);
+    expect(closing(s)).toEqual([]);
+    await minutes(page, s, 3);
+    await expect.poll(() => closing(s)).toEqual([closed(EVENT)]);
+    await minutes(page, s, 3);
+    expect(closing(s)).toEqual([closed(EVENT)]);
   });
 }
+
+test('O-T54 SW-17 ⑪ 다음 회차로 로그인해 판정 화면에 있어도 지난 회차의 끝에 보고하며, 근무 준비를 두 번 한 회차도 한 번만 보고한다', async ({ page }) => {
+  const { s } = await stage(page, { state: { endsAt: new Date(inTenMinutes() - 2 * HOUR).toISOString() } });
+  await startShift(page);
+  await expect.poll(() => s.count('readiness')).toBe(1);
+  await startShift(page);
+  await expect.poll(() => s.count('readiness')).toBe(2);
+  s.eventId = OTHER_EVENT;
+  s.endsAt = new Date(Date.now()).toISOString(); // 다음 회차의 역할 유효 끝은 2시간 뒤다
+  await signIn(page, s);
+  await startShift(page);
+  await expect.poll(() => s.count('readiness')).toBe(3);
+  await minutes(page, s, 9);
+  expect(closing(s)).toEqual([]);
+  await minutes(page, s, 3);
+  await expect.poll(() => closing(s)).toEqual([closed(EVENT)]);
+  await minutes(page, s, 3);
+  expect(closing(s)).toEqual([closed(EVENT)]);
+  await expect(page).toHaveURL(/\/scan/);
+});
 
 // ---- SW-19 QR로 읽기 ----
 test('O-T54 SW-19 ④ 부스 탭은 틀린 QR을 알리고 계속 읽으며, 부스 QR을 읽으면 바로 확인한다. 손으로 넣는 길도 있다', async ({ page }) => {
@@ -765,6 +869,35 @@ test('O-T54 SW-19 ⑤ 등록 화면은 등록 QR을 읽어 입력 칸을 채우�
   await showText(page, 'https://scanner.peaket.example/enroll#code=KDTW-BMQX-HLRP');
   await expect(page.getByLabel('등록 코드')).toHaveValue('KDTW-BMQX-HLRP');
   expect(s.log.filter((r) => r.path === '/v1/scanner/device-enrollments')).toEqual([]);
+});
+
+test('O-T54 SW-19 ⑥ 부스 QR을 계속 대고 있어도 같은 코드는 한 번만 요청하고 허용 완료가 남으며, 다음 관객의 코드는 읽는다', async ({ page }) => {
+  const { s } = await stage(page, { staff: LEAD });
+  await startShift(page);
+  const seen = new Set();
+  let answer;
+  const first = new Promise((r) => (answer = r));
+  // 부스 코드는 한 번만 쓸 수 있다: 같은 코드의 두 번째 요청은 410이다
+  s.fail.booth = async (r) => {
+    if (seen.has(r.body.boothCode)) return { status: 410, type: 'booth-code-expired' };
+    seen.add(r.body.boothCode);
+    if (seen.size === 1) await first;
+    return undefined;
+  };
+  await goInApp(page, '/manage?live=1&tab=booth');
+  await expect.poll(async () => (await camera(page)).live).toBe(1);
+  await holdText(page, 'K7QD2M9X');
+  await expect.poll(() => s.count('booth')).toBe(1);
+  await page.clock.runFor(1_000);
+  expect(s.count('booth'), '답을 기다리는 동안').toBe(1);
+  answer();
+  await expect(page.getByText(/부스 허용 완료/)).toBeVisible();
+  await page.clock.runFor(4_000);
+  expect(s.count('booth'), '허용한 뒤').toBe(1);
+  await expect(page.getByText(/부스 허용 완료/)).toBeVisible();
+  await expect(page.getByText(/부스 코드가 만료되었습니다/)).toHaveCount(0);
+  await holdText(page, 'ABCD2345');
+  await expect.poll(() => s.sent('booth').map((r) => r.body.boothCode)).toEqual(['K7QD2M9X', 'ABCD2345']);
 });
 
 // ---- SW-20 판정 화면의 상태와 점검 ----
@@ -823,7 +956,7 @@ test('O-T54 SW-20 ④ 태블릿 판정 화면은 이 기기의 최근 판정 10�
 
 test('O-T54 SW-20 ⑤ 기기 탭의 준비 점검 셋 가운데 모든 기기 준비는 서버 값이고, 나머지 둘은 책임자가 고른다', async ({ page }) => {
   const placed = (over) => ({ placement: { gateZone: '북문', mode: 'IN', version: 1 }, ready: true, pendingUploads: 0, ...over });
-  const devices = [placed({ deviceId: DEVICE, name: '북문-07' }), placed({ deviceId: DEVICE_2, name: '북문-08', ready: false })];
+  const devices = [placed({ deviceId: DEVICE, name: '북문-07' }), placed({ deviceId: DEVICE_2, name: '북문-08', ready: false }), { deviceId: DEVICE_3, name: '예비-09', ready: false, pendingUploads: 0 }];
   const { s } = await stage(page, { staff: LEAD, state: { devices } });
   await openDevices(page);
   const all = page.getByRole('checkbox', { name: '모든 기기 준비' });
@@ -834,9 +967,15 @@ test('O-T54 SW-20 ⑤ 기기 탭의 준비 점검 셋 가운데 모든 기기 �
     await box.check();
     await expect(box).toBeChecked();
   }
-  s.devices = devices.map((d) => ({ ...d, ready: true }));
+  // 배치된 기기만 센다: 배치 없는 예비 기기가 준비 전이어도 켜진다
+  s.devices = devices.map((d) => ({ ...d, ready: d.placement !== undefined }));
   await page.goto('/manage?live=1&tab=devices');
   await expect(all).toBeChecked();
+  // 배치된 기기가 하나도 없으면 꺼짐이다
+  s.devices = devices.map(({ placement: _, ...d }) => ({ ...d, ready: true }));
+  await page.goto('/manage?live=1&tab=devices');
+  await expect(page.getByRole('cell', { name: '북문-08' })).toBeVisible();
+  await expect(all).not.toBeChecked();
 });
 
 // ---- SW-21 판정 시간 지표 ----
@@ -867,7 +1006,7 @@ test('O-T54 SW-21 ⑥ 판정 시간을 60초마다 /_t/rum으로 보내고, 본�
     expect(x.marks.scan_judge_ms).toBeGreaterThanOrEqual(0);
   }
   const text = rum.map((r) => r.text).join('\n');
-  for (const secret of [T1, T2, DEVICE, EVENT, s.staff.nickname, 'acc-1', SEAT[T1], SEAT[T2], tokenFor(EVENT).split('.')[2], '북문', wallet.keyId]) expect(text.includes(secret), secret).toBe(false);
+  for (const secret of [T1, T2, DEVICE, EVENT, SESSION, s.staff.nickname, 'acc-1', SEAT[T1], SEAT[T2], tokenFor(EVENT).split('.')[2], '북문', wallet.keyId]) expect(text.includes(secret), secret).toBe(false);
 });
 
 // ---- SW-23 변경분 이어 받기 ----
@@ -897,4 +1036,39 @@ test('O-T54 SW-23 ② 변경분에 읽지 못한 키가 있으면 다음 동기�
   await advance(page, s, 60_000);
   await expect.poll(() => s.count('changes')).toBeGreaterThan(1);
   expect(s.count('package')).toBe(packages + 1);
+});
+
+// ---- SW-22 운영 응답 헤더 ----
+test("O-T54 SW-22 ⑤ 운영 헤더(staticAppHeaders('scanner'))를 실어도 로그인·근무 준비·판정 화면이 뜨고 카메라와 Worker가 돌며 CSP 위반이 없다 [ASVS v5.0.0-3.4.3]", async ({ page, baseURL }) => {
+  const headers = staticAppHeaders('scanner');
+  const applied = [];
+  await page.route(`${baseURL}/**`, async (route) => {
+    const response = await route.fetch();
+    applied.push(route.request().resourceType());
+    await route.fulfill({ response, headers: { ...response.headers(), ...Object.fromEntries(Object.entries(headers).map(([k, v]) => [k.toLowerCase(), v])) } });
+  });
+  // 화면의 위반 사건과, 화면 밖(Worker)의 위반까지 잡는 콘솔 글
+  const violations = [];
+  await page.exposeFunction('__cspViolation', (v) => void violations.push(v));
+  await page.addInitScript(() => document.addEventListener('securitypolicyviolation', (e) => window.__cspViolation(`${e.effectiveDirective} ${e.blockedURI}`)));
+  page.on('console', (m) => {
+    if (/Content Security Policy|Permissions policy/i.test(m.text())) violations.push(m.text());
+  });
+
+  const wallet = await walletKey();
+  await page.clock.install();
+  await deviceStage(page, { realDecode: true });
+  const s = await scannerServer(page, wallet);
+  const response = await page.goto('/login?live=1');
+  expect(response.headers()['content-security-policy']).toBe(headers['Content-Security-Policy']);
+  await expect(page.getByText('BCDF-GHJ1')).toBeVisible();
+  await signIn(page, s);
+  await startShift(page);
+  await expect.poll(async () => (await camera(page)).live).toBe(1);
+  // 진짜 디코더가 가짜 카메라 영상을 읽고 'QR 없음'으로 답한다('wasm-unsafe-eval'이나 worker-src가 막히면 이 답이 오지 않는다)
+  await expect.poll(() => page.evaluate(() => window.__decodeReplies)).toContain('EMPTY');
+  await showTicket(page, wallet, T1);
+  await expect(verdict(page)).toContainText('통과');
+  expect(applied).toEqual(expect.arrayContaining(['document', 'script', 'stylesheet']));
+  expect(violations).toEqual([]);
 });

@@ -69,7 +69,7 @@ export const flagOf = (n, over = {}) => ({ flagId: `flag-${n}`, ticketId: T1, se
 
 /**
  * 스캐너 API 대역. 돌려준 s의 칸을 시험 도중에 바꾸면 다음 요청부터 그 값으로 답한다.
- * - s.fail[이름](shift·package·changes·scans·placement): { status, type, headers? }를 두면 그 경로가 그 Problem으로 답한다. 함수면 요청(본문·토큰)을 보고 정한다
+ * - s.fail[이름](shift·package·changes·scans·placement): { status, type, headers? }를 두면 그 경로가 그 Problem으로 답한다. 함수면 요청(본문·토큰)을 보고 정한다(약속을 주면 답을 늦춘다)
  * - s.log: 받은 요청 모두 { name, method, path, query, authorization, ifMatch, body }
  */
 export async function scannerServer(page, wallet, o = {}) {
@@ -145,7 +145,7 @@ export async function scannerServer(page, wallet, o = {}) {
     const json = (status, body, extra = {}) => route.fulfill({ status, headers: { ...cors, 'content-type': status < 300 ? 'application/json' : 'application/problem+json', ...extra }, body: JSON.stringify(body) });
     const problem = (f) => json(f.status, { type: `https://peaket.example/problems/${f.type}`, title: f.title ?? '대역 거절', status: f.status }, f.headers);
     const none = () => route.fulfill({ status: 204, headers: cors });
-    const f = typeof s.fail[name] === 'function' ? s.fail[name](entry) : s.fail[name];
+    const f = typeof s.fail[name] === 'function' ? await s.fail[name](entry) : s.fail[name];
     if (f) return problem(f);
     const now = new Date(Date.now() + s.skewMs).toISOString();
     switch (name) {
@@ -224,9 +224,12 @@ export async function scannerServer(page, wallet, o = {}) {
   return Object.assign(s, { count, sent: (name) => s.log.filter((r) => r.name === name) });
 }
 
-/** 카메라 감시와 디코딩 대역을 심는다. camera: ok | denied | broken | pending(권한을 기다림, window.__camera.allow()로 허용) */
-export async function deviceStage(page, { camera = 'ok' } = {}) {
-  await page.addInitScript(({ camera }) => {
+/**
+ * 카메라 감시와 디코딩 대역을 심는다. camera: ok | denied | broken | pending(권한을 기다림, window.__camera.allow()로 허용)
+ * realDecode면 보인 QR이 없을 때 진짜 Worker가 가짜 카메라 영상을 디코딩하게 두고, 그 답을 window.__decodeReplies에 모은다.
+ */
+export async function deviceStage(page, { camera = 'ok', realDecode = false } = {}) {
+  await page.addInitScript(({ camera, realDecode }) => {
     const cam = { mode: camera, calls: 0, tracks: [], allow: () => undefined };
     window.__camera = cam;
     const md = navigator.mediaDevices;
@@ -242,14 +245,22 @@ export async function deviceStage(page, { camera = 'ok' } = {}) {
     };
 
     window.__decodes = 0;
+    // __qr은 한 번 읽히면 사라지고, __heldQr은 치울 때까지 읽을 때마다 읽힌다(카메라 앞에 계속 대고 있는 QR)
     window.__qr = undefined;
+    window.__heldQr = undefined;
+    window.__decodeReplies = [];
     const Native = window.Worker;
     window.Worker = class extends Native {
+      constructor(...args) {
+        super(...args);
+        if (realDecode) this.addEventListener('message', (e) => void (/^decode/.test(e.data?.type) && window.__decodeReplies.push(e.data.reason ?? e.data.type)));
+      }
       postMessage(message, transfer) {
         if (message?.type !== 'decode') return super.postMessage(message, transfer ?? []);
         window.__decodes += 1;
-        const raw = window.__qr;
+        const raw = window.__qr ?? window.__heldQr;
         window.__qr = undefined;
+        if (!raw && realDecode) return super.postMessage(message, transfer ?? []);
         const data = raw ? { type: 'decoded', id: message.id, raw } : { type: 'decode-failed', id: message.id, reason: 'EMPTY' };
         queueMicrotask(() => this.dispatchEvent(new MessageEvent('message', { data })));
         return undefined;
@@ -271,7 +282,7 @@ export async function deviceStage(page, { camera = 'ok' } = {}) {
         return Promise.resolve();
       }
     };
-  }, { camera });
+  }, { camera, realDecode });
 }
 
 /** 화면 꺼짐 방지 대역(W3C Screen Wake Lock의 모양). supported가 거짓이면 API가 없는 브라우저다 */
@@ -303,8 +314,8 @@ const openDb = `(name, version) => new Promise((res, rej) => {
   r.onerror = () => rej(r.error);
 })`;
 
-/** 로그인을 마친 기기: 기기 키(꺼낼 수 없는 CryptoKey)와 스태프 세션을 key-store.ts와 같은 자리에 둔다 */
-export async function signIn(page, s, eventId = s.eventId) {
+/** 로그인을 마친 기기: 기기 키(꺼낼 수 없는 CryptoKey)와 스태프 세션을 key-store.ts와 같은 자리에 둔다. withStaff가 거짓이면 staff 칸이 없던 옛 판이 남긴 세션이다 */
+export async function signIn(page, s, eventId = s.eventId, { withStaff = true } = {}) {
   await page.goto('/scan?state=통과');
   await page.evaluate(
     async ({ session }) => {
@@ -330,7 +341,7 @@ export async function signIn(page, s, eventId = s.eventId) {
       });
       db.close();
     },
-    { session: { token: tokenFor(eventId), expiresAtMs: Date.now() + HOUR, staff: { ...s.staff, eventId } } },
+    { session: { token: tokenFor(eventId), expiresAtMs: Date.now() + s.skewMs + HOUR, ...(withStaff ? { staff: { ...s.staff, eventId } } : {}) } },
   );
 }
 
@@ -400,10 +411,12 @@ export async function goInApp(page, href) {
 }
 /** 카메라 앞에 글자 QR을 보인다 */
 export const showText = (page, raw) => page.evaluate((r) => void (window.__qr = r), raw);
-/** 카메라 앞에 그 티켓의 지금 QR을 보인다(시각은 화면의 시계) */
-export async function showTicket(page, wallet, ticketId) {
-  await showText(page, await qrOf(wallet, ticketId, await page.evaluate(() => Date.now())));
-}
+/** 카메라 앞에 글자 QR을 계속 대고 있는다. 빈 값이면 치운다 */
+export const holdText = (page, raw) => page.evaluate((r) => void (window.__heldQr = r ?? undefined), raw ?? null);
+/** 그 티켓의 지금 QR 글자(시각은 화면의 시계) */
+export const ticketQr = async (page, wallet, ticketId) => qrOf(wallet, ticketId, await page.evaluate(() => Date.now()));
+/** 카메라 앞에 그 티켓의 지금 QR을 보인다 */
+export const showTicket = async (page, wallet, ticketId) => showText(page, await ticketQr(page, wallet, ticketId));
 /** 화면과 서버의 시계를 함께 민다. 가짜 시계(page.clock.install)가 켜져 있어야 한다 */
 export async function advance(page, s, ms) {
   s.skewMs += ms;
