@@ -12,7 +12,7 @@ import {
   UpdatePartnerProductParams,
   UpdatePartnerProductResponse,
 } from '@peaket/contracts/openapi/partner';
-import { ContractBody, ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, type Principal, Roles } from '@peaket/platform';
+import { ContractBody, ContractParams, ContractQuery, ContractRouteSchema, CurrentPrincipal, Idempotent, IdempotencyRequest, type Principal, Roles } from '@peaket/platform';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { z } from 'zod';
 import { Products } from '../application/products.js';
@@ -82,12 +82,14 @@ export class PartnerProductController {
   @HttpCode(201)
   @ContractRouteSchema({ responses: { 201: CreatePartnerProductResponse } })
   @Roles(['partner_admin', 'partner_member'])
+  @Idempotent({ operation: 'CREATE_PARTNER_PRODUCT' })
   async create(
     @ContractBody(CreatePartnerProductBody) body: z.output<typeof CreatePartnerProductBody>,
     @CurrentPrincipal() me: Principal,
+    @IdempotencyRequest() once: IdempotencyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ) {
-    const out = await this.products.create(tenantOf(me), toInput(body));
+    const out = await this.products.create(tenantOf(me), toInput(body), once);
     void reply.header('etag', productEtag(out.version));
     return out;
   }

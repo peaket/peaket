@@ -603,6 +603,20 @@
       "when": 1796000000038,
       "tag": "0092_partner_urgent_notice_kinds_validate",
       "breakpoints": true
+    },
+    {
+      "idx": 93,
+      "version": "7",
+      "when": 1796000000039,
+      "tag": "0093_partner_product_idempotency",
+      "breakpoints": true
+    },
+    {
+      "idx": 94,
+      "version": "7",
+      "when": 1796000000040,
+      "tag": "0094_partner_product_idempotency_validate",
+      "breakpoints": true
     }
   ]
 }

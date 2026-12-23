@@ -7375,6 +7375,11 @@ export type createPartnerProductResponse401 = {
   status: 401
 }
 
+export type createPartnerProductResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
 export type createPartnerProductResponse422 = {
   data: ProblemResponse
   status: 422
@@ -7383,7 +7388,7 @@ export type createPartnerProductResponse422 = {
 export type createPartnerProductResponseSuccess = (createPartnerProductResponse201) & {
   headers: Headers;
 };
-export type createPartnerProductResponseError = (createPartnerProductResponse400 | createPartnerProductResponse401 | createPartnerProductResponse422) & {
+export type createPartnerProductResponseError = (createPartnerProductResponse400 | createPartnerProductResponse401 | createPartnerProductResponse409 | createPartnerProductResponse422) & {
   headers: Headers;
 };
 
@@ -7396,7 +7401,7 @@ export const getCreatePartnerProductUrl = () => {
 }
 
 /**
- * FR-024, ADR-0101(ADR-0013의 MongoDB를 대신함, 2026-10-28). 공통 칸과 돈(가격·배송비·반품 배송비)은 칸, 유형마다 다른 속성만 attributes에 둔다. 유형은 product_type 목록에 있어야 하고 schema_version 판의 스키마를 통과해야 저장한다. status PUBLISHED면 게시하고, DRAFT면 목록에 초안으로 남는다. 중개수수료율은 게시할 때 그 파트너의 계약값으로 고정한다(ADR-0062). Cache-Control: no-store
+ * FR-024, ADR-0101(ADR-0013의 MongoDB를 대신함, 2026-10-28). 공통 칸과 돈(가격·배송비·반품 배송비)은 칸, 유형마다 다른 속성만 attributes에 둔다. 유형은 product_type 목록에 있어야 하고 schema_version 판의 스키마를 통과해야 저장한다. status PUBLISHED면 게시하고, DRAFT면 목록에 초안으로 남는다. 중개수수료율은 게시할 때 그 파트너의 계약값으로 고정한다(ADR-0062). 같은 멱등 키로 다시 보내면 그사이 상품이 바뀌었어도 처음 답(201, 같은 ID와 ETag)을 준다(추천 적용 2026-12-23, ADR-0525). Cache-Control: no-store
  * @summary 상품 빌더 저장(PostgreSQL product 표, 유형별 속성은 Zod 스키마로 검사하는 JSONB)
  */
 export const createPartnerProduct = async (partnerProductCreate: PartnerProductCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createPartnerProductResponseSuccess> => {

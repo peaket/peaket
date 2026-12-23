@@ -331,9 +331,9 @@ export async function getProduct(productId: string, signal?: AbortSignal): Promi
   return partnerApi().request<PartnerProductDetail>(OPERATIONS.getPartnerProduct, { params: { productId }, signal });
 }
 
-export async function createProduct(body: PartnerProductCreate): Promise<PartnerProductDetail> {
+export async function createProduct(body: PartnerProductCreate, idempotencyKey: string): Promise<PartnerProductDetail> {
   const { partnerApi, OPERATIONS } = await load();
-  return partnerApi().request<PartnerProductDetail>(OPERATIONS.createPartnerProduct, { body });
+  return partnerApi().request<PartnerProductDetail>(OPERATIONS.createPartnerProduct, { body, idempotencyKey });
 }
 
 export async function updateProduct(productId: string, body: PartnerProductUpdateBody, version: number): Promise<PartnerProductDetail> {

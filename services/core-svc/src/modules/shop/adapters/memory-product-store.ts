@@ -1,10 +1,13 @@
 // shop 메모리 저장소(단위 시험·개발). Drizzle과 같은 포트를 쓴다.
+import { timingSafeEqual } from 'node:crypto';
+import { idempotencyKeyReused, type IdempotencyRequest } from '@peaket/platform';
 import type { ProductListPage, ProductStore, StockChange } from '../domain/ports.js';
 import { decodeProductCursor, encodeProductCursor } from '../domain/product-cursor.js';
 import type { ProductFilter, ProductRecord } from '../domain/product.js';
 
 export class MemoryProductStore implements ProductStore {
   readonly rows = new Map<string, ProductRecord>();
+  readonly #answers = new Map<string, { requestHash: Buffer; answer: string }>();
 
   // 정렬은 수정 시각 내림차순, 같으면 상품 ID 내림차순이다. 커서는 그 두 값을 함께 담아
   // 같은 시각의 상품이 페이지 경계에서 빠지거나 겹치지 않게 한다.
@@ -30,6 +33,19 @@ export class MemoryProductStore implements ProductStore {
   async insert(record: ProductRecord): Promise<void> {
     if (this.rows.has(record.productId)) throw new Error('duplicate product');
     this.rows.set(record.productId, { ...record, attributes: { ...record.attributes }, fulfillments: [...record.fulfillments] });
+  }
+
+  async insertOnce(record: ProductRecord, once: IdempotencyRequest, answer: string): Promise<string> {
+    const key = `${once.accountRef}|${once.operation}|${once.key}`;
+    const requestHash = Buffer.from(once.requestHash);
+    const first = this.#answers.get(key);
+    if (first) {
+      if (first.requestHash.length !== requestHash.length || !timingSafeEqual(first.requestHash, requestHash)) throw idempotencyKeyReused();
+      return first.answer;
+    }
+    await this.insert(record);
+    this.#answers.set(key, { requestHash, answer });
+    return answer;
   }
 
   // 낙관적 잠금: 읽을 때의 판 번호(expectedVersion)와 다르면 conflict를 돌려준다.

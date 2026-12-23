@@ -1,7 +1,7 @@
 // shop Drizzle 저장소(docs/data.md product·product_stock). 파트너 경로는 core_partner 역할(RLS)로 읽고 쓴다.
 // RLS는 트랜잭션의 app.tenant_id로 거르므로 모든 질의를 테넌트 트랜잭션 안에서 한다(ADR-0241, authz-matrix §5.3).
 import { and, desc, eq, lt, or, sql } from 'drizzle-orm';
-import type { Database } from '@peaket/platform';
+import { type Clock, type Database, type DbTransaction, IdempotencyStore, type IdempotencyRequest, systemClock } from '@peaket/platform';
 import type { ProductListPage, ProductStore, StockChange } from '../../domain/ports.js';
 import { decodeProductCursor, encodeProductCursor } from '../../domain/product-cursor.js';
 import type { Fulfillment, ProductFilter, ProductRecord } from '../../domain/product.js';
@@ -39,7 +39,15 @@ const toRecord = (row: Row): ProductRecord => ({
 });
 
 export class DrizzleProductStore implements ProductStore {
-  constructor(private readonly db: Database) {}
+  readonly #idempotency: IdempotencyStore;
+
+  constructor(
+    private readonly db: Database,
+    /** 멱등 기록의 시각과 보관 기간 */
+    clock: Clock = systemClock,
+  ) {
+    this.#idempotency = new IdempotencyStore({ clock });
+  }
 
   async list(promoterId: string, filter: ProductFilter): Promise<ProductListPage> {
     return this.db.transaction(
@@ -79,36 +87,49 @@ export class DrizzleProductStore implements ProductStore {
   }
 
   async insert(record: ProductRecord): Promise<void> {
-    await this.db.transaction(
-      async (tx) => {
-        await tx.insert(product).values({
-          id: record.productId,
-          promoterId: record.promoterId,
-          type: record.type,
-          schemaVersion: record.schemaVersion ?? 1,
-          name: record.name,
-          status: record.status,
-          price: record.price,
-          shippingFee: record.shippingFee,
-          returnShippingFee: record.returnShippingFee,
-          returnAddress: record.returnAddress,
-          limitedQty: record.limitedQty,
-          transferable: record.transferable,
-          ticketLinked: record.ticketLinked,
-          linkedEventId: record.linkedEventId,
-          fulfillments: record.fulfillments,
-          saleStartsAt: record.saleStartsAt,
-          saleEndsAt: record.saleEndsAt,
-          commissionRateBp: record.commissionRateBp,
-          attributes: record.attributes,
-          version: record.version,
-          publishedAt: record.publishedAt,
-          updatedAt: record.updatedAt,
-        });
-        if (record.limitedQty !== null) await tx.insert(productStock).values({ productId: record.productId, stock: record.stock ?? record.limitedQty, updatedAt: record.updatedAt });
-      },
+    await this.db.transaction((tx) => this.#insertIn(tx, record), { tenantId: record.promoterId });
+  }
+
+  async insertOnce(record: ProductRecord, once: IdempotencyRequest, answer: string): Promise<string> {
+    return this.db.transaction(
+      (tx) =>
+        this.#idempotency.run(tx, once, {
+          execute: async () => {
+            await this.#insertIn(tx, record);
+            return { resultRef: answer, value: answer };
+          },
+          replay: async (firstAnswer) => firstAnswer,
+        }),
       { tenantId: record.promoterId },
     );
+  }
+
+  async #insertIn(tx: DbTransaction, record: ProductRecord): Promise<void> {
+    await tx.insert(product).values({
+      id: record.productId,
+      promoterId: record.promoterId,
+      type: record.type,
+      schemaVersion: record.schemaVersion ?? 1,
+      name: record.name,
+      status: record.status,
+      price: record.price,
+      shippingFee: record.shippingFee,
+      returnShippingFee: record.returnShippingFee,
+      returnAddress: record.returnAddress,
+      limitedQty: record.limitedQty,
+      transferable: record.transferable,
+      ticketLinked: record.ticketLinked,
+      linkedEventId: record.linkedEventId,
+      fulfillments: record.fulfillments,
+      saleStartsAt: record.saleStartsAt,
+      saleEndsAt: record.saleEndsAt,
+      commissionRateBp: record.commissionRateBp,
+      attributes: record.attributes,
+      version: record.version,
+      publishedAt: record.publishedAt,
+      updatedAt: record.updatedAt,
+    });
+    if (record.limitedQty !== null) await tx.insert(productStock).values({ productId: record.productId, stock: record.stock ?? record.limitedQty, updatedAt: record.updatedAt });
   }
 
   async save(promoterId: string, record: ProductRecord, expectedVersion: number, change: StockChange = { kind: 'set', stock: record.stock ?? record.limitedQty ?? 0 }): Promise<ProductRecord | 'conflict' | 'stock-negative'> {

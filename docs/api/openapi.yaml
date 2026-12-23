@@ -6391,9 +6391,11 @@ paths:
       tags: [partner]
       x-peaket-roles: [partner_admin, partner_member]
       summary: "상품 빌더 저장(PostgreSQL product 표, 유형별 속성은 Zod 스키마로 검사하는 JSONB)"
-      description: "FR-024, ADR-0101(ADR-0013의 MongoDB를 대신함, 2026-10-28). 공통 칸과 돈(가격·배송비·반품 배송비)은 칸, 유형마다 다른 속성만 attributes에 둔다. 유형은 product_type 목록에 있어야 하고 schema_version 판의 스키마를 통과해야 저장한다. status PUBLISHED면 게시하고, DRAFT면 목록에 초안으로 남는다. 중개수수료율은 게시할 때 그 파트너의 계약값으로 고정한다(ADR-0062). Cache-Control: no-store"
+      description: "FR-024, ADR-0101(ADR-0013의 MongoDB를 대신함, 2026-10-28). 공통 칸과 돈(가격·배송비·반품 배송비)은 칸, 유형마다 다른 속성만 attributes에 둔다. 유형은 product_type 목록에 있어야 하고 schema_version 판의 스키마를 통과해야 저장한다. status PUBLISHED면 게시하고, DRAFT면 목록에 초안으로 남는다. 중개수수료율은 게시할 때 그 파트너의 계약값으로 고정한다(ADR-0062). 같은 멱등 키로 다시 보내면 그사이 상품이 바뀌었어도 처음 답(201, 같은 ID와 ETag)을 준다(추천 적용 2026-12-23, ADR-0525). Cache-Control: no-store"
       security:
         - partnerCookie: []
+      parameters:
+        - { $ref: '#/components/parameters/IdempotencyKey' }
       requestBody:
         required: true
         content:
@@ -6407,9 +6409,10 @@ paths:
           content:
             application/json:
               schema: { $ref: '#/components/schemas/PartnerProductDetail' }
-        '400': { $ref: '#/components/responses/Problem', description: "본문 형식 오류" }
+        '400': { $ref: '#/components/responses/Problem', description: "본문 형식 오류, idempotency-key-invalid: 멱등 키가 없거나 UUID v4가 아님" }
         '401': { $ref: '#/components/responses/Unauthorized' }
-        '422': { $ref: '#/components/responses/Problem', description: "유형별 속성·판매 기간·수령 방식이 규칙과 맞지 않음. 유형이 product_type 표에 없거나 꺼졌으면 product-type-invalid, 속성이 그 유형의 최신 판 스키마에 맞지 않으면 product-attributes-invalid다(추천 적용 2026-11-18, BAT-600 계획, ADR-0300 결정 1)" }
+        '409': { $ref: '#/components/responses/Problem', description: "idempotency-request-in-progress: 같은 키의 첫 요청을 아직 처리하는 중(Retry-After)" }
+        '422': { $ref: '#/components/responses/Problem', description: "유형별 속성·판매 기간·수령 방식이 규칙과 맞지 않음. 유형이 product_type 표에 없거나 꺼졌으면 product-type-invalid, 속성이 그 유형의 최신 판 스키마에 맞지 않으면 product-attributes-invalid다(추천 적용 2026-11-18, BAT-600 계획, ADR-0300 결정 1). idempotency-key-reused: 같은 키를 다른 내용에 씀" }
     get:
       operationId: listPartnerProducts
       tags: [partner]

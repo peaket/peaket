@@ -615,6 +615,8 @@ export const idempotencyRecord = idempotencyRecordTable([
   // LCH-150 후기 쓰기·신고(팬, core_app). 0072가 CHECK와 core_app 정책의 작업 목록을 함께 고친다(ADR-0402 결정 4).
   'CREATE_REVIEW',
   'CREATE_REVIEW_REPORT',
+  // 상품 만들기(파트너). 0093이 CHECK와 core_partner 정책의 작업 목록을 함께 고친다(ADR-0525 결정 5).
+  'CREATE_PARTNER_PRODUCT',
 ]);
 
 /** 서비스 소비자의 보류 표(ADR-0142 결정 2). 소비자가 없는 서비스도 같은 표를 둔다(정비 잡이 지운다) */

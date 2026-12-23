@@ -328,6 +328,7 @@ export * from './createPartnerMerchPickupHeaders.zod.js';
 export * from './createPartnerMerchShipmentImportBody.zod.js';
 export * from './createPartnerMerchShipmentImportHeaders.zod.js';
 export * from './createPartnerProductBody.zod.js';
+export * from './createPartnerProductHeaders.zod.js';
 export * from './createPartnerProductionBody.zod.js';
 export * from './createPartnerProductionEventBody.zod.js';
 export * from './createPartnerProductionEventHeaders.zod.js';

@@ -7,6 +7,7 @@ import { useEffect, useState } from 'react';
 import { createProduct, getProduct, updateProduct, type PartnerProductCreate, type PartnerProductDetail, type PartnerProductUpdateBody } from '@/shared/api/partner-live';
 import { isAnswerLost, isPreconditionFailed, isProblem, problemName } from '@/shared/api/problem';
 import { routes } from '@/shared/config/routes';
+import { useAttemptKeys } from '@/shared/lib/use-attempt-keys';
 import { useSending } from '@/shared/lib/use-sending';
 import { BigScreenNotice } from '@/shared/ui/BigScreenNotice';
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
@@ -40,7 +41,7 @@ type FormErrors = ReturnType<typeof buildProductBody>['errors'];
 /** 저장의 결과. action은 사람이 이어서 고를 일이다 */
 type Outcome = Notice & { action?: 'check-list' | 'reread' };
 
-const CREATE_LOST: Outcome = { kind: 'error', text: '답을 받지 못했습니다. 상품이 이미 만들어졌을 수 있습니다. 다시 만들기 전에 상품 목록에서 확인해 주세요.', action: 'check-list' };
+const CREATE_LOST: Outcome = { kind: 'error', text: '답을 받지 못했습니다. 상품이 이미 만들어졌을 수 있습니다. 적은 내용 그대로 다시 저장하면 상품은 하나만 만들어집니다.', action: 'check-list' };
 const UPDATE_LOST: Outcome = { kind: 'error', text: '답을 받지 못했습니다. 이미 저장됐을 수 있습니다. 적은 값은 그대로 있으니 다시 저장해 주세요.' };
 
 export function LiveProductForm({ listHref, editing }: { listHref: string; editing?: PartnerProductDetail }) {
@@ -51,8 +52,11 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
   const [errors, setErrors] = useState<FormErrors>({});
   const [outcome, setOutcome] = useState<Outcome | null>(null);
   const { isSending: saving, send } = useSending();
-  /** 만들기나 고치기의 답을 잃은 적이 있는가. 칸을 고쳐도 앞의 요청이 없던 일이 되지 않으므로 지우지 않는다 */
-  const [wasLost, setWasLost] = useState(false);
+  const createKeys = useAttemptKeys();
+  /** 답을 잃은 만들기의 내용들. 칸을 고쳐도 앞의 요청이 없던 일이 되지 않으므로 지우지 않는다 */
+  const [lostCreates, setLostCreates] = useState<readonly string[]>([]);
+  /** 고치기의 답을 잃은 적이 있는가 */
+  const [wasUpdateLost, setWasUpdateLost] = useState(false);
   const [isAskingAgain, setIsAskingAgain] = useState(false);
   /** 만든 상품. 고치기 화면으로 옮겨 가는 동안 남은 폼이 하나를 더 만들지 않게 한다 */
   const [createdId, setCreatedId] = useState<string | null>(null);
@@ -71,27 +75,35 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
       return;
     }
     if (saved !== null) return update(saved, built.body);
-    if (wasLost && !isAgainConfirmed) {
+    // 만들기 화면에는 '숨김'이 없다
+    const body = built.body as PartnerProductCreate;
+    const content = JSON.stringify(body);
+    // 답을 잃은 내용 그대로면 같은 키로 나가 처음 답을 듣는다. 다른 내용이면 상품이 하나 더 생긴다
+    const mayMakeAnother = lostCreates.length > 0 && !lostCreates.includes(content);
+    if (mayMakeAnother && !isAgainConfirmed) {
       setIsAskingAgain(true);
       return;
     }
-    // 만들기 화면에는 '숨김'이 없다
-    return create(built.body as PartnerProductCreate);
+    return create(body, content);
   }
 
-  async function create(body: PartnerProductCreate) {
+  async function create(body: PartnerProductCreate, content: string) {
     setOutcome(null);
+    const others = lostCreates.filter((lost) => lost !== content);
     try {
-      const made = await createProduct(body);
+      // 내용마다 키를 따로 기억한다. 고친 내용이 거절돼도 앞서 답을 잃은 내용의 키가 남는다
+      const made = await createKeys.send(content, content, (key) => createProduct(body, key));
       leaveCreated(made.productId, made.status);
       setCreatedId(made.productId);
       router.replace(routes.product(made.productId));
     } catch (e) {
       if (isAnswerLost(e)) {
-        // 이 호출에는 멱등 키가 없다. 다시 보내면 상품이 하나 더 생긴다
-        setWasLost(true);
+        setLostCreates([...others, content]);
         setOutcome(CREATE_LOST);
-      } else explainRefusal(e);
+      } else {
+        setLostCreates(others);
+        explainRefusal(e);
+      }
     }
   }
 
@@ -100,14 +112,14 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
     try {
       const now = await updateProduct(before.productId, body, before.version);
       setSaved(now);
-      setWasLost(false);
+      setWasUpdateLost(false);
       setOutcome({ kind: 'ok', text: savedText(now.status) });
     } catch (e) {
       if (isAnswerLost(e)) {
-        setWasLost(true);
+        setWasUpdateLost(true);
         setOutcome(UPDATE_LOST);
       } else if (isPreconditionFailed(e)) {
-        const why = wasLost ? '앞서 보낸 저장이 이미 들어갔거나, 다른 곳에서 이 상품을 먼저 고쳤습니다.' : '다른 곳에서 이 상품을 먼저 고쳤습니다.';
+        const why = wasUpdateLost ? '앞서 보낸 저장이 이미 들어갔거나, 다른 곳에서 이 상품을 먼저 고쳤습니다.' : '다른 곳에서 이 상품을 먼저 고쳤습니다.';
         setOutcome({ kind: 'error', text: `${why} 적은 값은 그대로 있습니다. 저장된 내용을 다시 불러오면 적은 값은 사라집니다.`, action: 'reread' });
       } else explainRefusal(e);
     }
@@ -126,7 +138,7 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
       setSaved(now);
       setV(detailToForm(now));
       setErrors({});
-      setWasLost(false);
+      setWasUpdateLost(false);
       setOutcome(null);
     } catch {
       setOutcome({ kind: 'error', text: '저장된 내용을 불러오지 못했습니다. 적은 값은 그대로 있습니다. 잠시 뒤 다시 불러와 주세요.', action: 'reread' });
@@ -393,7 +405,7 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
           void send(() => save({ isAgainConfirmed: true }));
         }}
       >
-        <p>앞서 만든 상품의 답을 받지 못했습니다. 상품 목록에 그 상품이 없는 것을 확인한 뒤에 만들어 주세요.</p>
+        <p>앞서 보낸 만들기의 답을 받지 못해, 고치기 전 내용의 상품이 이미 만들어졌을 수 있습니다. 지금 저장하면 고친 내용으로 새 상품을 만듭니다. 상품 목록에서 먼저 확인해 주세요.</p>
       </ConfirmDialog>
     ) : null}
     </>

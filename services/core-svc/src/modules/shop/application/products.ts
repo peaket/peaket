@@ -2,7 +2,7 @@
 // 만들기·고치기는 유형이 표에 있고 켜져 있는지(422 product-type-invalid), 속성이 그 유형의 최신 판 스키마에 맞는지(422 product-attributes-invalid) 본다.
 // 고치기는 합친 속성을 통째로 다시 검사하고 schema_version을 최신 판으로 적는다. 한정 수량을 고치면 남은 수 + (새 수량 − 옛 수량)으로 바꾸고(음수면 422
 // product-limited-qty-invalid), 커밋한 뒤 그 상품의 Redis 카운터 키만 지운다(다음 주문이 다시 만든다)(BAT-600, ADR-0300 결정 1·3).
-import { ProblemError, uuidv7, type Clock } from '@peaket/platform';
+import { type IdempotencyRequest, ProblemError, uuidv7, type Clock } from '@peaket/platform';
 import { checkProductAttributes } from '@peaket/validation/product-types';
 import {
   productEtag,
@@ -86,7 +86,8 @@ export class Products {
     return this.#view(p, new Date(this.d.clock.now()));
   }
 
-  async create(promoterId: string, input: ProductInput): Promise<ProductView> {
+  /** 같은 멱등 키로 다시 온 요청에는 그사이 상품이 바뀌었어도 처음 답을 준다(ADR-0525 결정 5). HTTP는 늘 키를 넘긴다 */
+  async create(promoterId: string, input: ProductInput, once?: IdempotencyRequest): Promise<ProductView> {
     return guard(async () => {
       validateInput(input);
       const schemaVersion = await this.#checkTyped(input.type, input.attributes ?? {});
@@ -117,8 +118,13 @@ export class Products {
         publishedAt: published ? now : null,
         updatedAt: now,
       };
-      await this.d.store.insert(record);
-      return this.#view(record, now);
+      // 답을 먼저 만들어 상품과 함께 남긴다. 트랜잭션 안에서 다른 연결을 기다리지 않게 하려는 것이다
+      const view = await this.#view(record, now);
+      if (once === undefined) {
+        await this.d.store.insert(record);
+        return view;
+      }
+      return JSON.parse(await this.d.store.insertOnce(record, once, JSON.stringify(view))) as ProductView;
     });
   }
 

@@ -615,7 +615,7 @@ export async function applyManualFixtures(o = {}) {
   for (const spec of MANUAL_SHOWCASE_PRODUCTS) {
     const existing = psql('peaket_demo_core', `select id from product where promoter_id = ${sqlLiteral(promoterId)}::uuid and name = ${sqlLiteral(spec.name)} limit 1`);
     if (existing) continue;
-    const created = await apiCall('partner-api', 'POST', '/v1/partner/products', showcaseProductBody(spec, now), partnerCookie);
+    const created = await apiCall('partner-api', 'POST', '/v1/partner/products', showcaseProductBody(spec, now), partnerCookie, { 'idempotency-key': randomUUID() });
     if (created.status !== 201) throw new Error(`굿즈 상품 등록 실패(${spec.name}): ${created.status} ${tail(created.text)}`);
     showcaseProductsCreated += 1;
   }

@@ -238,7 +238,7 @@ export class ShopModule {
         providers: [
           ...providers,
           { provide: SHOP_PARTNER_DATABASE, useValue: o.partnerDatabase },
-          { provide: PRODUCT_STORE, useFactory: (db: Database) => new DrizzleProductStore(db), inject: [SHOP_PARTNER_DATABASE] },
+          { provide: PRODUCT_STORE, useFactory: (db: Database, clock: Clock) => new DrizzleProductStore(db, clock), inject: [SHOP_PARTNER_DATABASE, CLOCK] },
           { provide: PUBLIC_PRODUCT_STORE, useFactory: (db: Database) => new DrizzlePublicProductStore(db), inject: [DATABASE] },
           { provide: PRODUCT_EVENT_DIRECTORY, useFactory: (db: Database) => new DrizzleProductEventDirectory(db), inject: [DATABASE] },
           { provide: MERCH_ORDER_STORE, useFactory: (app: Database) => new DrizzleMerchOrderStore(app), inject: [DATABASE] },

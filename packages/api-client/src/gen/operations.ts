@@ -643,7 +643,7 @@ export const OPERATIONS = {
   createPartnerMerchShipmentImport: {operationId: "createPartnerMerchShipmentImport",method: "POST",path: "/v1/partner/merch-shipment-imports",host: "partner-api",kind: "upload",idempotent: true,cookie: true},
   createPartnerNotificationRead: {operationId: "createPartnerNotificationRead",method: "POST",path: "/v1/partner/notifications/{notificationId}/read",host: "partner-api",kind: "write",cookie: true},
   createPartnerNotificationReadAll: {operationId: "createPartnerNotificationReadAll",method: "POST",path: "/v1/partner/notification-read-all",host: "partner-api",kind: "write",cookie: true},
-  createPartnerProduct: {operationId: "createPartnerProduct",method: "POST",path: "/v1/partner/products",host: "partner-api",kind: "write",cookie: true},
+  createPartnerProduct: {operationId: "createPartnerProduct",method: "POST",path: "/v1/partner/products",host: "partner-api",kind: "write",idempotent: true,cookie: true},
   createPartnerProduction: {operationId: "createPartnerProduction",method: "POST",path: "/v1/partner/productions",host: "partner-api",kind: "write",idempotent: true,cookie: true},
   createPartnerProductionEvent: {operationId: "createPartnerProductionEvent",method: "POST",path: "/v1/partner/productions/{productionId}/events",host: "partner-api",kind: "write",idempotent: true,cookie: true},
   createPartnerProductionImage: {operationId: "createPartnerProductionImage",method: "POST",path: "/v1/partner/productions/{productionId}/images",host: "partner-api",kind: "upload",cookie: true},
