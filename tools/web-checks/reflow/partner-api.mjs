@@ -100,6 +100,7 @@ const product = (over) => ({ productId: LIVE_PRODUCT, name: 'LUMEN 공식 응원
 const statRow = (over) => ({ productId: LIVE_PRODUCT, productName: 'LUMEN 공식 응원봉', orderCount: 804, quantity: 1204, deliveryQuantity: 804, pickupQuantity: 400, cancelCount: 21, returnCount: 3, ...over });
 const team = (over) => ({ displayName: '한하늘', emailMasked: 'ha***@example.test', role: 'partner_admin', status: 'ACTIVE', locked: false, lastLoginAt: '2026-10-20T01:00:00.000Z', ...over });
 const WEBHOOK = id(910);
+const webhook = (over) => ({ endpointId: WEBHOOK, url: 'https://hooks.example.test/peaket/a/very/long/path/that/should/not/push/the/page', eventTypes: ['order.confirmed', 'order.cancelled', 'event.sold_out'], status: 'ACTIVE', disabledReason: null, secretIssuedAt: '2026-10-01T00:00:00.000Z', previousSecretValidUntil: null, version: 1, ...over });
 
 /** 공연이 아닌 화면(목록·상품·설정)이 읽는 답 */
 const listRoutes = {
@@ -113,7 +114,8 @@ const listRoutes = {
   '/v1/partner/auth/passkeys': { items: [{ passkeyId: id(930), name: '사무실 노트북', createdAt: '2026-10-01T15:30:00.000Z', lastUsedAt: null, backedUp: true, deviceType: 'multiDevice', transports: ['internal'] }] },
   '/v1/partner/payout-account': { bankCode: '20', payoutAccountLast4: '1234', holderVerified: true, holdUntil: null, agencySyncPending: false, version: 1 },
   '/v1/partner/team-accounts': { items: [team(), team({ displayName: '매표 담당 이름이 아주 긴 사람', emailMasked: 'ti***@a-very-long-company-name.example.test', role: 'partner_member', status: 'INVITED' })], nextCursor: null },
-  '/v1/partner/webhooks': { items: [{ endpointId: WEBHOOK, url: 'https://hooks.example.test/peaket/a/very/long/path/that/should/not/push/the/page', eventTypes: ['order.confirmed', 'order.cancelled', 'event.sold_out'], status: 'ACTIVE', disabledReason: null, secretIssuedAt: '2026-10-01T00:00:00.000Z', previousSecretValidUntil: null, version: 1 }], nextCursor: null },
+  // 둘 이상이어야 주소를 고르는 칸이 생긴다. 긴 주소가 그 칸을 넓혀 화면을 민다(계획 FEAT-partner-merch-screens-2026-12-23 Q-14)
+  '/v1/partner/webhooks': { items: [webhook(), webhook({ endpointId: id(911), url: 'https://hooks.example.test/settlement', eventTypes: ['statement.notified'], status: 'DISABLED', disabledReason: 'PARTNER' })], nextCursor: null },
   [`/v1/partner/webhooks/${WEBHOOK}/deliveries`]: { items: [{ deliveryId: id(940), webhookId: 'evt_order_confirmed_0001', eventType: 'order.confirmed', status: 'RETRYING', attemptCount: 3, lastHttpStatus: 500, lastError: null, nextAttemptAt: '2026-10-20T02:00:00.000Z', createdAt: '2026-10-20T01:00:00.000Z', finishedAt: null }], nextCursor: null },
 };
 

@@ -52,6 +52,7 @@ test('FE-T31 파트너 스무 화면은 시안 ID가 아니라 실제 ID로 열�
   }
   assert.equal(partnerRoutes[`/v1/partner/productions/${LIVE_PRODUCTION}`].productionId, LIVE_PRODUCTION);
   assert.equal(partnerRoutes[`/v1/partner/products/${LIVE_PRODUCT}`].productId, LIVE_PRODUCT);
+  assert.ok(partnerRoutes['/v1/partner/webhooks'].items.length >= 2, '웹훅이 하나면 주소를 고르는 칸이 없어 그 칸이 화면을 미는 것을 보지 못한다');
 });
 
 /* ---------- 대역의 답과 계약(MS-19, RV-28) ---------- */
