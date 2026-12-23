@@ -440,14 +440,27 @@
 결함은 모두 이 고침 앞부터 있던 것이다. 자세한 것은 계획 `docs/review/plans/FIX-hold-list-atomic-2026-12-22.md` §5와 '구현 리뷰'. 아래 `inventory/`는 `services/purchase-svc/src/modules/inventory/`다.
 
 - IR-02(중간): 맞는 자리가 없으면 자동 배정이 후보 쪽을 늘 32번 부른다. 후보 묶음이 32개 이하면 같은 쪽만 되풀이한다(`inventory/application/hold-seats.ts` `case 'NEXT'`의 `break`가 `for`가 아니라 `switch`만 빠져나간다). 20석·40석 등급에서 요청 하나가 좌석 Valkey를 4.9~11.5ms 붙들었다. 본 묶음 수가 전체에 이르면 `for`를 끝낸다.
-- IR-03(낮음): 주문 생성이 홀드를 확인한 직후 같은 세션의 바꾸기가 끼어들면 주문의 좌석과 홀드의 좌석이 달라진다. 뒤에 더한 좌석을 만료까지 놓지 못하거나, 결제가 실패한 뒤 살아 있는 홀드가 404이고 바꾸기의 200 본문에 이미 풀린 좌석이 들어갈 수 있다. 실패 해제 Lua(`inventory/adapters/pin-lua.ts` `RELEASE_FAILED_LUA`)가 푼 좌석을 목록에서도 빼고, 세션 끝의 해제(`inventory/adapters/hold-lifecycle-lua.ts` `HOLD_RELEASE_LUA`)가 묶이지 않은 좌석은 풀게 한다.
-- IR-08(낮음): 판매 설정을 읽지 못하면(core-svc 장애, 사본 수명도 지남) 새 홀드는 503인데 조회·연장·해제·바꾸기·주문 확인은 500이다. `SaleConfigUnavailable`을 `inventory/application/manage-holds.ts` `#listed`는 `NOT_READY`로, `inventory/adapters/redis-order-holds.ts` `check`는 `STORE_UNAVAILABLE`로 바꾼다.
-- 홀드·자동 배정 Lua(`inventory/adapters/hold-lua.ts`·`auto-hold-lua.ts`)의 좌석 키 만료 시각 `keepUntil`(`ARGV` 7)이 `NaN`·`Infinity`·`1e20`이면 비트(좌석이 잡혔다는 표시)를 켠 뒤 오류로 끝난다. 지금 조립에서는 그런 값이 오지 않는다. 목록 만료 시각(IR-06)처럼 글의 꼴로 거른다.
-- 결제 승인을 기다리는 동안 회차를 다시 만들면 주문 확인만 `NOT_FOUND`일 수 있다. 홀드 사건이 원장에 적재되기 전에 좌석 Redis를 잃었거나, 처음 만료(7분)가 지나 늘린 시간만 남았을 때다. 주문 확인 Lua(`inventory/adapters/order-hold-lua.ts` `ORDER_HOLD_LUA`)가 만료만 보고 묶임(`pin`)을 보지 않기 때문이다.
+- ~~IR-03(낮음): 주문 생성이 홀드를 확인한 직후 같은 세션의 바꾸기가 끼어들면 주문의 좌석과 홀드의 좌석이 달라진다. 뒤에 더한 좌석을 만료까지 놓지 못하거나, 결제가 실패한 뒤 살아 있는 홀드가 404이고 바꾸기의 200 본문에 이미 풀린 좌석이 들어갈 수 있다. 실패 해제 Lua(`inventory/adapters/pin-lua.ts` `RELEASE_FAILED_LUA`)가 푼 좌석을 목록에서도 빼고, 세션 끝의 해제(`inventory/adapters/hold-lifecycle-lua.ts` `HOLD_RELEASE_LUA`)가 묶이지 않은 좌석은 풀게 한다.~~ — **닫힘(2026-12-23, R-1145 FIX-hold-overlap-2026-12-23)**: 결제 실패 해제가 푼 좌석을 목록에서도 빼고, 세션 끝과 예매 제한의 해제가 묶인 좌석만 두고 나머지를 푼다. 주문의 좌석과 홀드의 좌석이 달라지는 일 자체는 막지 않는다. 뒤에 남은 것은 아래 절에 있다.
+- ~~IR-08(낮음): 판매 설정을 읽지 못하면(core-svc 장애, 사본 수명도 지남) 새 홀드는 503인데 조회·연장·해제·바꾸기·주문 확인은 500이다. `SaleConfigUnavailable`을 `inventory/application/manage-holds.ts` `#listed`는 `NOT_READY`로, `inventory/adapters/redis-order-holds.ts` `check`는 `STORE_UNAVAILABLE`로 바꾼다.~~ — **닫힘(2026-12-23, R-1145 FIX-hold-overlap-2026-12-23)**: 조회·연장·결제 화면 진입·해제·바꾸기와 주문 확인이 모두 503이다. 판매 설정을 못 읽은 것이 아닌 다른 오류는 그대로 던진다.
+- ~~홀드·자동 배정 Lua(`inventory/adapters/hold-lua.ts`·`auto-hold-lua.ts`)의 좌석 키 만료 시각 `keepUntil`(`ARGV` 7)이 `NaN`·`Infinity`·`1e20`이면 비트(좌석이 잡혔다는 표시)를 켠 뒤 오류로 끝난다. 지금 조립에서는 그런 값이 오지 않는다. 목록 만료 시각(IR-06)처럼 글의 꼴로 거른다.~~ — **닫힘(2026-12-23, R-1145 FIX-hold-overlap-2026-12-23)**: 1 이상의 10진 정수 글(16자리 이하)이 아니면 아무것도 쓰지 않고 인자 오류로 끝난다. 다른 Lua의 `keepUntil`은 아래 절에 남는다.
+- ~~결제 승인을 기다리는 동안 회차를 다시 만들면 주문 확인만 `NOT_FOUND`일 수 있다. 홀드 사건이 원장에 적재되기 전에 좌석 Redis를 잃었거나, 처음 만료(7분)가 지나 늘린 시간만 남았을 때다. 주문 확인 Lua(`inventory/adapters/order-hold-lua.ts` `ORDER_HOLD_LUA`)가 만료만 보고 묶임(`pin`)을 보지 않기 때문이다.~~ — **닫힘(2026-12-23, R-1145 FIX-hold-overlap-2026-12-23)**: 주문 확인 Lua가 묶인 좌석은 만료와 잡은 시각을 견주지 않는다. 같은 주문을 다시 보내면 404가 아니라 409 `hold-already-ordered`다.
 - 결제 화면 진입에서 세션 시한을 늘린 뒤 홀드의 3분 늘리기가 503이면 세션 시한만 는다. 세션당 한 번이라 다시 보내도 홀드는 늘지 않는다(`inventory/application/manage-holds.ts` `checkoutGrace`).
 - 자동 배정이 좌석을 잡은 직후 좌석맵 판이 바뀌면 답을 만들지 못해 503이고, 같은 키로 다시 보내도 같다(`inventory/application/hold-seats.ts` `#autoSeatsOf`).
 - 화면: 5xx 뒤에도 조회가 사실을 답하므로 좌석 바꾸기의 다시 보내기(ADR-0511)를 '한 번 다시 보내고, 안 되면 조회로 맞추기'로 줄일 수 있다. `apps/web/src/_pages/seats/model/amend-503.test.mjs`의 가짜 서버는 없어진 동작(좌석과 목록을 따로 씀)을 흉내 내므로 그때 함께 고친다. 첫 홀드가 5xx로 끝난 뒤 다른 좌석을 새 키로 보내면 응답만 잃은 홀드가 만료까지 남는 것도 화면 몫이다.
 - 재지 않은 것: S-T27의 정식 10분 부하 일곱 번. 운영 Lua가 바뀌었으므로 다음 측정 창에서 다시 잰다.
 - 확인하지 않은 것: 화면의 실제 동작(코드만 읽음), 노드가 여럿인 클러스터의 실제 장애 조치(슬롯 유실은 키를 지워 흉내 냈다).
-- 전부터 실패하는 통합 시험 둘: ① purchase-svc `f021-sale-pause-control.int.test.ts`의 `F021-IDLE ①`. 정리 Lua(`SWEEP_SESSION_LUA`)가 유휴 시한을 세션 TTL 이상으로 올려(ADR-0491, 커밋 06ff04b75), 유휴 시한만 지난 대조 세션이 끝나지 않는다. 시험은 그 규칙보다 먼저 쓰였다. ② payment-svc `payment-grpc.int.test.ts`의 표 목록. 결제 운영 도구(R-1132)가 더한 `payment_ops_correction`이 시험의 목록에 없다.
+- 전부터 실패하는 통합 시험 둘: ① purchase-svc `f021-sale-pause-control.int.test.ts`의 `F021-IDLE ①`. 정리 Lua(`SWEEP_SESSION_LUA`)가 유휴 시한을 세션 TTL 이상으로 올려(ADR-0491, 커밋 06ff04b75), 유휴 시한만 지난 대조 세션이 끝나지 않는다. 시험은 그 규칙보다 먼저 쓰였다. ② payment-svc `payment-grpc.int.test.ts`의 표 목록. 결제 운영 도구(R-1132)가 더한 `payment_ops_correction`(마이그레이션 `0044`)이 시험의 목록에 없다. 둘 다 R-1145에서도 그대로 실패했다.
 - 드물게 흔들리는 시험 하나: purchase-svc `seat-model.int.test.ts`의 '경합 집중(스케줄러)' 가운데 `rivalWins > 0`을 보는 것. 맞수(같은 좌석을 두고 다투는 다른 홀드)가 이기는 판이 2.7%쯤이라 200판에서 한 번도 안 나올 때가 있다(다섯 번 돌려 한 번 실패. 비율은 고치기 전 코드와 같다). 맞수가 더 자주 이기는 흐름의 비중을 높인다.
+
+## FIX-hold-overlap-2026-12-23 뒤에 남은 일(2026-12-23, R-1145)
+
+자세한 것은 계획 `docs/review/plans/FIX-hold-overlap-2026-12-23.md` §5, '속도', '구현 리뷰'. 아래 `inventory/`는 `services/purchase-svc/src/modules/inventory/`다. 전부터 실패하는 시험 둘은 위 절에 있다.
+
+- IR-01(낮음): 결제가 실패한 뒤 남은 좌석의 홀드로는 다시 주문하지 못한다(한 홀드에 주문은 하나다). 전에는 404였고 이제는 409 `hold-already-ordered`에 실패한 주문의 번호가 실린다. 코드로 읽으면 화면은 그 주문의 결과로 가고, 좌석을 다시 고르라는 안내가 없다. 돈이나 좌석은 틀리지 않는다. 어떤 답과 안내를 줄지 정한다.
+- 결제 실패 해제를 되풀이하면, 풀린 뒤 같은 홀드에 다시 더한 좌석도 풀린다(이 고침 앞부터 있던 문제, 실제 Valkey로 재현). 실패 해제 Lua(`inventory/adapters/pin-lua.ts` `RELEASE_FAILED_LUA`)가 `holdId`와 `owner`만 견주기 때문이다. Saga(주문 처리를 단계로 잇는 프로그램)는 첫 해제의 답을 잃거나 작업 행을 지우지 못하면 다시 부른다. 목록과 보유 수는 맞다. 남은 홀드를 계속 쓸 수 있게 되어 전보다 조금 더 닿기 쉽다.
+- 일부만 묶인 홀드에서 묶이지 않은 좌석이 만료로 풀리면 목록에는 남아, 결제를 기다리는 동안의 조회가 404다. 만료 Lua는 목록을 쓰지 않는다(ADR-0512 결정 2).
+- 예매 제한이 목록을 읽은 뒤 해제하기 전에 같은 세션의 결제 실패 해제가 끼어들면, 해제가 `LIST_CHANGED`로 멈춰 남은 좌석이 세션 끝이나 만료까지 잡혀 있다(시험 리뷰 TR-04). 고치기 전에는 풀렸다. 틈이 명령 둘 사이로 짧아 정본(`docs/features/seat-hold.md` §5 '예매 제한 403')대로 만료에 맡긴다.
+- 원장에 묶인 좌석이 하나도 없는 채 회차를 다시 만들면, 판매 종료 뒤에 같은 주문을 다시 보낸 답이 409가 아니라 410 `sale-ended`일 수 있다. 코드로만 읽었고 재현하지 않았다.
+- 만료·묶기·실패 해제·해제·바꾸기 등 다른 Lua는 아직 `keepUntil`을 `tonumber`로만 본다. 지금은 틀린 값이 오지 않는다. 홀드·자동 배정과 같은 규칙으로 넓힌다.
+- 구현 리뷰 IR-03(낮음, 시험 대역): 메모리 자동 배정(`inventory/adapters/memory-seat-store.ts`)은 `keepUntil`을 세대 키·멱등 기록·정지 뒤에 본다. 세대 키가 없는 회차에서 `NaN`이면 Redis는 인자 오류, 메모리는 `NOT_READY`다. 두 `keepUntil` 검사를 세대 키 앞으로 옮기고 HL-17에 한 줄을 더한다. 운영에는 영향이 없다.
+- 재지 못한 것: 홀드 Lua의 p99 한도 300µs를 이 PC에서 확인하지 못했다. 세 번 쟀지만 옛 판도 412~721µs로 한도를 넘어 판정할 수 없었다(셋째는 다른 시험이 없을 때였다. 앞 묶음이 한가할 때 잰 값은 289µs). 옛 판과 새 판의 차이는 모두 잡음 안이었다. 한가할 때 `loadtest/micro/lua-compare.mjs`를 `--only hold-4`로 다시 돌린다. 위 절의 S-T27 정식 부하와 함께 잰다.
