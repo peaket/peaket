@@ -146,6 +146,8 @@
 | IR-08 | SW-18 IR-08 ①(단위)·②(`start()`의 로그) | 실패. 경고가 없다 |
 | IR-09 | SW-22 IR-09 ①·②(`/assets/`) | 실패. CSP와 `Permissions-Policy`가 없다 |
 
+재현 시험 리뷰(RV-24~26) 뒤 더한 것: SW-10 IR-05 ④(core-svc 답이 사본과 다르면 core-svc 값), SW-10 IR-06 ①~③에 나중 기록의 ID가 더 큰 짝과 더 작은 짝, SW-09 IR-01 ③(확인에 실패한 QR과 책임자 예외 통과는 200)·④(403감과 503감이 섞이면 403). IR-05 ④와 IR-01 ③·④는 4448bf9cd의 동작을 지키는 시험이라 실패를 본 적이 없다. 이것들은 구현이 고쳐지는 중인 트리에서만 돌렸다(단위 세 파일 68개 모두 통과, 통합은 타입 검사만).
+
 IR-08에서 시험이 정한 것: 경고는 `new RedisPackageRateLimiter(redis, { alert })`로 넣는다. `alert(message, fields)`는 `ScannerWiring.alert`와 같은 모양이고, 1분은 `take`의 `nowMs`로 잰다. 기기·회차가 달라도 함께 센다.
 
 ## 시험 결과

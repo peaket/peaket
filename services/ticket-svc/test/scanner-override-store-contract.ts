@@ -181,37 +181,53 @@ export function overrideStoreContract(name: string, world: () => OverrideStoreWo
       expect(await world().saved(qr.id)).toEqual({ result: 'REJECT', reason: 'ALREADY_IN', flag: 'DUPLICATE' });
     });
 
+    /** 시각과 번호가 같을 때 기록 ID로 가르는 구현이 우연히 통과하지 않게, 나중 기록의 ID가 더 작은 짝과 더 큰 짝을 모두 본다 */
+    const idPairs = () => {
+      const [low, high] = [randomUUID(), randomUUID()].sort() as [string, string];
+      const [low2, high2] = [randomUUID(), randomUUID()].sort() as [string, string];
+      return [
+        { what: '나중 기록의 ID가 더 큼', first: low, second: high },
+        { what: '나중 기록의 ID가 더 작음', first: high2, second: low2 },
+      ];
+    };
+
     test(`O-T54 SW-10 IR-06 ① 보정 시각과 기기 번호가 모두 같은 두 QR 입장은 먼저 저장된 쪽이 정상이고 나중 쪽이 중복이다(${name})`, async () => {
-      const eventId = randomUUID();
-      const ticketId = await world().ticket({ eventId, gateZone: '동문' });
-      const first = scanOf(eventId, ticketId, { deviceSeq: 5 });
-      const second = scanOf(eventId, ticketId, { deviceSeq: 5 });
-      expect((await accept(eventId, [first])).flags).toEqual([]);
-      expect(kindsOf(await accept(eventId, [second]))).toEqual(['DUPLICATE']);
-      expect(await world().saved(first.id)).toMatchObject({ result: 'PASS', flag: 'NONE' });
-      expect(await world().saved(second.id)).toEqual({ result: 'REJECT', reason: 'ALREADY_IN', flag: 'DUPLICATE' });
+      for (const ids of idPairs()) {
+        const eventId = randomUUID();
+        const ticketId = await world().ticket({ eventId, gateZone: '동문' });
+        const first = scanOf(eventId, ticketId, { id: ids.first, deviceSeq: 5 });
+        const second = scanOf(eventId, ticketId, { id: ids.second, deviceSeq: 5 });
+        expect((await accept(eventId, [first])).flags, ids.what).toEqual([]);
+        expect(kindsOf(await accept(eventId, [second])), ids.what).toEqual(['DUPLICATE']);
+        expect(await world().saved(first.id), ids.what).toMatchObject({ result: 'PASS', flag: 'NONE' });
+        expect(await world().saved(second.id), ids.what).toEqual({ result: 'REJECT', reason: 'ALREADY_IN', flag: 'DUPLICATE' });
+      }
     });
 
     test(`O-T54 SW-10 IR-06 ② 시각과 번호가 같은 예외 통과는 먼저 저장된 QR 입장을 내리지 않는다(${name})`, async () => {
-      const eventId = randomUUID();
-      const ticketId = await world().ticket({ eventId, gateZone: '동문' });
-      const qr = scanOf(eventId, ticketId, { deviceSeq: 5 });
-      const s = overrideOf(eventId, ticketId, { deviceSeq: 5 });
-      await accept(eventId, [qr]);
-      expect(kindsOf(await accept(eventId, [s]))).toEqual(['OVERRIDE_REVIEW']);
-      expect(await world().saved(qr.id)).toMatchObject({ result: 'PASS', flag: 'NONE' });
-      expect(await world().saved(s.id)).toEqual(passed);
+      for (const ids of idPairs()) {
+        const eventId = randomUUID();
+        const ticketId = await world().ticket({ eventId, gateZone: '동문' });
+        const qr = scanOf(eventId, ticketId, { id: ids.first, deviceSeq: 5 });
+        const s = overrideOf(eventId, ticketId, { id: ids.second, deviceSeq: 5 });
+        await accept(eventId, [qr]);
+        expect(kindsOf(await accept(eventId, [s])), ids.what).toEqual(['OVERRIDE_REVIEW']);
+        expect(await world().saved(qr.id), ids.what).toMatchObject({ result: 'PASS', flag: 'NONE' });
+        expect(await world().saved(s.id), ids.what).toEqual(passed);
+      }
     });
 
     test(`O-T54 SW-10 IR-06 ③ 시각과 번호가 같은 QR 입장이 예외 통과 뒤에 올라오면 QR 쪽이 중복이다(${name})`, async () => {
-      const eventId = randomUUID();
-      const ticketId = await world().ticket({ eventId, gateZone: '동문' });
-      const s = overrideOf(eventId, ticketId, { deviceSeq: 5 });
-      const qr = scanOf(eventId, ticketId, { deviceSeq: 5 });
-      await accept(eventId, [s]);
-      expect(kindsOf(await accept(eventId, [qr]))).toEqual(['DUPLICATE']);
-      expect(await world().saved(s.id)).toEqual(passed);
-      expect(await world().saved(qr.id)).toEqual({ result: 'REJECT', reason: 'ALREADY_IN', flag: 'DUPLICATE' });
+      for (const ids of idPairs()) {
+        const eventId = randomUUID();
+        const ticketId = await world().ticket({ eventId, gateZone: '동문' });
+        const s = overrideOf(eventId, ticketId, { id: ids.first, deviceSeq: 5 });
+        const qr = scanOf(eventId, ticketId, { id: ids.second, deviceSeq: 5 });
+        await accept(eventId, [s]);
+        expect(kindsOf(await accept(eventId, [qr])), ids.what).toEqual(['DUPLICATE']);
+        expect(await world().saved(s.id), ids.what).toEqual(passed);
+        expect(await world().saved(qr.id), ids.what).toEqual({ result: 'REJECT', reason: 'ALREADY_IN', flag: 'DUPLICATE' });
+      }
     });
   });
 }
@@ -298,6 +314,16 @@ export function offlinePolicyContract(name: string, world: () => OverrideStoreWo
         await s.upload(entry(s.eventId, s.ticketId, 30));
         expect(await s.upload(second)).toEqual(['DUPLICATE']);
         expect(await world().saved(second.id)).toMatchObject({ result: 'REJECT', reason: 'ALREADY_IN' });
+      });
+    }
+
+    for (const core of [true, false]) {
+      test(`O-T54 SW-10 IR-05 ④ core-svc가 ${core ? '허용' : '불허'}로 답하면 사본이 ${core ? '불허' : '허용'}여도 core-svc 값으로 판정한다(${name})`, async () => {
+        const s = await scene(async () => ({ promoterId: randomUUID(), reentryAllowed: core }), !core);
+        const second = entry(s.eventId, s.ticketId, 10);
+        await s.upload(entry(s.eventId, s.ticketId, 30));
+        expect(await s.upload(second)).toEqual([core ? 'NO_EXIT' : 'DUPLICATE']);
+        expect(await world().saved(second.id)).toMatchObject(core ? { result: 'CHECK', reason: 'NO_EXIT_RECORD' } : { result: 'REJECT', reason: 'ALREADY_IN' });
       });
     }
   });

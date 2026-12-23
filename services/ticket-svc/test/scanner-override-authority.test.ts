@@ -247,6 +247,38 @@ describe('O-T54 SW-09 예외 통과·확인 스캔의 권한은 기록을 만든
     }
   });
 
+  test('O-T54 SW-09 IR-01 ③ 확인에 실패한 세션이 보통 QR뿐이면 함께 올린 책임자의 예외 통과까지 받고, 그 QR에만 세션 밖 기록 표시를 단다', async () => {
+    const s = await scene();
+    const down = s.session({ valid: false });
+    w.sessions.down.add(down);
+    const ticketId = randomUUID();
+    w.gate.seedTicket({ ticketId, eventId: s.eventId, seatId: 'A-2', gateZone: '동문', status: 'ACTIVE' });
+    const qr = s.scan(down, { method: 'QR', reason: undefined, ticketId });
+    const override = s.scan(s.session({ valid: false }));
+    const r = await s.upload([qr, override]);
+    expect(r.statusCode).toBe(200);
+    expect(JSON.parse(r.payload)).toMatchObject({ acceptedIds: [qr.id, override.id] });
+    expect(flagKinds(r)).toEqual(['OUT_OF_SESSION', 'OVERRIDE_REVIEW']);
+    expect(w.gate.scans.get(qr.id)).toMatchObject({ result: 'PASS', flag: 'OUT_OF_SESSION' });
+    expect(w.gate.scans.get(override.id)).toMatchObject({ result: 'PASS', flag: 'OVERRIDE_REVIEW', staffAccountId: LEAD });
+  });
+
+  test('O-T54 SW-09 IR-01 ④ 권한 없는 기록과 확인하지 못한 기록이 섞이면 차례와 상관없이 503이 아니라 403이고 아무것도 저장하지 않는다', async () => {
+    const s = await scene();
+    const down = s.session({ valid: false });
+    w.sessions.down.add(down);
+    const staff = s.session({ valid: false, role: 'gate_staff', accountId: STAFF });
+    for (const [what, order] of [
+      ['확인 실패가 앞', [down, staff]],
+      ['권한 없음이 앞', [staff, down]],
+    ] as const) {
+      const r = await s.upload(order.map((id) => s.scan(id)));
+      expect(r.statusCode, what).toBe(403);
+      expect(typeOf(r), what).toBe(FORBIDDEN);
+      expect(s.traces(), what).toEqual(NOTHING);
+    }
+  });
+
   test('O-T54 SW-09 IR-02 ① 모르는 세션·다른 기기 세션의 QR 기록은 받되 세션 밖 기록으로 표시하고 올린 스태프의 계정을 적지 않는다', async () => {
     const s = await scene();
     const staff = { accountId: STAFF, sessionId: s.session({ role: 'gate_staff', accountId: STAFF }) };
