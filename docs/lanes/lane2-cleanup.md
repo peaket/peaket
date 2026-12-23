@@ -534,3 +534,7 @@
 - `tools/web-checks` 단위 시험 넷이 `develop`에서 떨어진다. 셋(CIFIX-WB ⑥, ⑧ F081-06·06b)은 팬 웹의 새 화면(`/my/settings/notifications` 등)이 `budgets/routes.mjs`의 예산 표에 없어서다. 하나(`lib/canon.test.mjs`의 외부 스크립트 결정 표)는 `docs/frontend.md` §5.14.2에 늘어난 `dapi.kakao.com`을 시험이 몰라서다.
 
 확인하지 않은 것: 실제 서버의 현장 수령과 반품 도착 확인(응답을 흉내 내어 봄), 반품 거절 보내기, 실제 환급, 진짜 QR 리더기, 실제 엑셀이 저장한 파일, Firefox, 이의 제기의 실제 전송.
+
+FEAT-partner-merch-money-2026-12-23이 남긴 일(2026-12-23):
+
+- 보통(Q-05): 어느 주의 상품 정산서가 이미 있으면 그 주에 뒤늦게 들어온 항목은 정산되지 않는다(payment-svc `settlement/application/settlements.ts`의 `calculateProduct`가 있는 정산서를 건너뛴다). 반품이 거절돼 돌아온 항목이 그렇다. 이런 항목은 '정산 대기'에 계속 남아 보인다. 반품 거절의 기준일을 확정일로 보는 정본 규칙(settlement §4.5)도 코드에 없다. 다음 주 정산서에 싣는 길을 정해 함께 고친다.
