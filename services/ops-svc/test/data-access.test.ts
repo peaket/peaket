@@ -10,6 +10,7 @@ import {
   adminDataAccessRowOf,
   adminDataAccessRowSha256,
 } from '../src/modules/audit/index.js';
+import { detectDownloadFindings } from '../src/modules/access-review/index.js';
 
 const NOW = Date.parse('2026-11-15T00:00:00.000Z');
 const ACCOUNT = '0194f065-0000-7000-8000-0000000000b1';
@@ -110,6 +111,42 @@ describe('C-T19 ①③ adminDataAccessRowOf', () => {
       expect((err as Error).message, what).not.toContain('203.0.113.7');
       expect((err as Error).message, what).not.toContain(ACCOUNT);
     }
+  });
+});
+
+const ORDER = '0194f065-0000-7000-8000-0000000000e1';
+const PRODUCT = '0194f065-0000-7000-8000-0000000000f1';
+const shippingBase = { eventKey: '0194f065-0000-7000-8000-0000000000a3', sourceService: 'core-svc', actorAccountId: ACCOUNT, actorRole: 'partner_member', targetKind: 'SHIPPING_LIST', promoterId: PROMOTER, sourceIp: '203.0.113.7', occurredAt: '2026-11-15T00:00:00.000Z' } as const;
+const addressView = (o: Partial<DataAccessed> = {}): DataAccessed => ({ ...shippingBase, action: 'VIEW_UNMASKED', orderId: ORDER, targetCount: 1, ...o });
+const shippingDownload = (o: Partial<DataAccessed> = {}): DataAccessed => ({ ...shippingBase, action: 'DOWNLOAD', reason: '발송 준비', format: 'CSV', targetCount: 3, itemStatuses: ['READY', 'SHIPPED'], ...o });
+
+describe('FR-064 굿즈 배송지 접근(ADR-0531)', () => {
+  test('FR-064 ③ 배송지 보기는 본 주문을, 배송 명단은 거른 조건을 filter에 남긴다', () => {
+    expect(adminDataAccessRowOf(addressView(), NOW)).toMatchObject({ action: 'VIEW_UNMASKED', targetKind: 'SHIPPING_LIST', promoterId: PROMOTER, eventId: null, filter: { orderId: ORDER }, reason: null, format: null, targetCount: 1 });
+    expect(adminDataAccessRowOf(shippingDownload(), NOW)).toMatchObject({ action: 'DOWNLOAD', eventId: null, filter: { statuses: ['READY', 'SHIPPED'] }, reason: '발송 준비', format: 'CSV', targetCount: 3 });
+    expect(adminDataAccessRowOf(shippingDownload({ productId: PRODUCT, orderedFrom: '2026-11-01', orderedTo: '2026-11-15' }), NOW).filter).toEqual({ statuses: ['READY', 'SHIPPED'], productId: PRODUCT, from: '2026-11-01', to: '2026-11-15' });
+  });
+
+  test('FR-064 ④ 종류와 행동의 짝이 맞지 않거나 다른 종류의 칸이 섞이면 거절한다', () => {
+    const bad: [string, DataAccessed][] = [
+      ['주문 없는 배송지 보기', addressView({ orderId: undefined })],
+      ['사유가 있는 배송지 보기', addressView({ reason: '사유' })],
+      ['명단 조건이 있는 배송지 보기', addressView({ itemStatuses: ['READY'] })],
+      ['파트너 없는 배송지 보기', addressView({ promoterId: undefined })],
+      ['배송지의 한 페이지 보기', addressView({ action: 'LIST', pageLimit: 50 })],
+      ['회차가 있는 배송 명단', shippingDownload({ eventId: EVENT })],
+      ['조건 없는 배송 명단', shippingDownload({ itemStatuses: undefined })],
+      ['사유 없는 배송 명단', shippingDownload({ reason: undefined })],
+      ['예매자 명단의 원문 열기', list({ action: 'VIEW_UNMASKED' })],
+      ['주문이 있는 예매자 명단', download({ orderId: ORDER })],
+    ];
+    for (const [what, event] of bad) expect(() => adminDataAccessRowOf(event, NOW), what).toThrow(RangeError);
+  });
+
+  test('FR-064 ⑤ 같은 조건의 배송 명단을 하루에 세 번 받으면 반복으로 잡고, 조건이 다르면 잡지 않는다', () => {
+    const rowsOf = (events: DataAccessed[]) => events.map((e, i) => adminDataAccessRowOf({ ...e, eventKey: `0194f065-0000-7000-8000-00000000010${i}` }, NOW));
+    expect(detectDownloadFindings(rowsOf([shippingDownload(), shippingDownload(), shippingDownload()])).map((f) => f.rule)).toEqual(['REPEAT_DOWNLOAD']);
+    expect(detectDownloadFindings(rowsOf([shippingDownload(), shippingDownload({ itemStatuses: ['READY'] }), shippingDownload({ productId: PRODUCT })]))).toEqual([]);
   });
 });
 

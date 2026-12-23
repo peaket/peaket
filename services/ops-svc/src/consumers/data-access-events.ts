@@ -1,5 +1,6 @@
 // ops-svc Kafka 소비자: audit.data-accessed(관리 계정 개인정보 접근 사건, DataAccessed).
-// core-svc export 모듈이 파트너 예매자 명단 보기·내려받기와 같은 트랜잭션의 Outbox로 낸다(소유자 결정 2026-11-16 OPEN[43], ADR-0278).
+// core-svc가 Outbox로 낸다: export 모듈은 파트너 예매자 명단 보기·내려받기(소유자 결정 2026-11-16 OPEN[43], ADR-0278),
+// shop 모듈은 굿즈 배송지 보기·배송 명단 내려받기(ADR-0531).
 // 받은 사건을 `admin_data_access` 행으로 풀어 저장소가 감사 체인 기록과 한 트랜잭션에 쓴다.
 // 업무 키는 eventKey다(사건마다 독립이라 보류된 하나가 같은 사람의 뒤 기록을 막지 않는다).
 // 계약 모양이 아니거나, 모양 규칙을 어기거나, 같은 eventKey에 다른 내용이면 던져 5회 뒤 held_event로 간다. 같은 내용은 성공(duplicate)이다.

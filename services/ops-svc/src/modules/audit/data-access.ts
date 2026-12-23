@@ -25,7 +25,10 @@ export interface AdminDataAccessRow {
   readonly action: AdminDataAccessAction;
   readonly targetKind: AdminDataAccessTargetKind;
   readonly eventId: string | null;
-  /** 명단 재현 조건(거른 조건) 또는 FAN_PROFILE이면 { targetAccountId, fields, orderId? }. 개인정보 원문은 넣지 않는다 */
+  /**
+   * 명단 재현 조건(거른 조건), FAN_PROFILE이면 { targetAccountId, fields, orderId? }, 굿즈 배송지 보기면 { orderId }.
+   * 개인정보 원문은 넣지 않는다
+   */
   readonly filter: Record<string, unknown>;
   readonly occurredAtMs: number;
   readonly reason: string | null;
@@ -84,33 +87,20 @@ export function adminDataAccessRowSha256(row: AdminDataAccessRow): string {
 const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.length > 0;
 
 /**
- * 사건 `audit.data-accessed`를 `admin_data_access` 행으로 푼다(F-06-5·W8-audit2b, ADR-0278).
- * filter는 LIST면 `{ limit, cursor? }`, DOWNLOAD면 `{}`다. `retain_until`은 접근한 때 + 2년(UTC 달력)이다.
- * @throws RangeError 계약·모양 규칙(LIST는 사유·형식 없음, DOWNLOAD는 둘 다 있음, ATTENDEE_LIST는 파트너·회차 있음, 접속지는 IP)에 맞지 않으면.
- *   오류 글에는 IP·계정 ID 같은 값을 싣지 않는다.
+ * 사건 `audit.data-accessed`를 `admin_data_access` 행으로 푼다(F-06-5·W8-audit2b, ADR-0278·ADR-0531).
+ * filter는 그때 본 것을 다시 찾는 조건이다(`filterOfEvent`). `retain_until`은 접근한 때 + 2년(UTC 달력)이다.
+ * @throws RangeError 계약이나 종류별 모양 규칙에 맞지 않으면. 오류 글에는 IP·계정 ID 같은 값을 싣지 않는다.
  */
 export function adminDataAccessRowOf(e: DataAccessed, nowMs: number): AdminDataAccessRow {
   if (!DataAccessed.safeParse(e).success) throw new RangeError('접속기록 사건이 계약 모양이 아니다');
   if (!nonEmpty(e.actorRole) || !nonEmpty(e.sourceService)) throw new RangeError('접속기록 사건의 행위자 칸이 비었다');
   if (typeof e.sourceIp !== 'string' || isIP(e.sourceIp) === 0) throw new RangeError('접속기록 사건의 접속지가 IP 모양이 아니다');
   if (!Number.isInteger(e.targetCount) || e.targetCount < 0) throw new RangeError('접속기록 사건의 건수가 0 이상의 정수가 아니다');
-  if (!nonEmpty(e.promoterId) || !nonEmpty(e.eventId)) throw new RangeError('접속기록 사건의 파트너·회차 칸이 비었다');
+  if (!nonEmpty(e.promoterId)) throw new RangeError('접속기록 사건의 파트너 칸이 비었다');
   const occurredAtMs = Date.parse(e.occurredAt);
   if (!Number.isFinite(occurredAtMs)) throw new RangeError('접속기록 사건의 접근 시각을 읽지 못했다');
   if (!Number.isFinite(nowMs)) throw new RangeError('접속기록을 쓰는 시각을 읽지 못했다');
-
-  let filter: Record<string, unknown>;
-  if (e.action === 'LIST') {
-    if (e.reason !== undefined || e.format !== undefined) throw new RangeError('접속기록 사건의 보기 모양에 내려받기 칸이 있다');
-    if (e.pageLimit === undefined || !Number.isInteger(e.pageLimit) || e.pageLimit < 1) throw new RangeError('접속기록 사건의 보기 limit이 없다');
-    if (e.cursor !== undefined && !nonEmpty(e.cursor)) throw new RangeError('접속기록 사건의 커서가 비었다');
-    filter = { limit: e.pageLimit, ...(e.cursor !== undefined ? { cursor: e.cursor } : {}) };
-  } else {
-    if (!nonEmpty(e.reason)) throw new RangeError('접속기록 사건의 내려받기 사유가 없다');
-    if (e.format === undefined) throw new RangeError('접속기록 사건의 내려받기 형식이 없다');
-    if (e.pageLimit !== undefined || e.cursor !== undefined) throw new RangeError('접속기록 사건의 내려받기 모양에 보기 칸이 있다');
-    filter = {};
-  }
+  assertDownloadFields(e);
 
   return {
     id: e.eventKey,
@@ -119,8 +109,8 @@ export function adminDataAccessRowOf(e: DataAccessed, nowMs: number): AdminDataA
     promoterId: e.promoterId,
     action: e.action,
     targetKind: e.targetKind,
-    eventId: e.eventId,
-    filter,
+    eventId: e.eventId ?? null,
+    filter: filterOfEvent(e),
     occurredAtMs,
     reason: e.reason ?? null,
     targetCount: e.targetCount,
@@ -129,6 +119,53 @@ export function adminDataAccessRowOf(e: DataAccessed, nowMs: number): AdminDataA
     sourceService: e.sourceService,
     recordedAtMs: nowMs,
     retainUntilMs: accessLogRetainUntil(occurredAtMs),
+  };
+}
+
+/** 사유와 형식은 내려받기에만, 그리고 반드시 있다 */
+function assertDownloadFields(e: DataAccessed): void {
+  if (e.action !== 'DOWNLOAD') {
+    if (e.reason !== undefined || e.format !== undefined) throw new RangeError('접속기록 사건의 보기 모양에 내려받기 칸이 있다');
+    return;
+  }
+  if (!nonEmpty(e.reason)) throw new RangeError('접속기록 사건의 내려받기 사유가 없다');
+  if (e.format === undefined) throw new RangeError('접속기록 사건의 내려받기 형식이 없다');
+}
+
+/** 그때 본 것을 다시 찾는 조건. 대상 종류와 행동의 짝이 맞지 않거나 다른 종류의 칸이 섞이면 던진다 */
+function filterOfEvent(e: DataAccessed): Record<string, unknown> {
+  return e.targetKind === 'ATTENDEE_LIST' ? attendeeFilterOf(e) : shippingFilterOf(e);
+}
+
+function attendeeFilterOf(e: DataAccessed): Record<string, unknown> {
+  if (!nonEmpty(e.eventId)) throw new RangeError('접속기록 사건의 파트너·회차 칸이 비었다');
+  if ([e.orderId, e.itemStatuses, e.productId, e.orderedFrom, e.orderedTo].some((v) => v !== undefined)) throw new RangeError('접속기록 사건의 예매자 명단에 배송지 칸이 있다');
+  if (e.action === 'LIST') {
+    if (e.pageLimit === undefined || !Number.isInteger(e.pageLimit) || e.pageLimit < 1) throw new RangeError('접속기록 사건의 보기 limit이 없다');
+    if (e.cursor !== undefined && !nonEmpty(e.cursor)) throw new RangeError('접속기록 사건의 커서가 비었다');
+    return { limit: e.pageLimit, ...(e.cursor !== undefined ? { cursor: e.cursor } : {}) };
+  }
+  if (e.action !== 'DOWNLOAD') throw new RangeError('접속기록 사건의 예매자 명단에 맞지 않는 행동이다');
+  if (e.pageLimit !== undefined || e.cursor !== undefined) throw new RangeError('접속기록 사건의 내려받기 모양에 보기 칸이 있다');
+  return {};
+}
+
+function shippingFilterOf(e: DataAccessed): Record<string, unknown> {
+  if ([e.eventId, e.pageLimit, e.cursor].some((v) => v !== undefined)) throw new RangeError('접속기록 사건의 배송지에 예매자 명단 칸이 있다');
+  const conditions = [e.itemStatuses, e.productId, e.orderedFrom, e.orderedTo];
+  if (e.action === 'VIEW_UNMASKED') {
+    if (!nonEmpty(e.orderId)) throw new RangeError('접속기록 사건의 배송지 보기에 주문이 없다');
+    if (conditions.some((v) => v !== undefined)) throw new RangeError('접속기록 사건의 배송지 보기에 명단 조건이 있다');
+    return { orderId: e.orderId };
+  }
+  if (e.action !== 'DOWNLOAD') throw new RangeError('접속기록 사건의 배송지에 맞지 않는 행동이다');
+  if (e.itemStatuses === undefined) throw new RangeError('접속기록 사건의 배송 명단에 항목 상태 조건이 없다');
+  if (e.orderId !== undefined) throw new RangeError('접속기록 사건의 배송 명단에 주문 칸이 있다');
+  return {
+    statuses: e.itemStatuses,
+    ...(e.productId === undefined ? {} : { productId: e.productId }),
+    ...(e.orderedFrom === undefined ? {} : { from: e.orderedFrom }),
+    ...(e.orderedTo === undefined ? {} : { to: e.orderedTo }),
   };
 }
 

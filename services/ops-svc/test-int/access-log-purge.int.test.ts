@@ -2,6 +2,7 @@
 // 파기 작업은 운영과 같은 꼴로 ops_audit_purge_login 멤버 로그인 역할로 붙어 트랜잭션마다 ops_audit_purge로 바꾼다.
 // 체인 원본 대조(DrizzleAuditChain.sourceMatches)는 파기 뒤에도 참이고, 파기 증거 없이 지운 행은 거짓이다.
 import { randomUUID } from 'node:crypto';
+import type { DataAccessed } from '@peaket/contracts/asyncapi';
 import { createDatabase, type Database } from '@peaket/platform';
 import pg from 'pg';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -12,6 +13,7 @@ import {
   DrizzleAdminDataAccessPurger,
   DrizzleAdminDataAccessStore,
   DrizzleAuditChain,
+  adminDataAccessRowOf,
   adminDataAccessRowSha256,
   type AdminDataAccessRow,
 } from '../src/modules/audit/index.js';
@@ -148,5 +150,31 @@ describe('OPS-275 ⑳ 접속기록 보존 끝 파기(PostgreSQL)', () => {
     } finally {
       await purgeClient.end();
     }
+  });
+});
+
+describe('FR-064 굿즈 배송지 접근 기록(PostgreSQL, ADR-0531)', () => {
+  test('FR-064 ⑧ core-svc가 보낸 배송지 보기와 배송 명단이 표의 제약을 지나 저장되고, 체인 원본 대조가 맞고, 다시 받아도 한 행이다', async () => {
+    const base = {
+      sourceService: 'core-svc',
+      actorAccountId: ADMIN,
+      actorRole: 'partner_member',
+      targetKind: 'SHIPPING_LIST',
+      promoterId: randomUUID(),
+      sourceIp: SECRET_IP,
+      occurredAt: new Date(NOW).toISOString(),
+    } as const;
+    const viewed: DataAccessed = { ...base, eventKey: randomUUID(), action: 'VIEW_UNMASKED', orderId: randomUUID(), targetCount: 1 };
+    const exported: DataAccessed = { ...base, eventKey: randomUUID(), action: 'DOWNLOAD', reason: '발송 준비', format: 'XLSX', targetCount: 0, itemStatuses: ['READY', 'SHIPPED'], orderedFrom: '2028-12-01' };
+    for (const event of [viewed, exported]) {
+      expect(await store.record(adminDataAccessRowOf(event, NOW))).toBe('recorded');
+      expect(await store.record(adminDataAccessRowOf(event, NOW + HOUR))).toBe('duplicate');
+      expect(await chain.sourceMatches((await entryOf(ADMIN_DATA_ACCESS_RECORD_TYPE, event.eventKey))!)).toBe(true);
+    }
+    const { rows } = await admin.query('select id::text as id, action, event_id, filter, reason from admin_data_access where target_kind = $1 order by action desc', ['SHIPPING_LIST']);
+    expect(rows).toEqual([
+      { id: viewed.eventKey, action: 'VIEW_UNMASKED', event_id: null, filter: { orderId: viewed.orderId }, reason: null },
+      { id: exported.eventKey, action: 'DOWNLOAD', event_id: null, filter: { statuses: ['READY', 'SHIPPED'], from: '2028-12-01' }, reason: '발송 준비' },
+    ]);
   });
 });
