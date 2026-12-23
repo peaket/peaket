@@ -18,7 +18,6 @@ import {
   PREVIEW_PROFILE,
   PROVIDER_INFO,
   REMOTE_LOGGED_OUT_ID,
-  SCANNER_SESSION_ID,
   UNKNOWN_PROVIDER,
   withdrawQuote,
   type WithdrawQuote,
@@ -40,16 +39,8 @@ export async function SettingsPage({ searchParams }: PageProps) {
   const provider = live ? UNKNOWN_PROVIDER : PROVIDER_INFO[ME.provider];
   const quote = withdrawQuote();
   const initial = v.overlay && v.overlay.kind !== 'logout' ? v.overlay : null;
-  const scannerName = DEVICE_SESSIONS.find((d) => d.id === SCANNER_SESSION_ID)?.name ?? '현장 스캐너';
-  // 스태프 세션 미리보기(d5 §5.17): 끝냄·이미 끝남은 줄을 빼고 토스트, 못 불러옴은 줄 자리에 실패 안내
-  const removedIds = [...(v.remoteLoggedOut ? [REMOTE_LOGGED_OUT_ID] : []), ...(v.scanner === 'shown' ? [] : [SCANNER_SESSION_ID])];
-  const toastOnMount = v.remoteLoggedOut
-    ? 'Safari · iPhone에서 로그아웃했습니다'
-    : v.scanner === 'ended'
-      ? `${scannerName}의 스태프 세션을 끝냈습니다`
-      : v.scanner === 'gone'
-        ? '이미 끝난 스캐너 세션입니다'
-        : undefined;
+  const removedIds = v.remoteLoggedOut ? [REMOTE_LOGGED_OUT_ID] : [];
+  const toastOnMount = v.remoteLoggedOut ? 'Safari · iPhone에서 로그아웃했습니다' : undefined;
 
   return (
     // 탈퇴를 마치면 로그인 전 셸로 보인다(추천안). 접수(미룸)·결제 확정 대기는 계정이 남아 있다(보드 SCR-017-d '탈퇴 접수(미룸)')
@@ -73,7 +64,7 @@ export async function SettingsPage({ searchParams }: PageProps) {
             <DoneView done={v.done} quote={quote} />
           ) : live ? (
             // 실제 흐름: 프로필·본인확인·선택 동의를 서버 값으로 그린다. 목업 ME·PROFILE을 넘기지 않는다
-            <SettingsLive restricted={v.restricted} scanner={v.scanner} />
+            <SettingsLive restricted={v.restricted} />
           ) : (
             <AccountView
               profile={PREVIEW_PROFILE}
@@ -81,7 +72,6 @@ export async function SettingsPage({ searchParams }: PageProps) {
               verified={ME.verified && v.verified}
               providerLabel={PROVIDER_INFO[ME.provider].label}
               restricted={v.restricted}
-              scanner={v.scanner}
               live={false}
             />
           )}

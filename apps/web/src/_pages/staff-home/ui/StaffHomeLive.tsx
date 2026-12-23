@@ -12,6 +12,7 @@ import { ORIGINS } from '@/shared/config/origins';
 import { staffLoginHref } from '@/shared/lib/staff-fragment';
 import { AppShell } from '@/widgets/app-shell';
 import { type LiveAssignmentCard, staffHomeLiveView, type StaffHomeLiveState } from '../model/live';
+import { ScannerLogout } from './ScannerLogout';
 
 const PATH = '/staff';
 const CLOSE_HREF = '/';
@@ -60,6 +61,13 @@ export function StaffHomeLive() {
     setMore((await page(cursor, true)) ? 'idle' : 'error');
   };
 
+  /** 스캐너에서 로그아웃한 뒤 배정 카드의 스캐너 이름을 맞춘다. 화면을 뼈대로 바꾸지 않고, 실패하면 있던 목록을 둔다 */
+  const refreshQuietly = useCallback(() => void page(null, false), [page]);
+  const titleOf = (eventId: string) => {
+    const s = summaries.get(eventId);
+    return s?.kind === 'ok' ? s.summary.title : null;
+  };
+
   const v = staffHomeLiveView(items, summaries, Date.now());
   const empty = state === '기본' && v.empty;
 
@@ -68,6 +76,8 @@ export function StaffHomeLive() {
       <main className="page-main px-4 pt-6 pb-10 md:bg-(--surface-basement) md:px-6 md:pt-10 md:pb-14 lg:px-8 lg:pt-12 lg:pb-16" id="main" tabIndex={-1}>
         <div className="col mx-auto w-full max-w-[560px] gap-7">
           <h1 className="t-xl">내 현장 배정</h1>
+
+          <ScannerLogout titleOf={titleOf} onEnded={refreshQuietly} />
 
           {state === '조회 중' ? <LoadingCard /> : null}
 
@@ -191,13 +201,6 @@ function CurrentCard({ card }: CurrentCardProps) {
           <dt>권한 유효 시간</dt>
           <dd>{card.validText}</dd>
         </dl>
-        {card.scannerName ? (
-          <div className="card-flat row gap-[10px] px-3 py-[10px] md:px-[14px] md:py-3">
-            <i className="ic ic-device" aria-hidden="true" />
-            <span className="t-sm muted grow">지금 로그인한 스캐너</span>
-            <strong className="t-md">{card.scannerName}</strong>
-          </div>
-        ) : null}
         {card.phase === 'soon' ? (
           <div className="banner banner-info">
             <i className="ic ic-clock" aria-hidden="true" />

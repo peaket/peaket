@@ -9,7 +9,7 @@ import { GW_FAN_API_CORS } from './gateway-cors.mjs';
 
 const ACCESS_COOKIE = '__Secure-peaket_staff_at';
 const REFRESH_PATH = '/v1/staff/identity/access-tokens';
-const IDENTITY_ROUTE = /^\/v1\/(?:staff-assignments|staff-invitation-lookups|staff-invitation-acceptances|staff-invitation-rejections|device-approval-lookups|device-approvals|identity\/verifications)(?:\/|$)/;
+const IDENTITY_ROUTE = /^\/v1\/(?:staff-assignments|staff-invitation-lookups|staff-invitation-acceptances|staff-invitation-rejections|device-approval-lookups|device-approvals|identity\/verifications|identity\/scanner-sessions)(?:\/|$)/;
 const EVENTS_ROUTE = /^\/v1\/events\/[^/]+(?:\/|$)/;
 const IDENTITY_HEADER = /^x[-_]user[-_]|^x[-_]session[-_]id$/i;
 const HOP = new Set(['connection', 'keep-alive', 'proxy-connection', 'transfer-encoding', 'upgrade', 'te', 'trailer', 'host', 'content-length']);

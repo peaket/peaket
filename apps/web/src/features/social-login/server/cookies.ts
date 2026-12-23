@@ -9,6 +9,7 @@ export const STAFF_ACCESS_COOKIE = '__Secure-peaket_staff_at';
 export const STAFF_REFRESH_COOKIE = '__Secure-peaket_staff_rt';
 export const STAFF_REFRESH_PATH = '/v1/staff/identity/access-tokens';
 export const STAFF_PROGRESS_COOKIE = '__Host-peaket_staff_oidc';
+export const STAFF_REAUTH_COOKIE = '__Host-peaket_staff_reauth';
 export const PROGRESS_COOKIE = '__Host-peaket_oidc';
 export const REAUTH_COOKIE = '__Host-peaket_reauth';
 /** 가입 때 계정 연결 제안 쿠키(identity §2.1·§3, 10분): 제안 ID·브라우저 묶음 값·돌아갈 주소를 봉인한다 */
@@ -64,6 +65,10 @@ export const clearStaffSessionCookies = (): string[] => [
 
 export const staffProgressCookie = (v: string) => `${STAFF_PROGRESS_COOKIE}=${v}; Path=/; Max-Age=${maxAge(PROGRESS_TTL_MS)}; ${BASE}; SameSite=Lax`;
 export const clearStaffProgressCookie = () => `${STAFF_PROGRESS_COOKIE}=; Path=/; Max-Age=0; ${BASE}; SameSite=Lax`;
+
+/** 스태프 재인증 결과 쿠키(ADR-0541). 팬의 것과 이름이 다르고 규칙은 같다 */
+export const staffReauthCookie = (v: string) => `${STAFF_REAUTH_COOKIE}=${v}; Path=/; Max-Age=${maxAge(REAUTH_RESULT_TTL_MS)}; ${BASE}; SameSite=Strict`;
+export const clearStaffReauthCookie = () => `${STAFF_REAUTH_COOKIE}=; Path=/; Max-Age=0; ${BASE}; SameSite=Strict`;
 
 export function cookieOf(req: Request, name: string): string | undefined {
   for (const part of (req.headers.get('cookie') ?? '').split(';')) {

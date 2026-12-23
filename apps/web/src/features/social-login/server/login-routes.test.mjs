@@ -972,7 +972,6 @@ test('IR-13③ HTTP x-request-id가 gRPC 메타데이터로 가고 없으면 새
 const PURPOSE_OPS = [
   ['account-withdraw', 'ACCOUNT_WITHDRAW'],
   ['session-end', 'SESSION_END'],
-  ['scanner-session-end', 'SCANNER_SESSION_END'],
   ['login-method-add', 'LOGIN_METHOD_ADD'],
   ['login-method-remove', 'LOGIN_METHOD_REMOVE'],
   ['account-merge', 'ACCOUNT_MERGE'],
@@ -988,8 +987,8 @@ const PURPOSE_OPS = [
 ];
 const reauthStart = (b, fields) => b.go(`${web.url}/reauth/kakao`, { ...formPost(web.url, { returnTo: '/my/settings', ...fields }), follow: false });
 
-test('I-T85 ①-1 표의 purpose 열다섯은 303으로 제공자에 가고, 콜백이 부른 IssueReauthToken의 operation이 그 작업이며 옛 칸 purpose는 채우지 않는다', async () => {
-  assert.equal(PURPOSE_OPS.length, 15);
+test('I-T85 ①-1 표의 purpose 열넷은 303으로 제공자에 가고, 콜백이 부른 IssueReauthToken의 operation이 그 작업이며 옛 칸 purpose는 채우지 않는다', async () => {
+  assert.equal(PURPOSE_OPS.length, 14);
   const b = new Browser();
   await login(b);
   for (const [purpose, opName] of PURPOSE_OPS) {

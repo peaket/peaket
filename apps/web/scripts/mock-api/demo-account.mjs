@@ -260,7 +260,6 @@ function createProfile({ model, now, state }) {
     }, 'fan'],
     ['GET', /^\/v1\/identity\/providers$/, ({ send }) => send(200, { providers }), 'fan'],
     ['GET', /^\/v1\/identity\/sessions$/, ({ send }) => send(200, { items: sessions }), 'fan'],
-    ['GET', /^\/v1\/identity\/scanner-sessions$/, ({ send }) => send(200, { items: [] }), 'fan'],
   ];
 }
 

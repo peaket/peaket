@@ -29,7 +29,8 @@ import { deriveLoginKeys, idempotencyKeyOf, separateKeyOf } from './keys.ts';
 import { OidcProviders } from './oidc.ts';
 import { BUSY_RETRY_AFTER_SEC, createProviderGuard, ProviderBusyError, ProviderOpenError, tokenExchangeOnly, type ProviderGuardOptions } from './provider-guard.ts';
 import { isProvider, type Provider } from './providers.ts';
-import { reauthPrompt, reauthStrength } from './reauth-strength.ts';
+import { REAUTH_PROBLEM, type ReauthResult, requestReauthToken } from './reauth-result.ts';
+import { reauthPrompt } from './reauth-strength.ts';
 import { safeReturnTo } from './return-to.ts';
 import { seal, unseal } from './sealed.ts';
 
@@ -71,9 +72,6 @@ interface LinkSeal {
   returnTo: string;
 }
 
-/** 재인증 결과 쿠키 안의 값(identity §7.1 ⑤) */
-type ReauthResult = { token: string; provider: Provider; strength: 'verified' | 'requested'; expiresAt: number } | { error: 'stale' | 'account-mismatch' | 'reverify-required' | 'failed' };
-
 const DEVICE_ID = /^[A-Za-z0-9_-]{22}$/;
 const PROPOSAL_ID = /^[A-Za-z0-9_-]{22}$/;
 /** grpc 상태 코드 NOT_FOUND(연결 제안이 없거나 만료) */
@@ -86,14 +84,6 @@ const LINK_PROBLEM = {
 /** 연결 제안 화면(SCR-039). 제안 ID는 주소에 실려도 된다(묶음 값은 쿠키에만 있다, identity §2.1) */
 const LINK_PAGE = '/login/link';
 const LINK_EXPIRED = `${LINK_PAGE}?link=expired`;
-
-const REAUTH_PROBLEM = {
-  stale: { status: 409, type: 'reauth-stale', title: '제공자 계정에서 로그아웃한 뒤 다시 시도해 주세요' },
-  'account-mismatch': { status: 409, type: 'reauth-account-mismatch', title: '지금 로그인한 계정과 다른 계정으로 다시 로그인했습니다' },
-  'reverify-required': { status: 409, type: 'reauth-reverify-required', title: '휴대폰 본인확인을 다시 한 뒤 계속할 수 있습니다' },
-  failed: { status: 409, type: 'reauth-failed', title: '다시 로그인하지 못했습니다. 다시 시도해 주세요' },
-  missing: { status: 404, type: 'reauth-result-missing', title: '재인증 결과가 없습니다. 다시 로그인해 주세요' },
-} as const;
 
 const NO_STORE = { 'cache-control': 'no-store' };
 
@@ -340,29 +330,11 @@ export function createSocialLogin(config: SocialLoginConfig, deps: SocialLoginDe
       // 위에서 이미 걸렀다. 여기서 다시 보는 것은 로그인 흐름으로 흘러내리지 않게 닫아 두는 것이다
       if (!reauthOp) return fail('operation');
       const done = reauthDone;
-      const outcome = reauthStrength(provider, login.claims, prog.startedAt ?? 0, now());
-      if (outcome === 'stale') {
-        log('reauth.rejected', { provider, reason: 'stale' });
-        return done({ error: 'stale' });
-      }
       try {
-        const r = await identity.issueReauthToken({
-          sessionId: prog.sid ?? '',
-          accountId: prog.sub ?? '',
-          provider,
-          providerUserId: sub,
-          strength: outcome,
-          operation: reauthOp,
-          clientIp,
-          userAgent,
-        });
-        if (r.result === 'ACCOUNT_MISMATCH' || r.result === 'REVERIFY_REQUIRED') {
-          const error = r.result === 'ACCOUNT_MISMATCH' ? 'account-mismatch' : 'reverify-required';
-          log('reauth.rejected', { provider, reason: error });
-          return done({ error });
-        }
-        log('reauth.completed', { provider, strength: outcome });
-        return done({ token: r.token, provider, strength: outcome, expiresAt: r.expiresAt });
+        const r = await requestReauthToken(identity, { sessionId: prog.sid ?? '', accountId: prog.sub ?? '', provider, claims: login.claims, startedAt: prog.startedAt ?? 0, now: now(), operation: reauthOp, clientIp, userAgent });
+        if ('error' in r) log('reauth.rejected', { provider, reason: r.error });
+        else log('reauth.completed', { provider, strength: r.strength });
+        return done(r);
       } catch (e) {
         return fail('identity', codeOf(e));
       }

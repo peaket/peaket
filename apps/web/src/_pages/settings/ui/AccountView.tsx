@@ -7,7 +7,6 @@ import { AdmissionDevicesPanel } from '@/features/admission-device/ui/AdmissionD
 import { cx } from '@/shared/lib/cx';
 import { avatarText, MISSING, savedBookerText, type ConsentBoard, type OptionalConsentKind, type ProfileView } from '../model/profile';
 import { LINKED_PROVIDERS, PROVIDER_INFO, RESTRICTION } from '../model/account';
-import type { SettingsView } from '../model/state';
 import { CopyCodeButton, SettingsDevices, WithdrawStartButton } from './SettingsFlows';
 
 /** 휴대폰은 맨 섹션, 태블릿부터 카드(키트 .card와 같은 테두리·모서리) */
@@ -41,7 +40,6 @@ export interface AccountViewProps extends AccountLoad {
   /** 로그인 수단 이름. 실제 흐름은 로그인 수단 목록을 받기 전이라 null(목업 제공자 이름을 보이지 않는다) */
   providerLabel: string | null;
   restricted: boolean;
-  scanner: SettingsView['scanner'];
   live: boolean;
   /** 실제 흐름의 선택 동의. 미리보기면 null(기존 보드의 정적 토글을 그린다) */
   consents?: ConsentBinding | null;
@@ -52,7 +50,6 @@ export function AccountView({
   verified,
   providerLabel,
   restricted,
-  scanner,
   live,
   consents = null,
   loading = false,
@@ -108,7 +105,7 @@ export function AccountView({
           <Gap />
           <VerifySection verified={verified} verifiedAt={profile.verifiedAt} loading={loading} unknown={Boolean(error)} />
           <Gap />
-          <DevicesSection providerLabel={providerLabel} live={live} scanner={scanner} />
+          <DevicesSection providerLabel={providerLabel} />
           <Gap />
           <AdmissionDevicesPanel live={live} />
           <Gap />
@@ -292,8 +289,7 @@ function VerifySection({ verified, verifiedAt, loading, unknown }: { verified: b
   );
 }
 
-/** live: 실제 흐름(목록은 API). 실제 흐름의 현장 스캐너 세션 줄·안내 띠·아래 줄은 SettingsDevices가 스캐너 세션 목록으로 그린다(d5 §5.17, ADR-0362 결정 7) */
-function DevicesSection({ providerLabel, live, scanner }: { providerLabel: string | null; live: boolean; scanner: SettingsView['scanner'] }) {
+function DevicesSection({ providerLabel }: { providerLabel: string | null }) {
   return (
     <section className={cx('col gap-2 md:col-span-2', PAD, CARD)} aria-labelledby="h-dev">
       <div className="section-title">
@@ -301,31 +297,10 @@ function DevicesSection({ providerLabel, live, scanner }: { providerLabel: strin
         <span className="t-sm muted">최대 5대</span>
       </div>
       <SettingsDevices />
-      {live ? null : (
-        <>
-          {scanner === 'failed' ? (
-            // 미리보기 '스태프 세션 못 불러옴': 기기 목록은 그대로, 스캐너 줄 자리에 실패 안내(d5 §5.17)
-            <div className="col" style={{ gap: 8, alignItems: 'flex-start', marginTop: 4 }}>
-              <p className="t-sm muted" role="status">
-                현장 스캐너 세션을 불러오지 못했습니다
-              </p>
-              <button className="btn btn-outline btn-sm" type="button">
-                다시 불러오기
-              </button>
-            </div>
-          ) : null}
-          {scanner === 'shown' ? (
-            <div className="banner banner-info" style={{ marginTop: 8 }}>
-              <i className="ic ic-info" aria-hidden="true" />
-              <div className="banner-body">휴대폰에서 로그아웃해도 스캐너 세션은 따로 끝내야 합니다</div>
-            </div>
-          ) : null}
-          <p className="t-xs muted row" style={{ gap: 6 }}>
-            <i className="ic ic-shield ic-14" aria-hidden="true" />
-            {providerLabel ? `다른 기기 로그아웃·스캐너 세션 끝내기 전에 ${providerLabel}로 다시 로그인합니다` : '다른 기기 로그아웃·스캐너 세션 끝내기 전에 한 번 더 로그인해 확인합니다'}
-          </p>
-        </>
-      )}
+      <p className="t-xs muted row" style={{ gap: 6 }}>
+        <i className="ic ic-shield ic-14" aria-hidden="true" />
+        {providerLabel ? `다른 기기에서 로그아웃하기 전에 ${providerLabel}로 다시 로그인합니다` : '다른 기기에서 로그아웃하기 전에 한 번 더 로그인해 확인합니다'}
+      </p>
     </section>
   );
 }

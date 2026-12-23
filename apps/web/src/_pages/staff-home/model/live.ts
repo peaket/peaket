@@ -34,8 +34,6 @@ export interface LiveAssignmentCard {
   validText: string;
   /** 곧 시작 안내의 '10/25(일) 13:30' */
   validFromText: string;
-  /** '지금 로그인한 스캐너: {이름}'(activeScannerDeviceName이 있을 때만) */
-  scannerName: string | null;
 }
 
 export interface StaffHomeLiveView {
@@ -62,7 +60,6 @@ function cardOf(a: StaffAssignmentSelf, s: EventSummaryAnswer | undefined, nowMs
     phaseBadge: STAFF_PHASE_BADGE[phase],
     validText: staffValidRangeText(a.validFrom, a.validUntil),
     validFromText: staffValidFromAtText(a.validFrom),
-    scannerName: a.activeScannerDeviceName,
   };
 }
 

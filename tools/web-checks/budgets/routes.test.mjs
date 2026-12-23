@@ -44,12 +44,12 @@ test('F081-08 §5.8에서 Worker 60KB와 랩 20회를 읽는다', () => {
   assert.equal(loadJsBudgets().get('좌석 화면'), 200);
 });
 
-test('CIFIX-WB ⑧ F081-06 경로 원천을 읽어 화면 49개·처리기 12개로 가른다', () => {
+test('CIFIX-WB ⑧ F081-06 경로 원천을 읽어 화면 49개·처리기 14개로 가른다', () => {
   const src = readFileSync(join(repoRoot, 'apps/web/src/_app/security/page-headers.ts'), 'utf8');
   const entries = parseRouteSource(src);
-  assert.equal(entries.length, 61);
+  assert.equal(entries.length, 63);
   assert.equal(entries.filter((e) => e.kind === 'page').length, 49);
-  assert.equal(entries.filter((e) => e.kind === 'handler').length, 12);
+  assert.equal(entries.filter((e) => e.kind === 'handler').length, 14);
   assert.deepEqual(parseRouteSource(SOURCE).map((e) => e.kind), ['page', 'page', 'page', 'page', 'page', 'page', 'handler', 'handler']);
 });
 

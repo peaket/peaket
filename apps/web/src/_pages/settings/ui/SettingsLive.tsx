@@ -24,7 +24,6 @@ import {
   type OptionalConsentKind,
   type ProfileView,
 } from '../model/profile';
-import type { SettingsView } from '../model/state';
 import { AccountView } from './AccountView';
 
 const SETTINGS_PATH = '/my/settings';
@@ -55,7 +54,7 @@ function useOffline(): boolean {
   );
 }
 
-export function SettingsLive({ restricted, scanner }: { restricted: boolean; scanner: SettingsView['scanner'] }) {
+export function SettingsLive({ restricted }: { restricted: boolean }) {
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [board, setBoard] = useState<ConsentBoard>(() => consentBoardFrom([]));
   const offline = useOffline();
@@ -147,7 +146,6 @@ export function SettingsLive({ restricted, scanner }: { restricted: boolean; sca
       verified={load.kind === 'ready' && load.profile.verified}
       providerLabel={null}
       restricted={restricted}
-      scanner={scanner}
       live
       consents={{
         board,

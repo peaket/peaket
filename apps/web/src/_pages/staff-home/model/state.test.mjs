@@ -30,7 +30,6 @@ test('I-T93 ① 배정마다 회차 공개 요약으로 공연명·회차·상�
   assert.equal(c.phase, 'active');
   assert.equal(c.phaseLabel, '진행 중');
   assert.equal(c.roleLabel, '현장 스태프');
-  assert.equal(c.scannerName, '서문-14');
   // 요약을 못 읽은 회차는 공연명·상호 없이
   const u = staffHomeLiveView([a('u', 'ASSIGNED', NOW - HOUR, NOW + HOUR, { eventId: EV_B })], SUM, NOW).current[0];
   assert.equal(u.title, null);
@@ -65,8 +64,9 @@ test('I-T93 ② 곧 시작·진행 중·validUntil 전의 해제는 현재 배�
   assert.equal(staffHomeLiveView([a('r', 'REVOKED', NOW - HOUR, NOW + HOUR)], SUM, NOW).guide, false);
   // 화면 부품이 정본 문구를 그 조건에 쓴다
   assert.match(LIVE_UI, /파트너가 배정을 해제했습니다/);
-  // '지금 로그인한 스캐너: {이름}'은 이름표와 값 두 칸으로 그린다(카드의 scannerName이 있을 때만)
-  assert.match(LIVE_UI, /\{card\.scannerName \? \([\s\S]{0,200}지금 로그인한 스캐너<\/span>\s*<strong[^>]*>\{card\.scannerName\}<\/strong>/);
+  // 지금 로그인한 스캐너는 배정 카드가 아니라 맨 위 칸 하나에만 보인다(I-T90 ①, ADR-0541)
+  assert.match(LIVE_UI, /<ScannerLogout /);
+  assert.doesNotMatch(LIVE_UI, /지금 로그인한 스캐너/);
 });
 
 test('I-T93 ③ 빈 목록은 빈 화면이고, 부품은 빈 화면·실패 문구와 [다시 불러오기]를 쓴다', () => {

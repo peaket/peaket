@@ -54,15 +54,11 @@ export const FRAUD_HOLD_UNTIL: Readonly<Record<'RESTRICTED' | 'CASE_OPEN', strin
   CASE_OPEN: '11/24(화)',
 };
 
-/** 로그인한 기기(최대 5대). 스태프 세션은 현장 스캐너다(ADR-0051) */
+/** 로그인한 기기(최대 5대) */
 export const DEVICE_SESSIONS: readonly DeviceSession[] = [
   { id: 'ses-chrome-win', name: 'Chrome · Windows', icon: 'globe', current: true },
   { id: 'ses-safari-iphone', name: 'Safari · iPhone', icon: 'phone' },
-  { id: 'ses-scanner-dm03', name: '현장 스캐너 동문-03', icon: 'scan', tag: '스태프 세션' },
 ];
-
-/** 현장 스캐너 세션 줄(스태프 세션 미리보기 상태가 빼거나 실패로 바꾼다, d5 §5.17 '스태프 세션') */
-export const SCANNER_SESSION_ID = 'ses-scanner-dm03';
 
 /** '원격 로그아웃 완료' 상태에서 이미 로그아웃한 기기 */
 export const REMOTE_LOGGED_OUT_ID = 'ses-safari-iphone';

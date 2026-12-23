@@ -103,7 +103,8 @@ const BASE_ROUTES: readonly RouteRule[] = [
   req('/shop/checkout/return', 'B', 'return'),
   // 가입 완료(SCR-005)는 [지금 본인확인]으로 기관 창을 연다
   req('/signup/consent', 'B', 'web', ['identityForm']),
-  req('/staff', 'B', 'staff'),
+  // 스캐너 로그아웃의 재인증(POST /staff/auth/reauth/{p})이 303으로 제공자로 간다(ADR-0215·0541)
+  req('/staff', 'B', 'staff', ['socialLogin']),
   req('/staff/login', 'B', 'staff', ['socialLogin']),
   handler('/link/[provider]'),
   handler('/login/[provider]'),
@@ -112,6 +113,8 @@ const BASE_ROUTES: readonly RouteRule[] = [
   handler('/staff/auth/[provider]'),
   handler('/staff/auth/callback/[provider]'),
   handler('/staff/auth/logout'),
+  handler('/staff/auth/reauth/[provider]'),
+  handler('/staff/auth/reauth/token'),
   handler('/reauth/[provider]'),
   handler('/reauth/token'),
   handler('/demo/pg-simulator/authenticate'),
