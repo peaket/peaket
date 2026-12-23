@@ -1470,7 +1470,7 @@ describe('HL-14 끝난 세션의 묶이지 않은 좌석은 풀리고 묶인 좌
     expect([await s.quota(), await bitCount(s)]).toEqual([0, 0]);
   });
 
-  test.each(FINISH)('ST35_ FR-010 HL-14 ⑪ %s: 화면에 보내는 구역 델타에는 푼 좌석만 가능(:0)으로 실린다. 같은 구역의 묶인 좌석은 싣지 않고, 번호·세대·시각은 구역 번호·세대 키·RELEASED 사건과 같다', async (_what, finish) => {
+  test.each(FINISH)('FR-010 HL-14 ⑪ %s: 화면에 보내는 구역 델타에는 푼 좌석만 가능(:0)으로 실린다. 같은 구역의 묶인 좌석은 싣지 않고, 번호·세대·시각은 구역 번호·세대 키·RELEASED 사건과 같다', async (_what, finish) => {
     const s = await stage();
     await partlyPinned(s, { ordered: ['A01', 'A03'], added: ['A02', 'B01'] });
     const channel = (section: string) => seatKeys.section(s.eventId, section);
