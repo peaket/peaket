@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { held, offline, ok, optionsOf, status } from '../../shared/lib/render.test.harness.mjs';
 import { fill, says } from '../../shared/lib/render.test.auth.mjs';
-import { choose, chosenValue, detailOf, eventOf, inMain, select, shownChoice, waitAlert } from '../../shared/lib/render.test.event.mjs';
+import { cancelDialog, choose, chosenValue, detailOf, eventOf, inMain, select, shownChoice, waitAlert } from '../../shared/lib/render.test.event.mjs';
 import {
-  AGAIN, alertsShown, button, buttons, callsOf, complaint, CREATE, dialogs, eventId, field, FORBIDDEN, LOADING, lost, lostAs502, MORE, openMerch, PRODUCT, PRODUCTION, productionId, PRODUCTIONS, productId, productionOf, productOf, range, squash, textOf, UPDATE,
+  AGAIN, alertsShown, button, buttons, callsOf, complaint, CREATE, dialogs, eventId, field, FORBIDDEN, LOADING, LOSSES, MORE, openMerch, PRODUCT, PRODUCTION, productionId, PRODUCTIONS, productId, productionOf, productOf, range, squash, textOf, UPDATE,
 } from '../../shared/lib/render.test.merch.mjs';
 
 const NAME = /^상품명/;
@@ -111,8 +111,9 @@ test('MS-12 ④ 두 번 눌러도, 답이 온 뒤 화면이 바뀌기 전에 또
   assert.equal(s.db.products.length, 1);
 });
 
-for (const [n, what, broken] of [['⑤', '연결이 끊겨', lost], ['⑥', '502가 와', lostAs502]]) {
-  test(`MS-12 ${n} 서버는 만들었는데 ${what} 답을 잃으면, 저장됐을 수 있으니 확인하라고 하고 다시 눌러도 바로 하나 더 만들지 않는다`, async (t) => {
+for (const [i, [what, broken]] of LOSSES.entries()) {
+  const n = ['⑤', '⑥', '⑧'][i];
+  test(`MS-12 ${n} 서버는 만들었는데 ${what} 답을 잃으면, 저장됐을 수 있으니 확인하라고 하고 다시 눌러도, 칸을 고쳐 눌러도 바로 하나 더 만들지 않는다`, async (t) => {
     const s = await openMerch(t, 'new');
     s.server.routes[CREATE] = broken(s.real[CREATE]);
     await fillGoods(s);
@@ -124,6 +125,12 @@ for (const [n, what, broken] of [['⑤', '연결이 끊겨', lost], ['⑥', '502
     await s.settle();
     assert.equal(s.db.products.length, 1, '묻지 않고 같은 상품을 또 만들었다');
     assert.equal(field(s, NAME).value, '새 응원봉', '적은 값을 지웠다');
+    // 물었으면 그만두고, 칸을 고친 뒤 누른다. 고쳤다고 앞의 것이 만들어지지 않은 게 되지 않는다
+    if (dialogs(s).length > 0) await cancelDialog(s);
+    await fill(s, PRICE, '46000');
+    await save(s);
+    await s.settle();
+    assert.equal(s.db.products.length, 1, '칸을 고쳤더니 묻지 않고 또 만들었다');
   });
 }
 
@@ -333,8 +340,8 @@ test('MS-14 ③ 공연이 100개를 넘어도 모두 고를 수 있다', async (
   assert.equal(new Set(optionsOf(select(s, PRODUCTION_FIELD)).map((o) => o.value)).size, optionsOf(select(s, PRODUCTION_FIELD)).length, '같은 공연이 두 번 있다');
 });
 
-test('MS-14 ④ 회차를 화면이 대신 고르지 않는다. 고르지 않으면 보내지 않고 까닭을 보인다', async (t) => {
-  const s = await openAddon(t);
+test('MS-14 ④ 회차를 화면이 대신 고르지 않는다. 고르지 않으면 보내지 않고 까닭을 보이며, 만든 뒤 고치기 화면에 고른 공연과 회차가 보인다', async (t) => {
+  const s = await openAddon(t, { linked: { [eventId(3)]: { productionId: productionId(2), title: '공연 2호' } } });
   await fill(s, NAME, '주차권');
   await fill(s, PRICE, '20000');
   await reach(s, '공연 2호');
@@ -347,6 +354,10 @@ test('MS-14 ④ 회차를 화면이 대신 고르지 않는다. 고르지 않으
   await save(s);
   await s.until(() => s.moves.length > 0, '이동');
   assert.deepEqual([s.db.products[0].linkedEventId, s.db.products[0].ticketLinked], [eventId(3), true]);
+  await follow(s);
+  await s.settle();
+  assert.equal(shownChoice(select(s, PRODUCTION_FIELD)), '공연 2호');
+  assert.equal(chosenValue(select(s, EVENT_FIELD)), eventId(3));
 });
 
 test('MS-14 ⑤ 공연을 바꾸면 앞 공연의 회차가 비워지고, 앞 공연의 늦은 답이 섞이지 않는다', async (t) => {

@@ -98,6 +98,8 @@ const id = (n) => `0190f3a1-7c2e-7a00-8000-000000000${n}`;
 const production = (over) => ({ productionId: LIVE_PRODUCTION, title: 'LUMEN 라이브 공연', eventCount: 1, saleReview: 'APPROVED', hasApprovalHistory: true, rejectionReason: null, suspensionReasonCode: null, firstOpenAt: '2026-10-14T11:00:00.000Z', saleStatus: 'ON_SALE', pgPrimary: 'TOSS', payoutHoldReason: null, ...over });
 const product = (over) => ({ productId: LIVE_PRODUCT, name: 'LUMEN 공식 응원봉', type: 'MERCH', ticketLinked: false, status: 'ON_SALE', price: 45_000, shippingFee: 3000, fulfillments: ['DELIVERY', 'PICKUP'], stockRemaining: 120, stockTotal: 680, saleStartsAt: '2026-10-01T03:00:00.000Z', saleEndsAt: null, linkedProductionId: null, linkedProductionTitle: null, ...over });
 const statRow = (over) => ({ productId: LIVE_PRODUCT, productName: 'LUMEN 공식 응원봉', orderCount: 804, quantity: 1204, deliveryQuantity: 804, pickupQuantity: 400, cancelCount: 21, returnCount: 3, ...over });
+const merchItem = (over) => ({ itemId: id('b01'), orderId: '0194a2b3-1c2d-7a11-8e01-5f3a9c0d1e22', version: 3, status: 'READY', fulfillment: 'DELIVERY', productId: LIVE_PRODUCT, productName: 'LUMEN 공식 응원봉', ticketLinked: false, optionSummary: '색상: 인디고 / 사이즈: 한 가지', quantity: 2, orderedAt: '2026-10-14T03:00:00.000Z', escrow: true, recipient: { nameMasked: '김*민', phoneMasked: '010-****-1234' }, trackingCarrier: null, trackingNo: null, deliveredAt: null, pickedUpAt: null, returnReason: null, returnTrackingNo: null, returnReceivedAt: null, ...over });
+const statement = (over) => ({ statementId: id('c01'), kind: 'PRODUCT', pg: 'TOSS', pgStore: 'ESCROW', periodStart: '2026-10-05', periodEnd: '2026-10-11', grossAmount: 312_884_000, refundAmount: 1_200_000, commissionAmount: 15_644_200, commissionVat: 1_564_420, offsetAmount: 0, payoutAmount: 294_475_380, revision: 1, supersedesId: null, status: 'NOTIFIED', disputeDueAt: '2099-01-01T00:00:00.000Z', payoutDate: '2026-10-16', kycNotice: false, ...over });
 const team = (over) => ({ displayName: '한하늘', emailMasked: 'ha***@example.test', role: 'partner_admin', status: 'ACTIVE', locked: false, lastLoginAt: '2026-10-20T01:00:00.000Z', ...over });
 const WEBHOOK = id(910);
 const webhook = (over) => ({ endpointId: WEBHOOK, url: 'https://hooks.example.test/peaket/a/very/long/path/that/should/not/push/the/page', eventTypes: ['order.confirmed', 'order.cancelled', 'event.sold_out'], status: 'ACTIVE', disabledReason: null, secretIssuedAt: '2026-10-01T00:00:00.000Z', previousSecretValidUntil: null, version: 1, ...over });
@@ -109,6 +111,16 @@ const listRoutes = {
   '/v1/partner/products': { items: [product(), product({ productId: id('a02'), name: LONG_NAME, status: 'SOLD_OUT', stockRemaining: 0, fulfillments: ['DELIVERY'], linkedProductionId: LIVE_PRODUCTION, linkedProductionTitle: 'LUMEN 라이브 공연' })], nextCursor: null },
   [`/v1/partner/products/${LIVE_PRODUCT}`]: { ...product(), version: 3, linkedEventId: null, returnShippingFee: 3000, returnAddress: '서울 마포구 어딘가로 1, 12층 반품 담당 앞(이름이 긴 주소)', limitedQty: 680, transferable: false, attributes: { description: '공식 응원봉입니다', options: '색상: 인디고, 화이트' } },
   '/v1/partner/merch-order-stats': { totals: { orderCount: 1204, quantity: 1890, deliveryOrderCount: 804, pickupOrderCount: 400, cancelReturnCount: 41 }, daily: [{ date: '2026-10-13', orderCount: 640 }, { date: '2026-10-14', orderCount: 564 }], items: [statRow(), statRow({ productId: id('a02'), productName: LONG_NAME, orderCount: 400, quantity: 686 })], nextCursor: null },
+  // 송장 등록·반품 확인·거절 버튼이 모두 나오게 한다
+  '/v1/partner/merch-order-items': {
+    items: [
+      merchItem(),
+      merchItem({ itemId: id('b02'), orderId: '0194a2b3-6f7e-7b34-9f52-77bb01aa42c9', productName: LONG_NAME, status: 'RETURN_REQUESTED', trackingCarrier: 'HANJIN', trackingNo: '6880-0000-0123-4567', deliveredAt: '2026-10-16T03:00:00.000Z', returnReason: 'DEFECT_OR_MISMATCH', returnTrackingNo: '6880-0000-0999-4567' }),
+      merchItem({ itemId: id('b03'), orderId: '0194a2b4-0a1b-7c55-8a11-11aa22bb33cc', fulfillment: 'PICKUP', escrow: false, recipient: null }),
+    ],
+    nextCursor: null,
+  },
+  '/v1/partner/product-settlements': { items: [statement(), statement({ statementId: id('c02'), pgStore: 'STANDARD', status: 'HELD', holdReason: 'ACCOUNT_CHANGE' })], nextCursor: null, awaitingSettlementAmount: 45_000_000 },
   '/v1/partner/auth/security-settings': { totpRegistered: true, recoveryCodesRemaining: 9, passkeyCount: 1, sessionLimit: 2 },
   '/v1/partner/auth/sessions': { items: [{ sessionId: id(920), deviceName: 'Windows의 Chrome', lastActiveAt: '2026-10-20T01:00:00.000Z', current: true, otherSessions: 0 }] },
   '/v1/partner/auth/passkeys': { items: [{ passkeyId: id(930), name: '사무실 노트북', createdAt: '2026-10-01T15:30:00.000Z', lastUsedAt: null, backedUp: true, deviceType: 'multiDevice', transports: ['internal'] }] },
@@ -119,7 +131,7 @@ const listRoutes = {
   [`/v1/partner/webhooks/${WEBHOOK}/deliveries`]: { items: [{ deliveryId: id(940), webhookId: 'evt_order_confirmed_0001', eventType: 'order.confirmed', status: 'RETRYING', attemptCount: 3, lastHttpStatus: 500, lastError: null, nextAttemptAt: '2026-10-20T02:00:00.000Z', createdAt: '2026-10-20T01:00:00.000Z', finishedAt: null }], nextCursor: null },
 };
 
-/** 파트너 스무 화면이 읽는 답. 표에 없는 경로는 503이고, 그런 읽기가 있으면 openReflowPage가 실패한다 */
+/** 파트너 스무 화면(과 상품의 두 탭)이 읽는 답. 표에 없는 경로는 503이고, 그런 읽기가 있으면 openReflowPage가 실패한다 */
 export const partnerRoutes = {
   ...listRoutes,
   '/v1/partner/auth/sessions/me': { displayName: '한하늘', emailMasked: 'ha***@example.test', role: 'partner_admin' },
@@ -164,6 +176,9 @@ export const PARTNER_SHOWS = {
   // 읽는 것이 없는 화면이다. 제목만 본다
   '/events/new': '새 공연 등록',
   '/products': 'LUMEN 공식 응원봉',
+  // 표가 없는 폭에서는 읽은 뒤에만 나오는 [송장 등록하기]를 본다. 주문 목록이 카드로 생기면 상품 이름이 보인다
+  '/products?tab=ship': /LUMEN 공식 응원봉|송장 등록하기/,
+  '/products?tab=settle': '토스페이먼츠 에스크로',
   '/products/new': '새 상품',
   '/products/orders': '1,204건',
   // 앞의 글은 휴대폰, 뒤의 글은 그 밖의 폭이다. 둘 다 상품을 읽은 뒤에만 있다

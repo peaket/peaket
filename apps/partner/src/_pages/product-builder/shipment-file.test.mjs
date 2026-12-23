@@ -7,7 +7,7 @@ import { held, offline, ok, status } from '../../shared/lib/render.test.harness.
 import { everSaid, says } from '../../shared/lib/render.test.auth.mjs';
 import { inMain, waitAlert } from '../../shared/lib/render.test.event.mjs';
 import {
-  AGAIN, alertsShown, badFile, button, buttons, complaint, cp949, csv, distinctKeys, FORBIDDEN, fileOf, HEAD, IMPORT, IN_PROGRESS, isOff, itemId, itemOf, ITEMS, keysOf, listed, lost, lostAs502, nameOf, openMerch, range, RAW, ready, sentFiles, squash, textOf, TOO_LARGE,
+  AGAIN, alertsShown, badFile, button, buttons, complaint, cp949, csv, distinctKeys, FORBIDDEN, fileOf, HEAD, IMPORT, IN_PROGRESS, isOff, itemId, itemOf, ITEMS, keysOf, listed, lost, LOSSES, nameOf, openMerch, range, RAW, ready, sentFiles, squash, textOf, TOO_LARGE,
 } from '../../shared/lib/render.test.merch.mjs';
 
 const OPEN = '파일로 여러 건 등록';
@@ -217,6 +217,27 @@ test('MS-03 ① 전체·반영·실패 건수와, 실패한 줄마다 줄 번호
   assert.doesNotMatch(words, RAW);
 });
 
+test('MS-03 ⑤ 실패한 줄이 많아도 모두 볼 수 있다(접어 두거나 내려받게 해도 된다)', async (t) => {
+  const missing = range(60, (n) => n + 100);
+  const s = await openFile(t);
+  await pick(s, csv(row(1), ...missing.map((n) => row(n))));
+  await send(s);
+  await says(s, /실패\D{0,8}60/, '결과');
+  const unseen = () => missing.filter((n) => !s.shownText().includes(itemId(n)));
+  for (let i = 0; unseen().length > 0 && i < 10; i += 1) {
+    const [more] = buttons(s, /모두 보|펼치|더 보기/);
+    if (!more) break;
+    await s.click(more);
+  }
+  if (unseen().length > 0) {
+    const [save] = buttons(s, /실패.*내려받|내려받.*실패/);
+    assert.ok(save, `실패한 줄 ${unseen().length}개를 볼 길이 없다`);
+    await s.click(save);
+    const text = await s.downloads.at(-1).text();
+    assert.deepEqual(missing.filter((n) => !text.includes(itemId(n))), []);
+  }
+});
+
 test('MS-03 ② 모두 반영되면 실패 목록과 다시 올리라는 안내가 없다', async (t) => {
   const s = await openFile(t);
   await pick(s, GOOD);
@@ -278,7 +299,8 @@ for (const [n, what, answer, words] of [
   });
 }
 
-for (const [n, what, broken] of [['⑧', '연결이 끊겨', lost], ['⑨', '502가 와', lostAs502]]) {
+for (const [i, [what, broken]] of LOSSES.entries()) {
+  const n = ['⑧', '⑨', '⑮'][i];
   test(`MS-04 ${n} 서버는 처리했는데 ${what} 답을 잃으면, 같은 파일을 다시 보낼 때 같은 멱등 키를 써서 처음 결과를 받는다`, async (t) => {
     const s = await openFile(t);
     s.server.routes[IMPORT] = broken(s.real[IMPORT]);

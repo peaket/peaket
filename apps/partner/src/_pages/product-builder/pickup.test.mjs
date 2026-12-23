@@ -6,7 +6,7 @@ import { held, offline, status } from '../../shared/lib/render.test.harness.mjs'
 import { forgets, leavesNoTrace, says } from '../../shared/lib/render.test.auth.mjs';
 import { waitAlert } from '../../shared/lib/render.test.event.mjs';
 import {
-  AGAIN, alertsShown, button, buttons, callsOf, dialogs, distinctKeys, doneSaid, field, fields, FORBIDDEN, hiddenOnPhone, IN_PROGRESS, itemOf, keysOf, lost, lostAs502, NO_ITEM, NO_VOUCHER_KEY, openMerch, orderId, PICKUP, pickupItem, RAW, ready, STATE_CONFLICT, thing,
+  AGAIN, alertsShown, button, buttons, callsOf, dialogs, distinctKeys, doneSaid, field, fields, FORBIDDEN, hiddenOnPhone, IN_PROGRESS, itemOf, keysOf, lost, LOSSES, NO_ITEM, NO_VOUCHER_KEY, openMerch, orderId, PICKUP, pickupItem, RAW, ready, STATE_CONFLICT, thing,
 } from '../../shared/lib/render.test.merch.mjs';
 
 process.env.TZ = 'America/New_York';
@@ -37,7 +37,7 @@ async function scan(s, token) {
   await s.key('Enter');
 }
 const sent = (s) => keysOf(s, PICKUP).length;
-const picked = (s, ...n) => says(s, new RegExp(n.map(thing).join('.*')), '수령 결과').then(() => s.until(() => n.every((x) => doneSaid(s).includes(thing(x))), '성공 알림'));
+const picked = (s, ...n) => says(s, new RegExp(n.map(thing).join('.*')), '수령 결과').then(() => s.until(() => n.every((x) => doneSaid(s).includes(thing(x))), '성공 알림')).then(() => s.settle());
 
 /* ---------- MS-05 ---------- */
 
@@ -142,7 +142,8 @@ test('MS-06 ⑧ 빈 칸이면 Enter를 쳐도 버튼을 눌러도 보내지 않�
   assert.equal(sent(s), 0);
 });
 
-for (const [n, what, broken] of [['⑨', '연결이 끊겨', lost], ['⑩', '502가 와', lostAs502]]) {
+for (const [i, [what, broken]] of LOSSES.entries()) {
+  const n = ['⑨', '⑩', '⑮'][i];
   test(`MS-06 ${n} 서버는 처리했는데 ${what} 답을 잃으면, 같은 교환권을 다시 보낼 때 같은 멱등 키를 써서 수령됐다고 한다`, async (t) => {
     const s = await openPickup(t);
     s.server.routes[PICKUP] = broken(s.real[PICKUP]);
@@ -187,6 +188,21 @@ test('MS-06 ⑫ 리더기가 빠르게 두 번 쳐도 한 번만 가고, 칸에 
   s.server.routes[PICKUP] = s.real[PICKUP];
   await scan(s, B);
   await picked(s, 2);
+});
+
+test('MS-06 ⑯ 앞 교환권을 처리하는 동안 찍은 다른 교환권은 처리되거나, 칸에 남거나, 처음부터 쳐지지 않는다', async (t) => {
+  const s = await openPickup(t);
+  const answer = held(s.real[PICKUP]);
+  s.server.routes[PICKUP] = answer;
+  await scan(s, A);
+  await scan(s, B);
+  const typed = box(s).value.includes(B) || sent(s) > 1 || s.remembers(B);
+  answer.release();
+  await s.until(() => s.db.items[0].status === 'PICKED_UP', '첫 교환권');
+  await s.settle();
+  const done = s.db.items.find((x) => x.orderId === orderId(2)).status === 'PICKED_UP';
+  if (typed) assert.ok(done || box(s).value.includes(B), '찍힌 교환권이 말없이 사라졌다');
+  if (!done) assert.ok(!doneSaid(s).includes(thing(2)), '처리하지 않은 교환권을 처리했다고 했다');
 });
 
 test('MS-06 ⑬ 수령을 마친 교환권을 다시 내밀면 또 수령됐다고 하지 않는다', async (t) => {

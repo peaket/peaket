@@ -94,6 +94,14 @@ export const lostAs502 = (answer) => async (req) => {
   return status(502)();
 };
 
+/** 서버는 처리했는데 클라이언트가 기다리다 그만둔 때. api-client는 TypeError가 아니라 이 오류를 던진다(client.ts attempts의 timeout) */
+export const lostByTimeout = (answer) => async (req) => {
+  await answer(req);
+  throw new DOMException('시간 초과', 'TimeoutError');
+};
+/** 답을 잃는 세 길 */
+export const LOSSES = [['연결이 끊겨', lost], ['502가 와', lostAs502], ['시간이 지나', lostByTimeout]];
+
 /** 계약 스키마를 미리 읽어 둔다. 첫 요청에서 읽으면 느린 컴퓨터에서 답이 늦게 온 것처럼 보인다 */
 const SCHEMAS = ['PartnerMerchShipmentInput', 'PartnerMerchItemState', 'PartnerMerchReturnRejection', 'PartnerMerchShipmentImportResult', 'PartnerMerchPickupCreate', 'PartnerMerchPickupResult', 'PartnerMerchOrderItemPage', 'PartnerMerchOrderStatsPage', 'PartnerProductCreate', 'PartnerProductUpdate', 'PartnerProductDetail', 'PartnerProductPage', 'PartnerProductionPage', 'ListPartnerProductSettlements200', 'CreatePartnerSettlementDisputeBody'];
 const checked = async (name, body) => ((await contractOf(name)).parse(body), ok(body)());
@@ -140,9 +148,9 @@ function parseShipments(bytes) {
 
 /**
  * 상태를 든 서버. db의 자료를 시험이 바꾸면 다음 답부터 바뀐다. real은 제 경로의 답이라, 잠시 다른 답으로 바꿨다가 되돌릴 때 쓴다.
- * vouchers: 교환권 값 → 주문 번호. stats: (쿼리) → 답
+ * vouchers: 교환권 값 → 주문 번호. linked: 회차 ID → 그 회차의 공연 { productionId, title }(서버는 연결 회차로 공연을 찾아 싣는다, products.ts #view). stats: (쿼리) → 답
  */
-export function merchServer({ items = [], products = [], productions = range(2, productionOf), rounds = {}, statements = [], awaiting = 0, vouchers = {}, stats = () => statsOf(), member = false, routes = {} } = {}) {
+export function merchServer({ items = [], products = [], productions = range(2, productionOf), rounds = {}, statements = [], awaiting = 0, vouchers = {}, linked = {}, stats = () => statsOf(), member = false, routes = {} } = {}) {
   const db = { items: structuredClone(items), products: structuredClone(products), productions, statements: structuredClone(statements), keys: new Map(), disputes: 0, imports: [], pickedUpAt: '2027-02-06T15:30:00.000Z' };
   const find = (id) => db.items.find((x) => x.itemId === id);
 
@@ -221,12 +229,14 @@ export function merchServer({ items = [], products = [], productions = range(2, 
   /** 만들기는 멱등 키를 받지 않는다(openapi에 없고 컨트롤러도 읽지 않는다). 두 번 오면 상품이 둘이다 */
   const create = async (req) => {
     const body = (await contractOf('PartnerProductCreate')).parse(JSON.parse(req.body));
-    const made = productOf(900 + db.products.length, { ...body, status: body.status === 'DRAFT' ? 'DRAFT' : 'ON_SALE', version: 1, linkedProductionId: null, attributes: body.attributes ?? {}, stockTotal: body.limitedQty ?? null, stockRemaining: body.limitedQty ?? null });
+    const made = productOf(900 + db.products.length, { ...body, status: body.status === 'DRAFT' ? 'DRAFT' : 'ON_SALE', version: 1, ...linkOf(body.ticketLinked ? body.linkedEventId : null), attributes: body.attributes ?? {}, stockTotal: body.limitedQty ?? null, stockRemaining: body.limitedQty ?? null });
     (await contractOf('PartnerProductDetail')).parse(made);
     db.products.push(made);
     addProduct(made);
     return new Response(JSON.stringify(made), { status: 201, headers: { 'content-type': 'application/json', etag: '"1"' } });
   };
+  /** 연결 회차의 공연. 모르는 회차면 null이다 */
+  const linkOf = (event) => ({ linkedProductionId: linked[event]?.productionId ?? null, linkedProductionTitle: linked[event]?.title ?? null });
   const table = {};
   const addProduct = (p) => {
     const now = () => db.products.find((x) => x.productId === p.productId);
@@ -234,7 +244,8 @@ export function merchServer({ items = [], products = [], productions = range(2, 
     table[UPDATE(p.productId)] = async (req) => {
       const patch = (await contractOf('PartnerProductUpdate')).parse(JSON.parse(req.body));
       if (req.headers['if-match'] !== `"${now().version}"`) return STALE();
-      Object.assign(now(), patch, { status: patch.status === 'PUBLISHED' ? (now().saleStartsAt && Date.parse(now().saleStartsAt) > Date.now() ? 'NOT_STARTED' : 'ON_SALE') : (patch.status ?? now().status), version: now().version + 1 });
+      const moved = 'linkedEventId' in patch && patch.linkedEventId !== now().linkedEventId;
+      Object.assign(now(), patch, moved ? linkOf(patch.linkedEventId) : {}, { status: patch.status === 'PUBLISHED' ? (now().saleStartsAt && Date.parse(now().saleStartsAt) > Date.now() ? 'NOT_STARTED' : 'ON_SALE') : (patch.status ?? now().status), version: now().version + 1 });
       return checked('PartnerProductDetail', now());
     };
   };
@@ -269,6 +280,7 @@ export function merchServer({ items = [], products = [], productions = range(2, 
       const { reasonCode, detail } = (await contractOf('CreatePartnerSettlementDisputeBody')).parse(JSON.parse(req.body));
       if (reasonCode === 'OTHER' && !detail) return status(422, 'settlement-dispute-invalid')();
       if (x.status !== 'NOTIFIED') return status(409, 'settlement-not-disputable')();
+      if (Date.parse(x.disputeDueAt) <= Date.now()) return status(409, 'settlement-dispute-window-closed')();
       x.status = 'DISPUTED';
       db.disputes += 1;
       return new Response(null, { status: 202 });

@@ -313,6 +313,22 @@ test('MS 도우미 ③ FileReader로도 파일을 읽는다. 읽을 글자 표�
   assert.deepEqual(seen, ['가']);
 });
 
+test('MS 도우미 ⑤ 다음 그림(requestAnimationFrame)이나 setTimeout(0)으로 미룬 일도 누른 뒤에 끝나 있다. 잇달아 미뤄도, 거두면 돌지 않는다', async (t) => {
+  const seen = [];
+  function Page() {
+    const [n, set] = useState(0);
+    useEffect(() => {
+      if (n === 1) setTimeout(() => (seen.push('타이머'), set(2)), 0);
+      if (n === 2) requestAnimationFrame(() => seen.push('그림'));
+      if (n === 1) cancelAnimationFrame(requestAnimationFrame(() => seen.push('거둔 일')));
+    }, [n]);
+    return h('button', { type: 'button', onClick: () => set(1) }, '누르기');
+  }
+  const s = await openPage(t, Page);
+  await s.click(s.button('누르기'));
+  assert.deepEqual(seen, ['타이머', '그림']);
+});
+
 test('MS 도우미 ④ 이어 치면 있던 글 뒤에 붙고, 글을 모두 고른 뒤 치면 바뀐다. 초점이 없으면 쳐지지 않는다', async (t) => {
   let field;
   function Page() {

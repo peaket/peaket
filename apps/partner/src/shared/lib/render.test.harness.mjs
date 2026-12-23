@@ -549,6 +549,12 @@ function eventTarget() {
 /** blob:과 data: 주소를 읽는 Node의 fetch(화면의 fetch는 서버 대역으로 바뀐다) */
 const fetchHere = globalThis.fetch;
 const tick = () => new Promise((resolve) => setImmediate(resolve));
+/** 시험이 시계를 멈춰도(mock.timers) 도우미의 기다림은 끝나야 하므로 진짜 타이머를 쥐어 둔다 */
+const { setTimeout: later, clearTimeout: notLater } = globalThis;
+/** 화면이 setTimeout(0)이나 다음 그림(requestAnimationFrame)으로 미룬 일이 돌 때까지 기다린다 */
+const nextFrame = () => new Promise((resolve) => later(resolve, 1));
+/** 다음 그림에 부를 일. 부르는 때만 흉내 낸다 */
+const drawLater = (fn) => later(() => fn(performance.now()), 1);
 let versions = 0;
 
 /**
@@ -612,9 +618,9 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
   }
   const document = { ...doc, visibilityState: 'visible', hidden: false, activeElement: null, body: new Node('body', {}, null), documentElement: new Node('html', {}, null), contains: (node) => node?.isConnected === true, querySelector: (selector) => findScripts(selector)[0] ?? null, querySelectorAll: findScripts, getElementById: () => null, createElement: (tag) => Object.assign(new LooseElement(tag), { onDownload }), head: place, cookie: '' };
   Object.assign(document.body, place);
-  const window = { ...win, location, history, document, localStorage, sessionStorage: memoryStorage({}), navigator: globalThis.navigator, confirm: () => assert.fail('브라우저의 묻는 창(confirm)을 열었다'), matchMedia: () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, performance: { now: () => 0, getEntriesByType: () => [] } };
+  const window = { ...win, location, history, document, localStorage, sessionStorage: memoryStorage({}), navigator: globalThis.navigator, confirm: () => assert.fail('브라우저의 묻는 창(confirm)을 열었다'), matchMedia: () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame: drawLater, cancelAnimationFrame: notLater, performance: { now: () => 0, getEntriesByType: () => [] } };
   const navigate = (to) => void moves.push(`router:${to}`);
-  const globals = { window, document, localStorage, location, history, FormData: ScreenFormData, FileReader: ScreenFileReader, fetch: (u, i) => server.fetch(u, i), testNext: { pathname, search, nonce, router: { push: navigate, replace: navigate, refresh() {}, prefetch() {}, back() {} } } };
+  const globals = { window, document, localStorage, location, history, FormData: ScreenFormData, FileReader: ScreenFileReader, requestAnimationFrame: drawLater, cancelAnimationFrame: notLater, fetch: (u, i) => server.fetch(u, i), testNext: { pathname, search, nonce, router: { push: navigate, replace: navigate, refresh() {}, prefetch() {}, back() {} } } };
   const before = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
   for (const [k, value] of Object.entries(globals)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
 
@@ -715,9 +721,12 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
     },
     /** 끝난 답이 화면에 다 반영될 때까지 돌린다(붙잡힌 요청은 기다리지 않는다) */
     async settle() {
-      for (let i = 0; i < 25; i += 1) {
-        root.render();
-        await tick();
+      for (let round = 0; round < 3; round += 1) {
+        for (let i = 0; i < (round === 0 ? 25 : 3); i += 1) {
+          root.render();
+          await tick();
+        }
+        await nextFrame();
       }
       root.render();
     },

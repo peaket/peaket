@@ -4,9 +4,9 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { flat, held, offline, optionsOf, status } from '../../shared/lib/render.test.harness.mjs';
 import { dialog, goOn, says } from '../../shared/lib/render.test.auth.mjs';
-import { askedFirst, cancelDialog, chosenValue, inMain, isDead, select, waitAlert } from '../../shared/lib/render.test.event.mjs';
+import { askedFirst, cancelDialog, choose, chosenValue, inMain, isDead, select, shownChoice, waitAlert } from '../../shared/lib/render.test.event.mjs';
 import {
-  AGAIN, alertsShown, ARRIVE, button, buttons, callsOf, complaint, csv, dialogs, distinctKeys, doneSaid, FORBIDDEN, fields, field, fileOf, frameHasList, IMPORT, isOff, itemId, itemOf, ITEMS, keysOf, listed, lost, lostAs502, MORE, nameOf, openMerch, pickupItem, queries, range, RAW, readAll, ready, REJECT, returning, rowButton, SHIP, squash, STALE, STATE_CONFLICT, textOf, thing,
+  AGAIN, alertsShown, ARRIVE, button, buttons, callsOf, complaint, csv, dialogs, distinctKeys, doneSaid, FORBIDDEN, fields, field, fileOf, frameHasList, IMPORT, isOff, itemId, itemOf, ITEMS, keysOf, listed, LOSSES, MORE, nameOf, openMerch, pickupItem, queries, range, RAW, readAll, ready, REJECT, returning, rowButton, SHIP, squash, STALE, STATE_CONFLICT, textOf, thing,
 } from '../../shared/lib/render.test.merch.mjs';
 
 const MANY = 120;
@@ -18,13 +18,17 @@ const open = async (t, options = {}) => {
   return s;
 };
 const orderSelect = (s) => select(s, /^주문/);
-/** 이 줄의 [송장 등록]을 눌러 고르고 번호를 적는다 */
+/** 처음에 골라져 있을 수 있는 것이 아닌 택배사 */
+const pickCarrier = (s) => choose(s, select(s, /^택배사/), '한진택배');
+/** 이 줄의 [송장 등록]을 눌러 고르고 택배사와 번호를 적는다 */
 async function writeInvoice(s, n, number) {
   await s.click(rowButton(s, n, /^송장 등록$/));
   assert.equal(chosenValue(orderSelect(s)), itemId(n));
+  await pickCarrier(s);
   await s.change(field(s, NUMBER), number);
 }
-const puts = (s) => s.server.calls.filter((c) => c.method === 'PUT').map((c) => [c.path.split('/').at(-2), c.headers['if-match'], JSON.parse(c.body).trackingNo]);
+/** 보낸 송장: 항목, 판, 택배사, 번호 */
+const puts = (s) => s.server.calls.filter((c) => c.method === 'PUT').map((c) => [c.path.split('/').at(-2), c.headers['if-match'], JSON.parse(c.body).carrier, JSON.parse(c.body).trackingNo]);
 const pressInvoice = async (s) => {
   const [go] = buttons(s, SEND);
   if (go) await s.click(go);
@@ -172,6 +176,25 @@ for (const [i, [what, { make, act, did, after }]] of Object.entries(ACTIONS).ent
   });
 }
 
+test('MS-09 ④ 처리한 뒤 다시 읽다가 뒤쪽만 실패하면, 목록이 말없이 줄지 않는다', async (t) => {
+  const s = await open(t, { items: range(MANY, itemOf) });
+  await readAll(s);
+  await writeInvoice(s, 7, NUM);
+  s.server.routes[ITEMS] = (req) => (new URLSearchParams(req.query).has('cursor') ? status(500)() : s.real[ITEMS](req));
+  await pressInvoice(s);
+  await s.until(() => doneSaid(s) !== '', '성공');
+  await s.settle();
+  assert.ok(alertsShown(s) !== '' || buttons(s, MORE).length > 0, `${MANY}줄이던 목록이 ${listed(s).length}줄로 말없이 줄었다`);
+  // 되면 끝까지 다시 볼 수 있다
+  s.server.routes[ITEMS] = s.real[ITEMS];
+  const again = buttons(s, AGAIN).find((b) => b.tag === 'button' && /불러오|읽/.test(nameOf(b)));
+  if (again) await s.click(again);
+  await s.settle();
+  await readAll(s);
+  assert.deepEqual(listed(s), range(MANY, (n) => n));
+  assert.equal(alertsShown(s), '');
+});
+
 test('MS-09 ③ 상태로 거른 목록에서는 처리한 줄만 빠지고 나머지는 보던 그대로다', async (t) => {
   const s = await open(t, { items: range(MANY, itemOf) });
   await s.change(select(s, '상태'), 'READY');
@@ -186,12 +209,12 @@ test('MS-09 ③ 상태로 거른 목록에서는 처리한 줄만 빠지고 나�
 
 /* ---------- MS-10 송장 한 건 ---------- */
 
-test('MS-10 ① 고른 주문의 판으로 그 주문에만 보내고, 끝나면 적던 번호를 비운다', async (t) => {
+test('MS-10 ① 고른 주문의 판과 고른 택배사로 그 주문에만 보내고, 끝나면 적던 번호를 비운다', async (t) => {
   const s = await open(t);
   await writeInvoice(s, 3, NUM);
   await pressInvoice(s);
   await s.until(() => doneSaid(s) !== '', '성공');
-  assert.deepEqual(puts(s), [[itemId(3), '"3"', NUM]]);
+  assert.deepEqual(puts(s), [[itemId(3), '"3"', 'HANJIN', NUM]]);
   assert.equal(field(s, NUMBER).value, '');
 });
 
@@ -204,10 +227,11 @@ test('MS-10 ② 412면 다른 사람이 먼저 고쳤다고 알리고 다시 읽
   await says(s, '99990000111', '다른 사람이 넣은 송장');
   assert.equal(field(s, NUMBER).value, NUM);
   assert.equal(chosenValue(orderSelect(s)), itemId(3));
+  assert.equal(shownChoice(select(s, /^택배사/)), '한진택배');
   assert.equal(puts(s).length, 1, '묻지 않고 덮어썼다');
   await pressInvoice(s);
   await s.until(() => s.db.items[2].trackingNo === NUM, '다시 등록');
-  assert.deepEqual(puts(s)[1], [itemId(3), '"9"', NUM]);
+  assert.deepEqual(puts(s)[1], [itemId(3), '"9"', 'HANJIN', NUM]);
 });
 
 test('MS-10 ③ 409면 상태가 바뀌었다고 알리고 적던 번호는 남는다. 그 주문이 고를 것에서 빠져도 다른 주문에 보내지 않는다', async (t) => {
@@ -264,7 +288,8 @@ test('MS-10 ⑤ 두 번 눌러도 한 번만 간다', async (t) => {
   await s.until(() => doneSaid(s) !== '', '성공');
 });
 
-for (const [n, what, broken] of [['⑥', '연결이 끊겨', lost], ['⑦', '502가 와', lostAs502]]) {
+for (const [i, [what, broken]] of LOSSES.entries()) {
+  const n = ['⑥', '⑦', '⑩'][i];
   test(`MS-10 ${n} 서버는 등록했는데 ${what} 답을 잃으면, 등록된 송장이 보이거나 확인하라고 한다`, async (t) => {
     const s = await open(t);
     s.server.routes[SHIP(itemId(3))] = broken(s.real[SHIP(itemId(3))]);
@@ -276,6 +301,38 @@ for (const [n, what, broken] of [['⑥', '연결이 끊겨', lost], ['⑦', '502
     assert.ok(inList || /확인|됐을 수|되었을 수/.test(alertsShown(s)), `등록됐는데 안 됐다고만 한다: ${alertsShown(s)}`);
   });
 }
+
+for (const [n, what, answer] of [['⑪', '연결 실패', offline], ['⑫', '500', status(500)]]) {
+  test(`MS-10 ${n} 송장이 서버에 들어가지 않은 채 ${what}이면 등록했다고 하지 않고, 적던 것을 두고 알린다`, async (t) => {
+    const s = await open(t, { routes: { [SHIP(itemId(3))]: answer } });
+    await writeInvoice(s, 3, NUM);
+    await pressInvoice(s);
+    await waitAlert(s, /./, what);
+    await s.settle();
+    assert.equal(doneSaid(s), '', '들어가지 않은 송장을 됐다고 했다');
+    assert.deepEqual([field(s, NUMBER).value, chosenValue(orderSelect(s)), shownChoice(select(s, /^택배사/))], [NUM, itemId(3), '한진택배']);
+    s.server.routes[SHIP(itemId(3))] = s.real[SHIP(itemId(3))];
+    await pressInvoice(s);
+    await s.until(() => s.db.items[2].trackingNo === NUM, '다시 등록');
+  });
+}
+
+test('MS-10 ⑬ 송장을 적는 사이 다른 줄을 처리해 목록이 다시 읽혔고 그동안 남이 그 주문에 송장을 넣었으면, 모르고 덮지 않는다', async (t) => {
+  const s = await open(t, { items: [...range(5, itemOf), returning(9)] });
+  await writeInvoice(s, 3, NUM);
+  const THEIRS = '99990000111';
+  Object.assign(s.db.items[2], { version: 9, status: 'SHIPPED', trackingCarrier: 'POST', trackingNo: THEIRS });
+  await confirmReturn(s, 9);
+  await s.until(() => s.db.items[5].status === 'RETURN_RECEIVED' && inMain(s, (n) => n.tag === 'tr' && textOf(n).includes(THEIRS)).length > 0, '다시 읽은 목록');
+  await s.settle();
+  // 바뀌었다고 먼저 알렸으면 알고 덮는 것이라 새 판으로 보내도 된다. 알리지 않았으면 고른 때의 판이 가서 412를 받아야 한다
+  if (/바뀌|먼저 고|다른 (사람|곳)/.test(alertsShown(s))) return;
+  await pressInvoice(s);
+  await s.settle();
+  assert.equal(s.db.items[2].trackingNo, THEIRS, '남이 넣은 송장을 모르고 덮었다');
+  assert.match(alertsShown(s), /먼저 고쳤|바뀌/);
+  assert.equal(field(s, NUMBER).value, NUM);
+});
 
 test('MS-10 ⑧ 틀린 번호는 보내지 않고 까닭을 보인다', async (t) => {
   const s = await open(t);
@@ -291,7 +348,7 @@ test('MS-10 ⑨ 앞 여덟 자리가 같은 주문 둘은 목록과 고르기 �
   // 주문 번호의 앞자리는 만든 때라 1분 안의 주문끼리 같다. 상품·수량·받는 분까지 같으면 남는 구별은 번호뿐이다
   const same = { productName: thing(1), orderedAt: '2026-12-20T00:00:00.000Z' };
   const twins = [itemOf(1, { ...same, orderId: '0194a2b3-1c2d-7a11-8e01-5f3a9c0d1e22' }), itemOf(2, { ...same, orderId: '0194a2b3-6f7e-7b34-9f52-77bb01aa42c9' })];
-  for (const [how, choose] of [
+  for (const [how, pickOrder] of [
     ['줄의 버튼', (s) => s.click(inMain(s, (n) => n.tag === 'button' && nameOf(n) === '송장 등록' && n.closest('tr') !== null)[1])],
     ['고르기 칸', (s) => s.change(orderSelect(s), optionsOf(orderSelect(s)).filter((o) => o.text.includes(thing(1)))[1].value)],
   ]) {
@@ -304,11 +361,12 @@ test('MS-10 ⑨ 앞 여덟 자리가 같은 주문 둘은 목록과 고르기 �
       const options = optionsOf(orderSelect(s)).filter((o) => o.text.includes(thing(1))).map((o) => o.text);
       assert.equal(options.length, 2);
       assert.notEqual(options[0], options[1], `고르기 칸에서 두 주문이 같은 글이다: ${options[0]}`);
-      await choose(s);
+      await pickOrder(s);
+      await pickCarrier(s);
       await s.change(field(s, NUMBER), NUM);
       await pressInvoice(s);
       await s.until(() => doneSaid(s) !== '', '성공');
-      assert.deepEqual(puts(s), [[itemId(2), '"3"', NUM]]);
+      assert.deepEqual(puts(s), [[itemId(2), '"3"', 'HANJIN', NUM]]);
     });
   }
 });
@@ -383,8 +441,8 @@ const closeAny = async (s) => {
   if (dialogs(s).length > 0) await cancelDialog(s);
 };
 for (const [i, [what, route, act, after]] of RETURNS.entries()) {
-  for (const [j, [how, broken]] of [['연결이 끊겨', lost], ['502가 와', lostAs502]].entries()) {
-    test(`MS-11 ④-${i * 2 + j + 1} 서버는 처리했는데 ${how} 답을 잃으면, 창을 닫고 다시 ${what}해도 같은 멱등 키를 써서 됐다고 한다`, async (t) => {
+  for (const [j, [how, broken]] of LOSSES.entries()) {
+    test(`MS-11 ④-${i * 3 + j + 1} 서버는 처리했는데 ${how} 답을 잃으면, 창을 닫고 다시 ${what}해도 같은 멱등 키를 써서 됐다고 한다`, async (t) => {
       const s = await open(t, { items: [returning(1), returning(2)] });
       s.server.routes[route(itemId(1))] = broken(s.real[route(itemId(1))]);
       // 목록은 옛것이 남는다: 다시 읽어도 앞의 상태가 온다

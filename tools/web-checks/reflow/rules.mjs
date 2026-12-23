@@ -192,6 +192,9 @@ export const REFLOW_PAGES = [
   { app: 'partner', locale: 'ko', path: '/events/0190f3a1-7c2e-7a00-8000-000000000401/settlement' },
   { app: 'partner', locale: 'ko', path: '/events/0190f3a1-7c2e-7a00-8000-000000000401/cancellation' },
   { app: 'partner', locale: 'ko', path: '/products' },
+  // 한 경로의 탭이지만 표와 카드가 다른 화면이다(계획 FEAT-partner-merch-screens-2026-12-23 RV-12)
+  { app: 'partner', locale: 'ko', path: '/products?tab=ship' },
+  { app: 'partner', locale: 'ko', path: '/products?tab=settle' },
   { app: 'partner', locale: 'ko', path: '/products/new' },
   { app: 'partner', locale: 'ko', path: '/products/orders' },
   { app: 'partner', locale: 'ko', path: '/products/0190f3a1-7c2e-7a00-8000-000000000a01' },

@@ -273,6 +273,41 @@ test('MS-11 ⑪ 이의는 접수됐는데 답을 잃고 다시 보내 409가 오
   assert.equal(s.db.disputes, 1);
 });
 
+for (const [n, what, change, words] of [
+  ['⑬', '이의 기한이 끝나', (x) => (x.disputeDueAt = '2026-01-01T00:00:00.000Z'), /기한|기간/],
+  ['⑭', '정산서가 이미 확정돼', (x) => (x.status = 'CONFIRMED'), /./],
+]) {
+  test(`MS-11 ${n} ${what} 받지 않은 이의(409)를 접수됐다고 하지 않고 까닭을 보인다`, async (t) => {
+    const s = await openSettle(t);
+    await openDispute(s);
+    await s.check(radios(s)[0]);
+    change(s.db.statements[0]);
+    await send(s);
+    await s.until(() => alertsShown(s) !== '' || doneSaid(s) !== '', '알림');
+    await s.settle();
+    const said = `${alertsShown(s)} ${doneSaid(s)}`;
+    assert.match(said, words);
+    assert.doesNotMatch(said, /접수했|접수됐습니다|접수되었습니다|접수를 마/);
+    assert.equal(s.db.disputes, 0);
+  });
+}
+
+test("MS-11 ⑮ '그 밖의 사유'는 설명이 없으면 보내지 않고, 적으면 설명이 함께 간다", async (t) => {
+  const s = await openSettle(t);
+  await openDispute(s);
+  await s.check(radios(s)[4]);
+  const go = button(s, /이의 제기하기/, dialog(s));
+  if (!isOff(go)) {
+    await s.click(go);
+    assert.match(complaint(s), /설명/);
+  }
+  assert.deepEqual(s.server.writes(), []);
+  await s.change(field(s, /^설명/, dialog(s)), '배송비가 빠졌습니다');
+  await send(s);
+  await s.until(() => s.db.disputes === 1, '접수');
+  assert.deepEqual(callsOf(s, DISPUTE(statementId(1))).map((c) => JSON.parse(c.body)), [{ reasonCode: 'OTHER', detail: '배송비가 빠졌습니다' }]);
+});
+
 test('MS-11 ⑫ 이의 제기는 두 번 눌러도 한 번만 간다', async (t) => {
   const s = await openSettle(t);
   const answer = held(s.real[DISPUTE(statementId(1))]);
