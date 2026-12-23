@@ -1,7 +1,8 @@
 // 파트너 배송·반품 처리 포트(SCR-023, FR-024, BAT-610 잔여). 운영은 PostgreSQL(core_app), 단위·HTTP 시험은 메모리 어댑터다.
 // 테넌트(promoterId)는 인증 가드가 준 값만 쓰고, 다른 테넌트의 주문·항목은 없는 것과 같은 404로 다룬다.
 import type { IdempotencyRef as IdempotencyRequest } from './merch-order.js';
-import type { PartnerItemFilter, PartnerItemPage, PartnerItemRow, PartnerItemState, PartnerPickupResult, PartnerShipmentOutcome, PartnerStats, PartnerStatsQuery, ShipmentImportResult, ShipmentImportRow } from './merch-partner.js';
+import type { DeliveryExportedEvent, DeliveryViewedEvent } from './merch-delivery-access.js';
+import type { DeliveryView, PartnerItemFilter, PartnerItemPage, PartnerItemRow, PartnerItemState, PartnerPickupResult, PartnerShipmentOutcome, PartnerStats, PartnerStatsQuery, ShipmentImportResult, ShipmentImportRow } from './merch-partner.js';
 
 export interface MerchPartnerStore {
   /** 주문 항목 한 페이지(커서: 주문 시각 내림차순, 항목 ID) */
@@ -10,6 +11,13 @@ export interface MerchPartnerStore {
   stats(q: PartnerStatsQuery): Promise<PartnerStats>;
   /** 배송 명단 내려받기의 원천(필터에 맞는 전부, 페이지 없음) */
   listForExport(q: PartnerItemFilter): Promise<PartnerItemRow[]>;
+  /**
+   * 주문 하나의 배송지. 다른 파트너의 주문은 없는 주문과 같다. 볼 수 있을 때만 접속기록(Outbox)을 같은 트랜잭션에 쓰고,
+   * 쓰지 못하면 던진다. 답을 받았으면 기록이 이미 커밋된 것이다.
+   */
+  viewDelivery(q: { promoterId: string; orderId: string; nowMs: number }, access: DeliveryViewedEvent): Promise<DeliveryView>;
+  /** 배송 명단 내려받기의 접속기록(Outbox). 실패하면 던지고, 부르는 쪽은 파일을 주지 않는다 */
+  recordExport(access: DeliveryExportedEvent): Promise<void>;
   /**
    * 송장 등록(I3). expectedVersion이 있으면 그 판일 때만 바꾼다(If-Match). 없으면 판을 보지 않는다(CSV 묶음).
    * READY면 SHIPPED로 바꾸고 SHIPPED면 송장만 고친다. 조건이 맞지 않으면 상태를 바꾸지 않는다.

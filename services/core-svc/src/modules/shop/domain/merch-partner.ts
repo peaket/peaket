@@ -4,7 +4,7 @@
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import { kstDateOf } from './business-day.js';
 import { addDays, kstDayStart, maskName, maskPhone, type MerchItemStatus } from './merch.js';
-import { addCalendarMonthsKst, shipmentImportInvalid, ShopProblem, type ShopOrderItem } from './merch-order.js';
+import { addCalendarMonthsKst, shipmentImportInvalid, ShopProblem, type ShopOrder, type ShopOrderItem } from './merch-order.js';
 
 /** 통계 기본 기간 30일 [가정](openapi listPartnerMerchOrderStats) */
 export const PARTNER_STATS_DEFAULT_DAYS = 30;
@@ -16,12 +16,16 @@ export const SHIPMENT_IMPORT_MAX_BYTES = 5 * 1024 * 1024;
 export const SHIPMENT_IMPORT_MAX_ROWS = 5_000;
 /** 명단 내려받기 보유: 배송 완료 뒤 3개월(POL-023) */
 export const DELIVERY_RETENTION_MONTHS = 3;
+/** 배송 완료 기록이 없을 때 송장 등록부터 배송 완료로 볼 때까지의 날 수 [가정](정산 기준일과 같은 대체값, settlement §4.5) */
+const ASSUMED_DELIVERY_DAYS = 14;
 /** 메모리 조립(개발·시험)의 교환권 열쇠. 운영은 PEAKET_MERCH_VOUCHER_KEY를 쓴다 */
 export const MEMORY_MERCH_VOUCHER_KEY = 'peaket-merch-voucher-ci';
 
 /** 파트너 목록·내려받기가 읽는 한 줄(항목 + 주문의 개인정보 원문) */
 export interface PartnerItemRow {
   item: ShopOrderItem;
+  /** 사람이 읽는 주문번호. 저장된 번호가 없는 옛 주문은 옛 번호(legacyOrderNumberOf, ADR-0396) */
+  orderNumber: string;
   version: number;
   orderedAt: Date;
   escrow: boolean;
@@ -129,25 +133,70 @@ const TRACKING_NO = /^[0-9A-Za-z-]{8,30}$/;
 /** 그 항목의 If-Match 판. 표에 판 칸이 없어 메모리 어댑터가 넣은 값 또는 행 xmin이다 */
 export const versionOf = (item: Pick<ShopOrderItem, 'version'>): number => item.version ?? 1;
 
-/**
- * 목록·내려받기에 싣는 받는 분(가린 값). 택배가 아니거나 값이 없으면 null이고,
- * 배송 완료 뒤 3개월이 지나도 null이다(POL-023, openapi PartnerMerchOrderItem.recipient).
- */
+/** 목록에 싣는 받는 분(가린 값). 택배가 아니거나, 값이 없거나, 볼 수 있는 기간이 아니면 null이다(POL-023) */
 export function recipientOf(row: Pick<PartnerItemRow, 'item' | 'recipientName' | 'recipientPhone'>, nowMs: number): { nameMasked: string; phoneMasked: string } | null {
   if (row.item.fulfillment !== 'DELIVERY') return null;
   if (row.recipientName === null || row.recipientPhone === null) return null;
-  if (retentionEnded(row.item.deliveredAt, nowMs)) return null;
+  if (deliveryRetentionOf([row.item], nowMs).kind !== 'open') return null;
   return { nameMasked: maskName(row.recipientName), phoneMasked: maskPhone(row.recipientPhone) };
 }
 
-/** 배송 완료 뒤 3개월(동의에 적은 보유 기간)이 지났는가. 완료 기록이 없으면 아직 아니다 */
-export function retentionEnded(deliveredAt: Date | null | undefined, nowMs: number): boolean {
-  return deliveredAt !== null && deliveredAt !== undefined && nowMs > addCalendarMonthsKst(deliveredAt.getTime(), DELIVERY_RETENTION_MONTHS);
+/**
+ * 받는 분의 정보를 지금 볼 수 있는가(동의에 적은 보유 기간, POL-023, ADR-0531).
+ * - unneeded: 보내기 전에 모두 취소돼 보낼 일이 없다
+ * - open: 볼 수 있다. endsAt이 null이면 아직 보내지 않은 항목이 있어 끝이 정해지지 않았다
+ * - ended: 배송 완료 뒤 3개월이 지났다
+ */
+export type DeliveryRetention = { kind: 'unneeded' } | { kind: 'open'; endsAt: Date | null } | { kind: 'ended' };
+
+type DeliveryProgress = Pick<ShopOrderItem, 'status' | 'shippedAt' | 'deliveredAt'>;
+
+/** 주소는 주문에 하나라, 항목마다 배송 완료일이 다르면 가장 늦은 항목으로 센다 */
+export function deliveryRetentionOf(items: readonly DeliveryProgress[], nowMs: number): DeliveryRetention {
+  const needed = items.filter((i) => !isCancelledBeforeShipping(i));
+  if (needed.length === 0) return { kind: 'unneeded' };
+  let endsAtMs = 0;
+  for (const item of needed) {
+    const arrivedAt = arrivedAtMs(item);
+    if (arrivedAt === null) return { kind: 'open', endsAt: null };
+    endsAtMs = Math.max(endsAtMs, addCalendarMonthsKst(arrivedAt, DELIVERY_RETENTION_MONTHS));
+  }
+  return nowMs > endsAtMs ? { kind: 'ended' } : { kind: 'open', endsAt: new Date(endsAtMs) };
 }
 
-/** 보유 기간이 끝나는 시각(완료 기록이 없으면 null) */
-export function retentionEndsAt(deliveredAt: Date | null | undefined): Date | null {
-  return deliveredAt === null || deliveredAt === undefined ? null : new Date(addCalendarMonthsKst(deliveredAt.getTime(), DELIVERY_RETENTION_MONTHS));
+const isCancelledBeforeShipping = (i: DeliveryProgress): boolean => (i.status === 'CANCELLED' || i.status === 'REFUNDED') && !i.shippedAt && !i.deliveredAt;
+
+const arrivedAtMs = (i: DeliveryProgress): number | null => {
+  if (i.deliveredAt) return i.deliveredAt.getTime();
+  return i.shippedAt ? i.shippedAt.getTime() + ASSUMED_DELIVERY_DAYS * 24 * 60 * 60 * 1000 : null;
+};
+
+/** 주문별 배송지(openapi PartnerMerchDeliveryAddress) */
+export interface PartnerDeliveryAddress {
+  orderId: string;
+  recipientName: string;
+  recipientPhone: string;
+  /** 우편번호·기본 주소·상세 주소를 이은 한 줄(merch_order.delivery_address 한 칸 그대로) */
+  address: string;
+  retentionEndsAt: string | null;
+}
+
+/** 배송지 보기의 원천: 소속 파트너의 주문과 그 항목 */
+export interface DeliveryOrder extends Pick<ShopOrder, 'orderId' | 'fulfillment' | 'status' | 'recipientName' | 'recipientPhone' | 'deliveryAddress'> {
+  items: readonly DeliveryProgress[];
+}
+
+export type DeliveryView = { kind: 'found'; address: PartnerDeliveryAddress } | { kind: 'not-found' } | { kind: 'ended' };
+
+/** 볼 배송지가 없는 까닭(현장 수령·결제 전·보내기 전 취소·값 없음)은 가르지 않고 모두 not-found다 */
+export function deliveryViewOf(order: DeliveryOrder | undefined, nowMs: number): DeliveryView {
+  if (order === undefined || order.fulfillment !== 'DELIVERY' || order.status !== 'PAID') return { kind: 'not-found' };
+  const { recipientName, recipientPhone, deliveryAddress } = order;
+  if (recipientName === null || recipientPhone === null || deliveryAddress === null) return { kind: 'not-found' };
+  const retention = deliveryRetentionOf(order.items, nowMs);
+  if (retention.kind === 'unneeded') return { kind: 'not-found' };
+  if (retention.kind === 'ended') return { kind: 'ended' };
+  return { kind: 'found', address: { orderId: order.orderId, recipientName, recipientPhone, address: deliveryAddress, retentionEndsAt: retention.endsAt?.toISOString() ?? null } };
 }
 
 /** 주문 때 고른 옵션을 한 줄로(예 `색상: 인디고 / 사이즈: M`). 없으면 null */
@@ -237,9 +286,14 @@ export function voucherOrderIdOf(token: string, key: string): string | undefined
 
 // ---- 송장 CSV(UTF-8, 머리 줄 itemId,carrier,trackingNo) ----
 
+const SHIPMENT_HEAD = ['itemId', 'carrier', 'trackingNo'];
+/** 화면의 양식. 끝의 orderNumber는 사람이 주문을 알아보는 칸이라 읽지 않는다(ADR-0531) */
+const SHIPMENT_TEMPLATE_HEAD = [...SHIPMENT_HEAD, 'orderNumber'];
+
 /**
  * 송장 CSV를 해석한다. 파일 전체를 못 읽으면 422(까닭은 detail), 행 하나가 틀리면 그 행만 실패로 남긴다.
  * 빈 줄은 세지 않고, 줄 번호는 머리 줄이 1이므로 첫 데이터 줄이 2다.
+ * 양식(orderNumber 칸이 있는 파일)은 항목이 미리 채워져 있어, 택배사와 송장 번호가 모두 빈 줄을 아직 보내지 않은 주문으로 보고 건너뛴다.
  * @throws ShopProblem 422 merch-shipment-import-invalid
  */
 export function parseShipmentCsv(bytes: Uint8Array): ShipmentImportRow[] {
@@ -251,8 +305,9 @@ export function parseShipmentCsv(bytes: Uint8Array): ShipmentImportRow[] {
     throw shipmentImportInvalid('UTF-8이 아닙니다');
   }
   const lines = text.replace(/^\uFEFF/, '').split('\n').map((l) => l.replace(/\r$/, ''));
-  const header = lines[0]?.split(',').map((c) => c.trim());
-  if (header === undefined || header.length !== 3 || header[0] !== 'itemId' || header[1] !== 'carrier' || header[2] !== 'trackingNo') {
+  const header = lines[0]?.split(',').map((c) => c.trim()).join(',');
+  const isTemplate = header === SHIPMENT_TEMPLATE_HEAD.join(',');
+  if (!isTemplate && header !== SHIPMENT_HEAD.join(',')) {
     throw shipmentImportInvalid('머리 줄이 itemId,carrier,trackingNo가 아닙니다');
   }
   const out: ShipmentImportRow[] = [];
@@ -260,12 +315,13 @@ export function parseShipmentCsv(bytes: Uint8Array): ShipmentImportRow[] {
   for (let i = 1; i < lines.length; i++) {
     if (lines[i]!.trim() === '') continue;
     const line = i + 1;
-    if (out.length >= SHIPMENT_IMPORT_MAX_ROWS) throw shipmentImportInvalid(`${SHIPMENT_IMPORT_MAX_ROWS}행을 넘습니다`);
     const cells = lines[i]!.split(',').map((c) => c.trim());
+    if (isTemplate && cells.length === SHIPMENT_TEMPLATE_HEAD.length && cells[1] === '' && cells[2] === '') continue;
+    if (out.length >= SHIPMENT_IMPORT_MAX_ROWS) throw shipmentImportInvalid(`${SHIPMENT_IMPORT_MAX_ROWS}행을 넘습니다`);
     const itemId = cells[0] !== undefined && UUID.test(cells[0]) ? cells[0].toLowerCase() : null;
     const carrier = cells[1] ?? '';
     const trackingNo = cells[2] ?? '';
-    const malformed = cells.length !== 3 || itemId === null || !CARRIER.test(carrier) || !TRACKING_NO.test(trackingNo);
+    const malformed = cells.length !== (isTemplate ? SHIPMENT_TEMPLATE_HEAD : SHIPMENT_HEAD).length || itemId === null || !CARRIER.test(carrier) || !TRACKING_NO.test(trackingNo);
     if (malformed) {
       out.push({ row: line, itemId, carrier, trackingNo, preFailed: 'INVALID_FORMAT' });
       continue;

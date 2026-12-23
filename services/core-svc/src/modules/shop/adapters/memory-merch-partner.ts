@@ -3,8 +3,10 @@
 // 멱등 기록은 (계정, 작업, 키) → (지문, 결과 참조 JSON)이고, 결과 참조에는 처음 응답을 그대로 담아 같은 응답을 돌려준다.
 import { timingSafeEqual } from 'node:crypto';
 import { idempotencyKeyReused, type IdempotencyRequest } from '@peaket/platform';
-import { assertArrivalConfirmationAllowed, assertArrivalRejectionAllowed, assertShipmentAllowed, merchItemStateConflict, orderNotFound } from '../domain/merch-order.js';
+import { assertArrivalConfirmationAllowed, assertArrivalRejectionAllowed, assertShipmentAllowed, legacyOrderNumberOf, merchItemStateConflict, orderNotFound } from '../domain/merch-order.js';
+import type { DeliveryAccessEvent, DeliveryExportedEvent, DeliveryViewedEvent } from '../domain/merch-delivery-access.js';
 import type {
+  DeliveryView,
   PartnerItemFilter,
   PartnerItemPage,
   PartnerItemRow,
@@ -16,8 +18,9 @@ import type {
   ShipmentImportResult,
   ShipmentImportRow,
 } from '../domain/merch-partner.js';
-import { optionSummaryOf, storedTracking, trackingPartsOf, versionOf } from '../domain/merch-partner.js';
+import { deliveryViewOf, optionSummaryOf, storedTracking, trackingPartsOf, versionOf } from '../domain/merch-partner.js';
 import type { MerchPartnerStore } from '../domain/merch-partner-ports.js';
+import { deliveryAccessOutboxRow } from './delivery-access-outbox.js';
 import type { MemoryShopOrderStore } from './memory-merch-orders.js';
 
 interface IdempotentRecord {
@@ -55,6 +58,10 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
   readonly productionOfEvent = new Map<string, { productionId: string; promoterId: string }>();
   /** 바뀐 항목 수(시험이 '다시 온 요청은 쓰지 않는다'를 본다) */
   writes = 0;
+  /** 접속기록 Outbox의 대역 */
+  readonly accesses: DeliveryAccessEvent[] = [];
+  /** 시험이 Outbox 쓰기 실패를 흉내 낸다 */
+  failNextAccess: Error | undefined;
 
   constructor(private readonly orders: MemoryShopOrderStore) {}
 
@@ -65,6 +72,7 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
     if (!order || order.status !== 'PAID') return undefined;
     return {
       item,
+      orderNumber: order.orderNumber || legacyOrderNumberOf(order.orderId),
       version: versionOf(item),
       orderedAt: order.orderedAt,
       escrow: order.escrow,
@@ -122,6 +130,7 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
         return [
           {
             item,
+            orderNumber: order.orderNumber || legacyOrderNumberOf(order.orderId),
             version: versionOf(item),
             orderedAt: order.orderedAt,
             escrow: order.escrow,
@@ -213,6 +222,27 @@ export class MemoryMerchPartnerStore implements MerchPartnerStore {
   async listForExport(q: PartnerItemFilter): Promise<PartnerItemRow[]> {
     const page = await this.itemPage({ ...q, limit: Number.MAX_SAFE_INTEGER, ...(q.cursor === undefined ? {} : { cursor: undefined }) });
     return page.items;
+  }
+
+  async viewDelivery(q: { promoterId: string; orderId: string; nowMs: number }, access: DeliveryViewedEvent): Promise<DeliveryView> {
+    const order = this.orders.orders.get(q.orderId);
+    const items = [...this.orders.items.values()].filter((i) => i.orderId === q.orderId && i.fulfillment === 'DELIVERY');
+    const view = deliveryViewOf(order?.promoterId === q.promoterId ? { ...order, items } : undefined, q.nowMs);
+    if (view.kind === 'found') this.#recordAccess(access);
+    return view;
+  }
+
+  async recordExport(access: DeliveryExportedEvent): Promise<void> {
+    this.#recordAccess(access);
+  }
+
+  #recordAccess(access: DeliveryAccessEvent): void {
+    const failure = this.failNextAccess;
+    this.failNextAccess = undefined;
+    if (failure !== undefined) throw failure;
+    // 운영과 같은 계약 검사를 지난다
+    deliveryAccessOutboxRow(access);
+    this.accesses.push(access);
   }
 
   async setShipment(i: { promoterId: string; itemId: string; carrier: string; trackingNo: string; expectedVersion?: number | undefined; nowMs: number }): Promise<PartnerShipmentOutcome> {

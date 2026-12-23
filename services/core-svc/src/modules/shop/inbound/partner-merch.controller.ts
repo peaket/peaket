@@ -1,4 +1,4 @@
-// 받는 층: 파트너 굿즈 주문 현황·배송·반품·현장 수령·송장 묶음·배송 명단(openapi partner merch-* 8경로, SCR-023, FR-024·064).
+// 받는 층: 파트너 굿즈 주문 현황·배송·반품·현장 수령·송장 묶음·배송지·배송 명단(openapi partner merch-* 9경로, SCR-023, FR-024·064).
 // 테넌트는 인증 가드가 identity에서 받은 promoterId만 쓴다(본문에 판매자 칸 없음). 다른 테넌트의 주문·항목은 404로 같은 답을 준다.
 // 멱등 쓰기 넷은 계약의 Idempotency-Key를 여기서 직접 읽는다: 표의 작업 CHECK 목록이 마이그레이션에 고정돼 있어
 // 새 작업 이름을 더하려면 그 파일(마이그레이션)을 고쳐야 한다. 이 변경은 shop 모듈 안만 고치므로 굿즈 기존 작업 이름을 쓰되
@@ -16,6 +16,8 @@ import {
   CreatePartnerMerchPickupBody,
   CreatePartnerMerchPickupResponse,
   CreatePartnerMerchShipmentImportResponse,
+  GetPartnerMerchOrderDeliveryParams,
+  GetPartnerMerchOrderDeliveryResponse,
   ListPartnerMerchOrderItemsQueryParams,
   ListPartnerMerchOrderItemsResponse,
   ListPartnerMerchOrderStatsQueryParams,
@@ -43,7 +45,7 @@ import {
 } from '@peaket/platform';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { MerchPartner } from '../application/merch-partner.js';
+import { MerchPartner, type MerchPartnerActor } from '../application/merch-partner.js';
 import { shopGuard } from '../application/shop-problems.js';
 import { SHIPMENT_IMPORT_MAX_BYTES } from '../domain/merch-partner.js';
 import { tenantOf } from '../../catalog/index.js';
@@ -60,6 +62,9 @@ function clientIpOf(req: Pick<FastifyRequest, 'headers' | 'socket'>): string {
   if (v && isIP(v)) return v;
   return req.socket?.remoteAddress ?? '';
 }
+
+/** 접속기록에 남길 행위자. 역할이나 접속지가 비면 도메인이 거절해 개인정보를 주지 않는다 */
+const actorOf = (me: Principal, request: FastifyRequest): MerchPartnerActor => ({ accountId: me.accountId, sessionId: me.sessionId, role: me.role ?? '', clientIp: clientIpOf(request) });
 
 /**
  * 계약의 Idempotency-Key를 읽어 멱등 요청 값으로 만든다. 키가 없거나 UUID v4가 아니면 400.
@@ -118,6 +123,19 @@ export class PartnerMerchController {
         limit: q.limit ?? 50,
       }),
     );
+  }
+
+  @Get('merch-orders/:orderId/delivery')
+  @ContractRouteSchema({ params: GetPartnerMerchOrderDeliveryParams, responses: { 200: GetPartnerMerchOrderDeliveryResponse } })
+  @Roles(['partner_admin', 'partner_member'])
+  async delivery(
+    @ContractParams(GetPartnerMerchOrderDeliveryParams) p: z.output<typeof GetPartnerMerchOrderDeliveryParams>,
+    @CurrentPrincipal() me: Principal,
+    @Req() request: FastifyRequest,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ) {
+    void reply.header('cache-control', 'no-store');
+    return shopGuard(() => this.merch.delivery(tenantOf(me), actorOf(me, request), p.orderId));
   }
 
   @Put('merch-order-items/:itemId/shipment')
@@ -221,7 +239,7 @@ export class PartnerMerchController {
     const file = await shopGuard(() =>
       this.merch.deliveryExport(
         tenantOf(me),
-        { accountId: me.accountId, sessionId: me.sessionId, role: me.role ?? 'partner_admin', clientIp: clientIpOf(request) },
+        actorOf(me, request),
         typeof token === 'string' ? token : undefined,
         body,
       ),

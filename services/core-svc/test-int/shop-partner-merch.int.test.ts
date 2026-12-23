@@ -32,6 +32,7 @@ beforeAll(async () => {
   await migrateCore(pg.url);
   admin = createDatabase({ url: pg.url, applicationName: 'core-svc-merch-partner-int', max: 4 });
   await ensureOutboxPartitions(admin, systemClock);
+  await ensureOutboxPartitions(admin, clock); // 서비스가 쓰는 시각(NOW)의 날 파티션
   appDb = await loginFor(admin, pg, 'core_app_login', 'core_app', 8);
   partnerDb = await loginFor(admin, pg, 'core_partner_login', 'core_partner', 4);
   await admin.db.insert(promoter).values([{ id: SELLER, legalName: '(주)시험굿즈' }, { id: OTHER, legalName: '(주)다른굿즈' }]);
@@ -280,6 +281,58 @@ describe('파트너 굿즈 배송·반품(실제 PostgreSQL)', () => {
       payload: JSON.stringify({ reason: '배송 준비', format: 'CSV' }),
     });
     expect(noReauth.statusCode).toBe(403);
+  });
+
+  // ADR-0531: 접속기록과 배송지를 한 트랜잭션으로 묶는 일은 실제 Outbox 표로만 볼 수 있다
+  describe('주문별 배송지와 접속기록', () => {
+    const deliveryOf = (h: Record<string, string>, orderId: string) => svc.http.inject({ method: 'GET', url: `/v1/partner/merch-orders/${orderId}/delivery`, headers: h });
+    const accessesBy = async (h: Record<string, string>) =>
+      (await admin.pool.query<{ payload: Buffer }>(`select payload from outbox where topic = 'audit.data-accessed' and msg_key = $1 order by seq`, [h['x-user-id']])).rows.map(
+        (r) => JSON.parse(r.payload.toString('utf8')) as Record<string, unknown>,
+      );
+
+    test('FR-064 ⑥ 배송지를 주면 Outbox에 사건 하나가 남고, 남의 주문과 끝난 주문은 남지 않는다', async () => {
+      const mine = await seedDelivery(SELLER, [{}, { status: 'DELIVERED', deliveredAt: new Date('2026-01-01T00:00:00Z') }]);
+      const over = await seedDelivery(SELLER, [{ status: 'DELIVERED', deliveredAt: new Date('2026-01-01T00:00:00Z') }]);
+      const theirs = await seedDelivery(OTHER);
+      const h = identity.partner(SELLER, 'partner_member');
+
+      const res = await deliveryOf(h, mine.orderId);
+      expect(res.statusCode, res.payload).toBe(200);
+      expect(JSON.parse(res.payload)).toEqual({ orderId: mine.orderId, recipientName: '김민수', recipientPhone: '010-1234-5678', address: '서울특별시 마포구 와우산로 1', retentionEndsAt: null });
+      expect((await deliveryOf(h, theirs.orderId)).statusCode).toBe(404);
+      expect((await deliveryOf(h, over.orderId)).statusCode).toBe(410);
+
+      const events = await accessesBy(h);
+      expect(events).toHaveLength(1);
+      expect(events[0]).toMatchObject({ action: 'VIEW_UNMASKED', targetKind: 'SHIPPING_LIST', orderId: mine.orderId, promoterId: SELLER, actorRole: 'partner_member', targetCount: 1 });
+      expect(JSON.stringify(events)).not.toMatch(/김민수|010-1234-5678|와우산로/);
+    });
+
+    test('FR-064 ⑦ Outbox에 쓰지 못하면 배송지도 배송 명단도 주지 않는다', async () => {
+      const mine = await seedDelivery(SELLER);
+      const h = identity.partner(SELLER);
+      await admin.pool.query('revoke insert on outbox from core_app');
+      try {
+        const view = await deliveryOf(h, mine.orderId);
+        expect(view.statusCode).toBe(500);
+        expect(view.payload).not.toMatch(/김민수|와우산로/);
+        const file = await svc.http.inject({
+          method: 'POST',
+          url: '/v1/partner/merch-delivery-exports',
+          headers: { ...headers(h), 'x-reauth-token': 'reauth-ok' },
+          payload: JSON.stringify({ reason: '배송 준비' }),
+        });
+        expect(file.statusCode).toBe(500);
+        expect(file.payload).not.toMatch(/김민수|와우산로/);
+      } finally {
+        await admin.pool.query('grant insert on outbox to core_app');
+      }
+      expect(await accessesBy(h)).toEqual([]);
+
+      expect((await deliveryOf(h, mine.orderId)).statusCode).toBe(200);
+      expect(await accessesBy(h)).toHaveLength(1);
+    });
   });
 
   // 계획 FEAT-partner-merch-money-2026-12-23 MV-09(ADR-0525 결정 6). 옛 코드는 공연 ID를 회차 ID와 견줘 늘 0건이었다.

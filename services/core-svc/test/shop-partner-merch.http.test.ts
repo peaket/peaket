@@ -1,5 +1,6 @@
 // 파트너 굿즈 주문 현황·배송·반품·현장 수령·송장 묶음·배송 명단 HTTP 시험(SCR-023, FR-024·064, BAT-610 잔여).
 // ① 통계 ② 목록·필터·커서 ③ 송장 등록→배송 중 ④ 도착 확인·거절 ⑤ 픽업 ⑥ 가져오기·내보내기 형식
+// ⑩ 주문별 배송지 보기 ⑪ 접속기록(ADR-0531)
 // ⑦ 다른 테넌트 404 ⑧ 잘못된 전이 409 ⑨ 같은 멱등 키의 반복 요청은 한 번만 반영한다.
 import 'reflect-metadata';
 import { createService, fakeClock } from '@peaket/platform';
@@ -177,6 +178,7 @@ describe('SCR-023 파트너 굿즈 주문', () => {
       fulfillment: 'DELIVERY',
       recipient: { nameMasked: '김*수', phoneMasked: '010-****-5678' },
       optionSummary: '색상: 인디고',
+      orderNumber: 'M261119000005',
     });
     expect(row).not.toHaveProperty('address');
     expect(row).not.toHaveProperty('recipientName');
@@ -197,6 +199,11 @@ describe('SCR-023 파트너 굿즈 주문', () => {
     );
     const old = JSON.parse((await itemsOf(t, `?productId=${p1}&from=2026-06-01&to=2026-06-01`)).payload).items[0];
     expect(old.recipient).toBeNull();
+
+    // 저장된 번호가 없는 옛 주문은 옛 번호를 보인다(ADR-0396 결정 3·4)
+    const legacy = seed({ orderId: '0194f065-abcd-7000-8000-0000000000e1', orderNumber: '', promoterId: t.id, orderedAt: new Date('2026-05-01T00:00:00Z') });
+    const legacyRow = JSON.parse((await itemsOf(t, '?from=2026-05-01&to=2026-05-01')).payload).items[0];
+    expect(legacyRow).toMatchObject({ orderId: legacy.order.orderId, orderNumber: 'M0194F065ABCD' });
   });
 
   test('③ 송장 등록은 READY→SHIPPED이고 다시 보내 고칠 수 있다(ETag). 판이 다르면 412, 없으면 428', async () => {
@@ -431,6 +438,8 @@ describe('SCR-023 파트너 굿즈 주문', () => {
     expect(text).toContain('김민수');
     expect(text).toContain('010-1234-5678');
     expect(text).toContain(s.items[0]!.itemId);
+    expect(text).toContain('"M261119000005"');
+    expect(text).not.toContain(s.order.orderId);
     expect(text).toContain(`'=HYPERLINK(""http://evil"")`);
     // 머리 줄 + 살아 있는 한 건만 온다(배송 완료 뒤 3개월이 지난 두 번째 건은 빠진다)
     expect(text.replace(/^\uFEFF/, '').trimEnd().split('\r\n')).toHaveLength(2);
@@ -444,5 +453,137 @@ describe('SCR-023 파트너 굿즈 주문', () => {
     expect(pdf.statusCode).toBe(200);
     expect(pdf.headers['content-type']).toBe('application/pdf');
     expect(Buffer.from(pdf.rawPayload).subarray(0, 4).toString('latin1')).toBe('%PDF');
+  });
+
+  const deliveryOf = (h: Record<string, string>, orderId: string) => svc.http.inject({ method: 'GET', url: `/v1/partner/merch-orders/${orderId}/delivery`, headers: h });
+  const accessesOf = (t: ReturnType<typeof tenant>) => partnerStore.accesses.filter((e) => e.promoterId === t.id);
+
+  test('⑩ 배송지는 관리자와 실무자가 보고, 볼 때마다 누가 어느 주문을 봤는지 남는다(FR-064, POL-023)', async () => {
+    const t = tenant();
+    const s = seed({ promoterId: t.id, deliveryAddress: '04524 서울특별시 중구 세종대로 110 3층' });
+
+    const res = await deliveryOf({ ...t.member, 'x-forwarded-for': '203.0.113.7' }, s.order.orderId.toUpperCase());
+    expect(res.statusCode, res.payload).toBe(200);
+    expect(res.headers['cache-control']).toBe('no-store');
+    expect(JSON.parse(res.payload)).toEqual({
+      orderId: s.order.orderId,
+      recipientName: '김민수',
+      recipientPhone: '010-1234-5678',
+      address: '04524 서울특별시 중구 세종대로 110 3층',
+      retentionEndsAt: null,
+    });
+    expect((await deliveryOf(t.h, s.order.orderId)).statusCode).toBe(200);
+
+    const [byMember, byAdmin, ...rest] = accessesOf(t);
+    expect(rest).toEqual([]);
+    expect(byMember).toEqual({
+      eventKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
+      sourceService: 'core-svc',
+      actorAccountId: t.member['x-user-id'],
+      actorRole: 'partner_member',
+      action: 'VIEW_UNMASKED',
+      targetKind: 'SHIPPING_LIST',
+      promoterId: t.id,
+      orderId: s.order.orderId,
+      targetCount: 1,
+      sourceIp: '203.0.113.7',
+      occurredAt: new Date(NOW_MS).toISOString(),
+    });
+    expect(byAdmin).toMatchObject({ actorAccountId: t.h['x-user-id'], actorRole: 'partner_admin' });
+    expect(byAdmin!.eventKey).not.toBe(byMember!.eventKey);
+  });
+
+  test('[ASVS v5.0.0-8.2.2] ⑩ 남의 주문, 없는 주문, 볼 배송지가 없는 주문은 똑같은 404이고 기록하지 않는다', async () => {
+    const t = tenant();
+    const other = tenant();
+    const cases: [string, string][] = [
+      ['남의 주문', seed({ promoterId: other.id }).order.orderId],
+      ['없는 주문', randomUUID()],
+      ['현장 수령', seed({ promoterId: t.id, fulfillment: 'PICKUP' }).order.orderId],
+      ['입금 전', seed({ promoterId: t.id, status: 'AWAITING_DEPOSIT' }).order.orderId],
+      ['보내기 전에 모두 취소', seed({ promoterId: t.id }, [{ status: 'CANCELLED' }]).order.orderId],
+      ['주소가 남아 있지 않음', seed({ promoterId: t.id, recipientName: null, recipientPhone: null, deliveryAddress: null }).order.orderId],
+    ];
+    // 요청마다 다른 추적 번호와 경로는 뺀다
+    const problemOf = (payload: string) => {
+      const { type, title, status, detail } = JSON.parse(payload) as Record<string, unknown>;
+      return { type, title, status, detail };
+    };
+    const missing = problemOf((await deliveryOf(t.h, randomUUID())).payload);
+    expect(missing.type).toContain('not-found');
+    for (const [what, orderId] of cases) {
+      const res = await deliveryOf(t.h, orderId);
+      expect(res.statusCode, what).toBe(404);
+      expect(problemOf(res.payload), what).toEqual(missing);
+      expect(res.payload, what).not.toContain('김민수');
+    }
+    expect(accessesOf(t)).toEqual([]);
+    expect(accessesOf(other)).toEqual([]);
+  });
+
+  test('⑩ 볼 수 있는 기간이 끝나면 410이고 기록하지 않는다(POL-023)', async () => {
+    const t = tenant();
+    const over = seed({ promoterId: t.id }, [{ status: 'DELIVERED', deliveredAt: new Date('2026-08-01T00:00:00Z') }]);
+    const res = await deliveryOf(t.h, over.order.orderId);
+    expect(res.statusCode).toBe(410);
+    expect(JSON.parse(res.payload).type).toContain('retention-ended');
+    expect(res.payload).not.toContain('김민수');
+    expect(accessesOf(t)).toEqual([]);
+
+    const open = seed({ promoterId: t.id }, [{ status: 'DELIVERED', deliveredAt: new Date('2026-09-01T00:00:00Z') }]);
+    expect(JSON.parse((await deliveryOf(t.h, open.order.orderId)).payload).retentionEndsAt).toBe('2026-11-30T15:00:00.000Z');
+  });
+
+  test('⑪ 접속기록을 남기지 못하면 배송지도 배송 명단도 주지 않는다(FR-064)', async () => {
+    const t = tenant();
+    const s = seed({ promoterId: t.id });
+    partnerStore.failNextAccess = new Error('outbox 실패');
+    const view = await deliveryOf(t.h, s.order.orderId);
+    expect(view.statusCode).toBe(500);
+    expect(view.payload).not.toContain('김민수');
+
+    partnerStore.failNextAccess = new Error('outbox 실패');
+    const file = await svc.http.inject({
+      method: 'POST',
+      url: '/v1/partner/merch-delivery-exports',
+      headers: headers(t.h, { 'x-reauth-token': 'reauth-ok' }),
+      payload: JSON.stringify({ reason: '배송 준비' }),
+    });
+    expect(file.statusCode).toBe(500);
+    expect(file.payload).not.toContain('김민수');
+    expect(accessesOf(t)).toEqual([]);
+  });
+
+  test('⑪ 배송 명단은 사유·건수·거른 조건을 한 번 남긴다(FR-064)', async () => {
+    const t = tenant();
+    const productId = randomUUID();
+    seed({ promoterId: t.id }, [{ productId }, { productId }]);
+    const res = await svc.http.inject({
+      method: 'POST',
+      url: '/v1/partner/merch-delivery-exports',
+      headers: headers(t.h, { 'x-reauth-token': 'reauth-ok', 'x-forwarded-for': '2001:db8::9' }),
+      payload: JSON.stringify({ reason: '11/5 발송분 송장 출력', format: 'XLSX', status: ['SHIPPED', 'READY'], productId, from: '2026-11-01', to: '2026-11-05' }),
+    });
+    expect(res.statusCode, res.payload).toBe(200);
+    expect(accessesOf(t)).toEqual([
+      {
+        eventKey: expect.stringMatching(/^[0-9a-f-]{36}$/),
+        sourceService: 'core-svc',
+        actorAccountId: t.h['x-user-id'],
+        actorRole: 'partner_admin',
+        action: 'DOWNLOAD',
+        targetKind: 'SHIPPING_LIST',
+        promoterId: t.id,
+        reason: '11/5 발송분 송장 출력',
+        format: 'XLSX',
+        targetCount: 2,
+        itemStatuses: ['READY', 'SHIPPED'],
+        productId,
+        orderedFrom: '2026-11-01',
+        orderedTo: '2026-11-05',
+        sourceIp: '2001:db8::9',
+        occurredAt: new Date(NOW_MS).toISOString(),
+      },
+    ]);
   });
 });

@@ -1,18 +1,20 @@
 // 파트너 배송·반품 처리 유스케이스(SCR-023, FR-024·064, POL-016·023·037, BUILD_ORDER BAT-610 잔여).
 // 테넌트는 인증 가드가 준 promoterId만 쓰고, 남의 주문·항목은 없는 것과 같은 404다.
 // 금액은 세지 않고 주문 행의 수량·상태만 센다(화면 계약 PartnerMerchOrderStatsPage에 금액 칸이 없다).
-import type { Clock, IdempotencyRequest } from '@peaket/platform';
+import { type Clock, type IdempotencyRequest, uuidv7 } from '@peaket/platform';
 import type { MerchItemStatus } from '../domain/merch.js';
-import { merchItemStateConflict, orderNotFound, preconditionFailed, preconditionRequired, reauthRequired, reauthUnavailable, voucherUnavailable } from '../domain/merch-order.js';
+import { deliveryRetentionEnded, merchItemStateConflict, orderNotFound, preconditionFailed, preconditionRequired, reauthRequired, reauthUnavailable, voucherUnavailable } from '../domain/merch-order.js';
+import { deliveryExportedEvent, deliveryViewedEvent } from '../domain/merch-delivery-access.js';
 import {
+  deliveryRetentionOf,
   itemRangeOf,
   optionSummaryOf,
   parseShipmentCsv,
   recipientOf,
-  retentionEnded,
   statsRangeOf,
   trackingPartsOf,
   voucherOrderIdOf,
+  type PartnerDeliveryAddress,
   type PartnerItemRow,
   type PartnerItemState,
   type PartnerPickupResult,
@@ -106,6 +108,20 @@ export class MerchPartner {
     return { items: page.items.map((row) => itemViewOf(row, nowMs)), nextCursor: page.nextCursor };
   }
 
+  /**
+   * 주문 하나의 배송지 원문. 볼 때마다 접속기록이 남고, 남기지 못하면 배송지를 주지 않는다(ADR-0531).
+   * @throws ShopProblem 404 not-found(까닭을 가르지 않는다) · 410 retention-ended
+   */
+  async delivery(promoterId: string, actor: MerchPartnerActor, orderId: string): Promise<PartnerDeliveryAddress> {
+    const nowMs = this.d.clock.now();
+    const id = orderId.toLowerCase();
+    const access = deliveryViewedEvent({ eventKey: uuidv7(this.d.clock), promoterId, accessor: actor, nowMs }, id);
+    const view = await this.d.store.viewDelivery({ promoterId, orderId: id, nowMs }, access);
+    if (view.kind === 'not-found') throw orderNotFound();
+    if (view.kind === 'ended') throw deliveryRetentionEnded();
+    return view.address;
+  }
+
   /** 송장 등록·고치기(If-Match 필수). 없는 항목·남의 항목 404, 잘못된 상태 409, 판이 다르면 412 */
   async shipment(promoterId: string, itemId: string, body: { carrier: string; trackingNo: string }, ifMatch: string | undefined): Promise<PartnerItemState> {
     if (ifMatch === undefined) throw preconditionRequired();
@@ -156,7 +172,8 @@ export class MerchPartner {
   }
 
   /**
-   * 배송 명단 내려받기(파트너 관리자, 재인증). 배송 완료 뒤 3개월이 지난 건은 빼고, 사유·건수를 남긴다.
+   * 배송 명단 내려받기(파트너 관리자, 재인증). 배송 완료 뒤 3개월이 지난 건은 빼고, 사유·건수·거른 조건을 접속기록에
+   * 남긴다. 기록하지 못하면 파일을 주지 않는다.
    * @throws ShopProblem 403 reauth-required · 503 reauth-unavailable
    */
   async deliveryExport(promoterId: string, actor: MerchPartnerActor, token: string | undefined, body: DeliveryExportInput): Promise<DeliveryExportFile> {
@@ -171,18 +188,20 @@ export class MerchPartner {
     if (!ok) throw reauthRequired();
     const nowMs = this.d.clock.now();
     const range = itemRangeOf({ ...(body.from === undefined ? {} : { from: body.from }), ...(body.to === undefined ? {} : { to: body.to }) });
+    const statuses = (body.status === undefined || body.status.length === 0 ? ['READY'] : body.status) as MerchItemStatus[];
+    const productId = body.productId?.toLowerCase();
     const rows = await this.d.store.listForExport({
       promoterId,
       fulfillment: 'DELIVERY',
-      status: (body.status === undefined || body.status.length === 0 ? ['READY'] : body.status) as MerchItemStatus[],
-      ...(body.productId === undefined ? {} : { productId: body.productId.toLowerCase() }),
+      status: statuses,
+      ...(productId === undefined ? {} : { productId }),
       ...range,
       limit: Number.MAX_SAFE_INTEGER,
     });
     const exportRows: DeliveryExportRow[] = rows
-      .filter((r) => !retentionEnded(r.item.deliveredAt, nowMs))
+      .filter((r) => deliveryRetentionOf([r.item], nowMs).kind === 'open')
       .map((r) => ({
-        orderId: r.item.orderId,
+        orderNumber: r.orderNumber,
         productName: r.item.productName,
         recipientName: r.recipientName ?? '',
         recipientPhone: r.recipientPhone ?? '',
@@ -190,19 +209,14 @@ export class MerchPartner {
         itemId: r.item.itemId,
       }));
     const file = deliveryExportFile(body.format, exportRows, nowMs);
-    this.#log.info(
-      {
-        kind: 'partner-merch-delivery-export',
-        promoterId,
-        accountId: actor.accountId,
-        actorRole: actor.role,
-        clientIp: actor.clientIp,
-        count: exportRows.length,
-        format: body.format,
-        reason: body.reason,
-      },
-      '파트너가 굿즈 배송 명단을 내려받았다(접속기록)',
+    await this.d.store.recordExport(
+      deliveryExportedEvent(
+        { eventKey: uuidv7(this.d.clock), promoterId, accessor: actor, nowMs },
+        { reason: body.reason, format: body.format, count: exportRows.length, statuses, productId, from: body.from, to: body.to },
+      ),
     );
+    // 사유와 접속지는 접속기록에만 둔다
+    this.#log.info({ kind: 'partner-merch-delivery-export', promoterId, count: exportRows.length, format: body.format }, '파트너가 굿즈 배송 명단을 내려받았다');
     return file;
   }
 }
@@ -214,6 +228,7 @@ export function itemViewOf(row: PartnerItemRow, nowMs: number) {
   return {
     itemId: item.itemId,
     orderId: item.orderId,
+    orderNumber: row.orderNumber,
     version: row.version,
     status: item.status,
     fulfillment: item.fulfillment,

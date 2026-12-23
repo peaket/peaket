@@ -2,9 +2,11 @@
 // 주문 항목 행을 FOR UPDATE로 잠그고 출발 상태일 때만 바꾼다. 판(If-Match)은 표에 칸이 없어 행의 xmin을 쓴다(계약의 version).
 // 파트너 쓰기의 멱등 기록은 플랫폼 IdempotencyStore를 같은 트랜잭션의 첫 쓰기로 쓰고, 결과 참조에는 처음 응답 JSON을 담는다.
 import { sql, type SQL } from 'drizzle-orm';
-import { type Clock, type Database, type DbTransaction, IdempotencyStore, type IdempotencyRequest } from '@peaket/platform';
-import { assertArrivalConfirmationAllowed, assertArrivalRejectionAllowed, assertShipmentAllowed, merchItemStateConflict, orderNotFound } from '../../domain/merch-order.js';
+import { type Clock, type Database, type DbTransaction, IdempotencyStore, type IdempotencyRequest, writeOutbox } from '@peaket/platform';
+import { assertArrivalConfirmationAllowed, assertArrivalRejectionAllowed, assertShipmentAllowed, legacyOrderNumberOf, merchItemStateConflict, orderNotFound } from '../../domain/merch-order.js';
+import type { DeliveryExportedEvent, DeliveryViewedEvent } from '../../domain/merch-delivery-access.js';
 import type {
+  DeliveryView,
   PartnerItemFilter,
   PartnerItemPage,
   PartnerItemRow,
@@ -16,8 +18,9 @@ import type {
   ShipmentImportResult,
   ShipmentImportRow,
 } from '../../domain/merch-partner.js';
-import { optionSummaryOf, storedTracking, trackingPartsOf } from '../../domain/merch-partner.js';
+import { deliveryViewOf, optionSummaryOf, storedTracking, trackingPartsOf } from '../../domain/merch-partner.js';
 import type { MerchPartnerStore } from '../../domain/merch-partner-ports.js';
+import { deliveryAccessOutboxRow } from '../delivery-access-outbox.js';
 import { itemOf } from './drizzle-merch-orders.js';
 
 type Row = Record<string, unknown>;
@@ -29,14 +32,16 @@ const d = (v: unknown): Date => (v instanceof Date ? v : new Date(String(v)));
 /** 항목 + 주문의 파트너 화면 값. 조회 SQL은 아래 ITEM_SELECT 모양을 쓴다 */
 const ITEM_SELECT = sql`
   select i.*, i.xmin::text::bigint as version,
-         o.id as partner_order_id, o.ordered_at as partner_ordered_at, o.escrow as partner_escrow,
+         o.id as partner_order_id, o.order_number as partner_order_number, o.ordered_at as partner_ordered_at, o.escrow as partner_escrow,
          o.recipient_name as partner_recipient_name, o.recipient_phone as partner_recipient_phone,
          o.delivery_address as partner_delivery_address
   from merch_order_item i join merch_order o on o.id = i.order_id`;
 
 function partnerRowOf(r: Row): PartnerItemRow {
+  const item = itemOf(r);
   return {
-    item: itemOf(r),
+    item,
+    orderNumber: (r.partner_order_number as string | null) ?? legacyOrderNumberOf(item.orderId),
     version: n(r.version),
     orderedAt: d(r.partner_ordered_at),
     escrow: r.partner_escrow === true,
@@ -101,7 +106,7 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
 
   constructor(
     private readonly db: Database,
-    clock: Clock,
+    private readonly clock: Clock,
   ) {
     this.#idem = new IdempotencyStore({ clock });
   }
@@ -202,6 +207,27 @@ export class DrizzleMerchPartnerStore implements MerchPartnerStore {
   async listForExport(q: PartnerItemFilter): Promise<PartnerItemRow[]> {
     const rows = rowsOf(await this.db.db.execute(sql`${ITEM_SELECT} where ${itemWhere(q)} order by o.ordered_at desc, i.id desc`));
     return rows.map(partnerRowOf);
+  }
+
+  async viewDelivery(q: { promoterId: string; orderId: string; nowMs: number }, access: DeliveryViewedEvent): Promise<DeliveryView> {
+    const outboxRow = deliveryAccessOutboxRow(access);
+    return this.db.transaction(async (tx) => {
+      const rows = rowsOf(
+        await tx.execute(sql`
+          ${ITEM_SELECT}
+          where o.id = ${q.orderId} and o.promoter_id = ${q.promoterId} and i.promoter_id = ${q.promoterId}
+            and i.fulfillment = 'DELIVERY' and o.fulfillment = 'DELIVERY' and o.status = 'PAID'`),
+      ).map(partnerRowOf);
+      const order = rows[0];
+      const view = deliveryViewOf(order && { ...order, orderId: q.orderId, fulfillment: 'DELIVERY', status: 'PAID', items: rows.map((r) => r.item) }, q.nowMs);
+      if (view.kind === 'found') await writeOutbox(tx, this.clock, [outboxRow]);
+      return view;
+    });
+  }
+
+  async recordExport(access: DeliveryExportedEvent): Promise<void> {
+    const outboxRow = deliveryAccessOutboxRow(access);
+    await this.db.transaction((tx) => writeOutbox(tx, this.clock, [outboxRow]));
   }
 
   /**

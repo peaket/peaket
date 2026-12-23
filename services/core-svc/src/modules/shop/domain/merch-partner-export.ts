@@ -6,7 +6,8 @@ import { fileDateOf } from './merch-partner.js';
 export type DeliveryExportFormat = 'CSV' | 'XLSX' | 'PDF';
 
 export interface DeliveryExportRow {
-  orderId: string;
+  /** 사람이 읽는 주문번호 */
+  orderNumber: string;
   productName: string;
   recipientName: string;
   recipientPhone: string;
@@ -24,7 +25,7 @@ const HEADER = ['주문번호', '상품', '받는분', '연락처', '배송주�
 
 const safeCell = (value: string): string => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value);
 
-const cellsOf = (r: DeliveryExportRow): string[] => [r.orderId, r.productName, r.recipientName, r.recipientPhone, r.address, r.itemId];
+const cellsOf = (r: DeliveryExportRow): string[] => [r.orderNumber, r.productName, r.recipientName, r.recipientPhone, r.address, r.itemId];
 
 function csvFile(rows: readonly DeliveryExportRow[], nowMs: number): DeliveryExportFile {
   const lines = [HEADER.join(',')];

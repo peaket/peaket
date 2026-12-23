@@ -261,6 +261,8 @@ export const amountMismatch = () => new ShopProblem('amount_mismatch', 400, '결
 /** 이름 없는 400(요청 오류) */
 export const badRequest = (reason: string) => new ShopProblem(reason, 400, '요청이 올바르지 않습니다');
 export const orderNotFound = () => new ShopProblem('not-found', 404, '찾을 수 없습니다');
+/** 배송지를 볼 수 있는 기간(배송 완료 뒤 3개월)이 끝났다(POL-023) */
+export const deliveryRetentionEnded = () => new ShopProblem('retention-ended', 410, '배송지를 볼 수 있는 기간이 끝났습니다');
 /** 굿즈 취소를 받을 수 없다(발송·수령 뒤, 결제 전 주문, 이미 취소된 항목, P-T61) */
 export const merchCancelNotAllowed = () => conflict('merch-cancel-not-allowed', '지금은 취소할 수 없는 주문입니다');
 /** 부가 상품의 연결 회차 입장이 시작됐다(I5, V-T35 ③) */
