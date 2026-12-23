@@ -6,7 +6,8 @@ import type { PartnerHomePage, PartnerHomeQuery, PartnerHomeTodo } from '@/share
 
 /** GET /v1/partner/productions 첫 쪽(라이브 홈 목록). shared/api/partner-live와 같은 이름을 홈 전용 입구로 낸다 */
 export function listPartnerProductions(query: PartnerHomeQuery, signal?: AbortSignal): Promise<PartnerHomePage> {
-  const q: Record<string, string | number | boolean | undefined | readonly (string | number | boolean)[]> = { ...query };
+  // 여러 값은 쉼표로 이은 한 값으로 보낸다(openapi explode: false). 실행부에 배열로 주면 같은 이름을 되풀이해 서버가 400으로 거절한다
+  const q = Object.fromEntries(Object.entries(query).map(([name, value]) => [name, Array.isArray(value) ? value.join(',') : value]));
   return partnerApi().request<PartnerHomePage>(OPERATIONS.listPartnerProductions, { query: q, signal });
 }
 

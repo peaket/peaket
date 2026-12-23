@@ -752,13 +752,6 @@ export interface PartnerEventCancellationStatus {
 }
 
 /** 파트너 공연 개요에서 회차를 고르는 데 쓰는 값만 */
-export interface PartnerProductionDetail {
-  productionId: string;
-  title: string;
-  saleReview?: string;
-  events: { eventId: string; startsAt: string; status?: string }[];
-}
-
 export interface CreatePartnerEventCancellationBody {
   kind: EventCancellationKind;
   faultOpinion?: FaultOpinion;
@@ -781,13 +774,6 @@ export async function requestEventCancellation(eventId: string, body: CreatePart
 export async function getEventCancellation(eventId: string, signal?: AbortSignal): Promise<PartnerEventCancellationStatus> {
   const { partnerApi, OPERATIONS } = await load();
   return partnerApi().request<PartnerEventCancellationStatus>(OPERATIONS.getPartnerEventCancellation, { params: { eventId }, signal });
-}
-
-/** 공연과 회차(최대 50). 화면은 이 값으로 회차를 고른다(목업 자료를 쓰지 않는다) */
-export async function getProductionDetail(productionId: string, signal?: AbortSignal): Promise<PartnerProductionDetail> {
-  const { partnerApi, OPERATIONS } = await load();
-  const r = await partnerApi().request<PartnerProductionDetail>(OPERATIONS.getPartnerProduction, { params: { productionId }, signal });
-  return { productionId: r.productionId, title: r.title, ...(r.saleReview ? { saleReview: r.saleReview } : {}), events: Array.isArray(r.events) ? r.events : [] };
 }
 
 /* ---------- F-07-12 SCR-062·063 파트너 홈·공연 개요 ---------- */

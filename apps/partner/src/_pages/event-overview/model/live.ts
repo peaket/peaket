@@ -3,7 +3,8 @@
 import type { PartnerHomeEvent, PartnerHomeSaleStatus, PartnerProductionOverview } from '@/shared/api/partner-live';
 import type { Performance, Production, SaleStatus } from '@/entities/production';
 import { kstDayText, kstStamp, kstTime } from '@/shared/lib/kst';
-import { saleReviewOf } from '@/shared/lib/sale-review';
+import { SALE_REVIEW_LABEL, saleReviewOf } from '@/shared/lib/sale-review';
+import { PARTNER_SUPPORT_HREF, routes } from '@/shared/config/routes';
 
 export type OverviewMode = 'live' | 'preview';
 export type OverviewSaleStatus = 'UPCOMING' | 'ON_SALE' | 'SOLD_OUT' | 'ENDED' | 'NONE';
@@ -44,6 +45,8 @@ export interface EventRow {
   saleRateText: string;
   saleStatus: SaleStatus | 'ALL_HELD';
   saleRate: number | null;
+  /** 판매 승인 뒤 더해 아직 승인 전인 회차 */
+  isPending: boolean;
 }
 
 /** 회차 표·카드의 값. 판매 상태와 판매율이 없으면 '—'다. */
@@ -57,6 +60,7 @@ export function eventRowsOf(events: readonly PartnerHomeEvent[]): EventRow[] {
     saleRateText: e.soldPercent === null ? '—' : `${e.soldPercent}%`,
     saleStatus: e.saleStatus ?? 'NONE',
     saleRate: e.soldPercent,
+    isPending: e.pending === true,
   }));
 }
 
@@ -121,6 +125,28 @@ export function productionOfDetail(detail: PartnerProductionOverview): OverviewP
     placeName: detail.place?.name ?? null,
     artistNames: detail.artists.map((a) => a.name),
   };
+}
+
+export interface ReviewNotice {
+  tone: 'danger' | 'warning' | 'info';
+  title: string;
+  text: string;
+  link?: { href: string; label: string };
+}
+
+/** 판매 승인 상태마다 머리 아래에 보일 글: 반려·중지는 사유와 할 일, 기다리는 중이면 지금 상태. 승인됐거나 초안이면 없다 */
+export function reviewNoticeOf(p: Pick<OverviewProduction, 'id' | 'review' | 'reviewNote'>): ReviewNotice | null {
+  if (p.reviewNote === undefined) return null;
+  const title = SALE_REVIEW_LABEL[p.review];
+  switch (p.review) {
+    case 'REJECTED':
+    case 'CHANGE_REJECTED':
+      return { tone: 'danger', title, text: p.reviewNote, link: { href: routes.eventTab(p.id, 'edit'), label: '고쳐서 다시 요청' } };
+    case 'SUSPENDED':
+      return { tone: 'danger', title, text: p.reviewNote, link: { href: PARTNER_SUPPORT_HREF, label: '파트너 지원 문의' } };
+    default:
+      return { tone: p.review === 'RESUBMITTED' ? 'warning' : 'info', title, text: p.reviewNote };
+  }
 }
 
 export interface ProgressStep {

@@ -134,6 +134,39 @@ export interface HomeFilterInput {
   q?: string;
 }
 
+/** 조건 없음 */
+const ALL = '전체';
+
+/** 거르기 칸의 선택지(d5 §6.2). 주소의 검색 값도 이 이름 그대로다 */
+export const HOME_FILTER_OPTIONS = {
+  saleReview: [ALL, '초안', '승인 대기', '재승인 대기', '승인', '반려', '변경 반려', '판매 중지'],
+  saleStatus: [ALL, '오픈 예정', '판매 중', '매진', '판매 종료'],
+  period: [ALL, '다가오는·진행 중 공연', '지난 공연'],
+} as const;
+
+export type HomeFilterName = keyof typeof HOME_FILTER_OPTIONS | 'q';
+/** 거르기 칸에 보이는 값 */
+export type HomeFilterValues = Record<HomeFilterName, string>;
+
+/** 주소의 검색 값 → 거르기 칸의 값. 선택지에 없는 값은 조건이 아니므로 '전체'다 */
+export function homeFiltersOf(params: URLSearchParams): HomeFilterValues {
+  const pick = (name: keyof typeof HOME_FILTER_OPTIONS) => {
+    const value = params.get(name) ?? ALL;
+    return (HOME_FILTER_OPTIONS[name] as readonly string[]).includes(value) ? value : ALL;
+  };
+  return { saleReview: pick('saleReview'), saleStatus: pick('saleStatus'), period: pick('period'), q: params.get('q')?.trim() ?? '' };
+}
+
+/** 고른 조건의 주소. '전체'와 빈 값은 싣지 않고, 조건이 아닌 검색 값(theme 등)은 남긴다 */
+export function homeHrefOf(filters: HomeFilterValues, current: URLSearchParams): string {
+  const params = new URLSearchParams(current);
+  for (const [name, value] of Object.entries(filters)) {
+    if (value.trim() === '' || value === ALL) params.delete(name);
+    else params.set(name, value.trim());
+  }
+  return params.size === 0 ? routes.events() : `${routes.events()}?${params}`;
+}
+
 /** 화면 필터 여덟 이름을 API 쿼리로 바꾼다. '승인 대기'는 이력 조건 없이 SUBMITTED다. */
 export function homeQueryOf(input: HomeFilterInput, now: Date): {
   saleReview?: string[];
@@ -176,7 +209,8 @@ export function homeQueryOf(input: HomeFilterInput, now: Date): {
       out.saleStatus = ['UPCOMING'];
       break;
     case '판매 중':
-      out.saleStatus = ['ON_SALE'];
+      // 일시 매진(남은 좌석이 모두 홀드 중)도 팔고 있는 공연이다. 빼면 어느 선택지로도 찾을 수 없다
+      out.saleStatus = ['ON_SALE', 'ALL_HELD'];
       break;
     case '매진':
       out.saleStatus = ['SOLD_OUT'];
@@ -197,17 +231,25 @@ export function homeQueryOf(input: HomeFilterInput, now: Date): {
 
 const valueOf = (n: number | null | undefined) => (n === null || n === undefined ? '확인할 수 없음' : `${n}건`);
 
-/** 할 일 카드 넷. 0은 '0건', null은 '확인할 수 없음'이다. */
+/** 할 일 카드 넷. 0은 '0건', null은 '확인할 수 없음'이다. 반려 말고는 어느 공연 것인지 답에 없어 링크 대신 보는 탭을 적는다(ADR-0520). */
 export function todoCardsOf(todo: TodoLike): TodoCard[] {
+  const rejected = todo.rejectedSaleReviewCount ?? 0;
+  const dueText = todo.settlementDisputeEarliestDueAt ? `${kstDayText(todo.settlementDisputeEarliestDueAt)}까지 · ` : '';
   return [
-    { label: '반려된 판매 승인', value: valueOf(todo.rejectedSaleReviewCount), meta: '판매 승인 반려·변경 반려' },
+    {
+      label: '반려된 판매 승인',
+      value: valueOf(todo.rejectedSaleReviewCount),
+      meta: '판매 승인 반려·변경 반려',
+      // 이 수는 처음 반려와 변경 반려를 함께 센다. '반려'로 거른 목록도 둘을 함께 보인다
+      ...(rejected > 0 ? { href: `${routes.events()}?${new URLSearchParams({ saleReview: '반려' })}` } : {}),
+    },
     {
       label: '정산 이의 기한',
       value: valueOf(todo.settlementDisputeDueCount),
-      meta: todo.settlementDisputeEarliestDueAt ? `${kstDayText(todo.settlementDisputeEarliestDueAt)}까지` : '',
+      meta: `${dueText}공연의 '정산·명단' 탭에서 봅니다`,
     },
-    { label: '미처리 이상 표시', value: valueOf(todo.openGateFlagCount), meta: '현장 운영 표에서 처리합니다' },
-    { label: '수락 안 한 스태프 초대', value: valueOf(todo.pendingStaffInvitationCount), meta: '현장 스태프' },
+    { label: '미처리 이상 표시', value: valueOf(todo.openGateFlagCount), meta: "공연의 '현장' 탭에서 처리합니다" },
+    { label: '수락 안 한 스태프 초대', value: valueOf(todo.pendingStaffInvitationCount), meta: "공연의 '현장' 탭에서 봅니다" },
   ];
 }
 

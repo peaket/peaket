@@ -27,28 +27,50 @@ export function defaultReviewBadge(p: Pick<Production, 'review'>): ReactNode {
 }
 
 export function EventContextHeader({ production, current, badges, meta, keep }: EventContextHeaderProps) {
+  return <EventHead id={production.id} current={current} crumb={production.name} title={production.name} badges={badges ?? defaultReviewBadge(production)} meta={meta} keep={keep} />;
+}
+
+export interface EventHeadProps {
+  id: string;
+  current: EventTab;
+  /** 빵부스러기의 마지막 이름. 이름을 아직 모르면 비운다 */
+  crumb?: string;
+  title: ReactNode;
+  badges?: ReactNode;
+  meta?: ReactNode;
+  keep?: string;
+}
+
+/** 머리의 모양. 실제 공연(LiveEventFrame)은 이름을 읽는 동안과 읽지 못한 때에도 같은 자리에 그린다 */
+export function EventHead({ id, current, crumb, title, badges, meta, keep }: EventHeadProps) {
   const home = keep ? `${routes.events()}?${keep}` : routes.events();
   return (
     <>
       <div className="col" style={{ gap: 8 }}>
         <nav className="breadcrumb max-lg:hidden" aria-label="위치">
           <Link href={home}>공연 관리</Link>
-          <i className="ic ic-chevron-right" aria-hidden="true" />
-          <span>{production.name}</span>
+          {crumb ? (
+            <>
+              <i className="ic ic-chevron-right" aria-hidden="true" />
+              <span>{crumb}</span>
+            </>
+          ) : null}
         </nav>
         <Link className="link-more lg:hidden" href={home} style={{ alignSelf: 'flex-start' }}>
           <i className="ic ic-chevron-left ic-16" aria-hidden="true" />
           공연 관리
         </Link>
         <div className="page-head max-md:gap-2">
-          <h1>{production.name}</h1>
-          <div className="row wrap" style={{ gap: 6 }}>
-            {badges ?? defaultReviewBadge(production)}
-          </div>
+          <h1>{title}</h1>
+          {badges ? (
+            <div className="row wrap" style={{ gap: 6 }}>
+              {badges}
+            </div>
+          ) : null}
         </div>
         {meta ? <p className="t-sm muted">{meta}</p> : null}
       </div>
-      <EventTabs eventId={production.id} current={current} keep={keep} />
+      <EventTabs eventId={id} current={current} keep={keep} />
     </>
   );
 }

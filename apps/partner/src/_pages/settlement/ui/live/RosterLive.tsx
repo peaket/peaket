@@ -75,7 +75,7 @@ function AdminRoster({ eventName, rounds, startRound }: AdminRosterProps) {
     !selected ? Promise.resolve({ items: [], nextCursor: null, bookingCount: 0, ticketCount: 0, asOf: new Date().toISOString() }) : listAttendees(selected, { limit: 100 }, signal),
   );
   const [open, setOpen] = useState(false);
-  const [reason, setReason] = useState('현장 명단 대조(동문 입장 확인용)');
+  const [reason, setReason] = useState('');
   const [format, setFormat] = useState<'CSV' | 'XLSX' | 'PDF'>('XLSX');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -103,6 +103,7 @@ function AdminRoster({ eventName, rounds, startRound }: AdminRosterProps) {
       const file = await createAttendeeExport(selected, token, { reason: reason.trim(), format });
       saveBlob(file.blob, file.filename || downloadName(eventName, format));
       setOpen(false);
+      setReason('');
       setPassword('');
       setCode('');
       setMessage('명단을 내려받았습니다. 사유와 건수는 다운로드 이력과 접속기록에 남았습니다.');
@@ -236,7 +237,15 @@ function AdminRoster({ eventName, rounds, startRound }: AdminRosterProps) {
             <label className="label" htmlFor="dl-reason">
               다운로드 사유 (필수)
             </label>
-            <textarea className="input textarea" id="dl-reason" style={{ minHeight: 96 }} value={reason} onChange={(e) => setReason(e.target.value)} maxLength={500} />
+            <textarea
+              className="input textarea"
+              id="dl-reason"
+              style={{ minHeight: 96 }}
+              placeholder="예: 현장 명단 대조(동문 입장 확인용)"
+              value={reason}
+              onChange={(e) => setReason(e.target.value)}
+              maxLength={500}
+            />
             <span className="hint">사유와 내려받은 건수는 접속기록에 남고 다운로드 이력에서 볼 수 있습니다.</span>
           </div>
           <div className="field">

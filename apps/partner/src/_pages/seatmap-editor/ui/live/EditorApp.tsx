@@ -5,6 +5,7 @@
 // 앱 안 링크도 같은 확인을 묻는다(결정 32). 저장 요청이 오가는 동안은 편집을 받지 않는다(결정 30).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
+import { sameTabLink } from '@/shared/lib/same-tab-link';
 import { mountSeatmapCanvas, type CanvasHandle } from '@/widgets/seatmap-canvas';
 import { docFromLayout, emptyDoc, sectionsInOrder } from '../../model/doc';
 import type { ExportFormat } from '../../model/export';
@@ -30,18 +31,6 @@ type Phase = { kind: 'loading' } | { kind: 'error' } | { kind: 'notFound' } | { 
 const kstTime = (t: number) => new Date(t + 9 * 3_600_000).toISOString().slice(11, 16);
 /** 앱 안 링크를 누를 때 묻는 말(beforeunload는 브라우저 문구다) */
 const LEAVE_TEXT = '저장하지 않은 변경이 있습니다. 이 화면을 떠날까요?';
-
-/** 이 창에서 같은 출처로 옮기는 링크 누르기인가(새 탭·수정 키·내려받기·다른 출처는 아니다) */
-function sameTabLink(e: MouseEvent): HTMLAnchorElement | null {
-  if (e.defaultPrevented || e.button !== 0 || e.metaKey || e.ctrlKey || e.shiftKey || e.altKey) return null;
-  const a = e.target instanceof Element ? e.target.closest('a[href]') : null;
-  if (!(a instanceof HTMLAnchorElement) || a.hasAttribute('download') || (a.target !== '' && a.target !== '_self')) return null;
-  const to = new URL(a.href, location.href);
-  if (to.origin !== location.origin) return null;
-  // 같은 화면 안의 자리 옮기기(#)는 떠나기가 아니다
-  if (to.pathname === location.pathname && to.search === location.search && to.hash !== '') return null;
-  return a;
-}
 
 const inField = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable);
 

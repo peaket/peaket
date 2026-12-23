@@ -24,8 +24,8 @@ export const routes = {
   eventNew: () => '/events/new',
   event: (id: string) => `/events/${id}`,
   eventTab: (id: string, tab: EventTab) => (tab === 'overview' ? `/events/${id}` : `/events/${id}/${tab}`),
-  /** 정산·회차 취소 화면이 그 회차를 고른 채 열린다 */
-  eventRound: (id: string, tab: Extract<EventTab, 'settlement' | 'cancellation'>, round: string) => `/events/${id}/${tab}?round=${round}`,
+  /** 정산·회차 취소·현장 화면이 그 회차를 고른 채 열린다 */
+  eventRound: (id: string, tab: Extract<EventTab, 'settlement' | 'cancellation' | 'staff'>, round: string) => `/events/${id}/${tab}?round=${round}`,
   eventSaleReview: (id: string) => `/events/${id}/sale-review`,
   products: () => '/products',
   productNew: () => '/products/new',

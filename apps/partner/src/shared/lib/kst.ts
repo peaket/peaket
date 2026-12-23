@@ -38,6 +38,15 @@ export function kstDate(value: string | Date): string {
   return p ? `${p.year}-${pad(p.month)}-${pad(p.day)}` : '—';
 }
 
+/** 날짜·시각 입력 칸(datetime-local)의 값 '2027-01-10T20:00'. 저장된 시간대가 무엇이든 KST로 보인다. 틀린 값이면 '' */
+export function kstInputValue(value: string | null | undefined): string {
+  const p = parts(value);
+  return p ? `${String(p.year).padStart(4, '0')}-${pad(p.month)}-${pad(p.day)}T${pad(p.hour)}:${pad(p.minute)}` : '';
+}
+
+/** 입력 칸의 값(KST 벽시계, 분까지)을 시간대가 붙은 ISO로 */
+export const kstInputToIso = (value: string): string => (value.length === 16 ? `${value}:00+09:00` : value);
+
 /** '10/15(목)'(KST 날짜) */
 export function kstDayText(value: string | Date): string {
   const p = parts(value);

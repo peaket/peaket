@@ -100,7 +100,7 @@ export function LiveShippingSection() {
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
 
   const [exportOpen, setExportOpen] = useState(false);
-  const [exportReason, setExportReason] = useState('10/15(목) 발송분 송장 출력');
+  const [exportReason, setExportReason] = useState('');
   const [exportFormat, setExportFormat] = useState<'CSV' | 'XLSX' | 'PDF'>('CSV');
   const [exportPassword, setExportPassword] = useState('');
   const [exportCode, setExportCode] = useState('');
@@ -183,6 +183,7 @@ export function LiveShippingSection() {
       const file = await createDeliveryExport(token, { reason: exportReason.trim(), format: exportFormat, status: ['READY', 'SHIPPED', 'DELIVERED', 'RETURN_REQUESTED'] });
       saveBlob(file.blob, file.filename);
       setExportOpen(false);
+      setExportReason('');
       setExportPassword('');
       setExportCode('');
       setMessage({ kind: 'ok', text: '배송 명단을 내려받았습니다. 사유와 건수는 접속기록에 남았습니다.' });
@@ -421,7 +422,14 @@ export function LiveShippingSection() {
             <label className="label" htmlFor="sdl-reason">
               다운로드 사유 (필수)
             </label>
-            <textarea className="input textarea" id="sdl-reason" style={{ minHeight: 96 }} value={exportReason} onChange={(e) => setExportReason(e.target.value)} />
+            <textarea
+              className="input textarea"
+              id="sdl-reason"
+              style={{ minHeight: 96 }}
+              placeholder="예: 10/15(목) 발송분 송장 출력"
+              value={exportReason}
+              onChange={(e) => setExportReason(e.target.value)}
+            />
           </div>
           <div className="field">
             <label className="label" htmlFor="sdl-pw">

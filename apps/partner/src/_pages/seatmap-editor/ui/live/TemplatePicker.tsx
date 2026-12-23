@@ -1,7 +1,8 @@
 'use client';
 // 템플릿으로 시작(ADR-0066, ADR-0264 결정 1·17, d5 §6.5): 공개된 10종 카드에서 고르고 변형·목표 좌석 수를 정한다.
 // 만들기는 POST …/seatmap이고 서버가 구역 비율로 목표 수를 나눈다. 이미 좌석이 있으면 409면 지우고 다시 만들지 묻는다.
-import { useEffect, useState } from 'react';
+import { useState } from 'react';
+import { ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
 import { createSeatmapFromTemplate, getSeatmapTemplate, listSeatmapTemplates } from '../../model/seatmap-api';
 import { LiveDialog } from './LiveDialog';
 
@@ -38,28 +39,13 @@ const valueOf = (v: Variant): string | number | boolean => {
 };
 
 export function TemplatePicker({ productionId, onClose, onCreated }: { productionId: string; onClose: () => void; onCreated: (layout: unknown, etag: string | null) => void }) {
-  const [items, setItems] = useState<Summary[] | null>(null);
+  const templates = useAsync('seatmap-templates', async () => ((await listSeatmapTemplates()) as { items?: Summary[] })?.items ?? []);
   const [detail, setDetail] = useState<Detail | null>(null);
   const [variant, setVariant] = useState<Record<string, unknown>>({});
   const [target, setTarget] = useState(0);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
   const [confirmReplace, setConfirmReplace] = useState(false);
-
-  useEffect(() => {
-    let live = true;
-    void listSeatmapTemplates().then(
-      (r) => {
-        if (!live) return;
-        const list = (r as { items?: Summary[] })?.items ?? [];
-        setItems(list);
-      },
-      () => live && setItems([]),
-    );
-    return () => {
-      live = false;
-    };
-  }, []);
 
   const pick = async (s: Summary) => {
     setBusy(true);
@@ -101,17 +87,17 @@ export function TemplatePicker({ productionId, onClose, onCreated }: { productio
   return (
     <LiveDialog id="template-picker" title="템플릿으로 시작" onClose={onClose} maxWidth={880}>
       <div className="col" style={{ gap: 12 }}>
-        {items === null ? (
-          <p className="t-sm muted" role="status">
-            템플릿을 불러오는 중입니다
-          </p>
-        ) : items.length === 0 ? (
+        {templates.status === 'loading' ? (
+          <LoadingCard label="템플릿을 불러오는 중입니다" />
+        ) : templates.status === 'error' ? (
+          <ErrorCard title="템플릿을 불러오지 못했습니다" error={templates.error} onRetry={templates.reload} fallback="잠시 뒤 다시 불러와 주세요." />
+        ) : templates.data.length === 0 ? (
           <p className="t-sm muted" role="status">
             지금 쓸 수 있는 템플릿이 없습니다
           </p>
         ) : (
           <div className="grid gap-3 md:grid-cols-2" role="group" aria-label="좌석맵 템플릿">
-            {items.map((s) => (
+            {templates.data.map((s) => (
               <button key={s.templateId} className="card pad col" type="button" style={{ gap: 6, textAlign: 'left' }} aria-pressed={detail?.templateId === s.templateId} onClick={() => void pick(s)}>
                 <img src={new URL(s.schematicUrl).pathname} alt={`${s.name} 개략도`} style={{ width: '100%', height: 110, objectFit: 'contain', background: '#f7f9fc', borderRadius: 6 }} />
                 <span className="t-md fw-b">{s.name}</span>

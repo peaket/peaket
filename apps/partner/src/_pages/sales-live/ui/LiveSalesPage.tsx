@@ -93,9 +93,11 @@ export function LiveSalesPage({ productionId, round, keep }: { productionId: str
   }
 
   const values = liveValuesOf(state.snapshot, selected.phase, selected);
-  const fresh = state.snapshot !== null && nowMs > 0 ? freshnessOf(state.snapshot, nowMs, state.failures) : { stale: state.failures >= 2, ageSeconds: null };
   const firstLoading = state.loading && state.snapshot === null;
-  const errorOnly = !firstLoading && state.snapshot === null && state.error !== null && selected.phase !== 'before';
+  // 판매 승인 전인 회차(판매 상태 없음)와 오픈 전 회차는 서버가 404로 답할 수 있다. 읽지 못한 것이 아니라 집계가 아직 없는 것이다
+  const hasNoTallyYet = state.error?.status === 404 && (selected.phase === 'unknown' || selected.phase === 'before');
+  const errorOnly = !firstLoading && state.snapshot === null && state.error !== null && !hasNoTallyYet;
+  const fresh = state.snapshot !== null && nowMs > 0 ? freshnessOf(state.snapshot, nowMs, state.failures) : { stale: state.failures >= 2 && !hasNoTallyYet, ageSeconds: null };
   const hasMinutes = values.minutes.length > 0;
   const hasSections = values.sections.length > 0;
   const roundLabel = `${selected.startsAtText} 회차`;
@@ -134,9 +136,12 @@ export function LiveSalesPage({ productionId, round, keep }: { productionId: str
           </div>
         </div>
 
-        {(!firstLoading || selected.phase === 'before') && (
-          <LiveBanner phase={selected.phase} openAtText={selected.openAtText} asOfText={values.asOfText} productionId={productionId} />
-        )}
+        {(!firstLoading || selected.phase === 'before') &&
+          (hasNoTallyYet && selected.phase === 'unknown' ? (
+            <NotApprovedBanner />
+          ) : (
+            <LiveBanner phase={selected.phase} openAtText={selected.openAtText} asOfText={values.asOfText} productionId={productionId} />
+          ))}
 
         {fresh.stale && state.snapshot !== null && (
           <div className="banner banner-warning" role="status">
@@ -263,6 +268,18 @@ function RefreshBadge({ loading, stale, ageSeconds }: { loading: boolean; stale:
 }
 
 /* ---------- 안내·오류 ---------- */
+
+function NotApprovedBanner() {
+  return (
+    <div className="banner banner-info" role="status">
+      <i className="ic ic-info" aria-hidden="true" />
+      <div className="banner-body">
+        <span className="banner-title">판매 승인 전이라 아직 집계가 없습니다</span>
+        이 회차가 승인되고 판매를 시작하면 집계가 보입니다
+      </div>
+    </div>
+  );
+}
 
 function LiveBanner({ phase, openAtText, asOfText, productionId }: { phase: SalePhase; openAtText: string; asOfText: string; productionId: string }) {
   const report = routes.eventTab(productionId, 'settlement');

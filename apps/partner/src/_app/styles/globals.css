@@ -51,10 +51,13 @@
     background: var(--primary-subtle);
     color: var(--link);
   }
+  /* 닫힌 풍선은 자리를 차지하지 않는다(보이지 않게만 두면 좁은 화면이 가로로 밀린다). aria-describedby는 display: none인 글도 읽는다.
+     열면 부품(shared/ui/info-tip.ts)이 화면 안에 들어오게 --tip-shift만큼 옆으로 옮긴다 */
   .partner-info-tip-bubble {
+    display: none;
     position: absolute;
     top: calc(100% + 8px);
-    left: 0;
+    left: var(--tip-shift, 0px);
     z-index: 80;
     width: max-content;
     max-width: min(340px, calc(100vw - 32px));
@@ -69,17 +72,14 @@
     font-weight: 400;
     text-align: left;
     white-space: normal;
-    visibility: hidden;
-    opacity: 0;
-    transform: translateY(-4px);
+    overflow-wrap: anywhere;
     pointer-events: none;
-    transition: opacity 120ms ease, transform 120ms ease, visibility 120ms;
   }
   .partner-info-tip-bubble::before {
     content: '';
     position: absolute;
     top: -5px;
-    left: 8px;
+    left: calc(8px - var(--tip-shift, 0px));
     width: 8px;
     height: 8px;
     border-left: 1px solid var(--border);
@@ -88,8 +88,6 @@
     transform: rotate(45deg);
   }
   .partner-info-tip-bubble.is-open {
-    visibility: visible;
-    opacity: 1;
-    transform: translateY(0);
+    display: block;
   }
 }
