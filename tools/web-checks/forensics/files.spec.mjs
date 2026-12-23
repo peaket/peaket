@@ -751,6 +751,34 @@ test('FX-T8 ⑥ 타임라인·고른 범위 요약·좌석 상태의 [표로 보
   expect(afterFilter.created - afterFilter.terminated, '떠 있는 후보 Worker가 하나여야 한다').toBe(1);
 });
 
+// LCH-230: WebKit은 닫힌 details 안 요소의 크기를 물을 때마다 그 안을 다시 배치해, 표 행 수의 제곱으로 느려진다.
+// 추적 기록이 요소마다 스크롤 위치를 읽으므로 2,400행 표를 닫힌 채 두면 스냅숏 한 장에 수십 초가 걸렸다(LCH-220 ⑧ WebKit 196~287초)
+test('LCH-230 ① 타임라인 표는 [표로 보기]를 펼친 동안만 그리고 다시 펼치면 그때의 집계를 보인다', async ({ page }, testInfo) => {
+  const { small, view } = smallFiles(testInfo);
+  await page.goto('/');
+  await choose(page, small);
+  await expectReplayScreen(page);
+  const slider = await pause(page);
+  const timeline = page.getByRole('region', { name: '타임라인' });
+  const toggle = timeline.getByText('표로 보기', { exact: true });
+  const table = page.getByRole('table', { name: '초당 대기열 진입·홀드 시도·경합·판매', includeHidden: true });
+  const bars = slider.locator('div[aria-hidden="true"] > span');
+
+  await expect(bars).toHaveCount(view.timeline.length);
+  await expect(table, '닫혀 있을 때 표를 그린다').toHaveCount(0);
+
+  await toggle.click();
+  await expect.poll(() => cellsOf(table)).toEqual(view.timeline);
+
+  await toggle.click();
+  await expect(table, '다시 닫은 뒤 표가 남는다').toHaveCount(0);
+
+  // 닫힌 동안 바뀐 조건이 다시 펼친 표에 들어 있다
+  await page.getByRole('checkbox', { name: '구역 1', exact: true }).check();
+  await toggle.click();
+  await expect.poll(() => cellsOf(table)).toEqual(view.timelineSection1);
+});
+
 test('FX-T8 ⑦ 불러온 재생 화면과 파일 거절 화면은 axe WCAG 2.2 AA 위반이 0이다', async ({ page }, testInfo) => {
   const files = smallFiles(testInfo);
   await page.goto('/');

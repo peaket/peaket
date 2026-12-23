@@ -1,8 +1,9 @@
 // F-04-17 타임라인(CMP-039 scrub). 정본: docs/features/forensic-replay.md §2.1·§2.3, d5 §7.17.
 // 재생·일시정지·배속·구간 고르기를 키보드와 숫자 입력으로도 할 수 있게 한다.
 // F-04-17 2차(정본 §2.3): 끌면 구간, 누르기만 하면(가로 움직임 4px 안쪽) 재생 위치다. 둘 다 초 단위로 맞춰 숫자 입력과 같은 값을 낸다.
+// 재생 틱마다 바뀌는 것은 재생 위치뿐이라 막대와 표는 집계(buckets)가 바뀔 때만 다시 그리고, 표는 펼친 동안만 그린다(정본 §2.3, LCH-230).
 // 막대는 자기 구간으로 거르지 않고(정본 §2.1 '연결의 뜻') 고른 구간은 막대 위 띠로 보인다(글은 aria-valuetext가 알린다).
-import { useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
+import { memo, useRef, useState, type KeyboardEvent, type PointerEvent as ReactPointerEvent } from 'react';
 import type { TimelineBucket } from '../lib/replay/crossfilter.ts';
 import { playheadFromRatio, rangeFromDrag } from '../lib/replay/linking.ts';
 import { parseOffset, rangeFromInput, setSpeed, timelineAria, timelineKey, type PlaybackState, type Speed } from '../lib/replay/playback.ts';
@@ -19,6 +20,48 @@ const SPEEDS: readonly { label: string; value: Speed }[] = [
   { label: '×60', value: 60 },
 ];
 
+/** 초당 막대(시간창 40분이면 2,400개) */
+const TimelineBars = memo(function TimelineBars({ buckets }: { buckets: readonly TimelineBucket[] }) {
+  const maxBar = Math.max(1, ...buckets.map((bucket) => bucket.queueEnter + bucket.holdTry + bucket.conflict + bucket.sale));
+  // 막대 사이 틈을 두지 않는다. 틈(1px × 막대 수)이 상자보다 넓으면 막대가 상자 밖으로 밀려 시각과 자리가 어긋난다(휴대폰·긴 시간창)
+  return (
+    <div className="row" style={{ alignItems: 'flex-end', gap: 0, height: '100%', padding: '4px 2px' }} aria-hidden="true">
+      {buckets.map((bucket) => {
+        const total = bucket.queueEnter + bucket.holdTry + bucket.conflict + bucket.sale;
+        return (
+          <span
+            key={bucket.atMs}
+            style={{
+              flex: '1 1 0',
+              minWidth: 0,
+              height: `${Math.max(2, (total / maxBar) * 100)}%`,
+              background: bucket.conflict > 0 ? 'var(--danger)' : bucket.sale > 0 ? 'var(--text)' : 'var(--text-muted)',
+              opacity: total === 0 ? 0.15 : 0.85,
+            }}
+          />
+        );
+      })}
+    </div>
+  );
+});
+
+/** 막대와 같은 집계의 표(초마다 한 행). 닫힌 details 안에 두면 WebKit이 크기를 묻는 요소마다 표 전체를 다시 배치해 행 수의 제곱으로 느려진다 */
+const TimelineTable = memo(function TimelineTable({ buckets }: { buckets: readonly TimelineBucket[] }) {
+  return (
+    <ReplayTable
+      caption="초당 대기열 진입·홀드 시도·경합·판매"
+      columns={[
+        { key: 'second', label: '시각', value: (row: { second: string }) => row.second },
+        { key: 'queueEnter', label: '대기열 진입', value: (row: { queueEnter: number }) => row.queueEnter },
+        { key: 'holdTry', label: '홀드 시도', value: (row: { holdTry: number }) => row.holdTry },
+        { key: 'conflict', label: '경합', value: (row: { conflict: number }) => row.conflict },
+        { key: 'sale', label: '판매', value: (row: { sale: number }) => row.sale },
+      ]}
+      rows={timelineRows(buckets)}
+    />
+  );
+});
+
 export function ReplayTimeline({
   playback,
   bounds,
@@ -32,15 +75,12 @@ export function ReplayTimeline({
 }) {
   const [fromText, setFromText] = useState('');
   const [toText, setToText] = useState('');
+  const [tableOpen, setTableOpen] = useState(false);
   // 누른 자리(화면 x와 테두리 상자 기준 비율). 뗄 때 누르기인지 끌기인지 가른다
   const pressed = useRef<{ clientX: number; ratio: number } | null>(null);
   const aria = timelineAria(playback, bounds);
   const percentOf = (ms: number): number => (aria.max === aria.min ? 0 : ((ms - aria.min) / (aria.max - aria.min)) * 100);
   const percent = percentOf(aria.now);
-  const maxBar = Math.max(
-    1,
-    ...buckets.map((bucket) => bucket.queueEnter + bucket.holdTry + bucket.conflict + bucket.sale),
-  );
 
   const onKeyDown = (event: KeyboardEvent<HTMLDivElement>): void => {
     const next = timelineKey(playback, { key: event.key, shiftKey: event.shiftKey }, bounds);
@@ -137,24 +177,7 @@ export function ReplayTimeline({
             userSelect: 'none',
           }}
         >
-          {/* 막대 사이 틈을 두지 않는다. 틈(1px × 막대 수)이 상자보다 넓으면 막대가 상자 밖으로 밀려 시각과 자리가 어긋난다(휴대폰·긴 시간창) */}
-          <div className="row" style={{ alignItems: 'flex-end', gap: 0, height: '100%', padding: '4px 2px' }} aria-hidden="true">
-            {buckets.map((bucket) => {
-              const total = bucket.queueEnter + bucket.holdTry + bucket.conflict + bucket.sale;
-              return (
-                <span
-                  key={bucket.atMs}
-                  style={{
-                    flex: '1 1 0',
-                    minWidth: 0,
-                    height: `${Math.max(2, (total / maxBar) * 100)}%`,
-                    background: bucket.conflict > 0 ? 'var(--danger)' : bucket.sale > 0 ? 'var(--text)' : 'var(--text-muted)',
-                    opacity: total === 0 ? 0.15 : 0.85,
-                  }}
-                />
-              );
-            })}
-          </div>
+          <TimelineBars buckets={buckets} />
           {playback.range !== null ? (
             <span
               aria-hidden="true"
@@ -195,21 +218,11 @@ export function ReplayTimeline({
             </button>
           </div>
         </div>
-        <details>
+        <details onToggle={(event) => setTableOpen(event.currentTarget.open)}>
           <summary className="t-sm" style={{ cursor: 'pointer' }}>
             표로 보기
           </summary>
-          <ReplayTable
-            caption="초당 대기열 진입·홀드 시도·경합·판매"
-            columns={[
-              { key: 'second', label: '시각', value: (row: { second: string }) => row.second },
-              { key: 'queueEnter', label: '대기열 진입', value: (row: { queueEnter: number }) => row.queueEnter },
-              { key: 'holdTry', label: '홀드 시도', value: (row: { holdTry: number }) => row.holdTry },
-              { key: 'conflict', label: '경합', value: (row: { conflict: number }) => row.conflict },
-              { key: 'sale', label: '판매', value: (row: { sale: number }) => row.sale },
-            ]}
-            rows={timelineRows(buckets)}
-          />
+          {tableOpen ? <TimelineTable buckets={buckets} /> : null}
         </details>
       </div>
     </section>
