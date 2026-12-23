@@ -481,7 +481,7 @@ export function LiveWebhooksPage() {
       ) : null}
 
       {rotateOpen && endpoint ? (
-        <Modal id="wh-rotate-live" defaultOpen labelledBy="rk-t" describedBy="rk-d" maxWidth={460}>
+        <Modal id="wh-rotate-live" defaultOpen labelledBy="rk-t" describedBy="rk-d" maxWidth={460} persistent={rotating} onClose={() => setRotateOpen(false)}>
           <h2 className="dialog-title" id="rk-t">
             서명 비밀을 새로 만듭니다
           </h2>

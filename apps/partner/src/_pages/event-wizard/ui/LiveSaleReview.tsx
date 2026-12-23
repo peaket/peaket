@@ -86,14 +86,13 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
     document.getElementById(fieldId(issues[0]!.field))?.focus();
   }, [issues]);
 
-  // 버튼은 화면 아래에 있고 알림은 위에 있다. 결과가 나오면 알림으로 초점을 옮기고 화면 가운데로 올린다(고정 머리에 가리지 않는다).
+  // 버튼은 화면 아래에 있고 알림은 위에 있다. 결과가 나오면 알림으로 초점을 옮긴다. 브라우저가 초점을 받은 알림을 보이는 자리로 스크롤한다.
   // 확인 창은 닫히며 초점을 버튼으로 돌려놓지만, 그 정리는 이 효과보다 먼저 돈다. 현황을 다시 불러오는 동안에는 알림이 없어 다 불러온 뒤에 옮긴다
   useEffect(() => {
     const el = noticeRef.current;
     if (!notice || !el || announced.current === notice) return;
     announced.current = notice;
-    el.focus({ preventScroll: true });
-    el.scrollIntoView({ block: 'center' });
+    el.focus();
   }, [notice, screen]);
 
   const updateSeller = (key: keyof SaleReviewForm['seller'], value: string) => setForm((f) => ({ ...f, seller: { ...f.seller, [key]: value } }));
@@ -511,8 +510,9 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
         </section>
       )}
 
+      {/* 보내는 동안에는 닫히지 않는다. 이미 나간 요청이라 닫아도 물릴 수 없다 */}
       {confirm === 'request' ? (
-        <Modal key="request" id="sr-request" defaultOpen role="alertdialog" labelledBy="sr-request-t" describedBy="sr-request-d">
+        <Modal key="request" id="sr-request" defaultOpen role="alertdialog" labelledBy="sr-request-t" describedBy="sr-request-d" persistent={busy} onClose={() => setConfirmOpen(false)}>
           <h2 className="dialog-title" id="sr-request-t">
             판매 승인을 요청합니다
           </h2>
@@ -521,7 +521,7 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
           </p>
           <p className="t-xs muted">계좌번호는 저장하지 않고 응답에도 남지 않습니다. 예금주 확인과 KYC는 지급대행 연동(LCH-110) 뒤에 합니다.</p>
           <div className="dialog-actions">
-            <button className="btn btn-ghost" type="button" data-modal-close onClick={() => setConfirmOpen(false)}>
+            <button className="btn btn-ghost" type="button" data-modal-close disabled={busy}>
               돌아가서 고치기
             </button>
             <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void sendRequest()}>
@@ -532,7 +532,7 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
       ) : null}
 
       {confirm === 'cancel' ? (
-        <Modal key="cancel" id="sr-cancel" defaultOpen role="alertdialog" labelledBy="sr-cancel-t" describedBy="sr-cancel-d">
+        <Modal key="cancel" id="sr-cancel" defaultOpen role="alertdialog" labelledBy="sr-cancel-t" describedBy="sr-cancel-d" persistent={busy} onClose={() => setConfirmOpen(false)}>
           <h2 className="dialog-title" id="sr-cancel-t">
             변경 요청을 취소합니다
           </h2>
@@ -540,7 +540,7 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
             마지막 승인 내용으로 돌아갑니다. 공개 중인 내용과 판매는 그대로입니다.
           </p>
           <div className="dialog-actions">
-            <button className="btn btn-ghost" type="button" data-modal-close onClick={() => setConfirmOpen(false)}>
+            <button className="btn btn-ghost" type="button" data-modal-close disabled={busy}>
               닫기
             </button>
             <button className="btn btn-danger" type="button" disabled={busy} onClick={() => void cancelChange()}>

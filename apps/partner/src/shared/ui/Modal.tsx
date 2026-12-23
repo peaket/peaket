@@ -3,6 +3,7 @@
 // 서버 부품에서도 쓰도록 여닫기를 data 속성으로 잇는다:
 //   여는 버튼 <button data-modal-open="seller-req">…</button>  ·  안의 닫는 버튼 <button data-modal-close>취소</button>
 // 상태 미리보기에서 열린 채로 그릴 때는 defaultOpen.
+// 부모가 상태로 열고 닫는 화면({열림 ? <Modal defaultOpen …> : null})은 onClose를 꼭 넘긴다. 넘기지 않으면 바깥 누름·Esc로 닫힌 것을 부모가 몰라 다시 열리지 않는다.
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useFocusTrap } from '@peaket/ds/PartnerShell';
 
@@ -18,6 +19,8 @@ export interface ModalProps {
   sheetOnMobile?: boolean;
   /** Esc·바깥 누름으로 닫지 않는다(alertdialog 등) */
   persistent?: boolean;
+  /** 사람이 닫았다(바깥 누름·Esc·data-modal-close). 부모가 창을 치워서 닫힐 때는 부르지 않는다 */
+  onClose?: () => void;
   className?: string;
   children: ReactNode;
 }
@@ -33,12 +36,17 @@ export function Modal({
   maxWidth = 420,
   sheetOnMobile = true,
   persistent = false,
+  onClose,
   className,
   children,
 }: ModalProps) {
   const [open, setOpen] = useState(defaultOpen);
   const ref = useRef<HTMLDivElement>(null);
-  useFocusTrap(ref, open, persistent ? undefined : () => setOpen(false));
+  function close() {
+    setOpen(false);
+    onClose?.();
+  }
+  useFocusTrap(ref, open, persistent ? undefined : close);
 
   useEffect(() => {
     function onClick(e: MouseEvent) {
@@ -59,7 +67,7 @@ export function Modal({
       className={`scrim${sheetOnMobile ? ' max-md:items-end max-md:p-0' : ''}`}
       style={{ position: 'fixed', zIndex: 200 }}
       onClick={(e) => {
-        if (!persistent && e.target === e.currentTarget) setOpen(false);
+        if (!persistent && e.target === e.currentTarget) close();
       }}
     >
       <div
@@ -72,7 +80,7 @@ export function Modal({
         aria-describedby={describedBy}
         style={{ maxWidth, maxHeight: 'calc(100dvh - 32px)', overflowY: 'auto' }}
         onClick={(e) => {
-          if ((e.target as Element).closest('[data-modal-close]')) setOpen(false);
+          if ((e.target as Element).closest('[data-modal-close]')) close();
         }}
       >
         {children}

@@ -392,7 +392,7 @@ export function LiveShippingSection() {
       ) : null}
 
       {exportOpen ? (
-        <Modal id="ship-dl-live" defaultOpen labelledBy="sdl-t" describedBy="sdl-d" maxWidth={520}>
+        <Modal id="ship-dl-live" defaultOpen labelledBy="sdl-t" describedBy="sdl-d" maxWidth={520} persistent={busy === 'export'} onClose={() => setExportOpen(false)}>
           <h2 className="dialog-title" id="sdl-t">
             배송 명단 내려받기
           </h2>
@@ -445,7 +445,7 @@ export function LiveShippingSection() {
             <span className="hint">확인 뒤 등록한 패스키로 한 번 더 확인합니다.</span>
           </div>
           <div className="dialog-actions">
-            <button className="btn btn-ghost" type="button" data-modal-close onClick={() => setExportOpen(false)}>
+            <button className="btn btn-ghost" type="button" data-modal-close>
               닫기
             </button>
             <button className="btn btn-primary" type="button" disabled={busy === 'export'} onClick={() => void doExport()}>
@@ -457,7 +457,7 @@ export function LiveShippingSection() {
       ) : null}
 
       {rejectItem ? (
-        <Modal id="return-reject-live" defaultOpen labelledBy="rj-t" describedBy="rj-d" maxWidth={500}>
+        <Modal id="return-reject-live" defaultOpen labelledBy="rj-t" describedBy="rj-d" maxWidth={500} persistent={busy === rejectItem.itemId} onClose={() => setRejectItem(null)}>
           <h2 className="dialog-title" id="rj-t">
             반품 거절
           </h2>

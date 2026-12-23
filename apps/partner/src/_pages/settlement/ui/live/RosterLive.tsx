@@ -207,7 +207,7 @@ function AdminRoster({ eventName, rounds, startRound }: AdminRosterProps) {
       ) : null}
 
       {open ? (
-        <Modal id="roster-dl-live" defaultOpen labelledBy="dl-t" describedBy="dl-d" maxWidth={520} sheetOnMobile={false}>
+        <Modal id="roster-dl-live" defaultOpen labelledBy="dl-t" describedBy="dl-d" maxWidth={520} sheetOnMobile={false} persistent={busy} onClose={() => setOpen(false)}>
           <h2 className="dialog-title" id="dl-t">
             예매자 명단 내려받기
           </h2>

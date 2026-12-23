@@ -51,7 +51,7 @@ function DisputeDialog({ statement, onClose, onDone, onRefused }: { statement: S
   }
 
   return (
-    <Modal id="ps-dispute-live" defaultOpen labelledBy="pd-t" describedBy="pd-d" maxWidth={520}>
+    <Modal id="ps-dispute-live" defaultOpen labelledBy="pd-t" describedBy="pd-d" maxWidth={520} persistent={busy} onClose={onClose}>
       <h2 className="dialog-title" id="pd-t">
         상품 정산서 이의 제기
       </h2>
