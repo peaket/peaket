@@ -1,5 +1,5 @@
 // FIX-entry-freeze-2026-12-24(GAT-060·GAT-050) 소유권 동결이 공연 시작이 아니라 입장 시작부터 걸리는가. 실제 PostgreSQL 18과 Drizzle 저장소를 쓴다.
-// 정본: docs/features/offline-gate.md §5·O-T22, docs/features/transfer-refund.md §3.1·§4.1·§5, ADR-0051 결정 10, ADR-0541.
+// 정본: docs/features/offline-gate.md §5·O-T22, docs/features/transfer-refund.md §3.1·§4.1·§5, ADR-0051 결정 10, ADR-0543.
 // 문이 열린 뒤 공연 시작 전에 '들어간 뒤 돌려주기'가 되면 한 장으로 두 명이 들어가고 이상 표시도 남지 않는다.
 import 'reflect-metadata';
 import { createDatabase, ensureOutboxPartitions, fakeClock, type Database } from '@peaket/platform';
@@ -196,7 +196,7 @@ describe('같은 시각을 쓰는 다른 판정', () => {
   });
 });
 
-describe('입장 시작을 모르거나 바뀔 때(ADR-0541)', () => {
+describe('입장 시작을 모르거나 바뀔 때(ADR-0543)', () => {
   test('O-T22 입장 시작을 아직 모르는 회차는 공연 시작 24시간 전부터 막고, core가 알려 주면 그 시각을 쓴다', async () => {
     const s = stage();
     const w = await world(s, { coreKnows: false });

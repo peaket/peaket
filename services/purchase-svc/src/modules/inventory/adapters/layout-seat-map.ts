@@ -185,7 +185,7 @@ export class LayoutSeatMap implements SeatMap, SeatMapIndex, SeatMapSections, Se
       perAccountLimit: overlay.perPersonLimit,
       saleEndsAtMs: overlay.saleEndsAtMs,
     ...(overlay.eventStartsAtMs !== undefined ? { eventStartsAtMs: overlay.eventStartsAtMs } : {}),
-      // 입장 시작은 core 사본이 이긴다. 빠지면 문이 열린 뒤 취소가 바로 환급된다(ADR-0541)
+      // 입장 시작은 core 사본이 이긴다. 빠지면 문이 열린 뒤 취소가 바로 환급된다(ADR-0543)
       ...(overlay.entryOpensAtMs !== undefined ? { entryOpensAtMs: overlay.entryOpensAtMs } : {}),
       salePolicy: overlay.salePolicy,
       eligLists: overlay.eligLists,

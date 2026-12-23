@@ -120,7 +120,7 @@ export function accountMergeReadsContract(name: string, tag: 'T6' | 'T7', make: 
       await h.putEntryClose(closesLater, NOW + 1);
       await seed(h, { accountId: P, eventId: noClose, eventStartsAtMs: started });
       await seed(h, { accountId: P, eventId: longAgo, eventStartsAtMs: NOW - 60 * HOUR });
-      // 연기 전 날짜로 끝난 마감은 옮긴 날짜의 입장을 닫지 않는다(ADR-0541)
+      // 연기 전 날짜로 끝난 마감은 옮긴 날짜의 입장을 닫지 않는다(ADR-0543)
       const postponed = randomUUID();
       await seed(h, { accountId: P, eventId: postponed, eventStartsAtMs: NOW + HOUR, entryOpensAtMs: NOW });
       await h.putEntryClose(postponed, NOW - 30 * 24 * HOUR);

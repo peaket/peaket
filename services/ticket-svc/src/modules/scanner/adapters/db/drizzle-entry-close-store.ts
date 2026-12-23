@@ -34,7 +34,7 @@ const msOf = (v: Date | string): number => (v instanceof Date ? v.getTime() : Da
 /**
  * 마감 후보 고르기 SQL(IR-03). 회차 목록(ticket_event_start)을 (시작, 회차 ID) 차례로 읽고,
  * 마감 행이 없고 아직 시작 시각이 있는 티켓 행이 있는 회차만 준다. 연기한 회차는 바뀐 시작이 지나고 core-svc 사본이 그 날짜를
- * 따라온 뒤(postponed_at이 비워진 뒤)에만 준다: 옛 끝 시각으로 마감하지 않게(ADR-0541 결정 6). int 시험이 EXPLAIN으로 계획을 본다.
+ * 따라온 뒤(postponed_at이 비워진 뒤)에만 준다: 옛 끝 시각으로 마감하지 않게(ADR-0543 결정 6). int 시험이 EXPLAIN으로 계획을 본다.
  */
 export function entryCloseCandidatesQuery(i: { nowMs: number; limit: number; after?: { startsAtMs: number; eventId: string } }): SQL {
   const now = new Date(i.nowMs);

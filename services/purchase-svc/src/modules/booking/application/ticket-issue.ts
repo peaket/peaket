@@ -400,7 +400,7 @@ export class TicketIssueRunner {
       this.#runError('issue', err, job.orderId);
       return this.#retry(job, 'UNAVAILABLE');
     }
-    // 시작을 읽지 못한 것으로 발권을 미루지 않는다: ticket-svc가 core에서 채울 때까지 양도만 막힌다(ADR-0541)
+    // 시작을 읽지 못한 것으로 발권을 미루지 않는다: ticket-svc가 core에서 채울 때까지 양도만 막힌다(ADR-0543)
     const eventStartsAtMs = await this.deps.eventStart?.of(job.eventId).catch(() => undefined);
     try {
       tickets = await this.deps.issuer.issue({

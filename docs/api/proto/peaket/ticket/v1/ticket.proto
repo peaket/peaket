@@ -97,7 +97,7 @@ message IssueTicketsRequest {
   repeated string seat_ids = 4;
   // 이 발권을 낳은 승인 사건의 순번. 입금 오류로 무효가 된 뒤의 재발권이 앞 세대의 멱등 기록과 부딪치지 않게 한다(추천 적용 2026-11-09, BUILD_ORDER HOT-152).
   int64 issue_generation = 5;
-  // 공연 시작 시각. 입장 시작은 ticket-svc가 core-svc에서 따로 읽는다(ADR-0541). 없으면 그 값을 채울 때까지 양도·돌려주기를 막는다.
+  // 공연 시작 시각. 입장 시작은 ticket-svc가 core-svc에서 따로 읽는다(ADR-0543). 없으면 그 값을 채울 때까지 양도·돌려주기를 막는다.
   google.protobuf.Timestamp event_starts_at = 6;
   // seat_ids와 같은 차례의 사람이 읽는 좌석 이름(예 'R구역 12열 7번', F-05-12 O-T2 ②).
   // 없거나 빈 칸이면 ticket-svc는 그 좌석을 seat_id로 물러나게 한다(옛 클라이언트·좌석맵 읽기 실패).
@@ -766,7 +766,7 @@ message WithdrawTransfersForEventRequest {
   // 지금은 EVENT_POSTPONED만 받는다.
   string reason = 2;
   int64 now_ms = 3;
-  // 연기로 바뀐 공연 시작(epoch ms). ticket-svc가 회차 시작을 이 값으로 바꾸고 입장 시작을 같은 만큼 옮긴다(ADR-0541). 0이면 옮기지 않는다(옛 클라이언트).
+  // 연기로 바뀐 공연 시작(epoch ms). ticket-svc가 회차 시작을 이 값으로 바꾸고 입장 시작을 같은 만큼 옮긴다(ADR-0543). 0이면 옮기지 않는다(옛 클라이언트).
   int64 postponed_to_ms = 4;
 }
 

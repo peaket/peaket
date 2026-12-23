@@ -54,7 +54,7 @@ export interface TicketRecord {
   readonly version: number;
   readonly issuedAtMs: number;
   readonly eventStartsAtMs?: number;
-  /** 메모리 저장소에서만 쓴다. 운영은 회차마다 한 줄인 event_entry_time에서 읽는다(ADR-0541) */
+  /** 메모리 저장소에서만 쓴다. 운영은 회차마다 한 줄인 event_entry_time에서 읽는다(ADR-0543) */
   readonly entryOpensAtMs?: number;
 }
 

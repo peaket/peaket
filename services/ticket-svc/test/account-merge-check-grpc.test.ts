@@ -207,10 +207,10 @@ describe('F-05-11-merge T2 입장 창 경계(TICKET_IN_ENTRY_WINDOW) [I-T31]', (
   test('F-05-11-merge T2-⑦ I-T31 마감(시작 + 61시간)이 50시간보다 늦으면 시작 + 55시간에도 막는다(대체값에서 끊지 않는다)', async () => {
     expect(await probe(STARTS + 55 * HOUR, { closeAtMs: STARTS + 61 * HOUR })).toEqual(blocked);
   });
-  test('F-05-11-merge T2-⑧ I-T31 공연 시작과 입장 시작을 모두 모르는 표는 막는다(ADR-0541)', async () => {
+  test('F-05-11-merge T2-⑧ I-T31 공연 시작과 입장 시작을 모두 모르는 표는 막는다(ADR-0543)', async () => {
     expect(await probe(STARTS - 100 * HOUR, { startsAtMs: null, entryOpensAtMs: null })).toEqual(blocked);
   });
-  test('F-05-11-merge T2-⑩ I-T31 문이 공연 시작보다 먼저 열리면 그때부터 막고, 입장 시작을 모르면 공연 시작 24시간 전부터 막는다(ADR-0541)', async () => {
+  test('F-05-11-merge T2-⑩ I-T31 문이 공연 시작보다 먼저 열리면 그때부터 막고, 입장 시작을 모르면 공연 시작 24시간 전부터 막는다(ADR-0543)', async () => {
     expect(await probe(STARTS - HOUR - 1, { entryOpensAtMs: STARTS - HOUR })).toEqual(ok([]));
     expect(await probe(STARTS - HOUR, { entryOpensAtMs: STARTS - HOUR })).toEqual(blocked);
     expect(await probe(STARTS - 24 * HOUR - 1, { entryOpensAtMs: null })).toEqual(ok([]));

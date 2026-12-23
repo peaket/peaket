@@ -1,4 +1,4 @@
-// 회차 시각을 core-svc 판매 설정에서 채우고 고친다(ADR-0541). 파트너가 승인 뒤 입장 시작을 바꾸면 여기로 들어온다.
+// 회차 시각을 core-svc 판매 설정에서 채우고 고친다(ADR-0543). 파트너가 승인 뒤 입장 시작을 바꾸면 여기로 들어온다.
 import type { Clock } from '@peaket/platform';
 import type { EntryTimeStore } from '../domain/ports.js';
 import { ENTRY_FREEZE_FALLBACK_MS } from '../domain/transfer.js';

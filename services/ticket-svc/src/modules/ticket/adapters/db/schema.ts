@@ -62,7 +62,7 @@ export const ticket = pgTable(
     /** 그 사건이 이 표에 적은 판(ADR-0171, 0010). 같은 사건의 더 큰 판만 반영한다 */
     fraudLockVersion: bigint('fraud_lock_version', { mode: 'number' }).notNull().default(0),
     version: integer('version').notNull().default(0),
-    /** 발권 때 받은 공연 시작. 판정은 연기까지 반영하는 event_entry_time을 먼저 본다(ADR-0541) */
+    /** 발권 때 받은 공연 시작. 판정은 연기까지 반영하는 event_entry_time을 먼저 본다(ADR-0543) */
     eventStartsAt: at('event_starts_at'),
     createdAt: at('created_at').notNull(),
   },
@@ -78,7 +78,7 @@ export const ticket = pgTable(
   ],
 );
 
-/** 회차의 공연 시작과 입장 시작(0031, ADR-0541). 발권이 줄을 만들고 배경 작업이 core-svc 값으로 채운다 */
+/** 회차의 공연 시작과 입장 시작(0031, ADR-0543). 발권이 줄을 만들고 배경 작업이 core-svc 값으로 채운다 */
 export const eventEntryTime = pgTable('event_entry_time', {
   eventId: uuid('event_id').primaryKey(),
   startsAt: at('starts_at'),

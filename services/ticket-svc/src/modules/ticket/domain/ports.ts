@@ -215,7 +215,7 @@ export interface DeviceKeyStore {
   keyState(ticketId: string, keyId: Uint8Array): Promise<'ACTIVE' | 'REVOKED' | 'UNKNOWN'>;
 }
 
-/** 회차 시각 표(event_entry_time, ADR-0541)를 core-svc 값으로 채우는 포트. 판정은 각 저장소가 같은 트랜잭션에서 직접 읽는다 */
+/** 회차 시각 표(event_entry_time, ADR-0543)를 core-svc 값으로 채우는 포트. 판정은 각 저장소가 같은 트랜잭션에서 직접 읽는다 */
 export interface EntryTimeStore {
   /**
    * core에 물을 때가 된 회차를 checked_at 차례로 limit개까지 고르고 checked_at을 nowMs로 민다(파드가 겹쳐도 한 회차를 한 번만).

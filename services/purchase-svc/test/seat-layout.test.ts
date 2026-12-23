@@ -369,7 +369,7 @@ describe('LayoutSeatMap: core-svc 판매 설정 사본을 파일 설정 위에 �
     expect((await map.resolve(EVENT, ['A01']))[0]?.seatId).toBe('A01');
   });
 
-  test('GAT080 core 사본의 입장 시작이 파일 값을 이기고, 사본에 없으면 파일 값이 남는다(ADR-0541)', async () => {
+  test('GAT080 core 사본의 입장 시작이 파일 값을 이기고, 사본에 없으면 파일 값이 남는다(ADR-0543)', async () => {
     const overlayWith = (entry: object) => ({ get: async () => ({ rev: 9, perPersonLimit: 3, saleEndsAtMs: SALE_END_MS, salePolicy: [], eligLists: [], ...entry }) });
     const fileEntry = SALE_END_MS + 3_600_000;
     const withFile = (o: object) => {

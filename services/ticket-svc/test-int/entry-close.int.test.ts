@@ -141,7 +141,7 @@ describe('두 파드의 동시 판단(O-T29 ④)', () => {
   }, 120_000);
 });
 
-describe('연기한 회차의 마감(O-T29, R-T25, ADR-0541)', () => {
+describe('연기한 회차의 마감(O-T29, R-T25, ADR-0543)', () => {
   test('O-T29 연기한 회차는 옛 날짜로 마감하지 않고, core 사본이 따라온 뒤 바뀐 끝 시각으로 마감한다', async () => {
     const { DrizzleEntryCloseStore } = await loadDrizzle();
     const HOUR = 3_600_000;
