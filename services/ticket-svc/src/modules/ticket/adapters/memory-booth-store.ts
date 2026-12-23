@@ -2,8 +2,10 @@
 // 부스 코드·허용·BOOTH 사용 표시와 SCR-052 기기 현황·내 예외 통과를 메모리에서 지킨다.
 import { randomUUID } from 'node:crypto';
 import { ScannerPlacementMissing } from '../../scanner/index.js';
-import type { GateStatusView, OverridePassView, OverrideReviewStatus } from '../domain/booth.js';
+import type { GateStatusDeviceView, GateStatusView, OverridePassView, OverrideReviewStatus } from '../domain/booth.js';
 import type { BoothStore } from '../domain/ports.js';
+
+const byName = (a: GateStatusDeviceView, b: GateStatusDeviceView): number => a.name.localeCompare(b.name) || a.deviceId.localeCompare(b.deviceId);
 
 interface TicketLike {
   ticketId: string;
@@ -35,7 +37,10 @@ interface FlagLike {
 }
 interface Deps {
   deviceKeys: { tickets: Map<string, TicketLike> };
-  devices: { findById(deviceId: string): Promise<{ name: string } | undefined> };
+  devices: {
+    findById(deviceId: string): Promise<{ name: string; promoterId: string } | undefined>;
+    list(i: { limit: number }): Promise<{ devices: readonly { deviceId: string; name: string; promoterId: string; status: string }[] }>;
+  };
   shift: {
     placementOf(eventId: string, deviceId: string): Promise<{ gateZone: string; mode: 'IN' | 'OUT'; version?: number } | undefined>;
     placementsOf(eventId: string): Promise<{ deviceId: string; gateZone: string; mode: 'IN' | 'OUT'; version?: number }[]>;
@@ -139,18 +144,24 @@ export class MemoryBoothStore implements BoothStore {
     const placement = await this.d.shift.placementOf(i.eventId, i.deviceId);
     if (!placement) throw new ScannerPlacementMissing();
     const placements = await this.d.shift.placementsOf(i.eventId);
-    const devices = [];
+    const devices: GateStatusDeviceView[] = [];
     for (const p of placements) {
       const device = await this.d.devices.findById(p.deviceId);
       const ready = await this.d.shift.readinessOf(i.eventId, p.deviceId);
       devices.push({
         deviceId: p.deviceId,
         name: device?.name ?? p.deviceId,
-        placement: { gateZone: p.gateZone, mode: p.mode },
+        placement: { gateZone: p.gateZone, mode: p.mode, ...(p.version !== undefined ? { version: p.version } : {}) },
         ready: ready !== undefined,
         ...(ready ? { packageSeq: ready.packageSeq, lastSyncAt: new Date(ready.reportedAtMs).toISOString(), pendingUploads: ready.pendingUploads } : { pendingUploads: 0 }),
       });
     }
+    // 배치 없는 같은 파트너의 ACTIVE 기기는 배치한 기기 뒤에 둔다(책임자가 배치할 기기를 고르게)
+    const placed = new Set(placements.map((p) => p.deviceId));
+    const promoterId = (await this.d.devices.findById(i.deviceId))?.promoterId;
+    const spares = (await this.d.devices.list({ limit: Number.MAX_SAFE_INTEGER })).devices
+      .filter((d) => d.promoterId === promoterId && d.status === 'ACTIVE' && !placed.has(d.deviceId))
+      .map((d): GateStatusDeviceView => ({ deviceId: d.deviceId, name: d.name, ready: false, pendingUploads: 0 }));
     const scans = [...this.d.gate.scans.values()].filter((s) => s.ticketId && this.#ticket(s.ticketId)?.eventId === i.eventId);
     const entriesByZone: Record<string, number> = {};
     const rejectsByReason: Record<string, number> = {};
@@ -166,7 +177,7 @@ export class MemoryBoothStore implements BoothStore {
     }
     const flags = [...this.d.gate.flags.values()].filter((f) => f.eventId === i.eventId);
     return {
-      devices,
+      devices: [...devices.sort(byName), ...spares.sort(byName)],
       entriesByZone,
       rejectsByReason,
       openFlags: flags.filter((f) => f.status === 'OPEN').length,

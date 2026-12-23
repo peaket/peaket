@@ -195,7 +195,7 @@ export interface BoothStore {
   authorize(i: { eventId: string; deviceId: string; staffAccountId: string; codeHash: string; nowMs: number; allowUntilMs: number }): Promise<BoothAuthorizeOutcome>;
   /** 기기 키 저장과 같은 트랜잭션에서 부르는 확인·사용 표시(tx가 있으면 그 트랜잭션, 없으면 저장소가 연다) */
   consumeForRegistration(i: { ticketId: string; boothRequestId: string; nowMs: number }, tx?: unknown): Promise<boolean>;
-  /** gate_lead의 SCR-052 기기 현황 */
+  /** gate_lead의 SCR-052 기기 현황. 그 회차에 배치가 없는 같은 파트너의 ACTIVE 기기도 placement 없이 뒤에 붙인다 */
   gateStatus(i: { eventId: string; deviceId: string }): Promise<GateStatusView>;
   /** 그 스태프가 한 예외 통과(최신순) */
   overridePasses(i: { eventId: string; staffAccountId: string; deviceId: string; limit: number }): Promise<OverridePassView[]>;

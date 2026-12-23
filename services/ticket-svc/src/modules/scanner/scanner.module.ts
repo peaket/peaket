@@ -22,6 +22,7 @@ import {
   type EnrollmentAttemptLimiter,
   type EnrollmentCodeStore,
   type EntryCloseStore,
+  type PackageRateLimiter,
   type ScannerDeviceCommandStore,
   type ScannerDeviceStore,
   type ScannerEventPolicyProvider,
@@ -48,9 +49,11 @@ export interface ScannerWiring {
   policy?: ScannerEventPolicyProvider;
   /** 등록 시도 IP 실패 제한. 없으면 세지 않는다 */
   limiter?: EnrollmentAttemptLimiter;
+  /** 회차 목록 받기 한도(offline-gate §6.3). 없으면 세지 않는다 */
+  packageLimiter?: PackageRateLimiter;
   /** 기기 폐기 때 identity 스캐너 세션 종료. 없으면 부르지 않는다 */
   sessions?: ScannerSessionTerminator;
-  /** 기기 단독 업로드의 scannerSessionId로 계정·유효 창을 찾는 포트(C1-11). start는 sessions와 같은 객체를 넘긴다 */
+  /** 기록의 scannerSessionId로 계정·유효 창과 예외 통과 권한을 찾는 포트(C1-11, ADR-0521 결정 2). start는 sessions와 같은 객체를 넘긴다 */
   sessionLookup?: Pick<ScannerSessionCheck, 'check'>;
   /** ops-svc 기기 명령 request_id 멱등 기록. 없으면 매번 새로 처리한다 */
   commands?: ScannerDeviceCommandStore;
@@ -130,6 +133,7 @@ export class ScannerModule {
             devices,
             ...(o.policy ? { policy: o.policy } : {}),
             ...(o.sessionLookup ? { sessions: o.sessionLookup } : {}),
+            ...(o.packageLimiter ? { packageLimiter: o.packageLimiter } : {}),
             ...(o.maxOfflineMs !== undefined ? { maxOfflineMs: o.maxOfflineMs } : {}),
             ...(o.onScanStored ? { onScanStored: o.onScanStored } : {}),
             ...(o.onPolicyChanged ? { onPolicyChanged: o.onPolicyChanged } : {}),

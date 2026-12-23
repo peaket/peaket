@@ -94,15 +94,22 @@ export class DrizzleBoothStore implements BoothStore {
   async gateStatus(i: { eventId: string; deviceId: string }): Promise<GateStatusView> {
     const placement = (await this.o.database.db.execute(sql`select gate_zone from scanner_placement where event_id = ${i.eventId} and scanner_device_id = ${i.deviceId} limit 1`)).rows as { gate_zone: string }[];
     if (!placement[0]) throw new ScannerPlacementMissing();
+    // 배치한 기기 뒤에 배치 없는 같은 파트너의 ACTIVE 기기를 더한다(책임자가 배치할 기기를 고르게)
     const devices = (await this.o.database.db.execute(sql`
       select p.scanner_device_id device_id, d.name, p.gate_zone, p.mode, p.version,
-             r.package_seq, r.pending_uploads, r.reported_at
+             r.package_seq, r.pending_uploads, r.reported_at, 0 spare
       from scanner_placement p
       join scanner_device d on d.id = p.scanner_device_id
       left join scanner_readiness r on r.event_id = p.event_id and r.scanner_device_id = p.scanner_device_id
       where p.event_id = ${i.eventId}
-      order by p.scanner_device_id
-    `)).rows as unknown as { device_id: string; name: string; gate_zone: string; mode: 'IN' | 'OUT'; version: number; package_seq: number | null; pending_uploads: number | null; reported_at: Date | string | null }[];
+      union all
+      select d.id, d.name, null, null, null, null, null, null, 1
+      from scanner_device d
+      where d.promoter_id = (select me.promoter_id from scanner_device me where me.id = ${i.deviceId})
+        and d.status = 'ACTIVE'
+        and not exists (select 1 from scanner_placement p where p.event_id = ${i.eventId} and p.scanner_device_id = d.id)
+      order by spare, name, device_id
+    `)).rows as unknown as { device_id: string; name: string; gate_zone: string | null; mode: 'IN' | 'OUT' | null; version: number | null; package_seq: number | null; pending_uploads: number | null; reported_at: Date | string | null }[];
     const entries = (await this.o.database.db.execute(sql`select gate_zone, count(*)::int n from scan_event where event_id = ${i.eventId} and result = 'PASS' and method <> 'VERIFY' group by gate_zone`)).rows as { gate_zone: string; n: number }[];
     const rejects = (await this.o.database.db.execute(sql`select reason, count(*)::int n from scan_event where event_id = ${i.eventId} and result = 'REJECT' and reason is not null group by reason`)).rows as { reason: string; n: number }[];
     const open = (await this.o.database.db.execute(sql`select count(*)::int n from gate_flag where event_id = ${i.eventId} and status = 'OPEN'`)).rows as { n: number }[];
@@ -113,7 +120,7 @@ export class DrizzleBoothStore implements BoothStore {
       devices: devices.map((d) => ({
         deviceId: d.device_id,
         name: d.name,
-        placement: { gateZone: d.gate_zone, mode: d.mode, version: d.version },
+        ...(d.gate_zone !== null && d.mode !== null && d.version !== null ? { placement: { gateZone: d.gate_zone, mode: d.mode, version: d.version } } : {}),
         ready: d.reported_at !== null,
         ...(d.package_seq !== null ? { packageSeq: d.package_seq } : {}),
         ...(d.reported_at !== null ? { lastSyncAt: iso(d.reported_at) } : {}),

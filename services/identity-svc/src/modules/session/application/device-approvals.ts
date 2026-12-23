@@ -144,6 +144,7 @@ export class DeviceApprovals {
       role,
       proxy,
       approvedBySession: i.sessionId,
+      validFromMs: chosen.validFromMs,
       expiresAtMs: chosen.validUntilMs,
     };
     try {

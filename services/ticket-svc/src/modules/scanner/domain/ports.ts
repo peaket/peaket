@@ -211,6 +211,12 @@ export interface EnrollmentAttemptLimiter {
 
 export const ENROLLMENT_ATTEMPT_LIMITER = Symbol('ticket.EnrollmentAttemptLimiter');
 
+/** 회차 목록 받기 한도(offline-gate §6.3, ADR-0521 결정 8). 기기·회차마다 고정 창으로 센다 */
+export interface PackageRateLimiter {
+  /** 한 번을 세고 받아도 되는지 답한다. 막히면 창이 끝날 때까지 남은 초(1 이상)를 준다. 셈 저장소가 답하지 않으면 막지 않는다 */
+  take(i: { eventId: string; deviceId: string; nowMs: number }): Promise<{ allowed: true } | { allowed: false; retryAfterSec: number }>;
+}
+
 /** ops-svc internal /internal/v1/ops-alerts의 몸통과 같은 경보 한 건(SEV1~SEV3) */
 export interface ScannerOpsAlert {
   readonly eventKey: string;

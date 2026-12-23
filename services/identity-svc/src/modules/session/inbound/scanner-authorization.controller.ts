@@ -1,7 +1,7 @@
 // 받는 층: 스캐너 기기 승인 로그인(openapi POST /v1/scanner/device-authorizations·/v1/scanner/token, GAT-220).
 // 기기 키 DPoP 증명만 요구한다(사람 토큰 없음). Origin이 스캐너 PWA 출처가 아니면 거절한다(ADR-0065 결정 10).
 import { Controller, Headers, HttpCode, Inject, Post, Req, Res } from '@nestjs/common';
-import { CreateScannerDeviceAuthorizationBody, CreateScannerDeviceAuthorizationResponse, CreateScannerTokenBody } from '@peaket/contracts/openapi/scanner';
+import { CreateScannerDeviceAuthorizationBody, CreateScannerDeviceAuthorizationResponse, CreateScannerTokenBody, CreateScannerTokenResponse } from '@peaket/contracts/openapi/scanner';
 import {
   assertScannerOrigin as assertOrigin,
   CLOCK,
@@ -28,8 +28,6 @@ export { SCANNER_PWA_ORIGIN_ENV } from '@peaket/platform';
 function assertScannerOrigin(origin: unknown): void {
   assertOrigin(origin, scannerPwaOriginFromEnv(process.env));
 }
-
-const ScannerTokenResponse = z.object({ access_token: z.string(), token_type: z.literal('DPoP'), expires_in: z.int().min(0) });
 
 @Controller('v1/scanner')
 export class ScannerAuthorizationController {
@@ -87,7 +85,7 @@ export class ScannerAuthorizationController {
 
   @Post('token')
   @HttpCode(200)
-  @ContractRouteSchema({ body: CreateScannerTokenBody, responses: { 200: ScannerTokenResponse } })
+  @ContractRouteSchema({ body: CreateScannerTokenBody, responses: { 200: CreateScannerTokenResponse } })
   @Roles(['public'])
   async token(
     @Headers('origin') origin: unknown,

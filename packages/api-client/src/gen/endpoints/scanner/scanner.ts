@@ -54,6 +54,7 @@ import type {
   ScannerPackage,
   ScannerPlacementInput,
   ScannerShift,
+  ScannerTokenGrant,
   ServiceUnavailableResponse,
   TooManyRequestsResponse,
   UnauthorizedResponse
@@ -338,7 +339,7 @@ export const useCreateScannerDeviceAuthorization = <TError = ErrorType<ProblemRe
       return useMutation(getCreateScannerDeviceAuthorizationMutationOptions(options), queryClient);
     }
     export type createScannerTokenResponse200 = {
-  data: void
+  data: ScannerTokenGrant
   status: 200
 }
 
@@ -959,10 +960,15 @@ export type createScannerScanResponse415 = {
   status: 415
 }
 
+export type createScannerScanResponse503 = {
+  data: ServiceUnavailableResponse
+  status: 503
+}
+
 export type createScannerScanResponseSuccess = (createScannerScanResponse200) & {
   headers: Headers;
 };
-export type createScannerScanResponseError = (createScannerScanResponse401 | createScannerScanResponse403 | createScannerScanResponse415) & {
+export type createScannerScanResponseError = (createScannerScanResponse401 | createScannerScanResponse403 | createScannerScanResponse415 | createScannerScanResponse503) & {
   headers: Headers;
 };
 
@@ -1009,7 +1015,7 @@ return orvalFetch<createScannerScanResponseSuccess>(getCreateScannerScanUrl(),
 
 export const getCreateScannerScanMutationKey = () => ['createScannerScan'] as const;
 
-export const getCreateScannerScanMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
+export const getCreateScannerScanMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScannerScan>>, TError,CreateScannerScanMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
 ): UseMutationOptions<Awaited<ReturnType<typeof createScannerScan>>, TError,CreateScannerScanMutationVariables, TContext> => {
 
@@ -1038,13 +1044,13 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
     export type CreateScannerScanMutationResult = NonNullable<Awaited<ReturnType<typeof createScannerScan>>>
     export type CreateScannerScanMutationBody = BodyType<ScanEvent[]>
-    export type CreateScannerScanMutationError = ErrorType<UnauthorizedResponse | ProblemResponse>
+    export type CreateScannerScanMutationError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>
     export type CreateScannerScanMutationVariables = {data: BodyType<ScanEvent[]>}
 
     /**
  * @summary 스캔 기록 일괄 업로드(클라이언트 ID 멱등, 최대 500건 [가정]). 기기 인증만으로도 된다(로그아웃·해제·만료 뒤 남은 기록)
  */
-export const useCreateScannerScan = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
+export const useCreateScannerScan = <TError = ErrorType<UnauthorizedResponse | ProblemResponse | ServiceUnavailableResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createScannerScan>>, TError,CreateScannerScanMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient): UseMutationResult<
         Awaited<ReturnType<typeof createScannerScan>>,

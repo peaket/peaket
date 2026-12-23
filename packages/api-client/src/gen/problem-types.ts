@@ -507,6 +507,7 @@ export type ProblemType =
   | 'scanner-login-rate-limited'
   | 'scanner-origin-forbidden'
   | 'scanner-override-forbidden'
+  | 'scanner-package-rate-limited'
   | 'scanner-placement-reentry-not-allowed'
   | 'seat-already-held'
   | 'seat-recently-released'
@@ -1089,6 +1090,7 @@ export const PROBLEM_TYPES = {
   'scanner-login-rate-limited': { status: 429, title: "승인 요청이 너무 잦습니다" },
   'scanner-origin-forbidden': { status: 403, title: "스캐너 앱 출처가 아닙니다" },
   'scanner-override-forbidden': { status: 403, title: "예외 통과는 현장 책임자 본인 세션에서만 할 수 있습니다" },
+  'scanner-package-rate-limited': { status: 429, title: "회차 목록을 너무 자주 받았습니다" },
   'scanner-placement-reentry-not-allowed': { status: 422, title: "재입장을 허용하지 않는 회차에는 퇴장 모드를 배치할 수 없습니다" },
   'seat-already-held': { status: 409, title: "좌석이 이미 선택되었습니다" },
   'seat-recently-released': { status: 409, title: "방금 놓은 좌석은 잠시 뒤에 다시 고를 수 있습니다" },

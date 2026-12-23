@@ -266,6 +266,10 @@ export function normalizeVersionVector(v: unknown, eventId: string): ScannerVers
   };
 }
 
+/** 회차 목록 받기 한도 [가정](offline-gate §6.3): 기기·회차마다 고정 60초 창에 3번 */
+export const SCANNER_PACKAGE_LIMIT = 3;
+export const SCANNER_PACKAGE_WINDOW_MS = 60_000;
+
 /** 스냅샷이 서버가 정한 오프라인 허용 시간을 넘겼는가 */
 export function isVersionVectorStale(vector: Pick<ScannerVersionVector, 'issuedAt'>, nowMs: number, maxOfflineMs: number): boolean {
   return nowMs - Date.parse(vector.issuedAt) > maxOfflineMs;

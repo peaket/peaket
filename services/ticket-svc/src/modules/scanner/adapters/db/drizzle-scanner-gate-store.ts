@@ -51,6 +51,7 @@ interface LatestScanRow {
 interface PassScanRow {
   id: string;
   direction: 'IN' | 'OUT';
+  method: 'QR' | 'OVERRIDE';
   scanned_at_device: Date | string;
   clock_offset_ms: number | null;
   device_seq: string | number;
@@ -60,6 +61,13 @@ interface PassScanRow {
 
 /** 보정 시각 = scannedAtDevice(이미 기기 시계 오차를 더한 값). 서버는 clock_offset_ms를 다시 더하지 않는다(offline-gate §7.1) */
 const correctedOf = (r: { scanned_at_device: Date | string }): number => (r.scanned_at_device instanceof Date ? r.scanned_at_device.getTime() : Date.parse(r.scanned_at_device));
+/** 올라온 기록이 저장된 기록보다 뒤인가(보정 시각, 같으면 기기 일련번호) */
+const isLater = (scan: Pick<ScanEventInput, 'scannedAtDevice' | 'deviceSeq'>, old: PassScanRow): boolean => {
+  const gap = Date.parse(scan.scannedAtDevice) - correctedOf(old);
+  return gap > 0 || (gap === 0 && scan.deviceSeq > Number(old.device_seq));
+};
+/** 늦게 올라온 더 이른 입장이 중복으로 내릴 수 있는 기록. 예외 통과는 거부로 바꾸지 않는다(ADR-0521 결정 3) */
+const demotable = (old: PassScanRow): boolean => old.direction === 'IN' && old.method !== 'OVERRIDE';
 /** 마지막 보정 뒤 ±2분 [가정] 넘게 어긋나면 시각 불확실(offline-gate §7.1) */
 const CLOCK_UNCERTAIN_MS = 2 * 60_000;
 
@@ -389,7 +397,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
         )[0];
         const passRows = (
           await tx.execute(sql`
-            select id, direction, scanned_at_device, clock_offset_ms, device_seq, known_seq, state_seq
+            select id, direction, method, scanned_at_device, clock_offset_ms, device_seq, known_seq, state_seq
             from scan_event
             where event_id = ${i.eventId} and ticket_id = ${scan.ticketId} and result = 'PASS' and method <> 'VERIFY'
             order by scanned_at_device asc, device_seq asc
@@ -427,6 +435,11 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
         } else if (scan.method === 'VERIFY') {
           result = 'CHECK';
           reason = 'VERIFY_ONLY';
+        } else if (scan.method === 'OVERRIDE') {
+          // 예외 통과는 구역·모드·재입장·이미 입장으로 거부하지 않는다(offline-gate §7.1, ADR-0521 결정 3).
+          // 재입장 불허 회차에서 그보다 늦은 QR 입장이 먼저 올라와 있으면 그 기록을 중복으로 내린다.
+          result = 'PASS';
+          if (scan.direction === 'IN' && i.reentryAllowed !== true) demoted.push(...passRows.filter((old) => demotable(old) && !isLater(scan, old)));
         } else if (keyBad) {
           result = 'REJECT';
           reason = keyBad;
@@ -442,7 +455,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
           }
         } else if (scan.direction === 'IN' && result === 'PASS') {
           const firstIn = passRows.find((s) => s.direction === 'IN');
-          if (firstIn && (corrected > correctedOf(firstIn) || (corrected === correctedOf(firstIn) && scan.deviceSeq > Number(firstIn.device_seq)))) {
+          if (firstIn && isLater(scan, firstIn)) {
             result = 'REJECT';
             reason = 'ALREADY_IN';
             kinds.push('DUPLICATE');
@@ -450,7 +463,7 @@ export class DrizzleScannerGateStore implements ScannerGateStore {
             duplicateBase = firstIn.state_seq === null ? null : Number(firstIn.state_seq);
           } else if (firstIn) {
             // 늦게 올라온 더 이른 기록이 정상이 된다. 먼저 통과했던 뒤 기록은 중복으로 내린다(C1-03).
-            for (const old of passRows) if (old.direction === 'IN') demoted.push(old);
+            demoted.push(...passRows.filter(demotable));
           }
         } else if (scan.direction === 'OUT' && latest?.direction !== 'IN') {
           result = 'CHECK';

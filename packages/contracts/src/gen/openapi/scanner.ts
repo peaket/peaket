@@ -57,7 +57,23 @@ export const CreateScannerTokenBody = zod.object({
   "deviceCode": zod.string()
 }).strict()
 
-export const CreateScannerTokenResponse = zod.unknown()
+export const createScannerTokenResponseExpiresInMin = 0;
+
+
+
+export const CreateScannerTokenResponse = zod.object({
+  "access_token": zod.string(),
+  "token_type": zod.enum(['DPoP']),
+  "expires_in": zod.int().min(createScannerTokenResponseExpiresInMin).describe('역할 유효 끝까지의 초'),
+  "staff": zod.object({
+  "nickname": zod.string().optional().describe('승인한 계정의 닉네임. 읽지 못하면 없다'),
+  "role": zod.enum(['gate_staff', 'gate_lead']),
+  "proxy": zod.boolean().describe('현장 책임자의 대리 승인이면 true(역할은 gate_staff)'),
+  "eventId": zod.string(),
+  "validFrom": zod.iso.datetime({"offset":true}),
+  "validUntil": zod.iso.datetime({"offset":true})
+}).optional().describe('승인된 스캐너 세션의 사람과 권한. 이름·연락처는 싣지 않는다')
+}).describe('현장 스태프 세션 토큰(RFC 8628 §3.5). staff는 상태 띠와 승인 화면이 보일 값이다(ADR-0521 결정 6)')
 
 /**
  * FR-035, FR-046, ADR-0051. 기기 키 DPoP + 현장 스태프 토큰(mTLS 선택지는 인증서 + 토큰). 서버가 요청마다 세션·기기 상태 확인. 배치가 없으면 409 NO_PLACEMENT. 서버 시각을 실으므로 Cache-Control: no-store. 읽기라 GET이고 준비 완료 보고는 PUT /v1/scanner/shift/readiness로 나눴다(추천 적용 2026-10-21, ADR-0081)

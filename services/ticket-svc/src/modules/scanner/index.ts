@@ -24,6 +24,8 @@ export { DrizzleEntryCloseStore } from './adapters/db/drizzle-entry-close-store.
 export { MemoryEnrollmentCodeStore } from './adapters/memory-enrollment-code-store.js';
 export { RedisEnrollmentCodeStore } from './adapters/redis-enrollment-code-store.js';
 export { RedisEnrollmentAttemptLimiter } from './adapters/redis-enrollment-attempt-limiter.js';
+export { MemoryPackageRateLimiter } from './adapters/memory-package-rate-limiter.js';
+export { RedisPackageRateLimiter } from './adapters/redis-package-rate-limiter.js';
 export { RedisDpopReplayStore } from './adapters/redis-dpop-replay-store.js';
 export { GrpcScannerSessionCheck } from './adapters/grpc-scanner-session-check.js';
 export { HttpCoreEventPolicy } from './adapters/http-core-event-policy.js';

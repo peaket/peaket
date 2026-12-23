@@ -19,7 +19,8 @@ ENV PEAKET_ENV=local \
 RUN pnpm --filter @peaket/scanner build
 
 FROM nginxinc/nginx-unprivileged:1.29.3-alpine@sha256:5aea7cc516b419e3526f47dd1531be31a56a046cfe44754d94f9383e13e2ee99
-# CSP의 두 출처도 빌드 인자로 바꾼다(정적 nginx 설정)
+# CSP의 출처도 빌드 인자로 바꾼다(정적 nginx 설정). 지금 스캐너 CSP에는 scanner-api만 있고, 팬 API 출처(PEAKET_SCANNER_WEB_API_ORIGIN)는
+# 데모 빌드 계획(tools/local/demo-images.mjs)이 넘기는 인자라 받아 두기만 한다(그 출처가 설정에 다시 들어오면 함께 바뀐다)
 ARG VITE_SCANNER_API_ORIGIN=https://scanner-api.peaket.example:18445
 ARG PEAKET_SCANNER_WEB_API_ORIGIN=https://api.peaket.example:18441
 COPY deploy/local/demo/nginx/scanner.conf /etc/nginx/conf.d/default.conf

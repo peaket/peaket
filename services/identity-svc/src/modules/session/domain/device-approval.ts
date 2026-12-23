@@ -27,6 +27,8 @@ export interface ApprovedScannerSession {
   role: StaffRole;
   proxy: boolean;
   approvedBySession: string;
+  /** 역할 유효 시작. 이 칸이 생기기 전에 승인해 저장소에 남은 값에는 없다 */
+  validFromMs?: number;
   expiresAtMs: number;
 }
 

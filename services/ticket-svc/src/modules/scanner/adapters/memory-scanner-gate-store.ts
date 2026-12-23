@@ -49,6 +49,8 @@ interface StoredScan extends Omit<ScanEventInput, 'result' | 'reason'> {
 const correctedMs = (s: Pick<ScanEventInput, 'scannedAtDevice'>): number => Date.parse(s.scannedAtDevice);
 const orderOf = (a: Pick<ScanEventInput, 'scannedAtDevice' | 'deviceSeq'>, b: Pick<ScanEventInput, 'scannedAtDevice' | 'deviceSeq'>): number =>
   correctedMs(a) - correctedMs(b) || a.deviceSeq - b.deviceSeq;
+/** 늦게 올라온 더 이른 입장이 중복으로 내릴 수 있는 기록. 예외 통과는 거부로 바꾸지 않는다(ADR-0521 결정 3) */
+const demotable = (s: Pick<ScanEventInput, 'direction' | 'method'>): boolean => s.direction === 'IN' && s.method !== 'OVERRIDE';
 /** 마지막 보정 뒤 ±2분 [가정] 넘게 어긋나면 시각 불확실(offline-gate §7.1) */
 const CLOCK_UNCERTAIN_MS = 2 * 60_000;
 
@@ -298,6 +300,11 @@ export class MemoryScannerGateStore implements ScannerGateStore {
       } else if (scan.method === 'VERIFY') {
         result = 'CHECK';
         reason = 'VERIFY_ONLY';
+      } else if (scan.method === 'OVERRIDE') {
+        // 예외 통과는 구역·모드·재입장·이미 입장으로 거부하지 않는다(offline-gate §7.1, ADR-0521 결정 3).
+        // 재입장 불허 회차에서 그보다 늦은 QR 입장이 먼저 올라와 있으면 그 기록을 중복으로 내린다.
+        result = 'PASS';
+        if (scan.direction === 'IN' && i.reentryAllowed !== true) demoted.push(...existing.filter((old) => demotable(old) && orderOf(scan, old) < 0));
       } else if (keyBad) {
         result = 'REJECT';
         reason = keyBad;
@@ -321,7 +328,7 @@ export class MemoryScannerGateStore implements ScannerGateStore {
           duplicateBase = firstIn.stateSeq ?? null;
         } else if (firstIn && orderOf(scan, firstIn) < 0) {
           // 늦게 올라온 더 이른 기록이 정상이 된다. 먼저 통과했던 뒤 기록은 중복으로 내린다(C1-03).
-          for (const old of existing) if (old.direction === 'IN') demoted.push(old);
+          demoted.push(...existing.filter(demotable));
         }
       } else if (scan.direction === 'OUT' && latest?.direction !== 'IN') {
         result = 'CHECK';

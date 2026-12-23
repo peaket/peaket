@@ -43,13 +43,16 @@ import type {
   ScannerChanges,
   ScannerPackage,
   ScannerPlacementInput,
-  ScannerShift
+  ScannerShift,
+  ScannerTokenGrant
 } from '../../model';
 
 
 export const getCreateScannerDeviceEnrollmentResponseMock = (overrideResponse: Partial<Extract<CreateScannerDeviceEnrollment201, object>> = {}): CreateScannerDeviceEnrollment201 => ({deviceId: faker.string.alpha({length: {min: 10, max: 20}}), ...overrideResponse})
 
 export const getCreateScannerDeviceAuthorizationResponseMock = (overrideResponse: Partial<Extract<DeviceAuthorization, object>> = {}): DeviceAuthorization => ({deviceCode: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), userCode: faker.helpers.arrayElement([faker.helpers.fromRegExp("^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$"), undefined]), verificationUriComplete: faker.helpers.arrayElement([faker.internet.url(), undefined]), expiresIn: faker.helpers.arrayElement([faker.number.int(), undefined]), interval: faker.helpers.arrayElement([faker.number.int(), undefined]), ...overrideResponse})
+
+export const getCreateScannerTokenResponseMock = (overrideResponse: Partial<Extract<ScannerTokenGrant, object>> = {}): ScannerTokenGrant => ({access_token: faker.string.alpha({length: {min: 10, max: 20}}), token_type: faker.helpers.arrayElement(['DPoP'] as const), expires_in: faker.number.int({min: 0}), staff: faker.helpers.arrayElement([{nickname: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), role: faker.helpers.arrayElement(['gate_staff','gate_lead'] as const), proxy: faker.datatype.boolean(), eventId: faker.string.alpha({length: {min: 10, max: 20}}), validFrom: faker.date.past().toISOString().slice(0, 19) + 'Z', validUntil: faker.date.past().toISOString().slice(0, 19) + 'Z'}, undefined]), ...overrideResponse})
 
 export const getGetScannerShiftResponseMock = (overrideResponse: Partial<Extract<ScannerShift, object>> = {}): ScannerShift => ({serverTime: faker.date.past().toISOString().slice(0, 19) + 'Z', eventId: faker.string.alpha({length: {min: 10, max: 20}}), reentryAllowed: faker.datatype.boolean(), placement: {gateZone: faker.string.alpha({length: {min: 10, max: 20}}), mode: faker.helpers.arrayElement(['IN','OUT'] as const), version: faker.helpers.arrayElement([faker.number.int({min: 0}), undefined])}, packageSeq: faker.number.int(), role: faker.helpers.arrayElement(['gate_staff','gate_lead'] as const), proxy: faker.datatype.boolean(), device: {deviceId: faker.string.alpha({length: {min: 10, max: 20}}), name: faker.string.alpha({length: {min: 10, max: 20}}), status: faker.helpers.arrayElement(['ACTIVE','REVOKED','RETIRED'] as const), credentialType: faker.helpers.arrayElement(['MTLS_CERT','DEVICE_KEY'] as const), enrolled: faker.datatype.boolean(), lastSeenAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), mtls: faker.datatype.boolean()}, assignment: {assignmentId: faker.string.alpha({length: {min: 10, max: 20}}), role: faker.helpers.arrayElement(['gate_staff','gate_lead'] as const), validFrom: faker.date.past().toISOString().slice(0, 19) + 'Z', validUntil: faker.date.past().toISOString().slice(0, 19) + 'Z', proxy: faker.datatype.boolean()}, eventWindows: faker.helpers.arrayElement([{salesOpensAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), salesEndsAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), entryOpensAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), entryClosesAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), endsAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined])}, undefined]), package: {seq: faker.number.int(), issuedAt: faker.date.past().toISOString().slice(0, 19) + 'Z', maxOfflineMs: faker.number.int(), reportedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), ageMs: faker.helpers.arrayElement([faker.number.int(), undefined]), reportedPackageSeq: faker.helpers.arrayElement([faker.number.int(), undefined]), clockOffsetMs: faker.helpers.arrayElement([faker.number.int(), undefined]), pendingUploads: faker.helpers.arrayElement([faker.number.int(), undefined]), stale: faker.datatype.boolean()}, versionVector: {eventId: faker.string.alpha({length: {min: 10, max: 20}}), seq: faker.number.int(), ticketSeq: faker.number.int(), keySeq: faker.number.int(), policySeq: faker.number.int(), placementSeq: faker.number.int(), flagSeq: faker.number.int(), issuedAt: faker.date.past().toISOString().slice(0, 19) + 'Z', maxOfflineMs: faker.number.int()}, auth: {deviceProof: faker.helpers.arrayElement(['DPOP','MTLS'] as const), staffSession: faker.datatype.boolean(), confirmation: faker.helpers.arrayElement(['jkt','x5t#S256'] as const)}, ...overrideResponse})
 
@@ -98,11 +101,13 @@ export const getCreateScannerDeviceAuthorizationMockHandler = (overrideResponse?
   }, options)
 }
 
-export const getCreateScannerTokenMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<PathParams, CreateScannerTokenBody>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+export const getCreateScannerTokenMockHandler = (overrideResponse?: ScannerTokenGrant | ((info: Parameters<HttpResponseResolver<PathParams, CreateScannerTokenBody>>[0]) => Promise<ScannerTokenGrant> | ScannerTokenGrant), options?: RequestHandlerOptions) => {
   return http.post<PathParams, CreateScannerTokenBody>('*/v1/scanner/token', async (info: Parameters<HttpResponseResolver<PathParams, CreateScannerTokenBody>>[0]) => {
-  if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
-    return new HttpResponse(null,
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCreateScannerTokenResponseMock(),
       { status: 200
       })
   }, options)

@@ -874,6 +874,8 @@ export * from './scannerShiftAuth.zod.js';
 export * from './scannerShiftDevice.zod.js';
 export * from './scannerShiftEventWindows.zod.js';
 export * from './scannerShiftPackage.zod.js';
+export * from './scannerTokenGrant.zod.js';
+export * from './scannerTokenStaff.zod.js';
 export * from './scannerVersionVector.zod.js';
 export * from './scannerVersionVectorInput.zod.js';
 export * from './searchResultPage.zod.js';
