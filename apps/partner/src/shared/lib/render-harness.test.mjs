@@ -329,6 +329,19 @@ test('MS 도우미 ⑤ 다음 그림(requestAnimationFrame)이나 setTimeout(0)�
   assert.deepEqual(seen, ['타이머', '그림']);
 });
 
+test('MS 도우미 ⑥ 폭을 정해 열면 그 폭에서 숨기는 것만 가려지고, 미디어 질의도 폭으로 답한다. 폭이 없으면 폭마다의 클래스를 보지 않는다', async (t) => {
+  const rows = [['표', 'max-md:hidden'], ['카드', 'col md:hidden'], ['큰 화면', 'hidden md:flex'], ['데스크톱', 'hidden lg:block'], ['태블릿만', 'hidden md:max-lg:inline'], ['늘', 'flex'], ['없음', 'hidden']];
+  const seen = {};
+  for (const width of [375, 767, 768, 1279, 1280, undefined]) {
+    await t.test(String(width), async (t2) => {
+      const Page = () => h(Fragment, null, ...rows.map(([name, className]) => h('p', { key: name, className }, name)), window.matchMedia('(min-width: 768px)').matches ? h('p', null, '넓음') : null, window.matchMedia('(prefers-reduced-motion: reduce)').matches ? h('p', null, '움직임') : null);
+      const s = await openPage(t2, Page, width === undefined ? {} : { width });
+      seen[width] = s.shown((n) => n.tag === 'p').map(textOf).join(' ');
+    });
+  }
+  assert.deepEqual(seen, { 375: '카드 늘', 767: '카드 늘', 768: '표 큰 화면 태블릿만 늘 넓음', 1279: '표 큰 화면 태블릿만 늘 넓음', 1280: '표 큰 화면 데스크톱 늘 넓음', undefined: '표 카드 늘' });
+});
+
 test('MS 도우미 ④ 이어 치면 있던 글 뒤에 붙고, 글을 모두 고른 뒤 치면 바뀐다. 초점이 없으면 쳐지지 않는다', async (t) => {
   let field;
   function Page() {

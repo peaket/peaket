@@ -6,7 +6,7 @@ import { held, offline, status } from '../../shared/lib/render.test.harness.mjs'
 import { forgets, leavesNoTrace, says } from '../../shared/lib/render.test.auth.mjs';
 import { waitAlert } from '../../shared/lib/render.test.event.mjs';
 import {
-  AGAIN, alertsShown, button, buttons, callsOf, dialogs, distinctKeys, doneSaid, field, fields, FORBIDDEN, hiddenOnPhone, IN_PROGRESS, itemOf, keysOf, lost, LOSSES, NO_ITEM, NO_VOUCHER_KEY, openMerch, orderId, PICKUP, pickupItem, RAW, ready, STATE_CONFLICT, thing,
+  AGAIN, alertsShown, bigScreenNotices, button, buttons, callsOf, dialogs, distinctKeys, doneSaid, field, fields, FORBIDDEN, IN_PROGRESS, itemOf, keysOf, lost, LOSSES, NO_ITEM, NO_VOUCHER_KEY, openMerch, orderId, PHONE, PICKUP, pickupItem, RAW, ready, STATE_CONFLICT, TABLET, thing,
 } from '../../shared/lib/render.test.merch.mjs';
 
 process.env.TZ = 'America/New_York';
@@ -277,16 +277,16 @@ test('MS-07 ④ 브라우저가 칸의 값을 기억하지 않게 한다', async
   assert.equal(box(s).getAttribute('autoComplete') ?? box(s).getAttribute('autocomplete'), 'off');
 });
 
-test('MS-07 ⑤ 휴대폰 폭에서 숨기는 것이 여는 버튼·칸·보내기·결과의 어디에도 없다', async (t) => {
-  const s = await openMerch(t, 'ship', { items: [pickupItem(1)], vouchers: { [A]: orderId(1) } });
+test('MS-07 ⑤ 휴대폰에는 현장 수령의 버튼·칸·보내기가 없고 그 자리에 안내 카드가 있다', async (t) => {
+  const s = await openMerch(t, 'ship', { items: [pickupItem(1)], vouchers: { [A]: orderId(1) } }, PHONE);
   await ready(s);
-  for (const b of buttons(s, OPEN)) {
-    assert.equal(hiddenOnPhone(b), false, '여는 버튼');
-    await s.click(b);
-  }
-  for (const n of [box(s), button(s, SEND)]) assert.equal(hiddenOnPhone(n), false);
+  assert.deepEqual([buttons(s, OPEN).length, fields(s, VOUCHER).length, buttons(s, SEND).length], [0, 0, 0]);
+  assert.ok(bigScreenNotices(s).length > 0, `안내 카드가 없다: ${s.shownText()}`);
+});
+
+test('MS-07 ⑥ 태블릿에서는 현장 수령을 처리할 수 있고, 휴대폰 안내 카드는 없다', async (t) => {
+  const s = await openPickup(t, {}, TABLET);
+  assert.equal(bigScreenNotices(s).length, 0);
   await scan(s, A);
-  await picked(s, 1);
-  const shown = s.shown((n) => n.getAttribute('role') === 'status' && n.children.length > 0 && doneSaid(s).includes(thing(1)));
-  assert.ok(shown.some((n) => !hiddenOnPhone(n)));
+  await picked(s, 1, 4);
 });

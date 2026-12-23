@@ -6,7 +6,7 @@ import { flat, held, offline, ok, status } from '../../shared/lib/render.test.ha
 import { dialog, everSaid, fieldName, says } from '../../shared/lib/render.test.auth.mjs';
 import { choose, inMain, isDead, select, waitAlert } from '../../shared/lib/render.test.event.mjs';
 import {
-  AGAIN, alertsShown, button, buttons, callsOf, claims, complaint, dialogs, DISPUTE, distinctKeys, doneSaid, field, FORBIDDEN, isOff, itemOf, keysOf, listed, LOADING, lost, MORE, nameOf, openMerch, productOf, PRODUCTS, queries, range, RAW, readAll, ready, squash, statementId, statementOf, STATEMENTS, statRow, STATS, statsOf, textOf, thing,
+  AGAIN, alertsShown, button, buttons, callsOf, claims, complaint, dialogs, DISPUTE, distinctKeys, doneSaid, field, FORBIDDEN, inMainAnyWidth, isOff, itemOf, keysOf, listed, LOADING, lost, MORE, nameOf, openMerch, PHONE, productOf, PRODUCTS, queries, range, RAW, readAll, ready, squash, statementId, statementOf, STATEMENTS, statRow, STATS, statsOf, textOf, thing,
 } from '../../shared/lib/render.test.merch.mjs';
 
 process.env.TZ = 'America/New_York';
@@ -23,7 +23,7 @@ const pagedStats = (count) => (q) => {
 };
 /** 정산서는 상품 이름이 없어 판매 대금의 끝자리로 센다 */
 const statementsListed = (s) => {
-  const groups = inMain(s, (n) => ['tbody', 'ul'].includes(n.tag) && /₩1,000,\d{3}/.test(textOf(n))).map((box) => [...textOf(box).matchAll(/₩1,000,(\d{3})/g)].map((m) => Number(m[1])));
+  const groups = inMainAnyWidth(s, (n) => ['tbody', 'ul'].includes(n.tag) && /₩1,000,\d{3}/.test(textOf(n))).map((box) => [...textOf(box).matchAll(/₩1,000,(\d{3})/g)].map((m) => Number(m[1])));
   for (const other of groups.slice(1)) assert.deepEqual(other, groups[0]);
   return groups[0] ?? [];
 };
@@ -325,9 +325,9 @@ test('MS-11 ⑫ 이의 제기는 두 번 눌러도 한 번만 간다', async (t)
 
 test('MS-17 ② 상품 목록은 유형을 이름으로 보이고, 어느 화면의 글에도 서비스 이름과 코드가 없다', async (t) => {
   const products = [['MERCH', /굿즈/], ['PARKING', /주차/], ['VIP', /VIP 패키지/], ['FAST_LANE', /패스트레인/]].map(([type, name], i) => ({ name, product: productOf(i + 1, { type, ticketLinked: type !== 'MERCH' }) }));
-  for (const [page, options] of [['list', { products: products.map((p) => p.product) }], ['new', {}], ['orders', {}], ['settle', { statements: [statementOf(1), statementOf(2, { status: 'HELD', holdReason: 'KYC' })] }], ['ship', { items: [itemOf(1)] }]]) {
-    await t.test(page, async (t2) => {
-      const s = await openMerch(t2, page, options);
+  for (const at of [{ width: 1280 }, PHONE]) for (const [page, options] of [['list', { products: products.map((p) => p.product) }], ['new', {}], ['orders', {}], ['settle', { statements: [statementOf(1), statementOf(2, { status: 'HELD', holdReason: 'KYC' })] }], ['ship', { items: [itemOf(1)] }]]) {
+    await t.test(`${page} ${at.width}`, async (t2) => {
+      const s = await openMerch(t2, page, options, at);
       await s.until(() => !LOADING.test(s.shownText()), page);
       assert.doesNotMatch(s.shownText(), RAW);
       if (page !== 'list') return;

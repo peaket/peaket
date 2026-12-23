@@ -3,10 +3,10 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { flat, held, offline, optionsOf, status } from '../../shared/lib/render.test.harness.mjs';
-import { dialog, goOn, says } from '../../shared/lib/render.test.auth.mjs';
+import { dialog, fieldName, goOn, says } from '../../shared/lib/render.test.auth.mjs';
 import { askedFirst, cancelDialog, choose, chosenValue, inMain, isDead, select, shownChoice, waitAlert } from '../../shared/lib/render.test.event.mjs';
 import {
-  AGAIN, alertsShown, ARRIVE, button, buttons, callsOf, complaint, csv, dialogs, distinctKeys, doneSaid, FORBIDDEN, fields, field, fileOf, frameHasList, IMPORT, isOff, itemId, itemOf, ITEMS, keysOf, listed, LOSSES, MORE, nameOf, openMerch, pickupItem, queries, range, RAW, readAll, ready, REJECT, returning, rowButton, SHIP, squash, STALE, STATE_CONFLICT, textOf, thing,
+  AGAIN, alertsShown, ARRIVE, bigScreenNotices, button, buttons, callsOf, complaint, csv, dialogs, distinctKeys, doneSaid, FORBIDDEN, fields, field, fileOf, frameHasList, IMPORT, isOff, itemId, itemOf, ITEMS, keysOf, listed, LOSSES, MORE, nameOf, openMerch, PHONE, pickupItem, queries, range, RAW, readAll, ready, REJECT, returning, rowButton, SHIP, squash, STALE, STATE_CONFLICT, TABLET, textOf, thing,
 } from '../../shared/lib/render.test.merch.mjs';
 
 const MANY = 120;
@@ -509,6 +509,111 @@ test('MS-11 ⑧ 거절의 근거를 고쳐 다시 보내면 새 키다(같은 �
   await s.click(rejectGo(s));
   await s.until(() => doneSaid(s) !== '', '성공');
   assert.equal(distinctKeys(s, REJECT(itemId(1))).length, 2);
+});
+
+/* ---------- MS-21 휴대폰 ---------- */
+
+const openPhone = (t, options = {}, rest = PHONE) => openMerch(t, 'ship', { items: [itemOf(1), returning(2), pickupItem(3)], ...options }, rest).then(async (s) => (await ready(s), s));
+/** 지금 폭에 보이는 주문의 줄이나 카드 */
+const rows = (s) => inMain(s, (n) => ['tr', 'li'].includes(n.tag) && !n.closest('[aria-modal]') && /기념품 \d+호/.test(textOf(n)));
+const numbers = (s) => rows(s).map((n) => Number(/기념품 (\d+)호/.exec(textOf(n))[1]));
+
+test('MS-21 ① 휴대폰에서 주문이 카드로 보인다: 상품·주문 번호·받는 분·상태·송장. 표는 보이지 않는다', async (t) => {
+  const s = await openPhone(t, { items: [itemOf(1, { optionSummary: '색상: 인디고', quantity: 2, orderId: '0194a2b3-1c2d-7a11-8e01-5f3a9c0d1e22' }), returning(2), itemOf(3, { productName: thing(1), orderedAt: itemOf(1).orderedAt, optionSummary: '색상: 인디고', quantity: 2, orderId: '0194a2b3-6f7e-7b34-9f52-77bb01aa42c9' })] });
+  assert.equal(inMain(s, (n) => n.tag === 'table').length, 0);
+  assert.deepEqual(numbers(s), [1, 2, 1]);
+  const [first, second, twin] = rows(s).map((n) => squash(textOf(n)));
+  for (const words of ['색상: 인디고', /2\s?개/, '배송 준비', '김*민', '010-****-1234']) assert.match(first, words instanceof RegExp ? words : new RegExp(words.replaceAll('*', '\\*')));
+  assert.match(second, /반품 요청/);
+  assert.match(second, /770000002/);
+  assert.notEqual(first, twin, '앞 여덟 자리가 같은 주문 둘이 같은 카드로 보인다');
+  assert.doesNotMatch(s.shownText(), RAW);
+});
+
+test('MS-21 ② 휴대폰 카드에는 표보다 많은 개인정보가 없다. 가린 이름과 연락처뿐이고, 보유 기간이 지나 값이 없으면 아무것도 없다', async (t) => {
+  // 글에서 개인정보로 보이는 것: 가린 이름과 전화(가리지 않은 전화도 걸린다). 주소는 서버가 싣지 않는다
+  const personal = (n) => [...textOf(n).matchAll(/[가-힣]\*+[가-힣]?|01\d-[\d*]+-[\d*]+/g)].map((m) => m[0]).toSorted();
+  const items = [itemOf(1), itemOf(2, { status: 'DELIVERED', recipient: null }), pickupItem(3)];
+  const seen = {};
+  for (const [name, at] of [['표', { width: 1280 }], ['카드', PHONE]]) {
+    await t.test(name, async (t2) => {
+      const s = await openPhone(t2, { items }, at);
+      seen[name] = rows(s).map(personal);
+    });
+  }
+  assert.deepEqual(seen['카드'], [['010-****-1234', '김*민'], [], []]);
+  assert.deepEqual(seen['카드'], seen['표']);
+});
+
+test('MS-21 ③ 휴대폰에서도 [ 더 보기 ]로 끝까지 이어 본다. 두 번 눌러도 한 번만 간다', async (t) => {
+  const s = await openPhone(t, { items: range(MANY, itemOf) });
+  const first = numbers(s);
+  assert.ok(first.length > 0 && first.length < MANY);
+  const more = button(s, MORE);
+  await Promise.all([s.click(more), s.click(more)]);
+  await s.settle();
+  assert.equal(queries(s, ITEMS).length, 2);
+  await readAll(s);
+  assert.deepEqual(numbers(s), range(MANY, (n) => n));
+});
+
+test('MS-21 ④ 휴대폰에서 반품 도착을 확인한다. 한 번 묻고, 두 번 눌러도 한 번만 가고, 카드의 상태가 바뀐다', async (t) => {
+  const s = await openPhone(t);
+  const box = await askedFirst(s, rowButton(s, 2, /도착 확인/));
+  assert.match(textOf(box), /환급/);
+  await cancelDialog(s);
+  assert.deepEqual(s.server.writes(), []);
+  const answer = held(s.real[ARRIVE(itemId(2))]);
+  s.server.routes[ARRIVE(itemId(2))] = answer;
+  await confirmReturn(s, 2);
+  for (const b of dialogs(s).length > 0 ? flat(dialog(s)).filter((n) => n.tag === 'button' && !/닫기|취소/.test(nameOf(n))) : []) await s.click(b);
+  assert.deepEqual(s.server.writes(), [ARRIVE(itemId(2))]);
+  answer.release();
+  await s.until(() => doneSaid(s) !== '', '성공');
+  await s.settle();
+  assert.match(textOf(rows(s)[1]), /도착 확인/);
+  assert.equal(inMain(s, (n) => n.tag === 'button' && /도착 확인/.test(nameOf(n))).length, 0, '확인한 주문을 또 확인할 수 있다');
+  assert.deepEqual(s.server.writes(), [ARRIVE(itemId(2))]);
+});
+
+test('MS-21 ⑤ 휴대폰에서 확인의 답을 잃고 다시 눌러도 같은 멱등 키를 써서 됐다고 한다', async (t) => {
+  const s = await openPhone(t);
+  const stale = structuredClone(s.db.items);
+  s.server.routes[ITEMS] = () => new Response(JSON.stringify({ items: stale, nextCursor: null }), { headers: { 'content-type': 'application/json' } });
+  s.server.routes[ARRIVE(itemId(2))] = LOSSES[0][1](s.real[ARRIVE(itemId(2))]);
+  await confirmReturn(s, 2);
+  await waitAlert(s, /./, '답을 잃음');
+  await closeAny(s);
+  s.server.routes[ARRIVE(itemId(2))] = s.real[ARRIVE(itemId(2))];
+  s.server.routes[ITEMS] = s.real[ITEMS];
+  await confirmReturn(s, 2);
+  await s.until(() => doneSaid(s) !== '', '성공');
+  assert.equal(distinctKeys(s, ARRIVE(itemId(2))).length, 1);
+});
+
+/** 큰 화면에서만 하는 일의 버튼과 칸 */
+const bigOnly = (s) =>
+  inMain(s, (n) => (n.tag === 'button' && /^송장 등록|파일로 여러 건 등록|파일 등록하기|거절|배송 명단 내려받기/.test(nameOf(n))) || (n.tag === 'input' && n.getAttribute('type') === 'file') || (['input', 'select'].includes(n.tag) && /송장 번호|^택배사|^주문( |$)/.test(fieldName(s, n)))).map((n) => `${n.tag} ${nameOf(n) || fieldName(s, n)}`);
+
+test('MS-21 ⑥ 송장 등록(파일 포함)·반품 거절·명단 내려받기는 휴대폰에 없고 안내 카드가 있다. 카드의 [링크 복사]는 이 화면의 주소를 복사한다', async (t) => {
+  const copied = [];
+  Object.defineProperty(globalThis.navigator, 'clipboard', { value: { writeText: async (text) => void copied.push(text) }, configurable: true });
+  t.after(() => delete globalThis.navigator.clipboard);
+  const s = await openPhone(t);
+  assert.deepEqual(bigOnly(s), []);
+  const [notice] = bigScreenNotices(s);
+  assert.ok(notice, `안내 카드가 없다: ${s.shownText()}`);
+  await s.click(flat(notice).find((n) => n.tag === 'button' && /링크 복사/.test(nameOf(n))));
+  assert.equal(copied.length, 1);
+  const to = new URL(copied[0]);
+  assert.deepEqual([to.origin, to.pathname, to.searchParams.get('tab')], ['https://partner.peaket.example', '/products', 'ship']);
+});
+
+test('MS-21 ⑦ 태블릿에서는 큰 화면의 일이 모두 있고 휴대폰 안내 카드는 없다', async (t) => {
+  const s = await openPhone(t, {}, TABLET);
+  const found = bigOnly(s).join(' | ');
+  for (const words of ['송장 등록', '파일로 여러 건 등록', '거절', '배송 명단 내려받기']) assert.ok(found.includes(words), `${words}이(가) 없다: ${found}`);
+  assert.equal(bigScreenNotices(s).length, 0);
 });
 
 /* ---------- MS-17·MS-18 ---------- */

@@ -5,7 +5,7 @@
 //   상품 정산: payment-svc modules/settlement(inbound/partner-settlement.controller.ts, application/settlements.ts)
 //   멱등 키: packages/platform idempotency.ts. 같은 키·같은 본문이면 처음 답, 본문이 다르면 422, 처리 중이면 409
 import assert from 'node:assert/strict';
-import { flat, isOff, nameOf, ok, status, textOf } from './render.test.harness.mjs';
+import { flat, isHidden, isOff, nameOf, ok, shownTextOf, status, textOf } from './render.test.harness.mjs';
 import { MEMBER, SESSION } from './render.test.console.mjs';
 import { alertsShown, button, buttons, contractOf, dialogs, field, fields, squash } from './render.test.auth.mjs';
 import { inMain, openPage } from './render.test.event.mjs';
@@ -299,14 +299,17 @@ const PAGES = {
 };
 /**
  * 콘솔 안에서 상품 화면을 연다. page는 PAGES의 이름이거나 고칠 상품의 번호다.
+ * 폭은 데스크톱(1280)이고, 휴대폰은 rest에 PHONE을 준다. 표와 카드를 함께 그려 클래스로 숨기든 폭을 보고 하나만 그리든 그 폭에 보이는 것만 찾는다.
  * 다시 보내기 사이의 무작위 기다림은 0으로 만든다(packages/api-client retry.ts의 지터)
  */
+export const PHONE = { width: 375 };
+export const TABLET = { width: 768 };
 export async function openMerch(t, page, options = {}, rest = {}) {
   await Promise.all(SCHEMAS.map(contractOf));
   t.mock.method(Math, 'random', () => 0);
   const { db, table, real, routes } = merchServer(options);
   const [pathname, search, file, params = {}] = PAGES[page] ?? [`/products/${page}`, '', 'products/[id]/page.tsx', { id: page }];
-  const s = await openPage(t, { pathname, search, file, params, routes, ...rest });
+  const s = await openPage(t, { pathname, search, file, params, routes, width: 1280, ...rest });
   /** 만든 상품의 경로는 만들고 나서 생긴다 */
   const known = new Set(Object.keys(table));
   const sync = () => {
@@ -331,9 +334,11 @@ export const LOADING = /불러오는 중|불러오고 있습니다|읽는 중/;
 /** 사람이 보는 글에 그대로 나오면 안 되는 것: 서비스 이름, 계약의 코드, 빈 값 */
 export const RAW = /[a-z]+-svc|\b(MERCH|PARKING|FAST_LANE|INVALID_FORMAT|NOT_FOUND|STATE_CONFLICT|DUPLICATE_IN_FILE|READY|SHIPPED|PICKED_UP|RETURN_REQUESTED|DISPUTED|NOTIFIED|ON_SALE|NOT_STARTED|GROSS_AMOUNT|ESCROW)\b|undefined|null|NaN|Invalid Date/;
 
-/** 표나 카드에 보이는 '기념품 n호'의 번호. 표와 카드를 함께 그리면 둘이 같아야 한다 */
+/** 본문의 요소. 폭 때문에 숨은 것도 센다(표와 카드를 함께 그리면 둘 다) */
+export const inMainAnyWidth = (s, pick) => s.all((n) => pick(n) && n.closest('main') !== null && !isHidden(n, null));
+/** 표나 카드에 있는 '기념품 n호'의 번호. 표와 카드를 함께 그리면 둘이 같아야 한다 */
 export function listed(s) {
-  const groups = s.shown((n) => ['tbody', 'ul'].includes(n.tag) && n.closest('main') !== null && !n.closest('[role="dialog"]') && /기념품 \d+호/.test(textOf(n))).map((box) => flat(box).filter((n) => ['tr', 'li'].includes(n.tag) && n.closest('tbody,ul') === box).map((n) => Number(/기념품 (\d+)호/.exec(textOf(n))?.[1])));
+  const groups = inMainAnyWidth(s, (n) => ['tbody', 'ul'].includes(n.tag) && !n.closest('[role="dialog"]') && /기념품 \d+호/.test(textOf(n))).map((box) => flat(box).filter((n) => ['tr', 'li'].includes(n.tag) && n.closest('tbody,ul') === box).map((n) => Number(/기념품 (\d+)호/.exec(textOf(n))?.[1])));
   const [first = [], ...others] = groups;
   for (const other of others) assert.deepEqual(other, first, '표와 카드 목록이 다르다');
   return first;
@@ -361,15 +366,15 @@ export function rowButton(s, n, name) {
 
 /** 끝까지 읽지 않았는데 읽은 수를 전체처럼 적은 곳. 수 앞뒤에 '지금까지·불러온·읽은·보이는·이상·+' 가운데 하나가 있으면 된다 */
 export function claims(s, count) {
-  const texts = s.shown((n) => n.closest('main') !== null).flatMap((n) => [n.getAttribute('aria-label') ?? '', n.children.every((c) => typeof c === 'string') ? textOf(n) : '', ['p', 'span', 'caption', 'h2', 'h3'].includes(n.tag) ? textOf(n) : '']);
+  const texts = inMainAnyWidth(s, () => true).flatMap((n) => [n.getAttribute('aria-label') ?? '', n.children.every((c) => typeof c === 'string') ? textOf(n) : '', ['p', 'span', 'caption', 'h2', 'h3'].includes(n.tag) ? textOf(n) : '']);
   const number = new RegExp(`.{0,16}(?<![\\d,])${count}\\s?(개|곳|건).{0,10}`);
   return [...new Set(texts.map(squash).map((x) => number.exec(x)?.[0]).filter((x) => x && !/지금까지|불러온|읽은|보이는|보고 있는|이상|\+/.test(x)))];
 }
 
-/** 좁은 화면(휴대폰)에서 숨기는 클래스가 이 요소나 바깥에 있는가 */
-export const hiddenOnPhone = (node) => {
-  for (let n = node; n; n = n.parent) if (/(^|\s)max-(sm|md|lg):hidden(\s|$)/.test(n.getAttribute('class') ?? '')) return true;
-  return false;
+/** 지금 폭에 보이는 휴대폰 안내 카드(d5 §3.9): 두 글과 [링크 복사]를 함께 담은 가장 작은 자리 */
+export const bigScreenNotices = (s) => {
+  const found = inMain(s, (n) => /태블릿이나 데스크톱에서 합니다/.test(shownTextOf(n)) && /휴대폰에서는 볼 수만 있습니다/.test(shownTextOf(n)) && flat(n).some((b) => b.tag === 'button' && /링크 복사/.test(nameOf(b)) && !isHidden(b)));
+  return found.filter((n) => !found.some((x) => x !== n && n.contains(x)));
 };
 
 /** 꺼져 있으면 까닭을 본다: 버튼이나 그 칸이 aria-describedby로 보이는 글을 가리켜야 한다 */

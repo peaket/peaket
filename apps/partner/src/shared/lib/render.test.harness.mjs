@@ -470,12 +470,45 @@ export const flat = (node) => node.children.flatMap((c) => (typeof c === 'string
 /** 화면에 보이는 글. 그림(aria-hidden)은 빼지 않는다: 동그란 글자처럼 눈에 보이는 값도 시안 값이면 안 된다 */
 export const textOf = (node) => node.children.map((c) => (typeof c === 'string' ? c : textOf(c))).join('');
 export const nameOf = (node) => (node.getAttribute('aria-label') ?? textOf(node)).replace(/\s+/g, ' ').trim();
+/** 지금 화면의 폭(px). 폭을 정하지 않고 연 화면은 null이고, 폭마다의 클래스를 보지 않는다 */
+let screenWidth = null;
+/** SEED 중단점(packages/ds/src/gen/theme.css의 --breakpoint-*) */
+const BREAKPOINTS = { sm: 480, md: 768, lg: 1280, xl: 1440 };
+const DISPLAYS = new Set(['hidden', 'block', 'inline', 'inline-block', 'flex', 'inline-flex', 'grid', 'inline-grid', 'table', 'table-row', 'table-cell', 'contents', 'flow-root', 'list-item']);
+/** 이 폭에서 display를 정하는 클래스가 hidden인가. 폭을 단 것(md:·max-md:)이 달지 않은 것을 이기고, 폭이 여럿이면 좁게 고른 것이 이긴다 */
+export function hiddenAt(classes, width) {
+  let best = { rank: -1, name: '' };
+  for (const token of classes.split(/\s+/)) {
+    const parts = token.split(':');
+    const name = parts.pop();
+    if (!DISPLAYS.has(name)) continue;
+    let rank = 0;
+    const fits = parts.every((v) => {
+      const max = v.startsWith('max-');
+      const at = BREAKPOINTS[max ? v.slice(4) : v];
+      if (at === undefined) return false;
+      rank = Math.max(rank, max ? 10_000 - at : at);
+      return max ? width < at : width >= at;
+    });
+    if (fits && rank >= best.rank) best = { rank, name };
+  }
+  return best.name === 'hidden';
+}
+/** 미디어 질의를 폭으로만 답한다. 폭이 아닌 질의(움직임·색)는 맞지 않는다고 한다 */
+export function mediaMatches(query, width) {
+  const px = (n, unit) => Number(n) * (unit === 'px' ? 1 : 16);
+  const rules = [...query.matchAll(/\((min|max)-width:\s*([\d.]+)(px|rem|em)\)/g)].map(([, kind, n, unit]) => (kind === 'min' ? width >= px(n, unit) : width <= px(n, unit)));
+  rules.push(...[...query.matchAll(/\(width\s*(>=|<=|>|<)\s*([\d.]+)(px|rem|em)\)/g)].map(([, op, n, unit]) => ({ '>=': width >= px(n, unit), '<=': width <= px(n, unit), '>': width > px(n, unit), '<': width < px(n, unit) })[op]));
+  return rules.length > 0 && rules.every(Boolean);
+}
 /** 이 요소나 그 바깥이 사람에게 보이지 않게 가려졌는가(hidden·display:none·가리는 클래스·<Activity mode="hidden">) */
-export const isHidden = (node) => {
+export const isHidden = (node, width = screenWidth) => {
   for (let n = node; n; n = n.parent) {
     if (n.offscreen || (n.props.hidden !== undefined && n.props.hidden !== false && n.props.hidden !== null)) return true;
     if (n.props.style?.display === 'none' || n.props.style?.visibility === 'hidden') return true;
-    if ((n.getAttribute('class') ?? '').split(/\s+/).some((c) => c === 'hidden' || c === 'invisible')) return true;
+    const classes = n.getAttribute('class') ?? '';
+    if (classes.split(/\s+/).some((c) => c === 'invisible' || (width === null && c === 'hidden'))) return true;
+    if (width !== null && hiddenAt(classes, width)) return true;
   }
   return false;
 };
@@ -560,11 +593,13 @@ let versions = 0;
 /**
  * 새 문서로 화면 하나를 연다. screen은 load(파트너 앱 src 기준 경로)로 모듈을 가져와 그릴 요소를 돌려준다.
  * wide는 미디어 질의(matchMedia)가 모두 맞는 넓은 화면이다. 기본은 모두 맞지 않는 화면이다.
+ * width를 주면 그 폭의 화면이다: 미디어 질의가 폭으로 답하고, 그 폭에서 숨기는 클래스(max-md:hidden 등)의 요소는 가려진 것이다. 주지 않으면 폭마다의 클래스를 보지 않는다.
  * moves에는 문서 이동(location.replace)이 쌓인다. 묻는 창(confirm)과 location.assign은 부르면 실패한다.
  * hash는 처음 주소의 조각, env는 이 문서 동안의 환경 값(빌드 때 박히는 공개 값), nonce는 이 응답의 스크립트 nonce다.
  */
-export async function open(t, { pathname, search = '', hash = '', server, screen, storage = {}, wide = false, env = {}, nonce = 'bm9uY2Utb2YtdGhpcy1yZXNwb25zZQ==' }) {
+export async function open(t, { pathname, search = '', hash = '', server, screen, storage = {}, wide = false, width = null, env = {}, nonce = 'bm9uY2Utb2YtdGhpcy1yZXNwb25zZQ==' }) {
   const version = `?v=${++versions}`;
+  screenWidth = width;
   const moves = [];
   const localStorage = memoryStorage(storage);
   const win = eventTarget();
@@ -618,7 +653,7 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
   }
   const document = { ...doc, visibilityState: 'visible', hidden: false, activeElement: null, body: new Node('body', {}, null), documentElement: new Node('html', {}, null), contains: (node) => node?.isConnected === true, querySelector: (selector) => findScripts(selector)[0] ?? null, querySelectorAll: findScripts, getElementById: () => null, createElement: (tag) => Object.assign(new LooseElement(tag), { onDownload }), head: place, cookie: '' };
   Object.assign(document.body, place);
-  const window = { ...win, location, history, document, localStorage, sessionStorage: memoryStorage({}), navigator: globalThis.navigator, confirm: () => assert.fail('브라우저의 묻는 창(confirm)을 열었다'), matchMedia: () => ({ matches: wide, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame: drawLater, cancelAnimationFrame: notLater, performance: { now: () => 0, getEntriesByType: () => [] } };
+  const window = { ...win, location, history, document, localStorage, sessionStorage: memoryStorage({}), navigator: globalThis.navigator, confirm: () => assert.fail('브라우저의 묻는 창(confirm)을 열었다'), matchMedia: (query) => ({ matches: width === null ? wide : mediaMatches(query, width), media: query, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame: drawLater, cancelAnimationFrame: notLater, performance: { now: () => 0, getEntriesByType: () => [] } };
   const navigate = (to) => void moves.push(`router:${to}`);
   const globals = { window, document, localStorage, location, history, FormData: ScreenFormData, FileReader: ScreenFileReader, requestAnimationFrame: drawLater, cancelAnimationFrame: notLater, fetch: (u, i) => server.fetch(u, i), testNext: { pathname, search, nonce, router: { push: navigate, replace: navigate, refresh() {}, prefetch() {}, back() {} } } };
   const before = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
@@ -808,6 +843,7 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
     },
   };
   t.after(async () => {
+    screenWidth = null;
     root.close();
     for (const answer of Object.values(server.routes)) answer.release?.();
     await tick();

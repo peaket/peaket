@@ -176,8 +176,8 @@ export const PARTNER_SHOWS = {
   // 읽는 것이 없는 화면이다. 제목만 본다
   '/events/new': '새 공연 등록',
   '/products': 'LUMEN 공식 응원봉',
-  // 표가 없는 폭에서는 읽은 뒤에만 나오는 [송장 등록하기]를 본다. 주문 목록이 카드로 생기면 상품 이름이 보인다
-  '/products?tab=ship': /LUMEN 공식 응원봉|송장 등록하기/,
+  // 휴대폰 폭에서는 주문 카드의 글이다(MS-21). 고르기 칸의 선택지는 보이는 글로 세지 않는다
+  '/products?tab=ship': 'LUMEN 공식 응원봉',
   '/products?tab=settle': '토스페이먼츠 에스크로',
   '/products/new': '새 상품',
   '/products/orders': '1,204건',
