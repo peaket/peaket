@@ -213,6 +213,38 @@ describe('inv 적재 매핑', () => {
     expect(new Set(steps.map((s) => s.row.source_key)).size).toBe(steps.length);
   });
 
+  test('O-T43 ④ 입장 스캔은 티켓마다 여정 단계 ENTRY_SCAN 한 건으로 남고, 다시 온 같은 스캔은 늘지 않는다', () => {
+    const scan = (n: number, over: Record<string, unknown> = {}) =>
+      ticket({
+        ticketId: `ticket-${n}`,
+        accountId: n === 3 ? 'acct-recipient' : 'acct-1',
+        type: 'ENTRY_SCANNED',
+        scanId: `scan-${n}`,
+        scanResult: 'PASS',
+        gateZone: 'A',
+        direction: 'IN',
+        scannedAt: ms('2026-12-01T09:30:00.000Z') + n,
+        occurredAt: ms('2026-12-01T09:30:00.000Z') + n,
+        eventKey: `33333333-3333-7333-8333-33333333334${n}`,
+        ...over,
+      });
+    // 결제자 보유 둘과 받은 사람 보유 하나(O-T43의 표 셋), 비행기 모드 단말이 다시 올린 첫 스캔 하나
+    const mapped = [scan(1), scan(2), scan(3), scan(1)].map((e) => map('TicketEvent', e));
+    expect(mapped.map((m) => m.outcome)).toEqual(['LOADED', 'LOADED', 'LOADED', 'LOADED']);
+    const rows = mapped.flatMap((m) => m.rows);
+    expect(rows).toHaveLength(4);
+    expect(rows.slice(0, 3).map((x) => [x.table, x.row.step, x.row.ticket_id, x.row.account_id, x.row.order_id])).toEqual([
+      ['inv.inv_step', 'ENTRY_SCAN', 'ticket-1', 'acct-1', 'order-1'],
+      ['inv.inv_step', 'ENTRY_SCAN', 'ticket-2', 'acct-1', 'order-1'],
+      ['inv.inv_step', 'ENTRY_SCAN', 'ticket-3', 'acct-recipient', 'order-1'],
+    ]);
+    // 정렬 키가 같은 줄은 ReplacingMergeTree가 하나로 합친다
+    expect(new Set(rows.map((x) => invRowKey(x.table, x.row))).size).toBe(3);
+    // 잠금 여부와 사건 ID는 스캔 사건에 없고, 실어 보내도 행에 남지 않는다
+    const locked = map('TicketEvent', scan(1, { transferLocked: true, caseId: 'case-9' })).rows;
+    expect(locked).toEqual([mapped[0]!.rows[0]]);
+  });
+
   test('ST-T21 ② 홀드 행에 좌석·잡은 시각, 결제 행에 결제 수단 연결값·BIN이 있다', () => {
     const [holdRow] = rowsOf('HoldAttempt', hold());
     expect(holdRow).toMatchObject({
