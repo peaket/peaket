@@ -30,7 +30,7 @@
 - `GET /v1/scanner/events/{eventId}/package`: 기기·회차마다 고정 60초 창에 3번 [가정]. 넘으면 429 `scanner-package-rate-limited`와 `Retry-After`(창이 끝날 때까지 남은 초, 1 이상). 포트 `PackageRateLimiter.take({ eventId, deviceId, nowMs }): Promise<{ allowed: true } | { allowed: false; retryAfterSec: number }>`, 구현 `MemoryPackageRateLimiter`·`RedisPackageRateLimiter`(키 `scanner:package:{eventId}:{deviceId}`, 셈과 만료를 한 Lua로). Redis 오류면 막지 않는다(현장 입장이 먼저다). `ScannerGate.package`의 세 번째 인자가 기기 ID다.
 - `POST /v1/scanner/scans`의 예외 통과 권한은 **기록마다** 그 기록의 `scannerSessionId`로 본다. 지금 세션의 기록이면 요청의 역할·대리 여부, 아니면 `ScannerSessionCheck.check`의 `role`·`proxy`다. 세션이 끝났어도(`valid: false`) 역할이 `gate_lead`이고 대리가 아니며 회차와 기기가 맞으면 받는다. 세션을 못 찾거나 일반 스태프·대리면 지금처럼 403 `scanner-override-forbidden`이다. 확인 호출이 실패하면 503 `scanner-auth-unavailable`이다(앱이 다시 보낸다). 확인 스캔(`VERIFY`)도 같은 권한을 본다.
 - 저장소 판정: 예외 통과는 티켓이 있고 취소가 아니면 `PASS`와 보낸 사유(`OVERRIDE_*`)를 그대로 남기고 `OVERRIDE_REVIEW`를 단다. 구역·배치 모드·재입장·이미 입장으로 바꾸지 않는다.
-- `GateStatus.devices`(스캐너 경로만)에 그 회차에 배치가 없는 같은 파트너의 ACTIVE 기기를 `placement` 없이 더한다. 배치한 기기가 앞, 그다음 이름 차례다.
+- `GateStatus.devices`(스캐너 경로만)에 그 회차에 배치가 없는 같은 파트너의 ACTIVE 기기를 `placement` 없이 더한다. 배치한 기기가 앞이고 각각 이름 차례다. 메모리 저장소도 `placement.version`을 준다(앱이 If-Match에 쓴다).
 
 ### 앱(C) — `apps/scanner/src`
 
@@ -54,6 +54,8 @@
 | `telemetry/judge-rum.ts` | 판정 시간을 모아 `/_t/rum`으로 60초마다(`marks.scan_judge_ms`, 경로 `/scan`). 오프라인·실패면 최근 500건까지 메모리에 남긴다 |
 
 - ds `CameraView`에 선택 칸 `media`(네모 뒤에 까는 영상)를 더한다.
+
+- **시험 뒤 정한 것(2026-12-23)**: 근무 준비(`shift`)가 409 `no-placement`를 준다. 목록(`package`)은 배치를 보지 않는 지금 동작 그대로이고, 앱은 어느 쪽이 409여도 '배치 없음'으로 읽는다. 늦게 올라온 더 이른 예외 통과는 먼저 저장된 늦은 QR 입장을 중복으로 내린다(지금 규칙).
 
 ## 3. 수용 기준
 
@@ -96,11 +98,78 @@
 
 ## 실패 확인
 
+### 서버
+
+구현 전 트리(dba296267)에서 돌렸다. 실패는 모두 아래 까닭의 단언 실패이고, 불러오기 오류나 준비 단계 실패는 없다. `tsc --noEmit`은 ticket-svc가 통과한다.
+
+| 명령 | 결과 | 실패한 까닭 |
+| --- | --- | --- |
+| `pnpm --filter @peaket/ticket-svc test test/scanner-override-authority.test.ts` | 25개 중 16개 실패 | SW-09: 끝난 책임자 세션의 기록이 403이고, `VERIFY`는 권한을 보지 않아 200이며, 책임자 토큰이면 남의 기록도 200이고, 확인 실패가 503이 아니다. SW-10(메모리): 다른 구역·모드·모르는 키가 `REJECT`, 이미 입장이 `DUPLICATE`, 퇴장 기록 없음이 `NO_EXIT`이고, 늦게 온 이른 QR이 예외 통과를 내린다 |
+| `… test test/scanner-package-limit.test.ts` | 8개 중 8개 실패 | `MemoryPackageRateLimiter`·`RedisPackageRateLimiter`가 없고, 목록 요청이 한도를 부르지 않는다 |
+| `… test test/scanner-gate-devices.test.ts` | 4개 중 3개 실패 | 배치 없는 기기가 목록에 없고 차례가 기기 ID·넣은 차례다 |
+| `… test test/scanner-manage-http.test.ts` | 4개 중 1개 실패 | 있던 시험을 새 규칙으로 고친 것(아래). 두 번째 예외 통과가 아직 `REJECT`다 |
+| `pnpm --filter @peaket/identity-svc test test/scanner-token-staff.test.ts` | 4개 중 4개 실패 | 토큰은 200인데 응답에 `staff`가 없다 |
+| `pnpm --filter @peaket/ticket-svc test:integration test-int/scanner-web-fix.int.test.ts` | 23개 중 20개 실패 | 위와 같은 까닭이 PostgreSQL·Valkey·`start()` 조립에서도 난다 |
+| `node --test deploy/workloads/test/scanner-demo-headers.test.mjs` | 4개 중 4개 실패 | CSP에 `'wasm-unsafe-eval'`이 없고 지시문이 다르며 `Permissions-Policy`가 없다 |
+
+처음부터 통과하는 시험은 바뀌지 않는 규칙을 지키는 것이다: SW-09 ③·④·⑤(예외 통과)·⑥(예외 통과)·⑨·⑩, SW-10 ⑥·⑨·⑩, SW-11 ④.
+
+**바뀐 규칙 때문에 고친 있던 시험**
+
+- `scanner-manage-http.test.ts` 'SCR-052 책임자는 기기 현황의 모든 칸과…': 같은 티켓을 두 번 예외 통과하면 두 번째가 `ALREADY_IN`·`DUPLICATE`가 된다고 단언했다. 이제 거부로 바꾸지 않으므로(ADR-0521 결정 3) 입장 5 → 6, 거부 1 → 0, 미처리 표시 7 → 6과 4 → 3이다.
+- `device-approval.test.ts` '승인하면 세션을 만들고…': 토큰 응답이 세 칸뿐이라고 단언했다. `staff`를 떼고 나머지가 세 칸뿐인지 그대로 본다. 값은 `scanner-token-staff.test.ts`가 본다.
+- '예외 통과는 책임자만 403' 시험 셋(`scanner-gate`·`scanner-gate-http`·`scanner-gate-regression`)은 고치지 않았다. 세션 확인 포트가 없는 조립이라 지난 세션을 찾지 못해 403인 것이 새 규칙에서도 맞다.
+
+**계획에 없어 시험이 정한 것**(구현이 맞춘다)
+
+- 한도 포트를 넣는 칸 이름은 `ScannerWiring.packageLimiter`다(`limiter`는 이미 등록 시도 제한이 쓴다). 두 구현은 `modules/scanner/index.ts`가 내보내고, 생성자는 `new MemoryPackageRateLimiter()`, `new RedisPackageRateLimiter(redis)`다.
+- 닉네임은 `SessionStore.signupStateOf`나 `profileOf`(`account.nickname`)로 읽는다. 있던 시험이 `new PollScannerToken(store, registry, signer, clock)`로 만들므로 새 인자는 선택이어야 한다.
+- 기기 목록은 배치한 기기끼리도, 배치 없는 기기끼리도 이름 차례다.
+- 세션 답에 회차가 없거나 세션 확인 포트가 없으면 책임자로 보지 않는다(403).
+- 저장한 예외 통과는 나중에 온 더 이른 QR 입장도 거부로 내리지 못한다.
+
 ## 시험 결과
 
 ## 리뷰
 
 ### 시험 리뷰
+
+#### 서버
+
+대상은 186b64166이다. 바뀐 시험과 지금 구현을 읽어 견주고, 단위 시험 다섯 파일과 데모 헤더 시험을 돌렸다. 통합 시험은 돌리지 않고 읽기만 했다. 경로 머리 `T/`는 `services/ticket-svc/test/`, `TI/`는 `services/ticket-svc/test-int/`다.
+
+**고정 전에 꼭 고칠 것**
+
+| 번호 | 심각도 | 파일:줄 | 지적 | 고칠 방향 |
+| --- | --- | --- | --- | --- |
+| RV-01 | 높음 | `T/scanner-manage-http.test.ts:216`, `T/scanner-gate-devices-contract.ts:36` | §2는 메모리 저장소도 `placement.version`을 준다고 정했다(앱이 If-Match에 쓴다). 있던 시험은 `placement`가 `{ gateZone, mode }`와 똑같아야 한다고 단언해, 판을 더한 옳은 구현이 떨어진다. 새 계약은 `toMatchObject`에 판이 없어, 판을 빠뜨린 구현이 통과한다 | 216줄의 기대값에 `version: 1`을 더한다. 계약 ①의 배치한 기기에도 `version: 1`을 단언해 메모리와 PostgreSQL을 같이 본다. '바뀐 규칙 때문에 고친 있던 시험'에 까닭을 적는다 |
+| RV-02 | 중간 | `TI/scanner-web-fix.int.test.ts:187-193`·`:287`, `T/package-rate-limiter-contract.ts:26-30` | Redis 구현의 남은 초는 어디서나 1~60인지만 본다. 늘 60을 주는 구현이 통과한다. 정확한 값은 메모리 구현만 본다. §2의 뜻은 '창이 끝날 때까지 남은 초'다 | ⑨에서 만료를 2,000ms로 줄인 뒤 막힌 답의 `retryAfterSec`이 1 이상 2 이하인지 단언한다(지금은 `allowed`만 모은다) |
+| RV-03 | 중간 | `T/scanner-override-store-contract.ts` (SW-10 ①~⑩ 전체) | 퇴장(`OUT`) 예외 통과 시험이 없다. 지금 저장소는 입장 기록 없는 `OUT`을 `CHECK`·`NO_ENTRY_RECORD`로, 입장 모드 기기의 `OUT`을 `WRONG_ZONE`으로 바꾼다. §2는 티켓이 있고 취소가 아니면 늘 `PASS`와 보낸 사유다. `IN`만 고친 구현이 통과한다 | 입장 기록이 없는 티켓의 `OUT` 예외 통과가 `PASS`·보낸 사유·`OVERRIDE_REVIEW`만인지 계약에 더한다(배치 모드 `OUT`과 `IN` 둘 다) |
+| RV-04 | 중간 | `T/scanner-override-store-contract.ts` (SW-10 ⑧·⑨ 옆) | ADR-0521 결정 3과 §2 '시험 뒤 정한 것'은, 늦게 올라온 더 이른 예외 통과가 먼저 저장된 늦은 QR 입장을 중복으로 내린다고 정했다. 시험은 예외 통과가 먼저 저장된 차례(⑨)만 본다. 예외 통과가 중복 계산을 통째로 건너뛰는 구현이 통과하고, 그러면 두 번 입장한 티켓에 표시가 없다 | QR 입장을 저장하고 10분 이른 예외 통과를 올린다. 예외 통과는 `PASS`, QR은 `REJECT`·`ALREADY_IN`·`DUPLICATE`이고 새 표시는 `DUPLICATE`와 `OVERRIDE_REVIEW`인지 단언한다 |
+
+**고치면 좋지만 고정을 막지 않는 것**
+
+| 번호 | 심각도 | 파일:줄 | 지적 | 고칠 방향 |
+| --- | --- | --- | --- | --- |
+| RV-05 | 낮음 | `T/scanner-override-authority.test.ts:142-143` | 지금 세션의 답이 `gate_lead`인데 `proxy`가 참인 경우를 확인 스캔으로 보지 않는다. 예외 통과는 `scanner-gate-http.test.ts:230`이 본다. identity-svc는 대리면 역할을 `gate_staff`로 주므로 이중 방어다 | ⑥의 되풀이에 `{ role: 'gate_lead', proxy: true }`를 더한다 |
+| RV-06 | 낮음 | `T/scanner-override-authority.test.ts:151-158`·`:176-184` | 섞인 묶음은 토큰 없는 경우만, 책임자 토큰은 기록 하나인 경우만 본다. 책임자 토큰에 본인 기록과 일반 스태프 기록이 섞인 묶음이 없다 | ⑦의 묶음 맨 앞에 책임자 본인 기록을 하나 넣는다 |
+| RV-07 | 낮음 | `T/scanner-package-limit.test.ts:49` | 이름은 '네 번 넘게 받아도'인데 매번 새 회차·기기라, 장애 때 메모리 셈으로 물러나 막는 구현도 이 시험은 통과한다. 통합 ⑩은 같은 키라 잡는다 | 회차·기기를 되풀이 밖에서 한 번만 만든다 |
+| RV-08 | 낮음 | `T/scanner-gate-devices-contract.ts:60-65` | 기기 ID 차례는 막지만, 등록·배치한 차례가 이름 차례와 같아 넣은 차례로 주는 구현이 통과한다 | 이름이 늦은 기기를 먼저 등록하고 먼저 배치한다. ID 차례도 이름과 어긋나게 둔다 |
+
+**확인했으나 문제 없음**
+
+- **권한(SW-09)**: 다른 기기의 책임자 세션, 대리, 다른 회차, 회차 없는 답, 모르는 세션, 일반 스태프를 예외 통과·확인 스캔 둘 다에서 403과 저장 0건(스캔·표시·변경·Outbox)으로 본다. 요청자의 역할만 보는 구현은 ②·⑦에서, 묶음의 일부만 보고 받는 구현은 ⑨에서 떨어진다. 책임자 계정으로 적히는지도 본다.
+- **세션 대역**: 끝난 세션에도 역할·대리·회차·계정을 주고, 기기가 다르면 `{ valid: false }`만 주는 것이 실제 `CheckScannerSession`과 같다. gRPC 어댑터를 지나는 길은 통합 ⑫~⑭가 본다.
+- **확인 실패(SW-09 ⑧·⑩·⑭)**: 예외 통과·확인 스캔은 503과 저장 0건이고 다시 보내면 받는다. 보통 QR은 지금처럼 받는다.
+- **저장소 판정(SW-10)**: 다른 구역·모드·이미 입장·퇴장 기록 없음·모르는 키·취소 앞뒤·다른 회차의 단언이 offline-gate §7.1과 맞다. 메모리와 PostgreSQL에 같은 계약을 돌린다.
+- **기기 목록(SW-11 서버)**: 다른 파트너·폐기 기기·다른 회차에만 배치한 기기를 가르고, 파트너 콘솔 경로가 그대로인지 본다.
+- **한도(SW-18)**: 고정 창 경계(59,999ms·60,000ms), 동시 요청, 만료를 늘리지 않음, 연결이 닫힌 Redis, `start()` 조립의 429를 본다. 단언이 §6.3·openapi와 맞다.
+- **로그인 정보(SW-14 서버)**: `toStrictEqual`이라 계약 밖 칸이 더 있으면 떨어진다. 대리·닉네임 없음·조회 실패를 본다. 닉네임을 읽는 메서드 둘에 묶이지만 '실패 확인'에 적혀 있어 구현이 알 수 있다.
+- **데모 헤더(SW-22)**: 기대값이 생성기에서 오고 문서를 주는 두 경로를 다 본다. CI(`tools-check.yml`)에서 돈다. 앱이 뜨는지는 앱 몫이다.
+- **고친 있던 시험**: `scanner-manage-http`의 새 수(입장 6, 거부 0, 표시 6·3)는 ADR-0521 결정 3에서 나온다. `device-approval`은 `staff`만 떼고 나머지 칸을 그대로 똑같이 견주므로 약해지지 않았다.
+- **실패 까닭**: ticket-svc 단위 셋은 37개 중 27개, identity-svc는 새 시험 4개, 데모 헤더는 4개가 '실패 확인' 표에 적힌 까닭으로 실패한다. `device-approval`은 통과한다.
+
+판정: 고친 뒤 다시 본다. RV-01~RV-04를 고치기 전에는 서버 시험을 고정하지 않는다. RV-05~RV-08은 고정을 막지 않는다.
 
 ### 구현 리뷰
 
