@@ -1,4 +1,4 @@
-// 상품 주문에서 정산서와 '정산 대기' 금액까지 두 서비스를 이어 본다(계획 FEAT-partner-merch-money-2026-12-23 MV-01~MV-04, MV-06~MV-08, FR-062, POL-039).
+// 상품 주문에서 정산서와 '정산 대기' 금액까지 두 서비스를 이어 본다(계획 FEAT-partner-merch-money-2026-12-23 MV-01~MV-04, MV-06~MV-08, MV-17, FR-062, POL-039).
 // 정본: docs/features/settlement.md §4.5(정산 기준일 표, 금액과 수수료), ADR-0525 결정 1·2·4.
 // core-svc의 실제 HTTP와 payment-svc의 실제 원천 클라이언트(HttpProductSettlementSource)·Settlements를 한 자료로 잇는다. 그래서 두 서비스 사이의 칸 이름을 정하지 않는다.
 // 같은 시험을 메모리 저장소와 실제 PostgreSQL 두 벌로 돌린다(짝 가짜의 행동 짝). core는 core_app, payment는 앱 역할로 접속한다.
@@ -494,6 +494,56 @@ describe.each([
     expect(await awaiting(order.promoterId)).toBe(0);
     await w.patch(item.itemId, { status: 'DELIVERED' });
     expect(await awaiting(order.promoterId)).toBe(0);
+  });
+
+  /** 배송 완료 기록 없이 첫 주에 정산된 품목. 그 뒤 완료 기록이 들어오면 기준일이 셋째 주로 옮겨진다 */
+  const settledThenDelivered = async (more: (order: MerchOrderRecord) => MerchOrderItemRecord[] = () => []) => {
+    const order = orderOf(randomUUID());
+    const moved = itemOf(order, { status: 'SHIPPED', shippedAt: new Date(noon(WEEKS[0].due).getTime() - 15 * DAY) });
+    await w.insert(order, [moved, ...more(order)]);
+    await calculate(0);
+    expect(await gross(order.promoterId)).toEqual({ [WEEKS[0].from]: 10_000 + FEE });
+    await w.patch(moved.itemId, { status: 'DELIVERED', deliveredAt: deliveredFor(2) });
+    return order;
+  };
+
+  test('MV-17 ① 정산된 품목의 기준일이 다른 품목이 있는 주로 옮겨지면, 그 주 정산서에는 다른 품목만 든다. 같은 주를 다시 계산해도 같다', async () => {
+    const due = { status: 'DELIVERED', shippedAt: deliveredFor(2), deliveredAt: deliveredFor(2) } as const;
+    const order = await settledThenDelivered((o) => [itemOf(o, { ...due, unitAmount: 500 })]);
+    const another = orderOf(order.promoterId);
+    await w.insert(another, [itemOf(another, { ...due, unitAmount: 70 })]);
+    const once = { [WEEKS[0].from]: 10_000 + FEE, [WEEKS[2].from]: 500 + 70 + FEE };
+    for (const n of [2, 0, 1, 2] as const) {
+      await calculate(n);
+      expect(await gross(order.promoterId), `${n + 1}번째 주를 계산한 뒤`).toEqual(once);
+    }
+    expect(await awaiting(order.promoterId)).toBe(0);
+  });
+
+  test('MV-17 ② 옮겨진 주에 다른 품목이 없으면 그 주의 정산서를 만들지 않는다. 같은 주를 다시 계산해도 같다', async () => {
+    const order = await settledThenDelivered();
+    for (const n of [2, 0, 1, 2] as const) {
+      await calculate(n);
+      expect(await gross(order.promoterId), `${n + 1}번째 주를 계산한 뒤`).toEqual({ [WEEKS[0].from]: 10_000 + FEE });
+    }
+  });
+
+  test('MV-17 ③ 판매 뒤의 환급은 지금처럼 그 품목의 정산서에서 빼고, 먼저 정산된 품목이 있는 주문도 같다', async () => {
+    const order = orderOf(randomUUID());
+    const arrived = (n: WeekNo) => ({ status: 'DELIVERED', shippedAt: deliveredFor(n), deliveredAt: deliveredFor(n) }) as const;
+    const first = itemOf(order, { ...arrived(0), unitAmount: 1_000 });
+    await w.insert(order, [first, itemOf(order, { ...arrived(1), quantity: 2, refundedAmount: 4_000 })]);
+    for (const n of [0, 1] as const) await calculate(n);
+    const lines = async () => (await w.settlements.listProduct(order.promoterId, { limit: 20 })).items.map((s) => [s.periodStart, s.grossAmount, s.refundAmount, s.commissionAmount, s.commissionVat, s.payoutAmount]).sort();
+    const settled = [
+      [WEEKS[0].from, 4_000, 0, 400, 40, 3_560],
+      [WEEKS[1].from, 20_000, 4_000, 1_600, 160, 14_240],
+    ];
+    expect(await lines()).toEqual(settled);
+    // 정산이 끝난 뒤 환급된 품목은 이미 낸 정산서를 바꾸지도, 새 정산서에 들지도 않는다
+    await w.patch(first.itemId, { status: 'REFUNDED', refundedAmount: 1_000 });
+    for (const n of [0, 1, 2] as const) await calculate(n);
+    expect(await lines()).toEqual(settled);
   });
 
   test('[ASVS v5.0.0-8.2.2] MV-04 ① 판매자마다 제 금액만 세고, 남의 정산서가 내 배송비나 금액을 줄이지 않는다', async () => {

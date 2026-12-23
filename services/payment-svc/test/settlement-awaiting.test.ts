@@ -12,7 +12,7 @@ const NOW = Date.parse('2026-11-18T01:00:00.000Z');
 const PERIOD = { periodStart: '2026-11-09', periodEnd: '2026-11-15' };
 const SELLER = randomUUID();
 const TOKEN = 'awaiting-test-token';
-/** 목록이 와야 하는 시간의 위쪽 한계 [가정](계획 §6.3). 원천은 끝내 답하지 않는다 */
+/** 목록이 와야 하는 시간의 위쪽 한계 3초(MV-05). 원천은 끝내 답하지 않는다 */
 const LIST_LIMIT_MS = 3_000;
 
 let server: Server;
@@ -67,7 +67,7 @@ describe('MV-05 원천을 읽지 못해도 정산서 목록은 오고 금액은 
   });
 
   test(
-    '[ASVS v5.0.0-16.5.2] MV-05 ⑥ 원천이 답하지 않아도 정한 시간 안에 목록이 온다',
+    '[ASVS v5.0.0-16.5.2] MV-05 ⑥ 원천이 끝내 답하지 않아도 3초 안에 목록이 온다',
     async () => {
       answer = () => {};
       expect(await list()).toEqual(LISTED);
