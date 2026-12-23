@@ -154,7 +154,9 @@ describe('기기 승인 화면·승인 [GAT-220, I-T22]', () => {
       terminatedAt: null,
     });
     const token = await w.poll.run({ deviceCode: s.deviceCode, jkt: JKT });
-    expect(token).toEqual({ access_token: `staff-token-${NOW + 2 * HOUR}`, token_type: 'DPoP', expires_in: 7200 });
+    // staff 칸(ADR-0521 결정 6)의 값은 scanner-token-staff.test.ts(O-T54 SW-14)가 본다. 그 밖의 칸은 셋뿐이다
+    const { staff: _staff, ...grant } = token as typeof token & { staff?: unknown };
+    expect(grant).toEqual({ access_token: `staff-token-${NOW + 2 * HOUR}`, token_type: 'DPoP', expires_in: 7200 });
 
     const second = await started(w);
     await w.approvals.decide({ userCode: second.userCode, accountId: ACCOUNT, sessionId: 'fan-session-2', decision: 'APPROVE' });

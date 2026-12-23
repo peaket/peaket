@@ -215,12 +215,12 @@ describe('SCR-052 기기 현황·내 예외 통과', () => {
     expect(body.devices.find((d) => d.deviceId === DEVICE)).toEqual(
       expect.objectContaining({ deviceId: DEVICE, name: '동문-01', placement: { gateZone: '동문', mode: 'IN' }, ready: true, packageSeq: 7, lastSyncAt: new Date(LAST_SYNC_MS).toISOString(), pendingUploads: 2 }),
     );
-    // 회차 전체: LEAD 5건(A 두 번 + C·D·E)이지만 같은 방향 재스캔은 앞 기록을 REJECT로 내리므로 입장 수는 5,
-    // 예외 통과 기록은 6건(A 두 번 + B + C·D·E)이다
-    expect(body.entriesByZone).toEqual({ 동문: 5 });
-    expect(body.rejectsByReason).toEqual({ ALREADY_IN: 1 });
+    // 회차 전체: 예외 통과 6건(A 두 번 + B + C·D·E). 예외 통과는 이미 입장이어도 거부로 바뀌지 않으므로(ADR-0521 결정 3)
+    // 통과 기록도 6건이고 거부는 없다. 표시는 기록마다 OVERRIDE_REVIEW 하나씩이다
+    expect(body.entriesByZone).toEqual({ 동문: 6 });
+    expect(body.rejectsByReason).toEqual({});
     expect(body.openFlags).toBe(openFlagsOf());
-    expect(body.openFlags).toBe(7);
+    expect(body.openFlags).toBe(6);
     expect(body.boothCount).toBe(0);
     expect(body.overrideCount).toBe(6);
     expect(body.entryClosedAt).toBe(new Date(CLOSED_AT_MS).toISOString());
@@ -258,9 +258,9 @@ describe('SCR-052 기기 현황·내 예외 통과', () => {
       [TICKET_E]: 'WAITING',
     });
     const statusAfter = await scannerGet(`/v1/scanner/events/${EVENT}/devices`, LEAD_SESSION, LEAD);
-    // B(다른 책임자)·A의 두 번째·E(내 대기)·A 첫 스캔의 DUPLICATE 표시가 OPEN으로 남는다
+    // B(다른 책임자)·A의 두 번째·E(내 대기)의 표시가 OPEN으로 남는다
     expect((JSON.parse(statusAfter.payload) as { openFlags: number }).openFlags).toBe(openFlagsOf());
-    expect((JSON.parse(statusAfter.payload) as { openFlags: number }).openFlags).toBe(4);
+    expect((JSON.parse(statusAfter.payload) as { openFlags: number }).openFlags).toBe(3);
   });
 
   test('SCR-052 내 예외 통과 limit은 기본 50·최대 200이고 0·201·400·글자는 400이다', async () => {

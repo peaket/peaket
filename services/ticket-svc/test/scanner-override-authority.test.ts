@@ -1,0 +1,216 @@
+// 예외 통과·확인 스캔의 권한은 요청이 아니라 기록을 만든 세션으로 본다(O-T54 SW-09), 예외 통과의 저장소 판정(O-T54 SW-10, 메모리).
+// 정본: docs/features/offline-gate.md §6.5 '회차마다 나눠 올리기'·§7.1, ADR-0521 결정 2·3, 계획 docs/review/plans/FIX-scanner-web-2026-12-23.md §2.
+// PostgreSQL과 실제 gRPC 세션 확인은 test-int/scanner-web-fix.int.test.ts.
+import { randomUUID } from 'node:crypto';
+import type { ScannerSessionAnswer } from '@peaket/platform';
+import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { MemoryScannerGateStore } from '../src/modules/scanner/adapters/memory-scanner-gate-store.js';
+import { scannerHttpWorld, type ScannerHttpWorld, type Staff } from './scanner-http-world.js';
+import { overrideStoreContract } from './scanner-override-store-contract.js';
+
+const NOW = Date.parse('2026-12-23T10:00:00.000Z');
+const HOUR = 3_600_000;
+const LEAD = randomUUID();
+const STAFF = randomUUID();
+const PATH = '/v1/scanner/scans';
+
+let w: ScannerHttpWorld;
+let deviceSeq = 0;
+beforeAll(async () => {
+  w = await scannerHttpWorld({ nowMs: NOW });
+});
+afterAll(async () => {
+  await w?.close();
+});
+
+/** 시험마다 새 회차·기기·티켓을 써서 저장소에 남은 것이 섞이지 않게 한다 */
+async function scene() {
+  const eventId = randomUUID();
+  const deviceId = await w.device('동문-01');
+  await w.place(eventId, deviceId);
+  const ticketId = randomUUID();
+  w.gate.seedTicket({ ticketId, eventId, seatId: 'A-1', gateZone: '동문', status: 'ACTIVE' });
+  const session = (over: Partial<ScannerSessionAnswer> = {}, forDevice = deviceId): string => {
+    const id = randomUUID();
+    w.sessions.put(id, forDevice, { valid: true, role: 'gate_lead', proxy: false, eventId, accountId: LEAD, validFromMs: NOW - 2 * HOUR, validUntilMs: NOW + HOUR, ...over });
+    return id;
+  };
+  const scan = (scannerSessionId: string, over: Record<string, unknown> = {}) => ({
+    id: randomUUID(),
+    eventId,
+    ticketId,
+    scannerSessionId,
+    direction: 'IN',
+    method: 'OVERRIDE',
+    result: 'PASS',
+    reason: 'OVERRIDE_CAMERA',
+    gateZone: '동문',
+    scannedAtDevice: new Date(NOW - HOUR).toISOString(),
+    knownSeq: 0,
+    deviceSeq: ++deviceSeq,
+    ...over,
+  });
+  const seqBefore = w.gate.lastSeq(eventId);
+  const outboxBefore = w.gate.events.length;
+  return {
+    eventId,
+    deviceId,
+    ticketId,
+    session,
+    scan,
+    upload: (body: unknown[], staff?: Staff) => w.send('POST', PATH, deviceId, { body, ...(staff ? { staff } : {}) }),
+    /** 이 회차에 새로 저장된 것: 스캔·이상 표시·변경 기록·Outbox */
+    traces: () => ({
+      scans: [...w.gate.scans.values()].filter((s) => s.eventId === eventId).length,
+      flags: [...w.gate.flags.values()].filter((f) => f.eventId === eventId).length,
+      changes: w.gate.lastSeq(eventId) - seqBefore,
+      outbox: w.gate.events.length - outboxBefore,
+    }),
+  };
+}
+const NOTHING = { scans: 0, flags: 0, changes: 0, outbox: 0 };
+const typeOf = (r: { payload: string }) => (JSON.parse(r.payload) as { type?: string }).type;
+const flagKinds = (r: { payload: string }) => (JSON.parse(r.payload) as { flags: { kind: string }[] }).flags.map((f) => f.kind).sort();
+const FORBIDDEN = 'https://peaket.example/problems/scanner-override-forbidden';
+
+describe('O-T54 SW-09 예외 통과·확인 스캔의 권한은 기록을 만든 세션으로 본다', () => {
+  test('O-T54 SW-09 ① 끝난 책임자 세션의 예외 통과를 기기 인증만으로 올려도 받고, 그 책임자의 기록으로 남는다', async () => {
+    const s = await scene();
+    const record = s.scan(s.session({ valid: false }));
+    const r = await s.upload([record]);
+    expect(r.statusCode).toBe(200);
+    expect(JSON.parse(r.payload)).toMatchObject({ acceptedIds: [record.id] });
+    expect(flagKinds(r)).toEqual(['OVERRIDE_REVIEW']);
+    expect(w.gate.scans.get(record.id)).toMatchObject({ result: 'PASS', reason: 'OVERRIDE_CAMERA', method: 'OVERRIDE', staffAccountId: LEAD });
+  });
+
+  test('O-T54 SW-09 ② 끝난 책임자 세션의 예외 통과를 다른 일반 스태프의 토큰으로 올려도 받고, 올린 사람이 아니라 책임자의 기록이다', async () => {
+    const s = await scene();
+    const staff = { accountId: STAFF, sessionId: s.session({ role: 'gate_staff', accountId: STAFF }) };
+    const record = s.scan(s.session({ valid: false }));
+    const r = await s.upload([record], staff);
+    expect(r.statusCode).toBe(200);
+    expect(flagKinds(r)).toEqual(['OVERRIDE_REVIEW']);
+    expect(w.gate.scans.get(record.id)).toMatchObject({ result: 'PASS', staffAccountId: LEAD });
+  });
+
+  test('O-T54 SW-09 ③ 끝난 책임자 세션의 확인 스캔도 기기 인증만으로 받고 입장 상태를 바꾸지 않는다', async () => {
+    const s = await scene();
+    const record = s.scan(s.session({ valid: false }), { method: 'VERIFY', reason: undefined });
+    const r = await s.upload([record]);
+    expect(r.statusCode).toBe(200);
+    expect(flagKinds(r)).toEqual([]);
+    expect(w.gate.scans.get(record.id)).toMatchObject({ method: 'VERIFY', staffAccountId: LEAD });
+    const page = await w.gate.changes({ eventId: s.eventId, after: 0, limit: 100, nowMs: NOW });
+    expect(page.changes.map((c) => c.kind)).not.toContain('SCAN_STATE');
+  });
+
+  test('O-T54 SW-09 ④ 지금 로그인한 책임자 본인의 예외 통과·확인 스캔은 그대로 받는다', async () => {
+    const s = await scene();
+    const sessionId = s.session();
+    const records = [s.scan(sessionId), s.scan(sessionId, { method: 'VERIFY', reason: undefined })];
+    const r = await s.upload(records, { accountId: LEAD, sessionId });
+    expect(r.statusCode).toBe(200);
+    expect(JSON.parse(r.payload)).toMatchObject({ acceptedIds: records.map((x) => x.id) });
+  });
+
+  for (const method of ['OVERRIDE', 'VERIFY'] as const) {
+    test(`O-T54 SW-09 ⑤ 책임자 본인 세션이 아닌 ${method} 기록은 기기 인증만으로 올리면 403이고 아무것도 저장하지 않는다`, async () => {
+      const s = await scene();
+      const otherDevice = await w.device('서문-02');
+      const withoutEvent = randomUUID();
+      w.sessions.put(withoutEvent, s.deviceId, { valid: false, role: 'gate_lead', proxy: false, accountId: LEAD });
+      const cases: [string, string][] = [
+        ['끝난 일반 스태프 세션', s.session({ valid: false, role: 'gate_staff', accountId: STAFF })],
+        ['대리 승인 세션(역할은 gate_staff)', s.session({ valid: false, role: 'gate_staff', proxy: true })],
+        ['대리 표시가 붙은 책임자 답', s.session({ valid: false, proxy: true })],
+        ['다른 회차의 책임자 세션', s.session({ valid: false, eventId: randomUUID() })],
+        ['회차를 모르는 책임자 답', withoutEvent],
+        ['다른 기기의 책임자 세션', s.session({ valid: false }, otherDevice)],
+        ['모르는 세션', randomUUID()],
+      ];
+      for (const [what, sessionId] of cases) {
+        const r = await s.upload([s.scan(sessionId, { method })]);
+        expect(r.statusCode, what).toBe(403);
+        expect(typeOf(r), what).toBe(FORBIDDEN);
+        expect(s.traces(), what).toEqual(NOTHING);
+      }
+    });
+
+    test(`O-T54 SW-09 ⑥ 로그인한 일반 스태프·대리의 ${method}는 403이고 아무것도 저장하지 않는다`, async () => {
+      const s = await scene();
+      for (const proxy of [false, true]) {
+        const sessionId = s.session({ role: 'gate_staff', accountId: STAFF, proxy });
+        const r = await s.upload([s.scan(sessionId, { method })], { accountId: STAFF, sessionId });
+        expect(r.statusCode, `대리 ${proxy}`).toBe(403);
+        expect(typeOf(r), `대리 ${proxy}`).toBe(FORBIDDEN);
+        expect(s.traces(), `대리 ${proxy}`).toEqual(NOTHING);
+      }
+    });
+
+    test(`O-T54 SW-09 ⑦ 책임자 토큰으로 올려도 일반 스태프 세션이 만든 ${method} 기록은 403이고 아무것도 저장하지 않는다`, async () => {
+      const s = await scene();
+      const lead = { accountId: LEAD, sessionId: s.session() };
+      const r = await s.upload([s.scan(s.session({ valid: false, role: 'gate_staff', accountId: STAFF }), { method })], lead);
+      expect(r.statusCode).toBe(403);
+      expect(typeOf(r)).toBe(FORBIDDEN);
+      expect(s.traces()).toEqual(NOTHING);
+    });
+
+    test(`O-T54 SW-09 ⑧ 세션 확인이 실패하면 ${method} 묶음은 503 scanner-auth-unavailable이고 아무것도 저장하지 않으며, 되살아난 뒤 다시 보내면 받는다`, async () => {
+      const s = await scene();
+      const sessionId = s.session({ valid: false });
+      const record = s.scan(sessionId, { method });
+      w.sessions.down.add(sessionId);
+      const failed = await s.upload([record]);
+      expect(failed.statusCode).toBe(503);
+      expect(typeOf(failed)).toBe('https://peaket.example/problems/scanner-auth-unavailable');
+      expect(s.traces()).toEqual(NOTHING);
+      w.sessions.down.delete(sessionId);
+      const again = await s.upload([record]);
+      expect(again.statusCode).toBe(200);
+      expect(JSON.parse(again.payload)).toMatchObject({ acceptedIds: [record.id] });
+    });
+  }
+
+  test('O-T54 SW-09 ⑨ 책임자 기록에 일반 스태프의 예외 통과가 하나 섞이면 묶음 전체가 403이고 부분 저장이 없다', async () => {
+    const s = await scene();
+    const lead = s.session({ valid: false });
+    const staff = s.session({ valid: false, role: 'gate_staff', accountId: STAFF });
+    const r = await s.upload([s.scan(lead), s.scan(lead, { method: 'QR', reason: undefined }), s.scan(staff)]);
+    expect(r.statusCode).toBe(403);
+    expect(typeOf(r)).toBe(FORBIDDEN);
+    expect(s.traces()).toEqual(NOTHING);
+  });
+
+  test('O-T54 SW-09 ⑩ 보통 QR 기록만 있으면 세션 확인이 실패해도 지금처럼 받고 세션 밖 기록으로 표시한다', async () => {
+    const s = await scene();
+    const sessionId = s.session({ valid: false });
+    w.sessions.down.add(sessionId);
+    const r = await s.upload([s.scan(sessionId, { method: 'QR', reason: undefined })]);
+    expect(r.statusCode).toBe(200);
+    expect(flagKinds(r)).toEqual(['OUT_OF_SESSION']);
+  });
+
+  test('O-T54 SW-09 ⑪ 책임자 세션의 유효 구간 밖에 남긴 예외 통과는 버리지 않고 세션 밖 기록 표시를 함께 단다', async () => {
+    const s = await scene();
+    const r = await s.upload([s.scan(s.session({ valid: false, validUntilMs: NOW - HOUR - 1 }))]);
+    expect(r.statusCode).toBe(200);
+    expect(flagKinds(r)).toEqual(['OUT_OF_SESSION', 'OVERRIDE_REVIEW']);
+  });
+});
+
+const memory = new MemoryScannerGateStore();
+overrideStoreContract('메모리', () => ({
+  store: memory,
+  deviceId: randomUUID(),
+  ticket: async ({ eventId, gateZone, cancelledAtMs }) => {
+    const ticketId = randomUUID();
+    memory.seedTicket({ ticketId, eventId, seatId: 'A-1', gateZone, status: cancelledAtMs === undefined ? 'ACTIVE' : 'REFUNDED', ...(cancelledAtMs === undefined ? {} : { cancelledAtMs }) });
+    return ticketId;
+  },
+  saved: async (scanId) => {
+    const s = memory.scans.get(scanId);
+    return s && { result: s.result, reason: s.reason ?? null, flag: s.flag };
+  },
+}));
