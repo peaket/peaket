@@ -537,9 +537,9 @@
 
 FEAT-partner-merch-money-2026-12-23이 남긴 일(2026-12-23, R-1152):
 
-- 보통(Q-05): 어느 주의 상품 정산서가 이미 있으면 그 주에 뒤늦게 들어온 항목은 정산되지 않는다(payment-svc `settlement/application/settlements.ts`의 `calculateProduct`가 있는 정산서를 건너뛴다). 반품이 거절돼 돌아온 항목이 그렇다. 이런 항목은 '정산 대기'에 계속 남아 보인다. 반품 거절의 기준일을 확정일로 보는 정본 규칙(settlement §4.5)도 코드에 없다. 다음 주 정산서에 싣는 길을 정해 함께 고친다.
-- 높음(운영 배포 전에 고친다): 상품 정산서를 만든 뒤 환급된 품목이 미수금(파트너에게서 돌려받을 돈)으로 잡히지 않는다. 정본 settlement.md는 이미 계산한 상품의 환급을 `REFUND_AFTER_PAYOUT`으로 잡으라고 하는데, payment-svc `settlement/application/refunds-after-calculation.ts`는 회차 정산서만 훑는다. 위의 Q-05와 같은 자리라 한 묶음으로 한다.
-- 보통: 대기 금액의 원천(core-svc `GET /internal/v1/shop/product-settlement-awaiting`)이 그 판매자의 지난 주문까지 모두 보낸다. 이미 정산된 것은 payment-svc가 받은 뒤에 뺀다. 주문이 많이 쌓이면 2초 한도를 넘겨 '확인할 수 없음'이 될 수 있다. 큰 자료로 재고, 필요하면 이미 정산된 항목을 덜 보내는 길을 정한다.
+- ~~보통(Q-05): 어느 주의 상품 정산서가 이미 있으면 그 주에 뒤늦게 들어온 항목은 정산되지 않는다(payment-svc `settlement/application/settlements.ts`의 `calculateProduct`가 있는 정산서를 건너뛴다). 반품이 거절돼 돌아온 항목이 그렇다. 이런 항목은 '정산 대기'에 계속 남아 보인다. 반품 거절의 기준일을 확정일로 보는 정본 규칙(settlement §4.5)도 코드에 없다. 다음 주 정산서에 싣는 길을 정해 함께 고친다.~~ — **닫힘(2026-12-24, R-1155)**
+- ~~높음(운영 배포 전에 고친다): 상품 정산서를 만든 뒤 환급된 품목이 미수금(파트너에게서 돌려받을 돈)으로 잡히지 않는다. 정본 settlement.md는 이미 계산한 상품의 환급을 `REFUND_AFTER_PAYOUT`으로 잡으라고 하는데, payment-svc `settlement/application/refunds-after-calculation.ts`는 회차 정산서만 훑는다. 위의 Q-05와 같은 자리라 한 묶음으로 한다.~~ — **닫힘(2026-12-24, R-1155)**
+- 보통: 대기 금액의 원천(core-svc `GET /internal/v1/shop/product-settlement-awaiting`)이 그 판매자의 지난 주문까지 모두 보낸다. 이미 정산된 것은 payment-svc가 받은 뒤에 뺀다. 주문이 많이 쌓이면 2초 한도를 넘겨 '확인할 수 없음'이 될 수 있다. 큰 자료로 재고, 필요하면 이미 정산된 항목을 덜 보내는 길을 정한다. — **일부 닫힘(2026-12-24, R-1155)**: 정산서에 든 항목은 표시해 원천에서 뺀다. 배포 뒤 첫 계산이 옛 항목에 표시하기 전까지는 전과 같다. 큰 자료로 재는 일은 남았다.
 - 낮음(로컬만): 결제사가 `SIMULATOR`(로컬의 흉내 결제사)인 상품 주문이 정산 기준일을 지나면, 정산서 표가 `TOSS`·`PORTONE`만 받아(`settlement_statement_pg_check`) 그 주의 상품 정산 계산이 500으로 멈춘다. 운영에는 그런 주문이 없다.
 - 낮음(로컬만): `tools/local/dev-stack.mjs`는 core-svc가 준비되기를 기다리지 않고 payment-svc를 띄운다. payment-svc가 먼저 준비되면 첫 정산 점검이 연결에 실패하고, 다음 정기 계산까지 정산서가 없다.
 - 알아 둘 것: 교환권 열쇠(`PEAKET_MERCH_VOUCHER_KEY`)는 하나만 받는다. 바꾸면 이미 보인 교환권이 모두 틀린 값이 된다. 바꾸는 법은 `docs/security/secrets-and-keys.md`에 있다.
@@ -564,3 +564,12 @@ FEAT-partner-merch-money-2026-12-23이 남긴 일(2026-12-23, R-1152):
 - 예매자 명단의 PDF는 서버가 만들지 못해(503) 화면에서 뺐다. 계약에는 남아 있다.
 - `node tools/ci/app-role-grants.mjs check`가 identity-svc `staff_login_provider`의 DELETE 권한을 위반으로 낸다(구현 담당의 보고, 이 묶음과 상관없음). 푸시 전에 본다.
 - 배포: 정산서는 payment-svc → 게이트웨이 라우트 → 파트너 화면, 재입장은 core-svc(0095)가 파트너 화면보다 먼저, 현장 현황은 파트너 화면이 ticket-svc보다 먼저다.
+
+## FIX-product-settlement-late-items-2026-12-24 뒤에 남은 일(2026-12-24, R-1155)
+
+- 운영 배포 전: 반품 도착 확인·거절·환급(planning/03 §2.13 I11~I15)을 처리하는 경로가 없다. 만들 때 거절 확정이면 `return_resolved_at`, 환급이면 `merch_refund`의 `CANCELLED`를 적어야 ADR-0538의 규칙이 돈다. PEAKET이 부담하는 환급을 만들면 훑기에서 뺀다.
+- 소유자 결정: 반품 배송비를 빼고 환급한 항목은 정산서에 들지 않는다. 공제한 반품 배송비를 판매자에게 어떻게 줄지 정본에 없다.
+- 소유자 검토: 반품 거절의 기준일을 확정일과 원래 기준일 가운데 늦은 날로 정했다(ADR-0538 결정 3). 환급을 다시 읽는 구간 24시간은 [가정]이다.
+- 정산서 한 장에 그 기간보다 이른 기준일의 항목이 들 수 있는데 파트너 화면에 그 안내가 없다.
+- 새 인덱스(core 0096)의 실행 계획과 큰 자료의 속도를 재지 않았다.
+- 배포는 core-svc가 먼저, payment-svc가 나중이다.
