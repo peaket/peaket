@@ -113,8 +113,8 @@ beforeAll(async () => {
           {
             eventId: PENDING_EVENT,
             openAt: '2026-11-21T11:00:00.000Z',
-            startsAt: '2027-01-21T10:00:00.000Z',
-            endsAt: '2027-01-21T12:30:00.000Z',
+            startsAt: '2037-01-21T10:00:00.000Z',
+            endsAt: '2037-01-21T12:30:00.000Z',
             entryOpensAt: null,
             lobbyMinutes: 10,
             lobbyShuffle: true,
@@ -142,9 +142,9 @@ beforeAll(async () => {
       promoterId: A,
       venueId: null,
       openAt: new Date('2026-11-01T11:00:00Z'),
-      entryOpensAt: new Date('2026-12-20T09:30:00Z'),
-      startsAt: new Date('2026-12-20T10:00:00Z'),
-      endsAt: new Date('2026-12-20T12:00:00Z'),
+      entryOpensAt: new Date('2036-12-20T09:30:00Z'),
+      startsAt: new Date('2036-12-20T10:00:00Z'),
+      endsAt: new Date('2036-12-20T12:00:00Z'),
       perPersonLimit: 4,
       version: 7,
     },
@@ -154,8 +154,8 @@ beforeAll(async () => {
       promoterId: B,
       venueId: null,
       openAt: new Date('2026-11-02T11:00:00Z'),
-      startsAt: new Date('2026-12-21T10:00:00Z'),
-      endsAt: new Date('2026-12-21T12:00:00Z'),
+      startsAt: new Date('2036-12-21T10:00:00Z'),
+      endsAt: new Date('2036-12-21T12:00:00Z'),
     },
   ]);
 
@@ -288,8 +288,8 @@ describe('F-07-12 실제 PostgreSQL', () => {
     expect((d.pendingRevisionFields as string[]).sort()).toEqual(['addedEvents', 'eventChanges', 'salePolicy']);
     const events = d.events as Record<string, unknown>[];
     expect(events.map((e) => e.eventId)).toEqual([EVENT_ON, PENDING_EVENT]);
-    expect(events[0]).toMatchObject({ version: 7, pending: false, status: 'SCHEDULED', openAt: '2026-11-01T11:00:00.000Z', entryOpensAt: '2026-12-20T09:30:00.000Z' });
-    expect(events[1]).toMatchObject({ pending: true, version: 1, startsAt: '2027-01-21T10:00:00.000Z' });
+    expect(events[0]).toMatchObject({ version: 7, pending: false, status: 'SCHEDULED', openAt: '2026-11-01T11:00:00.000Z', entryOpensAt: '2036-12-20T09:30:00.000Z' });
+    expect(events[1]).toMatchObject({ pending: true, version: 1, startsAt: '2037-01-21T10:00:00.000Z' });
     const images = d.images as Record<string, unknown>[];
     expect(images.map((i) => [i.imageId, i.kind, i.version])).toEqual([
       [POSTER, 'POSTER', 2],
