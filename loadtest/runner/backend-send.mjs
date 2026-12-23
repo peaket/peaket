@@ -75,7 +75,7 @@ export const F0815_SENTRY_CANDIDATES = Object.freeze([
     freeTier: Object.freeze({ users: 1, errorsPerMonth: 5_000, replays: 50, alerts: 'email' }),
     paidUsdPerMonthAnnual: 26,
     paidErrorsPerMonth: 50_000,
-    apiFree: '미확인',
+    apiFree: '문서상 포함(실제 호출 미확인)',
     apiPaid: 'Team',
   }),
   Object.freeze({
@@ -100,6 +100,15 @@ export const F0815_SENTRY_CANDIDATES = Object.freeze([
     api: '미확인',
   }),
 ]);
+
+/** 소유자 결정(ADR-0472). 기준 ①~⑤의 판정이 아니라 도구 선택이다. */
+export const F0815_SENTRY_DECISION = Object.freeze({
+  tool: 'sentry-cloud',
+  decidedAt: '2026-12-06',
+  storage: 'US',
+  storageDecidedAt: '2026-12-16',
+  adr: 'ADR-0472',
+});
 
 export const F0815_SENTRY_CRITERIA = Object.freeze([
   Object.freeze({ id: 'overseas', label: '① 국외 이전 요건', question: '국외 이전 요건을 갖췄는가? 직접 설치는 국내 보관이라 해당 없다' }),
@@ -537,9 +546,9 @@ export function renderF0815Report() {
 
 | 후보 | ① 국외 이전 | ② 오류 피크 | ③ 가용성 | ④ 콘솔 API | ⑤ 연간 비용 | 판정 |
 | --- | --- | --- | --- | --- | --- | --- |
-| Sentry 클라우드 | 미확인 | 미측정 | 미확인 | 미확인 | 미계산 | 판정 못 함 |
-| Sentry 직접 설치 | 국내 보관 | 미측정 | 미확인 | 미확인 | 미계산 | 판정 못 함 |
-| GlitchTip 직접 설치 | 국내 보관 | 미측정 | 미확인 | 미확인 | 미계산 | 판정 못 함 |
+| Sentry 클라우드 | 미국 저장(ADR-0472) | 미측정 | 미확인 | 미확인 | 미계산 | 고름(소유자 결정 2026-12-06) |
+| Sentry 직접 설치 | 국내 보관 | 미측정 | 미확인 | 미확인 | 미계산 | 제외(소유자 결정 2026-12-06) |
+| GlitchTip 직접 설치 | 국내 보관 | 미측정 | 미확인 | 미확인 | 미계산 | 제외(소유자 결정 2026-12-06) |
 
 ## 3. M4 초안 2편
 
@@ -581,7 +590,51 @@ function passRows(markdown) {
   return String(markdown ?? '').split('\n').filter((line) => /\|\s*통과\s*\|/.test(line));
 }
 
-/** 보고서 뼈대 검증. 통과 행 0개·금지 수치 여섯·PII·내부 주소·선행 인용을 본다. */
+const RULE_VERDICTS = ['충족', '불충족', '조건부', '판정 못 함'];
+const RULE_BASES = ['문서 인용', '추정'];
+const RULE_CANDIDATES = ['직접 운영', 'AWS 관리형', 'Datadog'];
+
+/** 규칙 판정 표(R1~R3 × 후보 셋)의 행을 읽는다. */
+export function ruleVerdictRows(markdown) {
+  return String(markdown ?? '').split('\n')
+    .filter((line) => /^\| R[123] /.test(line))
+    .map((line) => {
+      const [rule, candidate, verdict, basis, reason, checkedAt] = line.split('|').slice(1, -1).map((cell) => cell.trim());
+      return { rule: rule.slice(0, 2), candidate, verdict, basis, reason, checkedAt };
+    });
+}
+
+/** 문서 판정이 든 보고서면 아홉 칸이 다 있고, 저마다 근거 종류·까닭·확인한 날이 있는지 본다. 뼈대면 보지 않는다. */
+export function ruleVerdictProblems(markdown) {
+  if (!hasRuleVerdicts(markdown)) return [];
+  const text = String(markdown);
+  const rows = ruleVerdictRows(text);
+  const problems = [];
+  for (const rule of ['R1', 'R2', 'R3']) {
+    for (const candidate of RULE_CANDIDATES) {
+      const count = rows.filter((row) => row.rule === rule && row.candidate === candidate).length;
+      if (count !== 1) problems.push(`규칙 판정 행이 하나가 아니다: ${rule} ${candidate} ${count}개`);
+    }
+  }
+  for (const row of rows) {
+    const name = `${row.rule} ${row.candidate}`;
+    if (!RULE_VERDICTS.includes(row.verdict)) problems.push(`${name}: 모르는 판정 ${row.verdict}`);
+    if (!RULE_BASES.includes(row.basis)) problems.push(`${name}: 근거 종류는 문서 인용이나 추정이다`);
+    if (!row.reason) problems.push(`${name}: 까닭이 없다`);
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(row.checkedAt ?? '')) problems.push(`${name}: 확인한 날이 없다`);
+    for (const [ref] of (row.reason ?? '').matchAll(/\[\d+\]/g)) {
+      if (!text.split('\n').some((line) => line.startsWith(`| ${ref} |`) && line.includes('https://'))) problems.push(`${name}: 근거 ${ref}의 주소가 없다`);
+    }
+  }
+  return problems;
+}
+
+/** 사람이 문서 판정을 적은 보고서인가. 도구가 뼈대로 덮어쓰지 않게 하는 데도 쓴다. */
+export function hasRuleVerdicts(markdown) {
+  return String(markdown ?? '').includes('### 1.1 규칙 판정');
+}
+
+/** 보고서 검증. 통과 행 0개·금지 수치 여섯·PII·내부 주소·선행 인용을 본다. */
 export function validateF0815Report(markdown) {
   const text = String(markdown ?? '');
   const reasons = [];
@@ -594,6 +647,7 @@ export function validateF0815Report(markdown) {
   if (!text.includes('판정 못 함')) reasons.push('판정 못 함 표시가 없다');
   if (containsPii(text)) reasons.push('PII가 있다');
   if (containsInternalAddress(text)) reasons.push('내부 주소가 있다');
+  reasons.push(...ruleVerdictProblems(text));
   reasons.push(...forbiddenOutsideNegation(text));
   return { ok: reasons.length === 0, reasons, passed: reasons.length === 0 };
 }
@@ -617,6 +671,7 @@ export function validateF0815Plan(plan) {
   if (p.sentry?.dsn !== '') reasons.push('sentry.dsn은 비어야 한다');
   if (p.sentry?.candidates !== 3) reasons.push('sentry.candidates는 3이어야 한다');
   if (p.sentry?.verdict !== '판정 못 함') reasons.push('sentry.verdict는 판정 못 함이어야 한다');
+  if (JSON.stringify(p.sentry?.decision) !== JSON.stringify(F0815_SENTRY_DECISION)) reasons.push('sentry.decision이 소유자 결정(ADR-0472)과 다르다');
   if (JSON.stringify(p.m4) !== JSON.stringify(['m4-control-gameday', 'm4-scaling-cost'])) reasons.push('m4 목록이 다르다');
   if (!Array.isArray(p.stopRules) || p.stopRules.length !== 10) reasons.push('stopRules는 10개여야 한다');
   else {

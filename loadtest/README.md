@@ -115,10 +115,11 @@ node loadtest/run.mjs v1 obs-compare --window 3g --judge <K8-K9-비용-입력.js
 ```bash
 node loadtest/run.mjs v1 backend-send --plan loadtest/plan/f0815-plan.json --check
 node loadtest/run.mjs v1 backend-send --plan loadtest/plan/f0815-plan.json --out .cache/peaket-f0815
-node loadtest/run.mjs v1 backend-send --plan loadtest/plan/f0815-plan.json --report docs/review/measurements/F-08-15.md
+node loadtest/run.mjs v1 backend-send --plan loadtest/plan/f0815-plan.json --report .cache/peaket-f0815/report.md
 ```
 
-- 판정은 끝까지 `미측정`·`판정 못 함`이고, 비용은 `[추정]`·`미계산`입니다. 통과를 만들지 않습니다.
+- 도구가 쓰는 뼈대의 판정은 `미측정`·`판정 못 함`이고, 비용은 `[추정]`·`미계산`입니다. 통과를 만들지 않습니다.
+- 규칙 R1~R3의 문서 판정은 `docs/review/measurements/F-08-15.md`에 사람이 적었습니다. `--report`는 이 판정이 든 파일을 덮어쓰지 않습니다.
 - M4 초안은 `docs/blog/m4-control-gameday.md`·`m4-scaling-cost.md`이고 게시는 소유자 몫입니다.
 - Docker 잠금은 `docker lane4-F-08-15` 한 자리만 씁니다(`docker-all` 금지). 실제 전송·측정은 측정 창 몫이며 이 명령은 실행하지 않습니다.
 - 정본·계획: `docs/observability.md` §1·§11, `docs/perf-ledger.md` §11, `docs/review/plans/F-08-15.md` §6~§10.

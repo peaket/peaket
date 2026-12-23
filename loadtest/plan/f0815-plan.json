@@ -33,6 +33,7 @@
     "dsn": "",
     "candidates": 3,
     "verdict": "판정 못 함",
+    "decision": { "tool": "sentry-cloud", "decidedAt": "2026-12-06", "storage": "US", "storageDecidedAt": "2026-12-16", "adr": "ADR-0472" },
     "criteria": ["overseas", "error-peak", "availability", "console-api", "annual-cost"],
     "lock": "F0815_SENTRY_LOCK",
     "beforeSend": "lockEvent"

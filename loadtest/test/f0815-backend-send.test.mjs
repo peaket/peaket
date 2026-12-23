@@ -3,7 +3,9 @@
 // 정본 값은 시험 안에 적고, 구현 상수를 가져오지 않는다.
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
+import os from 'node:os';
 import path from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 
@@ -402,7 +404,7 @@ test('F0815-4 ① Sentry 후보 셋·정본 사실·기준 다섯을 확인한�
   assert.equal(cloud.freeTier.replays, 50);
   assert.equal(cloud.freeTier.alerts, 'email');
   assert.equal(cloud.paidUsdPerMonthAnnual, 26);
-  assert.equal(cloud.apiFree, '미확인');
+  assert.equal(cloud.apiFree, '문서상 포함(실제 호출 미확인)');
   assert.equal(cloud.apiPaid, 'Team');
 
   const self = byId.get('sentry-self-hosted');
@@ -658,6 +660,75 @@ test('F0815-8 ② 보고서 검증이 증거 없는 통과·금지 수치 여섯
   assert.equal(mod.validateF0815Report(missing).ok, false);
 });
 
+test('F0815-8 ③ 규칙 판정 표가 R1~R3와 후보 셋을 근거 종류·주소·확인한 날과 함께 담는다', async () => {
+  const mod = need(await load());
+  const base = read(REPORT);
+  const verdicts = Object.fromEntries(mod.ruleVerdictRows(base).map((row) => [`${row.rule} ${row.candidate}`, `${row.verdict}/${row.basis}`]));
+  assert.deepEqual(verdicts, {
+    'R1 직접 운영': '충족/문서 인용',
+    'R1 AWS 관리형': '조건부/문서 인용',
+    'R1 Datadog': '판정 못 함/문서 인용',
+    'R3 직접 운영': '충족/문서 인용',
+    'R3 AWS 관리형': '충족/문서 인용',
+    'R3 Datadog': '불충족/문서 인용',
+    'R2 직접 운영': '충족/추정',
+    'R2 AWS 관리형': '불충족/추정',
+    'R2 Datadog': '판정 못 함/추정',
+  });
+  assert.match(base, /\| Sentry 클라우드 \|[^\n]*미국 저장[^\n]*고름\(소유자 결정 2026-12-06\) \|/);
+
+  const row = base.split('\n').find((line) => line.startsWith('| R3 ') && line.includes('| Datadog |'));
+  const broken = [
+    ['행 빠짐', base.replace(`${row}\n`, '')],
+    ['모르는 판정', base.replace(row, row.replace('| 불충족 |', '| 합격 |'))],
+    ['실측이라고 적음', base.replace(row, row.replace('| 문서 인용 |', '| 실측 |'))],
+    ['확인한 날 없음', base.replace(row, row.replace('| 2026-12-24 |', '|  |'))],
+    ['근거 주소 없음', base.replace(/^\| \[5\] \|.*\n/m, '')],
+  ];
+  for (const [name, markdown] of broken) {
+    assert.notEqual(markdown, base, `${name}: 보고서를 바꾸지 못했다`);
+    assert.equal(mod.validateF0815Report(markdown).ok, false, `${name}을 거부하지 않았다`);
+  }
+  assert.equal(mod.validateF0815Report(mod.renderF0815Report()).ok, true, '도구가 쓰는 뼈대가 검증에 걸린다');
+});
+
+test('F0815-8 ④ 보고서의 R2 금액이 비용 계산기의 결과와 같다', async () => {
+  const { backendCosts } = await import(pathToFileURL(path.join(ROOT, 'loadtest', 'runner', 'observability-compare.mjs')).href);
+  const f0814 = read(path.join(ROOT, 'docs', 'review', 'measurements', 'F-08-14.md'));
+  const input = JSON.parse(f0814.match(/```json\r?\n(\{"metrics".*\})\r?\n```/)[1]);
+  const result = backendCosts({ ...input, krwPerUsd: 1337.6, fxDate: '2026-12-23', priceDate: '2026-12-24' });
+  assert.equal(result.chosen, 'self');
+  const usd = (value) => value.toLocaleString('en-US', { minimumFractionDigits: 2, maximumFractionDigits: 2 });
+  const total = (id, factor) => usd(result.candidates.find((c) => c.id === id).items
+    .reduce((sum, item) => sum + item.annualUsd * (item.item.endsWith('-ops') ? factor : 1), 0));
+  const report = read(REPORT);
+  for (const factor of [0.5, 1, 1.5]) {
+    const line = `| ${factor}배 | ${total('self', factor)} \`[추정]\` | ${total('aws', factor)} \`[추정]\` | 직접 운영 |`;
+    assert.ok(report.includes(line), `보고서에 이 줄이 없다: ${line}`);
+  }
+});
+
+test('F0815-8 ⑤ 도구가 문서 판정이 든 보고서를 뼈대로 덮어쓰지 않는다', () => {
+  const dir = fs.mkdtempSync(path.join(os.tmpdir(), 'f0815-'));
+  try {
+    const target = path.join(dir, 'report.md');
+    const judged = read(REPORT);
+    fs.writeFileSync(target, judged);
+    const run = () => spawnSync(process.execPath, [path.join(ROOT, 'loadtest', 'run.mjs'), 'v1', 'backend-send', '--plan', PLAN_JSON, '--out', path.join(dir, 'out'), '--report', target], { cwd: ROOT, encoding: 'utf8' });
+    const refused = run();
+    assert.notEqual(refused.status, 0);
+    assert.match(`${refused.stdout}${refused.stderr}`, /덮어쓰지 않는다/);
+    assert.equal(read(target), judged);
+
+    fs.rmSync(target);
+    const written = run();
+    assert.equal(written.status, 0, written.stderr);
+    assert.match(read(target), /보고서 뼈대/);
+  } finally {
+    fs.rmSync(dir, { recursive: true, force: true });
+  }
+});
+
 test('F0815-9 ① 계획 JSON이 hours:4·입력·의존·보내기·Sentry·M4·중단 규칙 내용·잠금·경계를 담는다', async () => {
   const mod = need(await load());
   assert.equal(typeof mod.validateF0815Plan, 'function', 'validateF0815Plan 함수가 없다');
@@ -678,6 +749,8 @@ test('F0815-9 ① 계획 JSON이 hours:4·입력·의존·보내기·Sentry·M4�
   assert.equal(plan.sentry.dsn, '');
   assert.equal(plan.sentry.candidates, 3);
   assert.equal(plan.sentry.verdict, '판정 못 함');
+  assert.deepEqual(plan.sentry.decision, { tool: 'sentry-cloud', decidedAt: '2026-12-06', storage: 'US', storageDecidedAt: '2026-12-16', adr: 'ADR-0472' });
+  assert.equal(mod.validateF0815Plan({ ...plan, sentry: { ...plan.sentry, decision: { ...plan.sentry.decision, storage: 'EU' } } }).ok, false);
   assert.deepEqual(plan.m4, ['m4-control-gameday', 'm4-scaling-cost']);
   assert.equal(plan.stopRules.length, 10);
   assert.deepEqual(plan.stopRules.map((r) => r.id), ['STOP-01', 'STOP-02', 'STOP-03', 'STOP-04', 'STOP-05', 'STOP-06', 'STOP-07', 'STOP-08', 'STOP-09', 'STOP-10']);

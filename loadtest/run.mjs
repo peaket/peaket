@@ -63,7 +63,7 @@ import {
   renderF0814Report,
   traceStoreCosts,
 } from './runner/observability-compare.mjs';
-import { renderF0815Report, validateF0815Plan } from './runner/backend-send.mjs';
+import { F0815_SENTRY_DECISION, hasRuleVerdicts, renderF0815Report, validateF0815Plan } from './runner/backend-send.mjs';
 import { GENERATOR_RATE as ENTRY_GENERATOR_RATE, hostTags, runEntrySteps } from './runner/entry-scale.mjs';
 import { hostBetween, hostSnapshot } from './runner/host-metrics.mjs';
 import { CHECK_PHASES, checksFromSummary, executionSegments, generatorCount, mergeSummaries, withoutHistogramChecks } from './runner/merge.mjs';
@@ -3560,6 +3560,10 @@ async function runF0815Command(a) {
   const plan = JSON.parse(readFileSync(planPath, 'utf8').replace(/^\uFEFF/, ''));
   const checked = validateF0815Plan(plan);
   if (!checked.ok) throw new Error(`F-08-15 계획 검증 실패: ${checked.reasons.join('; ')}`);
+  const reportPath = a.report ? resolve(a.report) : null;
+  if (!a.check && reportPath && existsSync(reportPath) && hasRuleVerdicts(readFileSync(reportPath, 'utf8'))) {
+    throw new Error(`문서 판정이 든 보고서는 뼈대로 덮어쓰지 않는다: ${reportPath}`);
+  }
   if (a.check) {
     log(`F-08-15 backend-send: 계획 검증 통과 (${planPath}) — 전송·계정·설치 없음`);
     return { outDir: dirname(planPath), exitCode: 0 };
@@ -3580,7 +3584,8 @@ async function runF0815Command(a) {
     window: '3h-2',
     candidates: ['sentry-cloud', 'sentry-self-hosted', 'glitchtip-self-hosted'],
     verdict: '판정 못 함',
-    note: '무료 등급 API 범위·오류 피크·GlitchTip API 지원을 확인하지 못했다. 설치하지 않는다.',
+    decision: F0815_SENTRY_DECISION,
+    note: '도구는 소유자 결정으로 정했다. 오류 피크와 무료 등급 API의 실제 호출은 확인하지 못했다. 설치하지 않는다.',
   }, null, 2)}\n`);
   writeFileSync(join(outDir, 'manifest.json'), `${JSON.stringify({
     tool: 'backend-send',
@@ -3592,8 +3597,7 @@ async function runF0815Command(a) {
     lock: plan.lock,
     priorMeasurements: plan.priorMeasurements,
   }, null, 2)}\n`);
-  if (a.report) {
-    const reportPath = resolve(a.report);
+  if (reportPath) {
     mkdirSync(dirname(reportPath), { recursive: true });
     writeFileSync(reportPath, renderF0815Report());
   }
