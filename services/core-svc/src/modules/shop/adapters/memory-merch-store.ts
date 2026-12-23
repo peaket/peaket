@@ -1,7 +1,7 @@
 // shop 주문·정산 원천 메모리 저장소(단위 시험·개발).
 import type { MerchOrderStore } from '../domain/merch-ports.js';
-import type { AttendeeRecord, MerchOrderItemRecord, MerchOrderRecord, ProductSettlementItem } from '../domain/merch.js';
-import { productSettlementItems } from '../domain/merch.js';
+import type { AttendeeRecord, MerchOrderItemRecord, MerchOrderRecord, ProductSettlementItem, UnsettledOrder } from '../domain/merch.js';
+import { productSettlementItems, unsettledOrders } from '../domain/merch.js';
 
 export class MemoryMerchOrderStore implements MerchOrderStore {
   readonly orders = new Map<string, MerchOrderRecord>();
@@ -42,6 +42,15 @@ export class MemoryMerchOrderStore implements MerchOrderStore {
   async countAttendees(promoterId: string, eventId: string): Promise<{ bookings: number; tickets: number }> {
     const rows = this.#attendeeRows(promoterId, eventId);
     return { bookings: rows.length, tickets: rows.reduce((s, r) => s + r.quantity, 0) };
+  }
+
+  async listUnsettledOrders(promoterId: string): Promise<UnsettledOrder[]> {
+    return unsettledOrders(
+      [...this.items.values()].flatMap((item) => {
+        const order = this.orders.get(item.orderId);
+        return item.promoterId === promoterId && order?.promoterId === promoterId ? [{ item, order }] : [];
+      }),
+    );
   }
 
   async listSettlementItems(from: string, to: string): Promise<ProductSettlementItem[]> {

@@ -84,6 +84,24 @@ export interface ProductSettlementItem {
   returnStatus: MerchItemStatus;
   /** 티켓 연동 부가 상품이면 연결 회차 종료일 */
   eventEndsAt: string | null;
+  /**
+   * 처음 배송비. orderFee는 주문의 배송비(한 주문의 모든 줄이 같다), included는 그 가운데 이 줄의 grossAmount에 넣은 몫이다.
+   * 정산서 전체에서 한 번만 싣는 일은 정산서를 가진 payment-svc가 정한다(ADR-0525 결정 4)
+   */
+  shipping: { orderFee: number; included: number };
+}
+
+/** 결제됐고 취소·환급·반품 처리 중이 아닌 주문 항목 하나와 그 금액(수량 포함, 환급을 뺀 값, 배송비 없이). */
+export interface UnsettledCandidate {
+  itemId: string;
+  amount: number;
+}
+
+/** 정산 대기 금액의 원천: 한 주문의 남은 항목과 배송비. 이미 정산서에 든 것은 payment-svc가 뺀다(ADR-0525 결정 1) */
+export interface UnsettledOrder {
+  orderId: string;
+  shippingFee: number;
+  items: UnsettledCandidate[];
 }
 
 export interface AttendeeRecord {
@@ -114,11 +132,15 @@ export function addDays(date: string, days: number): string {
   return kstDateOnly(new Date(d.getTime() + days * 24 * 60 * 60 * 1000));
 }
 
+/** 결과가 나기 전에는(취소·환급은 끝까지) 정산하지 않는 항목 상태(settlement §4.5, ADR-0525 결정 2) */
+export const UNSETTLEABLE_ITEM_STATUSES = ['CANCELLED', 'REFUNDED', 'RETURN_REQUESTED', 'RETURN_RECEIVED', 'DISPUTED'] as const satisfies readonly MerchItemStatus[];
+
+const isSettleable = (item: Pick<MerchOrderItemRecord, 'status'>, order: Pick<MerchOrderRecord, 'status'>): boolean =>
+  order.status === 'PAID' && !(UNSETTLEABLE_ITEM_STATUSES as readonly MerchItemStatus[]).includes(item.status);
+
 /** 그날이 지나야 정산서에 들어간다(settlement §4.5 표). 넣지 않을 항목은 null이다. 주문 상태는 PAID만 보고 취소·환급은 항목 상태로 거른다(ADR-0300 결정 9) */
 export function settlementBasisDate(item: MerchOrderItemRecord, order: MerchOrderRecord): string | null {
-  if (order.status !== 'PAID' || order.pg === null) return null;
-  if (item.status === 'CANCELLED' || item.status === 'REFUNDED') return null;
-  if (item.status === 'RETURN_REQUESTED' || item.status === 'RETURN_RECEIVED' || item.status === 'DISPUTED') return null;
+  if (!isSettleable(item, order) || order.pg === null) return null;
   if (item.ticketLinked) {
     if (!item.eventEndsAt) return null;
     return addDays(kstDateOnly(item.eventEndsAt), 1);
@@ -139,6 +161,7 @@ export function settlementBasisDate(item: MerchOrderItemRecord, order: MerchOrde
 export function productSettlementItem(item: MerchOrderItemRecord, order: MerchOrderRecord, includeShipping = false): ProductSettlementItem | null {
   const basisDate = settlementBasisDate(item, order);
   if (!basisDate) return null;
+  const includedShipping = includeShipping ? order.shippingFee : 0;
   return {
     itemId: item.itemId,
     orderId: item.orderId,
@@ -149,13 +172,31 @@ export function productSettlementItem(item: MerchOrderItemRecord, order: MerchOr
     productId: item.productId,
     productName: item.productName,
     quantity: item.quantity,
-    grossAmount: item.unitAmount * item.quantity + (includeShipping && order.shippingFee > 0 ? order.shippingFee : 0),
+    grossAmount: item.unitAmount * item.quantity + includedShipping,
     refundedAmount: item.refundedAmount,
     commissionRateBp: item.commissionRateBp,
     basisDate,
     returnStatus: item.status,
     eventEndsAt: item.eventEndsAt?.toISOString() ?? null,
+    shipping: { orderFee: order.shippingFee, included: includedShipping },
   };
+}
+
+/** 한 판매자의 주문 항목을 정산 대기 금액의 원천으로 묶는다. 기준일은 보지 않는다(기준일이 없거나 지났어도 정산서에 들지 않았으면 대기다). */
+export function unsettledOrders(
+  rows: Iterable<{
+    item: Pick<MerchOrderItemRecord, 'itemId' | 'orderId' | 'status' | 'unitAmount' | 'quantity' | 'refundedAmount'>;
+    order: Pick<MerchOrderRecord, 'status' | 'shippingFee'>;
+  }>,
+): UnsettledOrder[] {
+  const byOrder = new Map<string, UnsettledOrder>();
+  for (const { item, order } of rows) {
+    if (!isSettleable(item, order)) continue;
+    const group = byOrder.get(item.orderId) ?? { orderId: item.orderId, shippingFee: order.shippingFee, items: [] };
+    group.items.push({ itemId: item.itemId, amount: item.unitAmount * item.quantity - item.refundedAmount });
+    byOrder.set(item.orderId, group);
+  }
+  return [...byOrder.values()];
 }
 
 /** 한 주문의 정산 항목. 배송비는 주문에 한 번만 더한다(정산 대상이 된 첫 품목에 붙인다). */

@@ -1,11 +1,11 @@
 // shop 주문·정산 원천 Drizzle 저장소. 내부 정산 원천은 core_app으로 읽는다.
 // 파트너 DB 역할(core_partner)은 굿즈 주문·주문 항목을 자기 테넌트 것만 읽기만 하고 넣기·고치기가 없다. 정산이 읽는 단가·수량·수수료율·상태를
 // 파트너 경로가 바꾸지 못하게 한다. 파트너 배송·반품 처리 경로를 만들 때 줄 칸과 주지 않을 칸은 ADR-0338 결정 3·5를 따른다.
-import { eq } from 'drizzle-orm';
+import { and, eq, notInArray } from 'drizzle-orm';
 import type { Database } from '@peaket/platform';
 import type { MerchOrderStore } from '../../domain/merch-ports.js';
-import type { MerchItemStatus, MerchOrderItemRecord, MerchOrderRecord, MerchPg, MerchPgStore, ProductSettlementItem } from '../../domain/merch.js';
-import { productSettlementItems } from '../../domain/merch.js';
+import type { MerchItemStatus, MerchOrderItemRecord, MerchOrderRecord, MerchPg, MerchPgStore, ProductSettlementItem, UnsettledOrder } from '../../domain/merch.js';
+import { productSettlementItems, unsettledOrders, UNSETTLEABLE_ITEM_STATUSES } from '../../domain/merch.js';
 import { merchOrder, merchOrderItem } from './schema.js';
 
 const toOrder = (row: typeof merchOrder.$inferSelect): MerchOrderRecord => ({
@@ -72,6 +72,38 @@ export class DrizzleMerchOrderStore implements MerchOrderStore {
       for (const row of productSettlementItems(items, order)) if (row.basisDate >= from && row.basisDate <= to) out.push(row);
     }
     return out.sort((a, b) => a.basisDate.localeCompare(b.basisDate) || a.itemId.localeCompare(b.itemId));
+  }
+
+  async listUnsettledOrders(promoterId: string): Promise<UnsettledOrder[]> {
+    // 화면이 열릴 때마다 부르므로 판매자는 질의에서 거르고(merch_order_item_promoter_event_idx) 셈에 쓰는 칸만 읽는다
+    const rows = await this.appDb.db
+      .select({
+        item: {
+          itemId: merchOrderItem.id,
+          orderId: merchOrderItem.orderId,
+          status: merchOrderItem.status,
+          unitAmount: merchOrderItem.unitAmount,
+          quantity: merchOrderItem.quantity,
+          refundedAmount: merchOrderItem.refundedAmount,
+        },
+        order: { status: merchOrder.status, shippingFee: merchOrder.shippingFee },
+      })
+      .from(merchOrderItem)
+      .innerJoin(merchOrder, eq(merchOrder.id, merchOrderItem.orderId))
+      .where(
+        and(
+          eq(merchOrderItem.promoterId, promoterId),
+          eq(merchOrder.promoterId, promoterId),
+          eq(merchOrder.status, 'PAID'),
+          notInArray(merchOrderItem.status, [...UNSETTLEABLE_ITEM_STATUSES]),
+        ),
+      );
+    return unsettledOrders(
+      rows.map(({ item, order }) => ({
+        item: { ...item, status: item.status as MerchItemStatus },
+        order: { ...order, status: order.status as MerchOrderRecord['status'] },
+      })),
+    );
   }
 
   async insertOrder(order: MerchOrderRecord, items: readonly MerchOrderItemRecord[]): Promise<void> {

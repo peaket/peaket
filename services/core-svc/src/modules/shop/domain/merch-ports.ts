@@ -7,7 +7,7 @@ import type {
   MerchRefundOpsConfirmRequest,
   MerchRefundOpsResendRequest,
 } from './merch-refund-ops.js';
-import type { MerchOrderItemRecord, MerchOrderRecord, ProductSettlementItem } from './merch.js';
+import type { MerchOrderItemRecord, MerchOrderRecord, ProductSettlementItem, UnsettledOrder } from './merch.js';
 import type {
   AcceptBody,
   CancelStatus,
@@ -34,6 +34,8 @@ import type {
 export interface MerchOrderStore {
   /** 정산 기준일이 [from, to]에 든 항목(상품 정산서 원천). */
   listSettlementItems(from: string, to: string): Promise<ProductSettlementItem[]>;
+  /** 한 판매자의 결제된 주문 가운데 정산할 수 있는 항목(정산 대기 금액의 원천). 다른 판매자의 줄은 읽지 않는다 */
+  listUnsettledOrders(promoterId: string): Promise<UnsettledOrder[]>;
   /** 시험·개발용 넣기(정산 원천 모양). 팬 주문은 ShopOrderStore.insertOrder로 만든다 */
   insertOrder(order: MerchOrderRecord, items: readonly MerchOrderItemRecord[]): Promise<void>;
 }
