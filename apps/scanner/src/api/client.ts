@@ -161,6 +161,14 @@ export function retryAfterSecOf(header: string | null): number | undefined {
   return header !== null && /^\d+$/.test(header.trim()) ? Number(header) : undefined;
 }
 
+/**
+ * 요청의 시간 제한 [가정]. 본문을 다 읽을 때까지 센다. 지나면 fetch가 연결 끊김처럼 거절되고(ScannerApiError가 아니다),
+ * 그 요청이 쥔 업로드 잠금과 근무 준비도 풀린다.
+ */
+export const REQUEST_TIMEOUT_MS = 10_000;
+const UPLOAD_TIMEOUT_MS = 20_000;
+const PACKAGE_TIMEOUT_MS = 30_000;
+
 const FLAG_PAGE_SIZE = 100;
 const FLAG_MAX_PAGES = 5;
 
@@ -204,7 +212,7 @@ export class ScannerApi {
   }
 
   package(eventId: string): Promise<ScannerPackageResponse> {
-    return this.#json<ScannerPackageResponse>('GET', `/v1/scanner/events/${encodeURIComponent(eventId)}/package`);
+    return this.#json<ScannerPackageResponse>('GET', `/v1/scanner/events/${encodeURIComponent(eventId)}/package`, undefined, PACKAGE_TIMEOUT_MS);
   }
 
   changes(eventId: string, after: number, limit?: number): Promise<ScannerChangesResponse> {
@@ -228,12 +236,17 @@ export class ScannerApi {
   }
 
   async uploadScans(scans: readonly Record<string, unknown>[]): Promise<{ acceptedIds: string[]; resyncRequired: boolean; staleIds: string[] }> {
-    return this.#json('POST', '/v1/scanner/scans', scans);
+    return this.#json('POST', '/v1/scanner/scans', scans, UPLOAD_TIMEOUT_MS);
   }
 
-  /** 큐 비움 보고(openapi putScannerEventQueueReport). 서버는 204 빈 본문이라 JSON을 읽지 않는다 */
-  async queueReport(eventId: string, pendingUploads: number): Promise<void> {
-    await this.#send('PUT', `/v1/scanner/queue-reports/${encodeURIComponent(eventId)}`, { pendingUploads });
+  /**
+   * 큐 비움 보고(openapi putScannerEventQueueReport). 서버는 204 빈 본문이라 JSON을 읽지 않는다.
+   * 답에 실린 서버 시각(Date 머리, ms)을 준다. 읽지 못하면 undefined다
+   */
+  async queueReport(eventId: string, pendingUploads: number): Promise<number | undefined> {
+    const res = await this.#send('PUT', `/v1/scanner/queue-reports/${encodeURIComponent(eventId)}`, { pendingUploads });
+    const serverMs = Date.parse(res.headers.get('date') ?? '');
+    return Number.isFinite(serverMs) ? serverMs : undefined;
   }
 
   devices(eventId: string): Promise<GateStatusView> {
@@ -242,7 +255,7 @@ export class ScannerApi {
 
   /** 기기 배치 바꾸기. If-Match는 내가 본 배치 판이고, 배치가 없던 기기는 0이다(그 사이 바뀌었으면 412) */
   async putPlacement(eventId: string, deviceId: string, placement: { gateZone: string; mode: 'IN' | 'OUT' }, version = 0): Promise<void> {
-    await this.#send('PUT', `/v1/scanner/events/${encodeURIComponent(eventId)}/device-placements/${encodeURIComponent(deviceId)}`, placement, { 'if-match': `"${version}"` });
+    await this.#send('PUT', `/v1/scanner/events/${encodeURIComponent(eventId)}/device-placements/${encodeURIComponent(deviceId)}`, placement, { headers: { 'if-match': `"${version}"` } });
   }
 
   async resolveFlag(flagId: string, status: 'OK' | 'SUSPECT' | 'UNDETERMINED', note?: string): Promise<void> {
@@ -257,19 +270,19 @@ export class ScannerApi {
     return this.#json('GET', `/v1/scanner/events/${encodeURIComponent(eventId)}/override-passes`);
   }
 
-  async #json<T>(method: string, path: string, body?: unknown): Promise<T> {
-    const res = await this.#send(method, path, body);
+  async #json<T>(method: string, path: string, body?: unknown, timeoutMs?: number): Promise<T> {
+    const res = await this.#send(method, path, body, { timeoutMs });
     return (await res.json()) as T;
   }
 
-  async #send(method: string, path: string, body?: unknown, extraHeaders: Record<string, string> = {}): Promise<Response> {
+  async #send(method: string, path: string, body?: unknown, o: { headers?: Record<string, string>; timeoutMs?: number } = {}): Promise<Response> {
     const url = `${this.#origin}${path}`;
     const token = this.#token;
     const proof = await dpopProof({ key: this.#key, method, url, ...(token !== undefined ? { token } : {}), nowMs: this.#now() });
     const headers: Record<string, string> = {
       dpop: proof,
       accept: 'application/json',
-      ...extraHeaders,
+      ...o.headers,
     };
     if (token !== undefined) headers.authorization = `DPoP ${token}`;
     if (body !== undefined) headers['content-type'] = 'application/json';
@@ -277,6 +290,7 @@ export class ScannerApi {
       method,
       headers,
       credentials: 'omit',
+      signal: AbortSignal.timeout(o.timeoutMs ?? REQUEST_TIMEOUT_MS),
       ...(body !== undefined ? { body: JSON.stringify(body) } : {}),
     });
     if (res.ok) return res;
@@ -286,8 +300,9 @@ export class ScannerApi {
       const p = (await res.json()) as { type?: string; title?: string };
       if (typeof p.type === 'string') type = p.type.replace(/^https:\/\/peaket\.example\/problems\//, '');
       if (typeof p.title === 'string') title = p.title;
-    } catch {
-      // 본문이 Problem이 아니면 상태만 남긴다
+    } catch (error) {
+      // 본문이 Problem이 아니면 상태만 남긴다. 본문을 읽다 끊기거나 시간이 지난 것은 답을 받지 못한 것이다
+      if (!(error instanceof SyntaxError)) throw error;
     }
     const auth = authErrorOf(res.headers.get('www-authenticate'));
     throw new ScannerApiError(res.status, type, title, auth, retryAfterSecOf(res.headers.get('retry-after')));

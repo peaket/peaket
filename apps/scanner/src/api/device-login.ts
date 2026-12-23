@@ -2,7 +2,7 @@
 // - 기기 키(DPoP, IndexedDB)로만 시작한다. 사람 토큰은 없다.
 // - 승인 뒤 받은 스태프 토큰은 만료 시각과 함께 key-store가 저장한다(재로그인·만료 처리).
 // - 교차 출처라 자격 증명(쿠키·인증서)을 싣지 않는다(credentials: 'omit', ADR-0065 결정 10).
-import { retryAfterSecOf } from './client.ts';
+import { REQUEST_TIMEOUT_MS, retryAfterSecOf } from './client.ts';
 import { dpopProof, type DpopKey } from './dpop.ts';
 import { scannerStaffOf, type ScannerStaff } from './staff.ts';
 
@@ -59,7 +59,9 @@ async function problemOf(res: Response): Promise<{ type: string; title: string }
       type: typeof p.type === 'string' ? p.type.replace(/^https:\/\/peaket\.example\/problems\//, '') : '',
       title: typeof p.title === 'string' ? p.title : '',
     };
-  } catch {
+  } catch (error) {
+    // 본문을 읽다 끊기거나 시간이 지난 것은 답을 받지 못한 것이다
+    if (!(error instanceof SyntaxError)) throw error;
     return { type: '', title: '' };
   }
 }
@@ -87,6 +89,7 @@ export async function startDeviceAuthorization(o: DeviceLoginOptions): Promise<D
     headers: { 'content-type': 'application/json', dpop: proof, accept: 'application/json' },
     body: '{}',
     credentials: 'omit',
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (!res.ok) throw errorOf(res, await problemOf(res));
   const v = (await res.json()) as Record<string, unknown>;
@@ -111,6 +114,7 @@ export async function pollDeviceToken(o: DeviceLoginOptions & { deviceCode: stri
     headers: { 'content-type': 'application/json', dpop: proof, accept: 'application/json' },
     body: JSON.stringify({ deviceCode: o.deviceCode }),
     credentials: 'omit',
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (res.status === 200) {
     const v = (await res.json()) as Record<string, unknown>;
@@ -121,7 +125,10 @@ export async function pollDeviceToken(o: DeviceLoginOptions & { deviceCode: stri
     return { accessToken: v.access_token, expiresIn: v.expires_in, ...(staff ? { staff } : {}) };
   }
   if (res.status === 400) {
-    const v = (await res.json().catch(() => ({}))) as Record<string, unknown>;
+    const v = (await res.json().catch((error: unknown) => {
+      if (!(error instanceof SyntaxError)) throw error;
+      return {};
+    })) as Record<string, unknown>;
     const code = typeof v.error === 'string' ? v.error : '';
     if (code === 'authorization_pending' || code === 'slow_down' || code === 'access_denied' || code === 'expired_token') {
       return Promise.reject(new DeviceLoginError(code, res.status, '', '', typeof v.interval === 'number' ? v.interval : undefined));
@@ -150,6 +157,7 @@ export async function enrollDevice(o: DeviceLoginOptions & { code: string }): Pr
     headers: { 'content-type': 'application/json', dpop: proof, accept: 'application/json' },
     body: JSON.stringify({ code: o.code }),
     credentials: 'omit',
+    signal: AbortSignal.timeout(REQUEST_TIMEOUT_MS),
   });
   if (!res.ok) {
     const p = await problemOf(res);

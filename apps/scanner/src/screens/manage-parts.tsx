@@ -381,8 +381,11 @@ export function FlagsPanel({
   onResolve(flagId: string, status: FlagResolution): Promise<void>;
 }) {
   const t = layout === "t";
+  // 가로 배치에서 보고 있는 표시. 목록이 새로 와도 남아 있으면 그대로 둔다(누르려던 결과가 다른 좌석에 기록되지 않게)
   const [selected, setSelected] = useState<string>();
-  if (flags.length === 0) return <EmptyFlags layout={layout} scanHref={scanHref} />;
+  const shown = flags.find((f) => f.id === selected) ?? flags.find((f) => !f.done) ?? flags[0];
+  if (shown && shown.id !== selected) setSelected(shown.id);
+  if (!shown) return <EmptyFlags layout={layout} scanHref={scanHref} />;
 
   const open = flags.filter((f) => !f.done);
   const summary = [zone, `처리 전 ${open.length}건`, `처리함 ${flags.length - open.length}건`].filter(Boolean).join(" · ");
@@ -390,7 +393,7 @@ export function FlagsPanel({
   const openBorder: CSSProperties = { border: "2px solid var(--warning)" };
 
   if (layout === "l") {
-    const sel = flags.find((f) => f.id === selected) ?? open[0] ?? flags[0]!;
+    const sel = shown;
     return (
       <div style={{ display: "grid", gridTemplateColumns: "minmax(0,1fr) minmax(0,1fr)", gap: 16, flex: 1 }}>
         <section className="col" style={{ gap: 8 }} aria-labelledby="h-list">

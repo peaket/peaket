@@ -85,8 +85,8 @@ function ScanBody({ view, layout, manageLink }: { view: LiveView; layout: Scanne
     video: camera.video,
     worker,
     reading: camera.status === "live" && verdict === undefined && !overriding,
-    onRead: (raw) => {
-      if (client) void liveRuntime.scan(raw, (i) => client.judge(i) as Promise<JudgeOutcome>);
+    onRead: (raw, readAtMs) => {
+      if (client) void liveRuntime.scan(raw, readAtMs, (i) => client.judge(i) as Promise<JudgeOutcome>);
     },
   });
   const announcement = useVerdictFeedback(verdict);
@@ -99,14 +99,15 @@ function ScanBody({ view, layout, manageLink }: { view: LiveView; layout: Scanne
   const cameraBroken = worker.broken || camera.status === "broken";
   const cameraBlocked = cameraBroken || camera.status === "denied" || camera.status === "waiting";
 
+  const retryCamera = worker.broken ? worker.retry : camera.retry;
   const instead = () => {
     if (cameraBroken) {
-      if (lead) return <OverrideInline layout={layout} source={source} onRetryCamera={worker.broken ? undefined : camera.retry} />;
-      return <CameraBrokenCard layout={layout} onRetry={worker.broken ? undefined : camera.retry} />;
+      if (lead) return <OverrideInline layout={layout} source={source} onRetryCamera={retryCamera} />;
+      return <CameraBrokenCard layout={layout} onRetry={retryCamera} />;
     }
     return <CameraPermissionCard layout={layout} onRetry={camera.status === "denied" ? camera.retry : undefined} />;
   };
-  const video = <video ref={camera.videoRef} playsInline muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />;
+  const video = <video ref={camera.videoRef} autoPlay playsInline muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />;
 
   return (
     <>

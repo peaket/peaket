@@ -65,9 +65,11 @@ export class ScanUploader {
   #timer: unknown;
   #timerAtMs: number | undefined;
   #chain: Promise<unknown> = Promise.resolve();
+  /** 서버가 기기를 거절했다 */
   #stopped: 'device-revoked' | 'device-unregistered' | undefined;
+  /** 앱이 멈췄다(로그아웃·막힘). 서버가 거절한 것과 가른다 */
+  #halted = false;
   #lastUploadAtMs: number | undefined;
-  #nextRetryAtMs: number | undefined;
   #signedOut = false;
   #resyncCalled = false;
 
@@ -77,7 +79,7 @@ export class ScanUploader {
 
   /** 큐에 쓴 뒤 부른다. 500건이면 바로, 아니면 5초 타이머를 건다 */
   async queued(): Promise<void> {
-    if (this.#stopped) return;
+    if (this.#idle) return;
     const pending = await this.#d.queue.count();
     if (pending >= BATCH) {
       this.#trigger();
@@ -89,7 +91,7 @@ export class ScanUploader {
   /** 지금 큐에 있는 기록을 500건씩 차례로 모두 보낸다 */
   flushNow(): Promise<{ sent: number; accepted: number; deferred: number; tokenCleared: boolean }> {
     this.#clearTimer();
-    if (this.#stopped) return Promise.resolve({ sent: 0, accepted: 0, deferred: 0, tokenCleared: false });
+    if (this.#idle) return Promise.resolve({ sent: 0, accepted: 0, deferred: 0, tokenCleared: false });
     const run = this.#chain.then(() => this.#exclusiveRun(true));
     this.#chain = run.then(
       () => undefined,
@@ -98,9 +100,14 @@ export class ScanUploader {
     return run;
   }
 
+  /** 더 보내지 않는다. 보내고 있는 묶음은 끝까지 처리한다 */
   stop(): void {
-    this.#stopped = 'device-revoked';
+    this.#halted = true;
     this.#clearTimer();
+  }
+
+  get #idle(): boolean {
+    return this.#halted || this.#stopped !== undefined;
   }
 
   #trigger(): void {
@@ -114,7 +121,7 @@ export class ScanUploader {
   }
 
   #schedule(atMs: number): void {
-    if (this.#stopped) return;
+    if (this.#idle) return;
     if (this.#timer !== undefined && this.#timerAtMs !== undefined && this.#timerAtMs <= atMs) return;
     this.#clearTimer();
     this.#timerAtMs = atMs;
@@ -142,10 +149,9 @@ export class ScanUploader {
     let accepted = 0;
     let tokenCleared = false;
     let failed = false;
-    let firstNextMs: number | undefined;
     /** 이번에 미룬 기록. 즉시 올리기는 다음 시각을 보지 않으므로 여기서 걸러 같은 바퀴에 다시 보내지 않는다 */
     const deferred = new Set<string>();
-    rounds: while (!this.#stopped) {
+    rounds: while (!this.#idle) {
       const due = await this.#d.queue.due(all ? Number.MAX_SAFE_INTEGER : this.#d.now(), BATCH + deferred.size);
       const batch = due.filter((r) => !deferred.has(r.id)).slice(0, BATCH);
       if (batch.length === 0) break;
@@ -158,28 +164,25 @@ export class ScanUploader {
           this.#lastUploadAtMs = this.#d.now();
         } else {
           failed = true;
-          const at = outcome.nextAtMs ?? this.#d.now();
-          if (firstNextMs === undefined || at < firstNextMs) firstNextMs = at;
           for (const r of group.records) deferred.add(r.id);
         }
         if (!outcome.goOn) break rounds;
       }
     }
-    this.#nextRetryAtMs = sent === 0 ? this.#nextRetryAtMs : failed ? firstNextMs : undefined;
     const pending = await this.#d.queue.count();
+    const left = pending > 0 ? await this.#d.queue.due(Number.MAX_SAFE_INTEGER, pending) : [];
     const state: UploadState = {
       pending,
-      failed: pending > 0 && (failed || this.#nextRetryAtMs !== undefined),
+      // 앞 바퀴에 거절된 기록이 남아 있으면 이번에 다른 기록이 올라갔어도 실패다
+      failed: pending > 0 && (failed || left.some((r) => r.attempts > 0)),
       ...(this.#lastUploadAtMs !== undefined ? { lastUploadAtMs: this.#lastUploadAtMs } : {}),
       ...(this.#stopped ? { stopped: this.#stopped } : {}),
     };
     this.#d.onState(state);
-    if (this.#stopped) {
-      this.#clearTimer();
-    } else if (pending > 0) {
-      this.#schedule(this.#nextRetryAtMs ?? this.#d.now() + DEBOUNCE_MS);
-    } else {
-      this.#clearTimer();
+    this.#clearTimer();
+    if (left.length > 0) {
+      const debouncedAtMs = this.#d.now() + DEBOUNCE_MS;
+      this.#schedule(left.reduce((at, r) => Math.min(at, r.attempts > 0 ? r.nextAttemptAtMs : debouncedAtMs), Number.POSITIVE_INFINITY));
     }
     return { sent, accepted, deferred: sent - accepted, tokenCleared };
   }
@@ -278,9 +281,12 @@ export async function logoutAfterFlush(
     handle = setTimer(resolve, timeoutMs);
   });
   const work = (async () => {
-    for (let i = 0; i < 100; i++) {
+    // 줄어들지 않으면 남은 것은 지금 받지 않는 기록이다. 같은 요청을 되풀이하지 않는다
+    for (let before = await d.queue.count(); before > 0; ) {
       await d.uploader.flushNow();
-      if ((await d.queue.count()) === 0) return;
+      const after = await d.queue.count();
+      if (after >= before) return;
+      before = after;
     }
   })();
   await Promise.race([work, timeout]);

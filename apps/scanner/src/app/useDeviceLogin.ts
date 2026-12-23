@@ -4,9 +4,10 @@
 import { useCallback, useEffect, useState } from 'react';
 import { DeviceLoginError, pollDeviceToken, qrDataUrlOf, startDeviceAuthorization, type DeviceAuthorization, type ScannerTokenGrant } from '../api/device-login';
 import type { DpopKey } from '../api/dpop';
-import { clearStaffToken, ensureDeviceKey, saveStaffSession } from '../api/key-store';
+import { ensureDeviceKey } from '../api/key-store';
 import { SCANNER_API_ORIGIN } from '../api/config';
 import type { ScannerStaff } from '../api/staff';
+import { liveRuntime } from './live-runtime';
 
 /** 거부 뒤 새 코드를 받기까지. 거부가 되풀이돼도 요청이 몰리지 않게 한다 */
 const AFTER_REJECT_MS = 1_000;
@@ -56,9 +57,7 @@ export function useDeviceLogin(): DeviceLogin {
 
   const restart = useCallback(() => setAttempt((n) => n + 1), []);
   const logout = useCallback(() => {
-    void clearStaffToken()
-      .catch(() => undefined)
-      .then(restart);
+    void liveRuntime.signOut().then(restart);
   }, [restart]);
   return { view, restart, logout };
 }
@@ -82,7 +81,7 @@ async function runLogin(flow: Flow): Promise<void> {
     if (!flow.isActive()) return;
     if (typeof grant === 'object') {
       const { accessToken, expiresIn, staff } = grant;
-      await saveStaffSession({ token: accessToken, expiresAtMs: Date.now() + expiresIn * 1_000, ...(staff ? { staff } : {}) });
+      await liveRuntime.signIn({ token: accessToken, expiresAtMs: Date.now() + expiresIn * 1_000, ...(staff ? { staff } : {}) });
       flow.show({ phase: 'approved', ...(staff ? { staff } : {}) });
       return;
     }

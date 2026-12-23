@@ -55,8 +55,11 @@ export function useLiveManage(view: LiveView): LiveManage {
     reload: () => void load(),
     resolveFlag: async (flagId, status) => {
       await controller?.resolveFlag(flagId, status);
+      // 처리하기 전에 시작한 다시 받기는 옛 값을 싣고 온다. 버리고 새로 받는다
+      loadNo.current += 1;
       setLoaded((previous) => previous && { ...previous, snap: withResolved(previous.snap, flagId, status) });
       // 근무 화면(SCR-035)의 표도 같은 결과를 보인다
+      void load();
       await liveRuntime.refreshFlags();
     },
     authorizeBooth: async (code) => (controller ? controller.authorizeBooth(code) : { kind: "error" }),

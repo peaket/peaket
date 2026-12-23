@@ -1,6 +1,6 @@
 // 판정 → 기기 일련번호 → 스캔 큐 → 입장 상태 → 저장의 차례(offline-gate §6.4 '쓰는 차례', 계획 §3).
 // 큐 쓰기는 strict다(ScanQueue.put이 트랜잭션 complete 뒤에 끝난다). 판정 중 예외는 다시 찍기다.
-import type { PackageState } from '../storage/package-state.ts';
+import type { EntryState, PackageState } from '../storage/package-state.ts';
 import { withLocalEntry } from '../storage/package-state.ts';
 import type { PackageStore } from '../storage/package-store.ts';
 import type { ScanQueue } from '../storage/scan-queue.ts';
@@ -115,7 +115,7 @@ function firstStage(o: JudgeOutcome): boolean {
 /** 기록 한 건을 쓰는 데 드는 것(스캔과 예외 통과가 같다) */
 export interface ScanRecordDeps {
   state: PackageState;
-  store: PackageStore;
+  store: Pick<PackageStore, 'nextDeviceSeq' | 'saveEntry'>;
   queue: ScanQueue;
   nowMs: number;
   clockOffsetMs: number;
@@ -123,7 +123,7 @@ export interface ScanRecordDeps {
 }
 
 /**
- * 쓰는 차례(§6.4): deviceSeq → 스캔 큐(strict) → 입장 상태 → 저장. 던지지 않는다.
+ * 쓰는 차례(§6.4): deviceSeq → 스캔 큐(strict) → 입장 상태 → 그 티켓의 한 줄 저장. 던지지 않는다.
  * - deviceSeq나 큐 쓰기가 실패하면 recorded 거짓이고 상태가 그대로다. 부르는 쪽은 통과를 보이지 않는다
  * - 큐 뒤의 저장이 실패해도 기록은 큐에 있으므로 recorded 참이다(persisted 거짓)
  */
@@ -155,14 +155,11 @@ export async function recordScan(
     return { state: d.state, recorded: false, persisted: false };
   }
   if (!o.entered) return { state: d.state, recorded: true, persisted: true };
-  const state = withLocalEntry(d.state, o.entered.ticketId, {
-    lastDirection: o.entered.direction,
-    lastAtMs: correctedMs,
-    gateZone: d.state.placement.gateZone,
-    source: 'LOCAL',
-  });
+  const { ticketId, direction } = o.entered;
+  const entry: EntryState = { lastDirection: direction, lastAtMs: correctedMs, gateZone: d.state.placement.gateZone, source: 'LOCAL' };
+  const state = withLocalEntry(d.state, ticketId, entry);
   try {
-    await d.store.save(state);
+    await d.store.saveEntry(state.eventId, ticketId, entry);
     return { state, recorded: true, persisted: true };
   } catch {
     return { state, recorded: true, persisted: false };
@@ -217,16 +214,15 @@ export async function runScan(
 }
 
 /**
- * 같은 QR 글자가 판정 뒤 windowMs 안에 다시 읽히면 버린다(카메라가 같은 화면을 여러 번 읽는다).
- * 버릴 것이면 true. 다른 글자는 바로 판정한다.
+ * 같은 QR 글자가 windowMs 안에 다시 읽히면 버린다(카메라가 같은 화면을 여러 번 읽고, 두 장이 번갈아 읽히기도 한다).
+ * 버릴 것이면 true. 지난 글자는 부를 때마다 지워 메모리에 쌓이지 않는다.
  */
 export function createSameQrFilter(windowMs = 3_000): (raw: string, nowMs: number) => boolean {
-  let lastRaw: string | undefined;
-  let lastAtMs = 0;
-  return (raw: string, nowMs: number) => {
-    if (lastRaw === raw && nowMs - lastAtMs < windowMs) return true;
-    lastRaw = raw;
-    lastAtMs = nowMs;
+  const seenAtMs = new Map<string, number>();
+  return (raw, nowMs) => {
+    for (const [text, atMs] of seenAtMs) if (nowMs - atMs >= windowMs) seenAtMs.delete(text);
+    if (seenAtMs.has(raw)) return true;
+    seenAtMs.set(raw, nowMs);
     return false;
   };
 }

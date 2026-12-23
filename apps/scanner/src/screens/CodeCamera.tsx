@@ -48,7 +48,7 @@ export function CodeCamera({
     },
   });
 
-  const failed = camera.status === "denied" || camera.status === "broken";
+  const failed = worker.broken || camera.status === "denied" || camera.status === "broken";
   const notice = () => {
     if (worker.broken) return "이 기기에서는 QR을 읽을 수 없습니다. 코드를 직접 넣어 주세요";
     if (camera.status === "waiting") return "카메라 권한을 허용하면 QR을 읽습니다";
@@ -62,7 +62,7 @@ export function CodeCamera({
         label={label}
         frameWidth={frameWidth}
         style={{ alignContent: "center", rowGap: 8, borderRadius: 12, ...style }}
-        media={<video ref={camera.videoRef} playsInline muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
+        media={<video ref={camera.videoRef} autoPlay playsInline muted style={{ width: "100%", height: "100%", objectFit: "cover" }} />}
       >
         <p className="t-md fw-b" style={{ textAlign: "center" }}>
           {guide}
@@ -71,8 +71,8 @@ export function CodeCamera({
       <p className="t-sm fw-b" role="status">
         {notice()}
       </p>
-      {failed && !worker.broken ? (
-        <button className="btn btn-outline btn-block" type="button" style={{ minHeight: 44 }} onClick={camera.retry}>
+      {failed ? (
+        <button className="btn btn-outline btn-block" type="button" style={{ minHeight: 44 }} onClick={worker.broken ? worker.retry : camera.retry}>
           <i className="ic ic-refresh" aria-hidden="true" />
           카메라 다시 켜기
         </button>

@@ -14,7 +14,8 @@ export interface DeviceSyncDeps {
   queue: ScanQueue;
   /** 늘 토큰 없이 부른다 */
   port: UploadPort;
-  queueReport(eventId: string, pendingUploads: number): Promise<void>;
+  /** 답에 실린 서버 시각(ms). 읽지 못했으면 undefined */
+  queueReport(eventId: string, pendingUploads: number): Promise<number | undefined>;
   /** 로그인한 실행 고리가 돌고 있는가(그쪽이 큐를 올린다) */
   active(): boolean;
   /** 기기 시각(ms) */
@@ -25,43 +26,70 @@ export interface DeviceSyncDeps {
 
 export class DeviceSync {
   readonly #d: DeviceSyncDeps;
-  #running: Promise<void> | undefined;
+  #uploading: Promise<void> | undefined;
+  #reporting: Promise<void> | undefined;
 
   constructor(d: DeviceSyncDeps) {
     this.#d = d;
   }
 
-  /** 한 바퀴. 던지지 않고, 돌고 있으면 그 바퀴를 함께 기다린다 */
-  tick(): Promise<void> {
-    this.#running ??= this.#run().finally(() => {
-      this.#running = undefined;
-    });
-    return this.#running;
+  /**
+   * 한 바퀴. 던지지 않는다. 올리기와 마감 보고는 따로 돌아, 답이 늦은 올리기가 기록이 없는 회차의 보고를 막지 않는다.
+   * 이번에 다 올라간 회차는 올리기가 끝난 뒤 바로 보고한다.
+   */
+  async tick(): Promise<void> {
+    const uploading = this.#upload();
+    const tried = new Set<string>();
+    await this.#reportClosed(tried);
+    await uploading;
+    await this.#reportClosed(tried);
   }
 
-  async #run(): Promise<void> {
-    if (!this.#d.active()) {
-      const upload = () => runBackgroundUpload({ queue: this.#d.queue, port: this.#d.port, nowMs: this.#d.now() });
-      await (this.#d.exclusive ? this.#d.exclusive(upload) : upload()).catch(() => undefined);
-    }
-    await this.#reportClosed().catch(() => undefined);
+  /** 남은 기록을 올린다. 올리는 중이면 그것을 함께 기다린다 */
+  #upload(): Promise<void> {
+    const { queue, port, active, now, exclusive } = this.#d;
+    if (this.#uploading) return this.#uploading;
+    if (active()) return Promise.resolve();
+    const run = async () => void (await runBackgroundUpload({ queue, port, nowMs: now() }));
+    this.#uploading = (exclusive ? exclusive(run) : run())
+      .catch(() => undefined)
+      .finally(() => {
+        this.#uploading = undefined;
+      });
+    return this.#uploading;
   }
 
-  async #reportClosed(): Promise<void> {
-    const { closeReports = [], clockOffsetMs = 0 } = await this.#d.store.meta();
-    const serverNowMs = this.#d.now() + clockOffsetMs;
+  /** tried는 이 바퀴에서 이미 보고해 본 회차다. 실패한 보고는 다음 바퀴에 다시 한다 */
+  #reportClosed(tried: Set<string>): Promise<void> {
+    this.#reporting ??= this.#reportDue(tried)
+      .catch(() => undefined)
+      .finally(() => {
+        this.#reporting = undefined;
+      });
+    return this.#reporting;
+  }
+
+  async #reportDue(tried: Set<string>): Promise<void> {
+    const { closeReports = [], clockOffsetMs } = await this.#d.store.meta();
+    const serverNowMs = this.#d.now() + (clockOffsetMs ?? 0);
     for (const report of closeReports) {
       if (serverNowMs < report.roleEndsAtMs) continue;
-      if (serverNowMs > report.roleEndsAtMs + REPORT_EXPIRES_MS || (await this.#report(report))) await this.#forget(report);
+      if (serverNowMs > report.roleEndsAtMs + REPORT_EXPIRES_MS) {
+        await this.#forget(report);
+        continue;
+      }
+      if (tried.has(report.eventId) || (await this.#hasRecordsOf(report.eventId))) continue;
+      tried.add(report.eventId);
+      if (await this.#report(report, clockOffsetMs !== undefined)) await this.#forget(report);
     }
   }
 
-  /** 보고가 끝났으면(받았거나 다시 보내도 소용없으면) 참 */
-  async #report({ eventId }: CloseReport): Promise<boolean> {
-    if (await this.#hasRecordsOf(eventId)) return false;
+  /** 보고가 끝났으면(마감에 세는 보고를 받았거나 다시 보내도 소용없으면) 참 */
+  async #report({ eventId, roleEndsAtMs }: CloseReport, clockKnown: boolean): Promise<boolean> {
     try {
-      await this.#d.queueReport(eventId, 0);
-      return true;
+      const receivedAtMs = await this.#d.queueReport(eventId, 0);
+      // 서버는 역할 유효 끝 뒤에 받은 보고만 센다. 기기 시계가 빨라 일찍 보냈으면 다시 보낸다
+      return receivedAtMs === undefined ? clockKnown : receivedAtMs >= roleEndsAtMs;
     } catch (error) {
       const { status, type } = (error ?? {}) as { status?: number; type?: string };
       return status === 409 || (status === 403 && (type === 'device-revoked' || type === 'device-unregistered'));

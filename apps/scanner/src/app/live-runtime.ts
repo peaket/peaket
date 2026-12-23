@@ -4,16 +4,16 @@
 // - 목록: `peaket-scanner`에 저장하고 60초마다 변경분을 반영한다. 읽지 못한 키가 있거나 서버가 알리면 다음 동기화에 전체 목록.
 // - 판정·예외 통과: 큐에 쓴 뒤 결과를 보이고 uploader가 올린다. 로그인하지 않은 동안의 올리기·마감 보고는 device-loop.ts다.
 import { SCANNER_API_ORIGIN } from '../api/config';
-import { ScannerApi, ScannerApiError, type GateFlagView, type ScannerShiftResponse, type ScannerStaleDevice } from '../api/client';
+import { ScannerApi, ScannerApiError, type GateFlagView, type ScannerChangesResponse, type ScannerShiftResponse, type ScannerStaleDevice } from '../api/client';
 import type { DpopKey } from '../api/dpop';
-import { clearStaffToken, ensureDeviceKey, readStaffSession, sessionExpired } from '../api/key-store';
+import { clearStaffToken, ensureDeviceKey, readStaffSession, saveStaffSession, sessionExpired, type StaffSession } from '../api/key-store';
 import { reloginRequired, serverClockOffsetMs, sessionTerminatedOf, syncChangePages } from '../api/live';
 import { isLeadStaff, type ScannerStaff } from '../api/staff';
 import type { JudgeOutcome } from '../judge/judge';
 import { runOverride, type OverrideInput } from '../judge/override';
 import { createSameQrFilter, eventIdOf, runScan, scannerSessionIdOf, type JudgeInput } from '../judge/scan-flow';
 import { VERIFY_WINDOW_MS, VerifyMode } from '../judge/verify-mode';
-import { applyChangePage, packageStateOf, type PackageState, type Placement } from '../storage/package-state';
+import { applyChangePage, packageStateOf, withLocalEntry, type EntryState, type PackageState, type Placement } from '../storage/package-state';
 import { openPackageStore, type PackageStore } from '../storage/package-store';
 import { openScanQueue, type ScanQueue } from '../storage/scan-queue';
 import { parseServiceWorkerWorkerMessage, type ScannerSwWorkerMessage } from '../sw/protocol';
@@ -34,8 +34,6 @@ import { createWakeLock, type WakeLock } from './wake-lock';
 
 const LOGIN_PATH = '/login?live=1';
 const CHANGES_INTERVAL_MS = 60_000;
-/** 앞 동기화를 기다리는 한도. 끊긴 연결에 매달린 요청이 다음 동기화를 막지 않게 한다 */
-const SYNC_WAIT_MS = 10_000;
 /** 화면에 두는 최근 판정 수 [가정] */
 const RECENT_MAX = 10;
 /** 역할 유효 끝 = 공연 종료 + 2시간(offline-gate §7.3) */
@@ -74,7 +72,13 @@ interface Session {
   /** 도는 동기화와, 그것이 끝나면 돌 동기화 하나 */
   syncing?: Promise<void>;
   nextSync?: Promise<void>;
-  /** 상태 적용(스캔·변경분·전체 목록)을 한 줄로 세운다. 서로의 입장 상태·번호를 덮지 않게 한다 */
+  /** 메모리의 목록 가운데 기기에 쓰지 못한 것이 있다. 다음 동기화가 다시 저장한다 */
+  unsaved: boolean;
+  /** 카메라가 읽은 QR을 판정하는 중이다. 그동안 읽은 글자는 버린다 */
+  judging: boolean;
+  /** 이상 표시를 다시 받은 차례. 늦게 온 앞 답을 버린다 */
+  flagsNo: number;
+  /** 판정과 예외 통과를 한 줄로 세운다. 목록을 저장하는 일은 이 줄에 서지 않는다 */
   chain: Promise<unknown>;
 }
 
@@ -130,6 +134,18 @@ class LiveRuntime {
     this.#launch();
   }
 
+  /** 새 승인. 돌던 앞 사람의 세션을 먼저 끝내고 저장해, 다음 화면이 새 세션으로 뜨게 한다(교대) */
+  async signIn(session: StaffSession): Promise<void> {
+    this.#leave();
+    await saveStaffSession(session);
+  }
+
+  /** 승인 화면의 로그아웃. 돌던 세션도 함께 끝낸다. 남은 기록은 DeviceSync가 올린다 */
+  async signOut(): Promise<void> {
+    this.#leave();
+    await clearStaffToken().catch(() => undefined);
+  }
+
   #launch(): void {
     const launchNo = ++this.#launchNo;
     // 앞 세션의 값은 남기지 않는다. 다시 준비하는 동안 화면이 사라지지 않게 로그인 여부와 사람만 잇는다
@@ -145,6 +161,7 @@ class LiveRuntime {
   async #start(launchNo: number): Promise<void> {
     const launched = () => launchNo === this.#launchNo;
     const saved = await readStaffSession();
+    if (!launched()) return;
     if (!saved || sessionExpired(saved, Date.now())) {
       await clearStaffToken().catch(() => undefined);
       if (!launched()) return;
@@ -152,7 +169,6 @@ class LiveRuntime {
       this.#toLogin(ended, { replace: true });
       return;
     }
-    if (!launched()) return;
     this.#bindBrowser();
     this.#wakeLock?.start();
     this.#set({ authenticated: true, ended: undefined, ...(saved.staff ? { staff: saved.staff } : {}) });
@@ -178,6 +194,9 @@ class LiveRuntime {
       staleDevices: [],
       upload: { pending, failed: false },
       recent: [],
+      unsaved: false,
+      judging: false,
+      flagsNo: 0,
       chain: Promise.resolve(),
     };
     this.#session = session;
@@ -192,8 +211,9 @@ class LiveRuntime {
         this.#block({ kind: 'blocked', setupState: '준비 중' });
         return;
       }
-      session.state = stored;
-      session.needsResync = stored.resyncRequired;
+      session.state = session.shift ? withShift(stored, session.shift) : stored;
+      // 목록까지 받아야 준비가 끝난 것이다. 다음 동기화가 다시 받는다
+      session.needsResync = true;
       session.lastChangesAtMs = Date.parse(stored.versionVector.issuedAt) - session.clockOffsetMs;
     }
     if (this.#alive(session)) this.#run(session);
@@ -212,21 +232,20 @@ class LiveRuntime {
     const shift = second ?? first;
     session.shift = shift;
     session.minAppVersion = pkg.minAppVersion;
-    await this.#applyState(session, (current) => {
-      const local = current ?? stored;
-      return packageStateOf(pkg, placementOf(shift), local?.eventId === pkg.eventId ? local.entries : undefined);
-    });
+    if (!this.#alive(session)) return;
+    const local = session.state ?? stored;
+    session.state = packageStateOf(pkg, placementOf(shift), local?.eventId === pkg.eventId ? local.entries : undefined);
     session.lastChangesAtMs = Date.now();
     session.reachable = true;
     session.needsResync = false;
-    await this.#saveMeta(session);
+    await Promise.all([this.#saveState(session), this.#saveMeta(session)]);
     await this.#refreshFlags(session);
   }
 
   #run(session: Session): void {
     session.uploader = this.#uploaderOf(session);
     session.queueReporter = new QueueReporter({
-      api: { queueReport: (eventId, pendingUploads) => session.api.queueReport(eventId, pendingUploads) },
+      api: { queueReport: async (eventId, pendingUploads) => void (await session.api.queueReport(eventId, pendingUploads)) },
       eventId: () => this.#shift?.eventId,
     });
     this.#changesTimer = setInterval(() => void this.syncChanges(), CHANGES_INTERVAL_MS);
@@ -253,7 +272,7 @@ class LiveRuntime {
       hasToken: async () => token !== undefined,
       clearToken: async () => {
         token = undefined;
-        await clearStaffToken().catch(() => undefined);
+        await this.#clearTokenOf(session);
       },
       now: () => Date.now(),
       setTimer: (fn, ms) => setTimeout(fn, ms),
@@ -303,8 +322,13 @@ class LiveRuntime {
 
   /** 저장한 토큰을 지우고 세션을 끝낸다 */
   async #expire(session: Session, why: { deviceRevoked: boolean }): Promise<void> {
-    await clearStaffToken().catch(() => undefined);
+    await this.#clearTokenOf(session);
     this.#endSession(session, why);
+  }
+
+  /** 저장한 토큰이 그 세션의 것일 때만 지운다. 늦게 끝난 앞 세션이 새로 승인한 사람을 로그아웃시키지 않는다 */
+  async #clearTokenOf(session: Session): Promise<void> {
+    if ((await readStaffSession())?.token === session.token) await clearStaffToken().catch(() => undefined);
   }
 
   #endSession(session: Session, { deviceRevoked }: { deviceRevoked: boolean }): void {
@@ -314,13 +338,17 @@ class LiveRuntime {
 
   /** 세션 값을 모두 버리고 로그인 화면으로 간다. 기기 키·저장소·남은 큐는 그대로 둔다 */
   #toLogin(ended: SessionEnd | undefined, options?: { replace: boolean }): void {
+    this.#leave(ended);
+    navigate(LOGIN_PATH, options);
+  }
+
+  #leave(ended?: SessionEnd): void {
     this.#dropSession();
     this.#checks = undefined;
     this.#wakeLock?.stop();
     this.#launchNo += 1;
     this.#view = idleView({ wakeLock: this.#view.wakeLock, ...(ended ? { ended } : {}) });
     this.#notify();
-    navigate(LOGIN_PATH, options);
   }
 
   #dropSession(): void {
@@ -344,7 +372,7 @@ class LiveRuntime {
     if (this.#view.loggingOut) return;
     const session = this.#session;
     this.#set({ loggingOut: true });
-    const clearToken = () => clearStaffToken().catch(() => undefined);
+    const clearToken = () => (session ? this.#clearTokenOf(session) : clearStaffToken().catch(() => undefined));
     if (session?.uploader) await logoutAfterFlush({ uploader: session.uploader, online: navigator.onLine, queue: session.queue, clearToken, now: () => Date.now() });
     else await clearToken();
     // 올리는 사이 서버가 세션을 끝냈으면 그 길이 이미 로그인 화면으로 갔다
@@ -418,8 +446,7 @@ class LiveRuntime {
     const session = this.#session;
     if (!session?.uploader) return Promise.resolve();
     if (session.nextSync) return session.nextSync;
-    const previous = session.syncing ? Promise.race([session.syncing, new Promise<void>((done) => setTimeout(done, SYNC_WAIT_MS))]) : Promise.resolve();
-    session.nextSync = previous.then(() => {
+    session.nextSync = (session.syncing ?? Promise.resolve()).then(() => {
       session.nextSync = undefined;
       session.syncing = this.#syncOnce(session);
       return session.syncing;
@@ -457,10 +484,12 @@ class LiveRuntime {
       const pkg = await session.api.package(current.eventId);
       this.#measure(session, pkg.serverTime);
       session.minAppVersion = pkg.minAppVersion;
-      await this.#applyState(session, (latest) => packageStateOf(pkg, (latest ?? current).placement, (latest ?? current).entries));
+      // 받는 동안 끝난 통과가 든 지금 상태에서 잇는다
+      const latest = session.state ?? current;
+      session.state = packageStateOf(pkg, latest.placement, latest.entries);
       session.needsResync = false;
       session.lastChangesAtMs = Date.now();
-      await this.#saveMeta(session);
+      await Promise.all([this.#saveState(session), this.#saveMeta(session)]);
       return true;
     } catch (error) {
       if (error instanceof ScannerApiError && !reloginRequired(error.status, error.type)) return false;
@@ -468,29 +497,35 @@ class LiveRuntime {
     }
   }
 
-  /** 변경분을 끝 쪽까지 받아 쪽마다 반영한다 */
+  /** 변경분을 끝 쪽까지 받는다. 쪽마다 메모리에 바로 반영하고, 기기에는 모아서 한 번 저장한다 */
   async #pullChanges(session: Session): Promise<void> {
     const current = session.state;
     if (!current) return;
     const deviceId = session.shift?.device.deviceId ?? '';
-    const { terminated } = await syncChangePages({
-      snapshot: { eventId: current.eventId, lastSeq: current.lastSeq, syncedAtMs: Date.now() },
-      after: current.lastSeq,
-      deviceId,
-      nowMs: Date.now(),
-      fetchPage: async (after) => {
-        const page = await session.api.changes(current.eventId, after);
-        if (!this.#alive(session)) return { ...page, hasMore: false };
-        if (sessionTerminatedOf(page, deviceId)) return page;
-        session.staleDevices = page.staleDevices ?? [];
-        await this.#applyState(session, (latest) => (latest && page.lastSeq > latest.lastSeq ? applyChangePage(latest, page, deviceId) : undefined));
-        if (session.state?.resyncRequired) session.needsResync = true;
-        session.lastChangesAtMs = Date.now();
-        return page;
-      },
-    });
-    // 서버가 끝낸 까닭은 기기 폐기뿐이다(offline-gate §6.3 SESSION_TERMINATED)
-    if (terminated) await this.#expire(session, { deviceRevoked: true });
+    const fetchPage = async (after: number): Promise<ScannerChangesResponse> => {
+      const page = await session.api.changes(current.eventId, after);
+      if (!this.#alive(session)) return { ...page, hasMore: false };
+      if (sessionTerminatedOf(page, deviceId)) return page;
+      session.staleDevices = page.staleDevices ?? [];
+      const latest = session.state;
+      if (latest && page.lastSeq > latest.lastSeq) {
+        session.state = applyChangePage(latest, page, deviceId);
+        session.unsaved = true;
+      }
+      if (session.state?.resyncRequired) session.needsResync = true;
+      session.lastChangesAtMs = Date.now();
+      return page;
+    };
+    const nowMs = Date.now();
+    let terminated: { reason?: string } | undefined;
+    try {
+      const snapshot = { eventId: current.eventId, lastSeq: current.lastSeq, syncedAtMs: nowMs };
+      ({ terminated } = await syncChangePages({ snapshot, after: current.lastSeq, deviceId, nowMs, fetchPage }));
+    } finally {
+      // 도중에 끊겨도 받은 쪽까지는 남긴다
+      if (session.unsaved) await this.#saveState(session);
+    }
+    if (terminated) await this.#expire(session, { deviceRevoked: terminated.reason === 'DEVICE_REVOKED' });
   }
 
   /** 이상 표시를 다시 받는다(책임자만). 실패하면 앞의 목록을 남긴다 */
@@ -503,7 +538,9 @@ class LiveRuntime {
   async #refreshFlags(session: Session): Promise<void> {
     const eventId = session.state?.eventId;
     if (eventId === undefined || !this.#alive(session) || !isLeadStaff(staffOf(session))) return;
-    session.flags = await session.api.flags(eventId).catch(() => session.flags);
+    const no = ++session.flagsNo;
+    const flags = await session.api.flags(eventId).catch(() => undefined);
+    if (flags && no === session.flagsNo) session.flags = flags;
   }
 
   #measure(session: Session, serverTime: string): void {
@@ -523,38 +560,45 @@ class LiveRuntime {
     return next;
   }
 
-  /** 지금 상태에 바꿈을 적용하고 저장한다. 기다리는 동안 끝난 스캔을 덮지 않는다. 저장이 실패하면 메모리에 두고 다음 저장 때 함께 쓴다 */
-  #applyState(session: Session, change: (latest: PackageState | undefined) => PackageState | undefined): Promise<void> {
-    return this.#inOrder(session, async () => {
-      if (!this.#alive(session)) return;
-      const next = change(session.state);
-      if (!next) return;
-      session.state = next;
-      await session.store.save(next).catch(() => undefined);
+  /** 메모리의 목록을 기기에 저장한다. 판정은 이것을 기다리지 않는다. 실패하면 다음 동기화가 다시 저장한다 */
+  async #saveState(session: Session): Promise<void> {
+    if (!session.state || !this.#alive(session)) return;
+    session.unsaved = false;
+    await session.store.save(session.state).catch(() => {
+      session.unsaved = true;
     });
   }
 
   // ---- 판정 ----
 
-  /** 카메라가 읽은 QR 한 번. 준비가 안 됐으면 아무것도 하지 않고, 같은 QR은 3초 안에 버린다 */
-  async scan(raw: string, judge: (i: JudgeInput) => Promise<JudgeOutcome>): Promise<void> {
+  /**
+   * 카메라가 readAtMs에 읽은 QR 한 번. 준비가 안 됐으면 아무것도 하지 않고, 같은 QR은 3초 안에 버린다.
+   * 판정하는 동안 읽은 글자는 줄에 세우지 않는다(판정이 늦을 때 쌓인 스캔이 뒤늦게 '이미 입장'으로 나오지 않게)
+   */
+  async scan(raw: string, readAtMs: number, judge: (i: JudgeInput) => Promise<JudgeOutcome>): Promise<void> {
     const session = this.#session;
     const nowMs = Date.now();
-    if (!session || session.isSameQr(raw, nowMs)) return;
+    if (!session || session.judging || session.isSameQr(raw, nowMs)) return;
+    session.judging = true;
     const startedMs = performance.now();
-    await this.#inOrder(session, async () => {
-      const deps = this.#recordDeps(session, nowMs);
-      if (!deps) return;
-      const mode = session.verify.take(nowMs);
-      const { outcome, state, recorded } = await runScan({ ...deps, raw, mode, judge });
-      if (!this.#alive(session)) return;
-      judgeRum.add(performance.now() - startedMs);
-      // 판정하지 못한 스캔은 확인 스캔의 '한 번'을 쓰지 않는다. 그대로 풀면 다시 찍은 것이 입장으로 남는다
-      if (mode === 'VERIFY' && outcome.result === 'RETRY') session.verify.arm(nowMs);
-      session.state = state;
-      this.#showVerdict(session, { outcome, mode, atMs: Date.now() });
-      if (recorded) await this.#recorded(session);
-    });
+    try {
+      await this.#inOrder(session, () => this.#judge(session, { raw, readAtMs, nowMs, startedMs, judge }));
+    } finally {
+      session.judging = false;
+    }
+  }
+
+  async #judge(session: Session, i: { raw: string; readAtMs: number; nowMs: number; startedMs: number; judge: (i: JudgeInput) => Promise<JudgeOutcome> }): Promise<void> {
+    const deps = this.#recordDeps(session, i.nowMs);
+    if (!deps) return;
+    const mode = session.verify.take(i.readAtMs);
+    const { outcome, recorded } = await runScan({ ...deps, raw: i.raw, mode, judge: i.judge });
+    if (!this.#alive(session)) return;
+    judgeRum.add(performance.now() - i.startedMs);
+    // 판정하지 못한 스캔은 확인 스캔의 '한 번'을 쓰지 않는다. 그대로 풀면 다시 찍은 것이 입장으로 남는다
+    if (outcome.result === 'RETRY') session.verify.restore();
+    this.#showVerdict(session, { outcome, mode, atMs: Date.now() });
+    if (recorded) await this.#recorded(session);
   }
 
   /** 예외 통과(현장 책임자만). 기록하지 못했으면 거짓이고 통과로 보이지 않는다 */
@@ -566,7 +610,6 @@ class LiveRuntime {
       if (!deps) return false;
       const done = await runOverride({ ...deps, ...input });
       if (!done.recorded || !this.#alive(session)) return done.recorded;
-      session.state = done.state;
       this.#showVerdict(session, { outcome: done.outcome, mode: 'OVERRIDE', atMs: Date.now() });
       await this.#recorded(session);
       return true;
@@ -577,7 +620,18 @@ class LiveRuntime {
   #recordDeps(session: Session, nowMs: number) {
     const { state, store, queue, clockOffsetMs } = session;
     if (!this.#alive(session) || !isReady(session) || !state || clockOffsetMs === undefined) return undefined;
-    return { state, store, queue, nowMs, clockOffsetMs, scannerSessionId: session.scannerSessionId ?? '' };
+    const entryStore = {
+      nextDeviceSeq: () => store.nextDeviceSeq(),
+      // 통과는 큐에 남았으므로 화면을 바로 보인다. 입장 상태는 메모리에 먼저 두어 다음 판정이 보고, 기기 저장은 기다리지 않는다
+      saveEntry: async (eventId: string, ticketId: string, entry: EntryState) => {
+        // 판정하는 사이 받은 변경분을 덮지 않게 지금 상태에 이 한 줄만 더한다
+        if (session.state?.eventId === eventId) session.state = withLocalEntry(session.state, ticketId, entry);
+        store.saveEntry(eventId, ticketId, entry).catch(() => {
+          session.unsaved = true;
+        });
+      },
+    };
+    return { state, store: entryStore, queue, nowMs, clockOffsetMs, scannerSessionId: session.scannerSessionId ?? '' };
   }
 
   async #recorded(session: Session): Promise<void> {
@@ -660,6 +714,12 @@ async function registerBackgroundSync(tag: string): Promise<void> {
 function placementOf(shift: ScannerShiftResponse): Placement {
   const { gateZone, mode, version } = shift.placement;
   return { gateZone, mode, version: version ?? 0 };
+}
+
+/** 저장한 목록에 방금 받은 근무 준비의 배치와 입장 정책을 쓴다. 저장한 배치가 더 새 판이면 그대로 둔다 */
+function withShift(stored: PackageState, shift: ScannerShiftResponse): PackageState {
+  const received = placementOf(shift);
+  return { ...stored, reentryAllowed: shift.reentryAllowed, placement: received.version >= stored.placement.version ? received : stored.placement };
 }
 
 /** 지금 역할은 근무 준비 응답이, 이름은 승인 때의 세션이 안다. 둘 다 없으면 모르는 것이다 */
