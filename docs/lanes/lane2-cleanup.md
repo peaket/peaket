@@ -512,8 +512,8 @@
 - ~~상품 만들기(`createPartnerProduct`)에 멱등 키(같은 요청을 한 번만 처리하게 하는 번호)가 없다(Q-01). 계약에도 서버에도 없어, 답을 잃으면 화면은 상품 목록에서 확인하라고만 한다.~~ — **닫힘(2026-12-23, R-1152)**: `Idempotency-Key`를 꼭 받는다. 화면은 같은 내용이면 같은 키로 다시 보낸다.
 - ~~이의 제기가 처음 답을 되풀이하지 않는다(Q-03). `services/payment-svc/src/modules/settlement/inbound/partner-settlement.controller.ts`의 `dispute`가 멱등 키의 꼴만 본다. 접수된 뒤 다시 보내면 409 `settlement-not-disputable`이 온다. 화면은 이때 목록을 다시 읽어 확인한다.~~ — **닫힘(2026-12-23, R-1152)**: 같은 키와 같은 내용이면 처음 답(202)을 준다.
 - ~~상품 정산의 정산 대기 금액이 늘 0이다. `services/payment-svc/src/modules/settlement/application/settlements.ts`의 `listProduct`가 `awaitingSettlementAmount: 0`을 준다. 그래서 화면에도 ₩0으로 보인다.~~ — **닫힘(2026-12-23, R-1152)**: 정산서에 들지 않은 항목으로 센다. 읽지 못하면 `null`이다.
-- 주문별 배송지 조회(`getPartnerMerchOrderDelivery`)가 계약에만 있고 core-svc에 없다. 지금 주소는 배송 명단에서만 본다.
-- 송장 파일은 항목 ID(`itemId`)를 쓰는데 화면의 목록에는 주문 ID만 보인다. 항목 ID는 파트너 관리자만 받는 배송 명단에 있어, 실무자는 혼자 송장 파일을 만들 수 없다. 목록의 답(`PartnerMerchOrderItem`)에 항목 ID는 있으나 사람이 읽는 주문 번호(`merch_order.order_number`)는 없다. 배송 명단의 '주문번호' 칸도 주문 ID다(`services/core-svc/src/modules/shop/domain/merch-partner-export.ts`).
+- ~~주문별 배송지 조회(`getPartnerMerchOrderDelivery`)가 계약에만 있고 core-svc에 없다. 지금 주소는 배송 명단에서만 본다.~~ — **닫힘(2026-12-24, R-1153)**
+- ~~송장 파일은 항목 ID(`itemId`)를 쓰는데 화면의 목록에는 주문 ID만 보인다. 항목 ID는 파트너 관리자만 받는 배송 명단에 있어, 실무자는 혼자 송장 파일을 만들 수 없다. 목록의 답(`PartnerMerchOrderItem`)에 항목 ID는 있으나 사람이 읽는 주문 번호(`merch_order.order_number`)는 없다. 배송 명단의 '주문번호' 칸도 주문 ID다(`services/core-svc/src/modules/shop/domain/merch-partner-export.ts`).~~ — **닫힘(2026-12-24, R-1153)**
 
 환경:
 
@@ -545,3 +545,10 @@ FEAT-partner-merch-money-2026-12-23이 남긴 일(2026-12-23, R-1152):
 - 알아 둘 것: 교환권 열쇠(`PEAKET_MERCH_VOUCHER_KEY`)는 하나만 받는다. 바꾸면 이미 보인 교환권이 모두 틀린 값이 된다. 바꾸는 법은 `docs/security/secrets-and-keys.md`에 있다.
 
 확인하지 않은 것: 여러 주에 걸친 배송비의 실제 서버 확인(자동 시험으로만 봄), 주문이 아주 많은 판매자, 실제 지급, 진짜 QR 리더기, Firefox.
+
+## FEAT-partner-merch-delivery-view-2026-12-24 뒤에 남은 일(2026-12-24, R-1153)
+
+- 소유자 결정: 한 계정이 배송지를 한 건씩 많이 열어 보는 일을 잡는 탐지 규칙이 없다. 기록은 `admin_data_access`에 남는다. 규칙과 기준값을 정한다(internal-management-plan.md §4.2).
+- 실제 로컬 서버와 브라우저에서 배송지 창, 접속기록이 ops-svc까지 가는지, 엑셀로 연 송장 양식을 본다.
+- 배포는 ops-svc가 먼저, core-svc가 나중이다. 되돌릴 때는 거꾸로다(ADR-0531).
+- 소유자 결정(푸시 전): 계약 깨짐 검사(`tools/ci/contract-breaking.mjs`)가 출시 태그 v1.0.0과 견줘 36건에서 실패한다. 34건은 앞서 `develop`에 쌓인 것이고(`fanCookie`를 뺀 경로, `hasStaffAssignment` 등), 2건은 이 묶음이 배송지 답에서 뺀 `postalCode`·`addressDetail`이다. 서버가 없던 경로라 이 두 칸을 쓰는 곳은 없다. 받아들이면 docs/api/breaking의 예외 목록에 까닭과 함께 적는다.
