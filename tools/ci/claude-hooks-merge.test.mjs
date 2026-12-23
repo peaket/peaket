@@ -1,7 +1,8 @@
-// 역할 확인 훅: develop 합치기(CH-14, ADR-0516). 저장소와 도움 함수는 claude-hooks-fixture.mjs.
+// 역할 확인 훅: develop 합치기(CH-14, ADR-0516)와 새 절차 안내(RB-12, ADR-0523). 저장소와 도움 함수는 claude-hooks-fixture.mjs.
 // 실행(저장소 뿌리): node --test "tools/ci/claude-hooks*.test.mjs"
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import { join } from 'node:path';
 import { git, tempDir } from './git-fixture.mjs';
 import { decision, slash, runHook, gateRepo, fakeRun, asksRange, passesRange, untouched, withoutActions, REMOTE, sha, FAILS, PASSES, preIn, reasonOf, MERGE } from './claude-hooks-fixture.mjs';
@@ -160,3 +161,44 @@ test('CH-14 ⑮ develop에서 git pull . <가지>는 합치기와 같게 본다'
   on('work');
   untouched('git pull . bad', dir);
 });
+
+// ---- 새 절차(ADR-0523, 계획 docs/review/plans/CHORE-dev-process-qa-2026-12-23.md) ----
+
+// develop 위에 커밋을 쌓은 가지를 만든다
+function branchOn(dir, name, commits) {
+  const data = (t) => `data ${Buffer.byteLength(t)}\n${t}\n`;
+  const input = commits.map(({ role, session, path, text }, i) => {
+    const message = `chore(d): ${role} (BAT-904)\n\nRole: ${role}\nAgent-Session: ${session}\nBatch: BAT-904\n`;
+    return `commit refs/heads/${name}\ncommitter ci <ci@example.invalid> ${1798000100 + i} +0900\n${data(message)}${i ? '' : 'from refs/heads/develop^0\n'}M 100644 inline ${path}\n${data(text)}`;
+  });
+  const r = spawnSync('git', ['fast-import', '--quiet'], { cwd: dir, input: input.join(''), encoding: 'utf8' });
+  assert.equal(r.status, 0, r.stderr);
+}
+const BUILD = { role: 'build', session: 's-build', path: 'services/d/src/x.ts', text: 'export const x = 1;\n' };
+const QA = { role: 'qa', session: 's-qa', path: 'docs/review/qa/BAT-904.md', text: '판정: 통과\n' };
+
+test('RB-12 ① 역할 확인 실패로 물을 때 새 작업의 커밋 방법을 알리고 지난 안내도 남긴다', () => {
+  const { dir } = gateRepo();
+  const out = preIn('git merge --ff-only bad', dir, { run: fakeRun(FAILS).run });
+  assert.equal(decision(out), 'ask');
+  for (const text of ['Role: build', 'ADR-0523', 'docs/architecture.md §8.6', '예외는 소유자가 정한다']) assert.ok(reasonOf(out).includes(text), `까닭에 '${text}'가 없다:\n${reasonOf(out)}`);
+});
+
+test('RB-12 ② 진짜 역할 확인: 새 절차로 맞게 커밋한 가지의 --ff-only 합치기는 묻지 않고, 틀리면 묻는다', () =>
+  withoutActions(() => {
+    const { dir } = gateRepo();
+    branchOn(dir, 'built', [BUILD]);
+    branchOn(dir, 'checked', [BUILD, QA]);
+    branchOn(dir, 'self', [BUILD, { ...QA, session: BUILD.session }]);
+    const hook = (command) => runHook('guard-shell.mjs', { hook_event_name: 'PreToolUse', tool_name: 'Bash', tool_input: { command }, cwd: dir });
+    for (const name of ['built', 'checked']) {
+      const r = hook(`git merge --ff-only ${name}`);
+      assert.equal(r.status, 0, r.stderr);
+      assert.equal(r.stdout, '', name);
+    }
+    // 구현과 QA를 한 세션이 맡은 가지
+    const out = JSON.parse(hook('git merge --ff-only self').stdout || 'null');
+    assert.equal(decision(out), 'ask');
+    assert.match(reasonOf(out), /실패: \[세션\] BAT-904 /);
+    assert.match(reasonOf(out), /실패가 모두 1건/);
+  }));
