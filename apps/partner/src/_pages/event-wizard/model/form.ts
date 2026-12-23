@@ -1,7 +1,9 @@
 // 공연 등록 위저드의 입력 값과 규칙(SCR-021, d5 §6.4, ADR-0118, ADR-0198, ADR-0245). React·브라우저를 모르는 순수 함수만 둔다.
 // 서버가 다시 검사한다. 여기 검사는 등록 전에 그 칸에서 바로 알려 주려는 것이다.
 import { validateDoc, type PeaketDoc } from '../../../features/rich-text/doc.ts';
-import { isImageList, type ImageDraft } from './images.ts';
+import { isSelectableAgeRating } from './age-rating.ts';
+import { isImageList, normalizeImages, type ImageDraft } from './images.ts';
+import { roundTimeIssues, runningMinutesOf, toInstant } from './round-times.ts';
 
 export type QueueOrder = 'HYBRID' | 'PREQUEUE_SHUFFLE' | 'FIFO';
 export type SeatAssignment = 'PICK' | 'AUTO';
@@ -36,7 +38,7 @@ export interface WizardDraft {
   notice: string;
   /** 공연 설명 구조 문서. 글자가 없으면 null(ADR-0247) */
   description: PeaketDoc | null;
-  /** 포스터(첫 줄)·상세 이미지 줄의 대체 텍스트와 순서. 파일은 탭 메모리에만 있다(ADR-0257 결정 4) */
+  /** 포스터·상세 이미지 줄의 종류·대체 텍스트와 순서. 파일은 탭 메모리에만 있다(ADR-0257 결정 4) */
   images: ImageDraft[];
   rounds: RoundDraft[];
   queueOrder: QueueOrder;
@@ -49,7 +51,7 @@ export type InputStep = 1 | 2 | 4;
 
 export interface FieldError {
   step: InputStep;
-  /** 칸 이름(rounds.0.openAt처럼 회차는 차례를 넣는다). 칸을 짚을 수 없으면 'form' */
+  /** 칸 이름(rounds.0.openAt처럼 회차는 차례를 넣는다). 회차 전체면 rounds.0, 칸을 짚을 수 없으면 'form' */
   field: string;
   message: string;
 }
@@ -57,6 +59,8 @@ export interface FieldError {
 export const ALIAS_MAX = 5;
 export const ARTIST_MAX = 20;
 export const ROUND_MAX = 50;
+/** 직접 입력한 공연장의 이름이나 주소가 비었다(등록·고치기 공통) */
+export const PLACE_INCOMPLETE_TEXT = '공연장 이름을 적고 [주소 찾기]로 주소를 골라 주세요';
 
 export function blankRound(key: string): RoundDraft {
   return { key, openAt: '', lobbyMinutes: 10, entryOpensAt: '', startsAt: '', endsAt: '', reentryAllowed: false };
@@ -85,14 +89,8 @@ export function emptyDraft(): WizardDraft {
 /* ---------- 칸 검사 ---------- */
 
 const HOUR = 3_600_000;
-const LOCAL_DATETIME = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}$/;
 /** PostgreSQL이 받지 못하는 글자(NUL, 짝이 깨진 서로게이트, ADR-0244) */
 const UNSTORABLE = /\u0000|\p{Cs}/u;
-
-/** 한국 시각 입력값의 밀리초. 비었거나 형식이 다르면 NaN */
-function kst(v: string): number {
-  return LOCAL_DATETIME.test(v) ? Date.parse(`${v}:00+09:00`) : Number.NaN;
-}
 
 function textIssue(value: string, label: string, max: number): string | null {
   if (UNSTORABLE.test(value)) return `${label}에 저장할 수 없는 글자가 있습니다`;
@@ -119,18 +117,18 @@ function validateBasic(d: WizardDraft): FieldError[] {
   };
   required('title', d.title, '공연명', 100);
   if (d.genre === '') add('genre', '장르를 골라 주세요');
-  required('ageRating', d.ageRating, '관람 연령', 30);
+  if (!isSelectableAgeRating(d.ageRating)) add('ageRating', '관람 연령을 골라 주세요');
   if (d.runningMinutes.trim() === '') add('runningMinutes', '러닝타임을 입력해 주세요');
-  else if (!/^[1-9]\d*$/.test(d.runningMinutes.trim()) || Number(d.runningMinutes) > 1440) add('runningMinutes', '러닝타임은 1~1,440분 사이의 정수로 적어 주세요');
+  else if (runningMinutesOf(d.runningMinutes) === undefined) add('runningMinutes', '러닝타임은 1~1,440분 사이의 정수로 적어 주세요');
   required('producer', d.producer, '기획사·제작사', 200);
   const noticeIssue = textIssue(d.notice, '안내 사항', 1000);
   if (noticeIssue) add('notice', noticeIssue);
   const docIssue = d.description ? descriptionIssue(d.description) : null;
   if (docIssue) add('description', docIssue);
 
-  if (d.place === null) add('place', '공연장을 찾아 고르거나 새 공연장을 요청해 주세요');
+  if (d.place === null) add('place', '공연장을 찾아 고르거나 직접 입력해 주세요');
   else if (d.place.kind === 'new') {
-    const issue = d.place.name.trim() === '' || d.place.address.trim() === '' ? '새 공연장의 이름과 주소를 적어 주세요' : (textIssue(d.place.name, '공연장 이름', 100) ?? textIssue(d.place.address, '공연장 주소', 200));
+    const issue = d.place.name.trim() === '' || d.place.address.trim() === '' ? PLACE_INCOMPLETE_TEXT : (textIssue(d.place.name, '공연장 이름', 100) ?? textIssue(d.place.address, '공연장 주소', 200));
     if (issue) add('place', issue);
   }
 
@@ -157,19 +155,7 @@ function validateRounds(d: WizardDraft, now: number | undefined): FieldError[] {
   if (d.rounds.length > ROUND_MAX) return [{ step: 2, field: 'rounds', message: `회차는 ${ROUND_MAX}개까지 더할 수 있습니다` }];
   d.rounds.forEach((r, i) => {
     const add = (name: string, message: string) => errs.push({ step: 2, field: `rounds.${i}.${name}`, message });
-    const starts = kst(r.startsAt);
-    const ends = kst(r.endsAt);
-    const open = kst(r.openAt);
-    const startsOk = Number.isFinite(starts);
-    if (!startsOk) add('startsAt', '공연 시작 시각을 입력해 주세요');
-    if (!Number.isFinite(ends)) add('endsAt', '공연 종료 예정 시각을 입력해 주세요');
-    else if (startsOk && ends <= starts) add('endsAt', '공연 종료 예정은 공연 시작 뒤여야 합니다');
-    if (!Number.isFinite(open)) add('openAt', '오픈 시각을 입력해 주세요');
-    else if (startsOk && open >= starts - 24 * HOUR) add('openAt', '오픈 시각은 판매 종료(공연 시작 24시간 전)보다 앞이어야 합니다');
-    else if (now !== undefined && open <= now) add('openAt', '오픈 시각은 지금보다 뒤여야 합니다');
-    const entry = kst(r.entryOpensAt);
-    if (!Number.isFinite(entry)) add('entryOpensAt', '입장 시작 시각을 입력해 주세요');
-    else if (startsOk && entry > starts) add('entryOpensAt', '입장 시작은 공연 시작 전이어야 합니다');
+    for (const issue of roundTimeIssues(r, { runningMinutes: d.runningMinutes, now })) add(issue.field, issue.message);
     if (typeof r.lobbyMinutes !== 'number' || !Number.isInteger(r.lobbyMinutes) || r.lobbyMinutes < 0 || r.lobbyMinutes > 60) add('lobbyMinutes', '로비 개방은 0~60분 사이로 적어 주세요');
   });
   return errs;
@@ -196,9 +182,6 @@ const QUEUE_FLAGS: Record<QueueOrder, { lobbyShuffle: boolean; openBatch: boolea
   PREQUEUE_SHUFFLE: { lobbyShuffle: true, openBatch: false },
   FIFO: { lobbyShuffle: false, openBatch: true },
 };
-
-/** 기기 시간대와 상관없이 입력한 한국 시각 그대로 보낸다 */
-const toInstant = (v: string) => `${v}:00+09:00`;
 
 /** 검사를 통과한 값 → POST /v1/partner/productions 본문(PartnerProductionCreate) */
 export function toCreateBody(d: WizardDraft) {
@@ -233,7 +216,7 @@ export function toCreateBody(d: WizardDraft) {
 /* ---------- 서버 판정 → 칸 오류 ---------- */
 
 /** (가능: HH:MM). 고른 날과 다른 날이면 날짜도 붙인다. 시각이 없거나 깨졌으면 빈 글 */
-function possible(iso: unknown, openAt?: string): string {
+export function possibleOpenText(iso: unknown, openAt?: string): string {
   if (typeof iso !== 'string') return '';
   const t = Date.parse(iso);
   if (!Number.isFinite(t)) return '';
@@ -246,11 +229,15 @@ const FALLBACK_MESSAGE = '등록하지 못했습니다. 입력한 내용을 확�
 /** 응답을 못 받았거나 서버 오류: 저장됐을 수도 있다. 같은 본문이면 같은 멱등 키라 다시 보내도 공연이 둘이 되지 않는다 */
 const UNKNOWN_RESULT_MESSAGE = '공연이 등록되었는지 확인하지 못했습니다. 내용을 바꾸지 말고 다시 눌러 주세요. 입력한 내용은 이 브라우저에 남아 있습니다';
 
+/** 화면의 규칙은 지났는데 서버가 거절했다. 어느 칸인지 알 수 없다 */
+const ROUND_RECHECK_TEXT = '회차 시각을 다시 확인해 주세요';
+
 const formError = (message: string): FieldError[] => [{ step: 4, field: 'form', message }];
 
-/** 입력이 바뀌었을 때 지울 오류. 'rounds.*'는 회차 오류 전부다(회차를 지우면 차례가 밀린다) */
+/** 입력이 바뀌었을 때 지울 오류. 'rounds.*'는 회차 오류 전부다(회차를 지우면 차례가 밀린다). 회차의 칸을 고치면 그 회차 머리의 오류도 지운다 */
 export function clearFieldErrors(errors: readonly FieldError[], field: string): FieldError[] {
-  const stays = (f: string) => (field === 'rounds.*' ? f !== 'rounds' && !f.startsWith('rounds.') : f !== field);
+  const head = /^rounds\.\d+(?=\.)/.exec(field)?.[0];
+  const stays = (f: string) => (field === 'rounds.*' ? f !== 'rounds' && !f.startsWith('rounds.') : f !== field && f !== head);
   return errors.filter((e) => e.field !== 'form' && stays(e.field));
 }
 
@@ -258,15 +245,15 @@ export function clearFieldErrors(errors: readonly FieldError[], field: string): 
 export function problemToErrors(p: { status: number; type: string; extensions: Record<string, unknown> }, draft?: WizardDraft): FieldError[] {
   const index = p.extensions.eventIndex;
   const openAt = typeof index === 'number' ? draft?.rounds[index]?.openAt : undefined;
-  const atOpen = (message: string): FieldError[] =>
-    typeof index === 'number' && Number.isInteger(index) && index >= 0 ? [{ step: 2, field: `rounds.${index}.openAt`, message }] : formError(message);
+  const round = typeof index === 'number' && Number.isInteger(index) && index >= 0 ? `rounds.${index}` : undefined;
+  const atOpen = (message: string): FieldError[] => (round ? [{ step: 2, field: `${round}.openAt`, message }] : formError(message));
   switch (p.type) {
     case 'open-too-close':
-      return atOpen(`다른 공연과 5분 이상 떨어져야 합니다${possible(p.extensions.suggestedOpenAt, openAt)}`);
+      return atOpen(`다른 공연과 5분 이상 떨어져야 합니다${possibleOpenText(p.extensions.suggestedOpenAt, openAt)}`);
     case 'open-maintenance-window':
       return atOpen('수요일 03:00~06:30에는 오픈할 수 없습니다');
     case 'event-schedule-invalid':
-      return atOpen('오픈은 지금보다 뒤, 공연 시작 24시간 전보다 앞이어야 합니다. 일정을 다시 확인해 주세요');
+      return round ? [{ step: 2, field: round, message: ROUND_RECHECK_TEXT }] : formError(ROUND_RECHECK_TEXT);
     case 'queue-order-invalid':
       return [{ step: 4, field: 'queueOrder', message: '대기열 정렬 방식을 다시 골라 주세요' }];
     case 'not-found':
@@ -281,7 +268,7 @@ export function problemToErrors(p: { status: number; type: string; extensions: R
 
 /** 저장은 되었지만 알릴 것(ADR-0062, d5 §6.4 '대형 간격 경고') */
 export function warningText(w: { code: string; suggestedOpenAt?: string }): string {
-  return `이 공연이 판매 승인에서 대형 공연(예상 대기 50만 명 이상)으로 정해지면 다른 대형 공연과 30분 이상 떨어져야 합니다. 그때 오픈 시각을 바꿔야 할 수 있습니다${possible(w.suggestedOpenAt)}`;
+  return `이 공연이 판매 승인에서 대형 공연(예상 대기 50만 명 이상)으로 정해지면 다른 대형 공연과 30분 이상 떨어져야 합니다. 그때 오픈 시각을 바꿔야 할 수 있습니다${possibleOpenText(w.suggestedOpenAt)}`;
 }
 
 /* ---------- 전산망 항목 상태 ---------- */
@@ -298,7 +285,7 @@ export function kopisStatus(d: WizardDraft): Record<string, KopisStatus> {
     '공연 명칭·종류': need(d.title.trim() !== '' && d.genre !== ''),
     '기간·장소': need(placeFilled(d.place) && every((r) => r.startsAt !== '' && r.endsAt !== '')),
     시간: need(d.runningMinutes.trim() !== '' && every((r) => r.startsAt !== '')),
-    '관람 가능 연령': need(d.ageRating.trim() !== ''),
+    '관람 가능 연령': need(isSelectableAgeRating(d.ageRating)),
     '출연진·제작진·기획사·제작사': need(d.artists.length > 0 && d.producer.trim() !== ''),
     '안내 사항': d.notice.trim() === '' ? '비어 있음' : '입력됨',
   };
@@ -360,12 +347,17 @@ export function serializeDraft(d: WizardDraft): string {
   return JSON.stringify({ v: DRAFT_VERSION, draft: d });
 }
 
+/** 저장할 때와 지금의 규칙이 다른 칸을 맞춘다: 설명·이미지가 없던 때의 값을 채우고, 목록에 없는 옛 관람 연령은 비워 다시 고르게 한다 */
+function upgradeDraft(d: WizardDraft): WizardDraft {
+  return { ...d, description: d.description ?? null, images: normalizeImages(d.images), ageRating: isSelectableAgeRating(d.ageRating) ? d.ageRating : '' };
+}
+
 /** 저장한 글 → 임시저장 값. 판이 다르거나 모양이 깨졌으면 null(새로 시작한다) */
 export function parseDraft(raw: string | null): WizardDraft | null {
   if (raw === null) return null;
   try {
     const parsed: unknown = JSON.parse(raw);
-    return isRecord(parsed) && parsed.v === DRAFT_VERSION && isDraft(parsed.draft) ? { ...parsed.draft, description: parsed.draft.description ?? null, images: parsed.draft.images ?? [] } : null;
+    return isRecord(parsed) && parsed.v === DRAFT_VERSION && isDraft(parsed.draft) ? upgradeDraft(parsed.draft) : null;
   } catch {
     return null;
   }

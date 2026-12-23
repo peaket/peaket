@@ -431,9 +431,10 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
           </section>
 
           <div className="card row between wrap" style={{ padding: '12px 16px', gap: 8 }}>
-            <Link className="btn btn-outline" href={routes.eventTab(productionId, 'edit')}>
+            {/* 등록 정보 화면은 주소 검색 권한이 있는 문서로 새로 연다(ADR-0507 결정 5) */}
+            <a className="btn btn-outline" href={routes.eventTab(productionId, 'edit')}>
               <i className="ic ic-chevron-left" aria-hidden="true" /> 이전(4단계 등록 정보)
-            </Link>
+            </a>
             <div className="row" style={{ gap: 8 }}>
               {view.canCancel ? (
                 <button className="btn btn-outline" type="button" {...adminButtonProps(isMember, MEMBER_WHY, { onClick: () => setConfirm('cancel'), disabled: busy })}>
@@ -457,9 +458,9 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
           {status.saleReview === 'APPROVED' ? <p className="t-sm">판매 승인이 끝났습니다. 등록 정보나 판매 정책을 바꾸면 다시 승인을 받아야 합니다.</p> : null}
           {status.saleReview === 'SUSPENDED' ? <p className="t-sm">판매가 중지된 공연입니다. 문의는 파트너 지원으로 해 주세요.</p> : null}
           <div className="row" style={{ gap: 8 }}>
-            <Link className="btn btn-outline" href={routes.eventTab(productionId, 'edit')}>
+            <a className="btn btn-outline" href={routes.eventTab(productionId, 'edit')}>
               등록 정보로
-            </Link>
+            </a>
             <button className="btn btn-outline" type="button" onClick={() => void load()} disabled={busy}>
               새로 고침
             </button>

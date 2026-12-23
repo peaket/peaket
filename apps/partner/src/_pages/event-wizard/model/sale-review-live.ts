@@ -181,6 +181,22 @@ export function saleReviewView(status: Pick<SaleReviewStatusLike, 'saleReview' |
   };
 }
 
+const IMAGE_NAMES: Record<string, string> = { POSTER: '포스터', DETAIL: '상세 이미지' };
+
+/** 승인 요청을 막은 까닭과 고칠 곳(422). 확장 칸을 읽지 못해도 무엇 때문인지는 알린다 */
+function requestBlockedText(p: Partial<ProblemShape>): string {
+  if (p.type === 'sale-review-images-missing') {
+    const missing = Array.isArray(p.extensions?.missing) ? p.extensions.missing : [];
+    const names = missing.flatMap((kind) => (typeof kind === 'string' && kind in IMAGE_NAMES ? [IMAGE_NAMES[kind]] : []));
+    return `${names.length > 0 ? names.join('와 ') : '필요한 이미지'}가 없어 판매 승인을 요청할 수 없습니다. 등록 정보에서 넣은 뒤 다시 요청해 주세요.`;
+  }
+  if (p.type === 'sale-review-open-passed') {
+    const count = Array.isArray(p.extensions?.eventIds) ? p.extensions.eventIds.length : 0;
+    return `오픈 시각이 이미 지난 회차${count > 0 ? ` ${count}개` : ''}가 있어 판매 승인을 요청할 수 없습니다. 등록 정보에서 오픈 시각을 고친 뒤 다시 요청해 주세요.`;
+  }
+  return '입력한 값을 다시 확인해 주세요.';
+}
+
 export type SaleReviewProblemKind = 'member' | 'conflict' | 'validation' | 'notfound' | 'server' | 'unknown';
 
 /** 문제 응답을 화면 문구와 새로고침 여부로 바꾼다. 서버 title·detail 원문은 그대로 보이지 않는다 */
@@ -195,7 +211,7 @@ export function problemOf(e: unknown): { kind: SaleReviewProblemKind; message: s
     if (p.type === 'production-suspended' || p.type === 'sale-review-suspended') return { kind: 'conflict', message: '판매 중지된 공연은 판매 승인을 요청할 수 없습니다.', reload: true };
     return { kind: 'conflict', message: '지금 상태에서는 할 수 없습니다. 새로 고친 뒤 다시 시도해 주세요.', reload: true };
   }
-  if (p.status === 422) return { kind: 'validation', message: '입력한 값을 다시 확인해 주세요.', reload: false };
+  if (p.status === 422) return { kind: 'validation', message: requestBlockedText(p), reload: false };
   if (p.status === 400) return { kind: 'validation', message: '입력한 값을 다시 확인해 주세요.', reload: false };
   if (p.status === 404) return { kind: 'notfound', message: '공연을 찾을 수 없습니다.', reload: false };
   if (typeof p.status === 'number' && p.status >= 500) return { kind: 'server', message: '서버가 잠시 응답하지 못했습니다. 잠시 뒤 다시 시도해 주세요.', reload: false };

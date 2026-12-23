@@ -17,15 +17,17 @@ export function EventTabs({ eventId, current, keep }: { eventId: string; current
     <nav ref={ref} className="tabs tabs-scroll" aria-label="공연 메뉴">
       {EVENT_TABS.map((t) => {
         const href = routes.eventTab(eventId, t.key);
+        // 등록 정보 화면만 주소 검색 권한(CSP)이 있어 문서를 새로 연다(ADR-0507 결정 5)
+        const Tab = t.key === 'edit' ? 'a' : Link;
         return (
-          <Link
+          <Tab
             key={t.key}
             className={t.key === current ? 'tab is-active' : 'tab'}
             href={keep ? `${href}?${keep}` : href}
             aria-current={t.key === current ? 'page' : undefined}
           >
             {t.label}
-          </Link>
+          </Tab>
         );
       })}
     </nav>

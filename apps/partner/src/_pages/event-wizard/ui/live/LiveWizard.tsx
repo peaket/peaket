@@ -2,14 +2,17 @@
 // SCR-021 새 공연 등록의 실제 위저드(/events/new, ADR-0245). ?state=가 있으면 퍼블리싱 화면을 그리고 이 부품은 쓰지 않는다.
 // 입력은 브라우저에 임시저장하고(1초 뒤·단계를 옮길 때·페이지를 떠날 때), 4단계 끝에서 POST /v1/partner/productions 한 번으로 등록한다.
 // 고른 이미지 파일은 탭 메모리에만 있고, 등록이 성공한 바로 뒤에 포스터부터 한 장씩 올린다(올리기 코드는 그때 늦게 싣는다, ADR-0257 결정 4).
+// 공연 시작이나 러닝타임이 바뀌면 손대지 않은 종료 예정·입장 시작이 따라간다(ADR-0507 결정 2).
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStickyInset } from '@peaket/ds/sticky-inset';
 import { routes } from '@/shared/config/routes';
+import { usePostcodeDocument } from '@/shared/lib/postcode-document';
 import { DraftKeeper } from '../../model/draft-keeper';
 import { clearFieldErrors, emptyDraft, problemToErrors, toCreateBody, validateStep, warningText, type FieldError, type InputStep, type WizardDraft } from '../../model/form';
 import type { UploadOutcome } from '../../model/image-upload';
-import { canRetry, imageErrors, runUploads, type ImageDraft } from '../../model/images';
+import { canRetry, imageErrors, posterFirst, runUploads, type ImageDraft, type ImageKind } from '../../model/images';
+import { followRoundTimes, type TimeBasis } from '../../model/round-times';
 import { createProduction, uploadProductionImage, type ProductionCreated } from '../../model/wizard-api';
 import type { WizardStep } from '../../model/view';
 import { WizardStepper } from '../parts/WizardStepper';
@@ -19,6 +22,7 @@ import { LiveStepPolicy } from './LiveStepPolicy';
 import { LiveStepRounds } from './LiveStepRounds';
 import { fileState, type PickedImage, useImageFiles } from './image-files';
 import { browserDraftStore, watchOtherTabs } from './storage';
+import { useRetryClock } from './use-retry-clock';
 
 type LiveStep = 1 | 2 | 3 | 4;
 
@@ -62,18 +66,11 @@ interface Uploads {
   rows: ReadonlyMap<string, UploadRow>;
 }
 
-function ImageResults({ uploads, onRetry }: { uploads: Uploads; onRetry: (key: string) => void }) {
-  // 서버가 준 다시 시도 하한이 지나면 [다시 올리기]를 다시 연다
-  const [now, setNow] = useState(() => Date.now());
-  useEffect(() => {
-    const waits = [...uploads.rows.values()].flatMap((r) => ('retryAt' in r && r.retryAt !== undefined && r.retryAt > now ? [r.retryAt - now] : []));
-    if (waits.length === 0) return;
-    const timer = setTimeout(() => setNow(Date.now()), Math.min(...waits) + 50);
-    return () => clearTimeout(timer);
-  }, [uploads, now]);
-  const poster = uploads.images[0];
-  const posterRow = poster ? uploads.rows.get(poster.key) : undefined;
-  const posterMissing = !poster || posterRow?.status === 'error';
+function ImageResults({ productionId, uploads, onRetry }: { productionId: string; uploads: Uploads; onRetry: (key: string) => void }) {
+  const now = useRetryClock(uploads.rows.values());
+  /** 올렸거나 올리는 중인 장이 없는 종류. 판매 승인 요청에는 둘 다 필요하다(ADR-0507 결정 4) */
+  const isMissing = (kind: ImageKind) => !uploads.images.some((img) => img.kind === kind && uploads.rows.get(img.key)?.status !== 'error');
+  const missing = [...(isMissing('POSTER') ? ['포스터'] : []), ...(isMissing('DETAIL') ? ['상세 이미지'] : [])];
   return (
     <div className="col" style={{ gap: 8 }}>
       <h3 className="t-md fw-b" id="h-images-done">
@@ -81,12 +78,12 @@ function ImageResults({ uploads, onRetry }: { uploads: Uploads; onRetry: (key: s
       </h3>
       {uploads.images.length > 0 ? (
         <ul className="col" style={{ gap: 6 }} aria-labelledby="h-images-done">
-          {uploads.images.map((img, i) => {
+          {posterFirst(uploads.images).map((img) => {
             const row = uploads.rows.get(img.key);
             const name = uploads.files.get(img.key)?.file.name ?? '고른 파일 없음';
             return (
               <li key={img.key} className="row" style={{ gap: 8, flexWrap: 'wrap' }}>
-                <span className={i === 0 ? 'badge badge-primary' : 'badge'}>{i === 0 ? '포스터' : '상세'}</span>
+                <span className={img.kind === 'POSTER' ? 'badge badge-primary' : 'badge'}>{img.kind === 'POSTER' ? '포스터' : '상세'}</span>
                 <span className="t-sm ellipsis grow">{name}</span>
                 {row?.status === 'done' ? (
                   <span className="badge badge-success">
@@ -120,10 +117,12 @@ function ImageResults({ uploads, onRetry }: { uploads: Uploads; onRetry: (key: s
           })}
         </ul>
       ) : null}
-      {posterMissing ? (
+      {missing.length > 0 ? (
         <div className="banner banner-warning" role="status">
           <i className="ic ic-alert" aria-hidden="true" />
-          <div className="banner-body">판매 승인을 요청하려면 포스터가 있어야 합니다</div>
+          <div className="banner-body">
+            판매 승인을 요청하려면 {missing.join('와 ')}가 있어야 합니다. <a href={routes.eventTab(productionId, 'edit')}>등록 정보에서 넣기</a>
+          </div>
         </div>
       ) : null}
     </div>
@@ -152,7 +151,7 @@ function DonePanel({ created, onAgain, uploads, onRetry }: { created: Production
           </div>
         </div>
       ))}
-      <ImageResults uploads={uploads} onRetry={onRetry} />
+      <ImageResults productionId={created.productionId} uploads={uploads} onRetry={onRetry} />
       <div className="row" style={{ gap: 8 }}>
         <Link className="btn btn-primary" href={routes.events()}>
           공연 관리로 가기
@@ -166,6 +165,7 @@ function DonePanel({ created, onAgain, uploads, onRetry }: { created: Production
 }
 
 export function LiveWizard() {
+  usePostcodeDocument();
   const [keeper] = useState(() => new DraftKeeper(browserDraftStore, emptyDraft()));
   const [draft, setDraft] = useState<WizardDraft>(() => keeper.value());
   const [step, setStep] = useState<LiveStep>(1);
@@ -176,11 +176,12 @@ export function LiveWizard() {
   const [submitting, setSubmitting] = useState(false);
   const [created, setCreated] = useState<ProductionCreated | null>(null);
   const media = useImageFiles();
-  const [overflow, setOverflow] = useState(0);
   const [uploads, setUploads] = useState<Uploads | null>(null);
   /** 다른 탭이 등록했거나 초안을 지웠다 */
   const [closed, setClosed] = useState(false);
   const sending = useRef(false);
+  /** 회차(key)마다 자동 값을 계산한 바탕. 값이 밖에서 바뀌면 비우고 그 값에서 다시 시작한다 */
+  const timeBases = useRef(new Map<string, TimeBasis>());
   /** 값이 밖에서 바뀌면(복원·다른 탭·처음부터) 편집기를 새로 그린다. 편집기는 처음 내용만 읽는다 */
   const [editorKey, setEditorKey] = useState(0);
   // 하단 실행 막대의 그려진 높이를 문서 스크롤 여백으로 넘긴다(docs/frontend.md §5.11, WCAG 2.4.11)
@@ -224,6 +225,7 @@ export function LiveWizard() {
         const result = keeper.fromOtherTab(other);
         if (result === 'closed') setClosed(true);
         else if (result === 'adopted') {
+          timeBases.current.clear();
           setDraft(keeper.value());
           setRestored(false);
           setErrors([]);
@@ -247,11 +249,15 @@ export function LiveWizard() {
 
   const update = useCallback(
     (patch: Partial<WizardDraft>, field: string) => {
-      const next = { ...keeper.value(), ...patch };
+      const before = keeper.value();
+      const typed = { ...before, ...patch };
+      const next = { ...typed, rounds: followRoundTimes(before, typed, timeBases.current) };
       keeper.change(next);
       setDraft(next);
       setRestored(false);
-      setErrors((es) => clearFieldErrors(es, field));
+      // 함께 채운 칸의 오류도 지운다
+      const filled = next.rounds.flatMap((r, i) => (r === typed.rounds[i] ? [] : [`rounds.${i}.endsAt`, `rounds.${i}.entryOpensAt`]));
+      setErrors((es) => [field, ...filled].reduce(clearFieldErrors, es));
     },
     [keeper],
   );
@@ -280,7 +286,7 @@ export function LiveWizard() {
 
   /** 1단계 이미지 줄의 오류(파일 없는 줄·화면 검사·대체 텍스트·장수)를 칸 오류 하나로 모은다 */
   function imageFieldErrors(): FieldError[] {
-    const errs = imageErrors(draft.images, fileState(media.files, draft.images.map((x) => x.key)));
+    const errs = imageErrors(draft.images, fileState(media.files, draft.images));
     if (errs.length === 0) return [];
     return [{ step: 1, field: 'images', message: errs.length === 1 ? errs[0]!.message : `이미지 ${errs.length}장을 확인해 주세요` }];
   }
@@ -353,7 +359,7 @@ export function LiveWizard() {
 
   function startOver() {
     media.clear();
-    setOverflow(0);
+    timeBases.current.clear();
     setUploads(null);
     const fresh = emptyDraft();
     keeper.reset(fresh);
@@ -398,7 +404,7 @@ export function LiveWizard() {
   }
 
   const props = { draft, update, errorOf };
-  const saveText = saveFailed ? '이 브라우저에 임시저장하지 못했습니다' : savedAt !== null ? `자동 임시저장됨 ${kstClock(savedAt)} KST` : '입력하면 이 브라우저에 자동으로 임시저장합니다';
+  const saveText = saveFailed ? '이 브라우저에 임시저장하지 못했습니다' : savedAt !== null ? `자동 임시저장됨 ${kstClock(savedAt)} KST` : '';
 
   return (
     <>
@@ -424,7 +430,7 @@ export function LiveWizard() {
         {/* 하단 고정 막대에 초점 칸이 가리지 않게 여유를 둔다(WCAG 2.4.11). 등록 중에는 입력을 잠근다 */}
         <div ref={body} tabIndex={-1} className="[&_:is(input,select,textarea,button,a)]:scroll-mb-28 [&_[contenteditable]]:scroll-mb-28" style={{ outline: 'none' }} onFocusCapture={(e) => e.target.scrollIntoView({ block: 'nearest' })}>
           <fieldset disabled={submitting} style={{ border: 0, padding: 0, margin: 0, minWidth: 0 }}>
-            {step === 1 ? <LiveStepBasic {...props} onApiError={onApiError} editorKey={editorKey} media={{ files: media.files, attach: media.attach, drop: media.drop, overflow, onOverflow: setOverflow }} /> : step === 2 ? <LiveStepRounds {...props} /> : step === 3 ? <SeatmapNotice /> : <LiveStepPolicy {...props} />}
+            {step === 1 ? <LiveStepBasic {...props} onApiError={onApiError} editorKey={editorKey} media={{ files: media.files, attach: media.attach, drop: media.drop }} /> : step === 2 ? <LiveStepRounds {...props} /> : step === 3 ? <SeatmapNotice /> : <LiveStepPolicy {...props} />}
           </fieldset>
         </div>
       </div>

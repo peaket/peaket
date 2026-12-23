@@ -118,6 +118,7 @@ export default async function EventOverviewPage({ params, searchParams }: RouteP
 /* ---------- 상태 배너 ---------- */
 
 function StateBanner({ v, production, isMember }: { v: Variant; production: Production; isMember: boolean }) {
+  // 등록 정보 화면으로 가는 링크는 문서를 새로 연다(주소 검색 권한, ADR-0507 결정 5)
   const edit = routes.eventTab(production.id, 'edit');
   if (v === 're')
     return (
@@ -127,9 +128,9 @@ function StateBanner({ v, production, isMember }: { v: Variant; production: Prod
           <span className="banner-title">다시 판매 승인을 받는 중입니다 · 오픈 예약이 멈췄습니다</span>
           승인 뒤 가격과 회차를 바꿔 PEAKET 운영자가 다시 확인합니다. 다시 승인될 때까지 오픈 예약이 멈춥니다. 바뀐 항목: 가격, 회차
         </div>
-        <Link className="btn btn-outline btn-sm max-md:ml-[30px]" href={`${edit}?state=${encodeURIComponent('재승인 대기')}`} style={{ flex: 'none' }}>
+        <a className="btn btn-outline btn-sm max-md:ml-[30px]" href={`${edit}?state=${encodeURIComponent('재승인 대기')}`} style={{ flex: 'none' }}>
           바뀐 항목 보기
-        </Link>
+        </a>
       </div>
     );
   if (v === 'rej')
@@ -141,9 +142,9 @@ function StateBanner({ v, production, isMember }: { v: Variant; production: Prod
             <span className="banner-title">판매 승인이 반려되었습니다</span>
             사유: {production.reviewNote ?? '통신판매업 신고번호 누락'} · 10/12(월) 11:05 KST 반려. 고쳐서 다시 요청하면 PEAKET 운영자가 다시 확인합니다.
           </div>
-          <Link className="btn btn-primary btn-sm max-md:hidden" href={edit} style={{ flex: 'none' }}>
+          <a className="btn btn-primary btn-sm max-md:hidden" href={edit} style={{ flex: 'none' }}>
             고쳐서 다시 요청
-          </Link>
+          </a>
         </div>
         <BigScreenNotice title="'고쳐서 다시 요청'은 태블릿이나 데스크톱에서 합니다" path={edit} />
       </>

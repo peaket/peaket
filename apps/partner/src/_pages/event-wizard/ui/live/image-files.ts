@@ -1,9 +1,9 @@
 'use client';
-// 위저드가 고른 이미지 파일을 탭 메모리에만 들고 있는 상태(ADR-0257 결정 4). 임시저장(브라우저 저장소)에는 넣지 않는다.
+// 위저드와 등록 정보 고치기가 고른 이미지 파일을 탭 메모리에만 들고 있는 상태(ADR-0257 결정 4). 임시저장(브라우저 저장소)에는 넣지 않는다.
 // 고르면 파일 앞부분으로 형식·10MB·움직이는 이미지를 보고, 앞부분의 크기로 화소 상한을 본 뒤 브라우저가 디코딩해 해상도를 읽는다.
 // 미리보기는 blob: 주소(묶음 B CSP img-src가 받는다)이고 줄을 빼거나 화면을 떠나면 돌려준다.
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { fileIssue, headerSize, IMAGE_TEXT, imageKind, sizeIssue, type ImageFileState } from '../../model/images';
+import { fileIssue, headerSize, IMAGE_TEXT, sizeIssue, type ImageDraft, type ImageFileState, type ImageKind } from '../../model/images';
 
 /** 앞부분으로 읽는 크기(JPEG의 큰 EXIF 뒤 SOF까지 닿게) */
 const HEAD_BYTES = 256 * 1024;
@@ -33,19 +33,20 @@ async function inspect(file: File): Promise<Pick<PickedImage, 'fileIssue' | 'siz
   }
 }
 
-/** 줄 차례(첫 줄이 포스터)를 알고 본 화면 검사 결과. 아직 보는 중이면 undefined */
-export function pickedIssue(p: PickedImage, index: number): string | null | undefined {
+/** 그 종류의 기준으로 본 화면 검사 결과. 아직 보는 중이면 undefined */
+export function pickedIssue(p: PickedImage, kind: ImageKind): string | null | undefined {
   if (p.fileIssue) return p.fileIssue;
   if (p.fileIssue === undefined || p.size === undefined) return undefined;
   if (p.size === 'unreadable') return IMAGE_TEXT.unreadable;
   if (p.size === 'too-many') return IMAGE_TEXT.pixels;
-  return sizeIssue(imageKind(index), p.size.width, p.size.height);
+  return sizeIssue(kind, p.size.width, p.size.height);
 }
 
-export function fileState(files: ReadonlyMap<string, PickedImage>, keys: readonly string[]): (key: string) => ImageFileState {
+export function fileState(files: ReadonlyMap<string, PickedImage>, images: readonly ImageDraft[]): (key: string) => ImageFileState {
   return (key) => {
     const p = files.get(key);
-    return p ? { hasFile: true, issue: pickedIssue(p, keys.indexOf(key)) } : { hasFile: false };
+    const row = images.find((x) => x.key === key);
+    return p && row ? { hasFile: true, issue: pickedIssue(p, row.kind) } : { hasFile: false };
   };
 }
 

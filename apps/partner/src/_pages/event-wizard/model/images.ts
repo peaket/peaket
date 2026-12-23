@@ -1,19 +1,21 @@
 // 공연 이미지 입력(SCR-021 1단계 CMP-069, d5 §6.4, ADR-0257 결정 4). React·브라우저를 모르는 순수 함수만 둔다.
-// - 줄의 차례가 곧 순서이고 첫 줄이 포스터다. 임시저장에는 줄 키·대체 텍스트·순서만 넣고 파일은 탭 메모리에만 둔다.
+// - 줄마다 종류(포스터·상세)가 있고 상세끼리의 차례가 곧 순서다(ADR-0507). 임시저장에는 줄 키·종류·대체 텍스트·순서만 넣고 파일은 탭 메모리에만 둔다.
 // - 화면 검사(형식은 파일 앞부분, 10MB, 해상도, 장수, 대체 텍스트)는 안내용이고 서버가 다시 본다. 문구는 d5 §6.4의 것이다.
 
-/** 포스터 1장 + 상세 이미지 10장 */
-export const IMAGE_MAX = 11;
+const POSTER_MAX = 1;
+export const DETAIL_MAX = 10;
+const IMAGE_MAX = POSTER_MAX + DETAIL_MAX;
 export const IMAGE_MAX_BYTES = 10 * 1024 * 1024;
 export const IMAGE_ALT_MAX = 300;
+
+export type ImageKind = 'POSTER' | 'DETAIL';
 
 /** 임시저장하는 이미지 줄(파일은 넣지 않는다) */
 export interface ImageDraft {
   key: string;
+  kind: ImageKind;
   alt: string;
 }
-
-export type ImageKind = 'POSTER' | 'DETAIL';
 
 export const IMAGE_TEXT = {
   type: 'JPEG, PNG, WebP 이미지만 올릴 수 있습니다',
@@ -31,7 +33,7 @@ export const IMAGE_TEXT = {
   failed: '이미지를 올리지 못했습니다. 다시 올려 주세요',
 } as const;
 
-export const imageKind = (index: number): ImageKind => (index === 0 ? 'POSTER' : 'DETAIL');
+export const imagesOfKind = <T extends { kind: ImageKind }>(list: readonly T[], kind: ImageKind): T[] => list.filter((x) => x.kind === kind);
 
 type Format = 'jpeg' | 'png' | 'webp';
 const BY_TYPE: Record<string, Format> = { 'image/jpeg': 'jpeg', 'image/png': 'png', 'image/webp': 'webp' };
@@ -118,7 +120,7 @@ export function headerSize(head: Uint8Array): { width: number; height: number } 
   return undefined;
 }
 
-/** 브라우저가 디코딩한 크기로 본 문제(포스터는 첫 줄) */
+/** 브라우저가 디코딩한 크기로 본 문제 */
 export function sizeIssue(kind: ImageKind, width: number, height: number): string | null {
   if (width < 1 || height < 1) return IMAGE_TEXT.unreadable;
   if (Math.max(width, height) > 20_000 || width * height > 40_000_000) return IMAGE_TEXT.pixels;
@@ -132,30 +134,34 @@ export function altIssue(alt: string): string | null {
   return n > IMAGE_ALT_MAX ? IMAGE_TEXT.altLong : null;
 }
 
-/** 한 줄 옮기기(위로·아래로). 끝이면 그대로 */
+/** 상세 이미지 한 줄을 이웃한 상세 줄과 바꾼다(위로·아래로). 끝이거나 포스터면 그대로다 */
 export function moveImage(list: readonly ImageDraft[], key: string, dir: 'up' | 'down'): ImageDraft[] {
-  const i = list.findIndex((x) => x.key === key);
-  const to = dir === 'up' ? i - 1 : i + 1;
-  if (i < 0 || to < 0 || to >= list.length) return [...list];
   const next = [...list];
-  const [item] = next.splice(i, 1);
-  next.splice(to, 0, item!);
+  const details = list.flatMap((x, i) => (x.kind === 'DETAIL' ? [i] : []));
+  const at = details.findIndex((i) => list[i]!.key === key);
+  const from = details[at];
+  const to = details[dir === 'up' ? at - 1 : at + 1];
+  if (from === undefined || to === undefined) return next;
+  next[from] = list[to]!;
+  next[to] = list[from]!;
   return next;
 }
 
 /**
- * 여러 장을 한꺼번에 고르면 끝에 새 줄로 붙인다(11장까지). 복원한 빈 줄은 채우지 않는다: 어느 대체 텍스트가 어느 그림인지는
+ * 고른 파일을 그 칸의 새 줄로 끝에 붙인다(포스터 1장, 상세 detailMax장까지). 복원한 빈 줄은 채우지 않는다: 어느 대체 텍스트가 어느 그림인지는
  * 그 줄의 [파일 고르기]로 사람이 정한다(BAT-145 리뷰). 돌려준 assigned는 고른 파일 차례마다 놓인 줄 키이고, 자리가 없어 놓지 못한 파일 수가 overflow다
  */
-export function placePicked(list: readonly ImageDraft[], picked: number, makeKey: () => string): { list: ImageDraft[]; assigned: string[]; overflow: number } {
-  const next = [...list];
-  const assigned: string[] = [];
-  for (let i = 0; i < picked && next.length < IMAGE_MAX; i++) {
-    const key = makeKey();
-    next.push({ key, alt: '' });
-    assigned.push(key);
-  }
-  return { list: next, assigned, overflow: picked - assigned.length };
+export function placePicked(
+  list: readonly ImageDraft[],
+  kind: ImageKind,
+  picked: number,
+  makeKey: () => string,
+  detailMax = DETAIL_MAX,
+): { list: ImageDraft[]; assigned: string[]; overflow: number } {
+  const max = kind === 'POSTER' ? POSTER_MAX : detailMax;
+  const room = Math.max(0, max - imagesOfKind(list, kind).length);
+  const added = Array.from({ length: Math.min(picked, room) }, (): ImageDraft => ({ key: makeKey(), kind, alt: '' }));
+  return { list: [...list, ...added], assigned: added.map((x) => x.key), overflow: picked - added.length };
 }
 
 /** 줄마다의 파일 상태 */
@@ -169,7 +175,7 @@ export interface ImageFileState {
 /** 다음 단계·등록 전에 막을 이미지 오류(줄 키 → 문구). 파일 없는 줄·검사에 걸린 줄·대체 텍스트·장수 */
 export function imageErrors(list: readonly ImageDraft[], files: (key: string) => ImageFileState): { key: string | null; message: string }[] {
   const out: { key: string | null; message: string }[] = [];
-  if (list.length > IMAGE_MAX) out.push({ key: null, message: IMAGE_TEXT.count });
+  if (imagesOfKind(list, 'POSTER').length > POSTER_MAX || imagesOfKind(list, 'DETAIL').length > DETAIL_MAX) out.push({ key: null, message: IMAGE_TEXT.count });
   for (const x of list) {
     const f = files(x.key);
     const issue = !f.hasFile ? IMAGE_TEXT.repick : (f.issue ?? altIssue(x.alt));
@@ -178,9 +184,14 @@ export function imageErrors(list: readonly ImageDraft[], files: (key: string) =>
   return out;
 }
 
-/** 등록 뒤 올리기 차례: 포스터(첫 줄)부터 한 장씩. 상세 이미지의 order는 올릴 때 이미 올린 장수로 정한다(image-upload.ts) */
+/** 올리는 차례: 포스터 먼저, 그다음 상세를 목록 차례로 */
+export function posterFirst<T extends { kind: ImageKind }>(list: readonly T[]): T[] {
+  return [...imagesOfKind(list, 'POSTER'), ...imagesOfKind(list, 'DETAIL')];
+}
+
+/** 등록 뒤 한 장씩 올릴 목록. 상세 이미지의 order는 올릴 때 이미 올린 장수로 정한다(image-upload.ts) */
 export function uploadPlan(list: readonly ImageDraft[]): { key: string; kind: ImageKind; alt: string }[] {
-  return list.map((x, i) => ({ key: x.key, kind: i === 0 ? ('POSTER' as const) : ('DETAIL' as const), alt: x.alt.trim() }));
+  return posterFirst(list).map((x) => ({ key: x.key, kind: x.kind, alt: x.alt.trim() }));
 }
 
 /** [다시 올리기]를 지금 누를 수 있는가(오류 줄이고, 서버가 준 하한이 지났다) */
@@ -215,10 +226,24 @@ export function uploadProblemText(p: { status: number; type: string; extensions:
 
 const isRecord = (v: unknown): v is Record<string, unknown> => typeof v === 'object' && v !== null && !Array.isArray(v);
 
+/** 종류가 생기기 전에 저장한 줄에는 kind가 없다 */
+type StoredImage = Omit<ImageDraft, 'kind'> & { kind?: ImageKind };
+const STORED_KEYS: readonly string[] = ['key', 'kind', 'alt'];
+
+function isStoredImage(v: unknown): v is StoredImage {
+  if (!isRecord(v) || typeof v.key !== 'string' || typeof v.alt !== 'string') return false;
+  const kindOk = v.kind === undefined || v.kind === 'POSTER' || v.kind === 'DETAIL';
+  return kindOk && Object.keys(v).every((k) => STORED_KEYS.includes(k));
+}
+
 /** 임시저장의 images 칸 모양(없으면 이미지 칸이 생기기 전의 임시저장이다) */
-export function isImageList(v: unknown): v is ImageDraft[] | undefined {
-  if (v === undefined) return true;
-  return Array.isArray(v) && v.length <= IMAGE_MAX && v.every((x) => isRecord(x) && typeof x.key === 'string' && typeof x.alt === 'string' && Object.keys(x).length === 2);
+export function isImageList(v: unknown): v is StoredImage[] | undefined {
+  return v === undefined || (Array.isArray(v) && v.length <= IMAGE_MAX && v.every(isStoredImage));
+}
+
+/** 종류가 없는 옛 줄은 첫 줄을 포스터로, 나머지를 상세로 읽는다(그때는 첫 줄이 포스터였다) */
+export function normalizeImages(v: readonly StoredImage[] | undefined): ImageDraft[] {
+  return (v ?? []).map((x, i) => ({ key: x.key, kind: x.kind ?? (i === 0 ? 'POSTER' : 'DETAIL'), alt: x.alt }));
 }
 
 /**
@@ -233,6 +258,7 @@ export async function runUploads(o: {
   send: import('./image-upload.ts').SendImage;
   only?: readonly string[];
   done?: readonly string[];
+  detailBase?: number;
   onEach?: (r: import('./image-upload.ts').UploadOutcome) => void;
 }): Promise<import('./image-upload.ts').UploadOutcome[]> {
   const { load, ...rest } = o;

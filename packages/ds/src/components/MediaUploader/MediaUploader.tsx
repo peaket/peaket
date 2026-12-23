@@ -2,7 +2,8 @@
 // CMP-069 MediaUploader. 공연 포스터·상세 이미지를 올리고 순서를 바꾼다(d2 §2, d5 §6.4, docs/planning/04 SCR-021).
 // 변형: single(포스터 한 장) · multiple(포스터 + 상세). 상태: idle · uploading(progressbar) · done · error(기준별 문구).
 // 순서는 CMP-050처럼 장마다 [위로]·[아래로] 버튼으로 바꾸고 끌어 놓기 라이브러리는 두지 않는다(기술 검토 낮음-098).
-// 첫 이미지가 포스터다(순서를 바꾸면 '포스터' 배지가 맨 위 줄로 옮겨 간다). 대체 텍스트는 필수다(WCAG 1.1.1).
+// 기본은 첫 이미지가 포스터다(순서를 바꾸면 '포스터' 배지가 맨 위 줄로 옮겨 간다). 대체 텍스트는 필수다(WCAG 1.1.1).
+// 포스터를 따로 받는 화면은 상세만 받는 칸에 posterFirst={false}를 넘긴다. 그러면 모든 줄이 '상세'다(ADR-0507).
 // 두 쓰임: (가) 퍼블리싱 화면은 items를 처음 값으로만 읽고 순서를 부품 안에서 바꾼다(파일을 고르면 안내만 알린다).
 // (나) 실제 위저드(ADR-0257 결정 4)는 onPick을 넘겨 제어형으로 쓴다. 그때는 items가 정본이고 고르기·대체 텍스트·옮기기·빼기를 바깥에 알린다.
 //     제어형에서는 오류 줄에도 대체 텍스트 칸이 남고(복원한 줄의 글을 보이게), 아직 올리지 않은 줄(ready)은 배지가 없다.
@@ -25,6 +26,8 @@ export interface MediaItem {
   altError?: string;
   /** 파일이 없는 줄(임시저장에서 되돌린 줄). 제어형에서 그 줄만 채우는 [파일 고르기]를 둔다(장수 상한에 막히지 않는다) */
   refill?: boolean;
+  /** 올리지 못한 줄을 다시 보낼 수 있는가. wait면 [다시 올리기]가 잠긴다(제어형, onRetry와 함께) */
+  retry?: "ready" | "wait";
   /** 작은 미리보기(없으면 뼈대 상자) */
   preview?: ReactNode;
 }
@@ -36,6 +39,8 @@ export interface MediaUploaderProps {
   variant?: "single" | "multiple";
   /** 상세 이미지 최대 장수(포스터 제외) */
   maxDetail?: number;
+  /** 첫 줄이 포스터인가. false면 상세만 받는 칸이다 */
+  posterFirst?: boolean;
   /** 잠긴 화면 */
   disabled?: boolean;
   /** 받는 형식(input accept) */
@@ -47,6 +52,8 @@ export interface MediaUploaderProps {
   onRemove?: (id: string) => void;
   /** 제어형: 그 줄의 [파일 고르기]로 고른 파일 한 장 */
   onRefill?: (id: string, file: File) => void;
+  /** 제어형: 그 줄의 [다시 올리기] */
+  onRetry?: (id: string) => void;
 }
 
 const DEFAULT_HINT =
@@ -57,6 +64,7 @@ export function MediaUploader({
   hint = DEFAULT_HINT,
   variant = "multiple",
   maxDetail = 10,
+  posterFirst = true,
   disabled = false,
   accept = "image/jpeg,image/png,image/webp",
   onPick,
@@ -64,6 +72,7 @@ export function MediaUploader({
   onMove,
   onRemove,
   onRefill,
+  onRetry,
 }: MediaUploaderProps) {
   const uid = useId();
   const controlled = onPick !== undefined;
@@ -102,7 +111,7 @@ export function MediaUploader({
     }
     focusPending.current = true;
     setMoved({ id: item.id, dir });
-    setMessage(`${item.fileName}을(를) ${to + 1}번째로 옮겼습니다${to === 0 ? ". 이제 포스터입니다" : ""}`);
+    setMessage(`${item.fileName}을(를) ${to + 1}번째로 옮겼습니다${posterFirst && to === 0 ? ". 이제 포스터입니다" : ""}`);
   }
 
   function remove(index: number) {
@@ -118,7 +127,7 @@ export function MediaUploader({
   }
 
   const count = order.length;
-  const full = variant === "single" ? count >= 1 : count >= maxDetail + 1;
+  const full = variant === "single" ? count >= 1 : count >= maxDetail + (posterFirst ? 1 : 0);
 
   return (
     <div className="col" style={{ gap: 14 }}>
@@ -204,7 +213,7 @@ export function MediaUploader({
       {count > 0 && (
         <ol ref={listRef} className="col" style={{ gap: 10 }} aria-label="올린 이미지 순서">
           {order.map((m, i) => {
-            const isPoster = i === 0;
+            const isPoster = posterFirst && i === 0;
             const altId = `${uid}-alt-${m.id}`;
             const errId = `${uid}-err-${m.id}`;
             const isMoved = moved?.id === m.id;
@@ -311,6 +320,18 @@ export function MediaUploader({
                       >
                         <i className="ic ic-image" aria-hidden="true" />
                         파일 고르기
+                      </button>
+                    ) : null}
+                    {controlled && m.retry ? (
+                      <button
+                        className="btn btn-outline btn-sm"
+                        type="button"
+                        aria-describedby={errId}
+                        disabled={disabled || m.retry === "wait"}
+                        onClick={() => onRetry?.(m.id)}
+                      >
+                        <i className="ic ic-refresh" aria-hidden="true" />
+                        다시 올리기
                       </button>
                     ) : null}
                     <button

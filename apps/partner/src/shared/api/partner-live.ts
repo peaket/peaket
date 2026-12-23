@@ -992,6 +992,28 @@ export async function updatePartnerProduction(
   return { detail: r.data, etag: r.headers.get('etag') };
 }
 
+/** 회차 고치기 본문 가운데 이 콘솔이 고치는 시각 넷(계약 PartnerEventUpdate). 보낸 칸만 바뀐다 */
+export interface PartnerEventTimesUpdate {
+  startsAt?: string;
+  endsAt?: string;
+  entryOpensAt?: string;
+  openAt?: string;
+}
+
+/** 회차 고치기 결과(openapi PartnerEventUpdated) */
+export interface PartnerEventUpdated {
+  eventId: string;
+  version: number;
+  pending: boolean;
+  warnings: { eventIndex: number; code: string; suggestedOpenAt?: string }[];
+}
+
+/** 회차 고치기(계약 updatePartnerEvent). If-Match는 공연 상세가 준 그 회차의 version이다 */
+export async function updatePartnerEvent(eventId: string, body: PartnerEventTimesUpdate, version: number): Promise<PartnerEventUpdated> {
+  const { partnerApi, OPERATIONS } = await load();
+  return partnerApi().request<PartnerEventUpdated>(OPERATIONS.updatePartnerEvent, { params: { eventId }, body, ifMatch: `"${version}"`, timeoutMs: 20_000 });
+}
+
 export async function getPartnerSellerProfile(signal?: AbortSignal): Promise<PartnerSellerProfile> {
   const { partnerApi, OPERATIONS } = await load();
   return partnerApi().request<PartnerSellerProfile>(OPERATIONS.getPartnerSellerProfile, { signal });

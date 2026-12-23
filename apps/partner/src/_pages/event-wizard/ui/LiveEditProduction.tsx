@@ -1,12 +1,14 @@
 'use client';
 // SCR-021 등록 정보(수정) 실제 화면 — openapi GET·PATCH /v1/partner/productions/{productionId}(d5 §6.4, ADR-0198 결정 1).
 // 소문자 UUID 실제 공연은 서버의 등록 값·회차·판매 승인 상태를 그리고, 목업 공연은 ?state= 미리보기(EventWizardPage)에만 쓴다.
-// 저장은 바뀐 칸만 PATCH로 보내고 GET의 ETag(없으면 같은 판인 version)를 If-Match로 쓴다. 회차·이미지·좌석맵·판매 정책은 각자 화면이 맡는다.
+// 저장은 바뀐 칸만 PATCH로 보내고 GET의 ETag(없으면 같은 판인 version)를 If-Match로 쓴다. 좌석맵·판매 정책은 각자 화면이 맡는다.
+// 이미지와 회차 시각은 EditImages·EditRoundTimes가 따로 저장하고, 그 뒤 공연 상세만 새로 읽는다. 등록 정보에 적던 값과 그 판은 그대로 둔다(ADR-0507 결정 4).
 // 승인 이력이 있는 공연의 공연장은 읽기 전용이다(같은 공연장·배치본, ADR-0093).
 import Link from 'next/link';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { getPartnerProductionWithEtag, updatePartnerProduction, type PartnerProductionOverview } from '@/shared/api/partner-live';
 import { routes } from '@/shared/config/routes';
+import { usePostcodeDocument } from '@/shared/lib/postcode-document';
 import { SALE_REVIEW_BADGE, SALE_REVIEW_LABEL } from '@/shared/lib/sale-review';
 import { EventTabs } from '@/widgets/event-context';
 import {
@@ -17,7 +19,6 @@ import {
   ifMatchOf,
   pendingFieldsText,
   problemOf,
-  roundRowsOf,
   saveProblemOf,
   suspensionText,
   validateEditDraft,
@@ -26,7 +27,9 @@ import {
   type EditFieldError,
   type EditProblem,
 } from '../model/edit-live';
+import { EditImages } from './live/EditImages';
 import { EditProductionForm } from './live/EditProductionForm';
+import { EditRoundTimes } from './live/EditRoundTimes';
 
 type Load = { kind: 'loading' } | { kind: 'ready'; detail: PartnerProductionOverview } | { kind: 'problem'; problem: EditProblem };
 
@@ -63,6 +66,7 @@ function noticeOf(e: unknown, changed: readonly EditField[]): { notice: Notice; 
 }
 
 export function LiveEditProduction({ productionId }: { productionId: string }) {
+  usePostcodeDocument();
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
   const [reloadKey, setReloadKey] = useState(0);
   const [etag, setEtag] = useState<string | null>(null);
@@ -75,9 +79,14 @@ export function LiveEditProduction({ productionId }: { productionId: string }) {
   /** 같은 틱에 두 번 눌러도 한 번만 보낸다(단추를 끄기 전에 온 두 번째 누름) */
   const inFlight = useRef(false);
   const reload = useCallback(() => setReloadKey((n) => n + 1), []);
+  /** 이미지·회차를 저장한 뒤 새로 읽는 요청. 더 새 읽기가 시작되면 버린다 */
+  const refreshing = useRef<AbortController | null>(null);
+  const [refreshFailed, setRefreshFailed] = useState(false);
 
   useEffect(() => {
     const controller = new AbortController();
+    refreshing.current?.abort();
+    setRefreshFailed(false);
     setLoad({ kind: 'loading' });
     getPartnerProductionWithEtag(productionId, controller.signal)
       .then(({ detail, etag: nextEtag }) => {
@@ -95,8 +104,26 @@ export function LiveEditProduction({ productionId }: { productionId: string }) {
         if (controller.signal.aborted) return;
         setLoad({ kind: 'problem', problem: problemOf(e) });
       });
-    return () => controller.abort();
+    return () => {
+      controller.abort();
+      refreshing.current?.abort();
+    };
   }, [productionId, reloadKey]);
+
+  /** 이미지·회차를 저장한 뒤 서버 값을 새로 읽는다. 폼은 처음 읽은 판으로 저장해야 남의 고침을 말없이 덮지 않으므로 판은 바꾸지 않는다 */
+  const refresh = useCallback(async () => {
+    refreshing.current?.abort();
+    const controller = new AbortController();
+    refreshing.current = controller;
+    try {
+      const { detail } = await getPartnerProductionWithEtag(productionId, controller.signal);
+      if (controller.signal.aborted) return;
+      setLoad((l) => (l.kind === 'ready' ? { kind: 'ready', detail: { ...detail, version: l.detail.version } } : l));
+      setRefreshFailed(false);
+    } catch {
+      if (!controller.signal.aborted) setRefreshFailed(true);
+    }
+  }, [productionId]);
 
   const changes = useMemo(() => (baseline && form ? changedFields(baseline, form) : { body: {}, fields: [] as EditField[] }), [baseline, form]);
   const dirty = changes.fields.length > 0;
@@ -142,6 +169,8 @@ export function LiveEditProduction({ productionId }: { productionId: string }) {
     setNotice(null);
     try {
       const next = await updatePartnerProduction(productionId, body, { ifMatch: ifMatchOf(etag, load.detail.version) });
+      // 저장 응답이 가장 새 값이다. 먼저 보낸 읽기가 늦게 와서 덮지 않게 한다
+      refreshing.current?.abort();
       const fresh = draftOf(next.detail);
       setLoad({ kind: 'ready', detail: next.detail });
       setEtag(next.etag);
@@ -215,7 +244,6 @@ export function LiveEditProduction({ productionId }: { productionId: string }) {
   const detail = load.detail;
   const head = headerOf(detail);
   const review = head.review;
-  const rounds = roundRowsOf(detail);
   const pendingFields = pendingFieldsText(detail);
 
   return (
@@ -301,6 +329,20 @@ export function LiveEditProduction({ productionId }: { productionId: string }) {
         </div>
       ) : null}
 
+      {refreshFailed ? (
+        <div className="banner banner-warning" role="alert" style={{ marginBottom: 16 }}>
+          <i className="ic ic-alert" aria-hidden="true" />
+          <div className="banner-body">
+            저장은 했지만 새 내용을 불러오지 못했습니다. 적던 값은 그대로 있습니다
+            <div className="row" style={{ marginTop: 8 }}>
+              <button className="btn btn-outline btn-sm" type="button" onClick={() => void refresh()}>
+                새 내용 불러오기
+              </button>
+            </div>
+          </div>
+        </div>
+      ) : null}
+
       <div className="grid-12 max-lg:flex max-lg:flex-col max-lg:gap-5" style={{ rowGap: 20, alignItems: 'start' }}>
         <div className="span-7">
           <EditProductionForm
@@ -330,55 +372,10 @@ export function LiveEditProduction({ productionId }: { productionId: string }) {
         </aside>
       </div>
 
-      <section className="card pad-lg col" style={{ gap: 12, marginTop: 20 }} aria-labelledby="h-rounds">
-        <div className="section-title">
-          <h2 id="h-rounds">회차</h2>
-          <span className="t-xs muted">{rounds.length}개 · 회차 수정은 각 회차 경로가 맡습니다</span>
-        </div>
-        {rounds.length === 0 ? (
-          <p className="t-sm muted">등록된 회차가 없습니다.</p>
-        ) : (
-          <div className="table-wrap table-scroll" role="region" aria-label="회차 표" tabIndex={0}>
-            <table className="table dense" style={{ minWidth: 760 }}>
-              <caption className="sr-only">회차 {rounds.length}개의 오픈 시각, 공연 시작, 입장 시작, 종료 예정, 판매 상태, 판</caption>
-              <thead>
-                <tr>
-                  <th scope="col">오픈 시각</th>
-                  <th scope="col">공연 시작</th>
-                  <th scope="col">입장 시작</th>
-                  <th scope="col">종료 예정</th>
-                  <th scope="col">1인 한도</th>
-                  <th scope="col">판매 상태</th>
-                  <th scope="col">판</th>
-                </tr>
-              </thead>
-              <tbody>
-                {rounds.map((r) => (
-                  <tr key={r.eventId}>
-                    <td className="nowrap">
-                      {r.openText}
-                      {r.lobbyText !== '—' ? <span className="t-xs muted"> · 로비 {r.lobbyText}</span> : null}
-                    </td>
-                    <td className="fw-b nowrap">{r.startsText}</td>
-                    <td className="num nowrap">{r.doorsText}</td>
-                    <td className="num nowrap">{r.endsText}</td>
-                    <td>{r.limitText}</td>
-                    <td>
-                      <span className="row wrap" style={{ gap: 4 }}>
-                        {r.pending ? <span className="badge badge-warning">재승인 대기</span> : null}
-                        <span className="badge">{r.statusText}</span>
-                        <span className="badge">{r.saleText}</span>
-                        <span className="t-xs muted">{r.rateText}</span>
-                      </span>
-                    </td>
-                    <td className="num">{r.version}</td>
-                  </tr>
-                ))}
-              </tbody>
-            </table>
-          </div>
-        )}
-      </section>
+      <div className="col" style={{ gap: 20, marginTop: 20 }}>
+        <EditImages productionId={productionId} images={detail.images} onUploaded={() => void refresh()} />
+        <EditRoundTimes events={detail.events} runningMinutes={detail.runningMinutes} approved={detail.hasApprovalHistory} onSaved={() => void refresh()} />
+      </div>
     </>
   );
 }

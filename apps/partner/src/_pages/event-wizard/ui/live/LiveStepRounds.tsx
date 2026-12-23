@@ -1,37 +1,7 @@
 // 2단계 회차·입장 정책(실제 입력, ADR-0245). 가격 등급은 좌석맵과 함께 HOT-210~240이 잇는다.
 import { blankRound, ROUND_MAX, type RoundDraft } from '../../model/form';
-import { errorAttrs, FieldLabel, FieldMessage, roundFieldId, type StepProps } from './fields';
-
-function DateField({
-  index,
-  name,
-  label,
-  value,
-  errorOf,
-  onChange,
-}: {
-  index: number;
-  name: keyof RoundDraft;
-  label: string;
-  value: string;
-  errorOf: StepProps['errorOf'];
-  onChange: (value: string) => void;
-}) {
-  const id = roundFieldId(index, name);
-  const error = errorOf(`rounds.${index}.${name}`);
-  return (
-    <div className="field">
-      <FieldLabel htmlFor={id} required>
-        {label}
-      </FieldLabel>
-      <div className={error ? 'input-group input-group-sm is-error' : 'input-group input-group-sm'}>
-        <i className="ic ic-calendar" aria-hidden="true" />
-        <input id={id} type="datetime-local" max="9999-12-31T23:59" value={value} onChange={(e) => onChange(e.target.value)} {...errorAttrs(id, error)} />
-      </div>
-      <FieldMessage id={id} error={error} />
-    </div>
-  );
-}
+import { errorAttrs, FieldMessage, roundFieldId, roundHeadId, type StepProps } from './fields';
+import { RoundTimeFields } from './RoundTimeFields';
 
 export function LiveStepRounds({ draft, update, errorOf }: StepProps) {
   const rounds = draft.rounds;
@@ -57,7 +27,7 @@ export function LiveStepRounds({ draft, update, errorOf }: StepProps) {
           </button>
         </div>
         <p className="hint" id="x-round-add-h">
-          같은 공연장·배치본으로 더합니다. 시각은 모두 한국 시각(KST)입니다
+          같은 공연장·배치본으로 더합니다. 시각은 모두 한국 시각(KST)입니다. 공연 시작을 넣으면 비어 있는 종료 예정은 러닝타임으로, 입장 시작은 60분 전으로 채웁니다
         </p>
         <p className="hint">
           오픈 시각은 다른 공연과 5분 이상 떨어져야 하고 수요일 03:00~06:30에는 오픈할 수 없습니다(POL-030·041). 대형 공연끼리의 30분 간격은 판매 승인에서 규모를 정할 때 검사합니다.
@@ -68,10 +38,11 @@ export function LiveStepRounds({ draft, update, errorOf }: StepProps) {
           const no = i + 1;
           const lobbyId = roundFieldId(i, 'lobbyMinutes');
           const lobbyError = errorOf(`rounds.${i}.lobbyMinutes`);
+          const headError = errorOf(`rounds.${i}`);
           return (
-            <div key={r.key} className="col" role="group" aria-labelledby={`r-${i}-t`} style={{ gap: 14, padding: 16, border: '1px solid var(--border)', borderRadius: 'var(--r-lg)' }}>
+            <div key={r.key} className="col" role="group" aria-labelledby={roundHeadId(i)} style={{ gap: 14, padding: 16, border: '1px solid var(--border)', borderRadius: 'var(--r-lg)' }}>
               <div className="row between">
-                <strong className="t-md" id={`r-${i}-t`}>
+                <strong className="t-md" id={roundHeadId(i)} tabIndex={-1} aria-describedby={headError ? `${roundHeadId(i)}-e` : undefined} style={{ outline: 'none' }}>
                   {no}회차
                 </strong>
                 <button
@@ -87,11 +58,14 @@ export function LiveStepRounds({ draft, update, errorOf }: StepProps) {
                   <i className="ic ic-trash" aria-hidden="true" />
                 </button>
               </div>
-              <div className="grid grid-cols-2 items-start gap-x-4 gap-y-[14px] xl:grid-cols-3">
-                <DateField index={i} name="startsAt" label="공연 시작(KST)" value={r.startsAt} errorOf={errorOf} onChange={(startsAt) => setRound(i, { startsAt }, 'startsAt')} />
-                <DateField index={i} name="entryOpensAt" label="입장 시작(KST)" value={r.entryOpensAt} errorOf={errorOf} onChange={(entryOpensAt) => setRound(i, { entryOpensAt }, 'entryOpensAt')} />
-                <DateField index={i} name="endsAt" label="공연 종료 예정(KST)" value={r.endsAt} errorOf={errorOf} onChange={(endsAt) => setRound(i, { endsAt }, 'endsAt')} />
-                <DateField index={i} name="openAt" label="오픈 시각(KST)" value={r.openAt} errorOf={errorOf} onChange={(openAt) => setRound(i, { openAt }, 'openAt')} />
+              <FieldMessage id={roundHeadId(i)} error={headError} />
+              <RoundTimeFields
+                idOf={(field) => roundFieldId(i, field)}
+                times={r}
+                errorOf={(field) => errorOf(`rounds.${i}.${field}`)}
+                onChange={(field, value) => setRound(i, { [field]: value }, field)}
+              />
+              <div className="grid grid-cols-2 items-start gap-x-4 gap-y-[14px]">
                 <div className="field">
                   <label className="label" htmlFor={lobbyId}>
                     로비 개방

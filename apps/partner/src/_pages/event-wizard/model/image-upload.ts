@@ -1,6 +1,7 @@
 // 등록 뒤 공연 이미지 올리기(ADR-0257 결정 4). 위저드가 [공연 등록]이 성공한 뒤에 늦게 싣는다(첫 화면 JS에 넣지 않는다).
-// 포스터(첫 줄)부터 한 장씩 차례로 올리고 줄마다 결과를 알린다. 실패해도 등록은 되돌리지 않는다. 보내는 일(send)은 밖에서 받는다.
-// - 상세 이미지의 order는 '그 줄보다 앞선 상세 줄 가운데 이미 올린 장수'다(앞 줄이 실패한 뒤 [다시 올리기]해도 서버 순서가 줄 차례와 같게).
+// 등록 정보 고치기의 이미지 올리기도 이 함수를 쓴다(ADR-0507 결정 4).
+// 포스터부터 한 장씩 차례로 올리고 줄마다 결과를 알린다. 실패해도 등록은 되돌리지 않는다. 보내는 일(send)은 밖에서 받는다.
+// - 상세 이미지의 order는 '올리기 전부터 서버에 있던 상세 장수(detailBase) + 그 줄보다 앞선 상세 줄 가운데 이미 올린 장수'다(앞 줄이 실패한 뒤 [다시 올리기]해도 서버 순서가 줄 차례와 같게).
 // - 503·429에 다시 시도 하한(Retry-After)이 있으면 남은 장을 보내지 않고, 하한 × (1 + 0~20%) 뒤까지 [다시 올리기]를 잠근다(docs/frontend.md §4.1 '기다림').
 // - 401이면 남은 장을 보내지 않고 로그인으로 보낼 줄임을 알린다(등록 경로와 같다).
 import { IMAGE_TEXT, type ImageDraft, type ImageKind, uploadPlan, uploadProblemText } from './images.ts';
@@ -33,7 +34,7 @@ function problemOf(e: unknown): { status: number; type: string; extensions: Reco
 
 export { canRetry } from './images.ts';
 
-/** only를 주면 그 줄들만 다시 올린다([다시 올리기]). done은 이미 올린 줄 키다(order 계산). 파일이 없는 줄은 실패로 알린다 */
+/** only를 주면 그 줄들만 다시 올린다([다시 올리기]). done은 이미 올린 줄 키, detailBase는 올리기 전부터 서버에 있던 상세 장수다(order 계산). 파일이 없는 줄은 실패로 알린다 */
 export async function uploadImages(o: {
   productionId: string;
   images: readonly ImageDraft[];
@@ -41,6 +42,7 @@ export async function uploadImages(o: {
   send: SendImage;
   only?: readonly string[];
   done?: readonly string[];
+  detailBase?: number;
   now?: () => number;
   random?: () => number;
   onEach?: (r: UploadOutcome) => void;
@@ -67,7 +69,7 @@ export async function uploadImages(o: {
       emit({ key: item.key, kind: item.kind, status: 'error', message: IMAGE_TEXT.repick });
       continue;
     }
-    const order = item.kind === 'DETAIL' ? plan.slice(0, i).filter((x) => x.kind === 'DETAIL' && uploaded.has(x.key)).length : undefined;
+    const order = item.kind === 'DETAIL' ? (o.detailBase ?? 0) + plan.slice(0, i).filter((x) => x.kind === 'DETAIL' && uploaded.has(x.key)).length : undefined;
     try {
       await o.send(o.productionId, { kind: item.kind, alt: item.alt, ...(order !== undefined ? { order } : {}) }, file);
       uploaded.add(item.key);

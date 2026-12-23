@@ -53,7 +53,7 @@ export function StepBasic({ imageError }: { imageError: boolean }) {
                 listLabel="공연장 후보"
               />
               <button className="btn btn-outline" type="button" style={{ minHeight: 48 }}>
-                새 공연장 요청
+                직접 입력하기
               </button>
             </div>
             <span className="hint" id="w-venue-h">

@@ -3,11 +3,11 @@ import dynamic from 'next/dynamic';
 import { useCallback, useState, type KeyboardEvent } from 'react';
 import { isEmptyDoc, type PeaketDoc } from '@/features/rich-text/doc';
 import { GENRES, kopisRows } from '../../model/fixtures';
-import { ALIAS_MAX, ARTIST_MAX, kopisStatus, type PlaceChoice } from '../../model/form';
-import { searchArtists, searchPlaces, type NameHit } from '../../model/wizard-api';
-import { NameSearch } from '../parts/NameSearch';
-import { errorAttrs, FieldLabel, FieldMessage, TextField, type StepProps } from './fields';
+import { ALIAS_MAX, kopisStatus } from '../../model/form';
+import { ArtistField } from './ArtistField';
+import { AgeRatingField, CHIP_STYLE, errorAttrs, FieldLabel, FieldMessage, RunningMinutesField, TextField, type StepProps } from './fields';
 import { ImageField, type ImageFieldProps } from './ImageField';
+import { PlaceField } from './PlaceField';
 
 // 편집기는 이 단계에 들어올 때 늦게 싣는다(docs/frontend.md §5.6, 90KB)
 const DescriptionEditor = dynamic(() => import('@/features/rich-text/LexicalEditor'), {
@@ -20,7 +20,6 @@ const DescriptionEditor = dynamic(() => import('@/features/rich-text/LexicalEdit
 });
 
 const KOPIS_BADGE = { 입력됨: 'badge badge-success', '입력 필요': 'badge badge-warning', 자동: 'badge', '비어 있음': 'badge' } as const;
-const CHIP_STYLE = { gap: 8, padding: '4px 4px 4px 12px', borderRadius: 'var(--r-md)', background: 'var(--surface-muted)' } as const;
 
 /** 한글 조합을 끝내는 Enter를 빼고 Enter면 부른다 */
 function onEnter(run: () => void) {
@@ -29,169 +28,6 @@ function onEnter(run: () => void) {
     e.preventDefault();
     run();
   };
-}
-
-function PlaceField({ draft, update, errorOf, onApiError }: StepProps & { onApiError: (e: unknown) => void }) {
-  // 사용자가 누른 버튼이 사라질 때만 다음 칸으로 초점을 옮긴다(처음 그릴 때는 옮기지 않는다)
-  const [touched, setTouched] = useState(false);
-  const error = errorOf('place');
-  const set = (place: PlaceChoice | null) => {
-    setTouched(true);
-    update({ place }, 'place');
-  };
-  const place = draft.place;
-  return (
-    <div className="field col-span-2">
-      <FieldLabel htmlFor="w-venue" required>
-        공연장
-      </FieldLabel>
-      {/* 줄마다 key를 달아 버튼을 다시 쓰지 않게 한다(다시 쓰면 autoFocus가 걸리지 않는다) */}
-      {place?.kind === 'picked' ? (
-        <div key="picked" className="row" style={CHIP_STYLE}>
-          <span className="t-sm grow" id="w-venue" tabIndex={-1}>
-            {place.name}
-          </span>
-          {/* eslint-disable-next-line jsx-a11y/no-autofocus -- 공연장을 고른 뒤에만 켠다. 입력 칸이 사라져 초점을 옮겨야 한다 */}
-          <button className="btn btn-ghost btn-sm" type="button" autoFocus={touched} aria-label={`공연장 ${place.name} 바꾸기`} onClick={() => set(null)}>
-            바꾸기
-          </button>
-        </div>
-      ) : place?.kind === 'new' ? (
-        <div key="new" className="col" style={{ gap: 8 }}>
-          <input
-            className={error ? 'input is-error' : 'input'}
-            id="w-venue"
-            type="text"
-            placeholder="새 공연장 이름"
-            aria-label="새 공연장 이름"
-            value={place.name}
-            // eslint-disable-next-line jsx-a11y/no-autofocus -- '새 공연장 요청'을 누른 뒤에만 켠다. 누른 버튼이 사라져 초점을 옮겨야 한다
-            autoFocus={touched}
-            onChange={(e) => update({ place: { ...place, name: e.target.value } }, 'place')}
-            {...errorAttrs('w-venue', error)}
-          />
-          <input
-            className={error ? 'input is-error' : 'input'}
-            type="text"
-            placeholder="도로명 주소"
-            aria-label="새 공연장 도로명 주소"
-            value={place.address}
-            onChange={(e) => update({ place: { ...place, address: e.target.value } }, 'place')}
-            {...errorAttrs('w-venue', error)}
-          />
-          <button className="btn btn-text" type="button" style={{ alignSelf: 'flex-start' }} onClick={() => set(null)}>
-            목록에서 찾기
-          </button>
-        </div>
-      ) : (
-        <div key="search" className="row" style={{ gap: 8, alignItems: 'flex-start' }}>
-          <NameSearch
-            inputId="w-venue"
-            placeholder="공연장 찾기"
-            listLabel="공연장 후보"
-            emptyText="찾는 공연장이 없으면 새 공연장을 요청해 주세요"
-            describedBy={[error ? 'w-venue-e' : undefined, 'w-venue-h'].filter(Boolean).join(' ')}
-            invalid={!!error}
-            autoFocus={touched}
-            search={searchPlaces}
-            onError={onApiError}
-            onPick={(h: NameHit) => set({ kind: 'picked', id: h.id, name: h.name })}
-          />
-          <button className="btn btn-outline" type="button" style={{ minHeight: 48 }} onClick={() => set({ kind: 'new', name: '', address: '' })}>
-            새 공연장 요청
-          </button>
-        </div>
-      )}
-      <FieldMessage id="w-venue" error={error} />
-      <span className="hint" id="w-venue-h">
-        공연예술통합전산망으로 보내는 항목입니다
-      </span>
-    </div>
-  );
-}
-
-function ArtistField({ draft, update, errorOf, onApiError }: StepProps & { onApiError: (e: unknown) => void }) {
-  const [newName, setNewName] = useState('');
-  const [adding, setAdding] = useState(false);
-  const error = errorOf('artists');
-  const full = draft.artists.length >= ARTIST_MAX;
-
-  function addNew() {
-    const name = newName.trim();
-    if (name === '' || full || draft.artists.some((a) => !a.artistId && a.name.trim() === name)) return;
-    update({ artists: [...draft.artists, { name }] }, 'artists');
-    setNewName('');
-  }
-
-  return (
-    <div className="field max-lg:col-span-2">
-      <FieldLabel htmlFor="w-artist" required>
-        아티스트
-      </FieldLabel>
-      {draft.artists.length > 0 ? (
-        <ul className="col" style={{ gap: 6 }} aria-label={`더한 아티스트 ${draft.artists.length}명`}>
-          {draft.artists.map((a, i) => (
-            <li key={a.artistId ?? `new-${a.name}`} className="row" style={CHIP_STYLE}>
-              <span className="t-sm grow">
-                {a.name}
-                {a.artistId ? null : <span className="t-xs muted"> (새 이름)</span>}
-              </span>
-              <button
-                className="btn btn-ghost btn-sm"
-                type="button"
-                aria-label={`아티스트 ${a.name} 지우기`}
-                onClick={() => {
-                  update({ artists: draft.artists.filter((_, n) => n !== i) }, 'artists');
-                  document.getElementById('w-artist')?.focus();
-                }}
-              >
-                지우기
-              </button>
-            </li>
-          ))}
-        </ul>
-      ) : null}
-      <NameSearch
-        inputId="w-artist"
-        placeholder="아티스트 찾기"
-        listLabel="아티스트 후보"
-        emptyText="찾는 이름이 없으면 새 이름으로 더해 주세요"
-        describedBy={error ? 'w-artist-e' : undefined}
-        invalid={!!error}
-        search={searchArtists}
-        onError={onApiError}
-        onPick={(h) => {
-          if (!full && !draft.artists.some((a) => a.artistId === h.id)) update({ artists: [...draft.artists, { artistId: h.id, name: h.name }] }, 'artists');
-        }}
-      />
-      {adding ? (
-        <div className="row" style={{ gap: 8 }}>
-          <input
-            className="input grow"
-            type="text"
-            placeholder="새 아티스트 이름"
-            aria-label="새 아티스트 이름"
-            value={newName}
-            maxLength={100}
-            // eslint-disable-next-line jsx-a11y/no-autofocus -- '새 이름'을 누른 뒤에만 그려진다
-            autoFocus
-            onChange={(e) => setNewName(e.target.value)}
-            onKeyDown={onEnter(addNew)}
-            onBlur={addNew}
-            {...errorAttrs('w-artist', error)}
-          />
-          <button className="btn btn-outline" type="button" style={{ minHeight: 48 }} disabled={full} onClick={addNew}>
-            더하기
-          </button>
-        </div>
-      ) : (
-        <button className="btn btn-text" type="button" style={{ alignSelf: 'flex-start' }} onClick={() => setAdding(true)}>
-          <i className="ic ic-plus" aria-hidden="true" />새 이름
-        </button>
-      )}
-      <FieldMessage id="w-artist" error={error} />
-    </div>
-  );
 }
 
 function AliasField({ draft, update, errorOf }: StepProps) {
@@ -255,10 +91,10 @@ function AliasField({ draft, update, errorOf }: StepProps) {
 }
 
 /** 위저드가 들고 있는 이미지 파일 상태(탭 메모리) */
-export type ImageMedia = Pick<ImageFieldProps, 'files' | 'attach' | 'drop' | 'overflow' | 'onOverflow'>;
+export type ImageMedia = Pick<ImageFieldProps, 'files' | 'attach' | 'drop'>;
 
 export function LiveStepBasic(props: StepProps & { onApiError: (e: unknown) => void; editorKey: number; media: ImageMedia }) {
-  const { draft, update, errorOf, editorKey, media } = props;
+  const { draft, update, errorOf, onApiError, editorKey, media } = props;
   const onDescription = useCallback((doc: PeaketDoc) => update({ description: isEmptyDoc(doc) ? null : doc }, 'description'), [update]);
   const status = kopisStatus(draft);
   const genreError = errorOf('genre');
@@ -271,8 +107,15 @@ export function LiveStepBasic(props: StepProps & { onApiError: (e: unknown) => v
         </div>
         <div className="grid grid-cols-2" style={{ gap: 16 }}>
           <TextField className="field col-span-2" id="w-title" label="공연명" required value={draft.title} error={errorOf('title')} onChange={(title) => update({ title }, 'title')} />
-          <PlaceField {...props} />
-          <ArtistField {...props} />
+          <PlaceField
+            id="w-venue"
+            place={draft.place}
+            error={errorOf('place')}
+            hint="공연예술통합전산망으로 보내는 항목입니다"
+            onChange={(place) => update({ place }, 'place')}
+            onSearchError={onApiError}
+          />
+          <ArtistField id="w-artist" artists={draft.artists} error={errorOf('artists')} onChange={(artists) => update({ artists }, 'artists')} onSearchError={onApiError} />
           <div className="field max-lg:col-span-2">
             <FieldLabel htmlFor="w-genre" required>
               장르
@@ -288,8 +131,8 @@ export function LiveStepBasic(props: StepProps & { onApiError: (e: unknown) => v
             </div>
             <FieldMessage id="w-genre" error={genreError} />
           </div>
-          <TextField id="w-age" label="관람 연령" required placeholder="예: 만 7세 이상" value={draft.ageRating} error={errorOf('ageRating')} onChange={(ageRating) => update({ ageRating }, 'ageRating')} />
-          <TextField id="w-run" label="러닝타임(분)" required inputMode="numeric" value={draft.runningMinutes} error={errorOf('runningMinutes')} onChange={(runningMinutes) => update({ runningMinutes }, 'runningMinutes')} />
+          <AgeRatingField id="w-age" required value={draft.ageRating} error={errorOf('ageRating')} onChange={(ageRating) => update({ ageRating }, 'ageRating')} />
+          <RunningMinutesField id="w-run" required value={draft.runningMinutes} error={errorOf('runningMinutes')} onChange={(runningMinutes) => update({ runningMinutes }, 'runningMinutes')} />
           <TextField
             className="field col-span-2"
             id="w-prod"
@@ -324,7 +167,8 @@ export function LiveStepBasic(props: StepProps & { onApiError: (e: unknown) => v
           </span>
           <FieldMessage id="w-notice" error={noticeError} />
         </div>
-        <ImageField images={draft.images} onImages={(images) => update({ images }, 'images')} error={errorOf('images')} {...media} />
+        {/* 처음부터 다시 하면 넘침 안내도 처음으로 돌린다 */}
+        <ImageField key={`images-${editorKey}`} images={draft.images} onImages={(images) => update({ images }, 'images')} error={errorOf('images')} {...media} />
       </section>
 
       <section className="card pad-lg col lg:col-span-6 xl:col-span-1" style={{ gap: 12 }} aria-labelledby="h-kopis">

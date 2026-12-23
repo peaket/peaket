@@ -1,5 +1,6 @@
-// 실제 위저드의 칸 부품과 오류 표시(CMP-012, 보드 SCR-021의 .error-msg·.error-summary).
-import type { HTMLAttributes, ReactNode } from 'react';
+// 실제 위저드와 등록 정보 고치기의 칸 부품과 오류 표시(CMP-012, 보드 SCR-021의 .error-msg·.error-summary).
+import type { ReactNode } from 'react';
+import { AGE_RATING_OPTIONS, isSelectableAgeRating } from '../../model/age-rating';
 import type { FieldError, WizardDraft } from '../../model/form';
 
 export interface StepProps {
@@ -28,11 +29,18 @@ const FIELD_IDS: Record<string, string> = {
 
 /** 오류 칸의 요소 id. 칸을 짚을 수 없으면 undefined */
 export function fieldId(field: string): string | undefined {
-  const round = /^rounds\.(\d+)\.(\w+)$/.exec(field);
-  return round ? `r-${round[1]}-${round[2]}` : FIELD_IDS[field];
+  const round = /^rounds\.(\d+)(?:\.(\w+))?$/.exec(field);
+  if (!round) return FIELD_IDS[field];
+  return round[2] ? roundFieldId(Number(round[1]), round[2]) : roundHeadId(Number(round[1]));
 }
 
+/** 회차 머리. 어느 칸인지 알 수 없는 회차 오류의 링크가 간다 */
+export const roundHeadId = (i: number) => `r-${i}-t`;
+
 export const roundFieldId = (i: number, name: string) => `r-${i}-${name}`;
+
+/** 고른 값 한 줄(공연장·아티스트·다른 이름) */
+export const CHIP_STYLE = { gap: 8, padding: '4px 4px 4px 12px', borderRadius: 'var(--r-md)', background: 'var(--surface-muted)' } as const;
 
 const errorIdOf = (id: string) => `${id}-e`;
 
@@ -67,8 +75,6 @@ export function TextField({
   value,
   error,
   hint,
-  placeholder,
-  inputMode,
   maxLength,
   disabled,
   onChange,
@@ -80,8 +86,6 @@ export function TextField({
   value: string;
   error: string | undefined;
   hint?: string;
-  placeholder?: string;
-  inputMode?: HTMLAttributes<HTMLInputElement>['inputMode'];
   maxLength?: number;
   disabled?: boolean;
   onChange: (value: string) => void;
@@ -97,8 +101,6 @@ export function TextField({
         className={error ? 'input is-error' : 'input'}
         id={id}
         type="text"
-        inputMode={inputMode}
-        placeholder={placeholder}
         value={value}
         maxLength={maxLength}
         disabled={disabled}
@@ -115,8 +117,81 @@ export function TextField({
   );
 }
 
+interface AgeRatingFieldProps {
+  id: string;
+  required?: boolean;
+  value: string;
+  error: string | undefined;
+  disabled?: boolean;
+  onChange: (value: string) => void;
+}
+
+/** 관람 연령(ADR-0507 결정 6). 고를 수 있는 꼴이 아닌 옛 값은 바꾸기 전까지 그대로 보인다 */
+export function AgeRatingField({ id, required, value, error, disabled, onChange }: AgeRatingFieldProps) {
+  const old = value !== '' && !isSelectableAgeRating(value) ? [value] : [];
+  return (
+    <div className="field">
+      <FieldLabel htmlFor={id} required={required}>
+        관람 연령
+      </FieldLabel>
+      <div className={error ? 'input-group is-error' : 'input-group'}>
+        <select id={id} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} {...errorAttrs(id, error)}>
+          <option value="">관람 연령 고르기</option>
+          {[...old, ...AGE_RATING_OPTIONS].map((text) => (
+            <option key={text} value={text}>
+              {text}
+            </option>
+          ))}
+        </select>
+        <i className="ic ic-chevron-down" aria-hidden="true" />
+      </div>
+      <FieldMessage id={id} error={error} />
+    </div>
+  );
+}
+
+interface RunningMinutesFieldProps {
+  id: string;
+  required?: boolean;
+  value: string;
+  error: string | undefined;
+  disabled?: boolean;
+  onChange: (value: string) => void;
+}
+
+/** 러닝타임. 숫자가 아닌 글자가 섞인 글은 통째로 받지 않는다('1.5'에서 점만 빼면 15가 된다) */
+export function RunningMinutesField({ id, required, value, error, disabled, onChange }: RunningMinutesFieldProps) {
+  const unitId = `${id}-u`;
+  return (
+    <div className="field">
+      <FieldLabel htmlFor={id} required={required}>
+        러닝타임
+      </FieldLabel>
+      <div className={error ? 'input-group is-error' : 'input-group'}>
+        <input
+          id={id}
+          type="text"
+          inputMode="numeric"
+          maxLength={4}
+          value={value}
+          disabled={disabled}
+          onChange={(e) => {
+            const text = e.target.value.trim();
+            if (/^\d*$/.test(text)) onChange(text);
+          }}
+          {...errorAttrs(id, error, unitId)}
+        />
+        <span className="t-sm muted" id={unitId}>
+          분
+        </span>
+      </div>
+      <FieldMessage id={id} error={error} />
+    </div>
+  );
+}
+
 function errorText(e: FieldError): string {
-  const round = /^rounds\.(\d+)\./.exec(e.field);
+  const round = /^rounds\.(\d+)/.exec(e.field);
   return round ? `${Number(round[1]) + 1}회차: ${e.message}` : e.message;
 }
 

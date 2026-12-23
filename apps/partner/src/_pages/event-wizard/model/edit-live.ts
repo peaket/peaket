@@ -3,6 +3,7 @@
 // 목업 공연은 지금 보드(?state= 미리보기)에만 쓰고, 소문자 UUID 실제 공연은 서버 값을 그린다.
 import type { PartnerProductionOverview, PartnerProductionUpdateBody, ProductionGenre } from '@/shared/api/partner-live';
 import { kstStamp, kstTime } from '../../../shared/lib/kst.ts';
+import { PLACE_INCOMPLETE_TEXT } from './form.ts';
 import type { SaleReview } from '../../../shared/lib/sale-review.ts';
 
 const PRODUCTION_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
@@ -141,7 +142,7 @@ export interface EditArtist {
   name: string;
 }
 
-/** 등록 정보 수정 폼의 값. 회차·이미지·좌석맵·판매 정책은 이 화면이 다루지 않는다(ADR-0198 결정 1) */
+/** 등록 정보 수정 폼의 값. 이미지와 회차 시각은 같은 화면의 다른 부품이 따로 저장하고, 좌석맵·판매 정책은 다른 화면이 맡는다(ADR-0198 결정 1, ADR-0507 결정 4) */
 export interface EditDraft {
   title: string;
   genre: string;
@@ -271,11 +272,11 @@ export function validateEditDraft(draft: EditDraft, opts: { placeLocked: boolean
     }
   }
   if (!opts.placeLocked) {
-    if (draft.place === null) add('place', '공연장을 찾아 고르거나 새 공연장을 요청해 주세요');
+    if (draft.place === null) add('place', '공연장을 찾아 고르거나 직접 입력해 주세요');
     else if (draft.place.kind === 'new') {
       const name = draft.place.name.trim();
       const address = draft.place.address.trim();
-      if (name === '' || address === '') add('place', '새 공연장의 이름과 주소를 적어 주세요');
+      if (name === '' || address === '') add('place', PLACE_INCOMPLETE_TEXT);
       else {
         const issue = textIssue(name, '공연장 이름', EDIT_LIMITS.placeName) ?? textIssue(address, '공연장 주소', EDIT_LIMITS.placeAddress);
         if (issue) add('place', issue);

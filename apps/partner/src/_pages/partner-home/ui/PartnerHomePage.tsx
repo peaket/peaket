@@ -109,12 +109,14 @@ function Tile({
   );
 }
 
-function MoreLink({ href, children, label, className }: { href: string; children: ReactNode; label?: string; className?: string }) {
+/** newDocument: 문서를 새로 연다(공연 등록·등록 정보 화면만 주소 검색 권한이 있다, ADR-0507 결정 5) */
+function MoreLink({ href, children, label, className, newDocument = false }: { href: string; children: ReactNode; label?: string; className?: string; newDocument?: boolean }) {
+  const Tag = newDocument ? 'a' : Link;
   return (
-    <Link className={`link-more max-md:mt-auto max-md:pt-1.5 xl:text-[13px] ${className ?? ''}`} href={href} aria-label={label}>
+    <Tag className={`link-more max-md:mt-auto max-md:pt-1.5 xl:text-[13px] ${className ?? ''}`} href={href} aria-label={label}>
       {children}
       <i className="ic ic-chevron-right" aria-hidden="true" />
-    </Link>
+    </Tag>
   );
 }
 
@@ -135,7 +137,7 @@ function TodoSection() {
           meta="가을 뮤지컬 · 통신판매업 신고번호 누락"
           link={
             <>
-              <MoreLink className="max-md:hidden" href={routes.eventTab('evt-autumn-musical', 'edit')} label="가을 뮤지컬 고쳐서 다시 요청">
+              <MoreLink newDocument className="max-md:hidden" href={routes.eventTab('evt-autumn-musical', 'edit')} label="가을 뮤지컬 고쳐서 다시 요청">
                 고쳐서 다시 요청
               </MoreLink>
               <MoreLink className="md:hidden" href={`${routes.event('evt-autumn-musical')}?state=반려`} label="가을 뮤지컬 반려 사유 보기">
@@ -240,9 +242,9 @@ function NextActions({ p, mobile = false }: { p: Production; mobile?: boolean })
     );
   if (p.review === 'REJECTED' || p.review === 'CHANGE_REJECTED')
     return mobile ? null : (
-      <Link className="btn btn-outline btn-sm" href={routes.eventTab(p.id, 'edit')} aria-label={`${p.name} 고쳐서 다시 요청`}>
+      <a className="btn btn-outline btn-sm" href={routes.eventTab(p.id, 'edit')} aria-label={`${p.name} 고쳐서 다시 요청`}>
         고쳐서 다시 요청
-      </Link>
+      </a>
     );
   const links = [
     { href: routes.eventTab(p.id, 'live'), text: '판매 현황' },
@@ -302,9 +304,9 @@ function ListSection({ reReq }: { reReq: boolean }) {
             {count}건<span className="max-md:hidden"> · 첫 오픈 늦은 순</span>
           </span>
         </div>
-        <Link className="btn btn-primary max-md:hidden" href={routes.eventNew()}>
+        <a className="btn btn-primary max-md:hidden" href={routes.eventNew()}>
           <i className="ic ic-plus" aria-hidden="true" />새 공연 등록
-        </Link>
+        </a>
         <button className="btn btn-ghost btn-sm md:hidden" type="button" aria-haspopup="listbox" aria-label="정렬 바꾸기, 지금은 첫 오픈 늦은 순">
           <i className="ic ic-sort" aria-hidden="true" />첫 오픈 늦은 순
         </button>
@@ -507,9 +509,9 @@ function EmptyState() {
         <p className="t-sm muted" style={{ maxWidth: 440 }}>
           공연을 등록하고 판매 승인을 요청하면 이곳에서 승인 상태와 판매 상태를 봅니다.
         </p>
-        <Link className="btn btn-primary btn-lg max-md:hidden" href={routes.eventNew()}>
+        <a className="btn btn-primary btn-lg max-md:hidden" href={routes.eventNew()}>
           <i className="ic ic-plus" aria-hidden="true" />새 공연 등록
-        </Link>
+        </a>
       </div>
       <div className="md:hidden" style={{ padding: '0 16px 16px' }}>
         <BigScreenNotice title="새 공연 등록은 태블릿이나 데스크톱에서 합니다" path={routes.eventNew()} />

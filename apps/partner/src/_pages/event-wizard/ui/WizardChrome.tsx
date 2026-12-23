@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import type { ReactNode } from 'react';
 import { SALE_STATUS_BADGE, SALE_STATUS_LABEL, type Production } from '@/entities/production';
+import { isPostcodePath } from '@/shared/config/postcode-paths';
 import { PARTNER_SUPPORT_HREF, routes } from '@/shared/config/routes';
 import { AdminOnly } from '@/features/admin-only';
 import { ADMIN_ONLY_REASON } from '@/entities/partner-user';
@@ -220,11 +221,13 @@ export function ActionBar({
   nextHref?: string;
 }) {
   const style = { padding: '12px 16px', gap: 8, boxShadow: 'var(--shadow-sm)' } as const;
+  // 미리보기 단계(?state=) 사이는 앱 안 이동이고, 등록 정보 화면으로 돌아갈 때만 문서를 새로 연다(ADR-0507 결정 5)
+  const PrevLink = prevHref && isPostcodePath(prevHref) ? 'a' : Link;
   const prev = prevHref ? (
-    <Link className="btn btn-outline" href={prevHref}>
+    <PrevLink className="btn btn-outline" href={prevHref}>
       <i className="ic ic-arrow-left" aria-hidden="true" />
       이전
-    </Link>
+    </PrevLink>
   ) : (
     <button className="btn btn-outline" type="button">
       <i className="ic ic-arrow-left" aria-hidden="true" />

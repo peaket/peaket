@@ -8,6 +8,7 @@ interface ProblemLike {
   type?: string;
   title?: string;
   detail?: string;
+  extensions?: Record<string, unknown>;
 }
 
 export type SaleReviewStatus = 'DRAFT' | 'SUBMITTED' | 'APPROVED' | 'REJECTED' | 'SUSPENDED';
@@ -520,6 +521,10 @@ export function saleReviewProblem(e: unknown): { kind: SaleReviewProblemKind; me
     if (p.type === 'sale-review-artists-missing') return { kind: 'validation', message: '새 이름 아티스트마다 연결할 아티스트를 골라 주세요.', reload: false };
     if (p.type === 'sale-review-place-missing') return { kind: 'validation', message: '새 공연장 요청은 연결할 공연장을 골라 주세요.', reload: false };
     if (p.type === 'sale-review-list-missing') return { kind: 'validation', message: '판매 정책이 쓰는 명단이 없습니다. 파트너에게 반려해 주세요.', reload: false };
+    if (p.type === 'sale-review-open-passed') {
+      const count = Array.isArray(p.extensions?.eventIds) ? p.extensions.eventIds.length : 0;
+      return { kind: 'validation', message: `오픈 시각이 이미 지난 회차${count > 0 ? ` ${count}개` : ''}가 있어 승인할 수 없습니다. 파트너가 오픈 시각을 고치도록 반려해 주세요.`, reload: false };
+    }
     if (p.type === 'sale-review-scales-missing') return { kind: 'validation', message: '모든 회차의 규모를 골라 주세요.', reload: false };
     return { kind: 'validation', message: '승인 조건을 다시 확인해 주세요.', reload: false };
   }
