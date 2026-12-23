@@ -4,15 +4,19 @@
 // - 리드타임은 그 배포에 처음 든 코드 PR마다 첫 커밋부터 success까지다. 실패율·재작업률의 분모는 그 주의 배포(성공+실패)다.
 // - 실패한 배포의 회복은 같은 서비스의 다음 success다(주 밖이어도 그 실패의 주에 센다). 아직 없으면 미복구로 센다.
 // - GitHub에서 읽기: GITHUB_API_URL(기본 https://api.github.com)·GITHUB_TOKEN(있으면). 어느 호출이든 실패하면 던지고 보고 파일을 쓰지 않는다.
-// 쓰는 법: node tools/ci/dora.mjs (--input <기록.json> | --from-github --repo <owner/name>) --week <YYYY-MM-DD> [--env <환경>] [--out <폴더>]
+// 쓰는 법: node tools/ci/dora.mjs (--input <기록.json> | --from-github --repo <owner/name>) --week <YYYY-MM-DD> [--env <환경>] [--out <폴더>] [--vuln-dir <취약점 판정 결과 폴더>]
+// --from-github이면 파이프라인 지표(pipeline-metrics.mjs, §13 '파이프라인 지표')를 함께 싣는다. --vuln-dir은 그 가운데 기한 넘긴 취약점 수의 원천이다.
 // 끝 코드: 0 성공, 2 인자 오류·읽기 실패·GitHub 실패(그때 파일을 쓰지 않는다).
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { findLocks } from './audit-locks.mjs';
+import { computePipeline, fetchPipelineRecords, readVulnReports, renderPipeline } from './pipeline-metrics.mjs';
 
 const KST_OFFSET_MS = 9 * 60 * 60 * 1000;
 const WEEK_MS = 7 * 24 * 60 * 60 * 1000;
 const NO_DATA = '자료 없음';
+const REPO_ROOT = fileURLToPath(new URL('../../', import.meta.url));
 const BASIS = { demo: '데모 환경 기준', prod: '운영 기준' };
 
 export class DoraInputError extends Error {
@@ -155,6 +159,7 @@ export function renderMarkdown(report) {
     '',
     '값이 없는 칸은 자료 없음이다(0으로 꾸미지 않는다).',
     '',
+    ...(report.pipeline ? [renderPipeline(report.pipeline)] : []),
   ];
   return lines.join('\n');
 }
@@ -268,11 +273,15 @@ function parseCli(argv) {
     } else if (a === '--out') {
       o.out = take(i, a);
       i++;
+    } else if (a === '--vuln-dir') {
+      o.vulnDir = take(i, a);
+      i++;
     } else throw new DoraInputError(`모르는 인자: ${a}`);
   }
   if (!o.week) throw new DoraInputError('--week가 없다');
   if (o.fromGithub === (o.input !== undefined)) throw new DoraInputError('--input과 --from-github 가운데 하나만 준다');
   if (o.fromGithub && !o.repo) throw new DoraInputError('--from-github에는 --repo <owner/name>가 필요하다');
+  if (o.vulnDir && !o.fromGithub) throw new DoraInputError('--vuln-dir은 --from-github과 함께 쓴다');
   return o;
 }
 
@@ -288,13 +297,19 @@ async function main(argv) {
     }
     report = computeDora(records, { week: o.week, environment: o.environment });
   } else {
-    const records = await fetchDoraRecords({
+    const week = weekRange(o.week);
+    const github = {
       repo: o.repo,
       apiUrl: process.env.GITHUB_API_URL ?? 'https://api.github.com',
       ...(process.env.GITHUB_TOKEN ? { token: process.env.GITHUB_TOKEN } : {}),
       environment: o.environment,
-    });
-    report = computeDora(records, { week: o.week, environment: o.environment });
+    };
+    report = computeDora(await fetchDoraRecords(github), { week: o.week, environment: o.environment });
+    const pipeline = await fetchPipelineRecords({ ...github, week });
+    // 있어야 할 작업 공간은 저장소에서 센다. 결과 폴더만 보면 검사하지 못한 곳이 있어도 모른다
+    const locks = o.vulnDir ? findLocks(REPO_ROOT) : { workspaces: [], errors: [] };
+    const vulns = locks.errors.length > 0 ? { reason: '취약점 검사가 볼 수 없는 잠금 파일이 있다' } : readVulnReports(o.vulnDir, locks.workspaces);
+    report.pipeline = computePipeline({ ...pipeline, vulns }, { week, now: Date.now() });
   }
   if (o.out) {
     mkdirSync(resolve(o.out), { recursive: true });

@@ -1,7 +1,8 @@
 # DORA 5종 주간 보고(docs/devops.md §13 '산출의 첫 구현'·D-T53 ④, 기능 F-01-6, OPS-120).
 # 매주 월요일 09:00 KST(00:00 UTC)에 지난주(월요일 00:00 KST부터 7일)의 데모 배포 기록을 GitHub에서 읽어
 # Markdown을 작업 요약에 남기고 JSON·Markdown을 산출물로 올린다. 손으로도 workflow_dispatch로 돌린다.
-# 권한은 읽기뿐이다(저장소·배포·PR). 공개 저장소 Actions는 무료이고 GitHub 밖으로 나가지 않는다.
+# 파이프라인 지표(§13 '파이프라인 지표', D-T56, ADR-0530)도 같은 보고에 싣는다.
+# 권한은 읽기뿐이다(저장소·배포·PR). 공개 저장소 Actions는 무료이고, GitHub 밖으로는 취약점 검사가 공개 npm 레지스트리에만 묻는다.
 name: dora-weekly
 
 on:
@@ -20,7 +21,7 @@ concurrency:
 jobs:
   weekly:
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 20
     permissions:
       contents: read
       deployments: read
@@ -32,11 +33,26 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with:
           node-version-file: .nvmrc
+      # 기한 넘긴 취약점 수의 원천. security-scan.yml과 같은 도구로 뿌리와 따로 잠근 작업 공간을 판정한다.
+      # 막는 일은 security-scan.yml이 한다. 여기서는 결과 파일만 쓰고, 파일이 없으면 보고가 '자료 없음'으로 적는다. 토큰은 주지 않는다
+      - name: 취약점 기한 판정
+        continue-on-error: true
+        timeout-minutes: 10
+        run: |
+          pm=$(node -p "require('./package.json').packageManager")
+          case "$pm" in pnpm@[0-9]*) ;; *) echo "::error::packageManager가 pnpm@<판>이 아니다: $pm"; exit 1 ;; esac
+          npm install --global "$pm"
+          mkdir -p "$RUNNER_TEMP/vuln"
+          pnpm audit --json > "$RUNNER_TEMP/vuln/audit.json" || true
+          # 판정 도구가 작업 요약에 따로 쓰지 않게 비운다
+          common=(--exceptions tools/ci/vuln-exceptions.json --registry https://registry.npmjs.org)
+          GITHUB_STEP_SUMMARY='' node tools/ci/vuln-deadline.mjs --audit "$RUNNER_TEMP/vuln/audit.json" "${common[@]}" --report "$RUNNER_TEMP/vuln/vuln-report.json" || true
+          GITHUB_STEP_SUMMARY='' node tools/ci/audit-locks.mjs "${common[@]}" --out "$RUNNER_TEMP/vuln" || true
       - name: DORA 주간 보고 산출
         run: |
           set -eu
           week=$(TZ=Asia/Seoul date -d 'last monday' +%F)
-          node tools/ci/dora.mjs --from-github --repo "${{ github.repository }}" --week "$week" --out dora
+          node tools/ci/dora.mjs --from-github --repo "${{ github.repository }}" --week "$week" --out dora --vuln-dir "$RUNNER_TEMP/vuln"
           cat "dora/dora-$week.md" >> "$GITHUB_STEP_SUMMARY"
         env:
           GITHUB_TOKEN: ${{ github.token }}

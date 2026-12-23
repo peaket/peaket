@@ -274,6 +274,9 @@ async function fakeGitHub({ failStatuses = false } = {}) {
     const pageOf = (list) => list.slice((page - 1) * perPage, page * perPage);
     let m;
     if (rest === '/deployments') return send(200, pageOf(deployments));
+    // 파이프라인 지표가 읽는 곳(D-T56이 따로 본다). 여기서는 비어 있다
+    if (['/branches', '/activity', '/pulls'].includes(rest)) return send(200, []);
+    if (rest === '/actions/workflows/ci.yml/runs') return send(200, { total_count: 0, workflow_runs: [] });
     if ((m = /^\/deployments\/(\d+)\/statuses$/.exec(rest))) {
       if (failStatuses) return send(500, { message: 'fake failure' });
       const d = DEPLOYS.find((x) => x.id === Number(m[1]));
@@ -359,7 +362,12 @@ test('D-T53 ③ GitHub에서 읽은 기록이 손으로 만든 기록과 같은 
     assert.equal(json.basis, DEMO_BASIS);
     assert.deepEqual(json.all, fromGitHub.all);
     assert.deepEqual(json.services, fromGitHub.services);
-    assert.ok(readFileSync(join(out, `dora-${WEEK}.md`), 'utf8').includes(DEMO_BASIS));
+    const markdown = readFileSync(join(out, `dora-${WEEK}.md`), 'utf8');
+    assert.ok(markdown.includes(DEMO_BASIS));
+    // D-T56: 같은 보고에 파이프라인 지표가 붙는다. --vuln-dir을 주지 않으면 취약점 수는 까닭이다
+    assert.ok(markdown.includes('## 파이프라인 지표'));
+    assert.equal(json.pipeline.prChecks.runs, 0);
+    assert.ok(json.pipeline.overdueVulnerabilities.reason);
   } finally {
     await gh.close();
   }
