@@ -735,6 +735,8 @@ function buildEnvs(secretsMod, pgSecrets = loadPgSecrets()) {
       PEAKET_IDENTITY_GRPC_URL: `127.0.0.1:${P.identityGrpc}`,
       PEAKET_IDENTITY_ISSUER: 'https://identity.peaket.example',
       PEAKET_IDENTITY_JWKS_URL: `http://127.0.0.1:${P.identityHttp}/internal/jwks/admin.json`,
+      // 상품 정산 원천(정산 대기 금액·주 계산)과 끝난 회차를 core-svc에서 읽는다. 없으면 대기 금액이 늘 '확인할 수 없음'이다(ADR-0525)
+      PEAKET_CORE_HTTP_URL: `http://127.0.0.1:${P.coreHttp}`,
       PEAKET_WEB_ORIGIN: 'http://localhost:3000',
       PEAKET_PG_SIM_URL: `http://127.0.0.1:${P.pgSim}`,
       ...(tossReady
