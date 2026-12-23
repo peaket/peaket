@@ -2871,9 +2871,9 @@ erDiagram
         text action "LIST|DOWNLOAD|VIEW_UNMASKED|DATA_EXPORT(명단 보기 한 페이지·명단 내려받기·가린 값 열기·법정 자료 추출. LIST는 소유자 결정 2026-11-16 OPEN[43](ADR-0278)으로 더함)"
         text target_kind "ATTENDEE_LIST|SHIPPING_LIST|FAN_PROFILE|DATA_REQUEST"
         uuid event_id "명단 재현 조건 ①: 회차(명단일 때)"
-        jsonb filter "명단 재현 조건 ②: 거른 조건(상태·구역·등급 등, 파트너 명단 보기는 limit·cursor). 개인정보 원문은 넣지 않는다"
+        jsonb filter "명단 재현 조건 ②: 거른 조건(상태·구역·등급 등, 파트너 명단 보기는 limit·cursor, 굿즈 배송지 보기는 orderId, 배송 명단은 statuses·productId·from·to). 개인정보 원문은 넣지 않는다"
         timestamptz occurred_at "명단 재현 조건 ③: 시각. 세 조건과 주문 상태 이력으로 그때의 명단을 다시 만든다(계획 §4.5)"
-        text reason "사유(먼저 적어야 연다. LIST는 NULL)"
+        text reason "사유(먼저 적어야 연다. LIST와 굿즈 배송지 보기는 NULL, ADR-0531)"
         int target_count "대상 건수"
         text format "CSV|XLSX|PDF(LIST는 NULL)"
         inet source_ip "접속지 정보(요청의 클라이언트 IP 원문)"
@@ -3545,9 +3545,9 @@ erDiagram
 
 **관리 계정 개인정보 열람·내려받기 기록(`admin_data_access`, ops 논리 DB, 칸은 위 ⑦-1 그림. 소유자 결정 2026-11-16 OPEN[43](ADR-0278)으로 처음 만들고 세부는 추천 적용 2026-11-16, W8-audit2b)**: 관리 계정(운영자·CS·파트너)의 개인정보 접속기록이다. 고시의 접속기록 항목(계정·접속일시·접속지 정보·처리한 정보주체 정보·수행업무, docs/security/internal-management-plan.md §4.5)을 `admin_account_id`, `occurred_at`, `source_ip`, 회차·`filter`·`target_count`, `action`과 `reason`으로 채운다.
 
-- 들어오는 길: 다른 서비스의 기록은 사건 `audit.data-accessed`로 받는다(지금은 core-svc의 파트너 명단 보기·내려받기). ops-svc 안에서 생기는 기록(가린 값 열기 등)은 그 트랜잭션에서 같은 함수로 쓴다. `id`는 사건의 `eventKey`라 같은 사건을 다시 받아도 한 행이다. 같은 `id`에 내용이 다른 사건이 오면 쓰지 않고 보류한다(docs/streaming.md §2.6 'ops-svc 소비자').
+- 들어오는 길: 다른 서비스의 기록은 사건 `audit.data-accessed`로 받는다(core-svc의 파트너 예매자 명단 보기·내려받기와 굿즈 배송지 보기·배송 명단 내려받기, ADR-0531). ops-svc 안에서 생기는 기록(가린 값 열기 등)은 그 트랜잭션에서 같은 함수로 쓴다. `id`는 사건의 `eventKey`라 같은 사건을 다시 받아도 한 행이다. 같은 `id`에 내용이 다른 사건이 오면 쓰지 않고 보류한다(docs/streaming.md §2.6 'ops-svc 소비자').
 - 같은 트랜잭션: 행 넣기와 감사 체인 기록(`audit_chain`, `record_type` `ADMIN_DATA_ACCESS_RECORDED`, `record_id` = 행 ID)을 한 트랜잭션에 쓴다. 체인 기록의 내용(`record_json`의 payload)은 행의 정규화 JSON SHA-256 하나뿐이고, 접속지·커서 원문을 체인에 복사하지 않는다. 체인 검증의 원본 대조가 지금 행으로 해시를 다시 계산해 고친 행을 찾는다(docs/features/control-tower.md §7).
-- 모양: `action`은 `LIST`·`DOWNLOAD`·`VIEW_UNMASKED`·`DATA_EXPORT`, `target_kind`는 `ATTENDEE_LIST`·`SHIPPING_LIST`·`FAN_PROFILE`·`DATA_REQUEST`다. `LIST`는 사유·형식이 NULL이고 `DOWNLOAD`는 둘 다 있다. `ATTENDEE_LIST`는 회차와 파트너가 있다. `source_ip`는 `inet`이고 NOT NULL이다. 이 넷과 건수(0 이상)·형식 목록을 CHECK로 강제한다. 색인은 `(occurred_at, id)`(점검 기간 읽기)와 `(admin_account_id, occurred_at)`(같은 계정의 반복 내려받기)이다.
+- 모양: `action`은 `LIST`·`DOWNLOAD`·`VIEW_UNMASKED`·`DATA_EXPORT`, `target_kind`는 `ATTENDEE_LIST`·`SHIPPING_LIST`·`FAN_PROFILE`·`DATA_REQUEST`다. `LIST`는 사유·형식이 NULL이고 `DOWNLOAD`는 둘 다 있다. `ATTENDEE_LIST`는 회차와 파트너가 있다. `SHIPPING_LIST`는 파트너가 있고 회차가 없으며, `VIEW_UNMASKED`(주문 하나의 배송지 보기, 사유 없음, 건수 1)와 `DOWNLOAD`(배송 명단)로 온다(2026-12-24, ADR-0531. 사건을 받는 코드가 본다). `source_ip`는 `inet`이고 NOT NULL이다. 이 넷과 건수(0 이상)·형식 목록을 CHECK로 강제한다. 색인은 `(occurred_at, id)`(점검 기간 읽기)와 `(admin_account_id, occurred_at)`(같은 계정의 반복 내려받기)이다.
 - 보존: `retain_until` = `occurred_at` + 2년(UTC 달력, 2월 29일이면 3월 1일. 730일로 세지 않는다)이다.
 - 파기(ops 0056, 추천 적용 2026-12-03, W8-audit2b 계획 §6): 하루 한 번 CronJob `access-log-purge`(`deploy/jobs/access-log-purge.yaml`)가 `retain_until`이 지금보다 앞선 행(같으면 남긴다)을 `retain_until`·`id` 순으로 1,000행씩 잠그고, 한 트랜잭션에서 ① 감사 체인에 `ADMIN_DATA_ACCESS_PURGED`(`record_id` = 행 ID, payload는 행 해시·배치 ID·파기 시각·보존 끝뿐)를 남기고 ② `admin_data_access_purge`에 행 ID·행 해시를 넣고 ③ 행을 지운다. 체인 검증의 원본 대조는 행이 없으면 이 파기 기록의 같은 행 해시로 맞추고, 파기 기록 없이 사라진 행은 변조로 본다. 지우는 권한은 전용 역할 `ops_audit_purge`(로그인 역할 `ops_audit_purge_login`이 트랜잭션마다 바꿔 쓴다)만 갖고, `ops_app`은 이 표를 넣고 읽기만 한다(고치기·지우기 없음). 첫 배포는 대상 수만 세는 드라이런이고, 실행마다 `admin_data_access_purge_run`에 남는다.
 - 점검이 읽는 면: FR-064 매일 이상 탐지와 월 정기 점검은 기간 [시작, 끝)의 행을 `occurred_at`·`id` 순으로 읽는다(빈틈 없는 대상 기간, docs/security/internal-management-plan.md §4.1).

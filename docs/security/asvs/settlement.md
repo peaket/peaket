@@ -6,6 +6,16 @@
 - **아키텍처 설계 근거**: [docs/features/settlement.md](../../features/settlement.md), [ADR-0047](../../adr/0047-settlement-payout-via-pg-agency.md), [ADR-0044](../../adr/0044-dual-pg-selection-and-switchover.md), [ADR-0045](../../adr/0045-intermediary-legal-status.md), [ADR-0046](../../adr/0046-cancel-transfer-refund-approvals.md), [docs/features/payment.md](../../features/payment.md)
 - **문서 상태 및 일정**: 항목 선정을 마쳤고 구현 직전 단계다(2026-10-13 수립, ADR-0047 반영). 요구사항 원문은 OWASP ASVS `v5.0.0_release` 원문과 대조했다(2026-10-13). V3 절은 OWASP ASVS 저장소 `v5.0.0` 태그의 V3 원문과 대조해 더했다(2026-10-15). 결제사 규격은 토스페이먼츠 지급대행 가이드·API 참조·웹훅 이벤트 문서와 포트원 API 명세 v1.16.0을 따른다(2026-10-13 확인). 정산 지급 작업 착수(wbs 7.2.3) 전에 다시 판정한다.
 
+**구현 상태(2026-12-24, FEAT-partner-merch-delivery-view-2026-12-24, ADR-0531)**: 파트너의 굿즈 배송지 보기와 배송 명단의 접속기록이다. 해당하는 항목만 적는다. 구현은 core-svc `modules/shop`, 받는 쪽은 ops-svc `modules/audit/data-access.ts`다.
+
+- V8.2.2: 로그인의 판매자로만 주문을 찾는다. 남의 주문은 없는 주문과 같은 404다.
+- V14.2.6: 목록은 가린 값만 준다. 원문은 누른 주문 하나만 읽고, 보유 기간이 끝나면 410이다.
+- V14.3.2: 배송지와 명단의 답은 `Cache-Control: no-store`다. 화면은 창을 닫으면 읽은 값을 버린다.
+- V16.2.1: 사건 `audit.data-accessed`에 계정·역할·접속지·시각과 주문 ID를 싣는다. 명단은 주문 ID 대신 사유·건수·거른 조건이다.
+- V16.2.5: 이름·연락처·주소는 사건·로그·오류에 없다. 명단의 사유와 접속지는 접속기록에만 둔다.
+- V16.5.3: Outbox에 쓰지 못하면 배송지도 파일도 주지 않는다.
+- V1.2.10: 배송 명단과 송장 양식의 칸이 수식으로 읽힐 글자로 시작하면 작은따옴표를 붙인다.
+
 **구현 상태(2026-12-23, FEAT-partner-merch-money-2026-12-23, ADR-0525)**: 상품 정산의 정산 대기 금액과 이의 제기를 고쳤다.
 
 - V8.2.2: 대기 금액은 로그인의 판매자로만 묻고, core-svc 내부 경로는 내부 토큰이 없으면 403이다. 남의 정산서에 낸 이의는 같은 멱등 키여도 404다.
