@@ -406,7 +406,7 @@ export class HoldSeats {
 
   /**
    * 자동 배정 홀드(BUILD_ORDER HOT-080, docs/features/seat-hold.md §3 '자동 좌석 배정 모드').
-   * 차례: 세션·본문 → 회차 설정·판매 종료 → 희망 조건 검사 → 후보 목록 → 커서부터 32페이지까지 holdAuto → 없으면 409 manual-selection-required.
+   * 차례: 세션·본문 → 회차 설정·판매 종료 → 희망 조건 검사 → 후보 목록 → 커서부터 최대 32페이지 holdAuto(다음 후보를 모두 물었으면 끝) → 없으면 409 manual-selection-required.
    * 앱 쪽 거절(설정 없음·판매 종료·후보 없음) 전에 멱등 재생을 먼저 본다(직접 선택과 같다).
    */
   async #executeAuto(c: HoldCommand, session: ResolvedPurchaseSessionInfo, started: number): Promise<HoldResponse> {
@@ -531,7 +531,7 @@ export class HoldSeats {
       throw refuse('MANUAL_SELECTION_REQUIRED', '희망 조건에 맞는 좌석이 없다');
     }
 
-    // 6 커서부터 32페이지까지 찾는다(각 페이지는 최대 AUTO_CANDIDATE_PAGE 묶음)
+    // 6 커서부터 최대 32페이지를 찾는다(각 페이지는 최대 AUTO_CANDIDATE_PAGE 묶음). 다음 페이지의 묶음을 모두 이미 물었으면 그 전에 끝낸다
     const field = autoCursorField(auto);
     let cursor: number;
     try {
@@ -543,9 +543,13 @@ export class HoldSeats {
     }
     if (cursor >= list.groups.length) cursor = 0;
     const keepUntilMs = config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS;
+    // 공유 커서가 다음 자리를 건너뛰게 하므로 물은 수가 아니라 묶음의 차례를 기억한다
+    const asked = new Set<number>();
     for (let page = 0; page < AUTO_CURSOR_PAGES; page++) {
       const groups = list.groups.slice(cursor, cursor + AUTO_CANDIDATE_PAGE);
-      if (groups.length === 0) break;
+      const positions = groups.map((_, i) => cursor + i);
+      if (positions.every((p) => asked.has(p))) break;
+      for (const p of positions) asked.add(p);
       const opt = callOptions();
       let r: AutoHoldResult;
       try {
@@ -592,12 +596,9 @@ export class HoldSeats {
           const viewRefs = [...refs].sort((a, b) => byCodeUnit(a.seatId, b.seatId));
           return responseOf(r, sortedIds(viewRefs.map((s) => s.seatId)), holdSeatsView(viewRefs, config), r.assignResult, session);
         }
-        case 'NEXT': {
-          const next = list.groups.length > 0 ? r.nextCursor % list.groups.length : 0;
-          if (next === cursor) break;
-          cursor = next;
+        case 'NEXT':
+          cursor = r.nextCursor % list.groups.length;
           continue;
-        }
         case 'NOT_READY':
           this.signals.luaError('hold', 'NOT_READY');
           this.signals.holdDeferred?.('not_ready');
