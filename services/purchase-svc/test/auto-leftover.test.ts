@@ -454,6 +454,14 @@ describe('자동 배정의 남은 자리 찾기 [S-T19]', () => {
     expect(buyers).toBe(0);
   });
 
+  test('S-T19 AL-15 ⑰ 한 요청이 남은 자리를 잡은 뒤 같은 묶음의 다른 자리가 풀리면, 다음 요청이 그 자리를 잡는다(함께 쓰는 후보 목록은 바뀌지 않는다)', async () => {
+    const w = await soldOut([129, 131], { auto: TWO_SPLIT, cursor: 329 });
+    expect((await w.ask()).seatIds).toEqual([seatId('R', 129), seatId('R', 131)]);
+    for (const i of [133, 135]) w.ev.bits.delete(i);
+    expect((await w.ask()).seatIds).toEqual([seatId('R', 133), seatId('R', 135)]);
+    expect(w.recorder.pages).toEqual([[0, 32], [323, 1], [0, 32], [323, 1]]);
+  });
+
   /** 후보 묶음 하나: 연석은 그 좌석 모두, 분리는 32석 가운데 앞의 빈 좌석을 매수만큼 잡는다 */
   interface Group {
     result: AutoAssignResult;
