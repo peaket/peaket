@@ -104,6 +104,8 @@ export async function scannerServer(page, wallet, o = {}) {
     changesPageSize: 5_000,
     lastSeq: 10,
     packageGate: undefined,
+    /** 업로드 답의 전체 다시 받기 표시 */
+    resyncRequired: false,
     login: { deny: true, approve: false },
     booth: { status: 200 },
     fail: {},
@@ -225,7 +227,7 @@ export async function scannerServer(page, wallet, o = {}) {
         return json(200, placement);
       }
       case 'scans':
-        return json(200, { acceptedIds: entry.body.map((b) => b.id), resyncRequired: false, staleIds: [], flags: [] });
+        return json(200, { acceptedIds: entry.body.map((b) => b.id), resyncRequired: s.resyncRequired, staleIds: [], flags: [] });
       case 'authorize':
         return json(200, { deviceCode: `dc-${count('authorize')}`, userCode: `BCDF-GHJ${count('authorize')}`, verificationUriComplete: 'https://peaket.example/staff/approve#code=x', expiresIn: 300, interval: 5 });
       case 'token':

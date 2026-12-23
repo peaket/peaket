@@ -1416,3 +1416,96 @@ test('O-T54 SW-05 IR-22 ② 쓰던 중에 판정 Worker가 죽으면 책임자�
   await page.evaluate(() => window.__workers.at(-1).dispatchEvent(new Event('error')));
   await expect(page.getByRole('heading', { name: '예외 통과' })).toBeVisible();
 });
+
+// ---- IR-23 전체 목록을 다시 받을 때의 배치 ----
+/** 책임자가 이 기기를 남문으로 옮겼고, 서버의 목록 번호가 그 변경분(11)보다 뒤다. 그 변경분은 다시 오지 않는다 */
+function movedToSouth(s) {
+  s.placement = { gateZone: '남문', mode: 'IN', version: 4 };
+  s.changes = [{ seq: 11, kind: 'PLACEMENT', payload: { v: 1, deviceId: DEVICE, gateZone: '남문', mode: 'IN', version: 4 } }];
+  s.lastSeq = 12;
+}
+/** 업로드 답이 전체 다시 받기를 알린 뒤, 다음 동기화 전에 배치가 바뀐다 */
+async function resyncDue(page) {
+  const { s, wallet } = await stage(page);
+  await startShift(page);
+  s.resyncRequired = true;
+  await showTicket(page, wallet, T1);
+  await expect(verdict(page)).toContainText('통과');
+  await advance(page, s, 5_000);
+  await expect.poll(async () => (await queued(page)).length).toBe(0);
+  s.resyncRequired = false;
+  movedToSouth(s);
+  return { s, wallet, packages: s.count('package') };
+}
+/** 새 배치(남문)로 판정한다: 띠의 구역과 북문 티켓의 거부 */
+async function expectSouth(page, wallet) {
+  await expect(strip(page).getByText(/^남문/)).toBeVisible();
+  await showTicket(page, wallet, T2);
+  await expect(verdict(page)).toContainText('다른 게이트 티켓입니다(북문)');
+}
+
+test('O-T54 SW-23 IR-23 ① 업로드 답이 알린 전체 다시 받기는 목록 뒤에 근무 준비도 받아, 그 사이 바뀐 배치로 판정한다', async ({ page }) => {
+  const { s, wallet, packages } = await resyncDue(page);
+  const from = s.log.length;
+  await advance(page, s, 60_000);
+  await expect.poll(() => s.count('package')).toBe(packages + 1);
+  await expectSouth(page, wallet);
+  const order = s.log.slice(from).map((r) => r.name);
+  expect(order.slice(order.indexOf('package') + 1), '목록 뒤에 받은 근무 준비').toContain('shift');
+});
+
+test('O-T54 SW-03 IR-23 ② 오프라인으로 뜬 기기는 연결된 뒤 첫 목록이 5xx였어도, 목록을 받으면 새 배치로 판정한다', async ({ page }) => {
+  const { s, wallet } = await stage(page);
+  await startShift(page);
+  s.offline = true;
+  await page.goto('/setup?live=1');
+  await expect(startButton(page)).toBeEnabled();
+  await startButton(page).click();
+  await expect(viewfinderText(page)).toBeVisible();
+  movedToSouth(s);
+  s.fail.package = { status: 503, type: 'scanner-auth-unavailable' };
+  s.offline = false;
+  const packages = s.count('package');
+  await advance(page, s, 60_000);
+  await expect.poll(() => s.count('package')).toBeGreaterThan(packages);
+  delete s.fail.package;
+  await advance(page, s, 60_000);
+  await expectSouth(page, wallet);
+});
+
+test('O-T54 SW-23 IR-23 ③ 목록 뒤의 근무 준비가 5xx면 새 목록은 쓰고, 다음 동기화가 이어 배치까지 받으며, 끝난 뒤에는 되풀이하지 않는다', async ({ page }) => {
+  const { s, wallet, packages } = await resyncDue(page);
+  s.tickets = s.tickets.map((t) => (t.ticketId === T3 ? { ...t, status: 'REFUNDED' } : t));
+  s.fail.shift = { status: 503, type: 'scanner-auth-unavailable' };
+  const shifts = s.count('shift');
+  await advance(page, s, 60_000);
+  await expect.poll(() => s.count('package')).toBe(packages + 1);
+  await expect.poll(() => s.count('shift')).toBeGreaterThan(shifts);
+  await showTicket(page, wallet, T3);
+  await expect(verdict(page)).toContainText('취소되었거나 무효가 된 티켓입니다');
+  delete s.fail.shift;
+  await advance(page, s, 60_000);
+  await expectSouth(page, wallet);
+  const done = s.count('package');
+  const changes = s.count('changes');
+  await advance(page, s, 60_000);
+  await expect.poll(() => s.count('changes')).toBeGreaterThan(changes);
+  expect(s.count('package')).toBe(done);
+});
+
+for (const c of [
+  { name: '409 no-placement', fail: { status: 409, type: 'no-placement' }, text: '현장 책임자에게 기기 배치를 요청하세요' },
+  { name: '403', fail: { status: 403, type: 'scanner-event-mismatch' }, text: '이 회차 목록을 받을 수 없습니다' },
+]) {
+  test(`O-T54 SW-02 IR-23 ④ 목록 뒤의 근무 준비가 ${c.name}이면 판정을 닫고 근무 준비 화면이 까닭을 보인다`, async ({ page }) => {
+    const { s } = await resyncDue(page);
+    s.fail.shift = c.fail;
+    await advance(page, s, 60_000);
+    await expect(page.getByText('준비 안 됨')).toBeVisible();
+    await expect(viewfinderText(page)).toHaveCount(0);
+    await expect.poll(async () => (await camera(page)).live).toBe(0);
+    await goInApp(page, '/setup?live=1');
+    await expect(page.getByRole('main').getByText(c.text)).toBeVisible();
+    await expect(startButton(page).and(page.locator(':enabled:not([aria-disabled="true"])'))).toHaveCount(0);
+  });
+}
