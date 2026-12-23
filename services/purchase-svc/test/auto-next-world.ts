@@ -3,6 +3,7 @@
 // 단위 시험은 메모리 저장소, 통합 시험은 실제 Valkey 저장소를 넣는다. 쓰임새(HoldSeats)와 후보 목록은 둘 다 진짜다.
 import { randomUUID } from 'node:crypto';
 import { type Deadline, type FakeClock, type HotPathMetrics } from '@peaket/platform';
+import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import { expect } from 'vitest';
 import {
   type AutoCondition,
@@ -10,6 +11,7 @@ import {
   type AutoHoldInput,
   type AutoHoldResult,
   HoldError,
+  type HoldFunnel,
   type HoldResponse,
   HoldSeats,
   KEEP_AFTER_SALE_END_MS,
@@ -79,9 +81,9 @@ class PageRecorder implements SeatStore {
   }
 }
 
-/** 등급 하나의 좌석 한 줄(R0001부터) */
-const row = (tierId: string, count: number, from: number, sectionIndex: number): MemorySeatDef[] =>
-  Array.from({ length: count }, (_, i) => ({ seatId: seatId(tierId, i), index: from + i, sectionId: `SEC-${tierId}`, sectionIndex, seatOffset: i, tierId }));
+/** 등급 하나의 좌석 한 줄(R0001부터). indexOf는 줄에서 i번째 좌석의 색인이다 */
+const row = (tierId: string, count: number, indexOf: (i: number) => number, sectionIndex: number): MemorySeatDef[] =>
+  Array.from({ length: count }, (_, i) => ({ seatId: seatId(tierId, i), index: indexOf(i), sectionId: `SEC-${tierId}`, sectionIndex, seatOffset: i, tierId }));
 
 /** 등급 안 차례(0부터)의 좌석 ID */
 export const seatId = (tierId: string, i: number): string => `${tierId}${String(i + 1).padStart(4, '0')}`;
@@ -89,19 +91,34 @@ export const seatId = (tierId: string, i: number): string => `${tierId}${String(
 /** 희망 조건: R석 한 장(후보 묶음 하나가 좌석 하나) */
 export const ONE: AutoCondition = { firstTierId: 'R', count: 1, wheelchair: false, allowSplit: false };
 
-export async function autoNextWorld(store: SeatStore, clock: FakeClock, o: { seats: number; second?: number; auto?: AutoCondition; signals?: SeatSignals; hotPath?: HotPathMetrics }) {
+export interface AutoNextOptions {
+  seats: number;
+  second?: number;
+  auto?: AutoCondition;
+  signals?: SeatSignals;
+  hotPath?: HotPathMetrics;
+  funnel?: HoldFunnel;
+  /** 판매 정책 규칙. 회차 한도는 늘 4다 */
+  salePolicy?: readonly SalePolicyRule[];
+  /** 구매 세션의 최대 체류. 주면 받는 층처럼 이미 읽은 세션을 요청(ask)에 함께 넘긴다(시험용 세션 저장소는 이 값을 돌려주지 않는다) */
+  maxStayUntilMs?: number;
+  /** R석 줄에서 i번째 좌석의 색인(기본은 i). 색인이 띄엄띄엄하거나 거꾸로인 판을 만든다. S석과 함께 쓰지 않는다 */
+  seatIndex?: (i: number) => number;
+}
+
+export async function autoNextWorld(store: SeatStore, clock: FakeClock, o: AutoNextOptions) {
   const auto = o.auto ?? ONE;
   const eventId = `ev-next-${randomUUID()}`;
   const saleEndsAtMs = clock.now() + DAY;
-  const seatCount = o.seats + (o.second ?? 0);
   const map = new MemorySeatMap();
-  const defs = [...row('R', o.seats, 0, 0), ...row('S', o.second ?? 0, o.seats, 1)];
-  map.put({ eventId, layoutVersion: 'v1', seatCount, perAccountLimit: 4, saleEndsAtMs }, defs);
+  const defs = [...row('R', o.seats, o.seatIndex ?? ((i) => i), 0), ...row('S', o.second ?? 0, (i) => o.seats + i, 1)];
+  const seatCount = Math.max(...defs.map((d) => d.index)) + 1;
+  map.put({ eventId, layoutVersion: 'v1', seatCount, perAccountLimit: 4, saleEndsAtMs, ...(o.salePolicy ? { salePolicy: o.salePolicy, saleConfigRev: 1 } : {}) }, defs);
   await store.openSale({ eventId, seatCount, keepUntilMs: saleEndsAtMs + KEEP_AFTER_SALE_END_MS });
   const sessions = new MemoryPurchaseSessions();
   const attempts = new RecordingHoldAttempts();
   const recorder = new PageRecorder(store);
-  const watched = new HoldSeats(recorder, map, sessions, attempts, clock, o.signals ?? noSeatSignals, undefined, o.hotPath, map);
+  const watched = new HoldSeats(recorder, map, sessions, attempts, clock, o.signals ?? noSeatSignals, undefined, o.hotPath, map, o.funnel);
   const plain = new HoldSeats(store, map, sessions, new RecordingHoldAttempts(), clock, noSeatSignals, undefined, undefined, map);
   let people = 0;
   /** 새 계정 하나와 그 요청의 멱등 키 */
@@ -123,11 +140,14 @@ export async function autoNextWorld(store: SeatStore, clock: FakeClock, o: { sea
     cursorField: autoFingerprint(auto),
     person,
     /** 물은 쪽을 적는 자동 배정 요청 */
-    ask: (who = person(), deadline?: Deadline) => watched.execute({ ...who, body: { auto }, ...(deadline ? { deadline } : {}) }),
+    ask: async (who = person(), deadline?: Deadline) => {
+      const session = o.maxStayUntilMs === undefined ? undefined : await sessions.get(who.purchaseSessionId);
+      return watched.execute({ ...who, body: { auto }, ...(deadline ? { deadline } : {}), ...(session ? { session: { ...session, maxStayUntilMs: o.maxStayUntilMs } } : {}) });
+    },
     /** 물은 쪽을 적지 않는 다른 자동 배정 요청. who를 주면 그 사람이 같은 멱등 키로 다시 보낸 요청이다 */
     other: (who = person()) => plain.execute({ ...who, body: { auto } }),
-    /** 다른 사람의 직접 선택 */
-    pick: (id: string) => plain.execute({ ...person(), body: { seatIds: [id] } }),
+    /** 다른 사람의 직접 선택. who를 주면 그 사람이 그 멱등 키로 고른 것이다 */
+    pick: (id: string, who = person()) => plain.execute({ ...who, body: { seatIds: [id] } }),
   };
 }
 

@@ -1,11 +1,12 @@
 // 이어 찾기(공유 커서부터 최대 32쪽)가 자리를 못 찾으면, 자동 배정이 좌석 비트맵을 읽어 지나간 빈자리까지 찾는지 본다
 // (S-T19, docs/features/seat-hold.md §3 'Lua가 샤드를 오래 막지 않게', ADR-0522). 저장소와 쓰임새는 진짜고, 장애(AL-10)만 끼워 넣는다.
 import 'reflect-metadata';
+import { randomUUID } from 'node:crypto';
 import { Deadline, fakeClock, HotPathMetrics, type HotRedis, PlatformMetrics, RedisDeadlineError } from '@peaket/platform';
 import fc from 'fast-check';
 import { describe, expect, test } from 'vitest';
-import { type AutoAssignResult, type AutoCondition, type HoldResponse, MemorySeatStore, RedisSeatStore, SeatStoreUnavailable, type SeatSignals } from '../src/modules/inventory/index.js';
-import { autoNextWorld, expectManual, expectPages, expectSameBits, ONE, type Page, seatId, takenIndexes } from './auto-next-world.js';
+import { type AutoAssignResult, type AutoCondition, type HoldResponse, MemorySeatStore, RedisSeatStore, seatKeys, SeatStoreUnavailable, type SeatSignals } from '../src/modules/inventory/index.js';
+import { type AutoNextOptions, autoNextWorld, type AutoNextWorld, expectManual, expectPages, expectSameBits, ONE, type Page, seatId, takenIndexes } from './auto-next-world.js';
 
 const NOW = Date.parse('2026-11-04T03:00:00.000Z');
 const TWO: AutoCondition = { ...ONE, count: 2 };
@@ -13,17 +14,12 @@ const TWO_SPLIT: AutoCondition = { ...TWO, allowSplit: true };
 
 const range = (from: number, to: number, step = 1): number[] => Array.from({ length: Math.ceil((to - from) / step) }, (_, i) => from + i * step);
 
-interface Scene {
-  /** R석 수와 S석 수. 좌석 색인은 R석 다음 S석이다 */
-  seats: number;
-  second?: number;
+/** R석 다음에 S석이 있고, 좌석 색인은 따로 정하지 않으면 그 차례다 */
+interface Scene extends AutoNextOptions {
   /** 공유 커서 */
   cursor: number;
   /** 빈 좌석 색인(나머지는 찼다) */
   free?: readonly number[];
-  auto?: AutoCondition;
-  signals?: SeatSignals;
-  hotPath?: HotPathMetrics;
 }
 
 async function world(o: Scene) {
@@ -51,6 +47,20 @@ describe('자동 배정의 남은 자리 찾기 [S-T19]', () => {
     const w = await soldOut(free, { auto, cursor });
     expect(await w.ask()).toMatchObject({ seatIds: free.map((i) => seatId('R', i)), assignResult: 'FIRST' });
     expectPages(w, pages);
+    expect(w.ev.bits.size).toBe(320);
+  });
+
+  // 320석의 좌석 차례와 좌석 색인이 다르다. 찬 좌석은 판의 좌석만 적히므로 틈의 비트는 0이다
+  test.each<{ no: string; how: string; seatIndex: (i: number) => number; auto: AutoCondition; cursor: number; free: number[]; page: Page; result: AutoAssignResult }>([
+    { no: '⑥', how: '거꾸로인 판의 연석', seatIndex: (i) => 319 - i, auto: TWO, cursor: 319, free: [100, 101], page: [100, 1], result: 'FIRST' },
+    { no: '⑦', how: '세 칸씩 띄엄띄엄한 판의 연석', seatIndex: (i) => i * 3, auto: TWO, cursor: 319, free: [100, 101], page: [100, 1], result: 'FIRST' },
+    // 연석 묶음 319개 뒤의 네 번째 분리 묶음(96~127번째 좌석)이다
+    { no: '⑧', how: '거꾸로인 판의 분리', seatIndex: (i) => 319 - i, auto: TWO_SPLIT, cursor: 329, free: [100, 110], page: [322, 1], result: 'FIRST_SPLIT' },
+    { no: '⑨', how: '세 칸씩 띄엄띄엄한 판의 분리', seatIndex: (i) => i * 3, auto: TWO_SPLIT, cursor: 329, free: [100, 110], page: [322, 1], result: 'FIRST_SPLIT' },
+  ])('S-T19 AL-01 $no 좌석 색인이 $how 에서도 지나간 자리(차례 $free)만 골라 한 번에 잡는다', async ({ seatIndex, auto, cursor, free, page, result }) => {
+    const w = await soldOut(free.map(seatIndex), { seatIndex, auto, cursor });
+    expect(await w.ask()).toMatchObject({ seatIds: free.map((i) => seatId('R', i)), assignResult: result });
+    expect(w.recorder.pages).toEqual([[0, 32], page]);
     expect(w.ev.bits.size).toBe(320);
   });
 
@@ -271,6 +281,104 @@ describe('자동 배정의 남은 자리 찾기 [S-T19]', () => {
     expect(w.ev.bits.size).toBe(319);
   });
 
+  test('S-T19 AL-14 ① 남은 자리를 잡으면 시도 기록 HELD 하나를 남기고, 구매 세션의 첫 홀드일 때만 퍼널 first_hold를 센다', async () => {
+    const funnel: string[] = [];
+    const w = await soldOut([100, 200], { funnel: { count: (eventId, stage) => void funnel.push(`${eventId}:${stage}`) } });
+    const who = w.person();
+    await w.ask(who);
+    await w.ask({ ...who, idempotencyKey: randomUUID() });
+    expectPages(w, [[0, 32], [100, 2], [0, 32], [200, 1]]);
+    const held = {
+      eventId: w.eventId,
+      accountId: who.accountId,
+      purchaseSessionId: who.purchaseSessionId,
+      journeyId: 'jny-1',
+      mode: 'AUTO',
+      tierId: 'R',
+      sectionId: 'SEC-R',
+      result: 'HELD',
+      autoResult: 'FIRST',
+      heldAtMs: NOW,
+      occurredAtMs: NOW,
+      latencyMs: 0,
+    };
+    expect(w.attempts.records).toEqual([
+      { ...held, seatIds: ['R0101'], firstHeldInSession: true },
+      { ...held, seatIds: ['R0201'], firstHeldInSession: false },
+    ]);
+    expect(funnel).toEqual([`${w.eventId}:first_hold`]);
+  });
+
+  type Hall = Awaited<ReturnType<typeof world>>;
+  /** 정책 한도 2석(회차 한도는 4석) */
+  const LIMIT_TWO = [{ version: 1, name: '1인 2매', rounds: 'ALL', rule: { then: { limitPerPerson: 2 } } }] satisfies AutoNextOptions['salePolicy'];
+  // 비트맵을 읽은 뒤에 바뀐 회차·계정·세션을 자동 배정 Lua가 거절한다. 이어 찾기에서 받은 때와 같은 답이어야 한다
+  test.each<{ no: string; what: string; change: (w: Hall, who: ReturnType<AutoNextWorld['person']>) => unknown; code: string; result: string; signals: string[] }>([
+    { no: '②', what: '판매가 멈추면', change: (w) => w.ev.ctl.set('paused', '1'), code: 'PAUSED', result: 'ERROR', signals: [] },
+    {
+      no: '③',
+      what: '같은 계정이 정책 한도 2석(회차 한도는 4석)을 채우면',
+      change: async (w, who) => {
+        for (const id of ['R0201', 'R0202']) await w.pick(id, { ...who, idempotencyKey: randomUUID() });
+      },
+      code: 'QUOTA_EXCEEDED',
+      result: 'LIMIT',
+      signals: [],
+    },
+    { no: '④', what: '구매 세션이 끝나면', change: (w, who) => w.ev.sessionHolds.set(who.purchaseSessionId, { holds: new Map(), first: false, ended: true }), code: 'SESSION_NOT_FOUND', result: 'ERROR', signals: [] },
+    { no: '⑤', what: '같은 멱등 키가 다른 요청에 쓰이면', change: (w, who) => w.pick('R0201', who), code: 'IDEM_REUSED', result: 'ERROR', signals: [] },
+    {
+      no: '⑥',
+      what: '세대 키가 없어지면',
+      change: (w) => {
+        w.ev.epoch = undefined;
+      },
+      code: 'NOT_READY',
+      result: 'ERROR',
+      signals: ['hold:NOT_READY', 'not_ready'],
+    },
+  ])('S-T19 AL-14 $no 비트맵을 읽은 뒤 $what 409 수동 선택이 아니라 $code 이고, 시도 기록 $result 하나를 남기며 자리를 잡지 않는다', async ({ change, code, result, signals }) => {
+    const seen = recorded();
+    const w = await soldOut([100, 200, 201], { signals: seen, salePolicy: LIMIT_TWO });
+    const who = w.person();
+    w.recorder.afterRead = async () => {
+      await change(w, who);
+    };
+    await expect(w.ask(who)).rejects.toMatchObject({ code });
+    expectPages(w, [[0, 32], [100, 3]]);
+    expect(w.ev.bits.has(100)).toBe(false);
+    expect(w.attempts.records).toHaveLength(1);
+    expect(w.attempts.records).toMatchObject([{ mode: 'AUTO', seatIds: [], tierId: 'R', result }]);
+    expect(w.attempts.records[0]).not.toHaveProperty('autoResult');
+    expect(seen.calls).toEqual(signals);
+  });
+
+  test.each([
+    { no: '⑦', what: '일시 장애', down: new SeatStoreUnavailable(new Error('down')), signals: ['store_unavailable'] },
+    { no: '⑧', what: '메모리 부족', down: new SeatStoreUnavailable(new Error('OOM'), 'oom'), signals: ['hold:OOM', 'store_unavailable'] },
+  ])('S-T19 AL-14 $no 남은 자리를 묻다가 좌석 저장소가 $what 이면 503이고 시도 기록 ERROR 하나를 남기며, 다시 묻지 않는다', async ({ down, signals }) => {
+    const seen = recorded();
+    const w = await soldOut([100], { signals: seen });
+    w.recorder.beforeAsk = async (n) => {
+      if (n > 0) throw down;
+    };
+    await expect(w.ask()).rejects.toMatchObject({ code: 'STORE_UNAVAILABLE', cause: down });
+    expect(w.recorder.readAt).toEqual([1]);
+    expect(w.ev.bits.size).toBe(319);
+    expect(w.attempts.records.map((r) => [r.result, r.autoResult])).toEqual([['ERROR', undefined]]);
+    expect(seen.calls).toEqual(signals);
+  });
+
+  test('S-T19 AL-14 ⑨ 남은 자리의 홀드는 판매 종료 + 1일까지, 구매 세션의 홀드 목록은 최대 체류 + 60초까지 산다', async () => {
+    const maxStayUntilMs = NOW + 45 * 60_000;
+    const w = await soldOut([100], { maxStayUntilMs });
+    const who = w.person();
+    await w.ask(who);
+    expectPages(w, [[0, 32], [100, 1]]);
+    expect(w.ev.expireAt.get(seatKeys.hold(w.eventId, 100))).toBe(w.saleEndsAtMs + 86_400_000);
+    expect(w.ev.expireAt.get(seatKeys.holds(w.eventId, who.purchaseSessionId))).toBe(maxStayUntilMs + 60_000);
+  });
+
   /** 후보 묶음 하나: 연석은 그 좌석 모두, 분리는 32석 가운데 앞의 빈 좌석을 매수만큼 잡는다 */
   interface Group {
     result: AutoAssignResult;
@@ -364,17 +472,17 @@ describe('좌석 비트맵 읽기 takenSeats [S-T19]', () => {
     expectSameBits(await store.takenSeats(w.eventId), [0x81, 0x40, 0, 0, 0, 0, 0, 0, 0x80, 0, 0, 0, 0x10]);
   });
 
-  test('S-T19 AL-12 ② Redis 저장소는 받은 마감을 연결에 넘기고, 마감을 넘기면 일시 장애(SeatStoreUnavailable)로 던진다', async () => {
+  test('S-T19 AL-12 ② Redis 저장소는 받은 마감과 비트맵 키(클러스터가 노드를 고르는 값)를 연결에 넘기고, 마감을 넘기면 일시 장애(SeatStoreUnavailable)로 던진다', async () => {
     const late = new RedisDeadlineError(37);
-    const deadlines: (number | undefined)[] = [];
-    const fail = async (o?: { deadlineMs?: number }): Promise<never> => {
-      deadlines.push(o?.deadlineMs);
+    const calls: { key: string | undefined; deadlineMs: number | undefined }[] = [];
+    const fail = async (key?: string, o?: { deadlineMs?: number }): Promise<never> => {
+      calls.push({ key, deadlineMs: o?.deadlineMs });
       throw late;
     };
-    const redis: HotRedis = { command: (_a, o) => fail(o), evalScript: (_s, _k, _a, o) => fail(o), sendCommand: () => fail(), close: async () => {} };
+    const redis: HotRedis = { command: (_a, o) => fail(o?.key, o), evalScript: (_s, keys, _a, o) => fail(keys[0], o), sendCommand: () => fail(), close: async () => {} };
     const error: unknown = await new RedisSeatStore(redis).takenSeats('ev-x', { deadlineMs: 37 }).catch((e: unknown) => e);
     expect(error).toBeInstanceOf(SeatStoreUnavailable);
     expect(error).toMatchObject({ reason: 'unavailable', cause: late });
-    expect(deadlines).toEqual([37]);
+    expect(calls).toEqual([{ key: seatKeys.bitmap('ev-x'), deadlineMs: 37 }]);
   });
 });

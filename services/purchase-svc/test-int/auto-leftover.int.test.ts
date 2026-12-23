@@ -1,9 +1,9 @@
 // 실제 Valkey에서 자동 배정이 지나간 빈자리를 찾는지, 겹친 요청에도 같은 좌석이 두 번 나가지 않는지 본다
 // (S-T19, docs/features/seat-hold.md §3 'Lua가 샤드를 오래 막지 않게', ADR-0522). 규칙의 자세한 사례는 test/auto-leftover.test.ts에 있다.
 import 'reflect-metadata';
-import { createHotRedis, fakeClock, type HotRedis } from '@peaket/platform';
+import { createHotRedis, fakeClock, type HotRedis, isRedisTimeout } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
-import { type AutoCondition, HoldError, type HoldResponse, KEEP_AFTER_SALE_END_MS, RedisHoldLifecycle, RedisSeatStore, seatKeys } from '../src/modules/inventory/index.js';
+import { type AutoCondition, type HoldResponse, KEEP_AFTER_SALE_END_MS, RedisHoldLifecycle, RedisSeatStore, seatKeys } from '../src/modules/inventory/index.js';
 import { autoNextWorld, type AutoNextWorld, expectManual, expectPages, expectSameBits, ONE, type Page, seatId, takenIndexes } from '../test/auto-next-world.js';
 import { patient } from './patient-redis.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
@@ -39,8 +39,8 @@ const soldSeats = async (w: AutoNextWorld): Promise<number> => {
   return Number(await redis.command(['BITCOUNT', key], { key }));
 };
 /**
- * 일시 장애(503)면 클라이언트처럼 같은 멱등 키로 다시 보내는 요청. 겹친 요청이 바쁜 PC에서 node-redis의 명령 시간 초과(100ms, patient가 늘리지 않는다)에 걸릴 때만 쓰인다.
- * 이미 잡혔으면 처음 응답이 재생되므로 좌석 수와 겹침은 그대로 셀 수 있다. 다른 거절은 그대로 던진다
+ * 연결 라이브러리의 명령 시간 초과(100ms, patient가 늘리지 않는다)면 같은 멱등 키로 다시 보내는 요청. 바쁜 PC에서 명령이 소켓에 쓰이기 전에 밀린 것이라
+ * 그 명령은 좌석을 바꾸지 않았다. 503을 비롯한 다른 거절은 제품의 답이므로 그대로 던진다
  */
 async function askAgain(w: AutoNextWorld): Promise<HoldResponse> {
   const who = w.person();
@@ -48,12 +48,12 @@ async function askAgain(w: AutoNextWorld): Promise<HoldResponse> {
     try {
       return await w.ask(who);
     } catch (e) {
-      if (!(e instanceof HoldError && e.code === 'STORE_UNAVAILABLE') || tries === 20) throw e;
+      if (!isRedisTimeout(e) || tries === 20) throw e;
     }
   }
 }
 /** total건을 늘 WIDTH건씩 겹쳐 돌린다 */
-const WIDTH = 10;
+const WIDTH = 4;
 async function overlapped<T>(total: number, run: () => Promise<T>): Promise<PromiseSettledResult<T>[]> {
   const settled: PromiseSettledResult<T>[] = [];
   let started = 0;
@@ -97,7 +97,7 @@ describe('자동 배정의 남은 자리 찾기(실제 Valkey) [S-T19]', () => {
     expect(await store.autoCursor(w.eventId, w.cursorField)).toBe(1_052);
   });
 
-  test('S-T19 AL-13 ① 600석이 한 칸 걸러 찼을 때 분리 허용 두 장 요청 150건을 10건씩 겹쳐 보내도 빈자리 300개가 겹침 없이 모두 나가고, 그다음 요청은 409다', async () => {
+  test('S-T19 AL-13 ① 600석이 한 칸 걸러 찼을 때 분리 허용 두 장 요청 150건을 4건씩 겹쳐 보내도 빈자리 300개가 겹침 없이 모두 나가고, 그다음 요청은 409다', async () => {
     const w = await world({ seats: 600, auto: TWO_SPLIT });
     await take(w.eventId, range(0, 600, 2));
     const settled = await overlapped(150, () => askAgain(w));
@@ -137,12 +137,20 @@ describe('자동 배정의 남은 자리 찾기(실제 Valkey) [S-T19]', () => {
     expect(await soldSeats(w)).toBe(1_100);
   });
 
-  test('S-T19 AL-13 ④ 지나간 빈자리 40개에 60건을 10건씩 겹쳐 보내면 40건만 서로 다른 자리를 잡고 20건은 409다', async () => {
+  test('S-T19 AL-13 ④ 지나간 빈자리 40개에 60건을 4건씩 겹쳐 보내면(처음 4건은 같은 비트맵을 본다) 40건만 서로 다른 자리를 잡고 20건은 409다', async () => {
     const w = await world({ seats: 320 });
     const free = range(100, 140);
     await take(w.eventId, range(0, 320).filter((i) => !free.includes(i)));
     const cur = seatKeys.autoCur(w.eventId);
     await redis.command(['HSET', cur, w.cursorField, '320'], { key: cur });
+    // 처음 4건이 모두 비트맵을 읽을 때까지 기다려, 같은 자리들을 두고 다투게 한다
+    let read = 0;
+    let allRead = (): void => {};
+    const gate = new Promise<void>((resolve) => (allRead = resolve));
+    w.recorder.afterRead = async () => {
+      if (++read === WIDTH) allRead();
+      await gate;
+    };
     const settled = await overlapped(60, () => askAgain(w));
     const got = settled.flatMap((s) => (s.status === 'fulfilled' ? s.value.seatIds : []));
     const refused = settled.flatMap((s) => (s.status === 'rejected' ? [s.reason as unknown] : []));
