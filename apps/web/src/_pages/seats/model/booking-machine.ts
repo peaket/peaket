@@ -57,8 +57,8 @@ export type BookingEvent =
   | { type: 'RELEASED_CONTINUE'; picks: SeatPick[] }
   /** 서버에 홀드가 없다(404) */
   | { type: 'HOLD_GONE' }
-  /** 연장했다 */
-  | { type: 'EXTENDED' }
+  /** 연장했다. keepNotice: 앞 바꾸기의 안내를 지우지 않는다(바꾸는 중에 눌러 미룬 연장) */
+  | { type: 'EXTENDED'; keepNotice?: boolean }
   | { type: 'NOTICE'; notice: BookingNotice | null }
   /** 확정된 홀드에 좌석 변경 요청을 보내는 중으로 들어간다 */
   | { type: 'AMEND' }
@@ -174,7 +174,7 @@ export const bookingMachine = setup({
         HOLD_GONE: { target: 'selecting', actions: assign({ picks: [], heldPicks: [], hold: null, extended: false, notice: { kind: 'expired' } }) },
         RELEASED: { target: 'selecting', actions: assign({ picks: [], heldPicks: [], hold: null, extended: false, notice: { kind: 'released' } }) },
         RELEASED_CONTINUE: { target: 'selecting', actions: assign({ picks: ({ event }) => event.picks, heldPicks: [], hold: null, extended: false, notice: null }) },
-        EXTENDED: { actions: assign({ extended: true, notice: null }) },
+        EXTENDED: { actions: assign({ extended: true, notice: ({ context, event }) => (event.keepNotice ? context.notice : null) }) },
       },
     },
     amending: {
@@ -208,7 +208,7 @@ export const bookingMachine = setup({
         HOLD_GONE: { target: 'selecting', actions: assign({ picks: [], heldPicks: [], hold: null, extended: false, notice: { kind: 'expired' } }) },
         RELEASED: { target: 'selecting', actions: assign({ picks: [], heldPicks: [], hold: null, extended: false, notice: { kind: 'released' } }) },
         RELEASED_CONTINUE: { target: 'selecting', actions: assign({ picks: ({ event }) => event.picks, heldPicks: [], hold: null, extended: false, notice: null }) },
-        EXTENDED: { actions: assign({ extended: true, notice: null }) },
+        EXTENDED: { actions: assign({ extended: true, notice: ({ context, event }) => (event.keepNotice ? context.notice : null) }) },
         HOLD_PAUSED: { target: 'held', actions: assign({ picks: ({ context }) => context.heldPicks, notice: { kind: 'error' } }) },
         HOLD_SALE_ENDED: { target: 'held', actions: assign({ picks: ({ context }) => context.heldPicks, notice: { kind: 'error' } }) },
       },
