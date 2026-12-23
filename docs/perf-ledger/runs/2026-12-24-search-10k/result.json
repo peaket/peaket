@@ -1,0 +1,255 @@
+{
+  "verdict": "pass",
+  "validReps": 3,
+  "worst": {
+    "suggestP95": 19.1,
+    "searchP95": 113.2
+  },
+  "searchDocument": 10000,
+  "warmup": {
+    "name": "warmup",
+    "startedAt": "2026-12-23T20:22:37.171Z",
+    "endedAt": "2026-12-23T20:23:38.738Z",
+    "valid": true,
+    "verdict": "pass",
+    "problems": [],
+    "requests": 4706,
+    "dropped": 0,
+    "other5xxOrConn": 0,
+    "detail": {
+      "crowd.search": {
+        "ok": 1196,
+        "p50": 31.4,
+        "p95": 102.8,
+        "p99": 152.3,
+        "max": 198.3,
+        "unavailable": 5,
+        "count": 1201
+      },
+      "crowd.suggest": {
+        "ok": 1201,
+        "p50": 5.7,
+        "p95": 21.7,
+        "p99": 39.8,
+        "max": 223.6,
+        "unavailable": 0,
+        "count": 1201
+      },
+      "random.search": {
+        "ok": 1195,
+        "p50": 35,
+        "p95": 129,
+        "p99": 201.1,
+        "max": 301,
+        "unavailable": 5,
+        "count": 1200
+      },
+      "random.suggest": {
+        "ok": 1104,
+        "p50": 5,
+        "p95": 20.6,
+        "p99": 45.8,
+        "max": 203.7,
+        "unavailable": 0,
+        "count": 1104
+      }
+    },
+    "toolP95AllStatus": {
+      "crowd.search": 106.102974,
+      "crowd.suggest": 21.724962,
+      "random.search": 129.32587,
+      "random.suggest": 20.621453
+    },
+    "gauge": {
+      "samples": 61,
+      "nonZero": 0,
+      "missed": 0
+    },
+    "dictionaryLagMaxS": 72.352
+  },
+  "reps": [
+    {
+      "name": "r1",
+      "startedAt": "2026-12-23T20:23:43.753Z",
+      "endedAt": "2026-12-23T20:24:45.271Z",
+      "valid": true,
+      "verdict": "pass",
+      "problems": [],
+      "requests": 4685,
+      "dropped": 0,
+      "other5xxOrConn": 0,
+      "detail": {
+        "crowd.search": {
+          "ok": 1201,
+          "p50": 29.8,
+          "p95": 84.6,
+          "p99": 127.3,
+          "max": 344.1,
+          "unavailable": 0,
+          "count": 1201
+        },
+        "crowd.suggest": {
+          "ok": 1201,
+          "p50": 5.1,
+          "p95": 17.4,
+          "p99": 31.1,
+          "max": 142.3,
+          "unavailable": 0,
+          "count": 1201
+        },
+        "random.search": {
+          "ok": 1200,
+          "p50": 33.2,
+          "p95": 101.7,
+          "p99": 165.2,
+          "max": 362.7,
+          "unavailable": 0,
+          "count": 1200
+        },
+        "random.suggest": {
+          "ok": 1083,
+          "p50": 4.3,
+          "p95": 16.8,
+          "p99": 29.8,
+          "max": 138.9,
+          "unavailable": 0,
+          "count": 1083
+        }
+      },
+      "toolP95AllStatus": {
+        "crowd.search": 84.596874,
+        "crowd.suggest": 17.383687,
+        "random.search": 101.703695,
+        "random.suggest": 16.763094
+      },
+      "gauge": {
+        "samples": 61,
+        "nonZero": 0,
+        "missed": 0
+      },
+      "dictionaryLagMaxS": 138.923
+    },
+    {
+      "name": "r2",
+      "startedAt": "2026-12-23T20:24:50.281Z",
+      "endedAt": "2026-12-23T20:25:51.858Z",
+      "valid": true,
+      "verdict": "pass",
+      "problems": [],
+      "requests": 4688,
+      "dropped": 0,
+      "other5xxOrConn": 0,
+      "detail": {
+        "crowd.search": {
+          "ok": 1201,
+          "p50": 31,
+          "p95": 86.9,
+          "p99": 118.4,
+          "max": 197.2,
+          "unavailable": 0,
+          "count": 1201
+        },
+        "crowd.suggest": {
+          "ok": 1201,
+          "p50": 5.3,
+          "p95": 19.1,
+          "p99": 28.8,
+          "max": 52.7,
+          "unavailable": 0,
+          "count": 1201
+        },
+        "random.search": {
+          "ok": 1200,
+          "p50": 34.7,
+          "p95": 105.5,
+          "p99": 159.7,
+          "max": 299.4,
+          "unavailable": 0,
+          "count": 1200
+        },
+        "random.suggest": {
+          "ok": 1086,
+          "p50": 4.8,
+          "p95": 17.8,
+          "p99": 29.1,
+          "max": 53.4,
+          "unavailable": 0,
+          "count": 1086
+        }
+      },
+      "toolP95AllStatus": {
+        "crowd.search": 86.89782,
+        "crowd.suggest": 19.106933,
+        "random.search": 105.518656,
+        "random.suggest": 17.787182
+      },
+      "gauge": {
+        "samples": 61,
+        "nonZero": 0,
+        "missed": 0
+      },
+      "dictionaryLagMaxS": 205.509
+    },
+    {
+      "name": "r3",
+      "startedAt": "2026-12-23T20:25:56.876Z",
+      "endedAt": "2026-12-23T20:26:58.370Z",
+      "valid": true,
+      "verdict": "pass",
+      "problems": [],
+      "requests": 4694,
+      "dropped": 0,
+      "other5xxOrConn": 0,
+      "detail": {
+        "crowd.search": {
+          "ok": 1201,
+          "p50": 33.4,
+          "p95": 89.2,
+          "p99": 123,
+          "max": 153.2,
+          "unavailable": 0,
+          "count": 1201
+        },
+        "crowd.suggest": {
+          "ok": 1201,
+          "p50": 5.7,
+          "p95": 18.2,
+          "p99": 30.9,
+          "max": 47,
+          "unavailable": 0,
+          "count": 1201
+        },
+        "random.search": {
+          "ok": 1201,
+          "p50": 37.3,
+          "p95": 113.2,
+          "p99": 175.1,
+          "max": 240,
+          "unavailable": 0,
+          "count": 1201
+        },
+        "random.suggest": {
+          "ok": 1091,
+          "p50": 5.2,
+          "p95": 18,
+          "p99": 30.1,
+          "max": 47.4,
+          "unavailable": 0,
+          "count": 1091
+        }
+      },
+      "toolP95AllStatus": {
+        "crowd.search": 89.186574,
+        "crowd.suggest": 18.201818,
+        "random.search": 113.228946,
+        "random.suggest": 18.040656
+      },
+      "gauge": {
+        "samples": 61,
+        "nonZero": 0,
+        "missed": 0
+      },
+      "dictionaryLagMaxS": 272.022
+    }
+  ]
+}

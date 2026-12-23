@@ -1,0 +1,287 @@
+{
+  "verdict": "fail",
+  "validReps": 3,
+  "worst": {
+    "suggestP95": 114.6,
+    "searchP95": 783.8
+  },
+  "searchDocument": 20000,
+  "warmup": {
+    "name": "warmup",
+    "startedAt": "2026-12-23T20:30:04.874Z",
+    "endedAt": "2026-12-23T20:31:06.441Z",
+    "valid": true,
+    "verdict": "fail",
+    "problems": [
+      "crowd 검색 p95 438.5 > 300",
+      "crowd 자동완성 p95 76.2 > 50",
+      "crowd 검색 503 3.75% > 1%",
+      "random 검색 p95 505.9 > 300",
+      "random 자동완성 p95 73.3 > 50",
+      "random 검색 503 4.83% > 1%",
+      "search_pool_waiting 0이 아닌 표본 13.1% > 5%"
+    ],
+    "requests": 4665,
+    "dropped": 0,
+    "other5xxOrConn": 0,
+    "detail": {
+      "crowd.search": {
+        "ok": 1155,
+        "p50": 130.9,
+        "p95": 438.5,
+        "p99": 615.3,
+        "max": 1086,
+        "unavailable": 45,
+        "count": 1200
+      },
+      "crowd.suggest": {
+        "ok": 1200,
+        "p50": 16.8,
+        "p95": 76.2,
+        "p99": 153.5,
+        "max": 416.5,
+        "unavailable": 0,
+        "count": 1200
+      },
+      "random.search": {
+        "ok": 1143,
+        "p50": 145.4,
+        "p95": 505.9,
+        "p99": 793.6,
+        "max": 1119.1,
+        "unavailable": 58,
+        "count": 1201
+      },
+      "random.suggest": {
+        "ok": 1064,
+        "p50": 14.3,
+        "p95": 73.3,
+        "p99": 166.6,
+        "max": 416.3,
+        "unavailable": 0,
+        "count": 1064
+      }
+    },
+    "toolP95AllStatus": {
+      "crowd.search": 444.062333,
+      "crowd.suggest": 76.208402,
+      "random.search": 524.776696,
+      "random.suggest": 73.315616
+    },
+    "gauge": {
+      "samples": 61,
+      "nonZero": 8,
+      "missed": 0
+    },
+    "dictionaryLagMaxS": 72.762
+  },
+  "reps": [
+    {
+      "name": "r1",
+      "startedAt": "2026-12-23T20:31:11.456Z",
+      "endedAt": "2026-12-23T20:32:13.044Z",
+      "valid": true,
+      "verdict": "fail",
+      "problems": [
+        "crowd 검색 p95 655.4 > 300",
+        "crowd 자동완성 p95 114.6 > 50",
+        "crowd 검색 503 16.67% > 1%",
+        "random 검색 p95 783.8 > 300",
+        "random 자동완성 p95 112.3 > 50",
+        "random 검색 503 18.48% > 1%",
+        "search_pool_waiting 0이 아닌 표본 49.2% > 5%"
+      ],
+      "requests": 4688,
+      "dropped": 0,
+      "other5xxOrConn": 0,
+      "detail": {
+        "crowd.search": {
+          "ok": 1000,
+          "p50": 278.1,
+          "p95": 655.4,
+          "p99": 843.3,
+          "max": 1044.6,
+          "unavailable": 200,
+          "count": 1200
+        },
+        "crowd.suggest": {
+          "ok": 1200,
+          "p50": 33.7,
+          "p95": 114.6,
+          "p99": 178.8,
+          "max": 342,
+          "unavailable": 0,
+          "count": 1200
+        },
+        "random.search": {
+          "ok": 979,
+          "p50": 301,
+          "p95": 783.8,
+          "p99": 1118.2,
+          "max": 2027.8,
+          "unavailable": 222,
+          "count": 1201
+        },
+        "random.suggest": {
+          "ok": 1087,
+          "p50": 30.3,
+          "p95": 112.3,
+          "p99": 190.4,
+          "max": 333.2,
+          "unavailable": 0,
+          "count": 1087
+        }
+      },
+      "toolP95AllStatus": {
+        "crowd.search": 640.485211,
+        "crowd.suggest": 114.599624,
+        "random.search": 777.993825,
+        "random.suggest": 112.292309
+      },
+      "gauge": {
+        "samples": 61,
+        "nonZero": 30,
+        "missed": 0
+      },
+      "dictionaryLagMaxS": 139.339
+    },
+    {
+      "name": "r2",
+      "startedAt": "2026-12-23T20:32:18.057Z",
+      "endedAt": "2026-12-23T20:33:19.645Z",
+      "valid": true,
+      "verdict": "fail",
+      "problems": [
+        "crowd 검색 p95 596.4 > 300",
+        "crowd 자동완성 p95 101.6 > 50",
+        "crowd 검색 503 11.41% > 1%",
+        "random 검색 p95 764.1 > 300",
+        "random 자동완성 p95 99 > 50",
+        "random 검색 503 12.74% > 1%",
+        "search_pool_waiting 0이 아닌 표본 47.5% > 5%"
+      ],
+      "requests": 4684,
+      "dropped": 0,
+      "other5xxOrConn": 0,
+      "detail": {
+        "crowd.search": {
+          "ok": 1064,
+          "p50": 278.1,
+          "p95": 596.4,
+          "p99": 723.9,
+          "max": 855.2,
+          "unavailable": 137,
+          "count": 1201
+        },
+        "crowd.suggest": {
+          "ok": 1201,
+          "p50": 31.2,
+          "p95": 101.6,
+          "p99": 144.5,
+          "max": 231.8,
+          "unavailable": 0,
+          "count": 1201
+        },
+        "random.search": {
+          "ok": 1048,
+          "p50": 310.1,
+          "p95": 764.1,
+          "p99": 1043.9,
+          "max": 1458.5,
+          "unavailable": 153,
+          "count": 1201
+        },
+        "random.suggest": {
+          "ok": 1081,
+          "p50": 29.2,
+          "p95": 99,
+          "p99": 140.3,
+          "max": 226.2,
+          "unavailable": 0,
+          "count": 1081
+        }
+      },
+      "toolP95AllStatus": {
+        "crowd.search": 589.735605,
+        "crowd.suggest": 101.604379,
+        "random.search": 744.78848,
+        "random.suggest": 99.012697
+      },
+      "gauge": {
+        "samples": 61,
+        "nonZero": 29,
+        "missed": 0
+      },
+      "dictionaryLagMaxS": 205.953
+    },
+    {
+      "name": "r3",
+      "startedAt": "2026-12-23T20:33:24.648Z",
+      "endedAt": "2026-12-23T20:34:26.213Z",
+      "valid": true,
+      "verdict": "fail",
+      "problems": [
+        "crowd 검색 p95 532.7 > 300",
+        "crowd 자동완성 p95 90.2 > 50",
+        "crowd 검색 503 5.75% > 1%",
+        "random 검색 p95 636.3 > 300",
+        "random 자동완성 p95 90.9 > 50",
+        "random 검색 503 6.49% > 1%",
+        "search_pool_waiting 0이 아닌 표본 32.8% > 5%"
+      ],
+      "requests": 4690,
+      "dropped": 0,
+      "other5xxOrConn": 0,
+      "detail": {
+        "crowd.search": {
+          "ok": 1132,
+          "p50": 182.1,
+          "p95": 532.7,
+          "p99": 645.8,
+          "max": 728,
+          "unavailable": 69,
+          "count": 1201
+        },
+        "crowd.suggest": {
+          "ok": 1201,
+          "p50": 22.4,
+          "p95": 90.2,
+          "p99": 138.8,
+          "max": 179.5,
+          "unavailable": 0,
+          "count": 1201
+        },
+        "random.search": {
+          "ok": 1123,
+          "p50": 212.8,
+          "p95": 636.3,
+          "p99": 846.3,
+          "max": 1402.6,
+          "unavailable": 78,
+          "count": 1201
+        },
+        "random.suggest": {
+          "ok": 1087,
+          "p50": 18.8,
+          "p95": 90.9,
+          "p99": 130.3,
+          "max": 179.9,
+          "unavailable": 0,
+          "count": 1087
+        }
+      },
+      "toolP95AllStatus": {
+        "crowd.search": 532.089571,
+        "crowd.suggest": 90.224421,
+        "random.search": 636.618348,
+        "random.suggest": 90.911828
+      },
+      "gauge": {
+        "samples": 61,
+        "nonZero": 20,
+        "missed": 0
+      },
+      "dictionaryLagMaxS": 272.515
+    }
+  ]
+}

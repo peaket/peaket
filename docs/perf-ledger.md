@@ -645,6 +645,8 @@ Git에 두는 것과 S3 원본 버킷에 두는 것은 나눈다(추천 적용 2
 | 2026-12-24 | 2026-12-24-f081-lab-warm-r2 | FE-T10 | v1 | local-lab | - | - | - | fail | 측정함 | - | perf-ledger/runs/2026-12-24-f081-lab-warm-r2/ |
 | 2026-12-24 | 2026-12-24-nt32-load-after | N-T32 | v1 | local-sim | 28 RPS | - | - | pass | 측정함 | - | perf-ledger/runs/2026-12-24-nt32-load-after/ |
 | 2026-12-24 | 2026-12-24-nt32-load-before | N-T32 | v1 | local-sim | 28 RPS | - | - | fail | 측정함 | - | perf-ledger/runs/2026-12-24-nt32-load-before/ |
+| 2026-12-24 | 2026-12-24-search-10k | NFR-028 | v1 | local-host | 78 RPS | - | - | pass | 측정함 | - | perf-ledger/runs/2026-12-24-search-10k/ |
+| 2026-12-24 | 2026-12-24-search-20k | NFR-028 | v1 | local-host | 78 RPS | - | - | fail | 측정함 | - | perf-ledger/runs/2026-12-24-search-20k/ |
 <!-- ledger:end -->
 
 표준 서식 예시 (참고용 Mock 데이터):

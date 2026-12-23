@@ -1,0 +1,64 @@
+{
+  "run_id": "2026-12-24-search-20k",
+  "kpi": "NFR-028",
+  "version": "v1",
+  "profile": "local-host",
+  "scale": {
+    "users": null,
+    "arrival_rps": 78,
+    "duration_s": 60,
+    "warmup_s": 60
+  },
+  "scenario": {
+    "path": "loadtest/scenarios/v1-search.js",
+    "args": "CROWD_RATE=20 RANDOM_RATE=20 DURATION_S=60, 예열 1회 + 3회",
+    "open_model": true
+  },
+  "commit": {
+    "code": "71325facf88892ff6354ab99f4404d826bf98672",
+    "docs": null
+  },
+  "experiment": null,
+  "raw_uri": null,
+  "redis_tls": null,
+  "paired_run": null,
+  "host": {
+    "cpu": "Intel Core i9-14900HX",
+    "logical_cpus": 32,
+    "memory_gib": 31.7,
+    "docker": "상시 개발 컨테이너 켜짐",
+    "tags": [
+      "host-i9-14900hx",
+      "dev-containers-running"
+    ]
+  },
+  "generator": {
+    "description": "grafana/k6:1.4.2 컨테이너(cpus 4, memory 2g)",
+    "dropped_iterations": 0
+  },
+  "started_at": "2026-12-23T20:30:04.874Z",
+  "ended_at": "2026-12-23T20:34:26.213Z",
+  "region": "local",
+  "cost_krw": null,
+  "exchange_rate": null,
+  "k6": null,
+  "bench": null,
+  "k6_eval": null,
+  "k6_plan": null,
+  "k6_cost": null,
+  "attachments": {
+    "extra": [
+      "result.json",
+      "control-runs.json"
+    ]
+  },
+  "valid": true,
+  "invalid_reason": null,
+  "checks": null,
+  "latency_crosscheck": null,
+  "evidence": "측정함",
+  "verdict": "fail",
+  "notes": "공연 20000건, 예열 1회(판정에서 뺌)+판정 3회. 검색 p95 최악 783.8ms, 자동완성 p95 최악 114.6ms, 503 최악 18.48%. 같은 날 2026-11-27 통과 코드(b5be6b76a)도 미달이라 코드 회귀로 보지 않는다(control-runs.json).",
+  "collected_at": "2026-12-23T22:40:00Z",
+  "tool": "manual — 측정 스크립트 결과를 옮겨 적음"
+}
