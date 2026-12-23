@@ -231,7 +231,8 @@ export interface PayoutAccountChangeBody {
 export interface ProductSettlementPage {
   items: SettlementStatement[];
   nextCursor: string | null;
-  awaitingSettlementAmount?: number;
+  /** 정산서에 들지 않은 금액. 서버가 세지 못했거나 커서로 이어 읽은 쪽이면 null */
+  awaitingSettlementAmount?: number | null;
 }
 
 export interface AttendeeRow {

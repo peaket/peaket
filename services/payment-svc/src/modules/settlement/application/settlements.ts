@@ -67,6 +67,7 @@ import {
 import {
   accountLast4,
   addBusinessDays,
+  awaitingSettlementAmount,
   calculateEventStatement,
   calculateProductStatement,
   dateOnly,
@@ -83,6 +84,7 @@ import {
   statementNotifiedEvent,
   statementView,
   validateDispute,
+  type AwaitingProductOrder,
   type DisputeRecord,
   type HoldReason,
   type GuaranteeCollectionRecord,
@@ -484,9 +486,25 @@ export class Settlements {
     return { statementId: u.statementId, from: u.from ?? ['CONFIRMED'], to: 'HELD', set: { holdReason: u.holdReason }, expect: { unbatched: true }, updatedAt: u.updatedAt, audits: u.audits ?? [], events: u.events ?? [] };
   }
 
-  async listProduct(promoterId: string, filter: StatementFilter): Promise<{ items: StatementView[]; nextCursor: string | null; awaitingSettlementAmount: number }> {
-    const page = await this.d.store.listProduct(promoterId, filter);
-    return { items: page.items.map(statementView), nextCursor: page.nextCursor, awaitingSettlementAmount: 0 };
+  /** 정산 대기 금액은 첫 쪽에만 싣는다. 커서로 이어 읽는 쪽은 세지 않고 null이다(MV-06) */
+  async listProduct(promoterId: string, filter: StatementFilter): Promise<{ items: StatementView[]; nextCursor: string | null; awaitingSettlementAmount: number | null }> {
+    const [page, awaiting] = await Promise.all([this.d.store.listProduct(promoterId, filter), filter.cursor === undefined ? this.#awaitingAmount(promoterId) : null]);
+    return { items: page.items.map(statementView), nextCursor: page.nextCursor, awaitingSettlementAmount: awaiting };
+  }
+
+  /** 아직 어떤 정산서에도 들지 않은 금액(ADR-0525 결정 1). 원천을 읽지 못하면 0이 아니라 null이고 목록은 그대로 준다(결정 3) */
+  async #awaitingAmount(promoterId: string): Promise<number | null> {
+    let orders: readonly AwaitingProductOrder[];
+    try {
+      if (!this.d.products?.listAwaitingOrders) return null;
+      orders = await this.d.products.listAwaitingOrders(promoterId);
+    } catch (e) {
+      this.d.log?.awaitingAmountUnavailable?.({ promoterId, reason: e instanceof Error ? e.name : 'unknown', at: this.#now() });
+      return null;
+    }
+    // 원천을 먼저 읽는다. 그 사이 정산서가 생기면 든 항목은 여기서 빠진다
+    const settled = await this.d.store.findSettledProducts({ itemIds: orders.flatMap((o) => o.items.map((i) => i.itemId)), orderIds: orders.map((o) => o.orderId) });
+    return awaitingSettlementAmount(orders, settled);
   }
 
   /**

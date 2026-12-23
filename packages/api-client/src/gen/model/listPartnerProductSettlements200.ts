@@ -15,6 +15,9 @@ export type ListPartnerProductSettlements200 = {
   items?: SettlementStatement[];
   /** @nullable */
   nextCursor?: string | null;
-  /** 정산 기준일을 기다리는 금액 합계('정산 대기', 여러 건을 모은 금액이라 int64, guidelines §1). 구매 확정이나 반품 기한이 지난 주문부터 다음 주 정산서에 들어간다 */
-  awaitingSettlementAmount?: number;
+  /**
+     * 아직 어떤 정산서에도 들지 않은 결제된 주문의 금액 합계('정산 대기', 여러 건을 모은 금액이라 int64, guidelines §1). 수수료를 빼기 전이고, 환급한 금액과 반품 처리 중인 주문은 뺀다. 세지 못하면 0이 아니라 null이다. cursor로 이어 읽는 쪽은 세지 않아 늘 null이니 첫 쪽의 값을 쓴다(settlement §4.5, ADR-0525)
+     * @nullable
+     */
+  awaitingSettlementAmount?: number | null;
 };

@@ -377,6 +377,8 @@ export interface SettlementApprovalLog {
   rejected(o: { batchId: string; approvalId: string; reason: string; at: Date }): void;
   /** 파트너가 남의 정산서를 보거나 이의하려 했다(settlement_authz_denied, J-T10). 금액·계좌는 싣지 않는다 */
   authzDenied?(o: { partnerId: string; accountId: string; statementId: string | null; eventId?: string; action: 'list-event' | 'dispute'; at: Date }): void;
+  /** 정산 대기 금액의 원천을 읽지 못해 null을 줬다(ADR-0525 결정 3). 까닭은 오류 종류만 싣는다 */
+  awaitingAmountUnavailable?(o: { promoterId: string; reason: string; at: Date }): void;
   /** CS 처리함 건을 열지 못했다(다음 점검이 다시 보낸다) */
   caseNoticeFailed?(o: { disputeId: string; statementId: string; at: Date; reason?: 'mark-failed' }): void;
   /** 지급 쪽 CS 건 요청을 보내지 못했다(다음 30분 점검이 다시 보낸다) */
@@ -761,6 +763,8 @@ export interface PgLedgerSource {
 export interface ProductSettlementSource {
   /** core-svc shop의 상품 정산 원천(정산 기준일이 [from, to]에 든 항목). */
   listProductItems(from: string, to: string): Promise<ProductSettlementItem[]>;
+  /** 한 판매자의 정산 대기 금액 원천(ADR-0525). 없는 원천은 읽지 못한 것과 같다 */
+  listAwaitingOrders?(promoterId: string): Promise<AwaitingProductOrder[]>;
 }
 
 export interface DueEvent {

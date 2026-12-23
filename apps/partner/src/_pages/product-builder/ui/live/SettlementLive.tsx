@@ -151,7 +151,7 @@ export function LiveSettlementSection() {
   const [notice, setNotice] = useState<Notice | null>(null);
   const disputeKeys = useAttemptKeys();
   const items = list.status === 'ready' ? list.items : [];
-  const awaiting = list.status === 'ready' ? list.firstPage.awaitingSettlementAmount : undefined;
+  const awaiting = list.status === 'ready' ? list.firstPage.awaitingSettlementAmount : null;
 
   function openDispute(statement: SettlementStatement) {
     setNotice(null);
@@ -179,7 +179,7 @@ export function LiveSettlementSection() {
             <div className="stat max-md:col-span-2">
               <span className="stat-label">정산 대기</span>
               <span className="t-lg num">{awaiting === undefined || awaiting === null ? '확인할 수 없음' : won(awaiting)}</span>
-              <span className="stat-meta">구매 확정이나 반품 기한이 지난 주문부터 다음 주 정산서에 들어갑니다</span>
+              <span className="stat-meta">아직 정산서에 들지 않은 주문의 금액입니다. 수수료를 빼기 전이고, 반품 처리 중인 주문은 빠집니다</span>
             </div>
             <div className="stat card is-selected max-md:col-span-2">
               <span className="stat-label">이번 정산서 지급액</span>

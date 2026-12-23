@@ -48,6 +48,13 @@ export function settlementApprovalLog(logger: Pick<PlatformLogger, 'info' | 'war
         // 기록 실패는 404 응답을 바꾸지 않는다
       }
     },
+    awaitingAmountUnavailable(o) {
+      try {
+        logger.warn({ event: 'settlement_awaiting_amount_unavailable', partnerId: o.promoterId, reason: o.reason, at: o.at.toISOString() }, '상품 정산 대기 금액의 원천을 읽지 못해 금액 없이 목록만 줬다');
+      } catch {
+        // 기록 실패는 목록 응답을 바꾸지 않는다
+      }
+    },
     caseNoticeFailed(o) {
       try {
         logger.warn({ event: 'settlement_dispute_case_deferred', disputeId: o.disputeId, statementId: o.statementId, ...(o.reason ? { reason: o.reason } : {}), at: o.at.toISOString() }, 'CS 처리함 정산 이의 건을 열지 못했거나 연 표시를 쓰지 못해 다음 점검에서 다시 보낸다');

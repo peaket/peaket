@@ -358,6 +358,7 @@ let circuitsRef: PgCircuits | undefined;
     approved: (e) => approvalLog?.approved(e),
     rejected: (e) => approvalLog?.rejected(e),
     authzDenied: (e) => approvalLog?.authzDenied?.(e),
+    awaitingAmountUnavailable: (e) => approvalLog?.awaitingAmountUnavailable?.(e),
     caseNoticeFailed: (e) => approvalLog?.caseNoticeFailed?.(e),
     payoutCaseNoticeFailed: (e) => approvalLog?.payoutCaseNoticeFailed?.(e),
     webhookSignatureInvalid: (e) => approvalLog?.webhookSignatureInvalid?.(e),
