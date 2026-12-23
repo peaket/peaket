@@ -521,10 +521,10 @@
 
 화면:
 
-- 회차 정산서의 이의 창은 사유가 '판매 대금 차이'(`GROSS_AMOUNT`)로 미리 골라져 있다(`apps/partner/src/_pages/settlement/ui/live/SettleLive.tsx`의 `DisputeDialog`). 상품 정산은 고르지 않은 채 열린다.
-- 상품 정산의 '이번 정산서 지급액'은 불러온 정산서 모두의 합이라 여러 주가 더해진다(Q-11, `apps/partner/src/_pages/product-builder/ui/live/SettlementLive.tsx`). 이름이나 셈을 바꾼다.
-- 상품 고치기 화면이 서버 값을 채울 때 가격에 쉼표가 없다(`apps/partner/src/_pages/product-builder/model/product-live.ts`의 `String(p.price)`). 고정한 시험이 '39000'을 보므로 시험과 함께 고친다.
-- 낮음(시험 리뷰 RV-14): 휴대폰 배송 탭의 안내 카드가 '휴대폰에서는 볼 수만 있습니다'라고 하는데 반품 도착 확인은 된다. `apps/partner/src/shared/ui/BigScreenNotice.tsx`의 기본 글이다. 글과 시험(MS-07 ⑤, MS-21 ⑥)을 함께 고친다.
+- ~~회차 정산서의 이의 창은 사유가 '판매 대금 차이'(`GROSS_AMOUNT`)로 미리 골라져 있다(`apps/partner/src/_pages/settlement/ui/live/SettleLive.tsx`의 `DisputeDialog`). 상품 정산은 고르지 않은 채 열린다.~~ — **닫힘(2026-12-24, R-1154)**
+- ~~상품 정산의 '이번 정산서 지급액'은 불러온 정산서 모두의 합이라 여러 주가 더해진다(Q-11, `apps/partner/src/_pages/product-builder/ui/live/SettlementLive.tsx`). 이름이나 셈을 바꾼다.~~ — **닫힘(2026-12-24, R-1154)**
+- ~~상품 고치기 화면이 서버 값을 채울 때 가격에 쉼표가 없다(`apps/partner/src/_pages/product-builder/model/product-live.ts`의 `String(p.price)`). 고정한 시험이 '39000'을 보므로 시험과 함께 고친다.~~ — **닫힘(2026-12-24, R-1154)**
+- ~~낮음(시험 리뷰 RV-14): 휴대폰 배송 탭의 안내 카드가 '휴대폰에서는 볼 수만 있습니다'라고 하는데 반품 도착 확인은 된다. `apps/partner/src/shared/ui/BigScreenNotice.tsx`의 기본 글이다. 글과 시험(MS-07 ⑤, MS-21 ⑥)을 함께 고친다.~~ — **닫힘(2026-12-24, R-1154)**
 
 시험:
 
@@ -552,3 +552,15 @@ FEAT-partner-merch-money-2026-12-23이 남긴 일(2026-12-23, R-1152):
 - 실제 로컬 서버와 브라우저에서 배송지 창, 접속기록이 ops-svc까지 가는지, 엑셀로 연 송장 양식을 본다.
 - 배포는 ops-svc가 먼저, core-svc가 나중이다. 되돌릴 때는 거꾸로다(ADR-0531).
 - 소유자 결정(푸시 전): 계약 깨짐 검사(`tools/ci/contract-breaking.mjs`)가 출시 태그 v1.0.0과 견줘 36건에서 실패한다. 34건은 앞서 `develop`에 쌓인 것이고(`fanCookie`를 뺀 경로, `hasStaffAssignment` 등), 2건은 이 묶음이 배송지 답에서 뺀 `postalCode`·`addressDetail`이다. 서버가 없던 경로라 이 두 칸을 쓰는 곳은 없다. 받아들이면 docs/api/breaking의 예외 목록에 까닭과 함께 적는다.
+
+## FEAT-partner-event-settle-finish-2026-12-24 뒤에 남은 일(2026-12-24, R-1154)
+
+- 소유자 결정: 입장이 시작된 뒤에도 재입장을 불허 → 허용으로 바꾸게 할지. 지금은 막는다(ADR-0536 결정 1).
+- 소유자 결정: 티켓을 한 장도 발권하지 않은 회차에 기기를 미리 배치하게 할지. 지금은 고를 구역이 없어 콘솔에서 새로 배치하지 못한다(ADR-0536 결과).
+- 실제 로컬 서버와 브라우저에서 기기 배치, 재입장 바꾸기가 스캐너까지 닿는지, 정산서 세 형식을 본다. 실제 엑셀 프로그램으로도 연다.
+- 현장 스태프 명단은 첫 100명만 읽는다(`apps/partner/src/_pages/field-staff/ui/LiveStaffPanel.tsx`).
+- 명단 다운로드 이력은 서버가 커서를 쓰지 않아 최근 100건만 보인다. 100건이 차면 화면이 알린다.
+- 휴대폰에서도 예매자 명단 표가 그대로 보인다. 정본(d5)은 안내 카드로 대신하라고 한다.
+- 예매자 명단의 PDF는 서버가 만들지 못해(503) 화면에서 뺐다. 계약에는 남아 있다.
+- `node tools/ci/app-role-grants.mjs check`가 identity-svc `staff_login_provider`의 DELETE 권한을 위반으로 낸다(구현 담당의 보고, 이 묶음과 상관없음). 푸시 전에 본다.
+- 배포: 정산서는 payment-svc → 게이트웨이 라우트 → 파트너 화면, 재입장은 core-svc(0095)가 파트너 화면보다 먼저, 현장 현황은 파트너 화면이 ticket-svc보다 먼저다.
