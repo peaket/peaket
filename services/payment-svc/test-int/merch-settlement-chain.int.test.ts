@@ -18,6 +18,7 @@ import { loginFor } from '../../core-svc/test-int/roles.js';
 import { migratePayment } from '../scripts/migrate.mjs';
 import { DrizzleSettlementStore, HttpProductSettlementSource, ManualPortonePayoutGateway, MemoryReauthVerifier, MemorySettlementPaymentSource, MemorySettlementStore, Settlements, UnavailableTossPayoutGateway } from '../src/modules/settlement/index.js';
 import { noApprovals, noSaleSuspensions } from '../test/settlement-support.js';
+import { failingWrites, type FailingWrites } from './failing-writes.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
 const TOKEN = 'merch-money-chain-token';
@@ -56,6 +57,8 @@ interface World {
   /** 실제 PostgreSQL일 때만: 이 일을 하는 동안 core-svc가 보낸 주문 표 질의 */
   queriesDuring?(work: () => Promise<unknown>): Promise<{ text: string; values: unknown[] }[]>;
   admin?: Database;
+  /** 실제 PostgreSQL일 때만: payment의 n번째 쓰기를 실패시킨다 */
+  writes?: FailingWrites;
 }
 
 const COLUMN: Record<keyof ItemPatch, string> = {
@@ -128,6 +131,7 @@ async function postgresWorld(): Promise<World> {
   await migratePayment(payUrl.toString());
   await migrateCore(pgc.url);
   const pay = createDatabase({ url: payUrl.toString(), profile: 'general', max: 4, applicationName: 'merch-money-pay' });
+  const writes = failingWrites(pay);
   const admin = createDatabase({ url: pgc.url, max: 4, applicationName: 'merch-money-admin' });
   // 정산서 사건의 ID는 시험 시계의 때를 담는다. 세 주를 덮는 파티션을 만든다
   await ensureOutboxPartitions(pay, fakeClock({ now: BEFORE }), { daysAhead: 40 });
@@ -163,6 +167,7 @@ async function postgresWorld(): Promise<World> {
   return {
     clock,
     admin,
+    writes,
     settlements: settlementsOn(new DrizzleSettlementStore(pay, clock), await front(core), clock),
     insert: (order, items) => seed.insertOrder(order, items),
     patch: async (itemId, p) => {
@@ -345,6 +350,46 @@ describe.each([
     expect(await settle([9_999, 9_999])).toEqual([[22_997, 0, 2_413, 241, 20_343]]);
   });
 
+  test('MV-07 ⑤ 수수료율이 다른 품목이 함께 정산되면 지금 배송비를 싣는 품목(주문의 첫 품목)이 싣는다. 품목 ID나 기준일의 차례로 바뀌지 않는다', async () => {
+    const seen: Record<string, number[][]> = {};
+    for (const [name, firstIsLow, firstDueLater] of [['첫 품목의 ID가 뒤', false, 0], ['첫 품목의 ID가 앞', true, 0], ['첫 품목의 기준일이 하루 뒤', true, 1]] as const) {
+      const order = orderOf(randomUUID());
+      const [low, high] = [randomUUID(), randomUUID()].sort() as [string, string];
+      const arrived = (days: number) => ({ status: 'DELIVERED', shippedAt: deliveredFor(0), deliveredAt: new Date(deliveredFor(0).getTime() + days * DAY) }) as const;
+      await w.insert(order, [
+        itemOf(order, { itemId: firstIsLow ? low : high, commissionRateBp: 1000, ...arrived(firstDueLater) }),
+        itemOf(order, { itemId: firstIsLow ? high : low, commissionRateBp: 2000, ...arrived(0) }),
+      ]);
+      await calculate(0);
+      seen[name] = (await w.settlements.listProduct(order.promoterId, { limit: 20 })).items.map((s) => [s.grossAmount, s.commissionAmount, s.commissionVat, s.payoutAmount]);
+    }
+    // 13,000원의 10% + 10,000원의 20%. 둘째 품목이 실으면 3,600원이 된다
+    const now = [[23_000, 3_300, 330, 19_370]];
+    expect(seen).toEqual({ '첫 품목의 ID가 뒤': now, '첫 품목의 ID가 앞': now, '첫 품목의 기준일이 하루 뒤': now });
+  });
+
+  // 메모리 저장소에는 따로 실패할 문장이 없다. 실제 PostgreSQL에서만 본다
+  if (kind === 'PostgreSQL')
+    test('MV-07 ⑥ 정산서를 쓰다가 어느 쓰기가 실패해도, 다시 계산하면 배송비는 정확히 한 번이다', async () => {
+      // 앞 시험이 남긴 품목을 먼저 정산해, 세는 쓰기가 이 주문의 것만이게 한다
+      for (const n of [0, 1] as const) await calculate(n);
+      const failed: string[] = [];
+      const wrong: unknown[] = [];
+      for (let n = 1; ; n += 1) {
+        expect(n, '실패시킬 쓰기가 끝나지 않는다').toBeLessThan(50);
+        const o = await orderInWeeks([0, 1]);
+        await allArrive();
+        const { hit } = await w.writes!.during(n, () => calculate(0));
+        for (const week of [0, 1] as const) await calculate(week);
+        const result = [sum(await gross(o.promoterId)), await awaiting(o.promoterId)];
+        if (JSON.stringify(result) !== JSON.stringify([30_003 + FEE, 0])) wrong.push({ 실패한쓰기: hit, 합과대기: result });
+        if (hit === undefined) break;
+        failed.push(hit);
+      }
+      expect(failed.length, '실패가 한 번도 걸리지 않았다').toBeGreaterThan(0);
+      expect(wrong).toEqual([]);
+    });
+
   test('MV-08 ① 배송비를 싣고 정산된 품목이 나중에 환급돼도, 남은 품목이 배송비를 다시 받지 않는다', async () => {
     const o = await orderInWeeks([2, 0]);
     await allArrive();
@@ -419,7 +464,7 @@ describe.each([
 
   test('MV-02 MV-03 ① 배송 전·확정 전·기준일이 지난 품목은 들고, 취소·환급·반품 처리 중인 품목과 결제되지 않은 주문은 그 배송비와 함께 빠진다', async () => {
     const seen: Record<string, number | null> = {};
-    for (const status of ['READY', 'SHIPPED', 'DELIVERED', 'PICKED_UP', 'CANCELLED', 'REFUNDED', 'RETURN_REQUESTED', 'RETURN_RECEIVED', 'DISPUTED'] as const) {
+    for (const status of ['READY', 'SHIPPED', 'DELIVERED', 'PICKED_UP', 'LOCKED', 'CANCELLED', 'REFUNDED', 'RETURN_REQUESTED', 'RETURN_RECEIVED', 'DISPUTED'] as const) {
       const order = orderOf(randomUUID());
       const done = ['CANCELLED', 'REFUNDED'].includes(status);
       await w.insert(order, [itemOf(order, { status, refundedAmount: done ? 10_000 : 0, ...(status === 'READY' ? {} : { shippedAt: noon('2026-10-21') }), ...(status === 'READY' || status === 'SHIPPED' ? {} : { deliveredAt: noon('2026-10-22') }) })]);
@@ -431,7 +476,7 @@ describe.each([
       seen[`주문 ${status}`] = await awaiting(order.promoterId);
     }
     expect(seen).toEqual({
-      READY: 13_000, SHIPPED: 13_000, DELIVERED: 13_000, PICKED_UP: 13_000, CANCELLED: 0, REFUNDED: 0, RETURN_REQUESTED: 0, RETURN_RECEIVED: 0, DISPUTED: 0,
+      READY: 13_000, SHIPPED: 13_000, DELIVERED: 13_000, PICKED_UP: 13_000, LOCKED: 13_000, CANCELLED: 0, REFUNDED: 0, RETURN_REQUESTED: 0, RETURN_RECEIVED: 0, DISPUTED: 0,
       '주문 CREATED': 0, '주문 AWAITING_DEPOSIT': 0, '주문 EXPIRED': 0, '주문 FAILED': 0,
     });
     // 한 품목이 반품 중이어도 남은 품목이 있으면 배송비는 남는다. 거절로 돌아오면 다시 든다

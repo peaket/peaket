@@ -81,6 +81,15 @@ describe('MV-13 처음 답을 돌려주는 조건', () => {
     expect(await traces(s.statementId)).toEqual(ONCE);
   });
 
+  test('MV-13 ⑧ 다른 키로 보내 409를 받은 요청은 그 키로 다시 보내도 409다. 접수된 것으로 바뀌지 않는다', async () => {
+    const s = await notified('상품');
+    const headers = f.partnerHeaders(s.promoterId);
+    await f.dispute(s.promoterId, s.statementId, BODY, headers);
+    const late = { ...headers, 'idempotency-key': randomUUID() };
+    for (let i = 0; i < 3; i += 1) expect(answerOf(await f.dispute(s.promoterId, s.statementId, BODY, late))).toEqual([409, 'settlement-not-disputable']);
+    expect(await traces(s.statementId)).toEqual(ONCE);
+  });
+
   test('[ASVS v5.0.0-8.2.2] MV-13 ⑤ 남이 같은 키를 보내도 처음 답을 주지 않는다. 남의 정산서는 없는 것과 같은 404다', async () => {
     const s = await notified('상품');
     const headers = f.partnerHeaders(s.promoterId);

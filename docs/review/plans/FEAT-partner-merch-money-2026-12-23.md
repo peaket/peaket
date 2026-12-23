@@ -101,10 +101,10 @@
 
 | 시험 | 기준 | 개수 | 구현 전 실패 | 실패한 까닭 | 참고 구현 |
 | --- | --- | --- | --- | --- | --- |
-| payment-svc `test-int/merch-settlement-chain.int.test.ts`(새) | MV-01~04, MV-06~08, MV-17 | 37(메모리 18, PostgreSQL 19) | 28(벌마다 14) | 대기 금액이 늘 0이고 원천의 경로가 없다. 배송비가 두 번 실리거나 빠진다. 기준일이 옮겨진 품목의 값 13,000원이 셋째 주에 또 든다 | 37 통과 |
+| payment-svc `test-int/merch-settlement-chain.int.test.ts`(새) | MV-01~04, MV-06~08, MV-17 | 40(메모리 19, PostgreSQL 21) | 28(벌마다 14) | 대기 금액이 늘 0이고 원천의 경로가 없다. 배송비가 두 번 실리거나 빠진다. 기준일이 옮겨진 품목의 값 13,000원이 셋째 주에 또 든다 | 40 통과 |
 | payment-svc `test/settlement-awaiting.test.ts`(새) | MV-04, MV-05 | 8 | 8 | 원천을 묻지 않고 0을 준다 | 8 통과 |
-| payment-svc `test/settlement-dispute-idempotency.test.ts`(새) | MV-13 | 6 | 4 | 다시 보낸 이의가 409이고, 기각된 뒤에는 새 이의가 된다 | 6 통과 |
-| payment-svc `test-int/settlement-dispute-idempotency.int.test.ts`(새) | MV-13 | 2 | 2 | 동시에 온 같은 이의가 409 `settlement-state-conflict`다 | 2 통과 |
+| payment-svc `test/settlement-dispute-idempotency.test.ts`(새) | MV-13 | 7 | 4 | 다시 보낸 이의가 409이고, 기각된 뒤에는 새 이의가 된다 | 7 통과 |
+| payment-svc `test-int/settlement-dispute-idempotency.int.test.ts`(새) | MV-13 | 3 | 3 | 동시에 온 같은 이의가 409 `settlement-state-conflict`다. 이미 접수된 이의를 다시 보내도 409다 | 3 통과 |
 | payment-svc `test/settlement.test.ts`(고침) | MV-05 | 24 | 1 | 원천이 없는데 0이다 | 모두 통과 |
 | core-svc `test/shop-product.http.test.ts`(다섯 더함) | MV-11 | 23 | 3 | 멱등 키를 읽지 않아 상품이 늘어난다 | 23 통과 |
 | core-svc `test-int/shop-product-idempotency.int.test.ts`(새) | MV-11 | 2 | 2 | 한꺼번에 온 네 요청이 상품 넷이 되고, 작업 이름이 표에 없다 | 2 통과 |
@@ -120,7 +120,9 @@
 
 배송비가 두 번 실리는 재현은 `merch-settlement-chain`의 MV-07 ②다. 첫 주에 뒤 품목이 배송비와 함께 정산되고(23,002원), 셋째 주에 앞 품목이 다시 배송비를 싣는다(13,001원). 이 재현은 메모리 저장소에서 떨어지고 실제 PostgreSQL에서는 우연히 통과한다. 지금 질의에 차례가 없어, 고친 줄이 표의 뒤로 가면서 '첫 품목'이 바뀌기 때문이다. 27가지 차례를 모두 돌린 MV-07 ①은 두 벌 모두에서 떨어진다. 메모리에서 틀리는 것은 네 가지다(정산되는 주가 3·1·1, 3·1·2, 3·1·3, 3·3·1).
 
-MV-17 ③(환급 차감)은 지금 코드에서도 통과한다. 고치면서 바뀌지 않는지 붙드는 시험이다.
+MV-17 ③(환급 차감), MV-07 ⑤(수수료율이 다른 품목이 함께 정산될 때), MV-07 ⑥(쓰기 실패), MV-13 ⑧(거절된 키)은 지금 코드에서도 통과한다. 고치면서 바뀌거나 새 기록이 어긋나지 않는지 붙드는 시험이다. MV-07 ⑤⑥과 MV-13 ⑧⑨는 첫 시험 리뷰의 RV-01~03으로 더했다. 이때는 닿는 시험만 돌렸고, 참고 구현은 새 사본에서 배송비를 싣는 품목의 규칙을 고친 것이다.
+
+쓰기 실패는 `test-int/failing-writes.ts`가 payment 연결의 n번째 쓰기 문장을 DB에 보내지 않고 실패시켜 만든다. 표와 칸의 이름은 보지 않는다. 실패시킬 문장이 더 없을 때까지 n을 올리고, 실패가 실제로 걸렸는지도 단언한다.
 
 ### 6.2 시험이 정한 이름
 
@@ -129,6 +131,7 @@ MV-17 ③(환급 차감)은 지금 코드에서도 통과한다. 고치면서 �
 | 대기 금액의 원천 | core-svc `GET /internal/v1/shop/product-settlement-awaiting?promoterId=<UUID>`. 지금의 내부 토큰 머리를 쓰고, 없거나 틀리면 403, 판매자가 없거나 UUID가 아니면 400이다. **답의 모양은 정하지 않았다.** 시험은 core의 진짜 답을 payment의 진짜 클라이언트가 읽게 한다 |
 | 원천 클라이언트 | payment-svc의 `HttpProductSettlementSource(주소, 토큰)`가 이 경로도 부른다. `Settlements`와 `SettlementModule`에는 지금처럼 `products` 하나로 넣는다 |
 | 대기 금액 | `Settlements.listProduct(판매자, 조건)`의 `awaitingSettlementAmount`(숫자나 `null`) |
+| 배송비 칸 | payment 쪽 `ProductSettlementItem`에 더하는 칸은 **선택**으로 둔다(RV-05). 그 칸이 없는 답과 고정 자료(`productItem`, `settlement.int`)가 지금 금액 그대로 계산되어야 한다. `settlement-http-source`와 `settlement-notify-dispute`의 기존 시험이 이것을 본다. 필수로 두면 타입 검사가 깨진다 |
 | 이의의 멱등 기록 | `SettlementStore` 안에 둔다. `SettlementModule`을 저장소 하나로 조립한 채 두 파드가 같은 DB를 본다. 새 표를 두면 `db/roles.sql`의 앱 역할 권한도 준다(통합 시험이 앱 역할로 접속한다) |
 | 상품 만들기의 작업 이름 | `CREATE_PARTNER_PRODUCT`. `idempotency_record`의 CHECK와 `core_partner` 정책 셋, 스키마의 작업 목록에 함께 더한다 |
 | 교환권 열쇠 | 데모 Secret `demo-core`의 `PEAKET_MERCH_VOUCHER_KEY`. 비밀 파일 안의 칸 이름은 정하지 않았다. 32바이트 이상이고 base64나 base64url이다 |
@@ -174,6 +177,12 @@ core-svc의 배송비 시험 둘(`merch-settlement.test.ts`, `merch-settlement-s
 | 배송비를 기준일이 가장 이른 품목에 싣고 정산 기록을 보지 않음 | MV-08 ①②③ |
 | 실은 주문은 빼지만, 처음 싣는 품목은 core의 첫 품목으로 둠 | MV-08 ② |
 | 배송비의 수수료를 따로 내림 | MV-07 ④ |
+| 함께 정산되는 품목 가운데 payment가 받은 차례의 첫 품목이 배송비를 실음(RV-01) | MV-07 ⑤ |
+| 배송비를 실은 기록을 정산서보다 먼저, 또는 뒤에 따로 커밋(RV-02) | MV-07 ⑥ |
+| 이의의 키를 이의보다 먼저 따로 저장(RV-03) | MV-13 ⑧⑨ |
+| 이의의 키를 이의 뒤에 따로 저장 | MV-13 ⑥⑨ |
+| `LOCKED` 품목을 대기에서 뺌(RV-04) | MV-03 ① |
+| 배송비 칸이 없는 답을 따로 보지 않아 금액이 숫자가 아니게 됨(RV-05) | 기존 `settlement-http-source` 하나와 `settlement-notify-dispute` 둘, MV-13 ⑥⑦⑨ |
 | 이미 정산된 품목을 계산에서 거르지 않음 | MV-17 ①② |
 | 품목이 아니라 정산된 적 있는 주문을 통째로 거름 | MV-17 ①③, MV-02 MV-03 ②, MV-06, MV-07, MV-08 |
 | 대기 금액에 이미 실은 배송비를 또 더함 | MV-03 ②, MV-08 ①③ |
@@ -208,6 +217,7 @@ core-svc의 배송비 시험 둘(`merch-settlement.test.ts`, `merch-settlement-s
 - 대기 금액이 `null`인 횟수의 로그(§3.1). 수용 기준에 없다.
 - 정산서가 많은 판매자의 응답 시간. 질의가 남의 줄을 읽지 않는지만 본다.
 - 상품 정산 계산(`listSettlementItems`)은 여전히 모든 주문을 읽는다. 계산은 주에 한 번이라 이번 기준에 없다.
+- 커밋 자체가 실패하거나 프로세스가 문장 사이에서 죽는 때. 쓰기 문장이 실패하는 때만 만든다.
 - 두 주의 계산이 동시에 돌 때의 배송비. 정산 일꾼은 리더 하나가 차례로 돌린다.
 
 ## 담당 표
@@ -217,6 +227,7 @@ core-svc의 배송비 시험 둘(`merch-settlement.test.ts`, `merch-settlement-s
 | plan | aaba4ad4-9f50-482c-a36c-4319902924c4 | claude-opus-5-6 | 2026-12-23T19:00+09:00 | 2026-12-23T19:00+09:00 |
 | test | ac891b2462767abeb | claude-opus-5-6 | 2026-12-23T19:03+09:00 | 2026-12-23T20:13+09:00 |
 | review | aa7cee61423a2f3ec | claude-opus-5-6 | 2026-12-23T20:14+09:00 | 2026-12-23T20:30+09:00 |
+| test | ac891b2462767abeb | claude-opus-5-6 | 2026-12-23T20:31+09:00 | 2026-12-23T20:45+09:00 |
 
 ## 리뷰
 
