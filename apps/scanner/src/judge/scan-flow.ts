@@ -1,11 +1,12 @@
 // 판정 → 기기 일련번호 → 스캔 큐 → 입장 상태 → 저장의 차례(offline-gate §6.4 '쓰는 차례', 계획 §3).
 // 큐 쓰기는 strict다(ScanQueue.put이 트랜잭션 complete 뒤에 끝난다). 판정 중 예외는 다시 찍기다.
-import type { EntryState, PackageState } from '../storage/package-state.ts';
+import type { PackageState } from '../storage/package-state.ts';
 import { withLocalEntry } from '../storage/package-state.ts';
 import type { PackageStore } from '../storage/package-store.ts';
-import type { ScanQueue, ScanQueueRecord } from '../storage/scan-queue.ts';
+import type { ScanQueue } from '../storage/scan-queue.ts';
 import { judgeScan, type JudgeOutcome } from './judge.ts';
-import { verifyQrSignature } from './qr-v1.ts';
+import type { verifyQrSignature } from './qr-v1.ts';
+import type { ScanMode } from './verify-mode.ts';
 
 /** openapi ScanEvent와 같은 칸(필요한 것만). versionVector는 판정 때의 저장 벡터다 */
 export interface ScanEventBody {
@@ -14,9 +15,10 @@ export interface ScanEventBody {
   ticketId: string;
   scannerSessionId: string;
   direction: 'IN' | 'OUT';
-  method: 'QR';
+  method: 'QR' | 'OVERRIDE' | 'VERIFY';
   result: 'PASS' | 'REJECT' | 'CHECK';
   reason?: string;
+  overrideNote?: string;
   gateZone: string;
   keyId?: string;
   qrTimestamp?: string;
@@ -57,17 +59,22 @@ function fromB64u(text: string): Uint8Array {
   return out;
 }
 
-/** 스태프 토큰 내용의 sid. 서명은 보지 않는다(서버가 본다). 없거나 깨지면 undefined */
-export function scannerSessionIdOf(token: string): string | undefined {
+/** 스태프 토큰 내용의 클레임 하나. 서명은 보지 않는다(서버가 본다). 없거나 글자가 아니거나 깨지면 undefined */
+function tokenClaim(token: string, name: 'sid' | 'evt'): string | undefined {
   const parts = token.split('.');
   if (parts.length !== 3) return undefined;
   try {
-    const payload = JSON.parse(new TextDecoder().decode(fromB64u(parts[1]!))) as Record<string, unknown>;
-    return typeof payload.sid === 'string' ? payload.sid : undefined;
+    const claim = (JSON.parse(new TextDecoder().decode(fromB64u(parts[1]!))) as Record<string, unknown>)[name];
+    return typeof claim === 'string' ? claim : undefined;
   } catch {
     return undefined;
   }
 }
+
+/** 스캐너 세션 ID */
+export const scannerSessionIdOf = (token: string): string | undefined => tokenClaim(token, 'sid');
+/** 이 세션이 일하는 회차 */
+export const eventIdOf = (token: string): string | undefined => tokenClaim(token, 'evt');
 
 /** 판정 결과 하나를 openapi ScanEvent 본문으로 만든다. 1단계 거부에는 부르지 않는다 */
 export function scanEventOf(i: {
@@ -105,83 +112,108 @@ function firstStage(o: JudgeOutcome): boolean {
   return o.result === 'REJECT' && (o.reason === 'INVALID_QR' || o.reason === 'UNSUPPORTED_VERSION');
 }
 
-/**
- * 한 번의 스캔. 던지지 않는다.
- * - 다시 찍기·1단계 거부: recorded 거짓, 큐에 쓰지 않고 상태 그대로
- * - deviceSeq를 올리지 못하면 다시 찍기
- * - 큐 쓰기가 실패하면 다시 찍기
- * - 통과면 입장 상태를 바꾸고 저장한다. 저장이 실패해도 기록은 큐에 있으므로 판정 화면은 그대로다(persisted 거짓)
- */
-export async function runScan(d: {
-  raw: string;
+/** 기록 한 건을 쓰는 데 드는 것(스캔과 예외 통과가 같다) */
+export interface ScanRecordDeps {
   state: PackageState;
   store: PackageStore;
   queue: ScanQueue;
   nowMs: number;
   clockOffsetMs: number;
   scannerSessionId: string;
-  id?: () => string;
-  verify?: typeof verifyQrSignature;
-  /** 판정 Worker가 있으면 그쪽 judgeScan 결과를 쓴다(화면 스레드 밖 판정) */
-  judge?: (i: { raw: string; nowMs: number; clockOffsetMs: number }) => Promise<JudgeOutcome>;
-}): Promise<{ outcome: JudgeOutcome; state: PackageState; recorded: boolean; persisted: boolean }> {
+}
+
+/**
+ * 쓰는 차례(§6.4): deviceSeq → 스캔 큐(strict) → 입장 상태 → 저장. 던지지 않는다.
+ * - deviceSeq나 큐 쓰기가 실패하면 recorded 거짓이고 상태가 그대로다. 부르는 쪽은 통과를 보이지 않는다
+ * - 큐 뒤의 저장이 실패해도 기록은 큐에 있으므로 recorded 참이다(persisted 거짓)
+ */
+export async function recordScan(
+  d: ScanRecordDeps,
+  o: {
+    id?: () => string;
+    body(id: string, deviceSeq: number): ScanEventBody;
+    /** 이 기록으로 입장·퇴장한 티켓. 입장 상태를 바꾸지 않는 기록이면 없다 */
+    entered?: { ticketId: string; direction: 'IN' | 'OUT' };
+  },
+): Promise<{ state: PackageState; recorded: boolean; persisted: boolean }> {
+  const correctedMs = d.nowMs + d.clockOffsetMs;
+  try {
+    const deviceSeq = await d.store.nextDeviceSeq();
+    const id = o.id?.() ?? uuidV7(d.nowMs);
+    const body = o.body(id, deviceSeq);
+    await d.queue.put({
+      id,
+      eventId: body.eventId,
+      ticketId: body.ticketId,
+      keyId: body.keyId ?? '',
+      scannedAtMs: correctedMs,
+      payload: JSON.stringify(body),
+      attempts: 0,
+      nextAttemptAtMs: d.nowMs,
+    });
+  } catch {
+    return { state: d.state, recorded: false, persisted: false };
+  }
+  if (!o.entered) return { state: d.state, recorded: true, persisted: true };
+  const state = withLocalEntry(d.state, o.entered.ticketId, {
+    lastDirection: o.entered.direction,
+    lastAtMs: correctedMs,
+    gateZone: d.state.placement.gateZone,
+    source: 'LOCAL',
+  });
+  try {
+    await d.store.save(state);
+    return { state, recorded: true, persisted: true };
+  } catch {
+    return { state, recorded: true, persisted: false };
+  }
+}
+
+/** 판정에 넘기는 값. 확인 스캔이 아니면 mode를 두지 않는다 */
+export interface JudgeInput {
+  raw: string;
+  nowMs: number;
+  clockOffsetMs: number;
+  mode?: ScanMode;
+}
+
+/**
+ * 한 번의 스캔. 던지지 않는다.
+ * - 다시 찍기·1단계 거부: recorded 거짓, 큐에 쓰지 않고 상태 그대로
+ * - 기록을 쓰지 못하면 다시 찍기
+ * - 통과면 입장 상태를 바꾼다. 확인 스캔은 큐에 VERIFY로 남고 입장 상태를 바꾸지 않는다
+ */
+export async function runScan(
+  d: ScanRecordDeps & {
+    raw: string;
+    mode?: ScanMode;
+    id?: () => string;
+    verify?: typeof verifyQrSignature;
+    /** 판정 Worker가 있으면 그쪽 judgeScan 결과를 쓴다(화면 스레드 밖 판정) */
+    judge?: (i: JudgeInput) => Promise<JudgeOutcome>;
+  },
+): Promise<{ outcome: JudgeOutcome; state: PackageState; recorded: boolean; persisted: boolean }> {
+  const retry = { outcome: { result: 'RETRY' }, state: d.state, recorded: false, persisted: false } as const;
+  const input: JudgeInput = { raw: d.raw, nowMs: d.nowMs, clockOffsetMs: d.clockOffsetMs, ...(d.mode ? { mode: d.mode } : {}) };
   let outcome: JudgeOutcome;
   try {
-    outcome = d.judge
-      ? await d.judge({ raw: d.raw, nowMs: d.nowMs, clockOffsetMs: d.clockOffsetMs })
-      : await judgeScan({
-          raw: d.raw,
-          state: d.state,
-          nowMs: d.nowMs,
-          clockOffsetMs: d.clockOffsetMs,
-          ...(d.verify ? { verify: d.verify } : {}),
-        });
+    outcome = await (d.judge ? d.judge(input) : judgeScan({ ...input, state: d.state, ...(d.verify ? { verify: d.verify } : {}) }));
   } catch {
-    return { outcome: { result: 'RETRY' }, state: d.state, recorded: false, persisted: false };
+    return retry;
   }
-  if (outcome.result === 'RETRY' || firstStage(outcome)) return { outcome, state: d.state, recorded: false, persisted: false };
+  if (outcome.result === 'RETRY' || firstStage(outcome)) return { ...retry, outcome };
 
-  let deviceSeq: number;
-  try {
-    deviceSeq = await d.store.nextDeviceSeq();
-  } catch {
-    return { outcome: { result: 'RETRY' }, state: d.state, recorded: false, persisted: false };
-  }
-  const id = d.id?.() ?? uuidV7(d.nowMs);
-  const body = scanEventOf({ id, outcome, state: d.state, deviceSeq, scannerSessionId: d.scannerSessionId, nowMs: d.nowMs, clockOffsetMs: d.clockOffsetMs });
-  const record: ScanQueueRecord = {
-    id,
-    eventId: body.eventId,
-    ticketId: body.ticketId,
-    keyId: body.keyId ?? '',
-    scannedAtMs: d.nowMs + d.clockOffsetMs,
-    payload: JSON.stringify(body),
-    attempts: 0,
-    nextAttemptAtMs: d.nowMs,
-  };
-  try {
-    await d.queue.put(record);
-  } catch {
-    return { outcome: { result: 'RETRY' }, state: d.state, recorded: false, persisted: false };
-  }
-
-  let nextState = d.state;
-  let persisted = true;
-  if (outcome.result === 'PASS') {
-    const entry: EntryState = {
-      lastDirection: outcome.direction,
-      lastAtMs: d.nowMs + d.clockOffsetMs,
-      gateZone: d.state.placement.gateZone,
-      source: 'LOCAL',
-    };
-    nextState = withLocalEntry(d.state, outcome.ticketId, entry);
-    try {
-      await d.store.save(nextState);
-    } catch {
-      persisted = false;
-    }
-  }
-  return { outcome, state: nextState, recorded: true, persisted };
+  const judged = outcome;
+  const verifying = d.mode === 'VERIFY';
+  const written = await recordScan(d, {
+    ...(d.id ? { id: d.id } : {}),
+    body: (id, deviceSeq) => ({
+      ...scanEventOf({ id, outcome: judged, state: d.state, deviceSeq, scannerSessionId: d.scannerSessionId, nowMs: d.nowMs, clockOffsetMs: d.clockOffsetMs }),
+      ...(verifying ? { method: 'VERIFY' as const } : {}),
+    }),
+    ...(judged.result === 'PASS' && !verifying ? { entered: { ticketId: judged.ticketId, direction: judged.direction } } : {}),
+  });
+  return written.recorded ? { outcome, ...written } : retry;
 }
 
 /**

@@ -16,10 +16,18 @@ const ENTRY_STATE = 'entryState';
 const CURSOR = 'cursor';
 const STORES = [META, TICKETS, KEYS, REVOKED, ENTRY_STATE, CURSOR] as const;
 
+/** 역할 유효 끝 뒤에 큐 비움을 보고할 회차(offline-gate §7.3, ADR-0521 결정 5) */
+export interface CloseReport {
+  eventId: string;
+  /** 서버 시각(ms) */
+  roleEndsAtMs: number;
+}
+
 export interface DeviceMeta {
   deviceSeq: number;
   clockOffsetMs?: number;
   scannerSessionId?: string;
+  closeReports?: CloseReport[];
 }
 
 export interface PackageStore {
@@ -29,6 +37,8 @@ export interface PackageStore {
   nextDeviceSeq(): Promise<number>;
   meta(): Promise<DeviceMeta>;
   setMeta(patch: Partial<Omit<DeviceMeta, 'deviceSeq'>>): Promise<void>;
+  /** 마감 보고 목록을 읽고 고쳐 쓰는 한 번. 실행 고리와 DeviceSync가 함께 고쳐도 서로의 것을 지우지 않는다 */
+  editCloseReports(edit: (reports: readonly CloseReport[]) => CloseReport[]): Promise<void>;
   clear(): Promise<void>;
 }
 
@@ -209,11 +219,20 @@ export class IndexedDbPackageStore implements PackageStore {
     return deviceMetaOf(row);
   }
 
-  async setMeta(patch: Partial<Omit<DeviceMeta, 'deviceSeq'>>): Promise<void> {
+  setMeta(patch: Partial<Omit<DeviceMeta, 'deviceSeq'>>): Promise<void> {
+    return this.#editMeta((old) => mergeMeta(old, patch));
+  }
+
+  editCloseReports(edit: (reports: readonly CloseReport[]) => CloseReport[]): Promise<void> {
+    return this.#editMeta((old) => ({ ...old, closeReports: edit(old.closeReports ?? []) }));
+  }
+
+  /** 읽고 고쳐 쓰는 일을 한 트랜잭션에서 한다 */
+  async #editMeta(edit: (old: MetaRow) => MetaRow): Promise<void> {
     const tx = this.#db.transaction(META, 'readwrite');
     const store = tx.objectStore(META);
     const old = (await requestDone(store.get(META) as IDBRequest<MetaRow | undefined>)) ?? { deviceSeq: 0 };
-    store.put(mergeMeta(old, patch), META);
+    store.put(edit(old), META);
     await transactionDone(tx);
   }
 
@@ -230,6 +249,7 @@ function deviceMetaOf(row: MetaRow | undefined): DeviceMeta {
     deviceSeq: row.deviceSeq,
     ...(row.clockOffsetMs !== undefined ? { clockOffsetMs: row.clockOffsetMs } : {}),
     ...(row.scannerSessionId !== undefined ? { scannerSessionId: row.scannerSessionId } : {}),
+    ...(row.closeReports !== undefined ? { closeReports: row.closeReports } : {}),
   };
 }
 
@@ -237,6 +257,7 @@ function mergeMeta(old: MetaRow, patch: Partial<Omit<DeviceMeta, 'deviceSeq'>>):
   const next: MetaRow = { ...old };
   if (patch.clockOffsetMs !== undefined) next.clockOffsetMs = patch.clockOffsetMs;
   if (patch.scannerSessionId !== undefined) next.scannerSessionId = patch.scannerSessionId;
+  if (patch.closeReports !== undefined) next.closeReports = patch.closeReports;
   return next;
 }
 
@@ -276,6 +297,10 @@ export class MemoryPackageStore implements PackageStore {
 
   async setMeta(patch: Partial<Omit<DeviceMeta, 'deviceSeq'>>): Promise<void> {
     this.#meta = mergeMeta(this.#meta, patch);
+  }
+
+  async editCloseReports(edit: (reports: readonly CloseReport[]) => CloseReport[]): Promise<void> {
+    this.#meta = { ...this.#meta, closeReports: edit(this.#meta.closeReports ?? []) };
   }
 
   async clear(): Promise<void> {

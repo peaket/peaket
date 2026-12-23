@@ -2,6 +2,7 @@
 // Node 시험은 createScanWorkerHandler를 직접 부르고, 브라우저에서는 self의 message 사건이 같은 처리기를 쓴다.
 import { judgeScan, type JudgeOutcome } from '../judge/judge.ts';
 import { verifyQrSignature } from '../judge/qr-v1.ts';
+import type { JudgeInput } from '../judge/scan-flow.ts';
 import type { PackageState } from '../storage/package-state.ts';
 import { createBarcodeDecoder, createDecoderChain, createZxingDecoder, type BarcodeDecoder } from '../storage/decoder.ts';
 import { parseScanWorkerRequest, type ScanWorkerResponse } from './qr-protocol.ts';
@@ -16,7 +17,7 @@ export class NoDecoderError extends Error {
 
 export interface ScanWorkerHandlerDeps {
   decode(bitmap: unknown): Promise<string | undefined>;
-  judge(i: { raw: string; nowMs: number; clockOffsetMs: number }): Promise<unknown>;
+  judge(i: JudgeInput): Promise<unknown>;
   post(message: ScanWorkerResponse): void;
 }
 
@@ -48,7 +49,7 @@ export function createScanWorkerHandler(deps: ScanWorkerHandlerDeps): {
       }
       try {
         if (!state) throw new Error('목록이 준비되지 않았다');
-        const outcome = await deps.judge({ raw: request.raw, nowMs: request.nowMs, clockOffsetMs: request.clockOffsetMs });
+        const outcome = await deps.judge({ raw: request.raw, nowMs: request.nowMs, clockOffsetMs: request.clockOffsetMs, ...(request.mode ? { mode: request.mode } : {}) });
         deps.post({ type: 'judged', id: request.id, outcome });
       } catch {
         deps.post({ type: 'worker-error', id: request.id });
@@ -82,7 +83,7 @@ if (workerSelf && typeof workerSelf.addEventListener === 'function') {
     },
     judge: async (i) => {
       if (!state) throw new Error('목록이 준비되지 않았다');
-      return judgeScan({ raw: i.raw, state, nowMs: i.nowMs, clockOffsetMs: i.clockOffsetMs, verify: verifyQrSignature });
+      return judgeScan({ ...i, state, verify: verifyQrSignature });
     },
     post: (m) => workerSelf.postMessage(m),
   });

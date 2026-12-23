@@ -1,9 +1,11 @@
 // QR 디코딩·판정 Worker 메시지 경계(ASVS offline-gate v5.0.0-3.5.5).
 // 같은 출처의 자기 작업자만 보내지만, 모르는 종류·모양은 버린다.
+import type { ScanMode } from '../judge/verify-mode.ts';
+
 export type ScanWorkerRequest =
   | { type: 'prepare'; state: unknown }
   | { type: 'decode'; id: number; bitmap: unknown }
-  | { type: 'judge'; id: number; raw: string; nowMs: number; clockOffsetMs: number };
+  | { type: 'judge'; id: number; raw: string; nowMs: number; clockOffsetMs: number; mode?: ScanMode };
 
 export type ScanWorkerResponse =
   | { type: 'decoded'; id: number; raw?: string }
@@ -22,11 +24,12 @@ export function parseScanWorkerRequest(data: unknown): ScanWorkerRequest | undef
     if (!isId(data.id) || data.bitmap === undefined) return undefined;
     return { type: 'decode', id: data.id, bitmap: data.bitmap };
   }
-  if (data.type === 'judge' && onlyKeys(data, ['type', 'id', 'raw', 'nowMs', 'clockOffsetMs'])) {
+  if (data.type === 'judge' && onlyKeys(data, ['type', 'id', 'raw', 'nowMs', 'clockOffsetMs', 'mode'])) {
     if (!isId(data.id) || typeof data.raw !== 'string') return undefined;
     if (typeof data.nowMs !== 'number' || !Number.isFinite(data.nowMs)) return undefined;
     if (typeof data.clockOffsetMs !== 'number' || !Number.isFinite(data.clockOffsetMs)) return undefined;
-    return { type: 'judge', id: data.id, raw: data.raw, nowMs: data.nowMs, clockOffsetMs: data.clockOffsetMs };
+    if (data.mode !== undefined && data.mode !== 'ENTRY' && data.mode !== 'VERIFY') return undefined;
+    return { type: 'judge', id: data.id, raw: data.raw, nowMs: data.nowMs, clockOffsetMs: data.clockOffsetMs, ...(data.mode !== undefined ? { mode: data.mode } : {}) };
   }
   return undefined;
 }

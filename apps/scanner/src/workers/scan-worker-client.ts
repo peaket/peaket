@@ -1,5 +1,6 @@
 // 화면 스레드와 판정 Worker 사이의 요청/응답 고리(frontend §5.5).
 // 응답 id로 요청을 가르고, 응답이 없거나 Worker가 죽으면 통과가 아니라 RETRY로 닫는다.
+import type { JudgeInput } from '../judge/scan-flow.ts';
 import { parseScanWorkerResponse, type ScanWorkerResponse } from './qr-protocol.ts';
 
 export interface ScanWorkerPort {
@@ -63,7 +64,7 @@ export class ScanWorkerClient {
     });
   }
 
-  judge(i: { raw: string; nowMs: number; clockOffsetMs: number }): Promise<unknown> {
+  judge(i: JudgeInput): Promise<unknown> {
     if (this.#disposed) return Promise.resolve({ result: 'RETRY' });
     return new Promise<unknown>((resolve) => {
       const id = this.#nextId++;
@@ -72,7 +73,7 @@ export class ScanWorkerClient {
         resolve({ result: 'RETRY' });
       }, this.#timeoutMs);
       this.#pending.set(id, { kind: 'judge', resolve, timer });
-      this.#worker.postMessage({ type: 'judge', id, raw: i.raw, nowMs: i.nowMs, clockOffsetMs: i.clockOffsetMs });
+      this.#worker.postMessage({ type: 'judge', id, raw: i.raw, nowMs: i.nowMs, clockOffsetMs: i.clockOffsetMs, ...(i.mode ? { mode: i.mode } : {}) });
     });
   }
 

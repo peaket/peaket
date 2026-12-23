@@ -21,14 +21,15 @@ export const approval = {
   /** 보드의 '[새 확인 코드]' 자리 글 대신 쓰는 목업 코드(RFC 8628 §6.1 모음 없는 대문자) */
   nextCode: "KTNB-QRXL",
   loginOpens: "10/25 13:30",
+  shiftStarts: "13:30",
   shiftEnds: "22:00",
-  validRange: "13:30~22:00",
 };
 
 export const prep = {
   listSeq: "#48213",
   clockOffset: "+0.4초",
   progress: 82,
+  retryAfterSec: 40,
   appVersion: "1.3.2",
   minAppVersion: "1.4.0",
 };
@@ -75,8 +76,5 @@ export const myOverrides = [
   { at: "17:41", seat: "A구역 2열 20번", reason: "카메라 고장", review: "부적정" },
 ] as const;
 
-/** 예외 통과 사유(d5 §8.3, CMP-010 Select) */
-export const overrideReasons = ["카메라 고장", "휴대폰 방전", "키 미반영", "부스 통신 두절", "기타"] as const;
-
 /** 예외 통과에서 좌석 표시로 찾은 티켓(이 기기 목록) */
-export const overrideMatch = { query: "R구역 12열 7", seat: "R구역 12열 7번", meta: "동문 구역 · 사용 가능" };
+export const overrideMatch = { query: "R구역 12열 7", seat: "R구역 12열 7번" };

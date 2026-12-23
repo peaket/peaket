@@ -2,7 +2,9 @@
 // 서비스 워커에는 스태프 토큰이 없으므로 같은 기기 키로 DPoP 증명만 만든다.
 import { ScannerApi } from '../api/client.ts';
 import type { DpopKey } from '../api/dpop.ts';
-import type { ScanQueue, ScanQueueRecord } from '../storage/scan-queue.ts';
+import type { ScanQueue } from '../storage/scan-queue.ts';
+import { bodyOf, refusedOnlyThisGroup, splitUploadGroups } from './upload-groups.ts';
+import type { UploadPort } from './uploader.ts';
 
 export const BACKGROUND_SYNC_TAG = 'peaket-scanner-scans';
 
@@ -48,10 +50,6 @@ export class BackgroundSyncGuard {
   }
 }
 
-type UploadPort = {
-  upload(batch: unknown[], o: { withToken: boolean }): Promise<{ acceptedIds: string[]; resyncRequired: boolean }>;
-};
-
 function stoppedOf(error: unknown): 'device-revoked' | 'device-unregistered' | undefined {
   if (typeof error !== 'object' || error === null) return undefined;
   const e = error as { status?: unknown; type?: unknown };
@@ -59,17 +57,11 @@ function stoppedOf(error: unknown): 'device-revoked' | 'device-unregistered' | u
   return e.type === 'device-revoked' || e.type === 'device-unregistered' ? e.type : undefined;
 }
 
-function bodyOf(record: ScanQueueRecord): unknown {
-  try {
-    return JSON.parse(record.payload) as unknown;
-  } catch {
-    return { id: record.id, eventId: record.eventId };
-  }
-}
+const BATCH = 500;
 
 /**
- * 큐의 기록을 500건씩 올린다. acceptedIds에 든 기록만 지우고, 받지 않은 기록은 남긴다.
- * 실패하면 거기서 멈추고 남은 기록은 다음 기회(화면 복귀·online·다음 sync)에 다시 올린다.
+ * 큐의 기록을 회차마다 나눠 500건까지씩 토큰 없이 올린다. acceptedIds에 든 기록만 지우고, 받지 않은 기록은 남긴다.
+ * 한 묶음만 거절되면 건너뛰고, 다음 묶음도 실패할 까닭이면 멈춘다. 남은 기록은 다음 기회(화면 복귀·online·다음 sync)에 다시 올린다.
  */
 export async function runBackgroundUpload(i: {
   queue: ScanQueue;
@@ -83,23 +75,42 @@ export async function runBackgroundUpload(i: {
   let accepted = 0;
   let resyncRequired = false;
   let stopped: 'device-revoked' | 'device-unregistered' | undefined;
-  for (let batchNo = 0; batchNo < maxBatches; batchNo++) {
-    const records = await i.queue.due(nowMs, 500);
+  let uploads = 0;
+  /** 이번에 거절돼 남긴 기록. 같은 바퀴에서 다시 보내지 않는다 */
+  const skipped = new Set<string>();
+  rounds: while (uploads < maxBatches) {
+    const due = await i.queue.due(nowMs, BATCH + skipped.size);
+    const records = due.filter((r) => !skipped.has(r.id)).slice(0, BATCH);
     if (records.length === 0) break;
-    let result: { acceptedIds: string[]; resyncRequired: boolean };
-    try {
-      result = await i.port.upload(records.map(bodyOf), { withToken: false });
-    } catch (error) {
-      stopped = stoppedOf(error);
-      break;
+    for (const group of splitUploadGroups(records)) {
+      if (uploads >= maxBatches) break rounds;
+      uploads += 1;
+      let result: { acceptedIds: string[]; resyncRequired: boolean };
+      try {
+        result = await i.port.upload(
+          group.records.map((r) => bodyOf(r) ?? { id: r.id, eventId: r.eventId }),
+          { withToken: false },
+        );
+      } catch (error) {
+        if (refusedOnlyThisGroup(error)) {
+          for (const r of group.records) skipped.add(r.id);
+          continue;
+        }
+        stopped = stoppedOf(error);
+        break rounds;
+      }
+      sent += group.records.length;
+      resyncRequired = resyncRequired || result.resyncRequired === true;
+      const taken = new Set(result.acceptedIds);
+      for (const record of group.records) {
+        if (!taken.has(record.id)) {
+          skipped.add(record.id);
+          continue;
+        }
+        await i.queue.ack(record.id);
+        accepted += 1;
+      }
     }
-    sent += records.length;
-    resyncRequired = resyncRequired || result.resyncRequired === true;
-    const acceptedSet = new Set(result.acceptedIds);
-    const acceptedRecords = records.filter((r) => acceptedSet.has(r.id));
-    for (const record of acceptedRecords) await i.queue.ack(record.id);
-    accepted += acceptedRecords.length;
-    if (acceptedRecords.length !== records.length) break;
   }
   return {
     sent,

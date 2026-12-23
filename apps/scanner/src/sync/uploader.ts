@@ -1,9 +1,11 @@
 // 스캔 기록 즉시 업로드(offline-gate §6.5 '업로드 첫 구현', 계획 §3).
 // - 큐에 처음 쓴 때부터 5초 뒤, 500건이 되면 바로, online·화면 복귀·[지금 동기화]는 바로 보낸다.
+// - 묶음은 회차마다 나누고, 그 묶음만 거절되면 미루고 다음 묶음을 보낸다(ADR-0521 결정 1).
 // - 한 번에 500건. acceptedIds만 지우고 나머지는 5초 × 3^(시도 수 − 1), 최대 5분 뒤로 미룬다.
 // - 400은 최대 간격, 401은 WWW-Authenticate error로 가른다. 403 device-revoked·device-unregistered면 멈춘다.
 // - 시계·타이머는 주입한다(고정 대기 없음).
 import type { ScanQueue, ScanQueueRecord } from '../storage/scan-queue.ts';
+import { bodyOf, refusedOnlyThisGroup, splitUploadGroups, type UploadGroup } from './upload-groups.ts';
 
 export interface UploadPort {
   upload(batch: unknown[], o: { withToken: boolean }): Promise<{ acceptedIds: string[]; resyncRequired: boolean }>;
@@ -52,6 +54,10 @@ export interface ScanUploaderDeps extends UploadTimers {
   onState(s: UploadState): void;
   onResync(): void;
   onSignedOut(): void;
+  /** 지금 세션의 회차. 그 회차의 기록에만 토큰을 붙인다. 주지 않으면 모든 묶음에 붙인다 */
+  sessionEventId?(): string | undefined;
+  /** 큐를 읽고 보내고 지우는 한 번을 감싼다(다른 탭·서비스 워커와 겹치지 않게) */
+  exclusive?<T>(run: () => Promise<T>): Promise<T>;
 }
 
 export class ScanUploader {
@@ -80,11 +86,11 @@ export class ScanUploader {
     this.#schedule(this.#d.now() + DEBOUNCE_MS);
   }
 
-  /** 지금 큐에 있는 기록을 500건씩 차례로 보낸다. 한 묶음이 실패하면 멈춘다 */
+  /** 지금 큐에 있는 기록을 500건씩 차례로 모두 보낸다 */
   flushNow(): Promise<{ sent: number; accepted: number; deferred: number; tokenCleared: boolean }> {
     this.#clearTimer();
     if (this.#stopped) return Promise.resolve({ sent: 0, accepted: 0, deferred: 0, tokenCleared: false });
-    const run = this.#chain.then(() => this.#runOnce(true));
+    const run = this.#chain.then(() => this.#exclusiveRun(true));
     this.#chain = run.then(
       () => undefined,
       () => undefined,
@@ -99,7 +105,7 @@ export class ScanUploader {
 
   #trigger(): void {
     this.#clearTimer();
-    const run = this.#chain.then(() => this.#runOnce(false));
+    const run = this.#chain.then(() => this.#exclusiveRun(false));
     this.#chain = run.then(
       () => undefined,
       () => undefined,
@@ -126,18 +132,26 @@ export class ScanUploader {
     this.#timerAtMs = undefined;
   }
 
+  #exclusiveRun(all: boolean): ReturnType<ScanUploader['flushNow']> {
+    const run = () => this.#runOnce(all);
+    return this.#d.exclusive ? this.#d.exclusive(run) : run();
+  }
+
   async #runOnce(all: boolean): Promise<{ sent: number; accepted: number; deferred: number; tokenCleared: boolean }> {
     let sent = 0;
     let accepted = 0;
     let tokenCleared = false;
     let failed = false;
     let firstNextMs: number | undefined;
-    if (!this.#stopped) {
-      for (;;) {
-        const batch = await this.#d.queue.due(all ? Number.MAX_SAFE_INTEGER : this.#d.now(), BATCH);
-        if (batch.length === 0) break;
-        sent += batch.length;
-        const outcome = await this.#sendBatch(batch);
+    /** 이번에 미룬 기록. 즉시 올리기는 다음 시각을 보지 않으므로 여기서 걸러 같은 바퀴에 다시 보내지 않는다 */
+    const deferred = new Set<string>();
+    rounds: while (!this.#stopped) {
+      const due = await this.#d.queue.due(all ? Number.MAX_SAFE_INTEGER : this.#d.now(), BATCH + deferred.size);
+      const batch = due.filter((r) => !deferred.has(r.id)).slice(0, BATCH);
+      if (batch.length === 0) break;
+      for (const group of splitUploadGroups(batch, this.#d.sessionEventId?.())) {
+        sent += group.records.length;
+        const outcome = await this.#sendGroup(group);
         accepted += outcome.accepted;
         if (outcome.tokenCleared) tokenCleared = true;
         if (outcome.ok) {
@@ -146,8 +160,9 @@ export class ScanUploader {
           failed = true;
           const at = outcome.nextAtMs ?? this.#d.now();
           if (firstNextMs === undefined || at < firstNextMs) firstNextMs = at;
+          for (const r of group.records) deferred.add(r.id);
         }
-        if (!outcome.complete) break;
+        if (!outcome.goOn) break rounds;
       }
     }
     this.#nextRetryAtMs = sent === 0 ? this.#nextRetryAtMs : failed ? firstNextMs : undefined;
@@ -169,15 +184,15 @@ export class ScanUploader {
     return { sent, accepted, deferred: sent - accepted, tokenCleared };
   }
 
-  /** 한 묶음. 401은 한 번만 다시 보낸다. complete가 거짓이면 다음 묶음으로 가지 않는다 */
-  async #sendBatch(batch: ScanQueueRecord[]): Promise<{ ok: boolean; accepted: number; complete: boolean; tokenCleared: boolean; nextAtMs?: number }> {
+  /** 한 묶음. 401은 한 번만 다시 보낸다. goOn이 거짓이면 다음 묶음으로 가지 않는다 */
+  async #sendGroup({ records: batch, withToken: ofSessionEvent }: UploadGroup): Promise<{ ok: boolean; accepted: number; goOn: boolean; tokenCleared: boolean; nextAtMs?: number }> {
     let tokenCleared = false;
-    let withToken = await this.#d.hasToken();
+    let withToken = (ofSessionEvent || !this.#d.sessionEventId) && (await this.#d.hasToken());
     let reply: { acceptedIds: string[]; resyncRequired: boolean } | undefined;
     let failure: unknown;
     let retried = false;
     // 서버가 받는 것은 큐 행이 아니라 그 안의 ScanEvent 본문(JSON)이다
-    const bodies = batch.map((row) => JSON.parse(row.payload) as Record<string, unknown>);
+    const bodies = batch.map((row) => bodyOf(row) ?? { id: row.id, eventId: row.eventId });
     for (;;) {
       try {
         reply = await this.#d.port.upload(bodies, { withToken });
@@ -211,13 +226,13 @@ export class ScanUploader {
         const type = (failure as { type?: string } | undefined)?.type;
         if (type === 'device-revoked' || type === 'device-unregistered') {
           this.#stopped = type;
-          return { ok: false, accepted: 0, complete: false, tokenCleared };
+          return { ok: false, accepted: 0, goOn: false, tokenCleared };
         }
       }
       const delay = status === 400 ? 300_000 : this.#delayFor(batch);
       const nextAtMs = this.#d.now() + delay;
       await this.#failAll(batch, nextAtMs);
-      return { ok: false, accepted: 0, complete: false, tokenCleared, nextAtMs };
+      return { ok: false, accepted: 0, goOn: refusedOnlyThisGroup(failure), tokenCleared, nextAtMs };
     }
     const taken = new Set(reply.acceptedIds);
     for (const row of batch) if (taken.has(row.id)) await this.#d.queue.ack(row.id);
@@ -225,13 +240,13 @@ export class ScanUploader {
     if (left.length > 0) {
       const nextAtMs = this.#d.now() + retryDelayMs(Math.min(...left.map((r) => r.attempts)) + 1);
       for (const row of left) await this.#d.queue.fail(row.id, nextAtMs);
-      return { ok: false, accepted: taken.size, complete: left.length === 0, tokenCleared, nextAtMs };
+      return { ok: false, accepted: taken.size, goOn: true, tokenCleared, nextAtMs };
     }
     if (reply.resyncRequired && !this.#resyncCalled) {
       this.#resyncCalled = true;
       this.#d.onResync();
     }
-    return { ok: true, accepted: taken.size, complete: true, tokenCleared };
+    return { ok: true, accepted: taken.size, goOn: true, tokenCleared };
   }
 
   #delayFor(batch: ScanQueueRecord[]): number {

@@ -1,14 +1,14 @@
-// 스캐너 화면들이 함께 쓰는 셸 조각: 표준 상태 띠와 아래 바(d5 §3.4). 셸 자체는 @peaket/ds/ScannerShell(CMP-065 scanner)이다.
-import { ScannerStatusStrip } from "@peaket/ds/ScannerShell";
+// 스캐너 화면들이 함께 쓰는 셸 조각(d5 §3.4). 셸 자체는 @peaket/ds/ScannerShell(CMP-065 scanner)이다.
+import { ScannerShell, ScannerStatusStrip, type ScannerShellProps } from "@peaket/ds/ScannerShell";
 import type { CSSProperties, ReactNode } from "react";
 import { liveRequested } from "../api/config";
-import { lead, placement, staff } from "../fixtures/scanner";
-import { liveRuntime } from "../app/live-runtime";
-import { manageTabsFor } from "../screens/manage-model";
-import { Link, navigate, renderLink, useLocation } from "../app/router";
+import { isLeadStaff } from "../api/staff";
+import { useNow, useOnline } from "../app/hooks";
 import type { ScannerLayout } from "../app/layout";
-
-export const OFFLINE_LABEL = "오프라인 · 마지막 변경분 3분 전";
+import { liveRuntime } from "../app/live-runtime";
+import type { LiveView } from "../app/live-view";
+import { Link, renderLink, useLocation } from "../app/router";
+import { stripViewOf } from "../app/strip-view";
 
 /** 실제 연결 화면 사이를 옮겨도 `?live=1`을 잃지 않게 한다(?live=1은 이 빌드의 실제 연결 스위치다) */
 export function withLive(href: string, search: string): string {
@@ -22,50 +22,68 @@ export const stripStyle = (layout: ScannerLayout): CSSProperties | undefined =>
 export const bottomStyle = (layout: ScannerLayout): CSSProperties | undefined =>
   layout === "t" ? { padding: "10px 24px 14px" } : undefined;
 
-export function logout() {
-  // 온라인이면 큐를 10초까지 올린 뒤 토큰을 지우고 로그인 화면으로 간다(7.4.4). 런타임이 없으면 바로 이동한다.
-  void liveRuntime.logout().catch(() => navigate("/login"));
-}
+/** 현장 책임자(gate_lead) 본인의 세션인가. 대리 승인이거나 역할을 모르면 아니다 */
+export const isLead = (view: LiveView): boolean => isLeadStaff(view.staff);
 
-export interface StripProps {
-  /** 일반 스태프 세션(도윤)이면 true */
-  asStaff?: boolean;
-  online?: boolean;
-  mode?: "in" | "out";
-  queue: number;
-  queueCurrent?: boolean;
-  /** 배치 구역·모드를 보이지 않을 때(배치 없음·폐기) */
-  hidePlacement?: boolean;
-  /** 모드 뒤·연결 앞에 둘 배지(배치 없음 등) */
-  badges?: ReactNode;
-}
-
-export function Strip({ asStaff = false, online = true, mode = "in", queue, queueCurrent, hidePlacement, badges }: StripProps) {
-  const who = asStaff ? staff : lead;
-  const { search } = useLocation();
-  return (
-    <ScannerStatusStrip
-      user={{ name: who.name, initial: who.initial }}
-      role={{ label: who.role, tone: asStaff ? "staff" : "lead" }}
-      zone={hidePlacement ? undefined : placement.zone}
-      mode={hidePlacement ? undefined : mode}
-      badges={badges}
-      network={online ? { online: true } : { online: false, label: OFFLINE_LABEL }}
-      queue={{ count: queue, href: withLive("/sync", search), current: queueCurrent }}
-      onLogout={logout}
-      renderLink={renderLink}
-    />
-  );
-}
-
-/** 아래 바의 [현장 관리](현장 책임자만) */
+/** 아래 바의 [현장 관리]. 현장 책임자에게만 그린다(부르는 쪽이 가른다) */
 export function ManageLink({ current = false }: { current?: boolean }) {
   const { search } = useLocation();
-  const role = liveRuntime.snapshot().shift?.role ?? "gate_lead";
-  if (manageTabsFor(role).length <= 1) return null;
   return (
     <Link className="btn btn-secondary" href={withLive("/manage", search)} aria-current={current ? "page" : undefined} style={{ height: 44 }}>
       현장 관리
     </Link>
   );
+}
+
+/** 실제 연결의 상태 띠. 모르는 값은 자리를 비운다 */
+export function LiveStrip({ view, badges, queueCurrent }: { view: LiveView; badges?: ReactNode; queueCurrent?: boolean }) {
+  const { search } = useLocation();
+  const online = useOnline();
+  const nowMs = useNow();
+  // 로그인하지 않고 연 화면(없는 주소 등)에서는 사람도 대기 수도 모른다
+  const signedIn = view.authenticated;
+  const { queue, network, ...who } = stripViewOf({ view, staff: view.staff, online: online && view.reachable, nowMs });
+  return (
+    <ScannerStatusStrip
+      {...who}
+      network={network}
+      badges={
+        <>
+          {badges}
+          {view.loggingOut ? (
+            <span className="badge" role="status">
+              로그아웃하는 중
+            </span>
+          ) : null}
+        </>
+      }
+      queue={signedIn ? { count: queue, href: withLive("/sync", search), current: queueCurrent } : undefined}
+      onLogout={signedIn ? () => void liveRuntime.logout() : undefined}
+      renderLink={renderLink}
+    />
+  );
+}
+
+/** 실제 연결 화면의 셸: 상태 띠와, 책임자에게만 아래 바(bottom에 null을 주면 그리지 않는다). 다른 칸은 ScannerShell에 그대로 넘긴다 */
+export function LiveShell({
+  view,
+  layout,
+  badges,
+  queueCurrent,
+  bottom,
+  ...shell
+}: Omit<ScannerShellProps, "strip"> & { view: LiveView; layout: ScannerLayout; badges?: ReactNode; queueCurrent?: boolean }) {
+  return (
+    <ScannerShell
+      strip={<LiveStrip view={view} badges={badges} queueCurrent={queueCurrent} />}
+      stripStyle={stripStyle(layout)}
+      bottom={bottom === undefined && isLead(view) ? <ManageLink /> : bottom}
+      bottomStyle={bottomStyle(layout)}
+      {...shell}
+    />
+  );
+}
+
+export function cx(...parts: Array<string | false | null | undefined>): string {
+  return parts.filter(Boolean).join(" ");
 }

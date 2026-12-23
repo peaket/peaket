@@ -1,41 +1,138 @@
 // SCR-033 근무 준비, 경로 /setup. 시각 기준: 캔버스 보드 SCR-033-p·t·l. 정본: docs/design/d5 §8.2, d3 SCR-033.
 // 배치(읽기 전용) → 목록 받기 → 시계 오차·업로드 대기 → 준비 완료면 [스캔 시작](56px 이상, d5 §3.4).
+// SetupBody는 그리기만 하고, 값은 실제 연결(SetupScreen)과 퍼블리싱(preview/SetupPreview)이 각각 준다.
 // 가로 보드는 '준비 완료'·'앱 판이 낮음'만 그렸다. 나머지 상태의 가로 배치는 같은 두 칸 격자에 세로 보드의 내용을 옮겼다(추천안).
-import { ScannerShell } from "@peaket/ds/ScannerShell";
 import type { CSSProperties, ReactNode } from "react";
-import { formatClockOffset } from "../api/live";
-import { PreviewSwitcher, usePreviewState } from "../app/preview";
-import { Link, navigate } from "../app/router";
-import { useScannerLive } from "../app/useScannerLive";
-import { device, placement, prep } from "../fixtures/scanner";
-import { bottomStyle, ManageLink, Strip, stripStyle, withLive } from "../shared/shell";
+import { formatClockOffset, type LiveSetupState } from "../api/live";
+import { useLiveView, useNow, useWaitingUpdate } from "../app/hooks";
+import { useScannerLayout, type ScannerLayout } from "../app/layout";
+import { liveRuntime } from "../app/live-runtime";
+import type { LiveView } from "../app/live-view";
+import { navigate, useLocation } from "../app/router";
+import { zoneLabelOf } from "../app/strip-view";
+import type { WakeLockStatus } from "../app/wake-lock";
+import { cx, LiveShell, withLive } from "../shared/shell";
 
-export const SETUP_STATES = [
-  "준비 중",
-  "준비 완료",
-  "배치 없음",
-  "목록 받기 제한",
-  "목록 받기 거부",
-  "앱 판이 낮음",
-  "미등록·폐기 기기",
-] as const;
+export interface SetupModel {
+  state: LiveSetupState;
+  /** '준비 중'인데 서버에 닿지 못해 멈췄다 */
+  unreachable?: boolean;
+  /** '미등록·폐기 기기' 가운데 등록된 적이 없는 기기 */
+  unregistered?: boolean;
+  deviceName?: string;
+  event?: string;
+  /** 배치. 없거나 모르면 비운다 */
+  zone?: string;
+  mode?: "in" | "out";
+  listSeq?: string;
+  clockOffset?: string;
+  pendingUploads: number;
+  /** 목록을 받은 비율(%). 모르면 비운다 */
+  progress?: number;
+  /** 목록 받기 제한에서 다시 누를 수 있을 때까지 남은 초 */
+  retryAfterSec?: number;
+  wakeLock: WakeLockStatus;
+  /** 새 앱 판이 받아져 기다리고 있다 */
+  updateWaiting: boolean;
+  appVersion: string;
+  minAppVersion?: string;
+  onRetry(): void;
+  onLogin(): void;
+  onApplyUpdate(): void;
+  onStart(): void;
+}
+
+const WAKE_LOCK_TEXT: Record<WakeLockStatus, string> = {
+  on: "화면 꺼짐 방지 켜짐",
+  off: "화면 꺼짐 방지 꺼짐",
+  unsupported: "화면 꺼짐 방지 지원 안 함",
+};
+
+export function setupMain(layout: ScannerLayout): { mainClassName?: string; mainStyle: CSSProperties } {
+  if (layout === "l") return { mainStyle: { display: "grid", gridTemplateColumns: "minmax(0,1.1fr) minmax(0,1fr)", gap: 20, padding: "16px 20px" } };
+  return { mainClassName: "col", mainStyle: layout === "t" ? { padding: 24, gap: 20 } : { padding: 16, gap: 12 } };
+}
+
+/** SCR-033·상태 띠의 '배치 없음' 배지 */
+export function NoPlacementBadge() {
+  return (
+    <span className="badge badge-warning">
+      <i className="ic ic-alert" aria-hidden="true" />
+      배치 없음
+    </span>
+  );
+}
+
+function modelOf(view: LiveView, nowMs: number): Omit<SetupModel, "updateWaiting" | "onRetry" | "onLogin" | "onApplyUpdate" | "onStart"> {
+  const { blocked, shift, state } = view;
+  const placement = state?.placement ?? shift?.placement;
+  const retryAtMs = blocked?.retryAtMs;
+  return {
+    state: view.setupState,
+    unreachable: blocked?.setupState === "준비 중",
+    unregistered: blocked?.unregistered ?? shift?.device.enrolled === false,
+    deviceName: shift?.device.name,
+    ...(placement ? { zone: zoneLabelOf(placement.gateZone), mode: placement.mode === "OUT" ? "out" : "in" } : {}),
+    listSeq: state ? `#${state.lastSeq}` : undefined,
+    clockOffset: view.clockOffsetMs === undefined ? undefined : formatClockOffset(view.clockOffsetMs),
+    pendingUploads: view.queue,
+    retryAfterSec: retryAtMs === undefined ? undefined : Math.max(0, Math.ceil((retryAtMs - nowMs) / 1_000)),
+    wakeLock: view.wakeLock,
+    appVersion: view.appVersion,
+    minAppVersion: view.minAppVersion,
+  };
+}
 
 export function SetupScreen() {
-  const { state: previewState, layout, search } = usePreviewState(SETUP_STATES, "준비 중");
-  const live = useScannerLive(search);
-  const liveShift = live.mode === "live" ? live.shift : undefined;
-  const st = liveShift ? live.setupState : previewState;
+  const { search } = useLocation();
+  const layout = useScannerLayout(search);
+  const view = useLiveView();
+  const nowMs = useNow();
+  const updateWaiting = useWaitingUpdate();
+  const start = () => {
+    // 준비 보고는 화면 이동을 막지 않는다. 연결이 느려도 바로 스캔한다
+    void liveRuntime.reportReadiness();
+    navigate(withLive("/scan", search));
+  };
+  return (
+    <LiveShell view={view} layout={layout} badges={view.setupState === "배치 없음" ? <NoPlacementBadge /> : null} {...setupMain(layout)}>
+      <SetupBody
+        layout={layout}
+        model={{
+          ...modelOf(view, nowMs),
+          updateWaiting,
+          onRetry: () => liveRuntime.restart(),
+          onLogin: () => void liveRuntime.logout(),
+          onApplyUpdate: () => void liveRuntime.applyUpdate(),
+          onStart: start,
+        }}
+      />
+    </LiveShell>
+  );
+}
+
+function ListProgress({ percent, percentClass }: { percent: number | undefined; percentClass: string }) {
+  if (percent === undefined) {
+    return (
+      <div className="progress progress-lg indet" role="progressbar" aria-label="목록 받기" aria-valuetext="받는 중">
+        <span />
+      </div>
+    );
+  }
+  return (
+    <div className="row" style={{ gap: 10 }}>
+      <div className="progress progress-lg grow" role="progressbar" aria-label="목록 받기" aria-valuenow={percent} aria-valuemin={0} aria-valuemax={100}>
+        <span style={{ width: `${percent}%` }} />
+      </div>
+      <span className={percentClass}>{percent}%</span>
+    </div>
+  );
+}
+
+export function SetupBody({ model, layout }: { model: SetupModel; layout: ScannerLayout }) {
   const t = layout === "t";
   const l = layout === "l";
-  const liveError = live.mode === "error" ? live.error : undefined;
-  const deviceName = liveShift?.device.name ?? device.name;
-  const placementZone = liveShift?.placement.gateZone ?? placement.zone;
-  const placementMode = liveShift?.placement.mode ?? "IN";
-  const listSeq = liveShift ? String(liveShift.packageSeq) : prep.listSeq;
-  const clockOffset = liveShift ? formatClockOffset(liveShift.package.clockOffsetMs) : prep.clockOffset;
-  const pendingUploads = liveShift?.package.pendingUploads ?? 0;
-  const progress = liveShift ? (live.setupState === "준비 완료" ? 100 : 82) : prep.progress;
-
+  const st = model.state;
   const revoked = st === "미등록·폐기 기기";
   const noPl = st === "배치 없음";
   const old = st === "앱 판이 낮음";
@@ -43,45 +140,34 @@ export function SetupScreen() {
   const preparing = st === "준비 중";
   const limited = st === "목록 받기 제한";
   const denied = st === "목록 받기 거부";
+  const unreachable = preparing && model.unreachable === true;
+  const receiving = preparing && !unreachable;
   const listBlocked = limited || denied;
-  const hasPlacement = !noPl && !revoked;
+  const hasPlacement = model.zone !== undefined && !noPl && !revoked;
   const listDone = ready || old;
   const notReady = !ready && !revoked;
-
-  const strip = (
-    <Strip
-      queue={0}
-      hidePlacement={!hasPlacement}
-      badges={
-        noPl ? (
-          <span className="badge badge-warning">
-            <i className="ic ic-alert" aria-hidden="true" />
-            배치 없음
-          </span>
-        ) : null
-      }
-    />
-  );
+  const waitSec = model.retryAfterSec ?? 0;
+  const headBadge = (tone: "success" | "warning" | "danger") => cx("badge", t && "badge-lg", `badge-${tone}`);
 
   const head = (
     <div className="col" style={{ gap: t ? 8 : l ? 4 : 6 }}>
       <h1 className={t ? "t-2xl" : "t-xl"}>근무 준비</h1>
       <p className={t ? "row wrap t-lg" : "row wrap t-md"} style={{ gap: t ? "8px 10px" : "6px 8px" }}>
-        <span className={t ? undefined : "fw-b"}>기기 {deviceName}</span>
+        {model.deviceName ? <span className={t ? undefined : "fw-b"}>기기 {model.deviceName}</span> : null}
         {revoked ? (
-          <span className={t ? "badge badge-lg badge-danger" : "badge badge-danger"}>
-            <i className="ic ic-ban" aria-hidden="true" />
-            폐기된 기기
+          <span className={headBadge(model.unregistered ? "warning" : "danger")}>
+            <i className={model.unregistered ? "ic ic-alert" : "ic ic-ban"} aria-hidden="true" />
+            {model.unregistered ? "등록되지 않은 기기" : "폐기된 기기"}
           </span>
         ) : (
           <>
-            <span className={t ? "badge badge-lg badge-success" : "badge badge-success"}>
+            <span className={headBadge("success")}>
               <i className="ic ic-shield" aria-hidden="true" />
               기기 키 등록됨
             </span>
-            <span className={t ? "badge badge-lg badge-success" : "badge badge-success"}>
+            <span className={headBadge(model.wakeLock === "on" ? "success" : "warning")}>
               <i className="ic ic-sun" aria-hidden="true" />
-              화면 꺼짐 방지 켜짐
+              {WAKE_LOCK_TEXT[model.wakeLock]}
             </span>
           </>
         )}
@@ -104,17 +190,18 @@ export function SetupScreen() {
       </div>
       {hasPlacement ? (
         <div className="col" style={{ gap: t ? 10 : l ? 6 : 8 }}>
-          <p className="t-md fw-b">{liveShift ? `회차 ${liveShift.eventId.slice(0, 8)}` : placement.event}</p>
+          {model.event ? <p className="t-md fw-b">{model.event}</p> : null}
           <div className="row wrap" style={{ gap: 8 }}>
-            <span className="badge badge-lg badge-outline">{placementZone}</span>
-            <span className={placementMode === "OUT" ? "badge badge-lg mode-out" : "badge badge-lg mode-in"}>
-              <i className={placementMode === "OUT" ? "ic ic-arrow-left" : "ic ic-arrow-right"} aria-hidden="true" />
-              {placementMode === "OUT" ? "퇴장 모드" : "입장 모드"}
+            <span className="badge badge-lg badge-outline">{model.zone}</span>
+            <span className={model.mode === "out" ? "badge badge-lg mode-out" : "badge badge-lg mode-in"}>
+              <i className={model.mode === "out" ? "ic ic-arrow-left" : "ic ic-arrow-right"} aria-hidden="true" />
+              {model.mode === "out" ? "퇴장 모드" : "입장 모드"}
             </span>
           </div>
           {l ? null : <p className="t-sm">현장 책임자·파트너가 정합니다.</p>}
         </div>
       ) : null}
+      {!hasPlacement && !noPl ? <p className="t-sm">{preparing && !unreachable ? "배치를 확인하는 중입니다." : "배치를 확인하지 못했습니다."}</p> : null}
       {noPl ? (
         <div className="col" style={{ gap: t ? 10 : 8 }}>
           <div className="banner banner-warning" role="alert">
@@ -124,7 +211,7 @@ export function SetupScreen() {
               배치(게이트 구역·입장 또는 퇴장)를 받기 전에는 스캔을 시작할 수 없습니다.
             </div>
           </div>
-          <button className="btn btn-outline btn-lg btn-block" type="button" onClick={live.reload}>
+          <button className="btn btn-outline btn-lg btn-block" type="button" onClick={model.onRetry}>
             <i className="ic ic-refresh" aria-hidden="true" />
             배치 다시 확인하기
           </button>
@@ -140,24 +227,32 @@ export function SetupScreen() {
         <h2 className="t-lg" id="h-dl">
           목록 받기
         </h2>
-        {preparing ? <span className="badge badge-primary">받는 중</span> : null}
+        {receiving ? <span className="badge badge-primary">받는 중</span> : null}
         {listDone ? (
           <span className="badge badge-success">
             <i className="ic ic-check" aria-hidden="true" />
             완료
           </span>
         ) : null}
-        {limited ? <span className="badge badge-warning">멈춤</span> : null}
+        {limited || unreachable ? <span className="badge badge-warning">멈춤</span> : null}
         {denied ? <span className="badge badge-danger">거부</span> : null}
         {noPl ? <span className="badge">대기</span> : null}
       </div>
       {!listBlocked && !(l && listDone) ? <p className="t-sm">입장 시작 전에 목록을 내려받으세요.</p> : null}
-      {preparing ? (
-        <div className="row" style={{ gap: 10 }}>
-          <div className="progress progress-lg grow" role="progressbar" aria-label="목록 받기" aria-valuenow={progress} aria-valuemin={0} aria-valuemax={100}>
-            <span style={{ width: `${progress}%` }} />
+      {receiving ? <ListProgress percent={model.progress} percentClass={pctClass} /> : null}
+      {unreachable ? (
+        <div className="col" style={{ gap: 10 }}>
+          <div className="banner banner-warning" role="alert">
+            <i className="ic ic-wifi-off" aria-hidden="true" />
+            <div className="banner-body">
+              <span className="banner-title">스캐너 서버에 닿지 못했습니다</span>
+              연결을 확인한 뒤 다시 시도하세요. 연결이 돌아오면 저절로 다시 받습니다.
+            </div>
           </div>
-          <span className={pctClass}>{progress}%</span>
+          <button className="btn btn-outline btn-lg btn-block" type="button" onClick={model.onRetry}>
+            <i className="ic ic-refresh" aria-hidden="true" />
+            다시 시도
+          </button>
         </div>
       ) : null}
       {listDone ? (
@@ -178,10 +273,10 @@ export function SetupScreen() {
               다시 로그인하거나 책임자에게 알리세요.
             </div>
           </div>
-          <Link className="btn btn-outline btn-lg btn-block" href={withLive("/login", search)}>
+          <button className="btn btn-outline btn-lg btn-block" type="button" onClick={model.onLogin}>
             <i className="ic ic-logout" aria-hidden="true" />
             다시 로그인하기
-          </Link>
+          </button>
         </div>
       ) : null}
       {limited ? (
@@ -193,13 +288,21 @@ export function SetupScreen() {
               목록은 기기당 1분에 3번까지 받습니다.
             </div>
           </div>
-          <button className="btn btn-outline btn-lg btn-block" type="button" aria-disabled="true" aria-describedby="dl-why">
+          <button
+            className="btn btn-outline btn-lg btn-block"
+            type="button"
+            aria-disabled={waitSec > 0 ? "true" : undefined}
+            aria-describedby={waitSec > 0 ? "dl-why" : undefined}
+            onClick={waitSec > 0 ? undefined : model.onRetry}
+          >
             <i className="ic ic-download" aria-hidden="true" />
             목록 다시 받기
           </button>
-          <p className="t-sm fw-b" id="dl-why">
-            40초 뒤에 누를 수 있습니다
-          </p>
+          {waitSec > 0 ? (
+            <p className="t-sm fw-b" id="dl-why">
+              {waitSec}초 뒤에 누를 수 있습니다
+            </p>
+          ) : null}
         </div>
       ) : null}
     </section>
@@ -221,13 +324,13 @@ export function SetupScreen() {
   );
   const stats = (
     <section aria-label="준비 상태 수치" style={{ display: "grid", gridTemplateColumns: "repeat(3,minmax(0,1fr))", gap: t ? 16 : 8 }}>
-      {listDone ? stat("목록 일련번호", listSeq, "받음") : stat("목록 일련번호", "—", "받기 전", true)}
-      {hasPlacement ? stat("시계 오차", clockOffset, "보정됨") : stat("시계 오차", "—", "재기 전", true)}
-      {stat("업로드 대기", `${pendingUploads}건`, pendingUploads === 0 ? "비어 있음" : "연결되면 올립니다")}
+      {listDone && model.listSeq ? stat("목록 일련번호", model.listSeq, "받음") : stat("목록 일련번호", "—", "받기 전", true)}
+      {hasPlacement && model.clockOffset ? stat("시계 오차", model.clockOffset, "보정됨") : stat("시계 오차", "—", "재기 전", true)}
+      {stat("업로드 대기", `${model.pendingUploads}건`, model.pendingUploads === 0 ? "비어 있음" : "연결되면 올립니다")}
     </section>
   );
 
-  const newVersion = preparing ? (
+  const newVersion = model.updateWaiting && !old && !revoked ? (
     <div className="banner banner-info">
       <i className="ic ic-download" aria-hidden="true" />
       {t ? (
@@ -235,7 +338,7 @@ export function SetupScreen() {
           <div className="banner-body">
             <span className="banner-title">새 앱 버전이 있습니다</span>근무 준비 때 새 버전을 적용합니다.
           </div>
-          <button className="btn btn-outline" type="button" style={{ height: 44, alignSelf: "center" }} onClick={() => live.applyUpdate()}>
+          <button className="btn btn-outline" type="button" style={{ height: 44, alignSelf: "center" }} onClick={model.onApplyUpdate}>
             새 버전 적용하기
           </button>
         </>
@@ -243,7 +346,7 @@ export function SetupScreen() {
         <div className="banner-body">
           <span className="banner-title">새 앱 버전이 있습니다</span>근무 준비 때 새 버전을 적용합니다.
           <div style={{ marginTop: 6 }}>
-            <button className="btn btn-outline btn-sm" type="button" style={{ height: 44 }} onClick={() => live.applyUpdate()}>
+            <button className="btn btn-outline btn-sm" type="button" style={{ height: 44 }} onClick={model.onApplyUpdate}>
               새 버전 적용하기
             </button>
           </div>
@@ -256,18 +359,18 @@ export function SetupScreen() {
     <div className="banner banner-warning" role="alert">
       <i className="ic ic-alert" aria-hidden="true" />
       <div className="banner-body">
-        <span className="banner-title">이 앱 판으로는 근무를 시작할 수 없습니다. 새 버전을 적용해 주세요</span>이 기기 앱 {live.appVersion} · 근무에
-        필요한 판 {live.minAppVersion ?? "—"} 이상
+        <span className="banner-title">이 앱 판으로는 근무를 시작할 수 없습니다. 새 버전을 적용해 주세요</span>이 기기 앱 {model.appVersion} · 근무에
+        필요한 판 {model.minAppVersion ?? "—"} 이상
         {t ? null : (
           <div style={{ marginTop: 6 }}>
-            <button className="btn btn-primary btn-sm" type="button" style={{ minHeight: 44 }} onClick={() => live.applyUpdate()}>
+            <button className="btn btn-primary btn-sm" type="button" style={{ minHeight: 44 }} onClick={model.onApplyUpdate}>
               <i className="ic ic-download" aria-hidden="true" />새 버전 적용
             </button>
           </div>
         )}
       </div>
       {t ? (
-        <button className="btn btn-primary btn-lg" type="button" style={{ alignSelf: "center" }} onClick={() => live.applyUpdate()}>
+        <button className="btn btn-primary btn-lg" type="button" style={{ alignSelf: "center" }} onClick={model.onApplyUpdate}>
           <i className="ic ic-download" aria-hidden="true" />새 버전 적용
         </button>
       ) : null}
@@ -276,32 +379,21 @@ export function SetupScreen() {
 
   const whyClass = t ? "t-md fw-b" : "t-sm fw-b";
   const reasons: { id: string; text: string; live?: boolean; on: boolean }[] = [
-    { id: "start-why-1", text: "목록을 다 받으면 스캔을 시작할 수 있습니다", live: true, on: preparing },
+    { id: "start-why-1", text: "목록을 다 받으면 스캔을 시작할 수 있습니다", live: true, on: receiving },
     { id: "start-why-2", text: "기기 배치가 없어 스캔을 시작할 수 없습니다", on: noPl },
-    { id: "start-why-3", text: "목록을 받은 뒤에 스캔을 시작할 수 있습니다", on: listBlocked },
+    { id: "start-why-3", text: "목록을 받은 뒤에 스캔을 시작할 수 있습니다", on: listBlocked || unreachable },
     { id: "start-why-4", text: "새 버전을 적용한 뒤에 스캔을 시작할 수 있습니다", on: old },
   ];
   const shown = reasons.filter((r) => r.on);
-  const startScan = () => {
-    const target = live.mode === "live" ? "/scan?live=1" : "/scan";
-    if (!liveShift) {
-      navigate(target);
-      return;
-    }
-    void live
-      .reportReadiness()
-      .then(() => navigate(target))
-      .catch(() => navigate(target));
-  };
   const startArea: ReactNode = ready ? (
     <div className="col" style={{ gap: t ? 12 : 10, marginTop: "auto" }}>
       <div className="banner banner-success" role="status">
         <i className="ic ic-check-circle" aria-hidden="true" />
         <div className="banner-body fw-b">
-          준비 완료: 목록 {listSeq}, 시계 오차 {clockOffset}, 업로드 대기 {pendingUploads}건
+          준비 완료: 목록 {model.listSeq}, 시계 오차 {model.clockOffset}, 업로드 대기 {model.pendingUploads}건
         </div>
       </div>
-      <button className="btn btn-primary btn-xl btn-block" type="button" onClick={startScan}>
+      <button className="btn btn-primary btn-xl btn-block" type="button" onClick={model.onStart}>
         <i className="ic ic-scan" aria-hidden="true" />
         스캔 시작
       </button>
@@ -339,31 +431,22 @@ export function SetupScreen() {
         운영자에게 기기 등록을 요청하세요
       </h2>
       <p className={t ? "t-lg fw-m" : "t-md"}>기기 키가 없거나 폐기된 기기입니다. 이 기기로는 근무를 준비할 수 없습니다.</p>
-      <Link
+      <button
         className={t ? "btn btn-outline btn-lg" : "btn btn-outline btn-lg btn-block"}
-        href={withLive("/login", search)}
+        type="button"
+        onClick={model.onLogin}
         style={t ? { minWidth: 360, maxWidth: "100%" } : undefined}
       >
         로그인 화면으로 돌아가기
-      </Link>
+      </button>
     </section>
   ) : null;
 
-  let main: ReactNode;
   if (l) {
-    main = (
+    return (
       <>
         <div className="col" style={{ gap: 10 }}>
           {head}
-        {liveError ? (
-          <div className="banner banner-danger" role="alert">
-            <i className="ic ic-ban" aria-hidden="true" />
-            <div className="banner-body">
-              <span className="banner-title">실제 스캐너 API에 연결하지 못했습니다</span>
-              {liveError}
-            </div>
-          </div>
-        ) : null}
           {revoked ? null : placementCard}
           {revoked ? null : listCard}
         </div>
@@ -376,19 +459,11 @@ export function SetupScreen() {
         {revokedCard}
       </>
     );
-  } else if (t) {
-    main = (
+  }
+  if (t) {
+    return (
       <>
         {head}
-        {liveError ? (
-          <div className="banner banner-danger" role="alert">
-            <i className="ic ic-ban" aria-hidden="true" />
-            <div className="banner-body">
-              <span className="banner-title">실제 스캐너 API에 연결하지 못했습니다</span>
-              {liveError}
-            </div>
-          </div>
-        ) : null}
         {revoked ? null : (
           <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: 16 }}>
             {placementCard}
@@ -402,49 +477,17 @@ export function SetupScreen() {
         {startArea}
       </>
     );
-  } else {
-    main = (
-      <>
-        {head}
-        {liveError ? (
-          <div className="banner banner-danger" role="alert">
-            <i className="ic ic-ban" aria-hidden="true" />
-            <div className="banner-body">
-              <span className="banner-title">실제 스캐너 API에 연결하지 못했습니다</span>
-              {liveError}
-            </div>
-          </div>
-        ) : null}
-        {revoked ? null : placementCard}
-        {revoked ? null : listCard}
-        {revoked ? null : stats}
-        {newVersion}
-        {oldBanner}
-        {startArea}
-        {revokedCard}
-      </>
-    );
   }
-
   return (
     <>
-      <ScannerShell
-        strip={strip}
-        stripStyle={stripStyle(layout)}
-        bottom={<ManageLink />}
-        bottomStyle={bottomStyle(layout)}
-        mainClassName={l ? undefined : "col"}
-        mainStyle={
-          l
-            ? { display: "grid", gridTemplateColumns: "minmax(0,1.1fr) minmax(0,1fr)", gap: 20, padding: "16px 20px" }
-            : t
-              ? { padding: 24, gap: 20 }
-              : { padding: 16, gap: 12 }
-        }
-      >
-        {main}
-      </ScannerShell>
-      <PreviewSwitcher states={SETUP_STATES} current={st} />
+      {head}
+      {revoked ? null : placementCard}
+      {revoked ? null : listCard}
+      {revoked ? null : stats}
+      {newVersion}
+      {oldBanner}
+      {startArea}
+      {revokedCard}
     </>
   );
 }

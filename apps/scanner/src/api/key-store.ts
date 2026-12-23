@@ -3,6 +3,7 @@
 // - 스태프 토큰도 IndexedDB에 둔다. 로그인 화면(SCR-036)이 승인 뒤 이 함수로 저장한다.
 // - 시험·Node 환경에는 IndexedDB가 없으므로 부르는 쪽이 오류를 잡아 퍼블리싱 모드로 남는다.
 import { generateDpopKey, type DpopKey } from './dpop.ts';
+import { scannerStaffOf, type ScannerStaff } from './staff.ts';
 
 const DB_NAME = 'peaket-scanner-auth';
 const DB_VERSION = 1;
@@ -91,6 +92,8 @@ export async function enrollWithNewDeviceKey(i: {
 export interface StaffSession {
   token: string;
   expiresAtMs: number;
+  /** 연결 없이 다시 켰을 때 이름·역할을 여기서 읽는다. 세션과 함께 지운다 */
+  staff?: ScannerStaff;
 }
 
 const SESSION_KEY = 'peaket.scanner.staff-token';
@@ -115,7 +118,8 @@ function sessionOf(v: unknown): StaffSession | undefined {
   if (v && typeof v === 'object') {
     const r = v as Record<string, unknown>;
     if (typeof r.token === 'string' && r.token !== '' && typeof r.expiresAtMs === 'number' && Number.isFinite(r.expiresAtMs)) {
-      return { token: r.token, expiresAtMs: r.expiresAtMs };
+      const staff = scannerStaffOf(r.staff);
+      return { token: r.token, expiresAtMs: r.expiresAtMs, ...(staff ? { staff } : {}) };
     }
   }
   return undefined;
@@ -136,8 +140,8 @@ export function sessionExpired(session: StaffSession, nowMs: number): boolean {
   return session.expiresAtMs <= nowMs;
 }
 
-/** 저장된 스태프 세션. 만료됐으면 지우고 undefined를 준다(재로그인) */
-export async function loadStaffSession(nowMs = Date.now()): Promise<StaffSession | undefined> {
+/** 저장된 스태프 세션을 만료를 보지 않고 읽는다. 왜 끝났는지 알려면 만료된 세션의 값도 필요하다 */
+export async function readStaffSession(): Promise<StaffSession | undefined> {
   let stored: StaffSession | undefined;
   try {
     stored = sessionOf(await withStore(SESSION_STORE, 'readonly', async (s) => requestDone(s.get(STAFF_TOKEN))));
@@ -151,16 +155,7 @@ export async function loadStaffSession(nowMs = Date.now()): Promise<StaffSession
       stored = undefined;
     }
   }
-  if (!stored) return undefined;
-  if (sessionExpired(stored, nowMs)) {
-    await clearStaffToken();
-    return undefined;
-  }
   return stored;
-}
-
-export async function loadStaffToken(nowMs = Date.now()): Promise<string | undefined> {
-  return (await loadStaffSession(nowMs))?.token;
 }
 
 export async function saveStaffSession(session: StaffSession): Promise<void> {
@@ -174,11 +169,6 @@ export async function saveStaffSession(session: StaffSession): Promise<void> {
     return undefined;
   });
   setSessionHint(session.expiresAtMs);
-}
-
-/** 만료를 모르면 만료 없음으로 저장한다(옛 호출자 호환) */
-export async function saveStaffToken(token: string, expiresAtMs = NO_EXPIRY): Promise<void> {
-  await saveStaffSession({ token, expiresAtMs });
 }
 
 export async function clearStaffToken(): Promise<void> {

@@ -2,7 +2,9 @@
 // - 기기 키(DPoP, IndexedDB)로만 시작한다. 사람 토큰은 없다.
 // - 승인 뒤 받은 스태프 토큰은 만료 시각과 함께 key-store가 저장한다(재로그인·만료 처리).
 // - 교차 출처라 자격 증명(쿠키·인증서)을 싣지 않는다(credentials: 'omit', ADR-0065 결정 10).
+import { retryAfterSecOf } from './client.ts';
 import { dpopProof, type DpopKey } from './dpop.ts';
+import { scannerStaffOf, type ScannerStaff } from './staff.ts';
 
 export interface DeviceAuthorization {
   deviceCode: string;
@@ -15,6 +17,8 @@ export interface DeviceAuthorization {
 export interface ScannerTokenGrant {
   accessToken: string;
   expiresIn: number;
+  /** 승인한 세션의 닉네임·역할·유효 시간. 옛 응답이거나 모양이 틀리면 없다 */
+  staff?: ScannerStaff;
 }
 
 export type DeviceLoginErrorCode = 'authorization_pending' | 'slow_down' | 'access_denied' | 'expired_token' | 'rate_limited' | 'device_revoked' | 'device_unregistered' | 'unavailable' | 'invalid_response' | 'http';
@@ -26,8 +30,10 @@ export class DeviceLoginError extends Error {
   readonly title: string;
   /** slow_down이면 서버가 알려 준 새 간격(초) */
   readonly intervalSec?: number;
+  /** rate_limited이면 다시 받을 수 있을 때까지 남은 초(서버가 알려 줄 때만) */
+  readonly retryAfterSec?: number;
 
-  constructor(code: DeviceLoginErrorCode, status = 0, type = '', title = '', intervalSec?: number) {
+  constructor(code: DeviceLoginErrorCode, status = 0, type = '', title = '', intervalSec?: number, retryAfterSec?: number) {
     super(title || code);
     this.name = 'DeviceLoginError';
     this.code = code;
@@ -35,6 +41,7 @@ export class DeviceLoginError extends Error {
     this.type = type;
     this.title = title;
     this.intervalSec = intervalSec;
+    this.retryAfterSec = retryAfterSec;
   }
 }
 
@@ -58,7 +65,9 @@ async function problemOf(res: Response): Promise<{ type: string; title: string }
 }
 
 function errorOf(res: Response, p: { type: string; title: string }): DeviceLoginError {
-  if (res.status === 429 || p.type === 'scanner-login-rate-limited') return new DeviceLoginError('rate_limited', res.status, p.type, p.title || '승인 요청이 너무 잦습니다');
+  if (res.status === 429 || p.type === 'scanner-login-rate-limited') {
+    return new DeviceLoginError('rate_limited', res.status, p.type, p.title || '승인 요청이 너무 잦습니다', undefined, retryAfterSecOf(res.headers.get('retry-after')));
+  }
   if (p.type === 'device-revoked') return new DeviceLoginError('device_revoked', res.status, p.type, p.title || '폐기된 스캐너 기기입니다');
   if (p.type === 'device-unregistered') return new DeviceLoginError('device_unregistered', res.status, p.type, p.title || '등록되지 않은 스캐너 기기입니다');
   if (res.status === 503) return new DeviceLoginError('unavailable', res.status, p.type, p.title || '스캐너 기기·세션을 확인하지 못했습니다');
@@ -108,7 +117,8 @@ export async function pollDeviceToken(o: DeviceLoginOptions & { deviceCode: stri
     if (typeof v.access_token !== 'string' || v.access_token === '' || typeof v.expires_in !== 'number' || !Number.isFinite(v.expires_in)) {
       throw new DeviceLoginError('invalid_response', res.status, '', '스태프 토큰 응답이 올바르지 않습니다');
     }
-    return { accessToken: v.access_token, expiresIn: v.expires_in };
+    const staff = scannerStaffOf(v.staff);
+    return { accessToken: v.access_token, expiresIn: v.expires_in, ...(staff ? { staff } : {}) };
   }
   if (res.status === 400) {
     const v = (await res.json().catch(() => ({}))) as Record<string, unknown>;

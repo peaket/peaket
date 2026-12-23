@@ -1,64 +1,105 @@
-// SCR-034 예외 통과 입력(현장 책임자만). 정본: docs/design/d5 §8.3 '예외 통과(책임자, 모달)', 보드 SCR-034 '카메라 고장(책임자)'.
-// - 좌석 표시로 이 기기 목록에서 티켓을 찾고, 사유(CMP-010 Select)와 메모(100자, 개인정보 금지)를 적어 기록한다.
+// SCR-034 예외 통과 입력(현장 책임자만). 정본: docs/design/d5 §8.3 '예외 통과(책임자, 모달)', offline-gate §9.1, 보드 SCR-034 '카메라 고장(책임자)'.
+// - 좌석 표시로 이 기기 목록에서 티켓을 찾고, 사유(CMP-010 Select)와 메모(100자, 개인정보 금지)를 적어 기록한다. 연결이 없어도 된다.
 // - 모든 예외 통과는 사후 검토(CS 처리함)에 오른다. 관람객 이름·연락처는 보이지 않는다.
-// - 기록 보내기는 데이터 연결 단계에서 붙인다(지금은 대화상자를 닫기만 한다).
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useRef, useState, type CSSProperties } from "react";
 import type { ScannerLayout } from "../app/layout";
-import { overrideMatch, overrideReasons } from "../fixtures/scanner";
+import { zoneLabelOf } from "../app/strip-view";
+import { OVERRIDE_NOTE_MAX, OVERRIDE_REASONS, OVERRIDE_SEARCH_LIMIT, type OverrideInput, type OverrideTicket } from "../judge/override";
 
-const MEMO_MAX = 100;
+/** 티켓을 찾고 기록하는 곳. 실제 연결은 live-runtime이, 미리보기는 고정 값이 준다 */
+export interface OverrideSource {
+  find(query: string): readonly OverrideTicket[];
+  /** 기록했으면 참 */
+  record(input: OverrideInput): Promise<boolean>;
+  /** 미리보기가 채워 두는 처음 값 */
+  initial?: { query: string; ticketId: string; reason: string };
+}
 
-export function OverrideFields({ prefix, layout, inDialog = false }: { prefix: string; layout: ScannerLayout; inDialog?: boolean }) {
-  const [memo, setMemo] = useState("");
-  const t = layout === "t";
-  const grid = t && !inDialog;
-  const seat = (
+function ticketNote(ticket: OverrideTicket): string {
+  if (ticket.blocked) return "취소된 티켓이라 통과시킬 수 없습니다";
+  return ticket.entered ? "이미 입장한 티켓입니다" : "사용 가능";
+}
+
+/** 예외 통과 입력과 [예외 통과 기록]. 기록하면 onDone을 부른다 */
+function OverrideFields({ prefix, layout, inDialog = false, source, onDone }: { prefix: string; layout: ScannerLayout; inDialog?: boolean; source: OverrideSource; onDone?: () => void }) {
+  const [query, setQuery] = useState(source.initial?.query ?? "");
+  const [ticketId, setTicketId] = useState(source.initial?.ticketId);
+  const [reason, setReason] = useState(source.initial?.reason ?? "");
+  const [note, setNote] = useState("");
+  const [status, setStatus] = useState<"idle" | "busy" | "failed">("idle");
+  const grid = layout === "t" && !inDialog;
+
+  const found = source.find(query);
+  // 검색에서 사라진 티켓은 고르지 않은 것으로 본다. 보이지 않는 티켓이 기록되면 안 된다
+  const chosen = found.find((x) => x.ticketId === ticketId && !x.blocked);
+  const complete = chosen !== undefined && reason !== "";
+
+  const search = (value: string) => {
+    setQuery(value);
+    setTicketId(undefined);
+  };
+  const submit = async () => {
+    if (!chosen || !complete || status === "busy") return;
+    setStatus("busy");
+    const recorded = await source.record({ ticketId: chosen.ticketId, reason, ...(note.trim() ? { note: note.trim() } : {}) }).catch(() => false);
+    setStatus(recorded ? "idle" : "failed");
+    if (!recorded) return;
+    // 카메라 고장 화면은 입력이 그대로 남으므로 다음 관객을 위해 비운다
+    search("");
+    setReason("");
+    setNote("");
+    onDone?.();
+  };
+
+  const seatField = (
     <div className="field">
       <label className="label" htmlFor={`${prefix}-seat`}>
         좌석 표시 검색
       </label>
       <div className="input-group">
         <i className="ic ic-search" aria-hidden="true" />
-        <input id={`${prefix}-seat`} type="search" defaultValue={overrideMatch.query} autoComplete="off" aria-describedby={`${prefix}-seat-h`} />
+        <input id={`${prefix}-seat`} type="search" value={query} onChange={(e) => search(e.target.value)} autoComplete="off" aria-describedby={`${prefix}-seat-h`} />
       </div>
       <span className="hint" id={`${prefix}-seat-h`}>
         관객 월렛·예매 확인의 좌석 표시로 찾습니다
       </span>
     </div>
   );
-  const found = (
+  const foundList = (
     <fieldset className="col" style={{ gap: 6 }}>
       <legend className={grid ? "label" : "sr-only"} style={grid ? { marginBottom: 6 } : undefined}>
         이 기기 목록에서 찾은 티켓
       </legend>
-      <label
-        className="check-row"
-        style={{ alignItems: "center", minHeight: grid ? 56 : 52, padding: "6px 12px", border: "2px solid var(--border-primary)", borderRadius: 8 }}
-      >
-        <input className="rd" type="radio" name={`${prefix}-t`} defaultChecked />
-        <span className="col">
-          <span className="fw-b">{overrideMatch.seat}</span>
-          <span className="t-sm">{overrideMatch.meta}</span>
-        </span>
-      </label>
+      {found.map((ticket) => (
+        <TicketOption key={ticket.ticketId} name={`${prefix}-t`} ticket={ticket} tall={grid} checked={ticket === chosen} onChoose={() => setTicketId(ticket.ticketId)} />
+      ))}
+      <p className="t-sm" role="status">
+        {query.trim() !== "" && found.length === 0 ? "이 기기 목록에 그 좌석이 없습니다" : null}
+        {found.length === OVERRIDE_SEARCH_LIMIT ? `처음 ${OVERRIDE_SEARCH_LIMIT}장만 보입니다. 좌석을 더 자세히 적으세요` : null}
+      </p>
     </fieldset>
   );
-  const reason = (
+  const reasonField = (
     <div className="field">
       <label className="label" htmlFor={`${prefix}-why`}>
         사유
       </label>
       <div className="input-group">
-        <select id={`${prefix}-why`} defaultValue={overrideReasons[0]}>
-          {overrideReasons.map((r) => (
-            <option key={r}>{r}</option>
+        <select id={`${prefix}-why`} value={reason} onChange={(e) => setReason(e.target.value)}>
+          <option value="" disabled>
+            사유를 고르세요
+          </option>
+          {OVERRIDE_REASONS.map((r) => (
+            <option key={r.code} value={r.code}>
+              {r.label}
+            </option>
           ))}
         </select>
         <i className="ic ic-chevron-down" aria-hidden="true" />
       </div>
     </div>
   );
-  const memoField = (
+  const noteField = (
     <div className="field">
       <label className="label" htmlFor={`${prefix}-memo`}>
         메모 <span className="opt">(선택)</span>
@@ -67,43 +108,36 @@ export function OverrideFields({ prefix, layout, inDialog = false }: { prefix: s
         className="input"
         id={`${prefix}-memo`}
         type="text"
-        maxLength={MEMO_MAX}
+        maxLength={OVERRIDE_NOTE_MAX}
         autoComplete="off"
-        value={memo}
-        onChange={(e) => setMemo(e.target.value)}
+        value={note}
+        onChange={(e) => setNote(e.target.value)}
         aria-describedby={`${prefix}-memo-h`}
       />
       <span className="hint fw-b" id={`${prefix}-memo-h`} style={{ color: "var(--text)" }}>
-        이름·연락처 같은 개인정보를 적지 마세요 · {memo.length}/{MEMO_MAX}자
+        이름·연락처 같은 개인정보를 적지 마세요 · {note.length}/{OVERRIDE_NOTE_MAX}자
       </span>
     </div>
   );
-  if (grid) {
-    return (
-      <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: "16px 20px", alignItems: "start" }}>
-        {seat}
-        {found}
-        {reason}
-        {memoField}
-      </div>
-    );
-  }
-  return (
+  const fields = (
     <>
-      {seat}
-      {found}
-      {reason}
-      {memoField}
+      {seatField}
+      {foundList}
+      {reasonField}
+      {noteField}
     </>
   );
-}
-
-export function OverrideSubmit({ prefix, onDone }: { prefix: string; onDone?: () => void }) {
   return (
     <>
-      <button className="btn btn-primary btn-xl btn-block" type="button" aria-describedby={`${prefix}-note`} onClick={onDone}>
+      {grid ? <div style={{ display: "grid", gridTemplateColumns: "repeat(2,minmax(0,1fr))", gap: "16px 20px", alignItems: "start" }}>{fields}</div> : fields}
+      <button className="btn btn-primary btn-xl btn-block" type="button" aria-describedby={`${prefix}-note`} disabled={!complete || status === "busy"} onClick={() => void submit()}>
         예외 통과 기록
       </button>
+      {status === "failed" ? (
+        <p className="t-sm fw-b" role="alert" style={{ color: "var(--danger)" }}>
+          기록하지 못했습니다. 들여보내기 전에 다시 눌러 주세요
+        </p>
+      ) : null}
       <p className="t-sm" id={`${prefix}-note`}>
         모든 예외 통과는 사후 검토(CS 처리함)에 오릅니다.
       </p>
@@ -111,11 +145,33 @@ export function OverrideSubmit({ prefix, onDone }: { prefix: string; onDone?: ()
   );
 }
 
+function TicketOption({ name, ticket, tall, checked, onChoose }: { name: string; ticket: OverrideTicket; tall: boolean; checked: boolean; onChoose(): void }) {
+  const warn = ticket.blocked || ticket.entered;
+  const box: CSSProperties = {
+    alignItems: "center",
+    minHeight: tall ? 56 : 52,
+    padding: "6px 12px",
+    border: `2px solid ${checked ? "var(--border-primary)" : "var(--border)"}`,
+    borderRadius: 8,
+  };
+  return (
+    <label className="check-row" style={box}>
+      <input className="rd" type="radio" name={name} checked={checked} disabled={ticket.blocked} onChange={onChoose} />
+      <span className="col">
+        <span className="fw-b">{ticket.seatLabel}</span>
+        <span className={warn ? "t-sm fw-b" : "t-sm"}>
+          {zoneLabelOf(ticket.gateZone)} · {ticketNote(ticket)}
+        </span>
+      </span>
+    </label>
+  );
+}
+
 const FOCUSABLE =
   'a[href], button:not([disabled]), input:not([disabled]):not([type="hidden"]), select:not([disabled]), textarea:not([disabled]), [tabindex]:not([tabindex="-1"])';
 
 /** 예외 통과 대화상자. 초점을 안에 가두고 Esc로 닫으며, 닫으면 연 버튼으로 초점을 돌린다(d2 CMP-019) */
-export function OverrideDialog({ layout, onClose }: { layout: ScannerLayout; onClose: () => void }) {
+export function OverrideDialog({ layout, source, onClose }: { layout: ScannerLayout; source: OverrideSource; onClose: () => void }) {
   const ref = useRef<HTMLDivElement>(null);
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
@@ -174,15 +230,14 @@ export function OverrideDialog({ layout, onClose }: { layout: ScannerLayout; onC
             <i className="ic ic-close" aria-hidden="true" />
           </button>
         </div>
-        <OverrideFields prefix="ovd" layout={layout} inDialog />
-        <OverrideSubmit prefix="ovd" onDone={() => closeRef.current()} />
+        <OverrideFields prefix="ovd" layout={layout} inDialog source={source} onDone={() => closeRef.current()} />
       </div>
     </div>
   );
 }
 
 /** 카메라 고장(책임자): 뷰파인더 자리에 바로 보이는 예외 통과 입력 */
-export function OverrideInline({ layout, children }: { layout: ScannerLayout; children?: ReactNode }) {
+export function OverrideInline({ layout, source, onRetryCamera }: { layout: ScannerLayout; source: OverrideSource; onRetryCamera?: () => void }) {
   const t = layout === "t";
   const alertLine = (
     <p className={t ? "row t-lg" : "row t-md fw-b"} role="alert" style={{ gap: 8, alignItems: "flex-start", color: "var(--danger)" }}>
@@ -190,6 +245,12 @@ export function OverrideInline({ layout, children }: { layout: ScannerLayout; ch
       카메라를 쓸 수 없습니다. 좌석 표시로 티켓을 찾아 예외 통과로 기록하세요.
     </p>
   );
+  const retry = onRetryCamera ? (
+    <button className="btn btn-outline btn-lg btn-block" type="button" onClick={onRetryCamera}>
+      <i className="ic ic-refresh" aria-hidden="true" />
+      카메라 다시 켜기
+    </button>
+  ) : null;
   if (t) {
     return (
       <section className="col" style={{ padding: 24, gap: 16 }} aria-labelledby="h-ov">
@@ -198,10 +259,9 @@ export function OverrideInline({ layout, children }: { layout: ScannerLayout; ch
           <h2 className="t-xl" id="h-ov">
             예외 통과
           </h2>
-          <OverrideFields prefix="ov" layout={layout} />
-          <OverrideSubmit prefix="ov" />
+          <OverrideFields prefix="ov" layout={layout} source={source} />
         </div>
-        {children}
+        {retry}
       </section>
     );
   }
@@ -211,9 +271,8 @@ export function OverrideInline({ layout, children }: { layout: ScannerLayout; ch
       <h2 className="t-lg" id="h-ov">
         예외 통과
       </h2>
-      <OverrideFields prefix="ov" layout={layout} />
-      <OverrideSubmit prefix="ov" />
-      {children}
+      <OverrideFields prefix="ov" layout={layout} source={source} />
+      {retry}
     </section>
   );
 }

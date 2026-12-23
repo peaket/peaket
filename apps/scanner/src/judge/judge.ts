@@ -2,6 +2,7 @@
 // 순수 함수다. 판정 중 예외는 통과가 아니라 다시 찍기(RETRY)다(fail-closed).
 import type { EntryState, PackageState } from '../storage/package-state.ts';
 import { isReadablePublicKey, parseQrV1, verifyQrSignature, type ScannedQr } from './qr-v1.ts';
+import type { ScanMode } from './verify-mode.ts';
 
 export type RejectReason =
   | 'INVALID_QR'
@@ -16,15 +17,17 @@ export type RejectReason =
   | 'ALREADY_IN';
 export type CheckReason = 'NO_EXIT_RECORD' | 'NO_ENTRY_RECORD';
 export type JudgeOutcome =
-  | { result: 'PASS'; direction: 'IN' | 'OUT'; ticketId: string; keyId: string; qrTimestampMs: number; seatLabel: string }
-  | { result: 'REJECT'; reason: RejectReason; direction: 'IN' | 'OUT'; ticketId?: string; keyId?: string; qrTimestampMs?: number; ticketGateZone?: string; lastEntry?: EntryState }
+  /** 예외 통과는 QR 없이 통과하므로 keyId·qrTimestampMs가 없다 */
+  | { result: 'PASS'; direction: 'IN' | 'OUT'; ticketId: string; keyId?: string; qrTimestampMs?: number; seatLabel: string }
+  /** seatLabel은 목록에 있는 티켓일 때만 */
+  | { result: 'REJECT'; reason: RejectReason; direction: 'IN' | 'OUT'; ticketId?: string; keyId?: string; qrTimestampMs?: number; seatLabel?: string; ticketGateZone?: string; lastEntry?: EntryState }
   | { result: 'CHECK'; reason: CheckReason; direction: 'IN' | 'OUT'; ticketId: string; keyId: string; qrTimestampMs: number; seatLabel: string; lastEntry?: EntryState }
   | { result: 'RETRY' };
 
 /** 앱 판정 7단계의 허용 오차(±30초, offline-gate §3·§6.4) */
 const QR_TOLERANCE_MS = 30_000;
 /** 거부로 닫는 티켓 상태(§6.4 3) */
-const CANCELLED_STATUSES = new Set(['CANCEL_REQUESTED', 'REFUNDED', 'VOIDED']);
+export const CANCELLED_STATUSES: ReadonlySet<string> = new Set(['CANCEL_REQUESTED', 'REFUNDED', 'VOIDED']);
 /** 통과로 여는 티켓 상태. 목록이 모르는 값은 다시 찍기다(§6.4 3) */
 const OPEN_STATUSES = new Set(['ISSUED', 'ACTIVE', 'TRANSFER_PENDING', 'FLAGGED']);
 
@@ -45,6 +48,8 @@ export async function judgeScan(i: {
   nowMs: number;
   /** 근무 준비가 잰 서버 오차. 보정 시각 = 기기 시각 + 오차 */
   clockOffsetMs: number;
+  /** VERIFY(확인 스캔)는 9단계(입장 상태)를 보지 않는다(ADR-0521 결정 7) */
+  mode?: ScanMode;
   verify?: typeof verifyQrSignature;
 }): Promise<JudgeOutcome> {
   const direction = directionOf(i.state);
@@ -56,13 +61,14 @@ export async function judgeScan(i: {
   const ticket = i.state.tickets.get(qr.ticketId);
   if (!ticket) return { result: 'REJECT', reason: 'UNKNOWN_TICKET', direction, ticketId: qr.ticketId, keyId: qr.keyId };
   // 3. 취소·환급·무효
-  if (CANCELLED_STATUSES.has(ticket.status)) return { result: 'REJECT', reason: 'TICKET_CANCELLED', direction, ticketId: qr.ticketId, keyId: qr.keyId };
+  const seatLabel = ticket.seatLabel;
+  if (CANCELLED_STATUSES.has(ticket.status)) return { result: 'REJECT', reason: 'TICKET_CANCELLED', direction, ticketId: qr.ticketId, keyId: qr.keyId, seatLabel };
   if (!OPEN_STATUSES.has(ticket.status)) return { result: 'RETRY' };
   // 4. 폐기된 키
-  if (i.state.revoked.has(qr.keyId)) return { result: 'REJECT', reason: 'KEY_REVOKED', direction, ticketId: qr.ticketId, keyId: qr.keyId };
+  if (i.state.revoked.has(qr.keyId)) return { result: 'REJECT', reason: 'KEY_REVOKED', direction, ticketId: qr.ticketId, keyId: qr.keyId, seatLabel };
   // 5. 유효 키가 아님(공개키가 없거나 읽히지 않아도 모르는 키다)
   const key = ticket.keys.find((k) => k.keyId === qr.keyId);
-  if (!key || !key.publicKey || !isReadablePublicKey(key.publicKey)) return { result: 'REJECT', reason: 'KEY_UNKNOWN', direction, ticketId: qr.ticketId, keyId: qr.keyId };
+  if (!key || !key.publicKey || !isReadablePublicKey(key.publicKey)) return { result: 'REJECT', reason: 'KEY_UNKNOWN', direction, ticketId: qr.ticketId, keyId: qr.keyId, seatLabel };
   // 6. 서명 검증. 검증기가 던지면 다시 찍기
   let ok: boolean;
   try {
@@ -70,21 +76,22 @@ export async function judgeScan(i: {
   } catch {
     return { result: 'RETRY' };
   }
-  if (!ok) return { result: 'REJECT', reason: 'BAD_SIGNATURE', direction, ticketId: qr.ticketId, keyId: qr.keyId };
+  if (!ok) return { result: 'REJECT', reason: 'BAD_SIGNATURE', direction, ticketId: qr.ticketId, keyId: qr.keyId, seatLabel };
   const qrTimestampMs = qr.timestampSec * 1000;
   // 7. 시각 ±30초
   const correctedMs = i.nowMs + i.clockOffsetMs;
-  if (Math.abs(qrTimestampMs - correctedMs) > QR_TOLERANCE_MS) return { result: 'REJECT', reason: 'QR_EXPIRED', direction, ticketId: qr.ticketId, keyId: qr.keyId, qrTimestampMs };
+  if (Math.abs(qrTimestampMs - correctedMs) > QR_TOLERANCE_MS) return { result: 'REJECT', reason: 'QR_EXPIRED', direction, ticketId: qr.ticketId, keyId: qr.keyId, seatLabel, qrTimestampMs };
   // 8. 구역
   if (ticket.gateZone !== i.state.placement.gateZone) {
-    return { result: 'REJECT', reason: 'WRONG_ZONE', direction, ticketId: qr.ticketId, keyId: qr.keyId, qrTimestampMs, ticketGateZone: ticket.gateZone };
+    return { result: 'REJECT', reason: 'WRONG_ZONE', direction, ticketId: qr.ticketId, keyId: qr.keyId, seatLabel, qrTimestampMs, ticketGateZone: ticket.gateZone };
   }
+  if (i.mode === 'VERIFY') return { result: 'PASS', direction, ticketId: qr.ticketId, keyId: qr.keyId, qrTimestampMs, seatLabel };
   // 9. 입장 상태
   const lastEntry = i.state.entries.get(qr.ticketId);
   if (direction === 'IN') {
     if (lastEntry) {
-      if (!i.state.reentryAllowed) return { result: 'REJECT', reason: 'ALREADY_IN', direction, ticketId: qr.ticketId, keyId: qr.keyId, qrTimestampMs, lastEntry };
-      if (lastEntry.lastDirection === 'IN') return { result: 'CHECK', reason: 'NO_EXIT_RECORD', direction, ticketId: qr.ticketId, keyId: qr.keyId, qrTimestampMs, seatLabel: ticket.seatLabel, lastEntry };
+      if (!i.state.reentryAllowed) return { result: 'REJECT', reason: 'ALREADY_IN', direction, ticketId: qr.ticketId, keyId: qr.keyId, seatLabel, qrTimestampMs, lastEntry };
+      if (lastEntry.lastDirection === 'IN') return { result: 'CHECK', reason: 'NO_EXIT_RECORD', direction, ticketId: qr.ticketId, keyId: qr.keyId, qrTimestampMs, seatLabel, lastEntry };
     }
   } else if (!lastEntry || lastEntry.lastDirection === 'OUT') {
     return {
@@ -94,12 +101,12 @@ export async function judgeScan(i: {
       ticketId: qr.ticketId,
       keyId: qr.keyId,
       qrTimestampMs,
-      seatLabel: ticket.seatLabel,
+      seatLabel,
       ...(lastEntry ? { lastEntry } : {}),
     };
   }
   // 10. 통과
-  return { result: 'PASS', direction, ticketId: qr.ticketId, keyId: qr.keyId, qrTimestampMs, seatLabel: ticket.seatLabel };
+  return { result: 'PASS', direction, ticketId: qr.ticketId, keyId: qr.keyId, qrTimestampMs, seatLabel };
 }
 
 /** 판정 화면 문구(d5 §8.3 판정 표) */

@@ -96,7 +96,7 @@ export function ScannerStatusStrip({ user, role, zone, mode, badges, network, qu
           <span className="avatar" style={{ width: 28, height: 28 }} aria-hidden="true">
             {user.initial ?? user.name.slice(0, 1)}
           </span>
-          {user.name}
+          <span>{user.name}</span>
         </span>
       ) : null}
       {role ? <span className={roleClass[role.tone ?? "staff"]}>{role.label}</span> : null}

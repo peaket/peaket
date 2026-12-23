@@ -3,6 +3,7 @@
 import { SCANNER_API_ORIGIN } from '../api/config.ts';
 import { loadDeviceKey } from '../api/key-store.ts';
 import { BACKGROUND_SYNC_TAG, createServiceWorkerUploader, runBackgroundUpload } from '../sync/background-sync.ts';
+import { withUploadLock } from '../sync/upload-lock.ts';
 import { openPackageStore } from '../storage/package-store.ts';
 import { openScanQueue } from '../storage/scan-queue.ts';
 import { isTrustedClientMessage, parseServiceWorkerMessage } from './protocol.ts';
@@ -94,7 +95,7 @@ async function uploadFromWorker(): Promise<{ accepted: number; resyncRequired: b
     key,
     ...(clockOffsetMs !== undefined ? { loadClockOffsetMs: async () => clockOffsetMs } : {}),
   });
-  const result = await runBackgroundUpload({ queue, port });
+  const result = await withUploadLock(() => runBackgroundUpload({ queue, port }));
   return {
     accepted: result.accepted,
     resyncRequired: result.resyncRequired,

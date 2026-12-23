@@ -142,16 +142,27 @@ export class ScannerApiError extends Error {
   readonly title: string;
   /** 401의 WWW-Authenticate(DPoP) error. 없으면 undefined */
   readonly authError?: ScannerAuthError;
+  /** 429·503의 Retry-After(초). 없거나 숫자가 아니면 undefined */
+  readonly retryAfterSec?: number;
 
-  constructor(status: number, type: string, title: string, authError?: ScannerAuthError) {
+  constructor(status: number, type: string, title: string, authError?: ScannerAuthError, retryAfterSec?: number) {
     super(title || `스캐너 API 오류 ${status}`);
     this.name = 'ScannerApiError';
     this.status = status;
     this.type = type;
     this.title = title;
     if (authError !== undefined) this.authError = authError;
+    if (retryAfterSec !== undefined) this.retryAfterSec = retryAfterSec;
   }
 }
+
+/** Retry-After 머리의 초. 날짜 꼴은 쓰지 않으므로 읽지 않는다 */
+export function retryAfterSecOf(header: string | null): number | undefined {
+  return header !== null && /^\d+$/.test(header.trim()) ? Number(header) : undefined;
+}
+
+const FLAG_PAGE_SIZE = 100;
+const FLAG_MAX_PAGES = 5;
 
 function authErrorOf(header: string | null): ScannerAuthError | undefined {
   if (!header) return undefined;
@@ -202,9 +213,18 @@ export class ScannerApi {
     return this.#json<ScannerChangesResponse>('GET', `/v1/scanner/events/${encodeURIComponent(eventId)}/changes?${q.toString()}`);
   }
 
+  /** 이상 표시를 다음 쪽까지 이어 받는다(100건씩 5쪽 상한) */
   async flags(eventId: string): Promise<GateFlagView[]> {
-    const page = await this.#json<{ items?: GateFlagView[] }>('GET', `/v1/scanner/events/${encodeURIComponent(eventId)}/flags`);
-    return page.items ?? [];
+    const items: GateFlagView[] = [];
+    let cursor: string | undefined;
+    for (let pageNo = 0; pageNo < FLAG_MAX_PAGES; pageNo++) {
+      const q = new URLSearchParams({ limit: String(FLAG_PAGE_SIZE), ...(cursor !== undefined ? { cursor } : {}) });
+      const page = await this.#json<{ items?: GateFlagView[]; nextCursor?: string | null }>('GET', `/v1/scanner/events/${encodeURIComponent(eventId)}/flags?${q.toString()}`);
+      items.push(...(page.items ?? []));
+      if (!page.nextCursor) break;
+      cursor = page.nextCursor;
+    }
+    return items;
   }
 
   async uploadScans(scans: readonly Record<string, unknown>[]): Promise<{ acceptedIds: string[]; resyncRequired: boolean; staleIds: string[] }> {
@@ -218,6 +238,11 @@ export class ScannerApi {
 
   devices(eventId: string): Promise<GateStatusView> {
     return this.#json<GateStatusView>('GET', `/v1/scanner/events/${encodeURIComponent(eventId)}/devices`);
+  }
+
+  /** 기기 배치 바꾸기. If-Match는 내가 본 배치 판이고, 배치가 없던 기기는 0이다(그 사이 바뀌었으면 412) */
+  async putPlacement(eventId: string, deviceId: string, placement: { gateZone: string; mode: 'IN' | 'OUT' }, version = 0): Promise<void> {
+    await this.#send('PUT', `/v1/scanner/events/${encodeURIComponent(eventId)}/device-placements/${encodeURIComponent(deviceId)}`, placement, { 'if-match': `"${version}"` });
   }
 
   async resolveFlag(flagId: string, status: 'OK' | 'SUSPECT' | 'UNDETERMINED', note?: string): Promise<void> {
@@ -237,13 +262,14 @@ export class ScannerApi {
     return (await res.json()) as T;
   }
 
-  async #send(method: string, path: string, body?: unknown): Promise<Response> {
+  async #send(method: string, path: string, body?: unknown, extraHeaders: Record<string, string> = {}): Promise<Response> {
     const url = `${this.#origin}${path}`;
     const token = this.#token;
     const proof = await dpopProof({ key: this.#key, method, url, ...(token !== undefined ? { token } : {}), nowMs: this.#now() });
     const headers: Record<string, string> = {
       dpop: proof,
       accept: 'application/json',
+      ...extraHeaders,
     };
     if (token !== undefined) headers.authorization = `DPoP ${token}`;
     if (body !== undefined) headers['content-type'] = 'application/json';
@@ -264,6 +290,6 @@ export class ScannerApi {
       // 본문이 Problem이 아니면 상태만 남긴다
     }
     const auth = authErrorOf(res.headers.get('www-authenticate'));
-    throw new ScannerApiError(res.status, type, title, auth);
+    throw new ScannerApiError(res.status, type, title, auth, retryAfterSecOf(res.headers.get('retry-after')));
   }
 }

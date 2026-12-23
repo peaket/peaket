@@ -1,12 +1,12 @@
 // 화면 목록(/preview, 개발 서버에서만). ds PreviewCatalog로 SCR·경로·상태 링크를 보인다(add-screen-publishing design.md 결정 7).
 import { PreviewCatalog, type PreviewScreen as Screen } from "@peaket/ds/Preview";
-import { renderLink } from "../app/router";
-import { ENROLL_STATES, LOGIN_STATES } from "./LoginScreen";
-import { MANAGE_STATES } from "./ManageScreen";
-import { SCAN_STATES } from "./ScanScreen";
-import { SETUP_STATES } from "./SetupScreen";
-import { SYNC_STATES } from "./SyncScreen";
-import { SYSTEM_STATES } from "./SystemScreen";
+import { renderLink } from "../../app/router";
+import { ENROLL_STATES, LOGIN_STATES } from "./LoginPreview";
+import { MANAGE_STATES } from "./ManagePreview";
+import { SCAN_STATES } from "./ScanPreview";
+import { SETUP_STATES } from "./SetupPreview";
+import { SYNC_STATES } from "./SyncPreview";
+import { SYSTEM_STATES } from "./SystemPreview";
 
 const LAYOUT_NOTE = "배치는 화면 폭·방향으로 고른다(휴대폰 세로·가로, 태블릿 세로). ?layout=p·l·t로 고정해 볼 수 있다";
 
@@ -32,7 +32,7 @@ const SCREENS: Screen[] = [
   { id: "SCR-059", name: "시스템 안내(스캐너 셸)", path: "/error", states: SYSTEM_STATES, note: "없는 주소는 404 상태로 보인다" },
 ];
 
-export function PreviewScreen() {
+export function PreviewCatalogScreen() {
   return (
     <PreviewCatalog
       appName="게이트 스캐너"

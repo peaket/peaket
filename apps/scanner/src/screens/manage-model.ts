@@ -57,8 +57,18 @@ export interface ManageApi {
   flags(eventId: string): Promise<GateFlagView[]>;
   overridePasses(eventId: string): Promise<{ items: OverridePassView[] }>;
   boothAuthorization(boothCode: string): Promise<{ ticketId: string; seatLabel: string; allowUntil: string }>;
-  resolveFlag(flagId: string, status: 'OK' | 'SUSPECT' | 'UNDETERMINED', note?: string): Promise<void>;
+  resolveFlag(flagId: string, status: FlagResolution, note?: string): Promise<void>;
+  putPlacement(eventId: string, deviceId: string, placement: PlacementChoice, version?: number): Promise<void>;
 }
+
+/** 이상 표시의 현장 확인 결과 */
+export type FlagResolution = 'OK' | 'SUSPECT' | 'UNDETERMINED';
+export interface PlacementChoice {
+  gateZone: string;
+  mode: 'IN' | 'OUT';
+}
+/** conflict는 내가 본 뒤 다른 책임자가 먼저 바꾼 것이다(412) */
+export type PlaceResult = 'ok' | 'conflict' | 'out-not-allowed' | 'offline' | 'error';
 
 /** 일반 스태프에게는 기기 탭만 준다. d5 §8.5 '일반 스태프 | 메뉴가 없고, API는 403' */
 export function manageTabsFor(role: 'gate_staff' | 'gate_lead'): ManageTab[] {
@@ -87,7 +97,7 @@ const KIND: Record<string, string> = {
   STALE_VERSION: '낡은 판',
   OVERRIDE_REVIEW: '예외 통과 사후 검토',
 };
-const STATUS: Record<string, string> = { OPEN: '처리 전', OK: '정상', SUSPECT: '부적정', UNDETERMINED: '판단 불가' };
+export const FLAG_STATUS_LABEL: Record<string, string> = { OPEN: '처리 전', OK: '정상', SUSPECT: '부적정', UNDETERMINED: '판단 불가' };
 
 export function flagsViewOf(items: GateFlagView[]): FlagRow[] {
   return items.map((f) => ({
@@ -95,7 +105,7 @@ export function flagsViewOf(items: GateFlagView[]): FlagRow[] {
     seatLabel: f.seatLabel,
     kindLabel: f.kind === 'DUPLICATE' && f.awareness === 'CONCURRENT' ? '중복 입장(동시)' : (KIND[f.kind] ?? f.kind),
     awarenessLabel: f.awareness === 'CONCURRENT' ? '몰랐음' : f.awareness === 'KNOWN' ? '알고도 통과' : f.awareness,
-    statusLabel: STATUS[f.status] ?? f.status,
+    statusLabel: FLAG_STATUS_LABEL[f.status] ?? f.status,
     resolved: f.status !== 'OPEN',
   }));
 }
@@ -125,6 +135,8 @@ function typeOf(e: unknown): string | undefined {
 export class ManageController {
   #state: ManageState = 'ready';
   #terminal = false;
+  /** 마지막으로 본 기기마다의 배치 판. 배치 바꾸기의 If-Match다 */
+  #placementVersions = new Map<string, number | undefined>();
   readonly #d: { api: ManageApi; eventId: string; role: 'gate_staff' | 'gate_lead'; deviceId: string; online?: () => boolean };
   constructor(d: { api: ManageApi; eventId: string; role: 'gate_staff' | 'gate_lead'; deviceId: string; online?: () => boolean }) {
     this.#d = d;
@@ -146,6 +158,7 @@ export class ManageController {
       this.#terminal = true;
       return this.#snapshot(tabs, this.#state, typeOf(e) ?? '스캐너 API에 닿지 못했습니다');
     }
+    this.#placementVersions = new Map(status.devices.map((d) => [d.deviceId, d.placement?.version]));
     let flags: GateFlagView[] = [];
     let overrides: OverridePassView[] = [];
     if (this.#d.role === 'gate_lead') {
@@ -184,7 +197,19 @@ export class ManageController {
     }
   }
 
-  async resolveFlag(flagId: string, status: 'OK' | 'SUSPECT' | 'UNDETERMINED', note?: string): Promise<void> {
+  /** 배치 바꾸기. 저절로 다시 보내지 않는다. conflict면 새 목록을 받고 사람이 다시 고른다 */
+  async place(deviceId: string, placement: PlacementChoice): Promise<PlaceResult> {
+    if (this.#d.online && !this.#d.online()) return 'offline';
+    try {
+      await this.#d.api.putPlacement(this.#d.eventId, deviceId, placement, this.#placementVersions.get(deviceId));
+      return 'ok';
+    } catch (e) {
+      if (statusOf(e) === 412) return 'conflict';
+      return statusOf(e) === 422 ? 'out-not-allowed' : 'error';
+    }
+  }
+
+  async resolveFlag(flagId: string, status: FlagResolution, note?: string): Promise<void> {
     await this.#d.api.resolveFlag(flagId, status, note);
   }
 
