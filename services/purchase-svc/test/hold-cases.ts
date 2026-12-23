@@ -1062,6 +1062,16 @@ export function holdCases(name: string, setup: () => Promise<SeatHarness>): void
     expect(await snapshot(h, e)).toEqual(before);
   });
 
+  test(`[${name}] FR-010 HL-17 ④ 남이 잡은 좌석이면 키 만료 시각이 틀려도 홀드는 전처럼 CONFLICT다: 검사는 경합을 본 뒤에 있어 409 길을 늦추지 않는다. 자동 배정은 좌석을 보기 전에 검사하므로 후보가 모두 잡혔어도 인자 오류다`, async () => {
+    const { h, e, keepUntilMs, input } = await world();
+    held(await h.store.hold(input(['A01', 'A05'], { accountId: ACCOUNT_B })));
+    const before = await snapshot(h, e);
+    const bad = { keepUntilMs: Number.NaN };
+    expect(await h.store.hold({ ...input(['A01', 'A02']), ...bad })).toEqual({ kind: 'CONFLICT', seatId: 'A01' });
+    await expect(h.store.holdAuto({ ...autoHoldInput(e, [ref('A05')], { keepUntilMs }), ...bad })).rejects.toThrow('PEAKET_AUTO_ARGS');
+    expect(await snapshot(h, e)).toEqual(before);
+  });
+
   test(`[${name}] FR-010 HL-17 ③ 키 만료 시각으로 안전한 정수의 끝(2^53 − 1, 16자리)까지 받는다: 홀드도 자동 배정도 잡히고 홀드 기록은 그 시각에 사라진다`, async () => {
     const { h, e, keepUntilMs, input } = await world();
     const last = Number.MAX_SAFE_INTEGER;

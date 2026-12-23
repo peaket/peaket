@@ -76,9 +76,10 @@ export function pinnedOrderHoldCases(make: (seatIds: string[]) => Promise<OrderH
       expect(await w.limit()).toBeUndefined();
     });
 
-    test.each([0, 1, 2])('FR-010 HL-16 ⑤ 묶이지 않은 좌석끼리 heldAt이 다르면 묶인 좌석이 어디에(%s번째) 있든 NOT_FOUND다', async (pinned) => {
+    test.each([0, 1, 2])('FR-010 HL-16 ⑤ 묶이지 않은 좌석끼리 heldAt이 다르면 묶인 좌석이 어디에(%s번째) 있든 NOT_FOUND이고 한도도 답하지 않는다', async (pinned) => {
       const w = await arranged((_at, x) => ids.map((_, i) => (i === pinned ? { pin: '1' as const } : { heldAt: x.heldAtMs - i })));
       expect(await w.holds.check(w.query)).toEqual(NOT_FOUND);
+      expect(await w.limit()).toBeUndefined();
     });
 
     test('FR-010 HL-16 ⑥ 묶여 있어도 남의 계정·다른 구매 세션·다른 holdId로 물으면 NOT_FOUND이고, 홀드 Hash의 구매 세션이나 종류가 다른 좌석이 하나라도 있으면 NOT_FOUND다 [ASVS v5.0.0-8.2.2]', async () => {

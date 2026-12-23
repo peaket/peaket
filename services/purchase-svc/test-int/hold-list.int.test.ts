@@ -56,18 +56,22 @@ import { ACCOUNT_A, ACCOUNT_B, autoHoldInput, DAY, held, holdInput, type HoldLis
 import { newJti, openInput } from '../test/purchase-session-cases.js';
 import { patient } from './patient-redis.js';
 import { hash, streamItems } from './seat-stream.js';
-import { startValkey, type ValkeyContainer } from './valkey.js';
+import { type ShardSubscriber, shardSubscriber, startValkey, type ValkeyContainer } from './valkey.js';
 
 let valkey: ValkeyContainer | undefined;
 let redis: HotRedis;
 /** 겹침 시험의 다른 연결: 두 연결의 명령은 보낸 차례와 다르게 닿을 수 있다 */
 let rival: HotRedis;
+/** 구역 채널의 델타(화면에 보내는 좌석 변경 글)를 받는 구독 연결 */
+let sub: ShardSubscriber | undefined;
 
 beforeAll(async () => {
   valkey = await startValkey();
   [redis, rival] = (await Promise.all([createHotRedis({ url: valkey.url }), createHotRedis({ url: valkey.url })])).map(patient) as [HotRedis, HotRedis];
+  sub = await shardSubscriber(valkey.url);
 });
 afterAll(async () => {
+  sub?.close();
   await Promise.all([redis?.close(), rival?.close()]);
   valkey?.stop();
 });
@@ -1283,20 +1287,60 @@ describe('HL-07 무작위 차례에서도 I1·I2·I4가 지켜진다', () => {
     return { takeStep, scan, failAll, drive: calls.drive };
   }
 
-  test('FR-010 HL-07 ① HL-13 HL-14 홀드·자동 배정·바꾸기·해제·조회·연장·결제 화면 진입·주문(묶기)·결제 실패·만료·세션 끝·재생을 섞고 셋까지 어떤 차례로 겹쳐도, 잡힌 좌석은 목록에 있고 한 홀드의 좌석은 같은 때 만료되며 살아 있는 홀드를 없다고 답하지 않고 끝난 세션이 잡은 좌석은 묶인 것뿐이고 결제 실패로 풀린 좌석은 목록에 없다. 모두 끝내고 결제가 모두 실패하면 좌석이 남지 않는다', async () => {
+  /**
+   * 필요한 갈래를 모두 한 번씩 지나는 정해진 걸음. 무작위 판에서는 어떤 갈래가 드물게만 나와, 느린 PC에서 판이 줄면 맞는 구현도 갈래가 빠질 수 있다.
+   * 걸음마다 요청이 하나라(곁의 scan은 읽기만 한다) 스케줄러가 어떤 차례를 골라도 지나는 갈래가 같다
+   */
+  const WALK: (Request | Alone)[] = [
+    { op: 'hold', who: 0, seats: [0] },
+    { op: 'again', pick: 0 },
+    { op: 'auto', who: 2, count: 1 },
+    { op: 'again', pick: 1 },
+    { op: 'amend', pick: 0, add: [2], remove: [] },
+    { op: 'read', pick: 0 },
+    { op: 'extend', pick: 0 },
+    { op: 'checkout', pick: 0 },
+    // 첫 홀드의 두 좌석을 묶는 사이 다른 탭이 좌석 하나를 더하고, 그 결제가 실패한다. 남은 좌석은 조회와 해제가 된다
+    { op: 'order', pick: 0, meanwhile: 0 },
+    { op: 'fail', pick: 0 },
+    { op: 'read', pick: 0 },
+    { op: 'release', pick: 0 },
+    { op: 'expire', pick: 0 },
+    // 일부만 묶인 채 세션이 끝난다. 끝난 세션에 늦게 닿은 홀드는 거절되고, 결제는 판의 끝에 실패한다
+    { op: 'hold', who: 0, seats: [4] },
+    { op: 'order', pick: 0, meanwhile: 0 },
+    { op: 'end', who: 0 },
+    { op: 'hold', who: 0, seats: [5] },
+  ];
+  /** 걸음을 차례로 돌며 걸음마다 어긋난 것이 없는지 보고, 모두 끝내고 결제가 모두 실패하면 아무것도 남지 않는지 본다. 지나온 갈래를 돌려준다 */
+  async function play(sch: Scheduler, steps: (Request | Alone)[][]): Promise<string[]> {
     const seen = new Set<string>();
+    const w = await world(seen, sch);
+    for (const [k, requests] of steps.entries()) expect(await w.takeStep(requests), `걸음 ${k + 1} ${JSON.stringify(requests)}`).toEqual([]);
+    expect(await w.takeStep(OWNERS.map((_, k) => ({ op: 'end', who: k })))).toEqual([]);
+    await w.drive(w.failAll());
+    const rest = await w.scan(redis);
+    expect([rest.live, rest.quotas]).toEqual([[], [0, 0]]);
+    return [...seen];
+  }
+
+  test('FR-010 HL-07 ② HL-13 HL-14 정해진 걸음 열일곱으로 필요한 갈래를 모두 지나며 ①과 같은 것을 본다', async () => {
+    let seen: string[] = [];
+    await fc.assert(
+      fc.asyncProperty(fc.scheduler(), async (sch) => void (seen = await play(sch, WALK.map((a) => [a])))),
+      { numRuns: 1 },
+    );
+    expect(seen).toEqual(expect.arrayContaining(['hold OK', 'hold IDEM_REPLAY', 'hold SESSION_ENDED', 'auto OK', 'auto IDEM_REPLAY', 'amend OK', 'read OK', 'release OK', 'extend OK', 'checkout OK', 'order OK', 'pin OK', 'fail 일부만 묶인 홀드', 'expire', 'end']));
+  });
+
+  test('FR-010 HL-07 ① HL-13 HL-14 홀드·자동 배정·바꾸기·해제·조회·연장·결제 화면 진입·주문(묶기)·결제 실패·만료·세션 끝·재생을 섞고 셋까지 어떤 차례로 겹쳐도, 잡힌 좌석은 목록에 있고 한 홀드의 좌석은 같은 때 만료되며 살아 있는 홀드를 없다고 답하지 않고 끝난 세션이 잡은 좌석은 묶인 것뿐이고 결제 실패로 풀린 좌석은 목록에 없다. 모두 끝내고 결제가 모두 실패하면 좌석이 남지 않는다', async () => {
     let runs = 0;
     const until = Date.now() + 35_000;
     await fc.assert(
       fc.asyncProperty(fc.scheduler(), fc.array(step, { minLength: 12, maxLength: 30 }), async (sch, steps) => {
         // 바쁜 PC에서도 1분 안에 끝나게, 시간이 다 되면 남은 차례(실패한 뒤의 줄이기 포함)는 돌지 않는다. 덜 돈 것은 아래 확인이 잡는다
         if (Date.now() > until) return;
-        const w = await world(seen, sch);
-        for (const [k, requests] of steps.entries()) expect(await w.takeStep(requests), `걸음 ${k + 1} ${JSON.stringify(requests)}`).toEqual([]);
-        expect(await w.takeStep(OWNERS.map((_, k) => ({ op: 'end', who: k })))).toEqual([]);
-        await w.drive(w.failAll());
-        const rest = await w.scan(redis);
-        expect([rest.live, rest.quotas]).toEqual([[], [0, 0]]);
+        await play(sch, steps);
         runs += 1;
       }),
       {
@@ -1306,9 +1350,8 @@ describe('HL-07 무작위 차례에서도 I1·I2·I4가 지켜진다', () => {
         ...(process.env.MBT_PATH ? { path: process.env.MBT_PATH } : {}),
       },
     );
-    // 갈래가 다 나와야 차례를 섞어 본 것이다
+    // 갈래가 다 나오는지는 판 수에 기대지 않고 ②가 정해진 걸음으로 본다
     expect(runs).toBeGreaterThanOrEqual(5);
-    expect([...seen]).toEqual(expect.arrayContaining(['hold OK', 'hold IDEM_REPLAY', 'hold SESSION_ENDED', 'auto OK', 'auto IDEM_REPLAY', 'amend OK', 'read OK', 'release OK', 'extend OK', 'checkout OK', 'order OK', 'pin OK', 'fail 일부만 묶인 홀드', 'expire', 'end']));
   }, 60_000);
 });
 
@@ -1425,6 +1468,33 @@ describe('HL-14 끝난 세션의 묶이지 않은 좌석은 풀리고 묶인 좌
     expect(await s.fail(holdId, ordered)).toBe(2);
     expect(await s.seats()).toEqual([]);
     expect([await s.quota(), await bitCount(s)]).toEqual([0, 0]);
+  });
+
+  test.each(FINISH)('ST35_ FR-010 HL-14 ⑪ %s: 화면에 보내는 구역 델타에는 푼 좌석만 가능(:0)으로 실린다. 같은 구역의 묶인 좌석은 싣지 않고, 번호·세대·시각은 구역 번호·세대 키·RELEASED 사건과 같다', async (_what, finish) => {
+    const s = await stage();
+    await partlyPinned(s, { ordered: ['A01', 'A03'], added: ['A02', 'B01'] });
+    const channel = (section: string) => seatKeys.section(s.eventId, section);
+    await sub!.subscribe([channel('0'), channel('1')]);
+    const versions = async () => hash(await cmd(seatKeys.secver(s.eventId), ['HGETALL', seatKeys.secver(s.eventId)]));
+    const before = await versions();
+
+    await finish(s);
+
+    expect(await pinnedOf(s)).toEqual(['A01 묶임', 'A03 묶임']);
+    await sub!.sync();
+    const now = await versions();
+    expect(now).toEqual({ '0': String(Number(before['0']) + 1), '1': String(Number(before['1']) + 1) });
+    const epoch = String(await cmd(seatKeys.epoch(s.eventId), ['HGET', seatKeys.epoch(s.eventId), 'epoch']));
+    const released = (await streamItems(redis, s.eventId)).map((x) => x.fields).filter((x) => x.type === 'RELEASED');
+    expect(released.map((x) => [x.seatId, x.sectionVersion, x.seatEpoch])).toEqual([
+      ['A02', now['0'], epoch],
+      ['B01', now['1'], epoch],
+    ]);
+    const at = released[0]!.occurredAtMs;
+    expect(sub!.messages.filter((m) => m.channel.startsWith(channel('')))).toEqual([
+      { channel: channel('0'), message: `1 ${epoch} 0 ${now['0']} ${at} ${ref('A02').seatOffset}:0` },
+      { channel: channel('1'), message: `1 ${epoch} 1 ${now['1']} ${at} ${ref('B01').seatOffset}:0` },
+    ]);
   });
 
   /** 끝난 세션의 닫기 → 해제 사이나 앞뒤 어디에 결제 쪽이 끼어드는가 */
