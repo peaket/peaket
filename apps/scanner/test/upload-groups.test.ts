@@ -14,8 +14,8 @@ async function split(): Promise<Split> {
 
 const A = 'event-a';
 const B = 'event-b';
-function row(id: string, eventId: string, method: 'QR' | 'OVERRIDE' | 'VERIFY' = 'QR'): ScanQueueRecord {
-  return { id, eventId, ticketId: `t-${id}`, keyId: '', scannedAtMs: 1, payload: JSON.stringify({ id, eventId, method }), attempts: 0, nextAttemptAtMs: 0 };
+function row(id: string, eventId: string, method: 'QR' | 'OVERRIDE' | 'VERIFY' = 'QR', scannerSessionId = 'session-1'): ScanQueueRecord {
+  return { id, eventId, ticketId: `t-${id}`, keyId: '', scannedAtMs: 1, payload: JSON.stringify({ id, eventId, method, scannerSessionId }), attempts: 0, nextAttemptAtMs: 0 };
 }
 const shape = (groups: { records: ScanQueueRecord[]; withToken: boolean }[]) => groups.map((g) => [g.records.map((r) => r.id), g.withToken]);
 
@@ -43,4 +43,14 @@ test('O-T54 SW-01 ③ 세션 회차를 모르면(로그아웃 뒤) 어느 묶음
     [['2'], false],
   ]);
   assert.deepEqual(f([], A), []);
+});
+
+test('O-T54 SW-01 IR-14 예외 통과·확인 스캔은 스캐너 세션마다 가르고, 그 밖의 기록은 세션이 달라도 한 묶음이다', async () => {
+  const f = await split();
+  const rows = [row('1', A, 'OVERRIDE', 'old'), row('2', A, 'QR', 'old'), row('3', A, 'VERIFY', 'new'), row('4', A, 'QR', 'new'), row('5', A, 'OVERRIDE', 'new')];
+  assert.deepEqual(shape(f(rows, A)), [
+    [['1'], true],
+    [['2', '4'], true],
+    [['3', '5'], true],
+  ]);
 });

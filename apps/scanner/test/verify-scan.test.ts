@@ -12,7 +12,10 @@ interface VerifyModeLike {
   arm(nowMs: number): void;
   active(nowMs: number): boolean;
   cancel(): void;
-  take(nowMs: number): Mode;
+  /** readAtMs: 그 프레임을 읽은 시각 */
+  take(readAtMs: number): Mode;
+  /** 판정하지 못한 확인 스캔(다시 찍기)을 되돌린다 */
+  restore(): void;
 }
 const VERIFY_MODE = '../src/judge/verify-mode.ts';
 async function verifyMode(): Promise<VerifyModeLike> {
@@ -199,4 +202,43 @@ test('O-T54 SW-03 ① eventIdOf는 스태프 토큰의 evt 클레임을 읽고, 
   assert.equal(eventIdOf!(token({ sid: SESSION })), undefined);
   assert.equal(eventIdOf!(token({ evt: 42 })), undefined);
   assert.equal(eventIdOf!('not-a-jwt'), undefined);
+});
+
+// ---- 앱 구현 리뷰 재현 IR-13 ----
+test('O-T54 SW-08 IR-13 ① 켜기 전에 읽은 프레임은 입장이고 확인 스캔의 한 번을 쓰지 않는다', async () => {
+  const v = await verifyMode();
+  v.arm(1_000);
+  assert.equal(v.take(999), 'ENTRY');
+  assert.equal(v.active(1_001), true, '대기가 남아 있다');
+  assert.equal(v.take(1_001), 'VERIFY');
+});
+
+test('O-T54 SW-08 IR-13 ② 다시 찍기로 되돌리면 처음 켠 때부터 센 시간이 이어진다(59,999ms 남음, 60,000ms 풀림)', async () => {
+  const v = await verifyMode();
+  assert.equal(typeof v.restore, 'function', 'VerifyMode.restore가 없다');
+  v.arm(0);
+  assert.equal(v.take(40_000), 'VERIFY');
+  v.restore();
+  assert.equal(v.active(59_999), true);
+  assert.equal(v.active(60_000), false);
+  assert.equal(v.take(60_000), 'ENTRY');
+});
+
+test('O-T54 SW-08 IR-13 ③ 판정하는 사이 껐으면 되돌리지 않고, 새로 켰으면 새로 켠 시각을 지키며, 입장 스캔 뒤에는 되돌릴 것이 없다', async () => {
+  const v = await verifyMode();
+  assert.equal(typeof v.restore, 'function', 'VerifyMode.restore가 없다');
+  v.arm(0);
+  v.take(10);
+  v.cancel();
+  v.restore();
+  assert.equal(v.active(20), false, '껐다');
+  v.arm(100);
+  v.take(110);
+  v.arm(30_000);
+  v.restore();
+  assert.equal(v.active(89_999), true, '새로 켰다');
+  v.cancel();
+  v.take(90_000);
+  v.restore();
+  assert.equal(v.active(90_001), false, '입장 스캔');
 });

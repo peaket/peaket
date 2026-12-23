@@ -3,11 +3,20 @@
 // 정본: docs/frontend.md §3.8 '회차 목록 저장'(peaket-scanner 판 1, 이름·연락처 칸 없음), docs/features/offline-gate.md §6.4 '쓰는 차례'(같은 deviceSeq를 두 번 쓰지 않는다).
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
+import type { EntryState } from '../src/storage/package-state.ts';
 import type { DeviceMeta, PackageStore } from '../src/storage/package-store.ts';
 import { EVENT, SESSION, stateOf, ticketOf, vectorOf } from './scanner-fixture.ts';
 
 const T = '0190f3a1-7c2e-7a00-8b2a-6c1d5e720001';
 const T2 = '0190f3a1-7c2e-7a00-8b2a-6c1d5e720002';
+
+/** 입장 상태 한 줄 쓰기(계획 §2 IR-11) */
+type EntryStore = PackageStore & { saveEntry(eventId: string, ticketId: string, entry: EntryState): Promise<void> };
+function entryStore(store: PackageStore): EntryStore {
+  assert.equal(typeof (store as Partial<EntryStore>).saveEntry, 'function', 'PackageStore.saveEntry가 없다');
+  return store as EntryStore;
+}
+const entryAt = (atMs: number): EntryState => ({ lastDirection: 'OUT', lastAtMs: atMs, gateZone: '동문', source: 'LOCAL' });
 
 /** 저장한 값의 칸 이름 전부(Map 값·배열·객체를 끝까지 내려간다) */
 export function fieldNames(v: unknown, out = new Set<string>()): Set<string> {
@@ -105,5 +114,36 @@ export function packageStoreContract(name: string, make: () => Promise<PackageSt
     assert.deepEqual(await store.meta(), { deviceSeq: 1, clockOffsetMs: 400, closeReports });
     await store.setMeta({ closeReports: [] } as Partial<DeviceMeta>);
     assert.deepEqual(((await store.meta()) as { closeReports?: unknown[] }).closeReports ?? [], []);
+  });
+
+  test(`O-T54 SW-20 IR-11 ${name}: saveEntry는 그 티켓의 입장 상태만 바꾸고 나머지 목록·meta는 그대로다`, async () => {
+    const store = entryStore(await make());
+    const s = sampleState();
+    await store.save(s);
+    await store.nextDeviceSeq();
+    await store.saveEntry(EVENT, T, entryAt(1_000));
+    await store.saveEntry(EVENT, T2, entryAt(2_000));
+    assert.deepEqual(await store.load(), { ...s, entries: new Map([[T, entryAt(1_000)], [T2, entryAt(2_000)]]) });
+    assert.equal((await store.meta()).deviceSeq, 1);
+  });
+
+  test(`O-T54 SW-20 IR-11 ${name}: 저장한 회차가 다르거나 저장한 목록이 없으면 saveEntry는 쓰지 않는다`, async () => {
+    const store = entryStore(await make());
+    await store.saveEntry(EVENT, T, entryAt(1_000));
+    assert.equal(await store.load(), undefined);
+    await store.save(sampleState());
+    await store.saveEntry('0190f3a1-7c2e-7a00-8000-0000000f0599', T, entryAt(1_000));
+    assert.deepEqual(await store.load(), sampleState());
+  });
+
+  test(`O-T54 SW-20 IR-11 ${name}: 목록을 저장하는 도중에 쓴 입장 상태를 잃지 않는다`, async () => {
+    const store = entryStore(await make());
+    await store.save(sampleState());
+    const next = { ...sampleState(), lastSeq: 60 };
+    const saving = store.save(next);
+    await store.saveEntry(EVENT, T2, entryAt(3_000));
+    await saving;
+    const got = await store.load();
+    assert.deepEqual([got!.lastSeq, got!.entries.get(T2)], [60, entryAt(3_000)]);
   });
 }

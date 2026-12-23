@@ -2,7 +2,7 @@
 // 정본: docs/features/offline-gate.md §6.5 '업로드 첫 구현'(401은 WWW-Authenticate의 error로 가른다)·'무효·만료된 스태프 토큰이 붙은 업로드'(토큰 없이 기기 키 DPoP 증명만),
 // RFC 9449(토큰이 없으면 증명에 ath 없음). fetch는 시험이 요청을 적는 대역이다(실제 서버 연결은 services/ticket-svc/test-int/scanner-f054.int.test.ts).
 import assert from 'node:assert/strict';
-import { test } from 'node:test';
+import { test, type TestContext } from 'node:test';
 import type { ScannerApi as ScannerApiType, ScannerApiError as ScannerApiErrorType } from '../src/api/client.ts';
 import { generateDpopKey } from '../src/api/dpop.ts';
 
@@ -249,4 +249,69 @@ test('O-T54 SW-02 ④ 429 오류는 Retry-After 초를 싣고, 머리가 없거�
   assert.equal((await errorWith({ 'retry-after': '37' })).retryAfterSec, 37);
   assert.equal((await errorWith({})).retryAfterSec, undefined);
   assert.equal((await errorWith({ 'retry-after': 'soon' })).retryAfterSec, undefined);
+});
+
+// ---- 앱 구현 리뷰 재현 IR-15·IR-18 ----
+/** 가짜 시계를 켠다. AbortSignal.timeout은 가짜 시계를 따르지 않으므로 같은 뜻을 setTimeout으로 바꿔 둔다(구현이 어느 쪽을 써도 된다) */
+function fakeClock(t: TestContext) {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  t.mock.method(AbortSignal, 'timeout', (ms: number) => {
+    const c = new AbortController();
+    setTimeout(() => c.abort(new DOMException('시간이 지났다', 'TimeoutError')), ms);
+    return c.signal;
+  });
+}
+/** 답하지 않는 서버. 신호가 끊기면 진짜 fetch처럼 그 까닭으로 거절한다 */
+function silentServer() {
+  let asked = 0;
+  const fetchImpl = ((_url: unknown, init?: RequestInit) => {
+    asked += 1;
+    return new Promise<Response>((_, reject) => init?.signal?.addEventListener('abort', () => reject(init.signal!.reason)));
+  }) as typeof fetch;
+  return { fetch: fetchImpl, asked: () => asked };
+}
+const turns = async (until: () => boolean) => {
+  for (let i = 0; i < 1_000 && !until(); i++) await new Promise<void>((r) => setImmediate(r));
+};
+/** 답이 없는 요청이 limitMs 정각에 끝나는지 본다. 끝난 까닭은 서버의 답(ScannerApiError)이 아니어야 한다 */
+async function assertTimesOut(t: TestContext, label: string, limitMs: number, call: (f: typeof fetch) => Promise<unknown>) {
+  const server = silentServer();
+  let ended: unknown;
+  void call(server.fetch).then(
+    () => (ended = 'answered'),
+    (e: unknown) => (ended = e ?? 'rejected'),
+  );
+  await turns(() => server.asked() > 0);
+  assert.equal(server.asked(), 1, label);
+  t.mock.timers.tick(limitMs - 1);
+  await turns(() => ended !== undefined);
+  assert.equal(ended, undefined, `${label}: ${limitMs - 1}ms에는 기다린다`);
+  t.mock.timers.tick(1);
+  await turns(() => ended !== undefined);
+  assert.ok(ended instanceof Error, `${label}: ${limitMs}ms에 끝나지 않았다`);
+  assert.equal(ended instanceof api().ScannerApiError, false, `${label}: 연결 끊김과 같게 다룬다`);
+}
+
+test('O-T54 SW-03 IR-15 답이 없는 요청은 보통 10초, 업로드 20초, 전체 목록 30초에 연결 끊김처럼 끝난다', async (t) => {
+  fakeClock(t);
+  await assertTimesOut(t, 'shift', 10_000, (f) => apiWithout(f).shift());
+  await assertTimesOut(t, 'changes', 10_000, (f) => apiWithout(f).changes('ev-1', 1));
+  await assertTimesOut(t, 'queueReport', 10_000, (f) => apiWithout(f).queueReport('ev-1', 0));
+  await assertTimesOut(t, 'uploadScans', 20_000, (f) => apiWithout(f).uploadScans([{ id: 'a' }]));
+  await assertTimesOut(t, 'package', 30_000, (f) => apiWithout(f).package('ev-1'));
+});
+
+test('O-T54 SW-15 IR-15 로그인(확인 코드·승인 확인)과 기기 등록 요청도 10초에 끝난다', async (t) => {
+  fakeClock(t);
+  const { enrollDevice, pollDeviceToken, startDeviceAuthorization } = await import('../src/api/device-login.ts');
+  await assertTimesOut(t, 'device-authorizations', 10_000, (f) => startDeviceAuthorization({ origin: API, key, fetch: f }));
+  await assertTimesOut(t, 'token', 10_000, (f) => pollDeviceToken({ origin: API, key, deviceCode: 'd', fetch: f }));
+  await assertTimesOut(t, 'device-enrollments', 10_000, (f) => enrollDevice({ origin: API, key, code: 'c', fetch: f }));
+});
+
+test('O-T54 SW-17 IR-18 ① 큐 비움 보고는 204에 실린 Date(서버 시각, ms)를 주고, 없거나 깨졌으면 undefined다', async () => {
+  const report = (headers: Record<string, string>) => apiWithout(recording(204, undefined, headers).fetch).queueReport('ev-1', 0) as Promise<unknown>;
+  assert.equal(await report({ date: 'Wed, 23 Dec 2026 13:00:00 GMT' }), Date.parse('2026-12-23T13:00:00.000Z'));
+  assert.equal(await report({}), undefined);
+  assert.equal(await report({ date: 'soon' }), undefined);
 });

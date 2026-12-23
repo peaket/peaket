@@ -263,6 +263,9 @@ test('O-T5 기기 시계 +60,000ms에 오차 −60,000ms면 통과(보정 시각
   assert.equal(bad.state.entries.has(T), false);
 });
 
+/** 통과 한 번이 쓰는 입장 상태 한 줄(계획 §2 IR-11) */
+type EntryStore = PackageStore & { saveEntry(eventId: string, ticketId: string, entry: EntryState): Promise<void> };
+
 /** 기기 저장소 장애 주입: MemoryPackageStore를 감싸 nextDeviceSeq·save를 정한 만큼 실패시킨다(PackageStore 포트 그대로) */
 class FaultyStore implements PackageStore {
   readonly inner: PackageStore;
@@ -283,6 +286,15 @@ class FaultyStore implements PackageStore {
     }
     return this.inner.save(s);
   }
+  /** 입장 상태 한 줄 쓰기도 저장이다(IR-11) */
+  async saveEntry(eventId: string, ticketId: string, entry: EntryState) {
+    this.saves++;
+    if (this.failSave > 0) {
+      this.failSave--;
+      throw new Error('시험이 넣은 기기 저장소 저장 실패');
+    }
+    return (this.inner as EntryStore).saveEntry(eventId, ticketId, entry);
+  }
   async nextDeviceSeq() {
     if (this.failSeq > 0) {
       this.failSeq--;
@@ -295,6 +307,9 @@ class FaultyStore implements PackageStore {
   }
   setMeta(p: Parameters<PackageStore['setMeta']>[0]) {
     return this.inner.setMeta(p);
+  }
+  editCloseReports(edit: Parameters<PackageStore['editCloseReports']>[0]) {
+    return this.inner.editCloseReports(edit);
   }
   clear() {
     return this.inner.clear();
@@ -351,6 +366,8 @@ test('GAT-140 기기 저장소 장애: 큐 쓰기 뒤 저장이 실패하면 통
   assert.equal((await store.load())!.entries.has(T), false, '저장소에는 아직 없다');
   const second = await flow().runScan({ raw: await qrText(key, { ticketId: T2, timestampSec: QR_SEC }), state: first!.state, store, queue, nowMs: QR_MS + 1_000, clockOffsetMs: 0, scannerSessionId: SESSION, id: ids });
   assert.deepEqual([second.outcome.result, second.persisted], ['PASS', true]);
+  // 통과 한 번은 그 티켓의 줄만 쓴다(IR-11). 실패한 줄은 다음 목록 저장(변경분·전체 목록)에 함께 들어간다
+  await store.save(second.state);
   const saved = await store.load();
   assert.deepEqual([saved!.entries.get(T)?.lastDirection, saved!.entries.get(T2)?.lastDirection], ['IN', 'IN']);
 });
@@ -446,4 +463,52 @@ test('GAT-160 두 기기가 같은 티켓을 오프라인으로 통과시키면 
   assert.deepEqual([pa!.knownSeq, pa!.deviceSeq, pa!.versionVector], [40, 1, vectorOf({ seq: 40 })]);
   assert.deepEqual([pb!.knownSeq, pb!.deviceSeq, pb!.versionVector], [37, 3, vectorOf({ seq: 37 })]);
   assert.notEqual(pa!.id, pb!.id);
+});
+
+// ---- 앱 구현 리뷰 재현(계획 FIX-scanner-web-2026-12-23 '### 구현 리뷰' 앱) ----
+/** 저장소에 무엇을 썼는지 적는다 */
+class CountingStore extends FaultyStore {
+  readonly entryWrites: [string, string, EntryState][] = [];
+  fullWrites = 0;
+  override async save(s: PackageState) {
+    this.fullWrites++;
+    return super.save(s);
+  }
+  override async saveEntry(eventId: string, ticketId: string, entry: EntryState) {
+    this.entryWrites.push([eventId, ticketId, entry]);
+  }
+}
+
+test('O-T54 SW-20 IR-11 통과 한 번은 그 티켓의 입장 상태 한 줄만 쓰고 목록 전체를 다시 쓰지 않는다(스캔·예외 통과). 거부·확인 스캔은 저장소에 쓰지 않는다', async () => {
+  const { runOverride } = await import('../src/judge/override.ts');
+  const state = baseState();
+  const entry = { lastDirection: 'IN', lastAtMs: QR_MS + 400, gateZone: '동문', source: 'LOCAL' };
+  const deps = (store: PackageStore) => ({ state, store, queue: new MemoryScanQueue(), nowMs: QR_MS, clockOffsetMs: 400, scannerSessionId: SESSION, id: ids });
+
+  const scanned = new CountingStore(await newStore(state));
+  const pass = await flow().runScan({ raw, ...deps(scanned) });
+  assert.deepEqual([pass.outcome.result, pass.persisted], ['PASS', true]);
+  assert.deepEqual([scanned.fullWrites, scanned.entryWrites], [0, [[EVENT, T, entry]]]);
+
+  const overridden = new CountingStore(await newStore(state));
+  assert.equal((await runOverride({ ...deps(overridden), ticketId: T, reason: 'OVERRIDE_OTHER' })).recorded, true);
+  assert.deepEqual([overridden.fullWrites, overridden.entryWrites], [0, [[EVENT, T, entry]]]);
+
+  const verified = new CountingStore(await newStore(state));
+  await flow().runScan({ raw, ...deps(verified), mode: 'VERIFY' } as Parameters<FlowModule['runScan']>[0]);
+  const rejected = new CountingStore(await newStore(state));
+  await flow().runScan({ raw, ...deps(rejected), state: baseState({ status: 'REFUNDED' }) });
+  assert.deepEqual([verified, rejected].map((x) => [x.fullWrites, x.entryWrites.length]), [[0, 0], [0, 0]]);
+});
+
+test('O-T54 SW-04 IR-12 두 QR이 번갈아 읽혀도 글자마다 3초 안의 것은 버린다(2,999ms 버림, 3,000ms 판정)', () => {
+  const drop = flow().createSameQrFilter();
+  assert.equal(drop('QR-A', 0), false);
+  assert.equal(drop('QR-B', 100), false);
+  assert.equal(drop('QR-A', 200), true, 'A, B, A');
+  assert.equal(drop('QR-B', 300), true);
+  assert.equal(drop('QR-A', 2_999), true);
+  assert.equal(drop('QR-A', 3_000), false, '처음 판정한 때부터 3초');
+  assert.equal(drop('QR-B', 3_099), true, 'A를 다시 판정해도 B의 시각은 그대로다');
+  assert.equal(drop('QR-B', 3_100), false);
 });

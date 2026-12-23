@@ -333,3 +333,22 @@ test('O-T54 SW-01 ⑫ 서비스 워커도 연결 끊김·503·기기 폐기면 �
     assert.equal(r.remaining, 2, String(error));
   }
 });
+
+test('O-T54 SW-16 IR-14 로그인 없이 올릴 때도 거절되는 옛 세션의 예외 통과가 새 세션의 것을 막지 않는다', async () => {
+  const queue = new MemoryScanQueue();
+  const override = (n: number, scannerSessionId: string): ScanQueueRecord => {
+    const base = record(n);
+    return { ...base, payload: JSON.stringify({ ...(JSON.parse(base.payload) as Record<string, unknown>), method: 'OVERRIDE', scannerSessionId }) };
+  };
+  await queue.put(override(1, 'old'));
+  await queue.put(override(2, 'new'));
+  const port: UploadPort = {
+    async upload(batch) {
+      const rows = batch as { id: string; scannerSessionId: string }[];
+      if (rows.some((b) => b.scannerSessionId === 'old')) throw refusal(403, 'scanner-override-forbidden');
+      return { acceptedIds: rows.map((b) => b.id), resyncRequired: false };
+    },
+  };
+  await bg().runBackgroundUpload({ queue, port, nowMs: 1 });
+  assert.deepEqual((await queue.due(1, 10)).map((r) => r.id), [record(1).id]);
+});

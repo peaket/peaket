@@ -7,7 +7,8 @@ import { test } from 'node:test';
 import 'fake-indexeddb/auto';
 import { IDBFactory } from 'fake-indexeddb';
 import type { PackageStore } from '../src/storage/package-store.ts';
-import { packageStoreContract } from './package-store-contract.ts';
+import type { EntryState } from '../src/storage/package-state.ts';
+import { packageStoreContract, sampleState } from './package-store-contract.ts';
 
 type StoreModule = { IndexedDbPackageStore: { open(): Promise<PackageStore> } };
 const MODULE = '../src/storage/package-store.ts';
@@ -36,4 +37,21 @@ test('GAT-140 IndexedDB 목록 저장소: 같은 DB를 다시 열어도 저장�
   const again = await mod().IndexedDbPackageStore.open();
   assert.equal(await again.nextDeviceSeq(), 4);
   assert.deepEqual(await again.meta(), { deviceSeq: 4, clockOffsetMs: -60_000 });
+});
+
+test('O-T54 SW-20 IR-11 IndexedDB 목록 저장소: saveEntry는 entryState 한 줄만 쓰고 티켓·키·폐기 목록에는 쓰지 않는다(목록 크기와 상관없다)', async (t) => {
+  const store = (await freshStore()) as PackageStore & { saveEntry?(eventId: string, ticketId: string, entry: EntryState): Promise<void> };
+  const state = sampleState();
+  await store.save(state);
+  assert.equal(typeof store.saveEntry, 'function', 'PackageStore.saveEntry가 없다');
+  const writes: string[] = [];
+  for (const op of ['put', 'add', 'delete', 'clear'] as const) {
+    const real = IDBObjectStore.prototype[op] as (this: IDBObjectStore, ...args: unknown[]) => IDBRequest;
+    t.mock.method(IDBObjectStore.prototype, op, function (this: IDBObjectStore, ...args: unknown[]) {
+      writes.push(`${op} ${this.name}`);
+      return real.apply(this, args);
+    });
+  }
+  await store.saveEntry!(state.eventId, [...state.tickets.keys()][0]!, { lastDirection: 'IN', lastAtMs: 1, gateZone: '동문', source: 'LOCAL' });
+  assert.deepEqual(writes, ['put entryState']);
 });

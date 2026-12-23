@@ -18,7 +18,8 @@ interface Deps {
   store: PackageStore;
   queue: MemoryScanQueue;
   port: { upload(batch: unknown[], o: { withToken: boolean }): Promise<{ acceptedIds: string[]; resyncRequired: boolean }> };
-  queueReport(eventId: string, pendingUploads: number): Promise<void>;
+  /** 받은 답의 Date 머리(서버 시각, ms). 읽지 못했으면 undefined */
+  queueReport(eventId: string, pendingUploads: number): Promise<number | undefined>;
   /** 로그인한 실행 고리(live-runtime)가 돌고 있는가 */
   active(): boolean;
   /** 기기 시각(ms). 서버 시각은 저장한 clockOffsetMs를 더한 값이다 */
@@ -66,7 +67,8 @@ async function stage(o: { now?: number; active?: boolean; offsetMs?: number; rep
     uploads: [] as { ids: string[]; withToken: boolean }[],
     reports: [] as [string, number][],
     uploadFails: undefined as unknown,
-    reportReply: async (): Promise<void> => undefined,
+    /** 'no-date'면 Date를 읽지 못한 204, 숫자면 그 서버 시각, 없으면 보정한 지금 시각을 실은 204 */
+    reportReply: async (): Promise<number | 'no-date' | void> => undefined,
   };
   const deps: Deps = {
     store,
@@ -81,7 +83,8 @@ async function stage(o: { now?: number; active?: boolean; offsetMs?: number; rep
     },
     async queueReport(eventId, pending) {
       s.reports.push([eventId, pending]);
-      await s.reportReply();
+      const date = await s.reportReply();
+      return date === 'no-date' ? undefined : (date ?? s.nowMs + (o.offsetMs ?? 0));
     },
     active: () => s.active,
     now: () => s.nowMs,
@@ -217,4 +220,28 @@ test('O-T54 SW-17 ⑧ 보고가 진행 중일 때 tick이 겹쳐도 같은 보�
   await Promise.all([first, second]);
   assert.equal(h.s.reports.length, 1);
   assert.deepEqual(await reportsLeft(h.store), []);
+});
+
+// ---- 앱 구현 리뷰 재현 IR-18 ----
+test('O-T54 SW-17 IR-18 ② 서버 시각이 역할 유효 끝보다 1ms라도 이른 204는 마감에 세지 않으므로 지우지 않고 다시 보내며, 정각이면 지운다', async () => {
+  // 기기 시계가 빨라 끝이 지난 줄 알지만 서버에서는 아직이다
+  const h = await stage({ offsetMs: 0, reports: [{ eventId: A, roleEndsAtMs: END }] });
+  h.s.reportReply = async () => END - 1;
+  await h.sync.tick();
+  assert.deepEqual(await reportsLeft(h.store), [{ eventId: A, roleEndsAtMs: END }]);
+  h.s.nowMs += 300_000;
+  h.s.reportReply = async () => END;
+  await h.sync.tick();
+  assert.deepEqual(h.s.reports, [[A, 0], [A, 0]]);
+  assert.deepEqual(await reportsLeft(h.store), []);
+});
+
+test('O-T54 SW-17 IR-18 ③ 서버 시각을 읽지 못한 204는 시각 보정이 있을 때만 지운다', async () => {
+  for (const [offsetMs, left] of [[0, []], [undefined, [{ eventId: A, roleEndsAtMs: END }]]] as const) {
+    const h = await stage({ ...(offsetMs !== undefined ? { offsetMs } : {}), reports: [{ eventId: A, roleEndsAtMs: END }] });
+    h.s.reportReply = async () => 'no-date';
+    await h.sync.tick();
+    assert.deepEqual(h.s.reports, [[A, 0]]);
+    assert.deepEqual(await reportsLeft(h.store), left, `보정 ${offsetMs}`);
+  }
 });

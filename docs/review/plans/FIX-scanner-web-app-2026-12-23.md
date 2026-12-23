@@ -36,6 +36,10 @@
 | `app/strip-view.ts` | `{ user?: { name }, role?: { label, tone }, zone?, mode?: 'in' \| 'out', network, queue }`(`network`는 ds `ScannerStatusStrip`과 같은 모양). 받은 적이 없는 오프라인은 "오프라인" |
 | 판정 Worker | 확인 스캔이 Worker 판정에도 닿아야 하므로 `runScan`의 `judge`, `ScanWorkerClient.judge`, Worker 요청 `judge`에 선택 칸 `mode`를 더한다. 모르는 값이면 그 요청을 버린다 |
 | 스태프 정보 | `ScannerTokenGrant.staff?`·`StaffSession.staff?`는 openapi `ScannerTokenStaff` 그대로다. 모양이 틀리면 그 칸만 버린다 |
+| `storage/package-store.ts`(IR-11) | `PackageStore.saveEntry(eventId, ticketId, entry): Promise<void>`. 저장한 목록이 없거나 회차가 다르면 쓰지 않고 던지지도 않는다. IndexedDB에서는 `entryState` 한 줄만 쓴다. `runScan`·`runOverride`의 통과가 `save` 대신 부르고, 실패하면 `persisted`가 거짓이다. 진행 중인 `save`와 겹쳐도 그 줄이 남는다 |
+| `judge/verify-mode.ts`(IR-13) | `take(readAtMs)`의 인자는 프레임을 읽은 시각이다. 켠 시각보다 이르면 `ENTRY`이고 대기는 그대로다. `restore()`는 마지막 `take`가 `VERIFY`였고 그 뒤 `arm`·`cancel`이 없을 때만 처음 켠 시각으로 되돌린다 |
+| `api/client.ts`·`sync/device-sync.ts`(IR-18) | `ScannerApi.queueReport`와 `DeviceSync`에 넘기는 `queueReport`가 `Promise<number \| undefined>`를 준다. 204의 `Date` 머리를 ms로 바꾼 값이고, 읽지 못하면 `undefined`다 |
+| 시간 제한(IR-15) | `ScannerApi`의 모든 요청과 `device-login.ts`의 요청 셋이 `fetch`에 `signal`을 싣는다. 시험은 `AbortSignal.timeout`과 `setTimeout` 어느 쪽으로 만들어도 같은 가짜 시계를 따르게 해 둔다. 끝난 요청은 `ScannerApiError`가 아닌 오류로 거절된다 |
 
 ## 실패 확인
 
@@ -60,6 +64,31 @@
 - **`live-wiring.spec.mjs` SW-13 ⑥, SW-14 ③의 `getByText('바람', { exact: true })`**: 닉네임은 띠에 보이지만 이 찾기는 맞지 않는다. ds `ScannerStatusStrip`은 `span.who` 안에 동그라미 글자(`바`, 낭독에서 숨김)와 이름을 나란히 두므로, 이름이 든 가장 작은 요소의 글이 '바바람'이다. `strip-view.test.ts`와 화면 그림으로는 이름이 맞게 나온다. 고칠 자리는 ds의 한 줄이나 시험의 찾기다.
   - **결정(감독, 2026-12-23)**: 제품 쪽을 고친다. ds `ScannerStatusStrip`이 이름을 `<span>`으로 감싼다. 시험은 그대로다.
   - **결과**: 두 시험이 통과한다. ds 단위 시험 88개와 스캐너의 있던 화면 시험 33개도 통과한다.
+
+#### 구현 리뷰 재현
+
+앱 구현 d6726ed10에서 2026-12-23에 돌렸다. 이름에 지적 번호가 있다. 순수 시험은 316개 가운데 새 23개가 실패하고 나머지 293개가 통과한다. 화면 시험은 새 14개가 모두 실패한다. 처음부터 통과한 재현 시험은 없다.
+
+| 지적 | 시험(앱 시험은 `apps/scanner/test/`, '화면'은 `live-wiring.spec.mjs`) | 지금 실패하는 까닭 |
+| --- | --- | --- |
+| IR-10 | 화면 SW-13 IR-10 ①, SW-15 IR-10 ② | 새 스태프가 승인해도 띠에 앞 책임자가 남는다. 로그아웃한 뒤에도 `/scan`이 열린다 |
+| IR-11 | `scan-flow` 1, `package-store-contract` 3(두 어댑터), `package-store-idb` 1, 화면 SW-20 IR-11 ①·②, SW-23 IR-11 ③ | 통과가 `save`로 목록 전체를 쓰고 `saveEntry`가 없다. 저장이 `tickets`를 기다리는 동안 판정이 나오지 않는다. 세 쪽을 세 번 저장한다 |
+| IR-12 | `scan-flow` 1 | A, B, A의 두 번째 A를 버리지 않는다 |
+| IR-13 | `verify-scan` ①~③, 화면 SW-08 IR-13 ④ | 켜기 전 프레임이 `VERIFY`다. `restore`가 없다. 켠 지 60.1초에도 대기로 보인다 |
+| IR-14 | `upload-groups` 1, `uploader` 1, `background-sync` 1 | 옛 세션의 거절된 기록과 새 세션의 기록이 한 묶음이다 |
+| IR-15 | `client` 2, 화면 SW-03 IR-15 ①, SW-16 IR-15 ② | 답 없는 요청이 끝나지 않는다. 근무 준비가 멈춰 있고, 로그아웃한 뒤에도 기록이 올라가지 않는다 |
+| IR-16 | `uploader` ①·② | `failed`가 거짓이다. 로그아웃이 같은 요청을 100번 보낸다 |
+| IR-17 | 화면 SW-03 IR-17 | 판정이 옛 배치를 쓴다 |
+| IR-18 | `client` ①, `device-sync` ②·③ | `Date`를 읽지 않고, 이른 204에도 지운다 |
+| IR-19 | 화면 SW-12 IR-19 | 새 표시가 앞에 끼면 보던 좌석이 바뀐다 |
+| IR-20 | 화면 SW-14 IR-20 | 새 화면의 `h1`에 초점이 없다 |
+| IR-21 | `uploader` 1, 화면 SW-15 ②의 IR-21 | 앱이 멈춘 업로더가 `device-revoked`를 알린다. 종료 변경분은 까닭과 상관없이 폐기로 적는다 |
+| IR-22 | 화면 SW-05 IR-22 ①·② | Worker를 받지 못하거나 죽어도 뷰파인더가 그대로다 |
+
+규칙이 바뀌어 고친 있던 시험:
+
+- `scan-flow.test.ts` '큐 쓰기 뒤 저장이 실패하면…': 통과가 그 티켓의 줄만 쓰므로(IR-11), 실패한 줄이 '다음 통과의 저장'이 아니라 '다음 목록 저장(`save`)'에 함께 들어가는 것을 본다. 정본 §6.4의 '다음 저장 때 함께 쓴다'는 그대로다.
+- `device-sync.test.ts`의 보고 대역이 서버 시각을 준다(IR-18). SW-17의 단언은 그대로다.
 
 ## 시험 결과
 

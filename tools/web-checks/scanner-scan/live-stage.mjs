@@ -78,6 +78,8 @@ export async function scannerServer(page, wallet, o = {}) {
     /** 시험이 화면 시계를 민 만큼 서버 시계도 민다(advance) */
     skewMs: 0,
     eventId: EVENT,
+    /** 승인하면 주는 토큰의 스캐너 세션 ID */
+    sid: SESSION,
     staff: staffOf(o.staff),
     reentryAllowed: false,
     placement: { gateZone: '북문', mode: 'IN', version: 3 },
@@ -214,7 +216,7 @@ export async function scannerServer(page, wallet, o = {}) {
         return json(200, { deviceCode: `dc-${count('authorize')}`, userCode: `BCDF-GHJ${count('authorize')}`, verificationUriComplete: 'https://peaket.example/staff/approve#code=x', expiresIn: 300, interval: 5 });
       case 'token':
         if (!s.login.approve) return json(400, { error: 'authorization_pending' });
-        return json(200, { access_token: tokenFor(s.eventId), token_type: 'DPoP', expires_in: 3600, staff: s.staff });
+        return json(200, { access_token: tokenFor(s.eventId, s.sid), token_type: 'DPoP', expires_in: 3600, staff: s.staff });
       case 'booth':
         return json(200, { ticketId: T1, seatLabel: SEAT[T1], allowUntil: new Date(Date.now() + 600_000).toISOString() });
       default:
@@ -249,10 +251,12 @@ export async function deviceStage(page, { camera = 'ok', realDecode = false } = 
     window.__qr = undefined;
     window.__heldQr = undefined;
     window.__decodeReplies = [];
+    window.__workers = [];
     const Native = window.Worker;
     window.Worker = class extends Native {
       constructor(...args) {
         super(...args);
+        window.__workers.push(this);
         if (realDecode) this.addEventListener('message', (e) => void (/^decode/.test(e.data?.type) && window.__decodeReplies.push(e.data.reason ?? e.data.type)));
       }
       postMessage(message, transfer) {
@@ -429,3 +433,74 @@ export async function setOffline(page, s, offline) {
   s.offline = offline;
   await page.context().setOffline(offline);
 }
+
+/** 목록 저장소(peaket-scanner)의 표 하나를 통째로 읽는다 */
+export const storeRows = (page, store) =>
+  page.evaluate(
+    async (name) => {
+      const db = await new Promise((res, rej) => {
+        const r = indexedDB.open('peaket-scanner');
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      });
+      const rows = await new Promise((res, rej) => {
+        const r = db.transaction(name, 'readonly').objectStore(name).getAll();
+        r.onsuccess = () => res(r.result);
+        r.onerror = () => rej(r.error);
+      });
+      db.close();
+      return rows;
+    },
+    store,
+  );
+
+/**
+ * 목록 저장소를 지켜본다. window.__idb.writes에 쓰기('put tickets' 꼴)를, window.__idb.scopes에 쓰기 트랜잭션이 잡은 표를 모은다.
+ * window.__idb.hold()는 tickets 표를 잡아 '큰 목록을 저장하는 중'을 만들고, release()가 놓는다(그동안 tickets를 쓰려는 트랜잭션은 기다린다).
+ */
+export async function packageStoreStage(page) {
+  await page.addInitScript(() => {
+    const idb = { writes: [], scopes: [], released: false, release: () => void (idb.released = true) };
+    window.__idb = idb;
+    for (const op of ['put', 'add', 'delete', 'clear']) {
+      const real = IDBObjectStore.prototype[op];
+      IDBObjectStore.prototype[op] = function (...args) {
+        if (this.transaction.db.name === 'peaket-scanner') idb.writes.push(`${op} ${this.name}`);
+        return real.apply(this, args);
+      };
+    }
+    const begin = IDBDatabase.prototype.transaction;
+    IDBDatabase.prototype.transaction = function (names, mode, options) {
+      const tx = begin.call(this, names, mode, options);
+      if (this.name === 'peaket-scanner' && mode === 'readwrite') idb.scopes.push([...tx.objectStoreNames]);
+      return tx;
+    };
+    idb.hold = () =>
+      new Promise((res, rej) => {
+        const open = indexedDB.open('peaket-scanner');
+        open.onerror = () => rej(open.error);
+        open.onsuccess = () => {
+          const store = begin.call(open.result, 'tickets', 'readwrite').objectStore('tickets');
+          // 요청이 이어지는 동안 트랜잭션이 끝나지 않는다
+          const spin = () => {
+            store.count().onsuccess = () => {
+              res();
+              if (!idb.released) spin();
+              else open.result.close();
+            };
+          };
+          spin();
+        };
+      });
+  });
+}
+
+/** AbortSignal.timeout을 화면의 가짜 시계에 따르게 한다(Playwright의 시계는 이것을 바꾸지 않는다) */
+export const abortByPageClock = (page) =>
+  page.addInitScript(() => {
+    AbortSignal.timeout = (ms) => {
+      const c = new AbortController();
+      setTimeout(() => c.abort(new DOMException('시간이 지났다', 'TimeoutError')), ms);
+      return c.signal;
+    };
+  });

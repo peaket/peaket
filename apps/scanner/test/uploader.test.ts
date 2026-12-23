@@ -625,3 +625,66 @@ test('O-T54 SW-01 ⑨ 세션 회차를 모르면 토큰이 있어도 붙이지 �
   await h.uploader.flushNow();
   assert.deepEqual(port.calls.map((c) => c.withToken), [false, false]);
 });
+
+// ---- 앱 구현 리뷰 재현(계획 FIX-scanner-web-2026-12-23 '### 구현 리뷰' 앱) ----
+/** 만든 세션이 다른 기록 */
+const ofSession = (row: ScanQueueRecord, scannerSessionId: string): ScanQueueRecord => ({ ...row, payload: JSON.stringify({ ...(JSON.parse(row.payload) as Body), scannerSessionId }) });
+
+test('O-T54 SW-01 IR-14 영영 거절되는 옛 세션의 예외 통과가 있어도 새 세션의 예외 통과는 같은 즉시 올리기에서 올라간다', async () => {
+  const refusal = await apiError(403, { type: 'scanner-override-forbidden' });
+  const calls: string[][] = [];
+  const port: UploadPort = {
+    async upload(batch) {
+      calls.push(batch.map((b) => String(b.id)));
+      if (batch.some((b) => b.scannerSessionId === 'old')) throw refusal;
+      return { acceptedIds: batch.map((b) => String(b.id)), resyncRequired: false };
+    },
+  };
+  const h = harness(port, { sessionEventId: () => EVENT });
+  await h.queue.put(ofSession(recordOf(1, EVENT, 'OVERRIDE'), 'old'));
+  await h.queue.put(ofSession(recordOf(2, EVENT, 'OVERRIDE'), 'new'));
+  await h.uploader.flushNow();
+  assert.deepEqual(calls, [[record(1, 0).id], [record(2, 0).id]]);
+  assert.deepEqual(idsOf(await rowsOf(h.queue)), [record(1, 0).id]);
+});
+
+test('O-T54 SW-01 IR-16 ① 시도한 적이 있는 기록이 남아 있으면 다른 기록이 올라간 바퀴 뒤에도 업로드 실패다. 아직 시도하지 않은 기록만 남으면 실패가 아니다', async () => {
+  const refused = harness(new ScriptedPort());
+  await refused.queue.put({ ...record(1, T0), attempts: 1, nextAttemptAtMs: T0 + 300_000 });
+  await refused.add();
+  await refused.advance(5_000);
+  assert.deepEqual(refused.lastState(), { pending: 1, failed: true, lastUploadAtMs: T0 + 5_000 });
+
+  // 올리는 동안 새로 찍은 기록: 아직 보낸 적이 없다
+  const hold = deferred();
+  const fresh = harness(new ScriptedPort([{ hang: hold.promise }]));
+  await fresh.add();
+  await fresh.advance(5_000);
+  await fresh.queue.put({ ...record(2, T0), nextAttemptAtMs: T0 + 5_001 });
+  hold.resolve();
+  await settle();
+  assert.deepEqual(fresh.log.states[0], { pending: 1, failed: false, lastUploadAtMs: T0 + 5_000 });
+});
+
+test('O-T54 SW-15 IR-16 ② 로그아웃은 한 바퀴에서 줄어든 것이 없으면 되풀이를 멈춰 거절된 기록을 한 번만 보낸다 [ASVS v5.0.0-7.4.4]', async () => {
+  const refusal = await apiError(403, { type: 'scanner-override-forbidden' });
+  const port = new ScriptedPort(Array.from({ length: 200 }, () => ({ throws: refusal })));
+  const h = harness(port, { sessionEventId: () => EVENT });
+  await h.putOnly(1);
+  let cleared = 0;
+  const r = await up().logoutAfterFlush({ uploader: h.uploader, online: true, queue: h.queue, clearToken: async () => void cleared++, now: h.now, ...h.timerApi });
+  assert.deepEqual([r, cleared, port.calls.length], [{ remaining: 1 }, 1, 1]);
+});
+
+test('O-T54 SW-16 IR-21 앱이 멈춘 업로더는 올리던 묶음이 늦게 끝나도 기기 폐기로 알리지 않는다', async () => {
+  const hold = deferred();
+  const h = harness(new ScriptedPort([{ hang: hold.promise }]));
+  await h.putOnly(1);
+  const flushing = h.uploader.flushNow();
+  await settle();
+  h.uploader.stop();
+  hold.resolve();
+  await flushing;
+  assert.equal(await h.queue.count(), 0, '올리던 묶음은 받은 대로 지운다');
+  assert.deepEqual(h.log.states.map((x) => x.stopped).filter((x) => x !== undefined), []);
+});
