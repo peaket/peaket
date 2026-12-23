@@ -5,7 +5,7 @@
 // 데스크톱: 배치 5 · 준비 7, 아래는 입장·사유 4 · 이상 표시·마감 8 / 태블릿: 한 열, 입장·사유 2열, 표는 가로 스크롤 상자 / 휴대폰: 한 열, 표는 카드 목록.
 import type { ReactNode } from 'react';
 import { StatTile } from '@peaket/ds/StatTile';
-import type { OpsDeviceView, OpsFlagRow, OpsView, OpsZoneView } from '../model/ops-view';
+import type { OpsDeviceView, OpsFlagRow, OpsPlacementView, OpsView, OpsZoneView } from '../model/ops-view';
 import { placementDialogId } from './Dialogs';
 
 /** 데스크톱·휴대폰은 카드 상자, 태블릿은 머리글이 상자 밖(보드 SCR-037-t) */
@@ -28,9 +28,11 @@ export interface OpsPanelProps {
   flagsFooter?: ReactNode;
   /** 이상 표시가 비었을 때 그릴 것. 없으면 '이상 표시가 없습니다' */
   flagsEmpty?: ReactNode;
+  /** [배치 바꾸기]를 눌렀다. 없으면 미리보기의 대화상자(Dialogs)를 연다 */
+  onEditPlacement?: (placement: OpsPlacementView) => void;
 }
 
-export function OpsPanel({ view, statusBar, flagsSub, flagsFooter, flagsEmpty }: OpsPanelProps) {
+export function OpsPanel({ view, statusBar, flagsSub, flagsFooter, flagsEmpty, onEditPlacement }: OpsPanelProps) {
   return (
     <>
       <p className="t-md">
@@ -75,7 +77,7 @@ export function OpsPanel({ view, statusBar, flagsSub, flagsFooter, flagsEmpty }:
       <Readiness view={view} />
 
       <div className="grid-12 max-lg:flex max-lg:flex-col max-lg:gap-4" style={{ rowGap: 16, alignItems: 'start' }}>
-        <Placements view={view} />
+        <Placements view={view} onEdit={onEditPlacement} />
         <Devices view={view} />
       </div>
 
@@ -138,7 +140,7 @@ function TimeStrip({ view }: { view: OpsView }) {
         )}
       </p>
       {/* 휴대폰: 2열 격자 */}
-      <div className="card md:hidden" style={{ display: 'grid', gridTemplateColumns: 'repeat(2,minmax(0,1fr))', gap: '10px 12px', padding: '12px 14px' }}>
+      <div className="card grid grid-cols-2 md:hidden" style={{ gap: '10px 12px', padding: '12px 14px' }}>
         <span className="col" style={{ gap: 2 }}>
           <span className="t-xs muted">입장 시작</span>
           <span className="t-sm fw-b num">{t.entryOpens ?? MISSING}</span>
@@ -238,21 +240,22 @@ function Readiness({ view }: { view: OpsView }) {
 
 /* ---------- 기기 배치 ---------- */
 
-function PlaceButton({ index, device }: { index: number; device: string }) {
+function PlaceButton({ index, placement, onEdit }: { index: number; placement: OpsPlacementView; onEdit: OpsPanelProps['onEditPlacement'] }) {
+  if (onEdit && placement.version === undefined) return null;
   return (
     <button
       className="btn btn-outline btn-sm"
       type="button"
       aria-haspopup="dialog"
-      data-modal-open={placementDialogId(index)}
-      aria-label={`${device} 배치 바꾸기`}
+      {...(onEdit ? { onClick: () => onEdit(placement) } : { 'data-modal-open': placementDialogId(index) })}
+      aria-label={`${placement.device} 배치 바꾸기`}
     >
       배치 바꾸기
     </button>
   );
 }
 
-function Placements({ view }: { view: OpsView }) {
+function Placements({ view, onEdit }: { view: OpsView; onEdit: OpsPanelProps['onEditPlacement'] }) {
   return (
     <section className={`span-5 ${CARD_NOT_MD} col overflow-hidden md:max-lg:gap-2.5`} aria-labelledby="pl-h">
       <div className="col px-4 pb-3 pt-4 md:max-lg:p-0 lg:px-5 lg:py-4" style={{ gap: 8 }}>
@@ -267,7 +270,7 @@ function Placements({ view }: { view: OpsView }) {
           <ul className="col gap-1 md:max-lg:flex-row md:max-lg:flex-wrap md:max-lg:gap-x-6 lg:gap-0.5">
             {view.zoneSummary.map((z) => (
               <li key={z.zone} className="t-sm">
-                <span className="fw-b">{z.zone}</span> {z.tickets} · {z.recommend} · {z.placed}
+                <span className="fw-b">{z.zone}</span> {[z.tickets, z.recommend, z.placed].filter(Boolean).join(' · ')}
               </li>
             ))}
           </ul>
@@ -277,7 +280,7 @@ function Placements({ view }: { view: OpsView }) {
       </div>
 
       {view.placements.length === 0 ? (
-        <p className="t-sm muted px-4 pb-3 md:max-lg:px-0 lg:px-5">배치된 기기가 응답에 없습니다.</p>
+        <p className="t-sm muted px-4 pb-3 md:max-lg:px-0 lg:px-5">이 파트너의 기기가 없습니다. 스캐너 기기는 PEAKET이 등록합니다.</p>
       ) : (
         <>
           {/* 태블릿·데스크톱: 표 */}
@@ -296,11 +299,11 @@ function Placements({ view }: { view: OpsView }) {
               </thead>
               <tbody>
                 {view.placements.map((p, i) => (
-                  <tr key={p.device}>
+                  <tr key={p.key}>
                     <td className="fw-b">{p.device}</td>
                     <td className={p.zone ? undefined : 'muted'}>{p.zone ?? '배치 안 함'}</td>
                     <td className={p.mode ? undefined : 'muted'}>{p.mode ?? '—'}</td>
-                    <td className="r">{view.editPlacements ? <PlaceButton index={i} device={p.device} /> : null}</td>
+                    <td className="r">{view.editPlacements ? <PlaceButton index={i} placement={p} onEdit={onEdit} /> : null}</td>
                   </tr>
                 ))}
               </tbody>
@@ -318,12 +321,12 @@ function Placements({ view }: { view: OpsView }) {
           </div>
           <ul className="col md:hidden" aria-label="기기별 구역과 모드">
             {view.placements.map((p, i) => (
-              <li key={p.device} className="row" style={{ gap: 8, padding: '10px 16px', borderBottom: '1px solid var(--border)' }}>
+              <li key={p.key} className="row" style={{ gap: 8, padding: '10px 16px', borderBottom: '1px solid var(--border)' }}>
                 <span className="t-sm fw-b" style={{ width: 56, flex: 'none' }}>
                   {p.device}
                 </span>
                 <span className={p.zone ? 't-sm grow' : 't-sm grow muted'}>{p.zone ? `${p.zone} · ${p.mode ?? '입장'}` : '배치 안 함'}</span>
-                {view.editPlacements ? <PlaceButton index={i} device={p.device} /> : null}
+                {view.editPlacements ? <PlaceButton index={i} placement={p} onEdit={onEdit} /> : null}
               </li>
             ))}
           </ul>
@@ -331,7 +334,7 @@ function Placements({ view }: { view: OpsView }) {
       )}
 
       <p className="t-xs muted px-4 pb-3.5 pt-2.5 md:max-lg:p-0 lg:px-5 lg:py-2.5" id="pl-hint">
-        {view.editPlacements ? '재입장 불허 회차에서는 퇴장 모드를 쓸 수 없습니다' : '배치 바꾸기는 이 화면에서 아직 연결하지 않았습니다. 지금은 읽기만 합니다.'}
+        {view.editPlacements ? '재입장 불허 회차에서는 퇴장 모드를 쓸 수 없습니다' : '입장 기록을 마감해 배치를 바꿀 수 없습니다'}
       </p>
     </section>
   );
@@ -357,7 +360,7 @@ function Devices({ view }: { view: OpsView }) {
         <h3 className="t-md fw-b" id="dv-h">
           기기 준비 상태
         </h3>
-        <span className="t-xs muted">{view.editPlacements ? '스태프 근무 10/25(일) 13:30 KST부터' : 'gate-status 응답의 배치 기기'}</span>
+        <span className="t-xs muted">{view.devicesSub}</span>
       </div>
 
       {view.devices.length === 0 ? (

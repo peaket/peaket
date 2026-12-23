@@ -101,11 +101,24 @@ test('SCR-037 ① gate-status를 기기·구역·거부·이상 표시·부스/�
   assert.equal(v.readiness.interactive, false);
   assert.equal(v.readiness.spareNote, '원천 없음');
   assert.equal(v.reentryAllowed, false);
-  assert.equal(v.editPlacements, false);
+  assert.equal(v.editPlacements, true);
+  // 옛 서버는 구역별 티켓 수를 주지 않는다. 지금 기기를 둔 구역만 고를 수 있다
+  assert.equal(v.zoneSummary, null);
+  assert.deepEqual(v.gateZones, ['동문', '서문']);
   assert.equal(v.syncAlerts.length, 1);
   assert.match(v.syncAlerts[0], /동문-03 동기화 3분 넘음/);
   assert.match(v.syncAlerts[0], /업로드 대기 12건/);
   assert.match(v.sourceNotes.devices, /로그인 상태는 gate-status 응답에 없습니다/);
+});
+
+test('SCR-037 ⑥ 배치하지 않은 기기는 배치 표에만 나오고 준비·미보고 수에는 세지 않는다. 구역은 티켓이 있거나 기기를 둔 곳이다', async () => {
+  const { gateViewOf } = await import('./ops-view.ts');
+  const v = gateViewOf({ ...RAW, devices: [...RAW.devices, { deviceId: 'd4', name: '예비-01', ready: false, pendingUploads: 0 }], ticketsByZone: { 북문: 30, 동문: 1200 } }, ROUND, NOW);
+  assert.deepEqual(v.placements.map((p) => [p.key, p.zone, p.version]), [['d1', '동문', 2], ['d2', '동문', 2], ['d3', '서문', 1], ['d4', null, 0]]);
+  assert.equal(v.readiness.deviceCount, 3);
+  assert.equal(v.close.unreported, '1대');
+  assert.deepEqual(v.gateZones, ['동문', '북문', '서문']);
+  assert.deepEqual(v.zoneSummary, [{ zone: '동문', tickets: '티켓 1,200장', placed: '배치 2대' }, { zone: '북문', tickets: '티켓 30장', placed: '배치 0대' }]);
 });
 
 test('SCR-037 ① 응답에 없는 값은 0으로 만들지 않고 원천 없음으로 둔다', async () => {

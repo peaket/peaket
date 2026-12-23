@@ -7,18 +7,19 @@ import { usePathname, useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
 import { kstStamp } from '@/shared/lib/kst';
 import { SALE_REVIEW_BADGE, SALE_REVIEW_LABEL, type SaleReview } from '@/shared/lib/sale-review';
-import { getPartnerProduction } from '@/shared/api/partner-live';
+import { getPartnerProduction, type PartnerProductionOverview } from '@/shared/api/partner-live';
 import { problemMessage } from '@/shared/api/problem';
 import { routes } from '@/shared/config/routes';
 import { EventTabs } from '@/widgets/event-context';
 import { defaultOpsRoundOf, kstTimeOf, opsRoundsOf, type OpsRound } from '../model/ops-view';
+import { EntryPolicyLive } from './EntryPolicyLive';
 import { LiveOpsPanel } from './LiveOpsPanel';
 import { LiveStaffPanel } from './LiveStaffPanel';
 import { SubTabs } from './SubTabs';
 
 type DetailState =
   | { kind: 'loading' }
-  | { kind: 'ready'; title: string; saleReview: string; rounds: OpsRound[] }
+  | { kind: 'ready'; title: string; saleReview: string; isPublic: boolean; rounds: OpsRound[] }
   | { kind: 'error'; message: string; notFound: boolean };
 
 export interface LiveFieldStaffPageProps {
@@ -41,10 +42,10 @@ export function LiveFieldStaffPage({ productionId, round, keep }: LiveFieldStaff
     void getPartnerProduction(productionId, controller.signal).then(
       (value) => {
         if (controller.signal.aborted) return;
-        const rounds = opsRoundsOf(value.events);
-        setDetail({ kind: 'ready', title: value.title, saleReview: value.saleReview, rounds });
+        const next = readyDetailOf(value);
+        setDetail(next);
         // 주소에 회차가 없으면 지금 입장 창 안인 회차(없으면 다음·마지막)를 한 번만 골라 둔다
-        setPicked((prev) => prev ?? defaultOpsRoundOf(rounds, Date.now())?.eventId ?? null);
+        setPicked((prev) => prev ?? defaultOpsRoundOf(next.rounds, Date.now())?.eventId ?? null);
       },
       (error: unknown) => {
         if (controller.signal.aborted) return;
@@ -106,6 +107,17 @@ export function LiveFieldStaffPage({ productionId, round, keep }: LiveFieldStaff
     );
   }
 
+  /** 보던 화면을 둔 채 회차를 다시 읽는다 */
+  async function rereadRounds(): Promise<readonly OpsRound[] | null> {
+    try {
+      const next = readyDetailOf(await getPartnerProduction(productionId));
+      setDetail(next);
+      return next.rounds;
+    } catch {
+      return null;
+    }
+  }
+
   function pickRound(eventId: string): void {
     setPicked(eventId);
     const q = new URLSearchParams(keep ?? '');
@@ -124,6 +136,7 @@ export function LiveFieldStaffPage({ productionId, round, keep }: LiveFieldStaff
               현장 스태프·현장 운영
             </h2>
             <span className="t-sm muted">{headLineOf(selected, nowMs)}</span>
+            <EntryPolicyLive key={selected.eventId} round={selected} isPublic={detail.isPublic} nowMs={nowMs} reread={rereadRounds} />
           </div>
           <div className="field md:w-[232px] lg:w-[260px]">
             <label className="label" htmlFor="gs-round">
@@ -151,6 +164,10 @@ export function LiveFieldStaffPage({ productionId, round, keep }: LiveFieldStaff
       </section>
     </>
   );
+}
+
+function readyDetailOf(value: PartnerProductionOverview): DetailState & { kind: 'ready' } {
+  return { kind: 'ready', title: value.title, saleReview: value.saleReview, isPublic: value.hasApprovalHistory, rounds: opsRoundsOf(value.events) };
 }
 
 /* ---------- 머리 ---------- */
@@ -184,13 +201,12 @@ function LiveHeader({ productionId, title, saleReview, keep }: { productionId: s
 
 /** 회차 줄: 입장 전·입장 중·마감 뒤를 일정으로 가르고, 응답에 없는 스태프 권한 시각은 적지 않는다 */
 function headLineOf(round: OpsRound, nowMs: number): string {
-  const reentry = round.reentryAllowed ? '재입장 가능' : '재입장 불가';
   const closes = round.entryClosedAt === null ? null : Date.parse(round.entryClosedAt);
   if (closes !== null && Number.isFinite(closes) && closes <= nowMs) {
-    return `공연 종료 · 입장 기록 마감 ${kstTimeOf(round.entryClosedAt) ?? '시각 원천 없음'} · ${reentry}`;
+    return `공연 종료 · 입장 기록 마감 ${kstTimeOf(round.entryClosedAt) ?? '시각 원천 없음'}`;
   }
   const opens = round.entryOpensAt === null ? null : Date.parse(round.entryOpensAt);
   const phase = opens === null || !Number.isFinite(opens) ? '입장 일정 원천 없음' : nowMs < opens ? '입장 전' : '입장 중';
   const entryOpens = round.entryOpensAt === null ? '원천 없음' : kstStamp(round.entryOpensAt);
-  return `${phase} · 입장 시작 ${entryOpens} · 공연 시작 ${kstTimeOf(round.startsAt) ?? '원천 없음'} · ${reentry}`;
+  return `${phase} · 입장 시작 ${entryOpens} · 공연 시작 ${kstTimeOf(round.startsAt) ?? '원천 없음'}`;
 }

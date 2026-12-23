@@ -51,8 +51,9 @@ export function previewOpsViewOf(mode: OpsMode, noFlag: boolean): OpsView {
       spareNote: null,
       boothNote: null,
     },
-    placements: placements.map((p) => ({ device: p.device, zone: p.zone, mode: p.mode })),
+    placements: placements.map((p) => ({ key: p.device, device: p.device, zone: p.zone, mode: p.mode })),
     devices,
+    devicesSub: '스태프 근무 10/25(일) 13:30 KST부터',
     zones: data.zones.map((z) => ({ zone: z.zone, count: z.count, meta: z.meta, bar: z.bar, now: z.now, text: z.text })),
     rejects: REJECT_REASONS.map((r, i) => ({ key: r.reason, reason: r.reason, verdict: r.verdict, count: data.rejects[i] ?? '원천 없음' })),
     flags: data.flags.map((f) => ({ key: `${f.seat}-${f.at}`, seat: f.seat, kind: f.kind, at: f.at, result: f.result, badge: FLAG_BADGE[f.result] })),
@@ -68,6 +69,7 @@ export function previewOpsViewOf(mode: OpsMode, noFlag: boolean): OpsView {
     editPlacements: true,
     reentryAllowed: false,
     zoneSummary,
+    gateZones: zoneSummary.map((z) => z.zone),
     stale: false,
   };
 }

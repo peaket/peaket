@@ -39,9 +39,12 @@ export interface OpsReadinessView {
 }
 
 export interface OpsPlacementView {
+  key: string;
   device: string;
   zone: string | null;
   mode: string | null;
+  /** 배치 바꾸기의 If-Match로 보낼 판. 아직 배치하지 않은 기기는 0이고, 미리보기에는 없다 */
+  version?: number;
 }
 
 export interface OpsDeviceView {
@@ -101,13 +104,14 @@ export interface OpsCloseView {
 export interface OpsZoneSummaryView {
   zone: string;
   tickets: string;
-  recommend: string;
+  /** 권장 기기 수(미리보기만) */
+  recommend?: string;
   placed: string;
 }
 
 export interface OpsSourceNotes {
   readiness?: string;
-  devices?: string;
+  devices?: string | undefined;
   zones?: string;
   rejects?: string;
 }
@@ -119,6 +123,8 @@ export interface OpsView {
   readiness: OpsReadinessView;
   placements: readonly OpsPlacementView[];
   devices: readonly OpsDeviceView[];
+  /** 기기 준비 상태 제목 곁의 글 */
+  devicesSub: string;
   zones: readonly OpsZoneView[];
   rejects: readonly OpsRejectRow[];
   flags: readonly OpsFlagRow[];
@@ -129,12 +135,17 @@ export interface OpsView {
   editPlacements: boolean;
   reentryAllowed: boolean | null;
   zoneSummary: readonly OpsZoneSummaryView[] | null;
+  /** 기기를 배치할 수 있는 구역(티켓이 있거나 지금 기기를 둔 구역) */
+  gateZones: readonly string[];
   stale: boolean;
 }
 
 /** 공연 상세(GET /v1/partner/productions/{productionId})의 회차 한 줄에서 화면이 쓰는 값만 */
 export interface OpsRound {
   eventId: string;
+  /** 입장 정책 바꾸기의 If-Match로 보낼 판 */
+  version: number | null;
+  openAt: string | null;
   startsAt: string;
   startsAtText: string;
   entryOpensAt: string | null;
@@ -257,6 +268,8 @@ export function opsRoundsOf(raw: unknown): OpsRound[] {
     const entryOpensAt = isoOf(item.entryOpensAt);
     rounds.push({
       eventId,
+      version: numOf(item.version),
+      openAt: isoOf(item.openAt),
       startsAt,
       startsAtText: kstStamp(startsAt),
       entryOpensAt,
@@ -278,7 +291,10 @@ export function gateViewOf(raw: unknown, round: OpsRound | null, nowMs: number):
   const closedAtMs = entryClosedAt === null ? null : Date.parse(entryClosedAt);
   const closed = closedAtMs !== null && Number.isFinite(closedAtMs) && closedAtMs <= nowMs;
   const rawDevices = Array.isArray(source.devices) ? source.devices : null;
-  const devices = (rawDevices ?? []).flatMap((item, index) => {
+  const placedDevices = (rawDevices ?? []).filter((item) => isRecord(item) && isRecord(item.placement));
+  const spares = (rawDevices ?? []).filter((item) => isRecord(item) && !isRecord(item.placement));
+  // 준비 상태와 미보고 수는 이 회차에 배치한 기기만 센다
+  const devices = placedDevices.flatMap((item, index) => {
     if (!isRecord(item)) return [];
     const name = textOf(item.name) ?? textOf(item.deviceId) ?? '원천 없음';
     const placement = isRecord(item.placement) ? item.placement : null;
@@ -366,6 +382,17 @@ export function gateViewOf(raw: unknown, round: OpsRound | null, nowMs: number):
   const loggedInMissing = devices.some((d) => d.loginMissing);
   // 배치된 구역은 입장 기록이 없어도 목록에 남긴다. 건수는 응답에 없으므로 0으로 지어내지 않는다
   const entryByZone = new Map((entries ?? []).map((e) => [e.zone, e.count] as const));
+  const tickets = isRecord(source.ticketsByZone)
+    ? Object.entries(source.ticketsByZone).flatMap(([zone, value]) => {
+        const n = numOf(value);
+        return n === null ? [] : [{ zone, count: n }];
+      })
+    : null;
+  tickets?.sort((a, b) => a.zone.localeCompare(b.zone, 'ko'));
+  const ticketsText = (count: number): string => `티켓 ${count.toLocaleString('ko-KR')}장`;
+  const ticketCountOf = (zone: string): number | undefined => tickets?.find((t) => t.zone === zone)?.count;
+  const placedCountOf = (zone: string): number => devices.filter((d) => d.zone === zone).length;
+  const gateZones = [...new Set([...(tickets ?? []).map((t) => t.zone), ...devices.flatMap((d) => (d.zone === null ? [] : [d.zone]))])].sort((a, b) => a.localeCompare(b, 'ko'));
   const zoneNames = [...new Set([...(entries ?? []).map((e) => e.zone), ...devices.flatMap((d) => (d.zone === null ? [] : [d.zone]))])].sort((a, b) =>
     a.localeCompare(b, 'ko'),
   );
@@ -394,7 +421,7 @@ export function gateViewOf(raw: unknown, round: OpsRound | null, nowMs: number):
       {
         label: '입장',
         value: entryTotal === null ? '원천 없음' : `${entryTotal.toLocaleString('ko-KR')}명`,
-        meta: '구역별 응답 합계 · 전체 티켓 수 원천 없음',
+        meta: `구역별 응답 합계 · ${tickets === null ? '전체 티켓 수 원천 없음' : ticketsText(tickets.reduce((sum, t) => sum + t.count, 0))}`,
         muted: entryTotal === null,
       },
       {
@@ -420,14 +447,16 @@ export function gateViewOf(raw: unknown, round: OpsRound | null, nowMs: number):
       spareNote: '원천 없음',
       boothNote: '원천 없음',
     },
-    placements: devices.map((d) => ({ device: d.device, zone: d.zone, mode: d.mode })),
+    placements: [...placedDevices, ...spares].flatMap((item) => placementViewOf(item)),
     devices,
+    devicesSub: '이 회차에 배치한 기기',
     zones: zoneNames.map((zone) => {
       const n = entryByZone.get(zone) ?? null;
+      const ticketCount = ticketCountOf(zone);
       return {
         zone,
         count: n === null ? '원천 없음' : `${n.toLocaleString('ko-KR')}명`,
-        meta: n === null ? '이 구역 입장 기록은 응답에 없음' : '티켓 수·입장 비율 원천 없음',
+        meta: ticketCount !== undefined ? ticketsText(ticketCount) : n === null ? '이 구역 입장 기록은 응답에 없음' : '티켓 수·입장 비율 원천 없음',
         bar: null,
         now: null,
         text: n === null ? `${zone} 입장 기록이 응답에 없음` : `${zone} ${n.toLocaleString('ko-KR')}명 입장 · 티켓 수와 비율은 응답에 없음`,
@@ -452,17 +481,42 @@ export function gateViewOf(raw: unknown, round: OpsRound | null, nowMs: number):
         rawDevices === null
           ? '기기 목록이 gate-status 응답에 없습니다.'
           : loggedInMissing
-            ? '로그인 상태는 gate-status 응답에 없습니다. 배치가 없는 기기도 응답에 실리지 않습니다.'
-            : '배치가 없는 기기는 gate-status 응답에 실리지 않습니다.',
-      zones: '구역별 티켓 장수와 입장 비율은 gate-status 응답에 없습니다. 배치 구역에 입장 기록이 없으면 원천 없음으로 둡니다.',
+            ? '로그인 상태는 gate-status 응답에 없습니다.'
+            : undefined,
+      zones: tickets === null ? '구역별 티켓 장수와 입장 비율은 gate-status 응답에 없습니다. 배치 구역에 입장 기록이 없으면 원천 없음으로 둡니다.' : '티켓 수는 취소·환불한 티켓을 뺀 것입니다. 아직 입장 기록이 없는 구역은 원천 없음으로 둡니다.',
       rejects: '0건인 사유는 서버가 싣지 않아 원천 없음으로 둡니다. 퇴장·입장 기록 없음(확인 필요) 건수는 이 응답에 없습니다.',
     },
-    // 실제 경로는 아직 배치 바꾸기를 연결하지 않아 읽기만 한다. 구역 요약은 미리보기 전용 값이고, 오래된 값 표시(stale)는 LiveOpsPanel이 덮어쓴다
-    editPlacements: false,
+    // 입장 기록을 마감하면 배치를 바꿀 일이 없다. 오래된 값 표시(stale)는 LiveOpsPanel이 덮어쓴다
+    editPlacements: !closed,
     reentryAllowed: round?.reentryAllowed ?? null,
-    zoneSummary: null,
+    zoneSummary: tickets === null ? null : tickets.map((t) => ({ zone: t.zone, tickets: ticketsText(t.count), placed: `배치 ${placedCountOf(t.zone)}대` })),
+    gateZones,
     stale: false,
   };
+}
+
+/** 기기 하나의 배치. 배치에 판이 없으면(옛 응답) 바꿀 수 없어 version을 비운다 */
+function placementViewOf(item: unknown): OpsPlacementView[] {
+  if (!isRecord(item)) return [];
+  const deviceId = textOf(item.deviceId);
+  if (deviceId === null) return [];
+  const placement = isRecord(item.placement) ? item.placement : null;
+  const version = placement === null ? 0 : numOf(placement.version);
+  return [
+    {
+      key: deviceId,
+      device: textOf(item.name) ?? deviceId,
+      zone: placement ? textOf(placement.gateZone) : null,
+      mode: placement?.mode === 'OUT' ? '퇴장' : placement?.mode === 'IN' ? '입장' : null,
+      ...(version === null ? {} : { version }),
+    },
+  ];
+}
+
+/** 응답에서 기기 하나의 배치를 찾는다. 없으면 undefined */
+export function placementOf(raw: unknown, deviceId: string): OpsPlacementView | undefined {
+  const list = isRecord(raw) && Array.isArray(raw.devices) ? raw.devices : [];
+  return list.flatMap(placementViewOf).find((p) => p.key === deviceId);
 }
 
 /** flags 응답 → 화면 줄과 다음 커서. 모양이 계약과 다르면 null(화면은 오류로 보인다) */

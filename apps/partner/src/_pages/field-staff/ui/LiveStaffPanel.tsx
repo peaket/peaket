@@ -6,8 +6,11 @@
 // 미리보기(?state=)에서는 기존 목업 StaffPanel을 그대로 쓰고, 이 부품은 실제 경로에서만 쓴다.
 import { useCallback, useEffect, useState } from 'react';
 import { OPERATIONS, partnerApi } from '@/shared/api';
-import { problemMessage } from '@/shared/api/problem';
+import { isAnswerLost, problemMessage } from '@/shared/api/problem';
+import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
 import { invitationInputOf, staffRowsOf, type StaffRole, type StaffRow } from '../model/live';
+
+const revokeTargetOf = (row: StaffRow): string => row.nickname ?? '수락 전 초대';
 
 type Load = { kind: 'loading' } | { kind: 'ready'; rows: StaffRow[] } | { kind: 'error'; text: string };
 
@@ -30,6 +33,8 @@ export function LiveStaffPanel({ eventId }: { eventId: string }) {
   const [inviteErrors, setInviteErrors] = useState<{ line: number; input: string; reason: string }[]>([]);
   const [busy, setBusy] = useState<string | null>(null);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
+
+  const [revoking, setRevoking] = useState<StaffRow | null>(null);
 
   const loadRows = useCallback(async (): Promise<void> => {
     setLoad({ kind: 'loading' });
@@ -82,12 +87,17 @@ export function LiveStaffPanel({ eventId }: { eventId: string }) {
     setNotice(null);
     try {
       await partnerApi().request(OPERATIONS.deletePartnerStaff, { params: { assignmentId: row.id } });
-      setNotice({ tone: 'ok', text: '권한을 해제했습니다' });
+      setNotice({ tone: 'ok', text: `${revokeTargetOf(row)}의 권한을 해제했습니다` });
       await loadRows();
     } catch (e) {
-      setNotice({ tone: 'bad', text: problemMessage(e, '권한을 해제하지 못했습니다') });
+      // 이미 끝난 배정을 다시 해제해도 같은 답이라 다시 눌러도 된다
+      if (isAnswerLost(e)) {
+        setNotice({ tone: 'bad', text: '답을 받지 못했습니다. 이미 해제됐을 수 있으니 아래 명단의 상태를 확인하고, 그대로면 다시 해제해 주세요.' });
+        await loadRows();
+      } else setNotice({ tone: 'bad', text: problemMessage(e, '권한을 해제하지 못했습니다') });
     } finally {
       setBusy(null);
+      setRevoking(null);
     }
   }
 
@@ -95,6 +105,22 @@ export function LiveStaffPanel({ eventId }: { eventId: string }) {
 
   return (
     <div className="col" style={{ gap: 16 }}>
+      {revoking ? (
+        <ConfirmDialog title={`${revokeTargetOf(revoking)}의 권한을 해제합니다`} confirmLabel="권한 해제" isBusy={busy !== null} onConfirm={() => void revoke(revoking)} onCancel={() => setRevoking(null)}>
+          <p>
+            {revoking.role} · {revoking.validity || '유효 시간 없음'}
+          </p>
+          {revoking.nickname === null ? (
+            <p>보낸 초대 링크를 쓸 수 없게 됩니다.</p>
+          ) : (
+            <>
+              <p>해제하면 그 스캐너는 다음 요청부터 막히고 다음 동기화 때 로그아웃됩니다</p>
+              <p>인터넷에 연결되지 않은 스캐너는 연결될 때까지 계속 쓸 수 있습니다. 해제한 뒤에 찍은 기록은 &apos;세션 밖 기록&apos;으로 표시됩니다.</p>
+            </>
+          )}
+          <p>되돌릴 수 없습니다. 다시 맡기려면 새로 초대하고, 받은 사람이 다시 수락해야 합니다.</p>
+        </ConfirmDialog>
+      ) : null}
       <section className="card col gap-4 p-4 md:p-6" aria-labelledby="inv-h">
         <h3 className="t-md fw-b" id="inv-h">
           현장 스태프 초대
@@ -191,7 +217,7 @@ export function LiveStaffPanel({ eventId }: { eventId: string }) {
                             </button>
                           ) : null}
                           {r.canRevoke ? (
-                            <button className="btn btn-danger-outline btn-sm" type="button" disabled={busy !== null} onClick={() => void revoke(r)}>
+                            <button className="btn btn-danger-outline btn-sm" type="button" disabled={busy !== null} aria-haspopup="dialog" onClick={() => setRevoking(r)}>
                               권한 해제
                             </button>
                           ) : null}
@@ -219,7 +245,7 @@ export function LiveStaffPanel({ eventId }: { eventId: string }) {
                       </button>
                     ) : null}
                     {r.canRevoke ? (
-                      <button className="btn btn-danger-outline grow" type="button" disabled={busy !== null} onClick={() => void revoke(r)}>
+                      <button className="btn btn-danger-outline grow" type="button" disabled={busy !== null} aria-haspopup="dialog" onClick={() => setRevoking(r)}>
                         권한 해제
                       </button>
                     ) : null}
