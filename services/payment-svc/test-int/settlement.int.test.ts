@@ -479,6 +479,27 @@ describe('정산·지급·KYC PostgreSQL [R-574]', () => {
     expect(left.rows[0]).toEqual({ remaining: '0', status: 'CLOSED' });
   });
 
+  test('J-T26 ⑪ 정산서 파일의 미수금 내역은 종류·까닭마다 건수와 합계로 모으고 다른 파트너와 다른 회차는 섞지 않는다', async () => {
+    const [promoterId, stranger, eventId] = [randomUUID(), randomUUID(), randomUUID()];
+    const statementId = await statementRow({ promoterId, eventId, payoutDate: '2026-11-25', payoutAmount: 100_000 });
+    const receivable = async (o: { owner?: string; event?: string; cause: 'COMPENSATION_ADVANCE' | 'CHARGEBACK'; status: 'OFFSET' | 'BILLED'; remaining: number }) => {
+      const receivableId = randomUUID();
+      await store.insertReceivable({ receivableId, promoterId: o.owner ?? promoterId, pg: null, cause: o.cause, eventId: o.event ?? eventId, amount: 10_000, remaining: o.remaining, status: o.status, createdAt: NOW, updatedAt: NOW });
+      return receivableId;
+    };
+    for (let i = 0; i < 2; i += 1) {
+      const receivableId = await receivable({ cause: 'COMPENSATION_ADVANCE', status: 'OFFSET', remaining: 0 });
+      await store.insertReceivableMove({ receivableId, statementId, amount: 10_000, kind: 'OFFSET', movedAt: NOW });
+    }
+    await receivable({ cause: 'CHARGEBACK', status: 'BILLED', remaining: 7_000 });
+    await receivable({ cause: 'CHARGEBACK', status: 'BILLED', remaining: 5_000, event: randomUUID() });
+    await receivable({ cause: 'CHARGEBACK', status: 'BILLED', remaining: 3_000, owner: stranger });
+    const offset = { statementId, kind: 'OFFSET', cause: 'COMPENSATION_ADVANCE', count: 2, amount: 20_000 };
+    expect(await store.summarizeReceivables({ promoterId, statementIds: [statementId], eventId })).toEqual([offset, { statementId: null, kind: 'BILLED', cause: 'CHARGEBACK', count: 1, amount: 7_000 }]);
+    expect(await store.summarizeReceivables({ promoterId, statementIds: [statementId], eventId: null })).toEqual([offset]);
+    expect(await store.summarizeReceivables({ promoterId: stranger, statementIds: [statementId], eventId: null })).toEqual([]);
+  });
+
   test('J-T31 승인 감사 행과 payout_batch.approval_id 부분 유일 인덱스가 재사용을 막는다', async () => {
     const promoterId = randomUUID();
     await settlements.recordKyc(promoterId, 'VERIFIED');

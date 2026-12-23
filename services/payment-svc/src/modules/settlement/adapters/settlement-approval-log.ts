@@ -48,6 +48,13 @@ export function settlementApprovalLog(logger: Pick<PlatformLogger, 'info' | 'war
         // 기록 실패는 404 응답을 바꾸지 않는다
       }
     },
+    statementExported(o) {
+      try {
+        logger.info({ event: 'settlement_exported', partnerId: o.partnerId, accountId: o.accountId, statementIds: o.statementIds, format: o.format, at: o.at.toISOString() }, '파트너가 정산서를 내려받았다');
+      } catch {
+        // 개인정보가 없는 파일이라 기록 실패가 내려받기를 막지 않는다
+      }
+    },
     awaitingAmountUnavailable(o) {
       try {
         logger.warn({ event: 'settlement_awaiting_amount_unavailable', partnerId: o.promoterId, reason: o.reason, at: o.at.toISOString() }, '상품 정산 대기 금액의 원천을 읽지 못해 금액 없이 목록만 줬다');

@@ -2,6 +2,8 @@
 // 정산서 상태 전이는 조건부 갱신(지금 상태가 출발 상태일 때만)이고, 상태·감사·딸린 행·trade.settlements Outbox를 한 트랜잭션에 쓴다(ADR-0368 결정 2·3).
 // 쓰기는 잠금 차례를 지킨다(예: 지급 건 → 정산서 → 묶음). 겹친 두 파드의 쓰기는 조건부 갱신이 0행이 되어 한 번만 반영된다.
 // 표의 실제 SQL 정의는 migrations/0015부터 이어지는 마이그레이션이 번호순으로 칸을 더해 만든다(정본은 docs/data.md).
+import type { ReceivableSummaryLine } from '../../domain/statement-file.js';
+import type { AnyPgColumn } from 'drizzle-orm/pg-core';
 import { and, desc, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { nextBankBusinessDay, payoutRetryable } from '../../domain/payout-failure.js';
 import { isUnansweredPayout, LIVE_PAYOUT_STATUSES, PULLED_STATEMENT_STATUSES } from '../../domain/payout-liveness.js';
@@ -1583,6 +1585,33 @@ export class DrizzleSettlementStore implements SettlementStore {
   async listReceivableMoves(statementId: string): Promise<ReceivableMoveRecord[]> {
     const rows = await this.db.db.select().from(receivableMoveCompat).where(eq(receivableMoveCompat.statementId, statementId));
     return rows.map(moveRecord);
+  }
+
+  async summarizeReceivables(q: { promoterId: string; statementIds: readonly string[]; eventId: string | null }): Promise<ReceivableSummaryLine[]> {
+    const total = (column: AnyPgColumn) => ({ count: sql<number>`count(*)::int`, amount: sql<string>`sum(${column})` });
+    const moves = await this.db.db
+      .select({ statementId: receivableMoveCompat.statementId, kind: receivableMoveCompat.kind, cause: partnerReceivable.cause, ...total(receivableMoveCompat.amount) })
+      .from(receivableMoveCompat)
+      .innerJoin(partnerReceivable, eq(partnerReceivable.id, receivableMoveCompat.receivableId))
+      .where(and(eq(partnerReceivable.promoterId, q.promoterId), inArray(receivableMoveCompat.statementId, [...q.statementIds])))
+      .groupBy(receivableMoveCompat.statementId, receivableMoveCompat.kind, partnerReceivable.cause)
+      .orderBy(receivableMoveCompat.statementId, receivableMoveCompat.kind, partnerReceivable.cause);
+    const billed =
+      q.eventId === null
+        ? []
+        : await this.db.db
+            .select({ cause: partnerReceivable.cause, ...total(partnerReceivable.remaining) })
+            .from(partnerReceivable)
+            .where(and(eq(partnerReceivable.promoterId, q.promoterId), eq(partnerReceivable.eventId, q.eventId), eq(partnerReceivable.status, 'BILLED')))
+            .groupBy(partnerReceivable.cause)
+            .orderBy(partnerReceivable.cause);
+    return [...moves, ...billed.map((b) => ({ ...b, statementId: null, kind: 'BILLED' }))].map((r) => ({
+      statementId: r.statementId,
+      kind: r.kind as ReceivableSummaryLine['kind'],
+      cause: r.cause as ReceivableSummaryLine['cause'],
+      count: r.count,
+      amount: Number(r.amount),
+    }));
   }
 
   async listReceivableMovesForReceivable(receivableId: string): Promise<ReceivableMoveRecord[]> {

@@ -2,10 +2,12 @@
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { type Clock, CLOCK, INTERNAL_TOKEN } from '@peaket/platform';
 import { Settlements } from './application/settlements.js';
+import { StatementExports } from './application/statement-export.js';
 import type {
   AdjustmentApprovalVerifier,
   DueEventSettlementSource,
   EventCommissionRateSource,
+  EventLabelSource,
   PayoutAccountAuditSink,
   PayoutApprovalVerifier,
   PayoutGateway,
@@ -52,6 +54,8 @@ export interface SettlementModuleDeps {
   readonly products?: ProductSettlementSource;
   readonly events?: DueEventSettlementSource;
   readonly eventCommission?: EventCommissionRateSource;
+  /** 정산서 파일에 적을 공연 이름(ADR-0537). 없으면 이름 자리에 확인하지 못했다고 적는다 */
+  readonly eventLabels?: EventLabelSource;
   readonly approvals: PayoutApprovalVerifier;
   readonly saleSuspensions: SaleSuspensionSource;
   readonly promoterContracts?: PromoterContractSource;
@@ -167,6 +171,11 @@ export class SettlementModule {
           ADJUSTMENT_APPROVAL_VERIFIER,
           SETTLEMENT_HOLIDAYS,
         ],
+      },
+      {
+        provide: StatementExports,
+        useFactory: (clock: Clock) => new StatementExports({ store: deps.store, clock, eventLabels: deps.eventLabels, log: deps.log }),
+        inject: [CLOCK],
       },
     ];
     return { module: SettlementModule, controllers: [PartnerSettlementController, InternalSettlementController, InternalRecalculationController], providers };

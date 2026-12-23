@@ -4,6 +4,7 @@
 // 상태를 바꾸는 포트는 '지금 상태가 출발 상태일 때만 쓴다'는 조건부 전이(StatementTransition)로 되어 있고,
 // 조건이 맞지 않으면 아무것도 쓰지 않고 false(묶어 쓰는 포트는 ok: false)를 돌려준다. 두 파드가 같은 정산서를 동시에 고쳐도 한 번만 반영된다.
 // 정본: docs/data.md(settlement_statement·payout·partner_receivable 표), docs/features/settlement.md.
+import type { EventLabel, ReceivableSummaryLine, StatementFileFormat } from './statement-file.js';
 import type { AdjustmentRecord } from './adjustment.js';
 import type {
   DisputeRecord,
@@ -376,7 +377,9 @@ export interface SettlementApprovalLog {
   approved(o: { batchId: string; approvalId: string; requesterId: string; approverId: string; amount: number; pg: Pg; pgStore: PgStore; payoutDate: string; at: Date }): void;
   rejected(o: { batchId: string; approvalId: string; reason: string; at: Date }): void;
   /** 파트너가 남의 정산서를 보거나 이의하려 했다(settlement_authz_denied, J-T10). 금액·계좌는 싣지 않는다 */
-  authzDenied?(o: { partnerId: string; accountId: string; statementId: string | null; eventId?: string; action: 'list-event' | 'dispute'; at: Date }): void;
+  authzDenied?(o: { partnerId: string; accountId: string; statementId: string | null; eventId?: string; action: 'list-event' | 'dispute' | 'export'; at: Date }): void;
+  /** 파트너가 정산서를 파일로 내려받았다(ADR-0537). 금액·계좌는 싣지 않는다 */
+  statementExported?(o: { partnerId: string; accountId: string; statementIds: readonly string[]; format: StatementFileFormat; at: Date }): void;
   /** 정산 대기 금액의 원천을 읽지 못해 null을 줬다(ADR-0525 결정 3). 까닭은 오류 종류만 싣는다 */
   awaitingAmountUnavailable?(o: { promoterId: string; reason: string; at: Date }): void;
   /** CS 처리함 건을 열지 못했다(다음 점검이 다시 보낸다) */
@@ -632,6 +635,8 @@ export interface SettlementStore {
   listOpenReceivables(promoterId: string, pg: Pg): Promise<ReceivableRecord[]>;
   insertReceivableMove(record: ReceivableMoveRecord): Promise<void>;
   listReceivableMoves(statementId: string): Promise<ReceivableMoveRecord[]>;
+  /** 그 정산서들에 닿은 미수금 이동과(eventId가 있으면) 그 회차에서 생겨 청구 중인 미수금을 종류·까닭마다 모은다. 배상도 건수와 합계만 나온다 */
+  summarizeReceivables(q: { promoterId: string; statementIds: readonly string[]; eventId: string | null }): Promise<ReceivableSummaryLine[]>;
   findReceivable(receivableId: string): Promise<ReceivableRecord | undefined>;
   /** 미수금 하나의 이동 기록(보증 한도 계산). */
   listReceivableMovesForReceivable(receivableId: string): Promise<ReceivableMoveRecord[]>;
@@ -778,6 +783,11 @@ export interface DueEvent {
 /** 회차 종료 뒤 정산할 회차 목록(core-svc event_sale_config). 스케줄러가 하루 한 번 읽는다. */
 export interface DueEventSettlementSource {
   listDue(through: string, limit: number): Promise<DueEvent[]>;
+}
+
+/** 회차의 공연 이름과 시작 시각(core-svc 판매 설정). 정산서 파일에 적는다 */
+export interface EventLabelSource {
+  labelOf(eventId: string): Promise<EventLabel | undefined>;
 }
 
 /** 회차 수수료율(core-svc 공연 설정·계약). 없으면 정산을 만들지 않는다(A1-H10). */

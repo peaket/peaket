@@ -9,6 +9,7 @@ export { JwksReauthVerifier, UnavailableReauthVerifier } from './adapters/jwks-r
 export { HttpProductSettlementSource, UnavailableProductSettlementSource } from './adapters/http-product-source.js';
 export { HttpDueEventSettlementSource, UnavailableDueEventSettlementSource } from './adapters/http-due-event-source.js';
 export { HttpEventCommissionRateSource } from './adapters/http-commission-rate-source.js';
+export { HttpEventLabelSource } from './adapters/http-event-label-source.js';
 export { HttpPayoutApprovalVerifier, UnavailablePayoutApprovalVerifier } from './adapters/http-payout-approval-verifier.js';
 export { HttpAdjustmentApprovalVerifier, UnavailableAdjustmentApprovalVerifier } from './adapters/http-adjustment-approval-verifier.js';
 export { HttpSettlementCaseNotice } from './adapters/http-cs-case-notice.js';
@@ -125,6 +126,7 @@ export type {
   VerifiedAdjustmentApproval,
   DueEvent,
   DueEventSettlementSource,
+  EventLabelSource,
   PayoutApprovalVerifier,
   PayoutGateway,
   PayoutSubmitInput,

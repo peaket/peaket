@@ -3,6 +3,7 @@
 // 조건이 맞지 않는 전이는 false를 돌려주고 아무것도 바꾸지 않는다. 이 규칙이 어긋나면 시험이 운영과 다른 답을 내므로,
 // 메모리 구현을 고칠 때는 Drizzle 구현(adapters/db/drizzle-settlement-store.ts)과 같은 의미인지 함께 본다.
 // trade.settlements Outbox 대신 outbox 배열에 사건 값을 남긴다(Drizzle은 같은 트랜잭션의 Outbox 표).
+import type { ReceivableSummaryLine } from '../domain/statement-file.js';
 import type {
   AdjustmentInsertResult,
   OpsIntakeRow,
@@ -858,6 +859,22 @@ export class MemorySettlementStore implements SettlementStore {
   }
   async listReceivableMoves(statementId: string) {
     return this.receivableMoves.filter((m) => m.statementId === statementId);
+  }
+  async summarizeReceivables(q: { promoterId: string; statementIds: readonly string[]; eventId: string | null }): Promise<ReceivableSummaryLine[]> {
+    const lines = new Map<string, ReceivableSummaryLine>();
+    const add = (statementId: string | null, kind: ReceivableSummaryLine['kind'], cause: ReceivableSummaryLine['cause'], amount: number): void => {
+      const key = `${statementId ?? ''}|${kind}|${cause}`;
+      const line = lines.get(key) ?? { statementId, kind, cause, count: 0, amount: 0 };
+      lines.set(key, { ...line, count: line.count + 1, amount: line.amount + amount });
+    };
+    for (const m of this.receivableMoves) {
+      const r = this.receivables.get(m.receivableId);
+      if (r && r.promoterId === q.promoterId && m.statementId !== null && q.statementIds.includes(m.statementId)) add(m.statementId, m.kind ?? 'OFFSET', r.cause, m.amount);
+    }
+    for (const r of this.receivables.values()) {
+      if (q.eventId !== null && r.promoterId === q.promoterId && r.eventId === q.eventId && r.status === 'BILLED') add(null, 'BILLED', r.cause, r.remaining);
+    }
+    return [...lines.values()];
   }
   async findReceivable(receivableId: string) {
     return this.receivables.get(receivableId);

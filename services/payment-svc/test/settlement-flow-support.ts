@@ -15,7 +15,7 @@ import {
   UnavailableTossPayoutGateway,
   settlementApprovalLog,
   type AdjustmentApprovalVerifier,
-  type DueEventSettlementSource,
+  type DueEventSettlementSource, EventLabelSource,
   type PaymentFact,
   type ProductSettlementItem,
   type ProductSettlementSource,
@@ -122,6 +122,7 @@ export interface FlowOptions {
   products?: ProductSettlementSource;
   events?: DueEventSettlementSource;
   saleSuspensions?: SaleSuspensionSource;
+  eventLabels?: EventLabelSource;
   commissionRateBp?: number;
   /** 저장소를 바꿔 끼울 때(장애 주입용 MemorySettlementStore 하위 클래스) */
   store?: MemorySettlementStore;
@@ -169,6 +170,7 @@ export async function settlementFlow(o: FlowOptions) {
       ...(o.holidays ? { holidays: o.holidays } : {}),
       ...(o.products ? { products: o.products } : {}),
       ...(o.events ? { events: o.events } : {}),
+      ...(o.eventLabels ? { eventLabels: o.eventLabels } : {}),
     }),
     env: { PEAKET_ENV: 'ci' },
     clock,
