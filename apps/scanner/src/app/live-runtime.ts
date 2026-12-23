@@ -58,6 +58,8 @@ interface Session {
   readonly isSameQr: (raw: string, nowMs: number) => boolean;
   clockOffsetMs: number | undefined;
   shift?: ScannerShiftResponse;
+  /** 이 세션에서 서버에게 받은 배치(근무 준비나 변경분). 저장소에서 읽은 배치는 넣지 않는다 */
+  placement?: Placement;
   state?: PackageState;
   minAppVersion?: string;
   lastChangesAtMs?: number;
@@ -207,11 +209,12 @@ class LiveRuntime {
     } catch (error) {
       if (!this.#alive(session)) return;
       if (this.#leaveOrBlock(session, error, stored)) return;
-      if (!stored || session.clockOffsetMs === undefined || stored.placement.gateZone === '') {
+      const placement = session.placement ?? stored?.placement;
+      if (!stored || session.clockOffsetMs === undefined || !placement?.gateZone) {
         this.#block({ kind: 'blocked', setupState: '준비 중' });
         return;
       }
-      session.state = session.shift ? withShift(stored, session.shift) : stored;
+      session.state = { ...stored, placement, reentryAllowed: session.shift?.reentryAllowed ?? stored.reentryAllowed };
       // 목록까지 받아야 준비가 끝난 것이다. 다음 동기화가 다시 받는다
       session.needsResync = true;
       session.lastChangesAtMs = Date.parse(stored.versionVector.issuedAt) - session.clockOffsetMs;
@@ -222,39 +225,51 @@ class LiveRuntime {
   /** 근무 준비 한 번. 서버에 닿지 못하거나 거절되면 던진다 */
   async #prepare(session: Session, stored: PackageState | undefined): Promise<void> {
     const first = await session.api.shift();
-    session.shift = first;
-    this.#measure(session, first.serverTime);
+    this.#receiveShift(session, first);
     const pkg = await session.api.package(first.eventId);
     this.#measure(session, pkg.serverTime);
-    const second = await this.#shiftAfterPackage(session);
+    const settled = await this.#shiftAfterPackage(session);
     session.minAppVersion = pkg.minAppVersion;
     if (!this.#alive(session)) return;
     const known = session.state ?? stored;
     const local = known?.eventId === pkg.eventId ? known : undefined;
-    session.state = packageStateOf(pkg, newerPlacement(local?.placement, second ?? first), local?.entries);
+    session.state = packageStateOf(pkg, session.placement ?? placementOf(first), local?.entries);
     session.lastChangesAtMs = Date.now();
     session.reachable = true;
-    session.needsResync = second === undefined;
+    session.needsResync = !settled;
     await Promise.all([this.#saveState(session), this.#saveMeta(session)]);
     await this.#refreshFlags(session);
   }
 
   /**
    * 목록 뒤에 근무 준비를 한 번 더 받는다. 목록의 번호보다 앞선 배치 변경분은 다시 오지 않으므로 그 배치를 여기서 받는다
-   * (offline-gate §6.3). 연결 끊김·5xx·한도면 undefined이고, 부르는 쪽이 다음 동기화에 이어 하게 남긴다.
+   * (offline-gate §6.3). 받았으면 참이다. 연결 끊김·5xx·한도면 거짓이고, 부르는 쪽이 다음 동기화에 이어 하게 남긴다.
    * 서버가 거절하면 던진다. 그때는 아는 근무 준비가 없는 것이라 판정을 닫는다.
    */
-  async #shiftAfterPackage(session: Session): Promise<ScannerShiftResponse | undefined> {
+  async #shiftAfterPackage(session: Session): Promise<boolean> {
     try {
-      const shift = await session.api.shift();
-      this.#measure(session, shift.serverTime);
-      session.shift = shift;
-      return shift;
+      this.#receiveShift(session, await session.api.shift());
+      return true;
     } catch (error) {
-      if (!(error instanceof ScannerApiError) || error.status >= 500 || error.status === 429) return undefined;
+      if (!(error instanceof ScannerApiError) || error.status >= 500 || error.status === 429) return false;
       session.shift = undefined;
       throw error;
     }
+  }
+
+  /**
+   * 받은 근무 준비를 쓴다. 배치의 판은 이 세션에서 받은 것끼리만 견준다(변경분이 더 새 배치를 먼저 알렸을 수 있다).
+   * 저장소에서 읽은 배치는 판이 더 커도 버린다. 기기를 다시 등록하면 판이 1부터 다시 시작한다
+   */
+  #receiveShift(session: Session, shift: ScannerShiftResponse): void {
+    this.#measure(session, shift.serverTime);
+    const received = placementOf(shift);
+    const placement = session.placement && session.placement.version > received.version ? session.placement : received;
+    session.shift = shift;
+    session.placement = placement;
+    if (!session.state) return;
+    session.state = { ...session.state, placement, reentryAllowed: shift.reentryAllowed };
+    session.unsaved = true;
   }
 
   #run(session: Session): void {
@@ -501,12 +516,12 @@ class LiveRuntime {
     });
     if (!pkg) return false;
     this.#measure(session, pkg.serverTime);
-    const shift = await this.#shiftAfterPackage(session);
+    const settled = await this.#shiftAfterPackage(session);
     session.minAppVersion = pkg.minAppVersion;
     // 받는 동안 끝난 통과가 든 지금 상태에서 잇는다
     const latest = session.state ?? current;
-    session.state = packageStateOf(pkg, shift ? newerPlacement(latest.placement, shift) : latest.placement, latest.entries);
-    session.needsResync = shift === undefined;
+    session.state = packageStateOf(pkg, session.placement ?? latest.placement, latest.entries);
+    session.needsResync = !settled;
     session.lastChangesAtMs = Date.now();
     await Promise.all([this.#saveState(session), this.#saveMeta(session)]);
     return true;
@@ -525,6 +540,7 @@ class LiveRuntime {
       const latest = session.state;
       if (latest && page.lastSeq > latest.lastSeq) {
         session.state = applyChangePage(latest, page, deviceId);
+        session.placement = session.state.placement;
         session.unsaved = true;
       }
       if (session.state?.resyncRequired) session.needsResync = true;
@@ -729,17 +745,6 @@ async function registerBackgroundSync(tag: string): Promise<void> {
 function placementOf(shift: ScannerShiftResponse): Placement {
   const { gateZone, mode, version } = shift.placement;
   return { gateZone, mode, version: version ?? 0 };
-}
-
-/** 받은 배치와 이미 아는 배치 가운데 판이 큰 쪽. 같으면 받은 것이다 */
-function newerPlacement(known: Placement | undefined, shift: ScannerShiftResponse): Placement {
-  const received = placementOf(shift);
-  return known && known.version > received.version ? known : received;
-}
-
-/** 저장한 목록에 방금 받은 근무 준비의 배치와 입장 정책을 쓴다 */
-function withShift(stored: PackageState, shift: ScannerShiftResponse): PackageState {
-  return { ...stored, reentryAllowed: shift.reentryAllowed, placement: newerPlacement(stored.placement, shift) };
 }
 
 /** 지금 역할은 근무 준비 응답이, 이름은 승인 때의 세션이 안다. 둘 다 없으면 모르는 것이다 */
