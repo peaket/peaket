@@ -1,0 +1,13 @@
+{
+  "runId": "2026-12-24-f059-k10-ot41",
+  "pass": true,
+  "reasons": [],
+  "metrics": {
+    "onlineRuns": 3,
+    "offlineRuns": 3,
+    "onlineMedian": 27.47536375716441,
+    "offlineMedian": 27.50666073125195,
+    "ratioPercent": 100.11390922560355,
+    "thresholdPercent": 90
+  }
+}

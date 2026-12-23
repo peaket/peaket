@@ -1,0 +1,14 @@
+
+Running 7 tests using 1 worker
+
+  ok 1 [chromium] › scanner-k10\k10-measure.spec.mjs:851:1 › K10-O-T41 온라인 r1 (10.6m)
+  ok 2 [chromium] › scanner-k10\k10-measure.spec.mjs:852:1 › K10-O-T41 온라인 r2 (10.5m)
+  ok 3 [chromium] › scanner-k10\k10-measure.spec.mjs:853:1 › K10-O-T41 온라인 r3 (10.6m)
+  ok 4 [chromium] › scanner-k10\k10-measure.spec.mjs:854:1 › K10-O-T41 오프라인 r1 (10.6m)
+  ok 5 [chromium] › scanner-k10\k10-measure.spec.mjs:855:1 › K10-O-T41 오프라인 r2 (10.6m)
+  ok 6 [chromium] › scanner-k10\k10-measure.spec.mjs:856:1 › K10-O-T41 오프라인 r3 (10.5m)
+  ok 7 [chromium] › scanner-k10\k10-measure.spec.mjs:858:1 › O-T41 오프라인 분당 통과 인원 중앙값이 온라인의 90% 이상이다 (18ms)
+
+  Slow test file: [chromium] › scanner-k10\k10-measure.spec.mjs (1.1h)
+  Consider running tests from slow files in parallel. See: https://playwright.dev/docs/test-parallel
+  7 passed (1.1h)

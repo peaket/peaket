@@ -1,0 +1,71 @@
+{
+  "run_id": "2026-12-24-f059-k10-r7",
+  "kpi": "O-T41",
+  "version": "v1",
+  "profile": "local-chromium",
+  "scale": {
+    "users": null,
+    "arrival_rps": null,
+    "duration_s": 600,
+    "warmup_s": null
+  },
+  "scenario": {
+    "path": "tools/web-checks/scanner-k10/k10-measure.spec.mjs",
+    "args": "K10_MEASURE=1 K10_RUN_ID=2026-12-24-f059-k10-ot41 K10_RUN_TOKEN=<토큰> corepack pnpm exec playwright test -c playwright.scanner-k10.config.mjs --grep \"O-T41\"",
+    "open_model": false
+  },
+  "commit": {
+    "code": "ff62f5c33616c31aa0126940b360e082a93e0c59",
+    "docs": null
+  },
+  "experiment": null,
+  "raw_uri": null,
+  "redis_tls": null,
+  "paired_run": null,
+  "host": {
+    "cpu": "Intel Core i9-14900HX",
+    "logical_cpus": 32,
+    "memory_gib": 31.7,
+    "docker": "상시 개발 컨테이너 켜짐",
+    "tags": [
+      "host-i9-14900hx",
+      "dev-containers-running"
+    ]
+  },
+  "generator": {
+    "description": "Playwright Chromium 1회, 스캐너 한 대 닫힌 고리 10분, 대역 스캐너 API",
+    "dropped_iterations": null
+  },
+  "started_at": "2026-12-23T18:11:44Z",
+  "ended_at": "2026-12-23T19:15:12Z",
+  "region": "local",
+  "cost_krw": null,
+  "exchange_rate": null,
+  "k6": null,
+  "bench": null,
+  "k6_eval": null,
+  "k6_plan": null,
+  "k6_cost": null,
+  "attachments": {
+    "extra": [
+      "o-t41-offline-r1.json",
+      "o-t41-offline-r2.json",
+      "o-t41-offline-r3.json",
+      "o-t41-online-r1.json",
+      "o-t41-online-r2.json",
+      "o-t41-online-r3.json",
+      "o-t41-summary.json",
+      "run-meta.json",
+      "stdout.log"
+    ]
+  },
+  "valid": true,
+  "invalid_reason": null,
+  "checks": null,
+  "latency_crosscheck": null,
+  "evidence": "측정함",
+  "verdict": "pass",
+  "notes": "현재 트리 O-T41 온라인 3회·오프라인 3회(각 10분), 6/6 유효. 온라인 27.51·27.48·27.44명/분, 오프라인 27.47·27.51·27.57명/분, 중앙값 비율 100.11%(기준 90%). 판정 p95 207.6~269.2ms. 오프라인 큐 290·291·291건을 289·266·281ms에 비움. 온라인 2·3회와 오프라인 1회 동안 정체를 확인하지 못한 다른 부하로 호스트 CPU가 p95 56~58%까지 올랐다. 절대값은 판정 화면 2초 유지가 만든 닫힌 고리 레인 값이고 서버 용량이 아니다.",
+  "collected_at": "2026-12-23T19:20:00Z",
+  "tool": "manual (docs role) — Playwright 산출물을 옮겨 적음"
+}

@@ -641,6 +641,7 @@ Git에 두는 것과 S3 원본 버킷에 두는 것은 나눈다(추천 적용 2
 | 2026-12-17 | 2026-12-17-f084-prequeue-ordering-r1 | Q-T23 | v1 | local-100k | 100,000명, 5,000 RPS | 2,112 | 8.5% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-12-17-f084-prequeue-ordering-r1/ |
 | 2026-12-17 | 2026-12-17-f084-prequeue-ordering-r2 | Q-T23 | v1 | local-100k | 100,000명, 5,000 RPS | 1,887 | 6.2% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-12-17-f084-prequeue-ordering-r2/ |
 | 2026-12-17 | 2026-12-17-f084-prequeue-ordering-r3 | Q-T23 | v1 | local-100k | 100,000명, 5,000 RPS | 2,293 | 3.4% | 무효(발생기 0: 발생기가 반복을 시작하지 못함(droppe) | 측정함 | - | perf-ledger/runs/2026-12-17-f084-prequeue-ordering-r3/ |
+| 2026-12-24 | 2026-12-24-f059-k10-r7 | O-T41 | v1 | local-chromium | - | - | - | pass | 측정함 | - | perf-ledger/runs/2026-12-24-f059-k10-r7/ |
 | 2026-12-24 | 2026-12-24-f081-lab-warm-r2 | FE-T10 | v1 | local-lab | - | - | - | fail | 측정함 | - | perf-ledger/runs/2026-12-24-f081-lab-warm-r2/ |
 <!-- ledger:end -->
 
