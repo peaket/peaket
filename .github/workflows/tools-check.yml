@@ -42,7 +42,8 @@ jobs:
       # 로컬 클러스터 도구의 클러스터 없는 시험(도구 받기·Strimzi 설치 파일 고치기·공용 차트 렌더·데모 시드, docs/devops.md §3.1 tools-check 행).
       # 배포 구간까지 ci-kind를 미루면서 ci-kind.yml에서 옮겼다(소유자 결정 2026-11-21, ADR-0331 결정 9). 데모 시드 시험(DS-05·06·12)이
       # services/identity-svc/scripts/seed-demo.mjs를 띄우고 그 스크립트가 identity-svc dist를 읽으므로 의존 패키지와 함께 먼저 빌드한다
-      - run: pnpm exec turbo run build --filter=@peaket/identity-svc...
+      # 이미지 처리 대역 시험(WI-11)은 core-svc dist의 진짜 image-worker·클라이언트를 읽으므로 core-svc도 함께 빌드한다
+      - run: pnpm exec turbo run build --filter=@peaket/identity-svc... --filter=@peaket/core-svc...
         id: build-identity
         if: ${{ !cancelled() && steps.install.outcome == 'success' }}
       - run: node --test "tools/local/*.test.mjs"
