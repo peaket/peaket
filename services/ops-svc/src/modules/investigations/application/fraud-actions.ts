@@ -20,6 +20,7 @@ import {
 } from '../domain/fraud-action.js';
 import type { FraudCaseEventRecord, FraudCaseRecord, FraudClusterMemberRecord, FraudSnapshotRecord } from '../domain/investigation.js';
 import { bareProblem, asBareProblem } from './bare-problem.js';
+import { allItems, SWEEP_PAGE } from './list-pages.js';
 import { addBusinessDays, weekendOnlyCalendar, type ApprovalFailureCases, type BusinessCalendar } from '../../cases/index.js';
 import { FRAUD_RESTRICTION_REASON_CODE, FraudApprovalConflictError, FraudCaseConflictError } from '../domain/ports.js';
 import type {
@@ -1170,16 +1171,26 @@ export class FraudActions {
     return next;
   }
 
+  /** 기한이 dueToMs까지인 열린 승인을 기한 순으로 끝까지 읽는다. 도는 사이 닫힌 행이 있어도 다음 쪽이 밀리지 않는다 */
+  async *#openApprovalsDue(dueToMs: number): AsyncGenerator<FraudApprovalRecord> {
+    let after: { dueAtMs: number; approvalId: string } | undefined;
+    for (;;) {
+      const page = await this.d.approvals.listDue({ status: ['PENDING_APPROVAL', 'FAILED'], dueToMs, ...(after ? { after } : {}), limit: SWEEP_PAGE });
+      const last = page.at(-1);
+      const next = last && { dueAtMs: last.dueAtMs, approvalId: last.approvalId };
+      yield* page;
+      if (!next || page.length < SWEEP_PAGE) return;
+      after = next;
+    }
+  }
+
   async expireDue(nowMs: number): Promise<number> {
     let n = 0;
-    const rows = await this.d.approvals.list({ status: ['PENDING_APPROVAL', 'FAILED'], limit: 1000 });
-    for (const r of rows) {
-      if (r.dueAtMs > nowMs) continue;
+    for await (const r of this.#openApprovalsDue(nowMs)) {
       const c = await this.d.store.getCase(r.caseId);
       if (c && (await this.#expireApproval(r, c, nowMs))) n += 1;
     }
-    const cases = await this.d.store.listCases({ limit: 1000 });
-    for (const c of cases.items) {
+    for await (const c of allItems((p) => this.d.store.listCases(p))) {
       const schedule = await this.#schedule(c.eventId);
       const entryOpensAtMs = schedule?.entryOpensAtMs ?? null;
       const due = active(c).filter((m) => {
@@ -1217,9 +1228,8 @@ export class FraudActions {
 
   async notifyDeadlines(nowMs: number): Promise<number> {
     let n = 0;
-    const rows = await this.d.approvals.list({ status: ['PENDING_APPROVAL', 'FAILED'], limit: 1000 });
     const recipients = this.d.approverDirectory ? [...new Set(await this.d.approverDirectory.listEligible())] : [];
-    for (const r of rows) {
+    for await (const r of this.#openApprovalsDue(nowMs + CANCEL_NOTICE_LEADS_MS[0]!)) {
       if (r.action !== 'CANCEL_TICKETS') continue;
       const c = await this.d.store.getCase(r.caseId);
       if (!c) continue;
@@ -1238,8 +1248,7 @@ export class FraudActions {
 
   async closeDueCases(nowMs: number): Promise<number> {
     let n = 0;
-    const cases = await this.d.store.listCases({ status: ['ACTIONED'], limit: 1000 });
-    for (const c of cases.items) {
+    for await (const c of allItems((p) => this.d.store.listCases({ status: ['ACTIONED'], ...p }))) {
       const open = c.approvalId ? await this.d.approvals.get(c.approvalId) : null;
       const r = this.#domain(() => closeActionedCaseIfDue({ case: c, nowMs, openApproval: open !== null && openStatuses.includes(open.status) }));
       if (!r.close) continue;

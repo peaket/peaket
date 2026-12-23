@@ -763,6 +763,24 @@ describe('F-04-13 FRAUD_ACTION 조치·승인', () => {
     clock.advance(NOW - clock.now());
   });
 
+  test('FX-T12 93 사건이 1,000건을 넘어도 가장 새 사건의 잠금 사본을 풀고 이의 창이 지난 사건을 닫는다', async () => {
+    const who = investigator();
+    const older: FraudCaseRecord[] = [];
+    try {
+      // 먼저 만든 사건 1,001건(할 일 없음) 뒤에 할 일이 있는 사건 하나를 둔다
+      for (let i = 0; i < 1_001; i += 1) older.push(await seedCase({ status: 'ACTIONED', createdAtMs: NOW - 90 * DAY + i, members: [memberOf(A(95), { appealResult: 'REJECTED', actionNotifiedAtMs: NOW - DAY })] }));
+      const newest = await seedCase({ status: 'ACTIONED', createdAtMs: NOW, members: [memberOf(A(96), { appealResult: 'REJECTED', actionNotifiedAtMs: NOW - 31 * DAY, lockExpiresAtMs: NOW - 1 })] });
+      seedTicket({ ticketId: T(96), payerAccountId: A(96) });
+      await tick('expireDue');
+      expect(appealCopies.some((x) => x.caseId === newest.caseId && x.accountId === A(96) && x.lockActive === false)).toBe(true);
+      await tick('closeDueCases');
+      expect(json(await getCase(newest.caseId, who)).closedAt).toBeTruthy();
+      expect(json(await getCase(older[0]!.caseId, who)).closedAt).toBeNull();
+    } finally {
+      for (const c of older) store.cases.delete(c.caseId);
+    }
+  });
+
   test('FX-T12 54 [ASVS v5.0.0-2.1.3] 이용 제한 끝은 요청 + 1년을 넘지 못하고 표 취소는 마감 전에만 된다', async () => {
     const who = investigator();
     const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(100), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });

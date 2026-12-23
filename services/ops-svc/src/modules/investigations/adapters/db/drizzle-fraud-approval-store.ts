@@ -137,6 +137,23 @@ export class DrizzleFraudApprovalStore implements FraudApprovalStore {
     return out;
   }
 
+  // 기한은 밀리초까지만 쓰므로(request) 앞 쪽 마지막 행의 기한을 그대로 견줘도 빠지는 행이 없다
+  async listDue(q: Parameters<FraudApprovalStore['listDue']>[0]): Promise<FraudApprovalRecord[]> {
+    const rows = await this.database.pool.query(
+      `select id from approval_request
+       where kind = 'FRAUD_ACTION' and status = any($1) and due_at <= $2
+         and ($3::timestamptz is null or (due_at, id) > ($3::timestamptz, $4::uuid))
+       order by due_at, id limit $5`,
+      [q.status, new Date(q.dueToMs), q.after ? new Date(q.after.dueAtMs) : null, q.after?.approvalId ?? null, q.limit],
+    );
+    const out: FraudApprovalRecord[] = [];
+    for (const r of rows.rows) {
+      const found = await this.get(r.id);
+      if (found) out.push(found);
+    }
+    return out;
+  }
+
   async setStatus(i: {
     approvalId: string;
     status: FraudApprovalRecord['status'];

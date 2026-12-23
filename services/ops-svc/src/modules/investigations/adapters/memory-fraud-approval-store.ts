@@ -46,6 +46,13 @@ export class MemoryFraudApprovalStore implements FraudApprovalStore {
       .sort((a, b) => (b.requestedAtMs ?? b.nowMs ?? 0) - (a.requestedAtMs ?? a.nowMs ?? 0))
       .slice(0, q.limit);
   }
+  async listDue(q: Parameters<FraudApprovalStore['listDue']>[0]): Promise<FraudApprovalRecord[]> {
+    const order = (a: { dueAtMs: number; approvalId: string }, b: { dueAtMs: number; approvalId: string }) => a.dueAtMs - b.dueAtMs || (a.approvalId < b.approvalId ? -1 : a.approvalId > b.approvalId ? 1 : 0);
+    return [...this.records.values()]
+      .filter((r) => q.status.includes(r.status) && r.dueAtMs <= q.dueToMs && (q.after === undefined || order(r, q.after) > 0))
+      .sort(order)
+      .slice(0, q.limit);
+  }
   async setStatus(i: {
     approvalId: string;
     status: FraudApprovalRecord['status'];

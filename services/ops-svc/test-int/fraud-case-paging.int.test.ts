@@ -80,7 +80,7 @@ describe('FIX-case-list-cursor 사건 목록 쪽 넘김', () => {
       expect(page.items.slice(0, 3).map((c) => c.caseId)).toEqual([idAt(2), idAt(3), idAt(4)]);
       expect(page.items).toHaveLength(CREATED.length - 2);
       for (const cursor of [randomUUID(), 'not-a-cursor']) {
-        await expect(store().listCases({ eventId: EVENT, limit: 20, cursor }), cursor).rejects.toMatchObject({ code: 'CASE_CURSOR_INVALID' });
+        await expect(store().listCases({ eventId: EVENT, limit: 20, cursor }), cursor).rejects.toMatchObject({ code: 'LIST_CURSOR_INVALID' });
       }
     });
   }

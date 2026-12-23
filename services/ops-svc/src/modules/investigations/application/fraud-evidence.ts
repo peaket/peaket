@@ -53,9 +53,13 @@ import type {
   MalwareScanner,
 } from '../domain/ports.js';
 import { asBareProblem, bareProblem } from './bare-problem.js';
+import { allItems, readAll, withCursorProblem } from './list-pages.js';
 
 const DAY = 86_400_000;
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
+const invalidCursor = () => bareProblem('invalid-cursor', 400, '커서가 올바르지 않습니다');
+/** 회차의 외부 게시물 전부(최신순). 증거·내보내기에서 일부가 조용히 빠지지 않게 끝까지 읽는다 */
+const postsOf = (store: Pick<FraudEvidenceStore, 'listPosts'>, eventId: string): Promise<ExternalPostRecord[]> => readAll((p) => store.listPosts({ eventId, ...p }));
 const active = (c: FraudCaseRecord) => c.members.filter((m) => m.removedAtMs === null);
 const contentTypeOf = (key: string): string => (key.endsWith('.pdf') ? 'application/pdf' : key.endsWith('.jpg') ? 'image/jpeg' : 'image/png');
 const viewKeyOf = (postId: string): string => `captures/${postId}/view.png`;
@@ -130,7 +134,7 @@ export class EvidenceBundles {
   }
 
   async list(_actor: { accountId: string; role: string }, q: { eventId: string; cursor?: string; limit: number }): Promise<{ items: Record<string, unknown>[]; nextCursor: string | null }> {
-    const page = await this.d.store.listBundles(q);
+    const page = await withCursorProblem(this.d.store.listBundles(q), invalidCursor);
     return { items: page.items.map((b) => this.#summaryView(b)), nextCursor: page.nextCursor };
   }
 
@@ -268,8 +272,7 @@ export class EvidenceBundles {
     const nowMs = this.d.now();
     const detail: Record<string, unknown> = {};
     if (count > EXPORT_VOLUME_CHECK) detail.volumeCheck = 'INV_EXPORT_VOLUME';
-    const postsPage = await this.d.store.listPosts({ eventId: bundle.eventId, limit: 1000 });
-    const posts = postsPage.items;
+    const posts = await postsOf(this.d.store, bundle.eventId);
 
     // AUTHORITY: 승인된 기관 요청 범위 안의 행만 골라 제출 파일을 만들고, 그 요청에 첨부한다.
     if (body.kind === 'AUTHORITY') {
@@ -453,7 +456,7 @@ export class EvidenceBundles {
       return false;
     }
     const cluster = await this.d.cases.getCluster(c.clusterId);
-    const posts = await this.d.store.listPosts({ eventId: c.eventId, limit: 1000 });
+    const posts = await postsOf(this.d.store, c.eventId);
     const files: { name: string; bytes: Uint8Array }[] = [];
     for (const f of inventory.files) files.push({ name: `records/${f.table}.arrow`, bytes: f.arrow });
     const caseForBundle = {
@@ -484,7 +487,7 @@ export class EvidenceBundles {
     files.push({ name: 'cluster.json', bytes: Buffer.from(canonicalJson(cluster ?? { clusterId: c.clusterId }), 'utf8') });
     files.push({ name: 'snapshots.json', bytes: Buffer.from(canonicalJson(inventory.snapshots), 'utf8') });
     files.push({ name: 'queries.json', bytes: Buffer.from(canonicalJson({ files: inventory.files.map((f) => ({ table: f.table, sql: f.sql })) }), 'utf8') });
-    for (const p of posts.items) {
+    for (const p of posts) {
       const capture = await this.d.captures.get(p.captureKey);
       if (capture) {
         const ext = p.captureKey.endsWith('.pdf') ? 'pdf' : p.captureKey.endsWith('.jpg') ? 'jpg' : 'png';
@@ -564,8 +567,8 @@ export class EvidenceBundles {
   }
 
   async #findBundleForCase(c: FraudCaseRecord): Promise<EvidenceBundleRecord | null> {
-    const page = await this.d.store.listBundles({ eventId: c.eventId, limit: 1000 });
-    return page.items.find((b) => b.caseId === c.caseId) ?? null;
+    for await (const b of allItems((p) => this.d.store.listBundles({ eventId: c.eventId, ...p }))) if (b.caseId === c.caseId) return b;
+    return null;
   }
 
   async #autoCreateCase(c: FraudCaseRecord, actorId: string | null): Promise<void> {
@@ -770,7 +773,7 @@ export class ExternalPosts {
   }
 
   async list(actor: { accountId: string; role: string }, q: { eventId: string; cursor?: string; limit: number }): Promise<{ items: Record<string, unknown>[]; nextCursor: string | null }> {
-    const page = await this.d.store.listPosts(q);
+    const page = await withCursorProblem(this.d.store.listPosts(q), invalidCursor);
     await this.d.access.record({ accountId: actor.accountId, role: actor.role, action: 'EXTERNAL_POST', eventId: q.eventId, rows: page.items.length, detail: { operation: 'LIST' }, outcome: 'ALLOWED' });
     return { items: page.items.map((p) => this.#postView(p)), nextCursor: page.nextCursor };
   }
@@ -833,14 +836,13 @@ export class ExternalPosts {
   }
 
   async postSeatTicketIds(eventId: string): Promise<readonly string[]> {
-    const page = await this.d.store.listPosts({ eventId, limit: 1000 });
-    return [...new Set(page.items.flatMap((p) => p.matchedTicketIds))];
+    return [...new Set((await postsOf(this.d.store, eventId)).flatMap((p) => p.matchedTicketIds))];
   }
 
   async #postMatched(post: ExternalPostRecord, matched: readonly { ticketId: string; accountId: string; seatLabel: string }[]): Promise<void> {
     const accounts = [...new Set(matched.map((m) => m.accountId))];
-    const open = await this.d.cases.listCases({ eventId: post.eventId, status: ['INVESTIGATING', 'APPEAL_PENDING', 'DECISION_PENDING', 'ACTIONED', 'OBJECTED'], limit: 1000 });
-    for (const c of open.items) {
+    const status = ['INVESTIGATING', 'APPEAL_PENDING', 'DECISION_PENDING', 'ACTIONED', 'OBJECTED'] as const;
+    for await (const c of allItems((p) => this.d.cases.listCases({ eventId: post.eventId, status, ...p }))) {
       if (!active(c).some((m) => accounts.includes(m.accountId))) continue;
       if (c.events.some((e) => e.kind === 'POST_MATCHED' && e.detail?.postId === post.postId)) continue;
       const event = {

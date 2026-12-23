@@ -18,6 +18,7 @@ import {
   type FraudCaseStatus,
   type FraudClusterMemberRecord,
   type FraudClusterRecord,
+  InvalidListCursorError,
   type FraudLabels,
   type FraudSnapshotRecord,
   type InvestigationAccessLog,
@@ -106,9 +107,16 @@ class EvidenceStoreFake {
     const b = this.bundles.get(bundleId);
     return b ? { ...b, files: [...(b.files ?? [])] } : null;
   }
+  /** 실제 저장소와 같게, 목록에 없는 커서는 InvalidListCursorError다(짝: test-int/fraud-list-paging.int.test.ts) */
+  private afterCursor(ids: readonly string[], cursor: string | undefined): number {
+    if (cursor === undefined) return 0;
+    const at = ids.indexOf(cursor);
+    if (at < 0) throw new InvalidListCursorError();
+    return at + 1;
+  }
   async listBundles(q: { eventId: string; cursor?: string; limit: number }) {
-    const items = [...this.bundles.values()].filter((b) => b.eventId === q.eventId).sort((a, b) => b.createdAtMs - a.createdAtMs);
-    const after = q.cursor ? items.filter((b) => b.bundleId > q.cursor!) : items;
+    const items = [...this.bundles.values()].filter((b) => b.eventId === q.eventId).sort((a, b) => b.createdAtMs - a.createdAtMs || (a.bundleId < b.bundleId ? -1 : 1));
+    const after = items.slice(this.afterCursor(items.map((b) => b.bundleId), q.cursor));
     const page = after.slice(0, q.limit);
     return { items: page.map((b) => ({ ...b })), nextCursor: after.length > q.limit ? page[page.length - 1]!.bundleId : null };
   }
@@ -202,8 +210,8 @@ class EvidenceStoreFake {
     return p ? { ...p } : null;
   }
   async listPosts(q: { eventId: string; cursor?: string; limit: number }) {
-    const items = [...this.posts.values()].filter((p) => p.eventId === q.eventId).sort((a, b) => b.createdAtMs - a.createdAtMs);
-    const after = q.cursor ? items.filter((p) => p.postId > q.cursor!) : items;
+    const items = [...this.posts.values()].filter((p) => p.eventId === q.eventId).sort((a, b) => b.createdAtMs - a.createdAtMs || (a.postId < b.postId ? -1 : 1));
+    const after = items.slice(this.afterCursor(items.map((p) => p.postId), q.cursor));
     const page = after.slice(0, q.limit);
     return { items: page.map((p) => ({ ...p })), nextCursor: after.length > q.limit ? page[page.length - 1]!.postId : null };
   }
@@ -681,7 +689,7 @@ afterAll(async () => {
 });
 
 afterEach(() => {
-  // 대량 PROMOTER 시험이 실패해도 10,001건이 뒤 시험의 1,000건 상한을 밀지 않게 한다.
+  // 대량 PROMOTER 시험이 실패해도 10,001건을 뒤 시험의 정비가 훑지 않게 한다.
   for (const [id, c] of cases.cases) if (c.eventId === EVENT_BULK) cases.cases.delete(id);
 });
 
@@ -715,6 +723,15 @@ beforeEach(() => {
 });
 
 describe('F-04-14 HTTP', () => {
+  test('FX-T13 92 증거 묶음·외부 게시물 목록의 모르는 커서는 빈 목록이 아니라 400 invalid-cursor다', async () => {
+    const who = investigator();
+    for (const path of ['evidence-bundles', 'external-posts']) {
+      const res = await send('GET', `/v1/ops/${path}?eventId=${EVENT}&cursor=${randomUUID()}`, who);
+      expect(res.statusCode, res.payload).toBe(400);
+      expect(String(json(res).type)).toContain('invalid-cursor');
+    }
+  });
+
   test('FX-T13 ④ [ASVS v5.0.0-16.4.2] 처음 ACTIONED가 되면 증거 묶음이 자동으로 생기고 CLEARED 사건은 409다', async () => {
     const who = investigator();
     const approver = commander();
@@ -1335,7 +1352,7 @@ describe('F-04-14 HTTP', () => {
     const six = await exportBundle(bundleId, who, { kind: 'PROMOTER', reason: '여섯 번째' });
     expect(six.statusCode).toBe(200);
     expect(JSON.stringify(access.records.at(-1))).toContain('INV_EXPORT_VOLUME');
-    // 뒤 시험의 expireDue가 1,000건 상한에 밀리지 않게 대량 회차 사건을 시험 저장소에서 지운다.
+    // 뒤 시험의 정비가 대량 회차 사건 만 건까지 훑지 않게 시험 저장소에서 지운다.
     for (const [id, c] of cases.cases) if (c.eventId === EVENT_BULK) cases.cases.delete(id);
   }, 120_000);
 

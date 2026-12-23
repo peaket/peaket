@@ -750,7 +750,7 @@ stateDiagram-v2
 
 | 메서드 | 경로 | 하는 일 | 규칙 |
 | --- | --- | --- | --- |
-| GET | `/v1/ops/fraud-clusters?eventId=` | 회차의 최신 생성 판 후보 묶음 목록(SCR-070 ②) | 계정 수, 구매 수 대 한도, 공유 속성 종류, 근거 신호, 점수 범주. 점수 원값·가중치는 싣지 않는다. 정렬은 `sort`, 커서로 나눈다. 아직 없으면 빈 목록 |
+| GET | `/v1/ops/fraud-clusters?eventId=` | 회차의 최신 생성 판 후보 묶음 목록(SCR-070 ②) | 계정 수, 구매 수 대 한도, 공유 속성 종류, 근거 신호, 점수 범주. 점수 원값·가중치는 싣지 않는다. 정렬은 `sort`, 커서로 나눈다. 커서는 고른 정렬에서 앞 쪽 마지막 묶음 바로 뒤부터 잇고, 그 회차의 최신 판에 없는 커서(넘기는 사이 새 판이 나온 때도)는 400 `invalid-cursor`라 첫 쪽부터 다시 읽는다(추천 적용 2026-12-24, FIX-fraud-list-paging-2026-12-24). 아직 없으면 빈 목록 |
 | GET | `/v1/ops/fraud-clusters/{clusterId}` | 묶음 상세 | 계정 ID 목록과 계정마다의 근거 신호 |
 | GET | `/v1/ops/events/{eventId}/fraud-overview` | 회차 머리(SCR-070 머리·①): 마지막 기록 고정 판(판·고정 시각·해시·늦은 적재), 마지막 후보 계산(판·상태·시작과 끝·묶음 수·자동 다시 시도 횟수), 요약 집계(묶음 수·사건 수·상태별 수·취소한 표 수·제한한 계정 수·소명 인정 비율), 취소 마감, 원천 보존 끝 | 조사관만 보므로 칸을 합치지 않는다. 온세일 윈도우 전이면 판과 계산이 null인 200이다(추천 적용 2026-10-31, ADR-0171, FRN-070) |
 | POST | `/v1/ops/events/{eventId}/fraud-cluster-runs` | 실패한 후보 계산 다시 돌리기(SCR-070 ① [ 다시 돌리기 ]) | 마지막 시도가 FAILED이고 자동 다시 시도(셋 [가정])가 다 끝났을 때만, 같은 판의 새 시도 행으로 다시 돌린다(실패 이력이 남는다, docs/data.md `fraud_cluster_run` 기본 키 (event_id, generation, attempt)). 실행 중이면 409 `fraud-run-in-progress`, 자동 다시 시도가 남았으면 409 `fraud-run-retrying`, 마지막이 DONE이면 409 `fraud-run-not-failed`, 원천이 만료됐으면 410 `investigation-source-expired`. 202로 받고 `ops_event` FRAUD_CLUSTER_RUN(trigger MANUAL)을 남긴다(추천 적용 2026-10-31, ADR-0171, FRN-070) |
@@ -768,7 +768,7 @@ stateDiagram-v2
 | POST | `/v1/ops/fraud-cases/{caseId}/evidence-bundles` | 증거 묶음 만들기(사유) | ACTIONED·OBJECTED·REVERSED만(그 밖은 409 `case-not-actioned`). 만드는 중으로 답한다 |
 | POST | `/v1/ops/evidence-bundles/{bundleId}/hold-end-requests` | 분쟁·수사 보존의 끝 요청(근거) | 조사관. 확인 전에는 파기 시계가 돌지 않는다. 기다리는 요청이 있으면 409, OBJECTION이면 422 |
 | POST | `/v1/ops/evidence-bundles/{bundleId}/hold-end-confirmations` | 보존 끝 확인 | `x-peaket-roles: [commander]`, 요청자가 아닌 사람, 재인증. 조사관 지정은 필요 없고 묶음 파일은 보이지 않는다. 확인하면 `hold_ended_at`과 `HOLD_ENDED`가 남는다(추천 적용 2026-10-31, ADR-0171) |
-| GET | `/v1/ops/evidence-bundles?eventId=` | 회차의 증거 묶음 목록(원천이 만료된 회차에서도 남는다) | 줄마다 요약(`EvidenceBundleSummary`: ID·사건·상태·묶음 해시·보존 이유·만든 시각)만 주고 파일 목록·해시·관리 연속성 기록은 주지 않아, 목록을 보는 것은 열람(`VIEWED`)이 아니다. 파기된 묶음은 DISPOSED다(추천 적용 2026-10-31, ADR-0171, FRN-070) |
+| GET | `/v1/ops/evidence-bundles?eventId=` | 회차의 증거 묶음 목록(원천이 만료된 회차에서도 남는다) | 줄마다 요약(`EvidenceBundleSummary`: ID·사건·상태·묶음 해시·보존 이유·만든 시각)만 주고 파일 목록·해시·관리 연속성 기록은 주지 않아, 목록을 보는 것은 열람(`VIEWED`)이 아니다. 파기된 묶음은 DISPOSED다(추천 적용 2026-10-31, ADR-0171, FRN-070). 최신순이고 커서 규칙은 사건 목록과 같다. 외부 게시물 목록도 같다(추천 적용 2026-12-24, FIX-fraud-list-paging-2026-12-24) |
 | GET | `/v1/ops/evidence-bundles/{bundleId}` | 증거 묶음 보기(파일 목록·해시·관리 연속성 기록) | 열람마다 `VIEWED`. 파기된 묶음은 410 |
 | POST | `/v1/ops/evidence-bundles/{bundleId}/exports` | 내보내기(양식 `AUTHORITY`·`COMPLAINT`·`PROMOTER`, 사유) | `AUTHORITY`는 자료 요청 번호 필수(없으면 422), 결과는 그 요청의 제출 파일. `COMPLAINT`는 고소·고발용 `ComplaintPacket` JSON을 바로 주고 개인정보 칸이 없다(ADR-0173 결정 6). `PROMOTER`는 회차 집계 CSV를 바로 준다. 봉인 전 409, 파기 410 |
 

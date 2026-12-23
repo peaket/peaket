@@ -32,6 +32,10 @@ export interface InvestigationStore {
   latestRun(eventId: string): Promise<FraudRunRecord | null>;
   listRuns(eventId: string): Promise<FraudRunRecord[]>;
   putClusters(eventId: string, generation: number, clusters: readonly FraudClusterRecord[], ruleVersion: string): Promise<void>;
+  /**
+   * 정렬: SCORE_DESC는 점수 범주·구매 수, PURCHASE_RATIO_DESC는 구매 수 ÷ 한도·점수 범주·구매 수, LATEST는 만든 시각이 앞서고 끝은 늘 묶음 ID다.
+   * 커서는 앞 쪽의 마지막 묶음 ID이고, 다음 쪽은 같은 정렬에서 그 묶음 바로 뒤부터다. 그 회차·판에 없는 커서면 InvalidListCursorError를 던진다
+   */
   listClusters(q: {
     eventId: string;
     generation: number;
@@ -47,7 +51,7 @@ export interface InvestigationStore {
   findCaseByCluster(clusterId: string): Promise<FraudCaseRecord | null>;
   /**
    * 만든 시각, 사건 ID 순. 커서는 앞 쪽의 마지막 사건 ID이고, 다음 쪽은 그 사건의 저장된 (만든 시각, ID) 바로 뒤부터다.
-   * 모르는 커서면 InvalidCaseCursorError를 던진다(빈 쪽을 주면 목록이 끝난 것으로 보인다)
+   * 모르는 커서면 InvalidListCursorError를 던진다(빈 쪽을 주면 목록이 끝난 것으로 보인다)
    */
   listCases(q: {
     eventId?: string;
@@ -125,12 +129,12 @@ export class CaseAlreadyExistsError extends Error {
   }
 }
 
-/** 사건 목록의 커서가 가리키는 사건이 없다. DB 판과 메모리 판이 같은 이름을 쓴다 */
-export class InvalidCaseCursorError extends Error {
-  readonly code = 'CASE_CURSOR_INVALID';
+/** 목록의 커서가 가리키는 행이 그 목록에 없다. DB 판과 메모리 판이 같은 이름을 쓴다 */
+export class InvalidListCursorError extends Error {
+  readonly code = 'LIST_CURSOR_INVALID';
   constructor() {
-    super('사건 목록의 커서가 올바르지 않습니다');
-    this.name = 'InvalidCaseCursorError';
+    super('목록의 커서가 올바르지 않습니다');
+    this.name = 'InvalidListCursorError';
   }
 }
 
@@ -492,6 +496,8 @@ export interface FraudApprovalStore {
   ): Promise<{ replayed: boolean }>;
   get(approvalId: string): Promise<FraudApprovalRecord | null>;
   list(q: { status?: readonly string[]; requesterId?: string; awaitingApprover?: string; limit: number }): Promise<FraudApprovalRecord[]>;
+  /** 기한이 dueToMs까지인 승인을 기한 순(같으면 ID 순)으로 준다. 다음 쪽은 after에 앞 쪽의 마지막 행을 넘긴다 */
+  listDue(q: { status: readonly string[]; dueToMs: number; after?: { dueAtMs: number; approvalId: string }; limit: number }): Promise<FraudApprovalRecord[]>;
   setStatus(i: {
     approvalId: string;
     status: import('./fraud-action.js').FraudApprovalStatus;
@@ -741,6 +747,7 @@ export interface FraudEvidenceStore {
   readonly auditsWrites: boolean;
   putBundle(b: EvidenceBundleRecord, c: Omit<CustodyRecord, 'seq' | 'prevHash' | 'rowHash'>, o?: { idem?: IdempotentWrite; result?: unknown }): Promise<{ replayed: boolean; result?: unknown }>;
   getBundle(bundleId: string): Promise<EvidenceBundleRecord | null>;
+  /** 최신순(같은 시각이면 ID 순). 커서는 앞 쪽의 마지막 묶음 ID이고, 그 회차에 없는 커서면 InvalidListCursorError를 던진다 */
   listBundles(q: { eventId: string; cursor?: string; limit: number }): Promise<{ items: EvidenceBundleRecord[]; nextCursor: string | null }>;
   /** 사건 상세 evidenceBundleIds를 만든 순서로 준다(IR-07). 없으면 listBundles를 페이지로 읽어 만든 순서로 정렬한다. */
   listBundleIdsForCase?(eventId: string, caseId: string): Promise<readonly string[]>;
@@ -756,6 +763,7 @@ export interface FraudEvidenceStore {
   listClosedCases(eventId: string): Promise<FraudCaseRecord[]>;
   putPost(p: ExternalPostRecord, o?: { idem?: IdempotentWrite; result?: unknown }): Promise<{ replayed: boolean; result?: unknown }>;
   getPost(postId: string): Promise<ExternalPostRecord | null>;
+  /** 최신순(같은 시각이면 ID 순). 커서 규칙은 listBundles와 같다 */
   listPosts(q: { eventId: string; cursor?: string; limit: number }): Promise<{ items: ExternalPostRecord[]; nextCursor: string | null }>;
   updatePost(p: ExternalPostRecord): Promise<boolean>;
   listPendingScans(limit: number): Promise<ExternalPostRecord[]>;

@@ -742,12 +742,14 @@ describe('F-04-12 조사 HTTP', () => {
     expect(json(detail).snapshot).toMatchObject({ version: 1, invHash: hex('b') });
   });
 
-  test('FX-T12 ㊼ 사건 목록의 모르는 커서는 빈 목록이 아니라 400 invalid-cursor다', async () => {
+  test('FX-T12 ㊼ 사건·후보 묶음 목록의 모르는 커서는 빈 목록이 아니라 400 invalid-cursor다', async () => {
     const who = investigator();
-    for (const cursor of ['0194b210-0000-7000-8000-00000000ffff', 'not-a-cursor']) {
-      const res = await send('GET', `/v1/ops/fraud-cases?eventId=${EVENT}&cursor=${cursor}`, who);
-      expect(res.statusCode, res.payload).toBe(400);
-      expect(String(json(res).type)).toContain('invalid-cursor');
+    for (const path of ['fraud-cases', 'fraud-clusters']) {
+      for (const cursor of ['0194b210-0000-7000-8000-00000000ffff', 'not-a-cursor']) {
+        const res = await send('GET', `/v1/ops/${path}?eventId=${EVENT}&cursor=${cursor}`, who);
+        expect(res.statusCode, res.payload).toBe(400);
+        expect(String(json(res).type)).toContain('invalid-cursor');
+      }
     }
   });
 

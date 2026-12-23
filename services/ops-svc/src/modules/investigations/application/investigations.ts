@@ -19,7 +19,8 @@ import {
   type FraudRunRecord,
   type FraudSnapshotRecord,
 } from '../domain/investigation.js';
-import { CaseAlreadyExistsError, InvalidCaseCursorError, type CaseAuditRecord, type IdempotentWrite } from '../domain/ports.js';
+import { CaseAlreadyExistsError, type CaseAuditRecord, type IdempotentWrite } from '../domain/ports.js';
+import { allItems, withCursorProblem } from './list-pages.js';
 import type {
   FraudAlerts,
   FraudAppealCopies,
@@ -144,6 +145,7 @@ function objectionNoteOf(c: FraudCaseRecord, accountId: string): string | null {
 }
 const etag = (version: number): string => `"${version}"`;
 const activeMembers = (c: FraudCaseRecord) => c.members.filter((m) => m.removedAtMs === null);
+const invalidCursor = () => problem('invalid-cursor', 400, '커서가 올바르지 않습니다');
 const caseTicketCount = (c: FraudCaseRecord): number => activeMembers(c).reduce((n, m) => n + m.ticketCount, 0);
 type AccessLine = Parameters<InvestigationAccessLog['record']>[0];
 const uniqueViolation = (e: unknown): boolean => {
@@ -365,15 +367,14 @@ export class Investigations {
   async overview(actor: FraudActor, eventId: string): Promise<Record<string, unknown>> {
     await this.authorize(actor, 'FRAUD_OVERVIEW', { eventId });
     const schedule = await this.#schedule(eventId);
-    const [snapshot, run, counts, cases] = await Promise.all([
+    const [snapshot, run, counts] = await Promise.all([
       this.d.store.latestSnapshot(eventId),
       this.d.store.latestRun(eventId),
       this.d.store.countCases(eventId),
-      this.d.store.listCases({ eventId, limit: 1000 }),
     ]);
     let accepted = 0;
     let judged = 0;
-    for (const c of cases.items) {
+    for await (const c of allItems((p) => this.d.store.listCases({ eventId, ...p }))) {
       for (const m of c.members) {
         if (m.appealResult === 'ACCEPTED') accepted += 1;
         if (m.appealResult === 'ACCEPTED' || m.appealResult === 'REJECTED') judged += 1;
@@ -408,7 +409,7 @@ export class Investigations {
     await this.authorize(actor, 'FRAUD_CLUSTER_LIST', { eventId: q.eventId });
     const lastRun = await this.d.store.latestRun(q.eventId);
     const generation = lastRun?.generation ?? 1;
-    const page = await this.d.store.listClusters({ ...q, generation });
+    const page = await withCursorProblem(this.d.store.listClusters({ ...q, generation }), invalidCursor);
     const items = await Promise.all(
       page.items.map(async (c) => {
         const found = await this.d.store.findCaseByCluster(c.clusterId);
@@ -518,10 +519,7 @@ export class Investigations {
     q: { eventId?: string; status?: readonly FraudCaseRecord['status'][]; cursor?: string; limit: number },
   ): Promise<Record<string, unknown>> {
     await this.authorize(actor, 'FRAUD_CASE_LIST', q.eventId ? { eventId: q.eventId } : {});
-    const page = await this.d.store.listCases(q).catch((e: unknown) => {
-      if (e instanceof InvalidCaseCursorError) throw problem('invalid-cursor', 400, '커서가 올바르지 않습니다');
-      throw e;
-    });
+    const page = await withCursorProblem(this.d.store.listCases(q), invalidCursor);
     const items = page.items.map((c) => this.caseView(c, this.d.now()));
     await this.allow(actor, 'FRAUD_CASE_LIST', q.eventId ? { eventId: q.eventId } : {}, items.length);
     return { items, nextCursor: page.nextCursor };

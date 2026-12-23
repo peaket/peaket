@@ -1,7 +1,7 @@
 // F-04-12 조사 저장소 Drizzle 판(ops DB, 마이그레이션 0035).
 // 사건 쓰기·감사 기록·멱등 기록은 같은 트랜잭션에 넣는다(IR-10·IR-11).
 import { timingSafeEqual } from 'node:crypto';
-import { and, asc, count, desc, eq, gt, inArray, isNull, sql } from 'drizzle-orm';
+import { and, asc, count, desc, eq, inArray, isNull, sql, type SQL } from 'drizzle-orm';
 import { IdempotencyStore, systemClock, type Database, type DbTransaction } from '@peaket/platform';
 import { appendAuditIn } from '../../../audit/index.js';
 import type {
@@ -23,13 +23,18 @@ import type {
   IdempotentWrite,
   InvestigationStore,
 } from '../../domain/ports.js';
-import { InvalidCaseCursorError } from '../../domain/ports.js';
+import { InvalidListCursorError } from '../../domain/ports.js';
 import { fraudCase, fraudCaseEvent, fraudCluster, fraudClusterMember, fraudClusterRun, fraudSnapshot } from './schema.js';
 
 const OPEN: readonly FraudCaseStatus[] = ['INVESTIGATING', 'APPEAL_PENDING', 'DECISION_PENDING', 'ACTIONED', 'OBJECTED'];
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
-const cmp = (a: string, b: string): number => (a < b ? -1 : a > b ? 1 : 0);
-const scoreRank = (b: FraudClusterRecord['scoreBand']): number => (b === 'HIGH' ? 0 : b === 'MEDIUM' ? 1 : 2);
+const SCORE_RANK = sql`case score_band when 'HIGH' then 0 when 'MEDIUM' then 1 else 2 end`;
+/** 후보 묶음의 정렬 값. 모두 오름차순이 되게 큰 순인 값은 부호를 뒤집는다. 표 이름 없이 열만 적어, 바깥 질의와 커서 하위 질의가 저마다 제 행을 읽는다 */
+const CLUSTER_ORDER: Record<Parameters<InvestigationStore['listClusters']>[0]['sort'], SQL> = {
+  SCORE_DESC: sql`${SCORE_RANK}, -purchase_count, id`,
+  PURCHASE_RATIO_DESC: sql`-coalesce(purchase_count::numeric / nullif(limit_per_person, 0), 'infinity'), ${SCORE_RANK}, -purchase_count, id`,
+  LATEST: sql`-extract(epoch from created_at), id`,
+};
 const ms = (d: Date | null): number | null => (d === null ? null : d.getTime());
 const date = (n: number | null): Date | null => (n === null ? null : new Date(n));
 
@@ -186,15 +191,18 @@ export class DrizzleInvestigationStore implements InvestigationStore {
     cursor?: string;
     limit: number;
   }): Promise<{ items: FraudClusterRecord[]; nextCursor: string | null }> {
-    const order =
-      q.sort === 'LATEST'
-        ? [desc(fraudCluster.createdAt), asc(fraudCluster.id)]
-        : [sql`case ${fraudCluster.scoreBand} when 'HIGH' then 0 when 'MEDIUM' then 1 else 2 end`, desc(fraudCluster.purchaseCount), asc(fraudCluster.id)];
+    const key = CLUSTER_ORDER[q.sort];
+    const inRun = and(eq(fraudCluster.eventId, q.eventId), eq(fraudCluster.generation, q.generation));
+    if (q.cursor !== undefined) {
+      const found = UUID.test(q.cursor) ? await this.db.db.select({ id: fraudCluster.id }).from(fraudCluster).where(and(eq(fraudCluster.id, q.cursor), inRun)).limit(1) : [];
+      if (found.length === 0) throw new InvalidListCursorError();
+    }
     const rows = await this.db.db
       .select()
       .from(fraudCluster)
-      .where(and(eq(fraudCluster.eventId, q.eventId), eq(fraudCluster.generation, q.generation), ...(q.cursor ? [gt(fraudCluster.id, q.cursor)] : [])))
-      .orderBy(...order)
+      // 정렬 값과 커서 비교에 같은 식을 쓴다. 둘이 갈리면 쪽 사이에서 묶음이 빠지거나 겹친다
+      .where(and(inRun, ...(q.cursor === undefined ? [] : [sql`(${key}) > (select ${key} from fraud_cluster where id = ${q.cursor}::uuid)`])))
+      .orderBy(key)
       .limit(q.limit + 1);
     const page = rows.slice(0, q.limit);
     const items: FraudClusterRecord[] = [];
@@ -202,7 +210,6 @@ export class DrizzleInvestigationStore implements InvestigationStore {
       const members = await this.db.db.select().from(fraudClusterMember).where(eq(fraudClusterMember.clusterId, r.id)).orderBy(asc(fraudClusterMember.accountId));
       items.push(clusterOf(r, members));
     }
-    if (q.sort === 'PURCHASE_RATIO_DESC') items.sort((a, b) => b.purchaseCount / b.limitPerPerson - a.purchaseCount / a.limitPerPerson || scoreRank(a.scoreBand) - scoreRank(b.scoreBand) || cmp(a.clusterId, b.clusterId));
     return { items, nextCursor: rows.length > q.limit ? (page.at(-1)?.id ?? null) : null };
   }
   async getCluster(clusterId: string): Promise<FraudClusterRecord | null> {
@@ -274,7 +281,7 @@ export class DrizzleInvestigationStore implements InvestigationStore {
       // 커서 사건의 시각을 DB에서 읽어 견준다. JS로 옮기면 마이크로초가 잘려 같은 밀리초의 사건이 빠지거나 겹친다
       ...(q.cursor === undefined ? [] : [sql`(${fraudCase.createdAt}, ${fraudCase.id}) > (select c.created_at, c.id from fraud_case c where c.id = ${q.cursor}::uuid)`]),
     ];
-    if (q.cursor !== undefined && !(await this.#caseExists(q.cursor))) throw new InvalidCaseCursorError();
+    if (q.cursor !== undefined && !(await this.#caseExists(q.cursor))) throw new InvalidListCursorError();
     const rows = await this.db.db
       .select()
       .from(fraudCase)

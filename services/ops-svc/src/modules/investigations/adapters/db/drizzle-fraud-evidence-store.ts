@@ -1,7 +1,7 @@
 // F-04-14 증거 저장소 Drizzle 판(ops DB, 마이그레이션 0039).
 // 묶음+첫 관리 연속성 행, 내보내기+EXPORTED 행은 같은 트랜잭션에 쓴다.
 // 같은 입력이 다시 오면 idempotency_record에 적힌 처음 결과를 돌려주고, 관리 연속성 행은 묶음마다 해시 사슬로 이어 붙인다.
-import { and, asc, desc, eq, gt, inArray, sql } from 'drizzle-orm';
+import { and, asc, desc, eq, inArray, sql, type SQL } from 'drizzle-orm';
 import { IdempotencyStore, systemClock, type Database, type DbTransaction } from '@peaket/platform';
 import type {
   CustodyRecord,
@@ -12,10 +12,11 @@ import type {
 } from '../../domain/fraud-evidence.js';
 import { custodyRowHash, disposeAfterMs } from '../../domain/fraud-evidence.js';
 import type { FraudCaseRecord } from '../../domain/investigation.js';
-import type { FraudEvidenceStore, IdempotentLookup, IdempotentWrite } from '../../domain/ports.js';
+import { InvalidListCursorError, type FraudEvidenceStore, type IdempotentLookup, type IdempotentWrite } from '../../domain/ports.js';
 import { DrizzleInvestigationStore } from './drizzle-investigation-store.js';
 import { evidenceBundle, evidenceCustodyLog, evidenceExport, externalPost } from './schema.js';
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const ms = (d: Date | null): number | null => (d === null ? null : d.getTime());
 const date = (n: number | null): Date | null => (n === null ? null : new Date(n));
 const parseStored = (ref: string): unknown => {
@@ -80,11 +81,19 @@ export class DrizzleFraudEvidenceStore implements FraudEvidenceStore {
     return rows[0] ? bundleOf(rows[0]) : null;
   }
 
+  /** 최신순 목록에서 커서 행 바로 뒤. 커서 행의 시각을 DB에서 읽어 견주므로 마이크로초가 잘리지 않는다 */
+  async #afterCursor(table: typeof evidenceBundle | typeof externalPost, eventId: string, cursor: string): Promise<SQL> {
+    const found = UUID.test(cursor) ? await this.db.db.select({ id: table.id }).from(table).where(and(eq(table.id, cursor), eq(table.eventId, eventId))).limit(1) : [];
+    if (found.length === 0) throw new InvalidListCursorError();
+    const at = sql`(select c.created_at from ${table} c where c.id = ${cursor}::uuid)`;
+    return sql`(${table.createdAt} < ${at} or (${table.createdAt} = ${at} and ${table.id} > ${cursor}::uuid))`;
+  }
+
   async listBundles(q: { eventId: string; cursor?: string; limit: number }): Promise<{ items: EvidenceBundleRecord[]; nextCursor: string | null }> {
     const rows = await this.db.db
       .select()
       .from(evidenceBundle)
-      .where(and(eq(evidenceBundle.eventId, q.eventId), ...(q.cursor ? [gt(evidenceBundle.id, q.cursor)] : [])))
+      .where(and(eq(evidenceBundle.eventId, q.eventId), ...(q.cursor === undefined ? [] : [await this.#afterCursor(evidenceBundle, q.eventId, q.cursor)])))
       .orderBy(desc(evidenceBundle.createdAt), asc(evidenceBundle.id))
       .limit(q.limit + 1);
     const page = rows.slice(0, q.limit);
@@ -279,7 +288,7 @@ export class DrizzleFraudEvidenceStore implements FraudEvidenceStore {
     const rows = await this.db.db
       .select()
       .from(externalPost)
-      .where(and(eq(externalPost.eventId, q.eventId), ...(q.cursor ? [gt(externalPost.id, q.cursor)] : [])))
+      .where(and(eq(externalPost.eventId, q.eventId), ...(q.cursor === undefined ? [] : [await this.#afterCursor(externalPost, q.eventId, q.cursor)])))
       .orderBy(desc(externalPost.createdAt), asc(externalPost.id))
       .limit(q.limit + 1);
     const page = rows.slice(0, q.limit);
