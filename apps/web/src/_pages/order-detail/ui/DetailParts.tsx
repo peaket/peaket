@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import type { HistoryBadge } from '@/entities/account';
 import type { Seller } from '@/entities/seller';
+import { brokerNotice, productBrokerNotice } from '@/shared/config/broker-notice';
 import { badgeClass } from '@/widgets/order-history';
 import { CopyIconButton } from './CopyButton';
 
@@ -13,12 +14,7 @@ export const MORE = <i className="ic ic-chevron-right" aria-hidden="true" />;
 
 const MINOR_NOTICE = '만 19세 미만 미성년자가 법정대리인(부모 등)의 동의 없이 결제하면, 미성년자 본인이나 법정대리인이 이 계약을 취소할 수 있습니다.';
 
-const BROKER = {
-  ticket: (s: string) =>
-    `판매자: ${s}. PEAKET은 통신판매중개자로서 이 공연의 당사자가 아닙니다. 공연의 개최·변경·취소에 따른 책임은 판매자에게 있고, 예매 취소와 환불은 PEAKET이 처리합니다`,
-  goods: (s: string) =>
-    `판매자: ${s}. PEAKET은 통신판매중개자로서 이 상품 거래의 당사자가 아닙니다. 상품의 제공(배송·이용)과 품질에 따른 책임은 판매자에게 있고, 주문 취소·반품과 환불은 PEAKET이 처리합니다`,
-};
+const BROKER = { ticket: brokerNotice, goods: productBrokerNotice };
 
 /** 휴대폰·태블릿의 '← 예매·주문 내역'(데스크톱은 왼쪽에 표가 있어 숨긴다) */
 export function BackLink() {

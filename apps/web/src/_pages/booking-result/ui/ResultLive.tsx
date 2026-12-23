@@ -2,6 +2,7 @@
 // SCR-012 결제 결과(d5 §5.12, docs/frontend.md §3.6, ADR-0230). 주소의 주문 ID로 결제 상태를 롱 폴링하고 결제 결과 기계가 정한 카드를 그린다.
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
+import { brokerNotice } from '@/shared/config/broker-notice';
 import { AppShell } from '@/widgets/app-shell';
 import type { ResultContext } from '../model/result-machine';
 import { failureText } from '../model/result-text';
@@ -145,7 +146,7 @@ function Confirmed({ orderId, head, tickets }: { orderId: string; head: Head | n
             <i className="ic ic-scale" aria-hidden="true" />
             <div className="banner-body t-md">
               <span className="legal-tag">법정 고지</span>
-              판매자: {seller.legalName}. PEAKET은 통신판매중개자로서 이 공연의 당사자가 아닙니다. 공연의 개최·변경·취소에 따른 책임은 판매자에게 있습니다
+              {brokerNotice(seller.legalName)}
             </div>
           </div>
           <dl className="row wrap t-sm gap-x-3.5 gap-y-1.5 md:gap-x-4">

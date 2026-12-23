@@ -21,10 +21,8 @@ export const FRAUD_INVESTIGATION_NOTICE = {
 export const LEGAL_RESALE_NOTICE =
   '매크로 등으로 판매자가 정한 공정한 구입 과정을 우회하거나 방해하여 되팔 목적으로 입장권을 구매하는 부정구매와, 판매자의 동의 없이 상습 또는 영업으로 자신이 구입한 가격보다 비싸게 입장권을 판매하거나 알선하는 부정판매는 1년 이하의 징역 또는 1천만원 이하의 벌금에 처해질 수 있습니다(공연법 §41). 부정판매에는 판매금액의 50배 이하의 과징금이 부과될 수 있습니다(공연법 §4의4).';
 
-/** POL-037 공연용 중개자 고지(판매자 줄 ⑩). 판매자 상호만 바뀐다 */
-export function brokerNotice(sellerName: string): string {
-  return `판매자: ${sellerName}. PEAKET은 통신판매중개자로서 이 공연의 당사자가 아닙니다. 공연의 개최·변경·취소에 따른 책임은 판매자에게 있고, 예매 취소와 환불은 PEAKET이 처리합니다`;
-}
+/** POL-037 공연용 중개자 고지(판매자 줄 ⑩) */
+export { brokerNotice } from '../../../shared/config/broker-notice.ts';
 
 /** 본인확인 목적 문구(③) */
 export const VERIFY_PURPOSE = '휴대폰 본인확인은 계정당 한 번만 합니다. 한 사람은 한 계정으로만 예매할 수 있습니다';
