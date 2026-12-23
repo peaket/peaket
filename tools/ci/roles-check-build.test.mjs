@@ -102,7 +102,8 @@ async function passes(list, summaries) {
 // 역할 이름은 다른 낱말의 일부가 아니어야 한다(review와 review-fix를 가른다)
 const word = (w) => new RegExp(`(?<![A-Za-z0-9-])${w}(?![A-Za-z0-9-])`);
 
-// 끝 코드 1, 묶음 줄 전체, 실패 줄이 want와 하나씩 짝이다. want: { check, batch, words, at }(at은 실패한 커밋의 차례)
+// 끝 코드 1, 묶음 줄 전체, 실패 줄이 want와 하나씩 짝이다. want: { check, batch, words, at }
+// (at은 실패한 커밋의 차례, null이면 해시 자리가 '-')
 async function fails(list, summaries, want) {
   const r = await check(list);
   assert.equal(r.code, 1, r.all);
@@ -110,7 +111,7 @@ async function fails(list, summaries, want) {
   const left = [...r.fails];
   for (const w of want) {
     const i = left.findIndex(
-      (f) => f.check === w.check && f.batch === w.batch && (w.at === undefined || r.shas[w.at].startsWith(f.sha)) && w.words.every((x) => (x instanceof RegExp ? x.test(f.reason) : f.reason.includes(x))),
+      (f) => f.check === w.check && f.batch === w.batch && (w.at === undefined || (w.at === null ? f.sha === '-' : r.shas[w.at].startsWith(f.sha))) && w.words.every((x) => (x instanceof RegExp ? x.test(f.reason) : f.reason.includes(x))),
     );
     assert.ok(i >= 0, `실패 [${w.check}] ${w.batch} (${w.words.join(', ')})가 없다\n${r.all}`);
     left.splice(i, 1);
@@ -160,10 +161,7 @@ describe('새 절차의 역할 확인(ADR-0523)', { concurrency: 6 }, () => {
 
   // ---- RB-02 ----
 
-  // 섞인 묶음의 <k>가 섞인 커밋도 세는지는 계획에 없어 괄호 안만 본다
-  const mixedSummary = (r, id, kind, counts) =>
-    assert.ok(r.summaries.some((l) => l.startsWith(`묶음 ${id}: ${kind} 커밋 `) && l.endsWith(`(${counts})`)), r.all);
-
+  // 묶음 줄의 <k>는 섞인 지난 역할 커밋도 센다(계획 §4의 4)
   test('RB-02 지난 절차의 역할 일곱은 하나만 섞여도 저마다 [구성] 실패 하나다', async () => {
     const others = {
       plan: { files: { 'docs/n-plan.md': '글\n' } },
@@ -178,11 +176,9 @@ describe('새 절차의 역할 확인(ADR-0523)', { concurrency: 6 }, () => {
     const roles = Object.keys(others);
     const r = await fails(
       roles.flatMap((role) => [c('build', id(role), src(id(role))), c(role, id(role), others[role].files, { more: others[role].more })]),
-      null,
-      roles.map((role) => ({ check: '구성', batch: id(role), words: [word(role), 'ADR-0523'] })),
+      roles.map((role) => buildLine(id(role), 2, 1, 0, 0)),
+      roles.map((role) => ({ check: '구성', batch: id(role), at: null, words: [word(role), 'ADR-0523'] })),
     );
-    assert.equal(r.summaries.length, roles.length, r.all);
-    for (const role of roles) mixedSummary(r, id(role), '구현', 'build 1·qa 0·record 0');
     // 늘 같은 글을 내면 어느 역할이 섞였는지 알 수 없다
     assert.equal(new Set(r.fails.map((f) => f.reason)).size, roles.length, r.all);
   });
@@ -190,19 +186,57 @@ describe('새 절차의 역할 확인(ADR-0523)', { concurrency: 6 }, () => {
   test('RB-02 여러 역할이 섞여도 실패는 하나이고 섞인 이름이 모두 든다(qa 묶음도 같다)', async () => {
     const a = 'BAT-201';
     const b = 'BAT-202';
-    const r = await fails(
+    await fails(
       [
         c('impl', a, src(a)), c('plan', a, { 'docs/a.md': '글\n' }), c('build', a, src(a, '2')), c('record', a, { 'docs/PROGRESS.md': '글\n' }),
         c('doc', b, { 'docs/b.md': '글\n' }), c('qa', b, qaDoc(b)),
       ],
-      null,
+      [buildLine(a, 4, 1, 0, 1), qaLine(b, 2, 0, 1, 0)],
       [
-        { check: '구성', batch: a, words: [word('plan'), word('impl'), 'ADR-0523'] },
-        { check: '구성', batch: b, words: [word('doc'), 'ADR-0523'] },
+        { check: '구성', batch: a, at: null, words: [word('plan'), word('impl'), 'ADR-0523'] },
+        { check: '구성', batch: b, at: null, words: [word('doc'), 'ADR-0523'] },
       ],
     );
-    mixedSummary(r, a, '구현', 'build 1·qa 0·record 1');
-    mixedSummary(r, b, 'QA', 'build 0·qa 1·record 0');
+  });
+
+  test('RB-02 RB-03 [구성]에 걸린 묶음에는 QA 문서와 차례 실패를 덧붙이지 않는다', async () => {
+    const mixed = 'BAT-203';
+    const going = 'BAT-300';
+    // 두 묶음 모두 QA 문서가 없고, qa 뒤에 코드 build가 온다
+    await fails(
+      [
+        c('plan', mixed, { 'docs/m.md': '글\n' }), c('qa', mixed, tst(mixed)), c('build', mixed, src(mixed)),
+        c('qa', going, tst(going)), c('build', going, src(going)),
+      ],
+      [qaLine(mixed, 3, 1, 1, 0), qaLine(going, 2, 1, 1, 0)],
+      [
+        { check: '구성', batch: mixed, at: null, words: [word('plan'), 'ADR-0523'] },
+        { check: '구성', batch: going, at: null, words: [planPath(going), '지난 절차'] },
+      ],
+    );
+  });
+
+  test('RB-02 RB-03 두 기준에 함께 걸리면 [구성] 실패가 기준마다 하나씩이다', async () => {
+    const id = 'BAT-300';
+    await fails([c('impl', id, src(id)), c('build', id, src(id, '2'))], [buildLine(id, 2, 1, 0, 0)], [
+      { check: '구성', batch: id, at: null, words: [word('impl'), 'ADR-0523'] },
+      { check: '구성', batch: id, at: null, words: [planPath(id), '지난 절차'] },
+    ]);
+  });
+
+  test('RB-02 섞인 묶음에서도 커밋 하나로 보는 검사와 세션 검사는 그대로 한다', async () => {
+    const id = 'BAT-204';
+    const product = 'services/z/src/z.ts';
+    await fails(
+      [c('impl', id, tst(id)), c('build', id, src(id), { session: 's-both' }), c('qa', id, { ...qaDoc(id), [product]: '1;\n' }, { session: 's-both' })],
+      [qaLine(id, 3, 1, 1, 0)],
+      [
+        { check: '구성', batch: id, at: null, words: [word('impl'), 'ADR-0523'] },
+        { check: '시험 파일', batch: id, at: 0, words: Object.keys(tst(id)) },
+        { check: '코드 경로', batch: id, at: 2, words: [product] },
+        { check: '세션', batch: id, at: 2, words: ['s-both', word('build'), word('qa')] },
+      ],
+    );
   });
 
   // ---- RB-03 ----
@@ -212,13 +246,13 @@ describe('새 절차의 역할 확인(ADR-0523)', { concurrency: 6 }, () => {
       [c('build', 'BAT-300', src('BAT-300')), buildLine('BAT-300', 1, 1, 0, 0)],
       [c('qa', 'BAT-300', qaDoc('BAT-300')), qaLine('BAT-300', 1, 0, 1, 0)],
     ]) {
-      await fails([commitOf], [line], [{ check: '구성', batch: 'BAT-300', words: [planPath('BAT-300'), '지난 절차'] }]);
+      await fails([commitOf], [line], [{ check: '구성', batch: 'BAT-300', at: null, words: [planPath('BAT-300'), '지난 절차'] }]);
     }
   });
 
   test('RB-03 바탕의 계획 파일을 범위 안에서 지워도 막는다', async () => {
     await fails([c('build', 'BAT-300', { ...src('BAT-300'), [planPath('BAT-300')]: null })], [buildLine('BAT-300', 1, 1, 0, 0)], [
-      { check: '구성', batch: 'BAT-300', words: [planPath('BAT-300'), '지난 절차'] },
+      { check: '구성', batch: 'BAT-300', at: null, words: [planPath('BAT-300'), '지난 절차'] },
     ]);
   });
 
@@ -234,20 +268,32 @@ describe('새 절차의 역할 확인(ADR-0523)', { concurrency: 6 }, () => {
   test('RB-04 한 세션이 build와 qa를 함께 맡으면 [세션] 실패다', async () => {
     const id = 'BAT-401';
     await fails([c('build', id, src(id), { session: 's-both' }), c('qa', id, qaDoc(id), { session: 's-both' })], [qaLine(id, 2, 1, 1, 0)], [
-      { check: '세션', batch: id, words: ['s-both', word('build'), word('qa')] },
+      { check: '세션', batch: id, at: 1, words: ['s-both', word('build'), word('qa')] },
     ]);
   });
 
   test('RB-04 묶음이 다르고 qa가 먼저여도 [세션] 실패다', async () => {
-    const r = await check([c('qa', 'BAT-402', qaDoc('BAT-402'), { session: 's-both' }), c('build', 'BAT-403', src('BAT-403'), { session: 's-both' })]);
-    assert.equal(r.code, 1, r.all);
-    assert.deepEqual(r.summaries, [qaLine('BAT-402', 1, 0, 1, 0), buildLine('BAT-403', 1, 1, 0, 0)], r.all);
-    assert.equal(r.fails.length, 1, r.all);
-    const [f] = r.fails;
-    assert.equal(f.check, '세션', r.all);
-    // 두 묶음 가운데 어느 쪽에 적을지는 계획에 없다
-    assert.ok(['BAT-402', 'BAT-403'].includes(f.batch), r.all);
-    assert.ok(f.reason.includes('s-both') && word('build').test(f.reason) && word('qa').test(f.reason), r.all);
+    // 겹침을 만든 나중 커밋의 묶음과 해시에 적는다(계획 §4의 7)
+    await fails(
+      [c('qa', 'BAT-402', qaDoc('BAT-402'), { session: 's-both' }), c('build', 'BAT-403', src('BAT-403'), { session: 's-both' })],
+      [qaLine('BAT-402', 1, 0, 1, 0), buildLine('BAT-403', 1, 1, 0, 0)],
+      [{ check: '세션', batch: 'BAT-403', at: 1, words: ['s-both', word('build'), word('qa')] }],
+    );
+  });
+
+  test('RB-04 여러 번 겹쳐도 실패는 세션마다 하나다', async () => {
+    const [a, b] = ['BAT-405', 'BAT-406'];
+    await fails(
+      [
+        c('build', a, src(a), { session: 's-p' }), c('qa', a, qaDoc(a), { session: 's-p' }), c('build', a, { 'docs/a.md': '글\n' }, { session: 's-p' }), c('qa', a, tst(a), { session: 's-p' }),
+        c('build', b, src(b), { session: 's-q' }), c('qa', b, qaDoc(b), { session: 's-q' }),
+      ],
+      [qaLine(a, 4, 2, 2, 0), qaLine(b, 2, 1, 1, 0)],
+      [
+        { check: '세션', batch: a, at: 1, words: ['s-p', word('build'), word('qa')] },
+        { check: '세션', batch: b, at: 5, words: ['s-q', word('build'), word('qa')] },
+      ],
+    );
   });
 
   test('RB-04 build와 qa의 세션이 다르면 통과한다', async () => {
@@ -278,6 +324,21 @@ describe('새 절차의 역할 확인(ADR-0523)', { concurrency: 6 }, () => {
         c('build', 'BAT-505', src('BAT-505'), { session: `s-${old}-impl` }),
       ],
       [buildLine('BAT-504', 1, 1, 0, 0), oldLine(old), buildLine('BAT-505', 1, 1, 0, 0)],
+    );
+  });
+
+  test('RB-05 지난 절차 묶음의 역할과 새 묶음의 qa·record를 한 세션이 맡아도 통과한다', async () => {
+    const old = 'BAT-506';
+    const [first, later] = ['BAT-507', 'BAT-508'];
+    // 새 묶음이 지난 묶음의 앞에 있을 때와 뒤에 있을 때를 모두 본다
+    const checked = (id, qa, record) => [
+      c('build', id, src(id)),
+      c('qa', id, qaDoc(id), { session: `s-${old}-${qa}` }),
+      c('record', id, { [`docs/${id}.md`]: '글\n' }, { session: `s-${old}-${record}` }),
+    ];
+    await passes(
+      [...checked(first, 'plan', 'test'), ...oldBatch(old), ...checked(later, 'review', 'impl')],
+      [qaLine(first, 3, 1, 1, 1), oldLine(old), qaLine(later, 3, 1, 1, 1)],
     );
   });
 
@@ -317,7 +378,7 @@ describe('새 절차의 역할 확인(ADR-0523)', { concurrency: 6 }, () => {
         c('qa', gone, qaDoc(gone)), c('qa', gone, { [qaPath(gone)]: null, ...tst(gone) }),
       ],
       [qaLine(none, 2, 1, 1, 0), qaLine(blank, 1, 0, 1, 0), qaLine(gone, 2, 0, 2, 0)],
-      [none, blank, gone].map((id) => ({ check: 'QA 문서', batch: id, words: [qaPath(id)] })),
+      [none, blank, gone].map((id) => ({ check: 'QA 문서', batch: id, at: null, words: [qaPath(id)] })),
     );
   });
 
@@ -342,7 +403,7 @@ describe('새 절차의 역할 확인(ADR-0523)', { concurrency: 6 }, () => {
         c('qa', other, qaDoc(other)),
       ],
       [qaLine(a, 3, 2, 1, 0), qaLine(b, 2, 1, 1, 0), qaLine(other, 1, 0, 1, 0)],
-      [a, b].map((id) => ({ check: '차례', batch: id, words: [word('qa')] })),
+      [[a, 2], [b, 4]].map(([id, at]) => ({ check: '차례', batch: id, at, words: [word('qa')] })),
     );
   });
 
@@ -434,7 +495,7 @@ describe('새 절차의 역할 확인(ADR-0523)', { concurrency: 6 }, () => {
     const after = await check(mixed);
     assert.equal(after.code, 1, after.all);
     for (const id of [bad, 'BAT-1001']) assert.deepEqual(linesOf(after, id, mixed), linesOf(only, id, alone), after.all);
-    assert.deepEqual(linesOf(after, 'BAT-1006', mixed).slice(0, 1), [qaLine('BAT-1006', 3, 2, 1, 0)], after.all);
+    assert.deepEqual(linesOf(after, 'BAT-1006', mixed), [qaLine('BAT-1006', 3, 2, 1, 0)], after.all);
   });
 
   // ---- RB-11 ----

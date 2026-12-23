@@ -65,6 +65,8 @@
 
 바탕(고치지 않은 시험): `roles-check.test.mjs` 126개 통과(네 파일을 함께 돌려 약 72분), `claude-hooks.test.mjs` 23개 통과, `claude-hooks-push.test.mjs` 21개 통과.
 
+리뷰 반영(RV-01~RV-03) 뒤 다시 돌렸다: `node --test tools/ci/roles-check-build.test.mjs` 28개 가운데 28개 실패(약 25초, 까닭은 위와 같다). 저장소 밖 사본에서는 계획대로 고친 구현이 28개를 모두 통과했고, 지적에 적힌 갈래의 틀린 구현 12가지는 저마다 하나 이상 실패했다.
+
 ## 시험 이의
 
 ## 리뷰
@@ -88,5 +90,5 @@
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
 | --- | --- | --- | --- | --- |
 | plan | dbb5be24-plan | claude-opus-5-6 | 2026-12-23T14:12+09:00 | 2026-12-23T14:42+09:00 |
-| test | dev-process-test-1 | claude-opus-5-6 | 2026-12-23T14:43+09:00 | 2026-12-23T16:01+09:00 |
+| test | dev-process-test-1 | claude-opus-5-6 | 2026-12-23T14:43+09:00 | 2026-12-23T16:27+09:00 |
 | review | dev-process-review-1 | claude-opus-5-6 | 2026-12-23T16:09+09:00 | 2026-12-23T16:18+09:00 |
