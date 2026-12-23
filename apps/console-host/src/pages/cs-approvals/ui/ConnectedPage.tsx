@@ -10,6 +10,7 @@ import { restrictionApproveBody, restrictionDecisionOf, restrictionErrorOf, rest
 import { approvalBodyOf, cardActionsOf, decisionFailureOf, rejectionBodyOf } from '../model/contract-approval';
 import { paymentOpsActionsOf, paymentToolProblemOf } from '../model/payment-tools';
 import {
+  adjustmentApproveWhy,
   approvalPageOf,
   approvalReauthText,
   approvalViewOf,
@@ -413,7 +414,7 @@ export function ConnectedPage() {
                   반려
                 </button>
                 <p id="sa-approve-why" className="t-xs muted">
-                  {!briefMatchesTarget ? '지금 승인 업무의 정산서 금액 항목을 불러오지 못해 승인할 수 없습니다.' : '승인하면 재인증 창이 열립니다. 반려는 사유를 적어 할 수 있습니다.'}
+                  {adjustmentApproveWhy(view, actor, briefMatchesTarget)}
                 </p>
               </>
             ) : contractActions ? (

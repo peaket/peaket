@@ -252,6 +252,13 @@ export interface Actor {
   role: string;
 }
 
+/** 정산서 수기 조정 승인 단추 아래의 까닭 글(d5 §7.7 ③). 요청자 본인이면 금액 항목을 읽었는지와 상관없이 그 까닭을 먼저 보인다 */
+export function adjustmentApproveWhy(view: ApprovalView, actor: Actor | null, briefMatches: boolean): string {
+  if (actor !== null && actor.accountId !== '' && view.requestedBy.adminAccountId === actor.accountId) return '요청한 분은 승인할 수 없습니다';
+  if (!briefMatches) return '지금 승인 업무의 정산서 금액 항목을 불러오지 못해 승인할 수 없습니다.';
+  return '승인하면 재인증 창이 열립니다. 반려는 사유를 적어 할 수 있습니다.';
+}
+
 export function canAct(view: ApprovalView, actor: Actor): { approve: boolean; reject: boolean; withdraw: boolean } {
   const requester = view.requestedBy.adminAccountId === actor.accountId;
   const open = view.status === 'PENDING_APPROVAL' || view.status === 'ESCALATED' || view.status === 'FAILED';

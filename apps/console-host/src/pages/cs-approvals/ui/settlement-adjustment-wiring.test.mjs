@@ -459,3 +459,24 @@ test('F-06-3 S3 ⑬ 정산 조정 승인·반려가 끝나면 브리프를 다�
     assert.ok(after.length > 0, `${name} 성공 뒤 브리프를 다시 읽지 않는다(읽는 처리기: ${[...briefReaders].join(', ')})`);
   }
 });
+
+test('GAT-290 ① 휴대폰에서는 조정 요청 양식 대신 안내 카드를 그 자리에 둔다(d5 §3.9, BC-14)', () => {
+  assert.match(form, /useLayout\(\) === 'phone' \? <BigScreenNote what="정산서 수기 조정 요청은 태블릿이나 데스크톱에서 합니다" \/> : <AdjustmentForm \/>/);
+  assert.equal(form.split('<AdjustmentForm />').length, 2, '양식을 그리는 곳은 한 곳뿐이다');
+});
+
+test('GAT-290 ② 요청자에게는 승인할 수 없는 까닭을 먼저 보인다(d5 §7.7 ③, BC-09)', async () => {
+  const { adjustmentApproveWhy } = await import('../model/live.ts');
+  const view = { requestedBy: { adminAccountId: 'a-1', displayName: null, role: 'cs_lead' } };
+  const self = { accountId: 'a-1', role: 'cs_lead' };
+  for (const brief of [true, false]) assert.equal(adjustmentApproveWhy(view, self, brief), '요청한 분은 승인할 수 없습니다');
+  const other = { accountId: 'a-2', role: 'commander' };
+  assert.match(adjustmentApproveWhy(view, other, true), /^승인하면 재인증 창이 열립니다/);
+  assert.match(adjustmentApproveWhy(view, other, false), /금액 항목을 불러오지 못해/);
+  assert.match(adjustmentApproveWhy(view, null, true), /^승인하면 재인증 창이 열립니다/);
+  assert.match(connected, /id="sa-approve-why"[\s\S]{0,80}adjustmentApproveWhy\(view, actor, briefMatchesTarget\)/);
+});
+
+test('GAT-290 ③ 양식 머리에 이의가 있는 조정을 어디서 하는지 적는다(d5 §7.7, BC-01)', () => {
+  assert.match(form, /파트너 이의가 없는 정산서를 고칠 때 씁니다\. 이의를 받아들인 조정은 CS 처리함의/);
+});

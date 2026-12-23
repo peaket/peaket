@@ -3,6 +3,8 @@
 // 생성 클라이언트 두 호출만 쓰고, 같은 초안 재시도에는 같은 Idempotency-Key를 쓴다. 응답 글은 글자 노드로만 그린다.
 import { useRef, useState } from 'react';
 import { useNavigate } from 'react-router';
+import { BigScreenNote } from '@/features/screen-access';
+import { useLayout } from '@/shared/lib/layout';
 import { settlementBriefOf, statementStatusLabel, type SettlementBrief } from '../model/live';
 import {
   adjustmentDraftKey,
@@ -26,7 +28,12 @@ type BriefState = 'idle' | 'loading' | 'ready' | 'error';
 type Field = 'statementId' | 'amount' | 'reasonCode' | 'evidenceNote';
 type FieldError = { field: Field; text: string } | null;
 
+/** 요청 만들기는 휴대폰 범위 밖이라 그 자리에 안내 카드를 둔다(d5 §3.9) */
 export function SettlementAdjustmentForm() {
+  return useLayout() === 'phone' ? <BigScreenNote what="정산서 수기 조정 요청은 태블릿이나 데스크톱에서 합니다" /> : <AdjustmentForm />;
+}
+
+function AdjustmentForm() {
   const navigate = useNavigate();
   const [statementId, setStatementId] = useState('');
   const [brief, setBrief] = useState<SettlementBrief | null>(null);
@@ -168,6 +175,7 @@ export function SettlementAdjustmentForm() {
   return (
     <section className="cs-approvals-adjustment" aria-labelledby="sa-h">
       <h2 id="sa-h">정산서 수기 조정 (이의 없음)</h2>
+      <p className="t-sm muted">파트너 이의가 없는 정산서를 고칠 때 씁니다. 이의를 받아들인 조정은 CS 처리함의 &apos;정산 이의&apos; 건 상세에서 요청합니다.</p>
       <label className="field">
         <span className="label">정산서 ID</span>
         <input ref={statementRef} className="input" value={statementId} maxLength={64} onChange={(e) => changeStatementId(e.target.value)} />
