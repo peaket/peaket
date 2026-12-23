@@ -411,7 +411,7 @@
 ## FEAT-partner-inbox-2026-12-22 뒤에 남은 일(2026-12-22, R-1135)
 
 - ~~다음 묶음: 정산서 통지·지급 완료·이의 결과·KYC(지급대행의 판매자 확인), 회차 취소 판정, 긴급 공지 알림을 같은 알림함에 더한다(ADR-0509 결정 4). payment-svc의 사건을 core-svc가 받는 길과 ops-svc의 새 입구가 필요하다.~~ — **일부 닫힘(2026-12-22, R-1138)**: 정산서 통지·정정·이의 기각·지급 완료와 회차 취소·연기 판정은 이었다(ADR-0517). 긴급 공지는 R-1139에서 이었다(ADR-0518). KYC는 지급대행을 켜는 묶음에 남았다.
-- 로컬 판매 승인이 503 `payout-holder-lookup-unavailable`로 막힌다. 로컬 결제 서버의 `PEAKET_PG_PORTONE_URL`이 `http://http://127.0.0.1:28085`가 되기 때문이다. `tools/local/demo-objects.mjs`가 이미 `http://`가 붙은 결제사 흉내 서버 주소를 넣는데, `tools/local/dev-stack.mjs`의 주소 바꾸기 표(`HOST_MAP`)가 `http://`를 한 번 더 붙인다.
+- ~~로컬 판매 승인이 503 `payout-holder-lookup-unavailable`로 막힌다. 로컬 결제 서버의 `PEAKET_PG_PORTONE_URL`이 `http://http://127.0.0.1:28085`가 되기 때문이다. `tools/local/demo-objects.mjs`가 이미 `http://`가 붙은 결제사 흉내 서버 주소를 넣는데, `tools/local/dev-stack.mjs`의 주소 바꾸기 표(`HOST_MAP`)가 `http://`를 한 번 더 붙인다.~~ — **닫힘(2026-12-23, R-1146)**: 주소에 `http://`를 한 번만 붙인다. 로컬에서 판매 승인 요청이 202로 끝난다(감독 확인). 관제의 승인은 다음 줄 때문에 아직 막힌다.
 - 로컬에 토스 지급 설정이 없어 판매 승인이 422 `sale-review-pg-unavailable`로도 막힌다. 앞의 주소를 고쳐도 이것이 남는다.
 - 낮음(전부터, 코드로만 봄): 팬 알림함의 커서(다음 쪽을 가리키는 값)에 JavaScript 날짜가 담지 못하는 큰 시각을 넣으면 400이 아니라 500이 날 수 있다. `services/core-svc/src/modules/notify/domain/notification-inbox.ts`의 `decodeNotificationInboxCursor`가 안전한 정수인지만 보고, 날짜의 한계(8.64e15 밀리초)를 넘는지는 보지 않는다. 파트너 알림함은 `decodePartnerInboxCursor`가 걸러 400을 준다.
 - 확인하지 않은 것: 승인·판매자 변경·웹훅·지급 연기 알림의 실제 화면, 화면을 켜 둔 채 1분 뒤 자동 갱신의 실제 모습, 키보드 초점과 Esc, Squawk(CI가 돌린다).
@@ -492,3 +492,14 @@
 - `apps/README.md` '띄워 보기'에 더한다: 파트너 개발 서버도 판매 정책 규칙을 `packages/validation`의 빌드 결과(`dist`)로 읽는다. 처음 띄우기 전과 그 패키지를 고친 뒤에 `pnpm exec turbo run build --filter=@peaket/validation`으로 빌드해야 한다. 없으면 판매 정책 화면과 같은 서버의 다른 화면까지 열리지 않는다. 기록 커밋은 `apps/` 아래를 고칠 수 없어(`tools/ci/roles-check.mjs`) 여기에 남긴다.
 - 낮음(시험, RV-22): `apps/partner/src/_pages/sale-policy/policy-rules.test.mjs`의 ET-03 ⑦·⑧·⑬·⑭가 화면이 준비되기를 기다리기 전에 머리의 상태를 읽는다. 첫 읽기가 늦으면 떨어질 수 있다. 두 줄의 차례를 바꾼다.
 - 확인하지 않은 것: 실제 서버의 승인된 공연에 규칙 저장하기, 등록 정보 탭(다른 가지가 고치는 중), 명단 바꿔 넣기의 409, iOS 사파리의 도움말 풍선, 재배치 검사의 Firefox와 팬 웹·관제 몫. 운영 빌드에서 시안 주소가 404인 것은 감독이 직접 보지 않았다.
+
+## FEAT-partner-wizard-input-2026-12-22 뒤에 남은 일(2026-12-23, R-1146)
+
+- 로컬에서 관제의 판매 승인은 아직 422 `sale-review-pg-unavailable`이다. 토스 지급대행(판매 대금을 판매자에게 나눠 보내는 결제사 기능)을 흉내 내는 서버가 없다. 위 R-1135 절의 토스 줄과 같은 일이다.
+- 회차 취소 화면(`apps/partner/src/_pages/cancellation-request/`)의 확인 창도 바깥을 누르거나 Esc로 닫으면 다시 열리지 않는다. 이 묶음이 다른 일곱 창에서 고친 것과 같은 결함이다. 다른 세션에 알렸다.
+- 늦게 싣는 코드가 108.3kB로 예산 90kB를 넘는다. 파트너 셸이 처음부터 부르는 API 실행부 17.1kB가 함께 세어진다. 그 코드는 이 묶음 전부터 있었다. 재는 법을 고칠지, 나눌지 정해야 한다(위 HOT-185 줄과 함께 본다).
+- Firefox에서 rich-text의 '다른 탭' 검사가 실패한다. 원인은 모른다. 위 HOT-220 줄의 추정(`fill`의 input 사건)이 맞는지도 확인하지 않았다.
+- 판매 승인 요청이 409로 거절되면 그 칸에 적던 값이 비워진다(전부터).
+- 낮음(시험 리뷰 RV-22~RV-25): 자리와 고칠 방법은 `docs/review/plans/FEAT-partner-wizard-input-2026-12-22.md`의 '리뷰'에 있다.
+- `tools-check` 잡이 시험 앞에 core-svc와 의존 패키지를 빌드하게 됐다. 첫 CI에서 15분 한도 안에 끝나는지 본다.
+- 확인하지 않은 것: 데모 시드와 데모 S6·S8을 실제 클러스터에서 돌리기, CSP를 막는 모드로 둔 실제 화면의 주소 검색(개발 서버는 보고 모드라 console-csp 검사로만 봤다).
