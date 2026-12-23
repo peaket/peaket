@@ -18,7 +18,10 @@
 //
 // HOLD_RELEASE_LUA: KEYS 1 bitmap 2 expiry 3 quota:{account} 4 stream 5 epoch 6 secver 7 rel:{account} 8 ordered 9 paused 10 holds:{구매 세션} 11.. hold:{좌석}
 //   ARGV 1 account 2 holdId 3 psid 4 다시 잡기 대기 ms 5 keepUntil ms 6 구역 채널 앞머리 7 앱이 읽은 목록 글 8 + 6(i − 1) ..: 좌석 i의 6칸(hold-lua.ts와 같다)
+//        맨 끝(선택) '1' = leavePinned(묶인 좌석은 두고 나머지를 푼다). 그 밖의 값이나 개수는 'ERR PEAKET_RELEASE_ARGS …'
 //   → {'OK', 푼 수} | {'NOT_FOUND'} | {'LIST_CHANGED'} | {'PINNED'} | {'NOT_READY'}. 시간이 지났어도 Hash가 있으면 푼다. 풀면서 목록의 h:{holdId}도 지운다.
+//   하나라도 묶였으면(pin) 홀드 전체가 PINNED다(사용자의 해제). leavePinned면(세션 끝·예매 제한) 묶이지 않은 좌석만 풀고 목록에는 묶인 좌석만 앱이 읽은 차례로 남긴다.
+//   주문 확인과 바꾸기가 겹쳐 일부만 묶인 홀드를 통째로 건너뛰면 나머지가 만료까지 남기 때문이다. 이때 PINNED는 풀 좌석이 없고 묶인 좌석만 있다는 뜻이다.
 //
 // HOLD_EXTEND_LUA: KEYS 1 expiry 2 epoch 3 holds:{구매 세션} 4.. hold:{좌석}. ARGV 1 account 2 holdId 3 psid 4 연장 ms 5 앱이 읽은 목록 글
 //   → {'OK', 새 만료 글, 토큰 글} | {'NOT_FOUND'} | {'LIST_CHANGED'} | {'ALREADY'} | {'PINNED'} | {'NOT_READY'}. 목록에는 쓰지 않는다.
@@ -140,7 +143,8 @@ return {'OK', int(earliest), extended, fence, frozen}
 export const HOLD_RELEASE_LUA = `#!lua
 ${INT_TEXT}${EXTEND}${GUARDS}${LIST_STOP}${ENSURE_EPOCH}
 local n = #KEYS - 10
-if n < 1 or #ARGV ~= 7 + 6 * n then
+local leavePinned = #ARGV == 8 + 6 * n and ARGV[#ARGV] == '1'
+if n < 1 or (#ARGV ~= 7 + 6 * n and not leavePinned) then
   return redis.error_reply('ERR PEAKET_RELEASE_ARGS KEYS ' .. #KEYS .. ' ARGV ' .. #ARGV)
 end
 local function at(i, k)
@@ -176,19 +180,23 @@ end
 local bits = redis.call('BITFIELD_RO', KEYS[1], unpack(probe))
 local freed = {}
 local hashes = {}
-local pinned = false
+-- 묶인 좌석의 ID(목록에 적힌 차례)
+local pinned = {}
 for i = 1, n do
   if bits[i] == 1 then
     local h = redis.call('HMGET', KEYS[10 + i], 'holdId', 'owner', 'psid', 'fence', 'exp', 'kind', 'pin')
     if h[1] == ARGV[2] and h[2] == ARGV[1] and h[3] == ARGV[3] and h[6] == 'FAN' then
-      if h[7] == '1' then pinned = true end
-      freed[#freed + 1] = i
-      hashes[i] = h
+      if h[7] == '1' then
+        pinned[#pinned + 1] = at(i, 4)
+      else
+        freed[#freed + 1] = i
+        hashes[i] = h
+      end
     end
   end
 end
-if pinned then return decided({'PINNED'}) end
 local k = #freed
+if #pinned > 0 and (k == 0 or not leavePinned) then return decided({'PINNED'}) end
 if k == 0 then return decided({'NOT_FOUND'}) end
 local heldText = redis.call('GET', KEYS[3]) or '0'
 if not canon(heldText) then return corrupt(KEYS[3]) end
@@ -219,7 +227,11 @@ for _, i in ipairs(freed) do
 end
 redis.call('BITFIELD', KEYS[1], unpack(clear))
 redis.call('DEL', unpack(dels))
-redis.call('HDEL', KEYS[10], 'h:' .. ARGV[2])
+if #pinned > 0 then
+  redis.call('HSET', KEYS[10], 'h:' .. ARGV[2], table.concat(pinned, ','))
+else
+  redis.call('HDEL', KEYS[10], 'h:' .. ARGV[2])
+end
 redis.call('ZREM', KEYS[2], unpack(members))
 redis.call('ZREM', KEYS[8], unpack(members))
 redis.call('ZREM', KEYS[9], unpack(members))

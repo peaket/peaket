@@ -239,19 +239,19 @@ export interface OrderHoldQuery {
 /** 홀드 확인 결과 */
 export type OrderHoldCheck =
   /**
-   * heldAtMs: 홀드를 잡은 시각(홀드 Hash heldAt, 좌석마다 같다). seats: 구매 세션의 홀드 좌석 목록에 적힌 차례(뜻이 없다: 자동 배정은 좌석 색인 차례, 그 밖은 좌석 ID 차례).
+   * heldAtMs: 홀드를 잡은 시각(홀드 Hash heldAt, 묶이지 않은 좌석마다 같다. 모두 묶였으면 가장 이른 값). seats: 구매 세션의 홀드 좌석 목록에 적힌 차례(뜻이 없다: 자동 배정은 좌석 색인 차례, 그 밖은 좌석 ID 차례).
    * limit: 홀드 때 쓴 1인 한도(판매 정책 규칙 결과, BAT-051). 옛 홀드처럼 칸이 없으면 undefined다
    */
   | { readonly status: 'OK'; readonly heldAtMs: number; readonly seats: readonly HeldSeat[]; readonly limit?: number; readonly kind?: 'FAN' | 'PRIORITY'; readonly priorityGrantId?: string }
   /** 목록에 없음·남의 것·다른 회차·끝난 것을 가리지 않는다(404 not-found, 판매 종료 뒤면 410 sale-ended) */
   | { readonly status: 'NOT_FOUND' }
-  /** 좌석 Redis 일시 장애·메모리 부족, 그 회차 좌석 저장소가 준비되지 않음(세대 키 없음), 좌석맵 판 없음(503 seat-store-unavailable) */
+  /** 좌석 Redis 일시 장애·메모리 부족, 그 회차 좌석 저장소가 준비되지 않음(세대 키 없음), 좌석맵 판 없음, 판매 설정을 읽지 못함(503 seat-store-unavailable) */
   | { readonly status: 'STORE_UNAVAILABLE' };
 
 /**
  * 주문 생성의 홀드 확인(inventory가 구현한다: adapters/redis-order-holds.ts·memory-order-holds.ts, Lua 계약은 adapters/order-hold-lua.ts).
  * 본문의 holdId가 그 구매 세션의 홀드 좌석 목록(s:{event:E}:holds:{sid}의 h:{holdId}, ADR-0512)에 있고, 그 좌석들의 홀드 Hash가 모두 같은 holdId·owner(계정)·psid(구매 세션)이며
- * 만료 전(Redis TIME 기준)인지 본다. 읽기만 한다(아무것도 쓰지 않는다)
+ * 만료 전(Redis TIME 기준)인지 본다. 결제 접수로 묶인 좌석은 시간이 흐르지 않아 만료를 보지 않는다. 읽기만 한다(아무것도 쓰지 않는다)
  */
 export interface OrderHolds {
   /** @param o.deadlineMs 좌석 Redis 호출 하나의 마감(ms, 1 이상 정수). 없으면 플랫폼 기본 */
@@ -1189,6 +1189,8 @@ export interface OrderReleaseInput {
   readonly eventId: string;
   readonly accountId: string;
   readonly holdId: string;
+  /** 주문의 구매 세션 ID. 푼 좌석을 그 세션의 홀드 좌석 목록에서도 뺀다(구매 세션이 없는 우선 구매 주문은 빈 글) */
+  readonly purchaseSessionId: string;
   readonly seatIds: readonly string[];
   readonly keepUntilMs: number;
 }

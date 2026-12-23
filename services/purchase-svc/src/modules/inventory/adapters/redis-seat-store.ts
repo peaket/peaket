@@ -604,6 +604,8 @@ export class RedisSeatStore implements SeatStore, SeatExpiries, SeatSnapshots, S
       seatKeys.failed(e, i.holdId),
       seatKeys.ordered(e),
       seatKeys.paused(e),
+      // 푼 좌석을 뺄 홀드 좌석 목록(구매 세션이 있는 주문만)
+      ...(i.purchaseSessionId ? [seatKeys.holds(e, i.purchaseSessionId)] : []),
     ];
     const args = [a, i.holdId, String(i.keepUntilMs), seatKeys.section(e, ''), ...seatArgsOf(i.seats)];
     const r = (await guard(this.redis.evalScript(RELEASE_FAILED, keys, args, deadlineOf(o)))) as unknown[];

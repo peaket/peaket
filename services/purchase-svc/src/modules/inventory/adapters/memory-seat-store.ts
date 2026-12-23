@@ -184,9 +184,9 @@ export interface MemorySeatStoreOptions {
 /** 단일 노드의 주 노드 표지(hold-lua.ts NODE_ID가 'cluster support disabled'일 때 쓰는 값). MemorySeatStore의 기본 표지 */
 const STANDALONE_NODE = 'standalone';
 
-/** 목록 만료 시각의 꼴: 1 이상의 안전한 정수가 아니면 Lua와 같은 이름의 인자 오류다(hold-lua.ts ARGV 9·auto-hold-lua.ts ARGV 13) */
-function assertSessionKeep(ms: number, code: 'PEAKET_HOLD_ARGS' | 'PEAKET_AUTO_ARGS'): void {
-  if (!Number.isSafeInteger(ms) || ms < 1) throw new Error(`${code} sessionKeepUntil ${ms}`);
+/** 키·목록 만료 시각의 꼴: 1 이상의 안전한 정수가 아니면 Lua와 같은 이름의 인자 오류다(hold-lua.ts ARGV 7·9, auto-hold-lua.ts ARGV 7·13) */
+function assertKeepShape(ms: number, code: 'PEAKET_HOLD_ARGS' | 'PEAKET_AUTO_ARGS', what: 'keepUntil' | 'sessionKeepUntil'): void {
+  if (!Number.isSafeInteger(ms) || ms < 1) throw new Error(`${code} ${what} ${ms}`);
 }
 
 /** 주 노드 표지의 모양: 빈 글이 아닌 글 */
@@ -352,10 +352,11 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     const waits = rel ? i.seats.filter((s) => (rel.get(s.index) ?? -Infinity) > now) : [];
     if (waits.length > 0) return decided({ kind: 'REHOLD_WAIT', seatIds: waits.map((s) => s.seatId), availableAtMs: Math.max(...waits.map((s) => rel!.get(s.index)!)) });
 
-    // 쓰기 전 지킴(Lua와 같다): 지난 keepUntil, 표준 10진 정수가 아닌 보유 수(INCRBY가 받는 값, A1)·10진 정수 글이 아닌 fence(SET만 하는 값이라 앞 0은 받는다).
+    // 쓰기 전 지킴(Lua와 같다): 꼴이 틀리거나 지난 keepUntil, 표준 10진 정수가 아닌 보유 수(INCRBY가 받는 값, A1)·10진 정수 글이 아닌 fence(SET만 하는 값이라 앞 0은 받는다).
     // 메모리는 키 형이 정해져 있어 형 검사는 없다
-    if (!(i.keepUntilMs > now)) throw new Error(`PEAKET_KEEP_UNTIL_PAST keepUntil ${i.keepUntilMs} now ${now}`);
-    assertSessionKeep(i.sessionKeepUntilMs, 'PEAKET_HOLD_ARGS');
+    assertKeepShape(i.keepUntilMs, 'PEAKET_HOLD_ARGS', 'keepUntil');
+    if (i.keepUntilMs <= now) throw new Error(`PEAKET_KEEP_UNTIL_PAST keepUntil ${i.keepUntilMs} now ${now}`);
+    assertKeepShape(i.sessionKeepUntilMs, 'PEAKET_HOLD_ARGS', 'sessionKeepUntil');
     const quotaKey = seatKeys.quota(e, i.accountId);
     const quota = ev.quota.get(i.accountId);
     if (quota !== undefined && !isStandardInt(String(quota))) throw new Error(`PEAKET_CORRUPT_KEY ${quotaKey}`);
@@ -546,7 +547,7 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
 
   async holdAuto(i: AutoHoldInput, _o?: SeatCallOptions): Promise<AutoHoldResult> {
     // Lua처럼 인자부터 본다(세대 키보다 앞)
-    assertSessionKeep(i.sessionKeepUntilMs, 'PEAKET_AUTO_ARGS');
+    assertKeepShape(i.sessionKeepUntilMs, 'PEAKET_AUTO_ARGS', 'sessionKeepUntil');
     const e = i.eventId;
     const ev = this.db.event(e);
     const now = this.clock.now();
@@ -575,8 +576,9 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     // 3 판매 정지 사본
     if (STOP_FIELDS.some((f) => ev.ctl.get(f) === '1')) return decided({ kind: 'PAUSED' });
 
-    // 쓰기 전 지킴(hold와 같다): 지난 keepUntil, 표준 10진 정수가 아닌 보유 수·fence
-    if (!(i.keepUntilMs > now)) throw new Error(`PEAKET_KEEP_UNTIL_PAST keepUntil ${i.keepUntilMs} now ${now}`);
+    // 쓰기 전 지킴(hold와 같다): 꼴이 틀리거나 지난 keepUntil, 표준 10진 정수가 아닌 보유 수·fence
+    assertKeepShape(i.keepUntilMs, 'PEAKET_AUTO_ARGS', 'keepUntil');
+    if (i.keepUntilMs <= now) throw new Error(`PEAKET_KEEP_UNTIL_PAST keepUntil ${i.keepUntilMs} now ${now}`);
     const quotaKey = seatKeys.quota(e, i.accountId);
     const quota = ev.quota.get(i.accountId);
     if (quota !== undefined && !isStandardInt(String(quota))) throw new Error(`PEAKET_CORRUPT_KEY ${quotaKey}`);
@@ -907,7 +909,8 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
 
   /**
    * 결제 실패 해제(BUILD_ORDER PRF-142): 실패 해제 Lua(pin-lua.ts RELEASE_FAILED_LUA)와 같은 차례(세대 키 → 시각 한 번 → keepUntil 지킴 →
-   * 그 주문의 홀드(비트 1, holdId·owner 같음) 고르기 → 보유 수·secver 지킴 → 쓰기). 보유 수가 0 이하가 되면 quota에서 지우고 expireAt의 그 키도 지운다
+   * 그 주문의 홀드(비트 1, holdId·owner 같음) 고르기 → 보유 수·secver 지킴 → 쓰기). 보유 수가 0 이하가 되면 quota에서 지우고 expireAt의 그 키도 지운다.
+   * 구매 세션 ID가 있으면 푼 좌석을 그 세션의 홀드 좌석 목록에서도 뺀다(닫힌 목록은 둔다)
    */
   async releaseFailed(i: ReleaseFailedInput, _o?: SeatCallOptions): Promise<ReleaseFailedResult> {
     assertReleaseFailedInput(i);
@@ -954,6 +957,14 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
       ev.expiry.delete(seat.index);
     }
     if (ev.expiry.size === 0) ev.expireAt.delete(seatKeys.expiry(e));
+    const list = i.purchaseSessionId ? ev.sessionHolds.get(i.purchaseSessionId) : undefined;
+    const listed = list?.ended ? undefined : list?.holds.get(i.holdId);
+    if (list && listed) {
+      const gone = new Set(freed.map(({ seat }) => seat.seatId));
+      const kept = listed.filter((id) => !gone.has(id));
+      if (kept.length === 0) list.holds.delete(i.holdId);
+      else list.holds.set(i.holdId, kept);
+    }
     const left = (quota === undefined ? 0 : Number(quota)) - k;
     if (left <= 0) {
       ev.quota.delete(i.accountId);

@@ -3,7 +3,8 @@
 import type { Clock } from '@peaket/platform';
 import { heldSeatIdsOf, MAX_SEATS, type SeatRef } from '../domain/hold.js';
 import type { OrderHoldCheck, OrderHoldLimitQuery, OrderHoldQuery, OrderHoldReader, SeatCallOptions, SeatMap } from '../domain/ports.js';
-import type { MemorySeatStore } from './memory-seat-store.js';
+import type { MemorySeatEvent, MemorySeatStore } from './memory-seat-store.js';
+import { SaleConfigUnavailable } from '../domain/sale-config.js';
 import { heldSeatOf, orderHoldQueryShaped } from './redis-order-holds.js';
 import { seatKeys } from './redis-seat-store.js';
 
@@ -23,8 +24,9 @@ const STORE_UNAVAILABLE: OrderHoldCheck = { status: 'STORE_UNAVAILABLE' };
 const isMs = (v: unknown): v is number => typeof v === 'number' && Number.isSafeInteger(v) && v >= 0;
 
 /**
- * 차례는 RedisOrderHolds와 같다: 모양 → 회차 db의 epoch 없음 STORE_UNAVAILABLE → 목록 sessionHolds.get(구매 세션 ID)의 holds.get(holdId)(없으면 NOT_FOUND. 우선 구매 보류는 앞의 둘을 건너뛴다) → seatMap(config 없음 STORE_UNAVAILABLE, 좌석 없음 NOT_FOUND)
+ * 차례는 RedisOrderHolds와 같다: 모양 → 회차 db의 epoch 없음 STORE_UNAVAILABLE → 목록 sessionHolds.get(구매 세션 ID)의 holds.get(holdId)(없으면 NOT_FOUND. 우선 구매 보류는 앞의 둘을 건너뛴다) → seatMap(config가 없거나 판매 설정을 읽지 못함 STORE_UNAVAILABLE, 좌석 없음 NOT_FOUND)
  * → 회차 db의 epoch 없음 STORE_UNAVAILABLE → 좌석마다 holds.get(색인)의 holdId·owner·psid가 같고 kind가 FAN이며 exp > clock.now()이고 heldAt이 모두 같으면 OK(heldAt), 아니면 NOT_FOUND.
+ * 묶인 좌석(pin)은 exp와 heldAt을 견주지 않는다(모두 묶였으면 답의 heldAt은 가장 이른 값).
  * 시각 칸이 망가졌으면 'PEAKET_CORRUPT_KEY {그 hold 키}' Error다(Lua와 같은 차례: 칸 없음·주인 다름 → 형식 → 만료 → heldAt 다름). 아무것도 바꾸지 않는다
  */
 export class MemoryOrderHolds implements OrderHoldReader {
@@ -38,19 +40,38 @@ export class MemoryOrderHolds implements OrderHoldReader {
     if (refs.some((r) => r === undefined)) return undefined;
     const ev = this.deps.seats.db.peek(q.eventId);
     if (!ev?.epoch) return undefined;
+    return this.#heldOf(ev, q, refs as SeatRef[])?.limit;
+  }
+
+  /** ORDER_HOLD_LUA의 좌석 확인(검사 2). check와 limit이 같은 Lua를 쓰는 것처럼 이 함수 하나로 본다. 아니면(NOT_FOUND) undefined */
+  #heldOf(ev: MemorySeatEvent, q: OrderHoldQuery, seats: readonly SeatRef[]): { heldAt: number; limit: number | undefined } | undefined {
+    const priority = q.priorityGrantId !== undefined;
     const now = this.deps.clock.now();
+    let heldAt: number | undefined;
+    let pinnedAt: number | undefined;
     let limit: number | undefined;
-    for (const r of refs as SeatRef[]) {
-      const h = ev.holds.get(r.index);
-      if (!h || h.holdId !== q.holdId || h.owner !== q.accountId || h.psid !== q.purchaseSessionId || h.kind !== 'FAN') return undefined;
-      if (!isMs(h.exp) || h.exp <= now) return undefined;
-      if (h.lim !== undefined && (!Number.isSafeInteger(h.lim) || h.lim < 1)) throw new Error(`PEAKET_CORRUPT_KEY ${seatKeys.hold(q.eventId, r.index)}`);
+    for (const s of seats) {
+      const h = ev.holds.get(s.index);
+      if (!h) return undefined;
+      // 일반 홀드는 FAN·세션 일치, 우선 구매 보류는 PRIORITY·권리 ID 일치(psid는 빈 글, GAT-135)
+      if (h.holdId !== q.holdId || h.owner !== q.accountId) return undefined;
+      if (priority ? h.kind !== 'PRIORITY' || h.priorityGrantId !== q.priorityGrantId : h.psid !== q.purchaseSessionId || h.kind !== 'FAN') return undefined;
+      if (!isMs(h.heldAt) || !isMs(h.exp)) throw new Error(`PEAKET_CORRUPT_KEY ${seatKeys.hold(q.eventId, s.index)}`);
+      if (h.pin === '1') {
+        // 묶인 좌석은 만료도 다른 좌석과의 heldAt 차이도 보지 않는다
+        pinnedAt = Math.min(pinnedAt ?? h.heldAt, h.heldAt);
+      } else {
+        if (h.exp <= now) return undefined;
+        if (heldAt === undefined) heldAt = h.heldAt;
+        else if (heldAt !== h.heldAt) return undefined;
+      }
       if (h.lim !== undefined) {
+        if (!Number.isSafeInteger(h.lim) || h.lim < 1) throw new Error(`PEAKET_CORRUPT_KEY ${seatKeys.hold(q.eventId, s.index)}`);
         if (limit === undefined) limit = h.lim;
         else if (limit !== h.lim) return undefined;
       }
     }
-    return limit;
+    return { heldAt: (heldAt ?? pinnedAt)!, limit };
   }
 
   async check(q: OrderHoldQuery, _o?: SeatCallOptions): Promise<OrderHoldCheck> {
@@ -70,36 +91,24 @@ export class MemoryOrderHolds implements OrderHoldReader {
       // Redis 칸과 같은 글로 이어 같은 규칙으로 나눈다(망가진 목록은 Error)
       seatIds = heldSeatIdsOf(listed.join(','));
     }
-    if (!(await this.deps.seatMap.config(q.eventId))) return STORE_UNAVAILABLE;
+    try {
+      if (!(await this.deps.seatMap.config(q.eventId))) return STORE_UNAVAILABLE;
+    } catch (e) {
+      if (e instanceof SaleConfigUnavailable) return STORE_UNAVAILABLE;
+      throw e;
+    }
     const refs = await this.deps.seatMap.resolve(q.eventId, seatIds);
     if (refs.some((r) => r === undefined)) return NOT_FOUND;
     const seats = refs as SeatRef[];
     const ev = this.deps.seats.db.peek(q.eventId);
     if (!ev?.epoch) return STORE_UNAVAILABLE;
-    const now = this.deps.clock.now();
-    let heldAt: number | undefined;
-    let limit: number | undefined;
-    for (const s of seats) {
-      const h = ev.holds.get(s.index);
-      if (!h) return NOT_FOUND;
-      // 일반 홀드는 FAN·세션 일치, 우선 구매 보류는 PRIORITY·권리 ID 일치(psid는 빈 글, GAT-135)
-      if (h.holdId !== q.holdId || h.owner !== q.accountId) return NOT_FOUND;
-      if (priority ? h.kind !== 'PRIORITY' || h.priorityGrantId !== q.priorityGrantId : h.psid !== q.purchaseSessionId || h.kind !== 'FAN') return NOT_FOUND;
-      if (!isMs(h.heldAt) || !isMs(h.exp)) throw new Error(`PEAKET_CORRUPT_KEY ${seatKeys.hold(q.eventId, s.index)}`);
-      if (h.exp <= now) return NOT_FOUND;
-      if (h.lim !== undefined && (!Number.isSafeInteger(h.lim) || h.lim < 1)) throw new Error(`PEAKET_CORRUPT_KEY ${seatKeys.hold(q.eventId, s.index)}`);
-      if (heldAt === undefined) heldAt = h.heldAt;
-      else if (heldAt !== h.heldAt) return NOT_FOUND;
-      if (h.lim !== undefined) {
-        if (limit === undefined) limit = h.lim;
-        else if (limit !== h.lim) return NOT_FOUND;
-      }
-    }
+    const held = this.#heldOf(ev, q, seats);
+    if (!held) return NOT_FOUND;
     return {
       status: 'OK',
-      heldAtMs: heldAt!,
+      heldAtMs: held.heldAt,
       seats: seats.map(heldSeatOf),
-      ...(limit !== undefined ? { limit } : {}),
+      ...(held.limit !== undefined ? { limit: held.limit } : {}),
       kind: priority ? 'PRIORITY' : 'FAN',
       ...(priority ? { priorityGrantId: q.priorityGrantId } : {}),
     };

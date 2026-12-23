@@ -54,6 +54,13 @@ export type HeldSeatsResult = { kind: 'OK'; seatIds: string[] } | { kind: 'NOT_F
 export type HoldListChanged = { kind: 'LIST_CHANGED' };
 /** frozen: 결제 정지로 멈췄거나 결제 접수 뒤 묶여 시간이 흐르지 않는다(화면이 타이머로 만료 처리하지 않는다) */
 export type HoldReadResult = { kind: 'OK'; expiresAtMs: number; extended: boolean; fencingToken: number; frozen: boolean } | { kind: 'NOT_FOUND' } | { kind: 'NOT_READY' } | HoldListChanged;
+/**
+ * 해제의 갈래. leavePinned가 없으면 좌석이 하나라도 묶였을 때(결제 접수 뒤) 홀드 전체가 PINNED다(사용자의 해제·비우는 바꾸기).
+ * 참이면 묶인 좌석을 두고 나머지를 푼다(세션 끝·예매 제한). 이때 PINNED는 묶인 좌석만 남아 풀 것이 없다는 뜻이다
+ */
+export interface HoldReleaseOptions extends SeatCallOptions {
+  leavePinned?: boolean;
+}
 export type HoldReleaseResult = { kind: 'OK'; released: number } | { kind: 'NOT_FOUND' } | { kind: 'PINNED' } | { kind: 'NOT_READY' } | HoldListChanged;
 export type HoldExtendResult = { kind: 'OK'; expiresAtMs: number; fencingToken: number } | { kind: 'NOT_FOUND' } | { kind: 'ALREADY' } | { kind: 'PINNED' } | { kind: 'NOT_READY' } | HoldListChanged;
 /** 결제 화면 진입 3분 늘리기 결과. 1회 연장 플래그(ext)를 쓰지 않는다 */
@@ -131,7 +138,8 @@ export interface HoldLifecycle {
    */
   closeSession(eventId: string, purchaseSessionId: string, o?: SeatCallOptions): Promise<SessionHoldEntry[]>;
   read(t: HoldTarget, o?: SeatCallOptions): Promise<HoldReadResult>;
-  release(t: HoldTarget, keepUntilMs: number, o?: SeatCallOptions): Promise<HoldReleaseResult>;
+  /** 홀드를 풀고 목록에서도 뺀다(한 원자 연산). 일부만 묶인 홀드는 o.leavePinned로 가른다 */
+  release(t: HoldTarget, keepUntilMs: number, o?: HoldReleaseOptions): Promise<HoldReleaseResult>;
   extend(t: HoldTarget, o?: SeatCallOptions): Promise<HoldExtendResult>;
   /** 결제 화면 진입 3분 늘리기(ext를 쓰지 않고 만료만 더한다) */
   grace(t: HoldTarget, o?: SeatCallOptions): Promise<HoldGraceResult>;

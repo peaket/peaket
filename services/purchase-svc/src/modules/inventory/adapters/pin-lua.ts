@@ -246,7 +246,8 @@ return {'OK', genText, k, tokText}
 `;
 
 // RELEASE_FAILED_LUA
-// KEYS(좌석 수 n = #KEYS − 9): 1 bitmap  2 expiry  3 quota:{account}  4 stream  5 epoch  6 secver  7.. hold:{좌석 색인}  그다음 failed:{holdId}, ordered, paused(BUILD_ORDER HOT-070)
+// KEYS(좌석 수 n = (#ARGV − 4) ÷ 6): 1 bitmap  2 expiry  3 quota:{account}  4 stream  5 epoch  6 secver  7.. hold:{좌석 색인}  그다음 failed:{holdId}, ordered, paused(BUILD_ORDER HOT-070),
+//       맨 끝에 holds:{구매 세션}(그 주문의 홀드 좌석 목록, 칸은 hold-lua.ts KEYS 11). 구매 세션이 없는 주문(우선 구매)이면 싣지 않고 목록을 보지 않는다
 // ARGV: 1 계정  2 holdId  3 keepUntil ms  4 구역 채널 앞머리  5 + 6(i − 1) ..: 좌석 i의 6칸(PIN_LUA와 같다)
 // 검사: 1 세대 키(PIN_LUA와 같은 readEpoch. epoch 없음 → {'NOT_READY'}, 표시를 남기지 않는다. 망가진 세대 칸 → PEAKET_CORRUPT_KEY).
 //       그다음 좌석마다 홀드 Hash의 holdId·owner가 ARGV와 같은 좌석만 푼다 → {'OK', 푼 수}. 세대 확인(ensureEpoch, 장애 조치 뒤면 그 자리에서 올린다)은
@@ -255,24 +256,29 @@ return {'OK', genText, k, tokText}
 // 쓰기(푼 좌석마다): BITFIELD SET u1 0, DEL hold, ZREM expiry, 보유 수 DECRBY(0 밑으로 내리지 않음), 바뀐 구역마다 HINCRBY secver,
 //       XADD stream RELEASED(만료 Lua의 EXPIRED와 같은 칸: holdKind = Hash kind, purchaseSessionId = Hash psid, fencingToken = Hash fence,
 //       expiresAtMs = Hash exp, occurredAtMs = now), 바뀐 구역마다 SPUBLISH(상태 0). rel(방금 놓은 좌석)에는 넣지 않는다.
+// 쓰기(목록): 푼 좌석만 h:{holdId}의 글에서 뺀다(남은 차례 그대로, 남는 좌석이 없으면 HDEL). 빼지 않으면 같은 홀드에 남은 좌석의 조회·연장이 404가 된다.
+//       칸이 없으면 만들지 않고, 목록의 수명과 fh는 바꾸지 않는다. end가 있으면(닫힌 목록) 고치지 않는다: 닫기가 돌려준 글이 바뀌면 이어서 푸는 해제가
+//       LIST_CHANGED로 멈춰 나머지 좌석이 만료까지 남는다(hold-lifecycle-lua.ts '목록 대조')
 //
 // 구현에서 정한 세부(PRF-142)
-// - 인자 수가 맞지 않으면(n < 1 또는 #ARGV ≠ 4 + 6n) 'ERR PEAKET_RELEASE_ARGS …'.
+// - 인자 수가 맞지 않으면(n이 1 이상의 정수가 아니거나 #KEYS가 9 + n도 10 + n도 아님) 'ERR PEAKET_RELEASE_ARGS …'.
 // - 푸는 좌석은 '그 주문의 홀드' = PIN_LUA의 '내 홀드'와 같다: 비트 1이고 홀드 Hash의 holdId·owner가 ARGV와 같다(비트가 0인데 옛 Hash만 남은 좌석은 보유 수에
 //   들어 있지 않아 풀지 않는다. 보유 수를 덜 세어 한도를 넘기지 않게).
 // - TIME은 1 바로 앞에서 한 번 읽는다(expire-lua.ts와 같다). 쓰기 전 지킴: keepUntil ≤ now(PEAKET_KEEP_UNTIL_PAST, 푼 좌석이 없어도), bitmap string·expiry zset·
-//   stream stream·secver hash·hold:{색인} hash가 아님(키가 없으면 통과, PEAKET_CORRUPT_KEY). 푼 좌석이 있을 때만 보유 수(표준 10진 정수)와 바뀔 구역의 secver 칸을 본다.
+//   stream stream·secver hash·hold:{색인} hash·holds:{구매 세션} hash가 아님(키가 없으면 통과, 푼 좌석이 없어도, PEAKET_CORRUPT_KEY). 푼 좌석이 있을 때만 보유 수(표준 10진 정수)와 바뀔 구역의 secver 칸을 본다.
 // - 보유 수: 새 값 = 보유 수 − 푼 수가 0 이하면 DEL, 아니면 SET 새 값 KEEPTTL(만료 Lua와 같다. 0 밑으로 내리지 않는다).
 // - 키 수명: 푼 좌석이 있을 때만 stream·secver에 extend(keepUntil)(만료 Lua와 같다).
 
 /** 결제 실패 해제 Lua 원문(위 계약). 첫 줄이 #!lua다 */
 export const RELEASE_FAILED_LUA = `#!lua
 ${INT_TEXT}${EXTEND}${GUARDS}${ENSURE_EPOCH}
-local n = #KEYS - 9
-if n < 1 or #ARGV ~= 4 + 6 * n then
+local n = (#ARGV - 4) / 6
+if n < 1 or n % 1 ~= 0 or (#KEYS ~= 9 + n and #KEYS ~= 10 + n) then
   return redis.error_reply('ERR PEAKET_RELEASE_ARGS KEYS ' .. #KEYS .. ' ARGV ' .. #ARGV)
 end
--- 실패 표시(KEYS 끝에서 셋째): 늦은 묶기가 이 홀드의 좌석을 다시 잡지 않게 남긴다(PRF-165)
+-- 구매 세션의 홀드 좌석 목록(없으면 nil, 구매 세션이 없는 주문)
+local listKey = KEYS[10 + n]
+-- 실패 표시(좌석 홀드 키 바로 뒤): 늦은 묶기가 이 홀드의 좌석을 다시 잡지 않게 남긴다(PRF-165)
 local function markFailed()
   redis.call('SET', KEYS[7 + n], '1', 'PX', '${FAILED_HOLD_MARK_TTL_MS}')
 end
@@ -298,6 +304,7 @@ end
 for i = 1, n do
   if not typed(KEYS[6 + i], 'hash') then return corrupt(KEYS[6 + i]) end
 end
+if listKey and not typed(listKey, 'hash') then return corrupt(listKey) end
 
 -- 그 주문의 홀드(비트 1, holdId·owner 같음)만 고른다
 local idx = {}
@@ -366,6 +373,24 @@ redis.call('DEL', unpack(dels))
 redis.call('ZREM', KEYS[2], unpack(members))
 redis.call('ZREM', KEYS[8 + n], unpack(members))
 redis.call('ZREM', KEYS[9 + n], unpack(members))
+-- 푼 좌석을 구매 세션의 홀드 좌석 목록에서도 뺀다(닫힌 목록과 없는 칸은 두고)
+if listKey then
+  local field = 'h:' .. ARGV[2]
+  local list = redis.call('HMGET', listKey, field, 'end')
+  if list[1] and not list[2] then
+    local gone = {}
+    for _, i in ipairs(freed) do gone[at(i, 4)] = true end
+    local kept = {}
+    for seatId in string.gmatch(list[1], '[^,]+') do
+      if not gone[seatId] then kept[#kept + 1] = seatId end
+    end
+    if #kept == 0 then
+      redis.call('HDEL', listKey, field)
+    else
+      redis.call('HSET', listKey, field, table.concat(kept, ','))
+    end
+  end
+end
 local left = tonumber(heldText) - k
 if left <= 0 then
   redis.call('DEL', KEYS[3])

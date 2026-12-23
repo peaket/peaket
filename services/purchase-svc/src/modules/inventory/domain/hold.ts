@@ -76,7 +76,7 @@ export interface HoldInput {
   seats: readonly SeatRef[];
   /** 1인 한도(회차 설정, 예 2매, 최대 4매) */
   limit: number;
-  /** 회차 키의 만료 시각(epoch ms) = 판매 종료 + KEEP_AFTER_SALE_END_MS. 키 수명이 이보다 짧거나 없을 때만 이 시각으로 건다 */
+  /** 회차 키의 만료 시각(epoch ms) = 판매 종료 + KEEP_AFTER_SALE_END_MS. 키 수명이 이보다 짧거나 없을 때만 이 시각으로 건다. 1 이상의 안전한 정수가 아니면 아래 sessionKeepUntilMs와 같은 Error다 */
   keepUntilMs: number;
   /**
    * 구매 세션의 홀드 좌석 목록 키의 만료 시각(epoch ms) = 세션 최대 체류 + SESSION_KEY_GRACE_MS(세션 상태 키와 같다, ADR-0512). 목록 키에만 쓰고 거는 규칙은 keepUntilMs와 같다.
@@ -118,7 +118,7 @@ export interface HeldHold {
  * 5와 6 사이에서 쓰기 전 지킴을 본다(추천 적용 2026-11-04). 걸리면 결과가 아니라 일시 장애가 아닌 Error를 던지고 아무것도 쓰지 않는다:
  * keepUntilMs가 저장소 시각(Lua는 TIME, 메모리는 Clock) 이하, 보유 수 값이 표준 10진 정수(isStandardInt: '0' 또는 첫 자리 1~9에 18자리 이하.
  * INCRBY가 받는 값이라 '007'·20자리·'-1'·'1e3'·' 5'·'0x10'·'1.5'·'' 모두 거절, A1)가 아님, fence 값이 10진 정수 글(^%d+$)이 아님(SET만 하는 값이라 앞 0은 받는다),
- * expiry(zset)·stream(stream)·secver(hash)·holds:{구매 세션}(hash)·hold:{색인}(hash) 키의 형이 틀림(키가 없으면 통과). 오류 글은 keepUntil이 PEAKET_KEEP_UNTIL_PAST, 값·형이 PEAKET_CORRUPT_KEY다.
+ * expiry(zset)·stream(stream)·secver(hash)·holds:{구매 세션}(hash)·hold:{색인}(hash) 키의 형이 틀림(키가 없으면 통과). 오류 글은 지난 keepUntil이 PEAKET_KEEP_UNTIL_PAST(꼴이 틀리면 PEAKET_HOLD_ARGS), 값·형이 PEAKET_CORRUPT_KEY다.
  * 토큰이 2^53 − 1을 넘는 것(PEAKET_FENCE_OVERFLOW)도 같은 방식이다.
  *
  * 덧붙인 지킴(PRF-130 리뷰 낮음 3, BUILD_ORDER PRF-135): 같은 자리(5와 6 사이)에서

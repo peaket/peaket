@@ -110,6 +110,8 @@ function shapeOf(lua) {
     countPrio: reads('sale-count-lua.ts', 'SALE_COUNT_LUA', 'KEYS[5]'),
     /** 구매 세션의 홀드 좌석 목록이 회차 슬롯에 있어 좌석 Lua가 함께 읽고 쓴다(ADR-0512). 앞 판은 세션 상태의 h:·fh 칸이고 좌석 Lua는 목록을 몰랐다 */
     heldList: typeof lua['hold-lifecycle-lua.ts']?.CLOSE_SESSION_HOLDS_LUA === 'string',
+    /** 실패 해제도 푼 좌석을 그 목록에서 빼려고 목록 키를 맨 끝에 받는다(FIX-hold-overlap-2026-12-23) */
+    failedList: reads('pin-lua.ts', 'RELEASE_FAILED_LUA', '#KEYS ~= 10 + n'),
   };
 }
 
@@ -257,8 +259,8 @@ expireScenario('expire-100', 100, 25);
     expect: (r) => r[0] === 'OK' && Number(r[1]) === 4,
     each: (ctx) => [...holdState(ctx), ['ZADD', K.ordered, ...pairs(S, ctx.now() - 30000)], ['SET', K.quota(OWNER), '4']],
     call: (ctx, v) => {
-      const keys = [K.bitmap, K.expiry, K.quota(OWNER), K.stream, K.epoch, K.secver, ...holdKeys(S), K.failed(HOLD)];
-      return { keys: v.shape.ordered ? [...keys, K.ordered, K.paused] : keys, args: [OWNER, HOLD, String(ctx.keep), K.section, ...seatArgs(S)] };
+      const keys = [K.bitmap, K.expiry, K.quota(OWNER), K.stream, K.epoch, K.secver, ...holdKeys(S), K.failed(HOLD), ...(v.shape.ordered ? [K.ordered, K.paused] : []), ...(v.shape.failedList ? [K.holds(PSID)] : [])];
+      return { keys, args: [OWNER, HOLD, String(ctx.keep), K.section, ...seatArgs(S)] };
     },
   });
   const orderHoldSetup = (ctx) => S.map((s) => hset(s, ctx.keep));

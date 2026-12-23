@@ -50,6 +50,8 @@ export interface ReleaseFailedInput {
   accountId: string;
   /** 실패한 주문의 holdId. 홀드 Hash의 holdId·owner가 같은 좌석만 푼다 */
   holdId: string;
+  /** 주문의 구매 세션 ID(키 조각 모양). 푼 좌석을 그 세션의 홀드 좌석 목록에서도 뺀다. 없거나 빈 글이면(구매 세션이 없는 우선 구매) 목록을 보지 않는다 */
+  purchaseSessionId?: string;
   seats: readonly SeatRef[];
   keepUntilMs: number;
 }
@@ -113,6 +115,7 @@ export function assertReleaseFailedInput(i: ReleaseFailedInput): void {
   if (!isKeyPart(i.eventId)) throw new RangeError('eventId가 키 조각 모양이 아니다');
   if (!isKeyPart(i.accountId)) throw new RangeError('accountId가 키 조각 모양이 아니다');
   if (!isUuid(i.holdId)) throw new RangeError('holdId가 UUID가 아니다');
+  if (i.purchaseSessionId !== undefined && i.purchaseSessionId !== '' && !isKeyPart(i.purchaseSessionId)) throw new RangeError('purchaseSessionId가 키 조각 모양이 아니다');
   assertSeats(i.seats);
   assertKeepUntil(i.keepUntilMs);
 }

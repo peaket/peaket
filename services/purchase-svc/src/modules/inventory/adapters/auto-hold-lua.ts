@@ -26,7 +26,7 @@
 //  13.. hold:{좌석 색인}     페이지의 좌석마다 하나, ARGV 14부터의 좌석과 같은 차례
 //
 // ARGV
-//   1 소유 계정 ID  2 구매 세션 ID  3 holdId  4 요청 지문(hex 64)  5 1인 한도  6 홀드 TTL ms(420000)  7 키 만료 시각 epoch ms(keepUntil)
+//   1 소유 계정 ID  2 구매 세션 ID  3 holdId  4 요청 지문(hex 64)  5 1인 한도  6 홀드 TTL ms(420000)  7 키 만료 시각 epoch ms(keepUntil. 글의 꼴은 13과 같고, 지금 이하면 'ERR PEAKET_KEEP_UNTIL_PAST …')
 //   8 구역 채널 이름 앞머리('s:{event:E}:sec:')  9 auto_cur 칸 이름  10 이번 페이지의 첫 후보 묶음 차례(0부터)  11 후보 묶음 수
 //   12 희망 매수(분리 후보에서 고를 수)  13 홀드 좌석 목록 키(KEYS 12)의 만료 시각 epoch ms(sessionKeepUntil = 세션 최대 체류 + 60초).
 //      앞 0 없는 1 이상 10진 정수 글(16자리 이하)이 아니면 'ERR PEAKET_AUTO_ARGS …'(hold-lua.ts ARGV 9와 같다)
@@ -114,8 +114,9 @@ local t = redis.call('TIME')
 local nowSec = tonumber(t[1])
 local us = nowSec * 1000000 + tonumber(t[2])
 local now = nowSec * 1000 + math.floor(tonumber(t[2]) / 1000)
+if #ARGV[7] > 16 or not string.match(ARGV[7], '^[1-9]%d*$') then return redis.error_reply('ERR PEAKET_AUTO_ARGS keepUntil ' .. ARGV[7]) end
 local keep = tonumber(ARGV[7])
-if not keep or keep <= now then return redis.error_reply('ERR PEAKET_KEEP_UNTIL_PAST keepUntil ' .. ARGV[7] .. ' now ' .. int(now)) end
+if keep <= now then return redis.error_reply('ERR PEAKET_KEEP_UNTIL_PAST keepUntil ' .. ARGV[7] .. ' now ' .. int(now)) end
 
 -- 1 세대 키(읽기만. 망가진 세대 칸은 여기서 오류)
 local ep = readEpoch(KEYS[6])

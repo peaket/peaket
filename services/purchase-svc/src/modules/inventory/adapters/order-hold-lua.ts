@@ -15,15 +15,16 @@
 //
 // 검사 차례(앞이 걸리면 뒤는 보지 않는다)
 //   1 HGET epoch 'epoch'이 없음                                   → {'NOT_READY'}
-//   2 좌석 차례로 HMGET hold holdId owner psid heldAt exp kind:
-//     칸이 하나라도 없음(Hash 없음 포함), holdId·owner·psid가 ARGV와 다름, kind가 ARGV[4](없으면 FAN)와 다름(우선 구매 PRIORITY 홀드의 주문은 GAT-135, 리뷰 고침 L4), exp ≤ now → {'NOT_FOUND'}
+//   2 좌석 차례로 HMGET hold holdId owner psid heldAt exp kind rem lim pin:
+//     칸이 하나라도 없음(Hash 없음 포함), holdId·owner·psid가 ARGV와 다름, kind가 ARGV[4](없으면 FAN)와 다름(우선 구매 PRIORITY 홀드의 주문은 GAT-135, 리뷰 고침 L4), 묶이지도 멈추지도 않았는데 exp ≤ now → {'NOT_FOUND'}
 //     heldAt·exp가 앞 0 없는 0 이상 10진 정수 글이 아님                 → 'ERR PEAKET_CORRUPT_KEY {그 hold 키}'(오류, 망가진 키)
-//     좌석마다 heldAt이 같지 않음(한 홀드는 한 번에 잡혀 같아야 한다)        → {'NOT_FOUND'}
-//   3                                                              → {'OK', heldAt 글} 또는 {'OK', heldAt 글, lim 글}
+//     묶이지 않은 좌석끼리 heldAt이 같지 않음(한 홀드는 한 번에 잡혀 같아야 한다) → {'NOT_FOUND'}
+//     묶인 좌석(pin '1')은 결제가 끝날 때까지 시간이 흐르지 않아 exp와 heldAt을 견주지 않는다: 승인을 기다리는 동안 회차를 다시 만들면 두 값이 처음과 다를 수 있다
+//   3                                                              → {'OK', heldAt 글} 또는 {'OK', heldAt 글, lim 글}. heldAt은 묶이지 않은 좌석의 값이고, 모두 묶였으면 가장 이른 값이다
 // lim은 홀드 때 쓴 1인 한도(BAT-051, 판매 정책 규칙 결과)다. 칸이 없으면 두 칸으로 답한다(옛 홀드·다시 만든 홀드).
 // 아무것도 쓰지 않는다. 키의 형이 틀리면 WRONGTYPE이 그대로 나간다(앱은 일시 장애가 아닌 Error로 던진다).
 
-// 정한 것(정본에 없음): 검사 2의 좌석 하나 안의 차례는 칸 없음 → holdId·owner·psid·kind 다름 → heldAt·exp 형식 → exp ≤ now → heldAt 다름이다.
+// 정한 것(정본에 없음): 검사 2의 좌석 하나 안의 차례는 칸 없음 → holdId·owner·psid·kind 다름 → heldAt·exp 형식 → exp ≤ now → heldAt 다름이다(뒤의 둘은 묶이지 않은 좌석만).
 // 형식이 틀린 값은 견주지 않는다('-5'도 지난 시각이 아니라 망가진 값). 좌석 키가 하나도 없으면(#KEYS < 2) 'ERR PEAKET_BAD_INPUT'이다(앱이 막아 오지 않는다).
 
 // 주문 만료의 '홀드 남음' Lua 계약(docs/features/payment.md §2 '결제하지 않은 주문 만료의 첫 구현' 조건 ②, BUILD_ORDER PRF-172).
@@ -90,19 +91,26 @@ local function ms(v)
   return #v == 1 or string.sub(v, 1, 1) ~= '0'
 end
 local heldAt = nil
+-- 묶인 좌석의 가장 이른 heldAt(모두 묶였을 때만 답한다)
+local pinnedAt = nil
 local limit = nil
 local wantKind = ARGV[4] or 'FAN'
 for i = 2, #KEYS do
-  local h = redis.call('HMGET', KEYS[i], 'holdId', 'owner', 'psid', 'heldAt', 'exp', 'kind', 'rem', 'lim')
+  local h = redis.call('HMGET', KEYS[i], 'holdId', 'owner', 'psid', 'heldAt', 'exp', 'kind', 'rem', 'lim', 'pin')
   if not h[1] or not h[2] or not h[3] or not h[4] or not h[5] or not h[6] then return {'NOT_FOUND'} end
   if h[1] ~= ARGV[1] or h[2] ~= ARGV[2] or h[3] ~= ARGV[3] or h[6] ~= wantKind then return {'NOT_FOUND'} end
   if not ms(h[4]) or not ms(h[5]) then return redis.error_reply('ERR PEAKET_CORRUPT_KEY ' .. KEYS[i]) end
-  -- 멈춘 좌석(rem)은 시간이 흐르지 않으니 살아 있다(HOT-070)
-  if not h[7] and tonumber(h[5]) <= now then return {'NOT_FOUND'} end
-  if heldAt == nil then
-    heldAt = h[4]
-  elseif heldAt ~= h[4] then
-    return {'NOT_FOUND'}
+  if h[9] == '1' then
+    -- 묶인 좌석은 만료도 다른 좌석과의 heldAt 차이도 보지 않는다
+    if pinnedAt == nil or tonumber(h[4]) < tonumber(pinnedAt) then pinnedAt = h[4] end
+  else
+    -- 멈춘 좌석(rem)은 시간이 흐르지 않으니 살아 있다(HOT-070)
+    if not h[7] and tonumber(h[5]) <= now then return {'NOT_FOUND'} end
+    if heldAt == nil then
+      heldAt = h[4]
+    elseif heldAt ~= h[4] then
+      return {'NOT_FOUND'}
+    end
   end
   -- 홀드 때 쓴 1인 한도(판매 정책 규칙 결과, BAT-051). 없으면 회차 설정 한도로 본다.
   -- HMGET의 없는 칸은 false라 ~= nil로는 걸러지지 않는다(우선 구매 보류는 lim을 쓰지 않는다, GAT-135)
@@ -111,6 +119,7 @@ for i = 2, #KEYS do
     if limit == nil then limit = h[8] elseif limit ~= h[8] then return {'NOT_FOUND'} end
   end
 end
+heldAt = heldAt or pinnedAt
 if limit then return {'OK', heldAt, limit} end
 return {'OK', heldAt}
 `;

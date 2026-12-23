@@ -505,7 +505,14 @@ export class OrderSagaRunner {
         this.#safeLog(() => this.deps.log.releaseFailed({ orderId: order.orderId, eventId: order.eventId, why: 'not_ready' }));
         return false;
       }
-      const released = await this.deps.pins.releaseFailed({ eventId: order.eventId, accountId: order.accountId, holdId: order.holdId, seatIds, keepUntilMs: keepUntilOf(config) });
+      const released = await this.deps.pins.releaseFailed({
+        eventId: order.eventId,
+        accountId: order.accountId,
+        holdId: order.holdId,
+        purchaseSessionId: order.purchaseSessionId,
+        seatIds,
+        keepUntilMs: keepUntilOf(config),
+      });
       if (released.status === 'OK' || isSeatStoreGone(config.saleEndsAtMs, this.deps.clock.now())) return true;
       this.#safeLog(() => this.deps.log.releaseFailed({ orderId: order.orderId, eventId: order.eventId, why: 'not_ready' }));
       return false;

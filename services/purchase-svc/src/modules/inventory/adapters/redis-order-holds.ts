@@ -6,6 +6,7 @@
 import { type HotRedis, redisScript } from '@peaket/platform';
 import { KEY_PART, MAX_SEATS, SeatStoreUnavailable, type SeatRef } from '../domain/hold.js';
 import type { OrderHoldCheck, OrderHoldLimitQuery, OrderHoldQuery, OrderHoldReader, SeatCallOptions, SeatMap } from '../domain/ports.js';
+import { SaleConfigUnavailable } from '../domain/sale-config.js';
 import { ORDER_HOLD_EXPIRY_LUA, ORDER_HOLD_LEFT_LUA, ORDER_HOLD_LUA } from './order-hold-lua.js';
 import { readHeldSeats } from './redis-hold-lifecycle.js';
 import { guard, seatKeys } from './redis-seat-store.js';
@@ -34,7 +35,7 @@ export const heldSeatOf = (r: SeatRef): { seatId: string; tierId: string; sectio
  * ① 모양 확인(eventId·purchaseSessionId·holdId가 KEY_PART가 아니면 NOT_FOUND, 부르지 않는다)
  * ② 목록 읽기 Lua(HELD_SEATS_LUA) → 세대 키가 없으면 STORE_UNAVAILABLE(회차 슬롯을 잃고 다시 만드는 중이라 목록에 있던 홀드인지 모른다), h:{holdId} 칸이 없으면 NOT_FOUND.
  *    좌석 ID 쉼표 글이 비었거나 좌석 ID 모양이 아니면 Error(망가진 칸). 우선 구매 보류는 목록을 읽지 않는다
- * ③ seatMap.config가 없으면 STORE_UNAVAILABLE, seatMap.resolve로 좌석 → 색인·등급·구역(하나라도 없으면 NOT_FOUND)
+ * ③ seatMap.config가 없거나 판매 설정을 읽지 못하면(SaleConfigUnavailable) STORE_UNAVAILABLE, seatMap.resolve로 좌석 → 색인·등급·구역(하나라도 없으면 NOT_FOUND)
  * ④ ORDER_HOLD_LUA(KEYS = [epoch, hold:{색인} …], ARGV = [holdId, accountId, purchaseSessionId], o.deadlineMs) → NOT_READY는 STORE_UNAVAILABLE, NOT_FOUND, OK(heldAt)
  * 일시 장애(platform isRedisUnavailable)·메모리 부족(guard가 SeatStoreUnavailable로 바꾼 것)은 STORE_UNAVAILABLE로 답하고, 스크립트 오류·모르는 결과는 그대로 던진다
  */
@@ -92,8 +93,8 @@ export class RedisOrderHolds implements OrderHoldReader {
       }
       throw new Error(`홀드 확인 Lua가 모르는 결과를 돌려줬다: ${kind}`);
     } catch (e) {
-      // 일시 장애·메모리 부족(guard가 바꾼 것)만 답으로 돌린다. WRONGTYPE·CORRUPT_KEY·망가진 칸은 그대로 던진다
-      if (e instanceof SeatStoreUnavailable) return STORE_UNAVAILABLE;
+      // 일시 장애·메모리 부족(guard가 바꾼 것)과 읽지 못한 판매 설정만 답으로 돌린다. WRONGTYPE·CORRUPT_KEY·망가진 칸은 그대로 던진다
+      if (e instanceof SeatStoreUnavailable || e instanceof SaleConfigUnavailable) return STORE_UNAVAILABLE;
       throw e;
     }
   }

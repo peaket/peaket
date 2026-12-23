@@ -168,7 +168,7 @@ export interface SeatPinSource {
       o?: { deadlineMs?: number },
     ): Promise<PinResultShape>;
     releaseFailed(
-      input: { eventId: string; accountId: string; holdId: string; seats: readonly SeatRefShape[]; keepUntilMs: number },
+      input: { eventId: string; accountId: string; holdId: string; purchaseSessionId: string; seats: readonly SeatRefShape[]; keepUntilMs: number },
       o?: { deadlineMs?: number },
     ): Promise<{ kind: 'OK'; released: number } | { kind: 'NOT_READY' }>;
     restorePriority?(
@@ -224,7 +224,10 @@ export class InventoryOrderSeatPins implements OrderSeatPins {
     const seats = await this.#seatsOf(input.eventId, input.seatIds);
     let r: Awaited<ReturnType<SeatPinSource['pins']['releaseFailed']>>;
     try {
-      r = await this.source.pins.releaseFailed({ eventId: input.eventId, accountId: input.accountId, holdId: input.holdId, seats, keepUntilMs: input.keepUntilMs }, ...callOptions(o));
+      r = await this.source.pins.releaseFailed(
+        { eventId: input.eventId, accountId: input.accountId, holdId: input.holdId, purchaseSessionId: input.purchaseSessionId, seats, keepUntilMs: input.keepUntilMs },
+        ...callOptions(o),
+      );
     } catch (e) {
       throw seatStoreErrorOf(e);
     }

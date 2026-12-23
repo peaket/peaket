@@ -7,6 +7,7 @@ import { type HoldLifecycle, type HoldListChanged, type HoldReleaseReason, type 
 import { KEEP_AFTER_SALE_END_MS, KEY_PART, MAX_SEATS, SEAT_CALL_CAP_MS, SEAT_CALL_MIN_REMAINING_MS, SeatStoreUnavailable, type SeatRef } from '../domain/hold.js';
 import type { EventSeatConfig, PurchaseSessionStore, SeatCallOptions, SeatMap, SeatSignals } from '../domain/ports.js';
 import type { StoredSession } from '../domain/purchase-session.js';
+import { SaleConfigUnavailable } from '../domain/sale-config.js';
 import { HoldError, storeUnavailableError } from './hold-error.js';
 
 /** 홀드 응답 본문(openapi Hold) */
@@ -97,14 +98,21 @@ export class ManageHolds {
 
   /**
    * 구매 세션의 홀드 좌석 목록에서 찾아 좌석맵 판으로 바꾼다(남의 것·없는 것은 같은 404).
-   * 회차 슬롯을 잃고 다시 만드는 중이면(NOT_READY) 곧 되살아날 홀드일 수 있어 404가 아니라 503이다. 404면 화면이 그 홀드를 지운다
+   * 회차 슬롯을 잃고 다시 만드는 중이면(NOT_READY) 곧 되살아날 홀드일 수 있어 404가 아니라 503이다. 404면 화면이 그 홀드를 지운다.
+   * 회차 판매 설정을 읽지 못해도(SaleConfigUnavailable) 새 홀드와 같은 503이다
    */
   async #listed(c: HoldActionCommand, session: StoredSession): Promise<ListedHold> {
     const listed = await this.#guarded(this.d.lifecycle.heldSeats(session.eventId, c.purchaseSessionId, c.holdId, this.#call(c.deadline)));
     if (listed.kind === 'NOT_READY') throw new HoldError('NOT_READY', '세대 키가 없어 홀드 좌석 목록을 알 수 없다');
     if (listed.kind === 'NOT_FOUND') throw new HoldError('HOLD_NOT_FOUND', '구매 세션의 홀드 좌석 목록에 없다');
     const { seatIds } = listed;
-    const config = await this.d.seatMap.config(session.eventId);
+    let config: EventSeatConfig | undefined;
+    try {
+      config = await this.d.seatMap.config(session.eventId);
+    } catch (err) {
+      if (err instanceof SaleConfigUnavailable) throw new HoldError('NOT_READY', '회차 판매 설정을 읽지 못했다');
+      throw err;
+    }
     if (!config) throw new HoldError('NOT_READY', '그 회차의 좌석맵 판이 없다');
     const refs = await this.d.seatMap.resolve(session.eventId, seatIds);
     if (refs.some((r) => r === undefined)) throw new HoldError('HOLD_NOT_FOUND', '좌석맵 판에 없는 좌석이다');
@@ -382,7 +390,7 @@ export class ManageHolds {
     if (e.reason && e.accountId) await this.#releaseEntries({ eventId: e.eventId, accountId: e.accountId, sessionId: e.sessionId, holds, reason: e.reason });
   }
 
-  /** 끝난 세션(LEFT·IDLE·MAX_STAY)이나 예매 제한 세션의 홀드를 푼다. 던지지 않는다(실패했거나 그사이 목록이 바뀐 홀드는 만료로 풀린다) */
+  /** 끝난 세션(LEFT·IDLE·MAX_STAY)이나 예매 제한 세션의 홀드를 푼다. 결제에 묶인 좌석은 두고 나머지만 푼다. 던지지 않는다(실패했거나 그사이 목록이 바뀐 홀드는 만료로 풀린다) */
   async #releaseEntries(e: { eventId: string; accountId: string; sessionId: string; holds: readonly SessionHoldEntry[]; reason: HoldReleaseReason }): Promise<void> {
     const released: string[] = [];
     for (const h of e.holds) {
@@ -392,7 +400,7 @@ export class ManageHolds {
         const refs = await this.d.seatMap.resolve(e.eventId, h.seatIds);
         if (refs.some((r) => r === undefined)) continue;
         const t: HoldTarget = { eventId: e.eventId, holdId: h.holdId, accountId: e.accountId, purchaseSessionId: e.sessionId, seats: refs as SeatRef[] };
-        const r = await this.d.lifecycle.release(t, config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS);
+        const r = await this.d.lifecycle.release(t, config.saleEndsAtMs + KEEP_AFTER_SALE_END_MS, { leavePinned: true });
         if (r.kind === 'OK') {
           released.push(h.holdId);
           this.d.signals?.holdReleased?.(e.reason, r.released);

@@ -1,6 +1,6 @@
 // 홀드 수명 연산과 구매 세션의 홀드 좌석 목록의 좌석 Redis 구현(HoldLifecycle, docs/features/seat-hold.md §3·§5, Lua 계약은 hold-lifecycle-lua.ts, BUILD_ORDER HOT-070, ADR-0512).
 import { type HotRedis, redisScript } from '@peaket/platform';
-import { CLOSED_LIST_KEEP_MS, type HeldSeatsResult, HOLD_EXTENSION_MS, type HoldAmendInput, type HoldAmendResult, type HoldExtendResult, type HoldFreezeResult, type HoldGraceResult, type HoldLifecycle, type HoldMarkResult, type HoldMemberPage, type HoldReadResult, type HoldReleaseResult, type HoldTarget, type SessionHoldEntry } from '../domain/hold-lifecycle.js';
+import { CLOSED_LIST_KEEP_MS, type HeldSeatsResult, HOLD_EXTENSION_MS, type HoldAmendInput, type HoldAmendResult, type HoldExtendResult, type HoldFreezeResult, type HoldGraceResult, type HoldLifecycle, type HoldMarkResult, type HoldMemberPage, type HoldReadResult, type HoldReleaseOptions, type HoldReleaseResult, type HoldTarget, type SessionHoldEntry } from '../domain/hold-lifecycle.js';
 import { heldSeatIdsOf, KEY_PART, REHOLD_WAIT_MS, type SeatRef } from '../domain/hold.js';
 import type { SeatCallOptions } from '../domain/ports.js';
 import { CLOSE_SESSION_HOLDS_LUA, HELD_SEATS_LUA, HOLD_AMEND_LUA, HOLD_EXTEND_LUA, HOLD_FREEZE_LUA, HOLD_GRACE_LUA, HOLD_MARK_ORDERED_LUA, HOLD_READ_LUA, HOLD_RELEASE_LUA, HOLD_THAW_LUA } from './hold-lifecycle-lua.js';
@@ -86,7 +86,7 @@ export class RedisHoldLifecycle implements HoldLifecycle {
     return { kind: 'OK', expiresAtMs: num(r[1], '만료 시각'), extended: str(r[2]) === '1', fencingToken: num(r[3], '토큰'), frozen: str(r[4]) === '1' };
   }
 
-  async release(t: HoldTarget, keepUntilMs: number, o?: SeatCallOptions): Promise<HoldReleaseResult> {
+  async release(t: HoldTarget, keepUntilMs: number, o?: HoldReleaseOptions): Promise<HoldReleaseResult> {
     const e = t.eventId;
     const a = t.accountId;
     const keys = [
@@ -102,7 +102,17 @@ export class RedisHoldLifecycle implements HoldLifecycle {
       seatKeys.holds(e, t.purchaseSessionId),
       ...t.seats.map((s) => seatKeys.hold(e, s.index)),
     ];
-    const args = [a, t.holdId, t.purchaseSessionId, String(REHOLD_WAIT_MS), String(keepUntilMs), seatKeys.section(e, ''), listTextOf(t), ...t.seats.flatMap((s) => [String(s.index), String(s.sectionIndex), String(s.seatOffset), s.seatId, s.tierId, s.sectionId])];
+    const args = [
+      a,
+      t.holdId,
+      t.purchaseSessionId,
+      String(REHOLD_WAIT_MS),
+      String(keepUntilMs),
+      seatKeys.section(e, ''),
+      listTextOf(t),
+      ...t.seats.flatMap((s) => [String(s.index), String(s.sectionIndex), String(s.seatOffset), s.seatId, s.tierId, s.sectionId]),
+      ...(o?.leavePinned ? ['1'] : []),
+    ];
     const r = (await guard(this.redis.evalScript(RELEASE, keys, args, deadlineOf(o)))) as unknown[];
     if (!Array.isArray(r)) throw new Error('홀드 해제 Lua가 모르는 값을 돌려줬다');
     const kind = str(r[0]);
