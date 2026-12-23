@@ -7,6 +7,10 @@ import { browserErrorsModule } from './src/_app/telemetry/build-alias.mjs';
 // SEED CSS 층 PoC 빌드(FE-T36, tools/web-checks/seed-css/). 이때만 page.poc.tsx가 경로가 된다(운영 빌드에는 탐침 화면이 없다)
 const seedCssPoc = process.env.PEAKET_POC === 'seed-css';
 
+// 판매 정책 규칙은 개발 서버에서도 빌드한 dist를 읽는다: 원본의 './x.js' 가져오기를 Turbopack이 .ts로 풀지 못해 판매 정책 화면이 열리지 않고,
+// 한 번 실패하면 같은 서버의 다른 화면까지 오류가 된다(팬 웹 next.config.ts의 CONTRACTS_DIST와 같은 까닭)
+const VALIDATION_DIST = { '@peaket/validation/sale-policy': '../../packages/validation/dist/sale-policy/index.js' };
+
 // 파트너 콘솔(docs/frontend.md §2.3). 요청마다 셸과 CSP nonce는 화면 보안 헤더 단계(HOT-450)에서 더한다(add-screen-publishing design.md 결정 9).
 const config: NextConfig = {
   reactStrictMode: true,
@@ -23,7 +27,7 @@ const config: NextConfig = {
   // 오류 수집 조각은 공개 DSN이 있을 때만 묶음에 든다(docs/frontend.md §5.8 '관측 라이브러리의 몫')
   turbopack: {
     root: path.join(import.meta.dirname, '../..'),
-    resolveAlias: { ...seedLayeredAlias(import.meta.dirname), 'peaket-browser-errors': browserErrorsModule(process.env) },
+    resolveAlias: { ...seedLayeredAlias(import.meta.dirname), ...VALIDATION_DIST, 'peaket-browser-errors': browserErrorsModule(process.env) },
   },
   pageExtensions: [...(seedCssPoc ? ['poc.tsx'] : []), 'tsx', 'ts', 'jsx', 'js'],
   // next dev가 앱 폴더에 AGENTS.md를 만들지 않게 한다(저장소 규칙은 뿌리 CLAUDE.md·docs가 정한다)

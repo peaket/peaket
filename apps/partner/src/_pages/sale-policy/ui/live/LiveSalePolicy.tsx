@@ -45,6 +45,8 @@ export function LiveSalePolicy({ productionId }: { productionId: string }) {
     onSaved: (pending) => {
       const { status, data, setData } = latestProduction.current;
       if (status === 'ready') setData(afterSave(data, pending));
+      // 서버는 규칙을 저장하며 그 규칙이 쓰는 명단의 잠금 시각을 다시 정한다
+      lists.reload();
     },
     onSaveFailed: (error) => {
       noteRefusal(error);

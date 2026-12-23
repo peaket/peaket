@@ -7,6 +7,9 @@ const SUSPENDED_TEXT = '판매가 중지된 공연이라 바꿀 수 없습니다
 /** 답을 받지 못했다. 서버가 이미 받아들였을 수도 있어 실패라고 단정하지 않는다 */
 export const isUnanswered = (e: unknown) => !isProblem(e);
 
+/** 그 사이 명단이 잠겼다. 화면의 잠금 시각이 낡은 것이라 목록을 다시 읽어야 한다 */
+export const isListLocked = (e: unknown): boolean => problemName(e) === 'sale-eligibility-list-locked';
+
 export const isSuspended = (e: unknown): boolean => problemName(e) === 'production-suspended';
 
 export interface SaveFailure {
@@ -82,6 +85,6 @@ export function removeFailureText(e: unknown): string {
   if (isUnanswered(e)) return '서버에 연결하지 못해 지웠는지 확인하지 못했습니다. 잠시 뒤 다시 눌러 주세요';
   if (isSuspended(e)) return SUSPENDED_TEXT;
   if (isPartnerAdminRequired(e)) return '명단은 파트너 관리자만 지울 수 있습니다';
-  if (problemName(e) === 'sale-eligibility-list-locked') return '그 사이 명단이 잠겨 지울 수 없습니다';
+  if (isListLocked(e)) return '그 사이 명단이 잠겨 지울 수 없습니다';
   return '명단을 지우지 못했습니다. 잠시 뒤 다시 눌러 주세요';
 }

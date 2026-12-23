@@ -12,6 +12,8 @@ export interface PolicyReference {
   ctx: SalePolicyContext;
   /** 바꾼 회차가 승인 전이면 공연 답의 1인 한도는 공개 중인 옛 값이다. 서버는 바꾼 값으로 검사한다 */
   mayHaveOldLimits: boolean;
+  /** 판매 승인을 받은 적이 있다. 저장한 규칙은 다시 승인된 뒤에 공개되고, 명단 잠금도 그때부터 그 규칙으로 센다 */
+  hasApprovalHistory: boolean;
 }
 
 /** 규칙을 넣거나 저장할 수 없는 까닭. retry가 있으면 읽지 못한 것이다 */
@@ -25,12 +27,13 @@ type TiersRead = AsyncResult<PriceTier[]>;
 
 export function referenceOf(production: ProductionRead, tiers: TiersRead): PolicyReference | null {
   if (production.status !== 'ready' || tiers.status !== 'ready') return null;
-  const { events, pendingRevisionFields } = production.data;
+  const { events, pendingRevisionFields, hasApprovalHistory } = production.data;
   return {
     rounds: events,
     tiers: tiers.data,
     ctx: { rounds: events.map(({ eventId, perPersonLimit }) => ({ eventId, perPersonLimit })), grades: tiers.data.map((t) => t.tierId) },
     mayHaveOldLimits: pendingRevisionFields.includes('eventChanges'),
+    hasApprovalHistory,
   };
 }
 

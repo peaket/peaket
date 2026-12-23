@@ -62,6 +62,7 @@ export function RuleFields({ editor, lists, reference, productionId, noSeatmapId
             value={form.listKey}
             onChange={(e) => change({ listKey: e.target.value })}
             options={listOptions(form.listKey, lists)}
+            hint={lockHint(form.from, reference)}
             error={errorOf('listKey')}
           />
           <TextField
@@ -136,6 +137,13 @@ export function RuleFields({ editor, lists, reference, productionId, noSeatmapId
       ) : null}
     </>
   );
+}
+
+/** 이 규칙이 쓰는 명단이 언제 잠기는가(core-svc lockTime, ADR-0261 결정 7). 승인 이력이 있으면 바꾼 규칙은 승인된 뒤부터 센다 */
+function lockHint(from: string, reference: PolicyReference | null): string {
+  const start = from === '' ? '적용 시작을 비우면 가장 이른 회차의 오픈' : '적용 시작';
+  const at = reference?.hasApprovalHistory ? '이 규칙이 승인되는 대로' : '저장하는 즉시';
+  return `${start} 24시간 전부터 명단을 바꾸거나 지울 수 없습니다. 그때가 이미 지났으면 ${at} 잠기고, 한 번 잠긴 명단은 풀리지 않습니다`;
 }
 
 /** 지금 값이 목록에 없으면 그 값을 그대로 보인다. 빼면 브라우저가 첫 선택지를 고른 것처럼 보인다 */

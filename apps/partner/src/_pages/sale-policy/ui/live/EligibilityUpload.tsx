@@ -6,7 +6,7 @@ import { Field, fieldControlProps } from '@peaket/ds/Field';
 import { TextField } from '@peaket/ds/TextField';
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
 import { uploadEligibility, type EligibilityList, type UploadResult } from '../../model/api';
-import { isUnanswered, uploadFailureText } from '../../model/failures';
+import { isListLocked, isUnanswered, uploadFailureText } from '../../model/failures';
 import { uploadErrorsOf, type UploadDraft, type UploadErrors } from '../../model/upload-check';
 
 const FILE_ID = 'list-file';
@@ -18,7 +18,7 @@ export interface EligibilityUploadProps {
   known: readonly EligibilityList[] | null;
   /** 실무자면 꺼진 까닭이 적힌 자리 */
   adminReasonId?: string;
-  /** 올렸거나, 답을 받지 못해 올라갔는지 모른다. 목록을 다시 읽는다 */
+  /** 올렸거나, 그 사이 잠겼거나, 답을 받지 못해 올라갔는지 모른다. 목록을 다시 읽는다 */
   onMayHaveChanged: () => void;
   onFailed: (error: unknown) => void;
 }
@@ -66,7 +66,7 @@ export function EligibilityUpload({ productionId, known, adminReasonId, onMayHav
       onMayHaveChanged();
     } catch (error) {
       setFailure(uploadFailureText(error));
-      if (isUnanswered(error)) onMayHaveChanged();
+      if (isUnanswered(error) || isListLocked(error)) onMayHaveChanged();
       onFailed(error);
     } finally {
       sending.current = false;

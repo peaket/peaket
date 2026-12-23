@@ -7,10 +7,10 @@ import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import { useAdminGate } from '@/features/admin-only';
 import { isNotFound } from '@/shared/api/problem';
 import { kstStamp } from '@/shared/lib/kst';
-import { ErrorCard, LoadingCard, type AsyncResult } from '@/shared/ui/Async';
+import { ErrorCard, LoadingCard, useLastData, type AsyncResult } from '@/shared/ui/Async';
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
 import { deleteEligibility, type EligibilityList } from '../../model/api';
-import { removeFailureText } from '../../model/failures';
+import { isListLocked, removeFailureText } from '../../model/failures';
 import { EligibilityUpload } from './EligibilityUpload';
 
 const ADMIN_REASON_ID = 'lists-admin-reason';
@@ -35,6 +35,8 @@ const isUsedBy = (rule: SalePolicyRule, key: string) => JSON.stringify(rule).inc
 
 export function EligibilityLists({ productionId, read, rules, onFailed }: EligibilityListsProps) {
   const { isMember, noteRefusal } = useAdminGate();
+  // 규칙을 저장하거나 명단을 바꾸면 다시 읽는다. 그동안과 실패한 때에도 보이던 목록을 비우지 않는다
+  const shown = useLastData(read);
   const [asking, setAsking] = useState<EligibilityList | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -57,6 +59,7 @@ export function EligibilityLists({ productionId, read, rules, onFailed }: Eligib
       else {
         setFailure(removeFailureText(error));
         refused(error);
+        if (isListLocked(error)) read.reload();
       }
     } finally {
       setIsRemoving(false);
@@ -80,12 +83,13 @@ export function EligibilityLists({ productionId, read, rules, onFailed }: Eligib
           명단 올리기와 지우기는 파트너 관리자만 할 수 있습니다
         </p>
       ) : null}
-      {read.status === 'loading' ? <LoadingCard label="명단을 불러오는 중입니다" /> : null}
+      {read.status === 'loading' && shown === null ? <LoadingCard label="명단을 불러오는 중입니다" /> : null}
       {read.status === 'error' ? <ErrorCard title="명단을 불러오지 못했습니다" error={read.error} onRetry={read.reload} fallback="잠시 뒤 다시 불러와 주세요." /> : null}
+      {read.status === 'error' && shown !== null && shown.length > 0 ? <p className="t-sm muted">아래는 마지막으로 읽은 명단입니다</p> : null}
       {read.status === 'ready' && read.data.length === 0 ? <p className="t-sm muted">올린 명단이 없습니다</p> : null}
-      {read.status === 'ready' && read.data.length > 0 ? (
+      {shown !== null && shown.length > 0 ? (
         <ul className="col" style={{ gap: 8 }}>
-          {read.data.map((list) => (
+          {shown.map((list) => (
             <ListRow key={list.key} list={list} adminReasonId={isMember ? ADMIN_REASON_ID : undefined} onRemove={() => setAsking(list)} />
           ))}
         </ul>
