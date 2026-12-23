@@ -60,7 +60,7 @@ pnpm --filter @peaket/api-client test       # 화면 생성물이 계약과 같�
 - 기능을 만들기 전에 `docs/security/asvs/<기능>.md` 보안 추적 표(`docs/architecture.md` §8.2)와 기능 설계서의 '운영 확인' 표(§8.4)를 먼저 쓴다.
 - 결정은 `docs/adr/NNNN-<요약>.md`로 번호순에 더한다.
 - 계약을 고치면 `packages/contracts`·`packages/api-client` 둘 다 `gen`을 돌려 생성물을 함께 커밋한다. 생성 파일은 생성기로만 고친다: 계약 생성물(`src/gen/`), 디자인 토큰(원천 `docs/design/tokens.json`, `pnpm --filter @peaket/ds tokens`), 게이트웨이 라우트(원천 `deploy/gateways/routes/`, `node tools/ci/gateway-routes.mjs --write`), 로컬 대시보드(`node tools/local/dashboards.mjs`).
-- 1인 기간에는 작업 가지·PR 없이 `develop`에 바로 쌓는다. 기능·버그 고침 묶음은 한 커밋으로 뭉치지 않고 계획 → 시험 → 시험 리뷰 → 구현의 역할별 커밋으로 나눈다(`docs/architecture.md` §8.6). `develop`에 합치거나 올릴 때 훅이 역할 확인(`tools/ci/roles-check.mjs`)을 돌리고, 실패하면 소유자에게 묻는다(ADR-0516). 푸시는 하루 한두 번으로 묶는다(닿는 통합 시험을 로컬에서 먼저 통과, CI 빨강 고침은 바로, ADR-0453, `docs/architecture.md` §8.5 5). 멈추고 소유자에게 물어야 하는 일(`develop` 밖 원격 가지·태그 푸시, 강제 푸시, 비용이 드는 일 등)은 §8.6 '맡기기'에 있다.
+- 1인 기간에는 작업 가지·PR 없이 `develop`에 바로 쌓는다. 새로 시작하는 작업은 한 에이전트가 구현하고 필요한 곳만 시험해 `Role: build`로 커밋하며, 넓은 시험은 플랫폼 단위 QA(`Role: qa`, 구현하지 않은 세션)에서 한다(`docs/architecture.md` §8.6 '새 절차', ADR-0523). 2026-12-23 전에 시작한 작업은 계획 → 시험 → 시험 리뷰 → 구현의 역할별 커밋으로 끝낸다(같은 절 '지난 절차'). `develop`에 합치거나 올릴 때 훅이 역할 확인(`tools/ci/roles-check.mjs`)을 돌리고, 실패하면 소유자에게 묻는다(ADR-0516). 푸시는 하루 한두 번으로 묶는다(닿는 통합 시험을 로컬에서 먼저 통과, CI 빨강 고침은 바로, ADR-0453, `docs/architecture.md` §8.5 5). 멈추고 소유자에게 물어야 하는 일(`develop` 밖 원격 가지·태그 푸시, 강제 푸시, 비용이 드는 일 등)은 §8.6 '맡기기'에 있다.
 - 커밋 메시지는 Conventional Commits 1.0.0이고 끝에 요구사항·시험 ID를 괄호로 단다(예 `fix(gateways): … (LCH-080)`). 시험 이름 자체에도 ID와 세부 번호를 단다(예 `S-T23 ① …`). 장부와 대조 스크립트가 그 이름으로 찾는다.
 - 다른 세션이 같은 저장소를 동시에 고친다. 내가 고친 파일만 골라 스테이징하고, 남의 미완 변경이나 낯선 추적 안 된 파일은 건드리지 않는다.
 
@@ -68,6 +68,6 @@ pnpm --filter @peaket/api-client test       # 화면 생성물이 계약과 같�
 
 - 문서 지도와 역할별 읽는 순서: `docs/00-summary.md` §2.
 - 품질·보안 절차: `docs/architecture.md` §8(준수 기준 §8.1, 보안 기본 규칙 §8.3)과 `docs/planning/02-requirements.md` §3.1 'NFR 작성 원칙'. 기준을 바꿀 때는 이 파일이 아니라 그 두 문서를 고친다.
-- 작업 단위는 '기능 묶음'이다. 묶음 목록은 `docs/BUILD_ORDER.md` '기능 묶음' 표, 진행 상태는 `docs/PROGRESS.md`, 묶음 절차(계획·시험·구현·리뷰·검증을 서로 다른 에이전트가 맡음, 게이트 항목)는 `docs/architecture.md` §8.6.
+- 작업 단위는 '기능 묶음'이다. 묶음 목록은 `docs/BUILD_ORDER.md` '기능 묶음' 표, 진행 상태는 `docs/PROGRESS.md`, 절차는 `docs/architecture.md` §8.6('새 절차'와, 진행 중이던 작업만 쓰는 '지난 절차').
 - 가지·커밋 규칙: `docs/architecture.md` §8.5와 `docs/devops.md` §2.2. 의존성·설치 규칙: `docs/devops.md` §4.4(`pnpm-workspace.yaml`보다 §4.4가 이긴다).
 - 서비스 지도와 통신 규칙: `docs/architecture.md` §3.1·§3.2. 화면 앱 구조: `docs/frontend.md` §2. 데이터: `docs/data.md`. API 규칙: `docs/api/guidelines.md`.
