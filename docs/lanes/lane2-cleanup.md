@@ -508,16 +508,16 @@
 
 서버를 고쳐야 하는 것:
 
-- 주문 현황의 공연 거르기가 늘 0건이다(계획 Q-02). `services/core-svc/src/modules/shop/application/merch-partner.ts`의 `stats`가 공연 ID(`linkedProductionId`)를 `linkedEventId`로 넘기고, `adapters/db`의 통계 쿼리는 그것을 주문의 회차 ID(`merch_order.event_id`)와 견준다. 회차가 없는 택배 주문도 셀지 함께 정한다. 고친 뒤 화면(`apps/partner/src/_pages/product-builder/ui/live/OrdersLive.tsx`)에 칸을 낸다.
-- 상품 만들기(`createPartnerProduct`)에 멱등 키(같은 요청을 한 번만 처리하게 하는 번호)가 없다(Q-01). 계약에도 서버에도 없어, 답을 잃으면 화면은 상품 목록에서 확인하라고만 한다.
-- 이의 제기가 처음 답을 되풀이하지 않는다(Q-03). `services/payment-svc/src/modules/settlement/inbound/partner-settlement.controller.ts`의 `dispute`가 멱등 키의 꼴만 본다. 접수된 뒤 다시 보내면 409 `settlement-not-disputable`이 온다. 화면은 이때 목록을 다시 읽어 확인한다.
-- 상품 정산의 정산 대기 금액이 늘 0이다. `services/payment-svc/src/modules/settlement/application/settlements.ts`의 `listProduct`가 `awaitingSettlementAmount: 0`을 준다. 그래서 화면에도 ₩0으로 보인다.
+- ~~주문 현황의 공연 거르기가 늘 0건이다(계획 Q-02). `services/core-svc/src/modules/shop/application/merch-partner.ts`의 `stats`가 공연 ID(`linkedProductionId`)를 `linkedEventId`로 넘기고, `adapters/db`의 통계 쿼리는 그것을 주문의 회차 ID(`merch_order.event_id`)와 견준다. 회차가 없는 택배 주문도 셀지 함께 정한다. 고친 뒤 화면(`apps/partner/src/_pages/product-builder/ui/live/OrdersLive.tsx`)에 칸을 낸다.~~ — **닫힘(2026-12-23, R-1152)**: 서버가 공연의 회차로 찾고, 화면에 공연 칸이 있다. 택배 주문은 어느 공연에도 넣지 않는다(ADR-0525 결정 6).
+- ~~상품 만들기(`createPartnerProduct`)에 멱등 키(같은 요청을 한 번만 처리하게 하는 번호)가 없다(Q-01). 계약에도 서버에도 없어, 답을 잃으면 화면은 상품 목록에서 확인하라고만 한다.~~ — **닫힘(2026-12-23, R-1152)**: `Idempotency-Key`를 꼭 받는다. 화면은 같은 내용이면 같은 키로 다시 보낸다.
+- ~~이의 제기가 처음 답을 되풀이하지 않는다(Q-03). `services/payment-svc/src/modules/settlement/inbound/partner-settlement.controller.ts`의 `dispute`가 멱등 키의 꼴만 본다. 접수된 뒤 다시 보내면 409 `settlement-not-disputable`이 온다. 화면은 이때 목록을 다시 읽어 확인한다.~~ — **닫힘(2026-12-23, R-1152)**: 같은 키와 같은 내용이면 처음 답(202)을 준다.
+- ~~상품 정산의 정산 대기 금액이 늘 0이다. `services/payment-svc/src/modules/settlement/application/settlements.ts`의 `listProduct`가 `awaitingSettlementAmount: 0`을 준다. 그래서 화면에도 ₩0으로 보인다.~~ — **닫힘(2026-12-23, R-1152)**: 정산서에 들지 않은 항목으로 센다. 읽지 못하면 `null`이다.
 - 주문별 배송지 조회(`getPartnerMerchOrderDelivery`)가 계약에만 있고 core-svc에 없다. 지금 주소는 배송 명단에서만 본다.
 - 송장 파일은 항목 ID(`itemId`)를 쓰는데 화면의 목록에는 주문 ID만 보인다. 항목 ID는 파트너 관리자만 받는 배송 명단에 있어, 실무자는 혼자 송장 파일을 만들 수 없다. 목록의 답(`PartnerMerchOrderItem`)에 항목 ID는 있으나 사람이 읽는 주문 번호(`merch_order.order_number`)는 없다. 배송 명단의 '주문번호' 칸도 주문 ID다(`services/core-svc/src/modules/shop/domain/merch-partner-export.ts`).
 
 환경:
 
-- 로컬 서버 묶음(`tools/local`)에 교환권을 확인할 열쇠 `PEAKET_MERCH_VOUCHER_KEY`가 없어 현장 수령이 503이다. `deploy/`에도 이 이름이 없다. 운영에 배포하기 전에 함께 넣는다.
+- ~~로컬 서버 묶음(`tools/local`)에 교환권을 확인할 열쇠 `PEAKET_MERCH_VOUCHER_KEY`가 없어 현장 수령이 503이다. `deploy/`에도 이 이름이 없다. 운영에 배포하기 전에 함께 넣는다.~~ — **닫힘(2026-12-23, R-1152)**: 로컬은 처음 켤 때 만들고 `deploy/workloads/core-svc/values.yaml`은 비밀 저장소의 경로를 가리킨다. 실제 비밀 값은 운영에 배포하기 전에 넣어야 한다(`docs/security/secrets-and-keys.md`).
 
 화면:
 
@@ -528,14 +528,20 @@
 
 시험:
 
-- 보통(RV-13): `apps/partner/src/_pages/product-builder/shipping.test.mjs`의 MS-10 ⑬이 줄의 버튼으로 고른 때만 본다. 고르기 칸으로 고른 때도 남의 송장을 덮지 않는지 더한다. 지금 코드는 두 길이 같은 함수(`use-invoice.ts`의 `pick`)를 쓴다.
+- ~~보통(RV-13): `apps/partner/src/_pages/product-builder/shipping.test.mjs`의 MS-10 ⑬이 줄의 버튼으로 고른 때만 본다. 고르기 칸으로 고른 때도 남의 송장을 덮지 않는지 더한다. 지금 코드는 두 길이 같은 함수(`use-invoice.ts`의 `pick`)를 쓴다.~~ — **닫힘(2026-12-23, R-1152)**: 고르기 칸으로 고른 때를 보는 시험을 더했다(MS-10 ⑬-2).
 - 낮음(RV-15): `apps/partner/src/shared/lib/render.test.harness.mjs`의 폭 판정이 `md:flex max-lg:hidden`과 `hidden flex`에서 Tailwind와 다르다.
-- 낮음(RV-16): 상품 목록·주문 현황·상품 정산의 [더 보기]가 휴대폰 폭에서도 보이는지 보는 시험이 없다.
+- ~~낮음(RV-16): 상품 목록·주문 현황·상품 정산의 [더 보기]가 휴대폰 폭에서도 보이는지 보는 시험이 없다.~~ — **닫힘(2026-12-23, R-1152)**: `product-reads.test.mjs`에 세 화면의 시험을 더했다.
 - `tools/web-checks` 단위 시험 넷이 `develop`에서 떨어진다. 셋(CIFIX-WB ⑥, ⑧ F081-06·06b)은 팬 웹의 새 화면(`/my/settings/notifications` 등)이 `budgets/routes.mjs`의 예산 표에 없어서다. 하나(`lib/canon.test.mjs`의 외부 스크립트 결정 표)는 `docs/frontend.md` §5.14.2에 늘어난 `dapi.kakao.com`을 시험이 몰라서다.
 
-확인하지 않은 것: 실제 서버의 현장 수령과 반품 도착 확인(응답을 흉내 내어 봄), 반품 거절 보내기, 실제 환급, 진짜 QR 리더기, 실제 엑셀이 저장한 파일, Firefox, 이의 제기의 실제 전송.
+확인하지 않은 것: 실제 서버의 현장 수령과 반품 도착 확인(응답을 흉내 내어 봄), 반품 거절 보내기, 실제 환급, 진짜 QR 리더기, 실제 엑셀이 저장한 파일, Firefox, 이의 제기의 실제 전송. 이 가운데 현장 수령과 이의 제기의 실제 전송은 R-1152에서 로컬 서버로 보았다.
 
-FEAT-partner-merch-money-2026-12-23이 남긴 일(2026-12-23):
+FEAT-partner-merch-money-2026-12-23이 남긴 일(2026-12-23, R-1152):
 
 - 보통(Q-05): 어느 주의 상품 정산서가 이미 있으면 그 주에 뒤늦게 들어온 항목은 정산되지 않는다(payment-svc `settlement/application/settlements.ts`의 `calculateProduct`가 있는 정산서를 건너뛴다). 반품이 거절돼 돌아온 항목이 그렇다. 이런 항목은 '정산 대기'에 계속 남아 보인다. 반품 거절의 기준일을 확정일로 보는 정본 규칙(settlement §4.5)도 코드에 없다. 다음 주 정산서에 싣는 길을 정해 함께 고친다.
 - 높음(운영 배포 전에 고친다): 상품 정산서를 만든 뒤 환급된 품목이 미수금(파트너에게서 돌려받을 돈)으로 잡히지 않는다. 정본 settlement.md는 이미 계산한 상품의 환급을 `REFUND_AFTER_PAYOUT`으로 잡으라고 하는데, payment-svc `settlement/application/refunds-after-calculation.ts`는 회차 정산서만 훑는다. 위의 Q-05와 같은 자리라 한 묶음으로 한다.
+- 보통: 대기 금액의 원천(core-svc `GET /internal/v1/shop/product-settlement-awaiting`)이 그 판매자의 지난 주문까지 모두 보낸다. 이미 정산된 것은 payment-svc가 받은 뒤에 뺀다. 주문이 많이 쌓이면 2초 한도를 넘겨 '확인할 수 없음'이 될 수 있다. 큰 자료로 재고, 필요하면 이미 정산된 항목을 덜 보내는 길을 정한다.
+- 낮음(로컬만): 결제사가 `SIMULATOR`(로컬의 흉내 결제사)인 상품 주문이 정산 기준일을 지나면, 정산서 표가 `TOSS`·`PORTONE`만 받아(`settlement_statement_pg_check`) 그 주의 상품 정산 계산이 500으로 멈춘다. 운영에는 그런 주문이 없다.
+- 낮음(로컬만): `tools/local/dev-stack.mjs`는 core-svc가 준비되기를 기다리지 않고 payment-svc를 띄운다. payment-svc가 먼저 준비되면 첫 정산 점검이 연결에 실패하고, 다음 정기 계산까지 정산서가 없다.
+- 알아 둘 것: 교환권 열쇠(`PEAKET_MERCH_VOUCHER_KEY`)는 하나만 받는다. 바꾸면 이미 보인 교환권이 모두 틀린 값이 된다. 바꾸는 법은 `docs/security/secrets-and-keys.md`에 있다.
+
+확인하지 않은 것: 여러 주에 걸친 배송비의 실제 서버 확인(자동 시험으로만 봄), 주문이 아주 많은 판매자, 실제 지급, 진짜 QR 리더기, Firefox.
