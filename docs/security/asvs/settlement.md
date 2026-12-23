@@ -6,6 +6,12 @@
 - **아키텍처 설계 근거**: [docs/features/settlement.md](../../features/settlement.md), [ADR-0047](../../adr/0047-settlement-payout-via-pg-agency.md), [ADR-0044](../../adr/0044-dual-pg-selection-and-switchover.md), [ADR-0045](../../adr/0045-intermediary-legal-status.md), [ADR-0046](../../adr/0046-cancel-transfer-refund-approvals.md), [docs/features/payment.md](../../features/payment.md)
 - **문서 상태 및 일정**: 항목 선정을 마쳤고 구현 직전 단계다(2026-10-13 수립, ADR-0047 반영). 요구사항 원문은 OWASP ASVS `v5.0.0_release` 원문과 대조했다(2026-10-13). V3 절은 OWASP ASVS 저장소 `v5.0.0` 태그의 V3 원문과 대조해 더했다(2026-10-15). 결제사 규격은 토스페이먼츠 지급대행 가이드·API 참조·웹훅 이벤트 문서와 포트원 API 명세 v1.16.0을 따른다(2026-10-13 확인). 정산 지급 작업 착수(wbs 7.2.3) 전에 다시 판정한다.
 
+**구현 상태(2026-12-23, FEAT-partner-merch-money-2026-12-23, ADR-0525)**: 상품 정산의 정산 대기 금액과 이의 제기를 고쳤다.
+
+- V8.2.2: 대기 금액은 로그인의 판매자로만 묻고, core-svc 내부 경로는 내부 토큰이 없으면 403이다. 남의 정산서에 낸 이의는 같은 멱등 키여도 404다.
+- V2.3.4: 같은 멱등 키로 다시 온 이의는 처음 답을 받고, 이의 행의 유일 인덱스가 겹침을 막는다. 상품 항목과 주문의 배송비도 유일 인덱스로 정산서 전체에서 한 번만 든다.
+- V16.5.2: core-svc가 2초 안에 답하지 않으면 금액만 `null`이고 정산서 목록은 그대로 준다.
+
 **구현 상태(2026-11-22, BAT-630)**: SCR-049 정산 지급 화면을 실제 API(`GET /v1/ops/payout-batches`·`GET /v1/ops/payout-batches/{batchId}`·`GET /v1/ops/settlements`·`GET /v1/ops/receivables`·승인 업무)로 이었고, viewer·operator·commander·CS의 역할 차이와 재인증 승인을 화면·서버 두 곳에서 확인한다. 잔액 부족은 정산서를 `HELD`·`BALANCE`로 남기고 증빙 뒤 재확정하며, `PARTIALLY_APPROVED` 셀러의 KYC 예고를 묶음 상세에 싣는다. 보증금·이행보증보험 충당은 미수금 30일 뒤 계약 보증 비율까지 `receivable_movement.kind=GUARANTEE`와 `guarantee_collection`을 같은 트랜잭션에 쓴다. 토스 지급대행은 10억 원 미만 분할·요청당 20건·멱등키·실패 세 갈래·서명 웹훅 단건 조회를 포트·대역 시험까지 넣었고, 실제 JWE·키·계약은 운영 전이다. 아래 2.3.3·2.3.4·8.2.1·8.2.2 행에 J-T13·J-T19·J-T32·J-T33·J-T34 시험을 더했다.
 
 **구현 상태(2026-11-22, BAT-625)**: payment-svc `approveBatch`가 받은 승인 ID를 ops-svc `GET /internal/v1/payout-approvals/{approvalId}`로 대조한다(종류 `PAYOUT_BATCH`, 대상 배치, 결제사·상점·지급일, 금액, 통화 `KRW`, 정산서 건수, 2인 승인·정족수, 상태·승인 시각). 어긋나면 4xx·ops 장애면 503이고 `payout_batch` 상태를 바꾸지 않는다. 같은 승인 ID 멱등·다른 배치 재사용 409·`payout_batch.approval_id` 부분 유일 인덱스(payment 0025), 승인 감사 `payout_batch_audit`, 판매 중지 회차의 `HELD`·`SALE_SUSPENDED` 보류와 실행 직전 재확인을 넣었다(ADR-0345·0123). 아래 표의 2.3.3·2.3.4·8.2.1·16.2.1·16.3.3·16.5.3 행에 시험을 더했다.

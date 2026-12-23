@@ -229,6 +229,7 @@ core-svc의 배송비 시험 둘(`merch-settlement.test.ts`, `merch-settlement-s
 | review | aa7cee61423a2f3ec | claude-opus-5-6 | 2026-12-23T20:14+09:00 | 2026-12-23T20:30+09:00 |
 | test | ac891b2462767abeb | claude-opus-5-6 | 2026-12-23T20:31+09:00 | 2026-12-23T20:45+09:00 |
 | review | aa7cee61423a2f3ec | claude-opus-5-6 | 2026-12-23T20:46+09:00 | 2026-12-23T20:52+09:00 |
+| impl | af0da91d5534fa0c4 | claude-opus-5-6 | 2026-12-23T20:53+09:00 | 2026-12-23T21:17+09:00 |
 
 ## 리뷰
 
