@@ -6,7 +6,7 @@ import { flat, held, nameOf, offline, ok, status } from '../../shared/lib/render
 import { contractOf, dialogs, everSaid, goOn, press } from '../../shared/lib/render.test.auth.mjs';
 import { asked, askedFirst, buttonIn, cancelDialog, DETAIL, inMain, isDead, LISTS, NOT_FOUND, POLICY, REMOVE, rowWith, SEATMAP, selects, UPLOAD, waitAlert } from '../../shared/lib/render.test.event.mjs';
 import {
-  addPresale, alertsShown, button, buttons, CREW, FAN, field, fieldName, fill, form, listSelect, lists, listsOf, NAME, NO_LISTS, NO_SAND, openPolicy, optionsOf, pickRule, PRESALE, ready, ruleNames, says, set, simulation, startRule, stateOf, textOf, UNSAVED, val,
+  addPresale, addRefund, alertsShown, button, buttons, CREW, FAN, field, fieldName, fill, form, listSelect, lists, listsOf, NAME, NO_LISTS, NO_SAND, openPolicy, optionsOf, pickRule, PRESALE, ready, reasonOf, ruleNames, says, set, simulation, startRule, stateOf, textOf, UNSAVED, val,
 } from '../../shared/lib/render.test.policy.mjs';
 
 process.env.TZ = 'America/New_York';
@@ -19,9 +19,7 @@ const LOADING = /불러오는 중|읽는 중/;
 async function writing(t, o = {}) {
   const s = await openPolicy(t, { rules: [NO_SAND], ...o });
   await ready(s);
-  await startRule(s, 'refund');
-  await set(s, NAME, '저장 안 한 규칙');
-  await press(s, /규칙에 넣기/);
+  await addRefund(s, '저장 안 한 규칙');
   await startRule(s, 'presale');
   await set(s, NAME, '적던 이름');
   return s;
@@ -203,21 +201,24 @@ test('ET-08 ⑤ 목록을 읽지 못했으면 있는 키인지 모르므로 묻�
   }
 });
 
-for (const [n, what, values] of [
-  ['⑥', '키가 두 글자면', { key: 'ab' }],
-  ['⑦', '키에 한글이나 빈칸이 있으면', { key: '팬 클럽' }],
-  ['⑧', '키에 밑줄이 있으면', { key: 'fan_2026' }],
-  ['⑨', '키가 33자면', { key: 'f'.repeat(33) }],
-  ['⑩', '이름을 비우면', { name: '' }],
-  ['⑪', '이름이 41자면', { name: '이'.repeat(41) }],
-  ['⑫', '파일을 고르지 않으면', { file: null }],
+const at = (name) => (s) => field(s, name, lists(s));
+for (const [n, what, values, wrong] of [
+  ['⑥', '키가 두 글자면', { key: 'ab' }, at(KEY)],
+  ['⑦', '키에 한글이나 빈칸이 있으면', { key: '팬 클럽' }, at(KEY)],
+  ['⑧', '키에 밑줄이 있으면', { key: 'fan_2026' }, at(KEY)],
+  ['⑨', '키가 33자면', { key: 'f'.repeat(33) }, at(KEY)],
+  ['㉕', '키에 대문자가 있으면(서버는 400이다)', { key: 'Fan-2026' }, at(KEY)],
+  ['⑩', '이름을 비우면', { name: '' }, at(LABEL)],
+  ['⑪', '이름이 41자면', { name: '이'.repeat(41) }, at(LABEL)],
+  ['⑫', '파일을 고르지 않으면', { file: null }, fileInput],
 ]) {
   test(`ET-08 ${n} ${what} 보내지 않고 까닭을 보인다`, async (t) => {
     const s = await openPolicy(t, { routes: { [UPLOAD]: ok(RESULT) } });
     await ready(s);
     await fillUpload(s, values);
     const b = button(s, SEND, lists(s));
-    if (await isDead(s, b)) return; // 맞게 적을 때까지 꺼 두어도 된다
+    // 맞게 적을 때까지 꺼 두어도 된다. 그때는 버튼이나 그 칸이 까닭을 가리켜야 한다
+    if (await isDead(s, b)) return assert.notEqual(reasonOf(s, b, wrong(s)), '', '말없이 꺼 두었다');
     await s.click(b);
     assert.deepEqual(s.server.writes(), []);
     assert.notEqual(alertsShown(s), '');

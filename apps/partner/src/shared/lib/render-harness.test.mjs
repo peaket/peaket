@@ -243,3 +243,21 @@ test('ET 도우미 ③ 고르기 칸은 고르지 않았으면 첫 선택지이�
   await s.click(s.button('비우기'));
   assert.deepEqual(data(), [['pick', '전체']]);
 });
+
+test('ET 도우미 ④ 고르기 칸은 처음의 defaultValue로 고르고, 값만 바꾸면 그대로이며, key가 바뀌면 새 값이다', async (t) => {
+  let set;
+  function Page() {
+    const [{ value, key }, change] = useState({ value: 'a', key: 1 });
+    set = change;
+    return h('select', { key, defaultValue: value }, ...['a', 'b', 'c'].map((x) => h('option', { key: x, value: x }, x)));
+  }
+  const s = await openPage(t, Page);
+  const now = () => s.all((n) => n.tag === 'select')[0].value;
+  const seen = [now()];
+  for (const next of [{ value: 'b', key: 1 }, { value: 'c', key: 2 }]) {
+    set(next);
+    await s.settle();
+    seen.push(now());
+  }
+  assert.deepEqual(seen, ['a', 'a', 'c']);
+});

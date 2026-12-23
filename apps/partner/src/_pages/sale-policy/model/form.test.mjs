@@ -24,7 +24,9 @@ test('선예매 폼은 명단·기간·1인 한도·거부를 규칙으로 만�
 test('등급 판매 여부와 취소 공제율 폼도 같은 꼴로 오간다', () => {
   const grade = ruleFromForm({ ...DEFAULT_FORM, kind: 'grade', name: 'VIP 제외', grade: 'VIP' });
   assert.equal(kindOf(grade), 'grade');
-  assert.equal(summaryOf(grade), '거부(GRADE_NOT_ON_SALE)');
+  // 요약은 사람이 읽는 글이라 서버의 코드를 그대로 싣지 않는다(FEAT-partner-event-truth-2026-12-23 ET-02)
+  assert.match(summaryOf(grade), /\S/);
+  assert.doesNotMatch(summaryOf(grade), /[A-Z]{2,}_|undefined|^허용$/);
   assert.equal(formOf(grade).grade, 'VIP');
   const refund = ruleFromForm({ ...DEFAULT_FORM, kind: 'refund', name: '7~9일', daysFrom: 7, daysTo: 9, rate: 10 });
   assert.equal(kindOf(refund), 'refund');

@@ -46,7 +46,7 @@ class Node {
   /** 포털이 붙을 자리로 쓸 수 있는 진짜 요소로 본다(react-dom이 nodeType을 본다) */
   nodeType = 1;
   constructor(tag, props, parent) {
-    Object.assign(this, { tag, props, parent, children: [], isConnected: true, style: {} });
+    Object.assign(this, { tag, props, parent, children: [], isConnected: true, style: {}, firstDefault: props.defaultValue });
   }
   /** 자리를 재지 않는다. 화면에 붙어 있으면 보이는 것으로 답한다 */
   get offsetParent() {
@@ -54,6 +54,8 @@ class Node {
   }
   get value() {
     const own = this.props.value ?? this.#typed ?? this.props.defaultValue;
+    // React는 고르기 칸의 defaultValue를 처음 만들 때만 쓴다. 값만 바꾸면 고른 것이 그대로다(react-dom의 select 갱신)
+    if (this.tag === 'select' && this.props.value === undefined && this.#typed === undefined && this.firstDefault !== undefined) return String(this.firstDefault);
     // 아무것도 고르지 않은 고르기 칸은 브라우저가 첫 선택지를 고른 채 보인다
     if (own === undefined && this.tag === 'select') return optionsOf(this)[0]?.value ?? '';
     return String(own ?? '');
@@ -184,7 +186,7 @@ function detachRef(el) {
 
 /** 지금 그림을 베껴 둔다. 요소는 다시 그릴 때 고쳐 쓰므로 그대로 두면 지난 그림이 바뀐다 */
 function snapshot(node, parent = null) {
-  const copy = Object.assign(new Node(node.tag, node.props, parent), { offscreen: node.offscreen });
+  const copy = Object.assign(new Node(node.tag, node.props, parent), { offscreen: node.offscreen, firstDefault: node.firstDefault });
   copy.children = node.children.map((c) => (typeof c === 'string' ? c : snapshot(c, copy)));
   return copy;
 }

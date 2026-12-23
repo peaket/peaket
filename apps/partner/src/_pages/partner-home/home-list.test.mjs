@@ -18,7 +18,16 @@ const page = (items, nextCursor = null) => ok({ items, nextCursor });
 const todo = (over = {}) => ok({ asOf: '2026-12-23T00:00:00.000Z', rejectedSaleReviewCount: 0, settlementDisputeDueCount: 2, settlementDisputeEarliestDueAt: '2026-12-24T09:00:00.000Z', openGateFlagCount: 3, pendingStaffInvitationCount: 5, ...over });
 
 const openHome = (t, { list = page([summary(1), summary(2)]), cards = todo(), search = '' } = {}) => openPage(t, { pathname: '/events', file: 'events/page.tsx', search, routes: { [LIST]: list, [TODO]: cards } });
-const queries = (s) => s.server.calls.filter((c) => `${c.method} ${c.path}` === LIST).map((c) => Object.fromEntries(new URLSearchParams(c.query)));
+/** 목록 읽기마다의 쿼리. 배열은 쉼표로 이은 한 값이다(openapi explode: false). 쉼표 안의 차례는 뜻이 없어 맞춘다 */
+const queries = (s) =>
+  s.server.calls.filter((c) => `${c.method} ${c.path}` === LIST).map((c) => {
+    const pairs = [...new URLSearchParams(c.query)];
+    assert.equal(new Set(pairs.map(([k]) => k)).size, pairs.length, `같은 이름이 두 번 갔다: ${c.query}`);
+    return Object.fromEntries(pairs.map(([k, v]) => [k, ['saleReview', 'saleStatus'].includes(k) ? v.split(',').toSorted().join() : v]));
+  });
+const CONDITIONS = ['saleReview', 'hasApprovalHistory', 'saleStatus', 'from', 'to', 'q'];
+/** 조건 칸만(limit 같은 다른 칸은 보지 않는다) */
+const conditionsOf = (q) => Object.fromEntries(Object.entries(q).filter(([k]) => CONDITIONS.includes(k)));
 /** 표와 카드 목록에 보이는 공연의 번호. 둘을 함께 그리면 차례까지 같아야 한다 */
 function listed(s) {
   const links = inMain(s, (n) => n.tag === 'a' && /^\/events\/[0-9a-f-]{36}$/.test(n.getAttribute('href') ?? ''));
@@ -96,7 +105,7 @@ test('ET-13 ③ 고르고 [ 찾기 ]를 누르면 그 조건의 주소로 가고
     await ready(s);
     assert.deepEqual(filters(s), ['변경 반려', '판매 중', '전체']);
     const [q] = queries(s);
-    assert.deepEqual([q.saleReview, q.hasApprovalHistory, q.saleStatus, q.q, q.from, q.to], ['REJECTED', 'true', 'ON_SALE', '섬', undefined, undefined]);
+    assert.deepEqual([q.saleReview, q.hasApprovalHistory, q.saleStatus, q.q, q.from, q.to], ['REJECTED', 'true', 'ALL_HELD,ON_SALE', '섬', undefined, undefined]);
   });
 });
 
@@ -123,6 +132,16 @@ test('ET-13 ⑨ 거르기 칸은 하나씩이고 이름으로 찾을 수 있다'
   await ready(s);
   for (const name of ['판매 승인', '판매 상태', '기간']) assert.equal(selects(s, name).length, 1);
   assert.deepEqual(inMain(s, (n) => n.getAttribute('role') === 'search').map((n) => nameOf(button(s, '찾기', n))), ['찾기']);
+});
+
+test('ET-13 ⑩ 판매 상태마다 그 상태만 묻고, 판매 중에는 일시 매진도 든다', async (t) => {
+  for (const [name, wanted] of [['전체', undefined], ['오픈 예정', 'UPCOMING'], ['판매 중', 'ALL_HELD,ON_SALE'], ['매진', 'SOLD_OUT'], ['판매 종료', 'ENDED']]) {
+    await t.test(name, async (t2) => {
+      const s = await openHome(t2, { search: `?${new URLSearchParams({ saleStatus: name })}` });
+      await ready(s);
+      assert.equal(queries(s)[0].saleStatus, wanted);
+    });
+  }
 });
 
 /* ---------- ET-14 0건 ---------- */
@@ -165,7 +184,7 @@ test('ET-14 ③ 읽는 중이거나 읽지 못했으면 없다고 하지 않는�
 /* ---------- ET-15 더 보기 ---------- */
 
 const MORE = /더 보기/;
-const CONDITION = `?${new URLSearchParams({ saleReview: '승인', period: '다가오는·진행 중 공연', q: '공연' })}`;
+const CONDITION = `?${new URLSearchParams({ saleReview: '승인', saleStatus: '판매 중', period: '다가오는·진행 중 공연', q: '공연' })}`;
 
 test('ET-15 ① 다음 쪽이 있으면 [ 더 보기 ]가 같은 조건과 커서로 뒤에 이어 붙이고, 끝나면 사라진다. 두 번 눌러도 한 번만 간다', async (t) => {
   const s = await openHome(t, { list: page([summary(1), summary(2)], 'bz0y'), search: CONDITION });
@@ -299,7 +318,7 @@ test('ET-16 ③ 반려가 1건 이상이면 카드에서 반려된 공연의 목
     const s = await openHome(t2, { search: href.slice(href.indexOf('?')) });
     await ready(s);
     // 할 일은 처음 반려와 변경 반려를 함께 센다(openapi getPartnerTodoSummary)
-    assert.deepEqual(queries(s)[0], { saleReview: 'REJECTED' });
+    assert.deepEqual(conditionsOf(queries(s)[0]), { saleReview: 'REJECTED' });
     assert.equal(filters(s)[0], '반려');
   });
 });

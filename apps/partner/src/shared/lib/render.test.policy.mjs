@@ -6,7 +6,7 @@ import { parseSalePolicy } from '@peaket/validation/sale-policy';
 import { flat, isOff, nameOf, ok, optionsOf, status, textOf } from './render.test.harness.mjs';
 import { MEMBER, SESSION } from './render.test.console.mjs';
 import { alertsShown, bodyOf, button, buttons, field, fieldName, fill, says, squash } from './render.test.auth.mjs';
-import { area, asked, badgesIn, choose, DETAIL, detailOf, draftOf, inMain, layoutOf, LISTS, NOT_FOUND, openEvent, POLICY, rowWith, buttonIn, SAVE, SEATMAP, select, selects } from './render.test.event.mjs';
+import { area, asked, badgesIn, choose, DETAIL, detailOf, draftOf, inMain, layoutOf, LISTS, NOT_FOUND, openEvent, POLICY, buttonIn, SAVE, SEATMAP, select, selects } from './render.test.event.mjs';
 
 /* ---------- 규칙과 명단 ---------- */
 
@@ -41,7 +41,9 @@ export function policyServer({ rules = [], version = 7, pending = false, detail 
     if (!parsed.ok) return status(422, 'sale-policy-invalid', {}, { errors: parsed.errors })();
     assert.equal(sent.length, parsed.rules.length);
     const approved = db.detail.hasApprovalHistory;
-    Object.assign(db, { rules: JSON.parse(req.body).rules, version: db.version + 1, pending: approved, detail: { ...db.detail, saleReview: db.detail.saleReview === 'APPROVED' ? 'SUBMITTED' : db.detail.saleReview } });
+    // 승인 이력이 있으면 변경분(pending_revision.salePolicy)에만 두고, 승인된 공연만 재승인 대기로 바꾼다(변경 반려는 다시 요청할 때까지 그대로다)
+    const revised = approved ? { hasPendingRevision: true, pendingRevisionFields: [...new Set([...db.detail.pendingRevisionFields, 'salePolicy'])], ...(db.detail.saleReview === 'APPROVED' ? { saleReview: 'SUBMITTED' } : {}) } : {};
+    Object.assign(db, { rules: JSON.parse(req.body).rules, version: db.version + 1, pending: approved, detail: { ...db.detail, ...revised } });
     db.saves.push(db.rules);
     return ok({ version: db.version, pending: db.pending })();
   };
@@ -94,10 +96,17 @@ export async function startRule(s, kind) {
   await s.click(button(s, '새 규칙'));
   await s.check(kindRadio(s, kind));
 }
-export const pickRule = async (s, name) => {
+/** 규칙 목록에서 이 이름의 nth번째 줄(0부터). 이름이 같은 규칙이 둘일 수 있다 */
+function ruleRow(s, name, nth = 0) {
+  const row = rulesOf(s, name).filter((r) => buttonIn(r, name) && buttonIn(r, /지우기/))[nth];
+  assert.ok(row, `규칙 '${name}'의 ${nth + 1}번째 줄(고르기와 지우기 버튼)이 없다: ${s.shownText()}`);
+  return row;
+}
+export const pickRule = async (s, name, nth) => s.click(nth === undefined ? pickButton(s, name) : buttonIn(ruleRow(s, name, nth), name));
+const pickButton = (s, name) => {
   const [found] = buttons(s, name);
   assert.ok(found, `규칙 '${name}'을(를) 고르는 버튼이 없다: ${s.shownText()}`);
-  await s.click(found);
+  return found;
 };
 export const NAME = '규칙 이름';
 export const FROM = /적용 시작/;
@@ -114,6 +123,8 @@ export const putRule = (s) => s.click(button(s, PUT_RULE));
 export async function addPresale(s, name, { list = FAN.name, limit = '1' } = {}) {
   await startRule(s, 'presale');
   await set(s, NAME, name);
+  await set(s, FROM, '');
+  await set(s, TO, '');
   await choose(s, listSelect(s), list);
   await set(s, LIMIT, limit);
   await putRule(s);
@@ -128,7 +139,18 @@ export async function addRefund(s, name, { from = '7', to = '9', rate = '10' } =
   await putRule(s);
 }
 
-const STATES = ['저장 전', '재승인 대기', '승인', '초안'];
+const STATES = ['저장 전', '재승인 대기', '변경 반려', '판매 중지', '승인', '초안'];
+const HEAD_STATES = ['재승인 대기', '승인 대기', '판매 승인 대기', '변경 반려', '반려', '판매 중지', '판매 승인됨', '승인', '초안'];
+/** 공연 머리의 판매 승인 상태: 규칙·명단·폼·시뮬레이션 밖에 있는 배지 */
+export function headState(s) {
+  const [main] = s.shown((n) => n.tag === 'main');
+  const apart = [form(s), lists(s), simulation(s)];
+  const found = badgesIn(main, HEAD_STATES, (n) => n.closest('tr,li,nav') === null && !apart.some((b) => b.contains(n)));
+  assert.equal(found.length, 1, `머리의 상태가 하나가 아니다: ${found.join(' | ')}`);
+  return found[0] === '판매 승인됨' ? '승인' : found[0];
+}
+/** 서버의 거부 코드·오류 이름·경로가 사람이 보는 글에 그대로 나오지 않는가 */
+export const RAW = /PRESALE_ONLY|GRADE_NOT_ON_SALE|UNKNOWN_|LIMIT_ABOVE|WINDOW_INVALID|LIST_KEY_INVALID|RULE_|REFUND_|TOO_MANY|TOO_DEEP|SOMETHING_NEW|\/rule\/|\/during|\/refundFee|\/rounds|undefined|null|NaN|Invalid Date/;
 /** 규칙 이름을 담은 줄들(표와 카드를 함께 그리면 둘 다) */
 const rulesOf = (s, name) => inMain(s, (n) => (n.tag === 'tr' || n.tag === 'li') && !form(s).contains(n) && !lists(s).contains(n) && flat(n).some((b) => nameOf(b) === name));
 /** 그 규칙의 상태. 표와 카드가 다르게 말하면 실패한다 */
@@ -145,7 +167,10 @@ export function ruleNames(s) {
   const rows = inMain(s, (n) => n.tag === 'tr' && !boxes.some((b) => b.contains(n)) && flat(n).some((x) => x.tag === 'button'));
   return rows.map((r) => nameOf(flat(r).find((x) => x.tag === 'button' && !/지우기/.test(nameOf(x)))));
 }
-export const removeRule = (s, name) => s.click(buttonIn(rowWith(s, name, /지우기/), /지우기/));
+export const removeRule = (s, name, nth = 0) => s.click(buttonIn(ruleRow(s, name, nth), /지우기/));
+
+/** 버튼이나 칸이 aria-describedby로 가리키는 보이는 글 */
+export const reasonOf = (s, ...nodes) => squash(nodes.map((n) => s.described(n)).join(' '));
 
 export const saveOff = (s) => isOff(button(s, SAVE_ALL));
 /** 저장하고 답까지 기다린다. 서버가 받아들인 규칙을 돌려준다 */

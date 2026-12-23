@@ -94,9 +94,11 @@ test('F-07-12 AC-05 UH-04 다음 할 일은 반려·판매 중지·승인 대기
 test('F-07-12 AC-05 UH-05 필터 이름은 API 값으로 바꾸고 재승인·변경 반려는 승인 이력을 함께 보낸다', async () => {
   const { homeQueryOf } = await load();
   const now = new Date('2026-11-15T00:00:00.000Z');
-  assert.deepEqual(homeQueryOf({ saleReview: '반려', saleStatus: '판매 중', period: '전체', q: '  LUMEN  ' }, now), {
+  const onSale = homeQueryOf({ saleReview: '반려', saleStatus: '판매 중', period: '전체', q: '  LUMEN  ' }, now);
+  assert.deepEqual({ ...onSale, saleStatus: onSale.saleStatus?.toSorted() }, {
     saleReview: ['REJECTED'],
-    saleStatus: ['ON_SALE'],
+    // 일시 매진(ALL_HELD)도 판매 중이다(FEAT-partner-event-truth-2026-12-23 ET-13). 차례는 뜻이 없다
+    saleStatus: ['ALL_HELD', 'ON_SALE'],
     q: 'LUMEN',
   });
   assert.deepEqual(homeQueryOf({ saleReview: '재승인 대기', period: '전체' }, now), { saleReview: ['SUBMITTED'], hasApprovalHistory: true });

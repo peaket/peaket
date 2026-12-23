@@ -82,7 +82,7 @@ test('ET-17 ⑧ 회차 줄마다 그 회차의 현장과 회차 취소로 가는
 
 test('ET-17 ⑨ 승인 뒤 더해 아직 승인 전인 회차만 그렇게 표시한다', async (t) => {
   const events = [...EVENTS, eventOf(R3, '2027-02-08T08:00:00.000Z', { pending: true, saleStatus: null })];
-  const s = await openOverview(t, ok(detailOf({ saleReview: 'SUBMITTED', hasPendingRevision: true, pendingRevisionFields: ['events'], events })));
+  const s = await openOverview(t, ok(detailOf({ saleReview: 'SUBMITTED', hasPendingRevision: true, pendingRevisionFields: ['addedEvents'], events })));
   await ready(s);
   for (const r of rowsOf(s, '2/8(월) 17:00')) assert.match(textOf(r), /승인 (전|대기)/);
   for (const day of ['2/6(토) 18:00', '2/7(일) 17:00']) for (const r of rowsOf(s, day)) assert.doesNotMatch(textOf(r), /승인 (전|대기)/);

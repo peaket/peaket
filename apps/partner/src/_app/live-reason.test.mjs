@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { readdirSync, readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { test } from 'node:test';
-import { ok } from '../shared/lib/render.test.harness.mjs';
+import { isOff, ok } from '../shared/lib/render.test.harness.mjs';
 import { alertsShown, button, buttons, dialog, field, fill, press } from '../shared/lib/render.test.auth.mjs';
 import { DETAIL, detailOf, openPage, PRODUCTION, R1, R2 } from '../shared/lib/render.test.event.mjs';
 
@@ -40,11 +40,14 @@ for (const { n, what, opener, open } of DOWNLOADS) {
       await fill(s, /비밀번호/, 'pw-for-test', dialog(s));
       await fill(s, /인증 앱 코드/, '123456', dialog(s));
       const go = button(s, '명단 내려받기', dialog(s));
-      if (go.props.disabled === true) continue; // 적을 때까지 꺼 두어도 된다. 그때는 아래에서 까닭이 이미 보여야 한다
+      if (isOff(go)) {
+        // 적을 때까지 꺼 두어도 된다. 그때는 버튼이나 사유 칸이 까닭을 가리켜야 한다
+        assert.match([go, field(s, REASON, dialog(s))].map((x) => s.described(x)).join(' '), REASON, '말없이 꺼 두었다');
+        continue;
+      }
       await s.click(go);
       assert.match(alertsShown(s), REASON);
     }
-    assert.match(s.shownText(), /사유/);
     assert.deepEqual(s.server.writes(), [], '사유 없이 재인증이나 내려받기를 보냈다');
   });
 }

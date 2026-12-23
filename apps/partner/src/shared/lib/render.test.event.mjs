@@ -125,7 +125,7 @@ export function rowWith(s, text, buttonName) {
 }
 export const buttonIn = (row, name) => flat(row).find((n) => n.tag === 'button' && hit(nameOf(n), name));
 /** 이 자리에서 정확히 이 글들 가운데 하나만 담은 가장 안쪽 요소의 글(배지) */
-export const badgesIn = (box, words) => flat(box).filter((n) => words.includes(squash(textOf(n))) && !flat(n).some((c) => squash(textOf(c)) === squash(textOf(n)))).map((n) => squash(textOf(n)));
+export const badgesIn = (box, words, pick = () => true) => flat(box).filter((n) => pick(n) && words.includes(squash(textOf(n))) && !flat(n).some((c) => squash(textOf(c)) === squash(textOf(n)))).map((n) => squash(textOf(n)));
 
 /** 눌러도 되지 않는 버튼인가. aria-disabled면 눌러 보고 아무 요청도 가지 않는지까지 본다 */
 export async function isDead(s, node) {

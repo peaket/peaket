@@ -5,7 +5,7 @@ import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { flat, held, nameOf, status } from '../../../shared/lib/render.test.harness.mjs';
 import { inMain, NOT_FOUND, POLICY } from '../../../shared/lib/render.test.event.mjs';
-import { button, buttons, form, lists, NO_SAND, openPolicy, PRESALE, ready, says, simulation, textOf } from '../../../shared/lib/render.test.policy.mjs';
+import { button, buttons, form, lists, NO_SAND, openPolicy, PRESALE, RAW, ready, says, simulation, textOf } from '../../../shared/lib/render.test.policy.mjs';
 
 const inside = (node, cls) => {
   for (let n = node; n; n = n.parent) if ((n.getAttribute('class') ?? '').split(/\s+/).includes(cls)) return true;
@@ -22,10 +22,11 @@ test('AC-02 데스크톱 규칙 표는 휴대폰에서 숨고, 휴대폰에는 �
   const s = await open(t);
   const tables = inMain(s, (n) => n.tag === 'table');
   assert.ok(tables.length > 0 && tables.every(bigOnly), '규칙 표가 휴대폰에서 숨지 않는다');
-  for (const [rule, summary] of [[PRESALE, /1인 2매/], [NO_SAND, /거부/]]) {
+  for (const [rule, summary] of [[PRESALE, /1인 2매/], [NO_SAND, /\S/]]) {
     const cards = inMain(s, (n) => n.tag === 'li' && inside(n, 'md:hidden') && !bigOnly(n) && textOf(n).includes(rule.name));
     assert.equal(cards.length, 1, `'${rule.name}' 카드가 없다`);
-    assert.match(textOf(cards[0]), summary);
+    assert.match(textOf(cards[0]).replace(rule.name, '').replace('초안', ''), summary);
+    assert.doesNotMatch(textOf(cards[0]), RAW);
     assert.match(textOf(cards[0]), /초안/);
   }
 });
