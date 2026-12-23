@@ -1,7 +1,7 @@
 # 기능 계획: FEAT-partner-merch-screens-2026-12-23(상품·배송 화면의 빠진 일과 틀린 값을 고친다, SCR-023)
 
 - **무엇**: 이 기능을 시작할 때 만든 작업 목록이다(docs/architecture.md §8.6). 검토 기록이고 규범이 아니다. 정본과 다르면 정본이 이긴다.
-- **바탕**: worktree `.claude/worktrees/web-0503`, 가지 `feature/partner-merch-screens-2026-12-23`, 기준 `develop` = `1134965f4`.
+- **바탕**: worktree `.claude/worktrees/web-0503`, 가지 `feature/partner-merch-screens-2026-12-23`, 기준 `develop` = `71af6edc6`(처음 기준 `1134965f4`에서 다시 쌓았다).
 - **Batch-Grade: B [가정]**. 화면만 바꾼다. 수령 처리와 송장은 되돌리기 어렵거나 돈의 기준일에 닿으므로, 두 번 처리되는 길과 잘못된 결과를 알리는 자리를 특히 본다.
 - **차례**: 계획 → 시험(구현 전 실패 확인) → 시험 리뷰(고정) → 구현 → 기록(ADR-0372).
 - **정본**: d5 §6.6, ADR-0520(읽기의 네 가지·사유 칸), ADR-0508(역할), ADR-0062, openapi `listPartnerProducts`·`createPartnerProduct`·`updatePartnerProduct`·`listPartnerMerchOrderStats`·`listPartnerMerchOrderItems`·`putPartnerMerchOrderItemShipment`·`createPartnerMerchShipmentImport`·`createPartnerMerchPickup`·`createPartnerMerchOrderItemArrivalConfirmation`·`createPartnerMerchOrderItemArrivalRejection`·`listPartnerProductSettlements`·`createPartnerSettlementDispute`.
@@ -48,7 +48,8 @@
 | MS-16 | 상품 정산을 읽지 못하면 사실대로 실패와 다시 읽기를 보인다. '아직 없습니다' 글은 없어진다. 정산 대기 금액은 답에 없으면 '확인할 수 없음'이다(서버가 늘 0을 주는 것은 다음 묶음에서 고친다) |
 | MS-17 | 화면 글에 서비스 이름과 코드가 보이지 않는다. 주소 원문을 볼 수 있다는 안내는 실제로 되는 것(배송 명단 내려받기)만 말한다 |
 | MS-18 | 실무자는 배송 명단 내려받기와 이의 제기만 꺼져 있고 나머지는 된다. 403이 오면 까닭을 알린다. `?state=` 시안의 모양은 그대로다 |
-| MS-19 | 재배치 검사가 파트너 스무 화면 모두를 답이 있는 상태로 열고 떴는지 글로 확인한다. 볼 글을 적지 않은 화면이 있으면 실패한다. 답은 계약 스키마로 확인한다(RV-26·RV-28). 이 검사가 드러낸 웹훅 화면의 320px 가로 밀림을 이 묶음에서 고친다 |
+| MS-19 | 재배치 검사가 파트너 스무 화면 모두를 답이 있는 상태로 열고 떴는지 글로 확인한다. 볼 글을 적지 않은 화면이 있으면 실패한다. 답은 계약 스키마로 확인한다(RV-26·RV-28). 이 검사가 드러낸 웹훅 화면의 320px 가로 밀림을 이 묶음에서 고친다. 웹훅이 둘 이상일 때도 밀리지 않는다 |
+| MS-20 | 회차 취소 확인 창을 Esc나 바깥 누름으로 닫은 뒤에도 다시 열 수 있다. 보내는 중에는 그렇게 닫히지 않는다(R-1146의 뒷일) |
 
 ## 3. 손댈 자리
 
@@ -61,7 +62,8 @@
 | I-05 | 주문 현황, 상품 정산, 상품 목록 | 각 `*Live.tsx`와 모델 |
 | I-06 | 재배치 검사의 답과 볼 글(MS-19는 시험 담당이 고친다) | `tools/web-checks/reflow` |
 | I-07 | 정본 글 | d5 §6.6 |
-| I-08 | 웹훅 화면의 주소 고르기 칸이 카드를 넓히지 않게 한다 | `apps/partner`의 웹훅 화면 |
+| I-08 | 웹훅 화면이 좁은 폭에서 밀리는 원인 셋을 고친다: 접히지 않는 '서명 비밀' 제목 줄, 가린 비밀을 보이는 칸, 주소 고르기 칸(§6.3 Q-14) | `apps/partner`의 웹훅 화면 |
+| I-09 | 취소 확인 창에 `onClose`와 `persistent`를 넘긴다 | `_pages/cancellation-request/ui/LiveCancellationRequest.tsx` |
 
 서버 계약과 서버 코드는 바꾸지 않는다. 주문별 배송지 보기와 정산 대기 금액은 서버가 필요해 다음 묶음에서 한다.
 
@@ -96,6 +98,7 @@
 | --- | --- | --- |
 | MS-01~18 | `apps/partner`의 그리기 시험(실제 화면 부품 + API 경계의 대역)과 모델 시험 | 단위·그리기 |
 | MS-19 | `tools/web-checks/reflow` | 단위·브라우저 |
+| MS-20 | 회차 취소의 그리기 시험. 본보기는 `shared/ui/modal-reopen.test.mjs` | 그리기 |
 | 끝에서 끝 | 로컬 서버에서 상품 만들기·고치기, 송장 한 건과 파일, 현장 수령, 반품. 감독이 한다 | 화면 확인 |
 
 ## 6. 실패 확인
