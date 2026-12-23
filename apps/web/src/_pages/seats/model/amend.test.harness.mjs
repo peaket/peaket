@@ -35,6 +35,10 @@ export function seatServer() {
   let paused = false;
   let frozen = false;
   const gone = () => problem(404, 'hold-not-found');
+  /** 시간이 멈춘 홀드는 바꾸기·연장·해제가 모두 409다(hold-lifecycle-lua.ts의 PINNED) */
+  const refusePinned = () => {
+    if (frozen) throw problem(409, 'hold-in-payment');
+  };
   const body = (holdId, ids) => ({
     holdId,
     seatIds: [...ids],
@@ -84,6 +88,7 @@ export function seatServer() {
       if (paused) throw problem(423, 'sale-paused');
       const mine = sorted([...list, ...add, ...remove]).filter((id) => seats.get(id) === holdId);
       if (mine.length === 0) throw gone();
+      refusePinned();
       take(holdId, add)();
       free(holdId, remove);
       if (final.length === 0 || ![...seats.values()].includes(holdId)) {
@@ -98,11 +103,14 @@ export function seatServer() {
     /** 연장은 홀드마다 한 번이다. 두 번째는 409다 */
     extend(holdId) {
       read(holdId);
+      refusePinned();
       if (extended.has(holdId)) throw problem(409, 'hold-already-extended');
       extended.add(holdId);
       return read(holdId);
     },
     release(holdId) {
+      listed(holdId);
+      refusePinned();
       if (free(holdId, listed(holdId)) === 0) throw gone();
       lists.delete(holdId);
       return null;
@@ -190,14 +198,17 @@ export function textOf({ op, params, body }) {
  * 화면 하나: 실행부와 가짜 서버. patch는 PATCH가 온 차례대로 쓰는 답이고, 다 쓰면 서버가 제대로 답한다.
  * 기다림(sleep)은 적기만 하고 바로 끝낸다. sleepGate를 두면 시험이 풀 때까지 붙든다. defaultTiming이면 운영처럼 sleep·random을 주지 않는다.
  * reads는 GET, extensions는 EXTEND, deletes는 DELETE가 온 차례대로 쓰는 답이고, 다 쓰면 서버가 제대로 답한다. refresh는 토큰 갱신의 결과다.
+ * creates는 POST, leaves는 LEAVE의 답이다. refreshGate를 두면 토큰 갱신을 시험이 풀 때까지 붙든다. savedHoldId는 되살릴 홀드다.
  * 요청이 CALL_CAP을 넘으면 404로 끝낸다: 고리가 끝나지 않는 실행부에서도 시험이 멈추지 않고 요청 단언으로 실패한다.
  */
-export function openScreen({ patch = [], reads = [], random = 0, sleepGate, createGate, defaultTiming = false, refresh = 'ok' } = {}) {
+export function openScreen({ patch = [], reads = [], random = 0, sleepGate, createGate, defaultTiming = false, refresh = 'ok', savedHoldId } = {}) {
   const h = {
     srv: seatServer(),
     script: [...patch],
     reads: [...reads],
     extensions: [],
+    creates: [],
+    leaves: [],
     deletes: [],
     refresh,
     refreshes: 0,
@@ -214,13 +225,13 @@ export function openScreen({ patch = [], reads = [], random = 0, sleepGate, crea
   const handle = {
     createEventHold: async ({ body }) => {
       await createGate?.wait();
-      return h.srv.create(body.auto ? ['A1', 'A2'] : body.seatIds);
+      return (h.creates.shift() ?? OK)({ srv: h.srv, apply: () => h.srv.create(body.auto ? ['A1', 'A2'] : body.seatIds) });
     },
     updateHoldSeats: ({ params, body }) => (h.script.shift() ?? OK)({ srv: h.srv, apply: (o) => h.srv.amend(params.holdId, body, o) }),
     getHold: ({ params }) => (h.reads.shift() ?? OK)({ srv: h.srv, apply: () => h.srv.read(params.holdId) }),
     deleteHold: ({ params }) => (h.deletes.shift() ?? OK)({ srv: h.srv, apply: () => h.srv.release(params.holdId) }),
     createHoldExtension: ({ params }) => (h.extensions.shift() ?? OK)({ srv: h.srv, apply: () => h.srv.extend(params.holdId) }),
-    deleteEventPurchaseSession: () => h.srv.expire('h1'),
+    deleteEventPurchaseSession: () => (h.leaves.shift() ?? OK)({ srv: h.srv, apply: () => h.srv.expire('h1') }),
   };
   h.b = createBooking({
     eventId: 'e1',
@@ -244,6 +255,7 @@ export function openScreen({ patch = [], reads = [], random = 0, sleepGate, crea
     refreshSeatsOnMap: (ids) => h.saved.refreshed.push([...ids]),
     refreshToken: async () => {
       h.refreshes += 1;
+      await h.refreshGate?.wait();
       return h.refresh;
     },
     limit: 4,
@@ -253,7 +265,7 @@ export function openScreen({ patch = [], reads = [], random = 0, sleepGate, crea
     clearHold: () => {
       h.saved.hold = null;
     },
-    savedHoldId: () => undefined,
+    savedHoldId: () => savedHoldId,
     now: () => 1000,
     wall: () => NOW,
     admissionToken: 'tok',

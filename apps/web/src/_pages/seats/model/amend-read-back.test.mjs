@@ -304,6 +304,8 @@ test('SCR-010 SY-04 ① 다시 읽기가 404면 홀드 끝이고, 이름 있는 
     });
     assert.deepEqual(gone.rest, [GET], turn);
     assert.deepEqual(screen(gone.h), nothing({ kind: 'expired' }), turn);
+    assert.deepEqual(releasedIds(gone.h), ['A1'], turn);
+    assertReheldIn30s(gone.h, turn);
     await assertFreshHold(gone.h, turn);
     for (const [status, error] of SESSION_OVER) {
       const { h, rest } = await readWith(begin, { read: refused(error) });
@@ -443,11 +445,11 @@ test('SCR-010 SY-06 ③ 맞추기 차례 동안 선택이 바뀌었으면 새 �
       await assertSynced(p.h, seats, null, name);
     }
   }
-  // 그 앞에 연장이 홀드를 서버 좌석([A1])으로 먼저 고쳤어도, 화면에 다시 보인 A2를 선택에 남기지 않는다
+  // 그 앞에 연장이 성공했어도(홀드의 좌석은 확정 좌석 그대로다, SY-14) 다시 보인 A2를 선택에 남기지 않는다
   const extended = await pausedAt(MOMENTS[2], async (o) => {
     const h = await stuck(REMOVE, applied);
     await h.b.extend();
-    assert.deepEqual(h.b.held().seatIds, ['A1']);
+    assert.deepEqual(h.b.held().seatIds, ['A1', 'A2']);
     mark(h);
     h.script.push(...o.patch);
     h.reads.push(...o.reads);
@@ -603,6 +605,24 @@ test('SCR-010 SY-07 ⑤ 5xx 없이 응답만 한 번 잃은 뒤의 423도 다시
     assert.deepEqual(calls(p.h), [ADD.call, ADD.call, GET, DELETE], `다시 읽기 ${why}`);
     assert.deepEqual(screen(p.h), nothing({ kind: 'released' }), `다시 읽기 ${why}`);
     assert.deepEqual(p.h.srv.look(), NO_HOLD, `다시 읽기 ${why}`);
+  }
+});
+
+test('SCR-010 SY-07 ⑥ 423 뒤 전체 해제여도 다시 읽기가 404면 홀드 끝, 세션 끝이면 세션 끝이고 DELETE를 보내지 않는다', async () => {
+  for (const [turn, begin] of [['보통의 차례', fresh(ADD)], ['맞추기 차례', settling(ADD, refused, pressAll('A3'))]]) {
+    const releasing = async (read) => {
+      const p = await pausedAt(MOMENTS[1], begin, { second: PAUSED, read });
+      await p.during(release);
+      await p.finish();
+      assert.deepEqual(calls(p.h), [ADD.call, ADD.call, GET], turn);
+      return p.h;
+    };
+    const gone = await releasing(refused(problem(404, 'hold-not-found')));
+    assert.deepEqual(screen(gone), nothing({ kind: 'expired' }), turn);
+    assert.deepEqual(releasedIds(gone), ['A1'], turn);
+    for (const [status, error] of SESSION_OVER) {
+      assert.equal((await releasing(refused(error))).b.actor.getSnapshot().value, 'ended', `${turn}, ${status}`);
+    }
   }
 });
 
@@ -802,21 +822,21 @@ test('SCR-010 SY-11 ① 바꾸기가 거절된 뒤에도 미룬 연장을 보내
   }
 });
 
-test('SCR-010 SY-10 ③ 바꾸기가 5xx로 끝나 되돌려도 연장을 보내고 오류 안내가 남는다. 다시 읽지 못해 앞 바꾸기를 기억한 채여도 같고, 기억은 그대로다', async () => {
-  for (const change of CHANGES) {
-    const reread = await pausedAt(MOMENTS[1], fresh(change));
+test('SCR-010 SY-10 ③ 바꾸기가 5xx로 끝나도 연장을 보내고, 되돌렸으면 오류 안내가 남는다. 다시 읽지 못해 앞 바꾸기를 기억한 채여도 같고, 기억은 그대로다', async () => {
+  await eachCase(async (change, did, name) => {
+    const reread = await pausedAt(MOMENTS[1], fresh(change), { did });
     await reread.during(extendNow);
     await reread.finish();
-    assert.deepEqual(calls(reread.h), [change.call, change.call, GET, EXTEND], change.name);
-    assertExtended(reread.h, change.before, ERROR, change.name);
+    assert.deepEqual(calls(reread.h), [change.call, change.call, GET, EXTEND], name);
+    assertExtended(reread.h, seatsRead(change, did), did === applied ? null : ERROR, name);
 
-    const unread = await pausedAt(MOMENTS[1], fresh(change), { read: refused(LOST) });
+    const unread = await pausedAt(MOMENTS[1], fresh(change), { did, read: refused(LOST) });
     await unread.during(extendNow);
     await unread.finish();
-    assert.deepEqual(calls(unread.h), [change.call, change.call, GET, EXTEND], change.name);
-    assertExtended(unread.h, change.before, ERROR, change.name);
-    await assertSettlesWithA3(unread.h, change, change.name);
-  }
+    assert.deepEqual(calls(unread.h), [change.call, change.call, GET, EXTEND], name);
+    assertExtended(unread.h, change.before, ERROR, name);
+    await assertSettlesWithA3(unread.h, change, name);
+  });
 });
 
 test('SCR-010 SY-10 ④ 맞추기 차례에 누른 연장도 새 차이까지 끝난 뒤 한 번 보낸다', async () => {
@@ -894,7 +914,7 @@ test('SCR-010 SY-10 ⑥ 전체 해제가 실패해 홀드가 남으면 보낸다
   ]) {
     for (const [kind, hold, ids] of [
       ['직접 고른 홀드', pressAll('A1', 'A2'), ['A1', 'A2']],
-      ['자동 배정 홀드', (h) => h.b.autoHold({ firstTierId: 'R', count: 2, wheelchair: false, allowSplit: false }), null],
+      ['자동 배정 홀드', (h) => h.b.autoHold(WISH), null],
     ]) {
       const name = `${kind}, ${why}`;
       const h = openScreen();
@@ -920,22 +940,32 @@ test('SCR-010 SY-10 ⑥ 전체 해제가 실패해 홀드가 남으면 보낸다
   }
 });
 
-test('SCR-010 SY-10 ⑦ 미룬 연장의 답을 기다리는 사이 누른 좌석도 잃지 않는다', async () => {
-  const p = await answering(ADD, OK);
-  const extending = gate();
-  p.h.extensions.push(slowly(extending, OK));
-  await p.during(extendNow);
-  const finished = p.finish();
-  await settle();
-  assert.equal(extending.started, true);
-  const more = press(p.h, 'A3');
-  extending.open();
-  await Promise.all([finished, more]);
-  await settle();
-  assert.deepEqual(calls(p.h), [ADD.call, EXTEND, 'PATCH h1 +A3']);
-  assert.deepEqual(screen(p.h), holding(['A1', 'A2', 'A3']));
-  assert.equal(context(p.h).extended, true);
-  assert.equal(p.h.b.held().expiresAt, EXTENDED_AT);
+test('SCR-010 SY-10 ⑦ 미룬 연장의 답을 기다리는 사이 좌석을 누르면 그 답을 기다리지 않고 바로 바꾸는 중이 되어 바꾸기를 보낸다. 어느 답이 먼저 와도 둘 다 들어간다', async () => {
+  for (const first of ['연장', '바꾸기']) {
+    const p = await answering(ADD, OK);
+    const extending = gate();
+    const amending = gate();
+    p.h.extensions.push(slowly(extending, OK));
+    p.h.script.push(slowly(amending, OK));
+    await p.during(extendNow);
+    const finished = p.finish();
+    await settle();
+    assert.equal(extending.started, true, first);
+    assert.equal(p.h.b.actor.getSnapshot().value, 'held', first);
+    const more = press(p.h, 'A3');
+    await settle();
+    // 연장의 답은 아직 오지 않았다. held에 머물면 A3 없이 [결제하기]가 열린다
+    assert.equal(p.h.b.actor.getSnapshot().value, 'amending', first);
+    assert.deepEqual(screen(p.h).picks, ['A1', 'A2', 'A3'], first);
+    assert.deepEqual(calls(p.h), [ADD.call, EXTEND, 'PATCH h1 +A3'], first);
+    for (const g of first === '연장' ? [extending, amending] : [amending, extending]) {
+      g.open();
+      await settle();
+    }
+    await Promise.all([finished, more]);
+    assert.deepEqual(calls(p.h), [ADD.call, EXTEND, 'PATCH h1 +A3'], first);
+    assertExtended(p.h, ['A1', 'A2', 'A3'], null, first);
+  }
 });
 
 test('SCR-010 SY-11 ② 미룬 연장이 실패하면 지금의 연장 실패 처리와 같고, 그 안내가 앞 안내를 대신한다. 다시 보내지 않는다', async () => {
@@ -1099,6 +1129,104 @@ test('SCR-010 SY-12 ③ 연장의 답을 기다리는 사이 떠났으면, 늦�
   }
 });
 
+const WISH = { firstTierId: 'R', count: 2, wheelchair: false, allowSplit: false };
+const DISPOSE = ['화면을 떠남', (h) => h.b.dispose()];
+const LEAVE = ['그만두기', (h) => h.b.leave()];
+const EXPIRE = ['만료', expire];
+/** 좌석을 잡아 둔 화면에 답을 넣는다 */
+const heldWith = async (arm) => {
+  const h = openScreen();
+  await press(h, 'A1');
+  arm(h);
+  return h;
+};
+/** 이름 없는 401을 받아 토큰을 갱신하는 요청: [이름, 화면, 동작, 보낸 요청, 그사이 일어날 수 있는 끝] */
+const RENEWING = [
+  ['첫 홀드', async () => openScreen(), (h) => (h.creates.push(refused(expiredCookie())), press(h, 'A1')), ['POST A1'], [DISPOSE, LEAVE]],
+  ['자동 배정', async () => openScreen(), (h) => (h.creates.push(refused(expiredCookie())), h.b.autoHold(WISH)), ['POST auto'], [DISPOSE, LEAVE]],
+  ['바꾸기', () => heldWith((h) => h.script.push(refused(expiredCookie()))), (h) => press(h, 'A2'), [ADD.call], [DISPOSE, LEAVE, EXPIRE]],
+  ['연장', () => heldWith((h) => h.extensions.push(refused(expiredCookie()))), extend, [EXTEND], [DISPOSE, LEAVE, EXPIRE]],
+  ['해제', () => heldWith((h) => h.deletes.push(refused(expiredCookie()))), release, [DELETE], [DISPOSE, LEAVE, EXPIRE]],
+  ['바꾸기 뒤의 다시 읽기', () => heldWith((h) => (h.script.push(refused(crashed())), h.reads.push(refused(expiredCookie())))), (h) => press(h, 'A2'), [ADD.call, GET], [DISPOSE, LEAVE, EXPIRE]],
+  ['두 번째 연장 409 뒤의 다시 읽기', () => heldWith((h) => (h.srv.extend('h1'), h.reads.push(refused(expiredCookie())))), extend, [EXTEND, GET], [DISPOSE, LEAVE, EXPIRE]],
+  ['해제 응답을 잃은 뒤의 다시 읽기', () => heldWith((h) => (h.deletes.push(refused(LOST)), h.reads.push(refused(expiredCookie())))), release, [DELETE, GET], [DISPOSE, LEAVE, EXPIRE]],
+  ['멈춘 홀드의 다시 읽기', async () => {
+    const h = openScreen();
+    h.srv.freeze(true);
+    await press(h, 'A1');
+    h.reads.push(refused(expiredCookie()));
+    return h;
+  }, (h) => h.b.refreshFrozen(), [GET], [DISPOSE, LEAVE]],
+];
+
+test('SCR-010 SY-12 ④ 토큰을 갱신하는 사이 떠나거나 그만두거나 만료되면, 갱신이 되어도 요청을 다시 보내지 않는다', async () => {
+  for (const [kind, open, act, sent, ends] of RENEWING) {
+    for (const [what, go] of ends) {
+      const name = `${kind}, ${what}`;
+      const h = await open();
+      mark(h);
+      h.refreshGate = gate();
+      const waiting = act(h);
+      await settle();
+      assert.equal(h.refreshGate.started, true, name);
+      assert.deepEqual(calls(h), sent, name);
+      await go(h);
+      const before = everything(h);
+      assert.deepEqual(before.calls, [...sent, ...(go === LEAVE[1] ? ['LEAVE'] : [])], name);
+      h.refreshGate.open();
+      await waiting;
+      await settle();
+      assert.equal(h.refreshes, 1, name);
+      assert.deepEqual(everything(h), before, name);
+    }
+    // 아무 일도 없으면 지금처럼 갱신한 뒤 한 번 다시 보낸다
+    const h = await open();
+    mark(h);
+    await act(h);
+    await settle();
+    assert.deepEqual(calls(h).slice(0, sent.length + 1), [...sent, sent.at(-1)], `${kind}, 그대로 있음`);
+  }
+});
+
+test('SCR-010 SY-12 ⑤ 새로고침 뒤 되살리려 다시 읽다가 토큰을 갱신하는 사이 떠나도 다시 읽지 않는다. 일시 장애의 되풀이도 멈춘다', async (t) => {
+  t.after(() => t.mock.timers.reset());
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  for (const [what, go] of [DISPOSE, LEAVE]) {
+    const h = openScreen({ savedHoldId: 'h1', reads: times(CALL_CAP, refused(expiredCookie())) });
+    h.refreshGate = gate();
+    void h.b.restore();
+    await settle();
+    assert.equal(h.refreshGate.started, true, what);
+    assert.deepEqual(calls(h), [GET], what);
+    await go(h);
+    const before = everything(h);
+    h.refreshGate.open();
+    // 되살리기는 일시 장애면 2초 간격으로 세 번 더 읽는다(HOT-356)
+    for (let i = 0; i < 4; i += 1) {
+      await settle();
+      t.mock.timers.tick(2000);
+    }
+    await settle();
+    assert.deepEqual(everything(h), before, what);
+  }
+});
+
+test('SCR-010 SY-12 ⑥ 예매 그만두기 자신의 요청은 토큰을 갱신한 뒤 한 번 다시 보낸다. 그사이 화면이 사라져도 같다', async () => {
+  for (const disposed of [false, true]) {
+    const h = await heldWith((x) => x.leaves.push(refused(expiredCookie())));
+    mark(h);
+    h.refreshGate = gate();
+    const leaving = h.b.leave();
+    await settle();
+    assert.equal(h.refreshGate.started, true);
+    if (disposed) h.b.dispose();
+    h.refreshGate.open();
+    await leaving;
+    assert.deepEqual(calls(h), ['LEAVE', 'LEAVE'], `화면이 사라짐 ${disposed}`);
+    assert.equal(h.saved.hold, null);
+  }
+});
+
 /** 답을 기다리는 사이 그 홀드가 끝나거나 다른 홀드로 바뀐다 */
 const HOLD_OVER = [
   ['해제', release],
@@ -1195,18 +1323,183 @@ test('SCR-010 SY-13 ④ 같은 홀드가 이어지면(그사이 좌석만 바뀜
   assert.deepEqual(calls(h), [EXTEND, ADD.call]);
   assertExtended(h, ['A1', 'A2'], null);
 
+  // 멈춘 동안의 바꾸기는 결제 중이라 거절된다. 서버에서 풀린 뒤 화면이 알기 전에 누른 바꾸기는 된다
   const frozen = openScreen();
   frozen.srv.freeze(true);
   await press(frozen, 'A1');
-  const reading = gate();
-  frozen.reads.push(slowly(reading, OK));
-  const refreshed = frozen.b.refreshFrozen();
   await press(frozen, 'A2');
+  assert.deepEqual(screen(frozen), holding(['A1'], { kind: 'in-payment' }));
   assert.equal(frozen.b.held().frozen, true);
+  const reading = gate();
+  const thawedAt = '2026-11-09T12:12:00.000Z';
+  frozen.reads.push(slowly(reading, ({ apply }) => ({ ...apply(), expiresAt: thawedAt })));
+  const refreshed = frozen.b.refreshFrozen();
+  await settle();
+  assert.equal(reading.started, true);
   frozen.srv.freeze(false);
+  await press(frozen, 'A2');
   reading.open();
   await refreshed;
   assert.deepEqual(screen(frozen), holding(['A1', 'A2']));
   assert.equal(frozen.b.held().frozen, undefined);
-  assert.equal(frozen.b.held().deadlineWall, NOW + 7 * 60_000);
+  assert.equal(frozen.b.held().deadlineWall, Date.parse(thawedAt));
+});
+
+/** 화면이 가진 홀드(마감 시계 빼고)와 저장한 홀드. 값이 없는 칸은 적지 않은 것과 같다 */
+const holdValues = (h) => {
+  const { deadlineMono, deadlineWall, frozenLeftMs, ...held } = h.b.held();
+  return JSON.parse(JSON.stringify({ held, saved: h.saved.hold }));
+};
+const NEW_SESSION_END = '2026-11-09T12:20:00.000Z';
+/** 서버가 연장을 처리한 답이나 그 뒤 다시 읽은 답. 좌석 정보와 만료가 앞 답과 다르다 */
+const extendedAnswer = (ids, over = {}) => () => ({
+  holdId: 'h1',
+  seatIds: [...ids],
+  expiresAt: EXTENDED_AT,
+  extendable: false,
+  seats: ids.map((seatId) => ({ seatId, label: `새 표시 ${seatId}`, tierId: 'S', tierName: 'S석', price: 1000 })),
+  totalAmount: 1000 * ids.length,
+  sessionExpiresAt: NEW_SESSION_END,
+  ...over,
+});
+/** 홀드를 새로 받는 세 길: [이름, 답을 넣음, 요청] */
+const RENEWALS = [
+  ['연장 200', (h, answer) => h.extensions.push(answer), [EXTEND]],
+  ['두 번째 연장 409 뒤의 다시 읽기', (h, answer) => (h.extensions.push(refused(problem(409, 'hold-already-extended'))), h.reads.push(answer)), [EXTEND, GET]],
+];
+
+test('SCR-010 SY-14 ① 되돌린 화면에서 연장의 답이 준 좌석이 확정 좌석과 다르면 만료·연장 여부만 받고 좌석과 금액을 지키며, 다음 동작이 앞 바꾸기로 맞춘다', async () => {
+  for (const change of CHANGES) {
+    for (const [what, arm, sent] of RENEWALS) {
+      const name = `${change.name}, ${what}`;
+      // 되돌린 뒤 바로 누른 연장
+      const direct = await stuck(change, applied);
+      const { held, saved } = holdValues(direct);
+      const kept = { expiresAt: EXTENDED_AT, extendable: false, sessionExpiresAt: NEW_SESSION_END };
+      arm(direct, extendedAnswer(change.after));
+      assert.deepEqual(await after(direct, extend), sent, name);
+      assertExtended(direct, change.before, null, name);
+      assert.deepEqual(holdValues(direct), { held: { ...held, ...kept }, saved: { ...saved, ...kept } }, name);
+      await assertSettlesWithA3(direct, change, name);
+
+      // 바꾸는 중에 눌러 미룬 연장
+      const late = await pausedAt(MOMENTS[1], fresh(change), { did: applied, read: refused(LOST) });
+      await late.during(extendNow);
+      arm(late.h, extendedAnswer(change.after));
+      await late.finish();
+      assert.deepEqual(calls(late.h), [change.call, change.call, GET, ...sent], `${name}, 미룸`);
+      assertExtended(late.h, change.before, ERROR, `${name}, 미룸`);
+      assert.deepEqual(holdValues(late.h), { held: { ...held, ...kept }, saved: { ...saved, ...kept } }, `${name}, 미룸`);
+      await assertSettlesWithA3(late.h, change, `${name}, 미룸`);
+    }
+  }
+});
+
+test('SCR-010 SY-14 ② 되돌린 화면에서 멈춘 홀드를 다시 읽은 답의 좌석이 확정 좌석과 다르면 만료와 멈춤만 받고 좌석과 금액을 지킨다', async () => {
+  for (const frozenStill of [false, true]) {
+    const name = `다시 읽은 홀드가 ${frozenStill ? '멈춤' : '풀림'}`;
+    const h = openScreen();
+    h.srv.freeze(true);
+    await press(h, 'A1');
+    const { held } = holdValues(h);
+    // 서버에서 풀린 뒤 화면이 알기 전에 바꾸기가 닿았고, 5xx와 다시 읽기 실패로 되돌렸다
+    h.srv.freeze(false);
+    h.script.push(applied(crashed()));
+    h.reads.push(refused(LOST));
+    assert.deepEqual(await after(h, pressAll('A2')), [ADD.call, GET], name);
+    assert.deepEqual(screen(h), holding(['A1'], ERROR), name);
+    assert.equal(h.b.held().frozen, true, name);
+    h.reads.push(extendedAnswer(['A1', 'A2'], { extendable: true, ...(frozenStill ? { frozen: true } : {}) }));
+    assert.deepEqual(await after(h, (x) => x.b.refreshFrozen()), [GET], name);
+    assert.deepEqual(screen(h), holding(['A1'], ERROR), name);
+    const { frozen, ...rest } = held;
+    assert.equal(frozen, true, name);
+    assert.deepEqual(holdValues(h).held, { ...rest, expiresAt: EXTENDED_AT, sessionExpiresAt: NEW_SESSION_END, ...(frozenStill ? { frozen: true } : {}) }, name);
+    assert.equal(h.b.held().deadlineWall, Date.parse(EXTENDED_AT), name);
+    await assertSettlesWithA3(h, ADD, name);
+  }
+});
+
+test('SCR-010 SY-14 ③ 답을 기다리는 사이 좌석이 바뀌었으면 늦은 옛 답이 홀드와 저장값의 좌석을 덮지 않는다', async () => {
+  for (const [what, arm, sent] of RENEWALS) {
+    const h = openScreen();
+    await press(h, 'A1');
+    const g = gate();
+    arm(h, slowly(g, extendedAnswer(['A1'])));
+    mark(h);
+    const waiting = extend(h);
+    await settle();
+    assert.equal(g.started, true, what);
+    await press(h, 'A2');
+    const { held } = holdValues(h);
+    g.open();
+    await waiting;
+    assert.deepEqual(calls(h), [...sent, ADD.call], what);
+    assertExtended(h, ['A1', 'A2'], null, what);
+    const want = { ...held, expiresAt: EXTENDED_AT, extendable: false, sessionExpiresAt: NEW_SESSION_END };
+    assert.deepEqual(holdValues(h), { held: want, saved: want }, what);
+    assert.deepEqual(await after(h, pressAll('A3')), ['PATCH h1 +A3'], what);
+  }
+
+  const frozen = openScreen();
+  frozen.srv.freeze(true);
+  await press(frozen, 'A1');
+  const g = gate();
+  frozen.reads.push(slowly(g, extendedAnswer(['A1'], { extendable: true, frozen: true })));
+  const waiting = frozen.b.refreshFrozen();
+  await settle();
+  assert.equal(g.started, true);
+  frozen.srv.freeze(false);
+  await press(frozen, 'A2');
+  g.open();
+  await waiting;
+  assert.deepEqual(screen(frozen), holding(['A1', 'A2']));
+  assert.equal(holdValues(frozen).held.totalAmount, 209_000);
+  assert.equal(frozen.b.held().expiresAt, EXTENDED_AT);
+  assert.deepEqual(await after(frozen, pressAll('A3')), ['PATCH h1 +A3']);
+});
+
+test('SCR-010 SY-14 ④ 바꾸기의 답보다 다시 읽은 새 좌석이 먼저 와도 확정 좌석을 지키고, 바꾸기의 답으로 맞는다', async () => {
+  const h = openScreen();
+  await press(h, 'A1');
+  const reading = gate();
+  const amending = gate();
+  h.extensions.push(refused(problem(409, 'hold-already-extended')));
+  h.reads.push(slowly(reading, extendedAnswer(['A1', 'A2'])));
+  h.script.push(slowly(amending, OK));
+  mark(h);
+  const waiting = extend(h);
+  await settle();
+  const pressed = press(h, 'A2');
+  await settle();
+  assert.deepEqual([reading.started, amending.started], [true, true]);
+  reading.open();
+  await waiting;
+  const { state, picks, confirmed, held, saved } = screen(h);
+  assert.deepEqual({ state, picks, confirmed, held, saved }, { state: 'amending', picks: ['A1', 'A2'], confirmed: ['A1'], held: ['A1'], saved: ['A1'] });
+  assert.equal(context(h).extended, true);
+  amending.open();
+  await pressed;
+  assert.deepEqual(calls(h), [EXTEND, GET, ADD.call]);
+  assert.deepEqual(screen(h), holding(['A1', 'A2']));
+});
+
+test('SCR-010 SY-14 ⑤ 좌석이 같으면 차례가 달라도 답을 통째로 쓴다', async () => {
+  for (const [what, arm, sent] of RENEWALS) {
+    const h = openScreen();
+    await pressAll('A1', 'A2')(h);
+    const answer = extendedAnswer(['A2', 'A1']);
+    arm(h, answer);
+    assert.deepEqual(await after(h, extend), sent, what);
+    assertExtended(h, ['A1', 'A2'], null, what);
+    assert.deepEqual(holdValues(h), { held: answer(), saved: answer() }, what);
+  }
+  const frozen = openScreen();
+  frozen.srv.freeze(true);
+  await press(frozen, 'A1');
+  const answer = extendedAnswer(['A1'], { extendable: true });
+  frozen.reads.push(answer);
+  await frozen.b.refreshFrozen();
+  assert.deepEqual(screen(frozen), holding(['A1']));
+  assert.deepEqual(holdValues(frozen).held, answer());
 });
