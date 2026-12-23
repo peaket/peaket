@@ -120,7 +120,7 @@ test('FR-024 고치기: 상세 값을 입력 칸으로 되돌린다', () => {
     transferable: false,
     attributes: { options: 'L, M' },
   });
-  assert.equal(v.price, '39000');
+  assert.equal(v.price, '39,000');
   assert.equal(v.limitedQty, '800');
   assert.equal(v.options, 'L, M');
   assert.equal(v.status, 'PUBLISHED');

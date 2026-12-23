@@ -394,7 +394,7 @@ export function claims(s, count) {
 
 /** 지금 폭에 보이는 휴대폰 안내 카드(d5 §3.9): 두 글과 [링크 복사]를 함께 담은 가장 작은 자리 */
 export const bigScreenNotices = (s) => {
-  const found = inMain(s, (n) => /태블릿이나 데스크톱에서 합니다/.test(shownTextOf(n)) && /휴대폰에서는 볼 수만 있습니다/.test(shownTextOf(n)) && flat(n).some((b) => b.tag === 'button' && /링크 복사/.test(nameOf(b)) && !isHidden(b)));
+  const found = inMain(s, (n) => /태블릿이나 데스크톱에서 합니다/.test(shownTextOf(n)) && /휴대폰에서는 (볼 수만|주문과 배송지를 보고 반품 도착을 확인할 수) 있습니다/.test(shownTextOf(n)) && flat(n).some((b) => b.tag === 'button' && /링크 복사/.test(nameOf(b)) && !isHidden(b)));
   return found.filter((n) => !found.some((x) => x !== n && n.contains(x)));
 };
 

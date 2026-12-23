@@ -83,7 +83,7 @@ export function LiveShippingSection() {
           <div className="banner-body">배송 명단 내려받기는 파트너 관리자만 할 수 있습니다. 송장 등록, 반품 확인과 거절, 현장 수령 확인은 실무자도 합니다</div>
         </div>
       ) : null}
-      <BigScreenNotice title="송장 등록·반품 거절·배송 명단 내려받기·현장 수령 확인은 태블릿이나 데스크톱에서 합니다" />
+      <BigScreenNotice title="송장 등록·반품 거절·배송 명단 내려받기·현장 수령 확인은 태블릿이나 데스크톱에서 합니다" body="휴대폰에서는 주문과 배송지를 보고 반품 도착을 확인할 수 있습니다" />
       <NoticeBanner notice={noticeAt('list')} />
 
       <div className="toolbar between max-lg:flex-col max-lg:items-stretch lg:items-end" style={{ gap: 12 }}>
