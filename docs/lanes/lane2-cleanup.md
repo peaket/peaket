@@ -432,7 +432,7 @@
 - 결제 결과 조회의 30초 한도 빈틈(코드로만 봄): `apps/web/src/_pages/booking-result/model/result-runtime.ts`의 `POLL_TIMEOUT_MS`는 요청 코드의 기다림까지 합쳐 30초에 끊는다. 서버가 20초 넘게 붙잡았다가 503을 주면 기다리는 도중에 끊겨 `Retry-After`를 잃고 0.5~1.5초 뒤 되물을 수 있다. 되묻는 화면의 자동 재시도를 끌지, 30초를 시도마다 잴지 정해야 한다.
 - 503을 '없음'처럼 보이는 자리(이 묶음과 상관없이 전부터):
   - ~~파트너 판매 정책 `apps/partner/src/_pages/sale-policy/ui/LiveSalePolicy.tsx` 51행·206행: 명단을 못 읽으면 '올린 명단이 없습니다'.~~ — **닫힘(2026-12-23, R-1144)**: 실패를 따로 알리고 명단만 다시 읽는다(ET-01, ADR-0520).
-  - 파트너 상품 정산 `apps/partner/src/_pages/product-builder/model/settlement-live.ts` 103행, `apps/partner/src/shared/api/problem.ts` 53행: 503을 아직 만들지 않은 기능으로 보아 '결제사 지급대행 연결이 아직 없습니다'. 다시 읽는 버튼이 없다.
+  - ~~파트너 상품 정산 `apps/partner/src/_pages/product-builder/model/settlement-live.ts` 103행, `apps/partner/src/shared/api/problem.ts` 53행: 503을 아직 만들지 않은 기능으로 보아 '결제사 지급대행 연결이 아직 없습니다'. 다시 읽는 버튼이 없다.~~ — **닫힘(2026-12-23, R-1150)**: 실패를 사실대로 알리고 다시 읽는 버튼을 둔다(MS-16).
   - 관제 계약 조건 승인 `apps/console-host/src/pages/cs-approvals/ui/ContractApprovalCard.tsx` 52행: 목록을 못 읽으면 카드가 사라져 기다리는 승인이 없는 것처럼 보인다.
   - 관제 CS 처리함 `apps/console-host/src/pages/cs-inbox/ui/ConnectedPage.tsx` 178행: 이어진 승인을 못 읽은 것과 없는 것을 같은 값(null)으로 둔다.
   - 팬 문의하기 관련 주문 `apps/web/src/_pages/inquiry-new/api/orders.ts` 19~22행: 티켓·굿즈 가운데 한쪽만 실패하면 알리지 않고 그쪽 주문만 빠진다.
@@ -473,7 +473,7 @@
 - ~~전부터 있던 부품의 결함: 휴대폰 폭(375px)에서 화면 제목 옆 도움말 풍선(`partner-info-tip-bubble`, `apps/partner/src/shared/ui/info-tip.ts`)이 화면 밖으로 나가 가로로 밀린다. 내 계정은 430px, 정산 계좌는 450px이 된다.~~ — **닫힘(2026-12-23, R-1144)**: 풍선이 휴대폰 폭 안에 열린다(ET-21). 폭 360·430px 일곱 화면의 가로 넘침이 0이다(구현 담당). 감독은 375px에서 보았다. iOS 사파리는 보지 못했다.
 - 재인증에서 비밀번호가 틀린 때와 계정이 잠긴 때의 글이 모두 '요청을 마치지 못했습니다'다. 까닭을 갈라 알려야 한다.
 - 다른 탭에서 비밀번호를 바꿔도 이 탭의 비밀번호 카드는 새로 고칠 때까지 남는다.
-- `tools/web-checks/budgets`의 CIFIX-WB ⑥·⑧이 실패한다(구현 담당의 보고). 변경 전 트리와 견주지 않아 이 묶음 때문인지는 확인하지 않았다.
+- `tools/web-checks/budgets`의 CIFIX-WB ⑥·⑧이 실패한다(구현 담당의 보고). 변경 전 트리와 견주지 않아 이 묶음 때문인지는 확인하지 않았다. 까닭은 아래 R-1150 절의 `tools/web-checks` 줄에 적었다(2026-12-23).
 - Trusted Types(스크립트 주소를 정한 규칙으로만 넣게 하는 브라우저 기능)를 막는 모드로 바꾸기 전에 Turnstile 주소를 받는 정책이 필요하다(`docs/frontend.md` §5.14.1).
 - 확인하지 않은 것: 실제 Turnstile과 막는 모드의 CSP(개발 서버는 보고 모드), 실제 기기의 패스키, 평소 쓰는 3001 서버. 본 폴더에는 아직 넣지 않았다. 초대 화면 묶음과 qrcode 설치가 먼저 필요하다.
 
@@ -484,9 +484,9 @@
 - 실시간 집계(`getPartnerEventLiveSnapshot`)가 주는 404(승인 전 회차)와 503(집계를 읽지 못함)이 계약 `docs/api/openapi.yaml`에 없다(계획 §6.3 Q-01).
 - 판매 정책 화면이 등급 이름을 얻으려고 좌석맵 전체를 받는다.
 - 회차 취소는 요청 본문이 같으면 다른 회차에도 같은 멱등 키(같은 요청이 두 번 처리되지 않게 붙이는 번호)를 쓴다. `apps/partner/src/_pages/cancellation-request/ui/LiveCancellationRequest.tsx`의 `attemptRef`가 본문만 견준다.
-- 상품·배송 묶음에서 고친다(재배치 검사 리뷰 RV-26, 중간): `tools/web-checks/reflow`가 상품·정산 계좌·팀 계정·웹훅 화면은 아직 오류 화면을 재고 통과한다. `/events`도 `reflow.spec`과 `keyboard.spec`에서는 목록 실패 화면이다. 이 경로들의 답과 볼 글을 더하고, 볼 글이 없는 파트너 화면은 실패하게 한다.
+- ~~상품·배송 묶음에서 고친다(재배치 검사 리뷰 RV-26, 중간): `tools/web-checks/reflow`가 상품·정산 계좌·팀 계정·웹훅 화면은 아직 오류 화면을 재고 통과한다. `/events`도 `reflow.spec`과 `keyboard.spec`에서는 목록 실패 화면이다. 이 경로들의 답과 볼 글을 더하고, 볼 글이 없는 파트너 화면은 실패하게 한다.~~ — **닫힘(2026-12-23, R-1150)**: 파트너 스무 화면을 모두 답이 있는 상태로 재고, 볼 글이나 답이 없으면 실패한다(MS-19).
 - 낮음(RV-27): 같은 검사의 대역 답이 짧다(회차 하나, 등급 하나, 짧은 공연 이름). 긴 이름이나 여러 줄에서 밀리는 것은 잡기 어렵다.
-- 낮음(RV-28): 같은 대역(`partner-api.mjs`)의 답이 계약과 같은 꼴인지 지키는 시험이 없다.
+- ~~낮음(RV-28): 같은 대역(`partner-api.mjs`)의 답이 계약과 같은 꼴인지 지키는 시험이 없다.~~ — **닫힘(2026-12-23, R-1150)**: 답을 계약 스키마로 읽는 시험을 넣었다(MS-19).
 - 예산 검사(`tools/web-checks/budgets/js.spec.mjs`, Lighthouse, `seed-css/css.spec.mjs`)도 파트너 화면을 세션 쿠키 없이 연다. 운영 빌드는 쿠키가 없으면 로그인으로 넘기므로 실제 화면을 재지 못한다.
 - 낮음(시험 도우미, RV-24): `apps/partner/src/shared/lib/render.test.harness.mjs`가 `React.lazy`(부품을 나중에 받는 React 기능)를 그리지 못한다. 지금은 `import()`를 쓴다.
 - `apps/README.md` '띄워 보기'에 더한다: 파트너 개발 서버도 판매 정책 규칙을 `packages/validation`의 빌드 결과(`dist`)로 읽는다. 처음 띄우기 전과 그 패키지를 고친 뒤에 `pnpm exec turbo run build --filter=@peaket/validation`으로 빌드해야 한다. 없으면 판매 정책 화면과 같은 서버의 다른 화면까지 열리지 않는다. 기록 커밋은 `apps/` 아래를 고칠 수 없어(`tools/ci/roles-check.mjs`) 여기에 남긴다.
@@ -496,10 +496,41 @@
 ## FEAT-partner-wizard-input-2026-12-22 뒤에 남은 일(2026-12-23, R-1146)
 
 - 로컬에서 관제의 판매 승인은 아직 422 `sale-review-pg-unavailable`이다. 토스 지급대행(판매 대금을 판매자에게 나눠 보내는 결제사 기능)을 흉내 내는 서버가 없다. 위 R-1135 절의 토스 줄과 같은 일이다.
-- 회차 취소 화면(`apps/partner/src/_pages/cancellation-request/`)의 확인 창도 바깥을 누르거나 Esc로 닫으면 다시 열리지 않는다. 이 묶음이 다른 일곱 창에서 고친 것과 같은 결함이다. 다른 세션에 알렸다.
+- ~~회차 취소 화면(`apps/partner/src/_pages/cancellation-request/`)의 확인 창도 바깥을 누르거나 Esc로 닫으면 다시 열리지 않는다. 이 묶음이 다른 일곱 창에서 고친 것과 같은 결함이다. 다른 세션에 알렸다.~~ — **닫힘(2026-12-23, R-1150)**: 닫은 뒤에도 다시 열리고, 보내는 중에는 닫히지 않는다(MS-20).
 - 늦게 싣는 코드가 108.3kB로 예산 90kB를 넘는다. 파트너 셸이 처음부터 부르는 API 실행부 17.1kB가 함께 세어진다. 그 코드는 이 묶음 전부터 있었다. 재는 법을 고칠지, 나눌지 정해야 한다(위 HOT-185 줄과 함께 본다).
 - Firefox에서 rich-text의 '다른 탭' 검사가 실패한다. 원인은 모른다. 위 HOT-220 줄의 추정(`fill`의 input 사건)이 맞는지도 확인하지 않았다.
 - 판매 승인 요청이 409로 거절되면 그 칸에 적던 값이 비워진다(전부터).
 - 낮음(시험 리뷰 RV-22~RV-25): 자리와 고칠 방법은 `docs/review/plans/FEAT-partner-wizard-input-2026-12-22.md`의 '리뷰'에 있다.
 - `tools-check` 잡이 시험 앞에 core-svc와 의존 패키지를 빌드하게 됐다. 첫 CI에서 15분 한도 안에 끝나는지 본다.
 - 확인하지 않은 것: 데모 시드와 데모 S6·S8을 실제 클러스터에서 돌리기, CSP를 막는 모드로 둔 실제 화면의 주소 검색(개발 서버는 보고 모드라 console-csp 검사로만 봤다).
+
+## FEAT-partner-merch-screens-2026-12-23 뒤에 남은 일(2026-12-23, R-1150)
+
+서버를 고쳐야 하는 것:
+
+- 주문 현황의 공연 거르기가 늘 0건이다(계획 Q-02). `services/core-svc/src/modules/shop/application/merch-partner.ts`의 `stats`가 공연 ID(`linkedProductionId`)를 `linkedEventId`로 넘기고, `adapters/db`의 통계 쿼리는 그것을 주문의 회차 ID(`merch_order.event_id`)와 견준다. 회차가 없는 택배 주문도 셀지 함께 정한다. 고친 뒤 화면(`apps/partner/src/_pages/product-builder/ui/live/OrdersLive.tsx`)에 칸을 낸다.
+- 상품 만들기(`createPartnerProduct`)에 멱등 키(같은 요청을 한 번만 처리하게 하는 번호)가 없다(Q-01). 계약에도 서버에도 없어, 답을 잃으면 화면은 상품 목록에서 확인하라고만 한다.
+- 이의 제기가 처음 답을 되풀이하지 않는다(Q-03). `services/payment-svc/src/modules/settlement/inbound/partner-settlement.controller.ts`의 `dispute`가 멱등 키의 꼴만 본다. 접수된 뒤 다시 보내면 409 `settlement-not-disputable`이 온다. 화면은 이때 목록을 다시 읽어 확인한다.
+- 상품 정산의 정산 대기 금액이 늘 0이다. `services/payment-svc/src/modules/settlement/application/settlements.ts`의 `listProduct`가 `awaitingSettlementAmount: 0`을 준다. 그래서 화면에도 ₩0으로 보인다.
+- 주문별 배송지 조회(`getPartnerMerchOrderDelivery`)가 계약에만 있고 core-svc에 없다. 지금 주소는 배송 명단에서만 본다.
+- 송장 파일은 항목 ID(`itemId`)를 쓰는데 화면의 목록에는 주문 ID만 보인다. 항목 ID는 파트너 관리자만 받는 배송 명단에 있어, 실무자는 혼자 송장 파일을 만들 수 없다. 목록의 답(`PartnerMerchOrderItem`)에 항목 ID는 있으나 사람이 읽는 주문 번호(`merch_order.order_number`)는 없다. 배송 명단의 '주문번호' 칸도 주문 ID다(`services/core-svc/src/modules/shop/domain/merch-partner-export.ts`).
+
+환경:
+
+- 로컬 서버 묶음(`tools/local`)에 교환권을 확인할 열쇠 `PEAKET_MERCH_VOUCHER_KEY`가 없어 현장 수령이 503이다. `deploy/`에도 이 이름이 없다. 운영에 배포하기 전에 함께 넣는다.
+
+화면:
+
+- 회차 정산서의 이의 창은 사유가 '판매 대금 차이'(`GROSS_AMOUNT`)로 미리 골라져 있다(`apps/partner/src/_pages/settlement/ui/live/SettleLive.tsx`의 `DisputeDialog`). 상품 정산은 고르지 않은 채 열린다.
+- 상품 정산의 '이번 정산서 지급액'은 불러온 정산서 모두의 합이라 여러 주가 더해진다(Q-11, `apps/partner/src/_pages/product-builder/ui/live/SettlementLive.tsx`). 이름이나 셈을 바꾼다.
+- 상품 고치기 화면이 서버 값을 채울 때 가격에 쉼표가 없다(`apps/partner/src/_pages/product-builder/model/product-live.ts`의 `String(p.price)`). 고정한 시험이 '39000'을 보므로 시험과 함께 고친다.
+- 낮음(시험 리뷰 RV-14): 휴대폰 배송 탭의 안내 카드가 '휴대폰에서는 볼 수만 있습니다'라고 하는데 반품 도착 확인은 된다. `apps/partner/src/shared/ui/BigScreenNotice.tsx`의 기본 글이다. 글과 시험(MS-07 ⑤, MS-21 ⑥)을 함께 고친다.
+
+시험:
+
+- 보통(RV-13): `apps/partner/src/_pages/product-builder/shipping.test.mjs`의 MS-10 ⑬이 줄의 버튼으로 고른 때만 본다. 고르기 칸으로 고른 때도 남의 송장을 덮지 않는지 더한다. 지금 코드는 두 길이 같은 함수(`use-invoice.ts`의 `pick`)를 쓴다.
+- 낮음(RV-15): `apps/partner/src/shared/lib/render.test.harness.mjs`의 폭 판정이 `md:flex max-lg:hidden`과 `hidden flex`에서 Tailwind와 다르다.
+- 낮음(RV-16): 상품 목록·주문 현황·상품 정산의 [더 보기]가 휴대폰 폭에서도 보이는지 보는 시험이 없다.
+- `tools/web-checks` 단위 시험 넷이 `develop`에서 떨어진다. 셋(CIFIX-WB ⑥, ⑧ F081-06·06b)은 팬 웹의 새 화면(`/my/settings/notifications` 등)이 `budgets/routes.mjs`의 예산 표에 없어서다. 하나(`lib/canon.test.mjs`의 외부 스크립트 결정 표)는 `docs/frontend.md` §5.14.2에 늘어난 `dapi.kakao.com`을 시험이 몰라서다.
+
+확인하지 않은 것: 실제 서버의 현장 수령과 반품 도착 확인(응답을 흉내 내어 봄), 반품 거절 보내기, 실제 환급, 진짜 QR 리더기, 실제 엑셀이 저장한 파일, Firefox, 이의 제기의 실제 전송.
