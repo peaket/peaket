@@ -70,7 +70,8 @@ export function rolesGate({ dir, kind, base, head, since = ROLES_SINCE, run = ru
 
   const advice = [
     `다시 돌리기(저장소 뿌리에서): node tools/ci/roles-check.mjs --root "${root.split(path.sep).join('/')}" --base ${low} --head ${to}`,
-    "커밋은 역할별로 나눈다(docs/architecture.md §8.6 '역할 나누기'). 예외는 소유자가 정한다(ADR-0516).",
+    "새 작업은 Role: build로 커밋하고, QA는 구현하지 않은 세션이 Role: qa로 커밋한다(docs/architecture.md §8.6 '새 절차', ADR-0523).",
+    "지난 절차로 시작한 작업의 커밋은 역할별로 나눈다(docs/architecture.md §8.6 '역할 나누기'). 예외는 소유자가 정한다(ADR-0516).",
   ];
   const unsure = (why) => {
     budget.unsure = true;

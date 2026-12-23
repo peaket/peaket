@@ -100,6 +100,18 @@
 
 ## 시험 결과
 
+구현한 작업 트리에서 돌렸다(2026-12-23, 시험 파일은 고치지 않았다).
+
+| 명령 | 시험 | 통과 | 실패 | 걸린 시간 |
+| --- | --- | --- | --- | --- |
+| `node --test tools/ci/roles-check-build.test.mjs` | 28 | 28 | 0 | 약 36초 |
+| `node --test tools/ci/claude-hooks-merge.test.mjs` | 17 | 17 | 0 | 약 65초 |
+| `node --test tools/ci/claude-hooks.test.mjs` | 23 | 23 | 0 | 약 20초 |
+| `node --test tools/ci/claude-hooks-push.test.mjs` | 21 | 21 | 0 | 약 91초 |
+| `node --test tools/ci/roles-check.test.mjs` | 126 | 126 | 0 | 약 60분 |
+
+실제 기록으로 견주기: 고치기 전 도구(`176931706`)와 고친 도구를 `develop`(`d8c9bf828`)의 세 범위에 돌렸다. `develop~40..develop`(출력 7줄), `develop~120..develop~40`(20줄), `develop~250..develop~120`(99줄) 모두 출력이 바이트까지 같고 끝 코드도 1로 같다. 세 범위의 실패는 고치기 전에도 있던 지난 기록의 것이다.
+
 ## 담당 표
 
 | 역할 | 세션 ID | 모델 | 시작 | 끝 |
@@ -107,3 +119,4 @@
 | plan | dbb5be24-plan | claude-opus-5-6 | 2026-12-23T14:12+09:00 | 2026-12-23T14:42+09:00 |
 | test | dev-process-test-1 | claude-opus-5-6 | 2026-12-23T14:43+09:00 | 2026-12-23T16:27+09:00 |
 | review | dev-process-review-1 | claude-opus-5-6 | 2026-12-23T16:09+09:00 | 2026-12-23T16:35+09:00 |
+| impl | dev-process-impl-1 | claude-opus-5-6 | 2026-12-23T16:36+09:00 | 2026-12-23T17:42+09:00 |

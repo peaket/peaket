@@ -6,7 +6,7 @@ AI 에이전트(Claude Code)가 도구를 쓰기 바로 전이나 바로 뒤에 
 | --- | --- | --- |
 | `guard-shell.mjs` | Bash·PowerShell 도구 실행 전·뒤 | 실행 파일. 규칙은 `shell-rules.mjs` |
 | `shell-rules.mjs` | — | git·npm·yarn 명령 판정(ADR-0330 결정 3). 커밋 제목은 `tools/ci/conventional.mjs`로 본다 |
-| `roles-gate.mjs` | — | 로컬 `develop`에 합치거나 원격 `develop`에 올릴 커밋에 역할 확인(`tools/ci/roles-check.mjs`, 커밋마다 맡은 역할이 차례대로 나뉘었는지 보는 검사)을 돌리고 물을 까닭을 만든다([ADR-0516](../../docs/adr/0516-run-roles-check-in-agent-hook.md)). 어떤 명령이 그 자리인지는 `shell-rules.mjs`가 읽는다 |
+| `roles-gate.mjs` | — | 로컬 `develop`에 합치거나 원격 `develop`에 올릴 커밋에 역할 확인(`tools/ci/roles-check.mjs`, 커밋마다 맡은 역할이 차례대로 나뉘었는지 보는 검사)을 돌리고 물을 까닭을 만든다([ADR-0516](../../docs/adr/0516-run-roles-check-in-agent-hook.md)). 까닭 글에는 새 작업의 커밋 방법(`Role: build`, [ADR-0523](../../docs/adr/0523-build-first-then-platform-qa.md))도 알린다. 어떤 명령이 그 자리인지는 `shell-rules.mjs`가 읽는다 |
 | `shell.mjs` | — | 명령 글을 명령 하나씩 낱말로 가른다. heredoc·here-string 본문은 따로 뺀다 |
 | `guard-edit.mjs` | Write·Edit·MultiEdit·NotebookEdit 실행 전 | 생성 파일·다른 잠금 파일 편집을 막는다. 규칙은 `edit-rules.mjs` |
 | `post-edit.mjs` | Write·Edit·MultiEdit 실행 뒤 | 원천을 고쳤으면 돌릴 생성기·빌드·타입 검사를 세션마다 한 번 알린다 |

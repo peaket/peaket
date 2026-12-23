@@ -14,6 +14,9 @@
 // A등급 구현 리뷰(ADR-0381, 계획 docs/review/plans/FIX-roles-agrade.md §2 A0~A11): --base의 docs/lanes/coord.md에 'ADR-0381 적용 시각' 줄이
 // 있을 때만 본다. 범위 안 첫 plan 커밋의 작성 시각이 그 시각과 같거나 뒤인 묶음(새 묶음)만 Batch-Grade·Review-Of 꼬리말을 읽고,
 // plan 커밋이 Batch-Grade: A를 밝힌 코드 묶음(A 묶음)은 '리뷰' 절 아래 하위 절('시험 리뷰'·'구현 리뷰')과 구현 리뷰의 구성·차례·세션을 본다.
+// 새 절차(ADR-0523, 계획 docs/review/plans/CHORE-dev-process-qa-2026-12-23.md RB-01~RB-11, 시험 roles-check-build.test.mjs): build나 qa 커밋이
+// 하나라도 든 묶음은 위의 차례·구성·계획 파일·담당 표를 보지 않는다. 대신 build·qa·record만 들었는지, 지난 절차로 시작한 묶음(--base에 계획 파일이
+// 있음)이 아닌지, qa가 있으면 QA 문서가 있고 마지막 코드 build 뒤에 qa가 있는지 본다. 한 세션은 build와 qa를 함께 맡지 못한다.
 //
 // 공개 인터페이스(계획 §1, 내놓는 함수는 없다):
 //   node tools/ci/roles-check.mjs [--base <리비전>] [--head <리비전>] [--root <저장소>]
@@ -24,6 +27,7 @@
 //   표준 출력(한 줄에 하나):
 //     실패: [<검사 이름>] <묶음 ID 또는 -> <짧은 해시 또는 -> <까닭>
 //     묶음 <ID>: <코드|코드(정방향)|코드(A)|코드(정방향·A)|시험만|문서|기록만> 커밋 <k>개(plan a·test b·impl c·review d·review-fix e·verify f·record g·doc h)
+//     묶음 <ID>: <구현|QA> 커밋 <k>개(build a·qa b·record c)   (새 절차 묶음, qa 커밋이 있으면 QA)
 //     통과: 묶음 <N>개, 커밋 <M>개
 //     오류: <까닭>
 //   GITHUB_ACTIONS=true이면 앞머리 대신 ::error::를 쓰고 값의 %·줄바꿈을 바꿔 쓴다.
@@ -31,7 +35,12 @@ import { spawnSync } from 'node:child_process';
 import { cells } from './records.mjs';
 import { runIfMain } from './entry.mjs';
 
+// 지난 절차의 역할(묶음 줄이 이 차례로 센다)
 const ROLES = ['plan', 'test', 'impl', 'review', 'review-fix', 'verify', 'record', 'doc'];
+// 새 절차의 역할(ADR-0523)과 새 절차 묶음에 들 수 있는 역할. record는 두 절차가 함께 쓴다
+const NEW_ROLES = ['build', 'qa'];
+const NEW_BATCH_ROLES = [...NEW_ROLES, 'record'];
+const ALL_ROLES = [...ROLES, ...NEW_ROLES];
 // 담당 표의 역할 칸(감독 record와 리뷰 반영 review-fix는 적지 않는다, 계획 §6의 10)
 const TABLE_ROLES = ['plan', 'test', 'impl', 'review', 'verify', 'doc'];
 const FIX_BY = ['test', 'impl'];
@@ -45,6 +54,8 @@ const NO_CODE = new Set(['plan', 'review', 'verify', 'record', 'doc']);
 // 시험 파일: 이름이 *.test.*·*.spec.*·test_*.py이거나 폴더 마디가 아래 하나(계획 8의 1, 리뷰 RV-01)
 const TEST_DIRS = new Set(['test', 'test-int', 'test-sim', '__tests__', 'e2e']);
 const TEST_NAME = /^(?:.+\.(test|spec)\..+|test_.+\.py)$/;
+// qa 커밋이 시험 파일·문서 말고 더 바꿔도 되는 폴더(ADR-0523)
+const QA_DIRS = ['loadtest/', 'tools/web-checks/'];
 // 차례를 보는 역할(처음 나온 커밋끼리)과 꼭 있어야 하는 역할(구성). verify는 차례만 보고 없어도 된다(ADR-0372 T1·T4·T5)
 const CODE_ORDER = ['plan', 'test', 'review', 'impl', 'verify'];
 const CODE_NEED = ['plan', 'test', 'review', 'impl'];
@@ -216,8 +227,8 @@ function readTrailers(c) {
     batch = null;
   }
   let role = one('Role');
-  if (role !== null && !ROLES.includes(role)) {
-    problems.push(`Role 값 '${role}'은 목록(${ROLES.join('·')}) 밖이다`);
+  if (role !== null && !ALL_ROLES.includes(role)) {
+    problems.push(`Role 값 '${role}'은 목록(${ALL_ROLES.join('·')}) 밖이다`);
     role = null;
   }
   let session = one('Agent-Session');
@@ -263,6 +274,11 @@ function readTrailers(c) {
   // Batch-Grade·Review-Of(ADR-0381 결정 4)는 값만 모아 둔다. 꼴은 새 묶음에서만 본다(readGradeTrailers, 계획 FIX-roles-agrade §2 A2·A4)
   const grades = values('Batch-Grade');
   const reviewOfs = values('Review-Of');
+  // build·qa 커밋은 적용 시각과 상관없이 막는다. 나머지 지난 꼬리말(Fix-By 등)은 위의 검사가 막는다(RB-09)
+  if (NEW_ROLES.includes(role)) {
+    if (grades.length) problems.push(`Batch-Grade는 plan 커밋에만 단다(이 커밋은 ${role})`);
+    if (reviewOfs.length) problems.push(`Review-Of는 review 커밋에만 단다(이 커밋은 ${role})`);
+  }
   return { batch, role, session, fixBy, acting, findings, testOnly, hasOrder, order, grades, reviewOfs, problems };
 }
 
@@ -292,6 +308,7 @@ function isTestPath(p) {
 const isCodePath = (p) => CODE_DIRS.some((d) => p.startsWith(d));
 // 코드를 쓰지 않는 역할이 바꿔도 되는 경로(허용 목록, 대소문자 그대로)
 const isDocPath = (p) => p.startsWith('docs/') || (!isCodePath(p) && p.endsWith('.md'));
+const isQaPath = (p) => isTestPath(p) || isDocPath(p) || QA_DIRS.some((d) => p.startsWith(d));
 
 // ---- 계획 파일 ----
 
@@ -510,6 +527,30 @@ function gradePlanProblems(lines, hs, path, testFirst) {
 // 코드 묶음의 코드 고침 커밋: 구현 쪽(impl, Fix-By: impl) 가운데 바꾼 파일이 모두 .md인 것을 뺀 것(ADR-0372 T6, ADR-0381 A8ⓑ·A9)
 const codeFixes = (list) => list.filter((c) => c.acting === 'impl' && !c.files.every((p) => p.endsWith('.md')));
 
+// ---- 새 절차 묶음(ADR-0523) ----
+
+// 묶음 줄을 돌려주고 구성(RB-02·RB-03), QA 문서(RB-07), 차례(RB-08)의 실패를 더한다.
+// 구성에 걸리면 나머지는 보지 않는다(계획 §4의 5)
+function checkNewBatch({ id, list, readBlob, base, head, fail }) {
+  const count = (r) => list.filter((c) => c.role === r).length;
+  const summary = `묶음 ${id}: ${count('qa') ? 'QA' : '구현'} 커밋 ${list.length}개(${NEW_BATCH_ROLES.map((r) => `${r} ${count(r)}`).join('·')})`;
+
+  const mixed = ROLES.filter((r) => !NEW_BATCH_ROLES.includes(r) && count(r));
+  if (mixed.length) fail('구성', id, null, `새 절차 묶음에 지난 절차의 ${mixed.join('·')} 커밋이 섞였다(build·qa·record만 쓴다, ADR-0523)`);
+  const planPath = `docs/review/plans/${id}.md`;
+  const started = readBlob(base, planPath) !== null;
+  if (started) fail('구성', id, null, `바탕에 ${planPath}가 있는 묶음은 지난 절차로 시작했으므로 지난 절차로 끝낸다(build·qa를 달지 않는다, ADR-0523)`);
+  if (mixed.length || started || !count('qa')) return summary;
+
+  const qaPath = `docs/review/qa/${id}.md`;
+  if (!readBlob(head, qaPath)?.trim()) fail('QA 문서', id, null, `머리 커밋에 ${qaPath}가 없거나 비었다`);
+  const lastBuild = list.filter((c) => c.role === 'build' && c.files.some((p) => !p.endsWith('.md'))).at(-1);
+  if (lastBuild && !list.some((c) => c.role === 'qa' && c.index > lastBuild.index)) {
+    fail('차례', id, lastBuild.sha, '코드를 바꾼 마지막 build 커밋 뒤에 qa 커밋이 없다(고친 곳을 QA가 다시 본다, ADR-0523)');
+  }
+  return summary;
+}
+
 // ---- 본체 ----
 
 /**
@@ -539,7 +580,9 @@ function check(opt) {
   });
   // A0·A1: 적용 시각 줄이 없으면 새 묶음이 없고 Batch-Grade·Review-Of를 읽지 않는다(지금 동작 그대로)
   const fresh = freshBatches(commits, readApplyAt(run, base));
-  for (const c of commits) if (fresh.has(c.batch)) readGradeTrailers(c);
+  for (const c of commits) if (fresh.has(c.batch) && !NEW_ROLES.includes(c.role)) readGradeTrailers(c);
+  // 새 절차 묶음: build나 qa 커밋이 하나라도 있다(ADR-0523)
+  const newBatches = new Set(commits.filter((c) => c.batch && NEW_ROLES.includes(c.role)).map((c) => c.batch));
 
   // 커밋 하나로 보는 검사: ① 꼬리말, ② 범위, ⑤ 시험 파일, ⑥ 코드 경로
   for (const c of commits) {
@@ -551,19 +594,34 @@ function check(opt) {
     if (NO_CODE.has(c.role)) {
       for (const p of c.files.filter((f) => !isDocPath(f))) fail('코드 경로', c.batch, c.sha, `${c.role} 커밋이 문서 밖 경로 ${p}를 바꿨다(docs/ 아래와 코드 경로 밖의 .md만 된다)`);
     }
+    if (c.role === 'qa') {
+      for (const p of c.files.filter((f) => !isQaPath(f))) fail('코드 경로', c.batch, c.sha, `qa 커밋이 시험 파일·문서·${QA_DIRS.join('·')} 밖 경로 ${p}를 바꿨다(제품 코드는 build 커밋이 고친다)`);
+    }
   }
 
-  // ⑦ 세션: 범위 전체에서 세션 하나는 역할 하나(처음 나온 커밋의 역할)만 맡는다
+  // ⑦ 세션: 범위 전체에서 세션 하나는 역할 하나(처음 나온 커밋의 역할)만 맡는다. 새 절차 커밋은 아래에서 따로 본다(계획 §4의 6)
   const firstRole = new Map();
   const told = new Set();
   for (const c of commits) {
-    if (!c.session || !c.acting) continue;
+    if (!c.session || !c.acting || newBatches.has(c.batch) || NEW_ROLES.includes(c.role)) continue;
     const first = firstRole.get(c.session);
     if (first === undefined) firstRole.set(c.session, c.acting);
     else if (first !== c.acting && !told.has(`${c.session} ${c.acting}`)) {
       told.add(`${c.session} ${c.acting}`);
       fail('세션', c.batch, c.sha, `세션 ${c.session}가 ${first}와 ${c.acting}을 함께 맡았다`);
     }
+  }
+
+  // 새 절차: 한 세션이 build와 qa를 함께 맡지 않는다(묶음이 달라도, 세션마다 한 번만 적는다)
+  const newRole = new Map();
+  const toldNew = new Set();
+  for (const c of commits) {
+    if (!c.session || !NEW_ROLES.includes(c.role)) continue;
+    const first = newRole.get(c.session) ?? c.role;
+    newRole.set(c.session, first);
+    if (first === c.role || toldNew.has(c.session)) continue;
+    toldNew.add(c.session);
+    fail('세션', c.batch, c.sha, `세션 ${c.session}가 ${first}와 ${c.role}를 함께 맡았다(QA는 구현하지 않은 세션이 한다, ADR-0523)`);
   }
 
   // 묶음마다: ③ 차례, ④ 구성, ⑧ 계획 파일, ⑨ 담당 표
@@ -574,7 +632,15 @@ function check(opt) {
     batches.get(c.batch).push(c);
   }
   const summaries = [];
+  const readBlob = (rev, path) => {
+    const r = run(['cat-file', 'blob', `${rev}:${path}`]);
+    return r.status === 0 ? r.out.toString('utf8') : null;
+  };
   for (const [id, list] of batches) {
+    if (newBatches.has(id)) {
+      summaries.push(checkNewBatch({ id, list, readBlob, base, head, fail }));
+      continue;
+    }
     const roles = list.map((c) => c.role).filter(Boolean);
     // 종류: Batch-Kind: test-only를 단 plan 커밋 → 시험만, doc 커밋 → 문서, record만 → 기록만, 그 밖 → 코드
     const kind = list.some((c) => c.testOnly)
@@ -603,10 +669,7 @@ function check(opt) {
     // 세지 않는 커밋은 구성·차례에서 없는 것으로 보고, 세션·담당 표에서는 그 역할로 센다
     const planPath = `docs/review/plans/${id}.md`;
     const own = { review: '리뷰', verify: '검증' };
-    const blobAt = (rev) => {
-      const r = run(['cat-file', 'blob', `${rev}:${planPath}`]);
-      return r.status === 0 ? r.out.toString('utf8') : null;
-    };
+    const blobAt = (rev) => readBlob(rev, planPath);
     for (const c of list) {
       const sub = gradeA ? c.reviewSub : null;
       const name = sub ?? own[c.role];
