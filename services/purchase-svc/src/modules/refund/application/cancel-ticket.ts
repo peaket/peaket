@@ -151,7 +151,7 @@ export class CancelTicket {
     // 같은 취소 ID의 재시도가 티켓 취소(멱등)와 좌석 되돌리기를 다시 한다
     if (this.o.seats) await this.o.seats.returnSold({ eventId: order.eventId, orderId: order.orderId, seatId: order.seatId, accountId: i.accountId, saleEndsAtMs: order.saleEndsAtMs });
 
-    // ticket-svc와 견적이 저마다 아는 입장 시작으로 가르고, 하나라도 입장 뒤라고 하면 미룬다(ADR-0531).
+    // ticket-svc와 견적이 저마다 아는 입장 시작으로 가르고, 하나라도 입장 뒤라고 하면 미룬다(ADR-0541).
     // 입장이 시작됐지만 공연 시작 전인 취소도 키만 폐기하고 환급은 입장 기록 마감 뒤로 미룬다(ADR-0051 결정 13)
     // 회차 취소·연기는 입장 여부와 관계없이 바로 환급한다(transfer-refund §5). 팬 취소만 입장 기록 마감을 기다린다.
     const afterClose = i.reason !== 'EVENT_CANCELLED' && i.reason !== 'EVENT_POSTPONED' && (ticketResult === 'REFUND_AFTER_CLOSE' || quote.refundAfterEntryClose);

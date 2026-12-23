@@ -1,5 +1,5 @@
 // 양도·돌려주기의 순수 규칙(BUILD_ORDER GAT-050·GAT-055, docs/features/transfer-refund.md §3.1·§4·§4.1).
-// 저장소·HTTP와 떼어 시험한다. 시각은 모두 epoch ms이고, 입장 시작은 회차 시각(event_entry_time)에서 읽는다(ADR-0531).
+// 저장소·HTTP와 떼어 시험한다. 시각은 모두 epoch ms이고, 입장 시작은 회차 시각(event_entry_time)에서 읽는다(ADR-0541).
 import { createCipheriv, createDecipheriv, createHash } from 'node:crypto';
 import { entryStarted, type EventTimes, ownershipFreezeAtMs } from './entry-time.js';
 import type { TicketStatus } from './ticket.js';

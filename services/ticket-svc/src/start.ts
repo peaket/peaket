@@ -260,7 +260,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       verifications: config.identityGrpcUrl ? new GrpcBoothReverificationVerifier(config.identityGrpcUrl, lbProfile) : { verify: async () => false },
       clock: systemClock,
       attempts: boothAttempts,
-      // 부스 요청의 '입장 시작'은 회차 시각(event_entry_time)이고, 아직 비었으면 이 정책의 entry_opens_at이다(offline-gate §9.1, ADR-0531)
+      // 부스 요청의 '입장 시작'은 회차 시각(event_entry_time)이고, 아직 비었으면 이 정책의 entry_opens_at이다(offline-gate §9.1, ADR-0541)
       ...(policy ? { policy } : {}),
       onRequest: (result) => boothRequestMetric.inc({ result }),
       onAuthorize: (result) => boothAuthorizeMetric.inc({ result }),
@@ -355,7 +355,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     expireTimer = setInterval(expire, 60_000);
     expireTimer.unref?.();
     expire();
-    // 회차 시각 채우기(ADR-0531): 1분 [가정]마다 core-svc 판매 설정에서 공연·입장 시작을 읽는다. 처음 보는 회차도 이 바퀴에서 채워진다
+    // 회차 시각 채우기(ADR-0541): 1분 [가정]마다 core-svc 판매 설정에서 공연·입장 시작을 읽는다. 처음 보는 회차도 이 바퀴에서 채워진다
     if (policy) {
       const entryTimes = new EntryTimes({ store: new DrizzleEntryTimeStore(database), core: policy, clock: systemClock });
       const refreshEntryTimes = (): void => {

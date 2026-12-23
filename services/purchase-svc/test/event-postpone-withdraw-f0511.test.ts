@@ -58,7 +58,7 @@ describe('F-05-11 T4 R-T25 ③ 연기 확정의 양도 철회', () => {
     const f = fixture({ withdrawForEvent: async (i) => { calls.push(i); events.push('withdraw'); return { withdrawn: ['offer-1'] }; } }, events);
     const r = await start(f.service, { kind: 'POSTPONE', postponedToMs: NOW + 10 * 86_400_000, refundWindowClosesAtMs: NOW + 5 * 86_400_000 });
     expect(r.status).toBe('REFUND_WINDOW');
-    // 바뀐 공연 시작을 함께 보내 ticket-svc가 입장 시작을 같은 만큼 옮긴다(ADR-0531)
+    // 바뀐 공연 시작을 함께 보내 ticket-svc가 입장 시작을 같은 만큼 옮긴다(ADR-0541)
     expect(calls).toEqual([{ eventId: EVENT, postponedToMs: NOW + 10 * 86_400_000, nowMs: NOW }]);
     expect(events.slice(0, 2)).toEqual(['withdraw', 'create']);
   });

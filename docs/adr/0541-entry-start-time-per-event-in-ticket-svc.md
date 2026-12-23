@@ -1,4 +1,4 @@
-# ADR-0531: ticket-svc는 회차마다 입장 시작을 한 줄로 두고 core-svc에서 채우며, 모르면 닫힌 쪽으로 판정한다 (2026-12-24)
+# ADR-0541: ticket-svc는 회차마다 입장 시작을 한 줄로 두고 core-svc에서 채우며, 모르면 닫힌 쪽으로 판정한다 (2026-12-24)
 
 - **상태**: 채택(2026-12-24, 추천 적용)
 - **관련**: [ADR-0051](0051-gate-process-end-to-end.md) 결정 10·13, [ADR-0173](0173-post-sale-forensics-self-legal-review.md) 결정 3, [docs/features/offline-gate.md](../features/offline-gate.md) §5·§7.1, [docs/features/transfer-refund.md](../features/transfer-refund.md) §3.1·§4.1·§5, [docs/data.md](../data.md) `event_entry_time`, [docs/verification.md](../verification.md) §2.1 `entry`

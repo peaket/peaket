@@ -324,7 +324,7 @@ describe('GrpcTicketIssuer와 가짜 ticket-svc', () => {
       // 게이트 구역은 구역이 없는 좌석이 섞여도 나머지를 싣는다(ADR-0524)
       await c.issue(command({ gateZones: ['동문', ''] }));
       expect(srv.requests[2]).toMatchObject({ gate_zones: ['동문', ''] });
-      // 공연 시작을 알면 싣는다(ADR-0531)
+      // 공연 시작을 알면 싣는다(ADR-0541)
       await c.issue(command({ eventStartsAtMs: 1_800_000_000_250 }));
       expect(srv.requests[3]).toMatchObject({ event_starts_at: { seconds: 1_800_000_000, nanos: 250_000_000 } });
     } finally {

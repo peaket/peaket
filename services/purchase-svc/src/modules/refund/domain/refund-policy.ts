@@ -147,7 +147,7 @@ export interface RefundQuote {
 /** 입장 시작은 공연 시작 24시간 전보다 이를 수 없다(회차 등록 규칙, core-svc checkEventDraft) */
 export const ENTRY_OPENS_EARLIEST_MS = 24 * 60 * 60 * 1000;
 
-/** 환급을 미루기 시작하는 때 = 입장 시작. 모르면 가장 이를 수 있는 때를 쓴다(바로 내준 돈은 되찾기 어렵다, ADR-0531) */
+/** 환급을 미루기 시작하는 때 = 입장 시작. 모르면 가장 이를 수 있는 때를 쓴다(바로 내준 돈은 되찾기 어렵다, ADR-0541) */
 export function refundDeferralStartMs(i: { readonly eventStartsAtMs: number; readonly entryOpensAtMs?: number }): number {
   return i.entryOpensAtMs ?? i.eventStartsAtMs - ENTRY_OPENS_EARLIEST_MS;
 }

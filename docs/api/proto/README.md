@@ -164,7 +164,7 @@ docs/api/proto/
 - 2026-12-03 메시 원천 맞추기: 메시 원천(`deploy/platform/mesh/port-allow.yaml`)에 없던 proto 서비스·메서드의 부르는 쪽을 각 proto 머리 주석과 실제 클라이언트 코드에서 찾아 이 표 끝 아홉 줄로 더했다(계획 docs/review/plans/W12-mesh.md '잔여 2026-12-03'). `ReverificationCheckService`는 메서드마다 부르는 쪽이 달라 원천에서 메서드로 나눴다. core-svc export의 `AdminAccountService.GetAdminAccount` 호출(내려받은 사람 표시 이름)은 §2 '부르는 쪽 확인'(ops-svc만)과 달라 원천에 열지 않았다(감독에게 올림).
 - 2026-12-05 F-03-8-canon: 수사기관 자료 추출 원천 파일 넷(`identity`·`purchase`·`payment`·`core`의 `v1/authority_data.proto`)을 더했다. 서비스 넷(`AuthorityDataService`)·메서드 열(identity·purchase 셋씩, payment·core 둘씩)이고, 부르는 쪽은 ops-svc만이다(ADR-0430, 메시 원천 `deploy/platform/mesh/port-allow.yaml`).
 - 2026-12-21 F-07-12-todo: 파트너 홈 할 일 카드 원천 파일 셋(`payment`·`identity`·`ticket`의 `v1/partner_todo.proto`)을 더했다. 서비스 셋(`PartnerTodoQueryService`)·메서드 셋이고, 부르는 쪽은 core-svc만이다(ADR-0506). 메시 원천 줄은 2026-12-22 구현 때 `deploy/platform/mesh/port-allow.yaml`에 더했다(계획 docs/review/plans/F-07-12-todo.md I-05).
-- 2026-12-24 FIX-entry-freeze(GAT-060): `WithdrawTransfersForEventRequest.postponed_to_ms`를 더했다. purchase-svc가 연기로 바뀐 공연 시작을 싣고, ticket-svc가 입장 시작을 같은 만큼 옮긴다. purchase-svc의 발권은 이미 있던 `IssueTicketsRequest.event_starts_at`을 이때부터 싣는다(ADR-0531).
+- 2026-12-24 FIX-entry-freeze(GAT-060): `WithdrawTransfersForEventRequest.postponed_to_ms`를 더했다. purchase-svc가 연기로 바뀐 공연 시작을 싣고, ticket-svc가 입장 시작을 같은 만큼 옮긴다. purchase-svc의 발권은 이미 있던 `IssueTicketsRequest.event_starts_at`을 이때부터 싣는다(ADR-0541).
 
 ## 4. 이 초안에 넣지 않은 것
 

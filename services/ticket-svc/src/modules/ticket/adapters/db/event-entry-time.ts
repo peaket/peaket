@@ -1,4 +1,4 @@
-// 회차 시각 표(event_entry_time, 마이그레이션 0031, ADR-0531) 읽기·쓰기.
+// 회차 시각 표(event_entry_time, 마이그레이션 0031, ADR-0541) 읽기·쓰기.
 import type { Database, DbTransaction } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import { type EventTimes, refreshedTimes } from '../../domain/entry-time.js';

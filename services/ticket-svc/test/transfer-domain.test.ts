@@ -53,7 +53,7 @@ describe('양도 마감·기한', () => {
     // 입장 시작이 공연 2시간 전보다 이르면 입장 시작이 마감이다
     expect(marketCloseAtMs(at(5, 2))).toBe(NOW + 2 * HOUR);
     expect(offerExpiryMs(NOW, at(5, 2))).toBe(NOW + 2 * HOUR);
-    // 입장 시작을 모르면 공연 시작 24시간 전이 마감이다(ADR-0531)
+    // 입장 시작을 모르면 공연 시작 24시간 전이 마감이다(ADR-0541)
     expect(marketCloseAtMs({ eventStartsAtMs: NOW + 30 * HOUR })).toBe(NOW + 6 * HOUR);
     expect(marketCloseAtMs({})).toBeUndefined();
   });
@@ -129,7 +129,7 @@ describe('받는 사람 참조(recipientRef)', () => {
   });
 });
 
-describe('입장 시작을 쓰는 판정(ADR-0531, ADR-0051 결정 10)', () => {
+describe('입장 시작을 쓰는 판정(ADR-0541, ADR-0051 결정 10)', () => {
   // 공연 시작 90분 전에 문이 열린 회차. 지금은 문이 열린 지 30분, 공연 시작 1시간 전이다
   const open = { eventStartsAtMs: NOW + HOUR, entryOpensAtMs: NOW - HOUR / 2 };
   const RECIPIENT = offer().toAccountId;
