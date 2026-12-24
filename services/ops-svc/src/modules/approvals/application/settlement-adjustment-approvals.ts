@@ -64,10 +64,31 @@ const auditOf = (recordType: string, r: SettlementAdjustmentApprovalRecord, extr
   nowMs,
 });
 
+const keyReused = () => new ProblemError({ type: 'idempotency-key-reused', status: 422, title: '같은 멱등 키를 다른 요청에 썼습니다' });
+/** 승인 업무에 남기는 근거 메모의 앞부분(원문은 payment에만 있다) */
+const reasonTextOf = (input: SettlementAdjustmentRequestInput): string => (input.evidenceNote ?? '').trim().slice(0, ADJUSTMENT_REASON_TEXT_MAX);
+
 const CONFLICT = () => new ProblemError({ type: 'approval-conflict', status: 409, title: '다른 사람이 먼저 처리했습니다' });
 
 export class SettlementAdjustmentApprovals {
   constructor(private readonly d: SettlementAdjustmentApprovalDeps) {}
+
+  /** payment에 조정을 등록한다. 같은 승인 업무 ID를 다른 내용에 썼으면 멱등 키를 다시 쓴 것이다(422) */
+  async #register(statementId: string, approvalId: string, input: SettlementAdjustmentRequestInput, actor: OpsActor) {
+    try {
+      return await this.d.payments.registerAdjustment(statementId, {
+        approvalId,
+        amount: input.amount,
+        reasonCode: input.reasonCode,
+        requestedBy: actor.accountId,
+        ...(input.disputeId !== undefined ? { disputeId: input.disputeId } : {}),
+        ...(input.evidenceNote !== undefined ? { evidenceNote: input.evidenceNote } : {}),
+      });
+    } catch (e) {
+      if (e instanceof ProblemError && e.slug === 'settlement-adjustment-approval-reused') throw keyReused();
+      throw e;
+    }
+  }
 
   /** cs_lead의 조정 요청(202). 같은 멱등 키 재요청은 같은 승인 업무이고, 다른 내용이면 422 idempotency-key-reused다 */
   async request(statementId: string, input: SettlementAdjustmentRequestInput, idempotencyKey: string, actor: OpsActor): Promise<SettlementAdjustmentApprovalView> {
@@ -76,20 +97,13 @@ export class SettlementAdjustmentApprovals {
       const approvalId = settlementAdjustmentApprovalId(actor.accountId, idempotencyKey);
       const existing = await this.d.store.find(approvalId);
       if (existing) {
-        if (existing.statementId !== statementId || existing.amount !== input.amount || existing.reasonCode !== input.reasonCode) {
-          throw new ProblemError({ type: 'idempotency-key-reused', status: 422, title: '같은 멱등 키를 다른 요청에 썼습니다' });
-        }
+        if (existing.statementId !== statementId || existing.amount !== input.amount || existing.reasonCode !== input.reasonCode || existing.reasonText !== reasonTextOf(input)) throw keyReused();
+        // 이의 ID는 payment에만 있다. 이의가 있는 요청은 다시 등록해(같은 내용이면 처음 행을 준다) payment가 견주게 한다
+        if (input.disputeId !== undefined) await this.#register(statementId, approvalId, input, actor);
         return settlementAdjustmentApprovalView(existing, actor);
       }
       // 검사(사유 코드·이의 대조·상태)는 정산서를 가진 payment가 한다. 거절(4xx)이면 승인 업무를 만들지 않는다
-      const row = await this.d.payments.registerAdjustment(statementId, {
-        approvalId,
-        amount: input.amount,
-        reasonCode: input.reasonCode,
-        requestedBy: actor.accountId,
-        ...(input.disputeId !== undefined ? { disputeId: input.disputeId } : {}),
-        ...(input.evidenceNote !== undefined ? { evidenceNote: input.evidenceNote } : {}),
-      });
+      const row = await this.#register(statementId, approvalId, input, actor);
       const nowMs = this.d.clock.now();
       const now = new Date(nowMs);
       const record: SettlementAdjustmentApprovalRecord = {
@@ -97,7 +111,7 @@ export class SettlementAdjustmentApprovals {
         statementId,
         amount: row.amount,
         reasonCode: row.reasonCode,
-        reasonText: (input.evidenceNote ?? '').trim().slice(0, ADJUSTMENT_REASON_TEXT_MAX),
+        reasonText: reasonTextOf(input),
         requestedBy: actor.accountId,
         requesterRole: actor.role,
         status: 'PENDING_APPROVAL',

@@ -57,6 +57,23 @@ describe('J-T36 ① 요청', () => {
     expect(f.payments.registered).toHaveLength(1);
   });
 
+  test('J-T36 ① 같은 멱등 키에 이의나 근거 메모가 다르면 422 idempotency-key-reused이고 승인 업무는 처음 하나 그대로다', async () => {
+    const noted = f.headers('cs_lead', { idempotencyKey: randomUUID() });
+    expect((await requestAdj(noted)).statusCode).toBe(202);
+    const otherNote = await requestAdj(noted, { ...BODY, evidenceNote: '다른 합의서' });
+    expect({ code: otherNote.statusCode, type: json(otherNote).type }).toEqual({ code: 422, type: expect.stringContaining('idempotency-key-reused') });
+
+    const disputed = f.headers('cs_lead', { idempotencyKey: randomUUID() });
+    const body = { amount: 10_000, reasonCode: 'GROSS_AMOUNT', disputeId: randomUUID() };
+    expect((await requestAdj(disputed, body)).statusCode).toBe(202);
+    // payment가 처음 등록한 조정과 견주어 다르다고 답한다(이의 ID는 payment에만 있다)
+    f.payments.failNext.register = new ProblemError({ type: 'settlement-adjustment-approval-reused', status: 409, title: '이 승인 업무 ID는 다른 조정에 이미 썼습니다' });
+    const otherDispute = await requestAdj(disputed, { ...body, disputeId: randomUUID() });
+    expect({ code: otherDispute.statusCode, type: json(otherDispute).type }).toEqual({ code: 422, type: expect.stringContaining('idempotency-key-reused') });
+    expect((await requestAdj(disputed, body)).statusCode).toBe(202);
+    expect(f.store.rows.size).toBe(2);
+  });
+
   test('J-T36 ① cs_agent·viewer·operator·commander의 요청은 403이고 승인 업무·조정 행이 0이다', async () => {
     for (const role of ['cs_agent', 'viewer', 'operator', 'commander'] as const satisfies readonly OpsRole[]) {
       const res = await requestAdj(f.headers(role, { idempotencyKey: randomUUID() }));
@@ -270,6 +287,24 @@ describe('J-T36 ⑨ 반려·재승인과 적용의 엇갈림(리뷰 RV-04)', () 
     expect(f.store.rows.get(approvalId)).toMatchObject({ status: 'DONE' });
     expect(votesOf(approvalId)).toHaveLength(1);
     expect(f.payments.effects.get(approvalId)).toBe(1);
+  });
+
+  test('J-T36 ⑨ ① 적용 중(EXECUTING)으로 남은 승인의 반려도 payment의 VOID를 먼저 부른다: 적용 전이면 REJECTED, 이미 적용됐으면 409이고 DONE이다', async () => {
+    const stuck = async (applied: boolean) => {
+      const { approvalId } = await requested();
+      if (applied) {
+        f.payments.loseNextApplyResponse = true;
+        expect((await approve(approvalId, f.headers('commander', { reauth: true, json: false }))).statusCode).toBe(503);
+      }
+      f.store.rows.set(approvalId, { ...f.store.rows.get(approvalId)!, status: 'EXECUTING' });
+      return approvalId;
+    };
+    const before = await stuck(false);
+    expect((await reject(before, f.headers('commander'), '근거가 부족하다')).statusCode).toBe(200);
+    expect([f.store.rows.get(before)?.status, f.payments.rows.get(before)]).toEqual(['REJECTED', 'VOID']);
+    const after = await stuck(true);
+    expect((await reject(after, f.headers('commander'), '근거가 부족하다')).statusCode).toBe(409);
+    expect([f.store.rows.get(after)?.status, f.payments.rows.get(after)]).toEqual(['DONE', 'APPLIED']);
   });
 
   test('J-T36 ⑨ ③ payment가 답하지 않으면 FAILED 승인의 반려는 503이고 승인 업무는 FAILED·조정 행은 PENDING 그대로다', async () => {

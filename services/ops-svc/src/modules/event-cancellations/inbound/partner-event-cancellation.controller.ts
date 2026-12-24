@@ -31,7 +31,7 @@ const partnerActorOf = (me: Principal): PartnerActor => {
  * 전역 역할 가드는 ForbiddenException을 about:blank로 답해 화면이 실무자 문구·버튼 끔을 고를 수 없다.
  * 그래서 이 경로의 역할 실패는 집안의 다른 파트너 관리자 경로와 같은 Problem type partner-admin-required로 답한다
  * (ProblemError type은 케밥 표기만 받는다, guidelines §2·§64. 화면은 partner_member 별칭도 함께 받는다).
- * 거절한 시도는 보안 로그에 남긴다(ASVS v5.0.0-16.3.2). 본문은 싣지 않는다.
+ * 거절한 시도는 보안 로그에 남긴다(ASVS v5.0.0-16.3.2). 본문은 싣지 않고, 누가 했는지는 같은 traceId의 요청 줄에 있는 가명으로 잇는다.
  */
 @Injectable()
 export class PartnerAdminGuard implements CanActivate {
@@ -42,7 +42,7 @@ export class PartnerAdminGuard implements CanActivate {
     if (me?.role === 'partner_admin') return true;
     const eventId = context.switchToHttp().getRequest<{ params?: { eventId?: string } }>().params?.eventId;
     this.logger.warn(
-      { security: 'partner_event_cancellation_authz_denied', role: me?.role ?? 'unknown', accountId: me?.accountId, reason: 'partner-admin-required', ...(eventId !== undefined && UUID.test(eventId) ? { eventId } : {}) },
+      { security: 'partner_event_cancellation_authz_denied', role: me?.role ?? 'unknown', reason: 'partner-admin-required', ...(eventId !== undefined && UUID.test(eventId) ? { eventId } : {}) },
       '파트너 회차 취소 요청 권한 시도 실패(ASVS 16.3.2)',
     );
     throw new ProblemError({ type: 'partner-admin-required', status: 403, title: '파트너 관리자만 할 수 있습니다' });
