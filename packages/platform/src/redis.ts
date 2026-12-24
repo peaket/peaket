@@ -257,8 +257,7 @@ const NETWORK_ERROR_CODES = new Set(['ECONNRESET', 'EPIPE', 'ETIMEDOUT', 'ECONNR
 
 /** 핫패스가 503과 Retry-After로 답할 일시 장애인가(마감 초과, 연결 실패·끊김, 클러스터 재구성·장애 전환 중, 늦은 복제본으로 쓰기 거절). 스크립트 오류 같은 버그는 아니다 */
 export function isRedisUnavailable(err: unknown): boolean {
-  // TimeoutError: 명령이 소켓에 쓰이기 전에 node-redis의 명령 시간 초과(REDIS_COMMAND_TIMEOUT_MS)에 걸렸다. 호출 마감 초과와 같은 일시 장애다
-  if (err instanceof RedisDeadlineError || err instanceof TimeoutError || err instanceof RedisConnectError || err instanceof ClientOfflineError) return true;
+  if (err instanceof RedisDeadlineError || err instanceof RedisConnectError || err instanceof ClientOfflineError) return true;
   if (!(err instanceof Error)) return false;
   // node-redis 6.3 연결 오류는 name을 정하지 않아 모두 'Error'다. 이름이 아니라 클래스로 가른다(장애 전환 중 'Socket closed unexpectedly'가 500으로 나가던 것, PRF-085 Q-T13에서 찾음)
   if (NODE_REDIS_CONNECTION_ERRORS.some((C) => err instanceof C)) return true;
