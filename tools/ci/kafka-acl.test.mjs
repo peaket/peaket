@@ -24,7 +24,7 @@ test('D-T30 ⑥ 뽑은 값이 비어 있지 않다: 소비자가 둘인 서비�
   for (const t of ['identity.accounts-merged', 'identity.login-methods-changed', 'identity.new-device-logins', 'trade.seats', 'control.sessions-terminated']) assert.ok(core.reads.includes(t), t);
   assert.deepEqual(core.writes, [], '파드는 Outbox에만 적는다');
   assert.ok(core.groups.includes('peaket.core-svc-notify.<env>'));
-  assert.deepEqual(usage.get('core-svc-outbox-relay').writes, ['audit.data-accessed', 'support.cases-requested']);
+  assert.deepEqual(usage.get('core-svc-outbox-relay').writes, ['audit.data-accessed', 'audit.data-erased', 'support.cases-requested']);
   assert.deepEqual(usage.get('realtime-gw').reads, ['control.settings'], 'sessions: false면 종료 세션을 읽지 않는다');
   assert.deepEqual(usage.get('purchase-svc').writes, ['telemetry.behavior', 'telemetry.purchase']);
   assert.deepEqual(usage.get('ops-svc-bot-sample').groups, ['peaket.ops-svc-bot-sample.<env>']);
@@ -43,7 +43,7 @@ test('D-T30 ⑥ 권한에서 토픽·그룹·동작·배포 단위를 하나씩 
   );
   assert.deepEqual(broken((m) => (m.get('ops-svc').consumerGroups = m.get('ops-svc').consumerGroups.filter((g) => g !== 'peaket.ops-svc.<env>'))), ['ops-svc 그룹 peaket.ops-svc.<env>']);
   assert.deepEqual(broken((m) => m.get('ops-rt').mskRole.permissions.forEach((p) => (p.actions = p.actions.filter((a) => a !== 'kafka-cluster:AlterGroup')))), ['ops-rt 그룹 peaket.ops-rt.<env> 동작']);
-  assert.deepEqual(broken((m) => m.get('ticket-svc-outbox-relay').mskRole.permissions.forEach((p) => (p.actions = p.actions.filter((a) => a !== 'kafka-cluster:WriteData')))), ['ticket-svc-outbox-relay 쓰기 trade.tickets 동작']);
+  assert.deepEqual(broken((m) => m.get('ticket-svc-outbox-relay').mskRole.permissions.forEach((p) => (p.actions = p.actions.filter((a) => a !== 'kafka-cluster:WriteData')))), ['ticket-svc-outbox-relay 쓰기 audit.data-erased 동작', 'ticket-svc-outbox-relay 쓰기 trade.tickets 동작']);
   assert.deepEqual(broken((_m, w) => w.splice(w.findIndex((x) => x.name === 'ops-svc-bot-sample'), 1)), ['ops-svc-bot-sample 배포 단위']);
 });
 
