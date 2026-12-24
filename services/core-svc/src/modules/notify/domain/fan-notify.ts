@@ -300,8 +300,12 @@ const VARS_ALLOWED: Record<FanNoticeKind, readonly string[]> = {
   FRAUD_TRANSFER_LOCK_RELEASED: ['productionName', 'eventStartsAt', 'url'],
   FRAUD_HOLDER_NOTICE: ['productionName', 'eventStartsAt', 'url', 'dueAt', 'ticketCount'],
   FRAUD_HOLDER_RESULT: ['productionName', 'eventStartsAt', 'url', 'cancelledCount', 'excludedCount'],
-  AD: ['title', 'body', 'url', 'sender', 'contact', 'unsubscribeUrl'],
+  AD: ['title', 'body', 'url', 'sender', 'contactEmail', 'contactPhone', 'contactAddress', 'unsubscribeUrl'],
 };
+/** 광고에 밝히는 보내는 회사의 연락처(정보통신망법 시행령 별표 6). 받는 사람의 개인정보가 아니므로 이메일·전화번호 꼴 검사에서 뺀다 */
+const AD_CONTACT_KEYS = new Set(['contactEmail', 'contactPhone', 'contactAddress']);
+const AD_PHONE = /^\+?[0-9][0-9() -]{6,18}[0-9]$/;
+const AD_MARK = '(광고)';
 const EMAIL_LIKE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 const PHONE_LIKE = /(?:\+?82[-\s]?)?0?1[016789][-\s]?\d{3,4}[-\s]?\d{4}/;
 const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -346,18 +350,20 @@ export function assertVars(kind: FanNoticeKind, vars: Vars | undefined): Vars {
     const uuidLike = (k === 'ticketId' || k === 'offerId' || k === 'orderId') && UUID_TEXT.test(value);
     // 화면 링크는 서버가 만든 내부 경로다(예: /my/transfers/{uuid}). UUID의 숫자 열이 전화번호 꼴로 걸리지 않게 경로만 예외로 둔다
     const internalPath = k === 'url' && value.startsWith('/');
-    if (!uuidLike && !internalPath && (EMAIL_LIKE.test(value) || PHONE_LIKE.test(value))) throw bad('알림 문구 변수에 이메일·전화번호 꼴 값이 있습니다');
+    const adContact = kind === 'AD' && AD_CONTACT_KEYS.has(k);
+    if (!uuidLike && !internalPath && !adContact && (EMAIL_LIKE.test(value) || PHONE_LIKE.test(value))) throw bad('알림 문구 변수에 이메일·전화번호 꼴 값이 있습니다');
     if (/[\u0000-\u001f\u007f]/.test(value)) throw bad('알림 문구 변수에 제어 문자가 있습니다');
   }
   if (Buffer.byteLength(JSON.stringify(v), 'utf8') > VARS_MAX_BYTES) throw bad('알림 문구 변수가 1KB를 넘습니다');
   if (kind === 'AD') {
-    // 정보통신망법 §50④: 전송자 명칭·연락처·수신 거부 방법과 광고 표시. https 수신 거부만 받는다
-    for (const key of ['sender', 'contact', 'unsubscribeUrl'] as const) {
+    // 정보통신망법 §50④·시행령 별표 6: 제목이 시작되는 곳의 (광고) 표시, 전송자의 명칭·전자우편주소·전화번호·주소, 수신 거부 방법. https 수신 거부만 받는다
+    for (const key of ['sender', 'contactEmail', 'contactPhone', 'contactAddress', 'unsubscribeUrl'] as const) {
       if (typeof v[key] !== 'string' || v[key].trim() === '') throw bad(`광고 문안에는 ${key}가 필요합니다`);
     }
     if (!(v.unsubscribeUrl as string).startsWith('https://')) throw bad('광고 수신 거부 주소는 https여야 합니다');
-    const text = `${typeof v.title === 'string' ? v.title : ''}\n${typeof v.body === 'string' ? v.body : ''}`;
-    if (!text.includes('(광고)')) throw bad('광고 문안에는 (광고) 표시가 필요합니다');
+    if (!EMAIL_LIKE.test(v.contactEmail as string)) throw bad('광고 전송자의 전자우편주소가 올바르지 않습니다');
+    if (!AD_PHONE.test(v.contactPhone as string)) throw bad('광고 전송자의 전화번호가 올바르지 않습니다');
+    if (typeof v.title !== 'string' || !v.title.startsWith(AD_MARK)) throw bad('광고 제목은 (광고)로 시작해야 합니다');
   }
   return v;
 }
@@ -368,6 +374,29 @@ export interface NoticeMessage {
   title: string;
   body: string;
   url?: string;
+}
+
+/**
+ * 밖으로 보내는 광고 문안. 전송자·연락처·수신 거부 방법을 본문에 싣는다(정보통신망법 §50④, 시행령 별표 6).
+ * 이메일은 본문 끝에 명칭·전자우편주소·전화번호·주소와 한글·영문 수신 거부 안내를, 웹 푸시는 앞에 명칭·전화번호를, 끝에 비용 없는 수신 거부 방법을 둔다.
+ * 알림함(서비스 안에서 보는 글)은 전송이 아니라 `messageOf`의 짧은 문안을 그대로 쓴다.
+ */
+export function adMessageOf(channel: 'EMAIL' | 'WEB_PUSH', vars: Vars): NoticeMessage {
+  const v = assertVars('AD', vars) as Record<string, string>;
+  const base = messageOf('AD', v);
+  const body =
+    channel === 'EMAIL'
+      ? [
+          base.body,
+          '',
+          '---',
+          `보내는 곳: ${v.sender}`,
+          `전자우편: ${v.contactEmail} / 전화: ${v.contactPhone} / 주소: ${v.contactAddress}`,
+          `광고성 정보를 받지 않으시려면 다음 주소에서 수신을 거부할 수 있습니다. ${v.unsubscribeUrl}`,
+          `If you do not want to receive advertising emails, unsubscribe here: ${v.unsubscribeUrl}`,
+        ].join('\n')
+      : `${v.sender} ${v.contactPhone}\n${base.body}\n수신 거부(무료): ${v.unsubscribeUrl}`;
+  return { ...base, body };
 }
 
 /** 종류별 문안. 화면 링크는 같은 출처 상대 경로만 받는다(서비스 워커 허용 경로) */

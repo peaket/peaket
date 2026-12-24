@@ -22,7 +22,7 @@ export const CreateOpsComplianceNoticeBody = zod.object({
   "requester": zod.enum(['AGENCY', 'POLICE']).describe('통보한 기관 종류. AGENCY는 신고기관(한국콘텐츠진흥원), POLICE는 경찰청 등 수사기관(docs/data.md data_request.requester와 같은 값)'),
   "agencyName": zod.string().min(1).max(createOpsComplianceNoticeBodyAgencyNameMax).describe('접수 기관 이름'),
   "receivedAt": zod.iso.datetime({"offset":true}).describe('공문 접수 시각. 처리 기한은 이 시각부터 센다'),
-  "deadline": zod.enum(['H24', 'H10']).describe('처리 기한. 기본 H24(24시간)이고, 문화체육관광부 고시 사항이면 H10(10시간, 공연법 시행령 §3의3 2호 바목. 고시는 확인 필요, POL-024). 기한 2시간 전까지 미조치면 SEV2다'),
+  "deadline": zod.enum(['H24', 'H10']).describe('처리 기한. 기본 H24(24시간)이고, 문화체육관광부 고시 사항(공연일이 7일 이내이거나 판매 금액이 최초 판매 금액의 2배 이상, 고시 제2026-53호 제4조)이면 H10(10시간, 공연법 시행령 §3의3 2호 바목, POL-024). 기한 2시간 전까지 미조치면 SEV2다'),
   "reviewIds": zod.array(zod.uuid()).min(1).max(createOpsComplianceNoticeBodyReviewIdsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
   ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
   : val)))).size === v.length)).meta({ "uniqueItems": true }).describe('통보에 적힌 불법 거래 게시물(관람 후기) ID. 노출 차단(…/takedown)이 이 목록에 명령 10을 건다(docs/data.md takedown_action.review_id)'),

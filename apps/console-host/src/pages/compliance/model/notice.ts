@@ -4,6 +4,8 @@
 export type NoticeRequester = 'AGENCY' | 'POLICE';
 export type NoticeStatus = 'OPEN' | 'TAKEN_DOWN' | 'WITHDRAWN';
 export type NoticeDeadline = 'H24' | 'H10';
+/** 처리 기한 10시간을 고르는 기준(공연법 시행령 §3의3 2호 바목 단서, 문화체육관광부고시 제2026-53호 제4조, 2026-12-14 시행) */
+export const NOTICE_H10_HINT = '공연일이 7일 이내로 남았거나 게시물의 판매 금액이 최초 판매 금액의 2배 이상이면 10시간입니다';
 export type NoticeAction = 'TAKEDOWN' | 'WITHDRAWAL';
 
 export interface NoticeView {

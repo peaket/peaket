@@ -386,8 +386,9 @@ function NotificationSection({ consents }: { consents: ConsentBinding | null }) 
         <li className="li md:border-b-0">
           <span className="col grow" style={{ gap: 2 }}>
             <label className="li-title" htmlFor="sw-mkt">
-              마케팅 알림 <span className="t-sm muted">(선택)</span>
+              광고성 정보 수신 동의 <span className="t-sm muted">(선택)</span>
             </label>
+            <span className="t-sm muted">피켓이 이메일과 웹 푸시로 보내는 공연·상품 소식</span>
             {consents ? <ConsentErrorLine board={consents.board} kind="MARKETING" /> : null}
           </span>
           {consents ? (

@@ -338,7 +338,7 @@ export function SignupForm({ next }: { next: string }) {
             <legend className="eyebrow" style={{ marginBottom: 12 }}>
               선택 동의
             </legend>
-            <ConsentCheckbox id="c-mkt" requirement="optional" label="마케팅 알림 받기" checked={f.marketing} onCheckedChange={(v) => set('marketing', v)} />
+            <ConsentCheckbox id="c-mkt" requirement="optional" label="광고성 정보 수신 동의: 피켓이 이메일과 웹 푸시로 보내는 공연·상품 소식" checked={f.marketing} onCheckedChange={(v) => set('marketing', v)} />
             <ConsentCheckbox id="c-phone" requirement="optional" label="휴대폰 번호 수집" aria-controls="f-phone" checked={f.phoneConsent} onCheckedChange={(v) => set('phoneConsent', v)} />
             <PhoneField
               id="f-phone"

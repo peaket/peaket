@@ -11,7 +11,7 @@
  */
 
 /**
- * 처리 기한. 기본 H24(24시간)이고, 문화체육관광부 고시 사항이면 H10(10시간, 공연법 시행령 §3의3 2호 바목. 고시는 확인 필요, POL-024). 기한 2시간 전까지 미조치면 SEV2다
+ * 처리 기한. 기본 H24(24시간)이고, 문화체육관광부 고시 사항(공연일이 7일 이내이거나 판매 금액이 최초 판매 금액의 2배 이상, 고시 제2026-53호 제4조)이면 H10(10시간, 공연법 시행령 §3의3 2호 바목, POL-024). 기한 2시간 전까지 미조치면 SEV2다
  */
 export type ComplianceNoticeCreateDeadline = typeof ComplianceNoticeCreateDeadline[keyof typeof ComplianceNoticeCreateDeadline];
 

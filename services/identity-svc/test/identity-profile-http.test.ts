@@ -21,6 +21,8 @@ const PROFILE = '/v1/identity/profile';
 const CONSENTS = '/v1/identity/consents';
 /** 고지 문안의 판(docs/features/identity.md §8 가입 마무리: 약관·개인정보 처리방침 시행일) */
 const NOTICE = '2026-11-01';
+/** 광고성 정보 수신 동의 문구를 바꾼 날(정보통신망법 §50①, 2026-12-24) */
+const MARKETING_NOTICE = '2026-12-24';
 let svc: Awaited<ReturnType<typeof createService>>;
 let store: MemorySessionStore;
 const clock = fakeClock({ now: Date.parse('2026-11-03T03:00:00.000Z') });
@@ -113,20 +115,20 @@ describe('PUT /v1/identity/consents/{kind}(putIdentityConsent)', () => {
     const a = await login();
     const b = await login();
     const firstAt = clock.now();
-    const marketing = { kind: 'MARKETING', noticeVersion: NOTICE, channels: 'EMAIL,PUSH', agreedAt: iso(firstAt) };
+    const marketing = { kind: 'MARKETING', noticeVersion: MARKETING_NOTICE, channels: 'EMAIL,PUSH', agreedAt: iso(firstAt) };
 
     const first = await putConsent(a, 'MARKETING');
     expect(first.statusCode).toBe(200);
     expect(first.headers['cache-control']).toBe('no-store');
     expect(JSON.parse(first.body)).toEqual(marketing);
-    expect(store.consentsOf(a.accountId)).toEqual([{ kind: 'MARKETING', noticeVersion: NOTICE, channels: 'EMAIL,PUSH' }]);
+    expect(store.consentsOf(a.accountId)).toEqual([{ kind: 'MARKETING', noticeVersion: MARKETING_NOTICE, channels: 'EMAIL,PUSH' }]);
 
     // 같은 판을 다시 보내면 행을 더하지 않고 처음 동의 일시를 그대로 준다(멱등). 시계를 밀어 새 시각과 견준다
     clock.advance(60_000);
     const again = await putConsent(a, 'MARKETING');
     expect(again.statusCode).toBe(200);
     expect(JSON.parse(again.body)).toEqual(marketing);
-    expect(store.consentsOf(a.accountId)).toEqual([{ kind: 'MARKETING', noticeVersion: NOTICE, channels: 'EMAIL,PUSH' }]);
+    expect(store.consentsOf(a.accountId)).toEqual([{ kind: 'MARKETING', noticeVersion: MARKETING_NOTICE, channels: 'EMAIL,PUSH' }]);
 
     // 휴대폰 번호 수집 동의는 수신 채널이 없다. 두 동의가 한 계정에 쌓인다
     const phone = await putConsent(a, 'PRIVACY_PHONE');
@@ -151,9 +153,9 @@ describe('PUT /v1/identity/consents/{kind}(putIdentityConsent)', () => {
     expect((await putConsent(s, 'MARKETING')).statusCode).toBe(200);
 
     const rows = store.consentsOf(s.accountId).filter((c) => c.kind === 'MARKETING');
-    expect(rows.map((c) => c.noticeVersion).sort()).toEqual(['2026-10-01', NOTICE]);
+    expect(rows.map((c) => c.noticeVersion).sort()).toEqual(['2026-10-01', MARKETING_NOTICE]);
     const consents = JSON.parse((await getProfile(s)).body).consents as { kind: string; noticeVersion: string }[];
-    expect(consents).toEqual([{ kind: 'MARKETING', noticeVersion: NOTICE, channels: 'EMAIL,PUSH', agreedAt: iso(clock.now()) }]);
+    expect(consents).toEqual([{ kind: 'MARKETING', noticeVersion: MARKETING_NOTICE, channels: 'EMAIL,PUSH', agreedAt: iso(clock.now()) }]);
   });
 
   test('SCR017④_선택_동의가_아닌_종류는_400이고_유스케이스도_같은_규칙을_지킨다', async () => {

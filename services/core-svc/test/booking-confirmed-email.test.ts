@@ -30,6 +30,11 @@ function assertEmail(m: MailWithHtml, orderId: string) {
     expect(html).toContain(sentence);
     expect(m.body).toContain(sentence);
   }
+  // 계약내용에 관한 서면의 철회 기한·방법·효과와 환불 지연배상금(전자상거래법 §13② 5·6호, 2026-12-24)
+  for (const phrase of ['공연 시작 전까지 취소할 수 있습니다', '10일 전까지는 전액 환급', '청약철회이며 위약금이 없습니다', '3영업일 안에 원래 결제 수단으로', '연 15%의 지연배상금']) {
+    expect(html).toContain(phrase);
+    expect(m.body).toContain(phrase);
+  }
   // 외부 이미지·추적 픽셀·JavaScript·폼이 없다
   expect(html).not.toMatch(/<img\b/i);
   expect(html).not.toMatch(/<script\b/i);
@@ -50,20 +55,20 @@ describe('F-06-8 예매 확정 이메일', () => {
   test('N-T28 [ASVS v5.0.0-1.2.1] [ASVS v5.0.0-1.3.7] ko/en/ja/zh 이메일 HTML·text에 판매자 7항목·법정 고지가 있고 외부 이미지·추적 픽셀·JavaScript가 없다', async () => {
     for (const locale of ['ko', 'en', 'ja', 'zh'] as const) {
       const t = setupBooking({ locale, subscriptions: 0 });
-      bookingJob(t, { channel: 'EMAIL', templateVersion: 'v1' });
+      bookingJob(t, { channel: 'EMAIL', templateVersion: 'v2' });
       const run = await t.worker.processDue(new Date(NOW));
       expect(run.sent).toBe(1);
       const m = t.mail.sent[0] as MailWithHtml;
       expect(m.html).toMatch(new RegExp(`<html[^>]*lang="${locale}"`, 'i'));
       assertEmail(m, t.orderId);
       const delivery = t.store.deliveries[0] as DeliveryWithVersion;
-      expect(delivery).toMatchObject({ status: 'SENT', channel: 'EMAIL', templateVersion: 'v1' });
+      expect(delivery).toMatchObject({ status: 'SENT', channel: 'EMAIL', templateVersion: 'v2' });
     }
   });
 
   test('N-T28 번역 누락은 ko로 가고 template_missing을 올리며, 판매자 정보가 없으면 이메일만 재시도한다', async () => {
     const fallback = setupBooking({ locale: 'fr', subscriptions: 0 });
-    bookingJob(fallback, { channel: 'EMAIL', templateVersion: 'v1' });
+    bookingJob(fallback, { channel: 'EMAIL', templateVersion: 'v2' });
     expect((await fallback.worker.processDue(new Date(NOW))).sent).toBe(1);
     const m = fallback.mail.sent[0] as MailWithHtml;
     expect(m.html).toMatch(/<html[^>]*lang="ko"/i);
@@ -71,11 +76,11 @@ describe('F-06-8 예매 확정 이메일', () => {
     expect(fallback.counts.templateMissing).toEqual(['fr']);
 
     const noSeller = setupBooking({ subscriptions: 1, catalog: null });
-    const email = bookingJob(noSeller, { channel: 'EMAIL', templateVersion: 'v1' });
+    const email = bookingJob(noSeller, { channel: 'EMAIL', templateVersion: 'v2' });
     const push = bookingJob(noSeller, {
       channel: 'WEB_PUSH',
       subscriptionKey: [...noSeller.store.push.values()][0]!.endpointHash,
-      templateVersion: 'v1',
+      templateVersion: 'v2',
     });
     const run = await noSeller.worker.processDue(new Date(NOW));
     expect(run).toMatchObject({ attempted: 2, sent: 1, retrying: 1 });
@@ -101,7 +106,7 @@ describe('F-06-8 예매 확정 이메일', () => {
       orderId: t.orderId,
     };
     expect(Buffer.byteLength(JSON.stringify(vars), 'utf8')).toBeLessThanOrEqual(1_024);
-    bookingJob(t, { channel: 'EMAIL', vars, templateVersion: 'v1' });
+    bookingJob(t, { channel: 'EMAIL', vars, templateVersion: 'v2' });
     expect((await t.worker.processDue(new Date(NOW))).sent).toBe(1);
     const m = t.mail.sent[0] as MailWithHtml;
     expect(Buffer.byteLength(m.html ?? '', 'utf8')).toBeGreaterThan(2_048);
@@ -132,7 +137,7 @@ describe('F-06-8 예매 확정 이메일', () => {
       venueName: evil,
       seller: { ...SELLER, legalName: evil, representative: evil, address: evil },
     });
-    bookingJob(evilT, { channel: 'EMAIL', vars: evilVars, templateVersion: 'v1' });
+    bookingJob(evilT, { channel: 'EMAIL', vars: evilVars, templateVersion: 'v2' });
     expect((await evilT.worker.processDue(new Date(NOW))).sent).toBe(1);
     const evilMail = evilT.mail.sent[0] as MailWithHtml;
     expect(evilMail.html).not.toMatch(/<script\b/i);

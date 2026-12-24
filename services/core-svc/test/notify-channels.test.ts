@@ -192,8 +192,8 @@ describe('N-T19 낱건 원장·워커의 채널', () => {
       { kind: 'OPEN_LOBBY', vars: { title: '대기실이 열렸습니다', body: '공연 상세에서 들어가세요.', url: '/events/x' } },
       { kind: 'OPEN_VERIFY', vars: { title: '본인확인을 마쳐 주세요', body: '대기실에 들어가려면 본인확인이 필요합니다.', url: '/events/x' } },
       { kind: 'CANCELLATION_ALERT', vars: { title: '취소표가 나왔습니다', body: '좌석이 돌아왔습니다.', url: '/events/x', eventTitle: '겨울 콘서트', startsAt: '2026-12-24T19:00:00+09:00' } },
-      // contact에 이메일 꼴을 넣지 않는다. 그래야 '광고라서 SMS를 거절'하는지 본다
-      { kind: 'AD', vars: { title: '피켓 소식', body: '새 소식', sender: '피켓', contact: '피켓 고객센터', unsubscribeUrl: '/u' } },
+      // 연락처 칸에 올바른 값을 넣지 않는다. 그래야 '광고라서 SMS를 거절'하는지 본다
+      { kind: 'AD', vars: { title: '피켓 소식', body: '새 소식', sender: '피켓', contactEmail: '고객센터', contactPhone: '고객센터', contactAddress: '고객센터', unsubscribeUrl: '/u' } },
     ];
     for (const one of rejected) {
       await expect(t.intake.notice({ kind: one.kind, targetId: randomUUID(), accountId, channel: 'SMS', vars: one.vars })).rejects.toMatchObject({

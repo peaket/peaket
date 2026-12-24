@@ -4,7 +4,7 @@
 import { fakeClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
-import { ALIMTALK_ALLOWED_KINDS, NOTIFY_SUPPRESSED_METRIC, SMS_ALLOWED_KINDS, isAdSendAllowed } from '../src/modules/notify/domain/fan-notify.js';
+import { ALIMTALK_ALLOWED_KINDS, NOTIFY_SUPPRESSED_METRIC, SMS_ALLOWED_KINDS, adMessageOf, isAdSendAllowed } from '../src/modules/notify/domain/fan-notify.js';
 import {
   FakeMailTransport,
   FakePushTransport,
@@ -26,7 +26,9 @@ const adVars = () => ({
   body: '새로 열린 회차를 확인해 보세요.',
   url: '/productions/01900000-0000-7000-8000-0000000000f1',
   sender: '피켓',
-  contact: '고객센터',
+  contactEmail: 'help@peaket.example',
+  contactPhone: '02-0000-0000',
+  contactAddress: '서울특별시 시험구 시험로 1',
   unsubscribeUrl: 'https://peaket.example/settings/notifications',
 });
 
@@ -70,6 +72,25 @@ describe('GAT-250 D 광고 발송 경계', () => {
     expect(t.suppressed).toEqual([]);
   });
 
+  // 정보통신망법 §50④, 시행령 별표 6(2026-12-24 자체 법률 평가): 검사만 하고 보내는 글에는 싣지 않던 결함
+  test('GAT-250 D1-2 보낸 광고 이메일에 전송자의 명칭·전자우편주소·전화번호·주소와 한글·영문 수신 거부 안내가 실제로 있다', async () => {
+    const t = setup(EVENING);
+    await t.intake.notice({ kind: 'AD', targetId: randomUUID(), accountId: t.accountId, channel: 'EMAIL', vars: adVars() });
+    await t.worker.processDue(new Date(EVENING));
+    const mail = t.mail.sent[0]!;
+    expect(mail.subject).toBe('(광고) 겨울 콘서트');
+    for (const text of ['보내는 곳: 피켓', 'help@peaket.example', '02-0000-0000', '서울특별시 시험구 시험로 1']) expect(mail.body).toContain(text);
+    expect(mail.body).toMatch(/수신을 거부할 수 있습니다\. https:\/\/peaket\.example\/settings\/notifications/);
+    expect(mail.body).toMatch(/unsubscribe here: https:\/\/peaket\.example\/settings\/notifications/);
+  });
+
+  test('GAT-250 D1-3 광고 웹 푸시 문안은 앞에 명칭·전화번호를, 끝에 비용 없는 수신 거부 방법을 둔다', () => {
+    const msg = adMessageOf('WEB_PUSH', adVars());
+    expect(msg.title.startsWith('(광고)')).toBe(true);
+    expect(msg.body.split('\n')[0]).toBe('피켓 02-0000-0000');
+    expect(msg.body.split('\n').at(-1)).toBe('수신 거부(무료): https://peaket.example/settings/notifications');
+  });
+
   test('GAT-250 D2 21:00 KST의 광고 이메일은 보내지 않고 작업을 지우며 quiet_ad·night 지표를 센다', async () => {
     const ad = setup(NIGHT);
     await ad.intake.notice({ kind: 'AD', targetId: randomUUID(), accountId: ad.accountId, channel: 'EMAIL', vars: adVars() });
@@ -107,8 +128,8 @@ describe('GAT-250 D 광고 발송 경계', () => {
     expect(push.suppressed).toEqual(['night']);
   });
 
-  test('GAT-250 D3 광고 문안에 전송자·연락처·https 수신 거부·(광고) 표시가 없으면 작업을 만들지 않는다', async () => {
-    for (const key of ['sender', 'contact', 'unsubscribeUrl'] as const) {
+  test('GAT-250 D3 광고 문안에 전송자·연락처·https 수신 거부가 없거나 제목이 (광고)로 시작하지 않으면 작업을 만들지 않는다', async () => {
+    for (const key of ['sender', 'contactEmail', 'contactPhone', 'contactAddress', 'unsubscribeUrl'] as const) {
       const t = setup(EVENING);
       const vars: Record<string, string> = { ...adVars() };
       delete vars[key];
@@ -118,7 +139,7 @@ describe('GAT-250 D 광고 발송 경계', () => {
       });
       expect(t.store.jobs.size).toBe(0);
     }
-    for (const vars of [{ ...adVars(), unsubscribeUrl: 'http://peaket.example/settings/notifications' }, { ...adVars(), title: '겨울 콘서트' }]) {
+    for (const vars of [{ ...adVars(), unsubscribeUrl: 'http://peaket.example/settings/notifications' }, { ...adVars(), title: '겨울 콘서트' }, { ...adVars(), title: '겨울 콘서트 (광고)' }, { ...adVars(), contactPhone: '고객센터' }, { ...adVars(), contactEmail: '고객센터' }]) {
       const t = setup(EVENING);
       await expect(t.intake.notice({ kind: 'AD', targetId: randomUUID(), accountId: t.accountId, channel: 'EMAIL', vars })).rejects.toMatchObject({
         name: 'FanNotifyProblem',

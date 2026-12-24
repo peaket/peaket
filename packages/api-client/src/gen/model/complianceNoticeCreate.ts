@@ -26,7 +26,7 @@ export interface ComplianceNoticeCreate {
   agencyName: string;
   /** 공문 접수 시각. 처리 기한은 이 시각부터 센다 */
   receivedAt: string;
-  /** 처리 기한. 기본 H24(24시간)이고, 문화체육관광부 고시 사항이면 H10(10시간, 공연법 시행령 §3의3 2호 바목. 고시는 확인 필요, POL-024). 기한 2시간 전까지 미조치면 SEV2다 */
+  /** 처리 기한. 기본 H24(24시간)이고, 문화체육관광부 고시 사항(공연일이 7일 이내이거나 판매 금액이 최초 판매 금액의 2배 이상, 고시 제2026-53호 제4조)이면 H10(10시간, 공연법 시행령 §3의3 2호 바목, POL-024). 기한 2시간 전까지 미조치면 SEV2다 */
   deadline: ComplianceNoticeCreateDeadline;
   /**
      * 통보에 적힌 불법 거래 게시물(관람 후기) ID. 노출 차단(…/takedown)이 이 목록에 명령 10을 건다(docs/data.md takedown_action.review_id)

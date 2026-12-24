@@ -35,7 +35,7 @@ import { AccessReviewSummary } from './connected/AccessReviewSummary';
 import { DataRequestPanel } from './connected/DataRequestPanel';
 import { IncidentPanel } from './connected/IncidentPanel';
 import { NoticePanel } from './connected/NoticePanel';
-import { noticeActionPlan, noticeActionsFor, type NoticeStatus } from '../model/notice';
+import { NOTICE_H10_HINT, noticeActionPlan, noticeActionsFor, type NoticeStatus } from '../model/notice';
 import { evidenceProblemMessage, findingEvidenceOf, type EvidenceLoad } from '../model/access-evidence';
 import { accessReviewSummaryOf, type SummaryLoad } from '../model/access-summary';
 
@@ -688,7 +688,7 @@ export function ConnectedPage() {
                 ) : (
                   <>
                     <label className="field"><span className="label">공문 접수 시각</span><input className="input" type="datetime-local" value={form.receivedAt ?? ''} onChange={(e) => setForm((f) => ({ ...f, receivedAt: e.target.value }))} /></label>
-                    <label className="field"><span className="label">처리 기한</span><select className="input" value={form.deadline ?? 'H24'} onChange={(e) => setForm((f) => ({ ...f, deadline: e.target.value }))}><option value="H24">24시간</option><option value="H10">10시간(고시)</option></select></label>
+                    <label className="field"><span className="label">처리 기한</span><select className="input" value={form.deadline ?? 'H24'} onChange={(e) => setForm((f) => ({ ...f, deadline: e.target.value }))}><option value="H24">24시간</option><option value="H10">10시간(고시)</option></select><span className="t-xs muted">{NOTICE_H10_HINT}</span></label>
                     <label className="field"><span className="label">게시물 ID(쉼표·줄바꿈)</span><textarea className="input" value={form.reviewIds ?? ''} onChange={(e) => setForm((f) => ({ ...f, reviewIds: e.target.value }))} /></label>
                     <label className="field"><span className="label">통보 요약</span><textarea className="input" maxLength={2_000} value={form.summary ?? ''} onChange={(e) => setForm((f) => ({ ...f, summary: e.target.value }))} /></label>
                   </>

@@ -9,8 +9,8 @@ const text = (d) => JSON.stringify(d);
 test('LCH-180 처리방침은 목적·파기·위탁·권리·자동화 결정·쿠키·책임자·국외 이전·가명정보·부정 예매 조사를 담는다', () => {
   const p = doc('privacy');
   assert.ok(p);
-  assert.deepEqual(p.sections.map((s) => s.id), ['pp-1', 'pp-2', 'pp-3', 'pp-4', 'pp-5', 'pp-6', 'pp-7', 'pp-8', 'pp-9', 'pp-10']);
-  for (const phrase of ['처리 목적', '파기', '위탁', '정보주체의 권리', '자동화된 결정', '쿠키', '개인정보 보호책임자', '국외 이전', '가명정보', '부정 예매 조사']) {
+  assert.deepEqual(p.sections.map((s) => s.id), ['pp-1', 'pp-2', 'pp-3', 'pp-4', 'pp-5', 'pp-6', 'pp-7', 'pp-8', 'pp-9', 'pp-10', 'pp-11', 'pp-12', 'pp-13']);
+  for (const phrase of ['처리 목적', '파기', '위탁', '정보주체의 권리', '자동화된 결정', '쿠키', '개인정보 보호책임자', '국외 이전', '가명정보', '부정 예매 조사', '제3자 제공', '안전성 확보 조치', '만 14세 미만']) {
     assert.ok(text(p).includes(phrase), phrase);
   }
   assert.ok(text(p).includes('__Host-peaket_fv'));
@@ -20,7 +20,7 @@ test('LCH-180 처리방침은 목적·파기·위탁·권리·자동화 결정·
 
 // 기대값의 근거: ADR-0472 결정 3, docs/security/data-classification.md '국외 이전 목록' 국-07 행
 test('LCH-180 국-07 ① 처리방침 국외 이전 표의 오류 도구 줄은 이전 항목·미국(아이오와)·Sentry 운영사·목적·30일 보관을 적는다', () => {
-  const tables = doc('privacy').sections.flatMap((s) => s.blocks).filter((b) => b.kind === 'table');
+  const tables = doc('privacy').sections.flatMap((s) => s.blocks).filter((b) => b.kind === 'table' && b.head.includes('이전 항목'));
   const found = tables.flatMap((t) => t.rows.filter((r) => r[0] === '국-07').map((r) => ({ head: t.head, row: r })));
   assert.equal(found.length, 1, '국-07 줄은 처리방침에 하나다');
   const [{ head, row }] = found;
@@ -81,6 +81,50 @@ test('LCH-185 약관은 정렬·취소 공제·양도·금지행위·중개자 �
   assert.ok(t.sections.some((s) => s.id === 'tm-10'));
 });
 
+// 기대값의 근거: 개인정보 보호법 제28조의8 제2항·제30조 제1항, 같은 법 시행령 제31조 제1항·제41조 제4항·제44조의3 제5항(2026-12-24 자체 법률 평가, docs/review/plans/LEGAL-review-2026-12-24.md)
+test('LCH-180 LG-01 처리방침은 법이 정한 제3자 제공·안전성 확보 조치·국외 이전 시기와 방법·요구 처리 기한을 적는다', () => {
+  const section = (id) => doc('privacy').sections.find((s) => s.id === id);
+  const provided = section('pp-11').blocks.find((b) => b.kind === 'table');
+  assert.deepEqual(provided.head, ['받는 자', '목적', '항목', '보유 기간', '근거']);
+  const seller = provided.rows.find((r) => r[0].startsWith('그 공연의 판매자'));
+  assert.deepEqual([seller[2], seller[3], seller[4]], ['예매자 이름·휴대폰 번호, 예매번호, 회차, 좌석, 매수', '회차가 끝난 뒤 1개월', '이용자의 동의']);
+  assert.ok(provided.rows.some((r) => r[0].includes('신고기관') && r[4] === '공연법 제4조의3 제3항'));
+  const [items, timing] = section('pp-8').blocks.filter((b) => b.kind === 'table');
+  assert.deepEqual(timing.head, ['지점', '이전 시기', '이전 방법']);
+  assert.deepEqual(timing.rows.map((r) => r[0]), items.rows.map((r) => r[0]), '지점마다 시기와 방법이 있다');
+  assert.ok(!text(doc('privacy')).includes('국-10'), '직원 연락처는 이용자용 처리방침에 싣지 않는다(data-classification 국-10)');
+  const rights = JSON.stringify(section('pp-4'));
+  for (const phrase of ['10일 안에', '30일 안에', '이의']) assert.ok(rights.includes(phrase), phrase);
+});
+
+// 기대값의 근거: 전자상거래법 제18조 제2항·시행령 제21조의3·제25조의2, 소비자분쟁해결기준(고시 제2025-14호) 별표 2 공연업
+test('LCH-185 LG-02 약관·분쟁 기준의 환급 기한·분쟁 기한·공제표가 법과 POL-032에 맞다', () => {
+  for (const [slug, id] of [['terms', 'tm-5'], ['dispute', 'ds-2']]) {
+    const table = doc(slug).sections.find((s) => s.id === id).blocks.find((b) => b.kind === 'table');
+    assert.deepEqual(table.rows, [
+      ['예매 후 24시간 안(관람일 3일 전까지)', '없음(전액 환급)'],
+      ['관람일 10일 전까지', '없음(전액 환급)'],
+      ['관람일 9~7일 전', '10%'],
+      ['관람일 6~3일 전', '20%'],
+      ['관람일 2~1일 전', '30%'],
+      ['관람 당일 공연 시작 전까지', '90%'],
+    ]);
+  }
+  const refund = JSON.stringify(doc('dispute').sections.find((s) => s.id === 'ds-4'));
+  assert.ok(refund.includes('입장권은 취소하신 날부터') && refund.includes('3영업일 안') && refund.includes('연 15%'), refund);
+  assert.ok(!refund.includes('결제사 취소가 확인된 날부터'), '법이 정한 기산일보다 늦은 날을 적지 않는다');
+  for (const [slug, id] of [['terms', 'tm-9'], ['dispute', 'ds-5']]) {
+    const s = JSON.stringify(doc(slug).sections.find((x) => x.id === id));
+    assert.ok(s.includes('3영업일 안에 진행 경과를') && s.includes('10영업일 안에'), s);
+  }
+});
+
+// 기대값의 근거: 정보통신망법 제44조의2 제5항(필요한 조치의 내용·절차를 미리 약관에 밝힌다), POL-044 ⑨
+test('LCH-185 LG-03 이용약관에 권리 침해 삭제 요청과 임시조치의 내용·절차가 있다', () => {
+  const s = JSON.stringify(doc('terms').sections.find((x) => x.id === 'tm-11'));
+  for (const phrase of ['삭제를 요청', '임시조치', '30일', '글쓴이에게 바로 알리며', '이의', '/policy/community']) assert.ok(s.includes(phrase), phrase);
+});
+
 test('LCH-185 분쟁·판매 조건·게시물 운영정책의 빈 자리를 채웠다', () => {
   for (const slug of ['dispute', 'sale-terms', 'community']) {
     const d = doc(slug);
@@ -103,7 +147,7 @@ test('LCH-180·LCH-185 필수 문서는 본문이 비어 있지 않고 주소로
 
 test('LCH-180·LCH-185 문서 절 목록이 정본 순서와 같다', () => {
   const ids = (slug) => doc(slug).sections.map((s) => s.id);
-  assert.deepEqual(ids('terms'), Array.from({ length: 10 }, (_, i) => `tm-${i + 1}`));
+  assert.deepEqual(ids('terms'), Array.from({ length: 11 }, (_, i) => `tm-${i + 1}`));
   assert.deepEqual(ids('dispute'), Array.from({ length: 5 }, (_, i) => `ds-${i + 1}`));
   assert.deepEqual(ids('sale-terms'), Array.from({ length: 4 }, (_, i) => `st-${i + 1}`));
   assert.deepEqual(ids('community'), Array.from({ length: 4 }, (_, i) => `cp-${i + 1}`));

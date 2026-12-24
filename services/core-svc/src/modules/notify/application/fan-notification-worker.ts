@@ -16,6 +16,7 @@ import {
   isSmsJobAllowed,
   isSubscriptionNotice,
   TICKET_KEY_NOTICE_KINDS,
+  adMessageOf,
   messageOf,
   needsDubiousRetry,
   smsBodyOf,
@@ -459,7 +460,7 @@ export class FanNotificationWorker {
       templateVersion = rendered.version;
       headers['content-type'] = 'multipart/alternative; charset=utf-8';
     } else {
-      const msg = messageOf(job.kind as FanNoticeKind, job.vars);
+      const msg = job.kind === 'AD' ? adMessageOf('EMAIL', job.vars) : messageOf(job.kind as FanNoticeKind, job.vars);
       subject = msg.title;
       // 입장 키 메일은 계정 보안 통지라 링크 대신 확인할 곳을 글로 적고 끝낸다(notify §4.7 '문안'). 푸시는 여는 주소가 따로 있다
       body = (TICKET_KEY_NOTICE_KINDS as readonly string[]).includes(job.kind) ? `${msg.body}.\n\n피켓 앱이나 누리집의 내 티켓에서 확인하세요` : (fraudEmailBodyOf(job.kind as FanNoticeKind, job.vars, this.d.publicOrigin ?? 'https://peaket.example') ?? msg.body);
@@ -516,7 +517,7 @@ export class FanNotificationWorker {
       out.suppressed += 1;
       return;
     }
-    const msg = messageOf(job.kind as FanNoticeKind, job.vars);
+    const msg = job.kind === 'AD' ? adMessageOf('WEB_PUSH', job.vars) : messageOf(job.kind as FanNoticeKind, job.vars);
     const topic = pushTopic(this.d.topicKey ?? this.d.optOutKey, job.kind, job.targetId);
     const plaintext = JSON.stringify({ v: 1, kind: job.kind, title: msg.title, body: msg.body, ...(msg.url ? { url: msg.url } : {}), tag: topic });
     const { ttl, urgency } = pushTtlUrgency(job.kind, typeof job.vars.validUntilMs === 'number' ? { validForMs: job.vars.validUntilMs - now.getTime() } : {});
