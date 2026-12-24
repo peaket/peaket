@@ -52,12 +52,13 @@ export function openJournal(file) {
     /** 뒤에서부터 되돌린다. 실패한 단계는 남기고 나머지는 끝까지 시도한다 */
     async undoAll(undo) {
       const cur = read();
-      if (!cur) return { ok: true, problems: [] };
+      if (!cur) return { ok: true, problems: [], results: [] };
       const left = [];
       const problems = [];
+      const results = [];
       for (const step of [...cur.steps].reverse()) {
         try {
-          await undo(step);
+          results.push({ op: step.op, value: await undo(step) });
         } catch (e) {
           left.unshift(step);
           problems.push(`${step.op}: ${errorText(e)}`);
@@ -65,7 +66,7 @@ export function openJournal(file) {
       }
       if (left.length) write({ ...cur, steps: left });
       else rmSync(file, { force: true });
-      return { ok: left.length === 0, problems };
+      return { ok: left.length === 0, problems, results };
     },
   };
 }
@@ -135,9 +136,9 @@ export function judgeDrill(spec, run = {}, limits = ENGINE_DEFAULTS) {
   }
 
   // 경보: 규칙이 실려 있지 않으면 울리지 않은 것을 '미달'로 적지 않는다(잴 수 없었던 것이다)
-  if (!spec.alerts?.length) {
+  if (!spec.alerts?.length && !spec.quietAlerts?.length) {
     unsure.push(`경보: ${spec.alertGap ?? '정본의 기대 경보에 맞는 규칙이 없다'}`);
-  } else {
+  } else if (spec.alerts?.length) {
     const loaded = spec.alerts.filter((a) => run.rules?.includes(a));
     if (loaded.length === 0) {
       unsure.push(`경보 규칙이 Prometheus에 실려 있지 않다: ${spec.alerts.join(', ')}`);
@@ -147,13 +148,23 @@ export function judgeDrill(spec, run = {}, limits = ENGINE_DEFAULTS) {
       unsure.push('장애 중 경보 상태를 읽지 못했다');
     } else {
       const first = during.find((s) => s.alerts?.some((a) => loaded.includes(a)));
+      // 경보 길을 세웠으면 사람에게 알림이 간 때(T1)까지 잰다. 없으면 조건을 알아챈 때(T1p)까지다
+      const notified = run.notifications?.filter((n) => n.at >= run.injection.atMs && n.ids.some((id) => loaded.includes(id))).map((n) => n.at);
+      if (spec.k8 && !run.notifications) unsure.push('Alertmanager 알림 시각이 없어 K8로 셀 수 없다(stage-up으로 경보 길을 세운다)');
       if (!first) wrong.push(`경보가 울리지 않았다: ${loaded.join(', ')}`);
+      else if (run.notifications && notified.length === 0) wrong.push(`경보는 울렸지만 알림이 가지 않았다: ${loaded.join(', ')}`);
       else {
-        detectionSec = Math.round((first.atMs - run.injection.atMs) / 100) / 10;
+        detectionSec = Math.round(((notified?.length ? Math.min(...notified) : first.atMs) - run.injection.atMs) / 100) / 10;
         const limit = spec.detectSec ?? limits.detectSec;
         if (detectionSec > limit) wrong.push(`탐지 ${detectionSec}초가 ${limit}초를 넘었다`);
       }
     }
+  }
+
+  // 울리면 안 되는 경보: 규칙이 실려 있어야 '조용했다'고 말할 수 있다
+  for (const quiet of spec.quietAlerts ?? []) {
+    if (!run.rules?.includes(quiet)) unsure.push(`경보 규칙이 Prometheus에 실려 있지 않다: ${quiet}`);
+    else if (during.some((s) => s.alerts?.includes(quiet))) wrong.push(`울리지 않아야 할 경보가 울렸다: ${quiet}`);
   }
 
   evaluate(spec.checks, '기대 대응');
@@ -218,6 +229,7 @@ export async function runDrill(spec, deps, o) {
     log('장애 주입');
     run.injection = { atMs: now(), at: new Date(now()).toISOString(), proven: false, evidence: '' };
     const handle = await deps.inject(spec.fault, (step) => o.journal.add(step));
+    if (spec.oneShot) run.injection.handle = handle;
     const proofEnd = now() + (spec.proofTimeoutSec ?? limits.proofTimeoutSec) * 1000;
     for (;;) {
       stopIfAsked();
@@ -227,6 +239,8 @@ export async function runDrill(spec, deps, o) {
       if (now() >= proofEnd) break;
       await sleep(500);
     }
+    // 스스로 시작하는 장애(부하 도구가 만드는 것)는 걸린 것을 본 때부터 잰다
+    if (run.injection.proven && spec.fault.selfStarting) run.injection.atMs = now();
     if (run.injection.proven) {
       log(`걸림 확인: ${run.injection.evidence}`);
       await observe('fault', spec.holdSec);
@@ -243,7 +257,7 @@ export async function runDrill(spec, deps, o) {
     log('되돌리기');
     const undoneAt = now();
     const undone = await o.journal.undoAll((step) => deps.undo(step));
-    run.recovery = { undone: undone.ok, problems: undone.problems, limitSec: spec.recoverySec ?? limits.recoverySec };
+    run.recovery = { undone: undone.ok, problems: undone.problems, results: undone.results, limitSec: spec.recoverySec ?? limits.recoverySec };
     // 주입하지 못했어도 무대가 멀쩡한지는 본다
     const end = now() + run.recovery.limitSec * 1000;
     try {
@@ -257,6 +271,7 @@ export async function runDrill(spec, deps, o) {
     } catch (e) {
       run.recovery.evidence = errorText(e);
     }
+    run.notifications = (await deps.notifications?.()) ?? null;
     if (run.injection?.proven && !run.error) await observe('after', limits.afterSec).catch((e) => { run.error = errorText(e); });
   }
   run.endedAt = new Date(now()).toISOString();

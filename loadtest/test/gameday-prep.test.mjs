@@ -11,8 +11,12 @@ import { parseArgs } from '../runner/args.mjs';
 import { DRILLS, drillOf } from '../runner/gameday-drills.mjs';
 import { ENGINE_DEFAULTS, judgeDrill, ok, fail, openJournal, runDrill } from '../runner/gameday-engine.mjs';
 import { createKube, STAGES } from '../runner/gameday-kube.mjs';
-import { assertOwned, cleanupPitr, judgePitr, PITR, pitrNames, recoveryConf, runArgs, runPitr } from '../runner/gameday-pitr.mjs';
-import { gamedayRuleGroups, roleDeployment, routerConf, RULE_FILES, SPLIT_ROLES, splitEnvFiles, splitObjects } from '../runner/gameday-stage.mjs';
+import { assertOwned, containerStage } from '../runner/gameday-containers.mjs';
+import { judgePitr, recoveryConf, runPitr } from '../runner/gameday-pitr.mjs';
+import { alertingObjects, alertmanagerSecrets, gamedayPrometheusConfig, gamedayRuleGroups, notificationsOf, RULE_FILES } from '../runner/gameday-alerting.mjs';
+import { HINT_MS, judgeEdge, productNextDelay } from '../runner/gameday-edge.mjs';
+import { compareLedgers, judgeFailover, outageOf, runFailover } from '../runner/gameday-failover.mjs';
+import { roleDeployment, routerConf, runbookKeys, SPLIT_ROLES, splitEnvFiles, splitObjects } from '../runner/gameday-stage.mjs';
 
 const tempFile = () => join(mkdtempSync(join(tmpdir(), 'gd-')), 'journal.json');
 
@@ -323,14 +327,14 @@ test('GD-17 훈련마다 아는 장애 종류를 쓰고, 일지에 적는 단계
   const { kube } = fakeCluster();
   for (const d of DRILLS) {
     assert.ok(kube.faultKinds.includes(d.fault.kind), d.id);
-    assert.ok(d.alerts?.length || d.alertGap, `${d.id}: 경보가 없는 까닭이 없다`);
+    assert.ok(d.alerts?.length || d.quietAlerts?.length || d.alertGap, `${d.id}: 경보가 없는 까닭이 없다`);
     assert.ok(d.minutes * 60 >= d.holdSec, d.id);
     if (d.traffic) assert.ok(d.metrics[d.traffic] && d.loadCommand, d.id);
   }
-  for (const file of ['gameday-kube.mjs', 'gameday-stage.mjs']) {
+  for (const file of ['gameday-kube.mjs', 'gameday-stage.mjs', 'gameday-alerting.mjs']) {
     const text = readFileSync(new URL(`../runner/${file}`, import.meta.url), 'utf8');
     const written = [...text.matchAll(/journal\(\{ op: '([a-z-]+)'/g)].map((m) => m[1]);
-    assert.ok(written.length > 3, file);
+    assert.ok(written.length > 1, file);
     for (const op of written) assert.ok(kube.undoOps.includes(op), `${file}: ${op}`);
   }
 });
@@ -341,7 +345,7 @@ test('GD-18 훈련이 기대하는 경보는 정본 규칙 파일에 있고, 적
   const local = parseYaml(readFileSync(new URL('../../deploy/local/observability.yaml', import.meta.url), 'utf8').split(/^---$/m).find((d) => d.includes('rules.yaml: |'))).data['rules.yaml'];
   for (const g of parseYaml(local).groups) for (const r of g.rules) if (r.alert) names.add(r.alert);
   for (const d of DRILLS) {
-    for (const a of d.alerts ?? []) assert.ok(names.has(a), `${d.id}: ${a}`);
+    for (const a of [...(d.alerts ?? []), ...(d.quietAlerts ?? [])]) assert.ok(names.has(a), `${d.id}: ${a}`);
     if (d.loadCommand) parseArgs(d.loadCommand.split(' ').slice(2));
   }
 });
@@ -364,7 +368,7 @@ const ENV_FILES = Object.fromEntries(['payment-svc', 'purchase-svc', 'admission-
 
 test('GD-20 역할별 배포는 합본의 이미지·볼륨을 물려받고 이름표·지표 포트·환경 파일은 역할 것이다', () => {
   const o = splitObjects(BUNDLE, ENV_FILES, 'nginx:local');
-  assert.deepEqual(o.deployments.map((d) => d.metadata.name), [...Object.keys(SPLIT_ROLES), 'gd-router']);
+  assert.deepEqual(o.deployments.map((d) => d.metadata.name), [...Object.keys(SPLIT_ROLES), 'gd-runbook', 'gd-router']);
   const purchase = roleDeployment(BUNDLE, 'purchase-svc').spec.template;
   assert.equal(purchase.metadata.labels['app.kubernetes.io/name'], 'purchase-svc');
   assert.equal(purchase.metadata.annotations['prometheus.io/port'], '9473');
@@ -400,6 +404,65 @@ test('GD-22 브로커 셋 무대는 복제 3·최소 동기 복제 2이고, 5분
   assert.ok(failureThreshold * periodSeconds > drillOf('G-31').requires[0].seconds + 30);
 });
 
+test('GD-23 알림 길은 저장소의 Alertmanager 설정을 고치지 않고 쓰고, 바깥으로 나가는 주소가 없다', () => {
+  const source = readFileSync(new URL('../../deploy/platform/observability/alertmanager/alertmanager.yaml', import.meta.url), 'utf8');
+  const objects = alertingObjects({ nodeImage: 'peaket/bundle:local', namespaces: ['v1'] });
+  assert.equal(objects.find((o) => o.kind === 'ConfigMap').data['alertmanager.yaml'], source);
+  const secrets = alertmanagerSecrets(source);
+  assert.equal(Object.keys(secrets).length, 9);
+  for (const [file, value] of Object.entries(secrets)) if (file.endsWith('-url')) assert.match(value, /^http:\/\/gd-alert-log\.observability\.svc\.cluster\.local:8080\/(irm-oncall|slack-ops|github-issues|deadman|evidence-collector|ops-svc)$/, file);
+  const role = objects.find((o) => o.kind === 'ClusterRole');
+  assert.deepEqual(role.rules, [{ apiGroups: ['apps'], resources: ['deployments'], verbs: ['list'] }]);
+  const config = gamedayPrometheusConfig({ rule_files: ['a'], scrape_configs: [{ job_name: 'pods' }] });
+  assert.deepEqual(config.rule_files, ['a', '/etc/prometheus/gameday-rules.yaml']);
+  assert.equal(config.scrape_configs[1].scrape_interval, '15s');
+});
+
+test('GD-24 사람에게 간 알림만 세고, 풀림과 콘솔 기록은 세지 않는다', () => {
+  const page = (status) => JSON.stringify({ alerts: [{ status, labels: { alertname: 'slo_onsale_fast_burn', journey: 'hold' } }] });
+  const slack = (status) => JSON.stringify({ attachments: [{ fallback: `[${status}:1] admission_leader_absent (sev2, control)`, text: '*admission_leader_absent* (sev2, control)' }] });
+  const got = notificationsOf([
+    { at: 1, receiver: 'ops-svc', body: page('firing') }, { at: 2, receiver: 'irm-oncall', body: page('resolved') }, { at: 3, receiver: 'irm-oncall', body: page('firing') },
+    { at: 4, receiver: 'slack-ops', body: slack('FIRING') }, { at: 5, receiver: 'slack-ops', body: slack('RESOLVED').replace(':1]', ']') }, { at: 6, receiver: 'slack-ops', body: '깨짐' },
+  ]);
+  assert.deepEqual(got, [{ at: 3, ids: ['slo_onsale_fast_burn', 'slo_onsale_fast_burn:hold'] }, { at: 4, ids: ['admission_leader_absent'] }]);
+});
+
+test('GD-25 K8 훈련은 알림이 간 때까지 재고, 알림을 볼 수 없으면 통과가 아니다', async () => {
+  const spec = { ...SPEC, k8: true, holdSec: 40 };
+  const withLog = async (delayMs) => {
+    const s = stage();
+    let at;
+    const inject = s.deps.inject;
+    s.deps.inject = async (...a) => { at = s.deps.now(); return inject(...a); };
+    s.deps.notifications = async () => (delayMs === null ? [] : [{ at: at - 1_000, ids: ['burn'] }, { at: at + delayMs, ids: ['burn'] }]);
+    return runDrill(spec, s.deps, { journal: openJournal(tempFile()) });
+  };
+  const good = await withLog(25_000);
+  assert.deepEqual([good.verdict, good.detectionSec], ['통과', 25]);
+  assert.equal((await withLog(61_000)).verdict, '미달');
+  assert.equal((await withLog(null)).verdict, '미달', '경보는 울렸는데 알림이 가지 않았다');
+  assert.equal((await drill({}, spec)).result.verdict, '판정 못 함');
+});
+
+test('GD-26 울리지 않아야 할 경보는 규칙이 실려 있을 때만 조용했다고 본다', async () => {
+  const quiet = { ...SPEC, alerts: undefined, quietAlerts: ['burn'] };
+  assert.equal((await drill({ silent: true }, quiet)).result.verdict, '통과');
+  assert.equal((await drill({}, quiet)).result.verdict, '미달');
+  assert.equal((await drill({ silent: true, rules: [] }, quiet)).result.verdict, '판정 못 함');
+});
+
+test('GD-27 비상 런북 열쇠는 둘이고, 비밀 쪽은 서명하는 파드의 Secret에만 있다', () => {
+  const keys = runbookKeys();
+  assert.equal(JSON.parse(keys.publicList).length, 2);
+  assert.doesNotMatch(keys.publicList, /PRIVATE/);
+  const o = splitObjects(BUNDLE, ENV_FILES, 'nginx:local', keys);
+  const env = o.deployments.find((d) => d.metadata.name === 'admission-ctrl').spec.template.spec.containers[0].env;
+  assert.equal(env.find((e) => e.name === 'PEAKET_ADMISSION_CONTROL_GRPC_PORT').value, '50061');
+  assert.equal(env.find((e) => e.name === 'PEAKET_RUNBOOK_COMMANDER_KEYS').valueFrom.secretKeyRef.key, 'PEAKET_RUNBOOK_COMMANDER_KEYS');
+  assert.doesNotMatch(JSON.stringify(o.deployments), /PRIVATE|GD_SIGNING_KEYS/);
+});
+
 // ───────────── 시점 복원 연습 ─────────────
 
 const GOOD = Object.freeze({
@@ -431,20 +494,30 @@ test('GD-30 시점 복원은 손상·보관·대조·파기 다시 적용·정�
   for (const [name, change] of Object.entries(wrong)) assert.equal(withEvidence(change).verdict, '미달', name);
 });
 
-test('GD-31 복원 연습은 자기 이름과 꼬리표가 붙은 자원만 쓰고 지우며, 네트워크·내려받기를 쓰지 않는다', () => {
-  const args = runArgs({ name: 'n', runId: 'abcd', volumes: [[pitrNames('abcd').volumes.data, '/d']] }).join(' ');
-  assert.match(args, /--pull never --network none/);
-  assert.doesNotMatch(args, / -p /);
-  assert.throws(() => runArgs({ name: 'n', runId: 'abcd', volumes: [['peaket-dev-data', '/d']] }), /볼륨이 아니다/);
-  assert.throws(() => assertOwned('peaket-dev-postgres', { [PITR.label]: 'abcd' }, 'abcd'), /이름/);
-  assert.throws(() => assertOwned('peaket-gd-pitr-abcd-primary', {}, 'abcd'), /꼬리표/);
-  assert.throws(() => pitrNames('../x'), /실행 ID/);
-  assert.throws(() => recoveryConf("2026-12-24'; drop"), /복원 시점/);
+test('GD-31 컨테이너 훈련은 자기 이름과 꼬리표가 붙은 자원만 쓰고 지우며, 호스트·인터넷·내려받기를 쓰지 않는다', () => {
+  const KIND = { prefix: 'peaket-gd-x-', label: 'peaket.gameday.x' };
   const calls = [];
-  const docker = (a) => { calls.push(a.join(' ')); return a[0] === 'ps' && calls.length < 3 ? 'peaket-dev-postgres\npeaket-gd-pitr-abcd-primary\n' : ''; };
-  cleanupPitr(docker, 'abcd');
-  assert.ok(calls.includes('rm -f -v peaket-gd-pitr-abcd-primary'));
+  let first = true;
+  const docker = (a) => {
+    calls.push(a.join(' '));
+    if (a[0] === 'ps' && first) { first = false; return 'peaket-dev-postgres\npeaket-gd-x-abcd-db\n'; }
+    return '';
+  };
+  const stage = containerStage(KIND, 'abcd', docker);
+  stage.network();
+  stage.run({ part: 'db', image: 'postgres', volumes: [[stage.volume('data'), '/d']] });
+  assert.match(calls[0], /network create --internal/);
+  assert.match(calls.at(-1), /--pull never .*--network none/);
+  assert.doesNotMatch(calls.at(-1), / -p /);
+  assert.throws(() => stage.run({ part: 'db', image: 'postgres', volumes: [['peaket-dev-data', '/d']] }), /볼륨이 아니다/);
+  assert.throws(() => stage.run({ part: 'db', image: 'postgres', volumes: [['C:/', '/d']] }), /볼륨이 아니다/);
+  const done = stage.cleanup();
+  assert.ok(calls.includes('rm -f -v peaket-gd-x-abcd-db'));
   assert.equal(calls.some((c) => c.startsWith('rm') && c.includes('peaket-dev')), false);
+  assert.equal(done.problems.length, 1);
+  assert.throws(() => assertOwned(KIND, 'abcd', 'peaket-gd-x-abcd-db', undefined), /꼬리표/);
+  assert.throws(() => containerStage(KIND, '../x', docker), /실행 ID/);
+  assert.throws(() => recoveryConf("2026-12-24'; drop"), /복원 시점/);
 });
 
 test('GD-32 복원 연습이 도중에 실패해도 정리하고 통과로 적지 않는다', async () => {
@@ -461,4 +534,71 @@ test('GD-32 복원 연습이 도중에 실패해도 정리하고 통과로 적�
   assert.match(r.reasons[0], /띄우지 못함/);
   assert.equal(made.size, 0);
   assert.equal(r.evidence.cleaned, true);
+});
+
+// ───────────── 복제본 승격 연습 ─────────────
+
+const LEDGER = Object.freeze({ acked: 100, lost: 0, duplicateRows: 0, undelivered: 0, phantom: 0, disorder: 0, redelivered: 2, replayed: 1, eventsPerOrder: true });
+const FAILOVER_GOOD = Object.freeze({ synchronous: true, primaryDead: true, promoted: true, ackedBefore: 60, ackedAfter: 40, errorsDuring: 9, ledger: LEDGER, cleaned: true });
+
+test('GD-40 승격 연습은 앱이 장애를 겪었고 잃거나 겹친 쓰기가 없을 때만 통과다', () => {
+  const judge = (change) => { const e = structuredClone(FAILOVER_GOOD); change?.(e); return judgeFailover(e).verdict; };
+  assert.equal(judge(), '통과');
+  assert.equal(judgeFailover({}).verdict, '판정 못 함');
+  for (const change of [(e) => { e.errorsDuring = 0; }, (e) => { delete e.synchronous; }, (e) => { e.primaryDead = false; }, (e) => { delete e.ledger; }, (e) => { e.error = '멈춤'; }]) assert.equal(judge(change), '판정 못 함', String(change));
+  for (const key of ['lost', 'duplicateRows', 'undelivered', 'phantom', 'disorder']) assert.equal(judge((e) => { e.ledger[key] = 1; }), '미달', key);
+  assert.equal(judge((e) => { e.ackedAfter = 0; }), '미달');
+});
+
+test('GD-41 장부 견주기는 사라진 쓰기·보내지 못한 행·뒤집힌 순서를 찾고, 다시 보낸 사건은 한 번으로 센다', () => {
+  const acked = ['0-0', '0-1', '0-2'].map((key) => ({ key, replayed: key === '0-1' }));
+  const sent = (list) => list.map((value) => ({ id: `id-${value}`, key: '0', value }));
+  const ok = compareLedgers({ acked, sent: sent(['0-0', '0-1', '0-1', '0-2']), rows: ['0-0', '0-1', '0-2'] });
+  assert.deepEqual([ok.lost, ok.undelivered, ok.disorder, ok.redelivered, ok.replayed, ok.eventsPerOrder], [0, 0, 0, 1, 1, true]);
+  const bad = compareLedgers({ acked, sent: sent(['0-2', '0-0', '0-9']), rows: ['0-0', '0-2', '0-3'] });
+  assert.deepEqual([bad.lost, bad.undelivered, bad.phantom, bad.disorder], [1, 1, 1, 1]);
+});
+
+test('GD-41b 끊긴 시간은 확인된 쓰기 사이의 가장 긴 틈이고, 그 틈의 실패만 장애로 센다', () => {
+  const acked = [0, 40, 80, 2_080, 2_120].map((at) => ({ at }));
+  assert.deepEqual(outageOf({ acked, errors: [10, 500, 900, 3_000] }), { outageSec: 2, ackedBefore: 3, ackedAfter: 2, errorsDuring: 2 });
+  assert.deepEqual(outageOf({ acked: [], errors: [1] }), { outageSec: 0, ackedBefore: 0, ackedAfter: 0, errorsDuring: 0 });
+});
+
+test('GD-42 승격 연습이 도중에 멈춰도 만든 것을 지우고, 앱이 남긴 글에서 비밀번호를 지운다', async () => {
+  const made = new Set();
+  let password = '';
+  const docker = (a) => {
+    if (a[0] === 'network' && a[1] === 'create') { made.add(a.at(-1)); return ''; }
+    if (a[0] === 'network' && a[1] === 'rm') { made.delete(a[2]); return ''; }
+    if (a[0] === 'network' && a[1] === 'ls') return [...made].join('\n');
+    if (a[0] === 'run') { password ||= a.find((x) => x.startsWith('POSTGRES_PASSWORD='))?.slice(18) ?? ''; throw new Error('띄우지 못함'); }
+    if (a[0] === 'logs') return `연결 실패 postgres://postgres:${password}@db`;
+    return '';
+  };
+  const r = await runFailover({ runId: 'abcd', docker, sleep: async () => {} });
+  assert.equal(r.verdict, '판정 못 함');
+  assert.equal(made.size, 0);
+  assert.ok(password.length > 10 && !JSON.stringify(r).includes(password));
+});
+
+// ───────────── 엣지 대체 장애 ─────────────
+
+test('GD-50 엣지 훈련은 오류가 실제로 났고, 오래된 응답·사본·느려진 폴링을 모두 본 때만 미달을 벗어난다', async () => {
+  const nextDelay = await productNextDelay();
+  const state = (hint) => JSON.stringify({ serving: 1000, servingRate: 10, saleStatus: 'ON_SALE', generatedAtMs: 1, pollHintMs: hint, admissionPaused: false });
+  const good = {
+    injected: true, cleaned: true,
+    detail: { before: { codes: { 200: 9 }, cache: { HIT: 9 }, body: 'a' }, during: { codes: { 200: 9 }, cache: { STALE: 9 }, body: 'a' }, after: { codes: { 200: 9 }, cache: { HIT: 9 }, body: 'a' } },
+    state: { before: { codes: { 200: 9 }, from: { primary: 9 }, body: state(0) }, during: { codes: { 200: 9 }, from: { copy: 9 }, body: state(HINT_MS) }, after: { codes: { 200: 9 }, from: { primary: 9 }, body: state(0) } },
+  };
+  const judge = (change) => { const e = structuredClone(good); change?.(e); const r = judgeEdge(e, nextDelay); return [r['G-03'].verdict, r['G-04'].verdict]; };
+  const partial = judgeEdge(good, nextDelay);
+  assert.deepEqual([partial['G-03'].reasons.length, partial['G-04'].reasons.length], [1, 1], '남는 까닭은 이 무대가 보지 못하는 것 하나뿐이다');
+  assert.deepEqual(judge(), ['판정 못 함', '판정 못 함']);
+  assert.equal(judge((e) => { e.detail.during.codes = { 200: 8, 503: 1 }; })[1], '미달');
+  assert.equal(judge((e) => { e.detail.during.cache = { HIT: 9 }; })[1], '미달');
+  assert.equal(judge((e) => { e.state.during.from = { primary: 9 }; })[0], '미달');
+  assert.equal(judge((e) => { e.state.during.body = state(0); })[0], '미달', '힌트가 없으면 폴링이 느려지지 않는다');
+  assert.match(judgeEdge({ ...good, injected: false }, nextDelay)['G-04'].reasons[0], /실제로 오류를 내는/);
 });

@@ -92,6 +92,8 @@ const INTS = {
   '--seats-per-order': ['seatsPerOrder', 1, 4],
   '--generators': ['generators', 1, 64],
   '--kill-app-at': ['killAppAtS', 1, 7200],
+  '--sdk-block-at': ['sdkBlockAtS', 1, 7200],
+  '--sdk-block-s': ['sdkBlockS', 1, 7200],
   '--connections': ['connections', 1, 20000],
   '--listener-pods': ['listenerPods', 1, 64],
   '--scanners': ['scanners', 1, 1000],
@@ -130,6 +132,8 @@ for (const k of ['queue', 'seat-hold', 'payment']) ALLOWED[`v1:${k}`].push('--ta
 ALLOWED['v1:seat-hold'].push('--paired-run');
 // v1 DB·Redis·통계(계획 F-08-8 7.1, docs/verification.md §4.1 'DB 쓰기 처리량'·'Redis 메모리'): 셋 모두 --db-stats·--redis-stats를 받는다. v0에는 --redis-stats가 없다
 ALLOWED['v1:queue'].push('--db-stats');
+// Game Day G-25: 본구간의 한동안 결제사 SDK가 뜨지 않은 것처럼, 결제창 준비까지만 하고 떠난다(서버 오류가 없는 장애)
+ALLOWED['v1:payment'].push('--sdk-block-at', '--sdk-block-s');
 // F-08-4(MSR-040): K1 모양의 부하 실행을 정렬 셀 설정으로 잰다. 회차 일정 사본의 lobbyShuffle·openBatch를 실행 전에 바꾼다
 ALLOWED['v1:queue'].push('--ordering-cell');
 for (const k of ['queue', 'seat-hold', 'payment']) ALLOWED[`v1:${k}`].push('--redis-stats');
@@ -532,6 +536,8 @@ export function parseArgs(argv) {
   }
   if (kind === 'gate' && o.rate > 1000) fail(`gate의 --rate는 1~1,000이다: ${o.rate}`);
   if (kind === 'gate' && o.rate * 10 > 6 * GATEWAY_RATE_PER_IP * o.scanners) fail(`스캐너 한 대의 요청(${o.rate} ÷ ${o.scanners})이 입구의 IP당 한도(초당 ${GATEWAY_RATE_PER_IP})의 60%를 넘는다`);
+  if ((o.sdkBlockAtS === undefined) !== (o.sdkBlockS === undefined)) fail('--sdk-block-at과 --sdk-block-s는 함께 준다');
+  if (o.sdkBlockAtS !== undefined && o.sdkBlockAtS + o.sdkBlockS >= mainS) fail(`SDK 막힘(${o.sdkBlockAtS}초부터 ${o.sdkBlockS}초)은 본구간(${mainS}초) 안에서 끝나야 한다`);
   if (o.killAppAtS !== undefined && o.killAppAtS > mainS) fail(`--kill-app-at(${o.killAppAtS})은 본구간(${mainS}초) 안이어야 한다`);
   // 합은 10배 정수로 견준다(0.1 + 0.2 같은 소수 오차 없이)
   if (Math.round((o.faultDropPct ?? 0) * 10) + Math.round((o.faultDelayPct ?? 0) * 10) > 1000) fail('--fault-drop-pct와 --fault-delay-pct의 합은 100 이하다');
@@ -601,6 +607,7 @@ export function parseArgs(argv) {
     faultDropPct: o.faultDropPct ?? 0,
     faultDelayPct: o.faultDelayPct ?? 0,
     ...(o.killAppAtS !== undefined ? { killAppAtS: o.killAppAtS } : {}),
+    ...(o.sdkBlockAtS !== undefined ? { sdkBlockAtS: o.sdkBlockAtS, sdkBlockS: o.sdkBlockS } : {}),
     dbStats: o.dbStats ?? false,
   };
 }

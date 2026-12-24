@@ -358,7 +358,7 @@ function importImageToNode(node, archive, tag, platform) {
  * 파드는 태그로 찾고(imagePullPolicy IfNotPresent/Never), 고정 다이제스트는 문서·공급망 확인용으로만 남긴다.
  * @param {readonly string[]} refs 태그(또는 `이름:태그@sha256:…`)
  */
-async function preloadLocalImages(refs) {
+export async function preloadLocalImages(refs) {
   const unique = [...new Set(refs)];
   step(`로컬 이미지 ${unique.length}개를 kind에 미리 싣기`);
   const platform = dockerPlatform(run('docker', ['info', '--format', '{{.Architecture}}'], { quiet: true }));

@@ -1,20 +1,20 @@
-// Game Day 무대 보강: v1 합본을 역할별 배포로 나누기, 정본 경보 규칙 싣기. 받아 둔 이미지만 쓴다.
+// Game Day 무대 보강: v1 합본을 역할별 배포로 나누고 비상 런북을 보낼 자리를 둔다. 받아 둔 이미지만 쓴다. 경보 길은 gameday-alerting.mjs다.
 //
 // 까닭: 합본(파드 라벨 bundle)만 있으면 정본의 번 레이트 규칙이 보는 up{app="purchase-svc"} 같은 대상이 없어 경보가 절대 울리지 않고,
 //       purchase-svc나 입장 제어 리더 하나만 멈추는 훈련(G-09·G-14)도 할 수 없다.
 // 꼴:   합본에는 queue-svc만 남기고 payment-svc·purchase-svc(홀드 포함)·admission-ctrl을 따로 띄운다.
 //       부하 도구는 여전히 Service `bundle`의 8080·8081·8083으로 보내므로, 작은 nginx가 포트마다 맞는 역할로 넘긴다.
 // 되돌리기: 바꾸기 전에 일지에 적고 `stage-down`이 뒤에서부터 되돌린다.
-import { readFileSync } from 'node:fs';
-import { resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
+import { generateKeyPairSync } from 'node:crypto';
+import { alertingUp } from './gameday-alerting.mjs';
 
-const REPO = resolve(fileURLToPath(new URL('../..', import.meta.url)));
 const NS = 'v1';
 const PART_OF = 'peaket-gameday';
 const SECRET = 'gd-bundle-env';
 const ROUTER = 'gd-router';
 const QUEUE_SERVICE = 'gd-queue';
+const KEYS = 'gd-runbook-keys';
+const CONTROL_PORT = 50061;
 
 /** 역할마다 복제 수와 포트. 포트 번호는 합본의 환경 파일 값 그대로다(tools/local/v1-stage.mjs V1_PORTS) */
 export const SPLIT_ROLES = Object.freeze({
@@ -30,6 +30,9 @@ function setEnvLine(text, key, value) {
   const lines = String(text).split('\n').filter((l) => l !== '' && !l.startsWith(`${key}=`));
   return `${[...lines, `${key}=${value}`].join('\n')}\n`;
 }
+
+/** 역할이 제어 명령(비상 런북)을 받게 하는 환경 값. 받는 포트 이름은 서비스마다 다르다 */
+const CONTROL_ENV = { 'admission-ctrl': 'PEAKET_ADMISSION_CONTROL_GRPC_PORT', 'purchase-svc': 'PEAKET_PURCHASE_CONTROL_GRPC_PORT' };
 
 /** 파드 안 127.0.0.1로 부르던 결제 gRPC를 파드 사이로 잇는다. 나머지 값은 그대로다 */
 export function splitEnvFiles(files) {
@@ -67,7 +70,8 @@ export function roleDeployment(bundle, role) {
     }
     return c;
   };
-  template.spec.containers = [container('app', [role], r.app, r.management)];
+  const control = CONTROL_ENV[role] ? [{ name: CONTROL_ENV[role], value: String(CONTROL_PORT) }, { name: 'PEAKET_RUNBOOK_COMMANDER_KEYS', valueFrom: { secretKeyRef: { name: KEYS, key: 'PEAKET_RUNBOOK_COMMANDER_KEYS' } } }] : [];
+  template.spec.containers = [container('app', [role], r.app, r.management, control)];
   if (r.grpc) template.spec.containers[0].ports.push({ name: 'grpc', containerPort: r.grpc });
   if (r.hold) {
     template.spec.containers.push(container('hold', [role, '--hold'], r.hold, r.holdManagement, [
@@ -91,13 +95,13 @@ export function routerConf() {
 }
 
 /** 새로 만드는 객체. 배포 이름이 서비스 이름과 같아 Prometheus의 app 라벨도 정본 규칙과 맞는다 */
-export function splitObjects(bundle, envFiles, nginxImage) {
+export function splitObjects(bundle, envFiles, nginxImage, keys = runbookKeys()) {
   const service = (name, selector, ports) => ({ apiVersion: 'v1', kind: 'Service', metadata: { name, namespace: NS, labels: { 'app.kubernetes.io/part-of': PART_OF } }, spec: { selector, ports: ports.map(([n, port]) => ({ name: n, port, targetPort: port })) } });
   const roleSelector = (role) => ({ 'app.kubernetes.io/name': role, 'app.kubernetes.io/part-of': PART_OF });
   const p = SPLIT_ROLES;
   return {
-    secret: { apiVersion: 'v1', kind: 'Secret', metadata: { name: SECRET, namespace: NS, labels: { 'app.kubernetes.io/part-of': PART_OF } }, type: 'Opaque', stringData: splitEnvFiles(envFiles) },
-    configMap: { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: ROUTER, namespace: NS, labels: { 'app.kubernetes.io/part-of': PART_OF } }, data: { 'nginx.conf': routerConf() } },
+    secrets: [[SECRET, splitEnvFiles(envFiles)], [KEYS, { PEAKET_RUNBOOK_COMMANDER_KEYS: keys.publicList, GD_SIGNING_KEYS: keys.signing }]].map(([name, stringData]) => ({ apiVersion: 'v1', kind: 'Secret', metadata: { name, namespace: NS, labels: { 'app.kubernetes.io/part-of': PART_OF } }, type: 'Opaque', stringData })),
+    configMap: { apiVersion: 'v1', kind: 'ConfigMap', metadata: { name: ROUTER, namespace: NS, labels: { 'app.kubernetes.io/part-of': PART_OF } }, data: { 'nginx.conf': routerConf(), 'runbook.mjs': RUNBOOK_SCRIPT } },
     services: [
       service(QUEUE_SERVICE, bundle.spec.selector.matchLabels, [['http', 8080]]),
       service('payment-svc', roleSelector('payment-svc'), [['http', p['payment-svc'].app], ['grpc', p['payment-svc'].grpc]]),
@@ -105,6 +109,7 @@ export function splitObjects(bundle, envFiles, nginxImage) {
     ],
     deployments: [
       ...Object.keys(p).map((role) => roleDeployment(bundle, role)),
+      runbookDeployment(bundle.spec.template.spec.containers.find((c) => c.name === 'app').image),
       {
         apiVersion: 'apps/v1', kind: 'Deployment', metadata: { name: ROUTER, namespace: NS, labels: labelsOf(ROUTER) },
         spec: {
@@ -132,37 +137,66 @@ export function splitObjects(bundle, envFiles, nginxImage) {
   };
 }
 
-/** 정본 규칙 파일 가운데 훈련이 기대하는 경보가 든 것 */
-export const RULE_FILES = Object.freeze([
-  'deploy/platform/observability/rules/slo-onsale.yaml',
-  'deploy/platform/observability/alerts/outbox.yaml',
-  'deploy/platform/observability/alerts/ops-140.yaml',
-  'deploy/platform/observability/alerts/realtime-gw.yaml',
-]);
+/** 비상 런북을 돌리는 파드의 글. 제품의 CLI를 그대로 부르고, KMS 자리만 이 무대에서 만든 열쇠로 서명한다 */
+const RUNBOOK_SCRIPT = `
+import { createPrivateKey, sign } from 'node:crypto';
+import { mkdtempSync, readFileSync, realpathSync } from 'node:fs';
+const [preset, eventId, address] = process.argv.slice(2);
+const root = realpathSync('/app/node_modules/@peaket/admission-ctrl');
+const { runRunbookCliMain } = await import(root + '/dist/runbook-cli-main.js');
+const dir = mkdtempSync('/tmp/runbook-');
+const file = dir + '/bundle.json';
+const keys = JSON.parse(process.env.GD_SIGNING_KEYS);
+const env = { ...process.env, PEAKET_RUNBOOK_AUDIT_DIR: dir + '/audit', PEAKET_ADMISSION_CONTROL_GRPC_ADDRS: address };
+const kmsSign = async (id, message) => sign('sha256', message, createPrivateKey(keys[id]));
+const lines = [];
+const cli = (argv) => runRunbookCliMain({ argv, env, kmsSign, print: (l) => lines.push(l) });
+let exitCode = await cli(['draft', preset, '--event', eventId, '--reason', 'Game Day', '--out', file]);
+for (const id of Object.keys(keys)) if (exitCode === 0) exitCode = await cli(['sign', '--in', file, '--signer', id]);
+if (exitCode === 0) exitCode = await cli(['run', '--in', file]);
+const { bundle } = JSON.parse(readFileSync(file, 'utf8'));
+let audit = {};
+try { audit = JSON.parse(readFileSync(dir + '/audit/' + bundle.commandId + '/result.json', 'utf8')); } catch {}
+console.log('@@RESULT ' + JSON.stringify({ exitCode, issuedAt: bundle.issuedAt, applied: audit.applied ?? [], failed: audit.failed ?? [], lines: lines.slice(-3) }));
+process.exit(0);
+`;
 
-const ruleKey = (r) => JSON.stringify([r.record ?? r.alert, Object.entries(r.labels ?? {}).sort()]);
-
-/** 정본 규칙에서 로컬에 이미 실린 것만 뺀다. 식·간격은 고치지 않는다 */
-export function gamedayRuleGroups(sources, localRules) {
-  const have = new Set((localRules.groups ?? []).flatMap((g) => g.rules).map(ruleKey));
-  return { groups: sources.flatMap((s) => s.spec.groups).map((g) => ({ ...g, name: `gameday-${g.name}`, rules: g.rules.filter((r) => !have.has(ruleKey(r))) })).filter((g) => g.rules.length) };
+/** 운영자 둘의 서명 열쇠. 무대마다 새로 만든다 */
+export function runbookKeys() {
+  const pairs = ['gd-commander-a', 'gd-commander-b'].map((id) => ({ id, ...generateKeyPairSync('ec', { namedCurve: 'prime256v1' }) }));
+  return {
+    publicList: JSON.stringify(pairs.map((p) => ({ id: p.id, role: 'commander', publicKey: p.publicKey.export({ format: 'der', type: 'spki' }).toString('base64') }))),
+    signing: JSON.stringify(Object.fromEntries(pairs.map((p) => [p.id, p.privateKey.export({ format: 'pem', type: 'pkcs8' })]))),
+  };
 }
 
-async function loadRules(kube, journal) {
-  const { parse, stringify } = await import('yaml');
-  const cm = JSON.parse(await kube.kc('observability', ['get', 'configmap', 'prometheus-config', '-o', 'json']));
-  if (cm.data['gameday-rules.yaml']) return;
-  const sources = RULE_FILES.map((f) => parse(readFileSync(resolve(REPO, f), 'utf8')));
-  const config = parse(cm.data['prometheus.yml']);
-  config.rule_files = [...config.rule_files, '/etc/prometheus/gameday-rules.yaml'];
-  journal({ op: 'prometheus-config', data: { 'prometheus.yml': cm.data['prometheus.yml'], 'gameday-rules.yaml': null } });
-  const data = { 'prometheus.yml': stringify(config), 'gameday-rules.yaml': stringify(gamedayRuleGroups(sources, parse(cm.data['rules.yaml']))) };
-  // 규칙이 커서 명령줄 인자로 넘기지 않는다. 읽은 판 번호가 그대로일 때만 바뀐다
-  await kube.kc('observability', ['replace', '-f', '-'], { input: JSON.stringify({ ...cm, data: { ...cm.data, ...data } }) });
+function runbookDeployment(image) {
+  const labels = labelsOf('gd-runbook');
+  return {
+    apiVersion: 'apps/v1', kind: 'Deployment', metadata: { name: 'gd-runbook', namespace: NS, labels },
+    spec: {
+      replicas: 1, selector: { matchLabels: { 'app.kubernetes.io/name': 'gd-runbook', 'app.kubernetes.io/part-of': PART_OF } },
+      template: {
+        metadata: { labels },
+        spec: {
+          automountServiceAccountToken: false,
+          securityContext: { runAsNonRoot: true, runAsUser: 1000, runAsGroup: 1000, seccompProfile: { type: 'RuntimeDefault' } },
+          containers: [{
+            name: 'runbook', image, imagePullPolicy: 'Never', command: ['node', '-e', 'setInterval(() => {}, 1e9)'],
+            env: [{ name: 'PEAKET_ENV', value: 'local' }, { name: 'NODE_ENV', value: 'local' }], envFrom: [{ secretRef: { name: KEYS } }],
+            resources: { requests: { cpu: '20m', memory: '64Mi' }, limits: { memory: '256Mi' } },
+            securityContext: { allowPrivilegeEscalation: false, readOnlyRootFilesystem: true, capabilities: { drop: ['ALL'] } },
+            volumeMounts: [{ name: 'script', mountPath: '/scripts', readOnly: true }, { name: 'tmp', mountPath: '/tmp' }],
+          }],
+          volumes: [{ name: 'script', configMap: { name: ROUTER, items: [{ key: 'runbook.mjs', path: 'runbook.mjs' }] } }, { name: 'tmp', emptyDir: {} }],
+        },
+      },
+    },
+  };
 }
 
 /** 무대를 나누고 규칙을 싣는다. 실패하면 부르는 쪽이 일지로 되돌린다 */
-export async function stageUp(kube, journal, log = () => {}) {
+export async function stageUp(kube, journal, preload, log = () => {}) {
   const { kc } = kube;
   const bundle = await kube.deployment(NS, 'bundle');
   const app = bundle.spec.template.spec.containers.find((c) => c.name === 'app');
@@ -176,8 +210,7 @@ export async function stageUp(kube, journal, log = () => {}) {
   const create = (o) => kc(NS, ['create', '-f', '-'], { input: JSON.stringify(o) });
 
   log('역할별 배포를 만든다');
-  journal({ op: 'delete-secret', ns: NS, name: SECRET });
-  await create(objects.secret);
+  for (const s of objects.secrets) { journal({ op: 'delete-secret', ns: NS, name: s.metadata.name }); await create(s); }
   journal({ op: 'delete-configmap', ns: NS, name: ROUTER });
   await create(objects.configMap);
   for (const s of objects.services) { journal({ op: 'delete-service', ns: NS, name: s.metadata.name }); await create(s); }
@@ -190,6 +223,6 @@ export async function stageUp(kube, journal, log = () => {}) {
   log('부하가 가는 주소를 옮긴다');
   journal({ op: 'service-selector', ns: NS, name: 'bundle', selector: await kube.serviceSelector(NS, 'bundle') });
   await kube.setSelector(NS, 'bundle', { 'app.kubernetes.io/name': ROUTER, 'app.kubernetes.io/part-of': PART_OF });
-  log('정본 경보 규칙을 싣는다');
-  await loadRules(kube, journal);
+  log('정본 경보 규칙과 알림 길을 세운다');
+  await alertingUp(kube, journal, { nodeImage: app.image, preload });
 }

@@ -97,9 +97,8 @@ const LOAD = {
   seat: 'node loadtest/run.mjs v1 seat-hold --users 12000 --rate 20 --warm 60 --main 600',
   queue: 'node loadtest/run.mjs v1 queue --users 12000 --entry-rate 20 --admit-per-second 20 --warm 30 --main 600',
   payment: 'node loadtest/run.mjs v1 payment --users 6400 --rate 10 --warm 30 --main 600',
+  sdkBlock: 'node loadtest/run.mjs v1 payment --users 7600 --rate 10 --warm 30 --main 720 --sdk-block-at 90 --sdk-block-s 480',
 };
-const NO_SEAT_GAUGE = "'그 회차의 동시 입장 목표 50% 감축'(admission-ctrl이 읽는 seat_store_unavailable 지표를 내는 서비스가 없다)";
-const NO_KUBE_RULE = '정본이 바라는 관제 자체 경보의 규칙 파일이 저장소에 없다(deploy/platform/observability)';
 const BROKER_RULE = '브로커 경보 규칙이 CloudWatch 지표(aws_kafka_*)만 읽어 로컬 브로커 정지를 보지 못한다';
 
 const RAW = [
@@ -109,17 +108,21 @@ const RAW = [
     holdSec: 90, requires: [{ kind: 'plainRedis', ns: V1, name: 'valkey-queue' }],
     watch: [...SPLIT, ...V1_STORES], traffic: 'entryRate',
     metrics: { ...ENTRY_METRICS, entryP99: `histogram_quantile(0.99, sum by (le) (rate(http_server_request_duration_seconds_bucket{${ENTRY}}[20s])))`, arrivalSlots: 'sum(increase(admission_arrival_slots_closed_total[1m]))' },
-    alerts: ['slo_onsale_fast_burn:queue_entry'], invariants: [zero('admitBeforeTurn', '차례 전 입장')],
+    k8: true, alerts: ['slo_onsale_fast_burn:queue_entry'], invariants: [zero('admitBeforeTurn', '차례 전 입장')],
     checks: [staysAtMost('entryP99', 1, '진입 p99 1초 이내'), happens('arrivalSlots', '도착 시각 쿠키 진입으로 바뀜'), unchanged('admissionTarget', '동시 입장 목표 변화 0')],
   },
   {
     id: 'G-02', title: '좌석 Redis 주 노드 장애 조치', stage: 'v1', load: 'seat', minutes: 15, burden: '중간',
     fault: { kind: 'redis-failover', ns: V1, name: 'valkey-seat' },
     holdSec: 90, requires: [{ kind: 'plainRedis', ns: V1, name: 'valkey-seat' }],
-    watch: [...SPLIT, ...V1_STORES], traffic: 'holdRate', metrics: HOLD_METRICS,
-    alerts: ['slo_onsale_fast_burn:hold'], invariants: SEAT_INVARIANTS,
+    watch: [...SPLIT, ...V1_STORES], traffic: 'holdRate',
+    metrics: { ...HOLD_METRICS, unavailable: 'max(seat_store_unavailable)', seatCuts: 'sum(admission_target_decrease_total{reason="seat_store"}) or vector(0)' },
+    k8: true, alerts: ['slo_onsale_fast_burn:hold'], invariants: SEAT_INVARIANTS,
     checks: [
       happens('holdDeferred', '구매 요청을 503으로 미룸'),
+      happens('unavailable', '그 회차의 seat_store_unavailable이 1이 됨'),
+      { name: '동시 입장 목표를 한 번 줄임', judge: ({ baseline, during, after }) => { const b = read.metric(baseline, 'seatCuts').at(-1); const v = read.metric([...during, ...after], 'seatCuts'); if (b === undefined || !v.length) return unknown('감축 수를 읽지 못했다'); const n = read.max(v) - b; return n >= 1 ? ok(`${n}회`) : fail('줄이지 않았다'); } },
+      { name: '회복 뒤 0으로 돌아옴', judge: ({ after }) => { const v = read.metric(after, 'unavailable'); return !v.length ? unknown('값을 읽지 못했다') : v.at(-1) === 0 ? ok('0') : fail('아직 1이다'); } },
       {
         name: '미룬 시간 30초 이하',
         judge: ({ during, run }) => {
@@ -134,14 +137,13 @@ const RAW = [
       },
       returns('holdOk', '승격한 쪽에서 홀드가 다시 됨'),
     ],
-    notCovered: [NO_SEAT_GAUGE, '관리형 서비스의 장애 조치 시간(문서 인용)'],
   },
   {
     id: 'G-05', title: '결제사 승인 지연 5초 초과', stage: 'v1', load: 'payment', minutes: 16, burden: '중간',
     fault: { kind: 'sim-delay', ns: V1, ms: 6_000, proof: 'histogram_quantile(0.5, sum by (le) (rate(payment_confirm_resolution_seconds_bucket[20s])))' },
     proofTimeoutSec: 60, holdSec: 120, watch: [...SPLIT, ...V1_STORES, w(V1, 'pg-simulator')], traffic: 'confirmRate',
     metrics: { ...INVARIANT_METRICS, confirmRate: 'sum(rate(payment_confirm_resolution_seconds_count[20s]))' },
-    alerts: ['slo_onsale_fast_burn:payment_confirm'], invariants: SEAT_INVARIANTS,
+    k8: true, alerts: ['slo_onsale_fast_burn:payment_confirm'], invariants: SEAT_INVARIANTS,
     checks: [returns('confirmRate', '지연을 푼 뒤 결제 확정이 이어짐')],
     notCovered: ['새 결제 진입 완충과 홀드 시간 늘리기', '결제사 전환 후보 추천과 운영자 2인 승인'],
   },
@@ -149,7 +151,7 @@ const RAW = [
     id: 'G-08', title: 'ops-svc 전면 종료', stage: 'demo', minutes: 6, burden: '작음',
     fault: { kind: 'scale-zero', targets: [w('core', 'ops-svc')] },
     holdSec: 90, watch: [w('core', 'ops-svc'), w('purchase', 'bundle'), w('core', 'identity-svc'), w('core', 'core-svc')],
-    alertGap: NO_KUBE_RULE, checks: [podsSteady(['bundle', 'identity-svc', 'core-svc'])],
+    k8: true, alerts: ['ops_svc_unavailable'], checks: [podsSteady(['bundle', 'identity-svc', 'core-svc'])],
     notCovered: ['비상 런북 명령의 전파 p99 10초(데모 합본이 제어 gRPC 50061을 열지 않는다)'],
   },
   {
@@ -157,7 +159,9 @@ const RAW = [
     fault: { kind: 'leader-kill', ns: V1, name: 'admission-ctrl', lease: 'admission-ctrl' },
     holdSec: 60, requires: [{ kind: 'pods', what: '준비된 admission-ctrl 파드', ns: V1, selector: 'app.kubernetes.io/name=admission-ctrl,app.kubernetes.io/part-of=peaket-gameday', min: 2 }],
     watch: [...SPLIT, ...V1_STORES], traffic: 'entryRate',
-    metrics: { ...ENTRY_METRICS, leaders: 'sum(admission_leader)' }, alertGap: NO_KUBE_RULE,
+    metrics: { ...ENTRY_METRICS, leaders: 'sum(admission_leader)' },
+    // 정본 경보는 리더 부재가 30초를 넘을 때다. 대기 파드가 그 안에 이어받는 것이 기대 대응이므로 울리지 않아야 맞다
+    quietAlerts: ['admission_leader_absent'],
     invariants: [zero('admitBeforeTurn', '차례 전 입장')],
     checks: [
       staysAtMost('leaders', 1, '리더가 둘이 된 적 없음'),
@@ -182,7 +186,7 @@ const RAW = [
     ],
     watch: [...SPLIT, ...V1_STORES], traffic: 'confirmRate',
     metrics: { ...INVARIANT_METRICS, confirmRate: 'sum(rate(payment_confirm_resolution_seconds_count[20s]))', outboxLag: 'max(outbox_relay_lag_seconds)' },
-    alertGap: BROKER_RULE, invariants: SEAT_INVARIANTS,
+    k8: true, alertGap: BROKER_RULE, invariants: SEAT_INVARIANTS,
     checks: [
       { name: '결제 확정이 멈추지 않음', judge: ({ during }) => { const v = read.metric(during, 'confirmRate'); return !v.length ? unknown('값을 읽지 못했다') : read.min(v) > 0 ? ok(`최소 ${read.min(v).toFixed(2)}건/초`) : fail('확정이 0인 때가 있었다'); } },
       { name: 'Outbox 밀림이 5초 아래로 돌아옴', judge: ({ after }) => { const v = read.metric(after, 'outboxLag'); return !v.length ? unknown('값을 읽지 못했다') : v.at(-1) <= 5 ? ok(`${v.at(-1).toFixed(1)}초`) : fail(`${v.at(-1).toFixed(1)}초`); } },
@@ -201,10 +205,31 @@ const RAW = [
     notCovered: ['외부 합성 점검과 상태 페이지'],
   },
   {
+    id: 'G-13', title: '잘못 낸 입장 일시정지와 되돌리기', stage: 'v1', load: 'queue', minutes: 10, burden: '작음', oneShot: true,
+    fault: { kind: 'runbook-command', ns: V1, preset: 'admission-pause', undo: 'admission-resume' },
+    holdSec: 20, watch: [...SPLIT, w(V1, 'gd-runbook')], traffic: 'entryRate', metrics: { ...ENTRY_METRICS, admitted: 'sum(rate(funnel_stage_total{stage="admitted"}[20s]))' },
+    quietAlerts: ['admission_leader_absent'], invariants: [zero('admitBeforeTurn', '차례 전 입장')],
+    checks: [
+      {
+        name: '명령과 되돌리기가 3초 안에 반영됨',
+        judge: ({ run }) => {
+          const undo = run.recovery?.results?.find((r) => r.op === 'runbook')?.value;
+          const took = [run.injection.handle, undo].map((r) => (r?.applied?.length ? Math.max(...r.applied.map((a) => a.appliedAtMs)) - r.issuedAt : null));
+          if (took.some((ms) => ms === null)) return unknown('받은 답이 없다');
+          // 만들고 서명하는 시간까지 든 값이라 실제 전파보다 길다
+          return Math.max(...took) <= 3_000 ? ok(`${took.join('·')}ms`) : fail(`${took.join('·')}ms`);
+        },
+      },
+      { name: '멈춘 동안 새 입장이 0이 됨', judge: ({ during }) => { const v = read.metric(during, 'admitted'); return !v.length ? unknown('값을 읽지 못했다') : v.at(-1) === 0 ? ok('0') : fail(`${v.at(-1).toFixed(2)}건/초`); } },
+      returns('admitted', '되돌린 뒤 입장이 이어짐'),
+    ],
+    notCovered: ['관제 콘솔에서 내는 명령과 감사 체인(비상 런북 길로 대신한다)'],
+  },
+  {
     id: 'G-14', title: 'purchase-svc 전면 장애', stage: 'v1', load: 'queue', minutes: 12, burden: '중간',
     fault: { kind: 'scale-zero', targets: [w(V1, 'purchase-svc')] },
     holdSec: 90, watch: [...SPLIT, ...V1_STORES], traffic: 'entryRate', metrics: ENTRY_METRICS,
-    alertGap: '홀드 번 레이트 규칙은 purchase-svc가 긁힐 때만 값이 있어, 파드가 모두 없으면 울리지 않는다',
+    alerts: ['purchase_journey_down'],
     invariants: SEAT_INVARIANTS,
     checks: [staysAtMost('entryErrors', 0, '대기열 진입 5xx 0'), { name: '진입이 멈추지 않음', judge: ({ during }) => { const v = read.metric(during, 'entryRate'); return !v.length ? unknown('값을 읽지 못했다') : read.min(v) > 0 ? ok('이어짐') : fail('진입이 0인 때가 있었다'); } }, podsSteady(['bundle', 'admission-ctrl'])],
     notCovered: ['관제 콘솔이 정상인지(이 무대에 ops-svc가 없다)'],
@@ -222,7 +247,7 @@ const RAW = [
     fault: { kind: 'pod-half-kill', ns: 'envoy-gateway-system', selector: 'gateway.envoyproxy.io/owning-gateway-name=gw-fan' },
     holdSec: 60, recoverySec: 60, watch: [w('purchase', 'bundle')],
     requires: [{ kind: 'pods', what: '준비된 gw-fan 프록시 파드', ns: 'envoy-gateway-system', selector: 'gateway.envoyproxy.io/owning-gateway-name=gw-fan', min: 2 }],
-    alertGap: NO_KUBE_RULE,
+    alertGap: '정본이 가용 파드 급감의 기준값과 심각도를 정하지 않아 규칙이 없다',
     checks: [],
     notCovered: ['덜어 낸 503의 수와 Retry-After(게이트웨이로 가는 부하가 따로 있어야 한다)', '노드 확장(문서 인용)'],
   },
@@ -275,6 +300,16 @@ const RAW = [
     notCovered: ['힙 누수를 넣은 파드의 진단 증거(RB-31, 누수를 넣는 판이 없다)', '증거 읽기의 CloudTrail 기록'],
   },
   {
+    id: 'G-25', title: '조용한 실패(결제사 SDK가 뜨지 않음)', stage: 'v1', load: 'sdkBlock', minutes: 16, burden: '중간',
+    fault: { kind: 'sdk-block', selfStarting: true, holds: 'sum(rate(funnel_stage_total{stage="first_hold"}[20s]))', accepts: 'sum(rate(funnel_stage_total{stage="payment_accepted"}[20s]))' },
+    // 부하 도구가 본구간 60초부터 막는다. 그때까지 기다린다
+    proofTimeoutSec: 240, holdSec: 380, detectSec: 360, watch: [...SPLIT, ...V1_STORES], traffic: 'accepted',
+    metrics: { ...INVARIANT_METRICS, accepted: 'sum(rate(funnel_stage_total{stage="payment_accepted"}[20s]))', errors: `sum(rate(http_server_request_duration_seconds_count{service="purchase-svc",status_class="5xx"}[20s])) or vector(0)` },
+    alerts: ['throughput_drop_payment_accept'], quietAlerts: ['slo_onsale_fast_burn:hold', 'slo_onsale_fast_burn:payment_accept', 'slo_onsale_fast_burn:payment_confirm'],
+    invariants: SEAT_INVARIANTS, checks: [staysAtMost('errors', 0, '서버 오류 0(오류 없는 장애)')],
+    recoverySec: 120, notCovered: ['Sentry 새 오류 종류와 결제 화면 되돌리기(RB-33, 실제 브라우저가 있어야 한다)'],
+  },
+  {
     id: 'G-29-failover', title: '세션·캐시 Redis 장애 조치', stage: 'demo', minutes: 8, burden: '작음',
     fault: { kind: 'redis-failover', ns: 'purchase', name: 'demo-valkey' },
     holdSec: 60, watch: [w('purchase', 'bundle'), w('purchase', 'demo-valkey'), w('core', 'identity-svc'), w('core', 'core-svc'), w('core', 'ops-svc')],
@@ -286,7 +321,7 @@ const RAW = [
     id: 'G-29-memory', title: '세션·캐시 Redis 메모리 90%', stage: 'demo', minutes: 6, burden: '작음',
     fault: { kind: 'redis-fill', ns: 'purchase', name: 'demo-valkey', maxMi: 128 },
     holdSec: 60, watch: [w('purchase', 'bundle'), w('purchase', 'demo-valkey'), w('core', 'identity-svc'), w('core', 'core-svc')],
-    alertGap: 'Redis 메모리 85% 경보의 규칙 파일이 저장소에 없다',
+    alertGap: 'Redis 메모리 경보의 원천(CloudWatch DatabaseMemoryUsagePercentage)을 가져오는 작업이 없어 규칙도 없다',
     checks: [podsSteady(['identity-svc', 'core-svc', 'bundle'])],
     notCovered: ['캐시 쓰기 오류가 원본 읽기로 넘어가는지(화면 부하가 있어야 한다)', '지운 키 수 0'],
   },

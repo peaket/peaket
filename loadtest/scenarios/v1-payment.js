@@ -44,6 +44,9 @@ const FAULT_DROP_PCT = pct('FAULT_DROP_PCT');
 const FAULT_DELAY_PCT = pct('FAULT_DELAY_PCT');
 const FAULT_DELAY_MS = envInt('FAULT_DELAY_MS', 16000);
 const ADMIT_WAIT_S = envInt('ADMIT_WAIT_S', 120);
+/** Game Day G-25: 본구간 이때부터 이만큼은 결제사 SDK가 뜨지 않은 화면처럼 결제창 준비까지만 하고 떠난다. 0이면 끈다 */
+const SDK_BLOCK_AT_S = envInt('SDK_BLOCK_AT_S', 0);
+const SDK_BLOCK_S = envInt('SDK_BLOCK_S', 0);
 /** 결제 결과 끝 상태(lib/v1.mjs PAYMENT_TERMINAL: 결과 모름 UNKNOWN은 거쳐 가는 상태라 끝 상태까지 더 묻는다, 재확인 리뷰 3) */
 const TERMINAL = PAYMENT_TERMINAL;
 /** 결제 하나의 마지막 상태(꼬리표 status) */
@@ -159,6 +162,9 @@ export function pay() {
   recordStep('pay_start', payStartStarted, Date.now() - payStartStarted, started.status, jsonOf(started)?.type);
   const attempt = started.status === 201 ? jsonOf(started) : undefined;
   if (!check(started, { '결제 시도 시작 201': () => typeof attempt?.attemptId === 'string' && typeof attempt?.checkout?.orderId === 'string' })) return;
+
+  const mainForMs = exec.scenario.name === 'main' ? Date.now() - exec.scenario.startTime : -1;
+  if (SDK_BLOCK_S > 0 && mainForMs >= SDK_BLOCK_AT_S * 1000 && mainForMs < (SDK_BLOCK_AT_S + SDK_BLOCK_S) * 1000) return;
 
   const authStarted = Date.now();
   const auth = callSim('/sim/authenticate', { orderId: attempt.checkout.orderId, amount: attempt.checkout.amount, orderName: attempt.checkout.orderName }, 'sim_auth', 200);

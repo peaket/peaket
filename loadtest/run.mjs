@@ -1488,7 +1488,7 @@ async function runV1(a, runTag) {
       PER_ROW: grid.perRow,
       ...(a.scenario === 'queue' ? { ENTRY_RATE: a.entryRate, ADMIT_PER_SECOND: a.admitPerSecond } : {}),
       ...(a.scenario === 'seat-hold' ? { RATE: a.rate, MODE: a.mode, HOLD_SIZE: a.holdSize, HOT_COUNT: a.hotCount, PAIRS: a.pairs, RELEASE_MS: a.releaseMs, KEEP: a.keep ? 1 : 0, PREP_TIMEOUT_S: Math.max(300, prepS * 3) } : {}),
-      ...(a.scenario === 'payment' ? { RATE: a.rate, SEATS_PER_ORDER: a.seatsPerOrder, SIM_URL: L.pgSimUrl, FAULT_DROP_PCT: String(a.faultDropPct), FAULT_DELAY_PCT: String(a.faultDelayPct), FAULT_DELAY_MS } : {}),
+      ...(a.scenario === 'payment' ? { ...(a.sdkBlockAtS !== undefined ? { SDK_BLOCK_AT_S: a.sdkBlockAtS, SDK_BLOCK_S: a.sdkBlockS } : {}), RATE: a.rate, SEATS_PER_ORDER: a.seatsPerOrder, SIM_URL: L.pgSimUrl, FAULT_DROP_PCT: String(a.faultDropPct), FAULT_DELAY_PCT: String(a.faultDelayPct), FAULT_DELAY_MS } : {}),
       // F-08-5 T1 모양: purchase 1석·6회전(30초 다시 잡기), 45분 토큰을 36분 코호트로 피한다
       ...(a.scenario === 'soak' ? { TARGET: a.target, RATE: a.rate, DURATION_S: String(a.durationS), PHASE: a.phase, SAMPLE_SEC: String(a.sampleSec), RUN: runTag, CONNECTIONS: String(a.connections ?? 0), HOLD_RATE: String(a.holdRate ?? 0), WS_BASE: 'ws://realtime-gw.realtime-gw.svc.cluster.local:8080', HOLD_SIZE: '1', SEAT_ROTATIONS: String(purchaseSoakShape().rotationsNeeded), SEATS_PER_ORDER: '2', ...(a.target === 'queue-svc' ? { ENTRY_RATE: String(a.rate), ADMIT_PER_SECOND: String(a.admitPerSecond) } : {}), SIM_URL: L.pgSimUrl, ...(simSecret ? { PG_SIMULATOR_SECRET_KEY: simSecret } : {}) } : {}),
       ...(entryPlan ? { RATE: a.rate, ENTRY_VUS: entryPlan.entryVus } : {}),

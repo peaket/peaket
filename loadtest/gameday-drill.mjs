@@ -4,14 +4,15 @@
 //   node loadtest/gameday-drill.mjs check      --drill G-23-redis --lock <잠금 이름>    읽기만 한다
 //   node loadtest/gameday-drill.mjs run        --drill G-23-redis --lock <잠금 이름> [--out <폴더>]
 //   node loadtest/gameday-drill.mjs restore    --stage v1|demo --lock <잠금 이름>        죽은 훈련을 되돌린다
-//   node loadtest/gameday-drill.mjs stage-up   --lock <잠금 이름>                        v1 합본을 역할별로 나누고 경보 규칙을 싣는다
-//   node loadtest/gameday-drill.mjs stage-down --lock <잠금 이름>                        처음 꼴로 되돌린다
+//   node loadtest/gameday-drill.mjs stage-up   --stage v1|demo --lock <잠금 이름>        경보 규칙과 알림 길을 세운다. v1은 합본도 역할별로 나눈다
+//   node loadtest/gameday-drill.mjs stage-down --stage v1|demo --lock <잠금 이름>        처음 꼴로 되돌린다
 // 끝 코드: 통과 0, 미달 1, 판정 못 함·무효 2, 되돌리지 못함 3, 쓰는 법·대상 확인 오류 64
 // 접속 설정과 kubectl은 PEAKET_TOOLS_DIR(기본 .cache/peaket-tools)에 이미 있는 것만 쓴다. 내려받지 않는다.
 import { mkdirSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { DEFAULT_ROOT, ensureTool } from '../tools/local/tools.mjs';
 import { DRILLS, drillOf } from './runner/gameday-drills.mjs';
+import { alertingUp } from './runner/gameday-alerting.mjs';
 import { ENGINE_DEFAULTS, openJournal, runDrill } from './runner/gameday-engine.mjs';
 import { createKube, STAGES } from './runner/gameday-kube.mjs';
 import { stageUp } from './runner/gameday-stage.mjs';
@@ -52,18 +53,23 @@ async function main() {
     return 0;
   }
   if (command === 'restore') return undoJournal(await connect(flags.stage), journalOf('drill', flags.stage));
-  if (command === 'stage-down') return undoJournal(await connect('v1'), journalOf('stage', 'v1'));
+  if (command === 'stage-down') return undoJournal(await connect(flags.stage), journalOf('stage', flags.stage));
   if (command === 'stage-up') {
-    const kube = await connect('v1');
-    const journal = journalOf('stage', 'v1');
+    const kube = await connect(flags.stage);
+    const journal = journalOf('stage', flags.stage);
+    // 이미지를 노드에 싣는 일은 클러스터 도구가 한다. 어느 클러스터인지 불러오기 전에 정해 준다
+    process.env.PEAKET_CLUSTER = STAGES[flags.stage].cluster;
+    const { preloadLocalImages } = await import('../tools/local/cluster.mjs');
     await kube.guard();
-    journal.begin({ stage: 'v1', startedAt: new Date().toISOString() });
+    journal.begin({ stage: flags.stage, startedAt: new Date().toISOString() });
     try {
-      await stageUp(kube, (step) => journal.add(step), (s) => console.log(`- ${s}`));
-      console.log('무대를 나눴다. 훈련이 끝나면 stage-down으로 되돌린다');
+      const add = (step) => journal.add(step);
+      if (flags.stage === 'v1') await stageUp(kube, add, preloadLocalImages, (s) => console.log(`- ${s}`));
+      else await alertingUp(kube, add, { nodeImage: 'peaket/bundle:demo', preload: preloadLocalImages });
+      console.log('무대를 세웠다. 훈련이 끝나면 stage-down으로 되돌린다');
       return 0;
     } catch (e) {
-      console.error(`무대를 나누지 못했다: ${e.message}`);
+      console.error(`무대를 세우지 못했다: ${e.message}`);
       await undoJournal(kube, journal);
       return 3;
     }

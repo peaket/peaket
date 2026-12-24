@@ -12,6 +12,7 @@ import { freemem } from 'node:os';
 import { existsSync, readFileSync } from 'node:fs';
 import { basename, join } from 'node:path';
 import { nodeProcessTools } from './fault-injector.mjs';
+import { notificationsOf } from './gameday-alerting.mjs';
 import { cpuUtilBetween, parseProcStat } from './host-metrics.mjs';
 
 const GiB = 1024 ** 3;
@@ -259,6 +260,27 @@ export function createKube(o) {
     }
   }
 
+  /** 사람에게 간 알림(Alertmanager가 보낸 것). 경보 길을 세우지 않았으면 null */
+  async function notifications() {
+    try {
+      return notificationsOf(JSON.parse(await raw('/api/v1/namespaces/observability/services/gd-alert-log:8080/proxy/log')));
+    } catch {
+      return null;
+    }
+  }
+
+  /** 비상 런북으로 명령 하나를 만들고 두 사람이 서명해 보낸다(제품의 peaket-runbook 코드). 받는 쪽 답을 돌려준다 */
+  async function runbook(ns, preset, eventId) {
+    const holder = await leaseHolder(ns, 'admission-ctrl');
+    const leader = (await podsOf(ns, 'admission-ctrl')).find((p) => p.name === holder);
+    if (!leader?.ip) throw new Error('입장 제어 리더 파드를 찾지 못했다');
+    const pod = await livePod(ns, 'gd-runbook');
+    const out = await kc(ns, ['exec', pod.name, '--', 'node', '/scripts/runbook.mjs', preset, eventId, `${leader.ip}:50061`]);
+    const line = out.split('\n').find((l) => l.startsWith('@@RESULT '));
+    if (!line) throw new Error(`런북이 결과를 내지 않았다: ${out.slice(-200)}`);
+    return JSON.parse(line.slice('@@RESULT '.length));
+  }
+
   const simFault = (code) => `
 const auth = 'Basic ' + Buffer.from(process.env.PG_SIMULATOR_SECRET_KEY + ':').toString('base64');
 const r = await fetch('http://127.0.0.1:' + (process.env.PG_SIMULATOR_PORT ?? 8790) + '/sim/faults', ${code});
@@ -439,6 +461,26 @@ if (!r.ok) throw new Error('HTTP ' + r.status);`;
         return { ok: names.length > 0 && left.length === 0, evidence: left.length ? `아직 긁히는 파드 ${left.length}개` : `${f.name}의 긁기 대상이 0개다` };
       },
     },
+    /** 잘못 낸 명령: 진행 중인 회차 하나의 입장을 멈춘다. 되돌리기는 같은 길로 재개 명령을 보낸다 */
+    'runbook-command': {
+      async inject(f, journal) {
+        const eventId = (await query('admission_target'))[0]?.metric.event_id;
+        if (!eventId) throw new Error('진행 중인 회차가 없다');
+        journal({ op: 'runbook', ns: f.ns, preset: f.undo, eventId });
+        return runbook(f.ns, f.preset, eventId);
+      },
+      async prove(f, r) {
+        return { ok: r.exitCode === 0 && r.applied.length > 0, evidence: `${f.preset}: 끝 코드 ${r.exitCode}, 적용한 파드 ${r.applied.map((a) => a.podName).join(', ') || '없음'}` };
+      },
+    },
+    /** 부하 도구가 --sdk-block-at으로 스스로 만드는 장애. 여기서는 홀드는 이어지고 결제 접수만 끊긴 것을 확인한다 */
+    'sdk-block': {
+      async inject() {},
+      async prove(f) {
+        const [holds, accepts] = [await scalar(f.holds), await scalar(f.accepts)];
+        return { ok: holds > 0 && accepts === 0, evidence: `첫 홀드 ${holds?.toFixed(2) ?? '읽지 못함'}건/초, 결제 접수 ${accepts?.toFixed(2) ?? '읽지 못함'}건/초` };
+      },
+    },
     /** 관리형 장애 조치 대신: 복제본을 붙여 맞춘 뒤 주 노드를 강제로 끝내고, 복제본을 승격해 Service를 옮긴다 */
     'redis-failover': {
       async inject(f, journal) {
@@ -511,6 +553,15 @@ if (!r.ok) throw new Error('HTTP ' + r.status);`;
       await setSelector(s.ns, s.name, s.selector);
     },
     'service-selector': (s) => setSelector(s.ns, s.name, s.selector),
+    async runbook(s) {
+      const r = await runbook(s.ns, s.preset, s.eventId);
+      if (r.exitCode !== 0) throw new Error(`${s.preset} 끝 코드 ${r.exitCode}`);
+      return r;
+    },
+    'delete-rbac': (s) => {
+      if (!['serviceaccount', 'clusterrole', 'clusterrolebinding'].includes(s.kind) || !s.name.startsWith('gd-')) throw new Error(`이 도구가 만든 권한이 아니다: ${s.kind} ${s.name}`);
+      return kc('observability', ['delete', s.kind, name(s.name), '--ignore-not-found']);
+    },
     'delete-service': (s) => kc(s.ns, ['delete', 'svc', name(s.name), '--ignore-not-found']),
     'delete-secret': (s) => kc(s.ns, ['delete', 'secret', name(s.name), '--ignore-not-found']),
     'delete-configmap': (s) => kc(s.ns, ['delete', 'configmap', name(s.name), '--ignore-not-found']),
@@ -522,13 +573,13 @@ if (!r.ok) throw new Error('HTTP ' + r.status);`;
   };
 
   return {
-    stage, now, sleep, guard, preflight, sample, rules,
+    stage, now, sleep, guard, preflight, sample, rules, notifications,
     inject: async (f, journal) => faultOf(f).inject(f, journal),
     prove: async (f, handle) => faultOf(f).prove(f, handle),
     undo: async (step) => {
       const f = UNDO[step.op];
       if (!f) throw new Error(`되돌리는 법을 모르는 단계: ${step.op}`);
-      await f(step);
+      return f(step);
     },
     async recovered(spec) {
       const bad = [];
@@ -540,6 +591,12 @@ if (!r.ok) throw new Error('HTTP ' + r.status);`;
       return { ok: bad.length === 0, evidence: bad.length ? bad.join(', ') : '지켜본 배포가 모두 준비됐다' };
     },
     // 무대 준비(gameday-stage.mjs)가 쓰는 부품
+    /** 다이제스트로만 받아 둔 이미지에 이름표를 붙인다. 이 PC에 없으면 던진다(내려받지 않는다) */
+    async tagImage(digest, tag) {
+      const id = (await rawDocker(['images', '--no-trunc', '--digests', '--format', '{{.Digest}} {{.ID}}'])).split('\n').find((l) => l.startsWith(`${digest} `))?.split(' ')[1];
+      if (!id) throw new Error(`받아 둔 이미지가 없다: ${tag}`);
+      await rawDocker(['tag', id, tag]);
+    },
     kc, deployment, serviceSelector, setSelector, faultKinds: Object.keys(FAULTS), undoOps: Object.keys(UNDO),
   };
 }
