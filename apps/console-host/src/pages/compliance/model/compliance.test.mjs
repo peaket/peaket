@@ -160,7 +160,7 @@ test('C-T74 ①② 등록 화면은 수사협조 공문만 적힌 근거와 형�
     purpose: '부정 예매 조사',
     subjects: [{ kind: 'ACCOUNT_ID', value: 'acc-1' }],
     dataItems: ['BOOKINGS'],
-    checklist: { legalBasisChecked: true, purposeChecked: true, scopeChecked: true, dueChecked: true, courtWarrantAttached: false },
+    checklist: { legalBasisChecked: true, purposeChecked: true, scopeChecked: true, dueChecked: true, courtWarrantAttached: true },
   });
   assert.match(validateDataRequestDraft(draft('수사협조 공문')), /공문만으로는/);
   assert.match(validateDataRequestDraft(draft('사실조회 회신 요청')), /공문만으로는/);

@@ -113,7 +113,8 @@ const requestBody = (o: Record<string, unknown> = {}) => ({
   purpose: '수사 대상자 확인',
   subjects: [{ kind: 'ACCOUNT_ID', value: SUBJECT }],
   dataItems: ['SUBSCRIBER_INFO', 'BOOKINGS'],
-  checklist: { legalBasisChecked: true, purposeChecked: true, scopeChecked: true, dueChecked: true, courtWarrantAttached: false },
+  // 수사기관의 통신이용자정보 요청은 영장이 있어야 받는다(POL-025). 영장 없는 거절은 compliance-data-requests.http.test.ts가 본다
+  checklist: { legalBasisChecked: true, purposeChecked: true, scopeChecked: true, dueChecked: true, courtWarrantAttached: true },
   ...o,
 });
 const incidentBody = (o: Record<string, unknown> = {}) => ({ kind: 'INTRUSION', awareAt: iso(NOW), sensitiveOrUnique: false, externalAccess: false, summary: '서비스 거부 공격으로 접속 장애', ...o });
