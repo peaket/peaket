@@ -16,3 +16,11 @@
 
 - 자동 근거 명령: `corepack pnpm exec playwright test -c playwright.reflow.config.mjs reflow/partner-mobile.spec.mjs --project=chromium-320 --project=chromium-640` → **63 passed (3.2m)**, `reflow/console-seller-review.spec.mjs --project=chromium-default` → **9 passed (1.2m)**.
 - 실패·확인 못 함: 실제 Claude in Chrome·실기기 없음(LCH-130 소유자 몫). LCH-080 T2의 kind Playwright·SCR-065 360/768·파트너 A→B 전환 초기화는 이 확인 범위 밖이다.
+
+## 2026-12-24 다시 확인(LCH-130·LCH-170)
+
+- 까닭: 2026-12-16 뒤에 파트너 화면과 예매 확인서의 중개자 고지가 바뀌었다.
+- 커밋: `eea6a6fa6`(가지 `integrate/2026-12-24-b`). 브라우저와 무대는 위와 같다(Playwright 번들 Chromium 헤드리스, `web`·`partner`·`console` 운영 빌드와 가짜 API).
+- `reflow/partner-mobile.spec.mjs --project=chromium-320 --project=chromium-640` → **65 passed(51.3s)**. SCR-020 판매자 정보, SCR-023, SCR-024와 라이브 개요의 360·768 배치를 본다.
+- `reflow/console-seller-review.spec.mjs --project=chromium-default` → **9 passed(24.1s)**. SCR-065 기본 폭.
+- 확인하지 않은 것: 예매 확인서의 고지 글(단위 시험만), 실기기(소유자 몫), kind 실제 서버(LCH-080).

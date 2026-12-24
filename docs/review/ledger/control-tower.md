@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 176 | 109 | 0 | 0 | 0 | 7 | 0 | 24 | 29 | 345 |
-| 합계 | 176 | 109 | 0 | 0 | 0 | 7 | 0 | 24 | 29 | 345 |
+| B | 177 | 108 | 0 | 0 | 0 | 7 | 0 | 24 | 29 | 345 |
+| 합계 | 177 | 108 | 0 | 0 | 0 | 7 | 0 | 24 | 29 | 345 |
 
 ## docs/features/control-tower.md
 
@@ -60,7 +60,7 @@
 | C-T31 | ① | 제어 입력 없음 표시 | ① purchase-svc 지표 수집을 끊으면 30초 [가정] 안에 위 상태 바가 <입력 없음>이 되고, 경보 패널 '이 회차 판단'에 SEV2가… | 자동 시험 | B | 시험: apps/console-host/src/pages/dashboard/ui/live/live-widgets.test.mjs, apps/console-host/src/shared/api/live/connectio… |
 | C-T31 | ② | 제어 입력 없음 표시 | ② 명령 1은 그대로 ack된다 … 은 명령 쪽) | ID만 | B | 시험: apps/console-host/src/pages/commands/model/auto-resume.test.mjs, apps/console-host/src/pages/dashboard/ui/live/live-… |
 | C-T31 | ③ | 제어 입력 없음 표시 | ③ 지표가 돌아오면 '자동 조절 복귀 확인' 대화상자가 뜨고, 확인 전에는 증액이 없다. 세부 번호는 2026-11-23 F-03-3 계획이 나눴다( … 은… | 자동 시험 | B | 시험: apps/console-host/src/pages/commands/model/auto-resume.test.mjs |
-| C-T32 | ① | 경보 묶기·억제와 패널 두 갈래 | ① SEV2는 Slack·온콜로 가지 않고 … 은 경보 받는 길·Alertmanager 몫) | ID만 | B | 시험: apps/console-host/src/pages/dashboard/model/alert-groups.test.mjs, apps/console-host/src/pages/dashboard/ui/live/liv… |
+| C-T32 | ① | 경보 묶기·억제와 패널 두 갈래 | ① SEV2는 Slack·온콜로 가지 않고 … 은 경보 받는 길·Alertmanager 몫) | 자동 시험 | B | 시험: packages/platform/test-int/alertmanager-routes.int.test.ts |
 | C-T32 | ② | 경보 묶기·억제와 패널 두 갈래 | ② 콘솔에서 SEV1 아래 접힌 줄로 보인다 | 자동 시험 | B | 시험: apps/console-host/src/pages/dashboard/model/alert-groups.test.mjs, apps/console-host/src/pages/dashboard/ui/live/liv… |
 | C-T32 | ③ | 경보 묶기·억제와 패널 두 갈래 | ③ 다른 회차의 경보와 위생 경보는 '플랫폼·위생·법정'에 들어간다 | 자동 시험 | B | 시험: apps/console-host/src/pages/dashboard/model/alert-groups.test.mjs, apps/console-host/src/pages/dashboard/ui/live/liv… |
 | C-T32 | ④ | 경보 묶기·억제와 패널 두 갈래 | ④ SLO 경보 줄의 '실패 사건 보기'는 같은 시간 창의 실패 조건으로 채운 조회를 새 탭으로 연다. 세부 번호는 2026-11-23 F-03-3 계획이… | 자동 시험 | B | 시험: apps/console-host/src/pages/dashboard/ui/live/live-widgets.test.mjs, apps/console-host/src/shared/lib/links.test.mjs |

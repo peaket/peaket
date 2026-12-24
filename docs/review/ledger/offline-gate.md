@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 153 | 96 | 2 | 0 | 0 | 2 | 0 | 19 | 31 | 303 |
-| 합계 | 153 | 96 | 2 | 0 | 0 | 2 | 0 | 19 | 31 | 303 |
+| B | 154 | 96 | 2 | 0 | 0 | 2 | 0 | 19 | 30 | 303 |
+| 합계 | 154 | 96 | 2 | 0 | 0 | 2 | 0 | 19 | 30 | 303 |
 
 ## docs/features/offline-gate.md
 
@@ -27,7 +27,7 @@
 | O-T13 | — | 월렛 오프라인 QR 자체 갱신 | 비행기 모드에서도 월렛이 15초마다 새로 서명한 유효한 QR 코드를 계속 만든다. 화면을 2분 끈 뒤 다시 켜면 다시 보이는 순간 그 시각으로 새로 서명한… | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/qr-v1.test.mjs |
 | O-T14 | — | 스캐너 접근성 및 직관성 | 검표 판정 결과를 색상, 아이콘, 텍스트, 비프음, 햅틱 진동으로 동시에 알려 주고, 화면 낭독기(화면의 글자를 소리로 읽어 주는 프로그램)로 판정 결과를… | 자동 시험 | B | 시험: apps/scanner/test/feedback.test.ts, tools/web-checks/scanner-scan/scan.spec.mjs |
 | O-T15 | — | 회차별 재입장 정책 동적 반영 | 재입장 허용 회차는 OUT → IN을 정상 처리하고, 불허 회차는 두 번째 IN을 거부한다. 오픈 뒤 정책 완화가 다음 변경분(60초)에 스캐너에 반영된다. | 자동 시험 | B | 시험: apps/scanner/test/package-state.test.ts, services/ticket-svc/test-int/scanner-f054.int.test.ts 외 1곳 |
-| O-T16 | — | 입장 시작 후 예매 취소 건 방어 | 취소하자마자 폐기 목록에 오른다. 오프라인 스캐너가 통과시킨 건은 업로드 뒤 '취소 뒤 입장' 이상 표시가 붙고, CS 확인으로 취소가 무효로 확정된다. | 빈칸 | B | — |
+| O-T16 | — | 입장 시작 후 예매 취소 건 방어 | 취소하자마자 폐기 목록에 오른다. 오프라인 스캐너가 통과시킨 건은 업로드 뒤 '취소 뒤 입장' 이상 표시가 붙고, CS 확인으로 취소가 무효로 확정된다. | 자동 시험 | B | 시험: services/ticket-svc/test-int/scanner-gate.int.test.ts, services/ticket-svc/test/scanner-gate.test.ts |
 | O-T17 | — | 스캔 로그의 현장 스태프 감사 추적 | 모든 `scan_event` 레코드에 서버가 세션으로 정한 `staff_account_id`가 기록되고, 스캐너 로컬 화면과 저장소에는 관람객 개인정보가… | 빈칸 | B | — |
 | O-T18 | — | 양도 수락과 스캔 동시 경합 | 입장 시작 전에 받는 사람의 수락과 보낸 사람 QR의 온라인 스캔 수신이 겹치면, 행 잠금으로 하나만 성공한다. 스캔이 먼저면 수락은 409이고, 수락이 먼저면… | 자동 시험 | B | 시험: services/ticket-svc/test-int/accept-after-scan.int.test.ts, services/ticket-svc/test/accept-after-scan.test.ts 외 1곳 |
 | O-T19 | — | 돌려주기·양도 회수 키 교체 | 입장 시작 전에 돌려주기나 회수를 하면, 변경분이 반영된 뒤 받은 사람의 QR은 거부되고 결제자 기기의 새 키로 입장된다. | 자동 시험 | B | 시험: tools/web-checks/scanner-k10/k10-measure.spec.mjs |
