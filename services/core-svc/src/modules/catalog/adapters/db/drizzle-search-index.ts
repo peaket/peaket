@@ -37,7 +37,7 @@ import {
   type SearchQuery,
 } from '../../domain/search.js';
 import { hasOpenPresale, productionBadges, queueOrder, type ProductionBadge } from '../../domain/event-detail.js';
-import { documentOfRow, rowsOf, type DocumentRow } from './search-rows.js';
+import { CandidateDocument, documentOfRow, rowsOf, type CandidateRow, type DocumentRow } from './search-rows.js';
 
 /** 검색 질의 시간 상한(docs/features/search.md:242, 300ms [가정]) */
 export const SEARCH_STATEMENT_TIMEOUT_MS = 300;
@@ -128,11 +128,19 @@ const SALE_RANK = sql.raw(`case sale_status when 'ON_SALE' then 0 when 'ALL_HELD
 // 도메인은 nextOpenAt(ISO 글) ?? periodStart(날짜 글) ?? '9999-12-31'을 글로 견준다. 같은 글을 만들어 바이트 차례로 견준다
 const OPEN_KEY = sql.raw(`coalesce(to_char(next_open_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), period_start::text, '9999-12-31') collate "C"`);
 
-// 후보 줄에서 읽는 칸(DocumentRow). 쓰지 않는 artist_ids(jsonb)·updated_version은 읽지 않고, 시각은 toISOString과 같은 꼴(UTC 밀리초 'Z')의 글로 받아
-// 줄마다 다시 해석하지 않는다(후보 수천 줄의 해석 비용, ADR-0271 결정 23). 날짜는 'YYYY-MM-DD' 글이다
+// 카드 여러 개를 ID로 읽을 때의 칸(DocumentRow). 쓰지 않는 artist_ids(jsonb)·updated_version은 읽지 않고, 시각은 toISOString과 같은 꼴(UTC 밀리초 'Z')의 글로 받아
+// 줄마다 다시 해석하지 않는다(ADR-0271 결정 23). 날짜는 'YYYY-MM-DD' 글이다
 const DOCUMENT_COLUMNS = sql.raw(
   `d.production_id, d.representative_event_id, d.title, d.genre, d.place_id, d.place_name, d.artists, d.aliases, d.period_start::text as period_start, d.period_end::text as period_end, to_char(d.next_open_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as next_open_at, d.next_open_event_id, d.sale_status, to_char(d.sale_ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') as sale_ends_at, d.min_price, d.interest, d.poster_image_id, d.poster_alt`,
 );
+
+// 후보 줄(수천 줄)에서 읽는 칸(CandidateRow). 카드·필터 칸은 card 한 칸에 묶는다. 배열 차례는 search-rows의 cardColumnsOf와 같다
+const CANDIDATE_COLUMNS = sql.raw(
+  `d.production_id, d.title, d.place_name, d.artists, d.aliases, d.sale_status, d.interest, json_build_array(d.representative_event_id, d.genre, d.place_id, d.period_start, d.period_end, to_char(d.next_open_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), d.next_open_event_id, to_char(d.sale_ends_at at time zone 'UTC', 'YYYY-MM-DD"T"HH24:MI:SS.MS"Z"'), d.min_price, d.poster_image_id, d.poster_alt)::text as card`,
+);
+
+// 모은 공연 ID로 기본 키를 찾는다. join으로 쓰면 PostgreSQL이 ID 수를 수만으로 어림해 search_document 전체를 해시로 만든다(HOT-490-search20k)
+const ID_IN_IDS = sql.raw(`d.production_id = any(array(select id from ids))`);
 
 const hasFilters = (q: SearchQuery): boolean => q.genre !== undefined || (q.placeId?.length ?? 0) > 0 || q.artistId !== undefined || q.dateFrom !== undefined || q.dateTo !== undefined || q.status !== undefined;
 
@@ -247,7 +255,7 @@ export class DrizzleSearchIndex implements SearchIndex {
     const index: Array<DocumentIndex[number]> = [];
     for (let i = 0; i < rows.length; i += SEARCH_YIELD_ROWS) {
       if (i > 0) await yieldToIo();
-      const part = rows.slice(i, i + SEARCH_YIELD_ROWS).map((r) => documentOfRow(r, this.origin));
+      const part = rows.slice(i, i + SEARCH_YIELD_ROWS).map((r) => new CandidateDocument(r, this.origin));
       candidates.push(...part);
       index.push(...indexDocuments(part, this.o.keysOf));
     }
@@ -275,7 +283,7 @@ export class DrizzleSearchIndex implements SearchIndex {
       const index: Array<DocumentIndex[number]> = [];
       for (let i = 0; i < rows.length; i += SEARCH_YIELD_ROWS) {
         if (i > 0) await yieldToIo();
-        const part = rows.slice(i, i + SEARCH_YIELD_ROWS).map((r) => documentOfRow(r, this.origin));
+        const part = rows.slice(i, i + SEARCH_YIELD_ROWS).map((r) => new CandidateDocument(r, this.origin));
         candidates.push(...part);
         index.push(...indexDocuments(part, this.o.keysOf));
       }
@@ -324,14 +332,14 @@ export class DrizzleSearchIndex implements SearchIndex {
    * 아티스트 줄은 artist_ids). 갈래마다 따로 찾아 union으로 합치고 공연 줄마다 도는 하위 계획을 두지 않는다(ADR-0271 결정 22).
    * 빈 갈래는 질의에 넣지 않는다
    */
-  async #documentsFor(tx: DbTransaction, t: GradedTargets): Promise<DocumentRow[]> {
+  async #documentsFor(tx: DbTransaction, t: GradedTargets): Promise<CandidateRow[]> {
     const branches: SQL[] = [];
     if (t.productions.length > 0) branches.push(sql`select unnest(${sql.param(t.productions)}::uuid[]) as id`);
     if (t.places.length > 0) branches.push(sql`select p.production_id as id from search_document p where p.place_id = any(${sql.param(t.places)}::uuid[])`);
     if (t.artists.length > 0)
       branches.push(sql`select a.production_id as id from search_document a cross join lateral jsonb_array_elements_text(a.artist_ids) x(artist_id) where x.artist_id = any(${sql.param(t.artists)}::text[])`);
     if (branches.length === 0) return [];
-    return rowsOf<DocumentRow>(await tx.execute(sql`with ids as (${sql.join(branches, sql` union `)}) select ${DOCUMENT_COLUMNS} from search_document d join ids on d.production_id = ids.id`));
+    return rowsOf<CandidateRow>(await tx.execute(sql`with ids as (${sql.join(branches, sql` union `)}) select ${CANDIDATE_COLUMNS} from search_document d where ${ID_IN_IDS}`));
   }
 
   /** 검색어가 없을 때: 필터를 건 정렬 질의의 한 쪽과 1,001줄까지 센 전체 수 */
@@ -431,28 +439,30 @@ export class DrizzleSearchIndex implements SearchIndex {
    * 입력이 낱자·초성에 든 이름 줄의 공연(공연명·다른 이름이면 그 공연, 아티스트·공연장이면 그 이름을 가진 공연).
    * 이름 줄은 한 번만 모으고(hit, 두 번 넘게 쓰여 한 번만 계산된다) 갈래마다 따로 찾아 공연 ID로 합친다(ADR-0271 결정 22, docs/data.md '공연 검색' 줄):
    * 공연명·다른 이름은 공연 기본 키, 공연장은 search_document_place_idx, 아티스트는 걸린 아티스트 ID를 한 번 모은 해시 집합과 artist_ids 원소의 겹침
-   * (search_document 훑기 한 번 + 줄마다 배열 풀기 + Hash Semi Join. ?| 배열 비교보다 공연 1만에서 약 4.5배 빠르다, BAT-166 구현 메모).
+   * (search_document 훑기 한 번 + 줄마다 배열 풀기 + 해시 결합. ?| 배열 비교보다 공연 1만에서 약 4.5배 빠르다, BAT-166 구현 메모).
+   * 걸린 아티스트가 없으면 exists가 훑기를 시작하기 전에 막는다(없는 말·공연명으로만 맞는 말이 공연 수에 비례해 느려지지 않게, HOT-490-search20k).
    * 공연 줄마다 되풀이되는 하위 계획(SubPlan)을 두지 않는다. union이 겹침을 없애 여러 갈래로 맞은 공연도 한 번이다
    */
-  async #candidates(tx: DbTransaction, keys: readonly QueryKeys[]): Promise<DocumentRow[]> {
+  async #candidates(tx: DbTransaction, keys: readonly QueryKeys[]): Promise<CandidateRow[]> {
     if (keys.length === 0) return [];
     const conds: SQL[] = [];
     for (const k of keys) {
       conds.push(sql`t.jamo like ${`%${escapeLike(k.jamo)}%`} escape '\\'`);
       if (k.chosung !== null) conds.push(sql`t.chosung like ${`%${escapeLike(k.chosung)}%`} escape '\\'`);
     }
-    const rows = rowsOf<DocumentRow>(
+    const rows = rowsOf<CandidateRow>(
       await tx.execute(sql`
         with hit as (select distinct t.kind, t.target_id from search_term t where ${sql.join(conds, sql` or `)}),
         ids as (
           select target_id as id from hit where kind = 'PRODUCTION'
           union
-          select p.production_id from search_document p where p.place_id in (select target_id from hit where kind = 'PLACE')
+          select p.production_id from search_document p where p.place_id = any(array(select target_id from hit where kind = 'PLACE'))
           union
           select a.production_id from search_document a cross join lateral jsonb_array_elements_text(a.artist_ids) x(artist_id)
-          where x.artist_id in (select target_id::text from hit where kind = 'ARTIST')
+          join (select distinct target_id::text as artist_id from hit where kind = 'ARTIST') h on h.artist_id = x.artist_id
+          where exists (select 1 from hit where kind = 'ARTIST')
         )
-        select ${DOCUMENT_COLUMNS} from search_document d join ids on d.production_id = ids.id`),
+        select ${CANDIDATE_COLUMNS} from search_document d where ${ID_IN_IDS}`),
     );
     return rows;
   }

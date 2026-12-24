@@ -98,3 +98,95 @@ export function termOfRow(r: TermRow): SearchTermRow {
     updatedVersion: Number(r.updated_version),
   };
 }
+
+type CardColumn = 'representative_event_id' | 'genre' | 'place_id' | 'period_start' | 'period_end' | 'next_open_at' | 'next_open_event_id' | 'sale_ends_at' | 'min_price' | 'poster_image_id' | 'poster_alt';
+
+/** 후보 줄: 등급·순위에 늘 쓰는 칸은 따로, 나머지(카드·필터 칸)는 card 한 칸에 JSON 배열 글로 묶는다 */
+export interface CandidateRow extends Omit<DocumentRow, CardColumn> {
+  card: string;
+}
+
+/** card 칸을 푼다. 차례는 drizzle-search-index의 CANDIDATE_COLUMNS와 같다 */
+function cardColumnsOf(text: string): Pick<DocumentRow, CardColumn> {
+  const [representative_event_id, genre, place_id, period_start, period_end, next_open_at, next_open_event_id, sale_ends_at, min_price, poster_image_id, poster_alt] = JSON.parse(text) as [
+    string | null,
+    string,
+    string | null,
+    string | null,
+    string | null,
+    string | null,
+    string | null,
+    string | null,
+    number | null,
+    string | null,
+    string | null,
+  ];
+  return { representative_event_id, genre, place_id, period_start, period_end, next_open_at, next_open_event_id, sale_ends_at, min_price, poster_image_id, poster_alt };
+}
+
+/**
+ * 후보 공연 하나. 카드·필터 칸은 처음 쓸 때 푼다.
+ * 후보는 수천 줄이고 카드로 나가는 것은 그 쪽 20줄과 맨 위 하나라, 줄마다 열여덟 칸을 드라이버가 따로 해석하면 주 스레드를 많이 쓴다(ADR-0271 결정 23, HOT-490-search20k)
+ */
+export class CandidateDocument implements SearchDocument {
+  readonly productionId: string;
+  readonly title: string;
+  readonly aliases: string[];
+  readonly artists: SearchDocument['artists'];
+  readonly placeName: string | undefined;
+  readonly saleStatus: SearchDocument['saleStatus'];
+  readonly popularity: number;
+  readonly #row: CandidateRow;
+  readonly #origin: string;
+  #whole: SearchDocument | undefined;
+
+  constructor(row: CandidateRow, origin: string) {
+    this.productionId = row.production_id;
+    this.title = row.title;
+    this.aliases = row.aliases ?? [];
+    this.artists = (row.artists ?? []).filter((a) => a.name !== '');
+    this.placeName = row.place_name || undefined;
+    this.saleStatus = publicSaleStatusOf(row.sale_status);
+    this.popularity = Number(row.interest ?? 0);
+    this.#row = row;
+    this.#origin = origin;
+  }
+
+  get #document(): SearchDocument {
+    return (this.#whole ??= documentOfRow({ ...this.#row, ...cardColumnsOf(this.#row.card) }, this.#origin));
+  }
+
+  get eventId() {
+    return this.#document.eventId;
+  }
+  get genre() {
+    return this.#document.genre;
+  }
+  get placeId() {
+    return this.#document.placeId;
+  }
+  get posterUrl() {
+    return this.#document.posterUrl;
+  }
+  get posterAlt() {
+    return this.#document.posterAlt;
+  }
+  get periodStart() {
+    return this.#document.periodStart;
+  }
+  get periodEnd() {
+    return this.#document.periodEnd;
+  }
+  get nextOpenAt() {
+    return this.#document.nextOpenAt;
+  }
+  get nextOpenEventId() {
+    return this.#document.nextOpenEventId;
+  }
+  get saleEndsAt() {
+    return this.#document.saleEndsAt;
+  }
+  get minPrice() {
+    return this.#document.minPrice;
+  }
+}

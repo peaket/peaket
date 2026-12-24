@@ -206,4 +206,58 @@ describe('자동완성 사전 증분 갱신', () => {
     expect(src.calls() - before).toBe(0);
     expect(ids(dict, '루멘')).toEqual(['p1', 'p2', 'p3']);
   });
+
+  test('SR-T13 ① 새 판의 색인은 요청이 아니라 갱신이 나눠 만들고, 만드는 동안에는 지난 판이 온전히 답한다', async () => {
+    const src = new FakeSource(1);
+    // 한 번에 만들면 수백 ms 걸리는 크기를 흉내 낸다(이름 1,200줄이면 여러 번 쉰다)
+    for (let i = 0; i < 1_200; i++) src.put(1, `p${i}`, `루멘 공연 ${i}`, [{ id: `t${i}`, name: `루멘 공연 ${i}` }]);
+    const clock = fakeClock({ now: T0 });
+    // 쉬는 자리마다 다른 요청이 끼어든 것처럼 사전을 들여다본다
+    let seen: { ready: boolean; version: number; old: ReturnType<typeof ids>; fresh: ReturnType<typeof ids> }[] = [];
+    const dict: SuggestionDictionary = new SuggestionDictionary(src, clock, async () => {
+      seen.push({ ready: dict.ready, version: dict.version, old: ids(dict, '루멘 공연 777'), fresh: ids(dict, '은하') });
+    });
+
+    await dict.refresh();
+    expect(seen.length).toBeGreaterThan(1);
+    // 처음 읽는 동안에는 준비 전이고 후보가 없다
+    expect(new Set(seen.map((x) => JSON.stringify(x)))).toEqual(new Set([JSON.stringify({ ready: false, version: 0, old: [], fresh: [] })]));
+    expect(ids(dict, '루멘 공연 777')).toEqual(['p777']);
+
+    seen = [];
+    src.v = 2;
+    src.removeDocument(2, 'p777');
+    src.put(2, 'px', '은하 투어', [{ id: 'tx', name: '은하 투어' }]);
+    clock.advance(CHECK_MS);
+    await dict.refresh();
+    expect(seen.length).toBeGreaterThan(1);
+    expect(new Set(seen.map((x) => JSON.stringify(x)))).toEqual(new Set([JSON.stringify({ ready: true, version: 1, old: ['p777'], fresh: [] })]));
+    expect([dict.version, ids(dict, '루멘 공연 777'), ids(dict, '은하')]).toEqual([2, [], ['px']]);
+
+    // 요청은 색인을 만들지 않는다(쉬는 자리가 늘지 않는다)
+    const pauses = seen.length;
+    dict.suggest('루멘');
+    dict.correct('루맨 공연 1');
+    dict.keysOf('은하 투어');
+    expect(seen.length).toBe(pauses);
+  });
+
+  test('SR-T13 ① 공연 줄만 바뀐 판(이름 줄 그대로)도 끝난 공연을 자동완성에서 빼고 나머지는 그대로 답한다', async () => {
+    const src = new FakeSource(1);
+    src.put(1, 'p1', '루멘 콘서트', [{ id: 't1', name: '루멘 콘서트' }]);
+    src.put(1, 'p2', '루멘 앙코르', [{ id: 't2', name: '루멘 앙코르' }]);
+    const clock = fakeClock({ now: T0 });
+    const dict = new SuggestionDictionary(src, clock);
+    await dict.refresh();
+    expect(ids(dict, '루멘')).toEqual(['p1', 'p2']);
+
+    // 1분 정리가 판매 상태만 고친 꼴이다
+    src.v = 2;
+    src.docs.set('p1', { doc: { ...doc('p1', '루멘 콘서트'), saleStatus: 'ENDED' }, version: 2 });
+    clock.advance(CHECK_MS);
+    expect(await dict.refresh()).toEqual({ version: 2, full: false, applied: 1, removed: 0 });
+    expect(ids(dict, '루멘')).toEqual(['p2']);
+    // 오타 제안은 끝난 공연까지 본다(지금 규칙 그대로)
+    expect(dict.correct('루멘 콘서투')).toBe('루멘 콘서트');
+  });
 });

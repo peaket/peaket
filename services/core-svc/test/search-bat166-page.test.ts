@@ -10,6 +10,7 @@ import type { Database } from '@peaket/platform';
 import { DrizzleSearchIndex, SuggestionDictionary, type DictionarySnapshot, type SearchDictionarySource, type SearchDocument, type SearchTermRow } from '../src/modules/catalog/index.js';
 import { firstSorted, searchDocuments, type NameKeysLookup, type SearchQuery } from '../src/modules/catalog/domain/search.js';
 import type { DocumentRow } from '../src/modules/catalog/adapters/db/search-rows.js';
+import { candidateRow } from './candidate-row.js';
 
 const PAGE = 20;
 const CAP = 1_000;
@@ -151,7 +152,7 @@ function fakeDb(rows: DocumentRow[]): Database {
   return {
     transaction: async <T>(fn: (t: unknown) => Promise<T>): Promise<T> => {
       const mine = ++tx;
-      return fn({ execute: async () => ({ rows: mine === 1 ? rows : [] }) });
+      return fn({ execute: async () => ({ rows: mine === 1 ? rows.map(candidateRow) : [] }) });
     },
   } as unknown as Database;
 }
@@ -230,7 +231,7 @@ function routedDb(routes: Array<{ key: string; rows: DocumentRow[] }>): Database
         execute: async (query: unknown) => {
           const text = strings(query).join('\n');
           if (!/search_term/.test(text)) return { rows: [] };
-          return { rows: routes.find((r) => text.includes(r.key))?.rows ?? [] };
+          return { rows: (routes.find((r) => text.includes(r.key))?.rows ?? []).map(candidateRow) };
         },
       }),
   } as unknown as Database;

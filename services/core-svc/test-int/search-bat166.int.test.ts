@@ -182,9 +182,11 @@ describe('A1·A2 후보 질의 모양(ADR-0271 결정 22)', () => {
     try {
       const index = new DrizzleSearchIndex(searchDb, 'https://img.test');
       // 아티스트 이름으로 맞는 것(공연 10개)과 공연장 이름으로 맞는 것(공연 100개)
-      for (const [input, want] of [
-        ['아티스트007', 10],
-        ['공연장07', 100],
+      // 셋째 값은 아티스트 배열을 푸는 훑기가 돌아야 하는가: 아티스트 이름에 맞지 않은 입력은 공연 수만큼 풀지 않는다(HOT-490-search20k)
+      for (const [input, want, unnests] of [
+        ['아티스트007', 10, true],
+        ['공연장07', 100, false],
+        ['일반 공연 1999', 1, false],
       ] as const) {
         sent.length = 0;
         const out = await index.search(query(input));
@@ -199,6 +201,8 @@ describe('A1·A2 후보 질의 모양(ADR-0271 결정 22)', () => {
           // 부모 관계가 SubPlan인 노드는 한 번까지만 돈다(InitPlan은 된다). 공연 줄마다 돌면 Actual Loops가 공연 수다
           const repeated = all.filter((n) => n['Parent Relationship'] === 'SubPlan' && (n['Actual Loops'] ?? 0) > 1).map((n) => `${n['Subplan Name'] ?? ''} ${n['Node Type']} loops=${n['Actual Loops']}`);
           expect(repeated, input).toEqual([]);
+          const unnest = all.filter((n) => n['Node Type'] === 'Function Scan').map((n) => (n['Actual Loops'] ?? 0) > 0);
+          expect(unnest, `${input}: 아티스트 배열 풀기`).toEqual([unnests]);
         }
       }
     } finally {
@@ -220,6 +224,25 @@ describe('A1·A2 후보 질의 모양(ADR-0271 결정 22)', () => {
     const seen: string[] = [];
     for (let page = 1; page <= 5; page++) seen.push(...ids((await index.search(query('공연장07', { page }))).items));
     expect(seen.sort()).toEqual(BULK_IDS.filter((_, n) => n % 20 === 7).sort());
+  });
+});
+
+describe('후보 줄의 카드 칸(HOT-490-search20k)', () => {
+  test('SR-T13 ① 묶어 읽은 후보 줄의 카드가 검색 표를 칸마다 읽은 목록의 카드와 칸·값까지 같고, 묶은 칸으로 거르고 정렬해도 맞다', async () => {
+    const index = new DrizzleSearchIndex(admin, 'https://img.test');
+    const id = CASE['무아티스트']![0]!;
+    // 빈 칸이 하나도 없게 채운다(차례가 어긋나면 값이 엇갈린다)
+    await admin.pool.query(`update search_document set min_price = 45000, poster_image_id = $2, poster_alt = '무대 사진', next_open_at = $3, next_open_event_id = $4 where production_id = $1`, [id, randomUUID(), new Date(now + 5 * D), randomUUID()]);
+    const [place] = (await admin.pool.query('select place_id from search_document where production_id = $1', [id])).rows as { place_id: string }[];
+    // 검색어 없는 목록은 칸을 하나씩 읽는 길이다. 오픈이 가장 이른 공연이 맨 앞이 아닐 수 있어 공연장으로 좁혀 찾는다
+    const listed = [];
+    for (let page = 1; page <= 6; page++) listed.push(...(await index.search(query('', { placeId: [place!.place_id], page }))).items);
+    const want = listed.find((x) => x.productionId === id);
+    expect(want).toMatchObject({ minPrice: 45_000, posterAlt: '무대 사진', nextOpenAt: new Date(now + 5 * D).toISOString() });
+    const found = await index.search(query('무아티스트', { placeId: [place!.place_id], genre: '콘서트', dateFrom: want!.periodStart!, dateTo: want!.periodEnd!, sort: 'OPEN_SOON' }));
+    expect(found.items).toEqual([want]);
+    expect((await index.search(query('무아티스트', { placeId: [randomUUID()] }))).items).toEqual([]);
+    expect((await index.search(query('무아티스트', { genre: '연극' }))).items).toEqual([]);
   });
 });
 

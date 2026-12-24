@@ -11,6 +11,7 @@ import { PgDialect } from 'drizzle-orm/pg-core';
 import { describe, expect, test } from 'vitest';
 import { DrizzleSearchIndex } from '../src/modules/catalog/adapters/db/drizzle-search-index.js';
 import { matchGrades, matchStagesOf, nameGradeOf, type SearchQuery } from '../src/modules/catalog/domain/search.js';
+import { candidateRow } from './candidate-row.js';
 
 const NOW = new Date('2026-11-20T00:00:00.000Z');
 const ORIGIN = 'https://img.test';
@@ -106,7 +107,7 @@ function answer(m: FakeModel, text: string, params: unknown[]): unknown[] {
         else if (r.kind === 'PLACE') for (const d of m.docs) if (d.placeId === r.target_id) ids.add(d.productionId);
         else for (const d of m.docs) if (d.artists?.some((a) => a.artistId === r.target_id)) ids.add(d.productionId);
       }
-      return m.docs.filter((d) => ids.has(d.productionId)).map(rowOf);
+      return m.docs.filter((d) => ids.has(d.productionId)).map((d) => candidateRow(rowOf(d)));
     }
     return rows;
   }
@@ -114,7 +115,7 @@ function answer(m: FakeModel, text: string, params: unknown[]): unknown[] {
     const targets = new Set(params.flatMap((p) => (Array.isArray(p) ? p : [])) as string[]);
     return m.docs
       .filter((d) => targets.has(d.productionId) || (d.placeId !== undefined && targets.has(d.placeId)) || (d.artists ?? []).some((a) => targets.has(a.artistId)))
-      .map(rowOf);
+      .map((d) => candidateRow(rowOf(d)));
   }
   // 오타 제안 원천(사전을 넘겨받지 않은 어댑터만): 공연명 줄
   if (/select display_name as title/.test(text)) return m.terms.filter((t) => t.kind === 'PRODUCTION').map((t) => ({ title: t.name, production_id: t.targetId }));

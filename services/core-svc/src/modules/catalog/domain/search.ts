@@ -753,20 +753,41 @@ interface KeyRef {
   id: string;
 }
 
-interface DictIndex {
+/** 이름 줄에서 만든 색인(이름 줄이 바뀔 때만 다시 만든다) */
+interface NameIndex {
   /** 낱자 키(이름 전체·낱말부터 끝까지) 정렬 배열. 앞부분 일치는 이분 탐색으로 찾는다(§4.4) */
   jamo: KeyRef[];
   chosung: KeyRef[];
   /** 띄어쓰기 없앤 값의 두 글자 조각 → 줄 ID(중간 일치 후보, §4.4) */
   bigram: Map<string, string[]>;
+  /** 이름 글 → 비교 값(검색 어댑터가 후보 공연의 이름 비교 값을 다시 만들지 않게, ADR-0271 결정 23). 크기는 이름 줄 수 이하다 */
+  byName: Map<string, NameKeys>;
+}
+
+/** 공연 줄에서 만든 색인 */
+interface DocumentSets {
   live: Set<string>;
   liveArtists: Set<string>;
   livePlaces: Set<string>;
   /** 오타 제안용 공연명 비교 값(모든 문서, correct가 쓴다) */
   titles: TitleKey[];
-  /** 이름 글 → 비교 값(검색 어댑터가 후보 공연의 이름 비교 값을 다시 만들지 않게, ADR-0271 결정 23). 크기는 이름 줄 수 이하다 */
-  byName: Map<string, NameKeys>;
 }
+
+type DictIndex = NameIndex & DocumentSets;
+
+interface DictState {
+  docs: ReadonlyMap<string, SearchDocument>;
+  terms: ReadonlyMap<string, DictEntry>;
+  index: DictIndex;
+  version: number;
+}
+
+const emptyIndex = (): DictIndex => ({ jamo: [], chosung: [], bigram: new Map(), byName: new Map(), live: new Set(), liveArtists: new Set(), livePlaces: new Set(), titles: [] });
+
+/** 색인을 이만큼씩 만들고 쉰다 [가정]. 이름 비교 값 500개 만들기가 붐비는 PC에서 약 50ms 이하다(HOT-490-search20k) */
+const DICTIONARY_STEP = 500;
+/** 쌓인 I/O(요청·DB 답)를 먼저 돌린 뒤 잇는다 */
+const nextTurn = (): Promise<void> => new Promise((resolve) => setImmediate(resolve));
 
 type Kind = SearchTermRow['kind'];
 type KindMatches = Record<Kind, NameMatch<NameItem>[]>;
@@ -806,23 +827,23 @@ function prefixIds(keys: readonly KeyRef[], prefix: string, out: Set<string>): v
  * 한 스냅숏의 줄은 지금 남은 줄이므로 지운 표시를 먼저 반영하고 줄을 넣는다(같은 판 안에서 지우고 다시 넣은 이름이 남는다).
  */
 export class SuggestionDictionary {
-  #docs = new Map<string, SearchDocument>();
-  #terms = new Map<string, DictEntry>();
-  #version = 0;
+  /** 지금 답하는 데 쓰는 자료와 색인. 새 판은 다 만든 뒤 통째로 바꿔 끼운다(만드는 동안에는 지난 판이 답한다) */
+  #state: DictState = { docs: new Map(), terms: new Map(), index: emptyIndex(), version: 0 };
   #loaded = false;
   #checkedAt = Number.NEGATIVE_INFINITY;
   #readAt = Number.NEGATIVE_INFINITY;
-  #index: DictIndex | undefined;
   #running: Promise<{ version: number; full: boolean; applied: number; removed: number }> | undefined;
   #onLoad: (() => void)[] = [];
 
+  /** pause: 색인을 만들다가 쌓인 요청·DB 답을 먼저 돌리는 함수 */
   constructor(
     readonly source: SearchDictionarySource,
     readonly clock: DictionaryClock,
+    private readonly pause: () => Promise<void> = nextTurn,
   ) {}
 
   get version(): number {
-    return this.#version;
+    return this.#state.version;
   }
 
   /** 처음 통째로 읽기를 마쳤는가(그 전에는 자동완성이 빈 후보·no-store로 답한다. 준비 확인에는 넣지 않는다, ADR-0271 결정 14) */
@@ -838,7 +859,7 @@ export class SuggestionDictionary {
 
   /** 이름 항목 수(search_term 줄 수와 같다) */
   get entries(): number {
-    return this.#terms.size;
+    return this.#state.terms.size;
   }
 
   /** 마지막으로 원천을 읽은 시각(ms). 읽은 적이 없으면 undefined */
@@ -858,36 +879,22 @@ export class SuggestionDictionary {
 
   async #refresh(): Promise<{ version: number; full: boolean; applied: number; removed: number }> {
     const now = this.clock.now();
-    const idle = { version: this.#version, full: false, applied: 0, removed: 0 };
+    const version = this.#state.version;
+    const idle = { version, full: false, applied: 0, removed: 0 };
     if (now - this.#checkedAt < DICTIONARY_CHECK_MS) return idle;
     // 원천이 실패해도 10초 동안은 다시 부르지 않는다(DB가 아플 때 요청마다 두드리지 않게)
     this.#checkedAt = now;
     let full = !this.#loaded;
     if (!full) {
       const v = await this.source.version();
-      if (v === this.#version) return idle;
-      full = v < this.#version || v - this.#version > DICTIONARY_FULL_JUMP || now - this.#readAt > DICTIONARY_FULL_AGE_MS;
+      if (v === version) return idle;
+      full = v < version || v - version > DICTIONARY_FULL_JUMP || now - this.#readAt > DICTIONARY_FULL_AGE_MS;
     }
-    const snap = await this.source.read(full ? null : this.#version);
+    const snap = await this.source.read(full ? null : version);
+    this.#state = await this.#next(snap);
     this.#readAt = now;
-    if (snap.full) {
-      this.#docs = new Map(snap.documents.map((d) => [d.productionId, d]));
-      this.#terms = new Map(snap.terms.map((t) => [t.id, { row: t, keys: nameKeys(t.displayName) }]));
-    } else {
-      for (const r of snap.removals) {
-        if (r.kind === 'DOCUMENT') this.#docs.delete(r.targetId);
-        else this.#terms.delete(r.targetId);
-      }
-      for (const d of snap.documents) this.#docs.set(d.productionId, d);
-      for (const t of snap.terms) {
-        const old = this.#terms.get(t.id);
-        this.#terms.set(t.id, { row: t, keys: old && old.row.displayName === t.displayName ? old.keys : nameKeys(t.displayName) });
-      }
-    }
-    this.#version = snap.version;
     const first = !this.#loaded;
     this.#loaded = true;
-    this.#index = undefined;
     if (first) {
       for (const fn of this.#onLoad.splice(0)) {
         try {
@@ -900,12 +907,58 @@ export class SuggestionDictionary {
     return { version: snap.version, full: snap.full, applied: snap.documents.length + snap.terms.length, removed: snap.full ? 0 : snap.removals.length };
   }
 
-  #built(): DictIndex {
-    if (this.#index) return this.#index;
+  /**
+   * 스냅숏을 반영한 새 자료와 색인. 지금 자료는 고치지 않는다.
+   * 색인은 첫 요청이 아니라 여기서 만들고 DICTIONARY_STEP줄마다 쉰다. 요청이 한꺼번에 만들면 공연 2만에서 주 스레드가 수백 ms 멈춰
+   * 그때 연결을 기다리던 검색이 100ms를 넘겨 503이 된다(HOT-490-search20k)
+   */
+  async #next(snap: DictionarySnapshot): Promise<DictState> {
+    const old = this.#state;
+    const docs = snap.full ? new Map<string, SearchDocument>() : new Map(old.docs);
+    const terms = snap.full ? new Map<string, DictEntry>() : new Map(old.terms);
+    if (!snap.full) {
+      for (const r of snap.removals) {
+        if (r.kind === 'DOCUMENT') docs.delete(r.targetId);
+        else terms.delete(r.targetId);
+      }
+    }
+    for (const d of snap.documents) docs.set(d.productionId, d);
+    await this.#inSteps(snap.terms, (t) => {
+      const same = old.terms.get(t.id);
+      terms.set(t.id, { row: t, keys: same && same.row.displayName === t.displayName ? same.keys : nameKeys(t.displayName) });
+    });
+    // 이름 줄이 그대로면(판매 상태만 바뀐 1분 정리 등) 이름 색인을 다시 만들지 않는다
+    const namesChanged = snap.full || snap.terms.length > 0 || snap.removals.some((r) => r.kind === 'TERM');
+    const names = namesChanged ? await this.#nameIndex(terms) : old.index;
+    return { docs, terms, index: { ...names, ...(await this.#documentIndex(docs, names.byName)) }, version: snap.version };
+  }
+
+  async #inSteps<T>(items: Iterable<T>, fn: (x: T) => void): Promise<void> {
+    let n = 0;
+    for (const x of items) {
+      if (n > 0 && n % DICTIONARY_STEP === 0) await this.pause();
+      fn(x);
+      n++;
+    }
+  }
+
+  /** 조각마다 정렬하고 쉰 뒤 합친다. 합치는 정렬은 이미 차례가 맞는 조각들이라 비교가 적다 */
+  async #sorted(refs: KeyRef[]): Promise<KeyRef[]> {
+    const parts: KeyRef[][] = [];
+    for (let i = 0; i < refs.length; i += DICTIONARY_STEP) {
+      parts.push(refs.slice(i, i + DICTIONARY_STEP).sort(byKey));
+      await this.pause();
+    }
+    return parts.flat().sort(byKey);
+  }
+
+  async #nameIndex(terms: ReadonlyMap<string, DictEntry>): Promise<NameIndex> {
     const jamo: KeyRef[] = [];
     const chosung: KeyRef[] = [];
     const bigram = new Map<string, string[]>();
-    for (const [id, e] of this.#terms) {
+    const byName = new Map<string, NameKeys>();
+    await this.#inSteps(terms, ([id, e]) => {
+      byName.set(e.row.displayName, e.keys);
       jamo.push({ key: e.keys.jamo, id });
       chosung.push({ key: e.keys.chosung, id });
       for (const w of e.keys.words.slice(1)) {
@@ -922,31 +975,30 @@ export class SuggestionDictionary {
         if (list) list.push(id);
         else bigram.set(g, [id]);
       }
-    }
-    jamo.sort(byKey);
-    chosung.sort(byKey);
+    });
+    return { jamo: await this.#sorted(jamo), chosung: await this.#sorted(chosung), bigram, byName };
+  }
+
+  async #documentIndex(docs: ReadonlyMap<string, SearchDocument>, byName: ReadonlyMap<string, NameKeys>): Promise<DocumentSets> {
     const live = new Set<string>();
     const liveArtists = new Set<string>();
     const livePlaces = new Set<string>();
-    const byName = new Map<string, NameKeys>();
-    for (const e of this.#terms.values()) byName.set(e.row.displayName, e.keys);
     const titles: TitleKey[] = [];
-    for (const d of this.#docs.values()) {
+    await this.#inSteps(docs.values(), (d) => {
       titles.push(titleKeyOf(d, byName.get(d.title)));
-      if (d.saleStatus === 'ENDED') continue;
+      if (d.saleStatus === 'ENDED') return;
       live.add(d.productionId);
       for (const a of d.artists) liveArtists.add(a.artistId);
       if (d.placeId && d.placeName) livePlaces.add(d.placeId);
-    }
-    this.#index = { jamo, chosung, bigram, live, liveArtists, livePlaces, titles, byName };
-    return this.#index;
+    });
+    return { live, liveArtists, livePlaces, titles };
   }
 
   /** 입력 하나의 비교 값으로 후보 줄을 찾아 대상마다 가장 좋은 등급을 매긴다(등급 → 가나다 → ID 차례) */
   #run(qk: QueryKeys): KindMatches {
     const out: KindMatches = { PRODUCTION: [], ARTIST: [], PLACE: [] };
     if (qk.nospace === '') return out;
-    const ix = this.#built();
+    const { docs, terms, index: ix } = this.#state;
     const ids = new Set<string>();
     prefixIds(ix.jamo, qk.jamo, ids);
     if (qk.chosung !== null) prefixIds(ix.chosung, qk.chosung, ids);
@@ -954,13 +1006,13 @@ export class SuggestionDictionary {
     if (cs.length >= 2 && qk.chosung === null) for (const id of ix.bigram.get(cs[0]! + cs[1]!) ?? []) ids.add(id);
     const best = new Map<string, { kind: Kind; id: string; name: string; grade: Grade }>();
     for (const id of ids) {
-      const e = this.#terms.get(id);
+      const e = terms.get(id);
       if (!e) continue;
       const { kind, targetId } = e.row;
       let name: string;
       if (kind === 'PRODUCTION') {
         if (!ix.live.has(targetId)) continue;
-        name = this.#docs.get(targetId)!.title;
+        name = docs.get(targetId)!.title;
       } else if (kind === 'ARTIST') {
         if (!ix.liveArtists.has(targetId)) continue;
         name = e.row.displayName;
@@ -1003,18 +1055,18 @@ export class SuggestionDictionary {
       }
       return lower[k];
     };
-    return assembleSuggestions(q, normalized, pick('PRODUCTION'), pick('ARTIST'), pick('PLACE'), this.#docs);
+    return assembleSuggestions(q, normalized, pick('PRODUCTION'), pick('ARTIST'), pick('PLACE'), this.#state.docs);
   }
 
   /** 오타 제안(didYouMean). 검색 결과가 0건일 때만 부른다. 공연명 비교 값은 사전 색인을 만들 때 한 번 만든다 */
   correct(input: string): string | null {
-    return didYouMeanIndexed(this.#built().titles, input);
+    return didYouMeanIndexed(this.#state.index.titles, input);
   }
 
   /** 이름 글 하나의 비교 값(사전에 그 글의 이름 줄이 있으면). 첫 통째로 읽기 전이나 없는 글이면 undefined */
   keysOf(name: string): NameKeys | undefined {
     if (!this.#loaded) return undefined;
-    return this.#built().byName.get(name);
+    return this.#state.index.byName.get(name);
   }
 }
 
