@@ -155,9 +155,10 @@ export class MemoryAdmissionStore implements AdmissionStore {
     if (prev !== undefined) {
       const sc = slots.get(prev);
       if (sc !== undefined && sc > now) {
-        slots.set(prev, Math.max(sc, now + FIRST_USE_MS));
         const issuedAtMs = this.#issuedAt.get(`${e}|${i.ticketHash}`);
         if (issuedAtMs !== undefined && now >= issuedAtMs + MAX_STAY_MS) return { kind: 'EXPIRED' };
+        // 첫 발급 + 최대 체류를 넘겨 올리지 않는다(Lua와 같다)
+        slots.set(prev, Math.max(sc, Math.min(now + FIRST_USE_MS, issuedAtMs === undefined ? Infinity : issuedAtMs + MAX_STAY_MS)));
         return { kind: 'ADMITTED', jti: prev, again: true, firstSlot: false, serving, ...(issuedAtMs !== undefined ? { issuedAtMs } : {}), ...withLists };
       }
     }

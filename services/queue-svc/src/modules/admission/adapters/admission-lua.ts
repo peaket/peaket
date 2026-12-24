@@ -154,7 +154,10 @@ if prev then
   if sc and sc > now then
     local at = tonumber(redis.call('HGET', KEYS[12], ARGV[2] .. ':at') or '')
     if at and now >= at + tonumber(ARGV[13]) then return {'EXPIRED'} end
-    redis.call('ZADD', KEYS[3], 'XX', 'GT', now + tonumber(ARGV[6]), prev)
+    -- 첫 발급 + 최대 체류를 넘겨 올리지 않는다: 이미 시작한 구매 세션의 자리가 최대 체류 끝에서 5분 더 살아 다음 사람을 막지 않게
+    local untilAt = now + tonumber(ARGV[6])
+    if at and untilAt > at + tonumber(ARGV[13]) then untilAt = at + tonumber(ARGV[13]) end
+    redis.call('ZADD', KEYS[3], 'XX', 'GT', untilAt, prev)
     return {'ADMITTED', prev, 1, serving, -1, -1, 0, tonumber(redis.call('HGET', KEYS[12], ARGV[2] .. ':at') or '-1'), unpack(eligKeys())}
   end
 end

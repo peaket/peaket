@@ -137,7 +137,7 @@ export function admissionCases(name: string, setup: () => Promise<AdmissionHarne
     return { ...a, lobbyToken, hash, enter: (o2: Partial<ConfirmInput> & { pid?: string } = {}) => a.app.run({ accountId: ACCOUNT, sessionId: 'sess-1', eventId: a.eventId, body: { lobbyToken }, ...o2, pid: o2.pid ?? PID }) };
   }
 
-  test(`[${name}] [ASVS v5.0.0-9.1.1] Q-T60 참가 토큰으로 입장하면 입장 토큰 jny는 참가 토큰의 값이고 q:adm은 토큰 해시로 잡는다`, async () => {
+  test(`[${name}] [ASVS v5.0.0-9.1.1] Q-T60 ⑥ 참가 토큰으로 입장하면 입장 토큰 jny는 참가 토큰의 값이고 q:adm은 토큰 해시로 잡는다`, async () => {
     const a = await lobbyWorld();
     await a.h.setDup(PID, a.eventId, `LOBBY:${a.hash}:rq-1`);
     const r = await a.enter();
@@ -209,7 +209,7 @@ export function admissionCases(name: string, setup: () => Promise<AdmissionHarne
     expect('seatmapLayoutPath' in none).toBe(false);
   });
 
-  test(`[${name}] 차례가 온 대기표는 ADMITTED와 입장 토큰(typ·iss·aud·jti·sid·event·jny·exp)을 받고, 자리·입장 수·1인 1순번 키가 남고 q:dup이 지워진다(Q-T60)`, async () => {
+  test(`[${name}] Q-T60 ⑥ 차례가 온 대기표는 ADMITTED와 입장 토큰(typ·iss·aud·jti·sid·event·jny·exp)을 받고, 자리·입장 수·1인 1순번 키가 남고 q:dup이 지워진다`, async () => {
     const { h, eventId, ticket, confirm } = await world();
     await h.setDup(PID, eventId, `150:1:rq:${JNY}:`);
     const t = ticket(150, { jny: '0190f3a1-7c2e-7a00-8000-0000000000bb' });
@@ -266,6 +266,23 @@ export function admissionCases(name: string, setup: () => Promise<AdmissionHarne
     const e = await rejects(confirm(t), 'EXPIRED');
     expect(e.rejoinAllowed).toBe(false);
     expect(await h.admitted(eventId)).toBe(1);
+  });
+
+  test(`[${name}] 최대 체류 끝 5분 안에 같은 대기표로 되풀이해 다시 받아도 자리는 첫 발급 + 최대 체류를 넘겨 살지 않는다`, async () => {
+    const { h, eventId, ticket, confirm } = await world();
+    const t = ticket(150);
+    const a = await confirm(t);
+    if (a.status !== 'ADMITTED') throw new Error('ADMITTED가 아니다');
+    const jti = readAdmissionToken(a.admissionToken).claims.jti as string;
+    // 구매 세션이 시작돼 자리가 최대 체류 시각까지 산다. 첫 발급은 43분 전이라 2분 남았다
+    const issuedAt = h.clock.now() - MAX_STAY_MS + 120_000;
+    await h.setIssuedAt(eventId, tokens.hash(t), issuedAt);
+    await h.addSlot(eventId, jti, issuedAt + MAX_STAY_MS);
+    for (let i = 0; i < 2; i++) {
+      const b = await confirm(t);
+      expect(b.status === 'ADMITTED' && readAdmissionToken(b.admissionToken).claims.jti).toBe(jti);
+      expect((await h.slots(eventId)).get(jti)).toBe(issuedAt + MAX_STAY_MS);
+    }
   });
 
   test(`[${name}] 같은 대기표의 요청 둘이 동시에 와도 자리·입장 수는 하나이고 같은 jti를 받는다(ADR-0183 결정 2)`, async () => {
@@ -908,7 +925,7 @@ export function admissionCases(name: string, setup: () => Promise<AdmissionHarne
     expect((await confirm(ticket(150))).status).toBe('ADMITTED');
   });
 
-  test(`[${name}] 매진이면 410 sold-out, 매진이 풀린 뒤 매진 때의 마지막 발급 번호 이하도 sold-out, 그 뒤 번호는 받는다. 일시 매진에는 평소대로 받는다(Q-T51, ADR-0122)`, async () => {
+  test(`[${name}] 매진이면 410 sold-out, 매진이 풀린 뒤 매진 때의 마지막 발급 번호 이하도 sold-out, 그 뒤 번호는 받는다. 일시 매진에는 평소대로 받는다(Q-T51 ③, ADR-0122)`, async () => {
     const a = await world();
     await a.h.setNotice(a.eventId, { saleState: 'SOLD_OUT' });
     await rejects(a.confirm(a.ticket(150)), 'SOLD_OUT');
@@ -924,7 +941,7 @@ export function admissionCases(name: string, setup: () => Promise<AdmissionHarne
     await rejects(d.confirm(d.ticket(150)), 'SALE_ENDED');
   });
 
-  test(`[${name}] 판매 종료 뒤에는 차례가 왔어도 410 sale-ended이고 자리를 주지 않는다(ADR-0064)`, async () => {
+  test(`[${name}] Q-T38 ③ 판매 종료 뒤에는 차례가 왔어도 410 sale-ended이고 자리를 주지 않는다(ADR-0064)`, async () => {
     const h = await setup();
     const eventId = newEvent();
     const now = h.clock.now();
