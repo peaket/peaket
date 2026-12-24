@@ -283,7 +283,7 @@ export const ASVS_DEFAULT_AREA = {
   delivery: ['deploy', 'infra', 'tools/ci'],
   'forensic-replay': ['apps/forensics'],
   frontend: ['apps/console-host', 'apps/forensics', 'apps/partner', 'apps/scanner', 'apps/web', 'apps/widgets', 'packages/api-client', 'packages/ds', 'tools/web-checks'],
-  // 2026-12-24 CLEANUP-web: notify 코드는 core-svc notify 모듈·팬 웹·파트너 콘솔에 있다. core-svc는 ASVS_FEATURE_FILES가 알림 시험 파일로 좁힌다
+  // 2026-12-24 CLEANUP-web: notify 코드는 core-svc notify 모듈·팬 웹·파트너 콘솔에 있다. 셋 다 ASVS_FEATURE_FILES가 알림 시험 파일로 좁힌다
   notify: ['apps/partner', 'apps/web', 'services/core-svc'],
   'offline-gate': ['apps/scanner'],
   payment: ['apps/web', 'services/payment-svc', 'services/pg-simulator', 'services/purchase-svc', 'services/ticket-svc'],
@@ -299,12 +299,10 @@ export const ASVS_DEFAULT_AREA = {
   'v0-baseline': ['services/v0-monolith'],
   'verification-tools': ['loadtest', 'services/invariant-checker', 'services/pg-simulator', 'tools/perf-ledger'],
 };
-/**
- * 여러 기능이 한 서비스 폴더를 나눠 쓰는 문서: 그 폴더에서는 이 이름의 시험 파일만 센다. 다른 기능 시험의 같은 ID 태그가 대신하지 않게 한다
- * (2026-12-24, core-svc에는 카탈로그·후기·문의·굿즈 시험이 함께 있다)
- */
+/** 여러 기능이 한 폴더에 있을 때 그 기능의 시험 파일만 세는 거르개(경로에 대고 본다). 없으면 코드 영역의 시험을 모두 센다. 다른 기능의 같은 ID 태그로 부풀지 않게 한다 */
 export const ASVS_FEATURE_FILES = {
-  notify: { 'services/core-svc': /\/(?:[^/]*notif[^/]*|[^/]*webhook[^/]*|booking-confirmed[^/]*|partner-inbox[^/]*|push-crypto[^/]*|wish[^/]*)$/ },
+  // 알림함·신청(찜)·웹 푸시·웹훅. 표본 30개를 읽어 보니 좁히기 전에는 좌석맵 편집·홈 캐시·파트너 로그인 시험이 알림 행을 대신했다(2026-12-24)
+  notify: /notif|webhook|booking-confirmed|push|wish|likes|opt-out|(^|[/-])(?:partner-)?inbox|notices?\/|\/alerts\./i,
 };
 /** 구현 위치 칸이 공용 부품을 가리키는 말 → 그 부품의 코드. 칸의 다른 경로나 기본 영역에 더한다(대신하지 않는다) */
 const COMMON_CODE = ['deploy', 'infra', 'packages/config', 'packages/platform', 'tools/ci'];
@@ -370,7 +368,7 @@ export function codeArea(item, dirs = []) {
   return [...new Set([...(out.size ? out : base ?? []), ...(item.sharedRefs ?? [])])].sort();
 }
 
-const inArea = (file, area, doc) => area.some((r) => file.startsWith(`${r}/`) && (ASVS_FEATURE_FILES[doc]?.[r]?.test(file) ?? true));
+const inArea = (file, area) => area.some((r) => file.startsWith(`${r}/`));
 
 // ---------- 시험 이름 ----------
 const WORD = /[\w$]/;
@@ -729,7 +727,9 @@ export function judge({ items, titles = [], notes = { rows: [], errors: [] }, di
       // 그 행의 코드 영역 안 시험 파일의 태그만 센다. 같은 ID의 태그가 영역 밖에만 있으면 ID만이다(다른 기능의 시험이 대신하지 않는다)
       const area = codeArea(it, dirs);
       const hit = tags.get(it.id) ?? [];
-      const own = hit.filter((x) => inArea(x.file, area, it.asvsDoc));
+      // 다른 표에 판정을 넘긴 공용 부품의 시험은 거르지 않는다
+      const mine = ASVS_FEATURE_FILES[it.asvsDoc];
+      const own = hit.filter((x) => inArea(x.file, it.sharedRefs ?? []) || (inArea(x.file, area) && (!mine || mine.test(x.file))));
       if (own.length) return { status: '자동 시험', evidence: filesOf(own), area };
       return hit.length ? { status: 'ID만', evidence: filesOf(hit), area } : { status: '빈칸', area };
     }

@@ -18,6 +18,8 @@
 | 대기실 경량 페이지 | `pnpm --filter @peaket/queue-room dev` | http://localhost:3004/preview |
 | 포렌식 데모 | `pnpm --filter @peaket/forensics dev` | http://localhost:3005/ |
 
+파트너 개발 서버는 판매 정책 규칙을 `packages/validation`의 빌드 결과(`dist`)로 읽는다. 처음 띄우기 전과 그 패키지를 고친 뒤에 `pnpm exec turbo run build --filter=@peaket/validation`을 돌린다. 없으면 판매 정책 화면이 열리지 않는다.
+
 ## 한 명령으로 시연하기(소비자 웹, ADR-0461)
 
 서버나 Docker 없이 소비자 웹을 눌러 보며 확인하는 환경이다. 운영·CI에서는 쓰지 않는다.

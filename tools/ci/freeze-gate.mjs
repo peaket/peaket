@@ -31,12 +31,11 @@ const ADDON = /^deploy\/(?:platform|policies|projects)\/(?!(?:.*\/)?test\/)/;
 const FLAGS = 'deploy/envs/prod/flags/';
 const DIGEST = /^\s*digest:\s*["']?(sha256:[0-9a-f]{64})["']?\s*$/m;
 
-/** 소형 창에서 막는 핫패스 배포 단위(docs/devops.md §8.1). 배포 단위 이름과 게이트웨이 경로를 쓴다 */
+/** 소형 창에서 막는 핫패스 배포 단위(docs/devops.md §8.1). 롤아웃 자동 중단(services/freeze-calendar/src/guard.ts)의 목록과 같아야 하고 시험이 견준다 */
 export const HOTPATH_WORKLOADS = new Set([
   'gw-queue',
   'gw-fan',
   'queue-svc',
-  'admission-control',
   'admission-ctrl',
   'purchase-svc',
   'payment-svc',

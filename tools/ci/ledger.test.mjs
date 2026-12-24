@@ -278,6 +278,10 @@ test('ASVS 코드 영역: 공용 부품을 말로 가리킨 칸은 그 코드를
   const status = (file) => judge({ items: [b], titles: [{ file, title: '가 [ASVS v5.0.0-1.2.2]' }], dirs }).items[0].status;
   assert.equal(status('services/core-svc/test/notify-worker.test.ts'), '자동 시험');
   assert.equal(status('services/core-svc/test/search.http.test.ts'), 'ID만', '다른 기능의 시험은 알림 행을 닫지 않는다');
+  const web = (file) => judge({ items: [a], titles: [{ file, title: '가 [ASVS v5.0.0-1.2.1]' }], dirs }).items[0].status;
+  assert.equal(web('apps/web/src/features/web-push/flow.test.mjs'), '자동 시험');
+  assert.equal(web('apps/partner/src/_pages/seatmap-editor/model/worker.test.mjs'), 'ID만', '화면 앱에서도 알림 시험만 센다');
+  assert.equal(web('packages/validation/test/url.test.ts'), '자동 시험', '칸이 가리킨 공용 부품은 거르지 않는다');
 });
 
 test('ASVS 상태: 그 행의 코드 영역 안 시험 파일의 태그만 자동 시험이고, 같은 ID의 태그가 영역 밖에만 있으면 ID만이다', () => {

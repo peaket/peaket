@@ -137,6 +137,11 @@ test('UI-05 소명 제출은 기한·이의 창·상태로만 열리고 본문�
   for (const status of ['SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED']) {
     assert.equal(submissionOf(mapFraudLive(raw({ status }), NOW), NOW).allowed, false, status);
   }
+  // 받은 사람(HOLDER)은 소명 전과 기한이 지난 뒤에만 낼 수 있다. 낸 뒤와 판단 뒤에는 닫힌다
+  for (const [status, allowed, reason] of [['OPEN', true], ['EXPIRED', true], ['SUBMITTED', false, 'submitted'], ['ACCEPTED', false, 'decided'], ['REJECTED', false, 'decided']]) {
+    const r = submissionOf(mapFraudLive(raw({ party: 'HOLDER', heldTicketIds: [T2], status }), NOW), NOW);
+    assert.deepEqual([r.allowed, r.reason], [allowed, reason], `HOLDER ${status}`);
+  }
   assert.equal(appealContentError('가'.repeat(2000)), undefined);
   assert.match(appealContentError(''), /1자/);
   assert.match(appealContentError('가'.repeat(2001)), /2,000/);

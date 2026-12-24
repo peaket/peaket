@@ -243,6 +243,14 @@ test('D-T2 ③ POL-041 클러스터 애드온·정책·프로젝트 변경도 �
   assert.equal(gate(rootWithCalendar([windowOf('small', E_SMALL)]), { changedFiles: ['deploy/platform/mesh/policies.yaml'] }).decision, 'allow');
 });
 
+test('D-T2 ② 승격 게이트와 롤아웃 자동 중단이 같은 핫패스 목록을 쓴다(F-02-3 IR-08)', async () => {
+  const { HOTPATH_WORKLOADS } = await import('./freeze-gate.mjs');
+  const guard = readFileSync(new URL('../../services/freeze-calendar/src/guard.ts', import.meta.url), 'utf8');
+  const list = /HOTPATH_WORKLOADS = new Set\(\[([^\]]+)\]/.exec(guard);
+  assert.ok(list, 'guard.ts의 목록을 찾지 못했다');
+  assert.deepEqual([...HOTPATH_WORKLOADS].sort(), [...list[1].matchAll(/'([\w-]+)'/g)].map((m) => m[1]).sort());
+});
+
 test('F023-GATE 여러 창 겹침·깨진 JSON·모르는 환경·플래그는 보수적으로 판정한다', () => {
   const root = rootWithCalendar([windowOf('large'), windowOf('small', E_SMALL)]);
   const both = gate(root, { nowMs: Date.parse('2026-11-24T10:20:00Z'), changedFiles: ['deploy/envs/prod/queue-svc.yaml'] });
