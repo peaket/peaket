@@ -174,7 +174,7 @@ beforeAll(async () => {
   await locker.connect();
   fake = await startTossPayoutFake({ STANDARD: { secretKey: keys.STANDARD.secretKey, securityKey: keys.STANDARD.key }, ESCROW: { secretKey: keys.ESCROW.secretKey, securityKey: keys.ESCROW.key } });
   transport = new HttpTossPayoutTransport(
-    { stores: { STANDARD: { secretKey: keys.STANDARD.secretKey, securityKeys: [keys.STANDARD.key] }, ESCROW: { secretKey: keys.ESCROW.secretKey, securityKeys: [keys.ESCROW.key] } } },
+    { stores: { STANDARD: { secretKey: keys.STANDARD.secretKey, securityKeys: [keys.STANDARD.key], webhookSecrets: [keys.STANDARD.key.toString('hex')] }, ESCROW: { secretKey: keys.ESCROW.secretKey, securityKeys: [keys.ESCROW.key], webhookSecrets: [keys.ESCROW.key.toString('hex')] } } },
     { baseUrl: fake.url, clock: fakeClock({ now: BASE }) },
   );
 }, 180_000);

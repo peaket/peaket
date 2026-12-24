@@ -6,6 +6,7 @@ import type { SimulatorGatewayOptions } from './modules/payment/adapters/pg/simu
 import type { TossGatewayOptions } from './modules/payment/adapters/pg/toss-gateway.js';
 import { PAY_METHODS, type PayMethod, type PgName } from './modules/payment/domain/payment-gateway.js';
 import type { PgPlatformDefaults } from './modules/payment/domain/pg-selection.js';
+import { TOSS_SECURITY_KEY } from './modules/payment/domain/toss-webhook-signature.js';
 import { channelKeysInUse, isPortonePgProvider, type PortoneChannelMap, portoneChannelMapOf } from './modules/payment/domain/pg-sub-provider.js';
 
 /** 업무 gRPC 포트 [가정](identity-svc와 같다. BUILD_ORDER BAS-080이 공용 설정으로 옮긴다) */
@@ -107,7 +108,17 @@ export function loadTossGatewayConfig(env: Record<string, string | undefined>): 
     throw new Error('PEAKET_PG_TOSS_URL은 토스 공식 주소여야 한다(시뮬레이터용 키만 다른 주소를 쓸 수 있다)');
   }
   const callsPerSecond = tossCallsPerSecondOf(env.PEAKET_PG_TOSS_CALLS_PER_SECOND, secretKey);
-  return { baseUrl, secretKey, clientKey, ...(callsPerSecond === undefined ? {} : { callsPerSecond }) };
+  const webhookSecurityKeys = tossSecurityKeysOf(env.PEAKET_PG_TOSS_SECURITY_KEYS);
+  return { baseUrl, secretKey, clientKey, ...(callsPerSecond === undefined ? {} : { callsPerSecond }), ...(webhookSecurityKeys === undefined ? {} : { webhookSecurityKeys }) };
+}
+
+/** 결제 웹훅 서명을 확인할 보안 키(쉼표로 이은 지금·옛 키, 대소문자를 바꾸지 않는다). 값이 없으면 undefined(서명을 보지 않는다) */
+function tossSecurityKeysOf(raw: string | undefined): readonly string[] | undefined {
+  const text = raw?.trim();
+  if (!text) return undefined;
+  const keys = text.split(',').map((k) => k.trim());
+  if (keys.some((k) => !TOSS_SECURITY_KEY.test(k))) throw new Error('PEAKET_PG_TOSS_SECURITY_KEYS는 쉼표로 이은 64자 hex 보안 키여야 한다');
+  return keys;
 }
 
 /** 토스 호출 상한(초당). 값이 있으면 양수만 받고, 없으면 시험 키는 TOSS_TEST_KEY_CALLS_PER_SECOND, 그 밖은 undefined(어댑터 기본값)다 */

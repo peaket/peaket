@@ -69,7 +69,7 @@ export class CancelRaceStage {
     const key = randomBytes(32);
     const secretKey = `it_sk_${randomBytes(4).toString('hex')}`;
     this.toss = await startTossPayoutFake({ STANDARD: { secretKey, securityKey: key }, ESCROW: { secretKey: `${secretKey}_esc`, securityKey: key } });
-    this.#tossTransport = new HttpTossPayoutTransport({ stores: { STANDARD: { secretKey, securityKeys: [key] }, ESCROW: { secretKey: `${secretKey}_esc`, securityKeys: [key] } } }, { baseUrl: this.toss.url, clock: fakeClock({ now: NOW }) });
+    this.#tossTransport = new HttpTossPayoutTransport({ stores: { STANDARD: { secretKey, securityKeys: [key], webhookSecrets: [key.toString('hex')] }, ESCROW: { secretKey: `${secretKey}_esc`, securityKeys: [key], webhookSecrets: [key.toString('hex')] } } }, { baseUrl: this.toss.url, clock: fakeClock({ now: NOW }) });
     this.#container = await startPostgres();
     const { url } = this.#container;
     await migratePayment(url);

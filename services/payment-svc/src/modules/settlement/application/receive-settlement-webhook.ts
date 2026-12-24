@@ -43,7 +43,7 @@ export class ReceiveSettlementWebhook implements SettlementWebhookReceiver {
     const transmissionTime = header('tosspayments-webhook-transmission-time');
     if (!transmissionId || !transmissionTime) return 'REJECTED';
     const body = rawBody.toString('utf8');
-    const secrets = (['STANDARD', 'ESCROW'] as const).flatMap((s) => (config.stores[s]?.securityKeys ?? []).map((k) => k.toString('hex')));
+    const secrets = (['STANDARD', 'ESCROW'] as const).flatMap((s) => config.stores[s]?.webhookSecrets ?? []);
     const now = this.d.now();
     const verdict = verifyTossPayoutSignature({ signature: header('tosspayments-webhook-signature'), secrets, body, transmissionTime, now });
     if (verdict === 'SIGNATURE_MISMATCH') {

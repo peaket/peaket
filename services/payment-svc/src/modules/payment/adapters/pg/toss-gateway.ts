@@ -5,8 +5,9 @@
 // - 구매자 키가 넘어오지 않으면 호출마다 CSPRNG 128비트 값을 만든다(§2.2 '구매자 키'. 고정 값을 쓰면 비회원이 모두 한 구매자가 된다).
 // - 결제 수단 고르기는 토스 결제창이 하므로 payMethod로 막지 않는다(openapi payMethod는 포트원 채널 선택에 쓴다).
 import { randomBytes } from 'node:crypto';
-import type { CheckoutAttempt, CheckoutOrder, CheckoutValues, FailureCategory, PgCapabilities } from '../../domain/payment-gateway.js';
+import type { CheckoutAttempt, CheckoutOrder, CheckoutValues, FailureCategory, HeaderBag, PgCapabilities, WebhookParseResult } from '../../domain/payment-gateway.js';
 import { ANONYMOUS_CUSTOMER_KEY, CUSTOMER_KEY } from '../../domain/pg-selection.js';
+import { tossWebhookSignatureMatches } from '../../domain/toss-webhook-signature.js';
 import { TossShapedGateway, type TossShapedOptions } from './toss-shaped.js';
 
 export interface TossGatewayOptions extends TossShapedOptions {
@@ -16,6 +17,8 @@ export interface TossGatewayOptions extends TossShapedOptions {
   clientKey: string;
   /** 호출 상한(초당). 기본 300 [가정](ADR-0036). 시험 키의 기본 1 [가정]은 설정 층이 넘긴다 */
   callsPerSecond?: number;
+  /** 결제 웹훅 서명을 확인할 보안 키(64자 글 그대로, 지금·옛 키). 없으면 서명을 보지 않는다 */
+  webhookSecurityKeys?: readonly string[];
 }
 
 /** 토스 승인 API의 구매자 쪽 거절(카드·계좌의 한도·정지·틀린 값, 공식 오류 코드 문서, 2026-11-09 확인). 이 목록만 CARD_DECLINED다 */
@@ -51,15 +54,23 @@ const BUYER_REJECTED = new Set([
 const MERCHANT_CONFIG_ERROR = new Set(['INVALID_API_KEY', 'NOT_FOUND_TERMINAL_ID', 'NOT_REGISTERED_BUSINESS', 'INVALID_UNREGISTERED_SUBMALL']);
 const CUSTOMER_KEY_BYTES = 16;
 
+/** 머리 값 하나. 같은 이름이 여럿이면 첫째다 */
+const headerOf = (headers: HeaderBag, name: string): string | undefined => {
+  const found = Object.entries(headers).find(([k]) => k.toLowerCase() === name)?.[1];
+  return Array.isArray(found) ? found[0] : (found as string | undefined);
+};
+
 export class TossPaymentGateway extends TossShapedGateway {
   readonly pg = 'TOSS' as const;
   readonly #clientKey: string;
   readonly #callsPerSecond: number;
+  readonly #webhookSecurityKeys: readonly string[];
 
   constructor(o: TossGatewayOptions) {
     super('tosspayments', o);
     this.#clientKey = o.clientKey;
     this.#callsPerSecond = o.callsPerSecond ?? 300;
+    this.#webhookSecurityKeys = o.webhookSecurityKeys ?? [];
   }
 
   capabilities(): PgCapabilities {
@@ -67,6 +78,7 @@ export class TossPaymentGateway extends TossShapedGateway {
       serverConfirm: true,
       confirmDeadlineMs: 10 * 60_000,
       partialCancel: true,
+      // 서명이 있으면 확인하지만, 없는 웹훅도 받으므로 서명으로 막는 경로가 아니다
       webhookSignature: false,
       idempotencyRetentionMs: 15 * 24 * 3_600_000,
       callsPerSecond: this.#callsPerSecond,
@@ -89,6 +101,16 @@ export class TossPaymentGateway extends TossShapedGateway {
         ...(order.escrowProducts === undefined ? {} : { escrowProducts: order.escrowProducts }),
       },
     };
+  }
+
+  /** 서명 머리가 있고 보안 키를 넣었으면 먼저 확인한다(payment §5). 맞아도 결제 결과는 단독 조회로만 정한다 */
+  override parseWebhook(headers: HeaderBag, body: string): WebhookParseResult {
+    const signature = headerOf(headers, 'tosspayments-webhook-signature');
+    if (signature !== undefined && this.#webhookSecurityKeys.length > 0) {
+      const transmissionTime = headerOf(headers, 'tosspayments-webhook-transmission-time') ?? '';
+      if (!tossWebhookSignatureMatches({ signature, secrets: this.#webhookSecurityKeys, body, transmissionTime })) return { kind: 'INVALID', reason: 'SIGNATURE' };
+    }
+    return super.parseWebhook(headers, body);
   }
 
   protected override failureCategoryOf(status: number, code: string): FailureCategory | undefined {

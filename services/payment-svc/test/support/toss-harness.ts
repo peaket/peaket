@@ -49,8 +49,8 @@ export interface StoreKeys {
 export const newKeys = (store: PgStore): StoreKeys => ({ secretKey: `test_sk_${store.toLowerCase()}_${randomBytes(6).toString('hex')}`, current: randomBytes(32).toString('hex'), old: randomBytes(32).toString('hex') });
 
 export const configOf = (keys: Record<PgStore, StoreKeys>, stores: readonly PgStore[] = ['STANDARD', 'ESCROW']): TossPayoutConfig => {
-  const out: { [K in PgStore]?: { secretKey: string; securityKeys: readonly Buffer[] } } = {};
-  for (const s of stores) out[s] = { secretKey: keys[s].secretKey, securityKeys: [Buffer.from(keys[s].current, 'hex'), Buffer.from(keys[s].old, 'hex')] };
+  const out: { [K in PgStore]?: { secretKey: string; securityKeys: readonly Buffer[]; webhookSecrets: readonly string[] } } = {};
+  for (const s of stores) out[s] = { secretKey: keys[s].secretKey, webhookSecrets: [keys[s].current, keys[s].old], securityKeys: [Buffer.from(keys[s].current, 'hex'), Buffer.from(keys[s].old, 'hex')] };
   return { stores: out };
 };
 

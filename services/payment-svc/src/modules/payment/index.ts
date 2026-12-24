@@ -26,4 +26,5 @@ export {
   type WebhookParseResult,
   type WebhookTrigger,
 } from './domain/payment-gateway.js';
+export { TOSS_SECURITY_KEY, tossWebhookSignatureMatches } from './domain/toss-webhook-signature.js';
 export { SimulatorPaymentGateway, type SimulatorGatewayOptions } from './adapters/pg/simulator-gateway.js';

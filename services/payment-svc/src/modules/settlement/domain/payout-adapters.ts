@@ -1,7 +1,7 @@
 // 지급대행 어댑터의 순수 부분(토스 지급 웹훅 서명·상점별 설정·이용료 설정, 포트원 지급대행 설정, 잔액 원장).
 // 서명 원문·설정 모양은 settlement §8과 ADR-0369 결정 2·5, 대사 규칙은 settlement §5.3·§5.5다(J-T6·J-T20·J-T25·J-T37 ⑤).
-import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { PayoutFailureClass, PayoutRecord, PgStore } from './settlement.js';
+import { TOSS_SECURITY_KEY, tossWebhookSignatureMatches } from '../../payment/index.js';
 import { parseProviderJson } from './provider-json.js';
 import { loadPortoneGatewayConfig } from '../../../config.js';
 
@@ -104,20 +104,7 @@ export type TossWebhookVerdict = 'OK' | 'SIGNATURE_MISMATCH' | 'STALE';
  */
 export function verifyTossPayoutSignature(input: TossPayoutWebhookInput): TossWebhookVerdict {
   if (!input.signature) return 'SIGNATURE_MISMATCH';
-  const actual = input.signature
-    .split(/[\s,]+/)
-    .map((part) => part.replace(/^v1:/, '').trim())
-    .filter(Boolean);
-  const message = `${input.body}:${input.transmissionTime}`;
-  const expected = input.secrets.map((secret) => createHmac('sha256', secret).update(message).digest('base64'));
-  let matched = false;
-  for (const a of actual) {
-    for (const e of expected) {
-      const ab = Buffer.from(a);
-      const eb = Buffer.from(e);
-      if (ab.length === eb.length && timingSafeEqual(ab, eb)) matched = true;
-    }
-  }
+  const matched = tossWebhookSignatureMatches({ signature: input.signature, secrets: input.secrets, body: input.body, transmissionTime: input.transmissionTime });
   if (!matched) return 'SIGNATURE_MISMATCH';
   const sent = Date.parse(input.transmissionTime);
   if (!Number.isFinite(sent)) return 'STALE';
@@ -125,19 +112,21 @@ export function verifyTossPayoutSignature(input: TossPayoutWebhookInput): TossWe
   return 'OK';
 }
 
-/** 토스 지급대행 설정(ADR-0369 결정 2). 결제 상점마다 시크릿 키와 보안 키(32바이트, 첫째가 지금 키·나머지는 교체 중 옛 키) */
+/**
+ * 토스 지급대행 설정(ADR-0369 결정 2). 결제 상점마다 시크릿 키와 보안 키(32바이트, 첫째가 지금 키·나머지는 교체 중 옛 키).
+ * webhookSecrets는 같은 보안 키를 받은 글 그대로 둔 것이다(웹훅 서명은 그 글을 키로 쓴다)
+ */
 export interface TossPayoutConfig {
-  stores: Partial<Record<PgStore, { secretKey: string; securityKeys: readonly Buffer[] }>>;
+  stores: Partial<Record<PgStore, { secretKey: string; securityKeys: readonly Buffer[]; webhookSecrets: readonly string[] }>>;
 }
 
-const SECURITY_KEY = /^[0-9a-fA-F]{64}$/;
 
 /**
  * 환경 PEAKET_PG_TOSS_PAYOUT_SECRET_KEY_{STANDARD,ESCROW}·PEAKET_PG_TOSS_PAYOUT_SECURITY_KEYS_{STANDARD,ESCROW}(쉼표로 이은 64자 hex)에서 읽는다.
  * 두 상점 모두 비면 undefined, 한 상점이 반만 있거나 보안 키 모양이 틀리면 던진다. 메시지에 환경 이름은 있고 키 값은 없다.
  */
 export function tossPayoutConfigured(env: Record<string, string | undefined>): TossPayoutConfig | undefined {
-  const stores: { [K in PgStore]?: { secretKey: string; securityKeys: readonly Buffer[] } } = {};
+  const stores: { [K in PgStore]?: { secretKey: string; securityKeys: readonly Buffer[]; webhookSecrets: readonly string[] } } = {};
   for (const store of ['STANDARD', 'ESCROW'] as const) {
     const secretName = `PEAKET_PG_TOSS_PAYOUT_SECRET_KEY_${store}`;
     const keysName = `PEAKET_PG_TOSS_PAYOUT_SECURITY_KEYS_${store}`;
@@ -147,8 +136,8 @@ export function tossPayoutConfigured(env: Record<string, string | undefined>): T
     if (secretKey === '') throw new Error(`토스 지급대행 설정이 반만 있다: ${secretName}이 없다(${keysName}만 있다)`);
     if (rawKeys === '') throw new Error(`토스 지급대행 설정이 반만 있다: ${keysName}이 없다(${secretName}만 있다)`);
     const parts = rawKeys.split(',').map((k) => k.trim());
-    if (parts.length === 0 || parts.some((k) => !SECURITY_KEY.test(k))) throw new Error(`${keysName}은 쉼표로 이은 64자 hex 보안 키여야 한다`);
-    stores[store] = { secretKey, securityKeys: parts.map((k) => Buffer.from(k, 'hex')) };
+    if (parts.length === 0 || parts.some((k) => !TOSS_SECURITY_KEY.test(k))) throw new Error(`${keysName}은 쉼표로 이은 64자 hex 보안 키여야 한다`);
+    stores[store] = { secretKey, securityKeys: parts.map((k) => Buffer.from(k, 'hex')), webhookSecrets: parts };
   }
   return Object.keys(stores).length === 0 ? undefined : { stores };
 }

@@ -48,7 +48,8 @@ export class ReceivePaymentWebhook {
     if (parsed.kind === 'INVALID') {
       signals.outcome(pg, 'invalid');
       log.invalid({ route, pg, reason: parsed.reason });
-      return this.#rejection(route);
+      // 서명이 틀리면 어느 경로든 400이다. 보안 키를 잘못 넣은 때에도 결제사가 다시 보내 입금 통보를 잃지 않는다
+      return parsed.reason === 'SIGNATURE' ? 'REJECTED' : this.#rejection(route);
     }
     const request: WebhookReceiveRequest = {
       pg,
