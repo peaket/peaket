@@ -79,7 +79,7 @@ const originOf = (url: string): string => {
 const pathOnly = (target: string): string => target.split(/[?#]/, 1)[0] ?? '';
 
 const ABSOLUTE_URL = /\bhttps?:\/\/[^\s"'<>]+/gi;
-const PATH_WITH_QUERY = /(^|[\s"'(])(\/[^\s?#"']*)[?#][^\s"')]*/g;
+const PATH_WITH_QUERY = /(^|[\s"'(=:,])(\/[^\s?#"']*)[?#][^\s"')]*/g;
 
 /**
  * 글자 속에 든 주소의 쿼리를 지운다(리뷰 RV-29, docs/observability.md §7 '서버 span'과 같은 뜻): 절대 주소는 출처(scheme://host:port)만,
