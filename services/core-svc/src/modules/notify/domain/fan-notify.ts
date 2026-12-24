@@ -2,6 +2,7 @@
 // 정본: docs/features/notify.md §3·§4·§7·§10, docs/security/asvs/notify.md, ADR-0109·0155.
 import { createHash, createHmac, ECDH, randomUUID, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
+import { withoutLinks } from './notice-links.js';
 import { smsText } from './sms-text.js';
 
 export type SubscriptionKind = 'OPEN' | 'CANCELLATION';
@@ -457,13 +458,13 @@ export const smsBodyOf = (msg: NoticeMessage): string => smsText(`[피켓] ${msg
  * 좌석·금액·예매번호·링크·개인정보를 넣지 않는다. 공연명은 공개 정보라 싣는다.
  */
 export const bookingSmsBodyOf = (vars: Vars): string => {
-  const production = (typeof vars.productionName === 'string' ? smsText(vars.productionName).trim() : '') || '공연';
+  const production = (typeof vars.productionName === 'string' ? smsText(withoutLinks(vars.productionName)).trim() : '') || '공연';
   return `피켓: ${production} 예매가 확정되었습니다. 자세한 내용은 마이 티켓에서 확인하세요.`;
 };
 
 /** 알림톡 템플릿 변수(§4.10.2). 템플릿의 `#{공연명}`·`#{회차일시}`와 이름이 같아야 한다. 좌석·금액·예매번호·링크는 넣지 않는다 */
 export const bookingTemplateVariables = (vars: Vars): Record<string, string> => ({
-  공연명: typeof vars.productionName === 'string' ? vars.productionName : '공연',
+  공연명: (typeof vars.productionName === 'string' ? withoutLinks(vars.productionName) : '') || '공연',
   회차일시: kstText(typeof vars.eventStartsAt === 'string' ? vars.eventStartsAt : undefined),
 });
 

@@ -5,6 +5,7 @@ import { type Database, systemClock, uuidv7 } from '@peaket/platform';
 import type { DeliveryListQuery, EnqueueResult, FanNotifyStore, NotifyCsCaseQueueStats, NotifyCsCaseRequeueResult } from '../../domain/fan-notify-ports.js';
 import type { NotificationDeliveryRecord, NotificationJob, NotificationProviderEventRecord, NotificationSubscription, NotifyCsCaseJob, NotifyCsCaseJobStatus, PushSubscriptionRecord } from '../../domain/fan-notify-records.js';
 import { notifyCsCaseEventKey } from '../../domain/fan-notify.js';
+import { SOLAPI_BALANCE_CODES } from '../../domain/provider-webhook.js';
 import { notificationCsCaseJob, notificationDedup, notificationDelivery, notificationJob, notificationProviderEvent, notificationSubscription, pushSubscription } from './schema.js';
 import { enqueueNotificationJob } from './notification-enqueue.js';
 
@@ -372,7 +373,11 @@ export class DrizzleFanNotifyStore implements FanNotifyStore {
   }
   async listDeliveriesForOps(q: DeliveryListQuery) {
     const conds = [isNotNull(notificationDelivery.deliveryId)];
-    if (q.statuses && q.statuses.length > 0) conds.push(inArray(notificationDelivery.status, [...q.statuses]));
+    if (q.statuses && q.statuses.length > 0) {
+      const inStatus = inArray(notificationDelivery.status, [...q.statuses]);
+      const noBalance = and(eq(notificationDelivery.status, 'SENT'), eq(notificationDelivery.providerStatus, 'REJECTED'), inArray(notificationDelivery.providerResultCode, [...SOLAPI_BALANCE_CODES]));
+      conds.push(q.includeBalanceRejected ? or(inStatus, noBalance)! : inStatus);
+    }
     if (q.after) {
       const at = new Date(q.after.sentAtMs);
       const next = or(lt(notificationDelivery.sentAt, at), and(eq(notificationDelivery.sentAt, at), lt(notificationDelivery.deliveryId, q.after.deliveryId)));

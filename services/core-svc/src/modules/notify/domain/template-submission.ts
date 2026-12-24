@@ -66,6 +66,8 @@ export interface SolapiTemplateRecord {
   readonly status: TemplateProviderStatus;
   readonly comments: string | null;
   readonly createdAtMs: number | null;
+  /** 본문과 버튼에 든 주소. 문자로 바뀌면 발송사가 문자에 붙인다(ADR-0553) */
+  readonly links?: readonly string[];
 }
 
 /** Solapi v2 템플릿 API. 실제 호출은 자격 증명이 있을 때만 조립하고, 시험은 지역 HTTP 서버를 쓴다 */

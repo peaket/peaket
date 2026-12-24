@@ -12,6 +12,7 @@ import {
   type SubmitTemplateInput,
   type TemplateProviderStatus,
 } from '../domain/template-submission.js';
+import { isOwnLink, linksIn } from '../domain/notice-links.js';
 import { redactProviderText } from './redact.js';
 
 export interface SolapiTemplateResult {
@@ -30,6 +31,8 @@ export interface SolapiTemplateTransportOptions {
   readonly channelId?: string;
   /** local·ci·demo 시험용. 운영에서는 무시한다 */
   readonly baseUrl?: string;
+  /** 팬 웹 출처(PEAKET_PUBLIC_ORIGIN). 템플릿의 주소는 모두 이 출처여야 한다 */
+  readonly publicOrigin?: string;
   readonly fetch: SolapiTemplateFetch;
   readonly clock?: () => number;
   readonly log?: (line: Record<string, unknown>) => void;
@@ -58,15 +61,18 @@ const recordOf = (row: unknown): SolapiTemplateRecord | undefined => {
     status,
     comments: commentsTextOf(r.comments),
     createdAtMs: Number.isFinite(created) ? created : null,
+    links: [...linksIn(typeof r.content === 'string' ? r.content : ''), ...buttonLinksOf(r.buttons)],
   };
 };
 
-/** 문서용으로 예약된 이름(RFC 2606·6761)이나 https가 아닌 버튼 주소. 승인 뒤에는 버튼을 고칠 수 없어 등록 전에 막는다 */
-const isUnpublishedLink = (link: string): boolean => {
-  if (!URL.canParse(link)) return true;
-  const url = new URL(link);
-  return url.protocol !== 'https:' || /(^|\.)(example|test|invalid|localhost)$/.test(url.hostname) || /(^|\.)example\.(com|net|org)$/.test(url.hostname);
-};
+/** 응답 버튼의 주소(웹·앱 링크 네 칸) */
+function buttonLinksOf(buttons: unknown): string[] {
+  if (!Array.isArray(buttons)) return [];
+  return buttons.flatMap((b: unknown) => {
+    const o = (b ?? {}) as Record<string, unknown>;
+    return [o.linkMo, o.linkPc, o.linkAnd, o.linkIos].filter((v): v is string => typeof v === 'string' && v !== '');
+  });
+}
 
 const failureKindOf = (status: number): 'UNAVAILABLE' | 'RETRYABLE' | 'UNKNOWN' | 'PERMANENT' => {
   if (status === 400 || status === 409) return 'PERMANENT';
@@ -112,9 +118,11 @@ export class SolapiTemplateHttpTransport implements SolapiTemplateTransportPort 
     if (this.o.channelId !== undefined && this.o.channelId !== input.channelId) {
       throw new SolapiTemplateTransportError('PERMANENT', null, 'register: channel-mismatch');
     }
-    // 흉내 서버(baseUrl)가 아닌 실제 제공자에만 건다. 설정이 빠진 것이라 장부를 반려로 바꾸지 않고 503으로 닫는다
-    if (this.o.baseUrl === undefined && input.buttons.some((b) => isUnpublishedLink(b.linkMo) || (b.linkPc !== '' && isUnpublishedLink(b.linkPc)))) {
-      throw new SolapiTemplateTransportError('UNAVAILABLE', null, 'register: button-link-not-public');
+    // 승인 뒤에는 고칠 수 없어 우리 팬 웹 주소가 아니면 등록하지 않는다(ADR-0553). 흉내 서버(baseUrl)가 아닌 실제 제공자에만 건다.
+    // 대개 설정(PEAKET_PUBLIC_ORIGIN)이 빠졌거나 두 서비스가 어긋난 것이라 장부를 반려로 바꾸지 않고 503으로 닫는다
+    const links = [...linksIn(input.content), ...input.buttons.flatMap((b) => [b.linkMo, ...(b.linkPc === '' ? [] : [b.linkPc])])];
+    if (this.o.baseUrl === undefined && !links.every((link) => isOwnLink(link, this.o.publicOrigin))) {
+      throw new SolapiTemplateTransportError('UNAVAILABLE', null, 'register: link-not-ours');
     }
     const body: Record<string, unknown> = {
       channelId: input.channelId,

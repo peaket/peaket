@@ -135,6 +135,7 @@ describe('F-06-11 N-T36 Solapi v2 템플릿 제공자', () => {
         apiKey: 'k',
         apiSecret: 's',
         channelId: CHANNEL,
+        publicOrigin: 'https://www.peaket.site',
         fetch: async (url) => {
           urls.push(url);
           return { status: 200, text: async () => JSON.stringify({ templateId: 'TP-1', name: TEMPLATE_CODE, status: 'INSPECTING' }) };
@@ -145,9 +146,10 @@ describe('F-06-11 N-T36 Solapi v2 템플릿 제공자', () => {
       log: () => undefined,
     });
     const button = (link: string) => [{ type: 'WL', name: '마이 티켓 보기', linkMo: link, linkPc: link }];
-    for (const link of ['https://peaket.example/my/tickets', 'https://example.com/my/tickets', 'http://www.peaket.site/my/tickets', '']) {
+    for (const link of ['https://peaket.example/my/tickets', 'https://example.com/my/tickets', 'http://www.peaket.site/my/tickets', 'https://evil.peaket.site.kr/my/tickets', '']) {
       await expect(app.submit(input({ buttons: button(link) })), link).rejects.toBeInstanceOf(TemplateProviderUnavailableError);
     }
+    await expect(app.submit(input({ content: `${CONTENT}\nhttps://bit.ly/x`, buttons: button('https://www.peaket.site/my/tickets') }))).rejects.toBeInstanceOf(TemplateProviderUnavailableError);
     expect(urls).toEqual([]);
     await expect(app.submit(input({ buttons: button('https://www.peaket.site/my/tickets') }))).resolves.toMatchObject({ providerTemplateId: 'TP-1' });
   });
@@ -270,6 +272,7 @@ describe('F-06-11 N-T36 Solapi v2 템플릿 제공자', () => {
         PEAKET_SOLAPI_API_KEY: 'prod-key',
         PEAKET_SOLAPI_API_SECRET: 'prod-secret',
         PEAKET_SOLAPI_CHANNEL_ID: CHANNEL,
+        PEAKET_PUBLIC_ORIGIN: 'https://www.peaket.site',
         PEAKET_SOLAPI_BASE_URL: 'http://127.0.0.1:1',
       },
       {

@@ -334,6 +334,10 @@ export function solapiProviderStatusOf(code: string): ProviderStatus | null {
 /** 잔액이 모자라 보내지 않은 코드(Solapi 상태 코드 표: 접수 1030, 플랫폼 2025·2230) */
 export const SOLAPI_BALANCE_CODES: ReadonlySet<string> = new Set(['1030', '2025', '2230']);
 
+/** 접수된 뒤 결과 보고가 잔액 부족이라고 알린 배송. 원장은 SENT지만 나가지 않은 것이 확실해 CS가 다시 보낼 수 있다(notify §4.10.1) */
+export const isBalanceRejected = (d: { status: string; providerStatus?: string | null; providerResultCode?: string | null }): boolean =>
+  d.status === 'SENT' && d.providerStatus === 'REJECTED' && SOLAPI_BALANCE_CODES.has(d.providerResultCode ?? '');
+
 export function solapiActualChannelOf(type: unknown): 'ALIMTALK' | 'SMS' | 'LMS' | undefined {
   if (typeof type !== 'string') return undefined;
   const t = type.toUpperCase();

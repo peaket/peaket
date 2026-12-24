@@ -5,6 +5,7 @@ import { systemClock, uuidv7 } from '@peaket/platform';
 import type { NotificationDeliveryRecord, NotificationJob, NotificationProviderEventRecord, NotificationSubscription, NotifyCsCaseJob, NotifyCsCaseJobStatus, PushSubscriptionRecord } from '../domain/fan-notify-records.js';
 import type { DeliveryListQuery, EnqueueResult, FanNotifyStore, NotifyCsCaseQueueStats, NotifyCsCaseRequeueResult } from '../domain/fan-notify-ports.js';
 import { notifyCsCaseEventKey } from '../domain/fan-notify.js';
+import { isBalanceRejected } from '../domain/provider-webhook.js';
 
 export const subscriptionKeyOfRow = (r: { accountId: string; eventId: string; kind: string }): string => `${r.accountId}:${r.eventId}:${r.kind}`;
 const cursorOf = (r: NotificationSubscription): string => Buffer.from(`v1:${r.createdAt.getTime()}:${r.id}`, 'utf8').toString('base64url');
@@ -196,7 +197,7 @@ export class MemoryFanNotifyStore implements FanNotifyStore {
   }
   async listDeliveriesForOps(q: DeliveryListQuery) {
     const rows = this.deliveries
-      .filter((d) => d.deliveryId !== undefined && (!q.statuses || q.statuses.includes(d.status)))
+      .filter((d) => d.deliveryId !== undefined && (!q.statuses || q.statuses.includes(d.status) || (q.includeBalanceRejected === true && isBalanceRejected(d))))
       .sort((a, b) => b.sentAt.getTime() - a.sentAt.getTime() || ((b.deliveryId ?? '') > (a.deliveryId ?? '') ? 1 : (b.deliveryId ?? '') < (a.deliveryId ?? '') ? -1 : 0));
     const after = q.after
       ? rows.filter((r) => {

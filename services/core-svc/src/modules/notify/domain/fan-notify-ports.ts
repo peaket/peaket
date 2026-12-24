@@ -32,6 +32,8 @@ export interface EnqueueResult {
  */
 export interface DeliveryListQuery {
   readonly statuses?: readonly DeliveryStatus[];
+  /** 참이면 접수 뒤 잔액 부족으로 나가지 않은 배송(isBalanceRejected)도 함께 준다 */
+  readonly includeBalanceRejected?: boolean;
   readonly after?: { readonly sentAtMs: number; readonly deliveryId: string } | undefined;
   readonly limit: number;
 }

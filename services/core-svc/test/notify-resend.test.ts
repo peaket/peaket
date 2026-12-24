@@ -95,6 +95,22 @@ describe('F-06-9 N-T30 CS 다시 보내기', () => {
     expect(t.results).toEqual(['created']);
   });
 
+  test('N-T30 접수된 뒤 잔액 부족으로 거절된 배송은 다시 보내고, 다른 거절과 보낸 배송은 409다', async () => {
+    const sms = { channel: 'ALIMTALK', requestedChannel: 'ALIMTALK', status: 'SENT', dedupKey: `BOOKING_CONFIRMED:${ORDER}:CONFIRMED:${ACCOUNT}:ALIMTALK` } as const;
+    const balance = setup({ delivery: { ...sms, providerStatus: 'REJECTED', providerResultCode: '2230' } });
+    await expect(balance.resends.run(input())).resolves.toEqual({ status: 'PENDING' });
+    expect([...balance.store.jobs.values()]).toMatchObject([{ channel: 'ALIMTALK', resendOf: DELIVERY, resendNo: 1 }]);
+    // 이미 다시 보내는 중이면 하나 더 만들지 않는다
+    await expect(balance.resends.run(input())).rejects.toMatchObject({ code: 'NOT_ALLOWED' });
+    // 기본 목록에도 보인다
+    expect(await balance.store.listDeliveriesForOps({ statuses: ['FAILED', 'DEAD', 'EXPIRED'], includeBalanceRejected: true, limit: 10 })).toHaveLength(1);
+    expect(await balance.store.listDeliveriesForOps({ statuses: ['FAILED', 'DEAD', 'EXPIRED'], limit: 10 })).toHaveLength(0);
+
+    for (const provider of [{ providerStatus: 'REJECTED', providerResultCode: '1062' }, { providerStatus: 'DELIVERED', providerResultCode: '4000' }, {}] as const) {
+      await expect(setup({ delivery: { ...sms, ...provider } }).resends.run(input()), JSON.stringify(provider)).rejects.toMatchObject({ code: 'NOT_ALLOWED' });
+    }
+  });
+
   test('N-T30 같은 Idempotency-Key는 202 하나이고 작업을 더 만들지 않는다', async () => {
     const t = setup();
     const key = randomUUID();

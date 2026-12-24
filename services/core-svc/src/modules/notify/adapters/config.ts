@@ -11,6 +11,7 @@ import { FileMailTransport, NOTIFY_MAIL_DIR_ENV } from './file-mail-transport.js
 import { FileSmsTransport, NOTIFY_SMS_DIR_ENV } from './file-sms-transport.js';
 import { SesMailTransport } from './ses-mail-transport.js';
 import { SolapiSmsTransport } from './solapi-sms-transport.js';
+import { TemplateLinkCheck } from './template-link-check.js';
 import { FakeSolapiTemplateTransport, SolapiTemplateHttpTransport, UnavailableSolapiTemplateTransport, type SolapiTemplateFetch } from './solapi-template-transport.js';
 import type { SolapiTemplateTransport as SolapiTemplateTransportPort } from '../domain/template-submission.js';
 
@@ -387,6 +388,7 @@ export function smsTransportFromEnv(
   throwUncovered(uncoveredRealChannels(env, ['sms']));
   const allowlist = testRecipientAllowlistFromEnv(env);
   const templateRejectCodes = solapiTemplateRejectCodesFromEnv(env);
+  const endpoint = isProductionLikeEnv(env) ? '' : text(env, SOLAPI_BASE_URL_ENV);
   return new SolapiSmsTransport({
     apiKey: c.apiKey,
     apiSecret: c.apiSecret,
@@ -397,7 +399,9 @@ export function smsTransportFromEnv(
     ...(c.alimtalk ? { alimtalk: c.alimtalk } : {}),
     ...(templateRejectCodes.size > 0 ? { templateRejectCodes } : {}),
     // 시험은 지역 HTTP 서버만 가리킨다. 운영에서는 무시해 다른 주소로 보내지 않는다
-    ...(!isProductionLikeEnv(env) && text(env, SOLAPI_BASE_URL_ENV) !== '' ? { endpoint: text(env, SOLAPI_BASE_URL_ENV) } : {}),
+    ...(endpoint !== '' ? { endpoint } : {}),
+    // 흉내 서버에는 템플릿 조회가 없다. 실제 Solapi로 알림톡을 보낼 때만 본다
+    ...(c.alimtalk && endpoint === '' ? { templateLinks: new TemplateLinkCheck({ templates: solapiTemplateTransportFromEnv(env), publicOrigin: publicOriginFromEnv(env) }) } : {}),
     ...(deps.clock ? { clock: deps.clock } : {}),
   });
 }
@@ -457,6 +461,7 @@ export function solapiTemplateTransportFromEnv(
     apiKey: c.apiKey,
     apiSecret: c.apiSecret,
     channelId: c.channelId,
+    publicOrigin: publicOriginFromEnv(env),
     fetch: deps.fetch ?? solapiTemplateFetch,
     ...(!isProductionLikeEnv(env) && text(env, SOLAPI_BASE_URL_ENV) !== '' ? { baseUrl: text(env, SOLAPI_BASE_URL_ENV) } : {}),
     ...(deps.clock ? { clock: deps.clock } : {}),

@@ -1,6 +1,6 @@
 # ADR-0387: 알림 발송 업체 선정 — Amazon SES·Solapi·웹 푸시 표준(2026-11-26)
 
-- **상태**: 채택(2026-11-26, 소유자 결정 "이메일은 Amazon SES, 알림톡 문자는 추천해주시고 웹 푸시도 추천대로 가겠습니다"). 세부 값은 추천 적용. 2026-11-26 ADR-0388이 예매번호·데이터 조립·템플릿·제공자 웹훅 상세를 정했다.
+- **상태**: 채택(2026-11-26, 소유자 결정 "이메일은 Amazon SES, 알림톡 문자는 추천해주시고 웹 푸시도 추천대로 가겠습니다"). 세부 값은 추천 적용. 2026-11-26 ADR-0388이 예매번호·데이터 조립·템플릿·제공자 웹훅 상세를 정했다. 결정 3의 문자 링크 예외는 [ADR-0553](0553-vendor-button-link-in-sms-fallback.md)이 보완한다.
 - **관련**: [docs/features/notify.md](../features/notify.md) §4.4·§4.8·§4.9·§10·§11·§16·§17·§18, [docs/security/secrets-and-keys.md](../security/secrets-and-keys.md) 'Amazon SES 발송 권한'·'Solapi API 키', [docs/security/data-classification.md](../security/data-classification.md) '국외 이전 목록'·'수탁자 목록', [docs/api/guidelines.md](../api/guidelines.md) §8, [docs/verification.md](../verification.md) §4, [docs/infra.md](../infra.md) §9, [docs/review/open-items.md](../review/open-items.md) 57, [ADR-0060](0060-screen-blueprint-open-decisions.md), [ADR-0089](0089-leftover-values-senior-engineer-decisions.md), [ADR-0139](0139-personal-data-cross-border-transfer-register.md)
 - **관련 ID**: FR-040, FR-053, N-T7, N-T13, N-T26
 

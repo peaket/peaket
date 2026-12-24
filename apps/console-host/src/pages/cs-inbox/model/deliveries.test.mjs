@@ -58,6 +58,9 @@ test('N-T30 ⑩ [다시 보내기]는 cs_lead만이고 실패·끝남·기한 �
   }
   assert.deepEqual(deliveryActionFor({ ...ROW, providerStatus: null }, 'cs_lead'), { enabled: true, reason: null });
   assert.equal(deliveryActionFor({ status: 'SENT', providerStatus: 'DELIVERED' }, 'cs_lead').enabled, false);
+  // 접수된 뒤 잔액 부족으로 나가지 않은 문자는 다시 보낼 수 있다(ADR-0553)
+  assert.equal(deliveryActionFor({ status: 'SENT', providerStatus: 'REJECTED', providerResultCode: '2230' }, 'cs_lead').enabled, true);
+  assert.equal(deliveryActionFor({ status: 'SENT', providerStatus: 'REJECTED', providerResultCode: '1062' }, 'cs_lead').enabled, false);
   assert.match(deliveryActionFor({ status: 'DEAD', providerStatus: 'BOUNCED' }, 'cs_lead').reason ?? '', /반송/);
   assert.match(deliveryActionFor({ status: 'DEAD', providerStatus: 'COMPLAINED' }, 'cs_lead').reason ?? '', /스팸/);
   for (const status of ['FAILED', 'DEAD', 'EXPIRED']) assert.equal(deliveryActionFor({ status, providerStatus: null }, 'cs_lead').enabled, true, status);

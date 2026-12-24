@@ -8,6 +8,7 @@ import type { SmsMessage, SmsSendResult, SmsTransport, TestRecipientAllowlist } 
 import { SOLAPI_BALANCE_CODES } from '../domain/provider-webhook.js';
 import { redactProviderText } from './redact.js';
 import { RefillingRateLimiter } from './rate-limit.js';
+import type { TemplateLinkCheck } from './template-link-check.js';
 
 export interface SolapiResult {
   status: number;
@@ -40,6 +41,8 @@ interface SolapiOptions {
   log?: (line: Record<string, unknown>) => void;
   /** 템플릿 반려·휴면으로 볼 Solapi 응답 코드 표. 비어 있으면 모르는 코드로 본다(추측하지 않는다) */
   templateRejectCodes?: ReadonlySet<string>;
+  /** 알림톡 템플릿의 주소가 모두 우리 팬 웹인지 본다(ADR-0553). 없으면 보지 않는다(흉내 서버·시험) */
+  templateLinks?: Pick<TemplateLinkCheck, 'allOurs'>;
 }
 
 interface SolapiMessage {
@@ -164,6 +167,15 @@ export class SolapiSmsTransport implements SmsTransport {
     if (!to) throw new SmsTransportError('PERMANENT', 'foreign-or-invalid-phone', 400);
     if (this.o.testAllowlist && !this.o.testAllowlist.phones.has(to)) {
       throw new SmsTransportError('PERMANENT', 'test-recipient-not-allowed', 400);
+    }
+    if (templateId && this.o.templateLinks) {
+      const ours = await this.o.templateLinks.allOurs(templateId).catch(() => {
+        throw new SmsTransportError('RETRYABLE', 'template-link-check-failed');
+      });
+      if (!ours) {
+        this.o.log?.({ level: 'error', kind: 'notify-template-link-foreign', provider: 'solapi', templateId });
+        throw new SmsTransportError('PERMANENT', 'template-link-foreign');
+      }
     }
     const message: SolapiMessage = {
       to,

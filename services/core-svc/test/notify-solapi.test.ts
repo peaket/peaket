@@ -17,6 +17,8 @@ import {
   PromNotifySignals,
   SmsTransportError,
   SolapiSmsTransport,
+  bookingSmsBodyOf,
+  bookingTemplateVariables,
   smsByteLength,
   solapiTemplateRejectCodesFromEnv,
   subscriptionKeyOf,
@@ -28,6 +30,7 @@ import {
   type Recipient,
   type VapidConfig,
 } from '../src/modules/notify/index.js';
+import { TemplateLinkCheck } from '../src/modules/notify/adapters/template-link-check.js';
 import { OPTOUT_KEY, pushKeyPair, vapidKeys } from './fan-notify-support.js';
 
 const NOW = Date.parse('2026-12-24T10:00:00+09:00');
@@ -379,6 +382,45 @@ describe('F-06-9 N-T26 예매 확정 알림톡·문자', () => {
       expect(run.attempted).toBe(3);
       expect(t.rejects).toEqual([kind]);
     }
+  });
+
+  test('N-T26 ⑦ 알림톡 템플릿에 우리 팬 웹이 아닌 주소가 있으면 부르지 않고, 확인하지 못하면 다시 시도할 실패다', async () => {
+    const calls: string[] = [];
+    let links = ['https://www.peaket.site/my/tickets'];
+    let down = true;
+    const templates = {
+      get: async (templateId: string) => {
+        if (down) throw new Error('timeout');
+        return { templateId, name: '', channelId: null, content: '', categoryCode: null, status: 'APPROVED' as const, comments: null, createdAtMs: null, links };
+      },
+    };
+    const transportOf = () =>
+      new SolapiSmsTransport({
+        apiKey: 'local-key', apiSecret: 'local-secret', senderNumber: '0212345678',
+        alimtalk: { pfId: 'pf-local', templates: { BOOKING_CONFIRMED: 'tpl-booking' } },
+        templateLinks: new TemplateLinkCheck({ templates, publicOrigin: 'https://www.peaket.site' }),
+        fetch: async (url) => {
+          calls.push(url);
+          return { status: 200, text: async () => JSON.stringify({ messageList: [{ messageId: 'm', statusCode: '2000' }] }) };
+        },
+      });
+    const message = { to: '+821012345678', body: 'x', messageKey: 'k', kind: 'BOOKING_CONFIRMED' };
+    const ours = transportOf();
+    await expect(ours.send(message)).rejects.toMatchObject({ kind: 'RETRYABLE' });
+    down = false;
+    await expect(ours.send(message)).resolves.toMatchObject({ providerMessageId: 'm' });
+    // 승인된 템플릿은 바뀌지 않으므로 다시 묻지 않는다
+    down = true;
+    await expect(ours.send(message)).resolves.toMatchObject({ providerMessageId: 'm' });
+    expect(calls).toHaveLength(2);
+
+    down = false;
+    links = ['https://www.peaket.site/my/tickets', 'https://bit.ly/x'];
+    await expect(transportOf().send(message)).rejects.toMatchObject({ kind: 'PERMANENT', message: 'template-link-foreign' });
+    expect(calls).toHaveLength(2);
+    // 공연 이름에 든 주소는 문자에도 알림톡 변수에도 싣지 않는다
+    expect(bookingSmsBodyOf({ productionName: '겨울 https://bit.ly/x 콘서트' })).toContain('피켓: 겨울 콘서트 예매가');
+    expect(bookingTemplateVariables({ productionName: 'www.evil.kr' })['공연명']).toBe('공연');
   });
 
   test('N-T26 Solapi 어댑터는 지역 HTTP 서버로 send-many/detail을 보내고 실제 채널을 돌려준다', async () => {

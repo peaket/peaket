@@ -12,7 +12,7 @@ import type { NotifyCsCaseJobStatus } from '../domain/fan-notify-records.js';
 
 export const DELIVERY_LIST_LIMIT_DEFAULT = 50;
 export const DELIVERY_LIST_LIMIT_MAX = 100;
-/** 화면의 '알림 미도달 건' 기본 거르기. SENT·DELIVERED는 다시 보낼 수 없어 기본 목록에서 뺀다 */
+/** 화면의 '알림 미도달 건' 기본 거르기. SENT·DELIVERED는 다시 보낼 수 없어 뺀다(접수 뒤 잔액 부족으로 거절된 것만 함께 준다) */
 export const UNDELIVERED_STATUSES: readonly DeliveryStatus[] = ['FAILED', 'DEAD', 'EXPIRED'];
 export const DELIVERY_LIST_STATUSES: readonly DeliveryStatus[] = ['PENDING', 'SENT', 'FAILED', 'DEAD', 'EXPIRED'];
 
@@ -137,7 +137,7 @@ export interface NotificationDeliveryListQuery {
 }
 
 /** 내부 목록의 입력을 본다. 모르는 상태·범위 밖 limit은 400, 잘못된 커서는 400이다 */
-export function deliveryListQueryOf(q: NotificationDeliveryListQuery): { statuses: readonly DeliveryStatus[]; limit: number; after?: { sentAtMs: number; deliveryId: string } } {
+export function deliveryListQueryOf(q: NotificationDeliveryListQuery): { statuses: readonly DeliveryStatus[]; includeBalanceRejected?: true; limit: number; after?: { sentAtMs: number; deliveryId: string } } {
   if (q.status !== undefined && !(DELIVERY_LIST_STATUSES as readonly string[]).includes(q.status)) {
     throw new NotifyDeliveryListProblem('INVALID_QUERY', '모르는 배송 상태입니다');
   }
@@ -148,7 +148,7 @@ export function deliveryListQueryOf(q: NotificationDeliveryListQuery): { statuse
     const c = decodeDeliveryCursor(q.cursor);
     return { sentAtMs: c.s, deliveryId: c.d };
   })();
-  return { statuses, limit, ...(after ? { after } : {}) };
+  return { statuses, ...(q.status === undefined ? { includeBalanceRejected: true as const } : {}), limit, ...(after ? { after } : {}) };
 }
 
 export class NotificationDeliveries {

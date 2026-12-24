@@ -129,10 +129,15 @@ export interface DeliveryAction {
   reason: string | null;
 }
 
+/** Solapi가 접수한 뒤 잔액 부족으로 보내지 않은 문자·알림톡. 충전한 뒤 다시 보낼 수 있다(notify §4.10.1) */
+const BALANCE_CODES: ReadonlySet<string> = new Set(['1030', '2025', '2230']);
+const balanceRejected = (v: Pick<DeliveryView, 'status' | 'providerStatus' | 'providerResultCode'>): boolean =>
+  v.status === 'SENT' && v.providerStatus === 'REJECTED' && BALANCE_CODES.has(v.providerResultCode ?? '');
+
 /** [다시 보내기]를 그릴 수 있는가(d5 §7.6 알림 미도달 건). 서버가 다시 409로 막더라도 화면은 같은 규칙을 먼저 보인다 */
-export function deliveryActionFor(v: Pick<DeliveryView, 'status' | 'providerStatus'>, role: string): DeliveryAction {
+export function deliveryActionFor(v: Pick<DeliveryView, 'status' | 'providerStatus' | 'providerResultCode'>, role: string): DeliveryAction {
   if (role !== 'cs_lead') return { enabled: false, reason: '다시 보내기는 CS 책임자(cs_lead)만 합니다' };
-  if (v.status !== 'FAILED' && v.status !== 'DEAD' && v.status !== 'EXPIRED') return { enabled: false, reason: '실패·기한 지남 배송만 다시 보낼 수 있습니다' };
+  if (v.status !== 'FAILED' && v.status !== 'DEAD' && v.status !== 'EXPIRED' && !balanceRejected(v)) return { enabled: false, reason: '실패·기한 지남 배송만 다시 보낼 수 있습니다' };
   if (v.providerStatus === 'BOUNCED') return { enabled: false, reason: '반송된 주소로는 다시 보내지 않습니다. 새 주소를 받아 주세요' };
   if (v.providerStatus === 'COMPLAINED') return { enabled: false, reason: '스팸 신고된 주소로는 다시 보내지 않습니다. 새 주소를 받아 주세요' };
   return { enabled: true, reason: null };

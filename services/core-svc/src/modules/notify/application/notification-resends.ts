@@ -3,6 +3,7 @@
 import { type Clock } from '@peaket/platform';
 import { assertVars, type NotificationChannel } from '../domain/fan-notify.js';
 import type { BookingNoticeReader, FanNotifyStore, NoticeCatalogView, NotifySignals } from '../domain/fan-notify-ports.js';
+import { isBalanceRejected } from '../domain/provider-webhook.js';
 import type { NotificationInboxRecord } from '../domain/notification-inbox.js';
 import { notificationInboxLogicalKeyFromDedupKey } from '../domain/notification-inbox.js';
 import type { NotificationJob } from '../domain/fan-notify-records.js';
@@ -79,7 +80,7 @@ export class NotificationResends {
     const delivery = await this.d.store.findDeliveryById(input.deliveryId);
     if (!delivery || !delivery.deliveryId) return this.#reject(input, now, 'NOT_FOUND', '알림 배송을 찾을 수 없습니다');
     if (delivery.kind !== 'BOOKING_CONFIRMED') return this.#reject(input, now, 'NOT_ALLOWED', '예매 확정 알림만 다시 보낼 수 있습니다');
-    if (delivery.status !== 'FAILED' && delivery.status !== 'DEAD' && delivery.status !== 'EXPIRED') {
+    if (delivery.status !== 'FAILED' && delivery.status !== 'DEAD' && delivery.status !== 'EXPIRED' && !isBalanceRejected(delivery)) {
       return this.#reject(input, now, 'NOT_ALLOWED', '실패·기한 지남 배송만 다시 보낼 수 있습니다');
     }
     if (delivery.providerStatus === 'BOUNCED' || delivery.providerStatus === 'COMPLAINED') {
