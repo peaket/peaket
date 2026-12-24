@@ -104,7 +104,7 @@ const jsonOk = (body: unknown): SolapiResult => ({ status: 200, text: async () =
 const jsonStatus = (status: number, headers?: Record<string, string>): SolapiResult => ({ status, headers, text: async () => '{"error":"x"}' });
 
 describe('GAT-250 B 운영 대행 어댑터', () => {
-  test('GAT-250 B1 SES 요청은 발신 도메인·평문 본문·허용 머리·해시 태그 하나만 보내고 CR/LF 머리를 거부한다', async () => {
+  test('GAT-250 B1 SES 요청은 발신 도메인·평문 본문·허용 머리·해시 태그 하나만 보내고 CR/LF가 든 머리와 제목을 거부한다 [ASVS v5.0.0-1.3.11]', async () => {
     expect(existsSync(sesPath)).toBe(true);
     if (!existsSync(sesPath)) return;
     const { SesMailTransport } = await loadSes();
@@ -134,6 +134,10 @@ describe('GAT-250 B 운영 대행 어댑터', () => {
       name: 'MailTransportError',
       kind: 'PERMANENT',
     });
+    for (const subject of ['환급 완료\r\nBcc: evil@example.com', '환급\n완료']) {
+      await expect(t.send(mail({ subject }))).rejects.toMatchObject({ name: 'MailTransportError', kind: 'PERMANENT' });
+    }
+    expect(sent).toHaveLength(1);
   });
 
   test('GAT-250 B2 SES 오류는 400 영구, 429·5xx·연결 실패는 재시도, 시간 초과·끊김·300·418은 결과 모름이고 Retry-After를 읽는다', async () => {

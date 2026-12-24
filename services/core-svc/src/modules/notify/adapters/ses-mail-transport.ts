@@ -91,6 +91,7 @@ export class SesMailTransport implements MailTransport {
       throw new MailTransportError('PERMANENT', 'test-recipient-not-allowed', 400);
     }
     if (this.#limiter && !this.#limiter.take()) throw new MailLocalRateLimited();
+    if (/[\r\n]/.test(input.subject)) throw new MailTransportError('PERMANENT', '제목에 줄바꿈이 있습니다', 400);
     const headers: { Name: string; Value: string }[] = [];
     for (const [key, value] of Object.entries(input.headers)) {
       const name = ALLOWED_HEADERS[key.toLowerCase()];
