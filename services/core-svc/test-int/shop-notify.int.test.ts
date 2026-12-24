@@ -162,12 +162,14 @@ describe('shop·notify PostgreSQL [BAT-610 R-567]', () => {
   });
 
   test('판매 기간을 저장하고 판매 전·판매 끝 상태를 계산한다', async () => {
-    const scheduled = await createProduct(A, { name: '판매 전 상품', saleStartsAt: '2027-03-01T00:00:00.000Z' });
+    // 서비스가 시스템 시계로 상태를 정하므로 지금부터 30일 뒤로 둔다
+    const saleStartsAt = new Date(Math.floor(Date.now() / 1000) * 1000 + 30 * 86_400_000).toISOString();
+    const scheduled = await createProduct(A, { name: '판매 전 상품', saleStartsAt });
     expect(scheduled.statusCode).toBe(201);
     const p = JSON.parse(scheduled.payload);
     expect(p.status).toBe('NOT_STARTED');
     const row = await admin.pool.query('select sale_starts_at from product where id = $1', [p.productId]);
-    expect(row.rows[0].sale_starts_at.toISOString()).toBe('2027-03-01T00:00:00.000Z');
+    expect(row.rows[0].sale_starts_at.toISOString()).toBe(saleStartsAt);
   });
 
   test('티켓 연동 상품은 연결 회차의 공연 이름을 주고, 잘못된 조합은 422다', async () => {

@@ -25,7 +25,9 @@ afterAll(async () => {
   valkey?.stop();
 });
 
-const put = (version: number, accountIds: string[], expiresAt = new Date('2027-01-01T00:00:00Z')) => ({
+/** 파기 시각. PEXPIREAT은 절대 시각이라 날짜를 박아 두면 그날부터 넣자마자 지워져 시험이 깨진다 */
+const EXPIRES_AT = new Date(Date.now() + 7 * 86_400_000);
+const put = (version: number, accountIds: string[], expiresAt = EXPIRES_AT) => ({
   productionId: 'p-1',
   eventIds: [EVENT],
   listKey: LIST,
@@ -42,8 +44,7 @@ describe('대기열 Redis 사본(실제 Valkey)', () => {
     await copy.put(put(5, ids));
     expect(await cmd(['SCARD', KEY])).toBe(25_000);
     expect(await versionOf()).toBe('5');
-    const expiresAt = new Date('2027-01-01T00:00:00Z');
-    const expected = expiresAt.getTime() - Date.now();
+    const expected = EXPIRES_AT.getTime() - Date.now();
     const ttl = (await cmd(['PTTL', KEY])) as number;
     expect(Math.abs(ttl - expected)).toBeLessThan(10_000);
 
