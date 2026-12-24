@@ -236,6 +236,13 @@ export function requirementItems(reqText, polText, referenced) {
   return out;
 }
 
+/** 구현 위치 칸이 말로 가리키는 공용 코드(SHARED_REFS·'pkg/…') */
+function sharedRefsIn(cell) {
+  const refs = new Set(SHARED_REFS.flatMap(([re, area]) => (re.test(cell) ? area : [])));
+  for (const m of cell.matchAll(PKG_SHORT)) refs.add(`packages/${m[1]}`);
+  return [...refs];
+}
+
 /** ASVS 추적 표의 행: { key '<문서>:<ID>', id, asvsDoc, applied, designOnly, reason, … } */
 export function asvsItems(path, text) {
   const name = basename(path, '.md');
@@ -254,7 +261,7 @@ export function asvsItems(path, text) {
       out.push({
         key: `${name}:${id}`, id, asvsDoc: name, sub: null, doc: path, kind: 'asvs', title: r.cells[level] ?? '', criterion: r.cells[summary] ?? '',
         applied: /^(부분 )?적용/.test(a), designOnly: (r.cells[where] ?? '').includes('(운영 설계만)'), reason, refs: [], line: r.line, removed: false,
-        codeRefs: codeRefsIn(r.cells[where] ?? ''),
+        codeRefs: codeRefsIn(r.cells[where] ?? ''), sharedRefs: sharedRefsIn(r.cells[where] ?? ''),
       });
     }
   }
@@ -264,8 +271,8 @@ export function asvsItems(path, text) {
 // ---------- ASVS 코드 영역 ----------
 /**
  * ASVS 문서별 기본 코드 영역(구현 위치 칸에 경로·서비스 이름이 없는 행). 2026-11-10 저장소 폴더를 보고 정했다.
- * 아직 코드가 없는 기능(분석 ingest·ops-svc·notify·정산·문의·양도 환불)은 빈 목록이다. 공용 영역(packages/platform 등)은
- * 넣지 않는다(구현 위치 칸이 가리킬 때만 든다). 기능 문서·화면 공용 패키지처럼 그 기능만의 코드는 넣는다
+ * 아직 코드가 없는 기능(분석 ingest·문의)은 빈 목록이다. 공용 영역(packages/platform 등)은
+ * 넣지 않는다(구현 위치 칸이 가리킬 때만 든다, SHARED_REFS). 기능 문서·화면 공용 패키지처럼 그 기능만의 코드는 넣는다
  */
 export const ASVS_DEFAULT_AREA = {
   analytics: [],
@@ -276,7 +283,8 @@ export const ASVS_DEFAULT_AREA = {
   delivery: ['deploy', 'infra', 'tools/ci'],
   'forensic-replay': ['apps/forensics'],
   frontend: ['apps/console-host', 'apps/forensics', 'apps/partner', 'apps/scanner', 'apps/web', 'apps/widgets', 'packages/api-client', 'packages/ds', 'tools/web-checks'],
-  notify: [],
+  // 2026-12-24 CLEANUP-web: notify 코드는 core-svc notify 모듈·팬 웹·파트너 콘솔에 있다. core-svc는 ASVS_FEATURE_FILES가 알림 시험 파일로 좁힌다
+  notify: ['apps/partner', 'apps/web', 'services/core-svc'],
   'offline-gate': ['apps/scanner'],
   payment: ['apps/web', 'services/payment-svc', 'services/pg-simulator', 'services/purchase-svc', 'services/ticket-svc'],
   'queue-admission': ['apps/web', 'packages/shuffle', 'services/admission-ctrl', 'services/queue-svc', 'tools/edge'],
@@ -291,6 +299,26 @@ export const ASVS_DEFAULT_AREA = {
   'v0-baseline': ['services/v0-monolith'],
   'verification-tools': ['loadtest', 'services/invariant-checker', 'services/pg-simulator', 'tools/perf-ledger'],
 };
+/**
+ * 여러 기능이 한 서비스 폴더를 나눠 쓰는 문서: 그 폴더에서는 이 이름의 시험 파일만 센다. 다른 기능 시험의 같은 ID 태그가 대신하지 않게 한다
+ * (2026-12-24, core-svc에는 카탈로그·후기·문의·굿즈 시험이 함께 있다)
+ */
+export const ASVS_FEATURE_FILES = {
+  notify: { 'services/core-svc': /\/(?:[^/]*notif[^/]*|[^/]*webhook[^/]*|booking-confirmed[^/]*|partner-inbox[^/]*|push-crypto[^/]*|wish[^/]*)$/ },
+};
+/** 구현 위치 칸이 공용 부품을 가리키는 말 → 그 부품의 코드. 칸의 다른 경로나 기본 영역에 더한다(대신하지 않는다) */
+const COMMON_CODE = ['deploy', 'infra', 'packages/config', 'packages/platform', 'tools/ci'];
+const SHARED_REFS = [
+  // '공통: delivery.md 판정을 따른다', '…(공통)', '공통': 전달 파이프라인·플랫폼 뼈대·공용 린트가 한 번에 정한다
+  [/(?:^|[(.] ?)공통/, COMMON_CODE],
+  [/delivery\.md/, COMMON_CODE],
+  [/auth\.md/, ['apps/web', 'services/identity-svc']],
+  [/(?<![\w-])gw-(?:fan|queue|partner|ops|scanner|\*)|게이트웨이/, ['deploy/gateways']],
+  [/CloudFront/, ['infra']],
+  [/ESLint/, ['packages/config']],
+];
+/** 'pkg/validation'처럼 줄여 적은 공용 패키지 */
+const PKG_SHORT = /(?<![\w./-])pkg\/([\w-]+)/g;
 const CODE_TOPS = ['apps', 'services', 'packages', 'tools', 'loadtest', 'deploy', 'infra', 'data', 'specs'];
 const CODE_PATH = new RegExp(`(?<![\\w./-])((?:${CODE_TOPS.join('|')})/[\\w.-]+)`, 'g');
 /** 서비스 이름 꼴(아직 폴더가 없어도 그 서비스의 영역으로 본다): purchase-svc, admission-ctrl, analytics-ingest, ops-rt … */
@@ -318,7 +346,8 @@ function codeRefsIn(cell) {
 
 /**
  * ASVS 행의 코드 영역(이 안의 시험 파일 태그만 자동 시험으로 센다). (가) 구현 위치 칸이 가리키는 코드. 코드 표시 속 이름은
- * dirs(저장소의 apps/·services/ 폴더)의 이름이나 NAME_ALIAS로 푼다. (나) 가리키는 것이 없으면 ASVS_DEFAULT_AREA
+ * dirs(저장소의 apps/·services/ 폴더)의 이름이나 NAME_ALIAS로 푼다. (나) 가리키는 것이 없으면 ASVS_DEFAULT_AREA.
+ * (다) 칸이 공용 부품을 가리키면('공통', 게이트웨이, CloudFront, ESLint, 'pkg/…') 그 코드를 더한다
  */
 export function codeArea(item, dirs = []) {
   const names = new Map(dirs.filter((d) => /^(apps|services)\//.test(d)).map((d) => [d.slice(d.indexOf('/') + 1), d]));
@@ -334,10 +363,10 @@ export function codeArea(item, dirs = []) {
   // 아직 코드가 없는 기능(기본 영역이 빈 목록)은 구현 위치 칸이 다른 기능의 폴더를 가리켜도 세지 않는다.
   // 그 폴더 안 다른 기능 시험의 같은 ID 태그로 부풀지 않게 한다(2026-11-10, 양도 환불 v5.0.0-2.2.2가 좌석 시험으로 잡히던 것)
   if (Array.isArray(base) && base.length === 0) return [];
-  return out.size ? [...out].sort() : [...(base ?? [])];
+  return [...new Set([...(out.size ? out : base ?? []), ...(item.sharedRefs ?? [])])].sort();
 }
 
-const inArea = (file, area) => area.some((r) => file.startsWith(`${r}/`));
+const inArea = (file, area, doc) => area.some((r) => file.startsWith(`${r}/`) && (ASVS_FEATURE_FILES[doc]?.[r]?.test(file) ?? true));
 
 // ---------- 시험 이름 ----------
 const WORD = /[\w$]/;
@@ -696,7 +725,7 @@ export function judge({ items, titles = [], notes = { rows: [], errors: [] }, di
       // 그 행의 코드 영역 안 시험 파일의 태그만 센다. 같은 ID의 태그가 영역 밖에만 있으면 ID만이다(다른 기능의 시험이 대신하지 않는다)
       const area = codeArea(it, dirs);
       const hit = tags.get(it.id) ?? [];
-      const own = hit.filter((x) => inArea(x.file, area));
+      const own = hit.filter((x) => inArea(x.file, area, it.asvsDoc));
       if (own.length) return { status: '자동 시험', evidence: filesOf(own), area };
       return hit.length ? { status: 'ID만', evidence: filesOf(hit), area } : { status: '빈칸', area };
     }
@@ -898,7 +927,7 @@ const LIMITS = [
   '이름만 본다. 이름에 ID와 세부 번호를 단 시험이 그 판정 기준을 실제로 검사하는지는 모른다. 그것은 ADR-0256 결정 3의 판정 기준 대조와 틀린 구현 검사의 몫이다.',
   '이름은 원본의 글자로 읽는다(test·it·describe·suite·bench의 첫 인자, 템플릿의 `${…}`는 그대로). 변수로 만든 이름(`test(name, …)`)은 읽지 못한다. describe 이름도 하나의 이름으로 세므로, describe에 단 ID·세부 번호는 그 안 시험 모두의 것이 된다.',
   "세부 번호는 ID 바로 뒤에 붙은 묶음만 센다('S-T23 ① … ③ …'의 ③은 세지 않는다). js·ts·mjs 시험만 읽는다(파이썬·Lua·k6 스크립트는 읽지 않는다).",
-  'ASVS 태그는 그 행의 코드 영역 안 시험 파일의 것만 센다. 영역은 구현 위치 칸이 가리키는 코드(경로의 앞 두 마디, 서비스·앱 이름)이고, 가리키는 것이 없으면 ASVS 문서별 기본 영역(`tools/ci/ledger.mjs`의 `ASVS_DEFAULT_AREA`, 아직 코드가 없는 기능은 빈 목록)이다. 영역은 폴더 단위라, 같은 서비스 안의 다른 기능 시험이 같은 ID 태그를 달면 그것도 센다. `tools/ci/asvs-report.mjs`는 영역 없이 ID 단위로 센다.',
+  'ASVS 태그는 그 행의 코드 영역 안 시험 파일의 것만 센다. 영역은 구현 위치 칸이 가리키는 코드(경로의 앞 두 마디, 서비스·앱 이름)이고, 가리키는 것이 없으면 ASVS 문서별 기본 영역(`tools/ci/ledger.mjs`의 `ASVS_DEFAULT_AREA`, 아직 코드가 없는 기능은 빈 목록)이다. 칸이 공용 부품을 가리키면(공통, 게이트웨이, CloudFront, ESLint, `pkg/…`) 그 코드도 영역이다. 영역은 폴더 단위라(알림은 core-svc 안 알림 시험 파일로 좁힌다), 같은 서비스 안의 다른 기능 시험이 같은 ID 태그를 달면 그것도 센다. `tools/ci/asvs-report.mjs`는 영역 없이 ID 단위로 센다.',
   '판정 기준은 동그라미 번호로만 나눈다. 번호 없는 판정 기준 안의 여러 조건은 항목 하나로 센다.',
   "notes가 적은 상태가 시험 이름보다 앞선다. notes가 다른 단계·미검증인데 이름을 단 시험이 이미 있으면 위 '다시 볼 notes'에 보인다.",
 ];

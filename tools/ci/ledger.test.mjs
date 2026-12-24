@@ -246,7 +246,8 @@ test('ASVS 코드 영역: 구현 위치의 경로(앞 두 마디)·서비스·�
   const [a, b, c, d] = asvsItems('docs/security/asvs/seat-hold.md', doc);
   assert.deepEqual(codeArea(a, dirs), ['apps/web', 'loadtest', 'packages/ds', 'services/identity-svc', 'services/purchase-svc']);
   assert.deepEqual(codeArea(b, dirs), ['services/ops-svc']);
-  assert.deepEqual(codeArea(c, dirs), ASVS_DEFAULT_AREA['seat-hold']);
+  // '공통: delivery.md 판정'과 gw-fan은 공용 코드를 기본 영역에 더한다(2026-12-24)
+  assert.deepEqual(codeArea(c, dirs), [...ASVS_DEFAULT_AREA['seat-hold'], 'deploy', 'deploy/gateways', 'infra', 'packages/config', 'packages/platform', 'tools/ci'].sort());
   assert.ok(!ASVS_DEFAULT_AREA['seat-hold'].includes('packages/platform'), '공용 영역은 기본 영역에 넣지 않는다');
   assert.deepEqual(codeArea(d, dirs), ['apps/partner', 'apps/web', 'services/identity-svc']);
   // 같은 코드의 다른 진입점(seatmap-worker·image-worker)은 core-svc 폴더의 시험을 센다(ADR-0257 결정 5)
@@ -257,6 +258,22 @@ test('ASVS 코드 영역: 구현 위치의 경로(앞 두 마디)·서비스·�
   // 코드가 생긴 기능은 구현 위치 칸의 영역을 쓴다(2026-11-20 BAT-425가 transfer-refund 영역을 채웠다)
   const [f] = asvsItems('docs/security/asvs/transfer-refund.md', `${ASVS_HEAD}| v5.0.0-2.2.2 | L1 | 가 | 적용 | \`services/purchase-svc\` | 미실행 | — |\n`);
   assert.deepEqual(codeArea(f, dirs), ['services/purchase-svc']);
+});
+
+test('ASVS 코드 영역: 공용 부품을 말로 가리킨 칸은 그 코드를 더하고, 알림은 core-svc 안 알림 시험 파일만 센다', () => {
+  const doc = `${ASVS_HEAD}| v5.0.0-1.2.1 | L1 | 가 | 적용 | \`pkg/validation\`의 스키마. CloudFront가 붙인다 | 미실행 | — |
+| v5.0.0-1.2.2 | L1 | 가 | 적용 | \`core-svc\`: 이 기능의 공통점은 없다 | 미실행 | — |
+| v5.0.0-1.2.3 | L1 | 가 | 적용 | 지표 주소는 내부망에만 연다(공통) | 미실행 | — |
+`;
+  const dirs = ['services/core-svc'];
+  const items = asvsItems('docs/security/asvs/notify.md', doc);
+  const [a, b, c] = items;
+  assert.deepEqual(codeArea(a, dirs), ['apps/partner', 'apps/web', 'infra', 'packages/validation', 'services/core-svc']);
+  assert.deepEqual(codeArea(b, dirs), ['services/core-svc'], '글 속의 공통점은 공용 부품이 아니다');
+  assert.ok(codeArea(c, dirs).includes('packages/platform'));
+  const status = (file) => judge({ items: [b], titles: [{ file, title: '가 [ASVS v5.0.0-1.2.2]' }], dirs }).items[0].status;
+  assert.equal(status('services/core-svc/test/notify-worker.test.ts'), '자동 시험');
+  assert.equal(status('services/core-svc/test/search.http.test.ts'), 'ID만', '다른 기능의 시험은 알림 행을 닫지 않는다');
 });
 
 test('ASVS 상태: 그 행의 코드 영역 안 시험 파일의 태그만 자동 시험이고, 같은 ID의 태그가 영역 밖에만 있으면 ID만이다', () => {
