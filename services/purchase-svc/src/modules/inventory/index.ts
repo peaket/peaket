@@ -109,6 +109,8 @@ export { SALE_COUNT_LUA } from './adapters/sale-count-lua.js';
 export { RedisSaleCounts } from './adapters/redis-sale-counts.js';
 export { DrizzleEventSale, saleStateDatabaseOptions, type DrizzleEventSaleOptions } from './adapters/db/drizzle-event-sale.js';
 export { PromSaleStateSignals } from './adapters/prom-sale-state-signals.js';
+export { PromSeatAvailability } from './adapters/prom-seat-availability.js';
+export { SEAT_UNAVAILABLE_MIN_MS, SeatAvailability, type SeatAvailabilityDeps } from './application/seat-availability.js';
 export { SaleStateJudge, type SaleEventReport, type SaleStateJudgeDeps, type SaleTickOutcome, type SaleTickReport } from './application/sale-state-judge.js';
 export {
   ALL_HELD_AFTER_MS,

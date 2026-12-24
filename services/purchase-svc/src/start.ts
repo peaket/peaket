@@ -248,6 +248,7 @@ import {
   FileSeatMapSource,
   LayoutSeatMap,
   PromSaleStateSignals,
+  PromSeatAvailability,
   PromSeatSignals,
   ManageHolds,
   RedisHoldLifecycle,
@@ -266,6 +267,8 @@ import {
   RedisSessionStartedLog,
   RedisSweepLeases,
   SaleStateJudge,
+  SEAT_STORE,
+  SeatAvailability,
   saleStateDatabaseOptions,
   SessionSweeper,
   ServerEcdhKey,
@@ -1320,6 +1323,11 @@ export async function start(o: StartOptions): Promise<StartedService> {
   }
   const sweeper = service.app.get(ExpirySweeper);
   sweeper.start();
+  // 회차마다 좌석 저장소를 쓸 수 있는지 1초마다 내보낸다(ADR-0121). admission-ctrl이 읽어 입장 목표를 줄인다. 홀드가 쓰는 저장소의 실패도 듣는다
+  const seatStore = service.app.get<RedisSeatStore>(SEAT_STORE, { strict: false });
+  const seatAvailability = new SeatAvailability({ store: seatStore, signals: new PromSeatAvailability().register(service.metrics.registry), clock: systemClock });
+  seatAvailability.listen(seatStore);
+  seatAvailability.start();
   // 우선 구매 권리 상태 대조(ADR-0385). 만료 반복과 따로 도는 30초 반복이다
   prioritySync?.start();
   saleStateJudge?.start();
@@ -1361,7 +1369,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       // 제어 gRPC 서버는 새 제어를 받지 않고 돌던 호출을 기다린다(ADR-0102의 우아한 종료)
       (controlServer?.close() ?? Promise.resolve()).catch((err: unknown) => service.logger.error({ err: errorSummary(err) }, '제어 gRPC 서버 닫기 실패')),
     ])
-      .then(() => Promise.all([admissionLoader?.stop(), saleReconciler?.stop(), sweeper.stop(), sessionSweeper.stop(), prioritySync?.stop(), saleStateJudge?.stop(), sagaRunner?.stop(), ticketRunner?.stop(), ticketVoidRunner?.stop(), compensationRunner?.stop(), paymentStatusWaiters?.stop(), refundGrpc?.close()]))
+      .then(() => Promise.all([admissionLoader?.stop(), saleReconciler?.stop(), sweeper.stop(), seatAvailability.stop(), sessionSweeper.stop(), prioritySync?.stop(), saleStateJudge?.stop(), sagaRunner?.stop(), ticketRunner?.stop(), ticketVoidRunner?.stop(), compensationRunner?.stop(), paymentStatusWaiters?.stop(), refundGrpc?.close()]))
       .then(() => {
         priorityCopies?.close();
       })

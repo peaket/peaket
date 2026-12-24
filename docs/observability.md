@@ -548,6 +548,7 @@ flowchart LR
 | `seat_stream_relay_dropped_total` | 카운터 | `reason` | 보낼 수 없어 확인해 넘긴 항목 수. `reason`은 `unknown_type`(모르는 type)·`malformed`(모양이 틀림)·`unmapped_seat`(좌석맵 판에 없는 좌석)이다. 0보다 크면 좌석 Lua나 좌석맵 판의 결함이라 SEV3 |
 | `seat_stream_relay_failures_total` | 카운터 | `stage` | 릴레이가 실패한 틱 수. `stage`는 `read`(좌석 Redis)·`publish`(Kafka)·`ack`다. 온세일 중 1분에 3번 [가정] 넘으면 SEV2(원장 적재와 관제·분석 사건이 늦는다) |
 | `seat_hold_deferred_total` | 카운터 | `reason` | 홀드 요청을 503으로 미룬 수(추천 적용 2026-11-04, BUILD_ORDER PRF-143, ADR-0121). `reason`은 `not_ready`(세대 키 없음: 다시 만들기 전)·`store_unavailable`(좌석 Redis 일시 장애)다. 온세일 중 1분에 100번 [가정] 넘으면 SEV2 |
+| `seat_store_unavailable` | 게이지 | `event_id` | 그 회차의 구매 요청을 503 `seat-store-unavailable`로 미루는가(1/0, ADR-0121 결정 2·3). purchase-svc의 파드마다 회차 목록 `s:ctl:events`의 회차를 1초마다 확인한다. 세대 칸을 읽지 못하거나 칸이 없으면 1이고, 홀드가 저장소 장애나 메모리 부족으로 실패해도 1이다. 홀드 실패로 올린 1은 5초 [가정](제어 입력 긁기 간격) 동안 지킨다. 멀쩡하면 0을 낸다. 행이 없으면 admission-ctrl이 '입력 없음'으로 본다. 목록에서 빠진 회차의 행은 지운다 |
 | `seat_rebuild_total` | 카운터 | `result` | 다시 만들기 결과 수. `result`는 `rebuilt`·`ready`(이미 세대 키가 있음)·`busy`(다른 파드가 임대 중)·`failed`다. `failed`가 0보다 크면 SEV2(RB-06) |
 | `seat_epoch_bumps_total` | 카운터 | 없음 | 세대 올리기 감시(PRF-168)가 장애 조치 뒤 회차 세대를 올린 수(추천 적용 2026-11-05). 쓰는 Lua와 감시 반복이 올린 것을 모두 센다: 올릴 때 세대 키의 `bumps` 칸을 1씩 더하고, 감시 반복이 회차마다 지난번에 본 값과의 차이만큼 올린다(리더가 바뀐 뒤 첫 확인은 기준만 잡는다, ADR-0210). 장애 조치 없이 오르면(SEV3) 리샤딩·설정 세대 충돌 해소가 있었는지, 세대 키 `node` 칸을 쓰는 곳이 서로 다른 표지를 쓰는지 본다 |
 
