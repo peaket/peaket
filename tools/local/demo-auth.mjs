@@ -10,7 +10,7 @@
 //   node tools/local/demo-auth.mjs passkey <accountKey>
 // 계약: 표준 출력 한 줄 JSON { accountKey, kind, cookies: [{ name, value, domain, path, secure, httpOnly, sameSite }], passkey? }
 import { createHash, createHmac, generateKeyPairSync, randomBytes } from 'node:crypto';
-import { chmodSync, existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { chmodSync, existsSync, mkdirSync, readFileSync, renameSync, rmSync, writeFileSync } from 'node:fs';
 import { request as httpsRequest } from 'node:https';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -107,8 +107,17 @@ export function readSeed(file = DEMO_SEED_FILE) {
  */
 export function writeSecretJson(file, value) {
   mkdirSync(dirname(file), { recursive: true });
-  writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600 });
-  chmodSync(file, 0o600);
+  // 이미 0644로 있던 파일에 바로 쓰면 권한을 맞추기 전 잠깐 남이 읽을 수 있고, 심볼릭 링크면 링크가 가리키는 곳에 쓴다.
+  // 새 파일을 0600으로 만들어 쓴 뒤 이름을 바꾼다
+  const temp = `${file}.${randomBytes(6).toString('hex')}.tmp`;
+  try {
+    writeFileSync(temp, `${JSON.stringify(value, null, 2)}\n`, { mode: 0o600, flag: 'wx' });
+    chmodSync(temp, 0o600);
+    renameSync(temp, file);
+  } catch (e) {
+    rmSync(temp, { force: true });
+    throw e;
+  }
 }
 
 /**
