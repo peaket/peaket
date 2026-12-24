@@ -1,0 +1,39 @@
+# 관제 자체·핵심 서비스 전멸 경보(K8의 G-08·G-09, G-14).
+# 정본: docs/observability.md §5 '관제 자체·기반 신호'와 심각도 표, docs/runbooks/RB-08.md·RB-12.md·RB-23.md.
+# K8 대상이라 평가 간격이 5초다(§4 '긁기·평가·알림 간격'). 규칙 시험: deploy/platform/observability/test/control-plane.test.yaml.
+# 준비된 파드 수는 kube-state-metrics(15초 긁기)가 낸다. 서비스가 스스로 내는 지표는 파드가 모두 죽으면 함께 사라져 0이 되지 않는다.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: control-plane
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: control-plane
+      interval: 5s
+      rules:
+        - alert: ops_svc_unavailable
+          expr: max(kube_deployment_status_replicas_ready{deployment="ops-svc"}) == 0
+          for: 30s
+          labels:
+            severity: sev1
+            kind: control
+          annotations:
+            summary: 준비된 ops-svc 파드가 하나도 없다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-08.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: 관제 콘솔로 명령을 낼 수 없는 채 30초 [가정]가 지났다. RB-08로 비상 런북을 켠다.
+        - alert: admission_leader_absent
+          # 파드가 모두 죽으면 지표도 사라진다. 그때도 리더가 없는 것이다
+          expr: (sum(admission_leader) or absent(admission_leader) - 1) == 0
+          for: 30s
+          labels:
+            severity: sev2
+            kind: control
+          annotations:
+            summary: admission-ctrl 리더가 없다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-12.md
+            dashboard_url: /d/peaket-svc-admission-ctrl
+            description: Lease를 쥔 파드가 없는 채 30초 [가정](Lease 기간의 두 배)가 지나 대기열이 나아가지 않는다. RB-12로 리더를 바꾼다.

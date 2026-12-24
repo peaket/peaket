@@ -1,0 +1,61 @@
+# 관제 자체·핵심 서비스 전멸 경보의 합성 시계열 시험(K8 G-08·G-09, G-14, OPS-460).
+# 정본: docs/observability.md §5 '관제 자체·기반 신호'. 입력은 운영 긁기 간격(admission-ctrl 5초, kube-state-metrics 15초)이다.
+# 실행: node tools/ci/prom-rules.mjs test
+rule_files:
+  - deploy/platform/observability/alerts/control-plane.yaml
+evaluation_interval: 5s
+tests:
+  - name: 'G-08 준비된 ops-svc 파드가 0개로 30초 지나야 SEV1이고, 하나라도 남으면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'kube_deployment_status_replicas_ready{deployment="ops-svc"}'
+        values: '2 1 1 1 0 0 0 0 0 1 1'
+      - series: 'kube_deployment_status_replicas_ready{deployment="ops-svc-bot-sample"}'
+        values: '0x10'
+      - series: 'admission_leader{pod="a"}'
+        values: '1x10'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="ops_svc_unavailable",alertstate="firing"}'
+        eval_time: 85s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="ops_svc_unavailable",alertstate="firing"}'
+        eval_time: 90s
+        exp_samples:
+          - labels: 'ALERTS{alertname="ops_svc_unavailable",alertstate="firing",kind="control",severity="sev1"}'
+            value: 1
+      - expr: 'ALERTS{alertname="ops_svc_unavailable",alertstate="firing"}'
+        eval_time: 2m20s
+        exp_samples: []
+
+  - name: 'G-09 리더 교체가 30초 안이면 울리지 않고, 넘으면 SEV2다'
+    interval: 5s
+    input_series:
+      # 0~20초 리더 없음(교체), 25초부터 b가 리더, 60초부터 다시 없음
+      - series: 'admission_leader{pod="a"}'
+        values: '0x30'
+      - series: 'admission_leader{pod="b"}'
+        values: '0x4 1x6 0x18'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="admission_leader_absent",alertstate="firing"}'
+        eval_time: 55s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="admission_leader_absent",alertstate="firing"}'
+        eval_time: 85s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="admission_leader_absent",alertstate="firing"}'
+        eval_time: 90s
+        exp_samples:
+          - labels: 'ALERTS{alertname="admission_leader_absent",alertstate="firing",kind="control",severity="sev2"}'
+            value: 1
+
+  - name: 'G-09 admission-ctrl 파드가 모두 죽어 지표가 사라져도 리더 없음이다'
+    interval: 5s
+    input_series:
+      - series: 'admission_leader{pod="a"}'
+        values: '1x4 stale'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="admission_leader_absent",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples:
+          - labels: 'ALERTS{alertname="admission_leader_absent",alertstate="firing",kind="control",severity="sev2"}'
+            value: 1

@@ -554,7 +554,7 @@ test('V-T54 ② [ASVS v5.0.0-14.2.3] 경보 라벨·주석 틀·묶기 이름에
 // - F-09-11-canary-abort-2026-12-16: argo-rollouts.yaml 기존 묶음에 경보 1(peaket_canary_rollout_aborted), 새 규칙 시험 파일 argo-rollouts.test.yaml 1(파일 0·묶음 0·경보 1·규칙 시험 파일 1)
 // baseline(구현 전)은 137개라 이 시험이 실패해야 한다.
 // ---------------------------------------------------------------------------
-test('F0410P ③ 전역 alert-check는 23파일·44묶음·150경보를 막지 않고 통과한다', (t) => {
+test('F0410P ③ 전역 alert-check는 24파일·45묶음·152경보를 막지 않고 통과한다', (t) => {
   const r = assertPass(fixture(t), '전역 규칙 파일');
-  assert.match(r.out, /규칙 파일 23개\(묶음 44개, 경보 150개\)·규칙 시험 파일 18개 통과/, r.out);
+  assert.match(r.out, /규칙 파일 24개\(묶음 45개, 경보 152개\)·규칙 시험 파일 20개 통과/, r.out);
 });
