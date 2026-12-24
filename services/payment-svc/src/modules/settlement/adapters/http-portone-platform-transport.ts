@@ -7,6 +7,7 @@ import { createExternalHttpClient, type Clock, type ExternalHttpClient, type Ext
 import type { z } from 'zod';
 import type { PayoutAccountInput, PayoutCompany, PortoneAccountTransfer, PortonePayoutItem, PortonePlatformTransport } from '../domain/ports.js';
 import type { PortonePayoutConfig } from '../domain/payout-adapters.js';
+import { parseProviderJson } from '../domain/provider-json.js';
 import {
   AccountTransfersAnswer,
   HolderAnswer,
@@ -77,7 +78,7 @@ export class HttpPortonePlatformTransport implements PortonePlatformTransport {
     let json: unknown;
     if (text.trim() !== '') {
       try {
-        json = JSON.parse(text) as unknown;
+        json = parseProviderJson(text);
       } catch {
         throw new PortoneTransportError('SHAPE', template, res.status);
       }

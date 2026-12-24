@@ -3,6 +3,7 @@
 // 풀 때는 dir·A256GCM만 받고(다른 alg·enc 거부, ASVS 11.3.1·11.3.3) 키 목록(지금·옛 키)을 차례로 시도한다. 실패는 TossJweError이고 메시지에 키·원문을 싣지 않는다.
 import { CompactEncrypt, compactDecrypt } from 'jose';
 import { randomBytes } from 'node:crypto';
+import { parseProviderJson } from '../domain/provider-json.js';
 
 export class TossJweError extends Error {
   constructor(message = '토스 JWE를 풀지 못했다') {
@@ -29,7 +30,7 @@ export async function openTossJwe(jwe: string, keys: readonly Buffer[]): Promise
   for (const key of keys) {
     try {
       const { plaintext } = await compactDecrypt(text, new Uint8Array(key), { keyManagementAlgorithms: ['dir'], contentEncryptionAlgorithms: ['A256GCM'] });
-      return JSON.parse(new TextDecoder().decode(plaintext)) as unknown;
+      return parseProviderJson(new TextDecoder().decode(plaintext));
     } catch {
       // 다음 키(교체 중의 옛 키)로 본다. 모두 실패하면 아래에서 던진다
     }

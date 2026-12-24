@@ -2,6 +2,7 @@
 // 서명 원문·설정 모양은 settlement §8과 ADR-0369 결정 2·5, 대사 규칙은 settlement §5.3·§5.5다(J-T6·J-T20·J-T25·J-T37 ⑤).
 import { createHmac, timingSafeEqual } from 'node:crypto';
 import type { PayoutFailureClass, PayoutRecord, PgStore } from './settlement.js';
+import { parseProviderJson } from './provider-json.js';
 import { loadPortoneGatewayConfig } from '../../../config.js';
 
 /** 토스 지급 한 건의 상한(10억 원 미만). settlement §5.2·J-T4 */
@@ -59,7 +60,7 @@ export type TossSettlementEvent =
 export function parseTossSettlementWebhook(rawBody: string): TossSettlementEvent | null {
   let body: unknown;
   try {
-    body = JSON.parse(rawBody);
+    body = parseProviderJson(rawBody);
   } catch {
     return null;
   }

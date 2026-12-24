@@ -10,6 +10,7 @@ import type { SettlementApprovalLog, TossPayoutTransport, TossSellerRegistration
 import type { TossPayoutConfig } from '../domain/payout-adapters.js';
 import type { PayoutStatus, PgStore, TossSellerStatus } from '../domain/settlement.js';
 import { openTossJwe, sealTossJwe, TossJweError } from './toss-jwe.js';
+import { parseProviderJson } from '../domain/provider-json.js';
 import { TOSS_TRANSACTION_DESCRIPTION, TossBalanceBody, TossErrorBody, TossPayoutOne, TossPayoutsAccepted, TossSellerBody, TossSettlementRows, type TossPayoutRequestItem } from './toss-payout-shapes.js';
 
 /** 응답을 받지 못했거나 쓸 수 없는 응답이다(결과를 지어내지 않는다). 메시지에 키·계좌번호·본문을 싣지 않는다 */
@@ -72,7 +73,7 @@ export class HttpTossPayoutTransport implements TossPayoutTransport {
       }
     }
     try {
-      return JSON.parse(trimmed) as unknown;
+      return parseProviderJson(trimmed);
     } catch {
       return undefined;
     }
@@ -130,7 +131,7 @@ export class HttpTossPayoutTransport implements TossPayoutTransport {
     if (!res) throw new TossTransportError('no-response');
     if (res.status < 200 || res.status >= 300) throw new TossTransportError(`status-${res.status}`);
     try {
-      return JSON.parse(res.text) as unknown;
+      return parseProviderJson(res.text);
     } catch {
       throw new TossTransportError('json');
     }
@@ -151,7 +152,7 @@ export class HttpTossPayoutTransport implements TossPayoutTransport {
     if (res.status < 200 || res.status >= 300) throw new TossTransportError(`status-${res.status}`);
     let payload: unknown;
     try {
-      payload = JSON.parse(res.text);
+      payload = parseProviderJson(res.text);
     } catch {
       throw new TossTransportError('json');
     }
