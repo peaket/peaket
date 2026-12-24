@@ -2,7 +2,8 @@
 -- account 행은 종류(kind)로 나누고, 스태프 로그인 수단은 팬 account_provider와 따로 둔다.
 -- 기존 배정은 팬 계정에 묶여 있었으므로 모두 만료시키고, 파트너가 새 초대로 다시 받게 한다.
 ALTER TABLE "account" ADD COLUMN "kind" text NOT NULL DEFAULT 'fan';
-ALTER TABLE "account" ADD CONSTRAINT "account_kind_check" CHECK ("kind" IN ('fan', 'staff'));
+ALTER TABLE "account" ADD CONSTRAINT "account_kind_check" CHECK ("kind" IN ('fan', 'staff')) NOT VALID;
+ALTER TABLE "account" VALIDATE CONSTRAINT "account_kind_check";
 
 CREATE TABLE "staff_login_provider" (
   "account_id" uuid NOT NULL REFERENCES "account"("id"),

@@ -11,6 +11,8 @@ DO $$ BEGIN
   IF NOT EXISTS (SELECT 1 FROM pg_constraint WHERE conname = 'account_admission_device_client_id_len') THEN
     ALTER TABLE account_admission_device
       ADD CONSTRAINT account_admission_device_client_id_len
-      CHECK (client_device_id IS NULL OR char_length(client_device_id) BETWEEN 16 AND 64);
+      CHECK (client_device_id IS NULL OR char_length(client_device_id) BETWEEN 16 AND 64) NOT VALID;
   END IF;
 END $$;
+
+ALTER TABLE account_admission_device VALIDATE CONSTRAINT account_admission_device_client_id_len;
