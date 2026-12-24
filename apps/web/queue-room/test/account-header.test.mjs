@@ -180,19 +180,24 @@ const { focusHeader, updateAccount } = await import('../src/screens/shell.ts');
 const EV = { id: 'e1', title: '시험 공연', when: '12/24(목) 19:00 · 시험 공연장' };
 const ctx = (extra = {}) => ({ path: '/queue/e1', open: () => undefined, onCleanup: () => undefined, ev: EV, ...extra });
 
+/** aria-label이 없는 버튼의 접근 이름: 낭독에서 뺀 조각을 뺀 글 */
+const accessibleName = (el) => {
+  assert.equal(el.getAttribute('aria-label'), null);
+  return el.childNodes.filter((n) => n.getAttribute?.('aria-hidden') !== 'true').map((n) => n.textContent).join('');
+};
+
 test('SCR-008 머리: 계정 요약이 있으면 닉네임·아바타 첫 글자를 보이고, 없으면 이름 없이 계정이다', () => {
   const member = focusHeader(ctx({ account: { name: '지민', initial: '지' } }));
   const toggle = member.querySelector('[data-q="account-toggle"]');
   assert.ok(toggle, '계정 버튼이 있다');
   assert.equal(toggle.querySelector('[data-q="account-name"]').textContent, '지민');
   assert.equal(toggle.querySelector('[data-q="account-avatar"]').textContent, '지');
-  assert.equal(toggle.getAttribute('aria-label'), '계정 메뉴 지민(로그아웃)');
-  assert.equal(toggle.textContent.includes('계정'), false, '이름 자리에 계정을 보이지 않는다');
+  assert.equal(accessibleName(toggle), '지민 계정 메뉴(로그아웃)');
 
   const guest = focusHeader(ctx({ account: null }));
   const none = guest.querySelector('[data-q="account-toggle"]');
   assert.equal(none.querySelector('[data-q="account-name"]').textContent, '계정');
-  assert.equal(none.getAttribute('aria-label'), '계정 메뉴(로그아웃)');
+  assert.equal(accessibleName(none), '계정 메뉴(로그아웃)');
 });
 
 test('SCR-007 머리: 계정 요약이 늦게 도착해도 머리의 그 자리만 바꾸고 나머지 화면은 다시 그리지 않는다', () => {
@@ -205,7 +210,7 @@ test('SCR-007 머리: 계정 요약이 늦게 도착해도 머리의 그 자리�
   assert.equal(toggle, toggleBefore, '계정 버튼 자리를 그대로 쓴다');
   assert.equal(toggle.querySelector('[data-q="account-name"]').textContent, '지민');
   assert.equal(toggle.querySelector('[data-q="account-avatar"]').textContent, '지');
-  assert.equal(toggle.getAttribute('aria-label'), '계정 메뉴 지민(로그아웃)');
+  assert.equal(accessibleName(toggle), '지민 계정 메뉴(로그아웃)');
   assert.ok(root.textContent.includes('시험 공연'), '머리의 다른 내용은 그대로 둔다');
   assert.equal(htmlWrites, 0, 'innerHTML을 쓰지 않는다');
 });

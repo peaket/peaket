@@ -11,10 +11,10 @@ function logoMark(): HTMLElement {
 }
 
 /** 계정 버튼과 아바타를 계정 요약 값(또는 이름 없는 기본값)으로 칠한다 */
-function paintAccount(toggle: HTMLElement, avatar: HTMLElement, name: HTMLElement, acct: AccountDisplay | null): void {
-  toggle.setAttribute('aria-label', acct ? `계정 메뉴 ${acct.name}(로그아웃)` : '계정 메뉴(로그아웃)');
+function paintAccount(avatar: HTMLElement, name: HTMLElement, hint: HTMLElement, acct: AccountDisplay | null): void {
   avatar.replaceChildren(acct ? acct.initial : ic('user'));
   name.textContent = acct ? acct.name : '계정';
+  hint.textContent = acct ? ' 계정 메뉴(로그아웃)' : ' 메뉴(로그아웃)';
 }
 
 /** 계정 요약이 늦게 왔을 때 머리만 그 자리에서 바꾼다(화면 전체를 다시 그리면 사람 확인 위젯·초점이 흔들린다) */
@@ -23,7 +23,8 @@ export function updateAccount(root: HTMLElement, acct: AccountDisplay | null): v
   if (!toggle) return;
   const avatar = toggle.querySelector<HTMLElement>('[data-q="account-avatar"]');
   const name = toggle.querySelector<HTMLElement>('[data-q="account-name"]');
-  if (avatar && name) paintAccount(toggle, avatar, name, acct);
+  const hint = toggle.querySelector<HTMLElement>('[data-q="account-hint"]');
+  if (avatar && name && hint) paintAccount(avatar, name, hint, acct);
 }
 
 /** 계정 메뉴. 휴대폰·태블릿은 아이콘 버튼이 로그아웃 확인을 바로 열고, 데스크톱(lg)은 이름 버튼이 작은 메뉴를 연다(보드 SCR-007·008-d) */
@@ -39,16 +40,18 @@ function accountControls(c: BaseCtx & { account?: AccountDisplay | null }): HTML
   }, ic('user'));
 
   const menu = h('div', { class: 'menu q-acct-menu', role: 'menu', 'aria-label': '계정 메뉴', hidden: true });
-  const avatar = h('span', { class: 'avatar', 'data-q': 'account-avatar' });
+  // 버튼의 접근 이름은 보이는 이름과 숨긴 글(account-hint)이다. 보이는 이름으로 시작해야 음성 명령으로 누를 수 있다(WCAG 2.5.3, 팬 웹 셸과 같다)
+  const avatar = h('span', { class: 'avatar', 'data-q': 'account-avatar', 'aria-hidden': 'true' });
   const name = h('span', { 'data-q': 'account-name' });
+  const hint = h('span', { class: 'sr-only', 'data-q': 'account-hint' });
   const toggle = h('button', {
     class: 'acct',
     type: 'button',
     'aria-haspopup': 'menu',
     'aria-expanded': 'false',
     'data-q': 'account-toggle',
-  }, avatar, name, ic('chevron-down'));
-  paintAccount(toggle, avatar, name, acct);
+  }, avatar, name, hint, ic('chevron-down'));
+  paintAccount(avatar, name, hint, acct);
   const hide = (focusToggle: boolean): void => {
     menu.hidden = true;
     toggle.setAttribute('aria-expanded', 'false');
