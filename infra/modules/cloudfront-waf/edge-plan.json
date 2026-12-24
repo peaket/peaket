@@ -165,6 +165,18 @@
         { "id": "ip-reputation", "action": "count" },
         { "id": "common", "action": "count" },
         { "id": "telemetry-rate", "action": "count", "windowSec": 300, "limit": 60, "aggregateKeyType": "IP", "scopeDown": { "hosts": ["www.peaket.example", "partner.peaket.example", "console.peaket.example", "scanner.peaket.example"], "paths": ["/_t/"] } },
+        {
+          "id": "admin-login-rate",
+          "action": "block",
+          "responseCode": 429,
+          "windowSec": 300,
+          "limit": 50,
+          "aggregateKeyType": "IP",
+          "scopeDown": {
+            "methods": ["POST"],
+            "paths": ["/v1/partner/auth/sessions", "/v1/ops/auth/sessions"]
+          }
+        },
         { "id": "rate", "action": "count", "windowSec": 300 },
         { "id": "bot-control", "action": "count", "level": "common", "scopeDown": { "hosts": ["www.peaket.example"], "paths": ["/login/*"] } }
       ]

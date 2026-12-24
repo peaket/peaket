@@ -390,6 +390,11 @@ resource "aws_wafv2_web_acl" "screen_partner_console" {
   default_action {
     allow {}
   }
+  custom_response_body {
+    key          = "admin-login-rate"
+    content_type = "APPLICATION_JSON"
+    content      = jsonencode({ type = "about:blank", title = "Too Many Requests", status = 429 })
+  }
   # 맨 앞: 관제 허용 IP 목록에 없는 요청만 콘솔·ops-api 호스트에서 막는다.
   rule {
     name     = "console-allowlist"
@@ -576,9 +581,86 @@ resource "aws_wafv2_web_acl" "screen_partner_console" {
       sampled_requests_enabled   = true
     }
   }
+  # 관리 계정 로그인: 두 경로의 POST를 IP당 300초·50회 [가정]에서 막는다(docs/security/auth-controls.md §2.1 C1·§5, AC-T8).
+  # 다른 속도 규칙과 달리 처음부터 막는다. 관제·파트너 로그인만 보므로 관객의 공유 IP와 겹치지 않는다.
+  rule {
+    name     = "admin-login-rate"
+    priority = 5
+    action {
+      block {
+        custom_response {
+          response_code            = 429
+          custom_response_body_key = "admin-login-rate"
+          response_header {
+            name  = "Retry-After"
+            value = "300"
+          }
+        }
+      }
+    }
+    statement {
+      rate_based_statement {
+        limit                 = 50
+        evaluation_window_sec = 300
+        aggregate_key_type    = "IP"
+        scope_down_statement {
+          and_statement {
+            statement {
+              byte_match_statement {
+                search_string         = "POST"
+                positional_constraint = "EXACTLY"
+                field_to_match {
+                  method {}
+                }
+                text_transformation {
+                  priority = 0
+                  type     = "NONE"
+                }
+              }
+            }
+            statement {
+              or_statement {
+                statement {
+                  byte_match_statement {
+                    search_string         = "/v1/partner/auth/sessions"
+                    positional_constraint = "EXACTLY"
+                    field_to_match {
+                      uri_path {}
+                    }
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
+                  }
+                }
+                statement {
+                  byte_match_statement {
+                    search_string         = "/v1/ops/auth/sessions"
+                    positional_constraint = "EXACTLY"
+                    field_to_match {
+                      uri_path {}
+                    }
+                    text_transformation {
+                      priority = 0
+                      type     = "NONE"
+                    }
+                  }
+                }
+              }
+            }
+          }
+        }
+      }
+    }
+    visibility_config {
+      cloudwatch_metrics_enabled = true
+      metric_name                = "screen-partner-console-admin-login-rate"
+      sampled_requests_enabled   = true
+    }
+  }
   rule {
     name     = "rate"
-    priority = 5
+    priority = 6
     action {
       count {}
     }
@@ -598,7 +680,7 @@ resource "aws_wafv2_web_acl" "screen_partner_console" {
   # Bot Control은 화면 ACL 하나에만, 소비자 로그인 시작·소셜 콜백 경로로 범위를 좁혀 세기 모드로 건다.
   rule {
     name     = "bot-control"
-    priority = 6
+    priority = 7
     action {
       count {}
     }

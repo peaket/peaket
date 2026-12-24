@@ -11,7 +11,7 @@ const REPO = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
 const read = (rel) => readFileSync(join(REPO, ...rel.split('/')), 'utf8');
 const MODULE = 'infra/modules/cloudfront-waf';
 const SCREEN_HOSTS = ['www.peaket.example', 'partner.peaket.example', 'console.peaket.example', 'scanner.peaket.example'];
-const ORDER = ['console-allowlist', 'ip-reputation', 'common', 'telemetry-rate', 'rate', 'bot-control'];
+const ORDER = ['console-allowlist', 'ip-reputation', 'common', 'telemetry-rate', 'admin-login-rate', 'rate', 'bot-control'];
 
 const plan = JSON.parse(read(`${MODULE}/edge-plan.json`));
 const main = read(`${MODULE}/main.tf`);
@@ -67,7 +67,7 @@ function rulesIn(aclBody) {
   return out;
 }
 
-test('F0112S ⑤ 화면 ACL의 규칙 순서는 console-allowlist → ip-reputation → common → telemetry-rate → rate → bot-control이다', () => {
+test('F0112S ⑤ 화면 ACL의 규칙 순서는 console-allowlist → ip-reputation → common → telemetry-rate → admin-login-rate → rate → bot-control이다', () => {
   assert.ok(screenAcl, 'edge-plan.json에 screen-partner-console ACL이 없다');
   assert.deepEqual(screenAcl.rules.map((rule) => rule.id), ORDER, 'edge-plan.json의 화면 ACL 규칙 순서가 다르다');
   assert.ok(screenAcl.rules.findIndex((r) => r.id === 'telemetry-rate') > screenAcl.rules.findIndex((r) => r.id === 'console-allowlist'), 'telemetry-rate가 console-allowlist 뒤가 아니다');
@@ -77,7 +77,7 @@ test('F0112S ⑤ 화면 ACL의 규칙 순서는 console-allowlist → ip-reputat
   const acl = resourceBody(main, 'aws_wafv2_web_acl', 'screen_partner_console');
   const rules = rulesIn(acl);
   assert.deepEqual(rules.map((rule) => rule.name), ORDER, 'main.tf 화면 ACL 규칙 순서가 다르다');
-  assert.deepEqual(rules.map((rule) => rule.priority), [1, 2, 3, 4, 5, 6], 'main.tf 화면 ACL priority가 순서와 다르다');
+  assert.deepEqual(rules.map((rule) => rule.priority), [1, 2, 3, 4, 5, 6, 7], 'main.tf 화면 ACL priority가 순서와 다르다');
   const byName = new Map(rules.map((rule) => [rule.name, rule]));
   assert.ok(byName.get('telemetry-rate').priority < byName.get('rate').priority, 'telemetry-rate priority가 rate보다 뒤다');
   assert.equal(rules.at(-1).name, 'bot-control', 'Bot Control이 마지막 규칙이 아니다');
@@ -112,6 +112,40 @@ test('F0112S ⑤ telemetry-rate는 네 화면 호스트의 /_t/에만 IP·300초
   assert.match(scope, /single_header\s*\{\s*name\s*=\s*"host"\s*\}/, 'main.tf telemetry-rate가 host 머리를 보지 않는다');
   assert.match(rule.body, /visibility_config\s*\{[\s\S]*cloudwatch_metrics_enabled\s*=\s*true/, 'telemetry-rate visibility_config가 꺼져 있다');
   assert.match(rule.body, /metric_name\s*=\s*"screen-partner-console-telemetry-rate"/, 'telemetry-rate 지표 이름이 다르다');
+});
+
+test('AC-T8 관리 계정 로그인 두 경로의 POST는 IP당 5분 50회를 넘으면 429로 막고, 같은 웹 ACL에 IP 평판 목록이 있다(docs/security/auth-controls.md §2.1 C1·§5)', () => {
+  const LOGIN = ['/v1/partner/auth/sessions', '/v1/ops/auth/sessions'];
+  const planned = screenAcl?.rules?.find((rule) => rule.id === 'admin-login-rate');
+  assert.ok(planned, 'edge-plan.json 화면 ACL에 admin-login-rate 규칙이 없다');
+  assert.deepEqual(
+    { action: planned.action, status: planned.responseCode, windowSec: planned.windowSec, limit: planned.limit, key: planned.aggregateKeyType, scope: planned.scopeDown },
+    { action: 'block', status: 429, windowSec: 300, limit: 50, key: 'IP', scope: { methods: ['POST'], paths: LOGIN } },
+  );
+  // 파트너·관제 배포가 이 ACL을 쓴다
+  for (const name of ['partner', 'console']) assert.equal(plan.distributions.find((d) => d.name === name)?.webAcl, 'screen-partner-console', `${name} 배포의 웹 ACL`);
+
+  const acl = resourceBody(main, 'aws_wafv2_web_acl', 'screen_partner_console');
+  const rule = rulesIn(acl).find((candidate) => candidate.name === 'admin-login-rate');
+  assert.ok(rule, 'main.tf 화면 ACL에 admin-login-rate 규칙이 없다');
+  const response = blockFrom(blockFrom(blockFrom(rule.body, /action\s*\{/), /block\s*\{/), /custom_response\s*\{/);
+  assert.match(response, /response_code\s*=\s*429\b/, '막을 때 429가 아니다');
+  const key = /custom_response_body_key\s*=\s*"([^"]+)"/.exec(response)?.[1];
+  const body = blockFrom(acl, /custom_response_body\s*\{/);
+  assert.equal(/\bkey\s*=\s*"([^"]+)"/.exec(body)?.[1], key, '429 본문을 잇지 않았다');
+  assert.match(body, /429/, '429 본문이 비었다');
+  const rate = blockFrom(rule.body, /rate_based_statement\s*\{/);
+  assert.match(rate, /limit\s*=\s*50\b/);
+  assert.match(rate, /evaluation_window_sec\s*=\s*300\b/);
+  assert.match(rate, /aggregate_key_type\s*=\s*"IP"/);
+  const scope = blockFrom(rate, /scope_down_statement\s*\{/);
+  const matches = [...scope.matchAll(/search_string\s*=\s*"([^"]+)"\s*\n\s*positional_constraint\s*=\s*"([A-Z_]+)"/g)].map((m) => [m[1], m[2]]);
+  assert.deepEqual(matches, [['POST', 'EXACTLY'], ...LOGIN.map((path) => [path, 'EXACTLY'])], '범위가 로그인 두 경로의 POST가 아니다');
+  assert.match(scope, /method\s*\{\s*\}/);
+  assert.equal((scope.match(/uri_path\s*\{\s*\}/g) ?? []).length, 2);
+
+  const reputation = rulesIn(acl).find((candidate) => candidate.name === 'ip-reputation');
+  assert.match(reputation?.body ?? '', /name\s*=\s*"AWSManagedRulesAmazonIpReputationList"/, 'IP 평판 목록이 없다');
 });
 
 test('F0112S ⑤ WAF 로그는 BLOCK·COUNT만 남기고 쿼리 문자열을 지우며, queue-files·developers에는 ACL을 붙이지 않는다', () => {
