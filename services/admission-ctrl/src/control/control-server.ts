@@ -94,6 +94,15 @@ function controlPackage(): { ControlReceiver: { service: grpc.ServiceDefinition 
   return (grpc.loadPackageDefinition(def) as unknown as { peaket: { control: { v1: { ControlReceiver: { service: grpc.ServiceDefinition } } } } }).peaket.control.v1;
 }
 
+/**
+ * 부르는 쪽에 줄 실패: 우리가 상태 부호를 정한 거절만 그 글을 주고, 그 밖(저장소 오류 등)은 INTERNAL과 일반 문구다.
+ * 안쪽 오류 글에는 표·키 이름이 들 수 있어 로그에만 남긴다(ASVS v5.0.0-16.5.1). 드라이버의 글자 부호('57P01' 등)는 gRPC 상태가 아니다
+ */
+export function controlFailure(err: unknown, generic: string): { code: number; message: string } {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === 'number' && code !== grpc.status.INTERNAL && err instanceof Error ? { code, message: err.message } : { code: grpc.status.INTERNAL, message: generic };
+}
+
 /** 제어 전용 gRPC 포트를 연다(업무 포트와 다른 포트, ADR-0102) */
 export function startAdmissionControlServer(o: { host: string; port: number; deps: AdmissionControlDeps; profile: GrpcLbProfile; metrics?: PlatformMetrics }): Promise<StartedGrpcServer> {
   const handlers: grpc.UntypedServiceImplementation = {
@@ -106,9 +115,9 @@ export function startAdmissionControlServer(o: { host: string; port: number; dep
             applied_at: { seconds: Math.floor(ack.appliedAtMs / 1000), nanos: (ack.appliedAtMs % 1000) * 1_000_000 },
           }),
         (err: unknown) => {
-          const code = (err as { code?: number }).code ?? grpc.status.INTERNAL;
-          if (code === grpc.status.INTERNAL) o.deps.onError?.('ApplyControl', err);
-          cb({ code, message: err instanceof Error ? err.message : 'control-failed' });
+          const f = controlFailure(err, 'control-failed');
+          if (f.code === grpc.status.INTERNAL) o.deps.onError?.('ApplyControl', err);
+          cb(f);
         },
       );
     },
@@ -121,9 +130,9 @@ export function startAdmissionControlServer(o: { host: string; port: number; dep
             pod_name: r.podName,
           }),
         (err: unknown) => {
-          const code = (err as { code?: number }).code ?? grpc.status.INTERNAL;
-          if (code === grpc.status.INTERNAL) o.deps.onError?.('PreviewControl', err);
-          cb({ code, message: err instanceof Error ? err.message : 'preview-failed' });
+          const f = controlFailure(err, 'preview-failed');
+          if (f.code === grpc.status.INTERNAL) o.deps.onError?.('PreviewControl', err);
+          cb(f);
         },
       );
     },

@@ -47,6 +47,15 @@ export interface QueueControlDeps {
   readonly preview?: Pick<PreviewWaiting, 'run'>;
 }
 
+/**
+ * 부르는 쪽에 줄 실패: 우리가 상태 부호를 정한 거절만 그 글을 주고, 그 밖(저장소 오류 등)은 INTERNAL과 일반 문구다.
+ * 안쪽 오류 글에는 표·키 이름이 들 수 있어 로그에만 남긴다(ASVS v5.0.0-16.5.1). 드라이버의 글자 부호('57P01' 등)는 gRPC 상태가 아니다
+ */
+export function controlFailure(err: unknown, generic: string): { code: number; message: string } {
+  const code = (err as { code?: unknown } | null)?.code;
+  return typeof code === 'number' && code !== grpc.status.INTERNAL && err instanceof Error ? { code, message: err.message } : { code: grpc.status.INTERNAL, message: generic };
+}
+
 /** ControlReceiver의 queue-svc 처리기(ApplyControl 하나) */
 export function saleSuspensionControlBinding(deps: QueueControlDeps): GrpcServiceBinding {
   const handlers: grpc.UntypedServiceImplementation = {
@@ -69,8 +78,9 @@ export function saleSuspensionControlBinding(deps: QueueControlDeps): GrpcServic
         });
       const failed = (err: unknown): void => {
         if (err instanceof QueueNoticeRejected) return fail(grpc.status.INVALID_ARGUMENT, `${err.why}가 올바르지 않다`);
-        const code = (err as { code?: unknown }).code;
-        return fail(typeof code === 'number' ? code : grpc.status.INTERNAL, err instanceof Error ? err.message : 'control-failed');
+        const f = controlFailure(err, 'control-failed');
+        deps.onError?.('ApplyControl', err);
+        return cb(f);
       };
       const inner = async (): Promise<number> => {
         const notice = (QUEUE_NOTICE_KINDS as readonly string[]).includes(kind) && deps.setNotice !== undefined;
@@ -123,7 +133,10 @@ export function saleSuspensionControlBinding(deps: QueueControlDeps): GrpcServic
             unavailable: p.unavailable.map((u) => ({ key: u.key, reason: u.reason })),
             pod_name: deps.podName,
           }),
-        (err: unknown) => fail(grpc.status.INTERNAL, err instanceof Error ? err.message : 'preview-failed'),
+        (err: unknown) => {
+          deps.onError?.('PreviewControl', err);
+          cb({ code: grpc.status.INTERNAL, message: 'preview-failed' });
+        },
       );
     },
   };

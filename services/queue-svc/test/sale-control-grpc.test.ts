@@ -45,4 +45,22 @@ describe('BAT-465 제어 gRPC ApplyControl (queue-svc)', () => {
     expect(suspendedOf('{"suspended":false}')).toBe(false);
     expect(f.errors.length).toBeGreaterThan(0);
   });
+
+  test('CTLERR ① [ASVS v5.0.0-16.5.1] 저장소가 던진 안쪽 오류는 INTERNAL과 일반 문구로만 답하고, 원래 오류는 로그로 넘긴다', async () => {
+    const logged: unknown[] = [];
+    const inner = Object.assign(new Error('CROSSSLOT q:{event:비밀}:ctl'), { code: 'NR_CLOSED' });
+    const binding = saleSuspensionControlBinding({
+      setSuspension: { run: async () => Promise.reject(inner) } as never,
+      podName: 'queue-svc-1',
+      nowMs: () => NOW,
+      onError: (_m, e) => void logged.push(e),
+      preview: { run: async () => Promise.reject(inner) } as never,
+    });
+    const eventId = randomUUID();
+    const r = await call(binding.handlers, { command_id: randomUUID(), scope: eventId, kind: 'CONTROL_KIND_SALE_SUSPENSION', version: 1, desired_state_json: '{"suspended":true}' });
+    expect(r.e).toEqual({ code: 13, message: 'control-failed' });
+    const p = await call({ ApplyControl: (binding.handlers as Record<string, unknown>).PreviewControl }, { kind: 'CONTROL_KIND_SALE_PAUSE', scope: eventId, keys: ['waiting'] });
+    expect(p.e).toEqual({ code: 13, message: 'preview-failed' });
+    expect(logged).toEqual([inner, inner]);
+  });
 });

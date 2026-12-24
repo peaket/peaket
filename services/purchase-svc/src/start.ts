@@ -660,6 +660,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
             podName: podId,
             nowMs: () => systemClock.now(),
             runbook: runbookGateConfigFromProcess(env, 'purchase-svc', (e) => service.logger.warn({ runbookSecurity: e }, '런북 묶음을 거부했다')),
+            onError: (method, err) => service.logger.warn({ method, err: errorSummary(err) }, '제어 요청을 처리하지 못했다'),
             ...(database ? { preview: new PreviewCounts({ sessions: new RedisPurchaseSessionCounter(redis), records: new DrizzleSaleRecordCounter(database), clock: systemClock }) } : {}),
           },
         })
