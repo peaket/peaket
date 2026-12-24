@@ -18,6 +18,7 @@ export const ONSALE_CLOSED_MAX_ROWS = 500;
 /** 온세일 오픈 목록 상한(계획 14절 10 [가정]) */
 export const ONSALE_OPENS_MAX_ROWS = 200;
 const ISO_INSTANT = /^\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}(\.\d{1,3})?Z$/;
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const invalidQuery = (): ProblemError => new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
 
 /** 내부 응답 모양(event_sale_config.payload). openapi 계약이 아니라 core-svc 안의 닫힌 스키마다 */
@@ -87,10 +88,11 @@ export class InternalSaleConfigController {
   @Roles(['public'])
   async due(@Query() q: Record<string, string | undefined>, @Res({ passthrough: true }) reply: FastifyReply): Promise<{ items: { eventId: string; promoterId: string; endsAt: string }[] }> {
     void reply.header('cache-control', 'no-store');
-    const through = q.through && /^\d{4}-\d{2}-\d{2}$/.test(q.through) ? new Date(`${q.through}T23:59:59.999Z`) : undefined;
+    const through = q.through && /^\d{4}-\d{2}-\d{2}$/.test(q.through) ? new Date(`${q.through}T23:59:59.999+09:00`) : undefined;
     if (!through || Number.isNaN(through.getTime())) throw notFound();
     const limit = Math.min(Math.max(Number(q.limit ?? 100), 1), 500);
-    const rows = await this.configs.listEndedBefore(through, limit);
+    if (q.after !== undefined && !UUID.test(q.after)) throw invalidQuery();
+    const rows = await this.configs.listEndedBefore(through, limit, q.after);
     return { items: rows.map((r) => ({ eventId: r.eventId, promoterId: r.promoterId, endsAt: r.endsAt.toISOString() })) };
   }
 

@@ -18,8 +18,8 @@ export class CompositeSaleConfigStore implements SaleConfigStore {
     return this.db.get(eventId);
   }
 
-  listEndedBefore(through: Date, limit: number): Promise<DueEventConfig[]> {
-    return this.db.listEndedBefore(through, limit);
+  listEndedBefore(through: Date, limit: number, after?: string): Promise<DueEventConfig[]> {
+    return this.db.listEndedBefore(through, limit, after);
   }
 
   commissionRateBp(eventId: string): Promise<number | undefined> {

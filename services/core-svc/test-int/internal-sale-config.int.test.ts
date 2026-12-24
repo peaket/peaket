@@ -121,3 +121,24 @@ describe('GET /internal/v1/events/{eventId}/sale-config (실제 PostgreSQL)', ()
     expect(rows.rows).toHaveLength(1);
   });
 });
+
+describe('GET /internal/v1/events/settlement-due (실제 PostgreSQL)', () => {
+  test('J-T35 ① 그날(한국 시각)까지 끝난 회차를 회차 ID 차례로 나눠 주고, after로 끝까지 빠짐없이 읽는다', async () => {
+    const ended = Array.from({ length: 5 }, (_, i) => ({ ...config, eventId: `0190f25a-7c2e-7a00-8000-00000000000${i + 1}`, endsAtMs: Date.parse('2026-11-12T14:59:59.999Z') }));
+    const nextDay = { ...config, eventId: '0190f25a-7c2e-7a00-8000-000000000009', endsAtMs: Date.parse('2026-11-12T15:00:00.000Z') };
+    for (const c of [...ended, nextDay])
+      await admin.db.insert(event).values({ id: c.eventId, productionId: PRODUCTION, promoterId: PROMOTER, openAt: new Date(config.opensAtMs), startsAt: new Date(c.endsAtMs - 1), endsAt: new Date(c.endsAtMs), perPersonLimit: 4, version: 1 });
+    await new DrizzleSaleConfigStore(opsDb).put([...ended, nextDay], []);
+
+    const seen: string[] = [];
+    for (let after: string | undefined; ; ) {
+      const r = await svc.http.inject({ method: 'GET', url: `/internal/v1/events/settlement-due?through=2026-11-12&limit=2${after ? `&after=${after}` : ''}`, headers: { 'x-peaket-internal-token': 'int-test-token' } });
+      expect(r.statusCode, r.payload).toBe(200);
+      const { items } = JSON.parse(r.payload) as { items: { eventId: string }[] };
+      seen.push(...items.map((i) => i.eventId));
+      if (items.length < 2) break;
+      after = items.at(-1)!.eventId;
+    }
+    expect(seen).toEqual(ended.map((c) => c.eventId));
+  });
+});

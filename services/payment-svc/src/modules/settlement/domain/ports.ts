@@ -797,9 +797,12 @@ export interface DueEvent {
   endsAt: string;
 }
 
-/** 회차 종료 뒤 정산할 회차 목록(core-svc event_sale_config). 스케줄러가 하루 한 번 읽는다. */
+/**
+ * 회차 종료 뒤 정산할 회차 목록(core-svc event_sale_config). 스케줄러가 하루 한 번 읽는다.
+ * 회차 ID 차례로 limit개를 주고, after가 있으면 그 회차 다음부터다. 이미 정산한 회차도 든다(core는 정산 여부를 모른다)
+ */
 export interface DueEventSettlementSource {
-  listDue(through: string, limit: number): Promise<DueEvent[]>;
+  listDue(through: string, limit: number, after?: string): Promise<DueEvent[]>;
 }
 
 /** 회차의 공연 이름과 시작 시각(core-svc 판매 설정). 정산서 파일에 적는다 */

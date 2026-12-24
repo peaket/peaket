@@ -6,11 +6,11 @@ import type { EventSaleConfig } from '../../domain/event-sale-config.js';
 import { ONSALE_WINDOW_END_MS, OPS_DATABASE, type DueEventConfig, type OnsaleClosedEvent, type SaleConfigReader, type SaleConfigStore } from '../../domain/sale-config-ports.js';
 import { eventSaleConfig, event } from './schema.js';
 
-const dueEvents = async (database: Database, through: Date, limit: number): Promise<DueEventConfig[]> => {
+const dueEvents = async (database: Database, through: Date, limit: number, after?: string): Promise<DueEventConfig[]> => {
   const rows = await database.db
     .select({ payload: eventSaleConfig.payload })
     .from(eventSaleConfig)
-    .where(sql`(${eventSaleConfig.payload}->>'endsAtMs')::bigint <= ${through.getTime()}`)
+    .where(sql`(${eventSaleConfig.payload}->>'endsAtMs')::bigint <= ${through.getTime()}${after === undefined ? sql`` : sql` and ${eventSaleConfig.eventId} > ${after}::uuid`}`)
     .orderBy(eventSaleConfig.eventId)
     .limit(limit);
   return rows
@@ -62,8 +62,8 @@ export class DrizzleSaleConfigReader implements SaleConfigReader {
     return row ? { ...(row.payload as EventSaleConfig), reentryAllowed: row.reentryAllowed } : undefined;
   }
 
-  listEndedBefore(through: Date, limit: number): Promise<DueEventConfig[]> {
-    return dueEvents(this.database, through, limit);
+  listEndedBefore(through: Date, limit: number, after?: string): Promise<DueEventConfig[]> {
+    return dueEvents(this.database, through, limit, after);
   }
 
   listOnsaleClosed(from: Date, to: Date, limit: number): Promise<OnsaleClosedEvent[]> {
@@ -103,8 +103,8 @@ export class DrizzleSaleConfigStore implements SaleConfigStore {
     return row ? (row.payload as EventSaleConfig) : undefined;
   }
 
-  listEndedBefore(through: Date, limit: number): Promise<DueEventConfig[]> {
-    return dueEvents(this.database, through, limit);
+  listEndedBefore(through: Date, limit: number, after?: string): Promise<DueEventConfig[]> {
+    return dueEvents(this.database, through, limit, after);
   }
 
   listOnsaleClosed(from: Date, to: Date, limit: number): Promise<OnsaleClosedEvent[]> {

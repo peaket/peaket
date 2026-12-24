@@ -12,11 +12,11 @@ export class HttpDueEventSettlementSource implements DueEventSettlementSource {
     this.#client = createExternalHttpClient({ provider: 'core-svc', baseUrl, timeoutCapMs: 5_000 });
   }
 
-  async listDue(through: string, limit: number): Promise<DueEvent[]> {
+  async listDue(through: string, limit: number, after?: string): Promise<DueEvent[]> {
     const res = await this.#client.request({
       method: 'GET',
       path: '/internal/v1/events/settlement-due',
-      query: { through, limit },
+      query: { through, limit, ...(after === undefined ? {} : { after }) },
       headers: this.internalToken ? { 'x-peaket-internal-token': this.internalToken } : {},
       timeoutCapMs: 5_000,
     });

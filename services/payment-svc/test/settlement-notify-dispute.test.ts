@@ -129,6 +129,54 @@ describe('J-T35 ① 계산과 통지는 한 트랜잭션', () => {
     expect(f.store.outbox.map((m) => ({ statementId: m.value.statementId, type: m.value.type, pgStore: m.value.pgStore }))).toEqual([{ statementId: all[0]!.statementId, type: 'STATEMENT_NOTIFIED', pgStore: 'ESCROW' }]);
   });
 
+  test('J-T35 ① 끝난 회차가 한 쪽(100건)보다 많아도 마지막 회차까지 정산서를 만든다', async () => {
+    const promoterId = randomUUID();
+    const ended = Array.from({ length: 205 }, (_, i) => ({ promoterId, eventId: `0190f25a-7c2e-7a00-8000-${String(i).padStart(12, '0')}`, endsAt: '2026-11-15T12:00:00.000Z' }));
+    const pages: (string | undefined)[] = [];
+    const f = await open({
+      now: NOTIFY_AT,
+      events: {
+        listDue: async (_through, limit, after) => {
+          pages.push(after);
+          return ended.filter((e) => after === undefined || e.eventId > after).slice(0, limit);
+        },
+      },
+    });
+    const last = ended.at(-1)!.eventId;
+    f.payments.set(last, 'TOSS', [fact({ amount: 5_000_000 })]);
+    expect((await f.settlements.calculateDueEvents('2026-11-17')).calculated).toBe(1);
+    expect([...f.store.statements.values()].map((s) => s.eventId)).toEqual([last]);
+    expect(pages).toEqual([undefined, ended[99]!.eventId, ended[199]!.eventId]);
+  });
+
+  test('J-T35 ① 한 회차를 계산하지 못해도 나머지 회차의 정산서를 만들고, 실패를 알려 다시 하게 한다', async () => {
+    const promoterId = randomUUID();
+    const [broken, fine] = ['0190f25a-7c2e-7a00-8000-000000000001', '0190f25a-7c2e-7a00-8000-000000000002'] as const;
+    const f = await open({ now: NOTIFY_AT, events: { listDue: async () => [broken, fine].map((eventId) => ({ promoterId, eventId, endsAt: '2026-11-15T12:00:00.000Z' })) } });
+    f.payments.set(fine, 'TOSS', [fact({ amount: 5_000_000 })]);
+    const read = f.payments.listEventPayments.bind(f.payments);
+    f.payments.listEventPayments = async (eventId, pg, pgStore) => {
+      if (eventId === broken) throw new Error('결제 원장을 읽지 못했다');
+      return read(eventId, pg, pgStore);
+    };
+    await expect(f.settlements.calculateDueEvents('2026-11-17')).rejects.toThrow('결제 원장을 읽지 못했다');
+    expect([...f.store.statements.values()].map((s) => s.eventId)).toEqual([fine]);
+  });
+
+  test('J-T35 ① 한 판매자의 상품을 계산하지 못해도 다른 판매자의 정산서를 만들고, 실패를 알린다', async () => {
+    const products = new CountingProducts();
+    const [broken, fine] = [randomUUID(), randomUUID()];
+    products.rows = [productItem({ promoterId: broken, grossAmount: 50_000, basisDate: '2026-11-10' }), productItem({ promoterId: fine, grossAmount: 50_000, basisDate: '2026-11-10' })];
+    const f = await open({ now: NOTIFY_AT, products });
+    const findKyc = f.store.findKyc.bind(f.store);
+    f.store.findKyc = async (promoterId) => {
+      if (promoterId === broken) throw new Error('판매자 확인을 읽지 못했다');
+      return findKyc(promoterId);
+    };
+    await expect(f.settlements.calculateProduct({ periodStart: '2026-11-09', periodEnd: '2026-11-15' })).rejects.toThrow('판매자 확인을 읽지 못했다');
+    expect([...f.store.statements.values()].map((s) => s.promoterId)).toEqual([fine]);
+  });
+
   test('J-T35 ① 상품 정산서도 계산 = 통지이고 사건은 kind PRODUCT·주 시작·끝을 싣고 eventId 칸이 없다', async () => {
     const products = new CountingProducts();
     const promoterId = randomUUID();

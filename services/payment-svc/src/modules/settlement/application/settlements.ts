@@ -8,6 +8,7 @@ import { payeeDigestOf, type PayeeDigestRow } from '../domain/payee-digest.js';
 import { decodeReceivableCursor } from '../domain/receivable-cursor.js';
 import type {
   AdjustmentApprovalVerifier,
+  DueEvent,
   DueEventSettlementSource,
   EventCommissionRateSource,
   PayoutApprovalVerifier,
@@ -120,6 +121,7 @@ import {
   type ReceivableRecord,
   type SettlementEventValue,
   type StatementAuditRecord,
+  type ProductSettlementItem,
   type StatementKind,
   type StatementRecord,
   type StatementSource,
@@ -710,31 +712,40 @@ export class Settlements {
       }
       const now = new Date(this.d.clock.now());
       const out: StatementView[] = [];
-      for (const [key, list] of groups) {
-        const first = list[0]!;
-        const existing = await this.d.store.findProductStatement(first.promoterId, first.pg, first.pgStore, input.periodStart, input.periodEnd);
-        if (existing) continue;
-        const lines = productLinesToSettle(list, settled);
-        if (lines.length === 0) continue;
-        const [kyc, account] = await Promise.all([this.d.store.findKyc(first.promoterId), this.d.store.findPayoutAccount(first.promoterId)]);
-        const { record, sources } = calculateProductStatement({
-          periodStart: input.periodStart,
-          periodEnd: input.periodEnd,
-          items: lines,
-          kyc,
-          account,
-          now,
-          statementId: uuidv7(this.d.clock),
-        });
-        void key;
-        const notified = await this.#insertNotified(record, sources, now);
-        if (!notified) continue;
-        carried.push(...sources);
-        out.push(statementView(notified));
+      // 한 판매자의 실패가 나머지 판매자의 정산서를 막지 않는다. 다 본 뒤 첫 실패를 던져 다음 tick이 다시 하게 한다
+      const failures: unknown[] = [];
+      for (const list of groups.values()) {
+        try {
+          const made = await this.#calculateProductGroup(list, settled, input, now);
+          if (!made) continue;
+          carried.push(...made.sources);
+          out.push(statementView(made.record));
+        } catch (err) {
+          failures.push(err);
+        }
       }
       await this.#markSettledItems(carried);
+      if (failures.length > 0) throw failures[0];
       return { created: out.length, items: out };
     });
+  }
+
+  /** 판매자·결제사·상점 한 묶음의 정산서. 이미 있거나 실을 항목이 없으면 undefined */
+  async #calculateProductGroup(
+    list: readonly ProductSettlementItem[],
+    settled: ReturnType<typeof settledProductsOf>,
+    period: { periodStart: string; periodEnd: string },
+    now: Date,
+  ): Promise<{ record: StatementRecord; sources: StatementSource[] } | undefined> {
+    const first = list[0]!;
+    const existing = await this.d.store.findProductStatement(first.promoterId, first.pg, first.pgStore, period.periodStart, period.periodEnd);
+    if (existing) return undefined;
+    const lines = productLinesToSettle(list, settled);
+    if (lines.length === 0) return undefined;
+    const [kyc, account] = await Promise.all([this.d.store.findKyc(first.promoterId), this.d.store.findPayoutAccount(first.promoterId)]);
+    const { record, sources } = calculateProductStatement({ periodStart: period.periodStart, periodEnd: period.periodEnd, items: lines, kyc, account, now, statementId: uuidv7(this.d.clock) });
+    const notified = await this.#insertNotified(record, sources, now);
+    return notified ? { record: notified, sources: [...sources] } : undefined;
   }
 
   /** 정산서에 든 항목을 core에 알린다. 알리지 못해도 정산서는 그대로이고, 다음 계산이 같은 항목을 다시 받아 다시 알린다 */
@@ -761,23 +772,45 @@ export class Settlements {
     return isFirstBusinessDayOfKstWeek(at, this.#holidays()) ? previousKstWeek(at) : undefined;
   }
 
-  /** 회차 종료 5영업일 뒤 스케줄러가 부른다. 결제가 있는 결제사만 계산하고, 이미 있으면 기존 정산서를 돌려준다. */
+  /**
+   * 회차 종료 뒤 스케줄러가 부른다. 결제가 있는 결제사만 계산하고, 이미 있으면 기존 정산서를 돌려준다.
+   * 목록을 끝까지 읽는다(limit은 한 쪽의 크기). 한 회차의 실패가 나머지를 막지 않으며, 다 본 뒤 첫 실패를 던져 다음 tick이 다시 하게 한다
+   */
   async calculateDueEvents(through: string, limit = 100): Promise<{ calculated: number; items: StatementView[] }> {
     return guard(async () => {
       if (!this.d.events) throw new SettlementProblem('event-settlement-source-unavailable', 503, '회차 정산 원천을 읽을 수 없습니다');
-      const due = await this.d.events.listDue(through, limit);
       const items: StatementView[] = [];
-      for (const e of due) {
-        for (const pg of ['TOSS', 'PORTONE'] as const) {
-          for (const pgStore of ['STANDARD', 'ESCROW'] as const) {
-            const payments = await this.d.payments.listEventPayments(e.eventId, pg, pgStore);
-            if (payments.length === 0) continue;
-            items.push(await this.calculateEvent({ promoterId: e.promoterId, eventId: e.eventId, pg, pgStore, eventEndsAt: e.endsAt }));
+      const failures: unknown[] = [];
+      let after: string | undefined;
+      for (;;) {
+        const due = await this.d.events.listDue(through, limit, after);
+        for (const e of due) {
+          try {
+            items.push(...(await this.#calculateDueEvent(e)));
+          } catch (err) {
+            failures.push(err);
           }
         }
+        const last = due.at(-1)?.eventId;
+        // after를 모르는 옛 core-svc는 같은 쪽을 다시 준다. 그때는 여기서 멈춘다
+        if (due.length < limit || last === undefined || last === after) break;
+        after = last;
       }
+      if (failures.length > 0) throw failures[0];
       return { calculated: items.length, items };
     });
+  }
+
+  async #calculateDueEvent(e: DueEvent): Promise<StatementView[]> {
+    const views: StatementView[] = [];
+    for (const pg of ['TOSS', 'PORTONE'] as const) {
+      for (const pgStore of ['STANDARD', 'ESCROW'] as const) {
+        const payments = await this.d.payments.listEventPayments(e.eventId, pg, pgStore);
+        if (payments.length === 0) continue;
+        views.push(await this.calculateEvent({ promoterId: e.promoterId, eventId: e.eventId, pg, pgStore, eventEndsAt: e.endsAt }));
+      }
+    }
+    return views;
   }
 
   async listAll(filter: { kind?: StatementKind | undefined; status?: string | undefined; pg?: Pg | undefined; pgStore?: PgStore | undefined; payoutDate?: string | undefined; limit: number }): Promise<StatementView[]> {

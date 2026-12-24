@@ -16,10 +16,10 @@ export class MemorySaleConfigStore implements SaleConfigStore {
     return c ? structuredClone(c) : undefined;
   }
 
-  /** 공연이 끝난(endsAtMs ≤ through) 설정을 회차 ID 차례대로 limit개 준다 */
-  async listEndedBefore(through: Date, limit: number): Promise<DueEventConfig[]> {
+  /** 공연이 끝난(endsAtMs ≤ through) 설정을 회차 ID 차례대로 after 다음부터 limit개 준다 */
+  async listEndedBefore(through: Date, limit: number, after?: string): Promise<DueEventConfig[]> {
     return [...this.configs.values()]
-      .filter((c): c is EventSaleConfig & { endsAtMs: number } => typeof c.endsAtMs === 'number' && c.endsAtMs <= through.getTime())
+      .filter((c): c is EventSaleConfig & { endsAtMs: number } => typeof c.endsAtMs === 'number' && c.endsAtMs <= through.getTime() && (after === undefined || c.eventId > after))
       .sort((a, b) => a.eventId.localeCompare(b.eventId))
       .slice(0, limit)
       .map((c) => ({ eventId: c.eventId, promoterId: c.promoterId, endsAt: new Date(c.endsAtMs) }));

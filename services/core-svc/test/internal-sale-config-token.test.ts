@@ -31,13 +31,13 @@ const config: EventSaleConfig = {
 
 let svc: Awaited<ReturnType<typeof createService>>;
 let previous: string | undefined;
+const configs = new MemorySaleConfigStore();
 
 beforeAll(async () => {
   previous = process.env.PEAKET_INTERNAL_TOKEN;
   process.env.PEAKET_INTERNAL_TOKEN = TOKEN;
-  const saleConfigs = new MemorySaleConfigStore();
-  await saleConfigs.put([config], []);
-  svc = await createService({ name: 'core-svc', module: AppModule.register({ memory: true, saleConfigs }), env: { PEAKET_ENV: 'ci' }, logDestination: quiet(), adminAuthz: new FakeIdentity() });
+  await configs.put([config], []);
+  svc = await createService({ name: 'core-svc', module: AppModule.register({ memory: true, saleConfigs: configs }), env: { PEAKET_ENV: 'ci' }, logDestination: quiet(), adminAuthz: new FakeIdentity() });
 });
 
 afterAll(async () => {
@@ -67,5 +67,21 @@ describe('SEC-06 내부 판매 설정 토큰', () => {
     expect(JSON.parse(ok.payload)).toMatchObject({ eventId: EVENT, promoterId: config.promoterId });
     const due = await svc.http.inject({ method: 'GET', url: '/internal/v1/events/settlement-due?through=2026-11-15' });
     expect(due.statusCode).toBe(401);
+  });
+
+  test('정산할 회차 목록은 그날(한국 시각)까지 끝난 회차를 회차 ID 차례로 주고, after로 다음 쪽을 이어 읽는다', async () => {
+    const ended = (n: number, endsAt: string) => ({ ...config, eventId: `0190f25a-7c2e-7a00-8000-${String(n).padStart(12, '0')}`, endsAtMs: Date.parse(endsAt) });
+    const rows = [ended(1, '2026-11-14T12:00:00.000Z'), ended(2, '2026-11-15T14:59:59.999Z'), ended(3, '2026-11-15T15:00:00.000Z'), ended(4, '2026-11-13T12:00:00.000Z')];
+    await configs.put(rows, []);
+    const list = async (query: string) => {
+      const r = await svc.http.inject({ method: 'GET', url: `/internal/v1/events/settlement-due?through=2026-11-15${query}`, headers: { 'x-peaket-internal-token': TOKEN } });
+      return { code: r.statusCode, ids: ((JSON.parse(r.payload) as { items?: { eventId: string }[] }).items ?? []).map((i) => i.eventId) };
+    };
+    const all = await list('');
+    const seeded = all.ids.filter((id) => rows.some((row) => row.eventId === id));
+    expect(seeded).toEqual([rows[0]!.eventId, rows[1]!.eventId, rows[3]!.eventId]);
+    expect((await list(`&limit=1&after=${rows[0]!.eventId}`)).ids).toEqual([rows[1]!.eventId]);
+    expect((await list(`&after=${rows[3]!.eventId}`)).ids.filter((id) => rows.some((row) => row.eventId === id))).toEqual([]);
+    expect((await list('&after=not-an-id')).code).toBe(400);
   });
 });
