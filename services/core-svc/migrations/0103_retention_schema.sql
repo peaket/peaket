@@ -1,5 +1,5 @@
 -- 탈퇴 회원 거래·분쟁 기록의 보존 전용 스키마(docs/data.md §6 '탈퇴 회원 거래 기록의 보존 전용 스키마', FR-044, ADR-0555).
--- 굿즈 수령인(5년)과 소명 본문(처리 뒤 3년)을 옮긴다. 문의는 닫힌 뒤 기한(ADR-0551)에 원래 표에서 지워 여기로 옮기지 않는다.
+-- 굿즈 수령인(5년)과 소명 본문(처리 뒤 3년)을 옮긴다. 문의는 0114가 더한다.
 CREATE SCHEMA IF NOT EXISTS "retention";
 --> statement-breakpoint
 CREATE TABLE "retention"."merch_order_recipient" (

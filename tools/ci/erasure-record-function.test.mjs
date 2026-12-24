@@ -35,6 +35,38 @@ test('[ASVS v5.0.0-13.2.2] V-T32 ⑰-2 함수의 허용 대상은 플랫폼 목�
   }
 });
 
+/** 서비스 역할(Outbox에 넣을 수 있는 <서비스>_app)로 도는 자리. 여기 없는 자리는 'function' 길이어야 한다: 정비 역할은 Outbox에 바로 넣으면 42501로 지우기까지 되돌아간다 */
+const SERVICE_ROLE_SITES = {
+  'services/core-svc/src/modules/catalog/adapters/db/drizzle-catalog-repository.ts': ['wish'],
+  'services/core-svc/src/modules/review/adapters/db/drizzle-review-store.ts': ['review'],
+  'services/core-svc/src/withdrawal-retention.ts': ['(변수)', '(변수)', '(변수)'],
+  'services/identity-svc/src/modules/session/adapters/db/drizzle-session-store.ts': ['account'],
+  'services/identity-svc/src/modules/verification/adapters/db/drizzle-verification-store.ts': ['verification', 'verification-record'],
+  'services/purchase-svc/src/modules/booking/adapters/db/drizzle-order-buyer-retention.ts': ['order-buyer', 'order-buyer-separate'],
+  'services/ticket-svc/src/modules/ticket/adapters/db/drizzle-transfer-store.ts': ['(변수)'],
+};
+
+test('[ASVS v5.0.0-13.2.2] V-T32 ⑰-4 파기를 기록하는 모든 자리는 함수 길이거나 서비스 역할로 도는 것이 정해져 있다', () => {
+  const direct = {};
+  let sites = 0;
+  for (const f of globSync('services/*/src/**/*.ts', { cwd: ROOT }).map((x) => x.replaceAll('\\', '/')).sort()) {
+    const text = read(f).replace(/^\s*(?:\/\/|\*|\/\*).*$/gm, '');
+    for (const m of text.matchAll(/\b(?:recordErasure|eraseAndRecord)\(/g)) {
+      sites += 1;
+      // 닫는 괄호까지 읽는다
+      let depth = 1;
+      let i = m.index + m[0].length;
+      for (; depth > 0 && i < text.length; i++) depth += text[i] === '(' ? 1 : text[i] === ')' ? -1 : 0;
+      const call = text.slice(m.index, i);
+      if (/\}, 'function'\)$/.test(call)) continue;
+      (direct[f] ??= []).push(/target: '([a-z-]+)'/.exec(call)?.[1] ?? '(변수)');
+    }
+  }
+  assert.ok(sites >= 15, `자리 ${sites}개`);
+  for (const list of Object.values(direct)) list.sort();
+  assert.deepEqual(direct, SERVICE_ROLE_SITES);
+});
+
 test('[ASVS v5.0.0-13.2.2] V-T32 ⑰-3 정비·파기 역할이 Outbox에 바로 넣는 권한은 어디에도 남지 않는다', () => {
   const left = {};
   for (const file of [...globSync('services/*/migrations/*.sql', { cwd: ROOT }).sort(), ...globSync('services/*/db/roles.sql', { cwd: ROOT })]) {

@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { anyRef, erasureFunctionAttempts, erasureFunctionRow, EXPECTED_ERASURE_ATTEMPTS } from '../../../packages/platform/test-int/erasure-function.js';
 import { seedRow } from '../../../packages/platform/test-int/seed-row.js';
 import { migrateCore } from '../scripts/migrate.mjs';
+import { DrizzleInquiryRetentionStore } from '../src/modules/support/index.js';
 import { purgeFraudAppealNotices, WithdrawalRetention, withdrawalRetentionTasks } from '../src/withdrawal-retention.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { loginFor } from './roles.js';
@@ -41,7 +42,7 @@ afterAll(async () => {
   pg?.stop();
 });
 beforeEach(async () => {
-  await admin.pool.query('truncate merch_order, appeal, fraud_appeal_notice, push_subscription, notification_subscription, notification_inbox, retention.withdrawn_account cascade');
+  await admin.pool.query('truncate merch_order, inquiry, appeal, fraud_appeal_notice, push_subscription, notification_subscription, notification_inbox, retention.withdrawn_account cascade');
   await admin.pool.query("delete from outbox where topic = 'audit.data-erased'");
 });
 
@@ -174,6 +175,69 @@ describe('V-T32 ⑭ 탈퇴', () => {
     expect(await run('merch-recipient-retention')).toMatchObject({ deleted: 1 });
     expect(await run('appeal-body-retention')).toMatchObject({ deleted: 1 });
     expect((await admin.pool.query('select 1 from retention.merch_order_recipient union all select 1 from retention.appeal_body')).rowCount).toBe(0);
+  });
+});
+
+describe('V-T32 ⑱ 탈퇴 회원 문의의 분리 보관', () => {
+  let n = 0;
+  async function inquiry(account: string, o: Record<string, unknown> = {}): Promise<string> {
+    const id = randomUUID();
+    n += 1;
+    const open = o.status !== undefined && o.status !== 'CLOSED';
+    await seedRow(admin, 'inquiry', { id, account_id: account, number: `Q-2612-${String(n).padStart(4, '0')}`, category: 'OTHER', title: '홍길동 환불 문의', status: 'CLOSED', ...(open ? {} : { closed_at: at(1), purge_at: at(-4) }), ...o });
+    await seedRow(admin, 'inquiry_message', { inquiry_id: id, author_kind: 'FAN', kind: 'MESSAGE', body: '제 번호는 01012345678입니다', created_at: at(1) });
+    await seedRow(admin, 'inquiry_message', { inquiry_id: id, author_kind: 'AGENT', kind: 'ANSWER', body: '답변입니다', created_at: at(1, 1) });
+    return id;
+  }
+  const texts = async () => (await admin.pool.query<{ id: string; title: string; messages: { body: string }[]; delete_at: Date }>('select inquiry_id::text as id, title, messages, delete_at from retention.inquiry_text')).rows;
+
+  test('V-T32 ⑱ 닫힌 문의의 제목과 팬이 쓴 글만 옮기고 답변은 둔다. 열린 문의는 닫힌 뒤 옮긴다', async () => {
+    const gone = randomUUID();
+    const closed = await inquiry(gone);
+    const answering = await inquiry(gone, { status: 'ANSWERED' });
+    const others = await inquiry(randomUUID());
+    await store.handle(gone);
+    expect(await run('withdrawal-separate')).toMatchObject({ inquiries: 1, forgotten: 0 });
+    expect(await texts()).toEqual([{ id: closed, title: '홍길동 환불 문의', messages: [{ id: expect.any(String), body: '제 번호는 01012345678입니다' }], delete_at: at(-4) }]);
+    const readable = async (id: string) => (await admin.pool.query('select title from inquiry where id = $1 union all select body from inquiry_message where inquiry_id = $1 order by 1', [id])).rows.map((r) => String(Object.values(r)[0])).sort();
+    expect(await readable(closed)).toEqual(['답변입니다', '분리 보관한 문의', '분리 보관한 문의 내용입니다'].sort());
+    for (const id of [answering, others]) expect((await readable(id)).join()).toContain('01012345678');
+
+    await admin.pool.query("update inquiry set status = 'CLOSED', closed_at = $2, purge_at = $3 where id = $1", [answering, new Date(NOW), at(-5)]);
+    expect(await run('withdrawal-separate')).toMatchObject({ inquiries: 1 });
+    expect((await texts()).map((r) => r.id).sort()).toEqual([closed, answering].sort());
+    expect(await run('withdrawal-separate')).toMatchObject({ inquiries: 0 });
+  });
+
+  test('V-T32 ⑱-2 옮긴 글도 문의의 기한에 함께 지우고, 분쟁·수사 표시가 있으면 남긴다. 정비 역할의 기록이 남는다', async () => {
+    const gone = randomUUID();
+    const due = await inquiry(gone, { closed_at: at(6), purge_at: at(1) });
+    const held = await inquiry(gone, { closed_at: at(6), purge_at: at(1), retention_hold: 'INVESTIGATION', retention_hold_at: at(1) });
+    const early = await inquiry(gone, { closed_at: at(1), purge_at: at(0, 1) });
+    await store.handle(gone);
+    await run('withdrawal-separate');
+    expect(await new DrizzleInquiryRetentionStore(maintenance).purgeExpired(NOW, 100)).toEqual([due]);
+    expect((await texts()).map((r) => r.id).sort()).toEqual([held, early].sort());
+    expect(await recorded('inquiry')).toEqual([due]);
+    expect((await recorded('inquiry-text-separate')).sort()).toEqual([due, held, early].sort());
+  });
+
+  test('[ASVS v5.0.0-8.2.1] V-T32 ⑱-3 앱 역할은 옮긴 글을 읽지 못하고, 문의 기록을 다른 글로 고치지 못한다. 보존 읽기 역할만 읽는다', async () => {
+    const gone = randomUUID();
+    const id = await inquiry(gone);
+    await expect(app.pool.query("update inquiry_message set body = '분리 보관한 문의 내용입니다' where inquiry_id = $1", [id])).rejects.toThrow(/고치지 못한다|permission denied/);
+    await store.handle(gone);
+    await run('withdrawal-separate');
+    await expect(app.pool.query('select title from retention.inquiry_text')).rejects.toThrow(/permission denied/);
+    await expect(app.pool.query("update inquiry_message set body = '지어낸 문의 본문입니다' where inquiry_id = $1", [id])).rejects.toThrow(/고치지 못한다/);
+    const c = await admin.pool.connect();
+    try {
+      await c.query('begin; set local role core_retention_reader');
+      expect((await c.query('select title from retention.inquiry_text')).rows).toEqual([{ title: '홍길동 환불 문의' }]);
+    } finally {
+      await c.query('rollback');
+      c.release();
+    }
   });
 });
 

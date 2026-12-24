@@ -74,6 +74,10 @@ const separate = (o: { table: string; to: string; columns: string; keep: string;
   pending: `select count(*)::int as n from ${o.table} where id = any($1::uuid[]) and ${o.has}`,
 });
 
+/** 옮긴 문의에 남기는 글. 제목 5자·본문 10자 이상 제약을 지킨다(core 0114의 방아쇠와 같은 글) */
+export const SEPARATED_INQUIRY_TITLE = '분리 보관한 문의';
+const SEPARATED_INQUIRY_BODY = '분리 보관한 문의 내용입니다';
+
 const SESSIONS_OF = '(select id from session where account_id = any($1::uuid[]))';
 
 /** 서비스마다 다시 지울 수 있는 대상. 단계는 적힌 차례로 한 트랜잭션에서 돈다 */
@@ -176,7 +180,26 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
       ],
     },
     // 정비 일 inquiry-retention이 지우는 것과 같다(ADR-0551). 기록이 문의를 가리키므로 기록부터 지운다
-    inquiry: { refKind: 'ROW', steps: [byId('inquiry_message', 'inquiry_id'), byId('inquiry')] },
+    inquiry: { refKind: 'ROW', steps: [byId('retention.inquiry_text', 'inquiry_id'), byId('inquiry_message', 'inquiry_id'), byId('inquiry')] },
+    // 탈퇴 회원의 닫힌 문의: 제목과 팬이 쓴 글을 보존 전용 표로 옮기고 원래 자리에는 정해 둔 글만 둔다
+    'inquiry-text-separate': {
+      refKind: 'ROW',
+      steps: [
+        {
+          table: 'inquiry',
+          method: 'CLEAR',
+          apply: `with kept as (
+                    insert into retention.inquiry_text (inquiry_id, title, messages, moved_at, delete_at)
+                    select q.id, q.title, coalesce((select jsonb_agg(jsonb_build_object('id', m.id, 'body', m.body) order by m.created_at, m.id) from inquiry_message m where m.inquiry_id = q.id and m.author_kind = 'FAN'), '[]'::jsonb),
+                      $2::timestamptz, q.purge_at
+                    from inquiry q where q.id = any($1::uuid[]) and q.status = 'CLOSED' and q.title <> '${SEPARATED_INQUIRY_TITLE}'
+                    on conflict do nothing)
+                  update inquiry set title = '${SEPARATED_INQUIRY_TITLE}' where id = any($1::uuid[]) and status = 'CLOSED' and title <> '${SEPARATED_INQUIRY_TITLE}'`,
+          pending: `select count(*)::int as n from inquiry where id = any($1::uuid[]) and title <> '${SEPARATED_INQUIRY_TITLE}'`,
+        },
+        clear('inquiry_message', `body = '${SEPARATED_INQUIRY_BODY}'`, `inquiry_id = any($1::uuid[]) and author_kind = 'FAN' and body <> '${SEPARATED_INQUIRY_BODY}'`),
+      ],
+    },
     'appeal-body-separate': {
       refKind: 'ROW',
       steps: [separate({ table: 'appeal', to: 'retention.appeal_body', columns: 'appeal_id, body', keep: yearsAfter('o.decided_at', 3), set: "body = ''", has: "decided_at is not null and body <> ''" })],

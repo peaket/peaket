@@ -128,12 +128,12 @@ describe('기관 제공 대장 보존 끝 파기(PostgreSQL)', () => {
     const ids = [await ledger('SUBSCRIBER'), await ledger('SUBSCRIBER')].sort();
     const held = await ledger('SUBSCRIBER', randomUUID());
     const late = retainUntilOf('SUBSCRIBER', SUBMITTED)! + 1;
-    await admin.query('revoke insert on outbox from ops_audit_purge');
+    await admin.query('revoke execute on function public.peaket_erasure_record(uuid, jsonb, jsonb) from ops_audit_purge');
     await expect(run(late)).rejects.toThrow();
     expect(await left()).toEqual([...ids, held].sort());
     expect(await chained(ids[0]!)).toEqual([]);
     expect((await admin.query('select result, candidates, purged from admin_data_access_purge_run')).rows).toEqual([{ result: 'FAILURE', candidates: 2, purged: 0 }]);
-    await admin.query('grant insert on outbox to ops_audit_purge');
+    await admin.query('grant execute on function public.peaket_erasure_record(uuid, jsonb, jsonb) to ops_audit_purge');
 
     await admin.query('delete from outbox');
     expect(await run(late, false, { batchSize: 1 })).toEqual({ candidates: 2, purged: 2 });

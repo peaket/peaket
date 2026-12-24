@@ -13,6 +13,7 @@ import { coreMaintenanceTasks } from '../../core-svc/src/maintenance-tasks.js';
 import { purgeFraudAppealNotices, WithdrawalRetention, withdrawalRetentionTasks } from '../../core-svc/src/withdrawal-retention.js';
 import { DrizzleCatalogRepository } from '../../core-svc/src/modules/catalog/adapters/db/drizzle-catalog-repository.js';
 import { DrizzleReviewStore } from '../../core-svc/src/modules/review/adapters/db/drizzle-review-store.js';
+import { DrizzleInquiryRetentionStore } from '../../core-svc/src/modules/support/index.js';
 import { migrateIdentity } from '../../identity-svc/scripts/migrate.mjs';
 import { DrizzleSessionStore } from '../../identity-svc/src/modules/session/adapters/db/drizzle-session-store.js';
 import { completeWithdrawal } from '../../identity-svc/src/modules/session/application/withdraw-account.js';
@@ -94,6 +95,11 @@ async function seedPerson(accountId: string, email: string): Promise<void> {
   await seedRow(c, 'notification_subscription', { account_id: accountId });
   await seedRow(c, 'notification_inbox', { account_id: accountId });
   await seedRow(c, 'notification_inbox', { id: uuidv7(fakeClock({ now: NOW - 400 * DAY })), created_at: ago(400) });
+  for (const years of [1, 6]) {
+    const inquiryId = randomUUID();
+    await seedRow(c, 'inquiry', { id: inquiryId, account_id: accountId, number: `Q-26${years}${accountId === GONE ? 0 : 1}-0001`, title: '홍길동 환불 문의', status: 'CLOSED', closed_at: ago(years * 366), purge_at: ago((years - 5) * 366) });
+    await seedRow(c, 'inquiry_message', { inquiry_id: inquiryId, author_kind: 'FAN', kind: 'MESSAGE', body: `${email} 문의 내용` });
+  }
   const recipient = { status: 'PAID', fulfillment: 'DELIVERY', recipient_name: '홍길동', recipient_phone: '+821000000002', delivery_address: '서울시 어딘가 1' };
   for (const years of [1, 6]) {
     const orderId = uuidv7(clock);
@@ -177,6 +183,7 @@ beforeAll(async () => {
   await leaving.handle(GONE);
   for (const t of withdrawalRetentionTasks(core, clock)) await t.run();
   await purgeFraudAppealNotices(core, clock, 100);
+  await new DrizzleInquiryRetentionStore(core).purgeExpired(NOW, 100);
   await new DrizzleOrderBuyerRetention(live['purchase-svc'], clock).add(GONE);
   for (const t of orderBuyerRetentionTasks(live['purchase-svc'], clock)) await t.run();
   await paymentRetentionTasks(live['payment-svc'], clock, maintenanceMetrics(new PlatformMetrics('t').registry, 'payment-svc'))[0]!.run();

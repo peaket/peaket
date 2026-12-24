@@ -7,7 +7,7 @@ import type { InquiryRetentionStore } from '../../domain/ports.js';
 
 /** 지운 문의의 파기 기록을 같은 트랜잭션에 적는다(FR-044, ADR-0555). 실패하면 지우기도 되돌린다 */
 export type RecordInquiryErasure = (tx: DbTransaction, inquiryIds: readonly string[], erasedAtMs: number) => Promise<void>;
-const recordInquiryErasure: RecordInquiryErasure = (tx, refs, erasedAt) => recordErasure(tx, systemClock, { service: 'core-svc', target: 'inquiry', basis: 'RETENTION_EXPIRED', refs, erasedAt });
+const recordInquiryErasure: RecordInquiryErasure = (tx, refs, erasedAt) => recordErasure(tx, systemClock, { service: 'core-svc', target: 'inquiry', basis: 'RETENTION_EXPIRED', refs, erasedAt }, 'function');
 
 export class DrizzleInquiryRetentionStore implements InquiryRetentionStore {
   constructor(

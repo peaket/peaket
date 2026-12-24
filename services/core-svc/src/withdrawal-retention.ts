@@ -1,11 +1,11 @@
 // 탈퇴한 계정의 알림 정보 파기와, 굿즈 수령인·소명 본문의 분리 보관과 파기(FR-044, ADR-0555, docs/data.md §6).
 // - 탈퇴 사건을 받으면 푸시 구독·알림 신청·알림함을 바로 지우고, 계정을 retention.withdrawn_account에 적는다.
-// - 정비 일 withdrawal-separate(매일)가 그 계정의 끝난 굿즈 주문의 수령인 칸과 끝난 소명의 본문을 보존 전용 표로 옮긴다.
+// - 정비 일 withdrawal-separate(매일)가 그 계정의 끝난 굿즈 주문의 수령인 칸, 끝난 소명의 본문, 닫힌 문의의 제목과 글을 보존 전용 표로 옮긴다.
 //   배송 중이거나 판매자가 배송지를 볼 수 있는 동안(배송 완료 뒤 3개월, ADR-0531)은 옮기지 않는다. 결정을 기다리는 소명도 그대로 둔다.
 // - 알림함은 전달의 증거가 아니라서(소명 안내의 전달 기록은 fraud_appeal_notice와 이메일 원장에 있다, ADR-0558 결정 2) 진행 중인 일이 있어도 지운다.
 // - 기한이 지나면 지운다: 알림함 1년, 굿즈 수령인 5년, 소명 본문 처리 뒤 3년. 환불·분쟁·정산이 끝나지 않았거나 보전 표시(retention.record_hold)가 있으면 지우지 않는다.
 // shop·support·notify 세 모듈의 표를 함께 보므로 모듈 밖 조립에 둔다. 서비스 역할(core_app)로 돈다.
-import { type Clock, type Database, type DbTransaction, deleteInBatches, eraseAndRecord, type ErasureBasis, type MaintenanceTask, type RetentionResult, uuidLowerBound } from '@peaket/platform';
+import { type Clock, type Database, type DbTransaction, deleteInBatches, eraseAndRecord, type ErasureBasis, type MaintenanceTask, type RetentionResult, SEPARATED_INQUIRY_TITLE, uuidLowerBound } from '@peaket/platform';
 import { sql, type SQL } from 'drizzle-orm';
 
 /** 한 트랜잭션에서 다루는 행 수 1,000 [가정] */
@@ -77,13 +77,22 @@ export class WithdrawalRetention {
       order by o.id limit ${limit} for update of o skip locked`);
   }
 
+  /** 닫힌 문의만 옮긴다. 열린 문의는 답변이 끝나 닫힌 뒤 다음 정비가 옮긴다. 기한과 보전 표시는 문의 행에 그대로 있다(ADR-0551) */
+  separateInquiries(limit: number): Promise<number> {
+    return this.#batch('inquiry-text-separate', 'WITHDRAWAL', sql`
+      select o.id::text as id from inquiry o
+      where o.account_id in (select account_id from retention.withdrawn_account) and o.status = 'CLOSED' and o.title <> ${SEPARATED_INQUIRY_TITLE}
+      order by o.id limit ${limit} for update of o skip locked`);
+  }
+
   /** 옮길 것이 남지 않은 계정을 목록에서 뺀다 */
   async forgetSeparated(): Promise<number> {
     const r = await this.database.db.execute(sql`
       delete from retention.withdrawn_account w
       where w.withdrawn_at < ${this.#at(ACCOUNT_KEEP_MS)}::timestamptz
         and not exists (select 1 from merch_order o where o.account_id = w.account_id and ${HAS_RECIPIENT})
-        and not exists (select 1 from appeal o where o.account_id = w.account_id and o.body <> '')`);
+        and not exists (select 1 from appeal o where o.account_id = w.account_id and o.body <> '')
+        and not exists (select 1 from inquiry o where o.account_id = w.account_id and o.title <> ${SEPARATED_INQUIRY_TITLE})`);
     return r.rowCount ?? 0;
   }
 
@@ -174,8 +183,9 @@ export function withdrawalRetentionTasks(database: Database, clock: Clock): Main
         const late = await batches((n) => store.eraseLateNotifications(n), signal, true);
         const recipients = await batches((n) => store.separateRecipients(n), signal, true);
         const appeals = await batches((n) => store.separateAppeals(n), signal, true);
-        const done = [late, recipients, appeals].every((r) => r.stopped === 'done');
-        return { late: late.deleted, recipients: recipients.deleted, appeals: appeals.deleted, forgotten: done ? await store.forgetSeparated() : 0 };
+        const inquiries = await batches((n) => store.separateInquiries(n), signal, true);
+        const done = [late, recipients, appeals, inquiries].every((r) => r.stopped === 'done');
+        return { late: late.deleted, recipients: recipients.deleted, appeals: appeals.deleted, inquiries: inquiries.deleted, forgotten: done ? await store.forgetSeparated() : 0 };
       },
     },
     purge('notification-inbox-retention', (n) => store.purgeInbox(n)),

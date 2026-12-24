@@ -109,7 +109,7 @@ describe('F-01-11-s2 OPS-140 payment 보존 지우기(실제 DB)', () => {
     expect(await paymentIds([oldId, boundaryId, recentId])).toEqual([boundaryId, recentId].sort());
     expect(await childCounts([oldId, boundaryId, recentId])).toEqual({ events: 2, jobs: 2, cancels: 2 });
     // V-T32 ① 지운 결제 ID만 같은 트랜잭션에서 파기 기록으로 남는다
-    const recorded = async () => (await admin.pool.query<{ payload: Buffer }>("select payload from outbox where topic = 'audit.data-erased' order by id")).rows.map((r) => JSON.parse(r.payload.toString()) as { target: string; basis: string; refs: string[] });
+    const recorded = async () => (await admin.pool.query<{ payload: Buffer }>("select payload from outbox where topic = 'audit.data-erased' order by seq")).rows.map((r) => JSON.parse(r.payload.toString()) as { target: string; basis: string; refs: string[] });
     expect(await recorded()).toMatchObject([{ target: 'payment', basis: 'RETENTION_EXPIRED', refs: [oldId] }]);
     const text = await registry.metrics();
     expect(text).toContain('maintenance_retention_incomplete{service="payment-svc",table="payment"} 0');
