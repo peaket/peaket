@@ -5,43 +5,36 @@
 
 ## ① 장부 항목별 결과
 
-완성 장부 도구가 공용 부품을 가리킨 행의 시험을 다른 곳의 시험으로 잘못 세고 있어 먼저 고쳤다(`tools/ci/ledger.mjs`). 그래서 '시험만 있고 ID가 어긋난' 행이 저장소 전체에서 953에서 775로 줄었다.
+**세는 방식을 바꿨다.** 처음에는 도구(`tools/ci/ledger.mjs`)가 공용 부품의 시험을 폴더로 넓혀 세게 했다. 넓혀서 닫힌 185행(관제 갈래가 읽은 다섯 표 빼고)을 모두 읽어 보니 19행(10%)이 다른 기능의 시험이거나 기준을 보지 않는 시험으로 닫혀 있었다. 그래서 넓힌 부분을 되돌리고, 시험을 읽고 확인한 파일만 `tools/ci/ledger-reviewed.json`에 적어 센다. 도구는 관제 갈래(`night4/ops`)의 것과 같다.
+
+- 맞는 증거로 다시 닫은 행: **180**(notify 95, offline-gate 24, settlement 16, transfer-refund 12, seat-hold 10, frontend 8, catalog-review 6, delivery 5, queue-admission 2, verification-tools 2). 틀린 19행 가운데 14행은 맞는 시험을 찾거나 그 시험에 ID를 달아 닫았다.
+- 다시 연 행: **5**(notify 2.4.1 요청 한도, 14.2.3 추적 도구, 16.3.1 대행사 서명 성공 기록, 16.5.3 확인하지 못하면 보내지 않기, transfer-refund 14.3.1 관제 로그아웃).
+- 관제 갈래의 다섯 표(analytics, bot-defense, control-tower, forensic-replay, support)는 그 갈래의 목록을 쓴다.
 
 | 장부 | 시작 빈칸 | 지금 빈칸 | 시작 ID만 | 지금 ID만 |
 | --- | --- | --- | --- | --- |
-| notify | 33 | 24 | 124 | 27 |
-| frontend | 14 | 7 | 41 | 27 |
+| notify | 33 | 3 | 124 | 37 |
+| frontend | 14 | 6 | 41 | 22 |
 | devops | 8 | 6 | 0 | 0 |
-| verification | 30 | 15 | 4 | 5 |
+| verification | 30 | 13 | 4 | 7 |
 | verification-tools | 0 | 0 | 7 | 1 |
 | requirements | 8 | 4 | 0 | 0 |
 
-빈칸은 93에서 56으로, ID만은 176에서 60으로 줄었다. ID만의 큰 몫은 도구를 고쳐서 줄었고, 나머지는 시험을 쓰거나 이름을 단 것이다.
+내가 맡은 여섯 장부의 빈칸은 93에서 **32**로, ID만은 176에서 **67**로 줄었다. 통합 가지 위로 옮긴 뒤에 센 값이라 다른 갈래(오픈·취소표 알림, 게이트웨이)의 몫도 들어 있다. 저장소 전체는 빈칸 104, ID만 619다.
 
-**표본 확인**: 도구를 고쳐서 저장소 전체에서 221행이 'ID만'에서 '자동 시험'으로 바뀌었다. 무작위로 30행을 골라 시험을 읽었다.
-
-- **셋이 틀렸다(10%)**. 모두 알림 표다. 15.1.3은 좌석맵 편집 시험이, 8.1.1은 홈 캐시 시험이, 14.3.3은 파트너 로그인 시험이 대신하고 있었다. 둘은 기준의 절반만 본다(notify 16.3.1은 대행사 서명 성공 기록, offline-gate 7.4.3은 스캐너 세션 종료를 보지 않는다).
-- 알림 표가 화면 앱의 모든 시험을 세던 것이 까닭이다. 알림 시험 파일만 세게 좁혔고, 16행이 'ID만'으로 돌아갔다. 그 가운데 시험이 정말 있는 것은 새로 쓰거나 ID를 달아 다시 닫았다. 그래서 ID만의 합계는 그대로 60이다.
-- 표본 밖의 191행은 읽지 않았다.
-
-**ID만 60행 가운데**
+**ID만 67행 가운데**
 
 - 문서를 보라는 기준(암호 목록, 로그 목록, 키 관리 정책 등)은 자동 시험으로 닫을 일이 아니다. ledger-notes에 '사람 확인'으로 적기를 추천한다: notify 8.1.1·11.1.1·11.1.2·13.1.1·13.1.4·14.1.1·15.1.1·15.1.3·16.1.1, frontend 11.1.2·16.1.1.
-- 배포가 한 번에 정하는 기준(notify 4.1.2·4.2.1·12.1.2·12.2.1·12.2.2·12.3.3·12.3.4·13.2.2·13.3.1·13.3.2·13.4.3)은 `night4/ops`와 `night4/gate`가 이미 시험에 ID를 달았다. 겹치지 않게 여기서는 달지 않았다. 세 갈래를 합치면 닫힐 것으로 보이지만 합친 나무에서 돌려 보지는 않았다.
+- 배포가 한 번에 정하는 기준(notify 4.1.2·4.2.1·12.1.2·12.2.1·12.2.2·12.3.3·12.3.4·13.2.2·13.3.1·13.3.2·13.4.3)은 `night4/ops`와 `night4/gate`가 이미 시험에 ID를 달았다. 합친 뒤 시험을 읽고 확인 목록에 더하면 된다.
 
-남은 빈칸 56은 아래와 같다.
+남은 빈칸 32는 아래와 같다.
 
-- 구현이 없다: N-T1 ①~③, N-T2, N-T6, N-T7(대량 발송 몫), N-T9 ①~④, N-T10, N-T16 ①~⑤, FE-T23
-- 측정·실제 환경이 필요하다: V-T8·10·12·14·15·29·33 ①~⑤·42, FE-T20, D-T20·21·24·31, notify 12.x(실제 인증서와 메시)
-- 넓은 규칙이라 시험 하나로 닫지 않았다: NFR-014, NFR-018, POL-024, POL-040, D-T13, D-T15
-- 아직 시험을 쓰지 못했다: N-T31, FE-T2(모든 전이), FE-T16, V-T32 ②③, V-T36(없앰으로 적을 것), notify 12.1.3, frontend 3.1.1·3.5.7·4.1.2
+- 구현이 없다: FE-T23(관제 콘솔의 유휴 58분 경고), D-T13(승격 PR의 이미지 취약점 기한 확인)
+- 측정·실제 환경이 필요하다: N-T6, V-T8·10·12·14·15·29·33 ①~⑤·42, FE-T20, D-T20·21·24·31, notify 4.2.1
+- 넓은 규칙이라 시험 하나로 닫지 않았다: NFR-014, NFR-018, POL-024, POL-040, D-T15
+- 아직 시험을 쓰지 못했다: N-T31, FE-T2(모든 전이), FE-T16, frontend 3.1.1·3.5.7. V-T36은 없앰으로 적을 것
 
-**`tools/ci/ledger.mjs`를 고친 세 갈래를 맞추는 법**: `night4/web`, `night4/ops`, `night4/money`가 같은 곳을 고쳐 충돌한다. 셋을 합친 파일을 미리 만들어 시험 39개가 통과하는 것을 봤다. 관제·분석·포렌식·고객 지원 83행이 더 닫히고 되돌아간 행은 없다.
-
-- 합친 파일: `C:/Users/ghwnd/AppData/Local/Temp/claude/s/798185520756/scratchpad/n4web/merge/ledger.mjs`와 같은 폴더의 `ledger.test.mjs`. 세 갈래를 합친 뒤 이 둘로 덮으면 된다. 임시 폴더이므로 오늘 합치지 않으면 아래 규칙으로 다시 만든다.
-- `ASVS_FEATURE_FILES`는 두 갈래의 항목(notify, analytics, support)을 모두 둔다. 꼴은 '문서 → 정규식 하나'로 같다.
-- 공용 부품은 web의 `sharedRefs`와 ops의 `deferredArea`를 합집합으로 쓴다. 돈 갈래의 `Object.hasOwn(NAME_ALIAS, …)`은 web의 `DOC_ALIAS` 조회 뒤에 넣는다.
-- 시험은 두 갈래의 줄을 모두 남긴다. notify가 '빈 목록' 보기였던 줄 하나만 바꾼다. 합친 뒤에는 기본 영역이 빈 기능이 없다.
+**`tools/ci/ledger*`를 합치는 법**: `ledger.mjs`와 `ledger.test.mjs`는 `night4/ops`의 것과 글자까지 같다. `ledger-reviewed.json`은 두 갈래가 각자 만들었으므로 충돌한다. 분야(가장 바깥 키)가 하나도 겹치지 않으니 두 파일의 키를 모두 두면 된다. 합친 뒤 `node --test tools/ci/ledger.test.mjs`가 낡은 줄을 잡는다.
 
 장부 파일(`docs/review/ledger/`)은 고치지 않았다. 감독이 `node tools/ci/ledger.mjs`로 다시 만들어야 `ledger --check`가 통과한다.
 
@@ -441,11 +434,7 @@
 
 | 항목 | 상태 | 등급 | 정할 곳 | 근거·사유 |
 | --- | --- | --- | --- | --- |
-| N-T1 ①~③ | 미검증 | | 새 묶음 | 오픈 알림 대량 발송이 구현되지 않았다(⑤-1) |
-| N-T6 | 미검증 | | 새 묶음 | 위와 같다 |
-| N-T9 ①~④ | 미검증 | | 새 묶음 | 취소표 알림 대량 발송이 구현되지 않았다 |
-| N-T10 | 미검증 | | 새 묶음 | 위와 같다 |
-| N-T16 ①~⑤ | 미검증 | | 새 묶음 | 부정 예매 알림 길(SetFraudAppealView 받는 쪽)이 구현되지 않았다(⑤-2) |
+| N-T6 | 측정 | | 구간 측정 | 신청 10만 건의 발송 속도. 부하 시험이 필요하다 |
 | V-T33 ①~⑤ | 측정 | | 구간 측정 | ADR-0176, 성능 장부 2026-11-01-vt33 |
 | V-T41 ①~③ | 측정 | | 구간 측정 | ADR-0176 결정 4 |
 | V-T30 ① | 측정 | | 구간 측정 | 부하 시험이 필요하다 |
@@ -458,11 +447,11 @@
 
 ## ⑤ 소유자 결정
 
-1. **오픈 알림·취소표 알림이 실제로는 가지 않는다.** 신청은 받고 화면은 '신청됨'으로 보이는데, 때가 됐을 때 보내는 코드와 표(`notification_broadcast`)가 없다. (가) 출시 전에 새 묶음으로 만든다(DB 표 추가 필요) (나) 만들 때까지 신청 버튼을 숨긴다. **추천: (가), 그 전에 화면을 열게 되면 (나).**
-2. **부정 예매 소명·조치 알림이 가지 않는다.** ops-svc는 로그만 남긴다(`LoggingFraudNotifier`). 표가 취소되거나 이용이 제한돼도 본인이 통지를 받지 못한다. 소명 화면에 뜨는 사본은 이번에 고쳤다(②-17). 앞 보고에서 '`GET /v1/fraud-appeal-requests`를 처리하는 서비스가 없다'고 한 것은 틀렸다. 처리기는 core-svc에 있었고 사본이 닿지 않았다. (가) 새 묶음으로 만든다 (나) 그 전까지 조치 실행을 막는다. **추천: (가), 만들 때까지는 (나).**
+1. **오픈 알림·취소표 알림**: 소유자가 정했고(D24-19) `night5/alerts` 갈래가 만들어 통합 가지에 들어갔다(ADR-0557).
+2. **부정 예매 소명·조치 알림**: 소유자가 정했고(D24-20) 만들었다. [FEAT-fraud-appeal-notice-2026-12-24.md](FEAT-fraud-appeal-notice-2026-12-24.md)에 있다. 남은 결정 하나: 이메일이 반송되고 화면도 열지 않는 사람에게 문자를 두 번째 길로 둘지. **추천: 둔다.** 두지 않으면 이메일 주소를 못 쓰게 만들어 조치를 피할 수 있다.
 3. **요청 화면의 스크립트 출처를 한 겹 더 막을지.** (가) 출처 목록만 적은 CSP를 하나 더 붙인다 (나) 지금대로 둔다. 보안을 조이는 쪽이지만 결제사 SDK가 부르는 출처를 실제 결제창으로 확인해야 한다. **추천: (가)를 결제사 시험 키로 확인한 뒤.**
 4. **게이트웨이 원본 확인 Secret이 빠져도 조용히 뜬다**(L1:169). (가) 운영에서는 뜨지 않게 한다 (나) 지표로 알린다. **추천: (가).**
-5. **파트너 웹훅 사건을 만드는 쪽이 없다.** 내부 입구만 있다. 1번과 같은 묶음에서 다루기를 추천한다.
+5. **파트너 웹훅 사건을 만드는 쪽이 없다.** 내부 입구만 있다. **추천: 취소표 알림과 같은 사건 소비자에 붙이는 새 묶음으로 만든다.**
 6. **홈 캐시 무효화가 운영에서 꺼져 있다**(L1:378). core-svc가 부를 웹 주소가 배포 값에 없고, 메시 허용 표(ADR-0285 결정 9)에도 core-svc → web 짝이 없다. 배너와 공지를 고쳐도 웹 캐시가 만료될 때까지 옛 홈이 보인다. (가) 표에 `core-svc → web REST`를 한 짝 더하고 주소를 넣는다 (나) 만료에 맡긴다. **추천: (가).** 넣어 보고 메시 시험이 표 밖이라고 막는 것을 확인한 뒤 되돌려 두었다. 허용 규칙을 넓히는 일이라 결정이 필요하다.
 7. ADR 초안: ADR-0285 결정 5의 주소 꼴 `<워크로드>-grpc:<포트>`는 같은 네임스페이스에서만 풀린다. '다른 네임스페이스는 `<워크로드>-grpc.<네임스페이스>.svc.cluster.local:<포트>`로 적는다'를 보충하기를 제안한다.
 
@@ -475,28 +464,9 @@
 
 내가 정해서 넣은 것 하나: 로그인 수단 변경·계정 합침·약한 재인증 양도 알림을 '결과를 모르면 한 번 더 보낸다'에 넣었다(docs/planning/04의 '보안 알림', d5 §9.1.1). 드물게 두 통이 갈 수 있다.
 
-### 1번과 2번을 정하면 만들 것
-
-**1. 오픈 알림과 취소표 알림**(정본 notify §4.2·§5·§6, 새 묶음 셋으로 나누기를 추천)
-
-- **DB**(core, 마이그레이션 하나): `notification_broadcast`, `notification_broadcast_chunk`. 칸은 `docs/data.md`의 표 정의 그대로다. `slot_at` 부분 인덱스, (회차, 단계, 판) 유일 제약, 발송 역할의 권한, 끝난 뒤 30일 삭제를 함께 넣는다. 번호는 0097부터다.
-- **core-svc `modules/notify`에 새로 만들 파일**: `domain/broadcast.ts`(창·판·조각 시각·밤 규칙), `domain/push-pace.ts`(푸시 서비스별 속도 조절), `application/broadcast-planner.ts`, `application/broadcast-worker.ts`, `adapters/db/drizzle-broadcast-store.ts`와 메모리 짝, 오픈·본인확인·취소표 문안.
-- **고칠 파일**: `consumers/start.ts`(매진 풀림 사건 `trade.seats`, 예매 확정 때 신청을 BOOKED로 끝냄), `application/fan-notify.ts`(계획 뒤의 늦은 신청은 낱건으로), `maintenance-tasks.ts`(삭제), `deploy/workloads/core-notify-sender`(미리 늘리기), `deploy/platform/observability/alerts/notify.yaml`(밀림 경보). 푸시 종류 이름과 남길 시간은 `push-crypto.ts`에 이미 있다.
-- **규모**: 새 파일 여덟 안팎과 시험(N-T1·2·7·9·10). N-T6(10만 건 속도)은 측정 창에서 잰다.
-- **순서**: ① 표와 조각 워커(N-T7) → ② 오픈 알림 계획과 바뀜(N-T1·N-T9) → ③ 취소표 차례(N-T10). ①이 끝나야 ②와 ③을 나란히 할 수 있다.
-- 파트너 웹훅 사건을 만드는 쪽(5번)은 ③과 같은 소비자를 쓰므로 그 뒤에 붙인다. 웹훅 발송 배포 단위도 그때 만든다.
-
-**2. 부정 예매 안내**(정본 notify §4.5, 묶음 하나)
-
-- **DB**(core, 마이그레이션 하나): `fraud_appeal_notice`. 칸은 `docs/data.md`에 있다. 이의 창이 닫히고 30일 뒤 삭제, 탈퇴 때 바로 삭제.
-- **고칠 파일**: `modules/support/application/support-appeals.ts`의 `applyFraudAppealView`(지금은 Redis에만 쓴다. DB에서 앞 상태와 견주어 알림을 적은 뒤 Redis에 쓴다), `modules/support/inbound/fraud-appeal-views.grpc.ts`(알림 접수 잇기), `modules/notify/domain/fan-notify.ts`(종류 아홉과 문안), `domain/notification-inbox.ts`(알림함 종류).
-- **새로 만들 파일**: 바뀐 것을 찾는 순수 함수 `modules/support/domain/fraud-notice.ts`, `modules/support/adapters/db/drizzle-fraud-appeal-notices.ts`.
-- **ops-svc**: `LoggingFraudNotifier`는 팬 알림에는 필요 없어진다. 사본의 판이 바뀌면 core가 알린다. 조사관에게 가는 기한 알림(`deadlineNotice`)만 따로 남는다. 열린 요청을 10분마다 같은 판으로 다시 보내는 일이 있는지 먼저 확인한다(정본 forensic-replay §6.7.5).
-- **규모**: 새 파일 셋 안팎과 시험(N-T16 ①~⑤). 1번과 겹치지 않아 나란히 할 수 있다. 1번보다 작고 돈·이용 제한의 통지라 먼저 하기를 추천한다.
-
 ## ⑥ 통합 시험(Docker)
 
-알림 묶음의 통합 시험은 아래처럼 모두 돌렸다. 아직 돌리지 않은 것은 이름만 바꾼 둘이다: `services/ops-rt/test-int/ops-rt.int.test.ts`, `services/invariant-checker/test-int/invariants.int.test.ts`.
+통합 가지 위로 옮긴 뒤 `fraud-appeal-notice` 4개, `migrate-hooks` 7개, `maintenance-round` 3개, `partner-inbox` 49개가 통과했다. 정리 묶음의 알림 통합 시험은 옮기기 전에 아래처럼 돌렸다. 아직 돌리지 않은 것은 이름만 바꾼 둘이다: `services/ops-rt/test-int/ops-rt.int.test.ts`, `services/invariant-checker/test-int/invariants.int.test.ts`.
 
 **실제로 돌린 것과 결과**(2026-12-24, 이 PC)
 
@@ -509,36 +479,43 @@
 
 **날짜**(해가 바뀌면 깨질 시험)
 
-- 파티션(달마다 나눈 표) `notification_delivery`에 고정 날짜로 쓰면서 파티션은 '지금' 기준으로 만드는 통합 시험 다섯을 찾아 시험의 날짜로 만들게 고쳤다: `booking-confirmed`, `fan-notify`, `notify-cs-case-queue`, `notify-provider-resend`, `web-push-wiring`. **다섯의 통합 시험은 아직 다시 돌리지 않았다.** Docker 자리를 기다린다.
-- 이 프로세스의 시계를 40일 앞으로 옮겨 단위 시험을 돌렸다. ops 2,509·payment 4,016·purchase 5,211개와 작은 서비스 열넷이 모두 통과했다. core·identity·ticket·queue·trust·admission·realtime과 화면 패키지 일부는 차례를 기다린다.
-- 통합 시험은 고정 날짜와 '지금'을 함께 쓰는 74개를 골랐다. 옮긴 시계로는 아직 돌리지 못했다.
+- 달마다 나눈 표 `notification_delivery`에 고정 날짜로 쓰면서 파티션은 '지금' 기준으로 만드는 통합 시험 다섯을 고쳤다: `booking-confirmed`, `fan-notify`, `notify-cs-case-queue`, `notify-provider-resend`, `web-push-wiring`.
+- 2026-12-24 저녁부터 이미 깨진 시험 하나를 찾아 고쳤다: `sale-eligibility`. 앞 시험이 남긴 명단의 파기 시각이 지나 정비 일의 개수가 0이 아니었다. 코드를 읽어서는 놓쳤고 실제로 돌려서 찾았다.
+- 시계를 40일 앞(2027-02-02)으로 옮기고 단위 시험을 돌렸다. 날짜 때문에 깨진 것은 찾지 못했다. platform은 1,049개 가운데 4개가 실패했는데, 둘은 부하로 5초를 넘긴 것이고 둘(`public-object-store`)은 시계를 옮긴 탓인지 아직 가르지 못했다. queue-svc와 packages/config는 빌드 결과가 없거나 실행 방법이 달라 처음에는 돌지 못했다. 두 묶음과 platform 재실행은 PC의 시험 자리가 나지 않아 아직 결과가 없다.
+- 통합 시험은 위험해 보이는 core-svc 파일 20개를 40일 앞에서 돌려 263개 중 261개가 통과했다. 실패 둘은 위의 `sale-eligibility`와, 옛 빌드 결과를 띄운 `partner-inbox`(다시 빌드하고 시계를 옮기지 않은 채로 49개 통과)다. 다음으로 위험한 21개 파일은 줄에 서 있고 아직 결과가 없다.
+- 그 밖의 통합 시험 파일은 시계를 옮겨 돌리지 않았다. 코드만 읽었다.
 
+
+**통합 가지 위로 옮긴 뒤 아직 돌리지 못한 것**(2026-12-25 01시, 시험 자리가 나지 않았다): ops-svc 조사·조치·소명 단위 시험, 소비자 웹·관제 콘솔의 타입 검사와 소명 화면 시험, api-client 시험, 전체 lint, 문서 점검, 고친 `sale-eligibility`의 재실행. 옮기기 전에는 소명 화면과 관제 콘솔 시험이 통과했다.
 
 ## 공용·정본 파일 고친 것
 
 - `packages/platform`: `src/trace-boundary.ts`의 정규식 한 줄(추적 글자에서 `=`·`:`·쉼표 뒤 경로의 쿼리도 지운다, RV-30)과 그 시험 파일 하나.
 - `packages/api-client/src/client.ts`: 여러 값 조건을 쉼표로 보낸다(②-19). 생성물은 고치지 않았다.
-- `packages/contracts`·`docs/api`·`CLAUDE.md`: 고치지 않았다.
-- `docs/architecture.md`: §11 목록에 ADR-0547 한 줄.
+- `packages/contracts`·`docs/api`: 정리 묶음에서는 고치지 않았다. 부정 예매 안내 묶음이 소명 화면을 연 기록 경로 하나와 응답 칸을 더했다(생성물 포함). `CLAUDE.md`는 고치지 않았다.
+- `docs/architecture.md`: §11 목록에 ADR-0547·0558 두 줄.
 - 정본: `docs/frontend.md` §5.14.2, `docs/security/asvs/frontend.md` 3.6.1, `docs/features/notify.md` §11(지표 이름 둘), `docs/infra.md` §4.1(게이트웨이 표 한 칸, 생성기가 멈추는 경우 하나).
 
 ## ⑦ 남은 것
 
 - 정리 목록에서 판정하지 않은 줄은 없다.
-- 미구현이라 닫지 못한 규칙: ⑤-1·2·5, 관제 콘솔의 유휴 58분 경고(FE-T23, 관제 갈래 몫), 승격 PR의 이미지 취약점 기한 확인(D-T13), 알림 발송 단위의 바깥 나가기 규칙(V-T34 ⑤)과 웹훅 발송 배포 단위.
+- 미구현이라 닫지 못한 규칙: ⑤-5, 관제 콘솔의 유휴 58분 경고(FE-T23, 관제 갈래 몫), 승격 PR의 이미지 취약점 기한 확인(D-T13), 알림 발송 단위의 바깥 나가기 규칙(V-T34 ⑤)과 웹훅 발송 배포 단위.
 - 광고 발송기를 만들 때 `notify_ad_sent_quiet_hours_total` 경보(SEV2)를 함께 더해야 한다.
 - ⑤-6을 (가)로 정하면 core-svc와 web의 Secret에 같은 `PEAKET_INTERNAL_TOKEN`도 넣어야 한다.
 - 스크립트 무결성 채우기의 지연은 재지 않았다. Chromium으로만 봤다.
 
 ## ⑧ 합칠 때 부딪치는 곳
 
-`git merge-tree`로 미리 합쳐 봤다. 나무만 만들었고 가지는 바꾸지 않았다.
+2026-12-24 밤에 통합 가지(`93b6b9fcd`) 위로 옮겼다. 아래는 아직 통합 가지에 없는 갈래와 겹치는 곳이다. `git merge-tree`로 봤다.
 
 | 갈래 | 부딪치는 파일 | 맞추는 법 |
 | --- | --- | --- |
-| `night4/ops`, `night4/money` | `tools/ci/ledger.mjs`, `ledger.test.mjs` | ①의 합친 파일 |
-| `night4/gate` | `services/core-svc/test/notify-webhook.http.test.ts` | 시험 이름 끝의 ID를 둘 다 남긴다 |
-| `night4/seat` | `docs/architecture.md`, `services/core-svc/test/fan-notify-http.test.ts` | ADR 목록 줄과 시험 ID를 둘 다 남긴다 |
-| `night4/vendor` | `services/core-svc/test/notify-provider-adapters.test.ts`, `notify-provider-events.test.ts` | 대행사 시간 초과의 뜻이 같은지 본 뒤 둘 다 남긴다 |
+| `night4/ops` | 게이트웨이·메시·Kyverno 시험, `support-inquiry.http`·`admin-login-http`·`fraud-action-http`·`investigation-http`·`alert-check` 시험 | 시험 이름의 ID를 둘 다 남긴다 |
+| `night4/ops` | `services/ops-svc/src/modules/investigations/domain/fraud-evidence.ts` | `csvCell` 하나다. 큰따옴표로 감싸는 ops 쪽을 쓰고 첫 글자 검사에 `\0`을 남긴다 |
+| `night4/ops` | `tools/ci/ledger-reviewed.json` | 두 파일의 분야를 모두 둔다(겹치는 분야가 없다) |
+| `night4/seat` | `docs/architecture.md`, core-svc `_journal.json`(0098·0099), `maintenance-tasks.ts` | 번호 순으로 둘 다, 정비 일 이름도 둘 다 |
+| `night4/legal` | core-svc `_journal.json`, `fan-notify.ts`, `notify.module.ts` | 알림 종류와 조립을 둘 다 남긴다 |
+| `night4/money` | 게이트웨이·메시 시험, `event-summary.http`·`investigation`·`partner-event-cancellation-http` 시험 | 시험 이름의 ID를 둘 다 남긴다 |
+| `night5/erasure` | `docs/architecture.md` | ADR 목록 줄을 둘 다 남긴다 |
 
 라우트 생성 파일 다섯(`deploy/gateways/*.routes.yaml`)은 손으로 맞추지 말고 `node tools/ci/gateway-routes.mjs --write`로 다시 만든다.
