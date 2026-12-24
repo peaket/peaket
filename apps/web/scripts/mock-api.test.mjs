@@ -209,6 +209,11 @@ test('가짜 API의 검색 결과가 계약 Zod를 모르는 칸 없이 지나�
   parse(arena);
   assert.deepEqual(arena.filterNames, { placeName: '피켓 아레나', artistName: '피켓밴드' });
   assert.deepEqual(titles(arena), ['가을 야외 페스티벌']);
+  // 공연장 여러 곳은 쉼표로 잇는다(계약 placeId)
+  const totalAt = (ids) => searchResults(ORIGIN, { placeId: ids.join(',') }).total;
+  const hall = 'a1d2c3b4-0000-4000-8000-000000000002';
+  assert.ok(totalAt([placeId]) > 0 && totalAt([hall]) > 0);
+  assert.equal(totalAt([placeId, hall]), totalAt([placeId]) + totalAt([hall]));
   // 쪽: 20개 고정, 없는 쪽은 빈 목록과 전체 쪽 수
   const p2 = searchResults(ORIGIN, { page: 2 });
   assert.deepEqual([p2.items.length, p2.totalPages, p2.limit], [0, 1, 20]);

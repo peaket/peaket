@@ -241,13 +241,14 @@ export function searchResults(origin, p) {
   const q = norm(p.q);
   const entries = Object.entries(CARDS);
   const placeIdOf = (c) => PLACES[c.placeName]?.placeId;
+  const placeIds = p.placeId ? p.placeId.split(',') : [];
   const filtersOn = Boolean(p.genre || p.status || p.placeId || p.artistId || p.dateFrom || p.dateTo || p.includePast);
   const inScope = ([k, c], withFilters) => {
     if (withFilters && p.genre && c.genre !== p.genre) return false;
     if (withFilters && p.status) {
       if (c.saleStatus !== p.status) return false;
     } else if (!(withFilters && p.includePast) && c.saleStatus === 'ENDED') return false;
-    if (withFilters && p.placeId && placeIdOf(c) !== p.placeId) return false;
+    if (withFilters && placeIds.length > 0 && !placeIds.includes(placeIdOf(c))) return false;
     if (withFilters && p.dateFrom && c.periodEnd < p.dateFrom) return false;
     if (withFilters && p.dateTo && c.periodStart > p.dateTo) return false;
     if (withFilters && p.artistId && !cardArtists(k).some((a) => a.artistId === p.artistId)) return false;

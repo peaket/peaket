@@ -51,7 +51,7 @@ test('계약 매개변수로 바꾼다: 장르는 정본 이름, 상태·정렬�
   // 기본 정렬과 같으면 싣지 않는다(CDN 캐시 칸이 갈리지 않게), q는 NFKC·공백 정리
   assert.deepEqual(toApiParams(readQuery(sp('q=%EF%BC%A1%20%20b&sort=relevance'))), { q: 'A b', page: 1, limit: 20 });
   assert.deepEqual(toApiParams(readQuery(sp('placeId=b1d2c3b4-0000-4000-8000-000000000002,a1d2c3b4-0000-4000-8000-000000000001'))), {
-    placeId: ['a1d2c3b4-0000-4000-8000-000000000001', 'b1d2c3b4-0000-4000-8000-000000000002'],
+    placeId: 'a1d2c3b4-0000-4000-8000-000000000001,b1d2c3b4-0000-4000-8000-000000000002',
     page: 1,
     limit: 20,
   });

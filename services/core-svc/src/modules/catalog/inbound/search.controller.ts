@@ -6,7 +6,7 @@ import { GetSearchSuggestionsQueryParams, GetSearchSuggestionsResponse, ListSear
 import { ContractQuery, ContractRouteSchema, Roles } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import type { z } from 'zod';
-import { SearchCatalog } from '../application/search.js';
+import { placeIdsOf, SearchCatalog } from '../application/search.js';
 import type { SearchOutcome, SearchSuggestions } from '../domain/search.js';
 
 /** 검색 결과 캐시(초) [가정]. 키는 정규화한 입력·필터·쪽이다(응답 머리는 게이트웨이가 정규화한다) */
@@ -35,7 +35,7 @@ export class SearchController {
     const out = await this.search.search({
       q: q.q ?? '',
       ...(q.genre !== undefined ? { genre: q.genre } : {}),
-      ...(q.placeId !== undefined ? { placeId: q.placeId } : {}),
+      ...(q.placeId !== undefined ? { placeId: placeIdsOf(q.placeId) } : {}),
       ...(q.artistId !== undefined ? { artistId: q.artistId } : {}),
       ...(q.dateFrom !== undefined ? { dateFrom: q.dateFrom } : {}),
       ...(q.dateTo !== undefined ? { dateTo: q.dateTo } : {}),

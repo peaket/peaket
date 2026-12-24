@@ -13,8 +13,6 @@ import * as zod from 'zod';
 
 export const listSearchResultsParamsQMax = 50;
 
-export const listSearchResultsParamsPlaceIdMax = 50;
-
 export const listSearchResultsParamsIncludePastDefault = false;
 export const listSearchResultsParamsNoConvertDefault = false;
 export const listSearchResultsParamsPageDefault = 1;
@@ -23,7 +21,7 @@ export const listSearchResultsParamsLimitDefault = 20;
 export const ListSearchResultsParams = zod.object({
   "q": zod.string().max(listSearchResultsParamsQMax).optional(),
   "genre": zod.enum(['콘서트', '뮤지컬', '연극', '클래식', '페스티벌', '팬미팅', '기타']).optional().describe('장르 정본 목록. 파트너 등록(SCR-021 1단계)·검색 필터·홈 장르 바로가기·장르별 랭킹이 같은 값을 쓴다(추천 적용 2026-10-14, ADR-0063)'),
-  "placeId": zod.array(zod.string()).max(listSearchResultsParamsPlaceIdMax).optional(),
+  "placeId": zod.string().optional(),
   "artistId": zod.string().optional(),
   "dateFrom": zod.iso.date().optional(),
   "dateTo": zod.iso.date().optional(),

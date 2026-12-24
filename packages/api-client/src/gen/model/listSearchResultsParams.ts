@@ -21,10 +21,9 @@ export type ListSearchResultsParams = {
 q?: string;
 genre?: Genre;
 /**
- * 공연장(ADR-0093). 여러 곳이면 쉼표로 이은 ID 목록(placeId=id1,id2)이고 그 가운데 하나라도 같으면 결과에 넣는다
- * @maxItems 50
+ * 공연장(ADR-0093). 여러 곳이면 쉼표로 이은 ID 목록(placeId=id1,id2)이고 그 가운데 하나라도 같으면 결과에 넣는다. 50곳을 넘으면 400이다. 출시한 계약(v1.0.0)의 글자 하나짜리 값과 어긋나지 않게 배열이 아니라 글자로 적는다
  */
-placeId?: string[];
+placeId?: string;
 /**
  * 아티스트(ADR-0093)
  */

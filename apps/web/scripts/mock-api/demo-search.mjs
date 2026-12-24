@@ -137,7 +137,7 @@ export function createDemoSearch(model) {
     const status = saleStatusAt(p, now);
     if (f.status ? status !== f.status : !f.includePast && status === 'ENDED') return false;
     if (f.genre && p.genre !== f.genre) return false;
-    if (f.placeId && p.place.placeId !== f.placeId) return false;
+    if (f.placeId && !f.placeId.split(',').includes(p.place.placeId)) return false;
     if (f.artistId && !p.cast.some((a) => a.artistId === f.artistId)) return false;
     const { periodStart, periodEnd } = model.card(p, now);
     return !(f.dateFrom && periodEnd < f.dateFrom) && !(f.dateTo && periodStart > f.dateTo);

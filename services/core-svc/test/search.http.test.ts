@@ -120,6 +120,8 @@ describe('검색(메모리)', () => {
     expect(multiPlace.filterNames?.placeNames).toEqual(['피켓홀']);
     expect(multiPlace.items?.map((x) => x.productionId)).toEqual(expect.arrayContaining([P1, P2]));
     expect(multiPlace.items?.some((x) => x.productionId === P3)).toBe(false);
+    expect((await get(`/v1/search?placeId=${Array(50).fill(PLACE).join(',')}`)).statusCode).toBe(200);
+    expect((await get(`/v1/search?placeId=${Array(51).fill(PLACE).join(',')}`)).statusCode).toBe(400);
     const byArtist = await get(`/v1/search?artistId=${ARTIST}`);
     expect(ListSearchResultsResponse.parse(json(byArtist)).items?.map((x) => x.productionId)).toEqual([P1, P2]);
     const byDate = await get('/v1/search?dateFrom=2026-12-01&dateTo=2026-12-31');

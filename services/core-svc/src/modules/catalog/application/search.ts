@@ -28,6 +28,16 @@ export const SEARCH_LOG_QUERY_MAX = 50;
 /** 503의 Retry-After(초) [가정]. CDN은 stale-if-error로 직전 응답을 낸다 */
 export const SEARCH_RETRY_AFTER_SECONDS = 1;
 
+/** 공연장 필터에 한 번에 넣을 수 있는 공연장 수(openapi listSearchResults placeId, docs/features/search.md §5.2) */
+export const SEARCH_PLACES_MAX = 50;
+
+/** 쉼표로 이은 공연장 ID 목록을 나눈다. 계약은 글자 하나라 개수를 스키마가 세지 못해 여기서 센다(넘으면 400) */
+export function placeIdsOf(raw: string): string[] {
+  const ids = raw.split(',').map((id) => id.trim());
+  if (ids.length > SEARCH_PLACES_MAX) throw new RequestValidationError('placeId');
+  return ids;
+}
+
 export interface SearchInput extends Omit<SearchQuery, 'now'> {}
 
 const FILTERS = ['genre', 'placeId', 'artistId', 'dateFrom', 'dateTo', 'status'] as const;

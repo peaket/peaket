@@ -157,8 +157,6 @@ export const GetHomeRankingsResponse = zod.object({
  */
 export const listSearchResultsQueryQMax = 50;
 
-export const listSearchResultsQueryPlaceIdMax = 50;
-
 export const listSearchResultsQueryIncludePastDefault = false;
 export const listSearchResultsQueryNoConvertDefault = false;
 export const listSearchResultsQueryPageDefault = 1;
@@ -168,7 +166,7 @@ export const listSearchResultsQueryLimitDefault = 20;
 export const ListSearchResultsQueryParams = zod.object({
   "q": zod.string().max(listSearchResultsQueryQMax).optional(),
   "genre": zod.enum(['콘서트', '뮤지컬', '연극', '클래식', '페스티벌', '팬미팅', '기타']).optional(),
-  "placeId": zod.array(zod.string()).max(listSearchResultsQueryPlaceIdMax).optional().describe('공연장(ADR-0093). 여러 곳이면 쉼표로 이은 ID 목록(placeId=id1,id2)이고 그 가운데 하나라도 같으면 결과에 넣는다'),
+  "placeId": zod.string().optional().describe('공연장(ADR-0093). 여러 곳이면 쉼표로 이은 ID 목록(placeId=id1,id2)이고 그 가운데 하나라도 같으면 결과에 넣는다. 50곳을 넘으면 400이다. 출시한 계약(v1.0.0)의 글자 하나짜리 값과 어긋나지 않게 배열이 아니라 글자로 적는다'),
   "artistId": zod.string().optional().describe('아티스트(ADR-0093)'),
   "dateFrom": zod.iso.date().optional().describe('공연 기간이 이 범위와 겹치는 공연(KST 날짜)'),
   "dateTo": zod.iso.date().optional(),

@@ -118,7 +118,7 @@ export function toApiParams(query: SearchQuery): ListSearchResultsParams {
     ...(query.q ? { q: query.q } : {}),
     ...(f.genre ? { genre: GENRE_LABEL[f.genre] as NonNullable<ListSearchResultsParams['genre']> } : {}),
     ...(f.status ? { status: STATUS_API[f.status] } : {}),
-    ...(f.placeIds?.length ? { placeId: f.placeIds } : {}),
+    ...(f.placeIds?.length ? { placeId: f.placeIds.join(',') } : {}),
     ...(f.artistId ? { artistId: f.artistId } : {}),
     ...(f.dateFrom ? { dateFrom: f.dateFrom } : {}),
     ...(f.dateTo ? { dateTo: f.dateTo } : {}),
