@@ -59,3 +59,52 @@ tests:
         exp_samples:
           - labels: 'ALERTS{alertname="admission_leader_absent",alertstate="firing",kind="control",severity="sev2"}'
             value: 1
+
+  - name: 'G-14 판매 중에 purchase-svc가 모두 죽으면 회차마다 SEV1이다'
+    interval: 5s
+    input_series:
+      - series: 'admission_target{event_id="ev-1",pod="a"}'
+        values: '5000x30'
+      - series: 'admission_target{event_id="ev-1",pod="b"}'
+        values: '5000x30'
+      - series: 'admission_leader{pod="a"}'
+        values: '1x30'
+      - series: 'kube_deployment_status_replicas_ready{deployment="purchase-svc"}'
+        values: '3x5 0x24'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="purchase_journey_down",alertstate="firing"}'
+        eval_time: 55s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="purchase_journey_down",alertstate="firing"}'
+        eval_time: 1m
+        exp_samples:
+          - labels: 'ALERTS{alertname="purchase_journey_down",alertstate="firing",dependency="purchase-svc",event_id="ev-1",journey="hold",kind="cause",severity="sev1"}'
+            value: 1
+
+  - name: 'G-14 진행 중인 회차가 없으면 purchase-svc가 0개여도 울리지 않는다'
+    interval: 5s
+    input_series:
+      - series: 'admission_leader{pod="a"}'
+        values: '1x30'
+      - series: 'kube_deployment_status_replicas_ready{deployment="purchase-svc"}'
+        values: '0x30'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="purchase_journey_down"}'
+        eval_time: 2m
+        exp_samples: []
+
+  - name: 'G-21 긁기만 끊기고 파드가 준비돼 있으면 구매 중단으로 울리지 않는다'
+    interval: 5s
+    input_series:
+      - series: 'admission_target{event_id="ev-1",pod="a"}'
+        values: '5000x30'
+      - series: 'admission_leader{pod="a"}'
+        values: '1x30'
+      - series: 'up{app="purchase-svc"}'
+        values: '1x3 stale'
+      - series: 'kube_deployment_status_replicas_ready{deployment="purchase-svc"}'
+        values: '3x30'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="purchase_journey_down"}'
+        eval_time: 2m
+        exp_samples: []
