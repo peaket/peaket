@@ -37,6 +37,7 @@ import {
   type SeatGrid,
   type SeatLayer,
 } from '../lib/replay/seat-view.ts';
+import { createSeatRaster, lookOf, seatLooks, type SeatLook, type SeatRaster, type SeatSprite } from '../lib/replay/seat-raster.ts';
 import { seatLegend, type SeatLegendItem } from '../lib/replay/table.ts';
 import { ReplayTable } from './ReplayTable';
 
@@ -120,6 +121,51 @@ function drawContentionMark(ctx: CanvasRenderingContext2D, x: number, y: number,
   ctx.fill();
 }
 
+const PATTERN_OF = new Map(seatLegend().map((item) => [item.state, item.pattern]));
+
+/** 칸 하나를 (0, 0)에 그린다. 차례: 레이어 색 → [상태]의 무늬 → 흐림 → [상태]의 경합 표시 → 고른 영역 테두리(계획 §18.4) */
+function drawSeat(ctx: CanvasRenderingContext2D, look: SeatLook, w: number, h: number): void {
+  ctx.fillStyle = look.stateLayer ? COLOR[look.value] : STEP_COLOR[look.value];
+  ctx.fillRect(0, 0, w, h);
+  if (look.stateLayer) drawPattern(ctx, PATTERN_OF.get(look.value) ?? 'solid', 0, 0, Math.min(w, h));
+  if (look.dimmed) {
+    ctx.fillStyle = DIM_FILL;
+    ctx.fillRect(0, 0, w, h);
+  }
+  if (look.marked) drawContentionMark(ctx, 0, 0, w, h);
+  if (look.highlighted && w >= 2) {
+    ctx.strokeStyle = HIGHLIGHT_STROKE;
+    ctx.lineWidth = 2;
+    ctx.strokeRect(0.5, 0.5, Math.max(1, w - 1), Math.max(1, h - 1));
+  }
+}
+
+interface MapRaster {
+  image: ImageData;
+  pixels: SeatRaster;
+  /** 지금 캔버스에 끌던 상자가 덧그려져 있다 */
+  boxed: boolean;
+}
+
+/** 좌석맵 화소판. 칸 그림은 따로 둔 작은 캔버스에 한 번 그려 화소로 읽는다 */
+function createMapRaster(target: CanvasRenderingContext2D): MapRaster {
+  const image = target.createImageData(WIDTH, HEIGHT);
+  const cell = document.createElement('canvas');
+  const ctx = cell.getContext('2d', { willReadFrequently: true })!;
+  const read = (w: number, h: number): Uint32Array => new Uint32Array(ctx.getImageData(0, 0, w, h).data.buffer);
+  ctx.fillStyle = BACKGROUND;
+  ctx.fillRect(0, 0, 1, 1);
+  const background = read(1, 1)[0];
+  const sprite: SeatSprite = (code, w, h) => {
+    // 크기를 넣으면 캔버스가 비고 그리기 값도 처음으로 돌아간다
+    cell.width = w;
+    cell.height = h;
+    drawSeat(ctx, lookOf(code), w, h);
+    return read(w, h);
+  };
+  return { image, pixels: createSeatRaster(new Uint32Array(image.data.buffer), WIDTH, HEIGHT, background, sprite), boxed: false };
+}
+
 type StepRow = { label: string; count: number };
 /** 고른 레이어의 그림 값. [상태]는 경합 표시 좌석, [경합]·[이탈]은 좌석마다 단계와 단계별 좌석 수다 */
 type LayerView =
@@ -198,12 +244,13 @@ export function SeatReplay({
 }) {
   const { layout } = useLayout();
   const canvas = useRef<HTMLCanvasElement | null>(null);
+  const raster = useRef<MapRaster | null>(null);
   const gesture = useRef(IDLE_GESTURE);
   const [preview, setPreview] = useState<SeatBox | null>(null);
   const [layer, setLayer] = useState<SeatLayer>('state');
   const layerView = useLayerView(layer, columns, keep, seatCount, playheadMs);
   const legend = useMemo(() => seatLegend(), []);
-  const highlighted = useMemo(() => new Set(highlight), [highlight]);
+  const highlightCount = useMemo(() => new Set(highlight).size, [highlight]);
   const grid = useMemo(() => seatGrid(seatCount, WIDTH, HEIGHT), [seatCount]);
   const [camera, updateCamera] = useSeatCamera(grid);
   const limits = cameraLimits(camera, grid);
@@ -228,42 +275,14 @@ export function SeatReplay({
     if (element === null) return;
     const ctx = element.getContext('2d');
     if (ctx === null) return;
-    ctx.fillStyle = BACKGROUND;
-    ctx.fillRect(0, 0, WIDTH, HEIGHT);
-    if (seatCount <= 0) return;
-    const { scale, tx, ty } = camera;
-    const size = grid.cell * scale;
-    const patternOf = new Map(legend.map((item) => [item.state, item.pattern]));
-    for (let seat = 0; seat < seatCount; seat += 1) {
-      const left = (grid.originX + (seat % grid.columns) * grid.cell) * scale + tx;
-      const top = (grid.originY + Math.floor(seat / grid.columns) * grid.cell) * scale + ty;
-      if (left >= WIDTH || top >= HEIGHT || left + size <= 0 || top + size <= 0) continue;
-      // 칸 좌표를 반올림해 칸 사이 틈이 생기지 않게 한다
-      const x = Math.round(left);
-      const y = Math.round(top);
-      const w = Math.round(left + size) - x;
-      const h = Math.round(top + size) - y;
-      // 그리기 차례: 레이어 색 → [상태]의 무늬 → 흐림 → [상태]의 경합 표시 → 고른 영역 테두리(계획 §18.4)
-      if (layerView.layer === 'state') {
-        const value = state[seat] ?? SEAT_STATE.EMPTY;
-        ctx.fillStyle = COLOR[value] ?? COLOR[SEAT_STATE.EMPTY];
-        ctx.fillRect(x, y, w, h);
-        drawPattern(ctx, patternOf.get(value) ?? 'solid', x, y, Math.min(w, h));
-      } else {
-        ctx.fillStyle = STEP_COLOR[layerView.buckets[seat]];
-        ctx.fillRect(x, y, w, h);
-      }
-      if (dimmed[seat] === 1) {
-        ctx.fillStyle = DIM_FILL;
-        ctx.fillRect(x, y, w, h);
-      }
-      if (layerView.layer === 'state' && layerView.marks[seat] === 1) drawContentionMark(ctx, x, y, w, h);
-      if (highlighted.has(seat) && w >= 2) {
-        ctx.strokeStyle = HIGHLIGHT_STROKE;
-        ctx.lineWidth = 2;
-        ctx.strokeRect(x + 0.5, y + 0.5, Math.max(1, w - 1), Math.max(1, h - 1));
-      }
-    }
+    raster.current ??= createMapRaster(ctx);
+    const map = raster.current;
+    const looks =
+      layerView.layer === 'state' ? seatLooks(state, dimmed, layerView.marks, highlight) : seatLooks(layerView.buckets, dimmed, null, highlight);
+    // 재생 중에는 바뀐 좌석이 없는 프레임이 많다. 끌던 상자를 지울 때는 좌석이 그대로여도 다시 옮긴다
+    if (!map.pixels.update(grid, camera, looks) && preview === null && !map.boxed) return;
+    ctx.putImageData(map.image, 0, 0);
+    map.boxed = preview !== null;
     if (preview !== null) {
       const x = Math.min(preview.x0, preview.x1);
       const y = Math.min(preview.y0, preview.y1);
@@ -278,7 +297,7 @@ export function SeatReplay({
       ctx.strokeRect(x, y, w, h);
       ctx.restore();
     }
-  }, [state, seatCount, legend, highlighted, grid, camera, dimmed, preview, layerView]);
+  }, [state, highlight, grid, camera, dimmed, preview, layerView]);
 
   // 휠은 포인터 자리를 기준으로 확대·축소한다. 전체 보기에서 축소 쪽이면 막지 않아 페이지가 스크롤된다(React onWheel로는 막지 못한다)
   useEffect(() => {
@@ -335,7 +354,7 @@ export function SeatReplay({
   const tableRows: StepRow[] =
     layerView.layer === 'state' ? legend.map((item) => ({ label: item.label, count: counts[item.state] ?? 0 })) : layerView.rows;
   const tableFoot: StepRow[] = [
-    { label: '고른 영역 좌석', count: highlighted.size },
+    { label: '고른 영역 좌석', count: highlightCount },
     { label: '구역 조건 밖 좌석', count: dimCount },
   ];
   if (layerView.layer === 'state') tableFoot.push({ label: '경합 표시 좌석', count: layerView.markCount });

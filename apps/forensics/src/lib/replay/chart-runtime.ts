@@ -12,6 +12,8 @@ import type { DeviceGroupBurst } from './candidate.ts';
 export const SAMPLE_CAP = 20_000;
 export const SCATTER_X_MIN_MS = 10;
 export const SCATTER_X_MAX_MS = 10_000;
+const SCATTER_LOG_MIN = Math.log10(SCATTER_X_MIN_MS);
+const SCATTER_LOG_SPAN = Math.log10(SCATTER_X_MAX_MS) - SCATTER_LOG_MIN;
 // 공유 시계는 §3.3의 '더할 조건'을 아직 재지 않아 켜지 않는다. 켜면 Worker와 Atomics로 시각을 나눈다.
 export const SHARED_CLOCK_ENABLED = false;
 
@@ -67,6 +69,8 @@ export function logPosition(
   }
   if (value <= min) return 0;
   if (value >= max) return 1;
+  // 점마다 부르므로 늘 쓰는 눈금의 로그는 다시 구하지 않는다
+  if (min === SCATTER_X_MIN_MS && max === SCATTER_X_MAX_MS) return (Math.log10(value) - SCATTER_LOG_MIN) / SCATTER_LOG_SPAN;
   return (Math.log10(value) - Math.log10(min)) / (Math.log10(max) - Math.log10(min));
 }
 
@@ -92,7 +96,8 @@ export interface CandidateRequest {
   kind: 'candidate';
   version: number;
   source: ForensicSource;
-  columns: EventColumns;
+  /** 이 Worker에 처음 보낼 때만 싣는다. null이면 Worker가 앞서 받은 열을 쓴다(조건마다 열을 다시 복사하지 않는다) */
+  columns: EventColumns | null;
   keep: Uint8Array;
 }
 
@@ -164,7 +169,7 @@ function decodeCandidate(data: Record<string, unknown>): CandidateRequest | null
   if (!isVersion(data.version)) return null;
   if (typeof data.source !== 'string' || !SOURCES.includes(data.source as ForensicSource)) return null;
   if (!(data.keep instanceof Uint8Array)) return null;
-  if (!isTypedColumns(data.columns, data.keep.length)) return null;
+  if (data.columns !== null && !isTypedColumns(data.columns, data.keep.length)) return null;
   return {
     kind: 'candidate',
     version: data.version,
@@ -224,14 +229,19 @@ export function decodeWorkerMessage(data: unknown): WorkerMessage | null {
 
 /**
  * Worker에 보낼 요청과 전송 목록을 만든다. 열과 keep을 복사해 넘기므로 메인의 좌석 재생용 원본은 그대로 남는다.
+ * columns가 null이면 keep만 보낸다(Worker가 같은 열을 이미 받았을 때).
  * 전송 목록에 든 버퍼는 보낸 뒤 이쪽에서 다시 읽지 않는다(소유권이 Worker로 넘어간다).
  */
 export function candidateRequest(
   version: number,
   source: ForensicSource,
-  columns: EventColumns,
+  columns: EventColumns | null,
   keep: Uint8Array,
 ): { message: CandidateRequest; transfer: ArrayBuffer[] } {
+  if (columns === null) {
+    const keepOnly = keep.slice();
+    return { message: { kind: 'candidate', version, source, columns, keep: keepOnly }, transfer: [keepOnly.buffer as ArrayBuffer] };
+  }
   const copy: EventColumns = {
     t_ms: columns.t_ms.slice(),
     kind: columns.kind.slice(),

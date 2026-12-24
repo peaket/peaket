@@ -2,21 +2,20 @@
 // 합성은 산점도, 연구는 한 축 분포, 조사는 단계별 기준선을 그리고, 같은 모델에서 표를 만든다.
 // F-04-17 2차(정본 §2.1 '연결의 뜻'): 고르기는 영역·구간·칸을 값으로 들고, 조건(교차 필터 + 타임라인 구간)이 바뀌면 같은 고르기로 세션을 다시 센다.
 // 고른 세션과 그 좌석은 효과에서 재생 화면에 올린다(그리는 도중에 부모 상태를 바꾸지 않는다). 패널이 떨어지면 고르기와 점등을 지운다.
-import { useEffect, useMemo, useState } from 'react';
+import { memo, useEffect, useMemo, useState } from 'react';
 import type { EventColumns, ForensicSource } from '../lib/forensics/events.ts';
 import {
   candidateNotice,
   candidatePanelKind,
   candidateTableRows,
   histogramRows,
-  maskToKeep,
   panelSections,
   precisionNotice,
   seatsOfSessions,
   selectionStats,
   type SelectionStats,
 } from '../lib/replay/candidate.ts';
-import { selectionMask, type ReplayFilter } from '../lib/replay/crossfilter.ts';
+import { matchingRows, type ReplayFilter } from '../lib/replay/crossfilter.ts';
 import { selectedSessions, type CandidateSelection } from '../lib/replay/linking.ts';
 import type { ReplayBounds } from '../lib/replay/session.ts';
 import { DistributionPlot } from './DistributionPlot';
@@ -25,7 +24,8 @@ import { ScatterPlot } from './ScatterPlot';
 import { StepBaseline } from './StepBaseline';
 import { useCandidateWorker, type CandidateWorkerHost } from './useCandidateWorker';
 
-export function CandidatePanel({
+/** 재생 틱마다 바뀌는 값을 받지 않으므로 조건이 바뀔 때만 다시 그린다(FX-T5) */
+export const CandidatePanel = memo(function CandidatePanel({
   columns,
   keep,
   source,
@@ -49,15 +49,12 @@ export function CandidatePanel({
 }) {
   const sections = panelSections(source);
   const kind = candidatePanelKind(source);
-  const candidateKeep = useMemo(
-    () =>
-      maskToKeep(
-        selectionMask(columns, keep, filter ?? { fromMs: bounds.fromMs, toMs: bounds.toMs }),
-        columns.t_ms.length,
-      ),
+  const wantedKeep = useMemo(
+    () => matchingRows(columns, keep, filter ?? { fromMs: bounds.fromMs, toMs: bounds.toMs }),
     [columns, keep, filter, bounds],
   );
-  const model = useCandidateWorker(columns, candidateKeep, source, worker);
+  // 고르기·점등·기준선은 화면에 있는 모델과 같은 조건(candidateKeep)으로 센다
+  const { model, keep: candidateKeep, pending } = useCandidateWorker(columns, wantedKeep, source, worker);
   const [selection, setSelection] = useState<CandidateSelection | null>(null);
   const [showTable, setShowTable] = useState(true);
 
@@ -96,7 +93,7 @@ export function CandidatePanel({
   const distributionRows = model.histogram === null ? [] : histogramRows(model.histogram);
 
   return (
-    <section className="widget" aria-labelledby="fx-cand-h">
+    <section className="widget" aria-labelledby="fx-cand-h" aria-busy={pending}>
       <div className="widget-head wrap">
         <h2 className="t-sm fw-b" id="fx-cand-h">
           {title}
@@ -174,4 +171,4 @@ export function CandidatePanel({
       </div>
     </section>
   );
-}
+});

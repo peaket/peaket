@@ -4,7 +4,7 @@
 // 여기서 체크 상자로 그리지 않는다(F-04-17 D5: 파일마다 수만 개라 화면이 멈췄다). 비트마스크의 기기 묶음 차원(crossfilter.ts)은 그대로다.
 // F-04-17 2차(정본 §2.1 '연결의 뜻'·'배치'): '고른 범위 요약'은 교차 필터 + 타임라인 구간 조건으로 후보 패널이 고른 세션의 사건만 센다.
 // 휴대폰은 교차 필터 없이 요약만 보이므로 요약 칸을 ReplaySummary로 떼어 함께 쓴다. 체크 상자 값 목록과 조사 기준선은 버리지 않은 사건 전체로 센다.
-import { useMemo } from 'react';
+import { memo, useMemo } from 'react';
 import { EVENT_KIND, RESULT, type EventColumns, type ForensicSource } from '../lib/forensics/events.ts';
 import { summarize, type ReplayFilter, type ReplaySummary as SummaryValues } from '../lib/replay/crossfilter.ts';
 import { baselineRows, stageBands, summaryRows, type BaselineRow, type TableRow } from '../lib/replay/table.ts';
@@ -101,7 +101,8 @@ export function ReplaySummary({
   );
 }
 
-export function ReplayFilters({
+/** 재생 틱마다 바뀌는 값을 받지 않으므로 조건이 바뀔 때만 다시 그린다(FX-T5) */
+export const ReplayFilters = memo(function ReplayFilters({
   columns,
   keep,
   source,
@@ -210,4 +211,4 @@ export function ReplayFilters({
       ) : null}
     </aside>
   );
-}
+});

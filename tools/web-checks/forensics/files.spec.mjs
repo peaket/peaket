@@ -737,7 +737,7 @@ test('FX-T8 ⑥ 타임라인·고른 범위 요약·좌석 상태의 [표로 보
     .poll(async () => (await cellsOf(seatTable)).map(([label, count]) => [label, Number(count.replaceAll(',', ''))]))
     .toEqual(view.seats);
   // 그림(초당 막대) 수 = 표 행 수
-  await expect(slider.locator('div[aria-hidden="true"] > span')).toHaveCount(view.timeline.length);
+  await expect.poll(() => barCount(slider)).toBe(view.timeline.length);
 
   // 교차 필터 '구역 1'을 고르면 타임라인·요약이 같은 조건으로 다시 집계된다
   const beforeFilter = await candidateWorkers();
@@ -751,6 +751,9 @@ test('FX-T8 ⑥ 타임라인·고른 범위 요약·좌석 상태의 [표로 보
   expect(afterFilter.created - afterFilter.terminated, '떠 있는 후보 Worker가 하나여야 한다').toBe(1);
 });
 
+/** 초당 막대 수. 막대는 색마다 경로 하나에 모여 있고 막대 하나가 M 하나로 시작한다 */
+const barCount = (slider) => slider.locator('div[aria-hidden="true"] path').evaluateAll((paths) => paths.reduce((sum, path) => sum + (path.getAttribute('d').match(/M/g) ?? []).length, 0));
+
 // LCH-230: WebKit은 닫힌 details 안 요소의 크기를 물을 때마다 그 안을 다시 배치해, 표 행 수의 제곱으로 느려진다.
 // 추적 기록이 요소마다 스크롤 위치를 읽으므로 2,400행 표를 닫힌 채 두면 스냅숏 한 장에 수십 초가 걸렸다(LCH-220 ⑧ WebKit 196~287초)
 test('LCH-230 ① 타임라인 표는 [표로 보기]를 펼친 동안만 그리고 다시 펼치면 그때의 집계를 보인다', async ({ page }, testInfo) => {
@@ -762,9 +765,8 @@ test('LCH-230 ① 타임라인 표는 [표로 보기]를 펼친 동안만 그리
   const timeline = page.getByRole('region', { name: '타임라인' });
   const toggle = timeline.getByText('표로 보기', { exact: true });
   const table = page.getByRole('table', { name: '초당 대기열 진입·홀드 시도·경합·판매', includeHidden: true });
-  const bars = slider.locator('div[aria-hidden="true"] > span');
 
-  await expect(bars).toHaveCount(view.timeline.length);
+  await expect.poll(() => barCount(slider)).toBe(view.timeline.length);
   await expect(table, '닫혀 있을 때 표를 그린다').toHaveCount(0);
 
   await toggle.click();

@@ -6,6 +6,7 @@ import {
   type EventColumns,
   type ForensicSource,
 } from '../forensics/events.ts';
+import { denseIndex, groupedHoldTries, sessionTraits, type SessionTraits } from './row-index.ts';
 
 export type CandidatePanelKind = 'scatter' | 'distribution' | 'baseline';
 
@@ -132,38 +133,39 @@ export function panelSections(source: ForensicSource): CandidateSectionFlags {
  * botTier는 가장 큰 값, deviceGroup은 첫 0 아닌 값, member는 하나라도 1이면 참이다.
  */
 export function sessionPoints(columns: EventColumns, keep: Uint8Array): SessionPoint[] {
-  const bySession = new Map<number, SessionPoint>();
-  for (let i = 0; i < columns.t_ms.length; i += 1) {
+  const { ids, index } = denseIndex(columns.session);
+  const seen = new Uint8Array(ids.length);
+  const firstHolds = new Uint32Array(ids.length);
+  const entropies = new Float32Array(ids.length).fill(Number.NaN);
+  const botTiers = new Uint8Array(ids.length);
+  const deviceGroups = new Uint32Array(ids.length);
+  const members = new Uint8Array(ids.length);
+  const { first_hold_ms: holdMs, entropy: entropyOf, bot_tier: tierOf, device_group: groupOf, member: memberOf } = columns;
+  for (let i = 0; i < index.length; i += 1) {
     if (keep[i] !== 1) continue;
-    const session = columns.session[i];
-    const firstHold = columns.first_hold_ms[i];
-    const entropy = columns.entropy[i];
-    const botTier = columns.bot_tier[i];
-    const deviceGroup = columns.device_group[i];
-    const member = columns.member[i] === 1;
-    const current = bySession.get(session);
-    if (current === undefined) {
-      bySession.set(session, {
-        session,
-        firstHoldMs: firstHold > 0 ? firstHold : 0,
-        entropy: Number.isFinite(entropy) ? roundEntropy(entropy) : null,
-        botTier,
-        deviceGroup,
-        member,
-      });
-      continue;
-    }
-    if (firstHold > 0 && (current.firstHoldMs === 0 || firstHold < current.firstHoldMs)) {
-      current.firstHoldMs = firstHold;
-    }
-    if (current.entropy === null && Number.isFinite(entropy)) current.entropy = roundEntropy(entropy);
-    if (botTier > current.botTier) current.botTier = botTier;
-    if (current.deviceGroup === 0 && deviceGroup !== 0) current.deviceGroup = deviceGroup;
-    if (member) current.member = true;
+    const k = index[i];
+    seen[k] = 1;
+    const firstHold = holdMs[i];
+    if (firstHold > 0 && (firstHolds[k] === 0 || firstHold < firstHolds[k])) firstHolds[k] = firstHold;
+    if (Number.isNaN(entropies[k]) && Number.isFinite(entropyOf[i])) entropies[k] = entropyOf[i];
+    if (tierOf[i] > botTiers[k]) botTiers[k] = tierOf[i];
+    if (deviceGroups[k] === 0) deviceGroups[k] = groupOf[i];
+    if (memberOf[i] === 1) members[k] = 1;
   }
-  return [...bySession.values()]
-    .filter((point) => point.firstHoldMs > 0)
-    .sort((a, b) => a.session - b.session);
+  // ids가 오름차순이라 점도 세션 번호 차례다
+  const out: SessionPoint[] = [];
+  for (let k = 0; k < ids.length; k += 1) {
+    if (seen[k] === 0 || firstHolds[k] === 0) continue;
+    out.push({
+      session: ids[k],
+      firstHoldMs: firstHolds[k],
+      entropy: Number.isNaN(entropies[k]) ? null : roundEntropy(entropies[k]),
+      botTier: botTiers[k],
+      deviceGroup: deviceGroups[k],
+      member: members[k] === 1,
+    });
+  }
+  return out;
 }
 
 export function candidatePoints(points: readonly SessionPoint[]): CandidatePoint[] {
@@ -242,13 +244,6 @@ export function distributionHistogram(
   return { bins: binsOut, edges, minMs: low, maxMs: high };
 }
 
-interface BurstRow {
-  index: number;
-  session: number;
-  seat: number;
-  t: number;
-}
-
 /**
  * 기기 묶음이 짧은 시간 안에 서로 다른 좌석을 잡으려 한 묶음을 찾는다. 기본 10ms는 정본 §2.1의 [가정]이다.
  * 같은 기기 묶음·HOLD_TRY·좌석이 있는 행만 보고, 같은 좌석을 다시 누른 것은 동시 시도로 세지 않는다.
@@ -258,44 +253,33 @@ export function deviceBursts(
   keep: Uint8Array,
   windowMs: number = 10,
 ): DeviceGroupBurst[] {
-  const groups = new Map<number, BurstRow[]>();
-  for (let i = 0; i < columns.t_ms.length; i += 1) {
-    if (keep[i] !== 1) continue;
-    if (columns.kind[i] !== EVENT_KIND.HOLD_TRY) continue;
-    const group = columns.device_group[i];
-    if (group === 0) continue;
-    const seat = columns.seat[i];
-    if (seat === NO_SEAT) continue;
-    const rows = groups.get(group) ?? [];
-    rows.push({ index: i, session: columns.session[i], seat, t: columns.t_ms[i] });
-    groups.set(group, rows);
-  }
-
+  const { groups, starts, rows } = groupedHoldTries(columns);
+  const { t_ms: times, seat: seats, session } = columns;
   const out: DeviceGroupBurst[] = [];
-  for (const [deviceGroup, rows] of groups) {
-    rows.sort((a, b) => a.t - b.t || a.index - b.index);
+  for (let g = 0; g < groups.length; g += 1) {
+    const tries: number[] = [];
+    for (let k = starts[g]; k < starts[g + 1]; k += 1) if (keep[rows[k]] === 1) tries.push(rows[k]);
+    if (tries.length < 2) continue;
     const marked = new Set<number>();
-    for (let i = 0; i < rows.length; i += 1) {
-      for (let j = i + 1; j < rows.length; j += 1) {
-        if (rows[j].t - rows[i].t > windowMs) break;
-        if (rows[j].seat === rows[i].seat) continue;
-        marked.add(i);
-        marked.add(j);
+    for (let i = 0; i < tries.length; i += 1) {
+      for (let j = i + 1; j < tries.length; j += 1) {
+        if (times[tries[j]] - times[tries[i]] > windowMs) break;
+        if (seats[tries[j]] === seats[tries[i]]) continue;
+        marked.add(tries[i]);
+        marked.add(tries[j]);
       }
     }
     if (marked.size === 0) continue;
-    const selected = [...marked].map((index) => rows[index]);
     const sessions = new Set<number>();
     let firstAtMs = Number.POSITIVE_INFINITY;
     let lastAtMs = Number.NEGATIVE_INFINITY;
-    for (const row of selected) {
-      sessions.add(row.session);
-      if (row.t < firstAtMs) firstAtMs = row.t;
-      if (row.t > lastAtMs) lastAtMs = row.t;
+    for (const row of marked) {
+      sessions.add(session[row]);
+      if (times[row] < firstAtMs) firstAtMs = times[row];
+      if (times[row] > lastAtMs) lastAtMs = times[row];
     }
-    out.push({ deviceGroup, sessions: sessions.size, attempts: selected.length, firstAtMs, lastAtMs });
+    out.push({ deviceGroup: groups[g], sessions: sessions.size, attempts: marked.size, firstAtMs, lastAtMs });
   }
-  out.sort((a, b) => a.deviceGroup - b.deviceGroup);
   return out;
 }
 
@@ -319,10 +303,7 @@ export function seatsOfSessions(
 
 export function maskToKeep(mask: Uint32Array, rowCount: number): Uint8Array {
   const keep = new Uint8Array(rowCount);
-  for (let i = 0; i < rowCount; i += 1) {
-    const word = mask[i >>> 5] ?? 0;
-    if ((word & (1 << (i & 31))) !== 0) keep[i] = 1;
-  }
+  for (let i = 0; i < rowCount; i += 1) keep[i] = (mask[i >>> 5] >>> (i & 31)) & 1;
   return keep;
 }
 
@@ -356,27 +337,66 @@ export function candidateTableRows(model: CandidateModel, stats?: SelectionStats
   return rows;
 }
 
+const pointCache = new WeakMap<EventColumns, readonly (CandidatePoint | null)[]>();
+/** 세션 자리마다의 산점도 점(홀드나 엔트로피가 없으면 null). 세션 값이 바뀌지 않는 파일에서 한 번만 만들어 조건마다 다시 쓴다 */
+function fixedPoints(columns: EventColumns, traits: SessionTraits): readonly (CandidatePoint | null)[] {
+  let found = pointCache.get(columns);
+  if (found === undefined) {
+    const { ids } = denseIndex(columns.session);
+    found = Array.from(ids, (session, k) => {
+      const entropy = columns.entropy[traits.firstRows[k]];
+      if (traits.firstHolds[k] === 0 || !Number.isFinite(entropy)) return null;
+      return { session, x: traits.firstHolds[k], y: roundEntropy(entropy), bot: columns.bot_tier[traits.firstRows[k]] > 0 };
+    });
+    pointCache.set(columns, found);
+  }
+  return found;
+}
+
+/** 산점도에 쓸 점과 홀드한 세션 수. 두 길의 결과는 같다(시험 FX-T5 ④) */
+function scatterPoints(columns: EventColumns, keep: Uint8Array): { points: CandidatePoint[]; totalSessions: number } {
+  const traits = sessionTraits(columns);
+  if (traits === null) {
+    const sessions = sessionPoints(columns, keep);
+    return { points: candidatePoints(sessions), totalSessions: sessions.length };
+  }
+  const { ids, index } = denseIndex(columns.session);
+  const { rowBits } = traits;
+  const seen = new Uint8Array(ids.length);
+  for (let i = 0; i < index.length; i += 1) if (keep[i] === 1) seen[index[i]] |= rowBits[i];
+  const all = fixedPoints(columns, traits);
+  const points: CandidatePoint[] = [];
+  let totalSessions = 0;
+  for (let k = 0; k < seen.length; k += 1) {
+    if (seen[k] !== 3) continue;
+    totalSessions += 1;
+    const point = all[k];
+    if (point !== null) points.push(point);
+  }
+  return { points, totalSessions };
+}
+
 /** 원천에 맞는 후보 모델 하나를 만든다. 합성은 산점도, 연구는 분포, 조사는 기준선이다 */
 export function candidateModel(
   columns: EventColumns,
   keep: Uint8Array,
   source: ForensicSource,
 ): CandidateModel {
-  const sessions = sessionPoints(columns, keep);
   const kind = candidatePanelKind(source);
   if (kind === 'scatter') {
-    const points = candidatePoints(sessions);
+    const { points, totalSessions } = scatterPoints(columns, keep);
     let totalBots = 0;
     for (const point of points) if (point.bot) totalBots += 1;
     return {
       kind,
       points,
       bursts: deviceBursts(columns, keep),
-      totalSessions: sessions.length,
+      totalSessions,
       totalBots,
       histogram: null,
     };
   }
+  const sessions = sessionPoints(columns, keep);
   if (kind === 'distribution') {
     let totalBots = 0;
     for (const session of sessions) if (session.botTier > 0) totalBots += 1;

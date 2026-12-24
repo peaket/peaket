@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import type { ForensicSource } from '../lib/forensics/events.ts';
 import { reconstructAt } from '../lib/forensics/checkpoint.ts';
 import { useLayout } from '../lib/layout.ts';
-import { timelineSeries, type ReplayFilter } from '../lib/replay/crossfilter.ts';
+import { matchingRows, timelineSeries, type ReplayFilter } from '../lib/replay/crossfilter.ts';
 import { conditionFilter, sessionKeep, timelineFilter } from '../lib/replay/linking.ts';
 import { advancePlayback, initialPlayback } from '../lib/replay/playback.ts';
 import type { PerfSample } from '../lib/replay/perf.ts';
@@ -76,11 +76,13 @@ export function ReplayMain({ session }: { session: ReplaySession }) {
   );
   // 재생 틱마다 바뀌는 것은 재생 위치뿐이라 구간(playback.range)이 같으면 조건도 같은 값으로 둔다
   const range = playback.range;
-  const condition = useMemo(() => conditionFilter(filter, range, session.bounds), [filter, range, session.bounds]);
-  const summaryKeep = useMemo(() => sessionKeep(session.columns, keep, selected), [session.columns, keep, selected]);
+  // 교차 필터 차원은 여기서 한 번만 거르고(matched), 요약·막대·후보 패널에는 시간 조건만 넘긴다(FX-T5)
+  const matched = useMemo(() => matchingRows(session.columns, keep, timelineFilter(filter, session.bounds)), [session.columns, keep, filter, session.bounds]);
+  const condition = useMemo(() => conditionFilter({}, range, session.bounds), [range, session.bounds]);
+  const summaryKeep = useMemo(() => sessionKeep(session.columns, matched, selected), [session.columns, matched, selected]);
   const buckets = useMemo(
-    () => timelineSeries(session.columns, summaryKeep, session.bounds, timelineFilter(filter, session.bounds)),
-    [session.columns, summaryKeep, session.bounds, filter],
+    () => timelineSeries(session.columns, summaryKeep, session.bounds),
+    [session.columns, summaryKeep, session.bounds],
   );
 
   const phone = layout === 'phone';
@@ -131,7 +133,7 @@ export function ReplayMain({ session }: { session: ReplaySession }) {
               />
               <CandidatePanel
                 columns={session.columns}
-                keep={keep}
+                keep={matched}
                 source={source}
                 bounds={session.bounds}
                 filter={condition}

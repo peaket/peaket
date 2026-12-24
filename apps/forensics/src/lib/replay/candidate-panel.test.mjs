@@ -80,8 +80,7 @@ test('FX-T9 ⑤ 후보 영역을 고르면 그 세션의 좌석을 점등하고 
   const main = readOperating('ReplayMain.tsx');
   const seat = readOperating('SeatReplay.tsx');
 
-  assert.match(panel, /selectionMask\(/, '교차 필터를 후보 계산에 잇지 않는다');
-  assert.match(panel, /maskToKeep\(/, '필터 마스크를 keep 배열로 바꾸지 않는다');
+  assert.match(panel, /matchingRows\(/, '교차 필터를 후보 계산에 잇지 않는다');
   assert.match(panel, /seatsOfSessions\(/, '고른 세션의 좌석을 고르지 않는다');
   assert.match(panel, /onHighlight\(\[\]\)/, '고르기를 지울 때 점등을 지우지 않는다');
   assert.match(panel, /onHighlight\(/, '고른 좌석을 화면에 넘기지 않는다');

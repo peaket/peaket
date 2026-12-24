@@ -1,6 +1,6 @@
 // F-04-18 봇 후보 산점도(CMP-079). 정본: docs/features/forensic-replay.md §2.1·§3.6, d5 §7.17.
 // 가로는 first_hold_ms 로그 눈금(10ms~10s), 세로는 entropy(0~1)다. WebGL2가 없으면 2D 표본으로 그린다.
-import { useEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
+import { useLayoutEffect, useRef, useState, type PointerEvent as ReactPointerEvent } from 'react';
 import type { CandidatePoint, PointBounds } from '../lib/replay/candidate.ts';
 import {
   SAMPLE_CAP,
@@ -76,13 +76,16 @@ function compileShader(gl: WebGL2RenderingContext, type: number, source: string)
   return shader;
 }
 
-/**
- * 점 캔버스에 WebGL2로 한 번에 그린다. 셰이더·프로그램·버퍼를 만들지 못하면 false를 돌려주어
- * 화면이 2D 대체 그리기로 넘어가게 한다.
- */
-function drawWebgl2(canvas: HTMLCanvasElement, points: readonly CandidatePoint[]): boolean {
-  const gl = canvas.getContext('webgl2');
-  if (gl === null) return false;
+/** 점은 축에 나란한 네모라 가장자리 다듬기(화소마다 여러 번 그리기)를 끈다. GPU가 없는 기기에서 그 값이 크다(FX-T5). 문맥은 처음 만들 때의 선택을 따른다 */
+const POINT_CONTEXT: WebGLContextAttributes = { antialias: false };
+
+/** 점 캔버스에 한 번만 만드는 WebGL2 도구(문맥과 정점 버퍼). 셰이더 만들기는 그리기보다 훨씬 비싸다 */
+type PointPainter = WebGL2RenderingContext;
+
+/** 셰이더·프로그램·버퍼를 만들지 못하면 null을 돌려주어 화면이 2D 대체 그리기로 넘어가게 한다 */
+function createPainter(canvas: HTMLCanvasElement): PointPainter | null {
+  const gl = canvas.getContext('webgl2', POINT_CONTEXT);
+  if (gl === null) return null;
   const vertex = compileShader(
     gl,
     gl.VERTEX_SHADER,
@@ -93,33 +96,38 @@ function drawWebgl2(canvas: HTMLCanvasElement, points: readonly CandidatePoint[]
     gl.FRAGMENT_SHADER,
     '#version 300 es\nprecision mediump float;\nout vec4 color;\nvoid main(){ color = vec4(0.48, 0.65, 1.0, 0.62); }',
   );
-  if (vertex === null || fragment === null) return false;
+  if (vertex === null || fragment === null) return null;
   const program = gl.createProgram();
-  if (program === null) return false;
+  if (program === null) return null;
   gl.attachShader(program, vertex);
   gl.attachShader(program, fragment);
   gl.linkProgram(program);
-  if (gl.getProgramParameter(program, gl.LINK_STATUS) !== true) return false;
-
-  const positions: number[] = [];
-  for (const point of points) {
-    const { u, v } = scatterPosition(point.x, point.y);
-    if (!Number.isFinite(u) || !Number.isFinite(v)) continue;
-    positions.push(u * 2 - 1, v * 2 - 1);
-  }
+  if (gl.getProgramParameter(program, gl.LINK_STATUS) !== true) return null;
   const buffer = gl.createBuffer();
-  if (buffer === null) return false;
+  if (buffer === null) return null;
   gl.bindBuffer(gl.ARRAY_BUFFER, buffer);
-  gl.bufferData(gl.ARRAY_BUFFER, new Float32Array(positions), gl.STATIC_DRAW);
   const location = gl.getAttribLocation(program, 'position');
   gl.enableVertexAttribArray(location);
   gl.vertexAttribPointer(location, 2, gl.FLOAT, false, 0, 0);
   gl.viewport(0, 0, canvas.width, canvas.height);
   gl.clearColor(0.09, 0.1, 0.13, 1);
-  gl.clear(gl.COLOR_BUFFER_BIT);
   gl.useProgram(program);
-  gl.drawArrays(gl.POINTS, 0, positions.length / 2);
-  return true;
+  return gl;
+}
+
+function paintPoints(gl: PointPainter, points: readonly CandidatePoint[]): void {
+  const positions = new Float32Array(points.length * 2);
+  let count = 0;
+  for (const point of points) {
+    const { u, v } = scatterPosition(point.x, point.y);
+    if (!Number.isFinite(u) || !Number.isFinite(v)) continue;
+    positions[count * 2] = u * 2 - 1;
+    positions[count * 2 + 1] = v * 2 - 1;
+    count += 1;
+  }
+  gl.bufferData(gl.ARRAY_BUFFER, positions.subarray(0, count * 2), gl.DYNAMIC_DRAW);
+  gl.clear(gl.COLOR_BUFFER_BIT);
+  gl.drawArrays(gl.POINTS, 0, count);
 }
 
 /** 그림 x를 로그 눈금의 first_hold_ms로 되돌린다(그리기 좌표의 역함수) */
@@ -143,22 +151,34 @@ export function ScatterPlot({
 }) {
   const pointCanvas = useRef<HTMLCanvasElement | null>(null);
   const labelCanvas = useRef<HTMLCanvasElement | null>(null);
+  // undefined는 아직 만들지 않음, null은 이 기기에서 만들지 못함(2D 표본)
+  const painter = useRef<PointPainter | null | undefined>(undefined);
   const dragStart = useRef<{ x: number; y: number } | null>(null);
   const [fallback, setFallback] = useState(false);
 
-  useEffect(() => {
+  // 패널의 aria-busy가 풀리는 화면에 새 점도 함께 나오게 그리기를 화면에 내기 전에 한다
+  useLayoutEffect(() => {
     const pointElement = pointCanvas.current;
     const labelElement = labelCanvas.current;
     if (pointElement === null || labelElement === null) return;
     const ctx = labelElement.getContext('2d');
     if (ctx === null) return;
-    const webgl = webgl2Available(pointElement);
-    setFallback(!webgl);
-    const plan = renderPlan(points.length, webgl);
-    const sampled = samplePoints(points, plan);
+    const first = painter.current === undefined;
+    if (painter.current === undefined) {
+      painter.current = webgl2Available({ getContext: (name) => pointElement.getContext(name, POINT_CONTEXT) }) ? createPainter(pointElement) : null;
+      setFallback(painter.current === null);
+    }
+    const gl = painter.current;
+    const sampled = samplePoints(points, renderPlan(points.length, gl !== null));
+    if (gl !== null) {
+      paintPoints(gl, sampled);
+      // 축은 점과 다른 캔버스에 있고 조건과 상관없어 처음 한 번만 그린다
+      if (first) drawAxes(ctx, false, points.length);
+      return;
+    }
     ctx.clearRect(0, 0, WIDTH, HEIGHT);
-    if (!webgl || !drawWebgl2(pointElement, sampled)) draw2dPoints(ctx, sampled);
-    drawAxes(ctx, !webgl, points.length);
+    draw2dPoints(ctx, sampled);
+    drawAxes(ctx, true, points.length);
   }, [points]);
 
   const onPointerDown = (event: ReactPointerEvent<HTMLCanvasElement>): void => {

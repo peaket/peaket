@@ -20,27 +20,36 @@ const SPEEDS: readonly { label: string; value: Speed }[] = [
   { label: '×60', value: 60 },
 ];
 
-/** 초당 막대(시간창 40분이면 2,400개) */
+const BAR_LOOKS = {
+  empty: { fill: 'var(--text-muted)', opacity: 0.15 },
+  queue: { fill: 'var(--text-muted)', opacity: 0.85 },
+  sale: { fill: 'var(--text)', opacity: 0.85 },
+  conflict: { fill: 'var(--danger)', opacity: 0.85 },
+} as const;
+
+/** 색이 같은 막대를 한 경로로 모은다. 막대 하나는 가로 1, 높이 0~100인 칸이고 'M'으로 시작한다 */
+function barPaths(buckets: readonly TimelineBucket[]): Record<keyof typeof BAR_LOOKS, string> {
+  const totals = buckets.map((bucket) => bucket.queueEnter + bucket.holdTry + bucket.conflict + bucket.sale);
+  const maxBar = totals.reduce((max, total) => Math.max(max, total), 1);
+  const paths = { empty: '', queue: '', sale: '', conflict: '' };
+  buckets.forEach((bucket, at) => {
+    const height = Math.round(Math.max(2, (totals[at] / maxBar) * 100) * 10) / 10;
+    const look = totals[at] === 0 ? 'empty' : bucket.conflict > 0 ? 'conflict' : bucket.sale > 0 ? 'sale' : 'queue';
+    paths[look] += `M${at} 100v-${height}h1v${height}z`;
+  });
+  return paths;
+}
+
+/** 초당 막대(시간창 40분이면 2,400개). 막대마다 요소를 두면 조건을 바꿀 때 스타일·배치 계산만 수십 ms라 색마다 경로 하나로 그린다(FX-T5) */
 const TimelineBars = memo(function TimelineBars({ buckets }: { buckets: readonly TimelineBucket[] }) {
-  const maxBar = Math.max(1, ...buckets.map((bucket) => bucket.queueEnter + bucket.holdTry + bucket.conflict + bucket.sale));
-  // 막대 사이 틈을 두지 않는다. 틈(1px × 막대 수)이 상자보다 넓으면 막대가 상자 밖으로 밀려 시각과 자리가 어긋난다(휴대폰·긴 시간창)
+  const paths = barPaths(buckets);
   return (
-    <div className="row" style={{ alignItems: 'flex-end', gap: 0, height: '100%', padding: '4px 2px' }} aria-hidden="true">
-      {buckets.map((bucket) => {
-        const total = bucket.queueEnter + bucket.holdTry + bucket.conflict + bucket.sale;
-        return (
-          <span
-            key={bucket.atMs}
-            style={{
-              flex: '1 1 0',
-              minWidth: 0,
-              height: `${Math.max(2, (total / maxBar) * 100)}%`,
-              background: bucket.conflict > 0 ? 'var(--danger)' : bucket.sale > 0 ? 'var(--text)' : 'var(--text-muted)',
-              opacity: total === 0 ? 0.15 : 0.85,
-            }}
-          />
-        );
-      })}
+    <div style={{ height: '100%', padding: '4px 2px' }} aria-hidden="true">
+      <svg viewBox={`0 0 ${Math.max(1, buckets.length)} 100`} preserveAspectRatio="none" style={{ display: 'block', width: '100%', height: '100%' }}>
+        {(Object.keys(BAR_LOOKS) as (keyof typeof BAR_LOOKS)[]).map((look) => (
+          <path key={look} d={paths[look]} fill={BAR_LOOKS[look].fill} opacity={BAR_LOOKS[look].opacity} />
+        ))}
+      </svg>
     </div>
   );
 });

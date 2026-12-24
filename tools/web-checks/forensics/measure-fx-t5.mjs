@@ -98,23 +98,28 @@ try {
   await page.getByRole('region', { name: '타임라인' }).getByRole('button', { name: '재생', exact: true }).waitFor();
   const acted = await page.evaluate(async (count) => {
     const painted = () => new Promise((resolve) => requestAnimationFrame(() => setTimeout(resolve, 0)));
-    const time = async (act) => {
+    const time = async (act, until) => {
       const from = performance.now();
       act();
-      await painted();
+      await until();
       return performance.now() - from;
+    };
+    // 후보 패널은 Worker 응답이 온 뒤에 새 조건의 그림으로 바뀐다. 기다리는 동안 aria-busy가 true라, 모든 그림이 바뀐 뒤 그려진 때까지 잰다
+    const settled = async () => {
+      do await painted();
+      while (document.querySelector('main [aria-busy="true"]') !== null);
     };
     const boxes = [...document.querySelectorAll('main input[type="checkbox"]')];
     const track = document.querySelector('[role="slider"]');
     const filter = [];
     const scrub = [];
     for (let i = 0; i < count && boxes.length > 0; i += 1) {
-      filter.push(await time(() => boxes[i % boxes.length].click()));
+      filter.push(await time(() => boxes[i % boxes.length].click(), settled));
       await painted();
     }
     for (let i = 0; i < count; i += 1) {
       const key = i % 2 === 0 ? 'End' : 'Home';
-      scrub.push(await time(() => track.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true }))));
+      scrub.push(await time(() => track.dispatchEvent(new KeyboardEvent('keydown', { key, bubbles: true })), painted));
       await painted();
     }
     return { filter, scrub };
