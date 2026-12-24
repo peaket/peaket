@@ -243,7 +243,7 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
       if (!imageId) throw new Error('no-image-id');
       return { imageId };
     } catch (e) {
-      const reason = e instanceof ApiError ? (typeof e.extensions.reason === 'string' ? e.extensions.reason : e.status === 429 ? 'RATE_LIMITED' : e.status === 503 ? 'UNAVAILABLE' : undefined) : undefined;
+      const reason = e instanceof ApiError ? (typeof e.extensions.reason === 'string' ? e.extensions.reason : e.type === 'feature-off' ? 'FEATURE_OFF' : e.status === 429 ? 'RATE_LIMITED' : e.status === 503 ? 'UNAVAILABLE' : undefined) : undefined;
       const failure = photoUploadFailure(reason);
       throw Object.assign(new Error(failure.message), { retryable: failure.retryable });
     }

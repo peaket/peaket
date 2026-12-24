@@ -3,7 +3,7 @@
 // ③ core가 받으면 imageId와 미리보기 주소를, 거절하면 사유(형식 415·규격 422)를 돌려준다. 처리 실패·시간 초과는 503이다.
 import { randomUUID } from 'node:crypto';
 import { HOME_BANNER_IMAGE_MAX_BYTES, agreedImageFormat, type BannerImageRejectReason } from '../domain/banner-image.js';
-import { HomeBannerImageRejected, HomeBannerImageUnavailable, type HomeBannerImageUploader, type HomeBannerImageUploadResult } from '../domain/ports.js';
+import { HomeBannerImageOff, HomeBannerImageRejected, HomeBannerImageUnavailable, type HomeBannerImageUploader, type HomeBannerImageUploadResult } from '../domain/ports.js';
 
 export interface HomeBannerImageActor {
   readonly accountId: string;
@@ -35,7 +35,7 @@ export class HomeBannerImages {
     try {
       return await this.d.uploader.upload({ requestId: randomUUID(), bytes: file.bytes, contentType: file.contentType, fileName: file.fileName, actedBy: actor.accountId });
     } catch (e) {
-      if (e instanceof HomeBannerImageRejected || e instanceof HomeBannerImageUnavailable) throw e;
+      if (e instanceof HomeBannerImageRejected || e instanceof HomeBannerImageUnavailable || e instanceof HomeBannerImageOff) throw e;
       // core가 돌려준 거절 사유를 계약의 415·422로 옮긴다. 그 밖은 호출 실패(503)다
       const reason = (e as { reason?: unknown } | undefined)?.reason;
       if (typeof reason === 'string' && REASONS.has(reason)) throw new HomeBannerImageRejected(reason as BannerImageRejectReason);

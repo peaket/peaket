@@ -28,6 +28,7 @@ export type ProblemType =
   | 'appeal-body-too-long'
   | 'appeal-content-invalid'
   | 'appeal-due-not-passed'
+  | 'appeal-notice-not-delivered'
   | 'appeal-pending'
   | 'appeal-state-invalid'
   | 'appeal-target-invalid'
@@ -177,6 +178,7 @@ export type ProblemType =
   | 'fan-lookup-unavailable'
   | 'fan-queue-forbidden'
   | 'fan-unmask-limited'
+  | 'feature-off'
   | 'field-not-on-order'
   | 'first-partner-account-must-be-admin'
   | 'forbidden'
@@ -612,6 +614,7 @@ export const PROBLEM_TYPES = {
   'appeal-body-too-long': { status: 400, title: "소명 내용은 2,000자까지 쓸 수 있습니다" },
   'appeal-content-invalid': { status: 422, title: "소명 내용을 확인해 주세요" },
   'appeal-due-not-passed': { status: 409, title: "소명 기한이 지나지 않았습니다" },
+  'appeal-notice-not-delivered': { status: 409, title: "소명 요청이 고객에게 전달됐다는 기록이 없어 조치할 수 없습니다" },
   'appeal-pending': { status: 409, title: "판단 전 소명이 있습니다" },
   'appeal-state-invalid': { status: 409, title: "지금 상태에서는 소명을 낼 수 없습니다" },
   'appeal-target-invalid': { status: 422, title: "소명 대상 계정이 올바르지 않습니다" },
@@ -761,6 +764,7 @@ export const PROBLEM_TYPES = {
   'fan-lookup-unavailable': { status: 503, title: "팬 조회 원천을 잠시 쓸 수 없습니다" },
   'fan-queue-forbidden': { status: 403, title: "본인 확인을 요청한 문의·건으로는 대기 참여를 볼 수 없습니다" },
   'fan-unmask-limited': { status: 429, title: "가린 값 열람이 하루 한도를 넘었습니다" },
+  'feature-off': { status: 409, title: "아직 열지 않은 기능입니다" },
   'field-not-on-order': { status: 422, title: "주문에는 이메일이 없습니다. 계정의 이메일은 주문 없이 열어 주세요" },
   'first-partner-account-must-be-admin': { status: 422, title: "파트너사의 첫 계정은 관리자여야 합니다" },
   'forbidden': { status: 403, title: "권한이 없습니다" },

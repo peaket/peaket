@@ -60,6 +60,8 @@ test('FE-T46 ⑦ 저장 본문은 If-Match "0"·색인과 응답 전용 칸 없�
   assert.equal(canSave(busy.retryAt, now + 6_999), false);
   assert.equal(canSave(busy.retryAt, now + 7_000), true);
   assert.deepEqual(failedAnswer({ status: 503, type: 'seatmap-publish-unavailable' }, now), { kind: 'busy', text: TEXT.publish, retryAt: now + DEFAULT_RETRY_MS });
+  // 끈 기능은 다시 시도 시각을 주지 않는다(D25-6)
+  assert.deepEqual(failedAnswer({ status: 409, type: 'feature-off' }, now), { kind: 'message', text: TEXT.off });
   assert.equal(DEFAULT_RETRY_MS, 10_000);
   for (const status of [504, 500, 0]) assert.deepEqual(failedAnswer({ status, type: 'x' }, now), { kind: 'unknown', text: '저장했는지 확인하지 못했습니다. 다시 불러와 확인해 주세요' });
   // 서버 답 → 표의 입력(Retry-After 초 → ms)

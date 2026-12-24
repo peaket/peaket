@@ -46,6 +46,9 @@ import {
   assembleSaleReopen,
   LocalFolderImageStore,
   LocalFolderPublicFileStore,
+  offImageProcessing,
+  offPublicFileStore,
+  offSeatmapParser,
   PublishHomeLayout,
   publishHomeLayoutHandlers,
   QueueSaleEligibilityCopy,
@@ -139,6 +142,8 @@ import {
   supportCaseServiceHandlers,
 } from './modules/support/index.js';
 
+import { optionalFeaturesFromEnv } from './optional-features.js';
+
 const SERVICE = 'core-svc';
 assertInternalGrpcToken(process.env);
 // Kafka 소비자 설정은 서비스를 만들기 전에 읽는다(운영에서 브로커 주소가 없거나 틀리면 여기서 시작에 실패한다. 탈퇴 사건을 조용히 놓치지 않는다)
@@ -182,7 +187,8 @@ const eligibilityFileMac = loadSaleEligibilityFileMac(process.env);
 // 명단 운영 지표(올리기 결과·사본 넘기기 결과, docs/features/queue-admission.md §3 운영 확인 표)
 const eligibilityMetrics = new SaleEligibilityMetrics();
 
-// 공연 이미지·좌석맵 가져오기의 바깥 잇기(ADR-0257). 하나라도 없으면 시작하지 않는다(대역으로 통과시키지 않는다).
+// 공연 이미지·좌석맵 가져오기·팬 좌석맵 파일의 바깥 잇기(ADR-0257·0260). 주소나 폴더가 없으면 그 기능만 끄고 뜬다(409 feature-off, D25-6).
+// 꺼진 기능은 시작 로그·/ready·지표로 드러낸다(대역으로 통과시키지 않는다). 값이 있는데 꼴이 틀리면 시작하지 않는다.
 // 개발 실행: image-worker(HOT-200)가 생기기 전에는 ImageService 대역 gRPC 서버를, 좌석맵은 node dist/seatmap-worker/main.js를 띄워 주소를 넣는다.
 // 이미지는 PEAKET_IMAGE_STORE_DIR 폴더의 quarantine/·staging/·public/에 둔다(S3 어댑터는 HOT-200). 대역은 같은 폴더를 읽고 쓴다
 const need = (name: string, what: string): string => {
@@ -190,17 +196,16 @@ const need = (name: string, what: string): string => {
   if (!v) throw new Error(`${name}이 없다(${what})`);
   return v;
 };
-const imageGrpc = need('PEAKET_IMAGE_GRPC_URL', 'image-worker ImageService host:port');
-const seatmapGrpc = need('PEAKET_SEATMAP_GRPC_URL', 'seatmap-worker SeatmapImportService host:port');
+const optional = optionalFeaturesFromEnv(process.env);
 const imageOrigin = need('PEAKET_IMAGE_BASE_URL', '이미지 출처, 운영 https://img.peaket.example');
 if (!/^https?:\/\/[^/?#]+$/.test(imageOrigin)) throw new Error(`PEAKET_IMAGE_BASE_URL은 경로 없는 출처여야 한다: ${imageOrigin}`);
 const imageBucket = process.env.PEAKET_IMAGE_BUCKET;
 const imageStoreDir = imageBucket ? process.env.PEAKET_IMAGE_STORE_DIR : need('PEAKET_IMAGE_STORE_DIR', '개발용 이미지 폴더. S3를 쓰면 PEAKET_IMAGE_BUCKET');
 // 팬 좌석맵 파일(v1/events/{회차}/seatmap-layouts/{판}.json)을 두는 폴더(ADR-0260 결정 6). 공개 위치는 public/, 재승인 대기 판의 준비 위치는 staging/ 아래이고
 // 개발 서버는 public/만 정적 파일로 내준다. S3 어댑터는 HOT-200
-const publicFileDir = need('PEAKET_PUBLIC_FILE_DIR', '개발용 팬 좌석맵 파일 폴더. S3 어댑터는 HOT-200');
-const imageWorkerProc = new GrpcImageProcessing(imageGrpc, lbProfile);
-const seatmapParser = new GrpcSeatmapParser(seatmapGrpc, lbProfile);
+const publicFiles = optional.publicFileDir ? new LocalFolderPublicFileStore(optional.publicFileDir) : offPublicFileStore;
+const imageWorkerProc = optional.imageGrpc ? new GrpcImageProcessing(optional.imageGrpc, lbProfile) : undefined;
+const seatmapParser = optional.seatmapGrpc ? new GrpcSeatmapParser(optional.seatmapGrpc, lbProfile) : offSeatmapParser;
 // 좌석맵 템플릿 10종은 배포 때 넣는 정적 JSON 파일이다(ADR-0066). 폴더가 없거나 파일이 틀리면 시작하지 않는다
 const templateDir = process.env.PEAKET_SEATMAP_TEMPLATE_DIR ?? fileURLToPath(new URL('../seed/seatmap-templates/', import.meta.url));
 const templates = StaticTemplateCatalog.load(templateDir);
@@ -380,7 +385,9 @@ await assertDatabaseRole(searchDatabase, 'core_search');
 await assertDatabaseRole(notifyDatabase, 'core_notify');
 // 이미지 작업 원장(HOT-200): 요청은 작업을 적고 기다리며, 워커가 image-worker에 맡긴다. 저장소는 S3 또는 개발 폴더다.
 const imageJobStore = new DrizzleImageJobStore(database);
-const imageProcessing = new ImageJobProcessing({ store: imageJobStore, clock: systemClock, waitMs: 50 });
+const imageJobs = new ImageJobProcessing({ store: imageJobStore, clock: systemClock, waitMs: 50 });
+// 꺼졌으면 새 이미지를 받지 않는다. 옛 파생본 지우기 작업은 그대로 돈다
+const imageProcessing = imageWorkerProc ? imageJobs : offImageProcessing((q) => imageJobs.enqueueCleanup(q));
 const imageObjectStore = imageBucket
   ? new S3ImageObjectStore({
       bucket: imageBucket,
@@ -390,7 +397,7 @@ const imageObjectStore = imageBucket
       ...(process.env.PEAKET_ENV ? { env: process.env.PEAKET_ENV } : {}),
     })
   : new LocalFolderImageStore(imageStoreDir!);
-const imageJobWorker = new ImageJobWorker({ store: imageJobStore, processing: imageWorkerProc, objects: imageObjectStore, clock: systemClock, log: (line) => console.log(JSON.stringify({ level: 'info', ...line })) });
+const imageJobWorker = new ImageJobWorker({ store: imageJobStore, processing: imageWorkerProc ?? imageProcessing, objects: imageObjectStore, clock: systemClock, log: (line) => console.log(JSON.stringify({ level: 'info', ...line })) });
 imageJobWorker.start(500);
 /** 요청 하나(머리·본문)를 다 받는 시한 [가정]: 천천히 보내는 연결이 올리기 버퍼와 칸막이 자리를 오래 쥐지 않게(ADR-0257 결정 2) */
 const REQUEST_TIMEOUT_MS = 100_000;
@@ -399,6 +406,7 @@ let grpc: Awaited<ReturnType<typeof startGrpcServer>> | undefined;
 const reviewSettings: Pick<SettingsStore, 'get'> = { get: (key) => controlSync?.sync.settings.get(key) };
 const service = await createService({
   name: SERVICE,
+  disabledFeatures: optional.disabled,
   adminAuthz,
   // 파트너 테넌트당 600회/분 공용 가드(BAT-173, D-T50 ⑦). 세션·캐시 클러스터(샵 Redis)의 rl:tenant:{tenantId}를 센다.
   // local·ci 밖에서 이 값이 없으면 파트너 경로가 조용히 한도를 빠져나가므로 createService가 시작을 막는다
@@ -412,7 +420,7 @@ const service = await createService({
     opsDatabase,
     searchDatabase,
     ...(partnerTodo.sources ? { partnerTodoSources: partnerTodo.sources } : {}),
-    media: { imageOrigin, processing: imageProcessing, store: imageObjectStore, seatmap: seatmapParser, publicFiles: new LocalFolderPublicFileStore(publicFileDir), memberCodes, eligibilityCopy, pseudonym, eligibilityFileMac, eligibilityMetrics, templates },
+    media: { imageOrigin, processing: imageProcessing, store: imageObjectStore, seatmap: seatmapParser, publicFiles, memberCodes, eligibilityCopy, pseudonym, eligibilityFileMac, eligibilityMetrics, templates },
     review: {
       eligibility: reviewEligibility,
       fanProfile,
@@ -754,8 +762,8 @@ function shutdown(): Promise<void> {
         adminAuthz.close();
         memberCodes.close();
         imageJobWorker.stop();
-        imageWorkerProc.close();
-        seatmapParser.close();
+        imageWorkerProc?.close();
+        if ('close' in seatmapParser) seatmapParser.close();
         if (reviewEligibility instanceof GrpcReviewEligibility) reviewEligibility.close();
         fanProfile.close();
         grpcPayments?.close();

@@ -315,34 +315,34 @@ export function useListFraudAppealRequests<TData = Awaited<ReturnType<typeof lis
 
 
 
-export type confirmFraudAppealRequestViewedResponse204 = {
+export type createFraudAppealRequestReceiptResponse204 = {
   data: void
   status: 204
 }
 
-export type confirmFraudAppealRequestViewedResponse401 = {
+export type createFraudAppealRequestReceiptResponse401 = {
   data: ProblemResponse
   status: 401
 }
 
-export type confirmFraudAppealRequestViewedResponse404 = {
+export type createFraudAppealRequestReceiptResponse404 = {
   data: ProblemResponse
   status: 404
 }
 
-export type confirmFraudAppealRequestViewedResponse503 = {
+export type createFraudAppealRequestReceiptResponse503 = {
   data: ProblemResponse
   status: 503
 }
 
-export type confirmFraudAppealRequestViewedResponseSuccess = (confirmFraudAppealRequestViewedResponse204) & {
+export type createFraudAppealRequestReceiptResponseSuccess = (createFraudAppealRequestReceiptResponse204) & {
   headers: Headers;
 };
-export type confirmFraudAppealRequestViewedResponseError = (confirmFraudAppealRequestViewedResponse401 | confirmFraudAppealRequestViewedResponse404 | confirmFraudAppealRequestViewedResponse503) & {
+export type createFraudAppealRequestReceiptResponseError = (createFraudAppealRequestReceiptResponse401 | createFraudAppealRequestReceiptResponse404 | createFraudAppealRequestReceiptResponse503) & {
   headers: Headers;
 };
 
-export const getConfirmFraudAppealRequestViewedUrl = (caseId: string,) => {
+export const getCreateFraudAppealRequestReceiptUrl = (caseId: string,) => {
 
 
 
@@ -354,9 +354,9 @@ export const getConfirmFraudAppealRequestViewedUrl = (caseId: string,) => {
  * FR-073, POL-046 ③, ADR-0558. 소명 화면(SCR-042)이 요청을 보인 뒤 한 번 부른다. 이 기록은 소명 요청이 전달됐다는 근거다. 전달 기록이 없으면 표 취소와 이용 제한을 실행하지 않고 소명 기한도 흐르지 않는다. 처음 연 때만 남고 다시 불러도 같다. 본문은 없다
  * @summary 소명 요청 화면을 열었음을 남기기
  */
-export const confirmFraudAppealRequestViewed = async (caseId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<confirmFraudAppealRequestViewedResponseSuccess> => {
+export const createFraudAppealRequestReceipt = async (caseId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<createFraudAppealRequestReceiptResponseSuccess> => {
 
-  return orvalFetch<confirmFraudAppealRequestViewedResponseSuccess>(getConfirmFraudAppealRequestViewedUrl(caseId),
+  return orvalFetch<createFraudAppealRequestReceiptResponseSuccess>(getCreateFraudAppealRequestReceiptUrl(caseId),
   {
     ...options,
     method: 'POST'
@@ -369,13 +369,13 @@ export const confirmFraudAppealRequestViewed = async (caseId: string, options?: 
 
 
 
-export const getConfirmFraudAppealRequestViewedMutationKey = () => ['confirmFraudAppealRequestViewed'] as const;
+export const getCreateFraudAppealRequestReceiptMutationKey = () => ['createFraudAppealRequestReceipt'] as const;
 
-export const getConfirmFraudAppealRequestViewedMutationOptions = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmFraudAppealRequestViewed>>, TError,ConfirmFraudAppealRequestViewedMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
-): UseMutationOptions<Awaited<ReturnType<typeof confirmFraudAppealRequestViewed>>, TError,ConfirmFraudAppealRequestViewedMutationVariables, TContext> => {
+export const getCreateFraudAppealRequestReceiptMutationOptions = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createFraudAppealRequestReceipt>>, TError,CreateFraudAppealRequestReceiptMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createFraudAppealRequestReceipt>>, TError,CreateFraudAppealRequestReceiptMutationVariables, TContext> => {
 
-const mutationKey = getConfirmFraudAppealRequestViewedMutationKey();
+const mutationKey = getCreateFraudAppealRequestReceiptMutationKey();
 const {mutation: mutationOptions, request: requestOptions} = options ?
       options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
       options
@@ -385,10 +385,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
 
 
-      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmFraudAppealRequestViewed>>, ConfirmFraudAppealRequestViewedMutationVariables> = (props) => {
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createFraudAppealRequestReceipt>>, CreateFraudAppealRequestReceiptMutationVariables> = (props) => {
           const {caseId} = props ?? {};
 
-          return  confirmFraudAppealRequestViewed(caseId,requestOptions)
+          return  createFraudAppealRequestReceipt(caseId,requestOptions)
         }
 
 
@@ -398,23 +398,23 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
 
   return  { mutationFn, ...mutationOptions }}
 
-    export type ConfirmFraudAppealRequestViewedMutationResult = NonNullable<Awaited<ReturnType<typeof confirmFraudAppealRequestViewed>>>
+    export type CreateFraudAppealRequestReceiptMutationResult = NonNullable<Awaited<ReturnType<typeof createFraudAppealRequestReceipt>>>
 
-    export type ConfirmFraudAppealRequestViewedMutationError = ErrorType<ProblemResponse>
-    export type ConfirmFraudAppealRequestViewedMutationVariables = {caseId: string}
+    export type CreateFraudAppealRequestReceiptMutationError = ErrorType<ProblemResponse>
+    export type CreateFraudAppealRequestReceiptMutationVariables = {caseId: string}
 
     /**
  * @summary 소명 요청 화면을 열었음을 남기기
  */
-export const useConfirmFraudAppealRequestViewed = <TError = ErrorType<ProblemResponse>,
-    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmFraudAppealRequestViewed>>, TError,ConfirmFraudAppealRequestViewedMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+export const useCreateFraudAppealRequestReceipt = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createFraudAppealRequestReceipt>>, TError,CreateFraudAppealRequestReceiptMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
  , queryClient?: QueryClient): UseMutationResult<
-        Awaited<ReturnType<typeof confirmFraudAppealRequestViewed>>,
+        Awaited<ReturnType<typeof createFraudAppealRequestReceipt>>,
         TError,
-        ConfirmFraudAppealRequestViewedMutationVariables,
+        CreateFraudAppealRequestReceiptMutationVariables,
         TContext
       > => {
-      return useMutation(getConfirmFraudAppealRequestViewedMutationOptions(options), queryClient);
+      return useMutation(getCreateFraudAppealRequestReceiptMutationOptions(options), queryClient);
     }
     export type createAppealResponse201 = {
   data: Appeal

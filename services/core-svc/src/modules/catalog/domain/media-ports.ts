@@ -29,6 +29,8 @@ export class ImageProcessingUnavailable extends Error {
 export type ProcessableImageKind = ImageKind | 'HOME_BANNER' | 'REVIEW_PHOTO';
 
 export interface ImageProcessing {
+  /** 바깥 값이 없어 끈 기능이면 true(409 feature-off, D25-6) */
+  readonly off?: boolean;
   /** timeoutMs는 이 호출의 데드라인(요청의 남은 시간에서 계산한다, ADR-0257 결정 2) */
   process(q: { sourceKey: string; kind: ProcessableImageKind; timeoutMs: number }): Promise<ProcessOutcome>;
   /** 작업 원장 어댑터만 있다. 커밋 뒤 옛 파생본 정리를 작업으로 맡긴다. */
@@ -90,6 +92,8 @@ export class SeatmapWorkerUnavailable extends Error {
 }
 
 export interface SeatmapParser {
+  /** 바깥 값이 없어 끈 기능이면 true(409 feature-off, D25-6) */
+  readonly off?: boolean;
   parse(file: Uint8Array, format: SeatmapFormat): Promise<SeatmapParse>;
 }
 

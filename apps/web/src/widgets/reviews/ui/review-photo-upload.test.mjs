@@ -40,10 +40,12 @@ test('WEB-02 SCR-016은 후기 사진 API를 X-Requested-With와 함께 부르�
   }
   has(src, /e\.status === 429/, '429 안내가 없다');
   has(src, /e\.status === 503/, '503 안내가 없다');
+  has(src, /e\.type === 'feature-off' \? 'FEATURE_OFF'/, '끈 기능(D25-6)을 잠깐 실패와 가르지 않는다');
 });
 
 test('WEB-03 422 사유별 문구·재시도와 전송 막기를 순수 함수로 판정하고, 등록·고치기는 READY 사진만 images로 보낸다', () => {
   assert.deepEqual(review.photoUploadFailure('UNSUPPORTED_TYPE'), { message: 'JPEG·PNG·WebP 사진만 올릴 수 있습니다', retryable: false });
+  assert.deepEqual(review.photoUploadFailure('FEATURE_OFF'), { message: '사진 올리기는 아직 준비 중입니다. 글만 등록할 수 있습니다', retryable: false });
   assert.deepEqual(review.photoUploadFailure('TOO_LARGE'), { message: '한 장에 10MB까지 올릴 수 있습니다', retryable: false });
   assert.deepEqual(review.photoUploadFailure('TOO_SMALL'), { message: '사진이 너무 작습니다. 짧은 변이 320px 이상인 사진을 올려 주세요', retryable: false });
   assert.deepEqual(review.photoUploadFailure('MALWARE'), { message: '올리지 못했습니다. 다시 시도해 주세요', retryable: false });

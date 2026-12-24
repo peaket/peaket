@@ -1650,6 +1650,7 @@
  "사정 설명": "Explain your situation",
  "사진": "Photo",
  "사진 오류": "Photo error",
+ "사진 올리기는 아직 준비 중입니다. 글만 등록할 수 있습니다": "Photo upload is not available yet. You can still post text.",
  "사진 올리기를 마쳐 주세요": "Please finish uploading your photos",
  "사진 확인 중": "Checking photo",
  "사진이 너무 작습니다. 짧은 변이 {0}px 이상인 사진을 올려 주세요": "The photo is too small. Please upload one with a short side of at least {0}px",

@@ -37,7 +37,7 @@ export function FraudAppealLive({ caseId }: { caseId: string }) {
     }
     try {
       // 알림 링크로 바로 들어온 사람은 액세스 토큰이 끝났을 수 있다. 한 번 갱신하고 다시 부른다(docs/frontend.md §4.1)
-      const { listFraudAppealRequests, confirmFraudAppealRequestViewed } = await import('@peaket/api-client/endpoints/support');
+      const { listFraudAppealRequests, createFraudAppealRequestReceipt } = await import('@peaket/api-client/endpoints/support');
       const r = await withFanRefresh(() => listFraudAppealRequests({ limit: 100 }));
       const found = (r.data.items as unknown as Record<string, unknown>[]).find((x) => x.caseId === caseId);
       if (!found) {
@@ -47,7 +47,7 @@ export function FraudAppealLive({ caseId }: { caseId: string }) {
       setView(mapFraudLive(found, Date.now()));
       setScreen('ready');
       // 요청을 실제로 보였다는 기록이다(ADR-0558). 남기지 못해도 화면은 그대로 쓰고, 다음에 열 때 다시 남긴다
-      void withFanRefresh(() => confirmFraudAppealRequestViewed(caseId)).catch(() => undefined);
+      void withFanRefresh(() => createFraudAppealRequestReceipt(caseId)).catch(() => undefined);
     } catch (e) {
       const p = fraudAppealProblem(e);
       if (p.kind === 'auth') setScreen('login');

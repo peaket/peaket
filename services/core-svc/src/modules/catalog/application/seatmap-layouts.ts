@@ -43,6 +43,7 @@ import {
   preconditionRequired,
   productionSuspended,
   saleSettingLocked,
+  featureOff,
   seatmapGeometryLocked,
   seatmapInvalid,
   seatmapPublishUnavailable,
@@ -296,8 +297,8 @@ export class SeatmapLayouts {
   #publishFailed(e: unknown, at: Record<string, unknown>, version: number, rounds: number): Error {
     if (!(e instanceof PublishFailed)) return e as Error;
     this.#warn({ event: 'seatmap_publish_failed', ...at, version, failed: e.failed, reason: e.reason, rounds }, '팬 좌석맵 파일을 쓰지 못해 저장하지 않았다');
-    this.#info({ event: 'seatmap_save_rejected', ...at, status: 503, code: 'seatmap-publish-unavailable' }, '좌석맵을 저장하지 않았다');
-    return seatmapPublishUnavailable(PUBLISH_RETRY_AFTER_S);
+    this.#info({ event: 'seatmap_save_rejected', ...at, ...(e.reason === 'off' ? { status: 409, code: 'feature-off' } : { status: 503, code: 'seatmap-publish-unavailable' }) }, '좌석맵을 저장하지 않았다');
+    return e.reason === 'off' ? featureOff() : seatmapPublishUnavailable(PUBLISH_RETRY_AFTER_S);
   }
 
   #invalid(at: Record<string, unknown>, issues: SeatmapIssue[]): Error {

@@ -7,7 +7,7 @@ import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { HomeBannerImages } from '../application/home-banner-images.js';
 import { HOME_BANNER_IMAGE_ENVELOPE_BYTES, HOME_BANNER_IMAGE_MAX_BYTES, HOME_BANNER_MULTIPART_BULKHEAD } from '../domain/banner-image.js';
-import { HomeBannerImageRejected, HomeBannerImageUnavailable } from '../domain/ports.js';
+import { HomeBannerImageOff, HomeBannerImageRejected, HomeBannerImageUnavailable } from '../domain/ports.js';
 import { readBannerUploadForm, requireXRequestedWith } from './banner-multipart.js';
 
 const tooLarge = (): ProblemError => new ProblemError({ type: 'home-banner-image-too-large', status: 413, title: '배너 이미지는 10MB까지 올릴 수 있습니다' });
@@ -44,6 +44,7 @@ export class HomeBannerImagesController {
         if (e.reason === 'TOO_LARGE') throw tooLarge();
         throw specInvalid(e.reason);
       }
+      if (e instanceof HomeBannerImageOff) throw new ProblemError({ type: 'feature-off', status: 409, title: '아직 열지 않은 기능입니다' });
       if (e instanceof HomeBannerImageUnavailable) throw unavailable(e.retryAfterSeconds);
       throw e;
     }

@@ -4,7 +4,6 @@ import type { Operation } from '../client';
 
 /** 작업 이름(operationId, docs/api/guidelines.md §10) */
 export type OperationId =
-  | 'confirmFraudAppealRequestViewed'
   | 'createAdmissionDevice'
   | 'createAdmissionDeviceActivation'
   | 'createAppeal'
@@ -15,6 +14,7 @@ export type OperationId =
   | 'createEventHold'
   | 'createEventReview'
   | 'createEventSubscription'
+  | 'createFraudAppealRequestReceipt'
   | 'createHoldCheckoutGrace'
   | 'createHoldExtension'
   | 'createIdentityAccessToken'
@@ -475,7 +475,6 @@ export type OperationId =
 
 /** 작업 서술 표(docs/frontend.md §4.1). 화면은 OPERATIONS.<작업 이름>을 api-client의 request에 넘기거나, 생성 훅을 쓴다 */
 export const OPERATIONS = {
-  confirmFraudAppealRequestViewed: {operationId: "confirmFraudAppealRequestViewed",method: "POST",path: "/v1/fraud-appeal-requests/{caseId}/receipts",host: "api",kind: "write",cookie: true},
   createAdmissionDevice: {operationId: "createAdmissionDevice",method: "POST",path: "/v1/admission-devices",host: "api",kind: "write",cookie: true},
   createAdmissionDeviceActivation: {operationId: "createAdmissionDeviceActivation",method: "POST",path: "/v1/admission-devices/{deviceId}/activation",host: "api",kind: "write",cookie: true},
   createAppeal: {operationId: "createAppeal",method: "POST",path: "/v1/appeals",host: "api",kind: "write",idempotent: true,cookie: true},
@@ -486,6 +485,7 @@ export const OPERATIONS = {
   createEventHold: {operationId: "createEventHold",method: "POST",path: "/v1/events/{eventId}/holds",host: "api",kind: "write",idempotent: true,cookie: true,purchaseSigned: true},
   createEventReview: {operationId: "createEventReview",method: "POST",path: "/v1/events/{eventId}/reviews",host: "api",kind: "write",idempotent: true,cookie: true},
   createEventSubscription: {operationId: "createEventSubscription",method: "POST",path: "/v1/events/{eventId}/subscriptions",host: "api",kind: "write",cookie: true},
+  createFraudAppealRequestReceipt: {operationId: "createFraudAppealRequestReceipt",method: "POST",path: "/v1/fraud-appeal-requests/{caseId}/receipts",host: "api",kind: "write",cookie: true},
   createHoldCheckoutGrace: {operationId: "createHoldCheckoutGrace",method: "POST",path: "/v1/holds/{holdId}/checkout-grace",host: "api",kind: "write",cookie: true,purchaseSigned: true},
   createHoldExtension: {operationId: "createHoldExtension",method: "POST",path: "/v1/holds/{holdId}/extension",host: "api",kind: "write",cookie: true,purchaseSigned: true},
   createIdentityAccessToken: {operationId: "createIdentityAccessToken",method: "POST",path: "/v1/identity/access-tokens",host: "api",kind: "write",cookie: true},

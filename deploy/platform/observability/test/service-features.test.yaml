@@ -1,0 +1,29 @@
+# 꺼진 기능 경보의 합성 시계열 시험(소유자 결정 D25-6). 정본: docs/observability.md §5.
+# 실행: node tools/ci/prom-rules.mjs test(CI는 V-T51 ⑧이 모든 시험 파일을 돌린다)
+rule_files:
+  - deploy/platform/observability/alerts/service-features.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'D25-6 기능을 끄고 5분 떠 있으면 파드 수와 관계없이 기능마다 SEV3 하나이고, 켜지면 풀린다'
+    interval: 15s
+    input_series:
+      - series: 'service_feature_disabled{service="core-svc",feature="image-processing",pod="a"}'
+        values: '1x24 _x20'
+      - series: 'service_feature_disabled{service="core-svc",feature="image-processing",pod="b"}'
+        values: '1x24 _x20'
+      - series: 'service_feature_disabled{service="core-svc",feature="seatmap-import",pod="a"}'
+        values: '1x24 _x20'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 4m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 5m
+        exp_samples:
+          - labels: 'ALERTS{alertname="service_feature_disabled",alertstate="firing",feature="image-processing",kind="change",service="core-svc",severity="sev3"}'
+            value: 1
+          - labels: 'ALERTS{alertname="service_feature_disabled",alertstate="firing",feature="seatmap-import",kind="change",service="core-svc",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS'
+        eval_time: 11m30s
+        exp_samples: []

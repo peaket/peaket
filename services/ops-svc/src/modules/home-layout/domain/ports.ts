@@ -107,6 +107,14 @@ export class HomeBannerImageUnavailable extends Error {
   }
 }
 
+/** core-svc가 이미지 처리를 끈 환경이다(409 feature-off, D25-6). 기다려도 열리지 않는다 */
+export class HomeBannerImageOff extends Error {
+  constructor() {
+    super('banner image off');
+    this.name = 'HomeBannerImageOff';
+  }
+}
+
 export interface HomeBannerImageUploader {
   upload(input: HomeBannerImageUploadInput): Promise<HomeBannerImageUploadResult>;
 }

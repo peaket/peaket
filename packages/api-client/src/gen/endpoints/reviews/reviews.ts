@@ -892,6 +892,11 @@ export type createReviewImageResponse401 = {
   status: 401
 }
 
+export type createReviewImageResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
 export type createReviewImageResponse413 = {
   data: ProblemResponse
   status: 413
@@ -915,7 +920,7 @@ export type createReviewImageResponse503 = {
 export type createReviewImageResponseSuccess = (createReviewImageResponse201) & {
   headers: Headers;
 };
-export type createReviewImageResponseError = (createReviewImageResponse401 | createReviewImageResponse413 | createReviewImageResponse422 | createReviewImageResponse429 | createReviewImageResponse503) & {
+export type createReviewImageResponseError = (createReviewImageResponse401 | createReviewImageResponse409 | createReviewImageResponse413 | createReviewImageResponse422 | createReviewImageResponse429 | createReviewImageResponse503) & {
   headers: Headers;
 };
 

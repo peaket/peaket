@@ -7,7 +7,7 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { PLATFORM_LOGGER, type PlatformLogger, RequestValidationError } from '@peaket/platform';
 import { PARTNER_PRODUCTION_MEDIA, type PartnerProductionMedia, SEATMAP_PARSER, type SeatmapParser, SeatmapWorkerUnavailable } from '../domain/media-ports.js';
 import { type CheckedLayout, isCompressed, layoutCounts, recheckLayout, SEATMAP_FILE_MAX_BYTES, SEATMAP_MAX_ISSUES, type SeatmapFormat, type SeatmapIssue, tooMany } from '../domain/seatmap-import.js';
-import { notFound, seatmapImportRejected, seatmapImportTooLarge, seatmapWorkerUnavailable } from './problems.js';
+import { featureOff, notFound, seatmapImportRejected, seatmapImportTooLarge, seatmapWorkerUnavailable } from './problems.js';
 import { strictFields, type UploadForm } from './upload-form.js';
 
 const FORMATS: readonly SeatmapFormat[] = ['SVG', 'JSON', 'CSV'];
@@ -41,6 +41,10 @@ export class ImportSeatmap {
 
   async run(q: { productionId: string; who: Caller; form: UploadForm }): Promise<SeatMapImportResult> {
     const base = { productionId: q.productionId, accountId: q.who.accountId };
+    if (this.parser.off) {
+      this.#info({ ...base, result: 'off' });
+      throw featureOff();
+    }
     if (q.form.files.some((f) => f.size > SEATMAP_FILE_MAX_BYTES)) {
       this.#info({ ...base, result: 'too_large' });
       throw seatmapImportTooLarge();

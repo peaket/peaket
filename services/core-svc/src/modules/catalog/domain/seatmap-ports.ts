@@ -13,6 +13,8 @@ export interface PublicFile {
 }
 
 export interface PublicFileStore {
+  /** 바깥 값이 없어 끈 기능이면 true(409 feature-off, D25-6) */
+  readonly off?: boolean;
   put(key: string, bytes: Uint8Array, meta: { contentType: string; cacheControl: string }): Promise<void>;
   /** 없으면 undefined다. 키가 정한 꼴이 아니면 던진다 */
   get(key: string): Promise<PublicFile | undefined>;

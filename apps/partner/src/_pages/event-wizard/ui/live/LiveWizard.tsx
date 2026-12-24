@@ -113,7 +113,7 @@ function ImageResults({ productionId, uploads, onRetry }: { productionId: string
                         다시 올리기
                       </button>
                     ) : null}
-                    {!canRetry(row, now) ? (
+                    {!canRetry(row, now) && row.retryAt !== Number.POSITIVE_INFINITY ? (
                       <span className="t-xs muted" role="status">
                         잠시 뒤 다시 올릴 수 있습니다
                       </span>

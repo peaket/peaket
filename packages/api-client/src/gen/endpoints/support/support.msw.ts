@@ -85,7 +85,7 @@ export const getListFraudAppealRequestsMockHandler = (overrideResponse?: FraudAp
   }, options)
 }
 
-export const getConfirmFraudAppealRequestViewedMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ caseId: string }>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+export const getCreateFraudAppealRequestReceiptMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver<{ caseId: string }>>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
   return http.post<{ caseId: string }>('*/v1/fraud-appeal-requests/:caseId/receipts', async (info: Parameters<HttpResponseResolver<{ caseId: string }>>[0]) => {
   if (typeof overrideResponse === 'function') {await overrideResponse(info); }
 
@@ -181,7 +181,7 @@ export const getGetAppealMockHandler = (overrideResponse?: Appeal | ((info: Para
 export const getSupportMock = () => [
   getGetMyBookingRestrictionMockHandler(),
   getListFraudAppealRequestsMockHandler(),
-  getConfirmFraudAppealRequestViewedMockHandler(),
+  getCreateFraudAppealRequestReceiptMockHandler(),
   getCreateAppealMockHandler(),
   getListAppealsMockHandler(),
   getCreateInquiryMockHandler(),

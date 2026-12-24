@@ -4,7 +4,7 @@
 // 처리 작업이 기다리는 동안 끝나지 않았으면 result를 비워 두고(proto enum에 UNAVAILABLE이 없다), ops-svc가 503 '잠시 뒤 다시'로 안내한다.
 import * as grpc from '@grpc/grpc-js';
 import { INTERNAL_GRPC_CALLER_HEADER, INTERNAL_GRPC_TOKEN_HEADER } from '@peaket/platform';
-import { BannerUploadInvalid, BannerUploadUnavailable, type BannerUploadCompletion } from '../application/banner-uploads.js';
+import { BannerUploadInvalid, BannerUploadOff, BannerUploadUnavailable, type BannerUploadCompletion } from '../application/banner-uploads.js';
 
 type Req = Record<string, unknown>;
 type Res = Record<string, unknown>;
@@ -65,6 +65,11 @@ export function bannerUploadHandlers(o: BannerUploadGrpcOptions): grpc.UntypedSe
       .catch((e: unknown) => {
         if (e instanceof BannerUploadInvalid) {
           cb({ name: 'InvalidArgument', message: e.problem, code: grpc.status.INVALID_ARGUMENT } as grpc.ServiceError);
+          return;
+        }
+        // 이미지 처리를 끈 환경. ops-svc가 409 feature-off로 옮긴다('잠시 뒤 다시'라고 하지 않는다)
+        if (e instanceof BannerUploadOff) {
+          cb({ name: 'FailedPrecondition', message: 'feature-off', code: grpc.status.FAILED_PRECONDITION } as grpc.ServiceError);
           return;
         }
         o.onError?.('CreateBannerUpload', e);

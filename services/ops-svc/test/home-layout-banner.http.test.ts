@@ -8,6 +8,7 @@ import { afterAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import {
   HomeBannerImageRejected,
+  HomeBannerImageOff,
   HomeBannerImageUnavailable,
   type HomeBannerImageUploadInput,
   type HomeBannerImageUploader,
@@ -152,6 +153,11 @@ describe('POST /v1/ops/home-layout/banner-images', () => {
     expect(unavailable.statusCode).toBe(503);
     expect(problemType(unavailable.payload)).toBe('https://peaket.example/problems/dependency-unavailable');
     expect((unavailable.headers['retry-after'] as string | undefined) ?? '30').toBe('30');
+
+    // 이미지 처리를 끈 환경(D25-6): 기다리라고 하지 않는다
+    uploader.state.error = new HomeBannerImageOff();
+    const off = await upload(PNG);
+    expect([off.statusCode, problemType(off.payload), off.headers['retry-after']]).toEqual([409, 'https://peaket.example/problems/feature-off', undefined]);
   });
 
   test('HB-04 viewer는 403, X-Requested-With가 없으면 400이다', async () => {

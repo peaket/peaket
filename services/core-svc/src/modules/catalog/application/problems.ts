@@ -28,6 +28,9 @@ export const imageLimitExceeded = () => new ProblemError({ type: 'image-limit-ex
 export const imageSpecInvalid = (reason: 'PIXEL_LIMIT' | 'POSTER_SPEC' | 'DETAIL_SPEC' | 'MALWARE' | 'ALT_INVALID') =>
   new ProblemError({ type: 'image-spec-invalid', status: 422, title: '이미지 기준에 맞지 않습니다', extensions: { reason } });
 export const imageProcessingUnavailable = (retryAfterSeconds: number) => new ProblemError({ type: 'image-processing-unavailable', status: 503, title: '이미지를 잠시 확인할 수 없습니다', retryAfterSeconds });
+/** 이 환경에서 아직 열지 않은 기능(D25-6). 기다려도 열리지 않으므로 Retry-After를 싣지 않는다.
+ * 409인 까닭: 게이트웨이와 메시가 연속 5xx를 내는 파드를 빼므로(guidelines §8), 멀쩡한 파드가 빠지지 않게 5xx를 쓰지 않는다 */
+export const featureOff = () => new ProblemError({ type: 'feature-off', status: 409, title: '아직 열지 않은 기능입니다' });
 export const posterNotDeletable = () => new ProblemError({ type: 'poster-not-deletable', status: 409, title: '포스터는 지우지 않고 바꿉니다' });
 export const preconditionFailed = () => new ProblemError({ type: 'precondition-failed', status: 412, title: '다른 사람이 먼저 고쳤습니다' });
 export const preconditionRequired = () => new ProblemError({ type: 'precondition-required', status: 428, title: '고칠 판(If-Match)을 보내 주세요' });

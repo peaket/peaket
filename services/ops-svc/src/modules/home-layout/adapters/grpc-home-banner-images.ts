@@ -7,7 +7,7 @@ import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { coreV1Core } from '@peaket/contracts/proto';
 import { createExternalHttpClient, createGrpcClient, INTERNAL_GRPC_CALLER_HEADER, INTERNAL_GRPC_TOKEN_HEADER, type GrpcLbProfile } from '@peaket/platform';
-import { HomeBannerImageRejected, HomeBannerImageUnavailable, type HomeBannerImageUploadInput, type HomeBannerImageUploadResult, type HomeBannerImageUploader } from '../domain/ports.js';
+import { HomeBannerImageOff, HomeBannerImageRejected, HomeBannerImageUnavailable, type HomeBannerImageUploadInput, type HomeBannerImageUploadResult, type HomeBannerImageUploader } from '../domain/ports.js';
 
 const PROTO_LOAD_OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
 /** CreateBannerUpload 호출 한도 [가정] */
@@ -132,6 +132,7 @@ export class GrpcHomeBannerImages implements HomeBannerImageUploader {
   #failure(e: unknown, step: 'create' | 'complete'): Error {
     const code = (e as Partial<grpc.ServiceError> | undefined)?.code;
     if (code === grpc.status.NOT_FOUND || code === grpc.status.INVALID_ARGUMENT) return new HomeBannerImageRejected('UNKNOWN');
+    if (step === 'create' && code === grpc.status.FAILED_PRECONDITION) return new HomeBannerImageOff();
     // core가 처리 중(SCAN_PENDING)·시간 초과·연결 실패는 '잠시 뒤 다시'다. create의 INVALID_ARGUMENT는 위에서 이미 거절로 바꿨다
     if (step === 'create' && code === grpc.status.RESOURCE_EXHAUSTED) return new HomeBannerImageUnavailable(60);
     return new HomeBannerImageUnavailable(30);

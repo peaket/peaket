@@ -1409,7 +1409,7 @@ describe('시작 파일(main.ts) 조립', () => {
     return { child, output: () => text, exited };
   }
 
-  test('PEAKET_PUBLIC_FILE_DIR이 없으면 뜨지 않고, 있으면 운영 시작 파일로 띄운 앱이 그 폴더에 쓴다', async () => {
+  test('D25-6 바깥 값 셋이 없으면 그 기능만 끄고 뜨며 /ready가 이름을 싣고, 꼴이 틀린 값은 시작을 막고, 폴더가 있으면 운영 시작 파일로 띄운 앱이 그 폴더에 쓴다', async () => {
     const [port, mgmt] = [await freePort(), await freePort()];
     const dir = await mkdtemp(join(tmpdir(), 'peaket-main-'));
     const env = {
@@ -1432,9 +1432,21 @@ describe('시작 파일(main.ts) 조립', () => {
       PEAKET_IMAGE_STORE_DIR: dir,
     };
     try {
-      const missing = await boot(env);
-      expect(await missing.exited).not.toBe(0);
-      expect(missing.output()).toContain('PEAKET_PUBLIC_FILE_DIR');
+      // 값이 있는데 host:port가 아니면 끄지 않고 멈춘다
+      const wrong = await boot({ ...env, PEAKET_SEATMAP_GRPC_URL: 'seatmap-worker' });
+      expect(await wrong.exited).not.toBe(0);
+      expect(wrong.output()).toContain('PEAKET_SEATMAP_GRPC_URL');
+      const { PEAKET_IMAGE_GRPC_URL: _image, PEAKET_SEATMAP_GRPC_URL: _seatmap, ...bare } = env;
+      const off = await boot(bare);
+      try {
+        await waitReady(`http://127.0.0.1:${mgmt}/ready`, off.child, off.output, 'core-svc 준비(기능 셋 끔)', 30_000, 200);
+        const ready = (await (await fetch(`http://127.0.0.1:${mgmt}/ready`)).json()) as { disabledFeatures: string[] };
+        expect(ready.disabledFeatures).toEqual(['image-processing', 'seatmap-import', 'seatmap-publish']);
+        expect(off.output().match(/"kind":"feature-disabled"/g)).toHaveLength(3);
+      } finally {
+        off.child.kill();
+        await off.exited;
+      }
       const pub = join(dir, 'public-files');
       const ok = await boot({ ...env, PEAKET_PUBLIC_FILE_DIR: pub });
       try {
@@ -1458,5 +1470,5 @@ describe('시작 파일(main.ts) 조립', () => {
     } finally {
       await rm(dir, { recursive: true, force: true });
     }
-  }, 120_000);
+  }, 240_000);
 });

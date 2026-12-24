@@ -15,7 +15,7 @@ import type { EventDraft } from '../domain/registration.js';
 import { COMMIT_RETRIES, fanFile, fanFileBytes, fanFileKey, PUBLISH_RETRY_AFTER_S, ROUNDS_CHANGED_RETRY_AFTER_S } from '../domain/seatmap-layout.js';
 import type { OpenWarning } from './create-production.js';
 import { FanFilePublisher, PublishFailed } from './fan-file-publisher.js';
-import { notFound, partnerAdminRequired, productionSuspended, salePolicyInvalid, seatmapPublishUnavailable } from './problems.js';
+import { featureOff, notFound, partnerAdminRequired, productionSuspended, salePolicyInvalid, seatmapPublishUnavailable } from './problems.js';
 import { assertDraft, assertOpenSlot } from './schedule-checks.js';
 
 export interface EventAdded {
@@ -107,7 +107,7 @@ export class AddProductionEvent {
         if (!(e instanceof PublishFailed)) throw e;
         await this.#discard(productionId, eventId, written);
         this.#warn({ event: 'seatmap_publish_failed', productionId, eventId, version, where, failed: e.failed, reason: e.reason, rounds: 1 }, '더한 회차의 팬 좌석맵 파일을 쓰지 못해 회차를 더하지 않았다');
-        throw seatmapPublishUnavailable(PUBLISH_RETRY_AFTER_S);
+        throw e.reason === 'off' ? featureOff() : seatmapPublishUnavailable(PUBLISH_RETRY_AFTER_S);
       }
       written.push(key);
     }

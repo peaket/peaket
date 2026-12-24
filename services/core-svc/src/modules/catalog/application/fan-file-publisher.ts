@@ -5,10 +5,10 @@ import { Inject, Injectable, Optional } from '@nestjs/common';
 import { FAN_FILE_CACHE_CONTROL, FAN_FILE_CONTENT_TYPE, PUBLISH_CONCURRENCY, PUBLISH_TOTAL_MS } from '../domain/seatmap-layout.js';
 import { PUBLIC_FILE_STORE, type PublicFileStore, PUBLISH_LIMITS, type PublishLimits } from '../domain/seatmap-ports.js';
 
-/** 게시 실패. reason은 기록의 오류 갈래(write 쓰기 거절·오류, timeout 전체 시한), failed는 쓰지 못한 회차 수 */
+/** 게시 실패. reason은 기록의 오류 갈래(write 쓰기 거절·오류, timeout 전체 시한, off 기능을 끔), failed는 쓰지 못한 회차 수 */
 export class PublishFailed extends Error {
   constructor(
-    readonly reason: 'write' | 'timeout',
+    readonly reason: 'write' | 'timeout' | 'off',
     readonly failed: number,
   ) {
     super(`팬 좌석맵 파일을 쓰지 못했다(${reason}, ${failed}개)`);
@@ -28,6 +28,7 @@ export class FanFilePublisher {
    */
   async publish(keys: readonly string[], bytes: Uint8Array, o: { onLeftover?: (count: number) => void; budgetMs?: number } = {}): Promise<void> {
     if (keys.length === 0) return;
+    if (this.store.off) throw new PublishFailed('off', keys.length);
     const concurrency = Math.max(1, this.limits?.concurrency ?? PUBLISH_CONCURRENCY);
     const totalMs = Math.min(this.limits?.totalMs ?? PUBLISH_TOTAL_MS, o.budgetMs ?? Number.POSITIVE_INFINITY);
     const onLeftover = o.onLeftover;

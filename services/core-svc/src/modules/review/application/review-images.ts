@@ -1,7 +1,7 @@
 // 후기 사진 올리기·정리(F-07-10, POL-042 ⑥, ADR-0066). core는 원본을 디코딩하지 않고 image-worker에 맡긴다.
 import { ProblemError, uuidv7, type Clock } from '@peaket/platform';
 import type { ImageObjectStore, ImageProcessing, ProcessOutcome } from '../../catalog/index.js';
-import { agreedFormat } from '../../catalog/index.js';
+import { agreedFormat, featureOff } from '../../catalog/index.js';
 import {
   REVIEW_IMAGE_CLEANUP_BATCH,
   REVIEW_IMAGE_CLEANUP_MAX_BATCHES,
@@ -53,6 +53,7 @@ export class ReviewImages {
   ) {}
 
   async upload(q: { accountId: string; file: ReviewUploadFile }): Promise<ReviewImageUploadResult> {
+    if (this.d.processing.off) throw featureOff();
     const now = this.d.clock.now();
     if (q.file.size > REVIEW_IMAGE_MAX_BYTES) throw rejected('TOO_LARGE');
     const bytes = await q.file.bytes();

@@ -64,6 +64,14 @@ export class BannerUploadUnavailable extends Error {
   }
 }
 
+/** 이미지 처리를 끈 환경이다(D25-6). 기다려도 열리지 않는다 */
+export class BannerUploadOff extends Error {
+  constructor() {
+    super('banner upload off');
+    this.name = 'BannerUploadOff';
+  }
+}
+
 export interface BannerUploadCreateInput {
   readonly requestId: string;
   readonly contentType: string;
@@ -112,6 +120,7 @@ export class BannerUploads {
 
   /** ① 올리기 주소. 같은 request_id로 다시 오면 같은 이미지 ID·객체 키를 돌려준다 */
   async create(input: BannerUploadCreateInput): Promise<BannerUploadCreateView> {
+    if (this.d.processing.off) throw new BannerUploadOff();
     const requestId = input.requestId.trim();
     const contentType = input.contentType.split(';')[0]!.trim().toLowerCase();
     if (requestId === '' || input.actedBy.trim() === '') throw new BannerUploadInvalid('INVALID_REQUEST', 'request_id·acted_by');

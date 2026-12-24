@@ -14,6 +14,7 @@ import { type PurchaseSessionPort, purchaseRejections } from './purchase-auth.js
 import { CLOCK, type Clock, systemClock } from './clock.js';
 import { type PlatformConfig, PlatformConfigError, loadPlatformConfig } from './config.js';
 import { activeTrace } from './context.js';
+import { announceDisabledFeatures, type DisabledFeature } from './disabled-features.js';
 import { diagnoseConfigFromEnv, startDiagnose, type StartDiagnoseOptions } from './diagnose.js';
 import { type ErrorReporting, startErrorReporting } from './error-reporting.js';
 import { type EvidenceStore, s3EvidenceStore } from './evidence-store.js';
@@ -144,6 +145,8 @@ export interface CreateServiceOptions {
    * 그때 증거 저장소가 없으면 local·ci는 경고 한 줄과 함께 끄고, 그 밖의 환경은 시작하지 않는다
    */
   diagnose?: DiagnoseOptions | false;
+  /** 바깥 값이 없어 끄고 뜨는 기능(D25-6). 시작 로그·/ready의 disabledFeatures·지표 service_feature_disabled로 드러낸다. 준비 상태는 막지 않는다 */
+  disabledFeatures?: readonly DisabledFeature[];
 }
 
 export interface PlatformService {
@@ -249,6 +252,8 @@ export async function createService(o: CreateServiceOptions): Promise<PlatformSe
   } else {
     logger.info(reportingLine, errorReporting.enabled ? '오류 수집을 켰다' : '오류 수집을 끈다(PEAKET_SENTRY_DSN이 비었다)');
   }
+  const disabledFeatures = o.disabledFeatures ?? [];
+  announceDisabledFeatures({ service: o.name, features: disabledFeatures, registry: metrics.registry, logger });
   const diagnose = o.diagnose === false ? undefined : diagnoseSetup(o.name, config.env, env, o.diagnose ?? {}, logger);
   // 정규 로그 줄은 서비스 로거 수준과 관계없이 info부터 낸다(수준을 올려도 표본 집계가 깨지지 않게)
   const canonical = new CanonicalLog(logger.child({}, { level: 'info' }), {
@@ -316,8 +321,10 @@ export async function createService(o: CreateServiceOptions): Promise<PlatformSe
   // 종료 중(SIGTERM 뒤)·진단 수집 중(RB-31)도 같은 표시다. status가 shutting-down·diagnosing으로 그 까닭을 가린다
   management.get('/ready', async (_request, reply) => {
     const pending = readiness.pending();
-    if (pending.length === 0) return { status: 'ready' };
-    return reply.status(503).send({ status: readiness.status(), pending });
+    // 꺼진 기능이 있을 때만 칸을 더한다(이름만, 준비 상태는 그대로다)
+    const disabled = disabledFeatures.length > 0 ? { disabledFeatures: disabledFeatures.map((f) => f.feature) } : {};
+    if (pending.length === 0) return { status: 'ready', ...disabled };
+    return reply.status(503).send({ status: readiness.status(), pending, ...disabled });
   });
   await management.ready();
 

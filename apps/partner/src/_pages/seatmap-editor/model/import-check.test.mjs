@@ -39,6 +39,9 @@ test('FE-T46 ⑧ 가져오기 대화상자: 행 오류 표, SVG_IGNORED 이름�
   assert.equal(importView({ ok: true, warnings: [] }).ignoredText, null);
   for (const [status, type] of [[422, 'seatmap-import-rejected'], [429, 'server-busy'], [503, 'seatmap-worker-unavailable'], [404, 'not-found']]) assert.ok(importFailureText(status, type).length > 0);
   assert.equal(importFailureText(404, 'not-found'), '공연을 찾을 수 없습니다');
+  // 끈 기능은 '잠시 뒤 다시'라고 하지 않는다(D25-6)
+  assert.match(importFailureText(409, 'feature-off'), /아직 열지 않은 기능/);
+  assert.doesNotMatch(importFailureText(409, 'feature-off'), /잠시/);
 
   // 정상 JSON: 지금 배치가 있으면 확인을 묻고(화면), 반영은 문서 바꾸기 명령 하나 → 되돌리면 앞 문서
   const st = createEditorStore(emptyDoc(), 4, false, { idPrefix: 'i' });

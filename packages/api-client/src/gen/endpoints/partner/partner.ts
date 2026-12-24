@@ -6151,6 +6151,11 @@ export type createPartnerProductionSeatmapImportResponse404 = {
   status: 404
 }
 
+export type createPartnerProductionSeatmapImportResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
 export type createPartnerProductionSeatmapImportResponse413 = {
   data: ProblemResponse
   status: 413
@@ -6174,7 +6179,7 @@ export type createPartnerProductionSeatmapImportResponse503 = {
 export type createPartnerProductionSeatmapImportResponseSuccess = (createPartnerProductionSeatmapImportResponse200) & {
   headers: Headers;
 };
-export type createPartnerProductionSeatmapImportResponseError = (createPartnerProductionSeatmapImportResponse404 | createPartnerProductionSeatmapImportResponse413 | createPartnerProductionSeatmapImportResponse422 | createPartnerProductionSeatmapImportResponse429 | createPartnerProductionSeatmapImportResponse503) & {
+export type createPartnerProductionSeatmapImportResponseError = (createPartnerProductionSeatmapImportResponse404 | createPartnerProductionSeatmapImportResponse409 | createPartnerProductionSeatmapImportResponse413 | createPartnerProductionSeatmapImportResponse422 | createPartnerProductionSeatmapImportResponse429 | createPartnerProductionSeatmapImportResponse503) & {
   headers: Headers;
 };
 

@@ -82,6 +82,12 @@ export async function uploadImages(o: {
         continue;
       }
       const message = uploadProblemText(p);
+      // 이 환경에서 아직 열지 않은 기능(D25-6): 기다려도 열리지 않으므로 남은 장을 보내지 않고 [다시 올리기]도 열지 않는다
+      if (p.type === 'feature-off') {
+        rest = { status: 'error', message, retryAt: Number.POSITIVE_INFINITY };
+        emit({ key: item.key, kind: item.kind, ...rest });
+        continue;
+      }
       if ((p.status === 503 || p.status === 429) && p.retryFloorMs !== undefined) {
         const retryAt = now() + p.retryFloorMs * (1 + UPWARD_JITTER * random());
         emit({ key: item.key, kind: item.kind, status: 'error', message, retryAt });

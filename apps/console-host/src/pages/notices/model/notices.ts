@@ -135,6 +135,7 @@ export function partnerSendProblem({ status, type }: { status: number; type?: st
 
 /** 서버 오류를 우리 글로 바꾼다(frontend §4.1: title·detail은 그대로 보이지 않는다) */
 export function noticeProblem({ status, type }: { status: number; type?: string | undefined }): string {
+  if (type === 'feature-off') return '이 환경에서는 배너 이미지 올리기를 아직 열지 않았습니다';
   if (status === 403 && type === 'reauth-required') return '다시 로그인한 확인이 만료되었거나 이미 쓰였습니다. 다시 인증해 주세요';
   if (status === 412 || status === 409) return '다른 운영자가 먼저 저장했습니다. 새로 읽은 뒤 다시 게시해 주세요';
   if (status === 428) return '먼저 구성을 읽어야 저장할 수 있습니다';

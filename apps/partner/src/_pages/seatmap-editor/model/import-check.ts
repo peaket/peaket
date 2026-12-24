@@ -68,6 +68,7 @@ export function importView(result: unknown): ImportView {
 
 /** 가져오기 오류 답 → 문구 */
 export function importFailureText(status: number, type: string): string {
+  if (type === 'feature-off') return '좌석맵 파일 가져오기는 아직 열지 않은 기능입니다. 편집 화면에서 직접 그려 주세요';
   if (status === 413 || type === 'seatmap-import-too-large') return TOO_LARGE_TEXT;
   if (status === 422 || type === 'seatmap-import-rejected') return '좌석맵 파일을 읽지 않았습니다. 형식과 내용이 맞는지, 좌석 5만·구역 500개를 넘지 않는지 확인해 주세요';
   if (status === 429) return '지금 올리는 파일이 많습니다. 잠시 뒤 다시 올려 주세요';

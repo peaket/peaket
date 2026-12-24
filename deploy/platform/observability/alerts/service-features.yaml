@@ -1,0 +1,27 @@
+# 꺼진 기능 경보(소유자 결정 D25-6, 정본 docs/observability.md §5 '꺼진 기능').
+# 서비스가 바깥 값 없이 떠서 기능 하나를 끄면 지표 service_feature_disabled{service,feature}가 1이다(packages/platform/src/disabled-features.ts).
+# 켜진 기능은 시계열이 없다. 알고 끈 기능이면 경보를 조용히 하기로 재우고, 그 밖에는 값이 빠진 배포다.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: service-features
+  namespace: observability
+  labels:
+    app.kubernetes.io/name: service-features
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: service-features
+      interval: 30s
+      rules:
+        - alert: service_feature_disabled
+          expr: max by (service, feature) (service_feature_disabled) == 1
+          for: 5m
+          labels:
+            severity: sev3
+            kind: change
+          annotations:
+            summary: "{{ $labels.service }}가 {{ $labels.feature }} 기능을 끄고 떠 있습니다"
+            description: "필요한 환경 값이 없어 그 기능만 409 feature-off로 답합니다. 시작 로그의 kind=feature-disabled 줄에 빠진 값의 이름이 있습니다. 알고 끈 기능인지, 배포 값이 빠진 것인지 확인하세요."
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-23.md#끄고-뜬-기능service_feature_disabled
+            dashboard_url: https://github.com/peaket/peaket/blob/develop/deploy/workloads/start-env.yaml

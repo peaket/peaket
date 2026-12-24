@@ -239,6 +239,10 @@ test('F-03-5 T9 [ASVS v5.0.0-5.1.1] 서버 415·413은 이미지 형식·용량 
   status = 413;
   const second = await a.uploadBanner(file);
   assert.match(second.message, /용량/);
+  // 이미지 처리를 끈 환경(D25-6): '잠시 후 다시'라고 하지 않는다
+  api.on('POST', '/v1/ops/home-layout/banner-images', () => problem(409, 'feature-off'));
+  const third = await a.uploadBanner(file);
+  assert.match(third.message, /아직 열지 않았습니다/);
 });
 
 test('F-03-5 T3 C-T29 viewer는 홈 구성을 게시하지 못하고 요청이 0이다', async (t) => {

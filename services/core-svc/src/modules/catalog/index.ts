@@ -38,6 +38,8 @@ export { saleEligibilityMaintenanceTasks } from './application/eligibility-maint
 export type { EligibilityCopyPut, MemberCodeDirectory, SaleEligibilityCopy, SaleEligibilityFileMac } from './domain/eligibility-ports.js';
 export { MemberCodeLookupFailed } from './domain/eligibility-ports.js';
 export { GrpcImageProcessing } from './adapters/image-processing-client.js';
+export { offImageProcessing, offPublicFileStore, offSeatmapParser } from './adapters/off-media.js';
+export { featureOff } from './application/problems.js';
 export { unavailableImageProcessing } from './adapters/cdn-invalidation.js';
 export { agreedFormat, sniffFormat } from './domain/production-image.js';
 export type { ImageObjectStore, ImageProcessing, ProcessImageKind, ProcessOutcome } from './domain/media-ports.js';

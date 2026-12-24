@@ -16,6 +16,7 @@ export const TEXT = {
   invalid: '좌석맵에 고칠 곳이 있습니다. 아래 표를 보고 고쳐 주세요',
   busy: '지금 저장이 많습니다. 잠시 뒤 다시 저장해 주세요',
   publish: '좌석맵 파일을 잠시 게시할 수 없어 저장하지 않았습니다. 잠시 뒤 다시 저장해 주세요',
+  off: '좌석맵 저장은 아직 열지 않은 기능입니다. 저장하지 않았습니다. 지금 변경은 JSON으로 내보내 보관해 주세요',
   unknown: '저장했는지 확인하지 못했습니다. 다시 불러와 확인해 주세요',
   tooLarge: '좌석맵이 너무 큽니다. 좌석이나 구역을 줄여 주세요',
   notFound: '공연을 찾을 수 없습니다',
@@ -67,6 +68,8 @@ export function failedAnswer(f: Failure, nowMs: number): SaveAnswer {
       // 잠김 둘은 화면을 잠그고 배너로 안내한다(ADR-0264 결정 33)
       if (f.type === 'seatmap-geometry-locked') return { kind: 'locked', text: TEXT.locked };
       if (f.type === 'sale-setting-locked') return { kind: 'locked', text: TEXT.tiersLocked };
+      // 이 환경에서 아직 열지 않은 기능(D25-6). 기다려도 열리지 않으므로 다시 시도 시각을 주지 않는다
+      if (f.type === 'feature-off') return { kind: 'message', text: TEXT.off };
       if (f.type === 'production-suspended') return { kind: 'message', text: TEXT.suspended };
       return { kind: 'unknown', text: TEXT.unknown };
     case 403:

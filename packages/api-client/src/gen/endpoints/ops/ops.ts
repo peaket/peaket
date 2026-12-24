@@ -4595,6 +4595,11 @@ export type createOpsHomeLayoutBannerImageResponse403 = {
   status: 403
 }
 
+export type createOpsHomeLayoutBannerImageResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
 export type createOpsHomeLayoutBannerImageResponse413 = {
   data: ProblemResponse
   status: 413
@@ -4613,7 +4618,7 @@ export type createOpsHomeLayoutBannerImageResponse422 = {
 export type createOpsHomeLayoutBannerImageResponseSuccess = (createOpsHomeLayoutBannerImageResponse201) & {
   headers: Headers;
 };
-export type createOpsHomeLayoutBannerImageResponseError = (createOpsHomeLayoutBannerImageResponse403 | createOpsHomeLayoutBannerImageResponse413 | createOpsHomeLayoutBannerImageResponse415 | createOpsHomeLayoutBannerImageResponse422) & {
+export type createOpsHomeLayoutBannerImageResponseError = (createOpsHomeLayoutBannerImageResponse403 | createOpsHomeLayoutBannerImageResponse409 | createOpsHomeLayoutBannerImageResponse413 | createOpsHomeLayoutBannerImageResponse415 | createOpsHomeLayoutBannerImageResponse422) & {
   headers: Headers;
 };
 

@@ -49,6 +49,17 @@ test('HOT-190 앞 줄이 실패한 뒤 [다시 올리기]해도 서버 상세 �
   assert.deepEqual(s.sent.at(-1), ['B', { kind: 'DETAIL', alt: 'B', order: 0 }]);
 });
 
+test('D25-6 이미지 올리기를 끈 환경이면 첫 장에서 멈추고, 모든 줄이 꺼진 기능 글이며 [다시 올리기]가 열리지 않는다', async () => {
+  const s = fakeServer(new Map([['P', { status: 409, type: 'feature-off', extensions: {} }]]));
+  const out = await uploadImages({ productionId: 'P1', images, fileOf: (k) => files[k], send: s.send, now: () => 1_000 });
+  assert.equal(s.sent.length, 1);
+  assert.equal(out.length, images.length);
+  for (const r of out) {
+    assert.match(r.message, /아직 열지 않은 기능/);
+    assert.equal(canRetry(r, Number.MAX_SAFE_INTEGER), false);
+  }
+});
+
 test('HOT-190 503의 Retry-After는 하한이다: 남은 장은 보내지 않고 그 시각(하한 × (1 + 0~20%))까지 [다시 올리기]를 잠근다', async () => {
   const fail = new Map([['A', { status: 503, type: 'image-processing-unavailable', extensions: {}, retryFloorMs: 30_000 }]]);
   const s = fakeServer(fail);

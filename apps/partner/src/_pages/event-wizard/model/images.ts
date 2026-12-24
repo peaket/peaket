@@ -31,6 +31,7 @@ export const IMAGE_TEXT = {
   altLong: '대체 텍스트는 300자까지 적을 수 있습니다',
   unavailable: '이미지를 잠시 확인할 수 없습니다. 잠시 뒤 다시 올려 주세요',
   failed: '이미지를 올리지 못했습니다. 다시 올려 주세요',
+  off: '이미지 올리기는 아직 열지 않은 기능입니다',
 } as const;
 
 export const imagesOfKind = <T extends { kind: ImageKind }>(list: readonly T[], kind: ImageKind): T[] => list.filter((x) => x.kind === kind);
@@ -216,6 +217,8 @@ export function uploadProblemText(p: { status: number; type: string; extensions:
       if (reason === 'ALT_INVALID') return IMAGE_TEXT.altMissing;
       return IMAGE_TEXT.unreadable;
     }
+    case 'feature-off':
+      return IMAGE_TEXT.off;
     case 'image-processing-unavailable':
       return IMAGE_TEXT.unavailable;
     default:

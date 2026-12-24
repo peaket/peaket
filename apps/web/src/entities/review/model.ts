@@ -187,6 +187,8 @@ export function photoUploadFailure(reason: string | undefined): { message: strin
       return { message: '한 장에 10MB까지 올릴 수 있습니다', retryable: false };
     case 'TOO_SMALL':
       return { message: '사진이 너무 작습니다. 짧은 변이 320px 이상인 사진을 올려 주세요', retryable: false };
+    case 'FEATURE_OFF':
+      return { message: '사진 올리기는 아직 준비 중입니다. 글만 등록할 수 있습니다', retryable: false };
     case 'MALWARE':
       return { message: '올리지 못했습니다. 다시 시도해 주세요', retryable: false };
     default:

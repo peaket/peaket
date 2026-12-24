@@ -43,6 +43,7 @@ import {
 } from '../domain/production-image.js';
 import type { Caller } from './import-seatmap.js';
 import {
+  featureOff,
   imageLimitExceeded,
   imageProcessingUnavailable,
   imageSpecInvalid,
@@ -114,6 +115,10 @@ export class ProductionImages {
 
   async upload(q: { productionId: string; who: Caller; form: UploadForm }): Promise<ProductionImageView> {
     const base = { productionId: q.productionId, accountId: q.who.accountId };
+    if (this.processing.off) {
+      this.#rejected({ ...base, status: 409, reason: 'off' });
+      throw featureOff();
+    }
     if (q.form.files.some((f) => f.size > IMAGE_MAX_BYTES)) {
       this.#rejected({ ...base, status: 413 });
       throw imageTooLarge();
