@@ -177,7 +177,7 @@ describe('ScannerGate 스캔 판정 [GAT-180]', () => {
     expect((await gate.changes(EVENT, 0, 5000, EVENT)).changes).toHaveLength(1);
   });
 
-  test('없는 티켓은 UNKNOWN_TICKET, 취소 티켓은 TICKET_CANCELLED와 AFTER_CANCEL 표시다', async () => {
+  test('없는 티켓은 UNKNOWN_TICKET, 취소 티켓은 AFTER_CANCEL 표시다', async () => {
     const unknown = await gate.scans({ eventIdRaw: EVENT, sessionEventId: EVENT, deviceId: DEVICE, staffAccountId: ACCOUNT, sessionId: SESSION, body: [scan({ ticketId: '0190f3a1-7c2e-7a00-8000-000000000099' })] });
     expect(unknown.flags).toEqual([]);
     const cancelled = await gate.scans({ eventIdRaw: EVENT, sessionEventId: EVENT, deviceId: DEVICE, staffAccountId: ACCOUNT, sessionId: SESSION, body: [scan({ ticketId: TICKET_CANCELLED })] });
@@ -251,6 +251,21 @@ describe('R-610 C1-03·C1-04 중복 입장·취소 시각', () => {
     expect(second.flags).toEqual([expect.objectContaining({ kind: 'DUPLICATE' })]);
     expect(store.scans.get(early.id)).toMatchObject({ result: 'PASS' });
     expect(store.scans.get(late.id)).toMatchObject({ result: 'REJECT', reason: 'ALREADY_IN', flag: 'DUPLICATE' });
+  });
+
+  test('O-T16 취소를 모르는 스캐너가 들여보낸 기록은 입장으로 세고 AFTER_CANCEL을 달며, 스캐너가 거절한 기록과 두 번째 입장은 거절로 남긴다(ADR-0545)', async () => {
+    const up = (over: Record<string, unknown>) => {
+      const s = scan({ ticketId: TICKET_CANCELLED, ...over });
+      return gate.scans({ eventIdRaw: EVENT, sessionEventId: EVENT, deviceId: DEVICE, staffAccountId: ACCOUNT, sessionId: SESSION, body: [s] }).then((r) => ({ id: s.id, kinds: r.flags.map((f) => f.kind) }));
+    };
+    const refused = await up({ result: 'REJECT', reason: 'TICKET_CANCELLED' });
+    expect(store.scans.get(refused.id)).toMatchObject({ result: 'REJECT', reason: 'TICKET_CANCELLED' });
+    const letIn = await up({ scannedAtDevice: new Date(NOW + 30_000).toISOString() });
+    expect(letIn.kinds).toEqual(['AFTER_CANCEL']);
+    expect(store.scans.get(letIn.id)).toMatchObject({ result: 'PASS' });
+    expect(store.scans.get(letIn.id)!.reason).toBeUndefined();
+    const again = await up({ scannedAtDevice: new Date(NOW + 60_000).toISOString() });
+    expect(store.scans.get(again.id)).toMatchObject({ result: 'REJECT', reason: 'TICKET_CANCELLED' });
   });
 
   test('취소 접수 시각보다 이른 입장은 PASS이고, 그 뒤 입장만 TICKET_CANCELLED·AFTER_CANCEL이다', async () => {

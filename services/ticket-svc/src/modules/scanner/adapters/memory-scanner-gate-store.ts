@@ -311,9 +311,14 @@ export class MemoryScannerGateStore implements ScannerGateStore {
         result = 'REJECT';
         reason = 'UNKNOWN_TICKET';
       } else if ((ticket.status === 'CANCEL_REQUESTED' || ticket.status === 'REFUNDED' || ticket.status === 'VOIDED') && !cancelledAfter) {
-        result = 'REJECT';
-        reason = 'TICKET_CANCELLED';
         if (scan.direction === 'IN') kinds.push('AFTER_CANCEL');
+        // 취소를 모르는 스캐너가 이미 들여보낸 사람은 입장으로 센다: 거절로 두면 '입장 기록 없음'이 되어 환급되고 CS가 취소를 무효로 할 수 없다(ADR-0545).
+        // 스캐너가 거절했거나, 키가 틀렸거나, 앞선 입장이 이미 있거나, 예외 통과(ADR-0521 결정 3)면 거절로 남긴다
+        const letIn = scan.direction === 'IN' && scan.result === 'PASS' && scan.method !== 'VERIFY' && scan.method !== 'OVERRIDE' && !keyBad && !existing.some((s) => s.direction === 'IN' && s.result === 'PASS');
+        if (!letIn) {
+          result = 'REJECT';
+          reason = 'TICKET_CANCELLED';
+        }
       } else if (scan.method === 'VERIFY') {
         result = 'CHECK';
         reason = 'VERIFY_ONLY';

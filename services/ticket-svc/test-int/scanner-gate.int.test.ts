@@ -283,13 +283,15 @@ describe('스캐너 게이트 HTTP·판정 [GAT-180·GAT-190]', () => {
     expect((await database.pool.query('select status, note, resolved_by from gate_flag where id = $1', [flags[0]!.flagId])).rows[0]).toMatchObject({ status: 'SUSPECT', note: '확인 필요', resolved_by: ACCOUNT });
   });
 
-  test('없는 티켓은 REJECT/UNKNOWN_TICKET으로 저장하고, 취소 티켓은 AFTER_CANCEL 표시를 만든다', async () => {
+  test('없는 티켓은 REJECT/UNKNOWN_TICKET으로 저장하고, 취소를 모르고 들여보낸 기록은 입장으로, 스캐너가 거절한 기록은 거절로 남기며 둘 다 AFTER_CANCEL 표시를 만든다(ADR-0545)', async () => {
     const unknown = await post('/v1/scanner/scans', [scan({ ticketId: randomUUID() })]);
     expect(unknown.statusCode).toBe(200);
     const cancelled = await post('/v1/scanner/scans', [scan({ ticketId: TICKET_CANCELLED })]);
     expect(JSON.parse(cancelled.payload).flags).toEqual([expect.objectContaining({ kind: 'AFTER_CANCEL' })]);
-    const rows = (await database.pool.query('select result, reason from scan_event where event_id = $1 and ticket_id = $2', [EVENT, TICKET_CANCELLED])).rows;
-    expect(rows[0]).toMatchObject({ result: 'REJECT', reason: 'TICKET_CANCELLED' });
+    const refused = await post('/v1/scanner/scans', [scan({ ticketId: TICKET_CANCELLED, result: 'REJECT', reason: 'TICKET_CANCELLED' })]);
+    expect(JSON.parse(refused.payload).flags).toEqual([expect.objectContaining({ kind: 'AFTER_CANCEL' })]);
+    const rows = (await database.pool.query('select result, reason from scan_event where event_id = $1 and ticket_id = $2 order by device_seq', [EVENT, TICKET_CANCELLED])).rows;
+    expect(rows).toEqual([{ result: 'PASS', reason: null }, { result: 'REJECT', reason: 'TICKET_CANCELLED' }]);
   });
 
   test('예외 통과는 메모와 OVERRIDE_REVIEW를 남기고, 취소 시각보다 이른 입장은 PASS다(C1-01·C1-04)', async () => {
@@ -305,6 +307,32 @@ describe('스캐너 게이트 HTTP·판정 [GAT-180·GAT-190]', () => {
     expect(JSON.parse((await post('/v1/scanner/scans', [after])).payload).flags).toEqual([expect.objectContaining({ kind: 'AFTER_CANCEL' })]);
     const rows = (await database.pool.query('select result, reason from scan_event where ticket_id = $1 order by scanned_at_device', [TICKET_CANCELLED_AFTER])).rows;
     expect(rows).toEqual([{ result: 'PASS', reason: null }, { result: 'REJECT', reason: 'TICKET_CANCELLED' }]);
+  });
+
+  test('O-T16 입장 시작 뒤 취소: 폐기 목록에 바로 오르고, 오프라인으로 통과시킨 기록은 올린 뒤 AFTER_CANCEL 표시가 붙으며, CS 확인이 취소를 무효로 확정한다', async () => {
+    const [orderId, cancellationId, seatId] = [randomUUID(), randomUUID(), randomUUID()];
+    const issued = await ticketSvc.issue({ orderId, eventId: EVENT, payerAccountId: ACCOUNT, seatIds: [seatId], issueGeneration: 0, eventStartsAtMs: NOW + 3_600_000 });
+    const ticketId = issued.tickets[0]!.ticketId;
+    await database.pool.query("update ticket set gate_zone = '동문' where id = $1", [ticketId]);
+    // 오프라인 단말이 마지막으로 받은 번호
+    const known = (JSON.parse((await get(`/v1/scanner/events/${EVENT}/package`)).payload) as { lastSeq: number }).lastSeq;
+
+    await ticketSvc.cancel({ orderId, ticketIds: [ticketId], requestedByAccountId: ACCOUNT, cancellationId, nowMs: NOW });
+    const after = JSON.parse((await get(`/v1/scanner/events/${EVENT}/changes?after=${known}`)).payload) as { changes: { kind: string; payload?: { ticketId?: string; status?: string } }[] };
+    expect(JSON.stringify(after.changes.filter((c) => c.kind === 'TICKET_STATUS'))).toContain(ticketId);
+
+    const offline = scan({ ticketId, knownSeq: known, scannedAtDevice: new Date(NOW + 30_000).toISOString() });
+    const up = await post('/v1/scanner/scans', [offline]);
+    expect(up.statusCode, up.payload).toBe(200);
+    expect(JSON.parse(up.payload).flags).toEqual([expect.objectContaining({ kind: 'AFTER_CANCEL', status: 'OPEN' })]);
+
+    // 들여보낸 사람은 입장으로 센다: 마감 뒤 환급 실행기가 이 답으로 환급을 멈추고 CS 건을 연다(transfer-refund §3.1 ②, ADR-0545)
+    expect(await ticketSvc.entryRecords([ticketId])).toEqual([{ ticketId, found: true, entered: true, firstEnteredAtMs: NOW + 30_000 }]);
+
+    const voided = await ticketSvc.voidOrderTickets({ orderId, eventId: EVENT, issueGeneration: 0, ticketIds: [ticketId], nowMs: NOW + 60_000 });
+    // 입장 시작 뒤의 취소는 접수 때 이미 VOIDED라 새로 바꿀 표가 없다. 입장 한 건을 알려 CS의 무효 확정이 이어진다
+    expect(voided).toEqual({ voided: 0, alreadyEntered: 1 });
+    expect((await database.pool.query('select status from ticket where id = $1', [ticketId])).rows[0]).toEqual({ status: 'VOIDED' });
   });
 
   test('이상 표시 목록·확인은 gate_lead만 되고 gate_staff는 403이다', async () => {
