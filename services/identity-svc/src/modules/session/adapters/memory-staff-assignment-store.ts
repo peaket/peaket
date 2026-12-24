@@ -364,7 +364,8 @@ export class MemoryStaffAssignmentStore implements StaffAssignmentStore {
         approvedAtMs: s.approvedAtMs ?? 0,
         expiresAtMs: s.expiresAt,
         lastSeenAtMs: s.lastSeenAtMs ?? null,
-      }));
+      }))
+      .sort((a, b) => b.approvedAtMs - a.approvedAtMs);
   }
 
   async endOwnScannerSession(i: { accountId: string; scannerSessionId: string; nowMs: number; reauth: { jti: string; expiresAtMs: number } }): Promise<EndOwnScannerSessionResult> {

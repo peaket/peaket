@@ -129,6 +129,33 @@ describe('device authorization HTTP [GAT-220]', () => {
     }
   });
 
+  test('[ASVS v5.0.0-10.4.4] [ASVS v5.0.0-10.4.10] 토큰 경로는 기기 코드만 받는다: 비밀번호·다른 grant 칸은 400이고, 기기 증명이 없으면 기기 코드가 맞아도 400이다', async () => {
+    const path = '/v1/scanner/token';
+    const post = async (payload: unknown, withProof: boolean, jti: string) =>
+      svc.http.inject({ method: 'POST', url: path, headers: { ...baseHeaders(), ...(withProof ? { dpop: await proof('POST', url(path), jti) } : {}) }, payload: JSON.stringify(payload) });
+    const started = await svc.http.inject({
+      method: 'POST',
+      url: '/v1/scanner/device-authorizations',
+      headers: { ...baseHeaders(), dpop: await proof('POST', url('/v1/scanner/device-authorizations'), 'grant-0') },
+      payload: '{}',
+    });
+    const { deviceCode } = JSON.parse(started.payload) as { deviceCode: string };
+    for (const [i, body] of [
+      { grant_type: 'password', username: 'staff@peaket.example', password: 'x' },
+      { deviceCode, grant_type: 'password' },
+      { deviceCode, scope: 'ops' },
+      {},
+    ].entries()) {
+      const r = await post(body, true, `grant-${i + 1}`);
+      expect({ body: Object.keys(body), status: r.statusCode, error: (JSON.parse(r.payload) as { error?: string }).error }).toEqual({ body: Object.keys(body), status: 400, error: undefined });
+    }
+    const noProof = await post({ deviceCode }, false, '');
+    expect(noProof.statusCode).toBe(400);
+    expect(JSON.parse(noProof.payload)).toMatchObject({ type: 'https://peaket.example/problems/invalid-dpop-proof' });
+    // 같은 코드는 증명이 있으면 승인 대기 답을 받는다(위 거절이 코드 탓이 아니다)
+    expect(JSON.parse((await post({ deviceCode }, true, 'grant-9')).payload)).toMatchObject({ error: 'authorization_pending' });
+  });
+
   test('C2-06 ③ 사용자 코드를 잡지 못하면 409 user-code-unavailable로 다시 받게 한다', async () => {
     const failing = {
       save: async () => false,

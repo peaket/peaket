@@ -91,7 +91,7 @@ describe('GET /v1/identity/scanner-sessions(I-T89 ①②)', () => {
     expect(JSON.parse(r.body)).toEqual({ items: [] });
   });
 
-  test('I-T89 ① 살아 있는 세션 한 줄의 여덟 칸이 저장한 값과 같고 스태프 토큰·기기 키·기기 ID는 없다', async () => {
+  test('I-T89 ① [ASVS v5.0.0-10.1.1] 살아 있는 세션 한 줄의 여덟 칸이 저장한 값과 같고 스태프 토큰·기기 키·기기 ID는 없다', async () => {
     const s = await login('scn-one');
     const seeded = await seedScanner(s, { deviceName: '서문-11', role: 'gate_staff', proxy: true });
     const seen = svc.clock.now() + 90_000;

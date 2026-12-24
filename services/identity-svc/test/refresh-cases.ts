@@ -126,7 +126,7 @@ export function refreshCases(name: string, make: () => Promise<RefreshStoreUnder
       expect(await t.isTerminated(s.sessionId)).toBe(true);
     });
 
-    test('I-T4_모르는토큰·끝난세션·만료된세션은_INVALID다', async () => {
+    test('I-T4_[ASVS v5.0.0-7.6.1]_모르는토큰·끝난세션·만료된세션은_INVALID다', async () => {
       const t = await make();
       const k = await kit(t.store);
       expect(await k.refresh.run({ refreshToken: 'x'.repeat(43) })).toEqual({ result: 'INVALID' });

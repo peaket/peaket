@@ -321,7 +321,7 @@ describe('관리 계정 초대 수락(BOT-152, BAT-046 서버 몫)', () => {
     expect(ok.payload).not.toContain('seed');
   });
 
-  test('BOT-152 ⑥ partner_admin은 패스키 없이 활성화되지 않고(409), 패스키 등록 뒤 완료는 204이며 계정·토큰·단계가 정리되고 세션은 만들지 않는다 [ASVS v5.0.0-6.3.3]', async () => {
+  test('BOT-152 ⑥ [ASVS v5.0.0-6.4.3] partner_admin은 패스키 없이 활성화되지 않고(409), 패스키 등록 뒤 완료는 204이며 계정·토큰·단계가 정리되고 세션은 만들지 않는다 [ASVS v5.0.0-6.3.3]', async () => {
     const a = await invite('partner_admin', { email: 'complete-pa@stella.example' });
     const step = stepOf(await start('partner', a.token));
     // 비밀번호 전·TOTP 확인 전에는 완료할 수 없다(RV096-03)
@@ -381,7 +381,7 @@ describe('관리 계정 초대 수락(BOT-152, BAT-046 서버 몫)', () => {
     }
   });
 
-  test('BOT-152 ⑧ 초대 링크로 다시 시작하면 앞서 넣은 비밀번호·대기 시드·복구 코드·패스키를 지우고 처음(비밀번호)부터 한다', async () => {
+  test('BOT-152 ⑧ [ASVS v5.0.0-6.4.3] 초대 링크로 다시 시작하면 앞서 넣은 비밀번호·대기 시드·복구 코드·패스키를 지우고 처음(비밀번호)부터 한다', async () => {
     const a = await invite('partner_admin', { email: 'restart@stella.example' });
     const step1 = stepOf(await start('partner', a.token));
     expect((await setPassword('partner', step1)).statusCode).toBe(200);

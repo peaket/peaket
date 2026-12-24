@@ -58,7 +58,7 @@ afterAll(async () => {
 });
 
 describe('O-T28 ① 부스 본인확인 대조', () => {
-  test('O-T28 ① 대조 목적 동의가 없으면 422이고 시작하지 않는다', async () => {
+  test('I-T40 O-T28 ① 대조 목적 동의가 없으면 422이고 시작하지 않는다', async () => {
     const s = await login();
     await verifyFirst(s.accountId, 'holder-consent');
     const r = await boothStart(s, { ticketId: TICKET, consent: false });
@@ -73,7 +73,7 @@ describe('O-T28 ① 부스 본인확인 대조', () => {
     expect(JSON.parse(r.payload)).toMatchObject({ type: 'https://peaket.example/problems/booth-mismatch', status: 409 });
   });
 
-  test('O-T28 ① 결과가 다른 사람이면 409 booth-mismatch이고 토큰이 없으며, ci_matched=false 행만 남는다', async () => {
+  test('I-T40 O-T28 ① 결과가 다른 사람이면 409 booth-mismatch이고 토큰이 없으며, ci_matched=false 행만 남는다', async () => {
     const s = await login();
     await verifyFirst(s.accountId, 'holder-mismatch');
     const st = await boothStart(s, { ticketId: TICKET, consent: true });
@@ -86,7 +86,7 @@ describe('O-T28 ① 부스 본인확인 대조', () => {
     expect((JSON.parse(r.payload) as { resultToken?: string }).resultToken).toBeUndefined();
   });
 
-  test('O-T28 ① 결과가 같은 사람이면 resultToken(5분, 계정·티켓 묶임)이 나오고 연계정보·토큰 원문은 저장하지 않는다', async () => {
+  test('I-T40 O-T28 ① 결과가 같은 사람이면 resultToken(5분, 계정·티켓 묶임)이 나오고 연계정보·토큰 원문은 저장하지 않는다', async () => {
     const s = await login();
     await verifyFirst(s.accountId, 'holder-match');
     const st = await boothStart(s, { ticketId: TICKET, consent: true });

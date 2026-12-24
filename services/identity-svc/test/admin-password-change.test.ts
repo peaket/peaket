@@ -109,6 +109,14 @@ describe('비밀번호만 맞은 로그인(auth-controls §2.1 C7, AC-T4)', () =
     expect(await t.store.purgeLoginSteps(t.clock.now() - 48 * 60 * M)).toBeGreaterThan(0);
   });
 
+  test('[ASVS v5.0.0-6.2.10]_비밀번호를2년동안바꾸지않아도_주기만으로바꾸기를요구하지않는다', async () => {
+    const t = await harness();
+    t.clock.advance(2 * 365 * 24 * 60 * M);
+    const s = await t.login('203.0.113.10', 'dev-a');
+    expect(decodeJwt(s.accessToken).scope).toBeUndefined();
+    expect(t.store.peek(PARTNER)!.passwordChangeRequired).toBe(false);
+  });
+
   test('AC-T4_다음로그인세션은password_change스코프하나이고_비밀번호를바꾸면다른세션이모두끝나고스코프없는새토큰을준다', async () => {
     const t = await harness();
     const before = await t.login('203.0.113.10', 'dev-a');
@@ -139,7 +147,7 @@ describe('비밀번호만 맞은 로그인(auth-controls §2.1 C7, AC-T4)', () =
 });
 
 describe('비밀번호 바꾸기(auth-controls §3.5·§4)', () => {
-  test('지금비밀번호가틀리면로그인실패처럼세고_새비밀번호가정책에걸리면이유를주며_보호잠금이면막는다', async () => {
+  test('[ASVS v5.0.0-6.2.2]_[ASVS v5.0.0-6.2.3]_지금비밀번호가틀리면로그인실패처럼세고_새비밀번호가정책에걸리면이유를주며_보호잠금이면막는다', async () => {
     const t = await harness();
     const s = await t.login();
     const wrong = await t.change.run({ aud: 'partner', accountId: PARTNER, sessionId: s.sessionId, scopes: [], currentPassword: 'nope', newPassword: NEW_PW, ip: '203.0.113.10' });
@@ -264,7 +272,7 @@ describe('관리 경로 역할 확인(GetAdminAuthz, ADR-0172)', () => {
     expect((await t.authz.getAdminAuthz({ adminAccountId: PARTNER, sessionId: b.sessionId })).valid).toBe(false);
   });
 
-  test('살아있는그계정의관리세션이면역할과테넌트이고_끝났거나유휴·절대만료이거나다른계정의세션이면valid가아니다 [ASVS v5.0.0-8.2.1]', async () => {
+  test('I-T12_살아있는그계정의관리세션이면역할과테넌트이고_끝났거나유휴·절대만료이거나다른계정의세션이면valid가아니다 [ASVS v5.0.0-8.2.1]', async () => {
     const t = await harness();
     const s = await t.login();
     expect(await t.authz.getAdminAuthz({ adminAccountId: PARTNER, sessionId: s.sessionId })).toEqual({ valid: true, role: 'partner_admin', tenantId: '0190f3a1-7c2e-7a00-8000-000000000001' });

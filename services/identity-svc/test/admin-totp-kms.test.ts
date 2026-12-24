@@ -86,7 +86,7 @@ describe('admin-totp 봉투 암호화의 KMS 계약', () => {
     expect(kms.decryptPlaintext.every((b) => b === 0)).toBe(true);
   });
 
-  test('F-09-9 KMS ⑦ admin-totp 봉투는 다른 계정 ID로 열면 가짜 KMS가 같은 데이터 키를 줘도 GCM이 거절한다', async () => {
+  test('F-09-9 KMS ⑦ [ASVS v5.0.0-11.3.2] [ASVS v5.0.0-11.3.3] admin-totp 봉투는 다른 계정 ID로 열면 가짜 KMS가 같은 데이터 키를 줘도 GCM이 거절한다', async () => {
     const kms = dataKeyKms();
     const cipher = new KmsTotpSeedCipher(kms.client, SEOUL_KEY);
     const sealed = await cipher.encrypt(ACCOUNT, SEED);

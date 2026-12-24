@@ -45,7 +45,7 @@ test('SCR-002 201 본문(PreverifyResult)을 읽는다. 꼴이 틀리면 null', 
   assert.equal(preverifyFromResponse(null, NOW), null);
 });
 
-test('SCR-002 사전 검증 오류: 본인확인 전 403은 본인확인, 404는 대기열 미개방, 400·403·428은 사람 확인 실패, 503·429·연결 실패는 하한 위 지터 뒤 다시, 401은 로그인', () => {
+test('I-T7 SCR-002 사전 검증 오류: 본인확인 전 403은 본인확인, 404는 대기열 미개방, 400·403·428은 사람 확인 실패, 503·429·연결 실패는 하한 위 지터 뒤 다시, 401은 로그인', () => {
   const err = (status, type, retryAfter = null) => Object.assign(new Error('x'), { name: 'ApiError', status, type, retryAfter });
   const r = () => 0.5;
   assert.deepEqual(outcomeOfError(err(403, 'identity-verification-required'), r), { kind: 'verify' });

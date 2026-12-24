@@ -171,7 +171,7 @@ describe('기기 승인 PostgreSQL·Valkey [GAT-220]', () => {
     expect(rows.rows[0].n).toBe(1);
   });
 
-  test('탈퇴·병합된 계정의 배정을 끝내고 세션 종료 사유를 남긴다', async () => {
+  test('탈퇴·병합된 계정의 배정을 끝내고 세션 종료 사유를 남긴다 [ASVS v5.0.0-7.1.3] [ASVS v5.0.0-7.4.2]', async () => {
     for (const [accountId, deviceId, assignmentId, status] of [
       [OTHER, OTHER_DEVICE, OTHER_ASSIGN, 'DELETED'],
       [MERGED_ACCOUNT, MERGED_DEVICE, MERGED_ASSIGN, 'MERGED'],
@@ -385,7 +385,7 @@ describe('기기 승인 PostgreSQL·Valkey [GAT-220]', () => {
     expect((error as { cause?: { code?: string; constraint?: string } }).cause).toMatchObject({ code: '23505', constraint: 'scanner_session_pkey' });
   });
 
-  test('기기 폐기 세션 종료는 scanner_session을 끝내고 DEVICE_REVOKED Outbox를 남긴다', async () => {
+  test('기기 폐기 세션 종료는 scanner_session을 끝내고 DEVICE_REVOKED Outbox를 남긴다 [ASVS v5.0.0-7.4.5]', async () => {
     const device = randomUUID();
     const session = randomUUID();
     await database.pool.query(

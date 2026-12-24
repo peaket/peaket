@@ -41,7 +41,7 @@ const proposalOf = (o: Awaited<ReturnType<Awaited<ReturnType<typeof setup>>['log
 };
 
 describe('가입 때 연결 제안(I-T29)', () => {
-  test('I-T29_검증이메일이같은활성계정이정확히하나면_세션대신연결제안이고계정을만들지않는다(대소문자·앞뒤공백은같게본다)', async () => {
+  test('I-T1·I-T29_검증이메일이같은활성계정이정확히하나면_세션대신연결제안이고계정을만들지않는다(대소문자·앞뒤공백은같게본다)', async () => {
     const t = await setup();
     const a = sessionOf(await t.login('kakao', 'k-1', 'fan@peaket.test', true));
     const before = t.sessions.accountCount();
@@ -60,7 +60,7 @@ describe('가입 때 연결 제안(I-T29)', () => {
     expect(a.accountId).toBeTruthy();
   });
 
-  test('I-T29_이메일이검증되지않았거나·같은이메일계정이여럿이거나·대상이활성이아니거나·대상의이메일이검증되지않았거나·대상이그제공자를이미가졌으면_제안없이새계정이다', async () => {
+  test('I-T1·I-T29_이메일이검증되지않았거나·같은이메일계정이여럿이거나·대상이활성이아니거나·대상의이메일이검증되지않았거나·대상이그제공자를이미가졌으면_제안없이새계정이다', async () => {
     const t = await setup();
     sessionOf(await t.login('kakao', 'k-1', 'one@peaket.test', true));
     // 새 제공자가 검증 이메일을 주지 않았다(네이버는 늘 false)

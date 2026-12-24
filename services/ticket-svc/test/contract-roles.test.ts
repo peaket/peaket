@@ -2,7 +2,7 @@
 // 정본: docs/security/authz-matrix.md §5.1 '서비스 가드의 시험은 이 칸에서 만든다', §5.5.
 // 컨트롤러 파일을 모두 읽어 실제 @Roles 값을 꺼내므로, 새 처리기가 계약보다 넓은 역할을 받으면 여기서 실패한다.
 import 'reflect-metadata';
-import { readFileSync } from 'node:fs';
+import { readdirSync, readFileSync } from 'node:fs';
 import { RequestMethod } from '@nestjs/common';
 import { METHOD_METADATA, PATH_METADATA } from '@nestjs/common/constants.js';
 import { describe, expect, test } from 'vitest';
@@ -32,9 +32,11 @@ function contractRoles(): Map<string, string[]> {
 
 type Handler = { key: string; roles: string[] };
 
-function handlers(): Handler[] {
-  const files = import.meta.glob('../src/**/*.controller.ts', { eager: true }) as Record<string, Record<string, unknown>>;
-  const controllers = new Set(Object.values(files).flatMap((m) => Object.values(m)).filter((v): v is new () => object => typeof v === 'function' && Reflect.hasMetadata(PATH_METADATA, v)));
+async function handlers(): Promise<Handler[]> {
+  const src = new URL('../src/', import.meta.url);
+  const files = readdirSync(src, { recursive: true, encoding: 'utf8' }).filter((f) => f.endsWith('.controller.ts'));
+  const modules = await Promise.all(files.map((f) => import(new URL(f.replaceAll('\\', '/'), src).href) as Promise<Record<string, unknown>>));
+  const controllers = new Set(modules.flatMap((m) => Object.values(m)).filter((v): v is new () => object => typeof v === 'function' && Reflect.hasMetadata(PATH_METADATA, v)));
   const out: Handler[] = [];
   for (const c of controllers) {
     const bases = [Reflect.getMetadata(PATH_METADATA, c) as string | string[]].flat();
@@ -55,11 +57,11 @@ function handlers(): Handler[] {
   return out;
 }
 
-describe('처리기의 허용 역할은 계약과 같다(authz-matrix §5.5)', () => {
+describe('처리기의 허용 역할은 계약과 같다(authz-matrix §5.5)', async () => {
   const contract = contractRoles();
-  const all = handlers();
+  const all = await handlers();
 
-  test('AZ-T1 계약에 있는 ticket 처리기는 x-peaket-roles와 같은 역할만 받는다', () => {
+  test('AZ-T1 [ASVS v5.0.0-8.1.1] 계약에 있는 ticket 처리기는 x-peaket-roles와 같은 역할만 받는다', () => {
     const inContract = all.filter((h) => contract.has(h.key));
     expect(inContract.length).toBeGreaterThan(30);
     const wrong = inContract.filter((h) => h.roles.join() !== contract.get(h.key)!.join());

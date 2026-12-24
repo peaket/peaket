@@ -16,7 +16,7 @@ async function signer() {
 }
 
 describe('현장 스태프 토큰 [GAT-220]', () => {
-  test('I-T39 ② cnf.jkt·회차·세션을 묶고 만료는 역할 유효 끝이다', async () => {
+  test('I-T39 ② I-T70 ① cnf.jkt·회차·세션을 묶고 만료는 역할 유효 끝이다 [ASVS v5.0.0-7.1.1] [ASVS v5.0.0-7.3.2] [ASVS v5.0.0-10.3.3] [ASVS v5.0.0-10.4.11] [ASVS v5.0.0-10.4.14]', async () => {
     const { signer: s, publicKey } = await signer();
     const jkt = 'A'.repeat(43);
     const expiresAtMs = NOW + 2 * 3_600_000;
@@ -27,9 +27,10 @@ describe('현장 스태프 토큰 [GAT-220]', () => {
     expect(payload.exp! * 1000).toBe(expiresAtMs);
     expect(token.expiresAt).toBe(expiresAtMs);
     expect(payload.role).toBeUndefined();
+    expect(payload.tid).toBeUndefined();
   });
 
-  test('역할 유효 끝이 지났으면 토큰을 만들지 않는다', async () => {
+  test('역할 유효 끝이 지났으면 토큰을 만들지 않는다 [ASVS v5.0.0-7.6.1]', async () => {
     const { signer: s } = await signer();
     await expect(s.staff({ accountId: 'acc-1', scannerSessionId: 'ss-1', eventId: 'ev-1', jkt: 'A'.repeat(43), expiresAtMs: NOW }, NOW)).rejects.toThrow(/만료/);
   });

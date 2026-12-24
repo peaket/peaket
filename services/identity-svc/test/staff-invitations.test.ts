@@ -70,7 +70,7 @@ describe('StaffInvitations [GAT-210]', () => {
     await expect(invitations.lookup(TOKEN)).rejects.toMatchObject({ code: 'INVITATION_INVALID' });
   });
 
-  test('I-T21 수락은 검증 이메일 일치·두 동의·같은 동의 판을 요구하고, 성공하면 ASSIGNED가 된다', async () => {
+  test('I-T21 [ASVS v5.0.0-2.2.3] 수락은 검증 이메일 일치·두 동의·같은 동의 판을 요구하고, 성공하면 ASSIGNED가 된다', async () => {
     // 제공자가 검증 표시를 주지 않은 이메일은 '검증 이메일 없음'이다(ADR-0362 결정 4, I-T91 ⑤)
     store.accounts.set(ACCOUNT, { email: 'staff@example.com', verified: false });
     await expect(invitations.accept(accept())).rejects.toMatchObject({ code: 'EMAIL_UNVERIFIED' });

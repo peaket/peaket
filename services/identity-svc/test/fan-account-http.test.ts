@@ -72,7 +72,7 @@ describe('POST /v1/identity/access-tokens의 ended(I-T78)', () => {
 });
 
 describe('가입 마무리·닉네임 확인·가입 취소의 REST(I-T79~I-T81)', () => {
-  test('I-T79_①⑥ 성공은 200과 새 요약이고 no-store다, 다시 보내면 409다 [ASVS v5.0.0-14.3.2]', async () => {
+  test('I-T79_①⑥ 성공은 200과 새 요약이고 no-store다, 다시 보내면 409다 [ASVS v5.0.0-14.2.2] [ASVS v5.0.0-14.3.2]', async () => {
     const s = await login('su-1');
     const r = await send(SIGNUP, fan(s), { ...FORM, nickname: 'Peaket 팬' });
     expect(r.statusCode).toBe(200);

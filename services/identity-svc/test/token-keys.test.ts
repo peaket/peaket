@@ -39,7 +39,7 @@ describe('토큰 서명 키 셋', () => {
     await expect(verifyAt(NOW + 15 * 60_000 + 86_400_001)).rejects.toThrow();
   });
 
-  test('secrets-and-keys_공개키묶음에는_개인키값이없고_ES256서명용만싣는다', async () => {
+  test('secrets-and-keys_[ASVS v5.0.0-11.6.1]_공개키묶음에는_개인키값이없고_ES256서명용만싣는다', async () => {
     const old = await fanKey();
     const ring = await TokenKeyRing.fromEnv(await env({ PEAKET_FAN_TOKEN_KEY_PREVIOUS: JSON.stringify(old.publicJwk), PEAKET_FAN_TOKEN_KEY_PREVIOUS_UNTIL: new Date(NOW + 1).toISOString() }));
     for (const k of ring.jwks('fan', NOW).keys) {

@@ -41,6 +41,15 @@ describe('CheckScannerSession(GAT-170)', () => {
     await expect(check.run({ scannerSessionId: 'ss-1', deviceId: 'dev-1' })).resolves.toMatchObject({ valid: true, role: 'gate_staff', eventId: 'ev-1', assignmentId: 'a-1', proxy: false });
   });
 
+  test('[ASVS v5.0.0-7.3.1] 오래 쉬어도 역할 유효 끝까지는 세션이 이어지고(유휴 만료 없음, identity §6.1), 그 끝에서 무효가 된다', async () => {
+    const { check, clock } = world();
+    expect((await check.run({ scannerSessionId: 'ss-1', deviceId: 'dev-1' })).valid).toBe(true);
+    clock.advance(HOUR - 1);
+    expect((await check.run({ scannerSessionId: 'ss-1', deviceId: 'dev-1' })).valid).toBe(true);
+    clock.advance(1);
+    expect((await check.run({ scannerSessionId: 'ss-1', deviceId: 'dev-1' })).valid).toBe(false);
+  });
+
   test('다른 기기·끝난 세션·만료된 세션은 유효하지 않다', async () => {
     const { check, store, clock } = world();
     expect((await check.run({ scannerSessionId: 'ss-1', deviceId: 'dev-2' })).valid).toBe(false);
@@ -69,7 +78,7 @@ describe('CheckScannerSession(GAT-170)', () => {
     expect((await check.run({ scannerSessionId: 'ss-1', deviceId: 'dev-1' })).valid).toBe(false);
   });
 
-  test('탈퇴·병합된 계정의 세션은 배정 유효 시간이 남아도 무효다', async () => {
+  test('[ASVS v5.0.0-7.4.2] 탈퇴·병합된 계정의 세션은 배정 유효 시간이 남아도 무효다', async () => {
     const { check, store } = world();
     store.accounts.set('acc-1', { verified: true, status: 'DELETED' });
     expect((await check.run({ scannerSessionId: 'ss-1', deviceId: 'dev-1' })).valid).toBe(false);

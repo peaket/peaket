@@ -88,7 +88,7 @@ const outboxOf = (t: { sessions: MemorySessionStore }, accountId: string) =>
     });
 
 describe('화면용 기기 이름(I-T76)', () => {
-  test("I-T76_User-Agent에서정해진낱말의'브라우저 · 운영체제'만뽑는다", () => {
+  test("I-T76①_User-Agent에서정해진낱말의'브라우저 · 운영체제'만뽑는다", () => {
     expect(deviceLabelOf(UA.chromeWindows)).toBe('Chrome · Windows');
     expect(deviceLabelOf(UA.safariIphone)).toBe('Safari · iPhone');
     expect(deviceLabelOf(UA.safariIpad)).toBe('Safari · iPad');
@@ -107,7 +107,7 @@ describe('화면용 기기 이름(I-T76)', () => {
     expect(deviceLabelOf(UA.naverAppAndroid)).toBe('네이버 앱 · Android');
   });
 
-  test('I-T76_모르면null이고_하나만알면그것만이며_원문글자는하나도옮기지않는다', () => {
+  test('I-T76①_모르면null이고_하나만알면그것만이며_원문글자는하나도옮기지않는다', () => {
     expect(deviceLabelOf('')).toBeNull();
     expect(deviceLabelOf(undefined)).toBeNull();
     expect(deviceLabelOf(null)).toBeNull();
@@ -121,7 +121,7 @@ describe('화면용 기기 이름(I-T76)', () => {
     for (const ua of Object.values(UA)) expect(deviceLabelOf(ua)).toMatch(/^[A-Za-z가-힣 ]+( · [A-Za-z]+)?$/);
   });
 
-  test('I-T76_로그인때기기이름만세션에두고_User-Agent원문은저장하지않는다', async () => {
+  test('I-T76①_로그인때기기이름만세션에두고_User-Agent원문은저장하지않는다', async () => {
     const t = await setup();
     const s = await t.login({ sub: 'k-ua', userAgent: UA.samsungAndroid });
     expect(t.sessions.peekSession(s.sessionId)).toMatchObject({ deviceLabel: 'Samsung Internet · Android', lastActiveAt: t.clock.now() });
@@ -129,7 +129,7 @@ describe('화면용 기기 이름(I-T76)', () => {
     expect(JSON.stringify(t.sessions.peekSession(s.sessionId))).not.toContain('28.0');
   });
 
-  test('I-T76_세션이끝나면기기이름을지우고_유휴만료로끝난세션은절대만료뒤정비가지운다', async () => {
+  test('I-T76②③_세션이끝나면기기이름을지우고_유휴만료로끝난세션은절대만료뒤정비가지운다', async () => {
     const t = await setup();
     const a = await t.login({ sub: 'k-label', deviceId: 'dev-1', userAgent: UA.chromeWindows });
     await t.k.end.run({ sessionId: a.sessionId, accountId: a.accountId });
@@ -146,7 +146,7 @@ describe('화면용 기기 이름(I-T76)', () => {
 });
 
 describe('로그인한 기기 목록(I-T74)', () => {
-  test('I-T74_살아있는세션을기기마다한줄로주고_지금이기기가맨앞이며_나머지는마지막활동이늦은순이다 [ASVS v5.0.0-7.5.2] [ASVS v5.0.0-7.1.2]', async () => {
+  test('I-T74_①_살아있는세션을기기마다한줄로주고_지금이기기가맨앞이며_나머지는마지막활동이늦은순이다 [ASVS v5.0.0-7.5.2] [ASVS v5.0.0-7.1.2]', async () => {
     const t = await setup();
     const old = await t.login({ sub: 'k-list', deviceId: 'dev-phone', userAgent: UA.safariIphone });
     t.clock.advance(60_000);
@@ -219,7 +219,7 @@ describe('다른 기기 로그아웃(I-T74)', () => {
     expect(alive(t, third.sessionId)).toBe(true);
   });
 
-  test('I-T74_④_다른계정의세션·끝난세션·없는ID는같은SESSION_NOT_FOUND이고_아무것도끝내지않으며재인증토큰을쓰지않는다 [ASVS v5.0.0-8.2.2]', async () => {
+  test('I-T74_④_AZ-T6_다른계정의세션·끝난세션·없는ID는같은SESSION_NOT_FOUND이고_아무것도끝내지않으며재인증토큰을쓰지않는다 [ASVS v5.0.0-8.2.2]', async () => {
     const t = await setup();
     const stranger = await t.login({ sub: 'k-stranger', deviceId: 'dev-s' });
     const gone = await t.login({ sub: 'k-404', deviceId: 'dev-g' });

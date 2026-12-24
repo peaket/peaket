@@ -77,7 +77,7 @@ describe('팬 계정 요약(I-T77)', () => {
 });
 
 describe('가입 마무리(I-T79)', () => {
-  test('I-T79_① 필수만으로 마치면 요약이 바뀌고 다시 부르면 409다', async () => {
+  test('I-T79_①④ 필수만으로 마치면 요약이 바뀌고 다시 부르면 409다', async () => {
     const t = await setup();
     const s = await t.login('d');
     const r = await t.complete.run({ ...id(s), input: FORM });

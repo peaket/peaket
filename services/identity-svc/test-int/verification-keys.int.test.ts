@@ -54,7 +54,7 @@ type T = Awaited<ReturnType<typeof setup>>;
 const login = (t: T, p: 'kakao' | 'naver' = 'kakao') => t.k.create.run({ idempotencyKey: newKey(), provider: p, providerUserId: `k2-${newKey().slice(0, 10)}`, email: null, deviceId: null });
 const q = async <R>(sql: string, params: unknown[] = []): Promise<R[]> => (await database.pool.query(sql, params)).rows as R[];
 
-test('I-T65_PostgreSQL에서_다른계정시도가시도마다한줄남고_연계정보없이_1년뒤지운다', async () => {
+test('I-T65①②③_PostgreSQL에서_다른계정시도가시도마다한줄남고_연계정보없이_1년뒤지운다', async () => {
   const t = await setup();
   const a = await login(t);
   const b = await login(t, 'naver');
@@ -74,7 +74,7 @@ test('I-T65_PostgreSQL에서_다른계정시도가시도마다한줄남고_연�
   expect(await q('select 1 from identity_conflict_attempt where attempted_account_id = $1', [b.accountId])).toHaveLength(0);
 });
 
-test('ADR0050_PostgreSQL에서_옛판기록으로중복을찾고_다시본인확인하면새판값으로바꾸며pid는그대로다', async () => {
+test('I-T35_ADR0050_PostgreSQL에서_옛판기록으로중복을찾고_다시본인확인하면새판값으로바꾸며pid는그대로다', async () => {
   const t = await setup({ 1: 6 });
   const a = await login(t);
   const person = `ver-${newKey().slice(0, 8)}`;

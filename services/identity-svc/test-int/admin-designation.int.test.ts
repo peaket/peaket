@@ -32,7 +32,7 @@ afterAll(async () => {
 
 const q = async <R>(sql: string, params: unknown[] = []): Promise<R[]> => (await database.pool.query(sql, params)).rows as R[];
 
-test('PostgreSQL에서_조사관과가명정보취급자를같은순간에한계정에주면하나만OK이고다른하나는DESIGNATION_CONFLICT다(대상 행 잠금, I-T66④⑤)', async () => {
+test('PostgreSQL에서_조사관과가명정보취급자를같은순간에한계정에주면하나만OK이고다른하나는DESIGNATION_CONFLICT다(대상 행 잠금, I-T66④⑤, I-T69①, AZ-T15④)', async () => {
   const manage = new ManageAdminAccounts(new DrizzleAdminAccountStore(database, clock), clock);
   const both = await Promise.all([
     manage.designate({ requestId: 'd-1', actedBy: CMD, accountId: CMD2, kind: 'FRAUD_INVESTIGATOR', basis: '지정서 1' }),

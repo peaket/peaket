@@ -94,7 +94,7 @@ export async function startMockOP(port = 0, o = {}) {
   // discoveryIssuer(발견 문서 issuer가 다름), staleAuthTime(다시 묻지 않고 통과), googleAuthTime(구글 콘솔에서 auth_time을 켬)
   // tokenStatus: 토큰 교환을 그 상태로 거절(429·403 한도·차단 흉내), tokenDelayMs: 토큰 응답을 늦춤(시간 초과 흉내),
   // onToken: 토큰 요청이 닿은 순간 부른다(시험이 순서를 기다리고 횟수를 센다), kakaoUserinfoFails: true면 500, 숫자면 그 상태
-  const mode = { wrongIss: false, wrongAud: false, naverIdMismatch: false, badSignature: false, otherNonce: false, expired: false, discoveryIssuer: false, staleAuthTime: false, googleAuthTime: true, kakaoUnverified: false, kakaoUserinfoFails: false, tokenStatus: 0, tokenDelayMs: 0, onToken: null };
+  const mode = { wrongIss: false, wrongAud: false, naverIdMismatch: false, badSignature: false, otherNonce: false, expired: false, discoveryIssuer: false, staleAuthTime: false, googleAuthTime: true, kakaoUnverified: false, kakaoUserinfoFails: false, tokenStatus: 0, tokenDelayMs: 0, onToken: null, onIssue: null };
   /** 제공자마다 마지막 인가 요청의 매개변수(시험이 prompt·claims를 본다) */
   const lastAuthorize = {};
   const rogue = await generateKeyPair('RS256');
@@ -181,6 +181,7 @@ export async function startMockOP(port = 0, o = {}) {
         .sign(mode.badSignature ? rogue.privateKey : keys[p].privateKey);
       const at = b64u(randomBytes(24));
       tokens.set(at, { p, user: c.user });
+      mode.onIssue?.(at, idToken);
       return json({ access_token: at, token_type: 'Bearer', expires_in: 600, id_token: idToken, scope: c.scope });
     }
     if (path === 'userinfo') {

@@ -34,7 +34,7 @@ function harness() {
 }
 
 describe('초대(I-T59의 identity 쪽)', () => {
-  test('I-T59①②_partner_admin이없는파트너사에partner_member는FIRST_PARTNER_ACCOUNT_MUST_BE_ADMIN이고_partner_admin초대는OK이며메일에24시간링크가가고DB에는SHA-256만있다', async () => {
+  test('I-T59①②_[ASVS v5.0.0-6.4.1]_partner_admin이없는파트너사에partner_member는FIRST_PARTNER_ACCOUNT_MUST_BE_ADMIN이고_partner_admin초대는OK이며메일에24시간링크가가고DB에는SHA-256만있다', async () => {
     const t = harness();
     expect((await t.invite(OPR, 'partner_member', 'm1@stella.example', PROMOTER)).result).toBe('FIRST_PARTNER_ACCOUNT_MUST_BE_ADMIN');
     const ok = await t.invite(OPR, 'partner_admin', '  Lead@Stella.Example ', PROMOTER);

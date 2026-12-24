@@ -127,7 +127,7 @@ describe('만 14세 재확인(I-T42)', () => {
 });
 
 describe('다른 계정 시도 기록(I-T65)', () => {
-  test('I-T65_다른계정에서같은본인확인을하면_시도마다한줄이고_같은건다시보내기는줄을더하지않으며_1년뒤지운다', async () => {
+  test('I-T65①②③_다른계정에서같은본인확인을하면_시도마다한줄이고_같은건다시보내기는줄을더하지않으며_1년뒤지운다', async () => {
     const t = await setup();
     const a = await t.login('dup-a');
     const b = await t.login('dup-b', 'naver');

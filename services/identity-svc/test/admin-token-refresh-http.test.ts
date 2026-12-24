@@ -158,7 +158,7 @@ describe('관리 토큰 갱신(I-T46)', () => {
     expect(refreshResults).toContain('partner:reused');
   });
 
-  test('I-T46③_유휴만료(1시간)뒤나절대만료뒤의갱신은401이고_모양이틀리거나없거나다른콘솔쿠키도401이다 [ASVS v5.0.0-7.3.1]', async () => {
+  test('I-T46③_I-T12_유휴만료(1시간)뒤나절대만료뒤의갱신은401이고_모양이틀리거나없거나다른콘솔쿠키도401이다 [ASVS v5.0.0-7.3.1]', async () => {
     const s = await login('ops');
     clock.advance(61 * M);
     expect((await refresh('ops', `${RT.ops}=${s.rt}`)).statusCode).toBe(401);

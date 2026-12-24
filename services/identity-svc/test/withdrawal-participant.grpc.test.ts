@@ -370,7 +370,7 @@ describe('withdrawalParticipantsFromEnv(주소가 없을 때, I-T84 ⑦)', () =>
     ['PEAKET_ENV 키 없음', {}],
     ['PEAKET_ENV 빈 글', { PEAKET_ENV: '' }],
     ['PEAKET_ENV undefined 값', { PEAKET_ENV: undefined }],
-  ])('I-T84⑦_RV-01_%s이고 주소가 없으면 운영으로 보아 늘 답하지 않음(경고 한 줄)이고, 그 참여자로 탈퇴하면 202(DEFERRED)·WITHDRAWAL_PENDING이다 [ASVS v5.0.0-7.4.2]', async (_name, env) => {
+  ])('I-T84⑦_RV-01_%s이고 주소가 없으면 운영으로 보아 늘 답하지 않음(경고 한 줄)이고, 그 참여자로 탈퇴하면 202(DEFERRED)·WITHDRAWAL_PENDING이다', async (_name, env) => {
     const r = withdrawalParticipantsFromEnv(env);
     expect(r.participants).toHaveLength(1);
     expect(r.warnings).toHaveLength(1);

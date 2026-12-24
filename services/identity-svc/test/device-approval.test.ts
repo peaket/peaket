@@ -1,5 +1,6 @@
 // 기기 승인 로그인 시험(BUILD_ORDER GAT-220, identity §6.1, offline-gate §6.1, RFC 8628, I-T22).
 // 기기 코드 발급·승인 화면·승인/거부·토큰 폴링을 메모리 저장소와 가짜 기기 원장으로 본다.
+import { readFileSync } from 'node:fs';
 import { fakeClock, type DpopReplayStore } from '@peaket/platform';
 import { beforeEach, describe, expect, test } from 'vitest';
 import { MemoryDeviceAuthorizations, MemoryDeviceApprovalLimits } from '../src/modules/session/adapters/memory-device-authorizations.js';
@@ -7,8 +8,8 @@ import { MemoryStaffAssignmentStore } from '../src/modules/session/adapters/memo
 import { DeviceApprovals } from '../src/modules/session/application/device-approvals.js';
 import { PollScannerToken } from '../src/modules/session/application/poll-scanner-token.js';
 import { DeviceAuthorizationError, StartDeviceAuthorization } from '../src/modules/session/application/start-device-authorization.js';
-import type { DeviceAuthorizationRecord } from '../src/modules/session/domain/device-approval.js';
-import type { DeviceAuthorizationStore, ScannerDeviceLookupAnswer, ScannerDeviceRegistry, TokenSigner } from '../src/modules/session/domain/ports.js';
+import { type DeviceAuthorizationRecord, newUserCode, USER_CODE_ALPHABET } from '../src/modules/session/domain/device-approval.js';
+import { type DeviceAuthorizationStore, type ScannerDeviceLookupAnswer, type ScannerDeviceRegistry, ScannerRegistryUnavailable, type TokenSigner } from '../src/modules/session/domain/ports.js';
 
 const NOW = Date.parse('2026-11-14T03:00:00.000Z');
 const HOUR = 3_600_000;
@@ -88,7 +89,7 @@ beforeEach(() => {
 });
 
 describe('기기 승인 코드 발급 [GAT-220, I-T22]', () => {
-  test('I-T37 ① ACTIVE 기기만 코드를 받고, 기기당 시간당 10회로 제한한다', async () => {
+  test('I-T37 ① ACTIVE 기기만 코드를 받고, 기기당 시간당 10회로 제한한다 [ASVS v5.0.0-2.1.3] [ASVS v5.0.0-6.6.3] [ASVS v5.0.0-7.2.3]', async () => {
     const w = world();
     const r = await w.start.run({ jkt: JKT });
     expect(r.userCode).toMatch(/^[BCDFGHJKLMNPQRSTVWXZ]{4}-[BCDFGHJKLMNPQRSTVWXZ]{4}$/);
@@ -105,6 +106,18 @@ describe('기기 승인 코드 발급 [GAT-220, I-T22]', () => {
     await expect(w.start.run({ jkt: JKT })).rejects.toMatchObject({ code: 'DEVICE_REVOKED' });
   });
 
+  test('[ASVS v5.0.0-6.5.3] [ASVS v5.0.0-6.5.4] 확인 코드는 서로 다른 20자에서 여덟 자를 고르고(34비트), 기본 난수는 Node crypto다', () => {
+    expect(new Set(USER_CODE_ALPHABET).size).toBe(20);
+    expect(Math.log2(20 ** 8)).toBeGreaterThan(20);
+    // 난수가 준 자리의 글자를 그대로 쓴다: 자리마다 스무 글자가 모두 나올 수 있다
+    for (let at = 0; at < 20; at++) expect(newUserCode((max) => (expect(max).toBe(20), at))).toBe(`${USER_CODE_ALPHABET[at]!.repeat(4)}-${USER_CODE_ALPHABET[at]!.repeat(4)}`);
+    const codes = Array.from({ length: 2_000 }, () => newUserCode());
+    expect(new Set(codes).size).toBe(2_000);
+    const source = readFileSync(new URL('../src/modules/session/domain/device-approval.ts', import.meta.url), 'utf8');
+    expect(source).toMatch(/import \{[^}]*\brandomInt\b[^}]*\} from 'node:crypto'/);
+    expect(source).not.toMatch(/Math\.random/);
+  });
+
   test('미등록 기기와 만료된 코드는 거절한다', async () => {
     const w = world();
     w.registry.answer = { found: false };
@@ -117,7 +130,7 @@ describe('기기 승인 코드 발급 [GAT-220, I-T22]', () => {
 });
 
 describe('기기 승인 화면·승인 [GAT-220, I-T22]', () => {
-  test('그 기기 파트너 회차의 유효 배정만 보인다', async () => {
+  test('그 기기 파트너 회차의 유효 배정만 보인다 [ASVS v5.0.0-6.3.2]', async () => {
     const w = world();
     const s = await started(w);
     const view = await w.approvals.lookup({ userCode: s.userCode.toLowerCase().replace('-', ' '), accountId: ACCOUNT });
@@ -140,7 +153,7 @@ describe('기기 승인 화면·승인 [GAT-220, I-T22]', () => {
     await expect(w.approvals.decide({ userCode: s.userCode, accountId: ACCOUNT, sessionId: 'fan-session', decision: 'APPROVE' })).rejects.toMatchObject({ code: 'OUTSIDE_STAFF_HOURS' });
   });
 
-  test('승인하면 세션을 만들고 이전 세션을 끝낸 뒤 토큰을 준다', async () => {
+  test('I-T57 ① 승인하면 세션을 만들고 이전 세션을 끝낸 뒤 토큰을 준다 [ASVS v5.0.0-6.3.3] [ASVS v5.0.0-7.2.2] [ASVS v5.0.0-7.2.4]', async () => {
     const w = world();
     const s = await started(w);
     await w.approvals.decide({ userCode: s.userCode, accountId: ACCOUNT, sessionId: 'fan-session', decision: 'APPROVE' });
@@ -163,7 +176,7 @@ describe('기기 승인 화면·승인 [GAT-220, I-T22]', () => {
     expect(w.assignments.sessions.get('ss-1')!.terminatedAt).toBe(NOW);
   });
 
-  test('대리 승인은 책임자만 되고 세션 역할은 gate_staff로 낮춘다', async () => {
+  test('대리 승인은 책임자만 되고 세션 역할은 gate_staff로 낮춘다 [ASVS v5.0.0-6.1.3] [ASVS v5.0.0-6.3.4]', async () => {
     const w = world();
     w.assignments.assignments.set('a-1', { ...w.assignments.assignments.get('a-1')!, role: 'gate_lead' });
     const s = await started(w);
@@ -192,7 +205,7 @@ describe('기기 승인 화면·승인 [GAT-220, I-T22]', () => {
     await expect(w.poll.run({ deviceCode: expired.deviceCode, jkt: JKT })).rejects.toMatchObject({ code: 'expired_token' });
   });
 
-  test('I-T39 ③ 다른 키 지문과 승인 뒤 폐기는 토큰을 주지 않는다', async () => {
+  test('I-T39 ③ I-T57 ② 다른 키 지문과 승인 뒤 폐기는 토큰을 주지 않는다 [ASVS v5.0.0-6.6.2] [ASVS v5.0.0-10.1.2]', async () => {
     const w = world();
     const s = await started(w);
     await expect(w.poll.run({ deviceCode: s.deviceCode, jkt: 'B'.repeat(43) })).rejects.toMatchObject({ code: 'expired_token' });
@@ -202,7 +215,21 @@ describe('기기 승인 화면·승인 [GAT-220, I-T22]', () => {
     await expect(w.poll.run({ deviceCode: s.deviceCode, jkt: JKT })).rejects.toMatchObject({ code: 'device_revoked' });
   });
 
-  test('I-T37 ② 승인 시도는 계정당 10분 5회로 제한한다', async () => {
+  test('I-T57 ③ 토큰을 줄 때 기기 원장이 답하지 않으면 토큰 없이 닿지 못함으로 끝나고, 되살아나면 같은 승인으로 토큰을 받는다', async () => {
+    const w = world();
+    const s = await started(w);
+    await w.approvals.decide({ userCode: s.userCode, accountId: ACCOUNT, sessionId: 'fan-session', decision: 'APPROVE' });
+    const byThumbprint = w.registry.byThumbprint.bind(w.registry);
+    w.registry.byThumbprint = async () => {
+      throw new ScannerRegistryUnavailable(new Error('UNAVAILABLE'));
+    };
+    // 받는 층이 503 scanner-auth-unavailable로 옮긴다(scanner-sign-out-http.test.ts)
+    await expect(w.poll.run({ deviceCode: s.deviceCode, jkt: JKT })).rejects.toBeInstanceOf(ScannerRegistryUnavailable);
+    w.registry.byThumbprint = byThumbprint;
+    expect(await w.poll.run({ deviceCode: s.deviceCode, jkt: JKT })).toMatchObject({ token_type: 'DPoP' });
+  });
+
+  test('I-T37 ② 승인 시도는 계정당 10분 5회로 제한한다 [ASVS v5.0.0-6.1.1] [ASVS v5.0.0-6.6.3]', async () => {
     const w = world();
     const s = await started(w);
     for (let i = 0; i < 5; i++) {
@@ -213,7 +240,7 @@ describe('기기 승인 화면·승인 [GAT-220, I-T22]', () => {
     });
   });
 
-  test('배정이 둘 이상이면 assignmentId를 요구하고 두 번째 승인은 ALREADY_HANDLED다', async () => {
+  test('배정이 둘 이상이면 assignmentId를 요구하고 두 번째 승인은 ALREADY_HANDLED다 [ASVS v5.0.0-2.3.1]', async () => {
     const w = world();
     w.assignments.assignments.set('a-2', {
       id: 'a-2',
@@ -236,7 +263,7 @@ describe('기기 승인 화면·승인 [GAT-220, I-T22]', () => {
     });
   });
 
-  test('I-T23 ② 기기 코드는 만료 시각과 같아도 만료이고, 배정은 유효 끝과 같아도 유효하다', async () => {
+  test('I-T23 ② AZ-T13 기기 코드는 만료 시각과 같아도 만료이고, 배정은 유효 끝과 같아도 유효하다 [ASVS v5.0.0-6.5.5]', async () => {
     const w = world();
     const s = await started(w);
     const rec = w.store.byHash.get(s.hash)!;
@@ -326,7 +353,7 @@ describe('C2-06 사용자 확인 코드 색인 원자성', () => {
 });
 
 describe('C2-07 첫 토큰 발급 뒤 기기 코드 파기', () => {
-  test('C2-07 ① 첫 토큰 발급이 기기 코드와 색인을 지우고 두 번째 폴링은 expired_token이다', async () => {
+  test('C2-07 ① 첫 토큰 발급이 기기 코드와 색인을 지우고 두 번째 폴링은 expired_token이다 [ASVS v5.0.0-6.5.1]', async () => {
     const w = world();
     const s = await started(w);
     await w.approvals.decide({ userCode: s.userCode, accountId: ACCOUNT, sessionId: 'fan-session', decision: 'APPROVE' });
@@ -351,7 +378,7 @@ describe('C2-07 첫 토큰 발급 뒤 기기 코드 파기', () => {
 });
 
 describe('I-T38 스캐너 세션 수와 교대', () => {
-  test('I-T38 ① 같은 계정으로 둘째 기기를 승인하면 첫 기기 세션이 끝난다', async () => {
+  test('I-T38 ① 같은 계정으로 둘째 기기를 승인하면 첫 기기 세션이 끝난다 [ASVS v5.0.0-7.1.2]', async () => {
     const w = world();
     const first = await started(w);
     await w.approvals.decide({ userCode: first.userCode, accountId: ACCOUNT, sessionId: 'fan-session-1', decision: 'APPROVE', assignmentId: 'a-1' });
@@ -364,7 +391,7 @@ describe('I-T38 스캐너 세션 수와 교대', () => {
     expect(w.assignments.sessions.get('ss-2')).toMatchObject({ deviceId: '0190f3a1-7c2e-7a00-8000-000000000009', terminatedAt: null });
   });
 
-  test('I-T38 ② 같은 기기에서 다른 스태프가 승인하면 이전 스태프 세션이 끝난다(교대)', async () => {
+  test('I-T38 ② 같은 기기에서 다른 스태프가 승인하면 이전 스태프 세션이 끝난다(교대) [ASVS v5.0.0-7.1.2] [ASVS v5.0.0-7.2.4]', async () => {
     const w = world();
     w.assignments.accounts.set(OTHER, { verified: true, status: 'ACTIVE' });
     w.assignments.assignments.set('a-2', {

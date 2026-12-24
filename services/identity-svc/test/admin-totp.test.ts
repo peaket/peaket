@@ -79,7 +79,7 @@ async function harness() {
 }
 
 describe('TOTP 등록과 시드 결속(I-T41)', () => {
-  test('등록은otpauth주소를주고_맞는코드로확정하면복구코드10개를한번만주며해시만둔다', async () => {
+  test('[ASVS v5.0.0-6.5.2]_등록은otpauth주소를주고_맞는코드로확정하면복구코드10개를한번만주며해시만둔다', async () => {
     const t = await harness();
     const { otpauthUri, recoveryCodes } = await t.enroll(PARTNER);
     const u = new URL(otpauthUri);
@@ -91,6 +91,9 @@ describe('TOTP 등록과 시드 결속(I-T41)', () => {
     for (const c of recoveryCodes) expect(c).toMatch(/^[0-9A-HJKMNP-TV-Z]{4}(-[0-9A-HJKMNP-TV-Z]{4}){3}$/);
     const rows = t.store.recoveryCodes(PARTNER);
     expect(rows).toHaveLength(10);
+    // 80비트라 일반 해시가 아니라 솔트(16바이트)를 넣은 PBKDF2와 페퍼로 둔다
+    const stored = JSON.stringify(rows).match(/\$pbkdf2-sha256\$i=\d+,k=\d+\$[A-Za-z0-9+/]{22}\$/g) ?? [];
+    expect(new Set(stored).size).toBe(10);
     expect(JSON.stringify(rows)).not.toContain(recoveryCodes[0]!.replace(/-/g, ''));
     expect(t.store.peek(PARTNER)!.totpPendingEnc).toBeNull();
     expect(t.store.peek(PARTNER)!.totpSeedEnc).not.toBeNull();
@@ -120,7 +123,7 @@ describe('TOTP 등록과 시드 결속(I-T41)', () => {
 });
 
 describe('로그인 2단계(I-T10)', () => {
-  test('I-T10_비밀번호가맞아도TOTP를거치지않으면세션이없고_맞는코드면세션·토큰이생기며_같은loginStep은다시못쓴다 [ASVS v5.0.0-6.3.3]', async () => {
+  test('I-T10·I-T12·AZ-T16①·I-T70①_비밀번호가맞아도TOTP를거치지않으면세션이없고_맞는코드면세션·토큰이생기며_같은loginStep은다시못쓴다 [ASVS v5.0.0-6.3.3]', async () => {
     const t = await harness();
     const { seed } = await t.enroll(PARTNER);
     // 등록 확인에 쓴 시간 칸의 코드는 다시 받지 않으므로 다음 칸으로
@@ -138,6 +141,7 @@ describe('로그인 2단계(I-T10)', () => {
     expect(claims).toMatchObject({ aud: 'partner', sub: PARTNER, sid: s!.id, iss: 'https://identity.peaket.test' });
     expect(claims.exp! - claims.iat!).toBe(15 * 60);
     expect(claims).not.toHaveProperty('role');
+    expect(claims).not.toHaveProperty('tid');
     // 같은 loginStep은 다시 못 쓴다
     expect(await t.step2.run({ aud: 'partner', loginStep: ls, code: t.code(seed, 1), ip: '203.0.113.10', deviceId: 'dev-a' })).toEqual({ kind: 'STEP_INVALID' });
   });

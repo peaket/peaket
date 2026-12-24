@@ -260,7 +260,7 @@ describe('로그인 수단 해제 경로(BOT-041, I-T33)', () => {
   const reauthOf = async (s: { accountId: string; sessionId: string }, operation: ReauthOperation) => (await signer.reauth({ accountId: s.accountId, sessionId: s.sessionId, provider: 'kakao', strength: 'verified', operation }, svc.clock.now())).token;
   const unlink = (p: string, headers: Record<string, string>) => svc.http.inject({ method: 'DELETE', url: `/v1/identity/providers/${p}`, headers });
 
-  test('I-T33_마지막로그인수단해제는409last-login-method_재인증없으면403_없는종류는404_둘이면204이고캐시하지않는다', async () => {
+  test('I-T18·I-T33_마지막로그인수단해제는409last-login-method_재인증없으면403_없는종류는404_둘이면204이고캐시하지않는다', async () => {
     const s = await login();
     expect((await unlink('kakao', fan(s))).statusCode).toBe(403);
     const last = await unlink('kakao', { ...fan(s), 'x-reauth-token': await reauthOf(s, 'LOGIN_METHOD_REMOVE') });

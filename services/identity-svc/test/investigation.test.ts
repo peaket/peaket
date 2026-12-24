@@ -150,7 +150,37 @@ describe('기기·연락처 가명 쓰기(I-T63·I-T64)', () => {
     expect(seen).toEqual(['device:1:k1.iD-0b']);
   });
 
-  test('I-T63_로그인기기행은기기라벨키의invRef이고_I-T64가입이메일은맞춘값의EMAIL행이다', async () => {
+  test('I-T69②③_라벨키를받지못한파드에서도로그인·본인확인은되고기기행이없으며까닭을세고_KMS가되살아난뒤같은기기로로그인하면k1행이생긴다', async () => {
+    const clock = fakeClock({ now: Date.parse('2026-11-04T03:00:00.000Z') });
+    const kms = fakeKms();
+    kms.fail = new Error('AccessDeniedException');
+    const missing: string[] = [];
+    const ring = new InvRefKeyRing({ sources: [{ label: 'device', version: 1, kmsKeyId: 'kms-device' }, { label: 'contact', version: 1, kmsKeyId: 'kms-contact' }], client: kms, clock, onMissing: (l, r) => missing.push(`${l}:${r}`) });
+    await ring.refresh();
+    const sessions = new MemorySessionStore();
+    const verifications = new MemoryVerificationStore();
+    const closure = new CloseAccount(sessions, clock);
+    const k = await kit(sessions, { clock, invRefs: ring });
+    const login = () => k.create.run({ idempotencyKey: newKey(), provider: 'kakao', providerUserId: 'k-kms', email: null, emailVerified: false, deviceId: 'dev-kms' });
+    const a = await login();
+    expect(a.sessionId).toBeTruthy();
+    expect(sessions.devicesOf(a.accountId)).toEqual([]);
+    expect(missing.filter((m) => m.startsWith('device:')).length).toBeGreaterThan(0);
+    const provider = testAgency(clock);
+    const st = await new StartVerification(verifications, provider, closure, clock).run({ accountId: a.accountId, sessionId: null, purpose: 'FIRST', next: '/' });
+    const done = await new ConfirmVerification(verifications, provider, HmacIdentityHashers.single(Buffer.alloc(32, 4), Buffer.alloc(32, 5)), closure, clock, phoneContactRefs(ring)).run({ accountId: a.accountId, verificationId: st.verificationId, providerResult: agencyResult(clock, st.verificationId, { person: 'kms-person', phone: '010-1234-5678' }) });
+    expect(done.status).toBe('VERIFIED');
+    expect(verifications.contactRefsOf(a.accountId)).toEqual([]);
+    // 되살아난 뒤
+    kms.fail = undefined;
+    clock.advance(60_000);
+    await ring.refresh();
+    const again = await login();
+    expect(again.accountId).toBe(a.accountId);
+    expect(sessions.devicesOf(a.accountId)).toEqual([expect.stringMatching(/^k1\.[A-Za-z0-9_-]{43}$/)]);
+  });
+
+  test('I-T63①_로그인기기행은기기라벨키의invRef이고_I-T64가입이메일은맞춘값의EMAIL행이다', async () => {
     const t = await setup();
     const a = await t.login('kakao', 'k-a', '  Fan@Example.com ', 'dev-1');
     expect(t.sessions.devicesOf(a.accountId)).toEqual([expectRef(DEVICE_KEY, 1, 'dev-1')]);
@@ -158,6 +188,14 @@ describe('기기·연락처 가명 쓰기(I-T63·I-T64)', () => {
     // 이메일 없는 가입은 행이 없다
     const b = await t.login('naver', 'n-b');
     expect(t.sessions.contactRefsOf(b.accountId)).toEqual([]);
+  });
+
+  test('I-T63③_탈퇴로계정을지우면기기행도없다', async () => {
+    const t = await setup();
+    const a = await t.login('kakao', 'k-dev', null, 'dev-1');
+    expect(t.sessions.devicesOf(a.accountId)).toHaveLength(1);
+    await t.sessions.transaction((tx) => tx.eraseAccount(a.accountId, t.k.clock.now()));
+    expect(t.sessions.devicesOf(a.accountId)).toEqual([]);
   });
 
   test('I-T64⑤_탈퇴로계정을지우면연락처가명행이없고_병합은흡수계정의행을지운다', async () => {
@@ -269,7 +307,7 @@ describe('BatchGetInvestigationRefs(조사 적재)', () => {
 });
 
 describe('본인확인 번호의 PHONE 연락처 가명(I-T64)', () => {
-  test('I-T64①④②_본인확인결과번호를E164로맞춘PHONE행이고_다시본인확인해번호가바뀌면값을바꾸며_ComputeContactRef의예매자번호값과같다_번호원문은두지않는다', async () => {
+  test('I-T64①②④_본인확인결과번호를E164로맞춘PHONE행이고_다시본인확인해번호가바뀌면값을바꾸며_ComputeContactRef의예매자번호값과같다_번호원문은두지않는다', async () => {
     const clock = fakeClock({ now: Date.parse('2026-11-04T03:00:00.000Z') });
     const sessions = new MemorySessionStore();
     const verifications = new MemoryVerificationStore();

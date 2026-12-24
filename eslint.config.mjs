@@ -76,6 +76,9 @@ const NO_MOCKS_IN_APPS = {
 /** setOrvalClient를 꽂는 한 곳(ADR-0199 결정 3) */
 const API_CLIENT_HOME = { files: ['apps/web/src/shared/api/index.ts', 'apps/console-host/src/shared/api/index.ts'], rules: { 'no-restricted-imports': 'off' } };
 
+/** 느슨한 비교(==·!=) 금지. null 견주기(x == null)만 받는다(asvs/delivery.md 15.3.5) */
+const STRICT_EQUALITY = { eqeqeq: ['error', 'always', { null: 'ignore' }] };
+
 /** 앱 코드의 동적 코드 실행 금지: eval·new Function·문자열 타이머(setTimeout('…'))(asvs/seat-hold.md 1.3.2, ADR-0264, BUILD_ORDER HOT-220) */
 // no-implied-eval은 전역으로 선언된 타이머만 본다. 그래서 타이머 이름을 전역으로 둔다(값은 바꾸지 않는다)
 export const NO_DYNAMIC_CODE = {
@@ -83,7 +86,7 @@ export const NO_DYNAMIC_CODE = {
   // 시험 폴더(test/·test-int/)와 이야기는 넣지 않는다
   files: [...APP_RUNTIME_FILES, 'packages/*/src/**/*.{ts,tsx,js,mjs}', 'services/*/src/**/*.{ts,tsx,js,mjs}'],
   languageOptions: { globals: { setTimeout: 'readonly', setInterval: 'readonly', execScript: 'readonly', window: 'readonly', self: 'readonly', globalThis: 'readonly' } },
-  rules: { 'no-eval': 'error', 'no-implied-eval': 'error', 'no-new-func': 'error' },
+  rules: { 'no-eval': 'error', 'no-implied-eval': 'error', 'no-new-func': 'error', ...STRICT_EQUALITY },
 };
 
 /**

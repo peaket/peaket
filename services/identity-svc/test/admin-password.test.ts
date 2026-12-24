@@ -99,7 +99,7 @@ describe('정책 판정(auth-controls §4.3, I-T14, AC-T6)', () => {
     expect(judgePassword('Peaket2026!!\u2764\ufe0f\u{1f468}\u200d\u{1f469}\u2764\ufe0f\u{1f468}\u200d\u{1f469}', partnerCtx, lists, cfg)).toEqual({ ok: false, reason: 'CONTEXT' });
   });
 
-  test('I-T14_15자미만은TOO_SHORT_64자넘는긴암호문은받고_256자를넘으면TOO_LONG이며_꼴규칙은COMMON이다', () => {
+  test('I-T14_[ASVS v5.0.0-6.2.1]_[ASVS v5.0.0-6.2.5]_[ASVS v5.0.0-6.2.9]_15자미만은TOO_SHORT_64자넘는긴암호문은받고_256자를넘으면TOO_LONG이며_꼴규칙은COMMON이다', () => {
     const ctx: PasswordContext = { email: 'ops@peaket.example' };
     expect(judgePassword('짧은비밀번호입니다', ctx, lists, cfg)).toEqual({ ok: false, reason: 'TOO_SHORT' });
     const long = '서로 관계없는 낱말을 이어 붙인 아주 긴 문장은 비밀번호 관리자 없이도 기억하기 쉽고 충분히 강하다 2026 그리고 조금 더 길게 이어 쓴다'.repeat(1);
@@ -192,7 +192,7 @@ describe('정책 판정(auth-controls §4.3, I-T14, AC-T6)', () => {
 });
 
 describe('저장 문자열(PBKDF2 + KMS 페퍼)', () => {
-  test('PHC는pbkdf2-sha256과반복횟수·페퍼판을싣고_같은원문(NFC)만맞으며_다른계정ID로는맞지않는다', async () => {
+  test('I-T28_[ASVS v5.0.0-11.2.2]_PHC는pbkdf2-sha256과반복횟수·페퍼판을싣고_같은원문(NFC)만맞으며_다른계정ID로는맞지않는다', async () => {
     const pw = new Pbkdf2AdminPasswords(pepper(), { iterations: 1_000 });
     const phc = await pw.hash(ACCOUNT, '피켓에서일한지삼년째봄날입니다');
     expect(phc).toMatch(/^\$pbkdf2-sha256\$i=1000,k=1\$[A-Za-z0-9+/]{22}\$[A-Za-z0-9+/]{43}$/);
@@ -207,6 +207,8 @@ describe('저장 문자열(PBKDF2 + KMS 페퍼)', () => {
     const two = new Pbkdf2AdminPasswords(new LocalPepper(new Map([[1, Buffer.alloc(32, 8)], [2, Buffer.alloc(32, 9)]]), 2), { iterations: 1_000 });
     expect(two.needsRehash(phc)).toBe(true);
     expect(await two.verify(ACCOUNT, '피켓에서일한지삼년째봄날입니다', phc)).toBe(true);
+    // 횟수를 주지 않으면(운영 조립) 60만 회로 저장한다(ADR-0033)
+    expect(await new Pbkdf2AdminPasswords(pepper()).hash(ACCOUNT, '피켓에서일한지삼년째봄날입니다')).toMatch(/^\$pbkdf2-sha256\$i=600000,k=1\$/);
     // 모르는 판·꼴은 맞지 않는다(던지지 않는다)
     expect(await pw.verify(ACCOUNT, 'x', '$pbkdf2-sha256$i=1000,k=9$AAAA$BBBB')).toBe(false);
     expect(await pw.verify(ACCOUNT, 'x', 'garbage')).toBe(false);
@@ -313,7 +315,7 @@ describe('비밀번호 정하기(AC-T7 ①②)', () => {
     }
   });
 
-  test('AC-T6_받은비밀번호는대조사본이아니라원문(NFC)으로해시되어원문으로만맞는다', async () => {
+  test('AC-T6_[ASVS v5.0.0-6.2.8]_받은비밀번호는대조사본이아니라원문(NFC)으로해시되어원문으로만맞는다', async () => {
     const t = await setup();
     const raw = 'Spring Rain Monday 커피 한잔 With Friends';
     expect(baseCopy(raw)).not.toBe(raw);

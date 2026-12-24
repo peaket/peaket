@@ -163,7 +163,7 @@ describe('저장소·기기 원장이 잠깐 답하지 않으면 503이다', () 
     expect(await poll()).toEqual(busy);
   });
 
-  test('기기 원장(ticket-svc)이 답하지 않으면 로그인 시작·로그아웃이 503이다', async () => {
+  test('I-T57 ③ 기기 원장(ticket-svc)이 답하지 않으면 로그인 시작·로그아웃이 503이다', async () => {
     down.registry = new ScannerRegistryUnavailable(new Error('UNAVAILABLE'));
     expect(await send('POST', '/v1/scanner/device-authorizations', { body: {} })).toEqual(busy);
     expect(await send('DELETE', path(id(11)))).toEqual(busy);

@@ -167,7 +167,7 @@ describe('사람 확인 검증(Turnstile siteverify 흉내 서버, auth-controls
   }
   const hostnames = { partner: 'partner.peaket.example', ops: 'console.peaket.example' };
 
-  test('성공·hostname·action이모두맞아야OK이고_비밀·토큰·IP·멱등키를보낸다', async () => {
+  test('I-T58①②③_성공·hostname·action이모두맞아야OK이고_비밀·토큰·IP·멱등키를보낸다', async () => {
     const s = await fakeSiteverify((f) => ({ success: f.response === 'good', hostname: f.response === 'good' ? 'partner.peaket.example' : 'x', action: 'login' }));
     const h = new TurnstileHumanCheck({ url: s.url, secret: 'test-secret', hostnames });
     expect(await h.verify('good', { aud: 'partner', remoteIp: '203.0.113.5' })).toBe('OK');
@@ -181,7 +181,7 @@ describe('사람 확인 검증(Turnstile siteverify 흉내 서버, auth-controls
     await wrongAction.close();
   });
 
-  test('답이늦으면같은멱등키로한번더묻고_두번다늦으면UNAVAILABLE이며_비밀이없으면늘UNAVAILABLE이다', async () => {
+  test('I-T58④_답이늦으면같은멱등키로한번더묻고_두번다늦으면UNAVAILABLE이며_비밀이없으면늘UNAVAILABLE이다', async () => {
     const s = await fakeSiteverify((_f, n) => (n === 1 ? 'HANG' : { success: true, hostname: 'console.peaket.example', action: 'login' }));
     const h = new TurnstileHumanCheck({ url: s.url, secret: 'test-secret', hostnames, timeoutMs: 200 });
     expect(await h.verify('t', { aud: 'ops', remoteIp: '198.51.100.1' })).toBe('OK');

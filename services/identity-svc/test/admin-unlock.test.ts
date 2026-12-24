@@ -70,7 +70,7 @@ async function harness() {
 }
 
 describe('본인 해제 링크(auth-controls §3.3, AC-T5, I-T11)', () => {
-  test('I-T11①②③_5회실패의시간잠금은업무이메일로URL조각해제링크를보내고_링크에서코드가맞으면시간잠금만풀리며_같은출발지의묶음잠금은남는다 [ASVS v5.0.0-6.3.1]', async () => {
+  test('I-T11①②③_AC-T5①_5회실패의시간잠금은업무이메일로URL조각해제링크를보내고_링크에서코드가맞으면시간잠금만풀리며_같은출발지의묶음잠금은남는다 [ASVS v5.0.0-6.3.1]', async () => {
     const t = await harness();
     await t.lockOut();
     expect(t.store.peek(PARTNER)!.lockKind).toBe('TIMED');

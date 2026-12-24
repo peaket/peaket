@@ -211,7 +211,7 @@ describe('파트너 현장 스태프 초대 서버 [GAT-210, BAT-450B]', () => {
     expect(store.assignments.size).toBe(2);
   });
 
-  test('I-T21 ③ 토큰은 32바이트 난수의 base64url 43자이고 DB에는 SHA-256만, 만료는 24시간이다', async () => {
+  test('I-T21 ③ [ASVS v5.0.0-6.5.3] [ASVS v5.0.0-11.5.1] 토큰은 32바이트 난수의 base64url 43자이고 DB에는 SHA-256만, 만료는 24시간이다', async () => {
     const r = await create([{ email: 'Token3@Example.com', role: 'gate_staff' }]);
     expect(r.statusCode).toBe(201);
     const token = tokenOf(mail.sent[0]!.link);
@@ -226,7 +226,7 @@ describe('파트너 현장 스태프 초대 서버 [GAT-210, BAT-450B]', () => {
     expect(row.accountId).toBeNull();
   });
 
-  test('I-T21 ④ 응답·헤더·로그에 토큰 원문이 없고 메일 링크에만 조각으로 있다', async () => {
+  test('I-T21 ④ [ASVS v5.0.0-14.2.1] 응답·헤더·로그에 토큰 원문이 없고 메일 링크에만 조각으로 있다', async () => {
     const r = await create([{ email: 'secret@example.com', role: 'gate_staff' }]);
     expect(r.statusCode).toBe(201);
     const token = tokenOf(mail.sent[0]!.link);
@@ -238,7 +238,7 @@ describe('파트너 현장 스태프 초대 서버 [GAT-210, BAT-450B]', () => {
     expect([...store.assignments.values()][0]!.inviteTokenHash).toBe(hashOf(token));
   });
 
-  test('I-T21 ⑤ 다른 파트너 회차·없는 회차는 표준 404 not-found(제목 찾을 수 없습니다)이고 구체 사유는 detail이며 행을 만들지 않는다', async () => {
+  test('I-T21 ⑤ AZ-T3 다른 파트너 회차·없는 회차는 표준 404 not-found(제목 찾을 수 없습니다)이고 구체 사유는 detail이며 행을 만들지 않는다', async () => {
     const other = await create([{ email: 'x@example.com', role: 'gate_staff' }], EVENT_2);
     const missing = await create([{ email: 'x@example.com', role: 'gate_staff' }], '0190f3a1-7c2e-7a00-8000-00000000b999');
     expect(other.statusCode).toBe(404);
@@ -296,7 +296,7 @@ describe('파트너 현장 스태프 초대 서버 [GAT-210, BAT-450B]', () => {
     expect(store.assignments.size).toBe(0);
   });
 
-  test('I-T21 ⑦ 명단은 이메일·계정 ID 없이 닉네임·역할·상태·시간만 주고, 커서·limit·테넌트를 지킨다', async () => {
+  test('I-T21 ⑦ [ASVS v5.0.0-8.1.2] [ASVS v5.0.0-8.2.3] 명단은 이메일·계정 ID 없이 닉네임·역할·상태·시간만 주고, 커서·limit·테넌트를 지킨다', async () => {
     seedInvited('a-1', 'invited@example.com', 'i'.repeat(43));
     store.assignments.set('a-2', {
       id: 'a-2',

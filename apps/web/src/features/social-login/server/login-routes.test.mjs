@@ -112,6 +112,39 @@ test('I-T71_① FR-001 세 제공자 로그인은 identity 세션 쿠키 둘만 
   assert.equal(new URL(again.trail.at(-1).url).pathname, '/my/tickets');
 });
 
+test('I-T2 제공자 액세스 토큰과 ID 토큰은 identity 요청·앱 서버 로그·브라우저 쿠키·화면 주소에 하나도 남지 않는다', async () => {
+  const issued = [];
+  op.mode.onIssue = (...tokens) => issued.push(...tokens);
+  try {
+    for (const p of ['kakao', 'naver', 'google']) {
+      const b = new Browser();
+      const r = await login(b, p);
+      assert.ok(b.names().includes(AT), `${p}: 로그인이 끝나지 않았다`);
+      const places = {
+        identity: JSON.stringify(identity.calls),
+        logs: JSON.stringify(logs),
+        cookies: JSON.stringify(b.names().map((n) => b.get(n))),
+        trail: JSON.stringify(r.trail.map((t) => [t.url, t.location, t.setCookie])),
+      };
+      assert.equal(issued.length >= 2, true, `${p}: 제공자가 토큰을 주지 않았다`);
+      for (const token of issued) for (const [where, text] of Object.entries(places)) assert.ok(!text.includes(token), `${p}: 제공자 토큰이 ${where}에 남았다`);
+    }
+  } finally {
+    op.mode.onIssue = null;
+  }
+});
+
+test('[ASVS v5.0.0-3.3.5] 로그인 진행 쿠키와 세션 쿠키의 이름과 값은 합쳐 4,096바이트를 넘지 않는다(가장 긴 돌아갈 주소·기기 값)', async () => {
+  const b = new Browser();
+  const returnTo = `/events/${'e'.repeat(480)}`;
+  const start = await b.go(`${web.url}/login/kakao`, { ...formPost(web.url, { returnTo, deviceId: 'd'.repeat(64) }), follow: false });
+  assert.equal(start.res.status, 303);
+  await login(b, 'google', { returnTo, deviceId: 'd'.repeat(64) });
+  const sizes = [start.res.headers.getSetCookie(), b.names().map((n) => `${n}=${b.get(n).value}`)].flat().map((c) => c.split(';')[0]);
+  assert.ok(sizes.length >= 3, `쿠키를 모으지 못했다: ${sizes.length}`);
+  for (const c of sizes) assert.ok(Buffer.byteLength(c, 'utf8') <= 4096, `${c.split('=')[0]}: ${Buffer.byteLength(c, 'utf8')}바이트`);
+});
+
 test('I-T71_① 돌아갈 주소는 같은 출처 경로만 받는다 [ASVS v5.0.0-3.7.2]', async () => {
   for (const bad of ['//evil.example/x', 'https://evil.example/', '/\\evil.example', 'javascript:alert(1)']) {
     const r = await login(new Browser(), 'kakao', { returnTo: bad });
@@ -1115,7 +1148,7 @@ test('I-T71_⑩ FR-001 세 제공자 로그인은 제공자가 받는 권한만 
   assert.deepEqual(refused, { kakao: null, naver: null, google: null });
 });
 
-test('I-T71_⑪ 모의 제공자는 받지 않는 권한을 invalid_scope로 거절한다', async () => {
+test('I-T71_⑪ [ASVS v5.0.0-10.2.3] 모의 제공자는 받지 않는 권한을 invalid_scope로 거절한다', async () => {
   const verifier = 'v'.repeat(43);
   const challenge = createHash('sha256').update(verifier).digest('base64url');
   const redirect = `${web.url}/callback`;

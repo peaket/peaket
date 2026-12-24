@@ -112,7 +112,7 @@ export function sessionCases(name: string, make: () => Promise<StoreUnderTest>) 
       expect(await codeOf(login(k, { deviceId: 'x'.repeat(129) }))).toBe('INVALID_ARGUMENT');
     });
 
-    test('POL019_여섯번째기기로그인은_마지막활동이가장이른기기의세션을끝낸다', async () => {
+    test('I-T5_POL019_여섯번째기기로그인은_마지막활동이가장이른기기의세션을끝낸다', async () => {
       const t = await make();
       const k = await kit(t.store);
       const first = await login(k, { deviceId: 'dev-0' });

@@ -43,7 +43,7 @@ describe('지정 주기(I-T66의 identity 쪽)', () => {
     expect(await t.manage.designationsOf(LEAD)).toEqual({ kinds: ['FRAUD_INVESTIGATOR'], recentlyRevoked: [] });
   });
 
-  test('I-T66④⑤_조사관과가명정보취급자는함께두지않고_거둔뒤90일안에도다른쪽을주지않는다', async () => {
+  test('I-T66④⑤_AZ-T15④_조사관과가명정보취급자는함께두지않고_거둔뒤90일안에도다른쪽을주지않는다', async () => {
     const t = harness();
     expect((await t.give(CMD, CMD2, 'PSEUDONYM_HANDLER')).result).toBe('OK');
     expect((await t.give(CMD, CMD2, 'FRAUD_INVESTIGATOR')).result).toBe('DESIGNATION_CONFLICT');
@@ -93,10 +93,14 @@ describe('지정 주기(I-T66의 identity 쪽)', () => {
 });
 
 describe('역할 변경·삭제와 함께 거두기', () => {
-  test('I-T66⑦_cs_lead를cs_agent로낮추면같은트랜잭션에서조사관지정을거두고_commander를operator로바꾸면모든지정을거두며_삭제도거둔다', async () => {
+  test('I-T66⑦_AZ-T15⑤_cs_lead를cs_agent로낮추면같은트랜잭션에서조사관지정을거두고_commander를operator로바꾸면모든지정을거두며_삭제도거둔다', async () => {
     const t = harness();
     await t.give(CMD, LEAD, 'FRAUD_INVESTIGATOR');
-    expect((await t.manage.changeRole({ requestId: rid(), actedBy: CMD, accountId: LEAD, role: 'cs_agent', expectedVersion: 1 })).account).toMatchObject({ role: 'cs_agent', designations: [] });
+    const now = t.clock.now();
+    await t.store.createSession({ id: '0190f3a1-7c2e-7a00-8000-00000000d0a1', accountId: LEAD, aud: 'ops', refreshHash: Buffer.alloc(32, 7), refreshFamily: '0190f3a1-7c2e-7a00-8000-00000000d0a1', pairRef: 'p', createdAt: now, absoluteExpiresAt: now + D, idleExpiresAt: now + 3_600_000 }, 2);
+    const lowered = await t.manage.changeRole({ requestId: rid(), actedBy: CMD, accountId: LEAD, role: 'cs_agent', expectedVersion: 1 });
+    expect(t.store.terminatedEvents()).toContainEqual({ accountId: LEAD, sessionId: '0190f3a1-7c2e-7a00-8000-00000000d0a1', reason: 'ROLE_CHANGED' });
+    expect(lowered.account).toMatchObject({ role: 'cs_agent', designations: [] });
     expect((await t.manage.designationsOf(LEAD)).recentlyRevoked).toEqual([{ kind: 'FRAUD_INVESTIGATOR', revokedAt: t.clock.now() }]);
     await t.give(CMD, CMD2, 'ACCESS_REVIEWER');
     await t.give(CMD, CMD2, 'FRAUD_INVESTIGATOR');

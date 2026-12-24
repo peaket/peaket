@@ -159,6 +159,24 @@ test('[ASVS v5.0.0-15.3.6] 원형 규칙이 화면 파일과 서비스 파일, p
   for (const p of ['packages/platform/src', 'packages/shuffle/src', 'packages/search-normalize/src']) assert.ok(lintPaths(pkg.scripts.lint).includes(p), `${p}: ${pkg.scripts.lint}`);
 });
 
+test('[ASVS v5.0.0-15.3.5] 서비스·앱·화면 패키지 소스에 느슨한 비교 금지가 걸리고, 모든 작업 공간의 tsconfig가 strict 바탕을 잇고 끄지 않는다', async () => {
+  const eslint = new ESLint({ cwd: ROOT });
+  for (const file of ['services/identity-svc/src/start-probe.ts', 'packages/platform/src/probe.ts', 'apps/web/src/shared/lib/probe.ts', 'apps/scanner/src/probe.tsx', 'packages/ds/src/probe.tsx']) {
+    const { rules } = await eslint.calculateConfigForFile(`${ROOT}${file}`);
+    assert.deepEqual([rules?.eqeqeq?.[0], rules?.eqeqeq?.slice(1)], [2, ['always', { null: 'ignore' }]], file);
+  }
+  const strict = JSON.parse(readFileSync(`${ROOT}packages/config/tsconfig/base.json`, 'utf8')).compilerOptions.strict;
+  assert.equal(strict, true);
+  const { globSync } = await import('node:fs');
+  const configs = globSync(['{services,apps,packages}/*/tsconfig.json', 'apps/widgets/*/tsconfig.json'], { cwd: ROOT });
+  assert.ok(configs.length > 30, `tsconfig ${configs.length}개`);
+  for (const file of configs) {
+    const text = readFileSync(`${ROOT}${file}`, 'utf8');
+    assert.match(text, /"extends"\s*:\s*"[^"]*(?:config\/tsconfig\/(?:base|nextjs|vite)|tsconfig)\.json"/, file);
+    assert.doesNotMatch(text, /"(?:strict\w*|noImplicitAny|useUnknownInCatchVariables)"\s*:\s*false/, file);
+  }
+});
+
 test('[ASVS v5.0.0-15.3.6] 뿌리 lint 경로에서 ESLint가 보는 모든 파일에 원형 규칙이 켜져 있고 설정에서 끄지 않는다(시험·이야기·스크립트·설정 파일 포함)', async () => {
   const { readdirSync } = await import('node:fs');
   const { join, relative } = await import('node:path');
