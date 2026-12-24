@@ -40,5 +40,7 @@ ARN(자원 주소)에 남은 별표는 클러스터의 고유 번호 자리 하�
 
 - 통과: 배포·권한·경보에 닿는 정적 시험 파일 108개의 시험 1,683개, 바꾼 파일의 린트, `terraform fmt`, `alert-check`.
 - 통과: 임시 폴더의 `terraform plan`. `cluster_names`가 없거나 별표면 멈추고, purchase-svc 정책에 실제 이름이 들어간다. 모듈 전체의 계획과 스테이징 `validate`는 AWS 공급자가 필요해 돌리지 않았다.
+- 통과: promtool로 경보 규칙 파일 27개의 문법과 합성 시계열 시험 전체(`telemetry-drop` 포함).
+- 실패(이 묶음이 아님): 통합 가지 위로 옮긴 뒤 `start-env.test.mjs`의 ops-svc 하나. 파기 다시 적용 작업(`erasure-reapply`)의 환경 값 여섯이 `start-env.yaml`에 없다.
 - 실제 MSK에 연결되는지는 확인하지 못했다. 배포한 뒤 docs/devops.md D-T30에서 확인한다.
 - 문서 점검은 오류 11건이다. 모두 통합 가지에서 온 것이고(`owner-decisions-2026-12-24.md` 8건, `openapi.yaml` 3건) 이 묶음의 문서에는 없다.
