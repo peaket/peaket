@@ -542,10 +542,12 @@ workloads:
             - kafka-cluster:WriteDataIdempotently
           resources:
             - cluster:trade-control
+            - topic:audit.data-erased
             - topic:control.settings
             - topic:ops.command-events
     sessionName: ops-svc-outbox-relay-<env>
     writeTopics:
+      - audit.data-erased
       - control.settings
       - ops.command-events
     readTopics: []

@@ -25,6 +25,7 @@ import { DrizzleOrderBuyerRetention, orderBuyerRetentionTasks } from '../../purc
 import { migrateTicket } from '../../ticket-svc/scripts/migrate.mjs';
 import { DrizzleTransferStore } from '../../ticket-svc/src/modules/ticket/adapters/db/drizzle-transfer-store.js';
 import { migrateOps } from '../scripts/migrate.mjs';
+import { ProvisionLedgerPurger } from '../src/modules/compliance/index.js';
 import { DataErasedEventsHandler } from '../src/consumers/data-erased-events.js';
 import { DirObjectFolder, DrizzleErasureRecordStore, ERASURE_REFS_KEEP_MS, ErasureCopies, ErasureReapply, erasureRefsPurgeTask, ErasureRefused } from '../src/modules/erasure/index.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
@@ -41,7 +42,7 @@ const KEPT = randomUUID();
 const EMAIL = 'gone-person@example.com';
 const APPROVED = { requestedBy: randomUUID(), approvedBy: randomUUID() };
 
-const SERVICES = { 'identity-svc': migrateIdentity, 'core-svc': migrateCore, 'payment-svc': migratePayment, 'purchase-svc': migratePurchase, 'ticket-svc': migrateTicket };
+const SERVICES = { 'identity-svc': migrateIdentity, 'core-svc': migrateCore, 'payment-svc': migratePayment, 'purchase-svc': migratePurchase, 'ticket-svc': migrateTicket, 'ops-svc': migrateOps };
 type Service = keyof typeof SERVICES;
 const services = Object.keys(SERVICES) as Service[];
 const dbName = (s: Service) => s.replace('-svc', '');
@@ -147,6 +148,9 @@ beforeAll(async () => {
   for (const [accountId, days] of [[GONE, 40], [GONE, 35], [KEPT, 1]] as const) await seedRow(live['ticket-svc'], 'transfer_withdrawal_run', { account_id: accountId, state: 'DONE', created_at: ago(days) });
   for (const days of [8, 1]) await seedRow(live['ticket-svc'], 'transfer_notice', { type: 'TRANSFER_OFFERED', party: 'SENDER', sent_at: ago(days) });
 
+  // 기관 제공 대장: 기한이 지난 것, 지났지만 보류한 것, 남은 것(파기 역할 권한은 provision-ledger-purge 시험이 본다)
+  for (const [days, hold] of [[1, null], [1, randomUUID()], [-1, null]] as const) await seedRow(live['ops-svc'], 'provision_ledger', { retain_until: ago(days), delete_hold_ref: hold });
+
   // 2) 백업: 파기 전 사본. 템플릿으로 쓰려면 붙은 연결이 없어야 한다
   for (const s of services) {
     await live[s].close();
@@ -177,6 +181,7 @@ beforeAll(async () => {
   const transfers = new DrizzleTransferStore({ database: live['ticket-svc'], clock });
   await transfers.purgeWithdrawalRuns(NOW - 30 * DAY);
   await transfers.purgeSent(NOW - 7 * DAY);
+  await new ProvisionLedgerPurger(live['ops-svc'], { clock }).run({ nowMs: NOW, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
 
   // 4) Outbox의 사건을 소비자 처리기로 보낸다(두 번 받아도 같다)
   const handler = new DataErasedEventsHandler(new DrizzleErasureRecordStore(ops), copies, clock);

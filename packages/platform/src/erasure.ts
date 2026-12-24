@@ -198,6 +198,10 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
     'transfer-withdrawal-run': { refKind: 'ROW', steps: [byId('transfer_withdrawal_run')] },
     'transfer-notice': { refKind: 'ROW', steps: [byId('transfer_notice')] },
   },
+  'ops-svc': {
+    // 기관 제공 대장의 보존 끝 파기(ops 0086)와 같다. 보류한 줄은 지우지 않아 기록에도 없다
+    'provision-ledger': { refKind: 'ROW', steps: [byId('provision_ledger')] },
+  },
 };
 
 /** 파기 기록 하나(asyncapi DataErased) */

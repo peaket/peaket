@@ -1,7 +1,7 @@
 // 기관 제공 대장의 보존 끝 파기(ops 0086, FR-034, control-tower 14.2.7)를 실제 PostgreSQL 18에서 본다.
 // 제출은 진짜 저장소(DrizzleComplianceRecords)로 남기고, 파기는 운영과 같은 로그인 역할(ops_audit_purge_login 멤버)로 붙어 돈다.
 import { randomUUID } from 'node:crypto';
-import { createDatabase, type Database } from '@peaket/platform';
+import { createDatabase, DATA_ERASED_TOPIC, type Database } from '@peaket/platform';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { migrateOps } from '../scripts/migrate.mjs';
@@ -109,20 +109,25 @@ describe('기관 제공 대장 보존 끝 파기(PostgreSQL)', () => {
     expect(await chained(id)).toEqual([]);
   });
 
-  test('LEDGER ④ 잇는 자리(onPurged)는 지운 ID를 같은 트랜잭션에서 받는다. 던지면 지우기와 체인이 함께 되돌아가고 실패가 남는다', async () => {
+  test('LEDGER ④ [V-T32] 지운 줄의 ID만 파기 기록으로 Outbox에 함께 적고(보류한 줄은 없다), 적지 못하면 지우기와 체인이 함께 되돌아가고 실패가 남는다', async () => {
     const ids = [await ledger('SUBSCRIBER'), await ledger('SUBSCRIBER')].sort();
+    const held = await ledger('SUBSCRIBER', randomUUID());
     const late = retainUntilOf('SUBSCRIBER', SUBMITTED)! + 1;
-    const fail = async () => {
-      throw new Error('파기 기록 실패');
-    };
-    await expect(run(late, false, { onPurged: fail })).rejects.toThrow('파기 기록 실패');
-    expect(await left()).toEqual(ids);
+    await admin.query('revoke insert on outbox from ops_audit_purge');
+    await expect(run(late)).rejects.toThrow();
+    expect(await left()).toEqual([...ids, held].sort());
     expect(await chained(ids[0]!)).toEqual([]);
     expect((await admin.query('select result, candidates, purged from admin_data_access_purge_run')).rows).toEqual([{ result: 'FAILURE', candidates: 2, purged: 0 }]);
+    await admin.query('grant insert on outbox to ops_audit_purge');
 
-    const got: string[] = [];
-    await run(late, false, { batchSize: 1, onPurged: async (_tx, part) => void got.push(...part) });
-    expect(got.sort()).toEqual(ids);
+    await admin.query('delete from outbox');
+    expect(await run(late, false, { batchSize: 1 })).toEqual({ candidates: 2, purged: 2 });
+    const { rows } = await admin.query<{ topic: string; body: string }>("select topic, convert_from(payload, 'UTF8') as body from outbox order by seq");
+    expect(rows.map((r) => r.topic)).toEqual([DATA_ERASED_TOPIC, DATA_ERASED_TOPIC]);
+    const sent = rows.map((r) => JSON.parse(r.body) as { service: string; target: string; basis: string; refKind: string; refs: string[]; erasedAt: string });
+    for (const e of sent) expect(e).toMatchObject({ service: 'ops-svc', target: 'provision-ledger', basis: 'RETENTION_EXPIRED', refKind: 'ROW', erasedAt: new Date(late).toISOString() });
+    expect(sent.flatMap((e) => e.refs).sort()).toEqual(ids);
+    expect(rows.map((r) => r.body).join('')).not.toContain(RECIPIENT);
   });
 
   test('LEDGER ⑤ [ASVS v5.0.0-8.2.1] ops_app은 대장을 지우지 못하고, 파기 역할은 보류를 풀거나 다른 법정 기록을 지우지 못한다(42501)', async () => {
