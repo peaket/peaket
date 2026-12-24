@@ -1070,3 +1070,24 @@ test('HOT-250 로컬 데모 core-svc는 ExternalSecret 없이 demo-core만 받�
   assert.equal(values.secretEnvFrom, 'demo-core');
   assert.equal(values.env?.PEAKET_ENV, 'local');
 });
+
+test('F-07-15 J-T32 ⑤ 데모 ops-svc가 부르는 payment 주소는 합본 Service가 실제로 여는 포트다', () => {
+  // 차트가 마지막에 쓰는 칸은 service.env다. 기본 값(http://payment-svc:8080)은 데모 core 네임스페이스에서 풀리지 않아
+  // 미수금 목록·정산 브리프·조정 요청이 모두 503이었다(docs/review/browser-check/F-07-15/scr049-cause-2026-12-24.md)
+  const values = demoChartValues('ops-svc');
+  const url = new URL(String(values.service?.env?.PEAKET_PAYMENT_HTTP_URL ?? values.env?.PEAKET_PAYMENT_HTTP_URL));
+  assert.equal(url.hostname, 'bundle.purchase.svc.cluster.local');
+  const payment = (demoChartValues('bundle').service?.extraPorts ?? []).find((p) => p.name === 'payment');
+  assert.ok(payment, '합본 Service에 payment 포트가 없다');
+  assert.equal(Number(url.port), Number(payment.port));
+});
+
+test('F-06-3 BC-14 데모 합본의 payment-svc·purchase-svc와 ops-svc가 같은 내부 토큰을 받는다', () => {
+  // payment가 승인 적용 때 ops의 승인 업무를 이 토큰으로 되묻는다. 없으면 403이라 승인이 FAILED로 끝난다
+  const ops = secretNamed('demo-ops')?.stringData?.PEAKET_INTERNAL_TOKEN;
+  assert.ok(ops, 'demo-ops에 내부 토큰이 없다');
+  for (const svc of ['payment-svc', 'purchase-svc']) {
+    const lines = String(secretNamed('demo-bundle-env')?.stringData?.[`${svc}.env`] ?? '').split('\n');
+    assert.ok(lines.includes(`PEAKET_INTERNAL_TOKEN=${ops}`), `${svc}.env의 내부 토큰이 ops-svc와 다르거나 없다`);
+  }
+});

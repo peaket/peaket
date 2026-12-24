@@ -538,6 +538,9 @@ export function demoSecrets(o) {
   const queueOrigin = demoOrigins().queue;
   files['queue-svc'].PEAKET_ADMISSION_TOKEN_ISSUER = queueOrigin;
   files['purchase-svc'].PEAKET_ADMISSION_ISSUER = queueOrigin;
+  // ops-svc·core-svc와 주고받는 내부 HTTP의 데모 토큰. 없으면 승인 적용(payment → ops)과 CS 건 열기(purchase → ops)가 403이다.
+  // payment-svc는 받는 쪽 검사에도 쓰므로, 서킷·정산 재계산을 부르는 purchase-svc에도 함께 준다
+  for (const svc of ['payment-svc', 'purchase-svc']) files[svc].PEAKET_INTERNAL_TOKEN = k.internalToken;
   return [
     secret('demo-postgres', 'purchase', { POSTGRES_PASSWORD: k.dbPassword }),
     secret('demo-identity', 'core', {
