@@ -21,21 +21,18 @@ export class DrizzleInquiryRetentionStore implements InquiryRetentionStore {
     if (!Number.isSafeInteger(limit) || limit < 1) return [];
     const now = sql`${new Date(nowMs)}::timestamptz`;
     // domain inquiryPurgeable과 같은 규칙. purge_at만 믿지 않고 닫힌 시각에서 법정 햇수를 다시 센다
-    const due = (t: string) => {
-      const c = (name: string) => sql.raw(`${t}.${name}`);
-      return sql`${c('status')} = 'CLOSED' and ${c('retention_hold')} is null and ${c('purge_at')} <= ${now}
-        and (${c('closed_at')} at time zone 'UTC' + make_interval(years => case
-              when ${c('order_ref')} is not null then ${sql.raw(String(INQUIRY_RETENTION_YEARS.CONTRACT))}
-              when ${c('category')} = any(${sql.param([...DISPUTE_INQUIRY_CATEGORIES])}::text[]) then ${sql.raw(String(INQUIRY_RETENTION_YEARS.DISPUTE))}
-              else ${sql.raw(String(INQUIRY_RETENTION_YEARS.GENERAL))} end)) at time zone 'UTC' <= ${now}`;
-    };
+    const years = sql`case when order_ref is not null then ${INQUIRY_RETENTION_YEARS.CONTRACT}::int
+      when category = any(${sql.param([...DISPUTE_INQUIRY_CATEGORIES])}::text[]) then ${INQUIRY_RETENTION_YEARS.DISPUTE}::int
+      else ${INQUIRY_RETENTION_YEARS.GENERAL}::int end`;
+    const due = sql`status = 'CLOSED' and retention_hold is null and purge_at <= ${now}
+      and (closed_at at time zone 'UTC' + make_interval(years => ${years})) at time zone 'UTC' <= ${now}`;
     return this.db.transaction(async (tx) => {
       // 바깥 조건을 다시 본다: 고르는 사이에 보전 표시가 붙은 문의는 지우지 않는다
       const r = await tx.execute(sql`
-        delete from inquiry i
-         where i.id in (select d.id from inquiry d where ${due('d')} order by d.purge_at, d.id limit ${limit})
-           and ${due('i')}
-        returning i.id::text as id`);
+        delete from inquiry
+         where id in (select id from inquiry where ${due} order by purge_at, id limit ${limit})
+           and ${due}
+        returning id::text as id`);
       const ids = (r.rows as { id: string }[]).map((x) => x.id);
       if (ids.length > 0) await this.recordErased?.(tx, ids, nowMs);
       return ids;
