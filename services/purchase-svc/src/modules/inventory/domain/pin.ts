@@ -42,8 +42,11 @@ export type PinResult =
   | { kind: 'QUOTA_EXCEEDED' }
   | { kind: 'FAILED_HOLD' };
 
-/** 실패 표시 s:{event:E}:failed:{holdId}의 수명 10분 [가정](docs/data.md §3, PRF-165). 승인 기한(인증 + 10분)보다 짧지 않게 */
-export const FAILED_HOLD_MARK_TTL_MS = 10 * 60_000;
+/**
+ * 실패 표시 s:{event:E}:failed:{holdId}의 수명 46분 [가정](docs/data.md §3, PRF-165): 최대 체류 45분 + 여유 1분.
+ * 홀드는 구매 세션보다 오래 살지 못하므로, 표시가 있는 동안에는 같은 홀드에 다시 더한 좌석이 남아 있을 수 없다. 승인 기한(인증 + 10분)보다도 길다
+ */
+export const FAILED_HOLD_MARK_TTL_MS = 46 * 60_000;
 
 export interface ReleaseFailedInput {
   eventId: string;

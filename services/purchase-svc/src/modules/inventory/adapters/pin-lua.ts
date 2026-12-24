@@ -36,9 +36,9 @@
 // - 판매 정지 사본(ctl)과 방금 놓은 좌석(rel)은 보지 않는다(접수된 결제는 끝까지 처리한다).
 //
 // 실패 표시의 계약(추천 적용 2026-11-05, BUILD_ORDER PRF-165, docs/data.md §3 s:{event:E}:failed:{holdId}, docs/features/seat-hold.md §6 '실패 표시').
-// - 키: s:{event:E}:failed:{holdId}(회차 해시 태그 슬롯, 글 '1', 수명 FAILED_HOLD_MARK_TTL_MS 10분 [가정]). 두 Lua의 KEYS에서 좌석 홀드 키 바로 뒤다.
+// - 키: s:{event:E}:failed:{holdId}(회차 해시 태그 슬롯, 글 '1', 수명 FAILED_HOLD_MARK_TTL_MS 46분 [가정]). 두 Lua의 KEYS에서 좌석 홀드 키 바로 뒤다.
 //   수명은 Lua 원문에 박는다(ARGV 차례는 그대로 둔다. 값은 domain/pin.ts의 상수에서 가져온다).
-// - RELEASE_FAILED_LUA: 세대 키가 있을 때(NOT_READY가 아닐 때) 푼 좌석 수와 상관없이 같은 Lua 안에서 SET failed '1' PX 10분을 남긴다(0석이어도 남긴다:
+// - RELEASE_FAILED_LUA: 세대 키가 있을 때(NOT_READY가 아닐 때) 푼 좌석 수와 상관없이 같은 Lua 안에서 SET failed '1' PX FAILED_HOLD_MARK_TTL_MS를 남긴다(0석이어도 남긴다:
 //   묶기가 아직 오지 않은 늦은 묶기를 막는 것이 목적이다). 쓰기 전 지킴을 모두 지난 뒤에 쓴다(지킴에 걸리면 표시도 남기지 않는다).
 // - PIN_LUA: 검사 1(세대 키) 바로 뒤에 EXISTS failed이면 아무것도 쓰지 않고 {'FAILED_HOLD'}. 그래서 실패 해제 뒤 늦게 실행된 묶기가 풀린 좌석을 다시 잡지 않는다.
 // - 메모리 구현(memory-seat-store.ts)과 좌석 모델 시험 하네스(test-int/seat-model/system.ts)가 같은 계약을 따른다.
@@ -250,10 +250,10 @@ return {'OK', genText, k, tokText}
 //       맨 끝에 holds:{구매 세션}(그 주문의 홀드 좌석 목록, 칸은 hold-lua.ts KEYS 11). 구매 세션이 없는 주문(우선 구매)이면 싣지 않고 목록을 보지 않는다
 // ARGV: 1 계정  2 holdId  3 keepUntil ms  4 구역 채널 앞머리  5 + 6(i − 1) ..: 좌석 i의 6칸(PIN_LUA와 같다)
 // 검사: 1 세대 키(PIN_LUA와 같은 readEpoch. epoch 없음 → {'NOT_READY'}, 표시를 남기지 않는다. 망가진 세대 칸 → PEAKET_CORRUPT_KEY).
-//       실패 표시가 이미 있으면(같은 해제를 답을 잃고 다시 부름) 표시의 수명만 늘리고 {'OK', 0}: 그사이 같은 홀드에 다시 더한 좌석을 풀지 않는다(표시가 사라진 10분 뒤의 되풀이는 막지 못한다).
+//       실패 표시가 이미 있으면(같은 해제를 답을 잃고 다시 부름) 표시의 수명만 늘리고 {'OK', 0}: 그사이 같은 홀드에 다시 더한 좌석을 풀지 않는다(표시의 수명은 그 홀드의 구매 세션이 살 수 있는 시간보다 길다).
 //       그다음 좌석마다 홀드 Hash의 holdId·owner가 ARGV와 같은 좌석만 푼다 → {'OK', 푼 수}. 세대 확인(ensureEpoch, 장애 조치 뒤면 그 자리에서 올린다)은
 //       쓰기 전 지킴을 모두 지난 뒤의 첫 쓰기다(지킴에 걸리면 세대 키도 바꾸지 않는다, 리뷰 고침 결함 1). RELEASED·델타는 도우미가 돌려준 세대를 싣는다
-// 쓰기(늘): SET failed:{holdId} '1' PX FAILED_HOLD_MARK_TTL_MS(푼 좌석이 0이어도. 같은 호출을 다시 하면 수명이 다시 10분이 된다)
+// 쓰기(늘): SET failed:{holdId} '1' PX FAILED_HOLD_MARK_TTL_MS(푼 좌석이 0이어도. 같은 호출을 다시 하면 수명이 처음부터 다시 간다)
 // 쓰기(푼 좌석마다): BITFIELD SET u1 0, DEL hold, ZREM expiry, 보유 수 DECRBY(0 밑으로 내리지 않음), 바뀐 구역마다 HINCRBY secver,
 //       XADD stream RELEASED(만료 Lua의 EXPIRED와 같은 칸: holdKind = Hash kind, purchaseSessionId = Hash psid, fencingToken = Hash fence,
 //       expiresAtMs = Hash exp, occurredAtMs = now), 바뀐 구역마다 SPUBLISH(상태 0). rel(방금 놓은 좌석)에는 넣지 않는다.

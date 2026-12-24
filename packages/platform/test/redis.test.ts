@@ -1,6 +1,6 @@
 // 핫패스 Redis 연결의 규칙(ADR-0176 결정 2, OPEN[11] node-redis 확정, BUILD_ORDER FND-120이 넘긴 것). 실제 Valkey로 보는 시험은 test-int/redis.int.test.ts
 import { createHash } from 'node:crypto';
-import { ClientOfflineError, ClientClosedError, ConnectionTimeoutError, DisconnectsClientError, MaxCommandRedirectionsError, ReconnectStrategyError, RootNodesUnavailableError, SocketClosedUnexpectedlyError, SocketTimeoutError } from 'redis';
+import { ClientOfflineError, ClientClosedError, ConnectionTimeoutError, DisconnectsClientError, MaxCommandRedirectionsError, ReconnectStrategyError, RootNodesUnavailableError, SocketClosedUnexpectedlyError, SocketTimeoutError, TimeoutError } from 'redis';
 import { describe, expect, test } from 'vitest';
 import { REDIS_CALL_DEADLINE_MS, REDIS_COMMAND_TIMEOUT_MS, REDIS_GENERAL_DEADLINE_MS, RedisConnectError, RedisDeadlineError, hotRedisOver, isRedisOutOfMemory, isRedisUnavailable, redisClusterOptions, redisScript, type RawRedis } from '../src/redis.js';
 
@@ -171,6 +171,11 @@ describe('일시 장애 가르기', () => {
     for (const e of [new Error('ERR Error running script'), new Error('WRONGTYPE Operation against a key holding the wrong kind of value'), 'x', undefined]) {
       expect(isRedisUnavailable(e)).toBe(false);
     }
+  });
+
+  test('소켓에 쓰기 전의 명령 시간 초과(node-redis TimeoutError)는 호출 마감 초과와 같은 일시 장애다', () => {
+    expect(isRedisUnavailable(new TimeoutError())).toBe(true);
+    expect(isRedisUnavailable(Object.assign(new Error('x'), { name: 'TimeoutError' }))).toBe(false);
   });
 
   test('node-redis 연결 오류는 클래스로 가른다(name이 모두 Error라 이름으로는 맞지 않는다, PRF-085 Q-T13에서 찾음)', () => {

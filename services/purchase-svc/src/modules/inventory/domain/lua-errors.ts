@@ -4,7 +4,7 @@
 import { SeatStoreUnavailable } from './hold.js';
 
 /** 지표 이름표 script의 값(Lua 이름, docs/observability.md). 홀드 Lua, 만료 Lua. 해제·연장 같은 뒤 단계의 Lua가 더한다 */
-export type SeatLuaScript = 'hold' | 'expire';
+export type SeatLuaScript = 'hold' | 'expire' | 'session';
 
 /**
  * 지표 이름표 code의 값(docs/observability.md, 라벨 값이 늘지 않게 이 일곱 개만).

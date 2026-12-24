@@ -8,7 +8,7 @@ import type { FastifyRequest } from 'fastify';
 import { ADMISSION_KEYS_RETRY_AFTER_SEC, ADMISSION_KEYS_UNAVAILABLE_PROBLEM, ADMISSION_TOKEN_MAX_CHARS, AdmissionKeysUnavailable } from '../domain/admission-token.js';
 import { parseClientEphemeralKey } from '../domain/client-key.js';
 import { KEY_PART, SEAT_STORE_RETRY_AFTER_SEC, SEAT_STORE_UNAVAILABLE_PROBLEM, SeatStoreUnavailable } from '../domain/hold.js';
-import { PURCHASE_SESSION_INFO, type PurchaseSessionInfo, type PurchaseSessionStore, type ResolvedPurchaseSessionInfo } from '../domain/ports.js';
+import { PURCHASE_SESSION_INFO, type PurchaseSessionInfo, type PurchaseSessionStore, type ResolvedPurchaseSessionInfo, type SeatSignals } from '../domain/ports.js';
 import { sessionStoreErrorOf } from '../domain/purchase-session.js';
 import type { PurchaseSessionAccess } from './memory-purchase-sessions.js';
 import type { ServerEcdhKey } from './server-ecdh.js';
@@ -20,7 +20,9 @@ const B64URL = /^[A-Za-z0-9_-]+$/;
  * 저장소 오류를 받는 층의 모양으로 바꿔 던진다: 좌석 Redis 일시 장애·메모리 부족(SeatStoreUnavailable)은 503 seat-store-unavailable(ProblemError, 까닭은 싣지 않는다),
  * 키 이름이 든 오류 글(PEAKET_…·s:{…·s:jti·s:session)은 SessionStoreFailure(code만), 그 밖은 그대로 던진다
  */
-function rethrown(err: unknown): never {
+function rethrown(err: unknown, signals?: StoredPurchaseSessionsDeps['signals']): never {
+  // 메모리 부족으로 거절된 구매 세션 확인을 센다(홀드·만료와 같은 지표, script=session)
+  if (err instanceof SeatStoreUnavailable && err.reason === 'oom') signals?.luaError('session', 'OOM');
   // 본문·머리는 홀드 응답의 STORE_UNAVAILABLE(HOLD_PROBLEMS)과 같고 까닭('oom')은 싣지 않는다
   if (err instanceof SeatStoreUnavailable) throw new ProblemError({ ...SEAT_STORE_UNAVAILABLE_PROBLEM, status: 503, retryAfterSeconds: SEAT_STORE_RETRY_AFTER_SEC, cause: err });
   throw sessionStoreErrorOf(err);
@@ -43,6 +45,8 @@ function sanitizedOnly(err: unknown): never {
 
 export interface StoredPurchaseSessionsDeps {
   store: PurchaseSessionStore;
+  /** 좌석 Lua 오류 지표(seat_lua_errors_total). 없으면 세지 않는다 */
+  signals?: Pick<SeatSignals, 'luaError'>;
   /** 서버 고정 ECDH 키(현재 키와 옛 키의 공유 비밀을 쓴다, BOT-100) */
   ecdh: Pick<ServerEcdhKey, 'sharedSecrets'>;
   clock: Clock;
@@ -102,7 +106,7 @@ export class StoredPurchaseSessions implements PurchaseSessionAccess {
   async resolve(request: FastifyRequest, principal: Principal): Promise<PurchaseSession | undefined> {
     const jti = admissionJtiOf(request.headers[ADMISSION_TOKEN_HEADER]);
     if (jti === undefined) return undefined;
-    let s = await this.deps.store.read(jti).catch(rethrown);
+    let s = await this.deps.store.read(jti).catch((e: unknown) => rethrown(e, this.deps.signals));
     // 자동 배정 공연은 스냅샷을 받지 않아 첫 홀드 요청이 입장 토큰의 첫 사용이다(HOT-080).
     // 세션이 없고 본문에 clientEphemeralPublicKey가 있으면 그 요청에서 한 번 연다(열기 유스케이스가 토큰·회차·키를 다시 본다).
     if (!s && this.deps.openFirstUse) {
@@ -114,13 +118,13 @@ export class StoredPurchaseSessions implements PurchaseSessionAccess {
           opened = await this.deps.openFirstUse({ jti, token: request.headers[ADMISSION_TOKEN_HEADER], accountId: principal.accountId, loginSessionId: principal.sessionId, eventId, clientKey });
         } catch (e) {
           // 좌석 Redis 장애는 401로 숨기지 않고 503으로 올린다(열기가 쓰였는지 모른다. 같은 요청을 다시 보낸다)
-          if (e instanceof SeatStoreUnavailable) rethrown(e);
+          if (e instanceof SeatStoreUnavailable) rethrown(e, this.deps.signals);
           // 공개키 묶음을 한 번도 받지 못했다: 401(세션 없음)로 숨기지 않고 503 dependency-unavailable·Retry-After 1초(seat-hold §2 '한 번도 받지 못했을 때',
           // BAT-057 리뷰 반영 R057-2). 열기는 저장소를 부르기 전에 끝나 구매 세션 표지가 쓰이지 않았다
           if (isAdmissionKeysUnavailable(e)) throw new ProblemError({ ...ADMISSION_KEYS_UNAVAILABLE_PROBLEM, status: 503, retryAfterSeconds: ADMISSION_KEYS_RETRY_AFTER_SEC, cause: e });
           opened = false;
         }
-        if (opened) s = await this.deps.store.read(jti).catch(rethrown);
+        if (opened) s = await this.deps.store.read(jti).catch((e: unknown) => rethrown(e, this.deps.signals));
       }
     }
     if (!s || s.accountId !== principal.accountId || s.loginSessionId !== principal.sessionId) return undefined;
@@ -144,7 +148,7 @@ export class StoredPurchaseSessions implements PurchaseSessionAccess {
 
   async advance(ref: string, seq: number): Promise<boolean> {
     if (typeof ref !== 'string' || !KEY_PART.test(ref) || !Number.isSafeInteger(seq) || seq < 1) return false;
-    return this.deps.store.advance(ref, seq).catch(rethrown);
+    return this.deps.store.advance(ref, seq).catch((e: unknown) => rethrown(e, this.deps.signals));
   }
 
   async get(sessionId: string): Promise<PurchaseSessionInfo | undefined> {

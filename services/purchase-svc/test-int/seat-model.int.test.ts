@@ -170,7 +170,11 @@ test('경합 집중(스케줄러): 시간이 다 된 홀드의 묶기·만료 �
   // 맞서는 홀드: 21(다른 사람) 또는 12(같은 계정의 다른 시도. 실패 해제가 holdId까지 대조하는지 본다)
   const branches = { pinWins: 0, rivalWins: 0 };
   await fc.assert(
-    fc.asyncProperty(fc.scheduler(), fc.constantFrom(21, 12), fc.boolean(), fc.tuple(fc.nat(6), fc.nat(6), fc.nat(6)), async (sch, rival, chained, [dPin, dSweep, dHold]) => {
+    fc.asyncProperty(fc.scheduler(), fc.constantFrom(21, 12), fc.boolean(), fc.oneof(
+        fc.tuple(fc.nat(6), fc.nat(6), fc.nat(6)),
+        // 묶기를 늦게 시작시켜 만료 뒤의 맞수가 먼저 잡는 차례를 자주 만든다(고르게만 뽑으면 200판에서 한 번도 안 나올 때가 있다)
+        fc.tuple(fc.integer({ min: 20, max: 40 }), fc.nat(1), fc.nat(1)),
+      ), async (sch, rival, chained, [dPin, dSweep, dHold]) => {
       const s = await make(TWO, { scheduler: sch });
       await s.step('hold(11, [1,2])', () => s.hold(11, [1, 2]));
       await s.step('accept(11)', () => s.accept(11));

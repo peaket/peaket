@@ -588,3 +588,18 @@ describe('RedisPurchaseSessionStore.end·sweep·setPaying의 Lua 호출 (가짜 
     expect(f.calls).toHaveLength(0);
   });
 });
+
+describe('구매 세션 확인의 메모리 부족 지표', () => {
+  test('NFR015_ 세션 읽기·일련번호 올리기가 메모리 부족으로 거절되면 seat_lua_errors_total의 session·OOM으로 세고, 그 밖의 일시 장애는 세지 않는다. 답은 둘 다 503이다', async () => {
+    const counted: string[] = [];
+    let reason: 'oom' | 'unavailable' = 'oom';
+    const mem = new MemoryPurchaseSessionStore(fakeClock({ now: NOW }));
+    const failing = Object.assign(Object.create(mem) as MemoryPurchaseSessionStore, { advance: async () => Promise.reject(new SeatStoreUnavailable(new Error('x'), reason)) });
+    const sessions = new StoredPurchaseSessions({ store: failing, ecdh: { sharedSecrets: () => [] }, clock: fakeClock({ now: NOW }), signals: { luaError: (script, code) => void counted.push(`${script}:${code}`) } });
+    await expect(sessions.advance('jti-oom', 1)).rejects.toMatchObject({ status: 503 });
+    expect(counted).toEqual(['session:OOM']);
+    reason = 'unavailable';
+    await expect(sessions.advance('jti-oom', 2)).rejects.toMatchObject({ status: 503 });
+    expect(counted).toEqual(['session:OOM']);
+  });
+});

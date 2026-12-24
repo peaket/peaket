@@ -70,6 +70,16 @@ const store: SeatStore & SeatSnapshots = {
   },
 };
 
+/** 서비스가 낸 로그 줄(정규 로그 줄 포함). 아래 captured가 quiet에도 그대로 넘긴다 */
+const lines: Record<string, unknown>[] = [];
+const captured = new Writable({
+  write: (chunk: Buffer, _enc, cb) => {
+    for (const l of chunk.toString('utf8').split('\n')) if (l.startsWith('{')) lines.push(JSON.parse(l) as Record<string, unknown>);
+    quiet.write(chunk);
+    cb();
+  },
+});
+
 let svc: Awaited<ReturnType<typeof createService>>;
 beforeAll(async () => {
   svc = await createService({
@@ -85,7 +95,7 @@ beforeAll(async () => {
     purchaseSessions: sessions,
     env: { PEAKET_ENV: 'ci' },
     clock,
-    logDestination: quiet,
+    logDestination: captured,
   });
 });
 afterAll(async () => {
@@ -488,6 +498,32 @@ describe('503 seat-store-unavailable', () => {
     expect((await get(w.eventId, f, { headers: { [DEADLINE_HEADER]: '60' } })).statusCode).toBe(200);
     expect((await get(w.eventId, f, { key: null })).statusCode).toBe(200);
     expect(readCalls.slice(from).map((c) => c.options)).toEqual([{ deadlineMs: 60 }, { deadlineMs: 100 }]);
+  });
+});
+
+describe('메모리 부족 경고와 정규 로그 줄', () => {
+  test('NFR015_ 메모리 부족이 이어져도 경고는 파드마다 1초에 한 줄이고, 1초가 지나면 다시 한 줄이다. 요청마다의 정규 로그 줄에는 queuePhase purchase가 있다 [ASVS v5.0.0-16.3.4]', async () => {
+    const w = await world();
+    const oomLines = () => lines.filter((l) => l.seatStoreReason === 'oom').length;
+    // 앞 시험이 문을 닫아 두었을 수 있다
+    clock.advance(1_001);
+    lines.length = 0;
+    faults.read = new SeatStoreUnavailable(new Error('OOM'), 'oom');
+    try {
+      for (let k = 1; k <= 3; k++) expect((await get(w.eventId, w.fan(k))).statusCode).toBe(503);
+      expect(oomLines()).toBe(1);
+      clock.advance(999);
+      await get(w.eventId, w.fan(4));
+      expect(oomLines()).toBe(1);
+      clock.advance(1);
+      await get(w.eventId, w.fan(5));
+      expect(oomLines()).toBe(2);
+    } finally {
+      delete faults.read;
+    }
+    const requests = lines.filter((l) => l.msg === 'request');
+    expect(requests).toHaveLength(5);
+    expect(requests.every((l) => l.queuePhase === 'purchase')).toBe(true);
   });
 });
 

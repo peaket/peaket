@@ -367,8 +367,10 @@ export async function start(o: StartOptions): Promise<StartedService> {
   // 자동 배정 공연은 스냅샷을 받지 않아 첫 홀드 요청이 입장 토큰의 첫 사용이다(HOT-080).
   // 본문의 clientEphemeralPublicKey로 그 요청에서 구매 세션을 열고, 그 뒤 요청 인증 키를 같은 세션에서 꺼낸다.
   const firstUseOpener = new OpenPurchaseSession({ store: sessionStore, log: new RedisSessionStartedLog(redis), keys: admissionKeys, issuer: admissionIssuer, clock: systemClock });
+  const signals = new PromSeatSignals();
   const sessions = new StoredPurchaseSessions({
     store: sessionStore,
+    signals,
     ecdh,
     clock: systemClock,
     openFirstUse: (i) =>
@@ -405,7 +407,6 @@ export async function start(o: StartOptions): Promise<StartedService> {
     },
     onFailed: (err) => service.logger.warn({ err: errorSummary(err) }, '좌석 행동 요약 표시를 잡지 못했다(요약은 잃는다, 홀드는 그대로다)'),
   });
-  const signals = new PromSeatSignals();
   // 서비스 로거는 서비스를 만든 뒤에야 생기므로, 좌석맵 판은 늦게 묶는 로거로 경고를 남긴다(판 파일은 처음 요청 때 읽는다)
   let log: { warn(obj: object, msg: string): void; info(obj: object, msg: string): void } | undefined;
   const coreSaleConfigs = coreHttpUrl

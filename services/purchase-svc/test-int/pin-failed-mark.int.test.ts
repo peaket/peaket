@@ -1,6 +1,6 @@
 // 실패 해제의 실패 표시와 늦은 묶기 거절(BUILD_ORDER PRF-165)을 실제 Valkey 8.1의 RedisSeatStore로 돈다.
 // 정본: docs/features/payment.md §2 'Saga 1단계의 첫 구현'(실패 해제와 늦은 묶기, 좌석 묶기 입력의 구매 세션 ID), docs/data.md §3 s:{event:E}:failed:{holdId}
-// (글 1, 수명 10분 [가정]), docs/features/seat-hold.md §6 '실패 표시', inventory adapters/pin-lua.ts '실패 표시의 계약'(두 Lua의 KEYS 끝에 표시 키 하나,
+// (글 1, 수명 46분 [가정]), docs/features/seat-hold.md §6 '실패 표시', inventory adapters/pin-lua.ts '실패 표시의 계약'(두 Lua의 KEYS 끝에 표시 키 하나,
 // RELEASE_FAILED_LUA는 NOT_READY가 아닐 때 푼 좌석 수와 상관없이 남김, PIN_LUA는 검사 1 바로 뒤에 보고 FAILED_HOLD), domain/pin.ts FAILED_HOLD_MARK_TTL_MS.
 //
 // 약속:
@@ -95,7 +95,7 @@ async function opened(o: { psid?: string } = {}) {
 }
 
 describe('실패 표시(RELEASE_FAILED_LUA가 남김)', () => {
-  test('실패 해제는 그 holdId의 실패 표시(글 1, 수명 약 10분 [가정] = FAILED_HOLD_MARK_TTL_MS)를 남긴다 [ASVS v5.0.0-15.4.2]', async () => {
+  test('실패 해제는 그 holdId의 실패 표시(글 1, 수명 약 46분 [가정] = FAILED_HOLD_MARK_TTL_MS)를 남긴다 [ASVS v5.0.0-15.4.2]', async () => {
     const { store, e, h, releaseIn } = await opened();
     expect(await markOf(e, h.holdId)).toBeNull();
 
@@ -103,8 +103,8 @@ describe('실패 표시(RELEASE_FAILED_LUA가 남김)', () => {
 
     const mark = await markOf(e, h.holdId);
     expect(mark?.value).toBe('1');
-    expect(FAILED_HOLD_MARK_TTL_MS).toBe(10 * 60_000);
-    // 수명: 10분에서 몇 초 안(Lua가 PX로 걸었다. 수명 없는 키(−1)나 다른 길이가 아니다)
+    expect(FAILED_HOLD_MARK_TTL_MS).toBe(46 * 60_000);
+    // 수명: 46분에서 몇 초 안(Lua가 PX로 걸었다. 수명 없는 키(−1)나 다른 길이가 아니다)
     expect(mark!.ttlMs).toBeGreaterThan(FAILED_HOLD_MARK_TTL_MS - 5_000);
     expect(mark!.ttlMs).toBeLessThanOrEqual(FAILED_HOLD_MARK_TTL_MS);
   });
@@ -196,7 +196,7 @@ describe('늦은 묶기 거절(PIN_LUA가 실패 표시를 보고 FAILED_HOLD)',
     expect(await store.pin(pinIn)).toEqual({ kind: 'NOT_READY' });
   });
 
-  test('표시의 수명(10분)이 지나 키가 사라지면 같은 holdId의 묶기는 다시 판정을 받는다(빈 좌석이면 다시 잡는다)', async () => {
+  test('표시의 수명(46분)이 지나 키가 사라지면 같은 holdId의 묶기는 다시 판정을 받는다(빈 좌석이면 다시 잡는다)', async () => {
     const { store, e, h, pinIn, releaseIn } = await opened();
     expect(await store.releaseFailed(releaseIn)).toEqual({ kind: 'OK', released: 2 });
     expect(await store.pin(pinIn)).toEqual({ kind: 'FAILED_HOLD' });
