@@ -19,7 +19,8 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe('감사 체인 검증 잡', () => {
+// 진입점을 처음 읽을 때 서비스 전체를 불러와 바쁜 PC에서는 30초를 넘긴다
+describe('감사 체인 검증 잡', { timeout: 120_000 }, () => {
   test('AUDITJOB ① DB 주소가 없으면 끝 코드 2다', async () => {
     expect((await run({ PEAKET_ENV: 'local' })).code).toBe(2);
   });

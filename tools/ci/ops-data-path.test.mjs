@@ -94,7 +94,8 @@ test('DATA-PATH ⑥ [ASVS v5.0.0-13.3.1] 비밀은 Secrets Manager에서만 온�
   const literal = [];
   let refs = 0;
   for (const { file, text } of deploy) {
-    if (/\{\{/.test(text)) continue;
+    // start-env.yaml은 값이 아니라 '이 비밀을 왜 넣는지' 적은 목록이다(deploy/workloads/test/start-env.test.mjs가 읽는다)
+    if (/\{\{/.test(text) || file === 'deploy/workloads/start-env.yaml') continue;
     for (const d of parseAllDocuments(text)) {
       const walk = (o, name) => {
         if (Array.isArray(o)) return o.forEach((x) => walk(x, name));
