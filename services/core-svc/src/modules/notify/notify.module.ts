@@ -39,7 +39,7 @@ import { pushTransportFromEnv } from './adapters/file-push-transport.js';
 import { MemoryAbsorbedNoticeInbox } from './application/absorbed-notices.js';
 import { HttpsPushTransport } from './adapters/https-push-transport.js';
 import { GrpcRecipientDirectory, unavailableRecipients } from './adapters/grpc-recipient-directory.js';
-import { assertTestAllowlistForRealProviders, mailProviderConfigFromEnv, mailTransportFromEnv, optOutKeyFromEnv, publicOriginFromEnv, smsProviderConfigFromEnv, smsTransportFromEnv, solapiTemplateRejectCodesFromEnv, solapiTemplateTransportFromEnv, topicKeyFromEnv, vapidFromEnv } from './adapters/config.js';
+import { assertTestAllowlistForRealProviders, mailProviderConfigFromEnv, mailTransportFromEnv, optOutKeyFromEnv, publicOriginFromEnv, smsProviderConfigFromEnv, smsTransportFromEnv, subscriptionSmsFromEnv, solapiTemplateRejectCodesFromEnv, solapiTemplateTransportFromEnv, topicKeyFromEnv, vapidFromEnv } from './adapters/config.js';
 import { NotifyWorkerMetrics, ProviderEvents, ProviderEventsMetrics, type ProviderEventsWiring } from './application/provider-events.js';
 import { ProviderEventsController } from './inbound/provider-events.controller.js';
 import { NotifyWebhookController } from './inbound/notify-webhook.controller.js';
@@ -313,7 +313,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
     {
       provide: BroadcastPlanner,
       useFactory: (s: FanNotifyStore, r: RecipientDirectory, c: Clock, k: string) =>
-        new BroadcastPlanner({ store: broadcasts, events: broadcastEvents, ledger: s, recipients: r, clock: c, slotKey: k, ...broadcastSignals, log: (line) => console.log(JSON.stringify(line)) }),
+        new BroadcastPlanner({ store: broadcasts, events: broadcastEvents, ledger: s, recipients: r, clock: c, slotKey: k, sms: subscriptionSmsFromEnv(env), ...broadcastSignals, log: (line) => console.log(JSON.stringify(line)) }),
       inject: [FAN_NOTIFY_SENDER_STORE, FAN_NOTIFY_RECIPIENTS, CLOCK, FAN_NOTIFY_OPTOUT_KEY],
     },
     {
@@ -321,7 +321,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
       useFactory: (planner: BroadcastPlanner, s: FanNotifyStore, p: PushTransport, r: RecipientDirectory, c: Clock, k: string, v?: VapidConfig) => {
         const log = (line: Record<string, unknown>): void => console.log(JSON.stringify(line));
         const topicKey = o.wiring?.topicKey ?? topicKeyFromEnv(env, k);
-        const sender = new BroadcastSender({ store: broadcasts, events: broadcastEvents, ledger: s, recipients: r, push: p, ...(v ? { vapid: v } : {}), topicKey, clock: c, ...broadcastSignals, log });
+        const sender = new BroadcastSender({ store: broadcasts, events: broadcastEvents, ledger: s, recipients: r, push: p, ...(v ? { vapid: v } : {}), topicKey, clock: c, sms: subscriptionSmsFromEnv(env), ...broadcastSignals, log });
         return new BroadcastLoop({ planner, sender, clock: c, log });
       },
       inject: [BroadcastPlanner, FAN_NOTIFY_SENDER_STORE, FAN_NOTIFY_PUSH, FAN_NOTIFY_RECIPIENTS, CLOCK, FAN_NOTIFY_OPTOUT_KEY, { token: FAN_NOTIFY_VAPID, optional: true }],

@@ -557,4 +557,6 @@ export function vapidFromEnv(env: Record<string, string | undefined>): VapidConf
   return { privateKey: priv, publicKey: pub, subject };
 }
 
+/** 신청 알림(오픈·취소표)을 문자로도 보낼지. 한 건마다 돈이 들어 'on'일 때만 켠다. 켜면 팬 웹의 PHONE_ALERTS_AVAILABLE도 함께 켠다(ADR-0557) */
+export const subscriptionSmsFromEnv = (env: Record<string, string | undefined>): boolean => env.PEAKET_NOTIFY_SUBSCRIPTION_SMS === 'on';
 export const publicOriginFromEnv = (env: Record<string, string | undefined>): string => env[PUBLIC_ORIGIN_ENV]?.trim() || 'https://peaket.example';

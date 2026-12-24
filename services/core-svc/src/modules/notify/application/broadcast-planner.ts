@@ -42,6 +42,8 @@ export interface BroadcastPlannerDeps {
   readonly clock: Clock;
   /** 조각 시각을 흩는 비밀 키(base64url) */
   readonly slotKey: string;
+  /** 휴대폰 채널을 고른 사람에게 문자도 보낼지. 비용이 들어 기본은 끔이다(PEAKET_NOTIFY_SUBSCRIPTION_SMS, ADR-0557 결정 8) */
+  readonly sms?: boolean;
   readonly signals?: Partial<BroadcastSignals>;
   readonly log?: (line: Record<string, unknown>) => void;
 }
@@ -122,7 +124,7 @@ export class BroadcastPlanner {
       for (const s of rows) {
         const r = people.get(s.accountId);
         if (!r || r.status !== 'ACTIVE' || (phase === 'OPEN_VERIFY_PUSH' && r.verified)) continue;
-        await enqueueOne(this.d.ledger, b, s, broadcastVars(phase, e, { verified: r.verified }), at, now);
+        await enqueueOne(this.d.ledger, b, s, broadcastVars(phase, e, { verified: r.verified }), at, now, this.d.sms);
       }
     }
     // 다 읽지 못했으면 마지막 줄의 시각에서 다시 읽는다(같은 시각의 줄은 중복 키가 거른다)
@@ -143,10 +145,10 @@ export class BroadcastPlanner {
 
 const channelsOf = (s: NotificationSubscription) => (s.channels && s.channels.length > 0 ? s.channels : DEFAULT_SUBSCRIPTION_CHANNELS);
 
-/** 신청 하나의 낱건 작업. 웹 푸시 단계는 웹 푸시 하나, 이메일 단계는 이메일과(휴대폰을 골랐으면) 문자다. 작업을 만들었거나 이미 있으면 true */
-export async function enqueueOne(ledger: Pick<FanNotifyStore, 'enqueue'>, b: Broadcast, s: NotificationSubscription, vars: ReturnType<typeof broadcastVars>, at: Date, now: Date): Promise<boolean> {
+/** 신청 하나의 낱건 작업. 웹 푸시 단계는 웹 푸시 하나, 이메일 단계는 이메일과(sms를 켰고 휴대폰을 골랐으면) 문자다. 작업을 만들었거나 이미 있으면 true */
+export async function enqueueOne(ledger: Pick<FanNotifyStore, 'enqueue'>, b: Broadcast, s: NotificationSubscription, vars: ReturnType<typeof broadcastVars>, at: Date, now: Date, sms = false): Promise<boolean> {
   const channels = channelsOf(s);
-  const wanted = isPushPhase(b.phase) ? (channels.includes('WEB_PUSH') ? (['WEB_PUSH'] as const) : []) : channels.includes('PHONE') ? (['EMAIL', 'SMS'] as const) : (['EMAIL'] as const);
+  const wanted = isPushPhase(b.phase) ? (channels.includes('WEB_PUSH') ? (['WEB_PUSH'] as const) : []) : sms && channels.includes('PHONE') ? (['EMAIL', 'SMS'] as const) : (['EMAIL'] as const);
   for (const channel of wanted) {
     await ledger.enqueue(
       { dedupKey: broadcastDedupKey(b, s.accountId, channel), kind: noticeKindOfPhase(b.phase), targetId: b.eventId, accountId: s.accountId, channel, vars, status: 'PENDING', attempts: 0, nextAttemptAt: at, leaseUntil: null, expiresAt: b.expiresAt, createdAt: now },

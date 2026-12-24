@@ -21,6 +21,7 @@ import {
   type PushSendInput,
   type PushSendResult,
 } from '../src/modules/notify/index.js';
+import { subscriptionSmsFromEnv } from '../src/modules/notify/adapters/config.js';
 import { broadcastVars, chunkSlotAt, planOpenWindow, type BroadcastEvent } from '../src/modules/notify/domain/broadcast.js';
 import { smsBodyOf, messageOf, type SubscriptionChannel } from '../src/modules/notify/domain/fan-notify.js';
 import { broadcastStoreContract } from './broadcast-store-contract.js';
@@ -38,7 +39,7 @@ broadcastStoreContract('메모리', () => {
   return { fan, store: new MemoryBroadcastStore(fan) };
 });
 
-function harness(o: { openAt?: number; nowMs?: number } = {}) {
+function harness(o: { openAt?: number; nowMs?: number; sms?: boolean } = {}) {
   const openAt = o.openAt ?? OPEN;
   const clock = fakeClock({ now: o.nowMs ?? openAt - 24 * HOUR });
   const repo = new MemoryCatalogRepository();
@@ -64,7 +65,7 @@ function harness(o: { openAt?: number; nowMs?: number } = {}) {
     },
   };
   const logs: Record<string, unknown>[] = [];
-  const shared = { store, events, ledger: fan, recipients, clock, signals, log: (l: Record<string, unknown>) => logs.push(l) };
+  const shared = { sms: o.sms ?? false, store, events, ledger: fan, recipients, clock, signals, log: (l: Record<string, unknown>) => logs.push(l) };
   const planner = new BroadcastPlanner({ ...shared, slotKey: OPTOUT_KEY });
   const sender = new BroadcastSender({ ...shared, push, vapid, topicKey: OPTOUT_KEY });
   const worker = new FanNotificationWorker({
@@ -163,7 +164,7 @@ describe('오픈 알림', () => {
 
   test('N-T3 밤에는 밤에도 받기를 켠 사람에게만 웹 푸시·문자를 보내고 이메일은 보낸다', async () => {
     const open = kst('2026-12-10T22:00:00');
-    const t = harness({ openAt: open });
+    const t = harness({ openAt: open, sms: true });
     await t.fanOf({ channels: ['WEB_PUSH', 'PHONE'] });
     const night = await t.fanOf({ nightPush: true });
     await t.runTo(open + HOUR);
@@ -175,6 +176,18 @@ describe('오픈 알림', () => {
     expect(t.texts[0]).toContain('[피켓] 겨울 콘서트 대기실이 12/10 21:50에 열립니다');
     expect(t.texts[0]).not.toMatch(/https?:|\/events\//);
     expect(await t.registry.getSingleMetricAsString('notify_suppressed_total')).toContain('reason="night"} 1');
+  });
+
+  test('ADR-0557 신청 알림의 문자는 켜지 않으면 휴대폰 채널을 고른 사람에게도 가지 않고 이메일은 간다', async () => {
+    expect([undefined, '', 'off', 'true', 'on'].map((v) => subscriptionSmsFromEnv({ PEAKET_NOTIFY_SUBSCRIPTION_SMS: v }))).toEqual([false, false, false, false, true]);
+    const t = harness();
+    await t.fanOf({ channels: ['PHONE'] });
+    await t.runTo(LOBBY - 6 * HOUR - 5 * MIN);
+    // 계획 뒤에 신청한 사람도 같다
+    await t.fanOf({ channels: ['PHONE'] });
+    await t.runTo(OPEN);
+    expect(t.mails).toHaveLength(2);
+    expect(t.texts).toEqual([]);
   });
 
   test('N-T9 ① 오픈이 미뤄지면 옛 발송을 거두고 새 시각으로 다시 보내며, 이미 받은 사람에게는 바뀌었다고 알린다', async () => {

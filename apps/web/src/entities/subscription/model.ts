@@ -23,6 +23,12 @@ export interface AlertChannelChoice {
   phone: boolean;
 }
 
+/**
+ * 신청 알림을 문자로도 보내는가. 서버의 PEAKET_NOTIFY_SUBSCRIPTION_SMS와 함께 켠다(ADR-0557 결정 8).
+ * 꺼져 있으면 설정 화면이 휴대폰 알림을 보이지 않고, 전에 저장한 선택도 쓰지 않는다
+ */
+export const PHONE_ALERTS_AVAILABLE: boolean = false;
+
 export const DEFAULT_ALERT_CHANNELS: AlertChannelChoice = { browser: true, account: true, phone: false };
 
 /** 계약의 channels 배열 → 화면 선택. 없거나 모양이 다르면 기본값 */
@@ -66,7 +72,7 @@ function browserPreferenceStorage(): PreferenceStorage | null {
 }
 
 /** 저장한 알림 수신 방법. 없거나 모양이 틀리면 기본값 */
-export function readAlertChannelPreference(storage: PreferenceStorage | null | undefined = browserPreferenceStorage()): AlertChannelChoice {
+export function readAlertChannelPreference(storage: PreferenceStorage | null | undefined = browserPreferenceStorage(), phoneAvailable = PHONE_ALERTS_AVAILABLE): AlertChannelChoice {
   if (!storage) return { ...DEFAULT_ALERT_CHANNELS };
   try {
     const raw = storage.getItem(ALERT_PREFERENCE_KEY);
@@ -75,7 +81,9 @@ export function readAlertChannelPreference(storage: PreferenceStorage | null | u
     if (!v || typeof v !== 'object') return { ...DEFAULT_ALERT_CHANNELS };
     const x = v as Partial<Record<keyof AlertChannelChoice, unknown>>;
     if (typeof x.browser !== 'boolean' || typeof x.account !== 'boolean' || typeof x.phone !== 'boolean') return { ...DEFAULT_ALERT_CHANNELS };
-    return { browser: x.browser, account: x.account, phone: x.phone };
+    const choice = { browser: x.browser, account: x.account, phone: x.phone && phoneAvailable };
+    // 휴대폰만 골라 둔 사람은 고른 방법이 없어지므로 기본값으로 돌린다
+    return hasAlertChannel(choice) ? choice : { ...DEFAULT_ALERT_CHANNELS };
   } catch {
     return { ...DEFAULT_ALERT_CHANNELS };
   }

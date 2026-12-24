@@ -43,6 +43,8 @@ export interface BroadcastSenderDeps {
   readonly recipients: RecipientDirectory;
   readonly push: PushTransport;
   readonly vapid?: VapidConfig;
+  /** BroadcastPlannerDeps.sms와 같은 값 */
+  readonly sms?: boolean;
   readonly topicKey: string;
   readonly clock: Clock;
   readonly signals?: Partial<BroadcastSignals> & { suppressed(reason: 'night' | 'channel'): void };
@@ -113,7 +115,7 @@ export class BroadcastSender {
       const vars = broadcastVars(b.phase, event, { verified: person.verified, rescheduled: emailedBefore.has(s.accountId), last });
       if (push) return this.#push(lease, s, devices.get(s.accountId) ?? [], vars, gone);
       const at = this.#now();
-      await enqueueOne(this.d.ledger, b, s, vars, at, at);
+      await enqueueOne(this.d.ledger, b, s, vars, at, at, this.d.sms);
       if (b.phase === 'CANCEL_EMAIL') counted.push(s.id);
       return 'sent';
     };

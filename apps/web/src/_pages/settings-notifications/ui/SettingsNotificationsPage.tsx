@@ -4,7 +4,7 @@
 import Link from 'next/link';
 import { useEffect, useState } from 'react';
 import { useFanSession } from '@/entities/me';
-import { DEFAULT_ALERT_CHANNELS, hasAlertChannel, readAlertChannelPreference, writeAlertChannelPreference, type AlertChannelChoice } from '@/entities/subscription';
+import { DEFAULT_ALERT_CHANNELS, hasAlertChannel, PHONE_ALERTS_AVAILABLE, readAlertChannelPreference, writeAlertChannelPreference, type AlertChannelChoice } from '@/entities/subscription';
 import { AppShell } from '@/widgets/app-shell';
 
 const MENU = [
@@ -112,26 +112,28 @@ export function SettingsNotificationsPage() {
                     <span className="hint">피켓 알림함에 쌓아 두어 나중에 확인할 수 있습니다</span>
                   </span>
                 </label>
-                <label className="check-row" htmlFor="noti-phone">
-                  <input
-                    className="cb"
-                    id="noti-phone"
-                    type="checkbox"
-                    checked={choice.phone}
-                    disabled={phoneDisabled}
-                    onChange={(e) => update('phone', e.target.checked)}
-                    aria-describedby="noti-phone-hint"
-                  />
-                  <span className="col" style={{ gap: 2 }}>
-                    <span className="fw-b">휴대폰 알림</span>
-                    <span className="hint" id="noti-phone-hint">
-                      계정에 등록된 휴대폰으로 문자 안내를 보냅니다
+                {PHONE_ALERTS_AVAILABLE ? (
+                  <label className="check-row" htmlFor="noti-phone">
+                    <input
+                      className="cb"
+                      id="noti-phone"
+                      type="checkbox"
+                      checked={choice.phone}
+                      disabled={phoneDisabled}
+                      onChange={(e) => update('phone', e.target.checked)}
+                      aria-describedby="noti-phone-hint"
+                    />
+                    <span className="col" style={{ gap: 2 }}>
+                      <span className="fw-b">휴대폰 알림</span>
+                      <span className="hint" id="noti-phone-hint">
+                        계정에 등록된 휴대폰으로 문자 안내를 보냅니다
+                      </span>
                     </span>
-                  </span>
-                </label>
+                  </label>
+                ) : null}
               </div>
 
-              {!verified && session.status !== 'loading' ? (
+              {PHONE_ALERTS_AVAILABLE && !verified && session.status !== 'loading' ? (
                 <div className="banner banner-info" role="status">
                   <i className="ic ic-shield" aria-hidden="true" />
                   <div className="banner-body">

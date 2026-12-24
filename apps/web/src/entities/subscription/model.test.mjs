@@ -12,7 +12,11 @@ test('ADR-0489 알림 수신 방법은 저장한 값을 읽고, 없거나 틀리
   const s = memory();
   assert.deepEqual(readAlertChannelPreference(s), DEFAULT_ALERT_CHANNELS);
   writeAlertChannelPreference({ browser: false, account: true, phone: true }, s);
-  assert.deepEqual(readAlertChannelPreference(s), { browser: false, account: true, phone: true });
+  assert.deepEqual(readAlertChannelPreference(s, true), { browser: false, account: true, phone: true });
+  // 문자를 보내지 않는 동안에는 전에 고른 휴대폰 알림을 쓰지 않는다(ADR-0557)
+  assert.deepEqual(readAlertChannelPreference(s), { browser: false, account: true, phone: false });
+  writeAlertChannelPreference({ browser: false, account: false, phone: true }, s);
+  assert.deepEqual(readAlertChannelPreference(s), DEFAULT_ALERT_CHANNELS);
   assert.equal(s.m.has(ALERT_PREFERENCE_KEY), true);
   s.setItem(ALERT_PREFERENCE_KEY, '{broken');
   assert.deepEqual(readAlertChannelPreference(s), DEFAULT_ALERT_CHANNELS);
