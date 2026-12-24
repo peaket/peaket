@@ -4,7 +4,7 @@
 
 ## 1. 장부 항목별 결과
 
-시작할 때 닫히지 않은 항목은 270개였다. 254개를 자동 시험으로 닫았고 16개가 남았다. 남은 16개 가운데 14개는 4절의 행으로 적으면 되고, 2개는 기능이 없어 5절의 결정을 기다린다.
+시작할 때 닫히지 않은 항목은 270개였다. 255개를 자동 시험으로 닫았고 15개가 남았다. 남은 15개 가운데 14개는 4절의 행으로 적으면 되고, 1개는 5절의 결정을 기다린다.
 
 | 문서 | 시작 | 닫음 | 남음 |
 | --- | --- | --- | --- |
@@ -12,7 +12,7 @@
 | docs/features/offline-gate.md | 5 | 3 | 2 |
 | docs/security/auth-controls.md | 2 | 2 | 0 |
 | docs/security/authz-matrix.md | 31 | 31 | 0 |
-| docs/security/asvs/auth.md | 51 | 48 | 3 |
+| docs/security/asvs/auth.md | 51 | 49 | 2 |
 | docs/security/asvs/offline-gate.md | 121 | 115 | 6 |
 | docs/security/asvs/delivery.md | 15 | 13 | 2 |
 
@@ -36,6 +36,10 @@
 | 스캐너 mTLS 확인 머리를 보통 문자열 비교로 견줬다 | 비교 시간으로 비밀 값을 짐작할 여지가 있다. 이 선택지는 지금 꺼져 있다. 같은 시간에 끝나는 비교로 바꿨다 | 643b9f674 |
 | 양도·입장 키 알림 보내기에 진행 중 표시가 없었다 | 한 바퀴가 60초를 넘으면 같은 알림을 다시 잡았다 | 660c548b4 |
 
+| 부정 예매 양도 잠금이 표 수만큼 겹쳐 풀렸다 | 잠금 판이 표 장수만큼 올라 ops-svc가 보낸 다음 판이 '옛 판'으로 무시될 수 있었다. 표가 없는 계정의 잠금은 풀리지 않았다. 두 저장소를 모두 고쳤다 | 70009201e |
+| 명단 파일의 칸이 널 문자로 시작하면 수식 막기를 지나쳤다 | 예매자 명단, 배송 명단, 부정 예매 증거 파일이다. 표 계산 프로그램에서 수식이 실행될 수 있었다 | 70009201e |
+| 스캐너 판정 작업자가 모양 검사 전에 목록을 바꿨다 | 모양이 틀린 메시지도 판정 기준을 바꿀 수 있었다. 같은 화면만 보내는 통로라 밖에서 쓸 수는 없었다 | 70009201e |
+
 작은 고침도 넣었다. 스캐너가 읽지 않는 키 사본을 더 쓰지 않는다. 메모리 저장소의 스캐너 세션 목록 차례를 실제 저장소와 맞췄다. 무작위 ID 때문에 흔들리던 입장 기기 시험을 고쳤다. 서비스·앱·화면 패키지에 느슨한 비교(`==`)를 막는 린트 규칙을 켰다.
 비밀 목록(`secrets-and-keys.md`)에 빠져 있던 세 가지를 더했고, 두 서비스가 읽는 비밀 이름이 목록에 있는지 시험이 본다.
 
@@ -44,7 +48,8 @@
 - `packages/platform/src/auth.ts`: 재인증 토큰이 붙으면 역할 캐시를 쓰지 않는다. 스캐너 mTLS 머리 비교를 바꿨다. **모든 서비스에 닿는다.** 재인증이 붙은 요청마다 identity를 한 번 더 부른다.
 - `eslint.config.mjs`: 느슨한 비교 금지.
 - `infra/modules/cloudfront-waf`: 규칙 하나를 더해 뒤 규칙 둘의 우선순위가 하나씩 밀린다.
-- `docs/api`와 `packages/contracts`는 고치지 않았다.
+- `docs/api`: 부스 허용의 오류 응답과 스캐너 세션 설명(openapi), 새 기기 로그인 사건(asyncapi와 avro). 모두 더하기이고 생성물을 함께 냈다.
+- `packages/contracts`의 로컬 스키마 번호: 새 사건이 이름 차례로 끼어 7번부터 하나씩 밀린다(ADR-0357 결정 4의 규칙). 로컬 Kafka에 남은 옛 메시지는 다른 번호로 읽히므로, 합친 뒤 로컬 서버를 다시 띄울 때 로컬 Kafka를 비운다.
 
 ### 살펴보고 문제를 찾지 못한 것
 
@@ -55,7 +60,20 @@
 
 ## 3. 정리 목록 줄별 판정
 
-여섯 목록에서 네 분야의 말이 든 줄을 골라 읽었다. 아래에 코드까지 확인한 줄만 적는다. **적지 않은 줄은 판정하지 않았다**(7절).
+여섯 목록에서 네 분야의 말(identity, ticket-svc, 스캐너, 권한, 개인정보, 본인확인, 재인증, 로그인, 초대, ASVS 등)이 든 줄을 모두 세었다. 196줄이고 모두 판정했다.
+
+| 판정 | 첫 30줄 | 나머지 166줄 |
+| --- | --- | --- |
+| 고침 | 9 | 9 |
+| 이미 고쳐짐(일부 하나 포함) | 12 | 45 |
+| 안 고침 | 8 | 33 |
+| 결정 필요 | 1 | 9 |
+| 실환경·측정이 있어야 앎 | 0 | 13 |
+| 다른 갈래 | 0 | 57 |
+
+'다른 갈래'는 말이 겹쳤을 뿐 이 네 분야의 코드가 아닌 줄이다. 지금도 사실인지는 확인하지 않았다. '안 고침' 가운데 근거에 '지금도 사실이다'가 없는 줄은 줄의 글과 코드 일부만 보고 판단했다.
+
+### 첫 30줄
 
 | 파일 | 줄의 첫머리 | 판정 | 근거 |
 | --- | --- | --- | --- |
@@ -90,6 +108,177 @@
 | lane4:37 | 감독 넘김(2026-11-22): ops-svc·ticket-svc `test:integration` | 이미 고쳐짐 | ticket-svc 몫은 `ci-node.yml:156`이 돌린다. ops-svc 몫은 보지 않았다 |
 | lane2:184 | BAT-350 R-740 BAT-350 계획 12: ticket-svc 통합 시험이 | 이미 고쳐짐 | 위와 같다. 같은 줄의 나머지 셋은 보지 않았다 |
 
+### 나머지 166줄
+
+| 파일 | 줄의 첫머리 | 판정 | 근거 |
+| --- | --- | --- | --- |
+| lane1:8 | F-09-6 구현 리뷰 IR096-08: 계획의 정본·기록이 빠졌다. identity §6·§12·§13,  | 이미 고쳐짐 | 371행과 같다 |
+| lane1:55 | PRF-160: `order_event`를 쓰는 DB 역할에서 UPDATE·DELETE 권한을 빼는 일(AD | 이미 고쳐짐 | `purchase-svc/db/roles.sql`이 앱 역할의 UPDATE·DELETE를 거둔다 |
+| lane1:59 | PRF-161: 본인확인 재확인의 대체 판정 때 끝난 로그인 세션 목록을 보지 못한다(control.sess | 안 고침 | 지금도 사실이다. purchase-svc에 종료 세션을 업무 판정에 넣는 길이 없다. 재확인이 되면 쓰지 않는 대체 판정이다 |
+| lane1:87 | PRF-170: ticket-svc가 몇 분 멈춰 큐 행이 수만 개로 쌓이면 ISSUE_DELAYED·기한  | 실환경·측정 | 성능 장부에서 재고 정한다 |
+| lane1:94 | PRF-172: 통합 전체를 돌리면 부하로 Redis 100ms 기한과 identity gRPC 50ms 기 | 안 고침 | 시험이 PC 부하에 흔들리는 것이다. 제품의 기한은 그대로 둔다 |
+| lane1:108 | HOT-150: `deleteInBatches`의 복제 지연·CPU 멈춤은 재는 부품이 플랫폼에 없어 자리만 | 다른 갈래 | 결제 |
+| lane1:114 | PRF-192: 이그레스는 `enabled`가 환경 값이라 아직 어디서도 켜지지 않았고 공인 대역 전체다(호 | 다른 갈래 | 인프라 |
+| lane1:153 | BAT-055(R-665, RV-06): partner-api CORS의 `X-Requested-With`와 | 이미 고쳐짐 | `gateways.test.mjs:593`이 노출 머리를 호스트마다 본다 |
+| lane1:154 | BAT-055(R-665, RV-10): gw-fan에 `www`의 `/_t/*` 라우트가 없고, 게이트웨이 | 다른 갈래 | 텔레메트리 |
+| lane1:160 | BAT-055(R-665, RV-24): `exitAfterStartupFailure`가 '서버 안인가'를  | 다른 갈래 | 웹 |
+| lane1:173 | BAT-055(R-665, W7-CON-06): identity-svc가 멈췄을 때 게이트웨이의 공개키 묶음 | 다른 갈래 | 게이트웨이 |
+| lane1:176 | BAT-055(R-665, W7-CON-09): identity test-int '한 계정에 동시에 온 시도 | 안 고침 | 한 번 흔들린 뒤 다시 보고된 기록이 없다 |
+| lane1:189 | BAT-055(R-665): platform O-T37 스캐너 가드 시험이 한 번 흔들렸다(다시 돌려 통과) | 안 고침 | 한 번 흔들린 뒤 다시 보고된 기록이 없다. 이번에도 통과했다 |
+| lane1:190 | BAT-055(R-665): queue-admission §2 순서도는 로비 참가(POST /lobby-p | 결정 필요 | 지금도 사실이다. 로비 참가 그림만 `ticket:buy`를 확인한다고 그린다. 추천: 게이트웨이 정본에 맞춰 그림을 고친다 |
+| lane1:196 | BAT-060(R-666, RV-12): `/v1/tickets/{ticketId}/addons`(POST· | 결정 필요 | architecture.md에 받을 서비스가 아직 없다. 굿즈를 파는 core-svc를 추천한다 |
+| lane1:200 | BAT-060(R-666, D15): kind의 로컬 덧씌우기가 모든 백엔드를 대역 하나로 바꿔 백엔드 차이 | 다른 갈래 | 로컬 도구 |
+| lane1:207 | BAT-060(R-666): 원격 작업 가지 푸시(소유자 결정 R-656, `3863df67`)가 이 PC  | 다른 갈래 | 작업 방식 기록 |
+| lane1:240 | BAT-056(R-679) 리뷰 다시 보기 N2 낮음: `gw capacity`가 gw-fan·gw-part | 다른 갈래 | 측정 도구 |
+| lane1:247 | PRF-169(BAT-010 RV-02): purchase 취소 어댑터 GrpcPaymentCancella | 다른 갈래 | 결제·구매 |
+| lane1:255 | PRF-169(BAT-010 검증 C3·X5·M11b·X1): `main.ts`의 고리 간격을 바꿔도 시험이 | 안 고침 | 시험이 약하다는 지적이다. 계정 대조는 세션 묶음이 먼저 막아 결함은 아니다 |
+| lane1:256 | 흔들리는 시험(2026-11-18 BAT-010·061 중 관찰): purchase test/payment | 다른 갈래 | 여러 갈래의 흔들림 기록 |
+| lane1:257 | HOT-420(BAT-061 RV-06): ADR-0285 결정 5는 메시 없는 실행에도 <워크로드>-gr | 안 고침 | 그 값을 올리는 메시 없는 무대가 없다 |
+| lane1:268 | HOT-400(BAT-057 §13-2·5): gw-fan 다른 라우트의 공통 Lua 401(`typ` 확인 | 다른 갈래 | 게이트웨이 |
+| lane1:273 | HOT-400(BAT-057 §13-8): docs/security/asvs/queue-admission.m | 고침 | `asvs/queue-admission.md` 9.1.3 |
+| lane1:283 | BAT-013(R-705, RV-09): ASVS 8.2.1 테스트 결과가 identity 클라이언트 시험만 | 안 고침 | 장부가 시험 이름으로 찾으므로 결과 칸에 옮겨 적지 않는다 |
+| lane1:284 | BAT-013(R-705, RV-10): ③-1 I-T26③_결제사답CANCEL_PENDING·UNKNOW | 이미 고쳐짐 | `process-account-withdrawal.test.ts:386-410`이 세 답과 REFUNDED·VOIDED를 실제 행으로 본다 |
+| lane1:287 | BAT-059(R-741, R059-2): identity·core·payment·ticket가 브로커 없는 | 안 고침 | 지금도 사실이다. 여러 서비스의 시작 방식을 함께 바꿔야 한다 |
+| lane1:289 | BAT-059(R-741, R059-4): 배포 뒤처리(제어 토픽 둘 만들기, identity 앱·payme | 다른 갈래 | 배포 |
+| lane1:290 | BAT-059(R-741, R059-6): 방송형 읽기 포트의 메모리 대역이 셋이다(control-codec | 이미 고쳐짐 | `service-control-sync-kafka.test.ts`와 통합 시험이 실제 읽기를 돌린다 |
+| lane1:294 | BAT-059(R-741, R059-11): I-T3 ② 실제 시작 시험은 queue·purchase만 있다 | 안 고침 | 지금도 소스 경계 시험뿐이다. 실제 시작은 통합 시험 환경이 필요하다 |
+| lane1:305 | W12-pt36(R-754, 계획 6절 1~9): 짧은 기본·명시 마감으로 찬 연결의 첫 호출을 부르는 시험 | 다른 갈래 | 결제·구매 시험 |
+| lane1:336 | F-09-4(2026-11-27 리뷰, RV094-13): 이 기능의 TLS 시험은 CloudFront 시청 | 이미 고쳐짐 | 줄 끝에 고쳤다고 적혀 있다 |
+| lane1:371 | IR096-08(중간): 정본 기록이 구현을 아직 반영하지 않았다. docs/features/ide | 이미 고쳐짐 | data.md:267과 identity.md:454에 적혔다 |
+| lane1:373 | IR096-10(낮음): Drizzle markRemoved·expireInvites가 새  | 이미 고쳐짐 | lane1:10과 같다 |
+| lane1:405 | CIFIX-2(2026-12-04 감독, 다음 CI 고침 묶음): ① tools-check 뒤 단계 기존 실 | 다른 갈래 | CI 기록 |
+| lane1:414 | CIFIX-4(2026-12-04 감독, 다음 CI 고침 묶음, CIFIX-3 초안 PR #80 실행 472 | 다른 갈래 | CI 기록 |
+| lane1:479 | IR-05(중간): 자동 배정이 좌석을 잡을 때마다 후보 목록 전체로 색인 표를 새로 만든다(service | 다른 갈래 | 좌석 |
+| lane2:10 | HOT-220: Worker 취소가 표시뿐이라 버린 계산이 Worker를 계속 쥐고, 10초 한도가 큐에서  | 다른 갈래 | 파트너 화면 |
+| lane2:11 | HOT-220: proxy matcher가 위저드·에디터 경로만이라 CSP 없는 다른 공연 탭에서 앱 안 이 | 이미 고쳐짐 | `apps/partner/proxy.ts:104`가 정적 자산 말고 모든 경로에 걸린다 |
+| lane2:19 | HOT-291: 공연 상세 첫 JS가 BAS-220 뒤 186.5kB → 196.7kB로 늘었다(HOT-31 | 다른 갈래 | 웹 예산 |
+| lane2:28 | HOT-321: 개발 서버(next dev, Turbopack)에서 로그인 경로 파일(app/(requ | 다른 갈래 | 웹 개발 서버 |
+| lane2:29 | HOT-321: 셸 머리의 로그아웃이 실제 `POST /logout` 폼이 되어, identity가 실패하면 | 결정 필요 | 정본대로 503 글을 보인다. 추천: 홈으로 돌려보내며 알린다 |
+| lane2:31 | HOT-323: 가입 화면 머리가 가입을 마치지 않은 로그인 계정에도 [로그인]을 보인다(퍼블리싱 그대로  | 결정 필요 | 화면 정본이 정하지 않았다. 추천: 회원 메뉴로 보인다 |
+| lane2:67 | HOT-240: 남의 배치본 ID를 `fromTemplate`·`templateVenueId`에 넣으면 40 | 결정 필요 | 남의 ID와 없는 ID를 가릴 수 없어 기록할 근거가 없다. 추천: 기록하지 않는다고 authz-matrix에 적는다 |
+| lane2:71 | HOT-250: 작은 명단 파일의 SHA-256은 회원 코드 공간이 작아 되돌릴 수 있다. 비밀 키를 섞 | 이미 고쳐짐 | 닫힘 표시 |
+| lane2:73 | HOT-250: 거절 기록(partner_production_denied·sale_eligibility | 안 고침 | 추적 ID로 이을 수 있다. 역할로 막힌 줄은 관제 갈래가 가명을 남기게 고쳤다(7def18f51) |
+| lane2:77 | BAT-040 R-659 브라우저 확인 B6: [취소표 알림 받기]를 처음 켤 때 뜨는 알림 권한 안내 시트 | 다른 갈래 | 알림 화면 글 |
+| lane2:79 | BAT-040 R-659 기록: docs/security/asvs/frontend.md:218(16.5.2) | 안 고침 | 장부가 시험 이름으로 찾는다 |
+| lane2:88 | BAT-170 R-660 잇기 다시 보기 W7L2-W9 낮음: `[ASVS v5.0.0-13.4.1]` 시험 | 다른 갈래 | CI |
+| lane2:129 | W9-fix3(R-675) 리뷰 N1 낮음: 본문 전 판정(admitBeforeBody)의 device | 안 고침 | 그런 경로가 지금도 없다 |
+| lane2:131 | W9-fix3(R-675) 리뷰 N4 낮음: 칸막이 경로는 신원 판정이 자리보다 앞이라, 칸막이가 찬 때에도 | 실환경·측정 | 부하를 재야 한다 |
+| lane2:176 | BAT-350 R-740 RV350-2 중간: 월렛 등록이 429를 '다시 보내기'로 다룬다. 이 경로 계약 | 안 고침 | 지금 등록 길에서 닿지 않는다 |
+| lane2:181 | BAT-350 R-740 RV350-8·V350-1 낮음: 묶인 sw.js·실제 브라우저의 캐시 이름  | 안 고침 | 실제 브라우저 시험이 필요하다 |
+| lane2:182 | BAT-350 R-740 V350-2 낮음: 계획과 services/ticket-svc/test/devic | 고침 | 주석의 해시를 cbda0eaab로 고쳤다 |
+| lane2:187 | W12-core-rls R-744 RV-03 낮음: FORCE가 없어 소유자 권한으로 도는 보기·정의자 함수 | 안 고침 | 읽는 것이 없다는 상태를 지키는 시험은 core-svc 몫이다 |
+| lane2:188 | W12-core-rls R-744 검증: 판정 기준 ⑥은 일괄 작업 사용자(`core_maintenance` | 다른 갈래 | core-svc 시험 |
+| lane2:195 | W12-golden-report R-747 검증 남은 위험 낮음: 보고서 이름이 다시 test-report | 다른 갈래 | CI |
+| lane2:220 | F-03-1 R-788 브라우저 확인 미확인: 'n초 전' 증가, 다시 붙기 `Last-Event-ID` 머 | 이미 고쳐짐 | 닫힘 표시 |
+| lane2:232 | F-05-2 구현 리뷰 IR-11(낮음): 한도에 걸린 뒤에도 429마다 `LIMITED` 행을 하나씩 넣어 | 결정 필요 | ADR-0383이 시도마다 한 행을 남기라고 정해 그대로 두었다. 추천: 한도에 걸린 행은 창마다 하나로 줄인다 |
+| lane2:234 | F-05-2 구현 리뷰 함께: WalletLive 돌려주기 응답 유실 뒤 새 키로 다시 보내면 409  | 안 고침 | 화면 글과 이름 겹침이다. 기능 결함은 아니다 |
+| lane2:249 | F-02-3 구현 리뷰 IR-09(중간): 가드의 달력 원천이 JSON을 캐스팅만 해 `abortAt`이 없 | 다른 갈래 | 배포 동결 도구 |
+| lane2:251 | F-02-3 구현 리뷰 IR-11(낮음): 계획 §8의 `freeze_guard_skipped` 이벤트를 내 | 다른 갈래 | 배포 동결 도구 |
+| lane2:257 | F-02-4 독립 시험 리뷰 TR-16(낮음, 그 밖): 계획 §8 머리의 시험 파일 이름이 admin-a | 안 고침 | 결과 칸은 장부가 대신한다 |
+| lane2:276 | F-02-7 시험 리뷰 RV027-17(중간): F-02-6 계획이 docs/api/openapi.yaml | 다른 갈래 | 지난 합치기 차례 |
+| lane2:284 | F-06-3 시험 리뷰 낮음(2026-11-26, TR-18~20): `BOOKING_RESTRICTION` | 다른 갈래 | 지난 계획의 지적 |
+| lane2:289 | F-06-3 구현 리뷰 IR-26(낮음): openapi ApprovalRequest에 payeeDig | 고침 | identity.md의 `resultToken` 칸에 `ci`를 더했다. `orderIds` 상한은 계약을 좁히는 일이라 5절에 적었다 |
+| lane2:301 | F-02-5 구현 리뷰 IR-14(낮음): `ControlPreviewDryRunSource`가 계획 8 | 이미 고쳐짐 | 닫힘 표시 |
+| lane2:303 | F-02-5 구현 리뷰 IR-16(낮음): MemorySaleConfigStore.listOnsaleO | 이미 고쳐짐 | 닫힘 표시 |
+| lane2:307 | RV068-13(중간, 그 밖): 계획 커밋 `eaa079320`이 로컬 develop `a565962a8` | 다른 갈래 | 지난 계획 |
+| lane2:320 | IR068-13(중간, 그 밖): 계획 §5(:196)이 구현 때 적기로 한 docs/api/gui | 이미 고쳐짐 | 닫힘 표시 |
+| lane2:326 | F-06-1 리뷰 RV061-11 중간(경계): 동결 마이그레이션을 0039_merge_notice.sql | 이미 고쳐짐 | 병합 통지 표가 만들어지지 않아 번호가 겹치지 않는다 |
+| lane2:327 | F-06-1 리뷰 RV061-12 중간(보안): `email_cipher`의 꼴(IV 12바이트·태그 16바 | 이미 고쳐짐 | 주소를 저장하지 않는 방식으로 바뀌어 암호 키가 없다(`merge-notice-contract.test.ts`) |
+| lane2:328 | F-06-1 리뷰 RV061-13 낮음(시험): RecordingSms·MemoryMergeNotice | 다른 갈래 | 알림 시험 |
+| lane2:330 | F-06-1 리뷰 RV061-15 낮음(그 밖): `account_merge_notice`를 "이름 잠정"이 | 이미 고쳐짐 | 그 표를 만들지 않았다 |
+| lane2:347 | core-svc `ops-event.controller.ts`·`change-event-scale.ts`:  | 이미 고쳐짐 | 닫힘 표시 |
+| lane2:357 | core-svc 운영 배포 값: 공개키 묶음 주소 `PEAKET_IDENTITY_JWKS_URL`은 넣었다. | 실환경·측정 | 배포 때 Secret에 넣는다 |
+| lane2:392 | 운영 도구 묶음: 어긋난 원장 정리, 안 나간 것이 확인된 환불의 재전송, 결제사 단건 조회 원문 보기. | 이미 고쳐짐 | 닫힘 표시 |
+| lane2:406 | 출시 전 필수(기록하며 찾음): core-svc도 `PEAKET_IDENTITY_FAN_JWKS_URL`이  | 실환경·측정 | 지금도 배포 값에 없다. 첫 배포 전에 채워야 core-svc가 시작한다 |
+| lane2:408 | 로컬 공연 서버(같은 파일의 `core`)에 `PEAKET_IDENTITY_FAN_JWKS_URL`이 없다. | 이미 고쳐짐 | `dev-stack.mjs:766`·`:783`에 있다 |
+| lane2:446 | 로컬 개발 서버에서 총괄(commander) 계정이 패스키 설정이 없어 관제 콘솔에 로그인하지 못한다(5 | 이미 고쳐짐 | 닫힘 표시 |
+| lane2:457 | 결함(이 묶음 전부터): 알림 발송기의 DB 역할 `core_notify`로 팬의 알림 신청을 고치면 권 | 이미 고쳐짐 | 닫힘 표시 |
+| lane2:467 | 정해야 할 것: 파트너 로그인이 `deviceId`(브라우저 기기 식별값)를 보내지 않아, 로그인 실패를 세 | 결정 필요 | 지금도 사실이다. 정본과 계약은 기기 식별값을 받는데 두 콘솔이 보내지 않는다. 추천: 보낸다. 브라우저에 식별값을 저장하게 되어 5절에 적었다 |
+| lane2:468 | 로그인의 시간 잠금 안내 글 '바로 풀립니다'(apps/partner/src/shared/lib/accou | 결정 필요 | 467행과 함께 고친다 |
+| lane2:474 | 재인증에서 비밀번호가 틀린 때와 계정이 잠긴 때의 글이 모두 '요청을 마치지 못했습니다'다. 까닭을 갈라 알 | 다른 갈래 | 파트너 화면 글 |
+| lane2:478 | 확인하지 않은 것: 실제 Turnstile과 막는 모드의 CSP(개발 서버는 보고 모드), 실제 기기의 패스 | 실환경·측정 | 실기기와 실제 사람 확인 |
+| lane2:490 | 예산 검사(tools/web-checks/budgets/js.spec.mjs, Lighthouse, s | 다른 갈래 | 웹 예산 |
+| lane2:520 | 로컬 서버 묶음(tools/local)에 교환권을 확인할 열쇠 PEAKET_MERCH_VOUCHER | 이미 고쳐짐 | 닫힘 표시 |
+| lane2:545 | 알아 둘 것: 교환권 열쇠(`PEAKET_MERCH_VOUCHER_KEY`)는 하나만 받는다. 바꾸면 이미  | 안 고침 | 알아 둘 것이다 |
+| lane2:552 | 실제 로컬 서버와 브라우저에서 배송지 창, 접속기록이 ops-svc까지 가는지, 엑셀로 연 송장 양식을 본다 | 이미 고쳐짐 | 583~585행의 확인 기록이 있다 |
+| lane2:554 | 소유자 결정(푸시 전): 계약 깨짐 검사(`tools/ci/contract-breaking.mjs`)가 출시 | 다른 갈래 | 계약 깨짐 결정은 감독이 모은다 |
+| lane2:560 | 실제 로컬 서버와 브라우저에서 기기 배치, 재입장 바꾸기가 스캐너까지 닿는지, 정산서 세 형식을 본다. 실제 | 실환경·측정 | 일부는 585행에서 확인했다 |
+| lane2:561 | 현장 스태프 명단은 첫 100명만 읽는다(apps/partner/src/_pages/field-staff/ | 다른 갈래 | 파트너 화면 |
+| lane2:565 | node tools/ci/app-role-grants.mjs check가 identity-svc s | 이미 고쳐짐 | 닫힘 표시 |
+| lane2:566 | 배포: 정산서는 payment-svc → 게이트웨이 라우트 → 파트너 화면, 재입장은 core-svc(009 | 안 고침 | 배포 차례 메모다 |
+| lane2:580 | 보통(푸시 전): 스태프가 휴대폰에서 자기 스캐너 세션을 보고 끝낼 수 없다. 정본 identity.md | 이미 고쳐짐 | 닫힘 표시 |
+| lane2:581 | 확인 남음(R-1158): 실제 소셜 로그인으로 도는 스태프 재인증. 운영 게이트웨이 `gw-staff`를  | 실환경·측정 | 실제 소셜 로그인 |
+| lane2:587 | 보통: 로컬 개발 서버 묶음에 core-svc Outbox 릴레이가 없다. 파트너가 배송지나 명단을 본 기록 | 다른 갈래 | 로컬 도구 |
+| lane2:589 | 낮음: 현장 운영의 시각 줄에 날짜가 없다. 며칠 뒤 공연인데 '입장 시작 07:47 · 지금 08:51'처 | 다른 갈래 | 파트너 화면 |
+| lane3:12 | BAT-200: 화면에서 queue-svc·trust-svc·identity-svc까지 띄우는 로컬 실제 스 | 다른 갈래 | 로컬 도구 |
+| lane3:13 | BAT-200(BOT-090): 소셜 로그인 제공자 주소(`PEAKET_OIDC_*_ISSUER`)가 운영에 | 이미 고쳐짐 | `page-headers.test.mjs:152`가 틀린 꼴을 빼는 것을 본다 |
+| lane3:31 | BOT-044 뒤처리: 본인확인 복귀·탈퇴·로그인 수단 흐름의 손으로 쓴 fetch도 `fetchOnce`( | 안 고침 | 지금도 사실이다. 세 흐름이 `fetch`를 직접 쓴다. 웹 갈래가 같은 파일을 고치는 중이다 |
+| lane3:37 | BAT-205: `build-image.yml` 게시 잡의 실제 GHCR 푸시·cosign·SLSA·SBOM | 실환경·측정 | 출시 때 첫 CI |
+| lane3:47 | W7-audit(S7·S8): CSV 첫 글자 정화에 널 문자가 빠졌고, 받은 커서를 길이·모양 검사 없이  | 고침 | 널 문자로 시작하는 칸을 명단·배송 명단·부정 예매 증거에서 막았다. 커서 몫은 보지 않았다 |
+| lane3:49 | W7-audit(N2·N3·N4): ASVS catalog-review 14.2.7 행이 신고 기록·후기 사 | 다른 갈래 | 후기 |
+| lane3:74 | W9-fix1(R-676) 검증 때 본 것: 통합 전체를 한 번에 돌리면 `identity-grpc.int` | 안 고침 | lane1:94와 같은 흔들림이다 |
+| lane3:78 | BAT-415-reauth(R-688) 리뷰 RN-02 낮음: 받는 수명 상한(jwks-fan-reauth | 이미 고쳐짐 | 네 서비스의 운영 조립이 모두 한 번 쓰기 저장소를 넘긴다. 값이 두 곳에 있는 것은 그대로다 |
+| lane3:85 | BAT-408(R-691) 검증 대조 약함: I-T85 ⑤는 흐름 함수 단위 시험과 SettingsFlow | 다른 갈래 | 웹 E2E |
+| lane3:86 | BAT-408(R-691) 검증 살아남은 2(겹친 가드): 웹 콜백의 둘째 옛 쿠키 거르기는 첫 거르기 때문 | 안 고침 | 겹친 가드라 결함이 아니다 |
+| lane3:91 | BAT-420-rest(R-702) 다시 보기 RN-02 낮음: ASVS 메모의 'purchase·payme | 안 고침 | 그 문구를 찾지 못했다 |
+| lane3:94 | F-05-7 RV-03 낮음: 조각을 지우는 captureStaffFragment가 ssr: false | 안 고침 | 지금도 사실이다. 실행부를 받는 동안만 주소창에 남고, 토큰은 한 번만 쓰인다. 웹 갈래가 고칠 일이다 |
+| lane3:97 | F-05-7 RV-06 낮음: 화면 상태 이름 '만료'·'본인확인 필요'(I-T91 ②)와 d5 §5.26  | 안 고침 | 화면 상태 이름의 차이다 |
+| lane3:98 | F-05-7 RV-07 낮음: ADR-0362 결정 2 받는 자 줄과 04-ia ④ 글자가 다르고, open | 고침 | openapi 설명에 유효 끝 조건을 적었다 |
+| lane3:100 | F-05-7 첫 JS: `/staff/*`·`/my/settings` 네 경로가 CI budgets 잡 경로 | 이미 고쳐짐 | `budgets/routes.mjs:43-63`에 네 경로가 있다 |
+| lane3:125 | F-06-7 TR-16 낮음: ops 통합 시험이 queue·trust·identity 원본을 의존 선언 밖 | 이미 고쳐짐 | CLAUDE.md에 적혔다 |
+| lane3:133 | F-05-5 시험 리뷰 낮음 TR-14와 TR-15 게이트 조건(develop CI에서 scanner-enr | 실환경·측정 | develop CI 결과 |
+| lane3:137 | F-05-6 IR-05 중간: 계획 §5에 없는 shared platform 스캐너 세션 캐시 재확인 분기가 | 이미 고쳐짐 | `scanner-auth.test.ts:340`과 `scanner-auth-f055.test.ts:421`이 본다 |
+| lane3:138 | F-05-6 IR-06 낮음: 메모리 스캐너 게이트 저장소가 옛 행(`state_seq` 없음)을 CONCU | 이미 고쳐짐 | 닫힘 표시 |
+| lane3:144 | F-05-6 IR-12 낮음: 메모리 스캐너 게이트가 마감 행 대역이 없으면 옛 entryClosesAtM | 이미 고쳐짐 | 닫힘 표시 |
+| lane3:146 | F-05-8 IR-02 중간: wish-list.int가 searchDatabase를 넘기지 않아  | 다른 갈래 | core-svc 시험 |
+| lane3:151 | F-05-8 IR-09 중간: 오프라인·원천 장애 때 보여 줄 '저장된 목록'이 없다. 마지막 성공 목록을  | 다른 갈래 | 웹 |
+| lane3:157 | F-05-10 IR-11 낮음: Worker self 래퍼가 `parseScanWorkerRequest` 전 | 고침 | 모양 검사를 지난 목록만 판정에 쓴다 |
+| lane3:164 | F-05-12 IR-14 낮음(2026-11-26 구현 리뷰에서 넘김): 부스 허용 경로가 내는 400(코드 | 고침 | 계약에 400·409·415와 출처 403을 적었다 |
+| lane3:171 | F-05-9 RV059-18 낮음: `resultOf`가 글자 포함("통과"·"다시 찍어"·"확인 필요")으 | 안 고침 | 측정 도구의 표시 방식이다 |
+| lane3:178 | F-05-11 TR-18 남음: identity ticket 탈퇴 참여자의 gRPC 답 `state` 매핑( | 고침 | 새 시험 `ticket-withdrawal-answer.test.ts` |
+| lane3:186 | 확인하지 않은 것: 실제 서버와 이은 스캐너, 실기기의 카메라·화면 꺼짐 방지·진동, 관리형 태블릿에서의 저 | 실환경·측정 | 실기기 |
+| lane3:187 | 현장 정리 절차에 넣을 것: 공연 종료 2시간 뒤부터 24시간 안에 스캐너 앱을 한 번 켠다. 켜지 않은 기 | 결정 필요 | 현장 절차 문서에 넣을 글이다. 추천: 공연장 안내에 넣는다 |
+| lane3:188 | 근무 준비 화면에 공연 이름이 없다. `GET /v1/scanner/shift`에 회차 이름이 없어서다. | 안 고침 | 지금도 사실이다. 새 응답 칸이 필요하다 |
+| lane4:8 | BAT-052(R-690) 뺀 ASVS 27행(장부 범위를 좁힘, 감독 결정 2026-11-18): 3.3. | 다른 갈래 | 좌석 |
+| lane4:22 | BAT-075(R-704) 리뷰 정리 목록(원문은 계획 docs/review/plans/BAT-075.md | 다른 갈래 | 플랫폼 |
+| lane4:25 | BAT-075(R-704) 넘겨받은 흔들림 RV-11(갈래 3 BAT-408 PR CI의 request-lo | 이미 고쳐짐 | 닫았다고 적혀 있다 |
+| lane4:30 | W12-ci-sec PR #45에서 본 develop 기준선 실패(이 묶음 밖): tools `DS-12`( | 다른 갈래 | CI |
+| lane4:31 | W12-prf192(R-734) 리뷰 RV-01 중간(`contract-approvals.ts:211` 철회 | 다른 갈래 | 관제 |
+| lane4:36 | BAT-355(R-742) 검증 빈틈: C-T49 커밋 쪽(조립에 auditMac 없이 막힌 키로 '기록 트 | 다른 갈래 | 관제 |
+| lane4:42 | F-02-1(R-779) 합치기 전 번갈아 돌리기에서 본 통합 흔들림 후보(이 PC 부하, Redis 마감  | 안 고침 | PC 부하 때의 흔들림 |
+| lane4:43 | F-02-2(R-790) 리뷰 중간·낮음·검증 빈틈(계획 docs/review/plans/F-02-2.md  | 다른 갈래 | 관제 |
+| lane4:44 | FIX-wallet-tickets(R-794) 합치기 게이트에서 본 흔들림 후보: ticket-svc te | 안 고침 | 한 번뿐이고 다시 나오지 않았다 |
+| lane5:20 | ticket-svc에는 (account_id, event_id) 인덱스가 없어 ListHeldTickets | 안 고침 | 한 계정의 티켓 수가 적어 문제를 잰 적이 없다 |
+| lane5:21 | 다시 올리기: 자기 작업 가지의 `--force-with-lease` 푸시가 세션 권한 판정에 막혀, 다시  | 다른 갈래 | 작업 방식 기록 |
+| lane5:32 | 리뷰 낮음·중간: RV-06(주 첫 영업일 06시 한 시간 안 실패면 그 주 상품 정산서를 다시 계산하지 않 | 다른 갈래 | 정산 |
+| lane5:48 | 리뷰 RV-03(낮음): 뷰는 `security_invoker`라 앱 역할에 뷰와 표 둘 다의 권한이 필요하 | 다른 갈래 | 정산 |
+| lane5:159 | RV13-15(중간·그 밖): 장부 11항목 가운데 I-T53 ①·④·⑤와 6.4.4의 분실 복구는 F-09 | 다른 갈래 | 지난 계획 |
+| lane5:168 | RV0715-12(중간): SCR-043·060 배선 시험은 소스 문자열만 본다. 503·422 문구, 재인 | 다른 갈래 | 웹 |
+| lane5:188 | 닫음(R-990, 2026-12-10) — authz-matrix §4.1 정산 행에 미수금 보증 충 | 이미 고쳐짐 | 닫힘 표시 |
+| lane5:190 | T2: 데모 시드에 미수금 줄이 없어 로컬 데모 전용 시험 픽스처가 필요하고, 브라우저 확인은 패스키 창을  | 다른 갈래 | 정산 |
+| lane6:25 | F-04-13 TR-20(낮음): 커밋 `4dbb4eb8a` 본문이 ticket-svc 시험을 '4개(2 실 | 안 고침 | 지난 커밋 글이다 |
+| lane6:27 | F-04-13 IR-22(중간): ticket-svc 잠금 만료 조회가 표 한 장마다 잠금 행을 중복 선택하 | 고침 | 잠금마다 한 번만 풀고 표가 없는 잠금도 푼다. 결과 수 상한은 그대로다 |
+| lane6:32 | F-04-13 IR-30(낮음): 정비 타이머가 앞 틱의 완료를 기다리지 않고 `Date.now`를 한 틱에 | 안 고침 | 정비가 겹쳐도 `skip locked`라 두 번 풀지 않는다 |
+| lane6:38 | F-04-13 IR-46(낮음): RESTRICT가 지역 `booking_restriction` 행을 ide | 이미 고쳐짐 | `fraud-actions.ts:629`가 identity를 먼저 부른다 |
+| lane6:64 | F-04-15 TR-09(중간): exportFilename이 화면이 peaket-complaint-< | 다른 갈래 | 관제 화면 |
+| lane6:70 | F-04-15 TR-15(중간): ASVS 태그가 시험 내용과 다르다. 회차 머리·후보에 8.2.1, is | 이미 고쳐짐 | 그 시험의 표시가 바뀌었다(`investigations.test.mjs:46`·`:100`·`:152`) |
+| lane6:93 | F-04-16 RV0416-07(중간): '200MB를 읽기 전에 본다'는 시험 이름과 달리 replayE | 이미 고쳐짐 | `replay-export.ts:83`이 길이 머리를 먼저 본다 |
+| lane6:95 | F-04-16 RV0416-09(중간): 시험은 `consoleForensicsHeaders()` 생성기 값 | 다른 갈래 | 관제 화면 |
+| lane6:98 | F-04-16 RV0416-12(낮음): 409 `research-export-not-ready` 시험 이름 | 다른 갈래 | 관제 화면 |
+| lane6:110 | F-04-17 RV0417-09(중간): 정본 §4.2의 '압축 표시를 먼저 본다'와 ASVS 1.1.1의  | 다른 갈래 | 관제 문서 |
+| lane6:114 | F-04-17 RV0417-13(낮음): `3_000_001`을 상수 대신 숫자로 적고 3,000,000 정 | 다른 갈래 | 관제 화면 |
+| lane6:121 | F-04-19 RV0419-12(중간): `pseudonymizationLogRow`의 바깥 키 집합을  | 이미 고쳐짐 | 닫힘 표시 |
+| lane6:135 | F-04-19 IR0419-13(낮음): 같은 `Idempotency-Key`의 재생이 저장된 레코드의  | 이미 고쳐짐 | 닫힘 표시 |
+| lane6:146 | F-02-7-local T3(다음 묶음 F-02-7-t3, 계획 §12): 비상 Job 차트 deplo | 이미 고쳐짐 | 닫힘 표시 |
+| lane6:148 | F-02-7-local T4(소유자·실제 AWS, 계획 §11): 실제 KMS 운영자 키·도쿄 복제, IAM | 실환경·측정 | 실제 AWS |
+| lane6:150 | F-02-7-local 남은 위험(재전송 주소 신뢰): `PARTIAL`/`FAILED` 뒤 재전송이 이전  | 안 고침 | 받는 쪽 검사와 2인 서명이 막는다 |
+| lane6:159 | 2026-12-10 F-01-11-close(R-996): F-01-11의 남은 T1을 닫았다 — 경보 기록 | 이미 고쳐짐 | 닫았다고 적혀 있다 |
+| lane6:160 | 2026-12-10 FIX-f0111-mesh(R-1000) 닫힘: 3차 열차 사전 점검에서 F-01-11의 | 이미 고쳐짐 | 닫힘 표시 |
+| lane6:164 | F-09-11 남은 몫(R-1009): D-T31 정책 부분(`peaket-leader-pod-mark`·이 | 실환경·측정 | 롤링 측정 |
+| lane6:184 | 2026-12-11 F-08-tooling(R-1013)로 S4 드릴 CLI(loadtest/analyti | 실환경·측정 | 측정 |
+| lane6:188 | 2026-12-14 통합(R-1033) INT-03(낮음): tools/web-checks/scanner- | 이미 고쳐짐 | 닫힘 표시 |
+| lane6:194 | 2026-12-15 FIX-app-role-grants(높음, 구현·검사 R-1070, 2026-12 | 이미 고쳐짐 | 통합 시험이 있다. 실제 DB 실행은 감독이 돌린다 |
+
 ## 4. ledger-notes에 적을 행
 
 기존 `I-T56 ⑤ | 다른 단계` 행은 지운다. 이제 메시 정책을 읽는 시험이 있다.
@@ -123,17 +312,22 @@
 | offline-gate:v5.0.0-13.2.4 | 미검증 | A | 배포 단계 | identity와 ticket의 배포 값에 나가는 통신 허용 목록이 없다. 추적 표는 있다고 적었다 |
 | offline-gate:v5.0.0-13.2.5 | 미검증 | A | 배포 단계 | 위와 같다 |
 
-남은 둘(auth 6.3.5, offline-gate 16.3.1)은 5절의 결정에 따라 상태가 정해진다.
+남은 하나(offline-gate 16.3.1)는 5절 3번의 결정에 따라 상태가 정해진다.
 
 ## 5. 소유자 결정
 
-1. **새 기기 로그인 알림을 언제 만들지.** 정책 POL-019와 ADR-0001은 팬 로그인이 한 단계뿐인 대신 이 알림으로 위험을 줄인다고 정했다. 지금 identity와 알림 어디에도 없다. 추천: 출시 전 묶음으로 만든다. 계약에 사건 종류 하나가 늘어 이번에 넣지 않았다. (가) 출시 전 (나) 출시 뒤로 미루고 ADR-0001에 빈틈을 적는다.
+1. (정해짐) 새 기기 로그인 알림은 정본대로 만들었다(552a6660c). 8절에 적었다.
 2. **게이트 구역이 빠진 좌석맵을 어디에서 막을지.** 지금은 판매 승인까지 통과하고, 그 회차의 티켓은 모든 게이트에서 거절된다. 추천: (가) 심사 요청에서 막고 빠진 구역을 화면에 알린다. (나) 저장할 때 막는다. 작업 중인 배치도 저장이 안 되어 불편하다. core-svc와 파트너 화면, 오류 이름 하나가 바뀐다.
 3. **승인과 초대 수락을 법정 접속기록에 남길지.** 스캐너 로그인 승인과 스태프 초대 수락의 성공·실패가 접속기록에 없다. 추적 표(offline-gate 16.3.1)는 남긴다고 적었다. 추천: 남긴다. 법정 기록의 범위라 정하지 않고 고치지 않았다.
 4. **남의 회차를 물었을 때의 답.** authz-matrix(AZ-T2)는 ID로 묻는 조회를 모두 404로 답하게 하고, control-tower C-T20 ⑩과 계약은 파트너 리포트·실시간 현황·부정 예매 리포트에 403을 정했다. 추천: 회차 ID는 공개 값이라 새는 것이 없으므로 authz-matrix에 예외로 적는다.
 5. **계약보다 넓은 역할 둘(다른 갈래 코드).** 후기 조치(core `POST /v1/ops/reviews/{id}/moderation`)와 사건 답글(ops `POST /v1/ops/cases/{id}/replies`)을 상담 책임자도 할 수 있다. 계약은 상담원만 적었다. 추천: 책임자도 하는 것이 업무에 맞으면 계약에 더하고, 아니면 코드에서 뺀다.
 
-새 ADR이 필요한 것은 없다. 1번을 (나)로 정하면 ADR-0001에 덧붙인다.
+6. **파트너와 관제 로그인이 기기 식별값을 보낼지(lane2:467).** 정본과 계약은 로그인 실패를 'IP와 기기 식별값' 묶음으로 센다. 두 콘솔은 식별값을 보내지 않아 같은 사무실의 여러 사람이 한 묶음이 된다. 추천: 보낸다. 콘솔 브라우저에 식별값을 저장하게 되므로 화면의 저장 규칙(frontend §3.12)에 한 줄이 는다.
+7. **받는 사람 찾기 한도의 기록(lane2:232).** 한도에 걸린 뒤에도 시도마다 한 행이 쌓인다. ADR-0383이 시도마다 남기라고 정했다. 추천: 한도에 걸린 행은 한 시간에 하나만 남긴다.
+8. **미성년자 계약 취소 확인의 주문 수 상한(lane2:289).** 서버는 20개까지 받는데 계약에 상한이 없다. 계약을 좁히는 일이라 고치지 않았다. 추천: 계약에 20을 적는다.
+9. **정본에 한 줄이면 되는 것.** 로비 참가 그림의 `ticket:buy`(lane1:190), 부가 상품 경로를 받을 서비스(lane1:196), 로그아웃 실패 화면(lane2:29), 가입 화면 머리(lane2:31), 남의 배치본 ID의 기록(lane2:67), 공연 뒤 스캐너를 켜 두는 안내(lane3:187). 추천은 3절 표에 있다.
+
+새 ADR이 필요한 것은 없다.
 
 ## 6. 돌린 시험과 돌려야 할 통합 시험
 
@@ -141,20 +335,23 @@
 
 | 대상 | 결과 |
 | --- | --- |
-| identity-svc 단위 시험 전체, 타입 검사 | 919개 통과 |
-| ticket-svc 단위 시험 전체, 타입 검사 | 713개 통과, 3개 실패. 둘은 이 묶음이 시험을 잘못 고친 탓이라 바로잡았고, 하나는 5초 시간 초과였다. 고친 뒤 그 두 파일만 다시 돌려 41개 통과 |
+| identity-svc 단위 시험 전체, 타입 검사 | 924개 가운데 923개 통과. 실패 하나는 새 사건이 앞에 끼어 어긋난 시험이라 고쳤고, 그 파일만 다시 돌려 22개 통과 |
+| ticket-svc 단위 시험 전체, 타입 검사 | 마지막에 717개 모두 통과. 처음에는 713개 통과·3개 실패였다. 둘은 이 묶음이 시험을 잘못 고친 탓이라 바로잡았고, 하나는 5초 시간 초과였으며 다시 나오지 않았다 |
 | 스캐너 시험 전체, 타입 검사 | 341개 통과 |
-| ops-svc, core-svc, queue-svc, payment-svc, purchase-svc | 고친 파일만. 82+119개, 33+99개, 168개, 32개, 6개 통과. ops-svc 타입 검사 통과 |
+| ops-svc, core-svc, queue-svc, payment-svc, purchase-svc | 고친 파일만. 82+119+40개, 33+99+87개, 168개, 32개, 6개 통과. ops-svc와 core-svc 타입 검사 통과 |
+| trust-reassess | 고친 두 파일과 타입 검사 통과 |
+| contracts, api-client | 전체 통과. 생성물이 계약과 같다 |
 | platform | 고친 파일만 통과, 타입 검사 통과 |
 | 배포·게이트웨이·CI 도구 | 고친 파일 통과. `gateway-routes.test.mjs`의 D-T42 ①② 하나만 실패(7절, 바탕에서 온 것) |
 | `pnpm lint`, 문서 점검 | 통과 |
 
 고치기 전에 실패하는 것을 본 시험은 셋이다: 부스 대조의 역할, 관제 명령의 역할 캐시, 로그인 속도 제한. 나머지 결함은 고친 뒤의 통과만 보았다.
 
-Docker 잠금을 잡지 않아 돌리지 않았다. ticket-svc의 셋은 내용이 바뀌었고, 나머지는 시험 이름만 바뀌었다.
+Docker 잠금을 잡지 않아 돌리지 않았다. ticket-svc의 여섯과 아래 '새 기기 알림' 묶음은 내용이 바뀌었고, 나머지는 시험 이름만 바뀌었다.
 
-- `services/ticket-svc`: `test-int/transfer.int.test.ts`, `test-int/scanner-gate.int.test.ts`, `test-int/entry-close.int.test.ts`
+- `services/ticket-svc`: `test-int/transfer.int.test.ts`, `test-int/scanner-gate.int.test.ts`, `test-int/entry-close.int.test.ts`, `test-int/fraud-lock-race.int.test.ts`, `test-int/entry-freeze.int.test.ts`, `test-int/scanner-fraud-lock.int.test.ts`
 - `services/identity-svc`: `test-int/device-approval.int.test.ts`, `test-int/verification-keys.int.test.ts`, `test-int/admin-designation.int.test.ts`
+- 새 기기 알림: `services/identity-svc`의 `test-int/login-methods.int.test.ts`·`merge.int.test.ts`·`device-sessions.int.test.ts`, `services/trust-reassess`의 `test-int/reassess.int.test.ts`, `services/core-svc`의 `test-int/partner-inbox-settle.int.test.ts`(소비자가 새 토픽도 읽으므로 토픽을 만드는 목록에 더했다)
 - `services/queue-svc`: `test-int/priority-grant.int.test.ts`
 - `packages/platform`: `test-int/schema-registry.int.test.ts`
 - `services/ops-svc` 통합 시험 전체: 역할 확인 방식이 바뀌어 한 번 돌려 본다.
@@ -164,10 +361,35 @@ Terraform은 `fmt`만 확인했다. 제공자를 내려받지 않아 `validate`�
 
 ## 7. 남은 것
 
-BUILD_ORDER에 적을 글: `CLEANUP-gate-2026-12-24: 계정·권한·현장 입장의 장부 270개 가운데 254개를 닫았다. 남은 16개는 다른 단계 4, 사람 확인 5, 미검증 5, 소유자 결정 2다. 새 기기 로그인 알림(POL-019)과 좌석맵 게이트 구역 검사는 새 묶음이 필요하다.`
+BUILD_ORDER에 적을 글: `CLEANUP-gate-2026-12-24: 계정·권한·현장 입장의 장부 270개 가운데 255개를 닫았다. 남은 15개는 다른 단계 4, 사람 확인 5, 미검증 5, 소유자 결정 1이다. 새 기기 로그인 알림(POL-019)을 만들었다. 좌석맵 게이트 구역 검사는 새 묶음이 필요하다.`
 
 
-- 장부: 위 4절의 14개와 5절의 2개.
-- 정리 목록: 30줄을 판정했다. 네 분야의 말이 들어 있지만 판정하지 않은 줄이 남았다. 게이트웨이·메시·측정·다른 서비스의 줄이 대부분이고, 세어 두지 않았다.
+- 장부: 위 4절의 14개와 5절의 1개.
+- 정리 목록: 네 분야의 196줄을 모두 판정했다. 결정이 필요한 10줄이 남았다.
 - 이 바탕의 게이트웨이 생성 파일 다섯(`deploy/gateways/*.routes.yaml`)이 openapi보다 낡아 `tools/ci/gateway-routes.test.mjs`의 D-T42 ①②가 실패한다. 이 묶음이 만든 것이 아니다. 다른 것은 첫머리의 계약 해시뿐이다. 갈래마다 openapi가 바뀌므로 합친 뒤 `node tools/ci/gateway-routes.mjs --write`를 한 번 돌린다.
 - `openapi.yaml`의 접속 IP 보기 422 설명('사유 없음')이 낡았다. 사유가 없으면 400이다.
+
+## 8. 새 기기 로그인 알림(552a6660c)
+
+정본에 있던 것: 무엇을 새 기기로 볼지(그 계정에 기기 행이 없으면, 알 수 없으면 새 기기로 봄. identity §9.1·§10), 받는 사람과 통로(계정 소유자, 이메일·웹 푸시), 끌 수 없음(거래·안전 알림), 누르면 갈 화면(계정 설정), 제목(d5 §9.1과 알림함 시안).
+
+정본에 없어 [가정]으로 둔 것:
+
+- 가입한 로그인은 알리지 않는다.
+- 브라우저가 기기 식별값을 보내지 않은 로그인도 '알 수 없음'으로 보아 알린다. 저장소를 막은 브라우저를 쓰는 팬은 로그인할 때마다 받는다.
+- 본문은 "(시각)에 (기기 이름) 기기에서 로그인했습니다. 직접 하신 일이 아니면 계정 설정에서 그 기기를 로그아웃하고 고객센터로 알려 주세요."다.
+
+길: identity가 세션을 만든 트랜잭션에서 사건을 적고(`identity.new-device-logins`), core-svc의 알림 처리기가 이메일과 웹 푸시 작업을 하나씩 만든다. 문자로는 보내지 않는다. 사건에는 계정 ID, 화면용 기기 이름, 시각만 있다.
+KMS 장애로 기기 가명을 만들지 못하면 그동안의 모든 로그인에 알림이 간다. 정본이 그렇게 정했다.
+
+배포 전에 볼 것:
+
+- core-svc의 Kafka 읽기 권한(`deploy/data/peaket-data.yaml`)에 새 토픽을 더했다. 같은 권한에 `identity.login-methods-changed`·`identity.accounts-merged`·`trade.seats`가 전부터 빠져 있다. 코드는 셋을 한 그룹으로 읽으므로 이대로면 운영에서 알림 소비자가 막힌다. `infra/modules/msk-iam`에는 릴레이 역할과 계정 토픽이 아예 없다. 배포 갈래가 한 번에 맞춰야 한다.
+- 배포는 core-svc 먼저, identity-svc 나중이다.
+
+## 9. 합칠 때 주의할 점
+
+- **`packages/platform/src/auth.ts`와 night4/ops(7def18f51)**: 뜻이 부딪치지 않는다. 저쪽은 거절된 요청 줄에 가명을 남기고, 이쪽은 역할을 언제 새로 물을지를 바꾼다. 고친 줄도 겹치지 않는다. 다만 함께 있으면, 재인증이 붙은 요청에서 identity가 답하지 않아 난 503 줄에도 가명이 남는다. 저쪽 설명은 '역할·스코프로 거절한 요청'만 말한다. 합친 뒤 `auth-guard.test.ts`와 ops-svc의 `contract-surface.test.ts`·`commands-http.test.ts`를 함께 돌린다.
+- **night4/web**: `fan-notify.ts`의 다시 보내기 목록(`DUBIOUS_RETRY_KINDS`)에 계정 보안 알림 셋을 더했다. 합칠 때 `NEW_DEVICE_LOGIN`도 넣는다. 느슨한 비교 금지 린트도 양쪽이 따로 켰으니(dd64c3c75) `eslint.config.mjs`에 하나만 남긴다.
+- **night4/seat**: `edge-plan.json`을 함께 고쳤다. 고친 자리는 다르다.
+- 모두 합친 뒤 contracts와 api-client의 `gen`, 게이트웨이 라우트 `--write`를 한 번씩 돌린다.
