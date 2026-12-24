@@ -471,7 +471,9 @@ test('GAT-140 ?live=1 근무 준비 → 판정 → 통과면 스캔 큐 1건·pe
   const db = (await dumpStorage(page)).indexedDB['peaket-scanner'];
   expect(Object.keys(db ?? {}).sort()).toEqual(expect.arrayContaining(['cursor', 'entryState', 'keys', 'meta', 'revoked', 'tickets']));
   expect(JSON.stringify(db.tickets)).toContain(TICKET);
-  expect(JSON.stringify(db.keys)).toContain(wallet.publicKey);
+  // 키는 티켓 줄에 함께 두고 keys 표에 한 번 더 적지 않는다(package-store.ts)
+  expect(JSON.stringify(db.tickets)).toContain(wallet.publicKey);
+  expect(db.keys).toEqual([]);
   expect(db.entryState.some((r) => (r.key === TICKET || r.value?.ticketId === TICKET) && r.value?.lastDirection === 'IN')).toBe(true);
   expect(metaOf(db).deviceSeq).toBe(1);
 
