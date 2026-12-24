@@ -20,13 +20,13 @@ spec:
       ports:
         - { protocol: UDP, port: 53 }
         - { protocol: TCP, port: 53 }
-    # ClickHouse HTTP
+    # ClickHouse HTTPS(평문 포트는 끈다, ADR-0053 결정 9)
     - to:
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: analytics
       ports:
-        - { protocol: TCP, port: 8123 }
+        - { protocol: TCP, port: 8443 }
     # Prometheus·Pushgateway
     - to:
         - namespaceSelector:

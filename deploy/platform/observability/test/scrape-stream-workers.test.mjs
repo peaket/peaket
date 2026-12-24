@@ -141,7 +141,7 @@ test('F112M ③ 배포 값은 ops-svc 이미지의 작업자 명령·복제 2·�
   assert.deepEqual(container.command ?? container.args, command);
   assert.deepEqual(container.envFrom, [{ secretRef: { name: 'ops-svc-secrets' } }]);
   const env = Object.fromEntries((container.env ?? []).map((e) => [e.name, e.value]));
-  assert.equal(env.PEAKET_ANALYTICS_CLICKHOUSE_URL, 'http://clickhouse.analytics.svc.cluster.local:8123');
+  assert.equal(env.PEAKET_ANALYTICS_CLICKHOUSE_URL, 'https://clickhouse.analytics.svc.cluster.local:8443');
   assert.equal(env.PEAKET_BOT_SAMPLE_CLICKHOUSE_USER, 'bot_sample_writer');
   // 앱이 듣는 포트(기본 9464)를 다른 값으로 바꾸면 긁기·프로브·정책이 모두 빗나간다
   assert.ok(env.PEAKET_ADMIN_PORT === undefined || env.PEAKET_ADMIN_PORT === String(PORT), `PEAKET_ADMIN_PORT=${env.PEAKET_ADMIN_PORT}`);

@@ -35,7 +35,7 @@ spec:
         - protocol: TCP
           port: 9098
         - protocol: TCP
-          port: 9000
+          port: 9440
         - protocol: TCP
           port: 3200
         - protocol: TCP

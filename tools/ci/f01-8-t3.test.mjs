@@ -84,7 +84,7 @@ test('OPS-070 T3 차트는 3 CronJob과 복원 Job을 정본 일정·KST·관측
     assert.deepEqual(container.securityContext.capabilities.drop, ['ALL']);
     assert.ok(container.args.some((a) => ['reconcile', 'anchor', 'copy'].includes(a)), `${c.metadata.name}: 작업 모드`);
     const env = Object.fromEntries(container.env.map((e) => [e.name, e.value ?? e.valueFrom]));
-    assert.equal(env.PEAKET_CLICKHOUSE_URL, 'http://clickhouse.analytics.svc:8123');
+    assert.equal(env.PEAKET_CLICKHOUSE_URL, 'https://clickhouse.analytics.svc:8443');
     assert.equal(env.PEAKET_ENVOY_URL, 'http://prometheus.observability.svc:9090');
     assert.equal(env.PEAKET_BUCKET_NAME, 'peaket-access-log-copy');
     assert.equal(env.PEAKET_PUSHGATEWAY_URL, 'http://prometheus-pushgateway.observability.svc:9091');
@@ -100,7 +100,7 @@ test('OPS-070 T3 차트는 3 CronJob과 복원 Job을 정본 일정·KST·관측
   assert.ok(netpol, 'NetworkPolicy');
   assert.deepEqual(netpol.spec.ingress, []);
   const ports = netpol.spec.egress.flatMap((r) => (r.ports ?? []).map((p) => p.port));
-  assert.ok(ports.includes(8123) && ports.includes(9090) && ports.includes(9091) && ports.includes(443) && ports.includes(53));
+  assert.ok(ports.includes(8443) && ports.includes(9090) && ports.includes(9091) && ports.includes(443) && ports.includes(53));
   assert.equal(JSON.stringify(netpol.spec.egress).includes('"0.0.0.0/0"'), true, 'S3 443만 전체 허용');
 
   // 복원을 켜고 날짜를 비우면 렌더가 멈춘다(빈 이름 Job을 만들지 않는다).

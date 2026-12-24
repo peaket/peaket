@@ -42,7 +42,7 @@ service:
     PEAKET_KAFKA_MSK_ROLE_ARN: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-ops-svc-bot-sample"
     AWS_REGION: ap-northeast-2
     # 비밀번호는 env에 두지 않고 Secret(secretEnvFrom)으로 받는다
-    PEAKET_ANALYTICS_CLICKHOUSE_URL: http://clickhouse.analytics.svc.cluster.local:8123
+    PEAKET_ANALYTICS_CLICKHOUSE_URL: https://clickhouse.analytics.svc.cluster.local:8443
     PEAKET_BOT_SAMPLE_CLICKHOUSE_USER: bot_sample_writer
   resources:
     requests: { cpu: 100m, memory: 256Mi }
