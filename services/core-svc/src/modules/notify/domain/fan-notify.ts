@@ -2,6 +2,7 @@
 // 정본: docs/features/notify.md §3·§4·§7·§10, docs/security/asvs/notify.md, ADR-0109·0155.
 import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
+import { smsText } from './sms-text.js';
 
 export type SubscriptionKind = 'OPEN' | 'CANCELLATION';
 export type SubscriptionChannel = 'WEB_PUSH' | 'INBOX' | 'PHONE';
@@ -420,14 +421,14 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
 }
 
 /** 문자 본문: d5 §9.1 4190의 `[피켓]` 머리 + 제목 + 줄바꿈 + 본문 */
-export const smsBodyOf = (msg: NoticeMessage): string => `[피켓] ${msg.title}\n${msg.body}`;
+export const smsBodyOf = (msg: NoticeMessage): string => smsText(`[피켓] ${msg.title}\n${msg.body}`);
 
 /**
  * 예매 확정 문자 대체 본문(notify §4.8·§4.10.2). 90바이트 SMS를 목표로 하고 넘으면 LMS다.
  * 좌석·금액·예매번호·링크·개인정보를 넣지 않는다. 공연명은 공개 정보라 싣는다.
  */
 export const bookingSmsBodyOf = (vars: Vars): string => {
-  const production = typeof vars.productionName === 'string' && vars.productionName.trim() !== '' ? vars.productionName.trim() : '공연';
+  const production = (typeof vars.productionName === 'string' ? smsText(vars.productionName).trim() : '') || '공연';
   return `피켓: ${production} 예매가 확정되었습니다. 자세한 내용은 마이 티켓에서 확인하세요.`;
 };
 

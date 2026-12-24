@@ -297,6 +297,12 @@ describe('F-06-9 N-T32 제공자 지표', () => {
     expect(await metricValue(registry, 'notify_solapi_template_rejected_total')).toBe(1);
     expect((await send(known)).accepted).toBe(true);
     expect(await metricValue(registry, 'notify_solapi_template_rejected_total'), '같은 보고 재수신은 늘지 않는다').toBe(1);
+    // 잔액 부족은 결과 보고로 와도 같은 계수에 한 번 센다(경보 notify_solapi_balance_empty)
+    expect(await metricValue(registry, 'notify_solapi_balance_denied_total')).toBe(0);
+    const noBalance = report('2230', 'M4VT3');
+    await send(noBalance);
+    await send(noBalance);
+    expect(await metricValue(registry, 'notify_solapi_balance_denied_total')).toBe(1);
 
     await send(report('1999', 'M4VT2'));
     expect(await metricValue(registry, 'notify_solapi_template_rejected_total'), '모르는 코드는 세지 않는다').toBe(1);

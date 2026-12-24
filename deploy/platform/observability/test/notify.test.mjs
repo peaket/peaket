@@ -40,6 +40,7 @@ const EXPECTED_PROVIDER_METRICS = [
   'notify_solapi_daily_quota_ratio',
   'notify_solapi_template_rejected_total',
   'notify_solapi_ip_denied_total',
+  'notify_solapi_balance_denied_total',
 ];
 
 const read = (root, rel) => {

@@ -331,6 +331,9 @@ export function solapiProviderStatusOf(code: string): ProviderStatus | null {
   return null;
 }
 
+/** 잔액이 모자라 보내지 않은 코드(Solapi 상태 코드 표: 접수 1030, 플랫폼 2025·2230) */
+export const SOLAPI_BALANCE_CODES: ReadonlySet<string> = new Set(['1030', '2025', '2230']);
+
 export function solapiActualChannelOf(type: unknown): 'ALIMTALK' | 'SMS' | 'LMS' | undefined {
   if (typeof type !== 'string') return undefined;
   const t = type.toUpperCase();

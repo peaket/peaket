@@ -259,7 +259,7 @@ export interface NotifySignals {
   /** 제공자 계정 상태·원장에서 만든 게이지. 값이 없는 지표는 시계열을 지운다 */
   providerUsage?(values: NotifyProviderGaugeValues): void;
   /** Solapi 템플릿 반려·허용 IP 거절. 분류기가 아는 것만 센다 */
-  solapiReject?(kind: 'template' | 'ip'): void;
+  solapiReject?(kind: 'template' | 'ip' | 'balance'): void;
   /** 월 예산이 바닥나 SMS 대체를 멈춰야 하는가. 예매 확인서 이메일은 계속 간다 */
   budgetExhausted?(): boolean;
   /** CS 다시 보내기 결과(created·duplicate·rejected) */
@@ -425,7 +425,7 @@ export class SmsTransportError extends Error {
     /** 알림톡 판이 없어 보내지 못한 경우. 워커가 no_active 대체 지표를 센다 */
     readonly reason?: 'template-missing',
     /** 제공자가 거절한 갈래(notify §4.10.3). 분류기가 아는 코드·403만 싣고 추측하지 않는다 */
-    readonly providerReject?: 'template' | 'ip',
+    readonly providerReject?: 'template' | 'ip' | 'balance',
   ) {
     super(message);
     this.name = 'SmsTransportError';

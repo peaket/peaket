@@ -10,6 +10,7 @@ import {
   isPermanentBounce,
   sesEventOf,
   sesProviderEventOf,
+  SOLAPI_BALANCE_CODES,
   solapiEventsOf,
   solapiProviderEventsOf,
   verifyProviderWebhook,
@@ -166,6 +167,8 @@ export class ProviderEvents {
     // 같은 보고의 재수신은 사건 표가 멱등이라 세지 않는다. 표에 있는 Solapi 코드만 템플릿 반려로 센다
     if (created && event.provider === 'solapi' && event.resultCode && this.o.wiring?.sms?.templateRejectCodes?.has(event.resultCode)) {
       this.o.notifySignals?.solapiReject?.('template');
+    } else if (created && event.provider === 'solapi' && event.resultCode && SOLAPI_BALANCE_CODES.has(event.resultCode)) {
+      this.o.notifySignals?.solapiReject?.('balance');
     }
     if (!event.providerMessageId) return created ? 'accepted' : 'duplicate';
     const delivery = await this.o.store.findDeliveryByProviderMessageId(event.providerMessageId);

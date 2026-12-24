@@ -5,6 +5,7 @@ import { createHmac, randomBytes } from 'node:crypto';
 import { domesticPhoneOf, smsChannelOf } from '../domain/fan-notify.js';
 import { SmsLocalRateLimited, SmsTransportError } from '../domain/fan-notify-ports.js';
 import type { SmsMessage, SmsSendResult, SmsTransport, TestRecipientAllowlist } from '../domain/fan-notify-ports.js';
+import { SOLAPI_BALANCE_CODES } from '../domain/provider-webhook.js';
 import { redactProviderText } from './redact.js';
 import { RefillingRateLimiter } from './rate-limit.js';
 
@@ -115,7 +116,10 @@ function resultOf(parsed: unknown, requested: SmsMessage, templateRejectCodes: R
   if (successful.length === 0) {
     const code = String(rows[0]?.statusCode ?? '');
     // 표에 있는 코드만 템플릿 반려다. 모르는 코드는 어느 쪽으로도 세지 않는다(실제 표는 T4가 채운다)
-    throw new SmsTransportError('PERMANENT', `solapi-message-failed:${code}`, 200, undefined, undefined, templateRejectCodes?.has(code) ? 'template' : undefined);
+    if (templateRejectCodes?.has(code)) throw new SmsTransportError('PERMANENT', `solapi-message-failed:${code}`, 200, undefined, undefined, 'template');
+    // 잔액 부족은 보내지 않은 것이 확실하고 충전하면 풀린다. 쓸모 기한 안에서 다시 보낸다(notify §10)
+    if (SOLAPI_BALANCE_CODES.has(code)) throw new SmsTransportError('RETRYABLE', `solapi-message-failed:${code}`, 200, undefined, undefined, 'balance');
+    throw new SmsTransportError('PERMANENT', `solapi-message-failed:${code}`, 200);
   }
   // 같은 요청에서 알림톡이 실패해 문자로 대체되면 성공 행이 문자다. 문자 행이 있으면 그것을 실제 채널로 본다
   const actualRow = successful.find((r) => solapiChannelOf(r.type) !== 'ALIMTALK') ?? successful[0]!;

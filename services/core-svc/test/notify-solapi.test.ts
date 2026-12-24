@@ -106,7 +106,7 @@ function setup(o: { phone?: string | null; getPhoneFails?: boolean; subscription
     smsFallback: () => undefined,
     templateFallback: (r: string) => templateFallbacks.push(r),
     cost: () => undefined,
-    solapiReject: (kind: 'template' | 'ip') => rejects.push(kind),
+    solapiReject: (kind: 'template' | 'ip' | 'balance') => rejects.push(kind),
     budgetExhausted: () => o.budgetGuard?.budgetExhausted() ?? o.budgetExhausted ?? false,
   };
   for (let i = 0; i < (o.subscriptions ?? 1); i += 1) {
@@ -345,6 +345,27 @@ describe('F-06-9 N-T26 예매 확정 알림톡·문자', () => {
       .catch((e: unknown) => e);
     expect(unknown).toBeInstanceOf(SmsTransportError);
     expect((unknown as { providerReject?: string }).providerReject, '표에 없는 코드는 추측하지 않는다').toBeUndefined();
+  });
+
+  test('N-T26 ⑥ 잔액 부족이면 알림톡 작업 하나만 정한 간격으로 다시 보내고 문자 작업을 따로 만들지 않아 충전 뒤 한 번만 나간다', async () => {
+    const t = setup();
+    await t.intake.bookingConfirmed(t.event);
+    const noBalance = () => new SmsTransportError('RETRYABLE', 'solapi-message-failed:1030', 200, undefined, undefined, 'balance');
+    t.sms.fail!.push(noBalance(), noBalance());
+
+    const first = new Date(NOW + 1_000);
+    expect(await t.worker.processDue(first)).toMatchObject({ attempted: 3, sent: 2, retrying: 1, dead: 0 });
+    expect(alimtalkJob(t.store, t.orderId, t.accountId)).toMatchObject({ status: 'RETRYING', attempts: 1, nextAttemptAt: new Date(first.getTime() + 60_000) });
+    const second = new Date(first.getTime() + 60_000);
+    expect(await t.worker.processDue(second)).toMatchObject({ attempted: 1, retrying: 1 });
+    // 기다리는 동안은 보내지 않는다
+    expect(await t.worker.processDue(new Date(second.getTime() + 299_000))).toMatchObject({ attempted: 0 });
+    expect(await t.worker.processDue(new Date(second.getTime() + 300_000))).toMatchObject({ attempted: 1, sent: 1 });
+    expect(await t.worker.processDue(new Date(second.getTime() + 24 * 60 * 60 * 1_000))).toMatchObject({ attempted: 0 });
+
+    expect(t.sms.sent).toHaveLength(1);
+    expect(t.store.deliveries.filter((d) => d.requestedChannel === 'ALIMTALK' || d.channel === 'SMS')).toHaveLength(1);
+    expect(t.rejects).toEqual(['balance', 'balance']);
   });
 
   test('N-T32 ⑨-b 작업자는 잡은 제공자 거절을 시도마다 한 번 센다', async () => {

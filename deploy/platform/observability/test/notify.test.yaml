@@ -163,6 +163,30 @@ tests:
           - labels: 'ALERTS{alertname="notify_solapi_balance_empty",alertstate="firing",dependency="solapi",kind="cause",severity="sev2"}'
             value: 1
 
+  # N-T32 ② 제공자가 잔액 부족으로 거절한 것(notify_solapi_balance_denied_total)은 확인값 게이지가 없거나 넉넉해도 SEV2다.
+  # 예전에 쌓인 값(파드 b의 3)만으로는 울리지 않고, 10분에 한 건 늘면 1분 뒤 울렸다가 거절이 멈추고 5분이 지나면 꺼진다.
+  - name: 'N-T32 ② Solapi가 잔액 부족으로 한 건이라도 거절하면 확인값과 상관없이 SEV2다'
+    interval: 15s
+    input_series:
+      - series: 'notify_solapi_balance_denied_total{namespace="core",pod="core-svc-a"}'
+        values: '0x39 1x60'
+      - series: 'notify_solapi_balance_denied_total{namespace="core",pod="core-svc-b"}'
+        values: '3x100'
+      - series: 'notify_solapi_balance_messages{namespace="core",pod="core-svc-a"}'
+        values: '9000x100'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+"}'
+        eval_time: 9m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+"}'
+        eval_time: 12m
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_solapi_balance_empty",alertstate="firing",dependency="solapi",kind="cause",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"notify_solapi_balance_.+"}'
+        eval_time: 17m
+        exp_samples: []
+
   # N-T32 ③ Solapi 일일 한도 80%(정본 [가정]) 5분 → SEV3(cause). 템플릿 반려·휴면(hygiene)과 허용 IP 거절(cause)은 1건이면 바로 SEV3.
   # 반려·거절 카운터는 예전에 쌓인 값(2·1)으로 늘지 않다가 10분에 하나씩 는다(누적 값이 0보다 큰 것만으로는 울리지 않는다).
   - name: 'N-T32 ③ Solapi 일일 한도 80%는 5분이면 SEV3이고 템플릿 반려·허용 IP 거절은 한 건이면 바로 SEV3이다'

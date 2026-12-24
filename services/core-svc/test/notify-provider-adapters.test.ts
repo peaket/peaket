@@ -258,8 +258,12 @@ describe('GAT-250 B 운영 대행 어댑터', () => {
     await expect(sendWith({ failedMessageList: [{ messageId: 'm-1', statusCode: '1062', statusMessage: '발신번호 미등록' }], messageList: [] })).rejects.toMatchObject({ kind: 'PERMANENT', message: 'solapi-message-failed:1062' });
     // 코드가 없는 실패 줄도 성공으로 세지 않는다
     await expect(sendWith({ failedMessageList: [{ messageId: 'm-2' }] })).rejects.toMatchObject({ kind: 'PERMANENT' });
-    // 2xxx라도 2000만 접수다(2230 잔액 부족)
-    await expect(sendWith({ failedMessageList: [], messageList: [{ messageId: 'm-3', statusCode: '2230' }] })).rejects.toMatchObject({ message: 'solapi-message-failed:2230' });
+    // 2xxx라도 2000만 접수다(2254 플랫폼 스팸 처리)
+    await expect(sendWith({ failedMessageList: [], messageList: [{ messageId: 'm-3', statusCode: '2254' }] })).rejects.toMatchObject({ kind: 'PERMANENT', message: 'solapi-message-failed:2254' });
+    // 잔액 부족은 보내지 않은 것이 확실하고 충전하면 풀린다. 다시 보낼 실패이고 잔액 갈래를 싣는다
+    for (const statusCode of ['1030', '2025', '2230']) {
+      await expect(sendWith({ failedMessageList: [{ messageId: 'm-4', statusCode }], messageList: [] }), statusCode).rejects.toMatchObject({ kind: 'RETRYABLE', providerReject: 'balance' });
+    }
     for (const statusCode of ['2000', '3000', '4000']) {
       await expect(sendWith({ failedMessageList: [], messageList: [{ messageId: `ok-${statusCode}`, statusCode }] })).resolves.toMatchObject({ providerMessageId: `ok-${statusCode}` });
     }

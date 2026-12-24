@@ -91,17 +91,21 @@ spec:
             description: 'Solapi 잔액이 지난 하루 보낸 알림톡·대체 문자 수의 세 배(3일치 [가정])보다 적은 채 5분이 지났다(notify §4.10.3). 잔액이 0이 되면 알림톡·문자가 모두 멈춘다. 잔액을 충전한다.'
         - alert: notify_solapi_balance_empty
           # Solapi 잔액이 0이면 1분 뒤 SEV2(정본 §4.10.3). 알림톡·문자가 모두 멈추지만 예매·결제·발권은 멈추지 않는다
-          expr: min(notify_solapi_balance_messages) <= 0
+          # 잔액 게이지는 사람이 적은 확인값이라 늦을 수 있다. 제공자가 잔액 부족으로 거절하면 한 건으로도 같은 경보를 울린다
+          expr: |-
+            min(notify_solapi_balance_messages) <= 0
+            or
+            sum(increase(notify_solapi_balance_denied_total[5m])) > 0
           for: 1m
           labels:
             severity: sev2
             kind: cause
             dependency: solapi
           annotations:
-            summary: Solapi 잔액이 0이다
+            summary: Solapi 잔액이 없다
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#4103-관측경보
             dashboard_url: /d/peaket-svc-core-svc
-            description: 'Solapi 잔액이 0이라 알림톡·대체 문자가 나가지 않는다(notify §4.10.3). 예매·결제·발권은 멈추지 않고 이메일·웹 푸시는 그대로 간다. 잔액을 바로 충전한다.'
+            description: 'Solapi 잔액이 0이거나 잔액 부족으로 거절됐다. 알림톡·대체 문자가 나가지 않는다(notify §4.10.3). 예매·결제·발권은 멈추지 않고 이메일·웹 푸시는 그대로 간다. 잔액을 바로 충전한다. 기한이 남은 문자는 다시 보내기가 이어서 보낸다.'
         - alert: notify_solapi_template_rejected
           # 템플릿 반려·휴면이 5분 안에 1건이라도 생기면 바로 SEV3(정본 §4.10.3)
           expr: sum(increase(notify_solapi_template_rejected_total[5m])) > 0
