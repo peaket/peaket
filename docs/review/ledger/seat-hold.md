@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 139 | 13 | 10 | 2 | 4 | 6 | 1 | 0 | 0 | 175 |
-| B | 111 | 22 | 0 | 0 | 0 | 3 | 0 | 15 | 5 | 156 |
-| 합계 | 250 | 35 | 10 | 2 | 4 | 9 | 1 | 15 | 5 | 331 |
+| A | 140 | 14 | 10 | 2 | 4 | 6 | 1 | 0 | 0 | 177 |
+| B | 112 | 21 | 0 | 0 | 0 | 3 | 0 | 15 | 5 | 156 |
+| 합계 | 252 | 35 | 10 | 2 | 4 | 9 | 1 | 15 | 5 | 333 |
 
 ## docs/features/seat-hold.md
 
@@ -15,7 +15,7 @@
 | S-T1 | — | 1개 좌석 1,000명 동시 경합 | 단 1명만 홀드에 성공(201)하고, 나머지 999명은 ≤ 50ms 이내에 409 Conflict를 받는다. 초과 판매 0건, p99 50ms 및 p99.9… | 측정 | A | PRF-220 · 1개 좌석 1,000명 동시 경합. v1 K2 TLS 켬 3·끔 1(2026-11-11-k2-v1-hot-tls-r1~r3·notls-r1)은 발생기 놓침 920~1,504로 모두 무효, p99… |
 | S-T2 | — | 데이터베이스 불변식 검사기 | 무결성 위반 0건을 검증한다. | 자동 시험 | A | 시험: services/invariant-checker/test-int/invariants.int.test.ts |
 | S-T3 | — | 다중 탭 및 분산 기기 한도 검증 | 1인당 매수 한도 초과 0건을 입증한다. 한도 초과로 실패한 요청은 어떤 좌석도 홀드하지 않는다. | 자동 시험 | A | 시험: services/purchase-svc/test/hold-cases.ts, services/v0-monolith/test-int/seat.int.test.ts |
-| S-T4 | — | 다중 좌석 원자적 홀드 검증 | 요청 전체가 한꺼번에 실패(409)하고 부분 홀드가 0건임을 입증한다. | 자동 시험 | A | 시험: services/purchase-svc/test-int/seat-snapshot.int.test.ts, services/purchase-svc/test-int/seat-store.int.test.ts 외 8곳 |
+| S-T4 | — | 다중 좌석 원자적 홀드 검증 | 요청 전체가 한꺼번에 실패(409)하고 부분 홀드가 0건임을 입증한다. | 자동 시험 | A | 시험: services/purchase-svc/test-int/hold-list.int.test.ts, services/purchase-svc/test-int/seat-snapshot.int.test.ts 외 9곳 |
 | S-T5 | — | 펜싱 토큰 기반 구버전 무시 | 비동기 원장 적재 워커와 실시간 델타 전파기가 토큰을 비교해 옛 버전 이벤트를 안전하게 무시한다. | 자동 시험 | A | 시험: services/purchase-svc/test-int/seat-hold-ledger.int.test.ts, services/purchase-svc/test-int/seat-rebuild.int.test.ts… |
 | S-T6 | — | 홀드 TTL 만료 및 연장 검증 | 만료 좌석이 p99 3초 안에 다시 보이고 사용자 보유 수가 줄어든다. 두 번째 연장 시도는 409 Conflict를 받는다. | 자동 시험 | A | 시험: apps/web/src/_pages/seats/model/hold-lifecycle.test.mjs, services/purchase-svc/test-int/hold-lifecycle.int.test.ts… |
 | S-T7 | — | 홀드 만료 후 결제 접수 처리 | 좌석이 비어 있으면 Hard Sale PENDING 예약에 성공한다. 다른 사람이 홀드했으면 무과금 안내로 끝낸다. | 자동 시험 | A | 시험: services/purchase-svc/test-int/saga-e2e.int.test.ts, services/purchase-svc/test-int/seat-rebuild.int.test.ts 외 4곳 |
@@ -66,8 +66,8 @@
 | S-T25 | ⑫ | 회차 판매 상태 판정(추천 적용 2026-10-28, ADR-0122) | ⑫ 판정과 쓰기를 하지 않아 상태가 그대로이고 `purchase_event_sale_skipped_total{reason="not_ready"}`이 오른다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/sale-state.int.test.ts, services/purchase-svc/test/sale-state-judge.test.ts |
 | S-T25 | ⑬ | 회차 판매 상태 판정(추천 적용 2026-10-28, ADR-0122) | ⑬ 행의 마지막 셈으로 ENDED가 된다 | ID만 | A | 시험: services/purchase-svc/test-int/hold-lifecycle-edge.int.test.ts, services/purchase-svc/test-int/purchase-migration.in… |
 | S-T25 | ⑭ | 회차 판매 상태 판정(추천 적용 2026-10-28, ADR-0122) | ⑭ SOLD_OUT 그대로이고 `purchase_event_sale_guard_blocked_total`이 오르며 회차 경고가 남는다 | ID만 | A | 시험: services/purchase-svc/test-int/hold-lifecycle-edge.int.test.ts, services/purchase-svc/test-int/purchase-migration.in… |
-| S-T26 | ① | 회차 세대와 준비 표시(추천 적용 2026-10-28, 기술 검토… | ① 세대가 오르고, 모든 연결이 1초 [가정] 안에 구독 구역의 스냅샷을 다시 받아 맞춘다. 장애 조치 뒤 새 델타를 버린 연결이 0이다 | ID만 | A | 시험: services/purchase-svc/test-int/relay-app.int.test.ts, services/purchase-svc/test-int/saga-e2e.int.test.ts 외 28곳 |
-| S-T26 | ② | 회차 세대와 준비 표시(추천 적용 2026-10-28, 기술 검토… | ② 세대는 한 번만 오른다 | ID만 | A | 시험: services/purchase-svc/test-int/relay-app.int.test.ts, services/purchase-svc/test-int/saga-e2e.int.test.ts 외 28곳 |
+| S-T26 | ① | 회차 세대와 준비 표시(추천 적용 2026-10-28, 기술 검토… | ① 세대가 오르고, 모든 연결이 1초 [가정] 안에 구독 구역의 스냅샷을 다시 받아 맞춘다. 장애 조치 뒤 새 델타를 버린 연결이 0이다 | ID만 | A | 시험: services/purchase-svc/test-int/hold-list.int.test.ts, services/purchase-svc/test-int/order-holds.int.test.ts 외 33곳 |
+| S-T26 | ② | 회차 세대와 준비 표시(추천 적용 2026-10-28, 기술 검토… | ② 세대는 한 번만 오른다 | ID만 | A | 시험: services/purchase-svc/test-int/hold-list.int.test.ts, services/purchase-svc/test-int/order-holds.int.test.ts 외 33곳 |
 | S-T26 | ③ | 회차 세대와 준비 표시(추천 적용 2026-10-28, 기술 검토… | ③ 503 `seat-store-unavailable`이고 좌석을 잡지 않는다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/seat-store.int.test.ts, services/purchase-svc/test/expiry-cases.ts 외 10곳 |
 | S-T26 | ④ | 회차 세대와 준비 표시(추천 적용 2026-10-28, 기술 검토… | ④ 다시 만들기가 끝나 세대 키가 서기 전에는 모든 홀드가 503이고, 끝난 뒤 판매된 좌석은 '판매', 원장의 만료 전 홀드는 '다른 분 선택'으로 보이며… | 자동 시험 | A | 시험: services/purchase-svc/test-int/saga-e2e.int.test.ts, services/purchase-svc/test/order-saga.test.ts 외 1곳 |
 | S-T27 | ① | 좌석 샤드 하나의 처리량 상한(추천 적용 2026-10-28, 기술… | ① 모두 홀드 Lua 실행 시간 p99 0.3ms 이하 가정, SLOWLOG(기록 기준 10ms로 둔다)에 남은 기록 0, 그 샤드 엔진 CPU 50% 이하… | 측정 | A | 구간 측정 · 좌석 샤드 하나의 처리량 상한. 판정이 부하 수치다 |
@@ -102,7 +102,7 @@
 | S-T33 | ③ | 방금 놓은 좌석 다시 잡기(소유자 결정 2026-10-30… | ③ 29초는 409, 31초는 201 | 자동 시험 | A | 시험: services/purchase-svc/test/expiry-cases.ts, services/purchase-svc/test/expiry-sweeper.test.ts |
 | S-T33 | ④ | 방금 놓은 좌석 다시 잡기(소유자 결정 2026-10-30… | ④ 409이고 부분 홀드가 0건이다 | 자동 시험 | A | 시험: services/purchase-svc/test/hold-cases.ts, services/purchase-svc/test/hold-seats.test.ts 외 1곳 |
 | S-T33 | ⑤ | 방금 놓은 좌석 다시 잡기(소유자 결정 2026-10-30… | ⑤ 같은 좌석이 다시 배정되지 않는다(남은 좌석이 있으면 다른 좌석, 없으면 `manual-selection-required`) | ID만 | A | 시험: apps/web/src/_pages/seats/model/hold-lifecycle.test.mjs, services/payment-svc/test-int/purchase-path-e2e.int.test.ts… |
-| S-T33 | ⑥ | 방금 놓은 좌석 다시 잡기(소유자 결정 2026-10-30… | ⑥ 409(계정 단위) | 자동 시험 | A | 시험: services/payment-svc/test-int/purchase-path-e2e.int.test.ts, services/purchase-svc/test/manage-holds.test.ts 외 2곳 |
+| S-T33 | ⑥ | 방금 놓은 좌석 다시 잡기(소유자 결정 2026-10-30… | ⑥ 409(계정 단위) | 자동 시험 | A | 시험: services/payment-svc/test-int/purchase-path-e2e.int.test.ts, services/purchase-svc/test-int/hold-list.int.test.ts 외… |
 | S-T33 | ⑦ | 방금 놓은 좌석 다시 잡기(소유자 결정 2026-10-30… | ⑦ 409 `seat-already-held`(경합이 먼저) | 자동 시험 | A | 시험: services/purchase-svc/test/hold-cases.ts, services/purchase-svc/test/hold-seats.test.ts 외 1곳 |
 | S-T33 | ⑧ | 방금 놓은 좌석 다시 잡기(소유자 결정 2026-10-30… | ⑧ 홀드 p99가 50ms 이하이고, 홀드 Lua 실행 p99가 이 확인을 넣기 전보다 나빠진 값을 적는다 | ID만 | A | 시험: apps/web/src/_pages/seats/model/hold-lifecycle.test.mjs, services/payment-svc/test-int/purchase-path-e2e.int.test.ts… |
 | S-T34 | ① | 좌석맵 해석 작업 격리(소유자 결정 2026-10-30… | ① DB·Kafka·Redis 자격 증명과 AWS 권한이 0개다 | 다른 단계 | A | HOT-420·BAS-140 · 좌석맵 해석 작업 배포의 자격 증명·나가는 통신·메시 신원은 배포 상태(BAS-140)와 메시·NetworkPolicy(HOT-420, D-T36)가 정한다. 코드 몫(자격 증명… |
@@ -116,7 +116,7 @@
 | S-T35 | ② | 홀드 시도의 조사용 칸(추천 적용 2026-10-31… | ②는 `seatIds`가 요청한 좌석이고 `heldAt`이 없다 | 자동 시험 | A | 시험: services/purchase-svc/test/hold-seats.test.ts |
 | S-T35 | ③ | 홀드 시도의 조사용 칸(추천 적용 2026-10-31… | ③는 `seatIds`가 요청한 좌석이고 `heldAt`이 없다 | 자동 시험 | A | 시험: services/purchase-svc/test/hold-seats.test.ts |
 | S-T35 | ④ | 홀드 시도의 조사용 칸(추천 적용 2026-10-31… | ④는 `seatIds`가 요청한 좌석이고 `heldAt`이 없다 | 자동 시험 | A | 시험: services/purchase-svc/test/hold-seats.test.ts |
-| S-T35 | ⑤ | 홀드 시도의 조사용 칸(추천 적용 2026-10-31… | ⑤ 성공은 `seatIds`·`heldAt`이 잡은 좌석·시각이고, 실패는 둘 다 없다 | ID만 | A | 시험: services/purchase-svc/test-int/consumers.int.test.ts, services/purchase-svc/test-int/purchase-session.int.test.ts 외… |
+| S-T35 | ⑤ | 홀드 시도의 조사용 칸(추천 적용 2026-10-31… | ⑤ 성공은 `seatIds`·`heldAt`이 잡은 좌석·시각이고, 실패는 둘 다 없다 | ID만 | A | 시험: services/purchase-svc/test-int/consumers.int.test.ts, services/purchase-svc/test-int/hold-list.int.test.ts 외 21곳 |
 | S-T35 | ⑥ | 홀드 시도의 조사용 칸(추천 적용 2026-10-31… | ⑥ 홀드 p99가 50ms 이하이고, 홀드 Lua 실행 p99가 칸을 더하기 전보다 나빠진 값을 적는다 | 측정 | A | PRF-220 · `lua-compare` A/A p50 ±2.1~6.7%·p99 ±4.6~15.9%. `end-session` p50 1.583/1.769, `order-hold` p99 1.216로 A/A 폭을… |
 | S-T36 | ① | 좌석 화면 행동 요약(추천 적용 2026-10-31, ADR-0171… | ① `BehaviorSignal`(screen `SEAT`, `journeyId`, pid, 회차) 1건이고 `netClass`·`asn`·기기 가명·좌석… | ID만 | A | 시험: services/purchase-svc/test/seat-behavior.test.ts |
 | S-T36 | ② | 좌석 화면 행동 요약(추천 적용 2026-10-31, ADR-0171… | ② 그 구매 세션의 신호는 1건 그대로다 | ID만 | A | 시험: services/purchase-svc/test/seat-behavior.test.ts |
@@ -195,6 +195,8 @@
 | S-T44 | ④ | 게이트웨이의 좌석 델타 WebSocket 핸드셰이크 확인(추천 적용… | ④ 팬 토큰 없음은 401, `ticket:buy`가 없으면 403이고 대역에 닿지 않는다 | 자동 시험 | A | 시험: deploy/gateways/test/seats-stream.test.mjs, tools/local/e2e/gateway-seats-stream.e2e.mjs |
 | S-T44 | ⑤ | 게이트웨이의 좌석 델타 WebSocket 핸드셰이크 확인(추천 적용… | ⑤ 게이트웨이는 막지 않고 101로 넘긴다(회차 대조는 realtime-gw가 맺은 뒤 4403 `bad event`로 한다) | 자동 시험 | A | 시험: deploy/gateways/test/seats-stream.test.mjs, tools/local/e2e/gateway-seats-stream.e2e.mjs |
 | S-T44 | ⑥ | 게이트웨이의 좌석 델타 WebSocket 핸드셰이크 확인(추천 적용… | ⑥ 요청 시간 상한이 꺼져 있고(`0s`) 차단 상한 셋이 65,536이며 503 응답 고치기는 그대로 닿고, 접근 로그 형식과 추적 설정에… | 자동 시험 | A | 시험: deploy/gateways/test/seats-stream.test.mjs |
+| S-T46 | ① | 선택 시계와 홀드 시계의 교체(2026-12-18, ADR-0486… | ① 1ms 전에는 살아 있고 경계에서는 `TOKEN_EXPIRED`·거짓이며, 25분 뒤에는 열기가 `TOKEN_EXPIRED`이고 정리 점검이… | 자동 시험 | A | 시험: services/purchase-svc/test/purchase-session.test.ts |
+| S-T46 | ② | 선택 시계와 홀드 시계의 교체(2026-12-18, ADR-0486… | ② 첫 홀드 뒤에는 선택 시한이 적용되지 않아 LIVE다(홀드 시계는 좌석 저장소가 따로 센다) | ID만 | A | 시험: services/purchase-svc/test/purchase-session.test.ts |
 
 ## docs/security/asvs/seat-hold.md
 
@@ -232,7 +234,7 @@
 | v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | 자동 시험 | B | 시험: services/realtime-gw/test/hub.test.ts |
 | v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/core-svc/test-int/f079-partner-result.int.test.ts, services/core-svc/test-int/seatmap-import.int.test.ts 외… |
 | v5.0.0-2.2.2 | — | L1 | 입력 검증을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 검증에 의존하지 않는다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test-int/seatmap-save.int.test.ts 외 7곳 |
-| v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/order-store.int.test.ts, services/purchase-svc/test-int/seat-store.int.test.ts 외 8곳 |
+| v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/hold-list.int.test.ts, services/purchase-svc/test-int/order-store.int.test.ts 외 10곳 |
 | v5.0.0-2.3.1 | — | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/consumers.int.test.ts, services/purchase-svc/test-int/order-accepts.int.test.ts 외 26곳 |
 | v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | 자동 시험 | B | 시험: packages/validation/test/sale-policy.test.ts, services/core-svc/test-int/internal-sale-config.int.test.ts 외 9곳 |
 | v5.0.0-2.3.3 | — | L2 | 업무 로직 수준의 트랜잭션으로 작업이 전부 성공하거나 이전의 올바른 상태로 되돌아가게 한다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/accept-e2e.int.test.ts, services/purchase-svc/test-int/approval-refund-payment.int.te… |
@@ -246,11 +248,11 @@
 | v5.0.0-3.3.4 | — | L2 | 스크립트가 읽을 필요 없는 쿠키(세션 토큰 등)는 `HttpOnly`이고 그 값은 `Set-Cookie`로만 보낸다. | 자동 시험 | B | 시험: apps/partner/src/_pages/partner-settings/ui/wiring.test.mjs, apps/partner/src/shared/api/partner-live.test.mjs 외 3곳 |
 | v5.0.0-3.4.1 | — | L1 | 모든 응답에 HSTS를 둔다(최대 기간 1년 이상, L2부터 하위 도메인 포함). | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test/gateway-http-rules.test.ts 외 5곳 (영역:… |
 | v5.0.0-3.4.2 | — | L1 | CORS `Access-Control-Allow-Origin`은 고정 값으로 두거나 요청의 `Origin`을 신뢰 출처 허용 목록과 대조해 정하고, `*`을… | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/queue-svc/test/state-http.test.ts 외 1곳 (영역: apps/partner… |
-| v5.0.0-3.4.3 | — | L2 | HTTP 응답에 CSP를 둬 브라우저가 신뢰한 콘텐츠·자원만 싣고 실행하게 하고, 최소한 `object-src 'none'`·`base-uri 'none'`과… | 자동 시험 | B | 시험: apps/partner/next-config.test.mjs, apps/partner/src/_pages/seatmap-editor/security.test.mjs 외 8곳 |
+| v5.0.0-3.4.3 | — | L2 | HTTP 응답에 CSP를 둬 브라우저가 신뢰한 콘텐츠·자원만 싣고 실행하게 하고, 최소한 `object-src 'none'`·`base-uri 'none'`과… | 자동 시험 | B | 시험: apps/partner/next-config.test.mjs, apps/partner/src/_pages/partner-auth/login-csp.test.mjs 외 9곳 |
 | v5.0.0-3.4.4 | — | L2 | 모든 응답에 `X-Content-Type-Options: nosniff`를 둔다. | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test-int/seat.int.test.ts 외 5곳 (영역: apps/partner… |
 | v5.0.0-3.4.5 | — | L2 | 리퍼러 정책을 둬 URL 경로·쿼리 같은 기술적 민감 데이터가 `Referer` 헤더로 제3자 서비스에 새지 않게 한다. | 자동 시험 | B | 시험: apps/web/src/shared/lib/staff-fragment.test.mjs, apps/web/src/widgets/app-shell/model/search-quality.test.mjs |
 | v5.0.0-3.4.6 | — | L2 | 모든 HTTP 응답에 CSP `frame-ancestors`를 둬 기본적으로 끼워 넣을 수 없게 하고, 필요한 자원만 끼워 넣기를… | 자동 시험 | B | 시험: apps/web/src/_app/security/page-headers.test.mjs |
-| v5.0.0-3.5.1 | — | L1 | CORS 사전 요청에 기대지 않는다면 민감 기능 요청이 애플리케이션에서 왔는지 확인한다(위조 방지 토큰, safelisted가 아닌 헤더 요구 등). | 자동 시험 | B | 시험: apps/web/scripts/local-fan-gateway.test.mjs, apps/web/src/features/social-login/server/login-routes.test.mjs |
+| v5.0.0-3.5.1 | — | L1 | CORS 사전 요청에 기대지 않는다면 민감 기능 요청이 애플리케이션에서 왔는지 확인한다(위조 방지 토큰, safelisted가 아닌 헤더 요구 등). | 자동 시험 | B | 시험: apps/web/scripts/local-fan-gateway.test.mjs, apps/web/src/features/social-login/server/login-routes.test.mjs 외 1곳 |
 | v5.0.0-3.5.2 | — | L1 | CORS 사전 요청에 기댄다면 사전 요청을 일으키지 않는 요청으로 그 기능을 부를 수 없게 한다(`Origin`·`Content-Type` 확인 등). | ID만 | B | 다른 곳 시험: apps/partner/src/_pages/seatmap-editor/model/golden.test.mjs, apps/partner/src/_pages/seatmap-editor/model/save… |
 | v5.0.0-3.5.3 | — | L1 | 민감 기능은 GET·HEAD·OPTIONS 같은 안전 메서드가 아닌 POST·PUT·PATCH·DELETE 같은 메서드로 부르거나, `Sec-Fetch-*`… | 자동 시험 | B | 시험: apps/partner/src/_pages/cancellation-request/ui/wiring.test.mjs, apps/web/src/_pages/ticket-cancel/ui/live-wiring.te… |
 | v5.0.0-3.5.4 | — | L2 | 서로 다른 애플리케이션을 다른 호스트 이름에 둬 동일 출처 정책의 제한을 쓴다. | ID만 | B | 다른 곳 시험: apps/console-host/src/app/forensics-headers.test.mjs, apps/forensics/src/lib/build.test.mjs 외 5곳 (영역:… |
@@ -298,22 +300,22 @@
 | v5.0.0-13.2.3 | — | L2 | 서비스 인증에 기본 자격 증명을 쓰지 않는다. | 자동 시험 | B | 시험: services/realtime-gw/test-int/main.int.test.ts, services/realtime-gw/test/config.test.ts |
 | v5.0.0-13.2.4 | — | L2 | 애플리케이션이 통신할 수 있는 외부 자원의 허용 목록을 정의한다. | 자동 시험 | B | 시험: services/payment-svc/test/portone-config.test.ts, services/payment-svc/test/toss-config.test.ts |
 | v5.0.0-13.2.5 | — | L2 | 서버가 요청을 보내거나 자원을 불러올 수 있는 대상의 허용 목록을 설정한다. | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts |
-| v5.0.0-13.3.1 | — | L2 | 키 보관소 같은 비밀 관리 도구로 백엔드 비밀을 안전하게 만들고 저장·접근 통제·폐기하며, 소스 코드와 빌드 산출물에 비밀을 넣지 않고, L3는 HSM 같은… | ID만 | B | 다른 곳 시험: deploy/workloads/test/workloads.test.mjs, loadtest/e2e/v0-rehearsal.e2e.mjs 외 18곳 (영역: apps/partner, apps/web… |
+| v5.0.0-13.3.1 | — | L2 | 키 보관소 같은 비밀 관리 도구로 백엔드 비밀을 안전하게 만들고 저장·접근 통제·폐기하며, 소스 코드와 빌드 산출물에 비밀을 넣지 않고, L3는 HSM 같은… | ID만 | B | 다른 곳 시험: deploy/workloads/test/workloads.test.mjs, loadtest/e2e/v0-rehearsal.e2e.mjs 외 19곳 (영역: apps/partner, apps/web… |
 | v5.0.0-13.3.2 | — | L2 | 비밀 자산 접근은 최소 권한 원칙을 따른다. | 자동 시험 | B | 시험: services/realtime-gw/test-int/stream.int.test.ts |
 | v5.0.0-13.4.1 | — | L1 | 배포물에 `.git`·`.svn` 같은 소스 관리 메타데이터가 없거나, 있어도 외부와 애플리케이션 모두 접근할 수 없다. | 자동 시험 | B | 시험: apps/web/server/standalone.test.mjs, apps/web/test-int/standalone-scm.build.test.mjs |
-| v5.0.0-13.4.2 | — | L2 | 운영 환경의 모든 구성요소에서 디버그 모드를 끈다. | ID만 | B | 다른 곳 시험: packages/platform/test/problem.test.ts, services/pg-simulator/test/simulator.test.ts (영역: apps/partner… |
+| v5.0.0-13.4.2 | — | L2 | 운영 환경의 모든 구성요소에서 디버그 모드를 끈다. | 자동 시험 | B | 시험: apps/partner/src/_app/layouts/event-layout.test.mjs |
 | v5.0.0-13.4.3 | — | L2 | 의도한 경우가 아니면 웹 서버가 디렉터리 목록을 보여 주지 않는다. | 자동 시험 | B | 시험: services/realtime-gw/test-int/stream.int.test.ts |
 | v5.0.0-13.4.4 | — | L2 | 운영 환경에서 HTTP TRACE 메서드를 지원하지 않는다. | 자동 시험 | B | 시험: services/realtime-gw/test-int/stream.int.test.ts |
 | v5.0.0-13.4.5 | — | L2 | 내부 API 문서와 모니터링 엔드포인트는 의도한 경우가 아니면 노출하지 않는다. | 자동 시험 | B | 시험: services/realtime-gw/test-int/stream.int.test.ts |
 | v5.0.0-14.1.1 | — | L2 | 애플리케이션이 만들고 처리하는 민감 데이터를 Base64·JWT 본문처럼 인코딩만 된 것까지 모두 찾아, 따라야 할 데이터 보호·개인정보 법규와 표준을 반영한… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/evidence-collector/test-int/collector.int.tes… |
 | v5.0.0-14.1.2 | — | L2 | 보호 등급마다 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, DB 수준 암호화, 개인정보 보호 기술 같은 보호 요구사항을… | 자동 시험 | B | 시험: services/realtime-gw/test-int/stream.int.test.ts |
-| v5.0.0-14.2.1 | — | L1 | 민감 데이터는 HTTP 본문이나 헤더로만 서버에 보내고 URL·쿼리 문자열에 넣지 않는다. | 자동 시험 | B | 시험: apps/web/src/_pages/ticket-transfer/model/transfer-flow.test.mjs, apps/web/src/features/identity-verify/flow.test.mj… |
+| v5.0.0-14.2.1 | — | L1 | 민감 데이터는 HTTP 본문이나 헤더로만 서버에 보내고 URL·쿼리 문자열에 넣지 않는다. | 자동 시험 | B | 시험: apps/partner/src/_pages/partner-auth/unlock.test.mjs, apps/partner/src/_pages/product-builder/pickup.test.mjs 외 5곳 |
 | v5.0.0-14.2.2 | — | L2 | 민감 데이터가 로드밸런서·애플리케이션 캐시 같은 서버 구성요소에 캐시되지 않게 하거나 사용 뒤 안전하게 지운다. | 자동 시험 | B | 시험: services/core-svc/test-int/partner-home.int.test.ts, services/core-svc/test-int/seatmap-save.int.test.ts 외 2곳 |
 | v5.0.0-14.2.3 | — | L2 | 정의된 민감 데이터를 신뢰하지 않는 제3자(사용자 추적 도구 등)에게 보내지 않는다. | 자동 시험 | B | 시험: apps/web/src/widgets/app-shell/model/search-quality.test.mjs |
 | v5.0.0-14.2.4 | — | L2 | 보호 등급 문서에 정한 대로 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, 개인정보 보호 기술을 구현한다. | 자동 시험 | B | 시험: packages/platform/test-int/held-events.int.test.ts, packages/platform/test/evidence-store.test.ts |
 | v5.0.0-14.3.1 | — | L1 | 클라이언트나 세션이 끝나면 브라우저 DOM 같은 클라이언트 저장소에서 인증 뒤 받은 데이터를 지우고, 서버에 연결되지 않을 때도 클라이언트가 스스로 지울 수… | 자동 시험 | B | 시험: apps/web/queue-room/test/logout.test.mjs, apps/web/src/features/session-cleanup/routine.test.mjs 외 2곳 |
 | v5.0.0-14.3.2 | — | L2 | 민감 데이터가 브라우저에 캐시되지 않게 `Cache-Control: no-store` 등 캐시 방지 헤더를 둔다. | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/sw-rules.test.mjs, services/purchase-svc/test/accept-http.test.ts 외 2곳 |
-| v5.0.0-14.3.3 | — | L2 | 브라우저 저장소(localStorage, sessionStorage, IndexedDB, 쿠키)에 세션 토큰 말고는 민감 데이터를 두지 않는다. | 자동 시험 | B | 시험: apps/web/queue-room/test/autoassign.test.mjs, apps/web/src/_pages/seats/model/storage.test.mjs 외 3곳 |
+| v5.0.0-14.3.3 | — | L2 | 브라우저 저장소(localStorage, sessionStorage, IndexedDB, 쿠키)에 세션 토큰 말고는 민감 데이터를 두지 않는다. | 자동 시험 | B | 시험: apps/partner/src/_pages/partner-auth/ui/invite-wiring.test.mjs, apps/partner/src/_pages/partner-auth/unlock.test.mjs… |
 | v5.0.0-15.1.1 | — | L1 | 취약한 서드파티 구성요소와 라이브러리 갱신의 위험 기반 조치 기한을 문서에 정한다. | ID만 | B | 다른 곳 시험: tools/ci/audit-locks.test.mjs, tools/ci/vuln-deadline.test.mjs (영역: services/core-svc) |
 | v5.0.0-15.1.2 | — | L2 | 모든 서드파티 라이브러리의 목록(SBOM)을 유지하고, 미리 정한 믿을 수 있고 계속 관리되는 저장소에서 오는지 확인한다. | ID만 | B | 다른 곳 시험: tools/ci/sbom-find.test.mjs, tools/web-checks/static/assets.test.mjs (영역: apps/partner, apps/web… |
 | v5.0.0-15.1.3 | — | L2 | 시간이 오래 걸리거나 자원을 많이 쓰는 기능을 문서에 밝히고, 그 남용으로 가용성을 잃지 않는 방법과 응답 만들기가 호출자의 시간 초과보다 길어지지 않게 하는… | 자동 시험 | B | 시험: services/core-svc/test-int/seatmap-import.int.test.ts |

@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 145 | 42 | 7 | 0 | 5 | 1 | 0 | 0 | 15 | 215 |
+| A | 152 | 42 | 7 | 0 | 5 | 1 | 0 | 0 | 15 | 222 |
 | B | 37 | 15 | 0 | 0 | 0 | 3 | 0 | 2 | 2 | 59 |
-| 합계 | 182 | 57 | 7 | 0 | 5 | 4 | 0 | 2 | 17 | 274 |
+| 합계 | 189 | 57 | 7 | 0 | 5 | 4 | 0 | 2 | 17 | 281 |
 
 ## docs/features/queue-admission.md
 
@@ -227,6 +227,13 @@
 | Q-T72 | ⑤ | 대기열 공개 파일의 S3 쓰기(추천 적용 2026-12-14… | ⑤ 버킷이 없으면 지금 동작, 둘 다 있으면 버킷, 흉내 주소가 local·ci 밖이면 시작 실패 | 자동 시험 | A | 시험: packages/platform/test/public-object-store.test.ts, services/admission-ctrl/test-int/start-result-files.int.test.ts… |
 | Q-T72 | ⑥ | 대기열 공개 파일의 S3 쓰기(추천 적용 2026-12-14… | ⑥ 요청을 보내기 전에 던진다 | 자동 시험 | A | 시험: packages/platform/test/public-object-store.test.ts |
 | Q-T72 | ⑦ | 대기열 공개 파일의 S3 쓰기(추천 적용 2026-12-14… | ⑦ 파일 생성은 이어지고 `queue_state_mirror_failures_total`이 는다 | 자동 시험 | A | 시험: services/queue-svc/test-int/start-edge-writer.int.test.ts, services/queue-svc/test/state-mirror-wiring.test.ts |
+| Q-T73 | ① | 구매 세션 종료 뒤 같은 회차 재입장(2026-12-18… | ① 다른 세션 종료는 그 사람의 `q:adm`을 그대로 둔다 | 자동 시험 | A | 시험: services/queue-svc/test/admission-cases.ts |
+| Q-T73 | ② | 구매 세션 종료 뒤 같은 회차 재입장(2026-12-18… | ② 같은 세션 종료 뒤 `q:adm`이 지워져 같은 회차에 다시 줄 설 수 있다 | 자동 시험 | A | 시험: services/queue-svc/test/admission-cases.ts |
+| Q-T74 | ① | 차례 임박 웹 푸시(2026-12-24, ADR-0533, §4) | ① 예상 대기 60초 안의 신청한 사람만 한 번 넘기고 두 파드가 돌아도 한 번이다 | 자동 시험 | A | 시험: services/queue-svc/test/turn-alert.test.ts |
+| Q-T74 | ② | 차례 임박 웹 푸시(2026-12-24, ADR-0533, §4) | ②이미 입장했거나 떠났거나 15분이 지났으면 0번이다 | 자동 시험 | A | 시험: services/queue-svc/test/turn-alert.test.ts |
+| Q-T74 | ③ | 차례 임박 웹 푸시(2026-12-24, ADR-0533, §4) | ③로비에서 신청하면 셔플 결과의 번호로, 추가 검증은 통과한 뒤에 넘긴다 | 자동 시험 | A | 시험: services/queue-svc/test/turn-alert.test.ts |
+| Q-T74 | ④ | 차례 임박 웹 푸시(2026-12-24, ADR-0533, §4) | ④ core가 받지 못하면 신청이 남아 다음 바퀴가 넘긴다 | 자동 시험 | A | 시험: services/queue-svc/test/turn-alert.test.ts |
+| Q-T74 | ⑤ | 차례 임박 웹 푸시(2026-12-24, ADR-0533, §4) | ⑤ 참여가 없으면 404, 입장했으면 409, 알림 서비스가 없으면 503이다 | 자동 시험 | A | 시험: services/queue-svc/test/turn-alert.test.ts |
 
 ## docs/security/asvs/queue-admission.md
 
@@ -244,14 +251,14 @@
 | v5.0.0-3.4.4 | — | L2 | 모든 응답에 `X-Content-Type-Options: nosniff`를 둔다. | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test-int/seat.int.test.ts 외 5곳 (영역: apps/web… |
 | v5.0.0-3.4.5 | — | L2 | 리퍼러 정책을 둬 URL 경로·쿼리 같은 기술적 민감 데이터가 `Referer` 헤더로 제3자 서비스에 새지 않게 한다. | 자동 시험 | B | 시험: apps/web/src/shared/lib/staff-fragment.test.mjs, apps/web/src/widgets/app-shell/model/search-quality.test.mjs |
 | v5.0.0-3.4.6 | — | L2 | 모든 HTTP 응답에 CSP `frame-ancestors`를 둬 기본적으로 끼워 넣을 수 없게 하고, 필요한 자원만 끼워 넣기를… | 자동 시험 | B | 시험: apps/web/src/_app/security/page-headers.test.mjs |
-| v5.0.0-3.5.1 | — | L1 | CORS 사전 요청에 기대지 않는다면 민감 기능 요청이 애플리케이션에서 왔는지 확인한다(위조 방지 토큰, safelisted가 아닌 헤더 요구 등). | 자동 시험 | B | 시험: apps/web/scripts/local-fan-gateway.test.mjs, apps/web/src/features/social-login/server/login-routes.test.mjs |
+| v5.0.0-3.5.1 | — | L1 | CORS 사전 요청에 기대지 않는다면 민감 기능 요청이 애플리케이션에서 왔는지 확인한다(위조 방지 토큰, safelisted가 아닌 헤더 요구 등). | 자동 시험 | B | 시험: apps/web/scripts/local-fan-gateway.test.mjs, apps/web/src/features/social-login/server/login-routes.test.mjs 외 1곳 |
 | v5.0.0-3.5.2 | — | L1 | CORS 사전 요청에 기댄다면 사전 요청을 일으키지 않는 요청으로 그 기능을 부를 수 없게 한다(`Origin`·`Content-Type` 확인 등). | 자동 시험 | B | 시험: services/queue-svc/test/admission.test.ts, services/queue-svc/test/http.test.ts 외 2곳 |
 | v5.0.0-3.5.3 | — | L1 | 민감 기능은 GET·HEAD·OPTIONS 같은 안전 메서드가 아닌 POST·PUT·PATCH·DELETE 같은 메서드로 부르거나, `Sec-Fetch-*`… | 자동 시험 | B | 시험: apps/web/src/_pages/ticket-cancel/ui/live-wiring.test.mjs, services/queue-svc/test/leave-http.test.ts 외 2곳 |
 | v5.0.0-3.5.4 | — | L2 | 서로 다른 애플리케이션을 다른 호스트 이름에 둬 동일 출처 정책의 제한을 쓴다. | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/pwa-config.test.mjs, apps/web/src/features/wallet-device-key/sw-rules.test.m… |
 | v5.0.0-3.5.5 | — | L2 | `postMessage`로 받은 메시지는 출처를 믿을 수 없거나 형식이 틀리면 버린다. | 자동 시험 | B | 시험: apps/web/src/features/identity-verify/flow.test.mjs |
 | v5.0.0-3.7.1 | — | L2 | 지원이 끝났거나 안전하지 않은 클라이언트 기술(플러그인, Flash 등)을 쓰지 않는다. | ID만 | B | 다른 곳 시험: tools/web-checks/console-csp/console.spec.mjs, tools/web-checks/console-csp/partner.spec.mjs 외 1곳 (영역:… |
 | v5.0.0-3.7.2 | — | L2 | 애플리케이션이 통제하지 않는 다른 호스트로 자동 이동시킬 때는 허용 목록에 있는 곳으로만 보낸다. | 자동 시험 | B | 시험: apps/web/queue-room/test/verify-return.test.mjs, apps/web/src/_pages/login/model/state.test.mjs 외 6곳 |
-| v5.0.0-9.1.1 | — | L1 | 자체 완결형 토큰은 서명이나 MAC을 검증한 뒤에만 내용을 받아들인다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/purchase-session.int.test.ts, services/purchase-svc/test/admission-token.test.ts 외… |
+| v5.0.0-9.1.1 | — | L1 | 자체 완결형 토큰은 서명이나 MAC을 검증한 뒤에만 내용을 받아들인다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/purchase-session.int.test.ts, services/purchase-svc/test/admission-token.test.ts 외 9곳 |
 | v5.0.0-9.1.2 | — | L1 | 자체 완결형 토큰의 생성·검증에는 맥락별 허용 목록의 알고리즘만 쓰고(`none` 제외, 되도록 대칭·비대칭 중 한쪽만), 둘 다 써야 하면 키 혼동을 막는… | 자동 시험 | B | 시험: services/purchase-svc/test/admission-token.test.ts |
 | v5.0.0-9.1.3 | — | L1 | 검증 키는 미리 정한 신뢰 출처에서만 얻고 `jku`·`x5u`·`jwk` 헤더를 허용 목록으로 검증한다. | 자동 시험 | B | 시험: deploy/gateways/test/gateways.test.mjs, services/purchase-svc/test/admission-token.test.ts 외 5곳 |
 | v5.0.0-9.2.1 | — | L1 | 유효 기간이 있으면 검증 시각이 그 안일 때만 받는다(`nbf`·`exp`). | 자동 시험 | B | 시험: services/purchase-svc/test-int/purchase-session.int.test.ts, services/purchase-svc/test/admission-token.test.ts 외 6곳 |
@@ -281,7 +288,7 @@
 | v5.0.0-12.3.2 | — | L2 | TLS 클라이언트가 서버 인증서를 검증한 뒤 통신한다. | ID만 | B | 다른 곳 시험: services/realtime-gw/test/config.test.ts (영역: services/admission-ctrl) |
 | v5.0.0-12.3.3 | — | L2 | 애플리케이션 안 내부 HTTP 서비스 사이의 모든 연결에 TLS 같은 전송 암호화를 쓰고, 안전하지 않거나 암호화되지 않은 통신으로 돌아가지 않는다. | 다른 단계 | B | 운영 확인 · 구현 위치가 '(운영 설계만)'이다 |
 | v5.0.0-12.3.4 | — | L2 | 내부 서비스 사이 TLS는 신뢰한 인증서를 쓰고, 내부 발급·자체 서명 인증서를 쓰면 받는 서비스가 지정한 내부 CA와 지정한 자체 서명 인증서만 신뢰하게 한다. | 다른 단계 | B | 운영 확인 · 구현 위치가 '(운영 설계만)'이다 |
-| v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | ID만 | B | 다른 곳 시험: data/tests_int/test_analytics_access.py, deploy/workloads/test/evidence-store.test.mjs 외 53곳 (영역:… |
+| v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | ID만 | B | 다른 곳 시험: data/tests_int/test_analytics_access.py, deploy/workloads/test/evidence-store.test.mjs 외 55곳 (영역:… |
 | v5.0.0-13.3.1 | — | L2 | 키 보관소 같은 비밀 관리 도구로 백엔드 비밀을 안전하게 만들고 저장·접근 통제·폐기하며, 소스 코드와 빌드 산출물에 비밀을 넣지 않고, L3는 HSM 같은… | 자동 시험 | B | 시험: services/queue-svc/test/first-visit-cookie.test.ts |
 | v5.0.0-13.3.2 | — | L2 | 비밀 자산 접근은 최소 권한 원칙을 따른다. | 자동 시험 | B | 시험: services/admission-ctrl/test/kms-seed-opener.test.ts, services/admission-ctrl/test/seed-reveal.test.ts 외 7곳 |
 | v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | 자동 시험 | B | 시험: services/admission-ctrl/test/admission-leader.test.ts, services/admission-ctrl/test/aimd.test.ts 외 16곳 |

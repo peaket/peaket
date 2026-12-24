@@ -5,8 +5,8 @@
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
 | A | 10 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 0 | 10 |
-| B | 333 | 43 | 0 | 0 | 0 | 6 | 0 | 7 | 54 | 443 |
-| 합계 | 343 | 43 | 0 | 0 | 0 | 6 | 0 | 7 | 54 | 453 |
+| B | 342 | 42 | 0 | 0 | 0 | 6 | 0 | 7 | 54 | 451 |
+| 합계 | 352 | 42 | 0 | 0 | 0 | 6 | 0 | 7 | 54 | 461 |
 
 ## docs/features/identity.md
 
@@ -69,17 +69,17 @@
 | I-T87 | ③ | 배정 만료 정비와 시간 필터(BUILD_ORDER BAT-450C… | ③ `hasStaffAssignment`(`hasAssigned`)는 `ASSIGNED`이면서 `valid_from <= now <= valid_until`인… | 자동 시험 | B | 시험: services/identity-svc/test-int/staff-assignment-maintenance.int.test.ts… |
 | I-T87 | ④ | 배정 만료 정비와 시간 필터(BUILD_ORDER BAT-450C… | ④ 내 배정 목록과 파트너 명단은 정비 전이라도 `valid_until`이 지난 `ASSIGNED`를 `ENDED`로 보이며, 역할 유효 끝이 지난… | 자동 시험 | B | 시험: services/identity-svc/test-int/staff-assignment-maintenance.int.test.ts… |
 | I-T88 | ① | `promoter_id` 없는 옛 배정 정본화(BUILD_ORDER… | ① 정비 일 `staff-promoter-missing`이 `promoter_id`가 없는 `INVITED`를 `EXPIRED`로 끝내며 초대 이메일·토큰… | 자동 시험 | B | 시험: services/identity-svc/test-int/staff-assignment-maintenance.int.test.ts… |
-| I-T89 | ① | 내 스캐너 세션 조회·끝내기 서버(BUILD_ORDER F-05-7 =… | ① 살아 있는 스캐너 세션이 없는 계정(스태프가 아닌 계정 포함)의 `GET /v1/identity/scanner-sessions`는 200 빈… | 자동 시험 | B | 시험: services/identity-svc/test-int/scanner-sessions-self.int.test.ts, services/identity-svc/test/scanner-sessions-self.t… |
+| I-T89 | ① | 내 스캐너 세션 조회·끝내기 서버(BUILD_ORDER F-05-7 =… | ① 살아 있는 스캐너 세션이 없는 스태프 계정의 `GET /v1/identity/scanner-sessions`는 200 빈 `items`이고, 있으면 한 줄의… | 자동 시험 | B | 시험: services/identity-svc/test-int/scanner-sessions-self.int.test.ts, services/identity-svc/test/scanner-sessions-self.t… |
 | I-T89 | ② | 내 스캐너 세션 조회·끝내기 서버(BUILD_ORDER F-05-7 =… | ② 끝난 세션(`terminated_at` 있음), 역할 유효 끝이 온 세션(`expires_at` 정각은 빠지고 1ms 전은 남는다), 다른 계정의 세션은… | 자동 시험 | B | 시험: services/identity-svc/test-int/scanner-sessions-self.int.test.ts, services/identity-svc/test/scanner-sessions-self.t… |
 | I-T89 | ③ | 내 스캐너 세션 조회·끝내기 서버(BUILD_ORDER F-05-7 =… | ③ `DELETE`에 재인증 토큰이 없거나 만료·재사용이거나, 다른 세션의 토큰이거나 받는 쪽 작업이 `SESSION_END`인 토큰이면 403… | 자동 시험 | B | 시험: services/identity-svc/test-int/scanner-sessions-self.int.test.ts, services/identity-svc/test/scanner-sessions-self.t… |
 | I-T89 | ④ | 내 스캐너 세션 조회·끝내기 서버(BUILD_ORDER F-05-7 =… | ④ 받는 쪽 작업 `SCANNER_SESSION_END`의 맞는 토큰이면 204이고 `terminated_at`이 지금 시각이며, 같은 트랜잭션에… | 자동 시험 | B | 시험: services/identity-svc/test-int/scanner-sessions-self.int.test.ts, services/identity-svc/test/scanner-sessions-self.t… |
 | I-T89 | ⑤ | 내 스캐너 세션 조회·끝내기 서버(BUILD_ORDER F-05-7 =… | ⑤ 다른 계정의 세션·이미 끝난 세션·없는 ID는 본문이 같은 404 `session-not-found`이고 재인증 토큰을 쓰지 않아, 바로 뒤 자기 세션에… | 자동 시험 | B | 시험: services/identity-svc/test-int/scanner-sessions-self.int.test.ts, services/identity-svc/test/scanner-sessions-self.t… |
 | I-T89 | ⑥ | 내 스캐너 세션 조회·끝내기 서버(BUILD_ORDER F-05-7 =… | ⑥ 기기 승인(`POST /v1/device-approvals`, APPROVE)이 만든 세션의 `device_name`은 기기 승인 요청의 기기… | 자동 시험 | B | 시험: services/identity-svc/test-int/scanner-sessions-self.int.test.ts, services/identity-svc/test/device-approval.test.ts |
-| I-T90 | ① | 계정 설정 SCR-017의 스태프 세션 줄(BUILD_ORDER… | ① 실제 흐름에서 스캐너 세션 목록이 한 줄이면 기기 목록 끝에 '현장 스캐너 {기기 이름}'(이름이 null이면 '현장 스캐너') 줄이 '스태프 세션'… | 자동 시험 | B | 시험: apps/web/src/_pages/settings/model/state.test.mjs, apps/web/src/features/device-sessions/flow.test.mjs |
-| I-T90 | ② | 계정 설정 SCR-017의 스태프 세션 줄(BUILD_ORDER… | ② 스캐너 줄의 [로그아웃]으로 재인증을 시작하면 웹 `purpose` `scanner-session-end`로 떠나고, 탭 저장소… | 자동 시험 | B | 시험: apps/web/src/features/device-sessions/flow.test.mjs |
-| I-T90 | ③ | 계정 설정 SCR-017의 스태프 세션 줄(BUILD_ORDER… | ③ 돌아오면 재인증 토큰을 한 번 받아 `DELETE /v1/identity/scanner-sessions/{sessionId}`를 보낸다. 204면 토스트… | 자동 시험 | B | 시험: apps/web/src/_pages/settings/model/state.test.mjs, apps/web/src/features/device-sessions/flow.test.mjs |
-| I-T90 | ④ | 계정 설정 SCR-017의 스태프 세션 줄(BUILD_ORDER… | ④ 스캐너 목록만 401이 아닌 이유로 실패하면 기기 목록은 그대로 그리고 스캐너 줄 자리에 '현장 스캐너 세션을 불러오지 못했습니다'와 [다시 불러오기]를… | 자동 시험 | B | 시험: apps/web/src/_pages/settings/model/state.test.mjs |
-| I-T90 | ⑤ | 계정 설정 SCR-017의 스태프 세션 줄(BUILD_ORDER… | ⑤ 실제 identity-svc까지 잇는 연결 시험: 기기 승인으로 만든 세션이 화면 흐름 모듈의 목록 줄로 오고, 같은 모듈의 끝내기 뒤… | 자동 시험 | B | 시험: services/identity-svc/test-int/staff-screens-wiring.int.test.ts |
+| I-T89 | ⑦ | 내 스캐너 세션 조회·끝내기 서버(BUILD_ORDER F-05-7 =… | ⑦ 팬 신원(`aud` fan)으로 부른 조회와 끝내기는 401이고 세션은 그대로다(2026-12-24, ADR-0541) | 자동 시험 | B | 시험: services/identity-svc/test/scanner-sessions-self.test.ts |
+| I-T90 | ① | 내 현장 배정 SCR-061의 스캐너 로그아웃(BUILD_ORDER… | ① 스캐너 세션이 한 줄이면 '지금 로그인한 스캐너' 칸에 이름(null이면 '현장 스캐너')·공연명과 [로그아웃]이 보이고, 없으면 칸이 없다. 401이면… | 자동 시험 | B | 시험: apps/web/src/features/staff-scanner/flow.test.mjs |
+| I-T90 | ② | 내 현장 배정 SCR-061의 스캐너 로그아웃(BUILD_ORDER… | ② [로그아웃] 창에서 제공자를 고르면 토큰을 갱신한 뒤 탭 저장소 `peaket.staff.scanner-logout`에 세션 ID·이름·떠난 시각만 남기고… | 자동 시험 | B | 시험: apps/web/src/features/staff-scanner/flow.test.mjs |
+| I-T90 | ③ | 내 현장 배정 SCR-061의 스캐너 로그아웃(BUILD_ORDER… | ③ 돌아오면 재인증 토큰을 한 번 받아 `DELETE /v1/identity/scanner-sessions/{sessionId}`를 보낸다. 204면… | 자동 시험 | B | 시험: apps/web/src/features/staff-scanner/flow.test.mjs |
+| I-T90 | ⑤ | 내 현장 배정 SCR-061의 스캐너 로그아웃(BUILD_ORDER… | ⑤ 실제 identity-svc까지 잇는 연결 시험: 기기 승인으로 만든 세션이 화면 흐름 모듈로 오고, 같은 모듈의 끝내기 뒤… | 자동 시험 | B | 시험: services/identity-svc/test-int/staff-screens-wiring.int.test.ts |
 | I-T91 | ① | 초대 수락·거절 화면 SCR-050(BUILD_ORDER F-05-7… | ① 조회 200이면 회차 공개 요약(`eventId`)의 판매자 상호·공연명·회차 시작과 조회의 역할·권한 유효 시간·가린 초대 이메일을 보이고, 두 동의… | 자동 시험 | B | 시험: apps/web/src/features/staff-invitation/flow.test.mjs |
 | I-T91 | ② | 초대 수락·거절 화면 SCR-050(BUILD_ORDER F-05-7… | ② 수락은 조회가 준 `consentVersion`과 두 동의를 보낸다. 200이면 '수락 완료'와 내 현장 배정(`/staff`) 링크, 403… | 자동 시험 | B | 시험: apps/web/src/features/staff-invitation/flow.test.mjs |
 | I-T91 | ③ | 초대 수락·거절 화면 SCR-050(BUILD_ORDER F-05-7… | ③ 회차 공개 요약이 404·410이거나 닿지 않으면 '파트너 이름을 읽지 못함'이고 [수락]이 꺼지며 [다시 불러오기]가 있다 | 자동 시험 | B | 시험: apps/web/src/_pages/staff-invitations/model/state.test.mjs, apps/web/src/features/staff-invitation/flow.test.mjs |
@@ -94,6 +94,12 @@
 | I-T93 | ② | 내 현장 배정 화면 SCR-061(BUILD_ORDER F-05-7 =… | ② 곧 시작·진행 중과 `validUntil`이 지나지 않은 해제는 '현재 배정', 나머지는 '지난 배정'이다. 해제에는 '파트너가 배정을 해제했습니다'를… | 자동 시험 | B | 시험: apps/web/src/_pages/staff-home/model/state.test.mjs, apps/web/src/entities/staff-assignment/model.test.mjs |
 | I-T93 | ③ | 내 현장 배정 화면 SCR-061(BUILD_ORDER F-05-7 =… | ③ 빈 목록은 '배정된 현장 근무가 없습니다', 401(갱신도 401)은 `/login?next=/staff`, 그 밖 실패는 '현장 근무를 불러오지… | 자동 시험 | B | 시험: apps/web/src/_pages/staff-home/model/state.test.mjs |
 | I-T93 | ④ | 내 현장 배정 화면 SCR-061(BUILD_ORDER F-05-7 =… | ④ 실제 identity-svc까지 잇는 연결 시험: 수락한 배정과 파트너가 해제한 배정이 화면 흐름 모듈의 목록으로 오고 배지가 진행 중·해제다 | 자동 시험 | B | 시험: services/identity-svc/test-int/staff-screens-wiring.int.test.ts |
+| I-T94 | ① | 주문서 [휴대폰 인증]으로 계정 연락처 등록(본인확인 목적… | ① 숫자만 남긴 국내 휴대폰 꼴로 맞추고 아니면 없음 | 자동 시험 | B | 시험: services/identity-svc/test/contact-verification.test.ts |
+| I-T94 | ② | 주문서 [휴대폰 인증]으로 계정 연락처 등록(본인확인 목적… | ② 첫 기록을 만들고 번호를 `account.phone`에, 휴대폰 번호 수집 동의를 `consent`에 남긴다(PostgreSQL 통합 시험 포함) | 자동 시험 | B | 시험: services/identity-svc/test-int/verification.int.test.ts, services/identity-svc/test/contact-verification.test.ts |
+| I-T94 | ③ | 주문서 [휴대폰 인증]으로 계정 연락처 등록(본인확인 목적… | ③ 같은 사람일 때만 남기고 다른 사람은 FAILED | 자동 시험 | B | 시험: services/identity-svc/test/contact-verification.test.ts |
+| I-T94 | ④ | 주문서 [휴대폰 인증]으로 계정 연락처 등록(본인확인 목적… | ④ FAILED·409이고 남기지 않는다 | 자동 시험 | B | 시험: services/identity-svc/test/contact-verification.test.ts |
+| I-T94 | ⑤ | 주문서 [휴대폰 인증]으로 계정 연락처 등록(본인확인 목적… | ⑤ 남기지 않는다 | 자동 시험 | B | 시험: services/identity-svc/test/contact-verification.test.ts |
+| I-T94 | ⑥ | 주문서 [휴대폰 인증]으로 계정 연락처 등록(본인확인 목적… | ⑥ core-svc·purchase-svc만 받고 다른 호출자는 PERMISSION_DENIED | 자동 시험 | B | 시험: services/identity-svc/test/contact-verification.test.ts |
 | I-T22 | — | 기기 승인 피싱 방지 검증 | 스캐너 단말기와 휴대폰의 확인 코드(8자)가 대조 화면에 함께 보인다. 등록되지 않았거나 폐기된 기기의 승인 코드 발급 요청과, 다른 파트너 기기의 승인은… | 자동 시험 | B | 시험: packages/platform/test/scanner-auth.test.ts, services/identity-svc/test/device-approval.test.ts |
 | I-T23 | — | 현장 스태프 세션 역할 유효시간 통제 | 입장 시작 3시간 전 이전이나 공연 종료 2시간 이후에는 로그인이 막힌다. 오프라인 스캐너도 유효시간이 지나는 즉시 스스로 종료된다. | 자동 시험 | B | 시험: apps/scanner/test/live.test.ts, services/identity-svc/test/device-approval.test.ts |
 | I-T24 | — | 현장 스태프 권한 해제 즉시 반영 | 파트너 콘솔에서 현장 스태프 배정을 해제하면 그 스캐너의 다음 서버 요청부터 거부되고(해제 16분 뒤 요청도 거부), 다음 변경분을 받을 때 스캐너가 자동으로… | 자동 시험 | B | 시험: apps/scanner/test/live.test.ts, services/identity-svc/test-int/device-approval.int.test.ts 외 2곳 |
@@ -151,7 +157,7 @@
 | I-T52 | ④ | 파트너 로그인 경로(추천 적용 2026-10-28, ADR-0119):… | ④는 앱 서버가 받은 액세스 토큰으로 gw-partner를 불러 그린다 | ID만 | B | 시험: apps/partner/src/_pages/partner-auth/no-authjs-cookies.test.mjs, deploy/gateways/test/admin-auth.test.mjs 외 1곳 |
 | I-T53 | ① | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ①은 활성화되지 않는다. | 자동 시험 | B | 시험: apps/partner/src/_pages/settlement/model/roster-live.test.mjs |
 | I-T53 | ② | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ②는 403 `reauth-required`이고 실행되지 않는다. | 자동 시험 | B | 시험: services/core-svc/test/export.test.ts, services/identity-svc/test/partner-account-security-http.test.ts 외 3곳 |
-| I-T53 | ③ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ③은 통과하고 재인증 기록에 `factors` 셋이 남는다. | 자동 시험 | B | 시험: apps/partner/src/_pages/partner-settings/model/account-live.test.mjs… |
+| I-T53 | ③ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ③은 통과하고 재인증 기록에 `factors` 셋이 남는다. | 자동 시험 | B | 시험: apps/partner/src/_pages/partner-settings/account-security.test.mjs, apps/partner/src/_pages/partner-settings/model/a… |
 | I-T53 | ④ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ④는 RP ID가 맞지 않아 거부된다. 2026-11-27 F-07-13은 같은 재인증 차례(그 세션·jti 한 번·패스키가 있으면 passkey 요소)를… | 자동 시험 | B | 시험: services/identity-svc/test/admin-passkey-http.test.ts, services/identity-svc/test/passkey-cases.ts |
 | I-T53 | ⑤ | 관리 계정 패스키 단계 인증(추천 적용 2026-10-28, 기술 검토… | ⑤는 403 `reauth-required`이고 실행되지 않는다. | 자동 시험 | B | 시험: apps/partner/src/_pages/settlement/model/roster-live.test.mjs, services/ops-svc/test/admin-command-reauth.test.ts 외… |
 | I-T54 | ① | 제공자별 재인증 강도(추천 적용 2026-10-28, 기술 검토… | ①은 '확인됨' 재인증 토큰이다. | 자동 시험 | B | 시험: apps/web/src/features/social-login/server/login-routes.test.mjs, apps/web/src/features/social-login/server/reauth-st… |
@@ -326,10 +332,11 @@
 | I-T84 | ⑥ | 결제 결과를 기다리는 주문·입금 대기 주문이 있는 탈퇴와 미룸(추천… | ⑥ `GetVerificationStatus`는 살아 있는 세션의 `WITHDRAWAL_PENDING`(`WITHDRAWAL`) 계정에 verified… | 자동 시험 | A | 시험: services/identity-svc/test-int/withdrawal-participant.int.test.ts, services/identity-svc/test/identity.grpc.test.ts… |
 | I-T84 | ⑦ | 결제 결과를 기다리는 주문·입금 대기 주문이 있는 탈퇴와 미룸(추천… | ⑦ 요청 경로의 끝내기와 고리의 끝내기가 겹쳐도 계정은 한 번 끝나고 탈퇴 사건은 한 건이다. 대조값 보관 행이 있으면 지금처럼 409… | 자동 시험 | A | 시험: services/identity-svc/test-int/withdrawal-participant.int.test.ts, services/identity-svc/test/withdrawal-participant… |
 | I-T85 | ① | 재인증 토큰의 받는 쪽 작업 `op`(추천 적용, 2026-11-18… | ① 표의 값은 303으로 제공자에 가고, 콜백이 부른 `IssueReauthToken`의 `operation`이 그 값의… | 자동 시험 | B | 시험: apps/web/src/features/social-login/server/login-routes.test.mjs |
-| I-T85 | ② | 재인증 토큰의 받는 쪽 작업 `op`(추천 적용, 2026-11-18… | ② 열다섯 값마다 `ISSUED`이고 토큰의 `op`가 그 값, `act`가 표의 값(`TRANSFER_REQUEST`·TICKET_CANCEL_REFUND_A… | 자동 시험 | B | 시험: services/identity-svc/test/reauth-op.test.ts, services/identity-svc/test/session.grpc.test.ts |
+| I-T85 | ② | 재인증 토큰의 받는 쪽 작업 `op`(추천 적용, 2026-11-18… | ② 열다섯 값마다 `ISSUED`이고 토큰의 `op`가 그 값, `act`가 표의 값(`TRANSFER_REQUEST`·TICKET_CANCEL_REFUND_A… | 자동 시험 | B | 시험: services/identity-svc/test-int/scanner-sessions-self.int.test.ts, services/identity-svc/test/reauth-op.test.ts 외 1곳 |
 | I-T85 | ③ | 재인증 토큰의 받는 쪽 작업 `op`(추천 적용, 2026-11-18… | ③ 자기 `op`만 지금처럼 성공하고, 나머지는 모두 403 `reauth-required`이며 `reauth_token_use` 행이 생기지 않고… | 자동 시험 | B | 시험: services/identity-svc/test/http.test.ts, services/identity-svc/test/reauth-op.test.ts 외 1곳 |
 | I-T85 | ④ | 재인증 토큰의 받는 쪽 작업 `op`(추천 적용, 2026-11-18… | ④ 같은 것만 통과하고 나머지 토큰은 `TokenRejected`(까닭 `claims`)다. 기대 `op`를 잘못 넘긴 둘은 `TokenRejected`가 아닌… | 자동 시험 | B | 시험: packages/platform/test/token-verify.test.ts |
 | I-T85 | ⑤ | 재인증 토큰의 받는 쪽 작업 `op`(추천 적용, 2026-11-18… | ⑤ 다섯 화면이 보낸 재인증 양식의 `purpose`가 차례로 `account-withdraw`·`session-end`·`login-method-remove`… | 자동 시험 | B | 시험: apps/web/src/features/account-withdraw/flow.test.mjs, apps/web/src/features/login-methods/flow.test.mjs |
+| I-T85 | ⑥ | 재인증 토큰의 받는 쪽 작업 `op`(추천 적용, 2026-11-18… | ⑥ 토큰은 `aud=staff`·`op` `SCANNER_SESSION_END`이고 결과는 한 번만 받는다. 다른 계정·다시 묻지 않음·그 밖의 실패는 409의… | 자동 시험 | B | 시험: apps/web/src/features/social-login/server/staff-login.test.mjs |
 
 ## docs/security/asvs/auth.md
 
@@ -344,11 +351,11 @@
 | v5.0.0-3.3.4 | — | L2 | 스크립트가 읽을 필요 없는 쿠키(세션 토큰 등)는 `HttpOnly`이고 그 값은 `Set-Cookie`로만 보낸다. | 자동 시험 | B | 시험: services/identity-svc/test/http.test.ts |
 | v5.0.0-3.4.1 | — | L1 | 모든 응답에 HSTS를 둔다(최대 기간 1년 이상, L2부터 하위 도메인 포함). | 자동 시험 | B | 시험: deploy/gateways/test/gateways.test.mjs |
 | v5.0.0-3.4.2 | — | L1 | CORS `Access-Control-Allow-Origin`은 고정 값으로 두거나 요청의 `Origin`을 신뢰 출처 허용 목록과 대조해 정하고, `*`을… | 자동 시험 | B | 시험: deploy/gateways/test/gateways.test.mjs |
-| v5.0.0-3.4.3 | — | L2 | HTTP 응답에 CSP를 둬 브라우저가 신뢰한 콘텐츠·자원만 싣고 실행하게 하고, 최소한 `object-src 'none'`·`base-uri 'none'`과… | 자동 시험 | B | 시험: apps/console-host/test/console-csp.test.mjs, apps/partner/next-config.test.mjs 외 9곳 |
+| v5.0.0-3.4.3 | — | L2 | HTTP 응답에 CSP를 둬 브라우저가 신뢰한 콘텐츠·자원만 싣고 실행하게 하고, 최소한 `object-src 'none'`·`base-uri 'none'`과… | 자동 시험 | B | 시험: apps/console-host/test/console-csp.test.mjs, apps/partner/next-config.test.mjs 외 10곳 |
 | v5.0.0-3.4.4 | — | L2 | 모든 응답에 `X-Content-Type-Options: nosniff`를 둔다. | 자동 시험 | B | 시험: deploy/gateways/test/gateways.test.mjs |
 | v5.0.0-3.4.5 | — | L2 | 리퍼러 정책을 둬 URL 경로·쿼리 같은 기술적 민감 데이터가 `Referer` 헤더로 제3자 서비스에 새지 않게 한다. | 자동 시험 | B | 시험: apps/web/src/shared/lib/staff-fragment.test.mjs, apps/web/src/widgets/app-shell/model/search-quality.test.mjs |
 | v5.0.0-3.4.6 | — | L2 | 모든 HTTP 응답에 CSP `frame-ancestors`를 둬 기본적으로 끼워 넣을 수 없게 하고, 필요한 자원만 끼워 넣기를… | 자동 시험 | B | 시험: apps/web/src/_app/security/page-headers.test.mjs |
-| v5.0.0-3.5.1 | — | L1 | CORS 사전 요청에 기대지 않는다면 민감 기능 요청이 애플리케이션에서 왔는지 확인한다(위조 방지 토큰, safelisted가 아닌 헤더 요구 등). | 자동 시험 | B | 시험: apps/console-host/src/pages/notices/model/notice-actions.test.mjs, apps/web/scripts/local-fan-gateway.test.mjs 외 2곳 |
+| v5.0.0-3.5.1 | — | L1 | CORS 사전 요청에 기대지 않는다면 민감 기능 요청이 애플리케이션에서 왔는지 확인한다(위조 방지 토큰, safelisted가 아닌 헤더 요구 등). | 자동 시험 | B | 시험: apps/console-host/src/pages/notices/model/notice-actions.test.mjs, apps/web/scripts/local-fan-gateway.test.mjs 외 3곳 |
 | v5.0.0-3.5.2 | — | L1 | CORS 사전 요청에 기댄다면 사전 요청을 일으키지 않는 요청으로 그 기능을 부를 수 없게 한다(`Origin`·`Content-Type` 확인 등). | 자동 시험 | B | 시험: services/identity-svc/test/scanner-authorization-http.test.ts |
 | v5.0.0-3.5.3 | — | L1 | 민감 기능은 GET·HEAD·OPTIONS 같은 안전 메서드가 아닌 POST·PUT·PATCH·DELETE 같은 메서드로 부르거나, `Sec-Fetch-*`… | 자동 시험 | B | 시험: apps/console-host/src/pages/cancellation/ui/wiring.test.mjs, apps/console-host/src/pages/investigations/ui/wiring.te… |
 | v5.0.0-3.5.4 | — | L2 | 서로 다른 애플리케이션을 다른 호스트 이름에 둬 동일 출처 정책의 제한을 쓴다. | 자동 시험 | B | 시험: deploy/gateways/test/gateways.test.mjs |
@@ -402,13 +409,13 @@
 | v5.0.0-7.2.4 | — | L1 | 인증·재인증 때 새 세션 토큰을 만들고 이전 토큰을 끝낸다. | 자동 시험 | B | 시험: services/identity-svc/test-int/admin-token-refresh.int.test.ts, services/identity-svc/test/admin-token-refresh-http… |
 | v5.0.0-7.3.1 | — | L2 | 위험 분석과 문서화한 보안 결정에 따라 유휴 만료를 두어 재인증을 요구한다. | 자동 시험 | B | 시험: services/identity-svc/test/admin-token-refresh-http.test.ts |
 | v5.0.0-7.3.2 | — | L2 | 위험 분석과 문서화한 보안 결정에 따라 절대 만료를 두어 재인증을 요구한다. | 빈칸 | B | 영역: services/identity-svc |
-| v5.0.0-7.4.1 | — | L1 | 로그아웃·만료로 세션이 끝나면 그 세션을 더 쓰지 못하게 하고, 참조 토큰·상태 저장 세션은 백엔드에서 무효화하며 자체 완결형 토큰은 종료 목록 등으로 거부한다. | 자동 시험 | B | 시험: packages/platform/test-int/control-sync.int.test.ts, packages/platform/test/auth-guard.test.ts 외 12곳 |
+| v5.0.0-7.4.1 | — | L1 | 로그아웃·만료로 세션이 끝나면 그 세션을 더 쓰지 못하게 하고, 참조 토큰·상태 저장 세션은 백엔드에서 무효화하며 자체 완결형 토큰은 종료 목록 등으로 거부한다. | 자동 시험 | B | 시험: packages/platform/test-int/control-sync.int.test.ts, packages/platform/test/auth-guard.test.ts 외 13곳 |
 | v5.0.0-7.4.2 | — | L1 | 계정이 정지·삭제되면 그 계정의 모든 활성 세션을 끝낸다. | 자동 시험 | B | 시험: services/identity-svc/test-int/main-withdrawal.int.test.ts, services/identity-svc/test-int/withdrawal-participant.in… |
 | v5.0.0-7.4.3 | — | L2 | 인증 요소를 바꾸거나 지운 뒤 다른 세션을 모두 끝낼 수 있게 한다. | 자동 시험 | B | 시험: services/identity-svc/test-int/device-sessions.int.test.ts, services/identity-svc/test-int/link-proposal.int.test.ts… |
-| v5.0.0-7.4.4 | — | L2 | 로그인이 필요한 모든 화면에서 로그아웃 기능이 잘 보이고 쉽게 닿게 한다. | ID만 | B | 다른 곳 시험: apps/scanner/test/uploader.test.ts, tools/web-checks/scanner-scan/scan.spec.mjs (영역: apps/console-host… |
+| v5.0.0-7.4.4 | — | L2 | 로그인이 필요한 모든 화면에서 로그아웃 기능이 잘 보이고 쉽게 닿게 한다. | 자동 시험 | B | 시험: apps/partner/src/widgets/partner-shell/logout.test.mjs |
 | v5.0.0-7.4.5 | — | L2 | 관리자가 사용자별·전체 활성 세션을 끝낼 수 있다. | 자동 시험 | B | 시험: services/identity-svc/test-int/admin-session-termination.int.test.ts… |
 | v5.0.0-7.5.1 | — | L2 | 인증에 영향을 주는 민감 계정 정보를 바꾸기 전에 전체 재인증을 요구한다. | 자동 시험 | B | 시험: apps/partner/src/_pages/partner-settings/model/account-live.test.mjs… |
-| v5.0.0-7.5.2 | — | L2 | 사용자가 지금 활성인 세션을 보고, 인증 요소 하나 이상으로 다시 인증한 뒤 일부나 전부를 끝낼 수 있게 한다. | 자동 시험 | B | 시험: apps/web/src/_pages/settings/model/state.test.mjs, apps/web/src/features/device-sessions/flow.test.mjs 외 7곳 |
+| v5.0.0-7.5.2 | — | L2 | 사용자가 지금 활성인 세션을 보고, 인증 요소 하나 이상으로 다시 인증한 뒤 일부나 전부를 끝낼 수 있게 한다. | 자동 시험 | B | 시험: apps/web/src/_pages/settings/model/state.test.mjs, apps/web/src/features/device-sessions/flow.test.mjs 외 9곳 |
 | v5.0.0-7.6.1 | — | L2 | 신뢰 당사자와 IdP 사이의 세션 수명·종료가 문서대로 동작하고, IdP 인증 간격이 최대 시간에 이를 때처럼 필요하면 재인증을 요구한다. | 빈칸 | B | 영역: apps/web |
 | v5.0.0-7.6.2 | — | L2 | 사용자 동의나 명시적 동작 없이 세션을 만들지 않는다. | 자동 시험 | B | 시험: apps/web/src/features/staff-approval/flow.test.mjs |
 | v5.0.0-8.1.1 | — | L1 | 인가 문서에 호출자 권한과 자원 속성에 따라 기능 수준·데이터 수준 접근을 제한하는 규칙을 정한다. | 자동 시험 | B | 시험: apps/console-host/src/pages/notices/model/notice-actions.test.mjs, apps/console-host/src/pages/notices/model/notices… |
@@ -416,7 +423,7 @@
 | v5.0.0-8.2.1 | — | L1 | 기능 접근을 명시적 권한이 있는 호출자로 제한한다. | 자동 시험 | B | 시험: services/identity-svc/test-int/admin-password-change.int.test.ts, services/identity-svc/test/admin-password-change.t… |
 | v5.0.0-8.2.2 | — | L1 | 데이터 접근을 그 데이터 항목에 명시적 권한이 있는 호출자로 제한해 IDOR·BOLA를 막는다. | 자동 시험 | B | 시험: services/queue-svc/test/leave-cases.ts |
 | v5.0.0-8.2.3 | — | L2 | 필드 수준 접근을 그 필드에 명시적 권한이 있는 호출자로 제한해 BOPLA를 막는다. | 자동 시험 | B | 시험: services/ops-svc/test-int/fraud-graph-clickhouse.int.test.ts, services/ops-svc/test-int/fraud-graph-node-store.int.t… |
-| v5.0.0-8.3.1 | — | L1 | 인가 규칙을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 쪽 제어에 기대지 않는다. | 자동 시험 | B | 시험: apps/console-host/src/pages/cs-approvals/model/settlement-adjustment.test.mjs |
+| v5.0.0-8.3.1 | — | L1 | 인가 규칙을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 쪽 제어에 기대지 않는다. | 자동 시험 | B | 시험: apps/console-host/src/pages/cs-approvals/model/settlement-adjustment.test.mjs… |
 | v5.0.0-8.4.1 | — | L2 | 다중 테넌트 애플리케이션은 테넌트 사이 통제로 호출자의 작업이 상호작용 권한이 없는 테넌트에 영향을 주지 않게 한다. | 자동 시험 | B | 시험: packages/platform/test-int/tenant-rate-limit.int.test.ts |
 | v5.0.0-9.1.1 | — | L1 | 자체 완결형 토큰은 서명이나 MAC을 검증한 뒤에만 내용을 받아들인다. | 자동 시험 | B | 시험: packages/platform/test/purchase-auth.test.ts, packages/platform/test/token-verify.test.ts |
 | v5.0.0-9.1.2 | — | L1 | 자체 완결형 토큰의 생성·검증에는 맥락별 허용 목록의 알고리즘만 쓰고(`none` 제외, 되도록 대칭·비대칭 중 한쪽만), 둘 다 써야 하면 키 혼동을 막는… | 자동 시험 | B | 시험: packages/platform/test/token-verify.test.ts |
@@ -458,7 +465,7 @@
 | v5.0.0-12.3.2 | — | L2 | TLS 클라이언트가 서버 인증서를 검증한 뒤 통신한다. | ID만 | B | 다른 곳 시험: services/realtime-gw/test/config.test.ts (영역: apps/console-host, apps/partner, apps/web, services/identity-svc) |
 | v5.0.0-12.3.3 | — | L2 | 애플리케이션 안 내부 HTTP 서비스 사이의 모든 연결에 TLS 같은 전송 암호화를 쓰고, 안전하지 않거나 암호화되지 않은 통신으로 돌아가지 않는다. | 다른 단계 | B | 운영 확인 · 구현 위치가 '(운영 설계만)'이다 |
 | v5.0.0-12.3.4 | — | L2 | 내부 서비스 사이 TLS는 신뢰한 인증서를 쓰고, 내부 발급·자체 서명 인증서를 쓰면 받는 서비스가 지정한 내부 CA와 지정한 자체 서명 인증서만 신뢰하게 한다. | 다른 단계 | B | 운영 확인 · 구현 위치가 '(운영 설계만)'이다 |
-| v5.0.0-13.3.1 | — | L2 | 키 보관소 같은 비밀 관리 도구로 백엔드 비밀을 안전하게 만들고 저장·접근 통제·폐기하며, 소스 코드와 빌드 산출물에 비밀을 넣지 않고, L3는 HSM 같은… | ID만 | B | 다른 곳 시험: deploy/workloads/test/workloads.test.mjs, loadtest/e2e/v0-rehearsal.e2e.mjs 외 18곳 (영역: apps/console-host… |
+| v5.0.0-13.3.1 | — | L2 | 키 보관소 같은 비밀 관리 도구로 백엔드 비밀을 안전하게 만들고 저장·접근 통제·폐기하며, 소스 코드와 빌드 산출물에 비밀을 넣지 않고, L3는 HSM 같은… | ID만 | B | 다른 곳 시험: deploy/workloads/test/workloads.test.mjs, loadtest/e2e/v0-rehearsal.e2e.mjs 외 19곳 (영역: apps/console-host… |
 | v5.0.0-13.3.2 | — | L2 | 비밀 자산 접근은 최소 권한 원칙을 따른다. | 다른 단계 | B | 운영 확인 · 구현 위치가 '(운영 설계만)'이다 |
 | v5.0.0-14.1.1 | — | L2 | 애플리케이션이 만들고 처리하는 민감 데이터를 Base64·JWT 본문처럼 인코딩만 된 것까지 모두 찾아, 따라야 할 데이터 보호·개인정보 법규와 표준을 반영한… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/evidence-collector/test-int/collector.int.tes… |
 | v5.0.0-14.1.2 | — | L2 | 보호 등급마다 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, DB 수준 암호화, 개인정보 보호 기술 같은 보호 요구사항을… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/sale-eligibility.int.test.ts, services/ops-svc/test/fraud-graph-wiring.test.ts 외 3곳… |
@@ -466,7 +473,8 @@
 | v5.0.0-14.2.2 | — | L2 | 민감 데이터가 로드밸런서·애플리케이션 캐시 같은 서버 구성요소에 캐시되지 않게 하거나 사용 뒤 안전하게 지운다. | ID만 | B | 다른 곳 시험: packages/platform/test/diagnose.test.ts, services/core-svc/test-int/partner-home.int.test.ts 외 9곳 (영역:… |
 | v5.0.0-14.2.3 | — | L2 | 정의된 민감 데이터를 신뢰하지 않는 제3자(사용자 추적 도구 등)에게 보내지 않는다. | ID만 | B | 다른 곳 시험: apps/web/src/widgets/app-shell/model/search-quality.test.mjs, packages/config/eslint/service-security.test.mjs… |
 | v5.0.0-14.2.4 | — | L2 | 보호 등급 문서에 정한 대로 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, 개인정보 보호 기술을 구현한다. | 자동 시험 | B | 시험: services/identity-svc/test/staff-assignment-maintenance.test.ts |
+| v5.0.0-14.2.6 | — | L3 | 기능에 필요한 최소한의 민감 데이터만 돌려주고, 전체가 필요하면 사용자가 일부러 볼 때가 아니면 화면에서 가린다. | 자동 시험 | B | 시험: services/identity-svc/test/partner-session-self-http.test.ts |
 | v5.0.0-14.3.1 | — | L1 | 클라이언트나 세션이 끝나면 브라우저 DOM 같은 클라이언트 저장소에서 인증 뒤 받은 데이터를 지우고, 서버에 연결되지 않을 때도 클라이언트가 스스로 지울 수… | 자동 시험 | B | 시험: apps/console-host/src/pages/investigation-case/model/investigation-case.test.mjs… |
 | v5.0.0-14.3.2 | — | L2 | 민감 데이터가 브라우저에 캐시되지 않게 `Cache-Control: no-store` 등 캐시 방지 헤더를 둔다. | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/sw-rules.test.mjs, services/identity-svc/test-int/fan-account.int.test.ts 외… |
-| v5.0.0-14.3.3 | — | L2 | 브라우저 저장소(localStorage, sessionStorage, IndexedDB, 쿠키)에 세션 토큰 말고는 민감 데이터를 두지 않는다. | 자동 시험 | B | 시험: apps/web/queue-room/test/autoassign.test.mjs, apps/web/src/_pages/seats/model/storage.test.mjs 외 3곳 |
+| v5.0.0-14.3.3 | — | L2 | 브라우저 저장소(localStorage, sessionStorage, IndexedDB, 쿠키)에 세션 토큰 말고는 민감 데이터를 두지 않는다. | 자동 시험 | B | 시험: apps/partner/src/_pages/partner-auth/ui/invite-wiring.test.mjs, apps/partner/src/_pages/partner-auth/unlock.test.mjs… |
 | v5.0.0-16.5.2 | — | L2 | 외부 자원 접근이 실패해도 안전하게 동작한다. | 자동 시험 | B | 시험: packages/platform/test-int/control-sync.int.test.ts, packages/platform/test-int/kafka.int.test.ts 외 11곳 |

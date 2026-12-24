@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 126 | 0 | 2 | 0 | 1 | 0 | 0 | 0 | 8 | 137 |
-| 합계 | 126 | 0 | 2 | 0 | 1 | 0 | 0 | 0 | 8 | 137 |
+| B | 135 | 0 | 2 | 0 | 1 | 0 | 0 | 0 | 8 | 146 |
+| 합계 | 135 | 0 | 2 | 0 | 1 | 0 | 0 | 0 | 8 | 146 |
 
 ## docs/devops.md
 
@@ -148,3 +148,12 @@
 | D-T55 | ③ | 앱만 되돌릴 때의 마이그레이션 잡(추천 적용 2026-12-14… | ③ 앞선 판은 `ROLLBACK_BLOCKED`, 하한을 가진 판은 성공이다 | 자동 시험 | B | 시험: packages/platform/test-int/migrations.int.test.ts, packages/platform/test/migrations.test.ts |
 | D-T55 | ④ | 앱만 되돌릴 때의 마이그레이션 잡(추천 적용 2026-12-14… | ④ 둘 다 막고 아무것도 적용하지 않는다 | 자동 시험 | B | 시험: packages/platform/test/migrations.test.ts, tools/ci/migration-check.test.mjs |
 | D-T55 | ⑤ | 앱만 되돌릴 때의 마이그레이션 잡(추천 적용 2026-12-14… | ⑤ 다시 올라가고 대기 파일이 없다 | 자동 시험 | B | 시험: packages/platform/test-int/migrations.int.test.ts |
+| D-T56 | ① | 파이프라인 지표(추천 적용 2026-12-23, OPS-140… | ① 손으로 센 값과 같다 | 자동 시험 | B | 시험: tools/ci/pipeline-metrics.test.mjs |
+| D-T56 | ② | 파이프라인 지표(추천 적용 2026-12-23, OPS-140… | ② 첫 시도의 시간만 세고 취소·진행 중은 뺀다 | 자동 시험 | B | 시험: tools/ci/pipeline-metrics.test.mjs |
+| D-T56 | ③ | 파이프라인 지표(추천 적용 2026-12-23, OPS-140… | ③ PR을 연 뒤의 병합 커밋과 지금 충돌만 세고 모르는 것은 따로 센다 | 자동 시험 | B | 시험: tools/ci/pipeline-metrics.test.mjs |
+| D-T56 | ④ | 파이프라인 지표(추천 적용 2026-12-23, OPS-140… | ④ 마지막으로 만든 때부터 세고, 정확히 3일은 넘은 것이 아니며, 모르는 것은 따로 센다 | 자동 시험 | B | 시험: tools/ci/pipeline-metrics.test.mjs |
+| D-T56 | ⑤ | 파이프라인 지표(추천 적용 2026-12-23, OPS-140… | ⑤ 보고의 환경만 센다 | 자동 시험 | B | 시험: tools/ci/pipeline-metrics.test.mjs |
+| D-T56 | ⑥ | 파이프라인 지표(추천 적용 2026-12-23, OPS-140… | ⑥ 유효한 예외를 빼고 겹친 것은 한 번 세며, 못 읽은 곳이 있으면 수를 내지 않는다 | 자동 시험 | B | 시험: tools/ci/pipeline-metrics.test.mjs |
+| D-T56 | ⑦ | 파이프라인 지표(추천 적용 2026-12-23, OPS-140… | ⑦ 실행 기록의 권한 거절만 '자료 없음'이고 나머지는 실패한다 | 자동 시험 | B | 시험: tools/ci/pipeline-metrics.test.mjs |
+| D-T56 | ⑧ | 파이프라인 지표(추천 적용 2026-12-23, OPS-140… | ⑧ 원천이 없는 셋이 까닭과 함께 '자료 없음'이다 | 자동 시험 | B | 시험: tools/ci/pipeline-metrics.test.mjs |
+| D-T56 | ⑨ | 파이프라인 지표(추천 적용 2026-12-23, OPS-140… | ⑨ 취약점 판정이 보고보다 먼저 토큰 없이 돌고 권한이 그대로다 | 자동 시험 | B | 시험: tools/ci/pipeline-metrics.test.mjs |
