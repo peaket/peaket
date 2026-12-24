@@ -173,7 +173,7 @@ export function coreMaintenanceTasks(
     when: 'daily',
     run: async (signal) => logger.info({ kind: 'partner-inbox-purge', deleted: await purgePartnerInbox(database, clock, signal) }, '보관 기간이 지난 파트너 알림을 지웠다'),
   });
-  // ADR-0551: 보관 기간이 지난 문의를 지운다. 분쟁·수사 보전 표시가 있으면 남긴다. 파기 기록(ADR-0555)은 둘째 인자 자리에 잇는다
+  // ADR-0551: 보관 기간이 지난 문의를 지운다. 분쟁·수사 보전 표시가 있으면 남기고, 지운 문의는 파기 기록(ADR-0555)에 남긴다
   tasks.push(inquiryRetentionTask(new DrizzleInquiryRetentionStore(database), clock));
   // ADR-0558: 부정 예매 소명 알림 상태는 이의 창과 이용 제한이 끝난 뒤 30일 [가정]에 지운다(docs/data.md fraud_appeal_notice)
   tasks.push({

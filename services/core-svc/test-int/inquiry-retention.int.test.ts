@@ -53,11 +53,14 @@ describe('FR-069 문의 보관과 보전(실제 PostgreSQL)', () => {
     const notDue = await closedInquiry({ closedDaysAgo: 370 });
     await admin.pool.query("update inquiry set purge_at = now() + interval '1 day' where id = $1", [notDue]);
 
-    const recorded: string[] = [];
-    const retention = new DrizzleInquiryRetentionStore(maint, async (_tx, ids) => void recorded.push(...ids));
+    const retention = new DrizzleInquiryRetentionStore(maint);
     const purged = await retention.purgeExpired(NOW, 100);
     expect(new Set(purged)).toEqual(new Set([general, disputeDue, orderDue]));
-    expect(new Set(recorded)).toEqual(new Set(purged));
+    // 파기 기록(ADR-0555)이 같은 트랜잭션의 Outbox에 남고 원문은 없다
+    const records = (await admin.pool.query("select payload from outbox where topic = 'audit.data-erased'")).rows.map((r) => JSON.parse(String(r.payload)) as Record<string, unknown>);
+    expect(records).toEqual([expect.objectContaining({ service: 'core-svc', target: 'inquiry', basis: 'RETENTION_EXPIRED', refKind: 'ROW' })]);
+    expect(new Set(records[0]!.refs as string[])).toEqual(new Set(purged));
+    expect(JSON.stringify(records)).not.toContain('시험 문의');
     const kept = [disputeKept, orderKept, heldDispute, heldInvestigation, notDue];
     expect(await left([general, disputeDue, orderDue, ...kept])).toEqual(new Set(kept));
     expect((await admin.pool.query('select 1 from inquiry_message where inquiry_id = any($1::uuid[])', [purged])).rows).toHaveLength(0);
@@ -69,7 +72,7 @@ describe('FR-069 문의 보관과 보전(실제 PostgreSQL)', () => {
     expect(await retention.purgeExpired(NOW, 100)).toEqual([]);
   });
 
-  test('R-T27 보관-int ② 파기 기록을 적지 못하면 지우기도 되돌리고, 한 번에 limit개까지만 지운다(ADR-0555와 잇는 자리)', async () => {
+  test('R-T27 보관-int ② 파기 기록을 적지 못하면 지우기도 되돌리고, 한 번에 limit개까지만 지운다(ADR-0555)', async () => {
     const ids = [await closedInquiry({ closedDaysAgo: 370 }), await closedInquiry({ closedDaysAgo: 371 }), await closedInquiry({ closedDaysAgo: 372 })];
     const broken = new DrizzleInquiryRetentionStore(maint, async () => {
       throw new Error('기록 실패');

@@ -28,6 +28,7 @@
     "core-svc": {
       "wish": "target: wish",
       "content_report": "target: content-report",
+      "inquiry": "target: inquiry",
       "notification_delivery": "target: notification-delivery",
       "review_image": "none: 이미 DELETED로 바꾼 행의 뒷정리다. 다시 지우기는 review 대상이 하고 파일은 정리 일이 다시 지운다",
       "review_withdrawal_recheck": "none: 다시 정리 예약이다. 되살아나면 예약 시각에 다시 돈다",
@@ -99,7 +100,6 @@
   },
   "notDetected": {
     "identity-svc 계정 병합의 흡수 계정": "프로필 칸을 비우지만 탈퇴·보존 만료가 아니라 기록하지 않는다. 되살리면 병합도 사라져 사용자가 다시 병합한다",
-    "inv-ingest 조사 저장소(ClickHouse)": "회차 파티션째 지우고 로그 줄만 남긴다. ops DB에 넣는 역할(ops_purge_writer)은 있으나 쓰는 코드가 없다",
-    "core-svc 문의(inquiry)": "지우는 일(inquiry-retention)은 법률 갈래가 만들었고 파기 기록을 넘겨받는 자리만 비어 있다. 합칠 때 inquiry 대상을 더해 잇는다"
+    "inv-ingest 조사 저장소(ClickHouse)": "회차 파티션째 지우고 로그 줄만 남긴다. ops DB에 넣는 역할(ops_purge_writer)은 있으나 쓰는 코드가 없다"
   }
 }

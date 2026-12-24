@@ -1,20 +1,18 @@
 // 보관 기간이 지난 문의 지우기(정비 역할 core_maintenance의 연결, ADR-0551, 정비 일 inquiry-retention).
 // 정비 역할은 지울지 판단하는 칸만 읽는다(0110). 그래서 본문·제목·계정은 읽지 않고, 기록은 외래 키(on delete cascade)가 함께 지운다.
-import type { Database, DbTransaction } from '@peaket/platform';
+import { type Database, type DbTransaction, recordErasure, systemClock } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import { DISPUTE_INQUIRY_CATEGORIES, INQUIRY_RETENTION_YEARS } from '../../domain/inquiry.js';
 import type { InquiryRetentionStore } from '../../domain/ports.js';
 
-/**
- * 지운 문의의 파기 기록을 같은 트랜잭션에 적는 자리(FR-044, ADR-0555). 실패하면 지우기도 되돌린다.
- * platform의 recordErasure가 들어오면 maintenance-tasks.ts가 { service: 'core-svc', target: 'inquiry', basis: 'RETENTION_EXPIRED' }로 넘긴다.
- */
+/** 지운 문의의 파기 기록을 같은 트랜잭션에 적는다(FR-044, ADR-0555). 실패하면 지우기도 되돌린다 */
 export type RecordInquiryErasure = (tx: DbTransaction, inquiryIds: readonly string[], erasedAtMs: number) => Promise<void>;
+const recordInquiryErasure: RecordInquiryErasure = (tx, refs, erasedAt) => recordErasure(tx, systemClock, { service: 'core-svc', target: 'inquiry', basis: 'RETENTION_EXPIRED', refs, erasedAt });
 
 export class DrizzleInquiryRetentionStore implements InquiryRetentionStore {
   constructor(
     private readonly db: Database,
-    private readonly recordErased?: RecordInquiryErasure,
+    private readonly recordErased: RecordInquiryErasure = recordInquiryErasure,
   ) {}
 
   async purgeExpired(nowMs: number, limit: number): Promise<readonly string[]> {
@@ -34,7 +32,7 @@ export class DrizzleInquiryRetentionStore implements InquiryRetentionStore {
            and ${due}
         returning id::text as id`);
       const ids = (r.rows as { id: string }[]).map((x) => x.id);
-      if (ids.length > 0) await this.recordErased?.(tx, ids, nowMs);
+      if (ids.length > 0) await this.recordErased(tx, ids, nowMs);
       return ids;
     });
   }

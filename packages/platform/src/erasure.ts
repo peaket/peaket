@@ -175,6 +175,8 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
         byId('retention.merch_order_recipient', 'order_id'),
       ],
     },
+    // 정비 일 inquiry-retention이 지우는 것과 같다(ADR-0551). 기록이 문의를 가리키므로 기록부터 지운다
+    inquiry: { refKind: 'ROW', steps: [byId('inquiry_message', 'inquiry_id'), byId('inquiry')] },
     'appeal-body-separate': {
       refKind: 'ROW',
       steps: [separate({ table: 'appeal', to: 'retention.appeal_body', columns: 'appeal_id, body', keep: yearsAfter('o.decided_at', 3), set: "body = ''", has: "decided_at is not null and body <> ''" })],
