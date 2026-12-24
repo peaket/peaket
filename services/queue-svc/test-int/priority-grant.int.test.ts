@@ -69,9 +69,9 @@ describe('우선 구매 권리 Valkey [GAT-135]', () => {
     expect(pttl).toBeGreaterThan(0);
     expect(pttl).toBeLessThanOrEqual(48 * HOUR);
 
-    const short = grant({ expiresAtMs: Date.now() + 150 });
+    const short = grant({ expiresAtMs: Date.now() + 2_000 });
     expect(await set.run(short)).toEqual({ changed: true });
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await new Promise((resolve) => setTimeout(resolve, 2_300));
     expect(await priorityGrants.get(short)).toBeUndefined();
   });
 
@@ -143,9 +143,9 @@ describe('우선 구매 권리 Valkey [GAT-135]', () => {
 
     const expiredEvent = newEvent();
     await writeSchedule(expiredEvent, openSchedule(now));
-    const expired = grant({ eventId: expiredEvent, expiresAtMs: now + 150 });
+    const expired = grant({ eventId: expiredEvent, expiresAtMs: now + 2_000 });
     await set.run(expired);
-    await new Promise((resolve) => setTimeout(resolve, 400));
+    await new Promise((resolve) => setTimeout(resolve, 2_300));
     await expect(admit(expiredEvent, expired.grantId)).rejects.toMatchObject({ code: 'PRIORITY_GRANT_NOT_FOUND' });
   });
 });

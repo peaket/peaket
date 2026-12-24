@@ -4,7 +4,7 @@
 import { execSync, fork, type ChildProcess } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { fileURLToPath } from 'node:url';
+import { fileURLToPath, pathToFileURL } from 'node:url';
 import avsc from 'avsc';
 import { afterAll, beforeAll, expect, test } from 'vitest';
 import { encodeConfluent } from '../../../packages/platform/src/avro.js';
@@ -82,9 +82,16 @@ const workerEnv = (pod: string) => ({
   PEAKET_PROBE_EVENT_IDS: '',
 });
 const startWorker = (pod: string, args: string[] = []) => {
-  const c = fork(`${OPS_RT}dist/main.js`, args, { env: workerEnv(pod), stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
+  const c = fork(`${OPS_RT}dist/main.js`, args, { execArgv: ['--import', pathToFileURL(`${OPS_RT}test-int/sigterm-bridge.mjs`).href], env: workerEnv(pod), stdio: ['ignore', 'ignore', 'inherit', 'ipc'] });
   children.push(c);
   return c;
+};
+/** 쿠버네티스가 파드를 내리듯 SIGTERM을 보내고 스스로 끝나기를 기다린다. Windows는 child.kill('SIGTERM')이 처리기를 부르지 않아 IPC 다리로 낸다 */
+const terminate = async (c: ChildProcess): Promise<number | null> => {
+  const gone = new Promise<number | null>((r) => c.once('exit', (code) => r(code)));
+  if (process.platform === 'win32') c.send('SIGTERM');
+  else c.kill('SIGTERM');
+  return gone;
 };
 const kill = async (c: ChildProcess) => {
   if (c.exitCode !== null) return;
@@ -185,6 +192,58 @@ test('F-04-1 ST-T1 V-T13 같은 거래 사건을 두 번 보내고 처리 중에
   console.log(`[F-04-1 ST-T1] 결제 원시 행 ${raw}건(정답 ${N}건), sales_amount=${c['sales_amount']}, sold_seats=${c['sold_seats']}`);
   await kill(b);
 }, 240_000);
+
+test('F-04-1 ST-T11 사건을 계속 보내는 동안 작업자를 둘 차례로 바꿔도(새 파드가 붙은 뒤 옛 파드가 SIGTERM으로 내려간다) 누적이 끊김 없이 정답과 같고, 새 파드는 커밋한 위치에서 이어 읽는다', async () => {
+  const rows = async () => Number((await ch.rows<{ c: string }>(`SELECT count() c FROM rt.sale_event WHERE seat_id LIKE 's-t11-%'`))[0]!.c);
+  const before = (await cumulative())['sold_seats'] ?? 0;
+  let sent = 0;
+  let sending = true;
+  let worker = startWorker('st-t11-0');
+  // 100석씩 이어서 보낸다. 바꾸는 동안에도 멈추지 않는다
+  const producing = (async () => {
+    while (sending) {
+      await send('trade.seats', Array.from({ length: 100 }, () => seat(`s-t11-${sent++}`, 'SOLD')));
+      await new Promise((r) => setTimeout(r, 100));
+    }
+  })();
+  // 누적은 줄어들지 않는다(뷰를 계속 읽는다)
+  const seen: number[] = [];
+  let watching = true;
+  const watch = (async () => {
+    while (watching) {
+      seen.push((await cumulative())['sold_seats'] ?? 0);
+      await new Promise((r) => setTimeout(r, 250));
+    }
+  })();
+  try {
+    await until(async () => (await rows()) >= 1_000, '첫 파드가 싣기 시작');
+    const loadedAtSwap: number[] = [];
+    for (const n of [1, 2]) {
+      const next = startWorker(`st-t11-${n}`);
+      await new Promise((r) => setTimeout(r, 5_000));
+      loadedAtSwap.push(await rows());
+      expect(await terminate(worker), '옛 파드가 스스로 끝나지 않았다').toBe(0);
+      worker = next;
+      // 옛 파드가 내려간 뒤에 보낸 사건이 새 파드로 실린다
+      const mark = sent;
+      await until(async () => (await rows()) >= mark, `새 파드 ${n}이 이어 읽음`, 120_000);
+    }
+    sending = false;
+    await producing;
+    await until(async () => (await cumulative())['sold_seats'] === before + sent, '정답 누적', 120_000);
+    const raw = await rows();
+    // 처음부터 다시 읽었으면 바꾸기 앞에 실은 만큼 겹친다. 커밋한 위치에서 이어 읽으면 겹침은 커밋 전 묶음뿐이다
+    expect(raw - sent, '커밋한 위치가 아니라 앞에서부터 다시 읽었다').toBeLessThan(loadedAtSwap[0]!);
+    expect((await cumulative())['sold_seats']).toBe(before + sent);
+    console.log(`[F-04-1 ST-T11] 보낸 좌석 ${sent}석, 원시 행 ${raw}줄(겹침 ${raw - sent}), 바꾸기 앞에 실은 줄 ${loadedAtSwap.join('·')}`);
+  } finally {
+    sending = false;
+    watching = false;
+    await Promise.allSettled([producing, watch]);
+    await kill(worker);
+  }
+  expect(seen.every((v, i) => i === 0 || v >= seen[i - 1]!), `누적이 줄었다: ${seen.join(',')}`).toBe(true);
+}, 400_000);
 
 test('F-04-1 ST-T3·ST-T4 늦은 사건은 제 1초 칸에 들어가고, ClickHouse를 30초 멈춰도 누락이 0이다', async () => {
   const w = startWorker('st-t3');

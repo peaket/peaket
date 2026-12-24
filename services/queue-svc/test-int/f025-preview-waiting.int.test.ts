@@ -139,6 +139,27 @@ describe('F025-PREVIEW queue-svc 실제 포트의 세지 못함·꼴 (B21·B22)'
     expect(made).toEqual([]);
   });
 
+  test('F025-PREVIEW ⑧ serving이 전진하고 구간을 건너뛰는 사이에 세어도 한 시점의 값만 준다(발급 번호와 serving을 따로 읽은 섞인 값이 없다)', async () => {
+    const e = randomUUID();
+    await seed(e, { seq: 1_000, serving: 0 });
+    // 번호 발급·serving 전진·건너뛰기를 한 트랜잭션으로 묶어 대기 인원이 늘 1,000이게 한다
+    const step = "redis.call('INCRBY', KEYS[1], 700) redis.call('INCRBY', KEYS[2], 500) local s = tonumber(redis.call('GET', KEYS[1])) redis.call('RPUSH', KEYS[3], (s - 199) .. ':' .. s .. ':1') redis.call('LTRIM', KEYS[3], -1, -1) redis.call('SET', KEYS[2], s - 1200) return 1";
+    let writing = true;
+    const writer = (async () => {
+      while (writing) await redis.command(['EVAL', step, '3', k.seq(e), k.serving(e), k.skipped(e)], { key: k.seq(e) });
+    })();
+    try {
+      await redis.command(['EVAL', step, '3', k.seq(e), k.serving(e), k.skipped(e)], { key: k.seq(e) });
+      const seen = new Set<number>();
+      for (let i = 0; i < 200; i++) seen.add((await waitingOf(e)).counts[0]!.value);
+      expect([...seen]).toEqual([1_000]);
+    } finally {
+      writing = false;
+      await writer;
+    }
+    expect(Number(await cmd(['GET', k.seq(e)]))).toBeGreaterThan(10_000);
+  });
+
   test('F025-PREVIEW ⑨ 대문자 범위·키 17개는 INVALID_ARGUMENT, 명령 1 종류는 UNIMPLEMENTED다', async () => {
     const e = randomUUID();
     await seed(e, { seq: 10, serving: 1 });
