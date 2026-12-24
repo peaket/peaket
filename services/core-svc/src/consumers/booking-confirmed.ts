@@ -1,7 +1,7 @@
 // F-06-8 `trade.orders` CONFIRMED 소비자. Kafka 값(event)을 BookingConfirmedEvent로 바꿔 intake에 넘긴다.
 // purchase-svc는 trade.orders를 Confluent 꼴 Avro로 내므로 Kafka 조립(start.ts)은 읽개(order-event-reader.ts)를 준다(F-06-8 §15.3 ①·§15.4).
 // 읽개가 없으면 JSON으로 읽는다(시험 조립 전용). 구독·오프셋 커밋·보류는 플랫폼 소비자 경계가 맡고, 이 파일은 사건 모양만 다룬다.
-import type { NotificationIntake } from '../modules/notify/index.js';
+import type { BroadcastEvents, NotificationIntake } from '../modules/notify/index.js';
 import type { OrderEventReader } from './order-event-reader.js';
 
 export const TRADE_ORDERS_TOPIC = 'trade.orders';
@@ -37,6 +37,8 @@ export class BookingConfirmedHandler {
   constructor(
     private readonly intake: NotificationIntake,
     private readonly reader?: OrderEventReader,
+    /** 예매한 회차의 취소표 알림 신청을 끝낸다(notify §3.2 BOOKED) */
+    private readonly alerts?: Pick<BroadcastEvents, 'endOnBooking'>,
   ) {}
 
   async decode(m: ConsumedLike): Promise<TradeOrderEventLike> {
@@ -79,6 +81,7 @@ export class BookingConfirmedHandler {
       if (typeof item.tierId !== 'string') throw new Error('trade.orders CONFIRMED 사건 모양이 다르다');
       items.push({ tierId: item.tierId, ...(typeof item.seatLabel === 'string' ? { seatLabel: item.seatLabel } : {}) });
     }
+    await this.alerts?.endOnBooking(accountId, eventId, new Date(occurredAtMs));
     const kafkaOffset = m ? Number(m.offset) : undefined;
     await this.intake.bookingConfirmed({
       type: 'CONFIRMED',

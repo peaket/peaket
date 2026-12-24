@@ -107,6 +107,9 @@ import {
   ProviderEventsMetrics,
   WALLET_REMINDER_EVERY_MS,
   WalletOpenReminderProducer,
+  BroadcastLoop,
+  BroadcastPlanner,
+  DrizzleBroadcastEvents,
   WebhookDispatcher,
   WebhookWorker,
   notificationTemplateHandlers,
@@ -630,6 +633,9 @@ await notifyBudgetGuard.refresh();
 notifyBudgetGuard.start();
 notifyUsagePoller.start();
 fanNotifyWorker?.start();
+// 오픈 알림·취소표 알림의 대량 발송(ADR-0557). 낱건 발송기와 함께 켜고, PEAKET_NOTIFY_BROADCAST=off면 이것만 끈다
+const broadcastLoop = !fanNotifyWorker || process.env.PEAKET_NOTIFY_BROADCAST === 'off' ? undefined : service.app.get(BroadcastLoop);
+broadcastLoop?.start();
 partnerNotificationWorker?.start();
 
 // F-06-1-wallet 월렛 열기 안내 예약 생산자(ADR-0438). 끄기 값이나 ticket gRPC 주소가 없으면 켜지 않고 한 줄만 남긴다.
@@ -688,14 +694,18 @@ else {
         new CatalogAccountWithdrawnHandler(new WishLifecycle(new DrizzleCatalogRepository(consumerDatabase, consumerDatabase, systemClock)), { logger: service.logger }),
         new CatalogAccountMergedHandler(new WishLifecycle(new DrizzleCatalogRepository(consumerDatabase, consumerDatabase, systemClock)), { logger: service.logger }),
       ),
-      saleChanged: new CoreEventSaleChangedHandler(new DrizzleEventSaleStateStore(consumerDatabase), undefined, { logger: service.logger }),
+      saleChanged: new CoreEventSaleChangedHandler(new DrizzleEventSaleStateStore(consumerDatabase), undefined, {
+        logger: service.logger,
+        // 매진이 풀리면 취소표 알림 차례를 잡는다(notify §6). 같은 판은 한 번만 잡힌다
+        onReopened: (e) => service.app.get(BroadcastPlanner).saleReopened(e),
+      }),
       // 회차·판매자는 소비자 풀(core_app)로 읽고, 알림함에는 발송기 풀(core_notify)로 넣는다(ADR-0517)
       settlements: new SettlementNoticeHandler(
         new PartnerInboxSources({ subjects: new DrizzlePartnerInboxSubjects(consumerDatabase), writer: new DrizzlePartnerInboxWriter(notifyDatabase, partnerInboxSignals), clock: systemClock }),
       ),
     }),
     notify: new NotifyEventHandler({ intake: bookingConsumerIntake, logger: service.logger, orderReader }),
-    booking: { intake: bookingConsumerIntake, reader: orderReader },
+    booking: { intake: bookingConsumerIntake, reader: orderReader, alerts: new DrizzleBroadcastEvents(consumerDatabase) },
     recheck: consumerReviews,
     registry: service.metrics.registry,
     logger: service.logger,
@@ -716,6 +726,7 @@ function shutdown(): Promise<void> {
   closing ??= (async () => {
     webhookWorker?.stop();
     fanNotifyWorker?.stop();
+    broadcastLoop?.stop();
     partnerNotificationWorker?.stop();
     walletReminderProducer?.stop();
     notifyBudgetGuard.stop();

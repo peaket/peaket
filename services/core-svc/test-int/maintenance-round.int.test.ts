@@ -28,6 +28,7 @@ const TASKS = [
   'notification-delivery-purge',
   'notification-subscription-expired',
   'notification-dedup-purge',
+  'notification-broadcast-purge',
   'notification-cs-case-purge',
   'partner-notification-purge',
   'partner-inbox-purge',

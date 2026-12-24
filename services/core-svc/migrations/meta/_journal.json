@@ -631,6 +631,13 @@
       "when": 1796000000042,
       "tag": "0096_product_settlement_late_items_idx",
       "breakpoints": true
+    },
+    {
+      "idx": 97,
+      "version": "7",
+      "when": 1796000000043,
+      "tag": "0097_notification_broadcast",
+      "breakpoints": true
     }
   ]
 }

@@ -126,6 +126,11 @@ export { InternalNotifyTicketController, TicketKeyNoticeBody, TicketKeyNoticeRes
 export { InternalNotifyTransferController, TransferNoticeBody, TransferNoticeResponse } from './inbound/internal-notify-transfer.controller.js';
 export { FanNotificationWorker, type WorkerResult } from './application/fan-notification-worker.js';
 export { WalletOpenReminderProducer, type WalletOpenReminderProducerDeps, type WalletOpenReminderRunResult } from './application/wallet-open-reminder.js';
+export { BroadcastPlanner } from './application/broadcast-planner.js';
+export { BroadcastJobGuard, BroadcastLoop, BroadcastSender } from './application/broadcast-sender.js';
+export type { BroadcastEvents, BroadcastStore } from './domain/broadcast-ports.js';
+export { DrizzleBroadcastEvents, DrizzleBroadcastStore } from './adapters/db/drizzle-broadcast-store.js';
+export { MemoryBroadcastEvents, MemoryBroadcastStore } from './adapters/memory-broadcast-store.js';
 export { WalletReminderGuard } from './application/wallet-reminder-guard.js';
 export { GrpcWalletReminderSource, emptyWalletReminderSource } from './adapters/grpc-wallet-reminder-source.js';
 export { walletReminderSlotAt, entryStartsAtOf } from './application/wallet-reminder-slots.js';

@@ -7,7 +7,7 @@
 // trade.orders는 purchase-svc가 Avro로 내므로 F-06-8 알림 그룹 처리기에 읽개를 준다. 운영 판정 환경에서 레지스트리 주소가 없으면 소비자를 켜기 전에 던진다(F-06-8 §15.4).
 import { type Clock, type ConsumedMessage, type Database, drizzleHeldEventStore, heldEventCounts, type KafkaAuth, type KeyedHandler, type Registry, systemClock } from '@peaket/platform';
 import { runKeyedConsumer } from '@peaket/platform/stream-worker';
-import type { NotificationIntake, NotifyEventHandler, NotifyKafkaEvent } from '../modules/notify/index.js';
+import type { BroadcastEvents, NotificationIntake, NotifyEventHandler, NotifyKafkaEvent } from '../modules/notify/index.js';
 import { BookingConfirmedHandler } from './booking-confirmed.js';
 import { orderEventReaderFromEnv, type OrderEventReader } from './order-event-reader.js';
 import { CATALOG_ACCOUNTS_MERGED_TOPIC, CORE_ALL_TOPICS, CORE_GROUP, CORE_NOTIFY_GROUP, CORE_NOTIFY_TOPICS, CORE_TOPICS, pidFreeHeldEventStore } from './index.js';
@@ -37,7 +37,7 @@ export interface CoreConsumersOptions {
    * F-06-8 trade.orders CONFIRMED 알림 intake. 있으면 별도 그룹 소비자를 함께 켠다.
    * reader는 trade.orders Avro 읽개(core 그룹의 NotifyEventHandler와 같은 것을 준다). 없으면 process.env로 orderEventReaderFromEnv를 부른다
    */
-  booking?: { intake: NotificationIntake; reader?: OrderEventReader };
+  booking?: { intake: NotificationIntake; reader?: OrderEventReader; alerts?: Pick<BroadcastEvents, 'endOnBooking'> };
   /** 탈퇴 후기 다시 정리 반복이 쓰는 유스케이스(처리기와 같은 소비자 전용 풀의 Reviews, docs/streaming.md §2.6). 소비자를 켜면 반복도 늘 켠다 */
   recheck: ReviewRecheckLoopOptions['reviews'];
   /** 다시 정리 반복 간격(기본 60초 [가정], 시험이 줄인다) */
@@ -150,7 +150,7 @@ export function startCoreConsumers(o: CoreConsumersOptions): CoreConsumers {
         auth: o.auth,
         groupId: CORE_NOTIFY_GROUP(o.env),
         topics: [...CORE_NOTIFY_TOPICS],
-        handler: new BookingConfirmedHandler(o.booking.intake, orderReader),
+        handler: new BookingConfirmedHandler(o.booking.intake, orderReader, o.booking.alerts),
         held: drizzleHeldEventStore(o.database, o.clock ?? systemClock),
         registry: o.registry,
         ...(o.registry ? { heldCounts: () => heldEventCounts(o.database) } : {}),

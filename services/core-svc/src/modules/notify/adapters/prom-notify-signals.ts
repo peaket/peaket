@@ -2,6 +2,8 @@
 // 지표는 registers: []로 만들고 register(registry)로 붙인다(PromOrderSignals와 같은 꼴).
 // 예산 비율·제공자 게이지는 원장을 읽은 값이 있을 때만 set하고, 없으면 remove한다(0을 만들지 않는다).
 import { Counter, Gauge, type Registry } from '@peaket/platform';
+import { CANCEL_PHASES, OPEN_PHASES, type BroadcastPhase } from '../domain/broadcast.js';
+import type { BroadcastStat } from '../domain/broadcast-ports.js';
 import { FAN_NOTICE_KINDS } from '../domain/fan-notify.js';
 import type { NotifySignals } from '../domain/fan-notify-ports.js';
 import type { NotifyProviderGaugeValues } from '../domain/notify-usage.js';
@@ -82,6 +84,11 @@ export class PromNotifySignals implements NotifySignals {
   readonly #csCaseOldestOpen = new Gauge({ name: 'notify_cs_case_job_oldest_open_seconds', help: 'CS 건 열기 대기열에서 가장 오래된 처리 중 행의 나이(초, 만든 때부터)', registers: [] });
   readonly #csCaseDead = new Counter({ name: 'notify_cs_case_job_dead_total', help: 'CS 건 열기 대기열 행을 DEAD로 바꾼 수(1건이면 SEV3)', labelNames: ['reason'] as const, registers: [] });
 
+  // 대량 발송(notify §11, ADR-0557)
+  readonly #broadcastBehind = new Gauge({ name: 'notify_broadcast_behind_seconds', help: '보낼 때가 지났는데 맡지 않은 가장 오래된 조각의 나이(초)', labelNames: ['phase', 'event_id'] as const, registers: [] });
+  readonly #broadcastProgress = new Gauge({ name: 'notify_broadcast_progress_ratio', help: '대량 발송에서 끝난 조각의 비율', labelNames: ['phase', 'event_id'] as const, registers: [] });
+  readonly #broadcastExpired = new Counter({ name: 'notify_broadcast_expired_total', help: '쓸모 기한이 지나 보내지 못한 신청 수(1건이면 SEV3)', labelNames: ['phase'] as const, registers: [] });
+
   constructor(private readonly o: PromNotifySignalsOptions = {}) {}
 
   register(registry: Registry): this {
@@ -115,6 +122,10 @@ export class PromNotifySignals implements NotifySignals {
     registry.registerMetric(this.#csCaseDead);
     registry.registerMetric(this.#adQuietHours);
     registry.registerMetric(this.#webhookDead);
+    registry.registerMetric(this.#broadcastBehind);
+    registry.registerMetric(this.#broadcastProgress);
+    registry.registerMetric(this.#broadcastExpired);
+    for (const phase of [...OPEN_PHASES, 'OPEN_CANCELLED_EMAIL', ...CANCEL_PHASES] as const) this.#broadcastExpired.inc({ phase }, 0);
     // 라벨 있는 계수는 처음 셀 때 1인 채로 나타나 increase()가 0이 된다. 0부터 내야 첫 DEAD 한 건에 경보가 울린다
     for (const kind of FAN_NOTICE_KINDS) this.#dead.inc({ kind }, 0);
     for (const reason of ['max_attempts', 'rejected'] as const) this.#csCaseDead.inc({ reason }, 0);
@@ -155,8 +166,20 @@ export class PromNotifySignals implements NotifySignals {
     this.#latency.set({ kind, channel }, seconds);
     this.#slow.inc({ kind, channel });
   }
-  suppressed(reason: 'not_confirmed' | 'not_allowed' | 'night' | 'quiet_ad' | 'unsubscribed' | 'expired' | 'wallet-event-changed' | 'wallet-event-cancelled' | 'wallet-ticket-changed' | 'wallet-key-registered'): void {
+  suppressed(reason: 'not_confirmed' | 'not_allowed' | 'night' | 'channel' | 'event-changed' | 'quiet_ad' | 'unsubscribed' | 'expired' | 'wallet-event-changed' | 'wallet-event-cancelled' | 'wallet-ticket-changed' | 'wallet-key-registered'): void {
     this.#suppressed.inc({ reason });
+  }
+  /** 끝난 발송의 값이 남지 않게 읽을 때마다 새로 적는다. 모든 파드가 같은 표를 읽어 같은 값을 낸다(경보는 max) */
+  broadcastStats(stats: readonly BroadcastStat[]): void {
+    this.#broadcastBehind.reset();
+    this.#broadcastProgress.reset();
+    for (const s of stats) {
+      this.#broadcastBehind.set({ phase: s.phase, event_id: s.eventId }, s.behindSeconds);
+      this.#broadcastProgress.set({ phase: s.phase, event_id: s.eventId }, s.progress);
+    }
+  }
+  broadcastExpired(phase: BroadcastPhase, count: number): void {
+    this.#broadcastExpired.inc({ phase }, count);
   }
   adSentQuietHours(): void {
     this.#adQuietHours.inc();

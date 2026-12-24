@@ -421,3 +421,28 @@ tests:
       - expr: 'ALERTS{alertname=~"notify_delivery_dead|webhook_delivery_dead"}'
         eval_time: 16m
         exp_samples: []
+
+  # 대량 발송(ADR-0557): 밀림은 60초를 넘은 채 1분이면, 만료는 한 건이면 울린다. 파드 둘이 같은 밀림을 내도 한 번이다.
+  - name: 'N-T9 ⑤ 대량 발송이 60초 넘게 밀린 채 1분이거나 때를 넘긴 사람이 있으면 SEV3이다'
+    interval: 15s
+    input_series:
+      - series: 'notify_broadcast_behind_seconds{namespace="core",pod="core-svc-a",phase="OPEN_LOBBY_PUSH",event_id="e1"}'
+        values: '60x39 61x20 0x60'
+      - series: 'notify_broadcast_behind_seconds{namespace="core",pod="core-svc-b",phase="OPEN_LOBBY_PUSH",event_id="e1"}'
+        values: '60x39 61x20 0x60'
+      - series: 'notify_broadcast_expired_total{namespace="core",pod="core-svc-a",phase="CANCEL_PUSH"}'
+        values: '0x39 3x80'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"notify_broadcast_.+",alertstate="firing"}'
+        eval_time: 9m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"notify_broadcast_.+",alertstate="firing"}'
+        eval_time: 12m
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_broadcast_behind",alertstate="firing",kind="cause",severity="sev3"}'
+            value: 1
+          - labels: 'ALERTS{alertname="notify_broadcast_expired",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"notify_broadcast_.+",alertstate="firing"}'
+        eval_time: 20m
+        exp_samples: []

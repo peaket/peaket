@@ -15,7 +15,7 @@ export const SEATS_TOPIC = 'trade.seats';
 const KEY_PART = /^[A-Za-z0-9_-]{1,64}$/;
 
 /** core가 읽는 칸만. status는 다섯 값 열거다(계약 EventSaleChanged) */
-const EventSaleStatus = EventSaleChanged.pick({ eventId: true, status: true, version: true, changedAt: true, eventKey: true });
+const EventSaleStatus = EventSaleChanged.pick({ eventId: true, status: true, previousStatus: true, version: true, changedAt: true, eventKey: true });
 
 /** Kafka 값 바이트 → 사건 객체(계약 모양인지는 처리기가 Zod로 본다). 읽지 못하면 던진다 */
 export interface EventSaleChangedCodec {
@@ -29,7 +29,7 @@ export const jsonEventSaleChangedCodec: EventSaleChangedCodec = {
 
 /** 읽은 값: 판매 상태 사건, 건너뛸 좌석 사건, 모양이 틀린 값 */
 export type EventSaleRecord =
-  | { kind: 'sale'; event: EventSaleStatusEvent; eventKey: string }
+  | { kind: 'sale'; event: EventSaleStatusEvent; eventKey: string; /** 매진이 풀렸다(SOLD_OUT → ON_SALE) */ reopened: boolean }
   | { kind: 'skip'; key: string }
   | { kind: 'bad'; key: string; error: string };
 
@@ -37,7 +37,7 @@ export class CoreEventSaleChangedHandler implements KeyedHandler<EventSaleRecord
   constructor(
     private readonly store: EventSaleStateStore,
     private readonly codec: EventSaleChangedCodec = jsonEventSaleChangedCodec,
-    private readonly o: { logger?: { info(o: object, msg?: string): void; warn?(o: object, msg?: string): void } } = {},
+    private readonly o: { /** 매진이 풀리면 부른다(취소표 알림). 같은 사건을 다시 받으면 다시 부르므로 멱등이어야 한다 */ onReopened?: (o: { eventId: string; saleVersion: number }) => Promise<unknown>; logger?: { info(o: object, msg?: string): void; warn?(o: object, msg?: string): void } } = {},
   ) {}
 
   decode(m: ConsumedMessage): EventSaleRecord {
@@ -67,6 +67,7 @@ export class CoreEventSaleChangedHandler implements KeyedHandler<EventSaleRecord
         changedAt: parsed.data.changedAt,
       },
       eventKey: parsed.data.eventKey,
+      reopened: parsed.data.previousStatus === 'SOLD_OUT' && parsed.data.status === 'ON_SALE',
     };
   }
 
@@ -82,15 +83,27 @@ export class CoreEventSaleChangedHandler implements KeyedHandler<EventSaleRecord
   async handle(r: EventSaleRecord, _m?: ConsumedMessage): Promise<void> {
     if (r.kind === 'bad') throw new RangeError(r.error);
     if (r.kind === 'skip') return;
+    const reopened = r.reopened && this.o.onReopened !== undefined && !(await this.#alreadyOpen(r.event));
     const result = await this.store.apply(r.event);
     if (result === 'unknown') {
       // core event 행이 아직 없는 회차다. 다음 판이 오면 반영된다. 던지지 않아 파티션을 막지 않는다
       this.o.logger?.warn?.({ kind: 'event-sale-status-unknown', eventId: r.event.eventId }, 'core에 없는 회차의 판매 상태 사건을 건너뛰었다');
       return;
     }
+    // 사본을 쓴 뒤 죽어 다시 받은 사건(stale)에도 부른다. 그러지 않으면 그 매진 풀림의 알림이 빠진다
+    if (reopened) await this.o.onReopened?.({ eventId: r.event.eventId, saleVersion: r.event.version });
     this.o.logger?.info(
       { kind: 'event-sale-status-applied', eventId: r.event.eventId, status: r.event.status, version: r.event.version, result },
       result === 'applied' ? '회차 판매 상태 사본을 썼다' : '늦게 온 회차 판매 상태 사건을 건너뛰었다',
     );
+  }
+
+  /**
+   * 바로 앞 판이 이미 풀린 상태였는가. purchase-svc는 등급 매진만 바뀐 판에도 앞의 previousStatus(SOLD_OUT)를 그대로 실으므로,
+   * 사건만 보면 매진이 또 풀린 것으로 보인다. 사이 판이 빠졌으면 알 수 없어 풀린 것으로 본다(차례 간격이 되풀이를 막는다)
+   */
+  async #alreadyOpen(e: EventSaleStatusEvent): Promise<boolean> {
+    const before = await this.store.current(e.eventId);
+    return before !== undefined && before.version === e.version - 1 && before.status !== 'SOLD_OUT';
   }
 }

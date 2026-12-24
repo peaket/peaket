@@ -46,7 +46,7 @@ export interface KopisWiring {
   pause?: KopisPause;
 }
 
-export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-purge-legacy', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge'] as const;
+export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-purge-legacy', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-broadcast-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge'] as const;
 
 /** 한 문장(한 트랜잭션)에 지우는 줄 수 [가정](docs/devops.md §7.2 '파티션 표'의 나눠 지우기) */
 const PARTNER_INBOX_PURGE_BATCH = 10_000;
@@ -142,6 +142,12 @@ export function coreMaintenanceTasks(
     run: async () => void (await database.db.execute(sql`delete from notification_subscription ns using event e where e.id = ns.event_id and ((ns.kind = 'OPEN' and e.open_at <= now()) or e.ends_at <= now())`)),
   });
   tasks.push({ name: 'notification-dedup-purge', when: 'daily', run: async () => void (await database.db.execute(sql`delete from notification_dedup where created_at < now() - interval '7 days'`)) });
+  // ADR-0557: 끝난 대량 발송은 30일 [가정] 뒤 지운다. 조각은 외래 키가 함께 지운다
+  tasks.push({
+    name: 'notification-broadcast-purge',
+    when: 'daily',
+    run: async () => void (await database.db.execute(sql`delete from notification_broadcast where status in ('DONE', 'CANCELLED') and finished_at < now() - interval '30 days'`)),
+  });
   // F-06-9 GAT-252-cs: 끝난(DONE·DEAD) CS 건 열기 행만 완료 30일 [가정] 뒤 지운다. 처리 중(PENDING·RETRYING) 행은 남긴다
   tasks.push({
     name: 'notification-cs-case-purge',

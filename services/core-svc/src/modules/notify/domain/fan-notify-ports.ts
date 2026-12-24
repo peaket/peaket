@@ -2,6 +2,7 @@
 import type { DeliveryStatus, NotificationChannel, NotifyCsCaseReason, ProviderStatus, SubscriptionChannel } from './fan-notify.js';
 import type { NotificationSubscription, PushSubscriptionRecord, NotificationJob, NotificationDeliveryRecord, NotificationProviderEventRecord, NotifyCsCaseJob, NotifyCsCaseJobStatus } from './fan-notify-records.js';
 import type { NotifyProviderGaugeValues } from './notify-usage.js';
+import type { BroadcastSignals } from './broadcast-ports.js';
 
 export * from './fan-notify-records.js';
 export type { NotifyProviderAccount, NotifyProviderGaugeValues, NotifyUsageLedger, NotifyUsageSnapshot, NotifyUsageWindow } from './notify-usage.js';
@@ -217,7 +218,7 @@ export interface NotifyHeldEvents {
   hold(e: { eventKey: string; kind: string; payload: Record<string, unknown>; attempts: number; partition?: number; kafkaOffset?: number }, now: Date): Promise<void>;
 }
 
-export interface NotifySignals {
+export interface NotifySignals extends Partial<BroadcastSignals> {
   dueBacklog(kind: string, count: number): void;
   deliveryLatency(kind: string, channel: string, seconds: number): void;
   templateMissing(locale: string): void;
@@ -233,6 +234,8 @@ export interface NotifySignals {
       | 'not_allowed'
       | 'night'
       | 'channel'
+      // 대량 발송이 만든 낱건을 보내려는데 그 사이 매진·취소·중지·일정 변경(ADR-0557)
+      | 'event-changed'
       | 'quiet_ad'
       | 'unsubscribed'
       | 'expired'

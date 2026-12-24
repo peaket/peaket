@@ -67,6 +67,7 @@ import type { NotificationInboxWriter } from '../domain/notification-inbox-ports
 import type { WalletReminderGuard } from '../domain/wallet-reminder.js';
 import { encryptWebPush, pushTopic, pushTtlUrgency, vapidAuthorization } from '../domain/push-crypto.js';
 import { renderBookingConfirmed, resolveBookingLocale } from '../templates/booking-confirmed/index.js';
+import type { BroadcastJobGuard } from './broadcast-sender.js';
 import type { NotificationIntake } from './notification-intake.js';
 
 export interface FanNotificationWorkerDeps {
@@ -102,6 +103,8 @@ export interface FanNotificationWorkerDeps {
    * 이 워커가 사전 검사를 통과한 첫 발송 시도에 한 행을 만든다. 운영은 core_notify 연결이어야 한다.
    */
   readonly inbox?: NotificationInboxWriter;
+  /** 대량 발송이 만든 낱건을 보내기 직전에 회차를 다시 본다(ADR-0557). 없으면 보지 않는다 */
+  readonly broadcastGuard?: Pick<BroadcastJobGuard, 'allows'>;
   readonly log?: (line: Record<string, unknown>) => void;
 }
 
@@ -325,10 +328,17 @@ export class FanNotificationWorker {
     const subKind = subscriptionKindOf(job.kind);
     if (subKind) {
       subscription = await this.d.store.findSubscription(job.accountId, job.targetId, subKind);
-      if (!subscription || subscription.status !== 'ACTIVE') {
+      // 다섯 번째 취소표 알림은 신청을 끝내면서 보내는 마지막 알림이라 끝난 신청에도 간다
+      if (!subscription || (subscription.status !== 'ACTIVE' && subscription.endReason !== 'SENT_MAX')) {
         await this.d.store.deleteJob(job.dedupKey);
         out.suppressed += 1;
         this.d.signals?.suppressed('unsubscribed');
+        return;
+      }
+      if (this.d.broadcastGuard && !(await this.d.broadcastGuard.allows(job.dedupKey, now))) {
+        await this.d.store.deleteJob(job.dedupKey);
+        out.suppressed += 1;
+        this.d.signals?.suppressed('event-changed');
         return;
       }
       const channels = subscription.channels && subscription.channels.length > 0 ? subscription.channels : DEFAULT_SUBSCRIPTION_CHANNELS;
@@ -345,7 +355,7 @@ export class FanNotificationWorker {
         this.d.signals?.suppressed('channel');
         return;
       }
-      if (job.channel === 'WEB_PUSH' && isNightKst(this.#sendingAtMs(now)) && !subscription.nightPush) {
+      if ((job.channel === 'WEB_PUSH' || job.channel === 'SMS') && isNightKst(this.#sendingAtMs(now)) && !subscription.nightPush) {
         await this.d.store.deleteJob(job.dedupKey);
         out.suppressed += 1;
         this.d.signals?.suppressed('night');
@@ -561,7 +571,7 @@ export class FanNotificationWorker {
     }
     const booking = job.kind === 'BOOKING_CONFIRMED';
     // 예산이 바닥나면 SMS 대체만 멈춘다. 이메일·웹 푸시는 그대로 간다(notify §4.10.4)
-    if (booking && isBookingSmsFallbackJob(job.dedupKey) && this.d.signals?.budgetExhausted?.()) {
+    if ((subscriptionPhone || (booking && isBookingSmsFallbackJob(job.dedupKey))) && this.d.signals?.budgetExhausted?.()) {
       await this.d.store.deleteJob(job.dedupKey);
       out.suppressed += 1;
       this.d.signals?.textSkipped?.('budget');

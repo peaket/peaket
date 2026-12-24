@@ -451,7 +451,7 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
 }
 
 /** 문자 본문: d5 §9.1 4190의 `[피켓]` 머리 + 제목 + 줄바꿈 + 본문 */
-export const smsBodyOf = (msg: NoticeMessage): string => smsText(`[피켓] ${msg.title}\n${msg.body}`);
+export const smsBodyOf = (msg: NoticeMessage): string => smsText(withoutLinks(`[피켓] ${msg.title.replace(/^\[피켓\] /, '')}`) + `\n${withoutLinks(msg.body)}`);
 
 /**
  * 예매 확정 문자 대체 본문(notify §4.8·§4.10.2). 90바이트 SMS를 목표로 하고 넘으면 LMS다.

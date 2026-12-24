@@ -2439,12 +2439,14 @@ erDiagram
     notification_broadcast {
         uuid id PK "한 회차·단계·판의 대량 발송 하나(추천 적용 2026-10-30, docs/features/notify.md §4.2)"
         uuid event_id "회차. (event_id, phase, version) 유일"
-        text phase "OPEN_EMAIL|OPEN_VERIFY_PUSH|OPEN_LOBBY_PUSH|CANCEL_PUSH|CANCEL_EMAIL"
+        text phase "OPEN_EMAIL|OPEN_VERIFY_PUSH|OPEN_LOBBY_PUSH|OPEN_CANCELLED_EMAIL|CANCEL_PUSH|CANCEL_EMAIL"
         text version "오픈 알림은 open_at과 로비 리드로 만든 판, 취소표는 차례 번호"
         timestamptz window_start
         timestamptz window_end
         timestamptz expires_at "쓸모 기한. 남은 TTL 60초 [가정] 미만인 조각은 EXPIRED"
-        uuid id_upper "계획 때의 마지막 신청 ID. 그 뒤 신청은 낱건으로 보냄"
+        timestamptz subscribed_until "이 시각까지 만든 신청을 조각에 넣음(신청 ID는 만든 차례가 아니라 시각으로 나눈다, ADR-0557). 조각을 만들기 전이면 NULL"
+        timestamptz late_until "그 뒤 신청을 낱건으로 보낸 곳까지의 시각"
+        int sale_version "취소표 차례를 부른 판매 상태 판. 다시 받은 사건을 거른다"
         text status "SCHEDULED|RUNNING|DONE|CANCELLED"
         bigint target_count
         bigint sent_count
@@ -2457,8 +2459,8 @@ erDiagram
         uuid broadcast_id PK
         int chunk_no PK
         uuid id_from "신청 ID 범위 [id_from, id_to), 500개 [가정]"
-        uuid id_to
-        timestamptz slot_at "보낼 시각. 창 시작 + HMAC(발송 키, 발송 ID·조각 번호) mod 창 길이. 부분 인덱스 WHERE status IN ('PENDING','RUNNING')"
+        uuid id_to "마지막 조각은 NULL"
+        timestamptz slot_at "보낼 시각. 창 시작 + HMAC(발송 키, 회차·단계·판·조각 번호) mod 창 길이. 부분 인덱스 WHERE status IN ('PENDING','RUNNING')"
         text status "PENDING|RUNNING|DONE|EXPIRED|CANCELLED"
         timestamptz lease_until "임대 2분 [가정](ADR-0109)"
         int attempt_count

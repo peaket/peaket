@@ -45,6 +45,11 @@ import { NotificationResends } from './application/notification-resends.js';
 import { NotificationDeliveries } from './application/notification-deliveries.js';
 import { NotificationTemplateSubmissions } from './application/template-submissions.js';
 import { WalletOpenReminderProducer } from './application/wallet-open-reminder.js';
+import { BroadcastPlanner } from './application/broadcast-planner.js';
+import { BroadcastJobGuard, BroadcastLoop, BroadcastSender } from './application/broadcast-sender.js';
+import { DrizzleBroadcastEvents, DrizzleBroadcastStore } from './adapters/db/drizzle-broadcast-store.js';
+import { MemoryBroadcastEvents, MemoryBroadcastStore } from './adapters/memory-broadcast-store.js';
+import type { BroadcastEvents, BroadcastStore } from './domain/broadcast-ports.js';
 import { WalletReminderGuard } from './application/wallet-reminder-guard.js';
 import { PartnerNotices } from './application/partner-notices.js';
 import { PartnerNotificationWorker } from './application/partner-notification-worker.js';
@@ -88,6 +93,8 @@ export const FAN_NOTIFY_LOOKUP = Symbol.for('peaket.notify.lookup');
 export const NOTIFICATION_INBOX_STORE = Symbol.for('peaket.notify.inbox-store');
 export const NOTIFICATION_INTAKE_WRITER = Symbol.for('peaket.notify.intake-writer');
 export const WALLET_REMINDER_SOURCE = Symbol.for('peaket.notify.wallet-reminder-source');
+export const BROADCAST_STORE = Symbol.for('peaket.notify.broadcast-store');
+export const BROADCAST_EVENTS = Symbol.for('peaket.notify.broadcast-events');
 export const PARTNER_NOTICE_STORE = Symbol.for('peaket.notify.partner-notice-store');
 export const PARTNER_INBOX_STORE = Symbol.for('peaket.notify.partner-inbox-store');
 
@@ -158,7 +165,13 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
           if (!(store instanceof MemoryFanNotifyStore)) throw new Error('메모리 알림함 쓰기는 MemoryFanNotifyStore와 함께 조립해야 합니다');
           return new MemoryNotificationIntakeWriter(store, inboxStore);
         })();
-  const events = o.storage === 'memory' ? (o.wiring?.events ?? new MemoryNotificationEventDirectory(o.catalog ?? new MemoryCatalogRepository())) : new DrizzleNotificationEventDirectory(o.appDatabase!);
+  const catalogRepo = o.catalog ?? new MemoryCatalogRepository();
+  const events = o.storage === 'memory' ? (o.wiring?.events ?? new MemoryNotificationEventDirectory(catalogRepo)) : new DrizzleNotificationEventDirectory(o.appDatabase!);
+  // 대량 발송(ADR-0557): 발송·조각은 발송기 역할(core_notify), 회차 읽기는 앱 역할(core_app) 연결이다
+  const memoryStore = store instanceof MemoryFanNotifyStore ? store : new MemoryFanNotifyStore();
+  const broadcasts: BroadcastStore = o.storage === 'memory' ? new MemoryBroadcastStore(memoryStore) : new DrizzleBroadcastStore(o.senderDatabase!);
+  const broadcastEvents: BroadcastEvents = o.storage === 'memory' ? new MemoryBroadcastEvents(catalogRepo, events, memoryStore) : new DrizzleBroadcastEvents(o.appDatabase!);
+  const broadcastSignals = o.wiring?.notifySignals ? { signals: o.wiring.notifySignals } : {};
   // 월렛 안내 후보 원천(ADR-0438 결정 8). memory·시험은 빈 원천, database는 ticket gRPC 주소가 있을 때만 잇는다(없으면 빈 원천, 시작은 막지 않는다)
   const walletReminderSource: WalletReminderSource =
     o.wiring?.walletReminderSource ??
@@ -285,6 +298,24 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
         new WalletOpenReminderProducer({ events: e, source: s, intake: i, clock: c, log: (line) => console.log(JSON.stringify(line)) }),
       inject: [FAN_NOTIFY_EVENTS, WALLET_REMINDER_SOURCE, NotificationIntake, CLOCK],
     },
+    { provide: BROADCAST_STORE, useValue: broadcasts },
+    { provide: BROADCAST_EVENTS, useValue: broadcastEvents },
+    {
+      provide: BroadcastPlanner,
+      useFactory: (s: FanNotifyStore, r: RecipientDirectory, c: Clock, k: string) =>
+        new BroadcastPlanner({ store: broadcasts, events: broadcastEvents, ledger: s, recipients: r, clock: c, slotKey: k, ...broadcastSignals, log: (line) => console.log(JSON.stringify(line)) }),
+      inject: [FAN_NOTIFY_SENDER_STORE, FAN_NOTIFY_RECIPIENTS, CLOCK, FAN_NOTIFY_OPTOUT_KEY],
+    },
+    {
+      provide: BroadcastLoop,
+      useFactory: (planner: BroadcastPlanner, s: FanNotifyStore, p: PushTransport, r: RecipientDirectory, c: Clock, k: string, v?: VapidConfig) => {
+        const log = (line: Record<string, unknown>): void => console.log(JSON.stringify(line));
+        const topicKey = o.wiring?.topicKey ?? topicKeyFromEnv(env, k);
+        const sender = new BroadcastSender({ store: broadcasts, events: broadcastEvents, ledger: s, recipients: r, push: p, ...(v ? { vapid: v } : {}), topicKey, clock: c, ...broadcastSignals, log });
+        return new BroadcastLoop({ planner, sender, clock: c, log });
+      },
+      inject: [BroadcastPlanner, FAN_NOTIFY_SENDER_STORE, FAN_NOTIFY_PUSH, FAN_NOTIFY_RECIPIENTS, CLOCK, FAN_NOTIFY_OPTOUT_KEY, { token: FAN_NOTIFY_VAPID, optional: true }],
+    },
     {
       provide: FanNotificationWorker,
       useFactory: (s: FanNotifyStore, m: MailTransport, p: PushTransport, r: RecipientDirectory, c: Clock, k: string, intake: NotificationIntake, v?: VapidConfig, guard?: WalletReminderGuard) =>
@@ -302,6 +333,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
           smsFallback: intake,
           // F-06-1-D4 예약 안내의 알림함 행을 첫 발송 시도에 만든다(core_notify 연결)
           inbox: inboxWriter,
+          broadcastGuard: new BroadcastJobGuard({ store: broadcasts, events: broadcastEvents }),
           ...(v ? { vapid: v } : {}),
           ...(guard ? { walletReminderGuard: guard } : {}),
           ...(o.wiring?.bookingNotice ? { noticeReader: o.wiring.bookingNotice } : {}),

@@ -20,6 +20,8 @@ export type EventSaleApplyResult = 'applied' | 'stale' | 'unknown';
 /** 회차 판매 상태 사본 저장소(소비자 처리기가 부른다) */
 export interface EventSaleStateStore {
   apply(e: EventSaleStatusEvent): Promise<EventSaleApplyResult>;
+  /** 지금 사본. 없으면 undefined */
+  current(eventId: string): Promise<Pick<EventSaleStatusEvent, 'status' | 'version'> | undefined>;
 }
 
 /** search_document.sale_status가 담을 수 있는 값(공개 카드 계약의 네 값 + 내부 ALL_HELD) */

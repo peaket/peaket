@@ -21,4 +21,8 @@ export class DrizzleEventSaleStateStore implements EventSaleStateStore {
     if (result === 'applied' || result === 'stale' || result === 'unknown') return result;
     throw new Error('search_apply_event_sale가 알 수 없는 값을 돌려줬다');
   }
+
+  async current(eventId: string) {
+    return rowsOf<Pick<EventSaleStatusEvent, 'status' | 'version'>>(await this.db.db.execute(sql`select status, version from event_sale_state where event_id = ${eventId}::uuid`))[0];
+  }
 }

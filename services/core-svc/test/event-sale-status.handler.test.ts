@@ -59,6 +59,10 @@ class MemoryEventSaleStateStore implements EventSaleStateStore {
     return 'applied';
   }
 
+  async current(eventId: string) {
+    return this.rows.get(eventId);
+  }
+
   statusesOf(productionId: string): EventSaleState[] {
     return [...this.rows.values()].filter((e) => this.productionOf.get(e.eventId) === productionId).map((e) => e.status);
   }

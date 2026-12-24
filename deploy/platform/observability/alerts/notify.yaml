@@ -227,6 +227,33 @@ spec:
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#9-파트너-웹훅
             dashboard_url: /d/peaket-svc-core-svc
             description: '파트너 서버가 처음과 여섯 번의 재시도에 모두 2xx를 주지 않아 웹훅이 DEAD가 됐다(notify §9). 파트너는 SCR-025에서 다시 보낼 수 있다. 여러 파트너에서 함께 나면 core-svc의 바깥 443 통신과 이름 풀기를 본다.'
+    # 오픈 알림·취소표 알림의 대량 발송(notify §4.2·§11, ADR-0557). 밀림은 파드마다 같은 표를 읽어 같은 값이라 max로, 만료는 보낸 파드만 세므로 더해서 읽는다
+    - name: notify-broadcast
+      interval: 30s
+      rules:
+        - alert: notify_broadcast_behind
+          # 보낼 때가 지난 조각이 60초 [가정] 넘게 남은 채 1분이면 SEV3
+          expr: max(notify_broadcast_behind_seconds) > 60
+          for: 1m
+          labels:
+            severity: sev3
+            kind: cause
+          annotations:
+            summary: 오픈 알림·취소표 알림 발송이 밀리고 있다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#42-대량-발송추천-적용-2026-10-30
+            dashboard_url: /d/peaket-svc-core-svc
+            description: '보낼 때가 지났는데 아무도 맡지 않은 조각이 60초 [가정]를 넘었다(notify §4.2·§11). notify_broadcast_behind_seconds의 phase·event_id로 회차를 찾고, core-svc 로그 notify-broadcast-loop-error·notify-broadcast-chunk-error를 본다. 발송기가 꺼졌는지(PEAKET_NOTIFY_WORKER·PEAKET_NOTIFY_BROADCAST), identity-svc와 core DB가 답하는지 확인한다.'
+        - alert: notify_broadcast_expired
+          expr: sum(increase(notify_broadcast_expired_total[5m])) > 0
+          for: 0m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 오픈 알림·취소표 알림을 때 안에 보내지 못한 사람이 있다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/notify.md#42-대량-발송추천-적용-2026-10-30
+            dashboard_url: /d/peaket-svc-core-svc
+            description: '쓸모 기한이 지나 보내지 않고 끝낸 조각이 있다(notify §4.2 C5·C6). 늦은 알림은 되살려 보내지 않는다. 로그 notify-broadcast-expired의 회차·단계·보내지 못한 수를 공연 기록에 남기고, 같은 때의 notify_broadcast_behind 원인을 고친다.'
     # F-06-3-notice 파트너 알림(지급 연기 메일, notify §4.16·§11 '파트너 알림 메일이 간다').
     # 게이지 둘은 파드마다 같은 원장을 읽어 같은 값을 내므로 max로 읽는다. 이름표는 severity·kind뿐이다.
     - name: notify-partner
