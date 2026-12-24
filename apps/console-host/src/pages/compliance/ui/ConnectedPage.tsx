@@ -318,6 +318,7 @@ export function ConnectedPage() {
             dueChecked: checks.dueChecked === true,
             courtWarrantAttached: checks.courtWarrantAttached === true,
           },
+          ...(checks.emergency === true ? { emergency: { basis: form.emergencyBasis ?? 'LIFE_THREAT', letterChecked: checks.letterChecked === true, identityChecked: checks.identityChecked === true } } : {}),
         };
         const issue = validateDataRequestDraft(draft);
         if (issue) {
@@ -579,6 +580,17 @@ export function ConnectedPage() {
                       await ops.createOpsComplianceDataRequestSubmission(id, d);
                     }, '제출을 기록했습니다. 제공 대장에 남고 보존 기간을 다시 셉니다.');
                   }}
+                  onDisposalDemand={(note) => {
+                    if (note.trim() === '') {
+                      setNotice({ tone: 'bad', text: '폐기를 요구한 방법과 받은 부서를 적어 주세요' });
+                      return;
+                    }
+                    const id = text(dataDetail.requestId);
+                    void run(async () => {
+                      const ops = await import('@peaket/api-client/endpoints/ops');
+                      await ops.createOpsComplianceDataRequestDisposalDemand(id, { demandedAt: new Date().toISOString(), note });
+                    }, '폐기 요구를 기록했습니다.');
+                  }}
                 />
               ) : null}
               {tab === 'incidents' && detail ? (
@@ -684,6 +696,18 @@ export function ConnectedPage() {
                       <legend className="label">법적 요건 점검표</legend>
                       {[['legalBasisChecked', '법적 근거가 정당하다'], ['purposeChecked', '요청 목적과 대상이 이어져 있다'], ['scopeChecked', '대상 범위가 목적 안이다'], ['dueChecked', '제출 기한이 적혀 있다'], ['courtWarrantAttached', '영장이나 법원 허가서를 첨부했다(신고기관의 공연법 요청이 아니면 필수)']].map(([k, l]) => <label key={k} className="check-row"><input className="ck" type="checkbox" checked={checks[k] === true} onChange={(e) => setChecks((c) => ({ ...c, [k]: e.target.checked }))} />{l}</label>)}
                     </fieldset>
+                    {(form.kind ?? 'CDR') === 'CDR' ? (
+                      <fieldset className="col" style={{ gap: 6, border: 0, padding: 0, margin: 0 }}>
+                        <legend className="label">허가서 없이 온 긴급 요청</legend>
+                        <label className="check-row"><input className="ck" type="checkbox" checked={checks.emergency === true} onChange={(e) => setChecks((c) => ({ ...c, emergency: e.target.checked }))} />법원 허가를 받을 수 없는 긴급한 사유가 있다(전기통신사업자 지위를 확인하기 전에는 서버가 받지 않습니다)</label>
+                        {checks.emergency === true ? (
+                          <>
+                            <label className="field"><span className="label">긴급 사유</span><select className="input" value={form.emergencyBasis ?? 'LIFE_THREAT'} onChange={(e) => setForm((f) => ({ ...f, emergencyBasis: e.target.value }))}><option value="LIFE_THREAT">생명·신체의 급박한 위험</option><option value="OTHER">그 밖의 긴급 사유(commander가 건마다 판단)</option></select></label>
+                            {[['letterChecked', '긴급 요청서 표지 사본을 받았다'], ['identityChecked', '요청한 사람의 신분 증표를 확인했다']].map(([k, l]) => <label key={k} className="check-row"><input className="ck" type="checkbox" checked={checks[k] === true} onChange={(e) => setChecks((c) => ({ ...c, [k]: e.target.checked }))} />{l}</label>)}
+                          </>
+                        ) : null}
+                      </fieldset>
+                    ) : null}
                   </>
                 ) : (
                   <>

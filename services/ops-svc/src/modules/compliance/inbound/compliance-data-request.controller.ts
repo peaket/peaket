@@ -13,6 +13,8 @@ import {
   CreateOpsComplianceDataRequestResponse,
   CreateOpsComplianceDataRequestSubmissionBody,
   CreateOpsComplianceDataRequestSubmissionResponse,
+  CreateOpsComplianceDataRequestDisposalDemandBody,
+  CreateOpsComplianceDataRequestDisposalDemandResponse,
   GetOpsComplianceDataRequestResponse,
   ListOpsComplianceDataRequestsQueryParams,
   ListOpsComplianceDataRequestsResponse,
@@ -123,5 +125,17 @@ export class ComplianceDataRequestController {
     @CurrentPrincipal() me: Principal,
   ) {
     return this.requests.submit(params.requestId, body, actorOf(me));
+  }
+
+  @Post(':requestId/disposal-demand')
+  @HttpCode(200)
+  @Roles(['operator', 'commander'])
+  @ContractRouteSchema({ params: RequestIdParams, body: CreateOpsComplianceDataRequestDisposalDemandBody, responses: { 200: CreateOpsComplianceDataRequestDisposalDemandResponse } })
+  async demandDisposal(
+    @ContractParams(RequestIdParams) params: z.output<typeof RequestIdParams>,
+    @ContractBody(CreateOpsComplianceDataRequestDisposalDemandBody) body: z.output<typeof CreateOpsComplianceDataRequestDisposalDemandBody>,
+    @CurrentPrincipal() me: Principal,
+  ) {
+    return this.requests.demandDisposal(params.requestId, body, actorOf(me));
   }
 }

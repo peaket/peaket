@@ -11,6 +11,7 @@
  */
 import type { DataRequestCreateChecklist } from './dataRequestCreateChecklist';
 import type { DataRequestCreateDataItemsItem } from './dataRequestCreateDataItemsItem';
+import type { DataRequestCreateEmergency } from './dataRequestCreateEmergency';
 import type { DataRequestCreateKind } from './dataRequestCreateKind';
 import type { DataRequestCreateRequester } from './dataRequestCreateRequester';
 import type { DataRequestCreateSubjectsItem } from './dataRequestCreateSubjectsItem';
@@ -60,6 +61,8 @@ export interface DataRequestCreate {
   periodTo?: string;
   /** 운영자가 단계별로 확인한 결과(docs/data.md data_request.legal_basis_checked). 앞의 넷(legalBasisChecked·purposeChecked·scopeChecked·dueChecked)은 모두 true여야 하고, courtWarrantAttached는 requester AGENCY의 kind REPORT(공연법 제4조의3 요청)가 아니면 true여야 한다(POL-025, 2026-12-24). 둘을 모두 지켜야 접수한다(control-tower §9 P1·P2) */
   checklist: DataRequestCreateChecklist;
+  /** 법원 허가를 미리 받지 못한 긴급 통신사실확인 요청(통신비밀보호법 제13조 제4항 단서, ADR-0549). kind CDR이고 courtWarrantAttached가 false일 때만 싣고, 확인 둘이 모두 true여야 한다. 전기통신사업자 지위를 확인해 설정(PEAKET_EMERGENCY_CDR)을 열기 전에는 422다 */
+  emergency?: DataRequestCreateEmergency;
   /**
      * 운영자 메모. 거부할 때 사유를 더 적는다
      * @maxLength 2000

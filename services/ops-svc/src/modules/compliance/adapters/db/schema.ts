@@ -78,6 +78,8 @@ export const dataRequest = pgTable(
     periodFrom: at('period_from'),
     periodTo: at('period_to'),
     checklist: jsonb('checklist').$type<Record<string, boolean>>().notNull(),
+    /** 허가서 없이 온 긴급 요청의 구분·확인과 폐기 요구 기록(ADR-0549). 보통 요청은 null */
+    emergency: jsonb('emergency').$type<Record<string, unknown>>(),
     legalBasisChecked: boolean('legal_basis_checked').notNull(),
     note: text('note').notNull().default(''),
     status: text('status').notNull().default('RECEIVED'),
@@ -103,6 +105,7 @@ export const dataRequest = pgTable(
     check('data_request_subjects_check', sql`jsonb_typeof(${t.subjects}) = 'array' and jsonb_array_length(${t.subjects}) between 1 and 100`),
     check('data_request_data_items_check', sql`jsonb_typeof(${t.dataItems}) = 'array' and jsonb_array_length(${t.dataItems}) between 1 and 5`),
     check('data_request_version_check', sql`${t.version} > 0`),
+    check('data_request_emergency_check', sql`${t.emergency} is null or (${t.kind} = 'CDR' and ${t.emergency} ->> 'basis' in ('LIFE_THREAT', 'OTHER'))`),
     uniqueIndex('data_request_requested_idempotency_uq').on(t.requestedBy, t.idempotencyKey),
     index('data_request_status_due_idx').on(t.status, t.dueAt),
     index('data_request_due_idx').on(t.dueAt),

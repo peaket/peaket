@@ -1991,6 +1991,14 @@ export const ListOpsComplianceDataRequestsResponse = zod.object({
   "periodFrom": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "periodTo": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "refusalReason": zod.string().nullish().describe('FULL만. 점검표가 통과하지 않았거나 제공하지 않음(DECLINE)으로 끝낸 사유'),
+  "emergency": zod.object({
+  "basis": zod.enum(['LIFE_THREAT', 'OTHER']).optional(),
+  "letterChecked": zod.boolean().optional(),
+  "identityChecked": zod.boolean().optional(),
+  "warrantReceived": zod.boolean().optional().describe('법원 허가서 원본(COURT_WARRANT)이 올라왔다'),
+  "disposalDemandedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "disposalNote": zod.string().nullish()
+}).nullish().describe('FULL만. 긴급 요청의 구분과 확인, 허가서가 올라왔는지, 폐기를 요구한 기록(ADR-0549). 보통 요청은 null'),
   "documents": zod.array(zod.object({
   "documentId": zod.uuid().optional(),
   "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
@@ -2074,6 +2082,11 @@ export const CreateOpsComplianceDataRequestBody = zod.object({
   "dueChecked": zod.boolean().describe('제출 기한이 적혀 있는지'),
   "courtWarrantAttached": zod.boolean().describe('법원 허가서(영장)가 첨부됐는지. requester AGENCY의 kind REPORT만 false여도 된다')
 }).strict().describe('운영자가 단계별로 확인한 결과(docs/data.md data_request.legal_basis_checked). 앞의 넷(legalBasisChecked·purposeChecked·scopeChecked·dueChecked)은 모두 true여야 하고, courtWarrantAttached는 requester AGENCY의 kind REPORT(공연법 제4조의3 요청)가 아니면 true여야 한다(POL-025, 2026-12-24). 둘을 모두 지켜야 접수한다(control-tower §9 P1·P2)'),
+  "emergency": zod.object({
+  "basis": zod.enum(['LIFE_THREAT', 'OTHER']).describe('LIFE_THREAT는 사람의 생명·신체에 급박한 위험, OTHER는 그 밖의 긴급 사유(commander가 건마다 판단)'),
+  "letterChecked": zod.boolean().describe('긴급 요청서 표지 사본을 받았다'),
+  "identityChecked": zod.boolean().describe('요청한 사람의 신분 증표를 확인했다')
+}).strict().optional().describe('법원 허가를 미리 받지 못한 긴급 통신사실확인 요청(통신비밀보호법 제13조 제4항 단서, ADR-0549). kind CDR이고 courtWarrantAttached가 false일 때만 싣고, 확인 둘이 모두 true여야 한다. 전기통신사업자 지위를 확인해 설정(PEAKET_EMERGENCY_CDR)을 열기 전에는 422다'),
   "note": zod.string().max(createOpsComplianceDataRequestBodyNoteMax).optional().describe('운영자 메모. 거부할 때 사유를 더 적는다')
 }).strict().describe('신고기관·수사기관 자료 요청 등록 본문(POST /v1/ops/compliance/data-requests, SCR-032). 점검표가 하나라도 통과하지 않으면(통신사실확인자료인데 법원 허가서가 없는 경우 포함) 서버가 거부 사유를 기록하고 422로 답한다. 요청서·법원 허가서 원본은 등록 뒤 …/data-requests/{requestId}/documents로 올린다. 칸은 docs/features/control-tower.md §9 \'법적 자료 요청서 검증\' 행과 POL-025다. 대상자 식별값(subjects)은 본문으로만 받고(guidelines §9) 조회만 하는 역할에는 보이지 않는다(control-tower §9 \'접근 권한 통제\'). 대상자 식별값의 종류, 길이·개수 상한은 [가정](추천 적용 2026-10-30, docs/security/asvs/control-tower.md 2.1.1, ADR-0159)')
 
@@ -2113,6 +2126,14 @@ export const GetOpsComplianceDataRequestResponse = zod.object({
   "periodFrom": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "periodTo": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "refusalReason": zod.string().nullish().describe('FULL만. 점검표가 통과하지 않았거나 제공하지 않음(DECLINE)으로 끝낸 사유'),
+  "emergency": zod.object({
+  "basis": zod.enum(['LIFE_THREAT', 'OTHER']).optional(),
+  "letterChecked": zod.boolean().optional(),
+  "identityChecked": zod.boolean().optional(),
+  "warrantReceived": zod.boolean().optional().describe('법원 허가서 원본(COURT_WARRANT)이 올라왔다'),
+  "disposalDemandedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "disposalNote": zod.string().nullish()
+}).nullish().describe('FULL만. 긴급 요청의 구분과 확인, 허가서가 올라왔는지, 폐기를 요구한 기록(ADR-0549). 보통 요청은 null'),
   "documents": zod.array(zod.object({
   "documentId": zod.uuid().optional(),
   "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
@@ -2195,6 +2216,14 @@ export const CreateOpsComplianceDataRequestExtractionRequestResponse = zod.objec
   "periodFrom": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "periodTo": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "refusalReason": zod.string().nullish().describe('FULL만. 점검표가 통과하지 않았거나 제공하지 않음(DECLINE)으로 끝낸 사유'),
+  "emergency": zod.object({
+  "basis": zod.enum(['LIFE_THREAT', 'OTHER']).optional(),
+  "letterChecked": zod.boolean().optional(),
+  "identityChecked": zod.boolean().optional(),
+  "warrantReceived": zod.boolean().optional().describe('법원 허가서 원본(COURT_WARRANT)이 올라왔다'),
+  "disposalDemandedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "disposalNote": zod.string().nullish()
+}).nullish().describe('FULL만. 긴급 요청의 구분과 확인, 허가서가 올라왔는지, 폐기를 요구한 기록(ADR-0549). 보통 요청은 null'),
   "documents": zod.array(zod.object({
   "documentId": zod.uuid().optional(),
   "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
@@ -2263,6 +2292,14 @@ export const CreateOpsComplianceDataRequestApprovalResponse = zod.object({
   "periodFrom": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "periodTo": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "refusalReason": zod.string().nullish().describe('FULL만. 점검표가 통과하지 않았거나 제공하지 않음(DECLINE)으로 끝낸 사유'),
+  "emergency": zod.object({
+  "basis": zod.enum(['LIFE_THREAT', 'OTHER']).optional(),
+  "letterChecked": zod.boolean().optional(),
+  "identityChecked": zod.boolean().optional(),
+  "warrantReceived": zod.boolean().optional().describe('법원 허가서 원본(COURT_WARRANT)이 올라왔다'),
+  "disposalDemandedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "disposalNote": zod.string().nullish()
+}).nullish().describe('FULL만. 긴급 요청의 구분과 확인, 허가서가 올라왔는지, 폐기를 요구한 기록(ADR-0549). 보통 요청은 null'),
   "documents": zod.array(zod.object({
   "documentId": zod.uuid().optional(),
   "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
@@ -2336,6 +2373,14 @@ export const CreateOpsComplianceDataRequestRejectionResponse = zod.object({
   "periodFrom": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "periodTo": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "refusalReason": zod.string().nullish().describe('FULL만. 점검표가 통과하지 않았거나 제공하지 않음(DECLINE)으로 끝낸 사유'),
+  "emergency": zod.object({
+  "basis": zod.enum(['LIFE_THREAT', 'OTHER']).optional(),
+  "letterChecked": zod.boolean().optional(),
+  "identityChecked": zod.boolean().optional(),
+  "warrantReceived": zod.boolean().optional().describe('법원 허가서 원본(COURT_WARRANT)이 올라왔다'),
+  "disposalDemandedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "disposalNote": zod.string().nullish()
+}).nullish().describe('FULL만. 긴급 요청의 구분과 확인, 허가서가 올라왔는지, 폐기를 요구한 기록(ADR-0549). 보통 요청은 null'),
   "documents": zod.array(zod.object({
   "documentId": zod.uuid().optional(),
   "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
@@ -2414,12 +2459,101 @@ export const CreateOpsComplianceDataRequestSubmissionResponse = zod.object({
   "periodFrom": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "periodTo": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "refusalReason": zod.string().nullish().describe('FULL만. 점검표가 통과하지 않았거나 제공하지 않음(DECLINE)으로 끝낸 사유'),
+  "emergency": zod.object({
+  "basis": zod.enum(['LIFE_THREAT', 'OTHER']).optional(),
+  "letterChecked": zod.boolean().optional(),
+  "identityChecked": zod.boolean().optional(),
+  "warrantReceived": zod.boolean().optional().describe('법원 허가서 원본(COURT_WARRANT)이 올라왔다'),
+  "disposalDemandedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "disposalNote": zod.string().nullish()
+}).nullish().describe('FULL만. 긴급 요청의 구분과 확인, 허가서가 올라왔는지, 폐기를 요구한 기록(ADR-0549). 보통 요청은 null'),
   "documents": zod.array(zod.object({
   "documentId": zod.uuid().optional(),
   "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
   "mediaType": zod.enum(['application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']).optional().describe('내려받기 응답의 Content-Type. 올린 원본은 늘 application/pdf이고, 제출 파일만 요청 기관의 형식에 맞춰 셋 가운데 하나다(형식 목록은 [가정, wbs 4.4.1], 추천 적용 2026-10-30, GET /v1/ops/compliance/documents/{documentId})'),
   "sizeBytes": zod.int().optional(),
   "sha256": zod.string().regex(createOpsComplianceDataRequestSubmissionResponseDocumentsItemSha256RegExp).optional(),
+  "scanStatus": zod.enum(['PENDING', 'CLEAN', 'THREAT']).optional().describe('PENDING 검사 중, CLEAN 위협 없음(내려받기 가능), THREAT 위협 발견(내려받기 막음, SEV2)'),
+  "uploadedAt": zod.iso.datetime({"offset":true}).optional()
+}).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 요청서·법원 허가서 원본과, 승인 뒤 만든 제출 파일(kind SUBMISSION_FILE)'),
+  "extraction": zod.object({
+  "dataItems": zod.array(zod.string()).optional(),
+  "periodFrom": zod.iso.datetime({"offset":true}).nullish(),
+  "periodTo": zod.iso.datetime({"offset":true}).nullish(),
+  "rowCounts": zod.record(zod.string(), zod.int()).optional().describe('항목별로 뽑힐 행 수(센 값)'),
+  "reason": zod.string().optional(),
+  "requestedAt": zod.iso.datetime({"offset":true}).optional(),
+  "requesterRole": zod.enum(['operator', 'commander']).optional(),
+  "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때')
+}).nullish().describe('FULL만. 지금의 추출 요청'),
+  "decisions": zod.array(zod.object({
+  "decision": zod.enum(['APPROVED', 'REJECTED_REVISE', 'REJECTED_DECLINE', 'EXPIRED']).optional(),
+  "deciderRole": zod.enum(['commander', 'system']).optional(),
+  "reason": zod.string().nullish(),
+  "decidedAt": zod.iso.datetime({"offset":true}).optional()
+})).optional().describe('FULL만. 승인·거부·만료 기록(시간 순)'),
+  "submission": zod.object({
+  "submittedAt": zod.iso.datetime({"offset":true}).optional(),
+  "recipient": zod.string().optional(),
+  "channel": zod.string().optional(),
+  "fileSha256": zod.string().optional()
+}).nullish().describe('FULL만. 제출 기록'),
+  "retainUntil": zod.iso.datetime({"offset":true}).optional().describe('FULL만. 보존 끝. 제출을 기록하면 제공한 날부터 다시 센다')
+}).describe('자료 요청 한 건(GET /v1/ops/compliance/data-requests·/v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 \'자료 요청의 상태\' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)')
+
+/**
+ * FR-034, POL-025, ADR-0549(소유자 결정 2026-12-24). 허가서 없이 낸 긴급 요청(SUBMITTED)에만 적는다. 법원 허가서 원본이 올라와 있거나 이미 적었으면 409다
+ * @summary 긴급 요청으로 낸 자료의 폐기 요구 기록
+ */
+export const CreateOpsComplianceDataRequestDisposalDemandParams = zod.object({
+  "requestId": zod.uuid()
+})
+
+export const createOpsComplianceDataRequestDisposalDemandBodyNoteMax = 2000;
+
+
+
+export const CreateOpsComplianceDataRequestDisposalDemandBody = zod.object({
+  "demandedAt": zod.iso.datetime({"offset":true}).describe('폐기를 요구한 시각'),
+  "note": zod.string().min(1).max(createOpsComplianceDataRequestDisposalDemandBodyNoteMax).describe('요구한 방법과 받은 부서')
+}).strict().describe('폐기 요구 기록 본문(POST /v1/ops/compliance/data-requests/{requestId}/disposal-demand, ADR-0549). 긴급 요청으로 낸 자료의 법원 허가서가 오지 않아 기관에 폐기를 요구한 사실을 적는다')
+
+export const createOpsComplianceDataRequestDisposalDemandResponseDocumentsItemSha256RegExp = new RegExp('^[0-9a-f]{64}$');
+
+
+export const CreateOpsComplianceDataRequestDisposalDemandResponse = zod.object({
+  "view": zod.enum(['SUMMARY', 'FULL']),
+  "requestId": zod.uuid(),
+  "requester": zod.enum(['AGENCY', 'POLICE']),
+  "agencyName": zod.string(),
+  "kind": zod.enum(['REPORT', 'CDR', 'SUBSCRIBER']),
+  "dueAt": zod.iso.datetime({"offset":true}).describe('요청서에 적힌 제출 기한'),
+  "status": zod.enum(['RECEIVED', 'REFUSED', 'PENDING_APPROVAL', 'APPROVED', 'EXTRACTED', 'SUBMITTED']),
+  "receivedAt": zod.iso.datetime({"offset":true}).optional().describe('FULL만'),
+  "legalBasis": zod.string().optional().describe('FULL만'),
+  "purpose": zod.string().optional().describe('FULL만'),
+  "subjects": zod.array(zod.object({
+  "kind": zod.enum(['ACCOUNT_ID', 'ORDER_NUMBER', 'PHONE', 'EMAIL']).optional(),
+  "value": zod.string().optional()
+})).optional().describe('FULL만. 요청 대상자(DataRequestCreate.subjects와 같다)'),
+  "dataItems": zod.array(zod.enum(['BOOKINGS', 'BUYER_INFO', 'ACCESS_LOGS', 'POSTS', 'SUBSCRIBER_INFO'])).optional().describe('FULL만. 요청서의 범위'),
+  "periodFrom": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
+  "periodTo": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
+  "refusalReason": zod.string().nullish().describe('FULL만. 점검표가 통과하지 않았거나 제공하지 않음(DECLINE)으로 끝낸 사유'),
+  "emergency": zod.object({
+  "basis": zod.enum(['LIFE_THREAT', 'OTHER']).optional(),
+  "letterChecked": zod.boolean().optional(),
+  "identityChecked": zod.boolean().optional(),
+  "warrantReceived": zod.boolean().optional().describe('법원 허가서 원본(COURT_WARRANT)이 올라왔다'),
+  "disposalDemandedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "disposalNote": zod.string().nullish()
+}).nullish().describe('FULL만. 긴급 요청의 구분과 확인, 허가서가 올라왔는지, 폐기를 요구한 기록(ADR-0549). 보통 요청은 null'),
+  "documents": zod.array(zod.object({
+  "documentId": zod.uuid().optional(),
+  "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
+  "mediaType": zod.enum(['application/pdf', 'text/csv', 'application/vnd.openxmlformats-officedocument.spreadsheetml.sheet']).optional().describe('내려받기 응답의 Content-Type. 올린 원본은 늘 application/pdf이고, 제출 파일만 요청 기관의 형식에 맞춰 셋 가운데 하나다(형식 목록은 [가정, wbs 4.4.1], 추천 적용 2026-10-30, GET /v1/ops/compliance/documents/{documentId})'),
+  "sizeBytes": zod.int().optional(),
+  "sha256": zod.string().regex(createOpsComplianceDataRequestDisposalDemandResponseDocumentsItemSha256RegExp).optional(),
   "scanStatus": zod.enum(['PENDING', 'CLEAN', 'THREAT']).optional().describe('PENDING 검사 중, CLEAN 위협 없음(내려받기 가능), THREAT 위협 발견(내려받기 막음, SEV2)'),
   "uploadedAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 요청서·법원 허가서 원본과, 승인 뒤 만든 제출 파일(kind SUBMISSION_FILE)'),

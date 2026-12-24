@@ -2776,6 +2776,7 @@ erDiagram
         jsonb checklist "legalBasisChecked·purposeChecked·scopeChecked·dueChecked·courtWarrantAttached"
         text note "운영자 메모(2,000자 이하)"
         bool legal_basis_checked "점검표의 법적 근거 확인. checklist.legalBasisChecked와 같다"
+        jsonb emergency "NULL 허용. 허가서 없이 온 긴급 통신사실확인 요청의 구분(LIFE_THREAT|OTHER)·확인 둘·폐기 요구 기록(ADR-0549)"
         text status "RECEIVED|REFUSED|PENDING_APPROVAL|APPROVED|EXTRACTED|SUBMITTED. 전이는 docs/features/control-tower.md §9 '자료 요청의 상태' P1~P8(open-items 68번, 추천 적용 2026-10-30)"
         text refusal_reason "점검표 실패 또는 제공하지 않음(DECLINE) 사유. FULL만"
         jsonb extraction_scope "추출 요청의 항목·기간·사유와 항목별 행 수. 대상자는 요청서 그대로"

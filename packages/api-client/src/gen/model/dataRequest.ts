@@ -12,6 +12,7 @@
 import type { ComplianceDocument } from './complianceDocument';
 import type { DataRequestDataItemsItem } from './dataRequestDataItemsItem';
 import type { DataRequestDecisionsItem } from './dataRequestDecisionsItem';
+import type { DataRequestEmergency } from './dataRequestEmergency';
 import type { DataRequestExtraction } from './dataRequestExtraction';
 import type { DataRequestKind } from './dataRequestKind';
 import type { DataRequestRequester } from './dataRequestRequester';
@@ -57,6 +58,11 @@ export interface DataRequest {
      * @nullable
      */
   refusalReason?: string | null;
+  /**
+     * FULL만. 긴급 요청의 구분과 확인, 허가서가 올라왔는지, 폐기를 요구한 기록(ADR-0549). 보통 요청은 null
+     * @nullable
+     */
+  emergency?: DataRequestEmergency;
   /** FULL만. 요청서·법원 허가서 원본과, 승인 뒤 만든 제출 파일(kind SUBMISSION_FILE) */
   documents?: ComplianceDocument[];
   /**

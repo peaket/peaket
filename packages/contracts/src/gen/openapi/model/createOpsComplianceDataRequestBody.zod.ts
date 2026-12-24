@@ -49,6 +49,11 @@ export const CreateOpsComplianceDataRequestBody = zod.object({
   "dueChecked": zod.boolean().describe('제출 기한이 적혀 있는지'),
   "courtWarrantAttached": zod.boolean().describe('법원 허가서(영장)가 첨부됐는지. requester AGENCY의 kind REPORT만 false여도 된다')
 }).strict().describe('운영자가 단계별로 확인한 결과(docs/data.md data_request.legal_basis_checked). 앞의 넷(legalBasisChecked·purposeChecked·scopeChecked·dueChecked)은 모두 true여야 하고, courtWarrantAttached는 requester AGENCY의 kind REPORT(공연법 제4조의3 요청)가 아니면 true여야 한다(POL-025, 2026-12-24). 둘을 모두 지켜야 접수한다(control-tower §9 P1·P2)'),
+  "emergency": zod.object({
+  "basis": zod.enum(['LIFE_THREAT', 'OTHER']).describe('LIFE_THREAT는 사람의 생명·신체에 급박한 위험, OTHER는 그 밖의 긴급 사유(commander가 건마다 판단)'),
+  "letterChecked": zod.boolean().describe('긴급 요청서 표지 사본을 받았다'),
+  "identityChecked": zod.boolean().describe('요청한 사람의 신분 증표를 확인했다')
+}).strict().optional().describe('법원 허가를 미리 받지 못한 긴급 통신사실확인 요청(통신비밀보호법 제13조 제4항 단서, ADR-0549). kind CDR이고 courtWarrantAttached가 false일 때만 싣고, 확인 둘이 모두 true여야 한다. 전기통신사업자 지위를 확인해 설정(PEAKET_EMERGENCY_CDR)을 열기 전에는 422다'),
   "note": zod.string().max(createOpsComplianceDataRequestBodyNoteMax).optional().describe('운영자 메모. 거부할 때 사유를 더 적는다')
 }).strict().describe('신고기관·수사기관 자료 요청 등록 본문(POST /v1/ops/compliance/data-requests, SCR-032). 점검표가 하나라도 통과하지 않으면(통신사실확인자료인데 법원 허가서가 없는 경우 포함) 서버가 거부 사유를 기록하고 422로 답한다. 요청서·법원 허가서 원본은 등록 뒤 …/data-requests/{requestId}/documents로 올린다. 칸은 docs/features/control-tower.md §9 \'법적 자료 요청서 검증\' 행과 POL-025다. 대상자 식별값(subjects)은 본문으로만 받고(guidelines §9) 조회만 하는 역할에는 보이지 않는다(control-tower §9 \'접근 권한 통제\'). 대상자 식별값의 종류, 길이·개수 상한은 [가정](추천 적용 2026-10-30, docs/security/asvs/control-tower.md 2.1.1, ADR-0159)')
 

@@ -22,6 +22,7 @@ import {
   type DataItemKind,
   type DataRequestChecklist,
   type DataRequestDecisionRecord,
+  type DataRequestEmergencyInput,
   type DataRequestExtraction,
   type DataRequestKind,
   type DataRequestRecord,
@@ -61,6 +62,7 @@ export interface DataRequestCreateInput {
   readonly periodFrom?: string;
   readonly periodTo?: string;
   readonly checklist: DataRequestChecklist;
+  readonly emergency?: DataRequestEmergencyInput;
   readonly note?: string;
 }
 
@@ -95,6 +97,8 @@ export interface DataRequestsDeps {
   readonly extractSignals?: DataRequestExtractSignals;
   /** 관리 계정 개인정보 열람 기록(대상자 식별값이 든 상세 열람). 앱 조립이 넘긴다. 없으면(앱 조립 밖 시험) 기록하지 않는다 */
   readonly dataAccess?: AdminDataAccessStore;
+  /** 전기통신사업자 지위를 확인해 긴급 통신사실확인 요청을 열었는가(PEAKET_EMERGENCY_CDR). 없으면 닫힘(ADR-0549) */
+  readonly emergencyOpen?: boolean;
 }
 
 /** 다시 뽑기 한 바퀴의 결과. picked는 선점에 이긴 건 수이고, 그 가운데 EXTRACTED가 된 것과 APPROVED에 남은 것으로 나뉜다 */
@@ -136,7 +140,10 @@ export class DataRequests {
       return { requestId: existing.requestId, status: 'RECEIVED', ...(existing.retainUntilMs !== undefined ? { retainUntil: isoOf(existing.retainUntilMs) } : {}) };
     }
 
-    const failures = [...checklistFailures(input.checklist, input.kind, input.requester), ...legalBasisFailures(input.legalBasis)];
+    const failures = [
+      ...checklistFailures(input.checklist, input.kind, input.requester, { ...(input.emergency ? { emergency: input.emergency } : {}), emergencyOpen: this.d.emergencyOpen === true }),
+      ...legalBasisFailures(input.legalBasis),
+    ];
     if (failures.length > 0) {
       await emit(this.d.audit, {
         action: 'DATA_REQUEST_REFUSED',
@@ -177,6 +184,7 @@ export class DataRequests {
       ...(input.periodFrom ? { periodFromMs: Date.parse(input.periodFrom) } : {}),
       ...(input.periodTo ? { periodToMs: Date.parse(input.periodTo) } : {}),
       checklist: { ...input.checklist },
+      ...(input.emergency ? { emergency: { ...input.emergency } } : {}),
       note: cleanDataRequestText(input.note ?? ''),
       status: 'RECEIVED',
       ...(retain !== undefined ? { retainUntilMs: retain } : {}),
@@ -198,7 +206,7 @@ export class DataRequests {
       actorId: actor.accountId,
       role: actor.role,
       atMs: now,
-      detail: { kind: request.kind, requester: request.requester, dueAt: isoOf(request.dueAtMs) },
+      detail: { kind: request.kind, requester: request.requester, dueAt: isoOf(request.dueAtMs), ...(request.emergency ? { emergency: request.emergency.basis } : {}) },
     });
     return { requestId: request.requestId, status: 'RECEIVED', ...(request.retainUntilMs !== undefined ? { retainUntil: isoOf(request.retainUntilMs) } : {}) };
   }
@@ -326,6 +334,7 @@ export class DataRequests {
     if (!request) throw notFound();
     request = await this.#expireIfDue(request);
     if (request.status !== 'PENDING_APPROVAL' || !request.extraction) throw stateConflict(`승인 대기(PENDING_APPROVAL)만 승인할 수 있습니다(지금 ${request.status})`);
+    if (request.emergency && this.d.emergencyOpen !== true) throw stateConflict('긴급 요청이 닫혀 있습니다(전기통신사업자 지위 확인 전)');
     if (request.extraction.requestedBy === actor.accountId) throw selfApproval();
 
     const now = this.d.clock.now();
@@ -416,6 +425,22 @@ export class DataRequests {
       atMs: now,
       detail: { recipient, submittedAt: isoOf(submittedAtMs) },
     });
+    return this.#view(next, actor.role);
+  }
+
+  /** 긴급 요청으로 낸 자료의 허가서가 오지 않아 기관에 폐기를 요구한 사실을 적는다(ADR-0549 결정 4). 허가서 원본(COURT_WARRANT)을 올린 건에는 쓰지 않는다 */
+  async demandDisposal(requestId: string, input: { readonly demandedAt: string; readonly note: string }, actor: ComplianceOperatorActor): Promise<unknown> {
+    const request = await this.d.records.findDataRequest(requestId);
+    if (!request) throw notFound();
+    if (!request.emergency || request.status !== 'SUBMITTED') throw stateConflict('허가서 없이 낸 긴급 요청(SUBMITTED)에만 폐기 요구를 적을 수 있습니다');
+    if (request.emergency.disposalDemandedAtMs !== undefined) throw stateConflict('이미 폐기를 요구했습니다');
+    if ((await this.d.records.documentsOfOwners('DATA_REQUEST', [requestId])).some((d) => d.kind === 'COURT_WARRANT')) throw stateConflict('법원 허가서가 이미 올라와 있습니다');
+    const note = cleanDataRequestText(input.note);
+    if (!note) throw invalidBody('폐기를 요구한 내용은 비울 수 없습니다');
+    const now = this.d.clock.now();
+    const next: DataRequestRecord = { ...request, emergency: { ...request.emergency, disposalDemandedAtMs: Date.parse(input.demandedAt), disposalNote: note }, version: request.version + 1, updatedAtMs: now };
+    if (!(await this.d.records.saveDataRequest(next, request.version))) throw stateConflict('다른 요청이 먼저 처리했습니다');
+    await emit(this.d.audit, { action: 'DATA_REQUEST_DISPOSAL_DEMANDED', recordId: requestId, actorId: actor.accountId, role: actor.role, atMs: now, detail: { demandedAt: input.demandedAt } });
     return this.#view(next, actor.role);
   }
 

@@ -31,6 +31,22 @@ export interface DataRequestChecklist {
   readonly courtWarrantAttached: boolean;
 }
 
+/** 법원 허가를 미리 받지 못한 긴급 통신사실확인 요청(통신비밀보호법 §13④ 단서, POL-025, ADR-0549) */
+export const DATA_REQUEST_EMERGENCY_BASES = ['LIFE_THREAT', 'OTHER'] as const;
+export interface DataRequestEmergencyInput {
+  /** LIFE_THREAT는 사람의 생명·신체에 급박한 위험(같은 법 시행령 §41①), OTHER는 commander가 건마다 판단한다 */
+  readonly basis: (typeof DATA_REQUEST_EMERGENCY_BASES)[number];
+  /** 긴급 요청서 표지 사본을 받았다 */
+  readonly letterChecked: boolean;
+  /** 요청한 사람의 신분 증표를 확인했다 */
+  readonly identityChecked: boolean;
+}
+export interface DataRequestEmergency extends DataRequestEmergencyInput {
+  /** 허가서가 오지 않아 기관에 폐기를 요구한 기록 */
+  readonly disposalDemandedAtMs?: number;
+  readonly disposalNote?: string;
+}
+
 /** 승인 대기 중인 추출 요청의 범위. 대상자는 요청서 그대로이고 더할 수 없다 */
 export interface DataRequestExtraction {
   readonly dataItems: readonly DataItemKind[];
@@ -65,6 +81,7 @@ export interface DataRequestRecord {
   readonly periodFromMs?: number;
   readonly periodToMs?: number;
   readonly checklist: DataRequestChecklist;
+  readonly emergency?: DataRequestEmergency;
   readonly note: string;
   readonly status: DataRequestStatus;
   readonly refusalReason?: string;
@@ -137,13 +154,23 @@ export function warrantRequired(kind: DataRequestKind, requester: DataRequestReq
 }
 
 /** 앞의 네 점검이 모두 참이어야 하고, 신고기관의 공연법 요청이 아니면 영장·법원 허가서도 첨부돼야 접수한다(control-tower §9 P1·P2) */
-export function checklistFailures(checklist: DataRequestChecklist, kind: DataRequestKind, requester: DataRequestRequester): string[] {
+export function checklistFailures(
+  checklist: DataRequestChecklist,
+  kind: DataRequestKind,
+  requester: DataRequestRequester,
+  o: { readonly emergency?: DataRequestEmergencyInput; readonly emergencyOpen?: boolean } = {},
+): string[] {
   const failures: string[] = [];
   if (!checklist.legalBasisChecked) failures.push('legalBasisChecked');
   if (!checklist.purposeChecked) failures.push('purposeChecked');
   if (!checklist.scopeChecked) failures.push('scopeChecked');
   if (!checklist.dueChecked) failures.push('dueChecked');
-  if (warrantRequired(kind, requester) && !checklist.courtWarrantAttached) failures.push('courtWarrantAttached');
+  if (o.emergency) {
+    if (o.emergencyOpen !== true) failures.push('emergencyClosed');
+    if (kind !== 'CDR' || checklist.courtWarrantAttached) failures.push('emergencyNotApplicable');
+    if (!o.emergency.letterChecked) failures.push('emergencyLetterChecked');
+    if (!o.emergency.identityChecked) failures.push('emergencyIdentityChecked');
+  } else if (warrantRequired(kind, requester) && !checklist.courtWarrantAttached) failures.push('courtWarrantAttached');
   return failures;
 }
 

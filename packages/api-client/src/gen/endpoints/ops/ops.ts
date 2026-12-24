@@ -143,6 +143,7 @@ import type {
   CsCasePage,
   DataRequest,
   DataRequestCreate,
+  DataRequestDisposalDemandCreate,
   DataRequestExtractionCreate,
   DataRequestPage,
   DataRequestRejectionCreate,
@@ -6274,6 +6275,127 @@ export const useCreateOpsComplianceDataRequestSubmission = <TError = ErrorType<P
         TContext
       > => {
       return useMutation(getCreateOpsComplianceDataRequestSubmissionMutationOptions(options), queryClient);
+    }
+    export type createOpsComplianceDataRequestDisposalDemandResponse200 = {
+  data: DataRequest
+  status: 200
+}
+
+export type createOpsComplianceDataRequestDisposalDemandResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsComplianceDataRequestDisposalDemandResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsComplianceDataRequestDisposalDemandResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsComplianceDataRequestDisposalDemandResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsComplianceDataRequestDisposalDemandResponseSuccess = (createOpsComplianceDataRequestDisposalDemandResponse200) & {
+  headers: Headers;
+};
+export type createOpsComplianceDataRequestDisposalDemandResponseError = (createOpsComplianceDataRequestDisposalDemandResponse400 | createOpsComplianceDataRequestDisposalDemandResponse403 | createOpsComplianceDataRequestDisposalDemandResponse404 | createOpsComplianceDataRequestDisposalDemandResponse409) & {
+  headers: Headers;
+};
+
+export const getCreateOpsComplianceDataRequestDisposalDemandUrl = (requestId: string,) => {
+
+
+
+
+  return `/v1/ops/compliance/data-requests/${encodeURIComponent(String(requestId))}/disposal-demand`
+}
+
+/**
+ * FR-034, POL-025, ADR-0549(소유자 결정 2026-12-24). 허가서 없이 낸 긴급 요청(SUBMITTED)에만 적는다. 법원 허가서 원본이 올라와 있거나 이미 적었으면 409다
+ * @summary 긴급 요청으로 낸 자료의 폐기 요구 기록
+ */
+export const createOpsComplianceDataRequestDisposalDemand = async (requestId: string,
+    dataRequestDisposalDemandCreate: DataRequestDisposalDemandCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsComplianceDataRequestDisposalDemandResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsComplianceDataRequestDisposalDemandResponseSuccess>(getCreateOpsComplianceDataRequestDisposalDemandUrl(requestId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(dataRequestDisposalDemandCreate)
+  }
+);}
+
+
+
+
+
+export const getCreateOpsComplianceDataRequestDisposalDemandMutationKey = () => ['createOpsComplianceDataRequestDisposalDemand'] as const;
+
+export const getCreateOpsComplianceDataRequestDisposalDemandMutationOptions = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsComplianceDataRequestDisposalDemand>>, TError,CreateOpsComplianceDataRequestDisposalDemandMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createOpsComplianceDataRequestDisposalDemand>>, TError,CreateOpsComplianceDataRequestDisposalDemandMutationVariables, TContext> => {
+
+const mutationKey = getCreateOpsComplianceDataRequestDisposalDemandMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsComplianceDataRequestDisposalDemand>>, CreateOpsComplianceDataRequestDisposalDemandMutationVariables> = (props) => {
+          const {requestId,data} = props ?? {};
+
+          return  createOpsComplianceDataRequestDisposalDemand(requestId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateOpsComplianceDataRequestDisposalDemandMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsComplianceDataRequestDisposalDemand>>>
+    export type CreateOpsComplianceDataRequestDisposalDemandMutationBody = BodyType<DataRequestDisposalDemandCreate>
+    export type CreateOpsComplianceDataRequestDisposalDemandMutationError = ErrorType<ProblemResponse>
+    export type CreateOpsComplianceDataRequestDisposalDemandMutationVariables = {requestId: string;data: BodyType<DataRequestDisposalDemandCreate>}
+
+    /**
+ * @summary 긴급 요청으로 낸 자료의 폐기 요구 기록
+ */
+export const useCreateOpsComplianceDataRequestDisposalDemand = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsComplianceDataRequestDisposalDemand>>, TError,CreateOpsComplianceDataRequestDisposalDemandMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createOpsComplianceDataRequestDisposalDemand>>,
+        TError,
+        CreateOpsComplianceDataRequestDisposalDemandMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateOpsComplianceDataRequestDisposalDemandMutationOptions(options), queryClient);
     }
     export type createOpsComplianceDataRequestDocumentResponse201 = {
   data: ComplianceDocument

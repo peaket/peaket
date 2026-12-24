@@ -18,6 +18,7 @@ export function DataRequestPanel({
   onApprove,
   onReject,
   onSubmit,
+  onDisposalDemand,
 }: {
   role: ComplianceRole;
   layout: ComplianceLayout;
@@ -28,7 +29,10 @@ export function DataRequestPanel({
   onApprove: () => void;
   onReject: (outcome: 'REVISE' | 'DECLINE', reason: string) => void;
   onSubmit: (d: { submittedAt: string; recipient: string; channel: string; fileSha256: string }) => void;
+  onDisposalDemand?: (note: string) => void;
 }) {
+  const [disposalNote, setDisposalNote] = useState('');
+  const emergency = obj(request.emergency);
   const view = listViewOf(request);
   const summary = view === 'SUMMARY';
   const a = actionAvailability({ role, tab: 'requests', layout, view, detail: request });
@@ -140,6 +144,21 @@ export function DataRequestPanel({
               제출 기록
             </button>
           </div>
+          {text(emergency.basis) ? (
+            <div className="col card-flat pad" style={{ gap: 8 }}>
+              <h4 className="eyebrow">허가서 없이 온 긴급 요청</h4>
+              <p className="t-sm">{emergency.basis === 'LIFE_THREAT' ? '생명·신체의 급박한 위험' : '그 밖의 긴급 사유. commander가 이 건의 사유를 보고 판단합니다'}</p>
+              <p className="t-sm">{emergency.warrantReceived === true ? '법원 허가서 원본이 올라왔습니다' : '법원 허가서가 아직 없습니다. 오면 원본을 올려 주세요'}</p>
+              {text(emergency.disposalDemandedAt) ? (
+                <p className="t-sm">폐기 요구 기록: {text(emergency.disposalNote)}</p>
+              ) : status === 'SUBMITTED' && emergency.warrantReceived !== true && role !== 'viewer' && !phone ? (
+                <>
+                  <label className="field"><span className="label">폐기를 요구한 방법과 받은 부서</span><textarea className="input" value={disposalNote} maxLength={2000} disabled={busy} onChange={(e) => setDisposalNote(e.target.value)} /></label>
+                  <button className="btn btn-outline" type="button" disabled={busy} onClick={() => onDisposalDemand?.(disposalNote)}>폐기 요구 기록</button>
+                </>
+              ) : null}
+            </div>
+          ) : null}
         </>
       ) : (
         <p className="t-sm muted">건 요약만 보이는 역할입니다. 대상자·범위·제출 파일은 표시하지 않습니다.</p>

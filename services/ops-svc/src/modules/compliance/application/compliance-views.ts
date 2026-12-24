@@ -51,6 +51,14 @@ export interface DataRequestFullView extends Omit<DataRequestSummaryView, 'view'
   readonly periodFrom: string | null;
   readonly periodTo: string | null;
   readonly refusalReason: string | null;
+  readonly emergency: {
+    readonly basis: NonNullable<DataRequestRecord['emergency']>['basis'];
+    readonly letterChecked: boolean;
+    readonly identityChecked: boolean;
+    readonly warrantReceived: boolean;
+    readonly disposalDemandedAt: string | null;
+    readonly disposalNote: string | null;
+  } | null;
   readonly documents: readonly ComplianceDocumentView[];
   readonly extraction: {
     readonly dataItems: readonly string[];
@@ -120,6 +128,16 @@ export function dataRequestFullView(
     periodFrom: isoOrNull(r.periodFromMs),
     periodTo: isoOrNull(r.periodToMs),
     refusalReason: r.refusalReason ?? null,
+    emergency: r.emergency
+      ? {
+          basis: r.emergency.basis,
+          letterChecked: r.emergency.letterChecked,
+          identityChecked: r.emergency.identityChecked,
+          warrantReceived: o.documents.some((d) => d.kind === 'COURT_WARRANT'),
+          disposalDemandedAt: isoOrNull(r.emergency.disposalDemandedAtMs),
+          disposalNote: r.emergency.disposalNote ?? null,
+        }
+      : null,
     documents: o.documents.map(documentView),
     extraction: x
       ? {

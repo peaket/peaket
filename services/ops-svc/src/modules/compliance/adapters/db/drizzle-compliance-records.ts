@@ -54,6 +54,7 @@ const requestOf = (r: RequestRow): DataRequestRecord => {
     ...(r.periodFrom ? { periodFromMs: r.periodFrom.getTime() } : {}),
     ...(r.periodTo ? { periodToMs: r.periodTo.getTime() } : {}),
     checklist: r.checklist as unknown as DataRequestRecord['checklist'],
+    ...(r.emergency ? { emergency: r.emergency as unknown as NonNullable<DataRequestRecord['emergency']> } : {}),
     note: r.note,
     status: r.status as DataRequestRecord['status'],
     ...(r.refusalReason ? { refusalReason: r.refusalReason } : {}),
@@ -213,6 +214,7 @@ export class DrizzleComplianceRecords implements ComplianceRecordsStore, DataReq
       periodFrom: at(r.periodFromMs),
       periodTo: at(r.periodToMs),
       checklist: { ...r.checklist },
+      emergency: r.emergency ? { ...r.emergency } : null,
       legalBasisChecked: r.checklist.legalBasisChecked,
       note: r.note,
       status: r.status,
@@ -269,6 +271,7 @@ export class DrizzleComplianceRecords implements ComplianceRecordsStore, DataReq
         submissionSha256: next.submissionSha256 ? Buffer.from(next.submissionSha256) : null,
         submittedAt: at(next.submittedAtMs),
         retainUntil: at(next.retainUntilMs),
+        emergency: next.emergency ? { ...next.emergency } : null,
         version: next.version,
         updatedAt: new Date(next.updatedAtMs),
       })

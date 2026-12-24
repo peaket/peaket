@@ -77,6 +77,7 @@ export type OperationId =
   | 'createOpsComplianceAccessReviewCompletion'
   | 'createOpsComplianceDataRequest'
   | 'createOpsComplianceDataRequestApproval'
+  | 'createOpsComplianceDataRequestDisposalDemand'
   | 'createOpsComplianceDataRequestDocument'
   | 'createOpsComplianceDataRequestExtractionRequest'
   | 'createOpsComplianceDataRequestRejection'
@@ -548,6 +549,7 @@ export const OPERATIONS = {
   createOpsComplianceAccessReviewCompletion: {operationId: "createOpsComplianceAccessReviewCompletion",method: "POST",path: "/v1/ops/compliance/access-reviews/{reviewId}/completion",host: "ops-api",kind: "write",cookie: true},
   createOpsComplianceDataRequest: {operationId: "createOpsComplianceDataRequest",method: "POST",path: "/v1/ops/compliance/data-requests",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsComplianceDataRequestApproval: {operationId: "createOpsComplianceDataRequestApproval",method: "POST",path: "/v1/ops/compliance/data-requests/{requestId}/approvals",host: "ops-api",kind: "write",cookie: true},
+  createOpsComplianceDataRequestDisposalDemand: {operationId: "createOpsComplianceDataRequestDisposalDemand",method: "POST",path: "/v1/ops/compliance/data-requests/{requestId}/disposal-demand",host: "ops-api",kind: "write",cookie: true},
   createOpsComplianceDataRequestDocument: {operationId: "createOpsComplianceDataRequestDocument",method: "POST",path: "/v1/ops/compliance/data-requests/{requestId}/documents",host: "ops-api",kind: "upload",cookie: true},
   createOpsComplianceDataRequestExtractionRequest: {operationId: "createOpsComplianceDataRequestExtractionRequest",method: "POST",path: "/v1/ops/compliance/data-requests/{requestId}/extraction-requests",host: "ops-api",kind: "write",cookie: true},
   createOpsComplianceDataRequestRejection: {operationId: "createOpsComplianceDataRequestRejection",method: "POST",path: "/v1/ops/compliance/data-requests/{requestId}/rejections",host: "ops-api",kind: "write",cookie: true},

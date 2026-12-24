@@ -282,6 +282,9 @@ describe('/v1/ops/compliance/data-requests', () => {
       expect((await post('/v1/ops/compliance/data-requests', operator, body({ ...over, checklist: noWarrant }))).statusCode, JSON.stringify(over)).toBe(status);
     }
 
+    // 설정을 열지 않은 조립은 긴급 요청도 받지 않는다(ADR-0549, 기본 닫힘)
+    expect((await post('/v1/ops/compliance/data-requests', operator, body({ checklist: noWarrant, emergency: { basis: 'LIFE_THREAT', letterChecked: true, identityChecked: true } }))).statusCode).toBe(422);
+
     const first = await post('/v1/ops/compliance/data-requests', operator, body(), { 'idempotency-key': key });
     expect(first.statusCode).toBe(201);
     const replay = await post('/v1/ops/compliance/data-requests', operator, body(), { 'idempotency-key': key });

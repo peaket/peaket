@@ -73,6 +73,8 @@ export interface CompliancePortsWiring {
   readonly extractSignals?: DataRequestExtractSignals;
   /** 관제 경보(보안 사고 등록 SEV1, 악성 원본 SEV2). 앱 조립이 넘긴다. 없으면 열지 않는다 */
   readonly alerts?: ComplianceAlerts;
+  /** 긴급 통신사실확인 요청을 여는가. 없으면 환경 값 PEAKET_EMERGENCY_CDR이 'open'일 때만 연다(기본 닫힘, ADR-0549) */
+  readonly emergencyOpen?: boolean;
 }
 
 export interface MemoryComplianceWiring extends CompliancePortsWiring {
@@ -99,6 +101,7 @@ export class ComplianceModule {
     const authorityData = o.authorityData ?? new UnavailableAuthorityData();
     const authorityExtractor = o.authorityExtractor ?? new UnavailableAuthorityExtractor();
     const demoMode = o.demoMode === true;
+    const emergencyOpen = o.emergencyOpen ?? process.env.PEAKET_EMERGENCY_CDR?.trim() === 'open';
     const providers: Provider[] = [
       { provide: COMPLIANCE_STORE, useValue: store },
       { provide: COMPLIANCE_CORE, useValue: core },
@@ -148,6 +151,7 @@ export class ComplianceModule {
             dataCounter: d,
             extractor: x,
             blobs: b,
+            emergencyOpen,
             ...(signals ? { extractSignals: signals } : {}),
             ...(access ? { dataAccess: access } : {}),
           }),

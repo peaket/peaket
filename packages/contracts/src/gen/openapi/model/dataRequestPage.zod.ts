@@ -33,6 +33,14 @@ export const DataRequestPage = zod.object({
   "periodFrom": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "periodTo": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
   "refusalReason": zod.string().nullish().describe('FULL만. 점검표가 통과하지 않았거나 제공하지 않음(DECLINE)으로 끝낸 사유'),
+  "emergency": zod.object({
+  "basis": zod.enum(['LIFE_THREAT', 'OTHER']).optional(),
+  "letterChecked": zod.boolean().optional(),
+  "identityChecked": zod.boolean().optional(),
+  "warrantReceived": zod.boolean().optional().describe('법원 허가서 원본(COURT_WARRANT)이 올라왔다'),
+  "disposalDemandedAt": zod.iso.datetime({"offset":true}).nullish(),
+  "disposalNote": zod.string().nullish()
+}).nullish().describe('FULL만. 긴급 요청의 구분과 확인, 허가서가 올라왔는지, 폐기를 요구한 기록(ADR-0549). 보통 요청은 null'),
   "documents": zod.array(zod.object({
   "documentId": zod.uuid().optional(),
   "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),

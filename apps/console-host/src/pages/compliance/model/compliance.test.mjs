@@ -140,6 +140,12 @@ test('F-03-7 T8 FR-034-1 점검표 넷이 참이고, 신고기관의 공연법 �
   assert.equal(validateDataRequestDraft({ ...ok, requester: 'AGENCY', kind: 'REPORT', checklist: noWarrant }), null, '신고기관의 공연법 요청은 허가서가 없어도 된다');
   for (const v of [{ kind: 'SUBSCRIBER' }, { kind: 'REPORT' }, { kind: 'SUBSCRIBER', requester: 'AGENCY' }]) assert.match(validateDataRequestDraft({ ...ok, ...v, checklist: noWarrant }), /영장/, JSON.stringify(v));
   assert.match(validateDataRequestDraft({ ...ok, subjects: [] }), /대상자/);
+  // 긴급 요청(ADR-0549): 통신사실확인자료이고 확인 둘을 마쳤을 때만 허가서 없이 보낸다
+  const emergency = { basis: 'LIFE_THREAT', letterChecked: true, identityChecked: true };
+  assert.equal(validateDataRequestDraft({ ...ok, checklist: noWarrant, emergency }), null);
+  assert.match(validateDataRequestDraft({ ...ok, checklist: noWarrant, emergency: { ...emergency, identityChecked: false } }), /신분 증표/);
+  assert.match(validateDataRequestDraft({ ...ok, checklist: noWarrant, emergency: { ...emergency, letterChecked: false } }), /표지 사본/);
+  assert.match(validateDataRequestDraft({ ...ok, kind: 'SUBSCRIBER', checklist: noWarrant, emergency }), /통신사실확인자료에만/);
 });
 
 test('C-T74 ①② 등록 화면은 수사협조 공문만 적힌 근거와 형사소송법 제215조 제1항을 보내기 전에 막고 고칠 조항을 알린다', async () => {
