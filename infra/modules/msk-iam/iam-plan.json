@@ -16,6 +16,15 @@
       "clusters": {
         "trade-control": [
           {
+            "topic": "audit.data-erased",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
             "topic": "trade.orders",
             "actions": [
               "Connect",

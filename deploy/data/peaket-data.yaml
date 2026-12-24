@@ -337,9 +337,9 @@ mskIam:
           action: sts:AssumeRole
         permissions:
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:WriteData, kafka-cluster:WriteDataIdempotently]
-            resources: [cluster:trade-control, topic:trade.orders, topic:trade.seats, topic:trade.purchase-sessions]
+            resources: [cluster:trade-control, topic:audit.data-erased, topic:trade.orders, topic:trade.seats, topic:trade.purchase-sessions]
       sessionName: purchase-svc-outbox-relay-<env>
-      writeTopics: [trade.orders, trade.seats, trade.purchase-sessions]
+      writeTopics: [audit.data-erased, trade.orders, trade.seats, trade.purchase-sessions]
       readTopics: []
       consumerGroups: []
     - name: purchase-svc

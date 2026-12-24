@@ -5,6 +5,7 @@
 // - 기록에는 이름·연락처 같은 원문을 넣지 않는다. ID도 꼴이 맞아야 받는다.
 // 새 파기를 더하면 여기에 대상을 더하고, 지우는 자리에서 erasureMessages를 부르고, tools/ci/erasure-coverage.json에 적는다.
 import { createHash } from 'node:crypto';
+import { sql, type SQL } from 'drizzle-orm';
 import type { Clock } from './clock.js';
 import type { Database, DbTransaction } from './database.js';
 import { type OutboxMessage, writeOutbox } from './outbox.js';
@@ -29,6 +30,8 @@ interface ErasureStep {
 
 export interface ErasureTarget {
   refKind: ErasureRefKind;
+  /** ROW인데 기본 키가 UUID 하나가 아닐 때의 꼴 */
+  refShape?: RegExp;
   steps: readonly ErasureStep[];
 }
 
@@ -46,6 +49,30 @@ const clear = (table: string, set: string, where: string): ErasureStep => ({
 });
 const byId = (table: string, key = 'id') => del(table, `${key} = any($1::uuid[])`);
 const byAccount = (table: string) => byId(table, 'account_id');
+
+const UUID_TEXT = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
+const yearsAfter = (at: string, years: number) => `(${at} at time zone 'UTC' + interval '${years} years') at time zone 'UTC'`;
+
+/** 주문의 5년을 세는 때: 만든 때와 마지막 상태 변화 가운데 늦은 때(취소·환불 기록도 5년을 채운다) */
+const ORDER_KEEP_FROM = 'greatest(o.created_at, (select max(e.occurred_at) from order_event e where e.order_id = o.id))';
+/** 굿즈 주문의 5년을 세는 때: 주문·배송·수령·반품·환급 가운데 가장 늦은 때 */
+const MERCH_KEEP_FROM = `greatest(o.ordered_at,
+  (select max(greatest(i.shipped_at, i.delivered_at, i.picked_up_at, i.return_resolved_at)) from merch_order_item i where i.order_id = o.id),
+  (select max(r.updated_at) from merch_refund r where r.order_id = o.id))`;
+const HAS_BUYER = '(buyer_name is not null or buyer_phone is not null)';
+const HAS_RECIPIENT = '(recipient_name is not null or recipient_phone is not null or delivery_address is not null)';
+
+/** 탈퇴 회원의 개인 칸을 보존 전용 표로 옮기고 원래 칸을 비운다(docs/data.md §6). 옮긴 행이 이미 있으면 처음 것을 둔다 */
+const separate = (o: { table: string; to: string; columns: string; keep: string; set: string; has: string }): ErasureStep => ({
+  table: o.table,
+  method: 'CLEAR',
+  apply: `with kept as (
+            insert into ${o.to} (${o.columns}, moved_at, delete_at)
+            select ${o.columns.replace(/^\w+/, 'o.id')}, $2::timestamptz, ${o.keep} from ${o.table} o where o.id = any($1::uuid[]) and ${o.has}
+            on conflict do nothing)
+          update ${o.table} set ${o.set} where id = any($1::uuid[]) and ${o.has}`,
+  pending: `select count(*)::int as n from ${o.table} where id = any($1::uuid[]) and ${o.has}`,
+});
 
 const SESSIONS_OF = '(select id from session where account_id = any($1::uuid[]))';
 
@@ -97,6 +124,18 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
     },
     'verification-record': { refKind: 'ACCOUNT', steps: [byAccount('retention.verification_record')] },
   },
+  'purchase-svc': {
+    // 탈퇴 회원의 예매자 이름·연락처를 보존 전용 표로 옮긴다
+    'order-buyer-separate': {
+      refKind: 'ROW',
+      steps: [separate({ table: 'purchase_order', to: 'retention.order_buyer', columns: 'order_id, buyer_name, buyer_phone', keep: yearsAfter(ORDER_KEEP_FROM, 5), set: 'buyer_name = null, buyer_phone = null', has: HAS_BUYER })],
+    },
+    // 5년이 지난 예매자 이름·연락처(남은 회원은 주문 행, 탈퇴 회원은 보존 전용 표)
+    'order-buyer': {
+      refKind: 'ROW',
+      steps: [clear('purchase_order', 'buyer_name = null, buyer_phone = null', `id = any($1::uuid[]) and ${HAS_BUYER}`), byId('retention.order_buyer', 'order_id')],
+    },
+  },
   'core-svc': {
     // DrizzleReviewStore purgeAccountRows와 같다. 사진 파일은 review-image-cleanup이 DELETED 행을 보고 지운다
     review: {
@@ -112,6 +151,39 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
       ],
     },
     wish: { refKind: 'ACCOUNT', steps: [byAccount('wish')] },
+    'push-subscription': { refKind: 'ACCOUNT', steps: [byAccount('push_subscription')] },
+    'notification-subscription': { refKind: 'ACCOUNT', steps: [byAccount('notification_subscription')] },
+    'merch-recipient-separate': {
+      refKind: 'ROW',
+      steps: [
+        separate({
+          table: 'merch_order',
+          to: 'retention.merch_order_recipient',
+          columns: 'order_id, recipient_name, recipient_phone, delivery_address',
+          keep: yearsAfter(MERCH_KEEP_FROM, 5),
+          set: 'recipient_name = null, recipient_phone = null, delivery_address = null',
+          has: HAS_RECIPIENT,
+        }),
+      ],
+    },
+    'merch-recipient': {
+      refKind: 'ROW',
+      steps: [
+        clear('merch_order', 'recipient_name = null, recipient_phone = null, delivery_address = null', `id = any($1::uuid[]) and ${HAS_RECIPIENT}`),
+        byId('retention.merch_order_recipient', 'order_id'),
+      ],
+    },
+    'appeal-body-separate': {
+      refKind: 'ROW',
+      steps: [separate({ table: 'appeal', to: 'retention.appeal_body', columns: 'appeal_id, body', keep: yearsAfter('o.decided_at', 3), set: "body = ''", has: "decided_at is not null and body <> ''" })],
+    },
+    'appeal-body': { refKind: 'ROW', steps: [clear('appeal', "body = ''", "id = any($1::uuid[]) and body <> ''"), byId('retention.appeal_body', 'appeal_id')] },
+    // 기본 키가 (계정, 사건)이라 둘을 이어 한 값으로 적는다
+    'fraud-appeal-notice': {
+      refKind: 'ROW',
+      refShape: new RegExp(`^${UUID_TEXT}:${UUID_TEXT}$`),
+      steps: [del('fraud_appeal_notice', "(account_id::text || ':' || case_id::text) = any($1::text[])")],
+    },
     'content-report': { refKind: 'ROW', steps: [byId('content_report')] },
     'notification-delivery': {
       refKind: 'PARTITION',
@@ -140,7 +212,7 @@ export interface ErasureRecord {
   erasedAt: string;
 }
 
-const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
+const UUID = new RegExp(`^${UUID_TEXT}$`);
 
 export function erasureTarget(service: string, target: string): ErasureTarget {
   const targets = Object.hasOwn(ERASURE_TARGETS, service) ? ERASURE_TARGETS[service]! : {};
@@ -154,7 +226,7 @@ export function checkErasure(r: Pick<ErasureRecord, 'service' | 'target' | 'refK
   if (r.refKind !== target.refKind) throw new RangeError(`${r.service} ${r.target}의 ID 종류가 다르다`);
   if (r.refs.length === 0 || r.refs.length > ERASURE_REFS_PER_RECORD) throw new RangeError(`기록 하나의 ID는 1~${ERASURE_REFS_PER_RECORD}개다`);
   const parents = target.steps.map((s) => s.table);
-  const shape = target.refKind === 'PARTITION' ? (ref: string) => parents.some((p) => new RegExp(`^${p}_p[0-9]{6}$`).test(ref)) : (ref: string) => UUID.test(ref);
+  const shape = target.refKind === 'PARTITION' ? (ref: string) => parents.some((p) => new RegExp(`^${p}_p[0-9]{6}$`).test(ref)) : (ref: string) => (target.refShape ?? UUID).test(ref);
   if (!r.refs.every(shape)) throw new RangeError(`${r.service} ${r.target}의 ID 꼴이 틀렸다`);
   return target;
 }
@@ -201,6 +273,27 @@ const messageOf = (r: ErasureRecord): OutboxMessage => ({ topic: DATA_ERASED_TOP
 /** 지우기와 같은 트랜잭션에서 파기 기록을 Outbox에 적는다. 지운 것이 없으면(refs가 비면) 적지 않는다 */
 export async function recordErasure(tx: DbTransaction, clock: Clock, i: ErasureInput): Promise<void> {
   await writeOutbox(tx, clock, erasureRecords(clock, i).map(messageOf));
+}
+
+/** 목록의 문장($1 ID 배열, $2 지운 시각)을 drizzle 문장으로 바꾼다. 문장의 글자는 이 파일의 상수뿐이고 값은 매개변수로 묶인다 */
+const bound = (text: string, refs: readonly string[], erasedAt: string): SQL =>
+  sql.join(text.split(/(\$[12])/).map((part) => (part === '$1' ? sql`${`{${refs.join(',')}}`}` : part === '$2' ? sql`${erasedAt}` : sql.raw(part))));
+
+/**
+ * 목록의 문장으로 지우고 같은 트랜잭션에서 기록한다. 지운 행(고친 행) 수를 돌려준다.
+ * 처음 지울 때와 되살린 뒤 다시 지울 때가 같은 문장을 쓰므로 둘이 어긋나지 않는다. 새 파기는 이 함수를 쓴다.
+ */
+export async function eraseAndRecord(tx: DbTransaction, clock: Clock, i: ErasureInput): Promise<number> {
+  const records = erasureRecords(clock, i);
+  let changed = 0;
+  for (const r of records) {
+    for (const s of checkErasure(r).steps) {
+      if (s.method === 'DROP_PARTITION') throw new RangeError('파티션째 지우기는 트랜잭션 안에서 하지 않는다');
+      changed += (await tx.execute(bound(s.apply, r.refs, r.erasedAt))).rowCount ?? 0;
+    }
+  }
+  await writeOutbox(tx, clock, records.map(messageOf));
+  return changed;
 }
 
 const params = (text: string, refs: readonly string[], erasedAt: string): unknown[] => (text.includes('$2') ? [refs, erasedAt] : [refs]);

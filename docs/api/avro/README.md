@@ -97,7 +97,7 @@
 | `identity.new-device-logins` | `NewDeviceLogin` | `accountId` | identity-svc(Outbox, 세션을 만든 트랜잭션) | core-svc notify(2026-12-24) |
 | `support.cases-requested` | `CaseRequested` | `sourceId` | core-svc(Outbox), queue-svc(봇 판정 이의 제기, Outbox 없이 바로 냄. 추천 적용 2026-10-30, docs/features/bot-defense.md §12) | ops-svc |
 | `audit.data-accessed` | `DataAccessed` | `actorAccountId` | core-svc(Outbox, 파트너 예매자 명단 보기·내려받기와 같은 트랜잭션. 2026-11-16 W8-audit2b. 굿즈 배송지 보기·배송 명단 내려받기 2026-12-24 ADR-0531) | ops-svc(감사 저장소 `admin_data_access`·감사 체인, 그룹 `peaket.ops-svc-data-access.<환경>`) |
-| `audit.data-erased` | `DataErased` | '서비스:대상' | identity-svc·core-svc·payment-svc·ticket-svc(Outbox, 개인정보를 지우는 트랜잭션. 2026-12-24 ADR-0555) | ops-svc(파기 기록 `erasure_record`·S3 Object Lock 사본, 그룹 `peaket.ops-svc-data-erasure.<환경>`) |
+| `audit.data-erased` | `DataErased` | '서비스:대상' | identity-svc·core-svc·purchase-svc·payment-svc·ticket-svc(Outbox, 개인정보를 지우는 트랜잭션. 2026-12-24 ADR-0555) | ops-svc(파기 기록 `erasure_record`·S3 Object Lock 사본, 그룹 `peaket.ops-svc-data-erasure.<환경>`) |
 | `telemetry.queue` | `QueueAggregate`, `QueueEntryRecord`, `PipelinePulse` | '회차:파드', `pid`, 없음 | queue-svc, rt-pulse | ops-rt(`QueueAggregate`·`PipelinePulse`), analytics-ingest·inv-ingest(`QueueEntryRecord`) |
 | `telemetry.purchase` | `HoldAttempt`, `PipelinePulse` | `purchaseSessionId`, 없음 | purchase-svc, rt-pulse | ops-rt, analytics-ingest, inv-ingest |
 | `telemetry.trust-verdicts` | `TrustVerdict`, `PipelinePulse` | `queueEntryId`(없으면 없음), 없음 | trust-svc, rt-pulse | ops-rt, analytics-ingest, inv-ingest |

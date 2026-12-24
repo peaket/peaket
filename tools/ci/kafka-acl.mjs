@@ -182,7 +182,7 @@ export function kafkaUsage(root = ROOT, services = SERVICES) {
         writes(topicsIn(m[1], f.path, constants));
       }
       // 파기 기록은 공용 도우미가 Outbox에 적는다(ADR-0555)
-      if (/\brecordErasure\(/.test(f.text)) writes(PLATFORM.DATA_ERASED_TOPIC);
+      if (/\b(?:recordErasure|eraseAndRecord)\(/.test(f.text)) writes(PLATFORM.DATA_ERASED_TOPIC);
     }
     for (const w of WRITES.filter((x) => x.service === service)) {
       const f = files.find((x) => x.path === w.file);

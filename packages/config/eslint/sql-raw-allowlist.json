@@ -31,7 +31,7 @@
     },
     {
       "file": "packages/platform/src/erasure.ts",
-      "reason": "백업을 되살린 DB에서 파티션을 떼고 지우는 DDL의 표·파티션 이름(ADR-0555). 부모 이름은 이 파일의 고정 목록이고, 파티션 이름은 checkErasure가 '부모_pYYYYMM' 꼴만 통과시킨 뒤 pg_inherits로 그 부모의 파티션인지 확인한다. DDL이라 매개변수로 넘길 수 없다"
+      "reason": "백업을 되살린 DB에서 파티션을 떼고 지우는 DDL의 표·파티션 이름(ADR-0555). 부모 이름은 이 파일의 고정 목록이고, 파티션 이름은 checkErasure가 '부모_pYYYYMM' 꼴만 통과시킨 뒤 pg_inherits로 그 부모의 파티션인지 확인한다. DDL이라 매개변수로 넘길 수 없다. eraseAndRecord는 같은 파일의 고정 문장만 sql.raw로 넘기고 ID와 시각은 매개변수로 묶는다"
     }
   ]
 }

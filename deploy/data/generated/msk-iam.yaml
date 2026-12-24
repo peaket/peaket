@@ -18,11 +18,13 @@ workloads:
             - kafka-cluster:WriteDataIdempotently
           resources:
             - cluster:trade-control
+            - topic:audit.data-erased
             - topic:trade.orders
             - topic:trade.seats
             - topic:trade.purchase-sessions
     sessionName: purchase-svc-outbox-relay-<env>
     writeTopics:
+      - audit.data-erased
       - trade.orders
       - trade.seats
       - trade.purchase-sessions

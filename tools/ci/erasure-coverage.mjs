@@ -47,14 +47,15 @@ export function targetNames(root = ROOT) {
   return out;
 }
 
-/** 기록하는 자리: recordErasure 호출에 적힌 서비스와 대상 */
+/** 기록하는 자리: recordErasure·eraseAndRecord를 부르는 파일에 적힌 대상 이름 */
 export function recordedTargets(root = ROOT) {
   const found = new Set();
+  const targets = targetNames(root);
   for (const file of globSync('services/*/src/**/*.ts', { cwd: root })) {
     const text = readFileSync(join(root, file), 'utf8');
-    if (!text.includes('recordErasure(')) continue;
+    if (!/\b(?:recordErasure|eraseAndRecord)\(/.test(text)) continue;
     const service = file.replaceAll('\\', '/').split('/')[1];
-    for (const m of text.matchAll(/target: '([a-z-]+)'|#recordErased\(tx, '([a-z-]+)'/g)) found.add(`${service} ${m[1] ?? m[2]}`);
+    for (const t of targets[service] ?? []) if (text.includes(`'${t}'`)) found.add(`${service} ${t}`);
   }
   return found;
 }

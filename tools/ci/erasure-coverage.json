@@ -33,11 +33,10 @@
       "review_withdrawal_recheck": "none: 다시 정리 예약이다. 되살아나면 예약 시각에 다시 돈다",
       "review_image_upload_attempt": "gap: 사진 올리기 횟수(계정 ID). 정비가 만든 시각으로 다시 지운다",
       "review_hidden_fingerprint": "none: 통보로 가린 글의 지문이다. 계정과 잇지 않는다",
-      "push_subscription": "gap: 기기의 푸시 주소와 키. 사용자가 끄거나 기기 수를 넘을 때 지운다. 탈퇴 때 지우는 코드가 아직 없다",
-      "notification_subscription": "gap: 알림 신청(계정 ID). 정비가 회차 시각으로 다시 지운다. 탈퇴 때 지우는 코드가 아직 없다",
+      "push_subscription": "none: 사용자가 끄거나 기기 수를 넘을 때 지우는 것이다. 탈퇴 파기는 push-subscription 대상이 기록한다",
+      "notification_subscription": "none: 사용자가 끄거나 회차가 지나 지우는 것이다. 탈퇴 파기는 notification-subscription 대상이 기록한다",
       "notification_job": "gap: 보낼 알림(계정 ID). 되살리면 이미 보낸 알림이 다시 나갈 수 있어 복원 절차가 따로 다뤄야 한다",
       "notification_broadcast": "none: 대량 발송의 회차·합계만 든다. 계정 ID와 받는 주소가 없다",
-      "fraud_appeal_notice": "gap: 부정 예매 소명 알림 상태(계정 ID). 정비가 purge_after로 다시 지운다",
       "notification_dedup": "none: 중복 막기 키다. 정비가 7일로 다시 지운다",
       "notification_cs_case_job": "none: CS 건 ID만 든 일감이다. 정비가 30일로 다시 지운다",
       "partner_notification": "gap: 파트너 알림 원장(관리 계정 ID). 정비가 90일로 다시 지운다",
@@ -60,7 +59,8 @@
       "price_tier": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
       "product_stock": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
       "search_zero_query": "none: 가린 검색어와 횟수만 든다. 계정과 잇지 않는다",
-      "merch_confirm_job": "none: 일감 표다. 일이 끝나면 지우고 되살아나도 보존 원장의 주문·결제 ID만 든다"
+      "merch_confirm_job": "none: 일감 표다. 일이 끝나면 지우고 되살아나도 보존 원장의 주문·결제 ID만 든다",
+      "withdrawn_account": "none: 옮길 것이 남은 탈퇴 계정의 목록이다. 되살아나면 정비가 남은 것을 옮기고 다시 뺀다"
     },
     "payment-svc": {
       "payment_event": "target: payment",
@@ -75,7 +75,8 @@
       "ticket_issue_job": "none: 일감 표다. 일이 끝나면 지우고 되살아나도 보존 원장의 주문·결제 ID만 든다",
       "order_saga_job": "none: 일감 표다. 일이 끝나면 지우고 되살아나도 보존 원장의 주문·결제 ID만 든다",
       "ticket_void_job": "none: 일감 표다. 일이 끝나면 지우고 되살아나도 보존 원장의 주문·결제 ID만 든다",
-      "seat_sale": "none: 예약이 풀린 좌석 행이다. 주문 원장은 남는다"
+      "seat_sale": "none: 예약이 풀린 좌석 행이다. 주문 원장은 남는다",
+      "withdrawn_account": "none: 옮길 것이 남은 탈퇴 계정의 목록이다. 되살아나면 정비가 남은 것을 옮기고 다시 뺀다"
     },
     "ticket-svc": {
       "transfer_withdrawal_run": "target: transfer-withdrawal-run",
@@ -96,9 +97,9 @@
     }
   },
   "notDetected": {
-    "purchase-svc 주문자 이름·연락처": "탈퇴와 5년 보존 만료에 지우는 코드가 아직 없다(retention.order_buyer 표도 없다, docs/data.md). 지울 때 대상도 함께 더한다",
-    "core-svc 굿즈 수령인·문의·소명 보존 표": "보존이 끝나면 지우는 코드가 아직 없다(retention.merch_order_recipient·inquiry_text·appeal_body)",
     "identity-svc 계정 병합의 흡수 계정": "프로필 칸을 비우지만 탈퇴·보존 만료가 아니라 기록하지 않는다. 되살리면 병합도 사라져 사용자가 다시 병합한다",
-    "inv-ingest 조사 저장소(ClickHouse)": "회차 파티션째 지우고 로그 줄만 남긴다. ops DB에 넣는 역할(ops_purge_writer)은 있으나 쓰는 코드가 없다"
+    "inv-ingest 조사 저장소(ClickHouse)": "회차 파티션째 지우고 로그 줄만 남긴다. ops DB에 넣는 역할(ops_purge_writer)은 있으나 쓰는 코드가 없다",
+    "core-svc 문의(inquiry)": "지우는 일(inquiry-retention)은 법률 갈래가 만들었고 파기 기록을 넘겨받는 자리만 비어 있다. 합칠 때 inquiry 대상을 더해 잇는다",
+    "core-svc 알림함(notification_inbox)": "정본은 탈퇴하면 바로, 아니면 1년 뒤 지우라고 하지만 지우는 코드가 없다(docs/features/notify.md §7)"
   }
 }

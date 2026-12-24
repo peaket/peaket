@@ -10,7 +10,7 @@ test('V-T32 ⑨ 행을 지우는 표는 모두 기록하거나 까닭이 적혀 
   assert.ok(Object.keys(input.deletes).length >= 6, '서비스 원본을 읽지 못했다');
   const { errors, gaps } = checkCoverage(input);
   assert.deepEqual(errors, []);
-  assert.ok(gaps.some((g) => g.startsWith('purchase-svc')), '빠진 곳이 목록에 드러나지 않는다');
+  assert.ok(gaps.some((g) => g.startsWith('inv-ingest')), '빠진 곳이 목록에 드러나지 않는다');
 });
 
 test('V-T32 ⑨-2 새로 지우는 표, 사라진 표, 기록하지 않는 대상을 찾는다', () => {

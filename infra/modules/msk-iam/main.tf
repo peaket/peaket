@@ -49,6 +49,7 @@ resource "aws_iam_policy" "purchase_svc_outbox_relay_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:WriteData", "kafka-cluster:WriteDataIdempotently"]
         Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/audit.data-erased",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.orders",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.seats",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.purchase-sessions",
