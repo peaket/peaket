@@ -66,6 +66,8 @@ test('SCR044_내부_값은_live에서_그리지_않는다', () => {
   for (const name of ['dryRun', 'perPg', 'judgedBy', 'compensationTargets', 'compensationTotal']) {
     assert.equal(live.includes(name), false, `${name}을 화면에 그리지 않는다`);
   }
+  // 회차가 다르면 본문이 같아도 새 멱등 키를 쓴다
+  assert.match(live, /JSON\.stringify\(\[current\.eventId, r\.body\]\)/);
   // 파트너 상태의 진행률은 refundProgress 합계만 본다
   assert.match(live, /status\.refundProgress/);
   assert.match(live, /status\.refundProgress\.done/);

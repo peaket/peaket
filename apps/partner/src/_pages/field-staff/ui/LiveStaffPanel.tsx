@@ -39,8 +39,15 @@ export function LiveStaffPanel({ eventId }: { eventId: string }) {
   const loadRows = useCallback(async (): Promise<void> => {
     setLoad({ kind: 'loading' });
     try {
-      const r = await partnerApi().request<{ items: unknown[]; nextCursor?: string | null }>(OPERATIONS.listPartnerEventStaff, { params: { eventId }, query: { limit: 100 } });
-      setLoad({ kind: 'ready', rows: staffRowsOf(r) });
+      const items: unknown[] = [];
+      let cursor: string | null = null;
+      // 한 쪽은 100명이다. 끝까지 읽어 명단이 잘린 것을 전부로 보이지 않는다
+      do {
+        const r: { items: unknown[]; nextCursor?: string | null } = await partnerApi().request(OPERATIONS.listPartnerEventStaff, { params: { eventId }, query: { limit: 100, ...(cursor ? { cursor } : {}) } });
+        items.push(...r.items);
+        cursor = r.nextCursor && r.nextCursor !== cursor ? r.nextCursor : null;
+      } while (cursor);
+      setLoad({ kind: 'ready', rows: staffRowsOf({ items }) });
     } catch (e) {
       setLoad({ kind: 'error', text: problemMessage(e, '명단을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요') });
     }

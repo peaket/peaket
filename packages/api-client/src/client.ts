@@ -125,7 +125,10 @@ function buildUrl(base: string, op: Operation, o: RequestOptions): string {
   const url = new URL(path, base);
   for (const [k, v] of Object.entries(o.query ?? {})) {
     if (v === undefined) continue;
-    if (Array.isArray(v)) for (const x of v) url.searchParams.append(k, String(x));
+    // 계약의 배열 쿼리는 모두 쉼표로 잇는 꼴(style: form, explode: false)이다. 같은 이름을 되풀이하면 서버가 400으로 거절한다
+    if (Array.isArray(v)) {
+      if (v.length > 0) url.searchParams.set(k, v.map(String).join(','));
+    }
     else url.searchParams.set(k, String(v));
   }
   return url.href;

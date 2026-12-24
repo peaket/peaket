@@ -26,6 +26,16 @@ describe('Retry-After 읽기', () => {
 
 const baseUrls = { api: 'https://api.peaket.example', 'queue-files': 'https://queue-files.peaket.example' };
 
+describe('배열 쿼리', () => {
+  it('[ASVS v5.0.0-15.3.7] 값이 여럿이면 한 이름에 쉼표로 이어 보내고, 빈 배열은 보내지 않는다(같은 이름을 되풀이하지 않는다)', async () => {
+    const seen: URL[] = [];
+    const client = createApiClient({ baseUrls, fetch: async (u) => (seen.push(new URL(String(u))), new Response('{}', { headers: { 'content-type': 'application/json' } })) });
+    const list = { method: 'GET', path: '/v1/partner/products', host: 'api' } as unknown as Operation;
+    await client.request(list, { query: { status: ['DRAFT', 'PUBLISHED'], kind: [], limit: 20 } });
+    expect([...seen[0]!.searchParams]).toEqual([['status', 'DRAFT,PUBLISHED'], ['limit', '20']]);
+  });
+});
+
 describe('응답 형식·캐시', () => {
   it('JSON이 아닌 이진 응답(좌석 스냅샷 application/octet-stream)은 Blob으로 돌려준다(생성 형과 같다, BAS-041 새 맥락 리뷰)', async () => {
     const snap: Operation = { method: 'GET', path: '/v1/events/{eventId}/seatmap-snapshot', host: 'api', kind: 'read' };

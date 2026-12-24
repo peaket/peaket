@@ -111,7 +111,8 @@ function CancellationRequest({ events, round }: CancellationRequestProps) {
       setFieldError({ field: r.field, message: r.message });
       return;
     }
-    const bodyText = JSON.stringify(r.body);
+    // 회차가 다르면 본문이 같아도 다른 요청이다. 같은 키를 쓰면 서버가 앞 회차의 답을 돌려주거나 거절한다
+    const bodyText = JSON.stringify([current.eventId, r.body]);
     const key = attemptRef.current?.body === bodyText ? attemptRef.current.key : newIdempotencyKey();
     attemptRef.current = { body: bodyText, key };
     setBusy(true);
