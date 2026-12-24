@@ -28,6 +28,6 @@ export function paymentRetentionTasks(database: Database, clock: Clock, metrics:
   return [retentionTask(database, clock, PAYMENT_RETENTION_SPEC, {
       metrics,
       // 지운 결제 ID를 같은 트랜잭션에서 파기 기록으로 남긴다(ADR-0555)
-      onDeleted: (tx, ids) => recordErasure(tx, clock, { service: 'payment-svc', target: 'payment', basis: 'RETENTION_EXPIRED', refs: ids, erasedAt: clock.now() }),
+      onDeleted: (tx, ids) => recordErasure(tx, clock, { service: 'payment-svc', target: 'payment', basis: 'RETENTION_EXPIRED', refs: ids, erasedAt: clock.now() }, 'function'),
     })];
 }

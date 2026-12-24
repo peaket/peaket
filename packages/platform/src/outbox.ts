@@ -27,14 +27,20 @@ export interface OutboxMessage {
   headers?: Record<string, string>;
 }
 
+/** 지금 추적 문맥을 Outbox 머리말로 옮긴 것(traceparent·tracestate·baggage) */
+export function outboxTrace(): Record<string, string> {
+  const trace: Record<string, string> = {};
+  propagation.inject(context.active(), trace);
+  return trace;
+}
+
 /**
  * 같은 트랜잭션에 Outbox 행을 넣고 그 ID들을 돌려준다. 트랜잭션의 마지막 문장으로 부른다
  * (같은 주문·좌석을 바꾸는 뒤 트랜잭션의 seq가 늘 크게, ADR-0116 결정 3)
  */
 export async function writeOutbox(tx: DbTransaction, clock: Clock, messages: readonly OutboxMessage[]): Promise<string[]> {
   if (messages.length === 0) return [];
-  const trace: Record<string, string> = {};
-  propagation.inject(context.active(), trace);
+  const trace = outboxTrace();
   const ids: string[] = [];
   const values = messages.map((m) => {
     if (!m.topic) throw new Error('Outbox 주제가 비었다');

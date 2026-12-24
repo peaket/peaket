@@ -75,7 +75,7 @@ export class ProvisionLedgerPurger {
           payload: { requestId: r.request_id, rowSha256: rowSha256(r), purgeBatchId: batchId, purgedAt: now.toISOString(), retainUntil: iso(r.retain_until) },
           nowMs,
         });
-      await recordErasure(tx, this.o.clock ?? systemClock, { service: 'ops-svc', target: 'provision-ledger', basis: 'RETENTION_EXPIRED', refs: sorted.map((r) => r.id), erasedAt: nowMs });
+      await recordErasure(tx, this.o.clock ?? systemClock, { service: 'ops-svc', target: 'provision-ledger', basis: 'RETENTION_EXPIRED', refs: sorted.map((r) => r.id), erasedAt: nowMs }, 'function');
       return rows.length;
     });
   }

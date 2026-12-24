@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
 import { createDatabase, ensureOutboxPartitions, fakeClock, maintenanceMetrics, PlatformMetrics, uuidv7, type Database } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { anyRef, erasureFunctionAttempts, erasureFunctionRow, EXPECTED_ERASURE_ATTEMPTS } from '../../../packages/platform/test-int/erasure-function.js';
 import { migratePayment } from '../scripts/migrate.mjs';
 import { PAYMENT_RETENTION_MS, paymentRetentionTasks } from '../src/maintenance-tasks.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
@@ -78,6 +79,20 @@ const childCounts = async (ids: string[]): Promise<{ events: number; jobs: numbe
 };
 
 describe('F-01-11-s2 OPS-140 payment 보존 지우기(실제 DB)', () => {
+  test('[ASVS v5.0.0-13.2.2] V-T32 ⑰ payment 정비 역할은 정해 둔 파기 기록만 Outbox에 적고, 결제 사건을 지어내지 못한다', async () => {
+    const c = await roleDb.pool.connect();
+    try {
+      const at = { clock: fakeClock({ now: NOW }), service: 'payment-svc', target: 'payment', ref: anyRef() };
+      expect(await erasureFunctionAttempts(c, at)).toEqual(EXPECTED_ERASURE_ATTEMPTS);
+      const { good, rolledBack, committed } = await erasureFunctionRow(c, admin.pool, at);
+      expect(rolledBack).toEqual([]);
+      expect(committed).toEqual([{ topic: 'audit.data-erased', key: 'payment-svc:payment', record: good }]);
+      await admin.pool.query("delete from outbox where topic = 'audit.data-erased'");
+    } finally {
+      c.release();
+    }
+  });
+
   test('OPS-140-S2-3 6년 전 결제와 자식만 지워지고 기한 경계·4년 전은 남으며, payment_maintenance 역할로도 같은 일이 성공한다', async () => {
     const oldId = at(OLD_AT);
     const boundaryId = at(BOUNDARY_AT);

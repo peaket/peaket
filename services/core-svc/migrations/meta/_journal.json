@@ -701,6 +701,20 @@
       "when": 1796000000111,
       "tag": "0111_inquiry_retention_hold_validate",
       "breakpoints": true
+    },
+    {
+      "idx": 113,
+      "version": "7",
+      "when": 1796000000113,
+      "tag": "0113_erasure_record_function",
+      "breakpoints": true
+    },
+    {
+      "idx": 114,
+      "version": "7",
+      "when": 1796000000114,
+      "tag": "0114_retention_inquiry_text",
+      "breakpoints": true
     }
   ]
 }

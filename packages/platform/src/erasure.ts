@@ -8,7 +8,7 @@ import { createHash } from 'node:crypto';
 import { sql, type SQL } from 'drizzle-orm';
 import type { Clock } from './clock.js';
 import type { Database, DbTransaction } from './database.js';
-import { type OutboxMessage, writeOutbox } from './outbox.js';
+import { type OutboxMessage, outboxTrace, writeOutbox } from './outbox.js';
 import { uuidv7 } from './uuid.js';
 
 export const DATA_ERASED_TOPIC = 'audit.data-erased';
@@ -278,9 +278,24 @@ export function erasureRecords(clock: Clock, i: ErasureInput): ErasureRecord[] {
 
 const messageOf = (r: ErasureRecord): OutboxMessage => ({ topic: DATA_ERASED_TOPIC, key: `${r.service}:${r.target}`, payload: Buffer.from(JSON.stringify(r), 'utf8') });
 
-/** 지우기와 같은 트랜잭션에서 파기 기록을 Outbox에 적는다. 지운 것이 없으면(refs가 비면) 적지 않는다 */
-export async function recordErasure(tx: DbTransaction, clock: Clock, i: ErasureInput): Promise<void> {
-  await writeOutbox(tx, clock, erasureRecords(clock, i).map(messageOf));
+/**
+ * 기록을 적는 길. outbox는 Outbox에 넣을 수 있는 서비스 역할의 길이다.
+ * function은 정비·파기 역할의 길이다: 그 역할은 Outbox에 넣지 못하고, 파기 기록만 받는 표 주인의 함수 public.peaket_erasure_record를 부른다.
+ */
+export type ErasureRoute = 'outbox' | 'function';
+
+async function writeRecords(tx: DbTransaction, clock: Clock, records: readonly ErasureRecord[], route: ErasureRoute): Promise<void> {
+  if (route === 'outbox') {
+    await writeOutbox(tx, clock, records.map(messageOf));
+    return;
+  }
+  const headers = JSON.stringify(outboxTrace());
+  for (const r of records) await tx.execute(sql`select public.peaket_erasure_record(${uuidv7(clock)}::uuid, ${JSON.stringify(r)}::jsonb, ${headers}::jsonb)`);
+}
+
+/** 지우기와 같은 트랜잭션에서 파기 기록을 적는다. 지운 것이 없으면(refs가 비면) 적지 않는다 */
+export async function recordErasure(tx: DbTransaction, clock: Clock, i: ErasureInput, route: ErasureRoute = 'outbox'): Promise<void> {
+  await writeRecords(tx, clock, erasureRecords(clock, i), route);
 }
 
 /** 목록의 문장($1 ID 배열, $2 지운 시각)을 drizzle 문장으로 바꾼다. 문장의 글자는 이 파일의 상수뿐이고 값은 매개변수로 묶인다 */
@@ -291,7 +306,7 @@ const bound = (text: string, refs: readonly string[], erasedAt: string): SQL =>
  * 목록의 문장으로 지우고 같은 트랜잭션에서 기록한다. 지운 행(고친 행) 수를 돌려준다.
  * 처음 지울 때와 되살린 뒤 다시 지울 때가 같은 문장을 쓰므로 둘이 어긋나지 않는다. 새 파기는 이 함수를 쓴다.
  */
-export async function eraseAndRecord(tx: DbTransaction, clock: Clock, i: ErasureInput): Promise<number> {
+export async function eraseAndRecord(tx: DbTransaction, clock: Clock, i: ErasureInput, route: ErasureRoute = 'outbox'): Promise<number> {
   const records = erasureRecords(clock, i);
   let changed = 0;
   for (const r of records) {
@@ -300,7 +315,7 @@ export async function eraseAndRecord(tx: DbTransaction, clock: Clock, i: Erasure
       changed += (await tx.execute(bound(s.apply, r.refs, r.erasedAt))).rowCount ?? 0;
     }
   }
-  await writeOutbox(tx, clock, records.map(messageOf));
+  await writeRecords(tx, clock, records, route);
   return changed;
 }
 

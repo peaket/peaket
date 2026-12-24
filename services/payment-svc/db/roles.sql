@@ -69,9 +69,12 @@ GRANT MAINTAIN ON outbox TO "payment_maintenance";
 REVOKE ALL ON FUNCTION public.peaket_partition_attach(text, date), public.peaket_partition_drop(text, date) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.peaket_partition_attach(text, date), public.peaket_partition_drop(text, date) TO "payment_maintenance";
 
--- 결제 보존 지우기가 같은 트랜잭션에서 파기 기록 사건(audit.data-erased)을 적는다(ADR-0555). 넣기만 준다.
-GRANT INSERT ON "outbox" TO "payment_maintenance";
-GRANT USAGE ON SEQUENCE "outbox_seq" TO "payment_maintenance";
+-- 결제 보존 지우기가 같은 트랜잭션에서 파기 기록 사건(audit.data-erased)을 적는다(ADR-0555).
+-- 정비 역할은 Outbox에 직접 넣지 못한다. 다른 사건을 지어내지 못하게 파기 기록만 적는 함수의 실행 권한만 준다.
+REVOKE INSERT ON "outbox" FROM "payment_maintenance";
+REVOKE USAGE ON SEQUENCE "outbox_seq" FROM "payment_maintenance";
+REVOKE ALL ON FUNCTION public.peaket_erasure_record(uuid, jsonb, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.peaket_erasure_record(uuid, jsonb, jsonb) TO "payment_maintenance";
 
 GRANT MAINTAIN ON "payment" TO "payment_maintenance";
 GRANT DELETE ON "payment" TO "payment_maintenance";

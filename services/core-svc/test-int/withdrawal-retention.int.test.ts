@@ -4,6 +4,7 @@ import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
 import { createDatabase, type Database, fakeClock, uuidv7 } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { anyRef, erasureFunctionAttempts, erasureFunctionRow, EXPECTED_ERASURE_ATTEMPTS } from '../../../packages/platform/test-int/erasure-function.js';
 import { seedRow } from '../../../packages/platform/test-int/seed-row.js';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { purgeFraudAppealNotices, WithdrawalRetention, withdrawalRetentionTasks } from '../src/withdrawal-retention.js';
@@ -218,6 +219,24 @@ describe('V-T32 ⑯ 알림함 1년', () => {
     expect((await admin.pool.query('select 1 from notification_delivery where account_id = $1', [gone])).rowCount).toBe(1);
     expect(await bodies()).toEqual([waiting]);
   });
+});
+
+test('[ASVS v5.0.0-13.2.2] V-T32 ⑰ core 정비 역할은 정해 둔 파기 기록만 Outbox에 적고, 다른 사건과 꼴이 틀린 기록은 거절된다', async () => {
+  const c = await maintenance.pool.connect();
+  try {
+    const at = { clock, service: 'core-svc', target: 'content-report', ref: anyRef() };
+    expect(await erasureFunctionAttempts(c, at)).toEqual(EXPECTED_ERASURE_ATTEMPTS);
+    const { good, rolledBack, committed } = await erasureFunctionRow(c, admin.pool, at);
+    expect(rolledBack).toEqual([]);
+    expect(committed).toEqual([{ topic: 'audit.data-erased', key: 'core-svc:content-report', record: good }]);
+    const pair = `${anyRef()}:${anyRef()}`;
+    expect((await erasureFunctionAttempts(c, { ...at, target: 'fraud-appeal-notice', ref: pair }))['맞는 기록']).toBe('ok');
+    expect((await erasureFunctionAttempts(c, { ...at, target: 'notification-delivery', ref: 'notification_delivery_p202601' }))['맞는 기록']).toBe('ok');
+    // 앱 역할은 함수를 부르지 못한다(정비 역할에만 연다)
+    await expect(app.pool.query('select public.peaket_erasure_record(null, null, null)')).rejects.toThrow(/permission denied/);
+  } finally {
+    c.release();
+  }
 });
 
 test('V-T32 ⑮ 부정 예매 소명 알림 상태는 지울 때가 지나면 지우되, 결정을 기다리는 소명이 있으면 남긴다', async () => {

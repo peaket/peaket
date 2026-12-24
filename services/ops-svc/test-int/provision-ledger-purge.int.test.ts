@@ -1,9 +1,10 @@
 // 기관 제공 대장의 보존 끝 파기(ops 0086, FR-034, control-tower 14.2.7)를 실제 PostgreSQL 18에서 본다.
 // 제출은 진짜 저장소(DrizzleComplianceRecords)로 남기고, 파기는 운영과 같은 로그인 역할(ops_audit_purge_login 멤버)로 붙어 돈다.
 import { randomUUID } from 'node:crypto';
-import { createDatabase, DATA_ERASED_TOPIC, type Database } from '@peaket/platform';
+import { createDatabase, DATA_ERASED_TOPIC, type Database, systemClock } from '@peaket/platform';
 import pg from 'pg';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
+import { anyRef, erasureFunctionAttempts, erasureFunctionRow, EXPECTED_ERASURE_ATTEMPTS } from '../../../packages/platform/test-int/erasure-function.js';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { DrizzleAuditChain } from '../src/modules/audit/index.js';
 import { PROVISION_LEDGER_PURGE_RECORD_TYPE, ProvisionLedgerPurger, retainUntilOf } from '../src/modules/compliance/index.js';
@@ -57,6 +58,20 @@ const run = (nowMs: number, dryRun = false, o: ConstructorParameters<typeof Prov
 const chained = async (id: string) => (await new DrizzleAuditChain(superDb).entriesBetween(1, 1_000_000)).filter((e) => e.record?.recordType === PROVISION_LEDGER_PURGE_RECORD_TYPE && e.record.recordId === id);
 
 describe('기관 제공 대장 보존 끝 파기(PostgreSQL)', () => {
+  test('[ASVS v5.0.0-13.2.2] V-T32 ⑰ ops 파기 역할은 정해 둔 파기 기록만 Outbox에 적고, 다른 사건은 거절된다', async () => {
+    const c = await purgeDb.pool.connect();
+    try {
+      const at = { clock: systemClock, service: 'ops-svc', target: 'provision-ledger', ref: anyRef(), role: 'ops_audit_purge' };
+      expect(await erasureFunctionAttempts(c, at)).toEqual(EXPECTED_ERASURE_ATTEMPTS);
+      const { good, rolledBack, committed } = await erasureFunctionRow(c, admin, at);
+      expect(rolledBack).toEqual([]);
+      expect(committed).toEqual([{ topic: DATA_ERASED_TOPIC, key: 'ops-svc:provision-ledger', record: good }]);
+      await admin.query('delete from outbox where topic = $1', [DATA_ERASED_TOPIC]);
+    } finally {
+      c.release();
+    }
+  });
+
   test('LEDGER ① [ASVS v5.0.0-14.2.7] 통신이용자정보는 1년, 통신사실확인자료는 7년이 지난 뒤에만 지우고(같은 시각이면 남긴다), 신고 자료는 지우지 않는다', async () => {
     const subscriber = await ledger('SUBSCRIBER');
     const cdr = await ledger('CDR');

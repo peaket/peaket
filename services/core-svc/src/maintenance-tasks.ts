@@ -136,7 +136,7 @@ export function coreMaintenanceTasks(
       const r = await dropMonthlyPartitions(database, clock, deliverySpec, async (p) => {
         if (Date.parse(p.to) > clock.now() - 90 * 24 * 60 * 60 * 1000) return false;
         // 파티션 떼기는 트랜잭션 밖이라 지우기 전에 적는다. 지우기가 실패해 내일 다시 적어도 기록은 하나다(ADR-0555)
-        await database.transaction((tx) => recordErasure(tx, clock, { service: 'core-svc', target: 'notification-delivery', basis: 'RETENTION_EXPIRED', refs: [p.name], erasedAt: clock.now() }));
+        await database.transaction((tx) => recordErasure(tx, clock, { service: 'core-svc', target: 'notification-delivery', basis: 'RETENTION_EXPIRED', refs: [p.name], erasedAt: clock.now() }, 'function'));
         return true;
       });
       // 실패를 버리면 일이 성공으로 끝나 다시 하지도 경보가 울리지도 않는다(F-09-2). 아직 지울 때가 아닌 달(blocked)은 실패가 아니다

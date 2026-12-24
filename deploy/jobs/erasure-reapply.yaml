@@ -1,4 +1,4 @@
-# 백업을 되살린 DB에 개인정보 파기를 다시 적용하는 작업(ADR-0555, V-T32). 쓰는 차례는 docs/runbooks/RB-10.md다.
+# 백업을 되살린 DB에 개인정보 파기를 다시 적용하는 작업(ADR-0555, V-T32). 쓰는 차례는 RB-10에 있다.
 # ops-svc 이미지의 일회 진입점 dist/jobs/erasure-reapply.js다. 기본은 미리 보기이고 아무것도 바꾸지 않는다.
 # 실행하려면 미리 보기가 준 계획 값과 요청자·승인자를 적고 PEAKET_ERASURE_MODE를 execute로 바꾸는 커밋을 낸다.
 ---

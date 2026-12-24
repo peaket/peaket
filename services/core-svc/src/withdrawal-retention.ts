@@ -197,7 +197,7 @@ export function purgeFraudAppealNotices(database: Database, clock: Clock, limit:
           and not exists (select 1 from appeal a where a.account_id = n.account_id and a.kind = 'FRAUD_CASE' and a.target_id = n.case_id::text and a.status = 'SUBMITTED')
         order by n.purge_after limit ${limit}`),
     );
-    if (refs.length > 0) await eraseAndRecord(tx, clock, { service: 'core-svc', target: 'fraud-appeal-notice', basis: 'RETENTION_EXPIRED', refs, erasedAt: clock.now() });
+    if (refs.length > 0) await eraseAndRecord(tx, clock, { service: 'core-svc', target: 'fraud-appeal-notice', basis: 'RETENTION_EXPIRED', refs, erasedAt: clock.now() }, 'function');
     return refs.length;
   });
 }

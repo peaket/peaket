@@ -83,6 +83,8 @@ const TAG_0049 = '0049_statement_dispute_key_idx';
 /** 상품 정산서를 계산한 뒤의 환급을 훑은 자리(ADR-0538, FIX-product-settlement-late-items-2026-12-24): 이름 검사 넓히기, 검증 */
 const TAG_0050 = '0050_product_refund_scan';
 const TAG_0051 = '0051_product_refund_scan_validate';
+/** 정비 역할이 파기 기록만 Outbox에 적는 함수(ADR-0555, BAS-060) */
+const TAG_0052 = '0052_erasure_record_function';
 /** 비워 둔 번호(docs/lanes/coord.md)가 있으면 그 자리를 건너 견준다. 지금은 없다(0022를 BAT-600이 채웠다) */
 const RESERVED_ELSEWHERE = new Set<number>([31]);
 const reservedFile = (f: string) => [...RESERVED_ELSEWHERE].some((n) => f.startsWith(`${String(n).padStart(4, '0')}_`));
@@ -137,6 +139,7 @@ const KNOWN_MIGRATIONS: [number, string][] = [
   [49, TAG_0049],
   [50, TAG_0050],
   [51, TAG_0051],
+  [52, TAG_0052],
 ];
 const ADDED_COLUMN_0012 = 'virtual_account_allowed';
 const ADDED_COLUMN_0014 = 'cancelled_amount';

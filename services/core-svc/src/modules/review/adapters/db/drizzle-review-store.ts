@@ -472,7 +472,7 @@ export class DrizzleReviewStore implements ReviewStore {
          where status = 'RESOLVED' and purge_at <= ${new Date(nowMs)}::timestamptz
         returning id::text as id`);
       const refs = (r.rows as { id: string }[]).map((x) => x.id);
-      await recordErasure(tx, systemClock, { service: 'core-svc', target: 'content-report', basis: 'RETENTION_EXPIRED', refs, erasedAt: nowMs });
+      await recordErasure(tx, systemClock, { service: 'core-svc', target: 'content-report', basis: 'RETENTION_EXPIRED', refs, erasedAt: nowMs }, 'function');
       return refs.length;
     });
   }
