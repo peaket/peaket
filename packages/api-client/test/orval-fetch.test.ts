@@ -57,11 +57,11 @@ describe('orvalFetch', () => {
     expect(f.calls[0]!.init.credentials).toBe('include');
   });
 
-  test('쿼리는 그대로 옮기고(같은 이름 여럿 포함) 대기 상태 파일은 no-store·쿠키 없이 보낸다', async () => {
+  test('여러 값 쿼리는 계약대로 쉼표로 묶고 대기 상태 파일은 no-store·쿠키 없이 보낸다', async () => {
     const f = fakeFetch([json(200, { ok: 1 }), json(200, {})]);
     setOrvalClient(createApiClient({ fetch: f.fetch, baseUrls: BASES }));
     await orvalFetch('/v1/search?q=%EA%B3%B5%EC%97%B0&genre=a&genre=b', { method: 'GET' });
-    expect(f.calls[0]!.url).toBe('https://api.peaket.example/v1/search?q=%EA%B3%B5%EC%97%B0&genre=a&genre=b');
+    expect(f.calls[0]!.url).toBe('https://api.peaket.example/v1/search?q=%EA%B3%B5%EC%97%B0&genre=a%2Cb');
     await orvalFetch('/v1/queues/e1/segment-states/0.json', { method: 'GET' });
     expect(f.calls[1]!.init).toMatchObject({ cache: 'no-store', credentials: 'omit' });
   });
