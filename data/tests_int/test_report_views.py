@@ -143,7 +143,7 @@ class ReportViews(unittest.TestCase):
         self.assertEqual(len(rules), 18)
         self.assertEqual(rules['sold_out_minutes'][1], 'TRIGGERED')  # 30분 > 22분
         self.assertEqual(rules['admission_to_purchase_rate'][1], 'DEFERRED')  # 입장 표본 부족
-        self.assertEqual((coverage_ok, failed_metrics, checks), (1, [], 2))  # time_order·sold_le_target·tier_reference 중 행 수
+        self.assertEqual((coverage_ok, failed_metrics, checks), (1, [], 3))  # time_order·sold_le_target·tier_reference 중 행 수에 event_combo 하나
         print(f'[F-04-7] 파트너 판매: 판매 좌석 {sold_seats}, R 2석/300,000·5분 매진, S 2석/200,000(환불 1석), 환불 1건 100,000, 곡선 {len(sales_curve)}칸; '
               f'공연 리포트: R3 지표 {len(metrics)}개(판매 금액 {m["sales_amount"]:,}), 규칙 {len(rules)}개(매진 30분 TRIGGERED, 전환율 DEFERRED), 품질 통과')
 

@@ -1,7 +1,7 @@
 // 기관 제공 대장의 보존 끝 파기(ops 0086, control-tower 14.2.7). 통신사실확인자료는 7년, 통신이용자정보는 1년이 지나면 지운다(retain_until은 제출할 때 적는다).
 // - 대상: retain_until < 지금(같으면 남긴다)이고 delete_hold_ref가 빈 행. 신고 자료(REPORT)는 retain_until이 없어 지우지 않는다.
 // - 한 트랜잭션에서 행을 지우고 감사 체인에 PROVISION_LEDGER_PURGED(행 해시·배치·시각)를 남긴다. 받은 기관과 방법은 체인에 옮기지 않는다.
-// - 다시 지우기(ADR-0555)와 잇는 자리는 onPurged다: 지운 행 ID를 같은 트랜잭션에서 받는다. 파기 기록이 합쳐지면 recordErasure를 여기에 건다.
+// - 다시 지우기와 잇는 자리는 onPurged다: 지운 행 ID를 같은 트랜잭션에서 받는다. 파기 기록이 합쳐지면 recordErasure를 여기에 건다.
 // - 접속기록 파기와 같은 잡·같은 역할(ops_audit_purge)로 돈다. 실패는 같은 실행 기록 표에 FAILURE로 남겨 admin_data_access_purge_failed 경보가 울린다.
 import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
