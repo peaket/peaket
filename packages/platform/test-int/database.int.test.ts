@@ -88,6 +88,37 @@ describe('Drizzle 설정', () => {
     expect(r.rows[0]).toEqual({ st: '0', app: 'note-svc' });
   });
 
+  // 빌려 간 연결이 문장을 기다리지 않는 사이(외부 호출 등)에 끊기면 pg가 연결의 'error' 사건을 낸다. 받는 곳이 없으면 프로세스가 죽는다
+  test('NFR-011 트랜잭션도중_연결이끊겨도_프로세스는살고_그트랜잭션만실패하며_다음질의는새연결로돈다', async () => {
+    const d = open({ url: pgc.url, max: 1 });
+    const uncaught: unknown[] = [];
+    const seen = (err: unknown) => void uncaught.push(err);
+    process.prependListener('uncaughtException', seen);
+    const admin = new pg.Client({ connectionString: pgc.url });
+    await admin.connect();
+    try {
+      const failed = d.transaction(async (tx) => {
+        await tx.insert(notes).values({ id: 'cut', body: '끊긴 트랜잭션' });
+        const { rows } = await tx.execute<{ pid: number }>(sql`select pg_backend_pid() as pid`);
+        const ended = new Promise<void>((resolve) => {
+          const poll = async () => ((await admin.query('select 1 from pg_stat_activity where pid = $1', [rows[0]!.pid])).rowCount === 0 ? resolve() : void setTimeout(() => void poll(), 20));
+          void admin.query('select pg_terminate_backend($1)', [rows[0]!.pid]).then(poll);
+        });
+        await ended;
+        // fixed-wait: 서버가 끊은 소식이 이 프로세스의 소켓에 닿을 틈. 닿은 때를 밖에서 볼 면이 없다
+        await new Promise((r) => setTimeout(r, 200));
+        await tx.insert(notes).values({ id: 'cut-2', body: '끊긴 뒤' });
+      });
+      await expect(failed).rejects.toThrow();
+      expect(uncaught).toEqual([]);
+      const { rows } = await d.db.execute<{ n: number }>(sql`select count(*)::int as n from note where id in ('cut', 'cut-2')`);
+      expect(rows[0]!.n).toBe(0);
+    } finally {
+      process.removeListener('uncaughtException', seen);
+      await admin.end();
+    }
+  });
+
   test('ADR0037_잠금절은_생성SQL로확인한다', () => {
     const d = open({ url: pgc.url });
     const q = d.db.select().from(notes).where(eq(notes.id, 'x')).for('update', { skipLocked: true }).toSQL();

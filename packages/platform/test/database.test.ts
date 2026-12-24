@@ -65,6 +65,41 @@ describe('DB 설정', () => {
     }
   });
 
+  // 빌려 간 연결이 문장을 기다리지 않는 사이에 끊기면 pg가 연결의 'error' 사건을 낸다. 받는 곳이 없으면 프로세스가 죽는다
+  test('NFR-011 빌려간연결이_쉬는사이에끊겨도_처리되지않은오류가없고_그연결은풀에서빠진다', async () => {
+    const sockets: net.Socket[] = [];
+    // 인증 없이 바로 받아 주는 가장 작은 PostgreSQL 흉내: 시작 글에 AuthenticationOk와 ReadyForQuery로 답한다
+    const server = net.createServer((socket) => {
+      sockets.push(socket);
+      socket.on('error', () => {});
+      socket.once('data', () => socket.write(Buffer.from([0x52, 0, 0, 0, 8, 0, 0, 0, 0, 0x5a, 0, 0, 0, 5, 0x49])));
+    });
+    await new Promise<void>((r) => server.listen(0, '127.0.0.1', r));
+    const d = createDatabase({ url: `postgres://u:p@127.0.0.1:${(server.address() as net.AddressInfo).port}/x`, max: 1 });
+    try {
+      const client = await d.pool.connect();
+      expect(client.listenerCount('error')).toBeGreaterThan(0);
+      const ended = new Promise<void>((r) => client.once('end', () => r()));
+      sockets[0]!.destroy();
+      await ended;
+      client.release();
+      expect(d.pool.totalCount).toBe(0);
+      const again = await d.pool.connect();
+      expect(sockets).toHaveLength(2);
+      // 다시 빌려도 듣는 곳이 쌓이지 않는다
+      const listeners = again.listenerCount('error');
+      again.release();
+      const third = await d.pool.connect();
+      expect(third).toBe(again);
+      expect(third.listenerCount('error')).toBe(listeners);
+      third.release();
+    } finally {
+      for (const s of sockets) s.destroy();
+      await d.close().catch(() => {});
+      await new Promise((r) => server.close(r));
+    }
+  });
+
   test('FND070_트랜잭션선택지가틀리면_던지지않고_거절된Promise를돌려준다', async () => {
     // 코드 리뷰 2026-11-01: 바로 던져 .catch()로 이은 호출이 오류를 못 잡았다
     const d = createDatabase({ url: 'postgres://nobody:x@127.0.0.1:1/none' });

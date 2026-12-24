@@ -71,6 +71,20 @@ function countStatementTimeouts(client: pg.PoolClient, onTimeout: () => void): v
   };
 }
 
+const GUARDED = Symbol('peaket.platform.clientErrorGuarded');
+
+/**
+ * 빌려 간 연결의 'error' 사건을 받는다. pg-pool은 빌려주는 동안 자기 듣는 곳을 떼므로, 문장을 기다리지 않는 사이(트랜잭션 안의 외부 호출 등)에
+ * 연결이 끊기면 받는 곳이 없어 프로세스가 죽는다. 실패를 숨기지 않는다: 그 연결의 다음 문장이 던지고, 돌려받은 풀은 망가진 연결을 버린다.
+ * 연결마다 한 번만 단다
+ */
+function guardClientErrors(client: pg.PoolClient): void {
+  const marked = client as pg.PoolClient & { [GUARDED]?: true };
+  if (marked[GUARDED]) return;
+  marked[GUARDED] = true;
+  client.on('error', () => {});
+}
+
 /** 풀 대기 초과를 429 server-busy로 바꾸고 시간 초과를 세는 풀. 질의(pool.query)도 안에서 connect를 부르므로 함께 바뀐다 */
 class PlatformPool extends pg.Pool {
   readonly #labels: { service: string; role: string };
@@ -86,8 +100,11 @@ class PlatformPool extends pg.Pool {
     return serverBusy(err);
   }
 
-  #counted(client: pg.PoolClient | undefined): pg.PoolClient | undefined {
-    if (client) countStatementTimeouts(client, () => TIMEOUT_METRICS.dbStatementTimeouts.inc({ role: this.#labels.role }));
+  #prepared(client: pg.PoolClient | undefined): pg.PoolClient | undefined {
+    if (client) {
+      guardClientErrors(client);
+      countStatementTimeouts(client, () => TIMEOUT_METRICS.dbStatementTimeouts.inc({ role: this.#labels.role }));
+    }
     return client;
   }
 
@@ -95,11 +112,11 @@ class PlatformPool extends pg.Pool {
   override connect(callback: ConnectCallback): void;
   override connect(callback?: ConnectCallback): Promise<pg.PoolClient> | void {
     if (callback) {
-      super.connect((err, client, done) => callback(err ? (this.#toBusy(err) as Error) : undefined, this.#counted(client), done));
+      super.connect((err, client, done) => callback(err ? (this.#toBusy(err) as Error) : undefined, this.#prepared(client), done));
       return;
     }
     return super.connect().then(
-      (client) => this.#counted(client)!,
+      (client) => this.#prepared(client)!,
       (err: unknown) => {
         throw this.#toBusy(err);
       },
