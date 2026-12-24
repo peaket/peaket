@@ -70,25 +70,39 @@ export const isUuid = (v: string): boolean => UUID.test(v);
 const nonEmpty = (v: unknown): v is string => typeof v === 'string' && v.trim().length > 0;
 const oneOf = <T extends string>(list: readonly T[], v: unknown): v is T => typeof v === 'string' && (list as readonly string[]).includes(v);
 
-/** 작성 입력(계약 검사를 지난 값)에서 서버가 요구하는 칸을 확인한다. 빠졌거나 회차가 UUID가 아니면 undefined(400) */
+/** 결정 기록 글 한 칸의 상한 4,000자 [가정](docs/security/asvs/analytics.md 1.3.3) */
+export const DECISION_TEXT_MAX = 4_000;
+/** 줄바꿈과 탭은 남기고 다른 제어 문자와 글 방향을 바꾸는 문자를 지운다 */
+const CONTROL = /[\u0000-\u0008\u000b-\u001f\u007f-\u009f\u202a-\u202e\u2066-\u2069]/g;
+/** 저장할 글. 지운 뒤 비었거나 상한을 넘으면 undefined */
+const textOf = (v: unknown): string | undefined => {
+  if (typeof v !== 'string') return undefined;
+  const clean = v.replace(/\r\n/g, '\n').replace(CONTROL, '');
+  return clean.trim().length > 0 && clean.length <= DECISION_TEXT_MAX ? clean : undefined;
+};
+
+/** 작성 입력(계약 검사를 지난 값)에서 서버가 요구하는 칸을 확인한다. 빠졌거나 글이 상한을 넘거나 회차가 UUID가 아니면 undefined(400) */
 export function draftOf(input: Readonly<Record<string, unknown>>): DecisionDraft | undefined {
   const effect = input.expectedEffect as Record<string, unknown> | undefined;
   if (!nonEmpty(input.eventId) || !isUuid(input.eventId)) return undefined;
-  if (!nonEmpty(input.triggerRule) || !nonEmpty(input.summary) || !nonEmpty(input.decision)) return undefined;
+  const [triggerRule, summary, decision, metric, target] = [input.triggerRule, input.summary, input.decision, effect?.metric, effect?.target].map(textOf);
+  if (triggerRule === undefined || summary === undefined || decision === undefined || metric === undefined || target === undefined) return undefined;
+  // 선택 칸은 비어 있어도 되지만, 글이 있으면 같은 규칙이다
+  const [revertCondition, ref] = [input.revertCondition, input.ref].map((v) => (nonEmpty(v) ? textOf(v) : null));
+  if (revertCondition === undefined || ref === undefined) return undefined;
   if (!oneOf(DECISION_STAGES, input.triggerStage) || !oneOf(DECISION_KINDS, input.kind) || !oneOf(EVIDENCE_STRENGTHS, input.evidenceStrength)) return undefined;
-  if (!effect || !nonEmpty(effect.metric) || !nonEmpty(effect.target)) return undefined;
-  const checkAfterEvents = typeof effect.checkAfterEvents === 'number' ? effect.checkAfterEvents : undefined;
+  const checkAfterEvents = typeof effect?.checkAfterEvents === 'number' ? effect.checkAfterEvents : undefined;
   return {
     eventId: input.eventId.toLowerCase(),
-    triggerRule: input.triggerRule,
+    triggerRule,
     triggerStage: input.triggerStage,
     kind: input.kind,
-    summary: input.summary,
-    decision: input.decision,
+    summary,
+    decision,
     evidenceStrength: input.evidenceStrength,
-    expectedEffect: { metric: effect.metric, target: effect.target, ...(checkAfterEvents !== undefined ? { checkAfterEvents } : {}) },
-    ...(typeof input.revertCondition === 'string' ? { revertCondition: input.revertCondition } : {}),
-    ...(typeof input.ref === 'string' ? { ref: input.ref } : {}),
+    expectedEffect: { metric, target, ...(checkAfterEvents !== undefined ? { checkAfterEvents } : {}) },
+    ...(revertCondition !== null ? { revertCondition } : {}),
+    ...(ref !== null ? { ref } : {}),
   };
 }
 

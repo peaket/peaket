@@ -167,6 +167,13 @@ describe('OPS-250-C ① 결정 작성', () => {
 });
 
 describe('OPS-250-C ② 결정 단건', () => {
+  test('OPS-250-C ① [ASVS v5.0.0-1.3.3] 글은 칸마다 4,000자까지만 받고, 제어 문자와 글 방향을 바꾸는 문자는 지워 저장한다(줄바꿈과 탭은 남긴다)', async () => {
+    const kept = await w.create(decisionInput({ summary: '첫 줄\r\n둘째\u0000\u001b[31m 줄\t끝\u202e', decision: '가'.repeat(4_000) }));
+    expect(kept.status, kept.raw).toBe(201);
+    expect(kept.body).toMatchObject({ summary: '첫 줄\n둘째[31m 줄\t끝', decision: '가'.repeat(4_000) });
+    for (const over of [{ summary: '가'.repeat(4_001) }, { decision: '가'.repeat(4_001) }, { revertCondition: '가'.repeat(4_001) }, { ref: '가'.repeat(4_001) }, { decision: '\u0000\u0007' }]) expect((await w.create(decisionInput(over))).status, Object.keys(over)[0]).toBe(400);
+  });
+
   test('OPS-250-C ② 결정 단건은 view 이상이 읽고 ETag는 판이다', async () => {
     const id = await make();
     for (const role of ['viewer', 'operator', 'commander'] as const) {
