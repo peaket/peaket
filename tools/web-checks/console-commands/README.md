@@ -245,6 +245,31 @@ PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<태그> pnpm run cons
 - 엔진: 재인증 패스키가 Chromium 가상 인증기(CDP WebAuthn)만 답하므로 Chromium 하나다.
 - 포트(4280·4281)는 `console-commands`와 같고 `reuseExistingServer: false`다. 부정 예매 덧붙임을 켜지 않은 무대가 떠 있으면 먼저 내린다.
 
+## 연구 내보내기 무대(SCR-069 연구 원천, LCH-330)
+
+가명정보 취급자가 관제 메뉴 '연구 리플레이'에서 내보내기를 만들고, 새 탭의 포렌식 화면이 그 파일을 여는 길을 실제 서버로 누른다. 정본은 `docs/features/forensic-replay.md` §6.1~§6.8과 ADR-0526이다.
+
+`PEAKET_CONSOLE_STAGE_RESEARCH=1`이면 무대가 `stage-research.mjs`를 싣는다. core 켜기(`PEAKET_CONSOLE_STAGE_CORE=1`)와 함께만 쓰고, 다른 덧붙임과 함께면 컨테이너를 띄우기 전에 멈춘다.
+
+- **ClickHouse**(`clickhouse/clickhouse-server:24.12`, 받아 둔 이미지만): 저장소의 브론즈 DDL·사용자 SQL·dbt 모델 SQL로 실버를 만든다. 만드는 코드는 ops 통합 시험의 `services/ops-svc/test-int/silver-models.ts` 그대로다. ops-svc는 `an_forensic_reader`로만 읽는다.
+- **회차 하나**: 판매 일정은 core DB에, 1,200석 좌석맵 판은 임시 폴더에 둔다. 사건은 60명 몫의 합성 기록이다.
+- **계정**: `handler`(commander, 가명정보 취급자)·`inspector`(commander, 부정 거래 조사관). 지정 없는 `commander`와 `operator`는 기존 계정이다.
+- **결과서 승인(법률 확인 31번)**: 꺼진 채 시작한다. `POST /stage/research/review` 본문 `{ "approved": true }`가 ops-svc만 다시 띄워 켠다. 이 무대의 시험 값이고, 운영의 적정성 검토가 끝났다는 뜻이 아니다.
+- **상태 칸**: `GET /stage/status`의 `research`. `privateValues`는 파일과 화면에 나오면 안 되는 값(회차 가명·좌석 ID)이고, 비밀번호는 싣지 않는다.
+- **보지 않는 것**: dbt 실행과 적재 작업자, 운영의 배포 나눔(`ops-research`)과 게이트웨이, S3, 관제 콘솔과 관제 API의 주소가 다른 운영 배치(이 무대는 같은 출처다).
+
+```bash
+# 저장소 뿌리: 서비스, 운영 콘솔, 포렌식 운영 빌드
+pnpm exec turbo run build --concurrency=2 --filter=@peaket/ops-svc --filter=@peaket/identity-svc --filter=@peaket/bundle --filter=@peaket/core-svc
+PEAKET_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/console-host build
+PEAKET_FORENSICS_MODE=operating VITE_OPS_API_ORIGIN=http://localhost:4280 pnpm --filter @peaket/forensics build
+
+# tools/web-checks
+PEAKET_STAGE_DOCKER_SLOT=docker PEAKET_STAGE_DOCKER_OWNER=<태그> pnpm run console-research
+```
+
+Docker 없이는 `node --test console-commands/stage-research.test.mjs`가 무대의 SQL·사건·환경 값을 본다.
+
 ## HTTPS 무대(WebKit 확인, F-03-7 T4)
 
 HTTP 무대에서는 콘솔 로그인 쿠키(`__Host-peaket_ops_at`·`__Host-peaket_ops_rt`, Secure)를 WebKit이 저장하지 못해 `/stage/login` 뒤 `/login`으로 돌아간다.

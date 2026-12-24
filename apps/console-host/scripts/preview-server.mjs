@@ -2,6 +2,7 @@
 // 운영 배포 응답 헤더 정책과 같은 헤더(staticAppHeaders('console'): 묶음 C CSP를 막는 모드, Trusted Types는 보고 모드)를 붙인다.
 // 화면 경로는 index.html로 돌린다(앱 안 라우터). PEAKET_OPS_PROXY_TARGET을 주면 /v1/ops/를 실제 ops-svc로, PEAKET_IDENTITY_PROXY_TARGET도 주면 /v1/ops/auth/*를 identity-svc로 넘긴다(scripts/ops-proxy.mjs).
 // 캐시: 화면 HTML과 원격 목록(remotes.json)은 매번 확인(no-cache), 원격 진입 파일은 경로에 sha가 있어 해시 붙은 자산처럼 오래 캐시한다(ADR-0361 결정 3).
+// 포렌식: PEAKET_PREVIEW_FORENSICS_DIST=<apps/forensics 운영 빌드 폴더>를 주면 /forensics를 그 빌드(operating.html)와 COEP를 더한 헤더로 낸다(forensic-replay §6.8). 없으면 다른 경로와 같다.
 // 실행: pnpm --filter @peaket/console-host build && PEAKET_OPS_API_ORIGIN=http://localhost:4173 PEAKET_OPS_PROXY_TARGET=http://127.0.0.1:3000 \
 //       pnpm --filter @peaket/console-host preview [포트, 기본 4173]
 // HTTPS: PEAKET_PREVIEW_TLS_PFX=<localhost PFX 경로>와 PEAKET_PREVIEW_TLS_PFX_PASSPHRASE를 주면 node:https로 낸다(무대 도구 전용).
@@ -11,7 +12,7 @@ import { createServer } from 'node:http';
 import { createServer as createHttpsServer } from 'node:https';
 import path from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { staticAppHeaders } from '@peaket/config/headers/security-headers.mjs';
+import { consoleForensicsHeaders, staticAppHeaders } from '@peaket/config/headers/security-headers.mjs';
 import { opsProxyMiddleware } from './ops-proxy.mjs';
 import { consoleAccessGate, isProtectedConsolePath } from './access-gate.mjs';
 
@@ -28,7 +29,7 @@ const TYPES = {
 };
 
 /** 매번 확인하는 파일(산출물 폴더 기준 경로). 나머지는 이름이나 경로에 해시·sha가 있다 */
-const NO_CACHE = new Set(['index.html', 'remotes.json']);
+const NO_CACHE = new Set(['index.html', 'operating.html', 'remotes.json']);
 
 /**
  * 미리보기 서버를 만든다(시험이 포트 0으로 띄울 수 있다)
@@ -39,6 +40,8 @@ export function createPreviewServer(o = {}) {
   const dist = o.dist ?? root;
   const opsApi = env.PEAKET_OPS_API_ORIGIN;
   const headers = staticAppHeaders('console', opsApi ? { origins: { opsApi } } : {});
+  const forensicsDist = env.PEAKET_PREVIEW_FORENSICS_DIST?.trim() ? path.resolve(env.PEAKET_PREVIEW_FORENSICS_DIST.trim()) : undefined;
+  const forensicsHeaders = consoleForensicsHeaders(opsApi ? { origins: { opsApi } } : {});
   const proxy = opsProxyMiddleware(env);
   const gate = consoleAccessGate(env);
   const handler = async (req, res) => {
@@ -71,9 +74,14 @@ export function createPreviewServer(o = {}) {
       res.end();
       return;
     }
-    const rel = decodeURIComponent(url.pathname).replace(/^\/+/, '');
-    let file = path.resolve(dist, rel);
-    const inside = path.relative(path.resolve(dist), file);
+    // 포렌식 페이지는 콘솔 셸과 다른 문서라 뿌리 폴더·셸 파일·헤더를 통째로 바꾼다
+    const forensics = forensicsDist && /^\/forensics(?:\/|$)/.test(url.pathname);
+    const site = forensics
+      ? { root: forensicsDist, shell: 'operating.html', headers: forensicsHeaders, path: url.pathname.slice('/forensics'.length) }
+      : { root: dist, shell: 'index.html', headers, path: url.pathname };
+    const rel = decodeURIComponent(site.path).replace(/^\/+/, '');
+    let file = path.resolve(site.root, rel);
+    const inside = path.relative(path.resolve(site.root), file);
     if (inside.startsWith('..') || path.isAbsolute(inside)) {
       res.writeHead(400);
       res.end();
@@ -83,15 +91,15 @@ export function createPreviewServer(o = {}) {
     if (!isAsset || !existsSync(file) || !statSync(file).isFile()) {
       // 파일이 아닌 화면 경로는 앱 셸로, 없는 자산은 404
       if (isAsset) {
-        res.writeHead(404, headers);
+        res.writeHead(404, site.headers);
         res.end();
         return;
       }
-      file = path.join(dist, 'index.html');
+      file = path.join(site.root, site.shell);
     }
     const type = TYPES[path.extname(file)] ?? 'application/octet-stream';
-    const cache = NO_CACHE.has(path.relative(dist, file).split(path.sep).join('/')) ? 'no-cache' : 'public, max-age=31536000, immutable';
-    res.writeHead(200, { ...headers, 'content-type': type, 'cache-control': cache, 'x-content-type-options': 'nosniff' });
+    const cache = NO_CACHE.has(path.relative(site.root, file).split(path.sep).join('/')) ? 'no-cache' : 'public, max-age=31536000, immutable';
+    res.writeHead(200, { ...site.headers, 'content-type': type, 'cache-control': cache, 'x-content-type-options': 'nosniff' });
     if (req.method === 'HEAD') {
       res.end();
       return;
