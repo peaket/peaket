@@ -17,6 +17,7 @@ import {
   MESH_NAMESPACES,
   checkDigests,
   checkMeshRequired,
+  checkPlaceholders,
   checkRegistry,
   envOfValues,
   imageOfValues,
@@ -76,6 +77,35 @@ const cli = (args) => {
   const r = spawnSync(process.execPath, [SCRIPT, ...args], { encoding: 'utf8' });
   return { code: r.status, out: `${r.stdout}${r.stderr}` };
 };
+
+// ===================== D-T32 ⑤: 자리 표시자 =====================
+const promoted = (name, extra = '') => `name: ${name}\nimage:\n  repository: ${ECR_PREFIX}${name}\n  digest: ${DIGEST}\n${extra}`;
+const KAFKA = (brokers, account) => `service:\n  env:\n    PEAKET_KAFKA_BROKERS: "${brokers}"\n    PEAKET_KAFKA_MSK_ROLE_ARN: "arn:aws:iam::${account}:role/peaket-msk-trust-svc"\n`;
+
+test('D-T32 ⑤ 승격 값에 자리 표시자(<…>)가 남으면 실패하고, 파일·칸·자리를 알린다', () => {
+  const base = `name: trust-svc\n${KAFKA('<trade-control-msk-bootstrap-brokers>', '<ACCOUNT_ID>')}`;
+  const problemsOf = (value) => {
+    const dir = fixtureRoot({ workloads: { 'trust-svc': base }, envs: { 'trust-svc': value } });
+    return checkPlaceholders(renderOverlay(dir, 'prod', { run: noHelm }));
+  };
+  // 환경 값이 덮지 않아 배포 단위 값의 자리 표시자가 남는다
+  assert.deepEqual(problemsOf(promoted('trust-svc')), [
+    'deploy/envs/prod/trust-svc.yaml: service.env.PEAKET_KAFKA_BROKERS에 자리 표시자 <trade-control-msk-bootstrap-brokers>가 남았다',
+    'deploy/envs/prod/trust-svc.yaml: service.env.PEAKET_KAFKA_MSK_ROLE_ARN에 자리 표시자 <ACCOUNT_ID>가 남았다',
+  ]);
+  // 하나만 덮으면 나머지를, 환경 값 스스로 적은 자리도, 목록 안도 알린다
+  assert.equal(problemsOf(promoted('trust-svc', KAFKA('b-1.msk.example:9098', '<ACCOUNT_ID>'))).length, 1);
+  assert.match(problemsOf(promoted('trust-svc', `${KAFKA('b-1.msk.example:9098', '111122223333')}  command: ["node", "--env=<env>"]\n`)).join(), /service\.command\.1에 자리 표시자 <env>/);
+  assert.deepEqual(problemsOf(promoted('trust-svc', KAFKA('b-1.msk.example:9098', '111122223333'))), []);
+});
+
+test('D-T32 ⑤ 명령줄: 승격 값이 없으면 건너뛰고, 자리 표시자가 남은 값이 있으면 1이다', () => {
+  const base = `name: trust-svc\n${KAFKA('<trade-control-msk-bootstrap-brokers>', '<ACCOUNT_ID>')}`;
+  assert.match(cli(['--check', '--root', fixtureRoot({ workloads: { 'trust-svc': base } })]).out, /^skip placeholder: 아직 승격 없음/m);
+  const r = cli(['--check', '--root', fixtureRoot({ workloads: { 'trust-svc': base }, envs: { 'trust-svc': promoted('trust-svc') } })]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /^fail placeholder: .*<ACCOUNT_ID>/m);
+});
 
 // ===================== GV-01 D-T28: 운영 오버레이 메시 필수 =====================
 

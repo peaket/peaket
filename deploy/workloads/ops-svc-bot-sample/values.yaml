@@ -5,8 +5,9 @@
 # 업무 gRPC를 부르지 않으므로 메시 허용 목록(deploy/platform/mesh/port-allow.yaml)에 없다.
 #
 # 아직 어디에도 배포되지 않는다(환경 값 deploy/envs/<환경>/ops-svc-bot-sample.yaml이 없다). 배포(T4) 때 할 것:
-#   1. 환경 값: PEAKET_ENV, PEAKET_KAFKA_BROKERS(텔레메트리 클러스터), PEAKET_SCHEMA_REGISTRY_URL, 이미지 다이제스트(승격 값), diagnose.bucket
-#   2. MSK 읽기 권한: 토픽 telemetry.trust-verdicts·telemetry.queue, 소비자 그룹 peaket.ops-svc-bot-sample.<환경>
+#   1. 환경 값: PEAKET_ENV, PEAKET_SCHEMA_REGISTRY_URL, 아래 자리 표시자 둘(텔레메트리 클러스터 주소·계정), 이미지 다이제스트(승격 값), diagnose.bucket
+#   2. MSK IAM: Pod Identity peaket-ops-svc-bot-sample과 MSK 전용 역할 peaket-msk-ops-svc-bot-sample(토픽 telemetry.trust-verdicts·telemetry.queue 읽기,
+#      소비자 그룹 peaket.ops-svc-bot-sample.<환경>, deploy/data/peaket-data.yaml)
 #   3. Secret ops-svc-secrets에 PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD(docs/security/secrets-and-keys.md). 이 Secret에는 작업자가 쓰지 않는
 #      ops DB 주소도 들어 있다. 전용 Secret으로 나눌지 그때 정한다
 #   4. 분석 저장소 ClickHouse의 실제 Service 이름 확인(아래 주소)
@@ -34,6 +35,12 @@ service:
   replicas: 2
   command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/bot-sample-ingest.js"]
   env:
+    # 텔레메트리 MSK 클러스터(거래·제어가 아니다). 환경 값(deploy/envs/<환경>/ops-svc-bot-sample.yaml)이 자리 표시자를 덮는다.
+    # 덮지 않은 승격은 gitops-check가 막는다(D-T32 ⑤)
+    PEAKET_TELEMETRY_KAFKA_BROKERS: "<telemetry-msk-bootstrap-brokers>"
+    PEAKET_KAFKA_AUTH: msk-iam
+    PEAKET_KAFKA_MSK_ROLE_ARN: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-ops-svc-bot-sample"
+    AWS_REGION: ap-northeast-2
     # 비밀번호는 env에 두지 않고 Secret(secretEnvFrom)으로 받는다
     PEAKET_ANALYTICS_CLICKHOUSE_URL: http://clickhouse.analytics.svc.cluster.local:8123
     PEAKET_BOT_SAMPLE_CLICKHOUSE_USER: bot_sample_writer

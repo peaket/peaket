@@ -10,6 +10,7 @@
 //     PEAKET_PR_BODY·PEAKET_PR_BASE에서 읽는다. --now를 주지 않으면 지금 시각이다.
 // 출력: 검사마다 `ok <검사>`·`skip <검사>: <까닭>`·`fail <검사>: <까닭>` 한 줄, 마지막에 요약.
 // 검사: render(최종 오버레이) · D-T28(운영 메시 필수) · D-T33(환경별 허용 레지스트리) · digest(태그 금지) · signature(서명·출처) · freeze-gate(승격 동결).
+// 자리 표시자(placeholder): 승격 값에 `<…>`가 남으면 실패한다(FIX-kafka-wiring-2026-12-24, docs/devops.md §9.4).
 // Helm 렌더는 ArgoCD ApplicationSet과 같은 값 파일(환경 값 하나)로 한다(deploy/projects/applicationsets.yaml, docs/devops.md §5.2).
 // 값 파일(deploy/envs/<환경>)이 아직 없으면 '아직 승격 없음'을 남기고 건너뛴다(조용한 통과가 아니다).
 import { execFileSync } from 'node:child_process';
@@ -303,6 +304,21 @@ export function verifyPromotions(files, o = {}) {
   return { problems, skip };
 }
 
+/**
+ * D-T32 ⑤: 승격 값(배포 단위 값 위에 환경 값을 덮은 것)에 자리 표시자 `<…>`가 남았는지 본다.
+ * 저장소는 실제 주소·계정 대신 자리 표시자를 두고 환경 값이 덮는다(§9.4). 덮지 않으면 배포 뒤 시작에서야 멈추므로 승격 PR에서 막는다.
+ * @param {{ workloads: { values: Map<string, any> }, envs: Array<{ file: string, name: string, values: any }> }} overlay
+ */
+export function checkPlaceholders(overlay) {
+  const problems = [];
+  const walk = (file, value, at) => {
+    if (typeof value === 'string') for (const m of value.matchAll(/<[^<>\s]+>/g)) problems.push(`${file}: ${at.join('.')}에 자리 표시자 ${m[0]}가 남았다`);
+    else if (value !== null && typeof value === 'object') for (const [k, v] of Object.entries(value)) walk(file, v, [...at, k]);
+  };
+  for (const e of overlay.envs) walk(e.file, mergeValues(overlay.workloads.values.get(e.name) ?? {}, e.values), []);
+  return problems;
+}
+
 /** `--image` 인자: 이름=저장소@다이제스트(이름은 생략할 수 있다) */
 export function parseImageArg(text) {
   const eq = text.indexOf('=');
@@ -445,6 +461,11 @@ export function main(argv) {
   if (overlay.envs.length === 0 && images.length === 0) skip('digest', `아직 승격 없음(${ENV_VALUES_DIR}/${env} 값 파일이 없다)`);
   else if (digestProblems.length) fail('digest', digestProblems);
   else ok('digest', '배포 값의 이미지가 다이제스트로 고정됐다(태그 없음)');
+
+  const left = checkPlaceholders(overlay);
+  if (overlay.envs.length === 0) skip('placeholder', `아직 승격 없음(${ENV_VALUES_DIR}/${env} 값 파일이 없다)`);
+  else if (left.length) fail('placeholder', left);
+  else ok('placeholder', '배포 값에 자리 표시자가 남지 않았다');
 
   const sig = verifyPromotions(overlay.envs);
   for (const s of sig.skip) skip('signature', s);

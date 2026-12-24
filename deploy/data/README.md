@@ -37,5 +37,5 @@ node tools/ci/data-platform.mjs render  # 화면에만 출력
 - `[가정]` 값: DDL 역할 기본값 30/60초, Redis 노드 형식·샤드 수, PgBouncer 풀 크기, `serverReserve`·`maxConnections80Percent`, MSK `investigation.requests` 파티션 12, 제어 토픽 둘의 파티션 3, Schema Registry 복제 2.
 - 실제 AWS·Aurora·MSK·Redis·PgBouncer 연결과 D-T34 교체 실행은 **미실행**이다. Docker·kind·AWS 없이 정적·계약 시험만 한다.
 - 비밀 값·실제 SCRAM verifier·AWS 계정 ID는 생성 파일에 넣지 않는다. `pgbouncer-userlist.template`은 자리 표시자만 둔다.
-- MSK IAM의 소비자 그룹과 세션 이름에 쓰는 `<env>`·`<pod>`, 배포 단위 값의 `<ACCOUNT_ID>`·`<trade-control-msk-bootstrap-brokers>`는 자리 표시자다. 실제 환경 값은 `deploy/envs/<환경>/`이 채운다.
+- MSK IAM의 소비자 그룹과 세션 이름에 쓰는 `<env>`·`<pod>`, 배포 단위 값의 `<ACCOUNT_ID>`·`<trade-control-msk-bootstrap-brokers>`·`<telemetry-msk-bootstrap-brokers>`는 자리 표시자다. `<env>`는 `infra/modules/msk-iam`의 `environment`가, 배포 단위 값의 자리는 `deploy/envs/<환경>/`이 채운다. 남으면 `terraform plan`과 `gitops-check`가 멈춘다(docs/devops.md §9.4 '클러스터와 자리 표시자').
 - 30k/s·100만·K1/K2/K7 같은 처리량 수치를 이 파일에서 새로 주장하지 않는다.

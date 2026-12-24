@@ -152,3 +152,24 @@ test('PS-01 ⑦ core-svc는 trade.settlements를 읽을 권한이 있고 쓸 권
   const planned = Object.values(find(JSON.parse(readFileSync(IAM_PLAN, 'utf8'))).clusters ?? {}).flat();
   assert.ok(planned.some((e) => e.topic === 'trade.settlements'), 'IAM 계획에 토픽이 없다');
 });
+
+test('D-T30 ⑨ 봇 표본 적재(ops-svc-bot-sample)는 텔레메트리 주소와 자기 MSK 역할을 받고, 코드가 요구하는 값이 배포 값이나 머리 주석에 모두 있다', () => {
+  const name = 'ops-svc-bot-sample';
+  const raw = readFileSync(join(WORKLOADS, name, 'values.yaml'), 'utf8');
+  const objs = render({ name, namespace: 'ops' });
+  const app = objs.find((o) => o.kind === 'Deployment').spec.template.spec.containers.find((c) => c.name === 'app');
+  const env = Object.fromEntries((app.env ?? []).filter((e) => 'value' in e).map((e) => [e.name, e.value]));
+  assert.equal(env.PEAKET_TELEMETRY_KAFKA_BROKERS, '<telemetry-msk-bootstrap-brokers>');
+  assert.equal(env.PEAKET_KAFKA_BROKERS, undefined, '거래·제어 클러스터에 붙지 않는다');
+  assert.equal(env.PEAKET_KAFKA_AUTH, 'msk-iam');
+  const role = parse(readFileSync(DATA, 'utf8')).mskIam.workloads.find((w) => w.name === name).mskRole.name;
+  assert.equal(env.PEAKET_KAFKA_MSK_ROLE_ARN, `arn:aws:iam::<ACCOUNT_ID>:role/${role}`);
+  assert.equal(env.AWS_REGION, 'ap-northeast-2');
+  // 비밀 값은 Secret 이름만 가리킨다
+  assert.equal(env.PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD, undefined);
+  assert.deepEqual(app.envFrom, [{ secretRef: { name: 'ops-svc-secrets' } }]);
+  const code = readFileSync(join(REPO, 'services/ops-svc/src/bot-sample-ingest.ts'), 'utf8');
+  const need = [...(/const missing = \[([^\]]+)\]/.exec(code)?.[1] ?? '').matchAll(/'(\w+)'/g)].map((m) => m[1]);
+  assert.ok(need.length >= 3);
+  for (const key of [...need, 'PEAKET_SCHEMA_REGISTRY_URL', 'PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD']) assert.ok(raw.includes(key), `${key}를 어디서 받는지 값 파일에 없다`);
+});
