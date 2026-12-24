@@ -12,7 +12,7 @@ const storage = (entries) => {
   return { getItem: (k) => m.get(k) ?? null, removeItem: (k) => m.delete(k), key: (i) => [...m.keys()][i] ?? null, get length() { return m.size; }, keys: () => [...m.keys()].sort() };
 };
 
-test('FE-T13 앱을 시작할 때 2일 지난 대기 값·만료된 재입장 대기표·30분 지난 시각 보정값을 지우고, 살아 있는 값과 나이를 정하지 않은 값은 남긴다', () => {
+test('FE-T13 앱을 시작할 때 2일 지난 대기 값·만료된 재입장 대기표·30분 지난 시각 보정값을 지우고, 살아 있는 값과 나이를 정하지 않은 값은 남긴다 [ASVS v5.0.0-14.2.4]', () => {
   const s = storage({
     'peaket.queue.fresh': { savedAt: NOW - 2 * DAY, preverifyToken: 'pv' },
     'peaket.queue.old': { savedAt: NOW - 2 * DAY - 1, ticket: { queueTicket: 'qt' } },

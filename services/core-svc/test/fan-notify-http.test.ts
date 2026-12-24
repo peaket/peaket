@@ -236,7 +236,7 @@ describe('N-T20 한 번 누름 수신 거부', () => {
     expect((await optOut(token)).statusCode).toBe(200);
   });
 
-  test('N-T20 ② N-T12 위조 토큰·맞지 않는 HMAC은 200이지만 아무것도 지우지 않고 GET은 없다 [ASVS v5.0.0-16.5.1]', async () => {
+  test('N-T20 ② N-T12 위조 토큰·맞지 않는 HMAC은 200이지만 아무것도 지우지 않고 GET은 없다 [ASVS v5.0.0-16.5.1] [ASVS v5.0.0-3.5.3]', async () => {
     const account = randomUUID();
     const { eventId } = seedEvent(repo);
     await post(account, eventId, { kind: 'OPEN' });

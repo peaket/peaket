@@ -190,7 +190,7 @@ describe('N-T21 푸시 서비스 응답 처리(낱건)', () => {
     expect(late.push.sent).toHaveLength(1);
   });
 
-  test('N-T21 ⑪ 429는 Retry-After보다 먼저 다시 보내지 않는다. 전송기가 그 머리를 읽고 리디렉션을 따라가지 않는다', async () => {
+  test('N-T21 ⑪ 429는 Retry-After보다 먼저 다시 보내지 않는다. 전송기가 그 머리를 읽고 리디렉션을 따라가지 않는다 [ASVS v5.0.0-15.3.2]', async () => {
     const { t, job } = await one({ status: 429, retryAfterMs: 600_000 });
     expect(job).toMatchObject({ status: 'RETRYING', attempts: 1 });
     expect(job!.nextAttemptAt.getTime()).toBe(NOW + 600_000);

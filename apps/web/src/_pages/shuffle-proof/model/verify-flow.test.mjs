@@ -469,7 +469,7 @@ test('FR-038 해시 모양이 틀리거나 파일에 없으면 받지 않고 알
   assert.deepEqual(await verifyToken(w.api, 'c'.repeat(64), deps(w)), { error: '결과 파일에서 이 토큰 해시를 찾지 못했습니다' });
 });
 
-test('WebCrypto가 없으면 내려받기 전에 알린다', async () => {
+test('WebCrypto가 없으면 내려받기 전에 알린다 [ASVS v5.0.0-3.7.5]', async () => {
   const w = await world();
   const r = await verifyToken(w.api, w.mine, deps(w, { hasWebCrypto: () => false }));
   assert.deepEqual(r, { error: '이 브라우저에서는 다시 계산할 수 없습니다(암호 기능을 쓸 수 없습니다)' });

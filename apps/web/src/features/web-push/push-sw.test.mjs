@@ -62,7 +62,7 @@ test('FE-T48 ⑤ 풀 수 없는 푸시도 showNotification을 한 번 부른다(
   assert.deepEqual(w.shown[0], { title: '티켓 입장 키를 새 휴대폰에 등록했습니다', body: '본문', data: { url: '/my/tickets/tkt-f051' }, tag: 't1' });
 });
 
-test('FE-T48 ⑤ 알림을 누르면 허용한 앞부분(/events/·/productions/·/my/·/queue/·/help/)만 그 주소를 열고 밖은 홈을 연다', async () => {
+test('FE-T48 ⑤ 알림을 누르면 허용한 앞부분(/events/·/productions/·/my/·/queue/·/help/)만 그 주소를 열고 밖은 홈을 연다 [ASVS v5.0.0-1.2.2] [ASVS v5.0.0-3.7.2]', async () => {
   const inside = ['/events/evt-1', '/productions/p-1', '/my/tickets/tkt-1', '/queue/evt-1', '/help/faq'];
   const outside = ['/admin', '/', '/login?next=/my', 'https://evil.example/my/x', '//evil.example/my/x', '/\\evil.example', 'javascript:alert(1)', '/mypage', undefined, 42];
   for (const url of [...inside, ...outside]) {
@@ -94,7 +94,7 @@ test('FE-T48 ⑤ 구독을 바꾸면(pushsubscriptionchange) peaket-push에 pend
   }
 });
 
-test('FE-T48 ⑤ 웹 푸시 워커에는 fetch 처리기가 없고 처리기는 push·notificationclick·pushsubscriptionchange(와 설치)뿐이다', async () => {
+test('FE-T48 ⑤ 웹 푸시 워커에는 fetch 처리기가 없고 처리기는 push·notificationclick·pushsubscriptionchange(와 설치)뿐이다 [ASVS v5.0.0-3.5.5]', async () => {
   const w = scope();
   assert.deepEqual([...w.listeners.keys()].sort(), ['install', 'notificationclick', 'push', 'pushsubscriptionchange']);
   await w.fire('install', {});

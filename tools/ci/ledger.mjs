@@ -301,8 +301,8 @@ export const ASVS_DEFAULT_AREA = {
 };
 /** 여러 기능이 한 폴더에 있을 때 그 기능의 시험 파일만 세는 거르개(경로에 대고 본다). 없으면 코드 영역의 시험을 모두 센다. 다른 기능의 같은 ID 태그로 부풀지 않게 한다 */
 export const ASVS_FEATURE_FILES = {
-  // 알림함·신청(찜)·웹 푸시·웹훅. 표본 30개를 읽어 보니 좁히기 전에는 좌석맵 편집·홈 캐시·파트너 로그인 시험이 알림 행을 대신했다(2026-12-24)
-  notify: /notif|webhook|booking-confirmed|push|wish|likes|opt-out|(^|[/-])(?:partner-)?inbox|notices?\/|\/alerts\./i,
+  // 알림함·신청(찜)·웹 푸시·웹훅(https-transport가 그 전송기, session-cleanup이 로그아웃 때 웹 푸시 해제). 표본 30개를 읽어 보니 좁히기 전에는 좌석맵 편집·홈 캐시·파트너 로그인 시험이 알림 행을 대신했다(2026-12-24)
+  notify: /notif|webhook|https-transport|session-cleanup|booking-confirmed|push|wish|likes|opt-out|(^|[/-])(?:partner-)?inbox|notices?\/|\/alerts\./i,
 };
 /** 구현 위치 칸이 공용 부품을 가리키는 말 → 그 부품의 코드. 칸의 다른 경로나 기본 영역에 더한다(대신하지 않는다) */
 const COMMON_CODE = ['deploy', 'infra', 'packages/config', 'packages/platform', 'tools/ci'];
@@ -727,9 +727,9 @@ export function judge({ items, titles = [], notes = { rows: [], errors: [] }, di
       // 그 행의 코드 영역 안 시험 파일의 태그만 센다. 같은 ID의 태그가 영역 밖에만 있으면 ID만이다(다른 기능의 시험이 대신하지 않는다)
       const area = codeArea(it, dirs);
       const hit = tags.get(it.id) ?? [];
-      // 다른 표에 판정을 넘긴 공용 부품의 시험은 거르지 않는다
+      // 다른 표에 판정을 넘긴 공용 부품의 시험은 거르지 않는다. 시험 파일을 거르는 기능은 칸이 다른 서비스만 적어도(부르는 상대) 그 기능의 시험을 센다
       const mine = ASVS_FEATURE_FILES[it.asvsDoc];
-      const own = hit.filter((x) => inArea(x.file, it.sharedRefs ?? []) || (inArea(x.file, area) && (!mine || mine.test(x.file))));
+      const own = hit.filter((x) => inArea(x.file, it.sharedRefs ?? []) || (mine ? mine.test(x.file) && inArea(x.file, [...area, ...ASVS_DEFAULT_AREA[it.asvsDoc]]) : inArea(x.file, area)));
       if (own.length) return { status: '자동 시험', evidence: filesOf(own), area };
       return hit.length ? { status: 'ID만', evidence: filesOf(hit), area } : { status: '빈칸', area };
     }

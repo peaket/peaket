@@ -135,6 +135,10 @@ describe('N-T33 알림함 목록', () => {
     expect(badCursor.statusCode).toBe(400);
     expect(String(body(badCursor).type)).toMatch(/invalid-cursor$/);
 
+    // 날짜가 담지 못하는 큰 시각도 500이 아니라 400이다
+    const farCursor = Buffer.from(`v1:${Number.MAX_SAFE_INTEGER}:${randomUUID()}`).toString('base64url');
+    expect((await list(account, `?cursor=${farCursor}`)).statusCode).toBe(400);
+
     const bigLimit = await list(account, '?limit=51');
     expect(bigLimit.statusCode).toBe(400);
     expect(String(body(bigLimit).type)).toMatch(/invalid-limit$/);

@@ -100,6 +100,12 @@ describe('암호', () => {
     expect(again.subarray(21, 86).equals(body.subarray(21, 86)), '임시 공개키').toBe(false);
   });
 
+  test('서명과 토큰은 상수 시간 비교로만 견준다: 서명·HMAC 값을 ===로 견주는 곳이 없다 [ASVS v5.0.0-11.2.4]', () => {
+    const verifiers = sources.filter(({ text }) => /timingSafeEqual\(/.test(text)).map(({ f }) => f.replaceAll('\\', '/').split('/').at(-1));
+    expect(verifiers).toEqual(expect.arrayContaining(['fan-notify.ts', 'provider-webhook.ts']));
+    for (const { f, text } of sources) expect(text, f).not.toMatch(/\b\w*(?:signature|hmac|digest)\w*\s*[!=]==?\s*(?!undefined|null|''|0)\w/i);
+  });
+
   test('웹훅 비밀은 32바이트 난수다 [ASVS v5.0.0-11.5.1]', () => {
     const secrets = Array.from({ length: 50 }, newWebhookSecret);
     expect(new Set(secrets).size).toBe(50);
@@ -194,6 +200,34 @@ describe('HTTP 경계와 기록', () => {
     }
   });
 
+  test('신청과 웹훅 등록은 application/json 밖의 본문을 415로 거절해 단순 양식 요청으로 부를 수 없다 [ASVS v5.0.0-3.5.2]', async () => {
+    const t = await stage();
+    try {
+      const { eventId } = seedEvent(t.repo);
+      const targets = [[`/v1/events/${eventId}/subscriptions`, fan(), 'kind=OPEN'], ['/v1/partner/webhooks', t.identity.partner(randomUUID()), 'url=https%3A%2F%2Fpartner.example.com%2Fhook']] as const;
+      for (const [url, headers, payload] of targets)
+        for (const type of ['application/x-www-form-urlencoded', 'text/plain'])
+          expect((await t.svc.http.inject({ method: 'POST', url, headers: { ...headers, 'content-type': type }, payload })).statusCode, `${url} ${type}`).toBe(415);
+      expect([t.store.subscriptions.size, t.webhooks.endpoints.size]).toEqual([0, 0]);
+    } finally {
+      await t.close();
+    }
+  });
+
+  test('화면을 거치지 않고 불러도 서버가 로그인과 역할을 본다: 신분 없는 요청은 401, 관리자가 아닌 파트너의 웹훅 등록은 403이다 [ASVS v5.0.0-8.3.1]', async () => {
+    const t = await stage();
+    try {
+      const { eventId } = seedEvent(t.repo);
+      expect((await t.call('POST', `/v1/events/${eventId}/subscriptions`, {}, { kind: 'OPEN' })).statusCode).toBe(401);
+      expect((await t.call('GET', '/v1/partner/webhooks', {})).statusCode).toBe(401);
+      const member = t.identity.partner(randomUUID(), 'partner_member');
+      expect((await t.call('POST', '/v1/partner/webhooks', member, { url: 'https://partner.example.com/hook', eventTypes: ['order.confirmed'] })).statusCode).toBe(403);
+      expect([t.store.subscriptions.size, t.webhooks.endpoints.size]).toEqual([0, 0]);
+    } finally {
+      await t.close();
+    }
+  });
+
   test('신청·구독 본문의 모르는 칸은 거절하고 nightPush는 불리언만 받으며, 개인 응답은 캐시하지 않는다 [ASVS v5.0.0-15.3.3] [ASVS v5.0.0-15.3.5] [ASVS v5.0.0-14.2.2]', async () => {
     const t = await stage();
     try {
@@ -214,7 +248,7 @@ describe('HTTP 경계와 기록', () => {
     }
   });
 
-  test('대행사 결과 웹훅의 서명이 틀리면 보안 사건으로 남고 본문은 남지 않는다 [ASVS v5.0.0-16.3.3] [ASVS v5.0.0-11.2.4]', async () => {
+  test('대행사 결과 웹훅의 서명이 틀리면 보안 사건으로 남고 본문은 남지 않는다 [ASVS v5.0.0-16.3.3]', async () => {
     const logs: Record<string, unknown>[] = [];
     const events = new ProviderEvents({ wiring: { sms: { secret: 'a'.repeat(40), now: () => NOW_MS } }, store: new MemoryFanNotifyStore(), log: (l) => logs.push(l) });
     const raw = Buffer.from(JSON.stringify([{ messageId: 'm', statusCode: '4000', to: '01012345678' }]));

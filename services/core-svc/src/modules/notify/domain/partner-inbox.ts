@@ -245,8 +245,7 @@ export const encodePartnerInboxCursor = (r: Pick<PartnerInboxRow, 'createdAt' | 
 
 /** 틀린 커서는 null이다. 꼴은 팬 알림함과 같고, Date가 담지 못하는 큰 시각도 틀린 것으로 본다 */
 export function decodePartnerInboxCursor(raw: string): NotificationInboxCursor | null {
-  const cursor = decodeNotificationInboxCursor(raw);
-  return cursor === null || Number.isNaN(cursor.createdAt.getTime()) ? null : cursor;
+  return decodeNotificationInboxCursor(raw);
 }
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;

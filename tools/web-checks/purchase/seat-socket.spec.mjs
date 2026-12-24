@@ -37,7 +37,7 @@ test.beforeEach(async ({ page }) => {
   await page.goto('/');
 });
 
-test('FE-T11 하위 프로토콜로 낸 토큰이 그대로 서버에 닿고, 서버가 고른 좌석 프로토콜만 보인다', async ({ page, request }) => {
+test('FE-T11 하위 프로토콜로 낸 토큰이 그대로 서버에 닿고, 서버가 고른 좌석 프로토콜만 보인다 [ASVS v5.0.0-4.4.3]', async ({ page, request }) => {
   const r = await dial(page, 'ok', ['peaket.seats.v1', `peaket.auth.${TOKEN}`]);
   expect(r.opened).toBe(true);
   expect(r.protocol).toBe('peaket.seats.v1');

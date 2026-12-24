@@ -154,8 +154,10 @@ export function decodeNotificationInboxCursor(raw: string): NotificationInboxCur
   const m = /^v1:(\d+):([0-9a-f-]{36})$/i.exec(text);
   if (!m || !UUID_TEXT.test(m[2]!)) return null;
   const at = Number(m[1]);
-  if (!Number.isSafeInteger(at) || at < 0) return null;
-  return { createdAt: new Date(at), id: m[2]!.toLowerCase() };
+  const createdAt = new Date(at);
+  // 안전한 정수여도 날짜의 한계(8.64e15ms)를 넘으면 Invalid Date라 DB에서 500이 난다
+  if (!Number.isSafeInteger(at) || at < 0 || Number.isNaN(createdAt.getTime())) return null;
+  return { createdAt, id: m[2]!.toLowerCase() };
 }
 
 /** 같은 출처의 허용한 앞부분만 연다. `//`·역슬래시·제어 문자·너무 긴 주소는 버린다 */

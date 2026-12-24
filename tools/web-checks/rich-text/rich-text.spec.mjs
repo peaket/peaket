@@ -119,7 +119,7 @@ async function savedDoc(page) {
   return page.evaluate((k) => JSON.parse(localStorage.getItem(k)).draft.description, DRAFT_KEY);
 }
 
-test('FE-T41 F-03-1 T10 Lexical: 위저드의 묶음 B CSP·Trusted Types 보고 모드에서 Word 글을 붙여넣고 저장하면 허용 노드만 남고, 글이 같으며, 편집기·Next.js 덩어리 위반 0이고 정책 이름이 목록 안', async ({ page, browserName }) => {
+test('FE-T41 F-03-1 T10 Lexical: 위저드의 묶음 B CSP·Trusted Types 보고 모드에서 Word 글을 붙여넣고 저장하면 허용 노드만 남고, 글이 같으며, 편집기·Next.js 덩어리 위반 0이고 정책 이름이 목록 안 [ASVS v5.0.0-1.3.1]', async ({ page, browserName }) => {
   const { headers, scripts } = await open(page);
   expect(headers['content-security-policy']).toMatch(/script-src 'nonce-[^']+' 'strict-dynamic'/);
   expect(headers['content-security-policy-report-only']).toContain("require-trusted-types-for 'script'");

@@ -57,7 +57,7 @@ test('단조 읽기: 같거나 이른 생성 시각은 버리고, 새롭지만 s
   assert.equal(r.accept(file({ serving: 120, generatedAtMs: 5000 }), 10_005).serving, 120);
 });
 
-test('FE-T4 폴링 주기: 거리별 0.5·5·20초, 실패 늘림(상한 60초), 숨긴 탭 5초, 하한이면 위로만 0~20%, 속도 0이면 가까운 구간만 0.5초', () => {
+test('FE-T4 폴링 주기: 거리별 0.5·5·20초, 실패 늘림(상한 60초), 숨긴 탭 5초, 하한이면 위로만 0~20%, 속도 0이면 가까운 구간만 0.5초 [ASVS v5.0.0-15.2.2]', () => {
   const mid = () => 0.5;
   const at = (ahead, rate, extra = {}) => ({ ahead, servingRate: rate, mySegment: 1, servingSegment: 1, pollHintMs: 0, ...extra });
   assert.equal(nextDelayMs(at(100, 2), 0, false, null, mid), 500);
