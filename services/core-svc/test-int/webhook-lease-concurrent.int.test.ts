@@ -90,6 +90,8 @@ describe('OPS-02 웹훅 임대 동시성', () => {
   test('V-T24 워커 셋이 500·시간 초과를 받아도 같은 행을 함께 보내지 않고, 보내다 죽은 워커의 행은 임대가 끝난 뒤 같은 webhook-id로 다시 간다', async () => {
     const promoter = randomUUID();
     const target = randomUUID();
+    // 끝내 실패한 웹훅은 그 파트너의 알림함에 남으므로 판매자 행이 있어야 한다
+    await db.pool.query('insert into promoter (id, legal_name) values ($1, $2)', [promoter, '웹훅 시험 기획사']);
     await first.insertEndpoint({ endpointId: target, promoterId: promoter, url: 'https://v-t24.example.com/hook', eventTypes: ['order.confirmed'], status: 'ACTIVE', disabledReason: null, secret: 'whsec_test', previousSecret: null, secretIssuedAt: NOW, previousSecretValidUntil: null, version: 1 });
     const clock = fakeClock({ now: NOW.getTime() });
     const sent: string[] = [];
