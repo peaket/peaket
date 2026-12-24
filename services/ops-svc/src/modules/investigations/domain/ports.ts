@@ -447,6 +447,13 @@ export interface FraudAppealCopies {
   }): Promise<void>;
 }
 
+export type FraudAppealCopy = Parameters<FraudAppealCopies['set']>[0];
+
+/** core-svc에 사본 하나를 보내고 소명 요청의 전달 상태를 받는다(ADR-0558) */
+export interface FraudAppealCopySender {
+  set(i: FraudAppealCopy): Promise<import('./appeal-notice.js').AppealNoticeReceipt>;
+}
+
 export interface FraudApprovalRecord {
   approvalId: string;
   caseId: string;

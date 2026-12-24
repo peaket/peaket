@@ -3,7 +3,7 @@ import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { coreV1Core } from '@peaket/contracts/proto';
 import { createGrpcClient, INTERNAL_GRPC_CALLER_HEADER, INTERNAL_GRPC_TOKEN_HEADER, type GrpcLbProfile } from '@peaket/platform';
-import type { FraudAppealCopy, FraudAppealCopySender } from '../application/fraud-appeal-copy-sync.js';
+import type { FraudAppealCopy, FraudAppealCopySender } from '../domain/ports.js';
 import type { AppealNoticeReceipt } from '../domain/appeal-notice.js';
 
 const PROTO_LOAD_OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };

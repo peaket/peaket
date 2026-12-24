@@ -1,4 +1,4 @@
-import type { FraudNoticeStore, FraudNoticeWrite } from '../application/fraud-appeal-notices.js';
+import type { FraudNoticeStore, FraudNoticeWrite } from '../domain/fraud-notice-ports.js';
 import type { FraudNoticeState } from '../domain/fraud-notices.js';
 import type { NotificationIntakeWriter } from '../domain/notification-inbox-ports.js';
 

@@ -24,6 +24,8 @@ const AppealView = z.object({
 });
 
 const ListView = z.object({ items: z.array(AppealView), nextCursor: z.string().nullable() });
+/** 204의 빈 본문 */
+const NoBody = z.object({}).strict();
 const FraudView = z.object({ items: z.array(z.record(z.string(), z.unknown())), nextCursor: z.null() });
 
 @Controller('v1')
@@ -70,6 +72,7 @@ export class SupportAppealsController {
   @HttpCode(204)
   @Header('Cache-Control', 'private, no-store')
   @Roles(['fan'])
+  @ContractRouteSchema({ responses: { 204: NoBody } })
   async confirmFraudViewed(@Param('caseId') caseId: string, @CurrentPrincipal() me: Principal): Promise<void> {
     await this.support.confirmFraudViewed(me, caseId);
   }

@@ -3,21 +3,10 @@
 import { type Clock, uuidv7 } from '@peaket/platform';
 import { assertVars } from '../domain/fan-notify.js';
 import type { NoticeCatalogView, NotificationEventDirectory } from '../domain/fan-notify-ports.js';
+import type { FraudNoticeStore } from '../domain/fraud-notice-ports.js';
 import type { NotificationDeliveryRecord, NotificationJob } from '../domain/fan-notify-records.js';
 import { FRAUD_REQUEST_KINDS, fraudNoticeKey, fraudRequestDeliveryOf, planFraudNotices, type FraudAppealSnapshot, type FraudEventInfo, type FraudNoticePlan, type FraudNoticeState, type FraudRequestDelivery } from '../domain/fraud-notices.js';
 import { notificationInboxRecordForJob, type NotificationInboxRecord } from '../domain/notification-inbox.js';
-
-export interface FraudNoticeWrite {
-  readonly items: readonly { job: NotificationJob; inbox: NotificationInboxRecord }[];
-  readonly next: FraudNoticeState;
-}
-
-export interface FraudNoticeStore {
-  /** (계정, 사건) 하나를 차례로 처리한다. plan이 null이면 쓰지 않는다. 쓴 뒤의 상태를 돌려준다 */
-  apply(key: { accountId: string; caseId: string }, now: Date, plan: (prev: FraudNoticeState | undefined) => FraudNoticeWrite | null): Promise<FraudNoticeState | undefined>;
-  /** 처음 연 때를 한 번만 남긴다. 그런 요청이 없으면 거짓 */
-  markViewed(key: { accountId: string; caseId: string }, now: Date): Promise<boolean>;
-}
 
 export interface FraudAppealNoticesDeps {
   readonly store: FraudNoticeStore;

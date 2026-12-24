@@ -3,15 +3,8 @@
 // 조치 코드가 사본을 쓰면(set) 그 사건을 '보낼 것'으로만 적고, 저장이 끝난 뒤 다시 읽어 보낸다. 저장이 되돌아가면 알림도 가지 않는다.
 import { appealRecipients, recordAppealNotices, requestedHolders, undeliveredAppealNotices, appealNoticeOf, type AppealNoticeReceipt } from '../domain/appeal-notice.js';
 import type { FraudCaseEventRecord, FraudCaseRecord, FraudClusterMemberRecord } from '../domain/investigation.js';
-import type { FraudAppealCopies, InvestigationStore } from '../domain/ports.js';
+import type { FraudAppealCopies, FraudAppealCopy, FraudAppealCopySender, InvestigationStore } from '../domain/ports.js';
 import { allItems } from './list-pages.js';
-
-export type FraudAppealCopy = Parameters<FraudAppealCopies['set']>[0];
-
-/** core-svc에 사본 하나를 보내고 소명 요청의 전달 상태를 받는다 */
-export interface FraudAppealCopySender {
-  set(i: FraudAppealCopy): Promise<AppealNoticeReceipt>;
-}
 
 export interface FraudAppealCopySyncDeps {
   readonly store: Pick<InvestigationStore, 'getCase' | 'listCases' | 'updateCase'>;
