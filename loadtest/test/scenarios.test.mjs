@@ -209,6 +209,13 @@ describe('k6 시나리오 형식(k6 inspect --execution-requirements)', { skip: 
     }
   }, { timeout: 660_000 });
 
+  test('Q-T59 ⑦ 예매 제한이 섞인 입장 부하: 도착률 두 구간과 계정 종류별 본구간 지표', () => {
+    const env = { ...BASE_ENV, RATE: 1, WARM_S: 1, MAIN_S: 1, VUS: 5, PRE_VUS: 5, MAX_VUS: 5, READS_COPY: 1, TICKETS_FILE: '/repo/loadtest/test/fixtures/admission-tickets.ndjson' };
+    const o = inspect('v1-restricted-admission.js', env);
+    checkCommon(o, env, { executor: 'constant-arrival-rate', routes: ['admission'], prep: [] });
+    for (const acct of ['open', 'restricted']) assert.deepEqual(o.thresholds[`http_req_duration{phase:main,acct:${acct}}`], ['max>=0']);
+  });
+
   test('NFR-013 ADR-0057 K1 Q-T2 v0-queue.js: 진입(prep) 뒤 대기자 조회를 pollStages 단계의 ramping-arrival-rate로 보내고 경로별 본구간 기준을 둔다', { timeout: 240_000 }, () => {
     const env = { ...BASE_ENV };
     const o = inspect('v0-queue.js', env);

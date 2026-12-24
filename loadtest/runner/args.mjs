@@ -39,6 +39,7 @@ import { parseGamedayLocalArgs } from './gameday-local.mjs';
 import { parseRecoveryArgs } from './gameday-recovery.mjs';
 import { parseF0814Args } from './observability-compare.mjs';
 import { parseF0815Args } from './backend-send.mjs';
+import { parseRestrictedArgs } from './restricted-admission.mjs';
 
 /** 입구의 IP당 초당 요청 한도(deploy/envs/local/v0-gateway.yaml PEAKET_V0_RATE_PER_SECOND, 시험이 견준다) */
 export const GATEWAY_RATE_PER_IP = 10;
@@ -415,6 +416,8 @@ export function parseArgs(argv) {
     //   node loadtest/run.mjs v1 ordering --cell hybrid --users 100000 --out <폴더> [--baseline] [--round-gap safe|min]
     if (scenario === 'ordering') return parseOrderingCellArgs(rest0.slice(1));
     if (scenario === 'soak') return parseSoakCommandArgs(rest0.slice(1));
+    // Q-T59 ⑦(GAT-310): 제한된 계정 1%가 섞인 입장 확정 부하
+    if (scenario === 'restricted-admission') return parseRestrictedArgs(rest0.slice(1));
     // F-08-9: 릴레이 장애 주입·검색·P-T1 추가 장애는 v1의 별도 하위 명령이다(계획 7.1~7.2)
     if (scenario === 'relay-fault') return { command: 'v1', scenario, ...parseRelayFaultArgs(rest0.slice(1)) };
     if (scenario === 'search') return { command: 'v1', scenario, ...parseSearchArgs(rest0.slice(1)) };

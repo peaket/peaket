@@ -8,6 +8,7 @@
 //   node loadtest/run.mjs v0 seat-deltas --users N --rate R --connections C [--listener-pods P] [--hold-size 2] [공통]
 //   node loadtest/run.mjs v0 gate --scanners S --rate R [--cut-at 60] [--cut-s 60] [공통]
 //   node loadtest/run.mjs v1 queue|seat-hold|payment|entry-steps|gameday …(v1 경로·진입 비례·Game Day. gameday는 --window 4d|4e|4f|4g [--scenario G-01] [--rehearsal] [--record --run-id ID] [--judge <폴더>])
+//   node loadtest/run.mjs v1 restricted-admission --variant read|no-read …(Q-T59 ⑦, 인자는 loadtest/README.md '예매 제한이 섞인 입장 부하')
 //   node loadtest/run.mjs gw sweep|capacity|ip-limit …(게이트웨이 차단 상한·검색 IP 한도, V-T43·SR-T13 ②. 인자는 loadtest/runner/gw.mjs 머리, 결과 sweep.json·capacity.json·ip-limit.json)
 //   node loadtest/run.mjs gw limits --from <sweep.json,…> --saturation <수> --pod-cpus <수> [--out <폴더>](k와 운영 차단 상한 셈, 클러스터를 쓰지 않음, 결과 limits.json, BAT-058)
 //   공통: [--warm 30] [--main 60] [--cpus 4] [--memory-mi 4096] [--target-cpus N] [--generators N] [--namespace v0|v0-base] [--settle] [--hpa-timeline]
@@ -33,7 +34,8 @@ import { fileURLToPath } from 'node:url';
 import { KUBECONFIG, V0_ALLOWED_ORIGINS, V0_BASE_NAMESPACE, V0_IMAGES, V0_NAMESPACE, V0_TOKEN_KEY_FILE, kubectl, v0Layout } from '../tools/local/cluster.mjs';
 import { ensureTool } from '../tools/local/tools.mjs';
 import { V1_DATABASES, V1_HOST_DIRS, V1_NGINX_TAG, v1Layout } from '../tools/local/v1-objects.mjs';
-import { V1_CONSENT_VERSION, V1_NAMESPACE, v1ClientKey } from '../tools/local/v1-stage.mjs';
+import { V1_CONSENT_VERSION, V1_NAMESPACE, V1_PATHS, v1ClientKey } from '../tools/local/v1-stage.mjs';
+import { ticketNeed } from './lib/restricted-admission.mjs';
 import { v1SeatMap } from './lib/v1.mjs';
 import { purchaseSoakShape } from './lib/soak-plan.mjs';
 import { activeEventsProblem, entryTrials, pausedDelta, pauseReasons, readLeaseHolders, servingLogFromZset, skippedProblem, stagePgKey, V1_EXPECTED_SKIPPED, v1LedgerJudge, v1PaymentDbUrl, v1RecordProblem, withEntryRecords } from './runner/v1.mjs';
@@ -68,6 +70,7 @@ import { entryTokenPrep, GENERATOR_RATE as ENTRY_GENERATOR_RATE, hostTags, runEn
 import { hostBetween, hostSnapshot } from './runner/host-metrics.mjs';
 import { CHECK_PHASES, checksFromSummary, executionSegments, generatorCount, mergeSummaries, withoutHistogramChecks } from './runner/merge.mjs';
 import { dbStatsDelta, deltaJudge, deltaSummary, gateOnlineCheck, gateSummary, hpaTimeline, V1_DB_STATS_SQL, v1Stats, v1StatsJudge } from './runner/probes.mjs';
+import { judgeArm, splitRestricted, stageScript } from './runner/restricted-admission.mjs';
 import { sideTasks } from './runner/side.mjs';
 import { ADMIN_PORT, GW_NAMESPACE, PROXY_SELECTOR, STEP_OVERHEAD_S, SWEEP_LABEL, gwConsole } from './runner/gw.mjs';
 import { cleanupGw, gwCollectArgs, runGw, runLimits } from './runner/gw-run.mjs';
@@ -142,6 +145,10 @@ const LISTENER_CPUS = 1;
 const LISTENER_MEMORY_MI = 512;
 /** 준비 구간 뒤 받는 파드가 연결을 맺을 시간(초) [가정](K4) */
 const CONNECT_S = 20;
+/** Q-T59 ⑦의 준비 폴더(대기표가 든다). 합본 파드가 붙인 묶음 결과 폴더 아래에 실행마다 하나 */
+const RESTRICTED_STAGE_PREFIX = `${V1_HOST_DIRS.batchResults}/gat310-`;
+/** Q-T59 ⑦의 가상 사용자 수 = 도착률 × 이 초 [가정]. 응답이 이보다 오래 걸리면 반복을 놓쳐 그 실행은 무효다 */
+const RESTRICTED_VU_S = 0.6;
 
 const log = (m) => console.log(m);
 /** collect.py를 부를 Python(이 PC는 python, Linux는 python3) */
@@ -243,6 +250,12 @@ async function sweepLeftovers() {
     }
   }
   await kc(['-n', NS, 'delete', 'secret', SIM_KEY_SECRET, '--ignore-not-found']);
+  // Q-T59 ⑦ 실행이 남긴 준비 폴더(대기표가 든다)
+  try {
+    onNode(['sh', '-c', `rm -rf ${RESTRICTED_STAGE_PREFIX}*`]);
+  } catch {
+    // 노드가 없다
+  }
   await stopNullTarget();
   try {
     const dirs = onNode(['ls', '-1', NODE_ROOT], { stdio: ['ignore', 'pipe', 'ignore'] }).trim();
@@ -1987,6 +2000,111 @@ async function runEntryStepsCommand(a, runTag) {
   });
   log(`\nX(N=${r.n}, CPU ${r.podCpus}) = ${r.x ?? '찾지 못함'}${r.saturated ? '(호스트 포화)' : ''}${r.topReached ? '(상한 단계까지 지킴: 더 높은 단계를 잰다)' : ''}${r.limitedBy ? `, 멈춘 단계 ${r.limitedBy.rate}/s: ${r.limitedBy.reasons.join('; ')}` : ''}`);
   return { outDir, exitCode: r.x === null ? 1 : 0 };
+}
+
+/**
+ * node loadtest/run.mjs v1 restricted-admission(Q-T59 ⑦, GAT-310): 제한된 계정 1%가 섞인 입장 확정 부하 한 번. 두 판의 비교는 runner/restricted-admission.mjs judge가 한다.
+ * 무대는 queue-svc만 켠 합본이다. 입장 제어가 없어 준비한 serving·동시 입장 목표가 부하 중에 바뀌지 않는다
+ */
+async function runRestrictedAdmission(a, runTag) {
+  const outDir = resolve(a.out ?? join(OUT_ROOT, `${today()}-v1-restricted-admission-${a.variant}-${runTag}`));
+  mkdirSync(outDir, { recursive: true });
+  const hostDir = `${NODE_ROOT}/${runTag}`;
+  // 합본 파드가 붙인 폴더(묶음 결과)에 준비 스크립트를 두고 대기표 파일을 받는다. kubectl exec로 큰 글을 옮기지 않는다
+  const stageDir = `${RESTRICTED_STAGE_PREFIX}${runTag}`;
+  const podDir = `${V1_PATHS.batchResultDir}/${stageDir.slice(V1_HOST_DIRS.batchResults.length + 1)}`;
+  const pod = `loadgen-${runTag}`;
+  const eventId = uuidv7Now();
+  const busyS = a.warmS + a.mainS + 60;
+  const need = ticketNeed(a);
+  const now = Date.now();
+  const startsAtMs = now + 24 * 3600_000 + (busyS * 2 + 900) * 1000;
+  const plan = { eventId, runTag, need, untilMs: startsAtMs };
+  const stage = (mode) => inBundlePod(stageScript(mode, plan, podDir));
+  let locked = false;
+  let opened = false;
+  let staged = false;
+  const cleanup = async () => {
+    await kc(['-n', NS, 'delete', 'pod', pod, '--ignore-not-found', '--wait=true']).catch(() => {});
+    removeNodeDir(hostDir);
+    if (!locked) return;
+    if (opened) await bundleSeed(['close', eventId]).catch((e) => console.error(`회차 ${eventId}를 끝내지 못했다(node loadtest/run.mjs cleanup으로 끝낸다): ${e.message}`));
+    if (staged) await stage('clean').catch((e) => console.error(`회차 ${eventId}의 키를 지우지 못했다(판매 종료 뒤 스스로 사라진다): ${e.message}`));
+    removeNodeDir(stageDir);
+    await releaseLock(runTag);
+  };
+  cleanups.add(cleanup);
+  try {
+    step('v1 무대와 네임스페이스 확인');
+    await preflightV1();
+    await ensureNamespace();
+    const { redisTls } = await stagePublic();
+    const bundle = JSON.parse(await kc(['-n', V1_NAMESPACE, 'get', 'deploy/bundle', '-o', 'json']));
+    const res = bundle.spec.template.spec.containers[0].resources;
+    const services = bundleServicesOf(bundle);
+    const problem = entryStageProblem(a, { replicas: bundle.spec.replicas, cpu: res?.requests?.cpu, cpuLimit: res?.limits?.cpu, redisTls });
+    if (problem) throw new Error(problem);
+    if (services.join() !== 'queue-svc') throw new Error(`합본이 켠 서비스가 ${services.join('·') || '없음'}이다. 입장 제어가 끼어들지 않게 node tools/local/cluster.mjs v1 --services queue-svc로 올린다`);
+    const imageId = (await kc(['-n', V1_NAMESPACE, 'get', 'pods', '-l', BUNDLE_SELECTOR, '-o', 'jsonpath={.items[0].status.containerStatuses[0].imageID}'])).trim();
+
+    step('실행 잠금과 남은 것 쓸어 내기');
+    await acquireLock(runTag, now + (busyS * 2 + 900) * 1000);
+    locked = true;
+    await sweepLeftovers();
+    const others = activeEventsProblem(await bundleSeed(['active']), eventId);
+    if (others) throw new Error(others);
+
+    step(`회차 ${eventId} 열기와 대기표 ${need}장·제한 사본 준비`);
+    opened = true;
+    await bundleSeed(['open', JSON.stringify({ eventId, opensAtMs: now, startsAtMs, seatCount: 10, batchWindowMs: V1_BATCH_WINDOW_MS, layoutVersion: 1 })]);
+    onNode(['mkdir', '-p', `${stageDir}/lib`, `${stageDir}/runner`]);
+    for (const f of readdirSync(join(REPO, 'loadtest', 'lib')).filter((x) => x.endsWith('.mjs'))) putHostFile(`${stageDir}/lib`, f, readFileSync(join(REPO, 'loadtest', 'lib', f)), 1000);
+    putHostFile(`${stageDir}/runner`, 'restricted-stage.mjs', readFileSync(join(REPO, 'loadtest', 'runner', 'restricted-stage.mjs')), 1000);
+    onNode(['chown', '-R', '1000:1000', stageDir]);
+    staged = true;
+    const made = await stage('seed');
+    stageInputs(hostDir, { caPem: '', tokens: JSON.stringify(['v1']) });
+    onNode(['mv', `${stageDir}/tickets.ndjson`, `${hostDir}/tickets.ndjson`]);
+    onNode(['chown', `${K6_UID}:${K6_UID}`, `${hostDir}/tickets.ndjson`]);
+    const tickets = Number(onNode(['grep', '-c', '"ticket"', `${hostDir}/tickets.ndjson`]).trim());
+    if (tickets !== need || made.tickets !== need) throw new Error(`발생기에 놓인 대기표가 ${tickets}장이다(필요 ${need}장). 측정을 시작하지 않는다`);
+    const before = await stage('read');
+
+    step('발생기 파드');
+    await createObject(generatorPod({ name: pod, cpus: a.cpus, memoryMi: a.memoryMi, hostDir, simKey: false, deadlineS: busyS * 2 + 600 }));
+    await waitPodReady(pod);
+    step(`k6 v1-restricted-admission.js(판 ${a.variant}, 초당 ${a.rate}건, 예상 ${busyS}초)`);
+    const env = { SCENARIO: 'v1-restricted-admission.js', OUT_DIR: '/work/out', USERS_FILE: '/work/users.json', TICKETS_FILE: '/work/tickets.ndjson', QUEUE_BASE: v1Layout({ redisTls }).queueUrl, RUN_TAG: runTag, EVENT_ID: eventId, RATE: a.rate, WARM_S: a.warmS, MAIN_S: a.mainS, VUS: Math.max(50, Math.ceil(a.rate * RESTRICTED_VU_S)), READS_COPY: a.variant === 'read' ? 1 : 0 };
+    const [out, pair] = await Promise.all([
+      runK6(pod, hostDir, env, busyS),
+      hostPairAtMarks({ hostDir, split: false, nGen: 1, pods: [pod], podCpus: a.podCpus, genCpus: a.cpus, untilMs: Date.now() + (busyS * 2 + 300) * 1000 }).catch((e) => {
+        console.error(`호스트 지표를 읽지 못했다: ${e.message}`);
+        return null;
+      }),
+    ]);
+    const after = await stage('read');
+    writeFileSync(join(outDir, 'k6.log'), out.k6log);
+    writeFileSync(join(outDir, 'console.ndjson'), out.console);
+    if (out.exit !== 0 && out.exit !== 99) throw new Error(`k6가 종료 코드 ${out.exit}로 끝났다:\n${out.k6log.slice(-1500)}`);
+    const { records, rest } = splitRestricted(out.console);
+    const { summary, generator } = evaluate(out, a, undefined, splitConsole(rest));
+    writeFileSync(join(outDir, 'summary.json'), JSON.stringify(summary, null, 2));
+    writeFileSync(join(outDir, 'generator.json'), JSON.stringify(generator, null, 2));
+    const h = pair && hostBetween(pair.before, pair.after);
+    const arm = {
+      runTag, variant: a.variant, rate: a.rate, warmS: a.warmS, mainS: a.mainS, eventId, tickets, generatorCpus: a.cpus,
+      stage: { replicas: bundle.spec.replicas, podCpus: a.podCpus, redisTls, services, imageId },
+      before, after, metrics: summary.metrics, records, generator: generator.judge, host: h ? { ...h, tags: hostTags(h) } : null,
+    };
+    writeFileSync(join(outDir, 'arm.json'), JSON.stringify(arm, null, 2));
+    const verdict = judgeArm(arm);
+    log(JSON.stringify(verdict, null, 2));
+    log(`두 판을 모두 잰 뒤: node loadtest/runner/restricted-admission.mjs judge --read <폴더> --no-read <폴더>`);
+    return { outDir, exitCode: verdict.failures.length + verdict.problems.length > 0 ? 1 : 0 };
+  } finally {
+    cleanups.delete(cleanup);
+    await cleanup();
+  }
 }
 
 /** kind 노드 폴더(합본 파드가 hostPath로 붙인 곳)에 파일 하나를 둔다(docker cp, 임시 파일은 바로 지운다) */
@@ -4308,7 +4426,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   } catch (e) {
     if (e instanceof UsageError) {
       console.error(`loadtest/run.mjs: ${e.message}`);
-      console.error('쓰는 법: node loadtest/run.mjs calibrate [...] | v0 queue|seat-hold|payment|seat-deltas|gate [...] | v1 queue|seat-hold|payment|entry-steps|ordering|soak|gameday|relay-fault|search|payment-fault|compare|compare-report|gameday-local|gameday-recovery|obs-compare|backend-send [...] | gw sweep|capacity|ip-limit|limits [...] | cleanup (loadtest/README.md)');
+      console.error('쓰는 법: node loadtest/run.mjs calibrate [...] | v0 queue|seat-hold|payment|seat-deltas|gate [...] | v1 queue|seat-hold|payment|entry-steps|ordering|restricted-admission|soak|gameday|relay-fault|search|payment-fault|compare|compare-report|gameday-local|gameday-recovery|obs-compare|backend-send [...] | gw sweep|capacity|ip-limit|limits [...] | cleanup (loadtest/README.md)');
       process.exit(2);
     }
     throw e;
@@ -4335,7 +4453,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     });
   }
   try {
-    const r = isGameday ? await runGamedayCommand(a, runTag) : a.command === 'cleanup' ? await runCleanup() : a.command === 'calibrate' ? await runCalibrate(a, runTag) : a.command === 'gw' ? (a.sub === 'limits' ? await runGwLimits(a, runTag) : await runGwCommand(a, runTag)) : a.command === 'v1' ? (a.scenario === 'entry-steps' ? await runEntryStepsCommand(a, runTag) : a.scenario === 'ordering' ? await runOrdering(a, runTag) : a.scenario === 'relay-fault' ? await runF089Command(a, runTag, 'relay-fault') : a.scenario === 'search' ? await runF089Command(a, runTag, 'search') : a.scenario === 'payment-fault' ? await runF089Command(a, runTag, 'payment-fault') : a.scenario === 'compare' ? await runF0810Command(a, runTag) : a.scenario === 'compare-report' ? await runF0810Report(a) : a.scenario === 'gameday-local' ? await runF0812Command(a) : a.scenario === 'gameday-recovery' ? await runF0813Command(a) : a.scenario === 'obs-compare' ? await runF0814Command(a) : a.scenario === 'backend-send' ? await runF0815Command(a) : await runV1(a, runTag)) : await runV0(a, runTag);
+    const r = isGameday ? await runGamedayCommand(a, runTag) : a.command === 'cleanup' ? await runCleanup() : a.command === 'calibrate' ? await runCalibrate(a, runTag) : a.command === 'gw' ? (a.sub === 'limits' ? await runGwLimits(a, runTag) : await runGwCommand(a, runTag)) : a.command === 'v1' ? (a.scenario === 'entry-steps' ? await runEntryStepsCommand(a, runTag) : a.scenario === 'ordering' ? await runOrdering(a, runTag) : a.scenario === 'restricted-admission' ? await runRestrictedAdmission(a, runTag) : a.scenario === 'relay-fault' ? await runF089Command(a, runTag, 'relay-fault') : a.scenario === 'search' ? await runF089Command(a, runTag, 'search') : a.scenario === 'payment-fault' ? await runF089Command(a, runTag, 'payment-fault') : a.scenario === 'compare' ? await runF0810Command(a, runTag) : a.scenario === 'compare-report' ? await runF0810Report(a) : a.scenario === 'gameday-local' ? await runF0812Command(a) : a.scenario === 'gameday-recovery' ? await runF0813Command(a) : a.scenario === 'obs-compare' ? await runF0814Command(a) : a.scenario === 'backend-send' ? await runF0815Command(a) : await runV1(a, runTag)) : await runV0(a, runTag);
     log(`\n산출물: ${r.outDir}`);
     process.exit(r.exitCode);
   } catch (e) {

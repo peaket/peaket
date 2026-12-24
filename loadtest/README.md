@@ -196,6 +196,33 @@ node loadtest/runner/transfer-race.mjs judge --dir $DIR
 - 스캔을 먼저 통과시킨 뒤 회차 취소도 된 반복은 '판정 못 함'으로 셉니다. transfer-refund §4는 하나만 성공한다고 하고, §5는 회차 취소가 입장과 관계없이 환급한다고 하기 때문입니다.
 - 폴더에는 측정 무대 전용 개인키(`keys.json`)와 토큰이 있으니 `.cache` 아래에만 둡니다.
 
+## 예매 제한이 섞인 입장 부하(Q-T59 ⑦)
+
+정본은 docs/features/queue-admission.md Q-T59 ⑦입니다. 초당 1,000번호로 입장 확정을 보내고 100명마다 한 명은 예매가 제한된 계정입니다. 보는 것은 둘입니다. 제한된 계정이 입장 자리를 하나도 쓰지 않는지, 그리고 입장 확정 p99(100번 가운데 99번이 이 시간 안에 끝나는 값)가 제한 사본을 읽기 전보다 얼마나 나빠졌는지입니다. 나빠진 값에는 정본의 한도가 없어 적기만 합니다.
+
+'읽기 전'은 사본을 읽는 한 줄을 뺀 기준선 판으로 잽니다. 패치 `gat310/no-restriction-read.patch`는 예매 제한을 끄므로 측정용 임시 작업 폴더에만 적용하고 커밋하지 않습니다. 무대는 queue-svc만 켭니다. 입장 제어(admission-ctrl)를 켜면 동시 입장 목표를 다시 써서 시작을 거절합니다.
+
+```bash
+# 클러스터와 관측 최소(tools/local/cluster.mjs up·observability)가 올라와 있어야 한다. 아래는 모두 같은 임시 작업 폴더의 뿌리에서 돌린다
+STAGE="node tools/local/cluster.mjs v1 --redis-tls on --replicas 4 --cpus 1 --services queue-svc"
+RUN="node loadtest/run.mjs v1 restricted-admission --replicas 4 --pod-cpus 1"
+OUT=.cache/peaket-loadtest/q-t59
+
+git apply loadtest/gat310/no-restriction-read.patch && $STAGE
+for n in 1 2 3; do $RUN --variant no-read --out $OUT/no-read-$n; done
+git apply -R loadtest/gat310/no-restriction-read.patch && $STAGE
+for n in 1 2 3; do $RUN --variant read --out $OUT/read-$n; done
+
+node loadtest/runner/restricted-admission.mjs judge --read $OUT/read-1,$OUT/read-2,$OUT/read-3 --no-read $OUT/no-read-1,$OUT/no-read-2,$OUT/no-read-3 --out $OUT/verdict.json
+```
+
+- 실행마다 새 회차에 대기표를 미리 만듭니다(기본 97,000장, 사람마다 한 장, 다시 쓰지 않음). 서명은 합본 파드 안에서 해서 키가 밖으로 나오지 않고, 제한 사본도 서비스의 진짜 부품으로 씁니다. 대기표가 모자라면 시작하지 않습니다.
+- 인자(기본값): `--variant read|no-read`(필수) `--rate 1000` `--warm 30` `--main 60` `--replicas 4` `--pod-cpus 1` `--cpus 4` `--memory-mi 4096`(뒤 둘은 발생기) `--out`. 복제 수와 CPU 몫은 [가정]이고 무대와 다르면 거절합니다. 1,000이 아닌 도착률은 리허설이라 늘 '판정 못 함'입니다.
+- p99는 두 판 모두 제한 없는 계정의 본구간 응답으로 냅니다. 제한 계정의 403은 일찍 끝나서 섞으면 값이 좋아 보입니다.
+- 답은 넷으로 나눠 셉니다: 입장(`admitted`), 정상 거절(`restricted`, 403 `booking-restricted`), 기다림(`waiting`), 그 밖의 오류(`error`).
+- '실패'는 제한 계정이 한 명이라도 200을 받거나 Redis의 입장 자리·곧 입장 대기열·1인 1순번 키에 남았을 때, 제한 없는 계정이 403을 받았을 때입니다. 도착률 미달(계획의 99.9% [가정] 미만), 놓친 반복, 대기표 부족, 뜻밖 응답, 발생기 무효, 호스트 포화, 사라진 사본, 기준선 없음은 '판정 못 함'입니다. 종료 코드는 '통과'만 0입니다.
+- 재지 않는 것: 진입(대기표를 진입 없이 만들어 대기 기록 원장이 비어 있습니다), 입장 제어의 전진, purchase-svc의 1인 한도 확인(이 무대에 주소가 없습니다). 두 판에 똑같이 빠지므로 차이에는 들어가지 않지만, p99 값 자체를 운영 값으로 읽지 않습니다.
+
 ## 파일
 
 | 파일 | 하는 일 |
@@ -212,6 +239,7 @@ node loadtest/runner/transfer-race.mjs judge --dir $DIR
 | `test/*.test.mjs` | 계산·실행 도구 시험과 시나리오 형식 검사(`node --test "loadtest/test/*.test.mjs"`, CI `loadtest-check.yml`) |
 | `scenarios/v1-*.js`·`v1-common.js`, `lib/v1.mjs`·`lib/purchase-auth.mjs`, `queries/v1.txt` | v1 경로의 시나리오와 계산(신원·좌석 UUID·시각 기반 일련번호·VU별 사용자 나누기, k6·Node 공용 구매 요청 인증), 합본 서버 지표 질의(BUILD_ORDER PRF-215) |
 | `scenarios/transfer-race.js`·`lib/transfer-race.mjs`·`runner/transfer-race.mjs` | 양도 경합 R-T5: k6 시나리오, 갈래와 응답 가르기, 준비(씨앗 SQL·한 번만 쓰는 토큰)와 판정 |
+| `scenarios/v1-restricted-admission.js`·`lib/restricted-admission.mjs`·`runner/restricted-admission.mjs`·`runner/restricted-stage.mjs`·`gat310/no-restriction-read.patch` | 예매 제한이 섞인 입장 부하 Q-T59 ⑦: k6 시나리오, 계획과 응답 가르기, 인자·판정, 합본 파드 안의 준비와 상태 읽기, 사본을 읽지 않는 기준선 패치 |
 | `lib/journey.mjs` | F-08-10-tools 여정 기록(`pay_step`) 한 줄 검증·콘솔에서 떼기·단계별 요약·무효 조건(`journeyProblems`) |
 | `runner/vu-plan.mjs`·`runner/stage-cpu.mjs`·`runner/compare-run.mjs` | F-08-10-tools: 결제 일꾼 수 상한 확인(`paymentVuPlan`), cAdvisor 파싱·파드별 CPU 코어·스로틀 비율(`parseCadvisor`·`stageCpuBetween`), 결제·진입을 겹치는 실행기(`comparePlan`·`runCompare`·`judgeOverlap`) |
 | `runner/fault-injector.mjs`·`runner/relay-evidence.mjs`·`runner/relay-run.mjs`·`runner/relay-consumer.mjs` | F-08-9-tools: 결과로 확인하는 장애 주입기(`injectFault`·`scheduleFaults`·`judgeInjection`·`faultPreflight`·`toxicPlan`·`toxicDeps`·`kindFaultDeps`), 받은 도착을 모두 남기는 증거 표·세는 SQL·보낸 행 식(`relayRow`·`loadPace`·`RELAY_EVIDENCE_DDL`·`RELAY_EVIDENCE_SQL`), 릴레이 장애 실행기(`relayRunPlan`·`runRelayFault`), 합본 이미지 소비자 파드 스크립트 |
