@@ -1202,7 +1202,8 @@ describe('F-04-14 HTTP', () => {
     });
     expect(packet.reasonCategories).toEqual(['MACRO_BOT']);
     expect(packet.bypassedControls.length).toBeGreaterThan(0);
-    expect(packet.resalePosts).toEqual([
+    // 두 게시물은 만든 시각이 같아 차례가 무작위 ID로 갈린다. 차례가 아니라 내용을 본다
+    expect([...packet.resalePosts].sort((a: { url: string }, b: { url: string }) => a.url.localeCompare(b.url))).toEqual([
       { url: 'https://example.com/resale/1', postedAt: iso(NOW - HOUR), captureSha256: json(post).captureSha256 },
       { url: 'https://example.com/resale/2', postedAt: iso(NOW), captureSha256: json(postNoTime).captureSha256 },
     ]);
