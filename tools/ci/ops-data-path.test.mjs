@@ -70,9 +70,9 @@ test('DATA-PATH ③ [ASVS v5.0.0-11.3.2] 저장 암호화는 KMS다: 선언한 �
   assert.equal(parse(read('deploy/data/peaket-data.yaml')).redis.atRestEncryption, true);
 });
 
-test('DATA-PATH ④ [ASVS v5.0.0-13.2.1] 관제 서비스의 Pod Identity 역할이 따로 있고 MSK 역할은 그 역할만 믿으며, 배포 값에 고정 AWS 키가 없다', () => {
+test('DATA-PATH ④ [ASVS v5.0.0-13.2.1] 관제·분석·조사 작업마다 Pod Identity 역할이 따로 있고 MSK 역할은 그 역할만 믿으며, 배포 값에 고정 AWS 키가 없다', () => {
   const { workloads } = JSON.parse(read('infra/modules/msk-iam/iam-plan.json'));
-  assert.ok(workloads.some((w) => w.name === 'ops-svc'));
+  for (const name of ['ops-svc', 'analytics-ingest', 'inv-ingest', 'ops-rt']) assert.ok(workloads.some((w) => w.name === name), `${name}의 역할이 없다`);
   assert.equal(new Set(workloads.map((w) => w.podIdentityRole)).size, workloads.length, 'Pod Identity 역할을 함께 쓴다');
   for (const w of workloads) assert.deepEqual(w.trust, { principal: `pod-identity:${w.podIdentityRole}`, actions: ['sts:AssumeRole'] }, w.name);
   assert.deepEqual(deploy.filter((d) => /AWS_(ACCESS_KEY_ID|SECRET_ACCESS_KEY)|AKIA[0-9A-Z]{16}/.test(d.text)).map((d) => d.file), []);
@@ -194,4 +194,15 @@ test('DATA-PATH ⑫ [ASVS v5.0.0-16.2.3] [ASVS v5.0.0-16.4.3] 로그가 나가�
   // routing/은 수집기 안의 갈래 나누기라 밖으로 보내지 않는다
   assert.deepEqual([...new Set(out)].filter((e) => !e.startsWith('routing/') && !allowed.test(e)), []);
   for (const n of ['agent', 'gateway', 'access-log', 'cluster']) assert.doesNotMatch(read(`deploy/platform/observability/collector/${n}.yaml`).replace(/^\s*#.*$/gm, ''), /endpoint:\s*https?:\/\/(?![\w.-]*\.svc\b)/, n);
+});
+
+test('DATA-PATH ⑬ [ASVS v5.0.0-1.4.2] [ASVS v5.0.0-2.2.3] 마감 빌드는 음수 금액·시간·횟수를 실패로, 짝 없는 사건을 경고와 리포트 품질 줄로 다룬다(실제 실행은 data/tests_int/test_close_coverage.py가 본다)', () => {
+  const range = sql('data/tests/value_range.sql');
+  assert.doesNotMatch(range, /severity/, '음수는 경고가 아니라 실패다');
+  for (const [model, column] of [['slv_order', 'amount'], ['slv_order', 'refund_amount'], ['slv_payment_attempt', 'amount'], ['slv_settlement', 'sales_amount'], ['slv_hold_attempt', 'latency_ms']]) assert.match(range, new RegExp(`ref\\('${model}'\\)[^;]*?${column} < 0`), `${model}.${column}`);
+  const combo = read('data/macros/event_combo.sql');
+  for (const kind of ['order_without_payment', 'sold_seat_without_order', 'ticket_without_order']) assert.ok(combo.includes(`'${kind}'`), kind);
+  assert.match(read('data/tests/event_combo.sql'), /severity='warn'[\s\S]*event_combo_rows\(\)/);
+  assert.match(read('data/models/metrics/quality_check.sql'), /'event_combo', if\(bad > 0, 'WARN', 'PASS'\)/);
+  assert.doesNotMatch(read('services/close-runner/src/dbt.ts'), /--exclude', '[^']*test/, '시험을 빼고 빌드하지 않는다');
 });

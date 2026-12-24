@@ -197,4 +197,29 @@ describe('코드 규칙', () => {
     const models = readdirSync(join(REPO, 'data/models'), { recursive: true }).map(String);
     expect(models.filter((f) => /synthetic|answer|fixture|sample_truth/i.test(f))).toEqual([]);
   });
+
+  test('SRC ㉔ [ASVS v5.0.0-11.5.1] 조사·증거 코드는 추측되면 안 되는 비밀 주소를 만들지 않고, ID는 암호용 난수로만 만든다', () => {
+    const forensic = sourcesOf(['services/ops-svc/src/modules/investigations', 'services/inv-ingest/src', 'services/inv-forensics/src']);
+    expect(forensic.length).toBeGreaterThan(20);
+    expect(hits(forensic, /getSignedUrl|presign|s3-request-presigner|Math\.random\(/i)).toEqual([]);
+    expect(hits(forensic, /randomUUID\(\)|uuidv7\(/).length).toBeGreaterThan(3);
+  });
+
+  test('SRC ㉕ [ASVS v5.0.0-1.2.3] [ASVS v5.0.0-1.3.6] 리포트·결정·마감 코드는 JSON을 손으로 이어 붙이지 않고, 부르는 주소는 설정에서만 받는다', () => {
+    const list = sourcesOf(['services/ops-svc/src/modules/reports', 'services/ops-svc/src/modules/decisions', 'services/close-runner/src']);
+    expect(hits(list, /[`'"]\s*[{[]\s*\\?"\w+\\?"\s*:/)).toEqual([]);
+    expect(hits(list, /JSON\.stringify\(/).length).toBeGreaterThan(0);
+    const outgoing = hits(list, /baseUrl:|new S3Client|(?<![\w.#])fetch\(/);
+    expect(outgoing.length).toBeGreaterThan(2);
+    // 요청에서 온 값(params·body·query·input)이 주소가 되는 곳이 없다
+    expect(outgoing.filter((h) => /(params|body|query|input|headers)\./.test(h))).toEqual([]);
+  });
+
+  test('SRC ㉖ [ASVS v5.0.0-3.6.1] 사람 확인(Turnstile) 스크립트는 Cloudflare가 정한 주소 그대로 사람 확인 부품에서만 싣는다. 우리 서버로 옮기거나 다른 화면에서 싣지 않는다', () => {
+    const web = sourcesOf(['apps/web/src', 'apps/web/queue-room/src', 'apps/partner/src', 'apps/console-host/src', 'apps/forensics/src', 'apps/scanner/src']);
+    const lines = hits(web, /turnstile\/v0|turnstile[\w./-]*\.js/i);
+    expect(lines.length).toBeGreaterThanOrEqual(3);
+    expect(lines.filter((h) => !h.includes('https://challenges.cloudflare.com/turnstile/v0/api.js'))).toEqual([]);
+    expect(lines.filter((h) => !/human-check/.test(h.split(':')[0]!))).toEqual([]);
+  });
 });

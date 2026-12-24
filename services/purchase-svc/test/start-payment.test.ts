@@ -429,7 +429,7 @@ describe('남은 시간', () => {
 });
 
 describe('행동 요약(P-T51)', () => {
-  test('PT51_①첫 시도면 응답을 기다리지 않고 BehaviorSignal 하나를 낸다. 망 정보·기기 가명은 없다', async () => {
+  test('B-T19 ② PT51_①첫 시도면 응답을 기다리지 않고 BehaviorSignal 하나를 낸다. 망 정보·기기 가명은 없다', async () => {
     await run(startCommand({ body: { behavior: BEHAVIOR } }));
     await flush();
     expect(fx.published).toEqual([

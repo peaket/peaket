@@ -9,6 +9,9 @@
   "1.2.1": [
    "services/ops-svc/test/source-rules.test.ts"
   ],
+  "1.2.3": [
+   "services/ops-svc/test/source-rules.test.ts"
+  ],
   "1.2.4": [
    "services/close-runner/test/close-runner.test.ts",
    "services/ops-svc/test/report-adapters.test.ts"
@@ -19,8 +22,14 @@
   "1.3.2": [
    "services/ops-svc/test/source-rules.test.ts"
   ],
+  "1.3.3": [
+   "services/ops-svc/test/decision-record-http.test.ts"
+  ],
   "1.3.5": [
    "services/ops-svc/test/event-report-domain.test.ts",
+   "services/ops-svc/test/source-rules.test.ts"
+  ],
+  "1.3.6": [
    "services/ops-svc/test/source-rules.test.ts"
   ],
   "1.3.7": [
@@ -28,6 +37,9 @@
   ],
   "1.3.10": [
    "services/ops-svc/test/source-rules.test.ts"
+  ],
+  "1.4.2": [
+   "tools/ci/ops-data-path.test.mjs"
   ],
   "1.5.2": [
    "services/analytics-ingest/test/ingest.test.ts"
@@ -46,6 +58,9 @@
   ],
   "2.2.2": [
    "services/ops-svc/test/contract-surface.test.ts"
+  ],
+  "2.2.3": [
+   "tools/ci/ops-data-path.test.mjs"
   ],
   "2.3.1": [
    "services/close-runner/test/close-runner.test.ts"
@@ -220,6 +235,9 @@
   "13.1.3": [
    "services/ops-svc/test/security-documents.test.ts"
   ],
+  "13.2.1": [
+   "tools/ci/ops-data-path.test.mjs"
+  ],
   "13.2.2": [
    "data/tests_int/test_analytics_access.py",
    "services/ops-svc/test-int/research-silver.int.test.ts"
@@ -388,6 +406,9 @@
    "deploy/gateways/test/gateways.test.mjs"
   ],
   "3.5.5": [
+   "services/ops-svc/test/source-rules.test.ts"
+  ],
+  "3.6.1": [
    "services/ops-svc/test/source-rules.test.ts"
   ],
   "3.7.1": [
@@ -809,6 +830,9 @@
   "11.4.3": [
    "services/ops-svc/test/fraud-evidence-domain.test.ts"
   ],
+  "11.5.1": [
+   "services/ops-svc/test/source-rules.test.ts"
+  ],
   "11.6.1": [
    "tools/ci/ops-data-path.test.mjs"
   ],
@@ -833,6 +857,9 @@
   ],
   "13.1.1": [
    "services/ops-svc/test/security-documents.test.ts"
+  ],
+  "13.2.1": [
+   "tools/ci/ops-data-path.test.mjs"
   ],
   "13.2.3": [
    "tools/ci/ops-data-path.test.mjs"

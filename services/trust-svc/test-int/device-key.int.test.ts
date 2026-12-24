@@ -91,7 +91,7 @@ async function allKeysAndValues(): Promise<string> {
 }
 
 describe('B-T16 기기 키 통일', () => {
-  test('B-T16_KMS로받은라벨키로_로비입장·사전검증의판정기록·행동신호·기기공유수·기기계정키가모두같은가명이고_원문이없다', async () => {
+  test('B-T16②③_KMS로받은라벨키로_로비입장·사전검증의판정기록·행동신호·기기공유수·기기계정키가모두같은가명이고_원문이없다', async () => {
     const d = deviceRefsFromEnv(envFor(keyId), systemClock, kmsFor);
     await d.ring.refresh();
     const ref = await expectedRef(keyId, DEVICE);
