@@ -204,6 +204,9 @@ export class MemoryPurchaseSessionStore implements PurchaseSessionStore, HoldAtt
     else {
       this.#paying.delete(jti);
       s.idleUntilMs = Math.max(now + SESSION_IDLE_MS, s.sessionExpiresAtMs);
+      // 결제창에 있던 시간을 화면 이탈로 세지 않는다: 화면 임대를 지금부터 다시 센다(PAY_SESSION_LUA와 같은 규칙)
+      this.#awayUntil.delete(jti);
+      if (this.#seen.has(jti)) this.#seen.set(jti, now);
     }
     return true;
   }

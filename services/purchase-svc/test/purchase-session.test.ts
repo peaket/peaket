@@ -76,7 +76,7 @@ describe('MemoryPurchaseSessionStore (키 수명 모형: Redis와 같은 순간�
 });
 
 describe('세션 TTL 25분(홀드·재선점과 무관)', () => {
-  test('S-T46 ① 세션 TTL 25분이 지나면 열기·번호 올리기·정리 점검이 세션을 끝낸다. 홀드를 시도해도(시도 수·행동 요약 표시가 남는다) 연장하지 않으면 그대로 만료된다', async () => {
+  test('S-T46 ①② 세션 TTL 25분이 지나면 열기·번호 올리기·정리 점검이 세션을 끝낸다. 홀드를 시도해도(시도 수·행동 요약 표시가 남는다) 연장하지 않으면 그대로 만료된다', async () => {
     const h = memoryHarness();
     const jti = newJti();
     const i = openInput(h, jti);

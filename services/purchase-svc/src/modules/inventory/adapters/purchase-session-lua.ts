@@ -227,6 +227,7 @@ return {'LIVE', int(math.min(max, sel, awayUntil))}
 //
 // PAY_SESSION_LUA — KEYS: 1 세션 상태. ARGV: 1 '1'(Paying) 또는 '0'(Active), 2 유휴 ms.
 //   세션이 없으면 0(아무것도 만들지 않는다). '1'이면 HSET pay '1', '0'이면 HDEL pay와 HSET idle max(지금 + ARGV 2, sel). 돌려주는 값 1.
+//   '0'은 화면 임대도 지금부터 다시 센다(ADR-0496 결정 3: 결제창에 있던 시간을 화면 이탈로 세지 않는다): seen 칸이 있으면 seen 지금, away·awayUntil 칸을 지운다. seen 칸이 없는 세션에는 만들지 않는다.
 //
 // APPEND_SESSION_ENDED_LUA — KEYS: 1 회차 Stream s:{event:E}:stream, 2 정리 색인 s:{event:E}:sessions. ARGV: 1 keepUntil ms, 2 jti, 3부터 XADD의 이름·값 쌍(sessionEndedFields).
 //   XADD stream * … 한 번, ZREM index jti, 스트림 수명이 keepUntil보다 이르면(수명이 없으면 −1) PEXPIREAT keepUntil. 돌려주는 값 1.
@@ -312,8 +313,9 @@ else
   local idle = now + tonumber(ARGV[2])
   local sel = h[1] and #h[1] <= 16 and string.match(h[1], '^[1-9][0-9]*$') and tonumber(h[1])
   if sel and sel > idle then idle = sel end
-  redis.call('HDEL', KEYS[1], 'pay')
+  redis.call('HDEL', KEYS[1], 'pay', 'away', 'awayUntil')
   redis.call('HSET', KEYS[1], 'idle', string.format('%.0f', idle))
+  if redis.call('HEXISTS', KEYS[1], 'seen') == 1 then redis.call('HSET', KEYS[1], 'seen', string.format('%.0f', now)) end
 end
 return 1
 `;

@@ -329,6 +329,23 @@ export function sessionEndCases(make: () => Promise<EndHarness> | EndHarness): v
     expect(await h.store.sweep(jti)).toMatchObject({ kind: 'ENDED', reason: 'MAX_STAY' });
   });
 
+  test('POL009_ADR0496 결제 중에 화면 신호가 끊겼던 세션은 setPaying(false)로 Active에 돌아온 때부터 화면 임대를 다시 센다: 결제창에 있던 시간 때문에 곧바로 LEFT로 끝나지 않고, 그 뒤에도 신호가 없으면 LEFT로 끝난다 (T8)', async () => {
+    const h = await make();
+    const timing = { presenceLeaseMs: 1_000, absentGraceMs: 500 };
+    // 하나는 화면을 숨긴 채 결제에 들어갔고(away), 하나는 보이던 화면이 결제창으로 떠났다(seen)
+    for (const visible of [false, true]) {
+      const { jti } = await opened(h);
+      expect(await h.store.presence(jti, EVENT, visible, timing)).toMatchObject({ kind: 'LIVE' });
+      expect(await h.store.setPaying(jti, true)).toBe(true);
+      await h.pass(1_200);
+      expect(await h.store.sweep(jti, timing)).toMatchObject({ kind: 'LIVE' });
+      expect(await h.store.setPaying(jti, false)).toBe(true);
+      expect(await h.store.sweep(jti, timing), `visible ${visible}`).toMatchObject({ kind: 'LIVE' });
+      await h.pass(1_200);
+      expect(await h.store.sweep(jti, timing), `visible ${visible}`).toMatchObject({ kind: 'ENDED', reason: 'LEFT' });
+    }
+  });
+
   test('POL009_setPaying(false)는 Active 세션에도 유휴 시한을 세션 TTL 이상으로 다시 쓴다. 일련번호·최대 체류는 그대로다', async () => {
     const h = await make();
     const { jti } = await opened(h);
