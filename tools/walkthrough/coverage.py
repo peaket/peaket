@@ -16,15 +16,42 @@ def read(p):
         return f.read()
 
 
-# 정본 문서: docs/ 아래 .md 가운데 adr/, walkthrough/, perf-ledger/runs|charts, api/*/ 하위 README 말고 전부
+# 정본 문서: docs/ 아래 .md 가운데 아래 기록·비정본을 뺀 전부.
+# 뺀 것은 '설계를 정하는 글이 아닌 것'뿐이다. 설계를 정하는 글은 해설서가 다루지 않아도 빼지 않고 빈칸으로 보인다.
+NOT_CANON_DIRS = (
+    'docs/adr',                   # ADR은 ID로 따로 센다
+    'docs/walkthrough',           # 해설서 자신
+    'docs/perf-ledger/',          # 실행 기록(장부 규칙은 docs/perf-ledger.md)
+    'docs/lanes',                 # 갈래 작업 기록
+    'docs/study',                 # 개발 개념 교재, 비정본(ADR-0409)
+    'docs/blog',                  # 기술 블로그 초안, 규범 아님(docs/00-summary.md §1)
+    'docs/review/audit',          # 점검 기록
+    'docs/review/browser-check',  # 브라우저 확인 기록
+    'docs/review/ledger',         # 완성 장부 생성물
+    'docs/review/manual-a11y',    # 수동 접근성 확인 기록
+    'docs/review/measurements',   # 측정 기록
+    'docs/review/plans',          # 작업 계획 기록
+    'docs/review/qa',             # QA 결과 기록
+)
+NOT_CANON_FILES = (
+    'docs/progress-archive.md',      # 지난 진행 로그
+    'docs/review/ledger-notes.md',   # 완성 장부의 상태·사유
+)
+
+
+def is_canon(rel):
+    """docs/ 아래 문서 경로가 정본(설계를 정하는 글)인가."""
+    if rel in NOT_CANON_FILES:
+        return False
+    return not any(rel.startswith(d if d.endswith('/') else d + '/') for d in NOT_CANON_DIRS)
+
+
 canon = []
 for dp, dn, fn in os.walk(os.path.join(ROOT, 'docs')):
-    rel = os.path.relpath(dp, ROOT).replace('\\', '/')
-    if rel.startswith('docs/adr') or rel.startswith('docs/walkthrough') or rel.startswith('docs/perf-ledger/'):
-        continue
+    base = os.path.relpath(dp, ROOT).replace('\\', '/')
     for f in fn:
-        if f.endswith('.md'):
-            canon.append((rel + '/' + f))
+        if f.endswith('.md') and is_canon(base + '/' + f):
+            canon.append(base + '/' + f)
 canon.sort()
 
 # 해설서 파일
@@ -207,7 +234,7 @@ for kind, lst in id_sets.items():
 
 blank_ids = {k: [i for i in v if not id_cov[i]] for k, v in id_sets.items()}
 
-# ADR 자리표(decisions/README.md §2)가 둔 편에 그 ADR이 실제로 나오는지
+# ADR 자리표(decisions/README.md §3)가 둔 편에 그 ADR이 실제로 나오는지
 place_bad = []
 rd = wt_text.get('카드 목록', '')
 for l in rd.split('\n'):
@@ -279,7 +306,8 @@ if WRITE:
     w = out.append
     w('# 덮개 표')
     w('')
-    w('- **정본 매핑 기준**: ADR-0182 반영')
+    w('- **정본 매핑 기준**: %s까지' % adr_ids[-1])
+    w('- **세지 않는 것**: 작업 기록과 비정본이다. ' + ', '.join('`%s`' % d.rstrip('/') for d in NOT_CANON_DIRS + NOT_CANON_FILES) + '. 설계를 정하는 글은 해설서가 다루지 않아도 빼지 않고 빈칸으로 보인다.')
     w('- **이 문서가 하는 일**: 정본의 큰 절(`## ` 제목)과 ADR, FR·NFR·POL·SCR·CMP 하나하나가 해설서의 어느 편에서 설명되는지 적는다. 빈칸이 0이면 docs 전체를 덮었다고 본다([ADR-0177](../adr/0177-walkthrough-explain-in-interview.md) 결정 6).')
     w('- **만드는 법**: 손으로 쓰지 않고 스크립트로 센다. 해설서 파일에 그 정본 문서의 경로와 `§번호`가 함께 나오거나(예: `docs/features/payment.md §3`), 분야 편 §2 표에 그 문서의 `| §3 …` 행이 있으면 그 절을 덮었다고 본다. 번호 없는 절은 제목 글자로 찾는다. ID는 해설서에 그 번호가 나오면 덮었다고 본다. 정본이 바뀌면 `python -I -X utf8 tools/walkthrough/coverage.py --write`로 다시 만든다.')
     w('- **약어**: 한 판 = [한 판 문서](01-system-design.md), 분야 N = 분야 편 N, DB N = DB 설계 편 N, D-NN = 결정 카드, 현황 = [현황 한 장](00-status.md).')
@@ -291,7 +319,7 @@ if WRITE:
     w('| 정본 큰 절(ADR 제외) | %d | %d |' % (total, blank))
     for k in ('ADR', 'FR', 'NFR', 'POL', 'SCR', 'CMP'):
         w('| %s | %d | %d |' % (k, len(id_sets[k]), len(blank_ids[k])))
-    w('| ADR 자리표대로 그 편에 나오는가([결정 카드 목록](decisions/README.md) §2) | %d | %d |' % (len(adr_ids), len(place_bad)))
+    w('| ADR 자리표대로 그 편에 나오는가([결정 카드 목록](decisions/README.md) §3) | %d | %d |' % (len(adr_ids), len(place_bad)))
     w('| PostgreSQL 표(docs/data.md §2 ERD)가 DB 설계 편에 나오는가 | %d | %d |' % (len(pg_tables), len(pg_blank)))
     w('| Redis 키(docs/data.md §3 키 표의 행)가 DB 설계 편에 나오는가 | %d | %d |' % (len(redis_keys), len(rk_blank)))
     w('')
