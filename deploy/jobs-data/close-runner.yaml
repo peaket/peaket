@@ -104,7 +104,7 @@ spec:
                 - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
                 - { name: AWS_REGION, value: ap-northeast-2 }
                 - { name: PEAKET_CLOSE_INTAKE_BUCKET, value: peaket-analytics-intake }
-                - { name: PEAKET_ANALYTICS_CLICKHOUSE_HOST, value: clickhouse.analytics.svc.cluster.local }
+                - { name: PEAKET_ANALYTICS_CLICKHOUSE_HOST, value: clickhouse.data.svc.cluster.local }
                 # TLS 포트만 쓴다(ADR-0053 결정 9). 마감 실행기와 dbt가 함께 읽는다
                 - { name: PEAKET_ANALYTICS_CLICKHOUSE_PORT, value: "8443" }
                 - { name: PEAKET_ANALYTICS_CLICKHOUSE_SECURE, value: "true" }

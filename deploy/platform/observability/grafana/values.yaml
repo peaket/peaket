@@ -121,7 +121,7 @@ datasources:
         orgId: 1
         type: grafana-clickhouse-datasource
         jsonData:
-          host: clickhouse.analytics.svc
+          host: clickhouse.data.svc
           port: 9440
           protocol: native
           secure: true

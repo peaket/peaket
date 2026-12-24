@@ -35,6 +35,11 @@ test('DATA-PATH ① [ASVS v5.0.0-12.3.1] [ASVS v5.0.0-12.3.2] ClickHouse로 가�
     }
   assert.ok(new Set(seen).size >= 4, `주소를 찾지 못했다: ${[...new Set(seen)]}`);
   assert.deepEqual(plain, []);
+  // ClickHouse는 data 네임스페이스에 있다(docs/devops.md §5.2). 주소와 나가는 네트워크 정책이 같은 곳을 가리킨다
+  const namespaces = deploy.flatMap(({ text }) => [...text.matchAll(/\bclickhouse[\w-]*\.([a-z-]+)\.svc\b/g)].map((m) => m[1]));
+  assert.ok(namespaces.length >= 7);
+  assert.deepEqual([...new Set(namespaces)], ['data']);
+  for (const [p, port] of [['deploy/platform/observability/access-log/chart/templates/networkpolicy.yaml', 8443], ['deploy/platform/observability/collector/k8s/networkpolicy.yaml', 9440]]) assert.match(read(p), new RegExp(`metadata\\.name: data\\n\\s+ports:\\n\\s+- (?:\\{ )?protocol: TCP,?\\s+port: ${port}`), p);
   // 마감 실행기와 dbt는 호스트·포트를 나눠 받는다: TLS 포트이고 SECURE를 켠다
   const close = closeRunner().spec.jobTemplate.spec.template.spec.containers[0].env;
   const env = Object.fromEntries(close.map((e) => [e.name, e.value]));

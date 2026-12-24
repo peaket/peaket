@@ -550,7 +550,7 @@ test('BAT-197 ops-svc 배포 단위: 표본 검토 trust gRPC·ClickHouse 읽기
   assert.equal(env.PEAKET_TRUST_GRPC_URL, `trust-svc-grpc.trust.svc.cluster.local:${GRPC_PORT}`, 'PEAKET_TRUST_GRPC_URL');
   // 후보 원장은 분석 저장소 ClickHouse다. local·ci는 fixture로 대신하고 운영만 clickhouse다
   assert.equal(env.PEAKET_BOT_REVIEW_SOURCE, 'clickhouse', 'PEAKET_BOT_REVIEW_SOURCE');
-  assert.equal(env.PEAKET_ANALYTICS_CLICKHOUSE_URL, 'https://clickhouse.analytics.svc.cluster.local:8443', 'PEAKET_ANALYTICS_CLICKHOUSE_URL');
+  assert.equal(env.PEAKET_ANALYTICS_CLICKHOUSE_URL, 'https://clickhouse.data.svc.cluster.local:8443', 'PEAKET_ANALYTICS_CLICKHOUSE_URL');
   // 읽기 전용 사용자다(카드·판정 표를 쓰지 않는다)
   assert.equal(env.PEAKET_ANALYTICS_CLICKHOUSE_USER, 'an_ops_reader', 'PEAKET_ANALYTICS_CLICKHOUSE_USER');
   // 비밀번호는 env에 두지 않고 Secret(ops-svc-secrets)의 같은 이름 키로만 받는다

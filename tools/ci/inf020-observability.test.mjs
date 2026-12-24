@@ -283,7 +283,7 @@ test('INF020-OBS ④ delivery 16.1.1 로그 목록·보존과 16.2.3 목록 밖 
         if (!u.hostname.endsWith('.svc')) continue;
         const host = u.hostname.split('.')[0];
         assert.ok(allowedHosts.has(host), `${name}: 허용 목록 밖 호스트 ${s}`);
-        assert.match(u.hostname, /\.(observability|otel)\.svc$/, `${name}: 내부 네임스페이스 밖 ${s}`);
+        assert.match(u.hostname, /^(clickhouse-access-log\.data|[\w-]+\.(observability|otel))\.svc$/, `${name}: 내부 네임스페이스 밖 ${s}`);
       } else if (/^[a-z0-9-]+\.(observability|otel)\.svc(?::\d+)?$/.test(s)) {
         assert.ok(allowedHosts.has(s.split('.')[0]), `${name}: 허용 목록 밖 브로커 ${s}`);
       }

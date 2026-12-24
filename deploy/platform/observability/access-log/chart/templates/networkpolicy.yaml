@@ -24,7 +24,7 @@ spec:
     - to:
         - namespaceSelector:
             matchLabels:
-              kubernetes.io/metadata.name: analytics
+              kubernetes.io/metadata.name: data
       ports:
         - { protocol: TCP, port: 8443 }
     # Prometheus·Pushgateway

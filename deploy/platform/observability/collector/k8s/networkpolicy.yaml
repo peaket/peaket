@@ -35,11 +35,17 @@ spec:
         - protocol: TCP
           port: 9098
         - protocol: TCP
-          port: 9440
-        - protocol: TCP
           port: 3200
         - protocol: TCP
           port: 4040
+    # 법정 접속기록 ClickHouse(docs/devops.md §5.2: data 네임스페이스, TLS 네이티브 포트)
+    - to:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: data
+      ports:
+        - protocol: TCP
+          port: 9440
     - to:
         - namespaceSelector:
             matchLabels:

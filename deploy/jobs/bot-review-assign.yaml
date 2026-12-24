@@ -62,7 +62,7 @@ spec:
                 - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
                 - { name: PEAKET_BOT_REVIEW_SOURCE, value: clickhouse }
                 # [가정] ops-svc 값과 같은 Service 이름이다. 분석 저장소 배포 때 확인한다.
-                - { name: PEAKET_ANALYTICS_CLICKHOUSE_URL, value: "https://clickhouse.analytics.svc.cluster.local:8443" }
+                - { name: PEAKET_ANALYTICS_CLICKHOUSE_URL, value: "https://clickhouse.data.svc.cluster.local:8443" }
                 - { name: PEAKET_ANALYTICS_CLICKHOUSE_USER, value: an_ops_reader }
                 - { name: PEAKET_BOT_SAMPLE_CLICKHOUSE_USER, value: bot_sample_writer }
                 # 비밀 셋은 Secret ops-svc-secrets의 같은 이름 키에서만 받는다(docs/security/secrets-and-keys.md).

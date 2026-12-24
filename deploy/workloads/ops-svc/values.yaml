@@ -70,7 +70,7 @@ service:
     # 표본 후보 원장은 분석 저장소 ClickHouse trust.bot_sample_review다. 적재는 ops-svc bot-sample-ingest와 CronJob bot-review-assign(ADR-0406).
     # 분석 저장소 배포 때 Service 이름을 확인한다. 사용자는 읽기 전용 an_ops_reader이고 비밀은 Secret(ops-svc-secrets)에서 온다.
     PEAKET_BOT_REVIEW_SOURCE: clickhouse
-    PEAKET_ANALYTICS_CLICKHOUSE_URL: https://clickhouse.analytics.svc.cluster.local:8443
+    PEAKET_ANALYTICS_CLICKHOUSE_URL: https://clickhouse.data.svc.cluster.local:8443
     PEAKET_ANALYTICS_CLICKHOUSE_USER: an_ops_reader
     # 수사기관 자료 추출(F-03-8-ops, control-tower §9, 계획 docs/review/plans/F-03-8-ops.md §3.7 감독 결정 O-8): ops-svc가 자료 주인 넷과
     # 접속기록 DB에서 승인된 범위를 모아 제출 파일(CSV)을 감사 버킷에 둔다. staging·prod·demo는 아래 설정이 하나라도 없으면 시작하지 않는다

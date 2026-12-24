@@ -58,7 +58,7 @@ externalSecret:
 targets:
   clickhouse:
     # ClickHouse HTTP. read-only al_export 사용자로 대조·사본을 읽는다(T3에서 추가한 작업 전용 사용자).
-    url: https://clickhouse.analytics.svc:8443
+    url: https://clickhouse.data.svc:8443
     database: access_log
     user: al_export
   envoy:

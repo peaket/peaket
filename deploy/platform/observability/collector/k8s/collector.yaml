@@ -508,7 +508,7 @@ data:
       # 법정 사본: 접속기록 DB. exporter 로그 표(access_log_otel)에 넣고 materialized view가 access_log로 옮긴다.
       # 디스크 큐가 차면 읽기를 멈추고(버리지 않는다), 재시도는 그만두지 않는다(§7 ②)
       clickhouse/access-log:
-        endpoint: tcp://clickhouse-access-log.observability.svc:9440?secure=true
+        endpoint: tcp://clickhouse-access-log.data.svc:9440?secure=true
         database: access_log
         logs_table_name: access_log_otel
         create_schema: false
