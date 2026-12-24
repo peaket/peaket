@@ -60,8 +60,11 @@ async function seed(db: Database, table: string, values: Record<string, unknown>
     `select column_name, data_type from information_schema.columns where table_schema = $1 and table_name = $2 and is_nullable = 'NO' and column_default is null and is_generated = 'NEVER'`,
     [schema, name],
   );
+  // 정해진 값만 받는 칸은 검사 제약의 첫 값을 넣는다
+  const checks = await db.pool.query<{ def: string }>(`select pg_get_constraintdef(oid) as def from pg_constraint where contype = 'c' and conrelid = $1::regclass`, [table]);
+  const allowed = new Map(checks.rows.flatMap((c) => [...c.def.matchAll(/\(?(\w+) = (?:ANY \(ARRAY\[)?'([^']+)'/g)].map((m) => [m[1]!, m[2]!] as const)).reverse());
   const filler = (type: string): unknown => (type === 'uuid' ? randomUUID() : type.startsWith('timestamp') ? ago(10) : /int|numeric/.test(type) ? 1 : type === 'boolean' ? false : type === 'bytea' ? Buffer.from(randomUUID()) : type.startsWith('json') ? '{}' : `x-${randomUUID()}`);
-  const row: Record<string, unknown> = { ...Object.fromEntries(rows.map((r) => [r.column_name, filler(r.data_type)])), ...values };
+  const row: Record<string, unknown> = { ...Object.fromEntries(rows.map((r) => [r.column_name, allowed.get(r.column_name) ?? filler(r.data_type)])), ...values };
   const columns = Object.keys(row);
   await db.pool.query(`insert into ${table} (${columns.map((c) => `"${c}"`).join(',')}) values (${columns.map((_, i) => `$${i + 1}`).join(',')})`, Object.values(row));
 }
@@ -121,7 +124,7 @@ beforeAll(async () => {
   await ensureMonthlyPartitions(live['core-svc'], fakeClock({ now: NOW - 200 * DAY }), { table: 'notification_delivery', key: 'timestamptz' });
   const oldPayment = uuidv7(fakeClock({ now: NOW - 6 * 366 * DAY }));
   for (const id of [oldPayment, uuidv7(clock)]) {
-    await seed(live['payment-svc'], 'payment', { id, pg: 'SIMULATOR', status: 'APPROVED', approved_at: ago(1), attempt_no: 1 });
+    await seed(live['payment-svc'], 'payment', { id, event_id: randomUUID(), pg: 'SIMULATOR', status: 'APPROVED', approved_at: ago(1), attempt_no: 1 });
     await seed(live['payment-svc'], 'payment_event', { payment_id: id, type: 'APPROVED' });
   }
   for (const [accountId, days] of [[GONE, 40], [GONE, 35], [KEPT, 1]] as const) await seed(live['ticket-svc'], 'transfer_withdrawal_run', { account_id: accountId, state: 'DONE', created_at: ago(days) });
