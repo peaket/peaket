@@ -12,6 +12,9 @@ import { afterEach, beforeEach, describe, expect, test, vi } from 'vitest';
 import { createStreamHub, StreamGateway } from '../src/modules/stream/index.js';
 import { FakeSubscriber } from './hub-fixtures.js';
 
+/** 게이트웨이가 읽으려 한 판 파일의 회차 */
+const layoutReads: string[] = [];
+
 const SPEC = {
   /** 곧 닫는 연결의 닫기 인사 유예(ms, [가정]) */
   closingGraceMs: 100,
@@ -70,7 +73,7 @@ async function startGateway(maxConnections: number): Promise<number> {
     admission: { keys: KEYS, issuer: ISS },
     webOrigin: ORIGIN,
     maxConnections,
-    layout: { get: async (eventId: string) => (eventId === 'ev-1' || eventId === 'ev-2' ? { layoutVersion: 1, sectionCount: 4 } : undefined) },
+    layout: { get: async (eventId: string) => (layoutReads.push(eventId), eventId === 'ev-1' || eventId === 'ev-2' ? { layoutVersion: 1, sectionCount: 4 } : undefined) },
     onRejected: (e) => rejects.push(e.status),
   });
   server = createServer((_req, res) => {
@@ -151,6 +154,21 @@ afterEach(async () => {
   await new Promise<void>((r) => (server ? server.close(() => r()) : r()));
   server = undefined;
   gateway = undefined;
+});
+
+describe('S-T42 ⑥ 회차가 다른 토큰은 판 파일을 읽지 않는다', () => {
+  beforeEach(fakeGraceTimers);
+
+  test('S-T42 ⑥ 토큰의 회차(ev-2)와 주소(ev-1)가 다르면 어느 판 파일도 읽지 않고 맺은 뒤 4403으로 닫는다. 같으면 그 회차를 읽는다 [ASVS v5.0.0-8.2.2]', async () => {
+    const port = await startGateway(3);
+    layoutReads.length = 0;
+    const r = await shake(port, PATH, { protocols: `${SEATS}, ${AUTH}${token({ eventId: 'ev-2' })}` });
+    expect(r.status).toBe(101);
+    expect(await until(() => r.kept!.closeCode() === 4403, 1_000)).toBe(true);
+    expect(layoutReads).toEqual([]);
+    await shake(port, PATH, { protocols: `${SEATS}, ${AUTH}${token()}` });
+    expect(layoutReads).toEqual(['ev-1']);
+  });
 });
 
 describe('S-T42 ⑯ 곧 닫는 연결은 파드 상한을 차지하지 않는다(SEC-R01, ADR-0297 결정 3)', () => {

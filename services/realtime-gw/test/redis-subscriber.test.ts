@@ -168,6 +168,25 @@ describe('S-T42 ⑰ 구독기가 원하는 상태의 유일한 주인(ADR-0297 �
     await vi.advanceTimersByTimeAsync(10_000);
   });
 
+  test('S-T42 ⑰ 메시지를 처리하다 던져도 클라이언트로 올리지 않고 onError 한 번으로 알리며, 다음 메시지는 그대로 넘긴다', async () => {
+    const fake = new FakePubSub();
+    const errors: { channel: string; error: string }[] = [];
+    const sub = await RedisChannelSubscriber.forClient(fake as unknown as PubSubClient, { onError: (e) => errors.push(e) });
+    fake.emit('ready');
+    const got: string[] = [];
+    await sub.subscribe('s:{event:ev-1}:sec:1', (m) => {
+      if (m === 'bad') throw new TypeError('좌석');
+      got.push(m);
+    });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(() => fake.deliver('s:{event:ev-1}:sec:1', 'bad')).not.toThrow();
+    fake.deliver('s:{event:ev-1}:sec:1', 'ok');
+    expect(got).toEqual(['ok']);
+    expect(errors).toEqual([{ channel: 's:{event:ev-1}:sec:1', error: 'TypeError' }]);
+    void sub.close();
+    await vi.advanceTimersByTimeAsync(3_000);
+  });
+
   test('S-T42 ⑰ 붙은 채 sUnsubscribe가 한 번 실패한 뒤 다시 원하면 sSubscribe를 다시 보낸다(실패 뒤 실제 상태는 모름): 마지막 명령이 sSubscribe이고 메시지가 새 함수로 온다', async () => {
     const r = (current = await rig());
     const first: string[] = [];

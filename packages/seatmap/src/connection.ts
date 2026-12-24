@@ -1,7 +1,7 @@
 // 좌석 델타 WebSocket 연결(docs/frontend.md §3.5·§4.4.1, ADR-0240, FE-T11, BUILD_ORDER HOT-100). Worker 안에서 돈다.
 // 소켓·타이머·시계·난수를 주입받아 가짜 서버로 시험한다. 화면 상태는 onState로 알리고, 메인 스레드의 XState 기계가 받아 그린다.
 import { ClockSync } from './clock';
-import { decodeFrame, encodeAuth, encodeSubscribe, encodeTimeSync, MAX_SUBSCRIBED_SECTIONS, type Frame } from './wire';
+import { decodeFrame, encodeSubscribe, encodeTimeSync, MAX_SUBSCRIBED_SECTIONS, type Frame } from './wire';
 
 export const SEATS_PROTOCOL = 'peaket.seats.v1';
 export const AUTH_PROTOCOL_PREFIX = 'peaket.auth.';
@@ -21,8 +21,8 @@ const RESTART_JITTER_MS = 5_000;
 const TOO_MANY_WAIT_MS = 10_000;
 /** 한 번도 열리지 못한 닫힘이 이만큼 이어지면 토큰을 HTTP로 확인한다 [가정](ADR-0240) */
 const PROBE_AFTER_FAILURES = 3;
-/** 묶음 간격이 이보다 크면 Degraded다(평시 100, Degraded 1000) */
-const NORMAL_BATCH_MS = 100;
+/** 묶음 간격이 이 값 이상이면 Degraded다(평시 100, Degraded 1000. 평시 간격을 고쳐도 판정이 바뀌지 않게 Degraded 쪽 값으로 본다) */
+const DEGRADED_BATCH_MS = 1_000;
 /** 소켓 OPEN(WebSocket.OPEN) */
 const OPEN = 1;
 
@@ -32,10 +32,13 @@ export type StateDetail = { reason: EndReason } | { degraded: boolean } | undefi
 
 export type CloseDecision = { kind: 'end'; reason: EndReason } | { kind: 'forbidden' } | { kind: 'retry'; delayMs: number };
 
-/** 닫힘 코드 → 다음 동작(§4.4.1 '닫힘 코드'). attempt는 프레임을 받은 뒤 이어진 실패 횟수 */
-export function closeDecision(code: number, attempt: number, random: () => number): CloseDecision {
+/**
+ * 닫힘 코드 → 다음 동작(§4.4.1 '닫힘 코드'·'닫힘 이유 글'). attempt는 프레임을 받은 뒤 이어진 실패 횟수.
+ * 4403은 이유 글로 가른다: bad event·bad frame은 다시 붙어도 낫지 않아 끝내고, bad section과 모르는 글은 좌석맵을 다시 받고 한 번 붙는다
+ */
+export function closeDecision(code: number, attempt: number, random: () => number, reason = ''): CloseDecision {
   if (code === 4401) return { kind: 'end', reason: 'token-invalid' };
-  if (code === 4403) return { kind: 'forbidden' };
+  if (code === 4403) return reason === 'bad event' || reason === 'bad frame' ? { kind: 'end', reason: 'forbidden' } : { kind: 'forbidden' };
   if (code === 1012) return { kind: 'retry', delayMs: Math.floor(random() * RESTART_JITTER_MS) };
   if (code === 4429) return { kind: 'retry', delayMs: TOO_MANY_WAIT_MS + Math.floor(random() * RESTART_JITTER_MS) };
   return { kind: 'retry', delayMs: Math.floor(random() * Math.min(RECONNECT_CAP_MS, RECONNECT_BASE_MS * 2 ** attempt)) };
@@ -48,7 +51,7 @@ export interface SeatSocket {
   readyState: number;
   onopen: (() => void) | null;
   onmessage: ((e: { data: unknown }) => void) | null;
-  onclose: ((e: { code: number }) => void) | null;
+  onclose: ((e: { code: number; reason?: string }) => void) | null;
   onerror: (() => void) | null;
   send(data: Uint8Array): void;
   close(code?: number): void;
@@ -66,8 +69,6 @@ export interface SeatConnectionDeps {
   setTimer(fn: () => void, ms: number): unknown;
   clearTimer(handle: unknown): void;
   random(): number;
-  /** 'first-message'는 게이트웨이가 하위 프로토콜을 못 읽을 때의 대체다(§4.4.1 '대체') */
-  auth?: 'subprotocol' | 'first-message' | undefined;
   /** 핸드셰이크 거절은 브라우저에 1006으로만 보여 HTTP로 토큰을 확인한다(ADR-0240) */
   probeAuth?: (() => Promise<'ok' | 'rejected' | 'unknown'>) | undefined;
   /** 4403: 좌석맵 파일과 스냅샷을 다시 받는다. 성공하면 true */
@@ -94,7 +95,6 @@ function assertSecure(url: string): void {
  */
 export function createSeatConnection(d: SeatConnectionDeps) {
   assertSecure(d.url);
-  const auth = d.auth ?? 'subprotocol';
   const clock = new ClockSync();
   let socket: SeatSocket | null = null;
   let current: ConnectionState = 'connecting';
@@ -170,7 +170,7 @@ export function createSeatConnection(d: SeatConnectionDeps) {
     sentSections = '';
     let s: SeatSocket;
     try {
-      s = d.openSocket(d.url, auth === 'subprotocol' ? [SEATS_PROTOCOL, AUTH_PROTOCOL_PREFIX + token] : [SEATS_PROTOCOL]);
+      s = d.openSocket(d.url, [SEATS_PROTOCOL, AUTH_PROTOCOL_PREFIX + token]);
     } catch {
       // 브라우저 오류 글에 하위 프로토콜(토큰)이 들어갈 수 있어 넘기지 않는다
       d.onError(new Error('좌석 소켓을 열지 못했다'));
@@ -193,7 +193,6 @@ export function createSeatConnection(d: SeatConnectionDeps) {
         attempt = 0;
       }, STABLE_MS);
       if (everLive) reconnects++;
-      if (auth === 'first-message') s.send(encodeAuth(d.getToken().token));
       // 다시 붙으면 구독을 먼저 보낸다(§4.4.1 '살아 있음')
       if (sections.length > 0) sendSections();
       const again = everLive;
@@ -218,7 +217,7 @@ export function createSeatConnection(d: SeatConnectionDeps) {
       }
       if (frame.type === 'heartbeat') clock.sample(frame.serverTimeMs, frame.echoClientTimeMs, receivedAt);
       else if (frame.type === 'batchInterval') {
-        degraded = frame.intervalMs > NORMAL_BATCH_MS;
+        degraded = frame.intervalMs >= DEGRADED_BATCH_MS;
         d.onState('live', { degraded });
       }
       d.onFrame(frame, receivedAt);
@@ -226,7 +225,7 @@ export function createSeatConnection(d: SeatConnectionDeps) {
     s.onclose = (e) => {
       if (s !== socket) return;
       socket = null;
-      lost(e.code);
+      lost(e.code, e.reason);
     };
   }
 
@@ -241,7 +240,7 @@ export function createSeatConnection(d: SeatConnectionDeps) {
     }, delayMs);
   }
 
-  function lost(code: number): void {
+  function lost(code: number, reason = ''): void {
     if (disposed) return;
     const wasOpen = opened;
     opened = false;
@@ -250,8 +249,12 @@ export function createSeatConnection(d: SeatConnectionDeps) {
     if (stableTimer !== undefined) d.clearTimer(stableTimer);
     watchdog = syncTimer = stableTimer = undefined;
     d.onClose?.(code, wasOpen);
-    const next = closeDecision(code, attempt, d.random);
-    if (next.kind === 'end') return end(next.reason);
+    const next = closeDecision(code, attempt, d.random, reason);
+    if (next.kind === 'end') {
+      // 화면이 보낸 것이 틀렸다는 뜻이라 오류 수집에 남긴다
+      if (code === 4403) d.onError(new Error(`좌석 연결이 4403 ${reason}으로 닫혔다`));
+      return end(next.reason);
+    }
     if (next.kind === 'forbidden') return forbidden();
     if (wasOpen) failedOpens = 0;
     else failedOpens++;

@@ -20,6 +20,10 @@ const TICK_LAG_BUCKETS_MS = [1, 2, 5, 10, 25, 50, 100, 250, 500, 1_000, 5_000];
 /** 좌석 Redis에서 받기까지의 퍼짐(받은 벽시각 − changedAtMs)의 히스토그램 경계(ms, 판정에는 쓰지 않는다) */
 const PUBSUB_LAG_BUCKETS_MS = [1, 5, 10, 25, 50, 100, 250, 500, 1_000, 5_000, 60_000];
 
+/** closes_total{code}에 그대로 싣는 닫힘 코드(서버가 보내는 다섯과 흔한 표준 코드). 상대가 보낸 그 밖의 코드는 other다(라벨 값이 늘지 않게) */
+const CLOSE_CODES = new Set([1000, 1001, 1002, 1003, 1005, 1006, 1007, 1009, 1011, 1012, 1013, 4401, 4403, 4429]);
+export const closeCodeLabel = (code: number): string => (CLOSE_CODES.has(code) ? String(code) : 'other');
+
 export interface StartOptions {
   env: Record<string, string | undefined>;
   /** 로그 목적지. 기본 표준 출력 */
@@ -103,7 +107,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       onOpened: () => connections?.inc(),
       onClosed: (e) => {
         connections?.dec();
-        closes?.inc({ code: String(e.code) });
+        closes?.inc({ code: closeCodeLabel(e.code) });
         canonical?.info({ event: 'ws_closed', eventId: e.eventId, code: e.code, connectedMs: e.connectedMs, accountRef: accountRef(e.accountId) }, '좌석 델타 연결이 닫혔다');
       },
     });

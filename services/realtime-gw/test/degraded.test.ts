@@ -635,6 +635,29 @@ describe('S-T14 ③ 1초 간격 연결의 첫 프레임·알림·차례(ADR-0298
     expect(intervals(b)).toEqual([D.intervalMs]);
   });
 
+  test('S-T14 ③ 박자가 1,000ms 넘게 멈추면 지난 1초 차례를 건너뛰고 원래 격자로 돌아온다(밀린 만큼 이어서 보내지 않는다)', async () => {
+    const h = harness({ monotonic: START });
+    const driver = h.open();
+    const b = h.open();
+    h.hub.receive(driver, subscribeBytes([1]), true);
+    h.hub.receive(b, subscribeBytes([2]), true);
+    await settle();
+    const T0 = enterDegraded(h, driver, 1);
+    // 차례는 T0 + 200, 1,200, … 이다. 200의 차례가 3,550까지 오지 못했다
+    moveTo(h, T0 + 100);
+    publish(h, 2);
+    tickAt(h, T0 + 3_550);
+    expect(deltaCount(b)).toBe(1);
+    // 지난 1,200·2,200은 건너뛰고 3,200의 차례만 남는다. 그 뒤로는 새 메시지가 와도 다음 격자 4,200까지 보내지 않는다
+    for (const t of [3_650, 3_750, 3_850, 3_950, 4_050, 4_150]) {
+      publish(h, 2);
+      tickAt(h, T0 + t);
+      expect(deltaCount(b), `${t}ms: 밀린 차례를 이어서 보냈다`).toBe(2);
+    }
+    tickAt(h, T0 + 4_200);
+    expect(deltaCount(b)).toBe(3);
+  });
+
   test('S-T14 ③ RF-T5 연결 20개(번호 0~19)로 파드 전환하면 연결 i의 첫 차례는 t + 100 × ((i mod 10) + 1)이고 그 뒤 1,000ms마다라 한 박자에 보내는 1초 연결은 2개뿐이며, 차례 − 1ms 박자에는 없다', async () => {
     const h = harness({ monotonic: START });
     const conns = Array.from({ length: 20 }, () => h.open());
@@ -838,5 +861,26 @@ describe('S-T14 ②③ 버퍼 1초 연결의 차례 보내기는 박자 끝, 20m
     expect(count()).toEqual([1, 1, 1]);
     tickAt(h, T + 1_100);
     expect(count()).toEqual([2, 2, 2]);
+  });
+
+  test('S-T14 ③ 뒤 고리 몫의 경계: 20ms 정각이 지났으면 더 보내지 않는다(send가 10ms씩이면 0·10ms에 둘을 보내고 셋째는 다음 박자)', async () => {
+    const h = harness({ monotonic: START });
+    const conns = Array.from({ length: 21 }, () => h.open());
+    const slow = [conns[0]!, conns[10]!, conns[20]!];
+    for (const c of slow) {
+      h.hub.receive(c, subscribeBytes([1]), true);
+      c.bufferedAmount = 300 * 1024;
+      c.onSend = (f) => {
+        if (decodeFrame(f).type === 'delta') h.clock.advance(10);
+      };
+    }
+    await settle();
+    tickAt(h, OFF);
+    moveTo(h, OFF + 50);
+    publish(h, 1);
+    tickAt(h, OFF + 100);
+    expect(slow.map(deltaCount).reduce((x, y) => x + y, 0)).toBe(2);
+    tickAt(h, OFF + 200);
+    expect(slow.map(deltaCount)).toEqual([1, 1, 1]);
   });
 });

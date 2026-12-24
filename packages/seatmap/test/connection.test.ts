@@ -4,7 +4,7 @@ import { ClockSync, CLOCK_SAMPLES, deltaE2eMs } from '../src/clock';
 import { closeDecision, createSeatConnection, HEARTBEAT_TIMEOUT_MS, SEATS_PROTOCOL, TIME_SYNC_MS, type SeatSocket } from '../src/connection';
 import { createDeltaSync } from '../src/delta-sync';
 import { SeatMapEngine } from '../src/engine';
-import { decodeFrame, decodeSnapshot, encodeAuth } from '../src/wire';
+import { decodeFrame, decodeSnapshot } from '../src/wire';
 import { encodeDelta, encodeSnapshot, fakeCtx, makeLayout } from './fixtures';
 
 function fakeTime(start = 1_000) {
@@ -54,9 +54,9 @@ class FakeSocket implements SeatSocket {
   frame(u8: Uint8Array) {
     this.onmessage?.({ data: u8.buffer.slice(u8.byteOffset, u8.byteOffset + u8.byteLength) });
   }
-  drop(code: number) {
+  drop(code: number, reason?: string) {
     this.readyState = 3;
-    this.onclose?.({ code });
+    this.onclose?.({ code, ...(reason !== undefined ? { reason } : {}) });
   }
 }
 
@@ -71,7 +71,7 @@ const heartbeat = (serverTimeMs: number, echo: number) => {
 };
 const interval = (ms: number) => Uint8Array.of(1, 3, ms & 255, ms >> 8);
 
-function setup(o: { serverNow?: () => number; expiresAtMs?: number; auth?: 'subprotocol' | 'first-message'; probeAuth?: () => Promise<'ok' | 'rejected' | 'unknown'>; onForbidden?: () => Promise<boolean>; url?: string; random?: () => number } = {}) {
+function setup(o: { serverNow?: () => number; expiresAtMs?: number; probeAuth?: () => Promise<'ok' | 'rejected' | 'unknown'>; onForbidden?: () => Promise<boolean>; url?: string; random?: () => number } = {}) {
   const t = fakeTime();
   const sockets: FakeSocket[] = [];
   const states: Array<[string, unknown]> = [];
@@ -92,7 +92,6 @@ function setup(o: { serverNow?: () => number; expiresAtMs?: number; auth?: 'subp
     setTimer: t.setTimer,
     clearTimer: t.clearTimer,
     random: o.random ?? (() => 1),
-    auth: o.auth,
     probeAuth: o.probeAuth,
     onForbidden: o.onForbidden,
     onState: (s, d) => void states.push([s, d]),
@@ -140,17 +139,6 @@ describe('FE-T11 좌석 연결: 인증과 첫 보내기', () => {
     conn.start();
     last().open();
     expect(types(last())).toEqual([16, 18]);
-  });
-
-  it('첫 메시지 인증(대체)에서는 토큰을 주소·하위 프로토콜에 싣지 않고 맨 먼저 Auth를 보낸다', () => {
-    const { conn, last } = setup({ auth: 'first-message' });
-    conn.setSections([1]);
-    conn.start();
-    expect(last().protocols).toEqual([SEATS_PROTOCOL]);
-    last().open();
-    expect(types(last())).toEqual([17, 16, 18]);
-    expect([...last().sent[0]!]).toEqual([...encodeAuth('aaa.bbb.ccc')]);
-    expect(last().url).not.toContain('aaa');
   });
 
   it('구독 상한(16)을 넘겨도 보내는 프레임은 16구역이고, 같은 집합은 다시 보내지 않는다', () => {
@@ -358,6 +346,43 @@ describe('FE-T11 좌석 연결: 닫힘 코드와 다시 붙기', () => {
     expect(onForbidden).toHaveBeenCalledTimes(1);
     expect(sockets).toHaveLength(2);
     expect(states.at(-1)).toEqual(['ended', { reason: 'forbidden' }]);
+  });
+
+  it('4403의 이유가 bad event·bad frame이면 다시 붙지 않고 끝내며 오류 수집에 남긴다. bad section과 모르는 이유는 좌석맵을 다시 받는다', async () => {
+    for (const reason of ['bad event', 'bad frame']) {
+      const onForbidden = vi.fn(async () => true);
+      const { t, conn, last, sockets, states, errors } = setup({ onForbidden });
+      conn.start();
+      last().open();
+      last().drop(4403, reason);
+      await t.advance(60_000);
+      expect(onForbidden, reason).not.toHaveBeenCalled();
+      expect(sockets).toHaveLength(1);
+      expect(states.at(-1)).toEqual(['ended', { reason: 'forbidden' }]);
+      expect(String(errors[0])).toContain(reason);
+    }
+    for (const reason of ['bad section', '', 'something new']) {
+      const onForbidden = vi.fn(async () => true);
+      const { t, conn, last, sockets, errors } = setup({ onForbidden });
+      conn.start();
+      last().open();
+      last().drop(4403, reason);
+      await t.advance(0);
+      expect(onForbidden, reason).toHaveBeenCalledTimes(1);
+      expect(sockets).toHaveLength(2);
+      expect(errors).toEqual([]);
+      conn.dispose();
+    }
+  });
+
+  it('묶음 간격이 1,000ms 이상일 때만 Degraded다(평시 간격이 100이 아니어도 배너를 띄우지 않는다)', () => {
+    const { conn, last, states } = setup();
+    conn.start();
+    last().open();
+    for (const [ms, degraded] of [[100, false], [250, false], [999, false], [1_000, true]] as const) {
+      last().frame(interval(ms));
+      expect(states.at(-1), `${ms}ms`).toEqual(['live', { degraded }]);
+    }
   });
 
   it('dispose 뒤에는 1000으로 닫고 타이머가 남지 않으며 더 알리지 않는다', async () => {

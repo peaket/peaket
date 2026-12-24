@@ -129,6 +129,17 @@ describe('S-T42 ⑳ 판 파일 읽는 때와 기억', () => {
     expect(await layout.get('ev-r')).toEqual({ layoutVersion: 4, sectionCount: 6 });
   });
 
+  test('S-T42 ⑳ 다시 읽은 판의 번호가 같거나 낮으면 구역 수가 달라도 지금 판을 둔다(판은 오르기만 한다)', async () => {
+    const { f, layout } = make();
+    f.content.set('ev-d', layoutText(4, 6));
+    await layout.get('ev-d');
+    for (const version of [3, 4]) {
+      f.content.set('ev-d', layoutText(version, 2));
+      await layout.refresh();
+      expect(await layout.get('ev-d'), `판 ${version}`).toEqual({ layoutVersion: 4, sectionCount: 6 });
+    }
+  });
+
   test('S-T42 ⑳ 다시 읽기가 실패하면(파일 없음·틀림·구역 0개·65,536개·읽기 실패) 이전 판을 그대로 두고, refresh는 던지지 않는다', async () => {
     const { f, layout } = make();
     f.content.set('ev-k', layoutText(3, 9));

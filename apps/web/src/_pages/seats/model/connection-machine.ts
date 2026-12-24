@@ -41,8 +41,8 @@ export const connectionMachine = setup({
         BATCH: { actions: assign({ degraded: ({ event }) => event.degraded }) },
       },
     },
-    // 다시 붙으면 Degraded 여부는 서버가 다시 알린다(BatchInterval은 바뀔 때만 온다)
-    reconnecting: { on: { OPENED: { target: 'live', actions: assign({ degraded: false }) } } },
+    // 다시 붙은 연결의 첫 프레임이 그때의 간격(BatchInterval)이다. 그 전에 지우면 1초 묶음 배너가 깜박인다
+    reconnecting: { on: { OPENED: 'live' } },
     ended: { type: 'final' },
   },
 });

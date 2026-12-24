@@ -615,7 +615,6 @@ export function createHandler(host: Host, getCtx: (canvas: OffscreenCanvas | HTM
             setTimer,
             clearTimer,
             random,
-            auth: 'subprotocol',
             // 한 번도 열리지 못한 닫힘이 이어지면 HTTP로 토큰을 확인한다(ADR-0240). 스냅샷 경로를 쓴다
             probeAuth: async () => {
               try {

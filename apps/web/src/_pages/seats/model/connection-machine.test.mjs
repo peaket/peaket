@@ -32,7 +32,7 @@ test('FE-T11 Worker 알림을 이벤트로 바꾼다', () => {
   assert.deepEqual(connectionEvent('ended', { reason: 'forbidden' }), { type: 'ENDED', reason: 'forbidden' });
 });
 
-test('SCR-010 Degraded는 live 안의 표시이고, 다시 붙으면 지워진다', () => {
+test('SCR-010 Degraded는 live 안의 표시이고, 다시 붙은 뒤 서버의 첫 간격 알림이 올 때까지 그대로 둔다(배너가 깜박이지 않게)', () => {
   const a = start();
   let s = send(a, { type: 'OPENED' }, { type: 'BATCH', degraded: true });
   assert.equal(s.value, 'live');
@@ -40,6 +40,8 @@ test('SCR-010 Degraded는 live 안의 표시이고, 다시 붙으면 지워진�
   s = send(a, { type: 'LOST' });
   assert.equal(s.value, 'reconnecting');
   s = send(a, { type: 'OPENED' });
+  assert.equal(s.context.degraded, true);
+  s = send(a, { type: 'BATCH', degraded: false });
   assert.equal(s.context.degraded, false);
 });
 

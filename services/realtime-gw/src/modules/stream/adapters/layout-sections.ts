@@ -2,7 +2,7 @@
 // PEAKET_SEATMAP_DIR의 {eventId}.json에서 layout.layoutVersion(u32)과 layout.sections의 개수(1~65,535)만 읽고 좌석 층은 보지 않는다.
 // 읽는 때와 기억은 seat-hold §2 '운영 좌석맵 판'의 '읽는 때'와 같다: 처음 붙을 때 한 번(같은 회차의 동시 요청은 한 번만 읽는다),
 // 없거나 틀리면 1초 동안 '없음'을 기억하고(1,024개까지, 넘으면 가장 오래된 것부터 잊는다), 30초 [가정]마다 읽은 회차를 다시 읽고
-// 실패하면 이전 판을 둔다. 판을 바꾸는 것은 판 번호(layoutVersion)가 다른 파일뿐이다(같은 판 번호의 다른 구역 수는 받지 않는다).
+// 실패하면 이전 판을 둔다. 판을 바꾸는 것은 판 번호(layoutVersion)가 오른 파일뿐이다(낮은 판으로 되돌리거나 같은 판 번호의 다른 구역 수는 받지 않는다).
 // 회차는 Map으로만 찾는다(ASVS v5.0.0-15.3.6). 유스케이스 층의 형을 가져오지 않는다(층 의존 방향: 어댑터는 유스케이스를 가져오지 않는다).
 import { readFile } from 'node:fs/promises';
 import { join } from 'node:path';
@@ -58,7 +58,7 @@ async function readText(path: string): Promise<string | undefined> {
 /** 회차별 판 파일의 구역 수를 기억하는 곳. get은 핸드셰이크가, count는 허브(구역 색인 검사)가 부른다 */
 export class LayoutSectionsFile {
   readonly #entries = new Map<string, LayoutSections>();
-  /** 없음/틀림을 기억하는 회차 → 기억이 끝나는 시각(주입 Clock) */
+  /** 없음/틀림을 기억하는 회차 → 기억이 끝나는 단조 시각(벽시계가 뒤로 가도 기억이 늘지 않게) */
   readonly #missing = new Map<string, number>();
   readonly #loading = new Map<string, Promise<LayoutSections | undefined>>();
   readonly #read: (path: string) => Promise<string | undefined>;
@@ -74,7 +74,7 @@ export class LayoutSectionsFile {
     if (known) return known;
     const until = this.#missing.get(eventId);
     if (until !== undefined) {
-      if (this.o.clock.now() < until) return undefined;
+      if (this.o.clock.monotonicMs() < until) return undefined;
       this.#missing.delete(eventId);
     }
     let p = this.#loading.get(eventId);
@@ -104,7 +104,7 @@ export class LayoutSectionsFile {
           this.o.logger?.warn({ eventId, code: 'BAD_LAYOUT' }, '좌석맵 판 파일이 틀려 이전 판을 그대로 둔다');
           continue;
         }
-        if (next.layoutVersion !== old.layoutVersion) this.#entries.set(eventId, next);
+        if (next.layoutVersion > old.layoutVersion) this.#entries.set(eventId, next);
       } catch {
         this.o.logger?.warn({ eventId, code: 'LOAD_FAILED' }, '좌석맵 판 파일을 다시 받지 못해 이전 판을 그대로 둔다');
       }
@@ -122,7 +122,7 @@ export class LayoutSectionsFile {
   async #load(eventId: string): Promise<LayoutSections | undefined> {
     const remember = (): undefined => {
       this.#missing.delete(eventId);
-      this.#missing.set(eventId, this.o.clock.now() + LAYOUT_MISSING_TTL_MS);
+      this.#missing.set(eventId, this.o.clock.monotonicMs() + LAYOUT_MISSING_TTL_MS);
       while (this.#missing.size > LAYOUT_MISSING_MAX) {
         const oldest = this.#missing.keys().next().value;
         if (oldest === undefined) break;

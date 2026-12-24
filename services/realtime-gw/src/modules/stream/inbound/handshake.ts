@@ -130,8 +130,8 @@ export class StreamGateway {
     return (this.#stopped ??= (async () => {
       await this.d.hub.shutdown();
       for (const ws of this.#sockets) ws.close(CLOSE.SERVER_RESTART, CLOSE_REASON.serverRestart);
-      const deadline = Date.now() + CLOSE_GRACE_MS + 200;
-      while (this.#sockets.size > 0 && Date.now() < deadline) await new Promise((r) => setTimeout(r, 20));
+      const deadline = this.d.clock.monotonicMs() + CLOSE_GRACE_MS + 200;
+      while (this.#sockets.size > 0 && this.d.clock.monotonicMs() < deadline) await new Promise((r) => setTimeout(r, 20));
       for (const ws of this.#sockets) ws.terminate();
       this.#wss.close();
     })());
@@ -169,9 +169,8 @@ export class StreamGateway {
     }
     // 같은 jti의 닫히는 중 연결이 상한이면 업그레이드하지 않는다(맺고 곧 닫기를 되풀이해 소켓을 쌓지 못하게)
     if ((this.#closingByToken.get(claims.jti) ?? 0) >= MAX_CLOSING_PER_TOKEN) return this.#reject(socket, 503, 'token_closing');
-    // ⑥ 판 파일
-    const layout = await this.d.layout.get(eventId);
-    if (layout === undefined) return this.#reject(socket, 503, 'layout');
+    // ⑥ 판 파일. 토큰의 회차가 주소와 다르면 읽지 않는다: 곧 4403으로 닫을 연결이 남의 회차 파일을 읽게 하지 못하게
+    if (claims.eventId === eventId && (await this.d.layout.get(eventId)) === undefined) return this.#reject(socket, 503, 'layout');
     if (this.#stopping) return this.#reject(socket, 503, 'shutting_down');
     if (this.#open.size >= this.d.maxConnections) return this.#reject(socket, 503, 'capacity');
     if (socket.destroyed) return;

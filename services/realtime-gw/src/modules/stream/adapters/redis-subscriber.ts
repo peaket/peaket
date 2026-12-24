@@ -223,11 +223,20 @@ export class RedisChannelSubscriber {
   #entry(channel: string): ChannelEntry {
     let e = this.#channels.get(channel);
     if (!e) {
-      const entry: ChannelEntry = { want: undefined, have: 'no', busy: false, timer: undefined, backoffMs: 0, deliver: (message) => entry.want?.(message) };
+      const entry: ChannelEntry = { want: undefined, have: 'no', busy: false, timer: undefined, backoffMs: 0, deliver: (message) => this.#deliver(channel, entry, message) };
       e = entry;
       this.#channels.set(channel, e);
     }
     return e;
+  }
+
+  /** 받은 메시지 하나를 넘긴다. 처리하다 던져도 node-redis의 읽기 고리로 올리지 않는다(구독 연결 전체가 끊기지 않게) */
+  #deliver(channel: string, e: ChannelEntry, message: string): void {
+    try {
+      e.want?.(message);
+    } catch (err) {
+      this.o.onError?.({ channel, error: errorName(err) });
+    }
   }
 
   /** 원하는 상태와 마지막으로 끝난 명령의 결과가 맞는가 */
