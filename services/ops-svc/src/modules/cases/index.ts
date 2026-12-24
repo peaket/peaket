@@ -69,9 +69,11 @@ export {
   type SupportCaseReplyAnswer,
   type SupportCaseReplyPort,
   type SupportInquiryRecord,
+  type SupportInquiryLifecyclePort,
   type SupportInquiryRecordPort,
 } from './domain/support-case.js';
 export { findAccountNumbers, maskAccountNumbers, type AccountMatch } from './domain/inquiry-masking.js';
+export { InquiryHold, type InquiryHoldDeps } from './application/inquiry-hold.js';
 export { InquiryRecordDetail, type InquiryRecordDetailDeps } from './application/inquiry-record-detail.js';
 export { HttpTicketIssueRequeue } from './adapters/http-ticket-issue-requeue.js';
 export { supportCaseWiringFromEnv } from './wiring.js';

@@ -443,6 +443,7 @@ export type OperationId =
   | 'putIdentityConsent'
   | 'putOpsAdminAccountRole'
   | 'putOpsArtistAliases'
+  | 'putOpsCaseInquiryHold'
   | 'putOpsHomeLayout'
   | 'putOpsPlaceAliases'
   | 'putOpsProductionAliases'
@@ -915,6 +916,7 @@ export const OPERATIONS = {
   putIdentityConsent: {operationId: "putIdentityConsent",method: "PUT",path: "/v1/identity/consents/{kind}",host: "api",kind: "write",cookie: true},
   putOpsAdminAccountRole: {operationId: "putOpsAdminAccountRole",method: "PUT",path: "/v1/ops/admin-accounts/{adminAccountId}/role",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   putOpsArtistAliases: {operationId: "putOpsArtistAliases",method: "PUT",path: "/v1/ops/artists/{artistId}/aliases",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
+  putOpsCaseInquiryHold: {operationId: "putOpsCaseInquiryHold",method: "PUT",path: "/v1/ops/cases/{caseId}/inquiry-hold",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   putOpsHomeLayout: {operationId: "putOpsHomeLayout",method: "PUT",path: "/v1/ops/home-layout",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   putOpsPlaceAliases: {operationId: "putOpsPlaceAliases",method: "PUT",path: "/v1/ops/places/{placeId}/aliases",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   putOpsProductionAliases: {operationId: "putOpsProductionAliases",method: "PUT",path: "/v1/ops/productions/{productionId}/aliases",host: "ops-api",kind: "write",cookie: true,ifMatch: true},

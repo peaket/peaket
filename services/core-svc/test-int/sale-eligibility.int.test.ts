@@ -772,6 +772,8 @@ describe('시작 파일(main.ts)과 relay 정비 일 조립', () => {
         ['partner-notification-purge', 'daily'],
         // FEAT-partner-inbox PI-18: 만든 지 90일 [가정] 지난 파트너 알림함 행과 그 읽음 파기
         ['partner-inbox-purge', 'daily'],
+        // ADR-0551: 보관 기간이 지난 문의 지우기
+        ['inquiry-retention', 'daily'],
         ['fraud-appeal-notice-purge', 'daily'],
       ],
       purge: { purged: 0, dropFailed: 0 },

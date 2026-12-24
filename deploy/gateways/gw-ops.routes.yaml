@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-ops.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 4402c204892a14c0b46e4cc3cb2a6546d48358ab222f76d172d665e8c864099e
+# openapi info.version 1.0.0-draft · 계약 sha256 fe6a9aa4640b93190fc6366f803d42415a7160de302bb9e6931b6f8e822ed01b
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -1225,6 +1225,14 @@ spec:
           method: OPTIONS
         - path:
             type: RegularExpression
+            value: /v1/ops/cases/[^/]+/inquiry-hold
+          method: PUT
+        - path:
+            type: RegularExpression
+            value: /v1/ops/cases/[^/]+/inquiry-hold
+          method: OPTIONS
+        - path:
+            type: RegularExpression
             value: /v1/ops/cases/[^/]+/replies
           method: POST
         - path:
@@ -1254,14 +1262,6 @@ spec:
         - path:
             type: RegularExpression
             value: /v1/ops/cases/[^/]+/verification-appeal-decision
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/command-dry-runs
-          method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/command-dry-runs
           method: OPTIONS
       filters:
         - type: RequestHeaderModifier
@@ -1287,6 +1287,14 @@ spec:
     - matches:
         - path:
             type: Exact
+            value: /v1/ops/command-dry-runs
+          method: POST
+        - path:
+            type: Exact
+            value: /v1/ops/command-dry-runs
+          method: OPTIONS
+        - path:
+            type: Exact
             value: /v1/ops/commands
           method: GET
         - path:
@@ -1533,14 +1541,6 @@ spec:
             type: Exact
             value: /v1/ops/compliance/notices
           method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/compliance/notices
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/compliance/notices/[^/]+
-          method: GET
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -1579,6 +1579,14 @@ spec:
     - ops-api.peaket.example
   rules:
     - matches:
+        - path:
+            type: Exact
+            value: /v1/ops/compliance/notices
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/compliance/notices/[^/]+
+          method: GET
         - path:
             type: RegularExpression
             value: /v1/ops/compliance/notices/[^/]+
@@ -1827,14 +1835,6 @@ spec:
             type: RegularExpression
             value: /v1/ops/fans/[^/]+/tickets
           method: GET
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fans/[^/]+/tickets
-          method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/ops/fans/[^/]+/transfers
-          method: GET
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -1857,6 +1857,14 @@ spec:
           namespace: core
           port: 8080
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+/tickets
+          method: OPTIONS
+        - path:
+            type: RegularExpression
+            value: /v1/ops/fans/[^/]+/transfers
+          method: GET
         - path:
             type: RegularExpression
             value: /v1/ops/fans/[^/]+/transfers
@@ -2105,14 +2113,6 @@ spec:
             type: Exact
             value: /v1/ops/partner-notices
           method: POST
-        - path:
-            type: Exact
-            value: /v1/ops/partner-notices
-          method: OPTIONS
-        - path:
-            type: Exact
-            value: /v1/ops/payment-tools/ledger-corrections
-          method: POST
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -2151,6 +2151,14 @@ spec:
     - ops-api.peaket.example
   rules:
     - matches:
+        - path:
+            type: Exact
+            value: /v1/ops/partner-notices
+          method: OPTIONS
+        - path:
+            type: Exact
+            value: /v1/ops/payment-tools/ledger-corrections
+          method: POST
         - path:
             type: Exact
             value: /v1/ops/payment-tools/ledger-corrections

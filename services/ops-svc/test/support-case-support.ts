@@ -18,7 +18,7 @@ const pkg = (grpc.loadPackageDefinition(protoLoader.fromJSON(coreV1Core as Def, 
 }).peaket.core.v1;
 
 export const INTERNAL = 'support-case-internal-grpc-token-0000';
-const METHODS = ['GetInquiryRecord', 'AddInquiryReply', 'CloseInquiry'] as const;
+const METHODS = ['GetInquiryRecord', 'AddInquiryReply', 'CloseInquiry', 'SetInquiryRetentionHold'] as const;
 
 export const INQUIRY_ID = '0194f065-0000-7000-8000-0000000000a1';
 export const ACCOUNT_ID = '0194f065-0000-7000-8000-0000000000a2';
@@ -93,6 +93,7 @@ export async function supportCaseHarness(o: { token?: string; record?: Record<st
         },
       };
     },
+    SetInquiryRetentionHold: (req) => ({ value: { hold: req.hold, purge_at: ts(RECEIVED_AT_MS) } }),
     CloseInquiry: () => ({ value: { status: 'INQUIRY_STATUS_CLOSED', closed_at: ts(RECEIVED_AT_MS + 60 * 60 * 1000) } }),
   });
 

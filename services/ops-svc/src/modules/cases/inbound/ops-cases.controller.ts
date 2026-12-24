@@ -5,14 +5,16 @@
 // 추가 검증 이의 인정·기각(F-06-7, openapi createOpsCaseVerificationAppealDecision): 경로 역할은 넷이고(operator·commander가 403 case-update-not-allowed를 받게)
 // 결정은 CS 담당자만 한다. Idempotency-Key(@Idempotent)·If-Match를 읽고 202에 해결한 새 판의 ETag를 싣는다.
 // 문의 답변·진행 경과(F-06-5, openapi createOpsCaseReply): cs_agent·cs_lead만, Idempotency-Key 필수, core SupportCaseService.AddInquiryReply.
-import { Body, Controller, Get, Header, Headers, HttpCode, Inject, Optional, Param, Patch, Post, Query, Res } from '@nestjs/common';
-import { CreateOpsCaseAbuseFlagHandoverResponse, CreateOpsCaseReplyResponse, CreateOpsCaseVerificationAppealDecisionResponse, GetOpsCaseResponse, ListOpsCasesResponse, UpdateOpsCaseResponse } from '@peaket/contracts/openapi/ops';
+import { Body, Controller, Get, Header, Headers, HttpCode, Inject, Optional, Param, Patch, Post, Put, Query, Res } from '@nestjs/common';
+import { CreateOpsCaseAbuseFlagHandoverResponse, CreateOpsCaseReplyResponse, CreateOpsCaseVerificationAppealDecisionResponse, GetOpsCaseResponse, ListOpsCasesResponse, PutOpsCaseInquiryHoldResponse, UpdateOpsCaseResponse } from '@peaket/contracts/openapi/ops';
 import { ContractRouteSchema, CurrentPrincipal, Idempotent, IdempotencyRequest, idempotencyKeyInvalid, parseIdempotencyKey, ProblemError, Roles, type Principal } from '@peaket/platform';
 import type { FastifyReply } from 'fastify';
 import { z } from 'zod';
 import { AbuseHandover } from '../application/abuse-handover.js';
 import { CsCases } from '../application/cs-cases.js';
 import { CaseReplies } from '../application/case-replies.js';
+import { InquiryHold } from '../application/inquiry-hold.js';
+import { INQUIRY_RETENTION_HOLDS } from '../domain/support-case.js';
 import { ApprovalLifecycle } from '../../approvals/index.js';
 import { DECIDE_VERIFICATION_APPEAL, VerificationAppealDecision } from '../application/verification-appeal-decision.js';
 import { caseActionApprovalId } from '../domain/case-action-approval.js';
@@ -29,6 +31,7 @@ const UpdateBody = z
     assignee: z.string().min(1).max(64).nullable().optional(),
     status: z.enum(CS_CASE_STATUSES).optional(),
     resultNote: z.string().max(4_000).optional(),
+    inquiryGeneral: z.boolean().optional(),
   })
   .strict();
 
@@ -53,6 +56,9 @@ const SystemRefundBody = z.object({ reason: z.string().min(1).max(2_000) }).stri
  */
 const CaseReplyBody = z.object({ kind: z.enum(['ANSWER', 'PROGRESS']), body: z.string().max(8_000) }).strict();
 
+/** 문의 보전 표시(openapi putOpsCaseInquiryHold). null이면 표시를 푼다 */
+const InquiryHoldBody = z.object({ hold: z.enum(INQUIRY_RETENTION_HOLDS).nullable() }).strict();
+
 const etagOf = (version: number): string => `"${version}"`;
 const alreadyResolved = (): ProblemError => new ProblemError({ type: 'case-already-resolved', status: 409, title: '이미 해결한 건입니다' });
 /** 건에서 고정한 승인 ID의 저장이 이미 있는 같은 ID와 부딪혔다(승인 수명주기의 409 approval-conflict, ADR-0423 결정 1) */
@@ -69,6 +75,7 @@ export class OpsCasesController {
     @Optional() private readonly caseReplies?: CaseReplies,
     @Optional() @Inject(TICKET_ISSUE_REQUEUE) private readonly ticketReissuePort?: TicketIssueRequeue,
     @Optional() private readonly abuseHandover?: AbuseHandover,
+    @Optional() private readonly inquiryHold?: InquiryHold,
   ) {}
 
   @Get()
@@ -130,6 +137,26 @@ export class OpsCasesController {
     if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
     if (!this.caseReplies) throw new ProblemError({ type: 'support-unavailable', status: 503, title: '문의 연결을 사용할 수 없습니다' });
     return this.caseReplies.reply(actorOf(me), caseId, key, parsed.data.kind, parsed.data.body);
+  }
+
+  /** 문의 보전 표시(ADR-0551). 같은 값을 다시 보내도 결과가 같다. 해결한 건도 받는다 */
+  @Put(':caseId/inquiry-hold')
+  @Header('Cache-Control', 'no-store')
+  @Roles(['cs_agent', 'cs_lead'])
+  @ContractRouteSchema({ responses: { 200: PutOpsCaseInquiryHoldResponse } })
+  async setInquiryHold(
+    @Param('caseId') caseId: string,
+    @Body() body: unknown,
+    @CurrentPrincipal() me: Principal,
+    @Headers('if-match') ifMatch: string | undefined,
+    @Res({ passthrough: true }) reply: FastifyReply,
+  ): Promise<{ hold: string | null; purgeAt: string | null }> {
+    const parsed = InquiryHoldBody.safeParse(body ?? {});
+    if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
+    if (!this.inquiryHold) throw new ProblemError({ type: 'support-unavailable', status: 503, title: '문의 연결을 사용할 수 없습니다' });
+    const out = await this.inquiryHold.set(actorOf(me), caseId, ifMatch, parsed.data.hold);
+    void reply.header('etag', etagOf(out.version));
+    return out.view;
   }
 
   @Post(':caseId/verification-appeal-decision')

@@ -393,6 +393,10 @@ service SupportCaseService {
 
   // 담당자가 문의를 닫는다(PATCH /v1/ops/cases/{caseId}의 status RESOLVED). 이미 닫힌 문의면 바꾸지 않고 지금 상태를 돌려준다.
   rpc CloseInquiry(CloseInquiryRequest) returns (CloseInquiryResponse);
+
+  // 분쟁이나 수사가 진행 중인 문의를 보관 기간이 지나도 지우지 않게 표시하거나 푼다(PUT /v1/ops/cases/{caseId}/inquiry-hold, ADR-0551).
+  // 같은 값을 다시 보내도 결과가 같다. 이미 지운 문의면 NOT_FOUND다.
+  rpc SetInquiryRetentionHold(SetInquiryRetentionHoldRequest) returns (SetInquiryRetentionHoldResponse);
 }
 
 // 문의 상태(openapi `Inquiry.status`).
@@ -461,6 +465,34 @@ message GetInquiryRecordResponse {
   google.protobuf.Timestamp closed_at = 10;
   // 시간 순
   repeated InquiryMessage messages = 11;
+  // 보전 표시. 없으면 UNSPECIFIED다
+  InquiryRetentionHold retention_hold = 12;
+  // 보관 기간이 끝나는 시각. 닫힌 문의만 있다
+  google.protobuf.Timestamp purge_at = 13;
+}
+
+// 보관 기간이 지나도 문의를 지우지 않는 까닭(ADR-0551).
+enum InquiryRetentionHold {
+  // 표시 없음(요청에서는 표시 풀기)
+  INQUIRY_RETENTION_HOLD_UNSPECIFIED = 0;
+  // 분쟁이 끝나지 않았다(소송, 분쟁 조정)
+  INQUIRY_RETENTION_HOLD_DISPUTE = 1;
+  // 수사기관·법원의 보전 요청이나 자료 요청이 끝나지 않았다
+  INQUIRY_RETENTION_HOLD_INVESTIGATION = 2;
+}
+
+message SetInquiryRetentionHoldRequest {
+  string inquiry_id = 1;
+  // UNSPECIFIED면 표시를 푼다
+  InquiryRetentionHold hold = 2;
+  // 표시한 담당자의 관리 계정 ID. 문의 기록에는 남기지 않는다(ops-svc 감사 기록에만 남는다).
+  string acted_by = 3;
+}
+
+message SetInquiryRetentionHoldResponse {
+  // 호출 뒤의 표시
+  InquiryRetentionHold hold = 1;
+  google.protobuf.Timestamp purge_at = 2;
 }
 
 // 담당자가 남기는 기록의 종류(openapi `CaseReply.kind`).

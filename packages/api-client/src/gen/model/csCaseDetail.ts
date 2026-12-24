@@ -18,6 +18,7 @@ import type { CsCaseDetailVerificationAppeal } from './csCaseDetailVerificationA
 import type { CsCaseEntryReview } from './csCaseEntryReview';
 import type { CsCaseLink } from './csCaseLink';
 import type { InquiryMessage } from './inquiryMessage';
+import type { InquiryRetention } from './inquiryRetention';
 
 /**
  * CS 처리함 건 상세(GET /v1/ops/cases/{caseId}, 추천 적용 2026-10-19, ADR-0066). 신고한 계정은 싣지 않는다
@@ -25,6 +26,7 @@ import type { InquiryMessage } from './inquiryMessage';
 export type CsCaseDetail = CsCase & ({
   /** 문의 건만. 시간 순 기록(팬·답변·진행 경과) */
   messages?: InquiryMessage[];
+  inquiryRetention?: InquiryRetention;
   /** CONTENT_REPORT·RIGHTS_REQUEST만. 신고마다 사유·자세한 내용·접수 시각(신고한 계정 없음) */
   reports?: CsCaseDetailReportsItem[];
   /**

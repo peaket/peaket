@@ -18,6 +18,7 @@ export {
   inquiryNumber,
   inquiryNumberPrefix,
   inquiryProgressDueAtMs,
+  inquiryPurgeable,
   inquiryPurgeAtMs,
   inquiryRetentionYears,
   inquiryResponse,
@@ -28,7 +29,7 @@ export {
   validateInquiryMessageBody,
   validateInquiryText,
 } from './domain/inquiry.js';
-export type { InquiryCaseKind, InquiryCaseRequest, InquiryCategory, InquiryListPage, InquiryListQuery, InquiryMessageAuthor, InquiryMessageKind, InquiryMessageRecord, InquiryRecord, InquiryStatus, NewInquiry } from './domain/inquiry.js';
+export type { InquiryCaseKind, InquiryCaseRequest, InquiryCategory, InquiryListPage, InquiryListQuery, InquiryMessageAuthor, InquiryMessageKind, InquiryMessageRecord, InquiryRecord, InquiryRetentionHold, InquiryStatus, NewInquiry } from './domain/inquiry.js';
 export { InquiryClosedError, InquiryRequestConflictError } from './domain/ports.js';
 export type { AgentReplyInput, AgentReplyResult, AppealTargetResult, AppealTargets, BookingRestrictionViews, CaseRequestInput, CaseRequests, CloseInquiryInput, FraudAppealViews, FraudCaseAppealResult, FraudCaseAppeals, IdempotentLookup, IdempotentWrite, InquiryAppendInput, InquiryCreateInput, InquiryOrders, InquiryReplyNotice, InquiryReplyNotifier, InquiryStore, MerchInquiryOrders, SupportAppealStore } from './domain/ports.js';
 export { CompositeInquiryOrders } from './application/composite-inquiry-orders.js';
@@ -45,6 +46,8 @@ export {
   type InquiryAutoCloseReport,
   type InquiryAutoCloseSignals,
 } from './application/inquiry-auto-close.js';
+export { INQUIRY_RETENTION_TASK, inquiryRetentionTask } from './application/inquiry-retention.js';
+export { DrizzleInquiryRetentionStore, type RecordInquiryErasure } from './adapters/db/drizzle-inquiry-retention-store.js';
 export { SupportCases, SupportCaseInvalidRequest, SupportCaseNotFound, type InquiryReplyKind, type SupportCaseInquiry, type SupportCaseReplyResult } from './application/support-cases.js';
 export { SupportInquiries } from './application/support-inquiries.js';
 export { MemorySupportAppealStore } from './adapters/memory-support-appeal-store.js';

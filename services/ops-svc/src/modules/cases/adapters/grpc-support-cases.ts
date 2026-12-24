@@ -8,7 +8,10 @@ import * as protoLoader from '@grpc/proto-loader';
 import { coreV1Core } from '@peaket/contracts/proto';
 import { createGrpcClient, type GrpcLbProfile } from '@peaket/platform';
 import {
+  INQUIRY_RETENTION_HOLDS,
   SupportCaseCallError,
+  type InquiryRetentionHold,
+  type SupportInquiryLifecyclePort,
   type InquiryRecordRowProblem,
   type InquiryReplyKind,
   type SupportCaseMessage,
@@ -72,6 +75,9 @@ const messageKindOf = (v: unknown): SupportCaseMessageKind => {
   const k = strip(v, 'INQUIRY_MESSAGE_KIND_');
   return k === 'MESSAGE' || k === 'PROGRESS' ? k : 'ANSWER';
 };
+const HOLD_PREFIX = 'INQUIRY_RETENTION_HOLD_';
+const holdOf = (v: unknown): InquiryRetentionHold | null => INQUIRY_RETENTION_HOLDS.find((h) => h === strip(v, HOLD_PREFIX)) ?? null;
+const msOrNull = (v: unknown): number | null => (v === null || v === undefined ? null : tsMs(v));
 const messageOf = (v: unknown): SupportCaseMessage => {
   const m = (v ?? {}) as Record<string, unknown>;
   return {
@@ -110,8 +116,8 @@ const KIND: Readonly<Record<InquiryReplyKind, string>> = {
   PROGRESS: 'INQUIRY_REPLY_KIND_PROGRESS',
 };
 
-/** core SupportCaseService.AddInquiryReply·GetInquiryRecord */
-export class GrpcSupportCases implements SupportCaseReplyPort, SupportInquiryRecordPort {
+/** core SupportCaseService의 네 호출(답변, 기록 읽기, 닫기, 보전 표시) */
+export class GrpcSupportCases implements SupportCaseReplyPort, SupportInquiryRecordPort, SupportInquiryLifecyclePort {
   readonly #client: grpc.Client & Record<string, Unary>;
   readonly #deadlineMs: number;
 
@@ -147,7 +153,16 @@ export class GrpcSupportCases implements SupportCaseReplyPort, SupportInquiryRec
       if (typeof line === 'string') dropped.push(line);
       else messages.push(line);
     }
-    return { inquiryId: typeof v.inquiry_id === 'string' && v.inquiry_id !== '' ? v.inquiry_id : i.inquiryId, messages, dropped };
+    return { inquiryId: typeof v.inquiry_id === 'string' && v.inquiry_id !== '' ? v.inquiry_id : i.inquiryId, messages, dropped, retentionHold: holdOf(v.retention_hold), purgeAtMs: msOrNull(v.purge_at) };
+  }
+
+  async closeInquiry(i: { requestId: string; inquiryId: string; actedBy: string; generalConfirmed: boolean }): Promise<void> {
+    await this.#call('CloseInquiry', { request_id: i.requestId, inquiry_id: i.inquiryId, acted_by: i.actedBy, general_confirmed: i.generalConfirmed });
+  }
+
+  async setRetentionHold(i: { inquiryId: string; hold: InquiryRetentionHold | null; actedBy: string }): Promise<{ hold: InquiryRetentionHold | null; purgeAtMs: number | null }> {
+    const v = await this.#call('SetInquiryRetentionHold', { inquiry_id: i.inquiryId, hold: `${HOLD_PREFIX}${i.hold ?? 'UNSPECIFIED'}`, acted_by: i.actedBy });
+    return { hold: holdOf(v.hold), purgeAtMs: msOrNull(v.purge_at) };
   }
 
   close(): void {
@@ -155,7 +170,7 @@ export class GrpcSupportCases implements SupportCaseReplyPort, SupportInquiryRec
   }
 
   /** 단항 호출 하나. 실패는 모두 SupportCaseCallError(gRPC 상태 이름)다 */
-  #call(method: 'AddInquiryReply' | 'GetInquiryRecord', req: object): Promise<Reply> {
+  #call(method: 'AddInquiryReply' | 'GetInquiryRecord' | 'CloseInquiry' | 'SetInquiryRetentionHold', req: object): Promise<Reply> {
     return new Promise<Reply>((resolve, reject) => {
       const deadline = new Date(Date.now() + this.#deadlineMs);
       const metadata = new grpc.Metadata();

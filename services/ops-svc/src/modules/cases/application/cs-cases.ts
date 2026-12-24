@@ -14,6 +14,7 @@ import type { AuditRecord } from '../../audit/index.js';
 import { addBusinessDays, weekendOnlyCalendar, type BusinessCalendar } from '../domain/business-calendar.js';
 import { dueStateOf, type CsDueState } from '../domain/case-deadlines.js';
 import {
+  INQUIRY_LINKED_KINDS,
   CS_CASE_KINDS,
   CS_CASE_STATUSES,
   RESULT_NOTE_MAX,
@@ -31,6 +32,7 @@ import {
   type CsCaseStatus,
   type CsCaseStore,
 } from '../domain/cs-case.js';
+import { SupportCaseCallError, type SupportInquiryLifecyclePort } from '../domain/support-case.js';
 
 export interface CsCaseView {
   readonly caseId: string;
@@ -55,6 +57,8 @@ export interface CsCasesDeps {
   readonly assignees?: CsAssigneeDirectory;
   readonly alerts?: CsCaseAlertRelease;
   readonly detailReaders?: ReadonlyMap<CsCaseKind, CsCaseDetailReader>;
+  /** 문의가 이어진 건을 해결하면 core의 문의도 닫는다. 없으면(주소 없는 local·ci) 닫지 않는다 */
+  readonly inquiries?: Pick<SupportInquiryLifecyclePort, 'closeInquiry'>;
   readonly log?: { warn(obj: object, msg: string): void };
 }
 
@@ -63,6 +67,8 @@ export interface CsCaseUpdateBody {
   readonly assignee?: string | null | undefined;
   readonly status?: CsCaseStatus | undefined;
   readonly resultNote?: string | undefined;
+  /** 해결할 때만: 계약·청약철회·분쟁과 관계없는 문의라고 확인했다(1년 보관, ADR-0551) */
+  readonly inquiryGeneral?: boolean | undefined;
 }
 
 const CS_ROLES: ReadonlySet<string> = new Set(['cs_agent', 'cs_lead']);
@@ -204,7 +210,9 @@ export class CsCases {
     if (body.resultNote !== undefined && codePoints(body.resultNote) > RESULT_NOTE_MAX) throw problem('invalid-body', 400, '결과 메모는 2,000자까지입니다');
     const note = body.resultNote !== undefined && body.resultNote.trim() !== '' ? body.resultNote : undefined;
     if (status === 'RESOLVED' && note === undefined) throw problem('case-result-note-required', 422, '결과 메모를 적어 주세요');
+    if (body.inquiryGeneral === true && !(status === 'RESOLVED' && c.kind === 'INQUIRY')) throw problem('invalid-body', 400, '일반 문의 확인은 문의 건을 해결할 때만 보냅니다');
     const assignee = body.assignee === undefined ? c.assignee : await this.#assigneeOf(actor, c, body.assignee);
+    if (status === 'RESOLVED') await this.#closeInquiry(actor, c, body.inquiryGeneral === true);
     const nowMs = this.d.clock.now();
     const next: CsCase = {
       ...c,
@@ -215,7 +223,7 @@ export class CsCases {
       version: c.version + 1,
       updatedAtMs: nowMs,
     };
-    if (!(await this.d.store.update(next, c.version, caseUpdateAudit(c, next, actor, nowMs)))) throw problem('precondition-failed', 412, '다른 곳에서 이 건을 먼저 고쳤습니다');
+    if (!(await this.d.store.update(next, c.version, caseUpdateAudit(c, next, actor, nowMs, body.inquiryGeneral === true ? { inquiryGeneral: 'true' } : {})))) throw problem('precondition-failed', 412, '다른 곳에서 이 건을 먼저 고쳤습니다');
     if (next.status === 'RESOLVED') await this.releaseAlerts(next, nowMs);
     return { view: this.view(next, nowMs), version: next.version };
   }
@@ -236,6 +244,22 @@ export class CsCases {
       }
     }
     return undefined;
+  }
+
+  /**
+   * 문의를 먼저 닫고 건을 해결한다. 거꾸로 하면 닫기만 실패했을 때 다시 닫을 길이 없어 문의가 영영 열려 있다.
+   * 이미 닫힌 문의면 core가 그대로 둔다. 문의가 없으면(문의로 접수하지 않은 분쟁, 지운 문의) 건만 해결한다.
+   */
+  async #closeInquiry(actor: CsActor, c: CsCase, generalConfirmed: boolean): Promise<void> {
+    if (!this.d.inquiries || !INQUIRY_LINKED_KINDS.has(c.kind)) return;
+    try {
+      await this.d.inquiries.closeInquiry({ requestId: `case-resolve:${c.caseId}`, inquiryId: c.targetRef, actedBy: actor.accountId, generalConfirmed });
+    } catch (err) {
+      const code = err instanceof SupportCaseCallError ? err.code : 'INTERNAL';
+      if (code === 'NOT_FOUND' || code === 'INVALID_ARGUMENT') return;
+      this.d.log?.warn({ event: 'cs-case-inquiry-close-failed', caseId: c.caseId, code }, '문의를 닫지 못해 건을 해결하지 않았다');
+      throw problem('support-unavailable', 503, '문의 연결을 사용할 수 없습니다');
+    }
   }
 
   async #assigneeOf(actor: CsActor, c: CsCase, raw: string | null): Promise<string | null> {

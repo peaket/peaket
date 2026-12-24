@@ -45,6 +45,10 @@ export const CsCaseDetail = zod.object({
   "body": zod.string().optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('문의 기록 한 줄(ADR-0066)')).optional().describe('문의 건만. 시간 순 기록(팬·답변·진행 경과)'),
+  "inquiryRetention": zod.object({
+  "hold": zod.union([zod.literal('DISPUTE'),zod.literal('INVESTIGATION'),zod.literal(null)]).nullable(),
+  "purgeAt": zod.iso.datetime({"offset":true}).nullable().describe('닫힌 문의만. 이 시각이 지나고 보전 표시가 없으면 정비가 지운다')
+}).optional().describe('문의의 보전 표시와 보관 기간이 끝나는 시각(문의가 이어진 건만, ADR-0551)'),
   "reports": zod.array(zod.object({
   "category": zod.enum(['SCALPING', 'MACRO', 'ABUSE', 'RIGHTS', 'ILLEGAL_FILMING', 'SPAM', 'OFF_TOPIC', 'OTHER']).optional(),
   "detail": zod.string().max(csCaseDetailTwoReportsItemDetailMax).nullish().describe('grapheme 500자 [가정]'),

@@ -3029,6 +3029,10 @@ export const GetOpsCaseResponse = zod.object({
   "body": zod.string().optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('문의 기록 한 줄(ADR-0066)')).optional().describe('문의 건만. 시간 순 기록(팬·답변·진행 경과)'),
+  "inquiryRetention": zod.object({
+  "hold": zod.union([zod.literal('DISPUTE'),zod.literal('INVESTIGATION'),zod.literal(null)]).nullable(),
+  "purgeAt": zod.iso.datetime({"offset":true}).nullable().describe('닫힌 문의만. 이 시각이 지나고 보전 표시가 없으면 정비가 지운다')
+}).optional().describe('문의의 보전 표시와 보관 기간이 끝나는 시각(문의가 이어진 건만, ADR-0551)'),
   "reports": zod.array(zod.object({
   "category": zod.enum(['SCALPING', 'MACRO', 'ABUSE', 'RIGHTS', 'ILLEGAL_FILMING', 'SPAM', 'OFF_TOPIC', 'OTHER']).optional(),
   "detail": zod.string().max(getOpsCaseResponseTwoReportsItemDetailMax).nullish().describe('grapheme 500자 [가정]'),
@@ -3148,7 +3152,7 @@ export const GetOpsCaseResponse = zod.object({
 })).describe('CS 처리함 건 상세(GET /v1/ops/cases/{caseId}, 추천 적용 2026-10-19, ADR-0066). 신고한 계정은 싣지 않는다')
 
 /**
- * FR-057, POL-038. 정책 밖 돈·소유권 처리는 이 경로가 아니라 승인 업무(approval-requests)로 한다. 누가 갱신하는가: CS 담당자(cs_agent·cs_lead)는 CS 담당자 목록에 나오는 건을, operator·commander는 지급·대사·KYC 건(SELLER_KYC_REQUIRED, PAYOUT_ERROR·PAYOUT_FAILED·PAYOUT_DELAYED, PORTONE_PAYOUT_EXECUTION, PORTONE_LEDGER_MISMATCH, PG_BALANCE_MISMATCH)을 갱신한다(docs/design/d5 §7.6 '정산 건의 나눔'의 처리 버튼, docs/features/settlement.md §9). 서버가 건 종류와 역할로 다시 판정하고, 맞지 않으면 403이다(추천 적용 2026-10-30). 배정은 cs_agent가 자기에게 맡거나 자기 배정을 풀 때만, cs_lead는 활성 CS 담당자 누구에게나 한다. 상태는 OPEN → IN_PROGRESS → RESOLVED, OPEN → RESOLVED이고 RESOLVED에는 resultNote(1~2,000자)가 필요하다. 200 응답은 ETag(판 번호)를 싣고, 갱신마다 감사 체인에 행위자·이전·다음 상태·배정을 남긴다(메모 본문은 남기지 않는다, 추천 적용 2026-11-23, ADR-0364 결정 5, 시험 R-T49). 추가 검증 이의(VERIFICATION_APPEAL) 건은 이 경로로 해결하지 않는다: status RESOLVED면 409 case-action-not-applicable이고 배정·진행 중은 받는다. 인정·기각은 POST /v1/ops/cases/{caseId}/verification-appeal-decision이다(추천 적용 2026-11-23, 기능 F-06-7, ADR-0364 결정 9)
+ * FR-057, POL-038. 정책 밖 돈·소유권 처리는 이 경로가 아니라 승인 업무(approval-requests)로 한다. 누가 갱신하는가: CS 담당자(cs_agent·cs_lead)는 CS 담당자 목록에 나오는 건을, operator·commander는 지급·대사·KYC 건(SELLER_KYC_REQUIRED, PAYOUT_ERROR·PAYOUT_FAILED·PAYOUT_DELAYED, PORTONE_PAYOUT_EXECUTION, PORTONE_LEDGER_MISMATCH, PG_BALANCE_MISMATCH)을 갱신한다(docs/design/d5 §7.6 '정산 건의 나눔'의 처리 버튼, docs/features/settlement.md §9). 서버가 건 종류와 역할로 다시 판정하고, 맞지 않으면 403이다(추천 적용 2026-10-30). 배정은 cs_agent가 자기에게 맡거나 자기 배정을 풀 때만, cs_lead는 활성 CS 담당자 누구에게나 한다. 상태는 OPEN → IN_PROGRESS → RESOLVED, OPEN → RESOLVED이고 RESOLVED에는 resultNote(1~2,000자)가 필요하다. 200 응답은 ETag(판 번호)를 싣고, 갱신마다 감사 체인에 행위자·이전·다음 상태·배정을 남긴다(메모 본문은 남기지 않는다, 추천 적용 2026-11-23, ADR-0364 결정 5, 시험 R-T49). 추가 검증 이의(VERIFICATION_APPEAL) 건은 이 경로로 해결하지 않는다: status RESOLVED면 409 case-action-not-applicable이고 배정·진행 중은 받는다. 인정·기각은 POST /v1/ops/cases/{caseId}/verification-appeal-decision이다(추천 적용 2026-11-23, 기능 F-06-7, ADR-0364 결정 9). 문의가 이어진 건을 RESOLVED로 바꾸면 core-svc의 문의도 닫는다. 닫지 못하면 건도 그대로 두고 503 support-unavailable이다(ADR-0551)
  * @summary CS 처리함 건 갱신(담당 배정, 상태, 결과 통지 기록)
  */
 export const UpdateOpsCaseParams = zod.object({
@@ -3167,7 +3171,8 @@ export const updateOpsCaseBodyResultNoteMax = 2000;
 export const UpdateOpsCaseBody = zod.object({
   "assignee": zod.string().min(1).nullish().describe('맡길 관리 계정 ID. null은 배정 풀기다. 빈 글은 400 invalid-body(추천 적용 2026-11-23, ADR-0364 결정 5)'),
   "status": zod.enum(['OPEN', 'IN_PROGRESS', 'RESOLVED']).optional(),
-  "resultNote": zod.string().max(updateOpsCaseBodyResultNoteMax).optional().describe('2,001자 이상은 400 invalid-body')
+  "resultNote": zod.string().max(updateOpsCaseBodyResultNoteMax).optional().describe('2,001자 이상은 400 invalid-body'),
+  "inquiryGeneral": zod.boolean().optional().describe('문의(INQUIRY) 건을 RESOLVED로 바꿀 때만 보낸다. 담당자가 계약·청약철회·분쟁과 관계없는 문의라고 확인하면 true이고 닫힌 뒤 1년 보관한다. 주문에 이어졌거나 분쟁 유형이면 무시한다(ADR-0551). 다른 때 보내면 400 invalid-body')
 }).strict()
 
 export const updateOpsCaseResponseResultNoteMax = 2000;
@@ -3536,6 +3541,27 @@ export const CreateOpsCaseReplyResponse = zod.object({
   "body": zod.string().optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional()
 }).describe('문의 기록 한 줄(ADR-0066)')
+
+/**
+ * FR-069, FR-034, ADR-0551. 문의가 이어진 건(INQUIRY와 문의로 접수한 DISPUTE·MINOR_CONTRACT_CANCEL)의 문의를 보관 기간이 지나도 지우지 않게 표시하거나(hold) 푼다(null). 해결한 건도 받는다. 200 응답은 ETag(건의 새 판 번호)를 싣는다. ops-svc가 권한과 감사 로그를 처리하고 core-svc support 모듈이 표시를 가진다. 표시를 풀면 기한이 지난 문의는 다음 정비 때 지운다
+ * @summary 문의 보전 표시(분쟁·수사가 끝날 때까지 지우지 않기)
+ */
+export const PutOpsCaseInquiryHoldParams = zod.object({
+  "caseId": zod.string()
+})
+
+export const PutOpsCaseInquiryHoldHeader = zod.object({
+  "If-Match": zod.string().describe('고칠 자원의 판. 그 자원을 읽은 응답의 ETag(강한 ETag, 자원의 version을 큰따옴표로 감싼 값, 예 "7")를 그대로 보낸다. 지금 판과 다르면 412 precondition-failed(다른 사람이 먼저 고침), 없으면 428 precondition-required(guidelines §12 \'동시 수정\', RFC 9110 §13.1.1, RFC 6585 §3, 추천 적용 2026-10-28, 기술 검토 낮음-030)')
+})
+
+export const PutOpsCaseInquiryHoldBody = zod.object({
+  "hold": zod.union([zod.literal('DISPUTE'),zod.literal('INVESTIGATION'),zod.literal(null)]).nullable().describe('DISPUTE는 끝나지 않은 분쟁(소송·분쟁 조정), INVESTIGATION은 끝나지 않은 수사기관·법원의 요청, null은 표시 풀기')
+}).strict()
+
+export const PutOpsCaseInquiryHoldResponse = zod.object({
+  "hold": zod.union([zod.literal('DISPUTE'),zod.literal('INVESTIGATION'),zod.literal(null)]).nullable(),
+  "purgeAt": zod.iso.datetime({"offset":true}).nullable().describe('닫힌 문의만. 이 시각이 지나고 보전 표시가 없으면 정비가 지운다')
+}).describe('문의의 보전 표시와 보관 기간이 끝나는 시각(문의가 이어진 건만, ADR-0551)')
 
 /**
  * FR-057, FR-070, POL-044, ADR-0066. CS 처리함 상세 패널(SCR-045)이 부른다. 후기 본문·평점·상태·공시 표시와 사유별 신고 수·신고 내용을 준다. 신고자 계정과 후기 작성자 계정·기준 주문 ID는 싣지 않는다. cs_agent·cs_lead만.

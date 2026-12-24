@@ -687,6 +687,20 @@
       "when": 1796000000104,
       "tag": "0104_notification_inbox_erase",
       "breakpoints": true
+    },
+    {
+      "idx": 110,
+      "version": "7",
+      "when": 1796000000110,
+      "tag": "0110_inquiry_retention_hold",
+      "breakpoints": true
+    },
+    {
+      "idx": 111,
+      "version": "7",
+      "when": 1796000000111,
+      "tag": "0111_inquiry_retention_hold_validate",
+      "breakpoints": true
     }
   ]
 }

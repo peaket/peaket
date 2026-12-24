@@ -1,7 +1,7 @@
 // F-04-15 support 포트. core DB appeal·문의·화면용 사본·ops 내부 연결의 경계다.
 import type { AppealKind, AppealRecord, FraudAppealViewRecord } from './appeal.js';
 import type { BookingRestrictionViewRecord } from './booking-restriction.js';
-import type { InquiryCaseRequest, InquiryListPage, InquiryListQuery, InquiryMessageRecord, InquiryRecord, NewInquiry } from './inquiry.js';
+import type { InquiryCaseRequest, InquiryListPage, InquiryListQuery, InquiryMessageRecord, InquiryRecord, InquiryRetentionHold, NewInquiry } from './inquiry.js';
 
 export interface IdempotentWrite {
   readonly accountRef: string;
@@ -140,6 +140,14 @@ export interface InquiryStore {
    * 동시에 돌아도 행마다 한 번만 닫히며, 닫은 행 수를 돌려준다.
    */
   closeAnsweredBefore(answeredBeforeMs: number, nowMs: number, limit: number): Promise<number>;
+  /** 보전 표시를 쓰거나(까닭) 푼다(null). 없는 문의면 null */
+  setRetentionHold(inquiryId: string, hold: InquiryRetentionHold | null, nowMs: number): Promise<InquiryRecord | null>;
+}
+
+/** 보관 기간이 지난 문의 지우기(정비 역할 연결). 웹 요청의 저장소와 나눈다 */
+export interface InquiryRetentionStore {
+  /** 지워도 되는 문의(domain inquiryPurgeable)를 기록과 함께 limit개까지 지우고 지운 문의 ID를 준다 */
+  purgeExpired(nowMs: number, limit: number): Promise<readonly string[]>;
 }
 
 export interface AgentReplyInput {

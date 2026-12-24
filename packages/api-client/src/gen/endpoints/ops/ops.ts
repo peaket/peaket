@@ -166,6 +166,7 @@ import type {
   HomeLayoutInput,
   IncidentFilingCreate,
   InquiryMessage,
+  InquiryRetention,
   ListOpsAdminAccountPermissionChangesParams,
   ListOpsAdminAccountsParams,
   ListOpsAlertsParams,
@@ -251,6 +252,7 @@ import type {
   PromoterContractTermChangeCreate,
   PromoterContractTermsPage,
   PutOpsArtistAliasesBody,
+  PutOpsCaseInquiryHoldBody,
   PutOpsPlaceAliasesBody,
   PutOpsProductionAliasesBody,
   ReceivableAction,
@@ -8328,10 +8330,15 @@ export type updateOpsCaseResponse428 = {
   status: 428
 }
 
+export type updateOpsCaseResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
 export type updateOpsCaseResponseSuccess = (updateOpsCaseResponse200) & {
   headers: Headers;
 };
-export type updateOpsCaseResponseError = (updateOpsCaseResponse400 | updateOpsCaseResponse403 | updateOpsCaseResponse404 | updateOpsCaseResponse409 | updateOpsCaseResponse412 | updateOpsCaseResponse422 | updateOpsCaseResponse428) & {
+export type updateOpsCaseResponseError = (updateOpsCaseResponse400 | updateOpsCaseResponse403 | updateOpsCaseResponse404 | updateOpsCaseResponse409 | updateOpsCaseResponse412 | updateOpsCaseResponse422 | updateOpsCaseResponse428 | updateOpsCaseResponse503) & {
   headers: Headers;
 };
 
@@ -8344,7 +8351,7 @@ export const getUpdateOpsCaseUrl = (caseId: string,) => {
 }
 
 /**
- * FR-057, POL-038. 정책 밖 돈·소유권 처리는 이 경로가 아니라 승인 업무(approval-requests)로 한다. 누가 갱신하는가: CS 담당자(cs_agent·cs_lead)는 CS 담당자 목록에 나오는 건을, operator·commander는 지급·대사·KYC 건(SELLER_KYC_REQUIRED, PAYOUT_ERROR·PAYOUT_FAILED·PAYOUT_DELAYED, PORTONE_PAYOUT_EXECUTION, PORTONE_LEDGER_MISMATCH, PG_BALANCE_MISMATCH)을 갱신한다(docs/design/d5 §7.6 '정산 건의 나눔'의 처리 버튼, docs/features/settlement.md §9). 서버가 건 종류와 역할로 다시 판정하고, 맞지 않으면 403이다(추천 적용 2026-10-30). 배정은 cs_agent가 자기에게 맡거나 자기 배정을 풀 때만, cs_lead는 활성 CS 담당자 누구에게나 한다. 상태는 OPEN → IN_PROGRESS → RESOLVED, OPEN → RESOLVED이고 RESOLVED에는 resultNote(1~2,000자)가 필요하다. 200 응답은 ETag(판 번호)를 싣고, 갱신마다 감사 체인에 행위자·이전·다음 상태·배정을 남긴다(메모 본문은 남기지 않는다, 추천 적용 2026-11-23, ADR-0364 결정 5, 시험 R-T49). 추가 검증 이의(VERIFICATION_APPEAL) 건은 이 경로로 해결하지 않는다: status RESOLVED면 409 case-action-not-applicable이고 배정·진행 중은 받는다. 인정·기각은 POST /v1/ops/cases/{caseId}/verification-appeal-decision이다(추천 적용 2026-11-23, 기능 F-06-7, ADR-0364 결정 9)
+ * FR-057, POL-038. 정책 밖 돈·소유권 처리는 이 경로가 아니라 승인 업무(approval-requests)로 한다. 누가 갱신하는가: CS 담당자(cs_agent·cs_lead)는 CS 담당자 목록에 나오는 건을, operator·commander는 지급·대사·KYC 건(SELLER_KYC_REQUIRED, PAYOUT_ERROR·PAYOUT_FAILED·PAYOUT_DELAYED, PORTONE_PAYOUT_EXECUTION, PORTONE_LEDGER_MISMATCH, PG_BALANCE_MISMATCH)을 갱신한다(docs/design/d5 §7.6 '정산 건의 나눔'의 처리 버튼, docs/features/settlement.md §9). 서버가 건 종류와 역할로 다시 판정하고, 맞지 않으면 403이다(추천 적용 2026-10-30). 배정은 cs_agent가 자기에게 맡거나 자기 배정을 풀 때만, cs_lead는 활성 CS 담당자 누구에게나 한다. 상태는 OPEN → IN_PROGRESS → RESOLVED, OPEN → RESOLVED이고 RESOLVED에는 resultNote(1~2,000자)가 필요하다. 200 응답은 ETag(판 번호)를 싣고, 갱신마다 감사 체인에 행위자·이전·다음 상태·배정을 남긴다(메모 본문은 남기지 않는다, 추천 적용 2026-11-23, ADR-0364 결정 5, 시험 R-T49). 추가 검증 이의(VERIFICATION_APPEAL) 건은 이 경로로 해결하지 않는다: status RESOLVED면 409 case-action-not-applicable이고 배정·진행 중은 받는다. 인정·기각은 POST /v1/ops/cases/{caseId}/verification-appeal-decision이다(추천 적용 2026-11-23, 기능 F-06-7, ADR-0364 결정 9). 문의가 이어진 건을 RESOLVED로 바꾸면 core-svc의 문의도 닫는다. 닫지 못하면 건도 그대로 두고 503 support-unavailable이다(ADR-0551)
  * @summary CS 처리함 건 갱신(담당 배정, 상태, 결과 통지 기록)
  */
 export const updateOpsCase = async (caseId: string,
@@ -9159,6 +9166,142 @@ export const useCreateOpsCaseReply = <TError = ErrorType<ProblemResponse>,
         TContext
       > => {
       return useMutation(getCreateOpsCaseReplyMutationOptions(options), queryClient);
+    }
+    export type putOpsCaseInquiryHoldResponse200 = {
+  data: InquiryRetention
+  status: 200
+}
+
+export type putOpsCaseInquiryHoldResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type putOpsCaseInquiryHoldResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type putOpsCaseInquiryHoldResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type putOpsCaseInquiryHoldResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type putOpsCaseInquiryHoldResponse412 = {
+  data: ProblemResponse
+  status: 412
+}
+
+export type putOpsCaseInquiryHoldResponse428 = {
+  data: ProblemResponse
+  status: 428
+}
+
+export type putOpsCaseInquiryHoldResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type putOpsCaseInquiryHoldResponseSuccess = (putOpsCaseInquiryHoldResponse200) & {
+  headers: Headers;
+};
+export type putOpsCaseInquiryHoldResponseError = (putOpsCaseInquiryHoldResponse400 | putOpsCaseInquiryHoldResponse403 | putOpsCaseInquiryHoldResponse404 | putOpsCaseInquiryHoldResponse409 | putOpsCaseInquiryHoldResponse412 | putOpsCaseInquiryHoldResponse428 | putOpsCaseInquiryHoldResponse503) & {
+  headers: Headers;
+};
+
+export const getPutOpsCaseInquiryHoldUrl = (caseId: string,) => {
+
+
+
+
+  return `/v1/ops/cases/${encodeURIComponent(String(caseId))}/inquiry-hold`
+}
+
+/**
+ * FR-069, FR-034, ADR-0551. 문의가 이어진 건(INQUIRY와 문의로 접수한 DISPUTE·MINOR_CONTRACT_CANCEL)의 문의를 보관 기간이 지나도 지우지 않게 표시하거나(hold) 푼다(null). 해결한 건도 받는다. 200 응답은 ETag(건의 새 판 번호)를 싣는다. ops-svc가 권한과 감사 로그를 처리하고 core-svc support 모듈이 표시를 가진다. 표시를 풀면 기한이 지난 문의는 다음 정비 때 지운다
+ * @summary 문의 보전 표시(분쟁·수사가 끝날 때까지 지우지 않기)
+ */
+export const putOpsCaseInquiryHold = async (caseId: string,
+    putOpsCaseInquiryHoldBody: PutOpsCaseInquiryHoldBody, options?: Parameters<typeof orvalFetch>[1]): Promise<putOpsCaseInquiryHoldResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<putOpsCaseInquiryHoldResponseSuccess>(getPutOpsCaseInquiryHoldUrl(caseId),
+  {
+    ...options,
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(putOpsCaseInquiryHoldBody)
+  }
+);}
+
+
+
+
+
+export const getPutOpsCaseInquiryHoldMutationKey = () => ['putOpsCaseInquiryHold'] as const;
+
+export const getPutOpsCaseInquiryHoldMutationOptions = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putOpsCaseInquiryHold>>, TError,PutOpsCaseInquiryHoldMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof putOpsCaseInquiryHold>>, TError,PutOpsCaseInquiryHoldMutationVariables, TContext> => {
+
+const mutationKey = getPutOpsCaseInquiryHoldMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof putOpsCaseInquiryHold>>, PutOpsCaseInquiryHoldMutationVariables> = (props) => {
+          const {caseId,data} = props ?? {};
+
+          return  putOpsCaseInquiryHold(caseId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PutOpsCaseInquiryHoldMutationResult = NonNullable<Awaited<ReturnType<typeof putOpsCaseInquiryHold>>>
+    export type PutOpsCaseInquiryHoldMutationBody = BodyType<PutOpsCaseInquiryHoldBody>
+    export type PutOpsCaseInquiryHoldMutationError = ErrorType<ProblemResponse>
+    export type PutOpsCaseInquiryHoldMutationVariables = {caseId: string;data: BodyType<PutOpsCaseInquiryHoldBody>}
+
+    /**
+ * @summary 문의 보전 표시(분쟁·수사가 끝날 때까지 지우지 않기)
+ */
+export const usePutOpsCaseInquiryHold = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putOpsCaseInquiryHold>>, TError,PutOpsCaseInquiryHoldMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof putOpsCaseInquiryHold>>,
+        TError,
+        PutOpsCaseInquiryHoldMutationVariables,
+        TContext
+      > => {
+      return useMutation(getPutOpsCaseInquiryHoldMutationOptions(options), queryClient);
     }
     export type getOpsReviewResponse200 = {
   data: OpsReviewDetail

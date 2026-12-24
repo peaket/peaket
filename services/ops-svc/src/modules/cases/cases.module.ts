@@ -10,6 +10,7 @@ import { AbuseHandover } from './application/abuse-handover.js';
 import { EntryReviewDetail, HandedOverFromDetail } from './application/abuse-handover-detail.js';
 import { CsApprovalFailureCases } from './application/approval-failure-cases.js';
 import { CaseReplies } from './application/case-replies.js';
+import { InquiryHold } from './application/inquiry-hold.js';
 import { CS_CASE_DEADLINE_TICK_MS, CsCaseDeadlineTick } from './application/cs-case-deadline-tick.js';
 import { CsCaseDispatch } from './application/cs-case-dispatch.js';
 import { CsCases } from './application/cs-cases.js';
@@ -21,7 +22,7 @@ import type { AbuseConfirmations, AbuseHandoverStore, GateFlagReviews } from './
 import { weekendOnlyCalendar, type BusinessCalendar } from './domain/business-calendar.js';
 import { INQUIRY_LINKED_KINDS, type CsAssigneeDirectory, type CsCaseDetailReader, type CsCaseKind, type CsCaseSignals, type CsCaseStore } from './domain/cs-case.js';
 import { TICKET_ISSUE_REQUEUE, type TicketIssueRequeue } from './domain/ticket-reissue.js';
-import type { SupportCaseReplyPort, SupportInquiryRecordPort } from './domain/support-case.js';
+import type { SupportCaseReplyPort, SupportInquiryLifecyclePort, SupportInquiryRecordPort } from './domain/support-case.js';
 import { CS_CASE_DISPATCH_TICK_MS, type CsAppealPorts, type CsAppealStore } from './domain/verification-appeal.js';
 import { CasesController } from './inbound/cases.controller.js';
 import { OpsCasesController } from './inbound/ops-cases.controller.js';
@@ -81,6 +82,7 @@ export interface CasesModuleOptions {
   readonly dispatchBackground?: { readonly enabled: boolean; readonly intervalMs?: number };
   /**
    * 문의 답변(F-06-5) core-svc SupportCaseService.AddInquiryReply. 없으면 답변 경로가 503이다.
+   * 닫기·보전 표시(closeInquiry)도 맡으면 건을 해결할 때 문의를 닫고 보전 표시 경로가 산다(ADR-0551).
    * GetInquiryRecord(record)도 맡으면 문의가 이어진 세 종류의 상세에 문의 기록(messages)을 싣는다(SCR-045, F-06-5 K4)
    */
   readonly supportCases?: SupportCaseReplyPort;
@@ -96,6 +98,9 @@ const CS_CASE_DISPATCH_BACKGROUND = Symbol.for('peaket.ops.cs-case-dispatch-back
 
 const hasInquiryRecord = (p: SupportCaseReplyPort | undefined): p is SupportCaseReplyPort & SupportInquiryRecordPort =>
   typeof (p as Partial<SupportInquiryRecordPort> | undefined)?.record === 'function';
+
+const inquiryLifecycleOf = (p: SupportCaseReplyPort | undefined): SupportInquiryLifecyclePort | undefined =>
+  typeof (p as Partial<SupportInquiryLifecyclePort> | undefined)?.closeInquiry === 'function' ? (p as unknown as SupportInquiryLifecyclePort) : undefined;
 
 /** 문의가 이어진 세 종류의 상세 칸(문의 기록). core 연결이 기록 읽기를 맡지 않으면 없다 */
 function inquiryRecordReaders(supportCases: SupportCaseReplyPort | undefined, logger?: PlatformLogger): Array<[CsCaseKind, CsCaseDetailReader]> {
@@ -181,6 +186,7 @@ export class CsCaseDeadlineJob implements OnApplicationBootstrap, OnModuleDestro
 @Module({})
 export class CasesModule {
   static register(kit: CsCaseKit, o: CasesModuleOptions = {}): DynamicModule {
+    const inquiries = inquiryLifecycleOf(o.supportCases);
     return {
       module: CasesModule,
       controllers: [CasesController, OpsCasesController],
@@ -199,6 +205,7 @@ export class CasesModule {
               calendar: kit.calendar,
               alerts: kit.tick,
               ...(o.assignees ? { assignees: o.assignees } : {}),
+              ...(inquiries ? { inquiries } : {}),
               detailReaders: new Map<CsCaseKind, CsCaseDetailReader>([
                 ...inquiryRecordReaders(o.supportCases, logger),
                 ['FLAGGED', new EntryReviewDetail({ store: kit.store, ...(o.gateFlagReviews ? { reviews: o.gateFlagReviews } : {}), ...(logger ? { log: { warn: (obj: object, msg: string) => logger.warn(obj, msg) } } : {}) })],
@@ -220,6 +227,11 @@ export class CasesModule {
               ...(o.supportCases ? { supportCases: o.supportCases } : {}),
               ...(logger ? { log: { warn: (obj: object, msg: string) => logger.warn(obj, msg) } } : {}),
             }),
+        },
+        {
+          provide: InquiryHold,
+          inject: [CsCases, CLOCK],
+          useFactory: (cases: CsCases, clock: Clock) => new InquiryHold({ cases, store: kit.store, clock, audit: kit.audit ?? new MemoryAuditChain(), ...(inquiries ? { inquiries } : {}) }),
         },
         {
           provide: AbuseHandover,

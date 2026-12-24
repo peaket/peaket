@@ -1,11 +1,11 @@
 // ops-svc → core-svc SupportCaseService(core.proto). ops-svc만 부르고(내부 토큰·호출자 머리 확인) 관리자 권한은 ops가 판정한다.
-// GetInquiryRecord는 본인 확인 없이 ops 내부용으로 문의와 기록을 주고, AddInquiryReply·CloseInquiry는 request_id로 멱등하다.
+// GetInquiryRecord는 본인 확인 없이 ops 내부용으로 문의와 기록을 주고, AddInquiryReply·CloseInquiry는 request_id로 멱등하다. SetInquiryRetentionHold는 같은 값을 다시 써도 결과가 같다.
 // 담당자 계정 ID(acted_by)는 요청 지문에만 쓰고 응답·기록에 싣지 않는다.
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { coreV1Core } from '@peaket/contracts/proto';
 import { INTERNAL_GRPC_CALLER_HEADER, INTERNAL_GRPC_TOKEN_HEADER } from '@peaket/platform';
-import type { InquiryRecord, InquiryStatus } from '../domain/inquiry.js';
+import { INQUIRY_RETENTION_HOLDS, type InquiryRecord, type InquiryRetentionHold, type InquiryStatus } from '../domain/inquiry.js';
 import { InquiryClosedError, InquiryRequestConflictError } from '../domain/ports.js';
 import { SupportCaseInvalidRequest, SupportCaseNotFound, type InquiryReplyKind, type SupportCases } from '../application/support-cases.js';
 
@@ -50,6 +50,8 @@ const MESSAGE_KIND: Readonly<Record<string, string>> = {
   PROGRESS: 'INQUIRY_MESSAGE_KIND_PROGRESS',
   ANSWER: 'INQUIRY_MESSAGE_KIND_ANSWER',
 };
+const HOLD_PREFIX = 'INQUIRY_RETENTION_HOLD_';
+const holdOf = (hold: InquiryRetentionHold | null | undefined): string => `${HOLD_PREFIX}${hold ?? 'UNSPECIFIED'}`;
 function messageOf(m: { id: string; authorKind: string; kind: string; body: string; createdAtMs: number }): Res {
   return { message_id: m.id, author_kind: AUTHOR[m.authorKind], kind: MESSAGE_KIND[m.kind], body: m.body, created_at: timestampOf(m.createdAtMs) };
 }
@@ -67,6 +69,8 @@ function inquiryOf(inquiry: InquiryRecord, messages: readonly { id: string; auth
     ...(inquiry.answeredAtMs === null ? {} : { answered_at: timestampOf(inquiry.answeredAtMs) }),
     ...(inquiry.closedAtMs === null ? {} : { closed_at: timestampOf(inquiry.closedAtMs) }),
     messages: messages.map(messageOf),
+    retention_hold: holdOf(inquiry.retentionHold),
+    ...(inquiry.purgeAtMs === null ? {} : { purge_at: timestampOf(inquiry.purgeAtMs) }),
   };
 }
 
@@ -85,7 +89,7 @@ function authorized(call: grpc.ServerUnaryCall<Req, Res>, token?: string): grpc.
 }
 
 export interface SupportCaseGrpcOptions {
-  readonly cases: Pick<SupportCases, 'get' | 'addReply' | 'close'>;
+  readonly cases: Pick<SupportCases, 'get' | 'addReply' | 'close' | 'setRetentionHold'>;
   /** 내부 공유 토큰. 없으면 검사하지 않는다(local·ci) */
   readonly token?: string;
   readonly onError?: (method: string, err: unknown) => void;
@@ -152,6 +156,26 @@ export function supportCaseServiceHandlers(o: SupportCaseGrpcOptions): grpc.Unty
           if (e instanceof InquiryRequestConflictError) return conflict(cb);
           o.onError?.('CloseInquiry', e);
           cb({ code: grpc.status.INTERNAL, details: '문의를 닫지 못했습니다' } as grpc.ServiceError);
+        });
+    },
+
+    SetInquiryRetentionHold: (call: grpc.ServerUnaryCall<Req, Res>, cb: grpc.sendUnaryData<Res>) => {
+      const denied = authorized(call, o.token);
+      if (denied) return cb(denied);
+      const inquiryId = text(call.request.inquiry_id);
+      if (!UUID.test(inquiryId)) return invalid(cb, 'inquiry_id는 UUID여야 합니다');
+      // 모르는 번호는 표시 풀기로 읽지 않는다(풀면 지워질 수 있다)
+      const name = text(call.request.hold).replace(HOLD_PREFIX, '');
+      const hold = INQUIRY_RETENTION_HOLDS.find((h) => h === name) ?? null;
+      if (hold === null && name !== 'UNSPECIFIED') return invalid(cb, 'hold가 올바르지 않습니다');
+
+      void o.cases
+        .setRetentionHold({ inquiryId, hold })
+        .then((out) => cb(null, { hold: holdOf(out.retentionHold), purge_at: timestampOf(out.purgeAtMs) }))
+        .catch((e: unknown) => {
+          if (e instanceof SupportCaseNotFound) return notFound(cb);
+          o.onError?.('SetInquiryRetentionHold', e);
+          cb({ code: grpc.status.INTERNAL, details: '보전 표시를 바꾸지 못했습니다' } as grpc.ServiceError);
         });
     },
   };

@@ -1,4 +1,4 @@
-// 문의 건 상세의 messages 칸(F-06-5 K4, SCR-045 '[우·문의] 문의 기록(시간 순)', openapi getOpsCase·CsCaseDetail.messages·InquiryMessage).
+// 문의 건 상세의 messages·inquiryRetention(보전 표시와 지우는 날, ADR-0551) 칸(F-06-5 K4, SCR-045 '[우·문의] 문의 기록(시간 순)', openapi getOpsCase·CsCaseDetail.messages·InquiryMessage).
 // 문의가 이어진 세 종류(INQUIRY·DISPUTE·MINOR_CONTRACT_CANCEL)의 상세를 열 때마다 core-svc GetInquiryRecord(inquiry_id = 건의 target_ref,
 // acted_by = 조회한 관리 계정)를 읽어 core가 준 차례 그대로 싣는다.
 // - 본문의 계좌번호 꼴은 응답 전에 '(계좌번호 가림)'으로 바꾼다(d5 §5.30, docs/security/asvs/support.md '§7②6호'). 저장값은 그대로다.
@@ -47,6 +47,9 @@ export class InquiryRecordDetail implements CsCaseDetailReader {
     if (record.dropped.length > 0) {
       this.d.log?.warn({ event: 'cs-case-inquiry-record-rows-dropped', caseId: c.caseId, reason: [...new Set(record.dropped)].sort().join(',') }, '계약 열거로 나타낼 수 없는 문의 기록 줄을 뺐다');
     }
-    return { messages: record.messages.map(messageView) };
+    return {
+      messages: record.messages.map(messageView),
+      inquiryRetention: { hold: record.retentionHold, purgeAt: record.purgeAtMs === null ? null : new Date(record.purgeAtMs).toISOString() },
+    };
   }
 }

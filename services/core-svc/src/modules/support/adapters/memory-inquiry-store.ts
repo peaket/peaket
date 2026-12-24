@@ -4,12 +4,13 @@ import { ProblemError } from '@peaket/platform';
 import {
   inquiryNumber,
   inquiryNumberPrefix,
-  inquiryPurgeAtMs, inquiryRetentionYears,
+  inquiryPurgeable, inquiryPurgeAtMs, inquiryRetentionYears,
   type InquiryCaseRequest,
   type InquiryListPage,
   type InquiryListQuery,
   type InquiryMessageRecord,
   type InquiryRecord,
+  type InquiryRetentionHold,
   type NewInquiry,
 } from '../domain/inquiry.js';
 import {
@@ -200,6 +201,23 @@ export class MemoryInquiryStore implements InquiryStore {
       .slice(0, Math.max(0, limit));
     for (const row of due) this.rows.set(row.id, { ...row, status: 'CLOSED', closedAtMs: nowMs, purgeAtMs: inquiryPurgeAtMs(nowMs, inquiryRetentionYears(row)) });
     return due.length;
+  }
+
+  async setRetentionHold(inquiryId: string, hold: InquiryRetentionHold | null, _nowMs: number): Promise<InquiryRecord | null> {
+    const row = this.rows.get(inquiryId);
+    if (!row) return null;
+    const next = { ...row, retentionHold: hold };
+    this.rows.set(inquiryId, next);
+    return next;
+  }
+
+  async purgeExpired(nowMs: number, limit: number): Promise<readonly string[]> {
+    const due = [...this.rows.values()].filter((r) => inquiryPurgeable(r, nowMs)).slice(0, Math.max(0, limit));
+    for (const row of due) {
+      this.rows.delete(row.id);
+      for (const [id, m] of this.messageRows) if (m.inquiryId === row.id) this.messageRows.delete(id);
+    }
+    return due.map((r) => r.id);
   }
 
   #lastAgent(inquiryId: string): number | null {

@@ -607,6 +607,10 @@ export const coreV1Core: Record<string, unknown> = {
                     "CloseInquiry": {
                       "requestType": "CloseInquiryRequest",
                       "responseType": "CloseInquiryResponse"
+                    },
+                    "SetInquiryRetentionHold": {
+                      "requestType": "SetInquiryRetentionHoldRequest",
+                      "responseType": "SetInquiryRetentionHoldResponse"
                     }
                   }
                 },
@@ -717,6 +721,49 @@ export const coreV1Core: Record<string, unknown> = {
                       "rule": "repeated",
                       "type": "InquiryMessage",
                       "id": 11
+                    },
+                    "retention_hold": {
+                      "type": "InquiryRetentionHold",
+                      "id": 12
+                    },
+                    "purge_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 13
+                    }
+                  }
+                },
+                "InquiryRetentionHold": {
+                  "values": {
+                    "INQUIRY_RETENTION_HOLD_UNSPECIFIED": 0,
+                    "INQUIRY_RETENTION_HOLD_DISPUTE": 1,
+                    "INQUIRY_RETENTION_HOLD_INVESTIGATION": 2
+                  }
+                },
+                "SetInquiryRetentionHoldRequest": {
+                  "fields": {
+                    "inquiry_id": {
+                      "type": "string",
+                      "id": 1
+                    },
+                    "hold": {
+                      "type": "InquiryRetentionHold",
+                      "id": 2
+                    },
+                    "acted_by": {
+                      "type": "string",
+                      "id": 3
+                    }
+                  }
+                },
+                "SetInquiryRetentionHoldResponse": {
+                  "fields": {
+                    "hold": {
+                      "type": "InquiryRetentionHold",
+                      "id": 1
+                    },
+                    "purge_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 2
                     }
                   }
                 },

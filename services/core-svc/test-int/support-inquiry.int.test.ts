@@ -45,7 +45,7 @@ const rejects = async (p: Promise<unknown>, code: string) => {
 describe('0061 문의 표(실제 PostgreSQL)', () => {
   test('R-T27 ① 0061은 inquiry·inquiry_message 표·유일 번호·인덱스·core_app 권한을 만든다', async () => {
     const columns = await rows("select column_name from information_schema.columns where table_name = 'inquiry' order by ordinal_position");
-    expect(columns.map((r) => r.column_name)).toEqual(['id', 'number', 'account_id', 'category', 'order_ref', 'title', 'status', 'case_id', 'created_at', 'answered_at', 'fan_viewed_at', 'closed_at', 'purge_at', 'close_request_id', 'close_request_hash']);
+    expect(columns.map((r) => r.column_name)).toEqual(['id', 'number', 'account_id', 'category', 'order_ref', 'title', 'status', 'case_id', 'created_at', 'answered_at', 'fan_viewed_at', 'closed_at', 'purge_at', 'close_request_id', 'close_request_hash', 'retention_hold', 'retention_hold_at']);
     const messageColumns = await rows("select column_name from information_schema.columns where table_name = 'inquiry_message' order by ordinal_position");
     expect(messageColumns.map((r) => r.column_name)).toEqual(['id', 'inquiry_id', 'author_kind', 'kind', 'body', 'created_at', 'request_id', 'request_hash']);
     const indexes = await rows("select indexname from pg_indexes where tablename in ('inquiry', 'inquiry_message') order by indexname");

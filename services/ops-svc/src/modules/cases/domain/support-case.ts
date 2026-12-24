@@ -45,6 +45,19 @@ export interface SupportInquiryRecord {
   readonly messages: readonly SupportCaseMessage[];
   /** 뺀 줄마다 까닭 하나 */
   readonly dropped: readonly InquiryRecordRowProblem[];
+  readonly retentionHold: InquiryRetentionHold | null;
+  /** 보관 기간이 끝나는 시각. 닫힌 문의만 있다 */
+  readonly purgeAtMs: number | null;
+}
+
+/** 보관 기간이 지나도 문의를 지우지 않는 까닭(core.proto InquiryRetentionHold, ADR-0551) */
+export const INQUIRY_RETENTION_HOLDS = ['DISPUTE', 'INVESTIGATION'] as const;
+export type InquiryRetentionHold = (typeof INQUIRY_RETENTION_HOLDS)[number];
+
+/** core SupportCaseService의 CloseInquiry와 SetInquiryRetentionHold. 실패는 SupportCaseCallError다 */
+export interface SupportInquiryLifecyclePort {
+  closeInquiry(i: { readonly requestId: string; readonly inquiryId: string; readonly actedBy: string; readonly generalConfirmed: boolean }): Promise<void>;
+  setRetentionHold(i: { readonly inquiryId: string; readonly hold: InquiryRetentionHold | null; readonly actedBy: string }): Promise<{ readonly hold: InquiryRetentionHold | null; readonly purgeAtMs: number | null }>;
 }
 
 /** core SupportCaseService.GetInquiryRecord 포트(SCR-045 문의 기록). actedBy는 core 호출에만 싣는다. 실패는 SupportCaseCallError다 */

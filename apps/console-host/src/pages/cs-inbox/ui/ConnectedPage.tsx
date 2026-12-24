@@ -46,12 +46,14 @@ import {
 import { entryReviewCategoryLabel, entryReviewOf, handedOverFromOf, handoverErrorOf, type EntryReviewView } from '../model/entry-review';
 import { inquiryRecordOf, type InquiryRecord } from '../model/inquiry-record';
 import { replyAvailability, replyIssue, replyProblem, type InquiryReplyKind } from '../model/inquiry-reply';
+import { canSetHold, holdProblem, inquiryRetentionOf, isInquiryLinked, type InquiryHold, type InquiryRetention } from '../model/inquiry-retention';
 import { AbuseFlagPanel } from './AbuseFlagPanel';
 import { EntryReviewPanel, HandedOverFrom } from './EntryReviewPanel';
 import { ViewerNotice } from './ViewerNotice';
 import { NotificationDeliveriesPanel } from './NotificationDeliveriesPanel';
 import { InquiryRecordPanel } from './InquiryRecordPanel';
 import { InquiryReplyForm } from './InquiryReplyForm';
+import { InquiryRetentionPanel } from './InquiryRetentionPanel';
 
 const TITLE = 'CS 처리함';
 const ops = () => import('@peaket/api-client/endpoints/ops');
@@ -64,7 +66,7 @@ type ListLoad = { kind: 'loading' } | { kind: 'ready'; items: CaseView[]; nextCu
 type DetailLoad =
   | { kind: 'none' }
   | { kind: 'loading' }
-  | { kind: 'ready'; c: CaseView; version: number; appeal: VerificationAppealView | null; record: InquiryRecord; approvalId: string | null; approvalLookupFailed: boolean; entryReview: EntryReviewView | null; handedOverFrom: ReturnType<typeof handedOverFromOf> }
+  | { kind: 'ready'; c: CaseView; version: number; appeal: VerificationAppealView | null; record: InquiryRecord; retention: InquiryRetention | null; approvalId: string | null; approvalLookupFailed: boolean; entryReview: EntryReviewView | null; handedOverFrom: ReturnType<typeof handedOverFromOf> }
   | { kind: 'missing' }
   | { kind: 'error'; text: string };
 type AppealOutcome = 'ACCEPTED' | 'REJECTED';
@@ -101,6 +103,10 @@ export function ConnectedPage() {
   const [replyError, setReplyError] = useState<string | null>(null);
   /** 같은 글을 다시 보낼 때 같은 멱등 키를 쓴다(응답을 못 받은 답변이 두 번 가지 않게) */
   const replyKey = useRef<{ of: string; key: string } | null>(null);
+  /** 문의 건을 해결할 때 '계약·분쟁과 관계없는 문의' 확인(1년 보관, ADR-0551) */
+  const [general, setGeneral] = useState(false);
+  const [holdBusy, setHoldBusy] = useState(false);
+  const [holdError, setHoldError] = useState<string | null>(null);
   const [stale, setStale] = useState(false);
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
@@ -199,7 +205,7 @@ export function ConnectedPage() {
       else {
         const related = await loadRelatedApproval(c);
         // 문의가 이어진 건은 같은 응답의 messages 칸이 문의 기록이다(F-06-5 K4, 칸이 없으면 못 읽음)
-        setDetail({ kind: 'ready', c, version, appeal: c.kind === 'VERIFICATION_APPEAL' ? verificationAppealOf(r.data) : null, record: inquiryRecordOf(r.data, c.kind), approvalId: related.approvalId, approvalLookupFailed: related.failed, entryReview: entryReviewOf(r.data, c), handedOverFrom: handedOverFromOf(r.data) });
+        setDetail({ kind: 'ready', c, version, appeal: c.kind === 'VERIFICATION_APPEAL' ? verificationAppealOf(r.data) : null, record: inquiryRecordOf(r.data, c.kind), retention: inquiryRetentionOf((r.data as { inquiryRetention?: unknown }).inquiryRetention), approvalId: related.approvalId, approvalLookupFailed: related.failed, entryReview: entryReviewOf(r.data, c), handedOverFrom: handedOverFromOf(r.data) });
         void loadReview(c);
       }
     } catch (e) {
@@ -238,6 +244,8 @@ export function ConnectedPage() {
     setAssignTo('');
     setReply('');
     setReplyError(null);
+    setGeneral(false);
+    setHoldError(null);
     replyKey.current = null;
     setNotice(null);
     setDialog(null);
@@ -247,7 +255,7 @@ export function ConnectedPage() {
   }, [caseId, loadDetail]);
 
   /** 갱신 하나. 성공하면 상세·목록을 서버 값으로 다시 그린다 */
-  const patch = async (c: CaseView, version: number, body: { assignee?: string | null; status?: 'IN_PROGRESS' | 'RESOLVED'; resultNote?: string }, done: string) => {
+  const patch = async (c: CaseView, version: number, body: { assignee?: string | null; status?: 'IN_PROGRESS' | 'RESOLVED'; resultNote?: string; inquiryGeneral?: boolean }, done: string) => {
     setBusy(true);
     setNotice(null);
     try {
@@ -262,6 +270,7 @@ export function ConnectedPage() {
           version: nextVersion,
           appeal: prev.kind === 'ready' ? prev.appeal : null,
           record: prev.kind === 'ready' ? prev.record : { state: 'none' },
+          retention: prev.kind === 'ready' ? prev.retention : null,
           approvalId: prev.kind === 'ready' ? prev.approvalId : null,
           approvalLookupFailed: prev.kind === 'ready' ? prev.approvalLookupFailed : false,
           entryReview: prev.kind === 'ready' ? prev.entryReview : null,
@@ -269,6 +278,8 @@ export function ConnectedPage() {
         }));
       else await loadDetail(c.caseId);
       if (body.status === 'RESOLVED') setNote('');
+      // 문의를 닫아 지우는 날이 정해졌으니 상세를 다시 읽는다
+      if (body.status === 'RESOLVED' && isInquiryLinked(c.kind)) await loadDetail(c.caseId);
       setNotice({ tone: 'ok', text: done });
       await loadList(filter);
     } catch (e) {
@@ -344,7 +355,26 @@ export function ConnectedPage() {
       return;
     }
     setNoteError(null);
-    void patch(c, version, { status: 'RESOLVED', resultNote: note }, '해결로 닫았습니다');
+    const linked = isInquiryLinked(c.kind);
+    void patch(c, version, { status: 'RESOLVED', resultNote: note, ...(c.kind === 'INQUIRY' && general ? { inquiryGeneral: true } : {}) }, linked ? '문의를 닫고 해결했습니다' : '해결로 닫았습니다');
+  };
+
+  /** 분쟁·수사가 끝날 때까지 문의를 지우지 않게 표시하거나 푼다 */
+  const saveHold = async (c: CaseView, version: number, hold: InquiryHold | null) => {
+    setHoldBusy(true);
+    setHoldError(null);
+    try {
+      const { putOpsCaseInquiryHold } = await ops();
+      const r = await putOpsCaseInquiryHold(c.caseId, { hold }, { headers: { 'If-Match': ifMatchOf(version) } });
+      const retention = inquiryRetentionOf(r.data);
+      setDetail((prev) => (prev.kind === 'ready' && prev.c.caseId === c.caseId ? { ...prev, retention, version: versionOfEtag(r.headers.get('etag')) ?? prev.version } : prev));
+      setNotice({ tone: 'ok', text: hold ? '보전 표시를 했습니다. 풀 때까지 이 문의를 지우지 않습니다' : '보전 표시를 풀었습니다' });
+    } catch (e) {
+      if (errorOf(e as never).kind === 'stale') setStale(true);
+      setHoldError(holdProblem(e));
+    } finally {
+      setHoldBusy(false);
+    }
   };
 
   /** 미발권·닫힌 주문 과금의 [시스템 잘못 환불]: cs_lead 1인 승인 업무를 만들고 상세·목록을 다시 읽는다(F-06-3, PRF-175) */
@@ -669,6 +699,8 @@ export function ConnectedPage() {
                 note={note}
                 assignTo={assignTo}
                 noteError={noteError}
+                general={general}
+                onGeneral={setGeneral}
                 notice={notice}
                 summaryRef={summaryRef}
                 noteRef={noteRef}
@@ -702,6 +734,16 @@ export function ConnectedPage() {
               </CaseDetail>
             ) : null}
             {selected ? <InquiryRecordPanel record={selected.record} onReload={() => void loadDetail(selected.c.caseId)} /> : null}
+            {selected?.retention ? (
+              <InquiryRetentionPanel
+                key={`${selected.c.caseId}|${selected.retention.hold ?? ''}`}
+                retention={selected.retention}
+                editable={canSetHold(role, layout === 'phone')}
+                busy={holdBusy}
+                error={holdError}
+                onSave={(hold) => void saveHold(selected.c, selected.version, hold)}
+              />
+            ) : null}
             {selected ? (
               <InquiryReplyForm
                 availability={replyAvailability({ kind: selected.c.kind, status: selected.c.status, role, phone: layout === 'phone' })}
@@ -765,6 +807,8 @@ interface CaseDetailProps {
   note: string;
   assignTo: string;
   noteError: string | null;
+  general: boolean;
+  onGeneral(v: boolean): void;
   notice: { tone: 'ok' | 'bad'; text: string } | null;
   summaryRef: RefObject<HTMLDivElement | null>;
   noteRef: RefObject<HTMLTextAreaElement | null>;
@@ -975,6 +1019,12 @@ function CaseDetail(p: CaseDetailProps) {
                   autoComplete="off"
                 />
               </label>
+              {c.kind === 'INQUIRY' ? (
+                <label className="row" style={{ gap: 8 }}>
+                  <input type="checkbox" checked={p.general} onChange={(e) => p.onGeneral(e.target.checked)} />
+                  <span className="t-sm">계약, 환불, 분쟁과 관계없는 문의입니다. 닫힌 뒤 1년 보관하고 지웁니다(확인하지 않으면 유형에 따라 3년이나 5년)</span>
+                </label>
+              ) : null}
               <div className="row" style={{ gap: 8 }}>
                 {c.kind === 'VERIFICATION_APPEAL' ? (
                   panel?.canDecide ? (
@@ -989,7 +1039,7 @@ function CaseDetail(p: CaseDetailProps) {
                   ) : null
                 ) : (
                   <button className="btn btn-primary" type="button" disabled={p.busy} onClick={p.onResolve}>
-                    해결로 닫기
+                    {isInquiryLinked(c.kind) ? '문의 닫고 해결하기' : '해결로 닫기'}
                   </button>
                 )}
               </div>

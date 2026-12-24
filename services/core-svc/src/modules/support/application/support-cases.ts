@@ -1,7 +1,7 @@
 // ops-svc → core-svc SupportCaseService(core.proto)의 응용. 팬 경로와 달리 관리자 본인 확인 없이 ops 내부 호출만 받는다.
 // request_id는 ops 감사 기록 ID이고, 같은 request_id에 같은 내용이면 처음 결과, 다른 내용이면 InquiryRequestConflictError다.
 import { createHash } from 'node:crypto';
-import { graphemeLength, inquiryMessage, normalizeInquiryText, type InquiryMessageRecord, type InquiryRecord } from '../domain/inquiry.js';
+import { graphemeLength, inquiryMessage, normalizeInquiryText, type InquiryMessageRecord, type InquiryRecord, type InquiryRetentionHold } from '../domain/inquiry.js';
 import type { InquiryReplyNotifier, InquiryStore } from '../domain/ports.js';
 
 export type InquiryReplyKind = 'ANSWER' | 'PROGRESS';
@@ -88,6 +88,13 @@ export class SupportCases {
       requestId: i.requestId,
     });
     return { result: 'RECORDED', inquiry: out.inquiry, message: out.message };
+  }
+
+  /** 분쟁·수사가 끝날 때까지 지우지 않게 표시하거나(까닭) 푼다(null). 닫힌 문의도 받는다. 이미 지웠거나 없으면 SupportCaseNotFound */
+  async setRetentionHold(i: { inquiryId: string; hold: InquiryRetentionHold | null }): Promise<InquiryRecord> {
+    const out = await this.d.store.setRetentionHold(i.inquiryId, i.hold, this.d.now());
+    if (!out) throw new SupportCaseNotFound();
+    return out;
   }
 
   /** 담당자가 문의를 닫는다. 이미 닫혔으면 지금 상태를 그대로 돌려준다(다시 닫아도 오류가 아니다). */

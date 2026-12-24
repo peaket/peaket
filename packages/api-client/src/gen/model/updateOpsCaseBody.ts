@@ -24,4 +24,6 @@ export type UpdateOpsCaseBody = {
      * @maxLength 2000
      */
   resultNote?: string;
+  /** 문의(INQUIRY) 건을 RESOLVED로 바꿀 때만 보낸다. 담당자가 계약·청약철회·분쟁과 관계없는 문의라고 확인하면 true이고 닫힌 뒤 1년 보관한다. 주문에 이어졌거나 분쟁 유형이면 무시한다(ADR-0551). 다른 때 보내면 400 invalid-body */
+  inquiryGeneral?: boolean;
 };

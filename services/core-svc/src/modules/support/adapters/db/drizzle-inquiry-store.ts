@@ -10,6 +10,7 @@ import {
   type InquiryListQuery,
   type InquiryMessageRecord,
   type InquiryRecord,
+  type InquiryRetentionHold,
 } from '../../domain/inquiry.js';
 import {
   InquiryClosedError,
@@ -57,6 +58,7 @@ const rowOf = (r: InquiryRow, lastAgentMessageAtMs: number | null = null): Inqui
   fanViewedAtMs: ms(r.fanViewedAt),
   closedAtMs: ms(r.closedAt),
   purgeAtMs: ms(r.purgeAt),
+  retentionHold: r.retentionHold as InquiryRecord['retentionHold'],
   lastAgentMessageAtMs,
 });
 
@@ -381,6 +383,16 @@ export class DrizzleInquiryStore implements InquiryStore {
        where i.id = due.id
       returning i.id`);
     return changed.rows.length;
+  }
+
+  async setRetentionHold(inquiryId: string, hold: InquiryRetentionHold | null, nowMs: number): Promise<InquiryRecord | null> {
+    // 같은 까닭을 다시 보내면 처음 표시한 시각을 남긴다
+    const [row] = await this.db.db
+      .update(inquiry)
+      .set({ retentionHold: hold, retentionHoldAt: hold === null ? null : sql`case when ${inquiry.retentionHold} = ${hold} then ${inquiry.retentionHoldAt} else ${new Date(nowMs)}::timestamptz end` })
+      .where(eq(inquiry.id, inquiryId))
+      .returning();
+    return row ? rowOf(row) : null;
   }
 
   async update(record: InquiryRecord): Promise<boolean> {

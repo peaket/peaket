@@ -21,6 +21,10 @@ export type InquiryCategory = (typeof INQUIRY_CATEGORIES)[number];
 export const INQUIRY_STATUSES = ['RECEIVED', 'IN_PROGRESS', 'ANSWERED', 'CLOSED'] as const;
 export type InquiryStatus = (typeof INQUIRY_STATUSES)[number];
 
+/** 보관 기간이 지나도 지우지 않는 까닭: 끝나지 않은 분쟁(소송·분쟁 조정), 끝나지 않은 수사기관·법원의 요청 */
+export const INQUIRY_RETENTION_HOLDS = ['DISPUTE', 'INVESTIGATION'] as const;
+export type InquiryRetentionHold = (typeof INQUIRY_RETENTION_HOLDS)[number];
+
 export type InquiryMessageAuthor = 'FAN' | 'AGENT' | 'SYSTEM';
 export type InquiryMessageKind = 'MESSAGE' | 'PROGRESS' | 'ANSWER';
 
@@ -46,6 +50,8 @@ export interface InquiryRecord extends NewInquiry {
   readonly fanViewedAtMs: number | null;
   readonly closedAtMs: number | null;
   readonly purgeAtMs: number | null;
+  /** 분쟁·수사가 끝날 때까지 지우지 않는 표시(ADR-0551). 없으면 null */
+  readonly retentionHold?: InquiryRetentionHold | null;
   /** 목록·상세를 만들 때 저장소가 채운다. 가장 최근 AGENT 기록의 시각 */
   readonly lastAgentMessageAtMs?: number | null;
 }
@@ -211,6 +217,15 @@ export function inquiryPurgeAtMs(closedAtMs: number, years: number): number {
   const d = new Date(closedAtMs);
   d.setUTCFullYear(d.getUTCFullYear() + years);
   return d.getTime();
+}
+
+/**
+ * 지금 지워도 되는 문의인가(정비 일 inquiry-retention). 닫혔고, purge_at이 지났고, 보전 표시가 없어야 한다.
+ * purge_at이 잘못 짧게 적혔어도 법정 보존을 지키게, 주문에 이어진 문의는 닫힌 뒤 5년, 분쟁 유형은 3년, 그 밖은 1년을 다시 본다.
+ */
+export function inquiryPurgeable(i: InquiryRecord, nowMs: number): boolean {
+  if (i.status !== 'CLOSED' || i.closedAtMs === null || i.purgeAtMs === null || i.retentionHold) return false;
+  return i.purgeAtMs <= nowMs && inquiryPurgeAtMs(i.closedAtMs, inquiryRetentionYears(i, true)) <= nowMs;
 }
 
 /** 담당자가 문의를 닫는다. purge_at은 닫힌 시각에 보관 햇수를 더한 값이다. */
