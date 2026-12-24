@@ -94,6 +94,10 @@ const actorOf = (me: Principal): OpsActor => ({ accountId: me.accountId, session
 const bad = (title: string): never => {
   throw new ProblemError({ type: 'invalid-query', status: 400, title });
 };
+/** 하나만 받는 조건이 두 번 오면 어느 쪽도 고르지 않고 거절한다(ASVS v5.0.0-15.3.7). 고르면 거르지 않은 목록이 나갈 수 있다 */
+const rejectRepeated = (q: Record<string, unknown>): void => {
+  if (Object.values(q).some(Array.isArray)) bad('같은 조건을 두 번 보냈습니다');
+};
 const num = (v: string | undefined, fallback: number): number => {
   const n = Number(v ?? fallback);
   if (!Number.isSafeInteger(n) || n < 1 || n > 100) bad('limit이 맞지 않습니다');
@@ -129,6 +133,7 @@ export class PayoutsController {
   @Roles(['viewer', 'operator', 'commander'])
   @ContractRouteSchema({ responses: { 200: BatchPage } })
   async listBatches(@Query() q: Record<string, string | undefined>) {
+    rejectRepeated(q);
     return {
       items: await this.approvals.listBatches({
         ...(q.payoutDate ? { payoutDate: q.payoutDate } : {}),
@@ -241,6 +246,7 @@ export class PayoutsController {
   @Roles(['viewer', 'operator', 'commander'])
   @ContractRouteSchema({ responses: { 200: UnknownPage } })
   async listSettlements(@Query() q: Record<string, string | undefined>) {
+    rejectRepeated(q);
     return { items: await this.approvals.listStatements({ ...(q.kind ? { kind: q.kind } : {}), ...(q.status ? { status: q.status } : {}), ...(q.pg ? { pg: q.pg } : {}), ...(q.pgStore ? { pgStore: q.pgStore } : {}), ...(q.payoutDate ? { payoutDate: q.payoutDate } : {}), limit: num(q.limit, 50) }), nextCursor: null };
   }
 
@@ -249,6 +255,7 @@ export class PayoutsController {
   @Roles(['viewer', 'operator', 'commander'])
   @ContractRouteSchema({ responses: { 200: UnknownPage } })
   async listReceivables(@Query() q: Record<string, string | undefined>) {
+    rejectRepeated(q);
     const limit = num(q.limit, 50);
     const status = receivableStatuses(q.status);
     const cursor = q.cursor;

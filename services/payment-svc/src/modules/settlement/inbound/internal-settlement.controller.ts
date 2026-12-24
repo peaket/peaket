@@ -155,6 +155,11 @@ const receivableStatuses = (raw: string | undefined): ReceivableRecord['status']
   return [...new Set(parts)] as ReceivableRecord['status'][];
 };
 
+/** 하나만 받는 조건이 두 번 오면 어느 쪽도 고르지 않고 거절한다(ASVS v5.0.0-15.3.7). 고르면 거르지 않은 목록이 나갈 수 있다 */
+const rejectRepeated = (q: Record<string, unknown>): void => {
+  if (Object.values(q).some(Array.isArray)) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: '같은 조건을 두 번 보냈습니다' });
+};
+
 @Controller('internal/v1/settlements')
 @Roles(['public'])
 @UseGuards(InternalTokenGuard)
@@ -246,6 +251,7 @@ export class InternalSettlementController {
   @Get('statements')
   @ContractRouteSchema({ responses: { 200: StatementPage } })
   async listStatements(@Query() q: Record<string, string | undefined>) {
+    rejectRepeated(q);
     const limit = Math.min(Number(q.limit ?? 100), 100);
     return {
       items: await this.settlements.listAll({
@@ -278,6 +284,7 @@ export class InternalSettlementController {
   @Get('payout-batches')
   @ContractRouteSchema({ responses: { 200: BatchPage } })
   async listBatches(@Query() q: Record<string, string | undefined>) {
+    rejectRepeated(q);
     return { items: await this.settlements.listBatches({ ...(q.payoutDate ? { payoutDate: q.payoutDate } : {}), ...(q.pg ? { pg: q.pg as Pg } : {}), ...(q.pgStore ? { pgStore: q.pgStore as PgStore } : {}), ...(q.status ? { status: q.status.split(',') } : {}), limit: Math.min(Number(q.limit ?? 100), 100) }) };
   }
 
@@ -428,6 +435,7 @@ export class InternalSettlementController {
   @Get('receivables')
   @ContractRouteSchema({ responses: { 200: ReceivablePage } })
   async listReceivables(@Query() q: Record<string, string | undefined>) {
+    rejectRepeated(q);
     const limit = q.limit === undefined ? 100 : Number(q.limit);
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) {
       throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail: 'limit이 맞지 않습니다' });

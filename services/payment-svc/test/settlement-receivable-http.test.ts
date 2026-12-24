@@ -27,6 +27,14 @@ describe('FIXPT ①~③ payment 내부 미수금 목록 400 본문', () => {
     expect(json(r)).toMatchObject({ status: 400, type: expect.stringMatching(/\/invalid-query$/), title: TITLE, detail: 'limit이 맞지 않습니다' });
   });
 
+  test('J-T32 [ASVS v5.0.0-15.3.7] 정산서·지급 묶음·미수금 내부 목록은 같은 조건을 두 번 보내면 400 invalid-query다', async () => {
+    for (const path of ['statements?status=HELD&status=PAID', 'statements?limit=1&limit=2', 'payout-batches?pg=TOSS&pg=PORTONE', 'receivables?promoterId=a&promoterId=b']) {
+      const r = await flow.svc.http.inject({ method: 'GET', url: `/internal/v1/settlements/${path}` });
+      expect(r.statusCode, path).toBe(400);
+      expect(json(r).type, path).toMatch(/\/invalid-query$/);
+    }
+  });
+
   test('FIXPT ② status=CLOSED는 400 invalid-query이고 같은 정본 title과 status detail을 싣는다', async () => {
     const r = await get('?status=CLOSED');
     expect(r.statusCode, r.payload).toBe(400);

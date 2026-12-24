@@ -9,7 +9,11 @@ import type { EventOwnerLookup, EventRefundReader, EventRefundStarter, EventSale
 // RV-01: 화면이 보는 응답은 이 파일이 실제 HTTP로 받은 것이다(시험 안에서 모양을 흉내 내지 않는다).
 import { detailView } from '../../../apps/console-host/src/pages/cancellation/model/live.js';
 import { DRY_RUN, JOB, NOW, OTHER_TENANT, TENANT, fakeReauth, okHolds, tokenFor } from './event-cancellation-fixtures.js';
-import { FakeIdentity, quiet } from './support.js';
+import { Writable } from 'node:stream';
+import { FakeIdentity } from './support.js';
+
+const logs: string[] = [];
+const logSink = new Writable({ write: (c, _e, cb) => (logs.push(String(c)), cb()) });
 
 const identity = new FakeIdentity();
 const ownersAnswer = new Map<string, { promoterId: string; startsAtMs: number; endsAtMs?: number; title?: string } | 'throw'>();
@@ -37,7 +41,7 @@ beforeAll(async () => {
     module: AppModule.register({ memory: true, eventCancellations: { refunds, reauth: fakeReauth(), reader, stopper, owners, holds: okHolds() } }),
     env: { PEAKET_ENV: 'ci' },
     clock: fakeClock({ now: NOW }),
-    logDestination: quiet(),
+    logDestination: logSink,
     adminAuthz: identity,
   });
 });
@@ -80,6 +84,23 @@ describe('/v1/partner/events/{eventId}/cancellation [BAT-420 GAT-110 P]', () => 
     const status = await get(url(eventId), member);
     expect(status.statusCode).toBe(200);
     expect(json(status)).toMatchObject({ eventId, status: 'REQUESTED' });
+  });
+
+  test('R-T36 ② [ASVS v5.0.0-16.3.2] 실무자는 본문이 틀려도 400이 아니라 403이고, 그 시도가 본문 없이 보안 로그에 남는다', async () => {
+    const eventId = own();
+    const member = identity.partner(TENANT, 'partner_member');
+    for (const body of [{}, { ...CANCEL, kind: 'NOPE' }, { ...CANCEL, more: 'x'.repeat(10) }]) {
+      logs.length = 0;
+      const r = await post(eventId, member, body);
+      expect(r.statusCode).toBe(403);
+      expect(json(r).type).toMatch(/partner-admin-required$/);
+      const denied = logs.filter((l) => l.includes('partner_event_cancellation_authz_denied'));
+      expect(denied).toHaveLength(1);
+      expect(JSON.parse(denied[0]!)).toMatchObject({ role: 'partner_member', reason: 'partner-admin-required', eventId });
+      expect(denied[0]).not.toContain(CANCEL.reason);
+    }
+    // 권한이 있으면 틀린 본문은 전처럼 400이다
+    expect((await post(eventId, identity.partner(TENANT), { ...CANCEL, kind: 'NOPE' })).statusCode).toBe(400);
   });
 
   test('R-T36 ③ AZ-T3 [ASVS v5.0.0-8.2.2] 다른 파트너 회차와 판매 승인 전 회차는 같은 404이고 core가 답하지 않으면 503이다(HTTP)', async () => {

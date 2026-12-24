@@ -53,6 +53,8 @@ export class EventCancellationsController {
   @Roles(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'])
   @ContractRouteSchema({ responses: { 200: Page } })
   async list(@Query() q: Record<string, string | undefined>) {
+    // 하나만 받는 조건이 두 번 오면 거절한다(ASVS v5.0.0-15.3.7). 고르면 거르지 않은 목록이 나갈 수 있다
+    if (Object.values(q).some(Array.isArray)) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
     return this.cancellations.list({ ...(q.eventId ? { eventId: q.eventId } : {}), ...(q.status ? { status: q.status.split(',') as never } : {}), limit: num(q.limit, 50) });
   }
 

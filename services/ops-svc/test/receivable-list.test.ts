@@ -120,6 +120,26 @@ describe('F07C ④ ops 미수금 목록 HTTP', () => {
     expect(payments.calls.at(-1)).toEqual({ limit: 2 });
   });
 
+  test('J-T27 CS 역할(cs_agent·cs_lead)은 정산서·미수금·지급 묶음 목록과 묶음 상세를 읽지 못하고 payment를 부르지 않는다 [ASVS v5.0.0-8.2.1]', async () => {
+    for (const role of ['cs_agent', 'cs_lead'] as const) {
+      for (const path of ['settlements', 'receivables', 'payout-batches', 'payout-batches/0194c000-0000-7000-8000-00000000b001']) {
+        const res = await svc.http.inject({ method: 'GET', url: `/v1/ops/${path}`, headers: identity.ops(role) });
+        expect({ role, path, code: res.statusCode }).toEqual({ role, path, code: 403 });
+      }
+    }
+    expect(payments.calls).toEqual([]);
+  });
+
+  test('J-T27 [ASVS v5.0.0-15.3.7] 정산서·미수금·지급 묶음 목록은 같은 조건을 두 번 보내면 400 invalid-query이고 payment를 부르지 않는다', async () => {
+    const calls = payments.calls.length;
+    for (const path of ['settlements?pg=TOSS&pg=PORTONE', 'settlements?status=HELD&status=PAID', 'settlements?limit=1&limit=2', 'receivables?status=OPEN&status=BILLED', 'receivables?cursor=a&cursor=b', 'payout-batches?payoutDate=2026-12-01&payoutDate=2026-12-02', 'payout-batches?status=PAID&status=PAID']) {
+      const r = await svc.http.inject({ method: 'GET', url: `/v1/ops/${path}`, headers: identity.ops('operator') });
+      expect(r.statusCode, path).toBe(400);
+      expect(JSON.parse(r.payload).type, path).toMatch(/\/invalid-query$/);
+    }
+    expect(payments.calls).toHaveLength(calls);
+  });
+
   test('F07C ④ limit·status·cursor 경계는 payment를 부르지 않고 400 invalid-query다', async () => {
     for (const query of ['?limit=0', '?limit=101', '?limit=2.5', '?limit=abc', '?status=CLOSED', '?status=OPEN,CLOSED', '?status=', '?cursor=']) {
       payments.calls.length = 0;

@@ -188,6 +188,10 @@ describe('/v1/ops/event-cancellations [BAT-420 GAT-110]', () => {
     } finally {
       behaviour.jobFails = false;
     }
+    for (const twice of [`eventId=${eventId}&eventId=${eventId}`, 'status=REQUESTED&status=RUNNING', 'limit=1&limit=2']) {
+      // 하나만 받는 조건이 두 번 오면 거르지 않은 목록을 주지 않고 거절한다(ASVS v5.0.0-15.3.7)
+      expect((await get(`/v1/ops/event-cancellations?${twice}`, operator)).statusCode, twice).toBe(400);
+    }
     const list = await get(`/v1/ops/event-cancellations?eventId=${eventId}`, operator);
     const item = (json(list).items as Array<Record<string, unknown>>)[0]!;
     expect(item).not.toHaveProperty('dryRun');
