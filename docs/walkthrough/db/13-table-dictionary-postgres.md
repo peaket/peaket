@@ -849,7 +849,7 @@ erDiagram
     fraud_case ||--o{ evidence_bundle : "증거 묶음"
     evidence_bundle ||--o{ evidence_custody_log : "관리 연속성"
 ```
-> **관계 요약**: 탐지된 매크로 클러스터는 `fraud_case`로 입건되어 `evidence_bundle`에 담기며, `custody_log`(관리 연속성)로 무결성이 증명됩니다.
+> **관계 요약**: 탐지된 매크로 클러스터는 `fraud_case`로 입건되어 `evidence_bundle`에 담기며, `custody_log`(관리 연속성)에 누가 언제 다뤘는지 남깁니다.
 
 `fraud_case`에서 `booking_restriction`으로 가는 선은 정본 ⑦ 그림에 없고, `booking_restriction.fraud_case_id` 칸으로 이은 것이다.
 
