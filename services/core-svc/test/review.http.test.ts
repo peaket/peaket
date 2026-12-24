@@ -165,7 +165,7 @@ describe('관람 후기', () => {
 });
 
 describe('신고와 운영자 조치', () => {
-  test('[ASVS v5.0.0-2.4.1] 신고는 같은 후기·계정당 한 번, 내 후기는 403이고 불법 촬영물은 즉시 가린다', async () => {
+  test('[ASVS v5.0.0-2.4.1] R-T28 ⑤⑥ 신고는 같은 후기·계정당 한 번(409), 내 후기는 403이고 불법 촬영물은 즉시 가린다', async () => {
     const { eventId } = seed();
     const author = randomUUID();
     const reporter = randomUUID();
@@ -227,18 +227,27 @@ describe('신고와 운영자 조치', () => {
     expect(JSON.parse((await getReviews(eventId, viewer)).payload).items[0]).toMatchObject({ status: 'VISIBLE', body: '임시조치 대상 후기 본문입니다.' });
   });
 
-  test('권리 침해 본인 신고는 RIGHTS_REQUEST CS 건으로 접수한다', async () => {
+  test('R-T28 ③ 권리 침해 본인 신고는 내용과 결과 받을 곳이 있어야 하고, RIGHTS_REQUEST CS 건으로 접수한다', async () => {
     const { eventId } = seed();
     const author = randomUUID();
     const reporter = randomUUID();
     eligibility.set(author, eventId, { eligible: true, basisOrderId: randomUUID() });
     const created = JSON.parse((await postReview(eventId, author, { rating: 5, body: '권리 침해 신고 시험용 후기 본문입니다.' })).payload);
-    const r = await svc.http.inject({
-      method: 'POST',
-      url: `/v1/reviews/${created.reviewId}/reports`,
-      headers: { ...fan(reporter), 'content-type': 'application/json', 'idempotency-key': randomUUID() },
-      payload: JSON.stringify({ category: 'RIGHTS', rightsHolder: true, detail: '내 개인정보가 보입니다', notifyChannel: 'APP' }),
-    });
+    const report = (body: Record<string, unknown>) =>
+      svc.http.inject({
+        method: 'POST',
+        url: `/v1/reviews/${created.reviewId}/reports`,
+        headers: { ...fan(reporter), 'content-type': 'application/json', 'idempotency-key': randomUUID() },
+        payload: JSON.stringify({ category: 'RIGHTS', rightsHolder: true, ...body }),
+      });
+    const before = cases.requests.length;
+    for (const missing of [{ notifyChannel: 'APP' }, { detail: '   ', notifyChannel: 'APP' }, { detail: '내 개인정보가 보입니다' }]) {
+      const rejected = await report(missing);
+      expect(rejected.statusCode).toBe(422);
+      expect(JSON.parse(rejected.payload).type).toBe('https://peaket.example/problems/report-invalid');
+    }
+    expect(cases.requests).toHaveLength(before);
+    const r = await report({ detail: '내 개인정보가 보입니다', notifyChannel: 'APP' });
     expect(r.statusCode).toBe(201);
     expect(cases.requests.at(-1)).toMatchObject({ kind: 'RIGHTS_REQUEST', targetId: created.reviewId });
   });
@@ -311,7 +320,7 @@ describe('신고와 운영자 조치', () => {
     expect(JSON.parse(r.payload).type).toBe('https://peaket.example/problems/review-eligibility-unavailable');
   });
 
-  test('신고는 한 계정 하루 10건까지이고 11번째는 429다', async () => {
+  test('R-T28 ⑥ 신고는 한 계정 하루 10건까지이고 11번째는 429다', async () => {
     const { eventId } = seed();
     const reporter = randomUUID();
     const reviewIds: string[] = [];

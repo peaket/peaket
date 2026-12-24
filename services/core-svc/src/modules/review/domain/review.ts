@@ -207,7 +207,7 @@ export function validateReport(input: ReportInput): { category: ReportCategory; 
   if (graphemes(detail).length > REVIEW_DETAIL_MAX) throw new ReviewProblem('report-invalid', 422, `자세한 내용은 ${REVIEW_DETAIL_MAX}자까지 쓸 수 있습니다`);
   const rightsHolder = input.category === 'RIGHTS' ? input.rightsHolder === true : false;
   if (input.category === 'RIGHTS' && input.rightsHolder === undefined) throw new ReviewProblem('report-invalid', 422, '권리를 침해받은 본인인지 골라 주세요');
-  if ((rightsHolder || input.category === 'OTHER') && detail.length === 0) throw new ReviewProblem('report-invalid', 422, '자세한 내용을 적어 주세요');
+  if ((rightsHolder || input.category === 'OTHER') && detail.trim() === '') throw new ReviewProblem('report-invalid', 422, '자세한 내용을 적어 주세요');
   if (rightsHolder && input.notifyChannel === undefined) throw new ReviewProblem('report-invalid', 422, '처리 결과를 받을 곳을 골라 주세요');
   return { category: input.category, detail, rightsHolder, ...(input.notifyChannel ? { notifyChannel: input.notifyChannel } : {}) };
 }
