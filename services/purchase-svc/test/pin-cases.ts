@@ -598,6 +598,21 @@ export function pinCases(make: () => Promise<PinHarness>): void {
     expect(await look(h, e)).toEqual(before);
   });
 
+  test(`releaseFailed_FR-010 HL-13 ⑩ 실패 해제를 되풀이해도(첫 답을 잃은 Saga) 그 뒤 같은 홀드에 다시 더한 좌석은 풀지 않는다: 보유 수·목록·사건도 그대로다 [ASVS v5.0.0-15.4.2]`, async () => {
+    const { h, e, order, hold, pin, release } = await world();
+    const o = order(['A01', 'B01']);
+    await hold(o);
+    okPin(await pin(o));
+    expect(await release(o)).toEqual({ kind: 'OK', released: 2 });
+    // 결제가 실패해 좌석 고르기로 돌아온 사람이 같은 홀드 ID로 A01을 다시 잡았다
+    await hold({ ...o, seatIds: ['A01'] });
+    const before = await look(h, e);
+    expect(await release(o)).toEqual({ kind: 'OK', released: 0 });
+    expect(await look(h, e)).toEqual(before);
+    expect(await h.bit(e, idx('A01'))).toBe(1);
+    expect((await h.holdHash(e, idx('A01')))?.holdId).toBe(o.holdId);
+  });
+
   test(`releaseFailed_ST26_③ 세대 키가 없으면 NOT_READY이고 아무것도 쓰지 않는다(판매 열기 전 회차도 같다)`, async () => {
     const a = await world();
     const o = a.order(['A01']);

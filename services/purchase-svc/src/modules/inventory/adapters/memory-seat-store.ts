@@ -937,8 +937,10 @@ export class MemorySeatStore implements SeatStore, SeatExpiries, SeatSnapshots, 
     if (!ep) return { kind: 'NOT_READY' };
     if (!(i.keepUntilMs > now)) throw new Error(`PEAKET_KEEP_UNTIL_PAST keepUntil ${i.keepUntilMs} now ${now}`);
 
+    // 이미 한 번 푼 홀드(실패 표시가 남아 있다)면 답을 잃고 다시 부른 것이라, 그 뒤 같은 홀드에 다시 더한 좌석을 풀지 않는다(Lua와 같다)
+    const again = (ev.failed.get(i.holdId) ?? 0) > now;
     const freed: { seat: SeatRef; hash: MemoryHoldHash }[] = [];
-    for (const s of i.seats) {
+    for (const s of again ? [] : i.seats) {
       const h = ev.holds.get(s.index);
       if (ev.bits.has(s.index) && h && h.holdId === i.holdId && h.owner === i.accountId) freed.push({ seat: s, hash: h });
     }

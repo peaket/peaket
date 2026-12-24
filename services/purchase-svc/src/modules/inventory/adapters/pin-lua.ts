@@ -250,6 +250,7 @@ return {'OK', genText, k, tokText}
 //       맨 끝에 holds:{구매 세션}(그 주문의 홀드 좌석 목록, 칸은 hold-lua.ts KEYS 11). 구매 세션이 없는 주문(우선 구매)이면 싣지 않고 목록을 보지 않는다
 // ARGV: 1 계정  2 holdId  3 keepUntil ms  4 구역 채널 앞머리  5 + 6(i − 1) ..: 좌석 i의 6칸(PIN_LUA와 같다)
 // 검사: 1 세대 키(PIN_LUA와 같은 readEpoch. epoch 없음 → {'NOT_READY'}, 표시를 남기지 않는다. 망가진 세대 칸 → PEAKET_CORRUPT_KEY).
+//       실패 표시가 이미 있으면(같은 해제를 답을 잃고 다시 부름) 표시의 수명만 늘리고 {'OK', 0}: 그사이 같은 홀드에 다시 더한 좌석을 풀지 않는다(표시가 사라진 10분 뒤의 되풀이는 막지 못한다).
 //       그다음 좌석마다 홀드 Hash의 holdId·owner가 ARGV와 같은 좌석만 푼다 → {'OK', 푼 수}. 세대 확인(ensureEpoch, 장애 조치 뒤면 그 자리에서 올린다)은
 //       쓰기 전 지킴을 모두 지난 뒤의 첫 쓰기다(지킴에 걸리면 세대 키도 바꾸지 않는다, 리뷰 고침 결함 1). RELEASED·델타는 도우미가 돌려준 세대를 싣는다
 // 쓰기(늘): SET failed:{holdId} '1' PX FAILED_HOLD_MARK_TTL_MS(푼 좌석이 0이어도. 같은 호출을 다시 하면 수명이 다시 10분이 된다)
@@ -305,6 +306,13 @@ for i = 1, n do
   if not typed(KEYS[6 + i], 'hash') then return corrupt(KEYS[6 + i]) end
 end
 if listKey and not typed(listKey, 'hash') then return corrupt(listKey) end
+
+-- 이미 한 번 푼 홀드다(실패 표시가 남아 있다): 답을 잃고 다시 부른 것이라 아무것도 풀지 않는다. 그사이 같은 홀드에 다시 더한 좌석은 새로 고른 것이다
+if redis.call('EXISTS', KEYS[7 + n]) == 1 then
+  ensureEpoch(ep, nowSec)
+  markFailed()
+  return {'OK', 0}
+end
 
 -- 그 주문의 홀드(비트 1, holdId·owner 같음)만 고른다
 local idx = {}

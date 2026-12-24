@@ -102,6 +102,9 @@ export interface HoldResponse {
 
 @Injectable()
 export class HoldSeats {
+  /** 자동 배정 후보 목록 → 좌석 색인 표(목록 객체가 사라지면 함께 사라진다) */
+  readonly #autoIndex = new WeakMap<object, Map<number, SeatRef>>();
+
   constructor(
     @Inject(SEAT_STORE) private readonly store: SeatStore,
     @Inject(SEAT_MAP) private readonly seatMap: SeatMap,
@@ -659,8 +662,13 @@ export class HoldSeats {
     if (!this.autoMap) return undefined;
     const list = await this.autoMap.autoCandidates(eventId, auto);
     if (!list) return undefined;
-    const byIndex = new Map<number, SeatRef>();
-    for (const g of list.groups) for (const s of g.seats) byIndex.set(s.index, s);
+    // 색인 표는 후보 목록마다 한 번만 만든다(15,000석이면 약 2ms라, 요청마다 만들면 이벤트 루프가 먼저 찬다). 목록은 판이 바뀌면 새 객체다
+    let byIndex = this.#autoIndex.get(list);
+    if (!byIndex) {
+      byIndex = new Map<number, SeatRef>();
+      for (const g of list.groups) for (const s of g.seats) byIndex.set(s.index, s);
+      this.#autoIndex.set(list, byIndex);
+    }
     const out: SeatRef[] = [];
     for (const i of indexes) {
       const s = byIndex.get(i);
