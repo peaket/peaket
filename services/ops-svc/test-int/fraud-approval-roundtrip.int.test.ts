@@ -496,13 +496,13 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
     const s = await first('c-t73-1', ['restrict']);
     const e = accounts[0]!;
     const before = { status: (await approvalRow(s.approvalId))!.status, version: (await caseRow(s.caseId))!.version, events: await eventCount(s.caseId) };
-    expect(before).toEqual({ status: 'PENDING_APPROVAL', version: '2', events: 2 });
+    expect(before).toEqual({ status: 'PENDING_APPROVAL', version: '2', events: 3 });
     const token = await reauth(e, 'APPROVAL');
     const r = await approve(s.approvalId, e, token);
     expect([r.statusCode, json(r).type], r.payload).toEqual([409, 'fraud-summary-not-viewed']);
     expect((await approvalRow(s.approvalId))!.status).toBe('PENDING_APPROVAL');
     expect((await caseRow(s.caseId))!.version).toBe('2');
-    expect(await eventCount(s.caseId)).toBe(2);
+    expect(await eventCount(s.caseId)).toBe(3);
     expect(await eventCount(s.caseId, 'ACTION_APPROVED')).toBe(0);
     expect(await viewRows(s.approvalId)).toEqual([]);
     const audit = await admin.query('select count(*)::int as n from audit_chain where record_id = $1::uuid', [s.approvalId]);
@@ -565,7 +565,7 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
     expect([r.statusCode, json(r).type], r.payload).toEqual([403, 'fraud-approver-ineligible']);
     expect((await approvalRow(s.approvalId))!.status).toBe('PENDING_APPROVAL');
     expect((await caseRow(s.caseId))!.version).toBe('2');
-    expect(await eventCount(s.caseId)).toBe(2);
+    expect(await eventCount(s.caseId)).toBe(3);
   }, 120_000);
 
   test('C-T65 가명정보 취급자 commander는 상세 404·승인 403', async () => {
@@ -596,14 +596,14 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
       expect([r.statusCode, json(r).type], r.payload).toEqual([422, 'approval-reason-required']);
       expect((await approvalRow(s.approvalId))!.status).toBe('PENDING_APPROVAL');
       expect((await caseRow(s.caseId))!.version).toBe('2');
-      expect(await eventCount(s.caseId)).toBe(2);
+      expect(await eventCount(s.caseId)).toBe(3);
     }
     const over = await first('c-t73-3-too-long', ['restrict']);
     const tooLong = await approve(over.approvalId, e, await reauth(e, 'APPROVAL'), { reason: '가'.repeat(1_001) });
     expect([tooLong.statusCode, String(json(tooLong).type).split('/').pop()], tooLong.payload).toEqual([400, 'invalid-body']);
     expect((await approvalRow(over.approvalId))!.status).toBe('PENDING_APPROVAL');
     expect((await caseRow(over.caseId))!.version).toBe('2');
-    expect(await eventCount(over.caseId)).toBe(2);
+    expect(await eventCount(over.caseId)).toBe(3);
     const long = await first('c-t73-3-1000', ['restrict']);
     await getApproval(long.approvalId, e);
     const okLong = await approve(long.approvalId, e, await reauth(e, 'APPROVAL'), { reason: '가'.repeat(1_000) });
@@ -634,7 +634,7 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
     for (const s of [one, two, three]) {
       expect((await approvalRow(s.approvalId))!.status).toBe('PENDING_APPROVAL');
       expect((await caseRow(s.caseId))!.version).toBe('2');
-      expect(await eventCount(s.caseId)).toBe(2);
+      expect(await eventCount(s.caseId)).toBe(3);
     }
     const control = await first('lch310-s7-ok', ['restrict']);
     await getApproval(control.approvalId, e);
@@ -765,7 +765,7 @@ describe('F-04-15-stage 실제 ops·identity·PostgreSQL 왕복', () => {
     expect(Number(hits.rows[0]!.last_value)).toBeGreaterThanOrEqual(1);
     expect((await approvalRow(s.approvalId))!.status).toBe('FAILED');
     expect((await caseRow(s.caseId))!.version).toBe('2');
-    expect(await eventCount(s.caseId)).toBe(2);
+    expect(await eventCount(s.caseId)).toBe(3);
     const detail = await getApproval(s.approvalId, e);
     expect(detail.canApprove).toBe(true);
     await admin.query('drop trigger f0415_s10_block on fraud_case_event');

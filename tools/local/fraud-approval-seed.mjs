@@ -203,8 +203,17 @@ function variantRecords(tag, variant, o) {
     detail: { source: 'STAGE_FRAUD_SEED' },
     occurredAtMs: requestedAtMs,
   };
-  const actionEvent = {
+  // 소명하지 않은 계정에는 요청이 전달됐다는 기록이 있어야 조치할 수 있다(ADR-0558). 소명을 낸 계정은 답한 것으로 본다
+  const noticeEvent = {
     seq: 2,
+    kind: 'APPEAL_NOTICE_DELIVERED',
+    actorId: null,
+    note: null,
+    detail: { accountId: account2, deliveredAt: new Date(appealDueAtMs - 5 * DAY_MS).toISOString() },
+    occurredAtMs: requestedAtMs,
+  };
+  const actionEvent = {
+    seq: 3,
     kind: 'ACTION_REQUESTED',
     actorId: requestedBy,
     note: `${SYNTHETIC_PREFIX} 부정 예매 조치 승인을 요청했습니다`,
@@ -256,7 +265,7 @@ function variantRecords(tag, variant, o) {
     createdAtMs: requestedAtMs - 2 * DAY_MS,
     closedAtMs: null,
     members,
-    events: [baseEvent, actionEvent],
+    events: [baseEvent, noticeEvent, actionEvent],
   };
   const cluster = {
     clusterId,
@@ -361,7 +370,7 @@ export async function applyFraudApprovalSeed(i) {
       if (!c) throw new Error(`승인 업무 ${a.approvalId}의 사건 기록이 없다`);
       let base = await i.investigations.getCase(c.caseId);
       if (!base) {
-        base = { ...c, version: 1, events: c.events.slice(0, 1) };
+        base = { ...c, version: 1, events: c.events.slice(0, -1) };
         await i.investigations.putCase(base);
       }
       const requested = c.events[c.events.length - 1];
