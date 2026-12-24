@@ -1,0 +1,384 @@
+#!/usr/bin/env node
+// 서비스 코드가 실제로 읽고 쓰는 Kafka 토픽·소비자 그룹을 원본에서 뽑아 권한 선언과 견준다(FIX-kafka-acl-2026-12-24, 최소 권한 ASVS 13.2.2).
+//   선언 ① deploy/data/peaket-data.yaml mskIam.workloads(원천) ② infra/modules/msk-iam(iam-plan.json·main.tf·outputs.tf, ①에서 만드는 생성물)
+// 코드에 있는데 선언에 없으면 운영에서 그 소비자·생산자가 권한 거부로 멈춘다. 선언에만 있으면 쓰지 않는 권한이다: KNOWN_UNUSED에 까닭과 함께 적은 것만 받는다.
+// 쓰는 법: node tools/ci/kafka-acl.mjs            (견준다. 어긋나면 1)
+//          node tools/ci/kafka-acl.mjs --usage    (코드에서 뽑은 것을 찍는다)
+//          node tools/ci/kafka-acl.mjs --write    (infra/modules/msk-iam 세 파일을 다시 만든다)
+// 뽑는 법(글자로 읽는다. 형을 풀지 않는다):
+//   읽기  runKeyedConsumer·runBatchWorker를 부르는 파일의 `topics:` 식에 든 상수(갈림 식은 둘 다)와 startServiceControlSync·kafkaBroadcastSource
+//   그룹  `peaket.….${env}` 꼴의 그룹 이름 함수와, 방송형 소비의 `<서비스>-<pod>.<토픽>`
+//   쓰기  `{ topic: X, key|messages|message|record: … }` 꼴의 메시지와 WRITES에 적은 것
+//   원본에 나오는 토픽 이름이 읽기도 쓰기도 아니면 실패한다(MENTIONS에 까닭을 적거나 뽑는 법을 고친다). 새 토픽이 조용히 빠지지 않게 한다
+import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { dirname, join, resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { parse } from 'yaml';
+
+export const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const DATA = 'deploy/data/peaket-data.yaml';
+const MODULE = 'infra/modules/msk-iam';
+
+/** Kafka를 쓰는 서비스. 여기 없는 서비스 원본에 Kafka 클라이언트가 나오면 실패한다(NO_KAFKA에 까닭을 적는다) */
+export const SERVICES = ['admission-ctrl', 'analytics-ingest', 'core-svc', 'identity-svc', 'inv-ingest', 'ops-rt', 'ops-svc', 'payment-svc', 'purchase-svc', 'queue-svc', 'realtime-gw', 'rt-pulse', 'ticket-svc', 'trust-reassess', 'trust-svc'];
+export const NO_KAFKA = { bundle: '운영에 배포하지 않는 합본 측정 무대다' };
+
+/** 글자로 뽑지 못하는 쓰기: 토픽을 변수로 넘겨 보낸다. evidence 글자가 그 파일에 없으면 실패한다 */
+const WRITES = [{ service: 'rt-pulse', file: 'src/pulse.ts', constant: 'PULSE_TOPICS', evidence: 'transport.send(' }];
+
+/** 읽지도 쓰지도 않는데 이름이 나오는 자리 */
+const MENTIONS = {
+  'analytics-ingest': { 'investigation.requests': '읽지 않는 토픽 목록(NEVER_TOPICS)', 'telemetry.behavior': '읽지 않는 토픽 목록(NEVER_TOPICS)', 'telemetry.rum': '읽지 않는 토픽 목록(NEVER_TOPICS)' },
+  'ops-svc': { 'telemetry.purchase': '실시간 표의 신선도를 셀 토픽 이름(ClickHouse에서 읽는다)' },
+};
+
+/** 선언에는 있지만 코드가 쓰지 않는 권한. 지우는 일은 따로 정한다 */
+const MIXED = '읽기와 쓰기를 한 문장에 묶어 함께 열렸다';
+export const KNOWN_UNUSED = {
+  'analytics-ingest 읽기 identity.accounts-merged': '작업자가 읽지 않는다(TRADE_TOPICS에 없다)',
+  'core-svc 읽기 trade.tickets': '티켓 사건을 읽는 처리기가 없다',
+  'inv-ingest 그룹 inv-ingest': 'docs/infra.md의 옛 이름이다. 코드는 peaket.inv-ingest.<env>다',
+  'ops-svc-outbox-relay 쓰기 ops.command-events': '이 토픽에 쓰는 코드가 어느 서비스에도 없다(소비자만 있다)',
+  'queue-svc 쓰기 동작 identity.accounts-withdrawn': MIXED,
+  'queue-svc 쓰기 동작 trade.purchase-sessions': MIXED,
+  'queue-svc 쓰기 동작 trade.seats': MIXED,
+  'queue-svc 읽기 동작 support.cases-requested': MIXED,
+  'queue-svc 읽기 동작 telemetry.queue': MIXED,
+  'trust-reassess 쓰기 동작 telemetry.behavior': MIXED,
+  'trust-reassess 읽기 동작 telemetry.trust-candidates': MIXED,
+  'trust-svc 쓰기 동작 telemetry.trust-candidates': MIXED,
+  'trust-svc 읽기 동작 telemetry.behavior': MIXED,
+  'trust-svc 읽기 동작 telemetry.trust-verdicts': MIXED,
+};
+
+/** 공용 패키지의 상수(packages/platform/src/outbox.ts CONTROL_TOPICS) */
+const PLATFORM = { 'CONTROL_TOPICS.settings': ['control.settings'], 'CONTROL_TOPICS.sessionsTerminated': ['control.sessions-terminated'] };
+
+const TOPIC = /^(?:trade|identity|control|telemetry|audit|support|ops|investigation)\.[a-z][a-z-]*$/;
+export const clusterOf = (topic) => (/^(?:telemetry|investigation)\./.test(topic) ? 'telemetry' : 'trade-control');
+const uniq = (xs) => [...new Set(xs)].sort();
+
+/** 주석을 지운다(글자 안의 //는 남긴다) */
+const code = (text) => text.replace(/\/\*[\s\S]*?\*\//g, ' ').replace(/(^|[\s;{(,])\/\/[^\n]*/g, '$1');
+
+/** from 자리의 식을 같은 깊이의 쉼표나 닫는 괄호까지 읽는다 */
+function expressionAt(text, from) {
+  let depth = 0;
+  for (let i = from; i < text.length; i++) {
+    const c = text[i];
+    if ('([{'.includes(c)) depth++;
+    else if (')]}'.includes(c)) {
+      if (depth === 0) return text.slice(from, i);
+      depth--;
+    } else if ((c === ',' || c === ';') && depth === 0) return text.slice(from, i);
+  }
+  return text.slice(from);
+}
+
+function filesOf(root, service) {
+  const src = join(root, 'services', service, 'src');
+  return readdirSync(src, { recursive: true, encoding: 'utf8' })
+    .map((f) => f.replaceAll('\\', '/'))
+    .filter((f) => f.endsWith('.ts') && !f.endsWith('.d.ts'))
+    .sort()
+    .map((f) => ({ path: `src/${f}`, text: code(readFileSync(join(src, f), 'utf8')) }));
+}
+
+/** 상수 이름 → [파일, 식] 목록 */
+function constantsOf(files) {
+  const out = new Map();
+  for (const f of files) {
+    for (const m of f.text.matchAll(/\bconst ([A-Z][A-Z0-9_]*)(?:: [^=\n]+)? = /g)) {
+      const at = m.index + m[0].length;
+      out.set(m[1], [...(out.get(m[1]) ?? []), { path: f.path, expr: expressionAt(f.text, at) }]);
+    }
+  }
+  return out;
+}
+
+/** 식에 든 토픽 이름들. 상수는 같은 파일의 것이 먼저고, 없으면 그 서비스의 것을 모두 본다 */
+function topicsIn(expr, path, constants, seen = new Set()) {
+  const out = [];
+  for (const m of expr.matchAll(/'([^'\n]+)'/g)) if (TOPIC.test(m[1])) out.push(m[1]);
+  const bare = expr.replace(/'[^'\n]*'/g, "''");
+  for (const [name, topics] of Object.entries(PLATFORM)) if (bare.includes(name)) out.push(...topics);
+  for (const m of bare.matchAll(/(?<!\w)(?<!(?<!\.\.)\.)[A-Z][A-Z0-9_]*\b/g)) {
+    if (seen.has(m[0])) continue;
+    const defs = constants.get(m[0]) ?? [];
+    const own = defs.filter((d) => d.path === path);
+    for (const d of own.length > 0 ? own : defs) out.push(...topicsIn(d.expr, d.path, constants, new Set([...seen, m[0]])));
+  }
+  return uniq(out);
+}
+
+/** 파일이 도는 배포 단위. 릴레이와 봇 표본 적재는 서비스와 다른 파드이고 다른 역할이다 */
+const workloadOf = (service, path) => (/^src\/bot-sample/.test(path) ? 'ops-svc-bot-sample' : /^src\/relay/.test(path) ? `${service}-outbox-relay` : service);
+
+/**
+ * 코드가 쓰는 권한: 배포 단위 → { reads, writes, groups }. problems는 뽑는 법이 모르는 것들이다
+ * @returns {{ usage: Map<string, { reads: string[]; writes: string[]; groups: string[] }>, problems: string[], backfillGroups: string[] }}
+ */
+export function kafkaUsage(root = ROOT, services = SERVICES) {
+  const usage = new Map();
+  const problems = [];
+  const backfillGroups = [];
+  // 토픽 이름과 같은 꼴의 다른 이름(주입 토큰 'support.inquiry-store' 등)을 가르는 기준은 계약의 채널 목록이다
+  const channels = new Set(Object.keys(parse(readFileSync(join(root, 'docs/api/asyncapi.yaml'), 'utf8')).channels));
+  const add = (workload, kind, values) => {
+    const u = usage.get(workload) ?? { reads: [], writes: [], groups: [] };
+    u[kind] = uniq([...u[kind], ...values]);
+    usage.set(workload, u);
+  };
+  for (const service of services) {
+    const files = filesOf(root, service);
+    const constants = constantsOf(files);
+    const hasRelay = files.some((f) => f.path === 'src/relay.ts');
+    const read = new Set();
+    const written = new Set();
+    /** 거래·제어 토픽은 Outbox에 적고 릴레이가 보낸다. 릴레이가 없는 서비스와 텔레메트리는 파드가 바로 보낸다 */
+    const writes = (topics) => {
+      for (const t of topics) {
+        written.add(t);
+        add(hasRelay && clusterOf(t) === 'trade-control' ? `${service}-outbox-relay` : service, 'writes', [t]);
+      }
+    };
+    for (const f of files) {
+      const workload = workloadOf(service, f.path);
+      const starts = (x) => /\b(?:runKeyedConsumer|runBatchWorker)(?:<[^>(]*>)?\(/.test(x.text);
+      // 설정을 따로 만들어 넘기는 소비자(ops-svc 봇 표본)는 groupId와 topics가 함께 있는 파일에서 읽는다
+      const configures = (x) => /\bgroupId[:,]/.test(x.text) && /\btopics: /.test(x.text);
+      if (configures(f) || (starts(f) && !files.some((x) => configures(x) && workloadOf(service, x.path) === workload))) {
+        const sites = [...f.text.matchAll(/\btopics: /g)];
+        const topics = sites.flatMap((m) => topicsIn(expressionAt(f.text, m.index + m[0].length), f.path, constants));
+        if (topics.length === 0) problems.push(`${service}/${f.path}: 소비자의 topics를 읽지 못했다`);
+        for (const t of topics) read.add(t);
+        add(workload, 'reads', topics);
+      }
+      // 그룹 이름 함수는 정한 파일이 아니라 쓰는 파일의 배포 단위에 붙는다
+      for (const m of f.text.matchAll(/\bconst (\w+) = \(env[^)]*\)(?:: string)? =>/g)) {
+        const templates = [...expressionAt(f.text, m.index + m[0].length).matchAll(/`(peaket\.[^`]*)`/g)].map((x) => x[1].replaceAll('${env}', '<env>'));
+        if (templates.length === 0) continue;
+        const users = files.filter((x) => new RegExp(`\\b${m[1]}\\(`).test(x.text));
+        if (users.length === 0) problems.push(`${service}/${f.path}: 그룹 ${m[1]}을 부르는 곳이 없다`);
+        for (const t of templates) {
+          if (t.includes('${')) backfillGroups.push(t.replace(/\$\{\w+\}/, '<tag>'));
+          else for (const u of users) add(workloadOf(service, u.path), 'groups', [t]);
+        }
+      }
+      const broadcast = (topics) => {
+        for (const t of topics) read.add(t);
+        add(workload, 'reads', topics);
+        add(workload, 'groups', topics.map((t) => `${service}-<pod>.${t}`));
+      };
+      const sync = /(?<!function )\bstartServiceControlSync\(/.exec(f.text);
+      if (sync) broadcast(/sessions: false/.test(expressionAt(f.text, sync.index + sync[0].length - 1)) ? ['control.settings'] : ['control.settings', 'control.sessions-terminated']);
+      if (/\bkafkaBroadcastSource\(/.test(f.text)) {
+        if (!/sessions: false/.test(f.text)) problems.push(`${service}/${f.path}: 방송형 소비가 읽는 토픽을 모른다`);
+        broadcast(['control.settings']);
+      }
+      for (const m of f.text.matchAll(/\btopic: ([\w.']+(?:-[\w']+)*),\s*(?:key|messages|message|record)\b/g)) {
+        // 형 선언(typeof X)은 값이 아니다
+        writes(topicsIn(m[1], f.path, constants));
+      }
+    }
+    for (const w of WRITES.filter((x) => x.service === service)) {
+      const f = files.find((x) => x.path === w.file);
+      const def = constants.get(w.constant)?.find((d) => d.path === w.file);
+      if (!f?.text.includes(w.evidence) || !def) problems.push(`${service}/${w.file}: ${w.constant}를 보내는 자리가 바뀌었다`);
+      else writes(topicsIn(def.expr, w.file, constants));
+    }
+    const mentioned = uniq(files.flatMap((f) => topicsIn(f.text, f.path, new Map()))).filter((t) => channels.has(t));
+    const known = MENTIONS[service] ?? {};
+    for (const t of mentioned) if (!read.has(t) && !written.has(t) && !(t in known)) problems.push(`${service}: 토픽 ${t}이 원본에 있는데 읽는지 쓰는지 모른다`);
+    for (const t of Object.keys(known)) if (!mentioned.includes(t) || read.has(t) || written.has(t)) problems.push(`${service}: MENTIONS의 ${t}이 이제 맞지 않는다`);
+  }
+  return { usage, problems, backfillGroups: uniq(backfillGroups) };
+}
+
+/** 목록에 없는 서비스가 Kafka 클라이언트를 쓰면 그 이름을 돌려준다 */
+export function unlistedServices(root = ROOT) {
+  return readdirSync(join(root, 'services'), { withFileTypes: true })
+    .filter((d) => d.isDirectory() && !SERVICES.includes(d.name) && !(d.name in NO_KAFKA))
+    .map((d) => d.name)
+    .filter((name) => {
+      try {
+        return filesOf(root, name).some((f) => /stream-worker'|createKafka(?:Producer|Consumer)|kafka-javascript|startServiceControlSync/.test(f.text));
+      } catch {
+        return false;
+      }
+    });
+}
+
+export const loadWorkloads = (root = ROOT) => parse(readFileSync(join(root, DATA), 'utf8')).mskIam.workloads;
+
+/** 코드가 쓰는데 선언에 없는 것(missing)과 선언에만 있는 것(unused). '배포 단위 종류 이름' 글자다 */
+export function compareAcl(usage, workloads) {
+  const byName = new Map(workloads.map((w) => [w.name, w]));
+  const missing = [];
+  const unused = [];
+  for (const [name, u] of usage) {
+    const w = byName.get(name);
+    if (!w) {
+      missing.push(`${name} 배포 단위`);
+      continue;
+    }
+    /** 그 자원을 담은 권한 문장이 그 동작을 모두 주는가 */
+    const allowed = (resource, actions) => w.mskRole.permissions.some((p) => p.resources.includes(resource) && actions.every((a) => p.actions.includes(`kafka-cluster:${a}`)));
+    for (const [kind, declared, actions] of [
+      ['읽기', w.readTopics, ['Connect', 'DescribeTopic', 'ReadData']],
+      ['쓰기', w.writeTopics, ['Connect', 'DescribeTopic', 'WriteData', 'WriteDataIdempotently']],
+    ]) {
+      const used = kind === '읽기' ? u.reads : u.writes;
+      for (const t of used) {
+        if (!declared.includes(t)) missing.push(`${name} ${kind} ${t}`);
+        else if (!allowed(`topic:${t}`, actions) || !allowed(`cluster:${clusterOf(t)}`, actions)) missing.push(`${name} ${kind} ${t} 동작`);
+      }
+      for (const t of declared) if (!used.includes(t)) unused.push(`${name} ${kind} ${t}`);
+    }
+    for (const g of u.groups) {
+      if (!w.consumerGroups.includes(g)) missing.push(`${name} 그룹 ${g}`);
+      // 그룹에 들어가려면 AlterGroup이 있어야 한다(Kafka의 READ GROUP에 해당한다)
+      else if (!allowed(`group:${g}`, ['DescribeGroup', 'AlterGroup'])) missing.push(`${name} 그룹 ${g} 동작`);
+    }
+    // 읽기만 하는 토픽에 쓰기 동작이, 쓰기만 하는 토픽에 읽기 동작이 함께 열린 문장
+    for (const p of w.mskRole.permissions) {
+      for (const t of p.resources.filter((x) => x.startsWith('topic:')).map((x) => x.slice(6))) {
+        if (p.actions.includes('kafka-cluster:WriteData') && !w.writeTopics.includes(t)) unused.push(`${name} 쓰기 동작 ${t}`);
+        if (p.actions.includes('kafka-cluster:ReadData') && !w.readTopics.includes(t)) unused.push(`${name} 읽기 동작 ${t}`);
+      }
+    }
+    for (const g of w.consumerGroups) if (!u.groups.includes(g)) unused.push(`${name} 그룹 ${g}`);
+  }
+  // 우리 원본이 아닌 배포 단위(Schema Registry)는 견주지 않는다
+  for (const w of workloads) if (!usage.has(w.name) && w.kind !== 'registry') unused.push(`${w.name} 배포 단위`);
+  return { missing: missing.sort(), unused: unused.sort() };
+}
+
+const HEAD = '생성 파일이다. 손으로 고치지 않는다(원천 deploy/data/peaket-data.yaml mskIam, node tools/ci/kafka-acl.mjs --write)';
+const snake = (name) => name.replaceAll('-', '_');
+
+/** infra/modules/msk-iam의 세 파일. kept는 지금 계획에서 이어받는 칸(Pod Identity 동작·조사용 라벨 키)이다 */
+export function renderInfra(workloads, kept) {
+  const podActions = new Map((kept.workloads ?? []).map((w) => [w.name, w.podIdentityActions ?? []]));
+  const short = (a) => a.replace('kafka-cluster:', '');
+  const plan = {
+    $comment: `PEAKET 워크로드별 MSK IAM 역할 계획(기능 F-09-4, HOT-440, docs/devops.md §9.4·D-T30). 토픽·소비자 그룹 권한은 MSK 전용 역할에만 두고, Pod Identity 역할에는 kafka-cluster 권한을 두지 않는다. 실제 역할 생성은 AWS 계정 뒤(미실행). ${HEAD}. podIdentityActions와 invRefKeys만 여기서 고친다.`,
+    workloads: workloads.map((w) => {
+      const clusters = {};
+      for (const p of w.mskRole.permissions) {
+        const own = p.resources.filter((r) => r.startsWith('cluster:')).map((r) => r.slice(8));
+        const topics = p.resources.filter((r) => r.startsWith('topic:')).map((r) => r.slice(6));
+        const groups = p.resources.filter((r) => r.startsWith('group:')).map((r) => r.slice(6));
+        const at = (t) => (own.length === 1 ? own[0] : clusterOf(t));
+        for (const topic of topics) {
+          const actions = ['Connect', 'DescribeTopic', ...(w.readTopics.includes(topic) ? ['ReadData'] : []), ...(w.writeTopics.includes(topic) ? ['WriteData', 'WriteDataIdempotently'] : [])].filter((a) => p.actions.map(short).includes(a));
+          (clusters[at(topic)] ??= []).push({ topic, actions });
+        }
+        // 그룹은 그 문장의 클러스터마다 적는다(두 클러스터를 읽는 작업자는 클러스터마다 같은 이름의 그룹을 쓴다)
+        for (const c of own) for (const group of groups) (clusters[c] ??= []).push({ group, actions: ['Connect', 'DescribeGroup', 'AlterGroup'].filter((a) => p.actions.map(short).includes(a)) });
+      }
+      return {
+        name: w.name,
+        podIdentityRole: w.podIdentityRole.name,
+        mskRole: w.mskRole.name,
+        trust: { principal: `pod-identity:${w.podIdentityRole.name}`, actions: ['sts:AssumeRole'] },
+        sessionName: `${w.name}-{env}`,
+        podIdentityActions: podActions.get(w.name) ?? [],
+        clusters,
+      };
+    }),
+    ...(kept.invRefKeys ? { invRefKeys: kept.invRefKeys } : {}),
+  };
+  const arn = (type, cluster, name) => `"arn:aws:kafka:\${var.region}:\${var.account_id}:${type}/${cluster}/*/${name}"`;
+  const statement = (actions, resources) => ['      {', '        Effect = "Allow"', `        Action = [${actions.map((a) => `"kafka-cluster:${a}"`).join(', ')}]`, '        Resource = [', ...resources.map((r) => `          ${r},`), '        ]', '      },'].join('\n');
+  const main = [
+    `# ${HEAD}.`,
+    '# 토픽·그룹 권한은 이름마다 하나씩 준다. ARN의 별표는 클러스터의 고유 번호(만들 때 정해짐) 자리다.',
+    'locals {',
+    '  iam = jsondecode(file("${path.module}/iam-plan.json"))',
+    '}',
+    ...plan.workloads.flatMap((w) => {
+      const s = snake(w.name);
+      const statements = Object.entries(w.clusters).flatMap(([cluster, entries]) => {
+        const byActions = new Map();
+        for (const e of entries) {
+          const k = e.actions.join();
+          byActions.set(k, { actions: e.actions, resources: [...(byActions.get(k)?.resources ?? []), e.topic ? arn('topic', cluster, e.topic) : arn('group', cluster, e.group)] });
+        }
+        return [...byActions.values()].map((x) => statement(x.actions, x.resources));
+      });
+      const role = (kind, name, principal, action) => ['', `resource "aws_iam_role" "${s}_${kind}" {`, `  name = "${name}"`, '  assume_role_policy = jsonencode({', '    Version = "2012-10-17"', '    Statement = [{', '      Effect    = "Allow"', `      Principal = ${principal}`, `      Action    = ${action}`, '    }]', '  })', '}'];
+      return [
+        ...role('pod_identity', w.podIdentityRole, '{ Service = "pods.eks.amazonaws.com" }', '["sts:AssumeRole", "sts:TagSession"]'),
+        ...role('msk', w.mskRole, `{ AWS = "arn:aws:iam::\${var.account_id}:role/${w.podIdentityRole}" }`, '"sts:AssumeRole"'),
+        '',
+        `resource "aws_iam_policy" "${s}_msk" {`,
+        `  name = "${w.mskRole}-policy"`,
+        '  policy = jsonencode({',
+        '    Version = "2012-10-17"',
+        '    Statement = [',
+        ...statements,
+        '    ]',
+        '  })',
+        '}',
+        '',
+        `resource "aws_iam_role_policy_attachment" "${s}_msk" {`,
+        `  role       = aws_iam_role.${s}_msk.name`,
+        `  policy_arn = aws_iam_policy.${s}_msk.arn`,
+        '}',
+      ];
+    }),
+    '',
+  ].join('\n');
+  const width = Math.max(...plan.workloads.map((w) => w.name.length));
+  const map = (kind) => plan.workloads.map((w) => `    ${w.name.padEnd(width)} = aws_iam_role.${snake(w.name)}_${kind}.arn`);
+  const outputs = [
+    `# ${HEAD}.`,
+    'output "pod_identity_role_arns" {',
+    '  description = "워크로드 → Pod Identity 역할 ARN. EKS Pod Identity 연결은 스택(F-09-1)이 만든다."',
+    '  value = {',
+    ...map('pod_identity'),
+    '  }',
+    '}',
+    '',
+    'output "msk_role_arns" {',
+    '  description = "워크로드 → MSK 전용 역할 ARN. 앱은 이 역할만 맡고 고정 세션 이름을 쓴다(D-T30 ②)."',
+    '  value = {',
+    ...map('msk'),
+    '  }',
+    '}',
+    '',
+    'output "msk_session_names" {',
+    '  description = "워크로드 → 고정 세션 이름. `<워크로드>-<환경>` 꼴이며 앱 환경 값이 같은 값을 쓴다."',
+    '  value       = { for workload in jsondecode(file("${path.module}/iam-plan.json")).workloads : workload.name => replace(workload.sessionName, "{env}", var.environment) }',
+    '}',
+    '',
+  ].join('\n');
+  return { 'iam-plan.json': `${JSON.stringify(plan, null, 2)}\n`, 'main.tf': main, 'outputs.tf': outputs };
+}
+
+export const infraFiles = (root = ROOT) => renderInfra(loadWorkloads(root), JSON.parse(readFileSync(join(root, MODULE, 'iam-plan.json'), 'utf8')));
+
+if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.url)) {
+  const { usage, problems, backfillGroups } = kafkaUsage();
+  if (process.argv.includes('--usage')) {
+    for (const [name, u] of [...usage].sort()) console.log(`${name}\n  읽기 ${u.reads.join(', ') || '없음'}\n  쓰기 ${u.writes.join(', ') || '없음'}\n  그룹 ${u.groups.join(', ') || '없음'}`);
+    console.log(`다시 채우기 때만 쓰는 그룹: ${backfillGroups.join(', ') || '없음'}`);
+  }
+  if (process.argv.includes('--write')) for (const [name, text] of Object.entries(infraFiles())) writeFileSync(join(ROOT, MODULE, name), text);
+  const { missing, unused } = compareAcl(usage, loadWorkloads());
+  const surprise = unused.filter((u) => !(u in KNOWN_UNUSED));
+  const stale = Object.keys(KNOWN_UNUSED).filter((u) => !unused.includes(u));
+  const drift = Object.entries(infraFiles()).filter(([name, text]) => readFileSync(join(ROOT, MODULE, name), 'utf8').replaceAll('\r\n', '\n') !== text).map(([name]) => `${MODULE}/${name}`);
+  const lines = [
+    ...unlistedServices().map((s) => `Kafka를 쓰는데 목록에 없는 서비스: ${s}`),
+    ...problems,
+    ...missing.map((m) => `권한 없음: ${m}`),
+    ...surprise.map((m) => `쓰지 않는 권한: ${m}`),
+    ...stale.map((m) => `KNOWN_UNUSED가 낡았다: ${m}`),
+    ...drift.map((m) => `원천과 다르다(--write): ${m}`),
+  ];
+  for (const l of lines) console.error(l);
+  console.log(lines.length === 0 ? 'kafka-acl: 코드와 권한 선언이 같다' : `kafka-acl: ${lines.length}건이 어긋난다`);
+  process.exit(lines.length === 0 ? 0 : 1);
+}

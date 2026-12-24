@@ -353,12 +353,16 @@ mskIam:
           principal: peaket-purchase-svc
           action: sts:AssumeRole
         permissions:
-          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup]
-            resources: [cluster:trade-control, topic:trade.payments, topic:trade.seats, group:peaket.purchase-svc-hold-ledger.<env>, group:peaket.purchase-svc-order-saga.<env>]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
+            resources: [cluster:trade-control, topic:trade.payments, topic:trade.seats, topic:identity.accounts-merged, group:peaket.purchase-svc-account-merge.<env>, group:peaket.purchase-svc-hold-ledger.<env>, group:peaket.purchase-svc-order-saga.<env>]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
+            resources: [cluster:trade-control, topic:control.settings, topic:control.sessions-terminated, group:purchase-svc-<pod>.control.settings, group:purchase-svc-<pod>.control.sessions-terminated]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:WriteData, kafka-cluster:WriteDataIdempotently]
+            resources: [cluster:telemetry, topic:telemetry.behavior, topic:telemetry.purchase]
       sessionName: purchase-svc-<env>
-      writeTopics: []
-      readTopics: [trade.payments, trade.seats]
-      consumerGroups: [peaket.purchase-svc-hold-ledger.<env>, peaket.purchase-svc-order-saga.<env>]
+      writeTopics: [telemetry.behavior, telemetry.purchase]
+      readTopics: [trade.payments, trade.seats, identity.accounts-merged, control.settings, control.sessions-terminated]
+      consumerGroups: [peaket.purchase-svc-hold-ledger.<env>, peaket.purchase-svc-order-saga.<env>, peaket.purchase-svc-account-merge.<env>, purchase-svc-<pod>.control.settings, purchase-svc-<pod>.control.sessions-terminated]
     - name: queue-svc
       kind: api
       podIdentityRole:
@@ -370,12 +374,14 @@ mskIam:
           principal: peaket-queue-svc
           action: sts:AssumeRole
         permissions:
-          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:WriteData, kafka-cluster:WriteDataIdempotently, kafka-cluster:DescribeGroup]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:WriteData, kafka-cluster:WriteDataIdempotently, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
             resources: [cluster:trade-control, cluster:telemetry, topic:trade.purchase-sessions, topic:identity.accounts-withdrawn, topic:trade.seats, topic:support.cases-requested, topic:telemetry.queue, group:peaket.queue-svc.<env>]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
+            resources: [cluster:trade-control, topic:control.settings, topic:control.sessions-terminated, group:queue-svc-<pod>.control.settings, group:queue-svc-<pod>.control.sessions-terminated]
       sessionName: queue-svc-<env>
       writeTopics: [support.cases-requested, telemetry.queue]
-      readTopics: [trade.purchase-sessions, identity.accounts-withdrawn, trade.seats]
-      consumerGroups: [peaket.queue-svc.<env>]
+      readTopics: [trade.purchase-sessions, identity.accounts-withdrawn, trade.seats, control.settings, control.sessions-terminated]
+      consumerGroups: [peaket.queue-svc.<env>, queue-svc-<pod>.control.settings, queue-svc-<pod>.control.sessions-terminated]
     - name: core-svc
       kind: api
       podIdentityRole:
@@ -387,12 +393,14 @@ mskIam:
           principal: peaket-core-svc
           action: sts:AssumeRole
         permissions:
-          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup]
-            resources: [cluster:trade-control, topic:identity.accounts-withdrawn, topic:identity.new-device-logins, topic:trade.orders, topic:trade.settlements, topic:trade.tickets, group:peaket.core-svc.<env>]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
+            resources: [cluster:trade-control, topic:identity.accounts-withdrawn, topic:identity.new-device-logins, topic:trade.orders, topic:trade.settlements, topic:trade.tickets, topic:identity.accounts-merged, topic:identity.login-methods-changed, topic:trade.seats, group:peaket.core-svc-notify.<env>, group:peaket.core-svc.<env>]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
+            resources: [cluster:trade-control, topic:control.settings, topic:control.sessions-terminated, group:core-svc-<pod>.control.settings, group:core-svc-<pod>.control.sessions-terminated]
       sessionName: core-svc-<env>
       writeTopics: []
-      readTopics: [identity.accounts-withdrawn, identity.new-device-logins, trade.orders, trade.settlements, trade.tickets]
-      consumerGroups: [peaket.core-svc.<env>]
+      readTopics: [identity.accounts-withdrawn, identity.new-device-logins, trade.orders, trade.settlements, trade.tickets, identity.accounts-merged, identity.login-methods-changed, trade.seats, control.settings, control.sessions-terminated]
+      consumerGroups: [peaket.core-svc.<env>, peaket.core-svc-notify.<env>, core-svc-<pod>.control.settings, core-svc-<pod>.control.sessions-terminated]
     - name: ops-svc
       kind: api
       podIdentityRole:
@@ -404,12 +412,14 @@ mskIam:
           principal: peaket-ops-svc
           action: sts:AssumeRole
         permissions:
-          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup]
-            resources: [cluster:trade-control, topic:audit.data-accessed, group:peaket.ops-svc-data-access.<env>]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
+            resources: [cluster:trade-control, topic:audit.data-accessed, topic:ops.command-events, topic:support.cases-requested, group:peaket.ops-svc.<env>, group:peaket.ops-svc-data-access.<env>]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
+            resources: [cluster:trade-control, topic:control.settings, topic:control.sessions-terminated, group:ops-svc-<pod>.control.settings, group:ops-svc-<pod>.control.sessions-terminated]
       sessionName: ops-svc-<env>
       writeTopics: []
-      readTopics: [audit.data-accessed]
-      consumerGroups: [peaket.ops-svc-data-access.<env>]
+      readTopics: [audit.data-accessed, ops.command-events, support.cases-requested, control.settings, control.sessions-terminated]
+      consumerGroups: [peaket.ops-svc-data-access.<env>, peaket.ops-svc.<env>, ops-svc-<pod>.control.settings, ops-svc-<pod>.control.sessions-terminated]
     - name: trust-svc
       kind: api
       podIdentityRole:
@@ -421,9 +431,9 @@ mskIam:
           principal: peaket-trust-svc
           action: sts:AssumeRole
         permissions:
-          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
             resources: [cluster:trade-control, topic:control.settings, group:trust-svc-<pod>.control.settings]
-          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:WriteData, kafka-cluster:WriteDataIdempotently, kafka-cluster:DescribeGroup]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:WriteData, kafka-cluster:WriteDataIdempotently, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
             resources: [cluster:telemetry, topic:telemetry.behavior, topic:telemetry.trust-verdicts, topic:telemetry.trust-candidates, group:peaket.trust-svc.reassess.<env>]
       sessionName: trust-svc-<env>
       writeTopics: [telemetry.behavior, telemetry.trust-verdicts]
@@ -440,7 +450,7 @@ mskIam:
           principal: peaket-identity-svc
           action: sts:AssumeRole
         permissions:
-          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
             resources: [cluster:trade-control, topic:control.settings, topic:control.sessions-terminated, group:identity-svc-<pod>.control.settings, group:identity-svc-<pod>.control.sessions-terminated]
       sessionName: identity-svc-<env>
       writeTopics: []
@@ -457,7 +467,7 @@ mskIam:
           principal: peaket-payment-svc
           action: sts:AssumeRole
         permissions:
-          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
             resources: [cluster:trade-control, topic:control.settings, topic:control.sessions-terminated, group:payment-svc-<pod>.control.settings, group:payment-svc-<pod>.control.sessions-terminated]
       sessionName: payment-svc-<env>
       writeTopics: []
@@ -474,7 +484,7 @@ mskIam:
           principal: peaket-ticket-svc
           action: sts:AssumeRole
         permissions:
-          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
             resources: [cluster:trade-control, topic:control.settings, topic:control.sessions-terminated, group:ticket-svc-<pod>.control.settings, group:ticket-svc-<pod>.control.sessions-terminated]
       sessionName: ticket-svc-<env>
       writeTopics: []
@@ -491,7 +501,7 @@ mskIam:
           principal: peaket-realtime-gw
           action: sts:AssumeRole
         permissions:
-          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
             resources: [cluster:trade-control, topic:control.settings, group:realtime-gw-<pod>.control.settings]
       sessionName: realtime-gw-<env>
       writeTopics: []
@@ -508,7 +518,7 @@ mskIam:
           principal: peaket-admission-ctrl
           action: sts:AssumeRole
         permissions:
-          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
             resources: [cluster:trade-control, topic:control.settings, group:admission-ctrl-<pod>.control.settings]
       sessionName: admission-ctrl-<env>
       writeTopics: []
@@ -526,11 +536,13 @@ mskIam:
           action: sts:AssumeRole
         permissions:
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:WriteData, kafka-cluster:WriteDataIdempotently]
-            resources: [cluster:trade-control, topic:audit.data-accessed]
+            resources: [cluster:trade-control, topic:audit.data-accessed, topic:support.cases-requested]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
+            resources: [cluster:trade-control, topic:control.settings, group:core-svc-<pod>.control.settings]
       sessionName: core-svc-outbox-relay-<env>
-      writeTopics: [audit.data-accessed]
-      readTopics: []
-      consumerGroups: []
+      writeTopics: [audit.data-accessed, support.cases-requested]
+      readTopics: [control.settings]
+      consumerGroups: [core-svc-<pod>.control.settings]
     - name: identity-svc-outbox-relay
       kind: relay
       podIdentityRole:
@@ -599,6 +611,23 @@ mskIam:
       writeTopics: [trade.tickets]
       readTopics: []
       consumerGroups: []
+    - name: ops-svc-bot-sample
+      kind: worker
+      podIdentityRole:
+        name: peaket-ops-svc-bot-sample
+        kafkaActions: []
+      mskRole:
+        name: peaket-msk-ops-svc-bot-sample
+        trust:
+          principal: peaket-ops-svc-bot-sample
+          action: sts:AssumeRole
+        permissions:
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
+            resources: [cluster:telemetry, topic:telemetry.trust-verdicts, topic:telemetry.queue, group:peaket.ops-svc-bot-sample.<env>]
+      sessionName: ops-svc-bot-sample-<env>
+      writeTopics: []
+      readTopics: [telemetry.trust-verdicts, telemetry.queue]
+      consumerGroups: [peaket.ops-svc-bot-sample.<env>]
     - name: ops-rt
       kind: worker
       podIdentityRole:
@@ -610,7 +639,7 @@ mskIam:
           principal: peaket-ops-rt
           action: sts:AssumeRole
         permissions:
-          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
             resources: [cluster:trade-control, cluster:telemetry, topic:trade.orders, topic:trade.payments, topic:trade.seats, topic:trade.tickets, topic:telemetry.queue, topic:telemetry.purchase, topic:telemetry.trust-verdicts, group:peaket.ops-rt.<env>]
       sessionName: ops-rt-<env>
       writeTopics: []
@@ -627,11 +656,11 @@ mskIam:
           principal: peaket-analytics-ingest
           action: sts:AssumeRole
         permissions:
-          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup]
-            resources: [cluster:trade-control, cluster:telemetry, topic:trade.orders, topic:trade.payments, topic:trade.seats, topic:trade.tickets, topic:trade.purchase-sessions, topic:trade.settlements, topic:identity.accounts-merged, topic:telemetry.queue, topic:telemetry.purchase, topic:telemetry.trust-verdicts, group:peaket.analytics-ingest.<env>]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
+            resources: [cluster:trade-control, cluster:telemetry, topic:trade.orders, topic:trade.payments, topic:trade.seats, topic:trade.tickets, topic:trade.purchase-sessions, topic:trade.settlements, topic:control.settings, topic:identity.accounts-merged, topic:telemetry.queue, topic:telemetry.purchase, topic:telemetry.trust-verdicts, group:peaket.analytics-ingest.<env>]
       sessionName: analytics-ingest-<env>
       writeTopics: []
-      readTopics: [trade.orders, trade.payments, trade.seats, trade.tickets, trade.purchase-sessions, trade.settlements, identity.accounts-merged, telemetry.queue, telemetry.purchase, telemetry.trust-verdicts]
+      readTopics: [trade.orders, trade.payments, trade.seats, trade.tickets, trade.purchase-sessions, trade.settlements, identity.accounts-merged, telemetry.queue, telemetry.purchase, telemetry.trust-verdicts, control.settings]
       consumerGroups: [peaket.analytics-ingest.<env>]
     - name: inv-ingest
       kind: worker
@@ -644,12 +673,12 @@ mskIam:
           principal: peaket-inv-ingest
           action: sts:AssumeRole
         permissions:
-          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup]
-            resources: [cluster:trade-control, cluster:telemetry, topic:trade.orders, topic:trade.payments, topic:trade.seats, topic:trade.tickets, topic:trade.purchase-sessions, topic:telemetry.queue, topic:telemetry.purchase, topic:telemetry.trust-verdicts, topic:telemetry.behavior, topic:investigation.requests, group:inv-ingest]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
+            resources: [cluster:trade-control, cluster:telemetry, topic:trade.orders, topic:trade.payments, topic:trade.seats, topic:trade.tickets, topic:trade.purchase-sessions, topic:telemetry.queue, topic:telemetry.purchase, topic:telemetry.trust-verdicts, topic:telemetry.behavior, topic:investigation.requests, group:peaket.inv-ingest.<env>, group:inv-ingest]
       sessionName: inv-ingest-<env>
       writeTopics: []
       readTopics: [trade.orders, trade.payments, trade.seats, trade.tickets, trade.purchase-sessions, telemetry.queue, telemetry.purchase, telemetry.trust-verdicts, telemetry.behavior, investigation.requests]
-      consumerGroups: [inv-ingest]
+      consumerGroups: [inv-ingest, peaket.inv-ingest.<env>]
     - name: trust-reassess
       kind: worker
       podIdentityRole:
@@ -661,7 +690,7 @@ mskIam:
           principal: peaket-trust-reassess
           action: sts:AssumeRole
         permissions:
-          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:WriteData, kafka-cluster:WriteDataIdempotently, kafka-cluster:DescribeGroup]
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:WriteData, kafka-cluster:WriteDataIdempotently, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
             resources: [cluster:telemetry, topic:telemetry.behavior, topic:telemetry.trust-candidates, group:peaket.trust-reassess.<env>]
       sessionName: trust-reassess-<env>
       writeTopics: [telemetry.trust-candidates]

@@ -44,20 +44,52 @@ workloads:
             - kafka-cluster:DescribeTopic
             - kafka-cluster:ReadData
             - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
           resources:
             - cluster:trade-control
             - topic:trade.payments
             - topic:trade.seats
+            - topic:identity.accounts-merged
+            - group:peaket.purchase-svc-account-merge.<env>
             - group:peaket.purchase-svc-hold-ledger.<env>
             - group:peaket.purchase-svc-order-saga.<env>
+        - actions:
+            - kafka-cluster:Connect
+            - kafka-cluster:DescribeTopic
+            - kafka-cluster:ReadData
+            - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
+          resources:
+            - cluster:trade-control
+            - topic:control.settings
+            - topic:control.sessions-terminated
+            - group:purchase-svc-<pod>.control.settings
+            - group:purchase-svc-<pod>.control.sessions-terminated
+        - actions:
+            - kafka-cluster:Connect
+            - kafka-cluster:DescribeTopic
+            - kafka-cluster:WriteData
+            - kafka-cluster:WriteDataIdempotently
+          resources:
+            - cluster:telemetry
+            - topic:telemetry.behavior
+            - topic:telemetry.purchase
     sessionName: purchase-svc-<env>
-    writeTopics: []
+    writeTopics:
+      - telemetry.behavior
+      - telemetry.purchase
     readTopics:
       - trade.payments
       - trade.seats
+      - identity.accounts-merged
+      - control.settings
+      - control.sessions-terminated
     consumerGroups:
       - peaket.purchase-svc-hold-ledger.<env>
       - peaket.purchase-svc-order-saga.<env>
+      - peaket.purchase-svc-account-merge.<env>
+      - purchase-svc-<pod>.control.settings
+      - purchase-svc-<pod>.control.sessions-terminated
   - name: queue-svc
     kind: api
     podIdentityRole:
@@ -76,6 +108,7 @@ workloads:
             - kafka-cluster:WriteData
             - kafka-cluster:WriteDataIdempotently
             - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
           resources:
             - cluster:trade-control
             - cluster:telemetry
@@ -85,6 +118,18 @@ workloads:
             - topic:support.cases-requested
             - topic:telemetry.queue
             - group:peaket.queue-svc.<env>
+        - actions:
+            - kafka-cluster:Connect
+            - kafka-cluster:DescribeTopic
+            - kafka-cluster:ReadData
+            - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
+          resources:
+            - cluster:trade-control
+            - topic:control.settings
+            - topic:control.sessions-terminated
+            - group:queue-svc-<pod>.control.settings
+            - group:queue-svc-<pod>.control.sessions-terminated
     sessionName: queue-svc-<env>
     writeTopics:
       - support.cases-requested
@@ -93,8 +138,12 @@ workloads:
       - trade.purchase-sessions
       - identity.accounts-withdrawn
       - trade.seats
+      - control.settings
+      - control.sessions-terminated
     consumerGroups:
       - peaket.queue-svc.<env>
+      - queue-svc-<pod>.control.settings
+      - queue-svc-<pod>.control.sessions-terminated
   - name: core-svc
     kind: api
     podIdentityRole:
@@ -111,6 +160,7 @@ workloads:
             - kafka-cluster:DescribeTopic
             - kafka-cluster:ReadData
             - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
           resources:
             - cluster:trade-control
             - topic:identity.accounts-withdrawn
@@ -118,7 +168,23 @@ workloads:
             - topic:trade.orders
             - topic:trade.settlements
             - topic:trade.tickets
+            - topic:identity.accounts-merged
+            - topic:identity.login-methods-changed
+            - topic:trade.seats
+            - group:peaket.core-svc-notify.<env>
             - group:peaket.core-svc.<env>
+        - actions:
+            - kafka-cluster:Connect
+            - kafka-cluster:DescribeTopic
+            - kafka-cluster:ReadData
+            - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
+          resources:
+            - cluster:trade-control
+            - topic:control.settings
+            - topic:control.sessions-terminated
+            - group:core-svc-<pod>.control.settings
+            - group:core-svc-<pod>.control.sessions-terminated
     sessionName: core-svc-<env>
     writeTopics: []
     readTopics:
@@ -127,8 +193,16 @@ workloads:
       - trade.orders
       - trade.settlements
       - trade.tickets
+      - identity.accounts-merged
+      - identity.login-methods-changed
+      - trade.seats
+      - control.settings
+      - control.sessions-terminated
     consumerGroups:
       - peaket.core-svc.<env>
+      - peaket.core-svc-notify.<env>
+      - core-svc-<pod>.control.settings
+      - core-svc-<pod>.control.sessions-terminated
   - name: ops-svc
     kind: api
     podIdentityRole:
@@ -145,16 +219,39 @@ workloads:
             - kafka-cluster:DescribeTopic
             - kafka-cluster:ReadData
             - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
           resources:
             - cluster:trade-control
             - topic:audit.data-accessed
+            - topic:ops.command-events
+            - topic:support.cases-requested
+            - group:peaket.ops-svc.<env>
             - group:peaket.ops-svc-data-access.<env>
+        - actions:
+            - kafka-cluster:Connect
+            - kafka-cluster:DescribeTopic
+            - kafka-cluster:ReadData
+            - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
+          resources:
+            - cluster:trade-control
+            - topic:control.settings
+            - topic:control.sessions-terminated
+            - group:ops-svc-<pod>.control.settings
+            - group:ops-svc-<pod>.control.sessions-terminated
     sessionName: ops-svc-<env>
     writeTopics: []
     readTopics:
       - audit.data-accessed
+      - ops.command-events
+      - support.cases-requested
+      - control.settings
+      - control.sessions-terminated
     consumerGroups:
       - peaket.ops-svc-data-access.<env>
+      - peaket.ops-svc.<env>
+      - ops-svc-<pod>.control.settings
+      - ops-svc-<pod>.control.sessions-terminated
   - name: trust-svc
     kind: api
     podIdentityRole:
@@ -171,6 +268,7 @@ workloads:
             - kafka-cluster:DescribeTopic
             - kafka-cluster:ReadData
             - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
           resources:
             - cluster:trade-control
             - topic:control.settings
@@ -182,6 +280,7 @@ workloads:
             - kafka-cluster:WriteData
             - kafka-cluster:WriteDataIdempotently
             - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
           resources:
             - cluster:telemetry
             - topic:telemetry.behavior
@@ -214,6 +313,7 @@ workloads:
             - kafka-cluster:DescribeTopic
             - kafka-cluster:ReadData
             - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
           resources:
             - cluster:trade-control
             - topic:control.settings
@@ -244,6 +344,7 @@ workloads:
             - kafka-cluster:DescribeTopic
             - kafka-cluster:ReadData
             - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
           resources:
             - cluster:trade-control
             - topic:control.settings
@@ -274,6 +375,7 @@ workloads:
             - kafka-cluster:DescribeTopic
             - kafka-cluster:ReadData
             - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
           resources:
             - cluster:trade-control
             - topic:control.settings
@@ -304,6 +406,7 @@ workloads:
             - kafka-cluster:DescribeTopic
             - kafka-cluster:ReadData
             - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
           resources:
             - cluster:trade-control
             - topic:control.settings
@@ -330,6 +433,7 @@ workloads:
             - kafka-cluster:DescribeTopic
             - kafka-cluster:ReadData
             - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
           resources:
             - cluster:trade-control
             - topic:control.settings
@@ -359,11 +463,25 @@ workloads:
           resources:
             - cluster:trade-control
             - topic:audit.data-accessed
+            - topic:support.cases-requested
+        - actions:
+            - kafka-cluster:Connect
+            - kafka-cluster:DescribeTopic
+            - kafka-cluster:ReadData
+            - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
+          resources:
+            - cluster:trade-control
+            - topic:control.settings
+            - group:core-svc-<pod>.control.settings
     sessionName: core-svc-outbox-relay-<env>
     writeTopics:
       - audit.data-accessed
-    readTopics: []
-    consumerGroups: []
+      - support.cases-requested
+    readTopics:
+      - control.settings
+    consumerGroups:
+      - core-svc-<pod>.control.settings
   - name: identity-svc-outbox-relay
     kind: relay
     podIdentityRole:
@@ -472,6 +590,35 @@ workloads:
       - trade.tickets
     readTopics: []
     consumerGroups: []
+  - name: ops-svc-bot-sample
+    kind: worker
+    podIdentityRole:
+      name: peaket-ops-svc-bot-sample
+      kafkaActions: []
+    mskRole:
+      name: peaket-msk-ops-svc-bot-sample
+      trust:
+        principal: peaket-ops-svc-bot-sample
+        action: sts:AssumeRole
+      permissions:
+        - actions:
+            - kafka-cluster:Connect
+            - kafka-cluster:DescribeTopic
+            - kafka-cluster:ReadData
+            - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
+          resources:
+            - cluster:telemetry
+            - topic:telemetry.trust-verdicts
+            - topic:telemetry.queue
+            - group:peaket.ops-svc-bot-sample.<env>
+    sessionName: ops-svc-bot-sample-<env>
+    writeTopics: []
+    readTopics:
+      - telemetry.trust-verdicts
+      - telemetry.queue
+    consumerGroups:
+      - peaket.ops-svc-bot-sample.<env>
   - name: ops-rt
     kind: worker
     podIdentityRole:
@@ -488,6 +635,7 @@ workloads:
             - kafka-cluster:DescribeTopic
             - kafka-cluster:ReadData
             - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
           resources:
             - cluster:trade-control
             - cluster:telemetry
@@ -527,6 +675,7 @@ workloads:
             - kafka-cluster:DescribeTopic
             - kafka-cluster:ReadData
             - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
           resources:
             - cluster:trade-control
             - cluster:telemetry
@@ -536,6 +685,7 @@ workloads:
             - topic:trade.tickets
             - topic:trade.purchase-sessions
             - topic:trade.settlements
+            - topic:control.settings
             - topic:identity.accounts-merged
             - topic:telemetry.queue
             - topic:telemetry.purchase
@@ -554,6 +704,7 @@ workloads:
       - telemetry.queue
       - telemetry.purchase
       - telemetry.trust-verdicts
+      - control.settings
     consumerGroups:
       - peaket.analytics-ingest.<env>
   - name: inv-ingest
@@ -572,6 +723,7 @@ workloads:
             - kafka-cluster:DescribeTopic
             - kafka-cluster:ReadData
             - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
           resources:
             - cluster:trade-control
             - cluster:telemetry
@@ -585,6 +737,7 @@ workloads:
             - topic:telemetry.trust-verdicts
             - topic:telemetry.behavior
             - topic:investigation.requests
+            - group:peaket.inv-ingest.<env>
             - group:inv-ingest
     sessionName: inv-ingest-<env>
     writeTopics: []
@@ -601,6 +754,7 @@ workloads:
       - investigation.requests
     consumerGroups:
       - inv-ingest
+      - peaket.inv-ingest.<env>
   - name: trust-reassess
     kind: worker
     podIdentityRole:
@@ -619,6 +773,7 @@ workloads:
             - kafka-cluster:WriteData
             - kafka-cluster:WriteDataIdempotently
             - kafka-cluster:DescribeGroup
+            - kafka-cluster:AlterGroup
           resources:
             - cluster:telemetry
             - topic:telemetry.behavior

@@ -178,7 +178,8 @@ test('D-T30 ⑤ 워크로드마다 MSK 전용 역할과 고정 세션 이름이 
   }
 
   // 요청 처리 파드에는 Outbox 쓰기 권한을 주지 않는다(docs/data.md:3164).
-  assert.deepEqual(byName.get('purchase-svc').writeTopics, []);
+  // purchase-svc 파드가 바로 보내는 것은 텔레메트리 둘뿐이다(asyncapi telemetry.purchase·telemetry.behavior)
+  assert.deepEqual([...byName.get('purchase-svc').writeTopics].sort(), ['telemetry.behavior', 'telemetry.purchase']);
   assert.deepEqual(byName.get('core-svc').writeTopics, []);
   assert.deepEqual(byName.get('ops-svc').writeTopics, []);
   assert.equal(byName.get('purchase-svc').sessionName, 'purchase-svc-<env>');
@@ -821,7 +822,7 @@ test('INF020-KAFKA ② 여섯 워크로드의 MSK IAM 역할·제어 토픽·파
     for (const cluster of want.clusters) assert.ok(resources.includes(`cluster:${cluster}`), `${name}: cluster:${cluster}`);
     for (const topic of [...want.readTopics, ...want.writeTopics]) assert.ok(resources.includes(`topic:${topic}`), `${name}: topic:${topic}`);
     for (const group of want.consumerGroups) assert.ok(resources.includes(`group:${group}`), `${name}: group:${group}`);
-    for (const action of ['kafka-cluster:Connect', 'kafka-cluster:DescribeTopic', 'kafka-cluster:ReadData', 'kafka-cluster:DescribeGroup']) {
+    for (const action of ['kafka-cluster:Connect', 'kafka-cluster:DescribeTopic', 'kafka-cluster:ReadData', 'kafka-cluster:DescribeGroup', 'kafka-cluster:AlterGroup']) {
       assert.ok(actions.has(action), `${name}에 ${action} 권한이 없다`);
     }
     if (want.writeTopics.length > 0) {

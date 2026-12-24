@@ -71,6 +71,7 @@ const REQUIRED_WORKLOADS = [
   'realtime-gw',
   'admission-ctrl',
   'schema-registry',
+  'ops-svc-bot-sample',
   'ops-rt',
   'analytics-ingest',
   'inv-ingest',
@@ -348,7 +349,9 @@ function validateMskIam(spec, errors) {
     }
   }
   const byName = new Map(workloads.map((w) => [w.name, w]));
-  for (const name of ['purchase-svc', 'core-svc', 'ops-svc', 'identity-svc', 'payment-svc', 'ticket-svc', 'realtime-gw', 'admission-ctrl']) {
+  // purchase-svc는 Outbox를 거치지 않는 텔레메트리 둘(홀드 시도·행동 신호)만 바로 보낸다(asyncapi telemetry.purchase·telemetry.behavior)
+  for (const topic of byName.get('purchase-svc')?.writeTopics ?? []) add(errors, topic.startsWith('telemetry.'), `purchase-svc API가 텔레메트리 밖 토픽에 쓴다: ${topic}`);
+  for (const name of ['core-svc', 'ops-svc', 'identity-svc', 'payment-svc', 'ticket-svc', 'realtime-gw', 'admission-ctrl']) {
     add(errors, Array.isArray(byName.get(name)?.writeTopics) && byName.get(name).writeTopics.length === 0, `${name} API 파드에 쓰기 권한이 있다`);
   }
   const queueWrites = byName.get('queue-svc')?.writeTopics ?? [];

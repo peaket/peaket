@@ -1,59 +1,499 @@
 {
-  "$comment": "PEAKET 워크로드별 MSK IAM 역할 계획(기능 F-09-4, HOT-440, docs/devops.md §9.4·D-T30). 토픽·소비자 그룹 권한은 MSK 전용 역할에만 두고, Pod Identity 역할에는 kafka-cluster 권한을 두지 않는다. 실제 역할 생성은 AWS 계정 뒤(미실행).",
+  "$comment": "PEAKET 워크로드별 MSK IAM 역할 계획(기능 F-09-4, HOT-440, docs/devops.md §9.4·D-T30). 토픽·소비자 그룹 권한은 MSK 전용 역할에만 두고, Pod Identity 역할에는 kafka-cluster 권한을 두지 않는다. 실제 역할 생성은 AWS 계정 뒤(미실행). 생성 파일이다. 손으로 고치지 않는다(원천 deploy/data/peaket-data.yaml mskIam, node tools/ci/kafka-acl.mjs --write). podIdentityActions와 invRefKeys만 여기서 고친다.",
   "workloads": [
+    {
+      "name": "purchase-svc-outbox-relay",
+      "podIdentityRole": "peaket-purchase-svc-outbox-relay",
+      "mskRole": "peaket-msk-purchase-svc-outbox-relay",
+      "trust": {
+        "principal": "pod-identity:peaket-purchase-svc-outbox-relay",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
+      "sessionName": "purchase-svc-outbox-relay-{env}",
+      "podIdentityActions": [],
+      "clusters": {
+        "trade-control": [
+          {
+            "topic": "trade.orders",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "trade.seats",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "trade.purchase-sessions",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          }
+        ]
+      }
+    },
     {
       "name": "purchase-svc",
       "podIdentityRole": "peaket-purchase-svc",
-      "mskRole": "peaket-purchase-svc-msk",
-      "trust": { "principal": "pod-identity:peaket-purchase-svc", "actions": ["sts:AssumeRole"] },
+      "mskRole": "peaket-msk-purchase-svc",
+      "trust": {
+        "principal": "pod-identity:peaket-purchase-svc",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
       "sessionName": "purchase-svc-{env}",
-      "podIdentityActions": ["s3:GetObject"],
+      "podIdentityActions": [
+        "s3:GetObject"
+      ],
       "clusters": {
         "trade-control": [
-          { "topic": "trade.orders", "group": "purchase-svc", "actions": ["WriteData", "DescribeTopic", "Connect"] }
-        ]
-      }
-    },
-    {
-      "name": "core-svc",
-      "podIdentityRole": "peaket-core-svc",
-      "mskRole": "peaket-core-svc-msk",
-      "trust": { "principal": "pod-identity:peaket-core-svc", "actions": ["sts:AssumeRole"] },
-      "sessionName": "core-svc-{env}",
-      "podIdentityActions": ["s3:GetObject"],
-      "clusters": {
-        "trade-control": [
-          { "topic": "trade.orders", "group": "core-svc", "actions": ["ReadData", "DescribeTopic", "Connect"] },
-          { "topic": "trade.settlements", "group": "core-svc", "actions": ["ReadData", "DescribeTopic", "Connect"] }
-        ]
-      }
-    },
-    {
-      "name": "ops-svc",
-      "podIdentityRole": "peaket-ops-svc",
-      "mskRole": "peaket-ops-svc-msk",
-      "trust": { "principal": "pod-identity:peaket-ops-svc", "actions": ["sts:AssumeRole"] },
-      "sessionName": "ops-svc-{env}",
-      "podIdentityActions": ["s3:GetObject"],
-      "clusters": {
-        "control": [
-          { "topic": "control.settings", "group": "ops-svc", "actions": ["ReadData", "DescribeTopic", "Connect"] }
+          {
+            "topic": "trade.payments",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "trade.seats",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "identity.accounts-merged",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "peaket.purchase-svc-account-merge.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          },
+          {
+            "group": "peaket.purchase-svc-hold-ledger.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          },
+          {
+            "group": "peaket.purchase-svc-order-saga.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          },
+          {
+            "topic": "control.settings",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "control.sessions-terminated",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "purchase-svc-<pod>.control.settings",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          },
+          {
+            "group": "purchase-svc-<pod>.control.sessions-terminated",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
+        ],
+        "telemetry": [
+          {
+            "topic": "telemetry.behavior",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "telemetry.purchase",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          }
         ]
       }
     },
     {
       "name": "queue-svc",
       "podIdentityRole": "peaket-queue-svc",
-      "mskRole": "peaket-queue-svc-msk",
-      "trust": { "principal": "pod-identity:peaket-queue-svc", "actions": ["sts:AssumeRole"] },
+      "mskRole": "peaket-msk-queue-svc",
+      "trust": {
+        "principal": "pod-identity:peaket-queue-svc",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
       "sessionName": "queue-svc-{env}",
-      "podIdentityActions": ["sqs:ReceiveMessage"],
+      "podIdentityActions": [
+        "sqs:ReceiveMessage"
+      ],
       "clusters": {
-        "telemetry": [
-          { "topic": "telemetry.queue", "group": "queue-svc", "actions": ["WriteData", "DescribeTopic", "Connect"] }
-        ],
         "trade-control": [
-          { "topic": "support.cases-requested", "group": "queue-svc-support", "actions": ["WriteData", "DescribeTopic", "Connect"] }
+          {
+            "topic": "trade.purchase-sessions",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "identity.accounts-withdrawn",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "trade.seats",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "support.cases-requested",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "group": "peaket.queue-svc.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          },
+          {
+            "topic": "control.settings",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "control.sessions-terminated",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "queue-svc-<pod>.control.settings",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          },
+          {
+            "group": "queue-svc-<pod>.control.sessions-terminated",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
+        ],
+        "telemetry": [
+          {
+            "topic": "telemetry.queue",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "group": "peaket.queue-svc.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "core-svc",
+      "podIdentityRole": "peaket-core-svc",
+      "mskRole": "peaket-msk-core-svc",
+      "trust": {
+        "principal": "pod-identity:peaket-core-svc",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
+      "sessionName": "core-svc-{env}",
+      "podIdentityActions": [
+        "s3:GetObject"
+      ],
+      "clusters": {
+        "trade-control": [
+          {
+            "topic": "identity.accounts-withdrawn",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "identity.new-device-logins",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "trade.orders",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "trade.settlements",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "trade.tickets",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "identity.accounts-merged",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "identity.login-methods-changed",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "trade.seats",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "peaket.core-svc-notify.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          },
+          {
+            "group": "peaket.core-svc.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          },
+          {
+            "topic": "control.settings",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "control.sessions-terminated",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "core-svc-<pod>.control.settings",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          },
+          {
+            "group": "core-svc-<pod>.control.sessions-terminated",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ops-svc",
+      "podIdentityRole": "peaket-ops-svc",
+      "mskRole": "peaket-msk-ops-svc",
+      "trust": {
+        "principal": "pod-identity:peaket-ops-svc",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
+      "sessionName": "ops-svc-{env}",
+      "podIdentityActions": [
+        "s3:GetObject"
+      ],
+      "clusters": {
+        "trade-control": [
+          {
+            "topic": "audit.data-accessed",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "ops.command-events",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "support.cases-requested",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "peaket.ops-svc.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          },
+          {
+            "group": "peaket.ops-svc-data-access.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          },
+          {
+            "topic": "control.settings",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "control.sessions-terminated",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "ops-svc-<pod>.control.settings",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          },
+          {
+            "group": "ops-svc-<pod>.control.sessions-terminated",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
         ]
       }
     },
@@ -61,44 +501,70 @@
       "name": "trust-svc",
       "podIdentityRole": "peaket-trust-svc",
       "mskRole": "peaket-msk-trust-svc",
-      "trust": { "principal": "pod-identity:peaket-trust-svc", "actions": ["sts:AssumeRole"] },
+      "trust": {
+        "principal": "pod-identity:peaket-trust-svc",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
       "sessionName": "trust-svc-{env}",
-      "podIdentityActions": ["s3:GetObject"],
+      "podIdentityActions": [
+        "s3:GetObject"
+      ],
       "clusters": {
         "trade-control": [
-          { "topic": "control.settings", "group": "trust-svc-<pod>.control.settings", "actions": ["ReadData", "DescribeTopic", "Connect", "DescribeGroup"] }
+          {
+            "topic": "control.settings",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "trust-svc-<pod>.control.settings",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
         ],
         "telemetry": [
-          { "topic": "telemetry.behavior", "group": "peaket.trust-svc.reassess.<env>", "actions": ["WriteData", "WriteDataIdempotently", "DescribeTopic", "Connect"] },
-          { "topic": "telemetry.trust-verdicts", "group": "peaket.trust-svc.reassess.<env>", "actions": ["WriteData", "WriteDataIdempotently", "DescribeTopic", "Connect"] },
-          { "topic": "telemetry.trust-candidates", "group": "peaket.trust-svc.reassess.<env>", "actions": ["ReadData", "DescribeTopic", "Connect", "DescribeGroup"] }
-        ]
-      }
-    },
-    {
-      "name": "payment-svc",
-      "podIdentityRole": "peaket-payment-svc",
-      "mskRole": "peaket-msk-payment-svc",
-      "trust": { "principal": "pod-identity:peaket-payment-svc", "actions": ["sts:AssumeRole"] },
-      "sessionName": "payment-svc-{env}",
-      "podIdentityActions": ["s3:GetObject"],
-      "clusters": {
-        "trade-control": [
-          { "topic": "control.settings", "group": "payment-svc-<pod>.control.settings", "actions": ["ReadData", "DescribeTopic", "Connect", "DescribeGroup"] },
-          { "topic": "control.sessions-terminated", "group": "payment-svc-<pod>.control.sessions-terminated", "actions": ["ReadData", "DescribeTopic", "Connect", "DescribeGroup"] }
-        ]
-      }
-    },
-    {
-      "name": "realtime-gw",
-      "podIdentityRole": "peaket-realtime-gw",
-      "mskRole": "peaket-msk-realtime-gw",
-      "trust": { "principal": "pod-identity:peaket-realtime-gw", "actions": ["sts:AssumeRole"] },
-      "sessionName": "realtime-gw-{env}",
-      "podIdentityActions": ["s3:GetObject"],
-      "clusters": {
-        "trade-control": [
-          { "topic": "control.settings", "group": "realtime-gw-<pod>.control.settings", "actions": ["ReadData", "DescribeTopic", "Connect", "DescribeGroup"] }
+          {
+            "topic": "telemetry.behavior",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "telemetry.trust-verdicts",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "telemetry.trust-candidates",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "peaket.trust-svc.reassess.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
         ]
       }
     },
@@ -106,13 +572,99 @@
       "name": "identity-svc",
       "podIdentityRole": "peaket-identity-svc",
       "mskRole": "peaket-msk-identity-svc",
-      "trust": { "principal": "pod-identity:peaket-identity-svc", "actions": ["sts:AssumeRole"] },
+      "trust": {
+        "principal": "pod-identity:peaket-identity-svc",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
       "sessionName": "identity-svc-{env}",
       "podIdentityActions": [],
       "clusters": {
         "trade-control": [
-          { "topic": "control.settings", "group": "identity-svc-<pod>.control.settings", "actions": ["ReadData", "DescribeTopic", "Connect", "DescribeGroup"] },
-          { "topic": "control.sessions-terminated", "group": "identity-svc-<pod>.control.sessions-terminated", "actions": ["ReadData", "DescribeTopic", "Connect", "DescribeGroup"] }
+          {
+            "topic": "control.settings",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "control.sessions-terminated",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "identity-svc-<pod>.control.settings",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          },
+          {
+            "group": "identity-svc-<pod>.control.sessions-terminated",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "payment-svc",
+      "podIdentityRole": "peaket-payment-svc",
+      "mskRole": "peaket-msk-payment-svc",
+      "trust": {
+        "principal": "pod-identity:peaket-payment-svc",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
+      "sessionName": "payment-svc-{env}",
+      "podIdentityActions": [
+        "s3:GetObject"
+      ],
+      "clusters": {
+        "trade-control": [
+          {
+            "topic": "control.settings",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "control.sessions-terminated",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "payment-svc-<pod>.control.settings",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          },
+          {
+            "group": "payment-svc-<pod>.control.sessions-terminated",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
         ]
       }
     },
@@ -120,13 +672,83 @@
       "name": "ticket-svc",
       "podIdentityRole": "peaket-ticket-svc",
       "mskRole": "peaket-msk-ticket-svc",
-      "trust": { "principal": "pod-identity:peaket-ticket-svc", "actions": ["sts:AssumeRole"] },
+      "trust": {
+        "principal": "pod-identity:peaket-ticket-svc",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
       "sessionName": "ticket-svc-{env}",
       "podIdentityActions": [],
       "clusters": {
         "trade-control": [
-          { "topic": "control.settings", "group": "ticket-svc-<pod>.control.settings", "actions": ["ReadData", "DescribeTopic", "Connect", "DescribeGroup"] },
-          { "topic": "control.sessions-terminated", "group": "ticket-svc-<pod>.control.sessions-terminated", "actions": ["ReadData", "DescribeTopic", "Connect", "DescribeGroup"] }
+          {
+            "topic": "control.settings",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "control.sessions-terminated",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "ticket-svc-<pod>.control.settings",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          },
+          {
+            "group": "ticket-svc-<pod>.control.sessions-terminated",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "realtime-gw",
+      "podIdentityRole": "peaket-realtime-gw",
+      "mskRole": "peaket-msk-realtime-gw",
+      "trust": {
+        "principal": "pod-identity:peaket-realtime-gw",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
+      "sessionName": "realtime-gw-{env}",
+      "podIdentityActions": [
+        "s3:GetObject"
+      ],
+      "clusters": {
+        "trade-control": [
+          {
+            "topic": "control.settings",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "realtime-gw-<pod>.control.settings",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
         ]
       }
     },
@@ -134,12 +756,746 @@
       "name": "admission-ctrl",
       "podIdentityRole": "peaket-admission-ctrl",
       "mskRole": "peaket-msk-admission-ctrl",
-      "trust": { "principal": "pod-identity:peaket-admission-ctrl", "actions": ["sts:AssumeRole"] },
+      "trust": {
+        "principal": "pod-identity:peaket-admission-ctrl",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
       "sessionName": "admission-ctrl-{env}",
       "podIdentityActions": [],
       "clusters": {
         "trade-control": [
-          { "topic": "control.settings", "group": "admission-ctrl-<pod>.control.settings", "actions": ["ReadData", "DescribeTopic", "Connect", "DescribeGroup"] }
+          {
+            "topic": "control.settings",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "admission-ctrl-<pod>.control.settings",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "core-svc-outbox-relay",
+      "podIdentityRole": "peaket-core-svc-outbox-relay",
+      "mskRole": "peaket-msk-core-svc-outbox-relay",
+      "trust": {
+        "principal": "pod-identity:peaket-core-svc-outbox-relay",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
+      "sessionName": "core-svc-outbox-relay-{env}",
+      "podIdentityActions": [],
+      "clusters": {
+        "trade-control": [
+          {
+            "topic": "audit.data-accessed",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "support.cases-requested",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "control.settings",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "core-svc-<pod>.control.settings",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "identity-svc-outbox-relay",
+      "podIdentityRole": "peaket-identity-svc-outbox-relay",
+      "mskRole": "peaket-msk-identity-svc-outbox-relay",
+      "trust": {
+        "principal": "pod-identity:peaket-identity-svc-outbox-relay",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
+      "sessionName": "identity-svc-outbox-relay-{env}",
+      "podIdentityActions": [],
+      "clusters": {
+        "trade-control": [
+          {
+            "topic": "identity.accounts-merged",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "identity.accounts-withdrawn",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "identity.login-methods-changed",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "identity.new-device-logins",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "control.sessions-terminated",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ops-svc-outbox-relay",
+      "podIdentityRole": "peaket-ops-svc-outbox-relay",
+      "mskRole": "peaket-msk-ops-svc-outbox-relay",
+      "trust": {
+        "principal": "pod-identity:peaket-ops-svc-outbox-relay",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
+      "sessionName": "ops-svc-outbox-relay-{env}",
+      "podIdentityActions": [],
+      "clusters": {
+        "trade-control": [
+          {
+            "topic": "control.settings",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "ops.command-events",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "payment-svc-outbox-relay",
+      "podIdentityRole": "peaket-payment-svc-outbox-relay",
+      "mskRole": "peaket-msk-payment-svc-outbox-relay",
+      "trust": {
+        "principal": "pod-identity:peaket-payment-svc-outbox-relay",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
+      "sessionName": "payment-svc-outbox-relay-{env}",
+      "podIdentityActions": [],
+      "clusters": {
+        "trade-control": [
+          {
+            "topic": "trade.payments",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "trade.settlements",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ticket-svc-outbox-relay",
+      "podIdentityRole": "peaket-ticket-svc-outbox-relay",
+      "mskRole": "peaket-msk-ticket-svc-outbox-relay",
+      "trust": {
+        "principal": "pod-identity:peaket-ticket-svc-outbox-relay",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
+      "sessionName": "ticket-svc-outbox-relay-{env}",
+      "podIdentityActions": [],
+      "clusters": {
+        "trade-control": [
+          {
+            "topic": "trade.tickets",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ops-svc-bot-sample",
+      "podIdentityRole": "peaket-ops-svc-bot-sample",
+      "mskRole": "peaket-msk-ops-svc-bot-sample",
+      "trust": {
+        "principal": "pod-identity:peaket-ops-svc-bot-sample",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
+      "sessionName": "ops-svc-bot-sample-{env}",
+      "podIdentityActions": [],
+      "clusters": {
+        "telemetry": [
+          {
+            "topic": "telemetry.trust-verdicts",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "telemetry.queue",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "peaket.ops-svc-bot-sample.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "ops-rt",
+      "podIdentityRole": "peaket-ops-rt",
+      "mskRole": "peaket-msk-ops-rt",
+      "trust": {
+        "principal": "pod-identity:peaket-ops-rt",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
+      "sessionName": "ops-rt-{env}",
+      "podIdentityActions": [],
+      "clusters": {
+        "trade-control": [
+          {
+            "topic": "trade.orders",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "trade.payments",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "trade.seats",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "trade.tickets",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "peaket.ops-rt.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
+        ],
+        "telemetry": [
+          {
+            "topic": "telemetry.queue",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "telemetry.purchase",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "telemetry.trust-verdicts",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "peaket.ops-rt.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "analytics-ingest",
+      "podIdentityRole": "peaket-analytics-ingest",
+      "mskRole": "peaket-msk-analytics-ingest",
+      "trust": {
+        "principal": "pod-identity:peaket-analytics-ingest",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
+      "sessionName": "analytics-ingest-{env}",
+      "podIdentityActions": [],
+      "clusters": {
+        "trade-control": [
+          {
+            "topic": "trade.orders",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "trade.payments",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "trade.seats",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "trade.tickets",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "trade.purchase-sessions",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "trade.settlements",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "control.settings",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "identity.accounts-merged",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "peaket.analytics-ingest.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
+        ],
+        "telemetry": [
+          {
+            "topic": "telemetry.queue",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "telemetry.purchase",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "telemetry.trust-verdicts",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "peaket.analytics-ingest.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "inv-ingest",
+      "podIdentityRole": "peaket-inv-ingest",
+      "mskRole": "peaket-msk-inv-ingest",
+      "trust": {
+        "principal": "pod-identity:peaket-inv-ingest",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
+      "sessionName": "inv-ingest-{env}",
+      "podIdentityActions": [],
+      "clusters": {
+        "trade-control": [
+          {
+            "topic": "trade.orders",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "trade.payments",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "trade.seats",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "trade.tickets",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "trade.purchase-sessions",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "peaket.inv-ingest.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          },
+          {
+            "group": "inv-ingest",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
+        ],
+        "telemetry": [
+          {
+            "topic": "telemetry.queue",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "telemetry.purchase",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "telemetry.trust-verdicts",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "telemetry.behavior",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "investigation.requests",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "group": "peaket.inv-ingest.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          },
+          {
+            "group": "inv-ingest",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "trust-reassess",
+      "podIdentityRole": "peaket-trust-reassess",
+      "mskRole": "peaket-msk-trust-reassess",
+      "trust": {
+        "principal": "pod-identity:peaket-trust-reassess",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
+      "sessionName": "trust-reassess-{env}",
+      "podIdentityActions": [],
+      "clusters": {
+        "telemetry": [
+          {
+            "topic": "telemetry.behavior",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
+            "topic": "telemetry.trust-candidates",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "group": "peaket.trust-reassess.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "rt-pulse",
+      "podIdentityRole": "peaket-rt-pulse",
+      "mskRole": "peaket-msk-rt-pulse",
+      "trust": {
+        "principal": "pod-identity:peaket-rt-pulse",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
+      "sessionName": "rt-pulse-{env}",
+      "podIdentityActions": [],
+      "clusters": {
+        "telemetry": [
+          {
+            "topic": "telemetry.queue",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "telemetry.purchase",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "telemetry.trust-verdicts",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          }
+        ]
+      }
+    },
+    {
+      "name": "schema-registry",
+      "podIdentityRole": "peaket-schema-registry",
+      "mskRole": "peaket-msk-schema-registry",
+      "trust": {
+        "principal": "pod-identity:peaket-schema-registry",
+        "actions": [
+          "sts:AssumeRole"
+        ]
+      },
+      "sessionName": "schema-registry-{env}",
+      "podIdentityActions": [],
+      "clusters": {
+        "trade-control": [
+          {
+            "topic": "_schemas",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData",
+              "WriteData"
+            ]
+          },
+          {
+            "group": "schema-registry",
+            "actions": [
+              "Connect",
+              "DescribeGroup"
+            ]
+          }
         ]
       }
     }
@@ -149,28 +1505,55 @@
       "label": "device",
       "alias": "alias/peaket-inv-ref-key-device",
       "version": 1,
-      "generateMac": ["identity-svc", "trust-svc"],
+      "generateMac": [
+        "identity-svc",
+        "trust-svc"
+      ],
       "verifyMac": [],
       "readers": [
-        { "workload": "identity-svc", "alias": "alias/peaket-inv-ref-key-device", "version": 1 },
-        { "workload": "trust-svc", "alias": "alias/peaket-inv-ref-key-device", "version": 1 }
+        {
+          "workload": "identity-svc",
+          "alias": "alias/peaket-inv-ref-key-device",
+          "version": 1
+        },
+        {
+          "workload": "trust-svc",
+          "alias": "alias/peaket-inv-ref-key-device",
+          "version": 1
+        }
       ]
     },
     {
       "label": "contact",
       "alias": "alias/peaket-inv-ref-key-contact",
       "version": 1,
-      "generateMac": ["identity-svc"],
+      "generateMac": [
+        "identity-svc"
+      ],
       "verifyMac": [],
-      "readers": [{ "workload": "identity-svc", "alias": "alias/peaket-inv-ref-key-contact", "version": 1 }]
+      "readers": [
+        {
+          "workload": "identity-svc",
+          "alias": "alias/peaket-inv-ref-key-contact",
+          "version": 1
+        }
+      ]
     },
     {
       "label": "pay",
       "alias": "alias/peaket-inv-ref-key-pay",
       "version": 1,
-      "generateMac": ["payment-svc"],
+      "generateMac": [
+        "payment-svc"
+      ],
       "verifyMac": [],
-      "readers": [{ "workload": "payment-svc", "alias": "alias/peaket-inv-ref-key-pay", "version": 1 }]
+      "readers": [
+        {
+          "workload": "payment-svc",
+          "alias": "alias/peaket-inv-ref-key-pay",
+          "version": 1
+        }
+      ]
     }
   ]
 }
