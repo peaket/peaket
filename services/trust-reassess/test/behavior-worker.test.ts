@@ -242,11 +242,12 @@ describe('F-04-21-trust 작업자', () => {
     const worker = await workerModule();
     const createBehaviorDecoder = needFn(worker, 'createBehaviorDecoder');
     const behaviorSchema = avroSchemas['peaket.telemetry.BehaviorSignal'];
+    const PULSE_ID = 900;
     const decode = createBehaviorDecoder({
       source: {
         byId: async (id: number) => {
-          if (id === 8) return behaviorSchema;
-          if (id === 15) return avroSchemas['peaket.telemetry.PipelinePulse'];
+          if (id === localSchemaIds[`${TOPIC}-peaket.telemetry.BehaviorSignal`]) return behaviorSchema;
+          if (id === PULSE_ID) return avroSchemas['peaket.telemetry.PipelinePulse'];
           throw new Error(`모르는 스키마 ${id}`);
         },
       },
@@ -259,7 +260,7 @@ describe('F-04-21-trust 작업자', () => {
 
     // 다른 레코드(PipelinePulse)는 BehaviorSignal 작업자가 받지 않는다.
     const wrongEncoder = createAvroEncoder({
-      schemaIds: { 'telemetry.behavior-peaket.telemetry.PipelinePulse': 15 },
+      schemaIds: { 'telemetry.behavior-peaket.telemetry.PipelinePulse': PULSE_ID },
       schemas: avroSchemas,
       produces: [{ topic: TOPIC, record: 'peaket.telemetry.PipelinePulse' }],
     });

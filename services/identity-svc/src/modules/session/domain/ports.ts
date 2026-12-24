@@ -162,7 +162,9 @@ export interface SessionTx {
    * 기기 행을 묶고 ID를 돌려준다. prevRef(키 회전의 이음 기간의 옛 판 값)가 있으면: 새 판 값의 행이 없고 옛 판 값의 행이 있으면 그 행을 새 판 값으로 바꾸고
    * device_ref_prev에 옛 판을 둔다(새 기기로 세지 않는다). 새로 묶는 행에도 device_ref_prev를 둔다(identity §9.1 '조사용 가명 키 회전 이음의 첫 구현')
    */
-  bindDevice(accountId: string, deviceRef: string, now: number, prevRef?: string): Promise<string>;
+  bindDevice(accountId: string, deviceRef: string, now: number, prevRef?: string): Promise<{ id: string; created: boolean }>;
+  /** 새 기기 로그인 사건을 Outbox에 적는다(POL-019). 트랜잭션의 마지막 쓰기들 가운데 하나다 */
+  recordNewDeviceLogin(i: { accountId: string; deviceLabel: string | null; occurredAt: number }): Promise<void>;
   /** 끝나지 않았고 만료 전인 그 계정의 세션 */
   activeSessions(accountId: string, now: number): Promise<ActiveSession[]>;
   /** 끝나지 않은 그 계정의 세션 ID(만료와 상관없이, 쓰기 잠금). 탈퇴가 모두 끝낸다(만료 경계에서 갱신과 겹쳐도 남지 않게) */

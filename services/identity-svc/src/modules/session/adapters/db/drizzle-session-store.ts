@@ -4,6 +4,7 @@ import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock, CONTROL_TOPICS, DATABASE, type Database, type DbTransaction, uuidv7, writeOutbox } from '@peaket/platform';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { accountWithdrawnMessage } from '../account-withdrawn-message.js';
+import { newDeviceLoginMessage } from '../new-device-message.js';
 import { loginMethodChangedMessage } from '../login-method-message.js';
 import { accountMergedMessage } from '../account-merged-message.js';
 import type { AccountStatus, ContactKind, CreateKeyRecord, InvestigationRefsRow, ProfileRow, RecipientRow, RefreshRow, SessionRow, SessionStore, SessionTx, SignupRecord, SignupState } from '../../domain/ports.js';
@@ -482,26 +483,29 @@ export class DrizzleSessionStore implements SessionStore {
         // 로그인 수단을 잇거나 지운 트랜잭션의 마지막 쓰기(BOT-041, ADR-0143 결정 3)
         await writeOutbox(tx, this.clock, [loginMethodChangedMessage({ eventKey: uuidv7(this.clock), ...i })]);
       },
+      recordNewDeviceLogin: async (i) => {
+        await writeOutbox(tx, this.clock, [newDeviceLoginMessage({ eventKey: uuidv7(this.clock), ...i })]);
+      },
       bindDevice: async (accountId, deviceRef, now, prevRef) => {
         // 키 회전의 이음: 새 판 값의 행이 없고 옛 판 값의 행이 있으면 그 행을 새 판 값으로 바꾼다(새 기기로 세지 않는다, BOT-046)
         if (prevRef) {
           const [has] = await tx.select({ id: device.id }).from(device).where(and(eq(device.accountId, accountId), eq(device.deviceRef, deviceRef)));
-          if (has) return has.id;
+          if (has) return { id: has.id, created: false };
           const [moved] = await tx
             .update(device)
             .set({ deviceRef, deviceRefPrev: prevRef })
             .where(and(eq(device.accountId, accountId), eq(device.deviceRef, prevRef)))
             .returning({ id: device.id });
-          if (moved) return moved.id;
+          if (moved) return { id: moved.id, created: false };
         }
         const [made] = await tx
           .insert(device)
           .values({ id: uuidv7({ now: () => now, monotonicMs: () => 0 }), accountId, deviceRef, deviceRefPrev: prevRef ?? null, boundAt: date(now) })
           .onConflictDoNothing({ target: [device.accountId, device.deviceRef] })
           .returning({ id: device.id });
-        if (made) return made.id;
+        if (made) return { id: made.id, created: true };
         const [found] = await tx.select({ id: device.id }).from(device).where(and(eq(device.accountId, accountId), eq(device.deviceRef, deviceRef)));
-        return found!.id;
+        return { id: found!.id, created: false };
       },
       activeSessions: async (accountId, now) => {
         const rows = await tx

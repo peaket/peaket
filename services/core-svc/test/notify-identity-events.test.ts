@@ -12,6 +12,9 @@ import {
   MemoryRecipientDirectory,
   type FanNotifyWiring,
 } from '../src/modules/notify/index.js';
+import { isSubscriptionNotice, messageOf, WEB_PUSH_PRIMARY_KINDS } from '../src/modules/notify/domain/fan-notify.js';
+import { notificationInboxCategoryOf } from '../src/modules/notify/domain/notification-inbox.js';
+import { NotificationIntake } from '../src/modules/notify/application/notification-intake.js';
 import { FakeIdentity, NOW_MS, quiet } from './support.js';
 import { OPTOUT_KEY, pushKeyPair, vapidKeys } from './fan-notify-support.js';
 
@@ -98,5 +101,33 @@ describe('N-T23 로그인 수단 변경·계정 병합', () => {
     await svc.app.get(FanNotificationWorker).processDue(new Date(NOW_MS));
     expect(mail.sent.some((m) => m.subject.includes('계정을 합쳤습니다'))).toBe(true);
     expect(push.sent.some((p) => p.endpoint.includes('fcm.googleapis.com'))).toBe(true);
+  });
+
+  test('N-T40 [ASVS v5.0.0-6.3.5] 새 기기 로그인은 계정 이메일과 웹 푸시로 한 번 알리고, 알림함의 보안 칸에 남으며, 문자로는 보내지 않는다', async () => {
+    const accountId = randomUUID();
+    recipients.rows.set(accountId, { accountId, status: 'ACTIVE', verified: true, locale: 'ko', email: 'owner@example.com' });
+    const key = pushKeyPair();
+    store.push.set('p-device', {
+      id: 'p-device', accountId, endpoint: 'https://fcm.googleapis.com/send/d', endpointHash: 'd'.repeat(43), service: 'FCM',
+      p256dh: key.p256dh, auth: key.auth, expiresAt: null, boundAt: new Date(NOW_MS), createdAt: new Date(NOW_MS),
+    });
+    const intake = svc.app.get(NotificationIntake);
+    const e = { eventKey: randomUUID(), accountId, deviceLabel: 'Chrome · Windows', occurredAt: '2026-12-24T03:05:00.000Z' };
+    expect(await intake.newDeviceLogin(e)).toEqual({ created: 2, duplicate: 0 });
+    expect(await intake.newDeviceLogin(e)).toEqual({ created: 0, duplicate: 2 });
+    const [mailBefore, pushBefore] = [mail.sent.length, push.sent.length];
+    push.responses.push(201);
+    await svc.app.get(FanNotificationWorker).processDue(new Date(NOW_MS));
+    expect(mail.sent.length - mailBefore).toBe(1);
+    expect(push.sent.length - pushBefore).toBe(1);
+    expect(mail.sent.at(-1)!.subject).toBe('새 기기에서 로그인했습니다');
+    const msg = messageOf('NEW_DEVICE_LOGIN', { deviceLabel: e.deviceLabel, loggedInAt: e.occurredAt });
+    expect(msg.body).toMatch(/12:05.*Chrome · Windows 기기에서 로그인했습니다/);
+    expect(msg.url).toBe('/my/settings');
+    expect(messageOf('NEW_DEVICE_LOGIN', { loggedInAt: e.occurredAt }).body).toContain('새 기기에서 로그인했습니다');
+    expect(notificationInboxCategoryOf('NEW_DEVICE_LOGIN')).toBe('SECURITY');
+    // 신청·광고가 아닌 거래·안전 알림이라 끄는 길이 없고, 웹 푸시가 실패해도 문자 비용을 쓰지 않는다(d5 §9.1 채널 칸)
+    expect(isSubscriptionNotice('NEW_DEVICE_LOGIN')).toBe(false);
+    expect(WEB_PUSH_PRIMARY_KINDS.has('NEW_DEVICE_LOGIN')).toBe(false);
   });
 });

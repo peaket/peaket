@@ -256,7 +256,7 @@ describe('운영 시작 파일의 조립(실제 Kafka)', () => {
   beforeAll(async () => {
     buildDist();
     kafka = await startKafka();
-    for (const topic of ['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'identity.login-methods-changed', 'trade.orders', TOPIC]) await kafka.createTopic(topic, 1);
+    for (const topic of ['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'identity.login-methods-changed', 'identity.new-device-logins', 'trade.orders', TOPIC]) await kafka.createTopic(topic, 1);
     producer = createKafkaProducer({ brokers: kafka.brokers, clientId: 'it-settlements', kind: 'default' });
     await producer.connect();
     dir = await mkdtemp(join(tmpdir(), 'peaket-inbox-settle-'));

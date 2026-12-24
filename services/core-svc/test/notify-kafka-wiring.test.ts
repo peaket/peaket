@@ -21,6 +21,11 @@ class FakeIntake {
   readonly trade: Record<string, unknown>[] = [];
   readonly logins: Record<string, unknown>[] = [];
   readonly merges: Record<string, unknown>[] = [];
+  readonly devices: Record<string, unknown>[] = [];
+  async newDeviceLogin(e: Record<string, unknown>) {
+    this.devices.push(e);
+    return { created: 2, duplicate: 0 };
+  }
   async tradeEvent(e: Record<string, unknown>) {
     this.trade.push(e);
     return 'created';
@@ -60,7 +65,7 @@ const importHandler = async (): Promise<{ handler: Handler; intake: FakeIntake }
 
 describe('N-T19 Kafka trade.orders 처리기', () => {
   test('N-T19 ⑩ orderId를 업무 키로 쓰고 알림 네 종류만 인테이크로 넘기며 나머지는 no-op이다', async () => {
-    expect([...CORE_ALL_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements', 'identity.login-methods-changed', 'trade.orders']);
+    expect([...CORE_ALL_TOPICS]).toEqual(['identity.accounts-withdrawn', 'identity.accounts-merged', 'trade.seats', 'trade.settlements', 'identity.login-methods-changed', 'identity.new-device-logins', 'trade.orders']);
     expect(existsSync(handlerPath)).toBe(true);
     if (!existsSync(handlerPath)) return;
 
@@ -145,6 +150,13 @@ describe('N-T23 identity 사건 처리기와 계약', () => {
     expect(intake.logins).toEqual([
       expect.objectContaining({ eventKey: '01900000-0000-7000-8000-0000000000c1', accountId: '01900000-0000-7000-8000-0000000000a1', change: 'LINKED', provider: 'google' }),
     ]);
+
+    const devicePayload = { eventKey: '01900000-0000-7000-8000-0000000000d9', accountId: '01900000-0000-7000-8000-0000000000a1', deviceLabel: 'Chrome · Windows', occurredAt: '2026-12-24T00:00:00.000Z' };
+    const device = handler.decode({ topic: 'identity.new-device-logins', value: Buffer.from(JSON.stringify(devicePayload)) });
+    expect(handler.keyOf(device)).toBe('01900000-0000-7000-8000-0000000000a1');
+    await handler.handle(device);
+    expect(intake.devices).toEqual([devicePayload]);
+    expect(() => handler.decode({ topic: 'identity.new-device-logins', value: Buffer.from(JSON.stringify({ ...devicePayload, accountId: 'x' })) })).toThrow();
 
     // components.messages.AccountMerged 전체(채널의 한 줄 참조가 아니다)
     const asyncapi = readRepo('docs/api/asyncapi.yaml');

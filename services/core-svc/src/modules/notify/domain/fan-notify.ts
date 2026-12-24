@@ -34,6 +34,7 @@ export type FanNoticeKind =
   | 'REFUND_FAILED'
   | 'LOGIN_METHOD_LINKED'
   | 'LOGIN_METHOD_UNLINKED'
+  | 'NEW_DEVICE_LOGIN'
   | 'ACCOUNT_MERGED'
   | 'DEVICE_KEY_REISSUED'
   | 'DEVICE_KEY_LATE_ISSUE'
@@ -162,6 +163,7 @@ export const FAN_NOTICE_KINDS: readonly FanNoticeKind[] = [
   'REFUND_FAILED',
   'LOGIN_METHOD_LINKED',
   'LOGIN_METHOD_UNLINKED',
+  'NEW_DEVICE_LOGIN',
   'ACCOUNT_MERGED',
   'DEVICE_KEY_REISSUED',
   'DEVICE_KEY_LATE_ISSUE',
@@ -220,6 +222,7 @@ const VARS_ALLOWED: Record<FanNoticeKind, readonly string[]> = {
   REFUND_FAILED: ['fanNoticeReason'],
   LOGIN_METHOD_LINKED: ['provider'],
   LOGIN_METHOD_UNLINKED: ['provider'],
+  NEW_DEVICE_LOGIN: ['deviceLabel', 'loggedInAt'],
   ACCOUNT_MERGED: [],
   DEVICE_KEY_REISSUED: ['type', 'registeredAt', 'ticketId'],
   DEVICE_KEY_LATE_ISSUE: ['type', 'registeredAt', 'ticketId'],
@@ -340,6 +343,14 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
     case 'LOGIN_METHOD_UNLINKED': {
       const p = PROVIDER[text('provider') ?? ''] ?? text('provider') ?? '로그인';
       return { title: '로그인 수단을 해제했습니다', body: `${p} 로그인 수단을 해제했습니다. 본인이 아니라면 고객센터에 알려 주세요.`, url: '/my/settings' };
+    }
+    case 'NEW_DEVICE_LOGIN': {
+      const device = text('deviceLabel');
+      return {
+        title: '새 기기에서 로그인했습니다',
+        body: `${kstMinuteText(text('loggedInAt'))}에 ${device ? `${device} 기기` : '새 기기'}에서 로그인했습니다. 직접 하신 일이 아니면 계정 설정에서 그 기기를 로그아웃하고 고객센터로 알려 주세요.`,
+        url: '/my/settings',
+      };
     }
     case 'ACCOUNT_MERGED':
     case 'ACCOUNT_MERGED_ABSORBED':

@@ -5,6 +5,7 @@ import { controlSettingChanged } from './peaket-control-SettingChanged.js';
 import { identityAccountMerged } from './peaket-identity-AccountMerged.js';
 import { identityAccountWithdrawn } from './peaket-identity-AccountWithdrawn.js';
 import { identityLoginMethodChanged } from './peaket-identity-LoginMethodChanged.js';
+import { identityNewDeviceLogin } from './peaket-identity-NewDeviceLogin.js';
 import { supportCaseRequested } from './peaket-support-CaseRequested.js';
 import { telemetryBehaviorSignal } from './peaket-telemetry-BehaviorSignal.js';
 import { telemetryHoldAttempt } from './peaket-telemetry-HoldAttempt.js';
@@ -33,6 +34,7 @@ export const avroSchemas: Readonly<Record<string, AvroSchema>> = Object.freeze({
   "peaket.identity.AccountMerged": identityAccountMerged,
   "peaket.identity.AccountWithdrawn": identityAccountWithdrawn,
   "peaket.identity.LoginMethodChanged": identityLoginMethodChanged,
+  "peaket.identity.NewDeviceLogin": identityNewDeviceLogin,
   "peaket.support.CaseRequested": supportCaseRequested,
   "peaket.telemetry.BehaviorSignal": telemetryBehaviorSignal,
   "peaket.telemetry.HoldAttempt": telemetryHoldAttempt,
@@ -59,6 +61,7 @@ export const avroSubjects: readonly string[] = Object.freeze([
   "identity.accounts-merged-peaket.identity.AccountMerged",
   "identity.accounts-withdrawn-peaket.identity.AccountWithdrawn",
   "identity.login-methods-changed-peaket.identity.LoginMethodChanged",
+  "identity.new-device-logins-peaket.identity.NewDeviceLogin",
   "support.cases-requested-peaket.support.CaseRequested",
   "telemetry.behavior-peaket.telemetry.BehaviorSignal",
   "telemetry.purchase-peaket.telemetry.HoldAttempt",
@@ -87,24 +90,25 @@ export const localSchemaIds: Readonly<Record<string, number>> = Object.freeze({
   "identity.accounts-merged-peaket.identity.AccountMerged": 4,
   "identity.accounts-withdrawn-peaket.identity.AccountWithdrawn": 5,
   "identity.login-methods-changed-peaket.identity.LoginMethodChanged": 6,
-  "support.cases-requested-peaket.support.CaseRequested": 7,
-  "telemetry.behavior-peaket.telemetry.BehaviorSignal": 8,
-  "telemetry.purchase-peaket.telemetry.HoldAttempt": 9,
-  "telemetry.purchase-peaket.telemetry.PipelinePulse": 10,
-  "telemetry.queue-peaket.telemetry.PipelinePulse": 11,
-  "telemetry.queue-peaket.telemetry.QueueAggregate": 12,
-  "telemetry.queue-peaket.telemetry.QueueEntryRecord": 13,
-  "telemetry.trust-candidates-peaket.telemetry.TrustCandidate": 14,
-  "telemetry.trust-verdicts-peaket.telemetry.PipelinePulse": 15,
-  "telemetry.trust-verdicts-peaket.telemetry.TrustVerdict": 16,
-  "trade.orders-peaket.trade.OrderEvent": 17,
-  "trade.payments-peaket.trade.PaymentEvent": 18,
-  "trade.purchase-sessions-peaket.trade.PurchaseSessionEnded": 19,
-  "trade.purchase-sessions-peaket.trade.PurchaseSessionStarted": 20,
-  "trade.seats-peaket.trade.EventSaleChanged": 21,
-  "trade.seats-peaket.trade.SeatEvent": 22,
-  "trade.settlements-peaket.trade.SettlementEvent": 23,
-  "trade.tickets-peaket.trade.TicketEvent": 24
+  "identity.new-device-logins-peaket.identity.NewDeviceLogin": 7,
+  "support.cases-requested-peaket.support.CaseRequested": 8,
+  "telemetry.behavior-peaket.telemetry.BehaviorSignal": 9,
+  "telemetry.purchase-peaket.telemetry.HoldAttempt": 10,
+  "telemetry.purchase-peaket.telemetry.PipelinePulse": 11,
+  "telemetry.queue-peaket.telemetry.PipelinePulse": 12,
+  "telemetry.queue-peaket.telemetry.QueueAggregate": 13,
+  "telemetry.queue-peaket.telemetry.QueueEntryRecord": 14,
+  "telemetry.trust-candidates-peaket.telemetry.TrustCandidate": 15,
+  "telemetry.trust-verdicts-peaket.telemetry.PipelinePulse": 16,
+  "telemetry.trust-verdicts-peaket.telemetry.TrustVerdict": 17,
+  "trade.orders-peaket.trade.OrderEvent": 18,
+  "trade.payments-peaket.trade.PaymentEvent": 19,
+  "trade.purchase-sessions-peaket.trade.PurchaseSessionEnded": 20,
+  "trade.purchase-sessions-peaket.trade.PurchaseSessionStarted": 21,
+  "trade.seats-peaket.trade.EventSaleChanged": 22,
+  "trade.seats-peaket.trade.SeatEvent": 23,
+  "trade.settlements-peaket.trade.SettlementEvent": 24,
+  "trade.tickets-peaket.trade.TicketEvent": 25
 });
 
 /** 레지스트리 주제 이름(TopicRecordNameStrategy, docs/api/avro/README.md §3): <토픽>-<네임스페이스.레코드> */

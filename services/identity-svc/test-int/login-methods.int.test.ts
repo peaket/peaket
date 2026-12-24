@@ -41,6 +41,11 @@ test('I-T33·I-T34_PostgreSQL에서_로그인때last_login_at을적고_추가·�
     (await k.signer.reauth({ accountId: s.accountId, sessionId: s.sessionId, provider: 'kakao', strength: 'verified', operation }, clock.now())).token;
   const a = await k.create.run({ idempotencyKey: newKey(), provider: 'kakao', providerUserId: 'pg-lm-k', email: null, deviceId: null });
   expect(await q('select last_login_at from account_provider where provider_user_id = $1', ['pg-lm-k'])).toEqual([{ last_login_at: new Date(clock.now()) }]);
+  // I-T95 ①② 새 기기 로그인 사건: 가입한 로그인은 없고, 같은 기기는 처음 한 번만 적는다
+  const newDevices = () => q<{ payload: Buffer }>("select payload from outbox where topic = 'identity.new-device-logins' and msg_key = $1 order by seq", [a.accountId]);
+  expect(await newDevices()).toEqual([]);
+  for (const _ of [1, 2]) await k.create.run({ idempotencyKey: newKey(), provider: 'kakao', providerUserId: 'pg-lm-k', email: null, deviceId: 'pg-dev-1' });
+  expect((await newDevices()).map((e) => JSON.parse(e.payload.toString()))).toEqual([{ eventKey: expect.any(String), accountId: a.accountId, occurredAt: new Date(clock.now()).toISOString() }]);
   // 마지막 하나는 409이고 지우지 않는다
   const last = await unlink.run({ accountId: a.accountId, sessionId: a.sessionId, reauthToken: await token(a, 'LOGIN_METHOD_REMOVE'), provider: 'kakao' }).catch((e: unknown) => e);
   expect(last instanceof AccountError && last.code).toBe('LAST_LOGIN_METHOD');

@@ -1,5 +1,6 @@
 // 팬의 로그인한 기기와 다른 세션 끝내기(docs/features/identity.md §8 '로그인한 기기와 다른 세션 끝내기의 첫 구현', BUILD_ORDER BOT-044, ADR-0209,
 // I-T74·I-T75·I-T76, FR-017, POL-019). 메모리 저장소로 본다. PostgreSQL은 test-int/device-sessions.int.test.ts.
+import { NewDeviceLogin } from '@peaket/contracts/asyncapi';
 import { CONTROL_TOPICS } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
 import { JoseReauthVerifier } from '../src/modules/session/adapters/jose-reauth-verifier.js';
@@ -297,7 +298,7 @@ function recordCalls(store: MemorySessionStore): string[][] {
   return calls;
 }
 /** 사건을 적는 마지막 쓰기: 세션 끝내기는 한 번이고, 그 뒤에는 다른 사건 쓰기만 온다(ADR-0116 결정 3) */
-const RECORDS = new Set(['recordLoginMethodChanged', 'recordAccountMerged', 'recordWithdrawn']);
+const RECORDS = new Set(['recordNewDeviceLogin', 'recordLoginMethodChanged', 'recordAccountMerged', 'recordWithdrawn']);
 function expectOutboxLast(c: string[]) {
   const ends = c.filter((x) => x === 'terminateSessions' || x === 'endSessions');
   expect(ends.length, c.join(' ')).toBeLessThanOrEqual(1);
@@ -305,15 +306,61 @@ function expectOutboxLast(c: string[]) {
   if (first >= 0) expect(c.slice(first + 1).every((x) => RECORDS.has(x)), c.join(' ')).toBe(true);
 }
 
+describe('새 기기 로그인 알림 사건(I-T95, POL-019)', () => {
+  const CHROME = 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36';
+  const events = (t: Awaited<ReturnType<typeof setup>>, accountId: string) =>
+    t.sessions
+      .outboxMessages()
+      .filter((m) => m.topic === 'identity.new-device-logins' && m.key === accountId)
+      .map((m) => JSON.parse(Buffer.from(m.payload).toString('utf8')) as Record<string, unknown>);
+
+  test('I-T95 ①② [ASVS v5.0.0-6.3.5] 가입한 기기로 다시 로그인하면 알리지 않고, 처음 보는 기기면 기기 이름과 시각만 실은 사건을 한 번 적는다', async () => {
+    const t = await setup();
+    const a = await t.login({ sub: 'k-new', deviceId: 'dev-pc', email: 'fan@example.com' });
+    await t.login({ sub: 'k-new', deviceId: 'dev-pc' });
+    expect(events(t, a.accountId)).toEqual([]);
+    const at = t.clock.now();
+    await t.login({ sub: 'k-new', deviceId: 'dev-other', userAgent: CHROME });
+    await t.login({ sub: 'k-new', deviceId: 'dev-other', userAgent: CHROME });
+    const [e, ...more] = events(t, a.accountId);
+    expect(more).toEqual([]);
+    expect(e).toEqual({ eventKey: expect.any(String), accountId: a.accountId, deviceLabel: 'Chrome · Windows', occurredAt: new Date(at).toISOString() });
+    expect(NewDeviceLogin.safeParse(e).success).toBe(true);
+    // 기기 식별값·이메일은 싣지 않는다
+    expect(JSON.stringify(e)).not.toMatch(/dev-other|fan@example/);
+  });
+
+  test('I-T95 ③④ 기기를 알 수 없는 로그인은 새 기기로 보고, 같은 멱등 키의 다시 보내기는 또 적지 않는다', async () => {
+    const t = await setup();
+    const a = await t.login({ sub: 'k-unknown', deviceId: 'dev-pc' });
+    const input = { idempotencyKey: newKey(), provider: 'kakao' as const, providerUserId: 'k-unknown', email: null, emailVerified: false, deviceId: null };
+    await t.k.create.run(input);
+    expect((await t.k.create.run(input)).replayed).toBe(true);
+    expect(events(t, a.accountId)).toHaveLength(1);
+    expect(events(t, a.accountId)[0]).not.toHaveProperty('deviceLabel');
+  });
+
+  test('I-T95 ⑤ 기기 한도로 다른 세션을 끝내는 로그인도 세션 종료 사건 뒤에 새 기기 사건을 적는다', async () => {
+    const t = await setup();
+    const a = await t.login({ sub: 'k-limit', deviceId: 'dev-0' });
+    for (const n of [1, 2, 3, 4]) await t.login({ sub: 'k-limit', deviceId: `dev-${n}` });
+    const before = outboxOf(t, a.accountId).length;
+    await t.login({ sub: 'k-limit', deviceId: 'dev-5' });
+    expect(outboxOf(t, a.accountId).slice(before).map((m) => m[0])).toEqual([CONTROL_TOPICS.sessionsTerminated, 'identity.new-device-logins']);
+  });
+});
+
 describe('로그인 수단을 바꾸면 다른 세션을 끝낸다(I-T75)', () => {
   test('I-T75_①_로그인수단을더하면(LINKED)이세션말고그계정의살아있는세션을모두끝내고_LOGIN_METHOD_CHANGED사건을연결사건보다먼저적는다 [ASVS v5.0.0-7.4.3]', async () => {
     const t = await setup();
     const phone = await t.login({ sub: 'k-add', deviceId: 'dev-phone' });
     const tablet = await t.login({ sub: 'k-add', deviceId: 'dev-tablet' });
     const me = await t.login({ sub: 'k-add', deviceId: 'dev-pc' });
+    // 앞의 로그인이 적은 새 기기 사건은 뺀다(I-T95)
+    const before = outboxOf(t, me.accountId).length;
     expect(await t.add.run({ accountId: me.accountId, sessionId: me.sessionId, reauthToken: await t.token(me, 'LOGIN_METHOD_ADD'), provider: 'google', providerUserId: 'g-add' })).toBe('LINKED');
     expect([alive(t, phone.sessionId), alive(t, tablet.sessionId), alive(t, me.sessionId)]).toEqual([false, false, true]);
-    const box = outboxOf(t, me.accountId);
+    const box = outboxOf(t, me.accountId).slice(before);
     expect(box.slice(0, 2).map((m) => m[2])).toEqual(['LOGIN_METHOD_CHANGED', 'LOGIN_METHOD_CHANGED']);
     expect(box.slice(0, 2).map((m) => m[1]).sort()).toEqual([phone.sessionId, tablet.sessionId].sort());
     expect(box.at(-1)).toEqual(['identity.login-methods-changed']);

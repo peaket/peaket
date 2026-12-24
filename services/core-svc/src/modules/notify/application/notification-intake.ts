@@ -59,6 +59,13 @@ export interface TradeNoticeEvent {
   refundWindowClosesAt?: string;
 }
 
+export interface NewDeviceLoginInput {
+  eventKey: string;
+  accountId: string;
+  deviceLabel?: string | undefined;
+  /** ISO 8601 */
+  occurredAt: string;
+}
 export interface LoginMethodChangedInput {
   eventKey: string;
   accountId: string;
@@ -247,6 +254,19 @@ export class NotificationIntake {
     if (!isUuid(i.accountId) || !i.eventKey || !['LINKED', 'UNLINKED'].includes(i.change)) throw new FanNotifyProblem('INVALID', '로그인 수단 사건 모양이 올바르지 않습니다');
     const kind: FanNoticeKind = i.change === 'LINKED' ? 'LOGIN_METHOD_LINKED' : 'LOGIN_METHOD_UNLINKED';
     const vars = assertVars(kind, { provider: i.provider });
+    const out = { created: 0, duplicate: 0 };
+    for (const channel of ['EMAIL', 'WEB_PUSH'] as const) {
+      const r = await this.enqueue({ kind, targetId: i.eventKey, accountId: i.accountId, channel, vars, dedupKey: `${kind}:${i.eventKey}:${i.accountId}:${channel}` });
+      out[r] += 1;
+    }
+    return out;
+  }
+
+  /** 새 기기 로그인(POL-019, d5 §9.1 '새 기기 로그인' 이메일·웹 푸시). 거래·안전 알림이라 끌 수 없다 */
+  async newDeviceLogin(i: NewDeviceLoginInput): Promise<{ created: number; duplicate: number }> {
+    if (!isUuid(i.accountId) || !i.eventKey) throw new FanNotifyProblem('INVALID', '새 기기 로그인 사건 모양이 올바르지 않습니다');
+    const kind = 'NEW_DEVICE_LOGIN';
+    const vars = assertVars(kind, { loggedInAt: i.occurredAt, ...(i.deviceLabel ? { deviceLabel: i.deviceLabel } : {}) });
     const out = { created: 0, duplicate: 0 };
     for (const channel of ['EMAIL', 'WEB_PUSH'] as const) {
       const r = await this.enqueue({ kind, targetId: i.eventKey, accountId: i.accountId, channel, vars, dedupKey: `${kind}:${i.eventKey}:${i.accountId}:${channel}` });

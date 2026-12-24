@@ -73,7 +73,7 @@ class CoreEventRouter implements KeyedHandler<RoutedEvent> {
       const [catalog, notify] = await Promise.all([this.core.decode(m), this.notify.decode(m)]);
       return { kind: 'merged', catalog, notify };
     }
-    if (m.topic === 'identity.login-methods-changed' || m.topic === 'trade.orders') {
+    if (m.topic === 'identity.login-methods-changed' || m.topic === 'identity.new-device-logins' || m.topic === 'trade.orders') {
       return { kind: 'notify', event: await this.notify.decode(m) };
     }
     return { kind: 'core', event: await this.core.decode(m) };

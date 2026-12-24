@@ -177,7 +177,7 @@ const start = (env: string, publisher?: unknown) => {
     pod: `it-${env}`,
     brokers: kafka.brokers,
     groupId: `peaket.trust-reassess.${env}`,
-    schemas: { byId: async (id: number) => (id === 8 ? behaviorSchema : Promise.reject(new Error(`모르는 스키마 ${id}`))) },
+    schemas: { byId: async (id: number) => (id === localSchemaIds[`${BEHAVIOR_TOPIC}-${BEHAVIOR}`] ? behaviorSchema : Promise.reject(new Error(`모르는 스키마 ${id}`))) },
     readerSchemas: [behaviorSchema],
     redis,
     clickhouse: writer,
@@ -209,7 +209,7 @@ beforeAll(async () => {
   await producer.connect();
   encoder = createAvroEncoder({ schemaIds: localSchemaIds, schemas: avroSchemas, produces: [{ topic: BEHAVIOR_TOPIC, record: BEHAVIOR }] });
   candidateReader = createAvroReader({
-    source: { byId: async (id: number) => (id === 14 ? telemetryTrustCandidate : Promise.reject(new Error(`모르는 스키마 ${id}`))) },
+    source: { byId: async (id: number) => (id === localSchemaIds[`${CANDIDATE_TOPIC}-peaket.telemetry.TrustCandidate`] ? telemetryTrustCandidate : Promise.reject(new Error(`모르는 스키마 ${id}`))) },
     readerSchemas: [telemetryTrustCandidate],
   });
   registry = new PlatformMetrics('trust-reassess').registry;

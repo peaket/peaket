@@ -178,6 +178,16 @@ describe('기기·연락처 가명 쓰기(I-T63·I-T64)', () => {
     const again = await login();
     expect(again.accountId).toBe(a.accountId);
     expect(sessions.devicesOf(a.accountId)).toEqual([expect.stringMatching(/^k1\.[A-Za-z0-9_-]{43}$/)]);
+    // 키를 받지 못한 동안의 로그인은 새 기기로 보고 알린다(가입한 첫 로그인은 빼고). 기기 행이 생긴 뒤에는 알리지 않는다
+    const notices = () => sessions.outboxMessages().filter((m) => m.topic === 'identity.new-device-logins' && m.key === a.accountId).length;
+    expect(notices()).toBe(1);
+    await login();
+    expect(notices()).toBe(1);
+    kms.fail = new Error('AccessDeniedException');
+    clock.advance(11 * 60_000);
+    await ring.refresh();
+    await login();
+    expect(notices()).toBe(2);
   });
 
   test('I-T63①_로그인기기행은기기라벨키의invRef이고_I-T64가입이메일은맞춘값의EMAIL행이다', async () => {

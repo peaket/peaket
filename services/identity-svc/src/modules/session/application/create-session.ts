@@ -429,12 +429,14 @@ export class CreateSession {
     // 이 (제공자, sub)의 마지막 로그인 시각(SCR-040 '최근 로그인', BOT-041). 스태프는 전용 표에 적는다
     if (kind === 'fan') await tx.touchProviderLogin(i.provider, i.providerUserId, now);
     const ref = i.deviceId === null ? undefined : this.devices.ref(i.deviceId);
-    const deviceId = ref === undefined || i.deviceId === null ? null : await tx.bindDevice(accountId, ref, now, this.devices.prevRef?.(i.deviceId));
+    const bound = ref === undefined || i.deviceId === null ? null : await tx.bindDevice(accountId, ref, now, this.devices.prevRef?.(i.deviceId));
+    const deviceId = bound?.id ?? null;
     const active = await tx.activeSessions(accountId, now);
     const endedReason = endAllOthers ? 'LOGIN_METHOD_CHANGED' : 'DEVICE_LIMIT';
     const ended = endAllOthers ? active.map((s) => s.sessionId) : sessionsOverDeviceLimit(active, deviceId);
 
     const sessionId = uuidv7(this.clock);
+    const deviceLabel = deviceLabelOf(i.userAgent);
     const refreshFamily = uuidv7(this.clock);
     const absoluteExpiresAt = now + SESSION_ABSOLUTE_MS;
     const idleExpiresAt = now + SESSION_IDLE_MS;
@@ -448,12 +450,14 @@ export class CreateSession {
       idleExpiresAt,
       loginVerdict: 'UNKNOWN',
       createdAt: now,
-      deviceLabel: deviceLabelOf(i.userAgent),
+      deviceLabel,
     });
     await tx.recordRefreshHash({ hash: refresh.hash, sessionId, refreshFamily, issuedAt: now, expiresAt: absoluteExpiresAt });
     await tx.saveCreateKey(i.idempotencyKey, { provider: i.provider, providerUserId: i.providerUserId, sessionId, newAccount }, now);
     // 기기 한도 정리(또는 로그인 수단 변경의 끝내기)는 세션 종료 사건(Outbox)을 적으므로 트랜잭션의 마지막 쓰기로 둔다(ADR-0116 결정 3)
     if (ended.length) await tx.terminateSessions(ended, endedReason, now);
+    // 새 기기 로그인 알림(POL-019, ADR-0001의 보완 통제). 기기를 알 수 없으면 새 기기로 본다(identity §10). 가입한 로그인은 모두 처음이라 알리지 않는다
+    if (kind === 'fan' && !newAccount && (bound === null || bound.created)) await tx.recordNewDeviceLogin({ accountId, deviceLabel, occurredAt: now });
     return { accountId, sessionId, idleExpiresAt, absoluteExpiresAt, newAccount, replayed: false, ended, endedReason };
   }
 

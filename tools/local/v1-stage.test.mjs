@@ -570,7 +570,7 @@ test('INF020-KAFKA ④ v1 무대 토픽 목록에 제어 토픽 둘이 있고 �
   assert.ok(objects.V1_KAFKA_TOPICS.includes('control.settings'), 'v1 토픽에 control.settings가 없다');
   assert.ok(objects.V1_KAFKA_TOPICS.includes('control.sessions-terminated'), 'v1 토픽에 control.sessions-terminated가 없다');
   assert.equal(objects.DEMO_EXTRA_KAFKA_TOPICS.includes('control.sessions-terminated'), false, '데모 전용 목록에 control.sessions-terminated가 남았다');
-  assert.deepEqual([...objects.DEMO_EXTRA_KAFKA_TOPICS].sort(), ['identity.accounts-merged', 'identity.login-methods-changed'], '데모 전용 추가 토픽 목록');
+  assert.deepEqual([...objects.DEMO_EXTRA_KAFKA_TOPICS].sort(), ['identity.accounts-merged', 'identity.login-methods-changed', 'identity.new-device-logins'], '데모 전용 추가 토픽 목록');
   const a = kafkaTopicArgs('control.sessions-terminated');
   assert.equal(a[a.indexOf('--topic') + 1], 'control.sessions-terminated');
   assert.ok(a.includes('--if-not-exists'));

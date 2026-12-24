@@ -388,10 +388,10 @@ mskIam:
           action: sts:AssumeRole
         permissions:
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup]
-            resources: [cluster:trade-control, topic:identity.accounts-withdrawn, topic:trade.orders, topic:trade.settlements, topic:trade.tickets, group:peaket.core-svc.<env>]
+            resources: [cluster:trade-control, topic:identity.accounts-withdrawn, topic:identity.new-device-logins, topic:trade.orders, topic:trade.settlements, topic:trade.tickets, group:peaket.core-svc.<env>]
       sessionName: core-svc-<env>
       writeTopics: []
-      readTopics: [identity.accounts-withdrawn, trade.orders, trade.settlements, trade.tickets]
+      readTopics: [identity.accounts-withdrawn, identity.new-device-logins, trade.orders, trade.settlements, trade.tickets]
       consumerGroups: [peaket.core-svc.<env>]
     - name: ops-svc
       kind: api
@@ -543,9 +543,9 @@ mskIam:
           action: sts:AssumeRole
         permissions:
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:WriteData, kafka-cluster:WriteDataIdempotently]
-            resources: [cluster:trade-control, topic:identity.accounts-merged, topic:identity.accounts-withdrawn, topic:identity.login-methods-changed, topic:control.sessions-terminated]
+            resources: [cluster:trade-control, topic:identity.accounts-merged, topic:identity.accounts-withdrawn, topic:identity.login-methods-changed, topic:identity.new-device-logins, topic:control.sessions-terminated]
       sessionName: identity-svc-outbox-relay-<env>
-      writeTopics: [identity.accounts-merged, identity.accounts-withdrawn, identity.login-methods-changed, control.sessions-terminated]
+      writeTopics: [identity.accounts-merged, identity.accounts-withdrawn, identity.login-methods-changed, identity.new-device-logins, control.sessions-terminated]
       readTopics: []
       consumerGroups: []
     - name: ops-svc-outbox-relay

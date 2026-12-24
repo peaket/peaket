@@ -346,7 +346,7 @@ describe('병합 때 기기 행(OPEN[22], 소유자 결정 2026-11-05)', () => {
     // 대표만 새 판인 같은 기기(흡수 행의 device_ref가 대표의 옛 판 값), 따로 쓰던 기기(옛 판 값을 가짐)
     let rotId = '';
     await t.sessions.transaction(async (tx) => {
-      rotId = await tx.bindDevice(a.accountId, 'k1.rot-a', now);
+      rotId = (await tx.bindDevice(a.accountId, 'k1.rot-a', now)).id;
       await tx.bindDevice(a.accountId, 'k2.prev-a', now, 'k1.prev-a');
       await tx.bindDevice(b.accountId, 'k2.rot-a', now, 'k1.rot-a');
       await tx.bindDevice(b.accountId, 'k1.prev-a', now);
@@ -362,7 +362,7 @@ describe('병합 때 기기 행(OPEN[22], 소유자 결정 2026-11-05)', () => {
     expect(t.sessions.devicesOf(a.accountId).sort()).toEqual([aRef, 'k2.rot-a', 'k2.prev-a', bRef, 'k2.only-b'].sort());
     expect(t.sessions.devicePrevsOf(a.accountId).sort()).toEqual(['k1.only-b', 'k1.prev-a', 'k1.rot-a'].sort());
     // 대표 행은 행 ID 그대로 값만 바뀐다(대표 계정 세션의 device_id가 그대로 이어진다)
-    expect(await t.sessions.transaction((tx) => tx.bindDevice(a.accountId, 'k2.rot-a', t.clock.now()))).toBe(rotId);
+    expect(await t.sessions.transaction((tx) => tx.bindDevice(a.accountId, 'k2.rot-a', t.clock.now()))).toEqual({ id: rotId, created: false });
     // 지운 기기 행을 가리키던 흡수 계정 세션은 기기 칸이 비고(ON DELETE SET NULL), 옮긴 행을 가리키던 세션은 그대로다. 둘 다 MERGED로 끝났다
     expect(t.sessions.peekSession(bSame.sessionId)).toMatchObject({ deviceId: null, terminatedAt: expect.any(Number) });
     const bDevice = t.sessions.peekSession(b.sessionId)!.deviceId;

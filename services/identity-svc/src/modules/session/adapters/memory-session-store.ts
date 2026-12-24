@@ -6,6 +6,7 @@ import type { AccountRow, ContactKind, CreateKeyRecord, InvestigationRefsRow, Ne
 import { nextRefPrev } from '../domain/inv-ref.js';
 import { type ActiveSession, CREATE_KEY_TTL_MS, type LiveSession, normalizeEmail, type Provider, sessionAlive, type TerminationReason } from '../domain/session.js';
 import { accountWithdrawnMessage } from './account-withdrawn-message.js';
+import { newDeviceLoginMessage } from './new-device-message.js';
 import { loginMethodChangedMessage } from './login-method-message.js';
 import { accountMergedMessage } from './account-merged-message.js';
 
@@ -534,18 +535,21 @@ export class MemorySessionStore implements SessionStore {
       recordLoginMethodChanged: async (i) => {
         s.outbox.push(loginMethodChangedMessage({ eventKey: randomUUID(), ...i }));
       },
+      recordNewDeviceLogin: async (i) => {
+        s.outbox.push(newDeviceLoginMessage({ eventKey: randomUUID(), ...i }));
+      },
       bindDevice: async (accountId, ref, now, prevRef) => {
         const found = [...s.devices.values()].find((d) => d.accountId === accountId && d.ref === ref);
-        if (found) return found.id;
+        if (found) return { id: found.id, created: false };
         // 키 회전의 이음: 옛 판 값의 행이 있으면 새 판 값으로 바꾼다(새 기기로 세지 않는다, BOT-046)
         const old = prevRef ? [...s.devices.values()].find((d) => d.accountId === accountId && d.ref === prevRef) : undefined;
         if (old) {
           s.devices.set(old.id, { ...old, ref, prevRef });
-          return old.id;
+          return { id: old.id, created: false };
         }
         const id = uuidv7({ now: () => now, monotonicMs: () => 0 });
         s.devices.set(id, { id, accountId, ref, prevRef: prevRef ?? null, boundAt: now });
-        return id;
+        return { id, created: true };
       },
       activeSessions: async (accountId, now) =>
         [...s.sessions.values()]

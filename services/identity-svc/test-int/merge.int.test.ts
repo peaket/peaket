@@ -434,9 +434,9 @@ test('I-T32·I-T67_OPEN22_PostgreSQL에서_확정은흡수계정의기기행을�
   // 키 회전 이음 기간에 흡수 계정만 다시 로그인해 흡수 쪽만 새 판인 같은 기기(흡수 행의 옛 판 값이 대표의 device_ref), 대표만 새 판인 같은 기기(흡수 행의 device_ref가 대표의 옛 판 값),
   // 따로 쓰던 기기(옛 판 값을 가짐)
   const ids = await t.sessions.transaction(async (tx) => {
-    const rot = await tx.bindDevice(a.accountId, 'k1.pg-rot', clock.now());
+    const { id: rot } = await tx.bindDevice(a.accountId, 'k1.pg-rot', clock.now());
     await tx.bindDevice(a.accountId, 'k2.pg-prev', clock.now(), 'k1.pg-prev');
-    const bRot = await tx.bindDevice(b.accountId, 'k2.pg-rot', clock.now(), 'k1.pg-rot');
+    const { id: bRot } = await tx.bindDevice(b.accountId, 'k2.pg-rot', clock.now(), 'k1.pg-rot');
     await tx.bindDevice(b.accountId, 'k1.pg-prev', clock.now());
     await tx.bindDevice(b.accountId, 'k2.pg-only', clock.now(), 'k1.pg-only');
     return { rot, bRot };

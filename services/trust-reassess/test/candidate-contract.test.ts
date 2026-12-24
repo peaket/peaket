@@ -40,16 +40,16 @@ describe('F-04-21-trust 후보 계약', () => {
     ];
     for (const message of bad) expect(TrustCandidate.safeParse(message).success, JSON.stringify(message)).toBe(false);
 
-    // 2. Avro: 고정 스키마 ID 14, Confluent 머리, 계약 칸 그대로 왕복
-    expect(localSchemaIds[SUBJECT]).toBe(14);
+    // 2. Avro: 로컬 고정 스키마 ID, Confluent 머리, 계약 칸 그대로 왕복
+    expect(localSchemaIds[SUBJECT]).toBeGreaterThan(0);
     const encoder = createAvroEncoder({ schemaIds: localSchemaIds, schemas: avroSchemas, produces: [{ topic: TOPIC, record: RECORD }] });
     const bytes = encoder.encode(TOPIC, RECORD, CANDIDATE);
-    expect(decodeConfluent(bytes).schemaId).toBe(14);
+    expect(decodeConfluent(bytes).schemaId).toBe(localSchemaIds[SUBJECT]);
 
     const reader = createAvroReader({
       source: {
         byId: async (id: number) => {
-          if (id !== 14) throw new Error(`이 시험은 스키마 14만 읽는다: ${id}`);
+          if (id !== localSchemaIds[SUBJECT]) throw new Error(`이 시험은 스키마 하나만 읽는다: ${id}`);
           return telemetryTrustCandidate;
         },
       },
