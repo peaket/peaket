@@ -63,7 +63,7 @@ const root = '/var/run/secrets/kubernetes.io/serviceaccount/';
 const read = async (ns) => {
   const r = await fetch('https://kubernetes.default.svc/apis/apps/v1/namespaces/' + ns + '/deployments', { headers: { authorization: 'Bearer ' + readFileSync(root + 'token', 'utf8') } });
   if (!r.ok) throw new Error('HTTP ' + r.status);
-  return (await r.json()).items.map((d) => 'kube_deployment_status_replicas_ready{namespace="' + ns + '",deployment="' + d.metadata.name + '"} ' + (d.status.readyReplicas ?? 0));
+  return (await r.json()).items.flatMap((d) => [['status_replicas_ready', d.status.readyReplicas ?? 0], ['spec_replicas', d.spec.replicas ?? 1]].map(([name, n]) => 'kube_deployment_' + name + '{namespace="' + ns + '",deployment="' + d.metadata.name + '"} ' + n));
 };
 createServer(async (req, res) => {
   try { res.end((await Promise.all(process.env.NAMESPACES.split(',').map(read))).flat().join('\\n') + '\\n'); }

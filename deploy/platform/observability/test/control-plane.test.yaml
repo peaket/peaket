@@ -1,4 +1,4 @@
-# 관제 자체·핵심 서비스 전멸 경보의 합성 시계열 시험(K8 G-08·G-09, G-14, OPS-460).
+# 관제 자체·핵심 서비스 전멸 경보의 합성 시계열 시험(K8 G-08·G-09, G-14, G-16, OPS-460).
 # 정본: docs/observability.md §5 '관제 자체·기반 신호'. 입력은 운영 긁기 간격(admission-ctrl 5초, kube-state-metrics 15초)이다.
 # 실행: node tools/ci/prom-rules.mjs test
 rule_files:
@@ -107,4 +107,121 @@ tests:
     promql_expr_test:
       - expr: 'ALERTS{alertname="purchase_journey_down"}'
         eval_time: 2m
+        exp_samples: []
+
+  - name: 'G-16 준비 파드가 절반 이상 줄어 30초 지나면 SEV2이고, 5분이 넘어도 돌아올 때까지 이어진다'
+    interval: 15s
+    input_series:
+      - series: 'admission_leader{pod="a"}'
+        values: '1x60'
+      - series: 'kube_deployment_status_replicas_ready{deployment="envoy-envoy-gateway-system-gw-fan-2f99f311"}'
+        values: '4x8 2x40 3x10'
+      - series: 'kube_deployment_spec_replicas{deployment="envoy-envoy-gateway-system-gw-fan-2f99f311"}'
+        values: '4x60'
+      - series: 'kube_deployment_status_replicas_ready{deployment="envoy-envoy-gateway-system-gw-queue-2f99f311"}'
+        values: '4x8 3x50'
+      - series: 'kube_deployment_spec_replicas{deployment="envoy-envoy-gateway-system-gw-queue-2f99f311"}'
+        values: '4x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="gateway_pods_halved",alertstate="firing"}'
+        eval_time: 2m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="gateway_pods_halved",alertstate="firing"}'
+        eval_time: 2m45s
+        exp_samples:
+          - labels: 'ALERTS{alertname="gateway_pods_halved",alertstate="firing",deployment="envoy-envoy-gateway-system-gw-fan-2f99f311",kind="cause",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="gateway_pods_halved",alertstate="firing"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="gateway_pods_halved",alertstate="firing",deployment="envoy-envoy-gateway-system-gw-fan-2f99f311",kind="cause",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="gateway_pods_halved",alertstate="firing"}'
+        eval_time: 12m30s
+        exp_samples: []
+
+  - name: 'G-16 자동 축소와 배포, 늘리는 중에는 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'admission_leader{pod="a"}'
+        values: '1x60'
+      - series: 'kube_deployment_status_replicas_ready{deployment="envoy-envoy-gateway-system-gw-fan-2f99f311"}'
+        values: '10x8 4x40'
+      - series: 'kube_deployment_spec_replicas{deployment="envoy-envoy-gateway-system-gw-fan-2f99f311"}'
+        values: '10x6 3x50'
+      - series: 'kube_deployment_status_replicas_ready{deployment="envoy-envoy-gateway-system-gw-queue-2f99f311"}'
+        values: '4 3 4 3 4x40'
+      - series: 'kube_deployment_spec_replicas{deployment="envoy-envoy-gateway-system-gw-queue-2f99f311"}'
+        values: '4x60'
+      - series: 'kube_deployment_status_replicas_ready{deployment="envoy-envoy-gateway-system-gw-partner-2f99f311"}'
+        values: '3x20 3x4 10x30'
+      - series: 'kube_deployment_spec_replicas{deployment="envoy-envoy-gateway-system-gw-partner-2f99f311"}'
+        values: '3x20 10x40'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="gateway_pods_halved",alertstate="firing"}'
+        eval_time: 2m45s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="gateway_pods_halved",alertstate="firing"}'
+        eval_time: 5m45s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="gateway_pods_halved",alertstate="firing"}'
+        eval_time: 10m
+        exp_samples: []
+
+  - name: 'G-16 파드가 둘이면 하나만 잃어도, 하나면 그 하나를 잃을 때 울린다'
+    interval: 15s
+    input_series:
+      - series: 'admission_leader{pod="a"}'
+        values: '1x60'
+      - series: 'kube_deployment_status_replicas_ready{deployment="envoy-envoy-gateway-system-gw-partner-2f99f311"}'
+        values: '2x8 1x40'
+      - series: 'kube_deployment_spec_replicas{deployment="envoy-envoy-gateway-system-gw-partner-2f99f311"}'
+        values: '2x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="gateway_pods_halved",alertstate="firing"}'
+        eval_time: 2m45s
+        exp_samples:
+          - labels: 'ALERTS{alertname="gateway_pods_halved",alertstate="firing",deployment="envoy-envoy-gateway-system-gw-partner-2f99f311",kind="cause",severity="sev2"}'
+            value: 1
+
+  - name: 'G-16 파드가 하나뿐인 게이트웨이가 0개가 되면 울린다'
+    interval: 15s
+    input_series:
+      - series: 'admission_leader{pod="a"}'
+        values: '1x60'
+      - series: 'kube_deployment_status_replicas_ready{deployment="envoy-envoy-gateway-system-gw-scanner-2f99f311"}'
+        values: '1x8 0x40'
+      - series: 'kube_deployment_spec_replicas{deployment="envoy-envoy-gateway-system-gw-scanner-2f99f311"}'
+        values: '1x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="gateway_pods_halved",alertstate="firing"}'
+        eval_time: 2m45s
+        exp_samples:
+          - labels: 'ALERTS{alertname="gateway_pods_halved",alertstate="firing",deployment="envoy-envoy-gateway-system-gw-scanner-2f99f311",kind="cause",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="gateway_pods_halved",alertstate="firing"}'
+        eval_time: 10m
+        exp_samples:
+          - labels: 'ALERTS{alertname="gateway_pods_halved",alertstate="firing",deployment="envoy-envoy-gateway-system-gw-scanner-2f99f311",kind="cause",severity="sev2"}'
+            value: 1
+
+  - name: 'G-16 게이트웨이가 아닌 배포와 처음부터 준비되지 않은 게이트웨이는 이 경보가 아니다'
+    interval: 15s
+    input_series:
+      - series: 'admission_leader{pod="a"}'
+        values: '1x60'
+      - series: 'kube_deployment_status_replicas_ready{deployment="envoy-envoy-gateway-system-gw-ops-2f99f311"}'
+        values: '0x50'
+      - series: 'kube_deployment_spec_replicas{deployment="envoy-envoy-gateway-system-gw-ops-2f99f311"}'
+        values: '3x50'
+      - series: 'kube_deployment_status_replicas_ready{deployment="core-svc"}'
+        values: '4x8 1x40'
+      - series: 'kube_deployment_spec_replicas{deployment="core-svc"}'
+        values: '4x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="gateway_pods_halved",alertstate="firing"}'
+        eval_time: 2m45s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="gateway_pods_halved",alertstate="firing"}'
+        eval_time: 10m
         exp_samples: []

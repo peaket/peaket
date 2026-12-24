@@ -247,7 +247,7 @@ const RAW = [
     fault: { kind: 'pod-half-kill', ns: 'envoy-gateway-system', selector: 'gateway.envoyproxy.io/owning-gateway-name=gw-fan' },
     holdSec: 60, recoverySec: 60, watch: [w('purchase', 'bundle')],
     requires: [{ kind: 'pods', what: '준비된 gw-fan 프록시 파드', ns: 'envoy-gateway-system', selector: 'gateway.envoyproxy.io/owning-gateway-name=gw-fan', min: 2 }],
-    alertGap: '정본이 가용 파드 급감의 기준값과 심각도를 정하지 않아 규칙이 없다',
+    alerts: ['gateway_pods_halved'],
     checks: [],
     notCovered: ['덜어 낸 503의 수와 Retry-After(게이트웨이로 가는 부하가 따로 있어야 한다)', '노드 확장(문서 인용)'],
   },
