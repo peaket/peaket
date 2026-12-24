@@ -428,7 +428,7 @@ describe('PT37 판매 종료 뒤(410 sale-ended)', () => {
     fx.sale = { saleEndsAtMs: o.saleEndsAtMs ?? NOW - 3_600_000, tierPrices: { R: 110_000, S: 88_000 } };
   };
 
-  test('PT37_①_판매 종료 1분 전에 잡은 유효한 홀드는 판매 종료 뒤에도 201이다', async () => {
+  test('Q-T38 ④ PT37_①_판매 종료 1분 전에 잡은 유효한 홀드는 판매 종료 뒤에도 201이다', async () => {
     ended();
     const saleEnd = NOW - 3_600_000;
     fx.hold = { status: 'OK', heldAtMs: saleEnd - 60_000, seats: SEATS };

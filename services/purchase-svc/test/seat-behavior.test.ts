@@ -4,7 +4,7 @@ import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { BehaviorSignal } from '@peaket/contracts/asyncapi';
 import { avroSchemas } from '@peaket/contracts/avro';
-import { fakeClock } from '@peaket/platform';
+import { fakeClock, PlatformMetrics, kafkaTelemetrySend, telemetryDroppedCounter, TelemetrySink } from '@peaket/platform';
 import { createAvroEncoder } from '@peaket/platform/avro';
 import { describe, expect, test } from 'vitest';
 import { countUtf8, decodeProduced } from '../../../packages/platform/test/produced-avro.js';
@@ -18,7 +18,7 @@ const PID = 'pid-a';
 const JOURNEY = '0190f3a1-7c2e-7a00-8000-0000000000aa';
 const SUMMARY = { v: 1, windowMs: 2_000, pointerMoves: 12, pointerEntropy: 1.5, scrollEvents: 1, scrollDistancePx: 80 } as const;
 
-async function world(o: { claim?: () => Promise<boolean | null> } = {}) {
+async function world(o: { claim?: () => Promise<boolean | null>; record?: (r: BehaviorSignalRecord) => void } = {}) {
   const clock = fakeClock({ now: NOW });
   const inner = new MemorySeatStore(clock);
   const seatMap = new MemorySeatMap();
@@ -40,11 +40,11 @@ async function world(o: { claim?: () => Promise<boolean | null> } = {}) {
         return true;
       }),
     },
-    signals: { record: (r) => void signals.push(r) },
+    signals: { record: (r) => (o.record ? o.record(r) : void signals.push(r)) },
     clock,
     after: (w) => void pending.push(w()),
   });
-  const uc = new HoldSeats(inner, seatMap, sessions, attempts, clock, undefined, reporter);
+  const uc = new HoldSeats(inner, seatMap, sessions, attempts, clock, undefined, reporter, undefined, seatMap);
   const run = (body: HoldCommand['body'], c: Partial<HoldCommand> = {}) => uc.execute({ eventId, accountId: ACCOUNT_A, purchaseSessionId: 'ps-a', idempotencyKey: randomUUID(), body, pid: PID, ...c });
   const flush = async () => {
     await Promise.all(pending.splice(0));
@@ -54,16 +54,18 @@ async function world(o: { claim?: () => Promise<boolean | null> } = {}) {
 }
 
 describe('좌석 화면 행동 요약(B-T19)', () => {
-  test('B-T19 ① [B-T19] [S-T36] 첫직접선택홀드의요약을_screen SEAT인BehaviorSignal한건으로낸다(netClass·asn·기기가명없음)', async () => {
+  test('S-T36 ① B-T19 ① [B-T19] [S-T36] 첫직접선택홀드의요약을_screen SEAT인BehaviorSignal한건으로낸다(netClass·asn·기기가명없음)', async () => {
     const w = await world();
     await w.run({ seatIds: ['A01'], behavior: { ...SUMMARY } });
     await w.flush();
     expect(w.signals).toHaveLength(1);
     expect(w.signals[0]).toMatchObject({ screen: 'SEAT', pid: PID, eventId: w.eventId, journeyId: JOURNEY, tsMs: NOW });
     expect(w.signals[0]!.features).toEqual(SUMMARY);
+    // 좌석·회선·기기 칸은 만들지 않는다
+    expect(Object.keys(w.signals[0]!).sort()).toEqual(['eventId', 'eventKey', 'features', 'journeyId', 'pid', 'screen', 'tsMs']);
   });
 
-  test('[B-T19] [S-T36] 같은세션의뒤홀드에실린요약은_버린다', async () => {
+  test('[B-T19] S-T36 ② 같은세션의뒤홀드에실린요약은_버린다', async () => {
     const w = await world();
     await w.run({ seatIds: ['A01'], behavior: { ...SUMMARY } });
     await w.run({ seatIds: ['A02'], behavior: { ...SUMMARY } });
@@ -71,7 +73,7 @@ describe('좌석 화면 행동 요약(B-T19)', () => {
     expect(w.signals).toHaveLength(1);
   });
 
-  test('[B-T19] [S-T36] 경합으로진홀드의요약도내고_다음홀드의요약은_같은세션이라늘지않는다', async () => {
+  test('[B-T19] S-T36 ② 경합으로진홀드의요약도내고_다음홀드의요약은_같은세션이라늘지않는다', async () => {
     const w = await world();
     await w.run({ seatIds: ['A01'] }, { accountId: ACCOUNT_B, purchaseSessionId: 'ps-b' });
     await expect(w.run({ seatIds: ['A01'], behavior: { ...SUMMARY } })).rejects.toThrow();
@@ -81,7 +83,7 @@ describe('좌석 화면 행동 요약(B-T19)', () => {
     expect(w.signals[0]!.features).toEqual(SUMMARY);
   });
 
-  test('[B-T19] [S-T36] 같은멱등키로요약만바꿔보내도_처음응답을받고신호가늘지않는다', async () => {
+  test('[B-T19] S-T36 ③ 같은멱등키로요약만바꿔보내도_처음응답을받고신호가늘지않는다', async () => {
     const w = await world();
     const key = randomUUID();
     const first = await w.run({ seatIds: ['A01'], behavior: { ...SUMMARY } }, { idempotencyKey: key });
@@ -98,11 +100,28 @@ describe('좌석 화면 행동 요약(B-T19)', () => {
     expect(w.signals).toEqual([]);
   });
 
-  test('B-T19 ③ [B-T19] [S-T36] 자동배정요청에는_SEAT신호가없다', async () => {
+  test('S-T36 ④ B-T19 ③ [B-T19] [S-T36] 자동배정요청에는_SEAT신호가없다', async () => {
     const w = await world();
-    await w.run({ auto: { firstTierId: 'T', count: 1, wheelchair: false, allowSplit: false }, behavior: { ...SUMMARY } }).catch(() => undefined);
+    // 배정에 성공한 요청도, 희망 조건이 틀려 거절된 요청도 내지 않는다
+    await expect(w.run({ auto: { firstTierId: 'R', count: 1, wheelchair: false, allowSplit: false }, behavior: { ...SUMMARY } })).resolves.toMatchObject({ seatIds: ['A01'] });
+    await expect(w.run({ auto: { firstTierId: 'NOPE', count: 1, wheelchair: false, allowSplit: false }, behavior: { ...SUMMARY } })).rejects.toThrow();
     await w.flush();
     expect(w.signals).toEqual([]);
+  });
+
+  test('[B-T19] S-T36 ⑤ 텔레메트리 Kafka 생산자가 막혀도 홀드는 정상 응답이고, 버린 신호는 telemetry_dropped_total로 센다', async () => {
+    const registry = new PlatformMetrics('purchase-svc').registry;
+    const dropped = telemetryDroppedCounter(registry);
+    const send = kafkaTelemetrySend(() => ({ connect: () => Promise.reject(new Error('브로커에 닿지 못했다')), send: async () => undefined, disconnect: async () => undefined }));
+    const sink = new TelemetrySink({ send, onDropped: dropped, lingerMs: 60_000 });
+    const encoder = createAvroEncoder({ schemaIds: { [BEHAVIOR_SUBJECT]: BEHAVIOR_SCHEMA_ID }, schemas: avroSchemas, produces: [{ topic: 'telemetry.behavior', record: BEHAVIOR_RECORD }] });
+    const signals = new AvroBehaviorSignals({ offer: (record, topic, m) => sink.offer(record, topic, m), encoder, dropped, logger: { warn: () => undefined } });
+    const w = await world({ record: (r) => signals.record(r) });
+    await expect(w.run({ seatIds: ['A01'], behavior: { ...SUMMARY } })).resolves.toMatchObject({ seatIds: ['A01'] });
+    await w.flush();
+    await sink.flush();
+    expect((await registry.getSingleMetric('telemetry_dropped_total')!.get()).values.map((v) => [v.labels, v.value])).toEqual([[{ record: 'BehaviorSignal' }, 1]]);
+    await sink.close(0);
   });
 
   test('[B-T19] pid가없거나_여정ID가없으면_내지않는다', async () => {

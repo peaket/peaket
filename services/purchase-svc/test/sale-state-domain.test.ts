@@ -119,7 +119,7 @@ describe('decideSale: ENDED가 가장 먼저이고 되돌아가지 않는다', (
     expect(decide({ row: row('UPCOMING', { openAtMs: END + DAY }), nowMs: END }).status).toBe('ENDED');
   });
 
-  test('ST25_ADR0122_ 이미 ENDED면 판매 종료 전 시각이어도, 가용이 있어도 다시 열지 않고 changed가 아니다(UNCHANGED) [ASVS v5.0.0-2.3.1]', () => {
+  test('Q-T51 ⑤ ST25_ADR0122_ 이미 ENDED면 판매 종료 전 시각이어도, 가용이 있어도 다시 열지 않고 changed가 아니다(UNCHANGED) [ASVS v5.0.0-2.3.1]', () => {
     expect(decide({ row: row('ENDED', { soldOutTiers: ['R'], reopenCount: 2 }), counts: counts({ available: 9 }), nowMs: NOW })).toMatchObject({ status: 'ENDED', soldOutTiers: ['R'], reopenCount: 2, changed: false, reason: 'UNCHANGED' });
     expect(decide({ row: row('ENDED'), nowMs: END + DAY })).toMatchObject({ status: 'ENDED', changed: false, reason: 'UNCHANGED' });
   });

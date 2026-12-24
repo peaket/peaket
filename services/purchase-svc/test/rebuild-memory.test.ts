@@ -349,7 +349,7 @@ describe('bumpEpoch(BUMP_EPOCH_LUA의 쌍둥이, ADR-0121 결정 5, BUILD_ORDER 
     await expect(s.store.bumpEpoch(s.eventId)).resolves.toEqual({ result: 'BUMPED', epoch: NOW_SEC + 501, bumps: 1 });
   });
 
-  test('ST26_ 승격 뒤 여러 곳이 함께 불러도 세대는 한 번만 오른다(BUMPED 하나, 나머지 SAME과 같은 epoch) [S-T26] [ASVS v5.0.0-15.4.2]', async () => {
+  test('S-T26 ② 승격 뒤 여러 곳이 함께 불러도 세대는 한 번만 오른다(BUMPED 하나, 나머지 SAME과 같은 epoch) [S-T26] [ASVS v5.0.0-15.4.2]', async () => {
     const s = await rebuilt();
     s.store.setNodeId(PROMOTED);
     const rs = await Promise.all(Array.from({ length: 5 }, () => s.store.bumpEpoch(s.eventId)));

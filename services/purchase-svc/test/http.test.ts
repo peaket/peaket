@@ -203,6 +203,17 @@ describe('201 홀드', () => {
 });
 
 describe('400 모양 검사(저장소에 닿기 전)', () => {
+  test('[ASVS v5.0.0-3.5.2] 홀드는 application/json만 받는다: 사전 요청이 생기지 않는 text/plain·폼 형식은 맞는 서명이 있어도 415이고 저장소에 닿지 않는다', async () => {
+    const { eventId, fan, ev } = await world();
+    const calls = holdCalls.length;
+    for (const type of ['text/plain;charset=UTF-8', 'application/x-www-form-urlencoded', 'multipart/form-data; boundary=x']) {
+      const r = await post(eventId, seats('A01'), fan(1), { headers: { 'content-type': type } });
+      expect({ type, status: r.statusCode }).toEqual({ type, status: 415 });
+    }
+    expect(holdCalls.length).toBe(calls);
+    untouched(ev());
+  });
+
   test('FR010_ 좌석 0개·11개, 좌석 ID 모양, 형이 틀린 seatIds는 400(about:blank)이고 저장소에 닿지 않으며 시도 기록도 없다. 10개는 모양 검사를 지난다 [ASVS v5.0.0-1.3.3] [ASVS v5.0.0-1.4.2] [ASVS v5.0.0-15.3.5]', async () => {
     const { eventId, fan, ev } = await world();
     const f = fan(1);
@@ -435,7 +446,7 @@ describe('업무 거절', () => {
     untouched(target.ev());
   });
 
-  test('FR010_ 판매 종료 뒤의 새 홀드는 410 sale-ended이고 저장소에 닿지 않는다', async () => {
+  test('Q-T38 ⑤ FR010_ 판매 종료 뒤의 새 홀드는 410 sale-ended이고 저장소에 닿지 않는다', async () => {
     const { eventId, fan, ev } = await world({ saleEndsAtMs: NOW });
     const calls = holdCalls.length;
     const r = await post(eventId, seats('A01'), fan(1));

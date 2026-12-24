@@ -1273,12 +1273,13 @@ describe('HoldSeats.execute: 인증 세션 재사용(BAT-028, HOT-463)', () => {
 describe('HoldSeats.execute: 자동 배정(BUILD_ORDER HOT-080) [S-T19] [S-T20] [ASVS v5.0.0-2.2.1] [ASVS v5.0.0-2.2.2] [ASVS v5.0.0-2.2.3]', () => {
   const auto = (over: Record<string, unknown> = {}) => ({ firstTierId: 'R', count: 2, wheelchair: false, allowSplit: false, ...over });
 
-  test('연석 후보를 잡고 assignResult FIRST·mode AUTO로 시도 기록을 남긴다', async () => {
+  test('S-T35 ⑤ 연석 후보를 잡고 assignResult FIRST·mode AUTO로 시도 기록을 남긴다. 기록의 좌석·잡은 시각은 잡은 것이다', async () => {
     const w = await world();
     const r = await w.run(undefined, { body: { auto: auto() } });
     expect(r.assignResult).toBe('FIRST');
     expect(r.seatIds).toEqual(['A01', 'A02']);
-    expect(w.attempts.records[0]).toMatchObject({ mode: 'AUTO', result: 'HELD', seatIds: ['A01', 'A02'], tierId: 'R', sectionId: 'SEC-A' });
+    expect(w.attempts.records[0]).toMatchObject({ mode: 'AUTO', result: 'HELD', seatIds: ['A01', 'A02'], tierId: 'R', sectionId: 'SEC-A', journeyId: JNY_A, heldAtMs: NOW });
+    expect(w.ev().stream.map((s) => s.occurredAtMs)).toEqual([String(NOW), String(NOW)]);
     // 직접 선택 홀드 경로는 부르지 않는다
     expect(w.calls).toHaveLength(0);
     expect([...w.ev().bits].sort((a, b) => a - b)).toEqual([0, 1]);
@@ -1300,11 +1301,14 @@ describe('HoldSeats.execute: 자동 배정(BUILD_ORDER HOT-080) [S-T19] [S-T20] 
     expect(r.seatIds).toEqual(['A02', 'A04']);
   });
 
-  test('후보가 모두 차면 409 manual-selection-required이고 아무 좌석도 잡지 않는다', async () => {
+  test('S-T35 ⑤ 후보가 모두 차면 409 manual-selection-required이고 아무 좌석도 잡지 않는다. 시도 기록에는 좌석도 잡은 시각도 없다', async () => {
     const w = await world();
     for (let i = 0; i < 30; i++) w.ev().bits.add(i);
     await rejects(w.run(undefined, { body: { auto: auto({ secondTierId: 'S' }) } }), 'MANUAL_SELECTION_REQUIRED');
     expect(w.attempts.records.map((a) => a.result)).toEqual(['ERROR']);
+    expect(w.attempts.records[0]!.journeyId).toBe(JNY_A);
+    expect(w.attempts.records[0]!.seatIds ?? []).toEqual([]);
+    expect(w.attempts.records[0]!.heldAtMs).toBeUndefined();
     expect(w.ev().bits.size).toBe(30);
     expect(w.calls).toHaveLength(0);
   });

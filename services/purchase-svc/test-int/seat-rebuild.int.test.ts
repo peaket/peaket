@@ -577,7 +577,7 @@ describe('세대 올리기(장애 조치 뒤, ADR-0121 결정 5, BUILD_ORDER PRF
     expect(await bits(w.eventId)).toEqual(Array.from({ length: SEAT_COUNT }, (_, i) => (LIT.includes(i) ? 1 : 0)));
   });
 
-  test('ST26_승격 흉내 뒤 같은 회차에 세대 올리기를 여럿이 동시에 부르면 세대는 한 번만 오른다(BUMPED 하나, 나머지 SAME과 같은 epoch) [ASVS v5.0.0-15.4.2] [S-T26]', async () => {
+  test('S-T26 ② 승격 흉내 뒤 같은 회차에 세대 올리기를 여럿이 동시에 부르면 세대는 한 번만 오른다(BUMPED 하나, 나머지 SAME과 같은 epoch) [ASVS v5.0.0-15.4.2] [S-T26]', async () => {
     const w = await seedWorld();
     expect((await rebuilderOf(w, 'pod-a').rebuild(w.eventId, { keepUntilMs: Date.now() + 2 * DAY })).result).toBe('REBUILT');
     await pretendFailover(w.eventId);

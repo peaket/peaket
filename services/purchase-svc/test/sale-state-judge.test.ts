@@ -1227,7 +1227,7 @@ describe('리뷰 고침(코드 리뷰 2026-11-09, BUILD_ORDER PRF-144)', () => {
   });
 
   describe('M2 ENDED는 셈에 묶이지 않는다', () => {
-    test('ST25_ADR0122_ 리뷰 고침 M2: 판매 종료가 지나면 좌석 Redis·결제 중을 읽지 않고 행의 마지막 셈으로 ENDED를 쓴다(판 번호 조건) [ASVS v5.0.0-2.3.1]', async () => {
+    test('S-T25 ⑬ ADR0122_ 리뷰 고침 M2: 판매 종료가 지나면 좌석 Redis·결제 중을 읽지 않고 행의 마지막 셈으로 ENDED를 쓴다(판 번호 조건) [ASVS v5.0.0-2.3.1]', async () => {
       const w = world();
       w.setRow('ALL_HELD', { available: 3, held: 4, paying: 5, soldOutTiers: ['R'], reopenCount: 1, previousStatus: 'ON_SALE' });
       w.s.config = { ...w.s.config!, saleEndsAtMs: NOW };
@@ -1243,7 +1243,7 @@ describe('리뷰 고침(코드 리뷰 2026-11-09, BUILD_ORDER PRF-144)', () => {
       ['세대 키가 없어도(NOT_READY)', (w: World) => void (w.s.notReady = true)],
       ['좌석 Redis 읽기가 실패해도', (w: World) => void (w.fail.counts = () => new SeatStoreUnavailable(new Error('down')))],
       ['결제 중 읽기가 실패해도', (w: World) => void (w.fail.paying = () => new Error('boom'))],
-    ])('ST25_ADR0122_ 리뷰 고침 M2: %s ENDED가 된다 [ASVS v5.0.0-16.5.3]', async (_, setup) => {
+    ])('S-T25 ⑬ ADR0122_ 리뷰 고침 M2: %s ENDED가 된다 [ASVS v5.0.0-16.5.3]', async (_, setup) => {
       const w = world();
       w.setRow('ON_SALE');
       w.s.config = { ...w.s.config!, saleEndsAtMs: NOW };
@@ -1338,7 +1338,7 @@ describe('리뷰 고침(코드 리뷰 2026-11-09, BUILD_ORDER PRF-144)', () => {
   });
 
   describe('L6 매진 풀림 대조', () => {
-    test('ST25_⑥ ADR0122_ 리뷰 고침 L6: SOLD_OUT에서 가용이 생겨도 활성 판매 행 수가 판매 대상과 같으면 풀지 않고 guard_blocked와 경고를 남긴다(비트만 잃은 장애 조치) [ASVS v5.0.0-16.5.3] [ASVS v5.0.0-16.3.4]', async () => {
+    test('S-T25 ⑥⑭ ADR0122_ 리뷰 고침 L6: SOLD_OUT에서 가용이 생겨도 활성 판매 행 수가 판매 대상과 같으면 풀지 않고 guard_blocked와 경고를 남긴다(비트만 잃은 장애 조치) [ASVS v5.0.0-16.5.3] [ASVS v5.0.0-16.3.4]', async () => {
       const w = world();
       w.setRow('SOLD_OUT', TIERS);
       w.s.bitmap = bitmapOf(ALL.slice(1));

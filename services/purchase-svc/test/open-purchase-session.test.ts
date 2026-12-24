@@ -224,7 +224,7 @@ describe('시작 사건', () => {
     expect(JSON.stringify(warnings)).not.toContain('acct-1');
   });
 
-  test('ST35_서로 다른 입장 토큰은 각자 세션과 사건을 만든다: 사건의 여정 ID는 그 토큰의 jny다', async () => {
+  test('Q-T60 ⑥ ST35_서로 다른 입장 토큰은 각자 세션과 사건을 만든다: 사건의 여정 ID는 그 토큰의 jny다', async () => {
     const { uc, log } = setup();
     const a = command({}, { jny: '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a01' });
     const b = command({}, { jny: '0190a1b2-c3d4-7e5f-8a9b-0c1d2e3f4a02' });

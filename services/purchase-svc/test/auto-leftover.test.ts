@@ -188,7 +188,7 @@ describe('자동 배정의 남은 자리 찾기 [S-T19]', () => {
     expect(w.attempts.records).toEqual([]);
   });
 
-  test('S-T19 AL-08 ① 같은 계정이 방금 놓은 자리만 비었으면 한 번만 묻고 409고, 다른 계정은 그 자리를 잡는다', async () => {
+  test('S-T19 AL-08 ① S-T33 ⑤ 같은 계정이 방금 놓은 자리만 비었으면 한 번만 묻고 409고, 다른 계정은 그 자리를 잡는다', async () => {
     const w = await soldOut([100]);
     const who = w.person();
     w.ev.rel.set(who.accountId, new Map([[100, NOW + 30_000]]));
@@ -198,7 +198,7 @@ describe('자동 배정의 남은 자리 찾기 [S-T19]', () => {
     expect((await w.ask()).seatIds).toEqual([seatId('R', 100)]);
   });
 
-  test('S-T19 AL-08 ② 방금 놓은 자리가 앞의 32개를 다 채워도, 그것을 빼고 다시 골라 뒤의 자리를 잡는다', async () => {
+  test('S-T19 AL-08 ② S-T33 ⑤ 방금 놓은 자리가 앞의 32개를 다 채워도, 그것을 빼고 다시 골라 뒤의 자리를 잡는다', async () => {
     const mine = range(100, 140);
     const w = await soldOut([...mine, 200]);
     const who = w.person();

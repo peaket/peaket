@@ -810,7 +810,7 @@ async function settleWithoutPin(w: World, h: Held): Promise<void> {
 // ───────────────────────────── 5. ⑫ 세대 키 없음 ─────────────────────────────
 
 describe('리뷰 고침(코드 리뷰 2026-11-09, BUILD_ORDER PRF-144)', () => {
-  test('ST25_ADR0122_리뷰 고침 M2 세대 키를 지운 회차도 판매 종료 시각이 지나면 행의 마지막 셈으로 ENDED가 된다(판 번호 조건, Outbox) [ASVS v5.0.0-2.3.1] [ASVS v5.0.0-16.5.3]', async () => {
+  test('S-T25 ⑬ ADR0122_리뷰 고침 M2 세대 키를 지운 회차도 판매 종료 시각이 지나면 행의 마지막 셈으로 ENDED가 된다(판 번호 조건, Outbox) [ASVS v5.0.0-2.3.1] [ASVS v5.0.0-16.5.3]', async () => {
     const w = await world({ saleEndsInMs: 10_000 });
     expect((await tickOf(w)).outcome).toBe('CREATED');
     const epochKey = seatKeys.epoch(w.eventId);
@@ -823,7 +823,7 @@ describe('리뷰 고침(코드 리뷰 2026-11-09, BUILD_ORDER PRF-144)', () => {
     expect(await metric(w, 'purchase_event_sale_transitions_total', '{to="ENDED"}')).toBe(1);
   });
 
-  test('ST25_ADR0122_리뷰 고침 L6 모든 좌석이 SOLD 행인데 비트 하나만 지워지면(장애 조치로 비트만 잃음) 매진을 풀지 않고 guard_blocked와 경고를 남긴다 [ASVS v5.0.0-16.5.3] [ASVS v5.0.0-16.3.4]', async () => {
+  test('S-T25 ⑭ ADR0122_리뷰 고침 L6 모든 좌석이 SOLD 행인데 비트 하나만 지워지면(장애 조치로 비트만 잃음) 매진을 풀지 않고 guard_blocked와 경고를 남긴다 [ASVS v5.0.0-16.5.3] [ASVS v5.0.0-16.3.4]', async () => {
     const w = await world();
     const held = await holdAll(w);
     for (const h of held) await pay(w, h, 'SOLD');
