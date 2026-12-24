@@ -16,7 +16,7 @@ from datetime import datetime, timedelta, timezone
 import clickhouse_connect
 import yaml
 
-from tests_int.test_dbt_models import DATA, DBT, IMAGE, PASSWORD, USER, free_port, ms, statements
+from tests_int.test_dbt_models import DATA, DBT, IMAGE, PASSWORD, USER, free_port, named, ms, statements
 
 OPEN = datetime(2026, 8, 1, 11, 0, tzinfo=timezone.utc)
 E1, E2, E3, L1 = (str(uuid.uuid4()) for _ in range(4))
@@ -35,7 +35,7 @@ class MetricsRules(unittest.TestCase):
     def setUpClass(cls):
         cls.port = free_port()
         cls.container = subprocess.check_output([
-            'docker', 'run', '-d', '-e', f'CLICKHOUSE_USER={USER}', '-e', f'CLICKHOUSE_PASSWORD={PASSWORD}', '-e', 'CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1',
+            'docker', 'run', '-d', *named(), '-e', f'CLICKHOUSE_USER={USER}', '-e', f'CLICKHOUSE_PASSWORD={PASSWORD}', '-e', 'CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1',
             '-p', f'127.0.0.1:{cls.port}:8123', '--ulimit', 'nofile=262144:262144', IMAGE,
         ], text=True).strip()
         end = time.time() + 120

@@ -3,6 +3,7 @@
 --   time_order: 시각 순서가 어긋난 구매 세션 수. 그 세션은 F3에서 격리하고(fct_funnel_cohort) 건수만 남긴다(WARN, 판정은 막지 않는다)
 --   sold_le_target: 회차 판매 좌석 ≤ 판매 대상 좌석(불변식). 어기면 데이터 사고로 보고 판매 지표 판정을 보류한다
 --   tier_reference: 판매 사실(F2)의 등급이 등급 차원(dim_tier)에 있다(참조 무결성. dbt relationships 시험도 같은 것을 본다)
+--   event_combo: 짝이 없는 사건 수(확정 주문의 결제 승인, 판매 좌석·발권의 확정 주문, macros/event_combo.sql). 토픽마다 실리는 때가 달라 WARN이고 판정은 막지 않는다
 --   external: 마감 실행기(F-04-6)가 넘긴 바깥 검사(커버리지·실시간 대비·정확성)의 실패 지표(변수 quality_failed)
 {%- set external = var('quality_failed', []) %}
 {%- for code in external %}{%- if not modules.re.fullmatch('[a-z0-9_]{1,64}', code | string) %}{{ exceptions.raise_compiler_error('quality_failed에는 지표 코드(소문자·숫자·밑줄)만 넣는다') }}{%- endif %}{%- endfor %}
@@ -24,6 +25,12 @@ tier_ref as (
     left join (select event_id, tier_id from {{ ref('dim_tier') }} where {{ this_run() }}) as t on t.event_id = s.event_id and t.tier_id = s.tier_id
     group by event_id
 ),
+combo as (
+    select ev.event_id as event_id, toUInt64(countIf(c.kind != '')) as bad,
+           toUInt64(countIf(c.kind = 'order_without_payment')) as unpaid, toUInt64(countIf(c.kind = 'sold_seat_without_order')) as unordered, toUInt64(countIf(c.kind = 'ticket_without_order')) as unconfirmed
+    from ev left join ({{ event_combo_rows() }}) as c on c.event_id = ev.event_id
+    group by event_id
+),
 checks as (
     select event_id, 'time_order' as check_name, if(bad > 0, 'WARN', 'PASS') as status, bad as failed_count, CAST([] AS Array(String)) as affects,
            concat('격리한 구매 세션 ', toString(bad), ' / ', toString(n)) as detail
@@ -38,6 +45,10 @@ checks as (
            if(orphans > 0, ['tier_sold_out_gap', 'sale_rate_60m'], CAST([] AS Array(String))),
            concat('차원에 없는 등급 ', toString(orphans))
     from tier_ref
+    union all
+    select event_id, 'event_combo', if(bad > 0, 'WARN', 'PASS'), bad, CAST([] AS Array(String)),
+           concat('승인 없는 확정 주문 ', toString(unpaid), ', 주문 없는 판매 좌석 ', toString(unordered), ', 확정 주문 없는 발권 ', toString(unconfirmed))
+    from combo
     {%- if external | length > 0 %}
     union all
     select event_id, 'external', 'FAIL', toUInt64({{ external | length }}), [{% for c in external %}'{{ c }}'{{ ', ' if not loop.last }}{% endfor %}],

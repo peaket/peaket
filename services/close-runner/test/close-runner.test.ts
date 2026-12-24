@@ -112,6 +112,26 @@ describe('한 회차 처리(analytics §4.1·§4.2)', () => {
     expect(JSON.parse(inserts.find((i) => i.table === 'gold.close_run_log')!.body)).toMatchObject({ event_id: E, run_id: R, stage: 'R3', result: 'FAILED' });
   });
 
+  it('A-T17 그 회차의 Kafka 위치에 빈 구간이 있으면 dbt를 부르지 않고 보류하며, 토픽·파티션·구간을 실행 기록에 남긴다. 압축 토픽(설정)은 보지 않는다', async () => {
+    const asked: string[] = [];
+    const { ch, inserts } = fakeCh((sql) => {
+      asked.push(sql);
+      if (sql.includes('GROUP BY topic, partition')) return [{ topic: 'trade.orders', partition: 3, first: '10', last: '40' }];
+      if (sql.includes('leadInFrame')) return Array.from({ length: 7 }, (_, i) => ({ a: String(11 + i * 3), b: String(12 + i * 3) }));
+      return [];
+    });
+    const calls: string[][] = [];
+    const dbt: DbtExec = async (args) => {
+      calls.push([...args]);
+      return { code: 0, tail: '', timedOut: false };
+    };
+    const out = await runTask({ ch, dbt, now: () => new Date('2026-07-06T01:05:00Z'), newRunId: () => R, holidays: new Set(), log: () => {} }, task, null, null);
+    expect(out).toMatchObject({ result: 'FAILED', detail: '마감 보류: 적재에 빈 구간 7개(trade.orders/3 11~12, trade.orders/3 14~15, trade.orders/3 17~18, trade.orders/3 20~21, trade.orders/3 23~24 …). 다시 적재하면 다음 실행이 이어 간다' });
+    expect(calls).toEqual([]);
+    expect(JSON.parse(inserts.find((i) => i.table === 'gold.close_run_log')!.body)).toMatchObject({ result: 'FAILED', detail: out.detail });
+    expect(asked.join('\n')).not.toContain('brz_setting_changed');
+  });
+
   it('A-T9 ③ R3는 사실 빌드 뒤 정산 대조를 하고 어긋난 지표 코드를 지표 빌드의 quality_failed로 넘긴 뒤 판을 바꾼다, R2 판이 있으면 온세일을 옮기고 앞 판에서 80일 앞의 날을 잇는다', async () => {
     const { ch } = fakeCh((sql) => {
       if (sql.includes('FROM gold.fct_sales_daily')) return [{ pg: 'TOSS', amount: '300001' }];
@@ -393,6 +413,8 @@ describe('실시간 대비 대조(analytics §4.4, A-T8)', () => {
       if (sql.includes('FROM gold.fct_sales_daily')) return [{ pg: 'TOSS', amount: settle.sales }];
       if (sql.includes('FROM gold.fct_refund_daily')) return [{ amount: '0' }];
       if (sql.includes('stg_settlement_event')) return [{ pg: 'TOSS', sales: settle.statement, refund: '0' }];
+      // 커버리지 대조(A-T17): 이 회차의 사건이 없으면 견줄 파티션이 없다
+      if (sql.includes('GROUP BY topic, partition')) return [];
       throw new Error(`가짜 ClickHouse가 모르는 질의: ${sql.slice(0, 80)}`);
     };
     const run = async (stage: 'R0' | 'R1' | 'R2' | 'R3', rt: RtMode, settle?: { sales: string; statement: string }) => {

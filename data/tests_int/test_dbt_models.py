@@ -28,6 +28,12 @@ OPEN = datetime(2026, 7, 1, 11, 0, tzinfo=timezone.utc)
 RUN1, RUN2 = str(uuid.uuid4()), str(uuid.uuid4())
 
 
+def named() -> list[str]:
+    """PEAKET_TEST_CONTAINER_PREFIX가 있으면 컨테이너에 이름을 붙인다(중간에 죽었을 때 누구 것인지 보이게, postgres.ts와 같은 규칙)"""
+    prefix = os.environ.get('PEAKET_TEST_CONTAINER_PREFIX')
+    return ['--name', f'{prefix}ch-{uuid.uuid4().hex[:6]}'] if prefix else []
+
+
 def free_port() -> int:
     s = socket.socket()
     s.bind(('127.0.0.1', 0))
@@ -63,7 +69,7 @@ class DbtModels(unittest.TestCase):
     def setUpClass(cls):
         cls.port = free_port()
         cls.container = subprocess.check_output([
-            'docker', 'run', '-d', '-e', f'CLICKHOUSE_USER={USER}', '-e', f'CLICKHOUSE_PASSWORD={PASSWORD}', '-e', 'CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1',
+            'docker', 'run', '-d', *named(), '-e', f'CLICKHOUSE_USER={USER}', '-e', f'CLICKHOUSE_PASSWORD={PASSWORD}', '-e', 'CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1',
             '-p', f'127.0.0.1:{cls.port}:8123', '--ulimit', 'nofile=262144:262144', IMAGE,
         ], text=True).strip()
         end = time.time() + 120

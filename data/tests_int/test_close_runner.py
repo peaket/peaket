@@ -21,7 +21,7 @@ from pathlib import Path
 
 import clickhouse_connect
 
-from tests_int.test_dbt_models import DATA, DBT, IMAGE, PASSWORD, USER, free_port, statements
+from tests_int.test_dbt_models import DATA, DBT, IMAGE, PASSWORD, USER, free_port, named, statements
 
 ROOT = DATA.parent
 RUNNER = ROOT / 'services' / 'close-runner' / 'dist' / 'main.js'
@@ -44,13 +44,14 @@ class CloseRunner(unittest.TestCase):
     container: str
     ch = None
     offset = 0
+    rt_offset = 0
 
     @classmethod
     def setUpClass(cls):
         assert RUNNER_IMAGE or RUNNER.exists(), f'{RUNNER}가 없다. pnpm --filter @peaket/close-runner build를 먼저 돌린다'
         cls.port = free_port()
         cls.container = subprocess.check_output([
-            'docker', 'run', '-d', '-e', f'CLICKHOUSE_USER={USER}', '-e', f'CLICKHOUSE_PASSWORD={PASSWORD}', '-e', 'CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1',
+            'docker', 'run', '-d', *named(), '-e', f'CLICKHOUSE_USER={USER}', '-e', f'CLICKHOUSE_PASSWORD={PASSWORD}', '-e', 'CLICKHOUSE_DEFAULT_ACCESS_MANAGEMENT=1',
             '-p', f'127.0.0.1:{cls.port}:8123', '--ulimit', 'nofile=262144:262144', IMAGE,
         ], text=True).strip()
         end = time.time() + 120
@@ -102,14 +103,20 @@ class CloseRunner(unittest.TestCase):
             cls.offset += 1
             out.append([e, str(uuid.uuid4()), record, at, 'local-v1', 1, json.dumps({'eventId': e, **payload}), 't', 0, cls.offset, at])
         cls.ch.insert(f'bronze.{table}', out, column_names=COLS)
+        cls.positions([r[9] for r in out])
+
+    @classmethod
+    def positions(cls, offsets: list[int], outcome: str = 'LOADED'):
+        """적재 작업자가 남기는 위치(bronze.brz_offset). 마감 실행기의 커버리지 대조가 읽는다(A-T17)"""
+        cls.ch.insert('bronze.brz_offset', [['t', 0, o, outcome, ''] for o in offsets], column_names=['topic', 'partition', 'offset', 'outcome', 'reason'])
 
     @classmethod
     def rt_sale(cls, e: str, at: datetime, source: str, type_: str, seat: str = '', amount: int = 0):
         """실시간 표(rt.sale_event)에 같은 판매 사건을 넣는다. 거래 사건은 퍼널 비교에 섞이지 않게 SEAT·PAYMENT만 넣는다."""
-        cls.offset += 1
+        cls.rt_offset += 1
         cls.ch.insert(
             'rt.sale_event',
-            [[e, str(uuid.uuid4()), source, type_, seat, 'S', 'S', amount, False, at, 0, cls.offset]],
+            [[e, str(uuid.uuid4()), source, type_, seat, 'S', 'S', amount, False, at, 0, cls.rt_offset]],
             column_names=['event_id', 'event_key', 'source', 'type', 'seat_id', 'tier_id', 'section_id', 'amount', 'first_in_stage', 'occurred_at', 'kafka_partition', 'kafka_offset'],
         )
 
