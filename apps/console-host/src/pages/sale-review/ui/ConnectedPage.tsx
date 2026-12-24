@@ -14,6 +14,7 @@ import { ensureConsoleApi } from '@/shared/api';
 import { Overlay } from '@/shared/ui/Overlay';
 import {
   accessibleSeatingLabel,
+  gateZoneLabel,
   canAct,
   canRead,
   demandForecastLabel,
@@ -531,6 +532,7 @@ export function ConnectedPage() {
                     </span>
                     <span className="t-xs muted">{item.promoterName} · 회차 {item.eventCount}개 · 제출 {formatKst(item.submittedAt)}</span>
                     {item.reapproval ? <span className="badge badge-warning" style={{ alignSelf: 'flex-start' }}>재승인</span> : null}
+                    {item.gateZoneMissing ? <span className="badge badge-danger" style={{ alignSelf: 'flex-start' }}>입장 게이트 없는 좌석</span> : null}
                   </Link>
                 </li>
               ))}
@@ -696,6 +698,7 @@ export function ConnectedPage() {
                       </button>
                     </>
                   ) : null}
+                  {gateZoneLabel(detail.gateZoneGaps) ? <p className="t-sm fw-b">{gateZoneLabel(detail.gateZoneGaps)}</p> : null}
                   <p className="t-sm" data-accessible-check={String(detail.accessibleSeatingCheck)}>{accessibleSeatingLabel(detail.accessibleSeating)}</p>
                   {detail.accessibleSeating?.shortfallReason ? <p className="t-xs muted">부족 이유: {detail.accessibleSeating.shortfallReason}{detail.accessibleSeating.note ? ` · ${detail.accessibleSeating.note}` : ''}</p> : null}
                   {write && detail.accessibleSeating !== null && (detail.status === 'SUBMITTED' || detail.status === 'REJECTED') ? (

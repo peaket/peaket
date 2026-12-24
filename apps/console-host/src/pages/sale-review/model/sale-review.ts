@@ -32,6 +32,12 @@ export interface SaleReviewListItem {
   firstOpenAt: string | null;
   eventCount: number;
   suspensionApprovalPending: boolean;
+  /** 지금 파는 좌석맵에 입장 게이트가 빠진 좌석이 있다(ADR-0554) */
+  gateZoneMissing: boolean;
+}
+export interface GateZoneGap {
+  name: string;
+  missingSeats: number;
 }
 export interface SaleReviewPage {
   items: SaleReviewListItem[];
@@ -104,6 +110,8 @@ export interface SaleReviewDetail {
   artists: SaleReviewArtist[];
   accessibleSeatingCheck: boolean | null;
   accessibleSeating: AccessibleSeatingSummary | null;
+  /** 승인하면 쓰일 좌석맵에서 입장 게이트가 빠진 구역. 비어야 승인된다(ADR-0554) */
+  gateZoneGaps: GateZoneGap[];
   salePolicy: unknown[];
   events: SaleReviewEvent[];
   suspensionApprovalPending: boolean;
@@ -147,6 +155,7 @@ export function mapSaleReviewList(page: { items?: unknown[]; nextCursor?: string
       firstOpenAt: typeof r.firstOpenAt === 'string' ? r.firstOpenAt : null,
       eventCount: N(r.eventCount),
       suspensionApprovalPending: r.suspensionApprovalPending === true,
+      gateZoneMissing: r.gateZoneMissing === true,
     };
   });
   return { items, nextCursor: typeof page.nextCursor === 'string' ? page.nextCursor : null };
@@ -267,7 +276,16 @@ export function mapSaleReviewDetail(raw: Record<string, unknown>): SaleReviewDet
       };
     }),
     suspensionApprovalPending: raw.suspensionApprovalPending === true,
+    gateZoneGaps: (Array.isArray(raw.gateZoneGaps) ? raw.gateZoneGaps : []).map((g) => ({ name: S((g as Record<string, unknown>).name), missingSeats: N((g as Record<string, unknown>).missingSeats) })),
   };
+}
+
+/** 입장 게이트가 빠진 구역 줄. 없으면 null */
+export function gateZoneLabel(gaps: readonly GateZoneGap[]): string | null {
+  if (gaps.length === 0) return null;
+  const seats = gaps.reduce((n, g) => n + g.missingSeats, 0);
+  const names = gaps.slice(0, 5).map((g) => `${g.name || '이름 없는 구역'} ${g.missingSeats.toLocaleString('ko-KR')}석`).join(', ');
+  return `입장 게이트가 없는 좌석 ${seats.toLocaleString('ko-KR')}석: ${names}${gaps.length > 5 ? ` 외 ${gaps.length - 5}구역` : ''}`;
 }
 
 export function statusLabel(status: SaleReviewStatus, reapproval: boolean): string {
@@ -521,6 +539,7 @@ export function saleReviewProblem(e: unknown): { kind: SaleReviewProblemKind; me
     if (p.type === 'sale-review-artists-missing') return { kind: 'validation', message: '새 이름 아티스트마다 연결할 아티스트를 골라 주세요.', reload: false };
     if (p.type === 'sale-review-place-missing') return { kind: 'validation', message: '새 공연장 요청은 연결할 공연장을 골라 주세요.', reload: false };
     if (p.type === 'sale-review-list-missing') return { kind: 'validation', message: '판매 정책이 쓰는 명단이 없습니다. 파트너에게 반려해 주세요.', reload: false };
+    if (p.type === 'sale-review-gate-zone-missing') return { kind: 'validation', message: '입장 게이트가 정해지지 않은 좌석이 있어 승인할 수 없습니다. 파트너가 좌석맵을 고치도록 반려해 주세요.', reload: false };
     if (p.type === 'sale-review-open-passed') {
       const count = Array.isArray(p.extensions?.eventIds) ? p.extensions.eventIds.length : 0;
       return { kind: 'validation', message: `오픈 시각이 이미 지난 회차${count > 0 ? ` ${count}개` : ''}가 있어 승인할 수 없습니다. 파트너가 오픈 시각을 고치도록 반려해 주세요.`, reload: false };

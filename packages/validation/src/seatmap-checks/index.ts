@@ -19,10 +19,13 @@ export interface CheckSeat {
   y: number;
   wheelchair?: boolean;
   unavailable?: boolean;
+  gateZone?: string;
 }
 
 export interface CheckSection {
   sectionId: string;
+  name?: string;
+  gateZone?: string;
   shape: { points: readonly (readonly [number, number])[] };
   fillRule?: { seatSpacingCm?: unknown };
   seats?: readonly CheckSeat[];
@@ -78,6 +81,39 @@ export function wheelchairSummaryOf(sections: readonly CheckSection[]): Wheelcha
     locationCheckSeats: adjacentWheelchairRuns(sections).length,
     onlineWheelchairSeats: wheels.filter((s) => s.unavailable !== true).length,
   };
+}
+
+/** 입장 게이트 구역이 빠진 구역 하나(ADR-0554) */
+export interface GateZoneGap {
+  sectionId: string;
+  name: string;
+  /** 게이트 구역이 없는 판매 대상 좌석 수 */
+  missingSeats: number;
+  /** 그 구역의 판매 대상 좌석 수. missingSeats와 같으면 구역 값 하나로 채울 수 있다 */
+  totalSeats: number;
+  /** 빠진 좌석 몇 개('열-번호', 좌석 차례로 GATE_ZONE_SAMPLE_SEATS개까지) */
+  seats: string[];
+}
+
+/** 구역마다 보이는 빠진 좌석 수의 상한 [가정] */
+export const GATE_ZONE_SAMPLE_SEATS = 5;
+
+const blank = (v: string | undefined): boolean => v === undefined || v.trim() === '';
+
+/**
+ * 입장 게이트 구역이 없는 판매 대상 좌석을 구역별로 모은다(ADR-0554, docs/features/offline-gate.md §7). 좌석 값이 없으면 구역 값을 쓴다.
+ * 판매 제외 좌석과 좌석이 없는 구역은 보지 않는다. 게이트가 하나뿐이어도 이름은 있어야 한다: 구역이 빈 표는 모든 게이트에서 거절된다
+ */
+export function gateZoneGapsOf(sections: readonly CheckSection[]): GateZoneGap[] {
+  const out: GateZoneGap[] = [];
+  for (const s of sections) {
+    if (!blank(s.gateZone)) continue;
+    const onSale = seatsOf(s).filter((x) => x.unavailable !== true);
+    const missing = onSale.filter((x) => blank(x.gateZone));
+    if (missing.length === 0) continue;
+    out.push({ sectionId: s.sectionId, name: s.name ?? '', missingSeats: missing.length, totalSeats: onSale.length, seats: missing.slice(0, GATE_ZONE_SAMPLE_SEATS).map((x) => `${x.row}-${x.number}`) });
+  }
+  return out;
 }
 
 /** W1~W3: 휠체어석 기준. N은 판매 제외를 포함한 전체 좌석 수다 */

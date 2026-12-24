@@ -1,6 +1,7 @@
 // 도메인 층: 판매 정책 규칙·회차 고치기·판매 자격 명단의 저장소 포트(ADR-0261 결정 1·2·4·6~9, docs/data.md §5 경합 줄). 어댑터가 구현한다.
 // 파트너 경로는 행 보안 대상 사용자(core_partner)로 접속하고 트랜잭션에 테넌트를 건다. 조회에도 테넌트 조건을 넣는다(범위 인자, 행 보안은 2차 방어).
 // 쓰기는 공연 행을 FOR NO KEY UPDATE로 잡은 트랜잭션(등록·이미지·좌석맵과 같은 잠금) 안에서 한다.
+import type { GateZoneGap } from '@peaket/validation/seatmap-checks';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import type { PartnerInboxEntry } from '../../notify/index.js';
 import type { AccessibleSeatingRecord, EventStatus, SaleReview } from './production.js';
@@ -123,6 +124,8 @@ export interface SaleTx {
   state(): Promise<SaleState>;
   /** 잠근 공연에 올라간 이미지의 종류. 파트너 승인 요청만 부른다: 관제 DB 역할(core_ops)은 production_image를 읽을 권한이 없어 state()에 넣지 않는다 */
   imageKinds(): Promise<ReadonlySet<ImageKind>>;
+  /** 승인하면 쓰일 좌석맵(재승인 대기 판이 있으면 그 판)에서 입장 게이트 구역이 빠진 구역(ADR-0554). 좌석맵이 없으면 빈 목록 */
+  gateZoneGaps(): Promise<GateZoneGap[]>;
   /** from~to의 공개 중인 다른 공연 회차 오픈 시각(회차 더하기와 같은 판정, ADR-0198 결정 2) */
   otherOpenTimes(from: Date, to: Date, excludeProductionId: string): Promise<Date[]>;
   /**
@@ -184,6 +187,8 @@ export interface SaleStore {
   read(productionId: string, tenantId: string): Promise<SaleState | undefined>;
   /** 잠금 없이 읽는, 그 테넌트 공연에 올라간 이미지의 종류(SaleTx.imageKinds와 같은 값·같은 제한). 없는 공연이면 빈 집합 */
   imageKinds(productionId: string, tenantId: string): Promise<ReadonlySet<ImageKind>>;
+  /** 잠금 없이 읽는 SaleTx.gateZoneGaps와 같은 값 */
+  gateZoneGaps(productionId: string, tenantId: string): Promise<GateZoneGap[]>;
   /** 그 테넌트의 회차가 속한 공연 ID(없는 회차와 남의 회차는 undefined) */
   eventProduction(eventId: string, tenantId: string): Promise<string | undefined>;
   /** 관제: 회차가 속한 공연과 판매자. 공개 전(승인 대기) 회차도 본다(수요 예측 LCH-090) */

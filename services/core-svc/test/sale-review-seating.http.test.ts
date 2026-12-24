@@ -95,6 +95,7 @@ function seedLayout(productionId: string) {
           {
             sectionId: 'sec-1',
             name: 'A',
+            gateZone: '동문',
             shape: { kind: 'RECT', points: [[0, 0], [800, 0], [800, 600], [0, 600]] },
             seats,
           },

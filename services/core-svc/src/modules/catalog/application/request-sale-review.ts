@@ -2,7 +2,7 @@
 // 공연 행 잠금 안에서 판매자 정보를 promoter에 쓰고 production을 SUBMITTED로 바꾼다. 같은 요청을 다시 보내도 행·시각을 새로 만들지 않는다.
 // 변경 취소는 승인 이력이 있으면서 SUBMITTED·REJECTED일 때만 허용하고 마지막 승인 내용(APPROVED)으로 돌아간다.
 // 포스터·상세 이미지가 없거나(422 sale-review-images-missing) 아직 공개되지 않은 오픈 시각이 지났으면(422 sale-review-open-passed) 받지 않는다.
-// 지급대행 등록을 부르기 전과 잠금 안에서 두 번 보고, 둘 다 걸리면 이미지를 먼저 알린다(ADR-0507 결정 3·4).
+// 지급대행 등록을 부르기 전과 잠금 안에서 두 번 보고, 함께 걸리면 이미지, 오픈 시각, 입장 게이트 구역(422 sale-review-gate-zone-missing, ADR-0554) 차례로 알린다(ADR-0507 결정 3·4).
 // 공연 상태를 바꾸기 전에 payment-svc 지급대행 등록을 부른다(F-07-7, settlement §3, ADR-0370 결정 1·3). 422·502·503은 그대로 파트너에게 주고
 // 공연은 SUBMITTED가 되지 않는다. 계좌번호 원문은 이 요청 안에서 payment로만 넘기고 core의 저장 행·감사·로그·Outbox에 넣지 않는다.
 import { Inject, Injectable, Optional } from '@nestjs/common';
@@ -14,7 +14,7 @@ import { SALE_SUSPENSION_PENDING, type SaleSuspensionPendingLookup } from '../do
 import type { AccessibleSeatingRecord } from '../domain/production.js';
 import { businessTypeOf, PAYOUT_REGISTRATION, type PayoutRegistrationPort } from '../domain/payout-registration-port.js';
 import { payoutRegistrationOf } from './payout-registration-view.js';
-import { assertOpensAhead, assertSaleReviewImages, decodeSaleReviewCursor, isSaleReviewFilterStatus, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView, SaleReviewProblem, validateSaleReviewRequest } from '../domain/sale-review.js';
+import { assertGateZones, assertOpensAhead, assertSaleReviewImages, decodeSaleReviewCursor, isSaleReviewFilterStatus, type OpsSaleReviewDetail, type OpsSaleReviewPage, type OpsSaleReviewQuery, type PartnerSaleReviewView, SaleReviewProblem, validateSaleReviewRequest } from '../domain/sale-review.js';
 import { notFound, productionSuspended, saleReviewProblem } from './problems.js';
 
 export interface RequestSaleReviewInput {
@@ -94,6 +94,7 @@ export class RequestSaleReview {
       if (RequestSaleReview.check(before)) return { status: 'SUBMITTED' };
       assertSaleReviewImages(await this.store.imageKinds(q.productionId, q.tenantId));
       assertOpensAhead(before, new Date(this.clock.now()));
+      assertGateZones(await this.store.gateZoneGaps(q.productionId, q.tenantId));
       const accessible = await this.seating(q);
       await this.register(q);
       const out = await this.store.withLockedProduction(q.productionId, q.tenantId, async (tx) => {
@@ -103,6 +104,7 @@ export class RequestSaleReview {
         assertSaleReviewImages(await tx.imageKinds());
         const now = new Date(this.clock.now());
         assertOpensAhead(st, now);
+        assertGateZones(await tx.gateZoneGaps());
         await tx.requestReview(q.body, now, accessible);
         return { status: 'SUBMITTED' as const };
       });

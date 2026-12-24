@@ -487,6 +487,7 @@ export * from './fraudSignal.zod.js';
 export * from './gateFlag.zod.js';
 export * from './gateFlagPage.zod.js';
 export * from './gateStatus.zod.js';
+export * from './gateZoneGap.zod.js';
 export * from './genre.zod.js';
 export * from './getEventSeatmapSnapshotHeaders.zod.js';
 export * from './getEventSeatmapSnapshotParams.zod.js';

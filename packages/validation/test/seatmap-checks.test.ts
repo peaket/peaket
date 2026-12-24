@@ -1,6 +1,6 @@
 // 좌석맵 업무 경고 검사기 시험(ADR-0264 결정 15, S-T40 ③~⑦).
 import { describe, expect, test } from 'vitest';
-import { checkSeatmap, outsideWarnings, overlapWarnings, pointInside, seatSpacingOf, wheelchairWarnings, WARNING_SEAT_IDS_MAX, type CheckSeat, type CheckSection } from '../src/seatmap-checks/index.js';
+import { checkSeatmap, GATE_ZONE_SAMPLE_SEATS, gateZoneGapsOf, outsideWarnings, overlapWarnings, pointInside, seatSpacingOf, wheelchairWarnings, WARNING_SEAT_IDS_MAX, type CheckSeat, type CheckSection } from '../src/seatmap-checks/index.js';
 
 const square = (x = 0, y = 0, w = 1000, h = 1000) => ({ points: [[x, y], [x + w, y], [x + w, y + h], [x, y + h]] as const });
 
@@ -132,5 +132,24 @@ describe('전체 차례', () => {
     ]);
     expect(codes(checkSeatmap({ sections: [s] }))).toEqual(['W3', 'SEAT_OVERLAP']);
     expect(checkSeatmap({ sections: [section([])] })).toEqual([]);
+  });
+});
+
+describe('O-T55 ① 입장 게이트 구역이 빠진 좌석(ADR-0554)', () => {
+  test('O-T55 ① 구역 값이 없고 좌석 값도 없는 판매 대상 좌석을 구역마다 세고, 빈칸뿐인 값도 빠진 것으로 본다', () => {
+    const full = section(rowOf(3), { sectionId: 'a', name: '가구역', gateZone: ' ' });
+    const part = section([...rowOf(1, [], { row: '2', gateZone: '동문' }), ...rowOf(7, [], { row: '3' })], { sectionId: 'b', name: '나구역' });
+    const gaps = gateZoneGapsOf([full, part]);
+    expect(gaps[0]).toEqual({ sectionId: 'a', name: '가구역', missingSeats: 3, totalSeats: 3, seats: ['1-1', '1-2', '1-3'] });
+    expect(gaps[1]).toMatchObject({ sectionId: 'b', missingSeats: 7, totalSeats: 8, seats: ['3-1', '3-2', '3-3', '3-4', '3-5'] });
+    expect(gaps[1]!.seats).toHaveLength(GATE_ZONE_SAMPLE_SEATS);
+  });
+
+  test('O-T55 ① 게이트가 하나인 공연장의 구역 하나, 자유석 구역, 판매 제외 좌석, 빈 구역은 걸리지 않는다', () => {
+    expect(gateZoneGapsOf([section(rowOf(500), { gateZone: '정문' })]), '구역 하나에 한 번만').toEqual([]);
+    expect(gateZoneGapsOf([section(rowOf(2, [], { gateZone: '정문' }))]), '좌석마다').toEqual([]);
+    expect(gateZoneGapsOf([section(rowOf(2, [], { unavailable: true }))]), '판매 제외').toEqual([]);
+    expect(gateZoneGapsOf([section([]), { sectionId: 'x', shape: square() }]), '좌석 없는 구역').toEqual([]);
+    expect(gateZoneGapsOf([]), '좌석맵 없음').toEqual([]);
   });
 });

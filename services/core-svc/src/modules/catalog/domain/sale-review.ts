@@ -2,6 +2,7 @@
 // 요청 본문은 닫힌 객체이고(모르는 칸 400), 여기서는 여러 칸이 함께 맞아야 하는 규칙(통신판매업 신고번호 또는 면제 근거, 휠체어석 확인)만 본다.
 // 정산 계좌는 모양만 보고 저장하지 않는다(지급대행 연동 전, LCH-110). 계좌번호 원문은 응답·로그·감사에 싣지 않는다.
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
+import type { GateZoneGap } from '@peaket/validation/seatmap-checks';
 import type { AccessibleSeatingRecord, EventStatus, SaleReview } from './production.js';
 import type { ImageKind } from './production-image.js';
 import type { SaleState } from './sale-ports.js';
@@ -104,6 +105,16 @@ export function assertOpensAhead(st: Parameters<typeof passedUnpublishedOpens>[0
   if (eventIds.length > 0) throw new SaleReviewProblem('sale-review-open-passed', 422, '오픈 시각이 지난 회차가 있습니다', { eventIds });
 }
 
+/** 422 응답에 싣는 구역 수의 상한 [가정] */
+export const GATE_ZONE_GAP_SECTIONS_MAX = 50;
+
+/** 판매 대상 좌석에 입장 게이트 구역이 빠졌으면 422 sale-review-gate-zone-missing을 던진다. 그 좌석의 표는 모든 게이트에서 거절된다(ADR-0554) */
+export function assertGateZones(gaps: readonly GateZoneGap[]): void {
+  if (gaps.length === 0) return;
+  const missingSeats = gaps.reduce((n, g) => n + g.missingSeats, 0);
+  throw new SaleReviewProblem('sale-review-gate-zone-missing', 422, '입장 게이트가 정해지지 않은 좌석이 있습니다', { missingSeats, missingSections: gaps.length, sections: gaps.slice(0, GATE_ZONE_GAP_SECTIONS_MAX) });
+}
+
 /** 관제 목록이 받는 상태(DRAFT는 받지 않는다) */
 export const SALE_REVIEW_FILTER_STATUSES = ['SUBMITTED', 'APPROVED', 'REJECTED', 'SUSPENDED'] as const;
 export type SaleReviewFilterStatus = (typeof SALE_REVIEW_FILTER_STATUSES)[number];
@@ -137,6 +148,8 @@ export interface OpsSaleReviewItem {
    * 응답에 싣지 않는다: OpsSaleReviews.list가 ops 조회 뒤 지운다
    */
   eventIds?: string[];
+  /** 지금 파는 좌석맵에 입장 게이트 구역이 빠진 판매 대상 좌석이 있는가(ADR-0554). 이미 승인된 공연을 찾는 표시다 */
+  gateZoneMissing: boolean;
 }
 
 export interface OpsSaleReviewPage {
@@ -182,6 +195,8 @@ export interface OpsSaleReviewDetail {
   accessibleSeatingCheck: boolean | null;
   /** 파트너 확인과 서버가 좌석맵으로 다시 센 휠체어석 값(LCH-090). 아직 요청 전이면 null */
   accessibleSeating: AccessibleSeatingRecord | null;
+  /** 승인하면 쓰일 좌석맵(재승인 대기 판이 있으면 그 판)에서 입장 게이트 구역이 빠진 구역. 승인은 이 목록이 비어야 된다(ADR-0554) */
+  gateZoneGaps: GateZoneGap[];
   /** SALE_STOP·SALE_RESUME가 2인 승인 대기 중인가(ADR-0123, F-07-4). ops 명령 기록을 읽지 못하면 false다 */
   suspensionApprovalPending: boolean;
 }
@@ -204,6 +219,8 @@ export interface PartnerSaleReviewView {
   submittedAt: Date | null;
   seller: OpsSaleReviewDetail['seller'];
   events: PartnerSaleReviewEvent[];
+  /** 입장 게이트 구역이 빠진 구역. 하나라도 있으면 판매 승인을 요청할 수 없다(ADR-0554) */
+  gateZoneGaps: GateZoneGap[];
 }
 
 /** 커서의 공연 ID는 저장소가 `::uuid`로 캐스트하므로 모양을 먼저 본다(모양이 틀리면 DB에 닿기 전 400) */

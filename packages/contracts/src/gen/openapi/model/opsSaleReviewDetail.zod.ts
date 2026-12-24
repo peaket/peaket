@@ -36,6 +36,13 @@ export const OpsSaleReviewDetail = zod.object({
   "onlineWheelchairSeats": zod.int().nullish().describe('온라인 판매 가능 휠체어석 수(판매 제외가 아닌 것)'),
   "opsChecked": zod.boolean().nullish().describe('판매 승인 때 운영자가 이 휠체어석 줄을 확인했는지(승인 본문 accessibleSeatingCheck를 합친 값, ADR-0401 결정 1). 승인 전이거나 새 판매 승인 요청 뒤면 null')
 }).describe('파트너가 확인한 휠체어석과 서버가 저장된 좌석맵으로 다시 센 값(FR-023, LCH-090). 좌석맵이 없으면 수 칸은 null이고 확인·이유만 있다'),zod.null()]).optional().describe('파트너 확인과 서버가 좌석맵으로 다시 센 휠체어석 값(LCH-090). 아직 요청 전이면 null'),
+  "gateZoneGaps": zod.array(zod.object({
+  "sectionId": zod.string(),
+  "name": zod.string().describe('좌석맵의 구역 이름'),
+  "missingSeats": zod.int().describe('게이트 구역이 없는 판매 대상 좌석 수'),
+  "totalSeats": zod.int().describe('그 구역의 판매 대상 좌석 수. missingSeats와 같으면 구역 값 하나로 채운다'),
+  "seats": zod.array(zod.string()).describe('빠진 좌석 몇 개(\'열-번호\', 5개 [가정]까지)')
+}).describe('입장 게이트 구역이 빠진 좌석맵 구역 하나(ADR-0554)')).optional().describe('승인하면 쓰일 좌석맵에서 입장 게이트 구역이 빠진 구역. 비어야 승인된다(ADR-0554)'),
   "reapproval": zod.boolean().optional().describe('승인 이력이 있는 공연의 변경 재승인인지'),
   "submittedAt": zod.iso.datetime({"offset":true}).nullish(),
   "rejectionReason": zod.string().nullish().describe('마지막 반려 사유'),

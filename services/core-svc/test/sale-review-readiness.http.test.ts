@@ -10,6 +10,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vit
 import { AppModule } from '../src/app.module.js';
 import type { PendingEvent } from '../src/modules/catalog/domain/registration.js';
 import { OPS_SALE_STORE, type SaleStore } from '../src/modules/catalog/domain/sale-ports.js';
+import type { MemoryLayout } from '../src/modules/catalog/adapters/memory-catalog-repository.js';
 import { MemoryCatalogRepository, type PayoutRegistrationView } from '../src/modules/catalog/index.js';
 import { RecordingPayoutRegistration, type RegisterInput } from './payout-registration-double.js';
 import { seedImages } from './production-images.js';
@@ -408,5 +409,82 @@ describe('오픈 뒤 잠금은 승인 이력이 있는 공연에만 건다(WI-20
         expect(repo.details.get(eventId)?.event, label).toMatchObject(patch);
       }
     }
+  });
+});
+
+type Doc = NonNullable<MemoryLayout['rows']>['doc'];
+type Seat = Doc['sections'][number]['seats'][number];
+const seatsOf = (n: number, o: Partial<Seat> = {}): Seat[] => Array.from({ length: n }, (_, i) => ({ seatId: randomUUID(), index: i, row: 'A', number: i + 1, x: 100 + i * 50, y: 100, ...o }));
+const docOf = (sections: { name: string; gateZone?: string; seats: Seat[] }[]): Doc => ({
+  canvas: { width: 800, height: 600 },
+  stage: [],
+  sections: sections.map((s, i) => ({ sectionId: `sec-${i + 1}`, shape: { kind: 'RECT' as const, points: [[0, 0], [800, 0], [800, 600], [0, 600]] as [number, number][] }, ...s })),
+  priceTiers: [],
+});
+const putLayout = (p: Seeded, rows: Doc, pending?: Doc) =>
+  repo.layouts.set(p.id, { venueId: randomUUID(), versionSeq: 2, rows: { version: 1, doc: rows }, publishedVersion: 1, pending: pending ? { version: 2, doc: pending, staged: true } : null, templateVenueId: null });
+const get = (url: string, headers: Record<string, string>) => svc.http.inject({ method: 'GET', url, headers });
+
+describe('판매 승인의 입장 게이트 구역 조건(ADR-0554, FR-023)', () => {
+  const missing = docOf([{ name: '가구역', gateZone: '동문', seats: seatsOf(2) }, { name: '나구역', seats: seatsOf(3) }]);
+  const filled = docOf([{ name: '자유석', gateZone: '정문', seats: seatsOf(3) }]);
+  const gap = { sectionId: 'sec-2', name: '나구역', missingSeats: 3, totalSeats: 3, seats: ['A-1', 'A-2', 'A-3'] };
+  const gateMissing = { type: `${P}sale-review-gate-zone-missing`, status: 422, title: '입장 게이트가 정해지지 않은 좌석이 있습니다', missingSeats: 3, missingSections: 1, sections: [gap] };
+
+  test('O-T55 ② 구역이 빠진 좌석이 있으면 요청이 422이고 빠진 구역과 좌석을 알리며, 지급대행 등록을 부르지 않고 현황도 같은 구역을 준다', async () => {
+    const p = seed();
+    putLayout(p, missing);
+    await requestBlocked(p, '나구역', gateMissing);
+    const status = await get(`/v1/partner/productions/${p.id}/sale-review`, identity.partner(TENANT, 'partner_member'));
+    expect(JSON.parse(status.payload)).toMatchObject({ saleReview: 'DRAFT', gateZoneGaps: [gap] });
+  });
+
+  test('O-T55 ③ 자유석 구역 하나와 게이트 하나, 좌석마다 적은 구역, 판매 제외만 빠진 구역, 좌석맵이 없는 공연은 막지 않는다', async () => {
+    const cases: [string, Doc | undefined][] = [
+      ['자유석', filled],
+      ['좌석마다', docOf([{ name: '가', seats: seatsOf(2, { gateZone: '정문' }) }])],
+      ['판매 제외', docOf([{ name: '가', gateZone: '정문', seats: seatsOf(1) }, { name: '시야 제한', seats: seatsOf(2, { unavailable: true }) }])],
+      ['좌석맵 없음', undefined],
+    ];
+    for (const [label, doc] of cases) {
+      const p = seed();
+      if (doc) putLayout(p, doc);
+      await requestAccepted(p, label);
+    }
+  });
+
+  test('O-T55 ④ 등록이 도는 사이 좌석맵이 바뀌면 잠금 안에서 다시 보고, 재승인 요청은 대기 판을 본다', async () => {
+    const p = seed();
+    putLayout(p, filled);
+    payout.during = () => putLayout(p, missing);
+    await requestBlocked(p, '사이에 바뀜', gateMissing, 1);
+    payout.during = undefined;
+    payout.reset();
+    const bad = seed({ saleReview: 'REJECTED', approvedBefore: true });
+    putLayout(bad, filled, missing);
+    await requestBlocked(bad, '대기 판이 빠짐', gateMissing);
+    const fixed = seed({ saleReview: 'REJECTED', approvedBefore: true });
+    putLayout(fixed, missing, filled);
+    await requestAccepted(fixed, '대기 판이 채움');
+  });
+
+  test('O-T55 ⑤ 이미 제출된 공연도 빠졌으면 승인이 422이고, 이미 승인된 공연은 판매 상태가 그대로이며 관제 목록과 상세에 보인다', async () => {
+    const p = seed({ saleReview: 'SUBMITTED' });
+    putLayout(p, missing);
+    const before = structuredClone(repo.productions.get(p.id));
+    const r = await approve(p, []);
+    expect(r.statusCode, r.payload).toBe(422);
+    expect(problem(r)).toMatchObject(gateMissing);
+    expect(repo.productions.get(p.id)).toEqual(before);
+    putLayout(p, filled);
+    await approveAccepted(p, '채운 뒤');
+
+    const live = seed({ saleReview: 'APPROVED', approvedBefore: true });
+    putLayout(live, missing);
+    const list = JSON.parse((await get('/v1/ops/sale-reviews?status=APPROVED&limit=100', identity.ops('operator'))).payload) as { items: { productionId: string; status: string; gateZoneMissing: boolean }[] };
+    const flag = (id: string) => list.items.find((x) => x.productionId === id);
+    expect(flag(live.id)).toMatchObject({ status: 'APPROVED', gateZoneMissing: true });
+    expect(flag(p.id)).toMatchObject({ gateZoneMissing: false });
+    expect(JSON.parse((await get(`/v1/ops/sale-reviews/${live.id}`, identity.ops('operator'))).payload)).toMatchObject({ status: 'APPROVED', gateZoneGaps: [gap] });
   });
 });

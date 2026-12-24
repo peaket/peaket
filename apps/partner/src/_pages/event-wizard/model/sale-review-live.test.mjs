@@ -9,6 +9,7 @@ import { fileURLToPath } from 'node:url';
 import {
   emptySaleReviewForm,
   formFromStatus,
+  gateZoneGapLine,
   problemOf,
   saleReviewView,
   toSaleReviewBody,
@@ -150,4 +151,12 @@ test('WI-17 화면 ① 오픈 시각이 지나 막힌 승인 요청은 회차 �
     assert.match(message, /오픈 시각/);
     assert.doesNotMatch(message, /undefined|NaN|0개/);
   }
+});
+
+test('O-T55 ⑧ 입장 게이트가 빠진 구역을 고칠 수 있게 풀어 쓰고, 422를 좌석 수와 고칠 곳으로 알린다', () => {
+  assert.equal(gateZoneGapLine({ name: '스탠딩', missingSeats: 1200, totalSeats: 1200, seats: ['A-1'] }), '스탠딩: 구역의 입장 게이트가 비었습니다(1,200석)');
+  assert.equal(gateZoneGapLine({ name: '나구역', missingSeats: 7, totalSeats: 8, seats: ['A-2', 'A-3'] }), '나구역: A-2, A-3 외 5석의 입장 게이트가 비었습니다');
+  const p = problemOf({ status: 422, type: 'sale-review-gate-zone-missing', extensions: { missingSeats: 3 } });
+  assert.equal(p.kind, 'validation');
+  assert.match(p.message, /좌석 3석이 있어 .*좌석맵에서 입장 게이트를 채운 뒤/);
 });

@@ -16,6 +16,13 @@ export const PartnerSaleReviewStatus = zod.object({
   "saleReview": zod.enum(['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'SUSPENDED']).optional(),
   "rejectionReason": zod.string().nullish(),
   "hasApprovalHistory": zod.boolean().optional(),
+  "gateZoneGaps": zod.array(zod.object({
+  "sectionId": zod.string(),
+  "name": zod.string().describe('좌석맵의 구역 이름'),
+  "missingSeats": zod.int().describe('게이트 구역이 없는 판매 대상 좌석 수'),
+  "totalSeats": zod.int().describe('그 구역의 판매 대상 좌석 수. missingSeats와 같으면 구역 값 하나로 채운다'),
+  "seats": zod.array(zod.string()).describe('빠진 좌석 몇 개(\'열-번호\', 5개 [가정]까지)')
+}).describe('입장 게이트 구역이 빠진 좌석맵 구역 하나(ADR-0554)')).optional().describe('입장 게이트 구역이 빠진 좌석맵 구역. 하나라도 있으면 판매 승인을 요청할 수 없다(ADR-0554)'),
   "submittedAt": zod.iso.datetime({"offset":true}).nullish(),
   "seller": zod.union([zod.object({
   "legalName": zod.string(),

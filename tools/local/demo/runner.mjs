@@ -1326,6 +1326,8 @@ const FLOWS = {
               shape: { kind: 'RECT', points: [[20, 20], [300, 20], [300, 200], [20, 200]] },
               fillRule: { method: 'GRID', rows: 2, seatsPerRow: 2 },
               tierId: 'A',
+              // 판매 승인 요청은 입장 게이트 구역이 빠진 좌석맵을 막는다(ADR-0554)
+              gateZone: '동문',
               label: { x: 20, y: 10 },
               seatIndexRange: { from: 0, to: 3 },
               seats: [

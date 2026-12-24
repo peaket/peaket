@@ -15,6 +15,7 @@ import {
   emptySaleReviewForm,
   formFromStatus,
   formatKst,
+  gateZoneGapLine,
   problemOf,
   saleReviewView,
   toSaleReviewBody,
@@ -259,6 +260,27 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
       ) : null}
 
       {noticeBanner}
+
+      {view.canRequest && (status.gateZoneGaps?.length ?? 0) > 0 ? (
+        <div className="banner banner-warning" role="status" style={{ marginBottom: 12 }}>
+          <i className="ic ic-alert-circle" aria-hidden="true" />
+          <div className="banner-body">
+            <span className="banner-title">입장 게이트를 채워야 승인을 요청할 수 있습니다</span>
+            게이트가 하나뿐인 공연장도 이름을 하나 정해 주세요. 구역에 적으면 그 구역의 모든 좌석에 적용됩니다.
+            <ul style={{ margin: '8px 0 0', paddingLeft: 18 }}>
+              {status.gateZoneGaps!.slice(0, 10).map((g, i) => (
+                <li key={`${g.name}-${i}`}>{gateZoneGapLine(g)}</li>
+              ))}
+            </ul>
+            {status.gateZoneGaps!.length > 10 ? <span className="t-xs muted">{`외 ${status.gateZoneGaps!.length - 10}개 구역`}</span> : null}
+            <div className="row" style={{ marginTop: 8 }}>
+              <a className="btn btn-outline btn-sm" href={routes.eventTab(productionId, 'seatmap')}>
+                좌석맵 고치기
+              </a>
+            </div>
+          </div>
+        </div>
+      ) : null}
 
       <section className="card pad-lg col" style={{ gap: 12, marginBottom: 16 }} aria-labelledby="sr-rounds">
         <div className="section-title">

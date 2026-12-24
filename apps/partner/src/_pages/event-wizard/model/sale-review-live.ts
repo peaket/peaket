@@ -43,6 +43,23 @@ export interface SaleReviewStatusLike {
     exemptionBasis: string | null;
   } | null;
   events: { eventId: string; openAt: string; startsAt: string; scale?: 'LARGE' | 'MEDIUM' | 'SMALL' | null }[];
+  /** 입장 게이트가 빠진 좌석맵 구역(ADR-0554) */
+  gateZoneGaps?: GateZoneGapLike[];
+}
+
+export interface GateZoneGapLike {
+  name: string;
+  missingSeats: number;
+  totalSeats: number;
+  seats: string[];
+}
+
+/** 빠진 구역을 고칠 수 있게 풀어 쓴 줄. 구역 전체가 비었으면 구역 값 하나로 채운다고 알린다 */
+export function gateZoneGapLine(g: GateZoneGapLike): string {
+  const name = g.name || '이름 없는 구역';
+  if (g.missingSeats === g.totalSeats) return `${name}: 구역의 입장 게이트가 비었습니다(${g.missingSeats.toLocaleString('ko-KR')}석)`;
+  const more = g.missingSeats > g.seats.length ? ` 외 ${(g.missingSeats - g.seats.length).toLocaleString('ko-KR')}석` : '';
+  return `${name}: ${g.seats.join(', ')}${more}의 입장 게이트가 비었습니다`;
 }
 
 export interface SaleReviewView {
@@ -193,6 +210,10 @@ function requestBlockedText(p: Partial<ProblemShape>): string {
   if (p.type === 'sale-review-open-passed') {
     const count = Array.isArray(p.extensions?.eventIds) ? p.extensions.eventIds.length : 0;
     return `오픈 시각이 이미 지난 회차${count > 0 ? ` ${count}개` : ''}가 있어 판매 승인을 요청할 수 없습니다. 등록 정보에서 오픈 시각을 고친 뒤 다시 요청해 주세요.`;
+  }
+  if (p.type === 'sale-review-gate-zone-missing') {
+    const n = typeof p.extensions?.missingSeats === 'number' ? ` ${p.extensions.missingSeats.toLocaleString('ko-KR')}석` : '';
+    return `입장 게이트가 정해지지 않은 좌석${n}이 있어 판매 승인을 요청할 수 없습니다. 좌석맵에서 입장 게이트를 채운 뒤 다시 요청해 주세요.`;
   }
   return '입력한 값을 다시 확인해 주세요.';
 }

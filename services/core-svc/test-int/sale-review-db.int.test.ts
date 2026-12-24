@@ -7,7 +7,8 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
-import { artist, event, place, production, productionArtist, productionImage, promoter } from '../src/modules/catalog/adapters/db/schema.js';
+import { artist, event, place, production, productionArtist, productionImage, promoter, seat, section, venue } from '../src/modules/catalog/adapters/db/schema.js';
+import { layoutVenueId } from '../src/modules/catalog/domain/seatmap-layout.js';
 import { RecordingPayoutRegistration, type RegisterInput } from '../test/payout-registration-double.js';
 import { FakeIdentity, quiet, testMedia } from '../test/support.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
@@ -449,5 +450,56 @@ describe('판매 승인 요청·승인의 이미지와 오픈 시각(실제 Post
     const ok = await approveAll(live.productionId, live.eventId);
     expect(ok.statusCode, ok.payload).toBe(200);
     expect((await productionRow(live.productionId)).sale_review).toBe('APPROVED');
+  });
+});
+
+describe('판매 승인의 입장 게이트 구역 조건 실제 PostgreSQL 경로(ADR-0554)', () => {
+  /** 구역 둘(가구역은 구역 값 동문, 나구역은 값 없음)의 배치본. 나구역은 A-1만 좌석 값이 있고 A-4는 판매 제외다 */
+  async function putVenue(p: { productionId: string; eventId: string }): Promise<string> {
+    const venueId = layoutVenueId(p.productionId);
+    await admin.db.insert(venue).values({ id: venueId, kind: 'LAYOUT', name: '배치본', promoterId: TENANT, layoutVersion: 1, versionSeq: 1, publishedVersion: 1, canvasWidth: 800, canvasHeight: 600 });
+    const box = [[0, 0], [800, 0], [800, 600], [0, 600]];
+    await admin.db.insert(section).values([
+      { venueId, sectionKey: 'a', promoterId: TENANT, sortOrder: 0, seatIndexFrom: 0, seatIndexTo: 1, name: '가구역', shape: box, gateZone: '동문' },
+      { venueId, sectionKey: 'b', promoterId: TENANT, sortOrder: 1, seatIndexFrom: 2, seatIndexTo: 5, name: '나구역', shape: box, gateZone: ' ' },
+    ]);
+    const row = (sectionKey: string, seatIndex: number, number: number, o: Partial<typeof seat.$inferInsert> = {}) => ({ venueId, seatKey: randomUUID(), sectionKey, promoterId: TENANT, seatIndex, rowLabel: 'A', number, x: number * 50, y: 100, ...o });
+    await admin.db.insert(seat).values([row('a', 0, 1), row('a', 1, 2), row('b', 2, 1, { gateZone: '서문' }), row('b', 3, 2), row('b', 4, 3), row('b', 5, 4, { unavailable: true })]);
+    await admin.db.update(event).set({ venueId }).where(eq(event.id, p.eventId));
+    return venueId;
+  }
+  const gap = { sectionId: 'b', name: '나구역', missingSeats: 2, totalSeats: 3, seats: ['A-2', 'A-3'] };
+
+  test('O-T55 ⑥ 구역·좌석 행을 DB에서 세어 요청과 승인을 422로 막고, 관제 역할이 목록 표시와 상세의 구역을 읽으며, 구역 값 하나로 채우면 통과한다', async () => {
+    const p = await makeProduction({ openAt: new Date(NOW + 86_400_000) });
+    const venueId = await putVenue(p);
+    const blocked = await request(partnerAdmin(), p.productionId);
+    expect(blocked.statusCode, blocked.payload).toBe(422);
+    expect(JSON.parse(blocked.payload)).toMatchObject({ missingSeats: 2, missingSections: 1, sections: [gap] });
+    expect(JSON.parse((await partnerStatus(partnerAdmin(), p.productionId)).payload).gateZoneGaps).toEqual([gap]);
+
+    // 이 검사가 생기기 전에 제출된 공연
+    await admin.db.update(production).set({ saleReview: 'SUBMITTED', saleSubmittedAt: new Date(NOW) }).where(eq(production.id, p.productionId));
+    const refused = await approval(identity.ops('operator'), p.productionId, { scales: [{ eventId: p.eventId, scale: 'SMALL' }] });
+    expect(refused.statusCode, refused.payload).toBe(422);
+    expect(problem(refused).type).toMatch(/sale-review-gate-zone-missing$/);
+    expect((await productionRow(p.productionId)).sale_review).toBe('SUBMITTED');
+
+    const item = async () => (JSON.parse((await list(opsViewer(), '?limit=100')).payload) as { items: { productionId: string; gateZoneMissing: boolean }[] }).items.find((x) => x.productionId === p.productionId);
+    expect(await item()).toMatchObject({ gateZoneMissing: true });
+    expect(JSON.parse((await detail(opsViewer(), p.productionId)).payload).gateZoneGaps).toEqual([gap]);
+
+    await admin.db.update(section).set({ gateZone: '서문' }).where(eq(section.venueId, venueId));
+    expect(await item()).toMatchObject({ gateZoneMissing: false });
+    const ok = await approval(identity.ops('operator'), p.productionId, { scales: [{ eventId: p.eventId, scale: 'SMALL' }] });
+    expect(ok.statusCode, ok.payload).toBe(200);
+  });
+
+  test('O-T55 ⑦ 관제 역할은 구역·좌석의 세는 칸만 읽고 좌표·등급은 읽지 못하며 쓰지 못한다', async () => {
+    await opsDb.pool.query('select venue_id, section_key, gate_zone from section limit 1');
+    await opsDb.pool.query('select seat_index, unavailable, gate_zone from seat limit 1');
+    for (const q of ['select x, y from seat', 'select tier_id from seat', 'select shape from section', "update seat set gate_zone = '동문'", 'delete from section']) {
+      await expect(opsDb.pool.query(q), q).rejects.toMatchObject({ code: '42501' });
+    }
   });
 });

@@ -895,7 +895,7 @@ export const GetPartnerEventCancellationResponse = zod.object({
 }).describe('파트너가 보는 회차 취소·연기 요청 상태(SCR-044 ④). 운영자용 EventCancellationRequest의 미리보기·결제사별 몫을 빼고, 파트너가 낸 값과 합계만 싣는다')
 
 /**
- * FR-052, POL-037, ADR-0045. 판매 승인은 공연 단위이고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). 승인 뒤 회차를 더하거나 가격·회차·좌석 등급·좌석맵·판매 정책을 바꾸면 다시 승인 대기(마지막 승인 내용으로 공개·판매는 계속, 변경분은 승인 때 반영, docs/planning/03 §2.14, ADR-0062). 포스터 1장과 상세 이미지 1장 이상이 있어야 하고, 아직 공개되지 않은 오픈 시각이 지나지 않아야 한다. 둘은 지급대행 등록을 부르기 전과 공연을 잠근 뒤에 보고, 함께 걸리면 이미지를 먼저 알린다. 이미 승인 대기인 공연은 다시 보지 않고 같은 202다(ADR-0507 결정 3·4). 공연 상태를 바꾸기 전에 payment에 지급대행 등록(예금주 조회·이름 비교·포트원 파트너·토스 두 상점 셀러)을 부른다. 포트원 플랫폼이 꺼져 있으면 정산 계좌는 모양만 본다. 계좌번호 원문은 core에 저장하지 않는다(ADR-0370 결정 1·3). 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)
+ * FR-052, POL-037, ADR-0045. 판매 승인은 공연 단위이고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). 승인 뒤 회차를 더하거나 가격·회차·좌석 등급·좌석맵·판매 정책을 바꾸면 다시 승인 대기(마지막 승인 내용으로 공개·판매는 계속, 변경분은 승인 때 반영, docs/planning/03 §2.14, ADR-0062). 포스터 1장과 상세 이미지 1장 이상이 있어야 하고, 아직 공개되지 않은 오픈 시각이 지나지 않아야 한다. 둘은 지급대행 등록을 부르기 전과 공연을 잠근 뒤에 보고, 함께 걸리면 이미지를 먼저 알린다. 좌석맵의 판매 대상 좌석마다 입장 게이트 구역(좌석 값, 없으면 구역 값)이 있어야 한다. 빠졌으면 422 sale-review-gate-zone-missing이고 missingSeats(빠진 좌석 수)·missingSections(빠진 구역 수)·sections(GateZoneGap 50개 [가정]까지)를 싣는다(ADR-0554). 이미 승인 대기인 공연은 다시 보지 않고 같은 202다(ADR-0507 결정 3·4). 공연 상태를 바꾸기 전에 payment에 지급대행 등록(예금주 조회·이름 비교·포트원 파트너·토스 두 상점 셀러)을 부른다. 포트원 플랫폼이 꺼져 있으면 정산 계좌는 모양만 본다. 계좌번호 원문은 core에 저장하지 않는다(ADR-0370 결정 1·3). 파트너 관리자(partner_admin)만 부른다. partner_member는 403(docs/planning/03 §3, 추천 적용 2026-10-14, ADR-0062)
  * @summary 판매 승인 요청(판매자 신원정보 포함). 승인 전에는 공개되지 않음
  */
 export const CreatePartnerProductionSaleReviewParams = zod.object({
@@ -960,6 +960,13 @@ export const GetPartnerProductionSaleReviewResponse = zod.object({
   "saleReview": zod.enum(['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'SUSPENDED']).optional(),
   "rejectionReason": zod.string().nullish(),
   "hasApprovalHistory": zod.boolean().optional(),
+  "gateZoneGaps": zod.array(zod.object({
+  "sectionId": zod.string(),
+  "name": zod.string().describe('좌석맵의 구역 이름'),
+  "missingSeats": zod.int().describe('게이트 구역이 없는 판매 대상 좌석 수'),
+  "totalSeats": zod.int().describe('그 구역의 판매 대상 좌석 수. missingSeats와 같으면 구역 값 하나로 채운다'),
+  "seats": zod.array(zod.string()).describe('빠진 좌석 몇 개(\'열-번호\', 5개 [가정]까지)')
+}).describe('입장 게이트 구역이 빠진 좌석맵 구역 하나(ADR-0554)')).optional().describe('입장 게이트 구역이 빠진 좌석맵 구역. 하나라도 있으면 판매 승인을 요청할 수 없다(ADR-0554)'),
   "submittedAt": zod.iso.datetime({"offset":true}).nullish(),
   "seller": zod.union([zod.object({
   "legalName": zod.string(),

@@ -1,5 +1,6 @@
 // 메모리 판매 정책·회차 고치기·판매 자격 명단 저장소(시험·로컬). 메모리 카탈로그의 지도를 함께 쓴다.
 // 공연마다 한 줄로 세워 잠금을 흉내 내고, 쓰기는 fn이 끝난 뒤에만 반영한다(던지면 버린다, DB 트랜잭션과 같게 답한다). 운영은 Drizzle 저장소다.
+import { type GateZoneGap, gateZoneGapsOf } from '@peaket/validation/seatmap-checks';
 import type { EventEditable, ListWrite, SaleEventRow, SaleOwnerView, SaleState, SaleStore, SaleTx } from '../domain/sale-ports.js';
 import { MemoryPartnerInboxStore } from '../../notify/index.js';
 import { applyApproval, type SaleApprovalInput } from '../domain/sale-approval.js';
@@ -36,6 +37,12 @@ export class MemorySaleStore implements SaleStore {
     return new Set([...this.repo.images.values()].filter((i) => i.productionId === productionId && i.promoterId === tenantId).map((i) => i.kind));
   }
 
+  async gateZoneGaps(productionId: string, tenantId: string): Promise<GateZoneGap[]> {
+    if (this.repo.productions.get(productionId)?.promoterId !== tenantId) return [];
+    const l = this.repo.layouts.get(productionId);
+    return gateZoneGapsOf((l?.pending ?? l?.rows)?.doc.sections ?? []);
+  }
+
   async eventProduction(eventId: string, tenantId: string): Promise<string | undefined> {
     const e = this.repo.events.get(eventId);
     return e && this.repo.productions.get(e.productionId)?.promoterId === tenantId ? e.productionId : undefined;
@@ -55,6 +62,7 @@ export class MemorySaleStore implements SaleStore {
       const tx: SaleTx = {
         state: async () => this.#state(productionId),
         imageKinds: () => this.imageKinds(productionId, tenantId),
+        gateZoneGaps: () => this.gateZoneGaps(productionId, tenantId),
         otherOpenTimes: async (from, to, exclude) =>
           [...this.repo.events.values()]
             .filter((e) => {
@@ -308,6 +316,7 @@ export class MemorySaleStore implements SaleStore {
         startsAt: e.startsAt,
         ...(this.repo.eventScales.get(e.id) !== undefined ? { scale: this.repo.eventScales.get(e.id)! } : {}),
       })),
+      gateZoneGaps: await this.gateZoneGaps(productionId, tenantId),
     };
   }
 
@@ -336,6 +345,7 @@ export class MemorySaleStore implements SaleStore {
       eventCount: events.length,
       suspensionApprovalPending: false,
       eventIds: events.map((e) => e.id),
+      gateZoneMissing: gateZoneGapsOf(this.repo.layouts.get(p.id)?.rows?.doc.sections ?? []).length > 0,
     }));
     const last = page[page.length - 1];
     return { items, nextCursor: rows.length > q.limit && last ? encodeSaleReviewCursor(last.at, last.p.id) : null };
@@ -371,6 +381,7 @@ export class MemorySaleStore implements SaleStore {
       ],
       accessibleSeatingCheck: accessibleSeatingOf(p.accessibleSeating ?? p.accessibleSeatingCheck)?.confirmed ?? null,
       accessibleSeating: accessibleSeatingOf(p.accessibleSeating ?? p.accessibleSeatingCheck),
+      gateZoneGaps: await this.gateZoneGaps(productionId, p.promoterId),
       events: events.map((e) => ({
         eventId: e.id,
         openAt: e.openAt,

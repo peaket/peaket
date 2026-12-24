@@ -4,6 +4,7 @@
 // 정비 경로(DrizzleSaleMaintenanceStore): relay 프로세스의 정비 역할 연결(core_maintenance, 모든 테넌트)이다. 파기는 명단 행을 FOR UPDATE로 잡고 파기 시각을 다시 본다.
 // 큰 명단 문장은 core 역할 문장 시간 상한(5초) 안에 들게 기본 키 차례로 5,000행 [가정]씩 나눈다(앞서 지운 행을 다시 훑지 않는다, 리뷰 C4).
 // 값은 빌더나 매개변수로만 넘긴다(ASVS v5.0.0-1.2.4). 구성원 계정 ID는 기록에 넣지 않는다.
+import { GATE_ZONE_SAMPLE_SEATS, type GateZoneGap, gateZoneGapsOf } from '@peaket/validation/seatmap-checks';
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { randomUUID } from 'node:crypto';
 import type { Database, DbTransaction } from '@peaket/platform';
@@ -122,6 +123,34 @@ async function readImageKinds(tx: Tx, productionId: string, tenantId: string): P
   return new Set(rows.map((r) => r.kind as ImageKind));
 }
 
+/** 비었거나 빈칸뿐인 게이트 구역. s는 section, x는 seat의 별칭이다(@peaket/validation gateZoneGapsOf와 같은 뜻) */
+const sectionGateBlank = sql`btrim(coalesce(s.gate_zone, '')) = ''`;
+const seatGateBlank = sql`btrim(coalesce(x.gate_zone, '')) = ''`;
+
+/**
+ * 승인하면 쓰일 좌석맵에서 입장 게이트 구역이 빠진 구역(ADR-0554). 재승인 대기 판이 있으면 그 JSON을, 없으면 구역·좌석 행을 센다.
+ * 5만 석을 앱으로 가져오지 않게 행은 DB에서 센다. 관제(core_ops)는 이 문장이 쓰는 칸만 읽을 수 있다(마이그레이션 0098)
+ */
+async function readGateZoneGaps(tx: Tx, productionId: string, tenantId: string): Promise<GateZoneGap[]> {
+  const vid = layoutVenueId(productionId);
+  const [v] = await tx.select({ pendingLayout: venue.pendingLayout }).from(venue).where(and(eq(venue.id, vid), eq(venue.promoterId, tenantId)));
+  if (!v) return [];
+  const pending = pendingOf(v);
+  if (pending) return gateZoneGapsOf(pending.doc.sections);
+  const r = await tx.execute(sql`
+    select s.section_key as id, s.name,
+           count(*) filter (where ${seatGateBlank})::int as missing,
+           count(*)::int as total,
+           (array_agg(x.row_label || '-' || x.number::text order by x.seat_index) filter (where ${seatGateBlank}))[1:${GATE_ZONE_SAMPLE_SEATS}::int] as seats
+      from section s
+      join seat x on x.venue_id = s.venue_id and x.section_key = s.section_key and not x.unavailable
+     where s.venue_id = ${vid}::uuid and ${sectionGateBlank}
+     group by s.section_key, s.name, s.sort_order
+    having count(*) filter (where ${seatGateBlank}) > 0
+     order by s.sort_order`);
+  return (r.rows as { id: string; name: string; missing: number; total: number; seats: string[] }[]).map((x) => ({ sectionId: x.id, name: x.name, missingSeats: x.missing, totalSeats: x.total, seats: x.seats }));
+}
+
 /** 잠근(또는 읽기 전용 트랜잭션의) 공연에서 판매 상태를 읽는다. 관제 승인·반려도 함께 쓰므로 core_ops가 읽지 못하는 표(production_image)는 여기서 읽지 않는다 */
 async function readState(tx: Tx, p: ProductionRow, tenantId: string): Promise<SaleState> {
   const events = await tx
@@ -225,6 +254,11 @@ export class DrizzleSaleStore implements SaleStore {
   async imageKinds(productionId: string, tenantId: string): Promise<ReadonlySet<ImageKind>> {
     if (!UUID.test(productionId)) return new Set();
     return this.db.transaction((tx) => readImageKinds(tx, productionId, tenantId), { tenantId, accessMode: 'read only' });
+  }
+
+  async gateZoneGaps(productionId: string, tenantId: string): Promise<GateZoneGap[]> {
+    if (!UUID.test(productionId)) return [];
+    return this.db.transaction((tx) => readGateZoneGaps(tx, productionId, tenantId), { tenantId, accessMode: 'read only' });
   }
 
   async eventProduction(eventId: string, tenantId: string): Promise<string | undefined> {
@@ -350,6 +384,7 @@ export class DrizzleSaleStore implements SaleStore {
             startsAt: new Date(e.starts_at),
             ...(e.scale !== null ? { scale: e.scale } : {}),
           })),
+          gateZoneGaps: await readGateZoneGaps(tx, productionId, tenantId),
         };
       },
       { tenantId, isolationLevel: 'repeatable read', accessMode: 'read only' },
@@ -370,7 +405,11 @@ export class DrizzleSaleStore implements SaleStore {
              coalesce(p.sale_submitted_at, p.sale_approved_at, p.created_at) as sort_at,
              (select min(e.open_at) from event e where e.production_id = p.id and e.status <> 'CANCELLED') as first_open_at,
              (select count(*)::int from event e where e.production_id = p.id and e.status <> 'CANCELLED') as event_count,
-             (select coalesce(array_agg(e.id::text order by e.id), '{}'::text[]) from event e where e.production_id = p.id and e.status <> 'CANCELLED') as event_ids
+             (select coalesce(array_agg(e.id::text order by e.id), '{}'::text[]) from event e where e.production_id = p.id and e.status <> 'CANCELLED') as event_ids,
+             exists (select 1 from event e
+                       join section s on s.venue_id = e.venue_id and ${sectionGateBlank}
+                       join seat x on x.venue_id = s.venue_id and x.section_key = s.section_key and not x.unavailable and ${seatGateBlank}
+                      where e.production_id = p.id and e.status <> 'CANCELLED') as gate_zone_missing
         from production p
         join promoter pr on pr.id = p.promoter_id
        where p.sale_review in (${inList}) ${after}
@@ -388,6 +427,7 @@ export class DrizzleSaleStore implements SaleStore {
       first_open_at: Date | string | null;
       event_count: number;
       event_ids: string[] | null;
+      gate_zone_missing: boolean;
     }[];
     const page = rows.slice(0, q.limit);
     const items = page.map((x) => ({
@@ -402,6 +442,7 @@ export class DrizzleSaleStore implements SaleStore {
       eventCount: x.event_count,
       suspensionApprovalPending: false,
       eventIds: x.event_ids ?? [],
+      gateZoneMissing: x.gate_zone_missing,
     }));
     const last = items[items.length - 1];
     return { items, nextCursor: rows.length > q.limit && last ? encodeSaleReviewCursor(new Date(page[page.length - 1]!.sort_at), last.productionId) : null };
@@ -491,6 +532,7 @@ export class DrizzleSaleStore implements SaleStore {
       artists: [...linked.map((a) => ({ artistId: a.artistId, name: a.name })), ...requested],
       accessibleSeatingCheck: accessibleSeatingOf(p.accessible_seating_check)?.confirmed ?? null,
       accessibleSeating: accessibleSeatingOf(p.accessible_seating_check),
+      gateZoneGaps: await readGateZoneGaps(this.db.db, productionId, p.promoter_id),
       events: (ev.rows as { id: string; open_at: Date | string; starts_at: Date | string; status: EventStatus; scale: 'LARGE' | 'MEDIUM' | 'SMALL' | null; pg_primary: 'TOSS' | 'PORTONE' | null; pg_fallback: 'TOSS' | 'PORTONE' | null }[]).map((e) => ({
         eventId: e.id,
         openAt: new Date(e.open_at),
@@ -513,6 +555,7 @@ export class DrizzleSaleStore implements SaleStore {
     return {
       state: () => readState(tx, p, tenantId),
       imageKinds: () => readImageKinds(tx, p.id, tenantId),
+      gateZoneGaps: () => readGateZoneGaps(tx, p.id, tenantId),
       // 다른 파트너의 회차는 행 보안으로 볼 수 없어 오픈 시각 한 칸만 주는 함수로 읽는다(ADR-0241 결정 5)
       otherOpenTimes: async (from, to, exclude) => {
         const r = await tx.execute(sql`select open_at from public_open_times(${from.toISOString()}::timestamptz, ${to.toISOString()}::timestamptz, ${exclude}::uuid)`);

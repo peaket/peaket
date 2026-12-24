@@ -4779,7 +4779,7 @@ export const CreateOpsEventCancellationResumptionResponse = zod.object({
 }).describe('회차 취소 요청(ADR-0046 결정 4)')
 
 /**
- * FR-052, POL-037. 공연 단위로 승인하고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). BAT-617 화면은 등록된 공연장을 확인하고 회차별 규모를 정해 승인한다. 아티스트 연결은 artists, 새 공연장 연결은 placeId로 한다(2026-11-24 F-07-3). 다른 이름 고치기는 LCH-080 잔여다. 회차에 결제사 지정이 없으면 그때의 플랫폼 기본값을 지정으로 저장한다(POL-036). 승인 쓰기 전에 payment 등록 읽기로 켜진 결제사의 조건을 보고, 참이면 payment에 판매자 확인을 쓴 뒤 승인한다(ADR-0370 결정 4). 회차마다 공연 규모를 정하고, LARGE면 다른 LARGE 공연의 회차와 오픈 30분 간격을 검사한다. 오픈 시각 검사는 다른 승인과 같은 잠금으로 직렬화한다(POL-030, 추천 적용 2026-10-14, ADR-0062). 아직 공개되지 않은 오픈 시각이 지났으면 승인하지 않는다. 공연을 잠근 뒤의 시각으로 보고, 대상은 판매 승인 요청과 같다(ADR-0507 결정 3). 확인 패널은 수요 예측(demand-forecast)의 예상 진입 인원과 제안 등급을 보이고 운영자가 정한다. 승인 뒤 규모 바꾸기는 scale-changes(올리기만, 추천 적용 2026-10-21, ADR-0078). 승인 커밋 뒤 비취소 회차마다 시작 시각 오름차순으로 purchase-svc 내부 판매 열기(POST /internal/v1/events/{eventId}/sale-open)를 부르고, 성공한 회차만 대기열 q:cfg·q:epoch를 쓴다. 열기나 사본 쓰기가 실패해도 승인은 200으로 남고 정비 일 sale-config-publish가 다시 시도한다(BAT-616, ADR-0327)
+ * FR-052, POL-037. 공연 단위로 승인하고 그 공연의 회차를 모두 함께 판정한다(추천 적용 2026-10-27, ADR-0093). BAT-617 화면은 등록된 공연장을 확인하고 회차별 규모를 정해 승인한다. 아티스트 연결은 artists, 새 공연장 연결은 placeId로 한다(2026-11-24 F-07-3). 다른 이름 고치기는 LCH-080 잔여다. 회차에 결제사 지정이 없으면 그때의 플랫폼 기본값을 지정으로 저장한다(POL-036). 승인 쓰기 전에 payment 등록 읽기로 켜진 결제사의 조건을 보고, 참이면 payment에 판매자 확인을 쓴 뒤 승인한다(ADR-0370 결정 4). 회차마다 공연 규모를 정하고, LARGE면 다른 LARGE 공연의 회차와 오픈 30분 간격을 검사한다. 오픈 시각 검사는 다른 승인과 같은 잠금으로 직렬화한다(POL-030, 추천 적용 2026-10-14, ADR-0062). 아직 공개되지 않은 오픈 시각이 지났으면 승인하지 않는다. 공연을 잠근 뒤의 시각으로 보고, 대상은 판매 승인 요청과 같다(ADR-0507 결정 3). 입장 게이트 구역도 요청과 같은 422로 다시 본다(ADR-0554). 확인 패널은 수요 예측(demand-forecast)의 예상 진입 인원과 제안 등급을 보이고 운영자가 정한다. 승인 뒤 규모 바꾸기는 scale-changes(올리기만, 추천 적용 2026-10-21, ADR-0078). 승인 커밋 뒤 비취소 회차마다 시작 시각 오름차순으로 purchase-svc 내부 판매 열기(POST /internal/v1/events/{eventId}/sale-open)를 부르고, 성공한 회차만 대기열 q:cfg·q:epoch를 쓴다. 열기나 사본 쓰기가 실패해도 승인은 200으로 남고 정비 일 sale-config-publish가 다시 시도한다(BAT-616, ADR-0327)
  * @summary 판매 승인(operator). 판매 조건은 고치지 않음
  */
 export const CreateOpsSaleReviewApprovalParams = zod.object({
@@ -7125,7 +7125,8 @@ export const ListOpsSaleReviewsResponse = zod.object({
   "submittedAt": zod.iso.datetime({"offset":true}).nullish(),
   "firstOpenAt": zod.iso.datetime({"offset":true}).nullish().describe('회차 가운데 가장 이른 오픈 시각'),
   "eventCount": zod.int().optional(),
-  "suspensionApprovalPending": zod.boolean().optional().describe('승인 업무 SALE_SUSPENSION이 대기 중인지(ADR-0123)')
+  "suspensionApprovalPending": zod.boolean().optional().describe('승인 업무 SALE_SUSPENSION이 대기 중인지(ADR-0123)'),
+  "gateZoneMissing": zod.boolean().optional().describe('지금 파는 좌석맵에 입장 게이트 구역이 빠진 판매 대상 좌석이 있는지(ADR-0554). 이미 승인된 공연의 판매는 멈추지 않는다')
 }).describe('판매 승인 목록의 한 줄(공연 단위, ADR-0093). 확인 패널의 내용은 싣지 않는다')).optional(),
   "nextCursor": zod.string().nullish()
 })
@@ -7163,6 +7164,13 @@ export const GetOpsSaleReviewResponse = zod.object({
   "onlineWheelchairSeats": zod.int().nullish().describe('온라인 판매 가능 휠체어석 수(판매 제외가 아닌 것)'),
   "opsChecked": zod.boolean().nullish().describe('판매 승인 때 운영자가 이 휠체어석 줄을 확인했는지(승인 본문 accessibleSeatingCheck를 합친 값, ADR-0401 결정 1). 승인 전이거나 새 판매 승인 요청 뒤면 null')
 }).describe('파트너가 확인한 휠체어석과 서버가 저장된 좌석맵으로 다시 센 값(FR-023, LCH-090). 좌석맵이 없으면 수 칸은 null이고 확인·이유만 있다'),zod.null()]).optional().describe('파트너 확인과 서버가 좌석맵으로 다시 센 휠체어석 값(LCH-090). 아직 요청 전이면 null'),
+  "gateZoneGaps": zod.array(zod.object({
+  "sectionId": zod.string(),
+  "name": zod.string().describe('좌석맵의 구역 이름'),
+  "missingSeats": zod.int().describe('게이트 구역이 없는 판매 대상 좌석 수'),
+  "totalSeats": zod.int().describe('그 구역의 판매 대상 좌석 수. missingSeats와 같으면 구역 값 하나로 채운다'),
+  "seats": zod.array(zod.string()).describe('빠진 좌석 몇 개(\'열-번호\', 5개 [가정]까지)')
+}).describe('입장 게이트 구역이 빠진 좌석맵 구역 하나(ADR-0554)')).optional().describe('승인하면 쓰일 좌석맵에서 입장 게이트 구역이 빠진 구역. 비어야 승인된다(ADR-0554)'),
   "reapproval": zod.boolean().optional().describe('승인 이력이 있는 공연의 변경 재승인인지'),
   "submittedAt": zod.iso.datetime({"offset":true}).nullish(),
   "rejectionReason": zod.string().nullish().describe('마지막 반려 사유'),

@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { GateZoneGap } from './gateZoneGap';
 import type { PartnerSaleReviewStatusEventsItem } from './partnerSaleReviewStatusEventsItem';
 import type { PartnerSaleReviewStatusSaleReview } from './partnerSaleReviewStatusSaleReview';
 import type { SellerInfo } from './sellerInfo';
@@ -23,6 +24,8 @@ export interface PartnerSaleReviewStatus {
   /** @nullable */
   rejectionReason?: string | null;
   hasApprovalHistory?: boolean;
+  /** 입장 게이트 구역이 빠진 좌석맵 구역. 하나라도 있으면 판매 승인을 요청할 수 없다(ADR-0554) */
+  gateZoneGaps?: GateZoneGap[];
   /** @nullable */
   submittedAt?: string | null;
   seller?: SellerInfo | null;

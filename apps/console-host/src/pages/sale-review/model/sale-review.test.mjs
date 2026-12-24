@@ -6,6 +6,7 @@ import { readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import {
+  gateZoneLabel,
   approvalBody,
   canAct,
   canRead,
@@ -167,4 +168,12 @@ test('WI-17 화면 ② 오픈 시각이 지나 막힌 승인은 회차 수와 �
     assert.match(message, /오픈 시각/);
     assert.doesNotMatch(message, /undefined|NaN|0개/);
   }
+});
+
+test('O-T55 ⑨ 입장 게이트가 빠진 공연을 목록 표시와 상세의 구역으로 보이고, 승인 422는 반려를 안내한다', () => {
+  const page = mapSaleReviewList({ items: [{ productionId: 'a', status: 'APPROVED', gateZoneMissing: true }, { productionId: 'b', status: 'APPROVED' }] });
+  assert.deepEqual(page.items.map((x) => x.gateZoneMissing), [true, false]);
+  assert.equal(gateZoneLabel([]), null);
+  assert.equal(gateZoneLabel([{ name: '나구역', missingSeats: 1200 }]), '입장 게이트가 없는 좌석 1,200석: 나구역 1,200석');
+  assert.match(saleReviewProblem({ status: 422, type: 'sale-review-gate-zone-missing' }).message, /반려해 주세요/);
 });
