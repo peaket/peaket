@@ -2,7 +2,7 @@
 // 알림 작업 원장·dedup·held_event만 진짜 표에 쓰고 메일·푸시 전송기는 쓰지 않는다.
 // 실행: pnpm --filter @peaket/core-svc test:integration test-int/booking-confirmed.int.test.ts (Docker 엔진 필요).
 import { randomUUID } from 'node:crypto';
-import { createDatabase, ensureMonthlyPartitions, systemClock, type Database } from '@peaket/platform';
+import { createDatabase, ensureMonthlyPartitions, fakeClock, type Database } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { sql } from 'drizzle-orm';
 import { migrateCore } from '../scripts/migrate.mjs';
@@ -18,7 +18,8 @@ beforeAll(async () => {
   pg = await startPostgres();
   await migrateCore(pg.url);
   db = createDatabase({ url: pg.url, applicationName: 'f068-notify-int', max: 3 });
-  await ensureMonthlyPartitions(db, systemClock, { table: 'notification_delivery', key: 'timestamptz' });
+  // 파티션은 시험 날짜의 달로 만든다. 시스템 시계로 만들면 달이 바뀐 뒤 고정 날짜 행이 갈 파티션이 없다
+  await ensureMonthlyPartitions(db, fakeClock({ now: NOW.getTime() }), { table: 'notification_delivery', key: 'timestamptz' });
   // 시험이 쓰는 고정 시각(2026-11)의 파티션은 오늘 기준 생성 범위 밖이라 따로 만든다
   await db.db.execute(sql`create table if not exists notification_delivery_p202611 (like notification_delivery including defaults including constraints)`);
   await db.db.execute(sql`alter table notification_delivery attach partition notification_delivery_p202611 for values from ('2026-11-01T00:00:00+09:00') to ('2026-12-01T00:00:00+09:00')`).catch(() => undefined);

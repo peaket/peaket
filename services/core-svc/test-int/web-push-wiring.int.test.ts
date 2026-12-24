@@ -8,7 +8,7 @@
 import 'reflect-metadata';
 import { createECDH, createHash, generateKeyPairSync, randomBytes, randomUUID, sign as signBytes } from 'node:crypto';
 import { Writable } from 'node:stream';
-import { createDatabase, createService, type Database, ensureMonthlyPartitions, fakeClock, systemClock } from '@peaket/platform';
+import { createDatabase, createService, type Database, ensureMonthlyPartitions, fakeClock } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
@@ -96,7 +96,8 @@ beforeAll(async () => {
   pg = await startPostgres();
   await migrateCore(pg.url);
   admin = createDatabase({ url: pg.url, applicationName: 'core-svc-web-push-wiring-int', max: 6 });
-  await ensureMonthlyPartitions(admin, systemClock, { table: 'notification_delivery', key: 'timestamptz' });
+  // 파티션은 시험 날짜의 달로 만든다. 시스템 시계로 만들면 달이 바뀐 뒤 고정 날짜 행이 갈 파티션이 없다
+  await ensureMonthlyPartitions(admin, fakeClock({ now: Date.parse('2026-11-23T09:00:05.000Z') }), { table: 'notification_delivery', key: 'timestamptz' });
   for (const a of [ACCOUNT_A, ACCOUNT_B]) recipients.rows.set(a, { accountId: a, status: 'ACTIVE', verified: true, locale: 'ko', email: `${a.slice(0, 8)}@example.com` });
   // 운영과 같은 역할의 연결: 팬 경로(구독 등록·해제) core_app, 발송기(내부 입구·작업·알림함 쓰기) core_notify
   appDb = await loginFor(admin, pg, 'core_app_web_push', 'core_app', 4);

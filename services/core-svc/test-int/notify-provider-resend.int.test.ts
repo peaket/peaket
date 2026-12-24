@@ -1,7 +1,7 @@
 // F-06-9 core PostgreSQL 통합: 0065 제공자 이벤트·제공자 상태·다시 보내기 칸·core_notify 권한.
 // 실제 PostgreSQL 18 컨테이너에 마이그레이션을 올리고 Drizzle 저장소로 넣고 읽는다.
 import { randomUUID } from 'node:crypto';
-import { createDatabase, ensureMonthlyPartitions, systemClock, type Database } from '@peaket/platform';
+import { createDatabase, ensureMonthlyPartitions, fakeClock, type Database } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
@@ -19,7 +19,8 @@ beforeAll(async () => {
   pg = await startPostgres();
   await migrateCore(pg.url);
   db = createDatabase({ url: pg.url, applicationName: 'f069-notify-int', max: 3 });
-  await ensureMonthlyPartitions(db, systemClock, { table: 'notification_delivery', key: 'timestamptz' });
+  // 파티션은 시험 날짜의 달로 만든다. 시스템 시계로 만들면 달이 바뀐 뒤 고정 날짜 행이 갈 파티션이 없다
+  await ensureMonthlyPartitions(db, fakeClock({ now: NOW.getTime() }), { table: 'notification_delivery', key: 'timestamptz' });
 }, 180_000);
 
 afterAll(async () => {

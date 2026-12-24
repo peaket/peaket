@@ -132,9 +132,7 @@ beforeAll(async () => {
   await migrateCore(pg.url);
   admin = createDatabase({ url: pg.url, applicationName: 'core-svc-cs-case-int-admin', max: 2 });
   // migrateCore는 마이그레이션만 돈다. notification_delivery는 sent_at 월 파티션이라 시험 날짜(2026-12)의 파티션을 만든다
-  await ensureMonthlyPartitions(admin, systemClock, { table: 'notification_delivery', key: 'timestamptz' });
-  await admin.db.execute(sql`create table if not exists notification_delivery_p202612 (like notification_delivery including defaults including constraints)`);
-  await admin.db.execute(sql`alter table notification_delivery attach partition notification_delivery_p202612 for values from ('2026-12-01T00:00:00+09:00') to ('2027-01-01T00:00:00+09:00')`).catch(() => undefined);
+  await ensureMonthlyPartitions(admin, fakeClock({ now: NOW.getTime() }), { table: 'notification_delivery', key: 'timestamptz' });
   notify = await loginFor(admin, pg, 'core_notify_cs_case_login', 'core_notify', 2);
   notify2 = await loginFor(admin, pg, 'core_notify_cs_case_login2', 'core_notify', 2);
   maintenance = await loginFor(admin, pg, 'core_maintenance_cs_case_login', 'core_maintenance', 2);
