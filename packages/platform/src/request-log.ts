@@ -46,6 +46,8 @@ export class RequestLogState implements RequestLog {
   readonly fields: { -readonly [K in keyof RequestLogFields]: RequestLogFields[K] } = {};
   readonly refs: { pidRef?: string; sidRef?: string; accountRef?: string } = {};
   readonly dep = new Map<string, number>();
+  /** 오류 도구로 보낸 사건의 ID. 사건에는 추적 ID를 싣지 않으므로 이 값으로 잇는다(ADR-0552) */
+  errorEventId?: string;
   forceKeep = false;
 
   constructor(private readonly pseudonymizer: LogPseudonymizer) {}
@@ -163,6 +165,8 @@ export interface LineInput {
   aborted?: boolean;
   normalBranch?: boolean;
   error?: ErrorInfo;
+  /** 라우터 앞에서 끝난 요청의 오류 사건 ID */
+  errorEventId?: string;
   state?: RequestLogState;
   policy: RouteLogPolicy;
   /** 요청을 받을 때 정한 표본(서버 span의 peaket.sample.keep과 같다) */
@@ -242,6 +246,8 @@ export class CanonicalLog {
     if (i.state) Object.assign(line, i.state.refs);
     if (i.state?.dep.size) line.dep = Object.fromEntries([...i.state.dep].map(([k, v]) => [k, round3(v)]));
     line.sampleRate = sampleRate;
+    const errorEventId = i.errorEventId ?? i.state?.errorEventId;
+    if (errorEventId) line.errorEventId = errorEventId;
     if (i.error) line.err = i.error;
 
     const status = i.status ?? 0;

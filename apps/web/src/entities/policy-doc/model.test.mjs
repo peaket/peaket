@@ -27,7 +27,7 @@ test('LCH-180 국-07 ① 처리방침 국외 이전 표의 오류 도구 줄은 
   assert.deepEqual(head, ['지점', '이전 항목', '나라(리전)', '받는 자', '목적', '보유 기간']);
   assert.deepEqual(row, [
     '국-07',
-    '오류 종류·스택 트레이스·화면 경로·브라우저/OS 판·릴리스·가명 accountRef·browserTraceId',
+    '오류 종류·스택 트레이스·화면 경로·브라우저/OS 판·릴리스(이용자를 알아보는 값과 추적 번호는 빼고 보냄)',
     '미국(아이오와)',
     'Functional Software, Inc.(Sentry)',
     '오류 수집과 수정',

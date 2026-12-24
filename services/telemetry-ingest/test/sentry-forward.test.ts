@@ -201,31 +201,31 @@ describe('F0112S ③ 전달 목적지·머리', () => {
 });
 
 describe('F0112S ③ 가림', () => {
-  test('F0112S ③ 이벤트는 서버 lockEvent와 같은 칸 거름·글 가림을 거치고 사용자는 accountRef뿐이다', async () => {
+  test('F0112S ③ 이벤트는 서버 lockEvent와 같은 칸 거름·글 가림을 거치고 이용자 가명·추적 ID가 없으며, 사건 ID와 추적 ID의 짝은 결과로만 준다(ADR-0552)', async () => {
     const fetch = recordingFetch();
     const forwarder = createSentryForwarder({ dsn: DSN, env: 'ci', fetch: fetch.fn });
-    await forwarder.forward(envelope([{ type: 'event', body: eventBody() }]));
+    const result = await forwarder.forward(envelope([{ type: 'event', body: eventBody() }]));
     const sent = parseEnvelope(String(fetch.calls[0]!.init.body));
     const [item] = sent.items;
     const event = item!.body as Record<string, unknown>;
     const text = JSON.stringify(event);
 
-    // 가명 식별값(accountRef)만 user.id 하나에 남긴다(계획 §3.2). 그 밖의 표지는 사건 글 어디에도 없어야 한다.
+    // 가명 식별값(accountRef)을 포함해 표지는 사건 글 어디에도 없어야 한다(ADR-0552)
     for (const [what, value] of Object.entries(PII)) {
-      if (what === 'accountRef') continue;
       expect(text, what).not.toContain(value);
     }
     expect(event.request).toBeUndefined();
     expect(event.breadcrumbs).toBeUndefined();
     expect(event.extra).toBeUndefined();
     expect(event.server_name).toBeUndefined();
-    // 사용자 칸은 가명 id 하나뿐이다(이메일·IP·닉네임은 지운다)
-    expect(event.user).toEqual({ id: PII.accountRef });
-    expect(text.split(PII.accountRef), '가명 id가 user.id 밖으로 번졌다').toHaveLength(2);
-    expect(Object.keys((event.contexts ?? {}) as Record<string, unknown>).sort()).toEqual(['browser', 'device', 'os', 'trace']);
+    expect(event.user).toBeUndefined();
+    expect(text).not.toContain('b'.repeat(32));
+    expect(text).not.toContain('c'.repeat(32));
+    expect(result.links).toEqual([{ errorEventId: event.event_id, browserTraceId: 'b'.repeat(32) }]);
+    expect(Object.keys((event.contexts ?? {}) as Record<string, unknown>).sort()).toEqual(['browser', 'device', 'os']);
     const sdk = event.sdk as { settings?: unknown } | undefined;
     expect(sdk?.settings).toEqual({ infer_ip: 'never' });
-    expect((event.tags as Record<string, unknown> | undefined)?.browserTraceId).toBe('b'.repeat(32));
+    expect(event.tags ?? {}).not.toHaveProperty('browserTraceId');
 
     // 글은 서버 가림 함수와 같은 결과다(값을 지우지 않고 [REDACTED]로 바꾼다)
     const values = (event.exception as { values: Array<{ value: string }> }).values;
@@ -381,10 +381,10 @@ describe('F0112U ⑤ 수집기가 브라우저 사건을 허용 칸만으로 다
         ],
       },
     });
-    expect(event.tags).toEqual({ browserTraceId: 'b'.repeat(32), route: '(unknown)' });
-    expect(event.contexts).toEqual({ browser: { name: 'Chrome', version: '141' }, trace: { trace_id: 'c'.repeat(32), span_id: 'd'.repeat(16) } });
+    expect(event.tags).toEqual({ route: '(unknown)' });
+    expect(event.contexts).toEqual({ browser: { name: 'Chrome', version: '141' } });
     expect(event.sdk).toEqual({ name: 'sentry.javascript.browser', version: '11.15.0', settings: { infer_ip: 'never' } });
-    expect(Object.keys(event).sort()).toEqual(['contexts', 'environment', 'event_id', 'exception', 'fingerprint', 'level', 'message', 'platform', 'release', 'sdk', 'tags', 'timestamp', 'user']);
+    expect(Object.keys(event).sort()).toEqual(['contexts', 'environment', 'event_id', 'exception', 'fingerprint', 'level', 'message', 'platform', 'release', 'sdk', 'tags', 'timestamp']);
     // 봉투 머리도 꼴이 틀리면 옮기지 않는다: event_id는 빼고 sent_at은 수집기 시각이다
     expect(Object.keys(header).sort()).toEqual(['dsn', 'sent_at']);
     expect(header.sent_at).toBe(new Date(String(header.sent_at)).toISOString());
@@ -404,7 +404,7 @@ describe('F0112U ⑤ 수집기가 브라우저 사건을 허용 칸만으로 다
     const { header, event } = await forwardOne(envelope([{ type: 'event', body: eventBody({ message: '알림 app:///events/[id]', exception, tags: { route: '/events/[id]', browserTraceId: 'b'.repeat(32) } }) }]));
     expect(event.exception).toEqual(exception);
     expect(event.message).toBe('알림 app:///events/[id]');
-    expect(event.tags).toEqual({ route: '/events/[id]', browserTraceId: 'b'.repeat(32) });
+    expect(event.tags).toEqual({ route: '/events/[id]' });
     expect(header).toEqual({ event_id: 'a'.repeat(32), sent_at: '2026-12-11T00:00:00.000Z', dsn: DSN });
   });
 

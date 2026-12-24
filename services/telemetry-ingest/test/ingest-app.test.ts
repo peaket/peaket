@@ -102,8 +102,8 @@ describe('F0112S ③ 수집기 전달', () => {
     const text = JSON.stringify(sent);
     for (const leaked of [PII, 'peaket.example/search', '203.0.113.77']) expect(text, leaked).not.toContain(leaked);
     expect(sent.request).toBeUndefined();
-    // 사용자 식별값은 서버 lockEvent와 같이 가명 accountRef 하나뿐이다(이메일·IP는 없다)
-    expect(sent.user).toEqual({ id: 'AcctRef22_AcctRef22-Ab' });
+    // 이용자 가명도 보내지 않는다(ADR-0552)
+    expect(sent.user).toBeUndefined();
     expect(sent.contexts).toEqual({ browser: { name: 'Chrome' }, device: { family: 'Desktop' } });
     expect(JSON.stringify(sent.exception)).toContain('[REDACTED]');
 

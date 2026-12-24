@@ -184,6 +184,8 @@ export async function buildTelemetryIngest(options: BuildTelemetryIngestOptions 
     void sentryForwarder.forward(body).then((forwarded) => {
       metrics.sentryForward.inc({ result: forwarded.result });
       if (forwarded.sent) metrics.sentryForwardSeconds.observe({}, forwarded.durationMs / 1_000);
+      // 오류 도구의 사건을 우리 추적과 잇는 줄. 사건 쪽에는 추적 ID가 없다(ADR-0552)
+      if (forwarded.result === 'forwarded') for (const link of forwarded.links ?? []) logger.info({ kind: 'browser-error', app, ...link }, '브라우저 오류 사건을 넘겼다');
     });
     return finish(reply, 'err', 'accepted');
   };

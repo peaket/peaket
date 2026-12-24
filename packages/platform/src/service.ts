@@ -273,9 +273,10 @@ export async function createService(o: CreateServiceOptions): Promise<PlatformSe
       const at = activeTrace();
       // 5xx는 남길 trace다(exemplar, V-T50 ⑧). 서버 span이 이 trace면 spanId도 싣는다
       observeRequestDuration(metrics, labels, 0, status >= 500 ? { traceId, ...(at.traceId === traceId && at.spanId ? { spanId: at.spanId } : {}) } : undefined);
+      let errorEventId: string | undefined;
       if (status >= 500) {
         metrics.errors.inc(labels);
-        errorReporting.capture(error, { traceId, route: 'unmatched' });
+        errorEventId = errorReporting.capture(error, { route: 'unmatched' });
       }
       const sample = { oneIn: canonical.sampleOneIn, thresholdKeep: sampleKeep(traceId, canonical.sampleOneIn), headSampled: false };
       markServerSpan(request.method, 'unmatched', sample);
@@ -288,6 +289,7 @@ export async function createService(o: CreateServiceOptions): Promise<PlatformSe
         durationMs: 0,
         ...requestSideFields(request),
         error: errorInfoOf(error, status),
+        ...(errorEventId ? { errorEventId } : {}),
         policy: {},
         sample,
       });

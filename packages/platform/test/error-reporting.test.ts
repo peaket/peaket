@@ -96,10 +96,12 @@ function fanRequest(r: Running, method: string, path: string, payload?: string, 
   });
 }
 const traceIdOf = (res: { payload: string }) => (JSON.parse(res.payload) as { traceId: string }).traceId;
+/** 그 응답의 정규 로그 줄에 적힌 오류 사건 ID */
+const eventIdOf = (s: Parameters<typeof requestLines>[0], res: { payload: string }) => requestLines(s).find((l) => l.traceId === traceIdOf(res))?.errorEventId;
 const requestLines = (r: Running) => r.lines.filter((l) => typeof l.msg === 'string' && l.msg.startsWith('request'));
 
 describe('V-T39 ① 서버 오류 수집 잠금', () => {
-  test('C-T30 ④ V-T39 ① [ASVS v5.0.0-14.2.3] 로그인한 요청의 5xx 사건에 IP·본문·쿠키·쿼리 값이 없고 사용자는 accountRef뿐이다', async () => {
+  test('C-T30 ④ V-T39 ① [ASVS v5.0.0-14.2.3] 로그인한 요청의 5xx 사건에 IP·본문·쿠키·쿼리 값과 이용자 가명·추적 ID가 없고, 우리 로그 줄이 사건 ID로 잇는다(ADR-0552)', async () => {
     const recv = await receiver();
     const s = await start({ ...BASE, PEAKET_SENTRY_DSN: recv.dsn });
     expect(s.svc.errorReporting.enabled).toBe(true);
@@ -120,12 +122,16 @@ describe('V-T39 ① 서버 오류 수집 잠금', () => {
     expect(everything).not.toContain('ip_address');
     expect(everything).not.toContain('{{auto}}');
 
-    // 사용자 칸은 정규 로그 줄과 같은 가명 accountRef 하나뿐이다
+    // 이용자 가명과 추적 ID는 우리 로그에만 있고 사건·머리 어디에도 없다(ADR-0552)
     const [line] = requestLines(s);
     expect(line.accountRef).toMatch(/^[A-Za-z0-9_-]{22}$/);
-    expect(event.user).toEqual({ id: line.accountRef });
-    // 응답과 같은 traceId 태그. 받는 곳이 연결 주소로 IP를 짐작하지 않게 한다
-    expect((event.tags as Record<string, unknown>).traceId).toBe(traceId);
+    expect(event).not.toHaveProperty('user');
+    expect(event.contexts).not.toHaveProperty('trace');
+    expect(event.tags).not.toHaveProperty('traceId');
+    for (const [what, value] of [['accountRef', line.accountRef], ['traceId', traceId]]) expect(everything, what).not.toContain(value);
+    // 운영자는 사건 ID로 우리 로그 줄을 찾고 거기서 traceId를 읽는다
+    expect(line).toMatchObject({ traceId, errorEventId: event.event_id });
+    // 받는 곳이 연결 주소로 IP를 짐작하지 않게 한다
     expect(event).not.toHaveProperty('request');
     expect((event.sdk as { settings?: unknown }).settings).toEqual({ infer_ip: 'never' });
     // 진짜 오류가 갔다(쿼리 글은 남고 매개변수 값은 빠진 사본)
@@ -182,7 +188,7 @@ describe('V-T39 ① 서버 오류 수집 잠금', () => {
     await recv.waitFor(1);
     await s.svc.errorReporting.flush(5_000);
     const events = recv.events();
-    expect(events.map((e) => (e.tags as Record<string, unknown>).traceId)).toEqual([traceIdOf(crash)]);
+    expect(events.map((e) => e.event_id)).toEqual([eventIdOf(s, crash)]);
     expect((events[0].exception as { values: { value: string }[] }).values[0].value).toBe('profile store exploded');
   });
 
@@ -209,7 +215,7 @@ describe('V-T39 ① 서버 오류 수집 잠금', () => {
     await on.svc.errorReporting.flush(5_000);
     expect(recv.envelopes).toHaveLength(1);
     expect(recv.rejected).toEqual([]);
-    expect(recv.events().map((e) => (e.tags as Record<string, unknown>).traceId)).toEqual([traceIdOf(crash)]);
+    expect(recv.events().map((e) => e.event_id)).toEqual([eventIdOf(on, crash)]);
   });
 
   test('V-T39 ① [ASVS v5.0.0-14.2.3] local·ci 밖에서는 http:// DSN이면 끄고 경고 한 줄을 남기며, https://면 켠다(RV012-1)', async () => {
@@ -245,7 +251,7 @@ describe('V-T39 ① 서버 오류 수집 잠금', () => {
     await recv.waitFor(1);
     await ci.svc.errorReporting.flush(5_000);
     expect(recv.rejected).toEqual([]);
-    expect(recv.events().map((e) => (e.tags as Record<string, unknown>).traceId)).toEqual([traceIdOf(crash)]);
+    expect(recv.events().map((e) => e.event_id)).toEqual([eventIdOf(ci, crash)]);
   });
 
   test('V-T39 ① [ASVS v5.0.0-14.2.3] SDK를 켜도 바깥 호출에 sentry-trace·baggage·traceparent가 없다', async () => {
@@ -314,9 +320,9 @@ describe('V-T39 ① 서버 오류 수집 잠금', () => {
     expect(out).not.toHaveProperty('request');
     expect(out).not.toHaveProperty('breadcrumbs');
     expect(out).not.toHaveProperty('extra');
-    expect(out.user).toEqual({ id: 'ref-22' });
-    expect(Object.keys(out.contexts ?? {}).sort()).toEqual(['runtime', 'trace']);
-    expect(out.tags?.traceId).toBe('b'.repeat(32));
+    expect(out).not.toHaveProperty('user');
+    expect(Object.keys(out.contexts ?? {})).toEqual(['runtime']);
+    expect(out.tags).not.toHaveProperty('traceId');
     expect(out.sdk).toEqual({ name: 'sentry.javascript.core', version: '11.15.0', settings: { infer_ip: 'never' } });
     const text = JSON.stringify(out);
     for (const [what, value] of Object.entries(SECRETS)) expect(text, what).not.toContain(value);

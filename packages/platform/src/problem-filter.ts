@@ -96,9 +96,10 @@ export class ProblemFilter implements ExceptionFilter {
     }
     // 정규 로그 줄의 err(5xx는 이름·메시지·스택, 4xx는 종류와 상태 문구만)
     if (state) state.error = errorInfoOf(exception, status);
-    // 오류 수집: 이름 없는 5xx만(4xx·정상 분기 거절·이름 붙은 Problem은 보내지 않는다, ADR-0356 결정 4). 사용자는 로그 가명 accountRef만
+    // 오류 수집: 이름 없는 5xx만(4xx·정상 분기 거절·이름 붙은 Problem은 보내지 않는다, ADR-0356 결정 4). 사건 ID를 정규 로그 줄에 남겨 traceId와 잇는다(ADR-0552)
     if (status >= 500 && !(exception instanceof ProblemError) && this.options.errorReporting?.enabled) {
-      this.options.errorReporting.capture(exception, { traceId, ...(state ? { route: state.ctx.route } : {}), ...(state?.ctx.log.refs.accountRef ? { accountRef: state.ctx.log.refs.accountRef } : {}) });
+      const errorEventId = this.options.errorReporting.capture(exception, { ...(state ? { route: state.ctx.route } : {}) });
+      if (state && errorEventId) state.ctx.log.errorEventId = errorEventId;
     }
     if (this.options.debugErrors) body.debug = debugOf(exception);
     void reply.status(status).header('content-type', PROBLEM_CONTENT_TYPE).send(JSON.stringify(body));

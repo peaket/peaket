@@ -15,6 +15,13 @@ export interface SentryForwardResult {
   /** 실제로 네트워크 요청을 보냈는가(전달 시간 히스토그램은 보낸 사건만 잰다) */
   sent: boolean;
   durationMs: number;
+  /** 보낸 사건의 ID와 브라우저 추적 ID. 추적 ID는 나라 밖으로 보내지 않고 우리 로그에만 남긴다(ADR-0552) */
+  links?: readonly SentryEventLink[];
+}
+
+export interface SentryEventLink {
+  readonly errorEventId: string;
+  readonly browserTraceId?: string;
 }
 
 export interface SentryForwarderOptions {
@@ -164,8 +171,9 @@ function scrubSecrets(value: unknown, secrets: readonly string[]): unknown {
 }
 
 /** 봉투 머리의 dsn은 버리고 설정 DSN으로 덮어쓴다. event 항목만 허용 칸으로 새로 만들어 넘긴다. 사건이 틀렸거나 지울 값이 너무 많으면 undefined */
-function rebuildEnvelope(parsed: ParsedEnvelope, dsn: string): { body: string; events: number } | undefined {
+function rebuildEnvelope(parsed: ParsedEnvelope, dsn: string): { body: string; events: number; links: SentryEventLink[] } | undefined {
   const lines: string[] = [];
+  const links: SentryEventLink[] = [];
   const { event_id: eventId, sent_at: sentAt } = parsed.header;
   const header = {
     ...(typeof eventId === 'string' && EVENT_ID.test(eventId) ? { event_id: eventId } : {}),
@@ -182,7 +190,10 @@ function rebuildEnvelope(parsed: ParsedEnvelope, dsn: string): { body: string; e
     const secrets = collectSecretStrings(event);
     if (secrets.length > MAX_SECRETS) return undefined;
     // 다시 만들기가 lockEvent보다 먼저다. 가림을 먼저 걸면 주소 속 로그인 정보가 지워지며 주소로 읽히지 않는다
-    const locked = lockEvent(rebuildBrowserEvent(event) as unknown as Parameters<typeof lockEvent>[0]) as unknown as Record<string, unknown>;
+    const cleaned = rebuildBrowserEvent(event);
+    const locked = lockEvent(cleaned as unknown as Parameters<typeof lockEvent>[0]) as unknown as Record<string, unknown>;
+    const browserTraceId = (cleaned.tags as { browserTraceId?: string } | undefined)?.browserTraceId;
+    if (typeof locked.event_id === 'string') links.push({ errorEventId: locked.event_id, ...(browserTraceId ? { browserTraceId } : {}) });
     // 남은 글에 지운 칸의 값이 다시 나타나면(예: message에 사용자 이메일) 가린다
     for (const key of ['exception', 'message', 'fingerprint', 'tags']) {
       if (key in locked) locked[key] = scrubSecrets(locked[key], secrets);
@@ -192,7 +203,7 @@ function rebuildEnvelope(parsed: ParsedEnvelope, dsn: string): { body: string; e
     lines.push(body);
     events += 1;
   }
-  return events > 0 ? { body: lines.join('\n'), events } : undefined;
+  return events > 0 ? { body: lines.join('\n'), events, links } : undefined;
 }
 
 export function createSentryForwarder(o: SentryForwarderOptions): SentryForwarder {
@@ -227,7 +238,7 @@ export function createSentryForwarder(o: SentryForwarderOptions): SentryForwarde
 
   let closed = false;
   let active = 0;
-  const waiting: Array<{ body: string; resolve: (r: SentryForwardResult) => void }> = [];
+  const waiting: Array<{ body: string; links: readonly SentryEventLink[]; resolve: (r: SentryForwardResult) => void }> = [];
   const inflight = new Set<Promise<void>>();
 
   const send = async (body: string): Promise<Response> =>
@@ -244,7 +255,7 @@ export function createSentryForwarder(o: SentryForwarderOptions): SentryForwarde
       signal: AbortSignal.timeout(timeoutMs),
     });
 
-  const start = (task: { body: string; resolve: (r: SentryForwardResult) => void }): void => {
+  const start = (task: { body: string; links: readonly SentryEventLink[]; resolve: (r: SentryForwardResult) => void }): void => {
     active += 1;
     const started = now();
     const run = send(task.body)
@@ -253,7 +264,7 @@ export function createSentryForwarder(o: SentryForwarderOptions): SentryForwarde
         () => false,
       )
       .then((ok) => {
-        task.resolve({ result: ok ? 'forwarded' : 'failed', sent: true, durationMs: Math.max(0, now() - started) });
+        task.resolve({ result: ok ? 'forwarded' : 'failed', sent: true, durationMs: Math.max(0, now() - started), links: task.links });
       })
       .finally(() => {
         active -= 1;
@@ -281,7 +292,7 @@ export function createSentryForwarder(o: SentryForwarderOptions): SentryForwarde
       if (!rebuilt) return { result: 'invalid', sent: false, durationMs: 0 };
 
       return new Promise<SentryForwardResult>((resolve) => {
-        const task = { body: rebuilt.body, resolve };
+        const task = { body: rebuilt.body, links: rebuilt.links, resolve };
         if (active < concurrency) start(task);
         else if (waiting.length < bufferSize) waiting.push(task);
         else resolve({ result: 'overflow', sent: false, durationMs: 0 });

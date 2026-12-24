@@ -1,6 +1,7 @@
 // 서버 오류 수집(Sentry 호환 받는 곳, docs/observability.md §11, ADR-0356 결정 4, V-T39 ①).
 // - 켜는 곳은 createService 하나다. 받는 곳 주소(DSN)는 PEAKET_SENTRY_DSN이고, 비면 끈다(네트워크 호출 없음).
-// - 수집 설정 잠금(사용자 정보·본문·쿠키·머리·쿼리를 모으지 않음, beforeSend 마스킹, 사용자는 accountRef만)은 이 파일 안에 고정한다.
+// - 수집 설정 잠금(사용자 정보·본문·쿠키·머리·쿼리를 모으지 않음, beforeSend 마스킹)은 이 파일 안에 고정한다.
+//   이용자 가명(accountRef)과 추적 ID도 나라 밖으로 보내지 않는다(ADR-0552). 잇는 값은 우리 로그 줄에 적는 사건 ID(errorEventId)다.
 //   인자로 바꾸지 못한다(서비스마다 설정이 달라지지 않게).
 // - Sentry 패키지는 @sentry/core 하나다. @sentry/node처럼 자기 OpenTelemetry 설정·자동 계측을 띄우지 않는다(ADR-0356 결정 4).
 // - 보내는 요청에는 추적 문맥을 싣지 않고 span도 만들지 않는다(바깥 호출 규칙, docs/api/guidelines.md §8, V-T31 ③).
@@ -38,27 +39,23 @@ const SEND_TIMEOUT_MS = 5_000;
 const BUFFER_SIZE = 64;
 
 export interface ErrorReportContext {
-  /** 응답의 traceId(사건 태그 traceId) */
-  traceId: string;
   /** 경로 틀(예: /v1/orders/:orderId). 값이 든 경로는 넣지 않는다 */
   route?: string;
-  /** 로그 가명 accountRef. 원문 계정 ID는 넣지 않는다 */
-  accountRef?: string;
 }
 
 export interface ErrorReporting {
   readonly enabled: boolean;
   /** 켬·끔의 까닭(시작 로그 줄의 reason): enabled, no-dsn, invalid-dsn */
   readonly reason: 'enabled' | 'no-dsn' | 'invalid-dsn';
-  /** 예상하지 못한 오류 하나를 보낸다. 던지지 않는다. 꺼져 있으면 아무것도 하지 않는다 */
-  capture(error: unknown, ctx: ErrorReportContext): void;
+  /** 예상하지 못한 오류 하나를 보내고 사건 ID를 준다(부르는 쪽이 자기 로그 줄에 적는다). 던지지 않는다. 꺼져 있으면 아무것도 하지 않는다 */
+  capture(error: unknown, ctx: ErrorReportContext): string | undefined;
   /** 남은 사건을 timeoutMs까지 보낸다(넘으면 버린다). 던지지 않는다 */
   flush(timeoutMs: number): Promise<void>;
   /** 남은 사건을 timeoutMs까지 보내고 끈다(createService의 close가 부른다) */
   close(timeoutMs?: number): Promise<void>;
 }
 
-const DISABLED_CAPTURE = (): void => {};
+const DISABLED_CAPTURE = (): undefined => undefined;
 
 /**
  * 수집 설정 잠금(observability §11). Sentry 기본값은 사용자 IP·쿼리 문자열·서버 요청 본문을 보낸다.
@@ -82,10 +79,13 @@ const LOCKED = {
   attachStacktrace: false,
 } as const;
 
-/** 사건에 남기는 칸. 나머지(request·breadcrumbs·extra·user의 다른 칸 등)는 지운다 */
+/** 우리 로그·추적과 이어지는 태그. 나라 밖으로 보내지 않는다(ADR-0552) */
+const LINK_TAGS: ReadonlySet<string> = new Set(['traceId', 'browserTraceId', 'accountRef', 'pidRef', 'sidRef']);
+
+/** 사건에 남기는 칸. 나머지(request·breadcrumbs·extra·user 등)는 지운다 */
 const KEPT_EVENT_KEYS = new Set([
   'event_id', 'timestamp', 'platform', 'level', 'logger', 'release', 'environment', 'dist', 'server_name',
-  'exception', 'tags', 'user', 'contexts', 'sdk', 'fingerprint', 'transaction', 'modules', 'message', 'type',
+  'exception', 'tags', 'contexts', 'sdk', 'fingerprint', 'transaction', 'modules', 'message', 'type',
 ]);
 
 /**
@@ -108,17 +108,15 @@ function maskEventText(e: Record<string, unknown>): void {
   if (e.transaction === undefined) delete e.transaction;
 }
 
-/** beforeSend: 칸 거름 → 사용자는 id(accountRef)만 → 로그와 같은 가림(redactDeep, observability §7)과 글 속 개인정보 꼴 가림 → 받는 곳이 IP를 짐작하지 않게 */
+/** beforeSend: 칸 거름(이용자 가명과 추적 ID도 뺀다, ADR-0552) → 로그와 같은 가림(redactDeep, observability §7)과 글 속 개인정보 꼴 가림 → 받는 곳이 IP를 짐작하지 않게 */
 export function lockEvent(event: ErrorEvent): ErrorEvent {
   const kept: Record<string, unknown> = {};
   for (const [k, v] of Object.entries(event)) if (KEPT_EVENT_KEYS.has(k)) kept[k] = v;
-  const id = (event.user as { id?: unknown } | undefined)?.id;
-  if (typeof id === 'string' && id.length > 0) kept.user = { id };
-  else delete kept.user;
-  // 요청 문맥(contexts.request 등)과 trace 밖 문맥은 싣지 않는다. 실행 환경(runtime·os·browser·device)과 SDK의 trace 문맥만 남긴다.
+  if (event.tags) kept.tags = Object.fromEntries(Object.entries(event.tags).filter(([k]) => !LINK_TAGS.has(k)));
+  // 요청 문맥(contexts.request 등)과 trace 문맥은 싣지 않는다. 실행 환경(runtime·os·browser·device)만 남긴다.
   // browser·device는 브라우저 사건을 수집기가 다시 가릴 때 쓴다(packages/telemetry의 beforeSend와 같은 허용 칸, F-01-12-sentry).
   const contexts = (event.contexts ?? {}) as Record<string, unknown>;
-  kept.contexts = Object.fromEntries(Object.entries(contexts).filter(([k]) => k === 'runtime' || k === 'os' || k === 'browser' || k === 'device' || k === 'trace'));
+  kept.contexts = Object.fromEntries(Object.entries(contexts).filter(([k]) => k === 'runtime' || k === 'os' || k === 'browser' || k === 'device'));
   const masked = redactDeep(kept) as Record<string, unknown>;
   maskEventText(masked);
   const sdk = (masked.sdk ?? {}) as Record<string, unknown>;
@@ -248,26 +246,25 @@ export function startErrorReporting(env: Record<string, string | undefined>, o: 
   client.init();
   let open = true;
 
-  const send = (error: unknown, scope: Scope, mechanism: string): void => {
-    if (!open) return;
+  const send = (error: unknown, scope: Scope, mechanism: string): string | undefined => {
+    if (!open) return undefined;
     try {
       const reportable = reportableError(error);
-      client.captureException(reportable, { originalException: reportable, mechanism: { type: mechanism, handled: false } }, scope);
+      return client.captureException(reportable, { originalException: reportable, mechanism: { type: mechanism, handled: false } }, scope);
     } catch {
       // 수집 실패로 요청 처리가 바뀌지 않게 삼킨다
+      return undefined;
     }
   };
 
   const reporting = {
     enabled: true as const,
     reason: 'enabled' as const,
-    capture(error: unknown, ctx: ErrorReportContext): void {
+    capture(error: unknown, ctx: ErrorReportContext): string | undefined {
       const scope = new Scope();
-      scope.setTag('traceId', ctx.traceId);
       scope.setTag('service', o.service);
       if (ctx.route) scope.setTag('route', ctx.route);
-      if (ctx.accountRef) scope.setUser({ id: ctx.accountRef });
-      send(error, scope, 'peaket.problem-filter');
+      return send(error, scope, 'peaket.problem-filter');
     },
     captureFatal(error: unknown, origin: string): void {
       const scope = new Scope();
