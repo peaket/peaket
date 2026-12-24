@@ -106,6 +106,11 @@ class Node {
   getClientRects() {
     return [];
   }
+  /** 크기와 스크롤도 재지 않는다. 붙박이 막대의 높이 재기와 단계를 옮긴 뒤의 스크롤이 부른다 */
+  getBoundingClientRect() {
+    return { height: 0, width: 0, top: 0, left: 0, right: 0, bottom: 0 };
+  }
+  scrollIntoView() {}
   addEventListener(type, fn) {
     this.#listeners.set(type, new Set([...(this.#listeners.get(type) ?? []), fn]));
   }

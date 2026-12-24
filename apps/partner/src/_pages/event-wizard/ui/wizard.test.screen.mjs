@@ -58,9 +58,6 @@ export async function openWizard(t, { pathname, props, routes = {}, from = pathn
     screen: async (load) => {
       window.location.reload = () => void (reloads += 1);
       window.performance.getEntriesByType = (type) => (type === 'navigation' ? [{ name: `https://partner.peaket.example${from}` }] : []);
-      // 공용 실행부의 요소에는 자리 재기와 스크롤이 없다. 붙박이 막대의 높이 재기와 단계를 옮긴 뒤의 스크롤이 부른다
-      // eslint-disable-next-line peaket-web/no-prototype-mutation -- 내장 원형이 아니라 시험 실행부의 요소 흉내다. 실행부 파일은 다른 화면과 함께 써서 고치지 않는다
-      Object.assign(Object.getPrototypeOf(document.body), { scrollIntoView() {}, getBoundingClientRect: () => ({ height: 0, width: 0, top: 0, left: 0, right: 0, bottom: 0 }) });
       Object.assign(document.documentElement.style, { setProperty() {}, removeProperty() {} });
       globalThis.getComputedStyle = () => ({ top: 'auto', bottom: 'auto' });
       globalThis.createImageBitmap = async (file) => {
