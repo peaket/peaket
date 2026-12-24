@@ -53,11 +53,21 @@ export const VERIFY_RESULT_COPY: Record<Exclude<VerifyOutcome, 'success'>, Verif
 };
 
 /** 부스 재발급 1/3단계 대조 동의(보드 dlgConsent, SCR-013 ⑩ 동의 시트) */
+/** 동의 시트의 문구(부스 대조, 연계정보 별도 동의) */
+export interface ConsentSheetCopy {
+  readonly eyebrow: string;
+  readonly title: string;
+  readonly items: readonly { readonly term: string; readonly desc: string }[];
+  readonly checkbox: string;
+  readonly error: string;
+  readonly confirm: string;
+}
+
 /**
  * 공연법 적용 대상이 아닌 입장권(일반 팬미팅) 때문에 처음 본인확인할 때 받는 연계정보 별도 동의(정보통신망법 §23의5④ 단서, ADR-0550).
  * 공연법 대상 입장권에는 법정 의무(공연법 §4의2②)가 근거라 묻지 않는다
  */
-export const CI_CONSENT = {
+export const CI_CONSENT: ConsentSheetCopy = {
   eyebrow: '이 공연에만 필요한 동의',
   title: '연계정보 이용 동의',
   items: [

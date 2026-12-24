@@ -24,6 +24,7 @@ import {
   VERIFY_PURPOSE_TEXT,
   VERIFY_RESULT_COPY,
   VERIFY_WAITING_TEXT,
+  type ConsentSheetCopy,
   type VerifyOutcome,
   type VerifyPurpose,
 } from '../model';
@@ -458,7 +459,7 @@ export function BoothConsentDialog({
   onClose,
   onAgree,
 }: {
-  copy?: typeof BOOTH_CONSENT;
+  copy?: ConsentSheetCopy;
   purposeText?: string;
   open: boolean;
   initialError?: boolean;

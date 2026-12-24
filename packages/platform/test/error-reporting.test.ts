@@ -128,7 +128,7 @@ describe('V-T39 ① 서버 오류 수집 잠금', () => {
     expect(event).not.toHaveProperty('user');
     expect(event.contexts).not.toHaveProperty('trace');
     expect(event.tags).not.toHaveProperty('traceId');
-    for (const [what, value] of [['accountRef', line.accountRef], ['traceId', traceId]]) expect(everything, what).not.toContain(value);
+    for (const [what, value] of [['accountRef', String(line.accountRef)], ['traceId', traceId]] as const) expect(everything, what).not.toContain(value);
     // 운영자는 사건 ID로 우리 로그 줄을 찾고 거기서 traceId를 읽는다
     expect(line).toMatchObject({ traceId, errorEventId: event.event_id });
     // 받는 곳이 연결 주소로 IP를 짐작하지 않게 한다
