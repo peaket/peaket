@@ -32,6 +32,7 @@ import { COUNT_HOLD_ATTEMPT_LUA } from '../src/modules/inventory/adapters/purcha
 import { ISS } from '../test/admission-fixtures.js';
 import { DAY, newEvent, SEAT_COUNT, SEAT_DEFS } from '../test/hold-cases.js';
 import { ACCOUNT, CLIENT_KEY, newJti, openInput, purchaseSessionStoreCases, type SessionHarness } from '../test/purchase-session-cases.js';
+import { ScriptedPauses, sessionPauseCases } from '../test/session-pause-cases.js';
 import { patient } from './patient-redis.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
 
@@ -98,6 +99,28 @@ const pexpireTime = async (r: HotRedis, key: string) => Number(await r.command([
 
 describe('RedisPurchaseSessionStore (저장소 계약 사례, 실제 Valkey 8.1)', () => {
   purchaseSessionStoreCases(() => harness());
+});
+
+/** 세션이 ms만큼 오래된 것처럼 시각 칸을 옛날로 옮긴다 */
+async function ageSession(r: HotRedis, jti: string, ms: number): Promise<void> {
+  const key = sessionKeys.session(jti);
+  for (const field of ['started', 'max', 'sel', 'idle']) await r.command(['HINCRBY', key, field, String(-ms)], { key });
+}
+const pauseHarness = (r: HotRedis) => () => {
+  const pauses = new ScriptedPauses();
+  return {
+    ...harness(r),
+    pauses,
+    store: new RedisPurchaseSessionStore(r, pauses),
+    age: async (jti: string, ms: number) => {
+      await ageSession(r, jti, ms);
+      pauses.shift(ms);
+    },
+  };
+};
+
+describe('RedisPurchaseSessionStore (판매 일시정지 시간 돌려주기 사례, 실제 Valkey 8.1, ADR-0546)', () => {
+  sessionPauseCases(() => pauseHarness(redis)());
 });
 
 describe('RedisPurchaseSessionStore (키와 수명)', () => {
@@ -604,12 +627,13 @@ describe('종료·정리 Lua: 망가진 칸과 경계(PRF-138 시험 검토)', (
   });
 
   test('POL009_정리 점검 Lua의 경계: 지금 ≥ 최대 체류·세션 TTL이나 유휴 시한에서 끝난다(>=). Redis 시각을 시험이 정할 수 없어 Lua 원문의 비교식을 고정한다', async () => {
-    expect(SWEEP_SESSION_LUA).toContain('if now >= max or now >= sel then');
+    expect(SWEEP_SESSION_LUA).toContain("local paused = ARGV[2] == '1'\nif now >= max or (now >= sel and not paused) then");
     expect(SWEEP_SESSION_LUA).toContain('if now >= idle then');
-    // 최대 체류·세션 TTL 검사가 Paying·판매 일시정지 검사보다 먼저다(Paying이거나 정지 중이어도 세션 TTL·최대 체류에는 끝난다)
-    const live = SWEEP_SESSION_LUA.indexOf("if h[5] == '1' or ARGV[2] == '1' then");
-    expect(live).toBeGreaterThan(-1);
-    expect(SWEEP_SESSION_LUA.indexOf('if now >= max or now >= sel then')).toBeLessThan(live);
+    // 최대 체류·세션 TTL 검사가 정지·Paying 검사보다 먼저다(Paying이어도 세션 TTL에, 정지 중이어도 최대 체류에는 끝난다, ADR-0546)
+    const paused = SWEEP_SESSION_LUA.indexOf('if paused then');
+    const paying = SWEEP_SESSION_LUA.indexOf("if h[5] == '1' then");
+    expect(paying).toBeGreaterThan(paused);
+    expect(paused).toBeGreaterThan(SWEEP_SESSION_LUA.indexOf('if now >= max or (now >= sel and not paused) then'));
   });
 });
 

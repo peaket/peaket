@@ -141,6 +141,41 @@ redis.call('HSET', KEYS[1], 'sel', int(nextSel), field, '1', 'idle', int(idle))
 return {'OK', int(nextSel)}
 `;
 
+// ── 판매 일시정지 시간 돌려주기 Lua(RETURN_PAUSED_TIME_LUA, ADR-0546) ──────────────────────────────────────────────
+// KEYS: 1 세션 상태 s:session:{jti}. ARGV: 정지 구간의 시작·끝 ms 쌍들(서로 겹치지 않는다. 끝이 빈 글이면 아직 정지 중이라 지금까지로 본다).
+//   started·max·sel이 양의 10진 정수가 아니거나 세션이 없으면 0(아무것도 쓰지 않는다. 망가진 칸은 뒤이은 Lua가 알린다).
+//   [started, 지금]과 겹친 시간의 합이 이미 돌려준 시간 pc(없으면 0)보다 크면 그 차이만큼 sel을 늘린다: sel = min(max, sel + 차이), pc = 합, idle은 sel보다 이르면 sel로. 돌려주는 값 1.
+//   합을 처음부터 다시 세므로 여러 파드가 몇 번을 불러도 같은 시간을 두 번 돌려주지 않는다. 풀림을 늦게 안 파드가 조금 더 센 뒤에는 합이 pc보다 작아 0이고, sel은 줄이지 않는다.
+export const RETURN_PAUSED_TIME_LUA = `#!lua
+local function int(x)
+  return string.format('%.0f', x)
+end
+local function num(v)
+  if not v or #v > 16 or not string.match(v, '^[1-9][0-9]*$') then return nil end
+  return tonumber(v)
+end
+local h = redis.call('HMGET', KEYS[1], 'started', 'max', 'sel', 'idle', 'pc')
+local started = num(h[1])
+local max = num(h[2])
+local sel = num(h[3])
+if not started or not max or not sel then return 0 end
+local t = redis.call('TIME')
+local now = tonumber(t[1]) * 1000 + math.floor(tonumber(t[2]) / 1000)
+local total = 0
+for i = 1, #ARGV, 2 do
+  local from = math.max(started, tonumber(ARGV[i]))
+  local to = now
+  if ARGV[i + 1] ~= '' then to = math.min(now, tonumber(ARGV[i + 1])) end
+  if to > from then total = total + to - from end
+end
+local returned = num(h[5]) or 0
+if total <= returned then return 0 end
+local nextSel = math.max(sel, math.min(max, sel + total - returned))
+local idle = num(h[4]) or 0
+redis.call('HSET', KEYS[1], 'sel', int(nextSel), 'pc', int(total), 'idle', int(math.max(idle, nextSel)))
+return 1
+`;
+
 /** 시작 사건 더하기 Lua 원문(위 계약, PRF-138에서 정리 색인을 더했다). 첫 줄이 #!lua다 */
 export const APPEND_SESSION_STARTED_LUA = `#!lua
 local fields = {}
@@ -181,7 +216,7 @@ return redis.call('HINCRBY', KEYS[1], 'hn', 1)
 //   event·jny 칸이 없으면 {'GONE'}, event가 ARGV 1과 다르면 {'MISMATCH'}. max·sel이 양의 10진 정수가 아니면 PEAKET_CORRUPT_KEY.
 //   지금 ≥ max 또는 지금 ≥ sel이면 {'GONE'}(아무것도 쓰지 않는다). pay == '1'이면 away를 쓰지 않고 seen만 갱신한다.
 //   보임이면 away·awayUntil을 지우고 seen = 지금, 아니면 seen = 지금·away = '1'·awayUntil = 지금 + ARGV 3을 쓴다.
-//   돌려주는 값: {'LIVE', 다음 점검 시각}(보임·Paying은 min(max, sel, 지금 + ARGV 4), 숨김은 min(max, sel, awayUntil)).
+//   돌려주는 값: {'LIVE', 다음 점검 시각, 세션이 끝나는 시각 min(max, sel)}(다음 점검은 보임·Paying은 min(max, sel, 지금 + ARGV 4), 숨김은 min(max, sel, awayUntil)).
 export const PRESENCE_SESSION_LUA = `#!lua
 local function int(x)
   return string.format('%.0f', x)
@@ -202,11 +237,11 @@ if now >= max or now >= sel then return {'GONE'} end
 if h[5] == '1' or ARGV[2] == '1' then
   redis.call('HSET', KEYS[1], 'seen', int(now))
   redis.call('HDEL', KEYS[1], 'away', 'awayUntil')
-  return {'LIVE', int(math.min(max, sel, now + tonumber(ARGV[4])))}
+  return {'LIVE', int(math.min(max, sel, now + tonumber(ARGV[4]))), int(math.min(max, sel))}
 end
 local awayUntil = now + tonumber(ARGV[3])
 redis.call('HSET', KEYS[1], 'seen', int(now), 'away', '1', 'awayUntil', int(awayUntil))
-return {'LIVE', int(math.min(max, sel, awayUntil))}
+return {'LIVE', int(math.min(max, sel, awayUntil)), int(math.min(max, sel))}
 `;
 
 // ── 구매 세션 종료와 정리(BUILD_ORDER PRF-138, docs/features/seat-hold.md §2 '구매 세션 종료와 정리') ───────────────────────
@@ -216,11 +251,11 @@ return {'LIVE', int(math.min(max, sel, awayUntil))}
 // END_SESSION_LUA — KEYS: 1 세션 상태 s:session:{jti}. ARGV 없음.
 //   event·jny 칸이 모두 있으면 DEL 하고 {'ENDED', 회차 ID, 여정 ID, 계정 ID(acct 칸이 없으면 빈 글)}. 키가 없거나 칸이 모자란 찌꺼기 해시면(있으면 지우고) {'GONE'}. 재사용 차단 표지는 건드리지 않는다.
 //
-// SWEEP_SESSION_LUA — KEYS: 1 세션 상태. ARGV: 1 유휴 ms(SESSION_IDLE_MS), 2 '1'이면 판매 일시정지 중(유휴로 끝내지 않는다), 3 유휴 시한 바닥 ms(''이면 없음, ADR-0365 결정 8), 4 보이는 화면 생존 임대 ms(SESSION_PRESENCE_LEASE_MS).
+// SWEEP_SESSION_LUA — KEYS: 1 세션 상태. ARGV: 1 유휴 ms(SESSION_IDLE_MS), 2 '1'이면 판매 일시정지 중(최대 체류로만 끝낸다, ADR-0546), 3 정지 중 다시 볼 가장 짧은 간격 ms(SESSION_PAUSED_RECHECK_MS), 4 보이는 화면 생존 임대 ms(SESSION_PRESENCE_LEASE_MS).
 //   HMGET event jny max idle pay acct sel seen away awayUntil. event 칸이 없으면 {'GONE'}(키는 건드리지 않는다. 찌꺼기는 키 수명이 지운다). max·idle·sel이 양의 10진 정수(16자리 이하)가 아니거나 jny 칸이 없으면 pay와 관계없이 오류 PEAKET_CORRUPT_KEY {키}(아무것도 쓰지 않는다).
-//   지금 ≥ max 또는 지금 ≥ sel → DEL, {'ENDED', 'MAX_STAY', 회차, 여정, 지금, 계정(acct 칸이 없으면 빈 글)}. 아래의 ENDED도 같은 여섯 칸이다.
-//   판매 일시정지 유휴 시계: max 확인 뒤, ARGV 3이 있고 idle < ARGV 3이면 HSET idle ARGV 3(정지 동안 쓴 시간을 돌려준다).
-//   pay == '1' 또는 ARGV 2가 '1' → {'LIVE', min(max, sel, 지금 + ARGV 1)}(Paying이면 프레즌스·유휴로 끝내지 않고 5분마다 다시 본다).
+//   지금 ≥ max, 또는 정지 중이 아니고 지금 ≥ sel → DEL, {'ENDED', 'MAX_STAY', 회차, 여정, 지금, 계정(acct 칸이 없으면 빈 글)}. 아래의 ENDED도 같은 여섯 칸이다.
+//   ARGV 2가 '1' → {'LIVE', min(max, max(sel, 지금 + ARGV 3), 지금 + ARGV 1)}(정지 동안 유휴·프레즌스로도 끝내지 않는다).
+//   pay == '1' → {'LIVE', min(max, sel, 지금 + ARGV 1)}(Paying이면 프레즌스·유휴로 끝내지 않고 5분마다 다시 본다).
 //   프레즌스: away == '1'이면 awayUntil을 검사(망가졌으면 PEAKET_CORRUPT_KEY). 지금 ≥ awayUntil → DEL, {'ENDED', 'LEFT', …}. 아니면 LIVE(min(max, sel, awayUntil)).
 //   away가 아니고 seen 칸이 있으면 seen을 검사(망가졌으면 PEAKET_CORRUPT_KEY). 지금 ≥ seen + ARGV 4 → DEL, {'ENDED', 'LEFT', …}. 프레즌스 칸이 없는 기존 세션은 이 검사를 하지 않는다.
 //   지금 ≥ idle → DEL, {'ENDED', 'IDLE', …}(새 세션은 idle이 sel 이상이라 보통 먼저 끝나지 않는다). 아니면 {'LIVE', min(max, idle, sel, 프레즌스 기한)}. LIVE는 아무것도 바꾸지 않는다.
@@ -280,17 +315,14 @@ local function ended(reason)
   redis.call('DEL', KEYS[1])
   return {'ENDED', reason, h[1], h[2], int(now), h[6] or ''}
 end
-if now >= max or now >= sel then return ended('MAX_STAY') end
-local floor = num(ARGV[3])
-if floor and idle < floor then
-  idle = floor
-  redis.call('HSET', KEYS[1], 'idle', int(floor))
-end
+local paused = ARGV[2] == '1'
+if now >= max or (now >= sel and not paused) then return ended('MAX_STAY') end
 if idle < sel then
   idle = sel
   redis.call('HSET', KEYS[1], 'idle', int(sel))
 end
-if h[5] == '1' or ARGV[2] == '1' then return {'LIVE', int(math.min(max, sel, now + tonumber(ARGV[1])))} end
+if paused then return {'LIVE', int(math.min(max, math.max(sel, now + (tonumber(ARGV[3]) or 5000)), now + tonumber(ARGV[1])))} end
+if h[5] == '1' then return {'LIVE', int(math.min(max, sel, now + tonumber(ARGV[1])))} end
 if away and now >= awayUntil then return ended('LEFT') end
 local leaseMs = tonumber(ARGV[4]) or 90000
 local leaseUntil = seen and (seen + leaseMs) or nil

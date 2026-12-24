@@ -9,7 +9,8 @@ export interface SetPurchasePresenceDeps {
   logger?: { warn(obj: object, msg: string): void };
 }
 
-export type PresenceOutcome = 'LIVE' | 'GONE' | 'MISMATCH';
+/** LIVE면 세션이 끝나는 시각도 준다(판매 일시정지로 돌려받은 시간이 든 값, ADR-0546) */
+export type PresenceOutcome = { kind: 'LIVE'; sessionExpiresAtMs: number } | { kind: 'GONE' } | { kind: 'MISMATCH' };
 
 export class SetPurchasePresence {
   constructor(private readonly deps: SetPurchasePresenceDeps) {}
@@ -22,8 +23,8 @@ export class SetPurchasePresence {
       } catch (err) {
         this.deps.logger?.warn({ errorName: err instanceof Error ? err.name : typeof err }, '구매 세션 프레즌스 정리 색인 갱신 실패');
       }
-      return 'LIVE';
+      return { kind: 'LIVE', sessionExpiresAtMs: r.sessionExpiresAtMs };
     }
-    return r.kind;
+    return { kind: r.kind };
   }
 }

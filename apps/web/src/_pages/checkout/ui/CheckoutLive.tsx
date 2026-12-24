@@ -9,6 +9,7 @@ import { formatWon } from '@/entities/production';
 import { ORIGINS } from '@/shared/config/origins';
 import { browserClock } from '@/shared/lib/clock';
 import { holdClock, purchaseClock } from '@/shared/lib/hold-clock';
+import { createExpiryCheck, type PresenceHandle } from '@/features/purchase-session/controller';
 import { CHECKOUT_GRACE_MS, clearQueueResume, clearSelectionDeadline, selectionDeadlineMs, writeSelectionDeadline } from '@/shared/lib/queue-session';
 import { isTossWidgetKey } from '@/shared/lib/toss-key';
 import { AppShell } from '@/widgets/app-shell';
@@ -123,7 +124,7 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
   /** 멈춘 동안의 남은 시간(ms). 있으면 타이머가 줄지 않고 만료로 끝내지 않는다 */
   const frozenLeft = useRef<number | null>(null);
   const admission = useRef<StoredAdmissionRef | null>(null);
-  const presenceStopRef = useRef<(() => void) | null>(null);
+  const presenceStopRef = useRef<PresenceHandle | null>(null);
   /** 구매 세션 끝내기는 한 번만 보낸다(만료와 ended가 겹쳐도) */
   const endedSent = useRef(false);
   /** 예매 세션 TTL 시한(서버 보정 시각 ms). 결제 화면 진입 3분이 반영된다 */
@@ -173,7 +174,7 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
     }
     admission.current = refs.admission;
     sessionEndRef.current = selectionDeadlineMs(eventId, refs.admission.admissionToken, sessionStorage, browserClock().now());
-    let stopPresence: (() => void) | undefined;
+    let stopPresence: PresenceHandle | undefined;
     void (async () => {
       const [{ ApiError, OPERATIONS }, api, { getEvent }, { startPurchasePresence }] = await Promise.all([import('@peaket/api-client'), import('@/shared/api'), import('@peaket/api-client/endpoints/catalog'), import('@/features/purchase-session/presence')]);
       const client = api.browserApiClient();
@@ -202,6 +203,11 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
           client,
           session,
           refreshToken: api.refreshFanToken,
+          onSessionExpires: (ms) => {
+            if (!live) return;
+            sessionEndRef.current = ms;
+            writeSelectionDeadline(eventId, refs.admission.admissionToken, ms, sessionStorage);
+          },
           onEnded: () => {
             if (live) setPhase('ended');
           },
@@ -292,12 +298,18 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
   // 예매 세션 TTL: 결제 화면에 머무는 동안 세션 시한이 지나면 세션을 끝낸다
   useEffect(() => {
     if (phase !== 'ready') return;
+    const checkExpiry = createExpiryCheck({
+      ask: async () => presenceStopRef.current?.checkNow(),
+      deadline: () => sessionEndRef.current,
+      now: () => browserClock().now(),
+      onEnd: () => setPhase('ended'),
+    });
     const tick = () => {
       const end = sessionEndRef.current;
       if (end === null) return;
       const remaining = Math.max(0, end - browserClock().now());
       setSessionLeft(remaining);
-      if (remaining <= 0) setPhase('ended');
+      if (remaining <= 0) checkExpiry();
     };
     tick();
     const t = setInterval(tick, 1000);

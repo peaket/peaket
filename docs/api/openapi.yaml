@@ -771,6 +771,7 @@ components:
             allowSplit: { type: boolean, default: false, description: "연석이 없을 때 같은 등급의 분리 좌석 허용" }
         clientEphemeralPublicKey: { type: string, description: "좌석 자동 배정 공연의 첫 요청에만(직접 선택 공연은 스냅샷 요청 헤더). 구매 세션에 저장" }
         behavior: { $ref: '#/components/schemas/BehaviorSummary', description: "좌석 화면에서 잰 행동 요약. 직접 선택 공연에서 그 구매 세션의 첫 홀드 요청에만 싣는다(다시 보내도 첫 요청의 것만 쓴다). 없어도 홀드는 그대로 처리한다. purchase-svc가 홀드 응답과 따로 BehaviorSignal(screen SEAT)로 낸다(추천 적용 2026-10-31, ADR-0171 결정 4, docs/features/seat-hold.md)" }
+    PurchaseSessionPresenceView: { type: object, required: [sessionExpiresAt], additionalProperties: false, properties: { sessionExpiresAt: { type: string, format: date-time, description: "구매 세션이 끝나는 시각(세션 TTL과 최대 체류 가운데 이른 것). 판매 일시정지로 돌려받은 시간과 연장이 들어 있다. 화면은 남은 시간 표시에만 쓰고 판단은 서버가 한다" } } }
     PurchaseSessionPresenceRequest:
       additionalProperties: false
       type: object
@@ -5512,7 +5513,8 @@ paths:
       parameters: [{ $ref: '#/components/parameters/EventId' }, { $ref: '#/components/parameters/PurchaseSeq' }, { $ref: '#/components/parameters/PurchaseMac' }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseSessionPresenceRequest' } } } }
       responses:
-        '204': { description: 프레즌스를 기록했다(이미 끝난 세션은 아무것도 하지 않는다) }
+        '200': { description: "프레즌스를 기록했다. 구매 세션이 끝나는 시각을 준다(ADR-0546)", content: { application/json: { schema: { $ref: '#/components/schemas/PurchaseSessionPresenceView' } } } }
+        '204': { description: "요청을 확인하는 사이에 세션이 끝나 아무것도 하지 않았다. 본문이 없는 옛 답도 이 꼴이며, 화면은 갖고 있던 시한을 그대로 쓴다" }
         '400': { $ref: '#/components/responses/Problem', description: "본문 형식 오류(visible boolean 필수, 추가 칸 금지)" }
         '401': { $ref: '#/components/responses/Unauthorized', description: "팬 쿠키 없음·만료(about:blank, 화면은 토큰을 한 번 갱신한다), 입장 토큰 없음·만료이거나 구매 세션이 없거나 끝남(purchase-session-ended), 구매 세션 요청 서명 머리 없음·형식·불일치(purchase-signature-invalid), 일련번호 재사용(purchase-seq-reused). 어느 머리가 틀렸는지는 싣지 않는다. 화면 처리는 docs/frontend.md §4.1 '401'(BAS-040)" }
         '403': { $ref: '#/components/responses/Problem', description: "주소의 회차 ID가 구매 세션에 적힌 회차와 다르다. 세션은 그대로 둔다" }

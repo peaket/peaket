@@ -41,15 +41,17 @@ export interface SaleControlCopies {
 }
 
 /**
- * 파드 메모리의 명령 3·판매 중지 상태(ADR-0365 결정 7·8). 받는 쪽 쓰기와 2초 다시 맞춤이 채우고, 결제 시도·결제 접수의 정지 확인과
- * 구매 세션 정리의 유휴 시계가 읽는다
+ * 파드 메모리의 명령 3·판매 중지 상태(ADR-0365 결정 7, ADR-0546). 받는 쪽 쓰기와 2초 다시 맞춤이 채우고, 결제 시도·결제 접수의 정지 확인과
+ * 구매 세션 저장소가 읽는다
  */
 export interface SalePauseView {
   /** 그 회차가 판매 일시정지(회차·전체)나 판매 중지인가 */
   stopped(eventId: string): boolean;
+  /** 최근(PAUSE_WINDOW_KEEP_MS)에 일시정지한 범위가 하나라도 있는가 */
+  any(): boolean;
   /**
-   * 유휴 시계 규칙(ADR-0365 결정 8): 그 회차가 일시정지(회차·전체)이면 paused 참. 아니면 마지막으로 풀린 시각(회차·전체 가운데 늦은 것)이 있으면 releasedAtMs.
-   * 판매 중지(suspended)는 상태 기계 T11의 예외가 아니라 보지 않는다
+   * 그 회차에 걸린 일시정지 구간(ADR-0546): 회차 범위와 전체 범위를 합쳐 서로 겹치지 않고 시작 차례다. endMs가 없으면 아직 정지 중이다.
+   * 판매 중지(suspended)는 상태 기계 T11의 예외가 아니라 넣지 않는다
    */
-  idleRule(eventId: string): { readonly paused: true } | { readonly paused: false; readonly releasedAtMs?: number };
+  windowsOf(eventId: string): readonly { readonly startMs: number; readonly endMs?: number }[];
 }

@@ -29,9 +29,16 @@ export interface SaleControl {
   readonly pausedRevision?: number;
   /** 명령 3을 마지막으로 바꾼 운영 명령(paused_command_id) */
   readonly pausedCommandId?: string;
-  /** 명령 3이 마지막으로 바뀐 시각(paused_changed_at). 정지가 풀린 시각으로 유휴 시계를 돌려준다(ADR-0365 결정 8) */
+  /** 명령 3이 마지막으로 바뀐 시각(paused_changed_at). 정지 중이면 정지가 시작된 시각이다 */
   readonly pausedChangedAtMs?: number;
+  /** 최근에 끝난 정지 구간(paused_windows). 지금 정지의 시작은 pausedChangedAtMs다 */
+  readonly pausedWindows?: readonly ClosedPause[];
 }
+
+/** 끝난 판매 일시정지 구간 하나 [시작 ms, 끝 ms](ADR-0546) */
+export type ClosedPause = readonly [startMs: number, endMs: number];
+/** 끝난 구간을 원본에 남기는 시간 1시간 [가정]. 구매 세션의 최대 체류(45분)보다 길어 살아 있는 세션이 겪은 정지를 모두 센다 */
+export const PAUSE_WINDOW_KEEP_MS = 3_600_000;
 
 /** 전체 범위(PLATFORM) 행의 명령 3 값. 판매 중지는 회차 범위만이라 칸이 없다 */
 export interface PlatformSalePause {
@@ -39,6 +46,7 @@ export interface PlatformSalePause {
   readonly pausedRevision: number;
   readonly pausedCommandId?: string;
   readonly pausedChangedAtMs?: number;
+  readonly pausedWindows?: readonly ClosedPause[];
 }
 
 /** 명령 3 범위: 회차 ID 또는 전체(PLATFORM) */
@@ -60,6 +68,7 @@ export interface SalePauseApplied {
   readonly appliedVersion: number;
   readonly commandId?: string;
   readonly changedAtMs?: number;
+  readonly windows?: readonly ClosedPause[];
   readonly changed: boolean;
 }
 

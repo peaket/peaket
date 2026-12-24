@@ -33,7 +33,7 @@ export class SetSalePause {
   async run(input: SetSalePauseInput): Promise<SetSalePauseResult> {
     const applied = await this.store.applyPause({ scope: input.scope, paused: input.paused, commandId: input.commandId, version: input.version, nowMs: input.nowMs });
     const eventId = input.scope.kind === 'EVENT' ? input.scope.eventId : undefined;
-    this.memory?.applyPause(eventId, { paused: applied.paused, revision: applied.appliedVersion, ...(applied.changedAtMs !== undefined ? { changedAtMs: applied.changedAtMs } : {}) });
+    this.memory?.applyPause(eventId, { paused: applied.paused, revision: applied.appliedVersion, ...(applied.changedAtMs !== undefined ? { changedAtMs: applied.changedAtMs } : {}), ...(applied.windows !== undefined ? { windows: applied.windows } : {}) });
     const copy = { paused: applied.paused, revision: applied.appliedVersion, ...(applied.commandId !== undefined ? { commandId: applied.commandId } : {}) };
     if (eventId !== undefined) await this.copies?.writePause?.({ eventId, ...copy });
     else await this.copies?.writePlatformPause?.(copy);

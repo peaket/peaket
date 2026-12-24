@@ -25,7 +25,6 @@ import { type PostgresContainer, startPostgres } from './postgres.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
 
 const DAY = 86_400_000;
-const IDLE_MS = 5 * 60_000;
 /** purchase-svc 생산자 스키마 ID(시작할 때 PEAKET_SCHEMA_IDS_FILE이 필요하다, F-04-2·ADR-0357) */
 const SCHEMA_IDS = { 'trade.orders-peaket.trade.OrderEvent': 23, 'telemetry.behavior-peaket.telemetry.BehaviorSignal': 29 };
 const schemaIdsFile = () => join(seatDir, 'schema-ids.json');
@@ -373,17 +372,13 @@ describe('RV-03 C-T50 결제 시도·결제 접수의 정지 확인 (늘린 파�
   }, 90_000);
 });
 
-// F021-IDLE은 전체 범위 정지·풀기(F021-SUSP ②)보다 먼저 돈다: 풀린 시각 + 5분 안의 세션은 유휴 시한이 늘어나(결정 8) 대조 회차의 유휴 시한이 달라진다
-describe('F021-IDLE 판매 일시정지 중 유휴 시계 (B16, ADR-0365 결정 8)', () => {
+// F021-IDLE은 전체 범위 정지·풀기(F021-SUSP ②)보다 먼저 돈다: 전체 정지와 겹친 시간은 대조 회차의 세션에도 돌려준다(ADR-0546)
+describe('F021-IDLE 판매 일시정지 중 구매 세션 시간 (B16, ADR-0546)', () => {
   const sessionKey = (jti: string) => `s:session:{${jti}}`;
   const indexKey = (e: string) => `s:{event:${e}}:sessions`;
   const streamKey = (e: string) => `s:{event:${e}}:stream`;
   const setField = (jti: string, field: string, value: number) => redis.command(['HSET', sessionKey(jti), field, String(value)], { key: sessionKey(jti) });
   const dueNow = (e: string, jti: string, at: number) => redis.command(['ZADD', indexKey(e), 'XX', String(at), jti], { key: indexKey(e) });
-  const score = async (e: string, jti: string) => {
-    const v = await redis.command(['ZSCORE', indexKey(e), jti], { key: indexKey(e) });
-    return v === null || v === undefined ? undefined : Number(String(v));
-  };
   /** 그 회차 Stream의 SESSION_ENDED 항목: 세션 ID → 끝난 까닭 */
   async function endedIn(e: string): Promise<Map<string, string>> {
     const raw = (await redis.command(['XRANGE', streamKey(e), '-', '+'], { key: streamKey(e) })) as unknown[];
@@ -397,48 +392,38 @@ describe('F021-IDLE 판매 일시정지 중 유휴 시계 (B16, ADR-0365 결정 
     return out;
   }
 
-  test('F021-IDLE ① 정지 동안 유휴 시한이 지난 세션을 끝내지 않고(최대 체류는 끝낸다), 풀린 뒤 처음 볼 때 유휴 시한을 풀린 시각 + 5분 [가정]으로 다시 쓴다', async () => {
+  test('F021-IDLE ① S-T46 ⑰ 정지 동안 세션 TTL이 지나도 끝내지 않고(최대 체류는 끝낸다), 풀리면 정지한 시간만큼 늘어난 세션 TTL에 끝난다', async () => {
     const owner = pods[0]!;
-    const idle = await firstHold(owner, E.idle, 'A01');
+    const held = await firstHold(owner, E.idle, 'A01');
     const maxed = await firstHold(owner, E.idle, 'A02');
     const ctrl = await firstHold(owner, E.idleCtrl, 'A01');
-    expect([idle.status, maxed.status, ctrl.status], '세 구매 세션을 열지 못했다').toEqual([201, 201, 201]);
+    expect([held.status, maxed.status, ctrl.status], '세 구매 세션을 열지 못했다').toEqual([201, 201, 201]);
 
-    const pauseCmd = randomUUID();
-    await toAll(pauseReq(E.idle, Date.now(), true, pauseCmd));
-    // fixed-wait: 파드 메모리의 정지 상태(결정 7·8)를 바깥에서 볼 면이 없어, 받지 않은 파드도 다시 맞춤 한 주기(2초 [가정])를 지나게 기다린다 F-02-1
-    await sleep(2_500);
+    const p0 = Date.now();
+    await toAll(pauseReq(E.idle, Date.now(), true, randomUUID()));
+    const p1 = Date.now();
 
-    const past = Date.now() - 1_000;
-    // 유휴 시한은 세션 TTL(sel, 25분) 아래로 내려가지 않는다(ADR-0491 결정 1). 풀린 시각 + 5분이 드러나게 정지 회차 세션의 TTL을 그보다 짧게 둔다
-    const nearTtl = Date.now() + 120_000;
-    await setField(idle.jti, 'sel', nearTtl);
-    await setField(idle.jti, 'idle', past);
-    await setField(maxed.jti, 'max', past);
-    await setField(ctrl.jti, 'idle', past);
-    for (const [e, jti] of [[E.idle, idle.jti], [E.idle, maxed.jti], [E.idleCtrl, ctrl.jti]] as const) await dueNow(e, jti, past);
+    // 정지 회차의 한 세션과 대조 회차의 세션은 세션 TTL이 1초 남았고, 다른 한 세션은 최대 체류가 지났다
+    const ttl = Date.now() + 1_000;
+    await setField(held.jti, 'sel', ttl);
+    await setField(ctrl.jti, 'sel', ttl);
+    await setField(maxed.jti, 'max', p0 - 1_000);
+    for (const [e, jti] of [[E.idle, held.jti], [E.idle, maxed.jti], [E.idleCtrl, ctrl.jti]] as const) await dueNow(e, jti, p0);
 
-    // 대조: 정지가 없는 회차는 유휴 시한이 지나도 세션 TTL 전에 끝나지 않고 유휴 시한이 TTL로 다시 쓰인다(ADR-0491). 정지 회차의 최대 체류 세션은 끝난다
-    const ctrlTtl = Number((await hash(sessionKey(ctrl.jti))).sel);
-    expect(ctrlTtl).toBeGreaterThan(Date.now());
-    await expect.poll(async () => Number((await hash(sessionKey(ctrl.jti))).idle ?? 0), { timeout: 6_000, interval: 200 }).toBe(ctrlTtl);
-    expect((await endedIn(E.idleCtrl)).has(ctrl.jti), '세션 TTL 전에 유휴로 끝냈다').toBe(false);
-    await expect.poll(async () => (await endedIn(E.idle)).get(maxed.jti), { timeout: 6_000, interval: 200 }).toBe('MAX_STAY');
-    // 정지 회차의 유휴 세션은 끝내지 않고 다음 볼 시각만 미룬다
-    await expect.poll(async () => (await score(E.idle, idle.jti)) ?? -1, { timeout: 6_000, interval: 200 }).toBeGreaterThan(past);
-    expect((await endedIn(E.idle)).has(idle.jti), '정지 동안 유휴로 끝냈다').toBe(false);
-    expect(await exists(sessionKey(idle.jti))).toBe(1);
+    await expect.poll(async () => (await endedIn(E.idleCtrl)).get(ctrl.jti), { timeout: 8_000, interval: 200 }).toBe('MAX_STAY');
+    await expect.poll(async () => (await endedIn(E.idle)).get(maxed.jti), { timeout: 8_000, interval: 200 }).toBe('MAX_STAY');
+    expect((await endedIn(E.idle)).has(held.jti), '정지 동안 세션 TTL로 끝냈다').toBe(false);
+    expect(await exists(sessionKey(held.jti))).toBe(1);
 
-    // 풀기
     const r0 = Date.now();
     await toAll(pauseReq(E.idle, Date.now() + 1, false));
     const r1 = Date.now();
-    await dueNow(E.idle, idle.jti, Date.now());
-    await expect.poll(async () => Number((await hash(sessionKey(idle.jti))).idle ?? 0), { timeout: 8_000, interval: 200 }).toBeGreaterThanOrEqual(r0 + IDLE_MS);
-    const rewritten = Number((await hash(sessionKey(idle.jti))).idle);
-    // 풀린 시각은 보낸 때와 받은 파드가 아는 때 사이다(받지 않은 파드는 다시 맞춤 한 주기 안)
-    expect(rewritten).toBeLessThanOrEqual(r1 + 2_500 + IDLE_MS);
-    expect((await endedIn(E.idle)).has(idle.jti)).toBe(false);
+    await dueNow(E.idle, held.jti, r1);
+    await expect.poll(async () => Number((await hash(sessionKey(held.jti))).sel ?? 0), { timeout: 8_000, interval: 100 }).toBeGreaterThanOrEqual(ttl + r0 - p1);
+    // 정지는 p0~p1에 시작해 r0~r1에 끝났다. 받지 않은 파드는 다시 맞춤 한 주기(2초 [가정]) 안에 안다
+    expect(Number((await hash(sessionKey(held.jti))).sel)).toBeLessThanOrEqual(ttl + r1 - p0 + 2_500);
+    await dueNow(E.idle, held.jti, r1);
+    await expect.poll(async () => (await endedIn(E.idle)).get(held.jti), { timeout: 20_000, interval: 200 }).toBe('MAX_STAY');
   }, 60_000);
 });
 

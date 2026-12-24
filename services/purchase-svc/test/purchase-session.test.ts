@@ -25,6 +25,7 @@ import {
 import { slotOf } from '../src/modules/inventory/index.js';
 import { b64 } from './admission-fixtures.js';
 import { ACCOUNT, EVENT, JOURNEY, LOGIN, newJti, openInput, purchaseSessionStoreCases, type SessionHarness } from './purchase-session-cases.js';
+import { ScriptedPauses, sessionPauseCases } from './session-pause-cases.js';
 
 const NOW = Date.parse('2026-11-04T03:00:00.000Z');
 
@@ -36,6 +37,15 @@ function memoryHarness(): SessionHarness & { mem: MemoryPurchaseSessionStore; cl
 
 describe('MemoryPurchaseSessionStore (저장소 계약 사례)', () => {
   purchaseSessionStoreCases(memoryHarness);
+});
+
+describe('MemoryPurchaseSessionStore (판매 일시정지 시간 돌려주기 사례, ADR-0546)', () => {
+  sessionPauseCases(() => {
+    const clock = fakeClock({ now: NOW });
+    const pauses = new ScriptedPauses();
+    const mem = new MemoryPurchaseSessionStore(clock, pauses);
+    return { pauses, store: mem, now: () => clock.now(), pass: async (ms) => clock.advance(ms), end: async (jti) => mem.endSession(jti), skewMs: 0, age: async (_jti, ms) => clock.advance(ms) };
+  });
 });
 
 describe('MemoryPurchaseSessionStore (키 수명 모형: Redis와 같은 순간에 사라진다)', () => {

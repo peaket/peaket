@@ -360,7 +360,9 @@ export async function start(o: StartOptions): Promise<StartedService> {
     ? createDatabase({ url: databaseUrl, profile: 'hot', applicationName: SERVICE, max: 16, connectionTimeoutMillis: hotConnectTimeoutMsFromEnv(env) })
     : undefined;
   const redis = await createHotRedis(clusterUrls.length > 0 ? { clusterUrls } : { url });
-  const sessionStore = new RedisPurchaseSessionStore(redis);
+  // 판매 일시정지·판매 중지의 파드 메모리. 구매 세션 저장소가 정지와 겹친 시간을 돌려줄 때(ADR-0546)와 아래 제어·결제 경로가 함께 읽는다
+  const saleMemory = database ? new SaleControlMemory() : undefined;
+  const sessionStore = new RedisPurchaseSessionStore(redis, saleMemory);
   const bookingRestrictions = new RedisBookingRestrictions(redis);
   // 자동 배정 공연은 스냅샷을 받지 않아 첫 홀드 요청이 입장 토큰의 첫 사용이다(HOT-080).
   // 본문의 clientEphemeralPublicKey로 그 요청에서 구매 세션을 열고, 그 뒤 요청 인증 키를 같은 세션에서 꺼낸다.
@@ -643,8 +645,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   // 판매 중지·재개 사본(BAT-465 R-584, ADR-0123). 원본은 purchase DB sale_control, 사본은 좌석 Redis s:{event:E}:ctl이다.
   // purchase DB가 없으면 내부 HTTP 경로를 열지 않는다(홀드 Lua가 읽을 사본도 쓸 곳이 없다).
   // 명령 3(판매 일시정지)도 같은 원본·사본이고 판 칸은 따로다(F-02-1 OPS-300, ADR-0365 결정 6). 파드 메모리(saleMemory)는 받는 쪽 쓰기와 2초 다시 맞춤이 채우고,
-  // 결제 시도·결제 접수의 정지 확인(booking slots 앞)과 구매 세션 정리의 유휴 시계가 읽는다(결정 7·8)
-  const saleMemory = database ? new SaleControlMemory() : undefined;
+  // 결제 시도·결제 접수의 정지 확인(booking slots 앞)과 구매 세션 저장소의 정지 구간(ADR-0546)이 읽는다
   const saleControl: SaleControlModuleDeps | undefined =
     database && saleMemory ? { store: new DrizzleSaleControlStore(database), copies: new RedisSaleControlCopies(redis), memory: saleMemory } : undefined;
   // 제어 gRPC 받는 쪽(peaket.control.v1.ControlReceiver, ADR-0102·0103). 주소가 있을 때만 제어 전용 포트를 연다.
@@ -800,7 +801,6 @@ export async function start(o: StartOptions): Promise<StartedService> {
         issuer: admissionIssuer,
         onSessionEnded,
         manageHolds,
-        ...(saleMemory ? { salePauses: saleMemory } : {}),
       },
     }),
     purchaseSessions: sessions,

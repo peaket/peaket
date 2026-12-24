@@ -18,6 +18,8 @@ export const SESSION_PRESENCE_HEARTBEAT_MS = 20_000;
 export const SESSION_ABSENT_GRACE_MS = 60_000;
 /** 보이는 화면의 하트비트가 끊긴 것으로 보는 생존 임대 [가정] */
 export const SESSION_PRESENCE_LEASE_MS = 90_000;
+/** 판매 일시정지 중 점검의 가장 짧은 간격 5초 [가정]: 남은 시간이 거의 없는 세션이 정지 동안 매 틱 점검되지 않게 한다(ADR-0546) */
+export const SESSION_PAUSED_RECHECK_MS = 5_000;
 /** 세션 시한을 늘리는 까닭: 사용자 1회 연장(user) 또는 결제 화면 진입(checkout) */
 export type SessionGraceKind = 'user' | 'checkout';
 /** 세션 시한 늘리기 결과 */
@@ -300,7 +302,7 @@ export interface PresenceTimingOptions {
 }
 
 /** 화면 가시성·하트비트(PurchaseSessionStore.presence) 결과 */
-export type PresenceResult = { kind: 'GONE' } | { kind: 'MISMATCH' } | { kind: 'LIVE'; nextCheckMs: number };
+export type PresenceResult = { kind: 'GONE' } | { kind: 'MISMATCH' } | { kind: 'LIVE'; nextCheckMs: number; sessionExpiresAtMs: number };
 
 /** 프레즌스 기한 선택값 검사(양의 안전한 정수만 받는다) */
 export function assertPresenceTiming(o: PresenceTimingOptions | undefined): { absentGraceMs: number; presenceLeaseMs: number } {

@@ -25,19 +25,21 @@ export interface SeatCallOptions {
   deadlineMs?: number;
 }
 
-/** 정리 점검의 유휴 시계 선택값(ADR-0365 결정 8). 둘 다 없으면 평소 규칙이다 */
-export interface SweepIdleOptions {
-  /** 그 회차가 판매 일시정지(명령 3, 회차·전체)인 동안: 유휴로 끝내지 않는다 */
-  readonly idlePaused?: boolean;
-  /** 정지가 풀린 시각 + 유휴 5분: 유휴 시한이 이보다 이르면 이 값으로 다시 쓴다 */
-  readonly idleFloorMs?: number;
+/** 판매 일시정지(명령 3)가 걸려 있던 구간. endMs가 없으면 아직 정지 중이다 */
+export interface SalePauseWindow {
+  readonly startMs: number;
+  readonly endMs?: number;
 }
 
-
-/** 구매 세션 정리가 읽는 판매 일시정지 유휴 시계(sale-control 모듈의 파드 메모리가 채운다, ADR-0365 결정 8) */
-export interface SaleIdleClock {
-  /** 정지 중이면 paused 참, 아니면 마지막으로 풀린 시각(있으면) */
-  idleRule(eventId: string): { readonly paused: true } | { readonly paused: false; readonly releasedAtMs?: number };
+/**
+ * 구매 세션 저장소가 읽는 판매 일시정지 구간(sale-control 모듈의 파드 메모리가 채운다, ADR-0546).
+ * 저장소는 세션을 읽고·점검할 때 이 구간과 겹친 시간만큼 세션 TTL을 돌려준다
+ */
+export interface SalePauseWindows {
+  /** 최대 체류보다 긴 최근 시간 안에 정지한 범위가 하나라도 있는가. 거짓이면 저장소가 좌석 Redis를 더 부르지 않는다 */
+  any(): boolean;
+  /** 그 회차에 걸린 구간(회차·전체 범위를 합쳐 서로 겹치지 않고 시작 차례. 아직 정지 중인 구간은 맨 끝에 하나뿐). 없으면 [] */
+  windowsOf(eventId: string): readonly SalePauseWindow[];
 }
 
 export const SEAT_STORE = Symbol('purchase.SeatStore');
@@ -717,11 +719,10 @@ export interface PurchaseSessionStore {
    * 프레즌스 필드가 없는 기존 세션은 새 검사를 하지 않는다.
    * @throws RangeError jti가 키 조각 모양이 아님
    * @throws SeatStoreUnavailable 좌석 Redis 일시 장애·메모리 부족
-   * 판매 일시정지 유휴 시계(ADR-0365 결정 8, 상태 기계 T11): o.idlePaused이면 최대 체류만 보고 유휴로 끝내지 않는다(LIVE, 다음 점검 = min(최대 체류, 지금 + 유휴 5분)).
-   * o.idleFloorMs가 있고 유휴 시한이 그보다 이르면 먼저 유휴 시한을 그 값으로 다시 쓴다(정지가 풀린 뒤 돌려주는 시간).
+   * 판매 일시정지(ADR-0546, 상태 기계 T11): 먼저 정지와 겹친 시간을 세션 TTL에 돌려주고, 아직 정지 중이면 최대 체류로만 끝낸다(세션 TTL·유휴·화면 이탈로 끝내지 않는다).
    * @throws Error 세션 상태의 max·idle 칸이 망가짐(PEAKET_CORRUPT_KEY)
    */
-  sweep(jti: string, o?: SeatCallOptions & SweepIdleOptions & PresenceTimingOptions): Promise<SweepSessionResult>;
+  sweep(jti: string, o?: SeatCallOptions & PresenceTimingOptions): Promise<SweepSessionResult>;
 
   /**
    * 화면 가시성·하트비트(한 원자 연산). 세션의 회차가 eventId와 다르면 MISMATCH, 세션이 없거나 최대 체류·세션 TTL을 지났으면 GONE.

@@ -48,7 +48,6 @@ import {
   type SeatSignals,
   type SeatStore,
   SWEEP_LEASES,
-  type SaleIdleClock,
   type SweepLeases,
 } from './domain/ports.js';
 import { HoldLifecycleController } from './inbound/hold-lifecycle.controller.js';
@@ -78,8 +77,6 @@ export interface AdmissionOptions {
   onSessionEnded?: EndPurchaseSessionDeps['onEnded'];
   /** 홀드 다시 읽기·해제·연장(BUILD_ORDER HOT-070). 있으면 그 경로를 열고, 세션이 끝나면 홀드 좌석 목록을 닫고 홀드를 푼다(ADR-0512) */
   manageHolds?: ManageHolds;
-  /** 판매 일시정지 유휴 시계(sale-control 파드 메모리, ADR-0365 결정 8). 있으면 정리 반복이 정지 동안 유휴로 끝내지 않는다 */
-  salePauses?: SaleIdleClock;
 }
 
 export type InventoryModuleOptions = (
@@ -232,7 +229,6 @@ export class InventoryModule {
                   clock,
                   podId: o.podId,
                   ...(logger ? { logger: logger as never } : {}),
-                  ...(o.admission!.salePauses ? { pauses: o.admission!.salePauses } : {}),
                 }),
               inject: [SEAT_STORE, SWEEP_LEASES, EndPurchaseSession, CLOCK, optionalLoggerToken],
             },

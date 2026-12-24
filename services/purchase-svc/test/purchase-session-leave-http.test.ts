@@ -327,20 +327,20 @@ describe('나간 뒤: 같은 입장 토큰으로 새 구매 세션을 열 수 �
     expect(endedFor(f.jti)).toHaveLength(1);
   });
 
-  test('구매 세션 프레즌스: 서명한 보임/숨김 요청은 204·no-store이고 정리 색인을 프레즌스 기한으로 옮기며, 회차 불일치는 403, 서명 없음은 401이다', async () => {
+  test('구매 세션 프레즌스: 서명한 보임/숨김 요청은 200·no-store와 세션이 끝나는 시각(S-T46 ⑯)이고 정리 색인을 프레즌스 기한으로 옮기며, 회차 불일치는 403, 서명 없음은 401이다', async () => {
     const w = await world();
     const f = await w.fan(14);
     const other = await world();
     const at = clock.now();
     const hidden = await presence(w.eventId, f, false);
-    expect(hidden.statusCode).toBe(204);
+    expect(hidden.statusCode).toBe(200);
     expect(hidden.headers['cache-control']).toBe('no-store');
-    expect(hidden.payload).toBe('');
+    expect(hidden.json()).toEqual({ sessionExpiresAt: new Date((await mem.read(f.jti))!.sessionExpiresAtMs).toISOString() });
     const scoreAfterHide = log.index.get(w.eventId)?.get(f.jti);
     expect(scoreAfterHide).toBe(at + SESSION_ABSENT_GRACE_MS);
 
     const visible = await presence(w.eventId, f, true);
-    expect(visible.statusCode).toBe(204);
+    expect(visible.statusCode).toBe(200);
     expect(log.index.get(w.eventId)?.get(f.jti)).toBe(at + SESSION_PRESENCE_LEASE_MS);
     expect(await mem.read(f.jti)).toMatchObject({ sessionId: f.jti, eventId: w.eventId });
 

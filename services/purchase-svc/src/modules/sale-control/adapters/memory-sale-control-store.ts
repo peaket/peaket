@@ -1,6 +1,6 @@
 // 시험용 메모리 sale_control 저장소. Drizzle 구현과 같은 조건부 쓰기 규칙을 지킨다(판매 중지와 명령 3의 판은 따로, ADR-0365 결정 6).
 import type { SaleControlStore } from '../domain/ports.js';
-import type { PlatformSalePause, SaleControl, SaleControlSnapshot, SalePauseApplied, SalePauseWrite, SaleSuspensionApplied, SaleSuspensionWrite } from '../domain/sale-control.js';
+import { type ClosedPause, PAUSE_WINDOW_KEEP_MS, type PlatformSalePause, type SaleControl, type SaleControlSnapshot, type SalePauseApplied, type SalePauseWrite, type SaleSuspensionApplied, type SaleSuspensionWrite } from '../domain/sale-control.js';
 
 /**
  * 조건부 쓰기 규칙: 판(version)이 있으면 지금 판보다 클 때만 반영해, 늦게 도착한 옛 명령이 새 상태를 덮지 않게 한다.
@@ -43,17 +43,23 @@ export class MemorySaleControlStore implements SaleControlStore {
     const cur: PlatformSalePause | SaleControl | undefined = write.scope.kind === 'EVENT' ? this.rows.get(write.scope.eventId) : this.platform;
     const curRev = cur?.pausedRevision ?? 0;
     if (cur && write.version <= curRev) {
-      return { paused: cur.paused, appliedVersion: curRev, ...(cur.pausedCommandId !== undefined ? { commandId: cur.pausedCommandId } : {}), ...(cur.pausedChangedAtMs !== undefined ? { changedAtMs: cur.pausedChangedAtMs } : {}), changed: false };
+      return { paused: cur.paused, appliedVersion: curRev, ...(cur.pausedCommandId !== undefined ? { commandId: cur.pausedCommandId } : {}), ...(cur.pausedChangedAtMs !== undefined ? { changedAtMs: cur.pausedChangedAtMs } : {}), ...(cur.pausedWindows !== undefined ? { windows: cur.pausedWindows } : {}), changed: false };
     }
     const changedAtMs = cur && cur.paused === write.paused && cur.pausedChangedAtMs !== undefined ? cur.pausedChangedAtMs : write.nowMs;
-    const pause = { paused: write.paused, pausedRevision: write.version, pausedCommandId: write.commandId, pausedChangedAtMs: changedAtMs };
+    // 풀릴 때 끝난 구간을 더하고 오래된 구간을 버린다(Drizzle 구현과 같은 규칙, ADR-0546)
+    const before = cur?.pausedWindows ?? [];
+    const windows: readonly ClosedPause[] =
+      cur?.paused === true && !write.paused && cur.pausedChangedAtMs !== undefined
+        ? [...before.filter(([, end]) => end > write.nowMs - PAUSE_WINDOW_KEEP_MS), [cur.pausedChangedAtMs, Math.max(cur.pausedChangedAtMs, write.nowMs)]]
+        : before;
+    const pause = { pausedWindows: windows, paused: write.paused, pausedRevision: write.version, pausedCommandId: write.commandId, pausedChangedAtMs: changedAtMs };
     if (write.scope.kind === 'EVENT') {
       const row = this.rows.get(write.scope.eventId);
       this.rows.set(write.scope.eventId, { ...(row ?? { eventId: write.scope.eventId, suspended: false, revision: 1 }), ...pause, updatedAtMs: write.nowMs });
     } else {
       this.platform = pause;
     }
-    return { paused: write.paused, appliedVersion: write.version, commandId: write.commandId, changedAtMs, changed: true };
+    return { paused: write.paused, appliedVersion: write.version, commandId: write.commandId, changedAtMs, windows, changed: true };
   }
 
   /** 전체 상태 사본(파드 메모리·사본 맞추기가 읽는다). failSnapshot이 참이면 던진다 */

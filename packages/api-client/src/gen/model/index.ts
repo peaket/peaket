@@ -1231,6 +1231,7 @@ export * from './promoterFraudReportByReasonCategoryItemCategory';
 export * from './purchaseMacParameter';
 export * from './purchaseSeqParameter';
 export * from './purchaseSessionPresenceRequest';
+export * from './purchaseSessionPresenceView';
 export * from './pushSubscriptionCreate';
 export * from './pushSubscriptionCreateKeys';
 export * from './pushSubscriptionRegistered';

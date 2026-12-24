@@ -3,7 +3,7 @@
 // paused는 명령 3(판매 일시정지), suspended는 판매 승인 업무의 판매 중지다. 재개는 각자의 칸만 내린다.
 // 판 번호는 종류마다 따로다: revision·command_id는 판매 중지, paused_revision·paused_command_id·paused_changed_at은 명령 3(ADR-0365 결정 6, 마이그레이션 0033).
 import { sql } from 'drizzle-orm';
-import { bigint, boolean, check, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, jsonb, pgTable, text, timestamp, uniqueIndex, uuid } from 'drizzle-orm/pg-core';
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
 
@@ -28,8 +28,10 @@ export const saleControl = pgTable(
     pausedRevision: bigint('paused_revision', { mode: 'number' }).notNull().default(0),
     // 명령 3을 마지막으로 바꾼 운영 명령
     pausedCommandId: uuid('paused_command_id'),
-    // 명령 3이 마지막으로 바뀐 시각(정지가 풀린 시각으로 유휴 시계를 돌려준다, ADR-0365 결정 8)
+    // 명령 3이 마지막으로 바뀐 시각(정지 중이면 정지가 시작된 시각)
     pausedChangedAt: at('paused_changed_at'),
+    // 최근에 끝난 정지 구간 [시작 ms, 끝 ms]의 목록(구매 세션에 정지 시간을 돌려준다, ADR-0546, 마이그레이션 0052)
+    pausedWindows: jsonb('paused_windows').$type<[number, number][]>().notNull().default([]),
   },
   (t) => [
     uniqueIndex('sale_control_event_key')

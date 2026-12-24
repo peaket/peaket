@@ -1,7 +1,7 @@
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { startPresenceController } from './controller.ts';
+import { createExpiryCheck, EXPIRY_CHECK_WAIT_MS, startPresenceController } from './controller.ts';
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
 
@@ -156,4 +156,67 @@ test('프레즌스 ③ 좌석·결제 화면은 명시적 닫기에서만 leave�
   assert.match(shell, /focusClose\(/);
   assert.match(shell, /disabled=\{focusClosing\}/);
   assert.match(runtime, /if \(leaving\) return leaving;/);
+});
+
+test('프레즌스 ④ checkNow는 지금 화면 상태를 바로 보내고 답을 기다리며, 멈춘 뒤에는 보내지 않는다', async () => {
+  const f = fake(20_000);
+  const handle = startPresenceController(f.deps);
+  await flush();
+  f.sent.length = 0;
+  await handle.checkNow();
+  assert.deepEqual(f.sent, [[true, false]]);
+  f.setVisible(false);
+  await flush();
+  f.sent.length = 0;
+  await handle.checkNow();
+  assert.deepEqual(f.sent, [[false, false]]);
+  handle();
+  await handle.checkNow();
+  assert.equal(f.sent.length, 1);
+});
+
+function expiryWorld(ask) {
+  const w = { now: 1_000, deadline: 1_000, asked: 0, ended: 0 };
+  w.check = createExpiryCheck({
+    ask: () => {
+      w.asked += 1;
+      return ask(w);
+    },
+    deadline: () => w.deadline,
+    now: () => w.now,
+    onEnd: () => (w.ended += 1),
+  });
+  return w;
+}
+
+test('S-T46 ⑱ 화면 시한이 다 되면 끝내기 전에 서버에 한 번 묻고, 판매 일시정지로 시한이 늘었으면 끝내지 않는다', async () => {
+  const w = expiryWorld(async (x) => void (x.deadline = 6_000));
+  w.check();
+  w.check();
+  await flush();
+  assert.deepEqual([w.asked, w.ended], [1, 0]);
+  w.now = 6_000;
+  w.check();
+  assert.equal(w.asked, 2, '새 시한마다 다시 묻는다');
+});
+
+test('S-T46 ⑲ 시한이 그대로이거나 묻기에 실패하면 바로 끝내고, 답이 늦으면 3초 뒤에 끝낸다', async () => {
+  for (const ask of [async () => undefined, async () => Promise.reject(new Error('net'))]) {
+    const w = expiryWorld(ask);
+    w.check();
+    await flush();
+    assert.equal(w.ended, 1);
+  }
+  const slow = expiryWorld(() => new Promise(() => undefined));
+  slow.check();
+  slow.now += EXPIRY_CHECK_WAIT_MS - 1;
+  slow.check();
+  assert.equal(slow.ended, 0);
+  slow.now += 1;
+  slow.check();
+  assert.equal(slow.ended, 1);
+  const early = expiryWorld(async () => undefined);
+  early.now = 999;
+  early.check();
+  assert.equal(early.asked, 0);
 });

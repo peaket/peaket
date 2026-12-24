@@ -337,6 +337,13 @@
       "when": 1797562933807,
       "tag": "0051_refund_ops",
       "breakpoints": true
+    },
+    {
+      "idx": 52,
+      "version": "7",
+      "when": 1797562933808,
+      "tag": "0052_sale_control_paused_windows",
+      "breakpoints": true
     }
   ]
 }

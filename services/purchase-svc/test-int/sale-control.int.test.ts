@@ -6,6 +6,7 @@ import { createDatabase, type Database } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migratePurchase } from '../scripts/migrate.mjs';
 import { DrizzleSaleControlStore, MemorySaleControlCopies, SetSaleSuspension } from '../src/modules/sale-control/index.js';
+import { salePauseWindowCases } from '../test/sale-pause-window-cases.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
 const NOW = Date.parse('2026-11-15T03:00:00.000Z');
@@ -29,6 +30,10 @@ const fixture = () => {
   const copies = new MemorySaleControlCopies();
   return { copies, service: new SetSaleSuspension(store, copies) };
 };
+
+describe('판매 일시정지 구간 기록 [PostgreSQL] (ADR-0546)', () => {
+  salePauseWindowCases(() => store);
+});
 
 describe('BAT-465 sale_control 실제 DB', () => {
   test('R584_중지와_재개가_행과_사본을_쓴다', async () => {

@@ -781,6 +781,7 @@ export * from './promoterContractTerms.zod.js';
 export * from './promoterContractTermsPage.zod.js';
 export * from './promoterFraudReport.zod.js';
 export * from './purchaseSessionPresenceRequest.zod.js';
+export * from './purchaseSessionPresenceView.zod.js';
 export * from './pushSubscriptionCreate.zod.js';
 export * from './pushSubscriptionRegistered.zod.js';
 export * from './putEventPurchaseSessionPresenceBody.zod.js';

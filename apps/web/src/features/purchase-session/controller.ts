@@ -27,7 +27,39 @@ export interface PresenceControllerDeps {
   onError?: (result: PresenceSendResult) => void;
 }
 
-export function startPresenceController(d: PresenceControllerDeps): () => void {
+/** 부르면 멈춘다. checkNow는 지금 화면 상태를 바로 한 번 보내고 답을 받을 때까지 기다린다(보내지 못해도 던지지 않는다) */
+export interface PresenceHandle {
+  (): void;
+  checkNow(): Promise<void>;
+}
+
+/** 서버에 다시 물은 뒤 이 시간 안에 답이 없으면 화면이 가진 시한대로 끝낸다 3초 [가정] */
+export const EXPIRY_CHECK_WAIT_MS = 3_000;
+
+/**
+ * 화면의 세션 시한이 다 됐을 때 부른다(시한이 지난 동안 여러 번 불러도 된다). 판매 일시정지로 서버의 시한이 늘었을 수 있어(ADR-0546)
+ * 시한마다 한 번 서버에 다시 묻는다. 늘었으면 아무것도 하지 않고, 그대로이거나 답이 늦으면 onEnd를 부른다
+ */
+export function createExpiryCheck(d: { ask: () => Promise<void>; deadline: () => number | null; now: () => number; onEnd: () => void }): () => void {
+  let askedFor: number | null = null;
+  let askedAt = 0;
+  return () => {
+    const current = d.deadline();
+    if (current === null || current > d.now()) return;
+    if (askedFor === current) {
+      if (d.now() - askedAt >= EXPIRY_CHECK_WAIT_MS) d.onEnd();
+      return;
+    }
+    askedFor = current;
+    askedAt = d.now();
+    const settle = () => {
+      if (d.deadline() === current) d.onEnd();
+    };
+    void d.ask().then(settle, settle);
+  };
+}
+
+export function startPresenceController(d: PresenceControllerDeps): PresenceHandle {
   let stopped = false;
   let timer: number | null = null;
   /** 보낸 순서를 지킨다(숨김 뒤의 보임이 먼저 서버에 닿아 away가 남지 않게) */
@@ -127,7 +159,7 @@ export function startPresenceController(d: PresenceControllerDeps): () => void {
     schedule();
   }
 
-  return () => {
+  const stop = () => {
     if (stopped) return;
     stopped = true;
     clearTimer();
@@ -135,4 +167,5 @@ export function startPresenceController(d: PresenceControllerDeps): () => void {
     d.win.removeEventListener('pagehide', onPageHide);
     d.win.removeEventListener('pageshow', onPageShow);
   };
+  return Object.assign(stop, { checkNow: () => enqueue(!hidden(), false) });
 }

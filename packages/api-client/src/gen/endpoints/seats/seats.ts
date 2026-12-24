@@ -36,6 +36,7 @@ import type {
   Problem,
   ProblemResponse,
   PurchaseSessionPresenceRequest,
+  PurchaseSessionPresenceView,
   SeatMapColumns,
   ServiceUnavailableResponse,
   TooManyRequestsResponse,
@@ -591,7 +592,12 @@ export const useDeleteEventPurchaseSession = <TError = ErrorType<UnauthorizedRes
       > => {
       return useMutation(getDeleteEventPurchaseSessionMutationOptions(options), queryClient);
     }
-    export type putEventPurchaseSessionPresenceResponse204 = {
+    export type putEventPurchaseSessionPresenceResponse200 = {
+  data: PurchaseSessionPresenceView
+  status: 200
+}
+
+export type putEventPurchaseSessionPresenceResponse204 = {
   data: void
   status: 204
 }
@@ -616,7 +622,7 @@ export type putEventPurchaseSessionPresenceResponse503 = {
   status: 503
 }
 
-export type putEventPurchaseSessionPresenceResponseSuccess = (putEventPurchaseSessionPresenceResponse204) & {
+export type putEventPurchaseSessionPresenceResponseSuccess = (putEventPurchaseSessionPresenceResponse200 | putEventPurchaseSessionPresenceResponse204) & {
   headers: Headers;
 };
 export type putEventPurchaseSessionPresenceResponseError = (putEventPurchaseSessionPresenceResponse400 | putEventPurchaseSessionPresenceResponse401 | putEventPurchaseSessionPresenceResponse403 | putEventPurchaseSessionPresenceResponse503) & {

@@ -4,7 +4,7 @@
 import { type Database } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import type { SaleControlStore } from '../../domain/ports.js';
-import type { PlatformSalePause, SaleControl, SaleControlSnapshot, SalePauseApplied, SalePauseWrite, SaleSuspensionApplied, SaleSuspensionWrite } from '../../domain/sale-control.js';
+import { type ClosedPause, PAUSE_WINDOW_KEEP_MS, type PlatformSalePause, type SaleControl, type SaleControlSnapshot, type SalePauseApplied, type SalePauseWrite, type SaleSuspensionApplied, type SaleSuspensionWrite } from '../../domain/sale-control.js';
 
 interface Row {
   scope: string;
@@ -19,9 +19,10 @@ interface Row {
   paused_revision: number | string;
   paused_command_id: string | null;
   paused_changed_at: Date | string | null;
+  paused_windows: ClosedPause[];
 }
 
-const COLUMNS = sql`scope, event_id, paused, suspended, revision, command_id, suspension_ref, reason, updated_at, paused_revision, paused_command_id, paused_changed_at`;
+const COLUMNS = sql`scope, event_id, paused, suspended, revision, command_id, suspension_ref, reason, updated_at, paused_revision, paused_command_id, paused_changed_at, paused_windows`;
 
 const msOf = (v: Date | string): number => new Date(v).getTime();
 
@@ -37,6 +38,7 @@ const controlOf = (r: Row): SaleControl => ({
   pausedRevision: Number(r.paused_revision),
   ...(r.paused_command_id !== null ? { pausedCommandId: r.paused_command_id } : {}),
   ...(r.paused_changed_at !== null ? { pausedChangedAtMs: msOf(r.paused_changed_at) } : {}),
+  pausedWindows: r.paused_windows,
 });
 
 const platformOf = (r: Row): PlatformSalePause => ({
@@ -44,6 +46,7 @@ const platformOf = (r: Row): PlatformSalePause => ({
   pausedRevision: Number(r.paused_revision),
   ...(r.paused_command_id !== null ? { pausedCommandId: r.paused_command_id } : {}),
   ...(r.paused_changed_at !== null ? { pausedChangedAtMs: msOf(r.paused_changed_at) } : {}),
+  pausedWindows: r.paused_windows,
 });
 
 const pauseAppliedOf = (r: Row, changed: boolean): SalePauseApplied => ({
@@ -51,6 +54,7 @@ const pauseAppliedOf = (r: Row, changed: boolean): SalePauseApplied => ({
   appliedVersion: Number(r.paused_revision),
   ...(r.paused_command_id !== null ? { commandId: r.paused_command_id } : {}),
   ...(r.paused_changed_at !== null ? { changedAtMs: msOf(r.paused_changed_at) } : {}),
+  windows: r.paused_windows,
   changed,
 });
 
@@ -87,7 +91,8 @@ export class DrizzleSaleControlStore implements SaleControlStore {
   }
 
   /**
-   * 명령 3 조건부 upsert 하나. 판(paused_revision)이 지금보다 클 때만 쓰고, 바뀐 시각은 paused 값이 실제로 바뀔 때만 옮긴다(풀린 시각, ADR-0365 결정 8).
+   * 명령 3 조건부 upsert 하나. 판(paused_revision)이 지금보다 클 때만 쓰고, 바뀐 시각은 paused 값이 실제로 바뀔 때만 옮긴다.
+   * 풀릴 때 끝난 정지 구간을 paused_windows에 더하고 1시간 [가정]이 지난 구간을 버린다(ADR-0546).
    * 새 회차 행의 판매 중지 칸은 기본값(suspended 거짓, revision 1)이다
    */
   async applyPause(write: SalePauseWrite): Promise<SalePauseApplied> {
@@ -103,6 +108,13 @@ export class DrizzleSaleControlStore implements SaleControlStore {
         paused_revision = excluded.paused_revision,
         paused_command_id = excluded.paused_command_id,
         paused_changed_at = case when sale_control.paused is distinct from excluded.paused then excluded.paused_changed_at else sale_control.paused_changed_at end,
+        paused_windows = case when sale_control.paused and not excluded.paused and sale_control.paused_changed_at is not null then
+            (select coalesce(jsonb_agg(w order by (w->>0)::bigint), '[]'::jsonb) from jsonb_array_elements(sale_control.paused_windows) w
+              where (w->>1)::bigint > ${write.nowMs - PAUSE_WINDOW_KEEP_MS}::bigint)
+            || jsonb_build_array(jsonb_build_array(
+                 floor(extract(epoch from sale_control.paused_changed_at) * 1000)::bigint,
+                 greatest(floor(extract(epoch from sale_control.paused_changed_at) * 1000)::bigint, ${write.nowMs}::bigint)))
+          else sale_control.paused_windows end,
         updated_at = excluded.updated_at
       where excluded.paused_revision > sale_control.paused_revision
       returning ${COLUMNS}`);

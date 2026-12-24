@@ -12,6 +12,8 @@ import { storeUnavailableError, throwHoldProblem } from '../application/hold-err
 import { sanitizedStoreError } from './holds.controller.js';
 
 export const LeaveParams = z.object({ eventId: z.string().regex(KEY_PART) }).strict();
+/** 프레즌스 답: 세션이 끝나는 시각. 화면은 남은 시간 표시에만 쓴다 */
+export const PresenceView = z.object({ sessionExpiresAt: z.string() }).strict();
 export const PresenceBody = z.object({ visible: z.boolean() }).strict();
 
 @Controller('v1/events/:eventId')
@@ -44,21 +46,25 @@ export class PurchaseSessionController {
     }
   }
 
+  // 살아 있는 세션은 200과 끝나는 시각, 요청 확인과 이 호출 사이에 끝난 세션은 204다(다음 요청이 401을 받는다)
   @Put('purchase-session')
-  @HttpCode(204)
+  @HttpCode(200)
   @Roles(['fan'], { scopes: ['ticket:buy'] })
   @PurchaseSigned()
-  @ContractRouteSchema({ params: LeaveParams, body: PresenceBody, responses: { 204: z.object({}).strict() } })
+  @ContractRouteSchema({ params: LeaveParams, body: PresenceBody, responses: { 200: PresenceView, 204: z.object({}).strict() } })
   async setPresence(
     @Param('eventId') eventId: string,
     @Body() body: z.infer<typeof PresenceBody>,
     @CurrentPurchaseSession() purchaseSessionId: string,
     @Res({ passthrough: true }) reply: FastifyReply,
-  ): Promise<void> {
+  ): Promise<z.infer<typeof PresenceView> | undefined> {
     void reply.header('cache-control', 'no-store');
     try {
       const outcome = await this.presence.execute({ sessionId: purchaseSessionId, eventId, visible: body.visible });
-      if (outcome === 'MISMATCH') throw new ForbiddenException();
+      if (outcome.kind === 'MISMATCH') throw new ForbiddenException();
+      if (outcome.kind === 'LIVE') return { sessionExpiresAt: new Date(outcome.sessionExpiresAtMs).toISOString() };
+      void reply.status(204);
+      return undefined;
     } catch (e) {
       if (e instanceof SeatStoreUnavailable) {
         try {

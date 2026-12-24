@@ -21,6 +21,7 @@ import {
   SESSION_GRACE_MS,
   SESSION_IDLE_MS,
   SESSION_KEY_GRACE_MS,
+  SESSION_PAUSED_RECHECK_MS,
   SESSION_STARTED_GRACE_MS,
   SESSION_STARTED_KEEP_MS,
   SESSION_TTL_MS,
@@ -31,7 +32,7 @@ import {
   sessionStartedFields,
   type StoredSession,
 } from '../domain/purchase-session.js';
-import type { HoldAttemptCounts, PurchaseSessionStore, SeatCallOptions, SessionEndedLog, SessionIndex, SessionStartedLog, SweepIdleOptions } from '../domain/ports.js';
+import type { HoldAttemptCounts, PurchaseSessionStore, SeatCallOptions, SessionEndedLog, SessionIndex, SalePauseWindows, SessionStartedLog } from '../domain/ports.js';
 import {
   ADVANCE_SESSION_LUA,
   APPEND_SESSION_ENDED_LUA,
@@ -44,6 +45,7 @@ import {
   CLAIM_SEAT_BEHAVIOR_LUA,
   COUNT_HOLD_ATTEMPT_LUA,
   PRESENCE_SESSION_LUA,
+  RETURN_PAUSED_TIME_LUA,
   SWEEP_SESSION_LUA,
 } from './purchase-session-lua.js';
 import { guard, SEAT_REDIS, seatKeys } from './redis-seat-store.js';
@@ -68,6 +70,7 @@ const SWEEP = redisScript(SWEEP_SESSION_LUA);
 const PAY = redisScript(PAY_SESSION_LUA);
 const GRACE = redisScript(SESSION_GRACE_LUA);
 const PRESENCE = redisScript(PRESENCE_SESSION_LUA);
+const RETURN_PAUSED = redisScript(RETURN_PAUSED_TIME_LUA);
 const APPEND_ENDED = redisScript(APPEND_SESSION_ENDED_LUA);
 
 const deadlineOf = (o: SeatCallOptions | undefined): { deadlineMs?: number } => (o?.deadlineMs !== undefined ? { deadlineMs: o.deadlineMs } : {});
@@ -92,10 +95,34 @@ const accountOf = (v: unknown): { accountId?: string } => (isNil(v) || str(v) ==
  */
 @Injectable()
 export class RedisPurchaseSessionStore implements PurchaseSessionStore, HoldAttemptCounts {
-  constructor(@Inject(SEAT_REDIS) private readonly redis: HotRedis) {}
+  /** pauses가 없으면(판매 정지 원본을 읽지 않는 프로세스) 정지 시간을 돌려주지 않는다 */
+  constructor(
+    @Inject(SEAT_REDIS) private readonly redis: HotRedis,
+    private readonly pauses?: SalePauseWindows,
+  ) {}
+
+  /**
+   * 판매 일시정지와 겹친 시간을 세션 TTL에 돌려준다(ADR-0546). 지금 정지 중이면 true.
+   * 최근에 정지한 범위가 없으면 좌석 Redis를 부르지 않는다. 회차를 모르면 세션 상태에서 읽는다
+   */
+  async #returnPausedTime(jti: string, eventId?: string, o?: SeatCallOptions): Promise<boolean> {
+    if (!this.pauses?.any()) return false;
+    const key = sessionKeys.session(jti);
+    let event = eventId;
+    if (event === undefined) {
+      const v = await guard(this.redis.command(['HGET', key, 'event'], { key }));
+      if (isNil(v)) return false;
+      event = str(v);
+    }
+    const windows = this.pauses.windowsOf(event);
+    if (windows.length === 0) return false;
+    await guard(this.redis.evalScript(RETURN_PAUSED, [key], windows.flatMap((w) => [String(w.startMs), w.endMs === undefined ? '' : String(w.endMs)]), deadlineOf(o)));
+    return windows.at(-1)!.endMs === undefined;
+  }
 
   async open(i: OpenSessionInput): Promise<OpenSessionResult> {
     assertOpenInput(i);
+    await this.#returnPausedTime(i.jti, i.eventId);
     const keys = [sessionKeys.marker(i.jti), sessionKeys.session(i.jti)];
     const args = [i.accountId, i.loginSessionId, i.eventId, i.journeyId, i.clientKey ?? '', String(i.expiresAtMs), String(i.firstUseDeadlineMs), String(SESSION_IDLE_MS), String(SESSION_KEY_GRACE_MS), i.priorityGrantId ?? '', String(i.reissueUntilMs), String(SESSION_STARTED_GRACE_MS), String(SESSION_TTL_MS)];
     const r = await guard(this.redis.evalScript(OPEN, keys, args));
@@ -119,6 +146,7 @@ export class RedisPurchaseSessionStore implements PurchaseSessionStore, HoldAtte
 
   async read(jti: string): Promise<StoredSession | undefined> {
     assertJti(jti);
+    await this.#returnPausedTime(jti);
     const key = sessionKeys.session(jti);
     const r = await guard(this.redis.command(['HMGET', key, 'acct', 'login', 'event', 'jny', 'cpk', 'seq', 'idle', 'started', 'max', 'prio', 'sel', 'sx', 'cg'], { key }));
     if (!Array.isArray(r) || r.length !== 13) throw new Error('구매 세션 읽기가 모르는 값을 돌려줬다');
@@ -175,18 +203,15 @@ export class RedisPurchaseSessionStore implements PurchaseSessionStore, HoldAtte
     throw new Error(`세션 끝내기 Lua가 모르는 결과를 돌려줬다: ${kind}`);
   }
 
-  async sweep(jti: string, o?: SeatCallOptions & SweepIdleOptions & PresenceTimingOptions): Promise<SweepSessionResult> {
+  async sweep(jti: string, o?: SeatCallOptions & PresenceTimingOptions): Promise<SweepSessionResult> {
     assertJti(jti);
     assertPresenceTiming(o);
-    // 평소 ARGV는 유휴 ms 하나다. 판매 일시정지 선택값이 있으면 2 '1'·'0', 3 바닥 ms를 더하고,
+    const paused = await this.#returnPausedTime(jti, undefined, o);
+    // 평소 ARGV는 유휴 ms 하나다. 판매 일시정지 중이면 2 '1', 3 다시 볼 간격을 더하고,
     // 시험·조정이 프레즌스 임대를 넘기면 4에 둔다(없으면 Lua가 SESSION_PRESENCE_LEASE_MS와 같은 90000을 쓴다).
-    const floor = o?.idleFloorMs !== undefined && Number.isSafeInteger(o.idleFloorMs) && o.idleFloorMs > 0 ? String(o.idleFloorMs) : '';
     const args = [String(SESSION_IDLE_MS)];
-    if (o?.idlePaused === true || floor !== '') args.push(o?.idlePaused === true ? '1' : '0', floor);
-    if (o?.presenceLeaseMs !== undefined) {
-      if (args.length < 3) args.push('0', '');
-      args.push(String(o.presenceLeaseMs));
-    }
+    if (paused || o?.presenceLeaseMs !== undefined) args.push(paused ? '1' : '0', String(SESSION_PAUSED_RECHECK_MS));
+    if (o?.presenceLeaseMs !== undefined) args.push(String(o.presenceLeaseMs));
     const r = await guard(this.redis.evalScript(SWEEP, [sessionKeys.session(jti)], args, deadlineOf(o)));
     if (!Array.isArray(r) || r.length < 1) throw new Error(`정리 점검 Lua가 모르는 값을 돌려줬다: ${str(r)}`);
     const kind = str(r[0]);
@@ -203,13 +228,14 @@ export class RedisPurchaseSessionStore implements PurchaseSessionStore, HoldAtte
   async presence(jti: string, eventId: string, visible: boolean, o?: SeatCallOptions & PresenceTimingOptions): Promise<PresenceResult> {
     assertPresenceArgs(jti, eventId, visible);
     const timing = assertPresenceTiming(o);
+    await this.#returnPausedTime(jti, eventId, o);
     const args = [eventId, visible ? '1' : '0', String(timing.absentGraceMs), String(timing.presenceLeaseMs)];
     const r = await guard(this.redis.evalScript(PRESENCE, [sessionKeys.session(jti)], args, deadlineOf(o)));
     if (!Array.isArray(r) || r.length < 1) throw new Error(`프레즌스 Lua가 모르는 값을 돌려줬다: ${str(r)}`);
     const kind = str(r[0]);
     if (kind === 'GONE') return { kind: 'GONE' };
     if (kind === 'MISMATCH') return { kind: 'MISMATCH' };
-    if (kind === 'LIVE' && r.length >= 2) return { kind: 'LIVE', nextCheckMs: msOf(r[1], 'nextCheck') };
+    if (kind === 'LIVE' && r.length >= 3) return { kind: 'LIVE', nextCheckMs: msOf(r[1], 'nextCheck'), sessionExpiresAtMs: msOf(r[2], 'sel') };
     throw new Error(`프레즌스 Lua가 모르는 결과를 돌려줬다: ${kind}`);
   }
 

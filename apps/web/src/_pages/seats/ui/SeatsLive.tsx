@@ -12,6 +12,7 @@ import type { FromWorker, SeatMapClient } from '@peaket/seatmap';
 import type { PurchaseSigner } from '@peaket/api-client/purchase';
 import Link from 'next/link';
 import { createActor } from 'xstate';
+import { createExpiryCheck, type PresenceHandle } from '@/features/purchase-session/controller';
 import { ORIGINS } from '@/shared/config/origins';
 import { browserClock } from '@/shared/lib/clock';
 import { holdClock, purchaseClock } from '@/shared/lib/hold-clock';
@@ -323,7 +324,7 @@ export function SeatsLive({ eventId }: { eventId: string }) {
   const [openSection, setOpenSection] = useState<OpenSection | null>(null);
   const viewRef = useRef<View | null>(null);
   const sessionRef = useRef<PurchaseSigner | null>(null);
-  const presenceStopRef = useRef<(() => void) | null>(null);
+  const presenceStopRef = useRef<PresenceHandle | null>(null);
   const bookingRef = useRef<Booking | null>(null);
   const [booking, setBooking] = useState<{ value: string; picks: SeatPick[]; notice: BookingNotice | null; limit: number; extended: boolean } | null>(null);
   const [auto, setAuto] = useState<'assigning' | 'done' | AutoFailure | null>(null);
@@ -338,6 +339,8 @@ export function SeatsLive({ eventId }: { eventId: string }) {
   /** 예매 세션 TTL 시한(서버 보정 시각 ms, 25분 + 연장·결제 진입 3분). 홀드와 별개로 항상 흐른다 */
   const [selectionEndsAt, setSelectionEndsAt] = useState<number | null>(null);
   const sessionEndRef = useRef<number | null>(null);
+  /** 마지막으로 읽은 홀드 답의 세션 시한 */
+  const heldDeadlineRef = useRef<number | null>(null);
   /** 남은 시간이 2분 이하일 때 한 번 띄우는 연장 안내 대화상자 */
   const [extendPromptOpen, setExtendPromptOpen] = useState(false);
   const extendPromptedRef = useRef<string | null>(null);
@@ -362,6 +365,7 @@ export function SeatsLive({ eventId }: { eventId: string }) {
     viewRef.current = null;
     setExtendPromptOpen(false);
     extendPromptedRef.current = null;
+    heldDeadlineRef.current = null;
     lastBookingValueRef.current = null;
     let live = true;
     let drawn = false;
@@ -417,9 +421,25 @@ export function SeatsLive({ eventId }: { eventId: string }) {
         }
         return;
       }
+      /** 서버가 준 세션 끝 시각으로 화면 시계와 탭 저장값을 맞춘다(연장·결제 진입 3분, 판매 일시정지로 돌려받은 시간) */
+      const noteSessionEnd = (ms: number) => {
+        if (ms === sessionEndRef.current) return;
+        sessionEndRef.current = ms;
+        writeSelectionDeadline(eventId, adm.admissionToken, ms, sessionStorage);
+        setSelectionEndsAt(ms);
+      };
+      const confirmDeadline = async (session: PurchaseSigner) => {
+        const [shared, { readSessionEnd }] = await Promise.all([import('@/shared/api'), import('@/features/purchase-session/presence')]);
+        const client = shared.browserApiClient();
+        const ms = client ? await readSessionEnd({ eventId, client, session }) : null;
+        if (live && ms !== null) noteSessionEnd(ms);
+      };
       const initialDeadline = selectionDeadlineMs(eventId, adm.admissionToken, sessionStorage, browserClock().now());
       sessionEndRef.current = initialDeadline;
-      if (initialDeadline - browserClock().now() <= CHECKOUT_GRACE_MS) {
+      // 탭을 닫은 동안 판매 일시정지로 시한이 늘었을 수 있다. 끝내기 전에 서버에 한 번 묻는다(ADR-0546)
+      if (initialDeadline - browserClock().now() <= CHECKOUT_GRACE_MS) await confirmDeadline(sessionRef.current!);
+      if (!live) return;
+      if ((sessionEndRef.current ?? 0) - browserClock().now() <= CHECKOUT_GRACE_MS) {
         endedRef.current = true;
         // 다시 들어왔을 때 지난 예매 세션이 이미 끝났거나 결제 진입 몫(3분)만 남았다. 대기실은 서버 세션 만료로 보내므로 여기 온다.
         // 이 세션을 서버에서도 끝내고 대기열로 옮기되, 방금 예매하던 시간이 끝난 것처럼 보이지 않게 다시 입장 글을 보인다(2026-12-21 소유자 피드백)
@@ -429,7 +449,7 @@ export function SeatsLive({ eventId }: { eventId: string }) {
         }
         return;
       }
-      if (live) setSelectionEndsAt(initialDeadline);
+      if (live) setSelectionEndsAt(sessionEndRef.current);
 
       // 회차 요약을 기다리지 않고 그린다(첫 그림 예산 §5.2). 오면 머리와 지도의 등급 차례·글자를 고친다
       const headLoad = loadHead(eventId, abort.signal);
@@ -457,6 +477,9 @@ export function SeatsLive({ eventId }: { eventId: string }) {
           client,
           session: sessionRef.current!,
           refreshToken: api.refreshFanToken,
+          onSessionExpires: (ms) => {
+            if (live) noteSessionEnd(ms);
+          },
           onEnded: () => {
             if (!live) return;
             endedRef.current = true;
@@ -501,10 +524,10 @@ export function SeatsLive({ eventId }: { eventId: string }) {
         const sessionExpiresAt = b.held()?.sessionExpiresAt;
         if (sessionExpiresAt) {
           const ms = Date.parse(sessionExpiresAt);
-          if (Number.isFinite(ms) && ms !== sessionEndRef.current) {
-            sessionEndRef.current = ms;
-            writeSelectionDeadline(eventId, adm.admissionToken, ms, sessionStorage);
-            setSelectionEndsAt(ms);
+          // 같은 홀드 답을 상태가 바뀔 때마다 다시 읽는다. 그사이 서버가 늘려 준 시한을 옛 값으로 되돌리지 않게 새 답만 쓴다
+          if (Number.isFinite(ms) && ms !== heldDeadlineRef.current) {
+            heldDeadlineRef.current = ms;
+            noteSessionEnd(ms);
           }
         }
         const f = b.autoFailure();
@@ -796,13 +819,19 @@ export function SeatsLive({ eventId }: { eventId: string }) {
       setSessionLeft(null);
       return;
     }
+    const checkExpiry = createExpiryCheck({
+      ask: async () => presenceStopRef.current?.checkNow(),
+      deadline: () => sessionEndRef.current,
+      now: () => browserClock().now(),
+      onEnd: () => {
+        endedRef.current = true;
+        setPhase('ended');
+      },
+    });
     const tick = () => {
       const left = Math.max(0, selectionEndsAt - browserClock().now());
       setSessionLeft(left);
-      if (left <= 0) {
-        endedRef.current = true;
-        setPhase('ended');
-      }
+      if (left <= 0) checkExpiry();
     };
     tick();
     const t = setInterval(tick, 1000);
@@ -812,19 +841,25 @@ export function SeatsLive({ eventId }: { eventId: string }) {
   // 좌석 화면으로 돌아왔을 때(뒤로·앞으로 오기, bfcache 복원) 남은 세션이 결제용 3분 안쪽이면 세션을 끝낸다.
   // 홀드 응답으로 시한이 갱신되는 순간에는 발동하지 않는다(이미 좌석 화면에 들어와 있는 경우).
   useEffect(() => {
+    let gone = false;
     const check = () => {
       const adm = readAdmission(eventId, sessionStorage);
       if (!adm) return;
       const deadline = selectionDeadlineMs(eventId, adm.admissionToken, sessionStorage, browserClock().now());
       sessionEndRef.current = deadline;
-      if (deadline - browserClock().now() <= CHECKOUT_GRACE_MS) {
+      if (deadline - browserClock().now() > CHECKOUT_GRACE_MS) return;
+      // 화면을 떠나 있는 동안 판매 일시정지로 시한이 늘었을 수 있다. 끝내기 전에 서버에 한 번 묻는다(ADR-0546)
+      void (async () => {
+        await presenceStopRef.current?.checkNow();
+        if (gone || (sessionEndRef.current ?? 0) - browserClock().now() > CHECKOUT_GRACE_MS) return;
         endedRef.current = true;
         setPhase('ended');
-      }
+      })();
     };
     window.addEventListener('pageshow', check);
     window.addEventListener('popstate', check);
     return () => {
+      gone = true;
       window.removeEventListener('pageshow', check);
       window.removeEventListener('popstate', check);
     };
