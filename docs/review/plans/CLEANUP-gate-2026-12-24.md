@@ -347,7 +347,7 @@
 
 고치기 전에 실패하는 것을 본 시험은 셋이다: 부스 대조의 역할, 관제 명령의 역할 캐시, 로그인 속도 제한. 나머지 결함은 고친 뒤의 통과만 보았다.
 
-Docker 잠금을 잡지 않아 돌리지 않았다. ticket-svc의 여섯과 아래 '새 기기 알림' 묶음은 내용이 바뀌었고, 나머지는 시험 이름만 바뀌었다.
+처음에는 Docker 잠금을 잡지 않아 돌리지 않았다. **2026-12-24 저녁에 아래 파일을 모두 한 파일씩 돌려 통과했다: 123개 파일, 776개 시험**(ops-svc 107개 파일 614개 포함). 코드는 커밋 e22982ea6 기준이다. ticket-svc의 여섯과 아래 '새 기기 알림' 묶음은 내용이 바뀌었고, 나머지는 시험 이름만 바뀌었다.
 
 - `services/ticket-svc`: `test-int/transfer.int.test.ts`, `test-int/scanner-gate.int.test.ts`, `test-int/entry-close.int.test.ts`, `test-int/fraud-lock-race.int.test.ts`, `test-int/entry-freeze.int.test.ts`, `test-int/scanner-fraud-lock.int.test.ts`
 - `services/identity-svc`: `test-int/device-approval.int.test.ts`, `test-int/verification-keys.int.test.ts`, `test-int/admin-designation.int.test.ts`
@@ -384,7 +384,7 @@ KMS 장애로 기기 가명을 만들지 못하면 그동안의 모든 로그인
 
 배포 전에 볼 것:
 
-- core-svc의 Kafka 읽기 권한(`deploy/data/peaket-data.yaml`)에 새 토픽을 더했다. 같은 권한에 `identity.login-methods-changed`·`identity.accounts-merged`·`trade.seats`가 전부터 빠져 있다. 코드는 셋을 한 그룹으로 읽으므로 이대로면 운영에서 알림 소비자가 막힌다. `infra/modules/msk-iam`에는 릴레이 역할과 계정 토픽이 아예 없다. 배포 갈래가 한 번에 맞춰야 한다.
+- core-svc의 Kafka 읽기 권한(`deploy/data/peaket-data.yaml`)에 새 토픽을 더했다. 같은 권한에 `identity.login-methods-changed`·`identity.accounts-merged`·`trade.seats`가 전부터 빠져 있다. 코드는 셋을 한 그룹으로 읽으므로 이대로면 운영에서 알림 소비자가 막힌다. FIX-kafka-acl(e22982ea6)이 모든 서비스를 견줘 채웠다([보고](FIX-kafka-acl-2026-12-24.md)).
 - 배포는 core-svc 먼저, identity-svc 나중이다.
 
 ## 9. 합칠 때 주의할 점
