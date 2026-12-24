@@ -60,7 +60,7 @@ export class HttpCoreCompliance implements ComplianceCore {
         typeof x === 'object' &&
         x !== null &&
         typeof x.reviewId === 'string' &&
-        (x.reason === 'NOTICE' || x.reason === 'SAME_CONTENT') &&
+        (x.reason === 'NOTICE' || x.reason === 'SAME_CONTENT' || x.reason === 'SAME_AUTHOR') &&
         typeof x.fingerprint === 'string' &&
         typeof x.hiddenAt === 'string' &&
         (x.restoredAt === null || typeof x.restoredAt === 'string')

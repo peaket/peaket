@@ -23,6 +23,7 @@ import {
   type ReviewView,
   type ReviewWriteInput,
   reviewView,
+  sameShow,
   summaryOf,
   type TakedownRecord,
   validateReport,
@@ -220,6 +221,8 @@ export class Reviews {
       }
       if (written.replayedRef) return this.#replayReview(written.replayedRef, accountId);
       if (hidden) await this.d.store.insertTakedown(this.#takedown(id, 'SAME_CONTENT', fingerprint, now));
+      // 통보로 가려진 글이 있는 사람이 같은 공연에 새로 쓴 후기도 가린다(ADR-0548)
+      if (!hidden && (await this.#hideForAuthor(accountId, e.eventId, id, now))) return reviewView((await this.d.store.findReview(id))!, accountId, false, new Date(e.rounds.get(e.eventId) ?? e.startsAtMs).toISOString(), (await this.#imagesOf([id])).get(id) ?? [])!;
       const views = (await this.#imagesOf([id])).get(id) ?? [];
       return reviewView(review, accountId, false, new Date(e.rounds.get(e.eventId) ?? e.startsAtMs).toISOString(), views)!;
     });
@@ -230,7 +233,7 @@ export class Reviews {
       const r = await this.#mine(reviewId, accountId);
       const takedowns = await this.d.store.takedownsByReview(reviewId);
       // 통보·불법 촬영물 확인 중 가림이 살아 있으면 고치지 못한다. 고치면 상태가 VISIBLE로 돌아가 가림을 우회한다(구현 리뷰 IR-07)
-      const held = takedowns.some((t) => t.restoredAtMs === undefined && (t.reason === 'NOTICE' || t.reason === 'FILMING_HOLD'));
+      const held = takedowns.some((t) => t.restoredAtMs === undefined && (t.reason === 'NOTICE' || t.reason === 'SAME_AUTHOR' || t.reason === 'FILMING_HOLD'));
       if (r.notice !== undefined || held) throw hiddenByHold();
       const { rating, body, images } = validateReviewWrite(input);
       const fingerprint = contentFingerprint(body);
@@ -247,6 +250,7 @@ export class Reviews {
       const same = takedowns.filter((t) => t.reason === 'SAME_CONTENT' && t.restoredAtMs === undefined);
       if (hidden && same.length === 0) await this.d.store.insertTakedown(this.#takedown(reviewId, 'SAME_CONTENT', fingerprint, now));
       if (!hidden && same.length > 0) await this.d.store.restoreTakedowns(reviewId, now);
+      if (!hidden) await this.#hideForAuthor(accountId, r.eventId, reviewId, now);
       const updated = (await this.d.store.findReview(reviewId))!;
       const e = await this.#event(updated.eventId);
       const views = (await this.#imagesOf([reviewId])).get(reviewId) ?? [];
@@ -387,8 +391,56 @@ export class Reviews {
       for (const reviewId of input.reviewIds) if (!UUID.test(reviewId)) throw new ReviewProblem('review-invalid', 422, '후기 ID가 올바르지 않습니다');
       // 후기 갱신·조치 기록·지문 등록을 저장소 한 트랜잭션으로 묶고, 같은 통보·후기는 다시 적용하지 않는다
       const { applied } = await this.d.store.applyNoticeTakedown({ reviewIds: input.reviewIds, noticeId: input.noticeId, nowMs: now });
+      await this.#hideAuthorsOtherReviews(input.noticeId, now);
       return { noticeId: input.noticeId, applied, skipped: input.reviewIds.length - applied, deadlineAt: new Date(deadline).toISOString() };
     });
+  }
+
+  /**
+   * 통보받은 게시물의 글쓴이가 쓴 다른 후기 가운데 공연명·공연 날짜·출연자 하나가 같은 것을 가린다(고시 제2026-53호 제3조, POL-024, ADR-0548).
+   * 다시 부르면 남은 것만 가리고, 알림과 확인 건은 같은 키라 겹치지 않는다
+   */
+  async #hideAuthorsOtherReviews(noticeId: string, now: number): Promise<void> {
+    const direct = (await this.d.store.takedownsByNotice(noticeId)).filter((t) => t.reason === 'NOTICE' && t.restoredAtMs === undefined);
+    const noticed = (await Promise.all(direct.map((t) => this.d.store.findReview(t.reviewId)))).filter((r) => r !== undefined && r.status !== 'DELETED') as ReviewRecord[];
+    for (const accountId of new Set(noticed.map((r) => r.accountId))) {
+      const own = noticed.filter((r) => r.accountId === accountId);
+      const others = await this.d.store.visibleReviewsByAccount(accountId);
+      const facts = await this.d.events.showFacts([...own, ...others].map((r) => r.eventId));
+      const targets = others.filter((o) => own.some((n) => this.#sameShow(facts, n.eventId, o.eventId)));
+      if (targets.length > 0) await this.d.store.hideSameAuthor({ noticeId, reviewIds: targets.map((r) => r.reviewId), nowMs: now });
+    }
+    for (const t of await this.d.store.takedownsByNotice(noticeId)) {
+      if (t.restoredAtMs !== undefined) continue;
+      const r = await this.d.store.findReview(t.reviewId);
+      if (r && r.status === 'HIDDEN') await this.#noticeHidden(r, noticeId, t.reason === 'SAME_AUTHOR' ? 'NOTICE_SAME_AUTHOR' : 'NOTICE_HIDDEN', now);
+    }
+  }
+
+  /** 지금 살아 있는 통보가 걸린 글쓴이가 같은 공연에 쓴 후기 하나를 가린다. 가렸으면 참 */
+  async #hideForAuthor(accountId: string, eventId: string, reviewId: string, now: number): Promise<boolean> {
+    const notices = await this.d.store.activeNoticesByAuthor(accountId);
+    if (notices.length === 0) return false;
+    const facts = await this.d.events.showFacts([eventId, ...notices.map((n) => n.eventId)]);
+    for (const n of notices) {
+      if (!this.#sameShow(facts, n.eventId, eventId)) continue;
+      if ((await this.d.store.hideSameAuthor({ noticeId: n.noticeId, reviewIds: [reviewId], nowMs: now })) === 0) continue;
+      await this.#noticeHidden((await this.d.store.findReview(reviewId))!, n.noticeId, 'NOTICE_SAME_AUTHOR', now);
+      return true;
+    }
+    return false;
+  }
+
+  #sameShow(facts: Awaited<ReturnType<ReviewEventDirectory['showFacts']>>, a: string, b: string): boolean {
+    const x = facts.get(a);
+    const y = facts.get(b);
+    return a === b || (x !== undefined && y !== undefined && sameShow(x, y));
+  }
+
+  /** 글쓴이에게 알리고, 자동으로 가린 다른 후기는 사람이 확인할 건으로 올린다 */
+  async #noticeHidden(r: ReviewRecord, noticeId: string, action: 'NOTICE_HIDDEN' | 'NOTICE_SAME_AUTHOR', now: number): Promise<void> {
+    await this.d.notifier.moderationApplied(r, action, noticeId);
+    if (action === 'NOTICE_SAME_AUTHOR') await this.d.cases.request({ kind: 'CONTENT_REPORT', targetId: r.reviewId, dueAtMs: now + 3 * DAY_MS, reportId: `${noticeId}:${r.reviewId}`, category: 'NOTICE_SAME_AUTHOR', createdAtMs: now });
   }
 
   /** 법정 통보 철회: 그 통보의 NOTICE와 같은 지문의 SAME_CONTENT를 한 트랜잭션으로 되살린다(C-T22) */
@@ -398,7 +450,12 @@ export class Reviews {
       const text = normalizeText(reason);
       if (graphemes(text).length === 0) throw new ReviewProblem('notice-invalid', 422, '통보 철회 사유를 적어 주세요');
       if (graphemes(text).length > 2000) throw new ReviewProblem('notice-invalid', 422, '통보 철회 사유는 2,000자까지 쓸 수 있습니다');
+      const before = (await this.d.store.takedownsByNotice(noticeId)).filter((t) => t.restoredAtMs === undefined);
       const out = await (this.d.store as ReviewStore & NoticeWithdrawStore).withdrawNotice(noticeId, this.d.clock.now());
+      for (const t of before) {
+        const r = await this.d.store.findReview(t.reviewId);
+        if (r?.status === 'VISIBLE') await this.d.notifier.moderationApplied(r, 'NOTICE_WITHDRAWN', text);
+      }
       return { noticeId, ...out };
     });
   }
@@ -406,19 +463,21 @@ export class Reviews {
   /** 조치 결과서(C-T22): 통보 하나의 NOTICE와 같은 지문의 SAME_CONTENT를 싣는다(공개 계약 아님) */
   async noticeReport(noticeId: string): Promise<{
     noticeId: string;
-    reviews: readonly { reviewId: string; reason: 'NOTICE' | 'SAME_CONTENT'; fingerprint: string; hiddenAt: string; restoredAt: string | null }[];
-    counts: { notice: number; sameContent: number; restored: number; activeSameContent: number };
+    reviews: readonly { reviewId: string; reason: 'NOTICE' | 'SAME_CONTENT' | 'SAME_AUTHOR'; fingerprint: string; hiddenAt: string; restoredAt: string | null }[];
+    counts: { notice: number; sameContent: number; sameAuthor: number; restored: number; activeSameContent: number };
   }> {
     return guard(async () => {
       if (!UUID.test(noticeId)) throw new ReviewProblem('not-found', 404, '찾을 수 없습니다');
-      const direct = (await this.d.store.takedownsByNotice(noticeId)).filter((t) => t.reason === 'NOTICE');
+      const ofNotice = await this.d.store.takedownsByNotice(noticeId);
+      const direct = ofNotice.filter((t) => t.reason === 'NOTICE');
+      const author = ofNotice.filter((t) => t.reason === 'SAME_AUTHOR');
       if (direct.length === 0) throw new ReviewProblem('not-found', 404, '찾을 수 없습니다');
       const fingerprints = [...new Set(direct.map((t) => t.contentFingerprint))];
       const same = (await this.d.store.takedownsByFingerprints(fingerprints)).filter((t) => t.reason === 'SAME_CONTENT');
-      const rows = [...direct, ...same]
+      const rows = [...direct, ...same, ...author]
         .map((t) => ({
           reviewId: t.reviewId,
-          reason: t.reason as 'NOTICE' | 'SAME_CONTENT',
+          reason: t.reason as 'NOTICE' | 'SAME_CONTENT' | 'SAME_AUTHOR',
           fingerprint: t.contentFingerprint,
           hiddenAt: new Date(t.hiddenAtMs).toISOString(),
           restoredAt: t.restoredAtMs === undefined ? null : new Date(t.restoredAtMs).toISOString(),
@@ -430,6 +489,7 @@ export class Reviews {
         counts: {
           notice: direct.length,
           sameContent: same.length,
+          sameAuthor: author.length,
           restored: rows.filter((r) => r.restoredAt !== null).length,
           activeSameContent: same.filter((t) => t.restoredAtMs === undefined).length,
         },

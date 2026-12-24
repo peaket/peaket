@@ -25,7 +25,7 @@ export const OpsReviewDetail = zod.object({
   "status": zod.enum(['VISIBLE', 'HIDDEN', 'DELETED']).optional(),
   "notice": zod.enum(['RIGHTS_TEMP', 'POLICY']).optional(),
   "noticeUntil": zod.iso.datetime({"offset":true}).optional(),
-  "takedownReason": zod.enum(['NOTICE', 'SAME_CONTENT', 'RIGHTS_TEMP', 'POLICY', 'FILMING_HOLD']).optional().describe('지금 살아 있는 가림 조치의 종류. 신고 처리 공시는 notice에 있고, 법정 통보·같은 내용·불법 촬영물 확인 중은 이 값으로 구분한다(F-07-10)'),
+  "takedownReason": zod.enum(['NOTICE', 'SAME_CONTENT', 'SAME_AUTHOR', 'RIGHTS_TEMP', 'POLICY', 'FILMING_HOLD']).optional().describe('지금 살아 있는 가림 조치의 종류. 신고 처리 공시는 notice에 있고, 법정 통보·같은 내용·불법 촬영물 확인 중은 이 값으로 구분한다(F-07-10)'),
   "authorDisplay": zod.string().optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional(),
   "edited": zod.boolean().optional(),

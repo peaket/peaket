@@ -105,6 +105,8 @@ test('OPS-07 [ASVS v5.0.0-2.2.3] 역할·상태·가림 사유별로 할 수 있
   assert.deepEqual(live.reviewActionsFor({ ...base, review: { ...base.review, status: 'HIDDEN', notice: undefined, noticeUntil: undefined, takedownReason: 'FILMING_HOLD' } }, 'cs_agent'), ['RELEASE']);
   assert.deepEqual(live.reviewActionsFor({ ...base, review: { ...base.review, status: 'HIDDEN', notice: undefined, noticeUntil: undefined, takedownReason: 'NOTICE' } }, 'cs_agent'), []);
   assert.deepEqual(live.reviewActionsFor({ ...base, review: { ...base.review, status: 'HIDDEN', notice: undefined, noticeUntil: undefined, takedownReason: 'SAME_CONTENT' } }, 'cs_agent'), []);
+  // 통보받은 글쓴이의 다른 후기는 사람이 확인해 되돌릴 수 있다(ADR-0548)
+  assert.deepEqual(live.reviewActionsFor({ ...base, review: { ...base.review, status: 'HIDDEN', notice: undefined, noticeUntil: undefined, takedownReason: 'SAME_AUTHOR' } }, 'cs_agent'), ['RELEASE']);
   assert.deepEqual(live.reviewActionsFor({ ...base, review: { ...base.review, status: 'HIDDEN', notice: undefined, noticeUntil: undefined, takedownReason: undefined } }, 'cs_agent'), []);
   assert.deepEqual(live.reviewActionsFor(base, 'viewer'), []);
   assert.deepEqual(live.reviewActionsFor(base, 'operator'), []);

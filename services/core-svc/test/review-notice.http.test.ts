@@ -71,12 +71,12 @@ afterAll(async () => {
   else process.env.PEAKET_INTERNAL_TOKEN = originalToken;
 });
 
-function seed(o: { startsAt?: Date; saleReview?: SaleReview; saleApprovedAt?: Date | null } = {}): { eventId: string; productionId: string } {
+function seed(o: { title?: string; startsAt?: Date; saleReview?: SaleReview; saleApprovedAt?: Date | null } = {}): { eventId: string; productionId: string } {
   const p: Production = {
     id: randomUUID(),
     promoterId: PROMOTER,
     placeId: randomUUID(),
-    title: '겨울 콘서트',
+    title: o.title ?? '겨울 콘서트',
     genre: '콘서트',
     saleReview: o.saleReview ?? 'APPROVED',
     saleApprovedAt: o.saleApprovedAt ?? new Date('2026-11-01T00:00:00Z'),
@@ -158,6 +158,52 @@ describe('법정 통보 내부 경로', () => {
     expect(again.statusCode).toBe(200);
     expect(JSON.parse(again.payload)).toMatchObject({ applied: 0, skipped: 2 });
     expect((await store.takedownsByReview(a)).filter((t) => t.reason === 'NOTICE')).toHaveLength(1);
+  });
+
+  // 고시 제2026-53호 제3조: 통보받은 게시물의 작성자가 쓴 글이고 공연명·공연 날짜·출연자 가운데 하나가 같은 글(ADR-0548)
+  test('NTC-06 [C-T22] 통보받은 글쓴이의 다른 후기 가운데 공연명이나 날짜가 같은 것만 가리고, 글쓴이 알림과 사람 확인 건을 남긴다', async () => {
+    const author = randomUUID();
+    const noticed = seed();
+    const sameTitle = seed({ startsAt: new Date('2025-11-01T10:00:00Z') });
+    const sameDate = seed({ title: '다른 공연 가' });
+    const unrelated = seed({ title: '다른 공연 나', startsAt: new Date('2025-10-01T10:00:00Z') });
+    const target = await makeReview(noticed.eventId, author, '통보받은 글의 본문입니다. 여덟 글자 넘게.');
+    const byTitle = await makeReview(sameTitle.eventId, author, '공연명이 같은 다른 회차 후기입니다.');
+    const byDate = await makeReview(sameDate.eventId, author, '날짜가 같은 다른 공연 후기입니다.');
+    const other = await makeReview(unrelated.eventId, author, '공연도 날짜도 다른 후기입니다. 그대로.');
+    const stranger = await makeReview(noticed.eventId, randomUUID(), '같은 공연에 다른 사람이 쓴 후기입니다.');
+    const noticeId = randomUUID();
+    const before = cases.requests.length;
+    expect(JSON.parse((await notice(applyBody(noticeId, [target]))).payload)).toMatchObject({ applied: 1 });
+    for (const id of [byTitle, byDate]) {
+      expect((await store.findReview(id))!.status).toBe('HIDDEN');
+      expect(await store.takedownsByReview(id)).toMatchObject([{ reason: 'SAME_AUTHOR', noticeId }]);
+    }
+    for (const id of [other, stranger]) expect((await store.findReview(id))!.status).toBe('VISIBLE');
+    expect(cases.requests.slice(before).map((c) => [c.kind, c.targetId, c.category]).sort()).toEqual([['CONTENT_REPORT', byTitle, 'NOTICE_SAME_AUTHOR'], ['CONTENT_REPORT', byDate, 'NOTICE_SAME_AUTHOR']].sort());
+    expect(notifier.moderated.filter((m) => [target, byTitle, byDate].includes(m.reviewId)).map((m) => [m.reviewId, m.action]).sort()).toEqual([[target, 'NOTICE_HIDDEN'], [byTitle, 'NOTICE_SAME_AUTHOR'], [byDate, 'NOTICE_SAME_AUTHOR']].sort());
+    expect(JSON.parse((await noticeReport(noticeId)).payload)).toMatchObject({ counts: { notice: 1, sameAuthor: 2 } });
+
+    // 사람이 무관하다고 되돌린 후기는 같은 통보로 다시 가리지 않는다
+    expect((await moderation(byDate, 'RELEASE', '암표와 관계없는 감상평입니다')).statusCode).toBe(200);
+    await notice(applyBody(noticeId, [target]));
+    expect((await store.findReview(byDate))!.status).toBe('VISIBLE');
+
+    // 통보가 철회되면 함께 되돌리고 글쓴이에게 알린다
+    expect((await withdraw(noticeId, { reason: '통보 철회' })).statusCode).toBe(200);
+    expect((await store.findReview(byTitle))!.status).toBe('VISIBLE');
+    expect(notifier.moderated.filter((m) => m.action === 'NOTICE_WITHDRAWN').map((m) => m.reviewId)).toEqual(expect.arrayContaining([target, byTitle]));
+  });
+
+  test('NTC-07 [C-T22] 통보가 살아 있는 동안 그 글쓴이가 같은 공연에 새로 쓴 후기도 가린다', async () => {
+    const author = randomUUID();
+    const target = await makeReview(seed({ title: '봄 콘서트' }).eventId, author, '통보받을 글의 본문입니다. 열 글자 이상.');
+    const noticeId = randomUUID();
+    await notice(applyBody(noticeId, [target]));
+    const later = await makeReview(seed({ title: '봄  콘서트', startsAt: new Date('2025-09-01T10:00:00Z') }).eventId, author, '다시 올린 다른 내용의 후기입니다.');
+    expect((await store.findReview(later))!.status).toBe('HIDDEN');
+    await withdraw(noticeId, { reason: '통보 철회' });
+    expect((await store.findReview(later))!.status).toBe('VISIBLE');
   });
 
   test('NTC-02 [C-T22][ASVS v5.0.0-2.2.3] 같은 내용 지문으로 새 후기를 쓰면 바로 HIDDEN이 되고, 조치 결과서에 SAME_CONTENT로 나온다', async () => {

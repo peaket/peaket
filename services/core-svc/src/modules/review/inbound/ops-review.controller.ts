@@ -15,7 +15,7 @@ const ReviewRecordSchema = z
     status: z.enum(['VISIBLE', 'HIDDEN', 'DELETED']),
     notice: z.enum(['RIGHTS_TEMP', 'POLICY']).optional(),
     noticeUntil: z.string().optional(),
-    takedownReason: z.enum(['NOTICE', 'SAME_CONTENT', 'RIGHTS_TEMP', 'POLICY', 'FILMING_HOLD']).optional(),
+    takedownReason: z.enum(['NOTICE', 'SAME_CONTENT', 'SAME_AUTHOR', 'RIGHTS_TEMP', 'POLICY', 'FILMING_HOLD']).optional(),
     authorDisplay: z.string(),
     createdAt: z.string(),
     edited: z.boolean(),

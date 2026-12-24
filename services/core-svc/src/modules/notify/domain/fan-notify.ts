@@ -47,6 +47,7 @@ export type FanNoticeKind =
   | 'TICKET_RETURNED'
   | 'TRANSFER_WEAK_REAUTH'
   | 'INQUIRY_REPLIED'
+  | 'REVIEW_MODERATED'
   | 'OPEN_LOBBY'
   | 'OPEN_VERIFY'
   | 'CANCELLATION_ALERT'
@@ -214,6 +215,7 @@ export const FAN_NOTICE_KINDS: readonly FanNoticeKind[] = [
   'TICKET_RETURNED',
   'TRANSFER_WEAK_REAUTH',
   'INQUIRY_REPLIED',
+  'REVIEW_MODERATED',
   'OPEN_LOBBY',
   'OPEN_VERIFY',
   'CANCELLATION_ALERT',
@@ -283,6 +285,8 @@ const VARS_ALLOWED: Record<FanNoticeKind, readonly string[]> = {
   TRANSFER_WEAK_REAUTH: ['type', 'offerId', 'ticketId', 'party', 'reason', 'url'],
   // 문의 답변·진행 경과: 접수 번호와 문의 상세 링크만. 제목·본문 원문은 싣지 않는다(notify §4.14)
   INQUIRY_REPLIED: ['replyKind', 'number', 'url'],
+  // 후기 가림·되돌림: 본문·신고자·통보 기관은 싣지 않는다(POL-044 ④)
+  REVIEW_MODERATED: ['action', 'url'],
   OPEN_LOBBY: ['title', 'body', 'url'],
   OPEN_VERIFY: ['title', 'body', 'url'],
   CANCELLATION_ALERT: ['title', 'body', 'url', 'eventTitle', 'startsAt'],
@@ -506,6 +510,10 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
         url: safeUrl(text('url')) ?? '/help/inquiries',
       };
     }
+    case 'REVIEW_MODERATED':
+      return text('action') === 'RESTORED'
+        ? { title: '후기가 다시 보입니다', body: '가렸던 후기를 다시 보이게 했습니다.', url: '/help/inquiries' }
+        : { title: '쓰신 후기를 가렸습니다', body: '신고 처리나 관계 기관의 통보에 따른 조치입니다. 조치가 맞지 않으면 고객 문의의 "게시물 조치 이의"로 알려 주세요.', url: safeUrl(text('url')) ?? '/help/inquiries/new' };
     case 'OPEN_LOBBY':
       return { title: text('title') ?? '대기실이 열렸습니다', body: text('body') ?? '공연 상세에서 대기실에 들어가세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
     case 'OPEN_VERIFY':

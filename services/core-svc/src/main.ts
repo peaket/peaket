@@ -69,6 +69,7 @@ import {
   FAN_PROFILE,
   GrpcReviewEligibility,
   HttpReviewCaseSink,
+  IntakeReviewNotifier,
   REVIEW_CASE_SINK,
   REVIEW_ELIGIBILITY,
   REVIEW_EVENT_DIRECTORY,
@@ -404,6 +405,8 @@ imageJobWorker.start(500);
 const REQUEST_TIMEOUT_MS = 100_000;
 let grpc: Awaited<ReturnType<typeof startGrpcServer>> | undefined;
 // 명령 9 플래그(F-02-5): createService 뒤에 켜는 제어 소비의 저장소를 지연 접근으로 넘긴다(계획 8.4)
+// 후기 조치 알림(POL-044 ④). 알림 접수는 앱이 만들어진 뒤 붙인다
+const reviewNotifier = new IntakeReviewNotifier();
 const reviewSettings: Pick<SettingsStore, 'get'> = { get: (key) => controlSync?.sync.settings.get(key) };
 const service = await createService({
   name: SERVICE,
@@ -423,6 +426,7 @@ const service = await createService({
     ...(partnerTodo.sources ? { partnerTodoSources: partnerTodo.sources } : {}),
     media: { imageOrigin, processing: imageProcessing, store: imageObjectStore, seatmap: seatmapParser, publicFiles, memberCodes, eligibilityCopy, pseudonym, eligibilityFileMac, eligibilityMetrics, templates },
     review: {
+      notifier: reviewNotifier,
       eligibility: reviewEligibility,
       fanProfile,
       settings: reviewSettings,
@@ -481,6 +485,7 @@ const service = await createService({
 serviceLogger = service.logger;
 // support의 답변·진행 경과 알림을 notify 모듈의 같은 서비스 입구에 잇는다(모듈 사이는 main 조립에서만 잇는다).
 // gRPC SupportCaseService가 뜨기 전에 붙여야 첫 답변부터 알림이 나간다.
+reviewNotifier.attach(service.app.get(NotificationIntake));
 service.app.get(SupportCases).attachNotifier(new IntakeInquiryReplyNotifier(service.app.get(NotificationIntake)));
 // 부정 예매 소명·조치 알림(notify §4.5, ADR-0558): 사본을 받을 때 적고, 소명 화면을 연 것을 전달로 남긴다
 const fraudAppealNotices = service.app.get(FraudAppealNotices);

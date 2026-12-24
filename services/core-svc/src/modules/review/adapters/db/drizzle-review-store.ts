@@ -502,6 +502,42 @@ export class DrizzleReviewStore implements ReviewStore {
     });
   }
 
+  async visibleReviewsByAccount(accountId: string): Promise<readonly ReviewRecord[]> {
+    const rows = await this.database.db.select().from(review).where(and(eq(review.accountId, accountId), eq(review.status, 'VISIBLE')));
+    return Promise.all(rows.map((r) => this.#withProduction(r)));
+  }
+
+  async activeNoticesByAuthor(accountId: string): Promise<readonly { noticeId: string; eventId: string }[]> {
+    const r = await this.database.db.execute(sql`
+      select t.notice_id::text as notice_id, r.event_id::text as event_id
+        from review r join takedown_action t on t.review_id = r.id
+       where r.account_id = ${accountId}::uuid and t.reason = 'NOTICE' and t.restored_at is null and t.notice_id is not null
+       order by t.hidden_at`);
+    return (r.rows as { notice_id: string; event_id: string }[]).map((x) => ({ noticeId: x.notice_id, eventId: x.event_id }));
+  }
+
+  async hideSameAuthor(i: { noticeId: string; reviewIds: readonly string[]; nowMs: number }): Promise<number> {
+    return this.database.transaction(async (tx) => {
+      // 통보 행을 잠가 동시에 온 철회와 차례를 맞춘다. 이미 철회됐으면 가리지 않는다
+      const alive = await tx.execute(sql`select 1 from takedown_action where notice_id = ${i.noticeId}::uuid and reason = 'NOTICE' and restored_at is null limit 1 for update`);
+      if (!alive.rows[0]) return 0;
+      let hidden = 0;
+      for (const reviewId of i.reviewIds) {
+        const found = await tx.execute(sql`select content_fingerprint from review where id = ${reviewId}::uuid and status = 'VISIBLE' for update`);
+        const r = found.rows[0] as { content_fingerprint: string } | undefined;
+        if (!r) continue;
+        const added = await tx.execute(sql`
+          insert into takedown_action (id, notice_id, review_id, reason, content_fingerprint, hidden_at)
+          values (${randomUUID()}::uuid, ${i.noticeId}::uuid, ${reviewId}::uuid, 'SAME_AUTHOR', ${r.content_fingerprint}, ${new Date(i.nowMs)}::timestamptz)
+          on conflict do nothing returning id`);
+        if (!added.rows[0]) continue;
+        await tx.execute(sql`update review set status = 'HIDDEN', notice = null, notice_until = null, updated_at = ${new Date(i.nowMs)}::timestamptz where id = ${reviewId}::uuid`);
+        hidden += 1;
+      }
+      return hidden;
+    });
+  }
+
   async withdrawNotice(noticeId: string, nowMs: number): Promise<NoticeWithdrawResult> {
     return this.database.transaction(async (tx) => {
       const direct = await tx.execute(sql`
@@ -531,7 +567,12 @@ export class DrizzleReviewStore implements ReviewStore {
         sameReviews = (same.rows as { review_id: string }[]).map((r) => r.review_id);
         sameContentRestored = sameReviews.length;
       }
-      const affected = [...new Set([...rows.map((r) => r.review_id), ...sameReviews])];
+      // 그 통보 때문에 가린 같은 글쓴이의 다른 후기도 함께 되살린다(ADR-0548)
+      const author = await tx.execute(sql`
+        update takedown_action set restored_at = ${new Date(nowMs)}::timestamptz
+         where notice_id = ${noticeId}::uuid and reason = 'SAME_AUTHOR' and restored_at is null
+         returning review_id::text as review_id`);
+      const affected = [...new Set([...rows.map((r) => r.review_id), ...sameReviews, ...(author.rows as { review_id: string }[]).map((r) => r.review_id)])];
       let restored = 0;
       if (affected.length > 0) {
         const upd = await tx.execute(sql`

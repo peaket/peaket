@@ -1,7 +1,8 @@
-// 운영 회차·공연 읽기(core DB의 event·production). 후기 모듈은 이 두 표만 읽는다.
+// 운영 회차·공연 읽기(core DB의 event·production). 후기 모듈은 이 두 표와 출연자 연결(production_artist)만 읽는다.
 import type { Database } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import type { ReviewEvent, ReviewEventDirectory } from '../../domain/ports.js';
+import { kstDateOf, type ShowFacts } from '../../domain/review.js';
 
 type Row = { event_id: string; production_id: string; starts_at: Date; ends_at: Date; status: string; sale_review: string; sale_approved_at: Date | null };
 
@@ -29,5 +30,14 @@ export class DrizzleReviewEventDirectory implements ReviewEventDirectory {
       saleApprovedAtMs: r.sale_approved_at ? new Date(r.sale_approved_at).getTime() : null,
       rounds: rounds.map((x) => ({ eventId: x.event_id, startsAtMs: new Date(x.starts_at).getTime() })),
     };
+  }
+  async showFacts(eventIds: readonly string[]): Promise<ReadonlyMap<string, ShowFacts>> {
+    if (eventIds.length === 0) return new Map();
+    const result = await this.database.db.execute(sql`
+      select e.id::text as id, p.title, e.starts_at,
+             coalesce((select array_agg(a.artist_id::text) from production_artist a where a.production_id = p.id), '{}') as performers
+        from event e join production p on p.id = e.production_id
+       where e.id = any(${sql.param([...new Set(eventIds)])}::uuid[])`);
+    return new Map((result.rows as { id: string; title: string; starts_at: Date | string; performers: string[] }[]).map((r) => [r.id, { title: r.title, date: kstDateOf(new Date(r.starts_at).getTime()), performers: r.performers }]));
   }
 }

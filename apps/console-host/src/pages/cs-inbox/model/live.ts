@@ -585,7 +585,7 @@ export interface ReviewDetail {
     status: 'VISIBLE' | 'HIDDEN';
     notice?: 'RIGHTS_TEMP' | 'POLICY';
     noticeUntil?: string;
-    takedownReason?: 'NOTICE' | 'SAME_CONTENT' | 'RIGHTS_TEMP' | 'POLICY' | 'FILMING_HOLD';
+    takedownReason?: 'NOTICE' | 'SAME_CONTENT' | 'SAME_AUTHOR' | 'RIGHTS_TEMP' | 'POLICY' | 'FILMING_HOLD';
     authorDisplay?: string;
     createdAt?: string;
     edited?: boolean;
@@ -600,7 +600,7 @@ export interface ReviewDetail {
 
 const REVIEW_UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NOTICES = new Set(['RIGHTS_TEMP', 'POLICY']);
-const TAKEDOWN_REASONS = new Set(['NOTICE', 'SAME_CONTENT', 'RIGHTS_TEMP', 'POLICY', 'FILMING_HOLD']);
+const TAKEDOWN_REASONS = new Set(['NOTICE', 'SAME_CONTENT', 'SAME_AUTHOR', 'RIGHTS_TEMP', 'POLICY', 'FILMING_HOLD']);
 const str = (v: unknown): string | undefined => (typeof v === 'string' ? v : undefined);
 const num = (v: unknown): number | undefined => (typeof v === 'number' && Number.isFinite(v) ? v : undefined);
 
@@ -668,7 +668,8 @@ export function reviewActionsFor(detail: ReviewDetail, role: string): ReviewActi
   if (role !== 'cs_agent' && role !== 'cs_lead') return [];
   if (detail.review.status === 'VISIBLE') return detail.summary.total > 0 ? ['NO_ACTION', 'TEMP_BLOCK', 'BLOCK'] : ['TEMP_BLOCK'];
   if (detail.review.notice === 'RIGHTS_TEMP' || detail.review.notice === 'POLICY') return ['RELEASE'];
-  if (detail.review.takedownReason === 'FILMING_HOLD') return ['RELEASE'];
+  // 통보받은 글쓴이의 다른 후기는 자동으로 가린 것이라 사람이 보고 무관하면 되돌린다(ADR-0548)
+  if (detail.review.takedownReason === 'FILMING_HOLD' || detail.review.takedownReason === 'SAME_AUTHOR') return ['RELEASE'];
   return [];
 }
 

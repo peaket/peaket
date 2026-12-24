@@ -179,7 +179,8 @@ export interface ComplianceNoticeReport {
   readonly noticeId: string;
   readonly reviews: readonly {
     readonly reviewId: string;
-    readonly reason: 'NOTICE' | 'SAME_CONTENT';
+    /** SAME_AUTHOR는 통보받은 글쓴이의 다른 후기 가운데 같은 공연의 것(ADR-0548) */
+    readonly reason: 'NOTICE' | 'SAME_CONTENT' | 'SAME_AUTHOR';
     readonly fingerprint: string;
     readonly hiddenAt: string;
     readonly restoredAt: string | null;

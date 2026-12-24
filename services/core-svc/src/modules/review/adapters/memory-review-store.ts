@@ -271,6 +271,32 @@ export class MemoryReviewStore implements ReviewStore {
     return { applied };
   }
 
+  async visibleReviewsByAccount(accountId: string): Promise<readonly ReviewRecord[]> {
+    return [...this.reviews.values()].filter((r) => r.accountId === accountId && r.status === 'VISIBLE').map((r) => ({ ...r }));
+  }
+
+  async activeNoticesByAuthor(accountId: string): Promise<readonly { noticeId: string; eventId: string }[]> {
+    return [...this.takedowns.values()].flatMap((t) => {
+      const r = this.reviews.get(t.reviewId);
+      return t.reason === 'NOTICE' && t.restoredAtMs === undefined && t.noticeId !== undefined && r?.accountId === accountId ? [{ noticeId: t.noticeId, eventId: r.eventId }] : [];
+    });
+  }
+
+  async hideSameAuthor(i: { noticeId: string; reviewIds: readonly string[]; nowMs: number }): Promise<number> {
+    if (![...this.takedowns.values()].some((t) => t.noticeId === i.noticeId && t.reason === 'NOTICE' && t.restoredAtMs === undefined)) return 0;
+    let hidden = 0;
+    for (const reviewId of i.reviewIds) {
+      const r = this.reviews.get(reviewId);
+      if (!r || r.status !== 'VISIBLE' || r.contentFingerprint === null) continue;
+      if ([...this.takedowns.values()].some((t) => t.noticeId === i.noticeId && t.reviewId === reviewId)) continue;
+      const takedownId = randomUUID();
+      this.takedowns.set(takedownId, { takedownId, noticeId: i.noticeId, reviewId, reason: 'SAME_AUTHOR', contentFingerprint: r.contentFingerprint, hiddenAtMs: i.nowMs });
+      this.reviews.set(reviewId, { ...r, status: 'HIDDEN', notice: undefined, noticeUntilMs: undefined, updatedAtMs: i.nowMs });
+      hidden += 1;
+    }
+    return hidden;
+  }
+
   /** 그 계정의 후기를 상태와 관계없이 모두 파기 칸대로(바꾼 행 수) */
   #purgeAccount(accountId: string, nowMs: number): number {
     let purged = 0;
@@ -499,6 +525,11 @@ function withdrawMemoryNotice(this: MemoryReviewStore, noticeId: string, nowMs: 
     sameContentRestored += 1;
   }
   const affected = new Set([...direct.map((t) => t.reviewId), ...[...this.takedowns.values()].filter((t) => fingerprints.has(t.contentFingerprint) && t.reason === 'SAME_CONTENT' && t.restoredAtMs === nowMs).map((t) => t.reviewId)]);
+  for (const [id, t] of this.takedowns)
+    if (t.noticeId === noticeId && t.reason === 'SAME_AUTHOR' && t.restoredAtMs === undefined) {
+      this.takedowns.set(id, { ...t, restoredAtMs: nowMs });
+      affected.add(t.reviewId);
+    }
   let restored = 0;
   for (const reviewId of affected) {
     const stillHidden = [...this.takedowns.values()].some((t) => t.reviewId === reviewId && t.restoredAtMs === undefined);

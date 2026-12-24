@@ -434,6 +434,18 @@ export class NotificationIntake {
     return out;
   }
 
+  /** 후기 조치 알림(POL-044 ④, ADR-0548): 글쓴이에게 가렸거나 다시 보인다는 사실과 이의 내는 곳만 알린다. 본문·신고자·통보 기관은 싣지 않는다 */
+  async reviewModerated(e: { reviewId: string; accountId: string; action: 'HIDDEN' | 'RESTORED'; requestId: string }): Promise<{ created: number; duplicate: number }> {
+    if (!isUuid(e.reviewId) || !isUuid(e.accountId)) throw new FanNotifyProblem('INVALID', '후기 조치 알림 ID 모양이 올바르지 않습니다');
+    const vars = assertVars('REVIEW_MODERATED', { action: e.action, url: '/help/inquiries/new' });
+    const out = { created: 0, duplicate: 0 };
+    for (const channel of ['EMAIL', 'WEB_PUSH'] as const) {
+      const r = await this.enqueue({ kind: 'REVIEW_MODERATED', targetId: e.reviewId, accountId: e.accountId, channel, vars, dedupKey: `REVIEW_MODERATED:${e.reviewId}:${e.action}:${e.requestId}:${channel}` });
+      out[r] += 1;
+    }
+    return out;
+  }
+
   /**
    * 차례 임박 웹 푸시(ADR-0533, notify §4.18). queue-svc가 임박한 사람만 묶어 넘긴다. 대기 참여 하나에 작업 하나이고(중복 키),
    * 구독이 없으면 워커가 조용히 지운다(문자·이메일로 대체하지 않는다). 쓸모 있는 끝이 지난 항목은 적지 않는다

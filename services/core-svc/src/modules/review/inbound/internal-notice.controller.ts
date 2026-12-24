@@ -53,13 +53,13 @@ const NoticeReportView = z.object({
   reviews: z.array(
     z.object({
       reviewId: z.uuid(),
-      reason: z.enum(['NOTICE', 'SAME_CONTENT']),
+      reason: z.enum(['NOTICE', 'SAME_CONTENT', 'SAME_AUTHOR']),
       fingerprint: z.string(),
       hiddenAt: z.iso.datetime({ offset: true }),
       restoredAt: z.iso.datetime({ offset: true }).nullable(),
     }),
   ),
-  counts: z.object({ notice: z.number().int().nonnegative(), sameContent: z.number().int().nonnegative(), restored: z.number().int().nonnegative(), activeSameContent: z.number().int().nonnegative() }),
+  counts: z.object({ notice: z.number().int().nonnegative(), sameContent: z.number().int().nonnegative(), sameAuthor: z.number().int().nonnegative(), restored: z.number().int().nonnegative(), activeSameContent: z.number().int().nonnegative() }),
 });
 const NoticeParams = z.object({ noticeId: z.string() }).strict();
 

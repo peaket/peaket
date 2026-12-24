@@ -21,6 +21,33 @@ export class LogReviewNotifier implements ReviewNotifier {
   }
 }
 
+/** 후기 조치 알림을 알림 접수(notify 모듈)로 넘기는 길. 모듈 사이는 main 조립에서만 잇는다 */
+export interface ReviewModerationIntake {
+  reviewModerated(i: { reviewId: string; accountId: string; action: 'HIDDEN' | 'RESTORED'; requestId: string }): Promise<unknown>;
+}
+
+/**
+ * 글쓴이에게 가림·되돌림을 알린다(POL-044 ④, ADR-0548). 신고자·사유 원문·본문은 넘기지 않는다.
+ * 최선 노력이다: 알림이 실패해도 이미 한 조치를 되돌리지 않고 경고 줄을 남긴다. 같은 조치를 다시 보내면 중복 키가 하나로 만든다.
+ */
+export class IntakeReviewNotifier extends LogReviewNotifier {
+  #intake: ReviewModerationIntake | undefined;
+
+  attach(intake: ReviewModerationIntake): void {
+    this.#intake = intake;
+  }
+
+  override async moderationApplied(r: ReviewRecord, action: string, reason: string): Promise<void> {
+    await super.moderationApplied(r, action, reason);
+    if (action === 'NO_ACTION' || !this.#intake) return;
+    try {
+      await this.#intake.reviewModerated({ reviewId: r.reviewId, accountId: r.accountId, action: action === 'RELEASE' || action === 'NOTICE_WITHDRAWN' ? 'RESTORED' : 'HIDDEN', requestId: String(r.updatedAtMs) });
+    } catch (err) {
+      console.warn(JSON.stringify({ kind: 'review-moderation-notice-failed', reviewId: r.reviewId, err: err instanceof Error ? err.name : 'unknown' }));
+    }
+  }
+}
+
 export class MemoryReviewNotifier implements ReviewNotifier {
   readonly received: ReportRecord[] = [];
   readonly resolved: { reportId: string; outcome: ReportRecord['outcome'] }[] = [];

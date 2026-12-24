@@ -26,7 +26,7 @@ export type ReportCategory = 'SCALPING' | 'MACRO' | 'ABUSE' | 'RIGHTS' | 'ILLEGA
 export type ReportStatus = 'RECEIVED' | 'IN_REVIEW' | 'RESOLVED';
 export type ReportOutcome = 'NO_ACTION' | 'TEMP_BLOCKED' | 'BLOCKED';
 export type ModerationAction = 'NO_ACTION' | 'TEMP_BLOCK' | 'BLOCK' | 'RELEASE';
-export type TakedownReason = 'NOTICE' | 'SAME_CONTENT' | 'RIGHTS_TEMP' | 'POLICY' | 'FILMING_HOLD';
+export type TakedownReason = 'NOTICE' | 'SAME_CONTENT' | 'SAME_AUTHOR' | 'RIGHTS_TEMP' | 'POLICY' | 'FILMING_HOLD';
 export type NoticeKind = 'GENERAL' | 'MINISTRY';
 
 export interface ReviewRecord {
@@ -87,6 +87,24 @@ export interface ReportRecord {
   readonly resolvedAtMs?: number;
   readonly purgeAtMs: number;
 }
+
+/** 같은 공연인지 견주는 값: 공연명, 공연 날짜(KST), 출연자(문화체육관광부 고시 제2026-53호 제3조, POL-024, ADR-0548) */
+export interface ShowFacts {
+  readonly title: string;
+  /** 회차 시작의 KST 날짜(YYYY-MM-DD) */
+  readonly date: string;
+  /** 출연자 ID. 등록되지 않았으면 빈 배열 */
+  readonly performers: readonly string[];
+}
+
+const showTitle = (t: string): string => t.normalize('NFKC').replace(/\s+/g, '').toLowerCase();
+
+/** 공연명·공연 날짜·출연자 가운데 하나가 같으면 참 */
+export function sameShow(a: ShowFacts, b: ShowFacts): boolean {
+  return (showTitle(a.title) !== '' && showTitle(a.title) === showTitle(b.title)) || a.date === b.date || a.performers.some((p) => b.performers.includes(p));
+}
+
+export const kstDateOf = (ms: number): string => new Date(ms + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
 
 export interface TakedownRecord {
   readonly takedownId: string;

@@ -19,6 +19,7 @@ export type OpsReviewDetailReviewTakedownReason = typeof OpsReviewDetailReviewTa
 export const OpsReviewDetailReviewTakedownReason = {
   NOTICE: 'NOTICE',
   SAME_CONTENT: 'SAME_CONTENT',
+  SAME_AUTHOR: 'SAME_AUTHOR',
   RIGHTS_TEMP: 'RIGHTS_TEMP',
   POLICY: 'POLICY',
   FILMING_HOLD: 'FILMING_HOLD',

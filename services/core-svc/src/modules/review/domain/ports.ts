@@ -1,5 +1,5 @@
 // review 모듈의 포트(도메인이 바깥을 모르게 한다). 어댑터는 메모리(시험)와 Drizzle(운영)이다.
-import type { ReportRecord, ReviewRecord, ReviewSort, TakedownRecord } from './review.js';
+import type { ReportRecord, ReviewRecord, ReviewSort, ShowFacts, TakedownRecord } from './review.js';
 import type { ReviewImageAttach, ReviewImageRecord } from './review-image.js';
 
 export interface ReviewListInput {
@@ -105,6 +105,12 @@ export interface ReviewStore {
 
   /** 법정 통보 하나를 후기들에 한 트랜잭션으로 적용한다. 같은 noticeId·reviewId는 다시 적용하지 않는다(멱등) */
   applyNoticeTakedown(input: { reviewIds: readonly string[]; noticeId: string; nowMs: number }): Promise<{ applied: number }>;
+  /** 그 계정이 쓴 보이는 후기(통보받은 글쓴이의 다른 후기 찾기, ADR-0548) */
+  visibleReviewsByAccount(accountId: string): Promise<readonly ReviewRecord[]>;
+  /** 그 계정의 후기에 걸려 아직 살아 있는 법정 통보와 그 후기의 회차 */
+  activeNoticesByAuthor(accountId: string): Promise<readonly { readonly noticeId: string; readonly eventId: string }[]>;
+  /** 통보받은 글쓴이의 다른 후기를 SAME_AUTHOR로 가린다. 같은 통보로 가렸다가 사람이 되돌린 후기는 다시 가리지 않는다. 가린 수 */
+  hideSameAuthor(input: { noticeId: string; reviewIds: readonly string[]; nowMs: number }): Promise<number>;
   insertTakedown(t: TakedownRecord): Promise<void>;
   takedownsByReview(reviewId: string): Promise<readonly TakedownRecord[]>;
   /** 통보 하나에 직접 걸린 조치(NOTICE) */
@@ -185,6 +191,8 @@ export interface ReviewEvent {
 
 export interface ReviewEventDirectory {
   find(eventId: string): Promise<ReviewEvent | undefined>;
+  /** 회차마다 공연명·날짜·출연자. 없는 회차는 빠진다 */
+  showFacts(eventIds: readonly string[]): Promise<ReadonlyMap<string, ShowFacts>>;
 }
 
 export const REVIEW_EVENT_DIRECTORY = Symbol('REVIEW_EVENT_DIRECTORY');

@@ -654,6 +654,20 @@
       "breakpoints": true
     },
     {
+      "idx": 100,
+      "version": "7",
+      "when": 1796000000046,
+      "tag": "0100_takedown_same_author",
+      "breakpoints": true
+    },
+    {
+      "idx": 101,
+      "version": "7",
+      "when": 1796000000047,
+      "tag": "0101_takedown_same_author_validate",
+      "breakpoints": true
+    },
+    {
       "idx": 103,
       "version": "7",
       "when": 1796000000103,

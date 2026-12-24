@@ -16,7 +16,7 @@ export interface TakedownReportInput {
   /** ops takedown_notice_action(차단·철회), 만든 차례 */
   readonly actions: readonly { readonly actionId: string; readonly action: ComplianceAction; readonly createdAtMs: number; readonly actorRef: string }[];
   /** core 통보 결과의 후기(NOTICE·SAME_CONTENT) */
-  readonly reviews: readonly { readonly reviewId: string; readonly reason: 'NOTICE' | 'SAME_CONTENT'; readonly fingerprint: string; readonly hiddenAt: string; readonly restoredAt: string | null }[];
+  readonly reviews: readonly { readonly reviewId: string; readonly reason: 'NOTICE' | 'SAME_CONTENT' | 'SAME_AUTHOR'; readonly fingerprint: string; readonly hiddenAt: string; readonly restoredAt: string | null }[];
 }
 
 /** 글자 차례(코드 단위). 지역 규칙을 타지 않아 같은 입력이면 같은 차례다 */
