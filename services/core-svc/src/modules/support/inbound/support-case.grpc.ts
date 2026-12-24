@@ -145,7 +145,7 @@ export function supportCaseServiceHandlers(o: SupportCaseGrpcOptions): grpc.Unty
       if (!UUID.test(inquiryId)) return invalid(cb, 'inquiry_id는 UUID여야 합니다');
 
       void o.cases
-        .close({ inquiryId, requestId, actedBy: text(call.request.acted_by) })
+        .close({ inquiryId, requestId, actedBy: text(call.request.acted_by), ...(call.request.general_confirmed === true ? { generalConfirmed: true } : {}) })
         .then((out) => cb(null, { status: STATUS[out.inquiry.status], closed_at: timestampOf(out.inquiry.closedAtMs) }))
         .catch((e: unknown) => {
           if (e instanceof SupportCaseNotFound) return notFound(cb);

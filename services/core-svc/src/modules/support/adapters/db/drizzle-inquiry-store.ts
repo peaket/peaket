@@ -5,7 +5,7 @@ import { type Clock, type Database, type DbTransaction, IdempotencyStore, kstDay
 import {
   inquiryNumber,
   inquiryNumberPrefix,
-  inquiryPurgeAtMs,
+  DISPUTE_INQUIRY_CATEGORIES, INQUIRY_RETENTION_YEARS, inquiryPurgeAtMs, inquiryRetentionYears,
   type InquiryListPage,
   type InquiryListQuery,
   type InquiryMessageRecord,
@@ -188,7 +188,7 @@ export class DrizzleInquiryStore implements InquiryStore {
           .set({
             status: 'CLOSED',
             closedAt: new Date(i.nowMs),
-            purgeAt: new Date(inquiryPurgeAtMs(i.nowMs)),
+            purgeAt: new Date(inquiryPurgeAtMs(i.nowMs, inquiryRetentionYears(rowOf(row), i.generalConfirmed))),
             closeRequestId: i.requestId,
             closeRequestHash: Buffer.from(i.requestHash),
           })
@@ -374,7 +374,9 @@ export class DrizzleInquiryStore implements InquiryStore {
          for update skip locked
       )
       update inquiry i
-         set status = 'CLOSED', closed_at = ${new Date(nowMs)}::timestamptz, purge_at = ${new Date(inquiryPurgeAtMs(nowMs))}::timestamptz
+         set status = 'CLOSED', closed_at = ${new Date(nowMs)}::timestamptz, purge_at = case
+               when i.order_ref is null and i.category = any(${sql.param([...DISPUTE_INQUIRY_CATEGORIES])}::text[]) then ${new Date(inquiryPurgeAtMs(nowMs, INQUIRY_RETENTION_YEARS.DISPUTE))}::timestamptz
+               else ${new Date(inquiryPurgeAtMs(nowMs, INQUIRY_RETENTION_YEARS.CONTRACT))}::timestamptz end
         from due
        where i.id = due.id
       returning i.id`);

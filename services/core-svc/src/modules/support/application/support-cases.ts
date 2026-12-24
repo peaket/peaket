@@ -91,11 +91,12 @@ export class SupportCases {
   }
 
   /** 담당자가 문의를 닫는다. 이미 닫혔으면 지금 상태를 그대로 돌려준다(다시 닫아도 오류가 아니다). */
-  async close(i: { inquiryId: string; requestId: string; actedBy: string }): Promise<{ inquiry: InquiryRecord; replayed: boolean }> {
+  async close(i: { inquiryId: string; requestId: string; actedBy: string; generalConfirmed?: boolean }): Promise<{ inquiry: InquiryRecord; replayed: boolean }> {
     const out = await this.d.store.closeByRequest({
       inquiryId: i.inquiryId,
       requestId: i.requestId,
-      requestHash: requestHash(['inquiry-close', i.inquiryId, i.actedBy]),
+      requestHash: requestHash(['inquiry-close', i.inquiryId, i.actedBy, ...(i.generalConfirmed ? ['general'] : [])]),
+      ...(i.generalConfirmed ? { generalConfirmed: true } : {}),
       nowMs: this.d.now(),
     });
     if (!out) throw new SupportCaseNotFound();

@@ -127,7 +127,7 @@ describe('SupportCaseService gRPC', () => {
     expect(closed.e).toBeNull();
     expect(closed.v).toMatchObject({ status: 'INQUIRY_STATUS_CLOSED', closed_at: { seconds: Math.floor(nowMs / 1000), nanos: 0 } });
     const purge = new Date(nowMs);
-    purge.setUTCFullYear(purge.getUTCFullYear() + 3);
+    purge.setUTCFullYear(purge.getUTCFullYear() + 5);
     expect(store.rows.get(draft.id)).toMatchObject({ status: 'CLOSED', closedAtMs: nowMs, purgeAtMs: purge.getTime() });
 
     const again = await grpcCall('CloseInquiry', { request_id: randomUUID(), inquiry_id: draft.id, acted_by: 'admin-1' });

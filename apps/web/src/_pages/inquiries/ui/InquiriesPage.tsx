@@ -58,7 +58,7 @@ export async function InquiriesPage({ searchParams }: PageProps) {
             <InquiryListLive />
           )}
 
-          <p className="t-xs muted">문의 기록은 처리가 끝나고 3년 동안 볼 수 있습니다.</p>
+          <p className="t-xs muted">문의 기록은 처리가 끝난 뒤 문의 종류에 따라 1년에서 5년 동안 볼 수 있습니다.</p>
         </div>
       </main>
       {preview ? <PreviewSwitcher path="/help/inquiries" states={SCR056_LIST_STATES} current={state} keep={{ theme: dark ? 'dark' : undefined }} /> : null}

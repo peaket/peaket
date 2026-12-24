@@ -6,7 +6,7 @@ import { createService, fakeClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { closeInquiry, firstInquiryMessage, inquiryMessage, MemoryBookingRestrictionViews, MemoryFraudAppealViews, MemoryInquiryStore, MemorySupportAppealStore, newInquiry, SupportCases, type InquiryMessageRecord } from '../src/modules/support/index.js';
+import { closeInquiry, inquiryRetentionYears, firstInquiryMessage, inquiryMessage, MemoryBookingRestrictionViews, MemoryFraudAppealViews, MemoryInquiryStore, MemorySupportAppealStore, newInquiry, SupportCases, type InquiryMessageRecord } from '../src/modules/support/index.js';
 import type { InquiryOrders } from '../src/modules/support/domain/ports.js';
 import { FakeIdentity, fan, quiet } from './support.js';
 
@@ -183,7 +183,7 @@ describe('R-T27 고객 문의', () => {
     const closed = json(await create(me, bodyOf({ title: '닫힌 문의입니다' })));
     const closedRow = closeInquiry(store.rows.get(closed.inquiryId)!, NOW_MS + 2_000);
     store.rows.set(closed.inquiryId, closedRow);
-    expect(closedRow.purgeAtMs).toBe(Date.parse('2029-12-01T00:00:02.000Z'));
+    expect(closedRow.purgeAtMs).toBe(Date.parse('2031-12-01T00:00:02.000Z'));
     const rejected = await append(me, closed.inquiryId, { body: '닫힌 문의에 남깁니다' });
     expect(rejected.statusCode).toBe(409);
     expect(json(rejected).type).toContain('inquiry-closed');
@@ -323,14 +323,27 @@ describe('R-T27 고객 문의', () => {
     expect(merchDetail.resultDueAt).toBe(iso(Date.parse('2026-12-04T00:00:00.000Z')));
   });
 
-  test('R-T27 ⑫ 닫힌 문의의 purge_at은 닫힌 뒤 3년이다', async () => {
+  // 전자상거래법 시행령 §6①2호(계약·청약철회 5년)·4호(불만·분쟁 3년), ADR-0551
+  test('R-T27 ⑫-2 보관 햇수는 주문에 이어졌거나 갈래가 애매하면 5년, 분쟁 유형 3년, 담당자가 확인한 일반 문의만 1년이다', () => {
+    const years = (category: string, orderRef: string | null, confirmed?: boolean) => inquiryRetentionYears({ category, orderRef } as never, confirmed);
+    for (const c of ['BOOKING_PAYMENT', 'CANCEL_REFUND', 'MINOR_CONTRACT_CANCEL', 'MERCH', 'TRANSFER', 'ENTRY', 'ACCOUNT', 'OTHER']) expect(years(c, null), c).toBe(5);
+    for (const c of ['SELLER_DISPUTE', 'AUTOMATED_DECISION', 'MODERATION_APPEAL', 'RESALE_POST_REPORT']) {
+      expect(years(c, null), c).toBe(3);
+      expect(years(c, null, true), c).toBe(3);
+      expect(years(c, 'ORDER-1'), c).toBe(5);
+    }
+    expect(years('ACCOUNT', null, true)).toBe(1);
+    expect(years('ACCOUNT', 'ORDER-1', true)).toBe(5);
+  });
+
+  test('R-T27 ⑫ 닫힌 문의의 purge_at은 닫힌 뒤 보관 햇수(기타 문의 5년)다', async () => {
     const now = Date.parse('2028-02-29T12:00:00.000Z');
     const made = newInquiry({ accountId: randomUUID(), category: 'OTHER', orderRef: null, title: '닫힌 문의입니다', nowMs: now });
     const first = firstInquiryMessage(made.id, '닫힌 문의의 첫 기록입니다', now);
     const created = await store.createInquiry({ inquiry: made, message: first, outbox: { eventKey: first.id, kind: 'INQUIRY', sourceId: made.id, category: 'OTHER', followUp: false, createdAtMs: now } });
     const closed = closeInquiry(created.inquiry, Date.parse('2028-02-29T12:00:00.000Z'));
     expect(closed).toMatchObject({ status: 'CLOSED', closedAtMs: now });
-    expect(closed.purgeAtMs).toBe(Date.parse('2031-03-01T12:00:00.000Z'));
+    expect(closed.purgeAtMs).toBe(Date.parse('2033-03-01T12:00:00.000Z'));
   });
 
   test('R-T27 ⑬ 목록은 서로 다른 예매번호 세 개를 한 번의 배치로 묻는다', async () => {

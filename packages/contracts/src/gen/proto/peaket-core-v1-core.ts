@@ -787,6 +787,10 @@ export const coreV1Core: Record<string, unknown> = {
                     "acted_by": {
                       "type": "string",
                       "id": 3
+                    },
+                    "general_confirmed": {
+                      "type": "bool",
+                      "id": 4
                     }
                   }
                 },

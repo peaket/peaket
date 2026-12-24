@@ -504,12 +504,14 @@ message CloseInquiryRequest {
   string inquiry_id = 2;
   // 닫은 담당자의 관리 계정 ID. 문의 기록에는 남기지 않는다.
   string acted_by = 3;
+  // 담당자가 계약·청약철회·분쟁과 관계없는 문의라고 확인했으면 true. 그때만 1년 보관한다. 주문에 이어졌거나 분쟁 유형이면 무시한다(ADR-0551)
+  bool general_confirmed = 4;
 }
 
 message CloseInquiryResponse {
   // 호출 뒤의 문의 상태(CLOSED)
   InquiryStatus status = 1;
-  // 닫힌 시각. 닫힌 뒤 3년이 지나면 지운다(docs/data.md 고객 문의).
+  // 닫힌 시각. 닫힌 뒤 보관 햇수(5·3·1년, ADR-0551)가 지나면 지운다(docs/data.md 고객 문의).
   google.protobuf.Timestamp closed_at = 2;
 }
 

@@ -4,7 +4,7 @@ import { ProblemError } from '@peaket/platform';
 import {
   inquiryNumber,
   inquiryNumberPrefix,
-  inquiryPurgeAtMs,
+  inquiryPurgeAtMs, inquiryRetentionYears,
   type InquiryCaseRequest,
   type InquiryListPage,
   type InquiryListQuery,
@@ -116,7 +116,7 @@ export class MemoryInquiryStore implements InquiryStore {
     const seen = this.closeRequests.get(i.requestId);
     if (seen) throw new InquiryRequestConflictError();
 
-    const closed: InquiryRecord = { ...current, status: 'CLOSED', closedAtMs: i.nowMs, purgeAtMs: inquiryPurgeAtMs(i.nowMs) };
+    const closed: InquiryRecord = { ...current, status: 'CLOSED', closedAtMs: i.nowMs, purgeAtMs: inquiryPurgeAtMs(i.nowMs, inquiryRetentionYears(current, i.generalConfirmed)) };
     this.rows.set(closed.id, closed);
     this.closeRequests.set(i.requestId, { inquiryId: i.inquiryId, hash: new Uint8Array(i.requestHash) });
     return { inquiry: { ...closed, lastAgentMessageAtMs: this.#lastAgent(closed.id) }, replayed: false };
@@ -198,8 +198,7 @@ export class MemoryInquiryStore implements InquiryStore {
       .filter((r) => r.status === 'ANSWERED' && r.answeredAtMs !== null && r.answeredAtMs <= answeredBeforeMs)
       .sort((a, b) => (a.answeredAtMs ?? 0) - (b.answeredAtMs ?? 0) || a.id.localeCompare(b.id))
       .slice(0, Math.max(0, limit));
-    const purgeAtMs = inquiryPurgeAtMs(nowMs);
-    for (const row of due) this.rows.set(row.id, { ...row, status: 'CLOSED', closedAtMs: nowMs, purgeAtMs });
+    for (const row of due) this.rows.set(row.id, { ...row, status: 'CLOSED', closedAtMs: nowMs, purgeAtMs: inquiryPurgeAtMs(nowMs, inquiryRetentionYears(row)) });
     return due.length;
   }
 

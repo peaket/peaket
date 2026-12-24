@@ -668,6 +668,13 @@
       "breakpoints": true
     },
     {
+      "idx": 102,
+      "version": "7",
+      "when": 1796000000048,
+      "tag": "0102_inquiry_retention",
+      "breakpoints": true
+    },
+    {
       "idx": 103,
       "version": "7",
       "when": 1796000000103,

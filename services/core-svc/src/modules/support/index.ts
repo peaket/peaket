@@ -19,6 +19,7 @@ export {
   inquiryNumberPrefix,
   inquiryProgressDueAtMs,
   inquiryPurgeAtMs,
+  inquiryRetentionYears,
   inquiryResponse,
   inquiryResultDueAtMs,
   newInquiry,

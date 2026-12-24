@@ -191,16 +191,31 @@ export function inquiryProgressDueAtMs(category: InquiryCategory, createdAtMs: n
   return category === 'SELLER_DISPUTE' ? addBusinessDays(createdAtMs, 3) : null;
 }
 
-/** 닫힌 뒤 3년(전자상거래법 시행령 §6①4호). 달력 기준으로 더한다. */
-export function inquiryPurgeAtMs(closedAtMs: number): number {
+/** 계약·청약철회 기록 5년, 불만·분쟁 기록 3년(전자상거래법 시행령 §6①2·4호), 나머지 1년(ADR-0551) */
+export const INQUIRY_RETENTION_YEARS = { CONTRACT: 5, DISPUTE: 3, GENERAL: 1 } as const;
+/** 유형만으로 불만·분쟁이라고 볼 수 있는 문의 */
+export const DISPUTE_INQUIRY_CATEGORIES = ['AUTOMATED_DECISION', 'SELLER_DISPUTE', 'MODERATION_APPEAL', 'RESALE_POST_REPORT'] as const satisfies readonly InquiryCategory[];
+
+/**
+ * 닫힌 문의의 보관 햇수(ADR-0551). 유형은 팬이 고른 것이라 틀릴 수 있다. 그래서 1년은 담당자가 '계약·분쟁과 관계없는 문의'라고 확인해 닫은 때만 쓰고,
+ * 주문에 이어졌거나 갈래가 분명하지 않으면 긴 쪽(5년)을 쓴다
+ */
+export function inquiryRetentionYears(i: Pick<InquiryRecord, 'category' | 'orderRef'>, generalConfirmed = false): number {
+  if (i.orderRef !== null) return INQUIRY_RETENTION_YEARS.CONTRACT;
+  if ((DISPUTE_INQUIRY_CATEGORIES as readonly InquiryCategory[]).includes(i.category)) return INQUIRY_RETENTION_YEARS.DISPUTE;
+  return generalConfirmed ? INQUIRY_RETENTION_YEARS.GENERAL : INQUIRY_RETENTION_YEARS.CONTRACT;
+}
+
+/** 지울 시각. 달력 기준으로 더한다 */
+export function inquiryPurgeAtMs(closedAtMs: number, years: number): number {
   const d = new Date(closedAtMs);
-  d.setUTCFullYear(d.getUTCFullYear() + 3);
+  d.setUTCFullYear(d.getUTCFullYear() + years);
   return d.getTime();
 }
 
-/** 담당자가 문의를 닫는다. purge_at은 닫힌 시각 + 3년이다. */
-export function closeInquiry(inquiry: InquiryRecord, nowMs: number): InquiryRecord {
-  return { ...inquiry, status: 'CLOSED', closedAtMs: nowMs, purgeAtMs: inquiryPurgeAtMs(nowMs) };
+/** 담당자가 문의를 닫는다. purge_at은 닫힌 시각에 보관 햇수를 더한 값이다. */
+export function closeInquiry(inquiry: InquiryRecord, nowMs: number, generalConfirmed = false): InquiryRecord {
+  return { ...inquiry, status: 'CLOSED', closedAtMs: nowMs, purgeAtMs: inquiryPurgeAtMs(nowMs, inquiryRetentionYears(inquiry, generalConfirmed)) };
 }
 
 /** 팬이 상세를 마지막으로 연 뒤 답변·진행 경과(AGENT)가 왔는가 */

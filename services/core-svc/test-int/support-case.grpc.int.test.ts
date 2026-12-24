@@ -114,7 +114,7 @@ describe('SupportCaseService 실제 gRPC·PostgreSQL', () => {
     expect(db[0]).toMatchObject({ status: 'CLOSED', close_request_id: expect.any(String), hash_len: 32 });
     const closedAt = (db[0]!.closed_at as Date).getTime();
     const purge = new Date(closedAt);
-    purge.setUTCFullYear(purge.getUTCFullYear() + 3);
+    purge.setUTCFullYear(purge.getUTCFullYear() + 5);
     expect((db[0]!.purge_at as Date).getTime()).toBe(purge.getTime());
 
     const again = await call<Record<string, any>>('CloseInquiry', { request_id: randomUUID(), inquiry_id: draft.id, acted_by: 'admin-1' }, md);

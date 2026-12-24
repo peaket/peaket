@@ -1,5 +1,5 @@
 // 답변 뒤 14일 [가정] 자동 닫기(docs/data.md inquiry.closed_at, docs/features/README.md '고객 문의').
-// ANSWERED 문의 가운데 answered_at + 14일이 지난 것을 CLOSED로 바꾸고 purge_at을 닫힌 시각 + 3년으로 둔다.
+// ANSWERED 문의 가운데 answered_at + 14일이 지난 것을 CLOSED로 바꾸고 purge_at을 닫힌 시각 + 보관 햇수(ADR-0551)로 둔다.
 // 서비스 파드의 짧은 반복(기본 10분 [가정])으로 돌며, 저장소의 조건부 UPDATE가 행마다 한 번만 닫으므로
 // 여러 파드가 겹쳐 돌아도 결과가 같다(멱등). 한 번에 batch개씩 닫고, 남은 행이 있으면 이어서 닫는다.
 import type { InquiryAutoCloseSignals, InquiryStore } from '../domain/ports.js';

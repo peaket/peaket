@@ -162,6 +162,8 @@ export interface CloseInquiryInput {
   readonly inquiryId: string;
   readonly requestId: string;
   readonly requestHash: Uint8Array;
+  /** 담당자가 계약·분쟁과 관계없는 문의라고 확인했다(1년 보관, ADR-0551) */
+  readonly generalConfirmed?: boolean;
   readonly nowMs: number;
 }
 

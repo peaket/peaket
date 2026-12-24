@@ -4,7 +4,7 @@ import { createDatabase, systemClock, type Database } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
-import { caseRequestFor, closeInquiry, firstInquiryMessage, inquiryMessage, inquiryPurgeAtMs, newInquiry } from '../src/modules/support/index.js';
+import { caseRequestFor, closeInquiry, firstInquiryMessage, inquiryMessage, inquiryPurgeAtMs, inquiryRetentionYears, newInquiry } from '../src/modules/support/index.js';
 import { DrizzleInquiryStore } from '../src/modules/support/index.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 import { loginFor } from './roles.js';
@@ -135,13 +135,13 @@ describe('0061 문의 표(실제 PostgreSQL)', () => {
 
     const closed = closeInquiry((await store.get(first.id))!, NOW + 5_000);
     const purge = new Date(NOW + 5_000);
-    purge.setUTCFullYear(purge.getUTCFullYear() + 3);
+    purge.setUTCFullYear(purge.getUTCFullYear() + inquiryRetentionYears((await store.get(first.id))!));
     expect(await store.update(closed)).toBe(true);
     expect(await store.get(first.id)).toMatchObject({ status: 'CLOSED', closedAtMs: NOW + 5_000, purgeAtMs: purge.getTime() });
     expect(await store.countCreatedSince(me, NOW - 1)).toBe(2);
   });
 
-  test('F-04-15 답변 뒤 14일 지난 ANSWERED만 닫고 purge_at은 닫힌 시각 + 3년이다', async () => {
+  test('F-04-15 답변 뒤 14일 지난 ANSWERED만 닫고 purge_at은 닫힌 시각 + 보관 햇수다', async () => {
     const now = Date.now();
     const DAY = 24 * 60 * 60 * 1000;
     const seed = async (answeredAtMs: number, status: 'ANSWERED' | 'IN_PROGRESS') => {
@@ -158,7 +158,7 @@ describe('0061 문의 표(실제 PostgreSQL)', () => {
 
     expect(await store.closeAnsweredBefore(now - 14 * DAY, now, 10)).toBe(2);
     expect(await store.closeAnsweredBefore(now - 14 * DAY, now, 10)).toBe(0);
-    const purgeAt = inquiryPurgeAtMs(now);
+    const purgeAt = inquiryPurgeAtMs(now, 5);
     const read = async (id: string) => (await rows('select status, closed_at, purge_at from inquiry where id = $1', [id]))[0]!;
     for (const id of [due, exact]) {
       const row = await read(id);
