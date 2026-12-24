@@ -164,7 +164,7 @@ test(
 // 위 시험들과 같은 Alertmanager를 쓰지 않고 이 시험만의 수신기·Alertmanager를 띄운다(Watchdog을 넣으므로 V-T53 ①의 데드맨 0건과 섞이지 않게).
 // 누르는 예산 SEV1을 먼저 넣어 ops-svc에 닿은 뒤 나머지를 넣는다(억제가 확실히 걸린 뒤의 경로를 본다).
 test(
-  'OPS-140-S5-C2 ops-svc에는 SEV1·kind cause SEV2·아닌 SEV2·SEV3이 경보 하나씩 시험 토큰과 함께 오고, Watchdog·OpsApprovalPending·심각도 없음·예산 SEV1에 눌린 SEV2는 0건이다',
+  'OPS-140-S5-C2 C-T32 ① 같은 회차·여정의 예산 SEV1에 눌린 SEV2는 Slack·온콜로 가지 않는다. ops-svc에는 SEV1·kind cause SEV2·아닌 SEV2·SEV3이 경보 하나씩 시험 토큰과 함께 오고, Watchdog·OpsApprovalPending·심각도 없음·예산 SEV1에 눌린 SEV2는 0건이다',
   async () => {
     const own = await startReceivers();
     const am2 = await startAlertmanager({ secrets: secretsFor(own) });
@@ -194,11 +194,15 @@ test(
       await until(
         'ops-svc 넷·데드맨·온콜·운영 채널 도착',
         WAIT,
-        async () => ({ ops: namesAt(own['ops-svc'], all), deadman: namesAt(own.deadman, ['Watchdog']), irm: namesAt(own['irm-oncall'], ['OpsApprovalPending']), slack: namesAt(own['slack-ops'], [NOSEV]) }),
-        (s) => [S1, CAUSE, SLO, S3].every((n) => s.ops.includes(n)) && s.deadman.length === 1 && s.irm.length === 1 && s.slack.length === 1,
+        async () => ({ ops: namesAt(own['ops-svc'], all), deadman: namesAt(own.deadman, ['Watchdog']), irm: namesAt(own['irm-oncall'], ['OpsApprovalPending']), slack: namesAt(own['slack-ops'], [BURN, SLO, NOSEV]) }),
+        (s) => [S1, CAUSE, SLO, S3].every((n) => s.ops.includes(n)) && s.deadman.length === 1 && s.irm.length === 1 && s.slack.length === 3,
         ctx,
       );
       expect(namesAt(own['ops-svc'], all)).toEqual([BURN, S1, CAUSE, SLO, S3].sort());
+      // C-T32 ① 눌린 SEV2는 Slack·온콜에 없다. 누른 SEV1과 누르지 않는 SEV2는 Slack에 왔으므로(위 기다림) 늦게 온 것이 아니다
+      expect(namesAt(own['slack-ops'], all)).not.toContain(INHIBITED);
+      expect(namesAt(own['irm-oncall'], all)).toContain(BURN);
+      expect(namesAt(own['irm-oncall'], all)).not.toContain(INHIBITED);
       // 경보 하나씩(group_by ['...']): 몸마다 경보 하나, 이름마다 몸 하나
       const bodies = own['ops-svc'].received.map((x) => webhookAlertNames(x));
       expect(bodies.filter((b) => b.length !== 1)).toEqual([]);

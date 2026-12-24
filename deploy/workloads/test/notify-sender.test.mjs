@@ -166,8 +166,8 @@ test('GAT-250 F-06-6 ⑳ 렌더한 파드 라벨·네임스페이스·서비스 
   assert.ok(principal, `principal 꼴: ${caller.principal}`);
   assert.equal(principal[1], caller.meshless.namespace);
   assert.equal(principal[2], dep.spec.template.spec.serviceAccountName);
-  // 받는 사람 조회(BatchGetRecipients)를 이 신원에서만 받는 identity-svc 업무 gRPC로 간다
-  assert.deepEqual(allow.workloads['identity-svc'].ports.grpc.services['peaket.identity.v1.RecipientQueryService'].methods.BatchGetRecipients, [NAME]);
+  // 받는 사람 조회(BatchGetRecipients)를 받는 identity-svc 업무 gRPC로 간다. 부르는 쪽은 발송기와, 주문 연락처를 읽는 core-svc·purchase-svc 셋뿐이다(ADR-0503)
+  assert.deepEqual(allow.workloads['identity-svc'].ports.grpc.services['peaket.identity.v1.RecipientQueryService'].methods.BatchGetRecipients, [NAME, 'core-svc', 'purchase-svc']);
   const grpcUrl = (dep.spec.template.spec.containers[0].env ?? []).find((e) => e.name === 'PEAKET_IDENTITY_GRPC_URL');
   assert.equal(grpcUrl?.value, `identity-svc-grpc:${allow.workloads['identity-svc'].ports.grpc.port}`);
 

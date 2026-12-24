@@ -776,7 +776,7 @@ API_VERBS = {'get', 'create', 'update', 'delete', 'approve', 'reject', 'accept',
              'confirm', 'complete', 'pause', 'resume', 'revoke', 'start', 'refresh', 'login', 'logout', 'export', 'import',
              'lookup', 'suggest', 'preverify', 'separate', 'return', 'cancel'}
 # 규칙의 예외(guidelines §10 '예외'): 경로 → 이유
-API_EXCEPTIONS = {'/graphql': 'GraphQL(REST 밖)', '/v1/staff/identity/access-tokens': '스태프 호스트 전용 토큰 갱신. 리프레시 쿠키의 Path가 /v1/staff라 그 아래에 있어야 한다(ADR-0490)',
+API_EXCEPTIONS = {'/graphql': 'GraphQL(REST 밖)', '/v1/staff/identity/access-tokens': '스태프 호스트 전용 토큰 갱신. 리프레시 쿠키의 Path가 이 경로 하나다(ADR-0490)',
                   '/v1/scanner/token': 'RFC 8628 토큰 엔드포인트',
                   '/v1/search': '전역 검색', '/v1/search/suggestions': '전역 검색의 하위',
                   '/v1/notify-webhooks/ses': '제공자(SES SNS) 고정 웹훅 경로',
