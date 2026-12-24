@@ -1915,14 +1915,29 @@ export const useCreateScannerFlagResolution = <TError = ErrorType<ProblemRespons
   status: 200
 }
 
+export type createScannerBoothAuthorizationResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
 export type createScannerBoothAuthorizationResponse403 = {
   data: ProblemResponse
   status: 403
 }
 
+export type createScannerBoothAuthorizationResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
 export type createScannerBoothAuthorizationResponse410 = {
   data: ProblemResponse
   status: 410
+}
+
+export type createScannerBoothAuthorizationResponse415 = {
+  data: ProblemResponse
+  status: 415
 }
 
 export type createScannerBoothAuthorizationResponse429 = {
@@ -1933,7 +1948,7 @@ export type createScannerBoothAuthorizationResponse429 = {
 export type createScannerBoothAuthorizationResponseSuccess = (createScannerBoothAuthorizationResponse200) & {
   headers: Headers;
 };
-export type createScannerBoothAuthorizationResponseError = (createScannerBoothAuthorizationResponse403 | createScannerBoothAuthorizationResponse410 | createScannerBoothAuthorizationResponse429) & {
+export type createScannerBoothAuthorizationResponseError = (createScannerBoothAuthorizationResponse400 | createScannerBoothAuthorizationResponse403 | createScannerBoothAuthorizationResponse409 | createScannerBoothAuthorizationResponse410 | createScannerBoothAuthorizationResponse415 | createScannerBoothAuthorizationResponse429) & {
   headers: Headers;
 };
 

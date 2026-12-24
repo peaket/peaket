@@ -340,6 +340,9 @@ describe('J-T18 상품 정산 기준일', () => {
     const { csvFile } = await import('../src/modules/export/index.js');
     const body = new TextDecoder().decode(csvFile([{ orderId: randomUUID(), eventId: EVENT, buyerName: '=cmd|calc', buyerPhone: '+821012345678', seatLabel: '@A1', quantity: 1 }], 't').body);
     expect(body).toContain(`"'=cmd|calc"`);
+    // 널 문자 뒤의 수식도 표 계산 프로그램이 실행하지 못하게 한다
+    const hidden = new TextDecoder().decode(csvFile([{ orderId: randomUUID(), eventId: EVENT, buyerName: '\0=cmd|calc', buyerPhone: '+821012345678', seatLabel: 'A', quantity: 1 }], 't').body);
+    expect(hidden).toContain(`"'\0=cmd|calc"`);
     expect(body).toContain(`"'+821012345678"`);
     expect(body).toContain(`"'@A1"`);
   });

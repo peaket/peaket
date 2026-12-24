@@ -23,7 +23,7 @@ export interface DeliveryExportFile {
 
 const HEADER = ['주문번호', '상품', '받는분', '연락처', '배송주소', 'itemId'];
 
-const safeCell = (value: string): string => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value);
+const safeCell = (value: string): string => (/^[=+\-@\t\r\0]/.test(value) ? `'${value}` : value);
 
 const cellsOf = (r: DeliveryExportRow): string[] => [r.orderNumber, r.productName, r.recipientName, r.recipientPhone, r.address, r.itemId];
 

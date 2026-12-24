@@ -43,7 +43,7 @@ type EntryModule = {
   NoDecoderError: new () => Error;
   createScanWorkerHandler(deps: {
     decode(bitmap: unknown): Promise<string | undefined>;
-    judge(i: { raw: string; nowMs: number; clockOffsetMs: number }): Promise<unknown>;
+    judge(i: { raw: string; nowMs: number; clockOffsetMs: number }, state: unknown): Promise<unknown>;
     post(message: Res): void;
   }): { onMessage(event: { data: unknown }): Promise<void> };
 };
@@ -208,19 +208,23 @@ test('GAT-140 판정 Worker 처리기는 실제 디코딩·judgeScan을 실행�
   const calls: string[] = [];
   const posts: Res[] = [];
   const PASS = { result: 'PASS', direction: 'IN', ticketId: 't-1', keyId: 'k-1', qrTimestampMs: 1_000, seatLabel: 'R구역 12열 8번' };
+  const judgedWith: unknown[] = [];
   const h = e.createScanWorkerHandler({
     decode: async (bitmap) => {
       calls.push(`decode:${(bitmap as { width?: number }).width ?? '?'}`);
       return 'QR-RAW';
     },
-    judge: async (i) => {
+    judge: async (i, state) => {
       calls.push(`judge:${i.raw}`);
+      judgedWith.push(state);
       return PASS;
     },
     post: (m) => void posts.push(m),
   });
 
   await h.onMessage({ data: { type: 'prepare', state: { eventId: 'e-1' } } });
+  // 모양이 틀린 prepare는 버린다: 앞의 목록으로 계속 판정한다
+  for (const bad of [{ type: 'prepare', state: null }, { type: 'prepare', state: 'x' }, { type: 'prepare', state: { eventId: 'e-9' }, extra: 1 }]) await h.onMessage({ data: bad });
   assert.deepEqual(calls, [], '준비 메시지는 디코딩·판정을 부르지 않는다');
 
   await h.onMessage({ data: { type: 'decode', id: 7, bitmap: { width: 10 } } });
@@ -229,6 +233,7 @@ test('GAT-140 판정 Worker 처리기는 실제 디코딩·judgeScan을 실행�
 
   await h.onMessage({ data: { type: 'judge', id: 8, raw: 'QR-RAW', nowMs: 1_000, clockOffsetMs: -500 } });
   assert.deepEqual(calls, ['decode:10', 'judge:QR-RAW']);
+  assert.deepEqual(judgedWith, [{ eventId: 'e-1' }]);
   assert.deepEqual(posts[1], { type: 'judged', id: 8, outcome: PASS });
 
   // 모르는 모양·모르는 종류는 아무것도 부르지 않고 아무것도 보내지 않는다(ASVS 3.5.5)

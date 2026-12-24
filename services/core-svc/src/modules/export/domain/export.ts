@@ -119,7 +119,7 @@ export interface ExportFile {
  * CSV·XLSX 수식 주입을 막는다. `=`, `+`, `-`, `@`, 탭, 캐리지 리턴으로 시작하는 값은 스프레드시트가 수식으로 읽으므로
  * 앞에 작은따옴표를 붙여 글자로 만든다.
  */
-const safeCell = (value: string): string => (/^[=+\-@\t\r]/.test(value) ? `'${value}` : value);
+const safeCell = (value: string): string => (/^[=+\-@\t\r\0]/.test(value) ? `'${value}` : value);
 
 /** 예매자 명단 CSV. 엑셀이 한글을 바로 읽도록 BOM을 붙이고, 줄은 CRLF로 끝낸다. 머리줄을 뺀 칸은 모두 따옴표로 감싼다 */
 export function csvFile(rows: readonly AttendeeRecord[], eventLabel: string): ExportFile {

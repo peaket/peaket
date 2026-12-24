@@ -284,7 +284,7 @@ export function authoritySelection(o: { rows: readonly EvidenceRow[]; scope: Dat
 
 const csvCell = (value: string | number): string => {
   const s = String(value);
-  return /^[=+\-@\t]/.test(s) ? `'${s}` : s;
+  return /^[=+\-@\t\r\0]/.test(s) ? `'${s}` : s;
 };
 
 const suppressed = (n: number): string => (n > 0 && n < 5 ? '5건 미만' : String(n));

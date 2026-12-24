@@ -86,6 +86,19 @@ describe('F-04-13 ticket-svc 실제 잠금 경합', () => {
     expect(lock.rows[0].locked).toBe(false);
   });
 
+  test('FX-T15 ㉔ 표가 여러 장이어도 잠금 판은 한 번만 오르고, 표가 없는 계정의 잠금도 기한에 풀린다', async () => {
+    const payer = randomUUID();
+    const nobody = randomUUID();
+    const eventId = randomUUID();
+    await service.issue({ orderId: randomUUID(), eventId, payerAccountId: payer, seatIds: [randomUUID(), randomUUID(), randomUUID()], issueGeneration: 0, eventStartsAtMs: NOW + HOUR });
+    await transfers.setTransferLock({ caseId: CASE, version: 1, locked: true, eventId, accountIds: [payer, nobody], expiresAtMs: NOW + 14 * DAY, nowMs: NOW });
+    await transfers.expireFraudLocks(NOW + 14 * DAY);
+    const locks = await database.pool.query('select account_id, locked, version::int as version from fraud_transfer_lock where case_id=$1 and event_id=$2 order by account_id', [CASE, eventId]);
+    expect(locks.rows).toEqual([payer, nobody].sort().map((account_id) => ({ account_id, locked: false, version: 2 })));
+    const left = await database.pool.query('select 1 from ticket where event_id=$1 and fraud_lock_case_id is not null', [eventId]);
+    expect(left.rowCount).toBe(0);
+  });
+
   test('FX-T15 ㉒ 마이그레이션 0022의 잠금 만료 정비 인덱스가 실제 DB에 있다', async () => {
     const rows = await database.pool.query("select indexname from pg_indexes where tablename in ('fraud_transfer_lock','ticket')");
     const names = rows.rows.map((r) => r.indexname);

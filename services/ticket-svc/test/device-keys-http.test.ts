@@ -143,7 +143,7 @@ describe('기기 키 HTTP 벡터 [O-T45]', () => {
     expect((await deviceKeysStore.activeKeysByEvent(EVENT)).get(ticketId)!.map((k) => k.keyId)).toEqual([vector.keyIdB64u]);
   });
 
-  // RV350-1(정본 a0a652796): REISSUE·BOOTH는 재인증·부스 허용 확인(403)을 먼저 지나야 같은 키를 본다. 이 서비스 조립에는 재인증 확인이 없다
+  // RV350-1(정본 고침 cbda0eaab): REISSUE·BOOTH는 재인증·부스 허용 확인(403)을 먼저 지나야 같은 키를 본다. 이 서비스 조립에는 재인증 확인이 없다
   test('O-T45 ③ HTTP: 같은 키 REISSUE·BOOTH는 재인증·부스 허용 확인을 못 지나면 403이고 보유자가 아니어도 404보다 403이다', async () => {
     const ticketId = '0190f3a1-7c2e-7a00-8b2a-6c1d5e70f203';
     deviceKeysStore.seedTicket({ ticketId, eventId: EVENT, accountId: ACCOUNT });

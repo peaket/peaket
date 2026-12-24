@@ -19,7 +19,11 @@ const onlyKeys = (v: Record<string, unknown>, allowed: readonly string[]): boole
 
 export function parseScanWorkerRequest(data: unknown): ScanWorkerRequest | undefined {
   if (!isRecord(data)) return undefined;
-  if (data.type === 'prepare' && onlyKeys(data, ['type', 'state'])) return { type: 'prepare', state: data.state };
+  if (data.type === 'prepare' && onlyKeys(data, ['type', 'state'])) {
+    // 목록이 아닌 값이 판정 기준을 바꾸지 못하게 한다
+    if (!isRecord(data.state)) return undefined;
+    return { type: 'prepare', state: data.state };
+  }
   if (data.type === 'decode' && onlyKeys(data, ['type', 'id', 'bitmap'])) {
     if (!isId(data.id) || data.bitmap === undefined) return undefined;
     return { type: 'decode', id: data.id, bitmap: data.bitmap };

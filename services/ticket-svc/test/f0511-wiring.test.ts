@@ -23,7 +23,7 @@ describe('F-05-11 Outbox 릴레이·Avro·지표 배선(IR-01·02·03·13)', () 
     expect(pkg.scripts?.relay, 'package.json relay 스크립트가 없다').toContain('dist/relay.js');
   });
 
-  test('IR-02 실제 TicketEvent Avro가 Confluent 매직 0·스키마 ID 24로 인코딩된다', () => {
+  test('IR-02 실제 TicketEvent Avro가 Confluent 매직 0·로컬 고정 스키마 ID로 인코딩된다', () => {
     const codec = ticketEventCodec(
       createAvroEncoder({ schemaIds: localSchemaIds, schemas: avroSchemas, produces: [{ topic: 'trade.tickets', record: 'peaket.trade.TicketEvent' }] }),
     );
@@ -39,7 +39,7 @@ describe('F-05-11 Outbox 릴레이·Avro·지표 배선(IR-01·02·03·13)', () 
       }),
     );
     const decoded = decodeConfluent(bytes);
-    expect(decoded.schemaId).toBe(24);
+    expect(decoded.schemaId).toBe(localSchemaIds['trade.tickets-peaket.trade.TicketEvent']);
     expect(decoded.payload.length).toBeGreaterThan(0);
     // JSON 대역이면 매직 0 뒤에 '{'가 온다. Avro 바이트는 그렇지 않다
     expect(String.fromCharCode(bytes[4]!)).not.toBe('{');

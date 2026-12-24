@@ -423,13 +423,13 @@ export class MemoryTransferStore implements TransferStore, TransferNoticeStore {
       const start = this.#timesOfEvent(row.eventId);
       if (lockActiveAt({ locked: row.locked, expiresAtMs: row.expiresAtMs, nowMs, ...start })) continue;
       if (!row.locked) continue;
-      this.locks.set(key, { ...row, locked: false });
+      this.locks.set(key, { ...row, locked: false, version: row.version + 1 });
       for (const t of this.o.tickets.tickets.values()) {
         if (t.eventId !== row.eventId || t.payerAccountId !== row.accountId) continue;
         if (t.fraudLockCaseId !== row.caseId) continue;
-        this.#put({ ...t, fraudLockCaseId: undefined, fraudLockVersion: row.version + 1 });
-        n += 1;
+        this.#put({ ...t, fraudLockCaseId: undefined, fraudLockVersion: (t.fraudLockVersion ?? 0) + 1 });
       }
+      n += 1;
     }
     return n;
   }

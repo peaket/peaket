@@ -17,7 +17,8 @@ export class NoDecoderError extends Error {
 
 export interface ScanWorkerHandlerDeps {
   decode(bitmap: unknown): Promise<string | undefined>;
-  judge(i: JudgeInput): Promise<unknown>;
+  /** state는 모양 검사를 지난 마지막 prepare의 목록이다 */
+  judge(i: JudgeInput, state: PackageState): Promise<unknown>;
   post(message: ScanWorkerResponse): void;
 }
 
@@ -49,7 +50,7 @@ export function createScanWorkerHandler(deps: ScanWorkerHandlerDeps): {
       }
       try {
         if (!state) throw new Error('목록이 준비되지 않았다');
-        const outcome = await deps.judge({ raw: request.raw, nowMs: request.nowMs, clockOffsetMs: request.clockOffsetMs, ...(request.mode ? { mode: request.mode } : {}) });
+        const outcome = await deps.judge({ raw: request.raw, nowMs: request.nowMs, clockOffsetMs: request.clockOffsetMs, ...(request.mode ? { mode: request.mode } : {}) }, state);
         deps.post({ type: 'judged', id: request.id, outcome });
       } catch {
         deps.post({ type: 'worker-error', id: request.id });
@@ -74,26 +75,16 @@ type WorkerSelf = {
 
 const workerSelf = typeof self !== 'undefined' ? (self as unknown as WorkerSelf) : undefined;
 if (workerSelf && typeof workerSelf.addEventListener === 'function') {
-  let state: PackageState | undefined;
   const handler = createScanWorkerHandler({
     decode: async (bitmap) => {
       const d = await decoder();
       if (!d) throw new NoDecoderError();
       return d.decode(bitmap as ImageBitmapSource);
     },
-    judge: async (i) => {
-      if (!state) throw new Error('목록이 준비되지 않았다');
-      return judgeScan({ ...i, state, verify: verifyQrSignature });
-    },
+    judge: (i, state) => judgeScan({ ...i, state, verify: verifyQrSignature }),
     post: (m) => workerSelf.postMessage(m),
   });
-  // prepare도 state를 이 작업자 사본에 남겨야 judge가 쓸 수 있다
-  const original = handler.onMessage;
-  workerSelf.addEventListener('message', (event) => {
-    const data = event.data as { type?: unknown; state?: unknown };
-    if (data && data.type === 'prepare') state = data.state as PackageState;
-    void original(event);
-  });
+  workerSelf.addEventListener('message', (event) => void handler.onMessage(event));
 }
 
 export type { JudgeOutcome };

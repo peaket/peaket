@@ -839,16 +839,19 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
     return n > 0 && oldest !== null && oldest !== undefined ? { count: n, oldestCreatedAtMs: new Date(oldest).getTime() } : { count: n };
   }
 
-  /** 기한이 지났거나 입장이 시작된 부정 예매 양도 잠금을 풀고, 그 표의 잠금 표시도 지운다 */
+  /**
+   * 기한이 지났거나 입장이 시작된 부정 예매 양도 잠금을 풀고, 그 표의 잠금 표시도 지운다. 잠금 행마다 한 번만 고른다: 표와 이으면 표 수만큼
+   * 잠금 판이 올라 ops-svc의 다음 판이 '옛 판'으로 무시되고, 표가 없는 잠금은 풀리지 않는다
+   */
   async expireFraudLocks(nowMs: number): Promise<number> {
     return this.o.database.transaction(async (tx) => {
       const rows = await tx.execute(sql`
         select l.case_id, l.event_id, l.account_id, l.version
         from fraud_transfer_lock l
-        join ticket t on t.event_id = l.event_id and t.payer_account_id = l.account_id
         left join event_entry_time e on e.event_id = l.event_id
         where l.locked = true
-          and (l.expires_at <= ${new Date(nowMs)} or coalesce(e.entry_opens_at, e.starts_at, t.event_starts_at) <= ${new Date(nowMs)})
+          and (l.expires_at <= ${new Date(nowMs)} or coalesce(e.entry_opens_at, e.starts_at,
+            (select min(t.event_starts_at) from ticket t where t.event_id = l.event_id and t.payer_account_id = l.account_id)) <= ${new Date(nowMs)})
         for update of l skip locked
       `);
       const cases = ((rows as any).rows as any[]).map((r) => r.case_id as string);

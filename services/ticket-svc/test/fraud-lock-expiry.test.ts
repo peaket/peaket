@@ -87,6 +87,17 @@ describe('F-04-13 양도 잠금 만료·경합', () => {
     expect(await store.activeTransferLock(EVENT, PAYER, NOW + 14 * DAY)).toBeUndefined();
   });
 
+  it('FX-T15 ㉔ 표가 여러 장이어도 잠금 하나로 세고, 표의 잠금 판은 자기 판에서 하나만 오른다', async () => {
+    const { tickets, store, transfers } = setup();
+    const a = seed(tickets, 21);
+    const b = seed(tickets, 22);
+    await store.setTransferLock({ caseId: CASE, version: 1, locked: true, eventId: EVENT, accountIds: [PAYER], expiresAtMs: NOW + 14 * DAY, nowMs: NOW });
+    tickets.tickets.set(b.ticketId, { ...tickets.tickets.get(b.ticketId)!, fraudLockVersion: 7 });
+    expect(await transfers.expireFraudLocks(NOW + 14 * DAY)).toBe(1);
+    expect(tickets.tickets.get(a.ticketId)?.fraudLockVersion).toBe(2);
+    expect(tickets.tickets.get(b.ticketId)?.fraudLockVersion).toBe(8);
+  });
+
   it('FX-T15 ⑯ AZ-T15 ⑦ [ASVS v5.0.0-15.4.2] 잠금과 양도 수락을 1,000번 동시에 넣어도 잠금 커밋 뒤 소유권이 바뀐 표가 0장이다', async () => {
     const { tickets, store, transfers } = setup();
     const count = 1_000;
