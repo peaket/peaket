@@ -114,7 +114,7 @@ describe('R-T27 고객 문의', () => {
     expect(JSON.stringify(store.outbox[0])).not.toContain('응원봉');
   });
 
-  test('R-T27 ② 목록은 최근 접수 순·페이지·상태 필터를 지키고 기록 본문을 싣지 않는다', async () => {
+  test('R-T27 ② [ASVS v5.0.0-14.2.6] [ASVS v5.0.0-1.4.2] 목록은 최근 접수 순·페이지·상태 필터를 지키고 기록 본문을 싣지 않는다', async () => {
     const me = randomUUID();
     const first = json(await create(me, bodyOf({ title: '첫 번째 문의입니다' })));
     nowMs += 1_000;
@@ -143,7 +143,7 @@ describe('R-T27 고객 문의', () => {
     expect((await list(me, '?limit=51')).statusCode).toBe(400);
   });
 
-  test('R-T27 ③ AZ-T6 본인 문의만 상세로 주고 남의 문의·없는 문의는 같은 404다', async () => {
+  test('[ASVS v5.0.0-8.2.2] [ASVS v5.0.0-8.3.1] [ASVS v5.0.0-16.5.1] R-T27 ③ AZ-T6 본인 문의만 상세로 주고 남의 문의·없는 문의는 같은 404다', async () => {
     const me = randomUUID();
     const other = randomUUID();
     const made = json(await create(me));
@@ -160,7 +160,7 @@ describe('R-T27 고객 문의', () => {
     expect((await append(other, made.inquiryId, { body: '남의 문의에 남깁니다' })).statusCode).toBe(404);
   });
 
-  test('R-T27 ④ 추가 문의는 처리 중으로 되돌리고 닫힌 문의는 409다', async () => {
+  test('R-T27 ④ [ASVS v5.0.0-2.3.1] 추가 문의는 처리 중으로 되돌리고 닫힌 문의는 409다', async () => {
     const me = randomUUID();
     const answered = json(await create(me, bodyOf({ title: '답변 뒤 다시 묻습니다' })));
     seedAgent(me, answered.inquiryId, 'ANSWER', NOW_MS + 1_000);
@@ -214,7 +214,7 @@ describe('R-T27 고객 문의', () => {
     expect(json(again).hasNewAnswer).toBe(false);
   });
 
-  test('R-T27 ⑥ 유형·길이 검증은 계약 상한 400, 업무 범위 422다', async () => {
+  test('R-T27 ⑥ [ASVS v5.0.0-2.2.1] [ASVS v5.0.0-2.2.2] [ASVS v5.0.0-1.3.3] [ASVS v5.0.0-8.2.3] [ASVS v5.0.0-15.3.3] 유형·길이 검증은 계약 상한 400, 업무 범위 422다', async () => {
     const me = randomUUID();
     expect((await create(me, bodyOf({ category: 'NOT_A_CATEGORY' }))).statusCode).toBe(400);
     expect((await create(me, bodyOf({ title: '네글자' }))).statusCode).toBe(422);
@@ -238,7 +238,7 @@ describe('R-T27 고객 문의', () => {
     expect(store.outbox.at(-1)).toMatchObject({ kind: 'INQUIRY', category: 'RESALE_POST_REPORT' });
   });
 
-  test('R-T27 ⑦ 문의 네 경로는 팬 세션이 없으면 401이다', async () => {
+  test('R-T27 ⑦ [ASVS v5.0.0-8.2.1] 문의 네 경로는 팬 세션이 없으면 401이다', async () => {
     const id = randomUUID();
     const jsonHeaders = { 'content-type': 'application/json', 'idempotency-key': randomUUID() };
     expect((await svc.http.inject({ method: 'POST', url: '/v1/inquiries', headers: jsonHeaders, payload: JSON.stringify(bodyOf()) })).statusCode).toBe(401);
@@ -271,7 +271,7 @@ describe('R-T27 고객 문의', () => {
     expect([...store.messageRows.values()].filter((m) => m.inquiryId === id)).toHaveLength(2);
   });
 
-  test('R-T27 ⑨ 계정당 하루 10건을 넘기면 429다', async () => {
+  test('R-T27 ⑨ [ASVS v5.0.0-2.3.2] [ASVS v5.0.0-2.4.1] 계정당 하루 10건을 넘기면 429다', async () => {
     const me = randomUUID();
     for (let i = 0; i < 10; i += 1) expect((await create(me, bodyOf({ title: `문의 제목 ${i}번째` }))).statusCode).toBe(201);
     const blocked = await create(me, bodyOf({ title: '열한 번째 문의입니다' }));
@@ -280,7 +280,7 @@ describe('R-T27 고객 문의', () => {
     expect(Number(blocked.headers['retry-after'])).toBeGreaterThan(0);
   });
 
-  test('R-T27 ⑩ 관련 주문은 이 계정의 것만 붙고 확인 실패는 503이다', async () => {
+  test('R-T27 ⑩ [ASVS v5.0.0-2.2.3] [ASVS v5.0.0-16.5.3] 관련 주문은 이 계정의 것만 붙고 확인 실패는 503이다', async () => {
     const me = randomUUID();
     const other = randomUUID();
     orders.known.set(`${me}:ORDER-1`, { summary: '겨울 콘서트 · 1층 A열 2매' });

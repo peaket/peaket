@@ -143,6 +143,7 @@ class DbtModels(unittest.TestCase):
         return self.ch.query(sql).result_rows
 
     def test_1_build_and_numbers(self):
+        """A-T1 같은 사건을 두 번 보내도(eventKey 같음) 실버·골드는 한 번만 세고 판매 좌석·금액이 정답과 같다."""
         self.dbt('seed')
         self.dbt('build')
         # 실버: 같은 사건을 두 번 보낸 o3 CONFIRMED는 한 줄, 그림자 판정은 빠짐
@@ -178,10 +179,14 @@ class DbtModels(unittest.TestCase):
         print(f'[F-04-4] F15 판매 {sales:,} − 되돌림 {reversed_:,} = {sales - reversed_:,} = F11 판매 금액 {f11[1]:,}, 판매 좌석 {f11[0]}, 공연 전날 판매 좌석 {sold - rev - ret}/30')
 
     def test_2_rerun_is_idempotent_and_current_run(self):
+        """A-T6 같은 회차 마감을 두 번 돌려도 판마다 행 수와 합계가 같고 현재 판만 바뀐다."""
         # 실버는 회차 단위 delete+insert라 다시 돌려도 같은 수, 골드는 새 판(run_id)으로 더해지고 현재 판 표가 고른다
         self.dbt('build', run_id=RUN2)
         self.assertEqual(self.q(f"SELECT count() FROM silver.slv_order WHERE event_id = '{E}'")[0][0], 5)
         self.assertEqual(self.q(f"SELECT uniqExact(run_id) FROM gold.fct_sales_daily WHERE event_id = '{E}'")[0][0], 2)
+        totals = lambda run: self.q(f"SELECT count(), sum(sold_seats), sum(sales_amount), sum(reversed_amount), sum(returned_seats) FROM gold.fct_sales_daily WHERE event_id = '{E}' AND run_id = '{run}'")[0]
+        self.assertGreater(totals(RUN1)[0], 0)
+        self.assertEqual(totals(RUN1), totals(RUN2))
         self.dbt('run-operation', 'swap_current_run', '--args', json.dumps({'event_id': E, 'run_id': RUN2}), run_id=RUN2)
         cur = self.q(f"SELECT run_id FROM gold.current_run FINAL WHERE event_id = '{E}'")
         self.assertEqual(cur, [(RUN2,)])

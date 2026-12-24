@@ -105,6 +105,7 @@ class ReportViews(unittest.TestCase):
         return self.ch.query(sql).result_rows
 
     def test_partner_sales_and_event_report(self):
+        """A-T12 파트너 판매 요약은 5건 미만 칸을 합치고 봇 범주·가명 칸이 없다(다른 테넌트 403은 ops-svc partner-reports 시험)."""
         partner = self.q(f"SELECT sold_seats, sold_out_at, by_tier, sales_curve, refunds, recommendations FROM gold.partner_sales_gold WHERE event_id = '{E}'")
         self.assertEqual(len(partner), 1)
         sold_seats, sold_out_at, by_tier, sales_curve, refunds, recommendations = partner[0]

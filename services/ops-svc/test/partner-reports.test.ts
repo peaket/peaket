@@ -216,7 +216,7 @@ describe('SCR-027 파트너 판매 요약(GET /v1/partner/events/{eventId}/repor
     expect(gold.reads).toBe(2);
   });
 
-  test('FR-068 다른 파트너 회차는 403(이름 없는 Problem)이고 gold를 읽지 않으며, 없는 회차는 404다', async () => {
+  test('FR-068 A-T12 다른 파트너 회차는 403(이름 없는 Problem)이고 gold를 읽지 않으며, 없는 회차는 404다', async () => {
     const forbidden = await get(`${OTHER_E}/report`, identity.partner(TENANT));
     expect(forbidden.statusCode).toBe(403);
     expect(json(forbidden).type).toBe('about:blank');

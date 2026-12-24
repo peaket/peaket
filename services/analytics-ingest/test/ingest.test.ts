@@ -49,7 +49,7 @@ const batch = (records: ClosedBatch<DecodedEvent>['records'], rejected: ClosedBa
 const investigation = { journeyId: 'j-123', deviceRef: 'dev-9', contactRef: 'c-7', paymentMethodRef: 'pm-5', cardBin: '123456', holdKind: 'PRIORITY', priorityGrantId: 'pg-1' };
 
 describe('F-04-3 가명·허용 목록(analytics §3.3)', () => {
-  test('A-T21 조사 칸 일곱은 버리고 식별값은 회차 가명(HMAC-SHA256 256비트)으로 바꾼다', () => {
+  test('A-T21 A-T5 조사 칸 일곱은 버리고 식별값은 회차 가명(HMAC-SHA256 256비트)으로 바꾼다', () => {
     const pseudo = (v: string) => ref(E1, v);
     const b = bronzePayloadOf('OrderEvent', { eventId: E1, orderId: 'ord-1', accountId: 'acc-1', purchaseSessionId: 'ps-1', type: 'CREATED', amount: 1000, refMissing: false, items: [], seatIds: ['s1'], seatAssignment: 'PICK', firstInStage: true, occurredAt: 1, eventKey: 'k', ...investigation }, pseudo);
     for (const f of INVESTIGATION_FIELDS) expect(b.payload).not.toHaveProperty(f);
