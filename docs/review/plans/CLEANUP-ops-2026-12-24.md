@@ -21,7 +21,17 @@
 
 **도구를 다시 좁혔다.** 폴더를 넓히는 변경을 모두 되돌렸다. 대신 시험을 읽고 확인한 파일만 `tools/ci/ledger-reviewed.json`에 적는다. 거기 적혀 있고 그 파일에 그 ID의 태그도 있을 때만 센다. 적힌 줄이 낡으면 `tools/ci/ledger.test.mjs`가 실패한다. 다른 문서의 판정은 바뀌지 않는다.
 
-**합칠 때.** 돈 갈래가 고친 한 줄(`Object.hasOwn`)은 글자까지 같게 넣어 부딪치지 않는다. 웹 갈래의 `ASVS_FEATURE_FILES`와 같은 이름을 쓰던 상수는 없앴다. 웹 갈래는 '공통'이라고 적은 행에 공용 코드의 시험을 세게 하므로, 합친 뒤에는 이 다섯 문서의 닫힌 수가 여기보다 커질 수 있다. `tools/ci/alert-check.test.mjs`의 전체 경보 수는 웹 갈래도 고쳤으니 합친 뒤 다시 세야 한다.
+**통합 가지에 옮기며 다시 좁힌 것.** 통합 가지에는 '공통'·'게이트웨이'·'CloudFront'·'ESLint'라고만 적힌 행에 그 공용 코드 폴더의 시험을 모두 세는 규칙이 있었다. 감독이 좁은 방식을 기준으로 정해 그 규칙을 뺐다. `pkg/…`처럼 이름을 댄 것은 그대로 센다. 그래서 다른 분야의 72행이 다시 'ID만'으로 열렸다. 틀렸다고 확인한 것이 아니라 읽고 확인한 기록이 없는 것이다. 맡은 갈래가 시험을 읽고 맞으면 `tools/ci/ledger-reviewed.json`에 적으면 닫힌다.
+
+| 분야 | 다시 열린 행 |
+| --- | --- |
+| notify 35 | 3.2.1, 3.3.1~3.3.4, 3.4.1~3.4.6, 3.5.1, 3.5.4, 4.1.2, 4.1.3, 4.2.1, 12.1.1~12.1.3, 12.3.3, 12.3.4, 13.4.1~13.4.5, 15.1.2, 15.3.4, 15.3.7, 16.2.2~16.2.4, 16.3.1, 16.4.2, 16.4.3 |
+| seat-hold 13 | 3.4.1, 3.4.2, 3.4.4, 4.1.2, 4.2.1, 12.1.1, 15.1.1, 15.1.2, 15.2.1, 15.2.3, 15.3.4, 16.4.2, 16.4.3 |
+| frontend 9 | 3.4.1, 4.1.2, 4.1.3, 4.4.2, 13.4.3, 13.4.4, 15.1.1, 15.2.1, 15.3.4 |
+| catalog-review 8 | 3.4.1, 3.4.2, 3.4.4, 4.1.2, 4.1.3, 16.2.2, 16.2.3, 16.4.3 |
+| offline-gate 3 | 13.2.4, 13.2.5, 16.2.3 |
+| queue-admission 2 | 3.4.4, 12.1.1 |
+| settlement 1, transfer-refund 1 | 16.2.3, 14.3.1 |
 
 ## ② 찾아 고친 결함
 
@@ -257,14 +267,12 @@
 
 ## ⑥ 돌려야 할 통합 시험
 
-Docker 잠금을 다른 갈래가 쥐고 있어 하나도 돌리지 않았다.
+promtool 시험(`analytics-ingest.test.mjs`)은 돌렸고 통과했다. 실제 DB를 쓰는 아래 시험은 하나도 돌리지 못했다. 이 갈래의 차례가 왔을 때 Docker 두 자리를 다른 갈래가 쓰고 있었다.
 
-- `services/ops-svc/test-int/`: `compliance-records`, `authority-extraction*`, `authority-extract-retry`, `fraud-*`, `investigation-store`, `evidence-object-store`, `ops-alert*`, `research-*`
-- `data/tests_int/test_dbt_models.py`(A-T6에 단언을 더했다), `data/tests_int/test_report_views.py`
-- 이름만 고친 것: `services/core-svc/test-int/support-inquiry`, `services/inv-ingest/test-int/inv-ingest`, `services/trust-svc/test-int/main-no-key-metric`, `packages/platform/test-int/tempo-service-graph`
-- `deploy/platform/observability/test/analytics-ingest.test.mjs`의 둘째 시험(promtool 이미지를 쓴다)
-- 이름만 고친 것: `services/core-svc/test-int/support-inquiry`, `services/inv-ingest/test-int/inv-ingest`, `services/trust-svc/test-int/main-no-key-metric`, `packages/platform/test-int/tempo-service-graph`
-- `deploy/platform/observability/test/analytics-ingest.test.mjs`의 둘째 시험(promtool 이미지를 쓴다)
+- `services/ops-svc/test-int/`: `compliance-records`, `authority-extraction`, `authority-extract-retry`, `fraud-*`, `investigation-store`, `evidence-object-store`, `ops-alert*`, `research-*`, `audit-chain-mac`, `access-log-purge`
+- `data/tests_int/test_dbt_models.py`(A-T6에 단언을 더했다), `data/tests_int/test_report_views.py`. 파이썬 환경은 `data/.venv`에 만들어 두었다
+- 제어 오류 답을 바꾼 서비스의 제어 gRPC 통합 시험: `services/ops-svc/test-int/f021-*`, `f022-*`
+- 이름만 고친 것: `services/core-svc/test-int/support-inquiry`, `services/inv-ingest/test-int/inv-ingest`, `services/trust-svc/test-int/main-no-key-metric`, `packages/platform/test-int/tempo-service-graph`, `alertmanager-flow`
 
 ## ⑦ 남은 것
 
@@ -276,15 +284,18 @@ Docker 잠금을 다른 갈래가 쥐고 있어 하나도 돌리지 않았다.
 
 ## 돌린 검사
 
+셋째 묶음을 통합 가지(`93b6b9fcd`) 위로 옮긴 뒤 돌린 결과다. 앞 두 묶음의 결과는 그때 커밋의 이 파일에 있다.
+
 | 검사 | 결과 |
 | --- | --- |
-| ops-svc 단위 시험 전체, 타입 검사 | 2,587개 통과, 오류 없음 |
-| platform 단위 시험 전체(첫 보고 때) | 1,044개 통과, 3개 실패(모두 5초 시간 초과). 그 두 파일만 다시 돌리면 17개 통과 |
-| analytics-ingest, close-runner 단위 시험 전체 | 19개, 39개 통과 |
-| 닿는 시험만: core-svc 31, purchase-svc 51, admission-ctrl 55, identity-svc 14, platform 44, console-host 33, 포렌식 후보 패널 5 | 모두 통과 |
-| 장부 도구와 경보 규칙 검사, 배포 정의(게이트웨이·메시·정책) | 53개, 119개 통과 |
-| 타입 검사: core-svc, analytics-ingest, console-host, platform | 오류 없음 |
-| ESLint(고친 폴더) | 오류 0, 경고 2 |
-| 문서 점검 전체 | 첫 보고 때 한 번 돌려 오류 1건(이 파일의 표 모양). 그 뒤로는 표 검사만 돌렸다 |
+| ops-svc 단위 시험 전체 | 2,604개 통과, 1개 시간 초과. 새 시험 AUDITJOB ①이고, 한도를 늘린 뒤 그 파일은 통과했다 |
+| analytics-ingest 단위 시험 전체 | 19개 통과 |
+| 닿는 시험만: identity-svc 16, purchase-svc 4, queue-svc 3, trust-svc 83, admission-ctrl 56, core-svc 30 | 통과 |
+| 배포 정의(게이트웨이·메시·정책·워크로드) | 155개 통과 |
+| `tools/ci`의 데이터 길·수집기·경보·장부 시험 등 | 통과 |
+| 타입 검사: platform, ops-svc, core-svc, identity-svc, purchase-svc, queue-svc, admission-ctrl | 오류 없음 |
+| 뿌리 `pnpm lint` | 통과 |
+| 문서 점검 전체 | 오류 9. 모두 `docs/lanes/owner-decisions-2026-12-24.md`가 아직 없는 ADR을 가리키는 것이고 이 묶음의 글이 아니다 |
+| promtool 시험(`analytics-ingest.test.mjs`) | 통과 |
 
-돌리지 않은 것: 통합 시험 전부, console-host·core-svc 전체 시험, 뿌리 `pnpm lint` 전체. 이름만 고친 `deploy/gateways/test/limits-errors.test.mjs`, `tools/ci/f027t3-iac.test.mjs`, `services/trust-svc/test/scorers.test.ts`는 문법만 확인했다.
+통합 시험은 ⑥에 적은 대로 돌리지 못했다. 화면 시험 전체와 core-svc 단위 시험 전체도 돌리지 않았다.
