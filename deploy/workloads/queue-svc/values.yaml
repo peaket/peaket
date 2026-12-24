@@ -16,6 +16,8 @@ managementPort: 9464
 # 입장 확정의 1인 한도 사전 확인. 없으면 확인을 건너뛰고 좌석을 잡을 때 거절한다
 env:
   PEAKET_PURCHASE_GRPC_ADDR: purchase-svc-grpc.purchase.svc.cluster.local:50051
+  # 셔플 확정값 공시의 감사 기록(POST /internal/v1/ops/audit-records, D25-7이 메시 허용 표를 열었다). 내부 토큰 PEAKET_INTERNAL_TOKEN은 Secret에서 넣는다
+  PEAKET_OPS_HTTP_URL: http://ops-svc.core.svc.cluster.local:8080
 
 service:
   # 핫패스: 온디맨드 노드에 둔다(karpenter.sh/capacity-type: on-demand [가정, BAT-076 NodePool 라벨과 맞춘다], ADR-0102 결정 3)

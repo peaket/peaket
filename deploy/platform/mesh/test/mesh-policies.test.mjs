@@ -132,9 +132,14 @@ const INTERNAL_HTTP = [
   ['ticket-svc', 'core-svc'],
   ['ticket-svc', 'ops-svc'],
   ['web', 'identity-svc'],
+  // D25-7(소유자 결정 2026-12-25): 재인증 공개키 둘, 14세 미만 가입 취소의 주문 확인, 셔플 확정값 공시의 감사 기록
+  ['purchase-svc', 'identity-svc'],
+  ['ticket-svc', 'identity-svc'],
+  ['identity-svc', 'purchase-svc'],
+  ['queue-svc', 'ops-svc'],
 ];
 /** ADR-0285 결정 9 표(20쌍) 밖에서 REST 포트를 부르는 Job 신원(F-01-11-close, port-allow.yaml:188 ops-svc rest.callers).
- * 표와 섞지 않아 INTERNAL_HTTP.length === 20 단언(MS-19)을 지킨다. */
+ * 표와 섞지 않아 INTERNAL_HTTP.length === 24 단언(MS-19)을 지킨다. */
 const REST_JOB_CALLERS = { 'ops-svc': ['alert-hygiene-report', 'close-runner'] };
 /**
  * 업무 gRPC 부르는 쪽(받는 워크로드 → proto 서비스 → 부르는 쪽, 메서드마다 다르면 { 메서드: 부르는 쪽 }).
@@ -1253,10 +1258,10 @@ test('MS-18 메시 없는 출처 칸의 꼴: 다른 네임스페이스의 부르
   assert.ok(peers > 50, `출처 칸이 너무 적다(${peers})`);
 });
 
-test('MS-19 내부 HTTP 부르는 쪽: ADR-0285 결정 9 표의 17쌍(2026-11-22 보충·2026-11-23 ADR-0370 포함)과 ADR-0288 결정 8·ADR-0353·F-07-4의 세 쌍(20쌍)마다 받는 쪽 REST 규칙에 부르는 쪽이 있고, 표에 없는 서비스 신원은 REST 규칙에 없다(게이트웨이 빼고)', () => {
+test('MS-19 내부 HTTP 부르는 쪽: ADR-0285 결정 9 표의 17쌍(2026-11-22 보충·2026-11-23 ADR-0370 포함)과 ADR-0288 결정 8·ADR-0353·F-07-4의 세 쌍, D25-7의 네 쌍(24쌍)마다 받는 쪽 REST 규칙에 부르는 쪽이 있고, 표에 없는 서비스 신원은 REST 규칙에 없다(게이트웨이 빼고)', () => {
   const mesh = meshObjects();
   const meshless = meshlessObjects();
-  assert.equal(INTERNAL_HTTP.length, 20);
+  assert.equal(INTERNAL_HTTP.length, 24);
   for (const [from, to] of INTERNAL_HTTP) {
     assert.ok(allowedOn(meshNodeAllow(mesh, to), REST_PORT(to)).has(principalOf(from)), `policies.yaml ${to} REST에 ${from}가 없다`);
     assert.equal(meshlessAllows(meshless, to, REST_PORT(to), IDENTITY[from]), true, `meshless ${to} REST에 ${from}가 닿지 못한다`);

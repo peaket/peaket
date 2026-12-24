@@ -22,9 +22,9 @@ services:
     environment:
       PEAKET_IMAGE_BASE_URL: 이미지 출처(운영 https://img.<도메인>)
     gap:
-      PEAKET_IMAGE_GRPC_URL: 없으면 시작하지 않는다. image-worker는 출시 배포에서 뺐다(ADR-0386)
-      PEAKET_SEATMAP_GRPC_URL: 없으면 시작하지 않는다. seatmap-worker의 배포 값이 아직 없다
-      PEAKET_PUBLIC_FILE_DIR: 없으면 시작하지 않는다. 팬 좌석맵 파일을 S3에 두는 어댑터가 아직 없다
+      PEAKET_IMAGE_GRPC_URL: 없으면 이미지 올리기(공연·후기·홈 배너)만 끄고 뜬다(D25-6). image-worker는 출시 배포에서 뺐다(ADR-0386)
+      PEAKET_SEATMAP_GRPC_URL: 없으면 좌석맵 파일 가져오기만 끄고 뜬다(D25-6). seatmap-worker의 배포 값이 아직 없다
+      PEAKET_PUBLIC_FILE_DIR: 없으면 회차가 있는 공연의 좌석맵 저장만 끄고 뜬다(D25-6). 팬 좌석맵 파일을 S3에 두는 어댑터가 아직 없다
       PEAKET_IMAGE_STORE_DIR: PEAKET_IMAGE_BUCKET이 없을 때만 필요하다. 운영은 버킷을 넣는다
     optional:
       PEAKET_NOTIFY_SENDER_MODE: 시험용 가짜 발송 스위치. 운영에서 켜면 시작하지 않는다
@@ -38,8 +38,6 @@ services:
       PEAKET_IDENTITY_REDIS_URL: 세션·캐시 Redis 주소
       PEAKET_ADMIN_PEPPER_KMS_KEYS: 관리 비밀번호 후추 KMS 키
       PEAKET_ADMIN_TOTP_KMS_KEY: 관리 OTP 시드 KMS 키
-    optional:
-      PEAKET_PURCHASE_HTTP_URL: 14세 미만 가입 취소 때 주문 확인. 메시 허용 표에 identity-svc → purchase-svc REST를 더하는 결정을 기다린다
   ops-svc:
     secret:
       PEAKET_ALERT_WEBHOOK_TOKEN: Alertmanager 웹훅 토큰
@@ -73,15 +71,10 @@ services:
       PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰(없으면 시작하지 않는다)
       PEAKET_SEAT_REDIS_CLUSTER_URLS: 좌석 Redis 주소(둘 가운데 하나)
       PEAKET_SEAT_REDIS_URL: 좌석 Redis 주소(둘 가운데 하나)
-    gap:
-      PEAKET_IDENTITY_FAN_JWKS_URL: 없으면 시작하지 않는다. 메시 허용 표에 purchase-svc → identity-svc REST가 없어 주소만 넣으면 팬 취소가 늘 403이다
-      PEAKET_IDENTITY_ISSUER: 위 주소와 함께 넣는다
   queue-svc:
     secret:
       PEAKET_QUEUE_REDIS_CLUSTER_URLS: 대기열 Redis 주소(둘 가운데 하나)
       PEAKET_QUEUE_REDIS_URL: 대기열 Redis 주소(둘 가운데 하나)
-    optional:
-      PEAKET_OPS_HTTP_URL: 셔플 커밋 공시의 감사 기록. 메시 허용 표에 queue-svc → ops-svc REST를 더하는 결정을 기다린다. 없으면 로그 줄만 남는다
   realtime-gw:
     secret:
       PEAKET_SEAT_REDIS_CLUSTER_URLS: 좌석 Redis 주소(둘 가운데 하나)
@@ -95,9 +88,6 @@ services:
       PEAKET_DATABASE_URL: ticket DB 앱 역할 주소
       PEAKET_TICKET_REDIS_URL: 등록 코드·DPoP jti Redis 주소(없으면 시작하지 않는다)
       PEAKET_TRANSFER_REF_SECRET: 양도 받는 사람 참조 서명 비밀(없으면 시작하지 않는다)
-    gap:
-      PEAKET_IDENTITY_FAN_JWKS_URL: 없으면 시작하지 않는다. 메시 허용 표에 ticket-svc → identity-svc REST가 없어 주소만 넣으면 양도가 늘 403이다
-      PEAKET_IDENTITY_ISSUER: 위 주소와 함께 넣는다
   trust-svc:
     secret:
       PEAKET_TRUST_REDIS_CLUSTER_URLS: 봇 판정 Redis 주소(둘 가운데 하나)

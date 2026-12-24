@@ -22,6 +22,9 @@ env:
   PEAKET_TICKET_GRPC_ADDR: ticket-svc-grpc.ticket.svc.cluster.local:50052
   PEAKET_IDENTITY_GRPC_ADDR: identity-svc-grpc.core.svc.cluster.local:50051
   PEAKET_OPS_HTTP_URL: http://ops-svc.core.svc.cluster.local:8080
+  # 팬 취소의 재인증 토큰을 확인할 팬 공개키 묶음과 발급자. 둘 다 없으면 local·ci 밖에서는 시작하지 않는다(D25-7이 메시 허용 표를 열었다)
+  PEAKET_IDENTITY_FAN_JWKS_URL: http://identity-svc.core.svc.cluster.local:8080/internal/jwks/fan.json
+  PEAKET_IDENTITY_ISSUER: https://identity.peaket.example
 
 service:
   # 핫패스: 온디맨드 노드에 둔다(karpenter.sh/capacity-type: on-demand [가정, BAT-076 NodePool 라벨과 맞춘다], ADR-0102 결정 3)

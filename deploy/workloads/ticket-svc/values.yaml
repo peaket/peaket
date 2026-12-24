@@ -9,6 +9,9 @@ env:
   PEAKET_IDENTITY_GRPC_URL: identity-svc-grpc.core.svc.cluster.local:50051
   PEAKET_CORE_HTTP_URL: http://core-svc.core.svc.cluster.local:8080
   PEAKET_OPS_HTTP_URL: http://ops-svc.core.svc.cluster.local:8080
+  # 양도·돌려주기의 재인증 토큰을 확인할 팬 공개키 묶음과 발급자. 둘 다 없으면 시작하지 않는다(D25-7이 메시 허용 표를 열었다)
+  PEAKET_IDENTITY_FAN_JWKS_URL: http://identity-svc.core.svc.cluster.local:8080/internal/jwks/fan.json
+  PEAKET_IDENTITY_ISSUER: https://identity.peaket.example
 
 service:
   enabled: true

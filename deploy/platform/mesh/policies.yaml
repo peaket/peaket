@@ -249,6 +249,8 @@ spec:
               - cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-scanner-1784b03e
               - cluster.local/ns/core/sa/ops-svc
               - cluster.local/ns/purchase/sa/payment-svc
+              - cluster.local/ns/purchase/sa/purchase-svc
+              - cluster.local/ns/ticket/sa/ticket-svc
               - cluster.local/ns/web/sa/web
       to:
         - operation:
@@ -646,6 +648,7 @@ spec:
               - cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-partner-9b6ecb24
               - cluster.local/ns/purchase/sa/payment-svc
               - cluster.local/ns/purchase/sa/purchase-svc
+              - cluster.local/ns/queue/sa/queue-svc
               - cluster.local/ns/ticket/sa/ticket-svc
       to:
         - operation:
@@ -931,6 +934,7 @@ spec:
             principals:
               - cluster.local/ns/core/sa/core-svc
               - cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-fan-2f99f311
+              - cluster.local/ns/core/sa/identity-svc
               - cluster.local/ns/core/sa/ops-svc
       to:
         - operation:

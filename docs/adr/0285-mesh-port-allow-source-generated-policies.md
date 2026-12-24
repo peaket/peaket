@@ -54,6 +54,15 @@
    | 팬 웹 앱 서버(web) | identity-svc | 팬 공개키 묶음 `/internal/jwks/fan.json`(`PEAKET_FAN_TOKEN_JWKS_URL`) |
    | identity-svc | core-svc | 판매 설정 사본 `/internal/v1/events/{eventId}/sale-config`(파트너 현장 스태프 초대의 회차 소유 확인, 2026-11-22 BAT-450B, ADR-0353) |
 
+   보충(2026-12-25, 소유자 결정 D25-7): 코드가 부르는데 표에 없어 운영에서 막히던 네 쌍을 더해 24쌍이다. 노드 프록시는 REST를 포트까지만 거르므로 메서드와 경로는 `tools/ci/mesh-callers.test.mjs`가 못 박는다. 같은 시험이 코드의 호출과 이 표가 어긋나면 실패한다.
+
+   | 부르는 쪽 | 받는 쪽 | 쓰는 곳(코드) |
+   | --- | --- | --- |
+   | purchase-svc | identity-svc | 팬 공개키 묶음 `GET /internal/jwks/fan.json`(`PEAKET_IDENTITY_FAN_JWKS_URL`, 팬 취소의 재인증) |
+   | ticket-svc | identity-svc | 팬 공개키 묶음 `GET /internal/jwks/fan.json`(`PEAKET_IDENTITY_FAN_JWKS_URL`, 양도·돌려주기의 재인증) |
+   | identity-svc | purchase-svc | 주문 확인 `GET /internal/v1/orders/{orderId}/minor-contract-basis`(`PEAKET_PURCHASE_HTTP_URL`, 14세 미만 가입 취소) |
+   | queue-svc | ops-svc | 셔플 확정값 공시의 감사 기록 `POST /internal/v1/ops/audit-records`(`PEAKET_OPS_HTTP_URL`) |
+
    보충(2026-11-22, W12-mesh): purchase-svc → payment-svc 줄을 더해 표는 15쌍이다. 보충(2026-11-22, BAT-450B): identity-svc → core-svc 줄을 더해 16쌍이다(ADR-0353, `deploy/platform/mesh/port-allow.yaml`의 core-svc REST callers에도 identity-svc를 더했다). 근거는 docs/features/transfer-refund.md §5 '서킷 연결'과 docs/api/guidelines.md §8.1의 'purchase-svc 내부 서킷 상태 읽기' 줄이고(BAT-425 R-716), 원천에는 그때 이미 들어가 있었다. 시험의 정본 표만 따라오지 못했다(계획 docs/review/plans/W12-mesh.md). 보충(2026-11-22, BAT-625): payment-svc → ops-svc 줄을 더해 17쌍이다(ADR-0345, ops-svc REST callers에 payment-svc를 더했다). ops-svc REST 포트는 경로로 거르지 못하므로 payment-svc는 공유 토큰만 있으면 ops-svc의 다른 내부 HTTP에도 닿는다. 지급 승인은 payment-svc가 ops 기록을 대조하는 쪽으로 닫았고, 경로 단위 거르기는 아래 '되돌릴 조건'의 대안 2로 남긴다. 보충(2026-11-23, F-07-7): core-svc → payment-svc 줄을 더해 17쌍이다(ADR-0370, `deploy/platform/mesh/port-allow.yaml`의 payment-svc REST callers에도 core-svc를 더했다).
 
    trust-svc의 REST 포트는 gw-fan만 받는다(허니팟 기록 경로 하나, docs/architecture.md §5 '포트별 허용 표'). 이 경로의 라우트는 공개 경로를 설정으로 넣으므로 저장소의 라우트에 없다(docs/infra.md §4.1 '허니팟 경로의 첫 구현'). 그래서 원천에 예외 한 줄로 적는다.
