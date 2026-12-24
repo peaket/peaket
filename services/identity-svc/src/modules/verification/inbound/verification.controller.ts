@@ -84,7 +84,7 @@ export class BoothReverificationController {
   constructor(private readonly boothReverifications: StartBoothReverification) {}
 
   @Post('booth-reverifications')
-  @Roles(['fan', 'staff'])
+  @Roles(['fan'])
   @HttpCode(201)
   @ContractRouteSchema({ body: BoothStartBody, responses: { 201: BoothStartResult } })
   async start(@ContractBody(BoothStartBody) body: z.output<typeof BoothStartBody>, @CurrentPrincipal() me: Principal) {
