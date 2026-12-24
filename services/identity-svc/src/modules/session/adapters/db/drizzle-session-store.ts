@@ -1,7 +1,7 @@
 // PostgreSQL 저장소(Drizzle). 같은 멱등 키의 CreateSession은 트랜잭션 잠금(pg_advisory_xact_lock)으로 한 번에 하나만 돈다.
 // 그래서 데드라인 뒤 다시 보낸 요청이 먼저 온 요청과 겹쳐도 세션·기기 행은 한 번만 생긴다(I-T50 ①).
 import { Inject, Injectable } from '@nestjs/common';
-import { CLOCK, type Clock, CONTROL_TOPICS, DATABASE, type Database, type DbTransaction, uuidv7, writeOutbox } from '@peaket/platform';
+import { CLOCK, type Clock, CONTROL_TOPICS, DATABASE, type Database, type DbTransaction, recordErasure, uuidv7, writeOutbox } from '@peaket/platform';
 import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
 import { accountWithdrawnMessage } from '../account-withdrawn-message.js';
 import { newDeviceLoginMessage } from '../new-device-message.js';
@@ -592,6 +592,8 @@ export class DrizzleSessionStore implements SessionStore {
         await tx
           .delete(accountMerge)
           .where(or(eq(accountMerge.primaryAccountId, accountId), inArray(accountMerge.primaryAccountId, tx.select({ id: account.id }).from(account).where(eq(account.mergedIntoAccountId, accountId)))));
+        // 백업을 되살리면 이 기록대로 다시 지운다(ADR-0555). 세션 끝내기는 호출하는 쪽이 이어서 하고 다시 지우기는 둘을 함께 한다
+        await recordErasure(tx, this.clock, { service: 'identity-svc', target: 'account', basis: 'WITHDRAWAL', refs: [accountId], erasedAt: now });
       },
       signupStateOf: (accountId) => signupStateIn(tx, accountId),
       lockNicknameKey: async (key) => {

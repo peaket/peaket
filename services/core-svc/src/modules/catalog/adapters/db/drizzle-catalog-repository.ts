@@ -2,7 +2,7 @@
 // 값은 빌더로만 넘긴다(ASVS v5.0.0-1.2.4). 등록 쓰기는 멱등 기록 → 판정·쓰기를 한 트랜잭션에 한다(docs/api/guidelines.md §4, ADR-0198).
 // 오픈 간격은 공개 중인 공연과만 견주고 새 등록은 DRAFT라, 동시에 온 두 등록이 서로를 놓쳐도 공개 전 판매 승인(LCH-080)이 다시 본다. 그래서 전역 잠금을 두지 않는다.
 import { Inject, Injectable } from '@nestjs/common';
-import { CLOCK, type Clock, DATABASE, type Database, type DbTransaction, IdempotencyStore, uuidv7 } from '@peaket/platform';
+import { CLOCK, type Clock, DATABASE, type Database, type DbTransaction, IdempotencyStore, recordErasure, uuidv7 } from '@peaket/platform';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import { and, asc, desc, eq, exists, gt, gte, inArray, isNotNull, isNull, lt, ne, or, sql } from 'drizzle-orm';
 import type { DescriptionDoc } from '../../domain/description.js';
@@ -383,8 +383,12 @@ export class DrizzleCatalogRepository implements CatalogRepository {
   }
 
   async purgeWishes(accountId: string): Promise<number> {
-    const r = await this.db.db.delete(wish).where(eq(wish.accountId, accountId));
-    return r.rowCount ?? 0;
+    // 지울 찜이 없어도 적는다: 탈퇴 전에 스스로 지운 찜이 백업을 되살리면 다시 보인다(ADR-0555)
+    return this.db.transaction(async (tx) => {
+      const r = await tx.delete(wish).where(eq(wish.accountId, accountId));
+      await recordErasure(tx, this.clock, { service: 'core-svc', target: 'wish', basis: 'WITHDRAWAL', refs: [accountId], erasedAt: this.clock.now() });
+      return r.rowCount ?? 0;
+    });
   }
 
   /**

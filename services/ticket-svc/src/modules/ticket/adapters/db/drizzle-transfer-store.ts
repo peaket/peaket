@@ -1,7 +1,7 @@
 // 운영 양도 저장소(BUILD_ORDER GAT-050·GAT-055). 티켓·양도 요청 행을 FOR UPDATE 안에서 다시 보고,
 // 수락은 보유자 변경·보낸 사람 키 폐기·요청 상태를 한 트랜잭션으로 처리한다(docs/features/transfer-refund.md §3.1·§4).
 import type { Clock, Database, DbTransaction } from '@peaket/platform';
-import { systemClock } from '@peaket/platform';
+import { recordErasure, systemClock } from '@peaket/platform';
 import { and, asc, desc, eq, gt, inArray, isNull, lt, lte, or, sql, type SQL } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import type {
@@ -753,13 +753,20 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
     return Math.max(0, (nowMs - new Date(oldest).getTime()) / 1000);
   }
 
+  /** 보존이 끝나 지운 행을 같은 트랜잭션에서 파기 기록으로 남긴다(ADR-0555) */
+  #recordErased(tx: DbTransaction, target: string, rows: readonly { id: string }[]): Promise<void> {
+    const clock = this.#clock();
+    return recordErasure(tx, clock, { service: 'ticket-svc', target, basis: 'RETENTION_EXPIRED', refs: rows.map((r) => r.id), erasedAt: clock.now() });
+  }
+
   /**
    * 보존 기간(30일 [가정])이 지난 탈퇴 참여자 호출 기록을 지운다(IR-03 정리, IR-15).
    * 계정마다 마지막 한 행은 남긴다: `pendingWithdrawalSeconds`가 그 행을 보므로, 지우면 오래 멈춘 PENDING이 지표에서 사라진다.
    * 한 문장이라 정비가 겹쳐도 같은 행을 두 번 세지 않는다.
    */
   async purgeWithdrawalRuns(beforeMs: number): Promise<number> {
-    const rows = (await this.o.database.db.execute(sql`
+    return this.o.database.transaction(async (tx) => {
+      const rows = (await tx.execute(sql`
       with latest as (
         select distinct on (account_id) id
         from transfer_withdrawal_run
@@ -769,7 +776,9 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
       where r.created_at < ${new Date(beforeMs)}
         and r.id not in (select id from latest)
       returning r.id`)).rows as { id: string }[];
-    return rows.length;
+      await this.#recordErased(tx, 'transfer-withdrawal-run', rows);
+      return rows.length;
+    });
   }
 
   // ---- transfer_notice 보내기 표(TransferNoticeStore) ----
@@ -828,8 +837,11 @@ export class DrizzleTransferStore implements TransferStore, TransferNoticeStore 
 
   async purgeSent(beforeMs: number): Promise<number> {
     // 보낸 지 7일이 되는 순간 지운다(경계 0ms 포함)
-    const rows = await this.o.database.db.delete(transferNotice).where(and(sql`${transferNotice.sentAt} is not null`, lte(transferNotice.sentAt, new Date(beforeMs)))).returning({ id: transferNotice.id });
-    return rows.length;
+    return this.o.database.transaction(async (tx) => {
+      const rows = await tx.delete(transferNotice).where(and(sql`${transferNotice.sentAt} is not null`, lte(transferNotice.sentAt, new Date(beforeMs)))).returning({ id: transferNotice.id });
+      await this.#recordErased(tx, 'transfer-notice', rows);
+      return rows.length;
+    });
   }
 
   async backlog(): Promise<{ count: number; oldestCreatedAtMs?: number }> {

@@ -1,7 +1,7 @@
 // 본인확인 PostgreSQL 저장소(Drizzle). 같은 연계정보 HMAC이 동시에 두 계정으로 들어와도 UNIQUE가 하나만 남긴다
 // (늦은 쪽은 CiAlreadyLinked로 되돌리고, 유스케이스가 한 번 다시 판정해 DUPLICATE_ACCOUNT와 다른 계정 시도 기록으로 마친다, BUILD_ORDER BOT-020).
 import { Inject, Injectable } from '@nestjs/common';
-import { DATABASE, type Database, type DbTransaction } from '@peaket/platform';
+import { DATABASE, type Database, type DbTransaction, recordErasure, systemClock } from '@peaket/platform';
 import { and, asc, count, eq, gt, gte, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import { writeAccountPhone, writeContactRef } from '../../../session/index.js';
 import type { HoldRow, PidRotationRecord, PidRotationStore, VerificationStore, VerificationTx } from '../../domain/ports.js';
@@ -259,7 +259,9 @@ export class DrizzleVerificationStore implements VerificationStore, PidRotationS
         .delete(verificationAttempt)
         .where(and(eq(verificationAttempt.accountId, accountId), ne(verificationAttempt.status, 'UNDER_14')))
         .returning({ id: verificationAttempt.id });
-      return gone.length + attempts.length > 0;
+      if (gone.length + attempts.length === 0) return false;
+      await recordErasure(tx, { ...systemClock, now: () => now }, { service: 'identity-svc', target: 'verification', basis: 'WITHDRAWAL', refs: [accountId], erasedAt: now });
+      return true;
     });
   }
 
@@ -285,8 +287,11 @@ export class DrizzleVerificationStore implements VerificationStore, PidRotationS
   }
 
   async purgeVerificationRecords(now: number): Promise<number> {
-    const gone = await this.database.db.delete(verificationRecord).where(lte(verificationRecord.deleteAt, new Date(now))).returning({ id: verificationRecord.accountId });
-    return gone.length;
+    return this.database.transaction(async (tx) => {
+      const gone = await tx.delete(verificationRecord).where(lte(verificationRecord.deleteAt, new Date(now))).returning({ id: verificationRecord.accountId });
+      await recordErasure(tx, { ...systemClock, now: () => now }, { service: 'identity-svc', target: 'verification-record', basis: 'RETENTION_EXPIRED', refs: gone.map((r) => r.id), erasedAt: now });
+      return gone.length;
+    });
   }
 
   // pid 키 전환(identity §5 'pid 키 전환의 첫 구현'). 운영자가 한 번 띄우는 작업만 부른다. 표를 다 읽는 질의는 그 작업에서만이다 [가정]

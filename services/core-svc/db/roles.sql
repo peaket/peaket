@@ -15,6 +15,10 @@ GRANT MAINTAIN ON outbox TO "core_maintenance";
 REVOKE ALL ON FUNCTION public.peaket_partition_attach(text, date), public.peaket_partition_drop(text, date) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.peaket_partition_attach(text, date), public.peaket_partition_drop(text, date) TO "core_maintenance";
 GRANT MAINTAIN ON "notification_delivery" TO "core_maintenance";
+-- 보존이 끝난 신고·발송 기록을 지울 때 같은 트랜잭션에서 파기 기록 사건(audit.data-erased)을 적는다(ADR-0555). 넣기와, 지운 신고의 ID 읽기만 준다.
+GRANT INSERT ON "outbox" TO "core_maintenance";
+GRANT USAGE ON SEQUENCE "outbox_seq" TO "core_maintenance";
+GRANT SELECT ("id") ON "content_report" TO "core_maintenance";
 
 -- 공연·회차·후기·검색 문서는 정비 역할이 통계만 모으고 지우지 않는다. 후기는 파기도 칸 고치기로 하고 행을 지우지 않는다(0022·0026, I-T83 ⑦⑧).
 GRANT MAINTAIN ON "production" TO "core_maintenance";

@@ -4,7 +4,7 @@
 import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
 import { randomUUID } from 'node:crypto';
-import { createDatabase, fakeClock, maintenanceMetrics, PlatformMetrics, uuidv7, type Database } from '@peaket/platform';
+import { createDatabase, ensureOutboxPartitions, fakeClock, maintenanceMetrics, PlatformMetrics, uuidv7, type Database } from '@peaket/platform';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migratePayment } from '../scripts/migrate.mjs';
 import { PAYMENT_RETENTION_MS, paymentRetentionTasks } from '../src/maintenance-tasks.js';
@@ -28,6 +28,8 @@ beforeAll(async () => {
   pgc = await startPostgres();
   await migratePayment(pgc.url);
   admin = createDatabase({ url: pgc.url, profile: 'general', max: 4, applicationName: 'payment-retention-it-admin' });
+  // 지운 결제의 파기 기록 사건을 넣을 파티션(ADR-0555)
+  await ensureOutboxPartitions(admin, fakeClock({ now: NOW }));
   // 정비 역할 권한(services/payment-svc/db/roles.sql)을 실제 DB에 적용한다. 운영 실행기와 같은 파일이다
   await admin.pool.query(readFileSync(new URL('../db/roles.sql', import.meta.url), 'utf8'));
   await admin.pool.query(`CREATE USER ${ROLE_USER} PASSWORD 'peaket-test' NOBYPASSRLS NOSUPERUSER; GRANT payment_maintenance TO ${ROLE_USER}`);
@@ -91,6 +93,9 @@ describe('F-01-11-s2 OPS-140 payment 보존 지우기(실제 DB)', () => {
     await expect(task!.run()).resolves.toMatchObject({ stopped: 'done' });
     expect(await paymentIds([oldId, boundaryId, recentId])).toEqual([boundaryId, recentId].sort());
     expect(await childCounts([oldId, boundaryId, recentId])).toEqual({ events: 2, jobs: 2, cancels: 2 });
+    // V-T32 ① 지운 결제 ID만 같은 트랜잭션에서 파기 기록으로 남는다
+    const recorded = async () => (await admin.pool.query<{ payload: Buffer }>("select payload from outbox where topic = 'audit.data-erased' order by id")).rows.map((r) => JSON.parse(r.payload.toString()) as { target: string; basis: string; refs: string[] });
+    expect(await recorded()).toMatchObject([{ target: 'payment', basis: 'RETENTION_EXPIRED', refs: [oldId] }]);
     const text = await registry.metrics();
     expect(text).toContain('maintenance_retention_incomplete{service="payment-svc",table="payment"} 0');
     expect(text).toContain('maintenance_retention_overdue_seconds{service="payment-svc",table="payment"} 0');
@@ -103,6 +108,7 @@ describe('F-01-11-s2 OPS-140 payment 보존 지우기(실제 DB)', () => {
     await expect(roleTask!.run()).resolves.toMatchObject({ stopped: 'done' });
     expect(await paymentIds([roleOldId, boundaryId, recentId])).toEqual([boundaryId, recentId].sort());
     expect(await childCounts([roleOldId, boundaryId, recentId])).toEqual({ events: 2, jobs: 2, cancels: 2 });
+    expect((await recorded()).map((r) => r.refs)).toEqual([[oldId], [roleOldId]]);
     const roleText = await roleRegistry.metrics();
     expect(roleText).toContain('maintenance_retention_incomplete{service="payment-svc",table="payment"} 0');
     expect(roleText).toContain('maintenance_retention_overdue_seconds{service="payment-svc",table="payment"} 0');

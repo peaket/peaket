@@ -2,7 +2,7 @@
 // 신고 저장·불법 촬영물 즉시 가림은 한 트랜잭션으로 한다(ASVS 2.3.3).
 // 작성자 지우기·탈퇴 파기는 docs/data.md §2 '후기 파기'의 칸을 한 문장으로 비우고, 탈퇴 사건은 파기와 다시 정리 예약을 한 트랜잭션에 쓴다(ADR-0278).
 import { randomUUID, timingSafeEqual } from 'node:crypto';
-import { type Database, type DbTransaction, IDEMPOTENCY_RETENTION_MS, IdempotencyStore } from '@peaket/platform';
+import { type Database, type DbTransaction, IDEMPOTENCY_RETENTION_MS, IdempotencyStore, recordErasure, systemClock } from '@peaket/platform';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
 import type { ReportRecord, ReviewRecord, ReviewSort, TakedownRecord } from '../../domain/review.js';
 import { REVIEW_IMAGE_UNATTACHED_TTL_MS, type ReviewImageAttach, type ReviewImageRecord } from '../../domain/review-image.js';
@@ -93,6 +93,10 @@ async function purgeAccountRows(db: Db, accountId: string, nowMs: number): Promi
   await db.execute(sql`update review_image set status = 'DELETED', deleted_at = coalesce(deleted_at, ${new Date(nowMs)}::timestamptz) where account_id = ${accountId}::uuid and status <> 'DELETED'`);
   return r.rows.length;
 }
+
+/** 탈퇴 파기를 같은 트랜잭션에서 기록한다. 지울 후기가 없어도 적는다(백업에는 있을 수 있다, ADR-0555) */
+const recordReviewErasure = (tx: DbTransaction, accountIds: readonly string[], nowMs: number): Promise<void> =>
+  recordErasure(tx, systemClock, { service: 'core-svc', target: 'review', basis: 'WITHDRAWAL', refs: accountIds, erasedAt: nowMs });
 
 const reportOf = (r: ReportRow): ReportRecord => ({
   reportId: r.id,
@@ -459,13 +463,18 @@ export class DrizzleReviewStore implements ReviewStore {
   }
 
   async purgeExpiredReports(nowMs: number, limit: number): Promise<number> {
-    // DELETE ... WHERE는 status·purge_at만 읽어야 core_maintenance의 칸 한정 SELECT로 통과한다.
-    // limit은 오늘 지울 양의 상한이지만, id를 읽는 하위 질의는 권한 밖이라 한 문장으로 지우고 지운 수를 돌려준다.
+    // DELETE ... WHERE는 status·purge_at과 돌려줄 id만 읽는다(core_maintenance의 칸 한정 SELECT, 0053과 db/roles.sql).
+    // limit은 오늘 지울 양의 상한이지만 한 문장으로 지우고 지운 수를 돌려준다.
     void limit;
-    const r = await this.database.db.execute(sql`
-      delete from content_report
-       where status = 'RESOLVED' and purge_at <= ${new Date(nowMs)}::timestamptz`);
-    return r.rowCount ?? 0;
+    return this.database.transaction(async (tx) => {
+      const r = await tx.execute(sql`
+        delete from content_report
+         where status = 'RESOLVED' and purge_at <= ${new Date(nowMs)}::timestamptz
+        returning id::text as id`);
+      const refs = (r.rows as { id: string }[]).map((x) => x.id);
+      await recordErasure(tx, systemClock, { service: 'core-svc', target: 'content-report', basis: 'RETENTION_EXPIRED', refs, erasedAt: nowMs });
+      return refs.length;
+    });
   }
 
   async applyNoticeTakedown(i: { reviewIds: readonly string[]; noticeId: string; nowMs: number }): Promise<{ applied: number }> {
@@ -550,7 +559,9 @@ export class DrizzleReviewStore implements ReviewStore {
         insert into review_withdrawal_recheck (account_id, due_at, created_at)
         values (${accountId}::uuid, ${new Date(o.recheckAtMs)}::timestamptz, ${new Date(o.nowMs)}::timestamptz)
         on conflict (account_id) do update set due_at = greatest(review_withdrawal_recheck.due_at, excluded.due_at)`);
-      return purgeAccountRows(tx, accountId, o.nowMs);
+      const purged = await purgeAccountRows(tx, accountId, o.nowMs);
+      await recordReviewErasure(tx, [accountId], o.nowMs);
+      return purged;
     });
   }
 
@@ -572,6 +583,7 @@ export class DrizzleReviewStore implements ReviewStore {
          where account_id = any(${sql.param(ids)}::uuid[]) and status <> 'DELETED'`);
       // 처리한 예약은 지운다(계정 ID가 남지 않게)
       await tx.execute(sql`delete from review_withdrawal_recheck where account_id = any(${sql.param(ids)}::uuid[])`);
+      await recordReviewErasure(tx, ids, nowMs);
       return { accounts: ids.length, purged: purgedRows.rows.length };
     });
   }
@@ -605,6 +617,7 @@ export class DrizzleReviewStore implements ReviewStore {
         on conflict (account_id) do update set due_at = greatest(review_withdrawal_recheck.due_at, excluded.due_at)`);
       const purged = await purgeAccountRows(tx, accountId, o.nowMs);
       await tx.execute(sql`update held_event set reprocessed_at = ${new Date(o.nowMs)}::timestamptz where id = any(${sql.param(held.map((h) => h.id))}::uuid[])`);
+      await recordReviewErasure(tx, [accountId], o.nowMs);
       return { purged, held: held.map((h) => ({ id: h.id, eventKey: h.event_key })) };
     });
   }

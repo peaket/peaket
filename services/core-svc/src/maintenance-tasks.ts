@@ -2,7 +2,7 @@
 // 판매 자격 명단 파기(sale-eligibility-purge)와 사본 다시 넘기기(sale-eligibility-copy)다. 정비 역할 연결(PEAKET_MAINTENANCE_DATABASE_URL, 모든 테넌트)을 쓴다.
 // 그 로그인 사용자는 core_maintenance 역할(마이그레이션 0008)에 들어 있어야 한다(리뷰 S7).
 // 사본을 쓰는 쪽은 소유자 결정 대기라 사본 어댑터는 늘 실패하는 어댑터다(지표 sale_eligibility_copy_unwired_total, 일은 실패로 끝나 정비 실패 지표에도 남는다).
-import { type Clock, type Database, type MaintenanceMetrics, type MaintenanceTask, createPlatformLogger, describeDropFailures, dropMonthlyPartitions, ensureMonthlyPartitions, loadPlatformConfig, monthlyPartitionsAhead } from '@peaket/platform';
+import { type Clock, type Database, type MaintenanceMetrics, type MaintenanceTask, createPlatformLogger, describeDropFailures, dropMonthlyPartitions, ensureMonthlyPartitions, loadPlatformConfig, monthlyPartitionsAhead, recordErasure } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import {
   DrizzleSaleConfigFacts,
@@ -131,7 +131,12 @@ export function coreMaintenanceTasks(
     name: 'notification-delivery-purge',
     when: 'window',
     run: async () => {
-      const r = await dropMonthlyPartitions(database, clock, deliverySpec, async (p) => Date.parse(p.to) <= clock.now() - 90 * 24 * 60 * 60 * 1000);
+      const r = await dropMonthlyPartitions(database, clock, deliverySpec, async (p) => {
+        if (Date.parse(p.to) > clock.now() - 90 * 24 * 60 * 60 * 1000) return false;
+        // 파티션 떼기는 트랜잭션 밖이라 지우기 전에 적는다. 지우기가 실패해 내일 다시 적어도 기록은 하나다(ADR-0555)
+        await database.transaction((tx) => recordErasure(tx, clock, { service: 'core-svc', target: 'notification-delivery', basis: 'RETENTION_EXPIRED', refs: [p.name], erasedAt: clock.now() }));
+        return true;
+      });
       // 실패를 버리면 일이 성공으로 끝나 다시 하지도 경보가 울리지도 않는다(F-09-2). 아직 지울 때가 아닌 달(blocked)은 실패가 아니다
       if (r.failed.length > 0) throw new Error(`notification_delivery 파티션을 지우지 못했다: ${describeDropFailures(r)}`);
     },
