@@ -59,11 +59,17 @@ services:
       PEAKET_DATABASE_URL: ops DB 앱 역할 주소
       PEAKET_PARTNER_DATABASE_URL: ops_partner 역할 주소
       PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD: 봇 표본 적재 작업자(ops-svc-bot-sample)만 읽는다
+      PEAKET_ERASURE_TARGET_DATABASE_URL: 복원 뒤 다시 지우는 작업(deploy/jobs/erasure-reapply.yaml)만 읽는다. 서비스는 읽지 않는다. 되살린 서비스의 DB 주소
     environment:
       PEAKET_HOLIDAY_CALENDAR_FILE: 공휴일 달력 파일 자리(ConfigMap 마운트와 함께 넣는다)
       PEAKET_KAFKA_BROKERS: 거래·제어 MSK 주소(없으면 시작하지 않는다). PEAKET_KAFKA_AUTH·PEAKET_KAFKA_MSK_ROLE_ARN·AWS_REGION과 함께 넣는다
     optional:
       PEAKET_SCHEMA_REGISTRY_URL: 봇 표본 적재 작업자(ops-svc-bot-sample)만 읽는다
+      PEAKET_ERASURE_SERVICE: 복원 뒤 다시 지우는 작업(deploy/jobs/erasure-reapply.yaml)만 읽는다. 서비스는 읽지 않는다
+      PEAKET_ERASURE_SINCE: 복원 뒤 다시 지우는 작업(deploy/jobs/erasure-reapply.yaml)만 읽는다. 서비스는 읽지 않는다
+      PEAKET_ERASURE_PLAN: 복원 뒤 다시 지우는 작업(deploy/jobs/erasure-reapply.yaml)만 읽는다. 서비스는 읽지 않는다. 실행할 때만
+      PEAKET_ERASURE_REQUESTED_BY: 복원 뒤 다시 지우는 작업(deploy/jobs/erasure-reapply.yaml)만 읽는다. 서비스는 읽지 않는다. 실행할 때만
+      PEAKET_ERASURE_APPROVED_BY: 복원 뒤 다시 지우는 작업(deploy/jobs/erasure-reapply.yaml)만 읽는다. 서비스는 읽지 않는다. 실행할 때만
   payment-svc:
     secret:
       PEAKET_TENANT_REDIS_URL: 파트너 테넌트 한도 Redis 주소(없으면 시작하지 않는다)
