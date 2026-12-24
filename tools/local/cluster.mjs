@@ -53,7 +53,7 @@ import { applySeed, checkSeed } from './demo-seed.mjs';
 import { generateV0TokenKey, loadOrCreateV0TokenKey } from './v0-token.mjs';
 import { jsonFilesUnder } from './dashboards.mjs';
 import { applyGrafanaAccess, loadGrafanaAccess, reloadGrafanaProvisioning } from './grafana-access.mjs';
-import { dockerPlatform, kafkaTopicArgs, nodeImageDigest, OBSERVABILITY_IMAGES, pinnedImagePlan, redisTlsCertArgs, V1_DATABASES, V1_HOST_DIRS, V1_IMAGES, V1_KAFKA_TOPICS, V1_NGINX_IMAGE, V1_PRELOAD_IMAGES, v1HelmArgs, v1Layout, v1MigrationJob, v1Plan, v1PostgresObjects, v1PublicConfigMap, v1ScaleDownArgs, v1SchemaIdsConfigMap, v1Secrets, v1SimulatorObjects, v1StateCacheObjects, v1ValkeyObjects } from './v1-objects.mjs';
+import { dockerPlatform, kafkaTopicArgs, localKafkaManifest, localKafkaNodes, nodeImageDigest, OBSERVABILITY_IMAGES, pinnedImagePlan, redisTlsCertArgs, V1_DATABASES, V1_HOST_DIRS, V1_IMAGES, V1_KAFKA_TOPICS, V1_NGINX_IMAGE, V1_PRELOAD_IMAGES, v1HelmArgs, v1Layout, v1MigrationJob, v1Plan, v1PostgresObjects, v1PublicConfigMap, v1ScaleDownArgs, v1SchemaIdsConfigMap, v1Secrets, v1SimulatorObjects, v1StateCacheObjects, v1ValkeyObjects } from './v1-objects.mjs';
 import { V1_NAMESPACE, v1Keys } from './v1-stage.mjs';
 import { F028, f028HelmArgs, f028Objects } from './f028-objects.mjs';
 
@@ -171,7 +171,10 @@ async function up(argv = []) {
     await kubectl(['-n', 'kafka', 'rollout', 'status', 'deploy/strimzi-cluster-operator', '--timeout=300s']);
   }
   step(plan.v0Only ? 'PostgreSQL 18(--v0-only: Kafka·AWS 흉내 서버는 올리지 않는다)' : 'Kafka 3.9.1(KRaft 하나), PostgreSQL 18, AWS 흉내 서버');
-  for (const f of plan.manifests) await kubectl(['apply', '-f', join(REPO, 'deploy', 'local', f)]);
+  for (const f of plan.manifests) {
+    const text = readFileSync(join(REPO, 'deploy', 'local', f), 'utf8').replaceAll('\r\n', '\n');
+    await kubectl(['apply', '-f', '-'], { input: f === 'kafka.yaml' ? localKafkaManifest(text, localKafkaNodes()) : text });
+  }
   await kubectl(['-n', 'peaket-local', 'rollout', 'status', 'deploy/postgres', '--timeout=300s']);
   if (!plan.v0Only) {
     await kubectl(['-n', 'peaket-local', 'rollout', 'status', 'deploy/aws', '--timeout=300s']);
@@ -1037,7 +1040,7 @@ export async function v1(argv = []) {
   }
   step(`Kafka 토픽 ${V1_KAFKA_TOPICS.length}개`);
   await kubectl(['-n', 'kafka', 'wait', 'kafka/peaket', '--for=condition=Ready', '--timeout=600s']);
-  for (const topic of V1_KAFKA_TOPICS) await kubectl(kafkaTopicArgs(topic));
+  for (const topic of V1_KAFKA_TOPICS) await kubectl(kafkaTopicArgs(topic, localKafkaNodes()));
   step('마이그레이션 잡(purchase·payment)');
   for (const svc of /** @type {const} */ (['purchase', 'payment'])) {
     const job = v1MigrationJob(svc);

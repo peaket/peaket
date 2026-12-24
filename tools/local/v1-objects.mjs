@@ -432,15 +432,41 @@ export function v1MigrationJob(service) {
   };
 }
 
+/** 로컬 Kafka 브로커 수. 기본 1이고, 브로커 하나를 잃는 훈련(G-10)만 PEAKET_LOCAL_KAFKA_NODES=3으로 새 클러스터를 만든다 */
+export function localKafkaNodes(env = process.env) {
+  const v = env.PEAKET_LOCAL_KAFKA_NODES ?? '1';
+  if (v !== '1' && v !== '3') throw new RangeError(`PEAKET_LOCAL_KAFKA_NODES는 1이나 3이다: ${v}`);
+  return Number(v);
+}
+
+/** deploy/local/kafka.yaml을 브로커 수에 맞춘다. 셋이면 운영처럼 복제 3·최소 동기 복제 2다. 고칠 자리가 없으면 던진다 */
+export function localKafkaManifest(text, nodes) {
+  if (nodes === 1) return text;
+  let out = text;
+  for (const [from, to] of [
+    ['  replicas: 1\n', `  replicas: ${nodes}\n`],
+    ['offsets.topic.replication.factor: 1', 'offsets.topic.replication.factor: 3'],
+    ['transaction.state.log.replication.factor: 1', 'transaction.state.log.replication.factor: 3'],
+    ['transaction.state.log.min.isr: 1', 'transaction.state.log.min.isr: 2'],
+    ['default.replication.factor: 1', 'default.replication.factor: 3'],
+    ['min.insync.replicas: 1', 'min.insync.replicas: 2'],
+  ]) {
+    if (out.split(from).length !== 2) throw new Error(`kafka.yaml에서 고칠 자리를 하나로 찾지 못했다: ${from.trim()}`);
+    out = out.replace(from, to);
+  }
+  return out;
+}
+
 /**
  * Kafka 토픽 하나를 없을 때만 만드는 kubectl 인자(Strimzi 브로커 파드 안의 kafka-topics.sh, 파티션 3·복제 1 [가정])
  * v1 무대 토픽과 데모 무대만 더 만드는 토픽(DEMO_EXTRA_KAFKA_TOPICS)만 받는다
  * @param {string} topic
+ * @param {number} [nodes] 브로커 수(복제 수가 된다)
  */
-export function kafkaTopicArgs(topic) {
+export function kafkaTopicArgs(topic, nodes = 1) {
   if (!V1_KAFKA_TOPICS.includes(topic) && !DEMO_EXTRA_KAFKA_TOPICS.includes(topic)) throw new RangeError(`무대 토픽이 아니다: ${topic}`);
   // 도구 JVM은 브로커 컨테이너의 메모리 한도(1Gi)를 함께 쓴다. 기본 힙(256MiB 이상)이면 브로커째 OOMKilled될 수 있어 작게 준다(2026-11-10 v1 무대 올리기에서 겪음)
-  const args = ['-n', 'kafka', 'exec', 'peaket-dual-0', '-c', 'kafka', '--', 'env', 'KAFKA_HEAP_OPTS=-Xms32m -Xmx96m', 'bin/kafka-topics.sh', '--bootstrap-server', 'localhost:9092', '--create', '--if-not-exists', '--topic', topic, '--partitions', '3', '--replication-factor', '1'];
+  const args = ['-n', 'kafka', 'exec', 'peaket-dual-0', '-c', 'kafka', '--', 'env', 'KAFKA_HEAP_OPTS=-Xms32m -Xmx96m', 'bin/kafka-topics.sh', '--bootstrap-server', 'localhost:9092', '--create', '--if-not-exists', '--topic', topic, '--partitions', '3', '--replication-factor', String(nodes)];
   const configs = KAFKA_TOPIC_CONFIGS[topic];
   if (configs) for (const name of Object.keys(configs).sort()) args.push('--config', `${name}=${configs[name]}`);
   return args;

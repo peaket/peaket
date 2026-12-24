@@ -633,6 +633,62 @@ export function toxicDeps({ control, token, proxy, probeUrl, probeTimeoutMs = 5_
 }
 
 /**
+ * kind 노드에서 컨테이너의 프로세스를 찾고 멈추거나 깨우는 도구. onNode는 노드 안에서 명령을 돌려 표준 출력을 준다(동기·비동기 모두 된다).
+ * Game Day 훈련(gameday-kube.mjs)도 같은 것을 쓴다.
+ */
+export function nodeProcessTools(onNode) {
+  return {
+    async pidOf(containerId) {
+      const id = String(containerId);
+      if (!/^[0-9a-f]{8,}$/i.test(id)) return '';
+      const out = await onNode(['crictl', 'inspect', id]);
+      const start = out.indexOf('{');
+      if (start < 0) return '';
+      const info = JSON.parse(out.slice(start));
+      const pid = Number(info?.info?.pid ?? info?.status?.pid ?? info?.pid);
+      return Number.isInteger(pid) && pid > 0 ? String(pid) : '';
+    },
+    async pidsOf(pid) {
+      const p = String(pid);
+      if (!PID_RE.test(p)) return [];
+      const script = `ns=$(readlink /proc/"$1"/ns/pid 2>/dev/null) || exit 1
+for d in /proc/[0-9]*; do
+  q=\${d#/proc/}
+  [ "$(readlink "$d"/ns/pid 2>/dev/null)" = "$ns" ] && printf '%s\\n' "$q"
+done
+# 마지막 [ 조건이 거짓이면 for 문의 종료 코드가 1이 된다. 찾은 목록이 stdout에 있으므로 0으로 끝낸다
+exit 0`;
+      const out = await onNode(['sh', '-c', script, 'sh', p]);
+      return out
+        .split(/\r?\n/)
+        .map((s) => s.trim())
+        .filter(Boolean)
+        .sort((a, b) => Number(a) - Number(b));
+    },
+    async signal(pids, sig) {
+      if (sig !== 'STOP' && sig !== 'CONT') throw new Error(`모르는 신호: ${sig}`);
+      if (!Array.isArray(pids) || pids.length === 0) throw new Error('신호를 보낼 프로세스 목록이 비었다');
+      const list = pids.map((p) => String(p ?? ''));
+      if (!list.every((p) => PID_RE.test(p))) throw new Error(`프로세스 번호가 [1-9]\\d*가 아니다: ${JSON.stringify(pids)}`);
+      const script = `sig="$1"; shift; for p in "$@"; do kill -s "$sig" "$p" || exit 1; done`;
+      await onNode(['sh', '-c', script, 'sh', sig, ...list]);
+    },
+    async states(pids) {
+      if (!Array.isArray(pids) || pids.length === 0) return [];
+      const list = pids.map((p) => String(p ?? ''));
+      if (!list.every((p) => PID_RE.test(p))) return list.map(() => 'X');
+      const script = `for p in "$@"; do
+  s=$(cat /proc/"$p"/stat 2>/dev/null) || { printf 'X\\n'; continue; }
+  s="\${s##*) }"
+  printf '%s\\n' "\${s%% *}"
+done`;
+      const out = await onNode(['sh', '-c', script, 'sh', ...list]);
+      return out.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').map((s) => s.trim() || 'X');
+    },
+  };
+}
+
+/**
  * kind 무대의 실제 deps. 신호는 kind 노드 컨테이너에서 crictl inspect로 컨테이너의 노드 쪽 프로세스 번호를 찾고,
  * 같은 프로세스 이름공간의 프로세스를 모두 찾아 보낸다(Kafka는 셸 아래 Java가 따로 있다).
  * 설정: { relay: { namespace, lease, selector, service, container? }, kafka: { namespace, pod, container, topic }, db: { query, role } }
@@ -712,53 +768,7 @@ export async function kindFaultDeps(config = {}) {
       }
       throw new Error(`모르는 대상 종류: ${kind}`);
     },
-    async pidOf(containerId) {
-      const id = String(containerId);
-      if (!/^[0-9a-f]{8,}$/i.test(id)) return '';
-      const out = onNode(['crictl', 'inspect', id]);
-      const start = out.indexOf('{');
-      if (start < 0) return '';
-      const info = JSON.parse(out.slice(start));
-      const pid = Number(info?.info?.pid ?? info?.status?.pid ?? info?.pid);
-      return Number.isInteger(pid) && pid > 0 ? String(pid) : '';
-    },
-    async pidsOf(pid) {
-      const p = String(pid);
-      if (!PID_RE.test(p)) return [];
-      const script = `ns=$(readlink /proc/"$1"/ns/pid 2>/dev/null) || exit 1
-for d in /proc/[0-9]*; do
-  q=\${d#/proc/}
-  [ "$(readlink "$d"/ns/pid 2>/dev/null)" = "$ns" ] && printf '%s\\n' "$q"
-done
-# 마지막 [ 조건이 거짓이면 for 문의 종료 코드가 1이 된다. 찾은 목록이 stdout에 있으므로 0으로 끝낸다
-exit 0`;
-      const out = onNode(['sh', '-c', script, 'sh', p]);
-      return out
-        .split(/\r?\n/)
-        .map((s) => s.trim())
-        .filter(Boolean)
-        .sort((a, b) => Number(a) - Number(b));
-    },
-    async signal(pids, sig) {
-      if (sig !== 'STOP' && sig !== 'CONT') throw new Error(`모르는 신호: ${sig}`);
-      if (!Array.isArray(pids) || pids.length === 0) throw new Error('신호를 보낼 프로세스 목록이 비었다');
-      const list = pids.map((p) => String(p ?? ''));
-      if (!list.every((p) => PID_RE.test(p))) throw new Error(`프로세스 번호가 [1-9]\\d*가 아니다: ${JSON.stringify(pids)}`);
-      const script = `sig="$1"; shift; for p in "$@"; do kill -s "$sig" "$p" || exit 1; done`;
-      onNode(['sh', '-c', script, 'sh', sig, ...list]);
-    },
-    async states(pids) {
-      if (!Array.isArray(pids) || pids.length === 0) return [];
-      const list = pids.map((p) => String(p ?? ''));
-      if (!list.every((p) => PID_RE.test(p))) return list.map(() => 'X');
-      const script = `for p in "$@"; do
-  s=$(cat /proc/"$p"/stat 2>/dev/null) || { printf 'X\\n'; continue; }
-  s="\${s##*) }"
-  printf '%s\\n' "\${s%% *}"
-done`;
-      const out = onNode(['sh', '-c', script, 'sh', ...list]);
-      return out.replace(/\r\n/g, '\n').replace(/\n$/, '').split('\n').map((s) => s.trim() || 'X');
-    },
+    ...nodeProcessTools(onNode),
     async restarts(pod) {
       if (!relay.namespace && !kafka.namespace) throw new Error('파드 네임스페이스 설정이 없다');
       const isKafka = pod === kafka.pod;
