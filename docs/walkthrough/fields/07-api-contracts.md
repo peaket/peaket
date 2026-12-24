@@ -52,7 +52,7 @@ API 설계 가이드라인([docs/api/guidelines.md](../../api/guidelines.md)), p
 | docs/api/guidelines.md §7 인증 및 인가 아키텍처 흐름 | 팬 ES256 JWT(15분), 게이트웨이 무상태 검증, 역할은 서비스가 요청마다 판정, DPoP 기기 증명 | 게이트웨이가 DB를 부르지 않고 공개키로 서명을 확인 | 분야 편 8·13 |
 | docs/api/guidelines.md §8 외부 시스템 연동과 결함 격리 대책 | 13개 외부 연동(PG사, KCB, Turnstile, KOPIS 등) 통신 방식 및 3중 SSRF 방어 | 외부 시스템 장애가 내부 핫패스로 전파되는 것을 서킷 브레이커로 격리 | 분야 편 9·11·12·14 |
 | docs/api/guidelines.md §8.1 외부 호출의 실패 모양과 무게 | 외부 의존성 12종의 장애 모드(무응답/지연/거절) 및 1~3등급 영향도 분류 | 의존성 중요도에 따른 비즈니스 완화 조치 표준화(결제 실패는 보존, 알림은 버림) | 분야 편 22 |
-| docs/api/guidelines.md §9 공통 헤더 및 캐싱 규약 | `X-Trace-Id` 추적 헤더, 캐시 만료 헤더(max-age), 텔레메트리 `/_t/*`, CSV 수식 차단 | 분산 분산 추적 무결성 확보 및 CSV 인젝션 공격 방어 | 분야 편 9·14 |
+| docs/api/guidelines.md §9 공통 헤더 및 캐싱 규약 | `X-Trace-Id` 추적 헤더, 캐시 만료 헤더(max-age), 텔레메트리 `/_t/*`, CSV 수식 차단 | 요청 하나를 끝까지 따라가기 및 CSV 인젝션 공격 방어 | 분야 편 9·14 |
 | docs/api/guidelines.md §9 CSRF·사전 요청 없는 쓰기·CORS | `Origin` 및 `SameSite=Strict` 검증, 진입/확정 `text/plain` 전송 규약 | T=0 순간 20만 건의 OPTIONS 왕복을 제거하여 인프라 유입 지연 최소화 | 한 판 3단계, 분야 편 9 |
 | docs/api/guidelines.md §10 URI 설계 규칙 | 명사 중심 리소스, 복수형 컬렉션, 행위는 하위 리소스(`.../approvals`), 깊이 최대 2단계 | 일관되고 예측 가능한 RESTful 인터페이스 제공 및 CDN 캐시 분할 방지 | 한 판 3단계 |
 | docs/api/guidelines.md §11 검색·부분 응답·하이퍼미디어 | `q` 단일 검색어, 중복 쿼리 파라미터 400 거부, HATEOAS 배제 | HTTP 파라미터 오염(HPP) 취약점 차단 및 불필요한 페이로드 팽창 억제 | — |
