@@ -1,6 +1,6 @@
 // F-04-12 조사 API(openapi 태그 investigations). 모든 경로는 요청마다 FRAUD_INVESTIGATOR 지정을 확인하고,
 // 성공·거절을 접속기록에 남긴다. 응답은 Cache-Control: no-store다.
-import { Body, Controller, Get, Header, Headers, HttpCode, Param, Patch, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Header, Headers, HttpCode, Param, Patch, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import {
   CreateOpsFraudCaseActionRequestBody,
@@ -40,6 +40,7 @@ import type { FastifyReply } from 'fastify';
 import { OPS_ROLES, type AdminRole } from '../../admin-accounts/index.js';
 import { etag, Investigations, type FraudActor } from '../application/investigations.js';
 import { bareProblem } from '../application/bare-problem.js';
+import { InvestigatorRoleGuard } from './investigator-role.guard.js';
 
 const actorOf = (me: Principal): FraudActor => ({ accountId: me.accountId, role: me.role ?? 'viewer' });
 
@@ -78,6 +79,8 @@ const listOf = (v: string | string[] | undefined): string[] | undefined => {
 };
 
 @Controller('v1/ops')
+// 본문은 @ContractBody만 본다. @ContractRouteSchema에 body를 주면 Fastify가 가드보다 먼저 검사해, 권한 없는 사람이 403이 아니라 400을 받고 거절 기록도 남지 않는다
+@UseGuards(InvestigatorRoleGuard)
 export class InvestigationsController {
   constructor(private readonly investigations: Investigations) {}
 
@@ -246,7 +249,7 @@ export class InvestigationsController {
   @HttpCode(200)
   @Header('Cache-Control', 'no-store')
   @Roles([...OPS_ROLES] as AdminRole[])
-  @ContractRouteSchema({ params: CreateOpsFraudCaseIpRevealParams, body: CreateOpsFraudCaseIpRevealBody, responses: { 200: CreateOpsFraudCaseIpRevealResponse } })
+  @ContractRouteSchema({ params: CreateOpsFraudCaseIpRevealParams, responses: { 200: CreateOpsFraudCaseIpRevealResponse } })
   async ipReveal(
     @ContractParams(CreateOpsFraudCaseIpRevealParams) params: { caseId: string },
     @ContractBody(CreateOpsFraudCaseIpRevealBody) body: { nodeIds: string[]; reason: string },
@@ -306,7 +309,7 @@ export class InvestigationsController {
   @Header('Cache-Control', 'no-store')
   @Roles([...OPS_ROLES] as AdminRole[])
   @Idempotent({ operation: 'CREATE_FRAUD_ACTION_REQUEST' })
-  @ContractRouteSchema({ params: CreateOpsFraudCaseActionRequestParams, body: ActionBody, responses: { 201: CreateOpsFraudCaseActionRequestResponse } })
+  @ContractRouteSchema({ params: CreateOpsFraudCaseActionRequestParams, responses: { 201: CreateOpsFraudCaseActionRequestResponse } })
   async actionRequest(
     @ContractParams(CreateOpsFraudCaseActionRequestParams) params: z.output<typeof CreateOpsFraudCaseActionRequestParams>,
     @ContractBody(ActionBody) body: z.output<typeof ActionBody>,
@@ -325,7 +328,7 @@ export class InvestigationsController {
   @Header('Cache-Control', 'no-store')
   @Roles([...OPS_ROLES] as AdminRole[])
   @Idempotent({ operation: 'CLEAR_FRAUD_CASE' })
-  @ContractRouteSchema({ params: CreateOpsFraudCaseClearanceParams, body: ClearanceBody, responses: { 200: CreateOpsFraudCaseClearanceResponse } })
+  @ContractRouteSchema({ params: CreateOpsFraudCaseClearanceParams, responses: { 200: CreateOpsFraudCaseClearanceResponse } })
   async clearance(
     @ContractParams(CreateOpsFraudCaseClearanceParams) params: z.output<typeof CreateOpsFraudCaseClearanceParams>,
     @ContractBody(ClearanceBody) body: z.output<typeof ClearanceBody>,

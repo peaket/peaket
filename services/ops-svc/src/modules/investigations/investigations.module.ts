@@ -9,6 +9,7 @@ import { EvidenceBundles, ExternalPosts, type EvidenceBundlesDeps } from './appl
 import { FraudClusterRunService } from './application/run-cluster.js';
 import { VerifyDailySnapshots } from './application/verify-daily.js';
 import { InvestigationsController } from './inbound/investigations.controller.js';
+import { InvestigatorRoleGuard } from './inbound/investigator-role.guard.js';
 import { FraudAppealsController } from './inbound/fraud-appeals.controller.js';
 import { EvidenceBundlesController } from './inbound/evidence-bundles.controller.js';
 import { ExternalPostsController } from './inbound/external-posts.controller.js';
@@ -136,6 +137,7 @@ export class InvestigationsModule {
       dailyVerification,
       { provide: INTERNAL_TOKEN, useValue: process.env.PEAKET_INTERNAL_TOKEN },
       InternalTokenGuard,
+      InvestigatorRoleGuard,
     ];
     if (deps.fraudActions) providers.push({ provide: FraudActions, useValue: deps.fraudActions });
     if (evidenceServices) {

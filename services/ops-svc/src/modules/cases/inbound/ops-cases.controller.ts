@@ -76,6 +76,8 @@ export class OpsCasesController {
   @Roles([...CASE_ROLES])
   @ContractRouteSchema({ responses: { 200: ListOpsCasesResponse } })
   async list(@Query() q: Record<string, string | string[] | undefined>, @CurrentPrincipal() me: Principal) {
+    // 하나만 받는 조건이 두 번 오면 거절한다(ASVS v5.0.0-15.3.7). 앞서는 조건이 사라져 거르지 않은 목록이 나갔다
+    if (Object.values(q).some(Array.isArray)) throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
     return this.cases.list(actorOf(me), { kind: one(q.kind), status: one(q.status), dueWithinDays: one(q.dueWithinDays), cursor: one(q.cursor), limit: one(q.limit) });
   }
 

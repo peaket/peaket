@@ -3,7 +3,7 @@
 // 올리기는 multipart/form-data, PDF만(20MB [가정])이고 operator·commander만 한다. 내려받기도 operator·commander만 한다.
 // 내려받기는 CLEAN일 때만, Content-Disposition: attachment(서버가 정한 이름)와 nosniff로 준다.
 // 제출 파일 내려받기의 열람 기록 접속지는 팬 조회 가림 열람과 같은 입구 규칙(clientIpOf)으로 고른다.
-import { Controller, Get, HttpCode, Post, Req, Res } from '@nestjs/common';
+import { Controller, Get, Header, HttpCode, Post, Req, Res } from '@nestjs/common';
 import {
   CreateOpsComplianceDataRequestDocumentResponse,
   CreateOpsComplianceNoticeDocumentResponse,
@@ -69,6 +69,7 @@ export class ComplianceDocumentController {
   }
 
   @Get('documents/:documentId')
+  @Header('Cache-Control', 'no-store')
   @Roles(['operator', 'commander'])
   @ContractRouteSchema({ params: DocumentIdParams, responses: { 200: GetOpsComplianceDocumentResponse } })
   async download(

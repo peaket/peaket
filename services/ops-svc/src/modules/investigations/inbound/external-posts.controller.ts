@@ -1,6 +1,6 @@
 // F-04-14 외부 되팔이 게시물 API(openapi 태그 investigations, FR-072).
 // 등록은 multipart/form-data이고 쿠키 인증 쓰기라 X-Requested-With를 요구한다. 서버는 게시물 주소를 부르지 않는다.
-import { Controller, Get, Header, HttpCode, Post, Query, Req, Res } from '@nestjs/common';
+import { Controller, Get, Header, HttpCode, Post, Query, Req, Res, UseGuards } from '@nestjs/common';
 import {
   CreateOpsExternalPostResponse,
   GetOpsExternalPostCaptureParams,
@@ -13,6 +13,7 @@ import { OPS_ROLES, type AdminRole } from '../../admin-accounts/index.js';
 import { ExternalPosts } from '../application/fraud-evidence.js';
 import { Investigations } from '../application/investigations.js';
 import { bareProblem } from '../application/bare-problem.js';
+import { InvestigatorRoleGuard } from './investigator-role.guard.js';
 import { maskRegionsOf, readEvidenceUploadForm, requireXRequestedWith } from './evidence-multipart.js';
 
 const reject = (e: unknown): never => {
@@ -29,6 +30,7 @@ const one = (v: string | string[] | undefined): string | undefined => (typeof v 
 const actorOf = (me: Principal) => ({ accountId: me.accountId, role: me.role ?? 'viewer' });
 
 @Controller('v1/ops')
+@UseGuards(InvestigatorRoleGuard)
 export class ExternalPostsController {
   constructor(private readonly posts: ExternalPosts, private readonly investigations: Investigations) {}
 

@@ -1,6 +1,6 @@
 // F-04-14 증거 묶음 API(openapi 태그 investigations, FR-074).
 // 지정 확인·접속기록은 F-04-12 조사 경로와 같고, 모든 응답은 Cache-Control: no-store다.
-import { Body, Controller, Get, Header, Headers, HttpCode, Param, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, Header, Headers, HttpCode, Param, Post, Query, Res, UseGuards } from '@nestjs/common';
 import { z } from 'zod';
 import {
   CreateOpsEvidenceBundleExportBody,
@@ -27,6 +27,7 @@ import { OPS_ROLES, type AdminRole } from '../../admin-accounts/index.js';
 import { EvidenceBundles } from '../application/fraud-evidence.js';
 import { Investigations } from '../application/investigations.js';
 import { bareProblem } from '../application/bare-problem.js';
+import { InvestigatorRoleGuard } from './investigator-role.guard.js';
 
 const reject = (e: unknown): never => {
   if (e instanceof ProblemError) throw e;
@@ -43,6 +44,7 @@ const actorOf = (me: Principal) => ({ accountId: me.accountId, role: me.role ?? 
 const ExportResponse = z.union([z.string(), z.looseObject({})]);
 
 @Controller('v1/ops')
+@UseGuards(InvestigatorRoleGuard)
 export class EvidenceBundlesController {
   constructor(private readonly evidence: EvidenceBundles, private readonly investigations: Investigations) {}
 

@@ -110,6 +110,8 @@ export class CommandsController {
   @ContractRouteSchema({ responses: { 200: CommandPageView } })
   async list(@Req() request: FastifyRequest, @CurrentPrincipal() me: Principal): Promise<z.output<typeof CommandPageView>> {
     const q = request.query as Record<string, unknown>;
+    // 하나만 받는 조건이 두 번 오면 앞의 것이나 뒤의 것을 고르지 않고 거절한다(ASVS v5.0.0-15.3.7)
+    if (Object.values(q).some(Array.isArray)) badQuery();
     const limit = typeof q.limit === 'string' ? Number(q.limit) : 50;
     if (!Number.isSafeInteger(limit) || limit < 1 || limit > 100) badQuery();
     const type = typeof q.type === 'string' ? q.type : undefined;
