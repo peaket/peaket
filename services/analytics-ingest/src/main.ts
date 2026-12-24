@@ -80,6 +80,7 @@ async function main(argv: string[], env: Env): Promise<void> {
   const forbidden = new Counter({ name: 'analytics_forbidden_field_total', help: '금지 칸이 보여 버린 수(스키마 위반, analytics §3.3)', labelNames: ['record', 'field'], registers: [registry] });
   const loaded = new Counter({ name: 'analytics_bronze_rows_total', help: '브론즈에 실은 행 수', labelNames: ['table'], registers: [registry] });
   const rejected = new Counter({ name: 'analytics_bronze_rejected_total', help: '적재 거절 기록에 남긴 수(1건이라도 SEV3, streaming §6)', registers: [registry] });
+  const keyFailures = new Counter({ name: 'analytics_event_key_failures_total', help: '회차 가명 키를 얻지 못해 묶음을 쓰지 않고 멈춘 수(1건이라도 SEV2, analytics §16)', registers: [registry] });
   const auth = kafkaAuthFromEnv(ANALYTICS_INGEST_WORKER, env);
   const run = startAnalyticsIngest({
     env: c.env,
@@ -98,6 +99,7 @@ async function main(argv: string[], env: Env): Promise<void> {
       forbidden: (record, field) => forbidden.inc({ record, field: field.replace(/\[\d+\]/g, '[]') }),
       loaded: (table, n) => loaded.inc({ table }, n),
       rejected: (n) => rejected.inc(n),
+      keyUnavailable: () => keyFailures.inc(),
     },
     ...(argv[0] === 'backfill' ? { backfillTag: argv[1] || String(Date.now()) } : {}),
   });

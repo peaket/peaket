@@ -1,0 +1,43 @@
+# 분석 원본 적재기 경보 셋의 합성 시계열 시험(CLEANUP-ops 2026-12-24, A-T3·A-T4).
+# 정본: docs/features/analytics.md §16, docs/streaming.md §6. 입력 간격 15초, 평가 30초.
+# rule_files는 저장소 뿌리 기준이다. 실행: node --test deploy/platform/observability/test/analytics-ingest.test.mjs(promtool 이미지가 필요하다)
+rule_files:
+  - deploy/platform/observability/alerts/analytics-ingest.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'A-T4 금지 칸이 처음 한 번 보여 계열이 1로 생겨도 SEV2 security로 바로 울리고, 10분 뒤 꺼진다'
+    interval: 15s
+    input_series:
+      - series: 'analytics_forbidden_field_total{record="OrderEvent",field="email",pod="a"}'
+        values: '_x19 1x80'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="analytics_forbidden_field_seen"}'
+        eval_time: 4m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="analytics_forbidden_field_seen"}'
+        eval_time: 5m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="analytics_forbidden_field_seen",alertstate="firing",kind="security",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="analytics_forbidden_field_seen"}'
+        eval_time: 16m
+        exp_samples: []
+  - name: 'A-T3 회차 키를 한 번 못 얻으면 SEV2 security로 울리고, 늘지 않으면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'analytics_event_key_failures_total{pod="a"}'
+        values: '0x19 1x40'
+      - series: 'analytics_bronze_rejected_total{pod="a"}'
+        values: '3x60'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="analytics_event_key_unavailable"}'
+        eval_time: 4m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname="analytics_event_key_unavailable"}'
+        eval_time: 5m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="analytics_event_key_unavailable",alertstate="firing",kind="security",severity="sev2"}'
+            value: 1
+      - expr: 'ALERTS{alertname="analytics_record_rejected"}'
+        eval_time: 5m30s
+        exp_samples: []

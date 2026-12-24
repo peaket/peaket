@@ -5,7 +5,7 @@
 // 커버리지 대조(analytics §7)가 빈 구간으로 보지 않게 한다(추천 적용 2026-11-23, F-04-3 계획).
 import type { BatchSink, ClosedBatch } from '@peaket/platform';
 import type { ClickHouseHttp } from './clickhouse.js';
-import type { EventPseudonymizer } from './pseudonym.js';
+import { EventKeyUnavailable, type EventPseudonymizer } from './pseudonym.js';
 import { BRONZE_TABLES, SKIPPED_RECORDS, bronzePayloadOf, eventIdOf, isBronzeRecord, occurredAtOf, type BronzeTable } from './records.js';
 
 /** 실행기가 넘기는 값: 레코드 이름 마지막 조각, Kafka 키, 스키마 ID, 읽은 값 */
@@ -22,6 +22,8 @@ export interface BronzeSignals {
   forbidden(record: string, field: string): void;
   loaded(table: string, n: number): void;
   rejected(n: number): void;
+  /** 회차 키를 얻지 못해 묶음을 쓰지 않고 멈췄다(analytics §16, SEV2) */
+  keyUnavailable?(): void;
 }
 
 const iso = (ms: number) => new Date(ms).toISOString();
@@ -52,7 +54,12 @@ export class BronzeSink implements BatchSink<DecodedEvent> {
       const e = eventIdOf(r.value.record, r.value.value);
       if (e) events.add(e);
     }
-    await Promise.all([...events].filter((e) => !this.probeEvents.has(e.toLowerCase())).map((e) => this.pseudonyms.prepare(e)));
+    try {
+      await Promise.all([...events].filter((e) => !this.probeEvents.has(e.toLowerCase())).map((e) => this.pseudonyms.prepare(e)));
+    } catch (err) {
+      if (err instanceof EventKeyUnavailable) this.o.signals?.keyUnavailable?.();
+      throw err;
+    }
 
     const rows = new Map<BronzeTable, Record<string, unknown>[]>();
     for (const r of batch.records) {

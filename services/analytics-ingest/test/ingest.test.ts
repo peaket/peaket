@@ -49,7 +49,7 @@ const batch = (records: ClosedBatch<DecodedEvent>['records'], rejected: ClosedBa
 const investigation = { journeyId: 'j-123', deviceRef: 'dev-9', contactRef: 'c-7', paymentMethodRef: 'pm-5', cardBin: '123456', holdKind: 'PRIORITY', priorityGrantId: 'pg-1' };
 
 describe('F-04-3 가명·허용 목록(analytics §3.3)', () => {
-  test('A-T21 A-T5 조사 칸 일곱은 버리고 식별값은 회차 가명(HMAC-SHA256 256비트)으로 바꾼다', () => {
+  test('A-T21 A-T5 조사 칸 일곱은 버리고 식별값은 회차 가명(HMAC-SHA256 256비트)으로 바꾼다 [ASVS v5.0.0-11.2.3] [ASVS v5.0.0-11.4.1] [ASVS v5.0.0-11.4.3]', () => {
     const pseudo = (v: string) => ref(E1, v);
     const b = bronzePayloadOf('OrderEvent', { eventId: E1, orderId: 'ord-1', accountId: 'acc-1', purchaseSessionId: 'ps-1', type: 'CREATED', amount: 1000, refMissing: false, items: [], seatIds: ['s1'], seatAssignment: 'PICK', firstInStage: true, occurredAt: 1, eventKey: 'k', ...investigation }, pseudo);
     for (const f of INVESTIGATION_FIELDS) expect(b.payload).not.toHaveProperty(f);
@@ -74,7 +74,7 @@ describe('F-04-3 가명·허용 목록(analytics §3.3)', () => {
     expect(b.droppedFields).toEqual(['brandNewField', 'holdKind']);
   });
 
-  test('금지 칸(이메일·IP·결제 토큰)은 중첩까지 버리고 스키마 위반으로 센다', () => {
+  test('A-T4 금지 칸(이메일·IP·결제 토큰)은 중첩까지 버리고 스키마 위반으로 센다', () => {
     const b = bronzePayloadOf('OrderEvent', { eventId: E1, orderId: 'o', items: [{ seatId: 's', email: 'a@b.c' }], email: 'a@b.c', paymentKey: 'pk_live_1', occurredAt: 1, eventKey: 'k' }, (v) => `p:${v}`);
     expect([...b.forbidden].sort()).toEqual(['email', 'items[0].email', 'paymentKey']);
     expect(JSON.stringify(b.payload)).not.toMatch(/a@b\.c|pk_live_1/);
@@ -125,13 +125,16 @@ describe('F-04-3 브론즈 싱크(streaming §6.1)', () => {
     expect(new Set(ch.inserts.map((i) => i.token))).toEqual(new Set(['t:0:0:99']));
   });
 
-  test('ST-T22 회차 키를 얻지 못하면 아무것도 쓰지 않고 던진다(원문을 쓰지 않는다, fail-closed)', async () => {
+  test('A-T3 ST-T22 회차 키를 얻지 못하면 아무것도 쓰지 않고 던진다(원문을 쓰지 않는다, fail-closed) [ASVS v5.0.0-16.5.2] [ASVS v5.0.0-16.5.3]', async () => {
     let fail = true;
     const src: EventKeySource = { version: 'v1', eventKey: async (e) => (fail ? Promise.reject(new Error('kms down')) : new LocalEventKeySource(KEY, 'v1').eventKey(e)) };
     const ch = new FakeCh();
-    const sink = new BronzeSink(ch, new EventPseudonymizer(src), new Set());
+    let failures = 0;
+    const sink = new BronzeSink(ch, new EventPseudonymizer(src), new Set(), { signals: { forbidden: () => undefined, loaded: () => undefined, rejected: () => undefined, keyUnavailable: () => { failures += 1; } } });
     await expect(sink.write(batch([seat('1')]))).rejects.toBeInstanceOf(EventKeyUnavailable);
     expect(ch.inserts).toEqual([]);
+    // 실패마다 세어 경보(analytics_event_key_unavailable, SEV2)가 읽는다
+    expect(failures).toBe(1);
     fail = false;
     await sink.write(batch([seat('1')]));
     expect(JSON.parse(String(ch.rows('bronze.brz_seat_event')[0]!.payload)).accountId).toBe(ref(E1, 'acc-1'));
@@ -158,7 +161,7 @@ describe('F-04-3 설정·토픽·이전 파일', () => {
     expect(JSON.stringify({ k: new LocalEventKeySource(KEY, 'v1') })).not.toContain(KEY.toString('hex'));
   });
 
-  test('고정 스키마 ID 원천은 계약 판 스키마를 주고 모르는 ID는 UNKNOWN_SCHEMA다', async () => {
+  test('고정 스키마 ID 원천은 계약 판 스키마를 주고 모르는 ID는 UNKNOWN_SCHEMA다 [ASVS v5.0.0-1.5.2] [ASVS v5.0.0-2.2.1]', async () => {
     const s = localSchemaSource({ 'trade.seats-peaket.trade.SeatEvent': 22 });
     expect(((await s.byId(22)) as { name: string }).name).toBe('SeatEvent');
     await expect(s.byId(5)).rejects.toMatchObject({ name: 'UnknownSchemaError' });

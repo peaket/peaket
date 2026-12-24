@@ -1,0 +1,52 @@
+# 분석 원본 적재기의 개인정보 경보 셋(CLEANUP-ops 2026-12-24, A-T3·A-T4, ASVS v5.0.0-16.3.3·16.3.4).
+# 정본: docs/features/analytics.md §16 '가명 처리와 금지 필드 차단이 돈다'(KMS 실패로 멈추거나 스키마 위반 1건 이상이면 SEV2 kind security),
+#       docs/streaming.md §6(거절이 1건이라도 생기면 SEV3), docs/observability.md §4 '그 밖의 규칙 평가 간격' 30초.
+# 지표는 services/analytics-ingest/src/main.ts가 낸다. 라벨에는 레코드 이름과 칸 이름만 있고 값은 없다.
+# 규칙 시험: deploy/platform/observability/test/analytics-ingest.test.yaml(+ .test.mjs)
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: analytics-ingest
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: analytics-ingest
+      interval: 30s
+      rules:
+        - alert: analytics_forbidden_field_seen
+          # 라벨이 있는 카운터는 처음 셀 때 계열이 1로 생긴다. increase는 그 첫 1건을 0으로 보므로, 10분 전에 없던 계열의 값도 함께 본다
+          expr: |
+            (sum(increase(analytics_forbidden_field_total[10m])) > 0)
+            or
+            (sum(analytics_forbidden_field_total unless analytics_forbidden_field_total offset 10m) > 0)
+          labels:
+            severity: sev2
+            kind: security
+          annotations:
+            summary: 분석 적재로 온 사건에 실으면 안 되는 개인정보 칸이 있었다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/analytics.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: '연락처·IP·결제 토큰·조사 칸처럼 분석 저장소에 두지 않는 칸이 사건에 실려 왔다. 적재기는 그 칸을 버렸고 브론즈에는 없다(analytics §3.3). 지표의 record·field 이름표로 어느 사건의 어느 칸인지 보고, 그 사건을 내는 서비스가 칸을 싣지 않게 고친다. Kafka 원본에는 보관 기간 동안 남아 있다.'
+        - alert: analytics_event_key_unavailable
+          # 묶음 하나를 쓰려다 회차 키를 얻지 못할 때마다 1 는다. 적재는 그 파티션에서 멈춰 다시 시도한다
+          expr: sum(increase(analytics_event_key_failures_total[10m])) > 0
+          labels:
+            severity: sev2
+            kind: security
+          annotations:
+            summary: 분석 적재기가 회차 가명 키를 얻지 못해 적재를 멈췄다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/analytics.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: 'KMS GenerateMac 호출이 실패해 그 회차의 가명을 만들지 못했다. 원문 식별값은 싣지 않고 멈춰 있으며, 키가 돌아오면 밀린 사건을 다시 읽는다(analytics §3.3). KMS 상태와 적재기 역할의 kms:GenerateMac 권한을 본다.'
+        - alert: analytics_record_rejected
+          expr: sum(increase(analytics_bronze_rejected_total[10m])) > 0
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: 분석 적재기가 읽지 못한 사건을 거절 기록에 남겼다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/streaming.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: '역직렬화하지 못하거나 모르는 스키마의 사건이 있었다. 원문 없이 토픽·파티션·오프셋과 까닭만 bronze.brz_rejected에 있다(streaming §6). 그 위치를 보고 낸 쪽의 스키마를 확인한다.'
