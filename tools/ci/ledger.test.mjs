@@ -239,7 +239,7 @@ const ASVS_HEAD = '| ASVS ID | 레벨 | 요구사항 요약 | 적용 여부 | �
 test('ASVS 코드 영역: 구현 위치의 경로(앞 두 마디)·서비스·앱 이름, 없으면 문서별 기본 영역(코드가 없는 기능은 빈 목록)', () => {
   const doc = `${ASVS_HEAD}| v5.0.0-1.1.1 | L2 | 가 | 적용 | \`apps/web/src/x.ts\`·\`purchase-svc\`: 나. identity-svc가 본다. \`@peaket/ds\`, loadtest/README.md | 미실행 | — |
 | v5.0.0-1.1.2 | L2 | 가 | 적용 | \`ops-svc\`: 아직 없는 서비스만 적었다 | 미실행 | — |
-| v5.0.0-1.2.1 | L1 | 가 | 적용 | 공통: delivery.md 판정. \`CDN\`·\`gw-fan\` | 미실행 | — |
+| v5.0.0-1.2.1 | L1 | 가 | 적용 | 공통: delivery.md 판정. \`CDN\`·\`gw-fan\`·\`constructor\` | 미실행 | — |
 | v5.0.0-1.2.2 | L1 | 가 | 적용 | \`web\`·\`partner\`: 화면, \`identity\` | 미실행 | — |
 `;
   const dirs = ['apps/web', 'apps/partner', 'services/purchase-svc', 'services/identity-svc', 'packages/ds'];

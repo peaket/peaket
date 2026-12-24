@@ -357,7 +357,9 @@ export function codeArea(item, dirs = []) {
   for (const r of item.codeRefs ?? []) {
     if (!r.startsWith('name:')) out.add(r);
     else {
-      const p = names.get(r.slice(5)) ?? DOC_ALIAS[item.asvsDoc]?.[r.slice(5)] ?? NAME_ALIAS[r.slice(5)];
+      const name = r.slice(5);
+      const aliasIn = (table) => (table && Object.hasOwn(table, name) ? table[name] : undefined);
+      const p = names.get(name) ?? aliasIn(DOC_ALIAS[item.asvsDoc]) ?? aliasIn(NAME_ALIAS);
       if (p) out.add(p);
     }
   }
