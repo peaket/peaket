@@ -947,7 +947,7 @@ describe('F-04-13 FRAUD_ACTION 조치·승인', () => {
     expect((await approve(downApprovalId, down, { reason: '답 없음' })).statusCode).toBe(403);
   });
 
-  test('FX-T12 58 FRAUD_ACTION 승인은 같은 승인 ID로 두 번 실행해도 한 번만 취소한다', async () => {
+  test('FX-T12 58 FRAUD_ACTION 승인은 같은 승인 ID로 두 번 실행해도 한 번만 취소한다 [ASVS v5.0.0-2.3.4]', async () => {
     const who = investigator();
     const approver = commander();
     const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(140), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });

@@ -890,7 +890,7 @@ describe('F-04-14 HTTP', () => {
     expect((await exportBundle(bundleId, who, { kind: 'COMPLAINT', reason: '고소' })).statusCode).toBe(410);
   });
 
-  test('FX-T13 ⑧ [ASVS v5.0.0-8.1.2] 목록은 요약만 주고 상세 열람마다 VIEWED를 더한다', async () => {
+  test('FX-T13 ⑧ [ASVS v5.0.0-8.1.2] 목록은 요약만 주고 상세 열람마다 VIEWED를 더한다 [ASVS v5.0.0-15.3.1]', async () => {
     const who = investigator();
     const c = await seedCase({ status: 'ACTIONED', outcomeLabel: 'BOT', members: [memberOf(A(1), { actionNotifiedAtMs: NOW - DAY })] });
     const created = await createBundle(c.caseId, who);
@@ -995,7 +995,7 @@ describe('F-04-14 HTTP', () => {
     expect(tooWide.statusCode).toBe(422);
   });
 
-  test('FX-T19 ⑤ [ASVS v5.0.0-5.4.3] CLEAN 전에는 보기용 사본이 없고 CLEAN이 되면 마스킹된 PNG를 주며 THREAT이면 만들지 않는다', async () => {
+  test('FX-T19 ⑤ [ASVS v5.0.0-5.4.3] CLEAN 전에는 보기용 사본이 없고 CLEAN이 되면 마스킹된 PNG를 주며 THREAT이면 만들지 않는다 [ASVS v5.0.0-16.5.2] [ASVS v5.0.0-5.3.1]', async () => {
     const who = investigator();
     const png = makePng({ width: 4, height: 4, text: '연락처 010-0000-0000' });
     const fields = { eventId: EVENT, url: 'https://example.com/post/clean', capturedAt: iso(NOW), source: 'MANUAL', maskRegions: JSON.stringify([{ x: 0.25, y: 0.25, w: 0.5, h: 0.5 }]) };
@@ -1043,7 +1043,7 @@ describe('F-04-14 HTTP', () => {
     expect(missing.statusCode).toBe(422);
   });
 
-  test('FX-T19 ⑦ 등록 중 서버가 게시물 주소를 부르지 않고 OCR·contactRef 자동 대조를 하지 않는다', async () => {
+  test('FX-T19 ⑦ 등록 중 서버가 게시물 주소를 부르지 않고 OCR·contactRef 자동 대조를 하지 않는다 [ASVS v5.0.0-13.2.5]', async () => {
     const who = investigator();
     const fetchSpy = vi.fn(async () => new Response('nope', { status: 500 }));
     vi.stubGlobal('fetch', fetchSpy);

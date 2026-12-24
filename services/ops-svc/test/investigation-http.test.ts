@@ -683,7 +683,7 @@ describe('F-04-12 조사 HTTP', () => {
     expect((await send('GET', `/v1/ops/events/${EVENT}/fraud-overview`, who)).statusCode).toBe(200);
   });
 
-  test('FX-T16 ⑥ 두 조사관이 같은 사건을 같은 판으로 고치면 늦은 쪽이 412이고 If-Match가 없으면 428이다', async () => {
+  test('FX-T16 ⑥ 두 조사관이 같은 사건을 같은 판으로 고치면 늦은 쪽이 412이고 If-Match가 없으면 428이다 [ASVS v5.0.0-2.3.4]', async () => {
     const one = investigator();
     const created = await createCase(one, CL_PATCH);
     expect(created.statusCode, created.payload).toBe(201);

@@ -735,7 +735,7 @@ describe('되돌리기·연장·자동 만료(OPS-260, ADR-0340 결정 5)', () =
 });
 
 describe('사람 칸의 가명 참조와 대응 행 지우기(ASVS 16.2.1, ADR-0149·0340 결정 8)', () => {
-  test('[ASVS v5.0.0-16.2.1] 명령 기록은 가명 참조·역할·사유·승인자·dry-run·ack 시각을 담고 관리 계정 ID는 대응 표에만 있으며, 3년 지난 대응 행만 모두 지운다(보류 행은 남기고 기록·체인은 그대로)', async () => {
+  test('[ASVS v5.0.0-16.2.1] 명령 기록은 가명 참조·역할·사유·승인자·dry-run·ack 시각을 담고 관리 계정 ID는 대응 표에만 있으며, 3년 지난 대응 행만 모두 지운다(보류 행은 남기고 기록·체인은 그대로) [ASVS v5.0.0-14.2.4] [ASVS v5.0.0-14.2.7]', async () => {
     const h = await harness();
     const requester = h.identity.ops('commander');
     const approver = h.identity.ops('commander');

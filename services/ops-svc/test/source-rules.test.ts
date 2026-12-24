@@ -39,6 +39,8 @@ const sourcesOf = (dirs: readonly string[]): Source[] =>
 const screens = sourcesOf(SCREENS);
 const servers = sourcesOf(SERVERS);
 const all = [...screens, ...servers];
+/** 서버 코드가 글로 적은 바깥 호스트(배포 값으로 받지 않는 것) */
+const EXTERNAL_HOSTS: readonly string[] = ['api.github.com', 'challenges.cloudflare.com'];
 const fanWeb = sourcesOf(FAN_WEB);
 const hits = (list: readonly Source[], re: RegExp) => list.flatMap((s) => s.text.split('\n').flatMap((l, i) => (re.test(l) ? [`${s.file}:${i + 1} ${l.trim().slice(0, 120)}`] : [])));
 
@@ -147,5 +149,52 @@ describe('코드 규칙', () => {
     const rules = ['alerts', 'rules'].flatMap((d) => readdirSync(join(REPO, 'deploy/platform/observability', d)).map((f) => ({ file: `${d}/${f}`, text: readFileSync(join(REPO, 'deploy/platform/observability', d, f), 'utf8').replace(/^\s*#.*$/gm, '') })));
     expect(rules.length).toBeGreaterThan(15);
     expect(hits([...rules, ...sourcesOf(['services/admission-ctrl/src', 'services/ops-svc/src'])], /traces_service_graph|traces_spanmetrics/)).toEqual([]);
+  });
+
+  test('SRC ⑱ [ASVS v5.0.0-15.3.5] 타입 검사는 strict이고, 비교는 엄격 비교(===)만 쓴다(null 확인만 예외)', () => {
+    expect(JSON.parse(readFileSync(join(REPO, 'packages/config/tsconfig/base.json'), 'utf8')).compilerOptions.strict).toBe(true);
+    // 글(SQL·PromQL·Lua) 안의 ==는 다른 언어다: 따옴표 안의 글을 지우고 본다
+    const code = all.map((s) => ({ file: s.file, text: s.text.replace(/`(?:[^`\\]|\\.)*`|'(?:[^'\\\n]|\\.)*'|"(?:[^"\\\n]|\\.)*"/g, "''") }));
+    expect(hits(code, /[^=!<>]==[^=]|!=[^=]/).filter((h) => !/[!=]= ?null\b/.test(h))).toEqual([]);
+  });
+
+  test('SRC ⑲ [ASVS v5.0.0-13.2.4] 서버 코드에 적힌 바깥 호스트는 정한 목록뿐이다. 나머지 주소는 배포 값에서만 온다', () => {
+    const hosts = new Set(servers.flatMap((s) => [...s.text.matchAll(/https?:\/\/([a-z0-9.-]+)/gi)].map((m) => m[1]!.toLowerCase())));
+    const outside = [...hosts].filter((h) => !/^(127\.0\.0\.1|localhost|[\w-]+)$|\.(invalid|local|example|svc)$/.test(h) || /\.com$|\.org$|\.kr$|\.net$/.test(h));
+    // GitHub는 CI 신호 읽기, Cloudflare는 사람 확인 결과의 서버 검증이다
+    expect(outside.sort()).toEqual(EXTERNAL_HOSTS);
+  });
+
+  test('SRC ⑳ [ASVS v5.0.0-13.2.5] 경보·CS 건·법정 요청을 받는 코드는 받은 주소를 부르지 않는다(밖을 부르는 어댑터는 둘뿐이고 주소는 배포 값에서 온다)', () => {
+    const intake = sourcesOf(['services/ops-svc/src/modules/alerts', 'services/ops-svc/src/modules/cases', 'services/ops-svc/src/modules/compliance']);
+    expect(intake.length).toBeGreaterThan(20);
+    expect(hits(intake, /(?<![\w.#])fetch\s*\(|https?\.(get|request)\(|undici/)).toEqual([]);
+    const clients = intake.filter((s) => /createExternalHttpClient\(/.test(s.text));
+    expect(clients.map((s) => s.file.split('/').at(-1)).sort()).toEqual(['clickhouse-authority-access-logs.ts', 'http-alertmanager-source.ts']);
+    for (const c of clients) expect(c.text, c.file).toMatch(/createExternalHttpClient\(\{[^}]*baseUrl: o\.baseUrl/);
+  });
+
+  test('SRC ㉑ [ASVS v5.0.0-3.5.3] 분석 리포트의 길은 읽기(GET)뿐이고 만드는 작업을 부르지 않으며, 결정 기록의 쓰기는 POST와 PATCH다', () => {
+    const text = (p: string) => servers.find((s) => s.file === p)!.text;
+    const methods = (p: string) => [...text(p).matchAll(/@(Get|Post|Put|Patch|Delete|All)\(/g)].map((m) => m[1]);
+    const reports = 'services/ops-svc/src/modules/reports/inbound/ops-reports.controller.ts';
+    expect(new Set(methods(reports))).toEqual(new Set(['Get']));
+    expect(text(reports)).not.toMatch(/Generate/);
+    expect(methods('services/ops-svc/src/modules/decisions/inbound/ops-decisions.controller.ts')).toEqual(['Get', 'Post', 'Get', 'Patch']);
+  });
+
+  test('SRC ㉒ [ASVS v5.0.0-1.1.1] 적재 작업자는 Kafka 값을 스키마 해독기로 한 번만 풀고, 푼 글을 다시 해독하지 않는다', () => {
+    const ingest = sourcesOf(['services/analytics-ingest/src']);
+    expect(hits(ingest, /reader\.decode\(/)).toHaveLength(1);
+    const again = hits(ingest, /decodeURI|unescape\(|Buffer\.from\([^)]*'base64|JSON\.parse\(/)
+      // 가명 키 설정(환경 값)과 ClickHouse 답 읽기는 사건 값이 아니다
+      .filter((h) => !/FORMAT JSON|pseudonym\.ts:\d+ const key = raw/.test(h));
+    expect(again).toEqual([]);
+  });
+
+  test('SRC ㉓ [ASVS v5.0.0-15.2.3] 운영 dbt가 싣는 고정 자료는 정본 §5.3의 차원 다섯뿐이다(합성 정답 표가 없다)', () => {
+    expect(readdirSync(join(REPO, 'data/seeds')).sort()).toEqual(['dim_assignment.csv', 'dim_bot_class.csv', 'dim_pay_method.csv', 'dim_pg.csv', 'dim_result.csv']);
+    const models = readdirSync(join(REPO, 'data/models'), { recursive: true }).map(String);
+    expect(models.filter((f) => /synthetic|answer|fixture|sample_truth/i.test(f))).toEqual([]);
   });
 });

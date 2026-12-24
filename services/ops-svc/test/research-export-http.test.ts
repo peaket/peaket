@@ -257,7 +257,7 @@ beforeEach(() => {
 });
 
 describe('F-04-19 연구 내보내기 HTTP', () => {
-  test('FX-T10 ① A-T23 ② AZ-T12 [ASVS v5.0.0-8.2.1] [ASVS v5.0.0-16.3.2] 지정이 없거나 조사관 지정과 겹치면 403 pseudonym-handler-required이고 거절이 남는다', async () => {
+  test('A-T13 FX-T10 ① A-T23 ② AZ-T12 [ASVS v5.0.0-8.2.1] [ASVS v5.0.0-16.3.2] 지정이 없거나 조사관 지정과 겹치면 403 pseudonym-handler-required이고 거절이 남는다', async () => {
     for (const designations of [[], ['FRAUD_INVESTIGATOR'], ['PSEUDONYM_HANDLER', 'FRAUD_INVESTIGATOR']] as const) {
       const who = commander([...designations] as any);
       const r = await post(who, body());
@@ -637,7 +637,7 @@ describe('F-04-19 연구 내보내기 HTTP', () => {
     expect(store.map.get(failId)?.status).toBe('FAILED');
   });
 
-  test('A-T23 ① [ASVS v5.0.0-8.2.1] [ASVS v5.0.0-8.2.2] 지정 commander가 만들고 받는 흐름이 202→409→200이고 이용 내역이 남는다', async () => {
+  test('A-T13 A-T23 ① [ASVS v5.0.0-8.2.1] [ASVS v5.0.0-8.2.2] 지정 commander가 만들고 받는 흐름이 202→409→200이고 이용 내역이 남는다', async () => {
     const who = commander();
     const created = await post(who, body());
     expect(created.statusCode, created.payload).toBe(202);

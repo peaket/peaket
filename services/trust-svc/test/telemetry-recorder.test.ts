@@ -70,7 +70,7 @@ function avroFields(name: string): string[] {
 }
 
 describe('판정 기록(telemetry.trust-verdicts)', () => {
-  test('[B-T17] 로비입장·사전검증판정은_토큰의여정ID와기기가명을싣고_계약모양이다', () => {
+  test('[B-T17 ①] 로비입장·사전검증판정은_토큰의여정ID와기기가명을싣고_계약모양이다', () => {
     const { offered, rec } = recorder();
     rec.record(verdict());
     rec.record(verdict({ context: 'LOBBY_ENTRY', verdict: 'CHALLENGE', reason: 'NETWORK' }));

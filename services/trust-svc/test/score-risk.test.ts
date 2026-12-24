@@ -161,7 +161,7 @@ describe('기록과 응답 범위', () => {
     expect(a).toEqual(b);
   });
 
-  test('B-T17_판정기록의여정ID는요청의journey_id다', async () => {
+  test('B-T17 ①_판정기록의여정ID는요청의journey_id다', async () => {
     const w = world();
     await w.score.run(request());
     expect(w.recorder.records[0]).toMatchObject({ journeyId: JOURNEY, eventId: EVENT, deviceRef: DEVICE_REF });

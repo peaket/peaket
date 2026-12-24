@@ -71,6 +71,21 @@ describe('SupportCaseService gRPC', () => {
     expect(store.outbox).toHaveLength(1);
   });
 
+  test('F-06-5 ① [ASVS v5.0.0-16.5.2] 알림 적재가 실패해도 답변은 문의에 남고, 같은 request_id를 다시 보내면 답변은 그대로인 채 알림만 나간다', async () => {
+    const { draft } = await seed();
+    let down = true;
+    cases = new SupportCases({ store, notifier: { notify: async (i) => { if (down) throw new Error('notify 저장소가 멈췄다'); notices.push(i); } }, now: () => nowMs });
+    const reply = { request_id: randomUUID(), inquiry_id: draft.id, kind: 'INQUIRY_REPLY_KIND_ANSWER', body: '확인 결과 내일 출고됩니다', acted_by: randomUUID() };
+    expect((await grpcCall('AddInquiryReply', reply)).e).toMatchObject({ code: 13 });
+    // 팬은 문의 상세에서 답변을 본다
+    expect(store.rows.get(draft.id)).toMatchObject({ status: 'ANSWERED' });
+    expect((await store.messages(draft.id)).map((m) => m.body)).toEqual(['응원봉 배송 예정일을 알고 싶습니다', '확인 결과 내일 출고됩니다']);
+    down = false;
+    expect((await grpcCall('AddInquiryReply', reply)).e).toBeNull();
+    expect(await store.messages(draft.id)).toHaveLength(2);
+    expect(notices).toHaveLength(1);
+  });
+
   test('F-06-5 ① 답변을 저장하면 접수 번호만 담은 팬 알림을 한 번 부른다', async () => {
     const { draft } = await seed();
     const requestId = randomUUID();

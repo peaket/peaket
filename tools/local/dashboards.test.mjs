@@ -174,10 +174,13 @@ function checkOnsale(root) {
   const ops = ann.filter((x) => /ops_event/.test(x.expr));
   assert.equal(ops.length, 1);
   assert.match(ops[0].name, /운영 사건/);
+  // C-T45 ②: 그래프의 세로줄에 명령 번호·유형(opsEvent)과 단계, 회차가 보인다
+  assert.equal(ops[0].titleFormat, '{{opsEvent}} {{stage}}');
+  assert.match(ops[0].textFormat, /회차 \{\{eventId\}\}/);
   return onsale[0];
 }
 
-test("V-T47 ② 온세일 공용 대시보드가 '온세일 공용' 폴더에 있고 주석 셋이 있다", () => {
+test("C-T45 ② V-T47 ② 온세일 공용 대시보드가 '온세일 공용' 폴더에 있고 주석 셋이 있다", () => {
   checkOnsale(generated());
   const rel = checkOnsale(REPO);
   // 생성 파일에서 운영 사건 주석을 지우면 --check가 1

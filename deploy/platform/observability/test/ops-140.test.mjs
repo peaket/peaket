@@ -75,7 +75,7 @@ function runGroups(prefix, expectedGroups = 1) {
   return tests;
 }
 
-test('V-T11 ① 첫 홀드 → 결제 접수 비율 49%·101건인 회차만 울리고 51%·100건은 대기도 없다', () => {
+test('C-T35 V-T11 ① 첫 홀드 → 결제 접수 비율 49%·101건인 회차만 울리고 51%·100건은 대기도 없다', () => {
   runGroups('V-T11 ①');
 });
 

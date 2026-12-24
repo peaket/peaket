@@ -232,7 +232,7 @@ describe('KMS 정지와 복제 키(C-T49)', () => {
     await expect(new KmsAuditMacKey(seoul, SEOUL_KEY, { client: tokyo, region: 'ap-northeast-1' }).verify(Buffer.from('입력'), Buffer.alloc(32))).rejects.toBeInstanceOf(AuditMacKeyUnavailable);
   });
 
-  test('C-T49 mac이 빈 가장 오래된 행이 60,000ms면 경보가 없고 60,001ms면 SEV2 audit-mac-lag이 열리며, KMS를 되살리면 seq 차례로 따라잡고 경보가 풀린다', async () => {
+  test('C-T49 mac이 빈 가장 오래된 행이 60,000ms면 경보가 없고 60,001ms면 SEV2 audit-mac-lag이 열리며, KMS를 되살리면 seq 차례로 따라잡고 경보가 풀린다 [ASVS v5.0.0-16.3.4]', async () => {
     const chain = new MemoryAuditChain();
     await seed(chain, 4);
     const store = new MemoryAuditMacStore(chain);

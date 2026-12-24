@@ -64,7 +64,7 @@ const slackHas = (marker: string) => rcv!['slack-ops'].received.some((m) => m.ra
 const annotations = (marker: string) => ({ summary: `${marker} 요약`, runbook_url: `https://runbooks.peaket.test/${marker}`, dashboard_url: '/d/peaket-onsale' });
 
 test(
-  'V-T11 ② 같은 회차·여정의 예산 SEV1이 있으면 결제 쪽 처리량 급감은 눌리고 첫 홀드 쪽과 다른 회차는 닿는다',
+  'C-T35 V-T11 ② 같은 회차·여정의 예산 SEV1이 있으면 결제 쪽 처리량 급감은 눌리고 첫 홀드 쪽과 다른 회차는 닿는다',
   async () => {
     const pay = ruleLabels('throughput_drop_payment_accept');
     const hold = ruleLabels('throughput_drop_hold');

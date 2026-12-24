@@ -203,7 +203,7 @@ describe('자료 요청의 commander 승인(정본 C-T59)', () => {
 describe('기관 요청서 PDF 받기(정본 C-T56)', () => {
   const uploadTo = async (h: Harness, who: Who, file: { name: string; bytes: Buffer }) => h.upload(`${REQUESTS}/${await newRequest(h, who)}/documents`, who, file);
 
-  test("C-T56 ① [ASVS v5.0.0-5.4.1] 정상 PDF는 검사가 '위협 없음'인 뒤에만 내려받고, 이름은 서버가 정한 ASCII라 보낸 이름의 경로 문자·한글이 들어가지 않는다", async () => {
+  test("C-T56 ① [ASVS v5.0.0-5.4.1] 정상 PDF는 검사가 '위협 없음'인 뒤에만 내려받고, 이름은 서버가 정한 ASCII라 보낸 이름의 경로 문자·한글이 들어가지 않는다 [ASVS v5.0.0-5.3.1] [ASVS v5.0.0-5.4.2]", async () => {
     const h = await harness();
     const a = identity.ops('operator');
     const up = await uploadTo(h, a, { name: '..%2F..\\etc%0d%0aX-Injected: 1 요청서.pdf', bytes: PDF });
@@ -244,7 +244,7 @@ describe('기관 요청서 PDF 받기(정본 C-T56)', () => {
     expect((await uploadTo(h, a, { name: 'letter.zip', bytes: zip })).statusCode).toBe(415);
   });
 
-  test("C-T56 ⑥ [ASVS v5.0.0-5.4.3] '위협 있음'이면 내려받기가 409로 막히고 SEV2가 한 건 뜨며, 다시 검사해도 경보가 늘지 않는다", async () => {
+  test("C-T56 ⑥ [ASVS v5.0.0-5.4.3] '위협 있음'이면 내려받기가 409로 막히고 SEV2가 한 건 뜨며, 다시 검사해도 경보가 늘지 않는다 [ASVS v5.0.0-16.3.4]", async () => {
     const h = await harness();
     const a = identity.ops('operator');
     h.scanner.verdict = 'THREAT';
@@ -262,7 +262,7 @@ describe('기관 요청서 PDF 받기(정본 C-T56)', () => {
 describe('조회 역할의 칸 가림(정본 C-T57)', () => {
   const RAW_QUERY = 'view=FULL&fields=subjects,documents&include=subjects';
 
-  test('C-T57 ① [ASVS v5.0.0-8.1.2] CS 담당자의 기관 요청 목록·상세는 건 요약뿐이고, 칸을 더 달라는 매개변수로도 대상자가 나오지 않으며, 제출 파일 내려받기는 403이고 요청 줄이 남는다', async () => {
+  test('C-T57 ① [ASVS v5.0.0-8.1.2] CS 담당자의 기관 요청 목록·상세는 건 요약뿐이고, 칸을 더 달라는 매개변수로도 대상자가 나오지 않으며, 제출 파일 내려받기는 403이고 요청 줄이 남는다 [ASVS v5.0.0-15.3.1]', async () => {
     const h = await harness();
     const id = await pending(h, identity.ops('operator'));
     const commander = identity.ops('commander');

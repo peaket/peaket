@@ -36,7 +36,7 @@ describe('제어 입력 없음', () => {
     expect(r.memory.staleSince).toBe(T0);
   });
 
-  test('[Q-T42] 입력없음동안_명령1은반영되고_결제사상한으로는줄어든다', () => {
+  test('C-T31 ② [Q-T42] 입력없음동안_명령1은반영되고_결제사상한으로는줄어든다', () => {
     const m = initialMemory(5_000, T0 - 120_000);
     const a = run(m, T0, inputs(T0, { latency: MISSING }), { operator: { value: 6_000, untilMs: T0 + FREEZE, resumeAtMs: null } });
     expect(a.target).toBe(6_000);

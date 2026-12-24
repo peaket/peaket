@@ -171,7 +171,7 @@ describe('F-04-15-graph-source 조립', () => {
     expect(queries.every((q) => q.user === 'inv_graph_reader')).toBe(true);
   });
 
-  test('F04G ⑨ [ASVS v5.0.0-14.1.2] ClickHouse 500·깨진 JSON·시간 초과는 FraudGraphUnavailableError로 닫고 URL·비밀번호·오류 원문을 내지 않는다', async () => {
+  test('F04G ⑨ [ASVS v5.0.0-14.1.2] ClickHouse 500·깨진 JSON·시간 초과는 FraudGraphUnavailableError로 닫고 URL·비밀번호·오류 원문을 내지 않는다 [ASVS v5.0.0-16.5.2]', async () => {
     const wired = await assembleFraudGraph({
       env: { PEAKET_ENV: 'staging', PEAKET_CLICKHOUSE_URL: chUrl, PEAKET_INV_READER_PASSWORD: SECRET, PEAKET_INV_GRAPH_TIMEOUT_MS: '200' },
       now: () => NOW,
