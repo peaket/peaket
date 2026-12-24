@@ -11,6 +11,10 @@ services:
       PEAKET_QUEUE_REDIS_URL: 대기열 Redis 주소(둘 가운데 하나)
     environment:
       PEAKET_QUEUE_FILES_BUCKET: 묶음 결과 파일 버킷
+    gap:
+      PEAKET_SHUFFLE_SEED_KMS_KEY: 셔플 시드를 감싸는 KMS 키. 없으면 시작하지 않는다
+      PEAKET_DRAND_RELAYS: 공개 난수(drand) 중계 주소 둘 이상. 없으면 시작하지 않는다
+      PEAKET_RUNBOOK_COMMANDER_KEYS: 비상 절차 승인자 공개키 둘 이상(JSON). 없으면 시작하지 않는다
   core-svc:
     secret:
       PEAKET_DATABASE_URL: core DB 앱 역할 주소
@@ -22,6 +26,9 @@ services:
     environment:
       PEAKET_IMAGE_BASE_URL: 이미지 출처(운영 https://img.<도메인>)
     gap:
+      PEAKET_KAFKA_BROKERS: 거래·제어 Kafka 주소. 없으면 시작하지 않는다. PEAKET_KAFKA_AUTH·PEAKET_KAFKA_MSK_ROLE_ARN·AWS_REGION과 함께 넣는다(ticket-svc 값 파일이 본보기)
+      PEAKET_SCHEMA_REGISTRY_URL: 스키마 등록소의 https 주소. 없으면 시작하지 않는다
+      PEAKET_IMAGE_BUCKET: 이미지 버킷. 없으면 PEAKET_IMAGE_STORE_DIR을 요구하며 시작하지 않는다
       PEAKET_IMAGE_GRPC_URL: 없으면 이미지 올리기(공연·후기·홈 배너)만 끄고 뜬다(D25-6). image-worker는 출시 배포에서 뺐다(ADR-0386)
       PEAKET_SEATMAP_GRPC_URL: 없으면 좌석맵 파일 가져오기만 끄고 뜬다(D25-6). seatmap-worker의 배포 값이 아직 없다
       PEAKET_PUBLIC_FILE_DIR: 없으면 회차가 있는 공연의 좌석맵 저장만 끄고 뜬다(D25-6). 팬 좌석맵 파일을 S3에 두는 어댑터가 아직 없다
@@ -32,14 +39,22 @@ services:
   evidence-collector:
     environment:
       PEAKET_DIAG_BUCKET: 진단 증거 버킷(차트가 evidence 값으로 넣는다)
+    secret:
+      PEAKET_EVIDENCE_WEBHOOK_TOKEN: 경보 웹훅 공유 토큰(없으면 시작하지 않는다)
+      PEAKET_EVIDENCE_POSTGRES_URL: 증거를 모을 PostgreSQL 읽기 주소(없으면 시작하지 않는다)
+      PEAKET_EVIDENCE_REDIS_URL: 증거를 모을 Redis 읽기 주소(없으면 시작하지 않는다)
   identity-svc:
     secret:
+      PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰(회차 소유·주문 확인을 부를 때 싣는다)
       PEAKET_DATABASE_URL: identity DB 앱 역할 주소
       PEAKET_IDENTITY_REDIS_URL: 세션·캐시 Redis 주소
       PEAKET_ADMIN_PEPPER_KMS_KEYS: 관리 비밀번호 후추 KMS 키
       PEAKET_ADMIN_TOTP_KMS_KEY: 관리 OTP 시드 KMS 키
+    gap:
+      PEAKET_KMS_FAILOVER_REGION: 후추 KMS 키의 복제 리전. 없으면 시작하지 않는다. 키도 여러 리전에서 쓰는 키(mrk-)여야 한다
   ops-svc:
     secret:
+      PEAKET_REAUTH_REDIS_URL: 재인증 토큰 한 번 쓰기 Redis 주소(없으면 시작하지 않는다)
       PEAKET_ALERT_WEBHOOK_TOKEN: Alertmanager 웹훅 토큰
       PEAKET_DATABASE_URL: ops DB 앱 역할 주소
       PEAKET_PARTNER_DATABASE_URL: ops_partner 역할 주소
@@ -48,8 +63,11 @@ services:
       PEAKET_HOLIDAY_CALENDAR_FILE: 공휴일 달력 파일 자리(ConfigMap 마운트와 함께 넣는다)
     optional:
       PEAKET_SCHEMA_REGISTRY_URL: 봇 표본 적재 작업자(ops-svc-bot-sample)만 읽는다
+    gap:
+      PEAKET_KAFKA_BROKERS: 거래·제어 Kafka 주소. 없으면 시작하지 않는다. PEAKET_KAFKA_AUTH·PEAKET_KAFKA_MSK_ROLE_ARN·AWS_REGION과 함께 넣는다(ticket-svc 값 파일이 본보기)
   payment-svc:
     secret:
+      PEAKET_TENANT_REDIS_URL: 파트너 테넌트 한도 Redis 주소(없으면 시작하지 않는다)
       PEAKET_DATABASE_URL: payment DB 앱 역할 주소
       PEAKET_PG_TOSS_SECRET_KEY: 토스 시크릿 키(없으면 시작하지 않는다)
       PEAKET_PG_PORTONE_SECRET: 포트원을 켤 때만
@@ -67,27 +85,40 @@ services:
       PEAKET_PG_SIM_CLIENT_KEY: 결제사 흉내를 쓰는 환경만
   purchase-svc:
     secret:
+      PEAKET_PURCHASE_ECDH_KEY: 구매 세션 서버 개인키 JWK(없으면 시작하지 않는다)
       PEAKET_DATABASE_URL: purchase DB 앱 역할 주소
       PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰(없으면 시작하지 않는다)
       PEAKET_SEAT_REDIS_CLUSTER_URLS: 좌석 Redis 주소(둘 가운데 하나)
       PEAKET_SEAT_REDIS_URL: 좌석 Redis 주소(둘 가운데 하나)
+    gap:
+      PEAKET_KAFKA_BROKERS: 거래·제어 Kafka 주소. 없으면 시작하지 않는다. PEAKET_KAFKA_AUTH·PEAKET_KAFKA_MSK_ROLE_ARN·AWS_REGION과 함께 넣는다(ticket-svc 값 파일이 본보기)
   queue-svc:
     secret:
+      PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰(셔플 확정값 감사 기록을 부를 때 싣는다)
+      PEAKET_QUEUE_TOKEN_KEY: 대기표 서명 키(없으면 시작하지 않는다)
+      PEAKET_ADMISSION_TOKEN_KEY: 입장 토큰 서명 개인키 JWK(없으면 시작하지 않는다)
       PEAKET_QUEUE_REDIS_CLUSTER_URLS: 대기열 Redis 주소(둘 가운데 하나)
       PEAKET_QUEUE_REDIS_URL: 대기열 Redis 주소(둘 가운데 하나)
+    gap:
+      PEAKET_KAFKA_BROKERS: 거래·제어 Kafka 주소. 없으면 시작하지 않는다. PEAKET_KAFKA_AUTH·PEAKET_KAFKA_MSK_ROLE_ARN·AWS_REGION과 함께 넣는다(ticket-svc 값 파일이 본보기)
   realtime-gw:
     secret:
       PEAKET_SEAT_REDIS_CLUSTER_URLS: 좌석 Redis 주소(둘 가운데 하나)
       PEAKET_SEAT_REDIS_URL: 좌석 Redis 주소(둘 가운데 하나)
     environment:
       PEAKET_ADMISSION_JWKS: 입장 토큰 공개키 묶음(키를 바꿀 때마다 고쳐야 한다. 주기 읽기로 바꾸는 일이 남아 있다)
-  rt-pulse: {}
+  rt-pulse:
+    gap:
+      PEAKET_TELEMETRY_KAFKA_BROKERS: 텔레메트리 Kafka 주소. 없으면 시작하지 않는다
+      PEAKET_SCHEMA_IDS: 스키마 번호 JSON. 없으면 시작하지 않는다. 스키마를 등록한 뒤에 값이 생긴다
   telemetry-ingest: {}
   ticket-svc:
     secret:
       PEAKET_DATABASE_URL: ticket DB 앱 역할 주소
       PEAKET_TICKET_REDIS_URL: 등록 코드·DPoP jti Redis 주소(없으면 시작하지 않는다)
       PEAKET_TRANSFER_REF_SECRET: 양도 받는 사람 참조 서명 비밀(없으면 시작하지 않는다)
+    gap:
+      PEAKET_SCHEMA_IDS_FILE: 스키마 번호 파일. 없으면 시작하지 않는다. 차트의 schemaIds.enabled를 켜면 넣는데 어느 값 파일도 켜지 않았다
   trust-svc:
     secret:
       PEAKET_TRUST_REDIS_CLUSTER_URLS: 봇 판정 Redis 주소(둘 가운데 하나)
@@ -96,6 +127,11 @@ services:
       PEAKET_TURNSTILE_SECRET: 사람 확인 비밀(없으면 시작하지 않는다)
     environment:
       PEAKET_SCHEMA_REGISTRY_URL: 재평가 후보 소비의 스키마 등록소 주소(없으면 시작하지 않는다)
+
+# 서비스 모두가 Secret으로 받아야 하는 값(packages/platform이 읽는다). 하나라도 없으면 운영에서 시작하지 않는다.
+common:
+  PEAKET_INTERNAL_GRPC_TOKEN: 내부 gRPC 공유 토큰(gRPC를 부르거나 받는 서비스)
+  PEAKET_LOG_PSEUDONYM_KEY: 로그 가명 키(ADR-0053 결정 1)
 
 # 릴레이 파드(서비스가 적어 둔 사건을 Kafka로 보내고 정비 일을 도는 따로 뜨는 파드)를 아직 켜지 않은 서비스와 까닭.
 # 켜려면 그 서비스 값 파일에 outboxRelay.enabled: true와 릴레이가 읽는 값을 넣고 여기서 지운다. 켜기 전에는 그 서비스의 사건이 나가지 않는다.

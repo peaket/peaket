@@ -63,8 +63,10 @@ for (const svc of SERVICES) {
     assert.deepEqual([...demanded].filter((n) => !given.has(n) && !known.has(n)).sort(), [], '배포 값에 넣거나 start-env.yaml에 까닭과 함께 적는다');
     // 배포 값이 생겼거나 원본이 더 읽지 않는 이름을 목록에 남기지 않는다
     assert.deepEqual([...known.keys()].filter((n) => given.has(n)).sort(), [], '배포 값에 있으니 목록에서 지운다');
-    const all = sources(join(REPO, 'services', svc, 'src')).map(code).join('\n');
-    assert.deepEqual([...known.keys()].filter((n) => !all.includes(n)).sort(), [], '원본이 읽지 않는 이름이다');
+    // 공용 뼈대(packages/platform)가 대신 읽는 이름과, 배포 값이 이름으로 가리키는 것(evidence-collector의 PEAKET_EVIDENCE_TARGETS)도 읽는 것으로 본다
+    const all = [...sources(join(REPO, 'services', svc, 'src')), ...sources(join(REPO, 'packages', 'platform', 'src'))].map(code).join('\n');
+    const pointed = JSON.stringify(valuesOf(svc));
+    assert.deepEqual([...known.keys()].filter((n) => !all.includes(n) && !pointed.includes(n)).sort(), [], '원본이 읽지 않는 이름이다');
     for (const k of KINDS) for (const [n, why] of Object.entries(LIST.services[svc][k] ?? {})) assert.ok(typeof why === 'string' && why.length >= 4, `${n}: 까닭이 없다`);
   });
 }
@@ -95,4 +97,10 @@ test('D25-6 릴레이가 있는 서비스는 배포 값에서 켜져 있거나 �
     const demanded = new Set(['relay.ts', 'relay-app.ts'].filter((f) => existsSync(join(dir, f))).flatMap((f) => [...demandedEnv(code(join(dir, f)))]));
     assert.deepEqual([...demanded].filter((n) => !given.has(n) && listed(svc).get(n) !== 'secret').sort(), [], `${svc} 릴레이`);
   }
+});
+
+test('D25-6 모든 서비스가 받는 공통 비밀은 플랫폼 원본이 요구하는 이름이다', () => {
+  const all = sources(join(REPO, 'packages', 'platform', 'src')).map(code).join('\n');
+  assert.deepEqual(Object.keys(LIST.common), ['PEAKET_INTERNAL_GRPC_TOKEN', 'PEAKET_LOG_PSEUDONYM_KEY']);
+  for (const n of Object.keys(LIST.common)) assert.ok(all.includes(n), n);
 });
