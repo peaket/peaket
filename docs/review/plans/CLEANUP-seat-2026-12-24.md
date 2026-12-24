@@ -242,9 +242,16 @@ ST-T9(`data/tests_int/test_realtime_gold.py`), ST-T11(`services/ops-rt/test-int/
 - 문서 점검에 남은 오류 7은 통합 가지의 `docs/lanes/owner-decisions-2026-12-24.md`가 아직 없는 ADR(0548~0552·0555·0558)을 가리키는 것이다. 이 갈래가 만든 오류는 없다. ESLint는 git에 안 보이는 옛 빌드 결과물 폴더(`apps/web/queue-room/dist-check`)에서만 걸려 그 폴더를 지웠다. 지운 뒤 바꾼 서비스·화면·패키지에서 오류 0이다
 - 통합: `data/tests_int/test_realtime_gold.py` 4개(ST-T9, 16분), purchase-svc `seat-model`·`pin` 통과. `pin-failed-mark`는 하나가 Redis 호출 마감 100ms를 넘겨 실패해, 같은 까닭으로 쓰는 `patient-redis` 연결로 바꿨고 다시 돌리지 못했다
 
+통합 가지(30a9b1c8e) 위로 한 번 더 옮긴 뒤:
+
+- 타입 검사(core-svc·파트너·관제·api-client와 의존) 통과, 계약 생성물 일치
+- core-svc `sale-review-db.int`·`rls.int` 42개 통과(마이그레이션 0098, 새 AZ-T5 ⑧ 포함)
+- core-svc 단위 2,142개 가운데 2,139개 통과. `search-read-model-locks`는 시간 초과로 실패했고 따로 돌려 통과했다. 다른 한 파일은 준비 단계 10초 시간 초과로 시험 둘을 건너뛰었는데, 출력이 잘려 파일 이름을 모른다. 앞 실행(2,128개)은 모두 통과했다
+- purchase-svc `pin-failed-mark.int`는 다시 돌렸지만 결과 줄이 나오지 않아 확인하지 못했다
+
 돌려야 할 것(자리와 docker 잠금을 얻지 못했다):
 
-- core-svc `sale-eligibility.int`(하위 앱 시작 시간 초과), `rls.int`(새 AZ-T5 ⑧), `sale-review-db.int`(옮기기 전에는 통과, 마이그레이션 0098로 바꾼 뒤), `seatmap-save.int`, `production-image.int`, `catalog.int`, `maintenance-round.int`
+- core-svc `sale-eligibility.int`(하위 앱 시작 시간 초과), `seatmap-save.int`, `production-image.int`, `catalog.int`, `maintenance-round.int`
 - purchase-svc `pin-failed-mark.int`
 - queue-svc `f025-preview-waiting.int`·`priority-grant.int`(고친 시험), `sale-state.int`·`reassess-isolation.int`
 - realtime-gw 통합 전체, ops-svc 통합 시험(판매 일시정지 제어), payment-svc `purchase-path-e2e.int`
