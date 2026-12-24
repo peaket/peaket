@@ -195,6 +195,9 @@ export class MemoryInvestigationStore implements InvestigationStore {
     }
     const current = this.cases.get(c.caseId);
     if (!current || current.version !== expectedVersion) return { ok: false };
+    // PostgreSQL의 fraud_case_event 기본 키(case_id, seq)와 같게 겹친 순번을 거절한다
+    const seqs = [...current.events, ...events].map((e) => e.seq);
+    if (new Set(seqs).size !== seqs.length) throw new Error('사건 기록의 순번이 겹쳤다');
     if (o?.audit && this.auditAppend) await this.auditAppend(o.audit);
     const merged: FraudCaseRecord = { ...clone(c), events: [...current.events.map((e) => ({ ...e, detail: e.detail ? { ...e.detail } : null })), ...events.map((e) => ({ ...e, detail: e.detail ? { ...e.detail } : null }))] };
     this.cases.set(c.caseId, merged);

@@ -24,6 +24,7 @@ const reject = (e: unknown): never => {
   throw e;
 };
 
+const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const one = (v: string | string[] | undefined): string | undefined => (typeof v === 'string' ? v : Array.isArray(v) ? v[0] : undefined);
 const actorOf = (me: Principal) => ({ accountId: me.accountId, role: me.role ?? 'viewer' });
 
@@ -57,6 +58,7 @@ export class ExternalPostsController {
       const capturedAt = field('capturedAt');
       const source = field('source');
       if (!eventId || !url || !capturedAt || (source !== 'REPORT' && source !== 'MANUAL')) throw bareProblem('invalid-body', 400, '필수 칸이 빠졌습니다');
+      if (!UUID.test(eventId)) throw bareProblem('invalid-body', 400, '회차 ID 모양이 올바르지 않습니다');
       await this.investigations.authorize(actorOf(me), 'EXTERNAL_POST_CREATE', { eventId });
       const capture = form.files.find((f) => f.field === 'capture');
       if (!capture) throw bareProblem('invalid-body', 400, '캡처 파일이 없습니다');
@@ -90,6 +92,7 @@ export class ExternalPostsController {
     try {
       const eventId = one(q.eventId);
       if (!eventId) throw bareProblem('invalid-query', 400, 'eventId가 필요합니다');
+      if (!UUID.test(eventId)) throw bareProblem('invalid-query', 400, '회차 ID 모양이 올바르지 않습니다');
       await this.investigations.authorize(actorOf(me), 'EXTERNAL_POST_LIST', { eventId });
       return await this.posts.list(actorOf(me), { eventId, ...(one(q.cursor) ? { cursor: one(q.cursor)! } : {}), limit: one(q.limit) ? Math.min(100, Math.max(1, Number(one(q.limit)))) : 50 });
     } catch (e) {

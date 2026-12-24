@@ -94,6 +94,7 @@ export {
   UnavailableFraudForensicsRunner,
   UnavailableSnapshotVerifier,
 } from './adapters/logging-ports.js';
+export { OpsFraudAlerts } from './adapters/ops-fraud-alerts.js';
 export { snapshotFromForensics, clustersFromForensics } from './domain/investigation.js';
 export {
   FRAUD_SUMMARY_MIN_CELL,
@@ -231,6 +232,7 @@ export { BareProblemError, bareProblem } from './application/bare-problem.js';
 export {
   ACTION_APPROVAL_BUSINESS_DAYS,
   CANCEL_NOTICE_LEADS_MS,
+  cancelDeadlineAlertsOf,
   OBJECTION_WINDOW_MS,
   RESTRICTION_MAX_MS,
   actionRequestDecision,

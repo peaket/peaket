@@ -35,7 +35,7 @@ import { NotificationTemplates, PromNotificationTemplateSignals } from './module
 import { NotificationTemplateReconcileJob } from './jobs/notification-template-reconcile.js';
 import { GrpcPurchasePriorityGrants, HttpPurchasePriorityGrants, HttpQueuePriorityGrantCopies } from './modules/priority/index.js';
 import { GrpcTicketScannerDevices } from './modules/scanner-devices/index.js';
-import { complianceExtractionFromEnv, DataRequests, DrizzleComplianceRecords, HttpCoreCompliance, PromDataRequestSignals } from './modules/compliance/index.js';
+import { complianceExtractionFromEnv, DataRequests, DrizzleComplianceRecords, HttpCoreCompliance, PromDataRequestSignals, PromIncidentSignals } from './modules/compliance/index.js';
 import { DataRequestExtractRetryJob } from './jobs/data-request-extract-retry.js';
 import { DrizzleExpiryLedger, HttpPayoutPaymentClient, JwksApprovalVerifier, PromPayoutExpirySignals } from './modules/payouts/index.js';
 import { ApprovalLifecycle, HttpApprovalLifecyclePorts, HttpPartnerNoticeNotifier, HttpPaymentToolsClient, HttpRefundOpsClient, LogApprovalNotifier, OpsAlertEscalations, TicketReclaimClient } from './modules/approvals/index.js';
@@ -66,6 +66,7 @@ import {
   LoggingFraudNotifier,
   LoggingFraudOpsEvent,
   LoggingInvestigationAccess,
+  OpsFraudAlerts,
   UnavailableTransferLocks,
   assembleFraudGraph,
   assembleInvForensics,
@@ -302,8 +303,10 @@ const fraudGraph = await assembleFraudGraph({
   nodeStore: new DrizzleFraudGraphNodeStore(database),
   now: () => Date.now(),
 });
-const fraudAlerts = new LoggingFraudAlerts();
-const investigationAccess = new LoggingInvestigationAccess();
+// 표준 출력에 바로 쓰는 조사 줄은 플랫폼 로거의 가림을 거치지 않는다. 정규 로그 줄과 같은 로그 가명으로 바꿔 쓴다(ADR-0053 결정 1)
+const accountRef = (accountId: string): string => botReviewActorRef.ref(accountId);
+const fraudAlerts = new OpsFraudAlerts(new DrizzleOpsAlertStore(database), () => Date.now(), new LoggingFraudAlerts());
+const investigationAccess = new LoggingInvestigationAccess(accountRef);
 // F-04-12·F-04-19 inv-forensics 조립. CLI 경로가 없으면 Unavailable로 닫고, 있으면 실행기·검증기·기록 고정기를 쓴다.
 // ClickHouse URL·자격은 CLI 프로세스 env로만 넘기고, 실제 연결은 T4다.
 const saleSchedule = coreUrl ? HttpCoreSaleSchedule.fromUrl(coreUrl, () => Date.now(), internalToken) : new UnavailableSaleSchedule();
@@ -380,7 +383,7 @@ const investigations = {
   fraudCompensation: new UnavailableFraudCompensation(),
   ...(evidence ? { evidence } : {}),
   calendar: caseCalendar,
-  notifier: new LoggingFraudNotifier(),
+  notifier: new LoggingFraudNotifier(accountRef),
   labels: fraudLabels,
   alerts: fraudAlerts,
   access: investigationAccess,
@@ -408,7 +411,7 @@ const research = researchSilver
       audit: new DrizzleAuditChain(database),
       log: new DrizzlePseudonymizationLog(database),
       config: researchWiring.config!,
-      alerts: new LoggingResearchAlerts(),
+      alerts: new LoggingResearchAlerts({ ref: accountRef, store: new DrizzleOpsAlertStore(database) }),
       schedule: investigations.schedule,
       now: () => Date.now(),
       ...(consoleOrigin ? { consoleOrigin } : {}),
@@ -424,6 +427,8 @@ const complianceExtraction = complianceExtractionFromEnv(process.env, {
   log: { info: (obj, msg) => service.logger.info(obj, msg), warn: (obj, msg) => service.logger.warn(obj, msg) },
 });
 // 법정 자료 추출 지표(control-tower §16 자료 추출 줄, F-03-8-ops-retry R-3): 뽑기 결과 계수기와, 긁힐 때 DB에서 읽는 APPROVED 머문 건 게이지 셋
+// 보안 사고 법정 기한 지표(FR-063, docs/observability.md §5). 경보 security_incident_duty_due_soon·security_incident_duty_breached의 원천이다
+const incidentSignals = new PromIncidentSignals(new DrizzleComplianceRecords(database), { onError: (err: unknown) => service.logger.warn({ err }, '보안 사고 법정 기한 지표를 읽지 못했다') });
 const dataRequestSignals = new PromDataRequestSignals(new DrizzleComplianceRecords(database), { onError: (err: unknown) => service.logger.warn({ err }, '법정 자료 추출 지표를 읽지 못했다') });
 // 15시 지급 만료의 밀림 지표(settlement §11, ADR-0452): 긁힐 때 만료 시도 원장에서 읽는 게이지 둘. 경보 payout_expiry_attempt_stuck이 읽는다
 const payoutExpirySignals = new PromPayoutExpirySignals(new DrizzleExpiryLedger(database), { onError: (err: unknown) => service.logger.warn({ err }, '지급 만료 밀림 지표를 읽지 못했다') });
@@ -542,6 +547,7 @@ csDispatchSignals.register(service.metrics.registry);
 restrictionDispatchSignals.register(service.metrics.registry);
 notificationTemplateSignals.register(service.metrics.registry);
 dataRequestSignals.register(service.metrics.registry);
+incidentSignals.register(service.metrics.registry);
 payoutExpirySignals.register(service.metrics.registry);
 if (csAppealPorts.missing.length > 0) {
   service.logger.warn({ missing: csAppealPorts.missing }, '추가 검증 이의 처리 주소가 없어 그 보낼 호출을 NOT_CONFIGURED로 쌓아 둔다(local·ci·demo만 허락한다)');

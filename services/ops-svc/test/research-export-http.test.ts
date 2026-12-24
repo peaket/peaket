@@ -917,7 +917,7 @@ describe('F-04-19 연구 내보내기 HTTP', () => {
     expect(store.map.get(readyUpdate)?.status).toBe('READY');
   });
 
-  test('IR0419-06 LoggingResearchAlerts 기본 대역은 SEV3 경보를 JSON 줄로 남긴다', async () => {
+  test('IR0419-06 LoggingResearchAlerts 는 SEV3 경보를 계정 ID 원문 없이 JSON 줄로 남긴다', async () => {
     const mod = await researchModule();
     expect(mod, 'research-exports 모듈이 아직 없다').not.toBeNull();
     if (!mod) return;
@@ -930,14 +930,15 @@ describe('F-04-19 연구 내보내기 HTTP', () => {
       return true;
     };
     try {
-      await new mod.LoggingResearchAlerts().raise({ kind: 'RESEARCH_EXPORT_DENIALS', accountId: 'acct-1', count: 3, atMs: NOW, severity: 'SEV3' });
+      await new mod.LoggingResearchAlerts({ ref: (accountId: string) => `ref-of-${accountId.length}` }).raise({ kind: 'RESEARCH_EXPORT_DENIALS', accountId: 'acct-1', count: 3, atMs: NOW, severity: 'SEV3' });
     } finally {
       (process.stdout as unknown as { write: typeof original }).write = original;
     }
     const line = chunks.join('');
     expect(line).toContain('research_export_alert');
     expect(line).toContain('SEV3');
-    expect(line).toContain('acct-1');
+    expect(line).toContain('ref-of-6');
+    expect(line).not.toContain('acct-1');
   });
 
   test('IR0419-07 같은 계정 동시 POST는 5회를 넘지 않고 같은 키 동시 요청은 한 번만 만든다', async () => {

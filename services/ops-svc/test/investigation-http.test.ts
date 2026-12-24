@@ -628,7 +628,7 @@ describe('F-04-12 조사 HTTP', () => {
     }
   });
 
-  test('FX-T16 ③ [ASVS v5.0.0-8.2.1] operator·viewer·cs_agent는 조사 경로 아홉이 모두 403이고 접속기록에 남는다', async () => {
+  test('FX-T16 ③ C-T63 ② [ASVS v5.0.0-8.2.1] operator·viewer·cs_agent는 조사 경로 아홉이 모두 403이고 접속기록에 남는다', async () => {
     for (const role of ['operator', 'viewer', 'cs_agent'] as const) {
       const who = identity.ops(role);
       admin.seed({ adminAccountId: who['x-user-id']!, role, designations: [] });
@@ -641,7 +641,7 @@ describe('F-04-12 조사 HTTP', () => {
     }
   });
 
-  test('FX-T16 ④ I-T66 ⑧ [ASVS v5.0.0-8.3.3] 지정된 cs_lead는 조사 경로를 쓰고 지정을 거두면 다음 요청부터 403이다', async () => {
+  test('C-T63 ⑤ FX-T16 ④ I-T66 ⑧ [ASVS v5.0.0-8.3.3] 지정된 cs_lead는 조사 경로를 쓰고 지정을 거두면 다음 요청부터 403이다', async () => {
     const who = investigator(['FRAUD_INVESTIGATOR'], 'cs_lead');
     const before = admin.calls.filter((c) => c.startsWith(`designations:${who['x-user-id']}`)).length;
     const ok = await send('GET', `/v1/ops/events/${EVENT}/fraud-overview`, who);
@@ -672,12 +672,13 @@ describe('F-04-12 조사 HTTP', () => {
     expect(json(created).assigneeId).toBe(who['x-user-id']);
   });
 
-  test('FX-T16 ⑨ [ASVS v5.0.0-8.3.3] identity가 답하지 못하면 503 authz-unavailable로 닫고 통과하지 않는다', async () => {
+  test('FX-T16 ⑨ C-T63 ④ [ASVS v5.0.0-8.3.3] [ASVS v5.0.0-16.5.3] identity가 답하지 못하면 지정이 없는 것으로 보고 403 investigator-required이며 거절이 남는다', async () => {
     const who = investigator(['FRAUD_INVESTIGATOR'], 'commander');
     admin.fail = { method: 'designations', problem: new AdminAccountProblem('authz-unavailable', 503, 'identity 응답 없음') };
     const r = await send('GET', `/v1/ops/events/${EVENT}/fraud-overview`, who);
-    expect(r.statusCode).toBe(503);
-    expect(typeOf(r)).toMatch(/authz-unavailable$/);
+    expect(r.statusCode).toBe(403);
+    expect(typeOf(r)).toMatch(/investigator-required$/);
+    expect(access.records.at(-1)).toMatchObject({ accountId: who['x-user-id'], outcome: 'DENIED' });
     // 다음 요청은 다시 된다(실패가 캐시되지 않는다)
     expect((await send('GET', `/v1/ops/events/${EVENT}/fraud-overview`, who)).statusCode).toBe(200);
   });
@@ -740,6 +741,22 @@ describe('F-04-12 조사 HTTP', () => {
     expect(detail.headers.etag).toBe('"1"');
     expect(json(detail)).toMatchObject({ caseId, eventId: EVENT, status: 'INVESTIGATING', cancelDeadlineAt: iso(CANCEL) });
     expect(json(detail).snapshot).toMatchObject({ version: 1, invHash: hex('b') });
+  });
+
+  test('IR-16 [ASVS v5.0.0-2.2.1] 사건·후보 묶음 목록은 ID 모양·상태·정렬·limit이 계약 밖이면 400이고 저장소까지 가지 않는다', async () => {
+    const who = investigator();
+    const bad = [
+      '/v1/ops/fraud-cases?eventId=not-a-uuid',
+      '/v1/ops/fraud-cases?status=BOGUS',
+      '/v1/ops/fraud-cases?limit=abc',
+      '/v1/ops/fraud-cases?limit=0',
+      '/v1/ops/fraud-cases?limit=101',
+      '/v1/ops/fraud-clusters?eventId=not-a-uuid',
+      `/v1/ops/fraud-clusters?eventId=${EVENT}&sort=BOGUS`,
+      `/v1/ops/fraud-clusters?eventId=${EVENT}&limit=abc`,
+    ];
+    for (const url of bad) expect((await send('GET', url, who)).statusCode, url).toBe(400);
+    for (const url of [`/v1/ops/fraud-cases?eventId=${EVENT}&status=INVESTIGATING,CLEARED&limit=100`, `/v1/ops/fraud-clusters?eventId=${EVENT}&sort=LATEST&limit=1`]) expect((await send('GET', url, who)).statusCode, url).toBe(200);
   });
 
   test('FX-T12 ㊼ 사건·후보 묶음 목록의 모르는 커서는 빈 목록이 아니라 400 invalid-cursor다', async () => {

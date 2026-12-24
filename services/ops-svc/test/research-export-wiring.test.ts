@@ -30,7 +30,7 @@ const researchDeps = () => ({
   audit: { append: async () => undefined },
   log: { append: async () => undefined },
   config: { allowlistVersion: 'v1', approvedReviewVersions: ['v1'], keyVersion: 'analytics-v1' },
-  alerts: new LoggingResearchAlerts(() => undefined),
+  alerts: new LoggingResearchAlerts({ ref: () => 'ref', write: () => undefined }),
   schedule: {
     get: async (_eventId: string) => ({ opensAtMs: NOW - 10 * DAY, saleEndsAtMs: NOW - 9 * DAY }),
   },

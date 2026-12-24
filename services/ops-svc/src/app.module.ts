@@ -514,6 +514,7 @@ function fraudActionsOf(
     locks: inv.locks,
     labels: inv.labels,
     notifier: (inv.fraudNotifier ?? inv.notifier) as any,
+    ...(inv.alerts ? { alerts: inv.alerts } : {}),
     ...(inv.fraudCopies ? { copies: inv.fraudCopies } : {}),
     ...(inv.fraudPriority ? { priority: inv.fraudPriority } : {}),
     ...(evidenceServices ? { evidence: evidenceServices.evidence } : {}),
@@ -690,6 +691,7 @@ export class AppModule {
             ...(o.compliance?.extractSignals ? { extractSignals: o.compliance.extractSignals } : {}),
             ...(complianceDemoModeOf(o) ? { demoMode: true } : {}),
             dataAccess,
+            alerts: new RecordOpsAlert(alerts, () => o.nowMs ?? Date.now()),
           }),
           NoticeTemplatesModule.register({
             storage: 'database',
@@ -792,6 +794,7 @@ export class AppModule {
           ...(o.compliance?.extractSignals ? { extractSignals: o.compliance.extractSignals } : {}),
           ...(complianceDemoModeOf(o) ? { demoMode: true } : {}),
           dataAccess,
+          alerts: new RecordOpsAlert(memoryAlerts, () => o.nowMs ?? Date.now()),
         }),
         NoticeTemplatesModule.register({
           storage: 'memory',

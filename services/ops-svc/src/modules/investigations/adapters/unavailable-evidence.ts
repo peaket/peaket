@@ -39,8 +39,8 @@ export class UnavailableEvidenceSubmissionBuilder implements EvidenceSubmissionB
 
 /** 회차 이름·시각 원천이 아직 없다. 증거 묶음 만들기·열람은 되고 내보내기만 503이다. */
 export class UnavailableFraudEventInfo implements FraudEventInfo {
-  async get(): Promise<null> {
-    return null;
+  async get(): Promise<never> {
+    return unavailable('회차 정보');
   }
 }
 
@@ -51,8 +51,8 @@ export class UnavailableFraudSeats implements FraudSeatDirectory {
 }
 
 export class UnavailableFraudInquiries implements FraudInquiryReports {
-  async publicPost(): Promise<null> {
-    return null;
+  async publicPost(): Promise<never> {
+    return unavailable('되팔이 신고 건 조회');
   }
 }
 

@@ -1346,10 +1346,11 @@ describe('F-04-14 HTTP', () => {
     expect(big.statusCode, big.payload).toBe(200);
     const bulk = access.records.filter((r) => r.action === 'EVIDENCE_EXPORT').at(-1);
     expect(bulk).toMatchObject({ rows: 10_001, detail: { bulk: true } });
-    evidenceStore.forcedExportCount = 5;
+    // 앞에 내보낸 수가 4면 이번이 다섯 번째, 5면 여섯 번째다
+    evidenceStore.forcedExportCount = 4;
     expect((await exportBundle(bundleId, who, { kind: 'PROMOTER', reason: '다섯 번째' })).statusCode).toBe(200);
     expect(JSON.stringify(access.records.at(-1))).not.toContain('INV_EXPORT_VOLUME');
-    evidenceStore.forcedExportCount = 6;
+    evidenceStore.forcedExportCount = 5;
     const six = await exportBundle(bundleId, who, { kind: 'PROMOTER', reason: '여섯 번째' });
     expect(six.statusCode).toBe(200);
     expect(JSON.stringify(access.records.at(-1))).toContain('INV_EXPORT_VOLUME');
@@ -1521,6 +1522,9 @@ describe('F-04-14 HTTP', () => {
     expect(first.statusCode, first.payload).toBe(200);
     const second = await holdChange(bundleId, who, { holdReason: 'DISPUTE', basis: '민사 소송 접수 2026-3001' }, holdKey);
     expect(second.statusCode, second.payload).toBe(200);
+    // IR-32 재생 응답은 첫 응답과 같다(이번에 더한 관리 연속성 기록까지)
+    expect(json(second)).toEqual(json(first));
+    expect((json(first).custody as { action: string }[]).at(-1)?.action).toBe('HOLD_CHANGED');
     expect((await evidenceStore.listCustody(bundleId)).filter((r: any) => r.action === 'HOLD_CHANGED')).toHaveLength(1);
     const exportKey = randomUUID();
     const beforeExports = evidenceStore.exports.filter((e: any) => e.kind === 'COMPLAINT').length;

@@ -530,8 +530,17 @@ export interface FraudApprovalStore {
   waitingExecutions(limit: number): Promise<FraudApprovalRecord[]>;
 }
 
+/** 취소 마감이 가까운데 결정하지 않은 사건이 있는 회차 하나. 회차와 사건 수만 싣는다(control-tower §9.2 '취소 마감 알림') */
+export interface CancelDeadlineAlert {
+  readonly eventId: string;
+  readonly severity: 'SEV2' | 'SEV3';
+  readonly caseCount: number;
+}
+
 export interface FraudAlerts {
   raise(i: { eventId: string; version: number; severity: 'SEV2' | 'SEV3'; kind: string }): Promise<void>;
+  /** 지금 걸려 있어야 할 취소 마감 경보 전부. 구현하지 않으면 띄우지 않는다 */
+  syncCancelDeadlines?(alerts: readonly CancelDeadlineAlert[]): Promise<void>;
 }
 
 /** 민감한 조사 자료를 누가 열었는지 남기는 접근 기록. 거절(DENIED)도 남겨 반복 시도를 볼 수 있게 한다 */

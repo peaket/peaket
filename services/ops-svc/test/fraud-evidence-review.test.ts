@@ -34,6 +34,44 @@ describe('F-04-14 구현 리뷰 정비·조립', () => {
     expect(calls).toEqual(['build', 'verify', 'dispose', 'scan', 'post-dispose']);
   });
 
+  test('IR-22 FX-T13 증거 묶음 검증은 바퀴마다가 아니라 하루 한 번이고, 실패한 바퀴 뒤에는 다음 바퀴에 다시 한다', async () => {
+    const DAY = 86_400_000;
+    let now = Date.parse('2026-12-24T00:00:00.000Z');
+    let fail = true;
+    const verifiedAt: number[] = [];
+    const idle = async () => 0;
+    const sweep = ev.startEvidenceSweep({
+      evidence: {
+        buildDue: idle,
+        disposeDue: idle,
+        verifyDue: async (at: number) => {
+          verifiedAt.push(at);
+          if (fail) throw new Error('저장소 일시 오류');
+        },
+      },
+      posts: { scanDue: idle, disposeDue: idle },
+      intervalMs: DAY,
+      now: () => now,
+    });
+    const start = now;
+    await sweep.tick();
+    fail = false;
+    now += 60_000;
+    await sweep.tick();
+    for (const step of [60_000, DAY - 60_000 - 1, 1]) {
+      now += step;
+      await sweep.tick();
+    }
+    sweep.stop();
+    expect(verifiedAt.map((t) => t - start)).toEqual([0, 60_000, 60_000 + DAY]);
+  });
+
+  test('IR-24 회차 정보·신고 건 원천이 붙지 않았으면 없는 회차(404)나 틀린 신고(422)가 아니라 503이다', async () => {
+    for (const call of [() => new ev.UnavailableFraudEventInfo().get(), () => new ev.UnavailableFraudInquiries().publicPost()]) {
+      await expect(call()).rejects.toMatchObject({ status: 503 });
+    }
+  });
+
   test('IR-14 증거 격리 버킷 이름이 없으면 S3 캡처 저장소를 만들지 않는다', () => {
     expect(() => new ev.S3ExternalPostCaptures({ evidenceBucket: 'evidence', kmsKeyId: 'key' })).toThrow(/격리 버킷/);
   });

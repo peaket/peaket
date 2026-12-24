@@ -242,7 +242,7 @@ describe('F-04-16 조사 원천 리플레이 파일 HTTP', () => {
     expect(access.records.filter((x) => x.action === 'REPLAY_EXPORT' && x.outcome === 'ALLOWED')).toHaveLength(1);
   });
 
-  test('FX-T21 ⑧ [ASVS v5.0.0-3.2.1] 주소창(navigate)·교차 출처·머리 없는 요청은 403이고 원천을 읽지 않는다', async () => {
+  test('FX-T21 ⑧ C-T63 ⑥ [ASVS v5.0.0-3.2.1] 주소창(navigate)·교차 출처·머리 없는 요청은 403이고 원천을 읽지 않는다', async () => {
     const who = investigator();
     const denied: Array<Record<string, string>> = [
       { 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'same-origin' },

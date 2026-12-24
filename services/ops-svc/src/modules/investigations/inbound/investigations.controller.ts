@@ -58,6 +58,20 @@ const ClearanceBody = CreateOpsFraudCaseClearanceBody;
 const REPLAY_MEDIA_TYPE = 'application/vnd.apache.arrow.file';
 
 const one = (v: string | string[] | undefined): string | undefined => (typeof v === 'string' ? v : Array.isArray(v) ? v[0] : undefined);
+/** 목록 질의를 계약(openapi listOpsFraudClusters·listOpsFraudCases)대로 본다. 틀린 값이 DB까지 가면 500이나 조용한 빈 목록이 된다 */
+const uuidParam = (raw: string | string[] | undefined, name: string): string | undefined => {
+  const v = one(raw);
+  if (v !== undefined && !/^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(v)) throw new RequestValidationError(`${name}가 ID 모양이 아닙니다`);
+  return v;
+};
+const limitParam = (raw: string | string[] | undefined): number => {
+  const v = one(raw);
+  if (v === undefined) return 50;
+  if (!/^\d{1,3}$/.test(v) || Number(v) < 1 || Number(v) > 100) throw new RequestValidationError('limit은 1부터 100까지입니다');
+  return Number(v);
+};
+const CASE_STATUSES: readonly string[] = ['INVESTIGATING', 'APPEAL_PENDING', 'DECISION_PENDING', 'ACTIONED', 'CLEARED', 'OBJECTED', 'REVERSED'];
+const CLUSTER_SORTS = ['SCORE_DESC', 'PURCHASE_RATIO_DESC', 'LATEST'] as const;
 const listOf = (v: string | string[] | undefined): string[] | undefined => {
   if (v === undefined) return undefined;
   return (Array.isArray(v) ? v : String(v).split(',')).map((s) => s.trim()).filter(Boolean);
@@ -103,14 +117,15 @@ export class InvestigationsController {
   @ContractRouteSchema({ responses: { 200: ListOpsFraudClustersResponse } })
   async listClusters(@Query() q: Record<string, string | string[] | undefined>, @CurrentPrincipal() me: Principal) {
     try {
-      const eventId = one(q.eventId);
+      const eventId = uuidParam(q.eventId, 'eventId');
       if (!eventId) throw new RequestValidationError('eventId가 필요합니다');
-      const sort = one(q.sort);
+      const sort = (one(q.sort) ?? 'SCORE_DESC') as (typeof CLUSTER_SORTS)[number];
+      if (!CLUSTER_SORTS.includes(sort)) throw new RequestValidationError('모르는 정렬입니다');
       return await this.investigations.listClusters(actorOf(me), {
         eventId,
-        sort: sort === 'PURCHASE_RATIO_DESC' || sort === 'LATEST' ? sort : 'SCORE_DESC',
+        sort,
         ...(one(q.cursor) ? { cursor: one(q.cursor)! } : {}),
-        limit: one(q.limit) ? Math.min(100, Math.max(1, Number(one(q.limit)))) : 50,
+        limit: limitParam(q.limit),
       });
     } catch (e) {
       reject(e);
@@ -157,11 +172,13 @@ export class InvestigationsController {
   async listCases(@Query() q: Record<string, string | string[] | undefined>, @CurrentPrincipal() me: Principal) {
     try {
       const status = listOf(q.status);
+      if (status?.some((x) => !CASE_STATUSES.includes(x))) throw new RequestValidationError('모르는 사건 상태입니다');
+      const eventId = uuidParam(q.eventId, 'eventId');
       return await this.investigations.listCases(actorOf(me), {
-        ...(one(q.eventId) ? { eventId: one(q.eventId)! } : {}),
+        ...(eventId ? { eventId } : {}),
         ...(status ? { status: status as never } : {}),
         ...(one(q.cursor) ? { cursor: one(q.cursor)! } : {}),
-        limit: one(q.limit) ? Math.min(100, Math.max(1, Number(one(q.limit)))) : 50,
+        limit: limitParam(q.limit),
       });
     } catch (e) {
       reject(e);

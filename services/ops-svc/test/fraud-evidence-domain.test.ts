@@ -151,7 +151,9 @@ describe('F-04-14 도메인', () => {
     expect(csv).toMatch(/5건 미만/);
     const lines = csv.trim().split(/\r?\n/);
     expect(lines[0]).toBe('metric,value');
-    expect(lines[1]!.startsWith("'=")).toBe(true);
+    // 큰따옴표가 든 칸은 감싸고 안의 큰따옴표를 겹쳐 쓴다(RFC 4180). 첫 글자의 작은따옴표는 수식으로 읽히지 않게 한다
+    expect(lines[1]).toBe(`"'=HYPERLINK(""https://evil.example"")"`);
+    expect(ev.promoterCsv({ eventName: '여름, 밤의 공연\n둘째 줄', cases }).startsWith('metric,value\n"여름, 밤의 공연\n둘째 줄"\n')).toBe(true);
     expect(csv).toMatch(/appeal_accepted_ratio,/);
     for (const value of ['+SUM(A1)', '-1', '@cmd', '\tTAB']) {
       const one = ev.promoterCsv({ eventName: value, cases });

@@ -227,7 +227,7 @@ export class Investigations {
     }
   }
 
-  /** 지정 확인은 요청마다 identity에 묻는다(캐시 없음). 거절도 접속기록에 남긴다. */
+  /** 지정 확인은 요청마다 identity에 묻는다(캐시 없음). identity가 답하지 않으면 지정이 없는 것으로 본다(authz-matrix §2, C-T63 ④). 거절도 접속기록에 남긴다. */
   async authorize(actor: FraudActor, action: string, ids: { eventId?: string; caseId?: string; clusterId?: string }): Promise<void> {
     let allowed = false;
     if (actor.role === 'commander' || actor.role === 'cs_lead') {
@@ -235,8 +235,7 @@ export class Investigations {
         const designations = await this.d.identity.designations(actor.accountId);
         allowed = designations.includes('FRAUD_INVESTIGATOR') && !designations.includes('PSEUDONYM_HANDLER');
       } catch {
-        await this.#record(actor, action, ids, 'DENIED');
-        throw problem('authz-unavailable', 503, 'identity 지정을 확인하지 못했습니다');
+        allowed = false;
       }
     }
     if (!allowed) {

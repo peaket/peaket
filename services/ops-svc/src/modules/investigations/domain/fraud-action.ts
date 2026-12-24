@@ -13,6 +13,26 @@ export const RESTRICTION_MAX_MS = 365 * 86_400_000;
 export const ACTION_APPROVAL_BUSINESS_DAYS = 5;
 export const OBJECTION_WINDOW_MS = 30 * 86_400_000;
 export const CANCEL_NOTICE_LEADS_MS: readonly number[] = [12 * 3_600_000, 2 * 3_600_000];
+
+/** 아직 결정하지 않은 사건의 상태(조사 중·소명 대기·결정 대기, control-tower §9.2 '취소 마감 알림') */
+export const UNDECIDED_CASE_STATUSES: readonly FraudCaseStatus[] = ['INVESTIGATING', 'APPEAL_PENDING', 'DECISION_PENDING'];
+
+/** 회차마다 취소 마감 12시간 안이면 SEV3, 2시간 안이면 SEV2. 마감이 지난 회차는 넣지 않는다(표 취소를 더 할 수 없다) */
+export function cancelDeadlineAlertsOf(
+  cases: readonly Pick<FraudCaseRecord, 'eventId' | 'status' | 'cancelDeadlineAtMs'>[],
+  nowMs: number,
+): { eventId: string; severity: 'SEV2' | 'SEV3'; caseCount: number }[] {
+  const byEvent = new Map<string, { eventId: string; severity: 'SEV2' | 'SEV3'; caseCount: number }>();
+  for (const c of cases) {
+    const left = c.cancelDeadlineAtMs - nowMs;
+    if (!UNDECIDED_CASE_STATUSES.includes(c.status) || left <= 0 || left > CANCEL_NOTICE_LEADS_MS[0]!) continue;
+    const severity = left <= CANCEL_NOTICE_LEADS_MS[1]! ? 'SEV2' : 'SEV3';
+    const seen = byEvent.get(c.eventId);
+    if (!seen) byEvent.set(c.eventId, { eventId: c.eventId, severity, caseCount: 1 });
+    else byEvent.set(c.eventId, { eventId: c.eventId, severity: seen.severity === 'SEV2' ? 'SEV2' : severity, caseCount: seen.caseCount + 1 });
+  }
+  return [...byEvent.values()];
+}
 export const ACTION_EXPIRY_MS = 5 * 86_400_000;
 
 export interface FraudTicketRef {

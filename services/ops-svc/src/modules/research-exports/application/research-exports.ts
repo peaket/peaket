@@ -334,11 +334,12 @@ export class ResearchExports {
     }
   }
 
+  /** identity가 답하지 않으면 지정이 없는 것으로 본다. 그러면 거절(403)이 기록된다(authz-matrix §2 '닫히는 쪽으로 판정한다') */
   async #designations(actor: ResearchActor): Promise<readonly string[]> {
     try {
       return await this.d.identity.designations(actor.accountId);
     } catch {
-      throw new ResearchProblem('dependency-unavailable', 503, '의존 서비스를 잠시 쓸 수 없습니다');
+      return [];
     }
   }
 

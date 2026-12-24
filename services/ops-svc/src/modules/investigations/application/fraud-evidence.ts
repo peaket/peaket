@@ -97,6 +97,11 @@ export interface ExternalPostForm {
   capture: { name: string; bytes: Uint8Array };
 }
 
+/** 이번 쓰기가 더할 기록까지 넣은 목록. 멱등 재생이 첫 응답과 같은 줄을 돌려주게, 저장하기 전에 결과를 만든다 */
+function withNextCustody(rows: readonly CustodyRecord[], input: Omit<CustodyRecord, 'seq' | 'prevHash' | 'rowHash'>): readonly CustodyRecord[] {
+  return [...rows, { ...input, seq: (rows.at(-1)?.seq ?? 0) + 1, prevHash: '', rowHash: '' } as CustodyRecord];
+}
+
 export class EvidenceBundles {
   // #known: 자동 생성이 이미 처리한 사건 ID와 만들거나 연 묶음 ID(같은 일을 되풀이하지 않는다).
   // #autoRetry: 자동 생성이 실패한 사건(다음 정비에서 다시 시도한다).
@@ -188,7 +193,7 @@ export class EvidenceBundles {
     const nowMs = this.d.now();
     const next: EvidenceBundleRecord = { ...bundle, holdReason: body.holdReason };
     const input = this.#custodyInput(actor.accountId, body.basis, nowMs, 'HOLD_CHANGED');
-    const view = this.#bundleView(next, await this.d.store.listCustody(bundleId));
+    const view = this.#bundleView(next, withNextCustody(await this.d.store.listCustody(bundleId), input));
     if (!(await this.#updateWithCustody(next, input, ['BUILDING', 'SEALED'], { idem, result: view }))) throw bareProblem('precondition-failed', 412, '다른 곳에서 먼저 고쳤습니다');
     await this.#audit('EVIDENCE_HOLD_CHANGED', { bundleId, caseId: bundle.caseId, holdReason: body.holdReason }, nowMs);
     return this.#bundleView(next, await this.d.store.listCustody(bundleId));
@@ -210,7 +215,7 @@ export class EvidenceBundles {
     const nowMs = this.d.now();
     const next: EvidenceBundleRecord = { ...bundle, holdEndRequestedBy: actor.accountId, holdEndRequestedAtMs: nowMs, holdEndBasis: body.basis };
     const input = this.#custodyInput(actor.accountId, body.basis, nowMs, 'HOLD_END_REQUESTED');
-    const view = this.#bundleView(next, await this.d.store.listCustody(bundleId));
+    const view = this.#bundleView(next, withNextCustody(await this.d.store.listCustody(bundleId), input));
     if (!(await this.#updateWithCustody(next, input, ['BUILDING', 'SEALED'], { idem, result: view }))) throw bareProblem('precondition-failed', 412, '다른 곳에서 먼저 고쳤습니다');
     await this.#audit('EVIDENCE_HOLD_END_REQUESTED', { bundleId, caseId: bundle.caseId }, nowMs);
     return this.#bundleView(next, await this.d.store.listCustody(bundleId));
@@ -271,7 +276,8 @@ export class EvidenceBundles {
     }
     const nowMs = this.d.now();
     const detail: Record<string, unknown> = {};
-    if (count > EXPORT_VOLUME_CHECK) detail.volumeCheck = 'INV_EXPORT_VOLUME';
+    // count는 이번 내보내기 앞의 수다. 이번 것까지 세어 하루 5건을 넘으면 표시한다(internal-management-plan §4.2)
+    if (count + 1 > EXPORT_VOLUME_CHECK) detail.volumeCheck = 'INV_EXPORT_VOLUME';
     const posts = await postsOf(this.d.store, bundle.eventId);
 
     // AUTHORITY: 승인된 기관 요청 범위 안의 행만 골라 제출 파일을 만들고, 그 요청에 첨부한다.
@@ -881,11 +887,18 @@ export class ExternalPosts {
 export function startEvidenceSweep(o: { evidence: EvidenceBundles; posts: ExternalPosts; intervalMs: number; now?: () => number }): { tick(): Promise<void>; stop(): void } {
   const timer = setInterval(() => void tick(), o.intervalMs);
   timer.unref?.();
+  // 검증은 묶음의 파일을 모두 다시 읽어 해시하므로 바퀴마다 하지 않고 하루 한 번만 한다(forensic-replay §6.7.2). 다시 띄우면 첫 바퀴에 한 번 한다
+  let verifiedAtMs: number | undefined;
+  const verifyDaily = async (now: number): Promise<void> => {
+    if (verifiedAtMs !== undefined && now - verifiedAtMs < DAY) return;
+    await o.evidence.verifyDue(now);
+    verifiedAtMs = now;
+  };
   async function tick(): Promise<void> {
     const now = o.now?.() ?? Date.now();
     const steps: (() => Promise<unknown>)[] = [
       () => o.evidence.buildDue(now),
-      () => o.evidence.verifyDue(now),
+      () => verifyDaily(now),
       () => o.evidence.disposeDue(now),
       () => o.posts.scanDue(now),
       () => o.posts.disposeDue(now),

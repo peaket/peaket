@@ -282,9 +282,11 @@ export function authoritySelection(o: { rows: readonly EvidenceRow[]; scope: Dat
   return { selected, excluded: o.rows.length - selected.length };
 }
 
+/** 수식으로 읽히는 첫 글자는 작은따옴표로 막고, 쉼표·큰따옴표·줄바꿈이 든 칸은 큰따옴표로 감싼다(RFC 4180) */
 const csvCell = (value: string | number): string => {
   const s = String(value);
-  return /^[=+\-@\t\r\0]/.test(s) ? `'${s}` : s;
+  const safe = /^[=+\-@\t\r\0]/.test(s) ? `'${s}` : s;
+  return /[",\r\n]/.test(safe) ? `"${safe.replaceAll('"', '""')}"` : safe;
 };
 
 const suppressed = (n: number): string => (n > 0 && n < 5 ? '5건 미만' : String(n));

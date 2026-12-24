@@ -6,6 +6,8 @@ import type { ApprovalReauthVerifier } from '../../payouts/index.js';
 import {
   ACTION_APPROVAL_BUSINESS_DAYS,
   CANCEL_NOTICE_LEADS_MS,
+  cancelDeadlineAlertsOf,
+  UNDECIDED_CASE_STATUSES,
   OBJECTION_WINDOW_MS,
   RESTRICTION_MAX_MS,
   actionRequestDecision,
@@ -25,6 +27,7 @@ import { allItems, SWEEP_PAGE } from './list-pages.js';
 import { addBusinessDays, weekendOnlyCalendar, type ApprovalFailureCases, type BusinessCalendar } from '../../cases/index.js';
 import { FRAUD_RESTRICTION_REASON_CODE, FraudApprovalConflictError, FraudCaseConflictError } from '../domain/ports.js';
 import type {
+  FraudAlerts,
   AccountRestrictionCopy,
   CaseAuditRecord,
   FraudAppealAccounts,
@@ -110,6 +113,8 @@ export interface FraudActionsDeps {
   readonly locks: TransferLocks;
   readonly labels: FraudLabels;
   readonly notifier: FraudCaseNotifier;
+  /** 취소 마감 경보(control-tower §9.2). 없으면 띄우지 않는다 */
+  readonly alerts?: Pick<FraudAlerts, 'syncCancelDeadlines'>;
   readonly copies?: FraudAppealCopies;
   readonly priority?: { run(i: { caseId: string; accountId: string; eventId: string; cancelledTicketIds: readonly string[]; cancelledTicketId?: string; decision: 'ACCEPTED' | 'REJECTED'; actedBy: string }): Promise<{ decision: 'ACCEPTED' | 'REJECTED'; grants: readonly Record<string, unknown>[] }> };
   readonly evidence?: { autoCreate(i: { caseId: string; actorId: string | null }): Promise<void> };
@@ -362,13 +367,16 @@ export class FraudActions {
     actor: FraudActionActor & { accountId: string },
     filter: { status?: readonly string[]; awaitingMyApproval?: boolean; requestedByMe?: boolean; limit: number },
   ): Promise<{ items: Record<string, unknown>[]; nextCursor: null }> {
-    const rows = await this.d.approvals.list({ ...(filter.status ? { status: filter.status } : {}), ...(filter.requestedByMe ? { requesterId: actor.accountId } : {}), limit: filter.limit });
+    const rows = await this.d.approvals.list({ ...(filter.status ? { status: filter.status } : {}), ...(filter.requestedByMe ? { requesterId: actor.accountId } : {}), ...(filter.awaitingMyApproval ? { awaitingApprover: actor.accountId } : {}), limit: filter.limit });
     const items: Record<string, unknown>[] = [];
     for (const r of rows) {
       if (r.requestedBy !== actor.accountId && !(await this.#eligible(actor.accountId, actor.role))) continue;
+      // '내가 승인할 차례'는 열려 있고, 내가 요청하지 않았고, 아직 승인하지 않은 것이다(openapi listOpsApprovalRequests awaitingMyApproval)
+      if (filter.awaitingMyApproval && (r.requestedBy === actor.accountId || !['PENDING_APPROVAL', 'FAILED'].includes(r.status))) continue;
       if (!(await this.d.store.getCase(r.caseId))) continue;
       // openapi listOpsApprovalRequests: 목록은 fraudCaseSummary를 null로 두고 묶음·고정 판·요약 열람 표를 읽지 않는다(ADR-0173).
-      items.push(this.#approvalListView(r));
+      const view = this.#approvalListView(r);
+      items.push({ ...view, canApprove: r.requestedBy !== actor.accountId && view.canApprove === true });
     }
     return { items, nextCursor: null };
   }
@@ -527,7 +535,7 @@ export class FraudActions {
     };
     events = [...events, approvalEvent];
     next = { ...next, events: [...next.events, approvalEvent] };
-    const audit: CaseAuditRecord = { recordType: 'ADMIN_DATA_ACCESS', recordId: r.caseId, payload: { action: 'FRAUD_ACTION_APPROVED', approvalId, fraudAction: r.action, approverId: actor.accountId, excludedAccounts: [...excludedAccounts], excludedTickets: [...excludedTickets] }, nowMs };
+    const audit: CaseAuditRecord = { recordType: 'ADMIN_DATA_ACCESS', recordId: r.caseId, payload: { action: 'FRAUD_ACTION_APPROVED', approvalId, fraudAction: r.action, approverId: actor.accountId, excludedAccounts: [...excludedAccounts], excludedTickets: [...excludedTickets], reason: body.reason ?? null, summaryViewedAt: viewedAt === null ? null : iso(viewedAt) }, nowMs };
     let final: { ok: boolean };
     try {
       final = await this.d.approvals.setStatus({
@@ -593,7 +601,7 @@ export class FraudActions {
     const audit: CaseAuditRecord = {
       recordType: 'ADMIN_DATA_ACCESS',
       recordId: r.caseId,
-      payload: { action: 'FRAUD_ACTION_APPROVED', approvalId: r.approvalId, fraudAction: r.action, approverId: actor.accountId, excludedAccounts: decision.excludedAccounts, excludedTickets: decision.excludedTickets },
+      payload: { action: 'FRAUD_ACTION_APPROVED', approvalId: r.approvalId, fraudAction: r.action, approverId: actor.accountId, excludedAccounts: decision.excludedAccounts, excludedTickets: decision.excludedTickets, reason, summaryViewedAt: decision.summaryViewedAt },
       nowMs: o.nowMs,
     };
     const exec = r.action === 'RESTRICT' ? await this.#executeRestrict(r, o.targetAccounts, actor.accountId, o.nowMs) : await this.#executeLift(r, o.targetAccounts, actor.accountId, o.nowMs);
@@ -1127,7 +1135,10 @@ export class FraudActions {
       const grants = await this.#priorityForAccount(c, c.caseId, d.accountId, actor.accountId);
       if (grants.length > 0) {
         granted.push(...grants);
-        events.push({ seq: (next.events.at(-1)?.seq ?? 0) + 1, kind: 'PRIORITY_GRANTED', actorId: actor.accountId, note: null, detail: { accountId: d.accountId, grants }, occurredAtMs: this.d.now() });
+        // 사건 기록의 기본 키는 (사건, 순번)이다. next에도 넣어야 다음 기록이 같은 순번을 받지 않는다
+        const priorityEvent: FraudCaseEventRecord = { seq: (next.events.at(-1)?.seq ?? 0) + 1, kind: 'PRIORITY_GRANTED', actorId: actor.accountId, note: null, detail: { accountId: d.accountId, grants }, occurredAtMs: this.d.now() };
+        next = { ...next, events: [...next.events, priorityEvent] };
+        events = [...events, priorityEvent];
       }
     }
     if (granted.length > 0) await this.#openCompensations(c, granted, actor.accountId);
@@ -1266,7 +1277,9 @@ export class FraudActions {
     await this.#writeActionCopies({ c, version: c.version, accounts, targets, results: lastActionResultRows(c), priority: allPriorityGrants(c) });
   }
 
+  /** 결정하지 않은 사건의 취소 마감 경보를 맞추고(회차 단위), 승인 대기 중인 표 취소 요청은 사람에게도 알린다 */
   async notifyDeadlines(nowMs: number): Promise<number> {
+    await this.#syncDeadlineAlerts(nowMs);
     let n = 0;
     const recipients = this.d.approverDirectory ? [...new Set(await this.d.approverDirectory.listEligible())] : [];
     for await (const r of this.#openApprovalsDue(nowMs + CANCEL_NOTICE_LEADS_MS[0]!)) {
@@ -1284,6 +1297,13 @@ export class FraudActions {
       if (out.ok) n += 1;
     }
     return n;
+  }
+
+  async #syncDeadlineAlerts(nowMs: number): Promise<void> {
+    if (!this.d.alerts?.syncCancelDeadlines) return;
+    const cases: FraudCaseRecord[] = [];
+    for await (const c of allItems((p) => this.d.store.listCases({ status: [...UNDECIDED_CASE_STATUSES], ...p }))) cases.push(c);
+    await this.d.alerts.syncCancelDeadlines(cancelDeadlineAlertsOf(cases, nowMs));
   }
 
   async closeDueCases(nowMs: number): Promise<number> {
@@ -1530,7 +1550,7 @@ export class FraudActions {
       });
     } catch (e) {
       // 화면용 사본 실패는 조치 결과를 막지 않는다.
-      console.warn(JSON.stringify({ level: 'warn', kind: 'fraud-restriction-view', accountId: i.accountId, restrictionId: i.restrictionId, state: i.state, version: i.version, msg: e instanceof Error ? e.message : String(e) }));
+      console.warn(JSON.stringify({ level: 'warn', kind: 'fraud-restriction-view', restrictionId: i.restrictionId, state: i.state, version: i.version, msg: e instanceof Error ? e.message : String(e) }));
     }
   }
 

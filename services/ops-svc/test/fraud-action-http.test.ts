@@ -893,7 +893,7 @@ describe('F-04-13 FRAUD_ACTION 조치·승인', () => {
     expect((await actionRequest(past.caseId, who, { fraudAction: 'RESTRICT', accountIds: [A(174)], reason: '과거', restrictionEndsAt: iso(NOW - HOUR) })).statusCode).toBe(422);
   });
 
-  test('FX-T12 56 AZ-T15 ⑨ [ASVS v5.0.0-2.1.2] FRAUD_ACTION 승인은 이유·요약 열람·범위 줄이기를 정본대로 검사한다', async () => {
+  test('C-T73 ④ FX-T12 56 AZ-T15 ⑨ [ASVS v5.0.0-2.1.2] FRAUD_ACTION 승인은 이유·요약 열람·범위 줄이기를 정본대로 검사한다', async () => {
     const who = investigator();
     const approver = commander();
     const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(120), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR }), memberOf(A(121), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });
@@ -904,8 +904,10 @@ describe('F-04-13 FRAUD_ACTION 조치·승인', () => {
     expect((await approve(approvalId, approver, { reason: '근거' })).statusCode).toBe(409);
     await getApproval(approvalId, approver);
     expect((await approve(approvalId, approver, {})).statusCode).toBe(422);
-    expect((await approve(approvalId, approver, { reason: '근거', excludeAccountIds: [A(999)] })).statusCode).toBe(422);
-    expect((await approve(approvalId, approver, { reason: '근거', excludeAccountIds: [A(120), A(121)] })).statusCode).toBe(422);
+    for (const excludeAccountIds of [[A(999)], [A(120), A(121)]]) {
+      const outside = await approve(approvalId, approver, { reason: '근거', excludeAccountIds });
+      expect([outside.statusCode, typeOf(outside)]).toEqual([422, 'approval-scope-invalid']);
+    }
     const ok = await approve(approvalId, approver, { reason: '근거', excludeAccountIds: [A(121)] });
     expect(ok.statusCode, ok.payload).toBe(200);
     expect(cancelCalls.at(-1).targets.map((t: any) => t.ticketId)).toEqual([T(120)]);
@@ -1137,6 +1139,17 @@ describe('F-04-13 표 취소·환급·마감', () => {
     objectionResultNext = 'SAME_SEAT';
   });
 
+  test('C-T67 조사관이 일반 승인 요청 경로에 FRAUD_ACTION을 넣으면 422이고, 승인 업무가 생기지 않으며 사건이 바뀌지 않는다', async () => {
+    const who = investigator();
+    const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(230), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });
+    const count = async () => ((json(await send('GET', '/v1/ops/approval-requests?limit=100', commander())).items ?? []) as unknown[]).length;
+    const before = await count();
+    const r = await send('POST', '/v1/ops/approval-requests', who, { idem: randomUUID(), body: { kind: 'FRAUD_ACTION', targetRef: c.caseId, reasonText: '우회' } });
+    expect(r.statusCode, r.payload).toBe(422);
+    expect(await count()).toBe(before);
+    expect(await store.getCase(c.caseId)).toMatchObject({ status: 'APPEAL_PENDING', version: c.version, approvalId: null });
+  });
+
   test('R-T33 ⑤ 일반 승인 요청 경로로 FRAUD_ACTION을 만들면 422다', async () => {
     const who = commander();
     const fraud = await send('POST', '/v1/ops/approval-requests', who, { idem: randomUUID(), body: { kind: 'FRAUD_ACTION', targetRef: randomUUID(), reasonText: 'x' } });
@@ -1184,7 +1197,7 @@ describe('F-04-13 표 취소·환급·마감', () => {
     expect(typeOf(r)).toBe('approval-reason-required');
   });
 
-  test('R-T33 ⑨ 승인자가 계정 하나를 빼면 남은 계정 표만 취소되고 뺀 계정 잠금이 풀린다', async () => {
+  test('R-T33 ⑨ C-T73 ⑤ 승인자가 계정 하나를 빼면 남은 계정 표만 취소되고 뺀 계정 잠금이 풀리며, 이유·뺀 범위·처음 연 시각이 사건 기록과 감사 기록에 남는다', async () => {
     const who = investigator();
     const approver = commander();
     const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(207), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR }), memberOf(A(208), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });
@@ -1193,9 +1206,20 @@ describe('F-04-13 표 취소·환급·마감', () => {
     const created = await actionRequest(c.caseId, who, { fraudAction: 'CANCEL_TICKETS', accountIds: [A(207), A(208)], reason: '봇' });
     const approvalId = String(json(created).approvalId);
     await getApproval(approvalId, approver);
-    expect((await approve(approvalId, approver, { reason: '근거', excludeAccountIds: [A(208)] })).statusCode).toBe(200);
+    const openedAt = clock.now();
+    clock.advance(5 * 60_000);
+    const auditBefore = audit.entries.length;
+    expect((await approve(approvalId, approver, { reason: '한 계정은 근거가 약함', excludeAccountIds: [A(208)] })).statusCode).toBe(200);
+    clock.advance(NOW - clock.now());
     expect(cancelCalls.at(-1).targets.map((t: any) => t.ticketId)).toEqual([T(207)]);
     expect(locks.releases.some((r) => r.accountIds.includes(A(208)) && r.releaseReason === 'ACTION_CLOSED')).toBe(true);
+    const caseRecord = JSON.stringify((await store.getCase(c.caseId))!.events);
+    const auditRecord = JSON.stringify(audit.entries.slice(auditBefore));
+    for (const [place, text] of Object.entries({ caseRecord, auditRecord })) {
+      expect(text, place).toContain('한 계정은 근거가 약함');
+      expect(text, place).toContain(A(208));
+      expect(text.includes(String(openedAt)) || text.includes(iso(openedAt)), `${place}의 처음 연 시각`).toBe(true);
+    }
   });
 
   test('R-T33 ⑩ 잠금이 풀린 뒤 넘어간 받은 사람의 표는 건너뛰고 다시 넣으면 409다', async () => {
@@ -1318,7 +1342,7 @@ describe('F-04-13 표 취소·환급·마감', () => {
     eligibleApproverIds = [];
   });
 
-  test('FX-T18 ⑩ 취소 마감 뒤 표 취소 요청은 409 cancel-deadline-passed이고 이용 제한은 된다', async () => {
+  test('FX-T18 ⑩ C-T68 ⑤ 취소 마감 뒤 표 취소 요청은 409 cancel-deadline-passed이고 이용 제한은 된다', async () => {
     const who = investigator();
     const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: CANCEL - HOUR, members: [memberOf(A(215), { appealResult: 'REJECTED', appealDueAtMs: CANCEL - HOUR })] });
     clock.advance(CANCEL - clock.now());
@@ -1362,7 +1386,7 @@ describe('F-04-13 구현 리뷰 반영', () => {
     clock.advance(NOW - clock.now());
   });
 
-  test('IR-08 이용 제한 승인 기한은 5영업일이고 지난 뒤 승인·반려·철회는 409다', async () => {
+  test('IR-08 C-T68 ⑤ 이용 제한 승인 기한은 5영업일이고 지난 뒤 승인·반려·철회는 409다', async () => {
     clock.advance(NOW - clock.now());
     const who = investigator();
     const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(303), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });
@@ -1428,6 +1452,44 @@ describe('F-04-13 구현 리뷰 반영', () => {
     const partial = await make(317, 317, 2);
     cancellationClient.nextOmitLast = true;
     expect(json(await approve(partial.approvalId, approver, { reason: '근거' })).status).toBe('FAILED');
+  });
+
+  test('IR-13 FX-T23 ③ 한 번에 두 계정의 이의를 인정해도 사건 기록의 순번이 겹치지 않고 두 계정의 우선 구매가 모두 남는다', async () => {
+    // PostgreSQL의 기본 키는 (사건, 순번)이다. 순번이 겹치면 권리를 연 뒤 사건 저장이 통째로 실패한다. 메모리 저장소도 겹친 순번을 거절한다
+    const objected = (n: number) => memberOf(A(n), { appealResult: 'REJECTED', actionNotifiedAtMs: NOW - 10 * DAY, objectionResult: 'SUBMITTED', objectionReceivedAtMs: NOW - DAY });
+    const c = await seedCase({
+      status: 'OBJECTED',
+      members: [objected(330), objected(331)],
+      events: [
+        { seq: 1, kind: 'CREATED', actorId: id(0x900), note: null, detail: null, occurredAtMs: NOW - DAY },
+        { seq: 2, kind: 'ACTION_EXECUTED', actorId: id(0x900), note: null, detail: { action: 'CANCEL_TICKETS', results: [330, 331].map((n) => ({ ticketId: T(n), outcome: 'ACCEPTED' })), targets: [330, 331].map((n) => ({ ticketId: T(n), payerAccountId: A(n), holderAccountId: A(n) })) }, occurredAtMs: NOW - 2 * DAY },
+      ],
+    });
+    const patch = await send('PATCH', `/v1/ops/fraud-cases/${c.caseId}`, investigator(), {
+      ifMatch: '"1"',
+      body: { objectionDecisions: [330, 331].map((n) => ({ accountId: A(n), decision: 'ACCEPTED', reason: '정상' })) },
+    });
+    expect(patch.statusCode, patch.payload).toBe(200);
+    expect(json(patch).status).toBe('REVERSED');
+    const events = (await store.getCase(c.caseId))!.events;
+    expect(new Set(events.map((e) => e.seq)).size).toBe(events.length);
+    expect(events.filter((e) => e.kind === 'PRIORITY_GRANTED').map((e) => e.detail?.accountId)).toEqual([A(330), A(331)]);
+  });
+
+  test('IR-19 IR-21 J-T29 ⑦ 승인 목록은 요청자에게 승인할 수 없다고 알리고, 내가 승인할 차례 거르기는 남이 요청한 열린 업무만 준다', async () => {
+    const who = investigator('commander');
+    const approver = commander();
+    const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(332), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });
+    const created = await actionRequest(c.caseId, who, { fraudAction: 'RESTRICT', accountIds: [A(332)], reason: '제한', restrictionEndsAt: iso(NOW + 30 * DAY) });
+    expect(created.statusCode, created.payload).toBe(201);
+    const approvalId = String(json(created).approvalId);
+    const rowOf = async (viewer: Record<string, string>, q: string) => (json(await listApprovals(viewer, q)).items as Record<string, unknown>[]).find((x) => x.approvalId === approvalId);
+    expect((await rowOf(who, '?limit=100'))?.canApprove).toBe(false);
+    expect((await rowOf(approver, '?limit=100'))?.canApprove).toBe(true);
+    expect(await rowOf(who, '?limit=100&awaitingMyApproval=true')).toBeUndefined();
+    expect(await rowOf(approver, '?limit=100&awaitingMyApproval=true')).toBeTruthy();
+    expect((await reject(approvalId, approver)).statusCode).toBe(200);
+    expect(await rowOf(approver, '?limit=100&awaitingMyApproval=true')).toBeUndefined();
   });
 
   test('IR-12 인정 계정의 취소 표만 우선 구매로 열고 혼합 판정은 ACTIONED로 닫는다', async () => {
