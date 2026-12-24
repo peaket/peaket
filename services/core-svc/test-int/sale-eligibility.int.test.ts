@@ -732,6 +732,8 @@ describe('시작 파일(main.ts)과 relay 정비 일 조립', () => {
       await exited;
       await rm(dir, { recursive: true, force: true });
     }
+    // 아래는 진짜 시계로 돈다. 앞 시험들이 남긴 명단(파기 시각 2026-12-24~30)이 그날이 지나면 지워져 개수가 달라지므로 먼 뒤로 미룬다
+    await admin.db.update(saleEligibilityList).set({ destroyDueAt: new Date('2099-01-01T00:00:00Z') });
     // relay(dist/relay.js)는 Kafka·Lease가 있어야 떠서 여기서는 빌드한 정비 일 조립(dist/maintenance-tasks.js)을 따로 띄워 이름·주기와 실제 DB 실행을 본다
     const out = execFileSync(
       process.execPath,
