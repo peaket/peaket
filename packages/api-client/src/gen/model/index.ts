@@ -582,6 +582,8 @@ export * from './fraudCluster';
 export * from './fraudClusterDetail';
 export * from './fraudClusterMember';
 export * from './fraudClusterMemberAddedBy';
+export * from './fraudClusterMemberAppealNotice';
+export * from './fraudClusterMemberAppealNoticeStatus';
 export * from './fraudClusterMemberAppealResult';
 export * from './fraudClusterMemberObjectionResult';
 export * from './fraudClusterPage';

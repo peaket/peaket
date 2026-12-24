@@ -1658,6 +1658,10 @@ describe('F-04-15 화면 보완', () => {
       clusterId: CLUSTER,
       appealDueAtMs: NOW - HOUR,
       investigatorOpinion: '같은 결제 수단을 여러 계정이 썼습니다',
+      events: [
+        { seq: 1, kind: 'CREATED', actorId: null, note: null, detail: null, occurredAtMs: NOW - 5 * DAY },
+        { seq: 2, kind: 'APPEAL_NOTICE_DELIVERED', actorId: null, note: null, detail: { accountId: A(82), deliveredAt: iso(NOW - 4 * DAY) }, occurredAtMs: NOW - 4 * DAY },
+      ],
       members: [
         memberOf(A(81), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR, lockExpiresAtMs: NOW + 10 * DAY }),
         memberOf(A(82), { appealResult: 'EXPIRED', appealDueAtMs: NOW - HOUR, lockExpiresAtMs: NOW + 10 * DAY }),

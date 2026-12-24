@@ -24,6 +24,10 @@ export const FraudClusterMember = zod.object({
   "appealResult": zod.enum(['NOT_REQUESTED', 'PENDING', 'SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED']).optional().describe('그 계정의 소명 결과(docs/data.md fraud_cluster_member.appeal_result). PENDING 요청했고 제출 전, SUBMITTED 제출했고 판단 전(판단 전까지 조치 대상이 아니다), EXPIRED 기한까지 제출하지 않음'),
   "appealDueAt": zod.iso.datetime({"offset":true}).nullish(),
   "objectionResult": zod.enum(['NONE', 'PENDING', 'ACCEPTED', 'REJECTED']).optional().describe('그 계정의 이의(조치 결과 통지 + 30일 [가정] 안). PENDING은 접수했고 결정 전'),
+  "appealNotice": zod.object({
+  "status": zod.enum(['NOT_REQUESTED', 'PENDING', 'DELIVERED', 'ANSWERED', 'FAILED']).describe('PENDING 아직 전달을 모름, DELIVERED 메일 서버가 받았거나 본인이 열어 봄, ANSWERED 소명을 냄, FAILED 반송되었거나 더 보내지 않음'),
+  "deliveredAt": zod.iso.datetime({"offset":true}).nullable()
+}).optional().describe('소명 요청 안내가 그 계정에 전달됐는지(ADR-0558). DELIVERED나 ANSWERED가 아니면 표 취소·이용 제한 요청과 승인이 409 appeal-notice-not-delivered다'),
   "objectionDueAt": zod.iso.datetime({"offset":true}).nullish().describe('이의 창의 끝(결과 통지 + 30일 [가정])'),
   "transferLocked": zod.boolean().default(fraudClusterMemberTransferLockedDefault).describe('그 계정이 결제한 표에 이 사건의 양도 잠금이 걸려 있는지'),
   "lockExpiresAt": zod.iso.datetime({"offset":true}).nullish().describe('그 계정의 양도 잠금 최대 기한(그 계정의 첫 소명 요청 + 14일 [가정], 연장 없음). 계정마다 따로이고 소명을 다시 요청해도 늘지 않는다. 잠근 적이 없으면 null(docs/data.md fraud_cluster_member.lock_expires_at, 추천 적용 2026-10-31, ADR-0173)')

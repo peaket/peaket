@@ -309,6 +309,13 @@ const memberOf = (accountId: string, o: Record<string, any> = {}): FraudClusterM
     ...o,
   }) as any;
 
+/** 소명 요청이 전달된 기록(ADR-0558). 받은 사람은 요청 때 함께 알린 것까지 남긴다 */
+const noticed = (accountIds: string[], holders: { accountId: string; ticketIds: string[] }[] = []) => [
+  { seq: 1, kind: 'CREATED', actorId: id(0x900), note: null, detail: null, occurredAtMs: NOW - 5 * DAY },
+  { seq: 2, kind: 'APPEAL_REQUESTED', actorId: id(0x900), note: null, detail: { accountIds, dueAt: new Date(NOW - HOUR).toISOString(), notifiedHolders: holders }, occurredAtMs: NOW - 4 * DAY },
+  ...[...accountIds, ...holders.map((h) => h.accountId)].map((accountId, i) => ({ seq: 3 + i, kind: 'APPEAL_NOTICE_DELIVERED', actorId: null, note: null, detail: { accountId, deliveredAt: new Date(NOW - 4 * DAY).toISOString() }, occurredAtMs: NOW - 4 * DAY })),
+];
+
 const caseOf = (o: Record<string, any> = {}): FraudCaseRecord =>
   ({
     caseId: newId(),
@@ -493,6 +500,7 @@ describe('F-04-13 FRAUD_ACTION 조치·승인', () => {
     const c = await seedCase({
       status: 'APPEAL_PENDING',
       appealDueAtMs: NOW - HOUR,
+      events: noticed([A(11), A(12)]),
       members: [
         memberOf(A(10), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR, lockExpiresAtMs: NOW + DAY }),
         memberOf(A(11), { appealResult: 'EXPIRED', appealDueAtMs: NOW - HOUR, lockExpiresAtMs: NOW + DAY }),
@@ -588,6 +596,7 @@ describe('F-04-13 FRAUD_ACTION 조치·승인', () => {
     const c = await seedCase({
       status: 'APPEAL_PENDING',
       appealDueAtMs: NOW - HOUR,
+      events: noticed([A(41)], [{ accountId: H(40), ticketIds: [T(40)] }]),
       members: [
         memberOf(A(40), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR, lockExpiresAtMs: NOW + 10 * DAY }),
         memberOf(A(41), { appealResult: 'EXPIRED', appealDueAtMs: NOW - HOUR, lockExpiresAtMs: NOW + 10 * DAY }),
@@ -1468,7 +1477,7 @@ describe('F-04-13 구현 리뷰 반영', () => {
   test('IR-14 받은 사람에게 취소 결과 CANCELED를 알린다', async () => {
     const who = investigator();
     const approver = commander();
-    const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(330), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });
+    const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, events: noticed([], [{ accountId: H(4), ticketIds: [T(330)] }]), members: [memberOf(A(330), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });
     seedTicket({ ticketId: T(330), payerAccountId: A(330), holderAccountId: H(4) });
     const created = await actionRequest(c.caseId, who, { fraudAction: 'CANCEL_TICKETS', accountIds: [A(330)], ticketIds: [T(330)], reason: '봇' });
     const approvalId = String(json(created).approvalId);
@@ -1645,7 +1654,7 @@ describe('F-04-13 구현 리뷰 반영', () => {
   test('IR-35 받은 사람의 취소 표와 제외 표를 결과별로 나눠 알린다', async () => {
     const who = investigator();
     const approver = commander();
-    const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(391), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });
+    const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, events: noticed([], [{ accountId: H(7), ticketIds: [T(391), T(392)] }]), members: [memberOf(A(391), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });
     seedTicket({ ticketId: T(391), payerAccountId: A(391), holderAccountId: H(7) });
     seedTicket({ ticketId: T(392), payerAccountId: A(391), holderAccountId: H(7) });
     const created = await actionRequest(c.caseId, who, { fraudAction: 'CANCEL_TICKETS', accountIds: [A(391)], ticketIds: [T(391), T(392)], reason: '봇' });

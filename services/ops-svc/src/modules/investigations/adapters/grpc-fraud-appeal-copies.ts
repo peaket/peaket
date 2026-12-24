@@ -3,7 +3,8 @@ import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { coreV1Core } from '@peaket/contracts/proto';
 import { createGrpcClient, INTERNAL_GRPC_CALLER_HEADER, INTERNAL_GRPC_TOKEN_HEADER, type GrpcLbProfile } from '@peaket/platform';
-import type { FraudAppealCopies } from '../domain/ports.js';
+import type { FraudAppealCopy, FraudAppealCopySender } from '../application/fraud-appeal-copy-sync.js';
+import type { AppealNoticeReceipt } from '../domain/appeal-notice.js';
 
 const PROTO_LOAD_OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
 const DEADLINE_MS = 5_000;
@@ -11,7 +12,21 @@ const CALLER = 'ops-svc';
 const TS = (ms: number) => ({ seconds: Math.floor(ms / 1_000), nanos: (ms % 1_000) * 1_000_000 });
 type Unary = (req: object, md: grpc.Metadata, opts: grpc.CallOptions, cb: (e: grpc.ServiceError | null, v?: Record<string, unknown>) => void) => grpc.ClientUnaryCall;
 
-export class GrpcFraudAppealCopies implements FraudAppealCopies {
+const DELIVERY: Record<string, AppealNoticeReceipt['delivery']> = {
+  FRAUD_APPEAL_NOTICE_DELIVERY_PENDING: 'PENDING',
+  FRAUD_APPEAL_NOTICE_DELIVERY_DELIVERED: 'DELIVERED',
+  FRAUD_APPEAL_NOTICE_DELIVERY_FAILED: 'FAILED',
+};
+/** 옛 core-svc는 전달 상태를 주지 않는다. 모르면 전달되지 않은 것으로 다룬다 */
+function receiptOf(v: Record<string, unknown> | undefined): AppealNoticeReceipt {
+  const at = v?.notice_delivered_at as { seconds?: number; nanos?: number } | null | undefined;
+  return {
+    delivery: DELIVERY[String(v?.notice_delivery)] ?? 'UNKNOWN',
+    deliveredAtMs: at && typeof at.seconds === 'number' && at.seconds > 0 ? at.seconds * 1_000 + Math.floor((at.nanos ?? 0) / 1_000_000) : null,
+  };
+}
+
+export class GrpcFraudAppealCopies implements FraudAppealCopySender {
   readonly #client: grpc.Client & { SetFraudAppealView: Unary };
   readonly #token: string | undefined;
 
@@ -33,7 +48,7 @@ export class GrpcFraudAppealCopies implements FraudAppealCopies {
     this.#token = o.token;
   }
 
-  async set(i: { caseId: string; eventId: string; accountId: string; version: number; lockActive: boolean; objectionDueAtMs: number | null; actionResult: Record<string, unknown> | null; party?: 'PAYER' | 'HOLDER'; state?: 'OPEN' | 'SUBMITTED' | 'ACCEPTED' | 'REJECTED' | 'EXPIRED'; reasonCategories?: readonly string[]; dueAtMs?: number; lockedTicketIds?: readonly string[]; heldTicketIds?: readonly string[]; excludedTicketIds?: readonly string[]; lockExpiresAtMs?: number | null; objectionState?: 'NONE' | 'SUBMITTED' | 'ACCEPTED' | 'REJECTED'; objectionNote?: string | null; priorityPurchases?: readonly Record<string, unknown>[]; restrictedUntilMs?: number | null; cancelledTicketIds?: readonly string[]; caseStatus?: string }): Promise<void> {
+  async set(i: FraudAppealCopy): Promise<AppealNoticeReceipt> {
     const metadata = new grpc.Metadata();
     if (this.#token) {
       metadata.set(INTERNAL_GRPC_TOKEN_HEADER, this.#token);
@@ -43,7 +58,14 @@ export class GrpcFraudAppealCopies implements FraudAppealCopies {
     const cancelled = Array.isArray(i.cancelledTicketIds) ? i.cancelledTicketIds.map(String) : Array.isArray(result.cancelledTicketIds) ? result.cancelledTicketIds.map(String) : [];
     const state = i.state ?? 'OPEN';
     const stateName = state === 'OPEN' ? 'FRAUD_APPEAL_VIEW_STATE_OPEN' : state === 'SUBMITTED' ? 'FRAUD_APPEAL_VIEW_STATE_SUBMITTED' : state === 'ACCEPTED' ? 'FRAUD_APPEAL_VIEW_STATE_ACCEPTED' : state === 'REJECTED' ? 'FRAUD_APPEAL_VIEW_STATE_REJECTED' : 'FRAUD_APPEAL_VIEW_STATE_EXPIRED';
-    await new Promise<void>((resolve, reject) => {
+    const priority = (i.priorityPurchases ?? []).map((g) => ({
+      grant_id: String(g.grantId ?? ''),
+      seat_label: String(g.seatLabel ?? ''),
+      price: Number(g.price ?? 0),
+      expires_at: TS(typeof g.expiresAt === 'string' ? Date.parse(g.expiresAt) : Number(g.expiresAtMs ?? 0)),
+      status: String(g.status ?? 'OFFERED'),
+    }));
+    return new Promise<AppealNoticeReceipt>((resolve, reject) => {
       this.#client.SetFraudAppealView(
         {
           account_id: i.accountId,
@@ -64,11 +86,12 @@ export class GrpcFraudAppealCopies implements FraudAppealCopies {
           party: i.party ?? 'PAYER',
           held_ticket_ids: [...(i.heldTicketIds ?? [])],
           excluded_ticket_ids: [...(i.excludedTicketIds ?? [])],
+          priority_purchases: priority,
           ...(i.caseStatus ? { case_status: i.caseStatus } : {}),
         },
         metadata,
         { deadline: Date.now() + DEADLINE_MS },
-        (e) => (e ? reject(e) : resolve()),
+        (e, v) => (e ? reject(e) : resolve(receiptOf(v))),
       );
     });
   }

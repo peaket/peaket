@@ -76,6 +76,7 @@ import {
   GrpcFraudLabels,
   GrpcFraudRestrictions,
   PromRestrictionDispatchSignals,
+  FraudAppealCopySync,
   GrpcFraudAppealCopies,
   AuditFraudApproverIdentity,
   AdminFraudApproverDirectory,
@@ -280,7 +281,7 @@ const accessReviewStore = new DrizzleAccessReviewStore(database);
 const accessReviewSignals = new PromAccessReviewSignals(accessReviewStore, { onError: (err: unknown) => service.logger.warn({ err }, '접속기록 점검 지표를 읽지 못했다') });
 const fanLookup = fanLookupWiringFromEnv(process.env, { database, calendar: caseCalendar, now: () => Date.now() });
 const fraudLabels = trustGrpcUrl ? new GrpcFraudLabels({ address: trustGrpcUrl, ...(internalToken ? { token: internalToken } : {}) }) : new LoggingFraudLabels();
-const fraudCopies = coreGrpcUrl ? new GrpcFraudAppealCopies({ address: coreGrpcUrl, ...(internalToken ? { token: internalToken } : {}) }) : undefined;
+const fraudCopySender = coreGrpcUrl ? new GrpcFraudAppealCopies({ address: coreGrpcUrl, ...(internalToken ? { token: internalToken } : {}) }) : undefined;
 const fraudRestrictions = identityUrl && queueGrpcUrl && purchaseGrpcAddr
   ? new GrpcFraudRestrictions({ identityAddress: identityUrl, queueAddress: queueGrpcUrl, purchaseAddress: purchaseGrpcAddr, ...(coreGrpcUrl ? { coreAddress: coreGrpcUrl } : {}), ...(internalToken ? { token: internalToken } : {}), rows: new DrizzleFraudRestrictions(database) })
   : undefined;
@@ -351,6 +352,18 @@ const evidence =
     : undefined;
 // 관제 콘솔 화면의 출처(ADR-0544). 화면(console.)과 API(ops-api.)의 호스트가 달라, 이 값이 없으면 리플레이·연구 파일 받기는 같은 출처만 받는다
 const consoleOrigin = consoleOriginFromEnv(process.env);
+// 소명 사본과 팬 알림, 소명 요청의 전달 확인(ADR-0558). core-svc 주소가 없으면 전달을 확인할 수 없어 표 취소와 이용 제한이 막힌 채로 남는다
+const fraudCopies = fraudCopySender
+  ? new FraudAppealCopySync({
+      store: investigationStore,
+      sender: fraudCopySender,
+      ...(fraudTickets ? { tickets: fraudTickets } : {}),
+      restrictions: new DrizzleFraudRestrictions(database),
+      schedule: saleSchedule,
+      now: () => Date.now(),
+      log: (fields, msg) => service.logger.warn(fields, msg),
+    })
+  : undefined;
 const investigations = {
   store: investigationStore,
   ...(consoleOrigin ? { consoleOrigin } : {}),
@@ -587,6 +600,19 @@ const partnerNoticeTimer = partnerNoticeDeps.sender
 partnerNoticeTimer?.unref();
 // 부정 예매 조치 정비(1분 [가정], F-04-13): 승인 기한 만료·마감 알림·이의 창이 지난 사건 닫기
 const fraudActionSweep = service.app ? startFraudActionSweep({ actions: service.app.get(FraudActions), intervalMs: 60_000 }) : undefined;
+// 소명 사본 다시 보내기와 전달 확인(1분 [가정], ADR-0558). 앞 바퀴가 길어지면 건너뛴다
+let fraudCopyRound: Promise<unknown> | undefined;
+const fraudCopyTimer = fraudCopies
+  ? setInterval(() => {
+      fraudCopyRound ??= fraudCopies
+        .run()
+        .catch((err: unknown) => service.logger.warn({ event: 'fraud-appeal-copy-round-failed', err: err instanceof Error ? err.name : 'unknown' }, '소명 사본 바퀴가 실패했다'))
+        .finally(() => {
+          fraudCopyRound = undefined;
+        });
+    }, 60_000)
+  : undefined;
+fraudCopyTimer?.unref();
 // 예매 제한 집행 사본 다시 보내기(10분 [가정], Q-T59 ⑤): 장애 전환으로 q:rst·s:rst가 사라져도 ACTIVE 제한을 다시 세운다
 const restrictionResend = service.app ? new RestrictionResendJob(service.app.get(FraudActions), service.logger) : undefined;
 restrictionResend?.start();
@@ -712,6 +738,7 @@ process.once('SIGTERM', () => {
   if (coreApplyTimer) clearInterval(coreApplyTimer);
   if (partnerNoticeTimer) clearInterval(partnerNoticeTimer);
   fraudActionSweep?.stop();
+  if (fraudCopyTimer) clearInterval(fraudCopyTimer);
   restrictionResend?.stop();
   restrictionDispatchJob?.stop();
   demandForecastJob?.stop();
@@ -754,7 +781,7 @@ process.once('SIGTERM', () => {
       fraudTickets?.close();
       fraudCancellations?.close();
       fraudRestrictions?.close();
-      fraudCopies?.close();
+      fraudCopySender?.close();
       if ('close' in fraudLabels && typeof fraudLabels.close === 'function') fraudLabels.close();
       pgAssignmentCheck?.close();
       pgSwitchResolver?.close();

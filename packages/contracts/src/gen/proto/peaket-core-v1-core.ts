@@ -1724,11 +1724,27 @@ export const coreV1Core: Record<string, unknown> = {
                     }
                   }
                 },
+                "FraudAppealNoticeDelivery": {
+                  "values": {
+                    "FRAUD_APPEAL_NOTICE_DELIVERY_UNSPECIFIED": 0,
+                    "FRAUD_APPEAL_NOTICE_DELIVERY_PENDING": 1,
+                    "FRAUD_APPEAL_NOTICE_DELIVERY_DELIVERED": 2,
+                    "FRAUD_APPEAL_NOTICE_DELIVERY_FAILED": 3
+                  }
+                },
                 "SetFraudAppealViewResponse": {
                   "fields": {
                     "changed": {
                       "type": "bool",
                       "id": 1
+                    },
+                    "notice_delivery": {
+                      "type": "FraudAppealNoticeDelivery",
+                      "id": 2
+                    },
+                    "notice_delivered_at": {
+                      "type": "google.protobuf.Timestamp",
+                      "id": 3
                     }
                   }
                 }

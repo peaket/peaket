@@ -40,6 +40,11 @@ export interface FraudCaseSummary {
   readonly sharedAttributes?: FraudLinkKind[];
   readonly signals?: FraudSignal[];
   readonly appealOutcome?: FraudCaseSummaryAppealOutcome;
+  /**
+     * 이번 요청의 대상 가운데 소명 요청이 전달됐다는 기록이 없는 사람 수(취소할 표를 양도로 받은 사람 포함, ADR-0558). 0이 아니면 표 취소·이용 제한 걸기를 승인할 수 없다(409 appeal-notice-not-delivered)
+     * @minimum 0
+     */
+  readonly appealNoticeMissingCount?: number;
   /** @nullable */
   readonly investigatorOpinion?: string | null;
   /** 표 취소는 이 시각까지만 승인할 수 있고, 취소한 좌석은 언제나 정가 재판매로 돌린다(2026-10-31 정함, 그래서 예전 초안의 재판매 여부 칸 resaleOnCancel은 뺐다) */

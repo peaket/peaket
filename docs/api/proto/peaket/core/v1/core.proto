@@ -1052,7 +1052,23 @@ message SetFraudAppealViewRequest {
   string case_status = 20;
 }
 
+// 소명 요청 안내가 그 사람에게 닿았는지(ADR-0558). ops-svc는 DELIVERED를 사건 기록에 남긴 계정에만 표 취소·이용 제한을 실행한다.
+enum FraudAppealNoticeDelivery {
+  // 옛 서버이거나 소명 요청 안내가 없는 사본
+  FRAUD_APPEAL_NOTICE_DELIVERY_UNSPECIFIED = 0;
+  // 보내는 중이거나 결과를 아직 모른다. 웹 푸시를 푸시 서비스가 받은 것은 전달로 보지 않는다
+  FRAUD_APPEAL_NOTICE_DELIVERY_PENDING = 1;
+  // 받는 메일 서버가 이메일을 받았거나, 그 사람이 알림함이나 소명 화면에서 열었다
+  FRAUD_APPEAL_NOTICE_DELIVERY_DELIVERED = 2;
+  // 이메일이 반송·거절되었거나 더 보내지 않는다. 그 뒤라도 열어 보면 DELIVERED가 된다
+  FRAUD_APPEAL_NOTICE_DELIVERY_FAILED = 3;
+}
+
 message SetFraudAppealViewResponse {
   // 이번 호출로 반영했으면 true, 판이 같거나 작아 바꾸지 않았으면 false.
   bool changed = 1;
+  // 소명 요청 안내의 전달 상태. ops-svc가 같은 판을 다시 보내 이 값을 읽는다.
+  FraudAppealNoticeDelivery notice_delivery = 2;
+  // DELIVERED일 때 전달된 때
+  google.protobuf.Timestamp notice_delivered_at = 3;
 }

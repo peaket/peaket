@@ -10,6 +10,7 @@
  * OpenAPI spec version: 1.0.0-draft
  */
 import type { FraudClusterMemberAddedBy } from './fraudClusterMemberAddedBy';
+import type { FraudClusterMemberAppealNotice } from './fraudClusterMemberAppealNotice';
 import type { FraudClusterMemberAppealResult } from './fraudClusterMemberAppealResult';
 import type { FraudClusterMemberObjectionResult } from './fraudClusterMemberObjectionResult';
 import type { FraudSignal } from './fraudSignal';
@@ -31,6 +32,8 @@ export interface FraudClusterMember {
   appealDueAt?: string | null;
   /** 그 계정의 이의(조치 결과 통지 + 30일 [가정] 안). PENDING은 접수했고 결정 전 */
   objectionResult?: FraudClusterMemberObjectionResult;
+  /** 소명 요청 안내가 그 계정에 전달됐는지(ADR-0558). DELIVERED나 ANSWERED가 아니면 표 취소·이용 제한 요청과 승인이 409 appeal-notice-not-delivered다 */
+  appealNotice?: FraudClusterMemberAppealNotice;
   /**
      * 이의 창의 끝(결과 통지 + 30일 [가정])
      * @nullable

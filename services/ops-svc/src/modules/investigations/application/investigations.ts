@@ -19,6 +19,7 @@ import {
   type FraudRunRecord,
   type FraudSnapshotRecord,
 } from '../domain/investigation.js';
+import { appealNoticeOf } from '../domain/appeal-notice.js';
 import { CaseAlreadyExistsError, type CaseAuditRecord, type IdempotentWrite } from '../domain/ports.js';
 import { allItems, withCursorProblem } from './list-pages.js';
 import type {
@@ -357,7 +358,7 @@ export class Investigations {
       version: c.version,
       createdAt: iso(c.createdAtMs),
       closedAt: iso(c.closedAtMs),
-      members: c.members.map((m) => this.memberView(m, nowMs, c.status, entryOpensAtMs)),
+      members: c.members.map((m) => ({ ...this.memberView(m, nowMs, c.status, entryOpensAtMs), appealNotice: appealNoticeOf(c, m.accountId) })),
       appealOutcome,
       investigatorOpinion: c.investigatorOpinion,
       evidenceBundleIds: [...evidenceBundleIds],

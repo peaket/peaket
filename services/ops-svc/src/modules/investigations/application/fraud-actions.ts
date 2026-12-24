@@ -20,6 +20,7 @@ import {
 } from '../domain/fraud-action.js';
 import type { FraudCaseEventRecord, FraudCaseRecord, FraudClusterMemberRecord, FraudSnapshotRecord } from '../domain/investigation.js';
 import { bareProblem, asBareProblem } from './bare-problem.js';
+import { appealNoticeOf, requestedHolders, undeliveredAppealNotices, unaskedTargets, undeliveredTargets } from '../domain/appeal-notice.js';
 import { allItems, SWEEP_PAGE } from './list-pages.js';
 import { addBusinessDays, weekendOnlyCalendar, type ApprovalFailureCases, type BusinessCalendar } from '../../cases/index.js';
 import { FRAUD_RESTRICTION_REASON_CODE, FraudApprovalConflictError, FraudCaseConflictError } from '../domain/ports.js';
@@ -202,6 +203,8 @@ export class FraudActions {
     const open = current.approvalId ? await this.d.approvals.get(current.approvalId) : null;
     const restricted = this.d.restrictions ? await this.d.restrictions.activeForCase(caseId) : [];
     const tickets = body.fraudAction === 'CANCEL_TICKETS' ? await (this.d.tickets?.listForAction({ eventId: current.eventId, payerAccountIds: body.accountIds }) ?? Promise.resolve([])) : [];
+    // 전달되지 않은 소명은 기한도 흐르지 않으므로 기한 검사보다 먼저 본다(ADR-0558)
+    if (body.fraudAction !== 'LIFT_RESTRICTION') this.#assertNoticesDelivered(undeliveredAppealNotices(current, body.accountIds));
     const decision = this.#domain(() => actionRequestDecision({
       case: current,
       nowMs: this.d.now(),
@@ -214,6 +217,11 @@ export class FraudActions {
       tickets,
       restrictedAccountIds: restricted.map((r) => r.accountId),
     }));
+    if (body.fraudAction === 'CANCEL_TICKETS') {
+      const chosen = tickets.filter((t) => decision.targets.some((x) => x.ticketId === t.ticketId));
+      const unasked = unaskedTargets(current, chosen);
+      this.#assertNoticesDelivered([...undeliveredTargets(current, chosen), ...(unasked.length === chosen.length ? unasked.map((t) => t.holderAccountId) : [])]);
+    }
     const nowMs = this.d.now();
     const approvalId = randomUUID();
     const dueAtMs = body.fraudAction === 'CANCEL_TICKETS' ? current.cancelDeadlineAtMs : addBusinessDays(this.d.calendar ?? weekendOnlyCalendar, nowMs, ACTION_APPROVAL_BUSINESS_DAYS);
@@ -409,6 +417,8 @@ export class FraudActions {
       ...(body.excludeAccountIds ? { excludeAccountIds: body.excludeAccountIds } : {}),
       ...(body.excludeTicketIds ? { excludeTicketIds: body.excludeTicketIds } : {}),
     }));
+    // 요청한 뒤에 사건이 바뀌었거나 이 규칙 전에 만든 요청일 수 있어 실행 직전에 다시 본다(ADR-0558)
+    this.#assertNoticesDelivered(this.#undeliveredOf(r, c, new Set(check.excludedAccounts), new Set(check.excludedTickets)));
     // 이용 제한 걸기·풀기는 실행 시작(다시 실행이면 다시 실행한 때) + 1영업일이 처리 기한이다(ADR-0422 결정 1, ADR-0364 결정 1의 달력)
     const restriction = r.action === 'RESTRICT' || r.action === 'LIFT_RESTRICTION';
     const claim = await this.d.approvals.setStatus({
@@ -435,9 +445,11 @@ export class FraudActions {
     let holderNotices: { accountId: string; ticketIds: string[]; result: 'CANCELED' | 'EXCLUDED' }[] = [];
 
     if (r.action === 'CANCEL_TICKETS') {
+      // 잠금이 풀린 뒤 넘어가 소명 기회를 받지 못한 사람의 표는 취소하지 않는다. 결과에 없으므로 '취소 대상에서 빠짐'으로 알린다
+      const unasked = new Set(unaskedTargets(c, r.targets).map((t) => t.ticketId));
       const failedBefore = priorResults.some((x) => x.outcome === 'FAILED');
       const targets = (failedBefore ? r.targets.filter((t) => priorResults.some((x) => x.outcome === 'FAILED' && x.ticketId === t.ticketId)) : r.targets).filter(
-        (t) => targetAccounts.includes(t.payerAccountId) && !excludedTickets.has(t.ticketId),
+        (t) => targetAccounts.includes(t.payerAccountId) && !excludedTickets.has(t.ticketId) && !unasked.has(t.ticketId),
       );
       let results: readonly any[] = [];
       try {
@@ -1047,11 +1059,15 @@ export class FraudActions {
     // core support가 CS 처리함 APPEAL 건에 조사관(assignee)을 싣는다(R-T32 ④). 사건과 함께 돌려준다
     const target = { caseId: c.caseId, assigneeId: c.assigneeId };
     if (body.party === 'HOLDER') {
-      if (c.status !== 'ACTIONED' && c.status !== 'OBJECTED') throw bareProblem('fraud-case-state', 409, '이 사건 상태에서는 받은 사람 진술을 받을 수 없습니다');
-      if (c.appealDueAtMs !== null && this.d.now() >= c.appealDueAtMs) throw bareProblem('fraud-case-state', 409, '소명 기한이 지났습니다');
+      // 받은 사람도 결제자와 같은 기한 안에, 조치 전에 사정을 알릴 수 있다(forensic-replay §6.7.5 '받은 사람의 진술'). 안내가 전달되기 전에는 기한이 흐르지 않는다(ADR-0558)
+      if (c.status === 'CLEARED' || c.status === 'REVERSED') throw bareProblem('fraud-case-state', 409, '이 사건 상태에서는 받은 사람 진술을 받을 수 없습니다');
+      const asked = requestedHolders(c).get(body.accountId);
+      const dueAtMs = asked?.dueAtMs ?? c.appealDueAtMs;
+      const running = !asked || ['DELIVERED', 'ANSWERED'].includes(appealNoticeOf(c, body.accountId).status);
+      if (running && dueAtMs !== null && this.d.now() >= dueAtMs) throw bareProblem('fraud-case-state', 409, '소명 기한이 지났습니다');
       if (active(c).some((m) => m.accountId === body.accountId)) throw bareProblem('fraud-case-state', 409, '사건 계정은 받은 사람 진술을 낼 수 없습니다');
       const tickets = await this.d.tickets?.listForAction({ eventId: c.eventId, payerAccountIds: active(c).map((m) => m.accountId) });
-      if (!tickets || !tickets.some((t) => t.holderAccountId === body.accountId)) throw bareProblem('fraud-case-state', 409, '이 사건의 받은 사람이 아닙니다');
+      if (!asked && (!tickets || !tickets.some((t) => t.holderAccountId === body.accountId))) throw bareProblem('fraud-case-state', 409, '이 사건의 받은 사람이 아닙니다');
     } else {
       // 조치 전 소명(R-T32 ①③)을 먼저 본다. 조치 뒤의 글은 아래 이의 접수로 넘긴다
       const appeal = this.#domain(() => receiveAppeal({ case: c, accountId: body.accountId, appealId: body.appealId, nowMs }));
@@ -1610,6 +1626,18 @@ export class FraudActions {
     }
   }
 
+  /** 이 요청의 대상 가운데 소명 요청이 전달됐다는 기록이 없는 사람. 풀기는 보지 않는다 */
+  #undeliveredOf(r: FraudApprovalRecord, c: FraudCaseRecord, excludedAccounts: ReadonlySet<string> = new Set(), excludedTickets: ReadonlySet<string> = new Set()): string[] {
+    if (r.action === 'LIFT_RESTRICTION') return [];
+    const targets = r.targets.filter((t) => !excludedAccounts.has(t.payerAccountId) && !excludedTickets.has(t.ticketId));
+    return [...new Set([...undeliveredAppealNotices(c, r.accountIds.filter((a) => !excludedAccounts.has(a))), ...undeliveredTargets(c, targets)])];
+  }
+
+  #assertNoticesDelivered(missing: readonly string[]): void {
+    if (missing.length === 0) return;
+    throw bareProblem('appeal-notice-not-delivered', 409, `소명 요청이 고객에게 전달됐다는 기록이 없어 조치할 수 없습니다(${missing.length}명). 전달되면 기한을 다시 세어 진행합니다`);
+  }
+
   #domain<T>(fn: () => T): T {
     try {
       return fn();
@@ -1705,6 +1733,7 @@ export class FraudActions {
         sharedAttributes: cluster?.sharedAttributes ?? [],
         signals: [...new Set(active(c).flatMap((m) => m.signals))],
         appealOutcome: this.#appealOutcome(c),
+        appealNoticeMissingCount: this.#undeliveredOf(r, c).length,
         appealCounts,
         investigatorOpinion: c.investigatorOpinion,
         cancelDeadlineAt: iso(c.cancelDeadlineAtMs),
@@ -1761,6 +1790,7 @@ export class FraudActions {
         objectionDueAt: iso(m.actionNotifiedAtMs === undefined || m.actionNotifiedAtMs === null ? null : m.actionNotifiedAtMs + OBJECTION_WINDOW_MS),
         transferLocked: locked(m),
         lockExpiresAt: iso(m.lockExpiresAtMs),
+        appealNotice: appealNoticeOf(c, m.accountId),
       })),
       appealOutcome: this.#appealOutcome(c),
       investigatorOpinion: c.investigatorOpinion,

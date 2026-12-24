@@ -80,6 +80,8 @@ export { GrpcFraudTickets } from './adapters/grpc-fraud-tickets.js';
 export { GrpcFraudCancellations } from './adapters/grpc-fraud-cancellations.js';
 export { GrpcFraudLabels } from './adapters/grpc-fraud-labels.js';
 export { GrpcFraudRestrictions } from './adapters/grpc-fraud-restrictions.js';
+export { appealCopiesOf, FraudAppealCopySync, lockActiveFor, type FraudAppealCopy, type FraudAppealCopySender } from './application/fraud-appeal-copy-sync.js';
+export { appealNoticeOf, recordAppealNotices, undeliveredAppealNotices, undeliveredTargets, type AppealNoticeReceipt } from './domain/appeal-notice.js';
 export { GrpcFraudAppealCopies } from './adapters/grpc-fraud-appeal-copies.js';
 export { AuditFraudApproverIdentity, AdminFraudApproverDirectory } from './adapters/fraud-approvers.js';
 export {

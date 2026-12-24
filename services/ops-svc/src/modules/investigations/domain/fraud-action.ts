@@ -2,6 +2,7 @@
 // 정본: docs/features/forensic-replay.md §6.7.4~§6.7.5, docs/features/transfer-refund.md §7.4.
 // 순수 함수다. 시계·난수를 직접 쓰지 않고 받은 nowMs만 쓴다. 입력을 바꾸지 않는다.
 import type { FraudCaseEventRecord, FraudCaseRecord, FraudCaseStatus, FraudClusterMemberRecord, InvestigationProblem } from './investigation.js';
+import { undeliveredAppealNotices } from './appeal-notice.js';
 import { problem } from './investigation.js';
 
 export type FraudAction = 'CANCEL_TICKETS' | 'RESTRICT' | 'LIFT_RESTRICTION';
@@ -167,7 +168,9 @@ export function receiveAppeal(o: {
   if (o.case.status !== 'INVESTIGATING' && o.case.status !== 'APPEAL_PENDING' && o.case.status !== 'DECISION_PENDING') return { result: 'NOT_APPEAL', next: o.case, events: [] };
   if (m.appealResult === 'SUBMITTED' || m.appealResult === 'ACCEPTED' || m.appealResult === 'REJECTED') return { result: 'INVALID', next: o.case, events: [] };
   const due = m.appealDueAtMs ?? o.case.appealDueAtMs;
-  if (o.nowMs > (due ?? -Infinity)) {
+  // 요청이 전달되지 않은 동안은 기한이 흐르지 않는다(ADR-0558)
+  const running = undeliveredAppealNotices(o.case, [o.accountId]).length === 0;
+  if (running && o.nowMs > (due ?? -Infinity)) {
     const event: FraudCaseEventRecord = { seq, kind: 'APPEAL_EXPIRED', actorId: null, note: null, detail: { accountId: o.accountId, appealId: o.appealId }, occurredAtMs: o.nowMs };
     m.appealResult = 'EXPIRED';
     m.appealRequestedAtMs = m.appealRequestedAtMs ?? null;

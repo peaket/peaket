@@ -18,6 +18,8 @@ export const fraudCaseSummaryTicketCountMin = 0;
 export const fraudCaseSummaryPurchaseCountMin = 0;
 
 
+export const fraudCaseSummaryAppealNoticeMissingCountMin = 0;
+
 export const fraudCaseSummaryAppealCountsAcceptedMin = 0;
 
 export const fraudCaseSummaryAppealCountsRejectedMin = 0;
@@ -44,6 +46,7 @@ export const FraudCaseSummary = zod.object({
   "sharedAttributes": zod.array(zod.enum(['DEVICE', 'PAYMENT_METHOD', 'CONTACT', 'IP', 'ASN', 'IDENTITY_CONFLICT']).describe('묶음 계정이 함께 쓴 연결 값의 종류(FR-072): 기기 가명(deviceRef), 결제 수단 연결값(paymentMethodRef. 카드 지문이 없어 약한 값이다, docs/features/payment.md), 연락처·수령 정보 가명(contactRef), 시간창 안의 같은 IP, 같은 ASN(망 운영자 번호), 같은 본인확인으로 다른 계정에서 시도한 기록(docs/data.md identity_conflict_attempt). 추천 적용 2026-10-31, ADR-0171')).optional(),
   "signals": zod.array(zod.enum(['LINK_GRAPH', 'SYNC_STEPS', 'VELOCITY', 'TIMING_BASELINE', 'BYPASS_TRACE', 'POST_MATCH']).describe('근거 신호. ADR-0171 결정 6의 분석 방법 여섯과 같다: 연결 그래프, 거의 같은 시각에 같은 단계를 밟는 동시 행동 군집, 같은 IP·기기에서 여러 계정을 빠르게 오가는 속도 규칙, 판매 시작부터 단계별 걸린 시간이 정상 기준선 밖, 입장 토큰 없는 홀드 시도·우회 링크 흔적, 외부 되팔이 게시물과 좌석 대조. 규칙과 점수는 docs/features/forensic-replay.md가 정한다(추천 적용 2026-10-31)')).optional(),
   "appealOutcome": zod.enum(['NOT_REQUESTED', 'PENDING', 'ACCEPTED', 'REJECTED', 'PARTIAL']).optional(),
+  "appealNoticeMissingCount": zod.int().min(fraudCaseSummaryAppealNoticeMissingCountMin).optional().describe('이번 요청의 대상 가운데 소명 요청이 전달됐다는 기록이 없는 사람 수(취소할 표를 양도로 받은 사람 포함, ADR-0558). 0이 아니면 표 취소·이용 제한 걸기를 승인할 수 없다(409 appeal-notice-not-delivered)'),
   "investigatorOpinion": zod.string().nullish(),
   "cancelDeadlineAt": zod.iso.datetime({"offset":true}).optional().describe('표 취소는 이 시각까지만 승인할 수 있고, 취소한 좌석은 언제나 정가 재판매로 돌린다(2026-10-31 정함, 그래서 예전 초안의 재판매 여부 칸 resaleOnCancel은 뺐다)'),
   "appealCounts": zod.object({
