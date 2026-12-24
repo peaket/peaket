@@ -24,9 +24,14 @@ test('K10 시나리오 6종 계약: 계획에 S1~S6이 있고 하네스에 S3~S6
   assert.match(plan, /scanner-f054\.int\.test\.ts/, 'S2가 기존 통합 시험을 가리키지 않는다');
 });
 
-const RUN_ID = '2026-11-27-f059-k10-r2';
+// 계획 §15가 남긴 첫 측정(2026-11-27)의 실행 ID. 지난 기록이라 값과 라벨을 바꾸지 않는다.
+const FIRST_RUN_ID = '2026-11-27-f059-k10-r2';
+// 블로그가 인용하는 유효한 최신 실행. 다시 재서 보고서가 바뀌면 블로그와 함께 바꾼다.
+const OT40_RUN_ID = '2026-12-11-f059-k10-r6';
+const OT41_RUN_ID = '2026-12-24-f059-k10-r7';
+const runJson = (runId, file) => JSON.parse(read(`../../docs/perf-ledger/runs/${runId}/${file}`));
 
-test('O-T40 계약: 전환 실행 3회·업로드 중·변경분 중·판정 시험이 있고 측정 결과가 미달(150ms)+무효(2초 간격)로 적혀 있다', () => {
+test('O-T40 계약: 전환 실행 3회·업로드 중·변경분 중·판정 시험이 있고, 계획에는 첫 측정의 라벨이, 블로그에는 유효한 최신 실행의 미달이 적혀 있다', () => {
   assert.match(spec, /K10-O-T40-a 전환 사이에 끊기 r1/);
   assert.match(spec, /K10-O-T40-a 전환 사이에 끊기 r2/);
   assert.match(spec, /K10-O-T40-a 전환 사이에 끊기 r3/);
@@ -34,9 +39,17 @@ test('O-T40 계약: 전환 실행 3회·업로드 중·변경분 중·판정 시
   assert.match(spec, /K10-O-T40-c 변경분 받기가 진행 중일 때/);
   assert.match(spec, /test\('O-T40 전환 앞뒤 판정이/);
   const label = '**미달(150ms) + 무효(2초 간격)**';
-  assert.ok(plan.includes(`| O-T40 (a) 전환 사이 | \`${RUN_ID}\` | ${label} |`), '계획 §15에 O-T40 통합 라벨이 없다');
+  assert.ok(plan.includes(`| O-T40 (a) 전환 사이 | \`${FIRST_RUN_ID}\` | ${label} |`), '계획 §15에 O-T40 통합 라벨이 없다');
   assert.ok(report.includes(label), '보고서에 O-T40 통합 라벨이 없다');
-  assert.ok(blog.includes(label), '블로그에 O-T40 통합 라벨이 없다');
+  // 블로그는 첫 측정의 무효 라벨이 아니라 유효한 최신 실행의 미달을 적고, 그 숫자는 장부 실행의 값이다.
+  assert.ok(!blog.includes(label) && !blog.includes(FIRST_RUN_ID), '블로그에 첫 측정(2026-11-27)의 라벨이나 실행 ID가 남아 있다');
+  assert.ok(blog.includes(OT40_RUN_ID) && report.includes(OT40_RUN_ID), '블로그나 보고서에 O-T40 최신 실행 ID가 없다');
+  assert.ok(blog.includes('**미달(150ms, 받아들임)**'), '블로그에 O-T40 미달이 없다');
+  const transitions = runJson(OT40_RUN_ID, 'o-t40-summary.json').verdicts;
+  assert.equal(transitions.length, 3);
+  assert.ok(transitions.every((v) => v.pass === false), 'O-T40 최신 실행이 미달이 아니다');
+  const p95s = transitions.map((v) => v.metrics.normalP95Ms.toLocaleString('en-US', { minimumFractionDigits: 1, maximumFractionDigits: 1 })).join('·');
+  assert.ok(blog.includes(`${p95s}ms`), `블로그의 O-T40 평소 p95가 장부(${p95s})와 다르다`);
   assert.match(lib, /export function judgeTransition/);
   // MR-07: runTransition은 간격 초과에서 멈추지 않고, judgeTransition이 그 사유를 낸다.
   assert.match(spec, /MR-07: 간격 초과는 runTransition 안에서 expect로 멈추지 않고 invalidReasons에 남긴다/);
@@ -53,8 +66,20 @@ test('O-T41 계약: 온라인·오프라인 3회 실행과 판정 시험이 있�
   assert.match(spec, /test\('O-T41 오프라인 분당 통과 인원 중앙값이 온라인의 90% 이상이다'/);
   assert.match(lib, /laneRatioPercent: 90/);
   assert.match(lib, /export function judgeLane/);
-  assert.ok(plan.includes(`| O-T41 온라인 | \`${RUN_ID}\` | 통과(상대) |`), '계획 §15에 O-T41 온라인 결과가 없다');
-  assert.ok(plan.includes(`| O-T41 오프라인 | \`${RUN_ID}\` | 통과(상대) |`), '계획 §15에 O-T41 오프라인 결과가 없다');
+  assert.ok(plan.includes(`| O-T41 온라인 | \`${FIRST_RUN_ID}\` | 통과(상대) |`), '계획 §15에 O-T41 온라인 결과가 없다');
+  assert.ok(plan.includes(`| O-T41 오프라인 | \`${FIRST_RUN_ID}\` | 통과(상대) |`), '계획 §15에 O-T41 오프라인 결과가 없다');
+  assert.ok(blog.includes(OT41_RUN_ID) && report.includes(OT41_RUN_ID), '블로그나 보고서에 O-T41 최신 실행 ID가 없다');
+  const median = {};
+  for (const condition of ['online', 'offline']) {
+    const runs = [1, 2, 3].map((run) => runJson(OT41_RUN_ID, `o-t41-${condition}-r${run}.json`));
+    assert.ok(runs.every((r) => r.valid === true), `O-T41 ${condition}에 무효 실행이 있다`);
+    const perMinute = runs.map((r) => r.perMinute);
+    const written = perMinute.map((v) => v.toFixed(2)).join('·');
+    assert.ok(blog.includes(`${written}명/분`), `블로그의 O-T41 ${condition} 분당 인원이 장부(${written})와 다르다`);
+    median[condition] = perMinute.toSorted((a, b) => a - b)[1];
+  }
+  const ratio = ((median.offline / median.online) * 100).toFixed(2);
+  assert.ok(blog.includes(`**${ratio}%**`), `블로그의 O-T41 비율이 장부(${ratio}%)와 다르다`);
 });
 
 test('K10 측정 실행 계약: 측정 창에서만 돌고, 스캐너 빌드·Chromium·가짜 API를 쓴다', () => {
