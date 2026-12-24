@@ -579,3 +579,13 @@ FEAT-partner-merch-money-2026-12-23이 남긴 일(2026-12-23, R-1152):
 
 - ~~보통(푸시 전): 스태프가 휴대폰에서 자기 스캐너 세션을 보고 끝낼 수 없다. 정본 identity.md는 할 수 있다고 하는데, ADR-0490이 스태프 계정을 나눈 뒤에도 `GET`·`DELETE /v1/identity/scanner-sessions`가 팬만 받는다(`services/identity-svc/src/modules/session/inbound/scanner-sessions.controller.ts`). 끝내기에 필요한 재인증 토큰도 팬 것뿐이다. 스태프 화면에 두는 길을 정해 고치고, 팬 설정 화면의 빈 구역을 정리한다. 통합 시험 `services/identity-svc/test-int/staff-screens-wiring.int.test.ts`가 팬 계정으로 스태프 초대를 열어 떨어지므로, 스태프 계정과 `apps/web/scripts/staff-gateway.mjs`로 함께 바꾼다.~~ — **닫힘(2026-12-24, R-1158)**
 - 확인 남음(R-1158): 실제 소셜 로그인으로 도는 스태프 재인증. 운영 게이트웨이 `gw-staff`를 만들 때 `/v1/identity/scanner-sessions`를 넣는다. 배포는 웹 먼저, identity-svc 나중이다(ADR-0541).
+
+## 로컬 서버에서 배송지·현장·정산·스캐너 로그아웃을 확인한 결과(2026-12-24)
+
+확인됨(로컬 서버와 브라우저, 확인용 자료): 배송지 보기(관리자·실무자, 배송 완료 3개월 뒤 410), 그 접속기록의 모양과 관제 저장(사건을 Kafka에 직접 넣어 봄), 송장 양식, 기기 배치 바꾸기와 남이 먼저 바꾼 412, 재입장 불허에서 허용으로, 상품 정산서 CSV·XLSX·PDF, 스태프 스캐너 로그아웃(모의 카카오, 다른 계정으로는 거절).
+
+- 보통: 로컬 개발 서버 묶음에 core-svc Outbox 릴레이가 없다. 파트너가 배송지나 명단을 본 기록이 core DB에만 남고 관제에 오지 않는다. 운영은 `core-svc-outbox-relay`가 보낸다. 넣으려면 셋이 필요하다: `tools/local/dev-stack.mjs`에 릴레이 띄우기, `services/core-svc/src/relay.ts`의 로컬용 프로세스 안 Lease(payment-svc와 같은 규칙), 로컬 DB의 릴레이 전용 계정(서비스 계정은 `outbox`를 고칠 권한이 없다).
+- 보통: 개발 서버 묶음은 꺼져 있는 동안 바뀐 소스를 다시 굽지 않는다. `up`이 옛 dist를 그대로 띄워 주문 목록이 500이 났다. dist보다 새로운 소스가 있으면 굽고 시작하게 한다.
+- 낮음: 현장 운영의 시각 줄에 날짜가 없다. 며칠 뒤 공연인데 '입장 시작 07:47 · 지금 08:51'처럼 이미 시작한 듯 보인다(`apps/partner/src/_pages/field-staff/ui/OpsPanel.tsx`).
+- 낮음: 현장 운영 화면에 '원천 없음', 'gate-status 응답에 없습니다', '[가정]' 같은 개발 용어가 보인다.
+- 확인됨: 정산한 상품 주문을 모두 환급하자 30분 일꾼이 미수금 945원과 2,835원을 만들었고 합 3,780원이 정산서 지급액과 같다(ADR-0538). 환급 기록은 확인용으로 직접 넣었다.
