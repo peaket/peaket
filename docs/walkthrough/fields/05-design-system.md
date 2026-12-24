@@ -1,56 +1,46 @@
 # 분야 편 5: 디자인 시스템 (Design System & Components)
 
 - **맡는 정본**: [docs/design/d2-design-system.md](../../design/d2-design-system.md) 전체, [docs/design/d4-handoff-checklist.md](../../design/d4-handoff-checklist.md) 전체, [docs/design/tokens.json](../../design/tokens.json)(토큰 구조), docs/design/icons/genre/ 장르 아이콘 SVG 10개, 자리가 이 편인 [ADR-0040](../../adr/0040-design-system-base-seed.md)
-- **문서 성격**: 정본 설계를 시스템 엔지니어링 및 기술 면접 관점에서 체계적으로 해설한 문서다. 규범적 수치와 불변 규칙의 최종 권위는 정본 문서에 있다([ADR-0177](../../adr/0177-walkthrough-explain-in-interview.md)). 길잡이는 [README.md](../README.md)다.
+- **문서 성격**: 정본 설계를 쉬운 말로 푼 문서다. 규범적 수치와 불변 규칙의 최종 권위는 정본 문서에 있다([ADR-0177](../../adr/0177-walkthrough-explain-in-interview.md)). 길잡이는 [README.md](../README.md)다.
 - **한 판 문서와의 관계**: [한 판 문서](../01-system-design.md) 9단계(좌석맵 Worker 렌더링 CMP-021) 및 프론트엔드 최적화 단계에서 다룬 UI 부품의 토대가 되는 디자인 토큰 파이프라인과 83개 컴포넌트(CMP-001~083) 카탈로그를 총괄한다.
-- **아키텍처 목표와 검증 기준**: 당근 SEED Design 3.0(Apache-2.0)을 시각적 토대로 채택하고, `tokens.json`을 단일 진실 공급원(SSOT)으로 삼아 Style Dictionary를 통해 CSS 변수, Tailwind v4 테마, TypeScript 상수를 일관되게 생성한다. WCAG 2.2 AA 명도 대비(본문 4.5:1, UI 3.0:1)를 100% 충족하도록 SEED 색상을 보정하고, 5만 석 좌석 상태를 색+무늬+텍스트 3중으로 표현(NFR-020)하며, 83개 컴포넌트의 접근성 및 다크/라이트 테마를 확립한다.
+- **아키텍처 목표와 검증 기준**: 당근 SEED Design 3.0(Apache-2.0)을 시각적 토대로 채택하고, `tokens.json`을 단일 진실 공급원(SSOT)으로 삼아 Style Dictionary를 통해 CSS 변수, Tailwind v4 테마, TypeScript 상수를 일관되게 생성한다. WCAG 2.2 AA 명도 대비(본문 4.5:1, UI 3.0:1)를 지키도록 SEED 색상을 보정하고, 5만 석 좌석 상태를 색+무늬+텍스트 3중으로 표현(NFR-020)하며, 83개 컴포넌트의 접근성 및 다크/라이트 테마를 확립한다.
 
 ---
 
 ## 1. 디자인 시스템 도메인 종합 개요
 
-PEAKET의 디자인 시스템은 대규모 티케팅 환경의 극단적 사용 맥락(100만 명이 모바일로 30분 이상 대기하는 긴장된 상황, 70분간 초당 수만 건의 지표를 모니터링하는 관제실, 야외 햇빛 아래의 게이트 검표)을 지원하기 위해 **신뢰성, 접근성, 초경량성**을 핵심 축으로 구축되었다.
+PEAKET의 디자인 시스템은 대규모 티케팅 환경의 큰 사용 맥락(100만 명이 모바일로 30분 이상 대기하는 긴장된 상황, 70분간 초당 수만 건의 지표를 모니터링하는 관제실, 야외 햇빛 아래의 게이트 검표)을 지원하기 위해 **믿음, 접근성, 가벼움**을 핵심 축으로 구축되었다.
 
-> **30초 아키텍처 브리핑 (Staff Engineer Interview)**:  
+> **30초 답 (면접)**:  
 > "PEAKET의 디자인 시스템은 당근마켓의 오픈소스 **SEED Design 3.0**을 토대로 구축되었으며, **단일 토큰 소스(`tokens.json`) - 3방향 빌드 파이프라인 - 83개 컴포넌트 카탈로그**로 구성됩니다.  
-> 첫째, 디자인 토큰은 W3C DTCG 형식을 따르며 Style Dictionary를 거쳐 CSS 변수, Tailwind v4 `@theme`, TypeScript 상수의 3가지 산출물로 동시 빌드됩니다. 특히 5만 석 좌석맵(CMP-021)은 HTML DOM이 아닌 Canvas 2D 그래픽 컨텍스트에서 구동되므로 CSS 변수를 읽을 수 없어, 빌드 파이프라인에서 추출된 정적 TypeScript 상수를 직접 참조하여 렌더링 오버헤드를 0으로 유지합니다.  
-> 둘째, SEED Design의 기본 팔레트는 APCA(Advanced Perceptual Contrast Algorithm) 기준이라 WCAG 2.2 AA(4.5:1)에 미달하는 일부 텍스트 색상이 존재했습니다. PEAKET은 브랜드 아이덴티티(인디고)를 부여함과 동시에, 성공·경고·위험 텍스트 색상을 SEED 700에서 800으로 한 단계 진하게 보정하여 37개 시맨틱 색상 쌍 전수에서 WCAG 2.2 AA를 100% 만족하도록 오버라이드했습니다.  
-> 셋째, 83개 컴포넌트는 SEED 순수 활용(16개), SEED 기반 확장(26개), 피켓 전용 도메인 부품(41개)으로 엄격히 계층화되어 있으며, 좌석 상태는 색상뿐 아니라 기하학적 무늬와 텍스트를 결합한 3중 감각 표현(WCAG 1.4.1)으로 시각 장애인 및 색약자 접근성을 완벽히 보장합니다."
+> 첫째, 디자인 토큰은 W3C DTCG 형식을 따르며 Style Dictionary를 거쳐 CSS 변수, Tailwind v4 `@theme`, TypeScript 상수의 3가지 산출물로 동시 빌드됩니다. 특히 5만 석 좌석맵(CMP-021)은 HTML DOM이 아닌 Canvas 2D 그래픽 컨텍스트에서 구동되므로 CSS 변수를 읽을 수 없어, 빌드 파이프라인에서 추출된 정적 TypeScript 상수를 읽습니다.  
+> 둘째, SEED Design의 기본 팔레트는 APCA(Advanced Perceptual Contrast Algorithm) 기준이라 WCAG 2.2 AA(4.5:1)에 미달하는 일부 텍스트 색상이 존재했습니다. PEAKET은 브랜드 아이덴티티(인디고)를 부여함과 동시에, 성공·경고·위험 텍스트 색상을 SEED 700에서 800으로 한 단계 진하게 보정하여 37개 시맨틱 색상 쌍 전수에서 WCAG 2.2 AA를 지키게 고쳤습니다.  
+> 셋째, 83개 컴포넌트는 SEED 순수 활용(16개), SEED 기반 확장(26개), 피켓 전용 도메인 부품(41개)으로 계층화되어 있으며, 좌석 상태는 색상뿐 아니라 기하학적 무늬와 텍스트를 결합한 3중 감각 표현(WCAG 1.4.1)으로 색을 구별하기 어려운 사람도 알 수 있게 합니다."
 
 ### 디자인 토큰 파이프라인 및 컴포넌트 아키텍처 다이어그램
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│ [단일 소스 관리 체계 (Single Source of Truth)]                         │
-│ • docs/design/tokens.json (W3C DTCG 형식, 218개 토큰)                  │
-└───────────────────────────────────┬────────────────────────────────────┘
-                                    │ Style Dictionary 빌드
-                                    ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│ [플랫폼별 산출물 자동 생성]                                            │
-│ • packages/tokens/css/tokens.css (CSS 변수)                            │
-│ • packages/tokens/tailwind/preset.js (Tailwind 테마 프리셋)            │
-│ • packages/tokens/ts/tokens.d.ts (타입스크립트 정적 타입)              │
-└───────────────────────────────────┬────────────────────────────────────┘
-                                    │
-                                    ▼
-┌────────────────────────────────────────────────────────────────────────┐
-│ [4대 앱 일괄 적용]                                                     │
-│ • 소비자 웹 (Next.js)  • 파트너 콘솔  • 관제탑 콘솔  • 게이트 스캐너 PWA│
-└────────────────────────────────────────────────────────────────────────┘
+```mermaid
+flowchart LR
+    T["docs/design/tokens.json<br/>값 218개"] --> SD["Style Dictionary<br/>pnpm --filter @peaket/ds tokens"]
+    SD --> C["CSS 변수"]
+    SD --> W["Tailwind v4 테마"]
+    SD --> TS["TypeScript 상수<br/>packages/ds/src/gen/tokens.ts"]
+    C --> A["소비자 웹 · 파트너 콘솔 · 관제 콘솔 · 스캐너 · 포렌식"]
+    W --> A
+    TS --> M["Canvas 좌석맵"]
 ```
 
 | 레이어 | 저장소 및 포맷 | 동기화 보장 규칙 |
 | :--- | :--- | :--- |
 | **SSOT** | `tokens.json` (W3C DTCG) | 색상, 간격, 타이포그래피 등 모든 디자인 수치의 유일한 원천 |
 | **빌드 엔진** | Style Dictionary | 토큰 변경 시 CSS, Tailwind, TypeScript 선언 자동 동기화 |
-| **소비 앱** | 4대 프론트엔드 모노레포 앱 | 하드코딩 스타일 금지(ESLint), 토큰 기반 일관된 UI/UX 유지 |
+| **소비 앱** | 화면 앱 다섯(포렌식 포함) | 하드코딩 스타일 금지(ESLint), 토큰 기반 일관된 UI/UX 유지 |
 
 ---
 
 ## 2. 절마다 읽기
 
-디자인 시스템 정의서([docs/design/d2-design-system.md](../../design/d2-design-system.md)), 핸드오프 점검표([docs/design/d4-handoff-checklist.md](../../design/d4-handoff-checklist.md)), 토큰 정의([docs/design/tokens.json](../../design/tokens.json)), 장르 아이콘(docs/design/icons/genre/)의 전 절을 정밀 매핑한다.
+디자인 시스템 정의서([docs/design/d2-design-system.md](../../design/d2-design-system.md)), 핸드오프 점검표([docs/design/d4-handoff-checklist.md](../../design/d4-handoff-checklist.md)), 토큰 정의([docs/design/tokens.json](../../design/tokens.json)), 장르 아이콘(docs/design/icons/genre/)의 전 절을 표로 잇는다.
 
 | 정본 절 | 무엇을 정하나 | 왜 | 해설서에서 |
 | --- | --- | --- | --- |
@@ -71,7 +61,7 @@ PEAKET의 디자인 시스템은 대규모 티케팅 환경의 극단적 사용 
 | docs/design/d2-design-system.md §3.5 취소 불가능한 중요 작업의 단계적 확인 절차 | 팬 재인증 $\rightarrow$ 환급 명세 $\rightarrow$ 결과 고지. 관제 사유 $\rightarrow$ dry-run $\rightarrow$ 2인 승인 | 비가역적 파괴 작업에 대한 실수 방지 및 가입보다 쉬운 탈퇴 보장(POL-033) | — |
 | docs/design/d2-design-system.md §3.6 이유를 알려야 하는 비활성 버튼 | `aria-disabled="true"` 유지, Tab 포커스 허용, 상시 노출 이유 텍스트 연결 | HTML disabled 속성으로 인한 포커스 유실 및 툴팁 불가 문제 해결 | — |
 | docs/design/d2-design-system.md §4 UX 라이팅 규칙 [보완] | '~합니다'체, 법정 문안 원문 보존, 재촉 문구 금지, 셔플 공연 '선착순' 표기 금지 | 차분하고 신뢰성 있는 어조 유지 및 기만적 UI 패턴(Dark Pattern) 배제 | — |
-| docs/design/d2-design-system.md §5 색 대비 검증 | 37개 시맨틱 색상 쌍 라이트/다크 대비 계산표, SEED 대비 보정 내역 | WCAG 2.2 AA 기준(본문 4.5:1, UI 3.0:1) 100% 충족 검증 | — |
+| docs/design/d2-design-system.md §5 색 대비 검증 | 37개 시맨틱 색상 쌍 라이트/다크 대비 계산표, SEED 대비 보정 내역 | WCAG 2.2 AA 기준(본문 4.5:1, UI 3.0:1) 충족 검증 | — |
 | docs/design/d4-handoff-checklist.md §1 모든 화면 공통 체크리스트 | 26개 점검 항목(토큰 린트, axe-core 접근성, Playwright 시각 회귀, 탭 순서 등) | 디자이너-개발자 간 핸드오프 시 결함을 자동화 도구로 사전 차단 | — |
 | docs/design/d4-handoff-checklist.md §2 화면 유형별 추가 점검 | 대기실, 좌석맵, 결제, 관제, 스캐너 등 28개 화면군별 특화 점검표 | 화면군별 상이한 법정 고지 및 접근성 요건 충족 확인 | — |
 | docs/design/d4-handoff-checklist.md §3 핸드오프 산출물 요건 | Storybook 스토리, 토큰 매핑 표, 접근성 노트, 문구 대조표 규격 | 개발 인계 산출물의 완성도 기준 확립 | — |
@@ -84,57 +74,29 @@ PEAKET의 디자인 시스템은 대규모 티케팅 환경의 극단적 사용 
 
 ### 3.1 83개 컴포넌트 (CMP-001 ~ CMP-083) 3계층 카탈로그
 
-```
-┌────────────────────────────────────────────────────────────────────────┐
-│ [67개 컴포넌트 4단계 계층 체계]                                        │
-│                                                                        │
-│   [계층 1] SEED 순수 활용 컴포넌트 (16개)                              │
-│   • Button, Input, Checkbox, Modal, Toast, Badge, Dropdown 등          │
-│                                                                        │
-│   [계층 2] SEED 조합 복합 컴포넌트 (18개)                              │
-│   • Header, BottomSheet, Stepper, SearchBar, Pagination, EmptyState 등 │
-│                                                                        │
-│   [계층 3] 도메인 특화 컴포넌트 (17개)                                │
-│   • SeatMapCanvas, QueueStatusCard, DynamicQRCode, TicketCard 등       │
-│                                                                        │
-│   [계층 4] 관제 및 대시보드 컴포넌트 (16개)                            │
-│   • MetricChart, ApprovalModal, IncidentTimeline, LogViewer 등        │
-└────────────────────────────────────────────────────────────────────────┘
-```
+정본(docs/design/d2 §1.1)은 부품을 SEED를 얼마나 쓰는지로 셋으로 나눈다.
 
-| 계층 구분 | 컴포넌트 수 | 설계 원칙 및 성능 제약 |
+| 갈래 | 뜻 | 예 |
 | :--- | :--- | :--- |
-| **계층 1: 기본 UI** | 16개 | 디자인 시스템 표준 SEED 컴포넌트 직접 활용, 접근성(A11y) 보장 |
-| **계층 2: 복합 패턴** | 18개 | 기본 UI를 조합한 공통 네비게이션 및 폼 레이아웃 |
-| **계층 3: 도메인 코어**| 17개 | 5만 석 Web Worker 캔버스, 15초 회전 동적 QR 등 티케팅 핵심 |
-| **계층 4: 관제탑** | 16개 | SSE 실시간 차트, 2인 승인 안전 모달, 초 단위 감사 타임라인 |
+| SEED 순수 활용 | SEED 부품을 그대로 쓴다(16개) | Button, TextField, Dialog, Toast, Tabs |
+| SEED 기반 확장 | SEED 부품을 엮어 우리 화면에 맞춘다(26개) | TicketCard, AppShell, RefundQuote, ErrorState |
+| 피켓 전용 | SEED에 없는 티켓 업무 부품(41개) | SeatMap, SeatList, QueuePanel, RotatingQR, ApprovalStepper, ShuffleProofPanel |
 
 ---
 
 ### 3.2 Canvas 그래픽 렌더링을 위한 TypeScript 상수 브릿지
 
-5만 석 좌석맵(CMP-021)과 파트너 좌석 에디터(CMP-051)는 수만 개의 좌석 픽셀을 고속으로 그리기 위해 HTML Canvas 2D 컨텍스트를 사용한다. 하지만 브라우저 Canvas API는 CSS 커스텀 프로퍼티(`var(--color-...)`)를 해석하지 못하며, `getComputedStyle()`을 매 프레임 수만 번 호출하면 극단적인 메인 스레드 병목이 발생한다.
+5만 석 좌석맵(CMP-021)과 파트너 좌석 에디터(CMP-051)는 수만 개의 좌석 픽셀을 고속으로 그리기 위해 HTML Canvas 2D 컨텍스트를 사용한다. 하지만 브라우저 Canvas API는 CSS 커스텀 프로퍼티(`var(--color-...)`)를 해석하지 못하며, `getComputedStyle()`을 매 프레임 수만 번 호출하면 큰 메인 스레드 병목이 발생한다.
 
-이를 해결하기 위해 Style Dictionary 빌드 파이프라인에서 토큰의 RGB 정수값을 담은 **정적 TypeScript 상수 모듈(`@peaket/ds/tokens.ts`)**을 생성하여 직결한다:
+이를 해결하기 위해 Style Dictionary 빌드 파이프라인에서 색과 무늬 이름을 담은 **TypeScript 상수(`@peaket/ds/tokens`)**를 만든다.
 
-```typescript
-// packages/ds/src/tokens.ts (자동 생성)
-export const SEAT_COLORS = {
-  AVAILABLE: [46, 125, 50, 255],     // color.semantic.seat.available
-  HELD: [245, 124, 0, 255],          // color.semantic.seat.held
-  PENDING: [123, 31, 162, 255],      // color.semantic.seat.pending
-  SOLD: [117, 117, 117, 255],        // color.semantic.seat.sold
-  MINE: [26, 35, 126, 255],          // color.semantic.seat.mine
-} as const;
-
-// Web Worker 내부 좌석 렌더러 (CMP-021)
-function renderSeat(ctx: OffscreenCanvasRenderingContext2D, seatState: number, x: number, y: number) {
-  // CSS 엔진 조회 없이 정적 RGB 배열 직접 참조 -> 연산 오버헤드 0
-  const color = SEAT_COLORS[stateMap[seatState]];
-  ctx.fillStyle = `rgb(${color[0]}, ${color[1]}, ${color[2]})`;
-  ctx.fillRect(x, y, SEAT_SIZE, SEAT_SIZE);
-}
+```text
+docs/design/tokens.json          color.semantic.light.seat.available, 무늬 이름 seat.available = "solid"
+        ↓ 빌드
+packages/ds/src/gen/tokens.ts    좌석맵 Worker가 읽는 상수
 ```
+
+좌석은 진한 테두리와 연한 안쪽 배경으로 그린다. 테두리가 바탕과 3:1 이상 차이 나게 해서 작은 좌석도 보이게 했다([ADR-0485](../../adr/0485-seatmap-light-fill-frame-and-overview-selection.md)).
 
 ---
 
@@ -142,13 +104,17 @@ function renderSeat(ctx: OffscreenCanvasRenderingContext2D, seatState: number, x
 
 #### 좌석 상태 다중 감각 매트릭스 (WCAG 1.4.1)
 
-| 좌석 상태 | 색상 토큰 | 패턴 토큰 (`pattern.seat.*`) | 접근성 레이블 (`aria-label`) |
-| --- | --- | --- | --- |
-| **선택 가능** | `color.semantic.seat.available` (Green 800) | `pattern.seat.solid` (단색 채움) | "선택 가능, [등급], [가격]원" |
-| **내 선점 좌석** | `color.semantic.seat.mine` (Indigo 700) | `pattern.seat.check` (체크 마크) | "내가 선택한 좌석, [등급], 7분 홀드 중" |
-| **타인 선점 중** | `color.semantic.seat.held` (Orange 800) | `pattern.seat.diagonal-stripe` (대각선 빗금) | "다른 관객 결제 진행 중 (선택 불가)" |
-| **결제 예약 중** | `color.semantic.seat.pending` (Purple 800) | `pattern.seat.cross-hatch` (격자 무늬) | "결제 승인 대기 중 (선택 불가)" |
-| **판매 완료** | `color.semantic.seat.sold` (Gray 700) | `pattern.seat.x-mark` (X자 교차선) | "매진 (선택 불가)" |
+| 좌석 상태 | 무늬 | 화면이 아는 것 |
+| --- | --- | --- |
+| **선택 가능**(`available`) | 단색 | 고를 수 있다 |
+| **내 선택**(`mine`) | 체크 표시 | 내가 잡은 좌석이다 |
+| **다른 분 선택**(`held-by-others`) | 빗금 | 결제 중일 수 있어 다시 풀릴 수 있다 |
+| **판매 완료**(`sold`) | 격자 | 팔렸다. 처음 받은 전체 상태로는 홀드와 판매를 가르지 못해 이 모양으로 그린다 |
+| **판매하지 않음**(`unavailable`) | 점 | 처음부터 팔지 않는 좌석 |
+| **휠체어석**(`wheelchair`) | 아이콘 | 휠체어석 |
+| **방금 놓음**(`recently-released`) | 테두리만 | 내가 막 놓아 30초 동안 다시 못 잡는다 |
+
+화면 낭독기에는 Canvas 대신 좌석 목록(CMP-022)이 구역·열·번호·등급·값·상태를 읽어 준다.
 
 #### SEED 기본 팔레트 대비 보정 내역 (WCAG 1.4.3)
 SEED Design 3.0은 APCA(Lc 75) 기준을 적용하여 라이트 모드 텍스트 색상이 WCAG 2.2 AA 기준(4.5:1)에 미달하는 경우가 있었다. PEAKET은 모든 텍스트 색상을 검증하여 4.5:1 이상으로 상향 보정했다:
@@ -173,7 +139,7 @@ SEED Design 3.0은 APCA(Lc 75) 기준을 적용하여 라이트 모드 텍스트
    - 비동기 데이터 로딩 시 레이아웃 흔들림을 막기 위해 원본 형태의 스켈레톤(CMP-044)을 선점 표출한다.
    - 관제 콘솔의 20여 개 실시간 위젯은 개별 React `ErrorBoundary`로 격리되어, 특정 위젯의 렌더링 에러가 대시보드 전체를 마비시키지 않는다.
 4. **토스트 및 모달 포커스 트랩 (CMP-018, CMP-019, §3.4)**:
-   - 토스트는 단순 성공 피드백(5초 후 자동 소멸)에만 사용하며, 치명적 오류에는 토스트를 금지하고 인라인 에러나 다이얼로그를 쓴다.
+   - 토스트는 단순 성공 피드백(5초 후 자동 소멸)에만 사용하며, 큰 오류에는 토스트를 금지하고 인라인 에러나 다이얼로그를 쓴다.
    - 모달 활성화 시 배경 스크롤을 잠그고 초점을 모달 내부에 가두며, ESC 키로 즉시 닫힐 수 있도록 보장한다. 중첩 모달은 완전 금지된다([ADR-0066](../../adr/0066-screen-feedback-12-items.md)).
 5. **비가역적 중요 작업의 단계적 확인 (CMP-020, §3.5)**:
    - 예매 취소, 회원 탈퇴, 12개 운영 명령 하달 시 단순 '확인/취소' 확인창을 띄우지 않는다.
@@ -191,7 +157,7 @@ SEED Design 3.0은 APCA(Lc 75) 기준을 적용하여 라이트 모드 텍스트
 | --- | --- | --- | --- |
 | **디자인 토큰 수** | 최상위 그룹 11개, 토큰 총 218개 | tokens.json 단일 소스 관리 (색상 142개) | tokens.json |
 | **컴포넌트 수** | 총 83개 (순수 16, 확장 26, 전용 41) | SEED 3.0 토대 + 티케팅 도메인 특화 부품 | d2 §1.1, §2 |
-| **텍스트 명도 대비** | 본문 4.5:1 이상, 그래픽/대형 3.0:1 이상 | WCAG 2.2 AA 국제 접근성 표준 100% 충족 | d2 §5, NFR-020 |
+| **텍스트 명도 대비** | 본문 4.5:1 이상, 그래픽/대형 3.0:1 이상 | WCAG 2.2 AA. 예외는 비활성 요소뿐 | d2 §5, NFR-020 |
 | **반응형 중단점 (SEED)**| sm 480px, md 768px, lg 1280px, xl 1440px | SEED Design 토큰 기반 표준 반응형 뷰포트 | d2 §1 |
 | **최소 뷰포트 리플로우**| 폭 320 CSS px 수평 스크롤 0건 | 모바일 접근성 리플로우 기준 준수 | d2 §1, WCAG 1.4.10 |
 | **터치 타깃 최소 크기**| 모든 조작 24×24px, 모바일 주요 버튼 44×44px | 모바일 오터치 방지 및 포인터 타깃 기준 | d4 #5, WCAG 2.5.5 |
@@ -206,9 +172,9 @@ SEED Design 3.0은 APCA(Lc 75) 기준을 적용하여 라이트 모드 텍스트
 
 | 구분 | ID | 핵심 컴포넌트 및 명세 요약 |
 | --- | --- | --- |
-| **SEED 순수 (16)** | CMP-001 ~ 011, 013, 018, 019, 030, 044 | Button, Link, IconButton, TextField, TextArea, PasswordField, OTPField, PhoneField, ConsentCheckbox, Select/Radio, Toggle, Stepper, Toast, Dialog(Modal), Tabs, Skeleton. |
-| **SEED 확장 (26)** | CMP-012, 014 ~ 017, 020, 023, 028, 029, 031, 032, 040, 043, 045, 046, 050, 052, 055, 064 ~ 066, 068, 071 ~ 074 | FormErrorSummary, Countdown, QueuePanel, ProgressBar, NoticeBanner, DangerConfirm, SeatStatusBadge, TicketCard, RotatingQR, DataTable, StatTile, DeadlineBadge, EmptyState, ErrorState, PermissionDenied, ReorderList, DeviceSessionList, AccountLinkPrompt, ReauthPrompt, AppShell, RoundPicker, NotifyPermissionSheet, Carousel, ProductionCard, ReviewCard, ProductCard. |
-| **피켓 전용 (41)** | CMP-021, 022, 024 ~ 027, 033 ~ 039, 041, 042, 047 ~ 049, 051, 053, 054, 056 ~ 063, 067, 069, 070, 075 ~ 083 | SeatMap(Canvas), SeatList(접근성), PriceTierLegend, SeatSummary, SeatPicker, PaymentWidgetFrame, TimeSeriesChart, HeatmapGrid, Widget(관제), CommandCard, ApprovalStepper, DryRunPreview, AuditTimeline, ScanResult, CameraView, HumanCheckBox, ReportButton, ShuffleProofPanel, SeatMapEditorCanvas, DeviceApprovalPanel, RefundQuote, MergeSummary, AutoAssignPanel, SellerNotice, TransferOfferCard, ApprovalPanel, BulkRefundProgress, BankAccountForm, AppealForm, AddressForm, MediaUploader, RichTextEditor, ReportDialog, ImageUploader, SeatFillPanel, TemplatePicker, ScatterBrush, LinkGraph, CaseStatusBadge, ReplaySourceBadge, StepBaselineChart. |
+| **SEED 순수 (16)** | CMP-001, CMP-002, CMP-004, CMP-006, CMP-008, CMP-009, CMP-010, CMP-011, CMP-017, CMP-018, CMP-019, CMP-020, CMP-030, CMP-040, CMP-044, CMP-048 | Button, Link, TextField, PasswordField, PhoneField, ConsentCheckbox, Select, Toggle, NoticeBanner, Toast, Dialog, DangerConfirm, Tabs, DeadlineBadge, Skeleton, ReportButton |
+| **SEED 확장 (26)** | CMP-003, CMP-005, CMP-007, CMP-012, CMP-023, CMP-024, CMP-028, CMP-043, CMP-045, CMP-046, CMP-052, CMP-054, CMP-055, CMP-056, CMP-057, CMP-058, CMP-059, CMP-062, CMP-063, CMP-064, CMP-065, CMP-066, CMP-067, CMP-068, CMP-081, CMP-082 | IconButton, TextArea, OTPField, FormErrorSummary, SeatStatusBadge, PriceTierLegend, TicketCard, EmptyState, ErrorState, PermissionDenied, DeviceSessionList, RefundQuote, AccountLinkPrompt, MergeSummary, AutoAssignPanel, SellerNotice, TransferOfferCard, BankAccountForm, AppealForm, ReauthPrompt, AppShell, RoundPicker, AddressForm, NotifyPermissionSheet, CaseStatusBadge, ReplaySourceBadge |
+| **피켓 전용 (41)** | CMP-013, CMP-014, CMP-015, CMP-016, CMP-021, CMP-022, CMP-025, CMP-026, CMP-027, CMP-029, CMP-031, CMP-032, CMP-033, CMP-034, CMP-079, CMP-035, CMP-036, CMP-037, CMP-038, CMP-039, CMP-041, CMP-042, CMP-047, CMP-049, CMP-050, CMP-051, CMP-053, CMP-060, CMP-061, CMP-069, CMP-070, CMP-071, CMP-072, CMP-073, CMP-074, CMP-075, CMP-076, CMP-077, CMP-078, CMP-080, CMP-083 | Stepper, Countdown, QueuePanel, ProgressBar, SeatMap, SeatList, SeatSummary, SeatPicker, PaymentWidgetFrame, RotatingQR, DataTable, StatTile, TimeSeriesChart, HeatmapGrid, ScatterBrush, Widget, CommandCard, ApprovalStepper, DryRunPreview, AuditTimeline, ScanResult, CameraView, HumanCheckBox, ShuffleProofPanel, ReorderList, SeatMapEditorCanvas, DeviceApprovalPanel, ApprovalPanel, BulkRefundProgress, MediaUploader, RichTextEditor, Carousel, ProductionCard, ReviewCard, ProductCard, ReportDialog, ImageUploader, SeatFillPanel, TemplatePicker, LinkGraph, StepBaselineChart |
 | **관련 NFR/POL** | NFR-012, 019, 020, 024, POL-004, 006, 012, 013, 024, 033, 037 | 사용자 체감 CWV, 플랫폼 지원, 웹 접근성, 국제화, 정렬 고지, 홀드 TTL, 중개자 고지. |
 
 ---
@@ -226,6 +192,10 @@ SEED Design 3.0은 APCA(Lc 75) 기준을 적용하여 라이트 모드 텍스트
 - **채택한 결정**: 전체 SEED CSS 번들(gzip 42.2KiB)을 한 번에 싣지 않고, 화면별로 실제 사용되는 컴포넌트의 recipe CSS만 선별 적재한다. 엄격한 CSP 환경에서 동적 인라인 스타일이 차단되는 문제를 해결하기 위해 사전 컴파일된 CSS 레이어 순서를 확립한다.
 - **버린 대안**: 런타임 CSS-in-JS(Emotion, Styled-components) 도입(모바일 브라우저 JS 런타임 오버헤드가 급증하고 CSP nonce 주입 복잡도 증가).
 
+### 소비자 웹의 다크 모드 ([ADR-0495](../../adr/0495-footer-theme-toggle-preference.md))
+- **채택한 결정**: 처음에는 기기 설정을 따르고, 푸터의 스위치로 바꾸면 그 브라우저에 저장한다. 첫 그림 전에 저장한 값을 입혀 화면이 번쩍이지 않게 한다.
+- **버린 대안**: 늘 기기 설정만 따르기(밤에 밝은 화면을 원하는 사람이 바꿀 수 없다).
+
 ---
 
 ## 7. 경계와 범위
@@ -239,13 +209,13 @@ SEED Design 3.0은 APCA(Lc 75) 기준을 적용하여 라이트 모드 텍스트
 
 ---
 
-## 8. 5단 꼬리 질문 (Staff Engineer Interview Defense)
+## 8. 5단 꼬리 질문 (면접 답)
 
 ### Q1. "기존 오픈소스 디자인 시스템(SEED Design)이 있는데 왜 tokens.json을 거쳐 직접 빌드하는 파이프라인을 구축했습니까?"
-- **답변**: **'Canvas 그래픽 렌더러 및 Tailwind v4와의 멀티 플랫폼 동기화'** 때문입니다. 웹 UI 컴포넌트는 CSS 변수를 참조하면 되지만, 5만 석 좌석맵(CMP-021)과 파트너 좌석 에디터(CMP-051)는 성능을 위해 Canvas 2D 컨텍스트에서 구동되므로 CSS 변수를 직접 읽을 수 없습니다. 또한 유틸리티 스타일링을 위해 Tailwind v4 `@theme` 설정도 동시에 필요합니다. `tokens.json`을 단일 소스(SSOT)로 두고 Style Dictionary를 통해 CSS 변수, Tailwind 테마, TypeScript RGB 상수를 한 번에 빌드함으로써, 디자인 토큰 변경 시 Canvas 좌석맵과 웹 UI의 시각적 불일치가 발생하는 문제를 원천 방지했습니다.
+- **답변**: **'Canvas 그래픽 렌더러 및 Tailwind v4와의 멀티 플랫폼 동기화'** 때문입니다. 웹 UI 컴포넌트는 CSS 변수를 참조하면 되지만, 5만 석 좌석맵(CMP-021)과 파트너 좌석 에디터(CMP-051)는 성능을 위해 Canvas 2D 컨텍스트에서 구동되므로 CSS 변수를 직접 읽을 수 없습니다. 또한 유틸리티 스타일링을 위해 Tailwind v4 `@theme` 설정도 동시에 필요합니다. `tokens.json`을 단일 소스(SSOT)로 두고 Style Dictionary를 통해 CSS 변수, Tailwind 테마, TypeScript RGB 상수를 한 번에 빌드함으로써, 디자인 토큰 변경 시 Canvas 좌석맵과 웹 UI의 시각적 불일치가 발생하는 문제를 방지했습니다.
 
 ### Q2. "SEED Design 3.0의 기본 색상을 그대로 쓰지 않고 WCAG 2.2 AA로 진하게 오버라이드한 이유는 무엇입니까?"
-- **답변**: **'국제 웹 접근성 표준(WCAG 2.2 AA) 및 법적 준수 의무'** 때문입니다. SEED Design은 현대적 대비 지표인 APCA(Lc 75)를 기준으로 설계되어 있으나, 전 세계 공공 및 기업 시스템의 법적 접근성 인증 기준은 여전히 명도 대비 수치를 요구하는 WCAG 2.2 AA(일반 4.5:1, UI 3.0:1)입니다. SEED의 성공(Green 700, 3.96:1)이나 위험(Red 700, 3.76:1) 문구색을 그대로 사용하면 웹 접근성 평가 도구(axe-core)에서 치명적 위반으로 판정되어 NFR-020(위반 0건) 목표를 달성할 수 없습니다. 따라서 시맨틱 텍스트 토큰을 800번대(대비 5.6:1 이상)로 진하게 보정하여 두 표준을 모두 만족시켰습니다.
+- **답변**: **'우리가 정한 접근성 목표(WCAG 2.2 AA)'** 때문입니다. SEED Design은 현대적 대비 지표인 APCA(Lc 75)를 기준으로 설계되어 있으나, 우리 품질 목표(NFR-020)는 명도 대비 수치를 요구하는 WCAG 2.2 AA(본문 4.5:1, UI 3.0:1)입니다. SEED의 성공(Green 700, 3.96:1)이나 위험(Red 700, 3.76:1) 문구색을 그대로 사용하면 웹 접근성 평가 도구(axe-core)에서 큰 위반으로 판정되어 NFR-020(위반 0건) 목표를 달성할 수 없습니다. 따라서 시맨틱 텍스트 토큰을 800번대(대비 5.6:1 이상)로 진하게 보정하여 목표를 맞췄습니다.
 
 ### Q3. "비활성화된 버튼에 HTML `disabled` 속성을 쓰지 않고 `aria-disabled="true"`를 권장하는 접근성적 이유는 무엇입니까?"
 - **답변**: HTML `disabled` 속성이 부여된 버튼은 **브라우저의 포커스 트리에서 완전히 제거**되기 때문입니다. 시각 장애인이나 키보드 전용 사용자가 Tab 키로 화면을 탐색할 때 비활성 버튼은 아예 건너뛰어지므로, 사용자는 "이 화면에 예매 버튼이 아예 없다"고 인지하게 됩니다. 또한 포커스를 받을 수 없으므로 왜 비활성화되었는지(예: "로그인이 필요합니다", "매진되었습니다")를 알려주는 툴팁이나 설명 텍스트를 확인할 방법이 없습니다. 반면 `aria-disabled="true"`를 사용하면 키보드 포커스를 정상적으로 수신하고 `aria-describedby`를 통해 비활성 사유를 음성으로 안내받을 수 있어, 접근성과 사용자 경험을 모두 지킬 수 있습니다.
@@ -254,7 +224,7 @@ SEED Design 3.0은 APCA(Lc 75) 기준을 적용하여 라이트 모드 텍스트
 - **답변**: **'이모지 및 다국어 결합 문자의 글자 수 계산 왜곡 방지'** 때문입니다. JavaScript의 문자열 `.length`는 UTF-16 코드 유닛 단위로 길이를 측정합니다. 따라서 복합 이모지(예: 가족 이모지 👨‍👩‍👧‍👦)나 피부톤 결합 이모지는 눈에는 1글자로 보이지만 `.length`는 7~11에 달합니다. 사용자가 후기를 500자 작성할 때 이모지를 몇 개만 넣어도 글자 수 초과 에러가 발생하여 큰 불편을 초래합니다. `Intl.Segmenter`를 적용하여 브라우저가 인간의 시각적 문자 단위(Grapheme Cluster)로 1글자를 정확히 카운트하도록 구현했습니다.
 
 ### Q5. "모노레포 환경에서 `@peaket/ds` 패키지를 npm 외부 저장소에 배포(Publish)하지 않고 내부 패키지로만 유지하는 이유는 무엇입니까?"
-- **답변**: **오버엔지니어링 배제 및 즉각적인 원자적 변경(Atomic Changes) 보장** 때문입니다. 피켓의 디자인 시스템은 4개 앱(소비자, 파트너, 관제, 스캐너)만을 위해 맞춤 설계된 전용 시스템입니다. 외부 배포 파이프라인(시맨틱 버저닝, npm 퍼블리시, 인증 토큰 관리)을 구축하면 불필요한 배포 오버헤드가 발생하며, 토큰 수정 시 4개 앱에서 버전을 일일이 올려야 하는 파편화가 발생합니다. 모노레포의 `packages/ds`에서 `workspace:*` 의존성으로 직접 연결함으로써, 토큰 변경 PR 하나에서 4개 앱의 시각 회귀 테스트(Playwright)를 단일 커밋으로 원자적으로 검증할 수 있습니다.
+- **답변**: **오버엔지니어링 배제 및 즉각적인 원자적 변경(Atomic Changes) 보장** 때문입니다. 피켓의 디자인 시스템은 화면 앱 다섯만을 위해 맞춤 설계된 전용 시스템입니다. 외부 배포 파이프라인(시맨틱 버저닝, npm 퍼블리시, 인증 토큰 관리)을 구축하면 불필요한 배포 오버헤드가 발생하며, 토큰 수정 시 앱마다 버전을 일일이 올려야 하는 파편화가 발생합니다. 모노레포의 `packages/ds`에서 `workspace:*` 의존성으로 직접 연결함으로써, 토큰 변경 PR 하나에서 앱들의 시각 회귀 테스트(Playwright)를 단일 커밋으로 원자적으로 검증할 수 있습니다.
 
 ---
 
@@ -265,8 +235,8 @@ PEAKET의 83개 컴포넌트 분류 중 CMP-021(SeatMap Canvas)과 CMP-022(SeatL
 
 <details><summary>정답 및 해설</summary>
 
-Canvas 2D 엘리먼트는 순수 픽셀 그래픽이므로 **스크린 리더와 보조기기가 내부 좌석 요소를 전혀 인식할 수 없는 접근성 블랙홀**이기 때문이다.  
-따라서 Canvas 그래픽 렌더러(CMP-021)와 완벽히 동일한 상태를 공유하는 텍스트 기반의 ARIA 트리 목록 컴포넌트(CMP-022, SeatList)를 숨김 영역에 제공하여, 시각 장애인 관객도 키보드 방향키만으로 구역 $\rightarrow$ 열 $\rightarrow$ 좌석 번호를 탐색하고 예매를 완주할 수 있도록 보장(NFR-020)했다.
+Canvas 2D 엘리먼트는 순수 픽셀 그래픽이므로 **스크린 리더와 보조기기가 내부 좌석 요소를 전혀 인식할 수 없는 그림**이기 때문이다.  
+따라서 Canvas 그래픽 렌더러(CMP-021)와 동일한 상태를 공유하는 텍스트 기반의 ARIA 트리 목록 컴포넌트(CMP-022, SeatList)를 숨김 영역에 제공하여, 시각 장애인 관객도 키보드 방향키만으로 구역 $\rightarrow$ 열 $\rightarrow$ 좌석 번호를 탐색하고 예매를 마칠 수 있게 한다(NFR-020). 실제 낭독기로 끝까지 해 보는 수동 시험 가운데 iOS 몫은 기기를 구할 때까지 남아 있다([ADR-0237](../../adr/0237-ios-voiceover-manual-run-left-unexecuted.md)).
 
 </details>
 
@@ -276,7 +246,7 @@ SEED Design의 컴포넌트 CSS 전체를 번들링하지 않고 각 컴포넌�
 <details><summary>정답 및 해설</summary>
 
 **대기실 번들 크기 예산(CSS 10KB 미만)을 준수**하기 위함이다.  
-SEED의 전체 컴포넌트 CSS는 gzip 압축 시 약 42.2KiB에 달하여, 대기실(SCR-007, 008)에 통째로 싣게 되면 예산을 즉시 4배 이상 초과한다. 화면에서 실제로 사용하는 컴포넌트(Button, ProgressBar 등)의 recipe CSS만 선별하여 적재함으로써 대기실 CSS를 8KB 미만으로 경량화했다.
+SEED의 전체 컴포넌트 CSS는 gzip 압축 시 약 42.2KiB에 달하여, 대기실(SCR-007, 008)에 통째로 싣게 되면 예산을 즉시 4배 이상 초과한다. 화면에서 실제로 사용하는 컴포넌트(Button, ProgressBar 등)의 recipe CSS만 선별하여 적재함으로써 대기실 CSS를 10KB 예산 안에 둔다(목표 8KB).
 
 </details>
 
@@ -291,10 +261,10 @@ SEED의 전체 컴포넌트 CSS는 gzip 압축 시 약 42.2KiB에 달하여, 대
 </details>
 
 ### 문 4. 
-PEAKET의 브랜드 테마에서 관제 콘솔(SCR-028~032)은 다크 모드로 고정되고 게이트 스캐너 PWA(SCR-033~036)는 라이트 모드로 고정된 각각의 도메인 환경적 이유는 무엇인가?
+PEAKET의 브랜드 테마에서 관제 콘솔은 다크 모드로 시작하고 게이트 스캐너 PWA(SCR-033~036)는 라이트 모드로 고정된 각각의 도메인 환경적 이유는 무엇인가?
 
 <details><summary>정답 및 해설</summary>
 
-- **관제 콘솔**: 온세일 기간(70분) 동안 수십 개의 실시간 차트와 지표를 지속적으로 주시해야 하는 운영자의 **시각 피로도를 경감**시키고, 오류 발생 시 빨간색 경보의 시인성을 극대화하기 위해 다크 모드로 고정했다.
+- **관제 콘솔**: 온세일 기간(70분) 동안 수십 개의 실시간 차트와 지표를 지속적으로 주시해야 하는 운영자의 **시각 피로도를 경감**시키고, 오류 발생 시 빨간색 경보의 눈에 잘 띄게 하려고 다크로 시작한다. 고정은 아니다. 사용자가 자동·라이트로 바꿀 수 있고 창 폭과는 상관없다([ADR-0384](../../adr/0384-console-theme-independent-of-width-phone-grid.md)).
 - **게이트 스캐너 PWA**: 공연장 야외 게이트의 **강한 직사광선(햇빛) 환경에서도 높은 명도 대비를 확보**하여, 스태프가 스마트폰 화면의 QR 스캔 결과(초록 통과 / 빨강 거부)를 즉시 식별할 수 있도록 라이트 모드로 고정했다.
 </details>
