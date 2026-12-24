@@ -423,13 +423,28 @@ async function judgeIdentity(state: AuthState, policy: RolesPolicy, headers: Fas
 }
 
 /**
+ * 역할·스코프로 거절한 요청 줄에 부른 사람의 가명을 남긴다(docs/security/authz-matrix.md §2 7 '거절도 남긴다').
+ * 앞서는 통과한 뒤에만 넣어, 403 줄로는 누가 시도했는지 알 수 없었다. 401은 신원을 믿을 수 없어 넣지 않고, 통과한 요청에는 일이 늘지 않는다
+ */
+function identifyRejected(err: unknown, headers: FastifyRequest['headers']): void {
+  if (err instanceof UnauthorizedException) return;
+  const id = identityOf(headers);
+  if (id) requestContext()?.log.identify({ pid: id.pid, sessionId: id.sessionId, accountId: id.accountId });
+}
+
+/**
  * 칸막이 경로의 본문 전 신원 판정(W9-fix3 F5, docs/api/guidelines.md §7 '본문을 읽기 전의 차례' ①). 칸막이 자리를 잡기 전(onRequest)에 부른다.
  * 공용 가드와 같은 판정 함수를 쓰고 같은 오류를 던진다(401은 UnauthorizedException이라 부르는 쪽이 WWW-Authenticate를 단다). 역할 캐시를 쓰므로
  * 뒤의 가드(④)는 같은 세션을 identity에 다시 묻지 않는다. 허용 역할이 public뿐이면 아무것도 보지 않는다.
  * 기기 증명은 여기서 보지 못하므로 scanner_device를 허용한 경로의 신원 없는 요청은 통과시키고 ④의 가드·스캐너 가드에 맡긴다(가드보다 엄하게 거절하지 않는다)
  */
 export async function admitBeforeBody(state: AuthState, policy: RolesPolicy, headers: FastifyRequest['headers']): Promise<void> {
-  await judgeIdentity(state, policy, headers, policy.roles.includes('scanner_device'));
+  try {
+    await judgeIdentity(state, policy, headers, policy.roles.includes('scanner_device'));
+  } catch (err) {
+    identifyRejected(err, headers);
+    throw err;
+  }
 }
 
 /** 모든 요청에 거는 가드(전역). 순서: 신원 판정(judgeIdentity: 공개 → 신원 → 종료 세션 → 대상 → 스코프 → 관리 역할) → 멱등 키 → 구매 세션 요청 서명 → 경로 스키마 검사 실패 */
@@ -459,6 +474,7 @@ export class AuthGuard implements CanActivate {
       principal = await judgeIdentity(this.state, policy, request.headers, deviceOnly);
     } catch (err) {
       if (err instanceof UnauthorizedException) challenge();
+      identifyRejected(err, request.headers);
       throw err;
     }
     // 공개 작업이나 신원 없는 기기 증명 경로는 익명으로 통과(검사 실패만 낸다)
