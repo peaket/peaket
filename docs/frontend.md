@@ -1560,7 +1560,7 @@ object-src 'none'; base-uri 'none'; frame-ancestors 'none'
 
 **우리 문서가 싣는 같은 출처 스크립트**(2026-11-20, ADR-0326): 지금은 `/seed-color-mode.js`와 `/theme-preference.js` 둘이다. `apps/web/scripts/build-color-mode.mjs`가 `public/seed-color-mode.js`를 만든 뒤 같은 바이트의 SHA-256을 `sha256-<base64>` 꼴로 계산해 생성 파일 `apps/web/src/_app/theme/seed-color-mode-sri.ts`에 쓰고, `public/theme-preference.js`의 해시도 `apps/web/src/_app/theme/theme-preference-sri.ts`에 둔다(2026-12-19, 테마 선택 저장). 루트 문서(`apps/web/src/_app/layouts/RootDocument.tsx`)가 두 상수를 `integrity`로 싣는다. 실행할 때 파일을 읽지 않는다. `pnpm --filter @peaket/web color-mode --check`는 public 파일이 지금 SEED 판과 같은지, 생성 상수가 그 파일 해시와 같은지 보고, 다르거나 값이 비었으면 1로 끝난다.
 
-Next.js가 넣는 `/_next/static/` 덩어리는 같은 빌드가 만든 내용 주소(파일 이름에 해시가 든 주소)이고 빌드 SRI 표(`server/subresource-integrity-manifest.json`)에 해시가 있다. Next.js가 클라이언트 참조·화면 데이터·실행 중 `import()`가 넣는 태그에는 `integrity`를 달지 않으므로, 브라우저 `integrity`를 강제하지 않는 대신 CSP 시험 `[ASVS v5.0.0-3.6.1]`이 표 키와 받은 바이트 SHA-256을 대조한다. `/_next/` 태그에 `integrity`가 있으면 그 값도 표·바이트와 맞는지 본다. 외부 스크립트는 위 표의 결정대로 SRI를 걸지 못하고, 모든 HTML 태그에 브라우저 `integrity`를 강제하는 일은 앞 서버의 HTML 재작성 묶음으로 미룬다.
+Next.js가 넣는 `/_next/static/` 덩어리는 같은 빌드가 만든 내용 주소(파일 이름에 해시가 든 주소)이고 빌드 SRI 표(`server/subresource-integrity-manifest.json`)에 해시가 있다. 두 갈래로 나눠 지킨다(소유자 결정 2026-12-24, ADR-0547). ① **HTML 응답에 실린 태그**는 모두 `integrity`를 단다: Next.js가 달지 않는 클라이언트 참조 태그와 미리 받기 링크는 앞 서버(`apps/web/server/sri-tags.mjs`)가 그 표의 값으로 채운다. 요청 화면은 흘려 보내며 채우고, 표를 읽지 못하면 서버가 뜨지 않는다. ② **실행 중에 적재기가 넣는 조각**에는 Next.js가 `integrity`를 달 길을 주지 않으므로, 같은 빌드의 표에 있는 `/_next/static/` 경로만 된다. CSP 시험 `[ASVS v5.0.0-3.6.1]`이 ①의 태그에 `integrity`가 하나라도 없거나 ②가 다른 경로·옛 빌드이면 실패하고, 두 갈래 모두 받은 바이트 SHA-256을 표와 대조한다. 외부 스크립트는 위 표의 결정을 따른다. 우리 서버나 CDN 자체가 바뀌면 ②는 이 방법으로 잡지 못한다(남는 위험, ADR-0547).
 
 #### 5.14.3 출력·주소·메시지 규칙
 

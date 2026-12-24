@@ -14,6 +14,7 @@ import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { assertBuiltCacheConfig, assertCacheEnv, CACHE_BUILD_ENV, readBuildTag } from './cache-env.mjs';
 import { createCspHashServer, reactRuntimeScripts } from './csp-hash-server.mjs';
+import { readSriManifest } from './sri-tags.mjs';
 import { prepareStandalone, standaloneServerPath } from './standalone.mjs';
 
 // 공유 캐시 주소 확인이 맨 처음이다: PEAKET_ENV가 local·ci·demo가 아니면(운영으로 본다) PEAKET_WEB_CACHE_REDIS_URL이 없을 때
@@ -75,7 +76,16 @@ if (existsSync(standalone)) {
 await waitUp(`http://127.0.0.1:${inner}/`);
 
 // React 스트리밍 도우미 정의는 설치된 Next.js 실행 파일에서 읽는다(이 정의와 글자까지 같은 인라인 스크립트만 해시를 받는다)
-const server = createCspHashServer({ upstream: `http://127.0.0.1:${inner}`, runtime: reactRuntimeScripts(appDir) });
+// 빌드 SRI 표가 없으면 스크립트 태그에 integrity를 채울 수 없으므로 띄우지 않는다(ADR-0547)
+let sri;
+try {
+  sri = readSriManifest(resolve(appDir, dist));
+} catch (e) {
+  console.error(e instanceof Error ? e.message : String(e));
+  child?.kill();
+  process.exit(1);
+}
+const server = createCspHashServer({ upstream: `http://127.0.0.1:${inner}`, runtime: reactRuntimeScripts(appDir), sri });
 server.listen(port, values.host, () => console.log(`소비자 웹: http://${values.host}:${port} (안쪽 Next.js ${inner}, 캐시 화면 응답 때 해시)`));
 for (const sig of ['SIGINT', 'SIGTERM']) {
   process.on(sig, () => {

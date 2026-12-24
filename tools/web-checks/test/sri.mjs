@@ -1,6 +1,8 @@
 // BAT-172 같은 출처 스크립트의 SRI 판정(ASVS v5.0.0-3.6.1, ADR-0326, docs/frontend.md §5.14.2).
 // 브라우저·파일 없이 시험할 수 있게 순수 함수만 둔다(csp/web.spec.mjs가 쓰고 lib/sri.test.mjs가 본다).
 // - 우리 문서가 싣는 같은 출처 스크립트(/_next/ 밖): integrity가 sha256-… 꼴이고 받은 바이트 SHA-256과 같아야 한다.
+// - HTML 응답에 실린 태그(requireIntegrity)는 덩어리도 integrity가 있어야 하고, 실행 중 넣은 태그(judgeInserted)는 같은 빌드 표에 있는
+//   /_next/static/ 덩어리여야 한다(ADR-0547, 소유자 결정 2026-12-24).
 // - Next.js /_next/static/ 덩어리: 같은 빌드 SRI 표(subresource-integrity-manifest.json) 키가 있고 받은 바이트 SHA-256이 표와 같아야 한다.
 //   태그에 integrity가 있으면 그 값도 표와 같아야 한다(Next.js가 시작 덩어리에 다는 값).
 // - 다른 출처: 이 모듈은 가르기만 하고, 허용 출처 판정은 부르는 쪽이 정본 표(lib/canon.mjs)로 한다.
@@ -90,7 +92,8 @@ export function parseSriManifest(json) {
 /**
  * 같은 출처 태그 하나를 가른다. 다른 출처면 kind만 'foreign'이고 problems는 빈다(허용 출처는 부르는 쪽이 본다).
  * @param {{src: string, integrity?: string}} tag
- * @param {{origin: string, manifest: Map<string, string>, hashes?: Map<string, string | null>, compareBytes?: boolean}} ctx
+ * @param {{origin: string, manifest: Map<string, string>, hashes?: Map<string, string | null>, compareBytes?: boolean, requireIntegrity?: boolean}} ctx
+ *   requireIntegrity: HTML 응답에 실린 태그라 덩어리에도 integrity가 없으면 문제다.
  *   hashes: `scriptUrlOf().key` → 받은 바이트 SHA-256(못 받았으면 null).
  *   compareBytes=false: `/_next/static/` 덩어리의 바이트 대조를 생략한다(60초 한계, 감독 결정 5). 우리 것(/_next/ 밖)은 늘 대조한다.
  * @returns {{kind: 'own' | 'framework' | 'foreign', key: string | null, problems: string[]}}
@@ -114,6 +117,7 @@ export function judgeScript(tag, ctx) {
   if (!key.startsWith('static/')) problems.push(`${here.pathname}: /_next/ 밑이지만 /_next/static/이 아니다`);
   const want = ctx.manifest.get(key);
   if (!want) problems.push(`${here.pathname}: 빌드 SRI 표에 키가 없다(${key})`);
+  if (ctx.requireIntegrity && !integrity) problems.push(`${here.pathname}: HTML에 실린 덩어리에 integrity가 없다`);
   if (integrity && !isSriSha256(integrity)) problems.push(`${here.pathname}: integrity가 sha256-… 꼴이 아니다(값: ${integrity})`);
   if (isSriSha256(integrity) && want && integrity !== want) problems.push(`${here.pathname}: 태그 integrity ${integrity}가 SRI 표 ${want}와 다르다`);
   if (ctx.compareBytes !== false) {
@@ -151,4 +155,26 @@ export function judgeScripts(tags, ctx) {
   const keys = new Set(framework.map((t) => t.key).filter(Boolean));
   if (keys.size === 0) problems.push('/_next/static/ 덩어리의 SRI 표 키를 하나도 보지 못했다(빈 결과)');
   return { problems, own, framework, foreign, keys };
+}
+
+/**
+ * 실행 중에 적재기가 넣은 태그(DOM에는 있고 응답 HTML에는 없는 같은 출처 태그)를 가른다. 같은 빌드 표에 있는 `/_next/static/` 덩어리만 된다.
+ * 우리 문서가 싣는 스크립트(/_next/ 밖)는 HTML에만 있으므로, 나중에 넣은 것이면 integrity가 있어도 문제다.
+ * @param {Array<{src: string, integrity?: string}>} rawTags 응답 HTML의 태그
+ * @param {Array<{src: string, integrity?: string}>} domTags DOM의 태그
+ * @param {{origin: string, manifest: Map<string, string>, hashes?: Map<string, string | null>, compareBytes?: boolean}} ctx
+ * @returns {{problems: string[], inserted: Array<{src: string, integrity?: string}>}}
+ */
+export function judgeInserted(rawTags, domTags, ctx) {
+  const inHtml = new Set(rawTags.map((t) => scriptUrlOf(t.src, ctx.origin).key));
+  const inserted = domTags.filter((t) => {
+    const url = scriptUrlOf(t.src, ctx.origin);
+    return url.origin === ctx.origin && !inHtml.has(url.key);
+  });
+  const problems = inserted.flatMap((tag) => {
+    const verdict = judgeScript(tag, ctx);
+    if (verdict.kind === 'own') return [`${scriptUrlOf(tag.src, ctx.origin).pathname}: 실행 중 넣은 스크립트가 /_next/static/ 밖이다`];
+    return verdict.problems;
+  });
+  return { problems, inserted };
 }

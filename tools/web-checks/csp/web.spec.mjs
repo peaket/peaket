@@ -15,7 +15,7 @@ import { renderCsp } from '../../../packages/config/headers/security-headers.mjs
 import { HOST, MOCK_API } from '../seed-css/apps.mjs';
 import { WEB_BASE, WEB_BUILD_DIR, stubFanApi } from './pages.mjs';
 import { loadExternalScriptHosts } from '../lib/canon.mjs';
-import { integrityOfBytes, judgeScripts, manifestKeyOf, parseSriManifest, scriptTagsFromHtml, scriptUrlOf } from '../test/sri.mjs';
+import { integrityOfBytes, judgeInserted, judgeScripts, manifestKeyOf, parseSriManifest, scriptTagsFromHtml, scriptUrlOf } from '../test/sri.mjs';
 
 // 팬 API는 일시 장애(503)로 답한다(없는 주소로 요청을 내보내지 않는다, pages.mjs)
 test.beforeEach(({ page }) => stubFanApi(page));
@@ -142,7 +142,7 @@ test.describe('FE-T35 (request) 묶음: 정적 셸 없음·응답마다 nonce', 
 
 test.describe('FE-T30 style 속성과 nonce 없는 요소(ADR-0111)', () => {
   // CIFIXWEB ④(계획 docs/review/plans/CIFIX-web-2026-12-07.md 3절 D): 시험이 만든 두 문맥은 beforeEach의 page 대역을 받지 않는다. 문맥마다 팬 API 대역
-  // (503, 서비스 워커 요청까지)을 걸고, networkidle 대신 화면이 그 응답에 따른 끝 상태(계정·기기·현장 스캐너 목록 실패 안내)를 그린 뒤에 잰다.
+  // (503, 서비스 워커 요청까지)을 걸고, networkidle 대신 화면이 그 응답에 따른 끝 상태(계정·기기 목록 실패 안내)를 그린 뒤에 잰다.
   // 클라이언트가 늦게 그린 style 속성 요소가 한쪽 문맥에만 있는 흔들림을 없앤다(비교 대상과 단언은 그대로)
   test('FE-T30 서버가 그린 style 속성은 CSP를 켠 것과 끈 것의 계산된 스타일이 같고 style-src-attr 위반이 0이다(CIFIXWEB ④)', async ({ browser }) => {
     const path = '/my/settings';
@@ -152,8 +152,8 @@ test.describe('FE-T30 style 속성과 nonce 없는 요소(ADR-0111)', () => {
       const violations = await trackViolations(page);
       await page.goto(`${WEB_BASE}${path}`);
       // 조건 기다림의 한도: 이 PC의 WebKit은 바쁠 때 첫 화면 덩어리를 받는 데만 2~5초가 걸렸다(설정 기본 5초를 넘긴 1/30). 앞의 networkidle도
-      // 탐색 한도까지 기다렸으므로 이 단언 셋에만 15초를 둔다. 끝 상태가 오면 바로 지나가고, 끝내 안 오면 실패다
-      for (const done of ['계정 정보를 불러오지 못했습니다', '로그인한 기기를 불러오지 못했습니다', '현장 스캐너 세션을 불러오지 못했습니다']) {
+      // 탐색 한도까지 기다렸으므로 이 단언 둘에만 15초를 둔다. 끝 상태가 오면 바로 지나가고, 끝내 안 오면 실패다
+      for (const done of ['계정 정보를 불러오지 못했습니다', '로그인한 기기를 불러오지 못했습니다']) {
         await expect(page.getByText(done, { exact: true }), `${path} 끝 상태 '${done}'를 그리지 않았다`).toBeVisible({ timeout: 15_000 });
       }
       const out = await page.evaluate(() =>
@@ -357,7 +357,7 @@ test.describe('SRI 값과 소스 맵 링크(HOT-291 숨김 소스 맵)', () => {
 test.describe('외부 스크립트 출처와 SRI(ASVS 3.6.1, docs/frontend.md §5.14.2)', () => {
   const PAGES = [`/events/${DETAIL_EVENT}`, `/queue/${EVENT}/verify`, `/booking/${EVENT}/checkout`];
   for (const path of PAGES) {
-    test(`[ASVS v5.0.0-3.6.1] ${path}: 다른 출처는 표의 출처뿐이고, 우리가 싣는 같은 출처 스크립트에는 integrity가 있으며, 빌드 덩어리는 SRI 표와 바이트가 같다`, async ({ page, request }) => {
+    test(`[ASVS v5.0.0-3.6.1] ${path}: 다른 출처는 표의 출처뿐이고, HTML에 실린 같은 출처 스크립트에는 모두 integrity가 있으며, 실행 중 넣은 것은 같은 빌드의 /_next/static/ 덩어리뿐이다`, async ({ page, request }) => {
       // 응답 HTML과 DOM을 세고 같은 출처 파일을 한 번씩 받는다. 바이트 대조에 60초를 넘기면 표 키 대조만 남긴다(감독 결정 5)
       test.setTimeout(180_000);
       const manifest = parseSriManifest(JSON.parse(readFileSync(SRI_MANIFEST_FILE, 'utf8')));
@@ -366,7 +366,8 @@ test.describe('외부 스크립트 출처와 SRI(ASVS 3.6.1, docs/frontend.md §
       const allowed = loadExternalScriptHosts();
       const requested = [];
       page.on('request', (r) => {
-        if (r.resourceType() === 'script') requested.push(r.url());
+        // 삽입 지도(오픈스트리트맵) 같은 다른 출처 프레임의 스크립트는 그 프레임 문서의 것이고 우리 화면에서 돌지 않는다. 프레임 출처는 CSP frame-src가 막는다
+        if (r.resourceType() === 'script' && r.frame() === page.mainFrame()) requested.push(r.url());
       });
       const res = await page.goto(`${WEB_BASE}${path}`, { waitUntil: 'networkidle' });
       expect(res?.status(), path).toBeLessThan(400);
@@ -379,10 +380,24 @@ test.describe('외부 스크립트 출처와 SRI(ASVS 3.6.1, docs/frontend.md §
       const sameTags = [...rawTags, ...domTags].filter((t) => scriptUrlOf(t.src, WEB_BASE).origin === origin);
       const { hashes, compareBytes } = await hashReceivedScripts(request, sameTags);
 
-      const raw = judgeScripts(rawTags, { origin, manifest, hashes, compareBytes });
+      const raw = judgeScripts(rawTags, { origin, manifest, hashes, compareBytes, requireIntegrity: true });
       const dom = judgeScripts(domTags, { origin, manifest, hashes, compareBytes });
       expect(raw.problems, `${path} 응답 HTML`).toEqual([]);
       expect(dom.problems, `${path} DOM`).toEqual([]);
+      const inserted = judgeInserted(rawTags, domTags, { origin, manifest, hashes, compareBytes });
+      expect(inserted.problems, `${path} 실행 중 넣은 스크립트`).toEqual([]);
+
+      // 일부러 틀리게 해서 검사가 잡는지 본다: integrity를 뺀 태그, 다른 경로의 조각, 이 빌드 표에 없는(옛 빌드) 조각
+      const strip = rawTags.findIndex((t) => scriptUrlOf(t.src, WEB_BASE).pathname.startsWith('/_next/static/'));
+      const stripped = rawTags.map((t, i) => (i === strip ? { ...t, integrity: '' } : t));
+      expect(judgeScripts(stripped, { origin, manifest, hashes, compareBytes, requireIntegrity: true }).problems.join('\n')).toMatch(/HTML에 실린 덩어리에 integrity가 없다/);
+      await page.evaluate(() => {
+        for (const src of ['/other/late.js', '/_next/static/chunks/0ldbu1ld.js']) document.head.append(Object.assign(document.createElement('script'), { src }));
+      });
+      const later = await page.evaluate(() => [...document.querySelectorAll('script[src]')].map((s) => ({ src: s.src, integrity: s.getAttribute('integrity') ?? '' })));
+      const caught = judgeInserted(rawTags, later, { origin, manifest, hashes, compareBytes }).problems.join('\n');
+      expect(caught).toMatch(/\/other\/late\.js: 실행 중 넣은 스크립트가 \/_next\/static\/ 밖이다/);
+      expect(caught).toMatch(/0ldbu1ld\.js: 빌드 SRI 표에 키가 없다/);
 
       // 우리 문서가 직접 싣는 /seed-color-mode.js는 응답 HTML·DOM에 있고, integrity가 public 파일 바이트 SHA-256과 같다
       const seedTags = sameTags.filter((t) => scriptUrlOf(t.src, WEB_BASE).pathname === '/seed-color-mode.js');
@@ -394,10 +409,54 @@ test.describe('외부 스크립트 출처와 SRI(ASVS 3.6.1, docs/frontend.md §
 
       const urls = new Set(sameTags.map((t) => scriptUrlOf(t.src, WEB_BASE).key));
       console.log(
-        `BAT-172 ${path}: 같은 출처 ${urls.size}개(우리 것 ${raw.own.length}·덩어리 ${raw.framework.length}, DOM 우리 것 ${dom.own.length}·덩어리 ${dom.framework.length}), 받은 바이트 ${hashes.size}개, 본 표 키 ${new Set([...raw.keys, ...dom.keys]).size}개${compareBytes ? '' : ' (60초 한계: 표 키 대조만)'}`,
+        `BAT-172 ${path}: 같은 출처 ${urls.size}개(우리 것 ${raw.own.length}·덩어리 ${raw.framework.length}, DOM 우리 것 ${dom.own.length}·덩어리 ${dom.framework.length}), 받은 바이트 ${hashes.size}개, 실행 중 넣은 것 ${inserted.inserted.length}개, 본 표 키 ${new Set([...raw.keys, ...dom.keys]).size}개${compareBytes ? '' : ' (60초 한계: 표 키 대조만)'}`,
       );
     });
   }
+
+  test('[ASVS v5.0.0-3.6.1] HTML에 실린 덩어리의 바이트가 바뀌면 브라우저가 실행하지 않는다', async ({ page, request }) => {
+    const path = `/booking/${EVENT}/checkout`;
+    const tags = scriptTagsFromHtml(await (await request.get(`${WEB_BASE}${path}`)).text());
+    const chunk = tags.find((t) => scriptUrlOf(t.src, WEB_BASE).pathname.startsWith('/_next/static/'));
+    const { pathname } = scriptUrlOf(chunk.src, WEB_BASE);
+    await page.route((u) => u.pathname === pathname, async (route) => {
+      const res = await route.fetch();
+      await route.fulfill({ response: res, body: `window.__tampered = true;${await res.text()}` });
+    });
+    await page.addInitScript(() => {
+      window.__failed = [];
+      addEventListener('error', (e) => e.target instanceof HTMLScriptElement && window.__failed.push(new URL(e.target.src).pathname), true);
+    });
+    await page.goto(`${WEB_BASE}${path}`, { waitUntil: 'load' });
+    expect(await page.evaluate(() => window.__failed)).toContain(pathname);
+    expect(await page.evaluate(() => window.__tampered)).toBeUndefined();
+  });
+
+  test('[ASVS v5.0.0-3.6.1] CSP script-src가 다른 출처 스크립트를 막는다: 캐시 화면은 실행 중 넣은 것까지, 요청 화면은 HTML에 끼운 것', async ({ page }) => {
+    const evil = 'https://evil.example/late.js';
+    const ran = [];
+    await page.route('https://evil.example/**', (route) => {
+      ran.push(route.request().url());
+      return route.fulfill({ contentType: 'text/javascript', body: 'window.__evil = true' });
+    });
+    const violations = await trackViolations(page);
+    const blocked = async () => (await violations()).filter((v) => v.disposition === 'enforce' && v.directive === 'script-src-elem' && v.blocked.startsWith('https://evil.example'));
+
+    await page.goto(`${WEB_BASE}/events/${DETAIL_EVENT}`, { waitUntil: 'networkidle' });
+    await page.evaluate((src) => new Promise((done) => document.head.append(Object.assign(document.createElement('script'), { src, onload: done, onerror: done }))), evil);
+    expect((await blocked()).length, '캐시 화면').toBeGreaterThan(0);
+
+    // 요청 화면은 'strict-dynamic'이라, 이미 믿은 스크립트가 실행 중에 만든 태그는 출처로 막지 않는다(ADR-0547 '남는 위험'). HTML에 끼운 태그는 nonce가 없어 막힌다
+    const checkout = `${WEB_BASE}/booking/${EVENT}/checkout`;
+    await page.route(checkout, async (route) => {
+      const res = await route.fetch();
+      return fulfillHtml(route, res, (await res.text()).replace('</body>', `<script src="${evil}"></script></body>`));
+    });
+    await page.goto(checkout, { waitUntil: 'networkidle' });
+    expect((await blocked()).length, '요청 화면').toBeGreaterThan(0);
+    expect(ran).toEqual([]);
+    expect(await page.evaluate(() => window.__evil)).toBeUndefined();
+  });
 });
 
 // BAT-177-r2 T8(리뷰 RV-02, ADR-0359): 진짜 Next.js(운영 빌드) 앞의 앞 서버가 정적 덩어리에만 손님 압축 요청을 넘긴다.

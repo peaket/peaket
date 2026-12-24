@@ -6,6 +6,7 @@ import {
   SRI_SHA256_PATTERN,
   integrityOfBytes,
   isSriSha256,
+  judgeInserted,
   judgeScript,
   judgeScripts,
   manifestKeyOf,
@@ -151,4 +152,22 @@ test('BAT-172 통과: 우리 것 하나와 덩어리 하나가 형식·표·바�
   assert.equal(judged.framework.length, 1);
   assert.equal(judged.foreign.length, 1);
   assert.deepEqual([...judged.keys], ['static/chunks/a.js']);
+});
+
+test('[ASVS v5.0.0-3.6.1] HTML에 실린 덩어리는 integrity가 없으면 실패다(ADR-0547)', () => {
+  const tags = [{ src: '/seed-color-mode.js', integrity: OWN }, { src: '/_next/static/chunks/a.js', integrity: '' }];
+  assert.deepEqual(judgeScripts(tags, context()).problems, [], '실행 중 넣은 태그는 integrity 없이도 된다');
+  assert.match(judgeScripts(tags, context({ requireIntegrity: true })).problems.join('\n'), /a\.js: HTML에 실린 덩어리에 integrity가 없다/);
+});
+
+test('[ASVS v5.0.0-3.6.1] 실행 중 넣은 태그는 같은 빌드 표에 있는 /_next/static/ 덩어리만 된다(ADR-0547)', () => {
+  const raw = [{ src: '/seed-color-mode.js', integrity: OWN }];
+  const judge = (src, integrity = '') => judgeInserted(raw, [...raw, { src: ORIGIN + src, integrity }], context());
+  assert.deepEqual(judge('/_next/static/chunks/a.js?dpl=v1').problems, []);
+  assert.equal(judge('/_next/static/chunks/a.js').inserted.length, 1);
+  assert.match(judge('/late.js', OWN).problems.join('\n'), /\/_next\/static\/ 밖이다/);
+  assert.match(judge('/_next/static/chunks/old.js').problems.join('\n'), /표에 키가 없다/);
+  assert.match(judge('/_next/image/a.js').problems.join('\n'), /\/_next\/static\/이 아니다/);
+  const changed = context({ hashes: new Map([[`${ORIGIN}/_next/static/chunks/a.js`, integrityOfBytes('바뀐 것')]]) });
+  assert.match(judgeInserted(raw, [{ src: '/_next/static/chunks/a.js' }], changed).problems.join('\n'), /받은 바이트/);
 });

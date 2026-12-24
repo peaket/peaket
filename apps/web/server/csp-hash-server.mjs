@@ -11,6 +11,7 @@
 //   React 스트리밍 도우미 정의는 설치된 Next.js 운영 실행 파일에서 글자 그대로 읽은 것(reactRuntimeScripts)과 같아야 한다.
 // - 해시는 압축 전 본문으로 내므로 HTML이 될 수 있는 요청은 위 서버(Next.js)에 압축하지 말라고 보낸다(압축은 CDN이 한다).
 //   HTML이 될 수 없는 `/_next/static/` 요청만 손님의 accept-encoding을 넘긴다(ADR-0359, upstreamAcceptEncoding).
+// - 실은 `/_next/static/` 스크립트 태그에 빌드 SRI 표의 integrity를 채운다(ADR-0547, sri-tags.mjs). 요청 화면은 모으지 않고 흘려 보내며 채운다.
 // - 노드 기본 모듈만 쓴다(운영 이미지에서 Next.js standalone 서버 앞에 그대로 둔다).
 import { createHash } from 'node:crypto';
 import { readdirSync, readFileSync } from 'node:fs';
@@ -20,6 +21,7 @@ import { dirname, join } from 'node:path';
 import { pipeline } from 'node:stream';
 import { fileURLToPath } from 'node:url';
 import { CSP_TEMPLATE_HEADER, HASH_SENTINEL } from './csp-template.mjs';
+import { addIntegrity, integrityStream } from './sri-tags.mjs';
 
 export { CSP_TEMPLATE_HEADER, HASH_SENTINEL };
 
@@ -212,9 +214,10 @@ export function upstreamAcceptEncoding(req) {
 }
 
 /**
- * @param {{ upstream: string, runtime?: string[] }} o upstream: Next.js 서버 주소(예: http://127.0.0.1:3001). runtime: reactRuntimeScripts 결과
+ * @param {{ upstream: string, runtime?: string[], sri?: Map<string, string> }} o upstream: Next.js 서버 주소(예: http://127.0.0.1:3001). runtime: reactRuntimeScripts 결과.
+ *   sri: readSriManifest 결과(빌드 SRI 표). start.mjs는 늘 넘긴다
  */
-export function createCspHashServer({ upstream, runtime = [] }) {
+export function createCspHashServer({ upstream, runtime = [], sri = new Map() }) {
   const base = new URL(upstream);
   return createServer((req, res) => {
     let current = null;
@@ -239,8 +242,13 @@ export function createCspHashServer({ upstream, runtime = [] }) {
         const html = /^text\/html\b/i.test(String(ur.headers['content-type'] ?? ''));
         if (typeof template !== 'string' || !html || req.method === 'HEAD' || ur.statusCode === 304) {
           // 틀이 없으면 그대로, 틀이 있어도 HTML 본문이 없거나(304·HEAD) HTML이 아니면(화면 데이터 RSC 등) CSP 안쪽 머리만 뺀다
-          res.writeHead(ur.statusCode ?? 502, typeof template === 'string' ? copyHeaders(ur.headers, CSP_INTERNAL) : ur.headers);
-          pipeline(ur, res, () => {});
+          // 압축되지 않은 HTML은 스크립트 태그에 integrity를 채우므로 길이가 달라진다(HEAD도 GET과 같은 머리를 낸다)
+          const encodedBody = Boolean(ur.headers['content-encoding']) && ur.headers['content-encoding'] !== 'identity';
+          const fillTags = html && !encodedBody && ur.statusCode !== 304;
+          const drop = [...(typeof template === 'string' ? CSP_INTERNAL : []), ...(fillTags ? ['content-length'] : [])];
+          res.writeHead(ur.statusCode ?? 502, drop.length ? copyHeaders(ur.headers, drop) : ur.headers);
+          if (fillTags && req.method !== 'HEAD') pipeline(ur, integrityStream(sri), res, () => {});
+          else pipeline(ur, res, () => {});
           return;
         }
         const chunks = [];
@@ -259,14 +267,16 @@ export function createCspHashServer({ upstream, runtime = [] }) {
             const out = copyHeaders(ur.headers, [...CSP_INTERNAL, 'content-length']);
             out['content-security-policy'] = fill(template, []);
             res.writeHead(ur.statusCode ?? 200, out);
-            for (const x of chunks) res.write(x);
+            const sink = encoded ? res : integrityStream(sri);
+            for (const x of chunks) sink.write(x);
             chunks.length = 0;
-            pipeline(ur, res, () => {});
+            if (encoded) pipeline(ur, res, () => {});
+            else pipeline(ur, sink, res, () => {});
           }
         };
         const onEnd = () => {
           if (streaming) return;
-          const body = Buffer.concat(chunks);
+          const body = Buffer.from(addIntegrity(Buffer.concat(chunks).toString('latin1'), sri), 'latin1');
           const text = body.toString('utf8');
           const out = copyHeaders(ur.headers, [...CSP_INTERNAL, 'content-length', 'transfer-encoding']);
           out['content-security-policy'] = fill(template, inlineScriptHashes(text, runtime));
