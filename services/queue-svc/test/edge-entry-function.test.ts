@@ -77,7 +77,7 @@ describe('엣지 진입 함수(Q-T65)', () => {
     expect(reads).toEqual([]);
   });
 
-  test('[Q-T65] 매진표시가켜지고_만료전이면_원본에보내지않고410이다', async () => {
+  test('Q-T65 ① [ASVS v5.0.0-3.4.1] [ASVS v5.0.0-3.4.4] 매진표시가켜지고_만료전이면_원본에보내지않고410이다', async () => {
     const data = { [`sale:${E}`]: JSON.stringify({ soldOut: true, version: 3, expireAtMs: NOW + 1 }) };
     const r = plain<R>(await load(data, NOW)(event()));
     expect(r.statusCode).toBe(410);
@@ -85,6 +85,8 @@ describe('엣지 진입 함수(Q-T65)', () => {
     expect(r.headers['content-type']!.value).toBe('application/problem+json');
     expect(r.headers['cache-control']!.value).toBe('no-store');
     expect(r.headers['x-content-type-options']!.value).toBe('nosniff');
+    // 함수가 직접 만든 답에는 배포의 응답 헤더 정책이 붙는다고 기대지 않는다(asvs/queue-admission.md 3.4.1)
+    expect(r.headers['strict-transport-security']!.value).toBe('max-age=31536000; includeSubDomains');
     expect(r.headers['access-control-allow-credentials']!.value).toBe('true');
   });
 
@@ -95,7 +97,7 @@ describe('엣지 진입 함수(Q-T65)', () => {
     }
   });
 
-  test('[ASVS v5.0.0-16.5.2] [Q-T65] 저장소읽기가실패하면_그기능만건너뛰고원본으로보낸다', async () => {
+  test('[ASVS v5.0.0-16.5.2] Q-T65 ② 저장소읽기가실패하면_그기능만건너뛰고원본으로보낸다', async () => {
     for (const k of [`sale:${E}`, 'mode:entry', 'arr:cur', 'arr:key:k1']) {
       const e = event();
       const r = await load({ ...KVS, [`sale:${E}`]: JSON.stringify({ soldOut: false, version: 1, expireAtMs: NOW + 1 }) }, NOW, { fail: (x) => x === k })(e);
@@ -114,10 +116,11 @@ describe('엣지 진입 함수(Q-T65)', () => {
     }
   });
 
-  test('[ASVS v5.0.0-3.3.1] [Q-T16] [Q-T65] Degraded이고쿠키가없으면_queue-svc가받는쿠키와_0~15초Retry-After의503을바로낸다', async () => {
+  test('[ASVS v5.0.0-3.3.1] [Q-T16] Q-T65 ③ Degraded이고쿠키가없으면_queue-svc가받는쿠키와_0~15초Retry-After의503을바로낸다', async () => {
     const r = plain<R>(await load(KVS, NOW, { random: 0.99 })(event()));
     expect(r.statusCode).toBe(503);
     expect(r.headers['retry-after']!.value).toBe('15');
+    expect(r.headers['strict-transport-security']!.value).toBe('max-age=31536000; includeSubDomains');
     expect(plain<R>(await load(KVS, NOW, { random: 0 })(event())).headers['retry-after']!.value).toBe('0');
     expect(JSON.parse(r.body.data)).toMatchObject({ type: 'https://peaket.example/problems/dependency-unavailable', status: 503 });
     const c = r.cookies!['__Host-peaket_arr']!;
@@ -129,7 +132,7 @@ describe('엣지 진입 함수(Q-T65)', () => {
     expect(claims).toEqual({ kid: 'k1', e: E, t: NOW, rid: REQ, sid: SID });
   });
 
-  test('[Q-T65] Degraded이고쿠키가맞으면_원본으로보내고_옛kid로서명한쿠키도받는다', async () => {
+  test('Q-T65 ③ Degraded이고쿠키가맞으면_원본으로보내고_옛kid로서명한쿠키도받는다', async () => {
     const ok = event(withCookie(signed({ t: NOW - 3_000 })));
     expect(await load(KVS, NOW)(ok)).toBe(ok.request);
     // 키를 교체한 뒤에도 그 kid로 서명한 쿠키는 그대로 받는다
@@ -138,7 +141,7 @@ describe('엣지 진입 함수(Q-T65)', () => {
     expect(await load(rotated, NOW)(old)).toBe(old.request);
   });
 
-  test('[Q-T29] [Q-T65] 쿠키가틀리면_새쿠키의503을낸다(위조·다른sid·다른회차·10분지남·미래시각·모르는kid)', async () => {
+  test('[Q-T29] Q-T65 ③ 쿠키가틀리면_새쿠키의503을낸다(위조·다른sid·다른회차·10분지남·미래시각·모르는kid)', async () => {
     const cases: Record<string, string> = {
       위조: signed({ key: 'x'.repeat(43) }),
       '다른 sid': signed({ sid: 'other' }),
@@ -155,7 +158,7 @@ describe('엣지 진입 함수(Q-T65)', () => {
     }
   });
 
-  test('[Q-T65] sid를읽지못하면_서명없이원본으로보낸다(게이트웨이가401로끝낸다)', async () => {
+  test('Q-T65 ④ sid를읽지못하면_서명없이원본으로보낸다(게이트웨이가401로끝낸다)', async () => {
     const samples: Record<string, { value: string }>[] = [{}, { '__Secure-peaket_at': { value: 'not-a-jwt' } }, { '__Secure-peaket_at': { value: `h.${Buffer.from('{"sub":"x"}').toString('base64url')}.s` } }];
     for (const cookies of samples) {
       const e = event({ cookies });
@@ -188,7 +191,7 @@ describe('엣지 진입 함수(Q-T65)', () => {
     expect(await load(data, NOW)(bad)).toBe(bad.request);
   });
 
-  test('[Q-T65] 서명없이원본으로보내면_표시머리를달고_바깥이보낸같은머리는지운다', async () => {
+  test('Q-T65 ④⑤ 서명없이원본으로보내면_표시머리를달고_바깥이보낸같은머리는지운다', async () => {
     const off = event();
     (off.request.headers as Record<string, { value: string }>)['x-peaket-arrival'] = { value: 'unsigned' };
     const r0 = (await load({}, NOW)(off)) as typeof off.request;
@@ -214,7 +217,7 @@ describe('엣지 진입 함수(Q-T65)', () => {
     expect(SRC).not.toMatch(/console\.log/);
   });
 
-  test('[Q-T65] 함수원문은_10KB이하이고_런타임이받지않는문법을쓰지않는다', () => {
+  test('Q-T65 ④⑤ 함수원문은_10KB이하이고_런타임이받지않는문법을쓰지않는다', () => {
     expect(statSync(FILE).size).toBeLessThanOrEqual(10_240);
     // 런타임 2.0이 받지 않는 것: 선택 연결·널 병합·클래스·동적 평가·타이머·await의 쓰임(async 함수 안에서만, handler 하나만 async)
     expect(SRC).not.toMatch(/\?\.|\?\?|\bclass\b|\beval\b|new Function|setTimeout/);

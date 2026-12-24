@@ -26,6 +26,7 @@ function problem(status, type, title, retryAfter, cookie) {
   var headers = {
     'content-type': { value: 'application/problem+json' },
     'cache-control': { value: 'no-store' },
+    'strict-transport-security': { value: 'max-age=31536000; includeSubDomains' },
     'x-content-type-options': { value: 'nosniff' },
     'access-control-allow-origin': { value: WEB_ORIGIN },
     'access-control-allow-credentials': { value: 'true' },
