@@ -59,6 +59,8 @@ export interface InvestigationsModuleDeps {
   readonly evidenceServices?: { readonly evidence: EvidenceBundles; readonly posts: ExternalPosts };
   /** F-04-16 조사 원천 리플레이 파일. 실제 ClickHouse inv 연결 전에는 없고, 없으면 닫힌 대역(410)을 쓴다 */
   readonly replay?: InvestigationReplaySource;
+  /** 관제 콘솔 화면의 출처(PEAKET_OPS_CONSOLE_ORIGIN, ADR-0544). 없으면 파일 받기는 같은 출처의 fetch만 받는다 */
+  readonly consoleOrigin?: string;
   /** F-06-4 예매 제한 보낼 사본 지표(ops_booking_restriction_dispatch_*, ADR-0415). AppModule이 RestrictionDispatch에 넘긴다 */
   readonly restrictionDispatchSignals?: RestrictionDispatchSignals;
 }
@@ -93,6 +95,7 @@ export class InvestigationsModule {
           ...(deps.graph ? { graph: deps.graph } : {}),
           ...(deps.graphLimiter ? { graphLimiter: deps.graphLimiter } : {}),
           replay: deps.replay ?? new UnavailableInvestigationReplaySource(),
+          ...(deps.consoleOrigin ? { consoleOrigin: deps.consoleOrigin } : {}),
           ...(evidenceServices
             ? {
                 evidence: {

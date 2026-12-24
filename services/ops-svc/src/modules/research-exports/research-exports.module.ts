@@ -26,6 +26,8 @@ export interface ResearchExportsModuleDeps {
   readonly identity: ResearchDesignations;
   readonly schedule: ResearchSchedule;
   readonly now: () => number;
+  /** 관제 콘솔 화면의 출처(PEAKET_OPS_CONSOLE_ORIGIN, ADR-0544). 없으면 파일 받기는 같은 출처의 fetch만 받는다 */
+  readonly consoleOrigin?: string;
   /** 만료 내보내기 정리 실패를 받는다. 없으면 로그로 남긴다. 정리 실패 때문에 요청 처리를 멈추지 않으려는 것이다 */
   readonly onCleanupError?: (e: unknown) => void;
 }
@@ -44,6 +46,7 @@ export class ResearchExportsModule {
       identity: deps.identity,
       schedule: deps.schedule,
       now: deps.now,
+      ...(deps.consoleOrigin ? { consoleOrigin: deps.consoleOrigin } : {}),
       ...(deps.onCleanupError ? { onCleanupError: deps.onCleanupError } : {}),
     });
     return {

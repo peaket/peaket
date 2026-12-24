@@ -103,13 +103,14 @@ export function researchExportSessionAllowed(r: ResearchExportRecord, a: Researc
 }
 
 /**
- * 브라우저 fetch로 받는 요청인지 본다. 주소창 이동(Sec-Fetch-Mode: navigate)과 다른 출처에서 시작한 요청은 막는다.
+ * 관제 콘솔의 fetch로 받는 요청인지 본다. 주소창 이동(Sec-Fetch-Mode: navigate)과 콘솔이 아닌 출처의 요청은 막는다(조사 원천 리플레이와 같은 규칙, ADR-0544).
  * 이 파일은 메모리에서만 읽고 내려받기로 남기지 않기 위한 조건이다(forensic-replay §6.3).
  */
-export function researchFetchAllowed(headers: { mode?: string; site?: string }): boolean {
+export function researchFetchAllowed(headers: { mode?: string; site?: string; origin?: string }, consoleOrigin?: string): boolean {
   const mode = (headers.mode ?? '').toLowerCase();
   const site = (headers.site ?? '').toLowerCase();
-  return (mode === 'cors' || mode === 'same-origin') && site === 'same-origin';
+  if ((mode === 'cors' || mode === 'same-origin') && site === 'same-origin') return true;
+  return mode === 'cors' && site === 'same-site' && consoleOrigin !== undefined && headers.origin === consoleOrigin;
 }
 
 export function researchOutputColumns(): readonly ResearchColumn[] {

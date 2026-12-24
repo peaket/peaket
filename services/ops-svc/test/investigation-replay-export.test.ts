@@ -166,6 +166,7 @@ const investigator = (
   return who;
 };
 
+const CONSOLE = 'https://console.peaket.example';
 const fetchHeaders = { 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'same-origin' };
 const get = (who: Record<string, string>, caseId: string, o: { q?: string; fetch?: Record<string, string> } = {}): Promise<Req> =>
   svc.http.inject({
@@ -194,6 +195,7 @@ beforeAll(async () => {
         verifier: new FakeVerifier(),
         replay,
         now: () => clock.now(),
+        consoleOrigin: CONSOLE,
       },
     }),
     env: { PEAKET_ENV: 'ci' },
@@ -246,6 +248,13 @@ describe('F-04-16 조사 원천 리플레이 파일 HTTP', () => {
       { 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'same-origin' },
       { 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'cross-site' },
       { 'sec-fetch-mode': 'no-cors', 'sec-fetch-site': 'same-origin' },
+      // 콘솔 출처를 정해 두어도 다른 하위 도메인·Origin 없음·글자가 다른 출처·주소창은 막는다(ADR-0544)
+      { 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'same-site' },
+      { 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'same-site', origin: 'https://www.peaket.example' },
+      { 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'same-site', origin: `${CONSOLE}.evil.test` },
+      { 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'cross-site', origin: CONSOLE },
+      { 'sec-fetch-mode': 'navigate', 'sec-fetch-site': 'same-site', origin: CONSOLE },
+      { 'sec-fetch-mode': 'no-cors', 'sec-fetch-site': 'same-site', origin: CONSOLE },
       {},
     ];
     for (const fetch of denied) {
@@ -256,6 +265,13 @@ describe('F-04-16 조사 원천 리플레이 파일 HTTP', () => {
     }
     expect(replay.calls).toHaveLength(0);
     expect(access.records.filter((x) => x.action === 'REPLAY_EXPORT' && x.outcome === 'DENIED')).toHaveLength(denied.length);
+  });
+
+  test('FX-T21 ⑧ [ASVS v5.0.0-3.5.3] 운영처럼 화면과 API의 호스트가 달라도 정해 둔 콘솔 출처의 fetch는 200이다(ADR-0544)', async () => {
+    const r = await get(investigator(), CASE, { fetch: { 'sec-fetch-mode': 'cors', 'sec-fetch-site': 'same-site', origin: CONSOLE } });
+    expect(r.statusCode, r.payload).toBe(200);
+    expectNoStore(r);
+    expect(replay.calls).toHaveLength(1);
   });
 
   test('FX-T21 ⑨ 없는 사건은 404이고 보존이 지난 회차·만료를 알린 원천은 410 investigation-source-expired다', async () => {

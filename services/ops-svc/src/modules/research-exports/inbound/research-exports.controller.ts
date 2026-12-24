@@ -94,6 +94,7 @@ export class ResearchExportsController {
       const { bytes } = await this.exports.receive(actorOf(me), params.exportId, {
         mode: one(headers['sec-fetch-mode']),
         site: one(headers['sec-fetch-site']),
+        origin: one(headers.origin),
       });
       void reply.header('Content-Type', RESEARCH_MEDIA_TYPE).header('Cache-Control', 'no-store').send(Buffer.from(bytes));
     } catch (e) {

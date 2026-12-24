@@ -11,6 +11,8 @@ secretEnvFrom: demo-ops
 
 env:
   PEAKET_ENV: local
+  # 관제 콘솔 화면의 출처. 리플레이·연구 파일 받기가 이 화면의 fetch를 받는다(ADR-0544). identity-svc와 같은 값이다
+  PEAKET_OPS_CONSOLE_ORIGIN: https://console.peaket.example:18444
   # 이미지가 NODE_ENV=production으로 구워져도 이 무대는 local이다. 플랫폼의 운영 판정(isProductionLikeEnv)이
   # NODE_ENV를 먼저 보므로 맞춘다(운영 배포에는 쓰지 않는다, SEC-07 가드는 그대로)
   NODE_ENV: local

@@ -96,6 +96,7 @@ import {
   UnavailableFraudSeats,
   startEvidenceSweep,
   VerifyDailySnapshots,
+  consoleOriginFromEnv,
   startSnapshotVerificationSweep,
 } from './modules/investigations/index.js';
 import { GrantPriority, ResolveFraudObjection, WithdrawPriority } from './modules/priority/index.js';
@@ -348,8 +349,11 @@ const evidence =
         ...(evidenceDisposer ? { disposer: evidenceDisposer } : {}),
       }
     : undefined;
+// 관제 콘솔 화면의 출처(ADR-0544). 화면(console.)과 API(ops-api.)의 호스트가 달라, 이 값이 없으면 리플레이·연구 파일 받기는 같은 출처만 받는다
+const consoleOrigin = consoleOriginFromEnv(process.env);
 const investigations = {
   store: investigationStore,
+  ...(consoleOrigin ? { consoleOrigin } : {}),
   schedule: saleSchedule,
   locks: ticketGrpcUrl ? new GrpcTransferLocks(ticketGrpcUrl) : new UnavailableTransferLocks(),
   ...(fraudTickets ? { fraudTickets } : {}),
@@ -394,6 +398,7 @@ const research = researchSilver
       alerts: new LoggingResearchAlerts(),
       schedule: investigations.schedule,
       now: () => Date.now(),
+      ...(consoleOrigin ? { consoleOrigin } : {}),
     }
   : undefined;
 // 명령·감사 체인 지표(BAT-355): ops_command_dry_run_unavailable_total, ops_audit_mac_lag_seconds, ops_audit_kms_failover_total. 서비스를 만든 뒤 레지스트리에 붙인다

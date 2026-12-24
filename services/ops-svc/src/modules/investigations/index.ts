@@ -119,6 +119,7 @@ export {
   REPLAY_MAX_FILE_BYTES,
   REPLAY_WINDOW_MS,
   defaultReplayWindow,
+  consoleOriginFromEnv,
   replayFetchAllowed,
   replayFileIssue,
   replayReadOf,

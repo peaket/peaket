@@ -86,6 +86,8 @@ export interface InvestigationsDeps {
    * 없으면 원천 없음으로 보고 410 investigation-source-expired를 낸다(모듈은 닫힌 대역을 넘긴다).
    */
   readonly replay?: InvestigationReplaySource;
+  /** 관제 콘솔 화면의 출처(ADR-0544). 없으면 리플레이 파일은 같은 출처의 fetch만 받는다 */
+  readonly consoleOrigin?: string;
 }
 
 const iso = (ms: number | null): string | null => (ms === null ? null : new Date(ms).toISOString());
@@ -545,15 +547,15 @@ export class Investigations {
     actor: FraudActor,
     caseId: string,
     query: ReplayWindowQuery,
-    fetch: { mode?: string; site?: string },
+    fetch: { mode?: string; site?: string; origin?: string },
   ): Promise<{ bytes: Uint8Array; rowCount: number }> {
     await this.authorize(actor, 'REPLAY_EXPORT', { caseId });
     const c = await this.d.store.getCase(caseId);
     if (!c) throw problem('not-found', 404, '사건을 찾을 수 없습니다');
-    if (!replayFetchAllowed(fetch)) {
+    if (!replayFetchAllowed(fetch, this.d.consoleOrigin)) {
       // 주소창·링크·교차 출처 시도도 지정 확인 뒤에 남긴다(대량 조회 점검 대상).
       await this.#record(actor, 'REPLAY_EXPORT', { caseId, eventId: c.eventId }, 'DENIED');
-      throw problem('investigator-required', 403, '같은 출처의 fetch로만 열 수 있습니다');
+      throw problem('investigator-required', 403, '관제 화면에서만 열 수 있습니다');
     }
     let schedule: Awaited<ReturnType<SaleScheduleSource['get']>>;
     try {

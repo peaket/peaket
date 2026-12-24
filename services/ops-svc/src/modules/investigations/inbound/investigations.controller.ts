@@ -205,6 +205,7 @@ export class InvestigationsController {
       const out = await this.investigations.replayExport(actorOf(me), params.caseId, query, {
         mode: one(headers['sec-fetch-mode']),
         site: one(headers['sec-fetch-site']),
+        origin: one(headers.origin),
       });
       void reply.header('Content-Type', REPLAY_MEDIA_TYPE).header('Cache-Control', 'no-store').send(Buffer.from(out.bytes));
     } catch (e) {

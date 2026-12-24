@@ -60,6 +60,8 @@ export interface ResearchExportsDeps {
   identity: ResearchDesignations;
   schedule: ResearchSchedule;
   now: () => number;
+  /** 관제 콘솔 화면의 출처(ADR-0544). 없으면 같은 출처의 fetch만 받는다 */
+  consoleOrigin?: string;
   /** 만료 정리 실패를 로그·지표로 남긴다. 없으면 stderr JSON 줄을 쓴다. */
   onCleanupError?: (e: unknown) => void;
 }
@@ -267,7 +269,7 @@ export class ResearchExports {
   async receive(
     actor: ResearchActor,
     exportId: string,
-    fetch: { mode?: string; site?: string },
+    fetch: { mode?: string; site?: string; origin?: string },
   ): Promise<{ record: ResearchExportRecord; bytes: Uint8Array }> {
     const now = this.d.now();
     let record: ResearchExportRecord | null;
@@ -285,7 +287,7 @@ export class ResearchExports {
     if (!researchExportSessionAllowed(record, actor)) {
       await this.#deny(actor, record, record, now, 'pseudonym-handler-required', 403);
     }
-    if (!researchFetchAllowed(fetch)) {
+    if (!researchFetchAllowed(fetch, this.d.consoleOrigin)) {
       await this.#deny(actor, record, record, now, 'pseudonym-handler-required', 403);
     }
 

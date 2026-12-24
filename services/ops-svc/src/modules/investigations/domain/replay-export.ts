@@ -47,13 +47,35 @@ export function replayWindowOf(w: ReplayWindowQuery): { fromMs: number; toMs: nu
 }
 
 /**
- * 같은 출처의 fetch만 받는다. 주소창·링크로 연 요청(Sec-Fetch-Mode: navigate)은 403이다(openapi 설명).
- * Sec-Fetch-Site가 same-origin이 아닌 교차 출처 요청도 거절한다.
+ * 관제 콘솔의 fetch만 받는다. 주소창·링크로 연 요청(Sec-Fetch-Mode: navigate)은 403이다(openapi 설명).
+ * 같은 출처이거나, 운영처럼 화면(console.)과 API(ops-api.)의 호스트가 다르면 Origin이 정해 둔 콘솔 출처와 글자 그대로 같은 same-site 요청이다.
+ * 다른 하위 도메인·다른 사이트의 요청은 거절한다(ADR-0544).
  */
-export function replayFetchAllowed(headers: { mode?: string; site?: string }): boolean {
+export function replayFetchAllowed(headers: { mode?: string; site?: string; origin?: string }, consoleOrigin?: string): boolean {
   const mode = (headers.mode ?? '').toLowerCase();
   const site = (headers.site ?? '').toLowerCase();
-  return (mode === 'cors' || mode === 'same-origin') && site === 'same-origin';
+  if ((mode === 'cors' || mode === 'same-origin') && site === 'same-origin') return true;
+  return mode === 'cors' && site === 'same-site' && consoleOrigin !== undefined && headers.origin === consoleOrigin;
+}
+
+/**
+ * 관제 콘솔 화면의 출처(PEAKET_OPS_CONSOLE_ORIGIN). 비면 undefined라 같은 출처만 받는다(닫힌 쪽).
+ * 값이 출처 꼴(경로·끝 슬래시 없음)이 아니거나 https가 아니면 시작하지 않는다. http는 이 PC의 주소만 받는다.
+ */
+export function consoleOriginFromEnv(env: Record<string, string | undefined>): string | undefined {
+  const raw = env.PEAKET_OPS_CONSOLE_ORIGIN?.trim();
+  if (!raw) return undefined;
+  let url: URL | undefined;
+  try {
+    url = new URL(raw);
+  } catch {
+    // 아래에서 한 번에 거절한다
+  }
+  const loopback = url !== undefined && ['localhost', '127.0.0.1', '[::1]'].includes(url.hostname);
+  if (!url || url.origin !== raw || !(url.protocol === 'https:' || (url.protocol === 'http:' && loopback))) {
+    throw new Error('PEAKET_OPS_CONSOLE_ORIGIN은 https 출처여야 한다(경로와 끝 슬래시 없이)');
+  }
+  return raw;
 }
 
 /** 원천이 돌려준 값(바이트·행 수·만료)을 한 모양으로 맞춘다. 행 수를 주지 않으면 0이다. */

@@ -10129,7 +10129,7 @@ export const getGetOpsResearchExportUrl = (exportId: string,) => {
 }
 
 /**
- * FR-071. READY이면 200 Apache Arrow IPC 파일을 흘려보내고 서버에 남기지 않는다. Cache-Control no-store, Content-Disposition 없음, Sec-Fetch-Mode navigate면 403, Sec-Fetch-Site same-origin인 fetch만 받는다(가명정보 파일이 디스크에 저장되지 않게, 추천 적용 2026-10-28 기술 검토 낮음-051을 이어받음). 아직 만드는 중이면 409 research-export-not-ready와 Retry-After다(추천 적용 2026-10-31, ADR-0171)
+ * FR-071. READY이면 200 Apache Arrow IPC 파일을 흘려보내고 서버에 남기지 않는다. Cache-Control no-store, Content-Disposition 없음, Sec-Fetch-Mode navigate면 403, 관제 콘솔 화면의 fetch만 받는다(Sec-Fetch-Site same-origin, 또는 same-site이면서 Origin이 정해 둔 콘솔 출처, ADR-0544)(가명정보 파일이 디스크에 저장되지 않게, 추천 적용 2026-10-28 기술 검토 낮음-051을 이어받음). 아직 만드는 중이면 409 research-export-not-ready와 Retry-After다(추천 적용 2026-10-31, ADR-0171)
  * @summary 연구 갈래 리플레이 파일 받기(만든 계정의 세션만)
  */
 export const getOpsResearchExport = async (exportId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<getOpsResearchExportResponseSuccess> => {

@@ -518,7 +518,7 @@ export const CreateOpsFraudCaseIpRevealResponse = zod.object({
 }).describe('연 IP 원문. Cache-Control: no-store이고 화면은 메모리에만 둔다')
 
 /**
- * FR-071, docs/features/forensic-replay.md. 그 사건 회차·묶음의 조사용 기록을 리플레이 파일 형식(Apache Arrow IPC 파일)으로 흘려보낸다. 결과는 서버에 남기지 않는다. Cache-Control no-store이고 Content-Disposition은 붙이지 않는다(브라우저 메모리에만 둔다). Sec-Fetch-Mode가 navigate(주소창·링크로 연 요청)이면 403으로 거절하고, Sec-Fetch-Site same-origin인 fetch만 받는다. 연구 갈래 원천(/v1/ops/research-exports)과 같은 화면에 섞지 않는다. 내려받기는 접속기록과 대량 조회 점검 대상이다(추천 적용 2026-10-31, ADR-0171 결정 7)
+ * FR-071, docs/features/forensic-replay.md. 그 사건 회차·묶음의 조사용 기록을 리플레이 파일 형식(Apache Arrow IPC 파일)으로 흘려보낸다. 결과는 서버에 남기지 않는다. Cache-Control no-store이고 Content-Disposition은 붙이지 않는다(브라우저 메모리에만 둔다). Sec-Fetch-Mode가 navigate(주소창·링크로 연 요청)이면 403으로 거절하고, 관제 콘솔 화면의 fetch만 받는다(Sec-Fetch-Site same-origin, 또는 same-site이면서 Origin이 정해 둔 콘솔 출처, ADR-0544). 연구 갈래 원천(/v1/ops/research-exports)과 같은 화면에 섞지 않는다. 내려받기는 접속기록과 대량 조회 점검 대상이다(추천 적용 2026-10-31, ADR-0171 결정 7)
  * @summary 조사 원천 리플레이 파일(SCR-069를 사건 작업대에서 열 때)
  */
 export const GetOpsFraudCaseReplayExportParams = zod.object({

@@ -251,6 +251,15 @@ describe('F-04-19 연구 내보내기 순수 모델', () => {
     expect(m.researchFetchAllowed({ mode: 'cors', site: 'cross-site' })).toBe(false);
     expect(m.researchFetchAllowed({ mode: 'cors', site: 'same-site' })).toBe(false);
     expect(m.researchFetchAllowed({})).toBe(false);
+    // 화면과 API의 호스트가 다른 운영: 정해 둔 콘솔 출처의 cors fetch만 더 받는다(ADR-0544)
+    const consoleOrigin = 'https://console.peaket.example';
+    const sameSite = { mode: 'cors', site: 'same-site', origin: consoleOrigin };
+    expect(m.researchFetchAllowed(sameSite, consoleOrigin)).toBe(true);
+    expect(m.researchFetchAllowed(sameSite)).toBe(false);
+    expect(m.researchFetchAllowed({ ...sameSite, origin: 'https://www.peaket.example' }, consoleOrigin)).toBe(false);
+    expect(m.researchFetchAllowed({ ...sameSite, origin: undefined }, consoleOrigin)).toBe(false);
+    expect(m.researchFetchAllowed({ ...sameSite, mode: 'navigate' }, consoleOrigin)).toBe(false);
+    expect(m.researchFetchAllowed({ ...sameSite, site: 'cross-site' }, consoleOrigin)).toBe(false);
   });
 
   test('FX-T10 ⑨ [ASVS v5.0.0-8.2.2] 만든 계정과 세션 모두 같아야 받을 수 있다', async () => {
