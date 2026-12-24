@@ -34,6 +34,12 @@ service:
     enabled: true
     port: 50061
   env:
+    # Kafka(MSK) 연결. 배포 단위 값은 자리 표시자이고 환경 값(deploy/envs/<환경>/queue-svc.yaml)이 덮는다. 덮지 않은 승격은 gitops-check가 막는다(ADR-0249, D-T32 ⑤⑥)
+    PEAKET_KAFKA_BROKERS: "<trade-control-msk-bootstrap-brokers>"
+    PEAKET_TELEMETRY_KAFKA_BROKERS: "<telemetry-msk-bootstrap-brokers>"
+    PEAKET_KAFKA_AUTH: msk-iam
+    PEAKET_KAFKA_MSK_ROLE_ARN: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-queue-svc"
+    AWS_REGION: ap-northeast-2
     PEAKET_GRPC_PORT: "50051"
     PEAKET_QUEUE_CONTROL_GRPC_PORT: "50061"
     # 업무 gRPC는 웨이포인트를 붙인 전용 Service <워크로드>-grpc로 부른다(ADR-0285 결정 5, deploy/platform/mesh/policies.yaml)

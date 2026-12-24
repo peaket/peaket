@@ -25,6 +25,8 @@ service:
     # 로컬 데모는 평문 로컬 Kafka로 control.settings를 읽는다(INF-020-kafka-2026-12-16). 워크로드 기본 값의 자리 표시자를 덮는다
     PEAKET_KAFKA_BROKERS: peaket-kafka-bootstrap.kafka.svc.cluster.local:9092
     PEAKET_KAFKA_AUTH: plaintext
+    # 데모 무대는 텔레메트리를 켜지 않는다. 배포 단위 값의 자리 표시자를 비워 지금까지처럼 경고와 버린 수로만 남긴다
+    PEAKET_TELEMETRY_KAFKA_BROKERS: ""
   volumes:
     - { name: trust-rules, configMap: { name: demo-trust-rules } }
   volumeMounts:

@@ -1,0 +1,27 @@
+# 텔레메트리 기록 버림 경보의 합성 시계열 시험(FIX-msk-connect-2026-12-25). 정본: docs/features/bot-defense.md 운영 확인 표, ADR-0249.
+# 입력 간격 15초(§4 '그 밖의 긁기 작업'), 평가 30초(§4 '그 밖의 규칙 평가 간격'). 실행: node tools/ci/prom-rules.mjs test
+rule_files:
+  - deploy/platform/observability/alerts/telemetry-drop.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'telemetry_dropped_total이 늘어난 서비스만 SEV3이고, 멈추면 5분 뒤 꺼진다'
+    interval: 15s
+    input_series:
+      # 1분에서 2분 사이에만 버린다
+      - series: 'telemetry_dropped_total{app="trust-svc",record="TrustVerdict"}'
+        values: '0x4 1+1x3 4x40'
+      # 전에 버린 적은 있지만 지금은 늘지 않는다
+      - series: 'telemetry_dropped_total{app="queue-svc",record="QueueAggregate"}'
+        values: '7x48'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="telemetry_records_dropped"}'
+        eval_time: 1m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="telemetry_records_dropped"}'
+        eval_time: 3m
+        exp_samples:
+          - labels: 'ALERTS{alertname="telemetry_records_dropped",alertstate="firing",app="trust-svc",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname="telemetry_records_dropped"}'
+        eval_time: 10m
+        exp_samples: []

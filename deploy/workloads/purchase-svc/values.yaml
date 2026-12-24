@@ -38,6 +38,12 @@ service:
     enabled: true
     port: 50061
   env:
+    # Kafka(MSK) 연결. 배포 단위 값은 자리 표시자이고 환경 값(deploy/envs/<환경>/purchase-svc.yaml)이 덮는다. 덮지 않은 승격은 gitops-check가 막는다(ADR-0249, D-T32 ⑤⑥)
+    PEAKET_KAFKA_BROKERS: "<trade-control-msk-bootstrap-brokers>"
+    PEAKET_TELEMETRY_KAFKA_BROKERS: "<telemetry-msk-bootstrap-brokers>"
+    PEAKET_KAFKA_AUTH: msk-iam
+    PEAKET_KAFKA_MSK_ROLE_ARN: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-purchase-svc"
+    AWS_REGION: ap-northeast-2
     PEAKET_PURCHASE_CONTROL_GRPC_PORT: "50061"
     # 업무 gRPC를 여는 포트. 없으면 gRPC를 열지 않아 탈퇴 확인·입장 한도 확인처럼 부르는 쪽이 모두 실패한다
     PEAKET_GRPC_PORT: "50051"

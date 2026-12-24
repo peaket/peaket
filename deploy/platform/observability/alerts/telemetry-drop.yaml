@@ -1,0 +1,27 @@
+# 텔레메트리 기록 버림 경보(FIX-msk-connect-2026-12-25).
+# 정본: docs/features/bot-defense.md 운영 확인 표 '판정 기록이 버려지지 않는다'(telemetry_dropped_total, 5분 [가정] 동안 0보다 크면 SEV3), ADR-0249.
+# trust-svc·purchase-svc·queue-svc는 텔레메트리 Kafka 주소가 없거나 틀려도 뜨고, 낼 기록을 버리며 센다. 승격 검사(gitops-check D-T32 ⑥)를 지난 뒤의 끊김을 이 경보가 드러낸다.
+# 규칙 시험: deploy/platform/observability/test/telemetry-drop.test.yaml.
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: telemetry-drop
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: telemetry-drop
+      # 평가 간격: docs/observability.md §4 간격 표 '그 밖의 규칙 평가 간격'
+      interval: 30s
+      rules:
+        - alert: telemetry_records_dropped
+          expr: sum by (app) (increase(telemetry_dropped_total[5m])) > 0
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: '{{ $labels.app }}가 판정·행동 기록을 버리고 있다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/bot-defense.md
+            dashboard_url: /d/peaket-observability-pipeline
+            description: '{{ $labels.app }}가 최근 5분 [가정]에 텔레메트리 기록 {{ $value }}건을 버렸다. 예매와 입장은 이어지지만 봇 판정과 부정 예매 조사의 근거가 빈다. 파드 시작 로그의 dep=telemetry-kafka 경고로 PEAKET_TELEMETRY_KAFKA_BROKERS와 Kafka 인증 값을 먼저 보고, 값이 맞으면 텔레메트리 클러스터와 MSK 권한을 본다.'

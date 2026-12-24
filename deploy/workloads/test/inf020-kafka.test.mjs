@@ -173,3 +173,23 @@ test('D-T30 ⑨ 봇 표본 적재(ops-svc-bot-sample)는 텔레메트리 주소�
   assert.ok(need.length >= 3);
   for (const key of [...need, 'PEAKET_SCHEMA_REGISTRY_URL', 'PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD']) assert.ok(raw.includes(key), `${key}를 어디서 받는지 값 파일에 없다`);
 });
+
+test('D-T30 ⑫ 배포 단위가 붙는 Kafka 클러스터마다 주소 자리가 배포 값이나 start-env.yaml에 있다(ADR-0249)', () => {
+  const NAMES = { 'trade-control': 'PEAKET_KAFKA_BROKERS', telemetry: 'PEAKET_TELEMETRY_KAFKA_BROKERS' };
+  const listed = parse(readFileSync(join(WORKLOADS, 'start-env.yaml'), 'utf8')).services;
+  const missing = [];
+  let seen = 0;
+  for (const w of parse(readFileSync(DATA, 'utf8')).mskIam.workloads) {
+    if (!existsSync(join(WORKLOADS, w.name, 'values.yaml'))) continue; // 릴레이와 아직 배포 값이 없는 스트림 작업자
+    const env = envOf(load(w.name), w.name);
+    const raw = readFileSync(join(WORKLOADS, w.name, 'values.yaml'), 'utf8');
+    for (const c of new Set(w.mskRole.permissions.flatMap((p) => p.resources).filter((x) => x.startsWith('cluster:')).map((x) => x.slice(8)))) {
+      seen += 1;
+      // rt-pulse는 값 파일 머리 주석에 환경 값이 넣을 이름을 적는다(rt-pulse.test.mjs가 본다)
+      if (!(NAMES[c] in env) && !listed[w.name]?.environment?.[NAMES[c]] && !(w.name === 'rt-pulse' && raw.includes(NAMES[c]))) missing.push(`${w.name} ${NAMES[c]}`);
+      if (NAMES[c] in env) assert.equal(env.PEAKET_KAFKA_MSK_ROLE_ARN, ROLE_ARN_PLACEHOLDER(w.name), w.name);
+    }
+  }
+  assert.ok(seen >= 12, `살펴본 연결 ${seen}`);
+  assert.deepEqual(missing, []);
+});

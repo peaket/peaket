@@ -319,6 +319,44 @@ export function checkPlaceholders(overlay) {
   return problems;
 }
 
+/** 데이터 계층의 권한 선언. 어느 배포 단위가 어느 Kafka 클러스터에 붙는지의 원천이다 */
+export const DATA_FILE = 'deploy/data/peaket-data.yaml';
+/** Kafka 연결을 검사하는 환경(ADR-0249 '값 있음은 배포 검사가 막는다'). local·ci·demo는 MSK가 없다 */
+export const KAFKA_ENVS = ['staging', 'prod'];
+const CLUSTER_ENV = { 'trade-control': 'PEAKET_KAFKA_BROKERS', telemetry: 'PEAKET_TELEMETRY_KAFKA_BROKERS' };
+/** 비면 서비스가 뜬 채 그 기능만 꺼지는 비밀 값(ADR-0249). 값은 볼 수 없으므로 환경 값의 externalSecret.data에 이름이 있는지 본다 */
+const SILENT_SECRETS = { 'queue-svc': ['PEAKET_FIRST_VISIT_COOKIE_KEYS'] };
+
+/**
+ * D-T32 ⑥: 승격한 배포 단위가 붙는 Kafka 클러스터마다 주소와 인증이 환경 값에 있는지 본다.
+ * 텔레메트리 주소가 비면 서비스는 떠서 판정·행동 기록을 버린다(경고와 지표뿐). ArgoCD는 환경 값 파일 하나만 쓰므로 그 파일의 값만 센다.
+ * @param {Array<{ file: string, name: string, values: any }>} files
+ * @param {any[]} workloads peaket-data.yaml mskIam.workloads
+ */
+export function checkKafkaValues(files, workloads) {
+  const problems = [];
+  const byName = new Map(workloads.map((w) => [w.name, w]));
+  for (const { file, name, values } of files) {
+    const env = { ...(isObject(values.env) ? values.env : {}), ...(isObject(values.service?.env) ? values.service.env : {}) };
+    const w = byName.get(name);
+    const clusters = new Set((w?.mskRole?.permissions ?? []).flatMap((p) => p.resources ?? []).filter((x) => x.startsWith('cluster:')).map((x) => x.slice(8)));
+    for (const c of [...clusters].sort(byText)) {
+      const key = CLUSTER_ENV[c];
+      const pieces = typeof env[key] === 'string' ? env[key].split(',').map((x) => x.trim()).filter(Boolean) : [];
+      if (pieces.length === 0) problems.push(`${file}: ${key}가 없다(${c} 클러스터에 붙는다)`);
+      else if (!pieces.every((x) => /^[A-Za-z0-9.-]+:\d{1,5}$/.test(x))) problems.push(`${file}: ${key}가 '호스트:포트' 목록이 아니다`);
+    }
+    if (clusters.size > 0) {
+      if (env.PEAKET_KAFKA_AUTH !== 'msk-iam') problems.push(`${file}: PEAKET_KAFKA_AUTH가 msk-iam이 아니다`);
+      if (!String(env.PEAKET_KAFKA_MSK_ROLE_ARN ?? '').endsWith(`:role/${w.mskRole.name}`)) problems.push(`${file}: PEAKET_KAFKA_MSK_ROLE_ARN이 ${w.mskRole.name}이 아니다`);
+      if (!env.AWS_REGION) problems.push(`${file}: AWS_REGION이 없다`);
+    }
+    const secrets = new Set((values.externalSecret?.enabled === true ? (values.externalSecret.data ?? []) : []).map((d) => d?.secretKey));
+    for (const k of SILENT_SECRETS[name] ?? []) if (!secrets.has(k)) problems.push(`${file}: externalSecret.data에 ${k}가 없다(비면 최초 방문 확인이 조용히 꺼진다)`);
+  }
+  return problems;
+}
+
 /** `--image` 인자: 이름=저장소@다이제스트(이름은 생략할 수 있다) */
 export function parseImageArg(text) {
   const eq = text.indexOf('=');
@@ -466,6 +504,15 @@ export function main(argv) {
   if (overlay.envs.length === 0) skip('placeholder', `아직 승격 없음(${ENV_VALUES_DIR}/${env} 값 파일이 없다)`);
   else if (left.length) fail('placeholder', left);
   else ok('placeholder', '배포 값에 자리 표시자가 남지 않았다');
+
+  if (!KAFKA_ENVS.includes(env)) skip('kafka', `${env}에는 MSK가 없다(스테이징·운영만 검사한다)`);
+  else if (overlay.envs.length === 0) skip('kafka', `아직 승격 없음(${ENV_VALUES_DIR}/${env} 값 파일이 없다)`);
+  else {
+    const data = readYamlDocuments(root, DATA_FILE);
+    const kafka = [...data.problems, ...checkKafkaValues(overlay.envs, data.objects[0]?.mskIam?.workloads ?? [])];
+    if (kafka.length) fail('kafka', kafka);
+    else ok('kafka', '붙는 Kafka 클러스터마다 주소와 인증이 환경 값에 있다');
+  }
 
   const sig = verifyPromotions(overlay.envs);
   for (const s of sig.skip) skip('signature', s);

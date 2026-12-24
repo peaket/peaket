@@ -16,39 +16,38 @@
       "clusters": {
         "trade-control": [
           {
-            "topic": "audit.data-erased",
+            "cluster": "trade-control",
             "actions": [
               "Connect",
-              "DescribeTopic",
-              "WriteData",
               "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "audit.data-erased",
+            "actions": [
+              "DescribeTopic",
+              "WriteData"
             ]
           },
           {
             "topic": "trade.orders",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           },
           {
             "topic": "trade.seats",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           },
           {
             "topic": "trade.purchase-sessions",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           }
         ]
@@ -71,9 +70,14 @@
       "clusters": {
         "trade-control": [
           {
+            "cluster": "trade-control",
+            "actions": [
+              "Connect"
+            ]
+          },
+          {
             "topic": "trade.payments",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -81,7 +85,6 @@
           {
             "topic": "trade.seats",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -89,7 +92,6 @@
           {
             "topic": "identity.accounts-merged",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -97,7 +99,6 @@
           {
             "group": "peaket.purchase-svc-account-merge.<env>",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -105,7 +106,6 @@
           {
             "group": "peaket.purchase-svc-hold-ledger.<env>",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -113,7 +113,6 @@
           {
             "group": "peaket.purchase-svc-order-saga.<env>",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -121,7 +120,6 @@
           {
             "topic": "control.settings",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -129,7 +127,6 @@
           {
             "topic": "control.sessions-terminated",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -137,7 +134,6 @@
           {
             "group": "purchase-svc-<pod>.control.settings",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -145,7 +141,6 @@
           {
             "group": "purchase-svc-<pod>.control.sessions-terminated",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -153,21 +148,24 @@
         ],
         "telemetry": [
           {
-            "topic": "telemetry.behavior",
+            "cluster": "telemetry",
             "actions": [
               "Connect",
-              "DescribeTopic",
-              "WriteData",
               "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "telemetry.behavior",
+            "actions": [
+              "DescribeTopic",
+              "WriteData"
             ]
           },
           {
             "topic": "telemetry.purchase",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           }
         ]
@@ -190,9 +188,15 @@
       "clusters": {
         "trade-control": [
           {
-            "topic": "trade.purchase-sessions",
+            "cluster": "trade-control",
             "actions": [
               "Connect",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "trade.purchase-sessions",
+            "actions": [
               "DescribeTopic",
               "ReadData"
             ]
@@ -200,7 +204,6 @@
           {
             "topic": "identity.accounts-withdrawn",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -208,7 +211,6 @@
           {
             "topic": "trade.seats",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -216,16 +218,13 @@
           {
             "topic": "support.cases-requested",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           },
           {
             "group": "peaket.queue-svc.<env>",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -233,7 +232,6 @@
           {
             "topic": "control.settings",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -241,7 +239,6 @@
           {
             "topic": "control.sessions-terminated",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -249,7 +246,6 @@
           {
             "group": "queue-svc-<pod>.control.settings",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -257,7 +253,6 @@
           {
             "group": "queue-svc-<pod>.control.sessions-terminated",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -265,20 +260,17 @@
         ],
         "telemetry": [
           {
-            "topic": "telemetry.queue",
+            "cluster": "telemetry",
             "actions": [
               "Connect",
-              "DescribeTopic",
-              "WriteData",
               "WriteDataIdempotently"
             ]
           },
           {
-            "group": "peaket.queue-svc.<env>",
+            "topic": "telemetry.queue",
             "actions": [
-              "Connect",
-              "DescribeGroup",
-              "AlterGroup"
+              "DescribeTopic",
+              "WriteData"
             ]
           }
         ]
@@ -301,9 +293,14 @@
       "clusters": {
         "trade-control": [
           {
+            "cluster": "trade-control",
+            "actions": [
+              "Connect"
+            ]
+          },
+          {
             "topic": "identity.accounts-withdrawn",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -311,7 +308,6 @@
           {
             "topic": "identity.new-device-logins",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -319,7 +315,6 @@
           {
             "topic": "trade.orders",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -327,7 +322,6 @@
           {
             "topic": "trade.settlements",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -335,7 +329,6 @@
           {
             "topic": "trade.tickets",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -343,7 +336,6 @@
           {
             "topic": "identity.accounts-merged",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -351,7 +343,6 @@
           {
             "topic": "identity.login-methods-changed",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -359,7 +350,6 @@
           {
             "topic": "trade.seats",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -367,7 +357,6 @@
           {
             "group": "peaket.core-svc-notify.<env>",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -375,7 +364,6 @@
           {
             "group": "peaket.core-svc.<env>",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -383,7 +371,6 @@
           {
             "topic": "control.settings",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -391,7 +378,6 @@
           {
             "topic": "control.sessions-terminated",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -399,7 +385,6 @@
           {
             "group": "core-svc-<pod>.control.settings",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -407,7 +392,6 @@
           {
             "group": "core-svc-<pod>.control.sessions-terminated",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -432,9 +416,14 @@
       "clusters": {
         "trade-control": [
           {
+            "cluster": "trade-control",
+            "actions": [
+              "Connect"
+            ]
+          },
+          {
             "topic": "audit.data-accessed",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -442,7 +431,6 @@
           {
             "topic": "audit.data-erased",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -450,7 +438,6 @@
           {
             "topic": "ops.command-events",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -458,7 +445,6 @@
           {
             "topic": "support.cases-requested",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -466,7 +452,6 @@
           {
             "group": "peaket.ops-svc.<env>",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -474,7 +459,6 @@
           {
             "group": "peaket.ops-svc-data-access.<env>",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -482,7 +466,6 @@
           {
             "group": "peaket.ops-svc-data-erasure.<env>",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -490,7 +473,6 @@
           {
             "topic": "control.settings",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -498,7 +480,6 @@
           {
             "topic": "control.sessions-terminated",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -506,7 +487,6 @@
           {
             "group": "ops-svc-<pod>.control.settings",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -514,7 +494,6 @@
           {
             "group": "ops-svc-<pod>.control.sessions-terminated",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -539,9 +518,14 @@
       "clusters": {
         "trade-control": [
           {
+            "cluster": "trade-control",
+            "actions": [
+              "Connect"
+            ]
+          },
+          {
             "topic": "control.settings",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -549,7 +533,6 @@
           {
             "group": "trust-svc-<pod>.control.settings",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -557,27 +540,29 @@
         ],
         "telemetry": [
           {
-            "topic": "telemetry.behavior",
+            "cluster": "telemetry",
             "actions": [
               "Connect",
-              "DescribeTopic",
-              "WriteData",
               "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "telemetry.behavior",
+            "actions": [
+              "DescribeTopic",
+              "WriteData"
             ]
           },
           {
             "topic": "telemetry.trust-verdicts",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           },
           {
             "topic": "telemetry.trust-candidates",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -585,7 +570,6 @@
           {
             "group": "peaket.trust-svc.reassess.<env>",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -608,9 +592,14 @@
       "clusters": {
         "trade-control": [
           {
+            "cluster": "trade-control",
+            "actions": [
+              "Connect"
+            ]
+          },
+          {
             "topic": "control.settings",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -618,7 +607,6 @@
           {
             "topic": "control.sessions-terminated",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -626,7 +614,6 @@
           {
             "group": "identity-svc-<pod>.control.settings",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -634,7 +621,6 @@
           {
             "group": "identity-svc-<pod>.control.sessions-terminated",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -659,9 +645,14 @@
       "clusters": {
         "trade-control": [
           {
+            "cluster": "trade-control",
+            "actions": [
+              "Connect"
+            ]
+          },
+          {
             "topic": "control.settings",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -669,7 +660,6 @@
           {
             "topic": "control.sessions-terminated",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -677,7 +667,6 @@
           {
             "group": "payment-svc-<pod>.control.settings",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -685,7 +674,6 @@
           {
             "group": "payment-svc-<pod>.control.sessions-terminated",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -708,9 +696,14 @@
       "clusters": {
         "trade-control": [
           {
+            "cluster": "trade-control",
+            "actions": [
+              "Connect"
+            ]
+          },
+          {
             "topic": "control.settings",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -718,7 +711,6 @@
           {
             "topic": "control.sessions-terminated",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -726,7 +718,6 @@
           {
             "group": "ticket-svc-<pod>.control.settings",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -734,7 +725,6 @@
           {
             "group": "ticket-svc-<pod>.control.sessions-terminated",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -759,9 +749,14 @@
       "clusters": {
         "trade-control": [
           {
+            "cluster": "trade-control",
+            "actions": [
+              "Connect"
+            ]
+          },
+          {
             "topic": "control.settings",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -769,7 +764,6 @@
           {
             "group": "realtime-gw-<pod>.control.settings",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -792,9 +786,14 @@
       "clusters": {
         "trade-control": [
           {
+            "cluster": "trade-control",
+            "actions": [
+              "Connect"
+            ]
+          },
+          {
             "topic": "control.settings",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -802,7 +801,6 @@
           {
             "group": "admission-ctrl-<pod>.control.settings",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -825,36 +823,36 @@
       "clusters": {
         "trade-control": [
           {
-            "topic": "audit.data-accessed",
+            "cluster": "trade-control",
             "actions": [
               "Connect",
-              "DescribeTopic",
-              "WriteData",
               "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "audit.data-accessed",
+            "actions": [
+              "DescribeTopic",
+              "WriteData"
             ]
           },
           {
             "topic": "audit.data-erased",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           },
           {
             "topic": "support.cases-requested",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           },
           {
             "topic": "control.settings",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -862,7 +860,6 @@
           {
             "group": "core-svc-<pod>.control.settings",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -885,57 +882,52 @@
       "clusters": {
         "trade-control": [
           {
-            "topic": "audit.data-erased",
+            "cluster": "trade-control",
             "actions": [
               "Connect",
-              "DescribeTopic",
-              "WriteData",
               "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "audit.data-erased",
+            "actions": [
+              "DescribeTopic",
+              "WriteData"
             ]
           },
           {
             "topic": "identity.accounts-merged",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           },
           {
             "topic": "identity.accounts-withdrawn",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           },
           {
             "topic": "identity.login-methods-changed",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           },
           {
             "topic": "identity.new-device-logins",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           },
           {
             "topic": "control.sessions-terminated",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           }
         ]
@@ -956,21 +948,24 @@
       "clusters": {
         "trade-control": [
           {
-            "topic": "control.settings",
+            "cluster": "trade-control",
             "actions": [
               "Connect",
-              "DescribeTopic",
-              "WriteData",
               "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "control.settings",
+            "actions": [
+              "DescribeTopic",
+              "WriteData"
             ]
           },
           {
             "topic": "ops.command-events",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           }
         ]
@@ -991,30 +986,31 @@
       "clusters": {
         "trade-control": [
           {
-            "topic": "audit.data-erased",
+            "cluster": "trade-control",
             "actions": [
               "Connect",
-              "DescribeTopic",
-              "WriteData",
               "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "audit.data-erased",
+            "actions": [
+              "DescribeTopic",
+              "WriteData"
             ]
           },
           {
             "topic": "trade.payments",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           },
           {
             "topic": "trade.settlements",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           }
         ]
@@ -1035,21 +1031,24 @@
       "clusters": {
         "trade-control": [
           {
-            "topic": "audit.data-erased",
+            "cluster": "trade-control",
             "actions": [
               "Connect",
-              "DescribeTopic",
-              "WriteData",
               "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "audit.data-erased",
+            "actions": [
+              "DescribeTopic",
+              "WriteData"
             ]
           },
           {
             "topic": "trade.tickets",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           }
         ]
@@ -1070,9 +1069,14 @@
       "clusters": {
         "telemetry": [
           {
+            "cluster": "telemetry",
+            "actions": [
+              "Connect"
+            ]
+          },
+          {
             "topic": "telemetry.trust-verdicts",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1080,7 +1084,6 @@
           {
             "topic": "telemetry.queue",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1088,7 +1091,6 @@
           {
             "group": "peaket.ops-svc-bot-sample.<env>",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -1111,9 +1113,14 @@
       "clusters": {
         "trade-control": [
           {
+            "cluster": "trade-control",
+            "actions": [
+              "Connect"
+            ]
+          },
+          {
             "topic": "trade.orders",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1121,7 +1128,6 @@
           {
             "topic": "trade.payments",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1129,7 +1135,6 @@
           {
             "topic": "trade.seats",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1137,7 +1142,6 @@
           {
             "topic": "trade.tickets",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1145,7 +1149,6 @@
           {
             "group": "peaket.ops-rt.<env>",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -1153,9 +1156,14 @@
         ],
         "telemetry": [
           {
+            "cluster": "telemetry",
+            "actions": [
+              "Connect"
+            ]
+          },
+          {
             "topic": "telemetry.queue",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1163,7 +1171,6 @@
           {
             "topic": "telemetry.purchase",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1171,7 +1178,6 @@
           {
             "topic": "telemetry.trust-verdicts",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1179,7 +1185,6 @@
           {
             "group": "peaket.ops-rt.<env>",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -1202,9 +1207,14 @@
       "clusters": {
         "trade-control": [
           {
+            "cluster": "trade-control",
+            "actions": [
+              "Connect"
+            ]
+          },
+          {
             "topic": "trade.orders",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1212,7 +1222,6 @@
           {
             "topic": "trade.payments",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1220,7 +1229,6 @@
           {
             "topic": "trade.seats",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1228,7 +1236,6 @@
           {
             "topic": "trade.tickets",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1236,7 +1243,6 @@
           {
             "topic": "trade.purchase-sessions",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1244,7 +1250,6 @@
           {
             "topic": "trade.settlements",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1252,7 +1257,6 @@
           {
             "topic": "control.settings",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1260,7 +1264,6 @@
           {
             "topic": "identity.accounts-merged",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1268,7 +1271,6 @@
           {
             "group": "peaket.analytics-ingest.<env>",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -1276,9 +1278,14 @@
         ],
         "telemetry": [
           {
+            "cluster": "telemetry",
+            "actions": [
+              "Connect"
+            ]
+          },
+          {
             "topic": "telemetry.queue",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1286,7 +1293,6 @@
           {
             "topic": "telemetry.purchase",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1294,7 +1300,6 @@
           {
             "topic": "telemetry.trust-verdicts",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1302,7 +1307,6 @@
           {
             "group": "peaket.analytics-ingest.<env>",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -1325,9 +1329,14 @@
       "clusters": {
         "trade-control": [
           {
+            "cluster": "trade-control",
+            "actions": [
+              "Connect"
+            ]
+          },
+          {
             "topic": "trade.orders",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1335,7 +1344,6 @@
           {
             "topic": "trade.payments",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1343,7 +1351,6 @@
           {
             "topic": "trade.seats",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1351,7 +1358,6 @@
           {
             "topic": "trade.tickets",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1359,7 +1365,6 @@
           {
             "topic": "trade.purchase-sessions",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1367,7 +1372,6 @@
           {
             "group": "peaket.inv-ingest.<env>",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -1375,7 +1379,6 @@
           {
             "group": "inv-ingest",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -1383,9 +1386,14 @@
         ],
         "telemetry": [
           {
+            "cluster": "telemetry",
+            "actions": [
+              "Connect"
+            ]
+          },
+          {
             "topic": "telemetry.queue",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1393,7 +1401,6 @@
           {
             "topic": "telemetry.purchase",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1401,7 +1408,6 @@
           {
             "topic": "telemetry.trust-verdicts",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1409,7 +1415,6 @@
           {
             "topic": "telemetry.behavior",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1417,7 +1422,6 @@
           {
             "topic": "investigation.requests",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData"
             ]
@@ -1425,7 +1429,6 @@
           {
             "group": "peaket.inv-ingest.<env>",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -1433,7 +1436,6 @@
           {
             "group": "inv-ingest",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -1456,9 +1458,15 @@
       "clusters": {
         "telemetry": [
           {
-            "topic": "telemetry.behavior",
+            "cluster": "telemetry",
             "actions": [
               "Connect",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "telemetry.behavior",
+            "actions": [
               "DescribeTopic",
               "ReadData"
             ]
@@ -1466,16 +1474,13 @@
           {
             "topic": "telemetry.trust-candidates",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           },
           {
             "group": "peaket.trust-reassess.<env>",
             "actions": [
-              "Connect",
               "DescribeGroup",
               "AlterGroup"
             ]
@@ -1498,30 +1503,31 @@
       "clusters": {
         "telemetry": [
           {
-            "topic": "telemetry.queue",
+            "cluster": "telemetry",
             "actions": [
               "Connect",
-              "DescribeTopic",
-              "WriteData",
               "WriteDataIdempotently"
+            ]
+          },
+          {
+            "topic": "telemetry.queue",
+            "actions": [
+              "DescribeTopic",
+              "WriteData"
             ]
           },
           {
             "topic": "telemetry.purchase",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           },
           {
             "topic": "telemetry.trust-verdicts",
             "actions": [
-              "Connect",
               "DescribeTopic",
-              "WriteData",
-              "WriteDataIdempotently"
+              "WriteData"
             ]
           }
         ]
@@ -1542,9 +1548,14 @@
       "clusters": {
         "trade-control": [
           {
+            "cluster": "trade-control",
+            "actions": [
+              "Connect"
+            ]
+          },
+          {
             "topic": "_schemas",
             "actions": [
-              "Connect",
               "DescribeTopic",
               "ReadData",
               "WriteData"
@@ -1553,7 +1564,6 @@
           {
             "group": "schema-registry",
             "actions": [
-              "Connect",
               "DescribeGroup"
             ]
           }

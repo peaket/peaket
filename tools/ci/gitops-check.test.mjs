@@ -8,7 +8,7 @@ import { spawnSync } from 'node:child_process';
 import { mkdirSync, readFileSync, readdirSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { parseAllDocuments } from 'yaml';
+import { parse, parseAllDocuments } from 'yaml';
 import { tempDir } from './git-fixture.mjs';
 import { POLICY_NAMES } from './kyverno-policies.mjs';
 import { applyPlan as applyPromotion, parseCandidates, promotionPlan } from './promote-plan.mjs';
@@ -16,6 +16,7 @@ import {
   FORBIDDEN_GRPC_LB_PROFILE,
   MESH_NAMESPACES,
   checkDigests,
+  checkKafkaValues,
   checkMeshRequired,
   checkPlaceholders,
   checkRegistry,
@@ -105,6 +106,35 @@ test('D-T32 ⑤ 명령줄: 승격 값이 없으면 건너뛰고, 자리 표시�
   const r = cli(['--check', '--root', fixtureRoot({ workloads: { 'trust-svc': base }, envs: { 'trust-svc': promoted('trust-svc') } })]);
   assert.equal(r.code, 1);
   assert.match(r.out, /^fail placeholder: .*<ACCOUNT_ID>/m);
+});
+
+test('D-T32 ⑥ 붙는 Kafka 클러스터의 주소가 환경 값에 없거나 비었거나 틀리면 실패한다(ADR-0249: 텔레메트리가 비면 서비스가 뜬 채 기록을 버린다)', () => {
+  const workloads = parse(readFileSync(join(REPO, 'deploy/data/peaket-data.yaml'), 'utf8')).mskIam.workloads;
+  const good = (name) => ({ PEAKET_KAFKA_BROKERS: 'b-1.trade.example:9098,b-2.trade.example:9098', PEAKET_TELEMETRY_KAFKA_BROKERS: 'b-1.tele.example:9098', PEAKET_KAFKA_AUTH: 'msk-iam', PEAKET_KAFKA_MSK_ROLE_ARN: `arn:aws:iam::111122223333:role/peaket-msk-${name}`, AWS_REGION: 'ap-northeast-2' });
+  const secret = { enabled: true, data: [{ secretKey: 'PEAKET_FIRST_VISIT_COOKIE_KEYS' }] };
+  const run = (name, patch, rest = { externalSecret: secret }) => checkKafkaValues([{ file: `${name}.yaml`, name, values: { service: { env: { ...good(name), ...patch } }, ...rest } }], workloads);
+  for (const name of ['trust-svc', 'purchase-svc', 'queue-svc']) {
+    assert.deepEqual(run(name, {}), [], name);
+    for (const bad of [undefined, '', ' , ']) assert.deepEqual(run(name, { PEAKET_TELEMETRY_KAFKA_BROKERS: bad }), [`${name}.yaml: PEAKET_TELEMETRY_KAFKA_BROKERS가 없다(telemetry 클러스터에 붙는다)`]);
+    assert.match(run(name, { PEAKET_TELEMETRY_KAFKA_BROKERS: 'tele.example' }).join(), /'호스트:포트' 목록이 아니다/);
+  }
+  assert.match(run('trust-svc', { PEAKET_KAFKA_AUTH: 'plaintext' }).join(), /msk-iam이 아니다/);
+  assert.match(run('trust-svc', { PEAKET_KAFKA_MSK_ROLE_ARN: 'arn:aws:iam::111122223333:role/peaket-msk-queue-svc' }).join(), /peaket-msk-trust-svc이 아니다/);
+  // 텔레메트리에 붙지 않는 배포 단위에는 그 주소를 묻지 않고, Kafka를 쓰지 않는 배포 단위는 보지 않는다
+  assert.deepEqual(run('identity-svc', { PEAKET_TELEMETRY_KAFKA_BROKERS: undefined }), []);
+  assert.deepEqual(checkKafkaValues([{ file: 'web.yaml', name: 'web', values: {} }], workloads), []);
+  // 최초 방문 쿠키 키는 비밀이라 이름만 본다
+  assert.match(run('queue-svc', {}, {}).join(), /externalSecret\.data에 PEAKET_FIRST_VISIT_COOKIE_KEYS가 없다/);
+});
+
+test('D-T32 ⑥ 명령줄: 운영 승격에 텔레메트리 주소가 없으면 1이고, 데모는 건너뛴다', () => {
+  const root = fixtureRoot({ workloads: { 'trust-svc': 'name: trust-svc\n' }, envs: { 'trust-svc': promoted('trust-svc') } });
+  mkdirSync(join(root, 'deploy/data'), { recursive: true });
+  writeFileSync(join(root, 'deploy/data/peaket-data.yaml'), readFileSync(join(REPO, 'deploy/data/peaket-data.yaml'), 'utf8'));
+  const r = cli(['--check', '--root', root]);
+  assert.equal(r.code, 1);
+  assert.match(r.out, /^fail kafka: .*PEAKET_TELEMETRY_KAFKA_BROKERS가 없다/m);
+  assert.match(cli(['--check', '--root', root, '--env', 'demo']).out, /^skip kafka: demo에는 MSK가 없다/m);
 });
 
 // ===================== GV-01 D-T28: 운영 오버레이 메시 필수 =====================

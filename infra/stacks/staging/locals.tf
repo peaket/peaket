@@ -15,4 +15,11 @@ locals {
 
   # 스테이징 자원 이름의 앞부분. AWS 이름 길이 제한(32자)에 맞춰 짧게 둔다.
   name_prefix = "peaket-staging"
+
+  # MSK 클러스터 이름. msk.tf와 msk-iam 모듈의 정책이 함께 쓴다(tools/ci/kafka-acl.mjs가 견준다)
+  msk_cluster_names = {
+    trade-control = "${local.name_prefix}-trading"
+    telemetry     = "${local.name_prefix}-telemetry"
+    observability = "${local.name_prefix}-observability"
+  }
 }

@@ -356,6 +356,87 @@ export function compareAcl(usage, workloads) {
   return { missing: missing.sort(), unused: unused.sort() };
 }
 
+/** AWS가 정한 동작별 자원 종류(MSK 개발자 안내서 'Semantics of IAM authorization policy actions and resources', 2026-12-25 확인). 다른 종류에 주면 효력이 없다 */
+export const ACTION_RESOURCE = { Connect: 'cluster', WriteDataIdempotently: 'cluster', DescribeCluster: 'cluster', DescribeTopic: 'topic', ReadData: 'topic', WriteData: 'topic', DescribeGroup: 'group', AlterGroup: 'group' };
+
+/**
+ * 만든 main.tf의 정책을 문장마다 읽어, 코드가 쓰는 토픽·그룹에 필요한 동작이 맞는 자원에 있는지와 쓰지 않는 클러스터 권한이 없는지 본다.
+ * 생산자는 모두 멱등이다(packages/platform kafka-config.ts enable.idempotence). 그래서 쓰는 클러스터마다 WriteDataIdempotently가 있어야 한다.
+ */
+export function policyProblems(main, usage) {
+  const problems = [];
+  for (const p of main.matchAll(/resource "aws_iam_policy" "(\w+)_msk" \{([\s\S]*?)\n\}/g)) {
+    const name = [...usage.keys()].find((n) => snake(n) === p[1]);
+    /** '클러스터 종류 이름 동작' */
+    const granted = new Set();
+    for (const s of p[2].matchAll(/Action = \[([^\]]*)\]\s+Resource = \[([\s\S]*?)\n {8}\]/g)) {
+      const actions = [...s[1].matchAll(/"kafka-cluster:(\w+)"/g)].map((m) => m[1]);
+      for (const a of s[2].matchAll(/:(cluster|topic|group)\/\$\{var\.cluster_names\["([\w-]+)"\]\}\/\*(?:\/([^"\n]+))?"/g)) {
+        for (const action of actions) {
+          if (ACTION_RESOURCE[action] !== a[1]) problems.push(`${name ?? p[1]} ${a[2]}: kafka-cluster:${action}는 ${a[1]} 자원에 줄 수 없다(${ACTION_RESOURCE[action] ?? '모르는 동작'})`);
+          else granted.add(`${a[2]} ${a[1]} ${(a[3] ?? '').replaceAll('${var.environment}', '<env>')} ${action}`);
+        }
+      }
+    }
+    // 우리 원본이 아닌 Schema Registry는 자원 종류만 본다
+    if (name === undefined) continue;
+    const u = usage.get(name);
+    const clusters = uniq([...u.reads, ...u.writes].map(clusterOf));
+    for (const c of ['trade-control', 'telemetry']) {
+      const want = new Set([...(clusters.includes(c) ? ['Connect'] : []), ...(u.writes.some((t) => clusterOf(t) === c) ? ['WriteDataIdempotently'] : [])]);
+      for (const a of want) if (!granted.has(`${c} cluster  ${a}`)) problems.push(`${name} ${c}: kafka-cluster:${a}가 클러스터 자원에 없다`);
+      for (const a of ['Connect', 'WriteDataIdempotently', 'DescribeCluster']) if (!want.has(a) && granted.has(`${c} cluster  ${a}`)) problems.push(`${name} ${c}: 쓰지 않는 권한 kafka-cluster:${a}`);
+    }
+    const need = (topic, action) => {
+      if (!granted.has(`${clusterOf(topic)} topic ${topic} ${action}`)) problems.push(`${name} ${topic}: kafka-cluster:${action}가 토픽 자원에 없다`);
+    };
+    for (const t of u.reads) for (const a of ['DescribeTopic', 'ReadData']) need(t, a);
+    for (const t of u.writes) for (const a of ['DescribeTopic', 'WriteData']) need(t, a);
+    for (const g of u.groups) for (const a of ['DescribeGroup', 'AlterGroup']) if (![...granted].some((x) => x.endsWith(` group ${g} ${a}`))) problems.push(`${name} ${g}: kafka-cluster:${a}가 그룹 자원에 없다`);
+    for (const x of granted) {
+      const [c, type, resource, action] = x.split(' ');
+      if (action === 'WriteData' && !u.writes.includes(resource) && !(`${name} 쓰기 ${resource}` in KNOWN_UNUSED)) problems.push(`${name} ${c}: 쓰지 않는 권한 kafka-cluster:WriteData ${resource}`);
+      if (type === 'group' && !u.reads.some((t) => clusterOf(t) === c)) problems.push(`${name} ${c}: 읽지 않는 클러스터의 그룹 ${resource}`);
+    }
+  }
+  return uniq(problems);
+}
+
+const STACKS = 'infra/stacks';
+const tfFiles = (root) => {
+  const out = {};
+  for (const f of readdirSync(join(root, STACKS), { recursive: true, encoding: 'utf8' })) if (f.endsWith('.tf') && !f.includes('.terraform')) out[`${STACKS}/${f.replaceAll('\\', '/')}`] = readFileSync(join(root, STACKS, f), 'utf8');
+  return out;
+};
+
+/**
+ * 정책에 적히는 클러스터 이름과 스택이 만드는 이름이 어긋나지 않게 한 곳(local.msk_cluster_names)에서만 오게 한다.
+ * MSK 클러스터를 만드는 스택마다 보고, msk-iam 모듈을 부르면 같은 값을 넘기는지 본다.
+ */
+export function clusterNameProblems(files = tfFiles(ROOT)) {
+  const problems = [];
+  const byStack = new Map();
+  for (const [f, text] of Object.entries(files)) byStack.set(dirname(f), [...(byStack.get(dirname(f)) ?? []), [f, text]]);
+  for (const [stack, list] of byStack) {
+    const all = list.map(([, t]) => t).join('\n');
+    const clusters = [...all.matchAll(/resource "aws_msk_cluster" "(\w+)" \{[\s\S]*?\n\}/g)];
+    for (const c of clusters) if (!/\n\s*cluster_name\s*=\s*local\.msk_cluster_names\["[\w-]+"\]/.test(c[0])) problems.push(`${stack}: 클러스터 ${c[1]}의 이름이 local.msk_cluster_names에서 오지 않는다`);
+    if (clusters.length > 0) {
+      const names = /msk_cluster_names = \{([\s\S]*?)\n\s*\}/.exec(all)?.[1] ?? '';
+      for (const n of ['trade-control', 'telemetry']) {
+        if (!new RegExp(`^\\s*${n}\\s*=`, 'm').test(names)) problems.push(`${stack}: msk_cluster_names에 ${n}이 없다`);
+        else if (!clusters.some((c) => c[0].includes(`local.msk_cluster_names["${n}"]`))) problems.push(`${stack}: ${n} 이름을 쓰는 클러스터가 없다`);
+      }
+    }
+    for (const [f, text] of list) {
+      for (const m of text.matchAll(/module "[\w-]+" \{[\s\S]*?\n\}/g)) {
+        if (/source\s*=\s*"[^"]*modules\/msk-iam"/.test(m[0]) && !/cluster_names\s*=\s*local\.msk_cluster_names\b/.test(m[0])) problems.push(`${f}: msk-iam 모듈이 local.msk_cluster_names를 받지 않는다`);
+      }
+    }
+  }
+  return problems;
+}
+
 const HEAD = '생성 파일이다. 손으로 고치지 않는다(원천 deploy/data/peaket-data.yaml mskIam, node tools/ci/kafka-acl.mjs --write)';
 const snake = (name) => name.replaceAll('-', '_');
 
@@ -371,13 +452,21 @@ export function renderInfra(workloads, kept) {
         const own = p.resources.filter((r) => r.startsWith('cluster:')).map((r) => r.slice(8));
         const topics = p.resources.filter((r) => r.startsWith('topic:')).map((r) => r.slice(6));
         const groups = p.resources.filter((r) => r.startsWith('group:')).map((r) => r.slice(6));
+        // 연결과 멱등 쓰기는 클러스터 자원에 준다(ACTION_RESOURCE). 멱등 쓰기는 그 클러스터의 토픽에 쓰는 문장에만 있다
+        const has = (a) => p.actions.includes(`kafka-cluster:${a}`);
+        for (const c of own) {
+          const entry = ((clusters[c] ??= [])[0]?.cluster ? clusters[c] : (clusters[c].unshift({ cluster: c, actions: [] }), clusters[c]))[0];
+          const wants = [...(has('Connect') ? ['Connect'] : []), ...(has('WriteDataIdempotently') && topics.some((t) => (own.length === 1 || clusterOf(t) === c) && w.writeTopics.includes(t)) ? ['WriteDataIdempotently'] : [])];
+          entry.actions = uniq([...entry.actions, ...wants]);
+        }
         const at = (t) => (own.length === 1 ? own[0] : clusterOf(t));
         for (const topic of topics) {
-          const actions = ['Connect', 'DescribeTopic', ...(w.readTopics.includes(topic) ? ['ReadData'] : []), ...(w.writeTopics.includes(topic) ? ['WriteData', 'WriteDataIdempotently'] : [])].filter((a) => p.actions.map(short).includes(a));
+          const actions = ['DescribeTopic', ...(w.readTopics.includes(topic) ? ['ReadData'] : []), ...(w.writeTopics.includes(topic) ? ['WriteData'] : [])].filter((a) => p.actions.map(short).includes(a));
           (clusters[at(topic)] ??= []).push({ topic, actions });
         }
-        // 그룹은 그 문장의 클러스터마다 적는다(두 클러스터를 읽는 작업자는 클러스터마다 같은 이름의 그룹을 쓴다)
-        for (const c of own) for (const group of groups) (clusters[c] ??= []).push({ group, actions: ['Connect', 'DescribeGroup', 'AlterGroup'].filter((a) => p.actions.map(short).includes(a)) });
+        // 그룹은 그 문장에서 토픽을 읽는 클러스터마다 적는다(두 클러스터를 읽는 작업자는 클러스터마다 같은 이름의 그룹을 쓴다)
+        const readsAt = (c) => own.length === 1 || topics.some((t) => clusterOf(t) === c && w.readTopics.includes(t));
+        for (const c of own.filter(readsAt)) for (const group of groups) (clusters[c] ??= []).push({ group, actions: ['DescribeGroup', 'AlterGroup'].filter((a) => p.actions.map(short).includes(a)) });
       }
       return {
         name: w.name,
@@ -392,15 +481,15 @@ export function renderInfra(workloads, kept) {
     ...(kept.invRefKeys ? { invRefKeys: kept.invRefKeys } : {}),
   };
   // 환경 이름은 모듈 변수가 채운다. 남은 `<pod>`는 아래 placeholders 검사가 계획을 멈춘다
-  const arn = (type, cluster, name) => `"arn:aws:kafka:\${var.region}:\${var.account_id}:${type}/${cluster}/*/${name.replaceAll('<env>', '${var.environment}')}"`;
+  const arn = (type, cluster, name) => `"arn:aws:kafka:\${var.region}:\${var.account_id}:${type}/\${var.cluster_names["${cluster}"]}/*${name === undefined ? '' : `/${name.replaceAll('<env>', '${var.environment}')}`}"`;
   const statement = (actions, resources) => ['      {', '        Effect = "Allow"', `        Action = [${actions.map((a) => `"kafka-cluster:${a}"`).join(', ')}]`, '        Resource = [', ...resources.map((r) => `          ${r},`), '        ]', '      },'].join('\n');
   const main = [
     `# ${HEAD}.`,
-    '# 토픽·그룹 권한은 이름마다 하나씩 준다. ARN의 별표는 클러스터의 고유 번호(만들 때 정해짐) 자리다.',
+    '# 연결(Connect)과 멱등 쓰기는 클러스터 자원에, 나머지는 토픽·그룹마다 하나씩 준다(AWS가 정한 동작별 자원). ARN의 별표는 클러스터의 고유 번호(만들 때 정해짐) 자리다.',
     'locals {',
     '  iam = jsondecode(file("${path.module}/iam-plan.json"))',
     '  # 환경 이름을 채운 뒤에도 이름에 남은 자리 표시자(<pod> 등)',
-    '  placeholders = distinct(regexall("<[a-z]+>", join(" ", flatten([for w in local.iam.workloads : [for entries in values(w.clusters) : [for e in entries : replace(try(e.group, e.topic), "<env>", var.environment)]]]))))',
+    '  placeholders = distinct(regexall("<[a-z]+>", join(" ", flatten([for w in local.iam.workloads : [for entries in values(w.clusters) : [for e in entries : replace(try(e.group, e.topic, ""), "<env>", var.environment)]]]))))',
     '}',
     '',
     '# 자리 표시자가 남은 권한은 어떤 그룹과도 맞지 않는다. 만들기 전에 계획에서 멈춘다.',
@@ -418,7 +507,7 @@ export function renderInfra(workloads, kept) {
         const byActions = new Map();
         for (const e of entries) {
           const k = e.actions.join();
-          byActions.set(k, { actions: e.actions, resources: [...(byActions.get(k)?.resources ?? []), e.topic ? arn('topic', cluster, e.topic) : arn('group', cluster, e.group)] });
+          byActions.set(k, { actions: e.actions, resources: [...(byActions.get(k)?.resources ?? []), e.cluster ? arn('cluster', cluster) : e.topic ? arn('topic', cluster, e.topic) : arn('group', cluster, e.group)] });
         }
         return [...byActions.values()].map((x) => statement(x.actions, x.resources));
       });
@@ -489,6 +578,8 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
     ...unlistedServices().map((s) => `Kafka를 쓰는데 목록에 없는 서비스: ${s}`),
     ...problems,
     ...clusterProblems(),
+    ...policyProblems(readFileSync(join(ROOT, MODULE, 'main.tf'), 'utf8').replaceAll('\r\n', '\n'), usage),
+    ...clusterNameProblems(),
     ...missing.map((m) => `권한 없음: ${m}`),
     ...surprise.map((m) => `쓰지 않는 권한: ${m}`),
     ...stale.map((m) => `KNOWN_UNUSED가 낡았다: ${m}`),

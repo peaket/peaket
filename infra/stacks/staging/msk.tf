@@ -40,7 +40,7 @@ resource "aws_security_group" "msk" {
 # 거래·제어: 브로커 6대(AZ마다 2대) [가정, 측정 뒤 확정]
 resource "aws_msk_cluster" "trading" {
   count                  = var.enable_msk ? 1 : 0
-  cluster_name           = "${local.name_prefix}-trading"
+  cluster_name           = local.msk_cluster_names["trade-control"]
   kafka_version          = "3.9.1"
   number_of_broker_nodes = 6
 
@@ -81,7 +81,7 @@ resource "aws_msk_cluster" "trading" {
 # 텔레메트리: 브로커 3대(AZ마다 1대)
 resource "aws_msk_cluster" "telemetry" {
   count                  = var.enable_msk ? 1 : 0
-  cluster_name           = "${local.name_prefix}-telemetry"
+  cluster_name           = local.msk_cluster_names["telemetry"]
   kafka_version          = "3.9.1"
   number_of_broker_nodes = 3
 
@@ -122,7 +122,7 @@ resource "aws_msk_cluster" "telemetry" {
 # 관측 전용(Tempo 쓰기 경로): 사용자 지정 설정을 붙이지 않는다(MSK 기본값, D-T46 ④)
 resource "aws_msk_cluster" "observability" {
   count                  = var.enable_msk ? 1 : 0
-  cluster_name           = "${local.name_prefix}-observability"
+  cluster_name           = local.msk_cluster_names["observability"]
   kafka_version          = "3.9.1"
   number_of_broker_nodes = 3
 

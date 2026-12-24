@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { clusterProblems, compareAcl, infraFiles, kafkaUsage, KNOWN_UNUSED, loadWorkloads, ROOT, SERVICES, unlistedServices } from './kafka-acl.mjs';
+import { clusterProblems, clusterNameProblems, compareAcl, infraFiles, kafkaUsage, KNOWN_UNUSED, loadWorkloads, policyProblems, ROOT, SERVICES, unlistedServices } from './kafka-acl.mjs';
 import { tempDir } from './git-fixture.mjs';
 
 const { usage, problems } = kafkaUsage();
@@ -75,7 +75,7 @@ test('D-T30 ⑥ infra/modules/msk-iam의 세 파일은 권한 원천에서 만�
     assert.equal(readFileSync(join(ROOT, 'infra', 'modules', 'msk-iam', name), 'utf8').replaceAll('\r\n', '\n'), text, `${name}: node tools/ci/kafka-acl.mjs --write로 다시 만든다`);
   }
   const main = infraFiles()['main.tf'];
-  const names = [...main.matchAll(/:(?:topic|group)\/(?:trade-control|telemetry)\/\*\/([^"]+)"/g)].map((m) => m[1]);
+  const names = [...main.matchAll(/:(?:topic|group)\/\$\{var\.cluster_names\["(?:trade-control|telemetry)"\]\}\/\*\/([^"]+)"/g)].map((m) => m[1]);
   assert.ok(names.length > 60, `자원 ${names.length}개`);
   assert.deepEqual(names.filter((n) => n.includes('*')), []);
   assert.doesNotMatch(main, /"kafka-cluster:\*"/);
@@ -84,11 +84,40 @@ test('D-T30 ⑥ infra/modules/msk-iam의 세 파일은 권한 원천에서 만�
 test('D-T30 ⑧ 그룹 이름의 환경 자리는 모듈의 environment 값이 채우고, 남은 자리 표시자가 있으면 계획이 멈춘다', () => {
   const main = infraFiles()['main.tf'];
   assert.deepEqual(main.match(/arn:aws:kafka:[^"]*<env>[^"]*/g), null, '환경 이름 자리가 글자 그대로 남으면 그 그룹의 권한이 어느 환경에서도 맞지 않는다');
-  assert.match(main, /:group\/trade-control\/\*\/peaket\.core-svc\.\$\{var\.environment\}"/);
+  assert.match(main, /:group\/\$\{var\.cluster_names\["trade-control"\]\}\/\*\/peaket\.core-svc\.\$\{var\.environment\}"/);
   // 파드 이름 자리는 아직 정하지 않았다(소유자 결정). 정하기 전에 배포하면 terraform plan이 여기서 멈춘다
   assert.match(main, /precondition \{\s+condition\s+= length\(local\.placeholders\) == 0/);
   const variables = readFileSync(join(ROOT, 'infra/modules/msk-iam/variables.tf'), 'utf8');
   const block = /variable "environment" \{[\s\S]*?\n\}/.exec(variables)?.[0] ?? '';
   assert.doesNotMatch(block, /default/, '기본값이 있으면 스테이징이 환경 이름을 빠뜨려도 운영 이름으로 만들어진다');
   assert.match(block, /contains\(\["staging", "demo", "prod"\], var\.environment\)/);
+});
+
+test('D-T30 ⑩ [ASVS v5.0.0-13.2.2] 만든 정책이 코드가 쓰는 만큼만, AWS가 정한 자원 종류에 준다: 연결과 멱등 쓰기는 클러스터에', () => {
+  const main = infraFiles()['main.tf'];
+  assert.deepEqual(policyProblems(main, usage), []);
+  // 클러스터 권한을 빼면 연결하지 못하는 배포 단위와 클러스터를 알린다
+  const without = main.replace(/\n {10}"arn:aws:kafka:[^"]*:cluster\/[^\n]*/g, '');
+  assert.ok(policyProblems(without, usage).includes('purchase-svc telemetry: kafka-cluster:Connect가 클러스터 자원에 없다'));
+  assert.ok(policyProblems(without, usage).includes('purchase-svc telemetry: kafka-cluster:WriteDataIdempotently가 클러스터 자원에 없다'));
+  // 토픽 자원에 준 연결은 효력이 없다
+  const misplaced = main.replace('Action = ["kafka-cluster:DescribeTopic"', 'Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic"');
+  assert.match(policyProblems(misplaced, usage).join(), /kafka-cluster:Connect는 topic 자원에 줄 수 없다/);
+  // 읽기만 하는 배포 단위에 쓰기를 주거나 쓰지 않는 클러스터에 연결을 주면 알린다
+  const at = main.indexOf('resource "aws_iam_policy" "ops_svc_bot_sample_msk"');
+  const wide = main.slice(0, at) + main.slice(at).replace('Action = ["kafka-cluster:Connect"]', 'Action = ["kafka-cluster:Connect", "kafka-cluster:WriteDataIdempotently"]');
+  assert.deepEqual(policyProblems(wide, usage), ['ops-svc-bot-sample telemetry: 쓰지 않는 권한 kafka-cluster:WriteDataIdempotently']);
+  const other = main.slice(0, at) + main.slice(at).replace(':cluster/${var.cluster_names["telemetry"]}', ':cluster/${var.cluster_names["trade-control"]}');
+  assert.ok(policyProblems(other, usage).includes('ops-svc-bot-sample trade-control: 쓰지 않는 권한 kafka-cluster:Connect'));
+});
+
+test('D-T30 ⑪ 정책의 클러스터 이름과 스택이 만드는 클러스터의 이름은 같은 곳에서 온다', () => {
+  assert.deepEqual(clusterNameProblems(), []);
+  const read = (f) => readFileSync(join(ROOT, f), 'utf8');
+  const stack = { 'infra/stacks/staging/msk.tf': read('infra/stacks/staging/msk.tf'), 'infra/stacks/staging/locals.tf': read('infra/stacks/staging/locals.tf') };
+  const broken = (files) => clusterNameProblems({ ...stack, ...files }).join('\n');
+  assert.match(broken({ 'infra/stacks/staging/msk.tf': stack['infra/stacks/staging/msk.tf'].replace('local.msk_cluster_names["telemetry"]', '"peaket-staging-behavior"') }), /telemetry.*local\.msk_cluster_names에서 오지 않는다/);
+  assert.match(broken({ 'infra/stacks/staging/locals.tf': stack['infra/stacks/staging/locals.tf'].replace(/trade-control = /, 'trading = ') }), /msk_cluster_names에 trade-control이 없다/);
+  assert.match(broken({ 'infra/stacks/staging/iam.tf': 'module "msk_iam" {\n  source = "../../modules/msk-iam"\n  cluster_names = { trade-control = "x", telemetry = "y" }\n}\n' }), /iam\.tf: msk-iam 모듈이 local\.msk_cluster_names를 받지 않는다/);
+  assert.equal(broken({ 'infra/stacks/staging/iam.tf': 'module "msk_iam" {\n  source = "../../modules/msk-iam"\n  cluster_names = local.msk_cluster_names\n}\n' }), '');
 });

@@ -25,8 +25,8 @@ services:
       PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰
     environment:
       PEAKET_IMAGE_BASE_URL: 이미지 출처(운영 https://img.<도메인>)
+      PEAKET_KAFKA_BROKERS: 거래·제어 MSK 주소(없으면 시작하지 않는다). PEAKET_KAFKA_AUTH·PEAKET_KAFKA_MSK_ROLE_ARN·AWS_REGION과 함께 넣는다
     gap:
-      PEAKET_KAFKA_BROKERS: 거래·제어 Kafka 주소. 없으면 시작하지 않는다. PEAKET_KAFKA_AUTH·PEAKET_KAFKA_MSK_ROLE_ARN·AWS_REGION과 함께 넣는다(ticket-svc 값 파일이 본보기)
       PEAKET_SCHEMA_REGISTRY_URL: 스키마 등록소의 https 주소. 없으면 시작하지 않는다
       PEAKET_IMAGE_BUCKET: 이미지 버킷. 없으면 PEAKET_IMAGE_STORE_DIR을 요구하며 시작하지 않는다
       PEAKET_IMAGE_GRPC_URL: 없으면 이미지 올리기(공연·후기·홈 배너)만 끄고 뜬다(D25-6). image-worker는 출시 배포에서 뺐다(ADR-0386)
@@ -61,10 +61,9 @@ services:
       PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD: 봇 표본 적재 작업자(ops-svc-bot-sample)만 읽는다
     environment:
       PEAKET_HOLIDAY_CALENDAR_FILE: 공휴일 달력 파일 자리(ConfigMap 마운트와 함께 넣는다)
+      PEAKET_KAFKA_BROKERS: 거래·제어 MSK 주소(없으면 시작하지 않는다). PEAKET_KAFKA_AUTH·PEAKET_KAFKA_MSK_ROLE_ARN·AWS_REGION과 함께 넣는다
     optional:
       PEAKET_SCHEMA_REGISTRY_URL: 봇 표본 적재 작업자(ops-svc-bot-sample)만 읽는다
-    gap:
-      PEAKET_KAFKA_BROKERS: 거래·제어 Kafka 주소. 없으면 시작하지 않는다. PEAKET_KAFKA_AUTH·PEAKET_KAFKA_MSK_ROLE_ARN·AWS_REGION과 함께 넣는다(ticket-svc 값 파일이 본보기)
   payment-svc:
     secret:
       PEAKET_TENANT_REDIS_URL: 파트너 테넌트 한도 Redis 주소(없으면 시작하지 않는다)
@@ -90,8 +89,6 @@ services:
       PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰(없으면 시작하지 않는다)
       PEAKET_SEAT_REDIS_CLUSTER_URLS: 좌석 Redis 주소(둘 가운데 하나)
       PEAKET_SEAT_REDIS_URL: 좌석 Redis 주소(둘 가운데 하나)
-    gap:
-      PEAKET_KAFKA_BROKERS: 거래·제어 Kafka 주소. 없으면 시작하지 않는다. PEAKET_KAFKA_AUTH·PEAKET_KAFKA_MSK_ROLE_ARN·AWS_REGION과 함께 넣는다(ticket-svc 값 파일이 본보기)
   queue-svc:
     secret:
       PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰(셔플 확정값 감사 기록을 부를 때 싣는다)
@@ -99,8 +96,6 @@ services:
       PEAKET_ADMISSION_TOKEN_KEY: 입장 토큰 서명 개인키 JWK(없으면 시작하지 않는다)
       PEAKET_QUEUE_REDIS_CLUSTER_URLS: 대기열 Redis 주소(둘 가운데 하나)
       PEAKET_QUEUE_REDIS_URL: 대기열 Redis 주소(둘 가운데 하나)
-    gap:
-      PEAKET_KAFKA_BROKERS: 거래·제어 Kafka 주소. 없으면 시작하지 않는다. PEAKET_KAFKA_AUTH·PEAKET_KAFKA_MSK_ROLE_ARN·AWS_REGION과 함께 넣는다(ticket-svc 값 파일이 본보기)
   realtime-gw:
     secret:
       PEAKET_SEAT_REDIS_CLUSTER_URLS: 좌석 Redis 주소(둘 가운데 하나)

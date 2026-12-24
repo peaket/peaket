@@ -1,9 +1,9 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/data/peaket-data.yaml mskIam, node tools/ci/kafka-acl.mjs --write).
-# 토픽·그룹 권한은 이름마다 하나씩 준다. ARN의 별표는 클러스터의 고유 번호(만들 때 정해짐) 자리다.
+# 연결(Connect)과 멱등 쓰기는 클러스터 자원에, 나머지는 토픽·그룹마다 하나씩 준다(AWS가 정한 동작별 자원). ARN의 별표는 클러스터의 고유 번호(만들 때 정해짐) 자리다.
 locals {
   iam = jsondecode(file("${path.module}/iam-plan.json"))
   # 환경 이름을 채운 뒤에도 이름에 남은 자리 표시자(<pod> 등)
-  placeholders = distinct(regexall("<[a-z]+>", join(" ", flatten([for w in local.iam.workloads : [for entries in values(w.clusters) : [for e in entries : replace(try(e.group, e.topic), "<env>", var.environment)]]]))))
+  placeholders = distinct(regexall("<[a-z]+>", join(" ", flatten([for w in local.iam.workloads : [for entries in values(w.clusters) : [for e in entries : replace(try(e.group, e.topic, ""), "<env>", var.environment)]]]))))
 }
 
 # 자리 표시자가 남은 권한은 어떤 그룹과도 맞지 않는다. 만들기 전에 계획에서 멈춘다.
@@ -47,12 +47,19 @@ resource "aws_iam_policy" "purchase_svc_outbox_relay_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:WriteData", "kafka-cluster:WriteDataIdempotently"]
+        Action = ["kafka-cluster:Connect", "kafka-cluster:WriteDataIdempotently"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/audit.data-erased",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.orders",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.seats",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.purchase-sessions",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:WriteData"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/audit.data-erased",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.orders",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.seats",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.purchase-sessions",
         ]
       },
     ]
@@ -95,32 +102,46 @@ resource "aws_iam_policy" "purchase_svc_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:Connect"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.payments",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.seats",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/identity.accounts-merged",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.purchase-svc-account-merge.${var.environment}",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.purchase-svc-hold-ledger.${var.environment}",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.purchase-svc-order-saga.${var.environment}",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/purchase-svc-<pod>.control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/purchase-svc-<pod>.control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.payments",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.seats",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.accounts-merged",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.sessions-terminated",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:WriteData", "kafka-cluster:WriteDataIdempotently"]
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.behavior",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.purchase",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.purchase-svc-account-merge.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.purchase-svc-hold-ledger.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.purchase-svc-order-saga.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/purchase-svc-<pod>.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/purchase-svc-<pod>.control.sessions-terminated",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:Connect", "kafka-cluster:WriteDataIdempotently"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["telemetry"]}/*",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:WriteData"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.behavior",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.purchase",
         ]
       },
     ]
@@ -163,43 +184,50 @@ resource "aws_iam_policy" "queue_svc_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:Connect", "kafka-cluster:WriteDataIdempotently"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.purchase-sessions",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/identity.accounts-withdrawn",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.seats",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:WriteData", "kafka-cluster:WriteDataIdempotently"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/support.cases-requested",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.purchase-sessions",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.accounts-withdrawn",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.seats",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.sessions-terminated",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:WriteData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.queue-svc.${var.environment}",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/queue-svc-<pod>.control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/queue-svc-<pod>.control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/support.cases-requested",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:WriteData", "kafka-cluster:WriteDataIdempotently"]
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.queue",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.queue-svc.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/queue-svc-<pod>.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/queue-svc-<pod>.control.sessions-terminated",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:Connect", "kafka-cluster:WriteDataIdempotently"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.queue-svc.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["telemetry"]}/*",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:WriteData"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.queue",
         ]
       },
     ]
@@ -242,28 +270,35 @@ resource "aws_iam_policy" "core_svc_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:Connect"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/identity.accounts-withdrawn",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/identity.new-device-logins",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.orders",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.settlements",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.tickets",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/identity.accounts-merged",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/identity.login-methods-changed",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.seats",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.core-svc-notify.${var.environment}",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.core-svc.${var.environment}",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/core-svc-<pod>.control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/core-svc-<pod>.control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.accounts-withdrawn",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.new-device-logins",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.orders",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.settlements",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.tickets",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.accounts-merged",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.login-methods-changed",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.seats",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.sessions-terminated",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.core-svc-notify.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.core-svc.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/core-svc-<pod>.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/core-svc-<pod>.control.sessions-terminated",
         ]
       },
     ]
@@ -306,25 +341,32 @@ resource "aws_iam_policy" "ops_svc_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:Connect"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/audit.data-accessed",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/audit.data-erased",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/ops.command-events",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/support.cases-requested",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.ops-svc.${var.environment}",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.ops-svc-data-access.${var.environment}",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.ops-svc-data-erasure.${var.environment}",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/ops-svc-<pod>.control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/ops-svc-<pod>.control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/audit.data-accessed",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/audit.data-erased",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/ops.command-events",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/support.cases-requested",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.sessions-terminated",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.ops-svc.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.ops-svc-data-access.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.ops-svc-data-erasure.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/ops-svc-<pod>.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/ops-svc-<pod>.control.sessions-terminated",
         ]
       },
     ]
@@ -367,38 +409,52 @@ resource "aws_iam_policy" "trust_svc_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:Connect"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/trust-svc-<pod>.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.settings",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:WriteData", "kafka-cluster:WriteDataIdempotently"]
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.behavior",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.trust-verdicts",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/trust-svc-<pod>.control.settings",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:Connect", "kafka-cluster:WriteDataIdempotently"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.trust-candidates",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["telemetry"]}/*",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:WriteData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.trust-svc.reassess.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.behavior",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.trust-verdicts",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.trust-candidates",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["telemetry"]}/*/peaket.trust-svc.reassess.${var.environment}",
         ]
       },
     ]
@@ -441,18 +497,25 @@ resource "aws_iam_policy" "identity_svc_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:Connect"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/identity-svc-<pod>.control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/identity-svc-<pod>.control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.sessions-terminated",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/identity-svc-<pod>.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/identity-svc-<pod>.control.sessions-terminated",
         ]
       },
     ]
@@ -495,18 +558,25 @@ resource "aws_iam_policy" "payment_svc_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:Connect"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/payment-svc-<pod>.control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/payment-svc-<pod>.control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.sessions-terminated",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/payment-svc-<pod>.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/payment-svc-<pod>.control.sessions-terminated",
         ]
       },
     ]
@@ -549,18 +619,25 @@ resource "aws_iam_policy" "ticket_svc_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:Connect"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/ticket-svc-<pod>.control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/ticket-svc-<pod>.control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.sessions-terminated",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/ticket-svc-<pod>.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/ticket-svc-<pod>.control.sessions-terminated",
         ]
       },
     ]
@@ -603,16 +680,23 @@ resource "aws_iam_policy" "realtime_gw_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:Connect"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/realtime-gw-<pod>.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.settings",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/realtime-gw-<pod>.control.settings",
         ]
       },
     ]
@@ -655,16 +739,23 @@ resource "aws_iam_policy" "admission_ctrl_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:Connect"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/admission-ctrl-<pod>.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.settings",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/admission-ctrl-<pod>.control.settings",
         ]
       },
     ]
@@ -707,25 +798,32 @@ resource "aws_iam_policy" "core_svc_outbox_relay_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:WriteData", "kafka-cluster:WriteDataIdempotently"]
+        Action = ["kafka-cluster:Connect", "kafka-cluster:WriteDataIdempotently"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/audit.data-accessed",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/audit.data-erased",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/support.cases-requested",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:WriteData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/audit.data-accessed",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/audit.data-erased",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/support.cases-requested",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/core-svc-<pod>.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.settings",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/core-svc-<pod>.control.settings",
         ]
       },
     ]
@@ -768,14 +866,21 @@ resource "aws_iam_policy" "identity_svc_outbox_relay_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:WriteData", "kafka-cluster:WriteDataIdempotently"]
+        Action = ["kafka-cluster:Connect", "kafka-cluster:WriteDataIdempotently"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/audit.data-erased",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/identity.accounts-merged",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/identity.accounts-withdrawn",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/identity.login-methods-changed",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/identity.new-device-logins",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:WriteData"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/audit.data-erased",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.accounts-merged",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.accounts-withdrawn",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.login-methods-changed",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.new-device-logins",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.sessions-terminated",
         ]
       },
     ]
@@ -818,10 +923,17 @@ resource "aws_iam_policy" "ops_svc_outbox_relay_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:WriteData", "kafka-cluster:WriteDataIdempotently"]
+        Action = ["kafka-cluster:Connect", "kafka-cluster:WriteDataIdempotently"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/ops.command-events",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:WriteData"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/ops.command-events",
         ]
       },
     ]
@@ -864,11 +976,18 @@ resource "aws_iam_policy" "payment_svc_outbox_relay_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:WriteData", "kafka-cluster:WriteDataIdempotently"]
+        Action = ["kafka-cluster:Connect", "kafka-cluster:WriteDataIdempotently"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/audit.data-erased",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.payments",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.settlements",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:WriteData"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/audit.data-erased",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.payments",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.settlements",
         ]
       },
     ]
@@ -911,10 +1030,17 @@ resource "aws_iam_policy" "ticket_svc_outbox_relay_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:WriteData", "kafka-cluster:WriteDataIdempotently"]
+        Action = ["kafka-cluster:Connect", "kafka-cluster:WriteDataIdempotently"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/audit.data-erased",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.tickets",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:WriteData"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/audit.data-erased",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.tickets",
         ]
       },
     ]
@@ -957,17 +1083,24 @@ resource "aws_iam_policy" "ops_svc_bot_sample_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:Connect"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.trust-verdicts",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.queue",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["telemetry"]}/*",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.ops-svc-bot-sample.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.trust-verdicts",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.queue",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["telemetry"]}/*/peaket.ops-svc-bot-sample.${var.environment}",
         ]
       },
     ]
@@ -1010,35 +1143,49 @@ resource "aws_iam_policy" "ops_rt_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:Connect"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.orders",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.payments",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.seats",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.tickets",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.ops-rt.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.orders",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.payments",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.seats",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.tickets",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.queue",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.purchase",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.trust-verdicts",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.ops-rt.${var.environment}",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:Connect"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.ops-rt.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["telemetry"]}/*",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.queue",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.purchase",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.trust-verdicts",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["telemetry"]}/*/peaket.ops-rt.${var.environment}",
         ]
       },
     ]
@@ -1081,39 +1228,53 @@ resource "aws_iam_policy" "analytics_ingest_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:Connect"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.orders",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.payments",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.seats",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.tickets",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.purchase-sessions",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.settlements",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/identity.accounts-merged",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.analytics-ingest.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.orders",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.payments",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.seats",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.tickets",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.purchase-sessions",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.settlements",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/identity.accounts-merged",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.queue",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.purchase",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.trust-verdicts",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.analytics-ingest.${var.environment}",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:Connect"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.analytics-ingest.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["telemetry"]}/*",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.queue",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.purchase",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.trust-verdicts",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["telemetry"]}/*/peaket.analytics-ingest.${var.environment}",
         ]
       },
     ]
@@ -1156,40 +1317,54 @@ resource "aws_iam_policy" "inv_ingest_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:Connect"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.orders",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.payments",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.seats",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.tickets",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.purchase-sessions",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.inv-ingest.${var.environment}",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/inv-ingest",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.orders",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.payments",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.seats",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.tickets",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/trade.purchase-sessions",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.queue",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.purchase",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.trust-verdicts",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.behavior",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/investigation.requests",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.inv-ingest.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/inv-ingest",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:Connect"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.inv-ingest.${var.environment}",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/inv-ingest",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["telemetry"]}/*",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.queue",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.purchase",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.trust-verdicts",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.behavior",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/investigation.requests",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["telemetry"]}/*/peaket.inv-ingest.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["telemetry"]}/*/inv-ingest",
         ]
       },
     ]
@@ -1232,23 +1407,30 @@ resource "aws_iam_policy" "trust_reassess_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
+        Action = ["kafka-cluster:Connect", "kafka-cluster:WriteDataIdempotently"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.behavior",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["telemetry"]}/*",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:WriteData", "kafka-cluster:WriteDataIdempotently"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.trust-candidates",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.behavior",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:WriteData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.trust-reassess.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.trust-candidates",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["telemetry"]}/*/peaket.trust-reassess.${var.environment}",
         ]
       },
     ]
@@ -1291,11 +1473,18 @@ resource "aws_iam_policy" "rt_pulse_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:WriteData", "kafka-cluster:WriteDataIdempotently"]
+        Action = ["kafka-cluster:Connect", "kafka-cluster:WriteDataIdempotently"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.queue",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.purchase",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/telemetry/*/telemetry.trust-verdicts",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["telemetry"]}/*",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:WriteData"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.queue",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.purchase",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["telemetry"]}/*/telemetry.trust-verdicts",
         ]
       },
     ]
@@ -1338,16 +1527,23 @@ resource "aws_iam_policy" "schema_registry_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData", "kafka-cluster:WriteData"]
+        Action = ["kafka-cluster:Connect"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/_schemas",
+          "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
         ]
       },
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup"]
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:ReadData", "kafka-cluster:WriteData"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/schema-registry",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/_schemas",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeGroup"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/schema-registry",
         ]
       },
     ]
