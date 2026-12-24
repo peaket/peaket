@@ -373,7 +373,7 @@ describe('RV-03 C-T50 결제 시도·결제 접수의 정지 확인 (늘린 파�
   }, 90_000);
 });
 
-// F021-IDLE은 전체 범위 정지·풀기(F021-SUSP ②)보다 먼저 돈다: 풀린 시각 + 5분 안의 세션은 유휴 시한이 늘어나(결정 8) 대조 회차가 끝나지 않는다
+// F021-IDLE은 전체 범위 정지·풀기(F021-SUSP ②)보다 먼저 돈다: 풀린 시각 + 5분 안의 세션은 유휴 시한이 늘어나(결정 8) 대조 회차의 유휴 시한이 달라진다
 describe('F021-IDLE 판매 일시정지 중 유휴 시계 (B16, ADR-0365 결정 8)', () => {
   const sessionKey = (jti: string) => `s:session:{${jti}}`;
   const indexKey = (e: string) => `s:{event:${e}}:sessions`;
@@ -410,13 +410,19 @@ describe('F021-IDLE 판매 일시정지 중 유휴 시계 (B16, ADR-0365 결정 
     await sleep(2_500);
 
     const past = Date.now() - 1_000;
+    // 유휴 시한은 세션 TTL(sel, 25분) 아래로 내려가지 않는다(ADR-0491 결정 1). 풀린 시각 + 5분이 드러나게 정지 회차 세션의 TTL을 그보다 짧게 둔다
+    const nearTtl = Date.now() + 120_000;
+    await setField(idle.jti, 'sel', nearTtl);
     await setField(idle.jti, 'idle', past);
     await setField(maxed.jti, 'max', past);
     await setField(ctrl.jti, 'idle', past);
     for (const [e, jti] of [[E.idle, idle.jti], [E.idle, maxed.jti], [E.idleCtrl, ctrl.jti]] as const) await dueNow(e, jti, past);
 
-    // 대조: 정지가 없는 회차의 유휴 세션은 끝난다(정리 반복이 돈다는 증거). 정지 회차의 최대 체류 세션도 끝난다
-    await expect.poll(async () => (await endedIn(E.idleCtrl)).get(ctrl.jti), { timeout: 6_000, interval: 200 }).toBe('IDLE');
+    // 대조: 정지가 없는 회차는 유휴 시한이 지나도 세션 TTL 전에 끝나지 않고 유휴 시한이 TTL로 다시 쓰인다(ADR-0491). 정지 회차의 최대 체류 세션은 끝난다
+    const ctrlTtl = Number((await hash(sessionKey(ctrl.jti))).sel);
+    expect(ctrlTtl).toBeGreaterThan(Date.now());
+    await expect.poll(async () => Number((await hash(sessionKey(ctrl.jti))).idle ?? 0), { timeout: 6_000, interval: 200 }).toBe(ctrlTtl);
+    expect((await endedIn(E.idleCtrl)).has(ctrl.jti), '세션 TTL 전에 유휴로 끝냈다').toBe(false);
     await expect.poll(async () => (await endedIn(E.idle)).get(maxed.jti), { timeout: 6_000, interval: 200 }).toBe('MAX_STAY');
     // 정지 회차의 유휴 세션은 끝내지 않고 다음 볼 시각만 미룬다
     await expect.poll(async () => (await score(E.idle, idle.jti)) ?? -1, { timeout: 6_000, interval: 200 }).toBeGreaterThan(past);

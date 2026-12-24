@@ -102,9 +102,8 @@ describe('F-03-3 경보 목록 REST(실제 ops-svc·PostgreSQL)', () => {
     expect(listed.get(sev2.alertId)).toEqual(streamed.get(sev2.alertId));
   });
 
-  test('F-03-3 T18 FE-T28 ②-13 목록은 viewer·operator·commander만 받고(cs_agent·cs_lead 403), 걸린 경보는 오래돼도 들고 풀린 경보는 60분 안만 들며, eventId를 주면 다른 회차 경보가 없다', async () => {
-    for (const role of ['viewer', 'operator', 'commander'] as const) expect((await list(identity.ops(role))).status).toBe(200);
-    for (const role of ['cs_agent', 'cs_lead'] as const) expect((await list(identity.ops(role))).status).toBe(403);
+  test('F-03-3 T18 FE-T28 ②-13 목록은 관제 화면을 읽는 다섯 역할(viewer·operator·commander·cs_agent·cs_lead)이 받고, 걸린 경보는 오래돼도 들고 풀린 경보는 60분 안만 들며, eventId를 주면 다른 회차 경보가 없다', async () => {
+    for (const role of ['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'] as const) expect((await list(identity.ops(role))).status).toBe(200);
 
     const E = randomUUID();
     const F = randomUUID();
