@@ -325,6 +325,10 @@ const CODE_PATH = new RegExp(`(?<![\\w./-])((?:${CODE_TOPS.join('|')})/[\\w.-]+)
 const SERVICE_NAME = /(?<![\w/@.-])([a-z][a-z0-9]*(?:-[a-z0-9]+)*-(?:svc|ctrl|checker|simulator|monolith|worker|ingest|rt))(?![\w-])/g;
 /** 구현 위치 칸이 폴더 이름과 다르게 부르는 이름 */
 const NAME_ALIAS = { identity: 'services/identity-svc', 'web bff': 'apps/web', console: 'apps/console-host', 'queue-room': 'apps/web' };
+/** 문서 하나에서만 쓰는 구성 요소 이름(그 문서 머리의 '구현 위치' 풀이) */
+const DOC_ALIAS = {
+  'verification-tools': { checker: 'services/invariant-checker', sim: 'services/pg-simulator', ledger: 'tools/perf-ledger', loadgen: 'loadtest' },
+};
 /** 다른 서비스의 같은 코드에서 다른 진입점으로 띄우는 작업(docs/architecture.md §3.1, ADR-0257 결정 5): 그 서비스 폴더의 시험을 센다 */
 const ENTRYPOINT_OF = { 'seatmap-worker': 'services/core-svc', 'image-worker': 'services/core-svc' };
 
@@ -355,7 +359,7 @@ export function codeArea(item, dirs = []) {
   for (const r of item.codeRefs ?? []) {
     if (!r.startsWith('name:')) out.add(r);
     else {
-      const p = names.get(r.slice(5)) ?? NAME_ALIAS[r.slice(5)];
+      const p = names.get(r.slice(5)) ?? DOC_ALIAS[item.asvsDoc]?.[r.slice(5)] ?? NAME_ALIAS[r.slice(5)];
       if (p) out.add(p);
     }
   }

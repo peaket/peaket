@@ -255,6 +255,10 @@ test('ASVS 코드 영역: 구현 위치의 경로(앞 두 마디)·서비스·�
   assert.deepEqual(codeArea(w, [...dirs, 'services/core-svc']), ['services/core-svc']);
   const [e] = asvsItems('docs/security/asvs/analytics.md', `${ASVS_HEAD}| v5.0.0-1.2.1 | L1 | 가 | 적용 | 공통 | 미실행 | — |\n`);
   assert.deepEqual(codeArea(e, dirs), []);
+  // 검증 도구 표의 구성 요소 이름은 그 문서에서만 폴더로 푼다
+  const tools = `${ASVS_HEAD}| v5.0.0-2.3.4 | L2 | 가 | 적용 | \`checker\`: 나. \`sim\`: 다 | 미실행 | — |\n`;
+  assert.deepEqual(codeArea(asvsItems('docs/security/asvs/verification-tools.md', tools)[0], dirs), ['services/invariant-checker', 'services/pg-simulator']);
+  assert.deepEqual(codeArea(asvsItems('docs/security/asvs/seat-hold.md', tools)[0], dirs), ASVS_DEFAULT_AREA['seat-hold']);
   // 코드가 생긴 기능은 구현 위치 칸의 영역을 쓴다(2026-11-20 BAT-425가 transfer-refund 영역을 채웠다)
   const [f] = asvsItems('docs/security/asvs/transfer-refund.md', `${ASVS_HEAD}| v5.0.0-2.2.2 | L1 | 가 | 적용 | \`services/purchase-svc\` | 미실행 | — |\n`);
   assert.deepEqual(codeArea(f, dirs), ['services/purchase-svc']);

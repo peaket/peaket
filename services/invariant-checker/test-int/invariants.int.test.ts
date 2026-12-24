@@ -165,7 +165,7 @@ describe('원본·기록이 없을 때', () => {
 });
 
 describe('원본을 바꾸지 않는다([ASVS v5.0.0-13.2.2]·[ASVS v5.0.0-14.2.6])', () => {
-  it('purchase DB를 검사 DB로 써도 원본 행이 그대로이고 임시 표가 남지 않으며 개인정보 칸을 읽지 않는다', async () => {
+  it('purchase DB를 검사 DB로 써도 원본 행이 그대로이고 임시 표가 남지 않으며 개인정보 칸을 읽지 않는다 [ASVS v5.0.0-14.1.1]', async () => {
     const acct = randomUUID();
     const o1 = await order({ account: acct });
     await ins('purchase', 'purchase_quota', { account_id: acct, event_id: EVENT, used: 1, limit_count: 4 });
@@ -260,7 +260,7 @@ describe('대기열(기록, 결과 모름은 위반을 확정하지 않는다)',
 });
 
 describe('좌석(K2, S-T2)', () => {
-  it('S1 오버셀: 한 좌석에 PENDING과 SOLD가 함께 있으면 위반, RETURNED는 세지 않는다', async () => {
+  it('S1 오버셀: 한 좌석에 PENDING과 SOLD가 함께 있으면 위반, RETURNED는 세지 않는다 [ASVS v5.0.0-2.3.4]', async () => {
     const seat = randomUUID();
     await ins('purchase', 'seat_sale', { event_id: EVENT, seat_id: seat, order_id: await order(), status: 'SOLD' });
     await ins('purchase', 'seat_sale', { event_id: EVENT, seat_id: seat, order_id: await order(), status: 'RETURNED' });

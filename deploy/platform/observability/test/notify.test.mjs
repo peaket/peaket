@@ -311,3 +311,7 @@ test('F-06-3 NOTICE N-T38 ⑤ 파트너 알림 경보 둘은 SEV3이고 이름�
     assert.ok(runbook.includes(r.alert), `RB-19에 ${r.alert}이(가) 없다`);
   }
 });
+
+test('V-T24 팬 알림이나 파트너 웹훅이 DEAD가 되면 한 건이어도 바로 SEV3이고 늘지 않으면 풀린다', () => {
+  runGroups('V-T24');
+});

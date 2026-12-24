@@ -17,7 +17,7 @@ const entry = (o: Record<string, unknown> = {}) =>
     ...o,
   });
 
-describe('시험 기록 읽기', () => {
+describe('시험 기록 읽기(정한 형식만 받는다 [ASVS v5.0.0-2.1.1] [ASVS v5.0.0-2.2.1])', () => {
   it('네 종류를 읽어 종류별로 나눈다', () => {
     const text = [
       entry(),

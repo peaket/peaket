@@ -395,3 +395,29 @@ tests:
       - expr: 'ALERTS{alertname=~"notify_partner_.+"}'
         eval_time: 21m
         exp_samples: []
+
+  # V-T24 팬 알림이나 파트너 웹훅이 DEAD가 되면 1건이어도 바로 SEV3(hygiene, ADR-0078, notify §10·§11)이고 5분 넘게 늘지 않으면 풀린다.
+  # 종류 라벨은 0부터 내므로(PromNotifySignals.register) 첫 한 건이 increase로 보인다. 파드 b는 늘지 않는다.
+  - name: 'V-T24 발송 원장의 DEAD 1건이면 SEV3이고 늘지 않으면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'notify_dead_total{namespace="core",pod="core-svc-a",kind="REFUNDED"}'
+        values: '0x39 1x80'
+      - series: 'notify_dead_total{namespace="core",pod="core-svc-b",kind="REFUNDED"}'
+        values: '3x120'
+      - series: 'webhook_delivery_dead_total{namespace="core",pod="core-svc-a"}'
+        values: '0x39 1x80'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname=~"notify_delivery_dead|webhook_delivery_dead"}'
+        eval_time: 9m30s
+        exp_samples: []
+      - expr: 'ALERTS{alertname=~"notify_delivery_dead|webhook_delivery_dead"}'
+        eval_time: 10m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="notify_delivery_dead",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+          - labels: 'ALERTS{alertname="webhook_delivery_dead",alertstate="firing",kind="hygiene",severity="sev3"}'
+            value: 1
+      - expr: 'ALERTS{alertname=~"notify_delivery_dead|webhook_delivery_dead"}'
+        eval_time: 16m
+        exp_samples: []
