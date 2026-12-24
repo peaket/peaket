@@ -313,7 +313,7 @@ describe('F-04-19 연구 내보내기 순수 모델', () => {
     expect(main).toContain('researchWiringFromEnv(');
     expect(main).toContain('research:');
 
-    // 환경 값이 하나라도 없으면 disabled, 다섯이 모두 있으면 config로 조립한다.
+    // 연결·판·키 값 넷 가운데 하나라도 없으면 disabled다. 승인한 결과서 판만 비면 승인 전이라 경로를 열고 빈 목록을 준다(정본 §6.1의 403).
     const base = {
       PEAKET_RESEARCH_CLICKHOUSE_URL: 'http://clickhouse',
       PEAKET_RESEARCH_CLICKHOUSE_USER: 'an_forensic_reader',
@@ -323,9 +323,16 @@ describe('F-04-19 연구 내보내기 순수 모델', () => {
     };
     expect(Object.keys(base)).toHaveLength(5);
     expect(m.researchWiringFromEnv({})).toEqual({ enabled: false });
-    for (const key of Object.keys(base)) {
+    const approvedKey = 'PEAKET_RESEARCH_APPROVED_REVIEW_VERSIONS';
+    for (const key of Object.keys(base).filter((k) => k !== approvedKey)) {
       expect(m.researchWiringFromEnv({ ...base, [key]: '' }), `${key} 빈 값`).toEqual({ enabled: false });
       expect(m.researchWiringFromEnv({ ...base, [key]: undefined }), `${key} 없음`).toEqual({ enabled: false });
+    }
+    for (const none of ['', ' , ', undefined]) {
+      expect(m.researchWiringFromEnv({ ...base, [approvedKey]: none })).toEqual({
+        enabled: true,
+        config: { allowlistVersion: 'v1', approvedReviewVersions: [], keyVersion: 'analytics-v1' },
+      });
     }
     expect(m.researchWiringFromEnv(base)).toEqual({
       enabled: true,

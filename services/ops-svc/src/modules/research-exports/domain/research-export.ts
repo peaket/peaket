@@ -375,16 +375,16 @@ export interface ResearchWiring {
 }
 
 /**
- * main.ts의 다섯 환경 값 조립. 하나라도 없으면 연구 경로를 열지 않는다(404).
- * approvedReviewVersions는 쉼표 목록이라 앞뒤 공백을 지우고 빈 항목을 버린다.
+ * main.ts의 환경 값 조립. 연결·판·키 값 넷 가운데 하나라도 없으면 연구 경로를 열지 않는다(404).
+ * 승인한 결과서 판(쉼표 목록)이 비어 있는 것은 설정이 빠진 것이 아니라 '아직 승인 전'이다. 경로를 열고 403 pseudonymization-review-pending으로 답한다(forensic-replay §6.1).
  */
 export function researchWiringFromEnv(env: Record<string, string | undefined>): ResearchWiring {
   const url = env.PEAKET_RESEARCH_CLICKHOUSE_URL;
   const user = env.PEAKET_RESEARCH_CLICKHOUSE_USER;
   const allowlistVersion = env.PEAKET_RESEARCH_ALLOWLIST_VERSION;
-  const approved = env.PEAKET_RESEARCH_APPROVED_REVIEW_VERSIONS;
+  const approved = env.PEAKET_RESEARCH_APPROVED_REVIEW_VERSIONS ?? '';
   const keyVersion = env.PEAKET_RESEARCH_PSEUDONYM_KEY_VERSION;
-  if (!url || !user || !allowlistVersion || !approved || !keyVersion) return { enabled: false };
+  if (!url || !user || !allowlistVersion || !keyVersion) return { enabled: false };
   return {
     enabled: true,
     config: {

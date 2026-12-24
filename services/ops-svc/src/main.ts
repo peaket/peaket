@@ -374,7 +374,7 @@ const investigations = {
   graphLimiter: fraudGraph.graphLimiter,
   now: () => Date.now(),
 };
-// F-04-19 연구 내보내기(동결 로컬). 다섯 환경 값이 없으면 모듈을 만들지 않아 경로가 404다.
+// F-04-19 연구 내보내기(동결 로컬). 연결·판·키 환경 값이 없으면 모듈을 만들지 않아 경로가 404다. 승인한 결과서 판만 비면 경로는 열리고 403이다.
 // 실버 원천은 비밀번호·좌석맵 판 폴더까지 있어야 켜지고, 없으면 닫힌 대역이라 내보내기가 FAILED로 끝난다(ADR-0526).
 const researchWiring = researchWiringFromEnv(process.env);
 const researchSilver = researchWiring.enabled
