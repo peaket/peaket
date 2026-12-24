@@ -8,7 +8,7 @@ import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
-import { event, place, production, promoter } from '../src/modules/catalog/adapters/db/schema.js';
+import { artist, event, place, production, productionArtist, promoter } from '../src/modules/catalog/adapters/db/schema.js';
 import {
   MemoryFanProfile,
   MemoryReviewCaseSink,
@@ -151,6 +151,38 @@ describe('review PostgreSQL [BAT-585]', () => {
     expect(moderated.statusCode).toBe(200);
     const rows = await admin.pool.query("select r.status, r.notice, c.status as report_status, c.outcome from review r join content_report c on c.target_id = r.id where r.id = $1", [targetReview.reviewId]);
     expect(rows.rows[0]).toMatchObject({ status: 'HIDDEN', notice: 'POLICY', report_status: 'RESOLVED', outcome: 'BLOCKED' });
+  });
+
+  test('C-T22 NTC-INT ① core_app 로그인으로 같은 글쓴이의 다른 후기를 출연자로 찾아 가리고, 되돌린 것은 다시 가리지 않으며, 철회하면 함께 되돌린다(0100, ADR-0548)', async () => {
+    const author = randomUUID();
+    const singer = randomUUID();
+    await admin.db.insert(artist).values({ id: singer, name: '루멘', createdBy: ACTOR });
+    // 공연명과 날짜를 모두 다르게 두어 출연자로만 이어지게 한다
+    const show = async (day: number, performers: string[]) => {
+      const s = await seed();
+      await admin.pool.query('update production set title = $2 where id = $1', [s.productionId, `공연 ${s.productionId}`]);
+      await admin.pool.query('update event set starts_at = $2, ends_at = $3 where id = $1', [s.eventId, `2025-03-${day}T10:00:00Z`, `2025-03-${day}T12:00:00Z`]);
+      for (const p of performers) await admin.db.insert(productionArtist).values({ productionId: s.productionId, artistId: p, sortOrder: 0 });
+      eligibility.set(author, s.eventId, { eligible: true, basisOrderId: randomUUID() });
+      return JSON.parse((await postReview(s.eventId, author, { rating: 5, body: `출연자 대조 시험 후기 ${s.eventId}` })).payload).reviewId as string;
+    };
+    const target = await show(10, [singer]);
+    const same = await show(12, [singer]);
+    const released = await show(14, [singer]);
+    const other = await show(16, []);
+    const noticeId = randomUUID();
+    const apply = () => reviews.applyNoticeTakedown({ reviewIds: [target], noticeId, receivedAtMs: Date.now(), kind: 'GENERAL', reason: '신고기관 통보' });
+    const statusOf = async (id: string) => (await admin.pool.query('select status from review where id = $1', [id])).rows[0].status;
+    await apply();
+    expect(await Promise.all([target, same, released, other].map(statusOf))).toEqual(['HIDDEN', 'HIDDEN', 'HIDDEN', 'VISIBLE']);
+    const rows = await admin.pool.query('select reason, notice_id::text as notice_id from takedown_action where review_id = $1', [same]);
+    expect(rows.rows).toEqual([{ reason: 'SAME_AUTHOR', notice_id: noticeId }]);
+
+    await reviews.moderate(released, { action: 'RELEASE', reason: '암표와 관계없음' });
+    await apply();
+    expect(await statusOf(released)).toBe('VISIBLE');
+    await reviews.withdrawNotice(noticeId, '통보 철회');
+    expect(await Promise.all([target, same, released].map(statusOf))).toEqual(['VISIBLE', 'VISIBLE', 'VISIBLE']);
   });
 
   // LCH-150 G-12(ADR-0402 결정 4): core_app 로그인으로 0072의 작업 CHECK·행 보안 정책과 IdempotencyStore 트랜잭션을 실제 DB에서 본다

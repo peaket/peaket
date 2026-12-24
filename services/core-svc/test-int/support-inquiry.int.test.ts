@@ -144,8 +144,8 @@ describe('0061 문의 표(실제 PostgreSQL)', () => {
   test('F-04-15 답변 뒤 14일 지난 ANSWERED만 닫고 purge_at은 닫힌 시각 + 보관 햇수다', async () => {
     const now = Date.now();
     const DAY = 24 * 60 * 60 * 1000;
-    const seed = async (answeredAtMs: number, status: 'ANSWERED' | 'IN_PROGRESS') => {
-      const draft = newInquiry({ accountId: randomUUID(), category: 'OTHER', orderRef: null, title: '자동 닫기 통합 시험 문의', nowMs: now - 30 * DAY });
+    const seed = async (answeredAtMs: number, status: 'ANSWERED' | 'IN_PROGRESS', category: 'OTHER' | 'SELLER_DISPUTE' = 'OTHER', orderRef: string | null = null) => {
+      const draft = newInquiry({ accountId: randomUUID(), category, orderRef, title: '자동 닫기 통합 시험 문의', nowMs: now - 30 * DAY });
       const first = firstInquiryMessage(draft.id, '자동 닫기 통합 시험의 첫 문의 본문입니다', now - 30 * DAY);
       await store.createInquiry({ inquiry: draft, message: first, outbox: caseRequestFor(draft, first, false) });
       await store.update({ ...(await store.get(draft.id))!, status, answeredAtMs, closedAtMs: null, purgeAtMs: null });
@@ -156,7 +156,10 @@ describe('0061 문의 표(실제 PostgreSQL)', () => {
     const fresh = await seed(now - 13 * DAY, 'ANSWERED');
     const progress = await seed(now - 20 * DAY, 'IN_PROGRESS');
 
-    expect(await store.closeAnsweredBefore(now - 14 * DAY, now, 10)).toBe(2);
+    const dispute = await seed(now - 16 * DAY, 'ANSWERED', 'SELLER_DISPUTE');
+    const disputeOfOrder = await seed(now - 16 * DAY, 'ANSWERED', 'SELLER_DISPUTE', 'ORDER-1');
+
+    expect(await store.closeAnsweredBefore(now - 14 * DAY, now, 10)).toBe(4);
     expect(await store.closeAnsweredBefore(now - 14 * DAY, now, 10)).toBe(0);
     const purgeAt = inquiryPurgeAtMs(now, 5);
     const read = async (id: string) => (await rows('select status, closed_at, purge_at from inquiry where id = $1', [id]))[0]!;
@@ -166,6 +169,9 @@ describe('0061 문의 표(실제 PostgreSQL)', () => {
       expect((row.closed_at as Date).getTime()).toBe(now);
       expect((row.purge_at as Date).getTime()).toBe(purgeAt);
     }
+    // 주문 없는 분쟁은 3년, 주문에 이어진 분쟁은 5년(ADR-0551)
+    expect(((await read(dispute)).purge_at as Date).getTime()).toBe(inquiryPurgeAtMs(now, 3));
+    expect(((await read(disputeOfOrder)).purge_at as Date).getTime()).toBe(inquiryPurgeAtMs(now, 5));
     expect((await read(fresh)).status).toBe('ANSWERED');
     expect((await read(progress)).status).toBe('IN_PROGRESS');
   });
