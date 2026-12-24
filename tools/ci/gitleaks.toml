@@ -131,3 +131,10 @@ condition = 'AND'
 targetRules = ['generic-api-key']
 paths = ['''^apps/web/scripts/seat\-preload\.test\.mjs$''']
 regexes = ['''^0q1w2e\x33r4t5y6$''']
+
+[[allowlists]]
+description = '''대사 완료 원장 시험(R-T16 ⑭)이 지어낸 취소 멱등 키와 그 계획 문서의 같은 글자(커밋 baa60f2d8·eb73233a1). 어느 결제의 키도 아니다'''
+condition = 'AND'
+targetRules = ['generic-api-key']
+paths = ['''^services/payment-svc/test-int/reconciled\-ledger\-day\.int\.test\.ts$''', '''^docs/review/plans/FIX\-reconciled\-ledger\-double\-2026\-12\-18\.md$''']
+regexes = ['''^cancel\-[a-z]{6}\-[a-z]{5}\-a1$''']
