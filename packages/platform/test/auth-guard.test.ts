@@ -99,7 +99,7 @@ const fan = (sid = 's-fan', extra: Record<string, string> = {}) => ({ 'x-user-id
 const ops = (sid = 's-ops', extra: Record<string, string> = {}) => ({ 'x-user-id': 'acc-ops', 'x-session-id': sid, 'x-user-aud': 'ops', ...extra });
 
 describe('허용 역할 적기(AZ-T1)', () => {
-  test('AZ_T1_허용역할을적지않은처리기가있으면_시작이실패하고_그이름이나온다', async () => {
+  test('AZ-T1 ② 허용역할을적지않은처리기가있으면_시작이실패하고_그이름이나온다', async () => {
     @Controller('v1/x')
     class Missing {
       @Get('a')
@@ -207,7 +207,7 @@ describe('신원과 종료 세션 목록', () => {
 });
 
 describe('역할 판정(ADR-0172)', () => {
-  test('AZ_T16_역할은_identity의지금역할로판정하고_바깥X_User_Role은보지않는다 [ASVS v5.0.0-8.2.1]', async () => {
+  test('AZ-T16 ③ 역할은_identity의지금역할로판정하고_바깥X_User_Role은보지않는다 [ASVS v5.0.0-8.2.1]', async () => {
     const { get, identity } = await boot();
     identity.answers.set('acc-ops/s-ops', { valid: true, role: 'viewer' });
     const r = await get('/v1/a/ops', ops('s-ops', { 'x-user-role': 'commander', 'x-tenant-id': 't-x' }));
@@ -218,7 +218,7 @@ describe('역할 판정(ADR-0172)', () => {
     expect(JSON.parse(ok.payload)).toEqual({ role: 'operator' });
   });
 
-  test('AZ_T16_5초캐시로통과하고_위험작업은다시물으며_6초뒤에는새역할이다', async () => {
+  test('AZ-T16 ② I-T70 ② 5초캐시로통과하고_위험작업은다시물으며_6초뒤에는새역할이다', async () => {
     const { get, identity, clock } = await boot();
     identity.answers.set('acc-ops/s-ops', { valid: true, role: 'operator' });
     expect((await get('/v1/a/ops', ops())).statusCode).toBe(200);
@@ -234,7 +234,21 @@ describe('역할 판정(ADR-0172)', () => {
     expect(identity.calls).toBe(3);
   });
 
-  test('AZ_T16_identity가답하지않고캐시도없으면_503_authz_unavailable로닫는다', async () => {
+  test('AZ-T16 ② 재인증토큰머리가온요청은_처리기표시가없어도_캐시없이지금역할로판정한다', async () => {
+    const { get, identity } = await boot();
+    identity.answers.set('acc-ops/s-ops', { valid: true, role: 'operator' });
+    expect((await get('/v1/a/ops', ops())).statusCode).toBe(200);
+    identity.answers.set('acc-ops/s-ops', { valid: true, role: 'viewer' });
+    // 세션 종료 사건이 늦은 사이: 조회는 캐시로 통과하지만 재인증 토큰을 낸 요청은 바로 403이다
+    expect((await get('/v1/a/ops', ops())).statusCode).toBe(200);
+    expect((await get('/v1/a/ops', ops('s-ops', { 'x-reauth-token': 'reauth' }))).statusCode).toBe(403);
+    expect(identity.calls).toBe(2);
+    // 세션이 끝나면 401이다
+    identity.answers.set('acc-ops/s-ops', { valid: false, role: '' });
+    expect((await get('/v1/a/ops', ops('s-ops', { 'x-reauth-token': 'reauth' }))).statusCode).toBe(401);
+  });
+
+  test('AZ-T16 ④ I-T70 ④ identity가답하지않고캐시도없으면_503_authz_unavailable로닫는다', async () => {
     const { get, identity, clock } = await boot();
     identity.fail = true;
     const r = await get('/v1/a/ops', ops());
@@ -253,7 +267,7 @@ describe('역할 판정(ADR-0172)', () => {
     expect((await get('/v1/a/ops', ops())).statusCode).toBe(503);
   });
 
-  test('AZ_T16_identity가답하지않고멈추면_남은시간안에_503으로닫는다', async () => {
+  test('AZ-T16 ④ identity가답하지않고멈추면_남은시간안에_503으로닫는다', async () => {
     const { get, identity } = await boot();
     identity.hang = true;
     const t0 = performance.now();
@@ -270,7 +284,7 @@ describe('역할 판정(ADR-0172)', () => {
     expect(identity.calls).toBe(2);
   });
 
-  test('FND070_세션종료를받으면_그세션의역할캐시도지운다', async () => {
+  test('I-T70 ③ FND070_세션종료를받으면_그세션의역할캐시도지운다', async () => {
     const { svc, get, identity } = await boot();
     identity.answers.set('acc-ops/s-ops', { valid: true, role: 'operator' });
     expect((await get('/v1/a/ops', ops())).statusCode).toBe(200);
@@ -279,7 +293,7 @@ describe('역할 판정(ADR-0172)', () => {
     expect(identity.calls).toBe(1);
   });
 
-  test('FND070_파트너테넌트는_identity가준값이고_쿼리의promoterId는쓰지않는다', async () => {
+  test('AZ-T4 FND070_파트너테넌트는_identity가준값이고_쿼리의promoterId는쓰지않는다', async () => {
     const { get, identity } = await boot();
     identity.answers.set('acc-p/s-p', { valid: true, role: 'partner_member', tenantId: 'promoter-1' });
     const h = { 'x-user-id': 'acc-p', 'x-session-id': 's-p', 'x-user-aud': 'partner' };

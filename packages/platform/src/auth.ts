@@ -73,7 +73,10 @@ const AUDIENCES: readonly string[] = ['fan', 'staff', 'partner', 'ops', 'scanner
 export interface RolesOptions {
   /** 함께 있어야 하는 스코프(예: ticket:buy). 하나라도 없으면 403 */
   scopes?: readonly string[];
-  /** 위험 작업(재인증 토큰을 받는 작업): 역할 캐시를 쓰지 않고 identity에 다시 묻는다(ADR-0172 결정 2) */
+  /**
+   * 위험 작업: 역할 캐시를 쓰지 않고 identity에 다시 묻는다(ADR-0172 결정 2). 재인증 토큰 머리(X-Reauth-Token)가 온 요청은
+   * 이 칸이 없어도 가드가 그렇게 판정한다. 그 머리 없이도 되는 위험 작업(1인 운영 명령)에 단다
+   */
   fresh?: boolean;
   /** 비밀번호 바꾸기 필요 세션(관리 토큰 scope password:change)도 받는 처리기: 비밀번호 바꾸기·로그아웃만(identity §6 BOT-123, auth-controls §3.5) */
   passwordChangeSession?: boolean;
@@ -402,7 +405,9 @@ async function judgeIdentity(state: AuthState, policy: RolesPolicy, headers: Fas
   if (!roles.some((r) => AUDIENCE_OF[r] === identity.aud)) throw new UnauthorizedException();
   for (const s of policy.scopes) if (!identity.scopes.includes(s)) throw new ForbiddenException();
   if (identity.aud !== 'partner' && identity.aud !== 'ops') return identity;
-  const authz = await state.adminAuthzOf(identity.accountId, identity.sessionId, policy.fresh);
+  // 재인증 토큰을 받는 작업은 위험 작업이다(ADR-0172 결정 2). 토큰을 빼면 처리기가 403 reauth-required로 막으므로 머리로 가려도 새지 않는다
+  const fresh = policy.fresh || headers['x-reauth-token'] !== undefined;
+  const authz = await state.adminAuthzOf(identity.accountId, identity.sessionId, fresh);
   if (!authz.valid) throw new UnauthorizedException();
   // 비밀번호 바꾸기 필요 세션은 연 처리기(비밀번호 바꾸기·로그아웃)만(auth-controls §3.5, AC-T4). 끝난 세션이면 위에서 먼저 401이다
   if (identity.scopes.includes(PASSWORD_CHANGE_SCOPE) && !policy.passwordChangeSession) {
@@ -595,7 +600,7 @@ export class ScannerGuard implements CanActivate {
     const mtlsHeader = mtls ? singleHeader(request.headers[mtlsHeaderName]) : undefined;
     let mtlsThumbprint: string | undefined;
     if (mtls && mtlsHeader !== undefined) {
-      if (mtlsHeader !== mtls.secret) throw rejected('token', scannerUnauthorized(reply, 'invalid_token'));
+      if (!constantTimeEqual(mtlsHeader, mtls.secret)) throw rejected('token', scannerUnauthorized(reply, 'invalid_token'));
       const cert = singleHeader(request.headers[mtls.certThumbprintHeader ?? SCANNER_MTLS_CERT_HEADER]);
       const cnf = singleHeader(request.headers[mtls.tokenConfirmationHeader ?? SCANNER_MTLS_CNF_HEADER]);
       // 기기 인증만 하는 경로는 스태프 토큰이 없어 cnf가 없다. 토큰이 붙는 경로만 cert와 cnf를 대조한다.

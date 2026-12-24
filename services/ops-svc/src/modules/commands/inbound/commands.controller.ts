@@ -68,9 +68,10 @@ export class CommandsController {
     }
   }
 
+  // 운영 명령은 모두 위험 작업이라 역할 캐시를 쓰지 않는다(ADR-0172 결정 2, AZ-T16 ②). 재인증 토큰이 없는 1인 명령도 같다
   @Post()
   @HttpCode(201)
-  @Roles(['operator', 'commander'])
+  @Roles(['operator', 'commander'], { fresh: true })
   @Idempotent({ operation: CREATE_OPS_COMMAND })
   @ContractRouteSchema({ body: CommandBody, responses: { 201: CommandView } })
   async create(
@@ -140,7 +141,7 @@ export class CommandsController {
 
   @Post(':commandId/approvals')
   @HttpCode(200)
-  @Roles(['operator', 'commander'])
+  @Roles(['operator', 'commander'], { fresh: true })
   @ContractRouteSchema({ params: CommandIdParams, responses: { 200: CommandView } })
   async approve(
     @ContractParams(CommandIdParams) params: z.output<typeof CommandIdParams>,
@@ -167,7 +168,7 @@ export class CommandsController {
 
   @Post(':commandId/rejections')
   @HttpCode(200)
-  @Roles(['operator', 'commander'])
+  @Roles(['operator', 'commander'], { fresh: true })
   @ContractRouteSchema({ params: CommandIdParams, body: RejectBody, responses: { 200: CommandView } })
   async reject(@ContractParams(CommandIdParams) params: z.output<typeof CommandIdParams>, @ContractBody(RejectBody) body: z.output<typeof RejectBody>, @CurrentPrincipal() me: Principal): Promise<z.output<typeof CommandView>> {
     return this.#guarded('reject', me, params.commandId, async () =>
@@ -177,7 +178,7 @@ export class CommandsController {
 
   @Post(':commandId/retries')
   @HttpCode(200)
-  @Roles(['operator', 'commander'])
+  @Roles(['operator', 'commander'], { fresh: true })
   @ContractRouteSchema({ params: CommandIdParams, responses: { 200: CommandView } })
   async retry(
     @ContractParams(CommandIdParams) params: z.output<typeof CommandIdParams>,
@@ -201,7 +202,7 @@ export class CommandsController {
   /** 되돌리기(ADR-0340 결정 5). 명령 3·11은 commander 요청·재인증 → 202 REVERT_PENDING, 명령 6은 commander 1인·재인증 → 200, 그 밖은 200 REVERTED */
   @Post(':commandId/reversions')
   @HttpCode(200)
-  @Roles(['operator', 'commander'])
+  @Roles(['operator', 'commander'], { fresh: true })
   @ContractRouteSchema({ params: CommandIdParams, body: ReasonBody, responses: { 200: CommandView, 202: CommandView } })
   async revert(
     @ContractParams(CommandIdParams) params: z.output<typeof CommandIdParams>,
@@ -228,7 +229,7 @@ export class CommandsController {
   /** 명령 2 연장(지금 + 10분, operator 이상, 재인증 없음, ADR-0340 결정 5) */
   @Post(':commandId/extensions')
   @HttpCode(200)
-  @Roles(['operator', 'commander'])
+  @Roles(['operator', 'commander'], { fresh: true })
   @ContractRouteSchema({ params: CommandIdParams, body: ReasonBody, responses: { 200: CommandView } })
   async extend(
     @ContractParams(CommandIdParams) params: z.output<typeof CommandIdParams>,

@@ -100,6 +100,34 @@ describe('/v1/ops/commands', () => {
     expect(JSON.parse((await get(`/v1/ops/commands/${commandId}`, identity.ops('operator'))).payload)).toMatchObject({ state: 'PENDING_APPROVAL', approvals: [] });
   });
 
+  test('AZ-T9 AZ-T16 ② operator를 viewer로 바꾼 직후에는 세션 종료 사건이 늦어도 재인증 없는 운영 명령까지 바로 403이다', async () => {
+    const operator = identity.ops('operator');
+    const body = { type: 'LOG_LEVEL', reason: '역할 변경 직후', params: { service: 'queue-svc', level: 'DEBUG' } };
+    const created = await post('/v1/ops/commands', operator, body);
+    expect(created.statusCode).toBe(201);
+    const { commandId } = JSON.parse(created.payload) as { commandId: string };
+    expect((await get(`/v1/ops/commands/${commandId}`, operator)).statusCode).toBe(200);
+    identity.answers.set(`${operator['x-user-id']}/${operator['x-session-id']}`, { valid: true, role: 'viewer' });
+    // 조회는 5초 캐시로 아직 옛 역할이다(authz-matrix §8 '세션 종료 이벤트가 늦으면'). 명령은 캐시를 보지 않는다
+    expect((await get(`/v1/ops/commands/${commandId}`, operator)).statusCode).toBe(200);
+    for (const [url, payload] of [
+      ['/v1/ops/commands', body],
+      [`/v1/ops/commands/${commandId}/approvals`, {}],
+      [`/v1/ops/commands/${commandId}/rejections`, { reason: '거부' }],
+      [`/v1/ops/commands/${commandId}/retries`, {}],
+      [`/v1/ops/commands/${commandId}/reversions`, { reason: '되돌리기' }],
+      [`/v1/ops/commands/${commandId}/extensions`, { expiresAt: BLOCK_EXPIRES }],
+    ] as const) {
+      expect({ url, status: (await post(url, operator, payload)).statusCode }).toEqual({ url, status: 403 });
+    }
+    // 역할을 바꾸면 identity가 그 계정의 세션도 끝낸다. 끝난 세션의 토큰으로 온 2인 승인은 재인증 토큰이 있어도 401이다
+    const pending = JSON.parse((await post('/v1/ops/commands', withReauth(identity.ops('commander')), { type: 'BOT_LEVEL', reason: '승인 대기', params: { level: 'STANDARD' } })).payload) as { commandId: string };
+    const demoted = identity.ops('commander');
+    expect((await get('/v1/ops/commands', demoted)).statusCode).toBe(200);
+    identity.answers.set(`${demoted['x-user-id']}/${demoted['x-session-id']}`, { valid: false, role: '' });
+    expect((await post(`/v1/ops/commands/${pending.commandId}/approvals`, withReauth(demoted), {})).statusCode).toBe(401);
+  });
+
   test('R-T23 ① operator가 판매 중지를 요청한 뒤 자기 승인하면 403이고, 요청자 아닌 commander가 승인한다', async () => {
     const operator = identity.ops('operator');
     const body = { type: 'SALE_STOP', reason: '판매자 신원 확인', params: { eventId: randomUUID(), reasonCode: 'SELLER_IDENTITY' } };
