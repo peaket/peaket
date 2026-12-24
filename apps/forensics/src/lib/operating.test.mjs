@@ -183,6 +183,12 @@ test('A-T23 ② 연구 탭은 내보내기 ID와 회차가 있어야 열리고 �
   assert.equal(consolePathFor(opened.target), '/dashboard');
 });
 
+test('FX-T10 ⑱ 머리의 시간창은 받은 파일이 담은 구간이다', () => {
+  const label = need('windowLabel');
+  assert.equal(label({ fromMs: 0, toMs: 1_800_000 }), '시간창 T+00:00 ~ T+30:00');
+  assert.equal(label({ fromMs: 60_000, toMs: 605_000 }), '시간창 T+01:00 ~ T+10:05');
+});
+
 test('A-T24 ⑤ 조사 원천 화면 모델은 계정 ID·사건 ID·계정끼리 견주는 행동 값을 표시 값으로 만들지 않는다', () => {
   const resolveOpen = need('resolveOpen');
   const rowView = need('replayRowView');

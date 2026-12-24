@@ -6,7 +6,7 @@ const center = { flex: '1', alignItems: 'center', justifyContent: 'center', gap:
 const TITLE: Partial<Record<ReplayProblem['kind'], string>> = {
   denied: '이 화면을 볼 권한이 없습니다',
   expired: '원천 만료',
-  'review-pending': '가명 처리 검토 중입니다',
+  'review-pending': '연구 내보내기를 열 수 없습니다',
   'not-found': '찾을 수 없습니다',
   'not-ready': '연구용 내보내기를 아직 만드는 중입니다',
   auth: '로그인이 필요합니다',

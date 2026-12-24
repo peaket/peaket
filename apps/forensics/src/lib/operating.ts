@@ -76,6 +76,16 @@ export function operatingSpec(t: OpenTarget): SourceSpec {
   return { ...investigationSpec, event, caseLabel: `사건 ${t.caseId}`, consolePath: `/investigations/${t.caseId}` };
 }
 
+const clock = (ms: number): string => {
+  const seconds = Math.floor(ms / 1000);
+  return `${String(Math.floor(seconds / 60)).padStart(2, '0')}:${String(seconds % 60).padStart(2, '0')}`;
+};
+
+/** 머리의 시간창 글. 파일이 실제로 담은 구간이다(판매 시작이 T+00:00) */
+export function windowLabel(bounds: { fromMs: number; toMs: number }): string {
+  return `시간창 T+${clock(bounds.fromMs)} ~ T+${clock(bounds.toMs)}`;
+}
+
 /** 돌아갈 관제 콘솔 경로. 조사는 그 사건 작업대, 연구는 대시보드다 */
 export function consolePathFor(t: OpenTarget): string {
   return t.source === 'INVESTIGATION' ? `/investigations/${t.caseId}` : '/dashboard';

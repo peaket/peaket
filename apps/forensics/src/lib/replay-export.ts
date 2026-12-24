@@ -119,7 +119,7 @@ export function replayProblem(status: number, type: string | null | undefined, s
   if (status === 403) {
     if (type === 'reauth-required') return { kind: 'reauth', message: '다시 인증해 주세요', retry: false };
     if (type === 'pseudonym-handler-required') return { kind: 'denied', message: '가명정보 취급자만 할 수 있습니다', retry: false };
-    if (type === 'pseudonymization-review-pending') return { kind: 'review-pending', message: '가명 처리 검토 중입니다', retry: false };
+    if (type === 'pseudonymization-review-pending') return { kind: 'review-pending', message: '가명처리 적정성 검토 결과서가 승인되기 전이라 내보낼 수 없습니다. 개인정보 보호책임자에게 검토를 요청해 주세요', retry: false };
     return { kind: 'denied', message: '부정 거래 조사관만 할 수 있습니다', retry: false };
   }
   if (status === 404) return { kind: 'not-found', message: '찾을 수 없습니다', retry: false };

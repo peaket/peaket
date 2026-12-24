@@ -115,7 +115,7 @@ export function OperatingApp() {
   const view = replayScreenState({ file: file !== null, problem: problem !== null, session });
   return (
     <div className="col" style={{ minHeight: '100vh' }}>
-      <OperatingHead target={opened.target} />
+      <OperatingHead target={opened.target} {...(session ? { bounds: session.bounds } : {})} />
       {view === 'problem' && problem ? <ProblemMain problem={problem} /> : null}
       {view === 'receiving' ? file ? <ReadyMain target={file.target} byteLength={file.envelope.byteLength} /> : <ReceivingMain target={opened.target} /> : null}
       {view === 'replay' && session ? <ReplayMain session={session} /> : null}

@@ -349,7 +349,7 @@ test('FX-T10 ⑤ 가명처리 적정성 검토 전 403 pseudonymization-review-p
   const problem = need('replayProblem');
   const pending = problem(403, 'pseudonymization-review-pending', 'RESEARCH');
   assert.equal(pending.kind, 'review-pending');
-  assert.match(pending.message, /가명 처리 검토/);
+  assert.equal(pending.message, '가명처리 적정성 검토 결과서가 승인되기 전이라 내보낼 수 없습니다. 개인정보 보호책임자에게 검토를 요청해 주세요');
 });
 
 test('FX-T21 ④ 연구 내보내기가 아직 준비되지 않으면 409와 다시 시도를 안내한다', () => {
