@@ -130,7 +130,8 @@ describe('HTTP 경계와 기록', () => {
         memory: true, catalog: repo,
         notify: { store: webhooks, fanNotify: { store, mail: new FakeMailTransport(), push: new FakePushTransport(), recipients: new MemoryRecipientDirectory(), optOutKey: OPTOUT_KEY, lookup: async (h) => (h.startsWith('private.') ? [{ address: '10.0.0.8', family: 4 }] : h.startsWith('gone.') ? Promise.reject(new Error('ENOTFOUND')) : PUBLIC) } },
       }),
-      env: { PEAKET_ENV: 'ci' },
+      // 정상 요청 기록은 기본으로 10건에 1건만 남는다. 기록에 무엇이 남는지 보므로 모두 남긴다
+      env: { PEAKET_ENV: 'ci', PEAKET_LOG_SAMPLE_ONE_IN: '1' },
       clock: fakeClock({ now: NOW_MS }),
       logDestination: sink.stream,
       adminAuthz: identity,
@@ -147,7 +148,7 @@ describe('HTTP 경계와 기록', () => {
       const token = Buffer.from(`${randomUUID()}0123456789abcdef`, 'utf8').toString('base64url');
       const r = await t.svc.http.inject({ method: 'POST', url: `/v1/subscription-opt-outs/${token}`, headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: 'List-Unsubscribe=One-Click' });
       expect(r.statusCode).toBe(200);
-      expect(t.sink.text()).toContain('/v1/subscription-opt-outs/');
+      await vi.waitFor(() => expect(t.sink.text()).toContain('/v1/subscription-opt-outs/'));
       expect(t.text()).not.toContain(token);
       expect(t.security()).toEqual([{ level: 'warn', security: 'notify_opt_out_token_invalid' }]);
     } finally {
