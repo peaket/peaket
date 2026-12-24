@@ -341,6 +341,18 @@ describe('미사용 티켓 취소(I-T26 ②)', () => {
     expect(ids1.every((id) => /^[0-9a-f]{8}-[0-9a-f]{4}-8[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/.test(id))).toBe(true);
   });
 
+  test('I-T26② 앞 표의 취소가 쓴 시간을 빼고 남은 시간을 세어, 50ms가 남으면 부르고 49ms면 부르지 않으며 11번째 표는 시간이 남아도 다음 호출의 몫이다', async () => {
+    const cancelAll = async (count: number, budgetMs: number, advancePerCancelMs: number) => {
+      const clock = fakeClock({ now: NOW });
+      const tickets = ticketService(clock, { rows: Array.from({ length: count }, () => ticketRow()), advancePerCancelMs });
+      const result = await tickets.service.cancel({ accountId: ACCOUNT, nowMs: NOW, deadlineAtMs: NOW + budgetMs, now: () => clock.now(), limit: 10, minRemainingMs: 50, marginMs: 100, cancelDeadlineCapMs: 5_000 });
+      return { ...result, deadlines: tickets.calls.map((c) => c.deadlineMs) };
+    };
+    expect(await cancelAll(3, 2_050, 1_000)).toEqual({ cancelled: 3, pendingUncanceled: 0, skipped: 0, deadlines: [1_950, 950, 1] });
+    expect(await cancelAll(3, 2_049, 1_000)).toEqual({ cancelled: 2, pendingUncanceled: 1, skipped: 0, deadlines: [1_949, 949] });
+    expect(await cancelAll(11, 60_000, 0)).toMatchObject({ cancelled: 10, pendingUncanceled: 1 });
+  });
+
   test('I-T26②_결제자아님·이미끝남·공연시작뒤답은건너뛰고_양도요청중·CONFLICT는남은것으로센다', async () => {
     const h0 = harness({ orders: [] });
     const tickets = ticketService(h0.clock, { rows: [ticketRow(), ticketRow(), ticketRow(), ticketRow(), ticketRow()], results: ['TICKET_NOT_HELD', 'ALREADY_ENDED', 'EVENT_STARTED', 'TRANSFER_PENDING', 'CONFLICT'] });

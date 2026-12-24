@@ -54,10 +54,10 @@ export class AccountWithdrawalTickets implements WithdrawalTickets {
    * 미사용 티켓 취소. limit건까지만 부르고 남은 시간이 50ms [가정]보다 모자라면 부르지 않고 남은 것으로 센다.
    * ticket-svc 주소가 없으면(cancelTicket 없음) 취소할 표가 있을 때만 WithdrawalOrdersUnavailable이다(표가 없으면 DONE에 영향이 없다)
    */
-  async cancel(q: { accountId: string; nowMs: number; deadlineAtMs: number; limit: number; minRemainingMs: number; marginMs: number; cancelDeadlineCapMs: number }): Promise<WithdrawalTicketsCancelResult> {
-    const left = q.deadlineAtMs - q.nowMs;
-    if (!(left >= 1)) throw new WithdrawalOrdersUnavailable(new Error('미사용 티켓을 읽을 남은 시간이 없다'));
-    const rows = await this.d.store.unusedTicketsOf(q.accountId, { statementTimeoutMs: Math.max(1, Math.floor(Math.min(WITHDRAWAL_STATEMENT_TIMEOUT_MS, left))) });
+  async cancel(q: { accountId: string; nowMs: number; deadlineAtMs: number; now: () => number; limit: number; minRemainingMs: number; marginMs: number; cancelDeadlineCapMs: number }): Promise<WithdrawalTicketsCancelResult> {
+    const readLeft = q.deadlineAtMs - q.nowMs;
+    if (!(readLeft >= 1)) throw new WithdrawalOrdersUnavailable(new Error('미사용 티켓을 읽을 남은 시간이 없다'));
+    const rows = await this.d.store.unusedTicketsOf(q.accountId, { statementTimeoutMs: Math.max(1, Math.floor(Math.min(WITHDRAWAL_STATEMENT_TIMEOUT_MS, readLeft))) });
     if (rows.length === 0) return { cancelled: 0, pendingUncanceled: 0, skipped: 0 };
     const cancelTicket = this.d.cancelTicket;
     if (!cancelTicket) {
@@ -71,6 +71,12 @@ export class AccountWithdrawalTickets implements WithdrawalTickets {
     let skipped = 0;
     let calls = 0;
     for (const row of rows) {
+      // 상한을 넘었거나 앞 표의 취소가 쓴 시간을 뺀 남은 시간이 50ms보다 모자라면 부르지 않고 남은 것으로 센다(다음 호출이 같은 취소 ID로 다시 보낸다)
+      if (calls >= q.limit || q.deadlineAtMs - q.now() < q.minRemainingMs) {
+        pendingUncanceled++;
+        this.d.signals?.ticketCancel?.('skipped');
+        continue;
+      }
       const priced = this.#price(row, await this.#configOf(row.eventId), q.nowMs);
       // 공연이 시작됐거나 이미 끝난 표는 그대로 둔다(취소 기록이 생기지 않는다)
       if (!priced) {
@@ -79,15 +85,9 @@ export class AccountWithdrawalTickets implements WithdrawalTickets {
         this.d.log?.warn({ ticketId: row.ticketId }, 'withdrawal-ticket-cancel-skipped');
         continue;
       }
-      // 상한을 넘었거나 남은 시간이 50ms보다 모자라면 부르지 않고 남은 것으로 센다(다음 호출이 같은 취소 ID로 다시 보낸다)
-      if (calls >= q.limit || left < q.minRemainingMs) {
-        pendingUncanceled++;
-        this.d.signals?.ticketCancel?.('skipped');
-        continue;
-      }
       calls++;
       const cancellationId = withdrawalTicketCancellationId(row.ticketId);
-      const deadlineMs = Math.max(1, Math.floor(Math.min(left - q.marginMs, q.cancelDeadlineCapMs)));
+      const deadlineMs = Math.max(1, Math.floor(Math.min(q.deadlineAtMs - q.now() - q.marginMs, q.cancelDeadlineCapMs)));
       let result: Awaited<ReturnType<typeof cancelTicket.execute>>;
       try {
         result = await cancelTicket.execute({ accountId: q.accountId, ticketId: row.ticketId, cancellationId, reason: 'ACCOUNT_WITHDRAWAL', nowMs: q.nowMs, deadlineMs });

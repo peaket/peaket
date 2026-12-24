@@ -2223,6 +2223,8 @@ export interface WithdrawalTickets {
     readonly accountId: string;
     readonly nowMs: number;
     readonly deadlineAtMs: number;
+    /** 지금(유닉스 밀리초). 표마다 다시 읽어 남은 시간을 센다 */
+    readonly now: () => number;
     readonly limit: number;
     readonly minRemainingMs: number;
     readonly marginMs: number;

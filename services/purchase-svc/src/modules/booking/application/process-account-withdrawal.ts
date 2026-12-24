@@ -139,6 +139,7 @@ export class ProcessAccountWithdrawal {
           accountId: i.accountId,
           nowMs: this.d.clock.now(),
           deadlineAtMs: i.deadlineAtMs,
+          now: () => this.d.clock.now(),
           limit: WITHDRAWAL_TICKET_CANCEL_LIMIT,
           minRemainingMs: WITHDRAWAL_TICKET_CANCEL_MIN_REMAINING_MS,
           marginMs: WITHDRAWAL_TICKET_CANCEL_MARGIN_MS,
