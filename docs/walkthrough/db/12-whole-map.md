@@ -1,7 +1,7 @@
 # DB 설계 편 12: 전체 지도: 저장소와 데이터 흐름을 한눈에 (Panoramic Database Architecture Map)
 
-- **핵심 아키텍처 원칙**: 폴리글랏 지속성(Polyglot Persistence)의 유기적 결합, RDBMS(ACID 원장) $\leftrightarrow$ Redis(초고속 경합) $\leftrightarrow$ ClickHouse(대규모 OLAP) $\leftrightarrow$ S3(불변 아카이브) $\leftrightarrow$ 단말(오프라인 검표) 간의 단방향 비동기 데이터 동기화, Transactional Outbox와 Kafka 기반의 무유실 이벤트 스트리밍 파이프라인
-- **관련 설계 정본**: [docs/data.md](../../data.md) §1(저장소 종합 지도)·§2(PostgreSQL 152개 테이블)·§3(Redis 67개 키 네임스페이스)·§4(일관성 경계), [docs/infra.md](../../infra.md) §4·§6(인프라 사양 및 RPO/RTO), [docs/architecture.md](../../architecture.md) §3(서비스별 DB 원칙)·§9.1(트래픽 예산), [docs/streaming.md](../../streaming.md) §1·§11(Kafka 토픽 및 릴레이), [docs/features/analytics.md](../../features/analytics.md) §2·§5·§11(ClickHouse 및 Parquet), ADR-0028, ADR-0042, ADR-0082, ADR-0086, ADR-0114, ADR-0116, ADR-0121, ADR-0179
+- **핵심 아키텍처 원칙**: 원장은 PostgreSQL, 짧은 경합은 Redis, 많은 사건의 분석은 ClickHouse, 오래 둘 파일은 S3, 현장 입장은 기기 안 저장소. 저장소 사이는 Outbox와 Kafka로 잇는다
+- **관련 설계 정본**: [docs/data.md](../../data.md) §1(저장소 지도)·§2(PostgreSQL 표)·§3(Redis 키)·§4(일관성 경계), [docs/infra.md](../../infra.md) §4·§6(구성과 RPO/RTO), [docs/architecture.md](../../architecture.md) §3(서비스별 DB 원칙)·§9.1(트래픽 어림), [docs/streaming.md](../../streaming.md) §1·§11(Kafka), [docs/features/analytics.md](../../features/analytics.md) §2·§5·§11(ClickHouse와 Parquet), ADR-0028, ADR-0042, ADR-0082, ADR-0086, ADR-0114, ADR-0116, ADR-0121, ADR-0179, ADR-0512, ADR-0555
 - **함께 읽기**: [한 판 문서](../01-system-design.md) 3단계·15단계, DB 설계 편 [1](01-what-and-how-much.md)·[2](02-choose-stores.md)·[3](03-core-tables.md)·[4](04-no-double-sale.md)·[5](05-consistency-transactions.md)·[6](06-concurrency.md)·[7](07-indexes-queries.md)·[8](08-redis-keys.md)·[9](09-scaling.md)·[10](10-analytics-store.md)·[11](11-privacy.md), 표 사전 [13 PostgreSQL](13-table-dictionary-postgres.md)·[14 Redis·ClickHouse·S3·기기](14-table-dictionary-redis-clickhouse.md)
 
 ---
@@ -10,10 +10,10 @@
 
 > **면접관**: "PEAKET 플랫폼의 전체 데이터베이스 아키텍처를 화이트보드에 한 장으로 그려보세요. PostgreSQL 5개 클러스터, Redis 3개 클러스터, ClickHouse, Kafka, S3, 단말 IndexedDB는 각각 어떤 데이터를 저장하며, 서비스 간 트랜잭션과 데이터 동기화는 어떤 파이프라인(Outbox, Saga, 스트리밍)을 타고 흐릅니까? 장애 발생 시 데이터 일관성은 어떻게 증명합니까?"
 
-면접관은 다음 세 가지 전사 시스템 아키텍트(Staff / Principal Engineer) 역량을 집중 검증한다:
-1. **전사 데이터 파노라마 조망 능력**: 마이크로서비스 경계에 따라 분산된 5대 RDBMS 클러스터(152개 테이블), 3대 Redis 클러스터(67개 키), ClickHouse OLAP, S3 콜드 스토리지, 단말 엣지 저장소를 단 하나의 통합 아키텍처 다이어그램으로 조감할 수 있는가?
-2. **이종 저장소 간 무유실 데이터 플로우 설계**: 단일 RDBMS 로컬 트랜잭션에서 시작된 상태 변경이 Transactional Outbox, Kafka 토픽, TypeScript 스트림 워커를 거쳐 ClickHouse와 S3 아카이브까지 유실 없이 동기화되는 파이프라인의 엔지니어링 메커니즘을 설명할 수 있는가?
-3. **가용성과 복구(RPO/RTO)의 정량적 정당화**: 저장소 계층별 장애(노드 크래시, AZ 전면 정전, 리전 대재해) 발생 시 RPO(데이터 유실 허용치)와 RTO(복구 시간)가 비즈니스 요구사항에 부합함을 증명할 수 있는가?
+면접관은 다음 세 가지를 본다:
+1. **한 장으로 그리기**: 클러스터 다섯의 PostgreSQL(표 약 300개), 클러스터 셋의 Redis, ClickHouse, S3, 기기 안 저장소가 무엇을 맡는지 말할 수 있는가?
+2. **저장소 사이의 흐름**: DB의 상태 변화가 Outbox와 Kafka를 거쳐 분석 저장소까지 가는 길에서, 어디서 중복이 생기고 어디서 거르는지 설명할 수 있는가?
+3. **고장 났을 때**: 노드, 가용 영역, 리전이 멈추면 무엇을 잃고 얼마나 걸리는지, 그 숫자가 목표인지 잰 값인지 구분하는가?
 
 ---
 
@@ -26,78 +26,78 @@
 
 | 단순한 설계 방식 | 대규모 운영 환경에서 깨지는 이유 | 아키텍처 근거 |
 | :--- | :--- | :--- |
-| **단일 공유 DB 및 물리 FK 결합** | 티켓 오픈 순간의 대기열/좌석 부하가 결제, 회원, 현장 입장 서비스로 전파되어 단일 DB 다운 시 전사 서비스 완전 셧다운 | `architecture §3`, `docs/data.md` §1 |
-| **애플리케이션 이중 쓰기 (Dual-Write)** | Redis와 DB에 순차적으로 쓸 때 네트워크 단절이나 프로세스 크래시 발생 시 한쪽만 갱신되어 영구적 데이터 불일치 발생 | `ADR-0014`, `ADR-0116` |
-| **비동기 이벤트를 DB 트랜잭션 밖에서 발행** | DB 커밋 직후 Kafka 전송 실패 시 이벤트가 영구 유실되고, 반대로 Kafka 전송 후 DB 롤백 시 유령 이벤트(Phantom Event)가 전파됨 | `ADR-0116`, `docs/data.md` §4 |
-| **단일 Redis 클러스터 공유** | 대기열 진입 20만 RPS 트래픽이 좌석 선점(피크 2,000 TPS)과 로그인 세션 검증의 지연 시간으로 번져 p99 50ms 목표 붕괴 | `ADR-0082`, `docs/data.md` §3 |
-| **CDC(Debezium) 복제 슬롯 무분별 의존** | 카프카 다운 시 PostgreSQL WAL 복제 슬롯이 무한정 누적되어 RDBMS 디스크를 100% 채우고 데이터베이스 강제 정지 유발 | `ADR-0116` |
+| **단일 공유 DB 및 물리 FK 결합** | 한 DB가 멈추면 예매·결제·입장이 함께 멈춘다. 표를 함께 쓰면 따로 배포하지도 못한다 | `architecture §3`, `docs/data.md` §1 |
+| **애플리케이션 이중 쓰기 (Dual-Write)** | Redis와 DB에 차례로 쓰다가 사이에서 죽으면 한쪽만 바뀐 채 남는다 | `ADR-0014`, `ADR-0116` |
+| **비동기 이벤트를 DB 트랜잭션 밖에서 발행** | 커밋 뒤 보내다 죽으면 사건을 잃고, 먼저 보내고 되돌아가면 없는 일을 알린 셈이 된다 | `ADR-0116`, `docs/data.md` §4 |
+| **단일 Redis 클러스터 공유** | 오픈 순간의 진입이 좌석 판정과 로그인까지 늦춘다 | `ADR-0082`, `docs/data.md` §3 |
+| **복제 슬롯 기반 변경 수집** | 읽는 쪽이 멈추면 DB에 변경 기록이 쌓여 디스크를 채울 수 있다 | `ADR-0116` |
 
 ---
 
 ## 3. 아키텍처 해법: 전사 파노라마 아키텍처 맵
 
-PEAKET의 전사 저장소 토폴로지는 **'서비스별 독립 데이터베이스(Database per Service)'** 원칙과 **'비동기 트랜잭셔널 아웃박스(Transactional Outbox) 기반의 이벤트 동기화'**를 핵심 골격으로 한다.
+서비스마다 자기 DB를 갖고, 서비스 사이는 외래 키 대신 ID와 사건으로 잇는다. 아래는 설계의 전체 모습이다. 로컬 클러스터와 시험으로 만들어 돌려 봤고, 운영 규모로 띄운 적은 없다.
 
 ```
 ┌────────────────────────────────────────────────────────────────────────┐
 │ [1. 클라이언트 및 단말 엣지 계층]                                      │
 │ • 웹/모바일 (브라우저)  • PWA 티켓 월렛  • 게이트 스캐너 단말           │
-│ • 단말 IndexedDB: 비대칭 개인키 보관, 오프라인 검표용 공개키 캐싱      │
+│ • 기기 안 저장소: 기기 서명 개인키, 회차 목록과 폐기 목록, 스캔 큐    │
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │
                                     ▼
 ┌────────────────────────────────────────────────────────────────────────┐
 │ [2. 엣지 및 인메모리 계층]                                             │
-│ • CloudFront CDN: 1,000개 세그먼트 구간 파일 1초 캐시                  │
-│ • Redis 3대 클러스터: 대기열(순번), 좌석(비트맵), 세션(JWT 캐시)       │
+│ • CloudFront CDN: 번호 1,000개마다 만든 대기 상태 파일을 1초 캐시      │
+│ • Redis 셋: 대기열(순번), 좌석(비트맵·홀드), 세션·캐시                 │
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │
                                     ▼
 ┌────────────────────────────────────────────────────────────────────────┐
-│ [3. RDBMS 원장 계층 (PostgreSQL 5종)]                                  │
-│ • purchase (주문/좌석) • payment (결제원장) • ticket (발권)            │
-│ • ops (명령 감사로그)  • core (공연/회원 불변 마스터)                  │
+│ [3. 원장 계층 (PostgreSQL 클러스터 5개)]                               │
+│ • purchase (주문·좌석) • payment (결제·정산) • ticket (발권·입장)      │
+│ • ops (관제·감사·CS)  • 공유: identity (계정), core (공연·굿즈·알림)   │
 └───────────────────────────────────┬────────────────────────────────────┘
                                     │
                                     ▼
 ┌────────────────────────────────────────────────────────────────────────┐
 │ [4. 이벤트 버스 및 분석 계층]                                          │
-│ • Kafka MSK (trade.*) ──▶ ClickHouse OLAP (0.5초 BI) ──▶ S3 Parquet   │
+│ • Kafka ──▶ ClickHouse (관제 잠정 숫자, 마감한 확정 숫자) ──▶ S3       │
 └────────────────────────────────────────────────────────────────────────┘
 ```
 
 | 계층 | 데이터 저장소 | 핵심 보장 역할 |
 | :--- | :--- | :--- |
-| **단말 엣지** | IndexedDB, WebCrypto | 100% 오프라인 검표(p95 150ms) 및 개인키 단말 독점 |
-| **인메모리** | Redis 3종 클러스터 | 피크 20만 RPS 대기열 흡수 및 5만 석 p99 50ms 비트맵 선점 |
-| **RDBMS 원장** | PostgreSQL 5개 독립 DB | 부분 유니크 인덱스로 오버셀 0건, 단일 로컬 ACID 트랜잭션 사수 |
-| **분석/아카이브**| ClickHouse & S3 | 초 단위 다차원 실시간 집계 및 5년 법적 증거 원장 보존 |
+| **기기** | IndexedDB, WebCrypto | 연결이 끊겨도 입장을 판정한다. 개인키는 기기를 떠나지 않는다 |
+| **메모리** | Redis 클러스터 3개 | 순번과 좌석을 빠르게 가른다. 잃을 수 있다는 전제로 쓴다 |
+| **원장** | PostgreSQL 클러스터 5개 | 판매·결제·소유권을 제약과 트랜잭션으로 지킨다 |
+| **분석·보관**| ClickHouse, S3 | 여러 서비스의 사건을 모아 세고, 끝난 회차를 보관한다 |
 
 ---
 
 ## 4. 전사 저장소별 정량 제원 및 가용성 매트릭스
 
-PEAKET의 전사 데이터베이스는 **152개 PostgreSQL 테이블, 67개 Redis 키 네임스페이스, 24개 ClickHouse 분석 테이블, S3 및 단말 IndexedDB**로 구성된다.
+표 수는 2026-12-25의 마이그레이션에서 셌다(DB마다 같은 꼴로 두는 표 포함). 처리량은 설계에서 잡은 값이고 잰 값이 아니다. RPO(잃어도 되는 시간 폭)와 RTO(되살리는 데 걸리는 시간)도 목표다.
 
-| 저장소 식별자 | 물리 구성 및 엔진 | 테이블 / 키 규모 | 담당 도메인 및 핵심 엔티티 | 피크 처리량 | 장애 시 목표 RPO / RTO |
+| 저장소 | 구성 | 규모 | 담는 것 | 설계 피크 | 목표 RPO / RTO |
 | :--- | :--- | :---: | :--- | :--- | :--- |
-| **PG purchase** | Aurora r7g.xlarge<br/>쓰기 1 + 읽기 1 | **17개 테이블**<br/>(`docs/data.md` §2 ③) | `purchase_order`, `order_item`, `seat_sale`, `purchase_quota`, `seat_hold` | 정상 28 TPS,<br/>결제 300 TPS | **AZ 장애: RPO 0 / RTO 5분**<br/>리전 재해: RPO 24h / RTO 12h |
-| **PG payment** | Aurora r7g.large<br/>쓰기 1 + 읽기 1 | **15개 테이블**<br/>(`docs/data.md` §2 ④) | `payment`, `payment_attempt`, `pg_settlement`, `payment_cancel` | 피크 300 TPS | **AZ 장애: RPO 0 / RTO 5분**<br/>외부 PG사 거래 대사 복구 |
-| **PG ticket** | Aurora r7g.large<br/>쓰기 1 + 읽기 1<br/>+ 도쿄 리전 1대 | **13개 테이블**<br/>(`docs/data.md` §2 ⑤) | `ticket`, `device_key`, `scan_event`, `gate_pass`, `ticket_transfer` | 분당 60명/게이트<br/>(NFR-010) | **AZ: RPO 0 / RTO 5분**<br/>**리전 재해: RPO ~1초 / RTO 1h** |
-| **PG ops (전용)** | Aurora r7g.large<br/>쓰기 1 + 읽기 1 | **37개 테이블**<br/>(`docs/data.md` §2 ⑦) | `command_event`, `audit_chain`, `cs_case`, `settlement_review` | 접수 p95 500ms<br/>(NFR-008) | **AZ 장애: RPO 0 / RTO 5분**<br/>WORM 감사 앵커 보존 |
-| **PG shared**<br/>(공유 클러스터) | Aurora r7g.large<br/>쓰기 1 + 읽기 1 | **70개 테이블**<br/>(identity 21 + core 49) | `account`, `identity_verification`, `production`, `event`, `section`, `seat` | 읽기 수천 QPS<br/>(CDN이 99% 흡수) | **AZ 장애: RPO 0 / RTO 5분**<br/>논리 DB 스키마 분리 |
-| **Redis 대기열** | Valkey 8.1+ 클러스터<br/>3 샤드 $\times$ 1 복제본 | **31개 키 패턴**<br/>(`q:*` 네임스페이스) | `q:{event:E}:seq`, `serving`, `removed`, `q:dup:{pid}:E`, `lobby_members` | **피크 20만 RPS**<br/>(진입 순번 발급) | **RPO 수백 ms / RTO 30초**<br/>`noeviction` 메모리 정책 |
-| **Redis 좌석** | Valkey 8.1+ 클러스터<br/>3 샤드 $\times$ 1 복제본 | **19개 키 패턴**<br/>(`s:*` 네임스페이스) | `s:{event:E}:bitmap`, `hold:{seat}`, `quota:{account}`, `sec:{section}` | **피크 2,000 TPS**<br/>(원자적 Lua 홀드) | **RPO 수백 ms / RTO 30초**<br/>PG 부분인덱스가 최종 방어 |
-| **Redis 세션·캐시** | Valkey 8.1+ 클러스터<br/>3 샤드 $\times$ 1 복제본 | **17개 키 패턴**<br/>(`id:*`, `tr:*` 등) | `id:sess:{sid}`, `tr:rate:{ip}`, `tr:block:*`, `shop:{prod}:resv` | 초당 수만 QPS | **RPO 비동기 지연분 / RTO 30초**<br/>Class A/B/C 유실 등급 운용 |
-| **ClickHouse** | ClickHouse 26.8 LTS<br/>Keeper 3중화 클러스터 | **24개 분석 테이블**<br/>(rt 5, 메달리온 19) | `rt.sale_event`, `bronze.trade_event`, `silver.ticket_sales`, `gold.fct_*` | 초당 1만~3만 건<br/>이벤트 일괄 적재 | **RPO 1일 / RTO 1시간**<br/>스냅샷 + Kafka 재읽기 복원 |
-| **AWS S3** | S3 표준 & 버킷 버전관리 | 수백만 객체 | 회차별 Parquet 아카이브, WORM 감사 로그, 정적 좌석맵 SVG 파일 | 수십 Gbps 대역폭 | 내구성 99.999999999% (11 9s)<br/>교차 리전 복제 (CRR) |
-| **단말 IndexedDB** | 브라우저/스캐너 로컬 | 단말별 수천 레코드 | 검표용 공개키 패키지, 기기 비대칭 개인키, 오프라인 스캔 큐 | 로컬 0ms 판정 | 단말 로컬 영구 상주<br/>서버 전송 0건 |
+| **PG purchase** | Aurora r7g.xlarge<br/>쓰기 1 + 읽기 1 | 표 35개 | `purchase_order`, `seat_sale`, `purchase_quota`, `seat_hold`, 취소·환불 작업 | 판매 확정 초당 약 28건,<br/>결제 접수 300 TPS | AZ 장애: 0 / 5분<br/>리전 장애: 24시간 / 24시간 |
+| **PG payment** | Aurora r7g.large<br/>쓰기 1 + 읽기 1 | 표 43개 | `payment`, `payment_event`, 정산서·지급·미수금, 결제사 대사 | 300 TPS | 위와 같다. 결제사 거래와 맞춰 메운다 |
+| **PG ticket** | Aurora r7g.large<br/>쓰기 1 + 읽기 1<br/>+ 도쿄 읽기 1 | 표 32개 | `ticket`, `device_key`, `account_admission_device`, `transfer_offer`, `scan_event` | 게이트마다 분당 60명<br/>(NFR-010) | AZ 장애: 0 / 5분<br/>리전 장애: 약 1초 / 24시간 |
+| **PG ops (전용)** | Aurora r7g.large<br/>쓰기 1 + 읽기 1 | 표 84개 | `command_event`, `audit_chain`, `cs_case`, `approval_request`, `erasure_record`, 조사 기록 | 명령 접수 p95 500ms<br/>(NFR-008) | AZ 장애: 0 / 5분<br/>감사 기록은 S3 Object Lock 사본 |
+| **PG 공유** | Aurora r7g.large<br/>쓰기 1 + 읽기 1 | 표 113개<br/>(identity 34, core 79) | `account`, `production`, `event`, `seat`, 굿즈·후기·문의·알림, 검색 표 | 공개 조회는 CDN이 먼저 받는다 | AZ 장애: 0 / 5분<br/>논리 DB와 계정은 따로다 |
+| **Redis 대기열** | Valkey 8.1+<br/>샤드 3 $\times$ 복제본 1 | `q:*` | 순번, 지금 입장 번호, 빠진 번호, 한 사람 한 순번, 셔플 | 진입 초당 20만 건 | 수백 ms / 30초 |
+| **Redis 좌석** | Valkey 8.1+<br/>샤드 3 $\times$ 복제본 1 | `s:*` | 비트맵, 홀드, 세션의 홀드 목록, 보유 수, 구매 세션 | 홀드 초당 2,000건 | 수백 ms / 30초<br/>판매는 PG 제약이 지킨다 |
+| **Redis 세션·캐시** | Valkey 8.1+<br/>샤드 3 $\times$ 복제본 1 | `id:*`, `tr:*`, `rl:*`, `shop:*`, `web:*` 등 | 로그인 세션, 판정 신호, 요청 한도, 굿즈 재고 카운터, 화면 캐시 | — | 키마다 등급 A·B·C / 30초 |
+| **ClickHouse** | ClickHouse 26.8 LTS | 데이터베이스 `rt`·`bronze`·`silver`·`gold`·`trust`·`inv`·`access_log` | 관제 숫자, 분석, 봇 신호, 부정 예매 조사, 법정 접속기록 | 목표 초당 3만 건<br/>(PC에서 1만 건까지 확인) | 1일 / 1시간<br/>스냅샷 + Kafka 다시 읽기 |
+| **AWS S3** | 버전 관리, 일부 Object Lock | 버킷마다 다름 | 좌석맵 파일, 이미지, 회차 Parquet, 감사·접속기록·파기 기록 사본, 증거 | — | — |
+| **기기 저장소** | 브라우저 IndexedDB | 기기마다 | 월렛 티켓, 기기 개인키, 스캐너 회차 목록, 올리지 못한 스캔 | 네트워크 없이 판정 | 기기를 잃으면 다시 등록한다 |
 
 ---
 
 ## 5. 엔드-투-엔드 데이터 흐름 (End-to-End Data Lifecycle)
 
-티켓 오픈 순간부터 공연 종료 후 정산 아카이빙까지의 전사 데이터 흐름은 다음 5단계 파이프라인으로 연결된다:
+오픈부터 회차 마감까지 데이터는 이렇게 흐른다:
 
 ```mermaid
 sequenceDiagram
@@ -114,46 +114,43 @@ sequenceDiagram
     participant S3 as "AWS S3 아카이브"
 
     %% 1. 대기 및 입장
-    Fan->>RQ: 1. 티켓 오픈 순간 진입 (20만 RPS, INCRBY 마이크로배치)
-    RQ-->>Fan: 2. 대기 순번 및 토큰 반환
-    Fan->>CDN: 3. 대기 상태 폴링 (1,000구간 정적 JSON, 98% 엣지 캐시 히트)
-    RQ->>Fan: 4. 차례 도달 시 입장 토큰 발급 (초당 28명 정속 제어)
+    Fan->>RQ: 1. 진입 (파드마다 2ms 모아 INCRBY)
+    RQ-->>Fan: 2. 순번과 대기표
+    Fan->>CDN: 3. 대기 상태 조회 (번호 구간 파일, 1초 캐시)
+    RQ->>Fan: 4. 차례가 오면 입장 토큰 (설계 값 초당 약 28명)
 
     %% 2. 좌석 선점
-    Fan->>RS: 5. 좌석 클릭 (단일 슬롯 원자적 Lua 실행, 비트맵 검사)
-    RS-->>Fan: 6. 좌석 선점 성공 (Soft Hold 7분 TTL, p99 50ms)
+    Fan->>RS: 5. 좌석 클릭 (Lua가 좌석과 홀드 목록을 함께 씀)
+    RS-->>Fan: 6. 홀드 성공 (7분)
 
     %% 3. 결제 및 판매 확정
-    Fan->>PG: 7. 결제 접수 (seat_sale PENDING 선삽입, 부분유니크 인덱스 검증)
-    Note over PG: 8. 외부 PG 승인 성공 후<br/>단일 ACID 로컬 트랜잭션 완결:<br/>- seat_sale = 'SOLD'<br/>- purchase_order = 'APPROVED'<br/>- outbox 테이블 이벤트 INSERT
-    
+    Fan->>PG: 7. 결제 접수 (seat_sale PENDING을 먼저 넣음)
+    Note over PG: 8. 결제사 승인 뒤<br/>한 트랜잭션에:<br/>- seat_sale = SOLD<br/>- 주문 = APPROVED<br/>- 발권 작업, outbox
+
     %% 4. 비동기 이벤트 전파
-    Outbox->>Kafka: 9. K8s Lease 단일 릴레이가 100ms마다 Kafka로 발행 (acks=all)
-    
+    Outbox->>Kafka: 9. 릴레이 하나가 100ms마다 발행 (acks=all)
+
     %% 5. 분석 적재 및 아카이빙
-    Kafka->>Worker: 10. 스트림 워커가 이벤트 소비 (KMS HMAC 회차별 가명화)
-    Worker->>CH: 11. ClickHouse Bronze/Silver 적재 & rt 테이블 5초 대시보드 반영
-    Note over CH: 12. 회차 마감 (R0~R3) 후<br/>Gold 스타 스키마 확정
-    CH->>S3: 13. 동결(Freeze) 완료 회차 Parquet 파일 내보내기 (영구 보존)
+    Kafka->>Worker: 10. 스트림 작업자가 읽음 (회차별 가명 처리)
+    Worker->>CH: 11. rt(관제)와 bronze(분석)에 넣음
+    Note over CH: 12. 마감 R0~R3<br/>정산서와 맞춰 골드 확정
+    CH->>S3: 13. 동결한 회차를 Parquet로
 ```
 
 | 단계 | 통신 구간 | 처리 시간 및 원자성 보장 |
 | :--- | :--- | :--- |
-| **대기열 단계** | 브라우저 $\leftrightarrow$ CDN/Redis | 1초 캐싱으로 오리진 부하 격리, 2ms 로컬 버퍼링 |
-| **1선 선점** | 브라우저 $\leftrightarrow$ 좌석 Redis | hold.lua 단일 스레드 직렬 선점 (p99 50ms) |
-| **2선 확정** | purchase-svc $\leftrightarrow$ PostgreSQL | 부분 유니크 인덱스로 오버셀 물리적 차단, 전진 복구 |
+| **대기열** | 브라우저 $\leftrightarrow$ CDN/Redis | 파일은 1초 캐시, 순번은 2ms 묶음 |
+| **1선 선점** | 브라우저 $\leftrightarrow$ 좌석 Redis | 스크립트 하나가 검사와 쓰기를 함께 한다 (목표 p99 50ms) |
+| **2선 확정** | purchase-svc $\leftrightarrow$ PostgreSQL | 부분 유니크 인덱스가 겹친 판매를 거절한다 |
 
-1. **대기열 통제 계층**:
-   - 20만 RPS의 오픈 진입은 Redis 대기열 클러스터의 `INCRBY` 마이크로 배치로 처리되고, 대기 순번 조회는 CloudFront CDN의 1,000명 단위 파일 캐싱(오리진 부하 98% 삭감)이 전담한다.
-2. **좌석 선점 계층**:
-   - admission-ctrl을 통해 초당 28명씩 입장한 사용자는 Redis 좌석 클러스터의 단일 샤드 Lua 스크립트를 호출하여 6.25 KB 비트맵과 홀드 해시를 50ms 이내에 원자적으로 선점(Soft Hold)한다.
-3. **ACID 원장 확정 계층**:
-   - 결제 승인이 완료되면 purchase DB에서 `seat_sale` 부분 유니크 인덱스를 통해 최종 판매(`SOLD`)를 확정하고, 주문 원장(`purchase_order`)과 1인 예매 한도(`purchase_quota`)를 단일 로컬 트랜잭션으로 갱신한다. 동일 트랜잭션 내에서 `outbox` 테이블에 이벤트를 적재한다.
-4. **비동기 이벤트 릴레이 계층**:
-   - K8s Lease 단일 리더 기반의 Outbox 릴레이가 100ms 간격으로 변경 사항을 읽어 Kafka 거래 클러스터(`trade.*`)로 최소 한 번(`acks=all`) 발행한다.
-5. **실시간 관제 및 정산 아카이브 계층**:
-   - TypeScript 스트림 워커(`analytics-ingest`)가 카프카 이벤트를 수신하여 KMS HMAC 회차별 가명화를 적용한 후 ClickHouse Bronze로 일괄 삽입한다.
-   - `rt` 테이블을 통해 5초 이내의 관제 지표를 서빙하고, 4단계 마감(R0~R3) 완료 후 Gold 스타 스키마 데이터를 Parquet 파일로 압축하여 S3에 영구 동결 보존한다.
+1. **대기열**: 진입은 Redis가 순번을 주고, 그 뒤의 조회는 CDN의 파일이 답한다. DB는 쓰지 않는다.
+2. **좌석 선점**: 좌석 비트맵, 홀드, 세션의 홀드 목록, 보유 수를 한 스크립트가 함께 바꾼다. 일어난 일은 Stream과 Kafka를 거쳐 늦게 `seat_hold`에 쌓인다.
+3. **판매 확정**: 결제사를 부르기 전에 `seat_sale` PENDING과 1인 한도를 한 트랜잭션으로 쓴다. 승인되면 SOLD로 바꾸고 발권 작업과 사건을 함께 적는다.
+4. **사건 전달**: 서비스마다 릴레이 하나가 Outbox를 차례로 Kafka에 보낸다. 다시 나갈 수 있어서 받는 쪽이 사건 키로 거른다. 처리하지 못한 사건은 `held_event`에 붙들어 둔다.
+5. **관제와 마감**: 관제 숫자는 원시 사건을 읽을 때 세고, 확정 숫자는 마감 단계마다 정산서와 맞춘 뒤 골드에 둔다.
+6. **지우기**: 기한이 지나거나 탈퇴하면 각 서비스가 지우고, 무엇을 지웠는지 같은 Outbox로 ops DB에 남긴다. 백업을 되살리면 그 기록대로 다시 지운다(ADR-0555).
+
+사본이 원본과 갈라지지 않게 하는 방법은 네 가지가 되풀이된다. ① 함께 바뀌어야 하면 한 트랜잭션이나 한 Redis 슬롯에 모은다. ② 나눌 수밖에 없으면 할 일을 표에 적고 끝날 때까지 다시 보낸다(`*_job`, `*_dispatch`, `*_request` 표). ③ 받는 쪽은 판 번호가 클 때만 쓴다. ④ 그래도 어긋날 수 있으니 대사와 검사기로 찾는다.
 
 ---
 
@@ -161,20 +158,21 @@ sequenceDiagram
 
 | 설계 결정 | 얻는 이점 (Gains) | 치르는 대가 (Costs) 및 완화책 |
 | :--- | :--- | :--- |
-| **5대 RDBMS 클러스터 물리 분리** | 결제, 티켓, 운영, 주문 간 장애 격리(Blast Radius 최소화) | 서비스 간 물리 FK 사용 불가 (논리 ID 참조 및 Outbox 비동기 정합성 유지) |
-| **비샤딩 단일 쓰기 스케일업** | 2PC 없는 로컬 ACID 트랜잭션 보장, 시스템 단순성 극대화 | 단일 노드 처리 한계선(3,000 TPS) 존재 (초과 시 공연 단위 셀 확장으로 대응) |
-| **3대 물리 Redis 클러스터 분리** | 대기열 정각 폭주가 좌석 예매 및 로그인 세션으로 전파되는 것 차단 | 관리할 ElastiCache 클러스터 인스턴스 3배 증가 |
-| **Transactional Outbox 100ms 폴링** | Debezium WAL 복제 슬롯 누수로 인한 DB 디스크 풀 위험 원천 차단 | 이벤트 전파에 최대 100~200ms의 폴링 지연 발생 (비즈니스 요구사항 내) |
-| **회차별 S3 Parquet 아카이빙** | ClickHouse 고비용 스토리지 70% 절감, 불변 감사 원장 수호 | 아카이빙된 과거 데이터의 개별 행 UPDATE 불가 (불변 원장이라 무관) |
+| **PostgreSQL 클러스터 5개** | 한 곳의 장애가 다른 업무로 번지는 범위를 줄인다 | 서비스를 넘는 외래 키가 없다. 인스턴스 비용이 는다 |
+| **샤딩하지 않음** | 판매에 필요한 표를 한 트랜잭션으로 쓴다 | 한 대의 한계가 있다. 그 한계는 아직 재지 않았다 |
+| **Redis 클러스터 3개** | 진입이 몰려도 좌석과 로그인이 느려지지 않는다 | 운영할 클러스터가 셋이다 |
+| **Outbox 폴링** | 변경 기록이 쌓이는 위험이 없고 구조가 단순하다 | 최대 100ms쯤 늦고 DB 쓰기가 는다 |
+| **작업 표를 많이 둠** | 외부 호출이 실패해도 할 일이 남는다 | 표가 많아진다. 처음 설계의 150개 안팎에서 약 300개로 늘어난 까닭의 대부분이다 |
+| **회차별 S3 Parquet** | 2년이 지난 회차도 견준다 | 올린 뒤에는 행을 고치지 못한다 |
 
 ### 버린 대안
 
 1. **단일 거대 PostgreSQL 인스턴스에 모든 도메인 통합**:
-   - 운영할 DB가 하나라 단순하지만, 티켓 오픈 순간의 로그인 및 좌석 경합 부하가 현장 게이트 입장이나 관리자 긴급 취소 명령까지 블로킹하므로 기각.
+   - 운영은 단순하지만, 오픈 때의 로그인과 예매가 현장 입장과 관제 명령까지 함께 늦춘다.
 2. **Debezium 기반의 WAL CDC 파이프라인 (ADR-0116)**:
-   - Kafka 장애 시 PostgreSQL의 복제 슬롯이 WAL 로그를 끝없이 보관하여 DB 스토리지 고갈 및 전사 셧다운을 유발하므로, K8s Lease 단일 리더 기반의 안전한 Outbox 폴링 릴레이로 대체.
+   - 읽는 쪽이 멈추면 변경 기록이 쌓이는 위험과, 자바 부품을 더 운영하는 부담 때문에 폴링 릴레이로 바꿨다.
 3. **멀티 리전 액티브-액티브 RDBMS 구성 (ADR-0031)**:
-   - 서울과 도쿄 간 물리적 네트워크 RTT(30ms 이상)로 인해 좌석 홀드 및 결제 승인의 p99 50ms 달성이 불가능하고 상시 비용이 3배로 증가하므로, 단일 리전 액티브 + 도쿄 ticket DR 비동기 복제로 확정.
+   - 쓰기마다 두 리전이 합의해야 하고 두 벌을 늘 켜 둬야 한다. 서울 하나로 팔고, 리전이 멈추면 판매를 멈춘 뒤 도쿄에서 되살린다.
 
 ---
 
@@ -182,28 +180,28 @@ sequenceDiagram
 
 | 질문 단계 | 심층 질문 | 방어 논리와 기술적 근거 | 관련 정본 |
 | :--- | :--- | :--- | :--- |
-| **1단: 왜 (Why)** | 152개 테이블을 굳이 5개 PostgreSQL 클러스터로 쪼갠 근거는 무엇인가요? 처리량 때문인가요? | 처리량 때문이 아니라 **'장애 격리 반경(Blast Radius)의 최소화'** 때문입니다. 정상 상태 판매 쓰기는 28 TPS에 불과하여 단일 노드로 충분합니다. 하지만 오픈 순간 로그인 트래픽(identity)이 폭증하거나 외부 PG사 연동(payment)에 장애가 발생하더라도, 현장 게이트 입장(ticket)과 관리자의 긴급 판매 중단 명령(ops)은 100% 정상 작동해야 합니다. 물리 인스턴스를 분리하여 한 도메인의 장애가 전사 셧다운으로 번지는 것을 원천 차단했습니다. | `docs/data.md` §1, `ADR-0028` |
-| **2단: 대안 (Alternatives)** | DB와 Redis 간 데이터 동기화에 왜 널리 쓰이는 CDC(Debezium)를 쓰지 않고 Outbox 폴링을 선택했나요? | CDC는 DB 엔진의 WAL 복제 슬롯에 의존합니다. 만약 다운스트림 카프카 브로커에 일시적 장애가 발생하면 PostgreSQL은 WAL 세그먼트를 디스크에 계속 쌓아두게 되며, 결국 DB 디스크가 100% 가득 차서 데이터베이스 자체가 크래시됩니다. 반면 K8s Lease 기반의 100ms Outbox 폴링 릴레이는 카프카가 죽더라도 DB 트랜잭션에 아무런 악영향을 주지 않고 안전하게 큐잉할 수 있어 복원력이 압도적입니다. | `ADR-0116`, `docs/data.md` §4 |
-| **3단: 장애 대응 (Resilience)** | 서울 리전의 가용 영역(AZ) 1곳이 전면 정전으로 다운되면 전체 저장소들은 어떻게 복구됩니까? | PostgreSQL 5개 클러스터는 3개 AZ에 걸쳐 동기식 스토리지 복제(Aurora Storage Quorum 4/6)를 유지하므로 커밋된 데이터의 RPO는 0입니다. 30초 내에 살아있는 AZ의 Reader가 Writer로 승격되어 RTO 5분 이내에 자동 복구됩니다. Redis 3개 클러스터 역시 다중 AZ 복제본으로 30초 내 페일오버되며, 일시 유실된 홀드는 PostgreSQL 부분 유니크 인덱스가 오버셀을 100% 차단합니다. | `docs/infra.md` §6, NFR-015 |
-| **4단: 수치 근거 (Numbers)** | 5년 누적 1.2억 행의 PostgreSQL과 수 TB의 ClickHouse를 유지할 때의 총 인프라 비용과 리소스 효율은 어떠한가요? | PostgreSQL 5개 클러스터의 5년 총 데이터 용량은 80 GB 미만으로 인스턴스 버퍼 풀에 핫 데이터가 90% 이상 상주하여 추가 스토리지 비용이 거의 들지 않습니다. 대규모 이벤트 로그(수십억 건)는 ClickHouse의 LZ4 열 지향 압축을 통해 수 TB로 압축 수용하고, 마감된 회차는 저비용 S3 Parquet(GB당 월 $0.023)로 내보내어 인프라 스토리지 TCO를 70% 이상 절감했습니다. | `architecture §9.5`, `docs/features/analytics.md` §11 |
-| **5단: 실측과 검증 (Verification)** | 152개 테이블과 67개 Redis 키 간의 전사 종단간(End-to-End) 정합성은 어떻게 검증됩니까? | 전사 카오스 부하 테스트(S-T1, S-T8, S-T10) 환경에서 20만 RPS 진입, 2,000 TPS 좌석 경합, PG사 네트워크 단절을 동시 주입합니다. 부하 종료 후 자동 실행되는 '전사 불변식 검증기(S-T2)'가 ① Redis 좌석 비트맵과 PG `seat_sale` 일치 여부, ② `purchase_order`와 `payment` 간 원 단위 정산 일치 여부, ③ ClickHouse Gold 수치 대조를 전수 수행하여 단 1건의 오차도 없음을 단언(Assert)합니다. | `docs/verification.md` §2.1·§9 |
+| **1단: 왜 (Why)** | 왜 PostgreSQL 클러스터를 다섯으로 나눴나요? 처리량 때문인가요? | 아닙니다. 산정한 쓰기는 한 대로도 됩니다. 결제 연동이 막히거나 로그인이 몰려도 현장 입장과 판매 중단 명령은 돌아야 해서 나눴습니다. 비용 때문에 identity와 core는 한 클러스터를 함께 쓰고, 논리 DB와 계정만 나눴습니다. | `docs/data.md` §1, `ADR-0028`, `ADR-0102` |
+| **2단: 대안 (Alternatives)** | 널리 쓰는 변경 수집(Debezium) 대신 왜 폴링인가요? | 읽는 쪽이 멈췄을 때 DB 디스크가 차는 위험을 없애고 부품을 줄이려고요. 로컬에서 재는 길과 운영 길이 같다는 점도 컸습니다. 100ms쯤 늦는 것은 우리 예산에 듭니다. | `ADR-0116`, `docs/data.md` §4 |
+| **3단: 장애 대응 (Resilience)** | 가용 영역 하나가 멈추면요? | PostgreSQL은 저장소가 세 영역에 나뉘어 있어 커밋한 데이터를 잃지 않고 읽기 인스턴스가 이어받습니다. 목표는 5분입니다. Redis는 복제본이 이어받으며 마지막 수백 ms를 잃을 수 있어, 순번은 건너뛰고 좌석은 세대를 올립니다. 실제 AWS에서 시험한 값은 아닙니다. 로컬에서 주 노드를 끄는 시험으로 절차를 확인합니다. | `docs/infra.md` §6, NFR-015 |
+| **4단: 수치 근거 (Numbers)** | 표가 왜 300개나 되나요? | 업무 표만이 아니라서요. 결제사, 다른 서비스, 사람의 승인을 기다리는 일마다 '할 일' 표가 있고, 돈과 권한을 바꾸는 일마다 기록 표가 있습니다. 하나의 큰 표에 상태를 늘리는 대신, 잃으면 안 되는 단계마다 표를 뒀습니다. 관리할 것이 느는 값은 치릅니다. | [표 사전](13-table-dictionary-postgres.md) |
+| **5단: 실측과 검증 (Verification)** | 저장소들이 서로 맞는지 어떻게 확인하나요? | 세 층입니다. 통합 시험이 실제 PostgreSQL·Valkey·Kafka를 띄워 겹침과 재전송을 봅니다. 시험 뒤에는 불변식 검사기가 겹친 판매, 이중 결제, 한도 초과를 셉니다. 운영에서는 결제사 대사와 마감 대조가 날마다 돕니다. 진입 20만, 홀드 2,000, 결제 300을 한꺼번에 건 시험은 아직 없습니다. | `docs/verification.md` §2.1, `docs/review/measurements/F-08-2-extrapolation.md` |
 
 ---
 
 ## 8. 30초 아키텍처 브리핑 (Staff Engineer Summary)
 
-> "PEAKET의 전사 데이터베이스 아키텍처는 **'도메인별 물리 격리된 5대 PostgreSQL 원장 클러스터'**, **'초고속 경합을 전담하는 3대 독립 Redis 클러스터'**, 그리고 **'대규모 OLAP을 담당하는 ClickHouse 메달리온 및 S3 Parquet 아카이빙'**의 완벽한 삼위일체로 요약됩니다.  
-> 대기열(20만 RPS)과 좌석 홀드(2,000 TPS)는 Redis의 비트맵과 단일 슬롯 원자적 Lua가 흡수하고, RDBMS는 리틀의 법칙에 의해 28 TPS로 정속 통제되므로 샤딩 없이 단일 쓰기 스케일업으로 완전한 ACID 무결성을 수호합니다.  
-> 서비스 간 물리 외래키를 배제하는 대신 Transactional Outbox와 Kafka 스트리밍을 통해 비동기 최종 일관성을 달성하고, 4단계 마감을 통해 원 단위 일치 정산 리포트를 불변 Parquet 파일로 동결함으로써 성능, 가용성, 정합성을 동시에 완성했습니다."
+> "원장은 PostgreSQL 다섯, 짧은 경합은 Redis 셋, 분석은 ClickHouse, 보관은 S3, 입장은 기기 안 저장소가 맡습니다.  
+> 나눈 기준은 틀리거나 멈췄을 때 무엇이 함께 망가지느냐입니다. 그래서 처리량이 작은데도 원장을 다섯으로 나눴습니다.  
+> 저장소 사이는 언제든 어긋날 수 있다고 봅니다. 함께 바뀔 것은 한 트랜잭션이나 한 스크립트에 모으고, 나머지는 할 일을 적어 두고 끝까지 보내고, 마지막에 대사로 찾습니다. 목표 숫자 가운데 운영 규모로 확인한 것은 아직 없습니다."
 
 ---
 
 ## 9. 정본에서 읽을 곳
 
-1. [docs/data.md](../../data.md) §1: 전사 저장소 지도 및 클러스터 엔진 제원
-2. [docs/data.md](../../data.md) §2: PostgreSQL 152개 테이블 상세 ERD ①~⑦
-3. [docs/data.md](../../data.md) §3: Redis 67개 키 네임스페이스 및 유실 등급 규정
-4. [docs/data.md](../../data.md) §4: 9대 트랜잭션 경계 및 일관성 요구 매트릭스
+1. [docs/data.md](../../data.md) §1: 저장소 지도와 엔진 판
+2. [docs/data.md](../../data.md) §2: PostgreSQL 표의 그림과 칸 ([표 사전 ①](13-table-dictionary-postgres.md))
+3. [docs/data.md](../../data.md) §3: Redis 키와 유실 등급 ([표 사전 ②](14-table-dictionary-redis-clickhouse.md))
+4. [docs/data.md](../../data.md) §4: 트랜잭션 경계와 일관성
 5. [docs/infra.md](../../infra.md) §4·§6: 다중 AZ 토폴로지, RPO/RTO 및 도쿄 DR 복제
 6. [docs/streaming.md](../../streaming.md) §1·§11: MSK 카프카 클러스터 및 Outbox 단일 릴레이
 7. [docs/features/analytics.md](../../features/analytics.md) §2·§5·§11: ClickHouse 메달리온 및 S3 Parquet 동결

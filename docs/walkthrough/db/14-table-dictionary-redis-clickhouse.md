@@ -1,37 +1,40 @@
 # DB 설계 편 14: 표 사전 ② — Redis 키, ClickHouse 표, S3, 기기 안 저장소
 
-- **문서 목적**: PEAKET 시스템의 비관계형 분산 저장소 전반(3개 독립 Redis 클러스터 키 77종, ClickHouse 메달리온 분석 테이블 24종 및 실시간/조사 테이블, S3 객체 토폴로지, 클라이언트 브라우저·PWA 로컬 스토리지)에 대한 포괄적 기술 참조 사전(Comprehensive Reference Dictionary & Catalog).
-- **정본 아키텍처 매핑**: [docs/data.md](../../data.md) §1·§3·§6, [docs/features/analytics.md](../../features/analytics.md), [docs/streaming.md](../../streaming.md), [docs/features/forensic-replay.md](../../features/forensic-replay.md), [docs/frontend.md](../../frontend.md).
-- **설계 불변 원칙**: 목적별 저장소 분리(대기열/좌석/세션 Redis 물리 클러스터 격리), 슬롯 태그(`{event:E}`) 기반 샤드 내 단일 원자적 Lua 트랜잭션 보장, 데이터 유실 SLA 등급(A/B/C) 분리 관리, 메달리온 아키텍처(Bronze/Silver/Gold) 및 ClickHouse 파티셔닝 전략 준수([ADR-0177](../../adr/0177-walkthrough-explain-in-interview.md)).
+- **문서 목적**: PostgreSQL 밖의 저장소(3개 독립 Redis 클러스터 키, ClickHouse 메달리온 분석 테이블과 실시간/조사 테이블, S3 객체 토폴로지, 클라이언트 브라우저·PWA 로컬 스토리지)를 풀어 적은 사전.
+- **정본**: [docs/data.md](../../data.md) §1·§3·§6, [docs/features/analytics.md](../../features/analytics.md), [docs/streaming.md](../../streaming.md), [docs/features/forensic-replay.md](../../features/forensic-replay.md), [docs/frontend.md](../../frontend.md).
 - **함께 읽기**: [DB 설계 편 12 '전체 지도'](12-whole-map.md)(먼저 읽는다), [DB 설계 편 8 'Redis 키 설계'](08-redis-keys.md), [DB 설계 편 10 '분석 저장소'](10-analytics-store.md), [DB 설계 편 13 '표 사전 ①'](13-table-dictionary-postgres.md)(PostgreSQL 표 전부).
 
 ## 1. 읽는 법
 
-이 사전은 PostgreSQL 외곽에서 초고속 처리, 실시간 집계, 대용량 분석 및 단말 자율성을 담당하는 비관계형 저장소 전체를 체계적으로 풀이한다. 본 사전은 에세이형 서술을 지양하고 기술 카탈로그 고유의 명료한 테이블/키 단위 조회 구조를 유지한다.
+PostgreSQL 밖의 저장소를 키와 표 단위로 풀어 적었다. 정본은 docs/data.md §3(Redis), docs/features/analytics.md·docs/streaming.md(ClickHouse), docs/infra.md §9(S3), docs/frontend.md §3.12(기기)다. 다르면 정본이 이긴다.
 
-- **Redis 3대 독립 클러스터**: 대기열(Queue), 좌석(Seat), 세션·캐시(Session/Cache) 클러스터로 물리 격리되어 있으며, 각 클러스터의 키 네임스페이스 패턴, 지원 자료형(STRING, ZSET, HASH, BITMAP, STREAM, PUB/SUB), TTL 정책, 그리고 해시 태그(`{event:E}`, `{pid}`, `{jti}`)의 비즈니스 목적을 상세히 설명한다.
-- **ClickHouse 메달리온 아키텍처**: 원천 이벤트 수집 층(`bronze`), 가명 세션 층(`silver`, 90일), 2년 확정 집계 스타 스키마 층(`gold`/`archive`), 관제 실시간 층(`rt`), 봇 행동 신호 층(`trust`), 사후 부정 예매 조사 저장소(`inv`), 법정 시스템 접속기록 DB의 컬럼 의미와 정렬키/파티셔닝(`toYYYYMM`) 전략을 명시한다.
-- **S3 및 CDN 객체 토폴로지**: CloudFront를 통한 공개 정적 자산(회차별 좌석맵, 장르별 랭킹), 격리 버킷, WORM Object Lock 기반 컴플라이언스/감사 버킷, 콜드 분석 아카이브의 수명주기를 제공한다.
-- **브라우저 및 단말 로컬 저장소**: 오프라인 티켓 PWA 월렛의 IndexedDB(`peaket-wallet`), 게이트 검표 단말 Dexie DB(`peaket-scanner`, `peaket-scanner-queue`의 `chromeTransactionDurability: strict`), 구매 세션 HMAC WebCrypto 암호키의 보안 수명주기를 수록한다.
+- **키 이름 읽기**: `{event:E}`처럼 중괄호로 묶은 부분이 같으면 같은 샤드에 놓인다. 그래야 Lua 스크립트 하나가 여러 키를 함께 바꿀 수 있다.
+- **수명**: 회차 키는 대부분 판매가 끝나고 하루 뒤에 사라진다. 다른 값은 키마다 적었다.
+- **[가정]**: 재 보고 바꿀 값이다.
 
 ## 2. Redis 대기열 클러스터
 
-**클러스터 아키텍처 및 비즈니스 목적**:
-이 클러스터는 대기열 서비스 `queue-svc`와 입장 인원을 통제하는 `admission-ctrl`만 독점 사용하는 초고속 인메모리 저장소(AWS ElastiCache for Valkey)다. 샤드 3개 × 복제본 1개 구조로 물리적으로 분리되어, 티켓팅 정각의 폭발적인 대기열 진입 부하가 좌석 예매 및 결제 트래픽으로 번지는 것을 원천 차단한다.
-- **메모리 보호 정책**: 메모리가 가득 차더라도 데이터를 임의 삭제하지 않고 쓰기 실패 오류를 반환하는 `noeviction` 정책을 강제한다.
-- **해시 슬롯 태그 전략**:
-  - 회차 슬롯 태그 `{event:E}`: 특정 회차의 순번 카운터(`seq`), 건너뛴 구간(`skipped`), 세대 키(`epoch`), 일정 사본(`cfg`), 이탈 비트맵(`removed`), 입장 슬롯(`slots`), 현재 호출 번호(`serving`), 묶음 셔플 상태(`batch_done`), 제어 상태(`ctl`), 입장 자리 매핑(`slot_of`), 입장 통계(`admits`) 등 단일 회차 단위로 원자적 Lua 스크립트 처리가 필요한 모든 키에 적용하여 동일 샤드 내 배치를 보장한다.
-  - 사람/토큰 분산 키: 1인 1순번 키(`q:dup:{pid}:E`, `q:adm:{pid}:E`), 로비 결과(`q:lobby:{hash}`), 동시도착 묶음 결과(`q:batch:{hash}`) 등은 샤드 전체에 균등 분산(Scatter)하여 단일 회차 트래픽 폭증 시에도 특정 Redis 노드에 CPU 부하가 집중되지 않도록 분산한다.
-- **고가용성 및 복구(RTO 30초)**: 비동기 복제 특성상 주 노드 장애 조치 시 수백 ms 이내의 마지막 쓰기 손실이 발생할 수 있으므로, 새 주 노드는 순번 카운터를 보수적으로 건너뛰고(`q:{event:E}:skipped`) 세대 번호를 갱신(`q:{event:E}:epoch`)하여 중복 번호 발급을 원천 차단한다. 설령 중복 줄서기가 발생하더라도 1인 예매 한도는 PostgreSQL `purchase_quota`가 최종 방어한다.
+queue-svc와 admission-ctrl만 쓴다. 오픈 순간의 진입이 몰려도 좌석과 로그인이 늦어지지 않게 따로 두었다. 샤드 셋에 복제본 하나씩이고 메모리가 차면 키를 지우지 않고 쓰기를 거절한다.
+- **회차 키**: 순번 카운터, 지금 입장 번호, 빠진 번호, 입장 자리, 일정 사본처럼 한 스크립트에서 함께 쓰는 키는 `{event:E}`로 한 샤드에 모은다.
+- **사람 키**: 한 사람 한 순번(`q:dup`), 셔플 결과(`q:lobby`·`q:batch`)는 태그 없이 샤드 전체에 흩는다. 인기 회차 하나가 한 샤드를 채우지 않게 하려는 것이다.
+- **장애 때**: 마지막 수백 ms의 쓰기를 잃을 수 있다. 새 주 노드는 번호를 넉넉히 건너뛰고(`skipped`) 세대를 올려(`epoch`) 같은 번호를 두 번 주지 않는다.
 
 | 키 | 자료형 | 담는 것 | 왜 따로 두나 | 수명·지우는 때 | 쓰는 곳 | 근거 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `q:{event:E}:seq` | 문자열(`INCR`·`INCRBY`: 값을 1이나 n만큼 올리는 명령) | 그 회차의 대기 순번을 내주는 카운터 | 정렬 집합(원소마다 점수를 붙여 점수 순으로 두는 자료형)에 줄을 세우면 사람마다 순위를 물어 CDN(사용자 가까이에 파일을 복사해 두고 대신 응답하는 전송망)에 캐시할 수 없고 키 하나에 조회가 몰린다. 그래서 카운터와 빠진 번호 비트맵으로 바꿨다(ADR-0002) | 회차 키 공통 | queue-svc 진입 묶음 Lua(파드마다 2ms 모아 `INCRBY`, ADR-0179), admission-ctrl 리더(로비·묶음 몫 `INCRBY`), 장애 전환 작업 RB-05(건너뛰기) | data §3, ADR-0002, ADR-0176 결정 1, ADR-0179, 기술 검토 중간-030 |
 | `q:{event:E}:skipped` | List(차례가 있는 목록) | 장애 전환 때 건너뛴 번호 구간. 줄마다 `{시작}:{끝}:{그때까지의 세대}` | 대기표 세대 번호가 이 목록의 줄 수 + 1이다. 대기 상태 파일은 이 구간을 빠진 번호로 세고 serving 전진은 건너뛰며, 입장 확정은 구간 안 번호라도 대기표 세대가 그 구간의 세대 이하이면 장애 전에 받은 진짜 대기자로 본다 | `q:dup`과 같다. 장애 전환마다 한 줄이라 보통 0~2줄 | RB-05 Lua(장애 전환을 알아챈 진입 파드가 바로 부른다. 카운터 전진과 같은 Lua), 대기 상태 파일 생성, 입장 확정 | data §3, queue-admission §3, 기술 검토 중간-030, ADR-0181 |
-| `q:{event:E}:epoch` | Hash | 대기열 세대 키: `node`(이 회차 키를 쓴 주 노드의 표지 `{노드 ID}:{설정 세대}`, 단일 노드는 `standalone`), `chk`(진입이 마지막으로 설정 세대까지 견준 초. 같은 초 안에는 노드 ID만 본다) | 대기열 Redis는 비동기 복제라 장애 전환 뒤 카운터가 되돌아간다. 건너뛰기(RB-05) 전에 번호가 나가면 사라진 번호와 번호·세대가 같은 대기표가 생기므로, 번호를 내는 그 Lua 안에서 주 노드가 바뀐 것을 알아챈다. 설정 세대는 승격마다 커져 옛 주 노드가 다시 올라도 다르다. 좌석의 `s:{event:E}:epoch`와 같은 생각이다 | 순번 카운터와 같다(판매 종료 + 1일) | 일정 사본 읽기 Lua·진입 묶음 Lua(없으면 쓰고, 다르면 번호를 멈춘다), RB-05 Lua(건너뛴 뒤 지금 표지로 바꾼다) | data §3, ADR-0181, queue-admission §3 |
-| `q:{event:E}:cfg` | Hash | 회차 일정·정렬 설정 사본: 오픈 시각, 공연 시작 시각, `lobbyShuffle`·`openBatch`, 묶음 구간 길이(기본값 2초), 판 번호 `rev` | 진입 경로가 공연 DB에 기대지 않게 대기열 Redis에 사본을 둔다. 쓰는 쪽은 `rev`가 지금 값보다 클 때만 바꾼다. 키가 없으면 그 회차 대기열이 열리지 않은 것이다(404 `queue-not-found`) | 판매 종료 + 1일(판매 종료 뒤 하루는 410 `sale-ended`를 주려고 남긴다) | 판매 승인이 쓰고 queue-svc가 읽어 파드 메모리에 1초간 캐시한다. admission-ctrl 리더도 같은 규칙으로 읽는다 | data §3, queue-admission §3 '첫 구현의 세부', ADR-0182 결정 2 |
+| `q:{event:E}:epoch` | Hash | 대기열 세대 키: `node`(이 회차 키를 쓴 주 노드의 표지 `{노드 ID}:{설정 세대}`, 단일 노드는 `standalone`), `chk`(진입이 마지막으로 설정 세대까지 견준 초. 같은 초 안에는 노드 ID만 본다). 장애 뒤 번호를 건너뛰고 새 복제본이 받았는지 아직 확인하지 못했으면 `pend`를 남겨 번호를 내지 않는다(ADR-0186) | 대기열 Redis는 비동기 복제라 장애 전환 뒤 카운터가 되돌아간다. 건너뛰기(RB-05) 전에 번호가 나가면 사라진 번호와 번호·세대가 같은 대기표가 생기므로, 번호를 내는 그 Lua 안에서 주 노드가 바뀐 것을 알아챈다. 설정 세대는 승격마다 커져 옛 주 노드가 다시 올라도 다르다. 좌석의 `s:{event:E}:epoch`와 같은 생각이다 | 순번 카운터와 같다(판매 종료 + 1일) | 일정 사본 읽기 Lua·진입 묶음 Lua(없으면 쓰고, 다르면 번호를 멈춘다), RB-05 Lua(건너뛴 뒤 지금 표지로 바꾼다) | data §3, ADR-0181, queue-admission §3 |
+| `q:{event:E}:cfg` | Hash | 회차 일정·정렬 설정 사본: 오픈·공연 시작 시각, `lobbyShuffle`·`openBatch`(둘 다 끄면 없는 회차로 읽는다, ADR-0459), 로비를 여는 분, 묶음 구간 길이, 좌석맵 판, 회차의 결제사 상한, 판매 자격 창 `eligGates`, 판 번호 `rev` | 진입 경로가 공연 DB에 기대지 않게 대기열 Redis에 사본을 둔다. 쓰는 쪽은 `rev`가 지금 값보다 클 때만 바꾼다. 키가 없으면 그 회차 대기열이 열리지 않은 것이다(404 `queue-not-found`) | 판매 종료 + 1일(판매 종료 뒤 하루는 410 `sale-ended`를 주려고 남긴다) | 판매 승인이 쓰고 queue-svc가 읽어 파드 메모리에 1초간 캐시한다. admission-ctrl 리더도 같은 규칙으로 읽는다 | data §3, queue-admission §3 '첫 구현의 세부', ADR-0182 결정 2 |
+| `q:{event:E}:shuffle` | Hash | 추첨 공시 기록: 구간(로비, 오픈 직후 묶음)마다 미리 알린 시드의 해시, 섞는 데 쓸 공개 난수의 회차, 봉인한 시드, 멈춤 까닭 | 결과를 본 뒤 시드를 바꿨다는 의심을 막는다. 시드의 해시를 먼저 알리고, 나중에 공개해 누구나 다시 셈할 수 있게 한다. 한 번 쓴 칸은 바꾸지 않는다 | 판매 종료 + 1일 | queue-svc 일꾼(공시), admission-ctrl(풀어서 대조한 뒤 섞기), 멈춤은 RB-35만 푼다 | data §3, ADR-0231, ADR-0239 |
+| `q:{event:E}:eligv:{listKey}` | 문자열(정수) | 판매 자격 명단 사본이 있다는 표지와 그 판 | 명단이 비면 Redis에는 빈 Set이 없다. 명단이 비었는지, 사본이 안 온 것인지를 이 키로 가른다. 없으면 막는 쪽으로 판정한다 | 명단을 파기할 때까지 | core-svc가 Set과 한 Lua로 쓰고 queue-svc가 읽는다 | data §3, ADR-0265 |
+| `q:{event:E}:mirror` | 문자열(`SET NX PX`) | 이번 1초의 대기 상태 파일을 S3에 쓸 파드 하나 | 여러 파드가 같은 사본을 되풀이해 쓰지 않는다 | 0.9초 [가정] | queue-svc 파드 | data §3, ADR-0223 |
+| `q:{event:E}:entryidx`·`q:{event:E}:entrymeta`·`q:{event:E}:entrydue` | 정렬 집합·Hash·정렬 집합 | 대기 중인 사람의 번호 순 목록, 그 사람의 진입 정보, 차례가 왔는데 오지 않은 사람의 기한 | 대기가 끝날 때 사람마다 기록 한 줄(`QueueEntryRecord`)을 내려고 둔다. 대기 순위를 이 집합에 묻지는 않는다(순위는 여전히 카운터와 비트맵으로 센다) | 판매 종료 + 1일 | queue-svc 진입 Lua와 정리 고리 | data §3, ADR-0398 |
+| `q:{event:E}:turnalert` | 정렬 집합(점수 = 번호) | 차례가 가까워지면 웹 푸시를 받겠다고 신청한 사람 | 신청한 사람만 둔다. 매진이나 판매 종료면 통째로 지운다 | 판매 종료. 일꾼 잠금 `turnalert_lock`은 4.5초 [가정] | queue-svc 신청 API와 일꾼 | data §3, ADR-0533 |
+| `q:{event:E}:reassess`·`q:{event:E}:reassess_meta` | 정렬 집합·Hash | 대기 중 재평가로 격리한 사건과 그 사람의 번호 | 같은 사건을 두 번 격리하지 않고, 10분에 격리하는 수에 상한을 둔다. 판정이 틀렸을 때 한꺼번에 많은 사람이 멈추지 않게 하려는 것이다 | 20분 [가정] | queue-svc | data §3, streaming §5.5 |
+| `q:vsub:{pid}:E` | 문자열(횟수) | 추가 검증 답을 낸 횟수 | 제출마다 사람 확인을 부르므로 10분에 5회 [가정]로 묶는다 | 10분 | queue-svc | data §3, ADR-0259 |
+| `q:appealcase:{caseId}` | 문자열 | CS 처리함 건 ID → 이의 ID | 같은 건으로 다른 이의를 풀려는 요청을 거절한다 | 판매 종료 + 7일 [가정] | queue-svc 이의 결과 반영 | data §3, ADR-0259 |
 | `q:dup:{pid}:E` | 문자열(`SET NX`: 키가 없을 때만 쓰기) | 1인 1순번 확인 값(로비 1인 1장 포함). 선점 값 `PENDING:{요청 ID}`를 순번 기록 때 `{번호}:{세대}:{요청 ID}`로 바꾼다 | 사람 태그로 흩어 한 샤드에 몰리지 않게 한다. 그 대가로 진입이 '선점 → 발급 → 기록' 세 단계라, 선점 값의 짧은 수명 덕에 파드(쿠버네티스에서 앱이 도는 가장 작은 단위)가 멈춰도 그 사람이 '이미 대기 중'에 갇히지 않는다 | 선점 10초, 기록 뒤 그 회차 판매 종료(`starts_at` - 24시간) TTL. 대기 취소·로비 참가 취소·만료 대기표의 410·입장 확정 때 지운다. 탈퇴 계정 키는 5일 이내 | queue-svc 로비 입장·진입 Lua | data §3, ADR-0062, ADR-0063 결정 11, ADR-0064, 기술 검토 중간-035·높음-18 |
-| `q:lobby:{hash}` | 문자열 | 셔플 결과: 참가 토큰 해시 → 순번 | 최대 100만 건 수준이라 공연 태그 없이 토큰 해시로 샤드 전체에 흩는다 | 키 표에 없다. 셔플 결과는 판매 종료 뒤 TTL이다(docs/infra-handover.md §6.1). 최종 기준은 CDN에 올린 셔플 결과 파일이다(docs/infra.md §6) | admission-ctrl 리더(T=0 셔플 뒤 파이프라인 `SET`), queue-svc 입장 확정(Lua 전에 따로 읽는다) | data §3, queue-admission §2·§6 |
+| `q:lobby:{hash}` | 문자열 | 셔플 결과: 참가 토큰 해시 → `{번호}:{세대}` | 최대 100만 건 수준이라 공연 태그 없이 토큰 해시로 샤드 전체에 흩는다 | 판매 종료. 최종 기준은 CDN에 올린 셔플 결과 파일이다(docs/infra.md §6) | admission-ctrl 리더(T=0 셔플 뒤 파이프라인 `SET`), queue-svc 입장 확정(Lua 전에 따로 읽는다) | data §3, queue-admission §2·§6 |
 | `q:{event:E}:lobby_members` | Set(겹치지 않는 원소 모음) | 로비 참가자 목록(참가 토큰 해시) | T=0에 리더가 목록을 고정해 셔플 전 배열과 머클 루트(목록 전체를 해시 하나로 요약해 바꾸면 드러나게 하는 값)를 만든다. 셔플 결과를 담는 `q:lobby:{hash}`와 다른 키다 | `q:dup`과 같다. 판매 종료 정비 잡이 `UNLINK`(주 스레드를 막지 않는 지우기)로 먼저 지우고 TTL은 안전망이다 | queue-svc(입장 `SADD`, 취소 `SREM`), 리더(`SSCAN … COUNT 1000`으로 나눠 읽고 중복을 지운다) | data §3, ADR-0060·0073·0086 |
 | `q:{event:E}:removed` | 비트맵(번호 하나를 1비트로 적은 값, 125KB) | 이탈하거나 취소해 빠진 번호 | 순번은 `INCR`로만 주고 빠진 사람은 비트로 표시해 100만 번호를 125KB에 담는다(ADR-0002). 추가 검증을 통과해 돌아온 번호도 비트를 끄지 않는다(예외는 `q:{event:E}:verify`) | 회차 키 공통 | queue-svc(취소·이탈·1인 1순번 위반), 리더(닫은 도착 칸의 남은 번호), 백그라운드 워커(1초마다 훑어 CDN 구간 파일을 만든다) | data §3, ADR-0002·0062·0137 |
 | `q:{event:E}:slots` | Sorted Set(점수 = 만료 시각) | 예매 단계로 들어간 사람의 입장 자리 | admission-ctrl 루프가 지금 쓰는 자리 수(`ZCOUNT`)를 세어 동시 입장 목표 안의 빈자리를 계산한다 | 처음 5분. 구매 세션 시작 사건을 받으면 최대 체류 시한으로 늘리고, 종료 사건을 받으면 바로 지운다. 지난 자리는 `ZREMRANGEBYSCORE`로 한꺼번에 정리한다 | queue-svc 입장 확정(`ZADD`)과 구매 세션 사건 처리, admission-ctrl 루프 | data §3, queue-admission §5·§6 |
@@ -56,12 +59,12 @@
 | `q:appeal:{pid}:E` | Hash | 봇 판정 이의 제기의 임시 보관: 이의 ID, 계정 ID, 대기표 해시, 사유 범주, 이의 글(NFC 정규화 뒤 0~1,000자), 처리함 건 `eventKey`, 접수 시각, 반영한 건 ID·판 번호. 같은 처리에서 색인 `q:appealid:{appealId}`(문자열, 값 = 회차 ID와 pid)도 함께 쓴다 | queue-svc는 DB가 없어, ops-svc가 ops DB `verification_case`로 옮길 때까지 이의 글을 여기 둔다. 한 대기 참여에 한 번이라 `HSETNX`로 처음 것만 둔다 | 판매 종료 + 7일. 옮기기 전에 키를 잃으면 건만 남고 이의 글은 없어진다(남는 한계) | queue-svc(접수 뒤 `support.cases-requested` 발행), ops-svc(queue.proto `VerificationAppealService`로 읽고 결과 반영) | data §3, bot-defense §12 |
 | `q:prio:{account}:E` | Hash | 우선 구매 권리의 대기열 사본: 권리 ID, 만료 시각, 상태(OFFERED·WITHDRAWN), 판 번호 | 부정 예매 이의가 인정된 사람이 대기 번호 없이 새 여정 ID와 입장 토큰(클레임 `prio`)을 받게 한다. 입장 자리 수에는 세지 않고, 한 번만 사게 하는 것은 purchase-svc의 `priority_grant.status`다 | 권리 만료와 같다 | queue-svc(ops-svc `SetPriorityGrant`, 판 번호가 클 때만), 입장 확정 | data §3, ADR-0171 |
 | `q:rst:{account}` | Hash | 예매 제한의 대기열 사본: 상태(ACTIVE·LIFTED), 끝 시각, 제한 ID, 판 번호 | 원본은 ops DB `booking_restriction`이다. 입장 확정이 Lua 전에 따로 읽어 ACTIVE이고 끝 시각 전이면 403 `booking-restricted`로 거절한다. 키가 없으면 제한이 없는 것으로 본다 | ACTIVE면 끝 시각 + 1일(끝이 없으면 30일), LIFTED면 30일. 잃어도 ops-svc 작업 워커가 10분마다 ACTIVE 제한을 다시 보낸다 | queue-svc(`SetBookingRestriction`, 판 번호가 클 때만), 입장 확정 | data §3, open-items 75번, queue-admission §6 |
-| `q:{event:E}:elig:{listKey}` | Set | 판매 자격 명단의 대기열 사본(사람 식별자) | 명단이 걸린 판매 단계에서 로비·진입 때 명단에 없는 사람을 대기열에 넣지 않는다. 입장 확정 때는 그 사람의 명단 키를 입장 토큰에 싣는다 | 판매 기간 끝 + 1일 TTL | queue-svc(로비·진입 확인). 사본을 쓰는 쪽은 정본에 없음(열린 일 102번) | data §3, ADR-0062, queue-admission §3 |
+| `q:{event:E}:elig:{listKey}` | Set | 판매 자격 명단의 대기열 사본(사람 식별자) | 명단이 걸린 판매 단계에서 로비·진입 때 명단에 없는 사람을 대기열에 넣지 않는다. 입장 확정 때는 그 사람의 명단 키를 입장 토큰에 싣는다 | 판매 기간 끝 + 1일 TTL | core-svc가 명단을 올릴 때 쓰고(소유자 결정, ADR-0261), queue-svc가 로비·진입 때 읽는다 | data §3, ADR-0062, queue-admission §3 |
 | `q:{event:E}:slot_of` | Hash | 대기표(로비 진입자는 참가 토큰) 해시 → 그 대기표가 받은 입장 자리 jti 및 발급 시각 매핑 | 입장 확정 Lua가 자리를 잡을 때 쓰고, 네트워크 장애로 응답을 잃은 재시도나 동시 요청이 오더라도 자리가 유효기간 내이면 동일한 jti를 반환하여 중복 진입을 방지하고 첫 사용 기한(5분)을 유지한다 | 회차 판매 종료 + 1일 TTL | queue-svc 입장 확정 Lua, admission-ctrl 리더 | data §3, ADR-0183, ADR-0214 |
 | `q:{event:E}:req` | 비트맵 | 입장 확정을 처음 요청한 순번 번호(비트 n = 순번 n) 추적 비트맵 | 입장 확정 Lua가 `SETBIT`이 0을 반환할 때만 `call_req` 카운터를 증가시켜, 자리가 부족해 `SOON` 상태로 대기하다가 재진입한 사용자가 통계 카운터를 중복 집계하지 않도록 필터링한다 | 회차 판매 종료 TTL | queue-svc 입장 확정 Lua | data §3, ADR-0183 |
 | `q:{event:E}:admits` | Hash | 최근 16초간의 초당 입장 속도를 기록하는 원형 링 버퍼(Circular Buffer, 필드 = 초 % 16, 값 = `{초}:{입장 수}`) | 입장 확정 Lua가 ADMITTED 상태 전이 시 해당 초 칸을 올리고, `SOON` 대기자에게 다음 재시도 주기(`retryAfterSeconds`)를 동적으로 산출할 때 최근 10초간의 실제 입장 속도를 합산하여 계산한다. 16개 고정 필드로 메모리 크기가 일정하다 | 회차 판매 종료 + 1일 TTL | queue-svc 입장 확정 Lua | data §3, ADR-0183 |
 | `q:{held:<토픽>}:keys` | Sorted Set·Hash 복합 (`keys`·`p:<파티션>`·`all`·`r:<파티션>:<오프셋>`·`v:<파티션>:<오프셋>`·`e:<eventKey>`) | DB가 없는 queue-svc의 Kafka 소비자가 장애/오류로 처리하지 못한 사건을 보류(Hold)하는 Redis 기반 보류 저장소 | PostgreSQL의 `held_event` 표를 대신하여 토픽별로 한 슬롯에 모아 둔다. 실패한 비즈니스 키를 보류하고 동일 키의 후속 사건 처리를 차단하여 인과적 순서를 보장하며, 운영자가 재처리할 때까지 보존한다 | 재처리 완료 시까지 영구 보존(단, 탈퇴 사건 값 `v:`는 5~7일) | queue-svc Kafka 소비자, 재처리 런북 Job | data §3, ADR-0142, ADR-0214 |
-| `q:{wdr}:due` | Sorted Set·Hash 복합 (`due`·`leased`·`all`·`n`·`v:<eventKey>`) | 회원 탈퇴 유예기간(`withdrawnAt` + 15분)을 대기하는 탈퇴 사건의 지연 작업 큐 | 단일 슬롯에서 탈퇴 사건을 관리한다. queue-svc 컨슈머가 아직 도래하지 않은 탈퇴 사건을 `due`에 점수(처리 예정 시각)로 적재하고, 파드 워커 루프가 기한이 된 사건을 임대(`leased`)하여 대기열 Redis 상의 해당 pid 관련 모든 키(`q:dup`, `q:adm` 등)를 완전 파기한다 | `purgeBy` 시각(최대 5일)까지 유지 | queue-svc 탈퇴 처리 워커 루프 | data §3, ADR-0214 |
+| `q:{wdr}:due` | Sorted Set·Hash 복합 (`due`·`leased`·`all`·`n`·`v:<eventKey>`) | 예전에 탈퇴 사건을 15분 미뤄 처리하던 대기 큐 | 탈퇴 사건을 받자마자 처리하게 바꿔 새 판은 쓰지도 읽지도 않는다(ADR-0333). 이전 판의 키가 남아 있을 수 있어 이름만 적는다 | 값은 최대 5일 안에 사라진다 | 없음 | data §3, ADR-0214 |
 
 헷갈리기 쉬운 것:
 
@@ -71,38 +74,36 @@
 
 ## 3. Redis 좌석 클러스터
 
-**클러스터 아키텍처 및 비즈니스 목적**:
-이 클러스터는 주문 및 좌석 재고를 담당하는 `purchase-svc` 전용 인메모리 저장소다. 실시간 웹소켓 관제 입구인 `realtime-gw`는 구역별 변경사항 채널(`s:{event:E}:sec:{section}`)을 샤드 Pub/Sub(`SPUBLISH`)으로 구독만 수행한다.
-- **메모리 보호 정책**: `noeviction` 정책을 따르며, 키별 명시적 TTL을 엄격히 적용한다.
-- **해시 슬롯 태그 전략**:
-  - 회차 슬롯 태그 `{event:E}`: 회차 좌석 비트맵(`bitmap`), 자동 배정 후보 및 커서(`auto`), 좌석별 홀드 상세(`hold:{seat}`), 만료 색인(`expiry`), 주문 연결 홀드(`ordered`), 정지된 홀드(`paused`), 판매 제어 사본(`ctl`), 1인 한도 카운터(`quota:{account}`), 우선구매 만료(`prio`), 최근 해제 좌석(`rel:{account}`), 홀드 멱등키(`idem`), 펜싱 카운터(`fence`), 만료 스위퍼 임대(`sweep`), 실패 마커(`failed`), 변경 델타 스트림(`stream`), 구역 일련번호(`secver`), 회차 세대(`epoch`)를 동일 샤드에 배치하여 **단일 원자적 Lua 트랜잭션**으로 좌석 선점, 한도 차감, 제어 확인, 멱등성 검증을 1 RTT 내에 처리한다.
-  - 세션 슬롯 태그 `{jti}`: 구매 세션 메타데이터(`s:session:{jti}`) 및 입장 토큰 1회성 소모 표지(`s:jti:{jti}`)를 동일 샤드에 모아 토큰 재사용을 원자적으로 차단한다.
-- **오버셀 최종 방어선**: 비동기 복제에 따른 장애 조치로 수백 ms 이내의 마지막 홀드가 유실되더라도, PostgreSQL `seat_sale`의 부분 유니크 인덱스가 동일 좌석의 중복 판매를 원천 차단한다.
+purchase-svc만 쓴다. realtime-gw는 구역 채널(`s:{event:E}:sec:{section}`)을 구독만 한다. 메모리가 차면 쓰기를 거절한다.
+- **회차 키**: 비트맵, 좌석별 홀드, 구매 세션마다의 홀드 좌석 목록(`holds:{jti}`), 만료 색인, 보유 수, 멱등키, 펜싱 토큰, 판매 정지 사본, 사건 Stream, 구역 번호, 세대가 모두 `{event:E}`다. 홀드 스크립트 하나가 이들을 함께 바꾼다.
+- **세션 키**: 구매 세션 상태(`s:session:{jti}`)와 입장 토큰 한 번 쓰기(`s:jti:{jti}`)는 세션마다 흩는다. 요청마다 쓰는 값이라 바쁜 회차 샤드에 얹지 않는다.
+- **마지막 방어선은 DB다**: 홀드를 잃어도 PostgreSQL `seat_sale`의 부분 유니크 인덱스가 겹친 판매를 거절한다.
 
 | 키 | 자료형 | 담는 것 | 왜 따로 두나 | 수명·지우는 때 | 쓰는 곳 | 근거 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `s:{event:E}:bitmap` | 비트맵(6.25KB) | 공연장 좌석마다 한 비트로 줄인 홀드 상태 | Lua가 여러 좌석의 홀드 여부를 한 번 왕복 안에 원자적으로 검사하고 설정한다 | 키 수명은 정본에 없음(열린 일 103번). 클러스터가 통째로 비면 `seat_sale`과 홀드 원장으로 다시 만든다(RB-06) | purchase-svc 홀드·해제·만료·판매 반영 Lua, 좌석 스냅샷 | data §3, ADR-0014·0121, docs/infra.md §6 |
+| `s:{event:E}:bitmap` | 비트맵(6.25KB) | 공연장 좌석마다 한 비트로 줄인 홀드 상태 | Lua가 여러 좌석의 홀드 여부를 한 번 왕복 안에 원자적으로 검사하고 설정한다 | 판매 종료 + 1일. 클러스터가 통째로 비면 `seat_sale`과 홀드 원장으로 다시 만든다(RB-06) | purchase-svc 홀드·해제·만료·판매 반영 Lua, 좌석 스냅샷 | data §3, ADR-0014·0121, docs/infra.md §6 |
 | `s:{event:E}:auto:{tier}:{n}`, `s:{event:E}:auto_cur`, `s:{event:E}:auto_back:{tier}` | 문자열(후보의 첫 좌석 인덱스를 고정 길이로 이은 값), Hash(등급·매수별 커서), 정렬 집합(돌아온 좌석, 점수 = 선호 순위) | 좌석 자동 배정 공연의 연석 후보 목록(등급·매수 1~4마다 선호 순서)과 찾기 상태 | 자동 배정 Lua가 비트맵과 같은 슬롯에서 커서부터 후보를 한 번에 32개까지 보고, 빈 블록을 찾으면 그 자리에서 홀드한다. 커서는 빨리 찾기 위한 표시이고 맞는지는 비트가 지킨다 | 판매 종료 + 1일 TTL. 5만 석이면 1MB 이하 | purchase-svc(판매를 열 때 만들고 자동 배정 Lua가 쓴다. 풀린 좌석은 `auto_back`에 넣는다) | data §3, seat-hold §3, 기술 검토 중간-034 |
-| `s:{event:E}:hold:{seat}` | Hash | 좌석별 홀드 상세: 소유자, holdId, 펜싱 토큰, 만료 시각, 주문 생성 시각, 구매 세션의 최대 체류 시각, 정지 때 남은 시간 | 누가 잡았는지와 펜싱 토큰을 확인한다. 해제·연장 Lua는 holdId와 소유 계정이 요청과 같을 때만 바꾸고, 남의 holdId와 없는 holdId는 같은 404다 | 홀드 TTL 7분(1회 연장)이 지나면 만료 작업이 회수한다. 키 자체의 TTL은 정본에 없음(열린 일 103번) | purchase-svc 홀드(holdId는 Lua 전에 만든다)·해제·연장·만료 Lua | data §3, ADR-0085, seat-hold §3·§5 |
-| `s:{event:E}:expiry` | Sorted Set | 홀드 만료 시각 인덱스 | purchase-svc 안의 타이머 워커가 이 인덱스를 정해진 간격으로 다시 보는 폴링으로 만료 좌석을 찾아 원자적으로 회수한다(작업 큐 BullMQ는 쓰지 않는다). 새 결제 일시 정지 중인 회차의 주문 뒤 홀드는 `paused`로 옮겨 앞줄에 남지 않는다 | 정본에 없음(열린 일 103번) | purchase-svc 홀드 Lua, 만료 작업 | data §3, ADR-0085, seat-hold §5, 기술 검토 중간-041 |
+| `s:{event:E}:hold:{seat}` | Hash | 좌석별 홀드 상세: 소유자, holdId, 펜싱 토큰, 만료 시각, 주문 생성 시각, 구매 세션의 최대 체류 시각, 정지 때 남은 시간 | 누가 잡았는지와 펜싱 토큰을 확인한다. 해제·연장 Lua는 holdId와 소유 계정이 요청과 같을 때만 바꾸고, 남의 holdId와 없는 holdId는 같은 404다 | 홀드 7분(1회 연장)이 지나면 만료 작업이 회수한다. 키는 안전망으로 판매 종료 + 1일까지 둔다 | purchase-svc 홀드(holdId는 Lua 전에 만든다)·해제·연장·만료 Lua | data §3, ADR-0085, seat-hold §3·§5 |
+| `s:{event:E}:expiry` | Sorted Set | 홀드 만료 시각 인덱스 | purchase-svc 안의 타이머 워커가 이 인덱스를 정해진 간격으로 다시 보는 폴링으로 만료 좌석을 찾아 원자적으로 회수한다(작업 큐 BullMQ는 쓰지 않는다). 새 결제 일시 정지 중인 회차의 주문 뒤 홀드는 `paused`로 옮겨 앞줄에 남지 않는다 | 판매 종료 + 1일 | purchase-svc 홀드 Lua, 만료 작업 | data §3, ADR-0085, seat-hold §5, 기술 검토 중간-041 |
 | `s:{event:E}:ordered` | Sorted Set(점수 = 주문 생성 시각) | 주문을 만들고 결제 접수 전인 홀드 | 새 결제 일시 정지가 시작되면 만료 작업이 주문 생성 시각 순으로 200개씩 읽어 정지 대상을 찾는다. 큰 집합을 Lua 하나로 훑지 않으려는 것이다(ADR-0086 결정 9) | `s:{event:E}:stream`과 같다 | 주문 생성 Lua가 넣고, 결제 접수·해제·만료·회수 Lua가 뺀다 | data §3, 기술 검토 중간-041 |
 | `s:{event:E}:paused` | Sorted Set(점수 = 그 구매 세션의 최대 체류 시각) | 새 결제 일시 정지로 남은 시간을 멈춘 홀드 | 정지 동안 만료 작업은 최대 체류 시각에 닿은 홀드만 회수한다. 다시 열리면 '지금 + 남은 시간'(최대 체류 시각을 넘지 않는다)으로 되돌린다 | `s:{event:E}:stream`과 같다. 다시 열리거나 일시 정지 답이 10초 넘게 없으면 200개씩 `expiry`로 되돌린다 | purchase-svc 만료 작업 | data §3, ADR-0085, 기술 검토 중간-041 |
-| `s:{event:E}:ctl` | Hash | 그 회차에 걸린 판매 일시정지(명령 3) 사본: 회차 범위·전체 범위 각각의 정지 여부·판 번호·명령 ID, 판매 중지 `suspended`(회차 범위만) | 원본은 purchase DB `sale_control`이다. 홀드 Lua가 비트맵과 같은 샤드에서 함께 읽어 하나라도 정지면 423 Locked로 거절한다. 좌석 Redis 장애 전환 중에는 파드 메모리 상태로 확인한다 | 키 수명은 정본에 없음(열린 일 103번). purchase-svc가 2초마다 원본대로 다시 써서, 지워지거나 장애 조치로 잃어도 다시 선다(C-T50) | purchase-svc(판 번호가 클 때만 쓰기), 홀드 Lua | data §3, ADR-0103·0123 |
+| `s:{event:E}:ctl` | Hash | 그 회차에 걸린 판매 일시정지(명령 3) 사본: 회차 범위·전체 범위 각각의 정지 여부·판 번호·명령 ID, 판매 중지 `suspended`(회차 범위만) | 원본은 purchase DB `sale_control`이다. 홀드 Lua가 비트맵과 같은 샤드에서 함께 읽어 하나라도 정지면 423 Locked로 거절한다. 좌석 Redis 장애 전환 중에는 파드 메모리 상태로 확인한다 | 판매 종료 + 1일. purchase-svc가 2초마다 원본대로 다시 써서, 지워지거나 장애 조치로 잃어도 다시 선다(C-T50) | purchase-svc(판 번호가 클 때만 쓰기), 홀드 Lua | data §3, ADR-0103·0123 |
 | `s:ctl:events` | Set | 좌석 비트맵이 있는 회차 목록 | 전체 범위 정지를 그 회차들의 `s:{event:E}:ctl`에 쓰려고 둔다. 비트맵을 처음 만들 때 목록에 먼저 넣고 `sale_control`을 읽으며, 전체 정지는 `sale_control`을 먼저 쓰고 목록을 돈다. 그래서 둘이 함께 일어나도 어느 한쪽이 정지를 본다 | TTL을 두지 않는다. 판매 종료 정비 잡이 그 회차를 뺀다 | purchase-svc | data §3, ADR-0103, ADR-0109 결정 5 |
-| `s:{event:E}:quota:{account}` | 문자열 | 계정별 실시간 좌석 보유 수 | 1인 한도를 좌석 비트맵과 같은 샤드, 같은 Lua에서 원자적으로 차감한다. 마지막 한도는 PostgreSQL `purchase_quota`가 지킨다 | 정본에 없음(열린 일 103번) | purchase-svc 홀드·해제·만료 Lua | data §3, seat-hold §4, POL-011, docs/infra.md §6 |
+| `s:{event:E}:quota:{account}` | 문자열 | 계정별 실시간 좌석 보유 수 | 1인 한도를 좌석 비트맵과 같은 샤드, 같은 Lua에서 원자적으로 차감한다. 마지막 한도는 PostgreSQL `purchase_quota`가 지킨다 | 판매 종료 + 1일 | purchase-svc 홀드·해제·만료 Lua | data §3, seat-hold §4, POL-011, docs/infra.md §6 |
 | `s:{event:E}:prio` | Sorted Set(멤버 = 좌석 색인, 점수 = 만료 시각 ms) | 우선 구매 보류의 만료 인덱스. 홀드 Hash는 일반 홀드와 같은 키에 `kind` PRIORITY·권리 ID·소유 계정을 적는다 | 우선 구매 보류는 7분 만료 인덱스가 아니라 권리 만료로 풀어야 해 따로 둔다 | 권리 만료(48시간과 입장 시작 가운데 이른 때). 만료 작업이 1분마다 지난 것을 푼다(방금 놓은 좌석 키에는 넣지 않는다) | purchase-svc 우선 구매 Lua(비트·Hash·이 집합을 한 번에), 만료 작업 | data §3, ADR-0171, seat-hold §5 |
 | `s:{event:E}:rel:{account}` | Sorted Set(멤버 = 좌석 색인, 점수 = 다시 잡을 수 있는 시각 ms) | 그 계정이 방금 놓은 좌석(직접 해제·만료·자동 배정 반납) | 풀자마자 같은 좌석을 다시 잡아 홀드 시간(7분, 연장 3분)이 아니라 구매 세션 최대 체류(45분)까지 붙잡는 일을 막는다. 홀드 Lua는 409 `seat-recently-released`, 자동 배정은 그 계정에게만 그 좌석을 건너뛴다 | 마지막으로 넣은 때부터 30초(점수는 Lua 안의 Redis `TIME` + 30초) | 해제·만료 Lua(비트를 끄는 같은 원자 연산에서 넣기), 홀드·자동 배정 Lua(확인) | data §3, open-items 67번, ADR-0161 결정 2, seat-hold §5 |
 | `s:{event:E}:idem:{account}:{key}` | Hash | 홀드 요청의 멱등성(같은 요청이 여러 번 와도 한 번 처리한 것과 결과가 같은 성질) 기록: 요청 지문(본문 SHA-256)과 처음 응답(holdId·만료 시각·펜싱 토큰·연장 가능 여부) | 좌석 비트맵과 같은 회차 샤드에 둬서 좌석을 잡는 같은 Lua에서 확인하고 적는다. 지문이 다르면 아무 좌석도 잡지 않고 422 `idempotency-key-reused`다. 옛 키 `s:idem:{key}`는 슬롯이 달라 Lua 밖에서 확인했다 | 홀드 TTL(7분). 홀드를 잡을 때만 적는다(경합·한도 실패는 적지 않는다) | purchase-svc 홀드 Lua | data §3, 기술 검토 중간-046 |
-| `s:jti:{jti}` | 문자열(`SET NX`) | 대기열 입장 토큰(차례가 왔음을 증명하는 서명된 문자열)의 jti(토큰마다 하나인 ID) | 토큰이 한 번만 쓰였는지 확인한 뒤 구매 세션 ID와 묶는다 | 정본에 없음(열린 일 103번) | purchase-svc(구매 세션을 열 때) | data §1·§3, queue-admission §6 |
-| `s:session:{jti}` | Hash | 구매 세션 메타데이터: 유휴 만료 시한, 단말 임시 ECDH 공개키(서버와 비밀을 맞추는 키 교환용 공개키), 마지막 요청 일련번호, 기기 식별값 `deviceId`, 회차 ID, 여정 ID `journeyId` | 요청 서명 확인과 일련번호 갱신을 한 원자 연산으로 해 재전송을 거부한다. 세션을 회차 하나에 묶어 주소의 회차가 다르면 403, 이 세션의 것이 아닌 holdId·주문은 404다 | 결제 완료 때까지(유휴 만료 시한은 칸에 있다). 키 TTL은 정본에 없음(열린 일 103번) | purchase-svc | data §3, ADR-0050 결정 8, seat-hold §2·§3 |
+| `s:jti:{jti}` | 문자열(`SET NX`) | 대기열 입장 토큰(차례가 왔음을 증명하는 서명된 문자열)의 jti(토큰마다 하나인 ID) | 토큰이 한 번만 쓰였는지 확인한 뒤 구매 세션 ID와 묶는다 | 입장 토큰이 만료될 때까지 | purchase-svc(구매 세션을 열 때) | data §1·§3, queue-admission §6 |
+| `s:session:{jti}` | Hash | 구매 세션 메타데이터: 유휴 만료 시한, 단말 임시 ECDH 공개키(서버와 비밀을 맞추는 키 교환용 공개키), 마지막 요청 일련번호, 기기 식별값 `deviceId`, 회차 ID, 여정 ID `journeyId` | 요청 서명 확인과 일련번호 갱신을 한 원자 연산으로 해 재전송을 거부한다. 세션을 회차 하나에 묶어 주소의 회차가 다르면 403, 이 세션의 것이 아닌 holdId·주문은 404다 | 결제 완료 때까지(유휴 만료 시한은 칸에 있다). 키는 처음 정한 만료 + 60초에 사라진다 | purchase-svc | data §3, ADR-0050 결정 8, seat-hold §2·§3 |
 | `s:{event:E}:holds:{jti}` | Hash(필드 = `h:{holdId}`·`fh`·`end`) | 구매 세션 하나가 잡은 홀드의 좌석 목록(holdId마다 좌석 ID들), 첫 홀드 표시, 세션 끝 표시 | 좌석 기록과 같은 회차 슬롯이라 홀드·바꾸기·해제 Lua가 좌석과 한 번에 쓴다. 다시 읽기·연장·해제·주문은 이 목록에 있는 holdId만 찾는다. 세션이 끝나면 닫아서 늦게 온 홀드를 막는다 | 세션 최대 체류 + 60초, 세션이 끝나면 60초 | purchase-svc | data §3, ADR-0512, seat-hold §3·§5 |
 | `s:rst:{account}` | Hash | 예매 제한의 구매 사본(상태·끝 시각·제한 ID·판 번호, `q:rst:{account}`와 같은 모양) | 주문 생성이 Lua 전에 따로 읽어 ACTIVE이고 끝 시각 전이면 403 `booking-restricted`로 주문을 만들지 않고 그 구매 세션의 홀드를 푼다. 계정 단위라 회차 태그 없이 흩는다 | `q:rst:{account}`와 같다 | purchase-svc(ops-svc `SetBookingRestriction`, 판 번호가 클 때만) | data §3, open-items 75번, queue-admission §6, payment §2 |
 | `s:{event:E}:stream` | Stream(차례대로 쌓는 사건 기록) | 홀드 획득·해제·만료(HELD·RELEASED·EXPIRED)와 구매 세션 시작·종료 사건 | Redis 메모리 안의 Outbox(바꿀 때 보낼 사건을 먼저 적어 두고 나중에 보내는 곳)다. 릴레이 워커가 비동기로 읽어 Kafka(사건을 순서대로 쌓아 두고 여러 곳에 나눠 주는 메시지 시스템)로 보낸다 | 판매 종료 + 1일 TTL. Kafka 전송 확인을 받은 항목까지 `XACK`한 뒤 `XTRIM … MINID`로 지운다 | purchase-svc Lua(쓰기), Redis Stream 릴레이(읽기) | data §3, ADR-0070, streaming §3 |
-| `s:{event:E}:sec:{section}` | 샤드 Pub/Sub 채널(발행한 메시지를 그 샤드의 구독자에게만 보내는 통로) | 구역별 좌석 홀드 상태의 바뀐 부분(델타). 메시지마다 회차 세대와 구역별 일련번호를 싣는다 | 표준 Pub/Sub은 모든 메시지를 클러스터의 모든 노드로 복제하므로 `SPUBLISH`로 대상 샤드에만 가둔다. 그 구역을 보는 클라이언트가 붙은 realtime-gw 파드만 구독한다 | 정본에 없음(채널) | purchase-svc Lua(발행), realtime-gw(구독) | data §3, 기술 검토 중간-026·중간-040 |
-| `s:{event:E}:secver` | Hash(필드 = 구역, 값 = 마지막 번호) | 구역별 일련번호 | 홀드·해제·만료·판매 반영 Lua가 바꾼 구역의 번호를 1 올려 델타에 싣는다. 화면은 같은 세대 안에서 이 번호로 중복을 버리고, 건너뛰면 그 구역 스냅샷만 다시 받는다. 쓰는 쪽이 Lua 하나뿐이라 버전 벡터가 아니라 일련번호다 | 정본에 없음(열린 일 103번) | purchase-svc Lua | data §3, seat-hold §7, 기술 검토 중간-040 |
+| `s:{event:E}:sec:{section}` | 샤드 Pub/Sub 채널(발행한 메시지를 그 샤드의 구독자에게만 보내는 통로) | 구역별 좌석 홀드 상태의 바뀐 부분(델타). 메시지마다 회차 세대와 구역별 일련번호를 싣는다 | 표준 Pub/Sub은 모든 메시지를 클러스터의 모든 노드로 복제하므로 `SPUBLISH`로 대상 샤드에만 가둔다. 그 구역을 보는 클라이언트가 붙은 realtime-gw 파드만 구독한다 | — (채널이라 저장하지 않는다) | purchase-svc Lua(발행), realtime-gw(구독) | data §3, 기술 검토 중간-026·중간-040 |
+| `s:{event:E}:secver` | Hash(필드 = 구역, 값 = 마지막 번호) | 구역별 일련번호 | 홀드·해제·만료·판매 반영 Lua가 바꾼 구역의 번호를 1 올려 델타에 싣는다. 화면은 같은 세대 안에서 이 번호로 중복을 버리고, 건너뛰면 그 구역 스냅샷만 다시 받는다. 쓰는 쪽이 Lua 하나뿐이라 버전 벡터가 아니라 일련번호다 | 회차의 다른 키와 같다 | purchase-svc Lua | data §3, seat-hold §7, 기술 검토 중간-040 |
 | `s:{event:E}:epoch` | Hash | 회차 세대(`seatEpoch`)와 그 세대를 연 주 노드. 이 키가 있어야 좌석 저장소가 준비된 것이다 | 장애 조치로 되돌아갔을 수 있는 구역 일련번호를 세대로 가른다. 키가 없으면 좌석을 잡거나 읽지 않는다(503 `seat-store-unavailable`). 세대는 '저장된 주 노드와 다를 때만 max(세대 + 1, Redis `TIME`의 초)'로 올려 한 번만 오르고 되돌아가지 않는다 | `s:{event:E}:stream`과 같다 | 비트맵을 만들 때 마지막에 쓰고, 홀드·해제·연장·만료 Lua와 스냅샷이 읽고, 주 노드가 바뀐 것을 본 파드가 올린다 | data §3, ADR-0121 |
 | `s:{event:E}:fence` | 문자열 (10진 정수) | 회차별 단조 증가 펜싱 토큰(Fencing Token) 카운터: 그 회차에서 마지막으로 발급한 펜싱 토큰 | 비트맵과 동일한 회차 슬롯이다. 홀드 획득, 자동 배정, 판매 예약 등 좌석 상태를 변경하는 모든 Lua 스크립트가 호출 시 `max(현재 값 + 1, Redis TIME 마이크로초)`로 계산하여 발급. Redis 장애 조치나 마스터 승격 시에도 시계 역전이 없는 한 과거 토큰이 재발급되지 않아 분산 환경에서 지연된 쓰기 요청의 덮어쓰기를 완벽 차단한다 | 판매 종료 + 1일 TTL | purchase-svc 홀드·자동배정·예약 Lua | data §3, ADR-0121, seat-hold §3 |
 | `s:{event:E}:sweep` | 문자열 (값 = 파드 ID) | 특정 회차의 1초 주기 만료 좌석 스윕(Sweep) 작업을 전담할 파드에 대한 분산 임대(Lease) | purchase-svc의 모든 파드가 1초마다 `s:ctl:events`를 확인하고, 회차 슬롯에서 `SET ... NX PX 3000`으로 3초 임대를 획득한 단 1개의 파드만 해당 회차의 만료 좌석(`s:{event:E}:expiry`)을 회수한다. 파드 장애 시 3초 내 다른 파드가 자동 승격한다 | 3초 (작업 수행 중 PEXPIRE로 갱신) | purchase-svc 만료 스위퍼 파드 | data §3, seat-hold §5 |
+| `s:{event:E}:salesweep` | 문자열(값 = 파드 ID) | 그 회차의 판매 상태(판매 중·모두 잡힘·매진)를 1초마다 셈할 파드 하나 | 만료 회수와 다른 일이라 임대를 나눈다. 두 파드가 잠깐 겹쳐도 `event_sale`의 판 번호가 하나만 이기게 한다 | 3초 [가정] | purchase-svc | data §3, ADR-0122 |
 | `s:{event:E}:failed:{holdId}` | 문자열 (글) | 결제 실패, 취소 또는 타임아웃으로 실패 해제된 홀드의 무효화 마커 | Saga 1단계 실패나 결제 접수 취소 시 실패 해제 Lua가 마커를 기록한다. 이후 네트워크 지연 등으로 뒤늦게 도착한 좌석 묶기(Reserve) Lua가 이 마커를 발견하면 즉시 거절하여 이미 반환된 좌석의 부당 점유를 방지한다 | 10분 TTL | purchase-svc 실패 해제 및 예약 Lua | data §3, payment.md §2, PRF-165 |
 | `s:{event:E}:sessions` | Sorted Set (멤버 = 구매 세션 ID jti, 점수 = 다음 만료 점검 시각 epoch ms) | 유휴 만료 시한(Idle Timeout) 또는 최대 체류 시한(Max Stay Timeout)에 도달한 비활성 구매 세션을 정리하기 위한 시간 색인 | 구매 세션 오픈 시 `ZADD NX`로 진입(점수 = min(최대 체류, 시작 + 5분)). 만료 스위퍼가 1초 주기로 점수가 현재 시각 이하인 세션을 점검하여 활동 중이면 다음 주기로 연장(`ZADD XX`), 유휴 시한 초과 시 `SESSION_ENDED` 이벤트를 발행하고 세션을 종료한다 | `s:{event:E}:stream`과 동일 (판매 종료 + 1일) | purchase-svc 구매 세션 관리 Lua 및 정리 반복 워커 | data §3, seat-hold §2, PRF-138 |
 
@@ -111,25 +112,22 @@
 - **만료 계열 정렬 집합 넷**: `s:{event:E}:expiry`는 보통 홀드의 7분 만료, `ordered`는 주문을 만들고 결제 접수 전인 홀드(정지 대상 찾기), `paused`는 새 결제 일시 정지로 시간을 멈춘 홀드, `prio`는 우선 구매 보류(권리 만료)다.
 - **`s:{event:E}:ctl`과 `q:{event:E}:ctl`**: 좌석의 것은 판매 일시정지의 사본이라 원본 `sale_control`대로 다시 쓰고 홀드를 423으로 거절한다. 대기열의 것은 admission-ctrl 리더의 상태라 serving 전진을 멈춘다.
 - **홀드 멱등키와 주문 멱등키**: 홀드는 `s:{event:E}:idem:{account}:{key}`에 홀드 TTL(7분)만 둔다. 영구 보관하는 주문·결제 멱등키는 PostgreSQL `order_idempotency`에 둔다.
+- **`s:{event:E}:hold:{seat}`와 `s:{event:E}:holds:{jti}`**: 앞의 것은 좌석에서 사람을 찾고, 뒤의 것은 사람(구매 세션)에서 좌석을 찾는다. 전에는 뒤의 것이 구매 세션 키 안에 있어 슬롯이 달랐고, 한쪽만 써지면 좌석을 잡았는데 놓지 못하는 일이 생겼다. 지금은 같은 회차 슬롯이라 Lua 한 번이 둘을 함께 바꾼다(ADR-0512).
 
 ## 4. Redis 세션·캐시 클러스터
 
-**클러스터 아키텍처 및 비즈니스 목적**:
-이 클러스터는 `identity-svc`, `core-svc`, `trust-svc` 등 여러 서비스가 공유하는 다목적 고속 캐시 및 상태 관리 클러스터다.
-- **네임스페이스 격리 및 ACL**: 네임스페이스 접두사(`id:`, `shop:`, `sup:`, `scanner:`, `tr:`)와 Redis ACL을 강제하여 타 도메인의 키를 인가 없이 조회하거나 수정하지 못하도록 엄격히 격리한다.
-- **메모리 및 TTL 정책**: `noeviction` 정책 하에서 모든 키에 명시적 TTL을 부여하며, 캐시 데이터 크기 상한(ISR 캐시 1MB)을 설정한다. 메모리 사용률 70% 도달 시 SEV3, 85% 도달 시 SEV2 경보를 트리거한다.
-- **데이터 유실 SLA 등급 관리**:
-  - Class A (자동 재구축 가능): 유실 시 하위 영구 저장소로부터 즉시 백필 가능 (공연 랭킹, 검색어 사전, ISR 캐시 등).
-  - Class B (사용자 재시도 복구): 유실 시 이용자의 재입력/재시도로 복구 가능 (단말 승인 코드, 기기 공유 카운터, 임시 챌린지 등).
-  - Class C (DB 무결성 보호): 유실되더라도 하위 PostgreSQL의 무결성 제약(Unique, Check, 조건부 Update)이 최종 일관성을 완벽히 방어 (굿즈 재고 예약, DPoP 증명 등).
+identity·core·trust-svc와 게이트웨이, 웹 앱 서버가 함께 쓴다. 접두사마다 Redis 권한을 나눠 남의 키를 읽지 못한다. 모든 키에 수명이 있고, 메모리 사용률 70% [가정]와 85% [가정]에서 경보를 낸다. 키마다 잃었을 때의 등급을 정한다.
+- **A 다시 만든다**: 화면 캐시처럼 원본을 다시 읽으면 된다.
+- **B 사람이 다시 한다**: 로그인 세션, 기기 승인 코드.
+- **C 다른 층이 지킨다**: 요청 한도, 차단 기기, 굿즈 재고 카운터. 게이트웨이의 로컬 한도나 DB의 조건부 갱신이 받친다.
 
 | 키 | 자료형 | 담는 것 | 왜 따로 두나 | 수명·지우는 때 | 쓰는 곳 | 근거 |
 | --- | --- | --- | --- | --- | --- | --- |
 | `shop:{product:P}:resv`, `shop:{product:P}:resv_qty` | Sorted Set(점수 = 예약 만료 시각), Hash(주문 ID → 수량) | 굿즈 한정 재고 예약과 만료 인덱스 | 굿즈 재고 차감 카운터와 같은 상품 해시 태그 슬롯에 둬, 주문 생성 Lua가 재고를 깎으면서 예약을 넣는다. 예약이 이미 없으면 재고를 돌리지 않아 두 번 돌리지 않는다 | 예약 만료 시각까지(결제 접수 때 승인 기한으로 늘리고, 승인되면 예약만 지운다). 만료 작업이 1초마다 지난 예약을 찾아, PostgreSQL 주문을 조건부로 EXPIRED로 바꾼 것만 Lua 하나로 지우며 재고를 돌린다. 유실 등급 C(`product_stock`과 예약 중인 주문으로 다시 만들고, 조건부 갱신 `stock >= quantity`가 초과 판매를 막는다) | core-svc shop | data §1·§3(키 표 행이 세션·캐시 클러스터라고 적는다, 유실 등급 표), ADR-0107, ADR-0109, planning/03 §2.13 |
-| `sup:far:{account}` | Hash(필드 = 사건 ID) | 부정 예매 소명 요청의 화면용 사본: 갈래(PAYER·HOLDER), 회차, 사유 범주, 소명 기한, 이의 창 끝과 이의 상태, 잠긴 티켓 ID와 잠금 기한·여부, 소명 상태(OPEN·SUBMITTED·ACCEPTED·REJECTED·EXPIRED), 우선 구매 권리, 조치 결과와 이의 결과의 이유, 판 번호 | 팬의 `GET /v1/fraud-appeal-requests`와 소명 제출(`POST /v1/appeals` kind FRAUD_CASE)의 기한 확인에 답한다. 알림 판단은 이 키가 아니라 core DB `fraud_appeal_notice`와 견준다 | 필드마다 결정된 뒤 30일. ops-svc 작업 워커가 10분마다 열린 요청을 같은 판으로 다시 보낸다. 유실 등급은 정본에 없음(열린 일 101번) | core-svc support(ops-svc `SetFraudAppealView`, 필드마다 판 번호가 클 때만) | data §3, ADR-0171·0173, notify §4.5 |
-| `sup:rst:{account}` | Hash | 예매 제한의 화면용 사본(상태·사유 코드·시작·끝 시각·소명 기한·제한 ID·판 번호) | 팬의 `GET /v1/booking-restrictions/me`에 답한다. 집행에는 쓰지 않는다(집행은 `q:rst`·`s:rst`). 키가 없으면 제한 없음으로 답한다 | `q:rst:{account}`와 같다. 유실 등급은 정본에 없음(열린 일 101번) | core-svc support(ops-svc `SetBookingRestrictionView`, 판 번호가 클 때만) | data §1·§3, design d5 §1.6 21번 |
+| `sup:far:{account}` | Hash(필드 = 사건 ID) | 부정 예매 소명 요청의 화면용 사본: 갈래(PAYER·HOLDER), 회차, 사유 범주, 소명 기한, 이의 창 끝과 이의 상태, 잠긴 티켓 ID와 잠금 기한·여부, 소명 상태(OPEN·SUBMITTED·ACCEPTED·REJECTED·EXPIRED), 우선 구매 권리, 조치 결과와 이의 결과의 이유, 판 번호 | 팬의 `GET /v1/fraud-appeal-requests`와 소명 제출(`POST /v1/appeals` kind FRAUD_CASE)의 기한 확인에 답한다. 알림 판단은 이 키가 아니라 core DB `fraud_appeal_notice`와 견준다 | 필드마다 결정된 뒤 30일. ops-svc 작업 워커가 10분마다 열린 요청을 같은 판으로 다시 보낸다. 유실 등급 B | core-svc support(ops-svc `SetFraudAppealView`, 필드마다 판 번호가 클 때만) | data §3, ADR-0171·0173, notify §4.5 |
+| `sup:rst:{account}` | Hash | 예매 제한의 화면용 사본(상태·사유 코드·시작·끝 시각·소명 기한·제한 ID·판 번호) | 팬의 `GET /v1/booking-restrictions/me`에 답한다. 집행에는 쓰지 않는다(집행은 `q:rst`·`s:rst`). 키가 없으면 제한 없음으로 답한다 | `q:rst:{account}`와 같다. 유실 등급 B | core-svc support(ops-svc `SetBookingRestrictionView`, 판 번호가 클 때만) | data §1·§3, design d5 §1.6 21번 |
 | `id:devauth:{device_code}` | Hash | 현장 스캐너 기기의 간편 승인 정보: user_code 8자, 단말 기기 식별자, 배정 파트너, 승인 상태, 승인 계정 ID, 선택한 배정, 대리 승인 여부 | 스태프가 휴대폰에서 스캐너 로그인을 승인하는 동안만 필요한 값이다. 승인 실패 수 `id:devauth:fail:{account}`(10분)와 코드 발급 수 `id:devauth:issue:{device}`(1시간) 키가 함께 있다 | 5분 TTL. 승인이 끝나거나 만료되면 바로 지운다. 유실 등급 B(코드를 다시 받는다) | identity-svc | data §3, ADR-0030·0051, asvs/offline-gate 6.5.1 |
-| `id:wa:reg:{등록 ID의 SHA-256}` | 문자열 (JSON) | 관리 계정 WebAuthn 패스키 등록 및 단계별 재인증을 위한 챌린지(32바이트 CSPRNG 난수) 저장소 (`id:wa:reg:*`, `id:wa:rea:*`) | 등록 또는 재인증 시작 시 챌린지, 관리 계정 ID, 작업 묶음(`act`), 허용된 자격 증명 목록을 JSON으로 저장한다. 검증 시 `GETDEL`을 사용하여 단 한 번만 조회 및 즉시 파기되도록 하여 Replay 및 피싱 공격을 원천 차단한다 | 5분 TTL (Class B) | identity-svc 관리 계정 패스키 인증 핸들러 | data §3, identity.md §6, ADR-0206, BOT-122 |
+| `id:wa:reg:{등록 ID의 SHA-256}` | 문자열 (JSON) | 관리 계정 WebAuthn 패스키 등록 및 단계별 재인증을 위한 챌린지(32바이트 CSPRNG 난수) 저장소 (`id:wa:reg:*`, `id:wa:rea:*`) | 등록 또는 재인증 시작 시 챌린지, 관리 계정 ID, 작업 묶음(`act`), 허용된 자격 증명 목록을 JSON으로 저장한다. 검증 시 `GETDEL`을 사용하여 단 한 번만 조회 및 즉시 파기되도록 하여 Replay 및 피싱 공격을 차단한다 | 5분 TTL (Class B) | identity-svc 관리 계정 패스키 인증 핸들러 | data §3, identity.md §6, ADR-0206, BOT-122 |
 | `scanner:enroll:{코드 SHA-256}` | 문자열 | 스캐너 기기 등록 코드(12자 `XXXX-XXXX-XXXX`)의 SHA-256 → 기기 ID | 운영자가 만든 1회용 코드로 스캐너의 기기 키를 기기 기록에 묶는다. 기기 자격의 기본안(기기 키 + DPoP: 요청마다 기기 안의 키로 서명한 짧은 증명을 붙이는 표준)이라 늘 쓴다 | 10분 TTL. 등록되면 바로 지우고, 새 코드를 만들면 이전 키를 지운다. 유실 등급 B | ticket-svc 기기 관리(docs/architecture.md ticket-svc 구성 요소 표) | data §1·§3, ADR-0062, offline-gate §6.1, 기술 검토 중간-057 |
 | `scanner:dpop:{jti}` | 문자열(`SET NX`) | 스캐너 DPoP 증명의 `jti` → 기기 ID | 같은 증명을 다시 보내면 401로 거부한다. RFC 9449는 `iat` 창 확인을 필수로, `jti` 기록을 선택으로 둔다 | 10분 TTL(iat 창 ±5분보다 긴 안전 마진 적용). 유실 등급 C(`iat` 창, TLS, 요청마다의 기기·세션 상태 확인, 업로드의 클라이언트 ID 멱등이 지킨다) | 스캐너 경로 공통 가드(`packages/platform`) | data §3, offline-gate §6.1, 기술 검토 중간-057 |
 | `tr:devshare:{deviceRef}:E` | Set | 회차별 기기 공유 수: 그 기기 가명(`deviceRef`: 기기 식별값을 조사용 가명 키로 HMAC한 값)으로 로비 입장·사전 검증 판정을 받은 서로 다른 pid | 판정 문턱이 작은 정수(재평가 R1은 5명)라 HyperLogLog(서로 다른 값의 수를 작은 메모리로 어림하는 자료형) 대신 정확히 센다. 상한 20개에서 더 넣지 않아 키가 커지지 않는다. 해시 태그는 기기 가명이라 한 회차의 기기 키가 한 샤드에 몰리지 않는다 | 10분. 유실 등급 B | trust-svc(로비 입장·사전 검증 때 Lua 하나로 `SADD`·`SCARD`) | data §3, ADR-0071, bot-defense §3.1·§4.1, 기술 검토 낮음-033 |
@@ -143,14 +141,20 @@
 | `tr:vb:{pid}:E` | 문자열 | 판정 근거 키(`CHALLENGE` 판정과 재평가 격리만): 판정 키 `TrustVerdict.eventKey`, 기기 가명, 확정 신호 근거, 사유 범주, 프로필 판, 판정 시각 | 이의 처리 화면의 사유 범주·확정 신호 여부와, 이의 인정 때 지울 차단 기기 키를 찾는다. 추가 검증으로 보낸 판정만 남겨 대형 온세일에도 많아야 수만 건이다 | 30일. 유실 등급 C(잃으면 처리함 건의 사유 범주로 판단하고, 지울 키는 행동 신호 원시 표에서 찾는다) | trust-svc | data §3, bot-defense §3.2·§12 |
 | `id:link:{proposal_id}` | Hash | 소셜 가입 때 기존 계정에 연결하자고 제안하는 임시 세션: 새 제공자, sub, 검증 이메일, 대상 계정 ID, 브라우저 지문, 인증 실패 횟수 | 1회성 토큰으로 한 번만 쓰인다 | 10분. 연결을 마치거나 만료되면 바로 지운다. 유실 등급 B | identity-svc | data §3, POL-034 |
 | `id:merge:{proposal_id}` | Hash | 본인인증으로 확인한 계정 병합 제안 세션: 대표 계정 ID, 흡수 계정 ID, 옮길 항목의 통계 요약, 병합을 막는 사유 | 사용자의 최종 승인을 확인할 때까지만 필요하다 | 10분. 최종 승인을 확인한 직후 지운다. 유실 등급 B | identity-svc | data §3, POL-034 |
-| catalog 읽기 모델 캐시(키 이름은 정본에 없음, 열린 일 101번) | 정본에 없음 | core-svc catalog 읽기 모델(공연 정보 등)을 가까이에 복사해 둔 캐시 | — | 모든 키 TTL(값은 정본에 없음). 유실 등급 A: 지워지거나 잃으면 원본을 다시 읽고, 메모리가 차서 쓰지 못하면 캐시가 없는 것으로 보고 원본을 읽는다(화면은 그대로다) | core-svc catalog | data §1·§3 유실 등급 표, ADR-0109 |
-| 웹 앱 서버의 ISR·데이터 캐시(키 이름은 정본에 없음, 열린 일 101번) | 정본에 없음 | 화면 앱 서버가 미리 그려 둔 화면과 데이터 캐시 | 이 캐시는 파드마다 따로 생겨, 공유 저장소(이 클러스터)를 쓰는 `cacheHandler`·`cacheHandlers`를 두고 메모리 캐시 크기는 0으로 둔다. `revalidateTag()`가 다른 파드에도 닿게 처리기가 공유 저장소의 태그 상태를 읽는다 | 모든 키 TTL, 항목 크기 상한 1MB. 유실 등급 A(원 서버가 다시 만든다) | 소비자 웹 앱 서버(Next.js) | data §1·§3 유실 등급 표, devops §6.6, ADR-0109 |
-| identity 사용자 세션(키 이름은 정본에 없음, 열린 일 101번) | 정본에 없음 | identity 참조 세션 캐시 | — | 모든 키 TTL(값은 정본에 없음). 유실 등급 B: 잃으면 리프레시 토큰으로 다시 받는다. 마지막을 지키는 것은 identity DB의 세션 참조와 리프레시 토큰이다. 메모리가 차서 쓰지 못하면 새 로그인은 Problem 503과 `Retry-After`로 다시 하게 한다 | identity-svc | data §1·§3 유실 등급 표, identity §11, ADR-0109 |
-| 관리 계정 로그인의 출발지가 든 값(키 이름은 정본에 없음, 열린 일 101번) | 정본에 없음 | 계정 × 출발지 묶음 실패 수와 묶음 잠금(시각), 계정의 출발지 수, 출발지의 계정 수와 출발지 경보 | 출발지가 든 값만 여기 둔다. 계정에 묶인 값(계정 실패 수·2단계 실패 수·비밀번호 연속 실패 누계)은 identity DB `admin_account`에 둔다 | 키 이름과 세부 TTL은 계정 보안 정책에 따라 설정한다. 유실 등급 C: 잃으면 묶음 실패 수와 출발지 계수가 처음부터 다시 세어지고 잠금·경보가 풀려 출발지 단위 통제가 잠시 약해진다. 마지막은 `admin_account`의 실패 수와 잠금(`lock_kind`·`locked_until`), 24시간 안 잠금 기록, 전체 실패율 경보가 지킨다. 세지 못하면 그 로그인 시도를 받지 않고 Problem 503과 `Retry-After`로 다시 하게 한다 | identity-svc | data §3 유실 등급 표, auth-controls §3.1·§3.7, 기술 검토 중간-052 |
-| 전역 레이트 리밋 카운터(키 이름은 정본에 없음, 열린 일 101번) | 정본에 없음 | Envoy Gateway가 배포한 전역 레이트 리밋 서비스(일정 시간에 받는 요청 수의 상한을 세는 서비스)의 카운터. 일반 API 경로의 사용자 계정 단위 한도만 판정한다 | 이 서비스 전용 카운터다. 응답을 받지 못하면 통과(판정 시간 상한 20ms)이고, 핫패스(진입·홀드·결제 접수)는 이 서비스를 부르지 않는다 | 모든 키 TTL(값은 정본에 없음). 유실 등급 C: 잃으면 그 창의 한도가 풀리고, 게이트웨이 파드의 로컬 토큰 버킷이 마지막을 지킨다. 쓰지 못하면 로컬 한도로 버틴다 | Envoy ratelimit Deployment 2개 | data §1·§3 유실 등급 표, infra §4, docs/architecture.md §4, 기술 검토 중간-084 |
-| shop 굿즈 재고 차감 카운터(키 이름은 정본에 없음, 열린 일 101번) | 정본에 없음 | 굿즈 한정 재고의 지금 판매 가능 수 | 재고 예약 `shop:{product:P}:resv`·`resv_qty`와 같은 상품 해시 태그 슬롯에 둬, 주문 생성 Lua가 재고를 깎으며 예약을 함께 넣는다 | 모든 키 TTL(값은 정본에 없음). 유실 등급 C: 잃으면 판매 가능 수가 틀린다. `product_stock`과 예약 중인 주문으로 다시 만들고 PostgreSQL 조건부 갱신(`stock >= quantity`)이 초과 판매를 막는다. 쓰지 못하면 주문을 받지 않고 다시 하라고 알린다 | core-svc shop | data §1·§3, ADR-0107, docs/infra.md §6 |
-
-표의 마지막 여섯 줄은 data §3 유실 등급 표에 키 묶음으로만 적힌 값이라 키 이름이 정본에 없다(열린 일 101번). 같은 표의 다른 묶음(계정 연결·병합 제안, 스캐너 기기 승인·등록 코드, 스캐너 DPoP `jti`, trust-svc 판정 피처와 재평가 키, 차단 기기 목록, 기기 신뢰 이력·허니팟·판정 근거 키, 굿즈 재고 예약)은 위의 이름 있는 키 행에 유실 등급을 적었다.
+| `catalog:v:{key}` | 문자열 | core-svc catalog 읽기 모델(공연 정보 등)을 가까이에 복사해 둔 캐시 | — | 모든 키 TTL. 유실 등급 A: 지워지거나 잃으면 원본을 다시 읽고, 메모리가 차서 쓰지 못하면 캐시가 없는 것으로 보고 원본을 읽는다(화면은 그대로다) | core-svc catalog | data §1·§3 유실 등급 표, ADR-0109 |
+| `web:isr:{key}`·`web:data:{key}`·`web:{tag}:{태그 이름}` | 문자열·Hash | 화면 앱 서버가 미리 그려 둔 화면과 데이터 캐시 | 이 캐시는 파드마다 따로 생겨, 공유 저장소(이 클러스터)를 쓰는 `cacheHandler`·`cacheHandlers`를 두고 메모리 캐시 크기는 0으로 둔다. `revalidateTag()`가 다른 파드에도 닿게 처리기가 공유 저장소의 태그 상태를 읽는다 | 모든 키 TTL, 항목 크기 상한 1MB. 유실 등급 A(원 서버가 다시 만든다) | 소비자 웹 앱 서버(Next.js) | data §1·§3 유실 등급 표, devops §6.6, ADR-0109 |
+| `id:sess:{sid}` | 문자열 | identity 참조 세션 캐시 | — | 모든 키 TTL. 유실 등급 B: 잃으면 리프레시 토큰으로 다시 받는다. 마지막을 지키는 것은 identity DB의 세션 참조와 리프레시 토큰이다. 메모리가 차서 쓰지 못하면 새 로그인은 Problem 503과 `Retry-After`로 다시 하게 한다 | identity-svc | data §1·§3 유실 등급 표, identity §11, ADR-0109 |
+| `id:alf:*` | 여러 형 | 계정 × 출발지 묶음 실패 수와 묶음 잠금(시각), 계정의 출발지 수, 출발지의 계정 수와 출발지 경보 | 출발지가 든 값만 여기 둔다. 계정에 묶인 값(계정 실패 수·2단계 실패 수·비밀번호 연속 실패 누계)은 identity DB `admin_account`에 둔다 | 이름과 TTL의 정본은 identity.md §6이다. 유실 등급 C: 잃으면 묶음 실패 수와 출발지 계수가 처음부터 다시 세어지고 잠금·경보가 풀려 출발지 단위 통제가 잠시 약해진다. 마지막은 `admin_account`의 실패 수와 잠금(`lock_kind`·`locked_until`), 24시간 안 잠금 기록, 전체 실패율 경보가 지킨다. 세지 못하면 그 로그인 시도를 받지 않고 Problem 503과 `Retry-After`로 다시 하게 한다 | identity-svc | data §3 유실 등급 표, auth-controls §3.1·§3.7, 기술 검토 중간-052 |
+| `rl:{scope}:{key}` | 카운터 | Envoy Gateway가 배포한 전역 레이트 리밋 서비스(일정 시간에 받는 요청 수의 상한을 세는 서비스)의 카운터. 일반 API 경로의 사용자 계정 단위 한도만 판정한다 | 이 서비스 전용 카운터다. 응답을 받지 못하면 통과(판정 시간 상한 20ms)이고, 핫패스(진입·홀드·결제 접수)는 이 서비스를 부르지 않는다 | 모든 키 TTL. 유실 등급 C: 잃으면 그 창의 한도가 풀리고, 게이트웨이 파드의 로컬 토큰 버킷이 마지막을 지킨다. 쓰지 못하면 로컬 한도로 버틴다 | Envoy ratelimit Deployment 2개 | data §1·§3 유실 등급 표, infra §4, docs/architecture.md §4, 기술 검토 중간-084 |
+| `shop:{product:P}:stock` | 카운터 | 굿즈 한정 재고의 지금 판매 가능 수 | 재고 예약 `shop:{product:P}:resv`·`resv_qty`와 같은 상품 해시 태그 슬롯에 둬, 주문 생성 Lua가 재고를 깎으며 예약을 함께 넣는다 | 모든 키 TTL. 유실 등급 C: 잃으면 판매 가능 수가 틀린다. `product_stock`과 예약 중인 주문으로 다시 만들고 PostgreSQL 조건부 갱신(`stock >= quantity`)이 초과 판매를 막는다. 쓰지 못하면 주문을 받지 않고 다시 하라고 알린다 | core-svc shop | data §1·§3, ADR-0107, docs/infra.md §6 |
+| `rl:tenant:{tenantId}` | 카운터 | 파트너사 하나가 1분에 부른 API 수 | 게이트웨이 한도는 계정마다라, 한 회사의 여러 계정을 합쳐 세는 자리가 따로 필요하다 | 60초. 유실 등급 C: 세지 못하면 통과시키고 게이트웨이의 계정 한도가 받친다 | 파트너 API를 받는 서비스 모두 | data §3 |
+| `reauth:jti:{jti}` | 문자열(`SET NX PX`) | 쓴 재인증 토큰의 표시 | 양도·취소처럼 민감한 일의 5분짜리 토큰을 한 번만 받는다 | 토큰의 남은 시간, 최대 5분 30초 | 재인증을 받는 서비스(공용 모듈) | data §3, ADR-0293 |
+| `id:nick:{session_id}` | 문자열(횟수) | 닉네임 겹침 확인을 부른 횟수 | 닉네임을 하나씩 넣어 회원을 알아내는 짓을 늦춘다. 닉네임 원문은 없다 | 1분 [가정]. 유실 등급 A | identity-svc | data §3, ADR-0235 |
+| `tr:rc:{eventKey}` | 문자열 | 처리한 재평가 후보 | 같은 후보를 다시 받아 판정과 격리를 되풀이하지 않는다 | 10분 [가정] | trust-svc | data §3, streaming §5.5 |
+| `tr:pidnew:{pid}:{일}` | 카운터 | 한 사람이 그날 새로 쓴 기기 수 | 기기를 계속 바꿔 가며 들어오는 자동화를 본다 | 2일 | trust-svc | data §3, ADR-0248 |
+| `tr:hp:{pid}:ev` | 정렬 집합 | 허니팟 판정을 낸 회차들 | 한 사람이 같은 회차에 판정 기록을 여러 번 만들지 못하게 한다 | 24시간 [가정] | trust-svc | data §3, ADR-0249 |
+| `tr:lbl:{source_ref}`·`tr:blkv:{deviceRef}` | Hash·Hash | 사람이 확인한 판정 라벨을 어디까지 반영했는지, 그리고 차단 기기 키를 마지막으로 바꾼 판 | 늦게 온 옛 판정이 새 판정을 덮지 않게 한다 | 마지막으로 쓴 뒤 90일 [가정] | trust-svc `ApplyLabel` | data §3, ADR-0258 |
+| `tr:refnext:{옛 판 deviceRef}` | 문자열 | 옛 키로 만든 기기 가명 → 새 키의 가명 | 키를 바꾸는 동안 옛 가명만 아는 근거로도 차단을 찾는다 | 이음 기간이 끝날 때까지 | trust-svc | data §3, ADR-0251 |
 
 이 클러스터에 두지 않는 것도 있다. 알림·파트너 웹훅 발송 작업은 2026-10-28에 core DB 발송 원장으로 옮겼고(ADR-0109), ops-svc의 파드 사이 전달(Socket.IO 어댑터 상태)은 ops DB로 옮겼다(ADR-0100·0102).
 
@@ -162,17 +166,14 @@
 
 ## 5. ClickHouse
 
-**클러스터 아키텍처 및 메달리온 파이프라인**:
-ClickHouse는 초당 수만 건의 텔레메트리 수집, 실시간 관제 대시보드 쿼리, 사후 부정 예매 포렌식 분석, 그리고 공연 종료 후 스타 스키마 기반 회차 마감 리포트를 전담하는 컬럼형 OLAP 데이터베이스다. 메달리온 아키텍처(Bronze -> Silver -> Gold)를 기반으로 데이터의 정제 및 보존 생명주기를 엄격히 분리한다.
-- **물리 파티셔닝 및 압축 전략**: 대용량 시계열 테이블은 `PARTITION BY toYYYYMM(open_date)` 또는 `toYYYYMMDD(ts)`로 월/일 단위 파티셔닝되며, 정렬키(`ORDER BY`) 선두에 조회 필터 필수 조건인 `(event_id, ...)`를 배치하여 불필요한 데이터 블록 읽기를 극소화한다. 압축 알고리즘은 원시 데이터에 LZ4, 장기 보관 골드/아카이브에는 ZSTD를 적용한다.
-- **데이터베이스 격리 체계**:
-  - `bronze`: 원천 Kafka 토픽 및 외부 수집 파일의 원시 이벤트 수집 층.
-  - `silver`: 가명화 파이프라인을 거친 세션/이벤트 단위 원자 층 (개인정보보호법에 의거 90일 후 완전 파기).
-  - `gold` / `archive`: 2년간 유지되는 확정 지표 스타 스키마(Fact/Dimension) 및 S3 Parquet 콜드 아카이브 층.
-  - `rt`: 관제 콘솔 및 실시간 게이트웨이를 위한 초단위 잠정 수치 집계 층 (조회 시점 뷰 집계).
-  - `trust`: 실시간 봇 의심 탐지 행동 신호 원시 층 (30일 보존).
-  - `inv`: 원문 IP 및 실명 식별자를 격리 보관하는 사후 부정 예매 조사 전용 저장소 (공연일 + 30일 파티션 드롭).
-  - `접속기록 DB`: 통신비밀보호법 준용 3개월 법정 시스템 접근 로그 격리 저장소.
+많은 사건을 묶어 넣고 여러 기준으로 세는 저장소다. 데이터베이스를 목적마다 나누고 사용자 권한도 나눈다.
+- `bronze`: 들어온 사건의 원본. 넣을 때 가명 처리한다. 90일.
+- `silver`: 중복을 지운 사건. 사람 단위 가명이 있어 90일만 둔다.
+- `gold`·`archive`: 사람 단위 행이 없는 확정 집계. 2년, 그 뒤는 S3 파일로 읽는다.
+- `rt`: 관제 화면의 잠정 숫자. 읽을 때 센다.
+- `trust`: 봇 판정용 행동 신호와 표본 검토. 30일.
+- `inv`: 부정 예매 조사용 원문. 그 회차 공연일 + 30일.
+- `access_log`: 법정 접속기록. 3개월.
 
 ### 5.1 `bronze`: 원본 층
 
@@ -181,16 +182,17 @@ ClickHouse는 초당 수만 건의 텔레메트리 수집, 실시간 관제 대�
 | 표 | 담는 것 | 왜 따로 두나 | 키·정렬·보존 | 쓰는 곳 | 근거 |
 | --- | --- | --- | --- | --- | --- |
 | `brz_<원천>`(예: `brz_hold_attempt`) | 토픽별 원본 사건과 적재 정보(토픽, 파티션, 오프셋(메시지를 어디까지 읽었는지 나타내는 위치 번호), 적재 시각, 스키마 판, 키 판). 토픽은 `trade.orders`·`trade.payments`·`trade.seats`·`trade.purchase-sessions`·`trade.tickets`·`trade.settlements`·`telemetry.queue`·`telemetry.purchase`·`telemetry.trust-verdicts`·`control.settings` | 집계하지 않은 원본을 두어 실버·골드를 다시 만들 수 있게 하고, 오프셋 대조로 빠짐이 없음을 확인한다. 토픽별 표 이름은 `brz_hold_attempt`만 정본에 나온다 | 공통 규칙 | `bronze_writer`(쓰기), `an_transform`(읽기) | analytics §2·§3.1·§5.5·§10.4, ADR-0042 결정 2, ADR-0099 |
-| `brz_ref_event` | 회차 기준 자료: 회차, 공연 ID·공연명·장르, 공연장, 구역, 좌석 수, 등급·가격, 판매 정책 요약, 파트너 상호, 공연 규모 등급. 이 자료가 `brz_ref_event`와 `brz_ref_seat_map`에 칸이 어떻게 나뉘는지는 정본에 없음(열린 일 101번) | 서비스 경계를 넘지 않게 원천 서비스가 파일로 낸다. 판매 조건은 오픈 뒤 바뀌지 않아 오픈 30분 전 값을 그 회차의 기준으로 쓴다 | 공통 규칙. JSON 50MB | core-svc가 수집 버킷에 쓰고 `an_intake`가 싣는다 | analytics §3.2, 기술 검토 낮음-042 |
+| `brz_ref_event` | 회차 기준 자료: 회차, 공연 ID·공연명·장르, 공연장, 구역, 좌석 수, 등급·가격, 판매 정책 요약, 파트너 상호, 공연 규모 등급. 좌석마다의 줄은 `brz_ref_seat_map`에 있다 | 서비스 경계를 넘지 않게 원천 서비스가 파일로 낸다. 판매 조건은 오픈 뒤 바뀌지 않아 오픈 30분 전 값을 그 회차의 기준으로 쓴다 | 공통 규칙. JSON 50MB | core-svc가 수집 버킷에 쓰고 `an_intake`가 싣는다 | analytics §3.2, 기술 검토 낮음-042 |
 | `brz_ref_seat_map` | 회차 좌석 기준 자료(판매 대상 좌석 수 등) | 관제 잔여석(판매 대상 좌석 수 − 판매 좌석) 계산에 쓴다. 개인정보가 없어 관제 읽기 사용자에게도 연다 | 공통 규칙 | `an_intake`(쓰기), `an_rt_reader`(잔여석) | analytics §3.2·§11, streaming §4.1, ADR-0073 |
-| `brz_ops_command`, `brz_ops_case`, `brz_ops_forecast` | 운영 기록 코드: 명령 종류·시각·결과, 경보 종류, CS 처리함 유형·결과, 이의 제기 결과, 수요 예측(계산 시각·계기, 구독 수, 비율, 비율에 쓴 지난 회차 수, 예상 진입 인원, 제안 등급)과 규모 올리기 기록. 세 표에 칸이 어떻게 나뉘는지는 정본에 없음(열린 일 101번) | ops DB를 직접 읽지 않으려고 ops-svc가 파일로 낸다. 자유 텍스트와 계정 ID는 쓰지 않는다 | 공통 규칙. 명령·경보·수요 예측은 온세일 윈도우 종료 때, CS·이의 제기는 하루 1회와 R2 때 | ops-svc → `an_intake` | analytics §3.2, ADR-0078 |
+| `brz_ops_command`, `brz_ops_case`, `brz_ops_forecast` | 운영 기록 코드: 명령 종류·시각·결과, 경보 종류, CS 처리함 유형·결과, 이의 제기 결과, 수요 예측(계산 시각·계기, 구독 수, 비율, 비율에 쓴 지난 회차 수, 예상 진입 인원, 제안 등급)과 규모 올리기 기록. 지금 만든 것은 수요 예측 `brz_ops_forecast`다 | ops DB를 직접 읽지 않으려고 ops-svc가 파일로 낸다. 자유 텍스트와 계정 ID는 쓰지 않는다 | 공통 규칙. 명령·경보·수요 예측은 온세일 윈도우 종료 때, CS·이의 제기는 하루 1회와 R2 때 | ops-svc → `an_intake` | analytics §3.2, ADR-0078 |
 | `brz_ops_fraud_summary` | 부정 예매 사건 집계: 회차 × 사유 범주의 사건 수, 소명 요청·인정 계정 수, 이의 인정 계정 수, 조치한 계정 수·표 수. 계정 5 미만 칸은 '기타'로 합친다 | 연구 갈래(분석 저장소의 회차 가명 사건으로 판정 규칙을 고치는 길)가 조사 갈래에서 받는 정답 라벨은 이 집계뿐이다. 사람 단위로 이을 수 없는 숫자만 넘긴다 | 공통 규칙. 하루 1회와 R3 때 | ops-svc 조사 모듈 → `an_intake`. 회차 요약 F11에 들어간다 | analytics §3.2·§5.2, ADR-0171 결정 6 |
 | `brz_cost` | 네임스페이스·라벨별 할당 비용, 비용 할당 태그별 일 비용 | 회차별 인프라 비용(R1, 날짜별 비용 F14)의 원천이다 | 공통 규칙. CSV 또는 Parquet(열 단위로 저장하는 공개 파일 형식) 파일(gzip 가능) 200MB, 하루 1회 | 비용 내보내기 잡 → `an_intake` | analytics §3.2 |
 | `brz_slo_snapshot` | 여정별 SLO(팀이 정한 서비스 품질 목표) 좋은·전체 수, 에러 버짓 사용, 결제사 한도 응답 수, CloudFront 배포별 한도 사용률 최대값, 대기 오차 히스토그램, 경보 수, 체감 성능 p75, 텔레메트리 생산자가 버린 수 | Mimir(지표 장기 저장소) 지표는 원본 90일·5분 집계 13개월만 남아, 회차 간 2년 비교를 하려고 R0에 회차 단위로 떠 둔다 | 공통 규칙 | `close-runner`(R0에 Prometheus(지표를 모으는 도구)·Mimir에서) | analytics §3.2, ADR-0077, ADR-0141 결정 6 |
 | `brz_intake_log` | 수집 버킷에서 실은 파일의 기록: 경로, ETag, 행 수, 실은 시각, 결과 | 같은 파일을 다시 싣지 않는다. 거절한 파일이나 들어온 지 20분이 지나도 안 실린 파일이 있으면 SEV3다 | 공통 규칙(따로 적은 것 없음) | `an_intake` | analytics §3.2 |
 | `brz_rejected` | 읽지 못한 레코드의 위치: 토픽·파티션·오프셋·Kafka 시각·스키마 ID·오류 종류. 원문은 싣지 않는다 | 가명 처리 전 식별값이 다른 곳에 복제되지 않게 위치만 남기고, 원문은 Kafka 7일 보관 안에서 고친 코드로 다시 싣는다. 1건이라도 SEV3이고 마감 리포트 '데이터 품질' 절에 적는다 | `ORDER BY (topic, partition, offset)`, TTL `loaded_at + 90일` | `bronze_writer` | streaming §6.3, analytics §5.5 |
+| `brz_offset` | 토픽·파티션마다 어디까지 실었는지 | 다시 시작할 때 이어 읽을 곳과 늦은 파티션을 안다 | 공통 규칙 | `bronze_writer` | analytics §3 |
 
-사용자: `bronze_writer`(`analytics-ingest`, 브론즈 쓰기만), `an_intake`(수집 버킷 읽기와 `brz_ref_*`·`brz_ops_*`·`brz_cost`·`brz_slo_snapshot`·`brz_intake_log` 쓰기만). dbt 계층의 `stg_` 모델(브론즈를 형 변환·이름 정리)은 실버 앞 단계이고, 어느 데이터베이스에 두는지는 정본에 없다.
+사용자: `bronze_writer`(`analytics-ingest`, 브론즈 쓰기만), `an_intake`(수집 버킷 읽기와 `brz_ref_*`·`brz_ops_*`·`brz_cost`·`brz_slo_snapshot`·`brz_intake_log` 쓰기만). dbt 계층의 `stg_` 모델(브론즈를 형 변환·이름 정리)은 실버 앞 단계이고 `staging` 데이터베이스에 둔다.
 
 ### 5.2 `silver`: 가명 사건 층
 
@@ -205,8 +207,10 @@ ClickHouse는 초당 수만 건의 텔레메트리 수집, 실시간 관제 대�
 | `slv_ticket` | 티켓 사건 | 이벤트 키로 중복을 지운 사건 단위 표 | 공통 규칙 | 같다 | analytics §5.4·§11 |
 | `slv_queue_entry` | 사람별 대기 기록 사건 | 이벤트 키로 중복을 지운 사건 단위 표 | 공통 규칙 | 같다 | analytics §5.4·§11 |
 | `slv_trust_label` | 봇 판정 사후 라벨(`POST_LABEL`). CS가 부정구매로 확인한 신고 라벨은 들어오고, 부정 예매 조치·소명 인정 라벨(조사 갈래)은 들어오지 않는다 | 사람 단위인 조사 갈래 라벨이 연구 갈래로 가는 길을 막으려고, trust-svc가 그 두 출처의 라벨을 아예 내지 않는다(A-T24) | 공통 규칙 | 같다 | analytics §3.3·§5.4, ADR-0156 결정 11, ADR-0171 결정 6 |
+| `slv_order`·`slv_event_sale`·`slv_settlement` | 주문 사건, 회차 판매 상태 사건, 정산 사건 | 이벤트 키로 중복을 지운 사건 단위 표 | 공통 규칙 | 같다 | analytics §5.4, `data/models/silver` |
+| `audit.silver_read_log` | 실버 표를 읽은 질의의 기록(시각, 사용자, 접속지, 회차, 표) | 가명이라도 사람 단위 행이라 누가 봤는지 남긴다. ClickHouse의 질의 기록은 30일뿐이라 따로 복사한다 | 2년 | 질의 기록에서 저절로 복사되고 점검자가 읽는다 | analytics §11, ADR-0399 |
 
-사용자: `an_transform`(마감 실행기, 읽기·쓰기), `an_forensic_reader`(연구 갈래 내보내기, 위 일곱 표만 읽고 가명처리 적정성 검토 결과서가 승인되기 전에는 부르지 않는다, ADR-0173 결정 8), 가명정보 취급자 개인 계정(조회는 접속기록 점검 FR-064 대상).
+사용자: `an_transform`(마감 실행기, 읽기·쓰기), `an_forensic_reader`(연구 갈래 내보내기, 허락된 실버 표만 읽고 가명처리 적정성 검토 결과서가 승인되기 전에는 부르지 않는다, ADR-0173 결정 8), 가명정보 취급자 개인 계정(조회는 접속기록 점검 FR-064 대상).
 
 ### 5.3 `gold`와 `archive`: 확정 숫자 층
 
@@ -245,7 +249,10 @@ ClickHouse는 초당 수만 건의 텔레메트리 수집, 실시간 관제 대�
 | `mtr_genre_ranking_daily` | 날짜 × 회차의 판매 좌석 수(사람 단위 행 없음) | 홈 장르별 랭킹 파일과 검색 인기순·자동완성 순서의 원천이다. 랭킹 게시 잡은 이 표만 읽고 실버·브론즈는 읽지 않는다 | 마감 실행기가 매일 dbt로 만든다 | `an_transform` 씀, `an_ranking_reader` 읽음 | analytics §8.5, ADR-0063·0094 |
 | `mtr_demand_ratio` | 회차별 오픈 30분 전 구독 수와 실제 진입 인원(최근 2년, 사람 단위 행 없음) | 수요 예측 비율을 계산한다 | 골드 뷰 | ops-svc(`an_ops_reader`) | analytics §6.3, ADR-0078 결정 1 |
 | `mtr_baseline_band` | 같은 실제 등급의 확정 회차(최근 2년, 해당 회차 제외)로 낸 기준선. n < 3이면 없음, 3~9는 범위, 10 이상은 중앙값과 사분위 | 같은 규모끼리 견주는 비교 기준이다. 연도 비교 기준선은 골드의 최근 2년에 `archive.<표>`의 그보다 오래된 회차를 합쳐 낸다 | 골드 뷰 | F12 판정, `an_ops_reader` | analytics §6.4, ADR-0115, 기술 검토 낮음-044 |
-| 파트너 뷰(이름 정본에 없음, 열린 일 101번) | 파트너 판매 요약: 판매량, 매진 시각, 등급별 판매·매출, 환불 집계, 권고 문장 | 테넌트 필터를 서버가 강제하고, 판매 5건 미만 칸은 옆 칸과 합친다. 봇 범주·가명 값·다른 파트너와의 비교는 넣지 않는다 | 골드 뷰. R3 확정 뒤 게시 | `an_partner_reader` | analytics §8.4·§11 |
+| `partner_sales_gold` | 파트너 판매 요약: 판매량, 매진 시각, 등급별 판매·매출, 환불 집계, 권고 문장 | 테넌트 필터를 서버가 강제하고, 판매 5건 미만 칸은 옆 칸과 합친다. 봇 범주·가명 값·다른 파트너와의 비교는 넣지 않는다 | 골드 뷰. R3 확정 뒤 게시 | `an_partner_reader` | analytics §8.4·§11 |
+| `fct_demand_forecast` | 회차의 오픈 30분 전 예측과 실제 진입 인원 | 예측이 얼마나 틀렸는지 다음 회차의 비율을 고치는 데 쓴다 | 회차 × 판, 2년 | `an_transform` | ADR-0078, ADR-0416 |
+| `metric_value`·`quality_check` | 판마다 계산한 지표 값(분자·분모·표본 수 포함), 품질 검사 결과 | 뷰만 두면 나중에 식이 바뀔 때 지난 리포트의 숫자가 달라진다. 판에 묶어 남긴다 | 회차 × 판 | `an_transform`이 쓰고 `mtr_*` 뷰가 현재 판만 보인다 | analytics §6·§7 |
+| `gold.close_run_log` | 마감 실행 한 번의 단계·판·결과 | 마감이 늦거나 실패한 회차를 찾는다 | — | `close-runner` | analytics §4 |
 | `archive.<표>` | S3 분석 아카이브의 회차별 Parquet 파일을 `s3()` 표 함수로 읽는 뷰 | 2년보다 오래된 회차와의 비교에 쓴다. 행의 `_path`가 `gold.archive_manifest`에 있는 것만 낸다. 정의자 권한으로 만들어 읽는 사용자에게 S3 권한을 주지 않는다 | 뷰(데이터는 S3에 영구) | `an_ops_reader`, `an_grafana_reader` | analytics §5.5·§11, ADR-0115 |
 
 사용자: `an_transform`(실버·골드 쓰기, 아카이브 파일 쓰기만), `an_ops_reader`(지표 뷰·F11·F12·`archive.<표>`), `an_partner_reader`(파트너 뷰), `an_ranking_reader`(`mtr_genre_ranking_daily`만), `an_grafana_reader`(비교 대시보드). 화면 읽기 사용자는 `readonly=1` 설정 프로필로 쿼리마다 10초·2GiB를 넘지 못하고, 1분에 쿼리 300개(`an_grafana_reader`는 120개)를 넘으면 거절된다.
@@ -272,8 +279,10 @@ ClickHouse는 초당 수만 건의 텔레메트리 수집, 실시간 관제 대�
 | 표 | 담는 것 | 왜 따로 두나 | 키·정렬·보존 | 쓰는 곳 | 근거 |
 | --- | --- | --- | --- | --- | --- |
 | `trust.behavior_raw` | 행동 신호 원시(`BehaviorSignal`: pid, 기기 가명, 회차, 네트워크 분류, ASN, 브라우저가 낸 요약값, 시각). 여정 ID `journeyId`는 싣지 않는다. 화면은 `LOBBY`·`EVENT_DETAIL`만 싣는다(docs/features/bot-defense.md §14·§4.1) | 대기 중 재평가가 쓰는 탐지 자료다. 분석 저장소는 행동 신호를 싣지 않고, 여정을 잇는 일은 조사 저장소 `inv`만 한다. 회차 가명과 이을 키가 없어 연구 갈래 내보내기도 읽지 않는다 | `(event_id, ts)`, `toYYYYMMDD(ts)`, 30일 TTL(30일 보존과 맞춘 일 파티션), 복제 엔진 | `trust_raw_writer`(`trust-reassess`)가 쓴다. 판정 근거 키 `tr:vb`를 잃었을 때 지울 차단 기기 키를 여기서 찾는다 | streaming §5.4, data §6, bot-defense §12, analytics §11 |
+| `trust.bot_sample_verdict`·`trust.bot_sample_queue` | 봇 표본을 뽑기 위한 판정 사본과 대기 기록 사본 | 통과시킨 세션 가운데 봇이 얼마나 섞였는지 사람이 확인하려면, 판정과 대기를 세션으로 이어야 한다 | `ReplacingMergeTree`, 30일 | `bot_sample_writer`(ops-svc) | ADR-0406, bot-defense §13 |
+| `trust.bot_sample_review` | 사람이 볼 표본 후보의 원장: 묶음, 적용된 판정, 세션 가명, 화면별 요약, 근거 종류 | 원문을 오래 두지 않고 검토에 필요한 요약만 둔다 | 30일이 지나면 세션을 가리키는 칸을 비우고 묶음별 수로 접는다 | ops-svc가 읽는다 | ADR-0406, bot-defense §14 |
 
-docs/data.md §6 '봇 의심 판정 라벨(허니팟 적중, 표본 검토, 사후 이상 탐지 라벨)' 행은 표본 검토 원장(세션 ID와 판정 플래그)을 ClickHouse 시계열 표에 두고 30일이 지나면 세션 ID를 지워 집계만 남긴다고 적지만, 그 표의 이름은 없다(열린 일 101번). 같은 판정 사건의 사본인 관제 `rt.verdict`(세션 ID 없음)와 실버 `slv_trust_label`(회차별 가명)은 90일이다(docs/features/bot-defense.md §14, analytics §5.4).
+관제 `rt.verdict`(세션 ID 없음)와 실버 `slv_trust_label`(회차별 가명)도 같은 판정 사건에서 오지만 90일 둔다(docs/features/bot-defense.md §14, analytics §5.4).
 
 ### 5.6 `inv`: 부정 예매 조사 저장소
 
@@ -285,16 +294,18 @@ docs/data.md §6 '봇 의심 판정 라벨(허니팟 적중, 표본 검토, 사�
 | `inv_step` | 여정의 단계 사건 하나(QUEUE_ENTER·ADMIT·HOLD_TRY·HOLD_END·PAY_TRY·ORDER·SALE·TRANSFER·ENTRY_SCAN·CANCEL)와 pid·계정·대기 참여·구매 세션·주문·티켓·좌석·잡은 시각·결과·결제 수단 연결값·카드 BIN | 한 사람이 회차에 들어와 나갈 때까지 밟은 일을 실명 기록으로 잇는다 | 키 `source_key`(원천 `eventKey`와 단계) | 같다 | data §2 같은 절, streaming §6.4 |
 | `inv_behavior` | 화면별 행동 요약 하나(LOBBY·EVENT_DETAIL·SEAT·PAYMENT, 원시 좌표 없음) | 세션 하나가 사람 입력인지 자동화인지 보는 데만 쓴다. 계정끼리 견주거나 묶음 잇기에 넣지 않는다(ADR-0173 결정 5) | 키 `event_key` | 같다 | data §2 같은 절, streaming §6.4 |
 | `inv_link` | 여정·사람·계정과 연결 값 하나의 짝(PID·ACCOUNT·DEVICE·CONTACT·PAYMENT_METHOD·IDENTITY_CONFLICT), 출처, 처음·마지막 본 시각 | 다른 계정이 같은 기기 가명을 써도 행이 합쳐지지 않게 계정·pid·여정을 정렬 키에 넣는다. 여정·기기 가명이 빈 행은 읽는 쪽이 (회차, pid)로 이 표와 잇는다 | 키 `kind`·`value`·`account_id`·`pid`·`journey_id` | 같다(계정의 연결 값은 identity-svc `BatchGetInvestigationRefs`로 받아 싣는다) | data §2 같은 절, streaming §6.4 |
+| `inv_ingest_progress` | 조사 적재가 토픽·파티션·회차마다 어디까지 읽었는지 | 기록을 고정하기 전에 다 들어왔는지 확인한다. 조사 기록은 먼저 온 행이 남고, 이 표는 가장 늦은 행이 남는다 | 30일 | `inv-ingest`(쓰기), ops-svc(읽기) | ADR-0464, streaming §6.4 |
 
 사용자: `inv_ingest`(`inv` 표에 `INSERT`만), `inv_reader`(ops-svc 조사 모듈, `SELECT`만), `inv_purger`(파기 작업, `DROP PARTITION`과 파티션 목록 읽기만), 마이그레이션 역할(표 만들기·바꾸기·TTL). 세 사용자는 다른 데이터베이스에 권한이 없고, 분석 사용자·`rt_writer`·`trust_raw_writer`·접속기록 사용자는 `inv`에 권한이 없다.
 
 ### 5.7 법정 접속기록 DB
 
-통신비밀보호법 시행령 §41②2호를 준용해(POL-025) 3개월 보관하는 시스템 접속기록(접속 일시, 원문 IP, 단말 정보)을 업무 DB와 물리적으로 나눠 둔 데이터베이스다. 데이터베이스 이름과 표 이름은 정본에 없다.
+통신비밀보호법 시행령 §41②2호를 준용해(POL-025) 3개월 보관하는 시스템 접속기록(접속 일시, 원문 IP, 단말 정보)을 업무 DB와 물리적으로 나눠 둔 데이터베이스다. 데이터베이스와 표 이름은 `access_log`다.
 
 | 표 | 담는 것 | 왜 따로 두나 | 키·정렬·보존 | 쓰는 곳 | 근거 |
 | --- | --- | --- | --- | --- | --- |
-| 접속기록 표(이름 정본에 없음, 열린 일 101번) | 게이트웨이 접근 로그의 법정 사본(일시, 원문 IP, 단말 정보, 요청 경로·상태, 요청 ID)과 identity-svc 접속기록 줄(로그인·재인증·로그아웃·토큰 갱신, 파드별 일련번호 `seq`) | 법령이 보존을 요구해 잃으면 의무를 지키지 못하는 2등급 기록이라, 잃지 않는 갈래(읽은 위치 저장, 디스크 큐, 끝없는 재시도, 원천 건수 대조)로 싣는다. 조사 칸(토큰의 `sub`·`pid`·`jny`, JA4, WAF 라벨)은 지운 뒤 싣는다 | ReplicatedMergeTree, `PARTITION BY toYYYYMMDD(ts)`(약 92개), `ORDER BY (ts)`, 원문 IP 조회용 Bloom Filter 건너뛰기 색인, 3개월. 하루 파티션 사본을 S3에 둔다(§6) | `al_ingest`(에이전트 수집기, `INSERT`만), `al_admin_reader`(ops-svc, 행 정책으로 관리 계정 줄만 읽어 매일 감사 저장소로 옮겨 최소 2년), `al_investigation`(수사 대응, 사람마다 개인 계정) | data §6 '시스템 접속기록', observability §7·§9, ADR-0076 결정 7, ADR-0077 결정 8, ADR-0089, ADR-0146 결정 6, 기술 검토 높음-21 |
+| `access_log.access_log` | 게이트웨이 접근 로그의 법정 사본(일시, 원문 IP, 단말 정보, 요청 경로·상태, 요청 ID)과 identity-svc 접속기록 줄(로그인·재인증·로그아웃·토큰 갱신, 파드별 일련번호 `seq`) | 법령이 보존을 요구해 잃으면 의무를 지키지 못하는 2등급 기록이라, 잃지 않는 갈래(읽은 위치 저장, 디스크 큐, 끝없는 재시도, 원천 건수 대조)로 싣는다. 조사 칸(토큰의 `sub`·`pid`·`jny`, JA4, WAF 라벨)은 지운 뒤 싣는다 | ReplicatedMergeTree, `PARTITION BY toYYYYMMDD(ts)`(약 92개), `ORDER BY (ts)`, 원문 IP 조회용 Bloom Filter 건너뛰기 색인, 3개월. 하루 파티션 사본을 S3에 둔다(§6) | `al_ingest`(에이전트 수집기, `INSERT`만), `al_admin_reader`(ops-svc, 행 정책으로 관리 계정 줄만 읽어 매일 감사 저장소로 옮겨 최소 2년), `al_investigation`(수사 대응, 사람마다 개인 계정) | data §6 '시스템 접속기록', observability §7·§9, ADR-0076 결정 7, ADR-0077 결정 8, ADR-0089, ADR-0146 결정 6, 기술 검토 높음-21 |
+| `access_log.access_log_otel` | 수집기가 처음 넣는 원래 꼴의 줄 | 수집기의 칸 꼴이 바뀌어도 조회하는 표가 흔들리지 않는다. 저절로 도는 뷰가 위 표로 옮긴다 | 하루 파티션, 3개월 | `al_ingest`(쓰기) | `data/clickhouse/access-log` |
 
 지우기·표 바꾸기는 따로 둔 마이그레이션 역할만 한다. 이 DB와 30일 행동 신호가 들어 있어 ClickHouse 일 백업은 7일만 둔다(ADR-0053). 조사 저장소 `inv`도 그 백업에 들고, 복원하면 `inv-partition-purge`의 파기를 다시 적용한다(소유자 결정 2026-11-11, open-items 97번).
 
@@ -332,11 +343,11 @@ S3(AWS의 파일·객체 저장소)는 화면이 CDN CloudFront로 받는 공개
 | 감사 앵커 버킷 | 감사 체인 앵커(5분마다), 접속기록 사본의 일 해시 앵커, ops-svc가 멈췄을 때 런북 Job이 쓰는 명령 묶음(가명 참조와 역할만) | 감사 기록을 고치거나 지우면 체인과 앵커로 드러나게 한다. 운영 감사 로그의 매일 사본도 S3 Object Lock(WORM) 저장소에 둔다(docs/infra.md §6) | S3 Object Lock, 7년 | ops-svc 감사 체인 작업, 비상 런북 Job | data §6, observability §9, ADR-0053·0073·0075, ADR-0149 결정 5 |
 | 파기 감사 로그 사본 버킷 | 파기 감사 로그 사본(대상 ID는 40일, 그 뒤에는 파기 사실(종류·건수·시각)만) | 백업에서 복원할 때 복원 시점 뒤의 파기를 다시 적용한다(RB-10) | Object Lock, 도쿄 교차 리전 복제 | 파기 잡(쓰기만), 복원 때만 읽기 | infra-handover §6.1, infra §6, 기술 검토 중간-070 |
 | 증거 버킷 | 조치한 부정 예매 사건의 증거 묶음 파일(원문 IP가 든 조사 기록 포함), 외부 되팔이 게시물의 캡처 원본·보기용 사본 | 분쟁·수사가 언제 끝날지 미리 알 수 없어 객체마다 법적 보존(풀 때까지 누구도 지우지 못하게 하는 표시)을 건다 | 공개 차단, 버전 관리, SSE-KMS(증거 저장소 키), Object Lock 법적 보존 + 버킷 기본 준수 모드 30일, 교차 리전 복제는 하지 않는다. 분쟁·수사·이의가 끝난 뒤 30일(없으면 조치 + 1년)에 파기 | ops-svc 조사 모듈(넣기·읽기), 파기 작업(법적 보존 풀기·판 지우기) | infra §6·§9, data §6, ADR-0171 결정 5·8 |
-| 진단 증거 버킷 | 치명 오류 보고서, 힙 스냅샷, DB·Redis 순간 상태 | 개인정보·토큰이 섞일 수 있어 P1(보호 등급 가운데 가장 엄격한 '인증·연계 기밀') 기준으로 다루고 외부 서비스로 보내지 않는다 | 전용 KMS 키(복호화는 긴급 접근 역할만), 공개 차단·버전 관리, 14일(인시던트에 묶이면 30일까지) | 서비스(자기 접두사에 쓰기만), 증거 수집기. 읽기는 CloudTrail S3 데이터 이벤트로 남긴다 | observability §9, infra §9, ADR-0070 |
+| 진단 증거 버킷 | 치명 오류 보고서, 힙 스냅샷, DB·Redis 순간 상태 | 개인정보·토큰이 섞일 수 있어 P1(보호 등급 가운데 가장 '인증·연계 기밀') 기준으로 다루고 외부 서비스로 보내지 않는다 | 전용 KMS 키(복호화는 긴급 접근 역할만), 공개 차단·버전 관리, 14일(인시던트에 묶이면 30일까지) | 서비스(자기 접두사에 쓰기만), 증거 수집기. 읽기는 CloudTrail S3 데이터 이벤트로 남긴다 | observability §9, infra §9, ADR-0070 |
 | 관측 백엔드 | Mimir 지표(원본 90일·5분 집계 13개월), Loki 로그(30일), Tempo 요청 기록(14일, Parquet 블록), Pyroscope 프로파일(7일) | — | 저장소 KMS 암호화 | 수집기, Prometheus, 서비스(Pyroscope SDK), Grafana | observability §9, infra-handover §3.2·§6.1, ADR-0076·0077 |
 | AWS WAF 로그 버킷(`aws-waf-logs-` 이름) | 차단·세기·챌린지·CAPTCHA 판정 로그. 허용 판정은 남기지 않고, 쿼리 문자열과 `Cookie`·`Authorization` 헤더는 가린다 | — | SSE-KMS, 90일. CloudFront용 웹 ACL 로그를 서울 버킷에 받을 수 있는지는 확인 필요(open-items 50번) | AWS WAF | observability §9, infra §9, 기술 검토 중간-025 |
 | 관리 계정 로그 버킷 | CloudTrail 조직 추적 | — | Object Lock, 로그 파일 무결성 검증. 관리자 접속기록 2년, 권한 부여·변경·말소 이력 3년 | CloudTrail | devops §9.2, observability §9, NFR-017 |
-| S3 감사 버킷 | pgAudit 세션 기록(운영 DB 긴급 조회의 감사 기록, 서울 Firehose를 거쳐), 릴리스마다 SBOM(소프트웨어 구성 목록) 사본 | — | pgAudit은 Object Lock, 2년 이상. SBOM 사본은 버전 관리. 둘이 같은 버킷인지와 버킷마다의 잠금·보존은 정본에 없음(열린 일 103번) | Firehose(구독 필터), 릴리스 작업 | observability §9, devops §4.4, ADR-0146 |
+| S3 감사 버킷 | pgAudit 세션 기록(운영 DB 긴급 조회의 감사 기록, 서울 Firehose를 거쳐), 릴리스마다 SBOM(소프트웨어 구성 목록) 사본 | — | pgAudit은 Object Lock, 2년 이상. SBOM 사본은 버전 관리. 버킷마다의 잠금·보존은 docs/infra.md §9를 본다 | Firehose(구독 필터), 릴리스 작업 | observability §9, devops §4.4, ADR-0146 |
 | Object Lock 없는 감사 버킷 | 비상 런북 때의 관리 계정 대응 파일 | 감사 앵커 버킷의 명령 묶음에는 가명 참조와 역할만 싣고, 관리 계정 ID 대응은 여기 따로 쓴다 | ops-svc가 복구되면 `command_actor`에 넣은 뒤 지운다 | 비상 런북 Job, ops-svc | ADR-0149 결정 5 |
 | 성능 장부 원본 버킷 | 측정 실행의 큰 원본(지표 CSV·트레이스·Grafana·stdout 로그) | Git에는 작은 파일과 해시만 두고 큰 원본은 버킷에 둔다. 그날의 `SHA256SUMS`를 하루 한 번 OpenTimestamps로 고정해 뒤의 변경이 드러나게 한다 | 영구, 버전 관리, S3 원격 백업 | 측정 실행(`manifest.json`의 `raw_uri`) | perf-ledger §2·§9, observability §9, 기술 검토 낮음-056 |
 | 인프라 코드 상태 버킷 | Terraform(인프라를 코드로 만드는 도구) 상태 파일. 계정·환경·구성 요소마다 키를 나눈다 | — | 버전 관리, KMS 암호화, 잠금은 S3 잠금 파일(`use_lockfile`) | Terraform 계획·적용 | devops §9.1 |
@@ -385,20 +396,9 @@ S3(AWS의 파일·객체 저장소)는 화면이 CDN CloudFront로 받는 공개
 
 ## 8. 정본에서 찾은 어긋남
 
-표 사전을 쓰며 정본끼리 다르게 적은 곳을 찾았다. 아래는 2026-11-02 기준이다. 같은 날 정합 점검으로 정본을 고친 줄은 '무엇이 다른가'를 '고침'으로 시작하고, 정본에 값이 없어 docs/review/open-items.md(소유자가 정할 빈칸 목록)에 올린 것은 '지금 읽는 법'에 '열린 일 N번'으로 적었다. 정본이 더 바뀌면 이 표를 바꾼다.
+2026-12-25에 정본(docs/data.md §3, docs/features/analytics.md)과 코드를 견줘 다른 곳이다. 2026-11-02 점검에서 찾은 것은 정본을 고쳐 풀렸거나 이름·수명이 정해져 이 표에서 뺐다. 정본이 바뀌면 이 표도 바꾼다.
 
 | 곳 | 무엇이 다른가 | 지금 읽는 법 |
 | --- | --- | --- |
-| docs/data.md §3 메모리 규칙과 키 표 | 메모리 규칙은 대기열·좌석 키가 '키 표의 수명'을 따른다고 적는다. 그런데 키 표에는 수명을 적지 않은 좌석 키가 많다(`s:{event:E}:bitmap`, 홀드, 만료, 한도, `s:jti`, `s:session`, `secver` 등). 대기열 쪽은 docs/infra.md §6의 판매 종료 TTL이 메우지만 좌석 쪽은 정본에 없다 | 수명이 적힌 키는 그 수명대로, 적히지 않은 좌석 키는 '정본에 없음'으로 읽는다(열린 일 103번) |
-| docs/data.md §6 봇 판정 라벨 ↔ docs/features/analytics.md §5.4 | 고침(2026-11-02 정합 점검): data §6은 봇 판정 라벨을 이름 없는 ClickHouse 표에 30일, analytics §5.4는 실버 `slv_trust_label`에 90일 둔다고 적어, 같은 라벨을 다르게 적은 것으로 읽혔다 | 같은 판정 사건이 모양만 다르다고 읽는다. 30일 뒤 세션 ID를 지우는 규칙은 세션 ID를 둔 표본 검토 원장에 걸리고, 관제 `rt.verdict`(세션 ID 없음)와 실버 `slv_trust_label`(회차별 가명)은 90일이다(data §6, bot-defense §14, analytics §5.4). 원장을 두는 ClickHouse 표의 이름은 열린 일 101번 |
-| docs/data.md §1 기기 저장소 행 ↔ docs/frontend.md §3.2·§3.12 | 고침(2026-11-02 정합 점검): data §1은 '좌석맵 파일 캐시'를 IndexedDB·Cache API 아래에 적었고, 저장소를 모두 적는 frontend §3.12 표에는 그 행이 없었다 | data §1과 frontend §3.12 모두 좌석맵 파일을 브라우저 HTTP 캐시에 맡긴다고 쓴다(frontend §3.2) |
-| 'S3 감사 버킷'의 Object Lock | docs/observability.md §9는 Object Lock이 있다고 하고, docs/devops.md §4.4는 버전 관리만 적고, ADR-0149 결정 5는 'Object Lock 없는 감사 버킷'이라고 한다 | 같은 버킷인지 정본에서 알 수 없다(열린 일 103번) |
-| docs/data.md §3 키 표의 `shop:{product:P}:resv` 행 | 고침(2026-11-02 정합 점검): 좌석 키 사이에 있는데 클러스터를 적지 않았다 | 그 행이 세션·캐시 클러스터에 둔다고 쓴다(§1, ADR-0109) |
-| docs/data.md §1 세션·캐시 클러스터 행 ↔ §3 첫 키 표 | §1이 이 클러스터에 둔다고 적은 사용자 세션·전역 레이트 리밋·캐시의 키 이름이 §3 첫 키 표에 없고, 둘째 표(유실 등급)에 묶음으로만 있다 | 이 사전 §4에 묶음마다 한 행으로 적고 '키 이름은 정본에 없음'으로 둔다(열린 일 101번) |
-| docs/data.md §3 `tr:asnhost` 행 | 고침(2026-11-02 정합 점검): '두는 곳과 쓰는 곳은 위와 같다'고 적었는데, 바로 위 행은 `trust-reassess`가 쓰는 `tr:ra`·`:over`였다 | 그 행이 세션·캐시 클러스터에 두고 trust-svc가 쓴다(`tr:devshare`와 같다)고 쓴다(streaming §5.5) |
-| docs/data.md §3 유실 등급 표 | `sup:far:*`·`sup:rst:*`는 세션·캐시 클러스터 키인데 유실 등급 표에 없다. '새 키는 이 표에 먼저 적는다'는 규칙과 맞지 않는다 | 키 표의 수명대로 읽는다. 유실 등급은 열린 일 101번 |
-| docs/data.md §1 저장소 지도 | 고침(2026-11-02 정합 점검): `q:prio`(대기열)와 `sup:far`(세션·캐시)가 §1의 클러스터 설명에 없었다 | §1의 대기열 행과 세션·캐시 행이 둘을 적는다 |
-| docs/frontend.md §3.12 ↔ §3.8 | 고침(2026-11-02 정합 점검): §3.12 표는 Dexie `peaket-scanner`가 스캔 큐를 담는다고 적었고, §3.8이 스캔 큐를 둔 따로 된 DB `peaket-scanner-queue`의 행이 없었다 | §3.12 표도 `peaket-scanner-queue` 행을 따로 둔다(§3.8과 같다) |
-| docs/data.md §2·docs/observability.md §7 '원문 IP는 두 곳에만' | 고침(2026-11-02 정합 점검): '두 곳에만'이라 적었는데 AWS WAF 로그(원문 IP, 90일)와 증거 버킷(원문 IP가 든 조사 기록)에도 원문 IP가 있었다 | 두 문서 모두 '두 곳'은 서비스가 원문 IP를 적재해 조회하는 저장소이고, AWS WAF 로그(90일)와 증거 묶음에도 원문 IP가 든다고 쓴다 |
-
-정본에 없어 '정본에 없음'으로 둔 것: 법정 접속기록 DB의 표 이름(열린 일 101번), 파트너 뷰(열린 일 101번), `q:{event:E}:elig` 사본을 쓰는 쪽(열린 일 102번), `brz_ops_command`·`brz_ops_case`·`brz_ops_forecast` 세 표의 칸 구분(열린 일 101번), `brz_ref_event`·`brz_ref_seat_map` 두 표의 칸 구분(열린 일 101번).
+| 좌석 키 수명(docs/data.md §3 '좌석·대기열 키 수명') | 소유자가 정한 값은 `bitmap`·`expiry`·`quota`·`ctl`이 회차 종료 + 1일, `s:session`이 세션 종료 + 1일인데, 키 표와 구현은 판매 종료 + 1일과 처음 만료 + 60초다 | 이 사전은 지금 구현의 값을 적었다. 정본도 구현 직전에 한 번 더 맞춘다고 적는다 |
+| 운영 기록 브론즈 표 | 정본은 `brz_ops_command`·`brz_ops_case`·`brz_cost`·`brz_slo_snapshot`도 적지만, `data/clickhouse/bronze`의 이전 파일에는 `brz_ops_forecast`·`brz_ops_fraud_summary`만 있다 | 나머지는 설계에 있는 표로 읽는다 |
