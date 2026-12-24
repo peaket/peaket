@@ -486,7 +486,7 @@ export class FanNotificationWorker {
       headers['list-unsubscribe'] = `<${base}/v1/subscription-opt-outs/${token}>`;
       headers['list-unsubscribe-post'] = 'List-Unsubscribe=One-Click';
       // 머리를 읽지 않는 메일 프로그램에서도 끌 수 있게 본문에 알림 신청 관리(SCR-054) 주소를 보인다(notify §7.4)
-      body = `${body}\n\n알림을 그만 받으려면 알림 신청 관리에서 지워 주세요.\n${base}/my/likes`;
+      body = `${body}\n\n알림을 그만 받으려면 알림 신청 관리에서 지워 주세요.\n${(this.d.publicOrigin ?? 'https://peaket.example').replace(/\/+$/, '')}/my/likes`;
     }
     if (job.kind === 'AD') {
       const base = (this.d.publicApiOrigin ?? 'https://api.peaket.example').replace(/\/+$/, '');
