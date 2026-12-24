@@ -45,6 +45,16 @@ function statementTimedOut(err: unknown): boolean {
   return false;
 }
 
+/**
+ * 탈퇴 회원의 이름·전화는 보존 전용 표에 있다(docs/data.md §6). 예매자 칸을 읽을 때만 두 곳을 이어 한 표처럼 본다.
+ * 서비스 역할은 그 표를 읽지 못하므로 #read가 이 트랜잭션만 보존 읽기 역할로 바꾼다(ADR-0430)
+ */
+const sourceOf = (scope: OrderScope): SQL =>
+  scope.item === 'BUYER_INFO'
+    ? sql`(select o.id, o.account_id, o.booking_no, o.created_at, coalesce(o.buyer_name, r.buyer_name) as buyer_name, coalesce(o.buyer_phone, r.buyer_phone) as buyer_phone
+            from purchase_order o left join retention.order_buyer r on r.order_id = o.id) as orders`
+    : sql`purchase_order`;
+
 interface OrderRow {
   id: string;
   account_id: string;
@@ -71,9 +81,9 @@ export class DrizzleAuthorityOrders implements AuthorityOrderStore {
 
   countOrders(scope: OrderScope, o: AuthorityReadOptions): Promise<number> {
     return this.#read(o, async (tx) => {
-      const [row] = rowsOf<{ n: string | number }>(await tx.execute(sql`select count(*) as n from purchase_order where ${scopeWhere(scope)}`));
+      const [row] = rowsOf<{ n: string | number }>(await tx.execute(sql`select count(*) as n from ${sourceOf(scope)} where ${scopeWhere(scope)}`));
       return Number(row?.n ?? 0);
-    });
+    }, scope);
   }
 
   ordersAfter(scope: OrderScope, after: OrderKey | undefined, limit: number, o: AuthorityReadOptions): Promise<OrderRecord[]> {
@@ -82,7 +92,7 @@ export class DrizzleAuthorityOrders implements AuthorityOrderStore {
       const rows = rowsOf<OrderRow>(
         await tx.execute(sql`
           select id::text as id, account_id::text as account_id, booking_no, ${CREATED_US} as created_us, ${columnsOf(scope)}
-          from purchase_order
+          from ${sourceOf(scope)}
           where ${scopeWhere(scope)} ${keyset}
           order by created_at, id
           limit ${limit}`),
@@ -98,12 +108,16 @@ export class DrizzleAuthorityOrders implements AuthorityOrderStore {
         buyerName: r.buyer_name,
         buyerPhone: r.buyer_phone,
       }));
-    });
+    }, scope);
   }
 
-  async #read<T>(o: AuthorityReadOptions, fn: (tx: DbTransaction) => Promise<T>): Promise<T> {
+  async #read<T>(o: AuthorityReadOptions, fn: (tx: DbTransaction) => Promise<T>, scope?: OrderScope): Promise<T> {
+    const run = async (tx: DbTransaction): Promise<T> => {
+      if (scope?.item === 'BUYER_INFO') await tx.execute(sql`set local role purchase_retention_reader`);
+      return fn(tx);
+    };
     try {
-      return await this.database.transaction(fn, { accessMode: 'read only', statementTimeoutMs: o.statementTimeoutMs });
+      return await this.database.transaction(run, { accessMode: 'read only', statementTimeoutMs: o.statementTimeoutMs });
     } catch (err) {
       if (statementTimedOut(err)) throw new AuthorityReadTimeout();
       throw err;

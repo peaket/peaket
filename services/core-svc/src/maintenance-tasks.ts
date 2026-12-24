@@ -2,8 +2,9 @@
 // 판매 자격 명단 파기(sale-eligibility-purge)와 사본 다시 넘기기(sale-eligibility-copy)다. 정비 역할 연결(PEAKET_MAINTENANCE_DATABASE_URL, 모든 테넌트)을 쓴다.
 // 그 로그인 사용자는 core_maintenance 역할(마이그레이션 0008)에 들어 있어야 한다(리뷰 S7).
 // 사본을 쓰는 쪽은 소유자 결정 대기라 사본 어댑터는 늘 실패하는 어댑터다(지표 sale_eligibility_copy_unwired_total, 일은 실패로 끝나 정비 실패 지표에도 남는다).
-import { type Clock, type Database, type MaintenanceMetrics, type MaintenanceTask, createPlatformLogger, describeDropFailures, dropMonthlyPartitions, ensureMonthlyPartitions, loadPlatformConfig, monthlyPartitionsAhead, recordErasure } from '@peaket/platform';
+import { type Clock, type Database, type MaintenanceMetrics, type MaintenanceTask, createPlatformLogger, describeDropFailures, deleteInBatches, dropMonthlyPartitions, ensureMonthlyPartitions, loadPlatformConfig, monthlyPartitionsAhead, recordErasure } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
+import { purgeFraudAppealNotices, RETENTION_BATCH, withdrawalRetentionTasks } from './withdrawal-retention.js';
 import {
   DrizzleSaleConfigFacts,
   DrizzleSaleConfigMaintenanceStore,
@@ -46,7 +47,7 @@ export interface KopisWiring {
   pause?: KopisPause;
 }
 
-export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-report-retention', 'review-purge-legacy', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-broadcast-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge', 'fraud-appeal-notice-purge'] as const;
+export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-report-retention', 'review-purge-legacy', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-broadcast-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge', 'fraud-appeal-notice-purge', 'withdrawal-separate', 'merch-recipient-retention', 'appeal-body-retention'] as const;
 
 /** 한 문장(한 트랜잭션)에 지우는 줄 수 [가정](docs/devops.md §7.2 '파티션 표'의 나눠 지우기) */
 const PARTNER_INBOX_PURGE_BATCH = 10_000;
@@ -175,9 +176,11 @@ export function coreMaintenanceTasks(
   tasks.push({
     name: 'fraud-appeal-notice-purge',
     when: 'daily',
-    run: async () => void (await database.db.execute(sql`delete from fraud_appeal_notice where purge_after < now()`)),
+    run: (signal) => deleteInBatches(clock, (limit) => purgeFraudAppealNotices(database, clock, limit), { batchSize: RETENTION_BATCH, ignoreWindow: true, ...(signal ? { signal } : {}) }),
   });
   if (o.shop) {
+    // 굿즈 수령인·소명 본문·탈퇴 계정의 알림 정보(docs/data.md §6). 정비 역할에는 그 칸을 열지 않아 서비스 역할로 돈다
+    tasks.push(...withdrawalRetentionTasks(o.shop.database, clock));
     const store = new DrizzleShopOrderStore(o.shop.database, clock);
     const attributes = new ProductAttributesCheck({ store, clock, signals: o.shop.signals, logger });
     const unclaimed = new MerchUnclaimed({ store, payments: o.shop.payments, clock, signals: o.shop.signals, logger });

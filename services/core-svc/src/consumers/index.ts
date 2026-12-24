@@ -149,6 +149,8 @@ export class CoreAccountEventHandler implements KeyedHandler<CoreAccountEvent> {
     private readonly reviews: Pick<ReviewAccountWithdrawnHandler, 'decode' | 'handle'>,
     private readonly wishWithdrawn: Pick<CatalogAccountWithdrawnHandler, 'decode' | 'handle'>,
     private readonly wishMerged: Pick<CatalogAccountMergedHandler, 'decode' | 'handle'>,
+    /** 푸시 구독·알림 신청을 지우고, 보존할 기록을 나중에 옮기게 계정을 적는다 */
+    private readonly leaving?: { handle(accountId: string): Promise<void> },
   ) {}
 
   decode(m: ConsumedMessage): CoreAccountEvent {
@@ -170,8 +172,9 @@ export class CoreAccountEventHandler implements KeyedHandler<CoreAccountEvent> {
       await this.wishMerged.handle(e.merged);
       return;
     }
-    // 후기와 찜은 서로 다른 표라 한 트랜잭션일 수 없다. 둘 다 멱등이라 한쪽이 실패하면 보류 뒤 둘 다 다시 부른다
+    // 후기·찜·알림 정보는 서로 다른 표라 한 트랜잭션일 수 없다. 모두 멱등이라 하나가 실패하면 보류 뒤 모두 다시 부른다
     await this.reviews.handle(e.review);
     await this.wishWithdrawn.handle(e.catalog);
+    await this.leaving?.handle(e.catalog.accountId);
   }
 }

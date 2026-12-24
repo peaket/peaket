@@ -2162,6 +2162,11 @@ export interface WithdrawalDepositCancellations {
 }
 
 /** 탈퇴 참여자 지표(payment §4.1 '지표·로그'). 던지지 않는다 */
+/** 탈퇴를 마친 계정 목록. 정비 일이 이 계정의 예매자 이름·연락처를 보존 전용 표로 옮긴다(docs/data.md §6) */
+export interface WithdrawnAccounts {
+  add(accountId: string): Promise<void>;
+}
+
 export interface WithdrawalParticipantSignals {
   /** purchase_withdrawal_participant_total{state}(done·pending·error) */
   participant(state: 'done' | 'pending' | 'error'): void;

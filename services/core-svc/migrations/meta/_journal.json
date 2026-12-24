@@ -652,6 +652,13 @@
       "when": 1796000000045,
       "tag": "0099_fraud_appeal_notice",
       "breakpoints": true
+    },
+    {
+      "idx": 103,
+      "version": "7",
+      "when": 1796000000103,
+      "tag": "0103_retention_schema",
+      "breakpoints": true
     }
   ]
 }

@@ -488,6 +488,7 @@ export {
 } from './application/process-account-withdrawal.js';
 export { QuoteAccountWithdrawal, type QuoteAccountWithdrawalDeps } from './application/quote-account-withdrawal.js';
 export { DrizzleWithdrawalOrders } from './adapters/db/drizzle-withdrawal-orders.js';
+export { DrizzleOrderBuyerRetention, orderBuyerRetentionTasks } from './adapters/db/drizzle-order-buyer-retention.js';
 export {
   type AccountMergeReads,
   MERGE_BLOCKS_PER_REASON_MAX,

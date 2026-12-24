@@ -3,6 +3,7 @@
 // 듣기 시작한 뒤 Kafka 소비자(탈퇴 사건의 후기 파기와 16분 뒤 다시 정리, W7-audit COV2-06·ADR-0278, docs/streaming.md §2.6 'core-svc 소비자')를 켠다. 브로커 주소(PEAKET_KAFKA_BROKERS)가 없으면
 // local·ci만 경고 한 줄로 소비자 없이 뜨고 그 밖의 환경은 시작하지 않는다. 소비자를 켜지 못하면 오류 한 줄 뒤 SIGTERM과 같은 차례로 끝내고 종료 코드 1을 둔다.
 import { fileURLToPath } from 'node:url';
+import { WithdrawalRetention } from './withdrawal-retention.js';
 import { assertInternalGrpcToken, createDatabase, createExternalHttpClient, createHotRedis, createService, errorSummary, loadLogPseudonymizer, loadPlatformConfig, reauthJtiStoreFromEnv, type StartedGrpcServer, type SettingsStore, systemClock } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { type GrpcServiceBinding, startGrpcServer } from './grpc-server.js';
@@ -706,6 +707,7 @@ else {
         new ReviewAccountWithdrawnHandler(consumerReviews, undefined, { logger: service.logger }),
         new CatalogAccountWithdrawnHandler(new WishLifecycle(new DrizzleCatalogRepository(consumerDatabase, consumerDatabase, systemClock)), { logger: service.logger }),
         new CatalogAccountMergedHandler(new WishLifecycle(new DrizzleCatalogRepository(consumerDatabase, consumerDatabase, systemClock)), { logger: service.logger }),
+        new WithdrawalRetention(consumerDatabase, systemClock),
       ),
       saleChanged: new CoreEventSaleChangedHandler(new DrizzleEventSaleStateStore(consumerDatabase), undefined, {
         logger: service.logger,

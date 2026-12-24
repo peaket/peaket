@@ -1,4 +1,4 @@
-// V-T32 파기 기록에서 다시 지우기까지 끝에서 끝(ADR-0555, FR-044, RB-10). 실제 PostgreSQL 18에서 네 서비스의 실제 파기 코드가 지우고 적으면,
+// V-T32 파기 기록에서 다시 지우기까지 끝에서 끝(ADR-0555, FR-044, RB-10). 실제 PostgreSQL 18에서 다섯 서비스의 실제 파기 코드가 지우고 적으면,
 // 그 기록만으로 파기 전 사본(백업을 되살린 DB)을 다시 지웠을 때 살아 있는 DB와 같아지는지 본다.
 // 되살린 DB는 파기 전에 뜬 사본(CREATE DATABASE … TEMPLATE)이다. 실제 시점 복원은 loadtest/gameday-pitr.mjs가 한다.
 import 'reflect-metadata';
@@ -10,14 +10,18 @@ import { createDatabase, DATA_ERASED_TOPIC, type Database, ensureMonthlyPartitio
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../../core-svc/scripts/migrate.mjs';
 import { coreMaintenanceTasks } from '../../core-svc/src/maintenance-tasks.js';
+import { purgeFraudAppealNotices, WithdrawalRetention, withdrawalRetentionTasks } from '../../core-svc/src/withdrawal-retention.js';
 import { DrizzleCatalogRepository } from '../../core-svc/src/modules/catalog/adapters/db/drizzle-catalog-repository.js';
 import { DrizzleReviewStore } from '../../core-svc/src/modules/review/adapters/db/drizzle-review-store.js';
 import { migrateIdentity } from '../../identity-svc/scripts/migrate.mjs';
 import { DrizzleSessionStore } from '../../identity-svc/src/modules/session/adapters/db/drizzle-session-store.js';
 import { completeWithdrawal } from '../../identity-svc/src/modules/session/application/withdraw-account.js';
 import { DrizzleVerificationStore } from '../../identity-svc/src/modules/verification/adapters/db/drizzle-verification-store.js';
+import { seedRow } from '../../../packages/platform/test-int/seed-row.js';
 import { migratePayment } from '../../payment-svc/scripts/migrate.mjs';
 import { paymentRetentionTasks } from '../../payment-svc/src/maintenance-tasks.js';
+import { migratePurchase } from '../../purchase-svc/scripts/migrate.mjs';
+import { DrizzleOrderBuyerRetention, orderBuyerRetentionTasks } from '../../purchase-svc/src/modules/booking/adapters/db/drizzle-order-buyer-retention.js';
 import { migrateTicket } from '../../ticket-svc/scripts/migrate.mjs';
 import { DrizzleTransferStore } from '../../ticket-svc/src/modules/ticket/adapters/db/drizzle-transfer-store.js';
 import { migrateOps } from '../scripts/migrate.mjs';
@@ -37,7 +41,7 @@ const KEPT = randomUUID();
 const EMAIL = 'gone-person@example.com';
 const APPROVED = { requestedBy: randomUUID(), approvedBy: randomUUID() };
 
-const SERVICES = { 'identity-svc': migrateIdentity, 'core-svc': migrateCore, 'payment-svc': migratePayment, 'ticket-svc': migrateTicket };
+const SERVICES = { 'identity-svc': migrateIdentity, 'core-svc': migrateCore, 'payment-svc': migratePayment, 'purchase-svc': migratePurchase, 'ticket-svc': migrateTicket };
 type Service = keyof typeof SERVICES;
 const services = Object.keys(SERVICES) as Service[];
 const dbName = (s: Service) => s.replace('-svc', '');
@@ -53,48 +57,61 @@ const restored = {} as Record<Service, Database>;
 const urlOf = (name: string) => pg.url.replace(/\/peaket$/, `/${name}`);
 const open = (name: string) => createDatabase({ url: urlOf(name), applicationName: `erasure-it-${name}`, max: 4 });
 
-/** NOT NULL인데 기본값이 없는 칸을 뜻 없는 값으로 채워 넣는다. 뜻이 있는 칸은 부르는 쪽이 준다 */
-async function seed(db: Database, table: string, values: Record<string, unknown>): Promise<void> {
-  const [schema, name] = table.includes('.') ? table.split('.') : ['public', table];
-  const { rows } = await db.pool.query<{ column_name: string; data_type: string }>(
-    `select column_name, data_type from information_schema.columns where table_schema = $1 and table_name = $2 and is_nullable = 'NO' and column_default is null and is_generated = 'NEVER'`,
-    [schema, name],
-  );
-  // 정해진 값만 받는 칸은 검사 제약의 첫 값을 넣는다
-  const checks = await db.pool.query<{ def: string }>(`select pg_get_constraintdef(oid) as def from pg_constraint where contype = 'c' and conrelid = $1::regclass`, [table]);
-  const allowed = new Map(checks.rows.flatMap((c) => [...c.def.matchAll(/\(?(\w+) = (?:ANY \(ARRAY\[)?'([^']+)'/g)].map((m) => [m[1]!, m[2]!] as const)).reverse());
-  const filler = (type: string): unknown => (type === 'uuid' ? randomUUID() : type.startsWith('timestamp') ? ago(10) : /int|numeric/.test(type) ? 1 : type === 'boolean' ? false : type === 'bytea' ? Buffer.from(randomUUID()) : type.startsWith('json') ? '{}' : `x-${randomUUID()}`);
-  const row: Record<string, unknown> = { ...Object.fromEntries(rows.map((r) => [r.column_name, allowed.get(r.column_name) ?? filler(r.data_type)])), ...values };
-  const columns = Object.keys(row);
-  await db.pool.query(`insert into ${table} (${columns.map((c) => `"${c}"`).join(',')}) values (${columns.map((_, i) => `$${i + 1}`).join(',')})`, Object.values(row));
+/** 주문과 그 상태의 이력은 한 트랜잭션이어야 한다(order_status_has_event) */
+async function seedOrder(db: Database, o: { id: string; account_id: string; status: string; created_at: Date }): Promise<void> {
+  const client = await db.pool.connect();
+  try {
+    await client.query('begin');
+    await seedRow({ pool: client }, 'purchase_order', { ...o, event_seq: 1, buyer_name: '홍길동', buyer_phone: '+821000000003' });
+    await seedRow({ pool: client }, 'order_event', { order_id: o.id, seq: 1, to_status: o.status, occurred_at: o.created_at });
+    await client.query('commit');
+  } finally {
+    client.release();
+  }
 }
 
 async function seedPerson(accountId: string, email: string): Promise<void> {
   const i = live['identity-svc'];
   const sessionId = uuidv7(clock);
-  await seed(i, 'account', { id: accountId, status: 'ACTIVE', email, email_verified: true, nickname: email.slice(0, 5), nickname_key: email, phone: '+821000000000', member_code: email.slice(0, 8), saved_booker_name: '홍길동', saved_booker_phone: '+821000000001' });
-  await seed(i, 'account_provider', { account_id: accountId, provider: 'kakao' });
+  await seedRow(i, 'account', { id: accountId, status: 'ACTIVE', email, email_verified: true, nickname: email.slice(0, 5), nickname_key: email, phone: '+821000000000', member_code: email.slice(0, 8), saved_booker_name: '홍길동', saved_booker_phone: '+821000000001' });
+  await seedRow(i, 'account_provider', { account_id: accountId, provider: 'kakao' });
   const deviceId = randomUUID();
-  await seed(i, 'device', { id: deviceId, account_id: accountId });
-  await seed(i, 'session', { id: sessionId, account_id: accountId, device_id: deviceId, device_label: 'Chrome · Windows' });
-  await seed(i, 'refresh_token_hash', { session_id: sessionId });
-  await seed(i, 'consent', { account_id: accountId, kind: 'TERMS' });
-  await seed(i, 'account_merge', { primary_account_id: accountId, merged_account_id: accountId });
-  await seed(i, 'identity_verification', { account_id: accountId, verified_at: ago(100) });
-  await seed(i, 'verification_attempt', { account_id: accountId, purpose: 'FIRST', status: 'VERIFIED' });
-  await seed(i, 'verification_attempt', { account_id: accountId, purpose: 'FIRST', status: 'UNDER_14' });
+  await seedRow(i, 'device', { id: deviceId, account_id: accountId });
+  await seedRow(i, 'session', { id: sessionId, account_id: accountId, device_id: deviceId, device_label: 'Chrome · Windows' });
+  await seedRow(i, 'refresh_token_hash', { session_id: sessionId });
+  await seedRow(i, 'consent', { account_id: accountId, kind: 'TERMS' });
+  await seedRow(i, 'account_merge', { primary_account_id: accountId, merged_account_id: accountId });
+  await seedRow(i, 'identity_verification', { account_id: accountId, verified_at: ago(100) });
+  await seedRow(i, 'verification_attempt', { account_id: accountId, purpose: 'FIRST', status: 'VERIFIED' });
+  await seedRow(i, 'verification_attempt', { account_id: accountId, purpose: 'FIRST', status: 'UNDER_14' });
 
   const c = live['core-svc'];
   const reviewId = randomUUID();
-  await seed(c, 'review', { id: reviewId, account_id: accountId, body: `${email} 후기`, rating: 5, content_fingerprint: 'f', author_display: '홍**' });
-  await seed(c, 'review_image', { account_id: accountId, status: 'READY' });
+  await seedRow(c, 'review', { id: reviewId, account_id: accountId, body: `${email} 후기`, rating: 5, content_fingerprint: 'f', author_display: '홍**' });
+  await seedRow(c, 'review_image', { account_id: accountId, status: 'READY' });
+  await seedRow(c, 'push_subscription', { account_id: accountId });
+  await seedRow(c, 'notification_subscription', { account_id: accountId });
+  const recipient = { status: 'PAID', fulfillment: 'DELIVERY', recipient_name: '홍길동', recipient_phone: '+821000000002', delivery_address: '서울시 어딘가 1' };
+  for (const years of [1, 6]) {
+    const orderId = uuidv7(clock);
+    await seedRow(c, 'merch_order', { id: orderId, account_id: accountId, ordered_at: ago(years * 366), ...recipient });
+    await seedRow(c, 'merch_order_item', { order_id: orderId, status: 'DELIVERED', fulfillment: 'DELIVERY', shipped_at: ago(years * 366 - 1), delivered_at: ago(years * 366 - 2), statement_id: randomUUID() });
+    await seedRow(c, 'appeal', { account_id: accountId, body: `${email} 소명`, status: 'DECIDED', decided_at: ago(years * 366) });
+  }
+  await seedRow(c, 'fraud_appeal_notice', { account_id: accountId, purge_after: ago(1) });
+  for (const years of [1, 6]) {
+    const at = ago(years * 366);
+    const orderId = uuidv7(fakeClock({ now: at.getTime() }));
+    await seedOrder(live['purchase-svc'], { id: orderId, account_id: accountId, status: 'CONFIRMED', created_at: at });
+  }
 }
 
 /** 목록에 있는 표 전체. 되살린 뒤 다시 지운 DB와 살아 있는 DB를 견준다 */
 async function contentOf(db: Database, service: Service): Promise<Record<string, unknown[]>> {
   const out: Record<string, unknown[]> = {};
   const tables = new Set(Object.values(ERASURE_TARGETS[service]!).flatMap((t) => t.steps.map((s) => s.table)));
-  if (service === 'identity-svc') tables.add('retention.verification_record');
+  const kept = await db.pool.query<{ name: string }>(`select 'retention.' || relname as name from pg_class where relnamespace = to_regnamespace('retention') and relkind = 'r' and relname not in ('withdrawn_account', 'record_hold', 'order_hold')`);
+  for (const r of kept.rows) tables.add(r.name);
   for (const t of [...tables].sort()) out[t] = (await db.pool.query<{ j: unknown }>(`select to_jsonb(t) as j from ${t} t order by to_jsonb(t)::text`)).rows.map((r) => r.j);
   return out;
 }
@@ -118,17 +135,17 @@ beforeAll(async () => {
   // 1) 개인정보를 넣는다: 탈퇴할 사람과 남을 사람, 보존이 끝난 것과 남은 것
   await seedPerson(GONE, EMAIL);
   await seedPerson(KEPT, 'kept-person@example.com');
-  await seed(live['identity-svc'], 'retention.verification_record', { account_id: randomUUID(), delete_at: ago(1) });
-  await seed(live['identity-svc'], 'retention.verification_record', { account_id: randomUUID(), delete_at: ago(-1) });
-  for (const purgeAt of [ago(1), ago(-1)]) await seed(live['core-svc'], 'content_report', { status: 'RESOLVED', category: 'SPAM', detail: '신고 내용', purge_at: purgeAt });
+  await seedRow(live['identity-svc'], 'retention.verification_record', { account_id: randomUUID(), delete_at: ago(1) });
+  await seedRow(live['identity-svc'], 'retention.verification_record', { account_id: randomUUID(), delete_at: ago(-1) });
+  for (const purgeAt of [ago(1), ago(-1)]) await seedRow(live['core-svc'], 'content_report', { status: 'RESOLVED', category: 'SPAM', detail: '신고 내용', purge_at: purgeAt });
   await ensureMonthlyPartitions(live['core-svc'], fakeClock({ now: NOW - 200 * DAY }), { table: 'notification_delivery', key: 'timestamptz' });
   const oldPayment = uuidv7(fakeClock({ now: NOW - 6 * 366 * DAY }));
   for (const id of [oldPayment, uuidv7(clock)]) {
-    await seed(live['payment-svc'], 'payment', { id, event_id: randomUUID(), pg: 'SIMULATOR', status: 'APPROVED', approved_at: ago(1), attempt_no: 1 });
-    await seed(live['payment-svc'], 'payment_event', { payment_id: id, type: 'APPROVED' });
+    await seedRow(live['payment-svc'], 'payment', { id, event_id: randomUUID(), pg: 'SIMULATOR', status: 'APPROVED', approved_at: ago(1), attempt_no: 1 });
+    await seedRow(live['payment-svc'], 'payment_event', { payment_id: id, type: 'APPROVED' });
   }
-  for (const [accountId, days] of [[GONE, 40], [GONE, 35], [KEPT, 1]] as const) await seed(live['ticket-svc'], 'transfer_withdrawal_run', { account_id: accountId, state: 'DONE', created_at: ago(days) });
-  for (const days of [8, 1]) await seed(live['ticket-svc'], 'transfer_notice', { type: 'TRANSFER_OFFERED', party: 'SENDER', sent_at: ago(days) });
+  for (const [accountId, days] of [[GONE, 40], [GONE, 35], [KEPT, 1]] as const) await seedRow(live['ticket-svc'], 'transfer_withdrawal_run', { account_id: accountId, state: 'DONE', created_at: ago(days) });
+  for (const days of [8, 1]) await seedRow(live['ticket-svc'], 'transfer_notice', { type: 'TRANSFER_OFFERED', party: 'SENDER', sent_at: ago(days) });
 
   // 2) 백업: 파기 전 사본. 템플릿으로 쓰려면 붙은 연결이 없어야 한다
   for (const s of services) {
@@ -150,6 +167,12 @@ beforeAll(async () => {
   await new DrizzleCatalogRepository(core, core, clock).purgeWishes(GONE);
   await reviews.purgeExpiredReports(NOW, 100);
   await coreMaintenanceTasks(core, clock, { PEAKET_ENV: 'local' }).tasks.find((t) => t.name === 'notification-delivery-purge')!.run();
+  const leaving = new WithdrawalRetention(core, clock);
+  await leaving.handle(GONE);
+  for (const t of withdrawalRetentionTasks(core, clock)) await t.run();
+  await purgeFraudAppealNotices(core, clock, 100);
+  await new DrizzleOrderBuyerRetention(live['purchase-svc'], clock).add(GONE);
+  for (const t of orderBuyerRetentionTasks(live['purchase-svc'], clock)) await t.run();
   await paymentRetentionTasks(live['payment-svc'], clock, maintenanceMetrics(new PlatformMetrics('t').registry, 'payment-svc'))[0]!.run();
   const transfers = new DrizzleTransferStore({ database: live['ticket-svc'], clock });
   await transfers.purgeWithdrawalRuns(NOW - 30 * DAY);
@@ -248,7 +271,7 @@ describe('V-T32 파기 기록과 다시 지우기(실제 DB)', () => {
     expect(await check([store])).toEqual({ notErased: [], notRecorded: [] });
 
     const verification = records.find((r) => r.target === 'verification')!;
-    await seed(db, 'identity_verification', { account_id: GONE });
+    await seedRow(db, 'identity_verification', { account_id: GONE });
     expect(await check([store])).toEqual({ notErased: [verification.eventKey], notRecorded: [] });
     await db.pool.query('delete from identity_verification where account_id = $1', [GONE]);
 

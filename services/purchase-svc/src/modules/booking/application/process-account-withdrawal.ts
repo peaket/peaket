@@ -16,6 +16,7 @@ import {
   type WithdrawalParticipantLogger,
   type WithdrawalParticipantSignals,
   type WithdrawalTickets,
+  type WithdrawnAccounts,
 } from '../domain/ports.js';
 
 /** 결제 결과를 기다리는 주문 상태(ADR-0284 결정 6). CREATED는 탈퇴 전 액세스 토큰으로 결제를 시작할 수 있어 끝날 때까지 센다 */
@@ -67,6 +68,8 @@ export interface ProcessAccountWithdrawalDeps {
    * DB·판매 설정에 닿지 못하면 WithdrawalOrdersUnavailable을 던진다(gRPC UNAVAILABLE)
    */
   tickets?: WithdrawalTickets;
+  /** 끝난 계정을 적어 예매자 정보를 보존 전용 표로 옮기게 한다. 적지 못하면 DONE으로 답하지 않는다 */
+  withdrawn?: WithdrawnAccounts;
   signals?: WithdrawalParticipantSignals;
   log?: WithdrawalParticipantLogger;
 }
@@ -161,6 +164,14 @@ export class ProcessAccountWithdrawal {
     if (depositOrdersPending > 0) reasons.push('DEPOSIT_CANCEL_PENDING');
     if (unusedTicketsPending > 0) reasons.push('TICKET_REFUND_PENDING');
     const state = reasons.length === 0 ? 'DONE' : 'PENDING';
+    if (state === 'DONE' && this.d.withdrawn) {
+      try {
+        await this.d.withdrawn.add(i.accountId);
+      } catch (e) {
+        this.d.signals?.participant('error');
+        throw new WithdrawalOrdersUnavailable(e);
+      }
+    }
     this.d.signals?.participant(state === 'DONE' ? 'done' : 'pending');
     return { state, reasons, paymentPendingOrders, depositOrdersCancelled, depositOrdersPending, unusedTicketsCancelled, unusedTicketsPending };
   }

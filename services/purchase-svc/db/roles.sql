@@ -45,6 +45,14 @@ GRANT SELECT, INSERT, UPDATE, DELETE ON "ticket_void_job" TO "purchase_app";
 GRANT USAGE ON SEQUENCE "outbox_seq" TO "purchase_app";
 -- 앱이 쓰지 않는 표: peaket_migration(마이그레이션 실행기), stat_snapshot(정비 역할만 통계 스냅샷을 넣고 지운다)
 
+-- 보존 전용 스키마: 앱은 넣고 기한 뒤 지우기만 한다. 옮긴 이름·연락처는 읽지 못한다(docs/data.md §6).
+-- 수사기관 자료 추출만 그 트랜잭션에서 읽는 역할로 바꾼다(SET LOCAL ROLE). 물려받지 않으므로 다른 질의는 읽지 못한다.
+GRANT USAGE ON SCHEMA "retention" TO "purchase_app";
+GRANT SELECT ("order_id", "delete_at"), INSERT, DELETE ON "retention"."order_buyer" TO "purchase_app";
+GRANT SELECT, INSERT, DELETE ON "retention"."withdrawn_account" TO "purchase_app";
+GRANT SELECT ON "retention"."order_hold" TO "purchase_app";
+GRANT "purchase_retention_reader" TO "purchase_app" WITH INHERIT FALSE, SET TRUE;
+
 GRANT SELECT ON outbox TO "purchase_outbox_relay";
 GRANT UPDATE (sent_at) ON outbox TO "purchase_outbox_relay";
 REVOKE UPDATE, DELETE ON order_event FROM "purchase_app";
