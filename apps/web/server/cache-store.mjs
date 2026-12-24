@@ -205,8 +205,8 @@ export function createCacheStore({
     const run = settleWithin(p, CONNECT_TIMEOUT_MS).then((r) => {
       connecting = null;
       if (r !== TIMED_OUT && r.ok && r.value && !closed) {
+        // 붙은 것만으로 실패 셈을 지우지 않는다. 명령이 한 번 성공해야 지운다(아래 exec)
         current = r.value;
-        failures = 0;
         current.on?.('error', () => {});
         return current;
       }
@@ -226,8 +226,9 @@ export function createCacheStore({
     stats.consecutiveTimeouts = 0;
     current = null;
     discard(c);
-    // 버린 뒤 첫 다시 붙기는 바로 한다(실패가 이어지면 ⓓ 간격)
-    nextAttemptAt = now();
+    // 버린 뒤 첫 다시 붙기는 바로 한다. 붙기는 되는데 CLUSTERDOWN·READONLY·LOADING이 이어지면 ⓓ 간격으로 늘린다(W7L2-K12)
+    nextAttemptAt = failures === 0 ? now() : now() + Math.min(RECONNECT_BASE_MS * 2 ** (failures - 1), RECONNECT_MAX_MS);
+    failures += 1;
     log('reset', `공유 캐시 연결을 버리고 다시 붙는다: 까닭 ${reason}, 버린 연결 ${stats.resets}, 연결 시도 ${stats.connectAttempts}, 버린 쓰기 ${stats.droppedWrites}`);
   };
   /** 지금 쓸 연결. 없으면 (간격이 지났을 때) 한 번만 붙기 시작하고 기다리지 않는다 */
@@ -258,6 +259,7 @@ export function createCacheStore({
     const r = await settleWithin(p, timeoutMs);
     if (r !== TIMED_OUT && r.ok) {
       stats.consecutiveTimeouts = 0;
+      failures = 0;
       return r.value;
     }
     if (r === TIMED_OUT || r.error instanceof TimeoutError) {

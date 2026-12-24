@@ -1004,16 +1004,44 @@ test('HOT-390 W7L2-K2 회복 로그는 1분에 한 번이고 주소·비밀번�
     assert.equal(store.stats().resets, before + 1, `${Date.now()}ms에 연결을 버리지 않았다`);
   };
   await resetAt();
-  mock.timers.tick(59_999);
+  // 다시 붙기 간격(50ms부터)이 지난 뒤 정확히 60,000ms에 세 번째로 버리게 시각을 고른다
+  mock.timers.tick(59_900);
   await resetAt();
-  assert.equal(out.length, 1, `59,999ms 안의 두 번이 로그 ${out.length}줄`);
-  mock.timers.tick(1);
+  assert.equal(out.length, 1, `59,900ms 안의 두 번이 로그 ${out.length}줄`);
+  mock.timers.tick(100);
   await resetAt();
   assert.equal(out.length, 2, '60,000ms에 2줄째가 없다');
   for (const l of out) {
     assert.doesNotMatch(l, /cache-0\.internal/, '로그에 호스트가 있다');
     assert.doesNotMatch(l, /s3cr3t-pw/, '로그에 비밀번호가 있다');
   }
+});
+
+test('HOT-390 W7L2-K12 붙기는 되는데 CLUSTERDOWN이 이어지면 다시 붙는 간격이 늘고, 명령이 성공하면 처음 간격으로 돌아온다', async () => {
+  mock.timers.enable({ apis: ['setTimeout', 'Date'], now: 0 });
+  const c = fakeCluster();
+  c.state.mode = 'error';
+  c.state.error = replyError('CLUSTERDOWN The cluster is down');
+  const store = createCacheStore({ urls: [CRED_URL], connect: () => Promise.resolve(c.client), logger: lines().logger, timeoutMs: 250, maxTtlSeconds: 3_600 });
+  const run = async (ms) => {
+    const before = store.stats().connectAttempts;
+    for (let t = 0; t < ms; t += 10) {
+      mock.timers.tick(10);
+      await store.getEntry('data', 'k');
+      await flush();
+    }
+    return store.stats().connectAttempts - before;
+  };
+  // 간격이 늘지 않으면 1초에 100번 가까이 붙는다(50 → 100 → 200 → 400ms …)
+  const first = await run(1_000);
+  assert.ok(first >= 3 && first <= 8, `첫 1초에 ${first}번 붙었다`);
+  const later = await run(1_000);
+  assert.ok(later <= first, `다음 1초에 ${later}번 붙었다`);
+  c.state.mode = 'ok';
+  await run(10_000);
+  const resets = store.stats().resets;
+  await store.getEntry('data', 'k');
+  assert.equal(store.stats().resets, resets, '성한 연결을 버렸다');
 });
 
 test('HOT-390 W7L2-K1 시작 주소는 쉼표로 나눈 하나 이상이고 빈칸은 뺀다', () => {
