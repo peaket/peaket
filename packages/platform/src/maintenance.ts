@@ -13,7 +13,7 @@ import type { LeaderState } from './outbox-relay.js';
 import { realSleep } from './outbox-relay.js';
 import { analyzeTable, dropMonthlyPartitions, ensureMonthlyPartitions, monthlyPartitionsAhead, type MonthlyPartition, type MonthlyPartitionSpec } from './partitions.js';
 import { queryErrorInfo } from './request-log.js';
-import { deleteExpiredRows, reindexBloatedIndexes, retentionOverdueSeconds, type RetentionResult, type RetentionSpec } from './retention.js';
+import { type BatchDeleteOptions, deleteExpiredRows, reindexBloatedIndexes, retentionOverdueSeconds, type RetentionResult, type RetentionSpec } from './retention.js';
 import { takeStatSnapshot } from './stat-snapshot.js';
 
 export const MAINTENANCE_DEFAULTS = { everyMs: 600_000 } as const;
@@ -238,7 +238,7 @@ export function monthlyPartitionTasks(database: Database, clock: Clock, spec: Mo
 }
 
 /** 나누지 않는 표 하나의 보존 나눠 지우기(정비 시간). 다 못 지우면 실패로 남겨 다음 깨어남에 이어 한다 */
-export function retentionTask(database: Database, clock: Clock, spec: RetentionSpec, o: { guard?: () => Promise<string | undefined>; metrics?: MaintenanceMetrics; batchSize?: number } = {}): MaintenanceTask {
+export function retentionTask(database: Database, clock: Clock, spec: RetentionSpec, o: { guard?: () => Promise<string | undefined>; metrics?: MaintenanceMetrics; batchSize?: number; onDeleted?: BatchDeleteOptions['onDeleted'] } = {}): MaintenanceTask {
   return {
     name: `${spec.table}-retention`,
     when: 'window',
@@ -246,7 +246,7 @@ export function retentionTask(database: Database, clock: Clock, spec: RetentionS
       const labels = { service: o.metrics?.service ?? '', table: spec.table };
       let r: RetentionResult;
       try {
-        r = await deleteExpiredRows(database, clock, spec, { guard: o.guard, batchSize: o.batchSize, signal });
+        r = await deleteExpiredRows(database, clock, spec, { guard: o.guard, batchSize: o.batchSize, signal, ...(o.onDeleted ? { onDeleted: o.onDeleted } : {}) });
       } catch (err) {
         // DB 오류로 끝나면 미완료를 먼저 남긴다. overdue는 best effort로 재되 원래 오류를 가리지 않는다
         if (o.metrics) {

@@ -413,13 +413,13 @@ mskIam:
           action: sts:AssumeRole
         permissions:
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
-            resources: [cluster:trade-control, topic:audit.data-accessed, topic:ops.command-events, topic:support.cases-requested, group:peaket.ops-svc.<env>, group:peaket.ops-svc-data-access.<env>]
+            resources: [cluster:trade-control, topic:audit.data-accessed, topic:audit.data-erased, topic:ops.command-events, topic:support.cases-requested, group:peaket.ops-svc.<env>, group:peaket.ops-svc-data-access.<env>, group:peaket.ops-svc-data-erasure.<env>]
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
             resources: [cluster:trade-control, topic:control.settings, topic:control.sessions-terminated, group:ops-svc-<pod>.control.settings, group:ops-svc-<pod>.control.sessions-terminated]
       sessionName: ops-svc-<env>
       writeTopics: []
-      readTopics: [audit.data-accessed, ops.command-events, support.cases-requested, control.settings, control.sessions-terminated]
-      consumerGroups: [peaket.ops-svc-data-access.<env>, peaket.ops-svc.<env>, ops-svc-<pod>.control.settings, ops-svc-<pod>.control.sessions-terminated]
+      readTopics: [audit.data-accessed, audit.data-erased, ops.command-events, support.cases-requested, control.settings, control.sessions-terminated]
+      consumerGroups: [peaket.ops-svc-data-access.<env>, peaket.ops-svc-data-erasure.<env>, peaket.ops-svc.<env>, ops-svc-<pod>.control.settings, ops-svc-<pod>.control.sessions-terminated]
     - name: trust-svc
       kind: api
       podIdentityRole:
@@ -536,11 +536,11 @@ mskIam:
           action: sts:AssumeRole
         permissions:
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:WriteData, kafka-cluster:WriteDataIdempotently]
-            resources: [cluster:trade-control, topic:audit.data-accessed, topic:support.cases-requested]
+            resources: [cluster:trade-control, topic:audit.data-accessed, topic:audit.data-erased, topic:support.cases-requested]
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
             resources: [cluster:trade-control, topic:control.settings, group:core-svc-<pod>.control.settings]
       sessionName: core-svc-outbox-relay-<env>
-      writeTopics: [audit.data-accessed, support.cases-requested]
+      writeTopics: [audit.data-accessed, audit.data-erased, support.cases-requested]
       readTopics: [control.settings]
       consumerGroups: [core-svc-<pod>.control.settings]
     - name: identity-svc-outbox-relay
@@ -555,9 +555,9 @@ mskIam:
           action: sts:AssumeRole
         permissions:
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:WriteData, kafka-cluster:WriteDataIdempotently]
-            resources: [cluster:trade-control, topic:identity.accounts-merged, topic:identity.accounts-withdrawn, topic:identity.login-methods-changed, topic:identity.new-device-logins, topic:control.sessions-terminated]
+            resources: [cluster:trade-control, topic:audit.data-erased, topic:identity.accounts-merged, topic:identity.accounts-withdrawn, topic:identity.login-methods-changed, topic:identity.new-device-logins, topic:control.sessions-terminated]
       sessionName: identity-svc-outbox-relay-<env>
-      writeTopics: [identity.accounts-merged, identity.accounts-withdrawn, identity.login-methods-changed, identity.new-device-logins, control.sessions-terminated]
+      writeTopics: [audit.data-erased, identity.accounts-merged, identity.accounts-withdrawn, identity.login-methods-changed, identity.new-device-logins, control.sessions-terminated]
       readTopics: []
       consumerGroups: []
     - name: ops-svc-outbox-relay
@@ -589,9 +589,9 @@ mskIam:
           action: sts:AssumeRole
         permissions:
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:WriteData, kafka-cluster:WriteDataIdempotently]
-            resources: [cluster:trade-control, topic:trade.payments, topic:trade.settlements]
+            resources: [cluster:trade-control, topic:audit.data-erased, topic:trade.payments, topic:trade.settlements]
       sessionName: payment-svc-outbox-relay-<env>
-      writeTopics: [trade.payments, trade.settlements]
+      writeTopics: [audit.data-erased, trade.payments, trade.settlements]
       readTopics: []
       consumerGroups: []
     - name: ticket-svc-outbox-relay
@@ -606,9 +606,9 @@ mskIam:
           action: sts:AssumeRole
         permissions:
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:WriteData, kafka-cluster:WriteDataIdempotently]
-            resources: [cluster:trade-control, topic:trade.tickets]
+            resources: [cluster:trade-control, topic:audit.data-erased, topic:trade.tickets]
       sessionName: ticket-svc-outbox-relay-<env>
-      writeTopics: [trade.tickets]
+      writeTopics: [audit.data-erased, trade.tickets]
       readTopics: []
       consumerGroups: []
     - name: ops-svc-bot-sample

@@ -223,10 +223,12 @@ workloads:
           resources:
             - cluster:trade-control
             - topic:audit.data-accessed
+            - topic:audit.data-erased
             - topic:ops.command-events
             - topic:support.cases-requested
             - group:peaket.ops-svc.<env>
             - group:peaket.ops-svc-data-access.<env>
+            - group:peaket.ops-svc-data-erasure.<env>
         - actions:
             - kafka-cluster:Connect
             - kafka-cluster:DescribeTopic
@@ -243,12 +245,14 @@ workloads:
     writeTopics: []
     readTopics:
       - audit.data-accessed
+      - audit.data-erased
       - ops.command-events
       - support.cases-requested
       - control.settings
       - control.sessions-terminated
     consumerGroups:
       - peaket.ops-svc-data-access.<env>
+      - peaket.ops-svc-data-erasure.<env>
       - peaket.ops-svc.<env>
       - ops-svc-<pod>.control.settings
       - ops-svc-<pod>.control.sessions-terminated
@@ -463,6 +467,7 @@ workloads:
           resources:
             - cluster:trade-control
             - topic:audit.data-accessed
+            - topic:audit.data-erased
             - topic:support.cases-requested
         - actions:
             - kafka-cluster:Connect
@@ -477,6 +482,7 @@ workloads:
     sessionName: core-svc-outbox-relay-<env>
     writeTopics:
       - audit.data-accessed
+      - audit.data-erased
       - support.cases-requested
     readTopics:
       - control.settings
@@ -500,6 +506,7 @@ workloads:
             - kafka-cluster:WriteDataIdempotently
           resources:
             - cluster:trade-control
+            - topic:audit.data-erased
             - topic:identity.accounts-merged
             - topic:identity.accounts-withdrawn
             - topic:identity.login-methods-changed
@@ -507,6 +514,7 @@ workloads:
             - topic:control.sessions-terminated
     sessionName: identity-svc-outbox-relay-<env>
     writeTopics:
+      - audit.data-erased
       - identity.accounts-merged
       - identity.accounts-withdrawn
       - identity.login-methods-changed
@@ -558,10 +566,12 @@ workloads:
             - kafka-cluster:WriteDataIdempotently
           resources:
             - cluster:trade-control
+            - topic:audit.data-erased
             - topic:trade.payments
             - topic:trade.settlements
     sessionName: payment-svc-outbox-relay-<env>
     writeTopics:
+      - audit.data-erased
       - trade.payments
       - trade.settlements
     readTopics: []
@@ -584,9 +594,11 @@ workloads:
             - kafka-cluster:WriteDataIdempotently
           resources:
             - cluster:trade-control
+            - topic:audit.data-erased
             - topic:trade.tickets
     sessionName: ticket-svc-outbox-relay-<env>
     writeTopics:
+      - audit.data-erased
       - trade.tickets
     readTopics: []
     consumerGroups: []

@@ -4,7 +4,7 @@
 // - 외래 키에는 연쇄 삭제를 걸지 않는다(무엇을 지우는지 여기서 적는다)
 import { sql } from 'drizzle-orm';
 import type { Clock } from './clock.js';
-import type { Database } from './database.js';
+import type { Database, DbTransaction } from './database.js';
 import { inMaintenanceWindow } from './outbox.js';
 import { uuidLowerBound, uuidv7Time } from './uuid.js';
 
@@ -55,6 +55,8 @@ export interface BatchDeleteOptions {
   sleep?: (ms: number) => Promise<void>;
   /** 끊기면 다음 묶음을 시작하지 않는다(정비 반복을 멈출 때) */
   signal?: AbortSignal;
+  /** 묶음을 지운 같은 트랜잭션의 마지막에 부른다(파기 기록, ADR-0555). 던지면 그 묶음은 지워지지 않는다 */
+  onDeleted?: (tx: DbTransaction, ids: readonly string[]) => Promise<void>;
 }
 
 /**
@@ -96,6 +98,7 @@ export async function deleteExpiredRows(database: Database, clock: Clock, spec: 
         if (ids.length === 0) return 0;
         for (const c of spec.children ?? []) await tx.execute(sql`delete from ${sql.identifier(c.table)} where ${sql.identifier(c.column)} = any(${arr(ids)}::uuid[])`);
         await tx.execute(sql`delete from ${sql.identifier(spec.table)} where id = any(${arr(ids)}::uuid[])`);
+        await o.onDeleted?.(tx, ids);
         return ids.length;
       }),
     o,

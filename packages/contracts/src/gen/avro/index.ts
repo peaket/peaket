@@ -1,5 +1,6 @@
 // 생성물: Avro 계약(docs/api/avro)의 레코드 전체 이름 → .avsc JSON. 서비스가 빌드된 계약 판으로 쓴다(ADR-0357 결정 2). 손으로 고치지 않는다.
 import { auditDataAccessed } from './peaket-audit-DataAccessed.js';
+import { auditDataErased } from './peaket-audit-DataErased.js';
 import { controlSessionTerminated } from './peaket-control-SessionTerminated.js';
 import { controlSettingChanged } from './peaket-control-SettingChanged.js';
 import { identityAccountMerged } from './peaket-identity-AccountMerged.js';
@@ -29,6 +30,7 @@ export type AvroSchema = Readonly<Record<string, unknown>>;
 /** 레코드 전체 이름(예: peaket.trade.OrderEvent) → 계약 판 스키마 */
 export const avroSchemas: Readonly<Record<string, AvroSchema>> = Object.freeze({
   "peaket.audit.DataAccessed": auditDataAccessed,
+  "peaket.audit.DataErased": auditDataErased,
   "peaket.control.SessionTerminated": controlSessionTerminated,
   "peaket.control.SettingChanged": controlSettingChanged,
   "peaket.identity.AccountMerged": identityAccountMerged,
@@ -56,6 +58,7 @@ export const avroSchemas: Readonly<Record<string, AvroSchema>> = Object.freeze({
 /** asyncapi 채널마다 Avro로 내는 주제 이름(<토픽>-<레코드 전체 이름>), 이름 차례 */
 export const avroSubjects: readonly string[] = Object.freeze([
   "audit.data-accessed-peaket.audit.DataAccessed",
+  "audit.data-erased-peaket.audit.DataErased",
   "control.sessions-terminated-peaket.control.SessionTerminated",
   "control.settings-peaket.control.SettingChanged",
   "identity.accounts-merged-peaket.identity.AccountMerged",
@@ -85,30 +88,31 @@ export const avroSubjects: readonly string[] = Object.freeze([
 /** 로컬 클러스터·합본(레지스트리가 없다)의 고정 스키마 ID: avroSubjects를 이름 차례로 1부터(ADR-0357 결정 4). local-schema-ids.json과 같은 값 */
 export const localSchemaIds: Readonly<Record<string, number>> = Object.freeze({
   "audit.data-accessed-peaket.audit.DataAccessed": 1,
-  "control.sessions-terminated-peaket.control.SessionTerminated": 2,
-  "control.settings-peaket.control.SettingChanged": 3,
-  "identity.accounts-merged-peaket.identity.AccountMerged": 4,
-  "identity.accounts-withdrawn-peaket.identity.AccountWithdrawn": 5,
-  "identity.login-methods-changed-peaket.identity.LoginMethodChanged": 6,
-  "identity.new-device-logins-peaket.identity.NewDeviceLogin": 7,
-  "support.cases-requested-peaket.support.CaseRequested": 8,
-  "telemetry.behavior-peaket.telemetry.BehaviorSignal": 9,
-  "telemetry.purchase-peaket.telemetry.HoldAttempt": 10,
-  "telemetry.purchase-peaket.telemetry.PipelinePulse": 11,
-  "telemetry.queue-peaket.telemetry.PipelinePulse": 12,
-  "telemetry.queue-peaket.telemetry.QueueAggregate": 13,
-  "telemetry.queue-peaket.telemetry.QueueEntryRecord": 14,
-  "telemetry.trust-candidates-peaket.telemetry.TrustCandidate": 15,
-  "telemetry.trust-verdicts-peaket.telemetry.PipelinePulse": 16,
-  "telemetry.trust-verdicts-peaket.telemetry.TrustVerdict": 17,
-  "trade.orders-peaket.trade.OrderEvent": 18,
-  "trade.payments-peaket.trade.PaymentEvent": 19,
-  "trade.purchase-sessions-peaket.trade.PurchaseSessionEnded": 20,
-  "trade.purchase-sessions-peaket.trade.PurchaseSessionStarted": 21,
-  "trade.seats-peaket.trade.EventSaleChanged": 22,
-  "trade.seats-peaket.trade.SeatEvent": 23,
-  "trade.settlements-peaket.trade.SettlementEvent": 24,
-  "trade.tickets-peaket.trade.TicketEvent": 25
+  "audit.data-erased-peaket.audit.DataErased": 2,
+  "control.sessions-terminated-peaket.control.SessionTerminated": 3,
+  "control.settings-peaket.control.SettingChanged": 4,
+  "identity.accounts-merged-peaket.identity.AccountMerged": 5,
+  "identity.accounts-withdrawn-peaket.identity.AccountWithdrawn": 6,
+  "identity.login-methods-changed-peaket.identity.LoginMethodChanged": 7,
+  "identity.new-device-logins-peaket.identity.NewDeviceLogin": 8,
+  "support.cases-requested-peaket.support.CaseRequested": 9,
+  "telemetry.behavior-peaket.telemetry.BehaviorSignal": 10,
+  "telemetry.purchase-peaket.telemetry.HoldAttempt": 11,
+  "telemetry.purchase-peaket.telemetry.PipelinePulse": 12,
+  "telemetry.queue-peaket.telemetry.PipelinePulse": 13,
+  "telemetry.queue-peaket.telemetry.QueueAggregate": 14,
+  "telemetry.queue-peaket.telemetry.QueueEntryRecord": 15,
+  "telemetry.trust-candidates-peaket.telemetry.TrustCandidate": 16,
+  "telemetry.trust-verdicts-peaket.telemetry.PipelinePulse": 17,
+  "telemetry.trust-verdicts-peaket.telemetry.TrustVerdict": 18,
+  "trade.orders-peaket.trade.OrderEvent": 19,
+  "trade.payments-peaket.trade.PaymentEvent": 20,
+  "trade.purchase-sessions-peaket.trade.PurchaseSessionEnded": 21,
+  "trade.purchase-sessions-peaket.trade.PurchaseSessionStarted": 22,
+  "trade.seats-peaket.trade.EventSaleChanged": 23,
+  "trade.seats-peaket.trade.SeatEvent": 24,
+  "trade.settlements-peaket.trade.SettlementEvent": 25,
+  "trade.tickets-peaket.trade.TicketEvent": 26
 });
 
 /** 레지스트리 주제 이름(TopicRecordNameStrategy, docs/api/avro/README.md §3): <토픽>-<네임스페이스.레코드> */
