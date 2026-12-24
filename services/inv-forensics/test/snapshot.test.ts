@@ -121,7 +121,7 @@ describe('판 해시 사슬', () => {
 });
 
 describe('기록 고정', () => {
-  test('FX-T14 ④ 같은 판을 다시 계산하면 같고 한 행을 바꾸면 불일치를 낸다', () => {
+  test('FX-T14 ④ ST-T23 같은 판을 다시 계산하면 같고 한 행을 바꾸면 불일치를 낸다', () => {
     const rows = [req(), req({ request_id: 'r2', account_id: 'a2' })];
     const tables = { ...emptyTables(), inv_request: rows };
     const s1 = buildSnapshot({ eventId: 'e1', version: 1, frozenAt: 10_000, prevHash: null, rangeFrom: null, late: false, tables });
@@ -155,7 +155,7 @@ describe('기록 고정', () => {
 describe('고정 대기와 판매 종료', () => {
   // 온세일 끝 T+60분, 목표 T+65분, 기한 T+95분
   const END = 60 * MIN;
-  test('FX-T14 ⑤ 적재 진행·기한 경계에서 고정과 늦은 적재를 가른다', () => {
+  test('FX-T14 ⑤ ST-T23 적재 진행·기한 경계에서 고정과 늦은 적재를 가른다', () => {
     expect(freezeDecision({ windowEndsAt: END, now: END, ingestProgressAt: 65 * MIN - 1 })).toEqual({ action: 'wait', late: false });
     expect(freezeDecision({ windowEndsAt: END, now: 65 * MIN - 1, ingestProgressAt: 64 * MIN })).toEqual({ action: 'wait', late: false });
     expect(freezeDecision({ windowEndsAt: END, now: 65 * MIN, ingestProgressAt: 65 * MIN })).toEqual({ action: 'freeze', late: false });

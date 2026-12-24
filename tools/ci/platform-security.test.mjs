@@ -592,12 +592,12 @@ test('[ASVS v5.0.0-3.4.6] 앱이 보내는 CSP와 기본 CSP 모두 frame-ancest
   }
 });
 
-test('F-09-4 시청자·원본 TLS는 1.2 이상만 받고 API는 평문을 거부한다', () => {
+test('[ASVS v5.0.0-4.1.2] [ASVS v5.0.0-12.2.1] F-09-4 시청자·원본 TLS는 1.2 이상만 받고, 화면 배포만 HTTPS로 이동시키며 API와 대기열 파일은 평문을 거부한다', () => {
   const plan = realPlan('cloudfront-waf', 'edge-plan.json');
   assert.equal(plan.tls?.viewerMinimumProtocolVersion, 'TLSv1.2_2021');
   assert.equal(plan.tls?.originProtocolPolicy, 'https-only');
   assert.deepEqual(plan.tls?.originSslProtocols, ['TLSv1.2']);
-  for (const name of ['queue', 'api']) {
+  for (const name of ['queue', 'queue-files', 'api']) {
     const distribution = plan.distributions.find((d) => d.name === name);
     for (const behavior of [distribution.defaultBehavior, ...(distribution.behaviors ?? [])]) {
       assert.equal(behavior.viewerProtocolPolicy, 'https-only', `${name} ${behavior.path}가 평문 API 요청을 받는다`);
@@ -609,11 +609,22 @@ test('F-09-4 시청자·원본 TLS는 1.2 이상만 받고 API는 평문을 거�
     assert.ok(apiBehavior, `${name}에 /v1/* 캐시 동작이 없다`);
     assert.equal(apiBehavior.viewerProtocolPolicy, 'https-only', `${name} API 경로가 평문을 받는다`);
   }
-  for (const name of ['www', 'queue-files', 'scanner', 'developers']) {
+  // 브라우저로 직접 여는 화면(docs/frontend.md §2.5)은 HTTPS로 이동시킨다. 나머지 다섯은 위에서 봤다
+  for (const name of ['www', 'partner', 'console', 'scanner', 'developers']) {
     const distribution = plan.distributions.find((d) => d.name === name);
-    for (const behavior of [distribution.defaultBehavior, ...(distribution.behaviors ?? [])]) {
-      assert.ok(['redirect-to-https', 'https-only'].includes(behavior.viewerProtocolPolicy), `${name} ${behavior.path}가 평문을 받는다`);
+    for (const behavior of [distribution.defaultBehavior, ...(distribution.behaviors ?? []).filter((b) => b.path !== '/v1/*')]) {
+      assert.equal(behavior.viewerProtocolPolicy, 'redirect-to-https', `${name} ${behavior.path}가 화면을 HTTPS로 이동시키지 않는다`);
     }
+  }
+});
+
+test('[ASVS v5.0.0-12.2.2] 배포 여덟은 모두 ACM 공인 인증서를 쓰고 CloudFront 기본 인증서를 쓰지 않는다', () => {
+  const hcl = readFileSync(join(REPO, 'infra', 'modules', 'cloudfront-waf', 'main.tf'), 'utf8');
+  const blocks = [...hcl.matchAll(/viewer_certificate \{([^}]*)\}/g)].map((m) => m[1]);
+  assert.equal(blocks.length, Object.keys(DISTRIBUTIONS).length);
+  for (const b of blocks) {
+    assert.match(b, /acm_certificate_arn\s*=\s*var\.certificate_arn/);
+    assert.doesNotMatch(b, /cloudfront_default_certificate|iam_certificate_id/);
   }
 });
 

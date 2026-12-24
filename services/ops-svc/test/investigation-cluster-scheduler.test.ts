@@ -107,7 +107,7 @@ describe('F-04-19 후보 계산 스케줄러', () => {
     expect(runs[0]).toMatchObject({ snapshotVersion: 2, rangeFromMs: null, limitPerPerson: 6 });
   });
 
-  test('F-04-19 ⑰ 적재가 따라오지 않으면 기다렸다가 30분 뒤 늦은 적재로 고정하고 SEV3를 남긴다', async () => {
+  test('F-04-19 ⑰ ST-T23 적재가 따라오지 않으면 기다렸다가 30분 뒤 늦은 적재로 고정하고 SEV3를 남긴다', async () => {
     let now = OPENS + HOUR;
     let calls = 0;
     const freezes: Parameters<FraudSnapshotFreezer['freeze']>[0][] = [];
@@ -138,7 +138,7 @@ describe('F-04-19 후보 계산 스케줄러', () => {
     expect(raised).toEqual([{ eventId: EVENT, version: 1, severity: 'SEV3', kind: 'FRAUD_SNAPSHOT_LATE' }]);
   });
 
-  test('F-04-19 ⑤ 다음 시간에는 직전 고정 시각·판 해시를 이어 판을 더하고 늦게 돈 바퀴는 최근 시각 하나만 만든다', async () => {
+  test('F-04-19 ⑤ ST-T23 다음 시간에는 직전 고정 시각·판 해시를 이어 판을 더하고 늦게 돈 바퀴는 최근 시각 하나만 만든다', async () => {
     let now = OPENS + 2 * HOUR;
     const store = new MemoryInvestigationStore();
     const freezes: Parameters<FraudSnapshotFreezer['freeze']>[0][] = [];

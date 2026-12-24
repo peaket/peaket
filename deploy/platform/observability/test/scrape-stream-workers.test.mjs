@@ -102,7 +102,7 @@ test('F112M ③ PodMonitor stream-workers가 렌더한 작업자 파드를 이�
   }
 });
 
-test('F112M ③ 들어오는 연결은 관측 네임스페이스에서 관리 포트로 하나뿐이고 Service·앱 포트가 없으며, 프로브는 작업자가 내는 경로만 부른다', async () => {
+test('F112M ③ ST-T8 들어오는 연결은 관측 네임스페이스에서 관리 포트로 하나뿐이고 Service·앱 포트가 없으며, 프로브는 작업자가 내는 경로만 부른다', async () => {
   const objs = await render();
   const dep = one(objs, 'Deployment');
   const labels = dep.spec.template.metadata.labels;

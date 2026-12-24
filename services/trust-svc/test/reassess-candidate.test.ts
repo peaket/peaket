@@ -155,7 +155,7 @@ async function harness(o: { mode?: ReassessMode; result?: IsolateResult; logger?
 }
 
 describe('trust-svc 후보 소비(F-04-21-consume)', () => {
-  test('ST-T5 [ASVS v5.0.0-2.4.1] 그림자 모드는 후보 6건·TrustVerdict 6건·격리 0건이다', async () => {
+  test('ST-T5 Q-T44 [ASVS v5.0.0-2.4.1] 그림자 모드는 후보 6건·TrustVerdict 6건·격리 0건이다', async () => {
     const w = await harness({ mode: 'SHADOW' });
     const six = Array.from({ length: 6 }, (_, i) => candidate({ pid: `pid-shadow-${i}`, eventKey: KEY(300 + i) }));
 
@@ -196,7 +196,7 @@ describe('trust-svc 후보 소비(F-04-21-consume)', () => {
     expect(w.signals.seen).toContain('candidate:DEVICE_SHARE:SHADOW:duplicate');
   });
 
-  test('ST-T6 [ASVS v5.0.0-2.4.1] 적용 모드의 격리·상한 도달은 action과 shadow로 갈린다', async () => {
+  test('ST-T6 Q-T44 [ASVS v5.0.0-2.4.1] 적용 모드의 격리·상한 도달은 action과 shadow로 갈린다', async () => {
     const cases: { result: IsolateResult; action: 'CHALLENGE' | 'NONE'; shadow: boolean }[] = [
       { result: 'ISOLATED', action: 'CHALLENGE', shadow: false },
       { result: 'NOT_WAITING', action: 'NONE', shadow: true },

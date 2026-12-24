@@ -118,7 +118,7 @@ test('경로 처리기(route.ts)에는 화면 헤더를 붙이지 않는다', ()
   assert.equal(pageHeaders('/v1/identity/link-proposals/p-1', { nonce: newNonce() }), null);
 });
 
-test('[ASVS v5.0.0-3.4.6] 캐시 화면의 Referrer: 결제 복귀·본인확인 복귀·스태프 화면은 no-referrer, 본인확인 복귀는 COOP unsafe-none', () => {
+test('[ASVS v5.0.0-3.4.6] [ASVS v5.0.0-3.4.8] 캐시 화면의 Referrer: 결제 복귀·본인확인 복귀·스태프 화면은 no-referrer, 본인확인 복귀는 COOP unsafe-none', () => {
   assert.equal(pageHeaders('/booking/e-1/checkout/return')['Referrer-Policy'], 'no-referrer');
   assert.equal(pageHeaders('/staff/approve')['Referrer-Policy'], 'no-referrer');
   const vr = pageHeaders('/verify/return');

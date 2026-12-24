@@ -911,7 +911,7 @@ test('[ASVS v5.0.0-15.3.4] VF-03 CloudFront 뒤 넷의 백엔드로 넘기는 �
   }
 });
 
-test('HOT-400 identity §3 VF-04 다섯 게이트웨이의 earlyRequestHeaders에 x-user- 앞부분 지우기(removeOnMatch)가 있다', () => {
+test('HOT-400 identity §3 VF-04 [ASVS v5.0.0-4.1.3] 다섯 게이트웨이의 earlyRequestHeaders에 x-user- 앞부분 지우기(removeOnMatch)가 있다', () => {
   requireDefinitions();
   for (const gw of GATEWAYS) {
     const on = early(gw).removeOnMatch ?? [];

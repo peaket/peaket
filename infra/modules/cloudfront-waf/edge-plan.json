@@ -27,11 +27,11 @@
       "name": "queue-files",
       "hosts": ["queue-files.peaket.example"],
       "webAcl": null,
-      "defaultBehavior": { "path": "default", "cachePolicy": "static", "responseHeadersPolicy": "queue-result", "originRequestPolicy": "static", "viewerProtocolPolicy": "redirect-to-https" },
+      "defaultBehavior": { "path": "default", "cachePolicy": "static", "responseHeadersPolicy": "queue-result", "originRequestPolicy": "static", "viewerProtocolPolicy": "https-only" },
       "behaviors": [
-        { "path": "/v1/queues/*/shuffle-results/*", "cachePolicy": "static", "responseHeadersPolicy": "queue-result", "originRequestPolicy": "static", "viewerProtocolPolicy": "redirect-to-https" },
-        { "path": "/v1/queues/*/batch-results/*", "cachePolicy": "static", "responseHeadersPolicy": "queue-result", "originRequestPolicy": "static", "viewerProtocolPolicy": "redirect-to-https" },
-        { "path": "/v1/queues/*/shuffle-proof", "cachePolicy": "shuffle-proof", "responseHeadersPolicy": "queue-result", "originRequestPolicy": "static", "viewerProtocolPolicy": "redirect-to-https" }
+        { "path": "/v1/queues/*/shuffle-results/*", "cachePolicy": "static", "responseHeadersPolicy": "queue-result", "originRequestPolicy": "static", "viewerProtocolPolicy": "https-only" },
+        { "path": "/v1/queues/*/batch-results/*", "cachePolicy": "static", "responseHeadersPolicy": "queue-result", "originRequestPolicy": "static", "viewerProtocolPolicy": "https-only" },
+        { "path": "/v1/queues/*/shuffle-proof", "cachePolicy": "shuffle-proof", "responseHeadersPolicy": "queue-result", "originRequestPolicy": "static", "viewerProtocolPolicy": "https-only" }
       ]
     },
     {

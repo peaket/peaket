@@ -125,7 +125,7 @@ describe('F-04-3 브론즈 싱크(streaming §6.1)', () => {
     expect(new Set(ch.inserts.map((i) => i.token))).toEqual(new Set(['t:0:0:99']));
   });
 
-  test('A-T3 ST-T22 회차 키를 얻지 못하면 아무것도 쓰지 않고 던진다(원문을 쓰지 않는다, fail-closed) [ASVS v5.0.0-16.5.2] [ASVS v5.0.0-16.5.3]', async () => {
+  test('ST-T12 A-T3 ST-T22 회차 키를 얻지 못하면 아무것도 쓰지 않고 던진다(원문을 쓰지 않는다, fail-closed) [ASVS v5.0.0-16.5.2] [ASVS v5.0.0-16.5.3]', async () => {
     let fail = true;
     const src: EventKeySource = { version: 'v1', eventKey: async (e) => (fail ? Promise.reject(new Error('kms down')) : new LocalEventKeySource(KEY, 'v1').eventKey(e)) };
     const ch = new FakeCh();

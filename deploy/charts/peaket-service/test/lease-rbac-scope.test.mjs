@@ -34,7 +34,7 @@ test('outbox-relay는 만든 Lease와 같은 이름으로 권한을 좁힌다', 
   assert.match(s, /resourceNames: \[\{\{ \$relay \| quote \}\}\]/, '권한 이름이 Lease 이름과 다르다');
 });
 
-test('leader-lease는 leaderLeases 목록을 Lease와 권한에 함께 쓴다', () => {
+test('[ASVS v5.0.0-13.2.2] leader-lease는 leaderLeases 목록을 Lease와 권한에 함께 쓴다', () => {
   const s = read('leader-lease.yaml');
   assert.match(s, /\$leases := include "peaket\.leaderLeases" \. \| fromJsonArray/);
   assert.match(s, /name: \{\{ \. \}\}/, '미리 만든 Lease 이름이 없다');
