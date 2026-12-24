@@ -45,7 +45,8 @@ export class DecideCommand {
     let pgRoutes: Awaited<ReturnType<ExecuteCommand['preflight']>>;
     if (this.execution) {
       const pending = await this.store.find(q.commandId);
-      if (pending?.state === 'PENDING_APPROVAL') pgRoutes = await this.execution.preflight(pending);
+      // 요청자 본인의 승인은 저장소가 403으로 막는다. 그 전에 묻다가 503을 주면 거절인지 장애인지 알 수 없다
+      if (pending?.state === 'PENDING_APPROVAL' && pending.requestedBy !== q.approverRef) pgRoutes = await this.execution.preflight(pending);
     }
     const d = await this.store.approve(q.commandId, q.approverRef, q.approverRole, q.nowMs);
     if (d.status !== 'APPLIED') return fail(d);
