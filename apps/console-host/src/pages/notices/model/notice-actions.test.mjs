@@ -229,7 +229,7 @@ test('F-03-5 T7·T9 [ASVS v5.0.0-3.5.1][ASVS v5.0.0-5.1.1] 배너는 JPEG·PNG·
 test('F-03-5 T9 [ASVS v5.0.0-5.1.1] 서버 415·413은 이미지 형식·용량 글로 바꾼다', async (t) => {
   const api = fakeRest();
   let status = 415;
-  api.on('POST', '/v1/ops/home-layout/banner-images', () => problem(status, 'unsupported-media-type'));
+  api.on('POST', '/v1/ops/home-layout/banner-images', () => problem(status, status === 409 ? 'feature-off' : 'unsupported-media-type'));
   api.install();
   t.after(() => api.restore());
   const a = await actions('operator');
@@ -240,7 +240,7 @@ test('F-03-5 T9 [ASVS v5.0.0-5.1.1] 서버 415·413은 이미지 형식·용량 
   const second = await a.uploadBanner(file);
   assert.match(second.message, /용량/);
   // 이미지 처리를 끈 환경(D25-6): '잠시 후 다시'라고 하지 않는다
-  api.on('POST', '/v1/ops/home-layout/banner-images', () => problem(409, 'feature-off'));
+  status = 409;
   const third = await a.uploadBanner(file);
   assert.match(third.message, /아직 열지 않았습니다/);
 });

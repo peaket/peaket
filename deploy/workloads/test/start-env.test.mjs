@@ -79,3 +79,20 @@ test('환경별 값 파일이 있으면 그 환경이 넣어야 하는 값을 �
     }
   }
 });
+
+test('D25-6 릴레이가 있는 서비스는 배포 값에서 켜져 있거나 끈 까닭이 적혀 있고, 켰으면 릴레이가 요구하는 값을 모두 받는다', () => {
+  const off = LIST.relaysOff ?? {};
+  const withRelay = SERVICES.filter((svc) => existsSync(join(REPO, 'services', svc, 'src', 'relay.ts')));
+  assert.ok(withRelay.length >= 6, `릴레이 ${withRelay.length}개`);
+  const enabled = withRelay.filter((svc) => valuesOf(svc).outboxRelay?.enabled === true);
+  assert.deepEqual(withRelay.filter((svc) => !enabled.includes(svc)), Object.keys(off).sort(), '켜거나 start-env.yaml relaysOff에 까닭을 적는다');
+  for (const [svc, why] of Object.entries(off)) assert.ok(typeof why === 'string' && why.length >= 10, `${svc}: 까닭이 없다`);
+  for (const svc of enabled) {
+    const v = valuesOf(svc);
+    // 릴레이 파드는 위쪽 env와 outboxRelay.env만 받는다(service.env는 서비스 파드만 받는다)
+    const given = new Set([...Object.keys(v.env ?? {}), ...Object.keys(v.outboxRelay.env ?? {})]);
+    const dir = join(REPO, 'services', svc, 'src');
+    const demanded = new Set(['relay.ts', 'relay-app.ts'].filter((f) => existsSync(join(dir, f))).flatMap((f) => [...demandedEnv(code(join(dir, f)))]));
+    assert.deepEqual([...demanded].filter((n) => !given.has(n) && listed(svc).get(n) !== 'secret').sort(), [], `${svc} 릴레이`);
+  }
+});

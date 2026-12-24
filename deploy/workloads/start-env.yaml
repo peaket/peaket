@@ -96,3 +96,12 @@ services:
       PEAKET_TURNSTILE_SECRET: 사람 확인 비밀(없으면 시작하지 않는다)
     environment:
       PEAKET_SCHEMA_REGISTRY_URL: 재평가 후보 소비의 스키마 등록소 주소(없으면 시작하지 않는다)
+
+# 릴레이 파드(서비스가 적어 둔 사건을 Kafka로 보내고 정비 일을 도는 따로 뜨는 파드)를 아직 켜지 않은 서비스와 까닭.
+# 켜려면 그 서비스 값 파일에 outboxRelay.enabled: true와 릴레이가 읽는 값을 넣고 여기서 지운다. 켜기 전에는 그 서비스의 사건이 나가지 않는다.
+relaysOff:
+  core-svc: 배포 값에 outboxRelay가 없다. 안쪽 호출 넷이 메시 허용 표에도 없다(tools/ci/mesh-callers.test.mjs KNOWN_CLOSED)
+  ops-svc: 배포 값에 outboxRelay가 없다
+  payment-svc: 배포 값에 outboxRelay가 없다. 안쪽 호출 하나가 메시 허용 표에도 없다
+  purchase-svc: 배포 값에 outboxRelay가 없다. 켤 때는 PEAKET_PAYMENT_HTTP_URL을 위쪽 env나 outboxRelay.env로 옮겨야 한다(지금은 서비스 파드만 받는 자리라 릴레이가 시작하지 않는다). 안쪽 호출 다섯이 메시 허용 표에도 없다
+  ticket-svc: 배포 값에 outboxRelay가 없다

@@ -31,7 +31,7 @@ describe('D25-6 끄고 뜬 기능 드러내기', () => {
     const { out, ready, metrics } = await boot(OFF);
     expect([ready.statusCode, JSON.parse(ready.payload)]).toEqual([200, { status: 'ready', disabledFeatures: ['image-processing', 'seatmap-import'] }]);
     for (const f of OFF) expect(metrics).toContain(`service_feature_disabled{service="off-svc",feature="${f.feature}"} 1`);
-    const lines = out.lines().filter((l) => l.kind === 'feature-disabled');
+    const lines = out.lines.filter((l) => l.kind === 'feature-disabled');
     expect(lines.map((l) => [l.level, l.feature, l.missing])).toEqual(OFF.map((f) => ['warn', f.feature, f.missing]));
   });
 
@@ -46,6 +46,6 @@ describe('D25-6 끄고 뜬 기능 드러내기', () => {
     const { out, ready, metrics } = await boot();
     expect(JSON.parse(ready.payload)).toEqual({ status: 'ready' });
     expect(metrics).not.toContain('service_feature_disabled');
-    expect(out.lines().filter((l) => l.kind === 'feature-disabled')).toEqual([]);
+    expect(out.lines.filter((l) => l.kind === 'feature-disabled')).toEqual([]);
   });
 });
