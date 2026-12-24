@@ -14,6 +14,7 @@ import { EmptyCard, ErrorCard, LoadingCard } from '@/shared/ui/Async';
 import { ListRefreshError, ListRest } from '@/shared/ui/ListRest';
 import { Modal } from '@/shared/ui/Modal';
 import {
+  adjustmentText,
   DISPUTE_REASONS,
   canDispute,
   disputeFailureText,
@@ -262,7 +263,10 @@ export function LiveSettlementSection() {
                         <td className="r nowrap">{won(s.refundAmount)}</td>
                         <td className="r nowrap">{won((s.commissionAmount ?? 0) + (s.commissionVat ?? 0))}</td>
                         <td className="r nowrap">{won(s.offsetAmount)}</td>
-                        <td className="r nowrap fw-b">{won(s.payoutAmount)}</td>
+                        <td className="r nowrap fw-b">
+                          {won(s.payoutAmount)}
+                          {s.adjustmentAmount ? <span className="t-xs muted" style={{ display: 'block' }}>{adjustmentText(s.adjustmentAmount)}</span> : null}
+                        </td>
                         <td>
                           <div className="col" style={{ gap: 4, alignItems: 'flex-start' }}>
                             <span className={statusBadge(s)}>{statusText(s)}</span>
@@ -291,6 +295,7 @@ export function LiveSettlementSection() {
                       <span className="t-sm muted">지급액</span>
                       <span className="t-lg num">{won(s.payoutAmount)}</span>
                     </div>
+                    {s.adjustmentAmount ? <p className="t-xs muted">{adjustmentText(s.adjustmentAmount)}</p> : null}
                     <dl className="kv" style={{ rowGap: 6 }}>
                       <dt>기간</dt>
                       <dd>{periodText(s)}</dd>
@@ -311,7 +316,7 @@ export function LiveSettlementSection() {
             </>
           )}
           <ListRest list={list} onMore={readMore} />
-          <p className="t-xs muted">지급액 = 판매 대금 − 환급 − 중개수수료와 부가세 − 미수금 상계. 판매 대금에는 구매자가 낸 처음 배송비가 들어갑니다.</p>
+          <p className="t-xs muted">지급액 = 판매 대금 − 환급 − 중개수수료와 부가세 − 미수금 상계 ± 수기 조정. 판매 대금에는 구매자가 낸 처음 배송비가 들어갑니다.</p>
         </>
       ) : null}
 

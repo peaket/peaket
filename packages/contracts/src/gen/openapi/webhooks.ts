@@ -14,14 +14,14 @@ import * as zod from 'zod';
 
 
 /**
- * FR-041, FR-062, ADR-0015·0044·0047. 인증 없음(gw-partner), payment-svc가 검증. 결제 이벤트는 결제 기록의 결제사가 TOSS일 때만 반영. 지급대행 이벤트(payout.changed·seller.changed)는 tosspayments-webhook-signature(원문 {본문}:{전송 시각})를 두 결제 상점의 지금·옛 보안 키 HMAC-SHA256으로 상수 시간 비교하고, 맞아도 단건 조회로 확정. 지급대행 이벤트의 중복 제거는 본문 eventId로 한다(전송 ID는 보낼 때마다 새로 나온다, ADR-0369 결정 14). 같은 eventId가 새 전송 ID로 다시 오면 처리하지 않고 200
+ * FR-041, FR-062, ADR-0015·0044·0047. 인증 없음(gw-partner), payment-svc가 검증. 결제 이벤트는 결제 기록의 결제사가 TOSS일 때만 반영. 결제 이벤트에 tosspayments-webhook-signature가 있고 보안 키를 넣었으면 같은 방법으로 확인해 틀리면 400이고, 없으면 받는다. 어느 쪽이든 결제 결과는 단건 조회로만 정한다(payment §5). 지급대행 이벤트(payout.changed·seller.changed)는 tosspayments-webhook-signature(원문 {본문}:{전송 시각})를 두 결제 상점의 지금·옛 보안 키 HMAC-SHA256으로 상수 시간 비교하고, 맞아도 단건 조회로 확정. 지급대행 이벤트의 중복 제거는 본문 eventId로 한다(전송 ID는 보낼 때마다 새로 나온다, ADR-0369 결정 14). 같은 eventId가 새 전송 ID로 다시 오면 처리하지 않고 200
  * @summary 토스페이먼츠 웹훅 수신(PAYMENT_STATUS_CHANGED, DEPOSIT_CALLBACK, payout.changed, seller.changed). 본문 불신, 조회 API 재확인, 결제 이벤트는 transmission-id·지급대행 이벤트는 본문 eventId로 중복 제거
  */
 export const ReceiveTossWebhookHeader = zod.object({
   "tosspayments-webhook-transmission-id": zod.string(),
   "tosspayments-webhook-transmission-time": zod.string().describe('발송 시각(예 2024-09-05T12:19:21+09:00). 지급 웹훅은 지금과 5분 넘게 다르면 본문을 쓰지 않고 단건 조회만 한다(ADR-0053)'),
   "tosspayments-webhook-transmission-retried-count": zod.int().optional(),
-  "tosspayments-webhook-signature": zod.string().optional().describe('payout.changed·seller.changed에만. v1: 뒤 base64 값(키 재발급 중 최대 4개)')
+  "tosspayments-webhook-signature": zod.string().optional().describe('토스 문서는 모든 이벤트에 있다고 적는다(2026-12-24 확인). 지급대행 이벤트는 꼭 있어야 하고, 결제 이벤트는 있으면 확인한다. v1: 뒤 base64 값(키 재발급 중 최대 4개)')
 })
 
 export const ReceiveTossWebhookResponse = zod.unknown()

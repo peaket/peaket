@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { afterEach, describe, expect, test } from 'vitest';
 import { HttpAdjustmentApprovalVerifier, type StatementRecord, type StatementStatus, type VerifiedAdjustmentApproval } from '../src/modules/settlement/index.js';
+import { statementView } from '../src/modules/settlement/domain/settlement.js';
 import { approvedFacts, fact, settlementFlow, UUID_RE, type SettlementFlow } from './settlement-flow-support.js';
 import { seedTossSellers } from './settlement-support.js';
 
@@ -299,6 +300,9 @@ describe('J-T36 ⑤ 적용·반려', () => {
     expect((await apply(f, first.approvalId)).statusCode).toBe(200);
     const after = (await f.store.findStatementById(s.statementId))!;
     expect(after).toMatchObject({ status: 'NOTIFIED', adjustmentAmount: -20_000, payoutAmount: 24_900_000 });
+    // 파트너가 보는 칸의 합이 지급액과 맞는다(조정 합계가 없으면 2만 원이 까닭 없이 비어 보인다)
+    const seen = statementView(after!);
+    expect(seen.grossAmount - seen.refundAmount - seen.commissionAmount - seen.commissionVat - seen.offsetAmount + seen.adjustmentAmount).toBe(seen.payoutAmount);
     expect(after.disputeDueAt?.toISOString()).toBe('2026-11-23T01:00:00.000Z');
     expect(f.store.statementAudits.filter((x) => x.statementId === s.statementId).at(-1)).toMatchObject({ fromStatus: 'CONFIRMED', toStatus: 'NOTIFIED' });
     const second = await registered(f, s.statementId, { amount: 5_000, reasonCode: 'CONTRACT_CORRECTION', evidenceNote: '수수료율 정정' });

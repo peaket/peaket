@@ -225,7 +225,10 @@ export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly LiveS
                         <td className="r">{i.amounts.commission}</td>
                         <td className="r">{i.amounts.vat}</td>
                         <td className="r">{i.amounts.offset}</td>
-                        <td className="r fw-b">{i.amounts.payout}</td>
+                        <td className="r fw-b">
+                          {i.amounts.payout}
+                          {i.adjustmentText ? <span className="t-xs muted" style={{ display: 'block' }}>{i.adjustmentText}</span> : null}
+                        </td>
                         <td>
                           <StatusCell item={i} />
                         </td>
@@ -249,6 +252,7 @@ export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly LiveS
                       <span className="t-sm muted">지급액</span>
                       <span className="t-lg num">{i.amounts.payout}</span>
                     </div>
+                    {i.adjustmentText ? <p className="t-xs muted">{i.adjustmentText}</p> : null}
                     <dl className="kv" style={{ rowGap: 6 }}>
                       <dt>판매 대금</dt>
                       <dd>{i.amounts.gross}</dd>
@@ -270,7 +274,7 @@ export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly LiveS
             </div>
           ))}
           <p className="t-xs muted">
-            지급액 = 판매 대금 − 환급 − 중개수수료와 부가세 − 미수금 상계. 보류(KYC 필요·계좌 변경 3영업일·잔액 부족·포트원 계좌 불일치·판매 중지)가 풀리면 다음 지급
+            지급액 = 판매 대금 − 환급 − 중개수수료와 부가세 − 미수금 상계 ± 수기 조정. 보류(KYC 필요·계좌 변경 3영업일·잔액 부족·포트원 계좌 불일치·판매 중지)가 풀리면 다음 지급
             묶음으로 지급합니다. 결제사 잔액이 모자라면 지급일을 미룹니다.
           </p>
         </section>

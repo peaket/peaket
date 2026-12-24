@@ -527,6 +527,8 @@ export interface StatementView {
   commissionAmount: number;
   commissionVat: number;
   offsetAmount: number;
+  /** 적용한 수기 조정의 합(부호 있음, 없으면 0). 지급액 = 판매 대금 − 환급 − 수수료 − 부가세 − 상계 + 조정 */
+  adjustmentAmount: number;
   payoutAmount: number;
   revision: number;
   supersedesId: string | null;
@@ -580,6 +582,7 @@ export const statementView = (s: StatementRecord): StatementView => ({
   commissionAmount: s.commissionAmount,
   commissionVat: s.commissionVat,
   offsetAmount: s.offsetAmount,
+  adjustmentAmount: s.adjustmentAmount ?? 0,
   payoutAmount: s.payoutAmount,
   revision: s.revision,
   supersedesId: s.supersedesId,

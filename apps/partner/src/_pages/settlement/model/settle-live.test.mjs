@@ -55,6 +55,10 @@ test('J-T42 ② 회차 정산서를 결제사별(토스페이먼츠 → 포트�
     payout: '₩251,105,800',
   });
   assert.equal(v.groups[1].items[0].amounts.payout, '₩20,167,400');
+  assert.equal(v.groups[0].items[0].adjustmentText, null);
+  // RV-15: 수기 조정이 있으면 부호와 함께 보여 준다(없으면 칸의 합이 지급액과 맞지 않는다)
+  const adjusted = settleStatementsView([statement({ adjustmentAmount: -20_000 }), portone({ adjustmentAmount: 5_000 })]);
+  assert.deepEqual(adjusted.groups.map((g) => g.items[0].adjustmentText), ['수기 조정 −₩20,000', '수기 조정 +₩5,000']);
 });
 
 test('J-T42 ② 정산서가 없는 결제사는 묶음을 만들지 않고 빈 목록은 빈 묶음이다', () => {

@@ -16,6 +16,7 @@ export interface EventStatementRaw {
   commissionAmount?: number;
   commissionVat?: number;
   offsetAmount?: number;
+  adjustmentAmount?: number;
   payoutAmount?: number;
   status?: Status;
   holdReason?: HoldReason;
@@ -32,6 +33,8 @@ export interface SettleItemView {
   disputeDueText: string | null;
   payoutDateText: string | null;
   amounts: { gross: string; refund: string; commission: string; vat: string; offset: string; payout: string };
+  /** 수기 조정(없으면 null). 있으면 지급액 옆에 보여 칸의 합이 지급액과 맞는다 */
+  adjustmentText: string | null;
   /** 이의를 낼 수 있는 상태(통지됨). 기한은 서버가 다시 409로 막는다 */
   disputable: boolean;
   /** 지급 예정·완료 판단에 쓰는 원래 값 */
@@ -105,6 +108,12 @@ export function wonText(value: number | null | undefined): string {
   return `₩${Math.trunc(value).toLocaleString('en-US')}`;
 }
 
+/** '수기 조정 −₩20,000'. 조정이 없으면 null */
+function adjustmentTextOf(value: number | undefined): string | null {
+  if (!value) return null;
+  return `수기 조정 ${value < 0 ? '−' : '+'}${wonText(Math.abs(value))}`;
+}
+
 function storeTitle(s: EventStatementRaw): string {
   if (s.pg === 'PORTONE') return '포트원';
   return s.pgStore === 'ESCROW' ? '토스페이먼츠 에스크로' : '토스페이먼츠 일반';
@@ -126,6 +135,7 @@ function itemView(s: EventStatementRaw): SettleItemView {
       offset: wonText(s.offsetAmount),
       payout: wonText(s.payoutAmount),
     },
+    adjustmentText: adjustmentTextOf(s.adjustmentAmount),
     disputable: s.status === 'NOTIFIED',
     raw: s,
   };

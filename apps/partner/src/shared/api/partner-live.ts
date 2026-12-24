@@ -199,6 +199,7 @@ export interface SettlementStatement {
   commissionAmount?: number;
   commissionVat?: number;
   offsetAmount?: number;
+  adjustmentAmount?: number;
   payoutAmount?: number;
   revision?: number;
   supersedesId?: string | null;
