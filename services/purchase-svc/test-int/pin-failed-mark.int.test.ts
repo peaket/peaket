@@ -17,6 +17,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { FAILED_HOLD_MARK_TTL_MS } from '../src/modules/inventory/domain/pin.js';
 import { PIN_LUA, RedisSeatStore, RELEASE_FAILED_LUA, seatKeys, slotOf } from '../src/modules/inventory/index.js';
 import { ACCOUNT_A, ACCOUNT_B, DAY, held, holdInput, idx, newEvent, SEAT_COUNT } from '../test/hold-cases.js';
+import { patient } from './patient-redis.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
 
 let valkey: ValkeyContainer | undefined;
@@ -24,7 +25,7 @@ let redis: HotRedis;
 
 beforeAll(async () => {
   valkey = await startValkey();
-  redis = await createHotRedis({ url: valkey.url });
+  redis = patient(await createHotRedis({ url: valkey.url }));
 });
 
 afterAll(async () => {
