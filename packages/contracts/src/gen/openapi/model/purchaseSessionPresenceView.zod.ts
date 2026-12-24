@@ -13,7 +13,7 @@ import * as zod from 'zod';
 
 export const PurchaseSessionPresenceView = zod.object({
   "sessionExpiresAt": zod.iso.datetime({"offset":true}).describe('구매 세션이 끝나는 시각(세션 TTL과 최대 체류 가운데 이른 것). 판매 일시정지로 돌려받은 시간과 연장이 들어 있다. 화면은 남은 시간 표시에만 쓰고 판단은 서버가 한다')
-}).strict()
+})
 
 export type PurchaseSessionPresenceView = zod.input<typeof PurchaseSessionPresenceView>;
 export type PurchaseSessionPresenceViewOutput = zod.output<typeof PurchaseSessionPresenceView>;

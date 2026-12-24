@@ -262,7 +262,7 @@ export const PutEventPurchaseSessionPresenceBody = zod.object({
 
 export const PutEventPurchaseSessionPresenceResponse = zod.object({
   "sessionExpiresAt": zod.iso.datetime({"offset":true}).describe('구매 세션이 끝나는 시각(세션 TTL과 최대 체류 가운데 이른 것). 판매 일시정지로 돌려받은 시간과 연장이 들어 있다. 화면은 남은 시간 표시에만 쓰고 판단은 서버가 한다')
-}).strict()
+})
 
 /**
  * FR-010(docs/design/d5 §1.6 26번, docs/frontend.md §6.2 29번, BUILD_ORDER BAS-042). 읽기라 구매 세션 요청 서명은 없고 입장 토큰 머리만 받는다(docs/frontend.md §4.1 '구매 세션'). purchase-svc는 요청한 구매 세션에 적힌 holdId에서만 찾는다(남의 holdId와 없는 holdId는 같은 404). 만료된 홀드는 404다(좌석은 이미 놓였다). 읽기는 구매 세션의 무활동 시간을 늘리지 않는다(서명 없는 요청으로 세션을 살려 두지 못하게). Cache-Control: no-store
