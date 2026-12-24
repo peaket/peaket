@@ -58,7 +58,7 @@ export interface DataRequestCreate {
   /** 대상 기간 시작. 요청서에 기간이 없으면 뺀다 */
   periodFrom?: string;
   periodTo?: string;
-  /** 운영자가 단계별로 확인한 결과(docs/data.md data_request.legal_basis_checked). 앞의 넷(legalBasisChecked·purposeChecked·scopeChecked·dueChecked)은 모두 true여야 하고, courtWarrantAttached는 kind CDR일 때만 true여야 한다. 둘을 모두 지켜야 접수한다(control-tower §9 P1·P2) */
+  /** 운영자가 단계별로 확인한 결과(docs/data.md data_request.legal_basis_checked). 앞의 넷(legalBasisChecked·purposeChecked·scopeChecked·dueChecked)은 모두 true여야 하고, courtWarrantAttached는 requester AGENCY의 kind REPORT(공연법 제4조의3 요청)가 아니면 true여야 한다(POL-025, 2026-12-24). 둘을 모두 지켜야 접수한다(control-tower §9 P1·P2) */
   checklist: DataRequestCreateChecklist;
   /**
      * 운영자 메모. 거부할 때 사유를 더 적는다

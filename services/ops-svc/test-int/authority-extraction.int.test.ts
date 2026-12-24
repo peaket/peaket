@@ -365,7 +365,7 @@ const requestBody = (s: RequestSpec) => ({
   dataItems: s.dataItems,
   periodFrom: iso(P0),
   periodTo: iso(P3),
-  checklist: { legalBasisChecked: true, purposeChecked: true, scopeChecked: true, dueChecked: true, courtWarrantAttached: s.courtWarrantAttached ?? false },
+  checklist: { legalBasisChecked: true, purposeChecked: true, scopeChecked: true, dueChecked: true, courtWarrantAttached: s.courtWarrantAttached ?? s.kind === 'SUBSCRIBER' },
 });
 
 async function create(svc: Ops, operator: Record<string, string>, s: RequestSpec): Promise<string> {

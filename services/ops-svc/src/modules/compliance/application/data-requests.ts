@@ -136,7 +136,7 @@ export class DataRequests {
       return { requestId: existing.requestId, status: 'RECEIVED', ...(existing.retainUntilMs !== undefined ? { retainUntil: isoOf(existing.retainUntilMs) } : {}) };
     }
 
-    const failures = [...checklistFailures(input.checklist, input.kind), ...legalBasisFailures(input.legalBasis)];
+    const failures = [...checklistFailures(input.checklist, input.kind, input.requester), ...legalBasisFailures(input.legalBasis)];
     if (failures.length > 0) {
       await emit(this.d.audit, {
         action: 'DATA_REQUEST_REFUSED',

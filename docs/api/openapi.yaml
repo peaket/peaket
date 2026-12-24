@@ -1989,14 +1989,14 @@ components:
         checklist:
           type: object
           additionalProperties: false
-          description: "운영자가 단계별로 확인한 결과(docs/data.md data_request.legal_basis_checked). 앞의 넷(legalBasisChecked·purposeChecked·scopeChecked·dueChecked)은 모두 true여야 하고, courtWarrantAttached는 kind CDR일 때만 true여야 한다. 둘을 모두 지켜야 접수한다(control-tower §9 P1·P2)"
+          description: "운영자가 단계별로 확인한 결과(docs/data.md data_request.legal_basis_checked). 앞의 넷(legalBasisChecked·purposeChecked·scopeChecked·dueChecked)은 모두 true여야 하고, courtWarrantAttached는 requester AGENCY의 kind REPORT(공연법 제4조의3 요청)가 아니면 true여야 한다(POL-025, 2026-12-24). 둘을 모두 지켜야 접수한다(control-tower §9 P1·P2)"
           required: [legalBasisChecked, purposeChecked, scopeChecked, dueChecked, courtWarrantAttached]
           properties:
             legalBasisChecked: { type: boolean, description: 법적 근거가 정당한지 }
             purposeChecked: { type: boolean, description: 요청 목적과 대상의 연관이 적혀 있는지 }
             scopeChecked: { type: boolean, description: 대상 범위가 요청 목적 안인지 }
             dueChecked: { type: boolean, description: 제출 기한이 적혀 있는지 }
-            courtWarrantAttached: { type: boolean, description: "법원 허가서(영장)가 첨부됐는지. kind CDR이면 true여야 한다. 다른 종류는 false여도 된다" }
+            courtWarrantAttached: { type: boolean, description: "법원 허가서(영장)가 첨부됐는지. requester AGENCY의 kind REPORT만 false여도 된다" }
         note: { type: string, maxLength: 2000, description: "운영자 메모. 거부할 때 사유를 더 적는다" }
     SecurityIncidentCreate:
       type: object
@@ -6074,7 +6074,7 @@ paths:
       x-peaket-roles: [public]
       security: []
       summary: "신청 알림 이메일의 한 번 누름 수신 거부(RFC 8058 List-Unsubscribe-Post)"
-      description: "FR-040(추천 적용 2026-10-30, docs/features/notify.md §7.4). 메일 프로그램이 List-Unsubscribe 주소로 본문 List-Unsubscribe=One-Click을 POST하면 토큰이 가리키는 신청 하나를 지운다. 인증·쿠키가 없고(그래서 Origin 확인에서 뺀다), 토큰의 힘은 그 신청 하나 지우기뿐이다. 토큰은 base64url(신청 ID ‖ HMAC-SHA256(수신 거부 토큰 키, 신청 ID)의 앞 16바이트)이고 저장하지 않는다. 토큰이 틀리거나 신청이 이미 없어도 같은 200이다(있는지 알리지 않는다). 상수 시간으로 비교한다. 이 경로에 GET은 없다(링크 미리 보기가 지우지 않게). 토큰이 경로에 드는 것은 RFC 8058 규격 때문이며 guidelines §9 예외로 둔다. 로그와 요청 기록에는 경로 템플릿만 남긴다. IP별 요청 한도를 둔다"
+      description: "FR-040(추천 적용 2026-10-30, docs/features/notify.md §7.4). 메일 프로그램이 List-Unsubscribe 주소로 본문 List-Unsubscribe=One-Click을 POST하면 토큰이 가리키는 신청 하나를 지운다. 광고 토큰(말머리 ad:와 계정 ID를 같은 키로 서명)이면 그 계정의 광고성 정보 수신 동의를 지우고, 지우지 못하면 200으로 답하지 않는다(2026-12-24). 인증·쿠키가 없고(그래서 Origin 확인에서 뺀다), 토큰의 힘은 그 신청 하나 지우기뿐이다. 토큰은 base64url(신청 ID ‖ HMAC-SHA256(수신 거부 토큰 키, 신청 ID)의 앞 16바이트)이고 저장하지 않는다. 토큰이 틀리거나 신청이 이미 없어도 같은 200이다(있는지 알리지 않는다). 상수 시간으로 비교한다. 이 경로에 GET은 없다(링크 미리 보기가 지우지 않게). 토큰이 경로에 드는 것은 RFC 8058 규격 때문이며 guidelines §9 예외로 둔다. 로그와 요청 기록에는 경로 템플릿만 남긴다. IP별 요청 한도를 둔다"
       parameters: [{ name: optOutToken, in: path, required: true, schema: { type: string, maxLength: 64 } }]
       requestBody: { required: true, content: { application/x-www-form-urlencoded: { schema: { additionalProperties: false, type: object, required: [List-Unsubscribe], properties: { List-Unsubscribe: { type: string, enum: [One-Click] } } } } } }
       responses: { '200': { description: "처리함(토큰이 맞지 않아도 같은 응답)" }, '429': { $ref: '#/components/responses/TooManyRequests', description: "IP별 요청 한도 초과" } }

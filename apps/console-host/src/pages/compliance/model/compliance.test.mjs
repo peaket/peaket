@@ -119,7 +119,7 @@ test('F-03-7 T7 FR-033-3 통보 등록·차단·철회 응답 문제는 우리 �
   assert.match(complianceProblemMessage({ status: 413, type: 'payload-too-large' }), /20MB|20MB/);
 });
 
-test('F-03-7 T8 FR-034-1 점검표 넷이 참이고, CDR이면 법원 허가서가 참이어야 접수된다', async () => {
+test('F-03-7 T8 FR-034-1 점검표 넷이 참이고, 신고기관의 공연법 요청이 아니면 영장·법원 허가서가 참이어야 접수된다', async () => {
   const { validateDataRequestDraft } = await load();
   const ok = {
     requester: 'POLICE',
@@ -136,7 +136,9 @@ test('F-03-7 T8 FR-034-1 점검표 넷이 참이고, CDR이면 법원 허가서�
   assert.equal(validateDataRequestDraft(ok), null);
   assert.match(validateDataRequestDraft({ ...ok, checklist: { ...ok.checklist, scopeChecked: false } }), /범위/);
   assert.match(validateDataRequestDraft({ ...ok, checklist: { ...ok.checklist, courtWarrantAttached: false } }), /법원 허가서|영장/);
-  assert.equal(validateDataRequestDraft({ ...ok, kind: 'REPORT', checklist: { ...ok.checklist, courtWarrantAttached: false } }), null, '다른 종류는 허가서가 없어도 된다');
+  const noWarrant = { ...ok.checklist, courtWarrantAttached: false };
+  assert.equal(validateDataRequestDraft({ ...ok, requester: 'AGENCY', kind: 'REPORT', checklist: noWarrant }), null, '신고기관의 공연법 요청은 허가서가 없어도 된다');
+  for (const v of [{ kind: 'SUBSCRIBER' }, { kind: 'REPORT' }, { kind: 'SUBSCRIBER', requester: 'AGENCY' }]) assert.match(validateDataRequestDraft({ ...ok, ...v, checklist: noWarrant }), /영장/, JSON.stringify(v));
   assert.match(validateDataRequestDraft({ ...ok, subjects: [] }), /대상자/);
 });
 

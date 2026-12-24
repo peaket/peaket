@@ -271,6 +271,16 @@ describe('/v1/ops/compliance/data-requests', () => {
     expect(failed.statusCode).toBe(422);
     expect(json(failed)).toMatchObject({ type: expect.stringContaining('data-request-checklist-failed') });
     expect((await post('/v1/ops/compliance/data-requests', operator, body({ checklist: { legalBasisChecked: true, purposeChecked: true, scopeChecked: true, dueChecked: true, courtWarrantAttached: false } }))).statusCode).toBe(422);
+    // POL-025(2026-12-24): 통신이용자정보도 영장 없이는 내지 않고, 신고기관의 공연법 요청만 허가서 없이 받는다
+    const noWarrant = { legalBasisChecked: true, purposeChecked: true, scopeChecked: true, dueChecked: true, courtWarrantAttached: false };
+    for (const [over, status] of [
+      [{ kind: 'SUBSCRIBER' }, 422],
+      [{ kind: 'REPORT' }, 422],
+      [{ kind: 'SUBSCRIBER', requester: 'AGENCY' }, 422],
+      [{ kind: 'REPORT', requester: 'AGENCY' }, 201],
+    ] as const) {
+      expect((await post('/v1/ops/compliance/data-requests', operator, body({ ...over, checklist: noWarrant }))).statusCode, JSON.stringify(over)).toBe(status);
+    }
 
     const first = await post('/v1/ops/compliance/data-requests', operator, body(), { 'idempotency-key': key });
     expect(first.statusCode).toBe(201);

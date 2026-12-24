@@ -105,7 +105,7 @@ async function harness(dataAccess: AdminDataAccessStore) {
       dataItems: ['SUBSCRIBER_INFO'],
       periodFrom: iso(P_FROM),
       periodTo: iso(P_TO),
-      checklist: { legalBasisChecked: true, purposeChecked: true, scopeChecked: true, dueChecked: true, courtWarrantAttached: false },
+      checklist: { legalBasisChecked: true, purposeChecked: true, scopeChecked: true, dueChecked: true, courtWarrantAttached: true },
     },
     actor('operator'),
     'ct19-key',

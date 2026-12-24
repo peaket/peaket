@@ -287,7 +287,7 @@ describe('N-T20 한 번 누름 수신 거부와 대기 작업', () => {
       channel: 'EMAIL',
       vars: { title: '취소표가 나왔습니다', body: '좌석이 돌아왔습니다.', url: '/events/x', eventTitle: '겨울 콘서트', startsAt: '2026-12-24T19:00:00+09:00' },
     });
-    const optOuts = new SubscriptionOptOuts({ store: t.store, optOutKey: OPTOUT_KEY });
+    const optOuts = new SubscriptionOptOuts({ store: t.store, optOutKey: OPTOUT_KEY, adConsents: { withdraw: async () => {} } });
     await optOuts.redeem(optOutTokenFor(subscriptionId, OPTOUT_KEY), { 'List-Unsubscribe': 'One-Click' });
 
     expect(await t.worker.processDue(new Date(NOW_MS))).toMatchObject({ attempted: 1, sent: 0, suppressed: 1 });

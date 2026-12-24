@@ -112,6 +112,7 @@ test('LCH-185 LG-02 약관·분쟁 기준의 환급 기한·분쟁 기한·공�
   }
   const refund = JSON.stringify(doc('dispute').sections.find((s) => s.id === 'ds-4'));
   assert.ok(refund.includes('입장권은 취소하신 날부터') && refund.includes('3영업일 안') && refund.includes('연 15%'), refund);
+  for (const phrase of ['아직 보내지 않은 상품은 취소하신 날부터', '회차가 취소되면 취소가 확정된 날부터']) assert.ok(refund.includes(phrase), phrase);
   assert.ok(!refund.includes('결제사 취소가 확인된 날부터'), '법이 정한 기산일보다 늦은 날을 적지 않는다');
   for (const [slug, id] of [['terms', 'tm-9'], ['dispute', 'ds-5']]) {
     const s = JSON.stringify(doc(slug).sections.find((x) => x.id === id));
@@ -122,7 +123,28 @@ test('LCH-185 LG-02 약관·분쟁 기준의 환급 기한·분쟁 기한·공�
 // 기대값의 근거: 정보통신망법 제44조의2 제5항(필요한 조치의 내용·절차를 미리 약관에 밝힌다), POL-044 ⑨
 test('LCH-185 LG-03 이용약관에 권리 침해 삭제 요청과 임시조치의 내용·절차가 있다', () => {
   const s = JSON.stringify(doc('terms').sections.find((x) => x.id === 'tm-11'));
-  for (const phrase of ['삭제를 요청', '임시조치', '30일', '글쓴이에게 바로 알리며', '이의', '/policy/community']) assert.ok(s.includes(phrase), phrase);
+  for (const phrase of ['삭제를 요청', '반박하는 내용', '임시조치', '30일', '글쓴이에게 바로 알리며', '이의', '/policy/community']) assert.ok(s.includes(phrase), phrase);
+});
+
+// 기대값의 근거: 전자상거래법 제21조의4·시행령 제27조의3(작성 권한, 게시기간, 등급평가 기준과 효과, 삭제 기준과 이의 절차), POL-042·POL-044
+test('LCH-185 LG-04 운영정책에 후기 공개 항목 넷이 있다', () => {
+  const s = JSON.stringify(doc('community').sections.find((x) => x.id === 'cp-5'));
+  for (const phrase of ['결제한 계정만', '게시 기간', '1~5점', '별점이 낮다는 이유로 후기를 숨기지 않습니다', '게시물 조치 이의']) assert.ok(s.includes(phrase), phrase);
+});
+
+// 기대값의 근거: 개인정보 보호법 제37조의2 제1항·제28조의8 제2항, 작성지침(2026.4.)의 '이와 유사한 기술', data-classification 국-08 행
+test('LCH-180 LG-05 처리방침은 브라우저 저장소 식별값·거부권·국-08의 나라 전부·Cloudflare의 두 역할·통계작성·표시광고 6개월을 적는다', () => {
+  const section = (id) => JSON.stringify(doc('privacy').sections.find((s) => s.id === id));
+  const want = {
+    'pp-1': ['같은 항 제4호(공정한 예매 계약의 체결·이행)'],
+    'pp-2': ['표시·광고 기록은 6개월'],
+    'pp-4': ['거부·설명·재검토'],
+    'pp-5': ['거부할 수 있습니다', '제37조의2 제1항 단서'],
+    'pp-6': ['peaket.device', 'peaket.admissionDevice.id'],
+    'pp-8': ['미국·영국·싱가포르·호주·독일·포르투갈·프랑스·일본·캐나다·네덜란드·아랍에미리트·인도·멕시코·말레이시아·스웨덴', '회원이 아니어도', '스스로 정한 목적'],
+    'pp-9': ['통계작성', '90일'],
+  };
+  for (const [id, phrases] of Object.entries(want)) for (const p of phrases) assert.ok(section(id).includes(p), `${id}: ${p}`);
 });
 
 test('LCH-185 분쟁·판매 조건·게시물 운영정책의 빈 자리를 채웠다', () => {
@@ -150,7 +172,7 @@ test('LCH-180·LCH-185 문서 절 목록이 정본 순서와 같다', () => {
   assert.deepEqual(ids('terms'), Array.from({ length: 11 }, (_, i) => `tm-${i + 1}`));
   assert.deepEqual(ids('dispute'), Array.from({ length: 5 }, (_, i) => `ds-${i + 1}`));
   assert.deepEqual(ids('sale-terms'), Array.from({ length: 4 }, (_, i) => `st-${i + 1}`));
-  assert.deepEqual(ids('community'), Array.from({ length: 4 }, (_, i) => `cp-${i + 1}`));
+  assert.deepEqual(ids('community'), Array.from({ length: 5 }, (_, i) => `cp-${i + 1}`));
 });
 
 test('LCH-180·LCH-185 정책 문서 링크는 같은 출처 경로이고 정책 링크는 실제 문서를 가리킨다', () => {

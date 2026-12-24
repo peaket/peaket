@@ -137,6 +137,13 @@ export interface Recipient {
   locale: string;
   email?: string | null;
   phone?: string | null;
+  /** 지금 판의 광고성 정보 수신 동의가 살아 있는가. 값이 없으면 동의가 없는 것으로 본다 */
+  adConsent?: boolean;
+}
+
+/** 광고 알림의 로그인 없는 수신 거부를 계정의 동의에 반영한다(identity.proto AdConsentService) */
+export interface AdConsentDirectory {
+  withdraw(accountId: string): Promise<void>;
 }
 
 export interface RecipientDirectory {
@@ -237,6 +244,7 @@ export interface NotifySignals extends Partial<BroadcastSignals> {
       // 대량 발송이 만든 낱건을 보내려는데 그 사이 매진·취소·중지·일정 변경(ADR-0557)
       | 'event-changed'
       | 'quiet_ad'
+      | 'no_ad_consent'
       | 'unsubscribed'
       | 'expired'
       // 월렛 안내 발송 직전 재확인(ADR-0438 결정 9)

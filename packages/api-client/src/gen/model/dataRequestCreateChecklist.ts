@@ -11,7 +11,7 @@
  */
 
 /**
- * 운영자가 단계별로 확인한 결과(docs/data.md data_request.legal_basis_checked). 앞의 넷(legalBasisChecked·purposeChecked·scopeChecked·dueChecked)은 모두 true여야 하고, courtWarrantAttached는 kind CDR일 때만 true여야 한다. 둘을 모두 지켜야 접수한다(control-tower §9 P1·P2)
+ * 운영자가 단계별로 확인한 결과(docs/data.md data_request.legal_basis_checked). 앞의 넷(legalBasisChecked·purposeChecked·scopeChecked·dueChecked)은 모두 true여야 하고, courtWarrantAttached는 requester AGENCY의 kind REPORT(공연법 제4조의3 요청)가 아니면 true여야 한다(POL-025, 2026-12-24). 둘을 모두 지켜야 접수한다(control-tower §9 P1·P2)
  */
 export type DataRequestCreateChecklist = {
   /** 법적 근거가 정당한지 */
@@ -22,6 +22,6 @@ export type DataRequestCreateChecklist = {
   scopeChecked: boolean;
   /** 제출 기한이 적혀 있는지 */
   dueChecked: boolean;
-  /** 법원 허가서(영장)가 첨부됐는지. kind CDR이면 true여야 한다. 다른 종류는 false여도 된다 */
+  /** 법원 허가서(영장)가 첨부됐는지. requester AGENCY의 kind REPORT만 false여도 된다 */
   courtWarrantAttached: boolean;
 };

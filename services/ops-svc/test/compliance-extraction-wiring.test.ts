@@ -69,7 +69,7 @@ const request: DataRequestRecord = {
   dataItems: ['SUBSCRIBER_INFO', 'BOOKINGS'],
   periodFromMs: Date.parse('2026-11-01T00:00:00.000Z'),
   periodToMs: Date.parse('2026-12-01T00:00:00.000Z'),
-  checklist: { legalBasisChecked: true, purposeChecked: true, scopeChecked: true, dueChecked: true, courtWarrantAttached: false },
+  checklist: { legalBasisChecked: true, purposeChecked: true, scopeChecked: true, dueChecked: true, courtWarrantAttached: true },
   note: '',
   status: 'APPROVED',
   version: 3,

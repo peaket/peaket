@@ -7,6 +7,7 @@
 // - 초점: 처음 연 버튼을 기억했다가 모두 닫으면 돌려주고, 신고·사진 보기에서 목록으로 돌아오면 누른 버튼으로 돌린다.
 // - 입력(신고 내용·후기 글)은 화면에만 두고 브라우저 저장소에 남기지 않는다.
 // - 목록·요약·쓰기·고치기·지우기·신고는 core-svc 후기 API에 연결한다. 사진 올리기는 DS가 파일을 넘기지 않아 다음 배치다(본문만 보낸다).
+import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { ImageUploader, type ImageUploaderItem } from '@peaket/ds/ImageUploader';
@@ -829,6 +830,12 @@ function ListHeader({ sort, onSort, average, count, loading }: { sort: ReviewSor
           />
         </div>
       </div>
+      <p className="t-xs muted">
+        그 회차 티켓을 결제한 분이 공연이 끝난 뒤에 쓴 후기입니다.{' '}
+        <Link className="link" href="/policy/community#cp-5">
+          후기 작성 자격·게시 기간·별점·삭제 기준
+        </Link>
+      </p>
       <p className="t-xs muted">
         후기마다 있는 [신고]를 누르면 피켓 운영팀에 신고할 수 있습니다. 암표나 매크로 프로그램은 정부 신고기관(한국콘텐츠진흥원)의 온라인
         암표신고센터에도 신고할 수 있습니다.{' '}

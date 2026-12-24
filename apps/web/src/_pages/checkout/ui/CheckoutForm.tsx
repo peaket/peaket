@@ -140,11 +140,11 @@ export function CheckoutForm({ data, payPanel, top, buyer, lockNote, payment }: 
             <div className="banner banner-info">
               <i className="ic ic-receipt" aria-hidden="true" />
               <div className="banner-body col min-w-0" style={{ gap: 10 }}>
-                <span className="banner-title">공연일 10일 이내 취소 시 기준에 따른 공제 후 환불</span>
+                <span className="banner-title">공연일까지 10일이 남지 않은 때 취소하면 기준에 따른 공제 후 환불</span>
                 <CancelFeeTable />
                 <span className="t-xs muted">
                   <span className="hidden lg:inline">관람일 기준이고, 당일 취소는 공연 시작 전까지 받습니다. </span>
-                  예매 후 24시간 안 취소는 관람일 3일 전까지만 해당하고, 주말·공휴일은 24시간 계산에서 뺍니다. 근거: 소비자분쟁해결기준
+                  공연일이 가까우면 다시 팔기 어려워 공제합니다(전자상거래법 제17조 제2항 제3호). 예매 후 24시간 안 취소는 관람일 3일 전까지만 해당하고, 주말·공휴일은 24시간 계산에서 뺍니다. 근거: 소비자분쟁해결기준
                 </span>
                 {/* 추천안: 취소 규정 전문은 이용약관(SCR-057)의 취소·환불 조항으로 잇는다 */}
                 <Link className="link-more" href="/policy/terms" target="_blank" rel="noopener noreferrer">

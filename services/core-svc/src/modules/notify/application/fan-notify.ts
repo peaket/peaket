@@ -9,12 +9,13 @@ import {
   SUBSCRIPTION_LIMIT,
   PUSH_SUBSCRIPTION_LIMIT,
   subscriptionKeyOf,
+  readAdOptOutToken,
   readOptOutToken,
   type SubscriptionChannel,
   type SubscriptionKind,
 } from '../domain/fan-notify.js';
 import { isPublicAddress } from '../domain/public-address.js';
-import type { NotificationEventDirectory, PushLookup, RecipientDirectory, FanNotifyStore, SubscriptionPage, SubscriptionStateView } from '../domain/fan-notify-ports.js';
+import type { AdConsentDirectory, NotificationEventDirectory, PushLookup, RecipientDirectory, FanNotifyStore, SubscriptionPage, SubscriptionStateView } from '../domain/fan-notify-ports.js';
 import type { NotificationSubscription, PushSubscriptionRecord } from '../domain/fan-notify-records.js';
 import type { Clock } from '@peaket/platform';
 
@@ -209,13 +210,27 @@ export interface SubscriptionOptOutsDeps {
   readonly store: FanNotifyStore;
   readonly optOutKey: string;
   readonly securityLog?: SecurityLog;
+  /** 광고 수신 거부를 계정의 동의에 반영한다. 실패하면 던져서 처리하지 못했다고 답하게 한다 */
+  readonly adConsents: AdConsentDirectory;
 }
+
+/** 거부를 반영할 곳이 없는 배선: 처리했다고 답하지 않도록 실패한다 */
+export const unavailableAdConsents: AdConsentDirectory = {
+  withdraw: async () => {
+    throw new Error('광고 수신 거부를 계정 동의에 반영할 길이 아직 없습니다');
+  },
+};
 
 export class SubscriptionOptOuts {
   constructor(private readonly d: SubscriptionOptOutsDeps) {}
 
   async redeem(token: string, body: { 'List-Unsubscribe'?: unknown }): Promise<void> {
     if (body['List-Unsubscribe'] !== 'One-Click') throw new FanNotifyProblem('INVALID', 'List-Unsubscribe=One-Click 본문이 필요합니다');
+    const adAccountId = readAdOptOutToken(token, this.d.optOutKey);
+    if (adAccountId) {
+      await this.d.adConsents.withdraw(adAccountId);
+      return;
+    }
     const id = readOptOutToken(token, this.d.optOutKey);
     if (id) await this.d.store.deleteSubscriptionById(id);
     else this.d.securityLog?.({ security: 'notify_opt_out_token_invalid' });

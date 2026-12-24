@@ -242,7 +242,7 @@ async function makeDataRequest(page, label) {
   const agency = `F-03-7-close ${label} ${t} 수사기관`;
   const now = Date.now();
   const created = await api(page, 'POST', '/v1/ops/compliance/data-requests', {
-    requester: 'POLICE',
+    requester: 'AGENCY',
     agencyName: agency,
     kind: 'REPORT',
     receivedAt: new Date(now).toISOString(),

@@ -6,4 +6,4 @@ import { installPushWorker } from '../src/features/web-push/worker';
 
 declare const self: ServiceWorkerGlobalScope;
 
-installPushWorker(self as unknown as Parameters<typeof installPushWorker>[0]);
+installPushWorker(self as unknown as Parameters<typeof installPushWorker>[0], { apiOrigin: process.env.NEXT_PUBLIC_API_ORIGIN });

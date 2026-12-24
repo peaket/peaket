@@ -4,7 +4,7 @@
 import { fakeClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
-import { ALIMTALK_ALLOWED_KINDS, NOTIFY_SUPPRESSED_METRIC, SMS_ALLOWED_KINDS, adMessageOf, isAdSendAllowed } from '../src/modules/notify/domain/fan-notify.js';
+import { ALIMTALK_ALLOWED_KINDS, NOTIFY_SUPPRESSED_METRIC, SMS_ALLOWED_KINDS, adMessageOf, adOptOutTokenFor, isAdSendAllowed, optOutTokenFor } from '../src/modules/notify/domain/fan-notify.js';
 import {
   FakeMailTransport,
   FakePushTransport,
@@ -12,8 +12,9 @@ import {
   MemoryFanNotifyStore,
   MemoryRecipientDirectory,
   NotificationIntake,
+  SubscriptionOptOuts,
 } from '../src/modules/notify/index.js';
-import { OPTOUT_KEY, vapidKeys } from './fan-notify-support.js';
+import { OPTOUT_KEY, pushKeyPair, vapidKeys } from './fan-notify-support.js';
 
 const at = (iso: string): number => Date.parse(iso);
 const EVENING = at('2026-11-28T20:59:59+09:00');
@@ -40,7 +41,7 @@ const setup = (nowMs: number) => {
   const recipients = new MemoryRecipientDirectory();
   const suppressed: string[] = [];
   const accountId = randomUUID();
-  recipients.rows.set(accountId, { accountId, status: 'ACTIVE', verified: true, locale: 'ko', email: 'fan@example.com', phone: '01099998888' });
+  recipients.rows.set(accountId, { accountId, status: 'ACTIVE', verified: true, locale: 'ko', email: 'fan@example.com', phone: '01099998888', adConsent: true });
   const intake = new NotificationIntake({ store, clock, optOutKey: OPTOUT_KEY });
   const worker = new FanNotificationWorker({
     store,
@@ -88,7 +89,59 @@ describe('GAT-250 D 광고 발송 경계', () => {
     const msg = adMessageOf('WEB_PUSH', adVars());
     expect(msg.title.startsWith('(광고)')).toBe(true);
     expect(msg.body.split('\n')[0]).toBe('피켓 02-0000-0000');
-    expect(msg.body.split('\n').at(-1)).toBe('수신 거부(무료): https://peaket.example/settings/notifications');
+    expect(msg.body.split('\n').at(-1)).toBe('아래 [무료 수신 거부]를 누르면 바로 거부됩니다');
+  });
+
+  // 안내서 제8차 p.54·문답 04-04: 로그인 없는 거부 버튼, 동의한 계정에 반영
+  test('GAT-250 D1-4 광고 웹 푸시는 버튼이 보이는 서비스에만 나가고 이메일에는 한 번 누름 수신 거부 머리가 있다', async () => {
+    const t = setup(EVENING);
+    const { p256dh, auth } = pushKeyPair();
+    const keys = { p256dh, auth };
+    for (const [id, service] of [['c', 'FCM'], ['f', 'MOZILLA'], ['a', 'APPLE'], ['w', 'WNS']] as const) {
+      t.store.push.set(id, { id, accountId: t.accountId, endpoint: `https://${service.toLowerCase()}.example/${id}`, endpointHash: id.repeat(43), service, ...keys, expiresAt: null, boundAt: new Date(EVENING), createdAt: new Date(EVENING) });
+    }
+    await t.intake.notice({ kind: 'AD', targetId: randomUUID(), accountId: t.accountId, channel: 'WEB_PUSH', vars: adVars() });
+    await t.intake.notice({ kind: 'AD', targetId: randomUUID(), accountId: t.accountId, channel: 'EMAIL', vars: adVars() });
+    await t.worker.processDue(new Date(EVENING));
+    expect(t.push.sent.map((p) => p.service).sort()).toEqual(['FCM', 'WNS']);
+    const token = adOptOutTokenFor(t.accountId, OPTOUT_KEY);
+    expect(token.length).toBeLessThanOrEqual(64);
+    expect(t.mail.sent[0]!.headers).toMatchObject({ 'list-unsubscribe': `<https://api.peaket.example/v1/subscription-opt-outs/${token}>`, 'list-unsubscribe-post': 'List-Unsubscribe=One-Click' });
+  });
+
+  test('GAT-250 D1-5 수신 동의가 없거나 철회했으면 광고를 보내지 않고, 조회가 실패하면 보내지 않고 미룬다', async () => {
+    for (const adConsent of [false, undefined]) {
+      const t = setup(EVENING);
+      t.recipients.rows.set(t.accountId, { ...t.recipients.rows.get(t.accountId)!, adConsent });
+      await t.intake.notice({ kind: 'AD', targetId: randomUUID(), accountId: t.accountId, channel: 'EMAIL', vars: adVars() });
+      expect(await t.worker.processDue(new Date(EVENING))).toMatchObject({ sent: 0, suppressed: 1 });
+      expect(t.mail.sent).toHaveLength(0);
+      expect(t.suppressed).toEqual(['no_ad_consent']);
+    }
+    const down = setup(EVENING);
+    await down.intake.notice({ kind: 'AD', targetId: randomUUID(), accountId: down.accountId, channel: 'EMAIL', vars: adVars() });
+    down.recipients.getMany = async () => {
+      throw new Error('identity 응답 없음');
+    };
+    await down.worker.processDue(new Date(EVENING));
+    expect(down.mail.sent).toHaveLength(0);
+    expect(down.store.jobs.size).toBe(1);
+  });
+
+  test('GAT-250 D1-6 광고 수신 거부 토큰은 그 계정의 동의만 지우고, 반영하지 못하면 실패로 끝나며, 신청 토큰과 섞이지 않는다', async () => {
+    const t = setup(EVENING);
+    const withdrawn: string[] = [];
+    const body = { 'List-Unsubscribe': 'One-Click' };
+    const optOuts = new SubscriptionOptOuts({ store: t.store, optOutKey: OPTOUT_KEY, adConsents: { withdraw: async (id) => void withdrawn.push(id) } });
+    await optOuts.redeem(adOptOutTokenFor(t.accountId, OPTOUT_KEY), body);
+    expect(withdrawn).toEqual([t.accountId]);
+    await optOuts.redeem(optOutTokenFor(t.accountId, OPTOUT_KEY), body);
+    const forged = Buffer.from(adOptOutTokenFor(t.accountId, OPTOUT_KEY), 'base64url');
+    forged[5]! ^= 1;
+    await optOuts.redeem(forged.toString('base64url'), body);
+    expect(withdrawn).toEqual([t.accountId]);
+    const broken = new SubscriptionOptOuts({ store: t.store, optOutKey: OPTOUT_KEY, adConsents: { withdraw: async () => { throw new Error('down'); } } });
+    await expect(broken.redeem(adOptOutTokenFor(t.accountId, OPTOUT_KEY), body)).rejects.toThrow('down');
   });
 
   test('GAT-250 D2 21:00 KST의 광고 이메일은 보내지 않고 작업을 지우며 quiet_ad·night 지표를 센다', async () => {

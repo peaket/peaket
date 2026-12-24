@@ -11,10 +11,10 @@ const INTERMEDIARY =
   '판매자: {seller}. PEAKET은 통신판매중개자로서 이 공연의 당사자가 아닙니다. 공연의 개최·변경·취소에 따른 책임은 판매자에게 있고, 예매 취소와 환불은 PEAKET이 처리합니다.';
 const MINOR =
   '만 19세 미만 미성년자가 법정대리인(부모 등)의 동의 없이 결제하면, 미성년자 본인이나 법정대리인이 이 계약을 취소할 수 있습니다.';
-const CANCEL_REFUND = '공연일 10일 이내 취소 시 기준에 따른 공제 후 환불됩니다.';
+const CANCEL_REFUND = '공연일까지 10일이 남지 않은 때 취소하면 기준에 따른 공제 후 환불됩니다.';
 /** 계약내용에 관한 서면에 적는 철회 기한·방법·효과와 환불 지연배상금(전자상거래법 §13② 5·6호, POL-032 공제율, 시행령 §21의3) */
 const CANCEL_RULES =
-  '마이 티켓에서 공연 시작 전까지 취소할 수 있습니다. 관람일 10일 전까지는 전액 환급하고, 9~7일 전은 10%, 6~3일 전은 20%, 2~1일 전은 30%, 관람 당일 공연 시작 전까지는 90%를 공제합니다. 예매 후 24시간 안에 취소하면 관람일 3일 전까지는 공제하지 않습니다. 예매 후 7일 안이고 관람일이 10일 이상 남은 취소는 전자상거래법의 청약철회이며 위약금이 없습니다. 환급은 취소하신 날부터 3영업일 안에 원래 결제 수단으로 하고, 회사가 이 기한을 넘기면 늦어진 기간에 연 15%의 지연배상금을 더합니다.';
+  '마이 티켓에서 공연 시작 전까지 취소할 수 있습니다. 관람일 10일 전까지는 전액 환급하고, 9~7일 전은 10%, 6~3일 전은 20%, 2~1일 전은 30%, 관람 당일 공연 시작 전까지는 90%를 공제합니다. 공연일이 가까우면 다시 팔기 어렵기 때문입니다(전자상거래법 제17조 제2항 제3호). 예매 후 24시간 안에 취소하면 관람일 3일 전까지는 공제하지 않고, 주말·공휴일은 24시간 계산에서 뺍니다. 예매 후 7일 안이고 관람일이 10일 이상 남은 취소는 전자상거래법의 청약철회이며 위약금이 없습니다. 환급은 취소하신 날부터 3영업일 안에 원래 결제 수단으로 하고, 회사가 이 기한을 넘기면 늦어진 기간에 연 15%의 지연배상금을 더합니다.';
 
 const TEXT: Record<BookingLocale, { intro: string; ticket: string; cancel: string; help: string; subject: string }> = {
   ko: {
@@ -103,6 +103,9 @@ export function renderBookingConfirmed(locale: BookingLocale, input: BookingTemp
   const sellerName = seller ? oneLine(seller.legalName) : '';
   const orderUrl = `${input.publicOrigin.replace(/\/+$/, '')}/my/orders/${encodeURIComponent(orderId)}`;
   const helpUrl = input.customerCenterUrl;
+  const policyBase = `${input.publicOrigin.replace(/\/+$/, '')}/policy`;
+  const termsUrl = `${policyBase}/terms`;
+  const disputeUrl = `${policyBase}/dispute`;
   const t = TEXT[locale];
   const subject = oneLine(`[피켓] ${fill(t.subject, 'production', production)}`);
   const reportLine = seller
@@ -126,6 +129,8 @@ export function renderBookingConfirmed(locale: BookingLocale, input: BookingTemp
     MINOR,
     CANCEL_REFUND,
     CANCEL_RULES,
+    `이용약관: ${termsUrl}`,
+    `분쟁 해결 기준: ${disputeUrl}`,
     t.help,
     helpUrl,
   ];
@@ -158,6 +163,7 @@ ${sellerHtml}
 <div style="font-size:14px;line-height:1.6;margin:16px 0;padding:12px;border-left:4px solid #555;" data-legal="minor" class="legal-notice">${escapeHtml(MINOR)}</div>
 <div style="font-size:14px;line-height:1.6;margin:16px 0;padding:12px;border-left:4px solid #555;" data-legal="cancel-refund" class="legal-notice">${escapeHtml(`${CANCEL_REFUND} ${t.cancel}`)}</div>
 <p style="margin:0 0 12px;font-size:14px;line-height:1.6;" data-legal="cancel-rules">${escapeHtml(CANCEL_RULES)}</p>
+<p style="margin:0 0 12px;"><a href="${escapeHtml(termsUrl)}" style="color:#0b57d0;">이용약관</a> · <a href="${escapeHtml(disputeUrl)}" style="color:#0b57d0;">분쟁 해결 기준</a></p>
 <p style="margin:0 0 12px;">${escapeHtml(t.help)}</p>
 <p style="margin:0;"><a href="${escapeHtml(helpUrl)}" style="color:#0b57d0;">고객센터</a></p>
 </td></tr></table>

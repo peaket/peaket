@@ -77,7 +77,7 @@ describe('F-06-8 예매 확정 알림', () => {
     // 이메일은 판매자 7항목·법정 고지를 담고, 좌석 번호·예매번호 전체·이름·전화번호는 어느 채널에도 없다
     expect(email.subject).toContain('겨울 콘서트');
     expect(email.html).toBeTruthy();
-    for (const value of ['(주)겨울공연', '김대표', '서울특별시 중구 세종대로 1', '02-1234-5678', 'seller@example.test', '123-45-67890', '2026-서울중구-0001', '통신판매중개자', '만 19세 미만', '공연일 10일 이내']) {
+    for (const value of ['(주)겨울공연', '김대표', '서울특별시 중구 세종대로 1', '02-1234-5678', 'seller@example.test', '123-45-67890', '2026-서울중구-0001', '통신판매중개자', '만 19세 미만', '공연일까지 10일이 남지 않은 때']) {
       expect(`${email.body}\n${email.html}`).toContain(value);
     }
     for (const value of ['A01', 'A02', 'B01', '2026101400001', '홍길동', '010-1234-5678']) {

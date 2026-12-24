@@ -40,7 +40,7 @@ function requestOf(o: Partial<DataRequestRecord> = {}): DataRequestRecord {
     dataItems: ['SUBSCRIBER_INFO', 'BOOKINGS', 'BUYER_INFO', 'POSTS', 'ACCESS_LOGS'],
     periodFromMs: FROM,
     periodToMs: TO,
-    checklist: { legalBasisChecked: true, purposeChecked: true, scopeChecked: true, dueChecked: true, courtWarrantAttached: false },
+    checklist: { legalBasisChecked: true, purposeChecked: true, scopeChecked: true, dueChecked: true, courtWarrantAttached: true },
     note: '',
     status: 'APPROVED',
     version: 3,

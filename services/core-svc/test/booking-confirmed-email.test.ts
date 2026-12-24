@@ -12,7 +12,7 @@ const SELLER_VALUES = ['(주)겨울공연', '김대표', '서울특별시 중구
 /** §4.8의 고정 고지 문장. 번역 검토 전에는 en/ja/zh도 이 한국어 문장을 쓴다(B-04) */
 const INTERMEDIARY = '판매자: (주)겨울공연. PEAKET은 통신판매중개자로서 이 공연의 당사자가 아닙니다. 공연의 개최·변경·취소에 따른 책임은 판매자에게 있고, 예매 취소와 환불은 PEAKET이 처리합니다.';
 const MINOR = '만 19세 미만 미성년자가 법정대리인(부모 등)의 동의 없이 결제하면, 미성년자 본인이나 법정대리인이 이 계약을 취소할 수 있습니다.';
-const CANCEL_REFUND = '공연일 10일 이내 취소 시 기준에 따른 공제 후 환불됩니다.';
+const CANCEL_REFUND = '공연일까지 10일이 남지 않은 때 취소하면 기준에 따른 공제 후 환불됩니다.';
 
 function assertEmail(m: MailWithHtml, orderId: string) {
   expect(m.html).toBeTruthy();
@@ -31,7 +31,7 @@ function assertEmail(m: MailWithHtml, orderId: string) {
     expect(m.body).toContain(sentence);
   }
   // 계약내용에 관한 서면의 철회 기한·방법·효과와 환불 지연배상금(전자상거래법 §13② 5·6호, 2026-12-24)
-  for (const phrase of ['공연 시작 전까지 취소할 수 있습니다', '10일 전까지는 전액 환급', '청약철회이며 위약금이 없습니다', '3영업일 안에 원래 결제 수단으로', '연 15%의 지연배상금']) {
+  for (const phrase of ['공연 시작 전까지 취소할 수 있습니다', '10일 전까지는 전액 환급', '다시 팔기 어렵기 때문입니다', '주말·공휴일은 24시간 계산에서 뺍니다', '청약철회이며 위약금이 없습니다', '3영업일 안에 원래 결제 수단으로', '연 15%의 지연배상금']) {
     expect(html).toContain(phrase);
     expect(m.body).toContain(phrase);
   }
@@ -44,6 +44,7 @@ function assertEmail(m: MailWithHtml, orderId: string) {
   // text와 html이 같은 링크를 담는다
   const hrefs = [...html.matchAll(/href="([^"]+)"/g)].map((x) => x[1]!);
   expect(hrefs).toContain(`https://peaket.example/my/orders/${orderId}`);
+  for (const slug of ['terms', 'dispute']) expect(hrefs).toContain(`https://peaket.example/policy/${slug}`);
   for (const href of hrefs) expect(m.body).toContain(href);
   // 판매자·고지 글씨가 판매자 표시보다 작지 않다(14px 이상)
   expect(html).toMatch(/(?:\.seller-info[^{]*\{[^}]*font-size:\s*(?:1[4-9]|[2-9]\d)px|font-size:\s*(?:1[4-9]|[2-9]\d)px[^>]*class="seller-info")/);

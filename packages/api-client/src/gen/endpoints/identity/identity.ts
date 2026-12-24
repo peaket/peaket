@@ -1704,7 +1704,7 @@ export const getCreateSubscriptionOptOutUrl = (optOutToken: string,) => {
 }
 
 /**
- * FR-040(추천 적용 2026-10-30, docs/features/notify.md §7.4). 메일 프로그램이 List-Unsubscribe 주소로 본문 List-Unsubscribe=One-Click을 POST하면 토큰이 가리키는 신청 하나를 지운다. 인증·쿠키가 없고(그래서 Origin 확인에서 뺀다), 토큰의 힘은 그 신청 하나 지우기뿐이다. 토큰은 base64url(신청 ID ‖ HMAC-SHA256(수신 거부 토큰 키, 신청 ID)의 앞 16바이트)이고 저장하지 않는다. 토큰이 틀리거나 신청이 이미 없어도 같은 200이다(있는지 알리지 않는다). 상수 시간으로 비교한다. 이 경로에 GET은 없다(링크 미리 보기가 지우지 않게). 토큰이 경로에 드는 것은 RFC 8058 규격 때문이며 guidelines §9 예외로 둔다. 로그와 요청 기록에는 경로 템플릿만 남긴다. IP별 요청 한도를 둔다
+ * FR-040(추천 적용 2026-10-30, docs/features/notify.md §7.4). 메일 프로그램이 List-Unsubscribe 주소로 본문 List-Unsubscribe=One-Click을 POST하면 토큰이 가리키는 신청 하나를 지운다. 광고 토큰(말머리 ad:와 계정 ID를 같은 키로 서명)이면 그 계정의 광고성 정보 수신 동의를 지우고, 지우지 못하면 200으로 답하지 않는다(2026-12-24). 인증·쿠키가 없고(그래서 Origin 확인에서 뺀다), 토큰의 힘은 그 신청 하나 지우기뿐이다. 토큰은 base64url(신청 ID ‖ HMAC-SHA256(수신 거부 토큰 키, 신청 ID)의 앞 16바이트)이고 저장하지 않는다. 토큰이 틀리거나 신청이 이미 없어도 같은 200이다(있는지 알리지 않는다). 상수 시간으로 비교한다. 이 경로에 GET은 없다(링크 미리 보기가 지우지 않게). 토큰이 경로에 드는 것은 RFC 8058 규격 때문이며 guidelines §9 예외로 둔다. 로그와 요청 기록에는 경로 템플릿만 남긴다. IP별 요청 한도를 둔다
  * @summary 신청 알림 이메일의 한 번 누름 수신 거부(RFC 8058 List-Unsubscribe-Post)
  */
 export const createSubscriptionOptOut = async (optOutToken: string,

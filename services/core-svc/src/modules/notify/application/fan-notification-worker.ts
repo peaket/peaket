@@ -17,6 +17,8 @@ import {
   isSubscriptionNotice,
   TICKET_KEY_NOTICE_KINDS,
   adMessageOf,
+  adOptOutTokenFor,
+  adPushAllowed,
   messageOf,
   needsDubiousRetry,
   smsBodyOf,
@@ -82,8 +84,10 @@ export interface FanNotificationWorkerDeps {
   readonly optOutKey: string;
   readonly absorbedNotices?: AbsorbedNoticeInbox;
   readonly vapid?: VapidConfig;
-  /** 수신 거부 링크의 공개 출처. 운영은 PEAKET_PUBLIC_ORIGIN */
+  /** 화면 링크의 공개 출처. 운영은 PEAKET_PUBLIC_ORIGIN */
   readonly publicOrigin?: string;
+  /** 수신 거부 주소의 팬 API 출처. 운영은 PEAKET_PUBLIC_API_ORIGIN */
+  readonly publicApiOrigin?: string;
   readonly topicKey?: string;
   /** F-06-8 보내기 전 noticeAllowed 재확인 */
   readonly noticeReader?: BookingNoticeReader;
@@ -314,6 +318,16 @@ export class FanNotificationWorker {
       this.d.log?.({ kind: 'notify-suppressed', reason: 'quiet_ad', dedupKey: job.dedupKey });
       return;
     }
+    // 광고는 보내기 직전에 수신 동의가 살아 있는지 다시 본다(정보통신망법 §50①·②). 조회가 실패하면 던져서 보내지 않고 다음 시도로 미룬다
+    if (job.kind === 'AD') {
+      const [who] = await this.d.recipients.getMany([job.accountId], false);
+      if (!who || who.status !== 'ACTIVE' || who.adConsent !== true) {
+        await this.d.store.deleteJob(job.dedupKey);
+        out.suppressed += 1;
+        this.d.signals?.suppressed('no_ad_consent');
+        return;
+      }
+    }
 
     let notice: BookingNoticeView | undefined;
     if (job.kind === 'BOOKING_CONFIRMED') {
@@ -468,11 +482,16 @@ export class FanNotificationWorker {
     }
     if (isSubscriptionNotice(job.kind as FanNoticeKind) && subscription) {
       const token = optOutTokenFor(subscription.id, this.d.optOutKey);
-      const base = (this.d.publicOrigin ?? 'https://peaket.example').replace(/\/+$/, '');
+      const base = (this.d.publicApiOrigin ?? 'https://api.peaket.example').replace(/\/+$/, '');
       headers['list-unsubscribe'] = `<${base}/v1/subscription-opt-outs/${token}>`;
       headers['list-unsubscribe-post'] = 'List-Unsubscribe=One-Click';
       // 머리를 읽지 않는 메일 프로그램에서도 끌 수 있게 본문에 알림 신청 관리(SCR-054) 주소를 보인다(notify §7.4)
       body = `${body}\n\n알림을 그만 받으려면 알림 신청 관리에서 지워 주세요.\n${base}/my/likes`;
+    }
+    if (job.kind === 'AD') {
+      const base = (this.d.publicApiOrigin ?? 'https://api.peaket.example').replace(/\/+$/, '');
+      headers['list-unsubscribe'] = `<${base}/v1/subscription-opt-outs/${adOptOutTokenFor(job.accountId, this.d.optOutKey)}>`;
+      headers['list-unsubscribe-post'] = 'List-Unsubscribe=One-Click';
     }
     try {
       const sent = await this.d.mail.send({ to: r.email, subject, body, ...(html !== undefined ? { html } : {}), headers, messageKey: job.dedupKey });
@@ -508,7 +527,8 @@ export class FanNotificationWorker {
     // 입장 키 알림은 구독마다 작업 하나다(notify §4.7). 그 작업은 자기 구독에만 보낸다. 나머지 종류는 그 계정의 모든 구독에 보낸다
     const target = webPushTargetOf(job.kind, job.dedupKey);
     const all = await this.d.store.listPushSubscriptions(job.accountId);
-    const subs = target ? all.filter((s) => s.endpointHash === target) : all;
+    const reachable = job.kind === 'AD' ? all.filter((s) => adPushAllowed(s.service)) : all;
+    const subs = target ? reachable.filter((s) => s.endpointHash === target) : reachable;
     if (subs.length === 0) {
       // 그 계정에 웹 푸시 구독이 없으면 보낼 곳이 없다(이메일 몫은 따로 간다). 실패로 세지 않는다.
       // 웹 푸시가 주 채널인 알림은 '웹 푸시를 쓸 수 없음'이라 문자 대체를 먼저 만든다(notify §8). 넣기가 실패하면 작업을 지우지 않고 다음 바퀴에 다시 본다
@@ -519,7 +539,7 @@ export class FanNotificationWorker {
     }
     const msg = job.kind === 'AD' ? adMessageOf('WEB_PUSH', job.vars) : messageOf(job.kind as FanNoticeKind, job.vars);
     const topic = pushTopic(this.d.topicKey ?? this.d.optOutKey, job.kind, job.targetId);
-    const plaintext = JSON.stringify({ v: 1, kind: job.kind, title: msg.title, body: msg.body, ...(msg.url ? { url: msg.url } : {}), tag: topic });
+    const plaintext = JSON.stringify({ v: 1, kind: job.kind, title: msg.title, body: msg.body, ...(msg.url ? { url: msg.url } : {}), tag: topic, ...(job.kind === 'AD' ? { optOut: `/v1/subscription-opt-outs/${adOptOutTokenFor(job.accountId, this.d.optOutKey)}` } : {}) });
     const { ttl, urgency } = pushTtlUrgency(job.kind, typeof job.vars.validUntilMs === 'number' ? { validForMs: job.vars.validUntilMs - now.getTime() } : {});
     let success = 0;
     let rejected = false;

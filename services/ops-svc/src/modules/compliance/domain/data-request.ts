@@ -128,14 +128,22 @@ export function retainUntilOf(kind: DataRequestKind, fromMs: number): number | u
   return undefined;
 }
 
-/** 앞의 네 점검이 모두 참이어야 하고, CDR이면 법원 허가서도 첨부돼야 접수한다(control-tower §9 P1·P2) */
-export function checklistFailures(checklist: DataRequestChecklist, kind: DataRequestKind): string[] {
+/**
+ * 신고기관이 공연법 §4의3으로 요청한 자료만 영장·법원 허가서 없이 낸다. 통신이용자정보의 임의 제공(전기통신사업법 §83③)은
+ * PEAKET이 전기통신사업자인지 확인하기 전에는 하지 않는다(POL-025, 2026-12-24)
+ */
+export function warrantRequired(kind: DataRequestKind, requester: DataRequestRequester): boolean {
+  return !(kind === 'REPORT' && requester === 'AGENCY');
+}
+
+/** 앞의 네 점검이 모두 참이어야 하고, 신고기관의 공연법 요청이 아니면 영장·법원 허가서도 첨부돼야 접수한다(control-tower §9 P1·P2) */
+export function checklistFailures(checklist: DataRequestChecklist, kind: DataRequestKind, requester: DataRequestRequester): string[] {
   const failures: string[] = [];
   if (!checklist.legalBasisChecked) failures.push('legalBasisChecked');
   if (!checklist.purposeChecked) failures.push('purposeChecked');
   if (!checklist.scopeChecked) failures.push('scopeChecked');
   if (!checklist.dueChecked) failures.push('dueChecked');
-  if (kind === 'CDR' && !checklist.courtWarrantAttached) failures.push('courtWarrantAttached');
+  if (warrantRequired(kind, requester) && !checklist.courtWarrantAttached) failures.push('courtWarrantAttached');
   return failures;
 }
 

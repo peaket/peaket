@@ -65,7 +65,7 @@ export function RoundSaleConditions() {
         <div className="col" style={{ gap: 2 }}>
           <dt className="t-sm fw-b">취소</dt>
           <dd className="t-sm muted">
-            공연일 10일 이내 취소 시 기준에 따른 공제 후 환불{' '}
+            공연일까지 10일이 남지 않은 때 취소하면 기준에 따른 공제 후 환불{' '}
             <DetailModalTrigger modal="refund" className="link-more" style={{ border: 0, background: 'transparent', padding: 0, cursor: 'pointer' }}>
               자세히
               <i className="ic ic-chevron-right" aria-hidden="true" />

@@ -18,18 +18,27 @@ export interface PushPayload {
   body: string;
   url: string;
   tag?: string;
+  /** 광고에만 있다: 로그인 없이 수신을 거부하는 팬 API 경로(core-svc가 서명한 토큰) */
+  optOut?: string;
 }
+
+/** 광고 알림의 버튼(정보통신망법 §50④ 2호, notify §7.4) */
+export const AD_OPT_OUT_ACTION = { action: 'ad-opt-out', title: '무료 수신 거부' } as const;
+const OPT_OUT_PATH = /^\/v1\/subscription-opt-outs\/[A-Za-z0-9_-]{16,200}$/;
+const OPT_OUT_DONE = { title: '광고성 정보 수신을 거부했습니다', body: '이 계정에 피켓 광고를 더 보내지 않습니다' } as const;
+const OPT_OUT_FAILED = { title: '수신 거부를 처리하지 못했습니다', body: '아래 버튼을 다시 눌러 주세요' } as const;
 
 /** 받은 푸시 본문(core-svc가 싣는 `{v, kind, title, body, url?, tag}`)을 알림 값으로. 풀지 못하면 기본 문구 */
 export function pushPayloadOf(data: { json(): unknown } | null | undefined): PushPayload {
   try {
-    const raw = data?.json() as { title?: unknown; body?: unknown; url?: unknown; tag?: unknown } | undefined;
+    const raw = data?.json() as { title?: unknown; body?: unknown; url?: unknown; tag?: unknown; optOut?: unknown } | undefined;
     if (!raw || typeof raw.title !== 'string' || raw.title === '') return { ...PUSH_FALLBACK };
     return {
       title: raw.title,
       body: typeof raw.body === 'string' ? raw.body : '',
       url: typeof raw.url === 'string' ? raw.url : '/',
       ...(typeof raw.tag === 'string' && raw.tag !== '' ? { tag: raw.tag } : {}),
+      ...(typeof raw.optOut === 'string' && OPT_OUT_PATH.test(raw.optOut) ? { optOut: raw.optOut } : {}),
     };
   } catch {
     return { ...PUSH_FALLBACK };
@@ -54,11 +63,25 @@ export interface PushWorkerScope {
 export interface InstallPushWorkerOptions {
   pending?: PendingPushStore;
   now?: () => number;
+  /** 팬 API 출처(수신 거부 요청을 보내는 곳). 비면 지금 출처 */
+  apiOrigin?: string;
+  /** 수신 거부를 보내는 길(시험 대역) */
+  post?: (url: string) => Promise<boolean>;
+}
+
+/** 버튼이 붙은 알림의 보기 값(actions는 서비스 워커 알림에만 있다) */
+type ActionNotificationOptions = NotificationOptions & { actions?: readonly { action: string; title: string }[] };
+
+async function postOptOut(url: string): Promise<boolean> {
+  const r = await fetch(url, { method: 'POST', credentials: 'omit', headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: 'List-Unsubscribe=One-Click' });
+  return r.ok;
 }
 
 export function installPushWorker(scope: PushWorkerScope, o: InstallPushWorkerOptions = {}): void {
   const pending = o.pending ?? indexedDbPendingStore(typeof indexedDB === 'undefined' ? undefined : indexedDB);
   const now = o.now ?? (() => Date.now());
+  const post = o.post ?? postOptOut;
+  const show = (title: string, options: ActionNotificationOptions) => scope.registration.showNotification(title, options);
 
   scope.addEventListener('install', () => {
     void scope.skipWaiting();
@@ -66,12 +89,29 @@ export function installPushWorker(scope: PushWorkerScope, o: InstallPushWorkerOp
 
   scope.addEventListener('push', ((event: PushEvent) => {
     const p = pushPayloadOf(event.data);
-    event.waitUntil(scope.registration.showNotification(p.title, { body: p.body, data: { url: p.url }, ...(p.tag ? { tag: p.tag } : {}) }));
+    event.waitUntil(
+      show(p.title, {
+        body: p.body,
+        data: { url: p.url, ...(p.optOut ? { optOut: p.optOut } : {}) },
+        ...(p.tag ? { tag: p.tag } : {}),
+        ...(p.optOut ? { actions: [AD_OPT_OUT_ACTION] } : {}),
+      }),
+    );
   }) as (event: never) => void);
 
   scope.addEventListener('notificationclick', ((event: NotificationEvent) => {
     event.notification.close();
-    const path = pushOpenPath((event.notification.data as { url?: unknown } | null)?.url);
+    const data = event.notification.data as { url?: unknown; optOut?: unknown } | null;
+    if (event.action === AD_OPT_OUT_ACTION.action && typeof data?.optOut === 'string' && OPT_OUT_PATH.test(data.optOut)) {
+      const optOut = data.optOut;
+      event.waitUntil(
+        post(new URL(optOut, o.apiOrigin || scope.location.origin).href)
+          .catch(() => false)
+          .then((ok) => (ok ? show(OPT_OUT_DONE.title, { body: OPT_OUT_DONE.body, data: { url: '/' } }) : show(OPT_OUT_FAILED.title, { body: OPT_OUT_FAILED.body, data: { url: '/', optOut }, actions: [AD_OPT_OUT_ACTION] }))),
+      );
+      return;
+    }
+    const path = pushOpenPath(data?.url);
     event.waitUntil(scope.clients.openWindow(new URL(path, scope.location.origin).href).then(() => undefined));
   }) as (event: never) => void);
 

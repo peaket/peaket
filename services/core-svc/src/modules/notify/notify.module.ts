@@ -13,7 +13,7 @@ import { InternalWebhookEventController } from './inbound/internal-webhook-event
 import { HttpsWebhookTransport } from './adapters/https-transport.js';
 import { FakeNotificationTransport, NotificationSender, type NotificationTransport } from './application/notification-sender.js';
 import { InternalNotifyController } from './inbound/internal-notify.controller.js';
-import { type SecurityLog, FanSubscriptions, PushSubscriptions, SubscriptionOptOuts } from './application/fan-notify.js';
+import { type SecurityLog, FanSubscriptions, PushSubscriptions, SubscriptionOptOuts, unavailableAdConsents } from './application/fan-notify.js';
 import { FraudAppealNotices } from './application/fraud-appeal-notices.js';
 import type { FraudNoticeStore } from './domain/fraud-notice-ports.js';
 import { DrizzleFraudNoticeStore } from './adapters/db/drizzle-fraud-notice-store.js';
@@ -39,7 +39,7 @@ import { pushTransportFromEnv } from './adapters/file-push-transport.js';
 import { MemoryAbsorbedNoticeInbox } from './application/absorbed-notices.js';
 import { HttpsPushTransport } from './adapters/https-push-transport.js';
 import { GrpcRecipientDirectory, unavailableRecipients } from './adapters/grpc-recipient-directory.js';
-import { assertTestAllowlistForRealProviders, mailProviderConfigFromEnv, mailTransportFromEnv, optOutKeyFromEnv, publicOriginFromEnv, smsProviderConfigFromEnv, smsTransportFromEnv, subscriptionSmsFromEnv, solapiTemplateRejectCodesFromEnv, solapiTemplateTransportFromEnv, topicKeyFromEnv, vapidFromEnv } from './adapters/config.js';
+import { assertTestAllowlistForRealProviders, mailProviderConfigFromEnv, mailTransportFromEnv, optOutKeyFromEnv, publicApiOriginFromEnv, publicOriginFromEnv, smsProviderConfigFromEnv, smsTransportFromEnv, subscriptionSmsFromEnv, solapiTemplateRejectCodesFromEnv, solapiTemplateTransportFromEnv, topicKeyFromEnv, vapidFromEnv } from './adapters/config.js';
 import { NotifyWorkerMetrics, ProviderEvents, ProviderEventsMetrics, type ProviderEventsWiring } from './application/provider-events.js';
 import { ProviderEventsController } from './inbound/provider-events.controller.js';
 import { NotifyWebhookController } from './inbound/notify-webhook.controller.js';
@@ -77,7 +77,7 @@ import { PartnerNotificationController } from './inbound/partner-notification.co
 import type { PartnerInboxSignals, PartnerInboxStore } from './domain/partner-inbox.js';
 import { GrpcWalletReminderSource, emptyWalletReminderSource } from './adapters/grpc-wallet-reminder-source.js';
 import type { SolapiTemplateTransport } from './domain/template-submission.js';
-import type { AbsorbedNoticeInbox, BookingNoticeReader, FanNotifyStore, MailTransport, NoticeCatalogView, NotifyCsCaseSink, NotificationEventDirectory, NotifyHeldEvents, NotifySignals, PushLookup, PushTransport, RecipientDirectory, SmsTransport, VapidConfig } from './domain/fan-notify-ports.js';
+import type { AbsorbedNoticeInbox, BookingNoticeReader, FanNotifyStore, MailTransport, NoticeCatalogView, NotifyCsCaseSink, NotificationEventDirectory, NotifyHeldEvents, NotifySignals, PushLookup, PushTransport, AdConsentDirectory, RecipientDirectory, SmsTransport, VapidConfig } from './domain/fan-notify-ports.js';
 import type { WalletReminderSource } from './domain/wallet-reminder.js';
 import type { NotificationInboxReader, NotificationInboxStore, NotificationInboxWriter, NotificationIntakeWriter } from './domain/notification-inbox-ports.js';
 import { MemoryCatalogRepository } from '../catalog/index.js';
@@ -117,6 +117,9 @@ export interface FanNotifyWiring {
   optOutKey?: string;
   vapid?: VapidConfig;
   publicOrigin?: string;
+  publicApiOrigin?: string;
+  /** 광고 수신 거부를 identity 동의에 반영하는 길 */
+  adConsents?: AdConsentDirectory;
   topicKey?: string;
   providerEvents?: ProviderEventsWiring;
   /** F-06-8 purchase-svc notice-view */
@@ -188,6 +191,8 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
   const sms = o.wiring?.sms ?? smsTransportFromEnv(env) ?? (o.storage === 'memory' ? new FakeSmsTransport() : unavailableSms);
   const absorbedNotices = o.wiring?.absorbedNotices ?? new MemoryAbsorbedNoticeInbox();
   const recipients = o.wiring?.recipients ?? (env.PEAKET_IDENTITY_GRPC_URL ? new GrpcRecipientDirectory(env.PEAKET_IDENTITY_GRPC_URL, 'service', { ...(env.PEAKET_INTERNAL_GRPC_TOKEN ? { internalToken: env.PEAKET_INTERNAL_GRPC_TOKEN } : {}) }) : unavailableRecipients);
+  // identity의 동의 지우기 경로가 아직 없다. 연결하기 전에는 거부를 처리했다고 답하지 않고, 광고도 나가지 않는다(notify §7.2)
+  const adConsents = o.wiring?.adConsents ?? unavailableAdConsents;
   const optOutKey = o.wiring?.optOutKey ?? optOutKeyFromEnv(env);
   const vapid = o.wiring?.vapid ?? vapidFromEnv(env);
   const lookup = o.wiring?.lookup ?? dnsLookup;
@@ -255,7 +260,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
       useFactory: (s: FanNotifyStore, c: Clock, l: PushLookup) => new PushSubscriptions({ store: s, clock: c, lookup: l, securityLog }),
       inject: [FAN_NOTIFY_STORE, CLOCK, FAN_NOTIFY_LOOKUP],
     },
-    { provide: SubscriptionOptOuts, useFactory: (s: FanNotifyStore, k: string) => new SubscriptionOptOuts({ store: s, optOutKey: k, securityLog }), inject: [FAN_NOTIFY_STORE, FAN_NOTIFY_OPTOUT_KEY] },
+    { provide: SubscriptionOptOuts, useFactory: (s: FanNotifyStore, k: string) => new SubscriptionOptOuts({ store: s, optOutKey: k, adConsents, securityLog }), inject: [FAN_NOTIFY_STORE, FAN_NOTIFY_OPTOUT_KEY] },
     {
       provide: NotificationIntake,
       useFactory: (s: FanNotifyStore, w: NotificationIntakeWriter, c: Clock, k: string) =>
@@ -351,6 +356,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
           ...(o.wiring?.notifySignals ? { signals: o.wiring.notifySignals } : {}),
           ...(o.wiring?.csCases ? { csCases: o.wiring.csCases } : {}),
           publicOrigin: o.wiring?.publicOrigin ?? publicOriginFromEnv(env),
+          publicApiOrigin: o.wiring?.publicApiOrigin ?? publicApiOriginFromEnv(env),
           topicKey: o.wiring?.topicKey ?? topicKeyFromEnv(env, k),
           log: (line) => console.log(JSON.stringify(line)),
         }),

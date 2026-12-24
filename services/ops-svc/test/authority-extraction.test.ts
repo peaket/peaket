@@ -319,7 +319,7 @@ function requestOf(o: { items: readonly DataItemKind[]; from?: number; to?: numb
     dataItems: [...o.items],
     ...(o.from !== undefined ? { periodFromMs: o.from } : {}),
     ...(o.to !== undefined ? { periodToMs: o.to } : {}),
-    checklist: { legalBasisChecked: true, purposeChecked: true, scopeChecked: true, dueChecked: true, courtWarrantAttached: false },
+    checklist: { legalBasisChecked: true, purposeChecked: true, scopeChecked: true, dueChecked: true, courtWarrantAttached: true },
     note: '',
     status: 'APPROVED',
     version: 3,

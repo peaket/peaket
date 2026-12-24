@@ -306,6 +306,8 @@ const VARS_ALLOWED: Record<FanNoticeKind, readonly string[]> = {
 const AD_CONTACT_KEYS = new Set(['contactEmail', 'contactPhone', 'contactAddress']);
 const AD_PHONE = /^\+?[0-9][0-9() -]{6,18}[0-9]$/;
 const AD_MARK = '(광고)';
+/** 광고 토큰의 말머리. 뒤에 계정 ID 16바이트가 온다(신청 토큰의 36글자 ID와 길이가 달라 섞이지 않고, 계약의 64자 안에 든다) */
+const AD_TOKEN_HEAD = Buffer.from('ad:', 'utf8');
 const EMAIL_LIKE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
 const PHONE_LIKE = /(?:\+?82[-\s]?)?0?1[016789][-\s]?\d{3,4}[-\s]?\d{4}/;
 const UUID_TEXT = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
@@ -378,7 +380,8 @@ export interface NoticeMessage {
 
 /**
  * 밖으로 보내는 광고 문안. 전송자·연락처·수신 거부 방법을 본문에 싣는다(정보통신망법 §50④, 시행령 별표 6).
- * 이메일은 본문 끝에 명칭·전자우편주소·전화번호·주소와 한글·영문 수신 거부 안내를, 웹 푸시는 앞에 명칭·전화번호를, 끝에 비용 없는 수신 거부 방법을 둔다.
+ * 이메일은 본문 끝에 명칭·전자우편주소·전화번호·주소와 한글·영문 수신 거부 안내를 둔다.
+ * 웹 푸시는 앞에 명칭·전화번호를 두고, 거부는 로그인 없이 처리되는 [무료 수신 거부] 버튼으로 받는다(글로 경로만 안내하면 거부를 어렵게 하는 행위다, 안내서 제8차 p.54).
  * 알림함(서비스 안에서 보는 글)은 전송이 아니라 `messageOf`의 짧은 문안을 그대로 쓴다.
  */
 export function adMessageOf(channel: 'EMAIL' | 'WEB_PUSH', vars: Vars): NoticeMessage {
@@ -395,7 +398,7 @@ export function adMessageOf(channel: 'EMAIL' | 'WEB_PUSH', vars: Vars): NoticeMe
           `광고성 정보를 받지 않으시려면 다음 주소에서 수신을 거부할 수 있습니다. ${v.unsubscribeUrl}`,
           `If you do not want to receive advertising emails, unsubscribe here: ${v.unsubscribeUrl}`,
         ].join('\n')
-      : `${v.sender} ${v.contactPhone}\n${base.body}\n수신 거부(무료): ${v.unsubscribeUrl}`;
+      : `${v.sender} ${v.contactPhone}\n${base.body}\n아래 [무료 수신 거부]를 누르면 바로 거부됩니다`;
   return { ...base, body };
 }
 
@@ -619,11 +622,35 @@ export function optOutTokenFor(subscriptionId: string, key: string): string {
   return Buffer.concat([Buffer.from(subscriptionId, 'utf8'), mac]).toString('base64url');
 }
 
+/** 광고 수신 거부 토큰: 계정 ID를 신청 ID와 섞이지 않는 말머리(ad:)와 함께 서명한다. 힘은 '그 계정의 광고 수신 동의 지우기'뿐이다 */
+export function adOptOutTokenFor(accountId: string, key: string): string {
+  const head = Buffer.concat([AD_TOKEN_HEAD, Buffer.from(accountId.replaceAll('-', ''), 'hex')]);
+  return Buffer.concat([head, optOutMac(head, key)]).toString('base64url');
+}
+
+/** 광고 수신 거부 토큰이면 계정 ID, 아니면 null */
+export function readAdOptOutToken(token: string, key: string): string | null {
+  const head = readSigned(token, key);
+  if (head === null || head.length !== AD_TOKEN_HEAD.length + 16 || !head.subarray(0, AD_TOKEN_HEAD.length).equals(AD_TOKEN_HEAD)) return null;
+  return head.subarray(AD_TOKEN_HEAD.length).toString('hex').replace(/^(.{8})(.{4})(.{4})(.{4})(.{12})$/, '$1-$2-$3-$4-$5');
+}
+
+/** 알림 안에 누를 수 있는 버튼을 보이는 푸시 서비스(크롬 계열·엣지). 파이어폭스와 사파리는 버튼을 보이지 않아 광고 웹 푸시를 보내지 않는다 */
+export const adPushAllowed = (service: PushService): boolean => service === 'FCM' || service === 'WNS';
+
 /**
  * 수신 거부 토큰을 읽어 신청 ID를 돌려준다. 서명(HMAC 앞 16바이트)이 맞을 때만 통과한다.
  * 길이·꼴이 틀리거나 서명이 다르면 null이다. 서명 비교는 timingSafeEqual로 해 시간 차이를 없앤다.
  */
 export function readOptOutToken(token: string, key: string): string | null {
+  const id = readSigned(token, key)?.toString('utf8') ?? null;
+  return id !== null && /^[0-9a-f-]{36}$/i.test(id) ? id : null;
+}
+
+const optOutMac = (head: Buffer, key: string): Buffer => createHmac('sha256', Buffer.from(key, 'base64url')).update(head).digest().subarray(0, 16);
+
+/** 서명이 맞는 토큰의 앞부분(뒤 16바이트가 서명) */
+function readSigned(token: string, key: string): Buffer | null {
   let raw: Buffer;
   try {
     raw = Buffer.from(token, 'base64url');
@@ -631,11 +658,9 @@ export function readOptOutToken(token: string, key: string): string | null {
     return null;
   }
   if (raw.length < 16 || raw.length > 80) return null;
-  const id = raw.subarray(0, raw.length - 16).toString('utf8');
-  if (!/^[0-9a-f-]{36}$/i.test(id)) return null;
+  const head = raw.subarray(0, raw.length - 16);
   const got = raw.subarray(raw.length - 16);
-  const want = createHmac('sha256', Buffer.from(key, 'base64url')).update(id, 'utf8').digest().subarray(0, 16);
-  return timingSafeEqual(got, want) ? id : null;
+  return timingSafeEqual(got, optOutMac(head, key)) ? head : null;
 }
 
 /** 브라우저 푸시 서비스 네 곳(FCM·Mozilla·Apple·WNS)의 호스트만 받는다. 주소를 임의 서버로 돌리지 못하게 한다 */

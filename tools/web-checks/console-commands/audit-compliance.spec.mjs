@@ -139,7 +139,7 @@ async function makeFixtures(prefix) {
 
   const requestAgency = `F-03-7 ${tag} 수사기관`;
   const request = await api(operatorPage, 'POST', '/v1/ops/compliance/data-requests', {
-    requester: 'POLICE',
+    requester: 'AGENCY',
     agencyName: requestAgency,
     kind: 'REPORT',
     receivedAt: now.toISOString(),

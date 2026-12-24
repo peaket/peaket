@@ -97,6 +97,8 @@ export async function writeServiceWorker({ distDir }) {
       sourcemap: false,
       write: false,
       legalComments: 'none',
+      // 워커에는 process가 없으므로 쓰는 환경 값은 빌드 때 글자로 바꾼다(광고 수신 거부를 보내는 팬 API 출처, src/shared/config/origins.ts와 같은 기본값)
+      define: { 'process.env.NEXT_PUBLIC_API_ORIGIN': JSON.stringify(process.env.NEXT_PUBLIC_API_ORIGIN || 'https://api.peaket.example') },
     });
     const text = r.outputFiles?.[0]?.text ?? '';
     if (text.trim() === '') throw new Error(`서비스 워커 ${w.file}를 묶지 못했다`);

@@ -218,6 +218,13 @@ export function ReviewSection({ path: givenPath, sectionClass }: { path: string;
         <h2 id="h-review">후기</h2>
         {write}
       </div>
+      {/* 전자상거래법 제21조의4: 후기가 처음 보이는 화면에서 수집·처리 기준을 볼 수 있어야 한다 */}
+      <p className="t-xs muted">
+        그 회차 티켓을 결제한 분이 공연이 끝난 뒤에 쓴 후기입니다.{' '}
+        <Link className="link" href="/policy/community#cp-5">
+          후기 작성 자격·게시 기간·별점·삭제 기준
+        </Link>
+      </p>
       {body}
     </section>
   );

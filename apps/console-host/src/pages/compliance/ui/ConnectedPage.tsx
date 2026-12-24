@@ -682,7 +682,7 @@ export function ConnectedPage() {
                     </fieldset>
                     <fieldset className="col" style={{ gap: 6, border: 0, padding: 0, margin: 0 }}>
                       <legend className="label">법적 요건 점검표</legend>
-                      {[['legalBasisChecked', '법적 근거가 정당하다'], ['purposeChecked', '요청 목적과 대상이 이어져 있다'], ['scopeChecked', '대상 범위가 목적 안이다'], ['dueChecked', '제출 기한이 적혀 있다'], ['courtWarrantAttached', '법원 허가서(영장)를 첨부했다']].map(([k, l]) => <label key={k} className="check-row"><input className="ck" type="checkbox" checked={checks[k] === true} onChange={(e) => setChecks((c) => ({ ...c, [k]: e.target.checked }))} />{l}</label>)}
+                      {[['legalBasisChecked', '법적 근거가 정당하다'], ['purposeChecked', '요청 목적과 대상이 이어져 있다'], ['scopeChecked', '대상 범위가 목적 안이다'], ['dueChecked', '제출 기한이 적혀 있다'], ['courtWarrantAttached', '영장이나 법원 허가서를 첨부했다(신고기관의 공연법 요청이 아니면 필수)']].map(([k, l]) => <label key={k} className="check-row"><input className="ck" type="checkbox" checked={checks[k] === true} onChange={(e) => setChecks((c) => ({ ...c, [k]: e.target.checked }))} />{l}</label>)}
                     </fieldset>
                   </>
                 ) : (

@@ -11,7 +11,7 @@ const ORIGIN = 'https://www.peaket.example';
 const FALLBACK_TITLE = '피켓 알림이 도착했습니다';
 
 /** 워커 전역 대역. 붙은 처리기와 부른 API를 기록한다 */
-function scope() {
+function scope(options = {}) {
   const listeners = new Map();
   const shown = [];
   const opened = [];
@@ -32,7 +32,7 @@ function scope() {
     location: { origin: ORIGIN },
   };
   const pending = { read: async () => undefined, write: async (p) => pendingWrites.push(p), clear: async () => {} };
-  installPushWorker(s, { pending, now: () => 1_763_900_123_456 });
+  installPushWorker(s, { pending, now: () => 1_763_900_123_456, ...options });
   /** 처리기를 부르고 waitUntil에 넘긴 약속을 기다린다 */
   const fire = async (type, event) => {
     const waits = [];
@@ -71,6 +71,30 @@ test('FE-T48 ⑤ 알림을 누르면 허용한 앞부분(/events/·/productions/
     await w.fire('notificationclick', { notification: { data: { url }, close: () => (closed += 1) } });
     assert.equal(closed, 1, String(url));
     assert.deepEqual(w.opened, [inside.includes(url) ? `${ORIGIN}${url}` : `${ORIGIN}/`], String(url));
+  }
+});
+
+// 정보통신망법 §50④ 2호, 안내서 제8차 p.54: 광고 푸시에는 로그인 없이 바로 거부하는 버튼이 있어야 한다
+test('GAT-250 D1-7 광고 푸시에만 [무료 수신 거부] 버튼이 붙고, 누르면 팬 API로 거부를 보낸 뒤 결과를 알리며 화면을 열지 않는다', async () => {
+  const token = 'a'.repeat(47);
+  const optOut = `/v1/subscription-opt-outs/${token}`;
+  for (const ok of [true, false]) {
+    const posted = [];
+    const w = scope({ apiOrigin: 'https://api.peaket.example', post: async (url) => (posted.push(url), ok) });
+    await w.fire('push', { data: data({ title: '(광고) 겨울 콘서트', body: '본문', url: '/events/x', optOut }) });
+    assert.deepEqual(w.shown[0].actions, [{ action: 'ad-opt-out', title: '무료 수신 거부' }]);
+    await w.fire('notificationclick', { action: 'ad-opt-out', notification: { data: w.shown[0].data, close: () => {} } });
+    assert.deepEqual(posted, [`https://api.peaket.example${optOut}`]);
+    assert.deepEqual(w.opened, []);
+    assert.equal(w.shown[1].title, ok ? '광고성 정보 수신을 거부했습니다' : '수신 거부를 처리하지 못했습니다');
+    // 처리하지 못했으면 다시 누를 수 있다
+    assert.equal(w.shown[1].actions?.length ?? 0, ok ? 0 : 1);
+  }
+  // 허용한 경로가 아니면 버튼을 붙이지 않는다
+  for (const bad of ['https://evil.example/v1/subscription-opt-outs/x', '//evil.example', '/v1/other/abcdefghijklmnopqrstuv', 42]) {
+    const w = scope();
+    await w.fire('push', { data: data({ title: '(광고) x', body: '', url: '/', optOut: bad }) });
+    assert.equal(w.shown[0].actions, undefined, String(bad));
   }
 });
 

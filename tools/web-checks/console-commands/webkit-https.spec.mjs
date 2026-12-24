@@ -109,7 +109,7 @@ async function makeComplianceFixtures() {
 
   const requestAgency = `F-03-7 ${tag} 수사기관`;
   const request = await api('/v1/ops/compliance/data-requests', 'POST', {
-    requester: 'POLICE',
+    requester: 'AGENCY',
     agencyName: requestAgency,
     kind: 'REPORT',
     receivedAt: now.toISOString(),
