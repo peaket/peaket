@@ -99,7 +99,7 @@ const traceIdOf = (res: { payload: string }) => (JSON.parse(res.payload) as { tr
 const requestLines = (r: Running) => r.lines.filter((l) => typeof l.msg === 'string' && l.msg.startsWith('request'));
 
 describe('V-T39 ① 서버 오류 수집 잠금', () => {
-  test('V-T39 ① [ASVS v5.0.0-14.2.3] 로그인한 요청의 5xx 사건에 IP·본문·쿠키·쿼리 값이 없고 사용자는 accountRef뿐이다', async () => {
+  test('C-T30 ④ V-T39 ① [ASVS v5.0.0-14.2.3] 로그인한 요청의 5xx 사건에 IP·본문·쿠키·쿼리 값이 없고 사용자는 accountRef뿐이다', async () => {
     const recv = await receiver();
     const s = await start({ ...BASE, PEAKET_SENTRY_DSN: recv.dsn });
     expect(s.svc.errorReporting.enabled).toBe(true);

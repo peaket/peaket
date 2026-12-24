@@ -924,6 +924,9 @@ describe('F-04-14 HTTP', () => {
     const short = await holdChange(bundleId, who, { holdReason: 'DISPUTE', basis: '소송' });
     expect(short.statusCode).toBe(400);
     expect(typeOf(short)).toBe('invalid-body');
+    // 근거는 5~500자다. 경계 밖은 400이고 보존 이유가 그대로다(정리 목록 lane6:45)
+    for (const basis of ['가'.repeat(4), '가'.repeat(501)]) expect((await holdChange(bundleId, who, { holdReason: 'DISPUTE', basis })).statusCode, String(basis.length)).toBe(400);
+    expect(evidenceStore.bundles.get(bundleId)!.holdReason).toBe('OBJECTION');
     const changed = await holdChange(bundleId, who, { holdReason: 'DISPUTE', basis: '민사 소송 접수 2026-1234' });
     expect(changed.statusCode, changed.payload).toBe(200);
     expect(json(changed).holdReason).toBe('DISPUTE');

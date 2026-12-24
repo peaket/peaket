@@ -20,7 +20,7 @@ const problemStatus = (fn: () => unknown): number => {
 };
 
 describe('F-04-14 도메인', () => {
-  test('FX-T13 ① [ASVS v5.0.0-11.1.2] 목록 파일은 정한 모양의 RFC 8785 JSON이고 파일 해시·크기를 사전순으로 싣는다', () => {
+  test('FX-T13 ① [ASVS v5.0.0-11.1.2] 목록 파일은 정한 모양의 RFC 8785 JSON이고 파일 해시·크기를 사전순으로 싣는다 [ASVS v5.0.0-11.2.2] [ASVS v5.0.0-11.4.3]', () => {
     const a = Buffer.from('ARROW1-a');
     const b = Buffer.from('ARROW1-b');
     const made = ev.manifestOf({ caseId: id(0x400), eventId: id(0x200), createdAtMs: NOW, files: [{ name: 'records/inv_step.arrow', bytes: a }, { name: 'case.json', bytes: b }] });
@@ -47,6 +47,13 @@ describe('F-04-14 도메인', () => {
     expect(ev.verifyCustodyChain(tampered)).toEqual({ ok: false, brokenSeq: 2 });
     const missing = [rows[0]];
     expect(ev.verifyCustodyChain(missing)).toEqual({ ok: true, brokenSeq: null });
+    // 가운데 행 빠짐·차례 바꾸기·이전 해시만 바꾸기도 끊긴 것으로 본다(정리 목록 lane6:44)
+    const third = { ...base, seq: 3, action: 'HOLD_CHANGED' as const, prevHash: String(rows[1]!.rowHash) };
+    const three = [...rows, { ...third, rowHash: ev.custodyRowHash(third) }];
+    expect(ev.verifyCustodyChain(three)).toEqual({ ok: true, brokenSeq: null });
+    expect(ev.verifyCustodyChain([three[0], three[2]]).ok).toBe(false);
+    expect(ev.verifyCustodyChain([three[1], three[0], three[2]]).ok).toBe(false);
+    expect(ev.verifyCustodyChain([three[0], { ...three[1], prevHash: 'f'.repeat(64) }, three[2]]).ok).toBe(false);
   });
 
   test('FX-T13 ③ 보존 이유별 파기 시각은 OBJECTION 1년·DISPUTE/INVESTIGATION은 보존 끝 + 30일이다', () => {
@@ -80,7 +87,7 @@ describe('F-04-14 도메인', () => {
     expect(ev.maskRegionsValid([{ x: 0.1, y: 0.1, w: 0, h: 0.2 }])).toBe(false);
   });
 
-  test('FX-T19 ② 보기용 사본에서 고른 자리를 칠하고 EXIF·XMP를 지운다', async () => {
+  test('FX-T19 ② 보기용 사본에서 고른 자리를 칠하고 EXIF·XMP를 지운다 [ASVS v5.0.0-14.2.8]', async () => {
     const src = makePng({ width: 4, height: 4, text: '연락처 010-0000-0000' });
     const view = await ev.maskCapture({ bytes: src, mediaType: 'image/png', regions: [{ x: 0.25, y: 0.25, w: 0.5, h: 0.5 }] });
     expect(view).toBeInstanceOf(Uint8Array);

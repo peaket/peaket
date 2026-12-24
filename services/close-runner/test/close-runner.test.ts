@@ -33,7 +33,7 @@ describe('마감 단계 예정 시각(analytics §4.2)', () => {
     expect(() => parseHolidayCalendar('["2026-3-9"]')).toThrow();
   });
 
-  it('OPS-240 ③ 할 일: 예정이 지난 가장 높은 단계가 완료보다 높으면 그 단계, R2 뒤 R3 전이면 하루 한 번 매일 쌓기, 오래된 예정부터', () => {
+  it('OPS-240 ③ 할 일: 예정이 지난 가장 높은 단계가 완료보다 높으면 그 단계, R2 뒤 R3 전이면 하루 한 번 매일 쌓기, 오래된 예정부터 [ASVS v5.0.0-2.3.1]', () => {
     const a = { eventId: 'a', openAt: kst('2026-03-06T11:00:00'), startsAt: kst('2026-07-04T19:00:00') };
     const b = { eventId: 'b', openAt: kst('2026-03-02T11:00:00'), startsAt: kst('2026-03-05T19:00:00') };
     const now = kst('2026-03-20T09:00:00');
@@ -48,7 +48,7 @@ describe('마감 단계 예정 시각(analytics §4.2)', () => {
 });
 
 describe('dbt 부르기(ASVS 1.2.5)', () => {
-  it('ASVS 1.2.5 ① 고정 인자 목록이고 회차·판 ID는 소문자 UUID, 단계는 R0~R3, 품질 지표 코드는 소문자·숫자·밑줄만', () => {
+  it('ASVS 1.2.5 ① 고정 인자 목록이고 회차·판 ID는 소문자 UUID, 단계는 R0~R3, 품질 지표 코드는 소문자·숫자·밑줄만 [ASVS v5.0.0-1.2.4]', () => {
     expect(factsArgs({ event_id: E, run_id: R, stage: 'R1' }).slice(0, 3)).toEqual(['build', '--exclude', 'path:models/metrics']);
     expect(metricsArgs({ event_id: E, run_id: R, stage: 'R3', quality_failed: ['sales_amount'] }).slice(0, 3)).toEqual(['build', '--select', 'path:models/metrics']);
     expect(swapArgs(E, R)[0]).toBe('run-operation');
@@ -98,7 +98,7 @@ function fakeCh(answer: (sql: string) => unknown[] = () => []) {
 
 describe('한 회차 처리(analytics §4.1·§4.2)', () => {
   const task = { eventId: E, stage: 'R3' as const, kind: 'STAGE' as const, due: new Date() };
-  it('A-T7 ① dbt가 실패하면 판을 바꾸지 않고(바꾸기 호출 없음) 실행 기록에 FAILED를 남긴다', async () => {
+  it('A-T7 ① dbt가 실패하면 판을 바꾸지 않고(바꾸기 호출 없음) 실행 기록에 FAILED를 남긴다 [ASVS v5.0.0-2.3.3]', async () => {
     const { ch, inserts } = fakeCh();
     const calls: string[][] = [];
     const dbt: DbtExec = async (args) => {
@@ -234,7 +234,7 @@ describe('OPS-210 가명정보 처리 기록', () => {
 });
 
 describe('회차 기준 자료 파일 싣기(analytics §3.2)', () => {
-  it('ASVS 5.2.1 ① 크기 상한·확장자를 넘기면 싣지 않고, 맞지 않는 줄이 있으면 파일 전체를 거절하며, 실은 파일은 다시 싣지 않는다', async () => {
+  it('ASVS 5.2.1 ① 크기 상한·확장자를 넘기면 싣지 않고, 맞지 않는 줄이 있으면 파일 전체를 거절하며, 실은 파일은 다시 싣지 않는다 [ASVS v5.0.0-5.2.2]', async () => {
     const dir = mkdtempSync(join(tmpdir(), 'intake-'));
     mkdirSync(join(dir, 'ref-event'));
     writeFileSync(join(dir, 'ref-event', 'a.json'), '{"event_id":"e1","open_at":"2026-03-06T02:00:00Z"}\n');

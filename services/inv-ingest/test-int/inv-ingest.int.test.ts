@@ -157,7 +157,7 @@ test('ST-T21 ⑩ 실제 Kafka·ClickHouse에서 한 여정과 다시 보낸 묶�
   expect(rows.find((r) => r.step === 'PAY_TRY')).toMatchObject({ payment_method_ref: 'k1.pay-abc', card_bin: '433028' });
 }, 120_000);
 
-test('ST-T24 ⑤ 실제 ClickHouse에서 지난 회차 파티션이 지워지고 날짜가 바뀐 회차는 남는다', async () => {
+test('ST-T24 ⑤ 실제 ClickHouse에서 지난 회차 파티션이 지워지고 날짜가 바뀐 회차는 남는다 [ASVS v5.0.0-14.2.7]', async () => {
   const oldId = 'aaaaaaaa-aaaa-7aaa-8aaa-aaaaaaaaaaaa';
   const movedId = 'bbbbbbbb-bbbb-7bbb-8bbb-bbbbbbbbbbbb';
   // TTL(retain_until + 30일)이 백그라운드 병합에서 먼저 지우지 않도록 보존 끝을 실제 시계 기준으로 만든다.

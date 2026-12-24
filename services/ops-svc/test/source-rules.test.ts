@@ -7,7 +7,9 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, test } from 'vitest';
 
 const REPO = fileURLToPath(new URL('../../../', import.meta.url));
-const SCREENS = ['apps/console-host/src', 'apps/widgets', 'apps/forensics/src', 'apps/web/src/_pages/inquiries', 'apps/web/src/_pages/inquiry-detail', 'apps/web/src/_pages/inquiry-new'];
+const SCREENS = ['apps/console-host/src', 'apps/widgets', 'apps/forensics/src', 'apps/web/src/_pages/inquiries', 'apps/web/src/_pages/inquiry-detail', 'apps/web/src/_pages/inquiry-new', 'apps/partner/src/_pages/sales-live'];
+/** 봇 방어 화면(행동 신호·사람 확인)은 팬 웹 전체에 걸쳐 있다 */
+const FAN_WEB = ['apps/web/src'];
 const SERVERS = [
   'services/ops-svc/src',
   'services/trust-svc/src',
@@ -37,6 +39,7 @@ const sourcesOf = (dirs: readonly string[]): Source[] =>
 const screens = sourcesOf(SCREENS);
 const servers = sourcesOf(SERVERS);
 const all = [...screens, ...servers];
+const fanWeb = sourcesOf(FAN_WEB);
 const hits = (list: readonly Source[], re: RegExp) => list.flatMap((s) => s.text.split('\n').flatMap((l, i) => (re.test(l) ? [`${s.file}:${i + 1} ${l.trim().slice(0, 120)}`] : [])));
 
 describe('코드 규칙', () => {
@@ -70,14 +73,15 @@ describe('코드 규칙', () => {
   });
 
   test('SRC ⑥ [ASVS v5.0.0-3.7.1] 브라우저 플러그인 요소(object·embed·applet)와 플래시·액티브엑스를 쓰지 않는다', () => {
-    expect(hits(screens, /<(object|embed|applet)[\s>]|application\/x-(shockwave-flash|java-applet|silverlight)|ActiveXObject/)).toEqual([]);
+    expect(fanWeb.length).toBeGreaterThan(100);
+    expect(hits([...screens, ...fanWeb], /<(object|embed|applet)[\s>]|application\/x-(shockwave-flash|java-applet|silverlight)|ActiveXObject/)).toEqual([]);
   });
 
   test('SRC ⑦ [ASVS v5.0.0-11.3.1] [ASVS v5.0.0-11.3.2] 애플리케이션이 블록 암호와 RSA 암호화를 직접 부르지 않는다(저장 암호화는 KMS가 한다)', () => {
     expect(hits(all, /\bcreate(Cipher|Decipher)(iv)?\s*\(|\b(public|private)(Encrypt|Decrypt)\s*\(|RSA_PKCS1_PADDING|['"](aes-\d+-ecb|des(-[\w-]+)?|des-ede3?[\w-]*|rc4|bf-[\w-]+)['"]/i)).toEqual([]);
   });
 
-  test('SRC ⑧ [ASVS v5.0.0-11.4.1] 약한 해시는 두 곳뿐이고 둘 다 보안에 쓰지 않는다: UUIDv5 만들기와 OpenTimestamps 증명 해석', () => {
+  test('SRC ⑧ [ASVS v5.0.0-11.4.1] 약한 해시는 두 곳뿐이고 둘 다 보안에 쓰지 않는다: UUIDv5 만들기와 OpenTimestamps 증명 해석 [ASVS v5.0.0-11.2.3]', () => {
     expect(all.filter((s) => /createHash\(\s*['"](md5|sha1|md4|ripemd160)['"]/i.test(s.text)).map((s) => s.file).sort()).toEqual(['services/ops-svc/src/adapters/http-sale-reopen.ts', 'services/ops-svc/src/modules/audit/ots.ts']);
   });
 
@@ -88,7 +92,7 @@ describe('코드 규칙', () => {
     expect(storage[0]!.text).toMatch(/KEY\s*=\s*['"]peaket\.console\.ui['"]/);
   });
 
-  test('SRC ⑩ [ASVS v5.0.0-15.3.2] [ASVS v5.0.0-13.2.5] 서버가 밖을 부를 때는 리디렉션을 따르지 않는 공용 클라이언트를 쓰고, fetch를 바로 부르는 곳은 redirect를 끈다', () => {
+  test('SRC ⑩ [ASVS v5.0.0-15.3.2] 서버가 밖을 부를 때는 리디렉션을 따르지 않는 공용 클라이언트를 쓰고, fetch를 바로 부르는 곳은 redirect를 끈다', () => {
     const direct = servers.filter((s) => /(?<![\w.#])(?:await\s+)?(?:globalThis\.)?fetch\s*\(/.test(s.text));
     expect(direct.filter((s) => !/redirect:\s*['"](manual|error)['"]/.test(s.text)).map((s) => s.file)).toEqual([]);
     expect(hits(servers, /from\s+['"](axios|got|node-fetch|request|superagent|needle|ky)['"]/)).toEqual([]);
@@ -101,5 +105,47 @@ describe('코드 규칙', () => {
     // 공용 칸 함수(compliance/domain/csv-cell.ts)를 쓰거나 스스로 첫 글자(= + - @)를 막는다
     expect(makers.filter((s) => !/csv-cell\.js|\[=\+\\?-@/.test(s.text)).map((s) => s.file)).toEqual([]);
     expect(all.find((s) => s.file.endsWith('compliance/domain/csv-cell.ts'))!.text).toMatch(/\[=\+\\?-@/);
+  });
+
+  test('SRC ⑫ [ASVS v5.0.0-3.5.5] 팬 웹과 관제·포렌식 화면은 다른 창의 메시지를 받는 수신기를 두지 않는다(Worker와 주고받는 것은 창 메시지가 아니다)', () => {
+    expect(hits([...screens, ...fanWeb], /\bwindow\.(addEventListener\(\s*['"]message['"]|onmessage\b)/)).toEqual([]);
+  });
+
+  test('SRC ⑬ [ASVS v5.0.0-14.2.3] [ASVS v5.0.0-3.6.1] 관제·포렌식·문의 화면은 다른 출처의 스크립트·스타일과 외부 분석 도구를 싣지 않는다', () => {
+    expect(hits(screens, /googletagmanager|google-analytics|\bgtag\(|mixpanel|amplitude|hotjar|segment\.(com|io)|fullstory|clarity\.ms/i)).toEqual([]);
+    expect(hits(screens, /<(script|link)\b[^>]*\b(src|href)=["'{`]*https?:/)).toEqual([]);
+    for (const page of ['apps/forensics/index.html', 'apps/forensics/operating.html']) expect(readFileSync(join(REPO, page), 'utf8'), page).not.toMatch(/\b(src|href)=["']https?:/);
+  });
+
+  test('SRC ⑭ [ASVS v5.0.0-11.2.1] 암호 계산은 Node 내장 crypto와 AWS KMS만 쓴다(다른 암호 라이브러리를 들이지 않는다)', () => {
+    expect(hits(servers, /from\s+['"](crypto-js|node-forge|jsrsasign|tweetnacl|elliptic|sjcl|hash-wasm|sha\.js|js-sha\w+|@noble\/[\w/.-]+|bcryptjs)['"]/)).toEqual([]);
+    expect(servers.some((s) => /from\s+['"]node:crypto['"]/.test(s.text))).toBe(true);
+  });
+
+  test('SRC ⑮ B-T19 ⑤ 홀드·결제 경로(purchase-svc·payment-svc)는 trust-svc의 위험 점수를 부르지 않는다', () => {
+    const paths = sourcesOf(['services/purchase-svc/src', 'services/payment-svc/src']);
+    expect(paths.length).toBeGreaterThan(100);
+    expect(hits(paths, /\bScoreRisk\b|\bscoreRisk\b|TrustRiskService/)).toEqual([]);
+  });
+
+  test('SRC ⑯ C-T73 ⑥ 승인 업무를 여럿 한 번에 승인하는 경로도, 화면에서 승인을 되풀이해 부르는 코드도 없다', () => {
+    const paths = [...readFileSync(join(REPO, 'docs/api/openapi.yaml'), 'utf8').matchAll(/^ {2}(\/v1\/ops\/approval-requests\S*):/gm)].map((m) => m[1]);
+    expect(paths.sort()).toEqual([
+      '/v1/ops/approval-requests',
+      '/v1/ops/approval-requests/{approvalId}',
+      '/v1/ops/approval-requests/{approvalId}/approvals',
+      '/v1/ops/approval-requests/{approvalId}/rejections',
+      '/v1/ops/approval-requests/{approvalId}/withdrawals',
+    ]);
+    const callers = screens.filter((s) => /createOpsApprovalRequestApproval\(/.test(s.text));
+    expect(callers.length).toBeGreaterThan(0);
+    expect(callers.filter((s) => /(\.map\(|\.forEach\(|for\s*\([^)]*\bof\b)[^;]{0,400}createOpsApprovalRequestApproval\(/.test(s.text)).map((s) => s.file)).toEqual([]);
+    expect(hits(screens, /일괄 승인|모두 승인(하기|합니다|<)|선택한 [^<'"]*승인/)).toEqual([]);
+  });
+
+  test('SRC ⑰ C-T45 ④ 서비스 그래프 지표를 읽는 경보 규칙과 자동 제어 입력이 없다(지도는 사람이 보는 그림일 뿐이다)', () => {
+    const rules = ['alerts', 'rules'].flatMap((d) => readdirSync(join(REPO, 'deploy/platform/observability', d)).map((f) => ({ file: `${d}/${f}`, text: readFileSync(join(REPO, 'deploy/platform/observability', d, f), 'utf8').replace(/^\s*#.*$/gm, '') })));
+    expect(rules.length).toBeGreaterThan(15);
+    expect(hits([...rules, ...sourcesOf(['services/admission-ctrl/src', 'services/ops-svc/src'])], /traces_service_graph|traces_spanmetrics/)).toEqual([]);
   });
 });

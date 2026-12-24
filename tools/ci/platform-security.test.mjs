@@ -684,7 +684,7 @@ test('F-09-4 셔플 시드 키는 queue-svc가 풀 수 없고 admission-ctrl만 
   assert.ok(!(key.principals?.decrypt ?? []).includes('queue-svc'), 'queue-svc가 셔플 시드를 풀 수 있다');
 });
 
-test('F-09-4 조사용 라벨 키는 정해진 워크로드만 GenerateMac 하고 두 계획의 별칭·판이 같다', () => {
+test('F-09-4 조사용 라벨 키는 정해진 워크로드만 GenerateMac 하고 두 계획의 별칭·판이 같다 [ASVS v5.0.0-13.3.2]', () => {
   const iam = realPlan('msk-iam', 'iam-plan.json');
   const kms = realPlan('kms', 'key-plan.json');
   const byLabel = new Map(iam.invRefKeys.map((k) => [k.label, k]));

@@ -92,7 +92,7 @@ test('FX-T9 ⑤ 후보 영역을 고르면 그 세션의 좌석을 점등하고 
   assert.match(seat, /strokeRect/, '고른 좌석에 굵은 테두리를 그리지 않는다');
 });
 
-test('UI-11 ② 산점도는 로그 눈금을 쓰고, WebGL2가 없으면 2D 표본으로 그린다', () => {
+test('FX-T7 UI-11 ② 산점도는 로그 눈금을 쓰고, WebGL2가 없으면 2D 표본으로 그린다', () => {
   const scatter = readOperating('ScatterPlot.tsx');
   assert.match(scatter, /scatterPosition\(/, '로그 가로축·선형 세로축 위치를 쓰지 않는다');
   assert.match(scatter, /webgl2Available\(/, 'WebGL2 지원을 보지 않는다');

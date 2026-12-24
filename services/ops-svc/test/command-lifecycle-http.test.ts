@@ -282,7 +282,7 @@ describe('AZ-T10 2인 승인 분리', () => {
 });
 
 describe('C-T5 위험 명령 재인증', () => {
-  test('C-T5 재인증 토큰이 없거나 틀린(패스키 없음·다른 세션·다른 계정·5분 지남·다시 쓴 jti) 접수는 403 reauth-required이고 명령·감사·실행이 0건이며, 판매 중지·재개도 접수에 재인증이 필요하다', async () => {
+  test('C-T5 재인증 토큰이 없거나 틀린(패스키 없음·다른 세션·다른 계정·5분 지남·다시 쓴 jti) 접수는 403 reauth-required이고 명령·감사·실행이 0건이며, 판매 중지·재개도 접수에 재인증이 필요하다 [ASVS v5.0.0-8.4.2] [ASVS v5.0.0-16.5.3]', async () => {
     const h = await harness();
     const commander = h.identity.ops('commander');
     const other = h.identity.ops('commander');
@@ -343,7 +343,7 @@ describe('C-T5 위험 명령 재인증', () => {
 });
 
 describe('I-T53 ⑤ 되돌리기 요청의 재인증', () => {
-  test('I-T53 ⑤ 패스키 없는 판매 재개(명령 3)·자동 제어 재개(명령 11) 요청은 403 reauth-required이고 REVERT_PENDING이 되지 않으며, 그 승인도 패스키를 요구한다', async () => {
+  test('C-T10 ③ I-T53 ⑤ 패스키 없는 판매 재개(명령 3)·자동 제어 재개(명령 11) 요청은 403 reauth-required이고 REVERT_PENDING이 되지 않으며, 그 승인도 패스키를 요구한다', async () => {
     const h = await harness();
     const commander = h.identity.ops('commander');
     for (const [type, params] of [

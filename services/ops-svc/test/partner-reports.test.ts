@@ -190,7 +190,7 @@ const get = (path: string, who: Record<string, string>, on = svc) => on.http.inj
 const json = (r: { payload: string }) => JSON.parse(r.payload) as Record<string, any>;
 
 describe('SCR-027 파트너 판매 요약(GET /v1/partner/events/{eventId}/report)', () => {
-  test('FR-068 소속 파트너 두 역할은 200·no-store·계약 모양이고 gold의 등급·곡선·환불을 그대로 옮긴다', async () => {
+  test('FR-068 소속 파트너 두 역할은 200·no-store·계약 모양이고 gold의 등급·곡선·환불을 그대로 옮긴다 [ASVS v5.0.0-8.2.3] [ASVS v5.0.0-14.2.6] [ASVS v5.0.0-15.3.1]', async () => {
     for (const role of ['partner_admin', 'partner_member'] as const) {
       const r = await get(`${E}/report`, identity.partner(TENANT, role));
       expect(r.statusCode, `${role} ${r.payload}`).toBe(200);
@@ -216,7 +216,7 @@ describe('SCR-027 파트너 판매 요약(GET /v1/partner/events/{eventId}/repor
     expect(gold.reads).toBe(2);
   });
 
-  test('FR-068 A-T12 다른 파트너 회차는 403(이름 없는 Problem)이고 gold를 읽지 않으며, 없는 회차는 404다', async () => {
+  test('FR-068 A-T12 다른 파트너 회차는 403(이름 없는 Problem)이고 gold를 읽지 않으며, 없는 회차는 404다 [ASVS v5.0.0-8.2.2] [ASVS v5.0.0-8.4.1] [ASVS v5.0.0-8.3.3]', async () => {
     const forbidden = await get(`${OTHER_E}/report`, identity.partner(TENANT));
     expect(forbidden.statusCode).toBe(403);
     expect(json(forbidden).type).toBe('about:blank');
@@ -293,7 +293,7 @@ describe('SCR-027 부정 예매 조치 집계(GET /v1/partner/events/{eventId}/f
     expect(json(noRecord).type).toMatch(/\/fraud-report-not-ready$/);
   });
 
-  test('FR-074 다른 파트너 회차는 403이고 사건을 읽지 않으며, 사건 저장소·gold가 없으면 503이다', async () => {
+  test('FR-074 다른 파트너 회차는 403이고 사건을 읽지 않으며, 사건 저장소·gold가 없으면 503이다 [ASVS v5.0.0-8.4.1]', async () => {
     const forbidden = await get(`${OTHER_E}/fraud-report`, identity.partner(TENANT));
     expect(forbidden.statusCode).toBe(403);
     expect(json(forbidden).type).toBe('about:blank');

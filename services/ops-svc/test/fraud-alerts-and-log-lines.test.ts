@@ -67,7 +67,7 @@ describe('취소 마감 경보', () => {
     expect(await store.list({ resolvedSinceMs: 0, limit: 10 })).toHaveLength(2);
   });
 
-  test('FX-T14 조사 작업의 SEV2·SEV3도 표준 출력 줄에 그치지 않고 관제 경보 표에 남는다', async () => {
+  test('FX-T14 조사 작업의 SEV2·SEV3도 표준 출력 줄에 그치지 않고 관제 경보 표에 남는다 [ASVS v5.0.0-16.3.4]', async () => {
     const lines = captureStdout();
     const store = new MemoryOpsAlertStore();
     const alerts = new OpsFraudAlerts(store, () => NOW, new LoggingFraudAlerts());

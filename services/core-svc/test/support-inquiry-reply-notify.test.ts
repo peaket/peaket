@@ -61,7 +61,7 @@ function grpcCall(request: Record<string, unknown>) {
 }
 
 describe('F-04-15 문의 답변 팬 알림', () => {
-  test('답변 한 번에 이메일·웹 푸시 작업과 알림함 한 줄이 생기고, 같은 request_id 재시도는 늘지 않는다', async () => {
+  test('답변 한 번에 이메일·웹 푸시 작업과 알림함 한 줄이 생기고, 같은 request_id 재시도는 늘지 않는다 [ASVS v5.0.0-1.3.11]', async () => {
     const draft = await seed();
     const requestId = randomUUID();
     const body = '확인 결과 내일 출고됩니다';

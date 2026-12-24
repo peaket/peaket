@@ -225,4 +225,16 @@ describe('ops-svc 경로 전부', () => {
       return undefined;
     })).toEqual([]);
   });
+
+  test('SURF ⑨ [ASVS v5.0.0-14.2.1] 주소의 쿼리에는 ID·상태·기간·쪽 번호만 있다. 연락처·사유·본문·검색 글 같은 값을 쿼리로 받는 경로가 없다', () => {
+    const names = new Map<string, string[]>();
+    for (const [path, item] of Object.entries(contract.paths)) {
+      if (!/^\/v1\/(ops|partner\/events\/\{eventId\}\/(report|fraud-report)|inquiries)/.test(path)) continue;
+      for (const m of METHODS) for (const p of item[m]?.parameters ?? []) if (p.in === 'query' && p.name) names.set(p.name, [...(names.get(p.name) ?? []), `${m} ${path}`]);
+    }
+    expect(names.size).toBeGreaterThan(5);
+    const sensitive = [...names].filter(([n]) => /email|phone|name$|reason|body|title|text|token|secret|password|address|account(?!Id)|ip$|^q$|search|query|memo|note/i.test(n));
+    // 찾는 글은 공개된 이름(아티스트·공연장·기획사)을 고르는 세 경로뿐이다. 팬이나 문의를 글로 찾는 경로가 생기면 실패한다
+    expect(sensitive).toEqual([['q', ['get /v1/ops/artists', 'get /v1/ops/places', 'get /v1/ops/promoters']]]);
+  });
 });

@@ -20,7 +20,7 @@ const only = (lines: LogLine[]) => {
 };
 
 describe('정규 로그 줄의 필드', () => {
-  test('[ASVS v5.0.0-16.2.1] ADR0069_정상요청은_줄하나에_필수필드와_정규로그줄필드가있다', async () => {
+  test('[ASVS v5.0.0-16.2.1] ADR0069_정상요청은_줄하나에_필수필드와_정규로그줄필드가있다 [ASVS v5.0.0-16.2.4]', async () => {
     s = await start(BASE, { now: Date.parse('2026-11-01T05:03:05.120Z') });
     const res = await s.inject({ method: 'GET', url: '/v1/demo/events/e-1/rich?q=raw', headers: { 'x-peaket-app': 'web', 'user-agent': CHROME } });
     expect(res.statusCode).toBe(200);

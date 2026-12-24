@@ -169,7 +169,7 @@ test('BAT-045 W-02 공통 Lua는 CSRF Origin을 글자 그대로 견주어 끝 �
   assert.match(handler, /csrf_origin_denied\(handle, headers, ctx\) then\n\s+return handle:respond\(direct_headers\("403"\), FORBIDDEN\)/, 'CSRF 출처 거절이 403이 아니다');
 });
 
-test('I-T13 B6 B7 gw-ops는 원본 확인이 틀리면 403이고, /internal 404가 그보다 먼저이며, 허용 IP는 원본 확인이 맞은 요청에서만 본다', () => {
+test('[ASVS v5.0.0-8.4.2] [ASVS v5.0.0-4.1.3] I-T13 B6 B7 gw-ops는 원본 확인이 틀리면 403이고, /internal 404가 그보다 먼저이며, 허용 IP는 원본 확인이 맞은 요청에서만 본다', () => {
   const handler = LUA.slice(LUA.indexOf('function envoy_on_request'));
   const internal = handler.indexOf('is_internal(headers:get(":path"))');
   const requireVerify = handler.indexOf('setting(ctx, "requireOriginVerify")');

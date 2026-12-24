@@ -162,7 +162,7 @@ describe('201 홀드', () => {
     expect(String(body.expiresAt)).toMatch(/T\d{2}:\d{2}:\d{2}\.\d{3}Z$/);
   });
 
-  test('[B-T19] ⑥ 게이트웨이가 넘긴 pid로 행동 요약을 BehaviorSignal로 내고, 정해지지 않은 칸은 400이다', async () => {
+  test('B-T19 ⑥ [B-T19] ⑥ 게이트웨이가 넘긴 pid로 행동 요약을 BehaviorSignal로 내고, 정해지지 않은 칸은 400이다', async () => {
     const { eventId, fan } = await world();
     const f = fan(1);
     behaviorSignals.length = 0;

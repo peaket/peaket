@@ -325,7 +325,7 @@ test('D-T50 ① gw-fan-api·gw-fan-identity 두 라우트의 전역 한도는 X-
   }
 });
 
-test('D-T50 ① gw-partner-api의 전역 한도는 X-User-Id Distinct·600·Minute·shared 한 버킷이고 리포트 조회만 30·Minute가 더 닿는다', () => {
+test('D-T50 ① gw-partner-api의 전역 한도는 X-User-Id Distinct·600·Minute·shared 한 버킷이고 리포트 조회만 30·Minute가 더 닿는다 [ASVS v5.0.0-2.4.1]', () => {
   requireDefinitions();
   const report = applyingGlobal('gw-partner', 'GET', '/v1/partner/events/e1/report', 'gw-partner-api');
   const other = applyingGlobal('gw-partner', 'PATCH', '/v1/partner/events/e1', 'gw-partner-api');

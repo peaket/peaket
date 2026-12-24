@@ -18,7 +18,7 @@ afterAll(() => {
   valkey?.stop();
 });
 
-test('[ASVS v5.0.0-16.3.4] B-T24_운영에키설정이없으면시작은하고_기기가명을못만든판정이inv_ref_missing_total의NO_KEY로센다', async () => {
+test('B-T24 ⑧ [ASVS v5.0.0-16.3.4] B-T24_운영에키설정이없으면시작은하고_기기가명을못만든판정이inv_ref_missing_total의NO_KEY로센다', async () => {
   expect((await fetch(`http://127.0.0.1:${managementPort}/ready`)).status).toBe(200);
   const def = protoLoader.fromJSON(trustV1Trust as Parameters<typeof protoLoader.fromJSON>[0], { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true });
   const root = grpc.loadPackageDefinition(def) as unknown as { peaket: { trust: { v1: { TrustService: grpc.ServiceClientConstructor } } } };

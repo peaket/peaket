@@ -236,7 +236,7 @@ describe('C-T49 KMS 정지 중 명령 커밋(moto)', () => {
 });
 
 describe('C-T27 감사 기록 변조 탐지', () => {
-  test('C-T27 ① [ASVS v5.0.0-11.3.3] [ASVS v5.0.0-16.4.2] 앵커가 찍힌 기록의 사유를 DB에서 고치고 원본 행과 키 없는 해시를 모두 맞춰도, 이미 검증한 구간이라도 다음 검증에서 mac 불일치(첫 seq)·SEV2 audit-chain-mismatch·AUDIT_CHAIN_MISMATCH가 나온다', async () => {
+  test('C-T27 ② C-T27 ① [ASVS v5.0.0-11.3.3] [ASVS v5.0.0-16.4.2] 앵커가 찍힌 기록의 사유를 DB에서 고치고 원본 행과 키 없는 해시를 모두 맞춰도, 이미 검증한 구간이라도 다음 검증에서 mac 불일치(첫 seq)·SEV2 audit-chain-mismatch·AUDIT_CHAIN_MISMATCH가 나온다', async () => {
     const ids = await seedCommands(['원래 사유 1', '원래 사유 2', '원래 사유 3', '원래 사유 4']);
     const key = new LocalAuditMacKey(LOCAL, 'local-c-t27');
     expect(await fillAll(key)).toBe(4);

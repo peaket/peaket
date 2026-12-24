@@ -178,7 +178,7 @@ describe('F-04-21 A-T20 ② 관제 리포트 HTTP', () => {
     expect(badStage.statusCode).toBe(400);
   });
 
-  test('A-T20 ② Accept: text/markdown은 서버가 정한 이름의 첨부로 준다', async () => {
+  test('A-T20 ② Accept: text/markdown은 서버가 정한 이름의 첨부로 준다 [ASVS v5.0.0-3.2.1] [ASVS v5.0.0-4.1.1] [ASVS v5.0.0-5.4.1] [ASVS v5.0.0-5.4.2]', async () => {
     const r = await get('/R0', identity.ops('viewer'), svc, { accept: 'text/markdown' });
     expect(r.statusCode).toBe(200);
     expect(r.headers['cache-control']).toBe('no-store');

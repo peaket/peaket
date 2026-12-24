@@ -204,7 +204,7 @@ describe('F-04-21 A-T20 ① 리포트 도메인', () => {
     expect(out.stage).toBe('R1');
   });
 
-  test('Markdown은 회차·단계·지표·규칙 판정·데이터 품질을 담고 원시 HTML을 그리지 않는다 [ASVS v5.0.0-1.3.5]', () => {
+  test('Markdown은 회차·단계·지표·규칙 판정·데이터 품질을 담고 원시 HTML을 그리지 않는다 [ASVS v5.0.0-1.3.5] [ASVS v5.0.0-1.1.2]', () => {
     const r = api();
     const report = r.eventReportOf(
       payload({

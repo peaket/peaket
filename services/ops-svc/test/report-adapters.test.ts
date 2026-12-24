@@ -33,7 +33,7 @@ async function reportsApi() {
 const json = (data: unknown[]) => new Response(JSON.stringify({ data }), { status: 200, headers: { 'content-type': 'application/json' } });
 
 describe('OPS-250-C ⑫ ClickHouse 리포트 원천', () => {
-  test('OPS-250-C ⑫ ClickHouse 원천은 고정 SQL과 회차 매개변수만 쓴다', async () => {
+  test('OPS-250-C ⑫ ClickHouse 원천은 고정 SQL과 회차 매개변수만 쓴다 [ASVS v5.0.0-1.2.4]', async () => {
     const { ClickHouseReportSource } = await reportsApi();
     const seen: { url: URL; init?: RequestInit; body: string }[] = [];
     const fakeFetch: typeof fetch = async (input, init) => {

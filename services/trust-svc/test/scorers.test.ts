@@ -53,7 +53,7 @@ describe('BehaviorScore', () => {
     expect(run('BehaviorScore', { behavior: { v: 1, windowMs: 1000, pointerMoves: 0, scrollEvents: 0, scrollDistancePx: 0 } })).toMatchObject({ risk: null, missing: 'absent' });
   });
 
-  test('포인터엔트로피가낮으면위험하고_입력간격이고르면위험하다', () => {
+  test('포인터엔트로피가낮으면위험하고_입력간격이고르면위험하다 [ASVS v5.0.0-2.4.2]', () => {
     expect(run('BehaviorScore', { behavior: { ...b, pointerEntropy: 3, inputIntervalStdMs: 300 } })).toMatchObject({ risk: 0, reason: 'INTERACTION' });
     expect(run('BehaviorScore', { behavior: { ...b, pointerEntropy: 0.05, inputIntervalStdMs: 300 } })).toMatchObject({ risk: 1 });
     expect(run('BehaviorScore', { behavior: { ...b, pointerEntropy: 3, inputIntervalStdMs: 1 } })).toMatchObject({ risk: 1 });

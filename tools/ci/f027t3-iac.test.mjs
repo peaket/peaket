@@ -408,7 +408,7 @@ test('F027T3 ⑧ 복제 키·복제 별칭은 aws.tokyo를 쓰고 primary_key_ar
 
 // ===================== ⑨ 키 정책 =====================
 
-test('F027T3 ⑨ 키 정책은 그 운영자 역할 하나에만 kms:Sign을 주고 관리 문에 Sign이 없으며 운영자 키 정책 local에 kms:*·복호화·암호화·데이터 키 동작이 없다', async () => {
+test('F027T3 ⑨ 키 정책은 그 운영자 역할 하나에만 kms:Sign을 주고 관리 문에 Sign이 없으며 운영자 키 정책 local에 kms:*·복호화·암호화·데이터 키 동작이 없다 [ASVS v5.0.0-13.3.2]', async () => {
   const { checkRunbookBreakglass } = await checker();
   assertClean(checkRunbookBreakglass(REPO));
 

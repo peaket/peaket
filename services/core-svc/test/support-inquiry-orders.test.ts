@@ -44,7 +44,7 @@ async function caught(p: Promise<unknown>): Promise<ProblemError> {
 }
 
 describe('F-04-15 HttpInquiryOrders', () => {
-  test('200이면 예매번호·회차·등급 매수·상태를 한 줄로 만들고 내부 토큰을 붙인다', async () => {
+  test('200이면 예매번호·회차·등급 매수·상태를 한 줄로 만들고 내부 토큰을 붙인다 [ASVS v5.0.0-1.3.6]', async () => {
     const { client, seen } = clientOf(() => new Response(JSON.stringify(okBody()), { status: 200 }));
     const orders = new HttpInquiryOrders(client, 'internal-token');
     const found = await orders.resolve(ACCOUNT, ORDER_REF);

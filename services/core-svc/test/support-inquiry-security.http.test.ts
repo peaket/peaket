@@ -71,7 +71,7 @@ const requestLine = async (status: number) => {
 };
 
 describe('고객 문의 보안', () => {
-  test('SUP-SEC ① [ASVS v5.0.0-4.1.1] [ASVS v5.0.0-14.2.2] [ASVS v5.0.0-14.3.2] 문의 응답은 성공이든 오류든 형식이 맞고 private, no-store다', async () => {
+  test('SUP-SEC ① [ASVS v5.0.0-4.1.1] [ASVS v5.0.0-14.2.2] [ASVS v5.0.0-14.3.2] 문의 응답은 성공이든 오류든 형식이 맞고 private, no-store다 [ASVS v5.0.0-3.2.1]', async () => {
     const me = randomUUID();
     const id = await made(me);
     for (const r of [await get(me, '/v1/inquiries'), await get(me, `/v1/inquiries/${id}`)]) {
@@ -163,5 +163,17 @@ describe('고객 문의 보안', () => {
     await expect.poll(() => lines().filter((l) => typeof l.status === 'number').length).toBeGreaterThanOrEqual(2);
     for (const l of logs.flatMap((x) => x.split('\n')).filter(Boolean)) expect(() => JSON.parse(l) as unknown).not.toThrow();
     expect(lines().some((l) => l.msg === 'forged' || l.level === 'fatal')).toBe(false);
+  });
+
+  test('SUP-SEC ⑧ [ASVS v5.0.0-1.1.1] [ASVS v5.0.0-1.1.2] [ASVS v5.0.0-1.2.3] [ASVS v5.0.0-1.2.4] 글은 NFC로 한 번만 정규화해 원문대로 두고(HTML로 바꾸지 않음), 응답 JSON의 구조가 깨지지 않으며, 목록 밖 상태 필터는 400이다', async () => {
+    const me = randomUUID();
+    const raw = '<b>굵게</b> &amp; %2520 "따옴표" \\ 역슬래시';
+    const r = await post(me, '/v1/inquiries', JSON.stringify(body({ title: '환불이 궁금합니다'.normalize('NFD'), body: raw })));
+    expect(r.statusCode).toBe(201);
+    const id = json(r).inquiryId as string;
+    expect(store.rows.get(id)!.title).toBe('환불이 궁금합니다'.normalize('NFC'));
+    const detail = json(await get(me, `/v1/inquiries/${id}`));
+    expect(detail.messages[0].body).toBe(raw);
+    expect((await get(me, `/v1/inquiries?status=${encodeURIComponent("RECEIVED' OR 1=1 --")}`)).statusCode).toBe(400);
   });
 });

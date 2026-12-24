@@ -259,7 +259,7 @@ describe('운영자 고정과 복귀 확인', () => {
     expect(run(a.memory, T0 + 40_000, inputs(T0 + 40_000), { operator: op(9_000, T0 - 1_000) }).target).toBe(8_000);
   });
 
-  test('[Q-T42] 고정만료뒤복귀확인전에는_마지막값을지키고_확인뒤자동으로돌아간다', () => {
+  test('C-T9 [Q-T42] 고정만료뒤복귀확인전에는_마지막값을지키고_확인뒤자동으로돌아간다', () => {
     const setAt = T0 - FREEZE - 1_000;
     const a = run(initialMemory(6_000, T0 - 60_000), T0, inputs(T0, { p99: 9 }), { operator: op(6_000, setAt) });
     expect(a.target).toBe(6_000);
@@ -268,7 +268,7 @@ describe('운영자 고정과 복귀 확인', () => {
     expect(resumed.target).toBe(3_000);
   });
 
-  test('[Q-T42] 고정중_지정뒤새로울린경보는줄이고멈춤을끝낸다_지정전부터울리던경보로는줄이지않는다', () => {
+  test('C-T9 [Q-T42] 고정중_지정뒤새로울린경보는줄이고멈춤을끝낸다_지정전부터울리던경보로는줄이지않는다', () => {
     const on = budget(T0, { 'hold:alert': 1 });
     const setAt = T0 - 1_000;
     const seen = { ...initialMemory(6_000, T0 - 60_000), budgetSeen: ['hold:alert'] };

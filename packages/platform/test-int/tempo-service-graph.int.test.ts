@@ -54,7 +54,7 @@ function pair(): object {
   };
 }
 
-test('V-T50 ③ 로컬 판 Tempo가 서비스 그래프를 Prometheus로 보낸다', async () => {
+test('C-T45 ③ V-T50 ③ 로컬 판 Tempo가 서비스 그래프를 Prometheus로 보낸다', async () => {
   let sent = 0;
   for (let i = 0; i < PAIRS; i++) {
     const res = await fetch(`${tempo!.url(4318)}/v1/traces`, { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify(pair()) });

@@ -56,7 +56,7 @@ describe('0061 문의 표(실제 PostgreSQL)', () => {
     expect(seq[0]).toEqual({ u: true });
   });
 
-  test('R-T27 ① DrizzleInquiryStore는 문의·첫 기록·Outbox를 한 트랜잭션에 쓰고 멱등 키를 재생한다', async () => {
+  test('R-T27 ① DrizzleInquiryStore는 문의·첫 기록·Outbox를 한 트랜잭션에 쓰고 멱등 키를 재생한다 [ASVS v5.0.0-2.3.3]', async () => {
     const me = randomUUID();
     const inquiry = newInquiry({ accountId: me, category: 'SELLER_DISPUTE', orderRef: null, title: '공연 판매자와 분쟁이 있습니다', nowMs: NOW });
     const message = firstInquiryMessage(inquiry.id, '공연 판매자와 분쟁이 생겨 문의드립니다', NOW);

@@ -278,7 +278,7 @@ describe('로그인 2단계 REST(openapi AdminLoginSecondStep·AdminLoginDone, B
     expect(JSON.parse(again.payload)).toMatchObject({ type: 'https://peaket.example/problems/admin-login-step-invalid' });
   });
 
-  test('[ASVS v5.0.0-3.3.1][ASVS v5.0.0-3.3.2][ASVS v5.0.0-3.3.3] 관제는__Host-쿠키둘(Domain없음·Path=/)이고_틀린코드는401admin-login-code-invalid와남은수다', async () => {
+  test('[ASVS v5.0.0-3.3.4] [ASVS v5.0.0-3.3.1][ASVS v5.0.0-3.3.2][ASVS v5.0.0-3.3.3] 관제는__Host-쿠키둘(Domain없음·Path=/)이고_틀린코드는401admin-login-code-invalid와남은수다', async () => {
     clock.advance(30_000);
     const r1 = await post('/v1/ops/auth/sessions', { email: 'ops.http@peaket.example', password: PW }, '198.51.100.141');
     const { loginStep } = JSON.parse(r1.payload) as { loginStep: string };

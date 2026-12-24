@@ -1423,7 +1423,7 @@ test('F-03-8-canon ④ 생성 메시 정책이 AuthorityDataService 넷을 ops-s
 // 정본: ADR-0447 결정 1·2(전용 포트 8081, 포트 종류 webhook, 부르는 쪽 alertmanager만, REST 8080에는 넣지 않는다),
 // docs/architecture.md §3.2 REST 행 끝('경보 웹훅 포트는 메시 신원 alertmanager만 받는다')·§5 '포트별 허용 표'. 계획 docs/review/plans/F-01-11-s5.md §3.2·§4.3.
 
-test('OPS-140-S5-M1 ① policies.yaml의 ops-svc-ports에 8081 규칙이 있고 주체는 alertmanager 하나다', () => {
+test('OPS-140-S5-M1 ① policies.yaml의 ops-svc-ports에 8081 규칙이 있고 주체는 alertmanager 하나다 [ASVS v5.0.0-13.4.5]', () => {
   const mesh = meshObjects();
   const p = mesh.find((o) => o.kind === 'AuthorizationPolicy' && o.metadata?.name === 'ops-svc-ports');
   assert.ok(p, 'ops-svc-ports가 없다');
