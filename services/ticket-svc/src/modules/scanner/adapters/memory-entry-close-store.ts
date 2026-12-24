@@ -41,6 +41,9 @@ export class MemoryEntryCloseStore implements EntryCloseStore {
 
   async putQueueReport(i: { eventId: string; deviceId: string; pendingUploads: number; nowMs: number }): Promise<'stored' | 'no_placement'> {
     if (!(await this.o.shifts.placementOf(i.eventId, i.deviceId))) return 'no_placement';
+    // 늦게 온 옛 보고가 새 보고를 덮지 않는다(PostgreSQL 저장소의 setWhere와 같다)
+    const held = this.reports.get(keyOf(i.eventId, i.deviceId));
+    if (held && held.reportedAtMs > i.nowMs) return 'stored';
     this.reports.set(keyOf(i.eventId, i.deviceId), { pendingUploads: i.pendingUploads, reportedAtMs: i.nowMs });
     return 'stored';
   }

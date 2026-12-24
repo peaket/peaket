@@ -87,6 +87,23 @@ export function packageStoreContract(name: string, make: () => Promise<PackageSt
     assert.deepEqual(await store.meta(), { deviceSeq: 2, clockOffsetMs: 400, scannerSessionId: SESSION });
   });
 
+  test(`[ASVS v5.0.0-14.3.1] ${name}: dropPackage는 그 회차의 목록·키·입장 상태만 지우고 기기 값은 남기며, 다른 회차면 건드리지 않는다`, async () => {
+    const store = await make();
+    await store.save(sampleState());
+    const deviceSeq = await store.nextDeviceSeq();
+    await store.setMeta({ clockOffsetMs: 7, packageExpiry: { eventId: EVENT, atMs: 1_000 } });
+    await store.dropPackage('0190f3a1-7c2e-7a00-8b2a-6c1d5e72ffff');
+    assert.deepEqual(await store.load(), sampleState());
+    await store.dropPackage(EVENT);
+    assert.equal(await store.load(), undefined);
+    assert.deepEqual(await store.meta(), { deviceSeq, clockOffsetMs: 7, packageExpiry: { eventId: EVENT, atMs: 1_000 } });
+    // 알린 값을 지울 수 있고, 새 목록은 그대로 저장된다
+    await store.setMeta({ packageExpiry: undefined });
+    assert.equal((await store.meta()).packageExpiry, undefined);
+    await store.save(sampleState());
+    assert.deepEqual(await store.load(), sampleState());
+  });
+
   test(`GAT-140 ${name}: clear 뒤에는 목록이 없다`, async () => {
     const store = await make();
     await store.save(sampleState());
@@ -94,7 +111,7 @@ export function packageStoreContract(name: string, make: () => Promise<PackageSt
     assert.equal(await store.load(), undefined);
   });
 
-  test(`GAT-140 ${name}: 저장한 목록·meta의 칸 이름 전수에 이름·연락처·이메일·전화가 없고 스태프 토큰이 없다 [ASVS v5.0.0-14.3.3]`, async () => {
+  test(`GAT-140 O-T17 ${name}: 저장한 목록·meta의 칸 이름 전수에 이름·연락처·이메일·전화가 없고 스태프 토큰이 없다 [ASVS v5.0.0-14.3.3]`, async () => {
     const store = await make();
     await store.save(sampleState());
     await store.setMeta({ clockOffsetMs: 10, scannerSessionId: SESSION });

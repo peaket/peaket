@@ -41,7 +41,7 @@ function apiWithout(fetchImpl: typeof fetch): ScannerApiType {
   return new (api().ScannerApi)({ origin: API, key, fetch: fetchImpl });
 }
 
-test('O-T21 ③ 토큰 없이 만든 ScannerApi의 업로드는 Authorization 머리가 없고, DPoP 증명에 ath가 없으며 자격 증명을 싣지 않는다', async () => {
+test('O-T21 ③ [ASVS v5.0.0-3.4.2] 토큰 없이 만든 ScannerApi의 업로드는 Authorization 머리가 없고, DPoP 증명에 ath가 없으며 자격 증명을 싣지 않는다', async () => {
   const r = recording();
   const scans = [{ id: 'a' }, { id: 'b' }];
   await apiWithout(r.fetch).uploadScans(scans);

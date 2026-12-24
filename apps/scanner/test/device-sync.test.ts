@@ -8,7 +8,7 @@ import { ScannerApi } from '../src/api/client.ts';
 import { generateDpopKey } from '../src/api/dpop.ts';
 import { MemoryPackageStore, type PackageStore } from '../src/storage/package-store.ts';
 import { MemoryScanQueue, type ScanQueueRecord } from '../src/storage/scan-queue.ts';
-import { deferred, settle } from './scanner-fixture.ts';
+import { deferred, settle, stateOf } from './scanner-fixture.ts';
 
 interface CloseReport {
   eventId: string;
@@ -120,6 +120,28 @@ test('O-T54 SW-16 ③ 올리지 못하면 던지지 않고 기록을 남겨 두�
   h.s.nowMs += 300_000; // 다시 시도 간격의 최댓값(offline-gate §6.5 5분)
   await h.sync.tick();
   assert.equal(await h.queue.count(), 0);
+});
+
+test('[ASVS v5.0.0-14.3.1] 회차 끝 + 24시간이 지나면 서버에 닿지 못해도 저장한 회차 목록을 지우고, 1ms 전·로그인해 일하는 동안에는 남긴다(docs/frontend.md §3.8)', async () => {
+  const at = END + 24 * HOUR;
+  const h = await stage({ now: at - 300_001, offsetMs: 300_000, active: true, rows: [row('1', A)] });
+  h.s.uploadFails = new TypeError('Failed to fetch');
+  await h.store.save({ ...stateOf({ tickets: [] }), eventId: A });
+  await h.store.setMeta({ packageExpiry: { eventId: A, atMs: at } });
+  const kept = async () => (await h.store.load())?.eventId;
+  h.s.active = false;
+  await h.sync.tick();
+  assert.equal(await kept(), A, '1ms 전에 지웠다');
+  h.s.active = true;
+  h.s.nowMs += 1;
+  await h.sync.tick();
+  assert.equal(await kept(), A, '일하는 중에 지웠다');
+  h.s.active = false;
+  await h.sync.tick();
+  assert.equal(await kept(), undefined);
+  assert.equal((await h.store.meta()).packageExpiry, undefined);
+  // 아직 올리지 못한 스캔 기록은 남는다
+  assert.equal(await h.queue.count(), 1);
 });
 
 test('O-T54 SW-17 ① 역할 유효 끝 1ms 전에는 보고하지 않고, 정각부터 한 번 보고하며 204면 기기에서 지운다', async () => {

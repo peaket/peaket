@@ -71,6 +71,15 @@ export function entryCloseStoreContract(name: string, make: () => Promise<EntryC
       expect(await close(h, eventId, R + 40)).toEqual({ closed: true, reason: 'ALL_REPORTED', closedAtMs: R + 40, unreported: 0 });
     });
 
+    test('O-T29 ① 먼저 받은 보고가 늦게 저장돼도 나중에 받은 보고를 덮지 않는다(둘 다 stored)', async () => {
+      const h = await make();
+      const { eventId, deviceIds } = await eventWith(h, 1);
+      const deviceId = deviceIds[0]!;
+      expect(await h.store.putQueueReport({ eventId, deviceId, pendingUploads: 3, nowMs: R + 10 })).toBe('stored');
+      expect(await h.store.putQueueReport({ eventId, deviceId, pendingUploads: 0, nowMs: R + 5 })).toBe('stored');
+      expect(await close(h, eventId, R + 20)).toEqual({ closed: false, unreported: 0 });
+    });
+
     test('O-T29 ⑤ 같은 기기의 값이 다른 보고 둘이 겹쳐도 둘 다 stored이고 던지지 않으며, 뒤의 판단은 둘 가운데 한 값대로다(10회, 시험 리뷰 RV-05)', async () => {
       const h = await make();
       for (let round = 0; round < 10; round++) {

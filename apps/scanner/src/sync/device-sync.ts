@@ -1,6 +1,7 @@
 // 로그인 없이 도는 기기 동기화(offline-gate §6.5 '로그인 없이 올리기'·§7.3 '큐 비움 보고', ADR-0521 결정 5).
 // - 로그인한 실행 고리가 돌지 않으면 남은 기록을 기기 인증만으로 올린다.
 // - 로그아웃한 세션을 서버에도 끝낸다. 통신이 끊긴 채 로그아웃했으면 돌아온 뒤에 보낸다(ADR-0524).
+// - 회차 끝 + 24시간이 지난 회차 목록을 지운다. 서버에 닿지 못해도 한다(docs/frontend.md §3.8).
 // - 준비 보고를 한 회차의 역할 유효 끝이 지나고 그 회차의 남은 기록이 없으면 큐 비움을 한 번 보고한다. 이것은 로그인과 상관없다.
 import type { CloseReport, PackageStore } from '../storage/package-store.ts';
 import type { ScanQueue } from '../storage/scan-queue.ts';
@@ -50,11 +51,27 @@ export class DeviceSync {
     this.#signingOut ??= this.#signOut().finally(() => {
       this.#signingOut = undefined;
     });
+    await this.#dropExpiredPackage();
     const uploading = this.#upload();
     const tried = new Set<string>();
     await this.#reportClosed(tried);
     await uploading;
     await this.#reportClosed(tried);
+  }
+
+  /** 끝난 회차의 목록을 지운다. 로그인해 일하는 중에는 하지 않는다. 지우지 못하면 다음 바퀴에 다시 한다 */
+  async #dropExpiredPackage(): Promise<void> {
+    const { store, active, now } = this.#d;
+    try {
+      if (active()) return;
+      const { packageExpiry, clockOffsetMs = 0 } = await store.meta();
+      if (packageExpiry === undefined || now() + clockOffsetMs < packageExpiry.atMs) return;
+      await store.dropPackage(packageExpiry.eventId);
+      // 지우는 사이 다시 로그인해 새로 적었으면 그것은 남긴다
+      if ((await store.meta()).packageExpiry?.atMs === packageExpiry.atMs) await store.setMeta({ packageExpiry: undefined });
+    } catch {
+      // 다음 바퀴에 다시 한다
+    }
   }
 
   /** 로그아웃을 서버에 알린다. 알리지 못했으면 다음 바퀴에 다시 한다. 올리기와 보고는 이것을 기다리지 않는다 */

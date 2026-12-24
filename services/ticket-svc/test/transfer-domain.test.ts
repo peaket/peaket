@@ -93,7 +93,7 @@ describe('받는 사람 처리', () => {
     expect(acceptRejectionOf(accepted, { accountId: accepted.toAccountId, nowMs: NOW, eventStartsAtMs: NOW + 72 * HOUR })).toBeUndefined();
   });
 
-  it('R-T17 입장 시작 뒤 수락은 409 ENTRY_STARTED다', () => {
+  it('R-T17 AZ-T7 입장 시작 뒤 수락은 409 ENTRY_STARTED다', () => {
     expect(acceptRejectionOf(offer(), { accountId: offer().toAccountId, nowMs: NOW, eventStartsAtMs: NOW - 1 })).toBe('ENTRY_STARTED');
   });
 
@@ -108,7 +108,7 @@ describe('받는 사람 처리', () => {
 });
 
 describe('돌려주기', () => {
-  it('R-T17 입장 시작 뒤 돌려주기는 409 ENTRY_STARTED이고, 입장 기록이 있으면 409 ENTRY_RECORDED다', () => {
+  it('R-T17 AZ-T7 입장 시작 뒤 돌려주기는 409 ENTRY_STARTED이고, 입장 기록이 있으면 409 ENTRY_RECORDED다', () => {
     const received = ticket({ accountId: '0193f2c0-0000-7000-8000-0000000000b2' });
     expect(returnRejectionOf(received, { accountId: received.accountId, nowMs: NOW, eventStartsAtMs: NOW - 1, entryRecorded: false })).toBe('ENTRY_STARTED');
     expect(returnRejectionOf(received, { accountId: received.accountId, nowMs: NOW, eventStartsAtMs: NOW + 72 * HOUR, entryRecorded: true })).toBe('ENTRY_RECORDED');

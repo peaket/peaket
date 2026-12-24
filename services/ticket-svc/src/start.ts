@@ -422,13 +422,18 @@ export async function start(o: StartOptions): Promise<StartedService> {
     updateTransferMetrics();
     // 양도 알림 보내기 반복(docs/features/notify.md §4.13): 5초 [가정]마다 transfer_notice의 보낼 때가 된 행을 core-svc로 보낸다
     if (transferNotices) {
+      let sending = false;
       const sendTransferNotices = (): void => {
+        // 앞 바퀴가 임대(60초)보다 오래 걸려도 같은 행을 다시 잡지 않는다
+        if (sending) return;
+        sending = true;
         void transferNotices
           .runOnce()
           .then((r) => {
             if (r.sent > 0 || r.retried > 0) service!.logger.info({ sent: r.sent, retried: r.retried, purged: r.purged }, '양도 알림을 보냈다');
           })
-          .catch((err: unknown) => service!.logger.warn({ err }, '양도 알림 보내기가 실패했다(다음 틱에 다시 한다)'));
+          .catch((err: unknown) => service!.logger.warn({ err }, '양도 알림 보내기가 실패했다(다음 틱에 다시 한다)'))
+          .finally(() => (sending = false));
         void transferNotices
           .backlog()
           .then((b) => {
@@ -593,7 +598,10 @@ export async function start(o: StartOptions): Promise<StartedService> {
       registers: [service.metrics.registry],
     });
     if (notices) {
+      let sending = false;
       const sendNotices = (): void => {
+        if (sending) return;
+        sending = true;
         void notices
           .runOnce()
           .then(() => notices.backlog())
@@ -601,7 +609,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
             noticeBacklog.set({ service: SERVICE }, b.count);
             noticeOldest.set({ service: SERVICE }, b.oldestSeconds);
           })
-          .catch((err: unknown) => service!.logger.warn({ err: err instanceof Error ? err.message : String(err) }, '입장 키 알림 보내기가 실패했다(다음 틱에 다시 한다)'));
+          .catch((err: unknown) => service!.logger.warn({ err: err instanceof Error ? err.message : String(err) }, '입장 키 알림 보내기가 실패했다(다음 틱에 다시 한다)'))
+          .finally(() => (sending = false));
       };
       noticeTimer = setInterval(sendNotices, DEVICE_KEY_NOTICE_EVERY_MS);
       noticeTimer.unref?.();

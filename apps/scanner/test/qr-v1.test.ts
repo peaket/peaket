@@ -61,7 +61,7 @@ test('O-T33 벡터 압축 공개키로 벡터 서명이 맞고, 서명 한 바�
   assert.equal(await verifyQrSignature(vector.compressedPublicKeyB64u, { ...q, message: fromHex(vector.negative.tamperedMessageHex) }), false);
 });
 
-test('O-T33 형식 버전이 0·2·255면 UNSUPPORTED_VERSION이다(93바이트여도, 길이가 달라도) [ASVS v5.0.0-2.1.1]', () => {
+test('O-T33 [ASVS v5.0.0-11.2.2] 형식 버전이 0·2·255면 UNSUPPORTED_VERSION이다(93바이트여도, 길이가 달라도) [ASVS v5.0.0-2.1.1]', () => {
   const { parseQrV1 } = qr();
   const payload = fromHex(vector.qr.payloadHex);
   for (const v of [0, 2, 255]) {

@@ -63,7 +63,7 @@ test('O-T54 SW-02 ③ 401은 다시 로그인이다', async () => {
   assert.deepEqual(f({ error: await apiError(401, 'unauthorized'), stored, sessionEventId: EVENT }), { kind: 'relogin' });
 });
 
-test('O-T54 SW-03 ② 연결 끊김·500·503은 저장한 목록의 회차가 토큰의 회차와 같을 때만 offline이고, 다르거나 모르거나 목록이 없으면 준비 중으로 막는다', async () => {
+test('O-T54 SW-03 ② [ASVS v5.0.0-16.5.2] 연결 끊김·500·503은 저장한 목록의 회차가 토큰의 회차와 같을 때만 offline이고, 다르거나 모르거나 목록이 없으면 준비 중으로 막는다', async () => {
   const f = await outcomeOf();
   for (const error of [new TypeError('Failed to fetch'), await apiError(500, 'internal'), await apiError(503, 'scanner-auth-unavailable')]) {
     const label = String(error);

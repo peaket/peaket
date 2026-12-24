@@ -17,7 +17,8 @@ import { useLiveView } from "./hooks";
 import { liveRuntime } from "./live-runtime";
 import { navigate, useLocation } from "./router";
 
-const PreviewRoutes = lazy(() => import("../screens/preview/PreviewRoutes"));
+/** 배포 이미지(VITE_SCANNER_LIVE=1)에는 미리보기 화면과 고정 데이터를 싣지 않는다. 빌드 때 값이 글자로 바뀌어 이 가져오기가 통째로 빠진다 */
+const PreviewRoutes = import.meta.env.DEV || import.meta.env.VITE_SCANNER_LIVE !== "1" ? lazy(() => import("../screens/preview/PreviewRoutes")) : undefined;
 
 const TITLES: Record<string, string> = {
   "/": "현장 스태프 로그인",
@@ -70,7 +71,7 @@ function EnrollRoute({ live }: { live: boolean }) {
 function Preview({ pathname }: { pathname: string }) {
   return (
     <Suspense fallback={null}>
-      <PreviewRoutes pathname={pathname} />
+      {PreviewRoutes ? <PreviewRoutes pathname={pathname} /> : <SystemScreen notFound />}
     </Suspense>
   );
 }

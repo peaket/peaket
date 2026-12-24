@@ -14,6 +14,12 @@ test('S-UI5 ① 주소의 live 값이 빌드 값보다 우선한다(?live=1 켬,
   assert.equal(config.liveRequested('?live=1&state=scan'), true);
 });
 
+test('[ASVS v5.0.0-13.4.2] [ASVS v5.0.0-15.2.3] 배포 이미지(VITE_SCANNER_LIVE=1)에서는 ?live=0을 붙여도 고정 데이터 미리보기가 열리지 않는다', () => {
+  for (const search of ['?live=0', '?state=scan&live=0', '', '%']) assert.equal(config.liveRequested(search, { DEV: false, VITE_SCANNER_LIVE: '1' }), true, search);
+  // 개발 서버에서는 지금처럼 미리보기를 켤 수 있다
+  assert.equal(config.liveRequested('?live=0', { DEV: true, VITE_SCANNER_LIVE: '1' }), false);
+});
+
 test('S-UI5 ② 값이 없거나 이상하면 빌드 값을 따르고 던지지 않는다', () => {
   // 시험 환경에는 VITE_SCANNER_LIVE가 없으므로 기본은 미리보기다(배포 이미지는 Dockerfile이 1로 굽는다)
   assert.equal(config.liveRequested(''), false);

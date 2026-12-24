@@ -273,7 +273,7 @@ test('O-T25 읽히지 않는 publicKey의 KEY_REGISTERED는 그 키를 모름으
   assert.equal(bad.resyncRequired, true);
 });
 
-test('GAT-140 판 번호·변경 번호는 수로 견준다(PLACEMENT 판 9 → 10, 변경 번호 99 → 100)', () => {
+test('GAT-140 [ASVS v5.0.0-15.3.5] 판 번호·변경 번호는 수로 견준다(PLACEMENT 판 9 → 10, 변경 번호 99 → 100)', () => {
   const p = packageOf({ tickets: pkg().tickets, lastSeq: 99, versionVector: vectorOf({ seq: 99 }) });
   const s = m().packageStateOf(p, { gateZone: '동문', mode: 'IN', version: 9 });
   const after = m().applyChangePage(s, pageOf([{ seq: 100, kind: 'PLACEMENT', payload: { v: 1, deviceId: DEVICE, gateZone: '동문', mode: 'OUT', version: 10 } }], 99), DEVICE);

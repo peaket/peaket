@@ -235,7 +235,7 @@ describe('파트너 현장 운영 현황 [FR-066/FR-067]', () => {
     expect(body.entryClosedAt).toBe(new Date(CLOSED_AT).toISOString());
   });
 
-  test('② 다른 파트너 회차·없는 회차는 같은 404이고, 잘못된 회차 ID는 400이다', async () => {
+  test('AZ-T2 [ASVS v5.0.0-8.4.1] ② 다른 파트너 회차·없는 회차는 같은 404이고, 잘못된 회차 ID는 400이다', async () => {
     const other = await call(ADMIN, SESSION, `/v1/partner/events/${OTHER_EVENT}/gate-status`);
     expect(other.statusCode).toBe(404);
     expect(JSON.parse(other.payload)).toMatchObject({ type: 'https://peaket.example/problems/not-found' });
@@ -299,7 +299,7 @@ describe('파트너 현장 운영 현황 [FR-066/FR-067]', () => {
     expect((await call(ADMIN, 'invalid-session', `/v1/partner/events/${EVENT}/gate-status`)).statusCode).toBe(401);
   });
 
-  test('⑥ 응답에 개인정보(계정·세션·메모·처리자)와 원문 IP를 싣지 않는다', async () => {
+  test('[ASVS v5.0.0-8.1.2] [ASVS v5.0.0-8.2.3] ⑥ 응답에 개인정보(계정·세션·메모·처리자)와 원문 IP를 싣지 않는다', async () => {
     const rawIp = '203.0.113.9';
     const status = await call(ADMIN, SESSION, `/v1/partner/events/${EVENT}/gate-status`, { 'x-forwarded-for': rawIp, 'x-real-ip': rawIp });
     const flags = await call(ADMIN, SESSION, `/v1/partner/events/${EVENT}/flags?limit=100`, { 'x-forwarded-for': rawIp, 'x-real-ip': rawIp });

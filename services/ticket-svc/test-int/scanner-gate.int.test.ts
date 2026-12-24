@@ -190,6 +190,44 @@ describe('스캐너 게이트 PostgreSQL [GAT-180]', () => {
     await expect(database.pool.query("insert into gate_flag (id, event_id, ticket_id, kind, awareness, status, created_at) values ($1,$2,$3,'OVERRIDE_REVIEW','CONCURRENT','OPEN',now())", [randomUUID(), EVENT, TICKET_A])).resolves.toBeTruthy();
   });
 
+  test('O-T30 같은 회차의 두 변경 트랜잭션은 카운터 행에서 차례로 번호를 받아 번호 순서가 커밋 순서와 같고, 그 사이에 읽은 스캐너도 둘 다 받는다', async () => {
+    const event = randomUUID();
+    const base = await database.transaction((tx) => gate.appendChange(tx, event, 'POLICY', { v: 0 }));
+    const committed: string[] = [];
+    let release!: () => void;
+    const hold = new Promise<void>((resolve) => (release = resolve));
+    let took!: () => void;
+    const firstTook = new Promise<void>((resolve) => (took = resolve));
+    const first = database
+      .transaction(async (tx) => {
+        const seqOf = await gate.appendChange(tx, event, 'POLICY', { v: 1 });
+        took();
+        await hold;
+        return seqOf;
+      })
+      .then((n) => (committed.push('first'), n));
+    await firstTook;
+    const second = database.transaction((tx) => gate.appendChange(tx, event, 'POLICY', { v: 2 })).then((n) => (committed.push('second'), n));
+    // 둘째는 앞 트랜잭션이 커밋할 때까지 번호를 받지 못한다. 카운터 행 잠금을 기다리는 연결이 보일 때까지 기다린다
+    for (let waited = 0; ; waited += 1) {
+      const { rows } = await database.pool.query("select 1 from pg_stat_activity where wait_event_type = 'Lock' and query ilike '%scanner_seq%'");
+      if (rows.length > 0) break;
+      if (waited > 200) throw new Error('둘째 트랜잭션이 카운터 행에서 기다리지 않는다');
+      await new Promise((resolve) => setTimeout(resolve, 25));
+    }
+    // 이때 읽은 스캐너는 아직 아무것도 받지 않고 커서도 그대로다(번호를 건너뛴 채 커서를 올리지 않는다)
+    const during = await gate.changes({ eventId: event, after: base, limit: 10 });
+    expect({ changes: during.changes, lastSeq: during.lastSeq }).toEqual({ changes: [], lastSeq: base });
+    release();
+    expect(await Promise.all([first, second])).toEqual([base + 1, base + 2]);
+    expect(committed).toEqual(['first', 'second']);
+    const after = await gate.changes({ eventId: event, after: during.lastSeq, limit: 10 });
+    expect(after.changes.map((c) => [c.seq, c.payload])).toEqual([
+      [base + 1, { v: 1 }],
+      [base + 2, { v: 2 }],
+    ]);
+  });
+
   test('O-T38 패키지 스냅샷은 REPEATABLE READ로 고정되고, 스냅샷 뒤 변경은 changes after로 온다', async () => {
     const first = await database.transaction((tx) => gate.appendChange(tx, EVENT, 'POLICY', { v: 1, reentryAllowed: false }));
     expect(first).toBeGreaterThan(0);

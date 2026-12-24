@@ -61,7 +61,7 @@ const seed = (tickets: MemoryTicketStore, n: number, o: Partial<TicketRecord> = 
 const ref = () => signRecipientRef({ secret: SECRET, accountId: FRIEND, expiresAtMs: NOW + 10 * 60_000 });
 
 describe('F-04-14 C-T70 양도 잠금 서버 가드', () => {
-  it('C-T70 ① 잠긴 표는 새 양도가 409 TRANSFER_LOCKED이고 돌려주기는 성공하며 돌아온 표는 잠긴 채다', async () => {
+  it('C-T70 ① AZ-T15 ⑦⑩ 잠긴 표는 새 양도가 409 TRANSFER_LOCKED이고 돌려주기는 성공하며 돌아온 표는 잠긴 채다', async () => {
     const { tickets, store, transfers } = setup();
     const payerTicket = seed(tickets, 1);
     await store.setTransferLock({ caseId: CASE, version: 1, locked: true, eventId: EVENT, accountIds: [PAYER], expiresAtMs: NOW + 14 * DAY, nowMs: NOW });

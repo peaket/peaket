@@ -87,7 +87,7 @@ describe('F-04-13 양도 잠금 만료·경합', () => {
     expect(await store.activeTransferLock(EVENT, PAYER, NOW + 14 * DAY)).toBeUndefined();
   });
 
-  it('FX-T15 ⑯ [ASVS v5.0.0-15.4.2] 잠금과 양도 수락을 1,000번 동시에 넣어도 잠금 커밋 뒤 소유권이 바뀐 표가 0장이다', async () => {
+  it('FX-T15 ⑯ AZ-T15 ⑦ [ASVS v5.0.0-15.4.2] 잠금과 양도 수락을 1,000번 동시에 넣어도 잠금 커밋 뒤 소유권이 바뀐 표가 0장이다', async () => {
     const { tickets, store, transfers } = setup();
     const count = 1_000;
     const rows = Array.from({ length: count }, (_, i) => {

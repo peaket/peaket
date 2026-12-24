@@ -313,7 +313,7 @@ describe('O-T47 재발급 재인증과 403 가르기 [GAT-020]', () => {
     expect(h.outcomes).toEqual(['reauth_unavailable', 'reauth_unavailable']);
   });
 
-  test('O-T47 남의 티켓은 그 사람의 맞는 토큰이 있어도 404다(계정 대조)', async () => {
+  test('O-T47 AZ-T6 남의 티켓은 그 사람의 맞는 토큰이 있어도 404다(계정 대조)', async () => {
     const r = await h.post(BEFORE, { publicKeyJwk: await deviceJwk(), reason: 'REISSUE' }, { token: h.token({ sub: OTHER_ACCOUNT, sid: OTHER_SESSION }), account: OTHER_ACCOUNT, session: OTHER_SESSION });
     expect(r.statusCode).toBe(404);
     expect(problemName(r.payload)).toBe('not-found');

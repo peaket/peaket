@@ -10,6 +10,7 @@ export const SCANNER_DB_VERSION = 1;
 
 const META = 'meta';
 const TICKETS = 'tickets';
+/** 전에 티켓의 키를 한 번 더 적던 표. 키는 tickets 줄에 함께 있어 이제 쓰지 않고, 목록 전체를 새로 쓸 때 남은 줄을 비운다 */
 const KEYS = 'keys';
 const REVOKED = 'revoked';
 const ENTRY_STATE = 'entryState';
@@ -23,11 +24,19 @@ export interface CloseReport {
   roleEndsAtMs: number;
 }
 
+/** 저장한 회차 목록을 스스로 지울 때(docs/frontend.md §3.8 '지우는 때': 회차 끝 + 24시간) */
+export interface PackageExpiry {
+  eventId: string;
+  /** 서버 시각(ms) */
+  atMs: number;
+}
+
 export interface DeviceMeta {
   deviceSeq: number;
   clockOffsetMs?: number;
   scannerSessionId?: string;
   closeReports?: CloseReport[];
+  packageExpiry?: PackageExpiry;
   /** 로그아웃했지만 서버에 아직 알리지 못한 스캐너 세션 */
   signedOutSessionId?: string;
 }
@@ -44,6 +53,8 @@ export interface PackageStore {
   setMeta(patch: Partial<Omit<DeviceMeta, 'deviceSeq'>>): Promise<void>;
   /** 마감 보고 목록을 읽고 고쳐 쓰는 한 번. 실행 고리와 DeviceSync가 함께 고쳐도 서로의 것을 지우지 않는다 */
   editCloseReports(edit: (reports: readonly CloseReport[]) => CloseReport[]): Promise<void>;
+  /** 그 회차의 목록·키·폐기 목록·입장 상태를 지운다. 기기 값(meta)은 남기고, 다른 회차의 목록이면 그대로 둔다 */
+  dropPackage(eventId: string): Promise<void>;
   clear(): Promise<void>;
 }
 
@@ -248,6 +259,18 @@ export class IndexedDbPackageStore implements PackageStore {
     await transactionDone(tx);
   }
 
+  async dropPackage(eventId: string): Promise<void> {
+    const tx = this.#db.transaction(PACKAGE_STORES, 'readwrite');
+    const done = transactionDone(tx);
+    done.catch(() => undefined);
+    const stored = await requestDone(tx.objectStore(CURSOR).get(eventId) as IDBRequest<CursorRow | undefined>);
+    if (stored) {
+      for (const name of PACKAGE_STORES) tx.objectStore(name).clear();
+      this.#known = undefined;
+    }
+    await done;
+  }
+
   async clear(): Promise<void> {
     const tx = this.#db.transaction(STORES, 'readwrite');
     for (const name of STORES) tx.objectStore(name).clear();
@@ -264,12 +287,10 @@ const eventRowOf = (s: PackageState): EventRow => ({
   resyncRequired: s.resyncRequired,
 });
 const entryRowOf = (ticketId: string, e: EntryState) => ({ ticketId, lastDirection: e.lastDirection, lastAtMs: e.lastAtMs, gateZone: e.gateZone, source: e.source });
-const keyRowId = (ticketId: string, keyId: string): string => `${ticketId}:${keyId}`;
 
 function putTicket(tx: IDBTransaction, t: StoredTicket): void {
   const keys = t.keys.map((k) => ({ keyId: k.keyId, ...(k.publicKey !== undefined ? { publicKey: k.publicKey } : {}) }));
   tx.objectStore(TICKETS).put({ ticketId: t.ticketId, gateZone: t.gateZone, seatLabel: t.seatLabel, status: t.status, statusVersion: t.statusVersion, keys });
-  for (const k of keys) tx.objectStore(KEYS).put({ id: keyRowId(t.ticketId, k.keyId), ticketId: t.ticketId, ...k });
 }
 
 function writeAllRows(tx: IDBTransaction, state: PackageState): void {
@@ -281,18 +302,12 @@ function writeAllRows(tx: IDBTransaction, state: PackageState): void {
 
 /** 앞에 저장한 것과 다른 줄만 쓴다. 60초 변경분이 큰 목록 전체를 다시 쓰지 않게 한다 */
 function writeChangedRows(tx: IDBTransaction, base: PackageState, state: PackageState): void {
-  const dropKeys = (t: StoredTicket) => t.keys.forEach((k) => tx.objectStore(KEYS).delete(keyRowId(t.ticketId, k.keyId)));
   for (const [ticketId, t] of state.tickets) {
     const old = base.tickets.get(ticketId);
     if (old && sameTicket(old, t)) continue;
-    if (old) dropKeys(old);
     putTicket(tx, t);
   }
-  for (const [ticketId, old] of base.tickets) {
-    if (state.tickets.has(ticketId)) continue;
-    dropKeys(old);
-    tx.objectStore(TICKETS).delete(ticketId);
-  }
+  for (const ticketId of base.tickets.keys()) if (!state.tickets.has(ticketId)) tx.objectStore(TICKETS).delete(ticketId);
   for (const keyId of state.revoked) if (!base.revoked.has(keyId)) tx.objectStore(REVOKED).put({ keyId });
   for (const keyId of base.revoked) if (!state.revoked.has(keyId)) tx.objectStore(REVOKED).delete(keyId);
   for (const [ticketId, e] of state.entries) if (!sameEntry(base.entries.get(ticketId), e)) tx.objectStore(ENTRY_STATE).put(entryRowOf(ticketId, e));
@@ -315,6 +330,7 @@ function deviceMetaOf(row: MetaRow | undefined): DeviceMeta {
     ...(row.clockOffsetMs !== undefined ? { clockOffsetMs: row.clockOffsetMs } : {}),
     ...(row.scannerSessionId !== undefined ? { scannerSessionId: row.scannerSessionId } : {}),
     ...(row.closeReports !== undefined ? { closeReports: row.closeReports } : {}),
+    ...(row.packageExpiry !== undefined ? { packageExpiry: row.packageExpiry } : {}),
     ...(row.signedOutSessionId !== undefined ? { signedOutSessionId: row.signedOutSessionId } : {}),
   };
 }
@@ -324,6 +340,7 @@ function mergeMeta(old: MetaRow, patch: Partial<Omit<DeviceMeta, 'deviceSeq'>>):
   if (patch.clockOffsetMs !== undefined) next.clockOffsetMs = patch.clockOffsetMs;
   if (patch.scannerSessionId !== undefined) next.scannerSessionId = patch.scannerSessionId;
   if (patch.closeReports !== undefined) next.closeReports = patch.closeReports;
+  if ('packageExpiry' in patch) next.packageExpiry = patch.packageExpiry;
   // 알린 뒤에는 undefined를 넣어 지운다
   if ('signedOutSessionId' in patch) next.signedOutSessionId = patch.signedOutSessionId;
   return next;
@@ -373,6 +390,10 @@ export class MemoryPackageStore implements PackageStore {
 
   async editCloseReports(edit: (reports: readonly CloseReport[]) => CloseReport[]): Promise<void> {
     this.#meta = { ...this.#meta, closeReports: edit(this.#meta.closeReports ?? []) };
+  }
+
+  async dropPackage(eventId: string): Promise<void> {
+    if (this.#state?.eventId === eventId) this.#state = undefined;
   }
 
   async clear(): Promise<void> {

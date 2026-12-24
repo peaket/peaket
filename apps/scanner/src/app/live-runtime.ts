@@ -38,6 +38,8 @@ const CHANGES_INTERVAL_MS = 60_000;
 const RECENT_MAX = 10;
 /** 역할 유효 끝 = 공연 종료 + 2시간(offline-gate §7.3) */
 const ROLE_AFTER_EVENT_MS = 2 * 3_600_000;
+/** 회차가 끝난 뒤 저장한 목록을 두는 시간 [가정](docs/frontend.md §3.8) */
+const PACKAGE_KEEP_MS = 24 * 3_600_000;
 /** 429에 Retry-After가 없을 때 기다리는 초. 한도가 60초 창이다 */
 const DEFAULT_RETRY_AFTER_SEC = 60;
 
@@ -76,6 +78,8 @@ interface Session {
   nextSync?: Promise<void>;
   /** 메모리의 목록 가운데 기기에 쓰지 못한 것이 있다. 다음 동기화가 다시 저장한다 */
   unsaved: boolean;
+  /** 기기에 적어 둔 목록 지울 때(서버 시각, ms) */
+  packageExpiresAtMs?: number;
   /** 카메라가 읽은 QR을 판정하는 중이다. 그동안 읽은 글자는 버린다 */
   judging: boolean;
   /** 이상 표시를 다시 받은 차례. 늦게 온 앞 답을 버린다 */
@@ -479,6 +483,17 @@ class LiveRuntime {
     await session.store.editCloseReports((reports) => [...reports.filter((r) => r.eventId !== eventId), { eventId, roleEndsAtMs }]);
   }
 
+  /** 회차가 끝난 뒤 DeviceSync가 저장한 목록을 지우게 적는다(docs/frontend.md §3.8). 값이 그대로면 다시 쓰지 않는다 */
+  async #notePackageExpiry(session: Session): Promise<void> {
+    const eventId = session.state?.eventId;
+    const roleEndsAtMs = roleEndsAtMsOf(session);
+    if (eventId === undefined || roleEndsAtMs === undefined) return;
+    const atMs = roleEndsAtMs - ROLE_AFTER_EVENT_MS + PACKAGE_KEEP_MS;
+    if (session.packageExpiresAtMs === atMs) return;
+    await session.store.setMeta({ packageExpiry: { eventId, atMs } });
+    session.packageExpiresAtMs = atMs;
+  }
+
   /** [지금 동기화]·연결 복귀·화면 복귀: 큐를 바로 올리고 변경분을 받는다 */
   async syncNow(): Promise<void> {
     await this.flushNow();
@@ -616,6 +631,7 @@ class LiveRuntime {
     await session.store.save(session.state).catch(() => {
       session.unsaved = true;
     });
+    await this.#notePackageExpiry(session).catch(() => undefined);
   }
 
   // ---- 판정 ----

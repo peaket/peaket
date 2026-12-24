@@ -158,7 +158,7 @@ describe('ScannerGate 목록·변경분 [GAT-180]', () => {
 });
 
 describe('ScannerGate 스캔 판정 [GAT-180]', () => {
-  test('첫 IN은 통과하고, 같은 티켓의 두 번째 IN은 ALREADY_IN과 DUPLICATE 표시가 된다', async () => {
+  test('[ASVS v5.0.0-16.3.3] 첫 IN은 통과하고, 같은 티켓의 두 번째 IN은 ALREADY_IN과 DUPLICATE 표시가 된다', async () => {
     const first = await gate.scans({ eventIdRaw: EVENT, sessionEventId: EVENT, deviceId: DEVICE, staffAccountId: ACCOUNT, sessionId: SESSION, body: [scan()] });
     expect(first.acceptedIds).toHaveLength(1);
     expect(first.flags).toEqual([]);

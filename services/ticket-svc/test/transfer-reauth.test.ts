@@ -64,7 +64,7 @@ describe('양도·돌려주기 재인증 확인기', () => {
     expect(await gate.verify(token({}, { key: other.privateKey }), q())).toBe(false);
   });
 
-  it('[ASVS v5.0.0-9.2.1] 만료된 토큰은 거절하고 jti를 잡지 않는다', async () => {
+  it('I-T18 [ASVS v5.0.0-9.2.1] 만료된 토큰은 거절하고 jti를 잡지 않는다', async () => {
     const { gate, jti } = gateAt();
     const expired = token({ exp: Math.floor(NOW_S) - 1 });
     expect(await gate.verify(expired, q())).toBe(false);

@@ -232,7 +232,7 @@ test('O-T24 재입장 허용 회차에서 다른 기기의 퇴장(OUT)을 반영
   assert.deepEqual(o, { result: 'PASS', direction: 'IN', ticketId: T, keyId: key.keyId, qrTimestampMs: QR_MS, seatLabel: 'R구역 12열 8번' });
 });
 
-test('GAT-140 판정 문구는 d5 §8.3 표 그대로다(다른 회차·통과)', async () => {
+test('GAT-140 [ASVS v5.0.0-16.5.1] 판정 문구는 d5 §8.3 표 그대로다(다른 회차·통과)', async () => {
   const { messageOf } = judge();
   const unknown = await run(await qrOf(UNLISTED), base());
   expectOutcome(unknown, { result: 'REJECT', reason: 'UNKNOWN_TICKET', direction: 'IN' });

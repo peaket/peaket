@@ -14,15 +14,15 @@ const scannerVersion = (JSON.parse(readFileSync(fileURLToPath(new URL("./package
 const seedCssPoc = process.env.PEAKET_POC === "seed-css";
 const page = (name: string) => fileURLToPath(new URL(name, import.meta.url));
 
-/** 스태프 토큰 저장소(key-store.ts)가 남기는 비밀이 아닌 표시 쿠키와 같은 이름 */
-const SESSION_HINT_COOKIE = "peaket_scanner_session";
+/** 스태프 토큰 저장소(key-store.ts)가 남기는 비밀이 아닌 표시 쿠키와 같은 이름(앞은 https, 뒤는 http) */
+const SESSION_HINT_COOKIES = ["__Host-peaket_scanner_session", "peaket_scanner_session"];
 const LIVE_PROTECTED_PATHS = new Set(["/", "/setup", "/scan", "/sync", "/manage"]);
 const liveByDefault = process.env.VITE_SCANNER_LIVE === "1";
 
 function hasSessionHint(cookieHeader: string | undefined): boolean {
   return (cookieHeader ?? "")
     .split(";")
-    .some((part) => part.trim() === `${SESSION_HINT_COOKIE}=1`);
+    .some((part) => SESSION_HINT_COOKIES.some((name) => part.trim() === `${name}=1`));
 }
 
 /**

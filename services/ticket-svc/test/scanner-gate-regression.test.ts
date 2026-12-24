@@ -134,7 +134,7 @@ describe('R-622 C1-02 서버 재판정: 배치·구역·모드·세션 창·마�
     expect(store.scans.size).toBe(0);
   });
 
-  test('티켓 구역·본문 구역·배치 모드가 다르면 WRONG_ZONE으로 거부한다', async () => {
+  test('[ASVS v5.0.0-2.2.2] [ASVS v5.0.0-8.3.1] 티켓 구역·본문 구역·배치 모드가 다르면 WRONG_ZONE으로 거부한다', async () => {
     const shifts = new MemoryScannerShiftStore(store);
     await shifts.putPlacement({ eventId: EVENT, deviceId: DEVICE, gateZone: '서문', mode: 'IN', setBy: ACCOUNT, atMs: NOW, expectedVersion: 0 });
     const placed = new ScannerGate({ store, clock: fakeClock({ now: NOW }), shifts });
@@ -239,7 +239,7 @@ describe('R-622 C1-02 서버 재판정: 배치·구역·모드·세션 창·마�
 });
 
 describe('R-622 C1-11 기기 단독 업로드는 서버가 세션으로 계정·유효 창을 정한다', () => {
-  test('세션 창 안 기록은 계정을 채우고 정상이며, 창 밖·모르는 세션·다른 회차는 OUT_OF_SESSION이다', async () => {
+  test('O-T17 [ASVS v5.0.0-15.3.3] 세션 창 안 기록은 계정을 채우고 정상이며, 창 밖·모르는 세션·다른 회차는 OUT_OF_SESSION이다', async () => {
     const shifts = new MemoryScannerShiftStore(store);
     await shifts.putPlacement({ eventId: EVENT, deviceId: DEVICE, gateZone: '동문', mode: 'IN', setBy: ACCOUNT, atMs: NOW, expectedVersion: 0 });
     const calls: { scannerSessionId: string; deviceId: string }[] = [];

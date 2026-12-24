@@ -102,15 +102,19 @@ const NO_EXPIRY = Number.MAX_SAFE_INTEGER;
 /** 서버(Vite)가 보호 화면 요청을 먼저 /login으로 보낼 수 있게 두는 비밀이 아닌 표시 쿠키 */
 const SESSION_HINT_COOKIE = 'peaket_scanner_session';
 
-function setSessionHint(expiresAtMs: number): void {
+/** https에서는 `__Host-` 이름과 Secure를 쓴다(ASVS 3.3.1·3.3.3). 브라우저는 http에서 그 이름을 받지 않아 로컬 개발만 앞머리 없이 둔다 */
+export function writeSessionHint(value: string, attributes: string): void {
   if (typeof document === 'undefined') return;
-  const maxAge = expiresAtMs === NO_EXPIRY ? '' : `; Max-Age=${Math.max(0, Math.floor((expiresAtMs - Date.now()) / 1000))}`;
-  document.cookie = `${SESSION_HINT_COOKIE}=1; Path=/; SameSite=Lax${maxAge}`;
+  const secure = globalThis.location?.protocol === 'https:';
+  document.cookie = `${secure ? '__Host-' : ''}${SESSION_HINT_COOKIE}=${value}; Path=/; SameSite=Lax${secure ? '; Secure' : ''}${attributes}`;
+}
+
+function setSessionHint(expiresAtMs: number): void {
+  writeSessionHint('1', expiresAtMs === NO_EXPIRY ? '' : `; Max-Age=${Math.max(0, Math.floor((expiresAtMs - Date.now()) / 1000))}`);
 }
 
 function clearSessionHint(): void {
-  if (typeof document === 'undefined') return;
-  document.cookie = `${SESSION_HINT_COOKIE}=; Path=/; SameSite=Lax; Max-Age=0`;
+  writeSessionHint('', '; Max-Age=0');
 }
 
 function sessionOf(v: unknown): StaffSession | undefined {

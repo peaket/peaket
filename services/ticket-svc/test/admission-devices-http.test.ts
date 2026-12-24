@@ -33,6 +33,7 @@ class FakeSessions implements ScannerSessionCheck {
 
 let svc: Awaited<ReturnType<typeof createService>>;
 let store: MemoryAdmissionDeviceStore;
+const clock = fakeClock({ now: NOW });
 
 async function jwk(): Promise<PublicKeyJwk> {
   return (await exportJWK((await generateKeyPair('ES256', { extractable: true })).publicKey)) as PublicKeyJwk;
@@ -41,7 +42,6 @@ const headers = { 'x-user-id': ACCOUNT, 'x-session-id': SESSION, 'x-user-aud': '
 const problemName = (payload: string): string => String((JSON.parse(payload) as { type?: unknown }).type ?? '').split('/').pop() ?? '';
 
 beforeAll(async () => {
-  const clock = fakeClock({ now: NOW });
   store = new MemoryAdmissionDeviceStore();
   const deviceKeysStore = new MemoryDeviceKeyStore();
   const replay = new MemoryDpopReplayStore(clock);
@@ -89,6 +89,8 @@ describe('계정 입장 기기 HTTP', () => {
   });
 
   test('4번째 기기는 409 admission-device-limit이고, replaceDeviceId로 기존 기기를 지우면 등록된다', async () => {
+    // 첫 기기보다 뒤에 등록한다. 시각이 같으면 기기 차례가 무작위 ID로 갈려 아래 '남은 예비 기기' 시험이 흔들린다
+    clock.advance(1);
     const keys = [await jwk(), await jwk(), await jwk(), await jwk()];
     await svc.http.inject({ method: 'POST', url: '/v1/admission-devices', headers, payload: JSON.stringify({ publicKeyJwk: keys[1], name: 'Phone', platform: 'mobile' }) });
     await svc.http.inject({ method: 'POST', url: '/v1/admission-devices', headers, payload: JSON.stringify({ publicKeyJwk: keys[2], name: 'Tablet', platform: 'tablet' }) });

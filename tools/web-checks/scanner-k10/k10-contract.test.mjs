@@ -5,8 +5,10 @@ import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
+import { fileURLToPath } from 'node:url';
 
-const here = process.cwd();
+// 어느 폴더에서 돌려도 tools/web-checks를 기준으로 읽는다
+const here = fileURLToPath(new URL('..', import.meta.url));
 const read = (p) => readFileSync(resolve(here, p), 'utf8');
 const plan = read('../../docs/review/plans/F-05-9.md');
 const report = read('../../docs/review/measurements/F-05-9-k10.md');

@@ -96,7 +96,7 @@ describe('O-T54 SW-18 GET /v1/scanner/events/{eventId}/package', () => {
     return { world, login };
   }
 
-  test('O-T54 SW-18 ⑦ 네 번째는 429 scanner-package-rate-limited와 창이 끝날 때까지의 Retry-After이고, 창이 끝나면 다시 준다', async () => {
+  test('O-T54 SW-18 ⑦ [ASVS v5.0.0-15.1.3] [ASVS v5.0.0-15.2.2] 네 번째는 429 scanner-package-rate-limited와 창이 끝날 때까지의 Retry-After이고, 창이 끝나면 다시 준다', async () => {
     const { world, login } = await gateWith(await memoryLimiter());
     const a = await login('동문-01');
     for (let i = 1; i <= 3; i++) expect((await a.get()).statusCode, `${i}번째`).toBe(200);

@@ -142,7 +142,7 @@ test('GAT-140 scannerSessionIdOf는 토큰 내용의 sid를 읽고(서명은 보
   assert.equal(scannerSessionIdOf(`${part({ alg: 'ES256' })}.${part({ sid: 42 })}.c2ln`), undefined);
 });
 
-test('GAT-140 통과는 큐 기록(openapi ScanEvent 칸, method QR)을 쓴 뒤 이 기기 입장 상태(LOCAL, 보정 시각)를 바꾸고 저장소에도 남긴다(knownSeq는 lastSeq, versionVector는 저장 벡터 그대로)', async () => {
+test('GAT-140 [ASVS v5.0.0-16.2.1] [ASVS v5.0.0-16.2.2] 통과는 큐 기록(openapi ScanEvent 칸, method QR)을 쓴 뒤 이 기기 입장 상태(LOCAL, 보정 시각)를 바꾸고 저장소에도 남긴다(knownSeq는 lastSeq, versionVector는 저장 벡터 그대로)', async () => {
   // 마지막 반영 번호(40)와 저장 벡터의 seq(47)를 다르게 골라 두 칸을 따로 본다(RV-05)
   const state = baseState({ lastSeq: 40, vectorSeq: 47 });
   const store = await newStore(state);
@@ -202,7 +202,7 @@ test('GAT-140 큐 put이 끝나기 전에는 입장 상태가 바뀌지 않고, 
   assert.equal((await store.load())!.entries.get(T)!.source, 'LOCAL');
 });
 
-test('GAT-140 큐 쓰기가 실패하면 다시 찍기(RETRY)·기록 안 됨·입장 상태 그대로이고, 다음 판정의 deviceSeq는 실패한 번호보다 크다', async () => {
+test('GAT-140 [ASVS v5.0.0-16.5.3] 큐 쓰기가 실패하면 다시 찍기(RETRY)·기록 안 됨·입장 상태 그대로이고, 다음 판정의 deviceSeq는 실패한 번호보다 크다', async () => {
   const state = baseState();
   const store = await newStore(state);
   const queue = new FailOnceQueue();
@@ -310,6 +310,9 @@ class FaultyStore implements PackageStore {
   }
   editCloseReports(edit: Parameters<PackageStore['editCloseReports']>[0]) {
     return this.inner.editCloseReports(edit);
+  }
+  dropPackage(eventId: string) {
+    return this.inner.dropPackage(eventId);
   }
   clear() {
     return this.inner.clear();

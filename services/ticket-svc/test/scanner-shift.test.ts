@@ -89,7 +89,7 @@ describe('기기 배치 [GAT-170]', () => {
     await expect(w.placements.put({ eventIdRaw: EVENT, deviceIdRaw: DEVICE, tenantId: PROMOTER, actorId: ACCOUNT, ifMatch: '"7"', body: { gateZone: '동문', mode: 'IN' } })).rejects.toBeInstanceOf(ScannerPlacementConflict);
   });
 
-  test('다른 파트너 기기·폐기 기기·다른 회차 세션은 거절한다', async () => {
+  test('AZ-T13 [ASVS v5.0.0-8.4.1] 다른 파트너 기기·폐기 기기·다른 회차 세션은 거절한다', async () => {
     const w = await world();
     await expect(w.placements.put({ eventIdRaw: EVENT, deviceIdRaw: OTHER_DEVICE, tenantId: PROMOTER, actorId: ACCOUNT, ifMatch: '"0"', body: { gateZone: '동문', mode: 'IN' } })).rejects.toBeInstanceOf(ScannerPlacementForbidden);
     await w.devices.revoke({ deviceId: DEVICE, reason: '분실', atMs: NOW });

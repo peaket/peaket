@@ -80,6 +80,8 @@ export class DrizzleEntryCloseStore implements EntryCloseStore {
         .onConflictDoUpdate({
           target: [scannerQueueReport.eventId, scannerQueueReport.scannerDeviceId],
           set: { pendingUploads: i.pendingUploads, reportedAt: new Date(i.nowMs) },
+          // 늦게 커밋된 옛 보고가 새 보고를 덮지 않는다
+          setWhere: sql`${scannerQueueReport.reportedAt} <= excluded.reported_at`,
         });
       return 'stored';
     });

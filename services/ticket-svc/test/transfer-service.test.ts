@@ -254,7 +254,7 @@ describe('기한 지난 요청의 표시 해제(RV-01)', () => {
 });
 
 describe('재인증', () => {
-  it('R-T21 ② 재인증이 없거나 확인하지 못하면 양도 요청·돌려주기를 하지 않는다', async () => {
+  it('R-T21 ② I-T18 재인증이 없거나 확인하지 못하면 양도 요청·돌려주기를 하지 않는다', async () => {
     const { tickets, transfers } = setup({ gate: { verify: async () => false } });
     const t = await issue(tickets);
     await expect(

@@ -295,6 +295,21 @@ describe('만료·같은 키 경합(RV-01·RV-04)', () => {
     expect(ticketRow.rows[0].transfer_pending).toBe(true);
   });
 
+  test('O-T12 같은 표에 두 세션이 서로 다른 사람에게 동시에 양도를 요청하면 하나만 만들어지고 나머지는 상태 재확인에서 거절된다(열린 요청 1건)', async () => {
+    for (let round = 0; round < 10; round += 1) {
+      const [t] = (await issue(randomUUID())).tickets;
+      const request = (toAccountId: string) =>
+        transfers.createOffer({ offerId: randomUUID(), ticketId: t!.ticketId, fromAccountId: PAYER, toAccountId, status: 'OFFERED', expiresAtMs: NOW + 48 * HOUR, createdAtMs: NOW }, NOW);
+      const results = await Promise.all([request(FRIEND), request(OTHER)]);
+      expect(results.map((r) => r.kind).sort()).toEqual(['CREATED', 'REJECTED']);
+      const winner = results.findIndex((r) => r.kind === 'CREATED');
+      const rows = await database.pool.query('select to_account_id, status from transfer_offer where ticket_id=$1', [t!.ticketId]);
+      expect(rows.rows).toEqual([{ to_account_id: [FRIEND, OTHER][winner], status: 'OFFERED' }]);
+      const row = await database.pool.query('select account_id, transfer_pending from ticket where id=$1', [t!.ticketId]);
+      expect(row.rows[0]).toEqual({ account_id: PAYER, transfer_pending: true });
+    }
+  });
+
   test('RV-04 같은 Idempotency-Key의 동시 생성은 한 행만 만들고 모두 같은 요청 결과다', async () => {
     const event = randomUUID();
     const [t] = (await issue(event)).tickets;
