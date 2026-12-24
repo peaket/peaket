@@ -29,7 +29,7 @@ test('SCR043_재인증은_compensation-account로_왕복하고_돌아온_뒤_계
   assert.match(live, /계좌를 다시 입력/);
 });
 
-test('SCR043_계좌는_상태_저장소_주소_로그에_남기지_않는다', () => {
+test('[ASVS v5.0.0-14.3.3] SCR043_계좌는_상태_저장소_주소_로그에_남기지_않는다', () => {
   const live = read('./CompensationLive.tsx');
   assert.doesNotMatch(live, /(?:localStorage|sessionStorage)\.setItem\([^)]*(?:account|bank|holder)/i);
   assert.doesNotMatch(live, /\bconsole\.(?:log|info|warn|error)\s*\(/);

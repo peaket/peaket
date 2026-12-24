@@ -84,19 +84,19 @@ describe('BAT-425 회차 취소 환불 명령', () => {
   });
 
   test('GAT130_EVENT_REFUND_PAUSE와_RESUME은_같은_작업_ID로_바로_실행된다', async () => {
-    const operator = identity.ops('operator');
+    const commander = identity.ops('commander');
     const requestId = randomUUID();
-    const paused = await post('/v1/ops/commands', operator, { type: 'EVENT_REFUND_PAUSE', reason: '결제사 장애', params: { requestId, pg: 'TOSS' } });
+    const paused = await post('/v1/ops/commands', commander, { type: 'EVENT_REFUND_PAUSE', reason: '결제사 장애', params: { requestId, pg: 'TOSS' } });
     expect(JSON.parse(paused.payload)).toMatchObject({ state: 'SUCCEEDED' });
     expect(calls.at(-1)).toMatchObject({ method: 'pause', q: { requestId, pg: 'TOSS', reason: '결제사 장애' } });
-    const resumed = await post('/v1/ops/commands', operator, { type: 'EVENT_REFUND_RESUME', reason: '정상 확인', params: { requestId, pg: 'TOSS' } });
+    const resumed = await post('/v1/ops/commands', commander, { type: 'EVENT_REFUND_RESUME', reason: '정상 확인', params: { requestId, pg: 'TOSS' } });
     expect(JSON.parse(resumed.payload)).toMatchObject({ state: 'SUCCEEDED' });
     expect(calls.at(-1)).toMatchObject({ method: 'resume', q: { requestId, pg: 'TOSS', reason: '정상 확인' } });
   });
 
   test('GAT130_작업_ID가_없는_재개는_FAILED와_사유를_남긴다', async () => {
-    const operator = identity.ops('operator');
-    const r = await post('/v1/ops/commands', operator, { type: 'EVENT_REFUND_RESUME', reason: '재개', params: {} });
+    const commander = identity.ops('commander');
+    const r = await post('/v1/ops/commands', commander, { type: 'EVENT_REFUND_RESUME', reason: '재개', params: {} });
     expect(JSON.parse(r.payload)).toMatchObject({ state: 'FAILED', lastError: 'invalid-event-refund-params' });
   });
 });

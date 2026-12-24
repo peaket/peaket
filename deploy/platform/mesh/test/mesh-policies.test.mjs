@@ -905,7 +905,7 @@ test('MS-09 [ASVS v5.0.0-13.1.1] 부르는 쪽 표 대조: proto 메서드마다
 
 // ===================== MS-10 기본 거부 =====================
 
-test('MS-10 기본 거부: 워크로드 열다섯마다 <워크로드>-ports가 두 파일에 하나씩 있고, 모든 규칙에 출처와 포트가 있으며(메시 출처는 principals뿐), 받는 포트·신원이 정본 표와 정확히 같다', () => {
+test('[ASVS v5.0.0-12.1.3] MS-10 기본 거부: 워크로드 열다섯마다 <워크로드>-ports가 두 파일에 하나씩 있고, 모든 규칙에 출처와 포트가 있으며(메시 출처는 principals뿐), 받는 포트·신원이 정본 표와 정확히 같다', () => {
   const mesh = meshObjects();
   const meshless = meshlessObjects();
   const nodeNames = mesh.filter((o) => o.kind === 'AuthorizationPolicy' && !o.spec?.targetRefs).map((o) => o.metadata?.name);
@@ -1080,7 +1080,7 @@ test('MS-20 RV-02 V26 다른 인가 정책·NetworkPolicy 없음: deploy/ 아래
   }
 });
 
-test('MS-13 V13 V14 최소 TLS 1.3: istiod 값이 정확히 meshConfig.trustDomain: cluster.local과 meshMTLS.minProtocolVersion: TLSV1_3이고(다른 기본값 덮어쓰기 없음, ADR-0285 결정 10), deploy/ 아래에 다른 최소 판·istio-system 밖의 rootNamespace·trustDomainAliases가 없다', () => {
+test('[ASVS v5.0.0-12.3.3] MS-13 V13 V14 최소 TLS 1.3: istiod 값이 정확히 meshConfig.trustDomain: cluster.local과 meshMTLS.minProtocolVersion: TLSV1_3이고(다른 기본값 덮어쓰기 없음, ADR-0285 결정 10), deploy/ 아래에 다른 최소 판·istio-system 밖의 rootNamespace·trustDomainAliases가 없다', () => {
   assert.ok(existsSync(ISTIOD_VALUES), `${rel(ISTIOD_VALUES)}가 없다`);
   const v = parse(readFileSync(ISTIOD_VALUES, 'utf8'));
   assert.equal(v?.meshConfig?.meshMTLS?.minProtocolVersion, 'TLSV1_3');

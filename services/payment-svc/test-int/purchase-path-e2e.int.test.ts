@@ -392,7 +392,7 @@ async function sim_(path: string, body: unknown): Promise<Record<string, unknown
 }
 
 describe('실제 연결: 홀드 → 주문 → 결제 시도 → 결제창 준비 → 승인 결과', () => {
-  test('HOT070_HOT358_ 실제 서비스를 지나 주문이 승인되고 좌석이 팔린다', async () => {
+  test('HOT070_HOT358_P-T52 ③ 실제 서비스를 지나 주문이 승인되고 좌석이 팔린다. 여정 ID·연락처 가명은 CREATED 사건에만 있고 결제 사건은 주문 ID로만 이어진다', async () => {
     const w = await world();
     const f = await fan(w.eventId);
 
@@ -470,6 +470,15 @@ describe('실제 연결: 홀드 → 주문 → 결제 시도 → 결제창 준�
     const sold = (await adminP.pool.query("select count(*)::int n from seat_sale where event_id = $1 and status = 'SOLD'", [w.eventId])).rows[0] as { n: number };
     expect(sold.n).toBe(1);
     expect(mismatch).toBe(1);
+    // P-T52 ③ 뒤의 주문 사건과 결제 사건에는 조사용 칸이 없고, 어느 사건에도 번호 원문이 없다
+    const orderEvents = (await adminP.pool.query<{ payload: Buffer }>("select payload from outbox where msg_key = $1 and topic = 'trade.orders' order by seq", [w.eventId])).rows.map((r) => JSON.parse(r.payload.toString('utf8')) as Record<string, unknown>).filter((e) => e.orderId === orderId);
+    expect(orderEvents.map((e) => e.type)).toEqual(['CREATED', 'ACCEPTED', 'RESERVED', 'APPROVED']);
+    expect(orderEvents[0]).toHaveProperty('journeyId');
+    for (const e of orderEvents.slice(1)) for (const k of ['journeyId', 'contactRef']) expect(e, `${String(e.type)} ${k}`).not.toHaveProperty(k);
+    const paymentEvents = rows.map((r) => JSON.parse(r.payload.toString('utf8')) as Record<string, unknown>).filter((e) => e.orderId === orderId);
+    expect(paymentEvents.map((e) => e.type)).toEqual(['APPROVED']);
+    for (const k of ['journeyId', 'contactRef']) expect(paymentEvents[0], k).not.toHaveProperty(k);
+    expect(JSON.stringify([...orderEvents, ...paymentEvents])).not.toMatch(/010-?1234-?5678|\+?8210-?1234-?5678/);
     // 시뮬레이터 비밀 키가 응답에 실리지 않았다
     expect(attemptRes.payload).not.toContain(SIM_KEY);
     expect(createHash('sha256').update(attemptRes.payload).digest('hex')).toHaveLength(64);
@@ -628,7 +637,7 @@ describe('실제 연결: 홀드 → 주문 → 결제 시도 → 결제창 준�
     expect((await adminP.pool.query('select count(*)::int n from payment_attempt where order_id = $1', [orderId])).rows[0]).toEqual({ n: 0 });
   }, 60_000);
 
-  test('P-T49 ② 제한 뒤 같은 세션은 다른 좌석을 잡지만 주문은 다시 403이다. ③ 제한 전에 만든 주문의 결제 시도와 접수는 막지 않는다', async () => {
+  test('P-T49 ②③ 제한 뒤 같은 세션은 다른 좌석을 잡지만 주문은 다시 403이고, 제한 전에 만든 주문의 결제 시도와 접수는 막지 않는다', async () => {
     const w = await world();
     const f = await fan(w.eventId);
     const before = await call(f, 'POST', `/v1/events/${w.eventId}/holds`, { seatIds: [w.seats[0]] }, { idem: randomUUID() });

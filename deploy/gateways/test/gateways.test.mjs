@@ -309,7 +309,7 @@ test('V-T31 ① 다섯 게이트웨이의 earlyRequestHeaders가 traceparent·tr
   }
 });
 
-test('AZ-T4 HOT-400 identity §3 다섯 게이트웨이의 earlyRequestHeaders가 바깥에서 온 신원 머리(X-User-*·X-Session-Id·X-Tenant-Id)를 지우고 밑줄 머리를 버린다', () => {
+test('[ASVS v5.0.0-4.1.3] AZ-T4 HOT-400 identity §3 다섯 게이트웨이의 earlyRequestHeaders가 바깥에서 온 신원 머리(X-User-*·X-Session-Id·X-Tenant-Id)를 지우고 밑줄 머리를 버린다', () => {
   requireDefinitions();
   for (const gw of GATEWAYS) {
     for (const h of IDENTITY_HEADERS) assert.ok(earlyRemoves(gw, h), `${gw}: ${h}를 지우지 않는다`);
@@ -441,7 +441,7 @@ test('[ASVS v5.0.0-12.2.1] 게이트웨이 다섯은 TLS를 끝내는 HTTPS 리�
   }
 });
 
-test('[ASVS v5.0.0-12.1.1] [ASVS v5.0.0-12.1.2] 게이트웨이 TLS는 1.2 이상이고 1.2 스위트가 ECDHE+AEAD뿐이다', () => {
+test('[ASVS v5.0.0-12.2.1] [ASVS v5.0.0-12.1.1] [ASVS v5.0.0-12.1.2] 게이트웨이 TLS는 1.2 이상이고 1.2 스위트가 ECDHE+AEAD뿐이다', () => {
   requireDefinitions();
   const AEAD = /^ECDHE-(ECDSA|RSA)-(AES128-GCM-SHA256|AES256-GCM-SHA384|CHACHA20-POLY1305)$/;
   for (const gw of GATEWAYS) {
@@ -455,6 +455,18 @@ test('[ASVS v5.0.0-12.1.1] [ASVS v5.0.0-12.1.2] 게이트웨이 TLS는 1.2 이�
       for (const s of suites) assert.match(s, AEAD, `${gw}: ${s}`);
     }
   }
+});
+
+test('[ASVS v5.0.0-4.1.2] 게이트웨이는 평문 HTTP를 듣지 않고, 어느 라우트도 HTTPS 주소로 다시 보내지 않는다', () => {
+  requireDefinitions();
+  for (const gw of GATEWAYS) {
+    const listeners = gatewayOf(gw)?.spec?.listeners ?? [];
+    assert.ok(listeners.length > 0, `${gw}: 리스너가 없다`);
+    assert.deepEqual([...new Set(listeners.map((l) => `${l.protocol}:${l.port}`))], ['HTTPS:443'], gw);
+  }
+  const routes = OBJECTS.filter((o) => o.kind === 'HTTPRoute');
+  assert.ok(routes.length > 0, '라우트가 없다');
+  for (const r of routes) assert.deepEqual(findKey(r.spec, 'requestRedirect'), [], `${r.metadata.name}: 리디렉션`);
 });
 
 // ===================== 토큰 확인과 인가 =====================

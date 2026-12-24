@@ -26,7 +26,7 @@ async function openDispute(): Promise<string> {
 }
 
 describe('R-T49 ① 역할 다섯의 목록·상세 [ASVS v5.0.0-8.2.2]', () => {
-  test('R-T49 ① CS 담당자 목록에는 지급·대사·KYC 건이 0건이고 그 상세는 없는 건과 같은 404, operator·commander는 모두, viewer는 403이다 [ASVS v5.0.0-8.2.2] [ASVS v5.0.0-8.2.1]', async () => {
+  test('J-T27 R-T49 ① CS 담당자 목록에는 지급·대사·KYC 건이 0건이고 그 상세는 없는 건과 같은 404, operator·commander는 모두, viewer는 403이다 [ASVS v5.0.0-8.2.2] [ASVS v5.0.0-8.2.1]', async () => {
     const dispute = await openDispute();
     const payout = await h.seed('PAYOUT_FAILED', 'payout-batch-1');
     const statement = await h.seed('STATEMENT_DISPUTE', 'statement-1', { resultDueAtMs: Date.parse(BD3) });

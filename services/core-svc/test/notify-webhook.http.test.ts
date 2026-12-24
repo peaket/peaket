@@ -53,7 +53,7 @@ describe('파트너 웹훅 관리', () => {
     expect(page.items[0]).not.toHaveProperty('secret');
   });
 
-  test('N-T15 https·443·사용자 정보·IP·사설 호스트를 거절한다', async () => {
+  test('[ASVS v5.0.0-1.2.2] N-T15 https·443·사용자 정보·IP·사설 호스트를 거절한다', async () => {
     for (const url of ['http://partner.example.com/hook', 'https://partner.example.com:8443/hook', 'https://u:p@partner.example.com/hook', 'https://203.0.113.10/hook', 'https://[::1]/hook', 'https://2130706433/hook', 'https://localhost/hook']) {
       const r = await create(TENANT, { url });
       expect(r.statusCode, url).toBe(400);

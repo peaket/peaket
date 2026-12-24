@@ -843,7 +843,7 @@ test('CloudFront는 VPC 원본과 최소 TLS 1.2를 쓴다', (t) =>
     expectRule(runChecker(broken), 'EDGE', 'TLSv1');
   }));
 
-test('ACM은 us_east_1에서 DNS 검증하고 Route53 별칭으로 잇는다', (t) =>
+test('[ASVS v5.0.0-12.2.2] ACM은 us_east_1에서 DNS 검증하고 Route53 별칭으로 잇는다', (t) =>
   withRoot(t, {}, (root) => {
     expectOk(runChecker(root), '좋은 나무');
     const dns = fixture()['dns.tf'].replace('  provider          = aws.us_east_1\n  domain_name', '  domain_name');

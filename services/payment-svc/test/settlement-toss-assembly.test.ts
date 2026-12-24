@@ -194,7 +194,7 @@ describe('J-T37 ⑥ start.ts 조립', () => {
     expect(fake.calls('GET', /^\/v2\/balances$/)).toHaveLength(1);
   });
 
-  test('J-T37 ⑥ 주소 덮어쓰기 허용 목록: local·ci는 환경 값, prod·staging·demo·PEAKET_ENV 없음은 같은 값이 있어도 https://api.tosspayments.com이고, deps.baseUrl이 환경보다 먼저다(시험 리뷰 TR-04)', () => {
+  test('[ASVS v5.0.0-15.2.3] J-T37 ⑥ 주소 덮어쓰기 허용 목록: local·ci는 환경 값, prod·staging·demo·PEAKET_ENV 없음은 같은 값이 있어도 https://api.tosspayments.com이고, deps.baseUrl이 환경보다 먼저다(시험 리뷰 TR-04)', () => {
     const { env } = stdEnv();
     const { logger } = collectingLogger(() => NOW);
     const leak = 'http://127.0.0.1:9/elsewhere';

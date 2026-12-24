@@ -127,7 +127,7 @@ describe('GET /internal/v1/events/settlement-due (실제 PostgreSQL)', () => {
     const ended = Array.from({ length: 5 }, (_, i) => ({ ...config, eventId: `0190f25a-7c2e-7a00-8000-00000000000${i + 1}`, endsAtMs: Date.parse('2026-11-12T14:59:59.999Z') }));
     const nextDay = { ...config, eventId: '0190f25a-7c2e-7a00-8000-000000000009', endsAtMs: Date.parse('2026-11-12T15:00:00.000Z') };
     for (const c of [...ended, nextDay])
-      await admin.db.insert(event).values({ id: c.eventId, productionId: PRODUCTION, promoterId: PROMOTER, openAt: new Date(config.opensAtMs), startsAt: new Date(c.endsAtMs - 1), endsAt: new Date(c.endsAtMs), perPersonLimit: 4, version: 1 });
+      await admin.db.insert(event).values({ id: c.eventId, productionId: PRODUCTION, promoterId: PROMOTER, openAt: new Date(c.endsAtMs - 2 * 86_400_000), startsAt: new Date(c.endsAtMs - 1), endsAt: new Date(c.endsAtMs), perPersonLimit: 4, version: 1 });
     await new DrizzleSaleConfigStore(opsDb).put([...ended, nextDay], []);
 
     const seen: string[] = [];

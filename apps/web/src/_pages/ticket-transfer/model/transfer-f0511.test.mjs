@@ -24,7 +24,7 @@ function fakeApi(...replies) {
   return { calls, fetch };
 }
 
-test('F-05-11 T13 ① 휴대폰 번호 갈래는 본문에 phoneNumber만 싣고, 입력 값은 주소·저장소에 두지 않는다', async () => {
+test('[ASVS v5.0.0-1.2.2] F-05-11 T13 ① 휴대폰 번호 갈래는 본문에 phoneNumber만 싣고, 입력 값은 주소·저장소에 두지 않는다', async () => {
   const api = fakeApi(() => json(200, { recipientRef: 'ref', nicknameMasked: '지*' }));
   const r = await lookupRecipient({ phoneNumber: '010-9371-2468', origin: API, fetch: api.fetch });
   assert.equal(r.kind, 'ok');

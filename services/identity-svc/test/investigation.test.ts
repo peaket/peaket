@@ -317,7 +317,7 @@ describe('BatchGetInvestigationRefs(조사 적재)', () => {
 });
 
 describe('본인확인 번호의 PHONE 연락처 가명(I-T64)', () => {
-  test('I-T64①②④_본인확인결과번호를E164로맞춘PHONE행이고_다시본인확인해번호가바뀌면값을바꾸며_ComputeContactRef의예매자번호값과같다_번호원문은두지않는다', async () => {
+  test('P-T52 ② I-T64①②④_본인확인결과번호를E164로맞춘PHONE행이고_다시본인확인해번호가바뀌면값을바꾸며_ComputeContactRef의예매자번호값과같다_번호원문은두지않는다', async () => {
     const clock = fakeClock({ now: Date.parse('2026-11-04T03:00:00.000Z') });
     const sessions = new MemorySessionStore();
     const verifications = new MemoryVerificationStore();

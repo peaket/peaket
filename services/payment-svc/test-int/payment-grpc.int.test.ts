@@ -425,7 +425,7 @@ describe('승인 명령 접수 ConfirmPayment', () => {
     60_000,
   );
 
-  test('P-T53_같은 주문의 ConfirmPayment 20개가 동시에 와도 원장·이력·승인 명령은 1행씩이고 모두 같은 payment_id의 IN_PROGRESS다 [ASVS v5.0.0-2.3.4]', async () => {
+  test('P-T53 ①_같은 주문의 ConfirmPayment 20개가 동시에 와도 원장·이력·승인 명령은 1행씩이고 모두 같은 payment_id의 IN_PROGRESS다 [ASVS v5.0.0-2.3.4]', async () => {
     const f = tossConfirm();
     const s = await stack();
     const metricsBefore = await s.metrics();
@@ -441,7 +441,7 @@ describe('승인 명령 접수 ConfirmPayment', () => {
     expect(outcomeCount(text, CONFIRMS, 'replayed') - outcomeCount(metricsBefore, CONFIRMS, 'replayed')).toBe(19);
   }, 60_000);
 
-  test('P-T53_답을 받은 뒤 같은 명령을 다시 보내면 같은 답이고 아무것도 더 쓰거나 바꾸지 않는다 [ASVS v5.0.0-2.3.4]', async () => {
+  test('P-T53 ②_답을 받은 뒤 같은 명령을 다시 보내면 같은 답이고 아무것도 더 쓰거나 바꾸지 않는다 [ASVS v5.0.0-2.3.4]', async () => {
     const f = tossConfirm();
     const first = await confirm(f.request);
     const before = await ledgerOf(admin, f.orderId);
@@ -469,7 +469,7 @@ describe('승인 명령 접수 ConfirmPayment', () => {
     ['다른 결제 시도', (f) => ({ ...f.request, attempt_id: newId() })],
     ['다른 금액', (f) => ({ ...f.request, amount: { krw: f.amount + 1 } })],
   ])(
-    'P-T53_이미 받은 명령과 %s로 다시 부르면 FAILED_PRECONDITION이고 원장은 그대로이며 SEV2 로그 한 줄에 주문 ID만 싣는다 [ASVS v5.0.0-2.2.3] [ASVS v5.0.0-2.3.4] [ASVS v5.0.0-16.2.5]',
+    'P-T53 ③_이미 받은 명령과 %s로 다시 부르면 FAILED_PRECONDITION이고 원장은 그대로이며 SEV2 로그 한 줄에 주문 ID만 싣는다 [ASVS v5.0.0-2.2.3] [ASVS v5.0.0-2.3.4] [ASVS v5.0.0-16.2.5]',
     async (_name, build) => {
       const f = tossConfirm();
       await confirm(f.request);
@@ -559,7 +559,7 @@ describe('승인 명령 접수 ConfirmPayment', () => {
     ['결제 키 201자', (r) => ({ ...r, toss: { payment_key: 'k'.repeat(201) } })],
     ['결제 키에 공백·제어 문자', (r) => ({ ...r, toss: { payment_key: CONTROL_CHARS } })],
     ['결제 키에 ASCII 밖 글자', (r) => ({ ...r, toss: { payment_key: '결제키' } })],
-  ])('P-T53_틀린 입력(%s)은 INVALID_ARGUMENT이고 아무것도 쓰지 않으며 값은 오류 글에 실리지 않는다 [ASVS v5.0.0-2.2.1]', async (_name, build) => {
+  ])('P-T53 ④_틀린 입력(%s)은 INVALID_ARGUMENT이고 아무것도 쓰지 않으며 값은 오류 글에 실리지 않는다 [ASVS v5.0.0-2.2.1]', async (_name, build) => {
     const f = tossConfirm();
     const s = await stack();
     const before = await tableCounts(admin);
@@ -592,7 +592,7 @@ describe('승인 명령 접수 ConfirmPayment', () => {
         return { ...f.request, portone: { payment_id: f.paymentId, tx_id: f.txId, payment_token: '' } };
       },
     ],
-  ])('P-T53_결제사와 결제 참조의 짝이 틀림(%s)은 INVALID_ARGUMENT이고 아무것도 쓰지 않는다 [ASVS v5.0.0-2.2.3] [ASVS v5.0.0-2.2.1]', async (_name, build) => {
+  ])('P-T53 ④_결제사와 결제 참조의 짝이 틀림(%s)은 INVALID_ARGUMENT이고 아무것도 쓰지 않는다 [ASVS v5.0.0-2.2.3] [ASVS v5.0.0-2.2.1]', async (_name, build) => {
     const before = await tableCounts(admin);
     const err = await failure(confirm(build()));
     expect(err.code).toBe(grpc.status.INVALID_ARGUMENT);
@@ -750,7 +750,7 @@ const approvedEvents = [
 ] as const;
 
 describe('결과 조회 BatchGetPayments', () => {
-  test('P-T54_P-T47_승인 사건이 있는 결제는 원장의 결제 ID·결제사·상태·금액·승인 시각과 마지막 수출 사건의 event_key·event_seq를 돌려준다', async () => {
+  test('P-T54 ①_P-T47_승인 사건이 있는 결제는 원장의 결제 ID·결제사·상태·금액·승인 시각과 마지막 수출 사건의 event_key·event_seq를 돌려준다', async () => {
     const p = await putPayment(admin, { status: 'APPROVED', pg: 'PORTONE', amount: 2_147_483_647, approvedAtMs: APPROVED_AT_MS, events: approvedEvents });
     const [r, ...rest] = await batchGet([p.orderId]);
     expect(rest).toEqual([]);
@@ -767,7 +767,7 @@ describe('결과 조회 BatchGetPayments', () => {
     expect(msOf(r!.approved_at)).toBe(APPROVED_AT_MS);
   });
 
-  test('P-T54_P-T15_RESOLVED가 마지막이면 그것을 빼고 그 앞의 수출 사건을 돌려준다(부르는 쪽 순번 거르기가 어긋나지 않게)', async () => {
+  test('P-T54 ②_P-T15_RESOLVED가 마지막이면 그것을 빼고 그 앞의 수출 사건을 돌려준다(부르는 쪽 순번 거르기가 어긋나지 않게)', async () => {
     const p = await putPayment(admin, {
       status: 'APPROVED',
       approvedAtMs: APPROVED_AT_MS,
@@ -790,7 +790,7 @@ describe('결과 조회 BatchGetPayments', () => {
     expect((await batchGet([p.orderId]))[0]).toMatchObject({ event_key: p.events[0]!.eventKey, event_seq: 5 });
   });
 
-  test('P-T54_수출 사건이 없는(아직 ACCEPTED) 결제는 event_key·event_seq를 비운다', async () => {
+  test('P-T54 ③_수출 사건이 없는(아직 ACCEPTED) 결제는 event_key·event_seq를 비운다', async () => {
     const p = await putPayment(admin, { status: 'ACCEPTED', events: [{ seq: 1, type: 'ACCEPTED', exported: false }] });
     expect((await batchGet([p.orderId]))[0]).toMatchObject({ status: 'PAYMENT_STATUS_ACCEPTED', event_key: '', event_seq: 0, approved_at: null });
   });
@@ -811,7 +811,7 @@ describe('결과 조회 BatchGetPayments', () => {
     expect((await batchGet([p.orderId]))[0]!.status).toBe(`PAYMENT_STATUS_${status}`);
   });
 
-  test('P-T54_없는 주문은 답에 넣지 않고 있는 주문만 돌려준다', async () => {
+  test('P-T54 ④_없는 주문은 답에 넣지 않고 있는 주문만 돌려준다', async () => {
     const p = await putPayment(admin);
     const missing = newId();
     const got = await batchGet([missing, p.orderId]);
@@ -824,7 +824,7 @@ describe('결과 조회 BatchGetPayments', () => {
     expect(await batchGet([p.orderId, p.orderId])).toHaveLength(1);
   });
 
-  test('P-T54_한 번에 100건을 물을 수 있고 모두 돌려준다', async () => {
+  test('P-T54 ⑤_한 번에 100건을 물을 수 있고 모두 돌려준다', async () => {
     const seeded = await Promise.all(Array.from({ length: 100 }, () => putPayment(admin)));
     const ids = seeded.map((p) => p.orderId);
     const got = await batchGet(ids);
@@ -836,7 +836,7 @@ describe('결과 조회 BatchGetPayments', () => {
     ['0건', () => []],
     ['대문자 UUID', () => [newId().toUpperCase()]],
     ['UUID 모양이 아닌 값', () => ['not-a-uuid']],
-  ])('P-T54_틀린 묻기(%s)는 INVALID_ARGUMENT다 [ASVS v5.0.0-2.2.1]', async (_name, ids) => {
+  ])('P-T54 ⑤_틀린 묻기(%s)는 INVALID_ARGUMENT다 [ASVS v5.0.0-2.2.1]', async (_name, ids) => {
     const s = await stack();
     const metricsBefore = await s.metrics();
     const err = await failure(unary(s.client, 'BatchGetPayments', { order_ids: ids() }));
@@ -893,7 +893,7 @@ describe('결과 조회 BatchGetPayments', () => {
     ).resolves.toMatchObject({ kind: 'CREATED' });
   });
 
-  test('P-T54_실행 계획: 큰 표에서 BatchGetPayments의 한 문장이 payment (order_id) 유일 인덱스와 payment_event 기본 키를 타고 두 표를 통째로 읽지 않는다', async () => {
+  test('P-T54 ⑥_실행 계획: 큰 표에서 BatchGetPayments의 한 문장이 payment (order_id) 유일 인덱스와 payment_event 기본 키를 타고 두 표를 통째로 읽지 않는다', async () => {
     const seeded = await Promise.all([putPayment(admin, { events: approvedEvents }), putPayment(admin, { events: approvedEvents }), putPayment(admin)]);
     const statements = await statementsDuring(() => batchGet(seeded.map((p) => p.orderId)));
     const onLedger = statements.filter((st) => /\bpayment(_event)?\b/i.test(st.text));
@@ -955,7 +955,7 @@ describe('purchase-svc 실제 클라이언트로 부르기(계약)', () => {
     reader?.close();
   });
 
-  test('P-T53_GrpcPaymentConfirms로 토스 명령을 보내면 ACCEPTED IN_PROGRESS이고 회차·시도 순번·인증 시각이 원장에 적힌다', async () => {
+  test('P-T53 ⑤_GrpcPaymentConfirms로 토스 명령을 보내면 ACCEPTED IN_PROGRESS이고 회차·시도 순번·인증 시각이 원장에 적힌다', async () => {
     const f = tossConfirm({ attemptNo: 2 });
     const { confirms: c } = await clients();
     await expect(confirmUntilAnswered(c, commandOf(f, { pg: 'TOSS', paymentKey: f.paymentKey }))).resolves.toEqual({ status: 'ACCEPTED', result: 'IN_PROGRESS' });
@@ -964,7 +964,7 @@ describe('purchase-svc 실제 클라이언트로 부르기(계약)', () => {
     expect(p.authenticated_at.getTime()).toBe(f.authenticatedAtMs);
   });
 
-  test('P-T53_GrpcPaymentConfirms로 포트원 명령을 보내면 ACCEPTED IN_PROGRESS다', async () => {
+  test('P-T53 ⑤_GrpcPaymentConfirms로 포트원 명령을 보내면 ACCEPTED IN_PROGRESS다', async () => {
     const f = portoneConfirm();
     const { confirms: c } = await clients();
     await expect(confirmUntilAnswered(c, commandOf(f, { pg: 'PORTONE', paymentId: f.paymentId, txId: f.txId, paymentToken: f.paymentToken }))).resolves.toEqual({ status: 'ACCEPTED', result: 'IN_PROGRESS' });

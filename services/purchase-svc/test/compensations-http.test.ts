@@ -365,7 +365,7 @@ describe('R-T47 ① 배상 계좌 입력(202·409·403·503)', () => {
     expect(notices[0]!.compensationId).toBe(failed.compensationId);
   });
 
-  test('R-T47 ②_계좌_끝_4자리만_응답·저장·로그에_남고_계좌번호_원문은_0건이다 [ASVS v5.0.0-8.2.3] [ASVS v5.0.0-16.2.5]', async () => {
+  test('R-T11 R-T47 ②_계좌_끝_4자리만_응답·저장·로그에_남고_계좌번호_원문은_0건이다 [ASVS v5.0.0-8.2.3] [ASVS v5.0.0-16.2.5]', async () => {
     const r = seed();
     const res = await postAccount(r.compensationId, { token: accountToken() });
     expect(res.statusCode, res.payload).toBe(202);

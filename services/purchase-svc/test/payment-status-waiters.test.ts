@@ -19,6 +19,7 @@
 import { fakeClock, type HotPathMetrics } from '@peaket/platform';
 import { beforeEach, describe, expect, test } from 'vitest';
 import {
+  GetPaymentStatus,
   type PaymentStatusBody,
   type PaymentStatusReads,
   type PaymentStatusSignals,
@@ -596,6 +597,48 @@ describe('size와 게이지(purchase_payment_status_waiters)', () => {
     expect(table.size()).toBe(1);
     table.notify(A);
     expect(await a.p).toBe('CHANGED');
+  });
+});
+
+describe('P-T44 긴 결제의 이어 묻기(쓰임새 + 기다림 표, 가상 시각)', () => {
+  /** 확정이 아니면 곧바로 다시 묻는 클라이언트. 결과는 afterMs에 정해진다. 답마다 [답한 가상 시각, 상태]를 적는다 */
+  async function askUntilSettled(afterMs: number): Promise<[number, string][]> {
+    const useCase = new GetPaymentStatus({ reads, waiters: table, clock });
+    const answers: [number, string][] = [];
+    put(A);
+    const client = (async () => {
+      for (;;) {
+        const r = await useCase.execute({ accountId: ACCOUNT, orderId: A });
+        if (r.status !== 200) throw new Error(`답이 200이 아니다: ${r.status}`);
+        answers.push([timer.now, r.body.status]);
+        if (r.body.status === 'CONFIRMED') return;
+      }
+    })();
+    for (let t = 0; t < afterMs; t += 1_000) {
+      await flush();
+      clock.advance(1_000);
+      timer.elapse(1_000);
+    }
+    await flush();
+    put(A, { status: 'CONFIRMED' });
+    await table.pollOnce();
+    await client;
+    return answers;
+  }
+
+  test('P-T44 ② 26초 뒤에 정해지는 결과는 25초에 확정 전 상태로 답하고, 다시 물은 두 번째 응답이 확정이다', async () => {
+    expect(await askUntilSettled(26_000)).toEqual([
+      [25_000, 'ACCEPTED'],
+      [26_000, 'CONFIRMED'],
+    ]);
+  });
+
+  test('P-T44 ③ 70초 뒤에 정해지는 결과는 25초마다 확정 전 상태로 답하며 이어 물어 확정을 받는다', async () => {
+    expect(await askUntilSettled(70_000)).toEqual([
+      [25_000, 'ACCEPTED'],
+      [50_000, 'ACCEPTED'],
+      [70_000, 'CONFIRMED'],
+    ]);
   });
 });
 

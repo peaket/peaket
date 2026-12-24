@@ -98,7 +98,7 @@ beforeEach(() => {
 });
 
 describe('J-T33 보증 징수', () => {
-  test('J-T33 ① 30일 지난 미수금을 계약 보증 비율만큼 GUARANTEE로 충당하고 남은 금액을 갱신한다 [ASVS v5.0.0-2.3.3] [ASVS v5.0.0-2.3.4]', async () => {
+  test('R-T10 J-T33 ① 30일 지난 미수금을 계약 보증 비율만큼 GUARANTEE로 충당하고 남은 금액을 갱신한다 [ASVS v5.0.0-2.3.3] [ASVS v5.0.0-2.3.4]', async () => {
     await store.insertStatement(statement(), []);
     const row = receivable();
     await store.insertReceivable(row);

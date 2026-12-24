@@ -327,7 +327,7 @@ describe('buildOrderEvent: 전이 하나의 OrderEvent', () => {
   });
 
   test.each(EVENT_TRANSITIONS.filter(([id]) => id !== 'T1').map((r) => [...r] as const))(
-    'ADR0150_%s는 사건 종류 %s이고 CREATED 칸(purchaseSessionId·journeyId·contactRef)이 없으며 주문 행·항목 칸과 그 이력 번호의 eventKey를 싣는다',
+    'P-T52 ③_ADR0150_%s는 사건 종류 %s이고 CREATED 칸(purchaseSessionId·journeyId·contactRef)이 없으며 주문 행·항목 칸과 그 이력 번호의 eventKey를 싣는다',
     (id, type) => {
       const m = buildOrderEvent(inputFor(id, { seq: 7 }))!;
       expect(m).toBeDefined();

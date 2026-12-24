@@ -128,7 +128,7 @@ const receivableRows = async () =>
   }[];
 
 describe('J-T28 ① PAID 미수금·source_ref 유일', () => {
-  test('J-T28 ①_PAID면_compensation_transfer_1행과_partner_receivable(COMPENSATION_ADVANCE·pg_NULL·remaining=amount·source_ref)_1행·receivable_id가_생긴다', async () => {
+  test('R-T10 J-T28 ①_PAID면_compensation_transfer_1행과_partner_receivable(COMPENSATION_ADVANCE·pg_NULL·remaining=amount·source_ref)_1행·receivable_id가_생긴다', async () => {
     const i = input();
     const r = await service.request(i);
     expect(r).toMatchObject({ status: 'PAID', transferId: 'tr_bat425_paid', accountLast4: '4321' });
@@ -199,7 +199,7 @@ describe('J-T28 ① PAID 미수금·source_ref 유일', () => {
 });
 
 describe('J-T28 ② 계좌 미저장·유일', () => {
-  test('J-T28 ②_account_last4만_저장하고_계좌번호_원문·예금주는_DB_어디에도_없다 [ASVS v5.0.0-8.2.3] [ASVS v5.0.0-16.2.5]', async () => {
+  test('R-T11 J-T28 ②_account_last4만_저장하고_계좌번호_원문·예금주는_DB_어디에도_없다 [ASVS v5.0.0-8.2.3] [ASVS v5.0.0-16.2.5]', async () => {
     await service.request(input());
     const all = (await database.pool.query("select table_name from information_schema.tables where table_schema = 'public' and table_type = 'BASE TABLE'")).rows.map((r) => (r as { table_name: string }).table_name);
     const found: string[] = [];

@@ -107,6 +107,31 @@ describe('JwksFanReauthGate [BAT-415-reauth]', () => {
     expect(await gate.verify(token({}, 'FAN_HIGH_RISK').t, q('FAN_HIGH_RISK'))).toBe(true);
   });
 
+  test('토큰 머리가 가리키는 키 주소·키(jku·x5u·jwk)를 쓰지 않고 팬 공개키 묶음의 키로만 확인한다 [ASVS v5.0.0-9.1.3]', async () => {
+    const attacker = fanKey('fan-k1');
+    const claims = reauthClaims({ nowMs: NOW, accountId: ACCOUNT, sessionId: LOGIN, act: 'FAN_SENSITIVE', lifeS: 180 });
+    for (const header of [{ jku: 'https://evil.example/jwks.json' }, { x5u: 'https://evil.example/cert.pem' }, { jwk: attacker.publicJwk }]) {
+      const { gate, redis, jwks } = gateAt();
+      expect(await gate.verify(signReauth(attacker, claims, { header }), q()), Object.keys(header)[0]).toBe(false);
+      expect(jwks.urls.every((u) => u === JWKS_URL)).toBe(true);
+      expect(redis.commands).toHaveLength(0);
+    }
+  });
+
+  test('같은 팬 키로 서명한 액세스 토큰(typ at+jwt)이나 다른 대상(aud)의 토큰은 재인증 토큰으로 받지 않는다 [ASVS v5.0.0-9.2.4]', async () => {
+    const claims = (over: Record<string, unknown> = {}) => reauthClaims({ nowMs: NOW, accountId: ACCOUNT, sessionId: LOGIN, act: 'FAN_SENSITIVE', lifeS: 180 }, over);
+    const cases: [string, string][] = [
+      ['typ at+jwt', signReauth(fan, claims(), { header: { typ: 'at+jwt' } })],
+      ['typ 없음', signReauth(fan, claims(), { header: { typ: undefined } })],
+      ['aud partner', signReauth(fan, claims({ aud: 'partner' }))],
+    ];
+    for (const [what, t] of cases) {
+      const { gate, redis } = gateAt();
+      expect(await gate.verify(t, q()), what).toBe(false);
+      expect(redis.commands, what).toHaveLength(0);
+    }
+  });
+
   test('R-T39 ② 어댑터는 토큰이 없거나 빈 값이면 false이고 공개키도 jti도 건드리지 않는다', async () => {
     const { gate, redis, jwks } = gateAt();
     expect(await gate.verify(undefined, q())).toBe(false);

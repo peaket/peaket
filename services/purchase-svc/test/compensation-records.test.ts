@@ -41,7 +41,7 @@ function rowsOf(fault: EventRefundFault) {
 }
 
 describe('R-T46 ① 배상 행 만들기 [단위]', () => {
-  test('R-T46 ①_주최_측_귀책이면_대상_주문마다_한_행이고_금액은_주문_단위_권면_합의_10퍼센트를_원_미만_올림한_값이다', () => {
+  test('R-T10 R-T46 ①_주최_측_귀책이면_대상_주문마다_한_행이고_금액은_주문_단위_권면_합의_10퍼센트를_원_미만_올림한_값이다', () => {
     const rows = rowsOf('ORGANIZER');
     expect(rows.map((r) => ({ orderId: r.orderId, accountId: r.accountId, baseAmount: r.baseAmount, amount: r.amount }))).toEqual([
       { orderId: ORDER_A, accountId: ACCOUNT_A, baseAmount: 20_002, amount: 2_001 },

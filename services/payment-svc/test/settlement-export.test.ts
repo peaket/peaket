@@ -49,7 +49,7 @@ const receivable = (o: Partial<ReceivableRecord> & { promoterId: string }): Rece
 });
 
 describe('J-T26 정산서 내려받기', () => {
-  test('J-T26 ⑦ 회차 정산서 CSV는 정산서에 저장된 금액을 그대로 싣는다. 실무자도 받고, 기록이 남는다', async () => {
+  test('[ASVS v5.0.0-3.2.1] J-T26 ⑦ 회차 정산서 CSV는 정산서에 저장된 금액을 그대로 싣는다. 실무자도 받고, 기록이 남는다', async () => {
     const s = await eventStatement();
     // 다시 셈하면 나올 수 없는 값으로 바꿔, 저장된 값을 옮겼는지 본다
     const stored = (await f.store.findStatementById(s.statementId))!;
@@ -98,7 +98,7 @@ describe('J-T26 정산서 내려받기', () => {
     expect(f.lines.filter((l) => l.event === 'settlement_exported')).toEqual([]);
   });
 
-  test('[ASVS v5.0.0-1.2.10] J-T26 ⑨ 수식으로 읽힐 공연 이름은 작은따옴표로 막고 따옴표를 두 번 쓴다', async () => {
+  test('[ASVS v5.0.0-1.1.2] [ASVS v5.0.0-1.2.10] J-T26 ⑨ 수식으로 읽힐 공연 이름은 작은따옴표로 막고 따옴표를 두 번 쓴다', async () => {
     const s = await eventStatement({ labelOf: async () => ({ title: '=HYPERLINK("http://evil")', startsAt: new Date('2026-11-17T10:00:00.000Z') }) });
     const csv = (await download(s.promoterId, `events/${s.eventId}/settlement-exports`, 'CSV')).payload;
     expect(csv).toContain(`"'=HYPERLINK(""http://evil"")","2026-11-17 19:00"`);

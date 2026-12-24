@@ -157,7 +157,7 @@ describe.each<[Pg, string, string]>([
   ['TOSS', '433012|123|HYUNDAI|CREDIT', '433012|456|HYUNDAI|CREDIT'],
   ['PORTONE', '433012|123|61|CREDIT', '433012|456|61|CREDIT'],
 ])('P-T50 %s 시뮬레이터 + 승인 실행기', (pg, sameValue, otherValue) => {
-  test(`P-T50_${pg}_① 같은 시험 카드로 두 계정이 결제하면 같은 값이고 원장·사건·BatchGet이 일치하며 6자리 BIN을 싣는다 [ASVS v5.0.0-14.2.4] [ASVS v5.0.0-16.2.5]`, async () => {
+  test(`P-T50 ① ${pg} 같은 시험 카드로 두 계정이 결제하면 같은 값이고 원장·사건·BatchGet이 일치하며 6자리 BIN을 싣는다 [ASVS v5.0.0-14.2.4] [ASVS v5.0.0-16.2.5]`, async () => {
     const a = await accepted(pg, { card: CARD });
     const b = await accepted(pg, { card: CARD });
     await drive(makeRunner(ring));
@@ -174,7 +174,7 @@ describe.each<[Pg, string, string]>([
     }
   });
 
-  test(`P-T50_${pg}_② BIN이 같고 끝자리가 다르면 값이 다르다`, async () => {
+  test(`P-T50 ② ${pg} BIN이 같고 끝자리가 다르면 값이 다르다`, async () => {
     const a = await accepted(pg, { card: CARD });
     const b = await accepted(pg, { card: { ...CARD, number: '43301234****456*' } });
     await drive(makeRunner(ring));
@@ -188,7 +188,7 @@ describe.each<[Pg, string, string]>([
   test.each([
     ['계좌이체', 'APPROVED'],
     ['가상계좌', 'AWAITING_DEPOSIT'],
-  ])(`P-T50_${pg}_③ %s 결제는 두 칸이 비고 refMissing 거짓이다 [ASVS v5.0.0-2.2.1]`, async (method, status) => {
+  ])(`P-T50 ③ ${pg} %s 결제는 두 칸이 비고 refMissing 거짓이다 [ASVS v5.0.0-2.2.1]`, async (method, status) => {
     const f = await accepted(pg, { method, card: null });
     await drive(makeRunner(ring));
     expect(await rowOf(f)).toEqual({ status, payment_method_ref: null, card_bin: null });
@@ -198,7 +198,7 @@ describe.each<[Pg, string, string]>([
     expect(event).not.toHaveProperty('cardBin');
   });
 
-  test(`P-T50_${pg}_⑥ 결과 모름을 조회로 승인 확정하면 조회 답의 카드로 같은 값을 쓰고 RESOLVED에도 싣는다 [ASVS v5.0.0-16.5.3]`, async () => {
+  test(`P-T50 ⑥ ${pg} 결과 모름을 조회로 승인 확정하면 조회 답의 카드로 같은 값을 쓰고 RESOLVED에도 싣는다 [ASVS v5.0.0-16.5.3]`, async () => {
     const f = await accepted(pg, { card: CARD });
     expect((await control('POST', '/sim/faults', { op: 'confirm', times: 1, orderId: f.orderId, kind: 'drop', applied: true })).status).toBe(204);
     await drive(makeRunner(ring));

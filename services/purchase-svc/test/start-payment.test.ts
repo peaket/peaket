@@ -204,6 +204,17 @@ describe('3회 상한', () => {
     expect(fx.metrics).toEqual([{ pg: 'none', outcome: 'exceeded' }]);
   });
 
+  test('P-T37 ②_판매 종료 전에 잡은 홀드의 주문은 결제창 단계가 실패한 뒤 판매 종료 뒤에도 다시 시도할 수 있고, 횟수 상한은 그대로다', async () => {
+    fx.sale = { ...fx.sale!, saleEndsAtMs: NOW - 60_000 };
+    fx.count = 1;
+    fx.outcome = { status: 'STARTED', attemptNo: 2 };
+    expect(await run()).toMatchObject({ status: 201, replayed: false });
+    expect(fx.started).toHaveLength(1);
+    fx.count = 3;
+    expect(await run()).toEqual(rejected('ATTEMPTS_EXCEEDED'));
+    expect(fx.started).toHaveLength(1);
+  });
+
   test('PT25_시도 행이 2개면 세 번째는 받는다', async () => {
     fx.count = 2;
     fx.outcome = { status: 'STARTED', attemptNo: 3 };

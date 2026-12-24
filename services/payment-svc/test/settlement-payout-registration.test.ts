@@ -379,7 +379,7 @@ describe('J-T39 지급대행 등록(payment 몫)', () => {
     }
   });
 
-  test('J-T39 ① 등록 내부 경로는 200·no-store·은행·끝 4자리·결제사별 결과이고, 모양 틀림(사업자등록번호 9자리)은 422 invalid-query로 결제사를 부르지 않는다', async () => {
+  test('J-T39 ① 등록 내부 경로는 200·no-store·은행·끝 4자리·결제사별 결과이고, 모양 틀림(사업자등록번호 9자리)은 422 invalid-query로 결제사를 부르지 않는다 [ASVS v5.0.0-2.2.2]', async () => {
     const h = on();
     const P = randomUUID();
     fake.holder(BANK_ENUM, ACCOUNT, '(주)피켓엔터');

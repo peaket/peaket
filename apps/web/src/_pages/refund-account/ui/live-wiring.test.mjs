@@ -28,7 +28,7 @@ test('SCR060_재인증은_refund-account로_왕복하고_돌아온_뒤_계좌를
   assert.match(live, /계좌를 다시 입력/);
 });
 
-test('SCR060_계좌는_상태_저장소_주소_로그에_남기지_않는다', () => {
+test('[ASVS v5.0.0-14.3.3] SCR060_계좌는_상태_저장소_주소_로그에_남기지_않는다', () => {
   const live = read('./RefundAccountLive.tsx');
   assert.doesNotMatch(live, /(?:localStorage|sessionStorage)\.setItem\([^)]*(?:account|bank|holder)/i);
   assert.doesNotMatch(live, /\bconsole\.(?:log|info|warn|error)\s*\(/);

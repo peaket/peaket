@@ -307,7 +307,7 @@ export function entryCases(label: string, make: () => Promise<EntryWorld>) {
       expect((await run(body())).seq).toBe(1);
     });
 
-    test('회차일정사본이없으면_404NOT_FOUND', async () => {
+    test('R-T14 회차일정사본이없으면(판매 승인 전)_404NOT_FOUND', async () => {
       const w = await make();
       const e = new EnterQueue(w.store, w.schedules, tokens, w.clock, { pendingTtlMs: w.pendingTtlMs });
       const eventId = newEvent();

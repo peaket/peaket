@@ -4,7 +4,7 @@ import { describe, expect, test } from 'vitest';
 import { FakeCompensationTransfer } from '../src/modules/compensation/adapters/fake-compensation-transfer.js';
 
 describe('SEC-07 배상 송금 fake 모드 시작 차단', () => {
-  test('PEAKET_ENV=prod(정본)·staging과 미설정(NODE_ENV=production)에서 fake면 생성자가 던진다', () => {
+  test('[ASVS v5.0.0-15.2.3] PEAKET_ENV=prod(정본)·staging과 미설정(NODE_ENV=production)에서 fake면 생성자가 던진다', () => {
     for (const env of [{ PEAKET_ENV: 'prod' }, { PEAKET_ENV: 'staging' }, { NODE_ENV: 'production' }, { NODE_ENV: 'production', PEAKET_ENV: '' }]) {
       expect(() => new FakeCompensationTransfer({ ...env, PEAKET_COMPENSATION_TRANSFER_MODE: 'fake' })).toThrow(/운영/);
     }
