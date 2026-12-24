@@ -92,6 +92,24 @@ node loadtest/run.mjs v1 gameday-recovery --window 3d --judge .cache/peaket-f081
 - 선행 인용: F-08-5 `무효·미측정`, F-08-9 `판정 못 함(무효·부분)`, F-08-10 `미측정`, F-08-12 `미측정`.
 - 정본·계획: `docs/observability.md` §12, `docs/verification.md` §5.2·§5.3, `docs/review/plans/F-08-13.md` §6~§10.
 
+### Game Day 훈련 돌리기
+
+위 두 명령은 기록을 검사할 뿐 장애를 내지 않습니다. 실제 훈련은 아래 두 도구로 돌립니다. 훈련마다의 무대·한계와 돌리는 차례는 [계획](../docs/review/plans/GAMEDAY-prep-2026-12-24.md)에 있습니다. Docker 잠금을 먼저 잡고 그 이름을 `--lock`에 줍니다.
+
+```bash
+node loadtest/gameday-pitr.mjs                                         # 시점 복원 연습(PostgreSQL 컨테이너만)
+node loadtest/gameday-drill.mjs list                                   # 훈련, 걸리는 시간, 함께 켤 부하
+node loadtest/gameday-drill.mjs stage-up --lock <잠금>                 # v1 무대를 역할별로 나누고 경보 규칙을 싣는다
+node loadtest/gameday-drill.mjs check --drill G-23-redis --lock <잠금> # 빠진 준비만 보여 준다
+node loadtest/gameday-drill.mjs run --drill G-23-redis --lock <잠금>   # 부하를 켠 뒤 돌린다
+node loadtest/gameday-drill.mjs restore --stage v1 --lock <잠금>       # 도구가 죽었을 때 되돌린다
+node loadtest/gameday-drill.mjs stage-down --lock <잠금>
+```
+
+- 끝 코드: 통과 0, 미달 1, 판정 못 함·무효 2, 되돌리지 못함 3. 3이면 다른 훈련을 돌리지 말고 `restore`부터 합니다.
+- 주입이 걸린 결과를 확인하지 못하거나 표본·부하·경보 규칙·복구 확인이 없으면 `판정 못 함`입니다.
+- `peaket`과 `lane4-demo` 클러스터에만 닿고, 도구와 이미지는 받아 둔 것만 씁니다.
+
 ### K8/K9·관측 백엔드 비교(F-08-14)
 
 `v1 obs-compare`는 K8 10행(G-01~G-10)·K9 HPA 확장·OPS-510 후보/구성 요소/요청 기록 저장소 세 안의 **계획과 판정만** 다룹니다. 기존 산출물(F-08-6 보고서, K9 요약, 운영 시간 CSV, OPS-510 입력)을 읽고, 없으면 `미측정`/`판정 못 함`으로 남깁니다. **Docker·kind·k6·브라우저를 시작하지 않습니다.**
