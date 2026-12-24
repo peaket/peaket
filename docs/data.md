@@ -2517,7 +2517,8 @@ erDiagram
         text recipient "받은 기관과 부서"
         text channel "낸 방법"
         bytea file_sha256 "data_request.submission_sha256과 같아야 한다"
-        timestamptz retain_until "제공한 날부터 7y(통신사실확인자료) or 1y(통신이용자정보)"
+        timestamptz retain_until "제공한 날부터 7y(통신사실확인자료) or 1y(통신이용자정보). 지나면 하루 한 번 access-log-purge 잡이 지우고 체인에 PROVISION_LEDGER_PURGED를 남긴다(ops 0086)"
+        uuid delete_hold_ref "optional, 삭제 보류 근거 건 ID(수사 요청·진행 중 분쟁). 있으면 지우지 않는다(ops 0086)"
     }
     compliance_document {
         uuid id PK "메타데이터만. 바이트는 격리 버킷(S3). 칸은 아래 설명"

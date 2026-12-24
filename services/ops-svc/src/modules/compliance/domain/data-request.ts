@@ -104,7 +104,11 @@ export interface ProvisionLedgerRecord {
 
 export const HOUR_MS = 60 * 60 * 1000;
 export const DAY_MS = 24 * HOUR_MS;
-export const YEAR_MS = 365 * DAY_MS;
+/** 달력으로 n년 뒤(UTC, 2월 29일이면 3월 1일). 365일로 세면 윤년만큼 법정 기한보다 일찍 지운다. 접속기록(accessLogRetainUntil)과 같은 셈이다 */
+const yearsAfter = (fromMs: number, years: number): number => {
+  const d = new Date(fromMs);
+  return Date.UTC(d.getUTCFullYear() + years, d.getUTCMonth(), d.getUTCDate(), d.getUTCHours(), d.getUTCMinutes(), d.getUTCSeconds(), d.getUTCMilliseconds());
+};
 /** 승인 대기 창 24시간 [가정](제출 기한이 더 이르면 그쪽이 먼저다) */
 export const DATA_REQUEST_APPROVAL_WINDOW_MS = DAY_MS;
 /** 목적·메모·사유 글자 수 상한(0047 DB CHECK와 같다) */
@@ -119,8 +123,8 @@ export function approvalExpiresAtOf(requestedAtMs: number, dueAtMs: number): num
 
 /** 제공 대장 보존 끝. 통신사실확인자료 7년, 통신이용자정보 1년. 신고기관 자료(REPORT)는 정해진 값이 없다 */
 export function retainUntilOf(kind: DataRequestKind, fromMs: number): number | undefined {
-  if (kind === 'CDR') return fromMs + 7 * YEAR_MS;
-  if (kind === 'SUBSCRIBER') return fromMs + YEAR_MS;
+  if (kind === 'CDR') return yearsAfter(fromMs, 7);
+  if (kind === 'SUBSCRIBER') return yearsAfter(fromMs, 1);
   return undefined;
 }
 

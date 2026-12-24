@@ -139,6 +139,8 @@ export const provisionLedger = pgTable(
     fileSha256: bytea('file_sha256').notNull(),
     retainUntil: at('retain_until'),
     createdAt: at('created_at').notNull(),
+    // 진행 중인 수사·분쟁 건의 ID. 있으면 보존 끝이 지나도 지우지 않는다(0086)
+    deleteHoldRef: uuid('delete_hold_ref'),
   },
   (t) => [
     check('provision_ledger_recipient_check', sql`char_length(${t.recipient}) between 1 and 200`),

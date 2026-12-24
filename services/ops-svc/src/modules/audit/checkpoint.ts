@@ -912,6 +912,9 @@ export class DrizzleAuditChain implements AuditChain, AuditChainReader {
         if (await exists(sql`select 1 from admin_data_access where id = ${id}::uuid`)) return false;
         return exists(sql`select 1 from admin_data_access_purge where id = ${id}::uuid and row_sha256 = ${p.rowSha256} and batch_id = ${p.purgeBatchId}::uuid`);
       }
+      case 'PROVISION_LEDGER_PURGED':
+        // 기관 제공 대장의 파기 증거(ops 0086): 원래 행은 더 없어야 한다
+        return !(await exists(sql`select 1 from provision_ledger where id = ${id}::uuid`));
       case 'AUDIT_CHECKPOINT_CREATED': {
         const [row] = (await this.database.db.execute(sql`
           select from_seq, to_seq, encode(root_hash, 'hex') as root_hash, encode(prev_hash, 'hex') as prev_hash,

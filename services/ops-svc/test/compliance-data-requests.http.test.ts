@@ -162,7 +162,8 @@ describe('/v1/ops/compliance/data-requests', () => {
     expect(submit.statusCode, submit.payload).toBe(200);
     expect(json(submit)).toMatchObject({ status: 'SUBMITTED', submission: { recipient: '서울경찰청 사이버수사과', channel: '암호화한 파일 전달', fileSha256: docs[0]!.sha256 } });
     const retain = Date.parse(json(submit).retainUntil as string);
-    expect(retain).toBe(NOW + 7 * 365 * 24 * HOUR);
+    // 달력으로 7년이다. 365일로 세면 윤년만큼 일찍 끝난다(control-tower 14.2.7)
+    expect(new Date(retain as number).toISOString()).toBe(new Date(NOW).toISOString().replace(/^\d{4}/, (y) => String(Number(y) + 7)));
     expect((await records.findProvisionLedger(requestId))?.recipient).toBe('서울경찰청 사이버수사과');
     expect(audit.calls.map((c) => c.action)).toEqual(expect.arrayContaining(['DATA_REQUEST_CREATED', 'DATA_REQUEST_VIEWED', 'DATA_REQUEST_EXTRACTION_REQUESTED', 'DATA_REQUEST_APPROVED', 'DATA_REQUEST_EXTRACTED', 'DATA_REQUEST_SUBMITTED']));
   });
