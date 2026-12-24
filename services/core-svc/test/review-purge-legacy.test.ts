@@ -157,7 +157,7 @@ describe('I-T83 이전 판이 남긴 행 고치기(리뷰 A2)', () => {
     const rec = recording(store, (n) => {
       if (n === 1) ac.abort();
     });
-    expect(await legacyTask(rec.store, clock, { batch: 2 }).run(ac.signal)).toEqual({ purged: 2, remaining: 3 });
+    expect(await legacyTask(rec.store, clock, { batch: 2 }).run(ac.signal)).toEqual({ purged: 2 });
     expect(rec.calls).toHaveLength(1);
     expect(legacy.filter((r) => store.reviews.get(r.reviewId)?.rating !== null).map((r) => r.reviewId)).toEqual([id(25), id(27), id(29)]);
 
@@ -219,7 +219,7 @@ describe('I-T83 이전 판이 남긴 행 고치기(리뷰 A2)', () => {
     const rec = recording(store, (n) => {
       if (n === 1) ac.abort();
     });
-    expect(await legacyTask(rec.store, clock, { batch: 2 }).run(ac.signal)).toEqual({ purged: 2, remaining: 3 });
+    expect(await legacyTask(rec.store, clock, { batch: 2 }).run(ac.signal)).toEqual({ purged: 2 });
     expect(await store.countLegacyRows()).toBe(3);
     // 끝까지 돌면 남은 0
     expect(await legacyTask(store, clock, { batch: 2 }).run(new AbortController().signal)).toEqual({ purged: 3, remaining: 0 });

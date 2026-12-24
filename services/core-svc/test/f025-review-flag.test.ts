@@ -167,10 +167,12 @@ describe('F025-FLAG 후기 기능 플래그 읽기(ADR-0365 결정 17)', () => {
     expect(ops.statusCode).toBe(200);
     expect(JSON.parse(ops.payload)).toMatchObject({ review: { reviewId: h.reviewId } });
     const moderated = await h.svc.http.inject({ method: 'POST', url: `/v1/ops/reviews/${h.reviewId}/moderation`, headers: { ...cs, ...json }, payload: JSON.stringify({ action: 'RELEASE', reason: '꺼진 동안 조치' }) });
-    expect(moderated.statusCode).not.toBe(503);
+    // 가려지지 않은 후기를 푸는 요청이라 업무 규칙이 409로 답한다(가드가 아니라 조치 유스케이스까지 닿았다)
+    expect(moderated.statusCode).toBe(409);
     // 내부 경로는 내부 토큰이 없어 막히지만(401·403), 후기 기능 꺼짐 503으로 막히지 않는다
-    const internal = await h.svc.http.inject({ method: 'POST', url: `/internal/v1/reviews/accounts/${randomUUID()}/purge`, headers: json, payload: JSON.stringify({ reason: '시험', requestedBy: 'ops-kim' }) });
-    expect(internal.statusCode).not.toBe(503);
+    const internal = await h.svc.http.inject({ method: 'POST', url: `/internal/v1/reviews/accounts/${randomUUID()}/purge`, headers: json, payload: JSON.stringify({ reason: '꺼진 동안 내부 경로를 불러 본다', requestedBy: 'ops-kim' }) });
+    // 보류된 탈퇴가 없다는 업무 거절이다(withdrawal-not-held)
+    expect(internal.statusCode).toBe(409);
     expect(internal.headers['retry-after']).toBeUndefined();
   });
 

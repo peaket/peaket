@@ -44,7 +44,9 @@ export function reviewMaintenanceTasks(store: ReviewStore, clock: Clock, o: { ba
           if (r.last === undefined) break;
           after = r.last;
         }
-        // 남은 대상 수를 잠그지 않고 센다(멈춤 신호로 끝났어도). 잠긴 행을 건너뛴 묶음이 '0행'으로 보이지 않게, 다음 출시의 조건은 remaining 0이다(웨이브 끝 정확성 리뷰 C2)
+        // 멈춤 신호로 끝났으면 세지 않는다: 플랫폼이 결과를 적지 않고 나가므로 표 전체를 훑는 시간만큼 종료와 리더 넘김이 늦어진다
+        if (signal?.aborted) return { purged, remaining: undefined };
+        // 남은 대상 수를 잠그지 않고 센다. 잠긴 행을 건너뛴 묶음이 '0행'으로 보이지 않게, 다음 출시의 조건은 remaining 0이다(웨이브 끝 정확성 리뷰 C2)
         const remaining = await store.countLegacyRows();
         return { purged, remaining };
       },

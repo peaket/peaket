@@ -146,7 +146,7 @@ export class AttendeeExports {
       const now = new Date(this.d.clock.now());
       if (retentionEnded(found.endsAt, now)) throw retention();
       const { reason, format } = validateExportBody(body);
-      if (format === 'PDF') throw new ExportProblem('export-format-unavailable', 503, 'PDF 형식은 아직 만들 수 없습니다');
+      if (format === 'PDF') throw new ExportProblem('export-format-unavailable', 503, '이 파일 형식은 아직 만들 수 없습니다');
       const rows = await this.#readAll(promoterId, eventId);
       const label = safeLabel(found.title);
       const file = format === 'CSV' ? csvFile(rows, label) : xlsxFile(rows, label);

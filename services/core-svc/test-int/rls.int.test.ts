@@ -444,6 +444,17 @@ describe('AZ-T5 판매자 표(promoter, ADR-0327 결정 13)', () => {
     });
     expect(['core_partner', 'core_app', 'core_ops', 'core_partner_login', 'core_app_login', 'core_ops_login']).not.toContain(table[0]!.owner);
   });
+
+  test('AZ-T5 판매자 표 ⑧ 일괄 작업 역할(core_maintenance·core_search)은 판매자 표의 어느 칸도 읽거나 쓰거나 지우지 못한다', async () => {
+    for (const role of ['core_maintenance', 'core_search']) {
+      const r = await admin.pool.query(
+        `select p as privilege from unnest(array['SELECT', 'INSERT', 'UPDATE']) p where has_any_column_privilege($1, 'promoter', p)
+         union all select 'DELETE' where has_table_privilege($1, 'promoter', 'DELETE')`,
+        [role],
+      );
+      expect(r.rows, role).toEqual([]);
+    }
+  });
 });
 
 describe('AZ-T5 팬·관제 사용자와 권한', () => {

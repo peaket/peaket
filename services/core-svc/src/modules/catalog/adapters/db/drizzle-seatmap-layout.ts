@@ -4,7 +4,7 @@
 // 행 바꿔 넣기는 좌석 → 구역 → 가격 등급 차례로 지우고 반대 차례로 넣는다(외래키). 값은 빌더로만 넘긴다(ASVS v5.0.0-1.2.4).
 import { Inject, Injectable } from '@nestjs/common';
 import type { Database, DbTransaction } from '@peaket/platform';
-import { and, asc, eq, isNull } from 'drizzle-orm';
+import { and, asc, eq, isNull, sql } from 'drizzle-orm';
 import type { Production } from '../../domain/production.js';
 import type { LayoutShape } from '../../domain/seatmap-import.js';
 import { type LayoutDoc, type LayoutRound, layoutVenueId } from '../../domain/seatmap-layout.js';
@@ -123,14 +123,15 @@ export class DrizzleSeatmapLayoutStore implements SeatmapLayoutStore {
       rowLayout: async () => (await readRowLayout(tx, vid, tenantId))?.doc,
       rowSeatIds: async () => new Set((await tx.select({ k: seat.seatKey }).from(seat).where(and(eq(seat.venueId, vid), eq(seat.promoterId, tenantId)))).map((r) => String(r.k))),
       reserveVersion: async () => {
-        const v = await venueRow();
-        if (!v) {
-          await tx.insert(venue).values({ id: vid, kind: 'LAYOUT', promoterId: tenantId, layoutVersion: 0, versionSeq: 1 });
-          return 1;
-        }
-        const next = v.versionSeq + 1;
-        await tx.update(venue).set({ versionSeq: next }).where(and(eq(venue.id, vid), eq(venue.promoterId, tenantId)));
-        return next;
+        // 대기 판 JSON(5만 석이면 수 MB)을 읽지 않고 번호만 올린다(공연 행 잠금 안이라 한 번에 하나다)
+        const [v] = await tx
+          .update(venue)
+          .set({ versionSeq: sql`${venue.versionSeq} + 1` })
+          .where(and(eq(venue.id, vid), eq(venue.promoterId, tenantId)))
+          .returning({ versionSeq: venue.versionSeq });
+        if (v) return v.versionSeq;
+        await tx.insert(venue).values({ id: vid, kind: 'LAYOUT', promoterId: tenantId, layoutVersion: 0, versionSeq: 1 });
+        return 1;
       },
       saveRows: async (doc, version, published) => {
         await tx.delete(seat).where(and(eq(seat.venueId, vid), eq(seat.promoterId, tenantId)));

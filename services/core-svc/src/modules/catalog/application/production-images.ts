@@ -246,8 +246,18 @@ export class ProductionImages {
         return { row: placed };
       });
     } catch (e) {
-      await discard(published);
-      throw e;
+      // 커밋 답만 잃었을 수 있다. 행이 있는지 다시 보고, 있으면 저장된 것으로 잇는다. 없을 때만 게시본을 지운다
+      const kept = await this.#findSaved(q.productionId, q.who.tenantId, imageId);
+      if (kept === 'unknown') {
+        await discard();
+        this.#warn({ event: 'production_image_leftover', ...at, where: 'public', count: published.length }, '저장됐는지 알 수 없어 게시한 이미지 객체를 남겼다');
+        throw e;
+      }
+      if (kept === undefined) {
+        await discard(published);
+        throw e;
+      }
+      saved = { row: kept };
     }
     if (saved === 'not-found' || saved === 'limit') {
       await discard(published);
@@ -345,6 +355,16 @@ export class ProductionImages {
       await this.#invalidate(q.productionId);
     });
     this.#info({ event: 'production_image_deleted', productionId: q.productionId, accountId: q.who.accountId, imageId: q.imageId }, '공연 이미지를 지웠다');
+  }
+
+  /** 그 이미지 행이 저장돼 있는가. 읽지 못하면 'unknown' */
+  async #findSaved(productionId: string, tenantId: string, imageId: string): Promise<ProductionImageRow | undefined | 'unknown'> {
+    try {
+      const found = await this.media.withLockedProduction(productionId, tenantId, async (tx) => (await tx.images()).find((i) => i.id === imageId) ?? null);
+      return found === 'not-found' || found === null ? undefined : found;
+    } catch {
+      return 'unknown';
+    }
   }
 
   /** 순서가 바뀐 상세 이미지만 고친다(판을 올린다: 순서도 표현의 일부다) */
