@@ -153,6 +153,8 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
     wish: { refKind: 'ACCOUNT', steps: [byAccount('wish')] },
     'push-subscription': { refKind: 'ACCOUNT', steps: [byAccount('push_subscription')] },
     'notification-subscription': { refKind: 'ACCOUNT', steps: [byAccount('notification_subscription')] },
+    'notification-inbox': { refKind: 'ACCOUNT', steps: [byAccount('notification_inbox')] },
+    'notification-inbox-expired': { refKind: 'ROW', steps: [byId('notification_inbox')] },
     'merch-recipient-separate': {
       refKind: 'ROW',
       steps: [

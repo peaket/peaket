@@ -2,7 +2,7 @@
 // 지우면 안 되는 행을 남기는지를 먼저 본다.
 import { randomUUID } from 'node:crypto';
 import { readFileSync } from 'node:fs';
-import { createDatabase, type Database, fakeClock } from '@peaket/platform';
+import { createDatabase, type Database, fakeClock, uuidv7 } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest';
 import { seedRow } from '../../../packages/platform/test-int/seed-row.js';
 import { migrateCore } from '../scripts/migrate.mjs';
@@ -40,7 +40,7 @@ afterAll(async () => {
   pg?.stop();
 });
 beforeEach(async () => {
-  await admin.pool.query('truncate merch_order, appeal, fraud_appeal_notice, push_subscription, notification_subscription, retention.withdrawn_account cascade');
+  await admin.pool.query('truncate merch_order, appeal, fraud_appeal_notice, push_subscription, notification_subscription, notification_inbox, retention.withdrawn_account cascade');
   await admin.pool.query("delete from outbox where topic = 'audit.data-erased'");
 });
 
@@ -123,24 +123,25 @@ describe('V-T32 ⑬ 소명 본문 처리 뒤 3년', () => {
 });
 
 describe('V-T32 ⑭ 탈퇴', () => {
-  test('V-T32 ⑭ 푸시 구독과 알림 신청은 바로 지우고, 늦게 켠 것은 정비가 다시 지운다', async () => {
+  test('V-T32 ⑭ 푸시 구독과 알림 신청, 알림함은 바로 지우고, 늦게 생긴 것은 정비가 다시 지운다', async () => {
     const gone = randomUUID();
     const other = randomUUID();
     const subscribe = async (account: string) => {
       await seedRow(admin, 'push_subscription', { account_id: account });
       await seedRow(admin, 'notification_subscription', { account_id: account });
+      await seedRow(admin, 'notification_inbox', { account_id: account });
     };
     await subscribe(gone);
     await subscribe(other);
-    const left = async () => ({ push: await ids('select account_id::text as id from push_subscription'), alerts: await ids('select account_id::text as id from notification_subscription') });
+    const left = async () => ({ push: await ids('select account_id::text as id from push_subscription'), alerts: await ids('select account_id::text as id from notification_subscription'), inbox: await ids('select account_id::text as id from notification_inbox') });
     await store.handle(gone);
     await store.handle(gone);
-    expect(await left()).toEqual({ push: [other], alerts: [other] });
+    expect(await left()).toEqual({ push: [other], alerts: [other], inbox: [other] });
     expect(new Set(await recorded('push-subscription'))).toEqual(new Set([gone]));
 
     await subscribe(gone);
     expect(await run('withdrawal-separate')).toMatchObject({ late: 1 });
-    expect(await left()).toEqual({ push: [other], alerts: [other] });
+    expect(await left()).toEqual({ push: [other], alerts: [other], inbox: [other] });
   });
 
   test('V-T32 ⑭-2 끝난 주문의 수령인과 끝난 소명의 본문만 옮긴다. 판매자가 배송지를 볼 수 있는 동안은 그대로 둔다', async () => {
@@ -172,6 +173,50 @@ describe('V-T32 ⑭ 탈퇴', () => {
     expect(await run('merch-recipient-retention')).toMatchObject({ deleted: 1 });
     expect(await run('appeal-body-retention')).toMatchObject({ deleted: 1 });
     expect((await admin.pool.query('select 1 from retention.merch_order_recipient union all select 1 from retention.appeal_body')).rowCount).toBe(0);
+  });
+});
+
+describe('V-T32 ⑯ 알림함 1년', () => {
+  const item = async (createdAt: Date, values: Record<string, unknown> = {}) => {
+    const id = uuidv7(fakeClock({ now: createdAt.getTime() }));
+    await seedRow(admin, 'notification_inbox', { id, created_at: createdAt, ...values });
+    return id;
+  };
+  const left = () => ids('select id::text as id from notification_inbox');
+
+  test('V-T32 ⑯ 1년이 되는 날 지우고 하루 전에는 남긴다. 읽지 않았어도 같고, 다시 돌리면 0건이다', async () => {
+    const due = await item(at(1));
+    const unread = await item(at(2), { read_at: null });
+    const tomorrow = await item(at(1, 1));
+    const recent = await item(at(0, -1));
+    expect(await run('notification-inbox-retention')).toMatchObject({ deleted: 2 });
+    expect(await left()).toEqual([tomorrow, recent].sort());
+    expect(await recorded('notification-inbox-expired')).toEqual([due, unread].sort());
+    expect(await run('notification-inbox-retention')).toMatchObject({ deleted: 0 });
+    expect(await recorded('notification-inbox-expired')).toHaveLength(2);
+  });
+
+  test('V-T32 ⑯-2 한 번에 정한 수까지만 지운다', async () => {
+    for (let i = 0; i < 3; i++) await item(at(1, -i));
+    expect(await store.purgeInbox(2)).toBe(2);
+    expect(await store.purgeInbox(2)).toBe(1);
+    expect(await store.purgeInbox(2)).toBe(0);
+  });
+
+  test('V-T32 ⑯-3 알림함을 지워도 소명 안내의 전달 기록과 소명은 남는다', async () => {
+    const gone = randomUUID();
+    const caseId = randomUUID();
+    const viewedAt = at(0, -1);
+    await seedRow(admin, 'fraud_appeal_notice', { account_id: gone, case_id: caseId, first_viewed_at: viewedAt, purge_after: at(-1) });
+    await seedRow(admin, 'notification_delivery', { account_id: gone, sent_at: new Date(NOW), target_id: caseId });
+    const waiting = await appeal({ account_id: gone, kind: 'FRAUD_CASE', target_id: caseId, status: 'SUBMITTED', decided_at: null });
+    await item(at(1), { account_id: gone, target_ref: caseId });
+    await store.handle(gone);
+    await run('withdrawal-separate');
+    expect(await left()).toEqual([]);
+    expect((await admin.pool.query('select first_viewed_at from fraud_appeal_notice where account_id = $1', [gone])).rows).toEqual([{ first_viewed_at: viewedAt }]);
+    expect((await admin.pool.query('select 1 from notification_delivery where account_id = $1', [gone])).rowCount).toBe(1);
+    expect(await bodies()).toEqual([waiting]);
   });
 });
 

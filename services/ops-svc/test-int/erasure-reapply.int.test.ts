@@ -92,6 +92,8 @@ async function seedPerson(accountId: string, email: string): Promise<void> {
   await seedRow(c, 'review_image', { account_id: accountId, status: 'READY' });
   await seedRow(c, 'push_subscription', { account_id: accountId });
   await seedRow(c, 'notification_subscription', { account_id: accountId });
+  await seedRow(c, 'notification_inbox', { account_id: accountId });
+  await seedRow(c, 'notification_inbox', { id: uuidv7(fakeClock({ now: NOW - 400 * DAY })), created_at: ago(400) });
   const recipient = { status: 'PAID', fulfillment: 'DELIVERY', recipient_name: '홍길동', recipient_phone: '+821000000002', delivery_address: '서울시 어딘가 1' };
   for (const years of [1, 6]) {
     const orderId = uuidv7(clock);

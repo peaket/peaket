@@ -659,6 +659,13 @@
       "when": 1796000000103,
       "tag": "0103_retention_schema",
       "breakpoints": true
+    },
+    {
+      "idx": 104,
+      "version": "7",
+      "when": 1796000000104,
+      "tag": "0104_notification_inbox_erase",
+      "breakpoints": true
     }
   ]
 }

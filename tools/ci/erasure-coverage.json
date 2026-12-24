@@ -100,7 +100,6 @@
   "notDetected": {
     "identity-svc 계정 병합의 흡수 계정": "프로필 칸을 비우지만 탈퇴·보존 만료가 아니라 기록하지 않는다. 되살리면 병합도 사라져 사용자가 다시 병합한다",
     "inv-ingest 조사 저장소(ClickHouse)": "회차 파티션째 지우고 로그 줄만 남긴다. ops DB에 넣는 역할(ops_purge_writer)은 있으나 쓰는 코드가 없다",
-    "core-svc 문의(inquiry)": "지우는 일(inquiry-retention)은 법률 갈래가 만들었고 파기 기록을 넘겨받는 자리만 비어 있다. 합칠 때 inquiry 대상을 더해 잇는다",
-    "core-svc 알림함(notification_inbox)": "정본은 탈퇴하면 바로, 아니면 1년 뒤 지우라고 하지만 지우는 코드가 없다(docs/features/notify.md §7)"
+    "core-svc 문의(inquiry)": "지우는 일(inquiry-retention)은 법률 갈래가 만들었고 파기 기록을 넘겨받는 자리만 비어 있다. 합칠 때 inquiry 대상을 더해 잇는다"
   }
 }

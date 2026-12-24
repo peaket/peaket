@@ -73,10 +73,10 @@ describe('0062 알림함(실제 PostgreSQL)', () => {
       has_table_privilege('core_app', 'notification_inbox', 'INSERT') as app_insert,
       has_table_privilege('core_app', 'notification_inbox', 'DELETE') as app_delete,
       has_table_privilege('core_notify', 'notification_inbox', 'INSERT') as notify_insert`);
-    expect(grants[0]).toEqual({ app_select: true, app_update: true, app_insert: false, app_delete: false, notify_insert: true });
+    expect(grants[0]).toEqual({ app_select: true, app_update: true, app_insert: false, app_delete: true, notify_insert: true });
   });
 
-  test('N-T33 ① core_notify만 넣고 core_app은 읽기·읽음 표시만 하며, 논리 키는 하나다', async () => {
+  test('N-T33 ① core_notify만 넣고 core_app은 읽기·읽음 표시와 파기(0104)만 하며, 논리 키는 하나다', async () => {
     const account = randomUUID();
     const other = randomUUID();
     const notifyStore = new DrizzleNotificationInboxStore(notify);

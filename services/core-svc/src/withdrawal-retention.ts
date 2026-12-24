@@ -1,16 +1,19 @@
 // 탈퇴한 계정의 알림 정보 파기와, 굿즈 수령인·소명 본문의 분리 보관과 파기(FR-044, ADR-0555, docs/data.md §6).
-// - 탈퇴 사건을 받으면 푸시 구독과 알림 신청을 바로 지우고, 계정을 retention.withdrawn_account에 적는다.
+// - 탈퇴 사건을 받으면 푸시 구독·알림 신청·알림함을 바로 지우고, 계정을 retention.withdrawn_account에 적는다.
 // - 정비 일 withdrawal-separate(매일)가 그 계정의 끝난 굿즈 주문의 수령인 칸과 끝난 소명의 본문을 보존 전용 표로 옮긴다.
 //   배송 중이거나 판매자가 배송지를 볼 수 있는 동안(배송 완료 뒤 3개월, ADR-0531)은 옮기지 않는다. 결정을 기다리는 소명도 그대로 둔다.
-// - 기한이 지나면 지운다: 굿즈 수령인 5년, 소명 본문 처리 뒤 3년. 환불·분쟁·정산이 끝나지 않았거나 보전 표시(retention.record_hold)가 있으면 지우지 않는다.
+// - 알림함은 전달의 증거가 아니라서(소명 안내의 전달 기록은 fraud_appeal_notice와 이메일 원장에 있다, ADR-0558 결정 2) 진행 중인 일이 있어도 지운다.
+// - 기한이 지나면 지운다: 알림함 1년, 굿즈 수령인 5년, 소명 본문 처리 뒤 3년. 환불·분쟁·정산이 끝나지 않았거나 보전 표시(retention.record_hold)가 있으면 지우지 않는다.
 // shop·support·notify 세 모듈의 표를 함께 보므로 모듈 밖 조립에 둔다. 서비스 역할(core_app)로 돈다.
-import { type Clock, type Database, type DbTransaction, deleteInBatches, eraseAndRecord, type MaintenanceTask, type RetentionResult } from '@peaket/platform';
+import { type Clock, type Database, type DbTransaction, deleteInBatches, eraseAndRecord, type ErasureBasis, type MaintenanceTask, type RetentionResult, uuidLowerBound } from '@peaket/platform';
 import { sql, type SQL } from 'drizzle-orm';
 
 /** 한 트랜잭션에서 다루는 행 수 1,000 [가정] */
 export const RETENTION_BATCH = 1_000;
 export const MERCH_RECIPIENT_YEARS = 5;
 export const APPEAL_BODY_YEARS = 3;
+/** 알림함 보존 1년 [가정](docs/features/notify.md §4.11, ADR-0390) */
+export const INBOX_YEARS = 1;
 /** 탈퇴 직전의 액세스 토큰으로 늦게 켠 알림까지 지우려고 계정을 하루 [가정] 더 둔다 */
 const ACCOUNT_KEEP_MS = 24 * 60 * 60_000;
 
@@ -44,13 +47,14 @@ export class WithdrawalRetention {
     });
   }
 
-  /** 탈퇴한 뒤 늦게 켠 푸시 구독·알림 신청을 다시 지운다 */
+  /** 탈퇴한 뒤 늦게 생긴 푸시 구독·알림 신청·알림함을 다시 지운다 */
   eraseLateNotifications(limit: number): Promise<number> {
     return this.database.transaction(async (tx) => {
       const ids = idsOf(
         await tx.execute(sql`
           select w.account_id::text as id from retention.withdrawn_account w
           where exists (select 1 from push_subscription p where p.account_id = w.account_id) or exists (select 1 from notification_subscription n where n.account_id = w.account_id)
+            or exists (select 1 from notification_inbox i where i.account_id = w.account_id)
           limit ${limit}`),
       );
       if (ids.length > 0) await this.#eraseNotifications(tx, ids);
@@ -104,6 +108,16 @@ export class WithdrawalRetention {
     });
   }
 
+  /** 만든 지 1년이 지난 알림함 항목. ID가 시간순이라 1년 앞의 ID까지만 훑고(이틀 넉넉히), 날짜는 created_at이 정한다 */
+  purgeInbox(limit: number): Promise<number> {
+    const boundary = new Date(this.clock.now());
+    boundary.setUTCFullYear(boundary.getUTCFullYear() - INBOX_YEARS);
+    return this.#batch('notification-inbox-expired', 'RETENTION_EXPIRED', sql`
+      select o.id::text as id from notification_inbox o
+      where o.id < ${uuidLowerBound(boundary.getTime() + 2 * 24 * 60 * 60_000)}::uuid and ${this.#passed(sql`o.created_at`, INBOX_YEARS)}
+      order by o.id limit ${limit} for update of o skip locked`);
+  }
+
   /** 고르고, 잠그고, 잠근 뒤 조건을 다시 본다: 고르는 사이에 표시가 붙거나 환불이 시작된 행은 지우지 않는다 */
   #purge(target: string, limit: number, q: { table: SQL; candidates: SQL; due: SQL }): Promise<number> {
     return this.database.transaction(async (tx) => {
@@ -115,7 +129,7 @@ export class WithdrawalRetention {
     });
   }
 
-  #batch(target: string, basis: 'WITHDRAWAL', select: SQL): Promise<number> {
+  #batch(target: string, basis: ErasureBasis, select: SQL): Promise<number> {
     return this.database.transaction(async (tx) => {
       const ids = idsOf(await tx.execute(select));
       if (ids.length > 0) await eraseAndRecord(tx, this.clock, { service: 'core-svc', target, basis, refs: ids, erasedAt: this.clock.now() });
@@ -125,7 +139,7 @@ export class WithdrawalRetention {
 
   async #eraseNotifications(tx: DbTransaction, accountIds: readonly string[]): Promise<void> {
     // 지울 것이 없어도 적는다: 탈퇴 전에 스스로 끈 알림이 백업에는 있을 수 있다(ADR-0555)
-    for (const target of ['push-subscription', 'notification-subscription']) {
+    for (const target of ['push-subscription', 'notification-subscription', 'notification-inbox']) {
       await eraseAndRecord(tx, this.clock, { service: 'core-svc', target, basis: 'WITHDRAWAL', refs: accountIds, erasedAt: this.clock.now() });
     }
   }
@@ -164,6 +178,7 @@ export function withdrawalRetentionTasks(database: Database, clock: Clock): Main
         return { late: late.deleted, recipients: recipients.deleted, appeals: appeals.deleted, forgotten: done ? await store.forgetSeparated() : 0 };
       },
     },
+    purge('notification-inbox-retention', (n) => store.purgeInbox(n)),
     purge('merch-recipient-retention', (n) => store.purgeRecipients(n)),
     purge('appeal-body-retention', (n) => store.purgeAppeals(n)),
   ];
