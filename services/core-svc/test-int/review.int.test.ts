@@ -161,7 +161,7 @@ describe('review PostgreSQL [BAT-585]', () => {
     const show = async (day: number, performers: string[]) => {
       const s = await seed();
       await admin.pool.query('update production set title = $2 where id = $1', [s.productionId, `공연 ${s.productionId}`]);
-      await admin.pool.query('update event set starts_at = $2, ends_at = $3 where id = $1', [s.eventId, `2025-03-${day}T10:00:00Z`, `2025-03-${day}T12:00:00Z`]);
+      await admin.pool.query('update event set starts_at = $2, ends_at = $3 where id = $1', [s.eventId, `2026-03-${day}T10:00:00Z`, `2026-03-${day}T12:00:00Z`]);
       for (const p of performers) await admin.db.insert(productionArtist).values({ productionId: s.productionId, artistId: p, sortOrder: 0 });
       eligibility.set(author, s.eventId, { eligible: true, basisOrderId: randomUUID() });
       return JSON.parse((await postReview(s.eventId, author, { rating: 5, body: `출연자 대조 시험 후기 ${s.eventId}` })).payload).reviewId as string;
