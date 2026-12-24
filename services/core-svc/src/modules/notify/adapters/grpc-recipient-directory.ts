@@ -5,11 +5,13 @@ import * as protoLoader from '@grpc/proto-loader';
 import { identityV1Identity } from '@peaket/contracts/proto';
 import { createGrpcClient, type GrpcLbProfile } from '@peaket/platform';
 import { hostPort } from '../../catalog/index.js';
-import type { Recipient, RecipientDirectory } from '../domain/fan-notify-ports.js';
+import type { AdConsentDirectory, Recipient, RecipientDirectory } from '../domain/fan-notify-ports.js';
 
 const OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
 // 발송 한 조각이 받는 사람 조회에 매달리지 않게 500ms에서 끊는다. 이 조회가 늦으면 알림 전체가 늦어진다.
 const DEADLINE_MS = 500;
+/** 수신 거부 쓰기의 데드라인 [가정]. 사람이 한 번 누르는 요청이라 묶음 조회보다 길게 기다린다 */
+const AD_WITHDRAW_DEADLINE_MS = 1_000;
 // proto의 enum 글자를 도메인 상태로 옮긴다. 표에 없는 값은 NOT_FOUND로 본다(모르는 상태로 보내지 않는다).
 const STATUS: Record<string, Recipient['status']> = {
   RECIPIENT_STATUS_ACTIVE: 'ACTIVE',
@@ -60,9 +62,42 @@ export class GrpcRecipientDirectory implements RecipientDirectory {
         status: STATUS[String(r.status)] ?? 'NOT_FOUND',
         verified: r.verified === true,
         locale: typeof r.locale === 'string' && r.locale ? r.locale : 'ko',
+        adConsent: r.ad_consent === true,
         ...(includeEmail ? { email: typeof r.email === 'string' && r.email ? r.email : null } : {}),
         ...(includePhone ? { phone: typeof r.phone === 'string' && r.phone ? r.phone : null } : {}),
       };
+    });
+  }
+
+  close(): void {
+    this.#client.close();
+  }
+}
+
+/** 광고 수신 거부를 identity의 동의 기록에 반영한다. 실패하면 던진다(처리하지 못한 거부를 처리했다고 답하지 않는다) */
+export class GrpcAdConsentDirectory implements AdConsentDirectory {
+  readonly #client: grpc.Client & { WithdrawAdConsent: Unary };
+
+  constructor(address: string, profile: GrpcLbProfile = 'service', o: { readonly internalToken?: string } = {}) {
+    const def = protoLoader.fromJSON(identityV1Identity as Parameters<typeof protoLoader.fromJSON>[0], OPTIONS);
+    const pkg = (grpc.loadPackageDefinition(def) as unknown as { peaket: { identity: { v1: Record<string, unknown> } } }).peaket.identity.v1;
+    const { host, port } = hostPort(address, 'PEAKET_IDENTITY_GRPC_URL');
+    this.#client = createGrpcClient(pkg.AdConsentService as grpc.ServiceClientConstructor, {
+      host,
+      port,
+      profile,
+      dependency: 'identity-svc',
+      timeoutCapMs: AD_WITHDRAW_DEADLINE_MS,
+      caller: 'core-svc',
+      ...(o.internalToken ? { internalToken: o.internalToken } : {}),
+    }) as unknown as grpc.Client & { WithdrawAdConsent: Unary };
+  }
+
+  async withdraw(accountId: string): Promise<void> {
+    await new Promise<void>((resolve, reject) => {
+      this.#client.WithdrawAdConsent({ account_id: accountId }, new grpc.Metadata(), { deadline: Date.now() + AD_WITHDRAW_DEADLINE_MS }, (e) =>
+        e ? reject(new Error(`identity 광고 수신 거부 실패: ${grpc.status[e.code] ?? String(e.code)}`)) : resolve(),
+      );
     });
   }
 

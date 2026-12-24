@@ -183,6 +183,8 @@ const GRPC = {
     'peaket.identity.v1.MemberCodeService': ['core-svc', 'ticket-svc'],
     // 파트너 홈 할 일 카드의 미수락 스태프 초대 수: core-svc만(identity/v1/partner_todo.proto 머리 주석, ADR-0506 결정 1, F-07-12-todo)
     'peaket.identity.v1.PartnerTodoQueryService': ['core-svc'],
+    // 광고 알림의 로그인 없는 수신 거부: core-svc만(identity.proto AdConsentService 주석, docs/features/notify.md §7.4)
+    'peaket.identity.v1.AdConsentService': ['core-svc'],
     // 받는 사람 묶음은 알림 발송 워커, 휴대폰 찾기는 양도(ticket-svc), 닉네임은 양도와 후기(core-svc)(docs/api/proto/README.md §3, ADR-0402 결정 2)
     'peaket.identity.v1.RecipientQueryService': { BatchGetRecipients: ['core-notify-sender', 'core-svc', 'purchase-svc'], ResolvePhone: ['ticket-svc'], BatchGetNicknames: ['ticket-svc', 'core-svc'] },
     'peaket.identity.v1.RestrictedCiHoldService': ['ops-svc'],
@@ -1343,6 +1345,7 @@ const T3_NEW = [
   ['identity-svc', 'peaket.identity.v1.MemberCodeService', null, ['core-svc', 'ticket-svc']],
   ['identity-svc', 'peaket.identity.v1.ReverificationCheckService', 'CheckReverification', ['queue-svc']],
   ['identity-svc', 'peaket.identity.v1.ReverificationCheckService', 'VerifyBoothReverification', ['ticket-svc']],
+  ['identity-svc', 'peaket.identity.v1.AdConsentService', null, ['core-svc']],
   // 주문 연락처 채우기(core-svc 굿즈·purchase-svc 티켓, ADR-0503)
   ['identity-svc', 'peaket.identity.v1.RecipientQueryService', 'BatchGetRecipients', ['core-notify-sender', 'core-svc', 'purchase-svc']],
   ['identity-svc', 'peaket.identity.v1.RecipientQueryService', 'ResolvePhone', ['ticket-svc']],

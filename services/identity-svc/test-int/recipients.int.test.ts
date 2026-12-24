@@ -6,6 +6,8 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateIdentity } from '../scripts/migrate.mjs';
 import { DrizzleSessionStore } from '../src/modules/session/adapters/db/drizzle-session-store.js';
 import { GetRecipients } from '../src/modules/session/application/get-recipients.js';
+import { WithdrawAdConsent } from '../src/modules/session/application/withdraw-ad-consent.js';
+import { CONSENT_NOTICE_VERSIONS } from '../src/modules/session/domain/signup.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
 const NOW = Date.parse('2026-11-22T00:00:00.000Z');
@@ -46,5 +48,23 @@ describe('BAT-455 받는 사람 묶음 조회', () => {
 
     const without = await new GetRecipients(store).run({ accountIds: [a], includeEmail: false });
     expect(without[0]!.email).toBeUndefined();
+  });
+
+  test('N-T24 ⑤ 실제 DB에서 지금 판의 광고 동의 둘이 모두 있을 때만 adConsent가 참이고, 수신 거부는 그 계정의 둘을 모두 지운다', async () => {
+    const [a, other] = [randomUUID(), randomUUID()];
+    for (const [i, id] of [a, other].entries()) await store.transaction((tx) => tx.createAccount({ id, email: `ad${i}@example.com`, emailVerified: true }, NOW));
+    const consentOf = async () => (await new GetRecipients(store).run({ accountIds: [a, other], includeEmail: false })).map((r) => r.adConsent);
+    const save = (accountId: string, kind: 'MARKETING' | 'MARKETING_USE', noticeVersion: string) => store.transaction((tx) => tx.saveConsent({ accountId, kind, noticeVersion, channels: null, now: NOW }));
+    await save(a, 'MARKETING', '2026-11-01');
+    await save(a, 'MARKETING_USE', CONSENT_NOTICE_VERSIONS.MARKETING_USE);
+    expect(await consentOf()).toEqual([false, false]);
+    await save(a, 'MARKETING', CONSENT_NOTICE_VERSIONS.MARKETING);
+    for (const kind of ['MARKETING', 'MARKETING_USE'] as const) await save(other, kind, CONSENT_NOTICE_VERSIONS[kind]);
+    expect(await consentOf()).toEqual([true, true]);
+    const withdraw = new WithdrawAdConsent(store);
+    await withdraw.run(a);
+    await withdraw.run(a);
+    expect(await consentOf()).toEqual([false, true]);
+    expect((await db.pool.query('select 1 from consent where account_id = $1', [a])).rows).toHaveLength(0);
   });
 });

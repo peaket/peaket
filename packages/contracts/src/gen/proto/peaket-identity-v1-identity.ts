@@ -701,6 +701,10 @@ export const identityV1Identity: Record<string, unknown> = {
                     "phone": {
                       "type": "string",
                       "id": 6
+                    },
+                    "ad_consent": {
+                      "type": "bool",
+                      "id": 7
                     }
                   }
                 },
@@ -712,6 +716,25 @@ export const identityV1Identity: Record<string, unknown> = {
                       "id": 1
                     }
                   }
+                },
+                "AdConsentService": {
+                  "methods": {
+                    "WithdrawAdConsent": {
+                      "requestType": "WithdrawAdConsentRequest",
+                      "responseType": "WithdrawAdConsentResponse"
+                    }
+                  }
+                },
+                "WithdrawAdConsentRequest": {
+                  "fields": {
+                    "account_id": {
+                      "type": "string",
+                      "id": 1
+                    }
+                  }
+                },
+                "WithdrawAdConsentResponse": {
+                  "fields": {}
                 },
                 "ResolvePhoneRequest": {
                   "fields": {

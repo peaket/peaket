@@ -1,6 +1,7 @@
 // 메모리 저장소(시험·로컬 시제품용). PostgreSQL 저장소와 같은 규칙을 지킨다: 트랜잭션은 한 번에 하나씩 돌고(직렬),
 // 실패하면 그 트랜잭션의 변경을 모두 되돌린다. 세션 종료 사건은 Outbox 대신 목록에 모은다.
 import { randomUUID } from 'node:crypto';
+import { CONSENT_NOTICE_VERSIONS } from '../domain/signup.js';
 import { CONTROL_TOPICS, type OutboxMessage, uuidv7 } from '@peaket/platform';
 import type { AccountRow, ContactKind, CreateKeyRecord, InvestigationRefsRow, NewSession, ProfileRow, RefreshRow, SessionRow, SessionStore, SessionTx, SignupRecord, SignupState } from '../domain/ports.js';
 import { nextRefPrev } from '../domain/inv-ref.js';
@@ -121,12 +122,13 @@ export class MemorySessionStore implements SessionStore {
   async recipientsOf(accountIds: readonly string[], includeEmail: boolean, includePhone = false): Promise<import('../domain/ports.js').RecipientRow[]> {
     return accountIds.map((accountId) => {
       const a = this.#state.accounts.get(accountId);
-      if (!a) return { accountId, status: 'NOT_FOUND', verified: false, locale: 'ko', ...(includeEmail ? { email: null } : {}), ...(includePhone ? { phone: null } : {}) };
+      if (!a) return { accountId, status: 'NOT_FOUND', verified: false, locale: 'ko', adConsent: false, ...(includeEmail ? { email: null } : {}), ...(includePhone ? { phone: null } : {}) };
       return {
         accountId,
         status: a.status,
         verified: a.verified === true,
         locale: a.locale ?? 'ko',
+        adConsent: a.status === 'ACTIVE' && (['MARKETING', 'MARKETING_USE'] as const).every((kind) => this.consentsOf(accountId).some((c) => c.kind === kind && c.noticeVersion === CONSENT_NOTICE_VERSIONS[kind])),
         ...(includeEmail ? { email: a.status === 'MERGED' || a.status === 'DELETED' ? null : a.email } : {}),
         ...(includePhone ? { phone: a.status === 'MERGED' || a.status === 'DELETED' ? null : (a.phone ?? null) } : {}),
       };

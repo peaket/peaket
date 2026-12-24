@@ -27,6 +27,6 @@ export class GetRecipients {
     const unique = [...new Set(input.accountIds.map((id) => id.toLowerCase()))];
     const rows = await this.store.recipientsOf(unique, input.includeEmail, input.includePhone);
     const byId = new Map(rows.map((r) => [r.accountId, r]));
-    return input.accountIds.map((id) => byId.get(id.toLowerCase()) ?? { accountId: id, status: 'NOT_FOUND', verified: false, locale: 'ko', ...(input.includeEmail ? { email: null } : {}) });
+    return input.accountIds.map((id) => byId.get(id.toLowerCase()) ?? { accountId: id, status: 'NOT_FOUND', verified: false, locale: 'ko', adConsent: false, ...(input.includeEmail ? { email: null } : {}) });
   }
 }

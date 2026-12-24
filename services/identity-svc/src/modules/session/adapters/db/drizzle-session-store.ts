@@ -240,18 +240,21 @@ export class DrizzleSessionStore implements SessionStore {
         phone: account.phone,
         locale: account.locale,
         verified: sql<boolean>`exists (select 1 from identity_verification v where v.account_id = ${account.id})`,
+        adConsent: sql<boolean>`exists (select 1 from consent c where c.account_id = ${account.id} and c.kind = 'MARKETING' and c.notice_version = ${CONSENT_NOTICE_VERSIONS.MARKETING})
+          and exists (select 1 from consent c where c.account_id = ${account.id} and c.kind = 'MARKETING_USE' and c.notice_version = ${CONSENT_NOTICE_VERSIONS.MARKETING_USE})`,
       })
       .from(account)
       .where(inArray(account.id, ids));
     const byId = new Map(rows.map((r) => [r.id, r]));
     return accountIds.map((accountId) => {
       const r = byId.get(accountId);
-      if (!r) return { accountId, status: 'NOT_FOUND' as const, verified: false, locale: 'ko', ...(includeEmail ? { email: null } : {}), ...(includePhone ? { phone: null } : {}) };
+      if (!r) return { accountId, status: 'NOT_FOUND' as const, verified: false, locale: 'ko', adConsent: false, ...(includeEmail ? { email: null } : {}), ...(includePhone ? { phone: null } : {}) };
       return {
         accountId,
         status: r.status as RecipientRow['status'],
         verified: r.verified === true,
         locale: r.locale || 'ko',
+        adConsent: r.status === 'ACTIVE' && r.adConsent === true,
         ...(includeEmail ? { email: r.status === 'MERGED' || r.status === 'DELETED' ? null : r.email } : {}),
         ...(includePhone ? { phone: r.status === 'MERGED' || r.status === 'DELETED' ? null : r.phone } : {}),
       };

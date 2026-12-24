@@ -28,6 +28,8 @@ export interface RecipientRow {
   locale: string;
   email?: string | null;
   phone?: string | null;
+  /** 광고성 정보 수신 동의(MARKETING)와 광고에 개인정보를 쓰는 동의(MARKETING_USE)가 둘 다 지금 판으로 있는가(ADR-0550). 옛 문구의 판은 세지 않는다 */
+  adConsent: boolean;
 }
 
 export interface SessionRow {

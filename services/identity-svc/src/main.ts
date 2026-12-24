@@ -26,6 +26,8 @@ import {
   investigationRefHandlers,
   scannerSessionCheckHandlers,
   recipientQueryHandlers,
+  adConsentHandlers,
+  WithdrawAdConsent,
   InvRefKeyRing,
   phoneContactRefs,
   deviceRefsOf,
@@ -386,6 +388,15 @@ const grpc = await startGrpcServer({
           resolveNicknames: (ids) => memberCodes.resolveNicknames(ids),
         },
         (method, err) => service.logger.error({ err, method }, 'RecipientQueryService 처리 실패'),
+        { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
+      ),
+    },
+    // 광고 알림의 로그인 없는 수신 거부(core-svc만, notify §7.4)
+    {
+      definition: identityPackage().AdConsentService.service,
+      handlers: adConsentHandlers(
+        service.app.get(WithdrawAdConsent),
+        (method, err) => service.logger.error({ err, method }, 'AdConsentService 처리 실패'),
         { ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
       ),
     },

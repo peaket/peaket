@@ -476,12 +476,28 @@ message Recipient {
   string email = 5;
   // include_phone이 true이고 병합·탈퇴 계정이 아닐 때만 채운다(문자 대체·월렛 안내)
   string phone = 6;
+  // 지금 판의 광고성 정보 수신 동의(consent MARKETING)와 광고에 개인정보를 쓰는 동의(MARKETING_USE)가 둘 다 있으면 true.
+  // 광고는 보내기 직전에 이 값이 true일 때만 보낸다(정보통신망법 §50①·②, 개인정보 보호법 §22①7호, docs/features/notify.md §7.2, ADR-0550).
+  bool ad_consent = 7;
 }
 
 message BatchGetRecipientsResponse {
   // 요청한 계정 ID마다 한 줄, 요청 순서대로
   repeated Recipient recipients = 1;
 }
+
+// 부르는 쪽: core-svc(광고 알림의 로그인 없는 수신 거부, POST /v1/subscription-opt-outs/{optOutToken}, docs/features/notify.md §7.4).
+// 광고 토큰의 서명은 core-svc가 확인한 뒤 부른다(ADR-0550).
+service AdConsentService {
+  // 그 계정의 광고 동의 둘(MARKETING, MARKETING_USE)을 판과 상관없이 모두 지운다. 동의나 계정이 없어도 성공이다(멱등).
+  rpc WithdrawAdConsent(WithdrawAdConsentRequest) returns (WithdrawAdConsentResponse);
+}
+
+message WithdrawAdConsentRequest {
+  string account_id = 1;
+}
+
+message WithdrawAdConsentResponse {}
 
 // ---- F-05-11 양도 받는 사람(휴대폰·닉네임) ----
 

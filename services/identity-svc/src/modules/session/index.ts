@@ -100,6 +100,8 @@ export { GetInvestigationRefs } from './application/get-investigation-refs.js';
 export { contactRefHandlers, investigationRefHandlers } from './inbound/session.grpc.js';
 export { PromSessionSignals } from './adapters/prom-session-signals.js';
 export { GetRecipients } from './application/get-recipients.js';
+export { WithdrawAdConsent } from './application/withdraw-ad-consent.js';
+export { adConsentHandlers } from './inbound/ad-consent.grpc.js';
 export { recipientQueryHandlers } from './inbound/recipient-query.grpc.js';
 export { memberCodeHandlers, RESOLVE_MEMBER_CODES_MAX, type MemberCodeResolver } from './inbound/member-code.grpc.js';
 export { identityPartnerTodoPackage, partnerTodoQueryHandlers } from './inbound/partner-todo.grpc.js';

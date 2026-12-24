@@ -38,7 +38,7 @@ import { FakeMailTransport, FakePushTransport, FakeSmsTransport, unavailableMail
 import { pushTransportFromEnv } from './adapters/file-push-transport.js';
 import { MemoryAbsorbedNoticeInbox } from './application/absorbed-notices.js';
 import { HttpsPushTransport } from './adapters/https-push-transport.js';
-import { GrpcRecipientDirectory, unavailableRecipients } from './adapters/grpc-recipient-directory.js';
+import { GrpcAdConsentDirectory, GrpcRecipientDirectory, unavailableRecipients } from './adapters/grpc-recipient-directory.js';
 import { assertTestAllowlistForRealProviders, mailProviderConfigFromEnv, mailTransportFromEnv, optOutKeyFromEnv, publicApiOriginFromEnv, publicOriginFromEnv, smsProviderConfigFromEnv, smsTransportFromEnv, subscriptionSmsFromEnv, solapiTemplateRejectCodesFromEnv, solapiTemplateTransportFromEnv, topicKeyFromEnv, vapidFromEnv } from './adapters/config.js';
 import { NotifyWorkerMetrics, ProviderEvents, ProviderEventsMetrics, type ProviderEventsWiring } from './application/provider-events.js';
 import { ProviderEventsController } from './inbound/provider-events.controller.js';
@@ -191,8 +191,8 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
   const sms = o.wiring?.sms ?? smsTransportFromEnv(env) ?? (o.storage === 'memory' ? new FakeSmsTransport() : unavailableSms);
   const absorbedNotices = o.wiring?.absorbedNotices ?? new MemoryAbsorbedNoticeInbox();
   const recipients = o.wiring?.recipients ?? (env.PEAKET_IDENTITY_GRPC_URL ? new GrpcRecipientDirectory(env.PEAKET_IDENTITY_GRPC_URL, 'service', { ...(env.PEAKET_INTERNAL_GRPC_TOKEN ? { internalToken: env.PEAKET_INTERNAL_GRPC_TOKEN } : {}) }) : unavailableRecipients);
-  // identity의 동의 지우기 경로가 아직 없다. 연결하기 전에는 거부를 처리했다고 답하지 않고, 광고도 나가지 않는다(notify §7.2)
-  const adConsents = o.wiring?.adConsents ?? unavailableAdConsents;
+  // 광고 수신 거부는 identity의 동의를 지운다(AdConsentService). 주소가 없으면 거부를 처리했다고 답하지 않는다(notify §7.4)
+  const adConsents = o.wiring?.adConsents ?? (env.PEAKET_IDENTITY_GRPC_URL ? new GrpcAdConsentDirectory(env.PEAKET_IDENTITY_GRPC_URL, 'service', { ...(env.PEAKET_INTERNAL_GRPC_TOKEN ? { internalToken: env.PEAKET_INTERNAL_GRPC_TOKEN } : {}) }) : unavailableAdConsents);
   const optOutKey = o.wiring?.optOutKey ?? optOutKeyFromEnv(env);
   const vapid = o.wiring?.vapid ?? vapidFromEnv(env);
   const lookup = o.wiring?.lookup ?? dnsLookup;

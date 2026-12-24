@@ -335,6 +335,14 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/core/sa/core-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.identity.v1.AdConsentService/*
+    - from:
+        - source:
+            principals:
               - cluster.local/ns/core/sa/ops-svc
       to:
         - operation:

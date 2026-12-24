@@ -24,6 +24,7 @@ import { LOGIN_RISK, type LoginRisk, ACCOUNT_CLOSURE, DEVICE_REFS, type DeviceRe
 import { AccountController, ProvidersController } from './inbound/account.controller.js';
 import { ListProviders } from './application/list-providers.js';
 import { GetRecipients } from './application/get-recipients.js';
+import { WithdrawAdConsent } from './application/withdraw-ad-consent.js';
 import { AddProvider } from './application/add-provider.js';
 import { UnlinkProvider } from './application/unlink-provider.js';
 import { ConfirmMerge } from './application/confirm-merge.js';
@@ -204,6 +205,7 @@ export class SessionModule {
         IssueReauthToken,
         GetVerificationStatus,
         GetRecipients,
+        WithdrawAdConsent,
         RefreshSession,
         WithdrawAccount,
         RetryPendingWithdrawals,
@@ -240,7 +242,7 @@ export class SessionModule {
         { provide: PUBLIC_KEYS, useValue: o.keys },
         { provide: COOKIE_DOMAIN, useValue: o.cookieDomain },
       ],
-      exports: [CreateSession, GetLinkProposal, SeparateAccount, AddProvider, UnlinkProvider, SetAccountHold, ComputeContactRef, GetInvestigationRefs, BackfillContactRefs, EndSession, IssueReauthToken, GetVerificationStatus, GetRecipients, RefreshSession, WithdrawAccount, RetryPendingWithdrawals, FinishWithdrawals, CheckScannerSession, TerminateScannerSessions, ACCOUNT_CLOSURE],
+      exports: [CreateSession, GetLinkProposal, SeparateAccount, AddProvider, UnlinkProvider, SetAccountHold, ComputeContactRef, GetInvestigationRefs, BackfillContactRefs, EndSession, IssueReauthToken, GetVerificationStatus, GetRecipients, WithdrawAdConsent, RefreshSession, WithdrawAccount, RetryPendingWithdrawals, FinishWithdrawals, CheckScannerSession, TerminateScannerSessions, ACCOUNT_CLOSURE],
     };
   }
 }
