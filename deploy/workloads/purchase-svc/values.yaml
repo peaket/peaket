@@ -14,6 +14,15 @@ secretEnvFrom: purchase-svc-secrets
 
 managementPort: 9464
 
+# 안쪽 서비스 주소. 최상위 env는 서비스 파드와 릴레이 파드가 함께 받고, 환경 값(deploy/envs/<환경>)이 같은 이름으로 덮는다.
+# 판매 설정 사본, 결제 승인·취소, 발권·표 취소(셋은 local·ci·demo 밖에서 없으면 시작하지 않는다), 본인확인 재확인, CS 처리함
+env:
+  PEAKET_CORE_HTTP_URL: http://core-svc.core.svc.cluster.local:8080
+  PEAKET_PAYMENT_GRPC_ADDR: payment-svc-grpc:50051
+  PEAKET_TICKET_GRPC_ADDR: ticket-svc-grpc.ticket.svc.cluster.local:50052
+  PEAKET_IDENTITY_GRPC_ADDR: identity-svc-grpc.core.svc.cluster.local:50051
+  PEAKET_OPS_HTTP_URL: http://ops-svc.core.svc.cluster.local:8080
+
 service:
   # 핫패스: 온디맨드 노드에 둔다(karpenter.sh/capacity-type: on-demand [가정, BAT-076 NodePool 라벨과 맞춘다], ADR-0102 결정 3)
   nodeSelector:
@@ -27,6 +36,8 @@ service:
     port: 50061
   env:
     PEAKET_PURCHASE_CONTROL_GRPC_PORT: "50061"
+    # 업무 gRPC를 여는 포트. 없으면 gRPC를 열지 않아 탈퇴 확인·입장 한도 확인처럼 부르는 쪽이 모두 실패한다
+    PEAKET_GRPC_PORT: "50051"
     PEAKET_ADMISSION_JWKS_URL: http://queue-svc.queue.svc.cluster.local:8080/internal/jwks/admission.json
     PEAKET_ADMISSION_ISSUER: https://queue.peaket.example
     PEAKET_SEATMAP_DIR: /etc/peaket/seatmaps

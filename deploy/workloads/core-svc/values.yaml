@@ -7,6 +7,16 @@ managementPort: 9464
 # DB 주소·내부 토큰·로그 가명 키 같은 공통 비밀은 아직 배선되지 않았다(F-09-2 몫). 첫 운영 쪽 배포 전에 이어야 core-svc가 뜬다
 secretEnvFrom: core-svc-secrets
 
+# 안쪽 서비스 주소. 최상위 env는 서비스 파드와 릴레이 파드가 함께 받고, 환경 값(deploy/envs/<환경>)이 같은 이름으로 덮는다.
+# 지급대행 등록(PAYMENT_HTTP)과 팬 재인증 공개키(FAN_JWKS)는 local·ci 밖에서 없으면 시작하지 않는다. 나머지는 없으면 그 기능이 503이나 대기로 닫힌다
+env:
+  PEAKET_PAYMENT_HTTP_URL: http://payment-svc.purchase.svc.cluster.local:8080
+  PEAKET_PURCHASE_HTTP_URL: http://purchase-svc.purchase.svc.cluster.local:8080
+  PEAKET_OPS_HTTP_URL: http://ops-svc.core.svc.cluster.local:8080
+  PEAKET_IDENTITY_FAN_JWKS_URL: http://identity-svc.core.svc.cluster.local:8080/internal/jwks/fan.json
+  PEAKET_IDENTITY_ISSUER: https://identity.peaket.example
+  PEAKET_PURCHASE_GRPC_ADDR: purchase-svc-grpc.purchase.svc.cluster.local:50051
+
 service:
   enabled: true
   replicas: 1

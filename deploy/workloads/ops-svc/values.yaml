@@ -20,6 +20,17 @@ evidence:
 
 managementPort: 9464
 
+# 안쪽 서비스 주소. 최상위 env는 서비스 파드와 릴레이 파드가 함께 받고, 환경 값(deploy/envs/<환경>)이 같은 이름으로 덮는다.
+# 판매 멈춤·재개와 재승인 뒤 중지 표시 풀기, 관제 스캐너 기기와 표 회수. 없으면 그 명령이 503이거나 경로를 열지 않는다
+env:
+  PEAKET_QUEUE_HTTP_URL: http://queue-svc.queue.svc.cluster.local:8080
+  PEAKET_TICKET_GRPC_URL: ticket-svc-grpc.ticket.svc.cluster.local:50052
+  # 회차 취소 환불·명령 12(결제사 바꾸기)·수사기관 자료 추출, 관제 화면과 자동 판정이 읽는 지표
+  PEAKET_PURCHASE_GRPC_ADDR: purchase-svc-grpc.purchase.svc.cluster.local:50051
+  PEAKET_PAYMENT_GRPC_ADDR: payment-svc-grpc.purchase.svc.cluster.local:50051
+  PEAKET_PROMETHEUS_URL: http://prometheus.observability.svc:9090
+  PEAKET_IDENTITY_ISSUER: https://identity.peaket.example
+
 service:
   # 관제·시스템 풀(ADR-0102 결정 3, docs/devops.md §5.2 네임스페이스 지도). 확장·제어 길이 서비스보다 먼저 뜬다
   priorityClassName: peaket-control

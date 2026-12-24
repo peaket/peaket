@@ -1,0 +1,108 @@
+# 서비스가 읽지만 배포 값(values.yaml)에는 없는 환경 값과 그 까닭. deploy/workloads/test/start-env.test.mjs가 서비스 원본과 견준다.
+# 배포를 준비하는 사람은 이 목록으로 무엇을 어디에 넣어야 하는지 본다.
+# - secret: 비밀이라 Secret(secretEnvFrom)으로만 받는다. 값은 docs/security/secrets-and-keys.md의 절차로 넣는다.
+# - environment: 환경마다 달라 deploy/envs/<환경>/<서비스>.yaml이 넣는다. 그 파일이 생기면 시험이 빠짐을 본다.
+# - gap: 배포하려면 먼저 정하거나 만들어야 한다. 지금 이대로는 그 서비스가 뜨지 않거나 기능이 닫힌다.
+# - optional: 없어도 되는 값이다. 없을 때 무엇이 되는지 적는다.
+services:
+  admission-ctrl:
+    secret:
+      PEAKET_QUEUE_REDIS_CLUSTER_URLS: 대기열 Redis 주소(둘 가운데 하나)
+      PEAKET_QUEUE_REDIS_URL: 대기열 Redis 주소(둘 가운데 하나)
+    environment:
+      PEAKET_QUEUE_FILES_BUCKET: 묶음 결과 파일 버킷
+  core-svc:
+    secret:
+      PEAKET_DATABASE_URL: core DB 앱 역할 주소
+      PEAKET_NOTIFY_DATABASE_URL: core_notify 역할 주소
+      PEAKET_OPS_DATABASE_URL: core_ops 역할 주소
+      PEAKET_PARTNER_DATABASE_URL: core_partner 역할 주소
+      PEAKET_SEARCH_DATABASE_URL: core_search 역할 주소
+      PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰
+    environment:
+      PEAKET_IMAGE_BASE_URL: 이미지 출처(운영 https://img.<도메인>)
+    gap:
+      PEAKET_IMAGE_GRPC_URL: 없으면 시작하지 않는다. image-worker는 출시 배포에서 뺐다(ADR-0386)
+      PEAKET_SEATMAP_GRPC_URL: 없으면 시작하지 않는다. seatmap-worker의 배포 값이 아직 없다
+      PEAKET_PUBLIC_FILE_DIR: 없으면 시작하지 않는다. 팬 좌석맵 파일을 S3에 두는 어댑터가 아직 없다
+      PEAKET_IMAGE_STORE_DIR: PEAKET_IMAGE_BUCKET이 없을 때만 필요하다. 운영은 버킷을 넣는다
+    optional:
+      PEAKET_NOTIFY_SENDER_MODE: 시험용 가짜 발송 스위치. 운영에서 켜면 시작하지 않는다
+      PEAKET_WEB_INTERNAL_URL: 홈 캐시 무효화. 메시 허용 표에 core-svc → web을 더하는 결정을 기다린다
+  evidence-collector:
+    environment:
+      PEAKET_DIAG_BUCKET: 진단 증거 버킷(차트가 evidence 값으로 넣는다)
+  identity-svc:
+    secret:
+      PEAKET_DATABASE_URL: identity DB 앱 역할 주소
+      PEAKET_IDENTITY_REDIS_URL: 세션·캐시 Redis 주소
+      PEAKET_ADMIN_PEPPER_KMS_KEYS: 관리 비밀번호 후추 KMS 키
+      PEAKET_ADMIN_TOTP_KMS_KEY: 관리 OTP 시드 KMS 키
+    optional:
+      PEAKET_PURCHASE_HTTP_URL: 14세 미만 가입 취소 때 주문 확인. 메시 허용 표에 identity-svc → purchase-svc REST를 더하는 결정을 기다린다
+  ops-svc:
+    secret:
+      PEAKET_ALERT_WEBHOOK_TOKEN: Alertmanager 웹훅 토큰
+      PEAKET_DATABASE_URL: ops DB 앱 역할 주소
+      PEAKET_PARTNER_DATABASE_URL: ops_partner 역할 주소
+      PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD: 봇 표본 적재 작업자(ops-svc-bot-sample)만 읽는다
+    environment:
+      PEAKET_HOLIDAY_CALENDAR_FILE: 공휴일 달력 파일 자리(ConfigMap 마운트와 함께 넣는다)
+    optional:
+      PEAKET_SCHEMA_REGISTRY_URL: 봇 표본 적재 작업자(ops-svc-bot-sample)만 읽는다
+  payment-svc:
+    secret:
+      PEAKET_DATABASE_URL: payment DB 앱 역할 주소
+      PEAKET_PG_TOSS_SECRET_KEY: 토스 시크릿 키(없으면 시작하지 않는다)
+      PEAKET_PG_PORTONE_SECRET: 포트원을 켤 때만
+      PEAKET_PG_SIM_SECRET_KEY: 결제사 흉내를 쓰는 환경만
+      PEAKET_PAYOUT_PORTONE_CONTRACT_ID: 포트원 지급대행을 켤 때만
+    environment:
+      PEAKET_PAYMENT_POD_COUNT: 최대 복제 수(없으면 시작하지 않는다)
+      PEAKET_WEB_ORIGIN: 결제창 복귀 주소의 출처(없으면 시작하지 않는다)
+      PEAKET_PG_TOSS_CLIENT_KEY: 토스 클라이언트 키(없으면 시작하지 않는다)
+    optional:
+      PEAKET_COMPENSATION_TRANSFER_MODE: 시험용 가짜 배상 송금 스위치. 운영에서 켜면 시작하지 않는다
+      PEAKET_PAYOUT_PORTONE_ENABLED: 없으면 포트원 지급대행을 쓰지 않는다
+      PEAKET_PG_DEFAULT: 없으면 토스다
+      PEAKET_PG_PORTONE_CHANNEL_PROVIDERS: 포트원을 켤 때만
+      PEAKET_PG_SIM_CLIENT_KEY: 결제사 흉내를 쓰는 환경만
+  purchase-svc:
+    secret:
+      PEAKET_DATABASE_URL: purchase DB 앱 역할 주소
+      PEAKET_INTERNAL_TOKEN: 내부 HTTP 공유 토큰(없으면 시작하지 않는다)
+      PEAKET_SEAT_REDIS_CLUSTER_URLS: 좌석 Redis 주소(둘 가운데 하나)
+      PEAKET_SEAT_REDIS_URL: 좌석 Redis 주소(둘 가운데 하나)
+    gap:
+      PEAKET_IDENTITY_FAN_JWKS_URL: 없으면 시작하지 않는다. 메시 허용 표에 purchase-svc → identity-svc REST가 없어 주소만 넣으면 팬 취소가 늘 403이다
+      PEAKET_IDENTITY_ISSUER: 위 주소와 함께 넣는다
+  queue-svc:
+    secret:
+      PEAKET_QUEUE_REDIS_CLUSTER_URLS: 대기열 Redis 주소(둘 가운데 하나)
+      PEAKET_QUEUE_REDIS_URL: 대기열 Redis 주소(둘 가운데 하나)
+    optional:
+      PEAKET_OPS_HTTP_URL: 셔플 커밋 공시의 감사 기록. 메시 허용 표에 queue-svc → ops-svc REST를 더하는 결정을 기다린다. 없으면 로그 줄만 남는다
+  realtime-gw:
+    secret:
+      PEAKET_SEAT_REDIS_CLUSTER_URLS: 좌석 Redis 주소(둘 가운데 하나)
+      PEAKET_SEAT_REDIS_URL: 좌석 Redis 주소(둘 가운데 하나)
+    environment:
+      PEAKET_ADMISSION_JWKS: 입장 토큰 공개키 묶음(키를 바꿀 때마다 고쳐야 한다. 주기 읽기로 바꾸는 일이 남아 있다)
+  rt-pulse: {}
+  telemetry-ingest: {}
+  ticket-svc:
+    secret:
+      PEAKET_DATABASE_URL: ticket DB 앱 역할 주소
+      PEAKET_TICKET_REDIS_URL: 등록 코드·DPoP jti Redis 주소(없으면 시작하지 않는다)
+      PEAKET_TRANSFER_REF_SECRET: 양도 받는 사람 참조 서명 비밀(없으면 시작하지 않는다)
+    gap:
+      PEAKET_IDENTITY_FAN_JWKS_URL: 없으면 시작하지 않는다. 메시 허용 표에 ticket-svc → identity-svc REST가 없어 주소만 넣으면 양도가 늘 403이다
+      PEAKET_IDENTITY_ISSUER: 위 주소와 함께 넣는다
+  trust-svc:
+    secret:
+      PEAKET_TRUST_REDIS_CLUSTER_URLS: 봇 판정 Redis 주소(둘 가운데 하나)
+      PEAKET_TRUST_REDIS_URL: 봇 판정 Redis 주소(둘 가운데 하나)
+      PEAKET_TRUST_RULES_FILE: 비공개 규칙 파일 자리(Secret 마운트)
+      PEAKET_TURNSTILE_SECRET: 사람 확인 비밀(없으면 시작하지 않는다)
+    environment:
+      PEAKET_SCHEMA_REGISTRY_URL: 재평가 후보 소비의 스키마 등록소 주소(없으면 시작하지 않는다)

@@ -13,9 +13,15 @@ secretEnvFrom: payment-svc-secrets
 # 내부 토큰 PEAKET_INTERNAL_TOKEN은 secretEnvFrom(payment-svc-secrets)으로 온다.
 env:
   PEAKET_CORE_HTTP_URL: http://core-svc.core.svc.cluster.local:8080
+  # 파트너 정산 경로의 관리자 인증(없으면 시작하지 않는다)과 정산 계좌 변경 재인증의 관리 공개키(없으면 늘 '쓸 수 없음'이다)
+  PEAKET_IDENTITY_GRPC_URL: identity-svc-grpc.core.svc.cluster.local:50051
+  PEAKET_IDENTITY_JWKS_URL: http://identity-svc.core.svc.cluster.local:8080/internal/jwks/admin.json
+  PEAKET_IDENTITY_ISSUER: https://identity.peaket.example
+  # 새 결제 진입 정지 판정자의 입력. 없으면 시작하지 않는다
+  PEAKET_PROMETHEUS_URL: http://prometheus.observability.svc:9090
 
 service:
-  # 새 결제 진입 정지 판정자를 뽑는 Lease(ADR-0105 결정 8, BUILD_ORDER PRF-202). 입력을 읽을 클러스터 Prometheus 주소 PEAKET_PROMETHEUS_URL은 환경 값이다(local·ci 밖에서 없으면 시작이 실패한다, 코드 리뷰)
+  # 새 결제 진입 정지 판정자를 뽑는 Lease(ADR-0105 결정 8, BUILD_ORDER PRF-202). 입력을 읽을 클러스터 Prometheus 주소는 위 env의 PEAKET_PROMETHEUS_URL이다
   leaderLease: payment-entry-pause
   # 제어 gRPC 받는 쪽(F-02-1·F-02-8, ADR-0102·0366). 일반 Service가 아니라 헤드리스 payment-svc-control로만 연다
   control:

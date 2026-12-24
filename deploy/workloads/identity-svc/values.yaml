@@ -12,6 +12,16 @@ managementPort: 9464
 
 secretEnvFrom: identity-svc-secrets
 
+# 안쪽 서비스 주소. 최상위 env는 서비스 파드와 릴레이 파드가 함께 받고, 환경 값(deploy/envs/<환경>)이 같은 이름으로 덮는다.
+# 스캐너 기기 원장, 탈퇴·계정 병합 확인, 로그인 위험 판정. 없으면 스캐너 확인은 실패하고 병합·탈퇴는 막히며 판정은 늘 UNKNOWN이다
+env:
+  PEAKET_TICKET_GRPC_URL: ticket-svc-grpc.ticket.svc.cluster.local:50052
+  PEAKET_PURCHASE_GRPC_URL: purchase-svc-grpc.purchase.svc.cluster.local:50051
+  PEAKET_CORE_GRPC_URL: core-svc-grpc:50051
+  PEAKET_TRUST_GRPC_URL: trust-svc-grpc.trust.svc.cluster.local:50051
+  # 토큰 발급자. 토큰을 확인하는 서비스의 PEAKET_IDENTITY_ISSUER와 같은 값이어야 한다
+  PEAKET_TOKEN_ISSUER: https://identity.peaket.example
+
 service:
   enabled: true
   # 법정 접속기록 일련번호 파일의 단일 writer(IR-13, 2026-11-24). 플래그가 켜지면 차트가 복제 1·Recreate로 내린다.

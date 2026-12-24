@@ -12,6 +12,11 @@ secretEnvFrom: queue-svc-secrets
 
 managementPort: 9464
 
+# 안쪽 서비스 주소. 최상위 env는 서비스 파드와 릴레이 파드가 함께 받고, 환경 값(deploy/envs/<환경>)이 같은 이름으로 덮는다.
+# 입장 확정의 1인 한도 사전 확인. 없으면 확인을 건너뛰고 좌석을 잡을 때 거절한다
+env:
+  PEAKET_PURCHASE_GRPC_ADDR: purchase-svc-grpc.purchase.svc.cluster.local:50051
+
 service:
   # 핫패스: 온디맨드 노드에 둔다(karpenter.sh/capacity-type: on-demand [가정, BAT-076 NodePool 라벨과 맞춘다], ADR-0102 결정 3)
   nodeSelector:

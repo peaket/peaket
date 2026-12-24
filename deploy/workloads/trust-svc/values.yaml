@@ -3,6 +3,11 @@ name: trust-svc
 
 managementPort: 9464
 
+# 안쪽 서비스 주소. 최상위 env는 서비스 파드와 릴레이 파드가 함께 받고, 환경 값(deploy/envs/<환경>)이 같은 이름으로 덮는다.
+# 재평가 후보 소비. local·ci·demo 밖에서 없으면 시작하지 않는다
+env:
+  PEAKET_QUEUE_GRPC_URL: queue-svc-grpc.queue.svc.cluster.local:50051
+
 service:
   enabled: true
   replicas: 1

@@ -24,6 +24,9 @@ env:
   # 회차 취소 판정 미리보기·확정 환불(ops-svc → purchase-svc gRPC). bundle의 purchase-svc gRPC 포트다.
   # 없으면 판정·확정이 503 event-refund-unavailable이라 BAT-086의 S9가 끝나지 않는다
   PEAKET_PURCHASE_GRPC_ADDR: bundle.purchase.svc.cluster.local:50053
+  PEAKET_PAYMENT_GRPC_ADDR: bundle.payment.svc.cluster.local:50051
+  # 이 무대에는 클러스터 Prometheus가 없다. 기본 값의 주소를 비운다
+  PEAKET_PROMETHEUS_URL: ""
 
 service:
   replicas: 1
