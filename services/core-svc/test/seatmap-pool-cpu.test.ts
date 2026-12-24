@@ -159,7 +159,9 @@ describe('좌석맵 해석 작업 풀: CPU 5초 상한의 경계', () => {
 
   test('BAT-174 S-T34 ④ 기본 스레드는 힙 384MiB로 띄우고 환경 값·실행 인자를 넘기지 않는다', async () => {
     const s = await started();
-    expect(s.w.options).toMatchObject({ env: {}, execArgv: [], resourceLimits: { maxOldGenerationSizeMb: 384 } });
+    expect(s.w.options).toMatchObject({ execArgv: [], resourceLimits: { maxOldGenerationSizeMb: 384 } });
+    // toMatchObject의 빈 객체는 어떤 env와도 맞으므로 따로 본다
+    expect(s.w.options.env).toEqual({});
   });
 });
 

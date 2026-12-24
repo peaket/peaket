@@ -89,7 +89,7 @@ describe('N-T17 신청 설정', () => {
     expect(after).toMatchObject({ open: false, cancellation: true });
   });
 
-  test('N-T17 ② 오픈이 지난 OPEN과 판매가 끝난 CANCELLATION은 410이다 [ASVS v5.0.0-2.1.2] [ASVS v5.0.0-2.2.2] [ASVS v5.0.0-2.2.3]', async () => {
+  test('Q-T38 ⑤ Q-T54 ④ N-T17 ② 오픈이 지난 OPEN과 판매가 끝난 CANCELLATION은 410이다 [ASVS v5.0.0-2.1.2] [ASVS v5.0.0-2.2.2] [ASVS v5.0.0-2.2.3]', async () => {
     const account = randomUUID();
     const openPast = seedEvent(repo, { openAt: new Date(NOW_MS - 1) }).eventId;
     const r1 = await post(account, openPast, { kind: 'OPEN' });
@@ -100,6 +100,13 @@ describe('N-T17 신청 설정', () => {
     const r2 = await post(account, saleEnded, { kind: 'CANCELLATION' });
     expect(r2.statusCode).toBe(410);
     expect(JSON.parse(r2.payload).type).toMatch(/sale-ended$/);
+
+    // 판매 종료(공연 시작 24시간 전)의 1분 전과 1분 뒤
+    const DAY_MS = 24 * 60 * 60 * 1000;
+    const before = seedEvent(repo, { startsAt: new Date(NOW_MS + DAY_MS + 60_000) }).eventId;
+    expect((await post(account, before, { kind: 'CANCELLATION' })).statusCode).toBe(201);
+    const after = seedEvent(repo, { startsAt: new Date(NOW_MS + DAY_MS - 60_000) }).eventId;
+    expect(JSON.parse((await post(account, after, { kind: 'CANCELLATION' })).payload).type).toMatch(/sale-ended$/);
 
     expect((await post(account, randomUUID(), { kind: 'OPEN' })).statusCode).toBe(404);
   });

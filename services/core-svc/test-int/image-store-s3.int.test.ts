@@ -79,7 +79,7 @@ afterAll(() => {
 });
 
 describe('F-10-2 S3 이미지 저장소', () => {
-  test('D-T35 ④ 공개 파생본은 AVIF·WebP 모두 맞는 Content-Type, immutable 캐시, inline 파일 이름으로 올리고 덮어쓰지 않는다 [ASVS v5.0.0-3.2.1] [ASVS v5.0.0-4.1.1] [ASVS v5.0.0-5.4.1]', async () => {
+  test('D-T35 ④ 공개 파생본은 AVIF·WebP 모두 맞는 Content-Type, immutable 캐시, inline 파일 이름으로 올리고 덮어쓰지 않는다 [ASVS v5.0.0-3.2.1] [ASVS v5.0.0-4.1.1] [ASVS v5.0.0-5.4.1] [ASVS v5.0.0-5.4.2]', async () => {
     ready();
     const webp = new Uint8Array([0x52, 0x49, 0x46, 0x46, 1, 2, 3, 4, 0x57, 0x45, 0x42, 0x50]);
     const avif = new Uint8Array([0x00, 0x00, 0x00, 0x1c, 0x66, 0x74, 0x79, 0x70, 0x61, 0x76, 0x69, 0x66]);

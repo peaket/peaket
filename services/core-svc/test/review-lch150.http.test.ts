@@ -128,6 +128,21 @@ describe('후기 작성자 닉네임(G-13)', () => {
   });
 });
 
+describe('후기 본문은 평문이다', () => {
+  test('[ASVS v5.0.0-1.1.2] [ASVS v5.0.0-1.3.5] HTML·마크다운·BBCode처럼 보이는 글도 해석하거나 인코딩하지 않고 쓴 글자 그대로 저장하고 돌려준다', async () => {
+    const eventId = seed();
+    const me = randomUUID();
+    eligibility.set(me, eventId, { eligible: true, basisOrderId: randomUUID() });
+    const text = '<b>최고</b> &amp; "좋음" **굵게** [url=https://x.example]링크[/url] <script>1</script>';
+    const r = await postReview(eventId, me, body(text));
+    expect(r.statusCode).toBe(201);
+    expect(reviewsOf(eventId).map((x) => x.body)).toEqual([text]);
+    const list = await svc.http.inject({ method: 'GET', url: `/v1/events/${eventId}/reviews`, headers: fan(me) });
+    expect(list.statusCode).toBe(200);
+    expect((JSON.parse(list.payload) as { items: { body: string }[] }).items.map((x) => x.body)).toEqual([text]);
+  });
+});
+
 describe('후기 쓰기 Idempotency-Key(G-12, CREATE_REVIEW)', () => {
   test('LCH-150 IDEM-01 ① 키가 없거나 UUID v4가 아니면 400 idempotency-key-invalid이고 저장하지 않는다', async () => {
     const eventId = seed();

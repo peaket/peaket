@@ -32,7 +32,7 @@ afterAll(async () => {
 });
 
 describe('공개 파일 키(ADR-0260 결정 6)', () => {
-  test('로컬 폴더 어댑터는 정한 꼴의 키만 쓰고 지우며 뿌리 밖·다른 꼴은 던진다 [ASVS v5.0.0-5.3.2]', async () => {
+  test('로컬 폴더 어댑터는 정한 꼴의 키만 쓰고 지우며 뿌리 밖·다른 꼴은 던진다 [ASVS v5.0.0-5.3.2] [ASVS v5.0.0-5.4.2]', async () => {
     const s = new LocalFolderPublicFileStore(root);
     await s.put(`v1/events/${E}/seatmap-layouts/10.json`, new TextEncoder().encode('{"a":1}'), META);
     expect(await readFile(join(root, 'public', 'v1', 'events', E, 'seatmap-layouts', '10.json'), 'utf8')).toBe('{"a":1}');

@@ -74,7 +74,7 @@ describe('공연 설명 글', () => {
     ['리뷰 재현: 목록 줄도 노드로 센다', { v: 1, blocks: [{ t: 'ul', items: Array.from({ length: 2_501 }, () => [{ t: 'br' }]) }] }],
     ['NUL 문자', { v: 1, blocks: [{ t: 'p', c: [text('a\u0000b')] }] }],
     ['깨진 서로게이트', { v: 1, blocks: [{ t: 'p', c: [text('a\ud800b')] }] }],
-  ])('[ASVS v5.0.0-1.3.1] %s는 400이다', async (_name, description) => {
+  ])('[ASVS v5.0.0-1.3.1] [ASVS v5.0.0-1.3.5] %s는 400이다', async (_name, description) => {
     expect((await create({ description })).statusCode).toBe(400);
   });
 
