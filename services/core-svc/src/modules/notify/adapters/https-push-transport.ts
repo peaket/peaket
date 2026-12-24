@@ -3,7 +3,8 @@
 // 남는 한계: 공용 클라이언트는 해석한 IP로 고정 연결하지 못해 DNS 재해석 창이 있다(웹훅 전송기와 같다). 발송 파드의 나가는 443 제한이 그 창을 줄인다.
 import { lookup as dnsLookup } from 'node:dns/promises';
 import { createExternalHttpClient, type ExternalHttpClient } from '@peaket/platform';
-import { checkPushEndpoint, isPublicAddress } from '../domain/fan-notify.js';
+import { checkPushEndpoint } from '../domain/fan-notify.js';
+import { isPublicAddress } from '../domain/public-address.js';
 import type { PushLookup, PushSendInput, PushSendResult, PushTransport } from '../domain/fan-notify-ports.js';
 
 const TIMEOUT_MS = 10_000;
@@ -26,6 +27,7 @@ export class HttpsPushTransport implements PushTransport {
       body: input.body,
     });
     await res.body?.cancel().catch(() => undefined);
-    return { status: res.status };
+    const retryAfter = Number(res.headers.get('retry-after') ?? Number.NaN);
+    return { status: res.status, ...(res.status === 429 && Number.isFinite(retryAfter) && retryAfter > 0 ? { retryAfterMs: Math.ceil(retryAfter * 1_000) } : {}) };
   }
 }

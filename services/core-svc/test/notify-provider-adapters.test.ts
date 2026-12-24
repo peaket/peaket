@@ -136,7 +136,7 @@ describe('GAT-250 B 운영 대행 어댑터', () => {
     });
   });
 
-  test('GAT-250 B2 SES 오류는 400 영구, 429·5xx·시간 초과는 재시도, 300·418은 결과 모름이고 Retry-After를 읽는다', async () => {
+  test('GAT-250 B2 SES 오류는 400 영구, 429·5xx·연결 실패는 재시도, 시간 초과·끊김·300·418은 결과 모름이고 Retry-After를 읽는다', async () => {
     expect(existsSync(sesPath)).toBe(true);
     if (!existsSync(sesPath)) return;
     const { SesMailTransport } = await loadSes();
@@ -148,8 +148,17 @@ describe('GAT-250 B 운영 대행 어댑터', () => {
     }
     const limited = new SesMailTransport(sesBase({ send: async () => { throw sesError(429, '300'); } }));
     await expect(limited.send(mail())).rejects.toMatchObject({ kind: 'RETRYABLE', retryAfterMs: 300_000 });
-    const timeout = new SesMailTransport(sesBase({ send: async () => { throw Object.assign(new Error('timeout'), { name: 'TimeoutError' }); } }));
-    await expect(timeout.send(mail())).rejects.toMatchObject({ kind: 'RETRYABLE' });
+    // 응답 없이 끝나면 SES가 받았는지 모른다(notify §10). 연결 전 실패만 확실히 보내지 않은 것이다
+    for (const [failure, kind] of [
+      [{ name: 'TimeoutError' }, 'UNKNOWN'],
+      [{ code: 'ETIMEDOUT' }, 'UNKNOWN'],
+      [{ code: 'ECONNRESET' }, 'UNKNOWN'],
+      [{ code: 'ENOTFOUND' }, 'RETRYABLE'],
+      [{ code: 'ECONNREFUSED' }, 'RETRYABLE'],
+    ] as const) {
+      const t = new SesMailTransport(sesBase({ send: async () => { throw Object.assign(new Error('x'), failure); } }));
+      await expect(t.send(mail()), JSON.stringify(failure)).rejects.toMatchObject({ kind });
+    }
     expect(new MailTransportError('RETRYABLE', 'x', 429).status).toBe(429);
 
     const logs: Record<string, unknown>[] = [];
@@ -212,7 +221,7 @@ describe('GAT-250 B 운영 대행 어댑터', () => {
     expect(r.providerMessageId).toBe('solapi-1');
   });
 
-  test('GAT-250 B5 Solapi 오류는 400 영구, 401~404·429·5xx·시간 초과는 재시도, 300·418은 결과 모름이고 Retry-After·비밀을 지킨다', async () => {
+  test('GAT-250 B5 Solapi 오류는 400 영구, 401~404·429·5xx·연결 실패는 재시도, 시간 초과·끊김·300·418은 결과 모름이고 Retry-After·비밀을 지킨다', async () => {
     expect(existsSync(solapiPath)).toBe(true);
     if (!existsSync(solapiPath)) return;
     const { SolapiSmsTransport } = await loadSolapi();
@@ -230,8 +239,15 @@ describe('GAT-250 B 운영 대행 어댑터', () => {
     // Solapi 429는 x-retry-after(초, 소수)를 준다
     const vendor = new SolapiSmsTransport({ ...base, fetch: async () => jsonStatus(429, { 'x-retry-after': '4.554' }) });
     await expect(vendor.send({ to: '01099998888', body: '[피켓] x', messageKey: 'k' })).rejects.toMatchObject({ retryAfterMs: 4_554 });
-    const network = new SolapiSmsTransport({ ...base, fetch: async () => { throw new TypeError('fetch failed'); } });
-    await expect(network.send({ to: '01099998888', body: '[피켓] x', messageKey: 'k' })).rejects.toMatchObject({ kind: 'RETRYABLE' });
+    for (const [failure, kind] of [
+      [new DOMException('timeout', 'TimeoutError'), 'UNKNOWN'],
+      [new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'ECONNRESET' }) }), 'UNKNOWN'],
+      [new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'ECONNREFUSED' }) }), 'RETRYABLE'],
+      [new TypeError('fetch failed', { cause: Object.assign(new Error('x'), { code: 'UND_ERR_CONNECT_TIMEOUT' }) }), 'RETRYABLE'],
+    ] as const) {
+      const t = new SolapiSmsTransport({ ...base, fetch: async () => { throw failure; } });
+      await expect(t.send({ to: '01099998888', body: '[피켓] x', messageKey: 'k' })).rejects.toMatchObject({ kind });
+    }
     const broken = new SolapiSmsTransport({ ...base, fetch: async () => ({ status: 200, text: async () => 'not-json' }) });
     await expect(broken.send({ to: '01099998888', body: '[피켓] x', messageKey: 'k' })).rejects.toMatchObject({ kind: 'UNKNOWN' });
 

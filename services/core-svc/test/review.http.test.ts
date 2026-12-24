@@ -71,7 +71,7 @@ const withdrawNotice = (noticeId: string) =>
   });
 
 describe('관람 후기', () => {
-  test('자격 있는 팬이 쓰면 목록·요약에 보이고, 같은 회차에 두 번 쓰면 409다', async () => {
+  test('V-T37 ③ 자격 있는 팬이 쓰면 목록·요약에 보이고, 같은 회차에 두 번 쓰면 409다', async () => {
     const { eventId } = seed();
     const me = randomUUID();
     const order = randomUUID();
@@ -126,7 +126,28 @@ describe('관람 후기', () => {
     expect(JSON.parse(r3.payload).type).toBe('https://peaket.example/problems/review-not-purchaser');
   });
 
-  test('고치기·지우기는 작성자만 할 수 있고, 지운 뒤 같은 회차에 다시 쓸 수 있다', async () => {
+  test('V-T37 ④ 목록과 평균 별점·후기 수는 같은 공연의 모든 회차를 모으고 다른 공연은 섞지 않는다', async () => {
+    const { eventId, productionId } = seed();
+    const sibling = randomUUID();
+    repo.events.set(sibling, { ...repo.events.get(eventId)!, id: sibling });
+    const elsewhere = seed().eventId;
+    const written: string[] = [];
+    for (const [event, rating] of [[eventId, 5], [sibling, 2], [elsewhere, 1]] as const) {
+      const account = randomUUID();
+      eligibility.set(account, event, { eligible: true, basisOrderId: randomUUID() });
+      const r = await postReview(event, account, { rating, body: '회차마다 하나씩 남긴 관람 후기입니다.' });
+      expect(r.statusCode).toBe(201);
+      if (event !== elsewhere) written.push(JSON.parse(r.payload).reviewId);
+    }
+    expect(repo.events.get(sibling)!.productionId).toBe(productionId);
+    for (const event of [eventId, sibling]) {
+      const items = JSON.parse((await getReviews(event)).payload).items as { reviewId: string }[];
+      expect(items.map((i) => i.reviewId).sort()).toEqual([...written].sort());
+      expect(JSON.parse((await getSummary(event)).payload)).toMatchObject({ averageRating: 3.5, count: 2 });
+    }
+  });
+
+  test('V-T37 ③ 고치기·지우기는 작성자만 할 수 있고, 지운 뒤 같은 회차에 다시 쓸 수 있다', async () => {
     const { eventId } = seed();
     const me = randomUUID();
     const other = randomUUID();

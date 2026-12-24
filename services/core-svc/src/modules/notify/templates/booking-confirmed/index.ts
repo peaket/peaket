@@ -54,6 +54,9 @@ const escapeHtml = (v: string): string =>
 
 const oneLine = (v: string): string => v.replace(/[\r\n\u0000-\u001f\u007f]+/g, ' ').trim();
 
+/** 자리표시자 하나를 값 그대로 바꾼다. 문자열로 바꾸면 값 속의 `$&` 같은 글자를 바꾸기 명령으로 읽는다(ASVS 1.3.10) */
+const fill = (template: string, name: string, value: string): string => template.replace(`{${name}}`, () => value);
+
 /** ISO 시각을 KST 'YYYY-MM-DD HH:mm(KST)'로. 읽지 못하면 원문(IR068-07) */
 export function kstDateTimeText(iso: string): string {
   const ms = Date.parse(iso);
@@ -98,7 +101,7 @@ export function renderBookingConfirmed(locale: BookingLocale, input: BookingTemp
   const orderUrl = `${input.publicOrigin.replace(/\/+$/, '')}/my/orders/${encodeURIComponent(orderId)}`;
   const helpUrl = input.customerCenterUrl;
   const t = TEXT[locale];
-  const subject = oneLine(`[피켓] ${t.subject.replace('{production}', production)}`);
+  const subject = oneLine(`[피켓] ${fill(t.subject, 'production', production)}`);
   const reportLine = seller
     ? seller.mailOrderReportNo
       ? `통신판매업 신고번호: ${seller.mailOrderReportNo}`
@@ -109,7 +112,7 @@ export function renderBookingConfirmed(locale: BookingLocale, input: BookingTemp
   const sellerLine = seller
     ? `상호: ${sellerName} · 대표자: ${seller.representative} · 주소: ${seller.address} · 전화: ${seller.phone} · 전자우편: ${seller.email} · 사업자등록번호: ${seller.businessRegNo} · ${reportLine}`
     : '';
-  const intermediary = INTERMEDIARY.replace('{seller}', sellerName);
+  const intermediary = fill(INTERMEDIARY, 'seller', sellerName);
   const lines = [
     `${t.intro} ${production} ${starts} (${venue})`,
     `${seats} · 결제 금액 ₩${amount.toLocaleString('ko-KR')} · 예매번호 끝 4자리 ${last4}`,

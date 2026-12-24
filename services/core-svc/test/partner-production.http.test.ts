@@ -142,7 +142,7 @@ describe('공연 등록', () => {
     repo.productions.set(productionId, { ...repo.productions.get(productionId)!, saleReview, saleApprovedAt: APPROVED_AT });
   }
 
-  test('공개중인다른공연과오픈이5분안이면_409 open-too-close와가능시각이고_수요일정비창은open-maintenance-window다', async () => {
+  test('공개중인다른공연과오픈이5분안이면_409 open-too-close와가능시각이고_수요일정비창은open-maintenance-window다 (D-T17)', async () => {
     const h = identity.partner(TENANT);
     const firstOpen = openAtIn(22);
     const first = await create(h, productionBody(PLACE, { events: [eventBody({ openAt: firstOpen })] }));

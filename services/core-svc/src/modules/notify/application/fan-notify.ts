@@ -3,7 +3,6 @@ import {
   newId,
   checkPushEndpoint,
   checkPushKeys,
-  isPublicAddress,
   DEFAULT_SUBSCRIPTION_CHANNELS,
   FanNotifyProblem,
   SUBSCRIPTION_CHANNELS,
@@ -14,6 +13,7 @@ import {
   type SubscriptionChannel,
   type SubscriptionKind,
 } from '../domain/fan-notify.js';
+import { isPublicAddress } from '../domain/public-address.js';
 import type { NotificationEventDirectory, PushLookup, RecipientDirectory, FanNotifyStore, SubscriptionPage, SubscriptionStateView } from '../domain/fan-notify-ports.js';
 import type { NotificationSubscription, PushSubscriptionRecord } from '../domain/fan-notify-records.js';
 import type { Clock } from '@peaket/platform';
@@ -143,26 +143,32 @@ export class FanSubscriptions {
 
 const encodeCursor = (r: NotificationSubscription): string => Buffer.from(`v1:${r.createdAt.getTime()}:${r.id}`, 'utf8').toString('base64url');
 
+/** 보안 사건 한 줄(ASVS 16.3.3). 계정 ID·구독 주소·토큰은 싣지 않는다 */
+export type SecurityLog = (line: { security: string } & Record<string, unknown>) => void;
+
 export interface PushSubscriptionsDeps {
   readonly store: FanNotifyStore;
   readonly clock: Clock;
   readonly lookup: PushLookup;
+  readonly securityLog?: SecurityLog;
 }
 
 export class PushSubscriptions {
   constructor(private readonly d: PushSubscriptionsDeps) {}
 
   async register(accountId: string, input: { endpoint: string; keys: { p256dh: string; auth: string }; expirationTime?: number | null }): Promise<{ created: boolean; subscriptionKey: string; service: string }> {
-    const parts = checkPushEndpoint(input.endpoint);
-    const keys = checkPushKeys(input.keys);
-    const addresses = await this.d.lookup(parts.host);
-    if (addresses.length === 0 || addresses.some((a) => !isPublicAddress(a.address))) throw new FanNotifyProblem('PUSH_SERVICE_NOT_ALLOWED', '구독 주소가 공인 주소로 풀리지 않습니다');
+    const { parts, keys } = await this.#check(input).catch((e: unknown) => {
+      if (e instanceof FanNotifyProblem) this.d.securityLog?.({ security: 'notify_push_subscription_rejected', reason: e.code });
+      throw e;
+    });
 
     const now = new Date(this.d.clock.now());
     const hash = subscriptionKeyOf(parts.endpoint);
     const existing = await this.d.store.findPushSubscriptionByEndpoint(parts.endpoint);
     const expiresAt = typeof input.expirationTime === 'number' && Number.isFinite(input.expirationTime) ? new Date(input.expirationTime) : null;
     if (existing) {
+      // 같은 브라우저에서 계정을 바꿔 로그인하면 일어나는 일이지만, 남의 구독을 끌어가는 시도도 같은 모양이다
+      if (existing.accountId !== accountId) this.d.securityLog?.({ security: 'notify_push_subscription_rebound', service: parts.service });
       await this.d.store.savePushSubscription({ ...existing, accountId, endpointHash: hash, service: parts.service, p256dh: keys.p256dh, auth: keys.auth, expiresAt, boundAt: now });
       // 다른 계정에서 다시 묶을 때도 그 계정의 10개 한도를 지킨다
       await this.d.store.trimPushSubscriptions(accountId, PUSH_SUBSCRIPTION_LIMIT);
@@ -184,6 +190,16 @@ export class PushSubscriptions {
     return { created: true, subscriptionKey: hash, service: parts.service };
   }
 
+  /** 주소·키 모양과, 주소의 이름이 풀리는 모든 IP가 공인 대역인지 본다(notify §3.4) */
+  async #check(input: { endpoint: string; keys: { p256dh: string; auth: string } }) {
+    const parts = checkPushEndpoint(input.endpoint);
+    const keys = checkPushKeys(input.keys);
+    // 이름을 풀지 못한 것도 받지 않는다. 허용 목록의 호스트라 잠깐의 실패면 브라우저가 다음에 다시 등록한다
+    const addresses = await this.d.lookup(parts.host).catch(() => []);
+    if (addresses.length === 0 || addresses.some((a) => !isPublicAddress(a.address))) throw new FanNotifyProblem('PUSH_SERVICE_NOT_ALLOWED', '구독 주소가 공인 주소로 풀리지 않습니다');
+    return { parts, keys };
+  }
+
   async remove(accountId: string, subscriptionKey: string): Promise<void> {
     await this.d.store.deletePushSubscription(accountId, subscriptionKey);
   }
@@ -192,6 +208,7 @@ export class PushSubscriptions {
 export interface SubscriptionOptOutsDeps {
   readonly store: FanNotifyStore;
   readonly optOutKey: string;
+  readonly securityLog?: SecurityLog;
 }
 
 export class SubscriptionOptOuts {
@@ -201,6 +218,7 @@ export class SubscriptionOptOuts {
     if (body['List-Unsubscribe'] !== 'One-Click') throw new FanNotifyProblem('INVALID', 'List-Unsubscribe=One-Click 본문이 필요합니다');
     const id = readOptOutToken(token, this.d.optOutKey);
     if (id) await this.d.store.deleteSubscriptionById(id);
+    else this.d.securityLog?.({ security: 'notify_opt_out_token_invalid' });
   }
 }
 

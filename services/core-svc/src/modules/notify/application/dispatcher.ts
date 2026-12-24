@@ -19,10 +19,17 @@ import { deliveryView } from '../domain/webhook.js';
 
 export const WEBHOOK_EVENT_TYPES: readonly WebhookEventType[] = ['order.confirmed', 'order.cancelled', 'event.sold_out', 'event.cancelled', 'event.postponed', 'statement.notified', 'payout.completed', 'payout.failed'];
 
+/** 끝점마다 동시에 보내는 수 [가정](notify §9) */
+export const WEBHOOK_ENDPOINT_CONCURRENCY = 4;
+/** 한 번에 집는 행 수. 40행 ÷ 동시 4 × 전송 상한 10초 = 100초로 발송 임대 2분보다 짧다 */
+export const WEBHOOK_DUE_BATCH = 40;
+
 export interface DispatcherDeps {
   readonly store: WebhookStore;
   readonly transport: WebhookTransport;
   readonly clock: Clock;
+  /** 재시도를 다 써 DEAD가 될 때마다 부른다(DEAD 1건이면 SEV3, notify §11) */
+  readonly onDead?: () => void;
   /** 끈 뒤에 부르는 훅. 파트너 콘솔 알림함은 저장소가 끄는 트랜잭션에서 함께 적으므로(ADR-0509) 여기서 잇지 않는다. 이메일은 아직 없다 */
   readonly onDisabled?: (endpoint: WebhookEndpointRecord, now: Date) => void;
 }
@@ -32,6 +39,8 @@ export interface EnqueueInput {
   eventType: WebhookEventType;
   data: Record<string, unknown>;
   occurredAt?: Date;
+  /** 사건 키. 다시 받은 같은 사건은 같은 webhook-id라 끝점마다 발송 행이 하나다(notify §9). 없으면 매번 새 사건으로 본다 */
+  eventKey?: string;
 }
 
 const bad = (title: string) => new ProblemError({ type: 'invalid-query', status: 400, title });
@@ -47,7 +56,7 @@ export class WebhookDispatcher {
     const body = JSON.stringify({ type: input.eventType, timestamp: (input.occurredAt ?? new Date(this.d.clock.now())).toISOString(), data });
     if (Buffer.byteLength(body) > 64 * 1024) throw bad('웹훅 본문이 64KiB를 넘습니다');
     const now = input.occurredAt ?? new Date(this.d.clock.now());
-    const webhookId = uuidv7(this.d.clock);
+    const webhookId = input.eventKey ?? uuidv7(this.d.clock);
     const endpoints = (await this.d.store.listActiveEndpoints(input.promoterId)).filter((e) => e.eventTypes.includes(input.eventType));
     const payload = { type: input.eventType, timestamp: now.toISOString(), data };
     const records: WebhookDeliveryRecord[] = endpoints.map((e) => ({
@@ -68,19 +77,23 @@ export class WebhookDispatcher {
     return records.map(deliveryView);
   }
 
-  /** 보낼 때가 된 행을 한 번씩 보낸다. 워커가 주기적으로 부른다. */
-  async processDue(now: Date, limit = 100): Promise<{ attempted: number; succeeded: number; retrying: number; dead: number; disabled: string[] }> {
+  /**
+   * 보낼 때가 된 행을 한 번씩 보낸다. 워커가 주기적으로 부른다.
+   * 끝점마다 동시에 WEBHOOK_ENDPOINT_CONCURRENCY개까지 보내므로, 한 묶음이 모두 느린 끝점 하나의 것이어도 발송 임대(2분) 안에 끝난다.
+   * 차례로 보내면 10초씩 걸리는 끝점 때문에 임대가 끝난 행을 다른 복제가 다시 보낸다
+   */
+  async processDue(now: Date, limit = WEBHOOK_DUE_BATCH): Promise<{ attempted: number; succeeded: number; retrying: number; dead: number; disabled: string[] }> {
     const due = await this.d.store.listDueDeliveries(now, limit);
     let succeeded = 0;
     let retrying = 0;
     let dead = 0;
     const disabled: string[] = [];
-    for (const delivery of due) {
+    const sendOne = async (delivery: WebhookDeliveryRecord): Promise<void> => {
       const endpoint = await this.d.store.findEndpointById(delivery.endpointId);
       if (!endpoint || endpoint.status !== 'ACTIVE') {
         await this.d.store.saveDelivery({ ...delivery, status: 'DEAD', lastError: 'endpoint-disabled', nextAttemptAt: null, finishedAt: now });
         dead += 1;
-        continue;
+        return;
       }
       const attempt = delivery.attemptCount + 1;
       const timestamp = Math.floor(now.getTime() / 1000);
@@ -106,7 +119,7 @@ export class WebhookDispatcher {
       if (status >= 200 && status < 300) {
         await this.d.store.saveDelivery({ ...delivery, status: 'SUCCEEDED', attemptCount: attempt, lastHttpStatus: status, lastError: null, nextAttemptAt: null, finishedAt: now });
         succeeded += 1;
-        continue;
+        return;
       }
       const retryIndex = delivery.status === 'PENDING' && delivery.attemptCount > 6 ? 0 : attempt;
       const delay = retryDelayMs(retryIndex);
@@ -116,6 +129,7 @@ export class WebhookDispatcher {
           webhookDeliveryFailedEntry({ promoterId: endpoint.promoterId, endpointId: endpoint.endpointId, failedAt: now }),
         );
         dead += 1;
+        this.d.onDead?.();
         const deadCount = await this.d.store.countDeadSince(endpoint.endpointId, new Date(now.getTime() - FAILING_WINDOW_MS));
         const lastSuccess = await this.d.store.lastSuccessAt(endpoint.endpointId);
         if (shouldDisableEndpoint(now, lastSuccess, deadCount)) {
@@ -127,7 +141,16 @@ export class WebhookDispatcher {
         await this.d.store.saveDelivery({ ...delivery, status: 'RETRYING', attemptCount: attempt, lastHttpStatus: status || null, lastError: error ?? `http-${status}`, nextAttemptAt: new Date(now.getTime() + delay), finishedAt: null });
         retrying += 1;
       }
-    }
+    };
+    const byEndpoint = new Map<string, WebhookDeliveryRecord[]>();
+    for (const d of due) byEndpoint.set(d.endpointId, [...(byEndpoint.get(d.endpointId) ?? []), d]);
+    const lanes = [...byEndpoint.values()].flatMap((queue) =>
+      Array.from({ length: Math.min(WEBHOOK_ENDPOINT_CONCURRENCY, queue.length) }, async () => {
+        for (let next = queue.shift(); next; next = queue.shift()) await sendOne(next);
+      }),
+    );
+    const failed = (await Promise.allSettled(lanes)).find((r) => r.status === 'rejected');
+    if (failed) throw failed.reason;
     return { attempted: due.length, succeeded, retrying, dead, disabled };
   }
 }

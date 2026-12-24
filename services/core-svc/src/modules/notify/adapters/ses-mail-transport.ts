@@ -2,7 +2,7 @@
 // SDK 자체 재시도는 끄고(maxAttempts: 1) 원장 재시도 하나만 쓴다. 실제 발송은 운영 키가 없어 미실행이다.
 // 정본: docs/features/notify.md §4.4·§10, docs/review/plans/F-06-6.md §3.2.
 import { createHash } from 'node:crypto';
-import { MailLocalRateLimited, MailTransportError, type MailMessage, type MailSendResult, type MailTransport, type TestRecipientAllowlist } from '../domain/fan-notify-ports.js';
+import { MailLocalRateLimited, MailTransportError, noResponseKindOf, type MailMessage, type MailSendResult, type MailTransport, type TestRecipientAllowlist } from '../domain/fan-notify-ports.js';
 import { redactProviderText } from './redact.js';
 import { RefillingRateLimiter } from './rate-limit.js';
 
@@ -38,6 +38,10 @@ interface SesOptions {
   clock?: () => number;
   log?: (line: Record<string, unknown>) => void;
 }
+
+/** 연결·응답 상한 [가정]. 문자 대행·웹 푸시 전송기의 10초와 같다 */
+const CONNECTION_TIMEOUT_MS = 3_000;
+const REQUEST_TIMEOUT_MS = 10_000;
 
 const ALLOWED_HEADERS: Readonly<Record<string, string>> = {
   'list-unsubscribe': 'List-Unsubscribe',
@@ -128,7 +132,12 @@ export class SesMailTransport implements MailTransport {
     if (this.o.client) return this.o.client;
     if (!this.#client) {
       const { SESv2Client, SendEmailCommand } = await import('@aws-sdk/client-sesv2');
-      const client = new SESv2Client({ region: this.o.region, maxAttempts: 1 });
+      const client = new SESv2Client({
+        region: this.o.region,
+        maxAttempts: 1,
+        // SDK 기본값에는 시간 상한이 없다. 응답 없는 호출이 임대(120초)보다 길면 다른 워커가 같은 메일을 다시 보낸다
+        requestHandler: { connectionTimeout: CONNECTION_TIMEOUT_MS, requestTimeout: REQUEST_TIMEOUT_MS, throwOnRequestTimeout: true },
+      });
       this.#client = {
         send: async (payload) => {
           const out = await client.send(new SendEmailCommand(payload));
@@ -154,8 +163,6 @@ function sesFailure(e: unknown): { kind: 'RETRYABLE' | 'PERMANENT' | 'UNKNOWN'; 
     const status = typeof rawStatus === 'number' ? rawStatus : undefined;
     const retryAfterMs = retryAfterMsOf(obj.$response?.headers ?? obj.headers);
     const name = typeof obj.name === 'string' ? obj.name : '';
-    const code = typeof obj.code === 'string' ? obj.code : '';
-    if (name === 'TimeoutError' || code === 'ETIMEDOUT' || code === 'ECONNRESET' || code === 'ENOTFOUND') return { kind: 'RETRYABLE', ...(status !== undefined ? { status } : {}), ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) };
     if (status === 400) return { kind: 'PERMANENT', status };
     if (status !== undefined && (status === 401 || status === 403 || status === 404 || status === 409 || status === 429 || status >= 500)) {
       return { kind: 'RETRYABLE', status, ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) };
@@ -163,7 +170,9 @@ function sesFailure(e: unknown): { kind: 'RETRYABLE' | 'PERMANENT' | 'UNKNOWN'; 
     if (status === undefined && (name === 'TooManyRequestsException' || name === 'ThrottlingException')) {
       return { kind: 'RETRYABLE', ...(retryAfterMs !== undefined ? { retryAfterMs } : {}) };
     }
-    return { kind: 'UNKNOWN', ...(status !== undefined ? { status } : {}) };
+    // 응답이 없으면 SES가 받았는지 모른다. 연결 전 실패만 확실히 보내지 않은 것이다
+    if (status === undefined) return { kind: noResponseKindOf(e) };
+    return { kind: 'UNKNOWN', status };
   }
   return { kind: 'UNKNOWN' };
 }

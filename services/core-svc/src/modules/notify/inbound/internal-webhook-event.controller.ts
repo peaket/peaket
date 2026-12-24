@@ -13,6 +13,9 @@ const DeliverySchema = z
   .passthrough();
 const EnqueueResponse = z.object({ accepted: z.number(), items: z.array(DeliverySchema) });
 
+/** 사건 키는 webhook-id 머리로 그대로 나가므로 머리에 안전한 글자만 받는다 */
+const EVENT_KEY = /^[A-Za-z0-9._:-]{1,128}$/;
+
 @Controller('internal/v1/notify')
 @Roles(['public'])
 @UseGuards(InternalTokenGuard)
@@ -22,13 +25,14 @@ export class InternalWebhookEventController {
   @Post('webhook-events')
   @HttpCode(202)
   @ContractRouteSchema({ responses: { 202: EnqueueResponse } })
-  async enqueue(@Body() body: { promoterId?: unknown; eventType?: unknown; data?: unknown }) {
-    if (typeof body.promoterId !== 'string' || typeof body.eventType !== 'string') {
+  async enqueue(@Body() body: { promoterId?: unknown; eventType?: unknown; data?: unknown; eventKey?: unknown }) {
+    if (typeof body.promoterId !== 'string' || typeof body.eventType !== 'string' || (body.eventKey !== undefined && !EVENT_KEY.test(String(body.eventKey)))) {
       throw new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다' });
     }
     const items = await this.dispatcher.enqueue({
       promoterId: body.promoterId,
       eventType: body.eventType as WebhookEventType,
+      ...(typeof body.eventKey === 'string' ? { eventKey: body.eventKey } : {}),
       data: (typeof body.data === 'object' && body.data !== null ? body.data : {}) as Record<string, unknown>,
     });
     return { accepted: items.length, items };

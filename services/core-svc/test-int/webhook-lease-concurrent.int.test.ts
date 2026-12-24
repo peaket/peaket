@@ -1,13 +1,15 @@
 // OPS-02 회귀(실제 PostgreSQL 18): 두 복제가 동시에 집어도 같은 발송 행을 두 번 집지 않고,
 // 집은 행에는 lease_until이 걸리며 만료 뒤에만 다른 복제가 다시 집는다.
 import 'reflect-metadata';
-import { createDatabase, type Database } from '@peaket/platform';
+import { createDatabase, fakeClock, type Database } from '@peaket/platform';
 import { eq, inArray } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { DrizzleWebhookStore } from '../src/modules/notify/adapters/db/drizzle-webhook-store.js';
 import { webhookDelivery } from '../src/modules/notify/adapters/db/schema.js';
+import { WebhookDispatcher } from '../src/modules/notify/application/dispatcher.js';
+import type { WebhookTransport } from '../src/modules/notify/domain/ports.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
 
 const NOW = new Date('2026-11-15T00:00:00.000Z');
@@ -83,6 +85,64 @@ describe('OPS-02 웹훅 임대 동시성', () => {
     for (const row of reclaimed) {
       expect(row.leaseUntil?.getTime()).toBe(NOW.getTime() + 4 * 60_000 + 1);
     }
+  });
+
+  test('V-T24 워커 셋이 500·시간 초과를 받아도 같은 행을 함께 보내지 않고, 보내다 죽은 워커의 행은 임대가 끝난 뒤 같은 webhook-id로 다시 간다', async () => {
+    const promoter = randomUUID();
+    const target = randomUUID();
+    await first.insertEndpoint({ endpointId: target, promoterId: promoter, url: 'https://v-t24.example.com/hook', eventTypes: ['order.confirmed'], status: 'ACTIVE', disabledReason: null, secret: 'whsec_test', previousSecret: null, secretIssuedAt: NOW, previousSecretValidUntil: null, version: 1 });
+    const clock = fakeClock({ now: NOW.getTime() });
+    const sent: string[] = [];
+    const flying = new Set<string>();
+    const overlap: string[] = [];
+    let n = 0;
+    const transport: WebhookTransport = {
+      send: async ({ headers }) => {
+        const id = headers['webhook-id']!;
+        if (flying.has(id)) overlap.push(id);
+        flying.add(id);
+        sent.push(id);
+        await new Promise((r) => setTimeout(r, 5));
+        flying.delete(id);
+        n += 1;
+        if (n % 3 === 0) return { status: 500 };
+        if (n % 3 === 1) throw new DOMException('timeout', 'TimeoutError');
+        return { status: 200 };
+      },
+    };
+    const workers = [0, 1, 2].map(() => new WebhookDispatcher({ store: new DrizzleWebhookStore(db), transport, clock }));
+    const eventKeys = Array.from({ length: 12 }, () => `vt24:${randomUUID()}`);
+    // 같은 사건을 두 워커가 함께 받아도 행은 하나다
+    await Promise.all(eventKeys.flatMap((eventKey) => [0, 1].map((w) => workers[w]!.enqueue({ promoterId: promoter, eventType: 'order.confirmed', data: {}, occurredAt: NOW, eventKey }))));
+    const rows = () => db.db.select().from(webhookDelivery).where(eq(webhookDelivery.endpointId, target));
+    expect(await rows()).toHaveLength(12);
+
+    // 워커 하나가 두 행을 집고 보내기 전에 죽었다
+    const killed = (await first.listDueDeliveries(NOW, 100)).filter((d) => d.endpointId === target).slice(0, 2).map((d) => d.webhookId);
+    await db.pool.query('update webhook_delivery set lease_until = null where endpoint_id = $1 and webhook_id <> all($2)', [target, killed]);
+
+    await Promise.all(workers.map((w) => w.processDue(NOW)));
+    expect(sent.filter((id) => killed.includes(id)), '임대가 살아 있는 동안은 아무도 보내지 않는다').toEqual([]);
+    for (let ms = NOW.getTime() + 2 * 60_000 + 1, i = 0; i < 20; i += 1, ms += 12 * 60 * 60_000) await Promise.all(workers.map((w) => w.processDue(new Date(ms))));
+
+    expect(overlap).toEqual([]);
+    expect(killed.every((id) => sent.includes(id))).toBe(true);
+    const final = await rows();
+    expect(final.map((r) => r.webhookId).sort()).toEqual([...eventKeys].sort());
+    expect(final.every((r) => r.status === 'SUCCEEDED' || r.status === 'DEAD')).toBe(true);
+    for (const r of final) expect(sent.filter((id) => id === r.webhookId)).toHaveLength(r.attemptCount);
+
+    // 끝까지 실패하면 DEAD이고, 다시 보내기로 PENDING이 되어 같은 webhook-id로 다시 간다
+    const id = randomUUID();
+    await first.insertDeliveries([{ ...delivery(id, NOW), endpointId: target, status: 'RETRYING', attemptCount: 6 }]);
+    let status = 500;
+    const last: string[] = [];
+    const one = new WebhookDispatcher({ store: first, clock, transport: { send: async ({ headers }) => (last.push(headers['webhook-id']!), { status }) } });
+    expect(await one.processDue(NOW)).toMatchObject({ dead: 1 });
+    status = 200;
+    expect(await first.redeliver(promoter, id, NOW)).toMatchObject({ status: 'PENDING' });
+    expect(await one.processDue(NOW)).toMatchObject({ succeeded: 1 });
+    expect(last).toEqual([`wh-${id}`, `wh-${id}`]);
   });
 
   test('터미널 상태가 된 행은 늦은 워커의 RETRYING 저장으로 되돌아가지 않는다', async () => {

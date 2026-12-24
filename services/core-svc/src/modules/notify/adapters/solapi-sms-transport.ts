@@ -3,7 +3,7 @@
 // 정본: docs/features/notify.md §4.4·§4.8·§4.10.2·§10, docs/review/plans/F-06-9.md 1~3.
 import { createHmac, randomBytes } from 'node:crypto';
 import { domesticPhoneOf, smsChannelOf } from '../domain/fan-notify.js';
-import { SmsLocalRateLimited, SmsTransportError } from '../domain/fan-notify-ports.js';
+import { noResponseKindOf, SmsLocalRateLimited, SmsTransportError } from '../domain/fan-notify-ports.js';
 import type { SmsMessage, SmsSendResult, SmsTransport, TestRecipientAllowlist } from '../domain/fan-notify-ports.js';
 import { SOLAPI_BALANCE_CODES } from '../domain/provider-webhook.js';
 import { redactProviderText } from './redact.js';
@@ -208,7 +208,7 @@ export class SolapiSmsTransport implements SmsTransport {
       }
       return resultOf(parsed, input, this.o.templateRejectCodes);
     } catch (e) {
-      const err = e instanceof SmsTransportError ? e : new SmsTransportError('RETRYABLE', e instanceof Error ? e.message : 'transport-error');
+      const err = e instanceof SmsTransportError ? e : new SmsTransportError(noResponseKindOf(e), e instanceof Error ? e.message : 'transport-error');
       const message = redactProviderText(err.message, [this.o.apiSecret, this.o.apiKey]);
       this.o.log?.({ provider: 'solapi', status: err.status, error: message });
       throw new SmsTransportError(err.kind, message, err.status, err.retryAfterMs, err.reason, err.providerReject);

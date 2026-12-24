@@ -240,6 +240,8 @@ export interface NotifySignals {
       | 'wallet-ticket-changed'
       | 'wallet-key-registered',
   ): void;
+  /** 21:00~08:00 KST에 실제로 나간 광고 수. 늘 0이어야 한다(notify §11) */
+  adSentQuietHours?(): void;
   tierNameMissing(): void;
   bookingNoInvalid(): void;
   /** 알림톡·문자를 건너뛴 수(no_phone·foreign). 이메일·웹 푸시는 그대로 간다 */
@@ -334,6 +336,8 @@ export interface PushSendInput {
 
 export interface PushSendResult {
   status: number;
+  /** 429의 Retry-After(ms). 워커가 이 시간보다 먼저 다시 보내지 않는다 */
+  retryAfterMs?: number;
 }
 
 export interface PushTransport {
@@ -411,6 +415,21 @@ export class NotifyCsCaseUnavailable extends Error {
 
 export interface SmsTransport {
   send(input: SmsMessage): Promise<SmsSendResult>;
+}
+
+/** 연결 자체가 되지 않아 대행사가 요청을 받지 못한 것이 확실한 오류 코드 */
+const NOT_SENT_CODES: ReadonlySet<string> = new Set(['ENOTFOUND', 'EAI_AGAIN', 'ECONNREFUSED', 'EHOSTUNREACH', 'ENETUNREACH', 'UND_ERR_CONNECT_TIMEOUT']);
+
+/**
+ * 응답 없이 끝난 대행사 호출을 가른다. 연결 전에 실패했으면 다시 보내도 겹치지 않아 RETRYABLE이고, 시간 초과·끊김처럼
+ * 대행사가 받았는지 모르면 UNKNOWN이다(notify §10 '시간 초과·결과 모름'). fetch는 원인을 cause에 싣는다
+ */
+export function noResponseKindOf(e: unknown): 'RETRYABLE' | 'UNKNOWN' {
+  for (let x: unknown = e, depth = 0; x !== null && typeof x === 'object' && depth < 5; x = (x as { cause?: unknown }).cause, depth += 1) {
+    const code = (x as { code?: unknown }).code;
+    if (typeof code === 'string' && NOT_SENT_CODES.has(code)) return 'RETRYABLE';
+  }
+  return 'UNKNOWN';
 }
 
 export type SmsFailureKind = 'RETRYABLE' | 'PERMANENT' | 'UNKNOWN';

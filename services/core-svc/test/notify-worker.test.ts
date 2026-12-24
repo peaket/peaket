@@ -106,19 +106,34 @@ describe('N-T19 발송 원장·워커', () => {
   });
 
   test('N-T19 ④ 결과를 모르는 신청 알림은 다시 보내지 않고, 돈·보안 통지만 한 번 더 보낸다', async () => {
-    const t = setup();
-    const accountId = account(t.recipients);
-    await t.intake.loginMethodChanged({ eventKey: randomUUID(), accountId, change: 'LINKED', provider: 'google', occurredAtMs: NOW_MS });
-    t.mail.fail.push(new MailTransportError('UNKNOWN', 'timeout'));
-    // 로그인 안내는 이메일과 웹 푸시 두 job이다. 이메일만 실패로 만든다
-    const emailKey = [...t.store.jobs.keys()].find((k) => k.endsWith(':EMAIL'))!;
-    expect(await t.worker.processDue(new Date(NOW_MS))).toMatchObject({ failed: 1 });
-    expect(t.store.jobs.has(emailKey)).toBe(false);
-    expect(t.store.deliveries.find((d) => d.channel === 'EMAIL')!.status).toBe('FAILED');
+    const unknown = () => new MailTransportError('UNKNOWN', 'timeout');
+    const alert = setup();
+    const fan = account(alert.recipients);
+    const eventId = randomUUID();
+    await alert.store.insertSubscription({ id: randomUUID(), accountId: fan, eventId, kind: 'CANCELLATION', nightPush: false, sentCount: 0, status: 'ACTIVE', endReason: null, createdAt: new Date(NOW_MS), updatedAt: new Date(NOW_MS) });
+    await alert.intake.notice({ kind: 'CANCELLATION_ALERT', targetId: eventId, accountId: fan, channel: 'EMAIL', vars: { title: '취소표가 나왔습니다' } });
+    alert.mail.fail.push(unknown());
+    expect(await alert.worker.processDue(new Date(NOW_MS))).toMatchObject({ failed: 1 });
+    expect(alert.store.jobs.size).toBe(0);
+    expect(alert.store.deliveries[0]!.status).toBe('FAILED');
 
-    await t.intake.tradeEvent({ type: 'REFUNDED', orderId: randomUUID(), eventId: randomUUID(), accountId, occurredAtMs: NOW_MS });
-    t.mail.fail.push(new MailTransportError('UNKNOWN', 'timeout'));
-    expect(await t.worker.processDue(new Date(NOW_MS))).toMatchObject({ retrying: 1 });
+    // 환급 완료(돈)와 로그인 수단 변경(보안)은 한 번 더 보낸다. 그 시도도 결과를 모르면 세 번째는 없다
+    for (const kind of ['REFUNDED', 'LOGIN_METHOD_LINKED'] as const) {
+      const t = setup();
+      const accountId = account(t.recipients);
+      let calls = 0;
+      t.mail.send = async () => {
+        calls += 1;
+        throw unknown();
+      };
+      if (kind === 'REFUNDED') await t.intake.tradeEvent({ type: 'REFUNDED', orderId: randomUUID(), eventId: randomUUID(), accountId, occurredAtMs: NOW_MS });
+      else await t.intake.notice({ kind, targetId: randomUUID(), accountId, channel: 'EMAIL', vars: { provider: 'google' } });
+      expect(await t.worker.processDue(new Date(NOW_MS)), kind).toMatchObject({ retrying: 1 });
+      expect([...t.store.jobs.values()][0]!.nextAttemptAt.getTime(), kind).toBe(NOW_MS + 60_000);
+      expect(await t.worker.processDue(new Date(NOW_MS + 60_000)), kind).toMatchObject({ dead: 1 });
+      await t.worker.processDue(new Date(NOW_MS + 24 * 60 * 60 * 1000 - 1));
+      expect(calls, kind).toBe(2);
+    }
   });
 
   test('N-T19 ⑤ 허용 목록 밖 변수는 적지 않고, MERGED 계정에는 이메일을 보내지 않는다', async () => {

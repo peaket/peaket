@@ -2,7 +2,8 @@
 import { fakeClock } from '@peaket/platform';
 import { createHmac, randomUUID } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
-import { MemoryWebhookStore, WebhookDispatcher, retryDelayMs } from '../src/modules/notify/index.js';
+import { MemoryWebhookStore, WebhookDispatcher, WebhookWorker, retryDelayMs } from '../src/modules/notify/index.js';
+import { WEBHOOK_DUE_BATCH, WEBHOOK_ENDPOINT_CONCURRENCY } from '../src/modules/notify/application/dispatcher.js';
 import type { WebhookEndpointRecord } from '../src/modules/notify/domain/webhook.js';
 import type { WebhookTransport } from '../src/modules/notify/domain/ports.js';
 
@@ -36,7 +37,7 @@ class Receiver implements WebhookTransport {
 const dispatcher = (store: MemoryWebhookStore, transport: WebhookTransport) => new WebhookDispatcher({ store, transport, clock: fakeClock({ now: NOW.getTime() }) });
 
 describe('N-T5·N-T15 웹훅 발송기', () => {
-  test('Standard Webhooks 서명은 id.timestamp.body HMAC이고 옛 비밀을 24시간 함께 보낸다', async () => {
+  test('Standard Webhooks 서명은 id.timestamp.body HMAC이고 옛 비밀을 24시간 함께 보낸다 [ASVS v5.0.0-11.4.1] [ASVS v5.0.0-11.4.3]', async () => {
     const store = new MemoryWebhookStore();
     const e = endpoint({ previousSecret: 'whsec_old', previousSecretValidUntil: new Date(NOW.getTime() + 60_000) });
     await store.insertEndpoint(e);
@@ -148,5 +149,83 @@ describe('N-T5·N-T15 웹훅 발송기', () => {
     const d = dispatcher(store, new Receiver());
     expect(await d.enqueue({ promoterId: PROMOTER, eventType: 'order.confirmed', data: {} })).toHaveLength(0);
     expect(await d.enqueue({ promoterId: PROMOTER, eventType: 'nope' as never, data: {} }).catch((e) => e)).toMatchObject({ status: 400 });
+  });
+});
+
+describe('V-T24 발송 원장의 임대·중복·동시 발송', () => {
+  test('V-T24 같은 사건을 두 번 받아도 끝점마다 발송 행은 하나이고 webhook-id는 사건 키다', async () => {
+    const store = new MemoryWebhookStore();
+    await store.insertEndpoint(endpoint());
+    await store.insertEndpoint(endpoint({ url: 'https://other.example.com/hook' }));
+    const receiver = new Receiver([200, 200]);
+    const d = dispatcher(store, receiver);
+    const event = { promoterId: PROMOTER, eventType: 'order.confirmed' as const, data: { orderId: 'o1' }, occurredAt: NOW, eventKey: 'order-confirmed:o1:3' };
+    await d.enqueue(event);
+    await d.enqueue(event);
+    expect(store.deliveries.size).toBe(2);
+    await d.processDue(NOW);
+    expect(receiver.calls.map((c) => c.headers['webhook-id'])).toEqual(['order-confirmed:o1:3', 'order-confirmed:o1:3']);
+  });
+
+  test('V-T24 한 묶음의 최악 시간(전송 상한 10초)이 임대 2분보다 짧고, 끝점마다 동시에 4개까지만 보내며 느린 끝점이 다른 끝점을 막지 않는다', async () => {
+    expect((WEBHOOK_DUE_BATCH / WEBHOOK_ENDPOINT_CONCURRENCY) * 10_000).toBeLessThan(2 * 60_000);
+    const store = new MemoryWebhookStore();
+    const slow = endpoint();
+    const fast = endpoint({ url: 'https://fast.example.com/hook' });
+    await store.insertEndpoint(slow);
+    await store.insertEndpoint(fast);
+    let release!: () => void;
+    const gate = new Promise<void>((r) => (release = r));
+    let open = 0;
+    let peak = 0;
+    const done: string[] = [];
+    const d = dispatcher(store, {
+      send: async ({ url }) => {
+        if (url === slow.url) {
+          peak = Math.max(peak, ++open);
+          await gate;
+          open -= 1;
+        }
+        done.push(url);
+        return { status: 200 };
+      },
+    });
+    for (let i = 0; i < 9; i += 1) await d.enqueue({ promoterId: PROMOTER, eventType: 'order.confirmed', data: { i }, occurredAt: NOW });
+    const round = d.processDue(NOW);
+    await expect.poll(() => done.filter((u) => u === fast.url).length).toBe(9);
+    expect(done).not.toContain(slow.url);
+    release();
+    expect(await round).toMatchObject({ attempted: 18, succeeded: 18 });
+    expect(peak).toBe(4);
+  });
+
+  test('V-T24 재시도를 다 쓴 DEAD만 세고, 파트너가 끈 끝점의 남은 행은 세지 않는다', async () => {
+    const store = new MemoryWebhookStore();
+    const e = endpoint();
+    await store.insertEndpoint(e);
+    let dead = 0;
+    const d = new WebhookDispatcher({ store, transport: new Receiver([]), clock: fakeClock({ now: NOW.getTime() }), onDead: () => (dead += 1) });
+    await d.enqueue({ promoterId: PROMOTER, eventType: 'order.confirmed', data: {}, occurredAt: NOW });
+    let at = NOW.getTime();
+    for (const wait of [0, 60_000, 300_000, 1_800_000, 7_200_000, 21_600_000, 43_200_000]) await d.processDue(new Date((at += wait)));
+    expect(dead).toBe(1);
+    await d.enqueue({ promoterId: PROMOTER, eventType: 'order.confirmed', data: {}, occurredAt: NOW });
+    store.endpoints.set(e.endpointId, { ...e, status: 'DISABLED', disabledReason: 'PARTNER' });
+    expect(await d.processDue(new Date(at))).toMatchObject({ dead: 1 });
+    expect(dead).toBe(1);
+  });
+
+  test('V-T24 워커는 한 묶음이 가득 차면 다음 틱을 기다리지 않고 이어서 보낸다', async () => {
+    const store = new MemoryWebhookStore();
+    await store.insertEndpoint(endpoint());
+    const n = WEBHOOK_DUE_BATCH * 2 + 1;
+    const receiver = new Receiver(Array(n).fill(200));
+    const d = dispatcher(store, receiver);
+    for (let i = 0; i < n; i += 1) await d.enqueue({ promoterId: PROMOTER, eventType: 'order.confirmed', data: { i }, occurredAt: NOW });
+    const worker = new WebhookWorker(d, fakeClock({ now: NOW.getTime() }), 60_000, () => undefined);
+    worker.start();
+    await worker.tick();
+    worker.stop();
+    expect(receiver.calls).toHaveLength(n);
   });
 });

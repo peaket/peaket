@@ -74,7 +74,7 @@ describe('N-T21 ⑦⑧ 웹 푸시 본문 유도는 RFC 8188·RFC 8291과 같다(
     expect(rfc8291Decrypt(encryptWebPush(text, ua.p256dh, ua.auth), ua)).toBe(text);
   });
 
-  test('N-T21 ⑧ salt와 앱 서버 키를 RFC 8291 부록 A 값으로 정하면 제품 봉투가 부록 A 예시 봉투와 바이트까지 같다', () => {
+  test('N-T21 ⑧ [ASVS v5.0.0-11.2.1] [ASVS v5.0.0-11.2.3] salt와 앱 서버 키를 RFC 8291 부록 A 값으로 정하면 제품 봉투가 부록 A 예시 봉투와 바이트까지 같다', () => {
     const body = encryptWebPushWith(RFC8291_A.plaintext, RFC8291_A.uaPublic, RFC8291_A.authSecret, {
       salt: Buffer.from(RFC8291_A.salt, 'base64url'),
       asPrivateKey: Buffer.from(RFC8291_A.asPrivate, 'base64url'),

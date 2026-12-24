@@ -429,8 +429,8 @@ describe('F-06-9-queue CS 건 열기 대기열 지표(N-T32)', () => {
       at = Math.max(at + 1_000, rowOf(h.store, exhausted).nextAttemptAt.getTime());
     }
     expect(rowOf(h.store, exhausted)).toMatchObject({ status: 'DEAD', attempts: 8 });
-    // 재시도(RETRYING) 일곱 번은 세지 않는다
-    expect(await series(h.registry, 'notify_cs_case_job_dead_total')).toEqual([{ labels: { reason: 'max_attempts' }, value: 1 }]);
+    // 재시도(RETRYING) 일곱 번은 세지 않는다. 라벨마다 0부터 내야 첫 한 건이 increase()에 보인다
+    expect(await series(h.registry, 'notify_cs_case_job_dead_total')).toEqual([{ labels: { reason: 'max_attempts' }, value: 1 }, { labels: { reason: 'rejected' }, value: 0 }]);
 
     for (const failure of [new NotifyCsCaseUnavailable(422, false), new NotifyCsCaseUnavailable(200, false)]) {
       at += 60_000;

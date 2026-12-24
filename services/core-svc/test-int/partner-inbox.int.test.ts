@@ -72,7 +72,7 @@ async function assemble(partner: Database, identity: FakeIdentity, clock = fakeC
   const mail = new FakeMailTransport();
   const svc = await createService({
     name: 'core-svc',
-    module: AppModule.register({ database: role.core_app, notifyDatabase: role.core_notify, partnerDatabase: partner, opsDatabase: role.core_ops, media: testMedia(), notify: { env, fanNotify: { mail, optOutKey: OPTOUT_KEY } } }),
+    module: AppModule.register({ database: role.core_app, notifyDatabase: role.core_notify, partnerDatabase: partner, opsDatabase: role.core_ops, media: testMedia(), notify: { env, fanNotify: { mail, optOutKey: OPTOUT_KEY, lookup: async () => [{ address: '93.184.216.34', family: 4 }] } } }),
     env,
     clock,
     logDestination: quiet(),

@@ -116,6 +116,12 @@ describe('오픈 간격(다른 공연과 5분)', () => {
     expect(checkOpenSlot(t, others)).toEqual({ ok: false, reason: 'open-too-close', suggestedOpenAt: new Date(t.getTime() + 13 * MIN) });
   });
 
+  test('D-T17 수요일 04:10(KST) 오픈은 거부하고 창의 양 끝 03:00·06:30은 받는다', () => {
+    expect(checkOpenSlot(new Date('2026-11-25T04:10:00+09:00'), [])).toMatchObject({ ok: false, reason: 'open-maintenance-window' });
+    for (const edge of ['03:00', '06:30']) expect(checkOpenSlot(new Date(`2026-11-25T${edge}:00+09:00`), []), edge).toEqual({ ok: true });
+    expect(checkOpenSlot(new Date('2026-11-26T04:10:00+09:00'), []), '목요일').toEqual({ ok: true });
+  });
+
   test('정비창이면_open-maintenance-window이고_제안은창이끝나는06:30이다', () => {
     const inWindow = new Date('2026-11-24T19:00:00Z');
     expect(checkOpenSlot(inWindow, [])).toEqual({ ok: false, reason: 'open-maintenance-window', suggestedOpenAt: new Date('2026-11-24T21:30:00Z') });

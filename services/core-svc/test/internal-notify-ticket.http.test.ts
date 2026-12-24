@@ -152,7 +152,11 @@ describe('O-T48 입장 키 알림 core-svc 내부 입구 [GAT-020]', () => {
     const bodyOf = (ticketId: string) => h.mail.sent.find((m) => m.messageKey.includes(`:${ticketId}:`) && m.messageKey.endsWith(':EMAIL'))?.body ?? '';
     expect(bodyOf(reissued.ticketId)).toMatch(/티켓 한 장의 입장 키를 .*23:47.*에 새 휴대폰으로 옮겼습니다\. 이전 휴대폰의 QR은 더 쓸 수 없습니다\. 직접 하신 일이 아니면 고객센터로 알려 주세요/);
     expect(bodyOf(late.ticketId)).toMatch(/입장이 시작된 뒤 티켓 한 장을 .*23:47.*에 이 계정의 휴대폰에 등록했습니다\. 직접 하신 일이 아니면 고객센터로 알려 주세요/);
-    for (const m of h.mail.sent) expect(m.body).not.toMatch(/keyId|publicKey/);
+    for (const m of h.mail.sent) {
+      expect(m.body).not.toMatch(/keyId|publicKey/);
+      expect(m.body).toMatch(/피켓 앱이나 누리집의 내 티켓에서 확인하세요$/);
+      expect(m.body, '계정 보안 통지 메일에는 링크가 없다').not.toMatch(/https?:|\/my\//);
+    }
 
     // 푸시: 이 계정의 두 구독에 사건마다 한 건씩(다른 계정 구독 z에는 없다)
     expect(h.push.sent.map((p) => p.endpoint).sort()).toEqual([

@@ -57,7 +57,11 @@ export class MemoryWebhookStore implements WebhookStore {
     return this.endpoints.get(endpointId);
   }
   async insertDeliveries(records: readonly WebhookDeliveryRecord[]) {
-    for (const r of records) this.deliveries.set(r.deliveryId, { ...r });
+    for (const r of records) {
+      // PostgreSQL의 (endpoint_id, webhook_id) 유일 제약과 같다: 다시 받은 사건은 행을 늘리지 않는다
+      if ([...this.deliveries.values()].some((d) => d.endpointId === r.endpointId && d.webhookId === r.webhookId)) continue;
+      this.deliveries.set(r.deliveryId, { ...r });
+    }
   }
   async listDueDeliveries(now: Date, limit: number) {
     return [...this.deliveries.values()]

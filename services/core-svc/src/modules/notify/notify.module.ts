@@ -13,7 +13,7 @@ import { InternalWebhookEventController } from './inbound/internal-webhook-event
 import { HttpsWebhookTransport } from './adapters/https-transport.js';
 import { FakeNotificationTransport, NotificationSender, type NotificationTransport } from './application/notification-sender.js';
 import { InternalNotifyController } from './inbound/internal-notify.controller.js';
-import { FanSubscriptions, PushSubscriptions, SubscriptionOptOuts } from './application/fan-notify.js';
+import { type SecurityLog, FanSubscriptions, PushSubscriptions, SubscriptionOptOuts } from './application/fan-notify.js';
 import { NotificationIntake } from './application/notification-intake.js';
 import { FanNotificationWorker } from './application/fan-notification-worker.js';
 import { FanNotifyController } from './inbound/fan-notify.controller.js';
@@ -90,6 +90,9 @@ export const NOTIFICATION_INTAKE_WRITER = Symbol.for('peaket.notify.intake-write
 export const WALLET_REMINDER_SOURCE = Symbol.for('peaket.notify.wallet-reminder-source');
 export const PARTNER_NOTICE_STORE = Symbol.for('peaket.notify.partner-notice-store');
 export const PARTNER_INBOX_STORE = Symbol.for('peaket.notify.partner-inbox-store');
+
+/** 보안 사건은 다른 알림 줄과 같이 표준 출력의 JSON 한 줄이다 */
+const securityLog: SecurityLog = (line) => console.log(JSON.stringify({ level: 'warn', ...line }));
 
 export interface FanNotifyWiring {
   store?: FanNotifyStore;
@@ -175,6 +178,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
   const providerEvents = new ProviderEvents({
     wiring: o.wiring?.providerEvents ?? providerEventsWiringFromEnv(env),
     store: senderStore,
+    subscriptions: store,
     ...(o.wiring?.csCases ? { csCases: o.wiring.csCases } : {}),
     signals: providerEventsMetrics,
     // 결과 보고로 확정된 알림톡 → 문자 대체도 워커와 같은 notify_sms_fallback_total에 센다(F-06-9 N-T29 ⑥)
@@ -230,10 +234,10 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
     },
     {
       provide: PushSubscriptions,
-      useFactory: (s: FanNotifyStore, c: Clock, l: PushLookup) => new PushSubscriptions({ store: s, clock: c, lookup: l }),
+      useFactory: (s: FanNotifyStore, c: Clock, l: PushLookup) => new PushSubscriptions({ store: s, clock: c, lookup: l, securityLog }),
       inject: [FAN_NOTIFY_STORE, CLOCK, FAN_NOTIFY_LOOKUP],
     },
-    { provide: SubscriptionOptOuts, useFactory: (s: FanNotifyStore, k: string) => new SubscriptionOptOuts({ store: s, optOutKey: k }), inject: [FAN_NOTIFY_STORE, FAN_NOTIFY_OPTOUT_KEY] },
+    { provide: SubscriptionOptOuts, useFactory: (s: FanNotifyStore, k: string) => new SubscriptionOptOuts({ store: s, optOutKey: k, securityLog }), inject: [FAN_NOTIFY_STORE, FAN_NOTIFY_OPTOUT_KEY] },
     {
       provide: NotificationIntake,
       useFactory: (s: FanNotifyStore, w: NotificationIntakeWriter, c: Clock, k: string) =>
@@ -364,10 +368,12 @@ export class NotifyModule {
       ...(o.storage === 'database' ? { appDatabase: o.database, senderDatabase: o.notifyDatabase, ...(o.partnerInboxSignals ? { partnerInboxSignals: o.partnerInboxSignals } : {}) } : {}),
       ...(o.storage === 'memory' && o.catalog ? { catalog: o.catalog } : {}),
     });
+    // 메모리 조립(시험·개발)은 이름을 실제로 풀지 않는다. 발송기도 조립되지 않아 바깥으로 나가지 않는다
+    const webhookLookup = o.fanNotify?.lookup ?? (o.storage === 'database' ? dnsLookup : undefined);
     const providers: Provider[] = [
       {
         provide: Webhooks,
-        useFactory: (store: WebhookStore, clock: Clock) => new Webhooks({ store, clock }),
+        useFactory: (store: WebhookStore, clock: Clock) => new Webhooks({ store, clock, securityLog, ...(webhookLookup ? { lookup: webhookLookup } : {}) }),
         inject: [WEBHOOK_STORE, CLOCK],
       },
       { provide: INTERNAL_TOKEN, useValue: env.PEAKET_INTERNAL_TOKEN },

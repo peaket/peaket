@@ -160,7 +160,7 @@ describe('찜 목록', () => {
     expect((await list(ME, `?productionIds=${Array.from({ length: 51 }, () => randomUUID()).join(',')}`)).statusCode).toBe(400);
   });
 
-  test('GAT-260 판매 승인 취소·중지 공연은 목록에서 빠진다', async () => {
+  test('GAT-260 N-T11 판매 승인 취소·중지 공연은 목록에서 빠진다', async () => {
     const approved = seed({ title: '공개 공연' });
     const suspended = seed({ title: '판매 중지', saleReview: 'SUSPENDED' });
     const draft = seed({ title: '승인 전', saleReview: 'DRAFT', saleApprovedAt: null });

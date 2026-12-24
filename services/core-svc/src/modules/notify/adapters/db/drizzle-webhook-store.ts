@@ -196,7 +196,7 @@ export class DrizzleWebhookStore implements WebhookStore {
           finishedAt: r.finishedAt,
           payload: r.payload,
         })),
-      );
+      ).onConflictDoNothing({ target: [webhookDelivery.endpointId, webhookDelivery.webhookId] });
     });
   }
 

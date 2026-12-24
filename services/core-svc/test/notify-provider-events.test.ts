@@ -89,6 +89,7 @@ function setup() {
       sms: { secret: SIGNING_KEY, now: () => NOW },
     },
     store,
+    subscriptions: store,
     csCases: { open: (i) => { cases.push({ reason: i.reason, deliveryId: i.deliveryId, provider: i.provider, resultCode: i.resultCode }); } },
     signals: { event: () => undefined, rejected: () => undefined, orphan: (p) => orphan.push(p) },
     clock: () => NOW,
@@ -168,6 +169,37 @@ describe('F-06-9 N-T29 제공자 웹훅·결과 상태', () => {
     insertDelivery(transient.store);
     await transient.events.ses(JSON.stringify(sns(sesEvent('Bounce', 'ses-1', { bounce: { bounceType: 'Transient', timestamp: new Date(NOW).toISOString() } }), { MessageId: 'sns-transient' })), {} as never);
     expect(transient.cases).toHaveLength(0);
+  });
+
+  test('N-T29 신청 알림에 스팸 신고가 오면 그 신청만 지우고, 거래 알림의 신고와 반송은 신청을 지우지 않는다', async () => {
+    const accountId = '0190f3a1-7c2e-7c00-8000-0000000000a1';
+    const eventId = '0190f3a1-7c2e-7c00-8000-0000000000e1';
+    const at = new Date(NOW - 60_000);
+    const seeded = () => {
+      const t = setup();
+      for (const kind of ['OPEN', 'CANCELLATION'] as const) {
+        t.store.subscriptions.set(`${accountId}:${eventId}:${kind}`, { id: `s-${kind}`, accountId, eventId, kind, nightPush: false, sentCount: 1, status: 'ACTIVE', endReason: null, createdAt: at, updatedAt: at });
+      }
+      return t;
+    };
+    const left = (t: ReturnType<typeof setup>) => [...t.store.subscriptions.values()].map((s) => s.kind).sort();
+    const complaint = sesEvent('Complaint', 'ses-1', { complaint: { complaintFeedbackType: 'abuse', timestamp: new Date(NOW).toISOString() } });
+    const alert = { kind: 'CANCELLATION_ALERT', targetId: eventId, accountId, dedupKey: `CANCELLATION_ALERT:${eventId}:v1:${accountId}:EMAIL` };
+
+    const spam = seeded();
+    insertDelivery(spam.store, alert);
+    await spam.events.ses(JSON.stringify(sns(complaint, { MessageId: 'sns-spam' })), {} as never);
+    expect(left(spam)).toEqual(['OPEN']);
+
+    const bounce = seeded();
+    insertDelivery(bounce.store, alert);
+    await bounce.events.ses(JSON.stringify(sns(sesEvent('Bounce', 'ses-1', { bounce: { bounceType: 'Permanent', timestamp: new Date(NOW).toISOString() } }), { MessageId: 'sns-b' })), {} as never);
+    expect(left(bounce)).toEqual(['CANCELLATION', 'OPEN']);
+
+    const trade = seeded();
+    insertDelivery(trade.store, { targetId: eventId });
+    await trade.events.ses(JSON.stringify(sns(complaint, { MessageId: 'sns-t' })), {} as never);
+    expect(left(trade)).toEqual(['CANCELLATION', 'OPEN']);
   });
 
   test('N-T29 ⑤ Solapi 4000·3xxx·1xxx는 DELIVERED·FAILED·REJECTED이고 접수 코드 2000·3000만 확정되지 않아 버린다(나머지 2xxx는 REJECTED)', async () => {

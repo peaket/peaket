@@ -177,7 +177,7 @@ describe('SR-T7 DB 문자 분류', () => {
 });
 
 describe('SR-T8 읽기 모델에 들어가는 공연', () => {
-  test('SR-T8 ① 승인 전·반려·판매 중지·회차 전부 취소 공연은 읽기 모델과 검색 API 어디에도 없다 [ASVS v5.0.0-8.1.1]', async () => {
+  test('SR-T8 ① POL-045 ① 승인 전·반려·판매 중지·회차 전부 취소 공연은 읽기 모델과 검색 API 어디에도 없다 [ASVS v5.0.0-8.1.1]', async () => {
     const control = await seed({ title: '검증공개 대조 공연' });
     const hidden = {
       draft: await seed({ title: '검증공개 초안 공연', saleReview: 'DRAFT' }),

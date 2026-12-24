@@ -129,7 +129,7 @@ describe('GAT-250 A 운영 대행 설정 계약', () => {
     }
   });
 
-  test('GAT-250 A5 VAPID 키쌍·sub는 운영 필수이고 모양과 일치를 검사한다', () => {
+  test('GAT-250 A5 VAPID 키쌍·sub는 운영 필수이고 모양과 일치를 검사한다 [ASVS v5.0.0-13.2.3]', () => {
     expect(() => vapidFromEnv({ PEAKET_ENV: 'prod' })).toThrow(/PEAKET_VAPID_PRIVATE_KEY/);
     expect(() => vapidFromEnv({ NODE_ENV: 'production', PEAKET_ENV: 'local' })).toThrow(/PEAKET_VAPID_PRIVATE_KEY/);
     const keys = vapidKeys();
@@ -185,7 +185,7 @@ describe('GAT-250 A 운영 대행 설정 계약', () => {
     expect(vapid).toMatchObject({ publicKey: VAPID.publicKey, subject: 'mailto:notify@peaket.example' });
   });
 
-  test('GAT-250 A8 운영에서 파일·가짜 대역을 거부한다', () => {
+  test('GAT-250 A8 운영에서 파일·가짜 대역을 거부한다 [ASVS v5.0.0-15.2.3]', () => {
     expect(() => mailProviderConfigFromEnv({ ...SES, PEAKET_NOTIFY_MAIL_PROVIDER: 'file' })).toThrow(/local/);
     expect(() => mailProviderConfigFromEnv({ ...SES, PEAKET_NOTIFY_MAIL_PROVIDER: 'fake' })).toThrow(/local/);
     expect(() => mailTransportFromEnv({ ...SES, PEAKET_NOTIFY_MAIL_PROVIDER: 'file' })).toThrow(/local/);

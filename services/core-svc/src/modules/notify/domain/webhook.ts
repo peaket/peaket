@@ -77,6 +77,7 @@ export interface WebhookDeliveryView {
 }
 
 const bad = (type: string, title: string): WebhookProblem => new WebhookProblem(type, 400, title);
+export const webhookUrlNotAllowed = (title: string): WebhookProblem => bad('webhook-url-not-allowed', title);
 const preconditionRequired = () => new WebhookProblem('precondition-required', 428, '고칠 판(If-Match)을 보내 주세요');
 const preconditionFailed = () => new WebhookProblem('precondition-failed', 412, '다른 사람이 먼저 고쳤습니다');
 const rotationTooSoon = () => new WebhookProblem('rotation-too-soon', 409, '비밀을 너무 자주 바꿀 수 없습니다');
@@ -88,21 +89,21 @@ const NUMERIC_HOST = /^\d+$/;
 /**
  * 등록·고치기 때 보는 주소 규칙. https·443 포트만 받고, IP 주소와 사설·루프백 이름은 거절한다.
  * 이 검사는 우리가 파트너 대신 사내망을 찌르지 않게(SSRF) 하는 첫 그물이다.
- * 이름이 사설 IP로 풀리는 경우는 여기서 알 수 없으므로, DNS 해석 뒤 사설 IP 검사는 발송기가 다시 한다.
+ * 이름이 사설 IP로 풀리는지는 Webhooks가 등록 때, 발송기가 보낼 때마다 본다.
  */
 export function checkWebhookUrl(value: string): void {
   let url: URL;
   try {
     url = new URL(value.trim());
   } catch {
-    throw bad('webhook-url-not-allowed', '주소 모양이 맞지 않습니다');
+    throw webhookUrlNotAllowed('주소 모양이 맞지 않습니다');
   }
-  if (url.protocol !== 'https:') throw bad('webhook-url-not-allowed', 'https 주소만 등록할 수 있습니다');
-  if (url.port !== '' && url.port !== '443') throw bad('webhook-url-not-allowed', '443 포트만 받습니다');
-  if (url.username || url.password) throw bad('webhook-url-not-allowed', '주소에 사용자 정보를 넣을 수 없습니다');
+  if (url.protocol !== 'https:') throw webhookUrlNotAllowed('https 주소만 등록할 수 있습니다');
+  if (url.port !== '' && url.port !== '443') throw webhookUrlNotAllowed('443 포트만 받습니다');
+  if (url.username || url.password) throw webhookUrlNotAllowed('주소에 사용자 정보를 넣을 수 없습니다');
   const host = url.hostname.toLowerCase();
-  if (isIP(host.replace(/^\[|\]$/g, '')) !== 0 || NUMERIC_HOST.test(host)) throw bad('webhook-url-not-allowed', 'IP 주소를 그대로 쓴 주소는 등록할 수 없습니다');
-  if (PRIVATE_HOST.test(host)) throw bad('webhook-url-not-allowed', '사설·루프백 주소로는 보낼 수 없습니다');
+  if (isIP(host.replace(/^\[|\]$/g, '')) !== 0 || NUMERIC_HOST.test(host)) throw webhookUrlNotAllowed('IP 주소를 그대로 쓴 주소는 등록할 수 없습니다');
+  if (PRIVATE_HOST.test(host)) throw webhookUrlNotAllowed('사설·루프백 주소로는 보낼 수 없습니다');
 }
 
 export const newWebhookSecret = (): string => `whsec_${randomBytes(32).toString('base64')}`;

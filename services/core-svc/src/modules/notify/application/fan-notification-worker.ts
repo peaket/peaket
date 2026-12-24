@@ -15,10 +15,12 @@ import {
   isSmsFallbackJob,
   isSmsJobAllowed,
   isSubscriptionNotice,
+  TICKET_KEY_NOTICE_KINDS,
   messageOf,
   needsDubiousRetry,
   smsBodyOf,
   smsFallbackDedupKey,
+  subscriptionKindOf,
   SMS_MAX_CHARS,
   WEB_PUSH_PRIMARY_KINDS,
   webPushTargetOf,
@@ -31,6 +33,8 @@ import {
   NOTIFY_ROUND_BUDGET_MS,
   NOTIFY_ROUND_INTERVAL_MS,
   NOTIFY_SEND_CONCURRENCY,
+  PUSH_MAX_ATTEMPTS,
+  pushRetryDelayMs,
   notificationRetryDelayMs,
   notifyCsCaseEventKey,
   optOutTokenFor,
@@ -124,12 +128,6 @@ const limitedTransportOf = (channel: string): LimitedTransport | undefined => {
   if (channel === 'EMAIL') return 'mail';
   if (channel === 'SMS' || channel === 'ALIMTALK') return 'sms';
   return undefined;
-};
-
-const subscriptionKindOf = (kind: string): 'OPEN' | 'CANCELLATION' | null => {
-  if (kind === 'OPEN_LOBBY' || kind === 'OPEN_VERIFY') return 'OPEN';
-  if (kind === 'CANCELLATION_ALERT') return 'CANCELLATION';
-  return null;
 };
 
 export class FanNotificationWorker {
@@ -282,6 +280,11 @@ export class FanNotificationWorker {
     }
   }
 
+  /** 밤 판정에 쓰는 '보내는 그 순간'(notify §7.3). 바퀴는 4초까지 돌아, 20:59:59에 시작한 바퀴의 시각으로 보면 21:00을 넘긴 발송이 낮으로 보인다 */
+  #sendingAtMs(roundStartedAt: Date): number {
+    return Math.max(roundStartedAt.getTime(), this.d.clock.now());
+  }
+
   async #one(job: NotificationJob, now: Date, out: WorkerResult): Promise<JobOutcome> {
     if (now.getTime() >= job.expiresAt.getTime()) {
       await this.#finish(job, now, 'EXPIRED', null);
@@ -299,7 +302,7 @@ export class FanNotificationWorker {
       }
     }
     // 광고는 보내는 순간이 21:00~08:00 KST면 어느 채널로도 보내지 않는다. 다음 낮으로 미루지 않는다(notify §7.3)
-    if (job.kind === 'AD' && !isAdSendAllowed(job.kind, now.getTime())) {
+    if (job.kind === 'AD' && !isAdSendAllowed(job.kind, this.#sendingAtMs(now))) {
       await this.d.store.deleteJob(job.dedupKey);
       out.suppressed += 1;
       this.d.signals?.suppressed('quiet_ad');
@@ -342,7 +345,7 @@ export class FanNotificationWorker {
         this.d.signals?.suppressed('channel');
         return;
       }
-      if (job.channel === 'WEB_PUSH' && isNightKst(now.getTime()) && !subscription.nightPush) {
+      if (job.channel === 'WEB_PUSH' && isNightKst(this.#sendingAtMs(now)) && !subscription.nightPush) {
         await this.d.store.deleteJob(job.dedupKey);
         out.suppressed += 1;
         this.d.signals?.suppressed('night');
@@ -397,7 +400,7 @@ export class FanNotificationWorker {
         if (isLocalRateLimited(e)) return this.#deferLocal(job, now);
         const err = e instanceof MailTransportError ? e : new MailTransportError('RETRYABLE', e instanceof Error ? e.message : 'transport-error');
         if (err.kind === 'PERMANENT') await this.#terminate(job, now, 'DEAD', null, out, 'dead');
-        else if (err.kind === 'UNKNOWN' && !needsDubiousRetry(job.kind as FanNoticeKind)) await this.#terminate(job, now, 'FAILED', null, out, 'failed');
+        else if (err.kind === 'UNKNOWN') await this.#retryUnknown(job, now, out, err.message);
         else await this.#retry(job, now, out, err.message, err.retryAfterMs);
       }
       return;
@@ -447,7 +450,8 @@ export class FanNotificationWorker {
     } else {
       const msg = messageOf(job.kind as FanNoticeKind, job.vars);
       subject = msg.title;
-      body = msg.body;
+      // 입장 키 메일은 계정 보안 통지라 링크 대신 확인할 곳을 글로 적고 끝낸다(notify §4.7 '문안'). 푸시는 여는 주소가 따로 있다
+      body = (TICKET_KEY_NOTICE_KINDS as readonly string[]).includes(job.kind) ? `${msg.body}.\n\n피켓 앱이나 누리집의 내 티켓에서 확인하세요` : msg.body;
       templateVersion = job.templateVersion;
     }
     if (isSubscriptionNotice(job.kind as FanNoticeKind) && subscription) {
@@ -471,7 +475,7 @@ export class FanNotificationWorker {
       this.d.signals?.emailFailed?.();
       const err = e instanceof MailTransportError ? e : new MailTransportError('RETRYABLE', e instanceof Error ? e.message : 'transport-error');
       if (err.kind === 'PERMANENT') await this.#terminate(job, now, 'DEAD', null, out, 'dead');
-      else if (err.kind === 'UNKNOWN' && !needsDubiousRetry(job.kind as FanNoticeKind)) await this.#terminate(job, now, 'FAILED', null, out, 'failed');
+      else if (err.kind === 'UNKNOWN') await this.#retryUnknown(job, now, out, err.message);
       else await this.#retry(job, now, out, err.message, err.retryAfterMs);
     }
   }
@@ -506,6 +510,9 @@ export class FanNotificationWorker {
     const plaintext = JSON.stringify({ v: 1, kind: job.kind, title: msg.title, body: msg.body, ...(msg.url ? { url: msg.url } : {}), tag: topic });
     const { ttl, urgency } = pushTtlUrgency(job.kind, typeof job.vars.validUntilMs === 'number' ? { validForMs: job.vars.validUntilMs - now.getTime() } : {});
     let success = 0;
+    let rejected = false;
+    /** 429를 준 구독이 있으면 그 가운데 가장 긴 Retry-After(ms). 머리가 없으면 0 */
+    let throttledMs: number | undefined;
     let retryable: string | null = null;
 
     for (const sub of subs) {
@@ -520,7 +527,13 @@ export class FanNotificationWorker {
         });
         if (r.status >= 200 && r.status < 300) success += 1;
         else if (r.status === 404 || r.status === 410 || r.status === 403) await this.d.store.deletePushSubscriptionById(sub.id);
-        else retryable = `http-${r.status}`;
+        else if (r.status === 429) throttledMs = Math.max(throttledMs ?? 0, r.retryAfterMs ?? 0);
+        else if (r.status >= 500) retryable = `http-${r.status}`;
+        else {
+          // 400·413과 따라가지 않는 3xx는 다시 보내도 같다. 우리 머리·본문이 틀린 결함이라 로그로 드러낸다(notify §10)
+          rejected = true;
+          this.d.log?.({ level: 'error', kind: 'notify-push-rejected', service: sub.service, status: r.status, noticeKind: job.kind });
+        }
       } catch (e) {
         retryable = e instanceof Error ? e.message : 'transport-error';
       }
@@ -528,8 +541,12 @@ export class FanNotificationWorker {
     if (success > 0) {
       await this.#finish(job, now, 'SENT', null);
       out.sent += 1;
+    } else if (throttledMs !== undefined) {
+      await this.#retry(job, now, out, 'http-429', throttledMs);
     } else if (retryable) {
-      await this.#retry(job, now, out, retryable);
+      await this.#retryPush(job, now, out, retryable);
+    } else if (rejected) {
+      await this.#terminate(job, now, 'DEAD', null, out, 'dead');
     } else {
       await this.#terminate(job, now, 'FAILED', null, out, 'failed');
     }
@@ -585,7 +602,7 @@ export class FanNotificationWorker {
       const err = e instanceof SmsTransportError ? e : new SmsTransportError(smsFailureKind(e), e instanceof Error ? e.message : 'transport-error');
       if (err.providerReject) this.d.signals?.solapiReject?.(err.providerReject);
       if (err.kind === 'PERMANENT') await this.#terminate(job, now, 'DEAD', null, out, 'dead');
-      else if (err.kind === 'UNKNOWN' && !needsDubiousRetry(job.kind as FanNoticeKind)) await this.#terminate(job, now, 'FAILED', null, out, 'failed');
+      else if (err.kind === 'UNKNOWN') await this.#retryUnknown(job, now, out, err.message);
       else await this.#retry(job, now, out, err.message, err.retryAfterMs);
     }
   }
@@ -650,9 +667,9 @@ export class FanNotificationWorker {
         // 대행사가 같은 요청에서 대체하지 못한 경우에만 같은 예매의 문자 작업을 하나 더 만든다(둘 다 보내지 않는다)
         if (booking && allowSmsFallback) await this.#enqueueBookingSmsFallback(job, now);
         await this.#terminate(job, now, 'DEAD', null, out, 'dead');
-      } else if (err.kind === 'UNKNOWN' && !needsDubiousRetry(job.kind as FanNoticeKind)) {
-        this.d.signals?.alimtalkResponse?.('rejected');
-        await this.#terminate(job, now, 'FAILED', null, out, 'failed');
+      } else if (err.kind === 'UNKNOWN') {
+        this.d.signals?.alimtalkResponse?.(needsDubiousRetry(job.kind as FanNoticeKind) ? 'retry' : 'rejected');
+        await this.#retryUnknown(job, now, out, err.message);
       } else {
         this.d.signals?.alimtalkResponse?.('retry');
         await this.#retry(job, now, out, err.message, err.retryAfterMs);
@@ -715,7 +732,41 @@ export class FanNotificationWorker {
       await this.#terminate(job, now, 'DEAD', null, out, 'dead');
       return;
     }
-    const delay = Math.max(notificationRetryDelayMs(attempt), retryAfterMs ?? 0);
+    await this.#reschedule(job, now, out, attempt, Math.max(notificationRetryDelayMs(attempt), retryAfterMs ?? 0), reason);
+  }
+
+  /** 웹 푸시 5xx·시간 초과: 1초·4초·15초 뒤 세 번까지(notify §10) */
+  async #retryPush(job: NotificationJob, now: Date, out: WorkerResult, reason: string): Promise<void> {
+    // 차례 임박은 한 번만 시도한다. 늦게 닿은 '곧 차례'는 없느니만 못하다(notify §4.18, N-T39 ②)
+    if (job.kind === 'QUEUE_TURN_SOON') {
+      await this.#terminate(job, now, 'EXPIRED', null, out, 'expired');
+      return;
+    }
+    const attempt = job.attempts + 1;
+    if (attempt >= PUSH_MAX_ATTEMPTS) {
+      await this.#terminate(job, now, 'DEAD', null, out, 'dead');
+      return;
+    }
+    await this.#reschedule(job, now, out, attempt, pushRetryDelayMs(attempt), reason);
+  }
+
+  /**
+   * 대행사가 받았는지 모르는 이메일·문자. 돈·보안·법정 통지만 한 번 더 보내고 나머지는 FAILED로 끝낸다(notify §10, d5 §9.1.1).
+   * 두 번째부터는 같은 통지가 여러 통 갈 수 있으므로 남은 시도를 한 번으로 줄여 적는다. 그 시도도 실패하면 DEAD라 사람이 본다
+   */
+  async #retryUnknown(job: NotificationJob, now: Date, out: WorkerResult, reason: string): Promise<void> {
+    if (!needsDubiousRetry(job.kind as FanNoticeKind)) {
+      await this.#terminate(job, now, 'FAILED', null, out, 'failed');
+      return;
+    }
+    if (job.attempts + 1 >= NOTIFY_MAX_ATTEMPTS) {
+      await this.#terminate(job, now, 'DEAD', null, out, 'dead');
+      return;
+    }
+    await this.#reschedule(job, now, out, NOTIFY_MAX_ATTEMPTS - 1, notificationRetryDelayMs(job.attempts + 1), `unknown:${reason}`);
+  }
+
+  async #reschedule(job: NotificationJob, now: Date, out: WorkerResult, attempt: number, delay: number, reason: string): Promise<void> {
     const next = new Date(now.getTime() + delay);
     if (next.getTime() >= job.expiresAt.getTime()) {
       await this.#terminate(job, now, 'EXPIRED', null, out, 'expired');
@@ -729,7 +780,7 @@ export class FanNotificationWorker {
   async #terminate(job: NotificationJob, now: Date, status: 'DEAD' | 'FAILED' | 'EXPIRED', providerMessageId: string | null, out: WorkerResult, which: 'dead' | 'failed' | 'expired'): Promise<void> {
     await this.#finish(job, now, status, providerMessageId, job.attempts + 1);
     out[which] += 1;
-    if (status === 'DEAD' && job.kind === 'BOOKING_CONFIRMED') this.d.signals?.dead?.(job.kind);
+    if (status === 'DEAD') this.d.signals?.dead?.(job.kind);
   }
 
   async #finish(
@@ -744,6 +795,8 @@ export class FanNotificationWorker {
     // 웹 푸시가 실패로 끝나면(FAILED·DEAD·EXPIRED) 결과를 적기 전에 문자 대체를 만든다. 넣기가 실패하면 여기서 던져 결과를 남기지 않으므로
     // 작업이 남아 다음 바퀴에 다시 집히고, 결과 기록이 실패해 같은 작업이 다시 돌아도 중복 키가 둘째 대체를 막는다
     if (status !== 'SENT') await this.#webPushSmsFallback(job);
+    // 위 밤 검사가 뚫린 광고를 세는 안전망이다. 1건이라도 있으면 법 위반이다(notify §11, 정보통신망법 §50③)
+    if (status === 'SENT' && !isAdSendAllowed(job.kind, this.#sendingAtMs(now))) this.d.signals?.adSentQuietHours?.();
     const deliveryId = uuidv7(this.d.clock);
     const delivery: NotificationDeliveryRecord = {
       dedupKey: job.dedupKey,

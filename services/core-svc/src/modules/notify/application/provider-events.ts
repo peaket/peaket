@@ -17,6 +17,7 @@ import {
   verifySnsNotification,
   type ProviderResultEvent,
 } from '../domain/provider-webhook.js';
+import { subscriptionKindOf } from '../domain/fan-notify.js';
 import { NotifyCsCaseUnavailable, type FanNotifyStore, type NotifyCsCaseSink, type NotifySignals } from '../domain/fan-notify-ports.js';
 import type { NotificationDeliveryRecord } from '../domain/fan-notify-records.js';
 import type { NotificationWorkerSignals } from './fan-notification-worker.js';
@@ -57,6 +58,8 @@ export class ProviderEvents {
       wiring?: ProviderEventsWiring;
       store?: ProviderStore;
       csCases?: NotifyCsCaseSink;
+      /** 스팸 신고가 온 신청을 지우는 저장소. 발송기 역할(core_notify)은 신청을 지울 권한이 없어 팬 경로(core_app) 연결을 넘긴다 */
+      subscriptions?: Pick<FanNotifyStore, 'deleteSubscription'>;
       signals?: ProviderEventSignals;
       /** 결과 보고로 확정된 알림톡 → 문자 대체를 notify_sms_fallback_total에 센다(워커의 동기 대체와 같은 지표, notify §11) */
       notifySignals?: Pick<NotifySignals, 'smsFallback'> & Partial<NotifySignals>;
@@ -99,6 +102,7 @@ export class ProviderEvents {
       if (e instanceof ProviderWebhookError && e.code === 'SUBSCRIPTION_CONFIRMATION' && e.subscription) {
         this.o.log?.({ level: 'warn', kind: 'notify-sns-subscription-pending', topicArn: e.subscription.topicArn, token: e.subscription.token });
       }
+      this.#securityLog('ses', reason);
       this.o.signals?.rejected('ses', reason);
       throw e;
     }
@@ -145,6 +149,7 @@ export class ProviderEvents {
         throw e;
       }
       const reason = e instanceof ProviderWebhookError ? e.code : e instanceof Error ? e.name : 'unknown';
+      this.#securityLog('solapi', reason);
       this.o.signals?.rejected('solapi', reason);
       throw e;
     }
@@ -189,6 +194,11 @@ export class ProviderEvents {
       if (applied) await this.o.store.markProviderEventApplied(event.provider, event.providerEventId, receivedAt);
     }
     await this.#confirmSmsFallback(event, delivery);
+    // 신청 알림에 온 스팸 신고는 수신 거부로 본다(notify §10). 같은 신고가 다시 와도 이미 지운 신청이라 달라지는 것이 없다
+    const subscriptionKind = subscriptionKindOf(delivery.kind);
+    if (event.providerStatus === 'COMPLAINED' && subscriptionKind) {
+      await this.o.subscriptions?.deleteSubscription(delivery.accountId, delivery.targetId, subscriptionKind);
+    }
     // 영구 반송·스팸 신고는 CS 건을 연다(notify §4.10.1). 같은 주소로 자동 재발송하지 않는다.
     // 같은 사건이 다시 오거나(중복) 앞선 요청이 CS 건 sink에서 503을 받았으면 원장이 이미 BOUNCED·COMPLAINED이므로 여기서 다시 보장한다.
     // 늦게 온 옛 사건(원장이 DELIVERED)은 건을 열지 않는다.
@@ -223,6 +233,11 @@ export class ProviderEvents {
     // 워커가 동기 응답에서 이미 알림톡 13원을 셌다. 확정된 실제 채널과의 차액만 더해 채널 단가와 같아지게 한다
     this.o.notifySignals?.costFallback?.('ALIMTALK', event.actualChannel);
     this.o.log?.({ kind: 'notify-alimtalk-sms-fallback-confirmed', provider: event.provider, messageId: event.providerMessageId, channel: event.actualChannel });
+  }
+
+  /** 서명·토픽·시각이 틀린 웹훅은 흉내 낸 호출일 수 있다. 본문·머리 값은 싣지 않는다(ASVS 16.3.3) */
+  #securityLog(provider: 'ses' | 'solapi', reason: string): void {
+    if (reason !== 'SUBSCRIPTION_CONFIRMATION') this.o.log?.({ level: 'warn', security: 'notify_provider_webhook_rejected', provider, reason });
   }
 
   #now(): number {

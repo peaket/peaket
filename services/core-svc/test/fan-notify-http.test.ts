@@ -89,7 +89,7 @@ describe('N-T17 신청 설정', () => {
     expect(after).toMatchObject({ open: false, cancellation: true });
   });
 
-  test('N-T17 ② 오픈이 지난 OPEN과 판매가 끝난 CANCELLATION은 410이다', async () => {
+  test('N-T17 ② 오픈이 지난 OPEN과 판매가 끝난 CANCELLATION은 410이다 [ASVS v5.0.0-2.1.2] [ASVS v5.0.0-2.2.2] [ASVS v5.0.0-2.2.3]', async () => {
     const account = randomUUID();
     const openPast = seedEvent(repo, { openAt: new Date(NOW_MS - 1) }).eventId;
     const r1 = await post(account, openPast, { kind: 'OPEN' });
@@ -116,7 +116,7 @@ describe('N-T17 신청 설정', () => {
     expect(JSON.parse(r.payload)).toMatchObject({ cancellation: true, cancellationStatus: 'ACTIVE', endReason: null, sentCount: 0, nightPush: true });
   });
 
-  test('N-T17 ④ 살아 있는 신청 200건을 넘으면 422, 목록은 최근 순 커서다', async () => {
+  test('N-T17 ④ N-T11 살아 있는 신청 200건을 넘으면 422, 목록은 최근 순 커서다 [ASVS v5.0.0-2.3.2]', async () => {
     const account = randomUUID();
     for (let i = 0; i < 200; i++) {
       const eventId = randomUUID();
@@ -141,7 +141,7 @@ describe('N-T17 신청 설정', () => {
 });
 
 describe('N-T18 웹 푸시 구독', () => {
-  test('N-T18 ① 같은 구독 주소는 지금 계정에 다시 묶고 해제는 이 계정 행만 지운다', async () => {
+  test('N-T18 ① N-T8 같은 구독 주소는 지금 계정에 다시 묶고 해제는 이 계정 행만 지운다', async () => {
     const { p256dh, auth } = pushKeyPair();
     const body = { endpoint: 'https://fcm.googleapis.com/send/abc123', keys: { p256dh, auth }, expirationTime: null };
     const a = randomUUID();
@@ -164,15 +164,20 @@ describe('N-T18 웹 푸시 구독', () => {
     expect([...store.push.values()].some((p) => p.endpoint === body.endpoint)).toBe(false);
   });
 
-  test('N-T18 ② 주소·키·개수 한도를 검사한다 [ASVS v5.0.0-1.1.1] [ASVS v5.0.0-1.3.6] [ASVS v5.0.0-2.2.1]', async () => {
+  test('N-T18 ② N-T8 주소·키·개수 한도를 검사하고 거절하면 행이 없다 [ASVS v5.0.0-1.1.1] [ASVS v5.0.0-2.1.1] [ASVS v5.0.0-11.6.1] [ASVS v5.0.0-12.3.1] [ASVS v5.0.0-13.2.4] [ASVS v5.0.0-1.3.6] [ASVS v5.0.0-2.2.1]', async () => {
     const account = randomUUID();
     const { p256dh, auth } = pushKeyPair();
+    const point = Buffer.from(p256dh, 'base64url');
+    // 길이와 첫 바이트는 맞지만 P-256 곡선 위에 있지 않은 점
+    const offCurve = Buffer.concat([Buffer.from([4]), Buffer.alloc(64, 1)]).toString('base64url');
     const bad = [
       { endpoint: 'http://fcm.googleapis.com/send/a', keys: { p256dh, auth } },
       { endpoint: 'https://fcm.googleapis.com:8443/send/a', keys: { p256dh, auth } },
       { endpoint: 'https://not-allowed.example/send/a', keys: { p256dh, auth } },
       { endpoint: 'https://evil.fcm.googleapis.com/send/a', keys: { p256dh, auth } },
       { endpoint: 'https://fcm.googleapis.com/send/a', keys: { p256dh: 'AAAA', auth } },
+      { endpoint: 'https://fcm.googleapis.com/send/a', keys: { p256dh: point.subarray(0, 64).toString('base64url'), auth } },
+      { endpoint: 'https://fcm.googleapis.com/send/a', keys: { p256dh: offCurve, auth } },
       { endpoint: 'https://fcm.googleapis.com/send/a', keys: { p256dh, auth: 'AAAA' } },
     ];
     for (const body of bad) {
@@ -186,6 +191,7 @@ describe('N-T18 웹 푸시 구독', () => {
       payload: JSON.stringify({ endpoint: 'https://private.push.apple.com/send/a', keys: { p256dh, auth } }),
     });
     expect(privateHost.statusCode).toBe(422);
+    expect([...store.push.values()].filter((p) => p.accountId === account)).toEqual([]);
 
     for (let i = 0; i < 10; i++) {
       const id = randomUUID();
@@ -218,7 +224,7 @@ describe('N-T20 한 번 누름 수신 거부', () => {
   const optOut = (token: string) =>
     svc.http.inject({ method: 'POST', url: `/v1/subscription-opt-outs/${token}`, headers: { 'content-type': 'application/x-www-form-urlencoded' }, payload: 'List-Unsubscribe=One-Click' });
 
-  test('N-T20 ① 토큰이 가리키는 신청 하나만 지우고 다시 보내도 같은 200이다 [ASVS v5.0.0-14.2.1] [ASVS v5.0.0-14.3.2]', async () => {
+  test('N-T20 ① N-T12 토큰이 가리키는 신청 하나만 지우고 다시 보내도 같은 200이다 [ASVS v5.0.0-14.2.1] [ASVS v5.0.0-14.3.2]', async () => {
     const account = randomUUID();
     const { eventId } = seedEvent(repo);
     await post(account, eventId, { kind: 'CANCELLATION' });
@@ -230,7 +236,7 @@ describe('N-T20 한 번 누름 수신 거부', () => {
     expect((await optOut(token)).statusCode).toBe(200);
   });
 
-  test('N-T20 ② 위조 토큰·맞지 않는 HMAC은 200이지만 아무것도 지우지 않고 GET은 없다', async () => {
+  test('N-T20 ② N-T12 위조 토큰·맞지 않는 HMAC은 200이지만 아무것도 지우지 않고 GET은 없다 [ASVS v5.0.0-16.5.1]', async () => {
     const account = randomUUID();
     const { eventId } = seedEvent(repo);
     await post(account, eventId, { kind: 'OPEN' });

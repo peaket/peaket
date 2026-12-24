@@ -4,6 +4,7 @@
 // 비밀은 만들 때와 바꿀 때만 응답에 원문으로 싣고, 목록·수정 응답에는 다시 싣지 않는다.
 import { ProblemError, uuidv7, type Clock } from '@peaket/platform';
 import type { WebhookStore } from '../domain/ports.js';
+import { isPublicAddress } from '../domain/public-address.js';
 import {
   checkWebhookUrl,
   deliveryView,
@@ -12,6 +13,7 @@ import {
   parseIfMatch,
   redeliveryConflict,
   rotationTooSoon,
+  webhookUrlNotAllowed,
   type DeliveryStatus,
   type WebhookDeliveryView,
   type WebhookEndpointRecord,
@@ -23,6 +25,9 @@ import {
 export interface NotifyDeps {
   readonly store: WebhookStore;
   readonly clock: Clock;
+  /** 주소의 이름을 IP로 푼다. 없으면(메모리 조립) 등록 때 IP 대역을 보지 않는다. 발송기는 보낼 때마다 다시 본다 */
+  readonly securityLog?: (line: { security: string } & Record<string, unknown>) => void;
+  readonly lookup?: (hostname: string) => Promise<readonly { address: string }[]>;
 }
 
 const notFound = () => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
@@ -44,13 +49,37 @@ const PREVIOUS_SECRET_MS = 24 * 60 * 60 * 1000;
 export class Webhooks {
   constructor(private readonly d: NotifyDeps) {}
 
+  /** 주소 모양과, 이름이 풀리는 모든 IP가 공인 대역인지 본다(notify §9 'SSRF 막기') */
+  async #checkUrl(value: string): Promise<void> {
+    try {
+      await this.#assertPublicHttps(value);
+    } catch (e) {
+      if (e instanceof WebhookProblem) this.d.securityLog?.({ security: 'notify_webhook_url_rejected', reason: e.title });
+      throw e;
+    }
+  }
+
+  async #assertPublicHttps(value: string): Promise<void> {
+    checkWebhookUrl(value);
+    if (!this.d.lookup) return;
+    const addresses = await this.d.lookup(new URL(value.trim()).hostname).catch(() => []);
+    if (addresses.length === 0) throw webhookUrlNotAllowed('주소의 이름을 찾지 못했습니다');
+    if (!addresses.every((a) => isPublicAddress(a.address))) throw webhookUrlNotAllowed('사설·루프백 주소로 풀리는 이름은 등록할 수 없습니다');
+  }
+
+  /** 남의 것과 없는 것은 같은 404로 답하고, 인가 실패일 수 있어 한 줄 남긴다(ASVS 16.3.2) */
+  #denied(target: 'endpoint' | 'delivery'): ProblemError {
+    this.d.securityLog?.({ security: 'notify_webhook_access_denied', target });
+    return notFound();
+  }
+
   async list(promoterId: string): Promise<WebhookEndpointView[]> {
     return (await this.d.store.listEndpoints(promoterId)).map(endpointView);
   }
 
   async create(promoterId: string, body: { url: string; eventTypes?: WebhookEventType[] }): Promise<WebhookEndpointView & { secret: string }> {
     return guard(async () => {
-      checkWebhookUrl(body.url);
+      await this.#checkUrl(body.url);
       const now = new Date(this.d.clock.now());
       const secret = newWebhookSecret();
       const record: WebhookEndpointRecord = {
@@ -81,9 +110,9 @@ export class Webhooks {
     return guard(async () => {
       const expected = parseIfMatch(ifMatch);
       const current = await this.d.store.findEndpoint(promoterId, endpointId);
-      if (!current) throw notFound();
+      if (!current) throw this.#denied('endpoint');
       if (current.version !== expected) throw preconditionFailed();
-      if (body.url !== undefined) checkWebhookUrl(body.url);
+      if (body.url !== undefined) await this.#checkUrl(body.url);
       const next: WebhookEndpointRecord = {
         ...current,
         ...(body.url !== undefined ? { url: body.url.trim() } : {}),
@@ -103,7 +132,7 @@ export class Webhooks {
   async rotate(promoterId: string, endpointId: string): Promise<{ secret: string; previousSecretValidUntil: string }> {
     return guard(async () => {
       const current = await this.d.store.findEndpoint(promoterId, endpointId);
-      if (!current) throw notFound();
+      if (!current) throw this.#denied('endpoint');
       const now = new Date(this.d.clock.now());
       if (now.getTime() - current.secretIssuedAt.getTime() < MIN_ROTATION_MS) throw rotationTooSoon();
       const secret = newWebhookSecret();
@@ -116,13 +145,14 @@ export class Webhooks {
       };
       const saved = await this.d.store.saveEndpoint(promoterId, next, current.version);
       if (saved === 'conflict') throw preconditionFailed();
+      this.d.securityLog?.({ security: 'notify_webhook_secret_rotated', endpointId });
       return { secret, previousSecretValidUntil: saved.previousSecretValidUntil!.toISOString() };
     });
   }
 
   /** 발송 기록 목록. 남의 엔드포인트·없는 엔드포인트는 같은 404다(목록 모양만 보여 주고 존재를 흘리지 않는다) */
   async deliveries(promoterId: string, endpointId: string, status: readonly DeliveryStatus[] | undefined, limit: number): Promise<{ items: WebhookDeliveryView[]; nextCursor: null }> {
-    if (!(await this.d.store.findEndpoint(promoterId, endpointId))) throw notFound();
+    if (!(await this.d.store.findEndpoint(promoterId, endpointId))) throw this.#denied('endpoint');
     return { items: (await this.d.store.listDeliveries(promoterId, endpointId, status, limit)).map(deliveryView), nextCursor: null };
   }
 
@@ -130,7 +160,7 @@ export class Webhooks {
   async redeliver(promoterId: string, deliveryId: string): Promise<WebhookDeliveryView> {
     return guard(async () => {
       const out = await this.d.store.redeliver(promoterId, deliveryId, new Date(this.d.clock.now()));
-      if (out === 'not-found') throw notFound();
+      if (out === 'not-found') throw this.#denied('delivery');
       if (out === 'conflict') throw redeliveryConflict();
       return deliveryView(out);
     });

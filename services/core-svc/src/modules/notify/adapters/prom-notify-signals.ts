@@ -2,6 +2,7 @@
 // 지표는 registers: []로 만들고 register(registry)로 붙인다(PromOrderSignals와 같은 꼴).
 // 예산 비율·제공자 게이지는 원장을 읽은 값이 있을 때만 set하고, 없으면 remove한다(0을 만들지 않는다).
 import { Counter, Gauge, type Registry } from '@peaket/platform';
+import { FAN_NOTICE_KINDS } from '../domain/fan-notify.js';
 import type { NotifySignals } from '../domain/fan-notify-ports.js';
 import type { NotifyProviderGaugeValues } from '../domain/notify-usage.js';
 import { NOTIFY_DEFAULT_KRW_PER_USD, notifyUnitCostKrw, type NotifyCostChannel } from '../domain/notify-cost.js';
@@ -50,12 +51,14 @@ export class PromNotifySignals implements NotifySignals {
     labelNames: ['kind'] as const,
     registers: [],
   });
+  readonly #webhookDead = new Counter({ name: 'webhook_delivery_dead_total', help: '재시도를 다 써 DEAD가 된 파트너 웹훅 발송 수(1건이면 SEV3)', registers: [] });
   readonly #suppressed = new Counter({
     name: 'notify_suppressed_total',
     help: '보내지 않기로 한 알림 수(not_confirmed·not_allowed)',
     labelNames: ['reason'] as const,
     registers: [],
   });
+  readonly #adQuietHours = new Counter({ name: 'notify_ad_sent_quiet_hours_total', help: '21:00~08:00 KST에 나간 광고 수(늘 0이어야 한다)', registers: [] });
   readonly #tierMissing = new Counter({ name: 'notify_tier_name_missing_total', help: '등급 이름이 없어 좌석 N매로 적은 수', registers: [] });
   readonly #bookingNoInvalid = new Counter({ name: 'notify_booking_number_invalid_total', help: '예매번호가 없거나 모양이 틀려 작업을 만들지 않은 수(SEV3)', registers: [] });
   readonly #resend = new Counter({ name: 'notify_resend_total', help: 'CS 다시 보내기 결과', labelNames: ['result'] as const, registers: [] });
@@ -110,6 +113,11 @@ export class PromNotifySignals implements NotifySignals {
     registry.registerMetric(this.#csCaseOpen);
     registry.registerMetric(this.#csCaseOldestOpen);
     registry.registerMetric(this.#csCaseDead);
+    registry.registerMetric(this.#adQuietHours);
+    registry.registerMetric(this.#webhookDead);
+    // 라벨 있는 계수는 처음 셀 때 1인 채로 나타나 increase()가 0이 된다. 0부터 내야 첫 DEAD 한 건에 경보가 울린다
+    for (const kind of FAN_NOTICE_KINDS) this.#dead.inc({ kind }, 0);
+    for (const reason of ['max_attempts', 'rejected'] as const) this.#csCaseDead.inc({ reason }, 0);
     // 게이지는 만들기만 하면 0으로 보인다. 성공한 읽기가 있을 때만 시계열을 만들도록 지운다(0을 만들지 않는다)
     this.#budgetRatio.remove();
     this.#sesQuotaUsedRatio.remove();
@@ -140,12 +148,18 @@ export class PromNotifySignals implements NotifySignals {
   dead(kind: string): void {
     this.#dead.inc({ kind });
   }
+  webhookDead(): void {
+    this.#webhookDead.inc();
+  }
   latencyOverTarget(kind: string, channel: string, seconds: number): void {
     this.#latency.set({ kind, channel }, seconds);
     this.#slow.inc({ kind, channel });
   }
   suppressed(reason: 'not_confirmed' | 'not_allowed' | 'night' | 'quiet_ad' | 'unsubscribed' | 'expired' | 'wallet-event-changed' | 'wallet-event-cancelled' | 'wallet-ticket-changed' | 'wallet-key-registered'): void {
     this.#suppressed.inc({ reason });
+  }
+  adSentQuietHours(): void {
+    this.#adQuietHours.inc();
   }
   tierNameMissing(): void {
     this.#tierMissing.inc();

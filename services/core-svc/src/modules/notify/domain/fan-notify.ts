@@ -1,6 +1,6 @@
 // BAT-455 GAT-250 팬 알림의 순수 규칙: 신청 상태·문구 변수·재시도·밤 판정·수신 거부 토큰·웹 푸시 주소·키.
 // 정본: docs/features/notify.md §3·§4·§7·§10, docs/security/asvs/notify.md, ADR-0109·0155.
-import { createHash, createHmac, randomUUID, timingSafeEqual } from 'node:crypto';
+import { createHash, createHmac, ECDH, randomUUID, timingSafeEqual } from 'node:crypto';
 import { isIP } from 'node:net';
 import { smsText } from './sms-text.js';
 
@@ -77,6 +77,11 @@ export const NOTIFY_SUPPRESSED_METRIC = 'notify_suppressed_total';
 /** 이메일·푸시 재시도 간격(1분·5분·30분·2시간·6시간·12시간 [가정], notify §10) */
 const RETRY_DELAYS_MS = [60_000, 300_000, 1_800_000, 7_200_000, 21_600_000, 43_200_000] as const;
 export const notificationRetryDelayMs = (attempt: number): number => RETRY_DELAYS_MS[Math.max(0, Math.min(RETRY_DELAYS_MS.length - 1, attempt - 1))]!;
+/** 웹 푸시 5xx·시간 초과의 재시도 간격(1초·4초·15초 [가정], 세 번까지, notify §10). 남은 TTL이 짧아 메일 간격을 쓰지 않는다 */
+const PUSH_RETRY_DELAYS_MS = [1_000, 4_000, 15_000] as const;
+/** 처음 한 번과 재시도 세 번 */
+export const PUSH_MAX_ATTEMPTS = PUSH_RETRY_DELAYS_MS.length + 1;
+export const pushRetryDelayMs = (attempt: number): number => PUSH_RETRY_DELAYS_MS[Math.max(0, Math.min(PUSH_RETRY_DELAYS_MS.length - 1, attempt - 1))]!;
 /** CS 건 열기의 최대 시도. 8번째 실패는 DEAD로 끝낸다(notify §4.10.1, F-06-9 GAT-252-cs) */
 export const CS_CASE_MAX_ATTEMPTS = 8;
 /** CS 건 열기 재시도 간격(30초·1분·5분·30분·2시간·6시간·12시간 [가정]) */
@@ -94,10 +99,22 @@ const DUBIOUS_RETRY_KINDS: ReadonlySet<FanNoticeKind> = new Set([
   'DEVICE_KEY_REISSUED',
   'DEVICE_KEY_LATE_ISSUE',
   'WALLET_OPEN_REMINDER',
+  // 본인이 하지 않았으면 알아채야 하는 계정 보안 통지
+  'LOGIN_METHOD_LINKED',
+  'LOGIN_METHOD_UNLINKED',
+  'ACCOUNT_MERGED',
+  'ACCOUNT_MERGED_ABSORBED',
+  'TRANSFER_WEAK_REAUTH',
 ]);
 export const needsDubiousRetry = (kind: FanNoticeKind): boolean => DUBIOUS_RETRY_KINDS.has(kind);
 /** 신청 알림(신청 하나에 묶인 알림) */
 const SUBSCRIPTION_KINDS: ReadonlySet<FanNoticeKind> = new Set(['OPEN_LOBBY', 'OPEN_VERIFY', 'CANCELLATION_ALERT']);
+/** 그 알림이 어느 신청에서 나왔는지. 신청 알림이 아니면 null */
+export const subscriptionKindOf = (kind: string): SubscriptionKind | null => {
+  if (kind === 'OPEN_LOBBY' || kind === 'OPEN_VERIFY') return 'OPEN';
+  if (kind === 'CANCELLATION_ALERT') return 'CANCELLATION';
+  return null;
+};
 export const isSubscriptionNotice = (kind: FanNoticeKind): boolean => SUBSCRIPTION_KINDS.has(kind);
 /** 밤에도 웹 푸시를 보내지 않는 채널 규칙: 이메일은 늘 보내고 웹 푸시만 nightPush를 본다 */
 export const nightSkipsWebPush = (kind: FanNoticeKind): boolean => kind !== 'AD';
@@ -578,7 +595,7 @@ export interface PushKeys {
   auth: string;
 }
 
-/** p256dh는 65바이트 비압축 P-256 점(04로 시작), auth는 16바이트 */
+/** p256dh는 65바이트 비압축 P-256 점(04로 시작)이고 곡선 위에 있어야 하며, auth는 16바이트 */
 export function checkPushKeys(keys: PushKeys): PushKeys {
   let p: Buffer;
   let a: Buffer;
@@ -589,36 +606,14 @@ export function checkPushKeys(keys: PushKeys): PushKeys {
     throw new FanNotifyProblem('PUSH_KEY_INVALID', '구독 키가 base64url이 아닙니다');
   }
   if (p.length !== 65 || p[0] !== 4) throw new FanNotifyProblem('PUSH_KEY_INVALID', 'p256dh는 65바이트 비압축 P-256 점이어야 합니다');
+  try {
+    // 곡선 밖의 점이면 던진다. 받아 두면 보낼 때마다 암호화가 실패해 그 구독의 알림이 모두 DEAD가 된다
+    ECDH.convertKey(p, 'prime256v1');
+  } catch {
+    throw new FanNotifyProblem('PUSH_KEY_INVALID', 'p256dh가 P-256 곡선 위의 점이 아닙니다');
+  }
   if (a.length !== 16) throw new FanNotifyProblem('PUSH_KEY_INVALID', 'auth는 16바이트여야 합니다');
   return keys;
-}
-
-/**
- * 공개 인터넷 주소인가(발송 전 DNS 해석 결과 검사). 사설·루프백·링크로컬·멀티캐스트·CGNAT·벤치마크 대역은 false다.
- * IPv6는 fc00::/7(사설)·fe80::/10(링크로컬)·::1·::을 막고, IPv4-mapped(::ffff:)는 IPv4 규칙으로 다시 본다.
- * 해석 결과가 둘 이상이면 부르는 쪽이 모든 주소가 공개일 때만 보내야 한다.
- */
-export function isPublicAddress(ip: string): boolean {
-  if (isIP(ip) === 4) {
-    const [a, b] = ip.split('.').map(Number) as [number, number];
-    if (a === 0 || a === 10 || a === 127) return false;
-    if (a === 169 && b === 254) return false;
-    if (a === 172 && b >= 16 && b <= 31) return false;
-    if (a === 192 && b === 168) return false;
-    if (a === 100 && b >= 64 && b <= 127) return false;
-    if (a === 198 && (b === 18 || b === 19)) return false;
-    if (a >= 224) return false;
-    return true;
-  }
-  if (isIP(ip) === 6) {
-    const v = ip.toLowerCase();
-    if (v === '::1' || v === '::') return false;
-    if (v.startsWith('fc') || v.startsWith('fd')) return false;
-    if (v.startsWith('fe8') || v.startsWith('fe9') || v.startsWith('fea') || v.startsWith('feb')) return false;
-    if (v.startsWith('::ffff:')) return isPublicAddress(v.slice(7));
-    return true;
-  }
-  return false;
 }
 
 export const newId = (): string => randomUUID();

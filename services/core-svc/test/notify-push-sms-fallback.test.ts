@@ -231,14 +231,14 @@ describe('N-T19 웹 푸시 주 채널 알림의 문자 대체(F-06-1 RECLASS 남
     expect(fallbackJobs(t)).toHaveLength(1);
     expect(sentSms(t)).toHaveLength(1);
 
-    // EXPIRED: 병합 통지 웹 푸시가 503 뒤 다음 시도가 쓸모 기한(30초)을 넘는다
+    // EXPIRED: 병합 통지 웹 푸시가 503 뒤 다음 시도(1초 뒤)가 쓸모 기한에 걸린다
     const e = harness();
     const merged = account(e);
     subscribe(e, merged.accountId);
     e.push.responses.push(503);
     const targetId = randomUUID();
     await e.intake.notice({ kind: 'ACCOUNT_MERGED', targetId, accountId: merged.accountId, channel: 'EMAIL', vars: {} });
-    await e.intake.notice({ kind: 'ACCOUNT_MERGED', targetId, accountId: merged.accountId, channel: 'WEB_PUSH', vars: {}, expiresAt: new Date(NOW_MS + 30_000) });
+    await e.intake.notice({ kind: 'ACCOUNT_MERGED', targetId, accountId: merged.accountId, channel: 'WEB_PUSH', vars: {}, expiresAt: new Date(NOW_MS + 1_000) });
     await drain(e);
     expect(deliveryOf(e, `ACCOUNT_MERGED:${targetId}:${merged.accountId}:WEB_PUSH`)).toMatchObject({ status: 'EXPIRED' });
     const mergedKey = `ACCOUNT_MERGED:${targetId}:${merged.accountId}${FALLBACK}`;

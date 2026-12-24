@@ -57,7 +57,6 @@ export {
   type TicketKeyNoticeKind,
   checkPushEndpoint,
   checkPushKeys,
-  isPublicAddress,
   NOTIFY_MAX_ATTEMPTS,
   NOTIFY_ROUND_INTERVAL_MS,
   NOTIFY_LEASE_BATCH,
@@ -308,3 +307,4 @@ export { DrizzlePartnerNoticeStore } from './adapters/db/drizzle-partner-notice-
 export { PromPartnerNoticeSignals } from './adapters/prom-partner-notice-signals.js';
 export { InternalNotifyPartnerController, PartnerNoticeEventBody, PartnerNoticeEventResponse } from './inbound/internal-notify-partner.controller.js';
 export { turnAlertHandlers, turnAlertServiceDefinition } from './inbound/turn-alert.grpc.js';
+export { isPublicAddress } from './domain/public-address.js';
