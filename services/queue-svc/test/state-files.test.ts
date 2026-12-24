@@ -136,7 +136,7 @@ describe('파일 만들기', () => {
 describe('판매 상태(HOT-010, ADR-0214)', () => {
   const statusOf = (s: StateSnapshot, at = T, platform?: Parameters<typeof buildStateFiles>[3]) => parse(buildStateFiles(s, schedule, at, platform)[0]!.body);
 
-  test('Q-T51_파일의판매상태는_판매종료>SOLD_OUT>PAUSED>ALL_HELD>TIER_SOLD_OUT>ON_SALE차례로덧씌운다', () => {
+  test('Q-T38 ③ Q-T51_파일의판매상태는_판매종료>SOLD_OUT>PAUSED>ALL_HELD>TIER_SOLD_OUT>ON_SALE차례로덧씌운다', () => {
     const saleEnd = schedule.startsAtMs - 24 * 3600_000;
     const cases: [StateSnapshot['notice'], string, number?][] = [
       [undefined, 'ON_SALE'],

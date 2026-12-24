@@ -10,7 +10,7 @@ const clientOf = (send: (c: { input: Record<string, unknown>; constructor: { nam
 const kms = () => clientOf(() => ({}));
 
 describe('KmsSeedSealer', () => {
-  test('[ASVS v5.0.0-11.3.2] [ASVS v5.0.0-13.3.2] Encrypt만 부르고 키와 암호화 컨텍스트를 건다', async () => {
+  test('[ASVS v5.0.0-11.3.1] [ASVS v5.0.0-11.3.2] [ASVS v5.0.0-13.3.2] Encrypt만 부르고 키와 암호화 컨텍스트를 건다', async () => {
     const names: string[] = [];
     let input: Record<string, unknown> = {};
     const s = new KmsSeedSealer(clientOf((c) => (names.push(c.constructor.name), (input = c.input), { CiphertextBlob: Buffer.from('blob') })), KEY);
@@ -18,6 +18,8 @@ describe('KmsSeedSealer', () => {
     expect(sealed).toBe(Buffer.from('blob').toString('base64'));
     expect(names).toEqual(['EncryptCommand']);
     expect(input).toMatchObject({ KeyId: KEY, EncryptionContext: { purpose: 'peaket-shuffle-seed-v1', eventId: 'evt-1', group: 'lobby' } });
+    // 알고리즘을 바꿔 적지 않는다: KMS 대칭 키의 기본은 SYMMETRIC_DEFAULT(AES-256-GCM)뿐이다
+    expect(input['EncryptionAlgorithm'] ?? 'SYMMETRIC_DEFAULT').toBe('SYMMETRIC_DEFAULT');
   });
 
   test('별칭은 받지 않는다', () => {

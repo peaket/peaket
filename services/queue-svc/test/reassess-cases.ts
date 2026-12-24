@@ -77,7 +77,7 @@ interface CapCase {
  * 대기 중 아님, 로비·묶음, R1/R2 사유, 교차 슬롯 보정을 모두 돈다.
  */
 export function reassessCases(label: string, makeWorld: () => Promise<World>): void {
-  test(`${label} B-T12 [ASVS v5.0.0-2.4.1] 재평가 격리 상한은 지금 대기 인원의 0.5%와 10분 칸으로 센다`, async () => {
+  test(`${label} B-T12 Q-T44 [ASVS v5.0.0-2.4.1] 재평가 격리 상한은 지금 대기 인원의 0.5%와 10분 칸으로 센다`, async () => {
     const w = await makeWorld();
     const eventId = w.nextEvent();
     const held = Array.from({ length: 80 }, (_, i) => ({ pid: `pid-cap-${i}`, seq: i + 1, ticket: `a${String(i).padStart(63, '0')}` }));
@@ -160,7 +160,7 @@ export function reassessCases(label: string, makeWorld: () => Promise<World>): v
     }
   });
 
-  test(`${label} B-T12 후보 eventKey가 같으면 두 번 격리하지 않는다`, async () => {
+  test(`${label} B-T12 Q-T44 후보 eventKey가 같으면 두 번 격리하지 않는다`, async () => {
     const w = await makeWorld();
     const eventId = w.nextEvent();
     await w.seed({ eventId, pid: 'pid-key', seq: 200, serving: 0, dup: numberHeld(1, TICKET) });
@@ -195,7 +195,7 @@ export function reassessCases(label: string, makeWorld: () => Promise<World>): v
     }
   });
 
-  test(`${label} B-T12 이미 입장했거나 대기가 끝난 사람은 NOT_WAITING이다`, async () => {
+  test(`${label} B-T12 Q-T44 이미 입장했거나 대기가 끝난 사람은 NOT_WAITING이다`, async () => {
     const w = await makeWorld();
     const cases: { name: string; seed: Partial<SeedInput> }[] = [
       { name: 'q:adm 있음', seed: { dup: numberHeld(5, TICKET), adm: '1' } },

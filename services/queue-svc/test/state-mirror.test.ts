@@ -16,11 +16,11 @@ const hints = (files: { body: string }[]) => files.map((f) => (JSON.parse(f.body
 const moving = { serving: 10_000, servingLog: Array.from({ length: 11 }, (_, i) => ({ slot: T / 1000 - 11 + i, serving: 10_000 + i * 100 })) };
 
 describe('폴링 힌트(Q-T17·Q-T66)', () => {
-  test('[Q-T17] [Q-T66] 표시가없으면_힌트는0이다', () => {
+  test('[Q-T17] Q-T66 ② 표시가없으면_힌트는0이다', () => {
     expect(new Set(hints(buildStateFiles(snap(moving), schedule, T)))).toEqual(new Set([0]));
   });
 
-  test('[Q-T17] [Q-T66] 회차표시가켜지면_임박구간은1초_1~5분구간은10초_그밖구간은40초다', () => {
+  test('[Q-T17] Q-T66 ① 회차표시가켜지면_임박구간은1초_1~5분구간은10초_그밖구간은40초다', () => {
     const files = buildStateFiles(snap({ ...moving, notice: { stateDegraded: true } }), schedule, T);
     const h = hints(files);
     // serving 10,000, 속도 100/초: 구간 11(번호 11,001~)까지 앞 인원 1,000 → 10초라 임박
@@ -34,7 +34,7 @@ describe('폴링 힌트(Q-T17·Q-T66)', () => {
     expect(files[11]!.imminent).toBe(true);
   });
 
-  test('[Q-T17] [Q-T66] 전체범위표시도_같은힌트를싣는다', () => {
+  test('[Q-T17] Q-T66 ① 전체범위표시도_같은힌트를싣는다', () => {
     const h = hints(buildStateFiles(snap(moving), schedule, T, { stateDegraded: true }));
     expect(h[11]).toBe(1000);
     expect(h[60]).toBe(40_000);
@@ -74,7 +74,7 @@ describe('S3 사본(Q-T66)', () => {
     return { clock, snapshots, eventId, mirrors, files, failures };
   };
 
-  test('[Q-T66] 사본은_요청경로와같은키에_같은본문과Expires로쓴다', async () => {
+  test('Q-T66 ③ 사본은_요청경로와같은키에_같은본문과Expires로쓴다', async () => {
     const { eventId, mirrors, files } = await setup();
     await files.tick(T + 10_000);
     await files.mirrorsSettled();
@@ -102,7 +102,7 @@ describe('S3 사본(Q-T66)', () => {
     return { clock, files };
   };
 
-  test('[Q-T66] 파드둘이같은경계를만들면_잡은파드만쓴다', async () => {
+  test('Q-T66 ⑤ 파드둘이같은경계를만들면_잡은파드만쓴다', async () => {
     const mirrors = new MemoryStateMirrors();
     const a = await setup({ mirrors });
     const { files: b } = await pod(a.eventId, mirrors);
@@ -113,7 +113,7 @@ describe('S3 사본(Q-T66)', () => {
     expect(mirrors.puts.filter((p) => p.endsWith('/segment-states/0.json'))).toHaveLength(1);
   });
 
-  test('[Q-T66] 입장임박구간은매초_그밖구간은거리별주기로쓴다(1~5분5초·그밖10초)', async () => {
+  test('Q-T66 ③ 입장임박구간은매초_그밖구간은거리별주기로쓴다(1~5분5초·그밖10초)', async () => {
     const { clock, eventId, mirrors, files } = await setup();
     const near = `queue/fallback/v1/queues/${eventId}/segment-states/0.json`;
     // 구간 1은 serving 구간 + 1이라 속도 0이면 임박(매초)이다. 구간 2가 먼 구간이다
@@ -129,7 +129,7 @@ describe('S3 사본(Q-T66)', () => {
     expect(count(far)).toBe(1);
   });
 
-  test('[Q-T66] 쓰는파드가경계마다바뀌어도_구간별주기가지켜진다', async () => {
+  test('Q-T66 ③⑤ 쓰는파드가경계마다바뀌어도_구간별주기가지켜진다', async () => {
     const mirrors = new MemoryStateMirrors();
     const a = await setup({ mirrors });
     const b = await pod(a.eventId, mirrors);
@@ -150,7 +150,7 @@ describe('S3 사본(Q-T66)', () => {
     expect(count(`queue/fallback/v1/queues/${a.eventId}/segment-states/0.json`)).toBe(20);
   });
 
-  test('[ASVS v5.0.0-16.5.2] [Q-T66] 사본쓰기가실패해도_파일생성은계속되고_실패를센다', async () => {
+  test('[ASVS v5.0.0-16.5.2] Q-T66 ④ 사본쓰기가실패해도_파일생성은계속되고_실패를센다', async () => {
     const { eventId, mirrors, files, failures } = await setup({ failing: true });
     await files.tick(T + 1000);
     await files.mirrorsSettled();

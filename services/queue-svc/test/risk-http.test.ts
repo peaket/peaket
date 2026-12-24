@@ -12,7 +12,8 @@ import { HmacFirstVisitCookies } from '../src/modules/entry/adapters/first-visit
 import { ACCOUNT, DEVICE, newEvent, openSchedule, PID, recordingRisk, tokens } from './support.js';
 
 let svc: Awaited<ReturnType<typeof createService>>;
-const quiet = new Writable({ write: (_c, _e, cb) => cb() });
+const logged: string[] = [];
+const quiet = new Writable({ write: (c, _e, cb) => (logged.push(String(c)), cb()) });
 const schedules = new MemoryEventSchedules();
 const NOW = Date.parse('2026-11-03T03:00:00Z');
 const risk = recordingRisk({ kind: 'UNAVAILABLE' });
@@ -86,12 +87,15 @@ describe('위험 판정 입력', () => {
     expect(risk.seen[1]).toMatchObject({ context: 'LOBBY', firstVisitAtMs: issuedAt });
   });
 
-  test('[Q-T39] 행동요약은_범위밖값이나정의밖칸이면400이고_맞으면위험판정입력으로넘어간다', async () => {
+  test('Q-T39 ⑤ 행동요약은_범위밖값이나정의밖칸이면400이고_원시값은응답·로그에남지않으며_맞으면위험판정입력으로넘어간다', async () => {
     const id = await event({ lobbyShuffle: false });
-    for (const behaviorSummary of [{ v: 2, windowMs: 1 }, { v: 1, windowMs: 3_600_001 }, { v: 1, windowMs: 1, pointerMoves: -1 }, { v: 1, windowMs: 1, pointerPath: [[1, 2]] }, { v: 1, windowMs: 1, typed: 'abc' }]) {
+    for (const behaviorSummary of [{ v: 2, windowMs: 1 }, { v: 1, windowMs: 3_600_001 }, { v: 1, windowMs: 1, pointerMoves: -1 }, { v: 1, windowMs: 1, pointerPath: [[73311, 73312]] }, { v: 1, windowMs: 1, typed: 'typed-raw-abc' }]) {
       const r = await preverify(id, {}, { behaviorSummary });
       expect(r.statusCode, JSON.stringify(behaviorSummary)).toBe(400);
+      expect(r.payload).not.toMatch(/73311|typed-raw-abc/);
     }
+    expect(logged.length).toBeGreaterThan(0);
+    expect(logged.join('')).not.toMatch(/73311|typed-raw-abc/);
     risk.seen.length = 0;
     const ok = await preverify(id, {}, { behaviorSummary: { v: 1, windowMs: 2_000, pointerMoves: 4, pointerEntropy: 1.2, scrollEvents: 1, scrollDistancePx: 80 } });
     expect(ok.statusCode).toBe(201);

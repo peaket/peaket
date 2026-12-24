@@ -297,7 +297,7 @@ describe('로비 참가 경로(HOT-040, ADR-0231)', () => {
     expect((await join(none, 'application/json', fan({ pid: 'pid-lobby-5' }))).statusCode).toBe(404);
   });
 
-  test('[ASVS v5.0.0-3.5.2] 로비 입장은 text/plain을 받지 않고(사전 요청이 생기는 경로), 정하지 않은 본문 칸은 400이며 본인확인 전은 403이다', async () => {
+  test('Q-T55 ③ [ASVS v5.0.0-3.5.2] 로비 입장은 text/plain을 받지 않고(사전 요청이 생기는 경로), 정하지 않은 본문 칸은 400이며 본인확인 전은 403이다', async () => {
     const id = newEvent();
     await schedules.set(id, lobbySchedule());
     expect((await join(id, 'text/plain;charset=UTF-8')).statusCode).toBe(415);

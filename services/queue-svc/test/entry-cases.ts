@@ -143,7 +143,7 @@ export function entryCases(label: string, make: () => Promise<EntryWorld>) {
       expect(tokens.readTicket(r.queueTicket)).toMatchObject({ e: eventId, a: ACCOUNT, d: DEVICE, s: 1, g: 1, seg: 0 });
     });
 
-    test('Q-T60_대기표의jny는_진입에쓴사전검증토큰의값이다', async () => {
+    test('Q-T60 ⑤ 대기표의jny는_진입에쓴사전검증토큰의값이다', async () => {
       const { w, eventId, body, run } = await setup();
       const other = '0190f3a1-7c2e-7a00-8000-0000000000cc';
       const r = await run(body({ preverifyToken: preverifyToken(w.clock, eventId, { jny: other }) }));
@@ -276,6 +276,16 @@ export function entryCases(label: string, make: () => Promise<EntryWorld>) {
       const { w, eventId, body, run } = await setup();
       const now = w.clock.now();
       expect(await code(run(body({ preverifyToken: preverifyToken(w.clock, eventId, { iat: now - 900_001, exp: now - 1 }) })))).toBe('PREVERIFY_INVALID');
+    });
+
+    test('Q-T38 ② 판매종료1초전진입은_번호를받고_1초뒤진입은_410SALE_ENDED이며번호가나가지않는다', async () => {
+      const base = (await make()).clock.now();
+      // 실제 시계로도 도니 앞쪽은 여유를 둔다(판매 종료까지 2초)
+      const before = await setup({ startsAtMs: base + 24 * 3600_000 + 2_000 });
+      expect(ticketOf(await before.run(before.body())).seq).toBe(1);
+      const after = await setup({ startsAtMs: base + 24 * 3600_000 - 1_000 });
+      expect(await code(after.run(after.body()))).toBe('SALE_ENDED');
+      expect(await after.w.counter(after.eventId)).toBe(0);
     });
 
     test('판매종료(공연시작24시간전)뒤진입은_410SALE_ENDED이고번호를내지않는다', async () => {

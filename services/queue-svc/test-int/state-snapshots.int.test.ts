@@ -54,7 +54,7 @@ test('회차슬롯Lua하나로_seq·serving·빠진번호비트맵(바이트)·�
   expect(files[0]!.removedUpToServing).toBe(3);
 });
 
-test('[Q-T66] notice의stateDegraded를_회차와전체범위에서읽어_파일의폴링힌트가2배가된다', async () => {
+test('Q-T66 ① notice의stateDegraded를_회차와전체범위에서읽어_파일의폴링힌트가2배가된다', async () => {
   const snapshots = new RedisStateSnapshots(redis);
   const e = newEvent();
   await cmd(keys.notice(e), ['HSET', keys.notice(e), 'stateDegraded', '1']);
@@ -71,7 +71,7 @@ test('[Q-T66] notice의stateDegraded를_회차와전체범위에서읽어_파일
   }
 });
 
-test('[Q-T66] 같은초의사본쓰기는_파드하나만잡고_수명이지나면다시잡는다', async () => {
+test('Q-T66 ⑤ 같은초의사본쓰기는_파드하나만잡고_수명이지나면다시잡는다', async () => {
   const lease = new RedisStateMirrorLease(redis);
   const e = newEvent();
   expect(await lease.claim(e)).toBe(true);

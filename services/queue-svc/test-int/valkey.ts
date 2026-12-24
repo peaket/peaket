@@ -18,7 +18,15 @@ export async function startValkey(o: { cluster?: boolean; configEpoch?: number }
   const id = docker(['run', '-d', '--rm', '-p', '127.0.0.1::6379', VALKEY_IMAGE, ...(o.cluster ? ['valkey-server', '--cluster-enabled', 'yes'] : [])]);
   if (o.cluster) {
     const cli = (...a: string[]) => docker(['exec', id, 'valkey-cli', ...a]);
-    for (let i = 0; i < 50 && cli('PING') !== 'PONG'; i++) await new Promise((r) => setTimeout(r, 100));
+    // 아직 뜨는 중이면 cli가 0이 아닌 값으로 끝나 던진다: 안 켜짐으로 보고 다시 묻는다
+    const up = () => {
+      try {
+        return cli('PING') === 'PONG';
+      } catch {
+        return false;
+      }
+    };
+    for (let i = 0; i < 50 && !up(); i++) await new Promise((r) => setTimeout(r, 100));
     if (o.configEpoch !== undefined) cli('CLUSTER', 'SET-CONFIG-EPOCH', String(o.configEpoch));
     cli('CLUSTER', 'ADDSLOTSRANGE', '0', '16383');
     for (let i = 0; i < 50 && !cli('CLUSTER', 'INFO').includes('cluster_state:ok'); i++) await new Promise((r) => setTimeout(r, 100));

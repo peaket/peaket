@@ -14,7 +14,7 @@ const clock = () => fakeClock({ now: Date.UTC(2026, 10, 3, 1, 0, 0) });
 const table = { classify: (asn: number) => (asn === 16509 ? 'HOSTING' : asn === 9009 ? 'PROXY' : 'OTHER') as 'HOSTING' | 'PROXY' | 'OTHER' };
 
 describe('MemoryDegradedLimits', () => {
-  test('B-T6②_기기마다10초에5회까지_6회째는넘고_10초뒤에는다시받는다', () => {
+  test('Q-T58 ③ B-T6②_기기마다10초에5회까지_6회째는넘고_10초뒤에는다시받는다', () => {
     const c = clock();
     const limits = new MemoryDegradedLimits(c, table);
     for (let i = 0; i < 5; i++) expect(limits.allow({ deviceId: 'd1', pid: `p${i}`, client: { ip: '198.51.100.1', asn: 0, clientHints: {} } })).toBe(true);
@@ -23,7 +23,7 @@ describe('MemoryDegradedLimits', () => {
     expect(limits.allow({ deviceId: 'd1', pid: 'p9', client: { ip: '198.51.100.1', asn: 0, clientHints: {} } })).toBe(true);
   });
 
-  test('B-T6②_계정(pid)도기기와따로10초에5회다', () => {
+  test('Q-T58 ③ B-T6②_계정(pid)도기기와따로10초에5회다', () => {
     const limits = new MemoryDegradedLimits(clock(), table);
     for (let i = 0; i < 5; i++) expect(limits.allow({ deviceId: `d${i}`, pid: 'same', client: { ip: '', asn: 0, clientHints: {} } })).toBe(true);
     expect(limits.allow({ deviceId: 'd9', pid: 'same', client: { ip: '', asn: 0, clientHints: {} } })).toBe(false);
@@ -43,7 +43,7 @@ describe('MemoryDegradedLimits', () => {
     expect(limits.allow(proxy(9))).toBe(false);
   });
 
-  test('B-T6②_통신사대역과분류표에없는ASN은IP로막지않는다(B-T7③)', () => {
+  test('Q-T58 ③ B-T6②_통신사대역과분류표에없는ASN은IP로막지않는다(B-T7③)', () => {
     const limits = new MemoryDegradedLimits(clock(), table);
     for (let i = 0; i < 20; i++) expect(limits.allow({ deviceId: `d${i}`, pid: `p${i}`, client: { ip: '203.0.113.9', asn: 4766, clientHints: {} } })).toBe(true);
     for (let i = 20; i < 40; i++) expect(limits.allow({ deviceId: `d${i}`, pid: `p${i}`, client: { ip: '203.0.113.9', asn: 0, clientHints: {} } })).toBe(true);
@@ -106,14 +106,14 @@ describe('사전 검증 축소 운영', () => {
     for (let i = 0; i < 8; i++) expect(tokens.readPreverify((await run()).preverifyToken)!.hd).toBe(true);
   });
 
-  test('[ASVS v5.0.0-2.4.1] B-T6②_판정을받지못할때한도를넘으면DEGRADED_LIMITED다', async () => {
+  test('Q-T58 ① [ASVS v5.0.0-2.4.1] B-T6②_판정을받지못할때한도를넘으면DEGRADED_LIMITED다', async () => {
     const { run } = await setup({ kind: 'UNAVAILABLE' });
     for (let i = 0; i < 5; i++) await run();
     await expect(run()).rejects.toMatchObject({ code: 'DEGRADED_LIMITED', retryAfterSeconds: 10 });
     await expect(run()).rejects.toBeInstanceOf(EntryError);
   });
 
-  test('B-T6②_판정을받은동안에는한도를세지않는다', async () => {
+  test('Q-T58 ⑤ B-T6②_판정을받은동안에는한도를세지않는다', async () => {
     const { run } = await setup({ kind: 'OK' });
     for (let i = 0; i < 8; i++) expect(tokens.readPreverify((await run()).preverifyToken)!.hd).toBeUndefined();
   });

@@ -78,7 +78,7 @@ export function lobbyCases(name: string, setup: () => Promise<LobbyWorld>): void
     expect(await code(b.join())).toBe('ALREADY_ADMITTED');
   });
 
-  test(`[${name}] Q-T60 참가 토큰 jny는 UUIDv7이고 위험 판정 journeyId와 같으며, 409(이미 참가·이미 입장·창 밖)면 jny를 만들지 않아 판정에 실린 여정이 없다`, async () => {
+  test(`[${name}] Q-T60 ① 참가 토큰 jny는 UUIDv7이고 위험 판정 journeyId와 같으며, 409(이미 참가·이미 입장·창 밖)면 jny를 만들지 않아 판정에 실린 여정이 없다`, async () => {
     const a = await world();
     const r = await a.join();
     const claims = tokens.readLobby(r.lobbyToken)!;

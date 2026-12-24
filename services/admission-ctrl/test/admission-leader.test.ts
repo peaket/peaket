@@ -659,7 +659,7 @@ describe('자동 제어(HOT-030, ADR-0226)', () => {
     expect(low.ticks[0]).toMatchObject({ target: 1_000 });
   });
 
-  test('[Q-T67] [ASVS v5.0.0-2.3.2] 결제사상한은_cfg의칸으로_목표와전진속도를깎고_명령6칸이이긴다', async () => {
+  test('Q-T67 ② [ASVS v5.0.0-2.3.2] 결제사상한은_cfg의칸으로_목표와전진속도를깎고_명령6칸이이긴다', async () => {
     const a = world({ plan: { pgKey: 'portone', pgTps: 50 }, tick: { waiting: 10 } });
     a.state.gen = 1;
     await a.leader.tick();
@@ -670,7 +670,7 @@ describe('자동 제어(HOT-030, ADR-0226)', () => {
     expect(b.ticks[0]).toMatchObject({ target: 5_000, maxAdvance: 60 });
   });
 
-  test('[Q-T67] 회차둘이합산상한을넘으면_첫주기부터수요에비례해나눈다', async () => {
+  test('Q-T67 ④ 회차둘이합산상한을넘으면_첫주기부터수요에비례해나눈다', async () => {
     const w = world({ ids: ['e1', 'e2'], tick: { waiting: 5 } });
     w.state.gen = 1;
     await w.leader.tick();
@@ -679,7 +679,7 @@ describe('자동 제어(HOT-030, ADR-0226)', () => {
     expect(w.ticks.slice(2).map((t) => t.target)).toEqual([2_500, 2_500]);
   });
 
-  test('[Q-T67] 진행중인회차의오픈간격이가까우면_지표와로그를내고_막지는않는다_같은위반은한번만남긴다', async () => {
+  test('Q-T67 ⑤ 진행중인회차의오픈간격이가까우면_지표와로그를내고_막지는않는다_같은위반은한번만남긴다', async () => {
     const w = world({ ids: ['e1', 'e2'] });
     w.state.gen = 1;
     await w.leader.tick();
@@ -766,14 +766,14 @@ describe('칸을 잇는 저장소로 본 자동 제어(HOT-030 리뷰)', () => {
     expect(w.c('e1').get('aimdChangeAt')).toBeTruthy();
   });
 
-  test('[Q-T67] 시작값이상한을넘으면_결제사상한감축으로센다', async () => {
+  test('Q-T67 ② 시작값이상한을넘으면_결제사상한감축으로센다', async () => {
     const w = linked({ ids: ['e1'], pg: { pgKey: 'p', pgTps: 50 }, p99: 0.02 });
     await w.runFor(400);
     expect(w.c('e1').get('aimdTarget')).toBe('4500');
     expect(JSON.parse(w.c('e1').get('lastDecrease')!)).toMatchObject({ reason: 'pg_cap', from: 5_000, to: 4_500 });
   });
 
-  test('[Q-T67] 회차둘이나눈뒤한쪽이끝나면_남은회차는자기목표로돌아온다_나눈값이자기목표로굳지않는다', async () => {
+  test('Q-T67 ④ 회차둘이나눈뒤한쪽이끝나면_남은회차는자기목표로돌아온다_나눈값이자기목표로굳지않는다', async () => {
     const w = linked({ ids: ['e1', 'e2'] });
     await w.runFor(2_000);
     expect(w.c('e1').get('targetNow')).toBe('2500');
@@ -798,14 +798,14 @@ describe('칸을 잇는 저장소로 본 자동 제어(HOT-030 리뷰)', () => {
     expect(w.c('e1').get('aimdRecoveredAt') || null).toBeNull();
   });
 
-  test('[Q-T67] 매진회차는_합산몫을가져가지않는다', async () => {
+  test('Q-T67 ④ 매진회차는_합산몫을가져가지않는다', async () => {
     const w = linked({ ids: ['soldout', 'live'], tick: (e) => (e === 'soldout' ? { saleState: 'SOLD_OUT', waiting: 100_000, slots: 0 } : { waiting: 50_000 }) });
     await w.runFor(3_000);
     expect(w.c('live').get('targetNow')).toBe('5000');
     expect(w.c('soldout').get('targetNow')).toBe('0');
   });
 
-  test('[Q-T67] 준비가실패한회차의마지막몫은_합산에남는다', async () => {
+  test('Q-T67 ④ 준비가실패한회차의마지막몫은_합산에남는다', async () => {
     const fail = new Set<string>();
     const w = linked({ ids: ['e1', 'e2'], controlThrows: fail });
     await w.runFor(1_000);
@@ -814,7 +814,7 @@ describe('칸을 잇는 저장소로 본 자동 제어(HOT-030 리뷰)', () => {
     expect(Number(w.c('e1').get('targetNow')) + Number(w.c('e2').get('targetNow'))).toBeLessThanOrEqual(5_000);
   });
 
-  test('[Q-T67] 같은결제사회차다섯의_1초전진합은승인상한안이다', async () => {
+  test('Q-T67 ③ 같은결제사회차다섯의_1초전진합은승인상한안이다', async () => {
     const w = linked({ ids: ['a', 'b', 'c', 'd', 'e'], pg: { pgKey: 'p', pgTps: 20 } });
     await w.runFor(1_000);
     const sum = w.ticks.reduce((x, t) => x + t.maxAdvance, 0);

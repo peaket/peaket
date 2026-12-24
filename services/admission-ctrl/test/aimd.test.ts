@@ -295,7 +295,7 @@ describe('운영자 고정과 복귀 확인', () => {
 });
 
 describe('안전 한계와 나누기', () => {
-  test('[Q-T67] [ASVS v5.0.0-2.3.2] 결제사상한은_토스300이면8000명초당300번호_포트원50이면4500명초당50번호다', () => {
+  test('Q-T67 ② [ASVS v5.0.0-2.3.2] 결제사상한은_토스300이면8000명초당300번호_포트원50이면4500명초당50번호다', () => {
     expect(boundsOf(300)).toEqual({ upper: 8_000, lower: 1_000 });
     expect(pgRateCapOf(300)).toBe(300);
     expect(boundsOf(50)).toEqual({ upper: 4_500, lower: 1_000 });
@@ -306,14 +306,14 @@ describe('안전 한계와 나누기', () => {
     expect(boundsOf(10)).toEqual({ upper: 900, lower: 450 });
   });
 
-  test('[Q-T67] [ASVS v5.0.0-2.3.2] 운영자값과저장된값도_안전범위로깎인다', () => {
+  test('Q-T67 ① [ASVS v5.0.0-2.3.2] 운영자값과저장된값도_안전범위로깎인다', () => {
     const a = run(initialMemory(20_000, T0 - 60_000), T0, inputs(T0, { latency: MISSING }));
     expect(a.target).toBe(8_000);
     const b = run(initialMemory(10, T0 - 60_000), T0, inputs(T0, { latency: MISSING }));
     expect(b.target).toBe(1_000);
   });
 
-  test('[Q-T67] 결제사상한을낮추면다음주기에바로줄고_되돌려도표본이쌓일때까지늘지않는다', () => {
+  test('Q-T67 ② 결제사상한을낮추면다음주기에바로줄고_되돌려도표본이쌓일때까지늘지않는다', () => {
     const a = run(initialMemory(8_000, T0 - 60_000), T0, inputs(T0), { upper: 4_500, pgLimited: true });
     expect(a.target).toBe(4_500);
     expect(a.decreases[0]).toMatchObject({ reason: 'pg_cap', from: 8_000, to: 4_500 });
@@ -323,7 +323,7 @@ describe('안전 한계와 나누기', () => {
     expect(run(b.memory, T0 + 31_000, inputs(T0 + 31_000), { upper: 8_000 }).target).toBe(4_600);
   });
 
-  test('[Q-T67] 합산상한을넘으면_수요에비례해나누고_줄선사람이없는회차는큰회차의몫을줄이지않는다', () => {
+  test('Q-T67 ④ 합산상한을넘으면_수요에비례해나누고_줄선사람이없는회차는큰회차의몫을줄이지않는다', () => {
     const shared = shareTargets([{ id: 'a', want: 5_000, demand: 5_000 }, { id: 'b', want: 5_000, demand: 5_000 }], 5_000);
     expect([shared.get('a'), shared.get('b')]).toEqual([2_500, 2_500]);
     expect(shared.get('a')! + shared.get('b')!).toBeLessThanOrEqual(5_000);
@@ -340,7 +340,7 @@ describe('안전 한계와 나누기', () => {
     expect(demandOf(5_000, { waiting: 900, slots: 4, soon: 0, inFlight: 1, gated: true })).toBe(5);
   });
 
-  test('[Q-T67] 같은결제사회차끼리_전진속도합이상한안이다', () => {
+  test('Q-T67 ③ 같은결제사회차끼리_전진속도합이상한안이다', () => {
     const r = shareRate([{ id: 'a', want: 0, demand: 300 }, { id: 'b', want: 0, demand: 100 }, { id: 'c', want: 0, demand: 0 }], 200);
     expect(r.get('a')).toBe(150);
     expect(r.get('b')).toBe(50);
@@ -356,7 +356,7 @@ describe('안전 한계와 나누기', () => {
     expect(five.get('a')).toBe(4);
   });
 
-  test('[Q-T67] 수요합이상한안이어도_목표합은합산상한을넘지않는다', () => {
+  test('Q-T67 ④ 수요합이상한안이어도_목표합은합산상한을넘지않는다', () => {
     const r = shareTargets([{ id: 'a', want: 4_900, demand: 4_900 }, { id: 'b', want: 5_000, demand: 100 }], 5_000);
     expect([r.get('a'), r.get('b')]).toEqual([4_900, 100]);
     const left = shareTargets([{ id: 'a', want: 3_000, demand: 1_000 }, { id: 'b', want: 3_000, demand: 1_000 }], 5_000);
@@ -372,7 +372,7 @@ describe('안전 한계와 나누기', () => {
     expect(shareTargets([{ id: 'big', want: 5_000, demand: 6_000 }, { id: 'none', want: 5_000, demand: 0 }], 5_000).get('none')).toBe(0);
   });
 
-  test('[Q-T67] 매진·판매종료회차의수요는0이고_일시매진은지금쓰는인원이다', () => {
+  test('Q-T67 ④ 매진·판매종료회차의수요는0이고_일시매진은지금쓰는인원이다', () => {
     const last = { waiting: 100_000, slots: 30, soon: 2, inFlight: 1 };
     expect(demandOf(5_000, { ...last, saleState: 'SOLD_OUT' })).toBe(0);
     expect(demandOf(5_000, { ...last, saleState: 'ENDED' })).toBe(0);
@@ -380,7 +380,7 @@ describe('안전 한계와 나누기', () => {
     expect(demandOf(5_000, { ...last, saleState: 'ON_SALE' })).toBe(5_000);
   });
 
-  test('[Q-T67] 진행중인회차의오픈간격이5분보다가까우면_위반을센다', () => {
+  test('Q-T67 ⑤ 진행중인회차의오픈간격이5분보다가까우면_위반을센다', () => {
     expect(openGapViolationsOf([T0, T0 + 240_000], 300_000)).toBe(1);
     expect(openGapViolationsOf([T0, T0 + 300_000], 300_000)).toBe(0);
     expect(openGapViolationsOf([T0, T0 + 1_000, T0 + 2_000], 300_000)).toBe(3);

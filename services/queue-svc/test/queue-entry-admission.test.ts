@@ -38,20 +38,20 @@ async function world(turnAgoMs: number) {
 }
 
 describe('OPS-190 입장 확정 대기 기록', () => {
-  test('OPS-190 ⑥ 입장 확정 성공은 ADMITTED 기록을 한 번 내고 원장에서 지운다', async () => {
+  test('OPS-190 ⑥ Q-T60 ⑦ 입장 확정 성공은 ADMITTED 기록을 한 번 내고 원장에서 지운다. 기록의 여정 ID는 그 대기표의 값이다', async () => {
     const w = await world(60_000);
     const r = await w.app.run({ accountId: ACCOUNT, sessionId: 's', pid: PID, eventId: w.eventId, body: { queueTicket: w.ticket, firstEtaSec: 12 } });
     expect(r.status).toBe('ADMITTED');
     w.recorder.flush();
-    expect(w.records).toEqual([expect.objectContaining({ eventId: w.eventId, queueEntryId: w.id, pid: PID, number: 150, admittedAt: w.clock.now(), admissionJti: expect.any(String), firstEtaSec: 12, removeReason: null })]);
+    expect(w.records).toEqual([expect.objectContaining({ eventId: w.eventId, queueEntryId: w.id, pid: PID, journeyId: JNY, number: 150, admittedAt: w.clock.now(), admissionJti: expect.any(String), firstEtaSec: 12, removeReason: null })]);
     expect(await w.ledger.size(w.eventId)).toBe(0);
   });
 
-  test('OPS-190 ⑦ 차례 뒤 15분이 지난 입장 확정은 NO_CONFIRM 기록을 남긴다', async () => {
+  test('OPS-190 ⑦ Q-T60 ⑦ 차례 뒤 15분이 지난 입장 확정은 NO_CONFIRM 기록을 남긴다', async () => {
     const w = await world(16 * 60_000);
     await expect(w.app.run({ accountId: ACCOUNT, sessionId: 's', pid: PID, eventId: w.eventId, body: { queueTicket: w.ticket } })).rejects.toMatchObject({ code: 'EXPIRED' });
     w.recorder.flush();
-    expect(w.records).toEqual([expect.objectContaining({ queueEntryId: w.id, removeReason: 'NO_CONFIRM', removedAt: w.clock.now(), admittedAt: null })]);
+    expect(w.records).toEqual([expect.objectContaining({ queueEntryId: w.id, journeyId: JNY, removeReason: 'NO_CONFIRM', removedAt: w.clock.now(), admittedAt: null })]);
     expect(await w.ledger.size(w.eventId)).toBe(0);
   });
 });

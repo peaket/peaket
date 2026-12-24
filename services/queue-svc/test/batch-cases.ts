@@ -91,7 +91,7 @@ export function batchCases(label: string, make: () => Promise<BatchWorld>) {
       expect(await w.counter(eventId)).toBe(0);
     });
 
-    test('묶음표시가없는데구간이지난뒤장애전환을알아채면_묶음인원만큼더건너뛰고_다음진입이새카운터위에서묶음을닫는다', async () => {
+    test('Q-T52 ⑥ 묶음표시가없는데구간이지난뒤장애전환을알아채면_묶음인원만큼더건너뛰고_다음진입이새카운터위에서묶음을닫는다', async () => {
       const { w, eventId, early, run } = await setup();
       const SKIP = 50;
       // 구간 안에 묶음 대상 셋이 들어간다
@@ -111,7 +111,7 @@ export function batchCases(label: string, make: () => Promise<BatchWorld>) {
       expect([t.seq, t.generation]).toEqual([SKIP + 3 + 3 + 1, 2]);
     });
 
-    test('묶음표시가이미서있으면_RB05는묶음인원을더건너뛰지않는다', async () => {
+    test('Q-T52 ⑥ 묶음표시가이미서있으면_RB05는묶음인원을더건너뛰지않는다', async () => {
       const { w, eventId, early, run } = await setup();
       const SKIP = 50;
       for (let i = 0; i < 3; i++) batching(await run({ preverifyToken: early({ iat: w.clock.now() - i }) }, { pid: `pid-mk-${i}-${eventId}`.slice(0, 64) }));
@@ -127,7 +127,7 @@ export function batchCases(label: string, make: () => Promise<BatchWorld>) {
       expect(await w.skipped(eventId)).toEqual([`5:${4 + SKIP}:1`]);
     });
 
-    test('로비셔플회차에로비표시가없는데오픈뒤장애전환을알아채면_로비인원만큼더건너뛰고_다음진입이새카운터위에서로비표시를쓴다', async () => {
+    test('Q-T52 ⑥ 로비셔플회차에로비표시가없는데오픈뒤장애전환을알아채면_로비인원만큼더건너뛰고_다음진입이새카운터위에서로비표시를쓴다', async () => {
       const { w, eventId } = await setup({ lobbyShuffle: true, openBatch: false });
       const SKIP = 50;
       await w.addLobby(eventId, 4);
@@ -191,6 +191,31 @@ export function batchCases(label: string, make: () => Promise<BatchWorld>) {
       const r = ticket(await run({ preverifyToken: preverifyToken(w.clock, eventId) }));
       expect(r.seq).toBe(1001);
       expect(await w.marker(eventId, 'lobby')).toBe('1:1000:1');
+    });
+
+    test('Q-T38 ① Q-T52 ② 사전셔플회차에로비표시가아직없을때_시계가50ms씩어긋난파드둘로오픈뒤진입100건이와도_503·410·202없이로비몫뒤번호를온차례대로받는다', async () => {
+      const { w, eventId } = await setup({ lobbyShuffle: true, openBatch: false });
+      await w.addLobby(eventId, 1000);
+      const skewed = (ms: number) => ({ now: () => w.clock.now() + ms, monotonicMs: () => w.clock.monotonicMs() });
+      const pods = [-50, 50].map((ms) => new EnterQueue(w.store, w.schedules, tokens, skewed(ms), { pendingTtlMs: w.pendingTtlMs }));
+      const enter = (i: number) => pods[i % 2]!.run({ accountId: ACCOUNT, pid: `pid-op-${i}-${eventId}`.slice(0, 64), eventId, body: { preverifyToken: preverifyToken(w.clock, eventId, { iat: w.clock.now() - i }), deviceId: DEVICE, entryRequestId: newRequest() } });
+      // 앞의 50건은 하나씩 보내 온 차례를 보고, 뒤의 50건은 한꺼번에 보내 겹치거나 빠지는 번호가 없는지 본다
+      const inOrder: number[] = [];
+      for (let i = 0; i < 50; i++) inOrder.push(ticket(await enter(i)).seq);
+      expect(inOrder).toEqual(Array.from({ length: 50 }, (_, i) => 1001 + i));
+      const together = await Promise.all(Array.from({ length: 50 }, (_, i) => enter(50 + i).then((r) => ticket(r).seq)));
+      expect([...together].sort((a, b) => a - b)).toEqual(Array.from({ length: 50 }, (_, i) => 1051 + i));
+      expect(await w.marker(eventId, 'lobby')).toBe('1:1000:1');
+    });
+
+    test('Q-T52 ④ 구간이닫힌뒤비콘을기다리느라결과가아직없어도_그동안온진입의번호는모두묶음구간보다크다', async () => {
+      const { w, eventId, early, run } = await setup();
+      for (let i = 0; i < 3; i++) batching(await run({ preverifyToken: early({ iat: w.clock.now() - i }) }, { pid: `pid-bc-${i}-${eventId}`.slice(0, 64) }));
+      await w.passWindow();
+      const seqs = await Promise.all(Array.from({ length: 20 }, (_, i) => run({ preverifyToken: preverifyToken(w.clock, eventId, { iat: w.clock.now() - i }) }, { pid: `pid-af-${i}-${eventId}`.slice(0, 64) }).then((r) => ticket(r).seq)));
+      expect([...seqs].sort((a, b) => a - b)).toEqual(Array.from({ length: 20 }, (_, i) => 4 + i));
+      expect(await w.marker(eventId, '1')).toBe('1:3:1');
+      expect(await w.batchMembers(eventId)).toHaveLength(3);
     });
 
     test('Q-T52_로비·묶음둘다켬_로비몫다음에묶음몫이고그뒤INCR이다', async () => {

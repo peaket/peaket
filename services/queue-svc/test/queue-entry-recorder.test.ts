@@ -87,7 +87,7 @@ describe('OPS-190 QueueEntryRecorder', () => {
     expect(h.records.at(-1)).toMatchObject({ queueEntryId: fresh.queueEntryId, removeReason: 'NO_CONFIRM' });
   });
 
-  test('OPS-190 ④ 판매 종료는 남은 전부를 SALE_END로 끝낸다', async () => {
+  test('OPS-190 ④ Q-T38 ③ 판매 종료는 남은 전부를 SALE_END로 끝낸다', async () => {
     const h = harness();
     for (const n of [1, 2]) h.ledger.seed(meta(n));
     expect(await h.recorder.sweep(EVENT, { nowMs: NOW, graceMs: 15 * 60_000, serving: 0, saleEnded: true, expireAtMs: NOW + 86_400_000 })).toBe(2);

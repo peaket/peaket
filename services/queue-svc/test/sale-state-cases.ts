@@ -46,7 +46,7 @@ export function saleStateCases(label: string, make: () => Promise<SaleWorld>) {
       return { w, eventId, apply };
     };
 
-    test('[ASVS v5.0.0-15.4.2] Q-T51_판번호가지금보다클때만쓰고_같거나작은판(늦게온옛판·다시받은사건)은그대로둔다', async () => {
+    test('[ASVS v5.0.0-15.4.2] Q-T51 ⑤ 판번호가지금보다클때만쓰고_같거나작은판(늦게온옛판·다시받은사건)은그대로둔다', async () => {
       const { w, eventId, apply } = await setup();
       expect(await apply.run(saleEvent(eventId, { status: 'ALL_HELD', version: 3 }))).toMatchObject({ kind: 'APPLIED' });
       expect(await apply.run(saleEvent(eventId, { status: 'ON_SALE', version: 2 }))).toEqual({ kind: 'STALE' });

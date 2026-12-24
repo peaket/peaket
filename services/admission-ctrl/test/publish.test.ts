@@ -464,7 +464,7 @@ describe('로비 셔플과 비콘 대기(HOT-040, ADR-0231)', () => {
     expect(await w.publish.run({ eventId: E, group: 'lobby' })).toEqual({ status: 'BEACON_STOPPED', reason: 'late_commit', first: true });
   });
 
-  test('봉인을 푼 시드가 커밋과 다르면 쓰지 않는다', async () => {
+  test('[ASVS v5.0.0-11.3.3] 봉인을 푼 시드가 커밋과 다르면 쓰지 않는다', async () => {
     const records = new MemoryShuffleRecords();
     records.setForTest(E, 'lobby', { commit: '00'.repeat(32), round: ROUND, sealed: await sealer.seal(E, 'lobby', Buffer.alloc(32, 3)), atMs: 1 });
     await expect(new CommittedSeedSource(records, sealer).seed(E, 'lobby')).rejects.toThrow(/커밋/);

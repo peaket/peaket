@@ -138,7 +138,7 @@ describe('GrpcTrustRisk', () => {
     risk.close();
   });
 
-  test('시험빈틈_B-T6②_기본값(20건·50%·5초)으로차단기가열리고5초뒤시험호출로닫힌다', async () => {
+  test('Q-T58 ①⑤ 시험빈틈_B-T6②_기본값(20건·50%·5초)으로차단기가열리고5초뒤시험호출로닫힌다', async () => {
     seen.length = 0;
     behave = (_r, cb) => cb({ code: grpc.status.UNAVAILABLE, details: 'down' });
     const breaker = new CircuitBreaker({ service: 'queue-svc', dependency: 'trust-svc' });

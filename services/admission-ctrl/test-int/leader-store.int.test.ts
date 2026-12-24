@@ -507,7 +507,7 @@ describe('입장 비율(ADR-0104 결정 3)', () => {
 describe('판매 상태(ADR-0122)', () => {
   const notice = (e: string, ...kv: string[]) => cmd(`q:{event:${e}}:notice`, ['HSET', `q:{event:${e}}:notice`, ...kv]);
 
-  test('[Q-T51] 일시매진·매진이면serving을올리지않고_매진이풀리면serving을매진때의마지막발급번호로옮긴뒤새로들어온사람부터부른다', async () => {
+  test('Q-T51 ①③④ 일시매진·매진이면serving을올리지않고_매진이풀리면serving을매진때의마지막발급번호로옮긴뒤새로들어온사람부터부른다', async () => {
     const e = newEvent();
     await seqTo(e, 1_000);
     await cmd(keys.serving(e), ['SET', keys.serving(e), '100']);

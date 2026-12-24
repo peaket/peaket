@@ -52,7 +52,7 @@ describe('shuffleRuntimeFromEnv', () => {
     ['운영에서 KMS 끝점 바꾸기', { ...prodEnv, PEAKET_KMS_ENDPOINT: 'http://127.0.0.1:1' }],
     ['운영에 시험 값이 섞임', { ...prodEnv, PEAKET_TEST_BATCH_RANDOMNESS: SECRET }],
     ['시험 값만 있는 운영', { PEAKET_ENV: 'prod', PEAKET_TEST_BATCH_RANDOMNESS: SECRET }],
-  ])('시작하지 않는다: %s', (_n, env) => {
+  ])('[ASVS v5.0.0-12.3.1] 시작하지 않는다: %s', (_n, env) => {
     expect(() => shuffleRuntimeFromEnv(env, deps)).toThrow();
   });
 

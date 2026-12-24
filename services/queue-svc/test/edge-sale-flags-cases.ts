@@ -118,7 +118,7 @@ export interface EdgeStage {
 /** tag는 시험 이름 앞에 붙인다(장부가 이름으로 찾는다) */
 export function edgeSaleFlagsCases(label: string, tag: string, stage: EdgeStage) {
   describe(label, () => {
-    test(`${tag}Q-T63①_매진판이면_엣지켬이notice의SOLD_OUT쓰기보다먼저다(POL-015의차례)`, async () => {
+    test(`${tag}Q-T54 ① Q-T63①_매진판이면_엣지켬이notice의SOLD_OUT쓰기보다먼저다(POL-015의차례)`, async () => {
       const w = await edgeWorld(await stage.make());
       const order: string[] = [];
       const apply = w.states.apply.bind(w.states);

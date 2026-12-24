@@ -52,7 +52,7 @@ ${mac.slice(10)}`]) {
     expect(tokens.readTicket(t)).toEqual(ticket);
   });
 
-  test('[ASVS v5.0.0-9.1.3] kid가키목록에없으면_거절하고_이전키는검증만한다', () => {
+  test('[ASVS v5.0.0-9.1.3] [ASVS v5.0.0-11.2.2] kid가키목록에없으면_거절하고_이전키는검증만한다', () => {
     const old = HmacQueueTokens.fromEnv({ [QUEUE_TOKEN_KEY_ENV]: `k0:${KEY_B}` });
     const oldToken = old.preverify(pre);
     expect(tokens.readPreverify(oldToken)).toBeNull();
@@ -61,7 +61,7 @@ ${mac.slice(10)}`]) {
     expect(parts(rotated.preverify(pre))[1]).toBe('k1');
   });
 
-  test('[ASVS v5.0.0-9.2.2] 종류문자열이달라_사전검증토큰과대기표를_서로바꿔쓰지못한다', () => {
+  test('[ASVS v5.0.0-9.2.2] [ASVS v5.0.0-9.2.4] 종류문자열이달라_사전검증토큰과대기표를_서로바꿔쓰지못한다', () => {
     const t = tokens.preverify(pre);
     const q = tokens.ticket(ticket);
     expect(tokens.readTicket(t)).toBeNull();
@@ -81,7 +81,7 @@ ${mac.slice(10)}`]) {
 });
 
 describe('설정', () => {
-  test('키는32바이트이상이고_kid형식이맞아야한다_값은오류문구에싣지않는다', () => {
+  test('[ASVS v5.0.0-11.2.3] 키는32바이트이상이고_kid형식이맞아야한다_값은오류문구에싣지않는다', () => {
     expect(() => HmacQueueTokens.fromEnv({})).toThrow(QUEUE_TOKEN_KEY_ENV);
     expect(() => HmacQueueTokens.fromEnv({ [QUEUE_TOKEN_KEY_ENV]: `k1:${Buffer.alloc(16, 1).toString('base64')}` })).toThrow(/32바이트/);
     expect(() => HmacQueueTokens.fromEnv({ [QUEUE_TOKEN_KEY_ENV]: `bad kid:${KEY_A}` })).toThrow(/kid/);
