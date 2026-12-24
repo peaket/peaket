@@ -955,6 +955,13 @@
             ]
           },
           {
+            "topic": "audit.data-erased",
+            "actions": [
+              "DescribeTopic",
+              "WriteData"
+            ]
+          },
+          {
             "topic": "control.settings",
             "actions": [
               "DescribeTopic",
