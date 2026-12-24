@@ -6,6 +6,7 @@ import { NotificationTemplates } from '../src/modules/notice-templates/applicati
 import { MemoryNotificationTemplateIdempotency } from '../src/modules/notice-templates/adapters/memory-notification-template-idempotency.js';
 import { MemoryNotificationTemplateProvider } from '../src/modules/notice-templates/adapters/memory-notification-template-provider.js';
 import { MemoryNotificationTemplateStore } from '../src/modules/notice-templates/adapters/memory-notification-template-store.js';
+import { CodeNotificationTemplateCatalog } from '../src/modules/notice-templates/adapters/notification-template-catalog.js';
 import { NoopNoticeTemplateAudit } from '../src/modules/notice-templates/adapters/defaults.js';
 import {
   contentSha256Of,
@@ -167,5 +168,17 @@ describe('알림 템플릿 규칙', () => {
     expect(rejectReasonFromComments('금지 문구')).toBe('CONTENT_PROHIBITED');
     expect(rejectReasonFromComments('기타')).toBe('OTHER');
     expect(rejectReasonFromComments(null)).toBe('OTHER');
+  });
+});
+
+describe('SCR-073 코드 판의 버튼 주소', () => {
+  test('N-T35 버튼은 PEAKET_PUBLIC_ORIGIN의 마이 티켓·주문 화면을 가리키고 출처가 아니면 시작하지 않는다', () => {
+    const catalog = CodeNotificationTemplateCatalog.fromEnv({ PEAKET_PUBLIC_ORIGIN: 'https://www.peaket.site/' });
+    const linksOf = (kind: string) => catalog.get(kind, 'ko', 1)!.buttons.map((b) => [b.linkMo, b.linkPc]);
+    expect(linksOf('BOOKING_CONFIRMED')).toEqual([['https://www.peaket.site/my/tickets', 'https://www.peaket.site/my/tickets']]);
+    expect(linksOf('EVENT_CANCELLED')).toEqual([['https://www.peaket.site/my/orders', 'https://www.peaket.site/my/orders']]);
+    for (const bad of ['http://www.peaket.site', 'https://www.peaket.site/path', 'www.peaket.site']) {
+      expect(() => CodeNotificationTemplateCatalog.fromEnv({ PEAKET_PUBLIC_ORIGIN: bad }), bad).toThrow(/PEAKET_PUBLIC_ORIGIN/);
+    }
   });
 });

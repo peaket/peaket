@@ -7,7 +7,7 @@
 // 흐름: 덧씌우기 문자 모드 'solapi-sim'이 core-svc의 실제 Solapi 전송기·결과 웹훅을 무대 안 Solapi 흉내(tools/local/e2e/solapi-sim.mjs, fallback-sms 모드)로 돌린다.
 //       S1 확정 주문 → core 알림 소비자 → 알림톡 작업 → 흉내가 ATA로 접수(동기 응답) → 흉내가 서명한 SINGLE-REPORT(문자 대체)를 core 웹훅으로 → 원장·지표.
 // - N-T26 ②: 알림톡 요청 하나(disableSms=false, 허용 목록 번호)가 같은 요청에서 문자로 대체되고 둘째 요청·문자 작업은 없으며 이메일·웹 푸시는 그대로 간다
-// - N-T29 ⑥: 대체 보고가 core에 닿으면 배송 기록이 channel=SMS·requested_channel=ALIMTALK·DELIVERED가 되고 notify_sms_fallback_total이 그 보고만큼 오른다
+// - N-T29 ⑥: 대체 보고가 core에 닿으면 배송 기록이 channel=LMS·requested_channel=ALIMTALK·DELIVERED가 되고 notify_sms_fallback_total이 그 보고만큼 오른다
 // - N-T29 ③: 같은 보고를 다시 보내면 200이고 제공자 사건·배송 기록·지표가 늘지 않으며 사건 기록에 전화번호가 없다
 // [가정] 계획 열린 질문 Q5: '카카오 미가입이면 접수 응답은 ATA이고 대체 확정은 결과 보고의 type(SMS·LMS)·4000으로 알린다'는 실제 Solapi로 확인하지 않은 모양이다.
 //   흉내와 core 웹훅 코드(solapiActualChannelOf)가 같은 가정에서 나왔으므로 둘이 맞아도 실제 계정 모양의 증거가 아니다. 실제 모양은 T4에서 확인하고 흉내를 고친다.
@@ -36,8 +36,6 @@ import { confirmedDemoOrder, demoFanSession, heldOrderEvents, orderItems, orderS
 
 /** 사건이 알림톡·보고로 나오기까지 기다리는 한도(notify §4.8 '발송 밀림 허용은 확정 뒤 5분 [가정]') */
 const WAIT_MS = 5 * 60 * 1000;
-/** 국내 SMS 한도(이 바이트를 넘으면 LMS, notify §4.8 '90바이트 SMS를 목표로 하고 넘으면 LMS'). 한글 등은 2바이트로 센다 */
-const SMS_MAX_BYTES = 90;
 
 let stage;
 let fan;
@@ -77,8 +75,6 @@ function domesticOf(raw) {
   const digits = compact.startsWith('+82') ? `0${compact.slice(3)}` : compact;
   return /^0\d{8,10}$/.test(digits) ? digits : null;
 }
-/** 문자 본문 바이트(ASCII 1, 그 밖 2) */
-const textBytes = (text) => [...String(text)].reduce((n, ch) => n + (ch.codePointAt(0) <= 0x7f ? 1 : 2), 0);
 
 /** Solapi 흉내의 시험용 경로를 흉내 파드 안 node fetch로 부른다. { status, body(JSON) } */
 async function simCall(method, path) {
@@ -210,10 +206,12 @@ test('N-T26 ② kind: Solapi 흉내가 카카오 미가입으로 답하면 알�
   assert.equal(msg.kakaoOptions.disableSms, false);
   assert.equal(msg.kakaoOptions.templateId, SOLAPI_SIM.templateId);
   assert.match(String(msg.kakaoOptions.pfId), /^\S+$/);
-  assert.deepEqual(Object.keys(msg.kakaoOptions.variables ?? {}).sort(), ['공연명', '회차일시'].sort());
+  assert.deepEqual(Object.keys(msg.kakaoOptions.variables ?? {}).sort(), ['#{공연명}', '#{회차일시}'].sort());
   assert.equal(msg.from, SOLAPI_SIM.senderNumber);
   assert.equal(msg.country, '82');
-  // 문자 대체 본문(text)에 좌석·금액·예매번호·링크·번호가 없다(notify §4.8·§4.10.2, N-T26)
+  // 알림톡 요청에는 text가 없다(넣으면 Solapi가 거절한다, notify §18). 템플릿 변수에 좌석·금액·예매번호·링크·번호가 없다(N-T26)
+  assert.equal('text' in msg, false);
+  const sentVariables = Object.values(msg.kakaoOptions.variables ?? {}).join('\n');
   const items = await orderItems(order.id);
   const forbidden = [
     ['예매번호', order.booking_no],
@@ -225,17 +223,17 @@ test('N-T26 ② kind: Solapi 흉내가 카카오 미가입으로 답하면 알�
     ['링크', 'http'],
     ['링크', '/my/'],
   ].filter(([, v]) => typeof v === 'string' && v !== '');
-  for (const [what, v] of forbidden) assert.ok(!msg.text.includes(v), `문자 대체 본문에 ${what}이(가) 있다`);
+  for (const [what, v] of forbidden) assert.ok(!sentVariables.includes(v), `템플릿 변수에 ${what}이(가) 있다`);
 
-  // 흉내가 보낸 결과 보고: 그 메시지가 같은 요청에서 문자(본문 바이트로 SMS·LMS)로 대체돼 4000
+  // 흉내가 보낸 결과 보고: 그 메시지가 같은 요청에서 문자(템플릿 글 + 버튼 주소라 LMS)로 대체돼 4000
   const reports = sim.reports.filter((r) => r.messageId === msg.messageId && r.attempt === 'first');
   assert.equal(reports.length, 1, `그 메시지의 첫 보고 수: ${reports.length}`);
-  assert.equal(reports[0].type, textBytes(msg.text) <= SMS_MAX_BYTES ? 'SMS' : 'LMS');
+  assert.equal(reports[0].type, 'LMS');
   assert.equal(reports[0].statusCode, '4000');
   // 같은 요청 대체: 그 주문의 알림톡·문자 배송은 알림톡 중복 키 하나뿐이다(문자 작업을 따로 만들지 않았다)
   const textDeliveries = await demoSqlJson(
     'core',
-    `select dedup_key from notification_delivery where kind = 'BOOKING_CONFIRMED' and target_id = '${uuid(order.id)}' and (channel in ('SMS', 'ALIMTALK') or requested_channel in ('SMS', 'ALIMTALK'))`,
+    `select dedup_key from notification_delivery where kind = 'BOOKING_CONFIRMED' and target_id = '${uuid(order.id)}' and (channel in ('SMS', 'LMS', 'ALIMTALK') or requested_channel in ('SMS', 'LMS', 'ALIMTALK'))`,
   );
   assert.deepEqual(textDeliveries.map((r) => r.dedup_key), [talkKey]);
 
@@ -262,17 +260,17 @@ test('N-T26 ② kind: Solapi 흉내가 카카오 미가입으로 답하면 알�
   }
 });
 
-test('N-T29 ⑥ kind: 흉내가 서명한 SINGLE-REPORT(문자 대체)가 core에 닿으면 배송 기록이 channel=SMS·requested_channel=ALIMTALK·DELIVERED가 되고 notify_sms_fallback_total이 하나 오른다', async () => {
+test('N-T29 ⑥ kind: 흉내가 서명한 SINGLE-REPORT(문자 대체)가 core에 닿으면 배송 기록이 channel=LMS·requested_channel=ALIMTALK·DELIVERED가 되고 notify_sms_fallback_total이 하나 오른다', async () => {
   const { talkKey, delivery } = await fallbackFlow();
   const sim = await simState();
   const messageId = delivery.provider_message_id;
   const first = sim.reports.find((r) => r.messageId === messageId && r.attempt === 'first');
   assert.ok(first, `흉내가 ${messageId}의 결과 보고를 보내지 않았다`);
   assert.equal(first.coreStatus, 200, `core 웹훅 응답: ${first.coreStatus} ${first.coreBody ?? ''} ${first.error ?? ''}`);
-  // 배송 기록: 실제 채널 SMS, 요청 채널과 중복 키 채널 자리는 ALIMTALK, 결과 DELIVERED(notify §4.9.3)
+  // 배송 기록: 실제 채널 LMS, 요청 채널과 중복 키 채널 자리는 ALIMTALK, 결과 DELIVERED(notify §4.9.3)
   assert.deepEqual(
     (({ dedup_key, channel, requested_channel, status, provider_status, provider_result_code }) => ({ dedup_key, channel, requested_channel, status, provider_status, provider_result_code }))(delivery),
-    { dedup_key: talkKey, channel: 'SMS', requested_channel: 'ALIMTALK', status: 'SENT', provider_status: 'DELIVERED', provider_result_code: '4000' },
+    { dedup_key: talkKey, channel: 'LMS', requested_channel: 'ALIMTALK', status: 'SENT', provider_status: 'DELIVERED', provider_result_code: '4000' },
   );
   // 제공자 사건 표: 그 메시지의 SINGLE-REPORT 하나가 원장에 붙었다
   const events = await providerEventsOf(messageId);

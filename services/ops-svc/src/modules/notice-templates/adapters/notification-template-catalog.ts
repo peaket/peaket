@@ -4,15 +4,21 @@
 import type { NotificationTemplateCatalog } from '../domain/notification-template-ports.js';
 import type { NotificationLocale, NotificationTemplateDefinition } from '../domain/notification-template.js';
 
-const GIT_SHA = process.env.PEAKET_GIT_SHA ?? process.env.GIT_SHA ?? 'unknown';
-const CHANNEL_ID = process.env.PEAKET_SOLAPI_CHANNEL_ID ?? 'PEAKET-UNCONFIGURED-CHANNEL';
-const BOOKING_CATEGORY = process.env.PEAKET_SOLAPI_CATEGORY_BOOKING ?? '003001';
+type Env = Readonly<Record<string, string | undefined>>;
 
-const MY_TICKETS = 'https://peaket.example/my/tickets';
-const MY_ORDERS = 'https://peaket.example/my/orders';
+/**
+ * 버튼 주소의 팬 웹 출처(PEAKET_PUBLIC_ORIGIN, core-svc 알림과 같은 값). 승인받은 템플릿의 버튼 주소는 나중에 고칠 수 없으므로
+ * 제출 전에 실제 주소여야 한다. 없으면 예약 도메인을 쓰고, 실제 제공자 어댑터(core-svc)가 그 주소의 등록을 막는다(notify §4.12.3)
+ */
+function webOriginOf(env: Env): string {
+  const raw = env.PEAKET_PUBLIC_ORIGIN?.trim();
+  if (!raw) return 'https://peaket.example';
+  const url = URL.canParse(raw) ? new URL(raw) : null;
+  if (!url || url.protocol !== 'https:' || raw.replace(/\/$/, '') !== url.origin) throw new Error('PEAKET_PUBLIC_ORIGIN은 https 출처여야 한다(경로 없이)');
+  return url.origin;
+}
 
-const bookingButtons = [{ type: 'WL', name: '마이 티켓 보기', linkMo: MY_TICKETS, linkPc: MY_TICKETS }] as const;
-const cancelButtons = [{ type: 'WL', name: '환불 안내 보기', linkMo: MY_ORDERS, linkPc: MY_ORDERS }] as const;
+const linkButton = (name: string, url: string) => [{ type: 'WL', name, linkMo: url, linkPc: url }] as const;
 
 const TEXT = {
   booking: {
@@ -84,7 +90,13 @@ const TEXT = {
 
 type TextEntry = { body: string; fallback: string; variables: readonly string[] };
 
-function definitions(): NotificationTemplateDefinition[] {
+function definitions(env: Env): NotificationTemplateDefinition[] {
+  const gitSha = env.PEAKET_GIT_SHA ?? env.GIT_SHA ?? 'unknown';
+  const channelId = env.PEAKET_SOLAPI_CHANNEL_ID ?? 'PEAKET-UNCONFIGURED-CHANNEL';
+  const bookingCategory = env.PEAKET_SOLAPI_CATEGORY_BOOKING ?? '003001';
+  const origin = webOriginOf(env);
+  const bookingButtons = linkButton('마이 티켓 보기', `${origin}/my/tickets`);
+  const cancelButtons = linkButton('환불 안내 보기', `${origin}/my/orders`);
   const out: NotificationTemplateDefinition[] = [];
   const add = (kind: string, locale: NotificationLocale, version: number, entry: TextEntry, buttons: readonly Readonly<Record<string, unknown>>[], categoryCode: string | null) => {
     out.push({
@@ -95,24 +107,28 @@ function definitions(): NotificationTemplateDefinition[] {
       fallbackBody: entry.fallback,
       variables: entry.variables,
       buttons,
-      channelId: CHANNEL_ID,
+      channelId,
       categoryCode,
       messageType: 'BA',
       emphasizeType: 'NONE',
-      gitSha: GIT_SHA,
+      gitSha,
     });
   };
-  for (const [version, entry] of Object.entries(TEXT.booking.ko) as [string, TextEntry][]) add('BOOKING_CONFIRMED', 'ko', Number(version.slice(1)), entry, bookingButtons, BOOKING_CATEGORY);
-  for (const locale of ['en', 'ja', 'zh'] as const) add('BOOKING_CONFIRMED', locale, 1, TEXT.booking[locale].v1, bookingButtons, BOOKING_CATEGORY);
+  for (const [version, entry] of Object.entries(TEXT.booking.ko) as [string, TextEntry][]) add('BOOKING_CONFIRMED', 'ko', Number(version.slice(1)), entry, bookingButtons, bookingCategory);
+  for (const locale of ['en', 'ja', 'zh'] as const) add('BOOKING_CONFIRMED', locale, 1, TEXT.booking[locale].v1, bookingButtons, bookingCategory);
   for (const locale of ['ko', 'en', 'ja', 'zh'] as const) add('EVENT_CANCELLED', locale, 1, TEXT.cancel[locale].v1, cancelButtons, null);
   return out;
 }
 
 /** 코드에 있는 판만 읽는 카탈로그. 없으면 undefined이고 응용이 422로 바꾼다 */
 export class CodeNotificationTemplateCatalog implements NotificationTemplateCatalog {
+  static fromEnv(env: Env): CodeNotificationTemplateCatalog {
+    return new CodeNotificationTemplateCatalog(definitions(env));
+  }
+
   readonly #defs = new Map<string, NotificationTemplateDefinition>();
 
-  constructor(list: readonly NotificationTemplateDefinition[] = definitions()) {
+  constructor(list: readonly NotificationTemplateDefinition[] = definitions(process.env)) {
     for (const def of list) this.#defs.set(`${def.kind}|${def.locale}|${def.version}`, def);
   }
 

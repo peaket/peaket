@@ -4,6 +4,7 @@
 // 같은 request_id는 10분 [가정] 동안 같은 결과를 돌려준다(gRPC 투명 재시도가 등록을 두 번 하지 않게).
 // 본문 원문·개인정보는 로그에 남기지 않고 contentSha256·판 키·상태만 남긴다.
 import {
+  inspectionCommentOf,
   SolapiTemplateTransportError,
   TemplateProviderUnavailableError,
   type SolapiTemplateRecord,
@@ -89,7 +90,7 @@ export class NotificationTemplateSubmissions {
   /** 검수 요청. 실패해도 등록은 됐으므로 PENDING과 ID를 남기고 다음 호출에 다시 보낸다 */
   async #inspect(templateId: string, input: SubmitTemplateInput): Promise<SubmitTemplateResult> {
     try {
-      const inspected = await this.o.transport.inspect(templateId);
+      const inspected = await this.o.transport.inspect(templateId, inspectionCommentOf(input.content));
       this.#log({ stage: 'inspect', requestId: input.requestId, templateCode: input.templateCode, providerTemplateId: templateId, providerStatus: inspected.status });
       return { providerTemplateId: templateId, providerStatus: inspected.status, comments: inspected.comments, inspectionRequested: true };
     } catch (e) {
@@ -131,7 +132,7 @@ export class NotificationTemplateSubmissions {
     }
     // 등록만 되고 검수 요청 전(PENDING)이면 검수 요청만 다시 보낸다
     try {
-      const inspected = await this.o.transport.inspect(record.templateId);
+      const inspected = await this.o.transport.inspect(record.templateId, inspectionCommentOf(record.content));
       return { providerTemplateId: record.templateId, providerStatus: inspected.status, comments: inspected.comments };
     } catch {
       return { providerTemplateId: record.templateId, providerStatus: 'PENDING', comments: record.comments };

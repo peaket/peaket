@@ -170,11 +170,13 @@ describe('F-06-9 N-T29 제공자 웹훅·결과 상태', () => {
     expect(transient.cases).toHaveLength(0);
   });
 
-  test('N-T29 ⑤ Solapi 4000·3xxx·1xxx는 DELIVERED·FAILED·REJECTED이고 2xxx는 결과가 확정되지 않아 버린다', async () => {
+  test('N-T29 ⑤ Solapi 4000·3xxx·1xxx는 DELIVERED·FAILED·REJECTED이고 접수 코드 2000·3000만 확정되지 않아 버린다(나머지 2xxx는 REJECTED)', async () => {
     const rows: [string, string][] = [
       ['4000', 'DELIVERED'],
       ['3001', 'FAILED'],
-      ['1001', 'REJECTED'],
+      ['1062', 'REJECTED'],
+      ['2230', 'REJECTED'],
+      ['3104', 'FAILED'],
     ];
     for (const [code, status] of rows) {
       const t = setup();
@@ -185,12 +187,14 @@ describe('F-06-9 N-T29 제공자 웹훅·결과 상태', () => {
       expect(d!.providerStatus, code).toBe(status);
       expect(d!.providerResultCode).toBe(code);
     }
-    const t = setup();
-    insertDelivery(t.store, { dedupKey: 'BOOKING_CONFIRMED:o1:CONFIRMED:a1:ALIMTALK', providerMessageId: 'sms-2000', channel: 'SMS', requestedChannel: 'ALIMTALK' });
-    const raw = smsPayload([{ statusCode: '2000', messageId: 'sms-2000', type: 'SMS' }]);
-    await t.events.sms(Buffer.from(raw), smsHeaders(raw));
-    expect(t.store.providerEvents).toHaveLength(0);
-    expect((await t.store.findDelivery('BOOKING_CONFIRMED:o1:CONFIRMED:a1:ALIMTALK'))!.providerStatus).toBeUndefined();
+    for (const code of ['2000', '3000']) {
+      const t = setup();
+      insertDelivery(t.store, { dedupKey: 'BOOKING_CONFIRMED:o1:CONFIRMED:a1:ALIMTALK', providerMessageId: `sms-${code}`, channel: 'SMS', requestedChannel: 'ALIMTALK' });
+      const raw = smsPayload([{ statusCode: code, messageId: `sms-${code}`, type: 'SMS' }]);
+      await t.events.sms(Buffer.from(raw), smsHeaders(raw));
+      expect(t.store.providerEvents, code).toHaveLength(0);
+      expect((await t.store.findDelivery('BOOKING_CONFIRMED:o1:CONFIRMED:a1:ALIMTALK'))!.providerStatus, code).toBeUndefined();
+    }
   });
 
   test('N-T29 ⑥ 알림톡이 문자로 대체된 보고는 channel=SMS·requested_channel=ALIMTALK·dedup_key 채널 자리를 지킨다', async () => {

@@ -44,13 +44,16 @@ interface SolapiOptions {
 interface SolapiMessage {
   to: string;
   from: string;
-  text: string;
+  /** 문자(SMS·LMS)에만 있다. 알림톡에 text를 함께 넣으면 Solapi가 발송을 거절한다(공식 예제, notify §18) */
+  text?: string;
   country: '82';
   kakaoOptions?: { pfId: string; templateId: string; variables: Record<string, string>; disableSms: boolean };
 }
 
 interface SolapiBody {
   messages: SolapiMessage[];
+  /** true라야 응답에 messageList(메시지 ID·접수 코드)가 온다. 없으면 결과 웹훅을 원장에 붙일 수 없다(notify §18) */
+  showMessageList: true;
 }
 
 interface SolapiResponseRow {
@@ -64,7 +67,8 @@ const DEFAULT_ENDPOINT = 'https://api.solapi.com/messages/v4/send-many/detail';
 const retryAfterMsOf = (headers: Record<string, string> | undefined): number | undefined => {
   if (!headers) return undefined;
   for (const [k, v] of Object.entries(headers)) {
-    if (k.toLowerCase() !== 'retry-after') continue;
+    // Solapi는 429에 x-retry-after(초, 소수)를 준다. 표준 머리도 함께 읽는다
+    if (k.toLowerCase() !== 'retry-after' && k.toLowerCase() !== 'x-retry-after') continue;
     const sec = Number(v);
     return Number.isFinite(sec) && sec >= 0 ? Math.round(sec * 1_000) : undefined;
   }
@@ -84,17 +88,30 @@ export function solapiTemplateIdOf(templates: Readonly<Record<string, string>>, 
   return templates[kind];
 }
 
-/** 응답 2xx의 messageList에서 실제 채널과 메시지 ID를 고른다. 실패 코드만 있으면 영구 실패로 던진다 */
+/** 접수 응답에서 성공으로 볼 코드: 2000 정상 접수, 3000 이통사 접수, 4000 처리 완료. 나머지 2xxx(2230 잔액 부족 등)는 플랫폼 오류다(Solapi 상태 코드 표) */
+const ACCEPTED_CODES: ReadonlySet<string> = new Set(['2000', '3000', '4000']);
+
+/** 템플릿 변수의 키는 `#{이름}` 꼴이어야 치환된다. 우리 쪽 이름은 공연명처럼 괄호 없이 쓰고 보낼 때만 감싼다 */
+const solapiVariablesOf = (vars: Readonly<Record<string, string>> | undefined): Record<string, string> =>
+  Object.fromEntries(Object.entries(vars ?? {}).map(([k, v]) => [/^#\{.+\}$/.test(k) ? k : `#{${k}}`, v]));
+
+/**
+ * 응답 2xx에서 실제 채널과 메시지 ID를 고른다. 성공은 messageList, 등록 실패는 failedMessageList에 온다(HTTP는 둘 다 200이다).
+ * 실패 코드만 있으면 영구 실패로 던진다
+ */
 function resultOf(parsed: unknown, requested: SmsMessage, templateRejectCodes: ReadonlySet<string> | undefined): SmsSendResult {
   const fallbackChannel = requested.kind ? 'ALIMTALK' : smsChannelOf(requested.body);
   if (parsed === null || typeof parsed !== 'object') return { channel: fallbackChannel };
-  const body = parsed as { messageId?: unknown; messageList?: unknown; groupInfo?: unknown };
+  const body = parsed as { messageId?: unknown; messageList?: unknown; failedMessageList?: unknown };
   let rows: SolapiResponseRow[] = [];
   if (Array.isArray(body.messageList)) rows = body.messageList as SolapiResponseRow[];
   else if (typeof body.messageId === 'string') rows = [{ messageId: body.messageId, statusCode: '4000', type: requested.kind ? 'ATA' : smsChannelOf(requested.body) }];
+  const failed = Array.isArray(body.failedMessageList) ? (body.failedMessageList as SolapiResponseRow[]).filter((r) => r !== null && typeof r === 'object') : [];
+  // 한 요청에 메시지는 하나다. 실패 목록에 있으면 발송되지 않았다. 그 줄의 코드로 실패를 가른다
+  if (failed.length > 0) rows = failed.map((r) => ({ ...r, statusCode: r.statusCode ?? 'unknown' }));
   if (rows.length === 0) return { channel: fallbackChannel };
 
-  const successful = rows.filter((r) => r.statusCode === undefined || r.statusCode === '4000' || r.statusCode === 4000 || /^2\d{3}$/.test(String(r.statusCode)));
+  const successful = rows.filter((r) => r.statusCode === undefined || ACCEPTED_CODES.has(String(r.statusCode)));
   if (successful.length === 0) {
     const code = String(rows[0]?.statusCode ?? '');
     // 표에 있는 코드만 템플릿 반려다. 모르는 코드는 어느 쪽으로도 세지 않는다(실제 표는 T4가 채운다)
@@ -147,19 +164,19 @@ export class SolapiSmsTransport implements SmsTransport {
     const message: SolapiMessage = {
       to,
       from: this.o.senderNumber,
-      text: input.body,
       country: '82',
       ...(templateId && this.o.alimtalk
         ? {
+            // text를 넣지 않는다. 문자로 대체되면 Solapi가 템플릿 내용과 버튼 이름·주소를 문자로 옮겨 보낸다
             kakaoOptions: {
               pfId: this.o.alimtalk.pfId,
               templateId,
-              variables: input.templateVariables ?? {},
+              variables: solapiVariablesOf(input.templateVariables),
               // F-06-9: 같은 요청에서 문자로 대체한다. 둘 다 보내지 않는다(notify §4.8)
               disableSms: input.allowSmsFallback === false,
             },
           }
-        : {}),
+        : { text: input.body }),
     };
     const nowMs = this.o.clock?.() ?? Date.now();
     const date = new Date(nowMs).toISOString();
@@ -172,7 +189,7 @@ export class SolapiSmsTransport implements SmsTransport {
           'content-type': 'application/json',
           authorization: `HMAC-SHA256 apiKey=${this.o.apiKey}, date=${date}, salt=${salt}, signature=${signature}`,
         },
-        body: JSON.stringify({ messages: [message] } satisfies SolapiBody),
+        body: JSON.stringify({ messages: [message], showMessageList: true } satisfies SolapiBody),
       });
       if (res.status < 200 || res.status >= 300) {
         const { kind, status, retryAfterMs } = solapiFailure(res.status, res.headers);

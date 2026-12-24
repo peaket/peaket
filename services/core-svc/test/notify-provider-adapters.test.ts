@@ -201,7 +201,7 @@ describe('GAT-250 B 운영 대행 어댑터', () => {
     expect(calls).toHaveLength(1);
     expect(calls[0]!.url).toBe('https://api.solapi.com/messages/v4/send-many/detail');
     expect(calls[0]!.init.method).toBe('POST');
-    expect(JSON.parse(calls[0]!.init.body)).toEqual({ messages: [{ to: '01099998888', from: '01012345678', text: '[피켓] 공연 전날 월렛을 열어 주세요', country: '82' }] });
+    expect(JSON.parse(calls[0]!.init.body)).toEqual({ messages: [{ to: '01099998888', from: '01012345678', text: '[피켓] 공연 전날 월렛을 열어 주세요', country: '82' }], showMessageList: true });
     const auth = calls[0]!.init.headers.Authorization ?? calls[0]!.init.headers.authorization ?? '';
     const m = /^HMAC-SHA256 apiKey=([^,]+), date=([^,]+), salt=([^,]+), signature=([0-9a-f]+)$/.exec(auth);
     expect(m).not.toBeNull();
@@ -227,6 +227,9 @@ describe('GAT-250 B 운영 대행 어댑터', () => {
     await expect(limited.send({ to: '01099998888', body: '[피켓] x', messageKey: 'k' })).rejects.toMatchObject({ retryAfterMs: 300_000 });
     const short = new SolapiSmsTransport({ ...base, fetch: async () => jsonStatus(429, { 'retry-after': '10' }) });
     await expect(short.send({ to: '01099998888', body: '[피켓] x', messageKey: 'k' })).rejects.toMatchObject({ retryAfterMs: 10_000 });
+    // Solapi 429는 x-retry-after(초, 소수)를 준다
+    const vendor = new SolapiSmsTransport({ ...base, fetch: async () => jsonStatus(429, { 'x-retry-after': '4.554' }) });
+    await expect(vendor.send({ to: '01099998888', body: '[피켓] x', messageKey: 'k' })).rejects.toMatchObject({ retryAfterMs: 4_554 });
     const network = new SolapiSmsTransport({ ...base, fetch: async () => { throw new TypeError('fetch failed'); } });
     await expect(network.send({ to: '01099998888', body: '[피켓] x', messageKey: 'k' })).rejects.toMatchObject({ kind: 'RETRYABLE' });
     const broken = new SolapiSmsTransport({ ...base, fetch: async () => ({ status: 200, text: async () => 'not-json' }) });
@@ -243,6 +246,23 @@ describe('GAT-250 B 운영 대행 어댑터', () => {
     expect(String(err)).not.toContain('test-api-key');
     expect(JSON.stringify(logs)).not.toContain('test-api-secret');
     expect(new SmsTransportError('RETRYABLE', 'x', 503).status).toBe(503);
+  });
+
+  test('GAT-250 B5-b HTTP 200이어도 failedMessageList에 있거나 2000·3000·4000이 아닌 코드면 보내지 않은 것이다', async () => {
+    const { SolapiSmsTransport } = await loadSolapi();
+    if (typeof SolapiSmsTransport !== 'function') throw new Error('SolapiSmsTransport가 없다');
+    const base: Omit<SolapiOptions, 'fetch'> = { apiKey: 'test-api-key', apiSecret: 'test-api-secret', senderNumber: '01012345678' };
+    const sendWith = (answer: unknown) => new SolapiSmsTransport({ ...base, fetch: async () => jsonOk(answer) }).send({ to: '01099998888', body: '[피켓] x', messageKey: 'k' });
+
+    // 공식 응답 예: 등록하지 않은 발신번호는 200과 함께 실패 목록에 온다
+    await expect(sendWith({ failedMessageList: [{ messageId: 'm-1', statusCode: '1062', statusMessage: '발신번호 미등록' }], messageList: [] })).rejects.toMatchObject({ kind: 'PERMANENT', message: 'solapi-message-failed:1062' });
+    // 코드가 없는 실패 줄도 성공으로 세지 않는다
+    await expect(sendWith({ failedMessageList: [{ messageId: 'm-2' }] })).rejects.toMatchObject({ kind: 'PERMANENT' });
+    // 2xxx라도 2000만 접수다(2230 잔액 부족)
+    await expect(sendWith({ failedMessageList: [], messageList: [{ messageId: 'm-3', statusCode: '2230' }] })).rejects.toMatchObject({ message: 'solapi-message-failed:2230' });
+    for (const statusCode of ['2000', '3000', '4000']) {
+      await expect(sendWith({ failedMessageList: [], messageList: [{ messageId: `ok-${statusCode}`, statusCode }] })).resolves.toMatchObject({ providerMessageId: `ok-${statusCode}` });
+    }
   });
 
   test('GAT-250 B6 알림톡은 pfId·템플릿 ID·허용 변수만 싣고 템플릿이 없으면 영구 실패다', async () => {
@@ -271,7 +291,9 @@ describe('GAT-250 B 운영 대행 어댑터', () => {
     expect(message.to).toBe('01099998888');
     expect(message.from).toBe('01012345678');
     expect(message.country).toBe('82');
-    expect(message.kakaoOptions).toEqual({ pfId: 'pf-test', templateId: 'tpl-refund', variables: { orderNo: '1234' }, disableSms: false });
+    expect(message.kakaoOptions).toEqual({ pfId: 'pf-test', templateId: 'tpl-refund', variables: { '#{orderNo}': '1234' }, disableSms: false });
+    // 알림톡에 text를 함께 넣으면 Solapi가 발송을 거절한다(공식 예제, notify §18)
+    expect(message).not.toHaveProperty('text');
     expect(r.providerMessageId).toBe('kakao-1');
 
     await expect(t.send({ to: '01099998888', body: '[피켓] x', messageKey: 'AD:o:a:ALIMTALK', kind: 'AD' })).rejects.toMatchObject({ kind: 'PERMANENT', message: /template/ });

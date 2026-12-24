@@ -74,6 +74,7 @@ service:
     # 월간 경보 위생 읽기 경로의 전용 Bearer 토큰(PEAKET_ALERT_HYGIENE_TOKEN)도 Secret(ops-svc-secrets)에서 온다(F-01-11-close).
     PEAKET_ALERT_WEBHOOK_PORT: "8081"
     PEAKET_ALERTMANAGER_URL: http://alertmanager.observability.svc.cluster.local:9093
+    # 알림톡 템플릿 버튼의 팬 웹 출처 PEAKET_PUBLIC_ORIGIN은 환경 값(deploy/envs/<환경>/ops-svc.yaml)이 넣는다. 없으면 템플릿 제출이 503이다(notify §4.10.2)
     PEAKET_OPS_ALERT_LINK_HOSTS: github.com,grafana.peaket.example
     PEAKET_OPS_GRAFANA_URL: https://grafana.peaket.example
     # 제어 gRPC 받는 네 서비스의 헤드리스 Service(F-02-8, ADR-0365 결정 3). staging·prod는 하나라도 없으면 시작하지 않는다(controlTargetsFromEnv).

@@ -399,7 +399,9 @@ describe('F-06-9 N-T26 예매 확정 알림톡·문자', () => {
       const body = JSON.parse(captured!.body) as { messages: Record<string, unknown>[] };
       const m = body.messages[0]!;
       expect(m).toMatchObject({ to: '01012345678', from: '0212345678', country: '82' });
-      expect(m.kakaoOptions).toMatchObject({ pfId: 'pf-local', templateId: 'tpl-booking', disableSms: false, variables: { 공연명: '겨울 콘서트', 회차일시: '2026-12-24 19:30' } });
+      expect(m.kakaoOptions).toMatchObject({ pfId: 'pf-local', templateId: 'tpl-booking', disableSms: false, variables: { '#{공연명}': '겨울 콘서트', '#{회차일시}': '2026-12-24 19:30' } });
+      expect(m).not.toHaveProperty('text');
+      expect(body).toMatchObject({ showMessageList: true });
     } finally {
       await new Promise<void>((resolve, reject) => server.close((e) => (e ? reject(e) : resolve())));
     }

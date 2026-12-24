@@ -90,7 +90,7 @@
 
 3. 값 파일의 `externalSecret.data`에 위 세 행을 더하고, env를 `PEAKET_NOTIFY_SMS_PROVIDER: solapi`로 바꾸며 `PEAKET_SOLAPI_SENDER_NUMBER`(등록한 발신번호, 예 `02-0000-0000`)와 `PEAKET_NOTIFY_SMS_RATE_PER_SEC`(계약 한도 안)를 더한다.
 4. 웹훅 비밀은 원래 비밀(base64url 32바이트 이상)을 만든 뒤 `SHA1(secret)`의 소문자 hex 40자를 계산해 `notify/solapi-webhook-secret`에 넣는다(코드는 그 hex를 그대로 HMAC 키로 쓰며 SHA-1을 계산하지 않는다, notify §4.9.3). Solapi 콘솔의 결과 웹훅 주소를 gw-partner `/v1/notify-webhooks/solapi`로 두고 콘솔에는 **원래 비밀**을 넣는다. 틀리면(원래 비밀을 넣었거나 hex가 아니면) 서비스가 시작을 거부하거나 결과 웹훅이 모두 서명 거절로 바로 드러난다(상태 코드는 아래 교체 표 참고).
-5. 알림톡은 카카오 채널(PF)·템플릿 심사가 끝난 뒤에만 `PEAKET_NOTIFY_ALIMTALK_PROVIDER: solapi`와 `PEAKET_SOLAPI_ALIMTALK_PF_ID`·`PEAKET_NOTIFY_ALIMTALK_TEMPLATES`를 넣는다(T4). 문자가 `solapi`가 아니면 알림톡은 켤 수 없다.
+5. 알림톡은 카카오 채널(PF)·템플릿 심사가 끝난 뒤에만 `PEAKET_NOTIFY_ALIMTALK_PROVIDER: solapi`와 `PEAKET_SOLAPI_ALIMTALK_PF_ID`·`PEAKET_NOTIFY_ALIMTALK_TEMPLATES`를 넣는다(T4). 문자가 `solapi`가 아니면 알림톡은 켤 수 없다. 템플릿을 제출하기 전에 ops-svc 환경 값에 `PEAKET_PUBLIC_ORIGIN`(팬 웹의 실제 https 출처)과 `PEAKET_SOLAPI_CHANNEL_ID`를 넣는다. 버튼 주소가 이 값에서 나오고 승인 뒤에는 고칠 수 없다. 출처가 없으면 제출이 503으로 닫힌다. 반려 경보를 세려면 core-svc에 `PEAKET_SOLAPI_TEMPLATE_REJECT_CODES=1042,1043,1057,3103,3105`를 넣는다(notify §18).
 
 ## 6. 데모(D)에서 켜고 끄기
 

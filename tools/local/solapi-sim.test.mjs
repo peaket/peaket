@@ -29,8 +29,6 @@ const WEBHOOK_ORIGINAL = Buffer.alloc(32, 7).toString('base64url');
 /** Secrets Manager·무대 Secret에 넣는 값 = SHA1(원래 비밀)의 소문자 hex 40자(notify §4.9.3, 런북 F-06-6 §5 단계 4). 흉내는 이 값을 받는다 */
 const WEBHOOK_KEY_HEX = createHash('sha1').update(WEBHOOK_ORIGINAL, 'utf8').digest('hex');
 const SEND_PATH = '/messages/v4/send-many/detail';
-/** 예매 확정 문자 대체 본문 꼴(notify §4.8). 한글 2바이트로 세어 80바이트라 SMS다 */
-const BOOKING_BODY = '피켓: 겨울 콘서트 예매가 확정되었습니다. 자세한 내용은 마이 티켓에서 확인하세요.';
 /** 한글 45자 = 90바이트(SMS 끝), 46자 = 92바이트(LMS) */
 const KO_90 = '가'.repeat(45);
 const KO_91 = `${'가'.repeat(45)}a`;
@@ -43,13 +41,14 @@ function authHeader(o = {}) {
   return `HMAC-SHA256 apiKey=${o.apiKey ?? API_KEY}, date=${date}, salt=${salt}, signature=${signature}`;
 }
 
-const alimtalk = (text, disableSms = false) => ({
+/** 알림톡 요청 한 줄. text가 없고 변수 키는 `#{이름}` 꼴이다(Solapi 공식 문서, notify §18) */
+const alimtalk = (disableSms = false) => ({
   to: '01000000000',
   from: '0215440000',
-  text,
   country: '82',
-  kakaoOptions: { pfId: 'KA01PFTEST', templateId: 'SIMTPL1', variables: { 공연명: '겨울 콘서트', 회차일시: '2026-12-24 19:30' }, disableSms },
+  kakaoOptions: { pfId: 'KA01PFTEST', templateId: 'SIMTPL1', variables: { '#{공연명}': '겨울 콘서트', '#{회차일시}': '2026-12-24 19:30' }, disableSms },
 });
+const plainText = (text) => ({ to: '01000000000', from: '0215440000', text, country: '82' });
 
 /**
  * 결과 보고를 받는 core 웹훅 대역(루프백). 받은 보고(머리·원문 바이트)를 차례대로 모은다.
@@ -86,7 +85,7 @@ async function harness(mode = 'fallback-sms') {
     const text = await res.text();
     return { status: res.status, body: text === '' ? null : JSON.parse(text) };
   };
-  const send = (messages, headers = { authorization: authHeader() }) => call('POST', SEND_PATH, { headers, body: { messages } });
+  const send = (messages, headers = { authorization: authHeader() }) => call('POST', SEND_PATH, { headers, body: { messages, showMessageList: true } });
   return {
     running,
     receiver,
@@ -113,48 +112,53 @@ test('N-T26 ② Solapi 흉내는 HMAC 인증이 맞는 send-many/detail만 받�
       { authorization: authHeader({ date: new Date(NOW - 16 * 60 * 1000).toISOString() }) },
       { authorization: authHeader({ date: new Date(NOW + 16 * 60 * 1000).toISOString() }) },
     ];
-    for (const headers of bad) assert.equal((await h.send([alimtalk(BOOKING_BODY)], headers)).status, 401, JSON.stringify(headers));
+    for (const headers of bad) assert.equal((await h.send([alimtalk()], headers)).status, 401, JSON.stringify(headers));
     // 본문 모양이 틀리면 400(JSON 아님, messages 없음, 국내 표기가 아닌 to)
     assert.equal((await h.call('POST', SEND_PATH, { headers: { authorization: authHeader() }, body: 'not-json' })).status, 400);
-    assert.equal((await h.call('POST', SEND_PATH, { headers: { authorization: authHeader() }, body: { message: alimtalk(BOOKING_BODY) } })).status, 400);
-    assert.equal((await h.send([{ ...alimtalk(BOOKING_BODY), to: '+821000000000' }])).status, 400);
+    assert.equal((await h.call('POST', SEND_PATH, { headers: { authorization: authHeader() }, body: { message: alimtalk() } })).status, 400);
+    assert.equal((await h.send([{ ...alimtalk(), to: '+821000000000' }])).status, 400);
+    // 공식 규격을 어긴 알림톡도 400이다: text를 함께 넣음, 변수 키가 `#{이름}` 꼴이 아님
+    assert.equal((await h.send([{ ...alimtalk(), text: '피켓: 예매 확정' }])).status, 400);
+    assert.equal((await h.send([{ ...alimtalk(), kakaoOptions: { ...alimtalk().kakaoOptions, variables: { 공연명: '겨울 콘서트' } } }])).status, 400);
     let seen = (await h.call('GET', '/__sim/messages')).body;
     assert.deepEqual(seen.messages, []);
-    assert.equal(seen.rejected.length, 8);
+    assert.equal(seen.rejected.length, 10);
     assert.deepEqual(seen.rejected.slice(0, 5).map((r) => r.status), [401, 401, 401, 401, 401]);
 
     // 15분 안쪽 date(14분 전)는 받는다. 알림톡은 접수 응답에서 ATA·2000이고 messageId를 준다(채널은 결과 보고로 정한다)
-    const accepted = await h.send([alimtalk(BOOKING_BODY)], { authorization: authHeader({ date: new Date(NOW - 14 * 60 * 1000).toISOString() }) });
+    const accepted = await h.send([alimtalk()], { authorization: authHeader({ date: new Date(NOW - 14 * 60 * 1000).toISOString() }) });
     assert.equal(accepted.status, 200);
     assert.equal(accepted.body.messageList.length, 1);
     const row = accepted.body.messageList[0];
     assert.equal(row.statusCode, '2000');
-    assert.equal(row.type, 'ATA');
     assert.match(row.messageId, /^[A-Z0-9]{10,}$/);
     assert.deepEqual(accepted.body.failedMessageList, []);
-    // 같은 모드의 다른 셋: 90바이트 본문(SMS 끝)·91바이트 본문(LMS)의 대체, disableSms=true(대체 금지), 알림톡 없는 문자
-    const at90 = (await h.send([alimtalk(KO_90)])).body.messageList[0];
-    const at91 = (await h.send([alimtalk(KO_91)])).body.messageList[0];
-    const noFallback = (await h.send([alimtalk(BOOKING_BODY, true)])).body.messageList[0];
+    // showMessageList가 없으면 접수는 하지만 messageList를 주지 않는다
+    const bare = await h.call('POST', SEND_PATH, { headers: { authorization: authHeader() }, body: { messages: [plainText('[피켓] 목록 없음')] } });
+    assert.equal(bare.status, 200);
+    assert.equal('messageList' in bare.body, false);
+    // 같은 모드의 다른 넷: 90바이트 문자(SMS 끝)·91바이트 문자(LMS), disableSms=true(대체 금지), 알림톡 없는 문자
+    const at90 = (await h.send([plainText(KO_90)])).body.messageList[0];
+    const at91 = (await h.send([plainText(KO_91)])).body.messageList[0];
+    const noFallback = (await h.send([alimtalk(true)])).body.messageList[0];
     const sms = (await h.send([{ to: '01000000000', from: '0215440000', text: '[피켓] 문자', country: '82' }])).body.messageList[0];
-    assert.equal(sms.type, 'SMS', '알림톡 없는 짧은 문자는 접수 응답에서 SMS다');
     assert.equal(new Set([row.messageId, at90.messageId, at91.messageId, noFallback.messageId, sms.messageId]).size, 5, 'messageId가 겹친다');
 
     // 받은 요청 기록: 원문 칸(to·from·country·text·kakaoOptions)을 그대로 남긴다(kind 시험이 disableSms·허용 목록 번호를 본다)
     seen = (await h.call('GET', '/__sim/messages')).body;
-    assert.equal(seen.messages.length, 5);
+    assert.equal(seen.messages.length, 6);
     const first = seen.messages.find((m) => m.messageId === row.messageId);
     assert.deepEqual(
       { to: first.to, from: first.from, country: first.country, text: first.text, type: first.type, kakaoOptions: first.kakaoOptions },
-      { to: '01000000000', from: '0215440000', country: '82', text: BOOKING_BODY, type: 'ATA', kakaoOptions: alimtalk(BOOKING_BODY).kakaoOptions },
+      { to: '01000000000', from: '0215440000', country: '82', text: undefined, type: 'ATA', kakaoOptions: alimtalk().kakaoOptions },
     );
 
-    // 접수한 메시지마다 결과 보고 하나(SINGLE-REPORT). 알림톡은 disableSms=false면 문자 type(90바이트까지 SMS, 넘으면 LMS)·4000, true면 ATA·5000
+    // 접수한 메시지마다 결과 보고 하나(SINGLE-REPORT). 알림톡은 disableSms=false면 LMS(템플릿 글 + 버튼 주소)·4000, true면 ATA·5000
     await h.running.sim.settled();
-    assert.equal(h.receiver.received.length, 5, `보고 수: ${h.receiver.received.length}`);
+    assert.equal(h.receiver.received.length, 6, `보고 수: ${h.receiver.received.length}`);
     const byId = new Map(h.receiver.received.map((r) => [reportRows(r)[0].messageId, r]));
     const expect = [
-      [row.messageId, 'SMS', '4000'],
+      [row.messageId, 'LMS', '4000'],
       [at90.messageId, 'SMS', '4000'],
       [at91.messageId, 'LMS', '4000'],
       [noFallback.messageId, 'ATA', '5000'],
@@ -177,7 +181,7 @@ test('N-T26 ② Solapi 흉내는 HMAC 인증이 맞는 send-many/detail만 받�
     }
     // 보고 기록: 첫 보고마다 core 응답 상태를 남긴다
     const reports = (await h.call('GET', '/__sim/reports')).body.reports;
-    assert.deepEqual(reports.map((r) => [r.attempt, r.coreStatus]), Array(5).fill(['first', 200]));
+    assert.deepEqual(reports.map((r) => [r.attempt, r.coreStatus]), Array(6).fill(['first', 200]));
   } finally {
     await h.close();
   }
@@ -189,7 +193,7 @@ test('N-T26 ② Solapi 흉내는 HMAC 인증이 맞는 send-many/detail만 받�
   ]) {
     const m = await harness(mode);
     try {
-      const id = (await m.send([alimtalk(BOOKING_BODY)])).body.messageList[0].messageId;
+      const id = (await m.send([alimtalk()])).body.messageList[0].messageId;
       await m.running.sim.settled();
       assert.equal(m.receiver.received.length, 1, mode);
       assert.deepEqual(
@@ -218,7 +222,7 @@ function verifyBySpec(raw, header, secret, nowMs) {
 test('N-T29 ② Solapi 흉내가 붙인 X-Solapi-Signature는 정본 규칙(SHA1 키·t.본문 HMAC·5분)으로 검증되고 본문을 한 바이트 바꾸면 맞지 않는다 (CIFIXQL ③㉱: 흉내는 SHA1(원래 비밀) hex를 받는다)', async () => {
   const h = await harness('fallback-sms');
   try {
-    const id = (await h.send([alimtalk(BOOKING_BODY)])).body.messageList[0].messageId;
+    const id = (await h.send([alimtalk()])).body.messageList[0].messageId;
     await h.running.sim.settled();
     assert.equal(h.receiver.received.length, 1);
     const report = h.receiver.received[0];
@@ -420,7 +424,7 @@ function loadSim(o = {}) {
     ...o,
   });
   const send = (messages, headers = { authorization: authHeader({ date: new Date(nowMs).toISOString() }) }) =>
-    sim.handle({ method: 'POST', url: SEND_PATH, headers, body: Buffer.from(JSON.stringify({ messages }), 'utf8') }).then((r) => ({ status: r.status, body: JSON.parse(r.body) }));
+    sim.handle({ method: 'POST', url: SEND_PATH, headers, body: Buffer.from(JSON.stringify({ messages, showMessageList: true }), 'utf8') }).then((r) => ({ status: r.status, body: JSON.parse(r.body) }));
   return { sim, posted, send, setNow: (ms) => (nowMs = ms) };
 }
 
@@ -430,14 +434,15 @@ test('N-T32 ⑯-s① by-last-digit 모드는 받는 번호 끝자리 0·1·2(30%
   const h = loadSim({ mode: 'by-last-digit', manualReports: true });
   const ids = new Map();
   for (let d = 0; d <= 9; d += 1) {
-    const r = await h.send([{ ...alimtalk(BOOKING_BODY), to: toLast(d) }]);
+    const r = await h.send([{ ...alimtalk(), to: toLast(d) }]);
     assert.equal(r.status, 200);
-    // 접수 응답은 모드와 상관없이 ATA·2000이다(실제 채널은 결과 보고로 정한다)
-    assert.deepEqual([r.body.messageList[0].type, r.body.messageList[0].statusCode], ['ATA', '2000']);
+    // 접수 응답은 모드와 상관없이 2000이고 종류를 알려 주지 않는다(실제 채널은 결과 보고로 정한다)
+    assert.equal(r.body.messageList[0].statusCode, '2000');
+    assert.equal('type' in r.body.messageList[0], false);
     ids.set(r.body.messageList[0].messageId, d);
   }
   // 예산 100%처럼 대체를 막은 요청(disableSms=true)은 대체 끝자리여도 ATA·5000이다
-  const blocked = (await h.send([{ ...alimtalk(BOOKING_BODY, true), to: toLast(0) }])).body.messageList[0].messageId;
+  const blocked = (await h.send([{ ...alimtalk(true), to: toLast(0) }])).body.messageList[0].messageId;
   // 알림톡이 아닌 문자는 끝자리와 상관없이 그 type·4000이다
   const plain = (await h.send([{ to: toLast(5), from: '0215440000', text: '[피켓] 문자', country: '82' }])).body.messageList[0].messageId;
   await h.sim.flushReports();
@@ -446,15 +451,15 @@ test('N-T32 ⑯-s① by-last-digit 모드는 받는 번호 끝자리 0·1·2(30%
   for (const [id, d] of ids) {
     const row = rows.get(id);
     assert.ok(row, `${d} 끝자리 보고가 없다`);
-    assert.deepEqual([row.type, row.statusCode], d <= 2 ? ['SMS', '4000'] : ['ATA', '4000'], `끝자리 ${d}`);
+    assert.deepEqual([row.type, row.statusCode], d <= 2 ? ['LMS', '4000'] : ['ATA', '4000'], `끝자리 ${d}`);
   }
-  assert.equal([...ids.keys()].filter((id) => rows.get(id).type === 'SMS').length, 3, '열 가운데 셋(30%)이 대체다');
+  assert.equal([...ids.keys()].filter((id) => rows.get(id).type === 'LMS').length, 3, '열 가운데 셋(30%)이 대체다');
   assert.deepEqual([rows.get(blocked).type, rows.get(blocked).statusCode], ['ATA', '5000']);
   assert.deepEqual([rows.get(plain).type, rows.get(plain).statusCode], ['SMS', '4000']);
 
   // 대체 끝자리를 바꾸거나 비울 수 있다. 겹치거나 숫자가 아닌 값은 시작하지 않는다
   const none = loadSim({ mode: 'by-last-digit', manualReports: true, fallbackLastDigits: '' });
-  const id0 = (await none.send([{ ...alimtalk(BOOKING_BODY), to: toLast(0) }])).body.messageList[0].messageId;
+  const id0 = (await none.send([{ ...alimtalk(), to: toLast(0) }])).body.messageList[0].messageId;
   await none.sim.flushReports();
   assert.equal(JSON.parse(none.posted[0].raw.toString('utf8'))[0].messageId, id0);
   assert.equal(JSON.parse(none.posted[0].raw.toString('utf8'))[0].type, 'ATA');
@@ -475,7 +480,7 @@ test('N-T32 ⑯-s② 고장 창: ip-denied는 인증보다 먼저 403, daily-lim
       { kind: 'daily-limit', fromMs: NOW + 3 * MIN, untilMs: NOW + 4 * MIN },
     ],
   });
-  const msg = { ...alimtalk(BOOKING_BODY), to: toLast(3) };
+  const msg = { ...alimtalk(), to: toLast(3) };
   // 창 앞: 접수
   assert.equal((await h.send([msg])).status, 200);
   // ip-denied 창의 시작(포함): 인증이 틀려도 403(인증보다 앞), 맞아도 403
@@ -518,7 +523,7 @@ test('N-T32 ⑯-s② 고장 창: ip-denied는 인증보다 먼저 403, daily-lim
 test('N-T32 ⑯-s③ manualReports는 flushReports 전에는 보고를 보내지 않고, 부르면 접수 차례대로 그때 시각으로 서명해 한 번씩 보낸다', async () => {
   const h = loadSim({ mode: 'by-last-digit', manualReports: true });
   const ids = [];
-  for (const d of [1, 4, 2]) ids.push((await h.send([{ ...alimtalk(BOOKING_BODY), to: toLast(d) }])).body.messageList[0].messageId);
+  for (const d of [1, 4, 2]) ids.push((await h.send([{ ...alimtalk(), to: toLast(d) }])).body.messageList[0].messageId);
   // 예약하지 않으므로 settled는 바로 끝나고 아무것도 보내지 않았다
   await h.sim.settled();
   assert.equal(h.posted.length, 0);

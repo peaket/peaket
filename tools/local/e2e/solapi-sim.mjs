@@ -6,14 +6,15 @@
 // 흉내 내는 것(실제 계정 확인 전이라 응답 모양은 [가정], 계획 열린 질문 Q5)
 // - POST /messages/v4/send-many/detail: `Authorization: HMAC-SHA256 apiKey=…, date=…, salt=…, signature=…`를 확인한다
 //   (signature = HMAC-SHA256(API 비밀, date + salt)의 hex, date는 지금 ±15분). 틀리면 401이고 기록·보고를 남기지 않는다.
-//   본문 { messages: [...] }의 메시지마다 messageId를 만들어 기록하고 200 { groupInfo, failedMessageList: [], messageList: [{ messageId, groupId, statusCode: '2000', type }] }.
-//   type은 kakaoOptions가 있으면 ATA, 없으면 본문 바이트로 SMS(90바이트 이하)·LMS다. 접수 응답에서는 채널을 바꾸지 않는다(실제 채널은 결과 보고로 정한다, notify §4.4).
+//   본문 { messages: [...], showMessageList }의 메시지마다 messageId를 만들어 기록하고 200 { groupInfo, failedMessageList: [], messageList: [{ messageId, statusCode: '2000', … }] }.
+//   공식 문서(2026-12-24 확인, notify §18)를 따라 messageList는 showMessageList: true일 때만 싣고, 알림톡에 text가 있거나 변수 키가 `#{이름}` 꼴이 아니면 400으로 거절한다(거절 모양은 [가정]).
+//   기록의 type은 kakaoOptions가 있으면 ATA, 없으면 본문 바이트로 SMS(90바이트 이하)·LMS다. 접수 응답에서는 채널을 바꾸지 않는다(실제 채널은 결과 보고로 정한다, notify §4.4).
 // - 접수 뒤 SOLAPI_SIM_REPORT_DELAY_MS(기본 3초) 지나 결과 보고 한 번: SOLAPI_SIM_REPORT_URL로 JSON 배열 한 행
 //   { messageId, groupId, type, statusCode, to, from, country, dateProcessed }와 `X-Solapi-Event-Name: SINGLE-REPORT`,
 //   `X-Solapi-Signature: t=<unix 초>,v1=<hex>`(키 = SHA1(웹훅 비밀)의 소문자 hex, HMAC-SHA256은 `<t>.<원문 본문>`, notify §4.9.3).
 //   흉내는 원래 비밀이 아니라 그 hex(Secrets Manager에 넣는 값과 같은 꼴)를 받아 그대로 HMAC 키로 쓴다(SHA-1을 계산하지 않는다).
 //   to를 일부러 싣는다(core가 그것을 기록에 남기지 않는지 kind 시험이 본다).
-//   모드: alimtalk-ok → type ATA·4000, fallback-sms(기본) → kakaoOptions.disableSms=false면 문자 type(SMS·LMS)·4000, disableSms=true면 ATA·5000,
+//   모드: alimtalk-ok → type ATA·4000, fallback-sms(기본) → kakaoOptions.disableSms=false면 문자 type(템플릿 글에 버튼 이름·주소가 붙어 LMS로 본다 [가정])·4000, disableSms=true면 ATA·5000,
 //   reject → 5000. kakaoOptions가 없는 문자는 reject만 5000이고 나머지는 그 type·4000이다.
 //   by-last-digit(F-06-9-load N-T32 ⑯-s) → 받는 번호 끝자리가 fallbackLastDigits(기본 '012', 30% [notify §4.10.4])에 들면 fallback-sms처럼,
 //   아니면 alimtalk-ok처럼 보고한다. 한 서버에서 대체 비율을 섞는 부하 무대용이다.
@@ -93,7 +94,8 @@ function messageProblem(msg) {
   if (!msg || typeof msg !== 'object') return '메시지가 객체가 아니다';
   if (typeof msg.to !== 'string' || !/^0\d{8,10}$/.test(msg.to)) return 'to는 국내 표기 숫자여야 한다';
   if (typeof msg.from !== 'string' || !/^0\d{7,10}$/.test(msg.from)) return 'from은 등록 발신번호 숫자여야 한다';
-  if (typeof msg.text !== 'string' || msg.text === '') return 'text가 없다';
+  if (msg.kakaoOptions === undefined && (typeof msg.text !== 'string' || msg.text === '')) return 'text가 없다';
+  if (msg.kakaoOptions !== undefined && msg.text !== undefined) return '알림톡에는 text를 넣지 않는다';
   if (msg.country !== undefined && String(msg.country) !== '82') return 'country는 82만 받는다';
   if (msg.kakaoOptions !== undefined) {
     const k = msg.kakaoOptions;
@@ -101,6 +103,7 @@ function messageProblem(msg) {
     if (typeof k.pfId !== 'string' || k.pfId === '') return 'kakaoOptions.pfId가 없다';
     if (typeof k.templateId !== 'string' || k.templateId === '') return 'kakaoOptions.templateId가 없다';
     if (k.variables !== undefined && (typeof k.variables !== 'object' || k.variables === null || Array.isArray(k.variables))) return 'kakaoOptions.variables가 객체가 아니다';
+    if (Object.entries(k.variables ?? {}).some(([name, v]) => !/^#\{.+\}$/.test(name) || typeof v !== 'string')) return 'kakaoOptions.variables는 #{이름}: 글자 꼴이어야 한다';
     if (k.disableSms !== undefined && typeof k.disableSms !== 'boolean') return 'kakaoOptions.disableSms가 참/거짓이 아니다';
   }
   return null;
@@ -160,7 +163,7 @@ export function createSolapiSim(o) {
       // by-last-digit: 끝자리가 대체 끝자리면 fallback-sms, 아니면 alimtalk-ok와 같다
       const effective = mode === 'by-last-digit' ? (fallbackLastDigits.includes(message.to.slice(-1)) ? 'fallback-sms' : 'alimtalk-ok') : mode;
       if (effective === 'alimtalk-ok') [type, statusCode] = ['ATA', '4000'];
-      else if (effective === 'fallback-sms' && k.disableSms !== true) [type, statusCode] = [textTypeOf(message.text), '4000'];
+      else if (effective === 'fallback-sms' && k.disableSms !== true) [type, statusCode] = ['LMS', '4000'];
       else [type, statusCode] = ['ATA', '5000'];
     } else {
       [type, statusCode] = [textTypeOf(message.text), mode === 'reject' ? '5000' : '4000'];
@@ -251,7 +254,7 @@ export function createSolapiSim(o) {
         to: msg.to,
         from: msg.from,
         country: msg.country === undefined ? undefined : String(msg.country),
-        text: msg.text,
+        ...(msg.text === undefined ? {} : { text: msg.text }),
         type: msg.kakaoOptions ? 'ATA' : textTypeOf(msg.text),
         ...(msg.kakaoOptions ? { kakaoOptions: structuredClone(msg.kakaoOptions) } : {}),
       };
@@ -262,7 +265,7 @@ export function createSolapiSim(o) {
     return json(200, {
       groupInfo: { groupId, count: { total: accepted.length, registeredSuccess: accepted.length, registeredFailed: 0 } },
       failedMessageList: [],
-      messageList: accepted.map((m) => ({ messageId: m.messageId, groupId, statusCode: '2000', statusMessage: '정상 접수(이통사로 접수 예정)', type: m.type })),
+      ...(parsed.showMessageList === true ? { messageList: accepted.map((m) => ({ messageId: m.messageId, statusCode: '2000', statusMessage: '정상 접수' })) } : {}),
     });
   }
 

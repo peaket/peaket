@@ -123,7 +123,33 @@ describe('F-06-11 N-T36 Solapi v2 템플릿 제공자', () => {
     });
     expect(JSON.stringify(registered)).not.toContain('fallbackBody');
     expect(String(server.calls[0]!.headers.authorization)).toMatch(/^HMAC-SHA256 apiKey=local-key, date=.*, salt=.*, signature=[a-f0-9]{64}$/);
-    expect(JSON.parse(server.calls[1]!.body)).toEqual({});
+    // 카카오는 변수마다 예시 글이 있어야 승인한다. 검수 의견에 본문이 쓰는 변수의 예시를 붙인다
+    const { comment } = JSON.parse(server.calls[1]!.body) as { comment: string };
+    for (const [variable] of CONTENT.matchAll(/#\{[^}]+\}/g)) expect(comment).toContain(`${variable} = `);
+  });
+
+  test('N-T36 ⑧-b 실제 Solapi에는 예약 도메인·http 버튼을 등록하지 않고 장부를 반려로 바꾸지 않게 503으로 닫는다', async () => {
+    const urls: string[] = [];
+    const app = new NotificationTemplateSubmissions({
+      transport: new SolapiTemplateHttpTransport({
+        apiKey: 'k',
+        apiSecret: 's',
+        channelId: CHANNEL,
+        fetch: async (url) => {
+          urls.push(url);
+          return { status: 200, text: async () => JSON.stringify({ templateId: 'TP-1', name: TEMPLATE_CODE, status: 'INSPECTING' }) };
+        },
+        clock: () => NOW,
+      }),
+      clock: { now: () => NOW },
+      log: () => undefined,
+    });
+    const button = (link: string) => [{ type: 'WL', name: '마이 티켓 보기', linkMo: link, linkPc: link }];
+    for (const link of ['https://peaket.example/my/tickets', 'https://example.com/my/tickets', 'http://www.peaket.site/my/tickets', '']) {
+      await expect(app.submit(input({ buttons: button(link) })), link).rejects.toBeInstanceOf(TemplateProviderUnavailableError);
+    }
+    expect(urls).toEqual([]);
+    await expect(app.submit(input({ buttons: button('https://www.peaket.site/my/tickets') }))).resolves.toMatchObject({ providerTemplateId: 'TP-1' });
   });
 
   test('N-T36 ⑨ 등록만 되고 검수 요청이 실패하면 PENDING으로 두고 다음 호출은 검수 요청만 다시 한다', async () => {
@@ -254,7 +280,9 @@ describe('F-06-11 N-T36 Solapi v2 템플릿 제공자', () => {
       },
     );
     expect(fixed).toBeInstanceOf(SolapiTemplateHttpTransport);
-    expect(await fixed.register(input())).toMatchObject({ templateId: 'TP-PROD', status: 'PENDING' });
+    // 운영 주소에는 실제로 열리는 버튼만 등록한다(⑧-b)
+    const link = 'https://www.peaket.site/my/tickets';
+    expect(await fixed.register(input({ buttons: [{ type: 'WL', name: '마이 티켓 보기', linkMo: link, linkPc: link }] }))).toMatchObject({ templateId: 'TP-PROD', status: 'PENDING' });
     expect(urls).toEqual(['https://api.solapi.com/kakao/v2/templates']);
   });
 });

@@ -90,9 +90,6 @@ function solapiHeaders(raw: string): Record<string, string> {
   return { 'content-type': 'application/json', 'x-solapi-event-name': 'SINGLE-REPORT', 'x-solapi-signature': `t=${t},v1=${v1}` };
 }
 
-/** 문자 본문 바이트(ASCII 1, 그 밖 2). 90바이트를 넘으면 LMS다(notify §4.8) */
-const textBytes = (text: string): number => [...text].reduce((n, ch) => n + ((ch.codePointAt(0) ?? 0) <= 0x7f ? 1 : 2), 0);
-
 /**
  * core-svc(메모리)와 알림 지표. o.env를 주면 notify 모듈이 그 환경 값으로 문자 전송기·결과 웹훅을 조립하고(무대 덧씌우기와 같은 길),
  * 주지 않으면 짝 가짜 문자 전송기와 시험 서명 비밀로 조립한다.
@@ -288,7 +285,7 @@ describe('F-06-9 N-T29 ⑥ 결과 보고로 확정되는 문자 대체', () => {
 
   // real-time: 실제 SolapiSmsTransport는 환경 값으로 조립돼 실제 시계로 HMAC date를 만들고 fetch로 HTTP 주소에 보낸다.
   // 그 요청을 흉내가 실제 HTTP로 받아야 짝이 맞는지 볼 수 있어 루프백 빈 포트 0을 열고(시험 끝에 닫는다), 흉내·웹훅 서명 검증도 실제 시계를 쓴다 F-06-9 RV-B-01
-  test('N-T29 ⑥-f 무대 덧씌우기와 같은 환경 값으로 조립한 실제 Solapi 전송기가 흉내(fallback-sms)에 알림톡을 보내고 흉내의 서명 보고가 공개 웹훅에 닿으면 원장 channel=SMS·대체 한 번이다', async () => {
+  test('N-T29 ⑥-f 무대 덧씌우기와 같은 환경 값으로 조립한 실제 Solapi 전송기가 흉내(fallback-sms)에 알림톡을 보내고 흉내의 서명 보고가 공개 웹훅에 닿으면 원장 channel=LMS·대체 한 번이다', async () => {
     const { startSolapiSim }: SolapiSimModule = await import(SOLAPI_SIM_MODULE);
     const apiKey = 'NCSPAIRTEST01';
     const apiSecret = randomBytes(24).toString('hex');
@@ -339,17 +336,17 @@ describe('F-06-9 N-T29 ⑥ 결과 보고로 확정되는 문자 대체', () => {
       const msg = running.sim.messages[0]!;
       expect(msg).toMatchObject({ to: PHONE_DOMESTIC, from: '0215440000', country: '82', type: 'ATA' });
       expect(msg.kakaoOptions).toMatchObject({ pfId: 'KA01PFPAIRTEST', templateId: 'SIMTPL1', disableSms: false });
-      expect(Object.keys(msg.kakaoOptions?.variables ?? {}).sort()).toEqual(['공연명', '회차일시'].sort());
-      // 전송기가 흉내의 접수 응답(ATA·2000)을 읽어 그 messageId로 발송 기록을 남겼다
+      expect(Object.keys(msg.kakaoOptions?.variables ?? {}).sort()).toEqual(['#{공연명}', '#{회차일시}'].sort());
+      // 전송기가 흉내의 접수 응답(2000)을 읽어 그 messageId로 발송 기록을 남겼다
       expect(h.deliveryOf(msg.messageId)).toMatchObject([{ dedupKey: job.dedupKey, requestedChannel: 'ALIMTALK', status: 'SENT' }]);
-      // 흉내의 서명 보고(본문 바이트로 SMS·LMS, 4000)를 공개 웹훅이 200으로 받아 원장에 붙였다
+      // 흉내의 서명 보고(템플릿 글 + 버튼 주소라 LMS, 4000)를 공개 웹훅이 200으로 받아 원장에 붙였다
       expect(running.sim.reports.map((r) => [r.messageId, r.attempt, r.type, r.statusCode, r.coreStatus])).toEqual([
-        [msg.messageId, 'first', textBytes(msg.text) <= 90 ? 'SMS' : 'LMS', '4000', 200],
+        [msg.messageId, 'first', 'LMS', '4000', 200],
       ]);
       expect(h.store.providerEvents.filter((e) => e.providerMessageId === msg.messageId)).toHaveLength(1);
       expect(h.deliveryOf(msg.messageId)).toMatchObject([{ providerStatus: 'DELIVERED', providerResultCode: '4000' }]);
       // 그 보고로 대체가 확정된다(정본 N-T29 ⑥)
-      expect(h.deliveryOf(msg.messageId)).toMatchObject([{ channel: 'SMS', requestedChannel: 'ALIMTALK' }]);
+      expect(h.deliveryOf(msg.messageId)).toMatchObject([{ channel: 'LMS', requestedChannel: 'ALIMTALK' }]);
       expect(await h.fallbackTotal()).toBe(1);
     } finally {
       await h.svc.close();
@@ -378,7 +375,7 @@ interface SolapiSimModule {
     url: string;
     sim: {
       settled(): Promise<void>;
-      messages: { messageId: string; to: string; from: string; country?: string; text: string; type: string; kakaoOptions?: { pfId: string; templateId: string; variables?: Record<string, string>; disableSms?: boolean } }[];
+      messages: { messageId: string; to: string; from: string; country?: string; text?: string; type: string; kakaoOptions?: { pfId: string; templateId: string; variables?: Record<string, string>; disableSms?: boolean } }[];
       rejected: { status: number; reason: string }[];
       reports: { messageId: string; attempt: 'first' | 'resend'; type: string; statusCode: string; coreStatus: number | null }[];
     };

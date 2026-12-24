@@ -73,7 +73,7 @@ export interface SolapiTemplateTransport {
   /** POST /kakao/v2/templates. 실패는 SolapiTemplateTransportError로 바꾼다 */
   register(input: SubmitTemplateInput): Promise<SolapiTemplateRecord>;
   /** PUT /kakao/v2/templates/{templateId}/inspection */
-  inspect(templateId: string): Promise<SolapiTemplateRecord>;
+  inspect(templateId: string, comment?: string): Promise<SolapiTemplateRecord>;
   /** GET /kakao/v2/templates/{templateId}. 404면 DELETED인 기록을 돌려준다 */
   get(templateId: string): Promise<SolapiTemplateRecord>;
   /** GET /kakao/v2/templates/?channelId&name. 같은 이름이 여럿일 수 있어 부르는 쪽이 본문으로 가른다 */
@@ -127,6 +127,17 @@ export function commentsTextOf(raw: unknown, max = 1_000): string | null {
   else add(raw);
   if (pieces.length === 0) return null;
   return pieces.join('\n').slice(0, max);
+}
+
+/** 심사자에게 보일 변수 예시. 받는 사람에게는 가지 않는다. 새 변수를 쓰는 판을 더할 때 함께 더한다 */
+const VARIABLE_EXAMPLES: Readonly<Record<string, string>> = { 공연명: '겨울 콘서트', 회차일시: '2026-12-24 19:30' };
+
+/** 검수 요청에 붙일 의견. 카카오는 변수마다 예시 글이 없으면 고치라고 돌려준다(심사 가이드, notify §18). 본문에 변수가 없으면 undefined */
+export function inspectionCommentOf(content: string): string | undefined {
+  const names = [...new Set([...content.matchAll(/#\{([^{}]+)\}/g)].map((m) => m[1]!))];
+  const examples = names.flatMap((name) => (VARIABLE_EXAMPLES[name] ? [`#{${name}} = ${VARIABLE_EXAMPLES[name]}`] : []));
+  if (examples.length === 0) return undefined;
+  return `예매한 고객에게 거래 내용을 알리는 정보성 메시지입니다. 변수 예시: ${examples.join(', ')}`;
 }
 
 /** 알려진 상태 글을 우리 상태로 옮긴다. 모르는 값은 UNKNOWN이다 */

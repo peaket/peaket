@@ -289,7 +289,7 @@ export function sesProviderEventOf(message: unknown, snsMessageId: string, recei
 
 /**
  * Solapi SINGLE-REPORT 배열을 결과 사건으로 바꾼다.
- * 4000=DELIVERED, 1xxx=REJECTED, 3xxx·5xxx=FAILED, 2xxx(접수·발송 중)는 결과가 확정되지 않아 버린다.
+ * 4000=DELIVERED, 1xxx·2xxx=REJECTED, 3xxx·5xxx=FAILED. 2000·3000(접수·발송 중)만 결과가 확정되지 않아 버린다.
  * 사건 ID는 reportId가 있으면 그것, 없으면 messageId·statusCode·dateProcessed를 합친 값이다(개인정보 없음).
  */
 export function solapiProviderEventsOf(payload: unknown, receivedAt: Date): ProviderResultEvent[] {
@@ -324,8 +324,9 @@ export function solapiProviderEventsOf(payload: unknown, receivedAt: Date): Prov
 
 export function solapiProviderStatusOf(code: string): ProviderStatus | null {
   if (code === '4000') return 'DELIVERED';
-  if (/^1\d{3}$/.test(code)) return 'REJECTED';
-  if (/^2\d{3}$/.test(code)) return null;
+  // 2000 정상 접수·3000 이통사 접수는 아직 끝난 결과가 아니다. 나머지 2xxx(2230 잔액 부족, 2062 발신번호 미등록 등)는 플랫폼 오류로 끝난 것이다
+  if (code === '2000' || code === '3000') return null;
+  if (/^[12]\d{3}$/.test(code)) return 'REJECTED';
   if (/^3\d{3}$/.test(code) || /^5\d{3}$/.test(code)) return 'FAILED';
   return null;
 }

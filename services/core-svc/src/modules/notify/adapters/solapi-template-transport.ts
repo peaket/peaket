@@ -61,6 +61,13 @@ const recordOf = (row: unknown): SolapiTemplateRecord | undefined => {
   };
 };
 
+/** 문서용으로 예약된 이름(RFC 2606·6761)이나 https가 아닌 버튼 주소. 승인 뒤에는 버튼을 고칠 수 없어 등록 전에 막는다 */
+const isUnpublishedLink = (link: string): boolean => {
+  if (!URL.canParse(link)) return true;
+  const url = new URL(link);
+  return url.protocol !== 'https:' || /(^|\.)(example|test|invalid|localhost)$/.test(url.hostname) || /(^|\.)example\.(com|net|org)$/.test(url.hostname);
+};
+
 const failureKindOf = (status: number): 'UNAVAILABLE' | 'RETRYABLE' | 'UNKNOWN' | 'PERMANENT' => {
   if (status === 400 || status === 409) return 'PERMANENT';
   if (status === 401 || status === 403 || status === 404) return 'UNAVAILABLE';
@@ -105,6 +112,10 @@ export class SolapiTemplateHttpTransport implements SolapiTemplateTransportPort 
     if (this.o.channelId !== undefined && this.o.channelId !== input.channelId) {
       throw new SolapiTemplateTransportError('PERMANENT', null, 'register: channel-mismatch');
     }
+    // 흉내 서버(baseUrl)가 아닌 실제 제공자에만 건다. 설정이 빠진 것이라 장부를 반려로 바꾸지 않고 503으로 닫는다
+    if (this.o.baseUrl === undefined && input.buttons.some((b) => isUnpublishedLink(b.linkMo) || (b.linkPc !== '' && isUnpublishedLink(b.linkPc)))) {
+      throw new SolapiTemplateTransportError('UNAVAILABLE', null, 'register: button-link-not-public');
+    }
     const body: Record<string, unknown> = {
       channelId: input.channelId,
       name: input.templateCode,
@@ -123,8 +134,8 @@ export class SolapiTemplateHttpTransport implements SolapiTemplateTransportPort 
     return record;
   }
 
-  async inspect(templateId: string): Promise<SolapiTemplateRecord> {
-    const row = await this.#request('PUT', `/kakao/v2/templates/${encodeURIComponent(templateId)}/inspection`, {}, 'inspect');
+  async inspect(templateId: string, comment?: string): Promise<SolapiTemplateRecord> {
+    const row = await this.#request('PUT', `/kakao/v2/templates/${encodeURIComponent(templateId)}/inspection`, comment === undefined ? {} : { comment }, 'inspect');
     const record = recordOf(row);
     if (!record) throw new SolapiTemplateTransportError('UNKNOWN', 200, 'inspect: templateId 없음');
     return record;

@@ -295,4 +295,27 @@ describe('N-T20 한 번 누름 수신 거부와 대기 작업', () => {
     expect(t.store.deliveries).toHaveLength(0);
     expect(t.store.jobs.size).toBe(0);
   });
+
+  test('N-T20 ④ 신청 알림 메일은 한 번 누름 머리와 함께 본문에 알림 신청 관리 주소를 보인다', async () => {
+    const t = harness();
+    const accountId = account(t);
+    const eventId = randomUUID();
+    const now = new Date(NOW_MS);
+    await t.store.insertSubscription({
+      id: randomUUID(), accountId, eventId, kind: 'CANCELLATION', nightPush: true, sentCount: 0, status: 'ACTIVE', endReason: null, createdAt: now, updatedAt: now,
+    });
+    await t.intake.notice({
+      kind: 'CANCELLATION_ALERT',
+      targetId: eventId,
+      accountId,
+      channel: 'EMAIL',
+      vars: { title: '취소표가 나왔습니다', body: '좌석이 돌아왔습니다.', url: '/events/x', eventTitle: '겨울 콘서트', startsAt: '2026-12-24T19:00:00+09:00' },
+    });
+
+    expect(await t.worker.processDue(now)).toMatchObject({ sent: 1 });
+    const sent = t.mail.sent[0]!;
+    expect(sent.headers['list-unsubscribe']).toMatch(/^<https:\/\/.+\/v1\/subscription-opt-outs\/.+>$/);
+    expect(sent.headers['list-unsubscribe-post']).toBe('List-Unsubscribe=One-Click');
+    expect(sent.body).toContain('https://peaket.example/my/likes');
+  });
 });
