@@ -1,0 +1,120 @@
+# 백업을 되살린 DB에 개인정보 파기를 다시 적용하는 작업(ADR-0555, V-T32). 쓰는 차례는 docs/runbooks/RB-10.md다.
+# ops-svc 이미지의 일회 진입점 dist/jobs/erasure-reapply.js다. 기본은 미리 보기이고 아무것도 바꾸지 않는다.
+# 실행하려면 미리 보기가 준 계획 값과 요청자·승인자를 적고 PEAKET_ERASURE_MODE를 execute로 바꾸는 커밋을 낸다.
+---
+# target은 되살린 DB의 주소라 복원할 때마다 바꾼다. ops는 역할 ops_erasure_reader(0079)로 붙는다. ops DB도 잃었으면 비워 두고 사본만 쓴다.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: erasure-reapply-secrets
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: erasure-reapply
+    app.kubernetes.io/part-of: peaket
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: peaket-secrets
+  target:
+    name: erasure-reapply-secrets
+    creationPolicy: Owner
+  data:
+    - secretKey: PEAKET_ERASURE_TARGET_DATABASE_URL
+      remoteRef:
+        key: peaket/erasure-reapply/target-database-url
+    - secretKey: PEAKET_ERASURE_OPS_DATABASE_URL
+      remoteRef:
+        key: peaket/erasure-reapply/ops-database-url
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: erasure-reapply
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: erasure-reapply
+    app.kubernetes.io/part-of: peaket
+spec:
+  # 저절로 돌지 않는다(suspend: true). 복원할 때 `kubectl create job --from=cronjob/erasure-reapply`로 한 번씩 띄운다
+  schedule: "0 0 1 1 *"
+  timeZone: "Etc/UTC"
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 0
+      activeDeadlineSeconds: 14400
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: erasure-reapply
+            app.kubernetes.io/part-of: peaket
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          priorityClassName: peaket-control
+          nodeSelector:
+            peaket.io/pool: ops
+          tolerations:
+            - key: peaket.io/pool
+              operator: Equal
+              value: ops
+              effect: NoSchedule
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: erasure-reapply
+              # T4에서 서명된 다이제스트로 고정한다(docs/devops.md §5.2, ADR-0288)
+              image: ghcr.io/peaket/ops-svc:0.1.0
+              imagePullPolicy: IfNotPresent
+              workingDir: /app
+              command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/jobs/erasure-reapply.js"]
+              env:
+                - { name: PEAKET_ENV, value: prod }
+                - { name: OTEL_SERVICE_NAME, value: ops-svc }
+                - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
+                # 바꾸는 값은 아래 여섯이다. 커밋으로 바꾸므로 누가 무엇을 승인했는지 저장소에 남는다(RB-10)
+                - { name: PEAKET_ERASURE_MODE, value: preview }
+                - { name: PEAKET_ERASURE_SERVICE, value: "" }
+                - { name: PEAKET_ERASURE_SINCE, value: "" }
+                - { name: PEAKET_ERASURE_PLAN, value: "" }
+                - { name: PEAKET_ERASURE_REQUESTED_BY, value: "" }
+                - { name: PEAKET_ERASURE_APPROVED_BY, value: "" }
+                # 버킷은 아직 없다(배포 때 만든다, ADR-0555 남은 일)
+                - { name: PEAKET_ERASURE_COPY_BUCKET, value: peaket-erasure-copy }
+                - name: PEAKET_ERASURE_TARGET_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: erasure-reapply-secrets
+                      key: PEAKET_ERASURE_TARGET_DATABASE_URL
+                      optional: false
+                - name: PEAKET_ERASURE_OPS_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: erasure-reapply-secrets
+                      key: PEAKET_ERASURE_OPS_DATABASE_URL
+                      optional: true
+                - { name: HOME, value: /tmp }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: tmp
+              emptyDir: {}

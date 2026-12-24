@@ -14,6 +14,7 @@
     "audit:anchor": "node --import @peaket/platform/telemetry/register dist/jobs/audit-anchor.js",
     "runbook-anchor:import": "node --import @peaket/platform/telemetry/register dist/jobs/runbook-anchor-import.js",
     "access-log:purge": "node --import @peaket/platform/telemetry/register dist/jobs/access-log-purge.js",
+    "erasure:reapply": "node --import @peaket/platform/telemetry/register dist/jobs/erasure-reapply.js",
     "access-review:sweep": "node --import @peaket/platform/telemetry/register dist/jobs/access-review-sweep.js",
     "waf:expire": "node --import @peaket/platform/telemetry/register dist/jobs/waf-block-expirer.js",
     "security-audit:scan": "node --import @peaket/platform/telemetry/register dist/jobs/security-log-scan.js",

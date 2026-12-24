@@ -17,6 +17,7 @@ import {
 } from '@peaket/platform';
 import { DrizzleCsCaseStore } from './modules/cases/index.js';
 import { alertRecordRetentionTask } from './modules/alerts/index.js';
+import { erasureRefsPurgeTask } from './modules/erasure/index.js';
 
 export const OPS_RELAY_SERVICE = 'ops-svc';
 
@@ -54,6 +55,7 @@ export function opsMaintenanceTasks(maintenanceDatabase: Database, clock: Clock,
   return [
     ...platformMaintenanceTasks(maintenanceDatabase, clock).filter((task) => task.name !== 'stat-snapshot'),
     alertRecordRetentionTask(maintenanceDatabase, clock, metrics),
+    erasureRefsPurgeTask(maintenanceDatabase, clock),
     {
       name: 'appeal-account-purge',
       when: 'daily',

@@ -32,6 +32,10 @@ GRANT SELECT ("id", "alert_id", "received_at"), DELETE ON "ops_alert_record" TO 
 -- 지울 행을 `select id ... for update`로 고르므로 칸 하나의 UPDATE 권한이 있어야 한다. 다른 칸은 고치지 못한다.
 GRANT UPDATE ("id") ON "ops_alert_record" TO "ops_maintenance";
 REVOKE DELETE, TRUNCATE ON "ops_alert_record" FROM "ops_app";
+-- 파기 기록의 대상 ID는 40일 [가정] 뒤 비운다(ADR-0555). 비울 행을 고르려고 refs를 읽지만 행은 지우지 못한다: 종류·건수·시각은 남는다.
+GRANT SELECT ("erased_at", "refs"), UPDATE ("refs") ON "erasure_record" TO "ops_maintenance";
+REVOKE SELECT, UPDATE, DELETE, TRUNCATE ON "erasure_record", "erasure_reapply_run" FROM "ops_app";
+GRANT SELECT ("event_key") ON "erasure_record" TO "ops_app";
 -- 정비 시간에 보관 기간이 지난 멱등 기록을 지운다(docs/data.md §2 '서비스마다 둔 멱등 기록 표', 플랫폼 deleteExpiredIdempotencyRecords가 읽는 칸만 읽기).
 GRANT SELECT ("account_ref", "operation", "idempotency_key", "created_at"), DELETE ON "idempotency_record" TO "ops_maintenance";
 

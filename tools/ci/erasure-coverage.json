@@ -1,0 +1,102 @@
+{
+  "$comment": "서비스가 행을 지우는 표마다 정해 둔 것(ADR-0555, tools/ci/erasure-coverage.mjs). target: 파기 기록을 남기는 대상 이름. none: 개인정보 파기가 아닌 까닭. gap: 개인정보인데 아직 기록하지 않는 까닭.",
+  "tables": {
+    "identity-svc": {
+      "account_provider": "target: account",
+      "device": "target: account",
+      "session_create_key": "target: account",
+      "refresh_token_hash": "target: account",
+      "account_contact_ref": "target: account",
+      "consent": "target: account",
+      "account_merge": "target: account",
+      "identity_verification": "target: verification",
+      "verification_attempt": "target: verification",
+      "verification_record": "target: verification-record",
+      "reauth_token_use": "none: 한 번 쓴 토큰의 식별자다. 되살아나도 정비가 만료 시각으로 다시 지운다",
+      "account_hold": "gap: 닫힌 이의 제기 계류(30일). 정비가 닫은 시각으로 다시 지운다",
+      "restricted_ci_hold": "gap: 이용 제한 대조값(연계정보 HMAC). 정비가 until로 다시 지운다",
+      "identity_conflict_attempt": "gap: 다른 계정 시도 기록(1년). 정비가 시도 시각으로 다시 지운다",
+      "admin_recovery_code": "gap: 관리 계정의 인증 기록. 정비가 만료 시각으로 다시 지운다. 회수한 수단은 되살리면 다시 회수해야 한다",
+      "admin_passkey": "gap: 관리 계정의 인증 기록. 정비가 만료 시각으로 다시 지운다. 회수한 수단은 되살리면 다시 회수해야 한다",
+      "admin_reauth": "gap: 관리 계정의 인증 기록. 정비가 만료 시각으로 다시 지운다. 회수한 수단은 되살리면 다시 회수해야 한다",
+      "admin_known_source": "gap: 관리 계정의 인증 기록. 정비가 만료 시각으로 다시 지운다. 회수한 수단은 되살리면 다시 회수해야 한다",
+      "admin_unlock_link": "gap: 관리 계정의 인증 기록. 정비가 만료 시각으로 다시 지운다. 회수한 수단은 되살리면 다시 회수해야 한다",
+      "admin_login_step": "gap: 관리 계정의 인증 기록. 정비가 만료 시각으로 다시 지운다. 회수한 수단은 되살리면 다시 회수해야 한다",
+      "admin_account_request": "gap: 관리 계정의 인증 기록. 정비가 만료 시각으로 다시 지운다. 회수한 수단은 되살리면 다시 회수해야 한다",
+      "admin_refresh_token_hash": "gap: 관리 계정의 인증 기록. 정비가 만료 시각으로 다시 지운다. 회수한 수단은 되살리면 다시 회수해야 한다"
+    },
+    "core-svc": {
+      "wish": "target: wish",
+      "content_report": "target: content-report",
+      "notification_delivery": "target: notification-delivery",
+      "review_image": "none: 이미 DELETED로 바꾼 행의 뒷정리다. 다시 지우기는 review 대상이 하고 파일은 정리 일이 다시 지운다",
+      "review_withdrawal_recheck": "none: 다시 정리 예약이다. 되살아나면 예약 시각에 다시 돈다",
+      "review_image_upload_attempt": "gap: 사진 올리기 횟수(계정 ID). 정비가 만든 시각으로 다시 지운다",
+      "review_hidden_fingerprint": "none: 통보로 가린 글의 지문이다. 계정과 잇지 않는다",
+      "push_subscription": "gap: 기기의 푸시 주소와 키. 사용자가 끄거나 기기 수를 넘을 때 지운다. 탈퇴 때 지우는 코드가 아직 없다",
+      "notification_subscription": "gap: 알림 신청(계정 ID). 정비가 회차 시각으로 다시 지운다. 탈퇴 때 지우는 코드가 아직 없다",
+      "notification_job": "gap: 보낼 알림(계정 ID). 되살리면 이미 보낸 알림이 다시 나갈 수 있어 복원 절차가 따로 다뤄야 한다",
+      "notification_dedup": "none: 중복 막기 키다. 정비가 7일로 다시 지운다",
+      "notification_cs_case_job": "none: CS 건 ID만 든 일감이다. 정비가 30일로 다시 지운다",
+      "partner_notification": "gap: 파트너 알림 원장(관리 계정 ID). 정비가 90일로 다시 지운다",
+      "partner_inbox": "gap: 파트너 알림함(관리 계정 ID). 정비가 90일로 다시 지운다",
+      "idempotency_record": "none: 다시 보낸 요청을 알아보는 기록이다. 정비가 24시간으로 다시 지운다",
+      "sale_eligibility_member": "gap: 판매 자격 명단(계정 ID). 정비가 파기 시각으로 다시 지운다. 파트너가 바로 지운 명단은 되살아난다",
+      "sale_eligibility_list": "gap: 판매 자격 명단(계정 ID). 정비가 파기 시각으로 다시 지운다. 파트너가 바로 지운 명단은 되살아난다",
+      "sale_eligibility_drop": "none: 명단을 지우라는 표시다. 명단 내용이 없다",
+      "sale_eligibility_upload": "none: 올린 시각만 든다",
+      "production_artist": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
+      "home_theme_item": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
+      "home_theme": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
+      "home_banner": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
+      "production_image": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
+      "search_document": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
+      "search_term": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
+      "search_removal": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
+      "seat": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
+      "section": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
+      "price_tier": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
+      "product_stock": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
+      "search_zero_query": "none: 가린 검색어와 횟수만 든다. 계정과 잇지 않는다",
+      "merch_confirm_job": "none: 일감 표다. 일이 끝나면 지우고 되살아나도 보존 원장의 주문·결제 ID만 든다"
+    },
+    "payment-svc": {
+      "payment_event": "target: payment",
+      "payment_confirm_job": "target: payment",
+      "payment_entry_trial": "none: 결제 진입 시험의 횟수 표다",
+      "reconciliation_seen": "none: 대사가 본 결제 번호다. 정비가 다시 지운다",
+      "webhook_receipt": "gap: 결제사 웹훅 원문. 정비가 받은 시각으로 다시 지운다",
+      "payout": "none: 승인 전 지급 묶음을 고치는 것이다. 파기가 아니다",
+      "payout_batch": "none: 승인 전 지급 묶음을 고치는 것이다. 파기가 아니다"
+    },
+    "purchase-svc": {
+      "ticket_issue_job": "none: 일감 표다. 일이 끝나면 지우고 되살아나도 보존 원장의 주문·결제 ID만 든다",
+      "order_saga_job": "none: 일감 표다. 일이 끝나면 지우고 되살아나도 보존 원장의 주문·결제 ID만 든다",
+      "ticket_void_job": "none: 일감 표다. 일이 끝나면 지우고 되살아나도 보존 원장의 주문·결제 ID만 든다",
+      "seat_sale": "none: 예약이 풀린 좌석 행이다. 주문 원장은 남는다"
+    },
+    "ticket-svc": {
+      "transfer_withdrawal_run": "target: transfer-withdrawal-run",
+      "transfer_notice": "target: transfer-notice",
+      "device_key_notice": "gap: 기기 키 알림(계정 ID). 정비가 보낸 시각으로 다시 지운다"
+    },
+    "ops-svc": {
+      "admin_data_access": "none: 지운 행의 해시를 감사 체인과 admin_data_access_purge에 따로 남긴다(ops 0056)",
+      "ops_alert_record": "none: 경보 이력이라 개인정보가 없다",
+      "bot_review_session_claim": "none: 판정하는 동안만 있는 잠금 줄이다",
+      "ops_presence": "none: 접속 중 표시다. 되살아나도 곧 만료된다",
+      "home_layout": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
+      "cs_case": "none: 겹쳐 연 건을 같은 트랜잭션에서 되돌리는 것이다. 파기가 아니다",
+      "appeal_account": "gap: 소명 계정 링크. 정비가 처리를 마친 시각 + 3년으로 다시 지운다",
+      "command_actor": "gap: 명령을 낸 관리 계정 ID. 정비가 적은 시각으로 다시 지운다",
+      "ops_push_event": "none: 화면에 다시 보내려고 잠깐 두는 사건이다. 되살아나도 곧 지운다",
+      "research_export": "gap: 연구 내보내기 요청(관리 계정 ID). 보존이 끝나면 다시 지운다"
+    }
+  },
+  "notDetected": {
+    "purchase-svc 주문자 이름·연락처": "탈퇴와 5년 보존 만료에 지우는 코드가 아직 없다(retention.order_buyer 표도 없다, docs/data.md). 지울 때 대상도 함께 더한다",
+    "core-svc 굿즈 수령인·문의·소명 보존 표": "보존이 끝나면 지우는 코드가 아직 없다(retention.merch_order_recipient·inquiry_text·appeal_body)",
+    "identity-svc 계정 병합의 흡수 계정": "프로필 칸을 비우지만 탈퇴·보존 만료가 아니라 기록하지 않는다. 되살리면 병합도 사라져 사용자가 다시 병합한다",
+    "inv-ingest 조사 저장소(ClickHouse)": "회차 파티션째 지우고 로그 줄만 남긴다. ops DB에 넣는 역할(ops_purge_writer)은 있으나 쓰는 코드가 없다"
+  }
+}

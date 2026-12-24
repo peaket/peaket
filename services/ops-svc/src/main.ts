@@ -26,6 +26,7 @@ import { reauthWiring } from './reauth-wiring.js';
 import { PARTNER_NOTICE_ROUND_MS, partnerNoticeDepsFromEnv } from './partner-notice-wiring.js';
 import { PartnerNotices, PromPartnerNoticeSignals } from './modules/partner-notices/index.js';
 import { eventCancellationDepsFromEnv, partnerDatabaseUrlFromEnv, partnerRoleCheckRequired, requireCoreEventStatusUrl } from './event-cancellation-wiring.js';
+import { erasureCopiesFromEnv } from './modules/erasure/index.js';
 import { kafkaConsumersFromEnv, type OpsConsumers, startOpsConsumers } from './consumers/index.js';
 import { AuditSignals, DrizzleAdminDataAccessStore, DrizzleAuditChain, auditEnvName } from './modules/audit/index.js';
 import { CORE_APPLY_RETRY_MS, EventCancellations, PromEventCancellationSignals } from './modules/event-cancellations/index.js';
@@ -720,6 +721,8 @@ try {
   if (!kafka.enabled) {
     service.logger.warn({}, kafka.warning);
   } else if (commandEvents) {
+    const erasureCopies = erasureCopiesFromEnv(process.env, () => systemClock.now());
+    if (!erasureCopies) service.logger.warn({}, '파기 기록의 불변 사본 자리가 없다. ops DB를 되살리면 기록도 함께 옛날로 돌아간다(local·ci·demo만 허락한다)');
     const pod = (process.env.PEAKET_POD ?? process.env.HOSTNAME ?? 'local').slice(0, 64);
     consumers = startOpsConsumers({
       env: kafka.env,
@@ -730,6 +733,7 @@ try {
       handler: commandEvents,
       // CS 처리함 건 요청(support.cases-requested): 내부 HTTP와 같은 처리기(ADR-0364 결정 4)
       cases: service.app.get(ReceiveCaseRequested),
+      ...(erasureCopies ? { erasureCopies } : {}),
       logger: service.logger,
     });
     consumers.started.catch((err: unknown) => service.logger.error({ err }, 'ops.command-events·support.cases-requested 소비자 시작 실패'));
