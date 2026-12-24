@@ -4,7 +4,7 @@ import * as protoLoader from '@grpc/proto-loader';
 import { coreV1Core } from '@peaket/contracts/proto';
 import { type GrpcServiceBinding, INTERNAL_GRPC_CALLER_HEADER, INTERNAL_GRPC_TOKEN_HEADER } from '@peaket/platform';
 import { applyFraudAppealView } from '../application/support-appeals.js';
-import type { BookingRestrictionViews, FraudAppealViews } from '../domain/ports.js';
+import type { BookingRestrictionViews, FraudAppealNoticePort, FraudAppealViews, FraudRequestDeliveryView } from '../domain/ports.js';
 import { bookingRestrictionViewHandlers } from './booking-restriction-views.grpc.js';
 
 const OPTIONS: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
@@ -44,10 +44,20 @@ const requestOf = (r: Record<string, any>): Record<string, any> => {
   };
 };
 
+const deliveryOf = (d: FraudRequestDeliveryView | undefined): Record<string, unknown> =>
+  !d || d.status === 'NONE'
+    ? {}
+    : {
+        notice_delivery: `FRAUD_APPEAL_NOTICE_DELIVERY_${d.status}`,
+        ...(d.deliveredAt ? { notice_delivered_at: { seconds: Math.floor(d.deliveredAt.getTime() / 1_000), nanos: (d.deliveredAt.getTime() % 1_000) * 1_000_000 } } : {}),
+      };
+
 export interface SupportViewOptions {
   readonly token?: string;
   readonly views: FraudAppealViews;
   readonly restrictions: BookingRestrictionViews;
+  /** 소명·조치 알림. 없으면 사본만 쓰고 전달 상태를 주지 않는다 */
+  readonly notices?: FraudAppealNoticePort;
   readonly now?: () => number;
 }
 
@@ -71,8 +81,8 @@ export function supportViewServices(o: SupportViewOptions): GrpcServiceBinding[]
         cb({ name: 'PermissionDenied', message: 'caller', code: grpc.status.PERMISSION_DENIED } as grpc.ServiceError);
         return;
       }
-      void applyFraudAppealView(o.views, requestOf(call.request), (o.now ?? Date.now)())
-        .then(() => cb(null, {}))
+      void applyFraudAppealView(o.views, requestOf(call.request), (o.now ?? Date.now)(), o.notices)
+        .then((v) => cb(null, deliveryOf(v.delivery)))
         .catch((e: unknown) => cb({ name: 'Internal', message: String(e), code: grpc.status.INTERNAL } as grpc.ServiceError));
     },
   };

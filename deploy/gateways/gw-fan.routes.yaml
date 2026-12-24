@@ -1,5 +1,5 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/gateways/routes/gw-fan.yaml과 docs/api/openapi.yaml에서 node tools/ci/gateway-routes.mjs --write가 만든다, docs/infra.md §4.1 '경로별 메서드 생성기')
-# openapi info.version 1.0.0-draft · 계약 sha256 cd406b638dc0cc0d894c0cbbd652944f64b6f9ad67ffd43a4509de54ed59c824
+# openapi info.version 1.0.0-draft · 계약 sha256 47d87fa81b600e59f307c1e567a2f56e194c705ffbb0a79854a1fe75c6d5c8cf
 ---
 apiVersion: gateway.networking.k8s.io/v1
 kind: HTTPRoute
@@ -1053,6 +1053,14 @@ spec:
             value: /v1/fraud-appeal-requests
           method: OPTIONS
         - path:
+            type: RegularExpression
+            value: /v1/fraud-appeal-requests/[^/]+/receipts
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/fraud-appeal-requests/[^/]+/receipts
+          method: OPTIONS
+        - path:
             type: Exact
             value: /v1/inquiries
           method: GET
@@ -1228,14 +1236,6 @@ spec:
             type: RegularExpression
             value: /v1/shop/orders/[^/]+/payment-status
           method: OPTIONS
-        - path:
-            type: RegularExpression
-            value: /v1/shop/orders/[^/]+/payments
-          method: POST
-        - path:
-            type: RegularExpression
-            value: /v1/shop/orders/[^/]+/payments
-          method: OPTIONS
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -1259,6 +1259,14 @@ spec:
           namespace: core
           port: 8080
     - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/shop/orders/[^/]+/payments
+          method: POST
+        - path:
+            type: RegularExpression
+            value: /v1/shop/orders/[^/]+/payments
+          method: OPTIONS
         - path:
             type: RegularExpression
             value: /v1/shop/orders/[^/]+/returns

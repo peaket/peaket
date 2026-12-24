@@ -14,6 +14,9 @@ import { HttpsWebhookTransport } from './adapters/https-transport.js';
 import { FakeNotificationTransport, NotificationSender, type NotificationTransport } from './application/notification-sender.js';
 import { InternalNotifyController } from './inbound/internal-notify.controller.js';
 import { type SecurityLog, FanSubscriptions, PushSubscriptions, SubscriptionOptOuts } from './application/fan-notify.js';
+import { FraudAppealNotices, type FraudNoticeStore } from './application/fraud-appeal-notices.js';
+import { DrizzleFraudNoticeStore } from './adapters/db/drizzle-fraud-notice-store.js';
+import { MemoryFraudNoticeStore } from './adapters/memory-fraud-notice-store.js';
 import { NotificationIntake } from './application/notification-intake.js';
 import { FanNotificationWorker } from './application/fan-notification-worker.js';
 import { FanNotifyController } from './inbound/fan-notify.controller.js';
@@ -172,6 +175,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
   const broadcasts: BroadcastStore = o.storage === 'memory' ? new MemoryBroadcastStore(memoryStore) : new DrizzleBroadcastStore(o.senderDatabase!);
   const broadcastEvents: BroadcastEvents = o.storage === 'memory' ? new MemoryBroadcastEvents(catalogRepo, events, memoryStore) : new DrizzleBroadcastEvents(o.appDatabase!);
   const broadcastSignals = o.wiring?.notifySignals ? { signals: o.wiring.notifySignals } : {};
+  const fraudNoticeStore: FraudNoticeStore = o.storage === 'database' ? new DrizzleFraudNoticeStore(o.senderDatabase!) : new MemoryFraudNoticeStore(intakeWriter);
   // 월렛 안내 후보 원천(ADR-0438 결정 8). memory·시험은 빈 원천, database는 ticket gRPC 주소가 있을 때만 잇는다(없으면 빈 원천, 시작은 막지 않는다)
   const walletReminderSource: WalletReminderSource =
     o.wiring?.walletReminderSource ??
@@ -266,6 +270,11 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
           ...(o.wiring?.notifySignals ? { signals: o.wiring.notifySignals } : {}),
         }),
       inject: [FAN_NOTIFY_STORE, NOTIFICATION_INTAKE_WRITER, CLOCK, FAN_NOTIFY_OPTOUT_KEY],
+    },
+    {
+      provide: FraudAppealNotices,
+      useFactory: (c: Clock) => new FraudAppealNotices({ store: fraudNoticeStore, deliveries: senderStore, events, ...(o.wiring?.bookingCatalog ? { catalog: o.wiring.bookingCatalog } : {}), clock: c }),
+      inject: [CLOCK],
     },
     {
       provide: NotificationResends,

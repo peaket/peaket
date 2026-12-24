@@ -61,6 +61,7 @@ import {
   type SmsTransport,
   type VapidConfig,
 } from '../domain/fan-notify-ports.js';
+import { fraudEmailBodyOf } from '../domain/fraud-notices.js';
 import type { NotificationDeliveryRecord, NotificationJob, NotificationSubscription, NotifyCsCaseJob } from '../domain/fan-notify-records.js';
 import { notificationInboxRecordForJob } from '../domain/notification-inbox.js';
 import type { NotificationInboxWriter } from '../domain/notification-inbox-ports.js';
@@ -461,7 +462,7 @@ export class FanNotificationWorker {
       const msg = messageOf(job.kind as FanNoticeKind, job.vars);
       subject = msg.title;
       // 입장 키 메일은 계정 보안 통지라 링크 대신 확인할 곳을 글로 적고 끝낸다(notify §4.7 '문안'). 푸시는 여는 주소가 따로 있다
-      body = (TICKET_KEY_NOTICE_KINDS as readonly string[]).includes(job.kind) ? `${msg.body}.\n\n피켓 앱이나 누리집의 내 티켓에서 확인하세요` : msg.body;
+      body = (TICKET_KEY_NOTICE_KINDS as readonly string[]).includes(job.kind) ? `${msg.body}.\n\n피켓 앱이나 누리집의 내 티켓에서 확인하세요` : (fraudEmailBodyOf(job.kind as FanNoticeKind, job.vars, this.d.publicOrigin ?? 'https://peaket.example') ?? msg.body);
       templateVersion = job.templateVersion;
     }
     if (isSubscriptionNotice(job.kind as FanNoticeKind) && subscription) {

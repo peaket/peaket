@@ -95,6 +95,7 @@ import {
   mergeNoticeServiceDefinition,
   turnAlertHandlers,
   turnAlertServiceDefinition,
+  FraudAppealNotices,
   NotificationIntake,
   NotificationTemplateSubmissions,
   NotifyBudgetGuard,
@@ -130,6 +131,7 @@ import {
   PromSupportInquirySignals,
   RedisBookingRestrictionViews,
   RedisFraudAppealViews,
+  SupportAppeals,
   SupportCases,
   startSupportGrpc,
   supportViewServices,
@@ -471,8 +473,11 @@ serviceLogger = service.logger;
 // support의 답변·진행 경과 알림을 notify 모듈의 같은 서비스 입구에 잇는다(모듈 사이는 main 조립에서만 잇는다).
 // gRPC SupportCaseService가 뜨기 전에 붙여야 첫 답변부터 알림이 나간다.
 service.app.get(SupportCases).attachNotifier(new IntakeInquiryReplyNotifier(service.app.get(NotificationIntake)));
+// 부정 예매 소명·조치 알림(notify §4.5, ADR-0558): 사본을 받을 때 적고, 소명 화면을 연 것을 전달로 남긴다
+const fraudAppealNotices = service.app.get(FraudAppealNotices);
+service.app.get(SupportAppeals).attachFraudNotices(fraudAppealNotices);
 const supportGrpcPort = process.env.PEAKET_SUPPORT_GRPC_PORT ? Number(process.env.PEAKET_SUPPORT_GRPC_PORT) : undefined;
-const supportViewOptions = { ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}), views: supportViews, restrictions: supportRestrictions };
+const supportViewOptions = { ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}), views: supportViews, restrictions: supportRestrictions, notices: fraudAppealNotices };
 const supportGrpc = supportGrpcPort && Number.isInteger(supportGrpcPort) ? startSupportGrpc({ port: supportGrpcPort, ...supportViewOptions }) : undefined;
 shopSignals.register(service.metrics.registry);
 saleConfigMetrics.register(service.metrics.registry);

@@ -137,11 +137,14 @@ test('UI-05 소명 제출은 기한·이의 창·상태로만 열리고 본문�
   for (const status of ['SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED']) {
     assert.equal(submissionOf(mapFraudLive(raw({ status }), NOW), NOW).allowed, false, status);
   }
-  // 받은 사람(HOLDER)은 소명 전과 기한이 지난 뒤에만 낼 수 있다. 낸 뒤와 판단 뒤에는 닫힌다
-  for (const [status, allowed, reason] of [['OPEN', true], ['EXPIRED', true], ['SUBMITTED', false, 'submitted'], ['ACCEPTED', false, 'decided'], ['REJECTED', false, 'decided']]) {
-    const r = submissionOf(mapFraudLive(raw({ party: 'HOLDER', heldTicketIds: [T2], status }), NOW), NOW);
-    assert.deepEqual([r.allowed, r.reason], [allowed, reason], `HOLDER ${status}`);
-  }
+  // 받은 사람(HOLDER)은 결정 전이고 기한 안에만 낼 수 있다
+  const holder = (o, at = NOW) => submissionOf(mapFraudLive(raw({ party: 'HOLDER', heldTicketIds: [T2], ...o }), at), at);
+  assert.deepEqual(holder({ status: 'OPEN' }), { allowed: true });
+  assert.deepEqual(holder({ status: 'OPEN' }, NOW + 3 * DAY), { allowed: false, reason: 'expired' });
+  assert.deepEqual(holder({ status: 'EXPIRED' }), { allowed: false, reason: 'expired' });
+  assert.deepEqual(holder({ status: 'SUBMITTED' }), { allowed: false, reason: 'submitted' });
+  assert.deepEqual(holder({ status: 'OPEN', excludedTicketIds: [T2] }), { allowed: false, reason: 'decided' });
+  assert.deepEqual(holder({ status: 'OPEN', actionResult: { cancelledTicketIds: [T2] } }), { allowed: false, reason: 'decided' });
   assert.equal(appealContentError('가'.repeat(2000)), undefined);
   assert.match(appealContentError(''), /1자/);
   assert.match(appealContentError('가'.repeat(2001)), /2,000/);
@@ -154,13 +157,22 @@ test('UI-05 소명 제출은 기한·이의 창·상태로만 열리고 본문�
   assert.match(appealContentError('\u200b'.repeat(2000)), /1자/);
 });
 
-test('UI-05 [ASVS v5.0.0-14.2.6] 받은 사람은 OPEN·EXPIRED에서만 제출하고 판단이 끝난 상태에서는 막는다', () => {
-  const holder = (status) => mapFraudLive(raw({ party: 'HOLDER', heldTicketIds: [T2], status, dueAt: iso(NOW - HOUR), objectionDueAt: null }), NOW);
+test('UI-05 [ASVS v5.0.0-14.2.6] 받은 사람은 기한 안의 OPEN에서만 제출하고 기한이 지났거나 판단이 끝나면 막는다', () => {
+  const holder = (status) => mapFraudLive(raw({ party: 'HOLDER', heldTicketIds: [T2], status, dueAt: iso(NOW + HOUR), objectionDueAt: null }), NOW);
   assert.equal(submissionOf(holder('OPEN'), NOW).allowed, true);
-  assert.equal(submissionOf(holder('EXPIRED'), NOW).allowed, true);
-  for (const status of ['SUBMITTED', 'ACCEPTED', 'REJECTED']) {
+  assert.equal(submissionOf(holder('OPEN'), NOW + 2 * HOUR).allowed, false);
+  for (const status of ['EXPIRED', 'SUBMITTED', 'ACCEPTED', 'REJECTED']) {
     assert.equal(submissionOf(holder(status), NOW).allowed, false, status);
   }
+});
+
+test('UI-05 POL-046 ⑦ 불인정이나 기한 경과 뒤에 조치를 알렸으면 이의 창 안에서 이의를 낼 수 있고, 낸 뒤와 창이 지난 뒤에는 막는다', () => {
+  const acted = (o = {}) => mapFraudLive(raw({ status: 'REJECTED', dueAt: iso(NOW - DAY), actionResult: { cancelledTicketIds: [T1] }, objectionDueAt: iso(NOW + 30 * DAY), ...o }), NOW);
+  for (const status of ['REJECTED', 'EXPIRED']) assert.equal(submissionOf(acted({ status }), NOW).allowed, true, status);
+  assert.deepEqual(submissionOf(acted(), NOW + 31 * DAY), { allowed: false, reason: 'expired' });
+  assert.deepEqual(submissionOf(acted({ objectionStatus: 'SUBMITTED' }), NOW), { allowed: false, reason: 'submitted' });
+  assert.deepEqual(submissionOf(acted({ objectionStatus: 'REJECTED' }), NOW), { allowed: false, reason: 'decided' });
+  assert.equal(submissionOf(mapFraudLive(raw({ status: 'REJECTED' }), NOW), NOW).allowed, false);
 });
 
 test('UI-05 소명 본문은 kind FRAUD_CASE·targetId 사건 ID로 만들고 오류를 화면 문구로 바꾼다', () => {

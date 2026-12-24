@@ -11,6 +11,7 @@ import {
   actionTargets,
   appealConfirmText,
   appealDefaults,
+  appealNoticeText,
   appealResultText,
   clearanceBody,
   exportBody,
@@ -397,6 +398,7 @@ export function ConnectedPage() {
             <li key={m.accountId} className="card-flat pad col" style={{ gap: 4 }}>
               <span>{m.label} · 표 {m.ticketCount}장 · 소명 {appealResultText(m.appealResult)} · 이의 {m.appealResult === 'REJECTED' ? '기각' : '-'}</span>
               <span className="t-xs muted">추가 {m.addedBy}{m.removed ? ' · 제외됨' : ''}</span>
+              {m.appealResult === 'NOT_REQUESTED' ? null : <span className="t-xs muted">{appealNoticeText(m)}</span>}
               {!m.removed ? (
                 <label className="check-row">
                   <input className="cb" type="checkbox" checked={removal.includes(m.accountId)} onChange={(e) => setRemoval((xs) => (e.target.checked ? [...xs, m.accountId] : xs.filter((x) => x !== m.accountId)))} />
@@ -467,7 +469,7 @@ export function ConnectedPage() {
               })}
             </fieldset>
             <button className="btn btn-primary" type="button" disabled={busy} onClick={() => void requestAction()}>조치 요청</button>
-            <p className="t-xs muted">조치는 다른 승인자가 확인해야 실행됩니다. 표 취소와 이용 제한은 소명이 불인정됐거나 기한이 지난 계정만 고를 수 있습니다.</p>
+            <p className="t-xs muted">조치는 다른 승인자가 확인해야 실행됩니다. 표 취소와 이용 제한은 소명이 불인정됐거나, 소명 요청이 전달되고 기한이 지난 계정만 고를 수 있습니다.</p>
           </div>
           <p className="t-xs muted">사유 {reason.length}자</p>
         </div>

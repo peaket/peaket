@@ -46,7 +46,7 @@ export interface KopisWiring {
   pause?: KopisPause;
 }
 
-export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-purge-legacy', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-broadcast-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge'] as const;
+export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-purge-legacy', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-broadcast-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge', 'fraud-appeal-notice-purge'] as const;
 
 /** 한 문장(한 트랜잭션)에 지우는 줄 수 [가정](docs/devops.md §7.2 '파티션 표'의 나눠 지우기) */
 const PARTNER_INBOX_PURGE_BATCH = 10_000;
@@ -165,6 +165,12 @@ export function coreMaintenanceTasks(
     name: 'partner-inbox-purge',
     when: 'daily',
     run: async (signal) => logger.info({ kind: 'partner-inbox-purge', deleted: await purgePartnerInbox(database, clock, signal) }, '보관 기간이 지난 파트너 알림을 지웠다'),
+  });
+  // ADR-0558: 부정 예매 소명 알림 상태는 이의 창과 이용 제한이 끝난 뒤 30일 [가정]에 지운다(docs/data.md fraud_appeal_notice)
+  tasks.push({
+    name: 'fraud-appeal-notice-purge',
+    when: 'daily',
+    run: async () => void (await database.db.execute(sql`delete from fraud_appeal_notice where purge_after < now()`)),
   });
   if (o.shop) {
     const store = new DrizzleShopOrderStore(o.shop.database, clock);

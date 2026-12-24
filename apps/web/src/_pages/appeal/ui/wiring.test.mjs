@@ -29,6 +29,16 @@ test('UI-05 SCR-042 부정 예매 실제 화면은 listFraudAppealRequests·crea
   assert.doesNotMatch(page, /useState\(\(\) => Date\.now\(\)\)/);
 });
 
+test('ADR-0558 SCR-042 확인 요청을 화면에 보인 뒤에만 열람을 남기고, 다른 화면은 남기지 않으며, 사유 코드와 표 ID를 그대로 보이지 않는다', () => {
+  const page = read('./FraudAppealLive.tsx');
+  assert.ok(page.indexOf("setScreen('ready')") < page.indexOf('confirmFraudAppealRequestViewed(caseId)'), '보이기 전에 열람을 남긴다');
+  assert.equal(page.match(/confirmFraudAppealRequestViewed\(/g).length, 1);
+  assert.doesNotMatch(read('../../checkout/model/fraud-lock.ts'), /confirmFraudAppealRequestViewed/);
+  assert.doesNotMatch(page, /reasonCategories\.join|TicketIds\.join/);
+  // 확인 중인 사람을 부정 예매자로 부르는 말을 쓰지 않는다(소유자 결정 D24-20)
+  assert.doesNotMatch(page.replace(/^\s*(\/\/|\*).*$/gm, ''), /부정/);
+});
+
 test('UI-05 SCR-042 실제 경로는 제한·소명 API로 잇고, 목업 보드는 apl- id와 ?state=에만 남는다', () => {
   const route = read('./AppealPage.tsx');
   const live = read('./AppealLive.tsx');

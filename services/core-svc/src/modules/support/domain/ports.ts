@@ -76,6 +76,18 @@ export interface CaseRequests {
   request(i: CaseRequestInput): Promise<{ accepted: boolean; caseId?: string }>;
 }
 
+/** 소명 요청 알림의 전달 상태(ADR-0558) */
+export interface FraudRequestDeliveryView {
+  readonly status: 'NONE' | 'PENDING' | 'DELIVERED' | 'FAILED';
+  readonly deliveredAt: Date | null;
+}
+
+/** 소명·조치 알림(notify 모듈 FraudAppealNotices) */
+export interface FraudAppealNoticePort {
+  apply(view: FraudAppealViewRecord): Promise<FraudRequestDeliveryView>;
+  viewed(accountId: string, caseId: string): Promise<boolean>;
+}
+
 export interface FraudAppealViews {
   set(v: FraudAppealViewRecord): Promise<void>;
   list(accountId: string): Promise<readonly FraudAppealViewRecord[]>;

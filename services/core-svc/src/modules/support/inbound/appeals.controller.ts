@@ -65,4 +65,12 @@ export class SupportAppealsController {
   async fraudViews(@CurrentPrincipal() me: Principal): Promise<{ items: Record<string, unknown>[]; nextCursor: null }> {
     return this.support.fraudViews(me);
   }
+
+  @Post('fraud-appeal-requests/:caseId/receipts')
+  @HttpCode(204)
+  @Header('Cache-Control', 'private, no-store')
+  @Roles(['fan'])
+  async confirmFraudViewed(@Param('caseId') caseId: string, @CurrentPrincipal() me: Principal): Promise<void> {
+    await this.support.confirmFraudViewed(me, caseId);
+  }
 }

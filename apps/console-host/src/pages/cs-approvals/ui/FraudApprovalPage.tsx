@@ -280,6 +280,7 @@ export function FraudApprovalPage({ approvalId }: { approvalId: string }) {
                       {appealOutcomeLabel('REJECTED')} {summary.appealCounts.rejected} · {appealOutcomeLabel('EXPIRED')} {summary.appealCounts.expired}
                       {' · '}{appealOutcomeLabel('ACCEPTED')} {summary.appealCounts.accepted} · {appealOutcomeLabel('SUBMITTED')} {summary.appealCounts.submitted}
                       {' · '}{appealOutcomeLabel('PENDING')} {summary.appealCounts.pending}
+                      {summary.appealNoticeMissingCount > 0 ? <strong> · 소명 요청이 전달됐다는 기록이 없는 사람 {summary.appealNoticeMissingCount}명. 전달되거나 대상에서 빼기 전에는 승인할 수 없습니다</strong> : null}
                     </dd>
                     <dt>조사관 의견</dt>
                     <dd>{summary.investigatorOpinion ?? '없음'}</dd>

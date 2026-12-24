@@ -199,6 +199,20 @@ test('FX-T20 ⑫ 내보내기 오류는 한도·봉인 전·파기·자료 요�
   assert.equal(investigationsProblem({ status: 500 }).kind, 'error');
 });
 
+test('ADR-0558 SCR-071 소명 요청이 전달되지 않은 계정은 고를 수 없고 막힌 까닭을 보인다. 전달되고 기한이 지난 계정은 고를 수 있다', async () => {
+  const { actionTargets, appealNoticeText, mapCaseDetail, validateActionRequest, workbenchProblem } = await import('./investigation-case.ts');
+  const now = Date.parse('2099-01-05T00:00:00.000Z');
+  const m = (accountId, status, over = {}) => ({ accountId, ticketCount: 1, appealResult: 'PENDING', appealDueAt: '2099-01-04T00:00:00.000Z', appealNotice: { status, deliveredAt: status === 'DELIVERED' ? '2099-01-01T00:00:00.000Z' : null }, ...over });
+  const c = mapCaseDetail({ caseId: 'c', eventId: 'e', status: 'APPEAL_PENDING', members: [m('pending', 'PENDING'), m('failed', 'FAILED', { appealResult: 'EXPIRED' }), m('late', 'DELIVERED'), m('early', 'DELIVERED', { appealDueAt: '2099-01-06T00:00:00.000Z' }), m('rejected', 'ANSWERED', { appealResult: 'REJECTED' })] });
+  for (const action of ['CANCEL_TICKETS', 'RESTRICT']) assert.deepEqual(actionTargets(c, action, now), ['late', 'rejected'], action);
+  const issue = (accountIds) => validateActionRequest(c, { fraudAction: 'CANCEL_TICKETS', accountIds, reason: '근거' }, { nowMs: now, cancelDeadlineMs: now + 1 });
+  assert.equal(issue(['late', 'rejected']), undefined);
+  assert.match(issue(['failed']), /전달됐다는 기록이 없어/);
+  assert.match(appealNoticeText(c.members[1]), /전달 실패.*표 취소와 이용 제한을 할 수 없/);
+  assert.match(appealNoticeText(c.members[2]), /전달됨\(1월 1일/);
+  assert.match(workbenchProblem({ status: 409, type: 'https://peaket.example/problems/appeal-notice-not-delivered' }), /전달됐다는 기록이 없어/);
+});
+
 test('SCR-071 조치 대상은 소명 불인정·기한 경과 계정만이고, 제한 풀기는 남은 계정 모두다', async () => {
   const { actionTargets, appealConfirmText, appealDefaults } = await import('./investigation-case.ts');
   const c = {

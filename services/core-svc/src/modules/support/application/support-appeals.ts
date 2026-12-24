@@ -1,7 +1,7 @@
 // F-04-15 support 응용. 소명 저장·멱등·ops 연결·CS 처리함 건 생산·화면 사본 조회.
 import { ProblemError } from '@peaket/platform';
 import { appealResponse, fraudAppealViewResponse, newAppeal, normalizeFraudAppealView, validateAppealBody, type AppealKind, type AppealRecord, type FraudAppealViewRecord } from '../domain/appeal.js';
-import type { AppealTargetResult, AppealTargets, CaseRequests, FraudAppealViews, FraudCaseAppeals, IdempotentWrite, SupportAppealStore } from '../domain/ports.js';
+import type { AppealTargetResult, AppealTargets, CaseRequests, FraudAppealNoticePort, FraudAppealViews, FraudCaseAppeals, FraudRequestDeliveryView, IdempotentWrite, SupportAppealStore } from '../domain/ports.js';
 
 const problem = (type: string, status: number, title: string) => new ProblemError({ type, status, title });
 
@@ -20,6 +20,7 @@ export interface SupportAppealsDeps {
 const linkedOk = (r: string): boolean => r === 'SUBMITTED' || r === 'ACCEPTED';
 
 export class SupportAppeals {
+  #notices: FraudAppealNoticePort | undefined;
   constructor(private readonly d: SupportAppealsDeps) {}
 
   async submit(actor: { accountId: string }, idem: IdempotentWrite, body: { kind: AppealKind; targetId: string; body: string }): Promise<Record<string, unknown>> {
@@ -132,6 +133,19 @@ export class SupportAppeals {
     return { items, nextCursor: null };
   }
 
+  /** 소명 화면을 연 것을 남긴다. 전달됐다는 기록이 된다(ADR-0558). 내 요청이 아니면 404 */
+  async confirmFraudViewed(actor: { accountId: string }, caseId: string): Promise<void> {
+    const mine = (await this.d.views.list(actor.accountId)).some((v) => v.caseId === caseId && v.caseStatus !== 'CLEARED');
+    if (!mine) throw problem('not-found', 404, '소명 요청을 찾을 수 없습니다');
+    if (!this.#notices) throw problem('dependency-unavailable', 503, '지금은 열람을 남길 수 없습니다');
+    await this.#notices.viewed(actor.accountId, caseId);
+  }
+
+  /** 알림 모듈은 늦게 붙인다(support가 notify를 의존하지 않게) */
+  attachFraudNotices(notices: FraudAppealNoticePort): void {
+    this.#notices = notices;
+  }
+
   async applyDecision(appealId: string, result: AppealRecord['result'], nowMs: number): Promise<void> {
     const a = await this.d.store.get(appealId);
     if (!a) return;
@@ -140,8 +154,10 @@ export class SupportAppeals {
 }
 
 /** gRPC 처리기와 시험이 같은 정규화를 쓰게 한다. */
-export async function applyFraudAppealView(views: FraudAppealViews, request: Record<string, any>, nowMs: number): Promise<FraudAppealViewRecord> {
+export async function applyFraudAppealView(views: FraudAppealViews, request: Record<string, any>, nowMs: number, notices?: FraudAppealNoticePort): Promise<FraudAppealViewRecord & { delivery?: FraudRequestDeliveryView }> {
   const normalized = normalizeFraudAppealView(request, nowMs);
+  // 알림을 먼저 적는다. 여기서 멈추면 ops-svc가 같은 판을 다시 보내 Redis만 채우고 알림은 두 번 적히지 않는다(notify §4.5 E13)
+  const delivery = await notices?.apply(normalized);
   await views.set({ ...normalized, updatedAtMs: normalized.updatedAtMs ?? nowMs });
-  return normalized;
+  return delivery ? { ...normalized, delivery } : normalized;
 }

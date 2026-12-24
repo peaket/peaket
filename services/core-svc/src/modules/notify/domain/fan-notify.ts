@@ -53,6 +53,16 @@ export type FanNoticeKind =
   | 'WALLET_OPEN_REMINDER'
   | 'ACCOUNT_MERGED_ABSORBED'
   | 'QUEUE_TURN_SOON'
+  // 부정 예매 소명·조치(notify §4.5, ADR-0171·0173·0558)
+  | 'FRAUD_APPEAL_REQUESTED'
+  | 'FRAUD_APPEAL_DECIDED'
+  | 'FRAUD_ACTION_NOTICE'
+  | 'FRAUD_OBJECTION_DECIDED'
+  | 'FRAUD_RESTRICTION_LIFTED'
+  | 'FRAUD_PRIORITY_PURCHASE'
+  | 'FRAUD_TRANSFER_LOCK_RELEASED'
+  | 'FRAUD_HOLDER_NOTICE'
+  | 'FRAUD_HOLDER_RESULT'
   | 'AD';
 
 /** 한 계정이 둘 수 있는 알림 신청 수 상한(남용 방지) */
@@ -107,6 +117,16 @@ const DUBIOUS_RETRY_KINDS: ReadonlySet<FanNoticeKind> = new Set([
   'ACCOUNT_MERGED',
   'ACCOUNT_MERGED_ABSORBED',
   'TRANSFER_WEAK_REAUTH',
+  // 소명 기회와 조치 결과의 통지다. 빠지면 권리를 잃는다
+  'FRAUD_APPEAL_REQUESTED',
+  'FRAUD_APPEAL_DECIDED',
+  'FRAUD_ACTION_NOTICE',
+  'FRAUD_OBJECTION_DECIDED',
+  'FRAUD_RESTRICTION_LIFTED',
+  'FRAUD_PRIORITY_PURCHASE',
+  'FRAUD_TRANSFER_LOCK_RELEASED',
+  'FRAUD_HOLDER_NOTICE',
+  'FRAUD_HOLDER_RESULT',
 ]);
 export const needsDubiousRetry = (kind: FanNoticeKind): boolean => DUBIOUS_RETRY_KINDS.has(kind);
 /** 신청 알림(신청 하나에 묶인 알림) */
@@ -200,6 +220,15 @@ export const FAN_NOTICE_KINDS: readonly FanNoticeKind[] = [
   'WALLET_OPEN_REMINDER',
   'ACCOUNT_MERGED_ABSORBED',
   'QUEUE_TURN_SOON',
+  'FRAUD_APPEAL_REQUESTED',
+  'FRAUD_APPEAL_DECIDED',
+  'FRAUD_ACTION_NOTICE',
+  'FRAUD_OBJECTION_DECIDED',
+  'FRAUD_RESTRICTION_LIFTED',
+  'FRAUD_PRIORITY_PURCHASE',
+  'FRAUD_TRANSFER_LOCK_RELEASED',
+  'FRAUD_HOLDER_NOTICE',
+  'FRAUD_HOLDER_RESULT',
   'AD',
 ];
 
@@ -261,6 +290,16 @@ const VARS_ALLOWED: Record<FanNoticeKind, readonly string[]> = {
   ACCOUNT_MERGED_ABSORBED: [],
   // 차례 임박(ADR-0533): 대기실 링크와 알림이 쓸모 있는 끝(밀리초)만
   QUEUE_TURN_SOON: ['url', 'validUntilMs'],
+  // 부정 예매 소명·조치(§4.5): 사건의 다른 계정·점수·근거 신호·조사관 글·좌석 번호는 넣지 않는다. 받은 사람 두 종류에는 사유도 없다
+  FRAUD_APPEAL_REQUESTED: ['productionName', 'eventStartsAt', 'url', 'reasons', 'dueAt', 'ticketCount', 'lockExpiresAt'],
+  FRAUD_APPEAL_DECIDED: ['productionName', 'eventStartsAt', 'url', 'result'],
+  FRAUD_ACTION_NOTICE: ['productionName', 'eventStartsAt', 'url', 'reasons', 'cancelledCount', 'restrictedUntil', 'objectionDueAt'],
+  FRAUD_OBJECTION_DECIDED: ['productionName', 'eventStartsAt', 'url', 'result', 'wasRestricted', 'hadCancelled'],
+  FRAUD_RESTRICTION_LIFTED: ['productionName', 'eventStartsAt', 'url'],
+  FRAUD_PRIORITY_PURCHASE: ['productionName', 'eventStartsAt', 'url', 'price', 'expiresAt'],
+  FRAUD_TRANSFER_LOCK_RELEASED: ['productionName', 'eventStartsAt', 'url'],
+  FRAUD_HOLDER_NOTICE: ['productionName', 'eventStartsAt', 'url', 'dueAt', 'ticketCount'],
+  FRAUD_HOLDER_RESULT: ['productionName', 'eventStartsAt', 'url', 'cancelledCount', 'excludedCount'],
   AD: ['title', 'body', 'url', 'sender', 'contact', 'unsubscribeUrl'],
 };
 const EMAIL_LIKE = /[A-Za-z0-9._%+-]+@[A-Za-z0-9.-]+\.[A-Za-z]{2,}/;
@@ -445,6 +484,25 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
       return { title: text('title') ?? '월렛 안내', body: text('body') ?? '공연 전날과 당일 아침에 월렛에서 티켓을 열어 두세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
     case 'QUEUE_TURN_SOON':
       return { title: '차례가 가까워졌습니다', body: '대기실로 돌아와 주세요. 차례가 온 뒤 15분 안에 입장해야 합니다.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+    // 잠금 화면에 보일 수 있어 까닭과 결과를 풀어 쓰지 않는다. 자세한 내용은 이메일과 소명 화면에 있다(fraud-notices.ts fraudEmailBodyOf)
+    case 'FRAUD_APPEAL_REQUESTED':
+      return { title: '예매 확인 요청이 도착했습니다', body: `${kstMinuteText(text('dueAt'))}까지 사정을 알려 주세요. 아직 정해진 것은 없습니다.`, ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+    case 'FRAUD_APPEAL_DECIDED':
+      return { title: '보내 주신 소명의 검토가 끝났습니다', body: '소명 화면에서 결과를 확인해 주세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+    case 'FRAUD_ACTION_NOTICE':
+      return { title: '예매 확인 결과를 알려 드립니다', body: '소명 화면에서 결과와 이의 방법을 확인해 주세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+    case 'FRAUD_OBJECTION_DECIDED':
+      return { title: '내신 이의의 검토가 끝났습니다', body: '소명 화면에서 결과와 이유를 확인해 주세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+    case 'FRAUD_RESTRICTION_LIFTED':
+      return { title: '예매 제한을 풀었습니다', body: '이제 예매할 수 있습니다.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+    case 'FRAUD_PRIORITY_PURCHASE':
+      return { title: '표를 먼저 살 수 있는 권리가 생겼습니다', body: `${kstMinuteText(text('expiresAt'))}까지 원래 가격으로 살 수 있습니다.`, ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+    case 'FRAUD_TRANSFER_LOCK_RELEASED':
+      return { title: '티켓 양도 잠금이 풀렸습니다', body: '이 회차 표를 다시 양도할 수 있습니다.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+    case 'FRAUD_HOLDER_NOTICE':
+      return { title: '받으신 표의 확인 요청이 도착했습니다', body: `${kstMinuteText(text('dueAt'))}까지 표를 받은 사정을 알려 주세요. 아직 정해진 것은 없습니다.`, ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
+    case 'FRAUD_HOLDER_RESULT':
+      return { title: '받으신 표의 확인 결과를 알려 드립니다', body: '소명 화면에서 표마다의 결과를 확인해 주세요.', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
     case 'AD':
       return { title: text('title') ?? '피켓 소식', body: text('body') ?? '', ...(safeUrl(text('url')) ? { url: safeUrl(text('url')) } : {}) };
   }

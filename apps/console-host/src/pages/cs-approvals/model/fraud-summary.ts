@@ -23,6 +23,8 @@ export interface FraudSummary {
   investigatorOpinion: string | null;
   cancelDeadlineAt: string;
   snapshotHash: string;
+  /** 대상 가운데 소명 요청이 전달됐다는 기록이 없는 사람 수(ADR-0558) */
+  appealNoticeMissingCount: number;
   targets: readonly FraudSummaryTarget[];
 }
 
@@ -51,6 +53,7 @@ export function mapFraudSummary(raw: Record<string, unknown>): FraudSummary | nu
     investigatorOpinion: typeof raw.investigatorOpinion === 'string' ? raw.investigatorOpinion : null,
     cancelDeadlineAt: str(raw.cancelDeadlineAt),
     snapshotHash: str(raw.snapshotHash),
+    appealNoticeMissingCount: num(raw.appealNoticeMissingCount),
     targets: Array.isArray(raw.targets) ? raw.targets.map((t) => {
       const o = t as Record<string, any>;
       return { accountId: str(o.accountId), ticketIds: arr(o.ticketIds), holderTicketIds: arr(o.holderTicketIds), appealOutcome: str(o.appealOutcome, 'NOT_REQUESTED') };
@@ -129,6 +132,7 @@ export function fraudApprovalProblem(e: unknown): { message: string; reload: boo
   if (status === 403) return { message: '승인 권한이 없습니다', reload: false, ...(code ? { code } : {}) };
   if (status === 422) return { message: '승인 범위가 올바르지 않습니다', reload: false, ...(code ? { code } : {}) };
   if (status === 409 && code === 'fraud-summary-not-viewed') return { message: '사건 요약을 연 기록이 없어 승인하지 못했습니다. 요약을 다시 불러온 뒤 승인해 주세요', reload: true, code };
+  if (status === 409 && (code ?? '').split('/').pop() === 'appeal-notice-not-delivered') return { message: '소명 요청이 고객에게 전달됐다는 기록이 없어 승인하지 못했습니다. 전달을 기다리거나 그 계정을 빼고 승인해 주세요', reload: true, code: 'appeal-notice-not-delivered' };
   if (status === 409 && code === 'approval-already-open') return { message: '이미 진행 중인 승인 업무가 있습니다', reload: true, code };
   if (status === 404) return { message: '승인 업무를 찾을 수 없습니다', reload: false, ...(code ? { code } : {}) };
   return { message: '승인하지 못했습니다', reload: true, ...(code ? { code } : {}) };

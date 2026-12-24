@@ -87,13 +87,21 @@ export function mapFraudLive(raw: Record<string, unknown>, nowMs: number): Fraud
 }
 
 /**
- * 지금 소명을 낼 수 있는지. 받은 사람은 아직 결정 전(OPEN·EXPIRED)이면 낼 수 있고,
+ * 지금 소명을 낼 수 있는지. 받은 사람은 결정 전이고 기한 안이면 낼 수 있고,
  * 결제자는 기한 안이거나 이의 기한 안일 때만 낼 수 있다. 이미 냈거나 결정 났거나 기한이 지나면 이유를 돌려준다.
  */
 export function submissionOf(v: FraudLiveView, nowMs: number): { allowed: boolean; reason?: 'submitted' | 'decided' | 'expired' | 'not-open' } {
   if (v.party === 'HOLDER') {
-    if (v.status === 'OPEN' || v.status === 'EXPIRED') return { allowed: true };
+    // 받은 사람도 결제자와 같은 기한 안에만 낸다(forensic-replay §6.7.5 '받은 사람의 진술'). 표의 결과가 정해졌으면 더 받지 않는다
+    if (v.actionResult !== null || v.excludedTicketIds.length > 0) return { allowed: false, reason: 'decided' };
+    if (v.status === 'EXPIRED' || (v.status === 'OPEN' && nowMs > v.dueAtMs)) return { allowed: false, reason: 'expired' };
+    if (v.status === 'OPEN') return { allowed: true };
     return { allowed: false, reason: v.status === 'SUBMITTED' ? 'submitted' : 'decided' };
+  }
+  // 조치를 알린 뒤에는 소명 상태가 아니라 이의 창으로 본다(불인정·기한 경과 뒤의 조치에도 이의를 낼 수 있다, POL-046 ⑦)
+  if (v.actionResult !== null && v.objectionDueAtMs !== null) {
+    if (v.objectionStatus !== 'NONE') return { allowed: false, reason: v.objectionStatus === 'SUBMITTED' ? 'submitted' : 'decided' };
+    return nowMs <= v.objectionDueAtMs ? { allowed: true } : { allowed: false, reason: 'expired' };
   }
   if (v.status === 'SUBMITTED') return { allowed: false, reason: 'submitted' };
   if (v.status === 'ACCEPTED' || v.status === 'REJECTED') return { allowed: false, reason: 'decided' };
@@ -126,6 +134,26 @@ export function priorityPurchaseRows(v: FraudLiveView, nowMs: number): readonly 
   return v.priorityPurchases
     .filter((p) => p.status === 'OFFERED' && p.expiresAtMs >= nowMs)
     .map((p) => ({ seatLabel: p.seatLabel, priceText: `₩${won.format(p.price)}(원래 가격, 수수료 없음)`, deadlineText: when.format(new Date(p.expiresAtMs)), statusText: '구매 가능' }));
+}
+
+const REASON_LABEL: Readonly<Record<string, string>> = {
+  MACRO_BOT: '자동화 프로그램(매크로·봇)',
+  QUEUE_BYPASS: '대기열 우회 링크',
+  CAPTCHA_BYPASS: '보안문자 우회',
+  ACCOUNT_LENDING: '명의 대여·사들인 계정',
+  LIMIT_EVASION: '1인 매수 제한 회피',
+};
+/** 알린 사유 범주의 이름표. 모르는 값은 코드 그대로 보이지 않는다 */
+export function reasonLabels(v: FraudLiveView): string[] {
+  return v.reasonCategories.map((c) => REASON_LABEL[c] ?? '그 밖의 내용');
+}
+
+/** 소명을 낼 수 없는 까닭 */
+export function submissionClosedText(reason: 'submitted' | 'decided' | 'expired' | 'not-open' | undefined): string {
+  if (reason === 'submitted') return '보내 주신 내용을 담당자가 검토하고 있습니다.';
+  if (reason === 'decided') return '검토가 끝나 더 받지 않습니다. 궁금한 점은 고객 문의로 물어보실 수 있습니다.';
+  if (reason === 'expired') return '기한이 지났습니다. 궁금한 점은 고객 문의로 물어보실 수 있습니다.';
+  return '지금은 사정을 받지 않습니다. 궁금한 점은 고객 문의로 물어보실 수 있습니다.';
 }
 
 export function canSeeReasonCategories(v: FraudLiveView): boolean {

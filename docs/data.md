@@ -2417,6 +2417,9 @@ erDiagram
         jsonb notified_grant_ids "알린 우선 구매 권리 ID"
         bool notified_lock_active "PAYER만. 마지막으로 알린 양도 잠금 상태. SetFraudAppealView.lock_active가 true에서 false로 바뀌면 FRAUD_TRANSFER_LOCK_RELEASED를 보내고 false로 적는다. 입장 시작 뒤이거나 locked_ticket_ids(풀려도 목록은 남는다)가 모두 cancelled_ticket_ids에 들면 보내지 않고 false로만 적는다. HOLDER 사본은 lock_active가 늘 false라 이 칸을 쓰지 않는다(추천 적용 2026-10-31, ADR-0173)"
         text party "PAYER|HOLDER(SetFraudAppealView.party). HOLDER의 첫 판은 FRAUD_HOLDER_NOTICE, 받은 표가 취소되었거나 취소 대상에서 빠지면 FRAUD_HOLDER_RESULT를 보낸다(추천 적용 2026-10-31, ADR-0173)"
+        bigint request_version "소명 요청 알림을 적은 판. 전달 상태를 이 판의 이메일로 본다. 아직 요청하지 않았으면 NULL(추천 적용 2026-12-24, ADR-0558)"
+        timestamptz first_viewed_at "본인이 소명 화면을 처음 연 때. 전달됐다는 기록이다(ADR-0558)"
+        timestamptz purge_after "지울 때. 소명 기한·이의 창·잠금·이용 제한 가운데 가장 늦은 때 + 30일 [가정]"
         timestamptz updated_at "사건이 끝나고 이의 창이 닫힌 뒤 30일 [가정]에 지운다. 탈퇴하면 바로 지운다"
     }
     wish {

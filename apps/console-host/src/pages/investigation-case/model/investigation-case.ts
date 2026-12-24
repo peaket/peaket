@@ -10,6 +10,10 @@ export interface CaseMember {
   ticketCount: number;
   signals: readonly string[];
   appealResult: string;
+  /** 이 계정의 소명 기한(ISO). 계정마다 다를 수 있다 */
+  appealDueAt?: string | null;
+  /** 소명 요청이 고객에게 전달됐는가(ADR-0558). 옛 응답에는 없다 */
+  appealNotice?: { status: string; deliveredAt: string | null };
   addedBy: string;
   removed: boolean;
   lockExpiresAt: string | null;
@@ -89,6 +93,8 @@ export function mapCaseDetail(raw: Record<string, unknown>): CaseDetail {
       ticketCount: num(o.ticketCount),
       signals: arr(o.signals),
       appealResult: str(o.appealResult, 'NOT_REQUESTED'),
+      appealDueAt: typeof o.appealDueAt === 'string' ? o.appealDueAt : null,
+      appealNotice: { status: str(obj(o.appealNotice)?.status, 'PENDING'), deliveredAt: typeof obj(o.appealNotice)?.deliveredAt === 'string' ? (obj(o.appealNotice)!.deliveredAt as string) : null },
       addedBy: str(o.addedBy, 'SYSTEM'),
       removed: o.removed === true,
       lockExpiresAt: typeof o.lockExpiresAt === 'string' ? o.lockExpiresAt : null,
@@ -167,6 +173,27 @@ export function appealResultText(result: string): string {
   return { NOT_REQUESTED: '요청 전', PENDING: '기다림', SUBMITTED: '제출됨', ACCEPTED: '인정', REJECTED: '불인정', EXPIRED: '기한 경과' }[result] ?? '요청 전';
 }
 
+/** 소명 요청의 전달 상태 글. 전달을 모르거나 실패했으면 조치가 막힌 까닭을 함께 적는다(ADR-0558) */
+export function appealNoticeText(m: Pick<CaseMember, 'appealNotice' | 'appealResult'>): string {
+  const status = m.appealNotice?.status ?? 'PENDING';
+  if (status === 'NOT_REQUESTED' || (m.appealResult === 'NOT_REQUESTED' && status === 'PENDING')) return '소명 요청 전';
+  if (status === 'ANSWERED') return '소명 요청에 답함';
+  if (status === 'DELIVERED') {
+    const at = m.appealNotice?.deliveredAt ? new Date(m.appealNotice.deliveredAt) : null;
+    return at && Number.isFinite(at.getTime()) ? `소명 요청 전달됨(${at.toLocaleString('ko-KR', { timeZone: 'Asia/Seoul', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' })})` : '소명 요청 전달됨';
+  }
+  const blocked = '전달되기 전에는 표 취소와 이용 제한을 할 수 없고, 소명 기한은 자동으로 미뤄집니다';
+  return status === 'FAILED' ? `소명 요청 전달 실패(이메일이 반송되었거나 보내지 못함). ${blocked}` : `소명 요청이 전달됐는지 아직 모름. ${blocked}`;
+}
+
+/** 표 취소·이용 제한을 할 수 있는 소명 상태: 불인정이거나, 요청이 전달되고 기한이 지나도록 내지 않음 */
+const actionable = (m: CaseMember, nowMs: number): boolean => {
+  if (m.appealResult === 'REJECTED') return true;
+  const noticed = m.appealNotice === undefined || m.appealNotice.status === 'DELIVERED' || m.appealNotice.status === 'ANSWERED';
+  if (m.appealResult === 'EXPIRED') return noticed;
+  return m.appealResult === 'PENDING' && noticed && !!m.appealDueAt && Date.parse(m.appealDueAt) <= nowMs;
+};
+
 /**
  * 양도 잠금 안내. 꺼졌으면 '잠금 풀림', 끝 시각이 없으면 '잠금'만 적는다.
  * 글의 '14일'은 rules.ts의 LOCK_MAX_DAYS와 같은 값이라 둘을 함께 바꾼다(문자열이라 셈으로 맞추지 못한다).
@@ -240,7 +267,8 @@ export function validateActionRequest(c: CaseDetail, i: ActionRequestInput, o: {
     if (o.nowMs >= o.cancelDeadlineMs) return '취소 마감이 지나 표 취소를 요청할 수 없습니다';
     for (const accountId of i.accountIds) {
       const m = byId.get(accountId);
-      if (!m || (m.appealResult !== 'REJECTED' && m.appealResult !== 'EXPIRED')) return '소명 불인정·기한 경과 계정만 표 취소 대상입니다';
+      if (m && ['PENDING', 'FAILED'].includes(m.appealNotice?.status ?? '') && m.appealResult !== 'REJECTED') return '소명 요청이 고객에게 전달됐다는 기록이 없어 조치할 수 없습니다';
+      if (!m || !actionable(m, o.nowMs)) return '소명 불인정·기한 경과 계정만 표 취소 대상입니다';
     }
   }
   if (i.fraudAction === 'RESTRICT' && i.restrictionEndsAt) {
@@ -256,8 +284,8 @@ export function actionRequestBody(i: ActionRequestInput): Record<string, unknown
 }
 
 /** 조치를 요청할 수 있는 계정: 표 취소·이용 제한은 소명 불인정·기한 경과만, 제한 풀기는 남은 계정 모두 */
-export function actionTargets(c: CaseDetail, action: ActionRequestInput['fraudAction']): string[] {
-  return c.members.filter((m) => !m.removed && (action === 'LIFT_RESTRICTION' || m.appealResult === 'REJECTED' || m.appealResult === 'EXPIRED')).map((m) => m.accountId);
+export function actionTargets(c: CaseDetail, action: ActionRequestInput['fraudAction'], nowMs: number = Date.now()): string[] {
+  return c.members.filter((m) => !m.removed && (action === 'LIFT_RESTRICTION' || actionable(m, nowMs))).map((m) => m.accountId);
 }
 
 /** 소명 요청 확인 글(d5 §7.19 '소명 요청 확인 대화상자') */
@@ -380,6 +408,7 @@ export function workbenchProblem(e: unknown): string {
   if (status === 404) return '사건을 찾을 수 없습니다';
   if (status === 410) return '이 회차의 조사 원천이 만료되었습니다';
   if (status === 412) return '다른 조사관이 먼저 고쳤습니다. 화면을 새로 고친 뒤 다시 해 주세요';
+  if (status === 409 && type === 'appeal-notice-not-delivered') return '소명 요청이 고객에게 전달됐다는 기록이 없어 조치할 수 없습니다. 계정마다의 전달 상태를 확인해 주세요';
   if (status === 409 && type === 'fraud-case-state') return '지금 사건 상태에서는 할 수 없습니다. 화면을 새로 고쳐 확인해 주세요';
   if (status === 409) return '이미 처리되었거나 지금 상태와 맞지 않습니다. 화면을 새로 고쳐 확인해 주세요';
   if (status === 422 && type === 'restriction-too-long') return '부정 예매 이용 제한은 요청한 날부터 1년까지만 정할 수 있습니다';

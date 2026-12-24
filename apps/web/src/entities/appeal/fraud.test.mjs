@@ -103,7 +103,7 @@ test('FR073_ADR0173결정3_양도 잠금 풀림은 d5 §5.24 글 그대로다', 
 
 test('POL046_ADR0173결정6_조치 결과 줄: 취소·전액 환급·이용 제한 끝·이의 기한', () => {
   assert.deepEqual(actionResultLines({ cancelledCount: 2, restrictedUntilText: '2027년 10월 22일(금)', objectionDueText: '11/22(일) 18:00' }), {
-    cancelled: '부정 예매로 확인되어 이 표들을 취소했습니다. 결제 금액 전액을 공제 없이 3영업일 안에 결제한 수단으로 돌려드립니다',
+    cancelled: '검토 결과 약관의 예매 취소 사유에 해당해 이 표들을 취소했습니다. 결제 금액 전액을 공제 없이 3영업일 안에 결제한 수단으로 돌려드립니다',
     cancelledHeading: '취소한 티켓 2장',
     restriction: '2027년 10월 22일(금)까지 예매가 제한됩니다',
     objection: '11/22(일) 18:00까지 이의를 낼 수 있습니다',
@@ -114,7 +114,7 @@ test('POL046_ADR0173결정6_조치 결과 줄: 취소·전액 환급·이용 제
     objection: '11/22(일) 18:00까지 이의를 낼 수 있습니다',
   });
   assert.deepEqual(actionResultLines({ cancelledCount: 1, objectionDueText: '11/22(일) 18:00' }), {
-    cancelled: '부정 예매로 확인되어 이 표들을 취소했습니다. 결제 금액 전액을 공제 없이 3영업일 안에 결제한 수단으로 돌려드립니다',
+    cancelled: '검토 결과 약관의 예매 취소 사유에 해당해 이 표들을 취소했습니다. 결제 금액 전액을 공제 없이 3영업일 안에 결제한 수단으로 돌려드립니다',
     cancelledHeading: '취소한 티켓 1장',
     objection: '11/22(일) 18:00까지 이의를 낼 수 있습니다',
   });
@@ -170,7 +170,7 @@ test('POL046_ADR0173결정4_받은 사람 변형 문구는 d5 §5.24 글 그대�
   assert.equal(HOLDER_EXCLUDED_TEXT, '이 표는 취소하지 않습니다. 그대로 입장할 수 있습니다');
   assert.equal(
     HOLDER_CANCELLED_TEXT,
-    '결제자의 부정 예매로 확인되어 이 표가 취소되었습니다. 환급은 결제자에게 갑니다. 티켓값을 주고받았다면 결제한 분과 직접 정산해야 합니다',
+    '결제한 예매를 검토한 결과 이 표가 취소되었습니다. 환급은 결제자에게 갑니다. 티켓값을 주고받았다면 결제한 분과 직접 정산해야 합니다',
   );
   assert.equal(HOLDER_INQUIRY_TEXT, '궁금한 점은 고객 문의로 물어보실 수 있습니다');
   // 받은 사람 문구에는 이의를 내라는 말이 없다(이의는 결제자의 조치에 대한 것)

@@ -3,7 +3,7 @@
 // GET /v1/fraud-appeal-requests로 자기 요청을 찾고, POST /v1/appeals(kind FRAUD_CASE)로 낸다.
 import Link from 'next/link';
 import { useCallback, useEffect, useState } from 'react';
-import { ensureBrowserApi } from '@/shared/api';
+import { ensureBrowserApi, withFanRefresh } from '@/shared/api';
 import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import {
   appealContentError,
@@ -16,6 +16,8 @@ import {
   mapFraudLive,
   objectionText,
   priorityPurchaseRows,
+  reasonLabels,
+  submissionClosedText,
   submissionOf,
   type FraudLiveView,
 } from '../model/fraud-live';
@@ -34,8 +36,9 @@ export function FraudAppealLive({ caseId }: { caseId: string }) {
       return;
     }
     try {
-      const [{ listFraudAppealRequests }] = await Promise.all([import('@peaket/api-client/endpoints/support')]);
-      const r = await listFraudAppealRequests({ limit: 100 });
+      // 알림 링크로 바로 들어온 사람은 액세스 토큰이 끝났을 수 있다. 한 번 갱신하고 다시 부른다(docs/frontend.md §4.1)
+      const { listFraudAppealRequests, confirmFraudAppealRequestViewed } = await import('@peaket/api-client/endpoints/support');
+      const r = await withFanRefresh(() => listFraudAppealRequests({ limit: 100 }));
       const found = (r.data.items as unknown as Record<string, unknown>[]).find((x) => x.caseId === caseId);
       if (!found) {
         setScreen('missing');
@@ -43,6 +46,8 @@ export function FraudAppealLive({ caseId }: { caseId: string }) {
       }
       setView(mapFraudLive(found, Date.now()));
       setScreen('ready');
+      // 요청을 실제로 보였다는 기록이다(ADR-0558). 남기지 못해도 화면은 그대로 쓰고, 다음에 열 때 다시 남긴다
+      void withFanRefresh(() => confirmFraudAppealRequestViewed(caseId)).catch(() => undefined);
     } catch (e) {
       const p = fraudAppealProblem(e);
       if (p.kind === 'auth') setScreen('login');
@@ -65,8 +70,10 @@ export function FraudAppealLive({ caseId }: { caseId: string }) {
       return;
     }
     try {
-      const [{ createAppeal }] = await Promise.all([import('@peaket/api-client/endpoints/support')]);
-      await createAppeal(createFraudAppealBody(view, text) as never, { headers: { 'idempotency-key': crypto.randomUUID() } } as never);
+      const { createAppeal } = await import('@peaket/api-client/endpoints/support');
+      // 토큰을 갱신하고 다시 보내도 같은 키라 소명이 두 건 생기지 않는다
+      const idempotencyKey = crypto.randomUUID();
+      await withFanRefresh(() => createAppeal(createFraudAppealBody(view, text) as never, { headers: { 'idempotency-key': idempotencyKey } } as never));
       setText('');
       await load();
     } catch (e) {
@@ -77,7 +84,7 @@ export function FraudAppealLive({ caseId }: { caseId: string }) {
   if (screen === 'login') return <p className="state">로그인한 뒤 다시 시도해 주세요. <Link href="/login">로그인</Link></p>;
   if (screen === 'missing') return <p className="state">내 소명 요청이 아닙니다.</p>;
   if (screen === 'error') return <p className="state">{message || '소명을 불러오지 못했습니다'}</p>;
-  if (screen === 'loading' || !view) return <PageLoadingSkeleton label="부정 예매 소명을 불러오는 중" lines={4} />;
+  if (screen === 'loading' || !view) return <PageLoadingSkeleton label="확인 요청을 불러오는 중" lines={4} />;
 
   const sub = submissionOf(view, nowMs);
   const reasons = canSeeReasonCategories(view);
@@ -87,18 +94,18 @@ export function FraudAppealLive({ caseId }: { caseId: string }) {
   return (
     <div className="col" style={{ gap: 20 }}>
       <header className="col" style={{ gap: 4 }}>
-        <h1 className="t-xl">부정 예매 소명</h1>
-        <p className="t-sm muted">{view.party === 'HOLDER' ? '결제자의 부정 예매 조사에 포함된 표입니다. 정당하게 받으셨다면 사정을 알려 주세요.' : '사유 범주와 기한을 확인하고 소명해 주세요.'}</p>
+        <h1 className="t-xl">{view.party === 'HOLDER' ? '받은 표 확인 요청' : '예매 확인 요청'}</h1>
+        <p className="t-sm muted">{view.party === 'HOLDER' ? '결제한 예매를 확인하는 과정에 이 표가 포함되었습니다. 표를 정당하게 받으셨다면 사정을 알려 주세요.' : '예매 과정을 확인하고 있습니다. 확인하려는 내용과 기한을 보고 사정을 알려 주세요.'}</p>
       </header>
       {message ? <p className="banner banner-warning" role="alert">{message}</p> : null}
       <section className="widget">
         <h2 className="t-sm fw-b">내 요청</h2>
         <p>{fraudDeadlineText(view)} · 상태 {fraudStatusText(view)}</p>
-        {reasons ? <p>사유 범주 {view.reasonCategories.join('·')}</p> : null}
+        {reasons ? <p>확인하려는 내용 {reasonLabels(view).join(', ')}</p> : null}
         {view.party === 'HOLDER' ? (
           <div className="col" style={{ gap: 2 }}>
-            <p>{holderTicketText(view)} · {view.heldTicketIds.join(', ')}</p>
-            {view.excludedTicketIds.length > 0 ? <p>조치 대상에서 빠진 표 {view.excludedTicketIds.join(', ')}</p> : null}
+            <p>{holderTicketText(view)}</p>
+            {view.excludedTicketIds.length > 0 ? <p>취소하지 않는 표 {view.excludedTicketIds.length}매. 그대로 입장할 수 있습니다</p> : null}
           </div>
         ) : (
           <p>
@@ -125,7 +132,7 @@ export function FraudAppealLive({ caseId }: { caseId: string }) {
             <span className="t-xs muted">{Array.from(text.trim()).length} / 2,000자</span>
             <button className="btn btn-primary" type="button" onClick={() => void submit()}>소명 제출</button>
           </div>
-        ) : <p className="t-sm muted">지금은 소명을 낼 수 없습니다({sub.reason ?? '상태 확인'}).</p>}
+        ) : <p className="t-sm muted">{submissionClosedText(sub.reason)}</p>}
       </section>
       <p className="t-sm"><Link href="/my/tickets">마이 티켓</Link></p>
     </div>

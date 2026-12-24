@@ -114,7 +114,7 @@ export function actionResultLines(input: { cancelledCount: number; restrictedUnt
   // 화면에서 읽는 순서(취소 → 제한 → 이의)대로 둔다
   const out: { cancelled?: string; cancelledHeading?: string; restriction?: string; objection: string } = {} as { objection: string };
   if (input.cancelledCount > 0) {
-    out.cancelled = '부정 예매로 확인되어 이 표들을 취소했습니다. 결제 금액 전액을 공제 없이 3영업일 안에 결제한 수단으로 돌려드립니다';
+    out.cancelled = '검토 결과 약관의 예매 취소 사유에 해당해 이 표들을 취소했습니다. 결제 금액 전액을 공제 없이 3영업일 안에 결제한 수단으로 돌려드립니다';
     out.cancelledHeading = cancelledTicketsText(input.cancelledCount);
   }
   if (input.restrictedUntilText) out.restriction = `${input.restrictedUntilText}까지 예매가 제한됩니다`;
@@ -152,7 +152,7 @@ export const HOLDER_SUBMITTED_SCHEDULE = '결과를 알려 드립니다';
 export const HOLDER_EXCLUDED_TEXT = '이 표는 취소하지 않습니다. 그대로 입장할 수 있습니다';
 /** 결과 · 취소됨 */
 export const HOLDER_CANCELLED_TEXT =
-  '결제자의 부정 예매로 확인되어 이 표가 취소되었습니다. 환급은 결제자에게 갑니다. 티켓값을 주고받았다면 결제한 분과 직접 정산해야 합니다';
+  '결제한 예매를 검토한 결과 이 표가 취소되었습니다. 환급은 결제자에게 갑니다. 티켓값을 주고받았다면 결제한 분과 직접 정산해야 합니다';
 /** 결과 · 취소됨 아래(이의 대신 고객 문의) */
 export const HOLDER_INQUIRY_TEXT = '궁금한 점은 고객 문의로 물어보실 수 있습니다';
 

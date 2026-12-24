@@ -77,6 +77,16 @@ export const ListFraudAppealRequestsResponse = zod.object({
 })
 
 /**
+ * FR-073, POL-046 ③, ADR-0558. 소명 화면(SCR-042)이 요청을 보인 뒤 한 번 부른다. 이 기록은 소명 요청이 전달됐다는 근거다. 전달 기록이 없으면 표 취소와 이용 제한을 실행하지 않고 소명 기한도 흐르지 않는다. 처음 연 때만 남고 다시 불러도 같다. 본문은 없다
+ * @summary 소명 요청 화면을 열었음을 남기기
+ */
+export const ConfirmFraudAppealRequestViewedParams = zod.object({
+  "caseId": zod.uuid()
+})
+
+export const ConfirmFraudAppealRequestViewedResponse = zod.void()
+
+/**
  * FR-059, FR-061, POL-038. 민감정보를 적지 않아도 된다고 안내. 받는 곳(추천 적용 2026-10-30): 고객 문의(POST /v1/inquiries, ADR-0066)와 같은 길이다. gw-fan → core-svc support 모듈이 받는다. ops-svc는 팬 요청을 받지 않는다(독립 제어 평면). support 모듈이 소명(core DB appeal, 본문 포함)을 저장하고, 같은 트랜잭션의 Outbox로 CS 처리함 건 요청(asyncapi support.cases-requested, kind APPEAL, sourceId = appealId, category = RESTRICTION·RECLAIM, 본문 없음)을 낸다. ops-svc가 그것으로 CS 처리함 건 APPEAL을 만들고, support 모듈 내부 API로 소명의 대상 ID·계정을 읽어 대상(ops DB booking_restriction, 양도 회수 승인 업무 approval_request)에 잇고 계정 병합을 막는 건 알림(SetAccountHold, kind APPEAL)을 보낸다. 대상이 이 계정의 것인지와 소명 기한은 원본을 가진 ops-svc가 건을 만들 때 본다. 맞지 않으면 그 소명을 '대상 아님·기한 경과'로 닫고 팬에게 알린다. kind RESTRICTION은 support가 가진 화면용 사본(docs/data.md §3 sup:rst:{account}, GET /v1/booking-restrictions/me와 같은 값)으로 기한이 지났는지 먼저 보고 409로 답한다. 처리는 cs_lead(예매 제한)와 양도 회수 승인 업무의 승인자(commander)가 CS 처리함·승인 업무 화면에서 본문을 support 모듈 내부 API로 읽어 하고, 결과(제한 해제·유지, 회수하지 않음·회수됨)는 ops-svc가 support 모듈 내부 API로 그 소명에 적고 팬에게 알린다(docs/design/d5 SCR-042 결과). 그 내부 호출은 docs/api/proto 초안에 아직 없다(wbs 0.2.3). 본문은 처리를 마치고 3년 뒤 파기한다(docs/data.md §6 '소명 본문')
  * @summary 소명 제출(예매 제한·양도 회수 대상 본인, 기한 안)
  */

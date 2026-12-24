@@ -315,7 +315,108 @@ export function useListFraudAppealRequests<TData = Awaited<ReturnType<typeof lis
 
 
 
-export type createAppealResponse201 = {
+export type confirmFraudAppealRequestViewedResponse204 = {
+  data: void
+  status: 204
+}
+
+export type confirmFraudAppealRequestViewedResponse401 = {
+  data: ProblemResponse
+  status: 401
+}
+
+export type confirmFraudAppealRequestViewedResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type confirmFraudAppealRequestViewedResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type confirmFraudAppealRequestViewedResponseSuccess = (confirmFraudAppealRequestViewedResponse204) & {
+  headers: Headers;
+};
+export type confirmFraudAppealRequestViewedResponseError = (confirmFraudAppealRequestViewedResponse401 | confirmFraudAppealRequestViewedResponse404 | confirmFraudAppealRequestViewedResponse503) & {
+  headers: Headers;
+};
+
+export const getConfirmFraudAppealRequestViewedUrl = (caseId: string,) => {
+
+
+
+
+  return `/v1/fraud-appeal-requests/${encodeURIComponent(String(caseId))}/receipts`
+}
+
+/**
+ * FR-073, POL-046 ③, ADR-0558. 소명 화면(SCR-042)이 요청을 보인 뒤 한 번 부른다. 이 기록은 소명 요청이 전달됐다는 근거다. 전달 기록이 없으면 표 취소와 이용 제한을 실행하지 않고 소명 기한도 흐르지 않는다. 처음 연 때만 남고 다시 불러도 같다. 본문은 없다
+ * @summary 소명 요청 화면을 열었음을 남기기
+ */
+export const confirmFraudAppealRequestViewed = async (caseId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<confirmFraudAppealRequestViewedResponseSuccess> => {
+
+  return orvalFetch<confirmFraudAppealRequestViewedResponseSuccess>(getConfirmFraudAppealRequestViewedUrl(caseId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getConfirmFraudAppealRequestViewedMutationKey = () => ['confirmFraudAppealRequestViewed'] as const;
+
+export const getConfirmFraudAppealRequestViewedMutationOptions = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmFraudAppealRequestViewed>>, TError,ConfirmFraudAppealRequestViewedMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof confirmFraudAppealRequestViewed>>, TError,ConfirmFraudAppealRequestViewedMutationVariables, TContext> => {
+
+const mutationKey = getConfirmFraudAppealRequestViewedMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof confirmFraudAppealRequestViewed>>, ConfirmFraudAppealRequestViewedMutationVariables> = (props) => {
+          const {caseId} = props ?? {};
+
+          return  confirmFraudAppealRequestViewed(caseId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type ConfirmFraudAppealRequestViewedMutationResult = NonNullable<Awaited<ReturnType<typeof confirmFraudAppealRequestViewed>>>
+
+    export type ConfirmFraudAppealRequestViewedMutationError = ErrorType<ProblemResponse>
+    export type ConfirmFraudAppealRequestViewedMutationVariables = {caseId: string}
+
+    /**
+ * @summary 소명 요청 화면을 열었음을 남기기
+ */
+export const useConfirmFraudAppealRequestViewed = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof confirmFraudAppealRequestViewed>>, TError,ConfirmFraudAppealRequestViewedMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof confirmFraudAppealRequestViewed>>,
+        TError,
+        ConfirmFraudAppealRequestViewedMutationVariables,
+        TContext
+      > => {
+      return useMutation(getConfirmFraudAppealRequestViewedMutationOptions(options), queryClient);
+    }
+    export type createAppealResponse201 = {
   data: Appeal
   status: 201
 }

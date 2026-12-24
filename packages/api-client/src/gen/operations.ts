@@ -4,6 +4,7 @@ import type { Operation } from '../client';
 
 /** 작업 이름(operationId, docs/api/guidelines.md §10) */
 export type OperationId =
+  | 'confirmFraudAppealRequestViewed'
   | 'createAdmissionDevice'
   | 'createAdmissionDeviceActivation'
   | 'createAppeal'
@@ -474,6 +475,7 @@ export type OperationId =
 
 /** 작업 서술 표(docs/frontend.md §4.1). 화면은 OPERATIONS.<작업 이름>을 api-client의 request에 넘기거나, 생성 훅을 쓴다 */
 export const OPERATIONS = {
+  confirmFraudAppealRequestViewed: {operationId: "confirmFraudAppealRequestViewed",method: "POST",path: "/v1/fraud-appeal-requests/{caseId}/receipts",host: "api",kind: "write",cookie: true},
   createAdmissionDevice: {operationId: "createAdmissionDevice",method: "POST",path: "/v1/admission-devices",host: "api",kind: "write",cookie: true},
   createAdmissionDeviceActivation: {operationId: "createAdmissionDeviceActivation",method: "POST",path: "/v1/admission-devices/{deviceId}/activation",host: "api",kind: "write",cookie: true},
   createAppeal: {operationId: "createAppeal",method: "POST",path: "/v1/appeals",host: "api",kind: "write",idempotent: true,cookie: true},

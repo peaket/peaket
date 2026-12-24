@@ -1,6 +1,7 @@
 // notify Drizzle 스키마(docs/data.md webhook_endpoint·webhook_delivery, BUILD_ORDER BAT-610 서버 잔여).
 import { sql } from 'drizzle-orm';
-import { boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import { bigint, boolean, check, foreignKey, index, integer, jsonb, pgTable, primaryKey, text, timestamp, unique, uuid } from 'drizzle-orm/pg-core';
+import type { FraudNoticeState } from '../../domain/fraud-notices.js';
 import type { PartnerNoticeInput } from '../../domain/partner-notice.js';
 
 const at = (name: string) => timestamp(name, { withTimezone: true, mode: 'date' });
@@ -261,6 +262,37 @@ export const notificationCsCaseJob = pgTable(
     check('notification_cs_case_job_error_check', sql`${t.lastError} is null or char_length(${t.lastError}) <= 64`),
     index('notification_cs_case_job_due_idx').on(t.nextAttemptAt).where(sql`${t.status} in ('PENDING', 'RETRYING')`),
     index('notification_cs_case_job_delivery_idx').on(t.deliveryId),
+  ],
+);
+
+// 부정 예매 소명 알림을 마지막으로 보낸 상태(0099, docs/data.md fraud_appeal_notice, ADR-0558). 이름·연락처·사유·조사관 글은 두지 않는다.
+export const fraudAppealNotice = pgTable(
+  'fraud_appeal_notice',
+  {
+    accountId: uuid('account_id').notNull(),
+    caseId: uuid('case_id').notNull(),
+    version: bigint('version', { mode: 'number' }).notNull(),
+    party: text('party').$type<FraudNoticeState['party']>().notNull(),
+    appealState: text('appeal_state').$type<FraudNoticeState['appealState']>().notNull(),
+    objectionState: text('objection_state').$type<FraudNoticeState['objectionState']>().notNull(),
+    notifiedCancelledCount: integer('notified_cancelled_count').notNull().default(0),
+    notifiedExcludedCount: integer('notified_excluded_count').notNull().default(0),
+    notifiedRestrictedUntil: at('notified_restricted_until'),
+    notifiedGrantIds: jsonb('notified_grant_ids').$type<string[]>().notNull().default([]),
+    notifiedLockActive: boolean('notified_lock_active').notNull().default(false),
+    /** 소명 요청 알림을 적은 판. 전달 상태를 이 판의 이메일로 본다 */
+    requestVersion: bigint('request_version', { mode: 'number' }),
+    /** 본인이 소명 화면을 처음 연 때 */
+    firstViewedAt: at('first_viewed_at'),
+    purgeAfter: at('purge_after').notNull(),
+    updatedAt: at('updated_at').notNull(),
+  },
+  (t) => [
+    primaryKey({ columns: [t.accountId, t.caseId] }),
+    check('fraud_appeal_notice_party_check', sql`${t.party} in ('PAYER', 'HOLDER')`),
+    check('fraud_appeal_notice_appeal_state_check', sql`${t.appealState} in ('OPEN', 'SUBMITTED', 'ACCEPTED', 'REJECTED', 'EXPIRED')`),
+    check('fraud_appeal_notice_objection_state_check', sql`${t.objectionState} in ('NONE', 'SUBMITTED', 'ACCEPTED', 'REJECTED')`),
+    check('fraud_appeal_notice_count_check', sql`${t.notifiedCancelledCount} >= 0 and ${t.notifiedExcludedCount} >= 0`),
   ],
 );
 
