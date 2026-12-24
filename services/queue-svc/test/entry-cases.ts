@@ -127,7 +127,7 @@ export function entryCases(label: string, make: () => Promise<EntryWorld>) {
       expect((await run(body({ preverifyToken: preverifyToken(w.clock, eventId, { a: OTHER_ACCOUNT }) }), undefined, { accountId: OTHER_ACCOUNT, pid: 'pid-other' })).seq).toBe(2);
     });
 
-    test('Q-T4_같은pid가여러요청ID로동시에진입하면_번호는하나만나가고나머지는409이며번호를쓰지않는다', async () => {
+    test('Q-T4_I-T9_같은pid가여러요청ID로동시에진입하면_번호는하나만나가고나머지는409이며번호를쓰지않는다', async () => {
       const { w, eventId, body, run } = await setup();
       const codes = await Promise.all(Array.from({ length: 8 }, () => code(run(body()))));
       expect(codes.filter((c) => c === 'OK')).toHaveLength(1);

@@ -75,7 +75,7 @@ describe('회차 공개 요약', () => {
     expect(r.payload).not.toContain('사유');
   });
 
-  test('[ASVS v5.0.0-8.1.1] 판매승인전·없는회차·모양이틀린ID는_모두같은404이고_캐시하지않는다', async () => {
+  test('AZ-T7 [ASVS v5.0.0-8.1.1] 판매승인전·없는회차·모양이틀린ID는_모두같은404이고_캐시하지않는다', async () => {
     const cases = [seed('DRAFT', null), seed('SUBMITTED', null), seed('REJECTED', null), randomUUID(), 'not-a-uuid'];
     const bodies = [];
     for (const id of cases) {

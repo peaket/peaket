@@ -47,7 +47,7 @@ test('V-T21 모자란 비율은 0.1%를 넘을 때만 참이고 경계값은 참
   assert.throws(() => shortfallRatio(10, -1));
 });
 
-test('V-T22 빈 일련번호와 중복을 세고 빈 값도 빠진 번호로 센다', () => {
+test('V-T22 I-T17 빈 일련번호와 중복을 세고 빈 값도 빠진 번호로 센다', () => {
   assert.deepEqual(seqGaps([1, 2, 4, 4, 7]), { missing: [3, 5, 6], duplicates: [4] });
   assert.deepEqual(seqGaps([1, 2, 3]), { missing: [], duplicates: [] });
   // 빈 값은 그 자리의 번호가 빠진 것이다(맨 끝 빈 값도 센다)

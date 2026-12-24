@@ -103,7 +103,7 @@ describe('공연 등록', () => {
     expect((await create(h, { ...body, title: '다른 본문' }, key)).statusCode).toBe(422);
   });
 
-  test('[ASVS v5.0.0-8.2.3] 본문은닫혀있어_판매자·상태칸을보내면400이고_테넌트는세션의값만쓴다', async () => {
+  test('AZ-T4 [ASVS v5.0.0-8.2.3] 본문은닫혀있어_판매자·상태칸을보내면400이고_테넌트는세션의값만쓴다', async () => {
     const h = identity.partner(TENANT);
     expect((await create(h, productionBody(PLACE, { promoterId: OTHER }))).statusCode).toBe(400);
     expect((await create(h, productionBody(PLACE, { saleReview: 'APPROVED' }))).statusCode).toBe(400);
@@ -196,7 +196,7 @@ describe('회차 더하기', () => {
   }
   const add = (h: Record<string, string>, productionId: string, body: unknown = eventBody({ openAt: openAtIn(23) })) => post(`/v1/partner/productions/${productionId}/events`, h, body);
 
-  test('[ASVS v5.0.0-8.2.2] 다른테넌트의공연과없는공연은_같은404다', async () => {
+  test('AZ-T2 [ASVS v5.0.0-8.2.2] 다른테넌트의공연과없는공연은_같은404다', async () => {
     const p = await production(OTHER, openAtIn(24));
     const h = identity.partner(TENANT);
     const theirs = await add(h, p.id);

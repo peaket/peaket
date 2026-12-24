@@ -259,7 +259,7 @@ const INTERNAL_SEGMENT = /(?<![A-Za-z0-9_-])internal(?![A-Za-z0-9_-])/i;
 /** 백엔드로 넘기는 정규식 맞춤이 받아서는 안 되는 내부 경로 보기(identity §3, ADR-0388 결정 2의 내부 HTTP) */
 const INTERNAL_SAMPLES = ['/internal/jwks/fan.json', '/internal/jwks/admin.json', '/internal/v1/orders/a1/notice-view', '/internal/x'];
 
-test('HOT-400 어느 게이트웨이 라우트도 /internal/ 경로(마디 internal)를 내지 않는다(identity §3 공개키 배포)', () => {
+test('HOT-400 [ASVS v5.0.0-13.4.5] 어느 게이트웨이 라우트도 /internal/ 경로(마디 internal)를 내지 않는다(identity §3 공개키 배포)', () => {
   requireDefinitions();
   assert.ok(byKind('HTTPRoute').length > 0, 'HTTPRoute가 없다');
   // 판정 자체가 잡아야 할 꼴과 잡지 말아야 할 꼴(판정이 약해지면 여기서 먼저 실패한다)
@@ -309,7 +309,7 @@ test('V-T31 ① 다섯 게이트웨이의 earlyRequestHeaders가 traceparent·tr
   }
 });
 
-test('HOT-400 identity §3 다섯 게이트웨이의 earlyRequestHeaders가 바깥에서 온 신원 머리(X-User-*·X-Session-Id·X-Tenant-Id)를 지우고 밑줄 머리를 버린다', () => {
+test('AZ-T4 HOT-400 identity §3 다섯 게이트웨이의 earlyRequestHeaders가 바깥에서 온 신원 머리(X-User-*·X-Session-Id·X-Tenant-Id)를 지우고 밑줄 머리를 버린다', () => {
   requireDefinitions();
   for (const gw of GATEWAYS) {
     for (const h of IDENTITY_HEADERS) assert.ok(earlyRemoves(gw, h), `${gw}: ${h}를 지우지 않는다`);
@@ -417,7 +417,31 @@ test('[ASVS v5.0.0-15.3.4] CloudFront 뒤 넷은 numTrustedHops 1, gw-scanner는
   assert.ok(xff === undefined || xff.numTrustedHops === 0, `gw-scanner: x-forwarded-for를 믿는다(${JSON.stringify(xff)})`);
 });
 
-test('[ASVS v5.0.0-12.1.1] 게이트웨이 TLS는 1.2 이상이고 1.2 스위트가 ECDHE+AEAD뿐이다', () => {
+test('[ASVS v5.0.0-3.7.2] 게이트웨이 라우트는 요청을 다른 주소로 돌려보내지 않는다(리디렉션 필터 0, 3xx 응답 고치기 0)', () => {
+  requireDefinitions();
+  const routes = byKind('HTTPRoute');
+  assert.ok(routes.length > 0);
+  for (const r of routes) for (const rule of r.spec.rules ?? []) for (const f of rule.filters ?? []) assert.notEqual(f.type, 'RequestRedirect', r.metadata.name);
+  const overrides = byKind('BackendTrafficPolicy').flatMap((p) => p.spec.responseOverride ?? []);
+  assert.ok(overrides.length > 0);
+  for (const o of overrides) assert.equal(o.redirect, undefined, JSON.stringify(o.redirect));
+});
+
+test('[ASVS v5.0.0-12.2.1] 게이트웨이 다섯은 TLS를 끝내는 HTTPS 리스너만 열고 평문 HTTP 리스너가 없다', () => {
+  requireDefinitions();
+  const gateways = byKind('Gateway');
+  assert.deepEqual(gateways.map((g) => g.metadata.name).sort(), [...GATEWAYS].sort());
+  for (const g of gateways) {
+    assert.ok(g.spec.listeners?.length > 0, `${g.metadata.name}: 리스너가 없다`);
+    for (const l of g.spec.listeners) {
+      assert.equal(l.protocol, 'HTTPS', `${g.metadata.name}/${l.name}: ${l.protocol}`);
+      assert.equal(l.tls?.mode ?? 'Terminate', 'Terminate', `${g.metadata.name}/${l.name}`);
+      assert.ok(l.tls?.certificateRefs?.length > 0, `${g.metadata.name}/${l.name}: 인증서가 없다`);
+    }
+  }
+});
+
+test('[ASVS v5.0.0-12.1.1] [ASVS v5.0.0-12.1.2] 게이트웨이 TLS는 1.2 이상이고 1.2 스위트가 ECDHE+AEAD뿐이다', () => {
   requireDefinitions();
   const AEAD = /^ECDHE-(ECDSA|RSA)-(AES128-GCM-SHA256|AES256-GCM-SHA384|CHACHA20-POLY1305)$/;
   for (const gw of GATEWAYS) {
@@ -438,7 +462,7 @@ test('[ASVS v5.0.0-12.1.1] 게이트웨이 TLS는 1.2 이상이고 1.2 스위트
 /** 게이트웨이에 닿는 jwt 제공자 전부 */
 const providersOf = (gw) => policiesOf('SecurityPolicy', gw).flatMap((p) => p.spec?.jwt?.providers ?? []);
 
-test('I-T36 게이트웨이마다 jwt 제공자가 자기 키 셋의 공개키 묶음 하나뿐이고 캐시는 300초다', () => {
+test('I-T36 [ASVS v5.0.0-7.2.1] [ASVS v5.0.0-9.1.1] [ASVS v5.0.0-9.1.3] 게이트웨이마다 jwt 제공자가 자기 키 셋의 공개키 묶음 하나뿐이고 캐시는 300초다', () => {
   requireDefinitions();
   for (const gw of GATEWAYS) {
     const ps = providersOf(gw);
@@ -472,7 +496,7 @@ const wordIn = (text, name) => [...text.matchAll(/[A-Za-z_][A-Za-z0-9_]*/g)].som
 
 // 이 시험은 Lua 원문의 글자만 본다(동작은 VF-01의 정적·kind 시험과 기존 kind I-T36이 본다, 계획 §14 VF-01 ③).
 // BAT-057: 공통 Lua가 입장 토큰 확인에 admission+jwt를 쓰게 되어, 'admission+jwt 글자 없음'은 checkTyp 갈래(액세스 토큰 자리)에만 건다
-test('I-T36 게이트웨이마다 issuer를 확인하고 공통 Lua의 checkTyp 갈래가 typ을 at+jwt 하나와만 견준다(reauth+jwt는 어디에도 없고 admission+jwt는 그 갈래에 없다)', () => {
+test('I-T36 [ASVS v5.0.0-9.2.2] 게이트웨이마다 issuer를 확인하고 공통 Lua의 checkTyp 갈래가 typ을 at+jwt 하나와만 견준다(reauth+jwt는 어디에도 없고 admission+jwt는 그 갈래에 없다)', () => {
   requireDefinitions();
   const issuers = new Set();
   for (const gw of GATEWAYS) {
@@ -495,7 +519,7 @@ test('I-T36 게이트웨이마다 issuer를 확인하고 공통 Lua의 checkTyp 
   assert.equal(issuers.size, 1, `identity 토큰의 iss는 하나다: ${[...issuers]}`);
 });
 
-test('[ASVS v5.0.0-9.2.4] gw-partner는 aud partner만, gw-ops는 aud ops만 받고 다섯 게이트웨이가 자기 대상 하나만 받는다', () => {
+test('[ASVS v5.0.0-9.2.3] [ASVS v5.0.0-9.2.4] [ASVS v5.0.0-10.3.1] gw-partner는 aud partner만, gw-ops는 aud ops만 받고 다섯 게이트웨이가 자기 대상 하나만 받는다', () => {
   requireDefinitions();
   for (const gw of GATEWAYS) {
     const ps = providersOf(gw);
@@ -667,7 +691,7 @@ test('[ASVS v5.0.0-3.4.1] 다섯 게이트웨이 응답에 HSTS max-age=31536000
   }
 });
 
-test('[ASVS v5.0.0-3.4.4] 다섯 게이트웨이 응답에 X-Content-Type-Options nosniff를 붙인다', () => {
+test('[ASVS v5.0.0-3.2.1] [ASVS v5.0.0-3.4.4] 다섯 게이트웨이 응답에 X-Content-Type-Options nosniff를 붙인다', () => {
   requireDefinitions();
   for (const gw of GATEWAYS) {
     const routes = routesOf(gw);

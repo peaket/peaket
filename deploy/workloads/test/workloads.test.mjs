@@ -268,7 +268,29 @@ test('BAS-060 FMT ② identity 릴레이 Secret 안내: 릴레이가 시작에 �
   assert.deepEqual(keys, ['PEAKET_DATABASE_URL', 'PEAKET_KAFKA_BROKERS', 'PEAKET_MAINTENANCE_DATABASE_URL', 'PEAKET_OUTBOX_DATABASE_URL']);
 });
 
-test('ID-03 identity 토큰 키 세벌과 교체 값: _KEY·_NEXT·_PREVIOUS·_PREVIOUS_UNTIL이 ExternalSecret 경로만 가리키고 교체 차례가 주석에 있다 [ASVS v5.0.0-13.1.4] [ASVS v5.0.0-13.3.4]', () => {
+test('[ASVS v5.0.0-13.4.3] 정적 화면을 내는 nginx 설정 어디에도 디렉터리 목록(autoindex)을 켜지 않는다', () => {
+  const dir = join(REPO, 'deploy', 'local', 'demo', 'nginx');
+  const files = readdirSync(dir).filter((f) => f.endsWith('.conf'));
+  assert.deepEqual(files.sort(), ['console-host.conf', 'queue-room.conf', 'scanner.conf']);
+  for (const f of files) {
+    const text = readFileSync(join(dir, f), 'utf8').replace(/#.*$/gm, '');
+    assert.match(text, /server\s*\{/, f);
+    assert.doesNotMatch(text, /autoindex|dav_methods/, f);
+  }
+});
+
+test('[ASVS v5.0.0-13.3.2] 토큰 서명 키(팬·관리·현장 스태프)를 받는 배포 단위는 identity-svc 하나뿐이다', () => {
+  const units = readdirSync(join(REPO, 'deploy', 'workloads'), { withFileTypes: true }).filter((e) => e.isDirectory() && e.name !== 'test');
+  const holders = units.filter((e) => {
+    const dir = join(REPO, 'deploy', 'workloads', e.name);
+    return readdirSync(dir)
+      .filter((f) => /\.ya?ml$/.test(f))
+      .some((f) => /^\s*[^#\s].*PEAKET_(?:FAN|ADMIN|STAFF)_TOKEN_KEY/m.test(readFileSync(join(dir, f), 'utf8')));
+  });
+  assert.deepEqual(holders.map((e) => e.name), ['identity-svc']);
+});
+
+test('ID-03 [ASVS v5.0.0-11.1.1] [ASVS v5.0.0-13.3.1] identity 토큰 키 세벌과 교체 값: _KEY·_NEXT·_PREVIOUS·_PREVIOUS_UNTIL이 ExternalSecret 경로만 가리키고 교체 차례가 주석에 있다 [ASVS v5.0.0-13.1.4] [ASVS v5.0.0-13.3.4]', () => {
   const v = load('identity-svc');
   const es = v.externalSecret;
   assert.ok(es, 'externalSecret 값이 없다');

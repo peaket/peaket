@@ -257,7 +257,7 @@ beforeEach(() => {
 });
 
 describe('F-04-19 연구 내보내기 HTTP', () => {
-  test('FX-T10 ① A-T23 ② [ASVS v5.0.0-8.2.1] [ASVS v5.0.0-16.3.2] 지정이 없거나 조사관 지정과 겹치면 403 pseudonym-handler-required이고 거절이 남는다', async () => {
+  test('FX-T10 ① A-T23 ② AZ-T12 [ASVS v5.0.0-8.2.1] [ASVS v5.0.0-16.3.2] 지정이 없거나 조사관 지정과 겹치면 403 pseudonym-handler-required이고 거절이 남는다', async () => {
     for (const designations of [[], ['FRAUD_INVESTIGATOR'], ['PSEUDONYM_HANDLER', 'FRAUD_INVESTIGATOR']] as const) {
       const who = commander([...designations] as any);
       const r = await post(who, body());
@@ -280,7 +280,7 @@ describe('F-04-19 연구 내보내기 HTTP', () => {
     }
   });
 
-  test('FX-T10 ② A-T23 ③ [ASVS v5.0.0-2.3.1] 검토 결과서가 승인되지 않은 판이면 403 pseudonymization-review-pending이다', async () => {
+  test('FX-T10 ② A-T23 ③ AZ-T15 ⑪ [ASVS v5.0.0-2.3.1] 검토 결과서가 승인되지 않은 판이면 403 pseudonymization-review-pending이다', async () => {
     const who = commander();
     config.approvedReviewVersions = [];
     const r1 = await post(who, body());

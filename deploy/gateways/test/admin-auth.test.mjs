@@ -59,7 +59,7 @@ const filterContextsOf = (policyName) =>
 const opsCtx = filterContextsOf('gw-ops-edge');
 const partnerCtx = filterContextsOf('gw-partner-edge');
 
-test('B1 관리 로그인·갱신·로그아웃 라우트가 있고 gw-partner·gw-ops 응답 고치기가 Set-Cookie·Cache-Control을 지우거나 덮지 않는다', () => {
+test('B1 [ASVS v5.0.0-3.3.1] [ASVS v5.0.0-3.3.2] [ASVS v5.0.0-3.3.3] [ASVS v5.0.0-3.3.4] 관리 로그인·갱신·로그아웃 라우트가 있고 gw-partner·gw-ops 응답 고치기가 Set-Cookie·Cache-Control을 지우거나 덮지 않는다', () => {
   for (const [file, paths] of [
     ['gw-ops.routes.yaml', [`POST /v1/ops/auth/sessions`, `POST ${OPS_REFRESH_PATH}`, `DELETE /v1/ops/auth/sessions/me`]],
     ['gw-partner.routes.yaml', [`POST /v1/partner/auth/sessions`, `POST ${PARTNER_REFRESH_PATH}`, `DELETE /v1/partner/auth/sessions/me`]],
@@ -169,7 +169,7 @@ test('BAT-045 W-02 공통 Lua는 CSRF Origin을 글자 그대로 견주어 끝 �
   assert.match(handler, /csrf_origin_denied\(handle, headers, ctx\) then\n\s+return handle:respond\(direct_headers\("403"\), FORBIDDEN\)/, 'CSRF 출처 거절이 403이 아니다');
 });
 
-test('B6 B7 gw-ops는 원본 확인이 틀리면 403이고, /internal 404가 그보다 먼저이며, 허용 IP는 원본 확인이 맞은 요청에서만 본다', () => {
+test('I-T13 B6 B7 gw-ops는 원본 확인이 틀리면 403이고, /internal 404가 그보다 먼저이며, 허용 IP는 원본 확인이 맞은 요청에서만 본다', () => {
   const handler = LUA.slice(LUA.indexOf('function envoy_on_request'));
   const internal = handler.indexOf('is_internal(headers:get(":path"))');
   const requireVerify = handler.indexOf('setting(ctx, "requireOriginVerify")');
@@ -185,7 +185,7 @@ test('B6 B7 gw-ops는 원본 확인이 틀리면 403이고, /internal 404가 그
   assert.match(ipBlock, /return handle:respond\(direct_headers\("403"\), FORBIDDEN\)/, '허용 IP 거절이 403이 아니다');
 });
 
-test('B7 허용 IP는 CloudFront-Viewer-Address(IPv4, IP:port)만 보고 x-forwarded-for를 보지 않으며, 빈 값·형식 오류·IPv6는 모두 거절한다', () => {
+test('I-T13 B7 허용 IP는 CloudFront-Viewer-Address(IPv4, IP:port)만 보고 x-forwarded-for를 보지 않으며, 빈 값·형식 오류·IPv6는 모두 거절한다', () => {
   const viewer = region(LUA, 'local function viewer_ip', '-- gw-ops 허용 IP: 통과면 nil');
   assert.match(viewer, /values_of\(headers, "cloudfront-viewer-address"\)/, 'CloudFront-Viewer-Address를 읽지 않는다');
   assert.doesNotMatch(viewer, /x-forwarded-for|x_real_ip|downstream_remote/, '꾸밀 수 있는 다른 주소 머리를 본다');

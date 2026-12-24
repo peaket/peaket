@@ -77,7 +77,7 @@ describe('J-T26 정산서 내려받기', () => {
     expect(f.lines.filter((l) => l.event === 'settlement_exported')).toEqual([expect.objectContaining({ partnerId: s.promoterId, statementIds: [s.statementId], format: 'CSV' })]);
   });
 
-  test('[ASVS v5.0.0-8.2.2] J-T26 ⑧ 남의 회차와 정산서는 없는 것과 같은 404이고 보안 로그만 다르다', async () => {
+  test('[ASVS v5.0.0-8.2.2] J-T26 ⑧ AZ-T2 남의 회차와 정산서는 없는 것과 같은 404이고 보안 로그만 다르다', async () => {
     const s = await eventStatement();
     const stranger = randomUUID();
     const answers = await Promise.all(

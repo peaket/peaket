@@ -611,7 +611,7 @@ const createCase = (who: Record<string, string>, clusterId: string, reasonCatego
   send('POST', '/v1/ops/fraud-cases', who, { idem: randomUUID(), body: { clusterId, reasonCategory } });
 
 describe('F-04-12 조사 HTTP', () => {
-  test('FX-T16 ② [ASVS v5.0.0-8.2.1] 지정 없는 commander·cs_lead는 조사 경로 전부가 403 investigator-required이고 접속기록에 남는다', async () => {
+  test('FX-T16 ② AZ-T15 ② [ASVS v5.0.0-8.2.1] 지정 없는 commander·cs_lead는 조사 경로 전부가 403 investigator-required이고 접속기록에 남는다', async () => {
     const commander = identity.ops('commander');
     admin.seed({ adminAccountId: commander['x-user-id']!, role: 'commander', designations: [] });
     const csLead = identity.ops('cs_lead');
@@ -641,7 +641,7 @@ describe('F-04-12 조사 HTTP', () => {
     }
   });
 
-  test('FX-T16 ④ [ASVS v5.0.0-8.3.3] 지정된 cs_lead는 조사 경로를 쓰고 지정을 거두면 다음 요청부터 403이다', async () => {
+  test('FX-T16 ④ I-T66 ⑧ [ASVS v5.0.0-8.3.3] 지정된 cs_lead는 조사 경로를 쓰고 지정을 거두면 다음 요청부터 403이다', async () => {
     const who = investigator(['FRAUD_INVESTIGATOR'], 'cs_lead');
     const before = admin.calls.filter((c) => c.startsWith(`designations:${who['x-user-id']}`)).length;
     const ok = await send('GET', `/v1/ops/events/${EVENT}/fraud-overview`, who);
@@ -1474,7 +1474,7 @@ describe('F-04-12 조사 HTTP', () => {
     expect(json(r).summary).toMatchObject({ clusterCount: 0, caseCount: 0 });
   });
 
-  test('IR-01 SCR-071 연결 그래프와 IP 원문 열기는 사유·접속기록·no-store를 지킨다', async () => {
+  test('IR-01 AZ-T15 ⑧ SCR-071 연결 그래프와 IP 원문 열기는 사유·접속기록·no-store를 지킨다', async () => {
     const who = investigator();
     const g = await send('GET', `/v1/ops/fraud-cases/${CASE_SEEDED}/graph`, who);
     expect(g.statusCode, g.payload).toBe(200);
@@ -1568,7 +1568,7 @@ describe('F-04-12 조사 HTTP', () => {
     }
   });
 
-  test('F04G ⑦ [ASVS v5.0.0-16.3.3] IP 원문 본문 경계·429·Retry-After·no-store·DENIED 감사와 성공 감사의 원문 IP 비노출', async () => {
+  test('F04G ⑦ AZ-T15 ⑧ [ASVS v5.0.0-16.3.3] IP 원문 본문 경계·429·Retry-After·no-store·DENIED 감사와 성공 감사의 원문 IP 비노출', async () => {
     const who = investigator();
     const post = (caseId: string, body: unknown) => send('POST', `/v1/ops/fraud-cases/${caseId}/ip-reveals`, who, { body });
     // 계약(openapi) 경계는 컨트롤러 앞에서 400 about:blank다: 0·51·중복·사유 4자·501자. 원천·한도는 부르지 않는다

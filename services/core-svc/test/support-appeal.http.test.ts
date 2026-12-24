@@ -273,7 +273,7 @@ describe('support 소명 제출', () => {
     expect(caseRequests.calls).toHaveLength(1);
   });
 
-  test('C-T70 ④ ops가 INVALID·EXPIRED를 주면 소명을 닫는다', async () => {
+  test('C-T70 ④ AZ-T15 ⑥ ops가 INVALID·EXPIRED를 주면 소명을 닫는다', async () => {
     const me = randomUUID();
     fraudCases.result = 'INVALID';
     const made = await submit(me, { kind: 'FRAUD_CASE', targetId: CASE, body: '대상이 아님' });
@@ -297,7 +297,7 @@ describe('support 소명 제출', () => {
     expect(listed.payload).not.toContain('password');
   });
 
-  test('C-T70 ④ GET /v1/fraud-appeal-requests는 자기 사본만 주고 사건의 다른 계정·점수·신호를 싣지 않는다', async () => {
+  test('C-T70 ④ AZ-T15 ⑩ GET /v1/fraud-appeal-requests는 자기 사본만 주고 사건의 다른 계정·점수·신호를 싣지 않는다', async () => {
     const me = randomUUID();
     const other = randomUUID();
     await views.set({ accountId: me, caseId: CASE, eventId: 'event-1', party: 'PAYER', reasonCategories: ['MACRO_BOT'], dueAt: iso(NOW_MS + 2 * DAY), lockedTicketIds: [T1], heldTicketIds: [], excludedTicketIds: [], lockActive: true, lockExpiresAt: iso(NOW_MS + 14 * DAY), state: 'OPEN', objectionDueAt: null, objectionState: 'NONE', objectionNote: null, actionResult: null, priorityPurchases: [], version: 3, updatedAtMs: NOW_MS });

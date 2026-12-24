@@ -145,7 +145,7 @@ describe('R-T32 부정 예매 사건 소명(ops)', () => {
     expect(x.copies.find((v) => v.accountId === A1)).toMatchObject({ party: 'PAYER', state: 'SUBMITTED', caseId: CASE, version: c!.version });
   });
 
-  test('R-T32 ② 소명 요청을 받지 않은 계정은 409 fraud-case-state이고 사건이 바뀌지 않는다', async () => {
+  test('R-T32 ② AZ-T15 ⑥ 소명 요청을 받지 않은 계정은 409 fraud-case-state이고 사건이 바뀌지 않는다', async () => {
     const x = await harness();
     await expect(x.actions.receiveObjection(CASE, { appealId: randomUUID(), accountId: B1, party: 'PAYER', submittedAt: iso(NOW) })).rejects.toMatchObject({ status: 409, type: 'fraud-case-state' });
     expect((await x.store.getCase(CASE))!.members[0]).toMatchObject({ appealResult: 'NOT_REQUESTED' });

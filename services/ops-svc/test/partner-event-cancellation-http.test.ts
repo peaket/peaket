@@ -82,7 +82,7 @@ describe('/v1/partner/events/{eventId}/cancellation [BAT-420 GAT-110 P]', () => 
     expect(json(status)).toMatchObject({ eventId, status: 'REQUESTED' });
   });
 
-  test('R-T36 ③ [ASVS v5.0.0-8.2.2] 다른 파트너 회차와 판매 승인 전 회차는 같은 404이고 core가 답하지 않으면 503이다(HTTP)', async () => {
+  test('R-T36 ③ AZ-T3 [ASVS v5.0.0-8.2.2] 다른 파트너 회차와 판매 승인 전 회차는 같은 404이고 core가 답하지 않으면 503이다(HTTP)', async () => {
     const admin = identity.partner(TENANT);
     const others = own(OTHER_TENANT);
     const unapproved = randomUUID();

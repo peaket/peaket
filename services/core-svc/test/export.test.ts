@@ -152,7 +152,7 @@ describe('I-T53·J-T26 예매자 명단', () => {
     expect(JSON.parse(r.payload)).toMatchObject({ type: 'https://peaket.example/problems/retention-ended' });
   });
 
-  test('J-T26 명단 보기는 가린 값만 주고 다른 테넌트는 404다', async () => {
+  test('J-T26 AZ-T2 명단 보기는 가린 값만 주고 다른 테넌트는 404다', async () => {
     const r = await svc.http.inject({ method: 'GET', url: `/v1/partner/events/${EVENT}/attendees`, headers: headers() });
     expect(r.statusCode).toBe(200);
     const body = JSON.parse(r.payload);

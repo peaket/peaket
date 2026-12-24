@@ -58,7 +58,7 @@ describe('파트너 웹훅 관리', () => {
     expect(() => checkWebhookUrl('https://partner.example.com/hook')).not.toThrow();
   });
 
-  test('N-T15 고치기는 If-Match가 필요하고 다른 테넌트는 404다', async () => {
+  test('N-T15 AZ-T3 고치기는 If-Match가 필요하고 다른 테넌트는 404다', async () => {
     const created = JSON.parse((await create()).payload);
     expect((await update(created.endpointId, { status: 'DISABLED' })).statusCode).toBe(428);
     expect((await update(created.endpointId, { status: 'DISABLED' }, '"9"')).statusCode).toBe(412);

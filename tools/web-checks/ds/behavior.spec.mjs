@@ -222,7 +222,20 @@ test.describe('FE-T18 접근 가능한 인증(3.3.8) 붙여넣기', () => {
     });
   }
 
-  test('FE-T18 비밀번호 칸은 붙여넣기를 막지 않고 autocomplete가 current-password다', async ({ page }) => {
+  test('FE-T18 [ASVS v5.0.0-6.2.6] 비밀번호 칸은 처음에 가려져 있고, 보기 버튼으로 글자를 보였다가 다시 가린다', async ({ page }) => {
+    await openStory(page, 'cmp-006-passwordfield--paste');
+    const input = page.getByLabel('비밀번호', { exact: true });
+    const toggle = page.getByRole('button', { name: '비밀번호 보기' });
+    await expect(input).toHaveAttribute('type', 'password');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'false');
+    await toggle.click();
+    await expect(input).toHaveAttribute('type', 'text');
+    await expect(toggle).toHaveAttribute('aria-pressed', 'true');
+    await toggle.click();
+    await expect(input).toHaveAttribute('type', 'password');
+  });
+
+  test('FE-T18 [ASVS v5.0.0-6.2.7] 비밀번호 칸은 붙여넣기를 막지 않고 autocomplete가 current-password다', async ({ page }) => {
     await openStory(page, 'cmp-006-passwordfield--paste');
     const input = page.getByLabel('비밀번호', { exact: true });
     await expect(input).toHaveAttribute('autocomplete', 'current-password');

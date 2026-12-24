@@ -127,7 +127,7 @@ describe('우선 구매 권리 Valkey [GAT-135]', () => {
     await expect(admit(eventId, i.grantId)).rejects.toMatchObject({ code: 'PRIORITY_GRANT_NOT_FOUND' });
   });
 
-  test('없는 권리·남의 계정·WITHDRAWN·만료·다른 권리 ID는 모두 404 PRIORITY_GRANT_NOT_FOUND다', async () => {
+  test('AZ-T15 ⑥ 없는 권리·남의 계정·WITHDRAWN·만료·다른 권리 ID는 모두 404 PRIORITY_GRANT_NOT_FOUND다', async () => {
     const eventId = newEvent();
     const now = Date.now();
     await writeSchedule(eventId, openSchedule(now));

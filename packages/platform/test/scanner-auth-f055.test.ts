@@ -269,7 +269,7 @@ describe('O-T37 ⑨ 스캐너 인증 거절 이유 이름표(offline-gate §6.1 
     expect(b.rejections).toEqual(['jti']);
   });
 
-  test('O-T37 ⑨ 증명 없음·토큰·세션·역할·미등록·폐기·판정 불가는 각각 정본 응답과 이름표 하나다 [ASVS v5.0.0-16.3.4]', async () => {
+  test('O-T37 ⑨ 증명 없음·토큰·세션·역할·미등록·폐기·판정 불가는 각각 정본 응답과 이름표 하나다 [ASVS v5.0.0-16.3.2] [ASVS v5.0.0-16.3.4]', async () => {
     const b = await boot();
     const once = async (headers: Record<string, string>, path?: string) => {
       b.rejections.length = 0;
@@ -419,7 +419,7 @@ describe('DPoP 경계(offline-gate §6.1 iat ±5분·jti 10분, O-T37 ②③④�
 });
 
 describe('세션 5초 캐시 경계(offline-gate §6.2, ADR-0051 결정 4, O-T21 ①)', () => {
-  test('O-T21 ① 해제 전 판정 뒤 4,999ms는 같은 답으로 통과하고, 5,000ms가 되는 요청부터 다시 물어 401 invalid_token이다 [ASVS v5.0.0-7.2.1]', async () => {
+  test('O-T21 ① 해제 전 판정 뒤 4,999ms는 같은 답으로 통과하고, 5,000ms가 되는 요청부터 다시 물어 401 invalid_token이다 [ASVS v5.0.0-7.2.1] [ASVS v5.0.0-8.3.2]', async () => {
     const b = await boot();
     expect((await b.get(staffHeaders(await proofOf(b.key), b.key.jkt))).statusCode).toBe(200);
     expect(b.sessions.calls).toBe(1);

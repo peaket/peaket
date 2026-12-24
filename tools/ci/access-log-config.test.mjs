@@ -93,7 +93,7 @@ test('F-01-8 읽을 파일이 없거나 규칙 파일이 0개면 2이고 막음 
   assert.equal(bad.status, 2);
 });
 
-test('V-T21 법정 갈래는 읽은 위치·처음부터 읽기·회전 파일·디스크 큐·끝없는 재시도를 지킨다', () => {
+test('V-T21 I-T17 법정 갈래는 읽은 위치·처음부터 읽기·회전 파일·디스크 큐·끝없는 재시도를 지킨다', () => {
   expectBlocked((r) => set(r, 'deploy/platform/observability/collector/access-log.yaml', 'start_at: beginning\n    include_file_path: true\n    include_file_name: false\n    storage: file_storage/access-legal\n    compression: auto', 'start_at: end\n    include_file_path: true\n    include_file_name: false\n    storage: file_storage/access-legal\n    compression: auto'), 'envoy-legal');
   expectBlocked((r) => set(r, 'deploy/platform/observability/collector/access-log.yaml', 'storage: file_storage/access-legal\n    compression: auto', 'storage: file_storage/access-investigation\n    compression: auto'), 'storage');
   expectBlocked((r) => set(r, 'deploy/platform/observability/collector/access-log.yaml', 'compression: auto', 'compression: gzip'), 'compression');
@@ -110,7 +110,7 @@ test('V-T22 [ASVS v5.0.0-16.3.1] [ASVS v5.0.0-16.3.2] 법정·조사 갈래는 f
   expectBlocked((r) => set(r, 'services/identity-svc/src/modules/session/legal-access-log.ts', 'seq', 'sequence'), 'seq');
 });
 
-test('V-T23 하루 사본은 03:30 앵커·04:00 내보내기·06:00 지연·Parquet·Object Lock·3개월+7일을 지킨다', () => {
+test('V-T23 I-T17 하루 사본은 03:30 앵커·04:00 내보내기·06:00 지연·Parquet·Object Lock·3개월+7일을 지킨다', () => {
   const jobs = 'deploy/platform/observability/access-log/jobs.yaml';
   expectBlocked((r) => set(r, jobs, 'schedule: "30 3 * * *"', 'schedule: "0 3 * * *"'), 'anchor');
   expectBlocked((r) => set(r, jobs, 'schedule: "0 4 * * *"', 'schedule: "0 5 * * *"'), 'copy');

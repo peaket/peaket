@@ -203,7 +203,7 @@ test('KV-05 파드 기준: 자원·PSS Restricted·latest·hostPath·PEAKET_ENV�
   }
 });
 
-test('KV-05 데모 전용 이미지는 스테이징·운영에서만 거부하고, 데모 정책에는 그 검사가 없다', () => {
+test('KV-05 [ASVS v5.0.0-15.2.3] 데모 전용 이미지는 스테이징·운영에서만 거부하고, 데모 정책에는 그 검사가 없다', () => {
   for (const env of ENVS) {
     const e = expressions(byName(load(env), POLICY_NAMES.pod).spec);
     if (env === 'demo') {

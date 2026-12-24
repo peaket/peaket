@@ -81,6 +81,23 @@ describe('TEST-06 BOOKER_EXPORT 재인증 부정 경로', () => {
     expect(await status(verify(await sign(admin, { typ: 'at+jwt' })))).toBe('403:reauth-required');
   });
 
+  test('AZ-T11 정산 계좌용 재인증 토큰·다른 세션에서 받은 토큰·두 번 쓴 토큰으로는 명단을 내려받지 못한다(모두 403 reauth-required)', async () => {
+    const used = new Set<string>();
+    const once = new JwksBookersReauth({
+      jwksUrl: `${ISS}/internal/jwks/admin.json`,
+      issuer: ISS,
+      clock,
+      jti: { claim: async (jti) => !used.has(jti) && !!used.add(jti) },
+      fetch: (async () => new Response(JSON.stringify(jwks), { status: 200, headers: { 'content-type': 'application/json' } })) as typeof fetch,
+    });
+    const run = (token: string, sessionId = 's-1') => status(once.verify(token, { sessionId, promoterId: TENANT }));
+    expect(await run(sign(admin, { act: 'PAYOUT_ACCOUNT' }))).toBe('403:reauth-required');
+    expect(await run(sign(admin), 's-2')).toBe('403:reauth-required');
+    const token = sign(admin);
+    expect(await run(token)).toBe('OK');
+    expect(await run(token)).toBe('403:reauth-required');
+  });
+
   test('모르는 kid·빈 토큰·미조립 어댑터는 403이다', async () => {
     expect(await status(verify(await sign(unknown)))).toBe('403:reauth-required');
     expect(await status(verify(undefined))).toBe('403:reauth-required');

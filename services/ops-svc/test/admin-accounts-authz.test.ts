@@ -184,7 +184,7 @@ describe('관리 계정 REST 권한(AZ-T14)', () => {
     expect(admin.callsOf('terminateSessions')).toBe(calls + 2);
   });
 
-  test('B14 [ASVS v5.0.0-8.2.1] commander 역할 변경은 202 승인 업무이고 요청자 본인 승인은 403, 다른 commander가 act=APPROVAL·패스키로 승인하면 identity ChangeAdminRole(approval_id)과 감사 SUCCEEDED가 남는다', async () => {
+  test('B14 I-T60 ⑦ [ASVS v5.0.0-8.2.1] commander 역할 변경은 202 승인 업무이고 요청자 본인 승인은 403, 다른 commander가 act=APPROVAL·패스키로 승인하면 identity ChangeAdminRole(approval_id)과 감사 SUCCEEDED가 남는다', async () => {
     const requester = identity.ops('commander');
     const approver = identity.ops('commander');
     admin.actor(requester['x-user-id']!, 'commander');

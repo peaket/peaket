@@ -192,7 +192,7 @@ describe('F-07-2 주문 내역 받는 층', () => {
     }
   });
 
-  test('ORD-HIST ② 상세는 내 주문만 답하고, 남의 주문·없는 주문은 같은 404다', async () => {
+  test('ORD-HIST ② AZ-T6 상세는 내 주문만 답하고, 남의 주문·없는 주문은 같은 404다', async () => {
     reads.rows = [orderOf(), orderOf({ orderId: ORDER_B, accountId: OTHER })];
     const mine = await get(`/v1/orders/${ORDER_A}`);
     expect(mine.statusCode).toBe(200);
@@ -226,7 +226,7 @@ describe('F-07-2 주문 내역 받는 층', () => {
     expect(Object.keys(JSON.parse(others.payload) as Record<string, unknown>)).not.toContain('orderId');
   });
 
-  test('ORD-HIST ② 대표 계정은 흡수 계정 주문을 목록·상세에서 보고, 묶음 밖은 404다(IR-02)', async () => {
+  test('ORD-HIST ② AZ-T6 대표 계정은 흡수 계정 주문을 목록·상세에서 보고, 묶음 밖은 404다(IR-02)', async () => {
     merged.ids.set(ACCOUNT, [ACCOUNT, ABSORBED]);
     reads.rows = [
       orderOf({ orderId: ORDER_A, accountId: ACCOUNT, createdAt: new Date('2026-10-14T03:00:00.000Z') }),

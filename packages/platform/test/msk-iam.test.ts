@@ -104,7 +104,7 @@ describe('Kafka 공용 설정 함수의 MSK IAM(SASL_SSL·OAUTHBEARER)', () => {
   const base = { brokers: ['b-1.msk:9098'], clientId: 'purchase-svc-prod-pod-1' };
   const tokenProvider = async () => ({ value: 't', lifetime: Date.now() + 60_000, principal: 'purchase-svc-prod' });
 
-  test('ST_T14_생산자와소비자는_MSK_IAM이면_TLS와_OAUTHBEARER_토큰함수를싣는다', () => {
+  test('ST_T14_[ASVS v5.0.0-12.3.1]_생산자와소비자는_MSK_IAM이면_TLS와_OAUTHBEARER_토큰함수를싣는다', () => {
     const p = kafkaProducerConfig({ ...base, kind: 'default', auth: { mechanism: 'msk-iam', tokenProvider } });
     const c = kafkaConsumerConfig({ ...base, groupId: 'g', auth: { mechanism: 'msk-iam', tokenProvider } });
     for (const x of [p, c]) {

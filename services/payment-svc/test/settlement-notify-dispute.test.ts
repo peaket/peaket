@@ -519,7 +519,7 @@ describe('J-T35 ⑧ 상품 정산서 일꾼', () => {
 });
 
 describe('J-T10 테넌트 격리', () => {
-  test('[ASVS v5.0.0-8.2.1] J-T10 파트너 B가 A의 정산서 ID로 이의하면 없는 ID와 같은 404이고 settlement_authz_denied 한 줄을 남긴다', async () => {
+  test('[ASVS v5.0.0-8.2.1] J-T10 AZ-T3 파트너 B가 A의 정산서 ID로 이의하면 없는 ID와 같은 404이고 settlement_authz_denied 한 줄을 남긴다', async () => {
     const f = await open();
     const a = await notified(f);
     const b = randomUUID();

@@ -31,7 +31,7 @@ describe('클러스터 연결 설정', () => {
 });
 
 describe('클러스터 인증과 TLS', () => {
-  test('찾아낸노드연결도_시작주소의사용자·비밀번호·TLS를쓴다_defaults에넣는다', () => {
+  test('[ASVS v5.0.0-12.3.1] 찾아낸노드연결도_시작주소의사용자·비밀번호·TLS를쓴다_defaults에넣는다', () => {
     const o = redisClusterOptions(['rediss://queue-user:s3cret@a:6379', 'rediss://queue-user:s3cret@b:6379']);
     expect(o.defaults?.username).toBe('queue-user');
     expect(o.defaults?.password).toBe('s3cret');

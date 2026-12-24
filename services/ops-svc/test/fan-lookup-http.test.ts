@@ -258,7 +258,7 @@ describe('F-06-5 ② 찾기 [ASVS v5.0.0-2.2.1]', () => {
 });
 
 describe('F-06-5 ③ 계정 요약의 가림 [ASVS v5.0.0-8.1.1]', () => {
-  test('F-06-5 ③ 이름·전화·이메일은 서버가 가린 값만 싣고 본인확인·로그인 수단·병합 이력·예매 제한·본인 확인 건을 함께 준다 [ASVS v5.0.0-8.1.1]', async () => {
+  test('F-06-5 ③ AZ-T8 이름·전화·이메일은 서버가 가린 값만 싣고 본인확인·로그인 수단·병합 이력·예매 제한·본인 확인 건을 함께 준다 [ASVS v5.0.0-8.1.1]', async () => {
     const r = await h.detail(h.as('cs_agent'), A);
     expect(r.status).toBe(200);
     expect(r.body).toMatchObject({

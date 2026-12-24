@@ -993,6 +993,21 @@ test('D-T42 ①② 저장소의 생성 파일이 지금 openapi와 원천으로 
   assert.equal(c.status, 0, `저장소에서 --check: ${c.stdout}${c.stderr}`);
 });
 
+test('AZ-T1 ① 허용 규칙(인증 종류 이름표)이 없는 시험용 경로를 다섯 게이트웨이 원천 각각에 더하면 생성기가 멈춰 그 경로가 나가지 않는다', () => {
+  for (const gw of GATEWAYS) {
+    const sources = JSON.parse(JSON.stringify(repoSources()));
+    const open = sourceRoute(gw, `${gw}-az-t1`, [{ prefixes: ['/v1/az-t1-test'], backend: 'core-svc' }]);
+    delete open.metadata.labels;
+    sources[gw].push(open);
+    const r = generateRoutes({ openapi: repoOpenapi(), sources });
+    assert.ok(r.problems.some((x) => x.includes(`${gw}-az-t1`) && x.includes('peaket.io/auth')), `${gw}: 이름표 없는 라우트를 받았다: ${r.problems.join(' / ')}`);
+    // 이름표만 공개로 달아도 계약에 없는 경로라 멈춘다
+    open.metadata.labels = { 'peaket.io/auth': 'public' };
+    const labelled = generateRoutes({ openapi: repoOpenapi(), sources });
+    assert.ok(labelled.problems.some((x) => x.includes('/v1/az-t1-test')), `${gw}: 계약에 없는 경로를 받았다: ${labelled.problems.join(' / ')}`);
+  }
+});
+
 test('[ASVS v5.0.0-3.5.3] 저장소의 생성 라우트에서 계약에 없는 경로·메서드 짝이 하나도 없고 계약 짝은 모두 있다(다섯 게이트웨이 각각)', () => {
   const disk = repoGenerated();
   const openapi = repoOpenapi();

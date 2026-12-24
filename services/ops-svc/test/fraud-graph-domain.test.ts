@@ -165,7 +165,7 @@ describe('F-04-15-graph-source 도메인', () => {
     }
   });
 
-  test('F04G ③ [ASVS v5.0.0-8.2.3] 같은 사건·값은 기존 nodeId를 재사용하고 새 점만 newId를 부른다', () => {
+  test('F04G ③ AZ-T15 ⑧ [ASVS v5.0.0-8.2.3] 같은 사건·값은 기존 nodeId를 재사용하고 새 점만 newId를 부른다', () => {
     const existingAccount = NODE(901);
     const existingDevice = NODE(902);
     const existingIp = NODE(903);

@@ -143,7 +143,7 @@ describe('공연 등록 정보 고치기', () => {
     expect(repo.productions.get(id)).toMatchObject({ title: '겨울 콘서트', version: 1 });
   });
 
-  test('[ASVS v5.0.0-8.2.2] 다른 테넌트의 공연과 없는 공연은 같은 404다', async () => {
+  test('AZ-T3 [ASVS v5.0.0-8.2.2] 다른 테넌트의 공연과 없는 공연은 같은 404다', async () => {
     const theirs = seed({ tenant: OTHER });
     const mine = await patch(theirs, { title: '남의 공연' });
     const missing = await patch(randomUUID(), { title: '없는 공연' });
@@ -155,7 +155,7 @@ describe('공연 등록 정보 고치기', () => {
     expect(repo.productions.get(theirs)?.title).toBe('겨울 콘서트');
   });
 
-  test('[ASVS v5.0.0-8.2.3] 계약 밖 칸·값은 400이다(판매자·상태 칸, 빈 본문, 길이·열거값·겹침)', async () => {
+  test('AZ-T8 [ASVS v5.0.0-8.2.3] 계약 밖 칸·값은 400이다(판매자·상태 칸, 빈 본문, 길이·열거값·겹침)', async () => {
     const id = seed();
     const bodies: unknown[] = [
       { promoterId: OTHER },

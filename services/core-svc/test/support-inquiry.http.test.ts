@@ -143,7 +143,7 @@ describe('R-T27 고객 문의', () => {
     expect((await list(me, '?limit=51')).statusCode).toBe(400);
   });
 
-  test('R-T27 ③ 본인 문의만 상세로 주고 남의 문의·없는 문의는 같은 404다', async () => {
+  test('R-T27 ③ AZ-T6 본인 문의만 상세로 주고 남의 문의·없는 문의는 같은 404다', async () => {
     const me = randomUUID();
     const other = randomUUID();
     const made = json(await create(me));

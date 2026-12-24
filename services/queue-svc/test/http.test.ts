@@ -84,7 +84,7 @@ describe('진입 경로', () => {
     expect({ status: r.statusCode, type: JSON.parse(r.payload).type }).toEqual({ status: 400, type: 'about:blank' });
   });
 
-  test('구매권한(ticket:buy)이나pid가없는팬은_403이다', async () => {
+  test('I-T7_구매권한(ticket:buy)이나pid가없는팬은_403이다', async () => {
     const id = await event({ openBatch: false });
     expect((await enter(id, entryBody(id), undefined, fan({ scope: '' }))).statusCode).toBe(403);
     const noPid = await enter(id, entryBody(id), undefined, fan({ pid: null }));

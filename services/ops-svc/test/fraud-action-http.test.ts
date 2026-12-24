@@ -884,7 +884,7 @@ describe('F-04-13 FRAUD_ACTION 조치·승인', () => {
     expect((await actionRequest(past.caseId, who, { fraudAction: 'RESTRICT', accountIds: [A(174)], reason: '과거', restrictionEndsAt: iso(NOW - HOUR) })).statusCode).toBe(422);
   });
 
-  test('FX-T12 56 [ASVS v5.0.0-2.1.2] FRAUD_ACTION 승인은 이유·요약 열람·범위 줄이기를 정본대로 검사한다', async () => {
+  test('FX-T12 56 AZ-T15 ⑨ [ASVS v5.0.0-2.1.2] FRAUD_ACTION 승인은 이유·요약 열람·범위 줄이기를 정본대로 검사한다', async () => {
     const who = investigator();
     const approver = commander();
     const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(120), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR }), memberOf(A(121), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });
@@ -903,15 +903,22 @@ describe('F-04-13 FRAUD_ACTION 조치·승인', () => {
     expect(locks.releases.some((r) => r.accountIds.includes(A(121)) && r.releaseReason === 'ACTION_CLOSED')).toBe(true);
   });
 
-  test('FX-T12 57 [ASVS v5.0.0-16.5.3] FRAUD_ACTION 승인은 요청자·가명정보 취급자·지정 거둔 commander를 403으로 막는다', async () => {
+  test('FX-T12 57 AZ-T15 ②③ [ASVS v5.0.0-16.5.3] FRAUD_ACTION 승인은 요청자·가명정보 취급자·지정 거둔 commander를 403으로 막는다', async () => {
     const who = investigator();
     const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(130), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });
     const created = await actionRequest(c.caseId, who, { fraudAction: 'RESTRICT', accountIds: [A(130)], reason: '봇' });
     const approvalId = String(json(created).approvalId);
     expect((await approve(approvalId, who, { reason: '내가' })).statusCode).toBe(403);
     const pseudo = commander(['PSEUDONYM_HANDLER']);
-    await getApproval(approvalId, pseudo);
-    expect((await approve(approvalId, pseudo, { reason: '근거' })).statusCode).toBe(403);
+    // 지정 없는 cs_lead와 가명정보 취급자 commander에게 상세는 없는 업무와 같은 404다(AZ-T15 ②)
+    expect((await getApproval(approvalId, pseudo)).statusCode).toBe(404);
+    const plainLead = identity.ops('cs_lead');
+    admin.seed({ adminAccountId: plainLead['x-user-id']!, role: 'cs_lead', designations: [] });
+    expect((await getApproval(approvalId, plainLead)).statusCode).toBe(404);
+    expect((await approve(approvalId, plainLead, { reason: '근거' })).statusCode).toBe(403);
+    const ineligible = await approve(approvalId, pseudo, { reason: '근거' });
+    expect(ineligible.statusCode).toBe(403);
+    expect(ineligible.payload).toContain('fraud-approver-ineligible');
     const revoked = commander();
     admin.revoked.set(revoked['x-user-id']!, [{ kind: 'PSEUDONYM_HANDLER', revokedAtMs: NOW - 10 * DAY }]);
     await getApproval(approvalId, revoked);

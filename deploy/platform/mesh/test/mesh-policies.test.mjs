@@ -714,7 +714,7 @@ test('MS-02 D-T36 ② 정적 업무 gRPC 포트: 노드 프록시 정책의 주�
 
 // ===================== MS-03 D-T36 ③ =====================
 
-test('MS-03 D-T36 ③ 정적 웹 앱 서버 → identity-svc: SessionService 메서드마다 웨이포인트가 받는 주체는 web뿐이고, 메시 없는 identity-svc 업무 gRPC는 web(네임스페이스 web·라벨)을 받는다', () => {
+test('MS-03 D-T36 ③ I-T15 ① 정적 웹 앱 서버 → identity-svc: SessionService 메서드마다 웨이포인트가 받는 주체는 web뿐이고, 메시 없는 identity-svc 업무 gRPC는 web(네임스페이스 web·라벨)을 받는다', () => {
   const mesh = meshObjects();
   const p = protos().get('peaket.identity.v1.SessionService');
   assert.ok(p && p.methods.length >= 6, 'proto에 SessionService 메서드가 없다');
@@ -726,6 +726,22 @@ test('MS-03 D-T36 ③ 정적 웹 앱 서버 → identity-svc: SessionService 메
   assert.equal(meshlessAllows(meshless, 'identity-svc', 50051, IDENTITY.web), true, 'meshless identity-svc 업무 gRPC에 web이 닿지 못한다');
   // web 라벨을 단 다른 네임스페이스 파드는 닿지 않는다
   assert.equal(meshlessAllows(meshless, 'identity-svc', 50051, { namespace: 'core', podLabels: serviceLabels('web') }), false, 'core 네임스페이스의 web 라벨 파드가 닿는다');
+});
+
+test('I-T56 ⑤ I-T67 ② I-T68 ⑦ 정적 identity 업무 gRPC: 본인확인 재통과 조회·조사 연결 값 조회·대조값 보관은 정본의 부르는 쪽 하나만 받고 그 밖의 신원은 웨이포인트가 막는다', () => {
+  const mesh = meshObjects();
+  const ONLY = {
+    'peaket.identity.v1.ReverificationCheckService/CheckReverification': 'queue-svc',
+    'peaket.identity.v1.InvestigationRefService/BatchGetInvestigationRefs': 'inv-ingest',
+    'peaket.identity.v1.RestrictedCiHoldService/SetRestrictedCiHold': 'ops-svc',
+  };
+  for (const [method, caller] of Object.entries(ONLY)) {
+    const [svc, name] = method.split('/');
+    assert.ok(protos().get(svc)?.methods.includes(name), `proto에 ${method}가 없다`);
+    const allowed = waypointAllowed(mesh, 'identity-svc', `/${method}`);
+    assert.deepEqual(sorted(allowed), [principalOf(caller)], method);
+    for (const other of ['ops-svc', 'trust-svc', 'web', 'purchase-svc'].filter((n) => n !== caller)) assert.ok(!allowed.has(principalOf(other)), `${method}를 ${other}가 부른다`);
+  }
 });
 
 // ===================== MS-04·05 D-T36 ④⑤ =====================
@@ -857,7 +873,7 @@ test('MS-08 proto 대조: ControlReceiver를 뺀 proto 서비스는 모두 정�
   for (const w of WORKLOADS) for (const m of control.methods) assert.equal(waypointAllowed(mesh, w, `/${CONTROL_SERVICE}/${m}`).size, 0, `${w} 웨이포인트에 ${CONTROL_SERVICE}/${m} 경로`);
 });
 
-test('MS-09 부르는 쪽 표 대조: proto 메서드마다 웨이포인트가 받는 주체가 정본 표(서비스·메서드 → 부르는 쪽)와 같다(TicketService/ListTickets는 아무도 없음(FIX-wallet-tickets), IssueTickets에 web 없음, VoidTickets는 purchase-svc·ops-svc, 배상 송금은 RequestCompensationTransfer만 purchase-svc이고 GetCompensationTransfer는 아무도 없음)', () => {
+test('MS-09 [ASVS v5.0.0-13.1.1] 부르는 쪽 표 대조: proto 메서드마다 웨이포인트가 받는 주체가 정본 표(서비스·메서드 → 부르는 쪽)와 같다(TicketService/ListTickets는 아무도 없음(FIX-wallet-tickets), IssueTickets에 web 없음, VoidTickets는 purchase-svc·ops-svc, 배상 송금은 RequestCompensationTransfer만 purchase-svc이고 GetCompensationTransfer는 아무도 없음)', () => {
   const mesh = meshObjects();
   const table = methodTable();
   assert.ok(table.size > 80, `정본 표가 너무 작다(${table.size})`);
@@ -1018,7 +1034,7 @@ test('MS-11 배포 값: deploy/workloads/*/values.yaml의 PEAKET_*_GRPC_URL은 �
 
 // ===================== MS-12·13·14·15 메시 바탕 =====================
 
-test('MS-12 RV-03 STRICT: deploy/ 아래(YAML·템플릿·JSON) 주석 밖에 PeerAuthentication이 나오는 파일은 peer-authentication.yaml 하나이고 그 안은 istio-system의 default 하나(mode STRICT, 고르개·portLevelMtls 없음)다. mode PERMISSIVE·DISABLE·UNSET은 어느 꼴(줄 끝 주석·흐름 꼴·JSON)로도 없다', () => {
+test('MS-12 RV-03 [ASVS v5.0.0-12.3.3] [ASVS v5.0.0-13.2.1] STRICT: deploy/ 아래(YAML·템플릿·JSON) 주석 밖에 PeerAuthentication이 나오는 파일은 peer-authentication.yaml 하나이고 그 안은 istio-system의 default 하나(mode STRICT, 고르개·portLevelMtls 없음)다. mode PERMISSIVE·DISABLE·UNSET은 어느 꼴(줄 끝 주석·흐름 꼴·JSON)로도 없다', () => {
   const files = deployTexts();
   assert.ok(files.length > 10, 'deploy/ 아래 매니페스트를 읽지 못했다');
   // 줄 모양(kind: 앞뒤 고정)에 기대지 않는다: 줄 끝 주석 꼴 'kind: PeerAuthentication # 메모', 흐름 꼴 '{ kind: PeerAuthentication, … }', JSON도 센다(리뷰 RV-03)
@@ -1078,7 +1094,7 @@ test('MS-13 V13 V14 최소 TLS 1.3: istiod 값이 정확히 meshConfig.trustDoma
   }
 });
 
-test('MS-14 V17 V18 cacerts: ExternalSecret이 istio-system에 Secret cacerts를 키 넷으로 만들고(ClusterSecretStore aws-secrets-manager, 경로는 자리 표시 그대로 peaket/<환경>/mesh/cacerts), deploy/ 아래 그 경로를 읽는 것은 이것 하나이며, 메시 폴더 어디에도 kind: Secret·stringData·PEM 글이 없다', () => {
+test('MS-14 V17 V18 [ASVS v5.0.0-12.3.4] cacerts: ExternalSecret이 istio-system에 Secret cacerts를 키 넷으로 만들고(ClusterSecretStore aws-secrets-manager, 경로는 자리 표시 그대로 peaket/<환경>/mesh/cacerts), deploy/ 아래 그 경로를 읽는 것은 이것 하나이며, 메시 폴더 어디에도 kind: Secret·stringData·PEM 글이 없다', () => {
   const objs = objectsOf(CACERTS);
   assert.equal(objs.length, 1, 'cacerts.yaml의 객체는 ExternalSecret 하나');
   const [es] = objs;

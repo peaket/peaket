@@ -502,7 +502,7 @@ test('D-T37 ④ 접근 로그는 허용 판정을 버리고 쿼리 문자열을 
   assert.equal(plan.logging?.destination, 's3');
 });
 
-test('D-T37 ⑤ 규칙 순서는 관제 허용 IP → IP 평판 → 기본 규칙 → IP 속도 제한 → Bot Control이다', () => {
+test('D-T37 ⑤ I-T13 규칙 순서는 관제 허용 IP → IP 평판 → 기본 규칙 → IP 속도 제한 → Bot Control이다', () => {
   const plan = realPlan('cloudfront-waf', 'edge-plan.json');
   for (const acl of plan.webAcls) {
     const ids = acl.rules.map((r) => r.id);

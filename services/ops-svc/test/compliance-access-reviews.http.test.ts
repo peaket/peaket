@@ -115,7 +115,7 @@ describe('/v1/ops/compliance/access-reviews', () => {
     }
   });
 
-  test('C-T24 ③ 본인 기록의 종결은 403이고, 시연 데이터(demoMode)에서만 자기 점검(시연)으로 허용한다', async () => {
+  test('C-T24 ③ AZ-T12 본인 기록의 종결은 403이고, 시연 데이터(demoMode)에서만 자기 점검(시연)으로 허용한다', async () => {
     await harness();
     const denied = await post(`/v1/ops/compliance/access-findings/${selfFindingId}/resolution`, commander, { reason: '내 기록 소명', action: 'NONE' });
     expect(denied.statusCode).toBe(403);

@@ -109,7 +109,7 @@ describe('파트너 상품', () => {
     expect(JSON.parse(invalid.payload).type).toContain('product-ticket-link-invalid');
   });
 
-  test('다른 테넌트 상품은 404이고, If-Match가 없거나 다르면 428·412다', async () => {
+  test('AZ-T2 다른 테넌트 상품은 404이고, If-Match가 없거나 다르면 428·412다', async () => {
     const created = await create();
     const p = JSON.parse(created.payload);
     expect((await get(p.productId, OTHER)).statusCode).toBe(404);

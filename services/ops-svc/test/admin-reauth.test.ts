@@ -70,7 +70,7 @@ const invitedAudit = () => auditOf('ADMIN_ACCOUNT_INVITED');
 const INVITE = { email: 'new@stella.example', displayName: '새 담당자', role: 'partner_admin', promoterId: '0194b045-0000-7000-8000-00000000f001' };
 
 describe('관리 계정 쓰기의 재인증(I-T53 ②③)', () => {
-  test('I-T53 ② [ASVS v5.0.0-7.5.1] [ASVS v5.0.0-9.2.2] 비밀번호·TOTP만 거친 토큰(factors에 passkey 없음)이면 403 reauth-required이고 identity 쓰기·감사 기록이 0이다', async () => {
+  test('I-T53 ② I-T59 ⑤ [ASVS v5.0.0-7.5.1] [ASVS v5.0.0-9.2.2] 비밀번호·TOTP만 거친 토큰(factors에 passkey 없음)이면 403 reauth-required이고 identity 쓰기·감사 기록이 0이다', async () => {
     const op = identity.ops('operator');
     const weak = token(op, { factors: ['password', 'totp'] });
     const before = { invite: admin.callsOf('invite'), audit: invitedAudit().length };

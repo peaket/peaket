@@ -493,7 +493,7 @@ describe('SCR-023 파트너 굿즈 주문', () => {
     expect(byAdmin!.eventKey).not.toBe(byMember!.eventKey);
   });
 
-  test('[ASVS v5.0.0-8.2.2] ⑩ 남의 주문, 없는 주문, 볼 배송지가 없는 주문은 똑같은 404이고 기록하지 않는다', async () => {
+  test('[ASVS v5.0.0-8.2.2] ⑩ AZ-T2 남의 주문, 없는 주문, 볼 배송지가 없는 주문은 똑같은 404이고 기록하지 않는다', async () => {
     const t = tenant();
     const other = tenant();
     const cases: [string, string][] = [

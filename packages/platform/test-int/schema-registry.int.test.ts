@@ -41,7 +41,7 @@ test('ST-T16 ① 실제 연결 거부(닫힌 레지스트리)는 SchemaUnavailab
   expect(state.requests).toEqual(['/schemas/ids/7']);
 });
 
-test('OPS-150 ⑩ 자체 서명 인증서 서버는 받아들이지 않고 다시 시도할 장애다(운영 https, 서버에 요청이 닿지 않는다)', async () => {
+test('OPS-150 ⑩ [ASVS v5.0.0-12.3.2] 자체 서명 인증서 서버는 받아들이지 않고 다시 시도할 장애다(운영 https, 서버에 요청이 닿지 않는다)', async () => {
   const state = registryState({ 7: SCHEMA });
   const srv = await startRegistryServer(state, { tls: true });
   servers.push(srv);

@@ -74,7 +74,7 @@ test('[ASVS v5.0.0-3.4.3] 묶음 E·F는 B에 정본 글 상자가 적은 출처
   assert.deepEqual(Object.keys(CSP_ADDITIONS).sort(), ['E', 'F']);
 });
 
-test('[ASVS v5.0.0-3.4.6] 모든 묶음에 object-src·base-uri none과 frame-ancestors none이 있다', () => {
+test('[ASVS v5.0.0-3.4.6] [ASVS v5.0.0-3.7.1] 모든 묶음에 object-src·base-uri none과 frame-ancestors none이 있다', () => {
   for (const b of [...Object.keys(CSP), 'E', 'F']) {
     const p = asWritten(b);
     for (const d of ["object-src 'none'", "base-uri 'none'", "frame-ancestors 'none'"]) assert.ok(p.includes(d), `${b}: ${d}`);
