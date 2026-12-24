@@ -21,7 +21,7 @@ export class SignupError extends Error {
 /** 계약 SignupCompletionInput을 통과한 값 */
 export interface SignupInput {
   ageOver14: true;
-  consents: { terms: true; privacy: true; marketing: boolean; phone: boolean };
+  consents: { terms: true; privacy: true; marketing: boolean; marketingUse?: boolean; phone: boolean };
   nickname: string;
   phone?: string;
 }
@@ -69,6 +69,7 @@ export class CompleteSignup {
       const consents = [consent('TERMS'), consent('PRIVACY_REQUIRED')];
       if (i.input.consents.phone) consents.push(consent('PRIVACY_PHONE'));
       if (i.input.consents.marketing) consents.push(consent('MARKETING', MARKETING_CHANNELS));
+      if (i.input.consents.marketingUse) consents.push(consent('MARKETING_USE'));
       await tx.completeSignup({ accountId, nickname, nicknameKey: key, phone: i.input.consents.phone ? (i.input.phone ?? null) : null, memberCode: await newMemberCode(tx), consents, now });
     });
     this.signals.signupCompleted(i.input.consents.marketing);

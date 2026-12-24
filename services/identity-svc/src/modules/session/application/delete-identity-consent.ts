@@ -5,7 +5,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
 import { SESSION_STORE, type SessionStore } from '../domain/ports.js';
-import { isOptionalConsentKind } from '../domain/profile.js';
+import { isWithdrawableConsentKind } from '../domain/profile.js';
 import { ConsentError } from './consent-error.js';
 import { requireLiveSession } from './get-account-summary.js';
 
@@ -18,7 +18,7 @@ export class DeleteIdentityConsent {
 
   /** @throws AccountError SESSION_ENDED @throws ConsentError KIND_NOT_ALLOWED */
   async run(i: { accountId: string; sessionId: string; kind: string }): Promise<void> {
-    if (!isOptionalConsentKind(i.kind)) throw new ConsentError('KIND_NOT_ALLOWED');
+    if (!isWithdrawableConsentKind(i.kind)) throw new ConsentError('KIND_NOT_ALLOWED');
     const kind = i.kind;
     const { accountId } = await requireLiveSession(this.store, this.clock, i);
     await this.store.transaction(async (tx) => {

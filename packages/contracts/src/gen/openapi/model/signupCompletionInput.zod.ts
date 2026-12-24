@@ -11,6 +11,7 @@
  */
 import * as zod from 'zod';
 
+export const signupCompletionInputConsentsMarketingUseDefault = false;
 export const signupCompletionInputNicknameMax = 64;
 
 export const signupCompletionInputPhoneRegExp = new RegExp('^(010[0-9]{8}|01[16789][0-9]{7,8})$');
@@ -19,8 +20,9 @@ export const SignupCompletionInput = zod.object({
   "ageOver14": zod.literal(true).describe('만 14세 이상 자기 확인(생년월일은 받지 않는다, ADR-0062)'),
   "consents": zod.object({
   "terms": zod.literal(true).describe('이용약관(TERMS)'),
-  "privacy": zod.literal(true).describe('개인정보 수집·이용(PRIVACY_REQUIRED)'),
-  "marketing": zod.boolean().describe('마케팅 알림(MARKETING, 선택)'),
+  "privacy": zod.literal(true).describe('가입 계약에 필요한 개인정보 처리를 알렸다(PRIVACY_REQUIRED). 동의가 아니라 고지 기록이다(ADR-0550)'),
+  "marketing": zod.boolean().describe('광고성 정보 수신 동의(MARKETING, 선택)'),
+  "marketingUse": zod.boolean().default(signupCompletionInputConsentsMarketingUseDefault).describe('개인정보의 홍보 이용 동의(MARKETING_USE, 선택, ADR-0550). 광고는 MARKETING과 둘 다 있을 때만 보낸다'),
   "phone": zod.boolean().describe('휴대폰 번호 수집(PRIVACY_PHONE, 선택)')
 }).strict(),
   "nickname": zod.string().min(1).max(signupCompletionInputNicknameMax).describe('닉네임(규칙은 ADR-0203 결정 2, 서버가 다시 본다)'),

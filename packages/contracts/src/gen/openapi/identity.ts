@@ -447,6 +447,7 @@ export const DeleteIdentitySessionResponse = zod.void()
  * FR-001, POL-023(추천 적용 2026-11-05, ADR-0203). 처음 로그인 때 만든 계정의 가입을 마친다. 고지 문안의 판과 동의 일시는 서버가 정해 consent에 남긴다(data.md). 마케팅 수신 채널은 docs/planning/03 §1.2의 기본값 [가정]. 휴대폰 번호는 휴대폰 번호 수집 동의가 있을 때만 받는다. 닉네임 규칙(ADR-0203 결정 2): NFC, 앞뒤 공백 제거, 문자소 2~12개, 글자·숫자·가운데 공백 한 칸·_·.·-만, 보이지 않는 글자(제로폭·변형 선택자·한글 채움 문자)는 받지 않음, 중복은 NFKC·대소문자 접기 키. 성공하면 새 팬 계정 요약. Cache-Control: no-store
  * @summary 가입 마무리(SCR-005): 만 14세 이상 확인·필수·선택 동의·닉네임·휴대폰 번호(선택)
  */
+export const createIdentitySignupCompletionBodyConsentsMarketingUseDefault = false;
 export const createIdentitySignupCompletionBodyNicknameMax = 64;
 
 export const createIdentitySignupCompletionBodyPhoneRegExp = new RegExp('^(010[0-9]{8}|01[16789][0-9]{7,8})$');
@@ -456,8 +457,9 @@ export const CreateIdentitySignupCompletionBody = zod.object({
   "ageOver14": zod.literal(true).describe('만 14세 이상 자기 확인(생년월일은 받지 않는다, ADR-0062)'),
   "consents": zod.object({
   "terms": zod.literal(true).describe('이용약관(TERMS)'),
-  "privacy": zod.literal(true).describe('개인정보 수집·이용(PRIVACY_REQUIRED)'),
-  "marketing": zod.boolean().describe('마케팅 알림(MARKETING, 선택)'),
+  "privacy": zod.literal(true).describe('가입 계약에 필요한 개인정보 처리를 알렸다(PRIVACY_REQUIRED). 동의가 아니라 고지 기록이다(ADR-0550)'),
+  "marketing": zod.boolean().describe('광고성 정보 수신 동의(MARKETING, 선택)'),
+  "marketingUse": zod.boolean().default(createIdentitySignupCompletionBodyConsentsMarketingUseDefault).describe('개인정보의 홍보 이용 동의(MARKETING_USE, 선택, ADR-0550). 광고는 MARKETING과 둘 다 있을 때만 보낸다'),
   "phone": zod.boolean().describe('휴대폰 번호 수집(PRIVACY_PHONE, 선택)')
 }).strict(),
   "nickname": zod.string().min(1).max(createIdentitySignupCompletionBodyNicknameMax).describe('닉네임(규칙은 ADR-0203 결정 2, 서버가 다시 본다)'),
@@ -699,7 +701,7 @@ export const GetIdentityProfileResponse = zod.object({
   "savedBookerName": zod.string().nullish().describe('저장된 예매자 성명'),
   "savedBookerPhone": zod.string().nullish().describe('저장된 예매자 휴대폰 번호(숫자만). 예매 화면의 입력을 미리 채운다'),
   "consents": zod.array(zod.object({
-  "kind": zod.enum(['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING']),
+  "kind": zod.enum(['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING', 'MARKETING_USE', 'CI_LINKAGE']),
   "noticeVersion": zod.string().describe('동의한 고지 문안의 판'),
   "channels": zod.string().nullish().describe('MARKETING만. 수신 채널(docs/planning/03 §1.2)'),
   "agreedAt": zod.iso.datetime({"offset":true})
@@ -742,7 +744,7 @@ export const UpdateIdentityProfileResponse = zod.object({
   "savedBookerName": zod.string().nullish().describe('저장된 예매자 성명'),
   "savedBookerPhone": zod.string().nullish().describe('저장된 예매자 휴대폰 번호(숫자만). 예매 화면의 입력을 미리 채운다'),
   "consents": zod.array(zod.object({
-  "kind": zod.enum(['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING']),
+  "kind": zod.enum(['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING', 'MARKETING_USE', 'CI_LINKAGE']),
   "noticeVersion": zod.string().describe('동의한 고지 문안의 판'),
   "channels": zod.string().nullish().describe('MARKETING만. 수신 채널(docs/planning/03 §1.2)'),
   "agreedAt": zod.iso.datetime({"offset":true})
@@ -750,15 +752,15 @@ export const UpdateIdentityProfileResponse = zod.object({
 }).describe('계정 설정의 프로필(GET /v1/identity/profile). 이메일과 연계정보는 싣지 않는다')
 
 /**
- * FR-017, POL-023, SCR-017 ④, docs/planning/03 §1.2, docs/design/d5 §1.6 18번. 선택 동의 둘만 받는다(필수 동의는 철회 대신 탈퇴다). 고지 문안의 판과 동의 일시는 서버가 정해 consent에 남긴다(가입 마무리와 같다, ADR-0203). 마케팅 수신 채널은 §1.2의 기본값 [가정]이다. 이미 같은 판의 동의가 있으면 그대로 200이라 멱등 키를 받지 않는다. 동의·거부 결과의 14일 안 통지는 알림이 맡는다(§1.2). Cache-Control: no-store
+ * FR-017, POL-023, SCR-017 ④, docs/planning/03 §1.2, docs/design/d5 §1.6 18번. 선택 동의만 받는다(필수 동의는 철회 대신 탈퇴다). MARKETING_USE는 개인정보의 홍보 이용 동의, CI_LINKAGE는 공연법 적용 대상이 아닌 입장권 때문에 본인확인하기 전에 받는 연계정보 별도 동의다(ADR-0550). 고지 문안의 판과 동의 일시는 서버가 정해 consent에 남긴다(가입 마무리와 같다, ADR-0203). 마케팅 수신 채널은 §1.2의 기본값 [가정]이다. 이미 같은 판의 동의가 있으면 그대로 200이라 멱등 키를 받지 않는다. 동의·거부 결과의 14일 안 통지는 알림이 맡는다(§1.2). Cache-Control: no-store
  * @summary 선택 동의 켜기(마케팅 알림, 휴대폰 번호 수집)
  */
 export const PutIdentityConsentParams = zod.object({
-  "kind": zod.enum(['MARKETING', 'PRIVACY_PHONE'])
+  "kind": zod.enum(['MARKETING', 'MARKETING_USE', 'PRIVACY_PHONE', 'CI_LINKAGE'])
 })
 
 export const PutIdentityConsentResponse = zod.object({
-  "kind": zod.enum(['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING']),
+  "kind": zod.enum(['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING', 'MARKETING_USE', 'CI_LINKAGE']),
   "noticeVersion": zod.string().describe('동의한 고지 문안의 판'),
   "channels": zod.string().nullish().describe('MARKETING만. 수신 채널(docs/planning/03 §1.2)'),
   "agreedAt": zod.iso.datetime({"offset":true})
@@ -769,7 +771,7 @@ export const PutIdentityConsentResponse = zod.object({
  * @summary 선택 동의 철회(마케팅 알림, 휴대폰 번호 수집)
  */
 export const DeleteIdentityConsentParams = zod.object({
-  "kind": zod.enum(['MARKETING', 'PRIVACY_PHONE'])
+  "kind": zod.enum(['MARKETING', 'MARKETING_USE', 'PRIVACY_PHONE'])
 })
 
 export const DeleteIdentityConsentResponse = zod.void()

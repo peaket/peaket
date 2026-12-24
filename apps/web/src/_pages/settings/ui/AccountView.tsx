@@ -2,6 +2,7 @@
 // 미리보기(SettingsPage)와 실제 흐름(SettingsLive)이 같은 배치를 쓰도록 본문을 여기에 둔다.
 // 실제 흐름에서는 값이 모두 GET /v1/identity/profile의 응답이고, 미리보기에서는 기존 보드 목업이다.
 import Link from 'next/link';
+import { MARKETING_NOTICE, MARKETING_USE_NOTICE, OptionalNotice, PHONE_NOTICE } from '@/entities/consent-notice';
 import { VERIFY_PURPOSE_TEXT, VerifyIdentityButton } from '@/features/identity-verify';
 import { AdmissionDevicesPanel } from '@/features/admission-device/ui/AdmissionDevicesPanel';
 import { cx } from '@/shared/lib/cx';
@@ -220,6 +221,7 @@ function ProfileSection({
                 휴대폰 번호 수집 <span className="t-sm muted">(선택)</span>
               </label>
               <span className="li-sub">동의를 철회하면 양도받는 분 찾기와 공연 당일 문자 알림에 번호를 쓰지 않습니다</span>
+              <OptionalNotice items={PHONE_NOTICE} />
               <ConsentErrorLine board={consents.board} kind="PRIVACY_PHONE" />
             </span>
             <ConsentSwitch id="sw-phone-consent" kind="PRIVACY_PHONE" binding={consents} />
@@ -389,12 +391,28 @@ function NotificationSection({ consents }: { consents: ConsentBinding | null }) 
               광고성 정보 수신 동의 <span className="t-sm muted">(선택)</span>
             </label>
             <span className="t-sm muted">피켓이 이메일과 웹 푸시로 보내는 공연·상품 소식</span>
+            <OptionalNotice items={MARKETING_NOTICE} />
             {consents ? <ConsentErrorLine board={consents.board} kind="MARKETING" /> : null}
           </span>
           {consents ? (
             <ConsentSwitch id="sw-mkt" kind="MARKETING" binding={consents} />
           ) : (
             <input className="sw" type="checkbox" role="switch" id="sw-mkt" />
+          )}
+        </li>
+        <li className="li md:border-b-0">
+          <span className="col grow" style={{ gap: 2 }}>
+            <label className="li-title" htmlFor="sw-mkt-use">
+              개인정보의 홍보 이용 동의 <span className="t-sm muted">(선택)</span>
+            </label>
+            <span className="t-sm muted">위 동의와 둘 다 켜야 소식을 보냅니다</span>
+            <OptionalNotice items={MARKETING_USE_NOTICE} />
+            {consents ? <ConsentErrorLine board={consents.board} kind="MARKETING_USE" /> : null}
+          </span>
+          {consents ? (
+            <ConsentSwitch id="sw-mkt-use" kind="MARKETING_USE" binding={consents} />
+          ) : (
+            <input className="sw" type="checkbox" role="switch" id="sw-mkt-use" />
           )}
         </li>
       </ul>

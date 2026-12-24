@@ -3363,8 +3363,9 @@ components:
           required: [terms, privacy, marketing, phone]
           properties:
             terms: { type: boolean, const: true, description: "이용약관(TERMS)" }
-            privacy: { type: boolean, const: true, description: "개인정보 수집·이용(PRIVACY_REQUIRED)" }
-            marketing: { type: boolean, description: "마케팅 알림(MARKETING, 선택)" }
+            privacy: { type: boolean, const: true, description: "가입 계약에 필요한 개인정보 처리를 알렸다(PRIVACY_REQUIRED). 동의가 아니라 고지 기록이다(ADR-0550)" }
+            marketing: { type: boolean, description: "광고성 정보 수신 동의(MARKETING, 선택)" }
+            marketingUse: { type: boolean, default: false, description: "개인정보의 홍보 이용 동의(MARKETING_USE, 선택, ADR-0550). 광고는 MARKETING과 둘 다 있을 때만 보낸다" }
             phone: { type: boolean, description: "휴대폰 번호 수집(PRIVACY_PHONE, 선택)" }
         nickname: { type: string, minLength: 1, maxLength: 64, description: "닉네임(규칙은 ADR-0203 결정 2, 서버가 다시 본다)" }
         phone: { type: string, pattern: '^(010[0-9]{8}|01[16789][0-9]{7,8})$', description: "휴대폰 번호(숫자만, 010은 11자리). consents.phone이 true일 때만" }
@@ -3745,7 +3746,7 @@ components:
       description: "동의 하나(data.md consent). 동의한 종류만 나온다"
       required: [kind, noticeVersion, agreedAt]
       properties:
-        kind: { type: string, enum: [TERMS, PRIVACY_REQUIRED, PRIVACY_PHONE, MARKETING] }
+        kind: { type: string, enum: [TERMS, PRIVACY_REQUIRED, PRIVACY_PHONE, MARKETING, MARKETING_USE, CI_LINKAGE] }
         noticeVersion: { type: string, description: "동의한 고지 문안의 판" }
         channels: { type: [string, 'null'], description: "MARKETING만. 수신 채널(docs/planning/03 §1.2)" }
         agreedAt: { type: string, format: date-time }
@@ -7755,9 +7756,9 @@ paths:
       x-peaket-roles: [fan]
       security: [{ fanCookie: [] }]
       summary: "선택 동의 켜기(마케팅 알림, 휴대폰 번호 수집)"
-      description: "FR-017, POL-023, SCR-017 ④, docs/planning/03 §1.2, docs/design/d5 §1.6 18번. 선택 동의 둘만 받는다(필수 동의는 철회 대신 탈퇴다). 고지 문안의 판과 동의 일시는 서버가 정해 consent에 남긴다(가입 마무리와 같다, ADR-0203). 마케팅 수신 채널은 §1.2의 기본값 [가정]이다. 이미 같은 판의 동의가 있으면 그대로 200이라 멱등 키를 받지 않는다. 동의·거부 결과의 14일 안 통지는 알림이 맡는다(§1.2). Cache-Control: no-store"
+      description: "FR-017, POL-023, SCR-017 ④, docs/planning/03 §1.2, docs/design/d5 §1.6 18번. 선택 동의만 받는다(필수 동의는 철회 대신 탈퇴다). MARKETING_USE는 개인정보의 홍보 이용 동의, CI_LINKAGE는 공연법 적용 대상이 아닌 입장권 때문에 본인확인하기 전에 받는 연계정보 별도 동의다(ADR-0550). 고지 문안의 판과 동의 일시는 서버가 정해 consent에 남긴다(가입 마무리와 같다, ADR-0203). 마케팅 수신 채널은 §1.2의 기본값 [가정]이다. 이미 같은 판의 동의가 있으면 그대로 200이라 멱등 키를 받지 않는다. 동의·거부 결과의 14일 안 통지는 알림이 맡는다(§1.2). Cache-Control: no-store"
       parameters:
-        - { name: kind, in: path, required: true, schema: { type: string, enum: [MARKETING, PRIVACY_PHONE] } }
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [MARKETING, MARKETING_USE, PRIVACY_PHONE, CI_LINKAGE] } }
       responses:
         '200': { description: 동의, content: { application/json: { schema: { $ref: '#/components/schemas/IdentityConsent' } } } }
         '401': { $ref: '#/components/responses/Unauthorized', description: "세션 없음·만료" }
@@ -7770,7 +7771,7 @@ paths:
       summary: "선택 동의 철회(마케팅 알림, 휴대폰 번호 수집)"
       description: "FR-017, POL-023, data.md consent('선택 동의를 철회하면 그 종류의 행을 지운다'), docs/design/d5 §1.6 18번. 없어도 204다(멱등). PRIVACY_PHONE을 철회하면 계정의 휴대폰 번호(account.phone)도 비운다 [가정](수집 근거가 사라진다). 그러면 양도 받는 사람 찾기와 공연 당일 문자 알림에서 그 번호를 쓰지 못한다. 저장된 예매자 정보는 이 동의와 따로다 [가정]. Cache-Control: no-store"
       parameters:
-        - { name: kind, in: path, required: true, schema: { type: string, enum: [MARKETING, PRIVACY_PHONE] } }
+        - { name: kind, in: path, required: true, schema: { type: string, enum: [MARKETING, MARKETING_USE, PRIVACY_PHONE] } }
       responses:
         '204': { description: 철회함 }
         '401': { $ref: '#/components/responses/Unauthorized', description: "세션 없음·만료" }

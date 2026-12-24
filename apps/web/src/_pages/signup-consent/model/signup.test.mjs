@@ -1,9 +1,11 @@
 // SCR-005 가입 마무리 폼의 규칙(d5 §5.5, ADR-0203 결정 1·2, BUILD_ORDER HOT-323)
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
+import * as notices from '../../../entities/consent-notice/model.ts';
 import { nicknameProblem, normalizeNickname, phoneDigits, toSignupInput, validateSignup, ERRORS } from './signup.ts';
 
-const ok = { age: true, terms: true, privacy: true, marketing: false, phoneConsent: false, phone: '', nickname: '피켓팬', nick: 'ok' };
+const ok = { age: true, terms: true, marketing: false, marketingUse: false, phoneConsent: false, phone: '', nickname: '피켓팬', nick: 'ok' };
 
 test('닉네임 규칙: NFC·앞뒤 공백, 문자소 2~12개, 글자·숫자·가운데 공백 한 칸·_·.·-만(이모지·기호 불가)', () => {
   assert.equal(normalizeNickname('  루멘 팬 '), '루멘 팬');
@@ -31,8 +33,8 @@ test('휴대폰 번호는 숫자만 남긴다', () => {
 test('검사: 필수 확인·동의·닉네임·동의한 휴대폰 번호를 위에서부터 칸 id와 문구로 낸다', () => {
   assert.deepEqual(validateSignup(ok), []);
   assert.deepEqual(
-    validateSignup({ ...ok, age: false, terms: false, privacy: false, nickname: '' }).map((e) => e.fieldId),
-    ['c-age', 'c-terms', 'c-privacy', 'f-nick'],
+    validateSignup({ ...ok, age: false, terms: false, nickname: '' }).map((e) => e.fieldId),
+    ['c-age', 'c-terms', 'f-nick'],
   );
   assert.equal(validateSignup({ ...ok, age: false })[0].message, ERRORS.age);
   assert.deepEqual(validateSignup({ ...ok, nickname: '루멘🎤' }), [{ fieldId: 'f-nick', message: ERRORS.nickChars }]);
@@ -45,15 +47,24 @@ test('검사: 필수 확인·동의·닉네임·동의한 휴대폰 번호를 �
   assert.deepEqual(validateSignup({ ...ok, phoneConsent: true, phone: '010-1234-5678' }, true), []);
 });
 
-test('요청 본문: 동의 넷, 정규화한 닉네임, 휴대폰 번호는 동의했을 때만 숫자로', () => {
+// 기대값의 근거: 불법스팸 안내서 제8차 문답 02-07(두 동의를 따로), 개인정보 처리 통합 안내서 127~130쪽(선택 동의를 묶어 켜지 않는다), ADR-0550
+test('ADR-0550 가입 화면은 모두 동의를 두지 않고, 선택 동의마다 목적·항목·보유 기간·거부할 권리를 보이며, 개인정보 처리는 체크 없이 알린다', () => {
+  const src = readFileSync(new URL('../ui/SignupForm.tsx', import.meta.url), 'utf8');
+  assert.ok(!/id="c-all"|label="모두 동의"|toggleAll/.test(src));
+  assert.ok(!/id="c-privacy"/.test(src));
+  assert.equal([...src.matchAll(/<OptionalNotice/g)].length, 3);
+  for (const k of ['MARKETING_NOTICE', 'MARKETING_USE_NOTICE', 'PHONE_NOTICE']) assert.deepEqual(notices[k].map((n) => n.term), ['목적', '항목', '보유 기간', '거부할 권리'], k);
+});
+
+test('요청 본문: 고지 기록과 동의, 정규화한 닉네임, 휴대폰 번호는 동의했을 때만 숫자로', () => {
   assert.deepEqual(toSignupInput({ ...ok, nickname: ' 피켓팬 ', marketing: true }), {
     ageOver14: true,
-    consents: { terms: true, privacy: true, marketing: true, phone: false },
+    consents: { terms: true, privacy: true, marketing: true, marketingUse: false, phone: false },
     nickname: '피켓팬',
   });
   assert.deepEqual(toSignupInput({ ...ok, phoneConsent: true, phone: '010-1234-5678' }), {
     ageOver14: true,
-    consents: { terms: true, privacy: true, marketing: false, phone: true },
+    consents: { terms: true, privacy: true, marketing: false, marketingUse: false, phone: true },
     nickname: '피켓팬',
     phone: '01012345678',
   });

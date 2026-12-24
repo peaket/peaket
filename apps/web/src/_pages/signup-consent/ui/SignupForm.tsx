@@ -1,7 +1,7 @@
 'use client';
 // SCR-005 가입 마무리 폼(d5 §5.5, ADR-0203, BUILD_ORDER HOT-323). 한 열 폼(최대 560): ① 만 14세 확인 → ② 필수 동의 → ③ 선택 동의(휴대폰 번호)
 // → ④ 닉네임 → ⑤ 본인확인 권유 → [가입 완료]. 휴대폰·태블릿은 [가입 완료]가 화면 아래 고정 띠, 데스크톱(lg)은 폼 맨 끝.
-// - 동의는 모두 꺼진 채 시작한다(미리 켜 두지 않는다, d1 §3). 선택 동의는 필수 동의와 같은 묶음으로 켜지지 않는다.
+// - 동의는 모두 꺼진 채 시작한다(미리 켜 두지 않는다, d1 §3). 한꺼번에 켜는 '모두 동의'는 두지 않는다(ADR-0550).
 // - 닉네임은 입력이 멈춘 뒤 300ms에 확인하고 앞 요청을 취소한다(POST /v1/identity/nickname-checks). 확정은 가입 마무리의 409다.
 // - [가입 완료]·( 나중에 하기 ›): 가입 마무리(POST /v1/identity/signup-completions) 뒤 돌아갈 주소로 간다.
 // - [지금 본인확인]: 검사가 통과하면 누른 동작 안에서 기관 창을 먼저 열고, 가입을 마친 뒤 그 창으로 본인확인을 시작한다. 결과를 다 보이면 돌아갈 주소로.
@@ -15,6 +15,7 @@ import { PermissionDenied } from '@peaket/ds/PermissionDenied';
 import { WebShellModal, webModalButtonClass } from '@peaket/ds/WebShell';
 import { PhoneField } from '@peaket/ds/PhoneField';
 import { TextField } from '@peaket/ds/TextField';
+import { MARKETING_NOTICE, MARKETING_USE_NOTICE, OptionalNotice, PHONE_NOTICE } from '@/entities/consent-notice';
 import { refreshFanSession, useFanSession } from '@/entities/me';
 import { VerifyFlowProvider, VerifyTrigger, VerifyWaitingStatus } from '@/features/identity-verify';
 import { isUnauthorizedError, problemName } from '@/shared/api/refresh';
@@ -37,7 +38,7 @@ function Chevron() {
   return <i className="ic ic-chevron-right" aria-hidden="true" />;
 }
 
-const EMPTY: Form = { age: false, terms: false, privacy: false, marketing: false, phoneConsent: false, phone: '', nickname: '', nick: 'idle' };
+const EMPTY: Form = { age: false, terms: false, marketing: false, marketingUse: false, phoneConsent: false, phone: '', nickname: '', nick: 'idle' };
 
 export function SignupForm({ next }: { next: string }) {
   const session = useFanSession();
@@ -63,23 +64,14 @@ export function SignupForm({ next }: { next: string }) {
   const phoneReady = f.phoneConsent && isValidPhone(f.phone);
   const phoneReadyRef = useRef(phoneReady);
   phoneReadyRef.current = phoneReady;
-  const allAgreed = f.age && f.terms && f.privacy && f.marketing && f.phoneConsent;
   const formRef = useRef(f);
   formRef.current = f;
   /** 칸을 고치면 그 칸의 지난 제출 오류를 걷는다(지금 값의 상태, 예: 닉네임 확인 결과가 보이게) */
-  const FIELD_OF: Partial<Record<keyof Form, string>> = { age: 'c-age', terms: 'c-terms', privacy: 'c-privacy', phoneConsent: 'f-phone', phone: 'f-phone', nickname: 'f-nick' };
+  const FIELD_OF: Partial<Record<keyof Form, string>> = { age: 'c-age', terms: 'c-terms', phoneConsent: 'f-phone', phone: 'f-phone', nickname: 'f-nick' };
   const set = <K extends keyof Form>(k: K, v: Form[K]) => {
     setF((x) => ({ ...x, [k]: v }));
     const id = FIELD_OF[k];
     if (id) setCleared((c) => (c.has(id) ? c : new Set(c).add(id)));
-  };
-  const toggleAll = (checked: boolean) => {
-    setF((x) => ({ ...x, age: checked, terms: checked, privacy: checked, marketing: checked, phoneConsent: checked }));
-    setCleared((c) => {
-      const next = new Set(c);
-      for (const id of ['c-age', 'c-terms', 'c-privacy', 'f-phone']) next.add(id);
-      return next;
-    });
   };
   useEffect(() => {
     if (!verified) return;
@@ -276,9 +268,6 @@ export function SignupForm({ next }: { next: string }) {
             </div>
           ) : null}
 
-          <ConsentCheckbox id="c-all" requirement="checklist" label="모두 동의" checked={allAgreed} onCheckedChange={toggleAll} />
-          <div className="divider" />
-
           {/* ① 만 14세 확인. 미만이면 가입을 취소하고 안내(CMP-046)로 바꾼다 */}
           <div className="col" style={{ gap: 6 }}>
             <ConsentCheckbox
@@ -295,7 +284,7 @@ export function SignupForm({ next }: { next: string }) {
             </button>
           </div>
 
-          {/* ② 필수 동의 */}
+          {/* ② 이용약관 동의와, 가입에 필요한 개인정보 처리의 고지(동의를 받지 않는다, ADR-0550) */}
           <fieldset className="col" style={{ gap: 12 }}>
             <legend className="eyebrow" style={{ marginBottom: 12 }}>
               필수 동의
@@ -309,16 +298,10 @@ export function SignupForm({ next }: { next: string }) {
               detailHref="/policy/terms"
               detailLabel="이용약관 보기"
             />
-            <ConsentCheckbox
-              id="c-privacy"
-              label="개인정보 수집·이용 동의"
-              checked={f.privacy}
-              onCheckedChange={(v) => set('privacy', v)}
-              error={err('c-privacy')}
-              detailHref="/policy/privacy"
-              detailLabel="개인정보 수집·이용 동의 내용 보기"
-            />
             <div className="col" style={{ gap: 8, paddingLeft: 32 }}>
+              <p className="t-sm muted">
+                가입과 예매에 필요한 개인정보(소셜 계정 식별자, 계정 이메일, 닉네임, 기기 식별값)는 계약을 이행하려고 처리하며, 따로 동의를 받지 않고 알려 드립니다. 탈퇴하면 지웁니다
+              </p>
               <Link className="link-more" href="/policy/privacy">
                 개인정보 처리방침
                 <Chevron />
@@ -338,8 +321,13 @@ export function SignupForm({ next }: { next: string }) {
             <legend className="eyebrow" style={{ marginBottom: 12 }}>
               선택 동의
             </legend>
+            <p className="t-sm muted">고르지 않아도 가입할 수 있습니다</p>
             <ConsentCheckbox id="c-mkt" requirement="optional" label="광고성 정보 수신 동의: 피켓이 이메일과 웹 푸시로 보내는 공연·상품 소식" checked={f.marketing} onCheckedChange={(v) => set('marketing', v)} />
+            <OptionalNotice items={MARKETING_NOTICE} />
+            <ConsentCheckbox id="c-mkt-use" requirement="optional" label="개인정보의 홍보 이용 동의" checked={f.marketingUse} onCheckedChange={(v) => set('marketingUse', v)} />
+            <OptionalNotice items={MARKETING_USE_NOTICE} />
             <ConsentCheckbox id="c-phone" requirement="optional" label="휴대폰 번호 수집" aria-controls="f-phone" checked={f.phoneConsent} onCheckedChange={(v) => set('phoneConsent', v)} />
+            <OptionalNotice items={PHONE_NOTICE} />
             <PhoneField
               id="f-phone"
               label="휴대폰 번호"

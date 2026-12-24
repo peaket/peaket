@@ -82,7 +82,7 @@ test('SCR-017 ④ 선택 동의는 프로필의 동의 목록으로 켜짐을 �
     { kind: 'TERMS' },
     { kind: 'MARKETING', noticeVersion: '2026-11-01', agreedAt: '2026-11-02T00:00:00.000Z' },
   ]);
-  assert.deepEqual(board.values, { MARKETING: true, PRIVACY_PHONE: false });
+  assert.deepEqual(board.values, { MARKETING: true, MARKETING_USE: false, PRIVACY_PHONE: false });
 
   const started = withConsentStart(EMPTY_CONSENTS, 'MARKETING', true);
   assert.equal(started.values.MARKETING, true);
@@ -92,7 +92,7 @@ test('SCR-017 ④ 선택 동의는 프로필의 동의 목록으로 켜짐을 �
   assert.equal(withConsentStart(started, 'MARKETING', false), started);
 
   const saved = withConsentSuccess(started, 'MARKETING');
-  assert.deepEqual(saved, { values: { MARKETING: true, PRIVACY_PHONE: false }, saving: null, error: null });
+  assert.deepEqual(saved, { values: { MARKETING: true, MARKETING_USE: false, PRIVACY_PHONE: false }, saving: null, error: null });
 
   // 같은 판의 동의를 다시 보낸 200(멱등)과 끄기의 204는 모두 저장 성공이다. 같은 답이 두 번 와도 화면은 같다
   assert.equal(isConsentSaved(200), true);
@@ -109,6 +109,7 @@ test('SCR-017 ④ 선택 동의는 프로필의 동의 목록으로 켜짐을 �
   assert.match(VIEW, /aria-busy=\{saving \|\| undefined\}/);
   // 마케팅은 알림 수신, 휴대폰 번호 수집은 프로필의 연락처 아래에 있다
   assert.match(VIEW, /id="sw-mkt" kind="MARKETING"/);
+  assert.match(VIEW, /id="sw-mkt-use" kind="MARKETING_USE"/);
   assert.match(VIEW, /id="sw-phone-consent" kind="PRIVACY_PHONE"/);
 });
 

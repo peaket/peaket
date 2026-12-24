@@ -4289,7 +4289,7 @@ export type putIdentityConsentResponseError = (putIdentityConsentResponse401 | p
   headers: Headers;
 };
 
-export const getPutIdentityConsentUrl = (kind: 'MARKETING' | 'PRIVACY_PHONE',) => {
+export const getPutIdentityConsentUrl = (kind: 'MARKETING' | 'MARKETING_USE' | 'PRIVACY_PHONE' | 'CI_LINKAGE',) => {
 
 
 
@@ -4298,10 +4298,10 @@ export const getPutIdentityConsentUrl = (kind: 'MARKETING' | 'PRIVACY_PHONE',) =
 }
 
 /**
- * FR-017, POL-023, SCR-017 ④, docs/planning/03 §1.2, docs/design/d5 §1.6 18번. 선택 동의 둘만 받는다(필수 동의는 철회 대신 탈퇴다). 고지 문안의 판과 동의 일시는 서버가 정해 consent에 남긴다(가입 마무리와 같다, ADR-0203). 마케팅 수신 채널은 §1.2의 기본값 [가정]이다. 이미 같은 판의 동의가 있으면 그대로 200이라 멱등 키를 받지 않는다. 동의·거부 결과의 14일 안 통지는 알림이 맡는다(§1.2). Cache-Control: no-store
+ * FR-017, POL-023, SCR-017 ④, docs/planning/03 §1.2, docs/design/d5 §1.6 18번. 선택 동의만 받는다(필수 동의는 철회 대신 탈퇴다). MARKETING_USE는 개인정보의 홍보 이용 동의, CI_LINKAGE는 공연법 적용 대상이 아닌 입장권 때문에 본인확인하기 전에 받는 연계정보 별도 동의다(ADR-0550). 고지 문안의 판과 동의 일시는 서버가 정해 consent에 남긴다(가입 마무리와 같다, ADR-0203). 마케팅 수신 채널은 §1.2의 기본값 [가정]이다. 이미 같은 판의 동의가 있으면 그대로 200이라 멱등 키를 받지 않는다. 동의·거부 결과의 14일 안 통지는 알림이 맡는다(§1.2). Cache-Control: no-store
  * @summary 선택 동의 켜기(마케팅 알림, 휴대폰 번호 수집)
  */
-export const putIdentityConsent = async (kind: 'MARKETING' | 'PRIVACY_PHONE', options?: Parameters<typeof orvalFetch>[1]): Promise<putIdentityConsentResponseSuccess> => {
+export const putIdentityConsent = async (kind: 'MARKETING' | 'MARKETING_USE' | 'PRIVACY_PHONE' | 'CI_LINKAGE', options?: Parameters<typeof orvalFetch>[1]): Promise<putIdentityConsentResponseSuccess> => {
 
   return orvalFetch<putIdentityConsentResponseSuccess>(getPutIdentityConsentUrl(kind),
   {
@@ -4348,7 +4348,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type PutIdentityConsentMutationResult = NonNullable<Awaited<ReturnType<typeof putIdentityConsent>>>
 
     export type PutIdentityConsentMutationError = ErrorType<UnauthorizedResponse | TooManyRequestsResponse>
-    export type PutIdentityConsentMutationVariables = {kind: 'MARKETING' | 'PRIVACY_PHONE'}
+    export type PutIdentityConsentMutationVariables = {kind: 'MARKETING' | 'MARKETING_USE' | 'PRIVACY_PHONE' | 'CI_LINKAGE'}
 
     /**
  * @summary 선택 동의 켜기(마케팅 알림, 휴대폰 번호 수집)
@@ -4385,7 +4385,7 @@ export type deleteIdentityConsentResponseError = (deleteIdentityConsentResponse4
   headers: Headers;
 };
 
-export const getDeleteIdentityConsentUrl = (kind: 'MARKETING' | 'PRIVACY_PHONE',) => {
+export const getDeleteIdentityConsentUrl = (kind: 'MARKETING' | 'MARKETING_USE' | 'PRIVACY_PHONE',) => {
 
 
 
@@ -4397,7 +4397,7 @@ export const getDeleteIdentityConsentUrl = (kind: 'MARKETING' | 'PRIVACY_PHONE',
  * FR-017, POL-023, data.md consent('선택 동의를 철회하면 그 종류의 행을 지운다'), docs/design/d5 §1.6 18번. 없어도 204다(멱등). PRIVACY_PHONE을 철회하면 계정의 휴대폰 번호(account.phone)도 비운다 [가정](수집 근거가 사라진다). 그러면 양도 받는 사람 찾기와 공연 당일 문자 알림에서 그 번호를 쓰지 못한다. 저장된 예매자 정보는 이 동의와 따로다 [가정]. Cache-Control: no-store
  * @summary 선택 동의 철회(마케팅 알림, 휴대폰 번호 수집)
  */
-export const deleteIdentityConsent = async (kind: 'MARKETING' | 'PRIVACY_PHONE', options?: Parameters<typeof orvalFetch>[1]): Promise<deleteIdentityConsentResponseSuccess> => {
+export const deleteIdentityConsent = async (kind: 'MARKETING' | 'MARKETING_USE' | 'PRIVACY_PHONE', options?: Parameters<typeof orvalFetch>[1]): Promise<deleteIdentityConsentResponseSuccess> => {
 
   return orvalFetch<deleteIdentityConsentResponseSuccess>(getDeleteIdentityConsentUrl(kind),
   {
@@ -4444,7 +4444,7 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteIdentityConsentMutationResult = NonNullable<Awaited<ReturnType<typeof deleteIdentityConsent>>>
 
     export type DeleteIdentityConsentMutationError = ErrorType<UnauthorizedResponse | TooManyRequestsResponse>
-    export type DeleteIdentityConsentMutationVariables = {kind: 'MARKETING' | 'PRIVACY_PHONE'}
+    export type DeleteIdentityConsentMutationVariables = {kind: 'MARKETING' | 'MARKETING_USE' | 'PRIVACY_PHONE'}
 
     /**
  * @summary 선택 동의 철회(마케팅 알림, 휴대폰 번호 수집)

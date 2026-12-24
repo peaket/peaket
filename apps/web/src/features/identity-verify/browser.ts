@@ -121,3 +121,15 @@ export function browserReturnEnv(api: VerifyApi = browserVerifyApi()): ReturnEnv
 }
 
 export { sessionStore as browserSessionStore };
+
+/** 연계정보 별도 동의를 계정에 남긴다(ADR-0550). 남겼으면 참. 실패하면 본인확인을 시작하지 않는다 */
+export async function recordCiConsent(): Promise<boolean> {
+  try {
+    const [identity, api] = await Promise.all([import('@peaket/api-client/endpoints/identity'), import('@/shared/api')]);
+    api.ensureBrowserApi();
+    const r = await api.withFanRefresh(() => identity.putIdentityConsent('CI_LINKAGE'));
+    return r.status === 200;
+  } catch {
+    return false;
+  }
+}

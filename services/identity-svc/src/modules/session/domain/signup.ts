@@ -31,9 +31,14 @@ export function nicknameProblem(raw: string): 'empty' | 'length' | 'chars' | nul
 /** 닉네임 중복을 보는 키: 전각·반각처럼 모양만 다른 글자를 한 모양으로 맞추고(NFKC) 대소문자를 없앤다(ADR-0203 결정 2). 저장은 account.nickname_key */
 export const nicknameKey = (nickname: string): string => normalizeNickname(nickname).normalize('NFKC').toLowerCase();
 
-export type ConsentKind = 'TERMS' | 'PRIVACY_REQUIRED' | 'PRIVACY_PHONE' | 'MARKETING';
+/**
+ * 동의와 고지의 종류. PRIVACY_REQUIRED는 동의가 아니라 가입 계약에 필요한 개인정보 처리를 알린 기록이다(개인정보 보호법 §15①4호·§22③, ADR-0550).
+ * MARKETING은 광고성 정보 수신 동의(정보통신망법 §50①), MARKETING_USE는 개인정보의 홍보 이용 동의(개인정보 보호법 §22①7호)다. 광고는 둘 다 있을 때만 보낸다.
+ * CI_LINKAGE는 공연법 적용 대상이 아닌 입장권 때문에 받는 연계정보의 별도 동의다
+ */
+export type ConsentKind = 'TERMS' | 'PRIVACY_REQUIRED' | 'PRIVACY_PHONE' | 'MARKETING' | 'MARKETING_USE' | 'CI_LINKAGE';
 
-/** 필수 동의 둘(ADR-0202 결정 1 signupCompleted) */
+/** 가입을 마친 것으로 보는 기록 둘: 이용약관 동의와 개인정보 처리 고지(ADR-0202 결정 1 signupCompleted) */
 const REQUIRED: readonly ConsentKind[] = ['TERMS', 'PRIVACY_REQUIRED'];
 
 export function signupCompleted(ageVerified: boolean, consentKinds: readonly string[]): boolean {
@@ -44,7 +49,7 @@ export function signupCompleted(ageVerified: boolean, consentKinds: readonly str
  * 동의마다 지금 보이는 고지 문안의 판: 그 문안이 있는 문서의 시행일이다(docs/features/identity.md §8 '가입 마무리', data.md consent.notice_version, ADR-0235 결정 4).
  * 이용약관은 /policy/terms, 개인정보 동의 둘은 /policy/privacy다. 마케팅은 가입 화면 문구라 문서가 없어 그 문구를 바꾼 날로 둔다(2026-12-24: '광고성 정보 수신 동의'로 바꿈. 정보통신망법 §50①의 명시적 동의). 문서 시행일(apps/web entities/policy-doc)을 바꾸면 함께 올린다
  */
-export const CONSENT_NOTICE_VERSIONS: Readonly<Record<ConsentKind, string>> = Object.freeze({ TERMS: '2026-11-01', PRIVACY_REQUIRED: '2026-11-01', PRIVACY_PHONE: '2026-11-01', MARKETING: '2026-12-24' });
+export const CONSENT_NOTICE_VERSIONS: Readonly<Record<ConsentKind, string>> = Object.freeze({ TERMS: '2026-11-01', PRIVACY_REQUIRED: '2026-11-01', PRIVACY_PHONE: '2026-11-01', MARKETING: '2026-12-24', MARKETING_USE: '2026-12-24', CI_LINKAGE: '2026-12-24' });
 /** 마케팅 수신 채널 기본값 [가정](docs/planning/03 §1.2, ADR-0203 결정 1) */
 export const MARKETING_CHANNELS = 'EMAIL,PUSH';
 

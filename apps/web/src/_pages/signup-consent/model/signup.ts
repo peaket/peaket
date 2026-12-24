@@ -9,8 +9,10 @@ export type NickCheck = 'idle' | 'length' | 'chars' | 'checking' | 'ok' | 'taken
 export interface SignupForm {
   age: boolean;
   terms: boolean;
-  privacy: boolean;
+  /** 광고성 정보 수신 동의(정보통신망법 §50①) */
   marketing: boolean;
+  /** 개인정보의 홍보 이용 동의(개인정보 보호법 §22①7호) */
+  marketingUse: boolean;
   phoneConsent: boolean;
   phone: string;
   nickname: string;
@@ -21,7 +23,6 @@ export interface SignupForm {
 export const ERRORS = {
   age: '만 14세 이상인지 확인해 주세요',
   terms: '이용약관에 동의해 주세요',
-  privacy: '개인정보 수집·이용에 동의해 주세요',
   nickEmpty: '닉네임을 입력해 주세요',
   nickLength: '닉네임은 2~12자로 정해 주세요',
   nickChars: '닉네임에는 글자·숫자와 공백 한 칸, _ . - 만 쓸 수 있습니다(이모지·기호는 쓸 수 없습니다)',
@@ -65,7 +66,6 @@ export function validateSignup(f: SignupForm, phoneVerified = false): { fieldId:
   const errors: { fieldId: string; message: string }[] = [];
   if (!f.age) errors.push({ fieldId: 'c-age', message: ERRORS.age });
   if (!f.terms) errors.push({ fieldId: 'c-terms', message: ERRORS.terms });
-  if (!f.privacy) errors.push({ fieldId: 'c-privacy', message: ERRORS.privacy });
   if (f.phoneConsent) {
     if (!isValidPhone(f.phone)) errors.push({ fieldId: 'f-phone', message: ERRORS.phone });
     else if (!phoneVerified) errors.push({ fieldId: 'f-phone', message: ERRORS.phoneVerified });
@@ -76,20 +76,21 @@ export function validateSignup(f: SignupForm, phoneVerified = false): { fieldId:
   else if (p === 'chars' || f.nick === 'invalid') errors.push({ fieldId: 'f-nick', message: ERRORS.nickChars });
   else if (f.nick === 'taken') errors.push({ fieldId: 'f-nick', message: ERRORS.nickTaken });
   // 화면의 칸 차례(① 만 14세 → ② 필수 동의 → ③ 선택 동의(휴대폰) → ④ 닉네임)
-  const order = ['c-age', 'c-terms', 'c-privacy', 'f-phone', 'f-nick'];
+  const order = ['c-age', 'c-terms', 'f-phone', 'f-nick'];
   return errors.sort((a, b) => order.indexOf(a.fieldId) - order.indexOf(b.fieldId));
 }
 
 /** 계약 SignupCompletionInput(휴대폰 번호는 동의했을 때만) */
 export function toSignupInput(f: SignupForm): {
   ageOver14: true;
-  consents: { terms: true; privacy: true; marketing: boolean; phone: boolean };
+  consents: { terms: true; privacy: true; marketing: boolean; marketingUse: boolean; phone: boolean };
   nickname: string;
   phone?: string;
 } {
   return {
     ageOver14: true,
-    consents: { terms: true, privacy: true, marketing: f.marketing, phone: f.phoneConsent },
+    // privacy는 이 화면이 보인 개인정보 처리 고지의 기록이다(동의가 아니다, ADR-0550)
+    consents: { terms: true, privacy: true, marketing: f.marketing, marketingUse: f.marketingUse, phone: f.phoneConsent },
     nickname: normalizeNickname(f.nickname),
     ...(f.phoneConsent ? { phone: phoneDigits(f.phone) } : {}),
   };

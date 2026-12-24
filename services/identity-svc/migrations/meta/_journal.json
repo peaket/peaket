@@ -337,6 +337,20 @@
       "when": 1795791600000,
       "tag": "0047_contact_verification",
       "breakpoints": true
+    },
+    {
+      "idx": 48,
+      "version": "7",
+      "when": 1795791600001,
+      "tag": "0048_consent_kinds",
+      "breakpoints": true
+    },
+    {
+      "idx": 49,
+      "version": "7",
+      "when": 1795791600002,
+      "tag": "0049_consent_kinds_validate",
+      "breakpoints": true
     }
   ]
 }

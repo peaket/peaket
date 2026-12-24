@@ -13,10 +13,12 @@
 export type SignupCompletionInputConsents = {
   /** 이용약관(TERMS) */
   terms: true;
-  /** 개인정보 수집·이용(PRIVACY_REQUIRED) */
+  /** 가입 계약에 필요한 개인정보 처리를 알렸다(PRIVACY_REQUIRED). 동의가 아니라 고지 기록이다(ADR-0550) */
   privacy: true;
-  /** 마케팅 알림(MARKETING, 선택) */
+  /** 광고성 정보 수신 동의(MARKETING, 선택) */
   marketing: boolean;
+  /** 개인정보의 홍보 이용 동의(MARKETING_USE, 선택, ADR-0550). 광고는 MARKETING과 둘 다 있을 때만 보낸다 */
+  marketingUse?: boolean;
   /** 휴대폰 번호 수집(PRIVACY_PHONE, 선택) */
   phone: boolean;
 };

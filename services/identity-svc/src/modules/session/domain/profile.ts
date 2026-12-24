@@ -2,14 +2,17 @@
 // 동의 종류와 고지 문안 판의 원천은 가입 마무리와 같다(domain/signup.ts). 휴대폰 번호는 원문을 내보내지 않고 가린 값만 만든다.
 import type { ConsentKind } from './signup.js';
 
-/** 계정 설정에서 켜는 선택 동의 둘(필수 동의는 철회 대신 탈퇴다, docs/data.md consent, openapi putIdentityConsent) */
-export const OPTIONAL_CONSENT_KINDS = ['MARKETING', 'PRIVACY_PHONE'] as const;
+/** 따로 켜는 선택 동의(필수 동의는 철회 대신 탈퇴다, docs/data.md consent, openapi putIdentityConsent). CI_LINKAGE는 본인확인 전에 받는다(ADR-0550) */
+export const OPTIONAL_CONSENT_KINDS = ['MARKETING', 'MARKETING_USE', 'PRIVACY_PHONE', 'CI_LINKAGE'] as const;
 export type OptionalConsentKind = (typeof OPTIONAL_CONSENT_KINDS)[number];
 
 export const isOptionalConsentKind = (v: string): v is OptionalConsentKind => (OPTIONAL_CONSENT_KINDS as readonly string[]).includes(v);
 
+/** 화면에서 바로 철회하는 종류. 연계정보 동의는 본인확인 기록이 함께 걸려 있어 고객 문의나 탈퇴로 철회한다(ADR-0550) */
+export const isWithdrawableConsentKind = (v: string): v is OptionalConsentKind => isOptionalConsentKind(v) && v !== 'CI_LINKAGE';
+
 /** 동의 행을 프로필에 싣는 차례(가입 화면의 차례와 같다) */
-export const CONSENT_KIND_ORDER: readonly ConsentKind[] = ['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING'];
+export const CONSENT_KIND_ORDER: readonly ConsentKind[] = ['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING', 'MARKETING_USE', 'CI_LINKAGE'];
 
 /** 저장소가 읽은 동의 한 행(openapi IdentityConsent의 원천) */
 export interface ProfileConsent {

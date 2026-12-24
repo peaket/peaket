@@ -12,7 +12,7 @@
 import * as zod from 'zod';
 
 export const IdentityConsent = zod.object({
-  "kind": zod.enum(['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING']),
+  "kind": zod.enum(['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING', 'MARKETING_USE', 'CI_LINKAGE']),
   "noticeVersion": zod.string().describe('동의한 고지 문안의 판'),
   "channels": zod.string().nullish().describe('MARKETING만. 수신 채널(docs/planning/03 §1.2)'),
   "agreedAt": zod.iso.datetime({"offset":true})

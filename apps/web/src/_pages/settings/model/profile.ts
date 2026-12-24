@@ -127,9 +127,9 @@ export function avatarText(nickname: string): string {
   return first.done ? MISSING : first.value.segment;
 }
 
-// ── ④ 선택 동의 두 가지(마케팅 알림·휴대폰 번호 수집) ──
+// ── ④ 선택 동의(광고성 정보 수신·개인정보의 홍보 이용·휴대폰 번호 수집, ADR-0550) ──
 
-export type OptionalConsentKind = 'MARKETING' | 'PRIVACY_PHONE';
+export type OptionalConsentKind = 'MARKETING' | 'MARKETING_USE' | 'PRIVACY_PHONE';
 export type ConsentValues = Record<OptionalConsentKind, boolean>;
 
 export interface ConsentError {
@@ -147,20 +147,18 @@ export interface ConsentBoard {
 }
 
 export const EMPTY_CONSENTS: ConsentBoard = {
-  values: { MARKETING: false, PRIVACY_PHONE: false },
+  values: { MARKETING: false, MARKETING_USE: false, PRIVACY_PHONE: false },
   saving: null,
   error: null,
 };
 
 /** 프로필의 동의 목록 → 켜짐/꺼짐. 필수 동의(TERMS·PRIVACY_REQUIRED)는 선택 칸이 아니라 무시한다 */
 export function consentBoardFrom(consents: readonly IdentityConsentLike[] | undefined): ConsentBoard {
-  let marketing = false;
-  let phone = false;
+  const values = { ...EMPTY_CONSENTS.values };
   for (const c of consents ?? []) {
-    if (c.kind === 'MARKETING') marketing = true;
-    else if (c.kind === 'PRIVACY_PHONE') phone = true;
+    if (c.kind === 'MARKETING' || c.kind === 'MARKETING_USE' || c.kind === 'PRIVACY_PHONE') values[c.kind] = true;
   }
-  return { values: { MARKETING: marketing, PRIVACY_PHONE: phone }, saving: null, error: null };
+  return { values, saving: null, error: null };
 }
 
 /** 누른 값을 먼저 화면에 반영하고(낙관적 갱신) 그 종류를 저장 중으로 표시한다. 다른 종류가 저장 중이면 무시한다(연타) */

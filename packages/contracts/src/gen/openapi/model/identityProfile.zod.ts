@@ -23,7 +23,7 @@ export const IdentityProfile = zod.object({
   "savedBookerName": zod.string().nullish().describe('저장된 예매자 성명'),
   "savedBookerPhone": zod.string().nullish().describe('저장된 예매자 휴대폰 번호(숫자만). 예매 화면의 입력을 미리 채운다'),
   "consents": zod.array(zod.object({
-  "kind": zod.enum(['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING']),
+  "kind": zod.enum(['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING', 'MARKETING_USE', 'CI_LINKAGE']),
   "noticeVersion": zod.string().describe('동의한 고지 문안의 판'),
   "channels": zod.string().nullish().describe('MARKETING만. 수신 채널(docs/planning/03 §1.2)'),
   "agreedAt": zod.iso.datetime({"offset":true})

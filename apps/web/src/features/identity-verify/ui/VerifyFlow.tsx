@@ -14,10 +14,11 @@ import { WebShellModal, webModalButtonClass } from '@peaket/ds/WebShell';
 import { refreshFanSession } from '@/entities/me';
 import { sleep } from '@/shared/lib/sleep';
 import { useToast } from '@/shared/ui/toast';
-import { browserCallerEnv, browserSessionStore, browserVerifyApi, isLiveVerify } from '../browser';
+import { browserCallerEnv, browserSessionStore, browserVerifyApi, isLiveVerify, recordCiConsent } from '../browser';
 import { resumeReturnedResult, startCallerFlow } from '../flow';
 import {
   BOOTH_CONSENT,
+  CI_CONSENT,
   demoOutcomes,
   VERIFY_DONE_TOAST,
   VERIFY_PURPOSE_TEXT,
@@ -67,6 +68,8 @@ export interface VerifyFlowProviderProps {
   initial?: VerifyFlowInitial;
   /** '다른 계정의 본인'의 [로그인] 주소 */
   loginHref?: string;
+  /** 공연법 적용 대상이 아닌 입장권이라 본인확인 전에 연계정보 별도 동의를 받는다(ADR-0550) */
+  ciConsent?: boolean;
   /** 결과를 보인 뒤 돌아갈 주소(없으면 지금 화면). 가입 완료 화면은 가입 뒤 갈 주소를 준다(ADR-0203 결정 5) */
   next?: string;
   /** 창을 열기 전 동기 확인(가입 완료 화면의 입력 검사). false면 창을 열지 않는다(부르는 화면이 오류를 보인다) */
@@ -78,7 +81,7 @@ export interface VerifyFlowProviderProps {
   children: ReactNode;
 }
 
-export function VerifyFlowProvider({ purpose = 'first', initial, loginHref = '/login', next, canStart, beforeStart, onSettled, children }: VerifyFlowProviderProps) {
+export function VerifyFlowProvider({ purpose = 'first', initial, loginHref = '/login', ciConsent = false, next, canStart, beforeStart, onSettled, children }: VerifyFlowProviderProps) {
   const toast = useToast();
   // 부르는 화면이 그릴 때마다 새 함수를 넘겨도 흐름을 다시 만들지 않게 지금 값만 본다
   const hooks = useRef({ canStart, beforeStart, onSettled });
@@ -90,7 +93,7 @@ export function VerifyFlowProvider({ purpose = 'first', initial, loginHref = '/l
   const flowRef = useRef<{ cancel(): void } | null>(null);
   const [outcome, setOutcome] = useState<ResultOutcome | null>(initial?.outcome ?? null);
   const [consent, setConsent] = useState<{ open: boolean; error: boolean }>({ open: !!initial?.consentError, error: !!initial?.consentError });
-  const [consented, setConsented] = useState(initial?.consented ?? purpose !== 'booth');
+  const [consented, setConsented] = useState(initial?.consented ?? (purpose !== 'booth' && !ciConsent));
   const [done, setDone] = useState(!!initial?.done);
   const [staticToast, setStaticToast] = useState(!!initial?.done);
   const triggerRef = useRef<HTMLElement | null>(null);
@@ -143,7 +146,9 @@ export function VerifyFlowProvider({ purpose = 'first', initial, loginHref = '/l
       return;
     }
     flowRef.current?.cancel();
-    const before = hooks.current.beforeStart;
+    const given = hooks.current.beforeStart;
+    // 연계정보 동의는 본인확인을 시작하기 전에 남긴다. 남기지 못하면 시작하지 않는다
+    const before = ciConsent ? async () => (await recordCiConsent()) && (given ? await given() : true) : given;
     flowRef.current = startCallerFlow(browserCallerEnv(), {
       purpose: purpose === 'reverify' ? 'REVERIFY' : purpose === 'contact' ? 'CONTACT' : 'FIRST',
       ...(next ? { next } : {}),
@@ -152,7 +157,7 @@ export function VerifyFlowProvider({ purpose = 'first', initial, loginHref = '/l
       // 흐름은 다음 시도나 화면을 떠날 때 끝낸다(창이 닫힌 뒤에도 늦은 메시지를 들을 수 있다)
       onDone: (o) => pick(o),
     });
-  }, [live, purpose, pick, next]);
+  }, [live, purpose, pick, next, ciConsent]);
 
   // 페이지 이동으로 돌아왔으면(복귀 화면 → next) 그 건의 결과 대화상자를 띄운다. 저장소 값은 처음 읽을 때 지우므로,
   // 개발 모드 StrictMode가 효과를 두 번 돌려도 한 번만 읽고 그 결과를 그대로 쓴다(새 맥락 리뷰 낮음 L1)
@@ -182,7 +187,7 @@ export function VerifyFlowProvider({ purpose = 'first', initial, loginHref = '/l
   const begin = useCallback(
     (trigger?: HTMLElement) => {
       if (trigger) triggerRef.current = trigger;
-      if (purpose === 'booth' && !consented) setConsent({ open: true, error: false });
+      if (!consented) setConsent({ open: true, error: false });
       else openWindow();
     },
     [purpose, consented, openWindow],
@@ -214,6 +219,8 @@ export function VerifyFlowProvider({ purpose = 'first', initial, loginHref = '/l
         />
       ) : null}
       <BoothConsentDialog
+        copy={ciConsent ? CI_CONSENT : BOOTH_CONSENT}
+        purposeText={ciConsent ? VERIFY_PURPOSE_TEXT.first : VERIFY_PURPOSE_TEXT.booth}
         open={consent.open}
         initialError={consent.error}
         onClose={() => {
@@ -290,15 +297,16 @@ export function VerifyShow({ when, children }: { when: 'done' | 'pending' | 'con
 
 export interface VerifyIdentityButtonProps extends Omit<VerifyTriggerProps, 'action'> {
   purpose?: VerifyPurpose;
+  ciConsent?: boolean;
   loginHref?: string;
   /** 버튼 아래에 진행 글을 둔다(기본 true) */
   showStatus?: boolean;
 }
 
 /** 버튼 하나로 잇는 본인확인(공연 상세·가입 완료·초대 수락 등). 흐름 상태를 버튼 안에 따로 가진다 */
-export function VerifyIdentityButton({ purpose = 'first', loginHref, showStatus = true, ...trigger }: VerifyIdentityButtonProps) {
+export function VerifyIdentityButton({ purpose = 'first', ciConsent = false, loginHref, showStatus = true, ...trigger }: VerifyIdentityButtonProps) {
   return (
-    <VerifyFlowProvider purpose={purpose} loginHref={loginHref}>
+    <VerifyFlowProvider purpose={purpose} loginHref={loginHref} ciConsent={ciConsent}>
       <VerifyTrigger {...trigger} />
       {showStatus ? <VerifyWaitingStatus /> : null}
     </VerifyFlowProvider>
@@ -441,12 +449,17 @@ export function VerifyResultDialog({
 }
 
 /** 부스 재발급 1/3단계 대조 동의 시트(보드 dlgConsent). 동의하지 않고 누르면 오류 글을 보이고 시작하지 않는다(422와 같은 안내) */
+/** 동의 시트(부스 대조, 연계정보 별도 동의). 문구는 copy가 정한다 */
 export function BoothConsentDialog({
+  copy = BOOTH_CONSENT,
+  purposeText = VERIFY_PURPOSE_TEXT.booth,
   open,
   initialError = false,
   onClose,
   onAgree,
 }: {
+  copy?: typeof BOOTH_CONSENT;
+  purposeText?: string;
   open: boolean;
   initialError?: boolean;
   onClose: () => void;
@@ -465,8 +478,8 @@ export function BoothConsentDialog({
       open={open}
       onClose={onClose}
       // 보드처럼 단계 글을 제목 위에 둔다(창 이름에는 넣지 않는다)
-      eyebrow={BOOTH_CONSENT.eyebrow}
-      title={BOOTH_CONSENT.title}
+      eyebrow={copy.eyebrow}
+      title={copy.title}
       describedBy="bc-d"
       maxWidth={560}
       scroll
@@ -479,7 +492,7 @@ export function BoothConsentDialog({
             aria-describedby={error ? 'bc-why' : undefined}
             onClick={() => (agreed ? onAgree() : setError(true))}
           >
-            {BOOTH_CONSENT.confirm}
+            {copy.confirm}
           </button>
           <button className={webModalButtonClass('ghost')} type="button" onClick={onClose}>
             닫기
@@ -488,10 +501,10 @@ export function BoothConsentDialog({
       }
     >
       <p className="t-sm" id="bc-d">
-        {VERIFY_PURPOSE_TEXT.booth}
+        {purposeText}
       </p>
       <dl className="card-flat col" style={{ gap: 8, padding: '14px 16px' }}>
-        {BOOTH_CONSENT.items.map((it) => (
+        {copy.items.map((it) => (
           <div key={it.term} className="col" style={{ gap: 2 }}>
             <dt className="t-xs fw-b muted">{it.term}</dt>
             <dd className="t-sm">{it.desc}</dd>
@@ -511,12 +524,12 @@ export function BoothConsentDialog({
             if (e.target.checked) setError(false);
           }}
         />
-        {BOOTH_CONSENT.checkbox}
+        {copy.checkbox}
       </label>
       {error && !agreed ? (
         <p className="error-msg" id="bc-why" role="alert">
           <i className="ic ic-alert-circle" aria-hidden="true" />
-          {BOOTH_CONSENT.error}
+          {copy.error}
         </p>
       ) : null}
     </WebShellModal>
