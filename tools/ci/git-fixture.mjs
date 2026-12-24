@@ -22,8 +22,9 @@ export function git(cwd, ...args) {
 }
 
 function gitEnv(cwd, env, ...args) {
-  const r = spawnSync('git', args, { cwd, encoding: 'utf8', env: { ...process.env, ...env } });
-  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.stderr}`);
+  // 이 저장소의 파일 목록(ls-files)이 1MB를 넘어 기본 상한(1MB)으로는 잘린다
+  const r = spawnSync('git', args, { cwd, encoding: 'utf8', maxBuffer: 64 * 1024 * 1024, env: { ...process.env, ...env } });
+  if (r.status !== 0) throw new Error(`git ${args.join(' ')}: ${r.error?.message ?? r.stderr}`);
   return r.stdout.trim();
 }
 
