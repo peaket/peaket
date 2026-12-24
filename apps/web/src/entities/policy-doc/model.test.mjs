@@ -121,6 +121,13 @@ test('LCH-185 LG-02 약관·분쟁 기준의 환급 기한·분쟁 기한·공�
 });
 
 // 기대값의 근거: 정보통신망법 제44조의2 제5항(필요한 조치의 내용·절차를 미리 약관에 밝힌다), POL-044 ⑨
+// 기대값의 근거: 소비자분쟁해결기준(고시 제2025-14호) 별표 2 공연업 4)~6), POL-032, ADR-0556
+test('LCH-185 LG-06 분쟁 기준에 30분 이상 지연 둘, 시간 표기 오류, 전염병의 기준과 조건이 있다', () => {
+  const s = JSON.stringify(doc('dispute').sections.find((x) => x.id === 'ds-3'));
+  for (const phrase of ['30분 이상 늦어졌을 때', '끝까지 보셨으면 입장료의 10%를 환급', '중단되었으면 입장료를 환급하고 10%를 더 배상', '20%를 더 배상', '실내공연', '증명할 자료', '위약금 없이 취소']) assert.ok(s.includes(phrase), phrase);
+  assert.ok(JSON.stringify(doc('dispute').sections.find((x) => x.id === 'ds-5')).includes('회사는 조정 결과에 따릅니다'), '조정 수락 약속은 그대로 둔다');
+});
+
 test('LCH-185 LG-03 이용약관에 권리 침해 삭제 요청과 임시조치의 내용·절차가 있다', () => {
   const s = JSON.stringify(doc('terms').sections.find((x) => x.id === 'tm-11'));
   for (const phrase of ['삭제를 요청', '반박하는 내용', '임시조치', '30일', '글쓴이에게 바로 알리며', '이의', '/policy/community']) assert.ok(s.includes(phrase), phrase);
