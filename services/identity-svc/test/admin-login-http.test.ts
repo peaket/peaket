@@ -260,7 +260,7 @@ describe('사람 확인 검증(Turnstile siteverify 흉내 서버, auth-controls
 describe('로그인 2단계 REST(openapi AdminLoginSecondStep·AdminLoginDone, BOT-120)', () => {
   const cookieMap = (sc: string | string[] | undefined) => Object.fromEntries((Array.isArray(sc) ? sc : sc ? [sc] : []).map((c) => [c.split('=')[0]!, c]));
 
-  test('I-T10_2단계가맞으면200next DONE과파트너쿠키둘(Domain·Path·Max-Age·Strict)이고본문에토큰이없다', async () => {
+  test('I-T10_2단계가맞으면200next DONE과파트너쿠키둘(Domain·Path·Max-Age·Strict)이고본문에토큰이없다 [ASVS v5.0.0-3.3.1] [ASVS v5.0.0-3.3.2] [ASVS v5.0.0-3.3.4]', async () => {
     clock.advance(16 * 60_000);
     const r1 = await post('/v1/partner/auth/sessions', { email: 'minji.kim@haeoreum.example', password: PW, humanCheckToken: 'ok' }, '198.51.100.140');
     expect(r1.statusCode).toBe(200);

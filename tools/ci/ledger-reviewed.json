@@ -1,0 +1,604 @@
+{
+ "catalog-review": {
+  "3.4.1": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.4.2": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.4.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "16.2.2": [
+   "packages/platform/test/request-log.test.ts"
+  ],
+  "16.2.4": [
+   "packages/platform/test-int/loki-labels.int.test.ts",
+   "packages/platform/test/telemetry.test.ts"
+  ],
+  "16.4.3": [
+   "tools/ci/access-log-config.test.mjs",
+   "tools/ci/access-log-retention.test.mjs"
+  ]
+ },
+ "delivery": {
+  "3.3.1": [
+   "services/identity-svc/test/admin-login-http.test.ts",
+   "services/identity-svc/test/http.test.ts"
+  ],
+  "3.3.2": [
+   "services/identity-svc/test/admin-login-http.test.ts",
+   "services/identity-svc/test/http.test.ts"
+  ],
+  "3.3.3": [
+   "apps/web/src/features/social-login/server/login-routes.test.mjs",
+   "services/identity-svc/test/admin-login-http.test.ts"
+  ],
+  "3.3.4": [
+   "services/identity-svc/test/admin-login-http.test.ts",
+   "services/identity-svc/test/http.test.ts"
+  ],
+  "13.4.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ]
+ },
+ "frontend": {
+  "3.4.1": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.4.2": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "4.4.2": [
+   "deploy/gateways/test/seats-stream.test.mjs",
+   "services/realtime-gw/test-int/stream.int.test.ts"
+  ],
+  "13.4.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "15.1.1": [
+   "tools/ci/audit-locks.test.mjs",
+   "tools/ci/vuln-deadline.test.mjs"
+  ],
+  "15.2.1": [
+   "tools/ci/audit-locks.test.mjs",
+   "tools/ci/min-versions.test.mjs"
+  ],
+  "15.3.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "15.3.6": [
+   "packages/config/eslint/js-security.test.mjs",
+   "packages/validation/test/validation.test.ts"
+  ]
+ },
+ "notify": {
+  "1.1.1": [
+   "services/core-svc/test/fan-notify-http.test.ts"
+  ],
+  "1.1.2": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "1.2.1": [
+   "apps/partner/src/widgets/partner-shell/inbox.test.mjs",
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "1.2.2": [
+   "apps/web/src/features/web-push/push-sw.test.mjs"
+  ],
+  "1.2.4": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "1.3.2": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "1.3.3": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "1.3.6": [
+   "services/core-svc/test/fan-notify-http.test.ts",
+   "services/core-svc/test/notify-canon-rules.test.ts"
+  ],
+  "1.3.7": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "1.3.10": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "1.3.11": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "2.1.1": [
+   "services/core-svc/test/fan-notify-http.test.ts"
+  ],
+  "2.1.2": [
+   "services/core-svc/test/fan-notify-http.test.ts"
+  ],
+  "2.1.3": [
+   "services/core-svc/test/fan-notify-http.test.ts"
+  ],
+  "2.2.1": [
+   "services/core-svc/test/fan-notify-http.test.ts"
+  ],
+  "2.2.2": [
+   "services/core-svc/test/fan-notify-http.test.ts"
+  ],
+  "2.2.3": [
+   "services/core-svc/test/fan-notify-http.test.ts"
+  ],
+  "2.3.1": [
+   "services/core-svc/test/notify-webhook.http.test.ts"
+  ],
+  "2.3.2": [
+   "services/core-svc/test/fan-notify-http.test.ts"
+  ],
+  "2.3.3": [
+   "services/core-svc/test-int/partner-inbox.int.test.ts",
+   "services/core-svc/test/booking-confirmed-intake.test.ts"
+  ],
+  "2.3.4": [
+   "services/core-svc/test-int/notify-partner.int.test.ts"
+  ],
+  "3.3.1": [
+   "services/identity-svc/test/http.test.ts"
+  ],
+  "3.3.2": [
+   "services/identity-svc/test/http.test.ts"
+  ],
+  "3.3.3": [
+   "apps/web/src/features/social-login/server/login-routes.test.mjs",
+   "services/identity-svc/test/admin-login-http.test.ts"
+  ],
+  "3.3.4": [
+   "services/identity-svc/test/http.test.ts"
+  ],
+  "3.4.1": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.4.2": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.4.3": [
+   "deploy/gateways/test/gateways.test.mjs",
+   "packages/config/headers/headers.test.mjs"
+  ],
+  "3.4.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.4.5": [
+   "packages/config/headers/headers.test.mjs"
+  ],
+  "3.4.6": [
+   "deploy/gateways/test/gateways.test.mjs",
+   "packages/config/headers/headers.test.mjs"
+  ],
+  "3.5.1": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.5.2": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "3.5.3": [
+   "services/core-svc/test/fan-notify-http.test.ts"
+  ],
+  "3.5.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.5.5": [
+   "apps/web/src/features/web-push/push-sw.test.mjs"
+  ],
+  "3.7.2": [
+   "apps/web/src/features/web-push/push-sw.test.mjs"
+  ],
+  "4.1.5": [
+   "services/core-svc/test/notify-webhook.http.test.ts"
+  ],
+  "8.1.2": [
+   "services/core-svc/test/notify-webhook.http.test.ts"
+  ],
+  "8.2.1": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "8.2.2": [
+   "services/core-svc/test-int/partner-inbox.int.test.ts",
+   "services/core-svc/test/wish-list.http.test.ts"
+  ],
+  "8.2.3": [
+   "services/core-svc/test-int/notify-role.int.test.ts",
+   "services/core-svc/test-int/webhook-merch-grants.int.test.ts"
+  ],
+  "8.3.1": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "8.4.1": [
+   "services/core-svc/test-int/partner-inbox.int.test.ts",
+   "services/core-svc/test-int/webhook-merch-grants.int.test.ts"
+  ],
+  "11.2.1": [
+   "services/core-svc/test/push-crypto.test.ts"
+  ],
+  "11.2.2": [
+   "services/core-svc/test/notify-webhook.http.test.ts"
+  ],
+  "11.2.3": [
+   "services/core-svc/test/push-crypto.test.ts"
+  ],
+  "11.2.4": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "11.3.1": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "11.3.2": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "11.3.3": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "11.4.1": [
+   "services/core-svc/test/webhook-dispatcher.test.ts"
+  ],
+  "11.4.3": [
+   "services/core-svc/test/webhook-dispatcher.test.ts"
+  ],
+  "11.5.1": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "11.6.1": [
+   "services/core-svc/test/fan-notify-http.test.ts"
+  ],
+  "12.1.1": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "12.3.1": [
+   "services/core-svc/test/fan-notify-http.test.ts"
+  ],
+  "12.3.2": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "13.1.3": [
+   "services/core-svc/test/notify-canon-rules.test.ts"
+  ],
+  "13.2.1": [
+   "services/core-svc/test/notify-asvs.test.ts",
+   "services/core-svc/test/push-crypto.test.ts"
+  ],
+  "13.2.3": [
+   "services/core-svc/test/notify-provider-config.test.ts"
+  ],
+  "13.2.4": [
+   "services/core-svc/test/fan-notify-http.test.ts"
+  ],
+  "13.2.5": [
+   "services/core-svc/test/https-transport.test.ts"
+  ],
+  "13.2.6": [
+   "services/core-svc/test/notify-canon-rules.test.ts"
+  ],
+  "13.4.1": [
+   "tools/ci/image-smoke.test.mjs"
+  ],
+  "13.4.2": [
+   "packages/platform/test/problem.test.ts"
+  ],
+  "13.4.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "13.4.5": [
+   "deploy/workloads/test/worker-chart.test.mjs",
+   "packages/platform/test/metrics.test.ts"
+  ],
+  "14.1.2": [
+   "services/core-svc/test/notify-canon-rules.test.ts"
+  ],
+  "14.2.1": [
+   "apps/web/src/features/web-push/flow.test.mjs"
+  ],
+  "14.2.2": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "14.2.4": [
+   "services/core-svc/test-int/notify-partner.int.test.ts"
+  ],
+  "14.2.7": [
+   "services/core-svc/test-int/partner-inbox.int.test.ts"
+  ],
+  "14.3.1": [
+   "apps/web/src/features/session-cleanup/routine.test.mjs"
+  ],
+  "14.3.2": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "15.1.2": [
+   "tools/ci/sbom-find.test.mjs"
+  ],
+  "15.2.2": [
+   "services/core-svc/test/https-transport.test.ts"
+  ],
+  "15.2.3": [
+   "services/core-svc/test/notify-provider-config.test.ts"
+  ],
+  "15.3.1": [
+   "services/core-svc/test/notify-webhook.http.test.ts"
+  ],
+  "15.3.2": [
+   "services/core-svc/test/https-transport.test.ts",
+   "services/core-svc/test/notify-canon-rules.test.ts"
+  ],
+  "15.3.3": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "15.3.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "15.3.5": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "15.3.7": [
+   "packages/platform/test/request-checks.test.ts"
+  ],
+  "16.2.2": [
+   "packages/platform/test/request-log.test.ts"
+  ],
+  "16.2.4": [
+   "packages/platform/test-int/loki-labels.int.test.ts",
+   "packages/platform/test/telemetry.test.ts"
+  ],
+  "16.2.5": [
+   "services/core-svc/test/notify-partner-worker.test.ts"
+  ],
+  "16.3.2": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "16.3.3": [
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "16.3.4": [
+   "services/core-svc/test/notify-canon-rules.test.ts"
+  ],
+  "16.4.1": [
+   "packages/platform/test/request-log.test.ts",
+   "services/core-svc/test/notify-asvs.test.ts"
+  ],
+  "16.4.2": [
+   "tools/ci/access-log-retention.test.mjs"
+  ],
+  "16.4.3": [
+   "tools/ci/access-log-config.test.mjs",
+   "tools/ci/access-log-retention.test.mjs"
+  ],
+  "16.5.1": [
+   "services/core-svc/test/fan-notify-http.test.ts"
+  ],
+  "16.5.2": [
+   "services/core-svc/test-int/partner-inbox-settle.int.test.ts"
+  ]
+ },
+ "offline-gate": {
+  "3.3.1": [
+   "services/identity-svc/test/admin-login-http.test.ts",
+   "services/identity-svc/test/http.test.ts"
+  ],
+  "3.3.3": [
+   "apps/web/src/features/social-login/server/login-routes.test.mjs",
+   "services/identity-svc/test/admin-login-http.test.ts"
+  ],
+  "3.3.4": [
+   "services/identity-svc/test/admin-login-http.test.ts",
+   "services/identity-svc/test/http.test.ts"
+  ],
+  "3.4.1": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.4.2": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.4.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.5.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "7.4.3": [
+   "services/identity-svc/test/device-sessions.test.ts"
+  ],
+  "7.5.1": [
+   "services/ticket-svc/test/device-key-reauth.test.ts"
+  ],
+  "12.1.1": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "13.2.2": [
+   "services/ticket-svc/test-int/app-role-grants.int.test.ts"
+  ],
+  "13.2.3": [
+   "tools/ci/staging-infra.test.mjs"
+  ],
+  "13.2.4": [
+   "tools/local/chart.test.mjs"
+  ],
+  "13.2.5": [
+   "tools/local/chart.test.mjs"
+  ],
+  "13.4.1": [
+   "tools/ci/image-smoke.test.mjs"
+  ],
+  "13.4.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "13.4.5": [
+   "deploy/workloads/test/worker-chart.test.mjs",
+   "packages/platform/test/metrics.test.ts"
+  ],
+  "15.1.1": [
+   "tools/ci/audit-locks.test.mjs",
+   "tools/ci/vuln-deadline.test.mjs"
+  ],
+  "15.1.2": [
+   "tools/ci/sbom-find.test.mjs"
+  ],
+  "15.2.1": [
+   "tools/ci/audit-locks.test.mjs",
+   "tools/ci/min-versions.test.mjs"
+  ],
+  "15.3.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "15.3.6": [
+   "packages/config/eslint/js-security.test.mjs"
+  ],
+  "16.2.4": [
+   "packages/platform/test-int/loki-labels.int.test.ts",
+   "packages/platform/test/telemetry.test.ts"
+  ],
+  "16.4.1": [
+   "packages/platform/test/request-log.test.ts"
+  ]
+ },
+ "queue-admission": {
+  "3.4.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "12.1.1": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ]
+ },
+ "seat-hold": {
+  "3.4.1": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.4.2": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.4.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "12.1.1": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "15.1.1": [
+   "tools/ci/audit-locks.test.mjs",
+   "tools/ci/vuln-deadline.test.mjs"
+  ],
+  "15.1.2": [
+   "tools/ci/sbom-find.test.mjs"
+  ],
+  "15.2.1": [
+   "tools/ci/audit-locks.test.mjs",
+   "tools/ci/min-versions.test.mjs"
+  ],
+  "15.3.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "16.4.2": [
+   "tools/ci/access-log-retention.test.mjs"
+  ],
+  "16.4.3": [
+   "tools/ci/access-log-config.test.mjs",
+   "tools/ci/access-log-retention.test.mjs"
+  ]
+ },
+ "settlement": {
+  "3.3.1": [
+   "services/identity-svc/test/admin-login-http.test.ts"
+  ],
+  "3.3.2": [
+   "services/identity-svc/test/admin-login-http.test.ts"
+  ],
+  "3.3.3": [
+   "services/identity-svc/test/admin-login-http.test.ts"
+  ],
+  "3.4.1": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.4.2": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.4.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.4.5": [
+   "packages/config/headers/headers.test.mjs"
+  ],
+  "3.4.6": [
+   "deploy/gateways/test/gateways.test.mjs",
+   "packages/config/headers/headers.test.mjs"
+  ],
+  "3.5.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "12.1.1": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "13.4.1": [
+   "tools/ci/image-smoke.test.mjs"
+  ],
+  "13.4.2": [
+   "packages/platform/test/problem.test.ts"
+  ],
+  "13.4.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "15.1.1": [
+   "tools/ci/audit-locks.test.mjs",
+   "tools/ci/vuln-deadline.test.mjs"
+  ],
+  "15.1.2": [
+   "tools/ci/sbom-find.test.mjs"
+  ],
+  "15.3.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ]
+ },
+ "transfer-refund": {
+  "3.3.1": [
+   "services/identity-svc/test/admin-login-http.test.ts",
+   "services/identity-svc/test/http.test.ts"
+  ],
+  "3.3.3": [
+   "apps/web/src/features/social-login/server/login-routes.test.mjs",
+   "services/identity-svc/test/admin-login-http.test.ts"
+  ],
+  "3.4.1": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.4.2": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.4.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "3.4.5": [
+   "packages/config/headers/headers.test.mjs"
+  ],
+  "3.4.6": [
+   "deploy/gateways/test/gateways.test.mjs",
+   "packages/config/headers/headers.test.mjs"
+  ],
+  "3.5.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ],
+  "15.1.1": [
+   "tools/ci/audit-locks.test.mjs",
+   "tools/ci/vuln-deadline.test.mjs"
+  ],
+  "15.1.2": [
+   "tools/ci/sbom-find.test.mjs"
+  ],
+  "15.2.1": [
+   "tools/ci/audit-locks.test.mjs",
+   "tools/ci/min-versions.test.mjs"
+  ],
+  "15.3.4": [
+   "deploy/gateways/test/gateways.test.mjs"
+  ]
+ },
+ "verification-tools": {
+  "1.2.5": [
+   "tools/perf-ledger/ledger.test.mjs"
+  ],
+  "2.1.1": [
+   "services/invariant-checker/test/records.test.ts"
+  ]
+ }
+}

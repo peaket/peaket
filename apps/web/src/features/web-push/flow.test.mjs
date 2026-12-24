@@ -70,7 +70,7 @@ function pendingStore(initial) {
   return { writes, read: async () => v, write: async (p) => (writes.push(p), (v = p)), clear: async () => (v = undefined), get value() { return v; } };
 }
 
-test('FE-T48 ① [알림 켜기]를 누르면 /push/sw.js를 범위 /push/로 등록하고 구독해 POST /v1/push-subscriptions를 본문으로만 한 번 보낸다', async () => {
+test('FE-T48 ① [알림 켜기]를 누르면 /push/sw.js를 범위 /push/로 등록하고 구독해 POST /v1/push-subscriptions를 본문으로만 한 번 보낸다 [ASVS v5.0.0-14.2.1]', async () => {
   const b = browser();
   const a = api([201]);
   const idb = pendingStore();

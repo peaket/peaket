@@ -103,7 +103,7 @@ describe('로그인 수단 목록(GET /v1/identity/providers, identity §8 탈�
 });
 
 describe('팬 토큰 갱신 경로', () => {
-  test('I-T4_리프레시쿠키로갱신하면_204와새쿠키둘이고본문에토큰이없다 [ASVS v5.0.0-3.3.4]', async () => {
+  test('I-T4_리프레시쿠키로갱신하면_204와새쿠키둘이고본문에토큰이없다 [ASVS v5.0.0-3.3.4] [ASVS v5.0.0-3.3.1] [ASVS v5.0.0-3.3.2]', async () => {
     const s = await login();
     const r = await refresh(`__Secure-peaket_rt=${s.refreshToken}; other=1`);
     expect(r.statusCode).toBe(204);

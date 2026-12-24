@@ -43,7 +43,7 @@ describe('인코딩과 주입', () => {
     expect(r.html, '주문 번호는 경로 마디로 인코딩한다').toContain('/my/orders/o%2F1%3Fx');
   });
 
-  test('공연명 속의 자리표시자·바꾸기 글자는 해석하지 않고 그대로 나온다 [ASVS v5.0.0-1.3.10]', () => {
+  test('공연명 속의 자리표시자·바꾸기 글자는 해석하지 않고 그대로 나온다 [ASVS v5.0.0-1.3.10] [ASVS v5.0.0-1.3.7]', () => {
     for (const name of ["$& $1 $$ $` $'", '{seller}', '%s {production}']) {
       const r = email(name);
       expect(r.subject, name).toBe(`[피켓] ${name} 예매가 확정되었습니다`);
@@ -214,7 +214,7 @@ describe('HTTP 경계와 기록', () => {
     }
   });
 
-  test('화면을 거치지 않고 불러도 서버가 로그인과 역할을 본다: 신분 없는 요청은 401, 관리자가 아닌 파트너의 웹훅 등록은 403이다 [ASVS v5.0.0-8.3.1]', async () => {
+  test('화면을 거치지 않고 불러도 서버가 로그인과 역할을 본다: 신분 없는 요청은 401, 관리자가 아닌 파트너의 웹훅 등록은 403이다 [ASVS v5.0.0-8.3.1] [ASVS v5.0.0-8.2.1]', async () => {
     const t = await stage();
     try {
       const { eventId } = seedEvent(t.repo);
@@ -228,7 +228,7 @@ describe('HTTP 경계와 기록', () => {
     }
   });
 
-  test('신청·구독 본문의 모르는 칸은 거절하고 nightPush는 불리언만 받으며, 개인 응답은 캐시하지 않는다 [ASVS v5.0.0-15.3.3] [ASVS v5.0.0-15.3.5] [ASVS v5.0.0-14.2.2]', async () => {
+  test('신청·구독 본문의 모르는 칸은 거절하고 nightPush는 불리언만 받으며, 개인 응답은 캐시하지 않는다 [ASVS v5.0.0-15.3.3] [ASVS v5.0.0-15.3.5] [ASVS v5.0.0-14.2.2] [ASVS v5.0.0-14.3.2]', async () => {
     const t = await stage();
     try {
       const me = fan();

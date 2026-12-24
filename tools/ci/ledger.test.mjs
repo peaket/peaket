@@ -19,10 +19,13 @@ import {
   batchScope,
   codeArea,
   ASVS_DEFAULT_AREA,
+  ASVS_REVIEWED,
+  collect,
   gradeOf,
   isTestFile,
 } from './ledger.mjs';
 import * as ledger from './ledger.mjs';
+import { tagsIn } from './asvs-report.mjs';
 import { tempDir } from './git-fixture.mjs';
 
 const SCRIPT = join(dirname(fileURLToPath(import.meta.url)), 'ledger.mjs');
@@ -239,15 +242,14 @@ const ASVS_HEAD = '| ASVS ID | 레벨 | 요구사항 요약 | 적용 여부 | �
 test('ASVS 코드 영역: 구현 위치의 경로(앞 두 마디)·서비스·앱 이름, 없으면 문서별 기본 영역(코드가 없는 기능은 빈 목록)', () => {
   const doc = `${ASVS_HEAD}| v5.0.0-1.1.1 | L2 | 가 | 적용 | \`apps/web/src/x.ts\`·\`purchase-svc\`: 나. identity-svc가 본다. \`@peaket/ds\`, loadtest/README.md | 미실행 | — |
 | v5.0.0-1.1.2 | L2 | 가 | 적용 | \`ops-svc\`: 아직 없는 서비스만 적었다 | 미실행 | — |
-| v5.0.0-1.2.1 | L1 | 가 | 적용 | 공통: delivery.md 판정. \`CDN\`·\`gw-fan\`·\`constructor\` | 미실행 | — |
+| v5.0.0-1.2.1 | L1 | 가 | 적용 | 공통: delivery.md 판정. \`CDN\`·\`gw-fan\` | 미실행 | — |
 | v5.0.0-1.2.2 | L1 | 가 | 적용 | \`web\`·\`partner\`: 화면, \`identity\` | 미실행 | — |
 `;
   const dirs = ['apps/web', 'apps/partner', 'services/purchase-svc', 'services/identity-svc', 'packages/ds'];
   const [a, b, c, d] = asvsItems('docs/security/asvs/seat-hold.md', doc);
   assert.deepEqual(codeArea(a, dirs), ['apps/web', 'loadtest', 'packages/ds', 'services/identity-svc', 'services/purchase-svc']);
   assert.deepEqual(codeArea(b, dirs), ['services/ops-svc']);
-  // '공통: delivery.md 판정'과 gw-fan은 공용 코드를 기본 영역에 더한다(2026-12-24)
-  assert.deepEqual(codeArea(c, dirs), [...ASVS_DEFAULT_AREA['seat-hold'], 'deploy', 'deploy/gateways', 'infra', 'packages/config', 'packages/platform', 'tools/ci'].sort());
+  assert.deepEqual(codeArea(c, dirs), ASVS_DEFAULT_AREA['seat-hold']);
   assert.ok(!ASVS_DEFAULT_AREA['seat-hold'].includes('packages/platform'), '공용 영역은 기본 영역에 넣지 않는다');
   assert.deepEqual(codeArea(d, dirs), ['apps/partner', 'apps/web', 'services/identity-svc']);
   // 같은 코드의 다른 진입점(seatmap-worker·image-worker)은 core-svc 폴더의 시험을 센다(ADR-0257 결정 5)
@@ -255,33 +257,9 @@ test('ASVS 코드 영역: 구현 위치의 경로(앞 두 마디)·서비스·�
   assert.deepEqual(codeArea(w, [...dirs, 'services/core-svc']), ['services/core-svc']);
   const [e] = asvsItems('docs/security/asvs/analytics.md', `${ASVS_HEAD}| v5.0.0-1.2.1 | L1 | 가 | 적용 | 공통 | 미실행 | — |\n`);
   assert.deepEqual(codeArea(e, dirs), []);
-  // 검증 도구 표의 구성 요소 이름은 그 문서에서만 폴더로 푼다
-  const tools = `${ASVS_HEAD}| v5.0.0-2.3.4 | L2 | 가 | 적용 | \`checker\`: 나. \`sim\`: 다 | 미실행 | — |\n`;
-  assert.deepEqual(codeArea(asvsItems('docs/security/asvs/verification-tools.md', tools)[0], dirs), ['services/invariant-checker', 'services/pg-simulator']);
-  assert.deepEqual(codeArea(asvsItems('docs/security/asvs/seat-hold.md', tools)[0], dirs), ASVS_DEFAULT_AREA['seat-hold']);
   // 코드가 생긴 기능은 구현 위치 칸의 영역을 쓴다(2026-11-20 BAT-425가 transfer-refund 영역을 채웠다)
   const [f] = asvsItems('docs/security/asvs/transfer-refund.md', `${ASVS_HEAD}| v5.0.0-2.2.2 | L1 | 가 | 적용 | \`services/purchase-svc\` | 미실행 | — |\n`);
   assert.deepEqual(codeArea(f, dirs), ['services/purchase-svc']);
-});
-
-test('ASVS 코드 영역: 공용 부품을 말로 가리킨 칸은 그 코드를 더하고, 알림은 core-svc 안 알림 시험 파일만 센다', () => {
-  const doc = `${ASVS_HEAD}| v5.0.0-1.2.1 | L1 | 가 | 적용 | \`pkg/validation\`의 스키마. CloudFront가 붙인다 | 미실행 | — |
-| v5.0.0-1.2.2 | L1 | 가 | 적용 | \`core-svc\`: 이 기능의 공통점은 없다 | 미실행 | — |
-| v5.0.0-1.2.3 | L1 | 가 | 적용 | 지표 주소는 내부망에만 연다(공통) | 미실행 | — |
-`;
-  const dirs = ['services/core-svc'];
-  const items = asvsItems('docs/security/asvs/notify.md', doc);
-  const [a, b, c] = items;
-  assert.deepEqual(codeArea(a, dirs), ['apps/partner', 'apps/web', 'infra', 'packages/validation', 'services/core-svc']);
-  assert.deepEqual(codeArea(b, dirs), ['services/core-svc'], '글 속의 공통점은 공용 부품이 아니다');
-  assert.ok(codeArea(c, dirs).includes('packages/platform'));
-  const status = (file) => judge({ items: [b], titles: [{ file, title: '가 [ASVS v5.0.0-1.2.2]' }], dirs }).items[0].status;
-  assert.equal(status('services/core-svc/test/notify-worker.test.ts'), '자동 시험');
-  assert.equal(status('services/core-svc/test/search.http.test.ts'), 'ID만', '다른 기능의 시험은 알림 행을 닫지 않는다');
-  const web = (file) => judge({ items: [a], titles: [{ file, title: '가 [ASVS v5.0.0-1.2.1]' }], dirs }).items[0].status;
-  assert.equal(web('apps/web/src/features/web-push/flow.test.mjs'), '자동 시험');
-  assert.equal(web('apps/partner/src/_pages/seatmap-editor/model/worker.test.mjs'), 'ID만', '화면 앱에서도 알림 시험만 센다');
-  assert.equal(web('packages/validation/test/url.test.ts'), '자동 시험', '칸이 가리킨 공용 부품은 거르지 않는다');
 });
 
 test('ASVS 상태: 그 행의 코드 영역 안 시험 파일의 태그만 자동 시험이고, 같은 ID의 태그가 영역 밖에만 있으면 ID만이다', () => {
@@ -304,6 +282,36 @@ test('ASVS 상태: 그 행의 코드 영역 안 시험 파일의 태그만 자�
   assert.equal(m.get('payment:v5.0.0-3.3.1').status, '자동 시험', '기본 영역(payment)에 apps/web이 든다');
   assert.equal(m.get('payment:v5.0.0-3.3.2').status, '빈칸');
   assert.equal(m.get('analytics:v5.0.0-1.2.4').status, 'ID만', '코드가 없는 기능은 다른 곳 시험만 있으니 ID만');
+});
+
+test('ASVS 상태: 사람이 읽고 확인한 증거 파일은 코드 영역 밖이어도 세되, 그 파일에 태그가 있고 그 행이 적혀 있을 때만이다', () => {
+  const row = `${ASVS_HEAD}| v5.0.0-1.2.4 | L1 | 가 | 적용 | 공통 | 미실행 | — |\n| v5.0.0-1.2.5 | L1 | 가 | 적용 | 공통 | 미실행 | — |\n| v5.0.0-1.2.6 | L1 | 가 | 해당 없음 | — | — | 까닭 |\n`;
+  const items = [...asvsItems('docs/security/asvs/support.md', row), ...asvsItems('docs/security/asvs/analytics.md', row)];
+  const titles = [
+    { file: 'services/core-svc/test/a.test.ts', title: '문의 [ASVS v5.0.0-1.2.4] [ASVS v5.0.0-1.2.6]' },
+    { file: 'services/core-svc/test/b.test.ts', title: '후기 [ASVS v5.0.0-1.2.5]' },
+  ];
+  const reviewed = { support: { '1.2.4': ['services/core-svc/test/a.test.ts'], '1.2.5': ['services/core-svc/test/a.test.ts'], '1.2.6': ['services/core-svc/test/a.test.ts'] } };
+  const m = byKey(judge({ items, titles, dirs: [], reviewed }).items);
+  assert.equal(m.get('support:v5.0.0-1.2.4').status, '자동 시험');
+  assert.deepEqual(m.get('support:v5.0.0-1.2.4').evidence, ['services/core-svc/test/a.test.ts']);
+  assert.equal(m.get('support:v5.0.0-1.2.5').status, 'ID만', '적힌 파일에 태그가 없으면 세지 않는다');
+  assert.equal(m.get('support:v5.0.0-1.2.6').status, '해당 없음');
+  assert.equal(m.get('analytics:v5.0.0-1.2.4').status, 'ID만', '다른 문서의 확인은 옮겨 오지 않는다');
+});
+
+test('ASVS 확인 목록(ledger-reviewed.json)의 줄마다 추적 표에 적용 행이 있고 시험 파일에 그 태그가 있다(낡은 줄이 남지 않는다)', () => {
+  const root = fileURLToPath(new URL('../../', import.meta.url));
+  const c = collect(root);
+  const rows = new Map(c.items.map((x) => [x.key, x]));
+  const tagged = new Set(c.titles.flatMap((t) => tagsIn(t.title).map((q) => `${t.file}|${q.id}`)));
+  const stale = [];
+  for (const [doc, ids] of Object.entries(ASVS_REVIEWED))
+    for (const [id, files] of Object.entries(ids)) {
+      if (!rows.get(`${doc}:v5.0.0-${id}`)?.applied) stale.push(`${doc} ${id}: 적용 행이 없다`);
+      for (const f of files) if (!tagged.has(`${f}|v5.0.0-${id}`)) stale.push(`${doc} ${id}: ${f}에 태그가 없다`);
+    }
+  assert.deepEqual(stale, []);
 });
 
 // ---------- 시험 이름 읽기 ----------
