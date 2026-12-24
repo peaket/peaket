@@ -494,7 +494,8 @@ describe('J-T39 ⑧ 판매 승인 상세의 지급대행 등록 값(F-07-7)', ()
       const out = JSON.parse(r.payload) as { payoutAccount: unknown; pgRegistration: { tossEnabled: boolean; portonePartnerRegistered: boolean } };
       expect(out.payoutAccount, role).toBeNull();
       expect(out.pgRegistration, role).toMatchObject({ tossEnabled: true, portoneEnabled: true, portonePartnerRegistered: true });
-      expect(r.payload, role).not.toContain('4321');
+      // 따옴표째 본다: 무작위 UUID 안의 4321에 걸리지 않게
+      expect(r.payload, role).not.toContain('"4321"');
     }
   });
 

@@ -100,6 +100,7 @@ const DUBIOUS_RETRY_KINDS: ReadonlySet<FanNoticeKind> = new Set([
   'DEVICE_KEY_LATE_ISSUE',
   'WALLET_OPEN_REMINDER',
   // 본인이 하지 않았으면 알아채야 하는 계정 보안 통지
+  'NEW_DEVICE_LOGIN',
   'LOGIN_METHOD_LINKED',
   'LOGIN_METHOD_UNLINKED',
   'ACCOUNT_MERGED',

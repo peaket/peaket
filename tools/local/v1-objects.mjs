@@ -439,7 +439,11 @@ export function localKafkaNodes(env = process.env) {
   return Number(v);
 }
 
-/** deploy/local/kafka.yaml을 브로커 수에 맞춘다. 셋이면 운영처럼 복제 3·최소 동기 복제 2다. 고칠 자리가 없으면 던진다 */
+/**
+ * deploy/local/kafka.yaml을 브로커 수에 맞춘다. 셋이면 운영처럼 복제 3·최소 동기 복제 2다. 고칠 자리가 없으면 던진다
+ * @param {string} text
+ * @param {number} nodes
+ */
 export function localKafkaManifest(text, nodes) {
   if (nodes === 1) return text;
   let out = text;
