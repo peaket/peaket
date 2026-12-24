@@ -1,6 +1,6 @@
 // SCR-046 계약 조건 변경 승인 카드(F-07-2, d5 §7.7·§7.13, settlement §9·§10).
 // 실제 API가 있으면 CONTRACT_TERMS_CHANGE 대기 요청을 읽어 현재 값↔바꿀 값을 보이고, 요청자가 아닌 commander가 재인증 뒤 승인·반려한다.
-// 목업 보드(SCR-046-d·t·m)는 그대로 두고, 이 카드는 그 위에 실제 대기 요청만 덧붙인다. 대기 요청이 없으면 아무것도 그리지 않는다.
+// 목업 보드(SCR-046-d·t·m)는 그대로 두고, 이 카드는 그 위에 실제 대기 요청만 덧붙인다. 대기 요청이 없으면 아무것도 그리지 않고, 목록을 못 읽으면 그 사실을 알린다.
 import { useCallback, useEffect, useState } from 'react';
 import type { ApprovalRequest } from '@peaket/api-client/model';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
@@ -48,8 +48,20 @@ export function ContractApprovalCard() {
     void refresh();
   }, [refresh]);
 
-  // 프리뷰·설정 없음·오류·빈 목록은 이 카드가 할 일이 없다(보드 화면을 방해하지 않는다)
-  if (load.kind === 'config' || load.kind === 'error' || load.kind === 'loading') return null;
+  // 프리뷰·설정 없음·빈 목록은 이 카드가 할 일이 없다(보드 화면을 방해하지 않는다)
+  if (load.kind === 'config' || load.kind === 'loading') return null;
+  // 못 읽은 것은 '기다리는 승인이 없음'이 아니다. 숨기지 않고 알린다
+  if (load.kind === 'error')
+    return (
+      <div className="banner banner-warning" role="alert" style={{ marginBottom: 16 }}>
+        <div className="banner-body">
+          계약 조건 변경 승인 목록을 불러오지 못했습니다. 기다리는 요청이 있을 수 있습니다. {load.message}{' '}
+          <button className="btn btn-outline btn-sm" type="button" onClick={() => void refresh()}>
+            다시 불러오기
+          </button>
+        </div>
+      </div>
+    );
   if (load.items.length === 0) return null;
 
   const selected = load.items.find((a) => a.approvalId === selectedId) ?? load.items[0]!;

@@ -31,6 +31,11 @@ const CreateBody = z
     relatedOrderIds: z.array(z.string().min(1).max(64)).min(1).max(20).optional(),
   })
   .strict();
+/** openapi listOpsApprovalRequests의 kind 값 */
+const APPROVAL_KINDS: ReadonlySet<string> = new Set([
+  'SYSTEM_FAULT_REFUND', 'DISCRETIONARY_WAIVER', 'TRANSFER_RECLAIM', 'BOOKING_RESTRICTION', 'PAYOUT_BATCH', 'SETTLEMENT_ADJUSTMENT', 'COMMANDER_ROLE_CHANGE',
+  'CONTRACT_TERMS_CHANGE', 'MINOR_CONTRACT_CANCEL', 'SALE_SUSPENSION', 'SALE_RESUMPTION', 'FRAUD_ACTION', 'PAYMENT_REFUND_RESEND', 'PAYMENT_LEDGER_CORRECTION',
+]);
 const ApprovalView = z.record(z.string(), z.unknown());
 const ApprovalPage = z.object({ items: z.array(ApprovalView), nextCursor: z.string().nullable() });
 
@@ -57,8 +62,12 @@ export class ApprovalsController {
   @Roles(['operator', 'commander', 'cs_agent', 'cs_lead'])
   @ContractRouteSchema({ responses: { 200: ApprovalPage } })
   async list(@Query() q: Record<string, string | undefined>, @CurrentPrincipal() me: Principal) {
+    // 하나만 받는 조건이 두 번 오면 거절한다(ASVS v5.0.0-15.3.7)
+    if (Object.values(q).some(Array.isArray)) bad('같은 조건을 두 번 보냈습니다');
     const status = q.status ? q.status.split(',') : undefined;
-    return this.router.list({ ...(status ? { status } : {}), ...(q.awaitingMyApproval === 'true' ? { awaitingMyApproval: true } : {}), ...(q.requestedByMe === 'true' ? { requestedByMe: true } : {}), limit: num(q.limit, 50) }, actorOf(me));
+    const kind = q.kind ? q.kind.split(',') : undefined;
+    if (kind?.some((k) => !APPROVAL_KINDS.has(k))) bad('모르는 승인 종류입니다');
+    return this.router.list({ ...(status ? { status } : {}), ...(kind ? { kind } : {}), ...(q.awaitingMyApproval === 'true' ? { awaitingMyApproval: true } : {}), ...(q.requestedByMe === 'true' ? { requestedByMe: true } : {}), limit: num(q.limit, 50) }, actorOf(me));
   }
 
   @Get(':approvalId')

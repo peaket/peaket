@@ -27,7 +27,8 @@ export class ApprovalRouter {
     private readonly paymentOps?: PaymentOpsApprovals,
   ) {}
 
-  async list(filter: { status?: readonly string[] | undefined; awaitingMyApproval?: boolean | undefined; requestedByMe?: boolean | undefined; limit: number }, actor: OpsActor): Promise<{ items: AnyView[]; nextCursor: null }> {
+  async list(filter: { status?: readonly string[] | undefined; awaitingMyApproval?: boolean | undefined; requestedByMe?: boolean | undefined; kind?: readonly string[] | undefined; limit: number }, actor: OpsActor): Promise<{ items: AnyView[]; nextCursor: null }> {
+    const kinds = filter.kind;
     const [payoutPage, contractPage, rolePage, adjustmentPage, fraudPage, lifecyclePage, abusePage, paymentOpsPage] = await Promise.all([
       this.payouts.list(filter, actor),
       this.contracts.list(filter, actor),
@@ -47,7 +48,10 @@ export class ApprovalRouter {
       ...(lifecyclePage.items as unknown as AnyView[]),
       ...(abusePage.items as unknown as AnyView[]),
       ...(paymentOpsPage.items as unknown as AnyView[]),
-    ].sort((a, b) =>
+    ]
+      // 종류는 합친 뒤, 자르기 앞에서 거른다. 자른 뒤에 거르면 다른 종류에 밀린 승인이 없는 것처럼 보인다
+      .filter((i) => !kinds || kinds.includes(String(i.kind)))
+      .sort((a, b) =>
       b.requestedAt > a.requestedAt ? 1 : b.requestedAt < a.requestedAt ? -1 : 0,
     );
     return { items: items.slice(0, filter.limit), nextCursor: null };

@@ -64,7 +64,7 @@ type ListLoad = { kind: 'loading' } | { kind: 'ready'; items: CaseView[]; nextCu
 type DetailLoad =
   | { kind: 'none' }
   | { kind: 'loading' }
-  | { kind: 'ready'; c: CaseView; version: number; appeal: VerificationAppealView | null; record: InquiryRecord; approvalId: string | null; entryReview: EntryReviewView | null; handedOverFrom: ReturnType<typeof handedOverFromOf> }
+  | { kind: 'ready'; c: CaseView; version: number; appeal: VerificationAppealView | null; record: InquiryRecord; approvalId: string | null; approvalLookupFailed: boolean; entryReview: EntryReviewView | null; handedOverFrom: ReturnType<typeof handedOverFromOf> }
   | { kind: 'missing' }
   | { kind: 'error'; text: string };
 type AppealOutcome = 'ACCEPTED' | 'REJECTED';
@@ -170,15 +170,15 @@ export function ConnectedPage() {
     }
   }, []);
 
-  /** 남용 표시·남용 소명 건의 이어진 BOOKING_RESTRICTION 승인을 목록에서 한 번 찾는다(계획 §3.2). 못 찾으면 null */
-  const loadRelatedApproval = useCallback(async (c: CaseView): Promise<string | null> => {
-    if (!needsApprovalLink(c)) return null;
+  /** 남용 표시·남용 소명 건의 이어진 BOOKING_RESTRICTION 승인을 목록에서 한 번 찾는다(계획 §3.2). 없으면 approvalId가 null이고, 목록을 못 읽으면 failed가 참이다 */
+  const loadRelatedApproval = useCallback(async (c: CaseView): Promise<{ approvalId: string | null; failed: boolean }> => {
+    if (!needsApprovalLink(c)) return { approvalId: null, failed: false };
     try {
       const { listOpsApprovalRequests } = await ops();
-      const r = await listOpsApprovalRequests({ status: ['PENDING_APPROVAL', 'EXECUTING', 'FAILED'], limit: 100 });
-      return relatedApprovalOf(r.data, approvalTargetOf(c))?.approvalId ?? null;
+      const r = await listOpsApprovalRequests({ kind: ['BOOKING_RESTRICTION'], status: ['PENDING_APPROVAL', 'EXECUTING', 'FAILED'], limit: 100 });
+      return { approvalId: relatedApprovalOf(r.data, approvalTargetOf(c))?.approvalId ?? null, failed: false };
     } catch {
-      return null;
+      return { approvalId: null, failed: true };
     }
   }, []);
 
@@ -197,9 +197,9 @@ export function ConnectedPage() {
       const version = versionOfEtag(r.headers.get('etag')) ?? c?.version ?? null;
       if (!c || version === null) setDetail({ kind: 'error', text: '건을 읽지 못했습니다. 다시 불러와 주세요' });
       else {
-        const approvalId = await loadRelatedApproval(c);
+        const related = await loadRelatedApproval(c);
         // 문의가 이어진 건은 같은 응답의 messages 칸이 문의 기록이다(F-06-5 K4, 칸이 없으면 못 읽음)
-        setDetail({ kind: 'ready', c, version, appeal: c.kind === 'VERIFICATION_APPEAL' ? verificationAppealOf(r.data) : null, record: inquiryRecordOf(r.data, c.kind), approvalId, entryReview: entryReviewOf(r.data, c), handedOverFrom: handedOverFromOf(r.data) });
+        setDetail({ kind: 'ready', c, version, appeal: c.kind === 'VERIFICATION_APPEAL' ? verificationAppealOf(r.data) : null, record: inquiryRecordOf(r.data, c.kind), approvalId: related.approvalId, approvalLookupFailed: related.failed, entryReview: entryReviewOf(r.data, c), handedOverFrom: handedOverFromOf(r.data) });
         void loadReview(c);
       }
     } catch (e) {
@@ -263,6 +263,7 @@ export function ConnectedPage() {
           appeal: prev.kind === 'ready' ? prev.appeal : null,
           record: prev.kind === 'ready' ? prev.record : { state: 'none' },
           approvalId: prev.kind === 'ready' ? prev.approvalId : null,
+          approvalLookupFailed: prev.kind === 'ready' ? prev.approvalLookupFailed : false,
           entryReview: prev.kind === 'ready' ? prev.entryReview : null,
           handedOverFrom: prev.kind === 'ready' ? prev.handedOverFrom : [],
         }));
@@ -660,6 +661,7 @@ export function ConnectedPage() {
                 c={selected.c}
                 appeal={selected.appeal}
                 approvalId={selected.approvalId}
+                approvalLookupFailed={selected.approvalLookupFailed}
                 role={role}
                 myId={myId}
                 busy={busy}
@@ -754,6 +756,8 @@ interface CaseDetailProps {
   appeal: VerificationAppealView | null;
   /** 남용 표시·남용 소명 건의 이어진 승인 업무 ID(없으면 null → 승인 목록 링크) */
   approvalId: string | null;
+  /** 이어진 승인을 찾다 실패했다(없음과 다르다) */
+  approvalLookupFailed: boolean;
   role: string;
   myId: string;
   busy: boolean;
@@ -844,6 +848,16 @@ function CaseDetail(p: CaseDetailProps) {
       </dl>
 
       {abusePanel ? <AbuseFlagPanel panel={abusePanel} /> : null}
+      {p.approvalLookupFailed ? (
+        <div className="banner banner-warning" role="alert">
+          <div className="banner-body">
+            이어진 승인 업무가 있는지 확인하지 못했습니다.{' '}
+            <button className="btn btn-outline btn-sm" type="button" onClick={p.onReload}>
+              다시 불러오기
+            </button>
+          </div>
+        </div>
+      ) : null}
 
       {p.children}
 
