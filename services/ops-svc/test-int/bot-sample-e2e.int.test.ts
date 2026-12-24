@@ -283,7 +283,7 @@ async function launchIngest(pod: string, password: string, brokers: string): Pro
     ...baseEnv(),
     PEAKET_ENV: 'ci',
     PEAKET_POD: pod,
-    PEAKET_KAFKA_BROKERS: brokers,
+    PEAKET_TELEMETRY_KAFKA_BROKERS: brokers,
     PEAKET_ANALYTICS_CLICKHOUSE_URL: ch.url,
     PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD: password,
     PEAKET_ADMIN_PORT: String(port),

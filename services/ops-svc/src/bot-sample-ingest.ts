@@ -1,5 +1,5 @@
 // 표본 후보 원장 사본 적재 작업자 실행 파일(BOT-080 잔여, FR-049, ADR-0406 결정 2).
-// 실행: PEAKET_ENV=... PEAKET_KAFKA_BROKERS=... PEAKET_ANALYTICS_CLICKHOUSE_URL=... PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD=... node dist/bot-sample-ingest.js
+// 실행: PEAKET_ENV=... PEAKET_TELEMETRY_KAFKA_BROKERS=... PEAKET_ANALYTICS_CLICKHOUSE_URL=... PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD=... node dist/bot-sample-ingest.js
 // telemetry.trust-verdicts·telemetry.queue를 묶음 소비자(그룹 peaket.ops-svc-bot-sample.<환경>)로 읽어 trust 사본 두 표에 넣는다.
 // 가명으로 바꾸지 않고 조사 칸은 싣지 않는다. 원장 만들기와 배정은 bot-review-assign --due가 한다.
 // 관리 포트(PEAKET_ADMIN_PORT, 기본 9464)에 /ready·/livez·/metrics만 연다(docs/streaming.md §2.3). 조립은 bot-sample-worker.ts에 있다.
@@ -20,7 +20,7 @@ const list = (v: string | undefined) => (v ?? '').split(',').map((s) => s.trim()
 
 /** 환경 값을 검사하고 기본값을 채운다. local·ci만 레지스트리 주소·ClickHouse 비밀 없이 돈다(그 밖은 시작하지 않는다) */
 export function loadBotSampleIngestConfig(env: Env) {
-  const missing = ['PEAKET_ENV', 'PEAKET_KAFKA_BROKERS', 'PEAKET_ANALYTICS_CLICKHOUSE_URL'].filter((k) => !env[k]);
+  const missing = ['PEAKET_ENV', 'PEAKET_TELEMETRY_KAFKA_BROKERS', 'PEAKET_ANALYTICS_CLICKHOUSE_URL'].filter((k) => !env[k]);
   if (missing.length) throw new Error(`bot-sample-ingest 설정이 비었다: ${missing.join(', ')}`);
   const local = env.PEAKET_ENV === 'local' || env.PEAKET_ENV === 'ci';
   if (!env.PEAKET_SCHEMA_REGISTRY_URL && !local) throw new Error('PEAKET_SCHEMA_REGISTRY_URL이 없다(레지스트리 없이 고정 스키마 ID로 읽는 것은 local·ci만)');
@@ -28,7 +28,7 @@ export function loadBotSampleIngestConfig(env: Env) {
   return {
     env: env.PEAKET_ENV!,
     pod: env.PEAKET_POD || `${BOT_SAMPLE_WORKER}-0`,
-    brokers: list(env.PEAKET_KAFKA_BROKERS),
+    brokers: list(env.PEAKET_TELEMETRY_KAFKA_BROKERS),
     registryUrl: env.PEAKET_SCHEMA_REGISTRY_URL,
     clickhouseUrl: env.PEAKET_BOT_SAMPLE_CLICKHOUSE_URL || env.PEAKET_ANALYTICS_CLICKHOUSE_URL!,
     clickhouseUser: env.PEAKET_BOT_SAMPLE_CLICKHOUSE_USER || CLICKHOUSE_BOT_SAMPLE_WRITER,

@@ -24,7 +24,7 @@ const here = (p: string) => fileURLToPath(new URL(p, import.meta.url));
  * 공연일은 PEAKET_INV_EVENT_DATES(JSON 글)나 PEAKET_INV_EVENT_DATES_FILE 가운데 하나로 받는다.
  */
 export function loadInvConfig(env: Env) {
-  const need = ['PEAKET_ENV', 'PEAKET_KAFKA_BROKERS', 'PEAKET_INV_CLICKHOUSE_URL', 'PEAKET_INV_EVENT_DATES_FILE'];
+  const need = ['PEAKET_ENV', 'PEAKET_KAFKA_BROKERS', 'PEAKET_TELEMETRY_KAFKA_BROKERS', 'PEAKET_INV_CLICKHOUSE_URL', 'PEAKET_INV_EVENT_DATES_FILE'];
   const missing = need.filter((k) => !env[k] && !(k === 'PEAKET_INV_EVENT_DATES_FILE' && env.PEAKET_INV_EVENT_DATES));
   if (missing.length) throw new Error(`inv-ingest 설정이 비었다: ${missing.join(', ')}`);
   const local = env.PEAKET_ENV === 'local' || env.PEAKET_ENV === 'ci';
@@ -38,7 +38,8 @@ export function loadInvConfig(env: Env) {
   return {
     env: env.PEAKET_ENV!,
     pod: env.PEAKET_POD || 'inv-ingest-0',
-    brokers: list(env.PEAKET_KAFKA_BROKERS),
+    tradeBrokers: list(env.PEAKET_KAFKA_BROKERS),
+    telemetryBrokers: list(env.PEAKET_TELEMETRY_KAFKA_BROKERS),
     registryUrl: env.PEAKET_SCHEMA_REGISTRY_URL,
     clickhouseUrl: env.PEAKET_INV_CLICKHOUSE_URL!,
     clickhouseUser: env.PEAKET_INV_CLICKHOUSE_USER || CLICKHOUSE_WRITER,
@@ -100,7 +101,8 @@ async function main(argv: string[], env: Env): Promise<void> {
   const run = startInvIngest({
     env: c.env,
     pod: c.pod,
-    brokers: c.brokers,
+    tradeBrokers: c.tradeBrokers,
+    telemetryBrokers: c.telemetryBrokers,
     ...(auth ? { auth } : {}),
     schemas: c.registryUrl ? schemaRegistrySource({ url: c.registryUrl, env: c.env }) : localSchemaSource(),
     clickhouse: new ClickHouseHttp({ baseUrl: c.clickhouseUrl, user: c.clickhouseUser, password: c.clickhousePassword, topology: c.topology }),

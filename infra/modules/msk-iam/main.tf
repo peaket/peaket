@@ -2,6 +2,18 @@
 # 토픽·그룹 권한은 이름마다 하나씩 준다. ARN의 별표는 클러스터의 고유 번호(만들 때 정해짐) 자리다.
 locals {
   iam = jsondecode(file("${path.module}/iam-plan.json"))
+  # 환경 이름을 채운 뒤에도 이름에 남은 자리 표시자(<pod> 등)
+  placeholders = distinct(regexall("<[a-z]+>", join(" ", flatten([for w in local.iam.workloads : [for entries in values(w.clusters) : [for e in entries : replace(try(e.group, e.topic), "<env>", var.environment)]]]))))
+}
+
+# 자리 표시자가 남은 권한은 어떤 그룹과도 맞지 않는다. 만들기 전에 계획에서 멈춘다.
+resource "terraform_data" "no_placeholders" {
+  lifecycle {
+    precondition {
+      condition     = length(local.placeholders) == 0
+      error_message = "소비자 그룹 이름에 자리 표시자가 남았다: ${join(", ", local.placeholders)} (docs/devops.md §9.4)"
+    }
+  }
 }
 
 resource "aws_iam_role" "purchase_svc_outbox_relay_pod_identity" {
@@ -95,9 +107,9 @@ resource "aws_iam_policy" "purchase_svc_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.purchase-svc-account-merge.<env>",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.purchase-svc-hold-ledger.<env>",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.purchase-svc-order-saga.<env>",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.purchase-svc-account-merge.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.purchase-svc-hold-ledger.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.purchase-svc-order-saga.${var.environment}",
           "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/purchase-svc-<pod>.control.settings",
           "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/purchase-svc-<pod>.control.sessions-terminated",
         ]
@@ -170,7 +182,7 @@ resource "aws_iam_policy" "queue_svc_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.queue-svc.<env>",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.queue-svc.${var.environment}",
           "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/queue-svc-<pod>.control.settings",
           "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/queue-svc-<pod>.control.sessions-terminated",
         ]
@@ -186,7 +198,7 @@ resource "aws_iam_policy" "queue_svc_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.queue-svc.<env>",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.queue-svc.${var.environment}",
         ]
       },
     ]
@@ -247,8 +259,8 @@ resource "aws_iam_policy" "core_svc_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.core-svc-notify.<env>",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.core-svc.<env>",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.core-svc-notify.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.core-svc.${var.environment}",
           "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/core-svc-<pod>.control.settings",
           "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/core-svc-<pod>.control.sessions-terminated",
         ]
@@ -306,8 +318,8 @@ resource "aws_iam_policy" "ops_svc_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.ops-svc.<env>",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.ops-svc-data-access.<env>",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.ops-svc.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.ops-svc-data-access.${var.environment}",
           "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/ops-svc-<pod>.control.settings",
           "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/ops-svc-<pod>.control.sessions-terminated",
         ]
@@ -383,7 +395,7 @@ resource "aws_iam_policy" "trust_svc_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.trust-svc.reassess.<env>",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.trust-svc.reassess.${var.environment}",
         ]
       },
     ]
@@ -948,7 +960,7 @@ resource "aws_iam_policy" "ops_svc_bot_sample_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.ops-svc-bot-sample.<env>",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.ops-svc-bot-sample.${var.environment}",
         ]
       },
     ]
@@ -1003,7 +1015,7 @@ resource "aws_iam_policy" "ops_rt_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.ops-rt.<env>",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.ops-rt.${var.environment}",
         ]
       },
       {
@@ -1019,7 +1031,7 @@ resource "aws_iam_policy" "ops_rt_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.ops-rt.<env>",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.ops-rt.${var.environment}",
         ]
       },
     ]
@@ -1078,7 +1090,7 @@ resource "aws_iam_policy" "analytics_ingest_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.analytics-ingest.<env>",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.analytics-ingest.${var.environment}",
         ]
       },
       {
@@ -1094,7 +1106,7 @@ resource "aws_iam_policy" "analytics_ingest_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.analytics-ingest.<env>",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.analytics-ingest.${var.environment}",
         ]
       },
     ]
@@ -1150,7 +1162,7 @@ resource "aws_iam_policy" "inv_ingest_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.inv-ingest.<env>",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.inv-ingest.${var.environment}",
           "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/inv-ingest",
         ]
       },
@@ -1169,7 +1181,7 @@ resource "aws_iam_policy" "inv_ingest_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.inv-ingest.<env>",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.inv-ingest.${var.environment}",
           "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/inv-ingest",
         ]
       },
@@ -1229,7 +1241,7 @@ resource "aws_iam_policy" "trust_reassess_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.trust-reassess.<env>",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/telemetry/*/peaket.trust-reassess.${var.environment}",
         ]
       },
     ]

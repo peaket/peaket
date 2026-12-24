@@ -37,7 +37,8 @@ function assemble() {
   startInvIngest({
     env: 'ci',
     pod: 'inv-ingest-0',
-    brokers: ['kafka.test:9092'],
+    tradeBrokers: ['trade.test:9092'],
+    telemetryBrokers: ['telemetry.test:9092'],
     schemas: localSchemaSource(),
     clickhouse: { insert: async (table, rows) => void inserts.push({ table, rows }) },
     eventDates: new Map([[EVENT, '2026-12-01']]),
@@ -45,8 +46,12 @@ function assemble() {
     clock: () => NOW,
     logger: { warn: (...args: unknown[]) => void logged.push(args) },
   });
-  expect(captured.options).toHaveLength(1);
-  const { decode, sink } = captured.options[0] as BatchWorkerOptions<DecodedInvEvent>;
+  // 토픽은 자기 클러스터의 실행기만 읽는다(asyncapi servers)
+  expect((captured.options as BatchWorkerOptions<DecodedInvEvent>[]).map((x) => [x.brokers, x.topics])).toEqual([
+    [['trade.test:9092'], ['trade.purchase-sessions', 'trade.seats', 'trade.orders', 'trade.payments', 'trade.tickets']],
+    [['telemetry.test:9092'], ['telemetry.queue', 'telemetry.purchase', 'telemetry.behavior', 'telemetry.trust-verdicts', 'investigation.requests']],
+  ]);
+  const { decode, sink } = captured.options[1] as BatchWorkerOptions<DecodedInvEvent>;
 
   /** 본문들을 실행기와 같은 차례로 읽어 묶음 하나로 닫는다 */
   const read = async (bodies: string[]): Promise<{ outcomes: DecodeOutcome[]; batch: ClosedBatch<DecodedInvEvent> }> => {

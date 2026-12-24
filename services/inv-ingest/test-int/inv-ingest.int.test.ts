@@ -97,7 +97,8 @@ beforeAll(async () => {
   run = startInvIngest({
     env: 'ci',
     pod: 'inv-ingest-it',
-    brokers: kafka.brokers,
+    tradeBrokers: kafka.brokers,
+    telemetryBrokers: kafka.brokers,
     schemas: localSchemaSource(),
     clickhouse: http,
     eventDates: new Map([[EVENT_ID, EVENT_DATE]]),

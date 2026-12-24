@@ -38,7 +38,7 @@ import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import type { Writable } from 'node:stream';
 import { CircuitBreaker, createDatabase, createExternalHttpClient, createHotRedis, createService, type Database, errorSummary, FunnelStageSignals, HotPathMetrics, internalGrpcTokenFromEnv, kafkaTelemetrySend, type KafkaTelemetrySender, RedisReauthJtiStore, runbookGateConfigFromProcess, systemClock, telemetryDroppedCounter, telemetryKafkaFromEnv, TelemetrySink } from '@peaket/platform';
-import { createKafkaProducer, type KafkaProducer, startServiceControlSync } from '@peaket/platform/stream-worker';
+import { startServiceControlSync } from '@peaket/platform/stream-worker';
 import { checkProducerSchemas, createAvroEncoder, readSchemaIdsFile, type AvroEncoder } from '@peaket/platform/avro';
 import { avroSchemas } from '@peaket/contracts/avro';
 import { AppModule } from './app.module.js';
@@ -1028,7 +1028,6 @@ export async function start(o: StartOptions): Promise<StartedService> {
   // 결제 결과 반영은 paymentResultApply로 조립한다(test-int/consumers.int.test.ts와 같은 함수. onOrderChanged = 이 파드의 기다림 표 notify, 필수.
   // onApproved = 이 파드의 발권 실행기 kick: 승인 커밋 뒤 그 주문을 곧바로 발권한다, PRF-170)
   let consumerOptions: PurchaseConsumersOptions | undefined;
-  let behaviorProducer: KafkaProducer | undefined;
   let consumerDatabase: Database | undefined;
   let paymentConsumerDatabase: Database | undefined;
   let applyPaymentResult: ReturnType<typeof paymentResultApply> | undefined;
@@ -1059,11 +1058,6 @@ export async function start(o: StartOptions): Promise<StartedService> {
       hotPath,
     });
     if (kafka.enabled) {
-      // 행동 신호 생산자(telemetry.behavior, PRF-191). 메시지 값은 공용 Avro 인코더로 만들고, 연결 실패는 시작을 막지 않는다(보내기가 실패하면 telemetry_dropped_total만 오른다)
-      const producer = createKafkaProducer({ kind: 'default', brokers: kafka.brokers, clientId: `${SERVICE}-telemetry-${kafka.env}-${podId}`, auth: kafka.auth });
-      behaviorProducer = producer;
-      producer.connect().catch((err: unknown) => service.logger.warn({ dep: 'kafka', err: errorSummary(err) }, '행동 신호 생산자를 잇지 못했다(요약은 버려진다)'));
-      if (avroEncoder) startLate.behavior = new KafkaBehaviorSignals(producer, avroEncoder, service.logger);
       consumerOptions = {
         env: kafka.env,
         brokers: kafka.brokers,
@@ -1133,6 +1127,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
   const telemetryOff = (warning: string): void => {
     // 꺼져 있으면 내지 않고 버린 수만 센다(지금까지와 같다)
     behaviorSignals = { record: () => telemetryDropped('BehaviorSignal', 1) };
+    startLate.behavior = { publish: async () => telemetryDropped('BehaviorSignal', 1) };
     holdAttempts = { record: () => telemetryDropped('HoldAttempt', 1) };
     service.logger.warn({ dep: 'telemetry-kafka' }, warning);
   };
@@ -1149,6 +1144,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
       telemetrySink = sink;
       const encoder = avroEncoder!;
       const offer = (record: string, topic: string, m: { key: string | null; value: Buffer }) => sink.offer(record, topic, m);
+      // 결제 화면 요약(PRF-191)도 텔레메트리 클러스터의 같은 버퍼로 낸다(asyncapi telemetry.behavior servers)
+      startLate.behavior = new KafkaBehaviorSignals({ send: async (r) => r.messages.forEach((m) => offer('BehaviorSignal', r.topic, m)) }, encoder, service.logger);
       behaviorSignals = new AvroBehaviorSignals({ offer, encoder, dropped: telemetryDropped, logger: service.logger });
       // 홀드 시도(ADR-0357 결정 7): 응답 뒤 시도 세기(hn)·인코딩·버퍼 넣기. 종료 때 남은 일을 기다린다
       holdAttempts = new KafkaHoldAttempts({
@@ -1396,7 +1393,6 @@ export async function start(o: StartOptions): Promise<StartedService> {
           depositBreaker?.shutdown();
           paymentCheckouts?.close();
           checkoutBreaker?.shutdown();
-          void behaviorProducer?.disconnect().catch(() => {});
         } catch (err) {
           service.logger.error({ err: errorSummary(err) }, 'payment-svc 클라이언트 닫기 실패');
         }

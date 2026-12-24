@@ -9,6 +9,7 @@
 //   읽기  runKeyedConsumer·runBatchWorker를 부르는 파일의 `topics:` 식에 든 상수(갈림 식은 둘 다)와 startServiceControlSync·kafkaBroadcastSource
 //   그룹  `peaket.….${env}` 꼴의 그룹 이름 함수와, 방송형 소비의 `<서비스>-<pod>.<토픽>`
 //   쓰기  `{ topic: X, key|messages|message|record: … }` 꼴의 메시지와 WRITES에 적은 것
+//   클러스터  Kafka에 붙는 자리의 브로커 식을 환경 값 이름까지 거슬러 올라가 토픽의 클러스터와 견준다(clusterProblems)
 //   원본에 나오는 토픽 이름이 읽기도 쓰기도 아니면 실패한다(MENTIONS에 까닭을 적거나 뽑는 법을 고친다). 새 토픽이 조용히 빠지지 않게 한다
 import { readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
@@ -195,6 +196,105 @@ export function kafkaUsage(root = ROOT, services = SERVICES) {
   return { usage, problems, backfillGroups: uniq(backfillGroups) };
 }
 
+/** 환경 값 이름 → 클러스터(docs/streaming.md §2.6, ADR-0249 결정 4) */
+const BROKER_ENVS = [['PEAKET_TELEMETRY_KAFKA_BROKERS', 'telemetry'], ['PEAKET_KAFKA_BROKERS', 'trade-control']];
+/** 공용 패키지의 설정 함수가 읽는 클러스터(packages/platform telemetry-sink.ts·relay-process.ts) */
+const PLATFORM_BROKERS = { telemetryKafkaFromEnv: 'telemetry', loadOutboxRelayProcessConfig: 'trade-control' };
+
+/**
+ * 코드가 실제로 붙는 클러스터가 토픽의 클러스터(asyncapi servers)와 같은지 본다. 브로커 식을 환경 값 이름까지 글자로 거슬러 올라간다.
+ *   소비자  그 소비자가 읽는 토픽이 모두 붙은 클러스터의 것이어야 한다
+ *   생산자  파드가 바로 보내는 토픽의 클러스터마다 생산자가 있고, 보낼 토픽이 없는 클러스터의 생산자는 없어야 한다(릴레이는 거래·제어만)
+ * @returns {string[]} 어긋난 자리(거슬러 올라가지 못한 자리도 알린다)
+ */
+export function clusterProblems(root = ROOT, services = SERVICES) {
+  const problems = [];
+  const { usage } = kafkaUsage(root, services);
+  const servers = Object.entries(parse(readFileSync(join(root, 'docs/api/asyncapi.yaml'), 'utf8')).channels);
+  for (const [topic, c] of servers) {
+    const refs = (c.servers ?? []).map((s) => s.$ref);
+    const want = clusterOf(topic) === 'telemetry' ? '#/servers/kafka-telemetry' : '#/servers/kafka-trade';
+    if (TOPIC.test(topic) && refs.some((x) => x.includes('kafka')) && !refs.includes(want)) problems.push(`asyncapi: ${topic}의 servers가 ${clusterOf(topic)}가 아니다`);
+  }
+  for (const service of services) {
+    const files = filesOf(root, service);
+    const constants = constantsOf(files);
+    const envCluster = (text) => BROKER_ENVS.find(([name]) => text.includes(name))?.[1];
+    const viaFunction = (name) => {
+      if (name in PLATFORM_BROKERS) return [PLATFORM_BROKERS[name]];
+      for (const f of files) {
+        const at = f.text.search(new RegExp(`\\bfunction ${name}\\(`));
+        if (at >= 0) return [envCluster(f.text.slice(at).split(/\n(?:export |async function |function )/)[0])];
+      }
+      return [undefined];
+    };
+    /** 브로커 식 → 클러스터들. 모르면 undefined가 든다 */
+    const resolveBrokers = (expr, f, at, seen = new Set()) => {
+      const e = expr.trim();
+      if (envCluster(e)) return [envCluster(e)];
+      const [, base, prop] = /^(?:(\w+)\.)?(\w+)$/.exec(e) ?? [];
+      if (!prop || seen.has(`${f.path} ${e}`)) return prop ? [] : [undefined];
+      const next = new Set([...seen, `${f.path} ${e}`]);
+      const before = f.text.slice(0, at);
+      if (!base) {
+        const held = [...before.matchAll(new RegExp(`\\bconst \\{[^}]*\\b${prop}\\b[^}]*\\} = ([\\w.]+);`, 'g'))].at(-1);
+        if (held) return resolveBrokers(`${held[1]}.${prop}`, f, held.index, next);
+        const own = [...before.matchAll(new RegExp(`\\bconst ${prop}(?:: [^=\\n]+)? = `, 'g'))].at(-1);
+        return own ? resolveBrokers(envCluster(expressionAt(f.text, own.index + own[0].length)) ? expressionAt(f.text, own.index + own[0].length) : '?', f, own.index, next) : [undefined];
+      }
+      const made = [...f.text.matchAll(new RegExp(`\\bconst ${base} = (\\w+)\\(`, 'g'))].at(-1);
+      if (made && (made[1] in PLATFORM_BROKERS || /FromEnv$/.test(made[1]))) return viaFunction(made[1]);
+      // 받은 값(o.brokers·c.brokers): 같은 배포 단위에서 그 칸에 넣는 식을 모두 본다
+      const out = [];
+      for (const g of files.filter((x) => workloadOf(service, x.path) === workloadOf(service, f.path))) {
+        for (const m of g.text.matchAll(new RegExp(`\\b${prop}: (?!string|readonly)`, 'g'))) {
+          const v = expressionAt(g.text, m.index + m[0].length);
+          if (v.trim() !== e || g.path !== f.path) out.push(...resolveBrokers(v, g, m.index, next));
+        }
+      }
+      return out;
+    };
+    const producers = new Map();
+    for (const f of files) {
+      const workload = workloadOf(service, f.path);
+      for (const m of f.text.matchAll(/(?<!function )\b(createKafkaProducer|createKafkaAdmin|runKeyedConsumer|runBatchWorker)(?:<[^>(]*>)?\(/g)) {
+        const from = m.index + m[0].length;
+        let args = expressionAt(f.text, from);
+        for (const s of args.matchAll(/\.\.\.(\w+)\b/g)) {
+          const def = new RegExp(`\\bconst ${s[1]} = `).exec(f.text);
+          if (def) args += `,${expressionAt(f.text, def.index + def[0].length)}`;
+        }
+        const b = /\b(\w*[bB]rokers): /.exec(args);
+        const expr = b ? expressionAt(args, b.index + b[0].length) : /\bbrokers\b/.test(args) ? 'brokers' : undefined;
+        const clusters = expr === undefined ? [undefined] : uniq(resolveBrokers(expr, f, from).map((x) => x ?? '?'));
+        const where = `${service}/${f.path} ${m[1]}`;
+        if (clusters.length !== 1 || clusters[0] === undefined || clusters[0] === '?') {
+          problems.push(`${where}: 붙는 클러스터를 모른다(${expr ?? '브로커 식 없음'} → ${clusters.join(', ')})`);
+          continue;
+        }
+        if (m[1].startsWith('createKafka')) {
+          if (m[1] === 'createKafkaProducer') producers.set(workload, uniq([...(producers.get(workload) ?? []), clusters[0]]));
+          else if (!usage.get(workload)?.writes.some((t) => clusterOf(t) === clusters[0])) problems.push(`${where}: ${clusters[0]}에 붙는데 그 클러스터의 토픽을 쓰지 않는다`);
+          continue;
+        }
+        const t = /\btopics: /.exec(args);
+        const configured = files.find((x) => workloadOf(service, x.path) === workload && /\bgroupId[:,]/.test(x.text) && /\btopics: /.test(x.text));
+        const src = t ? { text: args, at: t, path: f.path } : configured && { text: configured.text, at: /\btopics: /.exec(configured.text), path: configured.path };
+        const topics = src ? topicsIn(expressionAt(src.text, src.at.index + src.at[0].length), src.path, constants) : [];
+        if (topics.length === 0) problems.push(`${where}: 읽는 토픽을 모른다`);
+        for (const topic of topics) if (clusterOf(topic) !== clusters[0]) problems.push(`${where}: ${topic}은 ${clusterOf(topic)} 토픽인데 ${clusters[0]}에 붙는다`);
+      }
+    }
+    for (const workload of new Set([service, `${service}-outbox-relay`, ...producers.keys()])) {
+      const want = uniq((usage.get(workload)?.writes ?? []).map(clusterOf));
+      const have = producers.get(workload) ?? [];
+      for (const c of want) if (!have.includes(c)) problems.push(`${workload} 생산자: ${c} 토픽을 쓰는데 그 클러스터에 붙는 생산자가 없다`);
+      for (const c of have) if (!want.includes(c)) problems.push(`${workload} 생산자: ${c}에 붙는데 그 클러스터의 토픽을 쓰지 않는다`);
+    }
+  }
+  return uniq(problems);
+}
+
 /** 목록에 없는 서비스가 Kafka 클라이언트를 쓰면 그 이름을 돌려준다 */
 export function unlistedServices(root = ROOT) {
   return readdirSync(join(root, 'services'), { withFileTypes: true })
@@ -289,13 +389,26 @@ export function renderInfra(workloads, kept) {
     }),
     ...(kept.invRefKeys ? { invRefKeys: kept.invRefKeys } : {}),
   };
-  const arn = (type, cluster, name) => `"arn:aws:kafka:\${var.region}:\${var.account_id}:${type}/${cluster}/*/${name}"`;
+  // 환경 이름은 모듈 변수가 채운다. 남은 `<pod>`는 아래 placeholders 검사가 계획을 멈춘다
+  const arn = (type, cluster, name) => `"arn:aws:kafka:\${var.region}:\${var.account_id}:${type}/${cluster}/*/${name.replaceAll('<env>', '${var.environment}')}"`;
   const statement = (actions, resources) => ['      {', '        Effect = "Allow"', `        Action = [${actions.map((a) => `"kafka-cluster:${a}"`).join(', ')}]`, '        Resource = [', ...resources.map((r) => `          ${r},`), '        ]', '      },'].join('\n');
   const main = [
     `# ${HEAD}.`,
     '# 토픽·그룹 권한은 이름마다 하나씩 준다. ARN의 별표는 클러스터의 고유 번호(만들 때 정해짐) 자리다.',
     'locals {',
     '  iam = jsondecode(file("${path.module}/iam-plan.json"))',
+    '  # 환경 이름을 채운 뒤에도 이름에 남은 자리 표시자(<pod> 등)',
+    '  placeholders = distinct(regexall("<[a-z]+>", join(" ", flatten([for w in local.iam.workloads : [for entries in values(w.clusters) : [for e in entries : replace(try(e.group, e.topic), "<env>", var.environment)]]]))))',
+    '}',
+    '',
+    '# 자리 표시자가 남은 권한은 어떤 그룹과도 맞지 않는다. 만들기 전에 계획에서 멈춘다.',
+    'resource "terraform_data" "no_placeholders" {',
+    '  lifecycle {',
+    '    precondition {',
+    '      condition     = length(local.placeholders) == 0',
+    '      error_message = "소비자 그룹 이름에 자리 표시자가 남았다: ${join(", ", local.placeholders)} (docs/devops.md §9.4)"',
+    '    }',
+    '  }',
     '}',
     ...plan.workloads.flatMap((w) => {
       const s = snake(w.name);
@@ -373,6 +486,7 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const lines = [
     ...unlistedServices().map((s) => `Kafka를 쓰는데 목록에 없는 서비스: ${s}`),
     ...problems,
+    ...clusterProblems(),
     ...missing.map((m) => `권한 없음: ${m}`),
     ...surprise.map((m) => `쓰지 않는 권한: ${m}`),
     ...stale.map((m) => `KNOWN_UNUSED가 낡았다: ${m}`),

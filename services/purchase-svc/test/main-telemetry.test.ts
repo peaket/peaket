@@ -15,6 +15,13 @@ test('텔레메트리설정이없으면_경고하고_낼기록은버린수로세
   expect(src).not.toMatch(/throw[^\n]*telemetryKafka/);
 });
 
+test('P-T51 ④ 결제화면행동신호는_텔레메트리클러스터의버퍼로내고_꺼져있으면버린수로센다', () => {
+  // telemetry.behavior는 텔레메트리 클러스터 토픽이다(asyncapi servers). 거래·제어 생산자(kafka.brokers)로 보내지 않는다
+  expect(src).not.toMatch(/createKafkaProducer\(\{[^}]*brokers: kafka\.brokers/);
+  expect(src).toMatch(/startLate\.behavior = new KafkaBehaviorSignals\(\{ send: async \(r\) => r\.messages\.forEach\(\(m\) => offer\('BehaviorSignal', r\.topic, m\)\) \}/);
+  expect(src).toMatch(/startLate\.behavior = \{ publish: async \(\) => telemetryDropped\('BehaviorSignal', 1\) \}/);
+});
+
 test('실패한뒤다시연결할수있게_생산자공장을넘기고_종료때는지금생산자를시간안에끊는다', () => {
   expect(src).toMatch(/kafkaTelemetrySend\(\(\) => createKafkaProducer\(/);
   expect(src).toMatch(/telemetrySender\?\.disconnect\(TELEMETRY_CLOSE_MS\)/);

@@ -66,7 +66,8 @@ test('OPS-200 FIX-ch T2 ① 시작 파일이 작업자의 클라이언트에 설
 test('OPS-200 FIX-ch T2 ② 환경 변수 PEAKET_INV_CLICKHOUSE_TOPOLOGY가 없으면 설정의 topology는 cluster다', () => {
   const config = loadInvConfig({
     PEAKET_ENV: 'prod',
-    PEAKET_KAFKA_BROKERS: 'telemetry.test:9092',
+    PEAKET_KAFKA_BROKERS: 'trade.test:9092',
+    PEAKET_TELEMETRY_KAFKA_BROKERS: 'telemetry.test:9092',
     PEAKET_SCHEMA_REGISTRY_URL: 'http://registry.test',
     PEAKET_INV_CLICKHOUSE_URL: 'http://clickhouse.test:8123',
     PEAKET_INV_EVENT_DATES: '{}',

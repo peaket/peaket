@@ -43,7 +43,10 @@ export function localSchemaSource(ids: Readonly<Record<string, number>> = localS
 export interface InvIngestOptions {
   readonly env: string;
   readonly pod: string;
-  readonly brokers: string[];
+  /** 거래·제어 클러스터 */
+  readonly tradeBrokers: string[];
+  /** 텔레메트리 클러스터 */
+  readonly telemetryBrokers: string[];
   readonly schemas: SchemaSource;
   readonly clickhouse: Pick<ClickHouseHttp, 'insert'>;
   readonly eventDates: EventDates;
@@ -60,6 +63,10 @@ export interface InvIngestOptions {
 
 export const invGroupId = (env: string) => `peaket.inv-ingest.${env}`;
 
+/**
+ * 거래·제어 클러스터와 텔레메트리 클러스터를 묶음 실행기 둘로 띄운다(analytics-ingest와 같다, docs/streaming.md §1).
+ * 시작은 둘 다 준비됐을 때 풀리고, stop은 둘 다 처리 중 묶음을 기다린 뒤 멈춘다.
+ */
 export function startInvIngest(o: InvIngestOptions): { started: Promise<void>; stop(): Promise<void> } {
   const reader = createAvroReader({ source: o.schemas, readerSchemas: READER_SCHEMAS, keepUnknownSymbols: true });
   const decode = async (m: ConsumedMessage): Promise<DecodeOutcome> => {
@@ -93,22 +100,28 @@ export function startInvIngest(o: InvIngestOptions): { started: Promise<void>; s
     ...(o.refs ? { refs: o.refs } : {}),
     ...(o.signals ? { signals: o.signals } : {}),
   });
-  const run: BatchWorkerRun = runBatchWorker<DecodedInvEvent>({
+  const common = {
     worker: INV_INGEST_WORKER,
     env: o.env,
-    pod: o.pod,
     groupId: invGroupId(o.env),
-    brokers: o.brokers,
-    topics: [...INV_TOPICS],
     decode,
     sink,
     maxRecords: INV_BATCH.maxRecords,
     maxWaitMs: o.maxWaitMs ?? INV_BATCH.maxWaitMs,
-    startAt: 'earliest',
+    startAt: 'earliest' as const,
     ...(o.auth ? { auth: o.auth } : {}),
     ...(o.registry ? { registry: o.registry } : {}),
     ...(o.logger ? { logger: o.logger } : {}),
     ...(o.drainTimeoutMs !== undefined ? { drainTimeoutMs: o.drainTimeoutMs } : {}),
-  });
-  return { started: run.started, stop: () => run.stop() };
+  };
+  const runs: BatchWorkerRun[] = [
+    runBatchWorker<DecodedInvEvent>({ ...common, pod: `${o.pod}-trade`, brokers: o.tradeBrokers, topics: [...INV_TRADE_TOPICS] }),
+    runBatchWorker<DecodedInvEvent>({ ...common, pod: `${o.pod}-telemetry`, brokers: o.telemetryBrokers, topics: [...INV_TELEMETRY_TOPICS, ...INV_INVESTIGATION_TOPICS] }),
+  ];
+  return {
+    started: Promise.all(runs.map((r) => r.started)).then(() => undefined),
+    async stop() {
+      await Promise.all(runs.map((r) => r.stop()));
+    },
+  };
 }
