@@ -1,6 +1,6 @@
 # ADR-0487: 오픈 알림 신청 때 브라우저·계정 알림함·휴대폰 채널을 고른다
 
-- **상태**: 일부 대체(2026-12-18, ADR-0489가 결정 2·3의 모달 방식을 마이페이지 알림 설정으로 옮긴다. 결정 1·4는 유지).
+- **상태**: 일부 대체(2026-12-18, ADR-0489가 결정 2·3의 모달 방식을 마이페이지 알림 설정으로 옮긴다. 결정 1·4는 유지). 휴대폰 채널(결정 1의 `PHONE`과 결정 3)은 [ADR-0557](0557-open-and-cancellation-alert-broadcast.md) 결정 8이 대신한다: 신청 알림에 문자를 쓰지 않는다(소유자 결정 2026-12-25).
 - **관련**: FR-004, FR-018, FR-040, docs/features/notify.md §3.1, `docs/api/openapi.yaml` (`SubscriptionChannel`, `SubscriptionState.channels`, `createEventSubscription`), `apps/web/src/features/open-alert/`, `services/core-svc/src/modules/notify/`.
 - **관련 ID**: FR-004, FR-053, N-T17.
 

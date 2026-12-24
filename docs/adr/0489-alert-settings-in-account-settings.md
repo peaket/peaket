@@ -1,6 +1,6 @@
 # ADR-0489: 알림 수신 방법은 마이페이지에서 정하고, 오픈 알림은 모달 없이 추가한다
 
-- **상태**: 채택(2026-12-18, 수동 검수 피드백).
+- **상태**: 채택(2026-12-18, 수동 검수 피드백). 결정 1의 휴대폰 알림은 [ADR-0557](0557-open-and-cancellation-alert-broadcast.md) 결정 8이 대신한다: 신청 알림에 문자를 쓰지 않고 화면에도 보이지 않는다(소유자 결정 2026-12-25).
 - **관련**: ADR-0487(이 결정으로 오픈 알림 신청 모달을 없앤다), docs/features/notify.md §3.1, `apps/web/src/entities/subscription/model.ts`, `apps/web/src/features/open-alert/`, `apps/web/src/_pages/settings-notifications/`.
 - **관련 ID**: SCR-017, SCR-002, SCR-001, FR-004, FR-018.
 

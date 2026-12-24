@@ -835,7 +835,7 @@ export const getCreateEventSubscriptionUrl = (eventId: string,) => {
 }
 
 /**
- * FR-004, FR-018, FR-040. 신청 알림이다. 채널은 WEB_PUSH(브라우저)·INBOX(계정 알림함)·PHONE(휴대폰 문자, 알림톡 대체 포함) 가운데 고르고, 이메일은 늘 보낸다. PHONE을 고르면 휴대폰 본인확인을 마친 계정이어야 한다. 밤(21:00~08:00 KST)에는 nightPush를 켠 사람에게만 웹 푸시를 보내고 끈 사람에게는 이메일만 보낸다. 취소표 알림은 같은 회차로 10분에 한 번 [가정], 신청 한 번에 최대 5번 [가정] 보내고 신청을 끝낸다(docs/design/d5 §9.1.1, 추천 적용 2026-10-14, ADR-0062). 취소표 알림 신청은 그 회차의 판매 종료(공연 시작 24시간 전)에 끝나고, 그 뒤의 CANCELLATION 신청은 410 sale-ended다(소유자 결정 2026-10-14, ADR-0064). 이미 있으면 nightPush와 channels를 바꾸고 200, 끝난 취소표 신청은 ACTIVE로 되돌리고 보낸 횟수를 0으로 한다. 오픈 알림 신청은 그 회차의 open_at 전까지만 받는다(뒤에는 410 open-passed). 웹 푸시는 그 계정에 살아 있는 웹 푸시 구독(POST /v1/push-subscriptions)이 있을 때만 가고 이메일은 늘 간다. 계정마다 살아 있는 신청은 200건 [가정]까지(추천 적용 2026-10-30, docs/features/notify.md §3)
+ * FR-004, FR-018, FR-040. 신청 알림이다. 채널은 WEB_PUSH(브라우저)·INBOX(계정 알림함)·PHONE(값은 받지만 문자는 보내지 않는다, ADR-0557) 가운데 고르고, 이메일은 늘 보낸다. PHONE을 고르면 휴대폰 본인확인을 마친 계정이어야 한다. 밤(21:00~08:00 KST)에는 nightPush를 켠 사람에게만 웹 푸시를 보내고 끈 사람에게는 이메일만 보낸다. 취소표 알림은 같은 회차로 10분에 한 번 [가정], 신청 한 번에 최대 5번 [가정] 보내고 신청을 끝낸다(docs/design/d5 §9.1.1, 추천 적용 2026-10-14, ADR-0062). 취소표 알림 신청은 그 회차의 판매 종료(공연 시작 24시간 전)에 끝나고, 그 뒤의 CANCELLATION 신청은 410 sale-ended다(소유자 결정 2026-10-14, ADR-0064). 이미 있으면 nightPush와 channels를 바꾸고 200, 끝난 취소표 신청은 ACTIVE로 되돌리고 보낸 횟수를 0으로 한다. 오픈 알림 신청은 그 회차의 open_at 전까지만 받는다(뒤에는 410 open-passed). 웹 푸시는 그 계정에 살아 있는 웹 푸시 구독(POST /v1/push-subscriptions)이 있을 때만 가고 이메일은 늘 간다. 계정마다 살아 있는 신청은 200건 [가정]까지(추천 적용 2026-10-30, docs/features/notify.md §3)
  * @summary 알림 신청 켜기(오픈 알림·취소표 알림, Web Push·계정 알림·휴대폰·이메일)
  */
 export const createEventSubscription = async (eventId: string,

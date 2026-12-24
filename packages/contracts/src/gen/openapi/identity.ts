@@ -141,7 +141,7 @@ export const CreateDeviceApprovalBody = zod.object({
 export const CreateDeviceApprovalResponse = zod.void()
 
 /**
- * FR-004, FR-018, FR-040. 신청 알림이다. 채널은 WEB_PUSH(브라우저)·INBOX(계정 알림함)·PHONE(휴대폰 문자, 알림톡 대체 포함) 가운데 고르고, 이메일은 늘 보낸다. PHONE을 고르면 휴대폰 본인확인을 마친 계정이어야 한다. 밤(21:00~08:00 KST)에는 nightPush를 켠 사람에게만 웹 푸시를 보내고 끈 사람에게는 이메일만 보낸다. 취소표 알림은 같은 회차로 10분에 한 번 [가정], 신청 한 번에 최대 5번 [가정] 보내고 신청을 끝낸다(docs/design/d5 §9.1.1, 추천 적용 2026-10-14, ADR-0062). 취소표 알림 신청은 그 회차의 판매 종료(공연 시작 24시간 전)에 끝나고, 그 뒤의 CANCELLATION 신청은 410 sale-ended다(소유자 결정 2026-10-14, ADR-0064). 이미 있으면 nightPush와 channels를 바꾸고 200, 끝난 취소표 신청은 ACTIVE로 되돌리고 보낸 횟수를 0으로 한다. 오픈 알림 신청은 그 회차의 open_at 전까지만 받는다(뒤에는 410 open-passed). 웹 푸시는 그 계정에 살아 있는 웹 푸시 구독(POST /v1/push-subscriptions)이 있을 때만 가고 이메일은 늘 간다. 계정마다 살아 있는 신청은 200건 [가정]까지(추천 적용 2026-10-30, docs/features/notify.md §3)
+ * FR-004, FR-018, FR-040. 신청 알림이다. 채널은 WEB_PUSH(브라우저)·INBOX(계정 알림함)·PHONE(값은 받지만 문자는 보내지 않는다, ADR-0557) 가운데 고르고, 이메일은 늘 보낸다. PHONE을 고르면 휴대폰 본인확인을 마친 계정이어야 한다. 밤(21:00~08:00 KST)에는 nightPush를 켠 사람에게만 웹 푸시를 보내고 끈 사람에게는 이메일만 보낸다. 취소표 알림은 같은 회차로 10분에 한 번 [가정], 신청 한 번에 최대 5번 [가정] 보내고 신청을 끝낸다(docs/design/d5 §9.1.1, 추천 적용 2026-10-14, ADR-0062). 취소표 알림 신청은 그 회차의 판매 종료(공연 시작 24시간 전)에 끝나고, 그 뒤의 CANCELLATION 신청은 410 sale-ended다(소유자 결정 2026-10-14, ADR-0064). 이미 있으면 nightPush와 channels를 바꾸고 200, 끝난 취소표 신청은 ACTIVE로 되돌리고 보낸 횟수를 0으로 한다. 오픈 알림 신청은 그 회차의 open_at 전까지만 받는다(뒤에는 410 open-passed). 웹 푸시는 그 계정에 살아 있는 웹 푸시 구독(POST /v1/push-subscriptions)이 있을 때만 가고 이메일은 늘 간다. 계정마다 살아 있는 신청은 200건 [가정]까지(추천 적용 2026-10-30, docs/features/notify.md §3)
  * @summary 알림 신청 켜기(오픈 알림·취소표 알림, Web Push·계정 알림·휴대폰·이메일)
  */
 export const CreateEventSubscriptionParams = zod.object({
@@ -156,7 +156,7 @@ export const createEventSubscriptionBodyChannelsMax = 3;
 export const CreateEventSubscriptionBody = zod.object({
   "kind": zod.enum(['OPEN', 'CANCELLATION']),
   "nightPush": zod.boolean().default(createEventSubscriptionBodyNightPushDefault).describe('21:00~08:00 KST에도 웹 푸시를 받을지. 끄면 밤에는 이메일만'),
-  "channels": zod.array(zod.enum(['WEB_PUSH', 'INBOX', 'PHONE']).describe('알림 채널. WEB_PUSH는 브라우저 웹 푸시, INBOX는 계정 알림함, PHONE은 휴대폰 문자(알림톡 대체 포함)다(추천 적용 2026-12-18, ADR-0487). 이메일은 늘 보낸다')).max(createEventSubscriptionBodyChannelsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+  "channels": zod.array(zod.enum(['WEB_PUSH', 'INBOX', 'PHONE']).describe('알림 채널. WEB_PUSH는 브라우저 웹 푸시, INBOX는 계정 알림함, PHONE은 받기만 하고 문자는 보내지 않는다(소유자 결정 2026-12-25, ADR-0557). 이메일은 늘 보낸다')).max(createEventSubscriptionBodyChannelsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
   ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
   : val)))).size === v.length)).meta({ "uniqueItems": true }).optional().describe('받을 채널. 없으면 기존 값(새 신청은 WEB_PUSH·INBOX)')
 }).strict()
@@ -170,7 +170,7 @@ export const CreateEventSubscriptionResponse = zod.object({
   "open": zod.boolean().optional().describe('오픈 알림 신청'),
   "cancellation": zod.boolean().optional().describe('취소표 알림 신청(끝난 신청도 true, 상태는 cancellationStatus)'),
   "nightPush": zod.boolean().optional(),
-  "channels": zod.array(zod.enum(['WEB_PUSH', 'INBOX', 'PHONE']).describe('알림 채널. WEB_PUSH는 브라우저 웹 푸시, INBOX는 계정 알림함, PHONE은 휴대폰 문자(알림톡 대체 포함)다(추천 적용 2026-12-18, ADR-0487). 이메일은 늘 보낸다')).optional().describe('고른 알림 채널. 없으면 기본값(웹 푸시·계정 알림함)'),
+  "channels": zod.array(zod.enum(['WEB_PUSH', 'INBOX', 'PHONE']).describe('알림 채널. WEB_PUSH는 브라우저 웹 푸시, INBOX는 계정 알림함, PHONE은 받기만 하고 문자는 보내지 않는다(소유자 결정 2026-12-25, ADR-0557). 이메일은 늘 보낸다')).optional().describe('고른 알림 채널. 없으면 기본값(웹 푸시·계정 알림함)'),
   "cancellationStatus": zod.union([zod.literal('ACTIVE'),zod.literal('ENDED'),zod.literal(null)]).nullish().describe('취소표 알림 신청이 없으면 null'),
   "endReason": zod.union([zod.literal('SENT_MAX'),zod.literal('BOOKED'),zod.literal('SALE_ENDED'),zod.literal(null)]).nullish().describe('SENT_MAX는 5번 [가정] 보냄, BOOKED는 그 회차 예매, SALE_ENDED는 판매 종료. SALE_ENDED면 화면에 [다시 신청]을 보이지 않는다'),
   "sentCount": zod.int().min(createEventSubscriptionResponseSentCountMin).optional().describe('취소표 알림을 보낸 횟수')
@@ -249,7 +249,7 @@ export const ListSubscriptionsResponse = zod.object({
   "open": zod.boolean().optional().describe('오픈 알림 신청'),
   "cancellation": zod.boolean().optional().describe('취소표 알림 신청(끝난 신청도 true, 상태는 cancellationStatus)'),
   "nightPush": zod.boolean().optional(),
-  "channels": zod.array(zod.enum(['WEB_PUSH', 'INBOX', 'PHONE']).describe('알림 채널. WEB_PUSH는 브라우저 웹 푸시, INBOX는 계정 알림함, PHONE은 휴대폰 문자(알림톡 대체 포함)다(추천 적용 2026-12-18, ADR-0487). 이메일은 늘 보낸다')).optional().describe('고른 알림 채널. 없으면 기본값(웹 푸시·계정 알림함)'),
+  "channels": zod.array(zod.enum(['WEB_PUSH', 'INBOX', 'PHONE']).describe('알림 채널. WEB_PUSH는 브라우저 웹 푸시, INBOX는 계정 알림함, PHONE은 받기만 하고 문자는 보내지 않는다(소유자 결정 2026-12-25, ADR-0557). 이메일은 늘 보낸다')).optional().describe('고른 알림 채널. 없으면 기본값(웹 푸시·계정 알림함)'),
   "cancellationStatus": zod.union([zod.literal('ACTIVE'),zod.literal('ENDED'),zod.literal(null)]).nullish().describe('취소표 알림 신청이 없으면 null'),
   "endReason": zod.union([zod.literal('SENT_MAX'),zod.literal('BOOKED'),zod.literal('SALE_ENDED'),zod.literal(null)]).nullish().describe('SENT_MAX는 5번 [가정] 보냄, BOOKED는 그 회차 예매, SALE_ENDED는 판매 종료. SALE_ENDED면 화면에 [다시 신청]을 보이지 않는다'),
   "sentCount": zod.int().min(listSubscriptionsResponseItemsItemSentCountMin).optional().describe('취소표 알림을 보낸 횟수')

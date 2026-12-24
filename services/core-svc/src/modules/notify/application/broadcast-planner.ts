@@ -42,7 +42,7 @@ export interface BroadcastPlannerDeps {
   readonly clock: Clock;
   /** 조각 시각을 흩는 비밀 키(base64url) */
   readonly slotKey: string;
-  /** 휴대폰 채널을 고른 사람에게 문자도 보낼지. 비용이 들어 기본은 끔이다(PEAKET_NOTIFY_SUBSCRIPTION_SMS, ADR-0557 결정 8) */
+  /** 휴대폰 채널을 고른 사람에게 문자도 보낼지. 쓰지 않기로 정해 꺼 둔다(PEAKET_NOTIFY_SUBSCRIPTION_SMS, ADR-0557 결정 8) */
   readonly sms?: boolean;
   readonly signals?: Partial<BroadcastSignals>;
   readonly log?: (line: Record<string, unknown>) => void;

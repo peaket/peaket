@@ -18,7 +18,7 @@ export const createEventSubscriptionBodyChannelsMax = 3;
 export const CreateEventSubscriptionBody = zod.object({
   "kind": zod.enum(['OPEN', 'CANCELLATION']),
   "nightPush": zod.boolean().default(createEventSubscriptionBodyNightPushDefault).describe('21:00~08:00 KST에도 웹 푸시를 받을지. 끄면 밤에는 이메일만'),
-  "channels": zod.array(zod.enum(['WEB_PUSH', 'INBOX', 'PHONE']).describe('알림 채널. WEB_PUSH는 브라우저 웹 푸시, INBOX는 계정 알림함, PHONE은 휴대폰 문자(알림톡 대체 포함)다(추천 적용 2026-12-18, ADR-0487). 이메일은 늘 보낸다')).max(createEventSubscriptionBodyChannelsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
+  "channels": zod.array(zod.enum(['WEB_PUSH', 'INBOX', 'PHONE']).describe('알림 채널. WEB_PUSH는 브라우저 웹 푸시, INBOX는 계정 알림함, PHONE은 받기만 하고 문자는 보내지 않는다(소유자 결정 2026-12-25, ADR-0557). 이메일은 늘 보낸다')).max(createEventSubscriptionBodyChannelsMax).refine(((v) => new Set(v.map((x) => JSON.stringify(x, (_k, val) => (val && typeof val === 'object' && !Array.isArray(val)
   ? Object.fromEntries(Object.entries(val).sort(([a], [b]) => (a < b ? -1 : a > b ? 1 : 0)))
   : val)))).size === v.length)).meta({ "uniqueItems": true }).optional().describe('받을 채널. 없으면 기존 값(새 신청은 WEB_PUSH·INBOX)')
 }).strict()

@@ -11,7 +11,7 @@
  */
 import * as zod from 'zod';
 
-export const SubscriptionChannel = zod.enum(['WEB_PUSH', 'INBOX', 'PHONE']).describe('알림 채널. WEB_PUSH는 브라우저 웹 푸시, INBOX는 계정 알림함, PHONE은 휴대폰 문자(알림톡 대체 포함)다(추천 적용 2026-12-18, ADR-0487). 이메일은 늘 보낸다')
+export const SubscriptionChannel = zod.enum(['WEB_PUSH', 'INBOX', 'PHONE']).describe('알림 채널. WEB_PUSH는 브라우저 웹 푸시, INBOX는 계정 알림함, PHONE은 받기만 하고 문자는 보내지 않는다(소유자 결정 2026-12-25, ADR-0557). 이메일은 늘 보낸다')
 
 export type SubscriptionChannel = zod.input<typeof SubscriptionChannel>;
 export type SubscriptionChannelOutput = zod.output<typeof SubscriptionChannel>;

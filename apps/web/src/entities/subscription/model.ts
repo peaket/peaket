@@ -24,7 +24,7 @@ export interface AlertChannelChoice {
 }
 
 /**
- * 신청 알림을 문자로도 보내는가. 서버의 PEAKET_NOTIFY_SUBSCRIPTION_SMS와 함께 켠다(ADR-0557 결정 8).
+ * 신청 알림을 문자로도 보내는가. 쓰지 않기로 정했다(소유자 결정 2026-12-25). 서버의 PEAKET_NOTIFY_SUBSCRIPTION_SMS와 함께 켠다(ADR-0557 결정 8).
  * 꺼져 있으면 설정 화면이 휴대폰 알림을 보이지 않고, 전에 저장한 선택도 쓰지 않는다
  */
 export const PHONE_ALERTS_AVAILABLE: boolean = false;
