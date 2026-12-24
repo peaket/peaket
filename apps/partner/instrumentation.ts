@@ -20,8 +20,13 @@ export async function register(): Promise<void> {
   } catch (e) {
     // Next.js 16은 register가 던져도 프로세스를 끝내지 않는다. Next.js 서버 안이면 오류 줄을 쓰고 그 자리에서 끝낸다(리뷰 RV-08·검증 VF-11).
     // 그 밖(계측 진입점을 바로 부르는 단위 시험)에서는 돌아오고 오류를 그대로 다시 던진다
-    const { exitAfterStartupFailure } = await import('@peaket/platform/telemetry/app-server');
-    exitAfterStartupFailure(e);
+    const platform = await import('@peaket/platform/telemetry/app-server').catch(() => null);
+    if (platform) platform.exitAfterStartupFailure(e);
+    else if (process.env.__NEXT_PRIVATE_ORIGIN !== undefined) {
+      // 처음 실패가 바로 이 모듈을 읽지 못한 것이면 끝내기 함수도 얻지 못한다. 그때 던지기만 하면 텔레메트리·키 확인 없이 서버가 계속 뜬다
+      process.stderr.write(`서버를 띄우지 않는다: ${e instanceof Error ? e.message : String(e)}\n`);
+      process.exit(1);
+    }
     throw e;
   }
 }

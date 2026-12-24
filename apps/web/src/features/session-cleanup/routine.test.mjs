@@ -114,7 +114,7 @@ const broadcaster = (log) => (channel, message) => {
   ch.close();
 };
 
-test('FE-T47 ① 로그아웃하면 묻지 않고 peaket-wallet(티켓 화면 캐시)만 지우며 입장 기기 키는 남고, 웹 푸시 DELETE가 POST /logout보다 먼저다 [ASVS v5.0.0-14.3.1]', async () => {
+test('FE-T47 ① FE-T34 ① 로그아웃하면 묻지 않고 peaket-wallet(티켓 화면 캐시)만 지우며 입장 기기 키는 남고, 웹 푸시 DELETE가 POST /logout보다 먼저다 [ASVS v5.0.0-14.3.1]', async () => {
   const log = [];
   const t = tab(log, { pushUnbind: pushUnbind(log), broadcast: broadcaster(log) });
   const other = otherTab();

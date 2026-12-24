@@ -3,6 +3,7 @@
 // 한 프로세스의 LockManager를 탭 여럿이 나눠 쓰는 것으로 본다(브라우저도 출처마다 잠금 하나를 나눠 쓴다).
 import assert from 'node:assert/strict';
 import { afterEach, test } from 'node:test';
+import { PREFIXED_LOCALES } from '../../shared/i18n/locale-routes.ts';
 import { applyWaitingUpdate, holdQrLock, isUpdateHoldScreen, QR_LOCK_NAME, shouldOfferUpdate } from './update-hold.ts';
 
 /** docs/frontend.md §5.4 '갱신' ②의 잠금 이름 */
@@ -136,6 +137,7 @@ test('HOT-390 V170-34 잠금을 막 쥐려는 탭(pending)이 있어도 SKIP_WAI
 
 // V170-35: 소비자 웹 en 화면은 주소 접두 /en(docs/frontend.md §5.12)이라 보류 화면(docs/design/d5-screen-blueprint.md §3.1)도 접두를 뗀 경로로 본다
 test('HOT-390 V170-35 보류 화면 판정은 /en 접두를 떼고 본다', () => {
+  for (const l of PREFIXED_LOCALES) assert.equal(isUpdateHoldScreen(`/${l}/my/tickets/tkt-1`), true, l);
   for (const p of ['/en/queue/evt-1', '/en/booking/x/seats', '/en/booking/x/checkout', '/en/my/tickets', '/en/my/tickets/tkt-1', '/en/shop/checkout']) assert.equal(isUpdateHoldScreen(p), true, p);
   for (const p of ['/en', '/en/', '/en/events/x', '/en/search', '/enx/queue/evt-1', '/english/my/tickets']) assert.equal(isUpdateHoldScreen(p), false, p);
 });

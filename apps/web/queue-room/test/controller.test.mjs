@@ -267,6 +267,39 @@ test('SCR-008 진입 429·503은 Retry-After(위로만 지터) 뒤 같은 요청
   }
 });
 
+test('FE-T5 창을 닫고 다시 열어도, 5분 끊겨도 같은 대기표와 순번으로 이어 기다린다(줄을 다시 서지 않는다, NFR-025)', async () => {
+  const world = createWorld();
+  let serving = 960;
+  let online = true;
+  const handler = ({ m, url, now }) => {
+    if (!online) return reply(0);
+    if (m === 'POST' && url.endsWith('/entries')) return reply(201, { queueTicket: 'qt', seq: 1200, generation: 1, segment: 1, serverTimeMs: now });
+    if (m === 'GET') return reply(200, stateFile({ serving, generatedAtMs: now }));
+    return reply(500);
+  };
+  const first = openTab(world, { rec: { preverifyToken: 'pv' }, handler });
+  await first.start();
+  assert.deepEqual([first.last().state, first.last().ahead], ['waiting', 239]);
+  const saved = JSON.parse(world.local.getItem('peaket.queue.e1')).ticket;
+
+  // 새로고침·창 닫고 다시 열기: 세션 저장소는 비고 localStorage만 남는다
+  serving = 1000;
+  const second = openTab(world, { handler });
+  await second.start();
+  assert.deepEqual([second.last().state, second.last().ahead], ['waiting', 199]);
+
+  // 5분 끊김: 마지막 앞 인원을 그대로 두고, 이어지면 같은 순번에서 다시 센다
+  online = false;
+  await second.run(5 * 60_000);
+  assert.deepEqual([second.last().state, second.last().ahead], ['stale', 199]);
+  online = true;
+  serving = 1100;
+  await second.run(60_000);
+  assert.deepEqual([second.last().state, second.last().ahead], ['waiting', 99]);
+  assert.equal(second.calls.filter((c) => c.url.endsWith('/entries')).length, 0, '줄을 다시 서지 않는다');
+  assert.deepEqual(JSON.parse(world.local.getItem('peaket.queue.e1')).ticket, saved);
+});
+
 test('SCR-008 대기: 판매 상태(일시정지·일시 매진·매진·판매 종료), 연속 실패 3회면 연결 확인 중, 숨긴 탭은 입장 확정을 보내지 않는다', async () => {
   let file = stateFile({ serving: 900 });
   let fail = false;
@@ -334,6 +367,8 @@ test('SCR-008 입장 확정: SOON(다시 시도 시각) 뒤 ADMITTED, NOT_YET이
     [reply(200, { status: 'VERIFYING' }), (x) => assert.deepEqual(x.navs, ['/queue/e1/verify'])],
     [reply(403, {}, { problem: 'booking-restricted' }), (x) => assert.equal(x.last().state, 'restricted')],
     [reply(403, {}, { problem: 'queue-ticket-invalid' }), (x) => assert.equal(x.last().state, 'duplicate')],
+    // 앞단이 막은 까닭 없는 403: 차례를 잃지 않고 대기표도 남는다(W7-WIR-08)
+    [reply(403, null), (x) => assert.deepEqual([['duplicate', 'restricted'].includes(x.last().state), x.store.read().ticket?.queueTicket, x.navs], [false, 'qt', []])],
     [reply(403, {}, { problem: 'identity-verification-required' }), (x) => assert.deepEqual(x.navs, ['/events/e1'])],
     [reply(409, {}, { problem: 'duplicate-admission' }), (x) => assert.equal(x.last().state, 'duplicate')],
     [reply(409, {}, { problem: 'admission-purchase-limit' }), (x) => assert.equal(x.last().state, 'purchase-limit')],

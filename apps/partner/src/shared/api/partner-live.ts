@@ -296,10 +296,9 @@ export interface DownloadedFile {
 
 export function newIdempotencyKey(): string {
   if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') return crypto.randomUUID();
-  // 시험·아주 오래된 브라우저의 대체값. 서버는 UUIDv4만 받는다.
+  // randomUUID는 HTTPS 문서에만 있다. 그 밖의 문서(로컬 개발 주소 등)의 대체값. 서버는 UUIDv4만 받는다.
   const b = new Uint8Array(16);
-  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') crypto.getRandomValues(b);
-  else for (let i = 0; i < b.length; i++) b[i] = Math.floor(Math.random() * 256);
+  crypto.getRandomValues(b);
   b[6] = (b[6]! & 0x0f) | 0x40;
   b[8] = (b[8]! & 0x3f) | 0x80;
   const h = [...b].map((x) => x.toString(16).padStart(2, '0')).join('');

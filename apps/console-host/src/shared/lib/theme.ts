@@ -66,6 +66,16 @@ export const useUiPrefs = create<UiPrefs>()((set, get) => ({
   },
 }));
 
+/** 로그아웃 정리(docs/frontend.md §3.12·§5.14.4 2번): 운영자 설정을 지우고 처음 값으로 돌린다. 다음에 로그인하는 사람이 앞사람의 설정을 잇지 않는다 */
+export function clearUiPrefs(): void {
+  try {
+    window.localStorage.removeItem(KEY);
+  } catch {
+    /* 무시 */
+  }
+  useUiPrefs.setState(load());
+}
+
 function subscribeScheme(cb: () => void) {
   const m = window.matchMedia('(prefers-color-scheme: dark)');
   m.addEventListener('change', cb);

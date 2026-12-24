@@ -91,6 +91,14 @@ test('FE-T47 ④ 서버 로그아웃이 503·연결 실패면 대화상자 안�
   }
 });
 
+test('FE-T13 셸이 뜨면 만료된 저장물을 지우고 로그인·기기 값은 남긴다', () => {
+  const b = browser();
+  b.local.m.set('peaket.queue.evt-1', JSON.stringify({ savedAt: Date.now() }));
+  b.local.m.set('peaket.queue.evt-2', JSON.stringify({ savedAt: Date.now() - 3 * 24 * 60 * 60 * 1000 }));
+  wiring.start(false)();
+  assert.deepEqual([...b.local.m.keys()].sort(), ['peaket.device', 'peaket.queue.evt-1', 'peaket.recentSearches']);
+});
+
 test('FE-T48 ② [알림 켜기]를 켤 수 없으면(VAPID 공개키 빌드 값 없음) 요청 없이 이메일로 알려 드립니다를 띄운다', async () => {
   const b = browser({ subscribed: false });
   const toasts = [];

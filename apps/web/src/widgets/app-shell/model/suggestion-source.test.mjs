@@ -66,6 +66,24 @@ test('자동완성 모듈을 받지 못하면 창을 띄우지 않고 던지지 
   assert.deepEqual(h.calls.server, []);
 });
 
+test('브라우저에서 거른 후보도 보인 것으로 센다: 입력마다 한 번, 다시 그려도 늘지 않고 빈 결과는 세지 않는다(W7L2-C2)', async () => {
+  let count = 0;
+  const src = createSuggestionSource({
+    importAutocomplete: () => import('./autocomplete.ts'),
+    fetchSuggestions: async () => items('루멘 콘서트', '루멘 팬미팅'),
+    now: () => T0,
+    quality: (use) => use({ suggestShown: () => (count += 1), suggestSelected: () => {}, flush: async () => {}, resultsShown: () => {}, resultClick: () => {} }),
+  });
+  await src.load('루멘', new AbortController().signal);
+  assert.equal(count, 1);
+  assert.deepEqual(labels(src.peek('루멘 콘')), ['루멘 콘서트']);
+  src.peek('루멘 콘');
+  await src.load('루멘 콘', new AbortController().signal);
+  assert.equal(count, 2);
+  src.peek('루멘 없는 말');
+  assert.equal(count, 2);
+});
+
 test('자동완성 후보를 고르면 선택 사건(종류·보인 목록의 1부터 위치)을 세고 곧바로 한 번 보낸다(BAT-165 첫 JS, V165-L9)', async () => {
   // 고르면 화면을 옮기므로 떠날 때 보내기에 기대지 않고 바로 보낸다(ADR-0271 결정 16·20)
   const log = [];

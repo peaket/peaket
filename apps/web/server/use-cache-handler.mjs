@@ -96,7 +96,8 @@ export function createUseCacheHandler({ store, now = () => Date.now(), local = c
     async getExpiration(tags) {
       if (tags.length === 0) return 0;
       const times = await store.tagTimes(tags);
-      if (times === null) return 0;
+      // 무효화 시각을 읽지 못했으면 '무효화한 적 없음'(0)이 아니라 지금 무효화된 것으로 본다. get이 값을 없는 것으로 보는 것과 같은 쪽이다
+      if (times === null) return now();
       return Math.max(0, ...tags.map((t) => times.get(t) ?? 0));
     },
 

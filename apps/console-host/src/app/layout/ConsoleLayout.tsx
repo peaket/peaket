@@ -7,7 +7,7 @@ import { MY_APPROVALS_HREF } from '@/entities/command';
 import { isDesignationChoice, isRole, operatorOfSession } from '@/entities/operator';
 import { BOARD_BADGES, navFor, navKeyFor, tabKeyFor, tabsFor } from '@/shared/config/nav';
 import { useLayout } from '@/shared/lib/layout';
-import { useBodyTheme, useResolvedTheme, useUiPrefs } from '@/shared/lib/theme';
+import { clearUiPrefs, useBodyTheme, useResolvedTheme, useUiPrefs } from '@/shared/lib/theme';
 import { useBoardHost, useHost, useHostStore } from '@/features/preview-host';
 import { useLiveHost } from '@/shared/model/live-host';
 import { KstClock } from '@/shared/ui/KstClock';
@@ -108,6 +108,7 @@ export function ConsoleLayout() {
   // 로그아웃: 서버 세션을 끝내고(쿠키 만료) 화면을 로그인으로 보낸다. 서버가 답하지 않아도 이동한다
   const logout = () => {
     void (async () => {
+      clearUiPrefs();
       await endOpsSession();
       setSession(null);
       navigate('/login');

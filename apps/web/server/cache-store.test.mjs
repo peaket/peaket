@@ -231,6 +231,13 @@ test('HOT-390 태그 시각보다 먼저 만든 값은 없는 것으로 본다',
   }
 });
 
+test('HOT-390 태그 시각을 읽지 못하면 무효화한 적 없는 것(0)이 아니라 지금 무효화된 것으로 답한다(R170-4)', async () => {
+  const store = { ...createCacheStore({ client: fakeRedis().client, now: () => 5_000, timeoutMs: 250, maxTtlSeconds: 3_600 }), tagTimes: async () => null };
+  const h = createUseCacheHandler({ store, now: () => 5_000 });
+  assert.equal(await h.getExpiration(['events']), 5_000);
+  assert.equal(await h.getExpiration([]), 0);
+});
+
 test('HOT-390 Redis가 시간 한도 안에 답하지 않으면 읽기는 없음, 쓰기는 버림', async () => {
   mock.timers.enable({ apis: ['setTimeout'] });
   const { client, data, ctl } = fakeRedis();

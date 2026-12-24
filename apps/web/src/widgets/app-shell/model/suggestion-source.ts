@@ -41,6 +41,16 @@ export function createSuggestionSource(o: {
   let last: (LastAnswer<ShellSuggestion> & { at: number }) | undefined;
   /** 마지막으로 보인 후보(보인 차례 그대로) */
   let shown: readonly ShellSuggestion[] = [];
+  /** 보인 것을 센 마지막 입력. 다시 그리거나 peek 뒤 load가 와도 한 입력은 한 번만 센다 */
+  let countedQuery: string | undefined;
+
+  /** 검색 품질 사건: 후보를 보였다(검색어는 싣지 않는다). 브라우저에서 거른 후보도 고를 수 있으므로 같이 센다 */
+  const show = (query: string, items: readonly ShellSuggestion[]): void => {
+    shown = items;
+    if (items.length === 0 || query === countedQuery) return;
+    countedQuery = query;
+    o.quality?.((s) => s.suggestShown());
+  };
 
   const toWeb = (s: ShellSuggestion): WebSearchSuggestion => {
     const thumb = s.posterUrl && o.thumbnail ? o.thumbnail(s.posterUrl) : undefined;
@@ -74,7 +84,7 @@ export function createSuggestionSource(o: {
     const fresh = last && o.now() - last.at <= LAST_TTL_MS ? last : undefined;
     const local = m.refineLocally(fresh, query, (s) => s.label);
     if (!local) return undefined;
-    shown = local;
+    show(query, local);
     return local.map(toWeb);
   };
 
@@ -92,9 +102,7 @@ export function createSuggestionSource(o: {
       if (raw === null) return null;
       const items = raw.flatMap((it) => m.toShellSuggestion(it) ?? []);
       last = { query: m.normalizeInput(query), items, rawCount: raw.length, at: o.now() };
-      shown = items;
-      // 검색 품질 사건: 자동완성 창을 보였다(검색어는 싣지 않는다)
-      if (items.length > 0) o.quality?.((s) => s.suggestShown());
+      show(query, items);
       return items.map(toWeb);
     },
     selected(href) {
@@ -102,6 +110,7 @@ export function createSuggestionSource(o: {
       if (i < 0) return;
       const s = shown[i]!;
       shown = [];
+      countedQuery = undefined;
       // 고르면 곧 화면을 옮기므로 모은 수를 바로 보낸다(떠날 때 보내기가 이동에 묻히지 않게, ADR-0271 결정 16·20)
       o.quality?.((qy) => {
         qy.suggestSelected(QUALITY_KIND[s.kind], i + 1);

@@ -1,6 +1,7 @@
 // 로그아웃 정리 루틴(routine.ts)의 브라우저 조립(ADR-0363 결정 8). 셸·탈퇴 완료·계정 흡수가 이 파일의 함수만 부른다.
 // 웹 푸시 해제는 같은 층의 다른 조각(features/web-push)이라 부르는 쪽(위젯·화면)이 pushUnbind로 넘긴다.
 import { isLogoutMessage, onSessionLogout, runLogoutCleanup, type CleanupDeps, type CleanupOptions, type CleanupResult, type EnumerableStorage } from './routine.ts';
+import { sweepExpiredStorage } from './expired.ts';
 import { SESSION_CHANNEL } from './keys.ts';
 
 function storage(name: 'localStorage' | 'sessionStorage'): EnumerableStorage | null {
@@ -42,6 +43,9 @@ export function logoutCleanup(o: CleanupOptions & { pushUnbind?: () => Promise<u
   startedHere = true;
   return runLogoutCleanup(browserCleanupDeps({ broadcast: true, ...(o.pushUnbind ? { pushUnbind: o.pushUnbind } : {}) }), { wallet: o.wallet, server: o.server });
 }
+
+/** 앱 시작: 만료된 저장물을 지운다(§3.12). 기기 시계로 본다. 값을 적을 때도 기기 시계나 그것을 보정한 시각을 썼다 */
+export const sweepExpired = (): void => sweepExpiredStorage(storage('localStorage'), Date.now());
 
 /** 다른 탭의 logout을 들어 이 탭의 저장물을 지우고 then(로그인 화면으로)을 부른다. 돌려준 함수로 듣기를 멈춘다 */
 export function listenSessionLogout(then: () => void): () => void {

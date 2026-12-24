@@ -11,8 +11,8 @@ const KEY = 'browser';
 /** localStorage에 영구 보관하는 브라우저 프로필 식별자(128비트 base64url 22자). 로그아웃해도 지우지 않는다 */
 export function newClientDeviceId(): string {
   const bytes = new Uint8Array(16);
-  if (typeof crypto !== 'undefined' && typeof crypto.getRandomValues === 'function') crypto.getRandomValues(bytes);
-  else for (let i = 0; i < bytes.length; i += 1) bytes[i] = Math.floor(Math.random() * 256);
+  // 안전한 난수가 없는 환경이면 던진다. 추측할 수 있는 식별자로 기기를 등록하지 않는다(ASVS 11.5.1)
+  crypto.getRandomValues(bytes);
   let bin = '';
   for (const b of bytes) bin += String.fromCharCode(b);
   return btoa(bin).replaceAll('+', '-').replaceAll('/', '_').replace(/=+$/, '');

@@ -886,6 +886,11 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
         else if (reply.problem === 'identity-verification-required') {
           store.clearResume();
           leave(urls.event, sig);
+        } else if (reply.problem === null) {
+          // 까닭(type)이 없는 403은 대기열이 아니라 앞단(웹 방화벽·게이트웨이)이 막은 것이다. 순번은 그대로이므로
+          // '다른 곳에서 이미'로 끝내지 않고 연결 실패처럼 간격을 늘리며 다시 보낸다
+          failures++;
+          return retry();
         } else {
           if (resume) {
             store.clearResume();

@@ -73,3 +73,20 @@ test('V-T31 ② web 계측은 빌드 작업자·개발 서버·Edge 실행기에
     assert.equal(started(o), false, JSON.stringify(env));
   }
 });
+
+test('V-T31 ② 텔레메트리 모듈 자체를 읽지 못해도 Next.js 서버 안이면 까닭을 쓰고 끝낸다(RV-22)', () => {
+  const hook = `
+import { registerHooks } from 'node:module';
+registerHooks({ resolve(s, c, n) { if (s === '@peaket/platform/telemetry/app-server') throw new Error('모듈을 읽지 못했다'); return n(s, c); } });
+`;
+  const env = { ...process.env, ...PROD };
+  for (const k of ['NEXT_PHASE', 'PEAKET_TRACE_INBOUND', 'NODE_OPTIONS']) delete env[k];
+  for (const app of ['web', 'partner']) {
+    const entry = new URL(`../${app}/instrumentation.ts`, import.meta.url).href;
+    const code = `${hook}\nawait (await import(${JSON.stringify(entry)})).register();\nconsole.log('계속 뜬다');`;
+    const r = spawnSync(process.execPath, ['--input-type=module', '-e', code], { env: { ...env, __NEXT_PRIVATE_ORIGIN: 'http://localhost:3000' }, encoding: 'utf8', timeout: 60_000 });
+    assert.equal(r.status, 1, `${app}: ${r.stderr}`);
+    assert.match(r.stderr, /서버를 띄우지 않는다: 모듈을 읽지 못했다/, app);
+    assert.doesNotMatch(r.stdout, /계속 뜬다/, app);
+  }
+});

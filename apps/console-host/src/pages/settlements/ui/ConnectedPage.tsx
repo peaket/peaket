@@ -49,7 +49,8 @@ import { ReceivableTable } from './ReceivableTable';
 
 const TITLE = '정산 지급';
 const todayKst = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Seoul' }).format(new Date());
-const newKey = (): string => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
+/** 지급 멱등 키. 겹칠 수 있는 대체값(시각·Math.random)을 쓰지 않는다: 키가 겹치면 다른 지급 요청이 앞 요청의 답을 받는다 */
+const newKey = (): string => crypto.randomUUID();
 
 type Screen = { kind: LoadKind; message?: string };
 

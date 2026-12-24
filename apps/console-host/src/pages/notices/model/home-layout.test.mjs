@@ -64,7 +64,7 @@ test('F-03-5 T1 C-T29 판매 승인 전 공연·대체 텍스트 없음·기간�
   assert.equal(homeLayoutInputOf(view, { reason: '겨울 시즌 배너로 바꿉니다' }), null);
 });
 
-test('F-03-5 T6 [ASVS v5.0.0-2.2.3] 배너·테마 대상은 판매 승인된 공연만이고 테마 공연은 1~20개다', async () => {
+test('F-03-5 T6 POL-043 ① [ASVS v5.0.0-2.2.3] 배너·테마 대상은 판매 승인된 공연만이고 테마 공연은 1~20개다', async () => {
   const { themeIssue, bannerIssue } = await import('./home-layout.ts');
   assert.equal(themeIssue(theme(), ctx()), null);
   assert.match(themeIssue(theme({ productionIds: [A, C] }), ctx()), /판매 승인/);

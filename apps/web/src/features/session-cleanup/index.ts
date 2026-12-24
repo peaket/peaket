@@ -26,5 +26,5 @@ export {
   WALLET_DATABASE,
   WALLET_SCOPE_PATHS,
 } from './keys';
-export { browserCleanupDeps, listenSessionLogout, logoutCleanup } from './browser';
+export { browserCleanupDeps, listenSessionLogout, logoutCleanup, sweepExpired } from './browser';
 export { hasStoredWalletData } from './wallet-presence';

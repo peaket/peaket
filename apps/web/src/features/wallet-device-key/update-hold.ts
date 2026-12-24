@@ -38,7 +38,7 @@ export async function qrLockHeld(locks?: LockManager): Promise<boolean | null> {
   }
 }
 
-/** 갱신을 미루는 화면: 대기실·좌석·결제·티켓(docs/design/d5-screen-blueprint.md §3.1). 앞의 로케일 접두(`/en`)는 떼고 본다 */
+/** 갱신을 미루는 화면: 대기실·좌석·결제·티켓(docs/design/d5-screen-blueprint.md §3.1). 앞의 로케일 접두(`/en`·`/ja`·`/zh`)는 떼고 본다 */
 const HOLD_SCREENS = [
   /^\/queue(?:\/|$)/,
   /^\/shop\/[^/]+\/queue\/?$/,
@@ -49,7 +49,7 @@ const HOLD_SCREENS = [
 
 /** 갱신을 미루는 화면인지: 대기실·좌석·결제·티켓 화면 */
 export function isUpdateHoldScreen(pathname: string): boolean {
-  const path = pathname.replace(/^\/en(?=\/|$)/, '') || '/';
+  const path = pathname.replace(/^\/(?:en|ja|zh)(?=\/|$)/, '') || '/';
   return HOLD_SCREENS.some((re) => re.test(path));
 }
 
