@@ -112,7 +112,7 @@ describe('기본 인증([ASVS v5.0.0-8.2.1])', () => {
 });
 
 describe('승인 규칙(payment §2.1)', () => {
-  it('정상 승인은 DONE이고 시각은 KST 오프셋이다', async () => {
+  it('정상 승인은 DONE이고 시각은 KST 오프셋이며 application/json; charset=utf-8로 답한다 [ASVS v5.0.0-4.1.1]', async () => {
     const s = make();
     const key = await s.authenticate();
     const r = await s.confirm(key);
@@ -145,7 +145,7 @@ describe('승인 규칙(payment §2.1)', () => {
     expect((await s.confirm(key)).status).toBe(200);
   });
 
-  it('승인된 주문 ID는 다시 쓸 수 없다(DUPLICATED_ORDER_ID)', async () => {
+  it('승인된 주문 ID는 다시 쓸 수 없다(DUPLICATED_ORDER_ID) [ASVS v5.0.0-2.3.4]', async () => {
     const s = make();
     const a = await s.authenticate();
     const b = await s.authenticate();

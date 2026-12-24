@@ -160,7 +160,7 @@ test('F-04-1 ST-T10 좌석 하나 PENDING → SOLD → PENDING(입금 되돌림)
   await kill(w);
 }, 180_000);
 
-test('F-04-1 ST-T1 같은 거래 사건을 두 번 보내고 처리 중에 작업자를 강제로 종료해도 판매 좌석·금액이 정답과 같다', async () => {
+test('F-04-1 ST-T1 V-T13 같은 거래 사건을 두 번 보내고 처리 중에 작업자를 강제로 종료해도 판매 좌석·금액이 정답과 같다', async () => {
   const N = 3_000;
   const payKeys = Array.from({ length: N }, () => randomUUID());
   const seatMsgs = Array.from({ length: N }, (_, i) => seat(`s-t1-${i}`, 'SOLD'));

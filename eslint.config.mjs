@@ -90,6 +90,16 @@ export const NO_DYNAMIC_CODE = {
 };
 
 /**
+ * 앱·패키지·서비스 코드의 엄격한 비교(null 대조만 예외)와 같은 객체의 겹친 키 금지. 느슨한 비교는 타입이 다른 값을 같다고 보고(ASVS 15.3.5),
+ * 겹친 키는 앞의 값을 소리 없이 버린다(가지를 다시 올릴 때 next.config.ts에서 실제로 났다, W8-L1-ci-fix2)
+ */
+export const STRICT_CODE = {
+  files: ['apps/**/*.{ts,tsx,js,mjs,cjs}', 'packages/*/src/**/*.{ts,tsx,js,mjs}', 'services/*/src/**/*.{ts,tsx,js,mjs}'],
+  languageOptions: { parser: tsParser, parserOptions: { ecmaFeatures: { jsx: true }, sourceType: 'module' } },
+  rules: { eqeqeq: ['error', 'always', { null: 'ignore' }], 'no-dupe-keys': 'error' },
+};
+
+/**
  * 파트너 콘솔은 Konva(위험 구성 요소, asvs/frontend.md 15.1.4)를 CMP-051 폴더(apps/partner/src/widgets/seatmap-canvas)에서만 가져온다(ADR-0264 결정 2).
  * 같은 규칙 이름의 설정은 뒤 것이 앞 것을 통째로 덮으므로 목업 금지(NO_MOCKS_IN_APPS)의 목록을 함께 싣는다. 그 폴더는 목업 금지만 받는다
  */
@@ -216,4 +226,5 @@ export default [
   REMOTE_WIDGET_RULES,
   FORENSICS_GENERATOR_RULES,
   NO_DYNAMIC_CODE,
+  STRICT_CODE,
 ];

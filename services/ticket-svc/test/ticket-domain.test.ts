@@ -56,12 +56,14 @@ describe('ticket domain [HOT-160]', () => {
     expect(parseWalletCursor(Buffer.from('["x","y"]').toString('base64url'))).toBeUndefined();
   });
 
-  test('후기 자격은 종료 시각·결제자·유효 티켓을 보고 근거 주문을 준다 [ASVS v5.0.0-2.2.3]', () => {
+  test('V-T37 ①② 후기 자격은 종료 1분 전 거절·1분 뒤 허용이고, 취소·환불된 티켓만 가진 결제자와 양도받은 사람은 거절한다 [ASVS v5.0.0-2.2.3]', () => {
     const now = Date.parse('2026-11-13T00:00:00.000Z');
     const ticket = (o: Partial<ReviewEligibilityTicket> = {}): ReviewEligibilityTicket => ({ accountId: ACCOUNT, payerAccountId: ACCOUNT, orderId: ORDER, status: 'ISSUED', issuedAtMs: now, ...o });
     const input = { accountId: ACCOUNT, eventId: EVENT, nowMs: now, eventEndsAtMs: now - 1 };
     expect(reviewEligibilityOf([ticket()], input)).toEqual({ eligible: true, basisOrderId: ORDER });
-    expect(reviewEligibilityOf([ticket({ status: 'REFUNDED' })], input)).toEqual({ eligible: false, reason: 'NO_VALID_TICKET' });
+    expect(reviewEligibilityOf([ticket()], { ...input, eventEndsAtMs: now + 60_000 })).toEqual({ eligible: false, reason: 'NOT_ENDED' });
+    expect(reviewEligibilityOf([ticket()], { ...input, eventEndsAtMs: now - 60_000 })).toEqual({ eligible: true, basisOrderId: ORDER });
+    for (const status of ['REFUNDED', 'CANCEL_REQUESTED', 'VOIDED'] as const) expect(reviewEligibilityOf([ticket({ status })], input), status).toEqual({ eligible: false, reason: 'NO_VALID_TICKET' });
     expect(reviewEligibilityOf([ticket({ accountId: OTHER })], { ...input, accountId: OTHER })).toEqual({ eligible: false, reason: 'NOT_PAYER' });
     expect(reviewEligibilityOf([ticket()], { ...input, nowMs: now - 2 })).toEqual({ eligible: false, reason: 'NOT_ENDED' });
     expect(reviewEligibilityOf([], input)).toEqual({ eligible: false, reason: 'NO_VALID_TICKET' });

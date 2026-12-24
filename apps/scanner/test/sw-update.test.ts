@@ -100,7 +100,7 @@ function actualSw(): ScannerServiceWorkerModule {
   return swLoaded as ScannerServiceWorkerModule;
 }
 
-test('GAT-140 C1-15 새 앱 판은 근무 준비 때만 적용하고 입장 중에는 미룬다', () => {
+test('GAT-140 C1-15 D-T14 새 앱 판은 근무 준비 때만 적용하고 입장 중에는 미룬다', () => {
   const g = gate();
   assert.equal(g.shouldApplyUpdate({ phase: 'entry', waiting: true }), false, '입장 중에는 적용하지 않는다');
   assert.equal(g.shouldApplyUpdate({ phase: 'prep', waiting: false }), false, '대기 중인 새 판이 없으면 보내지 않는다');
