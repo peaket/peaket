@@ -16,6 +16,7 @@ export { MemoryComplianceDocumentBlobs, PendingComplianceScanner } from './adapt
 export { S3ComplianceDocumentBlobs } from './adapters/s3-compliance-document-blobs.js';
 export { AuthorityExtraction, type AuthorityExtractionDeps } from './application/authority-extraction.js';
 export { PromDataRequestSignals } from './adapters/prom-data-request-signals.js';
+export { PromIncidentSignals } from './adapters/prom-incident-signals.js';
 export { GrpcAuthorityIdentity } from './adapters/grpc-authority-identity.js';
 export { GrpcAuthorityPurchase } from './adapters/grpc-authority-purchase.js';
 export { GrpcAuthorityPayment } from './adapters/grpc-authority-payment.js';

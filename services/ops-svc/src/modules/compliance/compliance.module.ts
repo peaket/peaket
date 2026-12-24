@@ -27,6 +27,7 @@ import { TakedownReports } from './application/takedown-reports.js';
 import type {
   AuthorityDataCounter,
   AuthorityExtractor,
+  ComplianceAlerts,
   ComplianceAudit,
   ComplianceCore,
   ComplianceDocumentBlobs,
@@ -53,6 +54,7 @@ export const COMPLIANCE_AUTHORITY_DATA = Symbol('peaket.ops.compliance-authority
 export const COMPLIANCE_AUTHORITY_EXTRACTOR = Symbol('peaket.ops.compliance-authority-extractor');
 export const COMPLIANCE_DEMO_MODE = Symbol('peaket.ops.compliance-demo-mode');
 export const COMPLIANCE_DATA_ACCESS = Symbol('peaket.ops.compliance-data-access');
+export const COMPLIANCE_ALERTS = Symbol('peaket.ops.compliance-alerts');
 export const COMPLIANCE_EXTRACT_SIGNALS = Symbol('peaket.ops.compliance-extract-signals');
 
 /** 통보 밖 법정 기록의 공통 배선. 시험은 저장소·재인증·파일 저장·추출 원천을 바꿔 끼운다 */
@@ -65,10 +67,12 @@ export interface CompliancePortsWiring {
   readonly authorityExtractor?: AuthorityExtractor;
   /** 시연 데이터(데모 환경)의 본인 종결 예외. 기본 false */
   readonly demoMode?: boolean;
-  /** 관리 계정 개인정보 열람 기록(제출 파일 내려받기의 DATA_EXPORT, C-T19 ①). 앱 조립이 넘긴다. 없으면 기록하지 않는다 */
+  /** 관리 계정 개인정보 열람 기록(제출 파일 내려받기의 DATA_EXPORT, C-T19 ①, 자료 요청 상세의 VIEW_UNMASKED, C-T62 ⑥). 앱 조립이 넘긴다. 없으면 기록하지 않는다 */
   readonly dataAccess?: AdminDataAccessStore;
   /** 뽑기 결과 신호(ops_data_request_extract_total). 없으면 세지 않는다 */
   readonly extractSignals?: DataRequestExtractSignals;
+  /** 관제 경보(보안 사고 등록 SEV1, 악성 원본 SEV2). 앱 조립이 넘긴다. 없으면 열지 않는다 */
+  readonly alerts?: ComplianceAlerts;
 }
 
 export interface MemoryComplianceWiring extends CompliancePortsWiring {
@@ -108,6 +112,7 @@ export class ComplianceModule {
       { provide: COMPLIANCE_DEMO_MODE, useValue: demoMode },
       // 선택 배선은 없으면 null(Nest 값 공급자는 undefined를 받지 않는다)
       { provide: COMPLIANCE_DATA_ACCESS, useValue: o.dataAccess ?? null },
+      { provide: COMPLIANCE_ALERTS, useValue: o.alerts ?? null },
       { provide: COMPLIANCE_EXTRACT_SIGNALS, useValue: o.extractSignals ?? null },
       {
         // 통보 조치 결과서(LCH-160): 차단·철회 뒤 자동으로 만들고 다시 만들기 경로가 쓴다
@@ -133,7 +138,19 @@ export class ComplianceModule {
           x: AuthorityExtractor,
           b: ComplianceDocumentBlobs,
           signals: DataRequestExtractSignals | null,
-        ) => new DataRequests({ records: r, audit: a, clock, reauth: v, dataCounter: d, extractor: x, blobs: b, ...(signals ? { extractSignals: signals } : {}) }),
+          access: AdminDataAccessStore | null,
+        ) =>
+          new DataRequests({
+            records: r,
+            audit: a,
+            clock,
+            reauth: v,
+            dataCounter: d,
+            extractor: x,
+            blobs: b,
+            ...(signals ? { extractSignals: signals } : {}),
+            ...(access ? { dataAccess: access } : {}),
+          }),
         inject: [
           COMPLIANCE_RECORDS,
           COMPLIANCE_AUDIT,
@@ -143,12 +160,13 @@ export class ComplianceModule {
           COMPLIANCE_AUTHORITY_EXTRACTOR,
           COMPLIANCE_DOCUMENT_BLOBS,
           COMPLIANCE_EXTRACT_SIGNALS,
+          COMPLIANCE_DATA_ACCESS,
         ],
       },
       {
         provide: Incidents,
-        useFactory: (r: ComplianceRecordsStore, a: ComplianceAudit, clock: Clock) => new Incidents({ records: r, audit: a, clock }),
-        inject: [COMPLIANCE_RECORDS, COMPLIANCE_AUDIT, CLOCK],
+        useFactory: (r: ComplianceRecordsStore, a: ComplianceAudit, clock: Clock, alerts: ComplianceAlerts | null) => new Incidents({ records: r, audit: a, clock, ...(alerts ? { alerts } : {}) }),
+        inject: [COMPLIANCE_RECORDS, COMPLIANCE_AUDIT, CLOCK, COMPLIANCE_ALERTS],
       },
       {
         provide: AccessReviews,
@@ -165,8 +183,9 @@ export class ComplianceModule {
           a: ComplianceAudit,
           clock: Clock,
           access: AdminDataAccessStore | null,
-        ) => new ComplianceDocuments({ records: r, notices: s, blobs: b, scanner: sc, audit: a, clock, ...(access ? { dataAccess: access } : {}) }),
-        inject: [COMPLIANCE_RECORDS, COMPLIANCE_STORE, COMPLIANCE_DOCUMENT_BLOBS, COMPLIANCE_DOCUMENT_SCANNER, COMPLIANCE_AUDIT, CLOCK, COMPLIANCE_DATA_ACCESS],
+          alerts: ComplianceAlerts | null,
+        ) => new ComplianceDocuments({ records: r, notices: s, blobs: b, scanner: sc, audit: a, clock, ...(access ? { dataAccess: access } : {}), ...(alerts ? { alerts } : {}) }),
+        inject: [COMPLIANCE_RECORDS, COMPLIANCE_STORE, COMPLIANCE_DOCUMENT_BLOBS, COMPLIANCE_DOCUMENT_SCANNER, COMPLIANCE_AUDIT, CLOCK, COMPLIANCE_DATA_ACCESS, COMPLIANCE_ALERTS],
       },
     ];
     return {

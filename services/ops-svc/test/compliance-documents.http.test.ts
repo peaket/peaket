@@ -126,7 +126,7 @@ describe('법정 원본 문서', () => {
     expect((await get(`/v1/ops/compliance/documents/${threatDoc.documentId}`, operator)).statusCode).toBe(409);
   });
 
-  test('C-T56 ② 자료 요청서·법원 허가서도 같은 규칙으로 올리고 요청 상세 documents에 보인다', async () => {
+  test('C-T56 자료 요청서·법원 허가서도 같은 규칙으로 올리고 요청 상세 documents에 보인다', async () => {
     await harness();
     const operator = identity.ops('operator');
     const requestId = await dataRequest(operator);
@@ -137,7 +137,7 @@ describe('법정 원본 문서', () => {
     expect(detail.documents).toEqual([expect.objectContaining({ kind: 'COURT_WARRANT', scanStatus: 'PENDING' })]);
   });
 
-  test('C-T56 ③ PDF가 아니거나 압축 파일이면 415, 20MB를 넘으면 413, 파일이 없으면 400이다', async () => {
+  test('C-T56 ②③④⑤ PDF가 아니거나 압축 파일이면 415, 20MB를 넘으면 413, 파일이 없으면 400이다', async () => {
     await harness();
     const operator = identity.ops('operator');
     const noticeId = await notice(operator);
@@ -157,7 +157,7 @@ describe('법정 원본 문서', () => {
     expect((await upload(url, operator, multipart({}, { name: 'x.pdf', type: 'application/pdf', bytes: PDF }))).statusCode).toBe(400);
   });
 
-  test('C-T56 ④ 권한: operator 미만과 CS는 올리기·내려받기가 403이다', async () => {
+  test('C-T56 권한: operator 미만과 CS는 올리기·내려받기가 403이다', async () => {
     await harness();
     const operator = identity.ops('operator');
     const noticeId = await notice(operator);
@@ -172,7 +172,7 @@ describe('법정 원본 문서', () => {
     }
   });
 
-  test('C-T56 ⑤ 없는 통보·자료 요청·문서는 404다', async () => {
+  test('C-T56 없는 통보·자료 요청·문서는 404다', async () => {
     await harness();
     const operator = identity.ops('operator');
     const missing = randomUUID();

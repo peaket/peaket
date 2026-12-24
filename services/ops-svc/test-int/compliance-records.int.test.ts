@@ -96,7 +96,7 @@ function multipart(kind: string, bytes: Buffer) {
 }
 
 describe('법정 조치 저장소(PostgreSQL)', () => {
-  test('C-T59 ① 자료 요청이 RECEIVED→PENDING_APPROVAL→EXTRACTED→SUBMITTED로 가고 data_request·data_request_approval·provision_ledger·compliance_document에 남는다', async () => {
+  test('C-T59 자료 요청이 RECEIVED→PENDING_APPROVAL→EXTRACTED→SUBMITTED로 가고 data_request·data_request_approval·provision_ledger·compliance_document에 남는다', async () => {
     const operator = identity.ops('operator');
     const commander = identity.ops('commander');
     const created = await post('/v1/ops/compliance/data-requests', operator, requestBody);
@@ -139,7 +139,7 @@ describe('법정 조치 저장소(PostgreSQL)', () => {
     expect((await adminDb.query('select count(*)::int as n from compliance_document where owner_kind = $1 and owner_id = $2', ['DATA_REQUEST', requestId])).rows[0].n).toBe(1);
   });
 
-  test('C-T62 ① 사고의 판단·신고 기록·종결과 의무 기한이 security_incident·incident_filing에 남는다', async () => {
+  test('FR-063-S6 사고의 판단·신고 기록·종결과 의무 기한이 security_incident·incident_filing에 남는다', async () => {
     const operator = identity.ops('operator');
     const commander = identity.ops('commander');
     const created = await post('/v1/ops/compliance/incidents', operator, { kind: 'INTRUSION', awareAt: iso(NOW - HOUR), sensitiveOrUnique: true, externalAccess: true, summary: '공격' });

@@ -259,6 +259,12 @@ export interface ComplianceDocumentBlobs {
   get(key: string): Promise<Uint8Array | undefined>;
 }
 
+/** 관제 경보 기록(ops_alert). 같은 eventKey·kind는 한 건이다 */
+export interface ComplianceAlerts {
+  handle(i: { readonly eventKey: string; readonly kind: string; readonly severity: 'SEV1' | 'SEV2' | 'SEV3'; readonly source: string; readonly reason: string; readonly detail?: Record<string, unknown> }): Promise<unknown>;
+  resolve(i: { readonly eventKey: string; readonly kind: string; readonly reason: string }): Promise<unknown>;
+}
+
 /** 악성 코드 검사기. 엔진이 붙기 전의 기본값은 CLEAN으로 적지 않고 PENDING으로 남긴다 */
 export interface ComplianceDocumentScanner {
   scan(input: { readonly key: string; readonly bytes: Uint8Array; readonly mediaType: string }): Promise<ComplianceScanStatus>;

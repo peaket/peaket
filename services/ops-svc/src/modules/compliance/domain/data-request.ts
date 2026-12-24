@@ -135,6 +135,21 @@ export function checklistFailures(checklist: DataRequestChecklist, kind: DataReq
   return failures;
 }
 
+/** 영장 조문을 고쳐 적으라는 실패 항목. 형사소송법 제215조 제1항은 2026-08-04에 지워졌다(control-tower §9 점검표 ①, ADR-0173 결정 6) */
+export const WARRANT_ARTICLE_FAILURE = 'legalBasisWarrantArticle(영장은 형사소송법 제215조 제2항으로 고쳐 적습니다)';
+/** 사실조회·수사협조 공문만으로는 내지 않는다(control-tower §9 점검표 ①) */
+export const COOPERATION_LETTER_FAILURE = 'legalBasisCooperationLetterOnly(사실조회·수사협조 공문만으로는 내지 않습니다)';
+
+/** 요청서에 적힌 법적 근거 글에서 기계가 가릴 수 있는 두 가지만 본다. 근거가 정당한지는 운영자의 점검(legalBasisChecked) 몫이다 */
+export function legalBasisFailures(legalBasis: string): string[] {
+  const failures: string[] = [];
+  const cooperationLetter = /수사\s*협조|사실\s*조회/.test(legalBasis);
+  const citesArticle = /제?\s*\d+\s*조/.test(legalBasis);
+  if (cooperationLetter && !citesArticle) failures.push(COOPERATION_LETTER_FAILURE);
+  if (/215\s*조\s*제?\s*1\s*항/.test(legalBasis)) failures.push(WARRANT_ARTICLE_FAILURE);
+  return failures;
+}
+
 export function isDataRequestFullView(role: string | undefined): boolean {
   return role === 'operator' || role === 'commander';
 }

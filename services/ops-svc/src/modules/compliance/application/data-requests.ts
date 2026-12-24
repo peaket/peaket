@@ -6,6 +6,7 @@
 import { createHash } from 'node:crypto';
 import canonicalize from 'canonicalize';
 import { ProblemError, uuidv7, type Clock } from '@peaket/platform';
+import { accessLogRetainUntil, type AdminDataAccessRow, type AdminDataAccessStore } from '../../audit/index.js';
 import { AuthorityExtractionFailed, DATA_REQUEST_EXTRACT_CLAIM_MS, DATA_REQUEST_RETRY_BATCH } from '../domain/authority-extract.js';
 import { extensionOfMediaType, objectKeyOf, type ComplianceDocumentMediaType } from '../domain/compliance-document.js';
 import {
@@ -16,6 +17,7 @@ import {
   DATA_REQUEST_REJECTION_OUTCOMES,
   extractionOutsideScope,
   isDataRequestFullView,
+  legalBasisFailures,
   retainUntilOf,
   type DataItemKind,
   type DataRequestChecklist,
@@ -91,6 +93,8 @@ export interface DataRequestsDeps {
   readonly blobs: ComplianceDocumentBlobs;
   /** 뽑기 결과 신호(ops_data_request_extract_total). 없으면 세지 않는다 */
   readonly extractSignals?: DataRequestExtractSignals;
+  /** 관리 계정 개인정보 열람 기록(대상자 식별값이 든 상세 열람). 앱 조립이 넘긴다. 없으면(앱 조립 밖 시험) 기록하지 않는다 */
+  readonly dataAccess?: AdminDataAccessStore;
 }
 
 /** 다시 뽑기 한 바퀴의 결과. picked는 선점에 이긴 건 수이고, 그 가운데 EXTRACTED가 된 것과 APPROVED에 남은 것으로 나뉜다 */
@@ -109,6 +113,7 @@ const checklistFailed = (detail: string): ProblemError => new ProblemError({ typ
 const scopeInvalid = (detail: string): ProblemError => new ProblemError({ type: 'data-request-scope-invalid', status: 422, title: '추출 범위가 요청서 밖입니다', detail });
 const selfApproval = (): ProblemError => new ProblemError({ type: 'data-request-self-approval', status: 403, title: '요청자 본인은 승인하거나 거부할 수 없습니다' });
 const submissionMismatch = (): ProblemError => new ProblemError({ type: 'data-request-submission-mismatch', status: 422, title: '제출 파일의 SHA-256이 승인 때 만든 파일과 다릅니다' });
+const accessLogUnavailable = (): ProblemError => new ProblemError({ type: 'compliance-audit-unavailable', status: 503, title: '통보 감사 기록을 남기지 못했습니다', detail: '접속기록을 남기지 못해 대상자 식별값을 주지 않습니다', retryAfterSeconds: 5 });
 const reauthRequired = (): ProblemError => new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
 
 const hashOf = (value: unknown): string => createHash('sha256').update(canonicalize(value) ?? '', 'utf8').digest('hex');
@@ -131,7 +136,7 @@ export class DataRequests {
       return { requestId: existing.requestId, status: 'RECEIVED', ...(existing.retainUntilMs !== undefined ? { retainUntil: isoOf(existing.retainUntilMs) } : {}) };
     }
 
-    const failures = checklistFailures(input.checklist, input.kind);
+    const failures = [...checklistFailures(input.checklist, input.kind), ...legalBasisFailures(input.legalBasis)];
     if (failures.length > 0) {
       await emit(this.d.audit, {
         action: 'DATA_REQUEST_REFUSED',
@@ -221,10 +226,12 @@ export class DataRequests {
     };
   }
 
-  async detail(requestId: string, actor: ComplianceOperatorActor): Promise<unknown> {
+  /** operator·commander가 여는 상세에는 대상자 식별값이 든다. 접속기록(admin_data_access)을 남긴 뒤에만 준다(control-tower §9 '목록·상세 조회', C-T62 ⑥) */
+  async detail(requestId: string, actor: ComplianceOperatorActor, o: { readonly sourceIp: string }): Promise<unknown> {
     let request = await this.d.records.findDataRequest(requestId);
     if (!request) throw notFound();
     request = await this.#expireIfDue(request);
+    if (isDataRequestFullView(actor.role)) await this.#recordView(request, actor, o.sourceIp);
     await emit(this.d.audit, {
       action: 'DATA_REQUEST_VIEWED',
       recordId: request.requestId,
@@ -234,6 +241,38 @@ export class DataRequests {
       detail: { view: isDataRequestFullView(actor.role) ? 'FULL' : 'SUMMARY' },
     });
     return this.#view(request, actor.role);
+  }
+
+  /** 상세 한 번 열람 = admin_data_access 행 하나(VIEW_UNMASKED·DATA_REQUEST). filter에는 요청 ID만 두고 대상자 값은 넣지 않는다 */
+  async #recordView(request: DataRequestRecord, actor: ComplianceOperatorActor, sourceIp: string): Promise<void> {
+    if (!this.d.dataAccess) return;
+    if (sourceIp.trim() === '') throw accessLogUnavailable();
+    const now = this.d.clock.now();
+    const row: AdminDataAccessRow = {
+      id: uuidv7(this.d.clock),
+      adminAccountId: actor.accountId,
+      actorRole: actor.role,
+      promoterId: null,
+      action: 'VIEW_UNMASKED',
+      targetKind: 'DATA_REQUEST',
+      eventId: null,
+      filter: { requestId: request.requestId },
+      occurredAtMs: now,
+      reason: null,
+      targetCount: request.subjects.length,
+      format: null,
+      sourceIp,
+      sourceService: 'ops-svc',
+      recordedAtMs: now,
+      retainUntilMs: accessLogRetainUntil(now),
+    };
+    let result: Awaited<ReturnType<AdminDataAccessStore['record']>>;
+    try {
+      result = await this.d.dataAccess.record(row);
+    } catch {
+      throw accessLogUnavailable();
+    }
+    if (result === 'conflict') throw accessLogUnavailable();
   }
 
   async requestExtraction(requestId: string, input: DataRequestExtractionInput, actor: ComplianceOperatorActor, reauthToken: string | undefined): Promise<unknown> {

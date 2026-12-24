@@ -500,6 +500,7 @@ export class DrizzleComplianceRecords implements ComplianceRecordsStore, DataReq
         closureIdempotencyKey: uuidOrNull(next.closureIdempotencyKey),
         closureRequestHash: next.closureRequestHash ?? null,
         closedAt: at(next.closedAtMs),
+        duties: next.duties.map((d) => ({ duty: d.duty, dueAtMs: d.dueAtMs })),
         version: next.version,
         updatedAt: new Date(next.updatedAtMs),
       })

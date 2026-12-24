@@ -118,6 +118,8 @@ export function validateDataRequestDraft(d: DataRequestDraft): string | null {
   if (!isDate(d.receivedAt)) return '요청서 접수 시각을 골라 주세요';
   if (!isDate(d.dueAt)) return '제출 기한을 골라 주세요';
   if (str(d.legalBasis) === '') return '법적 근거를 적어 주세요';
+  if (/215\s*조\s*제?\s*1\s*항/.test(str(d.legalBasis))) return '형사소송법 제215조 제1항은 지워진 조항입니다. 영장은 제215조 제2항으로 고쳐 적어 주세요';
+  if (/수사\s*협조|사실\s*조회/.test(str(d.legalBasis)) && !/제?\s*\d+\s*조/.test(str(d.legalBasis))) return '사실조회·수사협조 공문만으로는 자료를 내지 않습니다';
   if (str(d.purpose) === '') return '요청 목적을 적어 주세요';
   if (!Array.isArray(d.subjects) || d.subjects.length === 0 || d.subjects.some((s) => str(s.value) === '')) return '대상자를 하나 이상 넣어 주세요';
   if (!Array.isArray(d.dataItems) || d.dataItems.length === 0) return '자료 항목을 하나 이상 골라 주세요';

@@ -140,6 +140,27 @@ test('F-03-7 T8 FR-034-1 점검표 넷이 참이고, CDR이면 법원 허가서�
   assert.match(validateDataRequestDraft({ ...ok, subjects: [] }), /대상자/);
 });
 
+test('C-T74 ①② 등록 화면은 수사협조 공문만 적힌 근거와 형사소송법 제215조 제1항을 보내기 전에 막고 고칠 조항을 알린다', async () => {
+  const { validateDataRequestDraft } = await load();
+  const draft = (legalBasis) => ({
+    requester: 'POLICE',
+    agencyName: '경찰청',
+    kind: 'REPORT',
+    receivedAt: AT,
+    dueAt: new Date(AT_MS + 48 * HOUR).toISOString(),
+    legalBasis,
+    purpose: '부정 예매 조사',
+    subjects: [{ kind: 'ACCOUNT_ID', value: 'acc-1' }],
+    dataItems: ['BOOKINGS'],
+    checklist: { legalBasisChecked: true, purposeChecked: true, scopeChecked: true, dueChecked: true, courtWarrantAttached: false },
+  });
+  assert.match(validateDataRequestDraft(draft('수사협조 공문')), /공문만으로는/);
+  assert.match(validateDataRequestDraft(draft('사실조회 회신 요청')), /공문만으로는/);
+  assert.match(validateDataRequestDraft(draft('형사소송법 제215조 제1항')), /제215조 제2항/);
+  assert.equal(validateDataRequestDraft(draft('형사소송법 제215조 제2항')), null);
+  assert.equal(validateDataRequestDraft(draft('공연법 제4조의3 제3항')), null);
+});
+
 test('F-03-7 T8 FR-034-2 추출 범위는 요청서 항목·기간 안이어야 하고, 사유가 필요하다', async () => {
   const { validateExtractionDraft } = await load();
   const req = dataRequest();

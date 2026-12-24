@@ -1,4 +1,4 @@
-// 법정 보안 사고 묶음의 HTTP 경계(C-T57·C-T62, FR-063, ADR-0049, control-tower §9.1,
+// 법정 보안 사고 묶음의 HTTP 경계(C-T57, FR-063, ADR-0049, control-tower §9.1,
 // openapi /v1/ops/compliance/incidents*). 정상 흐름·권한과 가림·잘못된 전이 409·없는 ID 404·검증 400/422.
 import 'reflect-metadata';
 import { createService, fakeClock } from '@peaket/platform';
@@ -63,7 +63,7 @@ async function createIncident(who: Record<string, string>, o: Record<string, unk
 }
 
 describe('/v1/ops/compliance/incidents', () => {
-  test('C-T62 ① 등록 → commander 해당 판단 → 의무별 신고·통지 기록 → 종결이 이어진다', async () => {
+  test('FR-063-S1 등록 → commander 해당 판단 → 의무별 신고·통지 기록 → 종결이 이어진다', async () => {
     await harness();
     const operator = identity.ops('operator');
     const commander = identity.ops('commander');
@@ -116,7 +116,7 @@ describe('/v1/ops/compliance/incidents', () => {
     expect(audit.calls.map((c) => c.action)).toEqual(expect.arrayContaining(['SECURITY_INCIDENT_CREATED', 'SECURITY_INCIDENT_DETERMINED', 'SECURITY_INCIDENT_FILING_RECORDED', 'SECURITY_INCIDENT_CLOSED']));
   });
 
-  test('C-T57 ③ viewer·CS는 SUMMARY만 받고 통지 대상·대상 수·의무·기록을 받지 않는다', async () => {
+  test('C-T57 ② viewer·CS는 SUMMARY만 받고 통지 대상·대상 수·의무·기록을 받지 않는다', async () => {
     await harness();
     const operator = identity.ops('operator');
     const incidentId = await createIncident(operator);
@@ -136,7 +136,7 @@ describe('/v1/ops/compliance/incidents', () => {
     }
   });
 
-  test('C-T62 ② 해당 판단은 commander만, 통지 기록은 operator 이상만 한다(403)', async () => {
+  test('FR-063-S2 해당 판단은 commander만, 통지 기록은 operator 이상만 한다(403)', async () => {
     await harness();
     const incidentId = await createIncident(identity.ops('operator'));
     expect((await post(`/v1/ops/compliance/incidents/${incidentId}/determination`, identity.ops('operator'), { outcome: 'APPLICABLE', reason: '사유' })).statusCode).toBe(403);
@@ -148,7 +148,7 @@ describe('/v1/ops/compliance/incidents', () => {
     }
   });
 
-  test('C-T62 ③ 잘못된 전이는 409다: 판단 전 기록·판단 전 종결·남은 의무가 있는 종결·두 번째 판단·해당 없음 기록', async () => {
+  test('FR-063-S3 잘못된 전이는 409다: 판단 전 기록·판단 전 종결·남은 의무가 있는 종결·두 번째 판단·해당 없음 기록', async () => {
     await harness();
     const operator = identity.ops('operator');
     const commander = identity.ops('commander');
@@ -165,7 +165,7 @@ describe('/v1/ops/compliance/incidents', () => {
     expect((await post(`/v1/ops/compliance/incidents/${notApplicable}/closure`, operator, {})).statusCode).toBe(409);
   });
 
-  test('C-T62 ④ 없는 ID는 404다(목록·상세·기록·판단·종결)', async () => {
+  test('FR-063-S4 없는 ID는 404다(목록·상세·기록·판단·종결)', async () => {
     await harness();
     const operator = identity.ops('operator');
     const commander = identity.ops('commander');
@@ -176,7 +176,7 @@ describe('/v1/ops/compliance/incidents', () => {
     expect((await post(`/v1/ops/compliance/incidents/${missing}/closure`, operator, {})).statusCode).toBe(404);
   });
 
-  test('C-T62 ⑤ 본문 형식·멱등 키·의무 값이 400·422로 갈린다', async () => {
+  test('FR-063-S5 본문 형식·멱등 키·의무 값이 400·422로 갈린다', async () => {
     await harness();
     const operator = identity.ops('operator');
     const commander = identity.ops('commander');

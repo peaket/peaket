@@ -6,6 +6,7 @@ import canonicalize from 'canonicalize';
 import { ProblemError, uuidv7, type Clock } from '@peaket/platform';
 import {
   cleanIncidentText,
+  dutiesAfterFiling,
   dutiesOf,
   INCIDENT_DUTIES,
   isIncidentFullView,
@@ -15,7 +16,7 @@ import {
   type IncidentKind,
   type IncidentRecord,
 } from '../domain/incident.js';
-import type { ComplianceAudit, ComplianceRecordsStore } from '../domain/ports.js';
+import type { ComplianceAlerts, ComplianceAudit, ComplianceRecordsStore } from '../domain/ports.js';
 import { incidentFullView, incidentSummaryView, isoOf } from './compliance-views.js';
 
 export interface ComplianceIncidentActor {
@@ -43,7 +44,12 @@ export interface IncidentsDeps {
   readonly records: ComplianceRecordsStore;
   readonly audit: ComplianceAudit;
   readonly clock: Clock;
+  /** 등록 SEV1(FR-063). 앱 조립이 넘긴다. 없으면(앱 조립 밖 시험) 경보를 열지 않는다 */
+  readonly alerts?: ComplianceAlerts;
 }
+
+/** 보안 사고 등록 경보의 종류. 종결하면 푼다 */
+export const INCIDENT_ALERT_KIND = 'security-incident';
 
 const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
 const invalidKey = (): ProblemError => new ProblemError({ type: 'idempotency-key-invalid', status: 400, title: '멱등 키(Idempotency-Key)가 없거나 형식이 맞지 않습니다' });
@@ -67,6 +73,8 @@ export class Incidents {
     const existing = await this.d.records.findIncidentByIdempotency(actor.accountId, rawKey);
     if (existing) {
       if (existing.requestHash !== requestHash) throw reusedKey();
+      // 앞 요청이 등록만 하고 경보를 열지 못했을 수 있다. 여는 일은 멱등이다
+      if (existing.status === 'OPEN') await this.#raise(existing);
       return { incidentId: existing.incidentId };
     }
     const now = this.d.clock.now();
@@ -95,6 +103,7 @@ export class Incidents {
       if (again && again.requestHash === requestHash) return { incidentId: again.incidentId };
       throw e;
     }
+    await this.#raise(incident);
     await emit(this.d.audit, {
       action: 'SECURITY_INCIDENT_CREATED',
       recordId: incident.incidentId,
@@ -104,6 +113,18 @@ export class Incidents {
       detail: { kind: incident.kind, duties: incident.duties.map((x) => x.duty).join(',') },
     });
     return { incidentId: incident.incidentId };
+  }
+
+  /** 등록하면 SEV1이다. 요약 글은 사람이 적은 글이라 경보에 싣지 않는다 */
+  async #raise(incident: IncidentRecord): Promise<void> {
+    await this.d.alerts?.handle({
+      eventKey: incident.incidentId,
+      kind: INCIDENT_ALERT_KIND,
+      severity: 'SEV1',
+      source: 'compliance',
+      reason: '보안 사고가 등록됐습니다. 신고·통지 기한을 확인하세요(RB-20)',
+      detail: { incidentKind: incident.kind, awareAt: isoOf(incident.awareAtMs), duties: incident.duties.map((d) => d.duty).join(',') },
+    });
   }
 
   async list(q: { statuses?: readonly ('OPEN' | 'CLOSED')[]; sort: 'DUE_ASC' | 'LATEST'; cursor?: string; limit: number }, role: string): Promise<{ items: unknown[]; nextCursor: string | null }> {
@@ -171,7 +192,19 @@ export class Incidents {
       summary,
       createdAtMs: now,
     });
+    await this.#openFollowUp(incidentId, input.duty, Date.parse(input.doneAt));
     await emit(this.d.audit, { action: 'SECURITY_INCIDENT_FILING_RECORDED', recordId: incidentId, actorId: actor.accountId, role: actor.role, atMs: now, detail: { duty: input.duty } });
+  }
+
+  /** 신고 기록이 만드는 다음 의무의 기한을 사고에 적는다. 다른 쓰기와 겹치면 다시 읽어 한 번 더 한다 */
+  async #openFollowUp(incidentId: string, duty: IncidentDuty, doneAtMs: number): Promise<void> {
+    for (let attempt = 0; attempt < 3; attempt += 1) {
+      const current = await this.d.records.findIncident(incidentId);
+      const duties = current ? dutiesAfterFiling(current.duties, duty, doneAtMs) : undefined;
+      if (!current || !duties) return;
+      if (await this.d.records.saveIncident({ ...current, duties, version: current.version + 1, updatedAtMs: this.d.clock.now() }, current.version)) return;
+    }
+    throw stateConflict('다른 요청이 먼저 처리했습니다');
   }
 
   async determine(incidentId: string, input: { outcome: IncidentDecision; reason: string }, actor: ComplianceIncidentActor, rawKey: string | undefined): Promise<{ incidentId: string; decidedAt: string }> {
@@ -236,6 +269,7 @@ export class Incidents {
       updatedAtMs: now,
     };
     if (!(await this.d.records.saveIncident(next, incident.version))) throw stateConflict('다른 요청이 먼저 처리했습니다');
+    await this.d.alerts?.resolve({ eventKey: incidentId, kind: INCIDENT_ALERT_KIND, reason: '보안 사고를 종결했습니다' });
     await emit(this.d.audit, { action: 'SECURITY_INCIDENT_CLOSED', recordId: incidentId, actorId: actor.accountId, role: actor.role, atMs: now });
     return { incidentId, closedAt: isoOf(now) };
   }

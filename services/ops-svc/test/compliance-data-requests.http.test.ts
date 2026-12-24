@@ -110,7 +110,7 @@ async function createRequest(who: Record<string, string>, o: Record<string, unkn
 }
 
 describe('/v1/ops/compliance/data-requests', () => {
-  test('C-T59 ① operator 등록 → 재인증 추출 요청 → 다른 commander 승인(제출 파일) → operator 제출 기록이 P1~P8로 이어진다', async () => {
+  test('C-T59 operator 등록 → 재인증 추출 요청 → 다른 commander 승인(제출 파일) → operator 제출 기록이 P1~P8로 이어진다', async () => {
     await harness();
     const operator = identity.ops('operator');
     const commander = identity.ops('commander');
@@ -192,7 +192,7 @@ describe('/v1/ops/compliance/data-requests', () => {
     expect((await post('/v1/ops/compliance/data-requests', identity.ops('cs_lead'), body())).statusCode).toBe(403);
   });
 
-  test('C-T59 ② 요청자 본인과 다른 역할은 승인·거부할 수 없다(403)', async () => {
+  test('C-T59 요청자 본인과 다른 역할은 승인·거부할 수 없다(403)', async () => {
     await harness();
     const operator = identity.ops('operator');
     const commander = identity.ops('commander');
@@ -206,7 +206,7 @@ describe('/v1/ops/compliance/data-requests', () => {
     expect((await post(`/v1/ops/compliance/data-requests/${requestId}/rejections`, operator, { outcome: 'REVISE', reason: '범위 축소' })).statusCode).toBe(403);
   });
 
-  test('C-T59 ③ 잘못된 전이는 409다: 두 번 추출·승인 전 거부·승인 뒤 재승인·제출 전 제출 기록', async () => {
+  test('C-T59 잘못된 전이는 409다: 두 번 추출·승인 전 거부·승인 뒤 재승인·제출 전 제출 기록', async () => {
     await harness();
     const operator = identity.ops('operator');
     const commander = identity.ops('commander');
@@ -223,7 +223,7 @@ describe('/v1/ops/compliance/data-requests', () => {
     expect((await post(`/v1/ops/compliance/data-requests/${requestId}/rejections`, commander, { outcome: 'DECLINE', reason: '사유' })).statusCode).toBe(409);
   });
 
-  test('C-T59 ③-2 승인 대기는 24시간(또는 제출 기한)에 만료되어 RECEIVED로 돌아가고 만료 결정이 남는다', async () => {
+  test('C-T59 ⑦ 승인 대기는 24시간(또는 제출 기한)에 만료되어 RECEIVED로 돌아가고 만료 결정이 남는다', async () => {
     const clock = await harness();
     const operator = identity.ops('operator');
     const commander = identity.ops('commander');
@@ -240,7 +240,7 @@ describe('/v1/ops/compliance/data-requests', () => {
     expect(audit.calls.map((c) => c.action)).toContain('DATA_REQUEST_EXPIRED');
   });
 
-  test('C-T59 ④ 없는 ID는 404다(재인증을 먼저 통과한 요청 포함)', async () => {
+  test('C-T59 없는 ID는 404다(재인증을 먼저 통과한 요청 포함)', async () => {
     await harness();
     const operator = identity.ops('operator');
     const commander = identity.ops('commander');
@@ -253,7 +253,7 @@ describe('/v1/ops/compliance/data-requests', () => {
     expect((await post(`/v1/ops/compliance/data-requests/${missing}/submission`, operator, { submittedAt: iso(NOW), recipient: '기관', channel: '방법', fileSha256: 'a'.repeat(64) })).statusCode).toBe(404);
   });
 
-  test('C-T57 ② 점검표 실패·범위 밖·본문 형식·멱등 키가 400·422로 갈린다', async () => {
+  test('FR-034-S1 점검표 실패·범위 밖·본문 형식·멱등 키가 400·422로 갈린다', async () => {
     await harness();
     const operator = identity.ops('operator');
     const key = randomUUID();

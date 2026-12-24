@@ -17,7 +17,7 @@ import {
   type ComplianceDocumentRecord,
   type ComplianceDocumentUploadKind,
 } from '../domain/compliance-document.js';
-import type { ComplianceAudit, ComplianceDocumentBlobs, ComplianceDocumentScanner, ComplianceRecordsStore, ComplianceNoticeStore } from '../domain/ports.js';
+import type { ComplianceAlerts, ComplianceAudit, ComplianceDocumentBlobs, ComplianceDocumentScanner, ComplianceRecordsStore, ComplianceNoticeStore } from '../domain/ports.js';
 import { documentView } from './compliance-views.js';
 
 export interface ComplianceDocumentActor {
@@ -41,6 +41,8 @@ export interface ComplianceDocumentsDeps {
   readonly clock: Clock;
   /** 관리 계정 개인정보 열람 기록. 없으면(앱 조립 밖 시험) 제출 파일 내려받기도 기록 없이 준다 */
   readonly dataAccess?: AdminDataAccessStore;
+  /** 악성 코드가 발견된 원본의 SEV2(C-T56 ⑥). 없으면 경보를 열지 않는다 */
+  readonly alerts?: ComplianceAlerts;
 }
 
 export interface DownloadedDocument {
@@ -127,6 +129,16 @@ export class ComplianceDocuments {
     const status = await this.d.scanner.scan({ key: doc.objectKey, bytes, mediaType: doc.mediaType });
     if (status === 'PENDING') return documentView(doc);
     await this.d.records.saveDocumentScan(documentId, status);
+    if (status === 'THREAT') {
+      await this.d.alerts?.handle({
+        eventKey: documentId,
+        kind: 'compliance-document-threat',
+        severity: 'SEV2',
+        source: 'compliance',
+        reason: '기관이 보낸 원본 파일에서 악성 코드가 발견되어 내려받기를 막았습니다',
+        detail: { ownerKind: doc.ownerKind, ownerId: doc.ownerId, documentKind: doc.kind },
+      });
+    }
     await emit(this.d.audit, { action: 'DOCUMENT_SCANNED', recordId: documentId, actorId: 'SYSTEM', role: 'system', atMs: this.d.clock.now(), detail: { scanStatus: status } });
     return documentView({ ...doc, scanStatus: status });
   }
