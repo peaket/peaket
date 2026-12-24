@@ -2,6 +2,7 @@
 
 - **독자와 용도**: 예매 확정 알림·알림톡·템플릿 심사를 운영에 켜기 전에 소유자·외부 계약·콘솔에서 확인해야 하는 값을 한곳에 모은다. 이 문서는 **기록만** 한다. 실제 값·비밀은 여기에 쓰지 않고, 어디에 넣었는지만 적는다.
 - **정본**: 값의 뜻과 설계는 [docs/features/notify.md](../features/notify.md) §4.12.9·§16·§18, [ADR-0387](../adr/0387-notification-provider-amazon-ses-solapi-web-push.md)·[ADR-0388](../adr/0388-booking-confirmed-data-template-provider-event-detail.md)·[ADR-0389](../adr/0389-notification-operations-cs-resend-sender-kakao-observability-cost.md)·[ADR-0391](../adr/0391-notification-template-review-and-activation.md)다. 이 문서와 정본이 다르면 정본이 이긴다.
+- **신청 차례와 준비물**: 다른 외부 계약까지 함께 본 점검은 [VENDOR-check](plans/VENDOR-check-2026-12-24.md)에 있다(2026-12-24).
 - **상태**: 2026-11-26 등록. 항목은 모두 `대기`이고, 확인한 뒤 이 표의 상태·확인일·근거만 고친다. 비밀 값은 Secrets Manager·GitHub Secrets에 넣고 이름만 적는다.
 - **막지 않는 것**: 아래 값이 없어도 이메일·웹 푸시 구현과 시험은 흉내 서비스로 진행할 수 있다. 알림톡·문자·템플릿 심사만 실제 값이 필요하다(notify §16).
 
@@ -19,12 +20,14 @@
 | NX-08 | 내부 시험 수신자 | 검토 항목 C9(시험 발송) | 내부 수신자 전화번호·이메일을 정하고 시험 발송 결과를 적는다. 실제 고객 주소를 쓰지 않는다 | operator | 첫 시험 발송 전 | 대기 | `notification_template_event.note`, 비밀 아님 |
 | NX-09 | Web Push VAPID 운영 키 | 실제 웹 푸시 | VAPID 키쌍을 만들고 Secrets Manager에 넣는다. 공개키는 빌드 값으로 둔다 | 소유자 | 운영 전 | 대기 | Secrets Manager, notify §4.4 |
 | NX-10 | 알림함 1년 보존의 법률·처리방침 검토 | 개인정보 보존 기간 | 개인정보 처리방침·보존 기간 검토에 함께 넣는다 | 소유자·법률 | 운영 전 | 대기 | notify §4.11·§12, data-classification |
+| NX-11 | 알림톡이 문자로 대체될 때의 실제 글과 채널 | 공식 문서는 템플릿 내용에 버튼 이름·주소가 붙는다고 적는다. 정본의 '문자에 링크를 넣지 않는다'와 다르다 | 카카오톡을 쓰지 않는 내부 번호로 한 번 보내 받은 글과 `SINGLE-REPORT`의 `type`을 본다 | operator | 첫 시험 발송 때 | 대기 | notify §4.8, [VENDOR-check](plans/VENDOR-check-2026-12-24.md) §6 Q1 |
+| NX-12 | 템플릿 반려로 셀 Solapi 상태 코드 | 반려·불일치 경보 | 공식 상태 코드 표에서 `1042`·`1043`·`1057`·`3103`·`3105`를 확인했다(2026-12-24). 실제 반려 때 온 코드와 맞는지 본다 | 소유자 | 알림톡을 켤 때 | 대기 | GitOps `PEAKET_SOLAPI_TEMPLATE_REJECT_CODES`(비밀 아님) |
 
 ## 처리 방법
 
 1. 확인한 사람이 `상태`를 `확인`으로 바꾸고 확인일·근거(티켓·커밋·콘솔 화면 이름)를 적는다. 비밀 값·전화번호·이메일 원문은 적지 않는다.
 2. 값이 설계의 [가정]을 바꾸면 `docs/features/notify.md` §4.12.9·§17과 ADR-0391의 해당 문장을 함께 고친다. 계약·API 필드가 바뀌면 어댑터 계약 시험과 `docs/features/notify.md` §18을 고친다.
-3. 새 항목이 생기면 이 표에 `NX-11`처럼 번호를 이어 붙인다. 끝난 항목도 지우지 않고 `확인`으로 남겨 감사에 쓴다.
+3. 새 항목이 생기면 이 표에 `NX-13`처럼 번호를 이어 붙인다. 끝난 항목도 지우지 않고 `확인`으로 남겨 감사에 쓴다.
 4. 이 문서는 계획·기록이고, 실제 값의 정본은 Secrets Manager·GitOps·계약서다. 이 문서에 비밀을 옮겨 적지 않는다.
 
 ## 관련
