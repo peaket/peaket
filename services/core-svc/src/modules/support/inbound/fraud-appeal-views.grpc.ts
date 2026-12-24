@@ -2,7 +2,7 @@
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
 import { coreV1Core } from '@peaket/contracts/proto';
-import { INTERNAL_GRPC_CALLER_HEADER, INTERNAL_GRPC_TOKEN_HEADER } from '@peaket/platform';
+import { type GrpcServiceBinding, INTERNAL_GRPC_CALLER_HEADER, INTERNAL_GRPC_TOKEN_HEADER } from '@peaket/platform';
 import { applyFraudAppealView } from '../application/support-appeals.js';
 import type { BookingRestrictionViews, FraudAppealViews } from '../domain/ports.js';
 import { bookingRestrictionViewHandlers } from './booking-restriction-views.grpc.js';
@@ -44,16 +44,22 @@ const requestOf = (r: Record<string, any>): Record<string, any> => {
   };
 };
 
+export interface SupportViewOptions {
+  readonly token?: string;
+  readonly views: FraudAppealViews;
+  readonly restrictions: BookingRestrictionViews;
+  readonly now?: () => number;
+}
+
 /**
- * F-04-15 gRPC 서버를 띄운다. 내부 토큰이 설정됐으면 토큰을 확인하고, 호출자 머리가 있으면 ops-svc인지 본다.
- * 소명 사본(FraudAppealViewService)과 예매 제한 사본(BookingRestrictionViewService)을 받는 서비스를 한 서버에 단다.
+ * 소명 사본(FraudAppealViewService)과 예매 제한 사본(BookingRestrictionViewService)을 받는 처리기. 내부 토큰이 설정됐으면 토큰을 확인하고,
+ * 호출자 머리가 있으면 ops-svc인지 본다. ops-svc는 다른 core 서비스와 같은 업무 포트(PEAKET_CORE_GRPC_URL)로 부른다.
  */
-export function startSupportGrpc(o: { port: number; token?: string; views: FraudAppealViews; restrictions: BookingRestrictionViews; now?: () => number }): grpc.Server {
+export function supportViewServices(o: SupportViewOptions): GrpcServiceBinding[] {
   const def = protoLoader.fromJSON(coreV1Core as Parameters<typeof protoLoader.fromJSON>[0], OPTIONS);
   const pkg = (grpc.loadPackageDefinition(def) as unknown as { peaket: { core: { v1: Record<string, any> } } }).peaket.core.v1;
-  const server = new grpc.Server();
-  server.addService(pkg.BookingRestrictionViewService.service, bookingRestrictionViewHandlers({ ...(o.token ? { token: o.token } : {}), views: o.restrictions }));
-  server.addService(pkg.FraudAppealViewService.service, {
+  const restrictions = bookingRestrictionViewHandlers({ ...(o.token ? { token: o.token } : {}), views: o.restrictions });
+  const appeals: grpc.UntypedServiceImplementation = {
     SetFraudAppealView: (call: grpc.ServerUnaryCall<Record<string, any>, unknown>, cb: grpc.sendUnaryData<unknown>) => {
       const token = call.metadata.get(INTERNAL_GRPC_TOKEN_HEADER)[0];
       if (o.token && token !== o.token) {
@@ -69,7 +75,17 @@ export function startSupportGrpc(o: { port: number; token?: string; views: Fraud
         .then(() => cb(null, {}))
         .catch((e: unknown) => cb({ name: 'Internal', message: String(e), code: grpc.status.INTERNAL } as grpc.ServiceError));
     },
-  });
+  };
+  return [
+    { definition: pkg.BookingRestrictionViewService.service, handlers: restrictions },
+    { definition: pkg.FraudAppealViewService.service, handlers: appeals },
+  ];
+}
+
+/** 위 두 서비스만 여는 전용 포트(PEAKET_SUPPORT_GRPC_PORT를 준 옛 로컬 설정) */
+export function startSupportGrpc(o: SupportViewOptions & { port: number }): grpc.Server {
+  const server = new grpc.Server();
+  for (const s of supportViewServices(o)) server.addService(s.definition, s.handlers);
   server.bindAsync(`0.0.0.0:${o.port}`, grpc.ServerCredentials.createInsecure(), (err, port) => {
     if (err) throw err;
     server.start();

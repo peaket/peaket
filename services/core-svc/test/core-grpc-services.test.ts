@@ -11,7 +11,7 @@ import type { ServiceDefinition } from '@grpc/grpc-js';
 import { describe, expect, test } from 'vitest';
 import { corePackage } from '../src/modules/catalog/index.js';
 import { mergeNoticeServiceDefinition, notificationTemplateServiceDefinition, turnAlertServiceDefinition } from '../src/modules/notify/index.js';
-import { supportCaseServiceDefinition } from '../src/modules/support/index.js';
+import { supportCaseServiceDefinition, supportViewServices } from '../src/modules/support/index.js';
 
 /** 기준 트리에는 아직 없는 이음매(계획 §12.5). 시험마다 불러 없으면 그 시험이 그 까닭으로 실패한다 */
 const loadGrpcServices = () => import('../src/grpc-services.js');
@@ -31,7 +31,7 @@ function serviceNameOf(def: ServiceDefinition): string {
   return name ?? '';
 }
 
-/** main이 업무 gRPC 포트에 싣는 정의 일곱(src/main.ts의 업무 startGrpcServer services와 같은 출처) */
+/** main이 업무 gRPC 포트에 싣는 정의 아홉(src/main.ts의 업무 startGrpcServer services와 같은 출처) */
 const businessDefinitions = async (): Promise<ServiceDefinition[]> => [
   corePackage().AccountMergeCheckService.service,
   corePackage().CatalogAdminService.service,
@@ -40,6 +40,7 @@ const businessDefinitions = async (): Promise<ServiceDefinition[]> => [
   mergeNoticeServiceDefinition(),
   turnAlertServiceDefinition(),
   (await loadAuthority()).coreAuthorityPackage().AuthorityDataService.service,
+  ...supportViewServices({ views: {} as never, restrictions: {} as never }).map((s) => s.definition),
 ];
 
 /** 주석을 뺀 시작 파일(주석 속 이름에 속지 않게). 줄 주석은 공백 뒤 // 부터 줄 끝까지 지운다(주소 글 'http://'는 남는다) */
@@ -129,4 +130,16 @@ describe('C-T77 core 업무 gRPC 포트의 수사기관 자료 원천(F-03-8-src
     expect(code).toMatch(/\bPEAKET_INTERNAL_TOKEN\b/);
     expect(code).not.toMatch(/\bPEAKET_INTERNAL_GRPC_TOKEN\b/);
   });
+});
+
+test('메시가 core-svc 업무 포트에 허용한 gRPC 서비스는 모두 그 포트에 실린다(허용만 되고 서버에 없으면 부르는 쪽은 UNIMPLEMENTED를 받는다)', async () => {
+  const mesh = readFileSync(new URL('../../../deploy/platform/mesh/port-allow.yaml', import.meta.url), 'utf8');
+  const allowed = [...new Set([...mesh.matchAll(/peaket\.core\.v1\.\w+/g)].map((m) => m[0]))].sort();
+  expect(allowed.length).toBeGreaterThan(5);
+  // 계약(proto)에만 있고 부르는 코드도 받는 코드도 아직 없는 서비스. 만들면 여기서 지운다
+  const contractOnly = ['peaket.core.v1.ReviewModerationService', 'peaket.core.v1.SaleReviewService'];
+  const served = (await loadGrpcServices()).CORE_BUSINESS_GRPC_SERVICES;
+  expect(allowed.filter((n) => !served.includes(n))).toEqual(contractOnly);
+  // 전용 포트에만 열려 있던 두 서비스가 업무 포트 목록에 실린다
+  expect(mainCode()).toMatch(/\.\.\.supportViewServices\(/);
 });

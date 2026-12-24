@@ -129,6 +129,7 @@ import {
   RedisFraudAppealViews,
   SupportCases,
   startSupportGrpc,
+  supportViewServices,
   supportCaseServiceDefinition,
   supportCaseServiceHandlers,
 } from './modules/support/index.js';
@@ -468,7 +469,8 @@ serviceLogger = service.logger;
 // gRPC SupportCaseService가 뜨기 전에 붙여야 첫 답변부터 알림이 나간다.
 service.app.get(SupportCases).attachNotifier(new IntakeInquiryReplyNotifier(service.app.get(NotificationIntake)));
 const supportGrpcPort = process.env.PEAKET_SUPPORT_GRPC_PORT ? Number(process.env.PEAKET_SUPPORT_GRPC_PORT) : undefined;
-const supportGrpc = supportGrpcPort && Number.isInteger(supportGrpcPort) ? startSupportGrpc({ port: supportGrpcPort, ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}), views: supportViews, restrictions: supportRestrictions }) : undefined;
+const supportViewOptions = { ...(process.env.PEAKET_INTERNAL_TOKEN ? { token: process.env.PEAKET_INTERNAL_TOKEN } : {}), views: supportViews, restrictions: supportRestrictions };
+const supportGrpc = supportGrpcPort && Number.isInteger(supportGrpcPort) ? startSupportGrpc({ port: supportGrpcPort, ...supportViewOptions }) : undefined;
 shopSignals.register(service.metrics.registry);
 saleConfigMetrics.register(service.metrics.registry);
 service.app.get(HomeFeedMetrics).register(service.metrics.registry);
@@ -564,6 +566,8 @@ const businessGrpcServices: GrpcServiceBinding[] = [
     definition: coreAuthorityPackage().AuthorityDataService.service,
     handlers: authorityDataHandlers({ reads: new AuthorityDataReads(new DrizzleAuthorityPosts(database)) }, { log: service.logger, ...(process.env.PEAKET_INTERNAL_TOKEN ? { internalToken: process.env.PEAKET_INTERNAL_TOKEN } : {}) }),
   },
+  // 팬에게 보이는 예매 제한·부정 예매 소명 사본. ops-svc는 업무 포트 하나(PEAKET_CORE_GRPC_URL)로만 부른다
+  ...supportViewServices(supportViewOptions),
 ];
 // 실제로 싣는 정의의 이름이 목록(src/grpc-services.ts)과 다르면 포트를 열기 전에 시작을 멈춘다
 assertCoreGrpcServices(businessGrpcServices.map((s) => grpcServiceNameOf(s.definition)));

@@ -16,6 +16,9 @@ export const CORE_BUSINESS_GRPC_SERVICES: readonly string[] = Object.freeze([
   'peaket.core.v1.TurnAlertService',
   // 수사기관 자료 원천(F-03-8, ADR-0430). 처리기가 부르는 쪽을 PERMISSION_DENIED로 보므로 아래 토큰 가로채기 목록에는 없다
   'peaket.core.v1.AuthorityDataService',
+  // 팬에게 보이는 예매 제한과 부정 예매 소명 사본(ops-svc만 부른다). 토큰과 부르는 쪽은 처리기가 본다
+  'peaket.core.v1.BookingRestrictionViewService',
+  'peaket.core.v1.FraudAppealViewService',
 ]);
 
 /**

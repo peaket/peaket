@@ -56,7 +56,7 @@ export { DrizzleSupportAppealStore } from './adapters/db/drizzle-support-appeal-
 export { DrizzleInquiryStore } from './adapters/db/drizzle-inquiry-store.js';
 export { CASES_REQUESTED_TOPIC, caseRequestOutbox } from './adapters/case-request-outbox.js';
 export { bookingRestrictionViewHandlers } from './inbound/booking-restriction-views.grpc.js';
-export { startSupportGrpc } from './inbound/fraud-appeal-views.grpc.js';
+export { startSupportGrpc, supportViewServices } from './inbound/fraud-appeal-views.grpc.js';
 export { supportCaseServiceDefinition, supportCaseServiceHandlers, type SupportCaseGrpcOptions } from './inbound/support-case.grpc.js';
 export { HttpFraudCaseAppeals } from './adapters/http-fraud-case-appeals.js';
 export { HttpAppealTargets } from './adapters/http-appeal-targets.js';
