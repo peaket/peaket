@@ -308,6 +308,7 @@ resource "aws_iam_policy" "ops_svc_msk" {
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:ReadData"]
         Resource = [
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/audit.data-accessed",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/audit.data-erased",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/ops.command-events",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/support.cases-requested",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/control.settings",
@@ -320,6 +321,7 @@ resource "aws_iam_policy" "ops_svc_msk" {
         Resource = [
           "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.ops-svc.${var.environment}",
           "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.ops-svc-data-access.${var.environment}",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/peaket.ops-svc-data-erasure.${var.environment}",
           "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/ops-svc-<pod>.control.settings",
           "arn:aws:kafka:${var.region}:${var.account_id}:group/trade-control/*/ops-svc-<pod>.control.sessions-terminated",
         ]
@@ -707,6 +709,7 @@ resource "aws_iam_policy" "core_svc_outbox_relay_msk" {
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:WriteData", "kafka-cluster:WriteDataIdempotently"]
         Resource = [
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/audit.data-accessed",
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/audit.data-erased",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/support.cases-requested",
         ]
       },
@@ -766,6 +769,7 @@ resource "aws_iam_policy" "identity_svc_outbox_relay_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:WriteData", "kafka-cluster:WriteDataIdempotently"]
         Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/audit.data-erased",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/identity.accounts-merged",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/identity.accounts-withdrawn",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/identity.login-methods-changed",
@@ -861,6 +865,7 @@ resource "aws_iam_policy" "payment_svc_outbox_relay_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:WriteData", "kafka-cluster:WriteDataIdempotently"]
         Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/audit.data-erased",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.payments",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.settlements",
         ]
@@ -907,6 +912,7 @@ resource "aws_iam_policy" "ticket_svc_outbox_relay_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:Connect", "kafka-cluster:DescribeTopic", "kafka-cluster:WriteData", "kafka-cluster:WriteDataIdempotently"]
         Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/audit.data-erased",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/trade-control/*/trade.tickets",
         ]
       },

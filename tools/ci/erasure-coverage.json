@@ -36,6 +36,7 @@
       "push_subscription": "gap: 기기의 푸시 주소와 키. 사용자가 끄거나 기기 수를 넘을 때 지운다. 탈퇴 때 지우는 코드가 아직 없다",
       "notification_subscription": "gap: 알림 신청(계정 ID). 정비가 회차 시각으로 다시 지운다. 탈퇴 때 지우는 코드가 아직 없다",
       "notification_job": "gap: 보낼 알림(계정 ID). 되살리면 이미 보낸 알림이 다시 나갈 수 있어 복원 절차가 따로 다뤄야 한다",
+      "notification_broadcast": "none: 대량 발송의 회차·합계만 든다. 계정 ID와 받는 주소가 없다",
       "notification_dedup": "none: 중복 막기 키다. 정비가 7일로 다시 지운다",
       "notification_cs_case_job": "none: CS 건 ID만 든 일감이다. 정비가 30일로 다시 지운다",
       "partner_notification": "gap: 파트너 알림 원장(관리 계정 ID). 정비가 90일로 다시 지운다",

@@ -431,6 +431,14 @@
             ]
           },
           {
+            "topic": "audit.data-erased",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "ReadData"
+            ]
+          },
+          {
             "topic": "ops.command-events",
             "actions": [
               "Connect",
@@ -456,6 +464,14 @@
           },
           {
             "group": "peaket.ops-svc-data-access.<env>",
+            "actions": [
+              "Connect",
+              "DescribeGroup",
+              "AlterGroup"
+            ]
+          },
+          {
+            "group": "peaket.ops-svc-data-erasure.<env>",
             "actions": [
               "Connect",
               "DescribeGroup",
@@ -809,6 +825,15 @@
             ]
           },
           {
+            "topic": "audit.data-erased",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
             "topic": "support.cases-requested",
             "actions": [
               "Connect",
@@ -850,6 +875,15 @@
       "podIdentityActions": [],
       "clusters": {
         "trade-control": [
+          {
+            "topic": "audit.data-erased",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
           {
             "topic": "identity.accounts-merged",
             "actions": [
@@ -948,6 +982,15 @@
       "clusters": {
         "trade-control": [
           {
+            "topic": "audit.data-erased",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
+          {
             "topic": "trade.payments",
             "actions": [
               "Connect",
@@ -982,6 +1025,15 @@
       "podIdentityActions": [],
       "clusters": {
         "trade-control": [
+          {
+            "topic": "audit.data-erased",
+            "actions": [
+              "Connect",
+              "DescribeTopic",
+              "WriteData",
+              "WriteDataIdempotently"
+            ]
+          },
           {
             "topic": "trade.tickets",
             "actions": [

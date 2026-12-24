@@ -52,8 +52,8 @@ export const KNOWN_UNUSED = {
   'trust-svc 읽기 동작 telemetry.trust-verdicts': MIXED,
 };
 
-/** 공용 패키지의 상수(packages/platform/src/outbox.ts CONTROL_TOPICS) */
-const PLATFORM = { 'CONTROL_TOPICS.settings': ['control.settings'], 'CONTROL_TOPICS.sessionsTerminated': ['control.sessions-terminated'] };
+/** 공용 패키지의 상수(packages/platform/src/outbox.ts CONTROL_TOPICS, erasure.ts DATA_ERASED_TOPIC) */
+const PLATFORM = { 'CONTROL_TOPICS.settings': ['control.settings'], 'CONTROL_TOPICS.sessionsTerminated': ['control.sessions-terminated'], DATA_ERASED_TOPIC: ['audit.data-erased'] };
 
 const TOPIC = /^(?:trade|identity|control|telemetry|audit|support|ops|investigation)\.[a-z][a-z-]*$/;
 export const clusterOf = (topic) => (/^(?:telemetry|investigation)\./.test(topic) ? 'telemetry' : 'trade-control');
@@ -181,6 +181,8 @@ export function kafkaUsage(root = ROOT, services = SERVICES) {
         // 형 선언(typeof X)은 값이 아니다
         writes(topicsIn(m[1], f.path, constants));
       }
+      // 파기 기록은 공용 도우미가 Outbox에 적는다(ADR-0555)
+      if (/\brecordErasure\(/.test(f.text)) writes(PLATFORM.DATA_ERASED_TOPIC);
     }
     for (const w of WRITES.filter((x) => x.service === service)) {
       const f = files.find((x) => x.path === w.file);
