@@ -126,6 +126,40 @@ describe('GAT-130 자동 정지', () => {
     expect(resumed.status).toBe('COMPLETED');
   });
 
+  test('R-T9 한 결제사 몫이 스스로 멈춰도 작업은 RUNNING으로 다른 결제사 몫을 계속 환급하고, 남은 몫이 모두 멈추면 PAUSED다', async () => {
+    const attempts = new MemoryEventRefundAttemptStore();
+    seed(attempts, Array.from({ length: 20 }, () => ({ outcome: 'FAILURE' as const })));
+    const f = fixture({ attempts, targets: [target(T1), target(T2, { pg: 'PORTONE' })], outcomes: ['REFUND_PENDING'] });
+    const started = await start(f.service);
+    expect(f.calls.map(([t]) => t.pg)).toEqual(['PORTONE']);
+    expect(started.status).toBe('RUNNING');
+    expect(started.progress.perPg.map((p) => [p.pg, p.state])).toEqual([['PORTONE', 'RUNNING'], ['TOSS', 'PAUSED']]);
+
+    f.setNow(NOW + 60_000);
+    await f.service.runDue();
+    expect(f.calls.map(([t]) => t.pg)).toEqual(['PORTONE', 'PORTONE']);
+    const after = await f.service.get(REQUEST);
+    expect(after.status).toBe('PAUSED');
+    expect(after.progress).toMatchObject({ total: 2, done: 1 });
+  });
+
+  test('R-T22 ② 결제사 몫 하나만 멈추면 그 몫만 새 호출이 없고 다른 몫은 이어지며, 재개하면 남은 몫을 끝낸다', async () => {
+    const f = fixture({ targets: [target(T1), target(T2, { pg: 'PORTONE' })], outcomes: ['REFUND_PENDING', 'REFUND_PENDING'] });
+    await start(f.service);
+    const paused = await f.service.pause({ requestId: REQUEST, pg: 'TOSS', reason: '토스만 확인' });
+    expect(paused.status).toBe('RUNNING');
+    expect(paused.progress.perPg.map((p) => [p.pg, p.state, p.pauseReason])).toEqual([['PORTONE', 'RUNNING', undefined], ['TOSS', 'PAUSED', 'MANUAL']]);
+
+    f.setNow(NOW + 60_000);
+    await f.service.runDue();
+    expect(f.calls.slice(2).map(([t]) => t.pg)).toEqual(['PORTONE']);
+    expect((await f.service.get(REQUEST)).status).toBe('PAUSED');
+
+    const resumed = await f.service.resume({ requestId: REQUEST, pg: 'TOSS', reason: '확인 끝' });
+    expect(f.calls.slice(3).map(([t]) => t.pg)).toEqual(['TOSS']);
+    expect(resumed).toMatchObject({ status: 'COMPLETED', progress: { total: 2, done: 2 } });
+  });
+
   test('R-T22 ①_작업_전체를_수동으로_멈추면_새_호출을_보내지_않는다', async () => {
     const f = fixture({ outcomes: ['REFUND_PENDING', 'REFUND_PENDING'] });
     await start(f.service);
@@ -172,6 +206,47 @@ describe('GAT-130 자동 정지', () => {
     const resumed = await f.service.resume({ requestId: REQUEST, pg: 'TOSS', reason: '일단 재개' });
     expect(resumed.status).toBe('PAUSED');
     expect(f.calls).toHaveLength(0);
+  });
+
+  test('R-T22 ⑥ 멈춘 지 1시간마다 다시 알리고, 멈춘 채 기준을 다시 세거나 재개한 뒤에는 앞 멈춤을 알리지 않는다', async () => {
+    const attempts = new MemoryEventRefundAttemptStore();
+    seed(attempts, Array.from({ length: 20 }, () => ({ outcome: 'FAILURE' as const })));
+    const f = fixture({ attempts });
+    await start(f.service);
+    expect(f.raises.map((r) => r.nowMs)).toEqual([NOW]);
+
+    const HOUR = 3_600_000;
+    for (const at of [HOUR - 1, HOUR, HOUR + 10_000, 2 * HOUR - 1, 2 * HOUR + 5]) {
+      f.setNow(NOW + at);
+      await f.service.runDue();
+    }
+    // 경보의 시각은 멈춘 때부터 센 정시다. ops-svc가 같은 알림을 하나로 모은다(리더가 바뀌어 다시 보내도 늘지 않는다)
+    expect(f.raises.slice(1)).toEqual([
+      expect.objectContaining({ pg: 'TOSS', severity: 'SEV2', reason: 'AUTO_CONSECUTIVE_FAILURES', nowMs: NOW + HOUR, detail: { pausedAt: new Date(NOW).toISOString(), pausedHours: 1 } }),
+      expect.objectContaining({ pg: 'TOSS', severity: 'SEV2', reason: 'AUTO_CONSECUTIVE_FAILURES', nowMs: NOW + 2 * HOUR, detail: { pausedAt: new Date(NOW).toISOString(), pausedHours: 2 } }),
+    ]);
+
+    // 사람이 다시 멈춰도 멈춘 시각은 처음 그대로이고 사유만 바뀐다
+    await f.service.pause({ requestId: REQUEST, reason: '확인 중' });
+    f.setNow(NOW + 3 * HOUR);
+    await f.service.runDue();
+    expect(f.raises.at(-1)).toMatchObject({ reason: 'MANUAL', nowMs: NOW + 3 * HOUR, detail: { pausedHours: 3 } });
+
+    attempts.attempts.length = 0;
+    const alerts = f.raises.length;
+    expect((await f.service.resume({ requestId: REQUEST, reason: '재개' })).status).toBe('COMPLETED');
+    f.setNow(NOW + 5 * HOUR);
+    await f.service.runDue();
+    expect(f.raises).toHaveLength(alerts);
+  });
+
+  test('R-T22 ⑥ 결제사 몫 하나만 멈춰도 그 몫을 1시간마다 알리고, 다른 몫의 환급은 이어진다', async () => {
+    const f = fixture({ targets: [target(T1), target(T2, { pg: 'PORTONE' })], outcomes: ['REFUND_PENDING', 'REFUND_PENDING'] });
+    await start(f.service);
+    await f.service.pause({ requestId: REQUEST, pg: 'TOSS', reason: '토스 확인' });
+    f.setNow(NOW + 3_600_000);
+    await f.service.runDue();
+    expect(f.raises.map((r) => [r.pg, r.reason])).toEqual([['TOSS', 'MANUAL']]);
   });
 
   test('GAT130_결과_모름이_5번째에_닿으면_FAILED와_CS_알림으로_끝내고_더_부르지_않는다', async () => {
@@ -434,5 +509,71 @@ describe('GAT-130 신청 창 경계', () => {
     await start(f.service);
     await expect(f.service.apply({ requestId: REQUEST, ticketId: T1 })).rejects.toMatchObject({ code: 'CONFLICT' });
     await expect(f.service.closeWindow({ requestId: REQUEST, closedBy: 'commander-1', reason: 'x' })).rejects.toMatchObject({ code: 'CONFLICT' });
+  });
+});
+
+describe('여러 회차의 환불이 함께 진행될 때의 실행기', () => {
+  const requestId = (n: number) => `0193a000-0000-7000-8000-0000000001${String(n).padStart(2, '0')}`;
+  const eventId = (n: number) => `0193a000-0000-7000-8000-0000000002${String(n).padStart(2, '0')}`;
+  const ticketId = (n: number) => `0193a000-0000-7000-8000-0000000003${String(n).padStart(2, '0')}`;
+
+  /** 회차 n의 대상은 표 n 한 장이다 */
+  const rounds = (outcomeOf: (ticket: string) => 'REFUNDED' | 'REFUND_PENDING') => {
+    let now = NOW;
+    let broken: string | undefined;
+    const store = new MemoryEventRefundStore();
+    const raises: Parameters<EventRefundAlert['raise']>[0][] = [];
+    const service = new EventRefundService({
+      store,
+      targets: {
+        list: async (event: string) => {
+          if (event === broken) throw new Error('대상 표를 읽지 못했다');
+          return [target(ticketId(Number(event.slice(-2))))];
+        },
+      },
+      canceller: { cancel: async (t) => ({ status: outcomeOf(t.ticketId) }) },
+      alert: { raise: async (q) => void raises.push(q) },
+      nowMs: () => now,
+      deadlineMs: () => now + 5_000,
+    });
+    const begin = (n: number, over: Record<string, unknown> = {}) => service.start({ requestId: requestId(n), eventId: eventId(n), fault: 'ORGANIZER', ruledBy: 'commander-1', confirmedBy: 'operator-2', ...over });
+    return { service, raises, begin, setNow: (ms: number) => (now = ms), breakRound: (n: number) => (broken = eventId(n)) };
+  };
+  const postpone = { kind: 'POSTPONE', postponedToMs: NOW + 7 * DAY, refundWindowClosesAtMs: NOW + 3 * DAY };
+
+  test('신청을 기다리는 연기 회차가 한 틱의 몫(20건)을 넘어도 다른 회차의 남은 환급이 이어진다', async () => {
+    let settled = false;
+    const f = rounds(() => (settled ? 'REFUNDED' : 'REFUND_PENDING'));
+    for (let n = 1; n <= 25; n += 1) expect((await f.begin(n, postpone)).status).toBe('REFUND_WINDOW');
+    expect((await f.begin(26)).status).toBe('RUNNING');
+    settled = true;
+    f.setNow(NOW + 60_000);
+    await f.service.runDue();
+    await f.service.runDue();
+    expect((await f.service.get(requestId(26))).status).toBe('COMPLETED');
+  });
+
+  test('한 회차의 처리가 던져도 다른 회차의 환급은 이어지고, 실패는 틱의 실패로 올라간다', async () => {
+    let settled = false;
+    const f = rounds(() => (settled ? 'REFUNDED' : 'REFUND_PENDING'));
+    await f.begin(1);
+    await f.begin(2);
+    settled = true;
+    f.breakRound(1);
+    f.setNow(NOW + 60_000);
+    await expect(f.service.runDue()).rejects.toThrow('대상 표를 읽지 못했다');
+    expect((await f.service.get(requestId(2))).status).toBe('COMPLETED');
+  });
+
+  test('신청 창을 닫은 회차는 환급이 남아 있어도 창 닫힘을 한 번만 알린다', async () => {
+    const f = rounds(() => 'REFUND_PENDING');
+    await f.begin(1, postpone);
+    await f.service.apply({ requestId: requestId(1), ticketId: ticketId(1) });
+    for (const at of [0, 10_000, 120_000]) {
+      f.setNow(NOW + 3 * DAY + at);
+      await f.service.runDue();
+    }
+    expect((await f.service.get(requestId(1))).status).toBe('RUNNING');
+    expect(f.raises.filter((r) => r.reason === 'REFUND_WINDOW_CLOSED')).toHaveLength(1);
   });
 });

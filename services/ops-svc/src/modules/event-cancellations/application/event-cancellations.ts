@@ -542,7 +542,8 @@ export class EventCancellations {
     if (!this.refunds) throw refundUnavailable();
     const job = await this.refunds.pause({ requestId, ...(input.pg ? { pg: input.pg } : {}), reason: input.reason });
     const nowMs = this.now();
-    const next: EventCancellationRecord = { ...r, status: 'PAUSED', refundJobState: job.state, version: r.version + 1, updatedAt: new Date(nowMs) };
+    // 결제사 몫 하나만 멈췄고 다른 몫이 남았으면 작업은 RUNNING이다(docs/planning/03 §2.11 T12)
+    const next: EventCancellationRecord = { ...r, status: input.pg && job.state !== 'PAUSED' ? 'RUNNING' : 'PAUSED', refundJobState: job.state, version: r.version + 1, updatedAt: new Date(nowMs) };
     await this.store.save(
       next,
       audit('EVENT_CANCELLATION_PAUSED', next.requestId, { ...eventBase(next), status: next.status, pg: input.pg ?? 'ALL', reason: input.reason, refundJobState: next.refundJobState }, nowMs),

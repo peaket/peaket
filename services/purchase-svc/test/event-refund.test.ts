@@ -128,7 +128,8 @@ describe('회차 취소 일괄 환불', () => {
     const f = fixture(['REFUND_PENDING', 'REFUNDED', 'REFUNDED']);
     await start(f.service);
     const paused = await f.service.pause({ requestId: REQUEST, pg: 'TOSS', reason: '결제사 장애' });
-    expect(paused.status).toBe('PAUSED');
+    // 포트원 몫이 남아 있으면 작업은 RUNNING이다(docs/planning/03 §2.11 T12)
+    expect(paused.status).toBe('RUNNING');
     expect(paused.progress.perPg.find((p) => p.pg === 'TOSS')).toMatchObject({ state: 'PAUSED', pauseReason: 'MANUAL' });
     const resumed = await f.service.resume({ requestId: REQUEST, pg: 'TOSS' });
     expect(resumed.status).toBe('COMPLETED');

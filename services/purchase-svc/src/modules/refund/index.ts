@@ -232,7 +232,7 @@ export { type EventRefundNoticeCodec, OutboxEventRefundFanNotifier, TRADE_ORDERS
 export { EVENT_REFUND_TICK_MS, EventRefundLoop, type EventRefundLoopDeps, type EventRefundTick } from './application/event-refund-loop.js';
 export { EventRefundController } from './inbound/event-refund.controller.js';
 export { EventRefundGrpcController, eventRefundPackage, eventRefundServiceHandlers, type EventRefundGrpcUseCases } from './inbound/event-refund.grpc.js';
-// BAT-420 GAT-090 A·GAT-110 E·H(빈 뼈대)
+// BAT-420 GAT-090 A·GAT-110 E·H
 export { ENTRY_LOOKUP_DEADLINE_MS, type CancellationClaims, type EntryFlagNotice, type EntryRecords, type EntryRecordView } from './domain/ports.js';
 export { EVENT_REFUND_ESTIMATE_TPS, eventRefundPreviewOf, isEventOrderOpen } from './domain/event-refund.js';
 export type { EventOpenOrders, EventRefundItemAdder, EventTicketCancellations, EventTransferWithdrawals, PendingCancellationConversions } from './domain/event-refund-ports.js';
@@ -241,7 +241,7 @@ export { EventRefundCancellerRouter } from './application/event-refund-canceller
 export { HttpEntryFlagNotice } from './adapters/http-entry-flag-notice.js';
 export { DrizzlePendingCancellationConversions } from './adapters/db/drizzle-pending-cancellation-conversions.js';
 export { DrizzleEventOpenOrders } from './adapters/db/drizzle-event-open-orders.js';
-// BAT-420 몫 D(OPEN[45] 결정, 빈 뼈대)
+// BAT-420 몫 D(OPEN[45] 결정)
 export { EVENT_REFUND_HOLD_MAX_MS, EventRefundHoldError, parseEventRefundHold, type EventRefundHoldInput, type EventRefundHoldState } from './domain/event-refund-hold.js';
 export type { DeductionGapCancellations, DeductionGapNotice, EventRefundHolds } from './domain/event-refund-ports.js';
 export { DrizzleEventRefundHolds } from './adapters/db/drizzle-event-refund-holds.js';
@@ -249,7 +249,7 @@ export { DrizzleDeductionGapCancellations } from './adapters/db/drizzle-deductio
 export { DrizzleEventCancellationLookup } from './adapters/db/drizzle-event-cancellation-lookup.js';
 export { DrizzleEventRefundClaims } from './adapters/db/drizzle-event-refund-claims.js';
 export { EVENT_REFUND_CLAIM_MS, type CsCaseOutbox, type EventRefundClaims } from './domain/event-refund-ports.js';
-// W9-fix1 N3·N8(빈 뼈대)
+// W9-fix1 N3·N8
 export { EVENT_REFUND_CLAIM_EXTEND_BELOW_MS, EVENT_REFUND_TICKET_DEADLINE_MS } from './domain/event-refund-ports.js';
 export { mergePauses } from './domain/event-refund.js';
 export { DrizzleCsCaseOutbox } from './adapters/db/drizzle-cs-case-outbox.js';

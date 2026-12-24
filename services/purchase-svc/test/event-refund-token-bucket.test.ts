@@ -97,6 +97,24 @@ describe('R-T52 ① 실행기의 결제사별 속도 한도', () => {
   });
 });
 
+describe('R-T8 1만 장 일괄 환불', () => {
+  test('R-T8 토스 1만 장을 환불하는 동안 초당 300건 한도를 넘지 않고, 같은 표를 두 번 보내지 않으며, 틱마다 진행률이 실제로 보낸 수와 같다', { timeout: 120_000 }, async () => {
+    const TICKETS = 10_000;
+    const w = world({ targets: Array.from({ length: TICKETS }, (_, i) => target(i + 1, 'TOSS')) });
+    let view = await w.start();
+    for (let tick = 0; tick < 10 && view.status !== 'COMPLETED'; tick += 1) {
+      expect(view.progress).toMatchObject({ total: TICKETS, done: w.calls.length, failed: 0 });
+      await w.service.runDue();
+      view = await w.service.get(REQUEST);
+    }
+    expect(view).toMatchObject({ status: 'COMPLETED', progress: { total: TICKETS, done: TICKETS, failed: 0 } });
+    expect(new Set(w.calls.map((c) => c.ticketId)).size).toBe(TICKETS);
+    expect(w.calls).toHaveLength(TICKETS);
+    const over = w.calls.map((c) => c.atMs).sort((x, y) => x - y).findIndex((atMs, k) => k + 1 > 300 + Math.floor((300 * atMs) / 1000 + 1e-6));
+    expect(over).toBe(-1);
+  });
+});
+
 /** 주문 단위 잡기 대역(실제 DrizzleEventRefundClaims 규칙: 기한 = 지금 + 60초, 늘리기는 같은 잡기 값·기한 > 지금인 행만). 늘리기 결과를 시험이 정한다 */
 class BucketClaims implements EventRefundClaims {
   readonly extendLog: { nowMs: number; result: number | undefined }[] = [];

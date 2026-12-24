@@ -121,6 +121,22 @@ describe('회차 취소 요청 [BAT-425]', () => {
     expect(results.find((x) => x.status === 'rejected')).toMatchObject({ reason: { type: 'event-cancellation-conflict', status: 409 } });
   });
 
+  test('R-T22 ② 결제사 몫 하나만 멈추고 다른 몫이 도는 작업은 RUNNING이고, 전체를 멈추면 PAUSED다', async () => {
+    const audit = new MemoryAuditChain();
+    const store = new MemoryEventCancellationStore(audit);
+    const refunds = {
+      start: async (i: { requestId: string }) => ({ jobId: i.requestId, state: 'RUNNING' as const }),
+      pause: async (i: { pg?: string }) => ({ jobId: '', state: i.pg ? ('RUNNING' as const) : ('PAUSED' as const) }),
+      resume: async () => ({ jobId: '', state: 'RUNNING' as const }),
+    };
+    const app = new EventCancellations(store, refunds, () => NOW, audit, reauth, { suspension, reader, stopper, holds: okHolds() });
+    const r = await app.request({ eventId: EVENT, reason: '공연 취소' }, COMMANDER, tokenFor(COMMANDER.accountId), idem(COMMANDER.accountId));
+    await app.judge(r.requestId, { fault: 'ORGANIZER', reason: 'x', fanNoticeReason: '공연이 취소되었습니다' }, COMMANDER);
+    await approve({ app } as never, r.requestId);
+    expect(await app.pause(r.requestId, COMMANDER, { pg: 'TOSS', reason: '토스만' })).toMatchObject({ status: 'RUNNING' });
+    expect(await app.pause(r.requestId, COMMANDER, { reason: '전체' })).toMatchObject({ status: 'PAUSED' });
+  });
+
   test('멈춤·재개는 purchase-svc 일괄 환불에 그대로 잇고, 실행기가 없으면 503이다', async () => {
     const f = fixture();
     const r = await request(f);

@@ -169,8 +169,11 @@ export class MemoryEventRefundStore implements EventRefundStore, EventRefundItem
     return true;
   }
 
-  async activeRequests(limit: number): Promise<readonly EventCancellationRequest[]> {
-    return [...this.requests.values()].filter((r) => r.status === 'RUNNING' || r.status === 'PAUSED' || r.status === 'REFUND_WINDOW').slice(0, limit);
+  async activeRequests(limit: number, after?: string): Promise<readonly EventCancellationRequest[]> {
+    return [...this.requests.values()]
+      .filter((r) => (r.status === 'RUNNING' || r.status === 'PAUSED' || r.status === 'REFUND_WINDOW') && (after === undefined || r.requestId > after))
+      .sort((a, b) => (a.requestId < b.requestId ? -1 : 1))
+      .slice(0, limit);
   }
 
   async dueItems(requestId: string, nowMs: number, limit: number): Promise<readonly EventRefundItem[]> {
@@ -182,6 +185,7 @@ export class MemoryEventRefundStore implements EventRefundStore, EventRefundItem
   async dueWindowClosures(nowMs: number, limit: number): Promise<readonly EventCancellationRequest[]> {
     return [...this.requests.values()]
       .filter((r) => r.kind === 'POSTPONE' && r.status !== 'COMPLETED' && r.status !== 'REJECTED' && r.refundWindowClosesAtMs !== undefined && r.refundWindowClosesAtMs <= nowMs)
+      .filter((r) => r.status === 'REFUND_WINDOW' || [...(this.byRequest.get(r.requestId)?.values() ?? [])].some((i) => i.appliedAtMs === undefined && (i.status === 'PENDING' || i.status === 'UNKNOWN')))
       .slice(0, limit);
   }
 }

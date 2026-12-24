@@ -19,6 +19,7 @@ interface Row {
   unit_price: number;
   pg: string | null;
   pending_cancellation_id: string | null;
+  voided_after_entry: boolean;
 }
 
 @Injectable()
@@ -40,7 +41,10 @@ export class DrizzleEventRefundTargets implements EventRefundTargets {
       select o.id as order_id, o.event_id, o.account_id, o.created_at, i.ticket_id, i.seat_id, i.unit_price,
              (select pa.pg from payment_attempt pa where pa.order_id = o.id order by pa.created_at desc limit 1) as pg,
              (select c.id from order_cancellation c
-               where c.order_id = o.id and c.ticket_id = i.ticket_id and c.status = 'REQUESTED' limit 1) as pending_cancellation_id
+               where c.order_id = o.id and c.ticket_id = i.ticket_id and c.status = 'REQUESTED' limit 1) as pending_cancellation_id,
+             -- 입장 기록이 적힌 보류 취소는 결제사로 보내지 않는다. 무효가 된 행이 모두 그런 것일 때만 돈이 나가지 않았다고 본다
+             coalesce((select bool_and(c.entry_recorded_at is not null and c.event_cancellation_request_id is null) from order_cancellation c
+               where c.order_id = o.id and c.ticket_id = i.ticket_id and c.status = 'VOIDED'), false) as voided_after_entry
         from purchase_order o
         join order_item i on i.order_id = o.id
        where o.event_id = ${eventId}::uuid
@@ -66,6 +70,7 @@ export class DrizzleEventRefundTargets implements EventRefundTargets {
       ...(config.entryOpensAtMs !== undefined ? { entryOpensAtMs: config.entryOpensAtMs } : {}),
       pg: (row.pg ?? 'SIMULATOR') as RefundPgProvider,
       ...(row.pending_cancellation_id !== null ? { pendingCancellationId: row.pending_cancellation_id } : {}),
+      ...(row.voided_after_entry ? { voidedAfterEntry: true } : {}),
     }));
   }
 }

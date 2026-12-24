@@ -341,11 +341,12 @@ export class DrizzleEventRefundStore implements EventRefundStore, EventRefundIte
     return r.rows.length > 0;
   }
 
-  async activeRequests(limit: number): Promise<readonly EventCancellationRequest[]> {
+  async activeRequests(limit: number, after?: string): Promise<readonly EventCancellationRequest[]> {
     const r = await this.database.db.execute(sql`
       select * from event_cancellation_request
        where status in ('RUNNING', 'PAUSED', 'REFUND_WINDOW')
-       order by updated_at, id
+         ${after === undefined ? sql`` : sql`and id > ${after}::uuid`}
+       order by id
        limit ${limit}`);
     return (r.rows as unknown as RequestRow[]).map(toRequest);
   }
@@ -371,6 +372,9 @@ export class DrizzleEventRefundStore implements EventRefundStore, EventRefundIte
          and status not in ('COMPLETED', 'REJECTED')
          and refund_window_closes_at is not null
          and refund_window_closes_at <= ${new Date(nowMs)}::timestamptz
+         and (status = 'REFUND_WINDOW' or exists (
+           select 1 from event_refund_item i
+            where i.request_id = event_cancellation_request.id and i.applied_at is null and i.status in ('PENDING', 'UNKNOWN')))
        order by refund_window_closes_at, id
        limit ${limit}`);
     return (r.rows as unknown as RequestRow[]).map(toRequest);

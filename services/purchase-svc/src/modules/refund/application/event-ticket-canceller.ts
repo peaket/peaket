@@ -46,12 +46,12 @@ export class EventTicketCanceller implements EventRefundCanceller {
     }
     if (!outcome) return { status: 'NOT_SENT', error: 'ticket-unavailable' };
     if (outcome.result === 'ALREADY_ENDED') {
-      // 같은 취소 ID로 앞 시도가 끝까지 가지 못했으면 그 행으로 다시 부른다. 행이 없으면 다른 길로 끝난 표다
+      // 같은 취소 ID로 앞 시도가 끝까지 가지 못했으면 그 행으로 다시 부른다. 행이 없으면 다른 길로 끝난 표다.
+      // 그 길이 환급 없는 취소 무효면 아래에서 새 취소 행으로 환급한다
       const recorded = await this.o.orders.findCancellation(q.cancellationId);
-      if (!recorded) return { status: 'FAILED', error: 'ticket-already-ended' };
-      if (recorded.state === 'REFUNDED') return { status: 'REFUNDED' };
-      if (recorded.state !== 'REFUND_PENDING') return { status: 'FAILED', error: 'ticket-already-ended' };
-      return this.#pay(target, q, recorded.refundAmount);
+      if (recorded?.state === 'REFUNDED') return { status: 'REFUNDED' };
+      if (recorded?.state === 'REFUND_PENDING') return this.#pay(target, q, recorded.refundAmount);
+      if (recorded || !target.voidedAfterEntry) return { status: 'FAILED', error: 'ticket-already-ended' };
     }
     const write = await this.o.writes.create({
       cancellationId: q.cancellationId,

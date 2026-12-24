@@ -237,3 +237,23 @@ describe('일괄 환불 표 취소의 갈래 [BAT-420 GAT-110 E8]', () => {
     expect(calls).toEqual([`postpone:${TICKET}:EVENT_POSTPONED`, `cancel:${TICKET}:EVENT_CANCELLED`]);
   });
 });
+
+describe('R-T24 입장 뒤 CS가 무효로 끝낸 팬 취소가 있는 표(소유자 결정 2026-12-24)', () => {
+  test('R-T24 환급 없이 무효가 된 표는 이미 끝난 표여도 새 취소 행으로 권면 전액을 한 번 환급하고, 다시 부르면 같은 행으로 이어 간다', async () => {
+    const target = targetOf(NOW - HOUR, { voidedAfterEntry: true });
+    const first = fixture({ ticket: 'ALREADY_ENDED' });
+    expect(await first.canceller.cancel(target, q())).toEqual({ status: 'REFUNDED' });
+    expect(first.creates).toEqual([expect.objectContaining({ cancellationId: CANCEL_ID, reason: 'EVENT_CANCELLED', deductionAmount: 0, refundAmount: 33_333, eventCancellationRequestId: REQUEST })]);
+    expect(first.pays).toEqual([expect.objectContaining({ cancellationId: CANCEL_ID, amount: 33_333 })]);
+
+    const again = fixture({ ticket: 'ALREADY_ENDED', existing: { cancellationId: CANCEL_ID, orderId: ORDER, state: 'REFUNDED', refundAmount: 33_333 } as CancellationRecord });
+    expect(await again.canceller.cancel(target, q())).toEqual({ status: 'REFUNDED' });
+    expect([again.creates, again.pays]).toEqual([[], []]);
+  });
+
+  test('R-T24 까닭을 모르게 끝난 표는 전처럼 환급하지 않고 실패로 남긴다', async () => {
+    const f = fixture({ ticket: 'ALREADY_ENDED' });
+    expect(await f.canceller.cancel(targetOf(NOW - HOUR), q())).toEqual({ status: 'FAILED', error: 'ticket-already-ended' });
+    expect([f.creates, f.pays]).toEqual([[], []]);
+  });
+});

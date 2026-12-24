@@ -19,6 +19,7 @@ import {
   EVENT_REFUND_AUTO_STOP,
   mergePauses,
   progressOf,
+  type RefundPause,
   rateBp,
   type EventCancellationRequest,
   type EventRefundAttemptOutcome,
@@ -87,8 +88,16 @@ export class EventRefundError extends Error {
 }
 
 /** 저장된 진행률의 멈춘 결제사와 사유. 진행률에 결제사 몫이 없는 행(칸 기본값 '{}')은 멈춤 없음으로 본다 */
-const pausedOf = (request: EventCancellationRequest): { pg: RefundPgProvider; reason: RefundPauseReason }[] =>
-  (request.progress.perPg ?? []).filter((p) => p.state === 'PAUSED' && p.pauseReason !== undefined).map((p) => ({ pg: p.pg, reason: p.pauseReason! }));
+const pausedOf = (request: EventCancellationRequest): RefundPause[] =>
+  (request.progress.perPg ?? [])
+    .filter((p) => p.state === 'PAUSED' && p.pauseReason !== undefined)
+    .map((p) => ({ pg: p.pg, reason: p.pauseReason!, ...(p.pausedAtMs !== undefined ? { pausedAtMs: p.pausedAtMs } : {}) }));
+
+/** 실행기가 한 틱에 보는 진행 중 요청 수 */
+const ACTIVE_BATCH = 20;
+
+/** 멈춘 몫을 다시 알리는 간격 1시간 [가정](transfer-refund §5) */
+const PAUSE_REMINDER_MS = 3_600_000;
 
 /** 끝난 요청(COMPLETED·REJECTED)은 진행률을 다시 쓰지 않는다 */
 const ended = (request: EventCancellationRequest): boolean => request.status === 'COMPLETED' || request.status === 'REJECTED';
@@ -105,7 +114,8 @@ const statusAfterRun = (
   paused: readonly { pg: RefundPgProvider }[],
   windowOpen: boolean,
 ): EventCancellationRequest['status'] => {
-  if (paused.length > 0) return 'PAUSED';
+  // 멈춘 몫이 있어도 남은 일이 있는 다른 몫은 계속한다. 남은 몫이 모두 멈췄을 때만 작업이 PAUSED다(docs/planning/03 §2.11 T12·T13)
+  if (paused.length > 0 && !progress.perPg.some((p) => p.state === 'RUNNING' || p.state === 'REFUND_WINDOW')) return 'PAUSED';
   // 계좌 대기(ACCOUNT_PENDING)는 다시 보내지 않으므로 COMPLETED 셈에서 끝난 항목이다(BUILD_ORDER GAT-090, R-T40 ④)
   if (progress.total > progress.done + progress.failed + progress.notApplied + (progress.accountPending ?? 0)) return windowOpen ? 'REFUND_WINDOW' : 'RUNNING';
   return 'COMPLETED';
@@ -168,6 +178,10 @@ export class EventRefundService {
   #onsaleCalendarAlerted = false;
   /** 70분 상한에 닿아 미루지 않고 보낸다는 경고를 남긴 요청(프로세스 안 한 번) */
   readonly #onsaleCappedLogged = new Set<string>();
+  /** 멈춘 몫(요청·결제사·멈춘 시각)마다 이 프로세스가 마지막으로 다시 알린 시간 수 */
+  readonly #pauseReminders = new Map<string, number>();
+  /** 지난 틱이 마지막으로 본 진행 중 요청. 다음 틱은 그다음부터 본다(할 일이 없는 요청이 뒤의 환급을 막지 않게) */
+  #lastActive: string | undefined;
 
   constructor(private readonly o: EventRefundServiceDeps) {}
 
@@ -524,8 +538,12 @@ export class EventRefundService {
     const written = await this.o.store.updateLocked(i.requestId, (current) => {
       if (ended(current)) return undefined;
       const pgs = i.pg ? [i.pg] : [...new Set([...items.map((x) => x.pg), ...(current.progress.perPg ?? []).map((p) => p.pg)])];
-      const paused = mergePauses(pausedOf(current), { add: pgs.map((pg) => ({ pg, reason: 'MANUAL' as const })) });
-      return { ...current, status: 'PAUSED', progress: progressOf(items, paused, false), updatedAtMs: nowMs };
+      const paused = mergePauses(pausedOf(current), { add: pgs.map((pg) => ({ pg, reason: 'MANUAL' as const, pausedAtMs: nowMs })) });
+      // 결제사를 정하지 않으면 작업 전체의 멈춤이다. 그 뒤 쓸어 담기로 생긴 결제사 몫도 PAUSED 상태가 막는다
+      if (!i.pg || current.status === 'PAUSED') return { ...current, status: 'PAUSED', progress: progressOf(items, paused, false), updatedAtMs: nowMs };
+      const windowOpen = this.#windowOpen(current);
+      const progress = progressOf(items, paused, windowOpen);
+      return { ...current, status: statusAfterRun(current, progress, paused, windowOpen), progress, updatedAtMs: nowMs };
     });
     if (!written) throw new EventRefundError('CONFLICT', '끝난 작업은 멈출 수 없습니다');
     return this.get(i.requestId);
@@ -621,26 +639,64 @@ export class EventRefundService {
       closedWindows++;
     }
     let processed = 0;
-    for (const request of await this.o.store.activeRequests(20)) {
-      if (request.status === 'COMPLETED' || request.status === 'REJECTED') continue;
-      const sweeping = request.kind === 'CANCEL' && this.o.items !== undefined && this.o.openOrders !== undefined;
-      let targets: readonly EventRefundTarget[] | undefined;
-      if (sweeping && (request.status === 'RUNNING' || request.status === 'PAUSED')) {
-        targets = await this.#targets(request.eventId);
-        await this.#sweep(request, targets);
+    const active = await this.o.store.activeRequests(ACTIVE_BATCH, this.#lastActive);
+    this.#lastActive = active.length < ACTIVE_BATCH ? undefined : active.at(-1)!.requestId;
+    // 요청 하나의 실패가 다른 회차의 환급을 막지 않는다. 다 본 뒤 첫 실패를 올린다(다음 틱이 다시 한다)
+    const failures: unknown[] = [];
+    for (const request of active) {
+      try {
+        processed += await this.#runRequest(request, nowMs);
+      } catch (err) {
+        failures.push(err);
       }
-      // 발권 대기(APPROVED) 주문의 보상은 멈춘 요청에서도 큐에 넣는다(발권을 멈추고 결제를 취소해야 요청이 끝난다, BAT-011)
-      if (request.kind === 'CANCEL' && (request.status === 'RUNNING' || request.status === 'PAUSED')) await this.#queueCompensation(request);
-      if (request.status === 'PAUSED') continue;
-      const items = await this.o.store.dueItems(request.requestId, nowMs, this.o.batchSize ?? 200);
-      if (items.length === 0 && !sweeping) continue;
-      // 보낼 항목이 있는 새 묶음만 온세일 윈도우를 본다(할 항목이 없는 완료 다시 보기는 결제사를 부르지 않는다, R-T53 ④)
-      if (items.length > 0 && (await this.#deferredForOnsale(request))) continue;
-      targets ??= await this.#targets(request.eventId);
-      await this.#run(request, targets, items.length);
-      processed += items.length;
     }
+    if (failures.length > 0) throw failures[0];
     return { closedWindows, processed };
+  }
+
+  /** 요청 하나를 한 틱만큼 처리하고 결제사로 보낼 수 있던 항목 수를 준다 */
+  async #runRequest(request: EventCancellationRequest, nowMs: number): Promise<number> {
+    if (request.status === 'COMPLETED' || request.status === 'REJECTED') return 0;
+    await this.#remindPauses(request, nowMs);
+    const sweeping = request.kind === 'CANCEL' && this.o.items !== undefined && this.o.openOrders !== undefined;
+    let targets: readonly EventRefundTarget[] | undefined;
+    if (sweeping && (request.status === 'RUNNING' || request.status === 'PAUSED')) {
+      targets = await this.#targets(request.eventId);
+      await this.#sweep(request, targets);
+    }
+    // 발권 대기(APPROVED) 주문의 보상은 멈춘 요청에서도 큐에 넣는다(발권을 멈추고 결제를 취소해야 요청이 끝난다, BAT-011)
+    if (request.kind === 'CANCEL' && (request.status === 'RUNNING' || request.status === 'PAUSED')) await this.#queueCompensation(request);
+    if (request.status === 'PAUSED') return 0;
+    const items = await this.o.store.dueItems(request.requestId, nowMs, this.o.batchSize ?? 200);
+    if (items.length === 0 && !sweeping) return 0;
+    // 보낼 항목이 있는 새 묶음만 온세일 윈도우를 본다(할 항목이 없는 완료 다시 보기는 결제사를 부르지 않는다, R-T53 ④)
+    if (items.length > 0 && (await this.#deferredForOnsale(request))) return 0;
+    targets ??= await this.#targets(request.eventId);
+    await this.#run(request, targets, items.length);
+    return items.length;
+  }
+
+  /**
+   * 멈춘 결제사 몫을 멈춘 지 1시간 [가정]마다 다시 알린다(transfer-refund §5, R-T22 ⑥). 멈춘 동안에도 환급 기한은 흐른다.
+   * 경보 시각을 멈춘 때부터 센 정시로 적어, 리더가 바뀌어 같은 알림을 다시 보내도 ops-svc가 하나로 모은다
+   */
+  async #remindPauses(request: EventCancellationRequest, nowMs: number): Promise<void> {
+    for (const p of pausedOf(request)) {
+      if (p.pausedAtMs === undefined) continue;
+      const hours = Math.floor((nowMs - p.pausedAtMs) / PAUSE_REMINDER_MS);
+      const key = `${request.requestId}:${p.pg}:${p.pausedAtMs}`;
+      if (hours < 1 || (this.#pauseReminders.get(key) ?? 0) >= hours) continue;
+      this.#pauseReminders.set(key, hours);
+      await this.o.alert?.raise({
+        requestId: request.requestId,
+        eventId: request.eventId,
+        pg: p.pg,
+        severity: 'SEV2',
+        reason: p.reason,
+        detail: { pausedAt: new Date(p.pausedAtMs).toISOString(), pausedHours: hours },
+        nowMs: p.pausedAtMs + hours * PAUSE_REMINDER_MS,
+      });
+    }
   }
 
   /**
@@ -748,7 +804,8 @@ export class EventRefundService {
       // 기준을 넘긴 뒤 새 호출을 한 건도 더 보내지 않게 항목마다 판정한다
       const stop = await this.#stopReason(item.pg, nowMs);
       if (stop) {
-        const pgs = stop.all ? request.progress.perPg.map((p) => p.pg) : [item.pg];
+        // 전체 정지는 실행 중 쓸어 담기로 처음 생긴 결제사 몫까지 멈추게 항목에서 고른다
+        const pgs = stop.all ? [...new Set(all.map((x) => x.pg))] : [item.pg];
         for (const pg of pgs) {
           if (!paused.has(pg)) {
             paused.set(pg, stop.reason);
@@ -882,8 +939,8 @@ export class EventRefundService {
     // 잠근 쓰기의 next는 동기라 그 수는 잠그기 전에 센다(항목이 다 끝났을 때만)
     const allEnded = after.every((i) => i.status === 'REFUNDED' || i.status === 'FAILED' || i.status === 'NOT_APPLIED' || i.status === 'ACCOUNT_PENDING');
     const openOrders = allEnded && request.kind === 'CANCEL' && this.o.openOrders ? await this.o.openOrders.count(request.eventId) : 0;
-    const added = newlyPaused.map(({ pg, reason }) => ({ pg, reason }));
     const writtenAtMs = this.o.nowMs();
+    const added = newlyPaused.map(({ pg, reason }) => ({ pg, reason, pausedAtMs: writtenAtMs }));
     // 진행률은 잠근 DB 값의 멈춤에 이 실행이 새로 판정한 자동 정지만 더해 쓴다(아무것도 빼지 않는다, W9-fix1 N8).
     // 그사이 PAUSED가 됐으면 상태는 두고 멈춤만 더하며, 끝난 요청은 쓰지 않는다
     await this.o.store.updateLocked(request.requestId, (current) => {

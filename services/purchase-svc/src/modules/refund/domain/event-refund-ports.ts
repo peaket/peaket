@@ -78,8 +78,11 @@ export interface EventRefundStore {
   markApplied(requestId: string, ticketId: string, appliedAtMs: number): Promise<boolean>;
   /** 신청하지 않은 항목만 NOT_APPLIED로 끝낸다. 그 사이 신청이 들어왔으면 false다 */
   markNotApplied(requestId: string, ticketId: string): Promise<boolean>;
-  /** 아직 끝나지 않은 요청(실행·멈춤·신청 창)을 오래된 순서로 준다. 백그라운드 실행기가 쓴다(멈춘 요청은 쓸어 담기만 한다, BAT-420) */
-  activeRequests(limit: number): Promise<readonly EventCancellationRequest[]>;
+  /**
+   * 아직 끝나지 않은 요청(실행·멈춤·신청 창)을 요청 ID 차례로 준다. after가 있으면 그 요청 다음부터다.
+   * 백그라운드 실행기가 틱마다 이어서 돌려 본다(멈춘 요청은 쓸어 담기만 한다, BAT-420)
+   */
+  activeRequests(limit: number, after?: string): Promise<readonly EventCancellationRequest[]>;
   /**
    * F-07-8(ADR-0380 결정 2): 정산 알리기 상태(보류 열기·완료를 받은 시각, 다시 부를 시각, 잇따른 실패 수). 행이 없으면 undefined.
    * 선택 메서드다(없는 대역은 정산 알리기를 Start 안에서 한 번만 하고 다시 하지 않는다)
@@ -96,7 +99,7 @@ export interface EventRefundStore {
   markOnsaleDeferral?(requestId: string, deferral: OnsaleDeferral | undefined): Promise<void>;
   /** 그 요청에서 지금 처리할 수 있는 항목(신청됨·PENDING/UNKNOWN·next_attempt_at <= now)을 준다 */
   dueItems(requestId: string, nowMs: number, limit: number): Promise<readonly EventRefundItem[]>;
-  /** 연기 신청 창이 닫힌 요청을 찾는다 */
+  /** 신청 창의 기한이 지났고 아직 창 닫기를 하지 않은 연기 요청을 찾는다(신청 창 상태이거나, 신청하지 않은 항목이 남았다) */
   dueWindowClosures(nowMs: number, limit: number): Promise<readonly EventCancellationRequest[]>;
 }
 

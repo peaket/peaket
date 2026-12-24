@@ -26,10 +26,10 @@ const APPROVER = '0193a000-0000-7000-8000-000000000002';
 const OTHER = '0193a000-0000-7000-8000-000000000003';
 
 /**
- * 요청이 commander인 유형(control-tower §3: 킬스위치·자동화 정지·봇 강도·Degraded Mode).
+ * 요청이 commander인 유형(control-tower §3: 킬스위치·자동화 정지·봇 강도·Degraded Mode, transfer-refund §5: 일괄 환불 멈춤·재개).
  * 판매 중지·재개는 operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(POL-038 ⑩, ADR-0123 결정 2).
  */
-const COMMANDER_ONLY: readonly CommandType[] = ['AUTOMATION_STOP', 'BOT_LEVEL', 'DEGRADED_MODE', 'KILL_SWITCH'];
+const COMMANDER_ONLY: readonly CommandType[] = ['AUTOMATION_STOP', 'BOT_LEVEL', 'DEGRADED_MODE', 'EVENT_REFUND_PAUSE', 'EVENT_REFUND_RESUME', 'KILL_SWITCH'];
 /** 판매 중지·재개: 요청은 operator 이상, 승인은 commander만 */
 const SALE_TYPES: readonly CommandType[] = ['SALE_STOP', 'SALE_RESUME'];
 
@@ -79,7 +79,7 @@ describe('B3-H01 명령 유형별 역할', () => {
     expect(approverRolesOf('EVENT_CANCEL')).toEqual(['operator', 'commander']);
   });
 
-  test('operator는 commander 전용 명령을 요청할 수 없고, 판매 중지·재개는 요청할 수 있으며, viewer는 어떤 명령도 요청할 수 없다', async () => {
+  test('R-T22 ③ operator는 일괄 환불 멈춤·재개를 비롯한 commander 전용 명령을 요청할 수 없고, 판매 중지·재개는 요청할 수 있으며, viewer는 어떤 명령도 요청할 수 없다', async () => {
     const f = fixture();
     for (const type of COMMANDER_ONLY) {
       await expect(f.create.execute(input(type, { requestedRole: 'operator' }))).rejects.toMatchObject({ status: 403, slug: 'command-role-forbidden' });

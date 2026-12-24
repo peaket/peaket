@@ -313,6 +313,41 @@ describe('R-T24 입장 시작 뒤 확정한 회차 취소 [PostgreSQL·실제 ti
   });
 });
 
+describe('R-T24 취소와 입장이 겹친 표의 회차 취소(소유자 결정 2026-12-24) [PostgreSQL·실제 ticket-svc gRPC]', () => {
+  test('R-T24 취소 뒤 입장으로 표시된 보류 취소와 CS가 무효로 끝낸 취소의 표도 권면 전액을 한 번씩 환급하고, 이미 환급이 나간 표에는 다시 내주지 않는다', async () => {
+    const eventId = randomUUID();
+    const requestId = randomUUID();
+    const flagged = await seat(eventId);
+    const voided = await seat(eventId);
+    const sentThenVoided = await seat(eventId);
+    const refunded = await seat(eventId);
+    // 취소를 모르는 스캐너가 들여보낸 표 둘(ADR-0545). 하나는 이상 표시 그대로, 하나는 CS가 취소를 무효로 끝냈다
+    const flaggedId = await heldFanCancel(eventId, flagged);
+    const voidedId = await heldFanCancel(eventId, voided);
+    for (const s of [flagged, voided]) await scan(eventId, s.ticketId, 'IN', NOW - 5 * MINUTE);
+    await purchaseDb.pool.query('update order_cancellation set entry_recorded_at = $2 where id = any($1::uuid[])', [[flaggedId, voidedId], new Date(NOW - 5 * MINUTE)]);
+    expect(await ticketService.voidOrderTickets({ orderId: voided.orderId, eventId, issueGeneration: 0, ticketIds: [voided.ticketId] })).toMatchObject({ voided: 1 });
+    expect(await writes.updateStatus({ cancellationId: voidedId, status: 'VOIDED', nowMs: NOW })).toBe(true);
+    // 결제사로 보낸 뒤 무효가 된 취소는 돈이 나갔을 수 있어 스스로 다시 환급하지 않는다
+    const sentId = await heldFanCancel(eventId, sentThenVoided, 'REFUND_PENDING');
+    await writes.updateStatus({ cancellationId: sentId, status: 'VOIDED', nowMs: NOW });
+    const refundedId = await heldFanCancel(eventId, refunded, 'REFUND_PENDING');
+    await writes.updateStatus({ cancellationId: refundedId, status: 'REFUNDED', nowMs: NOW });
+    pays.length = 0;
+    notices.length = 0;
+
+    const s = service();
+    await s.start({ eventId, requestId, fault: 'ORGANIZER', ruledBy: 'commander-1', confirmedBy: 'operator-2' });
+    await s.runDue();
+    await s.runDue();
+
+    expect(pays.map((p) => [p.orderId, p.amount]).sort()).toEqual([[flagged.orderId, 33_333], [voided.orderId, 33_333]].sort());
+    const rows = await cancellationsOf([voided.orderId]);
+    expect(rows.map((r) => r.status).sort()).toEqual(['REFUNDED', 'VOIDED']);
+    expect(notices).toEqual([`${sentThenVoided.ticketId}:ticket-already-ended`]);
+  });
+});
+
 describe('GAT-110 E1 보류 취소 전환 경합 [PostgreSQL]', () => {
   test('GAT-110 E1 보류 취소가 확정 전에 이미 REFUND_PENDING(공제한 금액으로 집힘)이면 그 표는 대상이 아니고 취소 행이 그대로다(OPEN[45] 전 이번 문장)', async () => {
     const eventId = randomUUID();

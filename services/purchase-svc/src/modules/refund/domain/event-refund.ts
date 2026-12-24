@@ -75,6 +75,11 @@ export interface EventRefundTarget {
   readonly pg: RefundPgProvider;
   /** 진행 중 취소가 입장 시작 뒤 보류(REQUESTED)면 그 취소 행 ID(BAT-420 GAT-110 E, 보류 취소 전환) */
   readonly pendingCancellationId?: string;
+  /**
+   * 입장 기록이 나와 CS가 무효로 끝낸 팬 취소가 있고, 결제사로 보낸 적이 없다. 표는 끝났지만 돈은 돌려주지 않았으므로
+   * 회차 취소가 환급한다(소유자 결정 2026-12-24, transfer-refund §5 '입장 상태와 대상')
+   */
+  readonly voidedAfterEntry?: boolean;
 }
 
 /** 미리보기 예상 시간의 결제사 처리 한도 초당 300건 [가정](BAT-420 GAT-110 W) */
@@ -180,6 +185,8 @@ export interface EventRefundPgProgress {
   readonly pg: RefundPgProvider;
   readonly state: RefundJobState;
   readonly pauseReason?: RefundPauseReason;
+  /** 멈춘 시각. 멈춤을 다시 알리는 기준이다. 이 칸이 생기기 전의 진행률에는 없다 */
+  readonly pausedAtMs?: number;
   readonly done: number;
   readonly failed: number;
   readonly unknown: number;
@@ -187,6 +194,13 @@ export interface EventRefundPgProgress {
   /** 최근 5분 시도 집계(재개 조건, F-07-15 I-06). 옛 진행률에는 없다 */
   readonly recentCalls?: number;
   readonly recentFailures?: number;
+}
+
+/** 결제사 몫 하나의 멈춤 */
+export interface RefundPause {
+  readonly pg: RefundPgProvider;
+  readonly reason: RefundPauseReason;
+  readonly pausedAtMs?: number;
 }
 
 export interface EventRefundProgress {
@@ -257,7 +271,7 @@ const accountPendingOf = (items: readonly EventRefundItem[]): number => items.fi
 
 export function progressOf(
   items: readonly EventRefundItem[],
-  paused: readonly { pg: RefundPgProvider; reason: RefundPauseReason }[] = [],
+  paused: readonly RefundPause[] = [],
   windowOpen = false,
 ): EventRefundProgress {
   const byPg = new Map<RefundPgProvider, { total: number; done: number; failed: number; unknown: number; notApplied: number; accountPending: number }>();
@@ -281,7 +295,7 @@ export function progressOf(
       return {
         pg,
         state,
-        ...(pause ? { pauseReason: pause.reason } : {}),
+        ...(pause ? { pauseReason: pause.reason, ...(pause.pausedAtMs !== undefined ? { pausedAtMs: pause.pausedAtMs } : {}) } : {}),
         done: p.done,
         failed: p.failed,
         unknown: p.unknown,
@@ -301,18 +315,18 @@ export function progressOf(
 
 /**
  * W9-fix1 N8(transfer-refund §5 '멈춤 표시는 합쳐 쓴다'): 지금 DB의 멈춤에 빼기(lift) 먼저, 그다음 더하기(add)를 한 결과.
- * 이미 멈춘 결제사는 DB 사유를 두고 MANUAL만 사유를 바꾼다. 빼기 목록 밖의 멈춤은 그대로 남는다(실행이 읽은 목록으로 통째로 덮지 않는다)
+ * 이미 멈춘 결제사는 DB 사유를 두고 MANUAL만 사유를 바꾼다(멈춘 시각은 처음 것이다). 빼기 목록 밖의 멈춤은 그대로 남는다(실행이 읽은 목록으로 통째로 덮지 않는다)
  */
 export function mergePauses(
-  current: readonly { pg: RefundPgProvider; reason: RefundPauseReason }[],
-  delta: { readonly add?: readonly { pg: RefundPgProvider; reason: RefundPauseReason }[]; readonly lift?: readonly RefundPgProvider[] },
-): { pg: RefundPgProvider; reason: RefundPauseReason }[] {
+  current: readonly RefundPause[],
+  delta: { readonly add?: readonly RefundPause[]; readonly lift?: readonly RefundPgProvider[] },
+): RefundPause[] {
   const lift = new Set(delta.lift ?? []);
-  const merged = current.filter((p) => !lift.has(p.pg)).map((p) => ({ pg: p.pg, reason: p.reason }));
+  const merged = current.filter((p) => !lift.has(p.pg));
   for (const a of delta.add ?? []) {
     const at = merged.findIndex((p) => p.pg === a.pg);
-    if (at < 0) merged.push({ pg: a.pg, reason: a.reason });
-    else if (a.reason === 'MANUAL') merged[at] = { pg: a.pg, reason: 'MANUAL' };
+    if (at < 0) merged.push(a);
+    else if (a.reason === 'MANUAL') merged[at] = { ...merged[at]!, reason: 'MANUAL' };
   }
   return merged;
 }
