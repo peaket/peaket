@@ -240,8 +240,9 @@ export class DrizzleSessionStore implements SessionStore {
         phone: account.phone,
         locale: account.locale,
         verified: sql<boolean>`exists (select 1 from identity_verification v where v.account_id = ${account.id})`,
-        adConsent: sql<boolean>`exists (select 1 from consent c where c.account_id = ${account.id} and c.kind = 'MARKETING' and c.notice_version = ${CONSENT_NOTICE_VERSIONS.MARKETING})
-          and exists (select 1 from consent c where c.account_id = ${account.id} and c.kind = 'MARKETING_USE' and c.notice_version = ${CONSENT_NOTICE_VERSIONS.MARKETING_USE})`,
+        // 표 하나만 읽는 조회에서 drizzle은 칸의 표 이름을 뺀다. 그대로 쓰면 id가 consent.id로 읽혀 늘 거짓이라 표 이름을 붙인다
+        adConsent: sql<boolean>`exists (select 1 from consent c where c.account_id = "account"."id" and c.kind = 'MARKETING' and c.notice_version = ${CONSENT_NOTICE_VERSIONS.MARKETING})
+          and exists (select 1 from consent c where c.account_id = "account"."id" and c.kind = 'MARKETING_USE' and c.notice_version = ${CONSENT_NOTICE_VERSIONS.MARKETING_USE})`,
       })
       .from(account)
       .where(inArray(account.id, ids));

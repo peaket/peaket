@@ -135,9 +135,11 @@ test('I-T81 가입 취소는 정리 중 표시와 세션 끝내기를 한 트랜
 test('I-T79_⑧ 동의 행의 고지 문안 판은 동의마다 문서의 시행일이다', async () => {
   const t = await setup();
   const s = await t.login();
-  await t.complete.run({ accountId: s.accountId, sessionId: s.sessionId, input: { ...FORM, nickname: unique() } });
+  await t.complete.run({ accountId: s.accountId, sessionId: s.sessionId, input: { ...FORM, consents: { ...FORM.consents, marketingUse: true }, nickname: unique() } });
   const rows = await q<{ kind: string; notice_version: string }>('select kind, notice_version from consent where account_id = $1', [s.accountId]);
-  expect(Object.fromEntries(rows.map((r) => [r.kind, r.notice_version]))).toEqual(CONSENT_NOTICE_VERSIONS);
+  // 연계정보 동의(CI_LINKAGE)는 가입이 아니라 팬미팅의 첫 본인확인에서 받는다(ADR-0550)
+  const { CI_LINKAGE: _later, ...atSignup } = CONSENT_NOTICE_VERSIONS;
+  expect(Object.fromEntries(rows.map((r) => [r.kind, r.notice_version]))).toEqual(atSignup);
 });
 
 test('I-T78_⑦ 이미 끝난 세션을 다른 까닭으로 또 끝내도 첫 까닭이 남는다', async () => {

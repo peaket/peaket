@@ -400,8 +400,8 @@ describe('법정 통보 내부 경로', () => {
     const before = JSON.parse((await noticeReport(noticeId)).payload) as { reviews: { reviewId: string; reason: string; fingerprint: string; restoredAt: string | null }[]; counts: Record<string, number> };
     expect(Object.keys(before).sort()).toEqual(['counts', 'noticeId', 'reviews']);
     expect(Object.keys(before.reviews[0]!).sort()).toEqual(['fingerprint', 'hiddenAt', 'reason', 'restoredAt', 'reviewId']);
-    expect(Object.keys(before.counts).sort()).toEqual(['activeSameContent', 'notice', 'restored', 'sameContent']);
-    expect(before.counts).toMatchObject({ notice: 1, sameContent: 0, restored: 0, activeSameContent: 0 });
+    expect(Object.keys(before.counts).sort()).toEqual(['activeSameContent', 'notice', 'restored', 'sameAuthor', 'sameContent']);
+    expect(before.counts).toMatchObject({ notice: 1, sameContent: 0, sameAuthor: 0, restored: 0, activeSameContent: 0 });
     expect(before.reviews[0]).toMatchObject({ reviewId: a, reason: 'NOTICE', restoredAt: null });
     expect(before.reviews[0]!.fingerprint).toMatch(/^[0-9a-f]{64}$/);
     expect(JSON.stringify(before)).not.toContain('결과서 시험용');

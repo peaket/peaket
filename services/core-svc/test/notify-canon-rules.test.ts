@@ -64,7 +64,7 @@ function harness(nowMs: number) {
   const worker = new FanNotificationWorker({ store, mail, push, recipients, clock, optOutKey: OPTOUT_KEY, vapid: vapidKeys(), signals, log: (l) => logs.push(l) });
   const fan = (o: { push?: boolean } = {}): string => {
     const accountId = randomUUID();
-    recipients.rows.set(accountId, { accountId, status: 'ACTIVE', verified: true, locale: 'ko', email: EMAIL });
+    recipients.rows.set(accountId, { accountId, status: 'ACTIVE', verified: true, locale: 'ko', email: EMAIL, adConsent: true });
     if (o.push !== false) {
       const { p256dh, auth } = pushKeyPair();
       const id = randomUUID();
@@ -81,7 +81,7 @@ function harness(nowMs: number) {
 }
 
 const ALERT: Vars = { title: '취소표가 나왔습니다', body: '좌석이 돌아왔습니다.' };
-const AD: Vars = { title: '(광고) 겨울 콘서트', body: '새 회차가 열렸습니다.', sender: '피켓', contact: '고객센터', unsubscribeUrl: 'https://peaket.example/settings/notifications' };
+const AD: Vars = { title: '(광고) 겨울 콘서트', body: '새 회차가 열렸습니다.', sender: '피켓', contactEmail: 'help@peaket.example', contactPhone: '02-0000-0000', contactAddress: '서울특별시 시험구 시험로 1', unsubscribeUrl: 'https://peaket.example/settings/notifications' };
 
 describe('N-T3·N-T4 밤 규칙', () => {
   test('N-T3 22:10 KST 취소표 알림은 밤 웹 푸시를 켠 신청자에게 웹 푸시와 이메일, 끈 신청자에게 이메일만 간다', async () => {
