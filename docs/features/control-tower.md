@@ -600,6 +600,7 @@ stateDiagram-v2
 
 | 확인할 동작 | 사건·필드 | SLI | 대시보드 패널 | 경보 | 배포 뒤 확인 방법 |
 | --- | --- | --- | --- | --- | --- |
+| 개인정보를 지우면 기록이 남고, 백업을 되살리면 그 기록대로 다시 지운다(FR-044, ADR-0555) | `erasure_record`, `erasure_reapply_run`, 작업 로그 `job=erasure-reapply` | 견주기의 어긋남 0건, 다시 지운 뒤 남은 행 0 | 없음(작업 로그와 실행 기록) | 보류 사건 신호(docs/observability.md §5)와 정비 일 `erasure-refs-purge` 실패. 견주기 전용 경보는 아직 없다 | 시험 계정을 탈퇴시켜 `erasure_record` 행과 S3 사본이 생기는지 보고, `PEAKET_ERASURE_MODE=reconcile`을 한 번 돌린다(RB-10) |
 | 온세일 단계 판정과 Go/No-Go가 맞다 | `ops_event`(T-30 점검·Go/No-Go), `OpsAlert`, `rt_freshness_seconds`, 합성 점검 결과 | T-30 필수 항목 실패 0, 단계 전환 시각이 맞음 | 판매 중 탭 머리 단계 표시, T-30 점검 패널 | 없음(필수 항목 실패는 No-Go 판정과 감사 기록, T-20까지 회복하면 재판정) | 첫 리허설에서 T-30 점검을 돌리고 필수 항목 하나를 일부러 실패시켜 No-Go와 재판정을 확인한다(C-T31·G-08) |
 | 운영 명령이 접수·승인·적용된다 | `command_event`, `command_approval`, `ops_event`(단계별), `control_settings_applied_version{service,key}` | 접수 p95 500ms, ack 10초 [가정], 설정 적용 30초 [가정] | 적용 중 명령 카드, 명령 타임라인 | ack 시간 초과 10초 [가정]·적용 확인 안 됨 30초 [가정]이면 SEV3, 2인 승인 누락은 409 | C-T49·C-T54로 명령 2·5·8을 실행하고, KMS를 막아도 커밋·전파되는지 본다 |
 | 자동 제어가 입력 없음에서 멈춘다 | `admission_control_input_stale{event_id,input}`, `admission_target_decrease_total{reason}`, `admission_decrease_suppressed_total` | 입력 없음 30초 [가정] 뒤 목표 유지, 감축 확인 35초·최대 2분 [가정] | 입장 제어 패널 | 입력 없음 30초 [가정]이면 SEV2, 자동 감축 실행은 SEV2(`kind` cause) | C-T9·C-T11·C-T31과 Game Day G-08~G-10에서 수동 개입·감축 확인·긴급 정지를 확인한다 |

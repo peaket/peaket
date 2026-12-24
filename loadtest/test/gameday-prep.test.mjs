@@ -468,7 +468,7 @@ test('GD-27 비상 런북 열쇠는 둘이고, 비밀 쪽은 서명하는 파드
 const GOOD = Object.freeze({
   damage: { applied: true, ordersAfter: 0 }, primaryStopped: true, archivedThroughDamage: true,
   ordersAtBackup: 2000, expected: { orders: 2500, digest: 'd' }, restored: { orders: 2500, digest: 'd' }, recovery: { inRecovery: false, seconds: 3 },
-  purge: { logged: 3, visibleBeforeReapply: 3, reapplied: 3, visibleAfterReapply: 0, ordersAfterReapply: 2500 }, writable: true, cleaned: true,
+  purge: { logged: 3, visibleBeforeReapply: 3, reapplied: 3, remaining: 0, visibleAfterReapply: 0, ordersAfterReapply: 2500 }, writable: true, cleaned: true,
 });
 const withEvidence = (change) => { const e = structuredClone(GOOD); change(e); return judgePitr(e); };
 
@@ -488,7 +488,7 @@ test('GD-30 시점 복원은 손상·보관·대조·파기 다시 적용·정�
   for (const [name, change] of Object.entries(unsure)) assert.equal(withEvidence(change).verdict, '판정 못 함', name);
   const wrong = {
     '주문 하나가 모자람': (e) => { e.restored.orders = 2499; }, '내용이 다름': (e) => { e.restored.digest = 'x'; },
-    '파기가 덜 적용됨': (e) => { e.purge.reapplied = 2; e.purge.visibleAfterReapply = 1; }, '거래 기록까지 지움': (e) => { e.purge.ordersAfterReapply = 2400; },
+    '파기가 덜 적용됨': (e) => { e.purge.reapplied = 2; e.purge.visibleAfterReapply = 1; }, '작업이 남은 행을 셌거나 세지 못함': (e) => { delete e.purge.remaining; }, '거래 기록까지 지움': (e) => { e.purge.ordersAfterReapply = 2400; },
     '쓰지 못함': (e) => { e.writable = false; }, '컨테이너가 남음': (e) => { e.cleaned = false; },
   };
   for (const [name, change] of Object.entries(wrong)) assert.equal(withEvidence(change).verdict, '미달', name);

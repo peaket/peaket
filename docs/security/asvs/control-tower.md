@@ -10,6 +10,17 @@
 - **아키텍처 설계 근거**: [docs/features/control-tower.md](../../features/control-tower.md), [ADR-0049](../../adr/0049-onsale-alert-windows-and-ops-metrics.md), [ADR-0053](../../adr/0053-crypto-hardening-pseudonyms-webhooks-stores-runbook-audit.md) 결정 11·12, [ADR-0075](../../adr/0075-public-audit-anchor-signed-merkle-checkpoints.md), [ADR-0095](../../adr/0095-sale-pause-single-commander-and-two-person-approval-demo.md), [ADR-0102](../../adr/0102-control-plane-direct-grpc-dedicated-pool-ops-db-audit-chain-worker-break-glass.md), [ADR-0103](../../adr/0103-control-as-state-startup-sync-broadcast-topics-compacted-settings.md), [ADR-0143](../../adr/0143-settings-commands-pg-switch-over-grpc-applied-version-outbox.md), [ADR-0149](../../adr/0149-command-audit-actor-pseudonym-reference-and-3-year-mapping.md), docs/planning/03 §1.1(POL-021 B)·§2.6·§3, [docs/api/openapi.yaml](../../api/openapi.yaml)(`ops` 태그의 `/v1/ops/commands*`, `/v1/ops/compliance/*`, `/v1/ops/live`), [docs/api/proto/](../../api/proto/README.md)(`peaket.control.v1.ControlReceiver`), [docs/security/data-classification.md](../data-classification.md), [docs/security/secrets-and-keys.md](../secrets-and-keys.md), [docs/data.md](../../data.md) §4·§6
 - **문서 상태 및 일정**: 항목 선정을 마쳤고 구현 직전 단계다(2026-10-30 수립, ADR-0154 결정 3). 원문 설계서에 없던 문서라 전체가 [보완]이다. 요구사항 요약은 이 저장소의 다른 ASVS 추적 표에서 원문과 대조해 둔 같은 ID의 문장을 그대로 쓴다(ADR-0087 결정 30). 그 표들에 없던 L3 둘(4.1.5·8.4.2)은 OWASP ASVS 저장소 `v5.0.0` 태그의 `0x13-V4-API-and-Web-Service.md`·`0x17-V8-Authorization.md` 원문과 대조했다(2026-10-30). 법률 행의 조문은 2026-10-30 국가법령정보센터 Open API(요청 머리 `Referer: https://www.law.go.kr/`를 붙이면 받는다)로 원문과 다시 대조했다(아래 '법률 요구사항' 첫 문단). 판정하면서 찾은 설계 빈틈 네 가지(경보 링크 허용 목록, 관제 AWS 권한 범위, 요청서·제출 파일 처리, 조회 역할의 칸 가림)는 docs/features/control-tower.md §5·§8·§9에 '(추천 적용 2026-10-30)'으로 더했다. 1인 기간의 접속기록 점검(자기 기록은 다른 commander만 점검하는데 commander가 한 명뿐이면 월 점검을 마칠 수 없다)은 처음에 통합 담당에게 제안했고, 2026-10-30 소유자가 정했다: 점검자 둘 이상을 운영 시작 조건으로 두고, 시연 데이터에서만 '자기 점검(시연)' 표시로 본인 종결을 허용한다(open-items 69번, 8.2.2). 같은 날 수사기관 제공 자료의 추출·제출을 commander 승인 뒤에만 하게 했고(68번, 2.3.1·2.3.5), 만료한 WAF 차단을 ops-svc와 따로 도는 작업이 거두게 했으며(70번 ①, 13.2.2·16.5.2), 평소 제어 gRPC에 메시지 서명을 더하지 않기로 했다(70번 ③, 4.1.5). 이 넷과 법정 조치 목록·상세 조회(74번)는 docs/features/control-tower.md §5·§9에 반영했다. Phase 4 관제 작업(wbs 4.4.1) 시작 전에 다시 판정한다.
 
+**구현 상태(2026-12-24, FEAT-erasure-log-2026-12-24, ADR-0555)**: 개인정보 파기 기록과 복원 뒤 다시 지우기다. 해당하는 항목만 적는다. 구현은 `packages/platform/src/erasure.ts`와 ops-svc `modules/erasure`·`jobs/erasure-reapply.ts`다.
+
+- V1.2.4: 다시 지우는 문장의 표·칸 이름은 코드에 적힌 글자이고, 기록에서 오는 ID는 매개변수로만 넣는다. 파티션 이름은 '부모_pYYYYMM' 꼴만 받는다.
+- V2.2.1: 계약 모양, 대상 목록, ID 꼴을 받을 때와 다시 지울 때 모두 본다. 틀리면 보류한다.
+- V2.3.3: 지우기와 기록을 한 트랜잭션에 쓴다. 다시 지우기는 기록 하나가 한 트랜잭션이다.
+- V2.3.5: 실행에는 미리 보기의 계획 값과 서로 다른 요청자·승인자가 있어야 한다. 승인 업무와 잇지는 않아 승인자는 커밋 검토로 확인한다.
+- V8.2.1·V13.2.2: `ops_app`은 기록을 넣기만 한다. `ops_erasure_reader`만 읽고, 정비 역할은 ID를 비우기만 한다.
+- V14.2.7: 대상 ID는 40일 [가정] 뒤 비운다. 사본은 같은 기간만 잠근다.
+- V16.2.5: 기록·로그·오류 글에 이름·연락처가 없다. DB 오류는 종류와 코드만 남긴다. 견주기 결과는 내부 ID를 20개까지 남긴다.
+- V16.4.2: 사본은 S3 Object Lock 컴플라이언스라 기간 안에는 고치거나 지우지 못한다.
+
 **작성 및 판독 가이드**
 
 - **적용 여부**: 적용, 부분 적용, 미적용 중 하나로 적는다.

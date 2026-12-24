@@ -3568,6 +3568,15 @@ erDiagram
 - 점검이 읽는 면: FR-064 매일 이상 탐지와 월 정기 점검은 기간 [시작, 끝)의 행을 `occurred_at`·`id` 순으로 읽는다(빈틈 없는 대상 기간, docs/security/internal-management-plan.md §4.1).
 - DB 역할: `ops_app`은 넣기·읽기만 하고 파기는 `ops_audit_purge`만 한다(0056). 표 주인(마이그레이션 역할)이 행을 고칠 수 있는 것은 위 체인 검증이 찾는다. 체인의 키 건 해시(mac)는 BUILD_ORDER OPS-270이다.
 
+**파기 기록(`erasure_record`, ops 논리 DB, 0079. 소유자 결정 2026-12-24 D24-17, [ADR-0555](adr/0555-erasure-record-and-reapply-after-restore.md))**: 서비스가 개인정보를 지울 때마다 한 행이 생긴다. 백업을 되살리면 이 기록대로 다시 지운다(RB-10, V-T32).
+
+- `erasure_record`: `event_key`(기본 키), `service`, `target`(다시 지울 수 있는 대상 이름), `basis`(`WITHDRAWAL`·`RETENTION_EXPIRED`), `ref_kind`(`ACCOUNT`·`ROW`·`PARTITION`), `refs`(지운 계정·행 ID나 파티션 이름, 한 행에 1,000개 [가정]까지), `ref_count`, `tables`(지운 표와 방식), `erased_at`, `recorded_at`. 이름·연락처 같은 원문은 없다.
+- 들어오는 길: 지우는 트랜잭션의 Outbox → `audit.data-erased` → ops-svc가 S3 Object Lock 사본(`erasures/v1/<지운 날>/<event_key>.json`)을 쓴 뒤 이 표에 넣는다. 같은 `event_key`는 한 번만 남는다.
+- 보존: `refs`는 `erased_at` + 40일 [가정]이 지나면 ops 릴레이의 정비 일 `erasure-refs-purge`가 비운다. 나머지 칸은 남는다.
+- `erasure_reapply_run`: 다시 지운 실행 한 번. 서비스, 복원 시점, 승인한 계획 값, 요청자·승인자, 기록 수·적용 수·바꾼 행·남은 행, 결과를 남긴다. 같은 내용을 사본 버킷에도 쓴다.
+- DB 역할: `ops_app`과 `ops_purge_writer`는 `erasure_record`에 넣기만 한다. `ops_erasure_reader`는 기록을 읽고 실행 결과를 넣는다. `ops_maintenance`는 `refs`를 비우기만 하고 행을 지우지 못한다.
+- 다시 지울 수 있는 대상과 문장의 원본은 `packages/platform/src/erasure.ts`다. 행을 지우는 표마다 기록 여부를 `tools/ci/erasure-coverage.json`에 적고 CI가 원본 코드와 견준다. 아직 기록하지 않는 표도 그 목록에 있다.
+
 **부정 예매 사후 조사의 표(추천 적용 2026-10-31, ADR-0171 결정 2·4·5)**: 판매가 끝난 뒤 실제 기록으로 부정 예매(약관이 정하는 매크로·대기열 우회·보안문자 우회·명의 대여·매수 제한 회피, POL-046)를 묶어 찾고 사람이 소명·2인 승인을 거쳐 조치하는 데 쓰는 표다. 조사 갈래(실명 계정·주문·결제·접속)와 연구 갈래(분석 저장소의 회차 가명 사건)를 잇는 키, 한 화면에서 같이 보는 동선, 서로 옮기는 파일을 두지 않는다(결정 2).
 
 - **ops DB(PostgreSQL)의 조사 모듈 표**: `fraud_snapshot`·`fraud_cluster_run`·`fraud_cluster`·`fraud_cluster_member`·`fraud_case`·`fraud_case_event`·`fraud_graph_node`·`external_post`·`evidence_bundle`·`evidence_custody_log`·`evidence_export`(칸은 위 ⑦-2 그림). 사건 상태 모형·후보 규칙·해시 계산법은 docs/features/forensic-replay.md가, 조사 API는 openapi `/v1/ops/fraud-*`·`/v1/ops/external-posts`·`/v1/ops/evidence-bundles`가 정본이다. 외부 게시물 캡처와 증거 묶음 파일은 S3 증거 버킷에 둔다(버킷 설정은 docs/infra.md §9 '증거 버킷', 키는 docs/security/secrets-and-keys.md '증거 저장소 KMS 키', 항목별 보호는 docs/security/data-classification.md가 정본이다, 2026-10-31 FRN-040).

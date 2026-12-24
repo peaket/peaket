@@ -6,12 +6,17 @@
 //
 // 차례: 주 서버와 WAL 보관 → 기본 백업 → 백업 뒤 거래 → 복원 시점 기록 → 파기와 잘못된 대량 삭제 → 주 서버 정지
 //       → 새 볼륨에 시점 복원 → 복원 시점의 내용과 대조 → 파기 다시 적용 → 읽기·쓰기 확인 → 정리.
-// 무대는 이 실행이 새로 만든 컨테이너와 볼륨뿐이고 네트워크를 쓰지 않는다(gameday-containers.mjs).
-import { randomBytes } from 'node:crypto';
+// 계정은 identity-svc의 실제 마이그레이션으로 만든 표에 넣고, 다시 적용은 제품의 작업(ops-svc dist/jobs/erasure-reapply.js, ADR-0555)이 한다.
+// 기록은 복원하는 DB와 다른 볼륨에 사본 꼴로 둔다. ops DB까지 잃은 경우와 같다. 작업은 합본 이미지에 이 폴더에서 빌드한 dist를 넣어 돌린다.
+// 무대는 이 실행이 새로 만든 컨테이너·볼륨·안쪽 네트워크뿐이고 바깥과 이어지지 않는다(gameday-containers.mjs).
+import { randomBytes, randomUUID } from 'node:crypto';
+import { globSync, readFileSync } from 'node:fs';
+import { fileURLToPath } from 'node:url';
 import { containerStage, dockerRunner, errorText, failureText, until, verdictOf } from './gameday-containers.mjs';
 
 export const PITR = Object.freeze({
   image: 'postgres:18-alpine',
+  app: 'peaket/bundle:local',
   prefix: 'peaket-gd-pitr-',
   label: 'peaket.gameday.pitr',
   dataDir: '/var/lib/postgresql/18/docker',
@@ -23,6 +28,38 @@ export const PITR = Object.freeze({
   readyTimeoutMs: 60_000,
   restoreTimeoutMs: 120_000,
 });
+
+const ROOT = fileURLToPath(new URL('../../', import.meta.url));
+/** 이 작업 폴더에서 빌드한 제품 코드. 합본 이미지의 옛 코드 대신 쓴다 */
+export const JOB_DIST = Object.freeze({ platform: `${ROOT}packages/platform/dist`, contracts: `${ROOT}packages/contracts/dist`, ops: `${ROOT}services/ops-svc/dist` });
+/** identity-svc의 실제 마이그레이션(번호 차례) */
+const identitySchema = () => globSync('services/identity-svc/migrations/*.sql', { cwd: ROOT }).sort().map((f) => readFileSync(`${ROOT}${f}`, 'utf8')).join('\n;\n');
+
+/** 주 서버에서 계정을 파기하고 기록의 사본을 남긴다. 서비스의 파기 코드와 같은 결과인지는 ops-svc 통합 시험이 본다 */
+export const ERASER = `
+import { mkdirSync, realpathSync, writeFileSync } from 'node:fs';
+const { createDatabase, erasureRecords, reapplyErasure, systemClock } = await import(realpathSync('/app/node_modules/@peaket/platform/dist/index.js'));
+const database = createDatabase({ url: process.env.DB_URL, applicationName: 'gameday-erase', max: 1 });
+for (const id of process.env.IDS.split(',')) {
+  for (const record of erasureRecords(systemClock, { service: 'identity-svc', target: 'account', basis: 'WITHDRAWAL', refs: [id], erasedAt: Date.now() })) {
+    await reapplyErasure(database, record);
+    const dir = '/copies/erasures/v1/' + record.erasedAt.slice(0, 10);
+    mkdirSync(dir, { recursive: true });
+    writeFileSync(dir + '/' + record.eventKey + '.json', JSON.stringify(record));
+  }
+}
+await database.close();`;
+
+/** 작업의 정규 로그에서 결과 줄 하나를 읽는다 */
+export function jobResult(text) {
+  for (const line of String(text ?? '').split('\n').reverse()) {
+    try {
+      const v = JSON.parse(line);
+      if (v.job === 'erasure-reapply') return v;
+    } catch { /* 로그가 아닌 줄 */ }
+  }
+  return {};
+}
 
 export const pitrStage = (runId, docker = dockerRunner()) => containerStage(PITR, runId, docker);
 
@@ -71,6 +108,7 @@ export function judgePitr(e = {}) {
     }
     if (need(count(e.purge.reapplied) && count(e.purge.visibleAfterReapply), '파기를 다시 적용한 결과를 읽지 못했다')) {
       check(e.purge.reapplied === e.purge.logged, `다시 적용한 파기 ${e.purge.reapplied}건이 기록 ${e.purge.logged}건과 다르다`);
+      check(e.purge.remaining === 0, `작업이 센 남은 행이 0이 아니다: ${e.purge.remaining}`);
       check(e.purge.visibleAfterReapply === 0, `다시 적용한 뒤에도 개인정보 ${e.purge.visibleAfterReapply}건이 남았다`);
     }
     if (need(count(e.purge.ordersAfterReapply), '파기 뒤 거래 기록 수를 읽지 못했다')) {
@@ -83,10 +121,11 @@ export function judgePitr(e = {}) {
   return { ...verdictOf({ unknown, failed }), restoreSec: Number.isFinite(e.recovery?.seconds) ? e.recovery.seconds : null };
 }
 
-const SCHEMA_SQL = `
-create table account (id int primary key, contact text);
-create table orders (id int primary key, account_id int not null references account(id), amount int not null);
-insert into account select g, 'synthetic-' || g from generate_series(1, ${PITR.accounts}) g;
+const ACCOUNT_ID = "('00000000-0000-7000-8000-' || lpad(%::text, 12, '0'))::uuid";
+const accountId = (n) => `00000000-0000-7000-8000-${String(n).padStart(12, '0')}`;
+const SEED_SQL = `
+create table orders (id int primary key, account_id int not null, amount int not null);
+insert into account (id, status, email, nickname, created_at) select ${ACCOUNT_ID.replace('%', 'g')}, 'ACTIVE', 'synthetic-' || g || '@example.com', 'n' || g, now() from generate_series(1, ${PITR.accounts}) g;
 insert into orders select g, 1 + g % ${PITR.accounts}, 1000 + g from generate_series(1, ${PITR.ordersBeforeBackup}) g;
 checkpoint;`;
 const DIGEST_SQL = "select count(*) || '|' || coalesce(md5(string_agg(id || ':' || account_id || ':' || amount, ',' order by id)), '') from orders";
@@ -95,7 +134,7 @@ const DIGEST_SQL = "select count(*) || '|' || coalesce(md5(string_agg(id || ':' 
  * 연습을 끝까지 돌린다. 던지지 않는다: 도중에 실패하면 거기까지의 증거와 오류로 판정하고, 늘 정리한다.
  * @returns {Promise<{ runId: string, verdict: string, reasons: string[], restoreSec: number|null, evidence: object, timeline: {step: string, at: string}[] }>}
  */
-export async function runPitr({ runId, docker = dockerRunner(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, log = () => {} }) {
+export async function runPitr({ runId, dist = JOB_DIST, docker = dockerRunner(), sleep = (ms) => new Promise((r) => setTimeout(r, ms)), now = Date.now, log = () => {} }) {
   const stage = pitrStage(runId, docker);
   const primary = stage.nameOf('primary');
   const restored = stage.nameOf('restored');
@@ -124,19 +163,22 @@ export async function runPitr({ runId, docker = dockerRunner(), sleep = (ms) => 
   try {
     const existing = Object.values(stage.listed()).flat();
     if (existing.length) throw new Error(`같은 실행 ID의 자원이 이미 있다: ${existing.join(', ')}`);
-    docker(['image', 'inspect', PITR.image, '--format', '{{.Id}}']);
+    for (const image of [PITR.image, PITR.app]) docker(['image', 'inspect', image, '--format', '{{.Id}}']);
 
     step('무대 만들기');
     started = true;
-    const [data, archive, backup, restore] = ['data', 'archive', 'backup', 'restore'].map((v) => stage.volume(v));
-    stage.run({ part: 'init', image: PITR.image, detach: false, user: 'root', volumes: [[archive, '/archive'], [backup, '/backup']], command: ['chown', 'postgres:postgres', '/archive', '/backup'] });
+    const network = stage.network();
+    const password = randomBytes(18).toString('base64url');
+    const [data, archive, backup, restore, copies] = ['data', 'archive', 'backup', 'restore', 'copies'].map((v) => stage.volume(v));
+    stage.run({ part: 'init', image: PITR.image, detach: false, user: 'root', volumes: [[archive, '/archive'], [backup, '/backup'], [copies, '/copies']], command: ['sh', '-ec', 'chown postgres:postgres /archive /backup && chown 1000:1000 /copies'] });
     stage.run({
-      part: 'primary', image: PITR.image, env: [`POSTGRES_PASSWORD=${randomBytes(18).toString('base64url')}`],
+      part: 'primary', image: PITR.image, network, alias: 'primary', env: [`POSTGRES_PASSWORD=${password}`],
       volumes: [[data, '/var/lib/postgresql'], [archive, '/archive'], [backup, '/backup']],
       command: ['postgres', '-c', 'wal_level=replica', '-c', 'archive_mode=on', '-c', 'archive_command=test ! -f /archive/%f && cp %p /archive/%f'],
     });
     await wait('주 서버 준비', PITR.readyTimeoutMs, () => ready(primary));
-    psql(primary, SCHEMA_SQL);
+    psql(primary, identitySchema());
+    psql(primary, SEED_SQL);
     evidence.ordersAtBackup = number(primary, 'select count(*) from orders');
 
     step('기본 백업');
@@ -151,11 +193,19 @@ export async function runPitr({ runId, docker = dockerRunner(), sleep = (ms) => 
     await sleep(1_100);
 
     step('파기와 잘못된 대량 삭제');
-    // 파기 기록은 복원하는 클러스터와 다른 곳에 둔다(이 도구의 메모리). 개인정보 원문은 넣지 않는다
-    const purgeLog = Array.from({ length: PITR.purgedAccounts }, (_, i) => ({ accountId: i + 1, kind: 'WITHDRAWN' }));
-    evidence.purge = { logged: purgeLog.length };
-    const ids = purgeLog.map((p) => p.accountId).join(',');
-    psql(primary, `update account set contact = null where id in (${ids});`);
+    const packageOf = (name) => docker(['run', '--rm', '--pull', 'never', '--network', 'none', PITR.app, 'readlink', '-f', `node_modules/@peaket/${name}`]).trim();
+    // 작업의 의존(drizzle-orm·@aws-sdk)은 플랫폼 패키지 옆에 있다. 그 안에 두면 이미지에 없는 ops-svc 패키지 없이도 찾는다
+    const platformAt = packageOf('platform');
+    const opsAt = `${platformAt}/gameday-ops`;
+    stage.run({
+      part: 'job', image: PITR.app, network, volumes: [[copies, '/copies']], command: ['sleep', '3600'],
+      files: [[`${dist.platform}/.`, `${platformAt}/dist`], [`${dist.contracts}/.`, `${packageOf('contracts')}/dist`], [dist.ops, opsAt]],
+    });
+    const exec = (env, command) => docker(['exec', ...env.flatMap((e) => ['-e', e]), stage.nameOf('job'), ...command]);
+    const purged = Array.from({ length: PITR.purgedAccounts }, (_, i) => accountId(i + 1));
+    exec([`DB_URL=postgres://postgres:${password}@primary:5432/postgres`, `IDS=${purged.join(',')}`], ['node', '--input-type=module', '-e', ERASER]);
+    const ids = purged.map((id) => `'${id}'`).join(',');
+    evidence.purge = { logged: Number(exec([], ['sh', '-c', 'find /copies -name "*.json" | wc -l']).trim()) };
     psql(primary, 'delete from orders;');
     evidence.damage = { ordersAfter: number(primary, 'select count(*) from orders') };
     evidence.damage.applied = evidence.damage.ordersAfter === 0 && evidence.expected.orders > 0;
@@ -177,17 +227,28 @@ export async function runPitr({ runId, docker = dockerRunner(), sleep = (ms) => 
       part: 'copy', image: PITR.image, detach: false, user: 'root', volumes: [[backup, '/backup:ro'], [restore, '/var/lib/postgresql']],
       command: ['sh', '-ec', `mkdir -p ${dir} && cp -a /backup/base/. ${dir}/ && echo ${conf} | base64 -d >> ${dir}/postgresql.auto.conf && touch ${dir}/recovery.signal && chown -R postgres:postgres /var/lib/postgresql && chmod 700 ${dir}`],
     });
-    stage.run({ part: 'restored', image: PITR.image, volumes: [[restore, '/var/lib/postgresql'], [archive, '/archive:ro']], command: ['postgres'] });
+    stage.run({ part: 'restored', image: PITR.image, network, alias: 'restored', volumes: [[restore, '/var/lib/postgresql'], [archive, '/archive:ro']], command: ['postgres'] });
     await wait('시점 복원', PITR.restoreTimeoutMs, () => ready(restored) && psql(restored, 'select pg_is_in_recovery()') === 'f');
     evidence.recovery = { inRecovery: false, seconds: Math.round((now() - restoreStartedAt) / 100) / 10 };
 
     step('복원 내용 대조');
     evidence.restored = digest(restored);
-    const visible = `select count(*) from account where id in (${ids}) and contact is not null`;
+    const visible = `select count(*) from account where id in (${ids}) and email is not null`;
+    const job = (mode, extra = []) => {
+      const env = [
+        'PEAKET_ENV=local', 'PEAKET_ERASURE_SERVICE=identity-svc', `PEAKET_ERASURE_MODE=${mode}`, `PEAKET_ERASURE_SINCE=${target}`, 'PEAKET_ERASURE_COPY_DIR=/copies',
+        `PEAKET_ERASURE_TARGET_DATABASE_URL=postgres://postgres:${password}@restored:5432/postgres`, ...extra,
+      ];
+      return jobResult(exec(env, ['node', `${opsAt}/jobs/erasure-reapply.js`]));
+    };
+    const plan = job('preview');
+    // 미리 보기 뒤에 센다: 미리 보기가 무엇이든 지웠으면 여기서 드러난다
     evidence.purge.visibleBeforeReapply = number(restored, visible);
 
     step('파기 다시 적용');
-    evidence.purge.reapplied = number(restored, `with u as (update account set contact = null where id in (${ids}) and contact is not null returning 1) select count(*) from u`);
+    const done = job('execute', [`PEAKET_ERASURE_PLAN=${plan.plan}`, `PEAKET_ERASURE_REQUESTED_BY=${randomUUID()}`, `PEAKET_ERASURE_APPROVED_BY=${randomUUID()}`]);
+    evidence.purge.reapplied = done.applied;
+    evidence.purge.remaining = done.remaining;
     evidence.purge.visibleAfterReapply = number(restored, visible);
     evidence.purge.ordersAfterReapply = number(restored, 'select count(*) from orders');
 
