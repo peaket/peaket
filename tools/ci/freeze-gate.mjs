@@ -26,6 +26,8 @@ export const INCIDENT = /INC-(\d+)/i;
 const PROD = 'deploy/envs/prod/';
 const GATEWAY = 'deploy/gateways/';
 const INFRA = 'infra/';
+/** 클러스터 애드온·정책·ArgoCD 프로젝트(devops §8.1 '모든 운영 변경'). 그 폴더의 시험은 클러스터에 닿지 않는다 */
+const ADDON = /^deploy\/(?:platform|policies|projects)\/(?!(?:.*\/)?test\/)/;
 const FLAGS = 'deploy/envs/prod/flags/';
 const DIGEST = /^\s*digest:\s*["']?(sha256:[0-9a-f]{64})["']?\s*$/m;
 
@@ -116,9 +118,9 @@ export function activeWindowsAt(calendar, nowMs) {
   return calendar.windows.filter((w) => Date.parse(w.startsAt) <= nowMs && nowMs < Date.parse(w.endsAt));
 }
 
-/** 운영 승격 PR이 바꾸는 파일 가운데 게이트가 보는 것(운영 값·게이트웨이·인프라) */
+/** 운영 승격 PR이 바꾸는 파일 가운데 게이트가 보는 것(운영 값·게이트웨이·인프라·클러스터 애드온) */
 export function relevantProdChanges(files) {
-  return unique(files.map(toPosix).filter((p) => p.startsWith(PROD) || p.startsWith(GATEWAY) || p.startsWith(INFRA)));
+  return unique(files.map(toPosix).filter((p) => p.startsWith(PROD) || p.startsWith(GATEWAY) || p.startsWith(INFRA) || ADDON.test(p)));
 }
 
 /** 소형 창에서 막는 핫패스 변경인가 */

@@ -1,6 +1,6 @@
 // F-02-3 변경 동결 달력 단위 시험(정본: docs/devops.md §8.1·§8.2, D-T1·D-T4, OPS-320).
 // 시험 이름의 값은 정본에서 가져온다. 이 파일은 시험 담당 몫이고 구현 담당은 고치지 않는다.
-import { mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -254,4 +254,15 @@ describe('F-02-3 동결 달력 — D-T4 닫힘 실패', () => {
     expect(run.result).toBe('skipped');
     expect(wrote).toBe(0);
   });
+});
+
+it('F-02-3 IR-13 거부 창을 받는 프로젝트 목록이 배포 정의(deploy/projects/appprojects.yaml)의 AppProject와 같다', () => {
+  // 새 프로젝트를 배포 정의에만 더하면 그 프로젝트는 동결 창 없이 배포된다
+  const yaml = readFileSync(new URL('../../../deploy/projects/appprojects.yaml', import.meta.url), 'utf8');
+  const names = yaml
+    .split(/^---$/m)
+    .filter((doc) => /^kind: AppProject$/m.test(doc))
+    .map((doc) => /^metadata:\n(?: {2}.*\n)*? {2}name: (\S+)$/m.exec(doc)?.[1]);
+  expect(names.length).toBeGreaterThan(0);
+  expect(names.sort()).toEqual([...ARGOCD_PROJECTS].sort());
 });

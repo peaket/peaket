@@ -51,7 +51,7 @@ const valueFile = (digest, extra = '') => `image:\n  repository: ghcr.io/peaket/
 const calendarJson = (windows, renderedAt = '2026-11-24T09:00:00.000Z') =>
   JSON.stringify({ schemaVersion: 1, revision: 3, renderedAt, windows, deployableHoursNext7d: { all: 165.5, hotpath: 165.5 } });
 
-test('D-T2 ① 대형 창 안의 운영 승격 PR은 막고 코드 병합·태그·데모 승격은 막지 않는다', () => {
+test('D-T2 ① POL-041 대형 창 안의 운영 승격 PR은 막고 코드 병합·태그·데모 승격은 막지 않는다', () => {
   const root = rootWithCalendar([windowOf('large')]);
   const blocked = gate(root, { changedFiles: ['deploy/envs/prod/queue-svc.yaml'] });
   assert.equal(blocked.decision, 'block');
@@ -234,6 +234,13 @@ test('D-T26 ② 창 밖·데모 승격·코드 파일만 바뀐 PR은 건너뛴�
   assert.equal(gate(root, { env: 'demo', changedFiles: ['deploy/envs/demo/queue-svc.yaml'] }).decision, 'skip');
   assert.equal(gate(root, { env: 'local', changedFiles: ['deploy/envs/local/queue-svc.yaml'] }).decision, 'skip');
   assert.equal(gate(root, { changedFiles: ['deploy/calendar/freeze.json'] }).decision, 'skip');
+});
+
+test('D-T2 ③ POL-041 클러스터 애드온·정책·프로젝트 변경도 대형 창에서 막고, 소형 창과 그 폴더의 시험은 막지 않는다(F-02-3 IR-05)', () => {
+  const large = rootWithCalendar([windowOf('large')]);
+  for (const f of ['deploy/platform/mesh/policies.yaml', 'deploy/policies/images.yaml', 'deploy/projects/appprojects.yaml']) assert.equal(gate(large, { changedFiles: [f] }).decision, 'block', f);
+  assert.equal(gate(large, { changedFiles: ['deploy/platform/mesh/test/mesh-policies.test.mjs'] }).decision, 'skip');
+  assert.equal(gate(rootWithCalendar([windowOf('small', E_SMALL)]), { changedFiles: ['deploy/platform/mesh/policies.yaml'] }).decision, 'allow');
 });
 
 test('F023-GATE 여러 창 겹침·깨진 JSON·모르는 환경·플래그는 보수적으로 판정한다', () => {
