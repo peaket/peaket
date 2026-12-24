@@ -1008,7 +1008,7 @@ test('MS-11 웨이포인트와 디스커버리: 업무 gRPC 워크로드마다 <
   for (const { file, text } of others) assert.doesNotMatch(text, /istio\.io\/use-waypoint/, `${rel(file)}에 istio.io/use-waypoint`);
 });
 
-test('MS-11 배포 값: deploy/workloads/*/values.yaml의 PEAKET_*_GRPC_URL은 모두 <업무 gRPC 워크로드>-grpc:<그 포트>다(ops-svc의 PEAKET_IDENTITY_GRPC_URL은 identity-svc-grpc:50051, ADR-0285 결정 5)', () => {
+test('MS-11 배포 값: deploy/workloads/*/values.yaml의 PEAKET_*_GRPC_URL은 모두 <업무 gRPC 워크로드>-grpc[.<그 네임스페이스>.svc.cluster.local]:<그 포트>다(ops-svc의 PEAKET_IDENTITY_GRPC_URL은 identity-svc-grpc:50051, ADR-0285 결정 5)', () => {
   const files = walk(join(REPO, 'deploy', 'workloads'), (f) => /values\.ya?ml$/.test(f));
   assert.ok(files.length > 0, 'deploy/workloads/*/values.yaml이 없다');
   const found = [];
@@ -1023,8 +1023,8 @@ test('MS-11 배포 값: deploy/workloads/*/values.yaml의 PEAKET_*_GRPC_URL은 �
   for (const f of files) visit(parse(readFileSync(f, 'utf8')) ?? {}, '', f);
   assert.ok(found.length > 0, '업무 gRPC 주소 값을 하나도 찾지 못했다');
   for (const { file, key, value } of found) {
-    const m = /^([a-z0-9-]+)-grpc:(\d+)$/.exec(String(value));
-    assert.ok(m, `${file} ${key}: ${JSON.stringify(value)}는 <워크로드>-grpc:<포트>가 아니다(기본 Service로 부르면 웨이포인트를 지나지 않는다)`);
+    const m = /^([a-z0-9-]+)-grpc(?:\.[a-z0-9-]+\.svc\.cluster\.local)?:(\d+)$/.exec(String(value));
+    assert.ok(m, `${file} ${key}: ${JSON.stringify(value)}는 <워크로드>-grpc[.<네임스페이스>.svc.cluster.local]:<포트>가 아니다(기본 Service로 부르면 웨이포인트를 지나지 않는다)`);
     assert.ok(GRPC_RECEIVERS.includes(m[1]), `${file} ${key}: ${m[1]}는 업무 gRPC를 받는 워크로드가 아니다`);
     assert.equal(Number(m[2]), GRPC_PORT(m[1]), `${file} ${key}: ${m[1]}의 업무 gRPC 포트`);
   }

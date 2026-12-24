@@ -104,8 +104,8 @@ test('PRF-050 F-02-8 queue-svc 배포 단위: 이름·앱 8080·관리 9464, 일
   assert.equal(env.PEAKET_GRPC_PORT, String(GRPC_PORT), 'PEAKET_GRPC_PORT');
   assert.equal(env.PEAKET_QUEUE_CONTROL_GRPC_PORT, String(CONTROL_PORT), 'PEAKET_QUEUE_CONTROL_GRPC_PORT');
   // 업무 gRPC는 웨이포인트를 붙인 전용 Service <워크로드>-grpc:50051(ADR-0285 결정 5)
-  assert.equal(env.PEAKET_IDENTITY_GRPC_URL, `identity-svc-grpc:${GRPC_PORT}`, 'PEAKET_IDENTITY_GRPC_URL');
-  assert.equal(env.PEAKET_TRUST_GRPC_URL, `trust-svc-grpc:${GRPC_PORT}`, 'PEAKET_TRUST_GRPC_URL');
+  assert.equal(env.PEAKET_IDENTITY_GRPC_URL, `identity-svc-grpc.core.svc.cluster.local:${GRPC_PORT}`, 'PEAKET_IDENTITY_GRPC_URL');
+  assert.equal(env.PEAKET_TRUST_GRPC_URL, `trust-svc-grpc.trust.svc.cluster.local:${GRPC_PORT}`, 'PEAKET_TRUST_GRPC_URL');
   // 운영 값이다: 로컬 전용 설정(PEAKET_ENV를 배포 단위에 박음, 정적 키)을 두지 않는다
   assert.equal(env.PEAKET_ENV, undefined, 'PEAKET_ENV는 환경 값에 둔다');
 });
@@ -154,7 +154,7 @@ test('PRF-137 purchase-svc 배포 단위: PEAKET_SEATMAP_DIR은 서비스 파드
 test('F-05-3 IR-01 purchase-svc가 queue-svc 우선 구매 권리 gRPC를 부를 수 있고 업무 gRPC 주소가 mesh와 맞는다', () => {
   const v = load('purchase-svc');
   const env = envOf(v, 'purchase-svc');
-  assert.equal(env.PEAKET_QUEUE_GRPC_ADDR, 'queue-svc-grpc:50051', 'PEAKET_QUEUE_GRPC_ADDR');
+  assert.equal(env.PEAKET_QUEUE_GRPC_ADDR, 'queue-svc-grpc.queue.svc.cluster.local:50051', 'PEAKET_QUEUE_GRPC_ADDR');
 
   const source = parse(readFileSync(join(REPO, 'deploy', 'platform', 'mesh', 'port-allow.yaml'), 'utf8'));
   const callers = source.workloads['queue-svc'].ports.grpc.services['peaket.queue.v1.PriorityGrantService'];
@@ -547,7 +547,7 @@ test('BAT-197 ops-svc 배포 단위: 표본 검토 trust gRPC·ClickHouse 읽기
   assert.equal(v.secretEnvFrom, 'ops-svc-secrets', 'secretEnvFrom');
   const env = envOf(v, 'ops-svc');
   // 판정 HUMAN·BOT을 trust-svc ApplyLabel로 보내는 업무 gRPC 주소(ADR-0285 결정 5)
-  assert.equal(env.PEAKET_TRUST_GRPC_URL, `trust-svc-grpc:${GRPC_PORT}`, 'PEAKET_TRUST_GRPC_URL');
+  assert.equal(env.PEAKET_TRUST_GRPC_URL, `trust-svc-grpc.trust.svc.cluster.local:${GRPC_PORT}`, 'PEAKET_TRUST_GRPC_URL');
   // 후보 원장은 분석 저장소 ClickHouse다. local·ci는 fixture로 대신하고 운영만 clickhouse다
   assert.equal(env.PEAKET_BOT_REVIEW_SOURCE, 'clickhouse', 'PEAKET_BOT_REVIEW_SOURCE');
   assert.equal(env.PEAKET_ANALYTICS_CLICKHOUSE_URL, 'http://clickhouse.analytics.svc.cluster.local:8123', 'PEAKET_ANALYTICS_CLICKHOUSE_URL');
@@ -654,8 +654,8 @@ test('F-07-12-todo-addr AD-06 ① core-svc가 할 일 카드 원천 셋의 주�
   const env = envOf(v, 'core-svc');
   const expected = {
     PEAKET_IDENTITY_GRPC_URL: 'identity-svc-grpc:50051',
-    PEAKET_PAYMENT_GRPC_ADDR: 'payment-svc-grpc:50051',
-    PEAKET_TICKET_GRPC_URL: 'ticket-svc-grpc:50052',
+    PEAKET_PAYMENT_GRPC_ADDR: 'payment-svc-grpc.purchase.svc.cluster.local:50051',
+    PEAKET_TICKET_GRPC_URL: 'ticket-svc-grpc.ticket.svc.cluster.local:50052',
   };
   const pick = (from) => Object.fromEntries(Object.keys(expected).map((k) => [k, from[k]]));
   assert.deepEqual(pick(v.service.env), expected, 'service.env의 원천 주소');
@@ -665,8 +665,8 @@ test('F-07-12-todo-addr AD-06 ① core-svc가 할 일 카드 원천 셋의 주�
     pick(env),
     {
       PEAKET_IDENTITY_GRPC_URL: `identity-svc-grpc:${mesh['identity-svc'].ports.grpc.port}`,
-      PEAKET_PAYMENT_GRPC_ADDR: `payment-svc-grpc:${mesh['payment-svc'].ports.grpc.port}`,
-      PEAKET_TICKET_GRPC_URL: `ticket-svc-grpc:${mesh['ticket-svc'].ports.grpc.port}`,
+      PEAKET_PAYMENT_GRPC_ADDR: `payment-svc-grpc.${mesh['payment-svc'].namespace}.svc.cluster.local:${mesh['payment-svc'].ports.grpc.port}`,
+      PEAKET_TICKET_GRPC_URL: `ticket-svc-grpc.${mesh['ticket-svc'].namespace}.svc.cluster.local:${mesh['ticket-svc'].ports.grpc.port}`,
     },
     '포트가 메시 원천과 다르다',
   );
@@ -705,4 +705,19 @@ test('F-07-12-todo-addr AD-06 ② 기본 값에 로컬 데모 값을 겹쳐 렌�
       PEAKET_TICKET_GRPC_URL: ['ticket-svc.ticket.svc.cluster.local:50051'],
     },
   );
+});
+
+test('화면 앱 배포 값의 시작 명령은 그 이미지의 CMD와 같고, 읽기 전용 루트에서 web이 쓰는 자리는 볼륨으로 연다(F-10-1 IR-03)', () => {
+  for (const name of ['web', 'partner']) {
+    const { service } = yamlDocs('deploy', 'workloads', name, 'values.yaml')[0];
+    const cmd = readFileSync(join(REPO, 'apps', name, 'Dockerfile'), 'utf8').match(/^CMD (\[.*\])$/m);
+    assert.ok(cmd, `apps/${name}/Dockerfile에 CMD가 없다`);
+    assert.deepEqual(service.command, JSON.parse(cmd[1]), `${name}: 이미지에 없는 파일로 시작하면 파드가 뜨지 않는다`);
+  }
+  const web = yamlDocs('deploy', 'workloads', 'web', 'values.yaml')[0].service;
+  const volumes = new Set(web.volumes.map((v) => v.name));
+  for (const dir of ['.next/static', '.next/serwist', '.next/cache', 'public']) {
+    const mount = web.volumeMounts.find((m) => m.mountPath === `/app/apps/web/.next/standalone/apps/web/${dir}`);
+    assert.ok(mount && volumes.has(mount.name), `${dir} 볼륨이 없다`);
+  }
 });

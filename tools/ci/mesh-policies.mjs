@@ -55,7 +55,7 @@ const TRUST_DOMAIN = 'cluster.local';
 const PRINCIPAL = /^cluster\.local\/ns\/([a-z0-9]([-a-z0-9]*[a-z0-9])?)\/sa\/([a-z0-9]([-a-z0-9.]*[a-z0-9])?)$/;
 const DNS_LABEL = /^[a-z0-9]([-a-z0-9]*[a-z0-9])?$/;
 const PROTO_NAME = /^[A-Za-z_][A-Za-z0-9_]*$/;
-const GRPC_URL_KEY = /^PEAKET_[A-Z0-9_]+_GRPC_URL$/;
+const GRPC_URL_KEY = /^PEAKET_[A-Z0-9_]+_GRPC_(?:URL|ADDR)$/;
 
 const byText = (a, b) => (a < b ? -1 : a > b ? 1 : 0);
 const isObject = (v) => v !== null && typeof v === 'object' && !Array.isArray(v);
@@ -507,9 +507,11 @@ export function protoProblems(workloads, protos) {
  * 배포 단위 값과 원천이 같은지(ADR-0285 결정 5·6). 차트 service.port는 앱 포트라 원천 REST 포트와 같아야 하고,
  * REST 없이 업무 gRPC만 여는 작업자(image-worker 등)는 업무 gRPC 포트와 같아야 한다(결정 6 보충 2026-12-03)
  */
-export function valuesProblems(workloads, values) {
+export function valuesProblems(workloads, values, callers = new Map()) {
   const out = [];
   const grpcUrls = [];
+  const httpUrls = [];
+  const namespaceOf = (name) => workloads.get(name)?.namespace ?? callers.get(name)?.namespace;
   for (const [name, { file, values: v }] of values) {
     const w = workloads.get(name);
     const app = w?.ports.rest ? { kind: 'REST', port: w.ports.rest.port } : w?.ports.grpc ? { kind: '업무 gRPC', port: w.ports.grpc.port } : { kind: 'REST', port: undefined };
@@ -517,14 +519,42 @@ export function valuesProblems(workloads, values) {
     if (w && v?.managementPort !== undefined && v.managementPort !== w.ports.metrics?.port) out.push([file, `managementPort ${v.managementPort}가 원천 지표 포트 ${w.ports.metrics?.port ?? '(없음)'}와 다르다`]);
     for (const at of ['env', 'service.env', 'outboxRelay.env']) {
       const env = at.split('.').reduce((o, k) => o?.[k], v);
-      if (isObject(env)) for (const [k, x] of Object.entries(env)) if (GRPC_URL_KEY.test(k)) grpcUrls.push({ file, key: `${at}.${k}`, value: x });
+      if (isObject(env)) {
+        for (const [k, x] of Object.entries(env)) {
+          const item = { file, key: `${at}.${k}`, value: x, name, from: namespaceOf(name) };
+          if (GRPC_URL_KEY.test(k)) grpcUrls.push(item);
+          else if (/^http:\/\//.test(String(x))) httpUrls.push(item);
+        }
+      }
     }
   }
-  for (const { file, key, value } of grpcUrls) {
-    const m = /^([a-z0-9-]+)-grpc:(\d+)$/.exec(String(value));
+  /**
+   * 짧은 이름은 부르는 파드의 네임스페이스에서만 풀린다. 받는 쪽이 다른 네임스페이스면 이름에 네임스페이스를 적어야 하고,
+   * 적었으면 그 워크로드의 네임스페이스여야 한다
+   */
+  const namespaceProblem = (w, ns, from) => {
+    if (ns !== undefined) return ns === w.namespace ? undefined : `${w.name}의 네임스페이스는 ${w.namespace}다`;
+    return from === undefined || from === w.namespace ? undefined : `${from}에서 다른 네임스페이스의 ${w.name}을(를) 짧은 이름으로 부르면 풀리지 않는다(<이름>.${w.namespace}.svc.cluster.local로 적는다)`;
+  };
+  /** 부르는 쪽 목록에 없는 워크로드의 주소를 받으면 메시가 그 호출을 막는다. 원천이 모르는 배포 단위(부르는 쪽에도 없음)는 보지 않는다 */
+  const callerProblem = (w, allowed, name) => (callers.has(name) && !allowed.has(name) ? `${name}이(가) ${w.name}의 부르는 쪽 목록에 없어 메시가 막는다(${SOURCE_FILE})` : undefined);
+  const grpcCallersOf = (w) => new Set([...w.ports.grpc.services.values()].flatMap((s) => [...(s.callers ?? []), ...(s.methods ? [...s.methods.values()].flat() : [])]));
+  for (const { file, key, value, name, from } of grpcUrls) {
+    const m = /^([a-z0-9-]+)-grpc(?:\.([a-z0-9-]+)\.svc(?:\.cluster\.local)?)?:(\d+)$/.exec(String(value));
     const w = m ? workloads.get(m[1]) : undefined;
-    if (!m || !w?.ports.grpc) out.push([file, `${key} ${JSON.stringify(value)}: 업무 gRPC 주소는 <업무 gRPC 워크로드>-grpc:<포트>다(웨이포인트를 붙인 Service, ADR-0285 결정 5)`]);
-    else if (Number(m[2]) !== w.ports.grpc.port) out.push([file, `${key} ${JSON.stringify(value)}: ${w.name}의 업무 gRPC 포트는 ${w.ports.grpc.port}다`]);
+    const at = `${key} ${JSON.stringify(value)}`;
+    if (!m || !w?.ports.grpc) {
+      out.push([file, `${at}: 업무 gRPC 주소는 <업무 gRPC 워크로드>-grpc[.<네임스페이스>.svc.cluster.local]:<포트>다(웨이포인트를 붙인 Service, ADR-0285 결정 5)`]);
+      continue;
+    }
+    if (Number(m[3]) !== w.ports.grpc.port) out.push([file, `${at}: ${w.name}의 업무 gRPC 포트는 ${w.ports.grpc.port}다`]);
+    for (const bad of [namespaceProblem(w, m[2], from), callerProblem(w, grpcCallersOf(w), name)]) if (bad) out.push([file, `${at}: ${bad}`]);
+  }
+  for (const { file, key, value, name, from } of httpUrls) {
+    const m = /^http:\/\/([a-z0-9-]+)(?:\.([a-z0-9-]+)\.svc(?:\.cluster\.local)?)?(?::\d+)?(?:\/|$)/.exec(String(value));
+    const w = m ? workloads.get(m[1]) : undefined;
+    if (!w) continue;
+    for (const bad of [namespaceProblem(w, m[2], from), w.ports.rest && callerProblem(w, new Set(w.ports.rest.callers), name)]) if (bad) out.push([file, `${key} ${JSON.stringify(value)}: ${bad}`]);
   }
   return out;
 }
@@ -557,7 +587,7 @@ export function generate(o) {
   if (!src.workloads || !src.callers) return { files: new Map(), problems, uncalled: [] };
   const { callers, workloads } = src;
   problems.push(...protoProblems(workloads, o.protos));
-  problems.push(...valuesProblems(workloads, o.workloadValues ?? new Map()));
+  problems.push(...valuesProblems(workloads, o.workloadValues ?? new Map(), callers));
 
   // 게이트웨이 → 워크로드 REST 포트
   const restGateways = new Map([...workloads.keys()].map((n) => [n, new Set()]));

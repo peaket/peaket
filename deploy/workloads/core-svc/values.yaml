@@ -21,8 +21,8 @@ service:
     # 내부 gRPC 주소(<워크로드>-grpc, ADR-0285 결정 5). 포트는 deploy/platform/mesh/port-allow.yaml과 같다. 파트너 홈 할 일 카드의 원천 셋이고(ADR-0506),
     # 다른 경로도 같은 값을 쓴다. PEAKET_IDENTITY_GRPC_URL이 없으면 core-svc가 시작하지 않는다
     PEAKET_IDENTITY_GRPC_URL: identity-svc-grpc:50051
-    PEAKET_PAYMENT_GRPC_ADDR: payment-svc-grpc:50051
-    PEAKET_TICKET_GRPC_URL: ticket-svc-grpc:50052
+    PEAKET_PAYMENT_GRPC_ADDR: payment-svc-grpc.purchase.svc.cluster.local:50051
+    PEAKET_TICKET_GRPC_URL: ticket-svc-grpc.ticket.svc.cluster.local:50052
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }

@@ -12,7 +12,7 @@ secretEnvFrom: payment-svc-secrets
 # core-svc 내부 HTTP 주소: 정산 원천·판매 중지 회차와 릴레이 일일 대사의 온세일 오픈 일정(GET /internal/v1/events/onsale-opens)을 읽는다(ADR-0285 결정 9, ADR-0476).
 # 내부 토큰 PEAKET_INTERNAL_TOKEN은 secretEnvFrom(payment-svc-secrets)으로 온다.
 env:
-  PEAKET_CORE_HTTP_URL: http://core-svc:8080
+  PEAKET_CORE_HTTP_URL: http://core-svc.core.svc.cluster.local:8080
 
 service:
   # 새 결제 진입 정지 판정자를 뽑는 Lease(ADR-0105 결정 8, BUILD_ORDER PRF-202). 입력을 읽을 클러스터 Prometheus 주소 PEAKET_PROMETHEUS_URL은 환경 값이다(local·ci 밖에서 없으면 시작이 실패한다, 코드 리뷰)
@@ -24,7 +24,7 @@ service:
   env:
     PEAKET_PAYMENT_CONTROL_GRPC_PORT: "50061"
     # ops-svc 내부 HTTP 주소: 운영 결제 도구 승인 사실 확인(GET /internal/v1/payment-ops-actions/{approvalId}, ADR-0477). 없으면 원장 보정이 503으로 닫힌다
-    PEAKET_OPS_HTTP_URL: http://ops-svc:8080
+    PEAKET_OPS_HTTP_URL: http://ops-svc.core.svc.cluster.local:8080
     # 제어 토픽(control.settings·control.sessions-terminated) 소비 환경 값(INF-020-kafka-2026-12-16).
     # 부트스트랩 주소는 환경 값(deploy/envs/<환경>/payment-svc.yaml)이 거래·제어 MSK 주소로 덮는다. 자리 표시자 그대로면 시작 검사에서 멈춘다.
     PEAKET_KAFKA_BROKERS: "<trade-control-msk-bootstrap-brokers>"

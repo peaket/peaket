@@ -534,6 +534,25 @@ function scopesFor(file) {
   return Object.keys(out.scopes).filter((k) => out.scopes[k]);
 }
 
+test('D-T36 MG-12 배포 값의 내부 주소: 다른 네임스페이스를 짧은 이름으로 부르거나 네임스페이스를 틀리게 적거나 부르는 쪽 목록에 없는 워크로드의 주소를 두면 1이고 그 파일과 까닭을 보인다', () => {
+  const VALUES = (w) => `deploy/workloads/${w}/values.yaml`;
+  for (const [w, from, to, words] of [
+    ['queue-svc', 'identity-svc-grpc.core.svc.cluster.local:50051', 'identity-svc-grpc:50051', ['PEAKET_IDENTITY_GRPC_URL', '짧은 이름']],
+    ['ops-svc', 'http://payment-svc.purchase.svc.cluster.local:8080', 'http://payment-svc:8080', ['PEAKET_PAYMENT_HTTP_URL', '짧은 이름']],
+    ['purchase-svc', 'queue-svc-grpc.queue.svc.cluster.local:50051', 'queue-svc-grpc.core.svc.cluster.local:50051', ['PEAKET_QUEUE_GRPC_ADDR', '네임스페이스는 queue']],
+    ['core-notify-sender', 'identity-svc-grpc:50051', 'trust-svc-grpc.trust.svc.cluster.local:50051', ['PEAKET_IDENTITY_GRPC_URL', '부르는 쪽 목록에 없어']],
+    ['identity-svc', 'http://core-svc:8080', 'http://realtime-gw.purchase.svc.cluster.local:8080', ['PEAKET_CORE_HTTP_URL', '부르는 쪽 목록에 없어']],
+  ]) {
+    const root = fixture();
+    const before = readIn(root, VALUES(w));
+    assert.ok(before.includes(from), `${w}: ${from}가 없다(시험의 바꿀 자리)`);
+    writeIn(root, VALUES(w), before.replace(from, to));
+    assertBlocked(root, [VALUES(w), ...words], `${w} ${to}`);
+  }
+  // 같은 네임스페이스의 짧은 이름은 그대로 받는다(core의 identity-svc → core-svc)
+  assert.match(readFileSync(join(REPO, VALUES('identity-svc')), 'utf8'), /http:\/\/core-svc:8080/);
+});
+
 test('MG-10 V20 V21 CI가 돌린다(tools-check): mesh-policies.mjs --check와 deploy/platform/mesh/test 정적 시험이 실패 때만 도는 단계가 아닌 run 줄(주석 아님, 줄 끝까지 그 명령)로 있고, 실패하면 잡이 실패한다(continue-on-error·|| true·set +e 없음)', () => {
   const tools = runLines('tools-check.yml');
   const missing = [];

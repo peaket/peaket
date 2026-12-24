@@ -9,7 +9,8 @@ service:
   enabled: true
   replicas: 1
   port: 3001
-  command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/main.js"]
+  # 이미지의 CMD와 같다(apps/partner/Dockerfile). Next.js 앱이라 NestJS 서비스의 dist/main.js가 없다
+  command: ["node", "apps/partner/server.js"]
   env: {}
   resources:
     requests: { cpu: 100m, memory: 256Mi }
