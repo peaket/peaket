@@ -94,16 +94,18 @@ node loadtest/run.mjs v1 gameday-recovery --window 3d --judge .cache/peaket-f081
 
 ### Game Day 훈련 돌리기
 
-위 두 명령은 기록을 검사할 뿐 장애를 내지 않습니다. 실제 훈련은 아래 두 도구로 돌립니다. 훈련마다의 무대·한계와 돌리는 차례는 [계획](../docs/review/plans/GAMEDAY-prep-2026-12-24.md)에 있습니다. Docker 잠금을 먼저 잡고 그 이름을 `--lock`에 줍니다.
+위 두 명령은 기록을 검사할 뿐 장애를 내지 않습니다. 실제 훈련은 아래 도구로 돌립니다. 훈련마다의 무대·한계와 돌리는 차례는 [계획](../docs/review/plans/GAMEDAY-prep-2026-12-24.md)에 있습니다. Docker 잠금을 먼저 잡고 그 이름을 `--lock`에 줍니다.
 
 ```bash
 node loadtest/gameday-pitr.mjs                                         # 시점 복원 연습(PostgreSQL 컨테이너만)
+node loadtest/gameday-failover.mjs                                     # 복제본 승격 연습(컨테이너 셋)
+node loadtest/gameday-edge.mjs                                         # 엣지 대체 장애 G-03·G-04(컨테이너 넷)
 node loadtest/gameday-drill.mjs list                                   # 훈련, 걸리는 시간, 함께 켤 부하
-node loadtest/gameday-drill.mjs stage-up --lock <잠금>                 # v1 무대를 역할별로 나누고 경보 규칙을 싣는다
+node loadtest/gameday-drill.mjs stage-up --stage v1 --lock <잠금>      # 경보 길을 세우고 v1 합본을 역할별로 나눈다
 node loadtest/gameday-drill.mjs check --drill G-23-redis --lock <잠금> # 빠진 준비만 보여 준다
 node loadtest/gameday-drill.mjs run --drill G-23-redis --lock <잠금>   # 부하를 켠 뒤 돌린다
 node loadtest/gameday-drill.mjs restore --stage v1 --lock <잠금>       # 도구가 죽었을 때 되돌린다
-node loadtest/gameday-drill.mjs stage-down --lock <잠금>
+node loadtest/gameday-drill.mjs stage-down --stage v1 --lock <잠금>
 ```
 
 - 끝 코드: 통과 0, 미달 1, 판정 못 함·무효 2, 되돌리지 못함 3. 3이면 다른 훈련을 돌리지 말고 `restore`부터 합니다.
