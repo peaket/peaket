@@ -428,6 +428,15 @@ test("HOT-410 infra §4.1 '생성기가 멈추는 경우' 그 게이트웨이가
   assertStops(openapi, sources, '/v1/partner/orphans');
 });
 
+test("HOT-410 infra §4.1 '생성기가 멈추는 경우' 어느 게이트웨이에도 속하지 않는 계약 경로(servers 오타, 규칙 빠짐)면 2로 끝난다(BAT-060 RV-06)", () => {
+  const sources = { 'gw-partner': [sourceRoute('gw-partner', 'gw-partner-api', [{ prefixes: ['/v1/partner/events'], backend: 'core-svc', app: 'partner' }])] };
+  const typo = openapiOf({ '/v1/partner/events/{eventId}': 'PATCH', '/v1/partner/teams': 'GET' });
+  typo.paths['/v1/partner/teams'].servers = [{ url: 'https://partner-apu.peaket.example' }];
+  assertStops(typo, sources, 'partner-apu.peaket.example');
+  const uncovered = openapiOf({ '/v1/partner/events/{eventId}': 'PATCH', '/zz/unknown': 'GET' });
+  assertStops(uncovered, sources, '/zz/unknown');
+});
+
 test("HOT-410 infra §4.1 '생성기가 멈추는 경우' 두 규칙이 한 경로를 함께 맡으면 2로 끝나고 그 경로를 보인다", () => {
   const openapi = openapiOf({ '/v1/partner/events/{eventId}': 'PATCH', '/v1/partner/teams': 'GET' });
   const sources = {

@@ -59,6 +59,28 @@ test('FR-003 SORT-HYBRID ⑤ 대기실·고객센터·판매 조건·공연 등�
   );
 });
 
+test('POL-004 사전 셔플·선착순 고지는 공연 상세·결제 직전·대기실·판매 조건에서 정본 문구와 같고, 셔플에는 선착순이라는 말이 없다', async () => {
+  const load = (path) => import(new URL(path, ROOT).href);
+  const { SORT_NOTICE } = await load('apps/web/src/shared/config/sort-notice.ts');
+  const { ORDERING_TEXT } = await load('apps/web/queue-room/src/copy.ts');
+  const { POLICY_DOCS } = await load('apps/web/src/entities/policy-doc/model.ts');
+  const row = readFileSync(new URL('docs/planning/03-policies-glossary.md', ROOT), 'utf8').split('\n').find((l) => l.startsWith('| POL-004 |'));
+  const canon = (re) => {
+    const m = re.exec(row);
+    assert.ok(m, `정본 POL-004에서 ${re}를 찾지 못했다`);
+    return m[1].replace(/\.$/, '');
+  };
+  const shuffle = canon(/사전 셔플 공연 문구는 "([^"]+)"/);
+  const fifo = `${canon(/동시 도착 구간 배치 규칙을 밝힌다\(예시: "([^"]+)"/)}. ${canon(/"(오픈 직후 약 20초 안에[^"]+)"/)}`;
+  const terms = POLICY_DOCS.find((d) => d.slug === 'sale-terms').sections.find((s) => s.id === 'st-1').blocks;
+  const under = (title) => terms[terms.findIndex((b) => b.kind === 'h3' && b.text === title) + 1].text;
+  for (const [mode, title, want] of [['PREQUEUE_SHUFFLE', '사전 셔플', shuffle], ['FIFO', '선착순', fifo]]) {
+    const places = { 원천: SORT_NOTICE[mode].body, 대기실: ORDERING_TEXT[mode].body.map((x) => x.replace(/\.$/, '')).join('. '), '판매 조건': under(title) };
+    for (const [place, text] of Object.entries(places)) assert.equal(text.replace(/\.$/, ''), want, `${title} ${place}`);
+  }
+  assert.doesNotMatch(shuffle + SORT_NOTICE.PREQUEUE_SHUFFLE.title, /선착순/);
+});
+
 /** 옛 하이브리드 글: 두 말이 한 글로 이어진 것. 사이에 글 조각의 경계(따옴표·쉼표·줄바꿈)가 끼어도 본다 */
 const OLD_HYBRID = /오픈 시각에 무작위로 순번을 받습니다[^]{0,80}?그 뒤에 도착 순으로 섭니다/;
 /** 위저드의 사전 셔플 미리보기. 두 말이 함께 있지만 하이브리드 글이 아니라 바꾸지 않는다 */

@@ -262,6 +262,24 @@ function rulesFrom(srcRule, matches, withTraceId, suffix) {
   });
 }
 
+/** 원천 파일 없이 손으로 두는 호스트(웹 화면과 대기열 정적 파일, docs/infra.md §4.1) */
+const HAND_HOSTS = ['www', 'queue-files'];
+
+/** 계약 경로마다 받는 호스트가 있고, 그 호스트가 우리가 아는 것인가. 아니면 라우트 없이 지나가 운영에서 404가 된다 */
+function hostProblems(openapi, contractPaths, sources) {
+  const gateways = openapi['x-peaket-gateways']?.rules ?? [];
+  const hostOf = (url) => (URL.canParse(url ?? '') ? new URL(url).host : undefined);
+  const known = new Set([
+    ...Object.values(sources ?? {}).flatMap((routes) => (routes ?? []).flatMap((r) => r?.spec?.hostnames ?? [])),
+    ...[...gateways.map((r) => r?.server), ...(openapi.servers ?? []).map((s) => s?.url)].map(hostOf).filter(Boolean),
+  ]);
+  return contractPaths.flatMap((p) => {
+    const hosts = hostsOf(openapi, p);
+    if (hosts.length === 0) return [`계약 경로 ${p}를 받는 호스트가 없다(경로 servers도, 맞는 x-peaket-gateways 규칙도 없다)`];
+    return hosts.filter((h) => !known.has(h) && !HAND_HOSTS.includes(h.split('.')[0])).map((h) => `계약 경로 ${p}의 호스트 ${h}를 받는 게이트웨이가 없다`);
+  });
+}
+
 /**
  * openapi와 라우트 원천으로 생성 파일들을 만든다.
  * @param {{ openapi: Record<string, any>, sources: Record<string, Array<Record<string, any>>> }} input
@@ -280,6 +298,7 @@ export function generateRoutes(input) {
   const version = String(openapi.info?.version ?? '');
   const hash = createHash('sha256').update(canonicalJson(openapi)).digest('hex');
   for (const p of contractPaths) if (openapi.paths[p]?.trace) problems.push(`계약 경로 ${p}에 TRACE 작업이 있다(모든 게이트웨이가 TRACE를 405로 거절한다)`);
+  problems.push(...hostProblems(openapi, contractPaths, sources));
 
   for (const gw of Object.keys(sources ?? {}).sort(byText)) {
     const routes = sources[gw] ?? [];

@@ -40,7 +40,8 @@ function parseArgs(argv) {
 function idPattern(id) {
   const esc = id.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const body = /^[A-Z]+-[A-Z]*\d+$/.test(id) ? esc.replace('-', '-?') : esc;
-  return new RegExp(`(?<![A-Za-z0-9])${body}(?![0-9])(?!\\.[0-9])`);
+  // 앞에 다른 이름이 '-'로 붙은 것(W7-WIR-01의 WIR-01)도 다른 ID다
+  return new RegExp(`(?<![A-Za-z0-9]|[A-Za-z0-9]-)${body}(?![0-9])(?!\\.[0-9])`);
 }
 
 /** ID마다 통과·실패·건너뜀·시험 없음 줄을 찍는다. 통과한 시험이 없는 ID가 있으면 1, 모두 통과하면 0을 돌려준다. */

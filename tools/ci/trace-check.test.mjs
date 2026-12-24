@@ -42,6 +42,13 @@ test('통과한 시험이 없는 ID가 있으면 실패하고 그 ID를 적는�
   assert.match(r.out, /J-T24 시험 없음/);
 });
 
+test('앞에 다른 이름이 붙은 더 긴 ID는 그 ID로 세지 않는다(W7-WIR-01은 WIR-01이 아니다)', () => {
+  const r = run(['--ids', 'WIR-01'], { 'a.json': vitest([['W7-WIR-01 다른 리뷰의 같은 번호', 'passed']]) });
+  assert.equal(r.status, 1, r.out);
+  assert.match(r.out, /WIR-01 시험 없음/);
+  assert.equal(run(['--ids', 'WIR-01'], { 'a.json': vitest([['(WIR-01) 배선', 'passed']]) }).status, 0);
+});
+
 test('실패하거나 건너뛴 시험만 있으면 통과로 세지 않는다', () => {
   const r = run(['--ids', 'S-T2,FE-T7'], {
     'a.json': vitest([
