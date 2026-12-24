@@ -1,6 +1,6 @@
 // BAT-087 데모 무대의 객체·값(로컬 kind). 클러스터를 부르지 않는 순수 함수다(시험: demo-objects.test.mjs).
 // - 워크로드: 서비스 5(새 이미지) + bundle·ops-svc·pg-simulator(기존 이미지) + 앱 5 + mock-idv·mock-oidc
-// - 저장소: PostgreSQL 하나(purchase)에 논리 DB 셋, Valkey 하나(대기열·좌석·세션), Kafka 토픽 여섯
+// - 저장소: PostgreSQL 하나(purchase)에 논리 DB 셋, Valkey 하나(대기열·좌석·세션), Kafka 토픽(v1-objects.mjs의 목록)
 // - 게이트웨이: deploy/gateways의 실제 HTTPRoute·ReferenceGrant를 그대로 올리고, 데모에만 필요한 것(앱 리스너·대기실 라우트·
 //   포트 붙은 출처·bundle이 사는 purchase 네임스페이스로의 backendRef)만 더한다. 대역 백엔드(gateway-echo)는 쓰지 않는다
 // - 로컬 데모의 PEAKET_ENV는 local이다(demo가 아니다). 합본은 local·ci에서만 시작한다(감독 결정 2026-11-20)

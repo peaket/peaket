@@ -1098,3 +1098,46 @@ describe('W9-fix1 잡기 늘리기·멈춤 합치기·그 밖 실패 알림 [Pos
     expect(notices).toHaveLength(1);
   }, 60_000);
 });
+
+describe('여러 회차의 일괄 환불을 고르는 SQL [PostgreSQL]', () => {
+  const requestOf = (kind: 'CANCEL' | 'POSTPONE', status: string, over: Partial<EventCancellationRequest> = {}): EventCancellationRequest =>
+    ({ requestId: randomUUID(), eventId: randomUUID(), kind, status, targetOrders: 0, refundTotal: 0, compensationTargets: 0, compensationTotal: 0, progress: { total: 0, done: 0, failed: 0, notApplied: 0, perPg: [] }, ruledBy: 'commander-1', confirmedBy: 'operator-2', createdAtMs: NOW, updatedAtMs: NOW, ...over }) as EventCancellationRequest;
+
+  test('R-T9 진행 중 요청을 요청 ID 차례로 나눠 읽고, 이어 읽기로 빠짐·겹침 없이 끝까지 간다', async () => {
+    const store = new DrizzleEventRefundStore(db);
+    const active = [requestOf('CANCEL', 'RUNNING'), requestOf('CANCEL', 'PAUSED'), requestOf('POSTPONE', 'REFUND_WINDOW', { refundWindowClosesAtMs: NOW + DAY }), requestOf('CANCEL', 'RUNNING')];
+    const ended = [requestOf('CANCEL', 'COMPLETED'), requestOf('CANCEL', 'REJECTED')];
+    for (const r of [...active, ...ended]) await store.create(r, []);
+    const seen: string[] = [];
+    for (let after: string | undefined; ; ) {
+      const page = await store.activeRequests(2, after);
+      seen.push(...page.map((r) => r.requestId));
+      if (page.length < 2) break;
+      // 이어 읽기가 안 되면 같은 쪽을 끝없이 읽는다
+      expect(seen.length).toBeLessThan(500);
+      after = page.at(-1)!.requestId;
+    }
+    expect(seen).toEqual([...seen].sort());
+    expect(new Set(seen).size).toBe(seen.length);
+    for (const r of active) expect(seen).toContain(r.requestId);
+    for (const r of ended) expect(seen).not.toContain(r.requestId);
+  });
+
+  test('R-T9 창 닫기는 기한이 지났고 닫을 것이 남은 연기 요청만 고른다: 창이 열려 있거나 신청하지 않은 항목이 남은 것', async () => {
+    const store = new DrizzleEventRefundStore(db);
+    const past = { refundWindowClosesAtMs: NOW - DAY };
+    const withItem = async (r: EventCancellationRequest, item: Partial<EventRefundItem>) => {
+      const seeded = await seedOrder({ eventId: r.eventId, accountId: randomUUID(), amount: 10_000, pg: 'TOSS' });
+      await store.create(r, [{ requestId: r.requestId, orderId: seeded.orderId, ticketId: seeded.ticketId, cancellationId: eventRefundCancellationId(r.requestId, seeded.ticketId), pg: 'TOSS', status: 'PENDING', attempts: 0, ...item } as EventRefundItem]);
+      return r.requestId;
+    };
+    const open = await withItem(requestOf('POSTPONE', 'REFUND_WINDOW', past), {});
+    const leftover = await withItem(requestOf('POSTPONE', 'RUNNING', past), {});
+    const closed = await withItem(requestOf('POSTPONE', 'RUNNING', past), { appliedAtMs: NOW - 2 * DAY });
+    const notYet = await withItem(requestOf('POSTPONE', 'REFUND_WINDOW', { refundWindowClosesAtMs: NOW + DAY }), {});
+    const due = (await store.dueWindowClosures(NOW, 100)).map((r) => r.requestId);
+    expect(due).toEqual(expect.arrayContaining([open, leftover]));
+    expect(due).not.toContain(closed);
+    expect(due).not.toContain(notYet);
+  });
+});
