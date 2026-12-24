@@ -4,7 +4,7 @@
 // - 결제·환불·배상이 끝나지 않은 주문은 옮기지도 지우지도 않고, 분쟁·수사 표시(retention.order_hold)가 있으면 지우지 않는다.
 // 서비스 역할(purchase_app)로 돈다. 정비 역할에는 이름·연락처를 열지 않는다(db/roles.sql).
 import { type Clock, type Database, type DbTransaction, deleteInBatches, eraseAndRecord, type MaintenanceTask, uuidLowerBound } from '@peaket/platform';
-import { sql } from 'drizzle-orm';
+import { type SQL, sql } from 'drizzle-orm';
 import type { WithdrawnAccounts } from '../../domain/ports.js';
 
 /** 한 트랜잭션에서 다루는 주문 수 1,000 [가정] */
@@ -39,14 +39,15 @@ export class DrizzleOrderBuyerRetention implements WithdrawnAccounts {
   /** 탈퇴 회원의 주문 한 묶음을 옮기고 옮긴 수를 돌려준다 */
   separateBatch(limit: number): Promise<number> {
     return this.database.transaction(async (tx) => {
-      const ids = idsOf(
+      const found = idsOf(
         await tx.execute(sql`
           select o.id::text as id from purchase_order o
           where (o.account_id in (select account_id from retention.withdrawn_account)
               or o.account_id in (select m.absorbed_account_id from merged_account m join retention.withdrawn_account w on w.account_id = m.representative_account_id))
             and ${HAS_BUYER} and not ${OPEN_ORDER}
-          order by o.id limit ${limit} for update of o skip locked`),
+          order by o.id limit ${limit}`),
       );
+      const ids = await this.#lock(tx, found, sql`${HAS_BUYER} and not ${OPEN_ORDER}`);
       if (ids.length > 0) await eraseAndRecord(tx, this.clock, { service: 'purchase-svc', target: 'order-buyer-separate', basis: 'WITHDRAWAL', refs: ids, erasedAt: this.clock.now() });
       return ids.length;
     });
@@ -66,7 +67,7 @@ export class DrizzleOrderBuyerRetention implements WithdrawnAccounts {
   /** 기한이 지난 주문 한 묶음의 이름·연락처를 지우고 지운 주문 수를 돌려준다 */
   purgeBatch(limit: number): Promise<number> {
     return this.database.transaction(async (tx) => {
-      const ids = await this.#lockDue(tx, await this.#dueIds(tx, limit));
+      const ids = await this.#lock(tx, await this.#dueIds(tx, limit), this.#due());
       if (ids.length > 0) await eraseAndRecord(tx, this.clock, { service: 'purchase-svc', target: 'order-buyer', basis: 'RETENTION_EXPIRED', refs: ids, erasedAt: this.clock.now() });
       return ids.length;
     });
@@ -89,14 +90,14 @@ export class DrizzleOrderBuyerRetention implements WithdrawnAccounts {
   }
 
   /** 잠근 뒤 조건을 다시 본다: 고르는 사이에 표시가 붙거나 환불이 시작된 주문은 지우지 않는다 */
-  async #lockDue(tx: DbTransaction, ids: string[]): Promise<string[]> {
+  async #lock(tx: DbTransaction, ids: string[], still: SQL): Promise<string[]> {
     if (ids.length === 0) return [];
     const locked = idsOf(await tx.execute(sql`select o.id::text as id from purchase_order o where o.id = any(${sql.param(ids)}::uuid[]) for update of o skip locked`));
     if (locked.length === 0) return [];
-    return idsOf(await tx.execute(sql`select o.id::text as id from purchase_order o where o.id = any(${sql.param(locked)}::uuid[]) and ${this.#due()}`));
+    return idsOf(await tx.execute(sql`select o.id::text as id from purchase_order o where o.id = any(${sql.param(locked)}::uuid[]) and ${still}`));
   }
 
-  #due() {
+  #due(): SQL {
     const now = sql`${this.#at()}::timestamptz`;
     const passed = (at: ReturnType<typeof sql>) => sql`(${at} at time zone 'UTC' + make_interval(years => ${ORDER_BUYER_YEARS}::int)) at time zone 'UTC' <= ${now}`;
     return sql`(${passed(sql`o.created_at`)}

@@ -48,10 +48,16 @@ GRANT USAGE ON SEQUENCE "outbox_seq" TO "purchase_app";
 -- 보존 전용 스키마: 앱은 넣고 기한 뒤 지우기만 한다. 옮긴 이름·연락처는 읽지 못한다(docs/data.md §6).
 -- 수사기관 자료 추출만 그 트랜잭션에서 읽는 역할로 바꾼다(SET LOCAL ROLE). 물려받지 않으므로 다른 질의는 읽지 못한다.
 GRANT USAGE ON SCHEMA "retention" TO "purchase_app";
-GRANT SELECT ("order_id", "delete_at"), INSERT, DELETE ON "retention"."order_buyer" TO "purchase_app";
+GRANT SELECT ("order_id", "delete_at"), INSERT, DELETE ON "retention"."order_buyer" TO "purchase_app"; -- 까닭: 넣기·지우기 문장은 packages/platform/src/erasure.ts의 order-buyer 대상에 있다
 GRANT SELECT, INSERT, DELETE ON "retention"."withdrawn_account" TO "purchase_app";
 GRANT SELECT ON "retention"."order_hold" TO "purchase_app";
-GRANT "purchase_retention_reader" TO "purchase_app" WITH INHERIT FALSE, SET TRUE;
+-- 앱 역할이 표 주인인 데모는 주인이라 이미 읽을 수 있다. 읽는 역할을 만든 이가 아니면 줄 수 없으므로 그때만 건너뛴다.
+DO $$ BEGIN
+  GRANT "purchase_retention_reader" TO "purchase_app" WITH INHERIT FALSE, SET TRUE;
+EXCEPTION WHEN insufficient_privilege THEN
+  IF NOT pg_has_role('purchase_app', (SELECT relowner FROM pg_class WHERE oid = 'public.outbox'::regclass), 'USAGE') THEN RAISE; END IF;
+  RAISE NOTICE '보존 읽기 역할 주기를 건너뛴다: %', SQLERRM;
+END $$;
 
 GRANT SELECT ON outbox TO "purchase_outbox_relay";
 GRANT UPDATE (sent_at) ON outbox TO "purchase_outbox_relay";

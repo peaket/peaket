@@ -98,7 +98,7 @@ async function seedPerson(accountId: string, email: string): Promise<void> {
     await seedRow(c, 'merch_order_item', { order_id: orderId, status: 'DELIVERED', fulfillment: 'DELIVERY', shipped_at: ago(years * 366 - 1), delivered_at: ago(years * 366 - 2), statement_id: randomUUID() });
     await seedRow(c, 'appeal', { account_id: accountId, body: `${email} 소명`, status: 'DECIDED', decided_at: ago(years * 366) });
   }
-  await seedRow(c, 'fraud_appeal_notice', { account_id: accountId, purge_after: ago(1) });
+  await seedRow(c, 'fraud_appeal_notice', { account_id: accountId, purge_after: ago(accountId === GONE ? 1 : -1) });
   for (const years of [1, 6]) {
     const at = ago(years * 366);
     const orderId = uuidv7(fakeClock({ now: at.getTime() }));
@@ -228,7 +228,7 @@ describe('V-T32 파기 기록과 다시 지우기(실제 DB)', () => {
     await expect(run.execute('identity-svc', RESTORED_TO, { plan, requestedBy: one, approvedBy: '' })).rejects.toThrow(ErasureRefused);
     await expect(run.execute('identity-svc', RESTORED_TO, { plan: '0'.repeat(64), ...APPROVED })).rejects.toThrow(/미리 보기부터/);
     await expect(run.execute('core-svc', RESTORED_TO, { plan, ...APPROVED })).rejects.toThrow(/의 것이 아니다/);
-    await expect(run.preview('purchase-svc', RESTORED_TO)).rejects.toThrow(RangeError);
+    await expect(run.preview('trust-svc', RESTORED_TO)).rejects.toThrow(RangeError);
     await expect(run.preview('identity-svc', new Date(NOW + DAY).toISOString())).rejects.toThrow(/지난 시각/);
     expect(await contentOf(restored['identity-svc'], 'identity-svc')).toEqual(before);
     expect((await ops.pool.query('select 1 from erasure_reapply_run')).rowCount).toBe(0);

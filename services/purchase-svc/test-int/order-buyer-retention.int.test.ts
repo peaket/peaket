@@ -75,12 +75,14 @@ describe('V-T32 ⑩ 예매자 정보 5년 뒤 파기', () => {
     const statuses = ['CREATED', 'AUTHENTICATED', 'ACCEPTED', 'RESERVED', 'AWAITING_DEPOSIT', 'APPROVED', 'UNKNOWN'];
     const open: string[] = [];
     for (const status of statuses) open.push(await order({ status }));
+    const cancellation = randomUUID();
+    await seedRow(owner, 'event_cancellation_request', { id: cancellation });
     const guards: [string, Record<string, unknown>][] = [
       ['order_cancellation', { status: 'REFUND_PENDING' }],
       ['order_compensation', { status: 'FAILED' }],
       ['approval_refund', { status: 'REQUESTED' }],
-      ['event_refund_item', { status: 'UNKNOWN' }],
-      ['compensation', { status: 'ACCOUNT_PENDING' }],
+      ['event_refund_item', { status: 'UNKNOWN', request_id: cancellation }],
+      ['compensation', { status: 'ACCOUNT_PENDING', event_cancellation_request_id: cancellation }],
       ['retention.order_hold', { reason: 'DISPUTE' }],
       ['retention.order_hold', { reason: 'INVESTIGATION' }],
     ];
