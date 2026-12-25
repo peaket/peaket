@@ -687,7 +687,7 @@ export class Reviews {
 
   /** 같은 키의 처음 결과 참조. 다른 지문이면 422, 처음 요청(또는 24시간이 지난 키)이면 undefined */
   /**
-   * 쓰거나 고친 후기에 지금의 평균과 개수를 붙인다(openapi ReviewWritten). 후기는 이미 저장됐으므로 셈하지 못해도 쓰기를 실패로 답하지 않고 빼고 준다
+   * 쓰거나 고친 후기에 지금의 평균과 개수를 붙인다(openapi Review.summary). 후기는 이미 저장됐으므로 셈하지 못해도 쓰기를 실패로 답하지 않고 빼고 준다
    */
   async withTotals(view: ReviewView): Promise<WrittenReview> {
     try {

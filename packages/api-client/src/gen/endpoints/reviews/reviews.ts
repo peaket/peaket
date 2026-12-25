@@ -41,7 +41,6 @@ import type {
   ReviewPage,
   ReviewSummary,
   ReviewWrite,
-  ReviewWritten,
   ServiceUnavailableResponse,
   TooManyRequestsResponse,
   UnauthorizedResponse
@@ -204,7 +203,7 @@ export function useListEventReviews<TData = Awaited<ReturnType<typeof listEventR
 
 
 export type createEventReviewResponse201 = {
-  data: ReviewWritten
+  data: Review
   status: 201
 }
 
@@ -677,7 +676,7 @@ export function useGetReview<TData = Awaited<ReturnType<typeof getReview>>, TErr
 
 
 export type updateReviewResponse200 = {
-  data: ReviewWritten
+  data: Review
   status: 200
 }
 

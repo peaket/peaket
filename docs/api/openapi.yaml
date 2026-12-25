@@ -2842,14 +2842,8 @@ components:
         hiddenReason: { type: string, enum: [NOTICE, SAME_CONTENT, SAME_AUTHOR, FILMING_HOLD, RIGHTS_TEMP, POLICY], description: "가린 까닭. 내 가려진 글 목록(GET /v1/reviews?status=HIDDEN)에만 싣는다. NOTICE 관계 기관의 통보, SAME_CONTENT 통보받은 글과 같은 내용, SAME_AUTHOR 통보받은 글쓴이가 같은 공연에 쓴 다른 글, FILMING_HOLD 불법 촬영물 신고 확인 중, RIGHTS_TEMP 권리 침해 신고로 임시조치, POLICY 운영정책(2026-12-25, ADR-0591)" }
         productionTitle: { type: string, description: "공연 이름. 내 가려진 글 목록에만 싣는다(2026-12-25, ADR-0591)" }
         permalink: { type: string, description: "이 후기를 가리키는 같은 출처 주소(신고 모달의 신고기관 바로가기 때 복사, FR-016·FR-070). 형식은 docs/design/d5 SCR-016" }
+        summary: { type: object, required: [averageRating, count], description: "이 공연의 모든 회차 후기의 평균 별점과 후기 수(ReviewSummary와 같은 셈). 후기를 쓰거나 고친 답(201·200)에만 싣는다. 요약(GET /v1/events/{eventId}/review-summary)은 브라우저와 CDN이 60초 들고 있어, 쓴 사람의 화면이 바로 고칠 수 있게 지금 값을 함께 준다. 셈하지 못하면 싣지 않는다(2026-12-25, ADR-0600)", properties: { averageRating: { type: [number, 'null'], description: "소수 첫째 자리. 후기가 없으면 null" }, count: { type: integer } } }
     ReviewPage: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/Review' } }, nextCursor: { type: [string, 'null'] } } }
-    ReviewWritten:
-      description: "후기를 쓰거나 고친 답. 후기 요약(GET /v1/events/{eventId}/review-summary)은 브라우저와 CDN이 60초 들고 있어 쓴 직후 다시 물으면 옛 값이 온다. 쓴 사람의 화면이 요약을 바로 고칠 수 있게 지금 값을 함께 준다(2026-12-25, ADR-0600)"
-      allOf:
-        - { $ref: '#/components/schemas/Review' }
-        - type: object
-          properties:
-            summary: { type: object, required: [averageRating, count], description: "이 공연의 모든 회차 후기의 평균 별점과 후기 수(ReviewSummary와 같은 셈). 셈하지 못하면 싣지 않는다", properties: { averageRating: { type: [number, 'null'], description: "소수 첫째 자리. 후기가 없으면 null" }, count: { type: integer } } }
     ReviewSummary:
       type: object
       description: "공연 상세 후기 섹션(그 공연의 모든 회차 후기의 평균 별점, 후기 수, 최근 후기 2개, ADR-0093). 개인 값 없음"
@@ -6065,7 +6059,7 @@ paths:
       security: [{ fanCookie: [] }]
       parameters: [{ $ref: '#/components/parameters/EventId' }, { $ref: '#/components/parameters/IdempotencyKey' }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ReviewWrite' } } } }
-      responses: { '201': { description: "게시(Location: /v1/reviews/{reviewId})", headers: { Location: { $ref: '#/components/headers/Location' } }, content: { application/json: { schema: { $ref: '#/components/schemas/ReviewWritten' } } } }, '401': { $ref: '#/components/responses/Unauthorized', description: "로그인 필요" }, '403': { $ref: '#/components/responses/Problem', description: "쓰기 자격 없음. type은 review-not-ended(공연 종료 예정 시각 전), review-not-purchaser(이 회차 결제자가 아니거나 티켓이 모두 취소·환불·무효, 양도받은 보유자 포함), review-event-cancelled(취소된 회차)" }, '409': { $ref: '#/components/responses/Problem', description: "review-already-written: 이 계정은 이 회차에 이미 후기를 씀(수정으로 안내, myReviewId)" }, '422': { $ref: '#/components/responses/Problem', description: "별점 1~5 밖, 본문 10~1,000자 [가정] 밖, 금칙어, 사진 3장 [가정] 초과·남의 사진·READY가 아닌 사진·사진 설명 100자 [가정] 초과" }, '503': { $ref: '#/components/responses/ServiceUnavailable', description: "후기 기능 꺼짐(명령 9)" } }
+      responses: { '201': { description: "게시(Location: /v1/reviews/{reviewId})", headers: { Location: { $ref: '#/components/headers/Location' } }, content: { application/json: { schema: { $ref: '#/components/schemas/Review' } } } }, '401': { $ref: '#/components/responses/Unauthorized', description: "로그인 필요" }, '403': { $ref: '#/components/responses/Problem', description: "쓰기 자격 없음. type은 review-not-ended(공연 종료 예정 시각 전), review-not-purchaser(이 회차 결제자가 아니거나 티켓이 모두 취소·환불·무효, 양도받은 보유자 포함), review-event-cancelled(취소된 회차)" }, '409': { $ref: '#/components/responses/Problem', description: "review-already-written: 이 계정은 이 회차에 이미 후기를 씀(수정으로 안내, myReviewId)" }, '422': { $ref: '#/components/responses/Problem', description: "별점 1~5 밖, 본문 10~1,000자 [가정] 밖, 금칙어, 사진 3장 [가정] 초과·남의 사진·READY가 아닌 사진·사진 설명 100자 [가정] 초과" }, '503': { $ref: '#/components/responses/ServiceUnavailable', description: "후기 기능 꺼짐(명령 9)" } }
   /v1/events/{eventId}/review-summary:
     get:
       operationId: getEventReviewSummary
@@ -6124,7 +6118,7 @@ paths:
       security: [{ fanCookie: [] }]
       parameters: [{ name: reviewId, in: path, required: true, schema: { type: string } }]
       requestBody: { required: true, content: { application/json: { schema: { $ref: '#/components/schemas/ReviewWrite' } } } }
-      responses: { '200': { description: 고침, content: { application/json: { schema: { $ref: '#/components/schemas/ReviewWritten' } } } }, '403': { $ref: '#/components/responses/Problem', description: "작성자가 아님" }, '409': { $ref: '#/components/responses/Problem', description: "통보로 숨긴 후기" }, '422': { $ref: '#/components/responses/Problem', description: "별점·길이·금칙어" } }
+      responses: { '200': { description: 고침, content: { application/json: { schema: { $ref: '#/components/schemas/Review' } } } }, '403': { $ref: '#/components/responses/Problem', description: "작성자가 아님" }, '409': { $ref: '#/components/responses/Problem', description: "통보로 숨긴 후기" }, '422': { $ref: '#/components/responses/Problem', description: "별점·길이·금칙어" } }
     delete:
       operationId: deleteReview
       tags: [reviews]

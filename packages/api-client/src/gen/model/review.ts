@@ -13,6 +13,7 @@ import type { ReviewHiddenReason } from './reviewHiddenReason';
 import type { ReviewImage } from './reviewImage';
 import type { ReviewNotice } from './reviewNotice';
 import type { ReviewStatus } from './reviewStatus';
+import type { ReviewSummaryProperty } from './reviewSummaryProperty';
 
 /**
  * 관람 후기(소유자 결정 2026-10-14, ADR-0063). 작성자는 닉네임 첫 글자와 '**', 관람 회차 일시만 싣고 이메일·전화번호·실명·계정 ID는 싣지 않는다. 본인 후기는 mine으로만 알린다(추천 적용 2026-10-14, ADR-0063)
@@ -53,4 +54,6 @@ export interface Review {
   productionTitle?: string;
   /** 이 후기를 가리키는 같은 출처 주소(신고 모달의 신고기관 바로가기 때 복사, FR-016·FR-070). 형식은 docs/design/d5 SCR-016 */
   permalink?: string;
+  /** 이 공연의 모든 회차 후기의 평균 별점과 후기 수(ReviewSummary와 같은 셈). 후기를 쓰거나 고친 답(201·200)에만 싣는다. 요약(GET /v1/events/{eventId}/review-summary)은 브라우저와 CDN이 60초 들고 있어, 쓴 사람의 화면이 바로 고칠 수 있게 지금 값을 함께 준다. 셈하지 못하면 싣지 않는다(2026-12-25, ADR-0600) */
+  summary?: ReviewSummaryProperty;
 }

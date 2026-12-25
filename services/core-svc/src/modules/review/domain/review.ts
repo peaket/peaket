@@ -177,7 +177,7 @@ export interface ReviewTotals {
   readonly count: number;
 }
 
-/** 쓰거나 고친 후기의 답(openapi ReviewWritten) */
+/** 쓰거나 고친 후기의 답(openapi Review.summary) */
 export interface WrittenReview extends ReviewView {
   readonly summary?: ReviewTotals;
 }

@@ -11,9 +11,9 @@
  */
 
 /**
- * 이 공연의 모든 회차 후기의 평균 별점과 후기 수(ReviewSummary와 같은 셈). 셈하지 못하면 싣지 않는다
+ * 이 공연의 모든 회차 후기의 평균 별점과 후기 수(ReviewSummary와 같은 셈). 후기를 쓰거나 고친 답(201·200)에만 싣는다. 요약(GET /v1/events/{eventId}/review-summary)은 브라우저와 CDN이 60초 들고 있어, 쓴 사람의 화면이 바로 고칠 수 있게 지금 값을 함께 준다. 셈하지 못하면 싣지 않는다(2026-12-25, ADR-0600)
  */
-export type ReviewWrittenSummary = {
+export type ReviewSummaryProperty = {
   /**
      * 소수 첫째 자리. 후기가 없으면 null
      * @nullable

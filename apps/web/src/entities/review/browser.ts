@@ -11,7 +11,7 @@ import {
   listEventReviews,
   listReviews,
 } from '@peaket/api-client/endpoints/reviews';
-import type { Review, ReviewPage, ReviewSummary, ReviewWritten } from '@peaket/api-client/model';
+import type { Review, ReviewPage, ReviewSummary } from '@peaket/api-client/model';
 import { infiniteQueryOptions, queryOptions, type InfiniteData, type Query, type QueryClient } from '@tanstack/react-query';
 import { readFan } from '@/shared/api';
 import { webQueryClient } from '@/shared/api/query-client';
@@ -96,7 +96,7 @@ const inSummary = (review: Review): Review => ({ ...review, mine: false, reporte
  * 고친 때부터 60초(FRESHNESS.publicContent)는 다시 묻지 않고, 그 뒤에는 새 값이 온다. 가던 요청은 옛 값으로 덮지 않게 먼저 끊는다.
  * totals는 쓰기의 답에 있는 지금의 평균과 개수다. 답에 없으면(지우기) 그대로 둔다
  */
-async function patchSummaries(client: QueryClient, queries: readonly Query[], change: (recent: Review[]) => Review[], totals?: ReviewWritten['summary']): Promise<void> {
+async function patchSummaries(client: QueryClient, queries: readonly Query[], change: (recent: Review[]) => Review[], totals?: Review['summary']): Promise<void> {
   await Promise.all(
     queries.map(async ({ queryKey, state }) => {
       if (state.data === undefined) return;
@@ -114,7 +114,7 @@ function summariesOf(client: QueryClient, eventIds: readonly string[]): Query[] 
 }
 
 /** 내 후기를 썼다. created는 서버의 답이고, eventIds는 같은 공연의 회차들이다 */
-export async function reviewCreated(client: QueryClient, { summary, ...created }: ReviewWritten, eventIds: readonly string[]): Promise<void> {
+export async function reviewCreated(client: QueryClient, { summary, ...created }: Review, eventIds: readonly string[]): Promise<void> {
   // 바로 숨겨진 후기(통보한 글과 같은 내용)는 남에게 보이는 요약에 넣지 않는다
   const added = created.status === 'HIDDEN' ? [] : [inSummary(created)];
   await patchSummaries(client, summariesOf(client, eventIds), (recent) => [...added, ...recent.filter((r) => r.reviewId !== created.reviewId)].slice(0, RECENT_MAX), summary);
@@ -122,7 +122,7 @@ export async function reviewCreated(client: QueryClient, { summary, ...created }
 }
 
 /** 내 후기를 고쳤다. updated는 서버의 답이고, eventIds는 같은 공연의 회차들이다. 바로 숨겨졌으면 요약에서 뺀다 */
-export async function reviewUpdated(client: QueryClient, { summary, ...updated }: ReviewWritten, eventIds: readonly string[]): Promise<void> {
+export async function reviewUpdated(client: QueryClient, { summary, ...updated }: Review, eventIds: readonly string[]): Promise<void> {
   const replaced = updated.status === 'HIDDEN' ? [] : [inSummary(updated)];
   await patchSummaries(client, summariesOf(client, eventIds), (recent) => recent.flatMap((r) => (r.reviewId === updated.reviewId ? replaced : [r])), summary);
   await invalidateLists(client);

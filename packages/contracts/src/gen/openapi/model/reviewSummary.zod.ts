@@ -45,7 +45,11 @@ export const ReviewSummary = zod.object({
   "noticeUntil": zod.iso.datetime({"offset":true}).optional().describe('RIGHTS_TEMP의 끝 시각(30일 이내)'),
   "hiddenReason": zod.enum(['NOTICE', 'SAME_CONTENT', 'SAME_AUTHOR', 'FILMING_HOLD', 'RIGHTS_TEMP', 'POLICY']).optional().describe('가린 까닭. 내 가려진 글 목록(GET /v1/reviews?status=HIDDEN)에만 싣는다. NOTICE 관계 기관의 통보, SAME_CONTENT 통보받은 글과 같은 내용, SAME_AUTHOR 통보받은 글쓴이가 같은 공연에 쓴 다른 글, FILMING_HOLD 불법 촬영물 신고 확인 중, RIGHTS_TEMP 권리 침해 신고로 임시조치, POLICY 운영정책(2026-12-25, ADR-0591)'),
   "productionTitle": zod.string().optional().describe('공연 이름. 내 가려진 글 목록에만 싣는다(2026-12-25, ADR-0591)'),
-  "permalink": zod.string().optional().describe('이 후기를 가리키는 같은 출처 주소(신고 모달의 신고기관 바로가기 때 복사, FR-016·FR-070). 형식은 docs/design/d5 SCR-016')
+  "permalink": zod.string().optional().describe('이 후기를 가리키는 같은 출처 주소(신고 모달의 신고기관 바로가기 때 복사, FR-016·FR-070). 형식은 docs/design/d5 SCR-016'),
+  "summary": zod.object({
+  "averageRating": zod.number().nullable().describe('소수 첫째 자리. 후기가 없으면 null'),
+  "count": zod.int()
+}).optional().describe('이 공연의 모든 회차 후기의 평균 별점과 후기 수(ReviewSummary와 같은 셈). 후기를 쓰거나 고친 답(201·200)에만 싣는다. 요약(GET /v1/events/{eventId}/review-summary)은 브라우저와 CDN이 60초 들고 있어, 쓴 사람의 화면이 바로 고칠 수 있게 지금 값을 함께 준다. 셈하지 못하면 싣지 않는다(2026-12-25, ADR-0600)')
 }).describe('관람 후기(소유자 결정 2026-10-14, ADR-0063). 작성자는 닉네임 첫 글자와 \'**\', 관람 회차 일시만 싣고 이메일·전화번호·실명·계정 ID는 싣지 않는다. 본인 후기는 mine으로만 알린다(추천 적용 2026-10-14, ADR-0063)')).max(reviewSummaryRecentMax).optional()
 }).describe('공연 상세 후기 섹션(그 공연의 모든 회차 후기의 평균 별점, 후기 수, 최근 후기 2개, ADR-0093). 개인 값 없음')
 
