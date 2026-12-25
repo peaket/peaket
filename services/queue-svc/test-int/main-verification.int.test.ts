@@ -115,12 +115,12 @@ test('queue-svc 시작 파일이 gRPC 포트·identity·trust 클라이언트를
 });
 
 test('queue-svc 시작 파일은 Kafka 브로커가 없는 ci에서도 뜨고 이의 접수만 503·Retry-After이며 publish_failed를 센다', async () => {
-  const { eventId } = await verifying();
+  const { eventId, ticket } = await verifying();
   const r = await fetch(`http://127.0.0.1:${appPort}/v1/queues/${eventId}/verification`, { method: 'POST', headers: fan, body: JSON.stringify({ appeal: '사람입니다' }) });
   expect(r.status).toBe(503);
   expect(Number(r.headers.get('retry-after'))).toBeGreaterThan(0);
   // 이의는 대기열 Redis에 먼저 둔다(다시 보내면 같은 이의 ID·eventKey로 낸다)
-  expect(await cmd(`q:appeal:{${PID}}:${eventId}`, ['HGET', `q:appeal:{${PID}}:${eventId}`, 'txt'])).toBe('사람입니다');
+  expect(await cmd(`q:appeal:{${PID}}:${eventId}:${ticket}`, ['HGET', `q:appeal:{${PID}}:${eventId}:${ticket}`, 'txt'])).toBe('사람입니다');
   const metrics = await (await fetch(`http://127.0.0.1:${managementPort}/metrics`)).text();
   expect(metrics).toContain('queue_verification_appeals_total{result="publish_failed"} 1');
 });

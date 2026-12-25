@@ -6,7 +6,7 @@ import { MemoryEventSchedules } from '../src/modules/entry/adapters/memory-entry
 import { parseHeld } from '../src/modules/entry/domain/queue.js';
 import { MemoryVerificationStore } from '../src/modules/verification/adapters/memory-verification-store.js';
 import { appealFits, entryRefOf, graphemeCount, parseVerify } from '../src/modules/verification/domain/verification.js';
-import { hashOf, type VerificationWorld, verificationCases } from './verification-cases.js';
+import { hashOf, hashOfDup, type VerificationWorld, verificationCases } from './verification-cases.js';
 
 verificationCases('메모리', async () => {
   const clock = fakeClock({ now: Date.parse('2026-11-10T03:00:00Z') });
@@ -26,8 +26,8 @@ verificationCases('메모리', async () => {
       db.servingLog.set(e, m);
     },
     setLobbyResult: async (h, seq, gen) => void db.lobbyResults.set(h, `${seq}:${gen}`),
-    appealRaw: async (pid, e) => {
-      const h = db.appeals.get(`${pid}|${e}`);
+    appealRaw: async (pid, e, hash) => {
+      const h = db.appeals.get(`${pid}|${e}|${hash ?? hashOfDup(db.dup.get(`${pid}|${e}`))}`);
       if (!h || clock.now() >= h.until) return {};
       return Object.fromEntries([...h.v].filter(([k]) => !['pc', 'pv', 'po'].includes(k)));
     },

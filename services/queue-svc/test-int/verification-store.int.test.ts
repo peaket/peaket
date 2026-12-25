@@ -10,7 +10,7 @@ import { SubmitAppeal } from '../src/modules/verification/application/submit-app
 import { SubmitVerification } from '../src/modules/verification/application/submit-verification.js';
 import { saleEndOf } from '../src/modules/entry/domain/queue.js';
 import { ACCOUNT, newEvent, openSchedule, PID } from '../test/support.js';
-import { hashOf, numberDup, recordingCases, recordingReverification, recordingRisk, recordingSignals, TEST_OPTIONS, type VerificationWorld, verificationCases } from '../test/verification-cases.js';
+import { hashOf, hashOfDup, numberDup, recordingCases, recordingReverification, recordingRisk, recordingSignals, TEST_OPTIONS, type VerificationWorld, verificationCases } from '../test/verification-cases.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
 
 let valkey: ValkeyContainer;
@@ -48,8 +48,9 @@ const valkeyWorld = async (): Promise<VerificationWorld> => {
     setServing: async (e, n) => void (await cmd(keys.serving(e), ['SET', keys.serving(e), String(n)])),
     setServingLog: async (e, sec, n) => void (await cmd(keys.servingLog(e), ['ZADD', keys.servingLog(e), String(n), String(sec)])),
     setLobbyResult: async (h, seq, gen) => void (await cmd(keys.lobbyResult(h), ['SET', keys.lobbyResult(h), `${seq}:${gen}`])),
-    appealRaw: async (pid, e) => {
-      const k = vk.appeal(pid, e);
+    appealRaw: async (pid, e, hash) => {
+      const dup = await cmd(keys.dup(pid, e), ['GET', keys.dup(pid, e)]);
+      const k = vk.appeal(pid, e, hash ?? hashOfDup(dup === null ? null : String(dup)) ?? 'none');
       // 응답은 칸·값을 번갈아 둔 배열이거나 객체다(연결 프로토콜에 따라)
       const raw = (await cmd(k, ['HGETALL', k])) as unknown;
       const pairs: [string, string][] = Array.isArray(raw)
@@ -82,9 +83,9 @@ test('B-T10 ① 이의 키·이의 ID 색인·건 ID 색인의 수명은 판매 
   if (r.kind !== 'RECEIVED') throw new Error('접수되지 않았다');
   const expireAt = saleEndOf(schedule) + TEST_OPTIONS.appealKeepAfterSaleEndMs;
   const at = async (k: string) => Number(await cmd(k, ['PEXPIRETIME', k]));
-  expect(await at(vk.appeal(PID, eventId))).toBe(expireAt);
+  expect(await at(vk.appeal(PID, eventId, ticket))).toBe(expireAt);
   expect(await at(vk.appealId(r.appealId))).toBe(expireAt);
-  expect(String(await cmd(vk.appealId(r.appealId), ['GET', vk.appealId(r.appealId)]))).toBe(`${eventId}:${PID}`);
+  expect(String(await cmd(vk.appealId(r.appealId), ['GET', vk.appealId(r.appealId)]))).toBe(`${eventId}:${PID}:${ticket}`);
   const caseId = `case-ttl-${eventId}`;
   await w.store.claimCase(caseId, r.appealId, expireAt);
   expect(await at(vk.appealCase(caseId))).toBe(expireAt);

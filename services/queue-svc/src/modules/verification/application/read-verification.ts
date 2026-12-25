@@ -39,8 +39,8 @@ export class ReadVerification {
     // 이 대기 참여의 이의(pid 키 전환 기간에는 옛 pid부터)
     let mine: StoredAppeal | null = null;
     for (const pid of personsOf(i)) {
-      const a = await this.store.readAppeal(pid, i.eventId);
-      if (a && a.fieldHash === entry.fieldHash) {
+      const a = await this.store.readAppeal({ pid, eventId: i.eventId, fieldHash: entry.fieldHash });
+      if (a) {
         mine = a;
         break;
       }

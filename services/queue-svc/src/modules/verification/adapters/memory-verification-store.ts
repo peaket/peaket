@@ -1,7 +1,7 @@
 // 시험용 추가 검증 저장소. Valkey의 Lua(verification-lua.ts)와 같은 규칙을 메모리로 둔다(같은 사례를 test/verification-cases.ts가 둘 다에 돈다).
 // 서버 시각은 주입한 시계다(Lua는 Redis TIME을 쓴다). 사람 키·회차 키는 진입·입장 메모리 저장소와 나누지 않는다(시험이 db를 직접 채운다).
 import type { Clock } from '@peaket/platform';
-import type { ResolveBegin, SettleOutcome, VerificationStore } from '../domain/ports.js';
+import type { AppealAt, ResolveBegin, SettleOutcome, VerificationStore } from '../domain/ports.js';
 import type { AppealDraft, AppealOutcome, ResolveResult, StoredAppeal } from '../domain/verification.js';
 
 interface Expiring<T> {
@@ -58,6 +58,8 @@ function appealOf(h: Map<string, string> | undefined): StoredAppeal | null {
     ...(applied ? { appliedOutcome: applied } : {}),
   };
 }
+
+const appealKey = (at: AppealAt) => `${who(at.pid, at.eventId)}|${at.fieldHash}`;
 
 export class MemoryVerificationStore implements VerificationStore {
   readonly db = new MemoryVerificationDb();
@@ -127,13 +129,8 @@ export class MemoryVerificationStore implements VerificationStore {
   }
 
   async openAppeal(pid: string, eventId: string, d: AppealDraft): Promise<{ created: boolean; appeal: StoredAppeal }> {
-    const key = who(pid, eventId);
+    const key = appealKey({ pid, eventId, fieldHash: d.fieldHash });
     let h = this.#live(this.db.appeals, key);
-    // 다른 대기 참여의 지난 이의는 새 대기 참여의 이의로 바꾼다
-    if (h && h.get('th') !== d.fieldHash) {
-      this.db.appeals.delete(key);
-      h = undefined;
-    }
     let created = false;
     if (!h?.has('id')) {
       h = new Map([
@@ -152,21 +149,21 @@ export class MemoryVerificationStore implements VerificationStore {
     return { created, appeal: appealOf(h)! };
   }
 
-  async readAppeal(pid: string, eventId: string): Promise<StoredAppeal | null> {
-    return appealOf(this.#live(this.db.appeals, who(pid, eventId)));
+  async readAppeal(at: AppealAt): Promise<StoredAppeal | null> {
+    return appealOf(this.#live(this.db.appeals, appealKey(at)));
   }
 
-  async indexAppeal(appealId: string, eventId: string, pid: string, expireAtMs: number): Promise<void> {
-    this.db.appealIds.set(appealId, { v: `${eventId}:${pid}`, until: expireAtMs });
+  async indexAppeal(appealId: string, at: AppealAt, expireAtMs: number): Promise<void> {
+    this.db.appealIds.set(appealId, { v: `${at.eventId}:${at.pid}:${at.fieldHash}`, until: expireAtMs });
   }
 
-  async findAppeal(appealId: string): Promise<{ eventId: string; pid: string } | null> {
-    const m = /^([A-Za-z0-9_-]{1,64}):([A-Za-z0-9_-]{1,64})$/.exec(this.#live(this.db.appealIds, appealId) ?? '');
-    return m ? { eventId: m[1]!, pid: m[2]! } : null;
+  async findAppeal(appealId: string): Promise<AppealAt | null> {
+    const m = /^([A-Za-z0-9_-]{1,64}):([A-Za-z0-9_-]{1,64}):([A-Za-z0-9_-]{1,64})$/.exec(this.#live(this.db.appealIds, appealId) ?? '');
+    return m ? { eventId: m[1]!, pid: m[2]!, fieldHash: m[3]! } : null;
   }
 
-  async markSent(pid: string, eventId: string, appealId: string): Promise<boolean> {
-    const h = this.#live(this.db.appeals, who(pid, eventId));
+  async markSent(at: AppealAt, appealId: string): Promise<boolean> {
+    const h = this.#live(this.db.appeals, appealKey(at));
     if (!h || h.get('id') !== appealId || h.has('sent')) return false;
     h.set('sent', '1');
     return true;
@@ -179,8 +176,8 @@ export class MemoryVerificationStore implements VerificationStore {
     return appealId;
   }
 
-  async beginResolve(pid: string, eventId: string, appealId: string, r: { caseId: string; version: number; outcome: string }): Promise<ResolveBegin> {
-    const h = this.#live(this.db.appeals, who(pid, eventId));
+  async beginResolve(at: AppealAt, appealId: string, r: { caseId: string; version: number; outcome: string }): Promise<ResolveBegin> {
+    const h = this.#live(this.db.appeals, appealKey(at));
     if (!h || h.get('id') !== appealId) return { kind: 'NOT_FOUND' };
     const cid = h.get('cid');
     if (cid !== undefined && cid !== r.caseId) return { kind: 'OTHER_CASE' };
@@ -190,8 +187,8 @@ export class MemoryVerificationStore implements VerificationStore {
     return { kind: 'PROCEED', retry };
   }
 
-  async commitResolve(pid: string, eventId: string, appealId: string, r: { caseId: string; version: number; outcome: string; result: ResolveResult }): Promise<void> {
-    const h = this.#live(this.db.appeals, who(pid, eventId));
+  async commitResolve(at: AppealAt, appealId: string, r: { caseId: string; version: number; outcome: string; result: ResolveResult }): Promise<void> {
+    const h = this.#live(this.db.appeals, appealKey(at));
     if (!h || h.get('id') !== appealId || r.version <= Number(h.get('cv') ?? '0')) return;
     h.set('cid', r.caseId).set('cv', String(r.version)).set('res', r.result);
     if (r.result === 'APPLIED') h.set('ap', r.outcome);

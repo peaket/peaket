@@ -259,7 +259,7 @@ describe('추가 검증 경로', () => {
       expect(typeOf(r)).toContain('identity-verification-required');
     }
     expect(store.db.verify.get(eventId)!.get(ticket)).toMatch(/^VERIFYING:/);
-    expect(store.db.appeals.has(`${PID}|${eventId}`)).toBe(false);
+    expect([...store.db.appeals.keys()].filter((k) => k.startsWith(`${PID}|${eventId}`))).toEqual([]);
   });
 
   test('[ASVS v5.0.0-2.2.1] 이의 글은 NFC 뒤 grapheme 1,000자까지이고 1,001자는 400이다', async () => {
@@ -269,7 +269,7 @@ describe('추가 검증 경로', () => {
     expect(over.statusCode).toBe(400);
     const nfd1001 = await post(eventId, { appeal: '한'.normalize('NFD').repeat(1_001) });
     expect(nfd1001.statusCode).toBe(400);
-    expect(store.db.appeals.has(`${PID}|${eventId}`)).toBe(false);
+    expect([...store.db.appeals.keys()].filter((k) => k.startsWith(`${PID}|${eventId}`))).toEqual([]);
     // 1,000 grapheme(이모지 1,000개 = UTF-16 4,000단위, 분해 한글 1,000자 = 3,000단위)은 받는다
     expect((await post(eventId, { appeal: '👍🏽'.repeat(1_000) })).statusCode).toBe(202);
     const other = await verifying();
@@ -285,7 +285,7 @@ describe('추가 검증 경로', () => {
       const r = await post(eventId, { appeal: `사람입니다${String.fromCodePoint(c)}` });
       expect(r.statusCode, c.toString(16)).toBe(400);
     }
-    expect(store.db.appeals.has(`${PID}|${eventId}`)).toBe(false);
+    expect([...store.db.appeals.keys()].filter((k) => k.startsWith(`${PID}|${eventId}`))).toEqual([]);
     const outside = [0x0001, 0x2029, 0x202f, 0x2065, 0x206a, 0x200a, 0x200e, 0xfefe, 0xff00].map((c) => String.fromCodePoint(c)).join('');
     expect((await post(eventId, { appeal: `바깥${outside}` })).statusCode).toBe(202);
   });
@@ -307,7 +307,7 @@ describe('추가 검증 경로', () => {
     const r = await svc.http.inject({ method: 'GET', url: `/v1/queues/${eventId}/verification?challengeToken=t&appeal=x`, headers: fan() });
     expect(r.statusCode).toBe(200);
     expect(store.db.verify.get(eventId)!.get(ticket)).toMatch(/^VERIFYING:/);
-    expect(store.db.appeals.has(`${PID}|${eventId}`)).toBe(false);
+    expect([...store.db.appeals.keys()].filter((k) => k.startsWith(`${PID}|${eventId}`))).toEqual([]);
     expect(risk.calls.length + reverification.calls.length).toBe(calls);
     for (const method of ['PUT', 'PATCH', 'DELETE'] as const) expect((await svc.http.inject({ method, url: `/v1/queues/${eventId}/verification`, headers: fan() })).statusCode).toBe(404);
   });

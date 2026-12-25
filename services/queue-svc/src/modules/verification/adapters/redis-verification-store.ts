@@ -3,7 +3,7 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { type HotRedis, redisScript } from '@peaket/platform';
 import { guard, keys, QUEUE_REDIS } from '../../entry/index.js';
-import type { ResolveBegin, SettleOutcome, VerificationStore } from '../domain/ports.js';
+import type { AppealAt, ResolveBegin, SettleOutcome, VerificationStore } from '../domain/ports.js';
 import type { AppealDraft, AppealOutcome, ResolveResult, StoredAppeal } from '../domain/verification.js';
 import { APPEAL_FIELDS, BEGIN_RESOLVE_LUA, CLAIM_CASE_LUA, COMMIT_RESOLVE_LUA, COUNT_SUBMIT_LUA, MARK_SENT_LUA, OPEN_APPEAL_LUA, SETTLE_VERIFY_LUA, TURN_OF_LUA, UNCOUNT_SUBMIT_LUA } from './verification-lua.js';
 
@@ -15,9 +15,9 @@ export const verificationKeys = {
   lobbyResult: keys.lobbyResult,
   /** 한 대기 참여의 challengeToken 제출 수(10분 [가정]) */
   vsub: (pid: string, e: string) => `q:vsub:{${pid}}:${e}`,
-  /** 이의 임시 보관(판매 종료 + 7일 [가정]) */
-  appeal: (pid: string, e: string) => `q:appeal:{${pid}}:${e}`,
-  /** 이의 ID → '{회차 ID}:{pid}' */
+  /** 이의 임시 보관. 대기 참여마다 하나다(판매 종료 + 7일 [가정]) */
+  appeal: (pid: string, e: string, fieldHash: string) => `q:appeal:{${pid}}:${e}:${fieldHash}`,
+  /** 이의 ID → '{회차 ID}:{pid}:{대기 참여의 해시}' */
   appealId: (appealId: string) => `q:appealid:{${appealId}}`,
   /** 처리함 건 ID → 이의 ID */
   appealCase: (caseId: string) => `q:appealcase:{${caseId}}`,
@@ -62,7 +62,8 @@ export function appealOf(values: readonly unknown[]): StoredAppeal | null {
   };
 }
 
-const LOCATION = /^([A-Za-z0-9_-]{1,64}):([A-Za-z0-9_-]{1,64})$/;
+const LOCATION = /^([A-Za-z0-9_-]{1,64}):([A-Za-z0-9_-]{1,64}):([A-Za-z0-9_-]{1,64})$/;
+const appealKey = (at: AppealAt) => k.appeal(at.pid, at.eventId, at.fieldHash);
 const RESULT_SEAT = /^(\d+):(\d+)$/;
 
 @Injectable()
@@ -113,44 +114,44 @@ export class RedisVerificationStore implements VerificationStore {
 
   async openAppeal(pid: string, eventId: string, d: AppealDraft): Promise<{ created: boolean; appeal: StoredAppeal }> {
     const args = [d.appealId, d.accountId, d.fieldHash, d.reason, d.text, d.eventKey, String(d.receivedAtMs), String(d.expireAtMs)];
-    const r = (await guard(this.redis.evalScript(OPEN_APPEAL, [k.appeal(pid, eventId)], args))) as unknown[];
+    const r = (await guard(this.redis.evalScript(OPEN_APPEAL, [k.appeal(pid, eventId, d.fieldHash)], args))) as unknown[];
     const appeal = appealOf(r.slice(1));
     if (!appeal) throw new Error('이의 열기 Lua가 이의 ID 없이 끝났다');
     return { created: str(r[0]) === 'NEW', appeal };
   }
 
-  async readAppeal(pid: string, eventId: string): Promise<StoredAppeal | null> {
-    const key = k.appeal(pid, eventId);
+  async readAppeal(at: AppealAt): Promise<StoredAppeal | null> {
+    const key = appealKey(at);
     return appealOf((await guard(this.redis.command(['HMGET', key, ...APPEAL_FIELDS], { key }))) as unknown[]);
   }
 
-  async indexAppeal(appealId: string, eventId: string, pid: string, expireAtMs: number): Promise<void> {
+  async indexAppeal(appealId: string, at: AppealAt, expireAtMs: number): Promise<void> {
     const key = k.appealId(appealId);
-    await guard(this.redis.command(['SET', key, `${eventId}:${pid}`, 'PXAT', String(expireAtMs)], { key }));
+    await guard(this.redis.command(['SET', key, `${at.eventId}:${at.pid}:${at.fieldHash}`, 'PXAT', String(expireAtMs)], { key }));
   }
 
-  async findAppeal(appealId: string): Promise<{ eventId: string; pid: string } | null> {
+  async findAppeal(appealId: string): Promise<AppealAt | null> {
     const m = LOCATION.exec(strOrNull(await this.#get(k.appealId(appealId))) ?? '');
-    return m ? { eventId: m[1]!, pid: m[2]! } : null;
+    return m ? { eventId: m[1]!, pid: m[2]!, fieldHash: m[3]! } : null;
   }
 
-  async markSent(pid: string, eventId: string, appealId: string): Promise<boolean> {
-    return Number(str(await guard(this.redis.evalScript(MARK_SENT, [k.appeal(pid, eventId)], [appealId])))) === 1;
+  async markSent(at: AppealAt, appealId: string): Promise<boolean> {
+    return Number(str(await guard(this.redis.evalScript(MARK_SENT, [appealKey(at)], [appealId])))) === 1;
   }
 
   async claimCase(caseId: string, appealId: string, expireAtMs: number): Promise<string> {
     return str(await guard(this.redis.evalScript(CLAIM_CASE, [k.appealCase(caseId)], [appealId, String(expireAtMs)])));
   }
 
-  async beginResolve(pid: string, eventId: string, appealId: string, r: { caseId: string; version: number; outcome: string }): Promise<ResolveBegin> {
-    const out = (await guard(this.redis.evalScript(BEGIN_RESOLVE, [k.appeal(pid, eventId)], [appealId, r.caseId, String(r.version), r.outcome]))) as unknown[];
+  async beginResolve(at: AppealAt, appealId: string, r: { caseId: string; version: number; outcome: string }): Promise<ResolveBegin> {
+    const out = (await guard(this.redis.evalScript(BEGIN_RESOLVE, [appealKey(at)], [appealId, r.caseId, String(r.version), r.outcome]))) as unknown[];
     const kind = str(out[0]);
     if (kind === 'PROCEED') return { kind, retry: str(out[1]) === '1' };
     if (kind === 'NOT_FOUND' || kind === 'UNCHANGED' || kind === 'OTHER_CASE') return { kind };
     throw new Error(`결과 반영 시작 Lua가 모르는 값을 돌려줬다: ${kind}`);
   }
 
-  async commitResolve(pid: string, eventId: string, appealId: string, r: { caseId: string; version: number; outcome: string; result: ResolveResult }): Promise<void> {
-    await guard(this.redis.evalScript(COMMIT_RESOLVE, [k.appeal(pid, eventId)], [appealId, r.caseId, String(r.version), r.result, r.outcome]));
+  async commitResolve(at: AppealAt, appealId: string, r: { caseId: string; version: number; outcome: string; result: ResolveResult }): Promise<void> {
+    await guard(this.redis.evalScript(COMMIT_RESOLVE, [appealKey(at)], [appealId, r.caseId, String(r.version), r.result, r.outcome]));
   }
 }

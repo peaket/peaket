@@ -64,7 +64,7 @@ test('B-T10 ① 이의는 202이고 건 요청이 한 건 나가며 같은 요�
   expect(reader.records.filter((r) => r.key === first.appealId)).toHaveLength(1);
   const value = JSON.parse(got[0]!.value!) as Record<string, unknown>;
   expect(CaseRequested.safeParse(value).success).toBe(true);
-  const ek = String(await cmd(vk.appeal(PID, x.eventId), ['HGET', vk.appeal(PID, x.eventId), 'ek']));
+  const ek = String(await cmd(vk.appeal(PID, x.eventId, hashOf(`kafka-${x.eventId}`)), ['HGET', vk.appeal(PID, x.eventId, hashOf(`kafka-${x.eventId}`)), 'ek']));
   expect(value).toMatchObject({ eventKey: ek, kind: 'VERIFICATION_APPEAL', sourceId: first.appealId, category: 'REASON_CATEGORY_DEVICE_HISTORY', createdAt: first.receivedAt });
   expect(got[0]!.value).not.toContain('실제 Kafka로 보낸 이의 글');
   expect(got[0]!.value).not.toContain(PID);
@@ -82,7 +82,7 @@ test('B-T10 ② 발행이 실패하면 503·Retry-After이고 다시 보내면 �
     err = await x.run('브로커가 멈춘 동안').catch((e: unknown) => e);
     elapsed = Date.now() - started;
     // 브로커가 멈춘 동안: 이의는 이미 있고(HSETNX 뒤) 보낸 표시는 없다
-    const key = vk.appeal(PID, x.eventId);
+    const key = vk.appeal(PID, x.eventId, hashOf(`kafka-${x.eventId}`));
     raw = { id: String(await cmd(key, ['HGET', key, 'id'])), ek: String(await cmd(key, ['HGET', key, 'ek'])) };
     sentWhilePaused = await cmd(key, ['HGET', key, 'sent']);
   } finally {

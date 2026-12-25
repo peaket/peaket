@@ -59,13 +59,11 @@ return n
  */
 export const APPEAL_FIELDS = ['id', 'acc', 'th', 'cat', 'txt', 'ek', 'at', 'exp', 'sent', 'cid', 'cv', 'res', 'ap'] as const;
 
-// 사람 슬롯: 이의를 처음 것만 둔다(HSETNX, 경합 ②). 같은 대기 참여(대기표 해시)의 이의가 있으면 그대로 두고 그 값을 준다.
-// 다른 대기 참여의 이의(취소 뒤 다시 줄 선 사람의 지난 이의)면 새 대기 참여의 이의로 바꾼다(한 대기 참여에 한 번, 키는 사람·회차 하나라서).
+// 사람 슬롯: 이의를 처음 것만 둔다(HSETNX, 경합 ②). 있으면 그대로 두고 그 값을 준다.
+// 키가 대기 참여마다 하나라서, 취소 뒤 다시 줄 선 사람이 또 이의를 내도 앞 이의는 남는다(ADR-0580)
 // KEYS: 1 q:appeal   ARGV: 1 이의 ID, 2 계정, 3 대기표 해시, 4 사유 범주, 5 글, 6 eventKey, 7 접수 시각, 8 수명(PXAT)
 // 돌려주는 값: {'NEW' 또는 'EXISTING', APPEAL_FIELDS 차례의 값들}
 export const OPEN_APPEAL_LUA = `
-local th = redis.call('HGET', KEYS[1], 'th')
-if th and th ~= ARGV[3] then redis.call('DEL', KEYS[1]) end
 local kind = 'EXISTING'
 if redis.call('HSETNX', KEYS[1], 'id', ARGV[1]) == 1 then
   redis.call('HSET', KEYS[1], 'acc', ARGV[2], 'th', ARGV[3], 'cat', ARGV[4], 'txt', ARGV[5], 'ek', ARGV[6], 'at', ARGV[7], 'exp', ARGV[8])

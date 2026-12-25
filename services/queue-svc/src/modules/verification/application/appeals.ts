@@ -6,7 +6,7 @@
 // 이미 PASSED·BLOCKED로 바뀌었거나 끝난 대기 참여는 바꾸지 않는다(NOT_ISOLATED). 라벨 반영(trust-svc ApplyLabel)은 ops-svc가 따로 부른다.
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { type Clock, CLOCK, PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
-import { VERIFICATION_STORE, type VerificationStore } from '../domain/ports.js';
+import { type AppealAt, VERIFICATION_STORE, type VerificationStore } from '../domain/ports.js';
 import { type AppealOutcome, outcomeState, parseVerify, protoReasonOf, type ResolveResult, type StoredAppeal } from '../domain/verification.js';
 import { VerificationError } from './verification-error.js';
 
@@ -29,13 +29,13 @@ const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 /** 건 ID는 키의 해시 태그 안에 들어가므로 모양을 묻는다 */
 const CASE_ID = /^[A-Za-z0-9_-]{1,64}$/;
 
-async function load(store: VerificationStore, appealId: string): Promise<{ eventId: string; pid: string; appeal: StoredAppeal }> {
+async function load(store: VerificationStore, appealId: string): Promise<{ at: AppealAt; appeal: StoredAppeal }> {
   if (!UUID.test(appealId)) throw new VerificationError('INVALID', '이의 ID 모양이 틀렸다');
   const at = await store.findAppeal(appealId);
-  const appeal = at ? await store.readAppeal(at.pid, at.eventId) : null;
-  // 보관 기간이 지났거나 같은 사람 키를 새 대기 참여의 이의가 차지했다
+  const appeal = at ? await store.readAppeal(at) : null;
+  // 보관 기간이 지났다
   if (!at || !appeal || appeal.appealId !== appealId) throw new VerificationError('APPEAL_NOT_FOUND', '이의가 없다');
-  return { ...at, appeal };
+  return { at, appeal };
 }
 
 @Injectable()
@@ -43,7 +43,8 @@ export class GetVerificationAppeal {
   constructor(@Inject(VERIFICATION_STORE) private readonly store: VerificationStore) {}
 
   async run(appealId: string): Promise<AppealView> {
-    const { eventId, pid, appeal } = await load(this.store, appealId);
+    const { at, appeal } = await load(this.store, appealId);
+    const { eventId, pid } = at;
     const v = parseVerify(await this.store.readVerify(eventId, appeal.fieldHash));
     const entryState: AppealEntryState = v?.state === 'VERIFYING' ? 'VERIFYING' : v?.state === 'PASSED' ? 'PASSED' : 'ENDED';
     return { appealId, eventId, accountId: appeal.accountId, pid, text: appeal.text, reasonCategory: protoReasonOf(appeal.reason), receivedAtMs: appeal.receivedAtMs, entryState };
@@ -69,8 +70,9 @@ export class ResolveVerificationAppeal {
     if (!CASE_ID.test(i.caseId)) throw new VerificationError('INVALID', '건 ID 모양이 틀렸다');
     if (!Number.isSafeInteger(i.caseVersion) || i.caseVersion < 1) throw new VerificationError('INVALID', '판 번호는 1 이상의 정수다');
     if (i.outcome !== 'ACCEPTED' && i.outcome !== 'REJECTED') throw new VerificationError('INVALID', '결과가 없다');
-    const { eventId, pid, appeal } = await load(this.store, i.appealId);
-    const begin = await this.store.beginResolve(pid, eventId, i.appealId, { caseId: i.caseId, version: i.caseVersion, outcome: i.outcome });
+    const { at, appeal } = await load(this.store, i.appealId);
+    const { eventId } = at;
+    const begin = await this.store.beginResolve(at, i.appealId, { caseId: i.caseId, version: i.caseVersion, outcome: i.outcome });
     if (begin.kind === 'NOT_FOUND') throw new VerificationError('APPEAL_NOT_FOUND', '이의가 없다');
     if (begin.kind === 'OTHER_CASE') throw new VerificationError('CASE_CONFLICT', '이 이의는 다른 건에 묶였다');
     if (begin.kind === 'UNCHANGED') {
@@ -85,7 +87,7 @@ export class ResolveVerificationAppeal {
     // 다시 부른 호출이 제 앞 쓰기(같은 건·판·결과)를 만나면 같은 결과다
     const mine = s.kind === 'CURRENT' && begin.retry && parseVerify(s.value)?.state === target;
     const result: ResolveResult = s.kind === 'APPLIED' || mine ? 'APPLIED' : 'NOT_ISOLATED';
-    await this.store.commitResolve(pid, eventId, i.appealId, { caseId: i.caseId, version: i.caseVersion, outcome: i.outcome, result });
+    await this.store.commitResolve(at, i.appealId, { caseId: i.caseId, version: i.caseVersion, outcome: i.outcome, result });
     this.#log(i, result, eventId);
     return result;
   }

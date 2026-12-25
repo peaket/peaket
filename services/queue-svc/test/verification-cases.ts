@@ -27,8 +27,8 @@ export interface VerificationWorld {
   /** serving_log 칸 하나(리더가 1초마다 쓰는 {초} → serving) */
   setServingLog(eventId: string, second: number, serving: number): Promise<void>;
   setLobbyResult(tokenHash: string, seq: number, gen: number): Promise<void>;
-  /** q:appeal:{pid}:E의 칸(없으면 {}) */
-  appealRaw(pid: string, eventId: string): Promise<Record<string, string>>;
+  /** q:appeal:{pid}:E:{대기 참여의 해시}의 칸(없으면 {}). 해시를 주지 않으면 그 사람의 지금 q:dup에 든 대기 참여다 */
+  appealRaw(pid: string, eventId: string, hash?: string): Promise<Record<string, string>>;
   /** 시간을 민다(메모리는 가짜 시계, Valkey는 실제로 기다린다) */
   passTime(ms: number): Promise<void>;
   /** 제출 수 키 q:vsub:{pid}:E의 값(없으면 null) */
@@ -42,6 +42,8 @@ export interface VerificationWorld {
 export const hashOf = (name: string): string => Buffer.from(name.padEnd(32, '.')).toString('hex').slice(0, 64);
 /** q:dup의 번호 기록(진입 ③ RECORD의 모양): {번호}:{세대}:{요청 ID}:{jny}:{vr}:{대기표 해시} */
 export const numberDup = (seq: number, ticketHash: string, vr = 'DEVICE_HISTORY') => `${seq}:1:${newRequest()}:${JNY}:${vr}:${ticketHash}`;
+/** q:dup 값에서 대기 참여의 해시(마지막 64자 16진 칸) */
+export const hashOfDup = (dup: string | null | undefined): string | undefined => dup?.split(':').findLast((x) => /^[0-9a-f]{64}$/.test(x));
 export const lobbyDup = (tokenHash: string) => `LOBBY:${tokenHash}:${newRequest()}`;
 /** 시험 값(상수와 다르다): 유예 7분, 한도 3회, 창 1.2초, 발행 상한 150ms, 보관 3일 */
 export const TEST_OPTIONS: VerificationOptions = { ...DEFAULT_VERIFICATION_OPTIONS, graceMs: 7 * 60_000, submitLimit: 3, submitWindowMs: 1_200, publishTimeoutMs: 150, appealKeepAfterSaleEndMs: 3 * 86_400_000 };
@@ -726,26 +728,35 @@ export function verificationCases(name: string, setup: () => Promise<Verificatio
     expect(cases.delivered).toHaveLength(0);
   });
 
-  test(`${name}: B-T10 ① 취소 뒤 다시 줄 선 대기 참여는 지난 이의 대신 새 이의를 받는다`, async () => {
+  test(`${name}: B-T10 ① 취소 뒤 다시 줄 선 대기 참여는 앞 이의를 남긴 채 새 이의를 따로 받고, 두 이의의 읽기와 결과 반영이 서로 닿지 않는다`, async () => {
     const cases = recordingCases('ok');
     const x = await world({ cases });
     await x.verifying({ seq: 5, ticket: hashOf('old-entry') });
-    const old = await x.appealAs('지난 참여');
+    const old = (await x.appealAs('지난 참여')) as { appealId: string };
     await x.verifying({ seq: 90, ticket: hashOf('new-entry') });
-    const fresh = await x.appealAs('새 참여');
-    expect((fresh as { appealId: string }).appealId).not.toBe((old as { appealId: string }).appealId);
+    const fresh = (await x.appealAs('새 참여')) as { appealId: string };
+    expect(fresh.appealId).not.toBe(old.appealId);
+    expect(await x.w.appealRaw(PID, x.eventId, hashOf('old-entry'))).toMatchObject({ id: old.appealId, txt: '지난 참여' });
     expect(await x.w.appealRaw(PID, x.eventId)).toMatchObject({ th: hashOf('new-entry'), txt: '새 참여' });
     expect(cases.delivered).toHaveLength(2);
+    // 상담 화면이 옮기기 전의 첫 이의도 읽고, 그 결과는 그 대기 참여에만 닿는다
+    expect((await x.get.run(old.appealId)).text).toBe('지난 참여');
+    expect((await x.get.run(fresh.appealId)).text).toBe('새 참여');
+    expect(await x.resolve.run({ appealId: old.appealId, caseId: `old-${x.eventId}`, caseVersion: 1, outcome: 'REJECTED' })).toBe('APPLIED');
+    expect(await x.w.verifyOf(x.eventId, hashOf('new-entry'))).toMatch(/^VERIFYING:/);
+    expect(await x.resolve.run({ appealId: fresh.appealId, caseId: `new-${x.eventId}`, caseVersion: 1, outcome: 'ACCEPTED' })).toBe('APPLIED');
+    expect(await x.w.verifyOf(x.eventId, hashOf('old-entry'))).toMatch(/^BLOCKED:/);
+    expect(await x.w.verifyOf(x.eventId, hashOf('new-entry'))).toMatch(/^PASSED:/);
   });
 
   test(`${name}: B-T10 ① 이의 키·색인의 수명은 판매 종료 + 보관 기간이다`, async () => {
     const x = await world();
-    await x.verifying();
+    const { ticket } = await x.verifying();
     const r = (await x.appealAs('수명')) as { appealId: string };
     const raw = await x.w.appealRaw(PID, x.eventId);
     expect(Number(raw.exp)).toBe(saleEndOf(x.schedule) + TEST_OPTIONS.appealKeepAfterSaleEndMs);
     expect(TEST_OPTIONS.appealKeepAfterSaleEndMs).not.toBe(APPEAL_KEEP_AFTER_SALE_END_MS);
-    expect(await x.store.findAppeal(r.appealId)).toEqual({ eventId: x.eventId, pid: PID });
+    expect(await x.store.findAppeal(r.appealId)).toEqual({ eventId: x.eventId, pid: PID, fieldHash: ticket });
   });
 
   // ---------- 상태 읽기 ----------

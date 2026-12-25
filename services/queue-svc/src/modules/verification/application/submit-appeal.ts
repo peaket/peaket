@@ -60,7 +60,7 @@ export class SubmitAppeal {
     if (running) return { done: running, joined: true };
     const done = this.cases
       .publish({ eventKey: a.eventKey, sourceId: a.appealId, category: protoReasonOf(a.reason), createdAtMs: a.receivedAtMs })
-      .then(() => this.store.markSent(owner, i.eventId, a.appealId))
+      .then(() => this.store.markSent({ pid: owner, eventId: i.eventId, fieldHash: a.fieldHash }, a.appealId))
       .then((first) => {
         if (first) this.#done(i, 'accepted', a);
         return first;
@@ -87,8 +87,8 @@ export class SubmitAppeal {
     let owner = i.pid;
     let appeal: StoredAppeal | undefined;
     if (i.pidPrev && i.pidPrev !== i.pid) {
-      const prev = await this.store.readAppeal(i.pidPrev, i.eventId);
-      if (prev && prev.fieldHash === entry.fieldHash) {
+      const prev = await this.store.readAppeal({ pid: i.pidPrev, eventId: i.eventId, fieldHash: entry.fieldHash });
+      if (prev) {
         owner = i.pidPrev;
         appeal = prev;
       }
@@ -113,7 +113,7 @@ export class SubmitAppeal {
     }
 
     // 보낸 표시가 없다: 처음 접수이거나 앞 발행이 실패·지연했다. 같은 이의 ID·eventKey로 (다시) 낸다
-    await this.store.indexAppeal(appeal.appealId, i.eventId, owner, appeal.expireAtMs);
+    await this.store.indexAppeal(appeal.appealId, { pid: owner, eventId: i.eventId, fieldHash: appeal.fieldHash }, appeal.expireAtMs);
     const publishing = this.#publish(owner, i, appeal);
     let first: boolean;
     try {

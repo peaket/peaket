@@ -400,7 +400,7 @@ describe('B-T28 ⑥ 실제 서버를 하나씩 멈춘 채 결정', () => {
       await runDispatch();
       // 실제 상태가 한 번만 바뀌었다(같은 판)
       expect(await verifyField(a.eventId, a.ticket)).toMatch(/^PASSED:/);
-      const cv = await qRedis.command(['HGET', `q:appeal:{${a.pid}}:${a.eventId}`, 'cv'], { key: `q:appeal:{${a.pid}}:${a.eventId}`, deadlineMs: 5_000 });
+      const cv = await qRedis.command(['HGET', `q:appeal:{${a.pid}}:${a.eventId}:${a.ticket}`, 'cv'], { key: `q:appeal:{${a.pid}}:${a.eventId}:${a.ticket}`, deadlineMs: 5_000 });
       expect(String(cv)).toBe('2');
       expect(await hold(a.caseId)).toEqual([{ state: 'CLOSED', source_version: '2', kind: 'VERIFICATION_APPEAL', account_id: a.accountId }]);
       expect(w.offered.filter((o) => o.value.category === 'LABELED_HUMAN').length).toBeGreaterThanOrEqual(offeredBefore + 1);

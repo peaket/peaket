@@ -12,6 +12,13 @@ export const VERIFICATION_SIGNALS = Symbol('queue.VerificationSignals');
 /** 회차 슬롯 Lua의 결과: APPLIED(VERIFYING이라 바꿨다, value는 새 값), CURRENT(VERIFYING이 아니라 그대로 둔 지금 값), GONE(칸이 없다). serving은 같은 Lua에서 읽은 값 */
 export type SettleOutcome = { kind: 'APPLIED' | 'CURRENT'; value: string; serving: number } | { kind: 'GONE'; serving: number };
 
+/** 이의가 놓인 자리: 사람·회차·대기 참여(대기표나 참가 토큰의 해시). 다시 줄을 서면 대기 참여가 달라 앞 이의를 덮지 않는다(ADR-0580) */
+export interface AppealAt {
+  pid: string;
+  eventId: string;
+  fieldHash: string;
+}
+
 /** 결과 반영 시작(사람 슬롯): UNCHANGED(저장한 판 이상), OTHER_CASE(이 이의는 다른 건에 묶였다), PROCEED(retry: 같은 건·판·결과로 시작했다가 끊긴 호출의 다시 부름) */
 export type ResolveBegin = { kind: 'NOT_FOUND' } | { kind: 'UNCHANGED' } | { kind: 'OTHER_CASE' } | { kind: 'PROCEED'; retry: boolean };
 
@@ -34,20 +41,20 @@ export interface VerificationStore {
   uncountSubmit(pid: string, eventId: string): Promise<void>;
   /** 회차 슬롯 Lua: 칸이 VERIFYING일 때만 {target}:{서버 시각}:{사유}로 바꾼다. 빠진 번호 비트는 건드리지 않는다 */
   settleVerify(eventId: string, fieldHash: string, target: 'PASSED' | 'BLOCKED'): Promise<SettleOutcome>;
-  /** 사람 슬롯 Lua(HSETNX): 이의가 없으면 draft로 처음 것을 두고 created true, 있으면 그대로 둔 처음 것 */
+  /** 사람 슬롯 Lua(HSETNX): 그 대기 참여(draft.fieldHash)의 이의가 없으면 draft로 처음 것을 두고 created true, 있으면 그대로 둔 처음 것 */
   openAppeal(pid: string, eventId: string, draft: AppealDraft): Promise<{ created: boolean; appeal: StoredAppeal }>;
-  readAppeal(pid: string, eventId: string): Promise<StoredAppeal | null>;
-  /** 이의 ID 색인 q:appealid:{appealId}(값 = 회차 ID와 pid, 수명은 이의와 같다) */
-  indexAppeal(appealId: string, eventId: string, pid: string, expireAtMs: number): Promise<void>;
-  findAppeal(appealId: string): Promise<{ eventId: string; pid: string } | null>;
+  readAppeal(at: AppealAt): Promise<StoredAppeal | null>;
+  /** 이의 ID 색인 q:appealid:{appealId}(값 = 회차 ID·pid·대기 참여의 해시, 수명은 이의와 같다) */
+  indexAppeal(appealId: string, at: AppealAt, expireAtMs: number): Promise<void>;
+  findAppeal(appealId: string): Promise<AppealAt | null>;
   /** 건 요청 발행이 확인됐다(이의 ID가 같을 때만). 이 호출이 처음 표시했으면 true */
-  markSent(pid: string, eventId: string, appealId: string): Promise<boolean>;
+  markSent(at: AppealAt, appealId: string): Promise<boolean>;
   /** 건 ID 색인 q:appealcase:{caseId}를 SET NX로 잡는다. 그 건에 묶인 이의 ID(처음 것)를 돌려준다 */
   claimCase(caseId: string, appealId: string, expireAtMs: number): Promise<string>;
   /** 결과 반영 시작(사람 슬롯 Lua): 판이 저장한 판보다 클 때만 진행 표지(건·판·결과)를 남기고 PROCEED */
-  beginResolve(pid: string, eventId: string, appealId: string, r: { caseId: string; version: number; outcome: string }): Promise<ResolveBegin>;
+  beginResolve(at: AppealAt, appealId: string, r: { caseId: string; version: number; outcome: string }): Promise<ResolveBegin>;
   /** 결과 반영 끝(사람 슬롯 Lua): 회차 쓰기 뒤에 판 번호·결과를 올린다(판이 저장한 판보다 클 때만) */
-  commitResolve(pid: string, eventId: string, appealId: string, r: { caseId: string; version: number; outcome: string; result: ResolveResult }): Promise<void>;
+  commitResolve(at: AppealAt, appealId: string, r: { caseId: string; version: number; outcome: string; result: ResolveResult }): Promise<void>;
 }
 
 /** identity.proto ReverificationResult */
