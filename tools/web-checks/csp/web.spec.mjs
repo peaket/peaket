@@ -156,6 +156,8 @@ test.describe('FE-T30 style 속성과 nonce 없는 요소(ADR-0111)', () => {
       for (const done of ['계정 정보를 불러오지 못했습니다', '로그인한 기기를 불러오지 못했습니다']) {
         await expect(page.getByText(done, { exact: true }), `${path} 끝 상태 '${done}'를 그리지 않았다`).toBeVisible({ timeout: 15_000 });
       }
+      // 입장 기기 목록(ADR-0493)처럼 나중에 생긴 칸도 불러오기를 마쳐야 두 번이 같은 화면이다
+      await expect(page.locator('main .spinner'), `${path}에 불러오는 중인 칸이 남았다`).toHaveCount(0, { timeout: 15_000 });
       const out = await page.evaluate(() =>
         [...document.querySelectorAll('[style]')].map((el) => {
           const cs = getComputedStyle(el);
@@ -432,7 +434,7 @@ test.describe('외부 스크립트 출처와 SRI(ASVS 3.6.1, docs/frontend.md §
     expect(await page.evaluate(() => window.__tampered)).toBeUndefined();
   });
 
-  test('[ASVS v5.0.0-3.6.1] CSP script-src가 다른 출처 스크립트를 막는다: 캐시 화면은 실행 중 넣은 것까지, 요청 화면은 HTML에 끼운 것', async ({ page }) => {
+  test('[ASVS v5.0.0-3.6.1] CSP script-src가 다른 출처 스크립트를 막는다: 캐시 화면은 실행 중 넣은 것까지, 요청 화면은 HTML에 끼운 것', async ({ page, browserName }) => {
     const evil = 'https://evil.example/late.js';
     const ran = [];
     await page.route('https://evil.example/**', (route) => {
@@ -445,6 +447,8 @@ test.describe('외부 스크립트 출처와 SRI(ASVS 3.6.1, docs/frontend.md §
     await page.goto(`${WEB_BASE}/events/${DETAIL_EVENT}`, { waitUntil: 'networkidle' });
     await page.evaluate((src) => new Promise((done) => document.head.append(Object.assign(document.createElement('script'), { src, onload: done, onerror: done }))), evil);
     expect((await blocked()).length, '캐시 화면').toBeGreaterThan(0);
+    expect(ran, '캐시 화면은 요청도 하지 않는다').toEqual([]);
+    expect(await page.evaluate(() => window.__evil)).toBeUndefined();
 
     // 요청 화면은 'strict-dynamic'이라, 이미 믿은 스크립트가 실행 중에 만든 태그는 출처로 막지 않는다(ADR-0547 '남는 위험'). HTML에 끼운 태그는 nonce가 없어 막힌다
     const checkout = `${WEB_BASE}/booking/${EVENT}/checkout`;
@@ -454,8 +458,10 @@ test.describe('외부 스크립트 출처와 SRI(ASVS 3.6.1, docs/frontend.md §
     });
     await page.goto(checkout, { waitUntil: 'networkidle' });
     expect((await blocked()).length, '요청 화면').toBeGreaterThan(0);
-    expect(ran).toEqual([]);
-    expect(await page.evaluate(() => window.__evil)).toBeUndefined();
+    expect(await page.evaluate(() => window.__evil), '실행되지 않는다').toBeUndefined();
+    // WebKit은 HTML을 읽는 동안 앞질러 받는 검사기가 nonce 없는 태그의 파일도 요청한다(2026-12-25, 4번 중 4번). 받은 뒤 CSP가 막아 실행하지 않으므로
+    // (위 위반 보고와 __evil) 이 엔진만 요청 수를 보지 않는다
+    if (browserName !== 'webkit') expect(ran).toEqual([]);
   });
 });
 

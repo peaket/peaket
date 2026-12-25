@@ -34,8 +34,8 @@ export const CHECKS = {
   'web-build-test': [ROOT, 'pnpm --filter @peaket/web test:build'],
   boot: [HERE, 'node --test "boot/*.test.mjs"'],
   'seed-css': pw('layers', '--project=css --project=layers-chromium'),
-  budgets: pw('budgets'),
-  csp: pw('csp'),
+  budgets: pw('budgets', ['js', 'isr', 'seo', 'search-quality', 'chunks', 'worker', 'error-sdk'].map((p) => `--project=${p}`).join(' ')),
+  csp: pw('csp', '--project=chromium'),
   reflow: pw('reflow', '--project="chromium-*"'),
   'console-csp': pw('console-csp'),
   'console-remotes': pw('console-remotes', '--project=chromium'),
@@ -45,9 +45,11 @@ export const CHECKS = {
   'scanner-enroll': pw('scanner-enroll', '--project="chromium*"'),
   'scanner-scan': pw('scanner-scan', '--project="chromium*"'),
   'scanner-t1': pw('scanner-t1'),
-  purchase: pw('purchase'),
-  'seatmap-pkg': pw('seatmap-pkg'),
+  purchase: pw('purchase', '--project=chromium'),
+  'seatmap-pkg': pw('seatmap-pkg', '--project=chromium'),
   seats: pw('seats'),
+  // 화면 여덟을 다섯 번씩 재어 15분 안팎 걸린다
+  lighthouse: pw('budgets', '--project=lighthouse'),
 };
 
 function run(name, [cwd, command]) {
