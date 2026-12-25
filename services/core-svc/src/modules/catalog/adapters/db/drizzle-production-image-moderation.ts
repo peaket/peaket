@@ -3,8 +3,9 @@
 import type { Database, DbTransaction } from '@peaket/platform';
 import { type SQL, sql } from 'drizzle-orm';
 import { insertPartnerInbox, type PartnerInboxKind, type PartnerInboxSignals, productionImageModeratedEntry } from '../../../notify/index.js';
+import type { SaleReview } from '../../domain/production.js';
 import type { ImageKind } from '../../domain/production-image.js';
-import type { ImageLocation, ImageTakedownBasis, ImageTakedownRecord, LockedImage, ModeratedProduction, ProductionImageModerationStore, ProductionImagePlacement } from '../../domain/production-image-moderation.js';
+import type { FoundProduction, ImageLocation, ImageTakedownBasis, ImageTakedownRecord, LockedImage, ModeratedProduction, ProductionImageModerationStore, ProductionImagePlacement } from '../../domain/production-image-moderation.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -47,6 +48,28 @@ export class DrizzleProductionImageModeration implements ProductionImageModerati
     });
     for (const kind of noticed) this.signals?.created(kind);
     return out;
+  }
+
+  async search(q: { id: string } | { title: string }, limit: number): Promise<FoundProduction[]> {
+    const match =
+      'id' in q
+        ? sql`p.id = ${q.id}::uuid or p.id = (select e.production_id from event e where e.id = ${q.id}::uuid) or p.id = (select i.production_id from production_image i where i.id = ${q.id}::uuid)`
+        : sql`replace(p.title, ' ', '') ilike ${`%${q.title.replace(/\s+/g, '').replace(/[\\%_]/g, (c) => `\\${c}`)}%`}`;
+    const r = await this.db.db.execute<{ id: string; title: string; legal_name: string; sale_review: SaleReview; down: number }>(sql`
+      select p.id, p.title, s.legal_name, p.sale_review,
+             (select count(*)::int from production_image i where i.production_id = p.id and i.taken_down_at is not null) as down
+        from production p join promoter s on s.id = p.promoter_id
+       where ${match}
+       order by p.created_at desc, p.id limit ${limit}`);
+    return r.rows.map((x) => ({ productionId: x.id, title: x.title, promoterName: x.legal_name, saleReview: x.sale_review, takenDownCount: x.down }));
+  }
+
+  async recordView(q: { viewId: string; imageId: string; by: string; at: Date }): Promise<boolean> {
+    if (!UUID.test(q.imageId)) return false;
+    const r = await this.db.db.execute(sql`
+      insert into production_image_view (id, image_id, production_id, viewed_by, viewed_at)
+      select ${q.viewId}::uuid, i.id, i.production_id, ${q.by}::uuid, ${q.at}::timestamptz from production_image i where i.id = ${q.imageId}::uuid and i.location = 'PRIVATE'`);
+    return (r.rowCount ?? 0) > 0;
   }
 
   async find(productionId: string): Promise<ModeratedProduction | undefined> {

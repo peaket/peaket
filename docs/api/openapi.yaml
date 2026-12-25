@@ -3482,6 +3482,25 @@ components:
         derivatives: { type: object, description: "파생본 주소 표. 키는 '{폭}.{avif|webp}'이고 폭 320·640·960·1280 [가정] 중 원본 폭 이하인 것만 만든다(원본보다 넓은 폭은 만들지 않는다). 값은 {기준 주소}/{폭}.{형식}이다. JPEG 파생본은 만들지 않는다(catalog-review 3.2.1, ADR-0257). 그림이 비공개 자리에 있으면(관제가 내렸거나 법적 요청으로 판매를 중지) 비어 있다", additionalProperties: { type: string, format: uri } }
         takenDownAt: { type: [string, 'null'], format: date-time, description: "관제가 이 그림을 내린 때(ADR-0582 결정 6). 팬에게 보이지 않고 판매 승인에 필요한 그림으로 세지 않는다" }
     ImageTakedownBasis: { type: string, enum: [LEGAL_REPORT, RIGHTS, POLICY], description: "공연 그림을 내린 근거. LEGAL_REPORT 법 위반 신고·기관 요청, RIGHTS 저작권·초상권 등 권리 침해, POLICY 운영 기준 위반(ADR-0582 결정 6)" }
+    OpsProductionSearch:
+      type: object
+      description: "관제의 공연 찾기 결과(SCR-048 ⑧)"
+      required: [items, hasMore]
+      properties:
+        items:
+          type: array
+          maxItems: 20
+          items:
+            type: object
+            required: [productionId, title, promoterName, saleReview, takenDownCount]
+            properties:
+              productionId: { type: string, format: uuid }
+              title: { type: string }
+              promoterName: { type: string, description: "파트너사 상호" }
+              saleReview: { type: string, enum: [DRAFT, SUBMITTED, APPROVED, REJECTED, SUSPENDED] }
+              takenDownCount: { type: integer, description: "관제가 내려 둔 그림 수" }
+        hasMore: { type: boolean, description: "20개보다 많다" }
+    OpsProductionImageOpened: { type: object, required: [image], properties: { image: { type: [string, 'null'], description: "data:image/webp;base64 글. 파일이 없으면 null이다" } } }
     OpsProductionImageModerated: { type: object, required: [takenDown], properties: { takenDown: { type: boolean, description: "지금 내려가 있는지" } } }
     OpsProductionImages:
       type: object
@@ -3495,14 +3514,15 @@ components:
           maxItems: 11
           items:
             type: object
-            required: [imageId, kind, alt, order, takenDownAt, preview, takedowns]
+            required: [imageId, kind, alt, order, takenDownAt, hidden, preview, takedowns]
             properties:
               imageId: { type: string, format: uuid }
               kind: { type: string, enum: [POSTER, DETAIL] }
               alt: { type: string }
               order: { type: integer }
               takenDownAt: { type: [string, 'null'], format: date-time, description: "내려가 있으면 내린 때" }
-              preview: { type: [string, 'null'], description: "작은 그림. 공개 중이면 주소, 비공개 자리에 있으면 data:image/webp;base64 글이다. 파일을 읽지 못하면 null" }
+              hidden: { type: boolean, description: "그림이 비공개 자리에 있다. 사람이 눌러 열어 볼 때만 그림을 준다" }
+              preview: { type: [string, 'null'], description: "작은 그림의 공개 주소. 내렸거나 비공개 자리에 있으면 null" }
               takedowns:
                 type: array
                 description: "이 그림의 조치 기록. 새것부터"
@@ -7123,8 +7143,12 @@ paths:
     put: { operationId: putOpsPlaceAliases, tags: [ops], x-peaket-roles: [operator, commander], summary: "공연장 다른 이름 고치기(목록 통째로, operator, 사유 필수, 감사 로그)", description: "POL-045, 추천 적용 2026-10-27, ADR-0093·0094. 검색에만 쓰고 화면 이름은 바꾸지 않는다. 다음 판 확인 때 자동완성 사전에 반영된다", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/IfMatch' }, { name: placeId, in: path, required: true, schema: { type: string } }], requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [aliases, reason], properties: { aliases: { type: array, maxItems: 20, items: { type: string, minLength: 1, maxLength: 100 }, description: "20개 [가정]까지" }, reason: { type: string, minLength: 1, maxLength: 500 } } } } } }, responses: { '412': { $ref: '#/components/responses/Problem', description: "판 불일치(precondition-failed, 다른 운영자가 먼저 고침)" }, '428': { $ref: '#/components/responses/Problem', description: "If-Match 없음(precondition-required)" }, '200': { description: 고침 }, '404': { $ref: '#/components/responses/Problem', description: 없음 } } }
   /v1/ops/productions/{productionId}/aliases:
     put: { operationId: putOpsProductionAliases, tags: [ops], x-peaket-roles: [operator, commander], summary: "공연 다른 이름 고치기(목록 통째로, operator, 사유 필수, 감사 로그)", description: "POL-045, 추천 적용 2026-10-27, ADR-0093·0094. 파트너가 등록 때 적은 다른 이름을 승인 뒤에도 고친다(재승인 대상 아님). 검색에만 쓴다", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/IfMatch' }, { $ref: '#/components/parameters/ProductionId' }], requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [aliases, reason], properties: { aliases: { type: array, maxItems: 5, items: { type: string, minLength: 1, maxLength: 100 }, description: "5개 [가정]까지" }, reason: { type: string, minLength: 1, maxLength: 500 } } } } } }, responses: { '412': { $ref: '#/components/responses/Problem', description: "판 불일치(precondition-failed, 다른 운영자가 먼저 고침)" }, '428': { $ref: '#/components/responses/Problem', description: "If-Match 없음(precondition-required)" }, '200': { description: 고침 }, '404': { $ref: '#/components/responses/Problem', description: 없음 } } }
+  /v1/ops/productions:
+    get: { operationId: listOpsProductions, tags: [ops], x-peaket-roles: [operator, commander, cs_agent, cs_lead], x-peaket-fetch-cache: no-store, summary: "공연 찾기(이름, 또는 공연·회차·그림의 ID나 주소)", description: "SCR-048 ⑧, ADR-0582 결정 6. 글에 UUID가 있으면 그 공연·회차·공연 그림이 든 공연을 주고(그림 주소를 그대로 붙여 넣을 수 있다), 없으면 띄어쓰기를 뺀 이름에 그 글이 든 공연을 최근에 만든 차례로 20개까지 준다. 등록 중인 공연도 나온다. Cache-Control: no-store", security: [{ opsCookie: [] }], parameters: [{ name: q, in: query, required: true, schema: { type: string, minLength: 1, maxLength: 200, pattern: "\\S" } }], responses: { '200': { description: 목록, content: { application/json: { schema: { $ref: '#/components/schemas/OpsProductionSearch' } } } }, '400': { $ref: '#/components/responses/Problem', description: "찾을 글이 없거나 너무 김" }, '403': { $ref: '#/components/responses/Problem', description: "읽을 수 없는 역할" } } }
   /v1/ops/productions/{productionId}/images:
-    get: { operationId: listOpsProductionImages, tags: [ops], x-peaket-roles: [operator, commander, cs_agent, cs_lead], x-peaket-fetch-cache: no-store, summary: "공연 그림과 조치 기록(cs_agent·operator 이상)", description: "POL-044, ADR-0582 결정 6(소유자 결정 2026-12-25). 포스터 다음에 상세 이미지를 순서대로 준다. 파트너가 지운 그림은 나오지 않는다. 내린 그림은 공개 주소가 없으므로 작은 그림을 preview에 바로 싣는다. Cache-Control: no-store", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/ProductionId' }], responses: { '200': { description: 목록, content: { application/json: { schema: { $ref: '#/components/schemas/OpsProductionImages' } } } }, '403': { $ref: '#/components/responses/Problem', description: "읽을 수 없는 역할" }, '404': { $ref: '#/components/responses/Problem', description: "없는 공연" } } }
+    get: { operationId: listOpsProductionImages, tags: [ops], x-peaket-roles: [operator, commander, cs_agent, cs_lead], x-peaket-fetch-cache: no-store, summary: "공연 그림과 조치 기록(cs_agent·operator 이상)", description: "POL-044, ADR-0582 결정 6(소유자 결정 2026-12-25). 포스터 다음에 상세 이미지를 순서대로 준다. 파트너가 지운 그림은 나오지 않는다. 내린 그림과 비공개 자리의 그림은 hidden이 true이고 그림을 싣지 않는다(열어 보기는 createOpsProductionImageView). Cache-Control: no-store", security: [{ opsCookie: [] }], parameters: [{ $ref: '#/components/parameters/ProductionId' }], responses: { '200': { description: 목록, content: { application/json: { schema: { $ref: '#/components/schemas/OpsProductionImages' } } } }, '403': { $ref: '#/components/responses/Problem', description: "읽을 수 없는 역할" }, '404': { $ref: '#/components/responses/Problem', description: "없는 공연" } } }
+  /v1/ops/production-images/{imageId}/views:
+    post: { operationId: createOpsProductionImageView, tags: [ops], x-peaket-roles: [operator, commander, cs_agent, cs_lead], x-peaket-fetch-cache: no-store, summary: "비공개 자리의 공연 그림 열어 보기(열람 기록)", description: "ADR-0582 결정 6. 내린 그림과 법적 요청으로 중지한 공연의 그림은 유해할 수 있어 목록에 싣지 않고, 사람이 눌러 이 요청을 보낼 때만 준다. 누가 언제 열었는지를 먼저 기록하고, 기록하지 못하면 그림을 주지 않는다. Cache-Control: no-store", security: [{ opsCookie: [] }], parameters: [{ name: imageId, in: path, required: true, schema: { type: string, format: uuid } }], responses: { '200': { description: 그림, content: { application/json: { schema: { $ref: '#/components/schemas/OpsProductionImageOpened' } } } }, '403': { $ref: '#/components/responses/Problem', description: "읽을 수 없는 역할" }, '404': { $ref: '#/components/responses/Problem', description: "없는 그림이거나 비공개 자리에 있지 않은 그림" } } }
   /v1/ops/production-images/{imageId}/takedown:
     post: { operationId: createOpsProductionImageTakedown, tags: [ops], x-peaket-roles: [cs_agent, cs_lead], summary: "공연 그림 한 장 내리기(근거와 까닭 필수)", description: "POL-044, ADR-0582 결정 6(소유자 결정 2026-12-25). 공연 상세·검색·홈에서 바로 빠지고 공개 주소가 내려간다. 판매는 이어진다. 내린 사람·근거·까닭을 기록하고 파트너 알림함에 알린다. 포스터를 내리면 새 포스터를 올릴 때까지 판매 승인 요청과 승인이 422 sale-review-images-missing이다. 이미 내린 그림이면 새 기록 없이 200이다", security: [{ opsCookie: [] }], parameters: [{ name: imageId, in: path, required: true, schema: { type: string, format: uuid } }], requestBody: { required: true, content: { application/json: { schema: { type: object, additionalProperties: false, required: [basis, reason], properties: { basis: { $ref: '#/components/schemas/ImageTakedownBasis' }, reason: { type: string, minLength: 1, maxLength: 500, pattern: "\\S", description: "까닭. 파트너에게 200자까지 보인다. 신고한 사람을 알 수 있는 말은 적지 않는다" } } } } } }, responses: { '200': { description: "반영했거나 이미 그 상태다", content: { application/json: { schema: { $ref: '#/components/schemas/OpsProductionImageModerated' } } } }, '403': { $ref: '#/components/responses/Problem', description: "CS 담당자가 아님" }, '404': { $ref: '#/components/responses/Problem', description: "없는 그림(파트너가 지운 그림 포함)" } } }
   /v1/ops/production-images/{imageId}/restoration:

@@ -22,8 +22,10 @@ export type OpsProductionImagesImagesItem = {
      * @nullable
      */
   takenDownAt: string | null;
+  /** 그림이 비공개 자리에 있다. 사람이 눌러 열어 볼 때만 그림을 준다 */
+  hidden: boolean;
   /**
-     * 작은 그림. 공개 중이면 주소, 비공개 자리에 있으면 data:image/webp;base64 글이다. 파일을 읽지 못하면 null
+     * 작은 그림의 공개 주소. 내렸거나 비공개 자리에 있으면 null
      * @nullable
      */
   preview: string | null;

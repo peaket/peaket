@@ -202,6 +202,7 @@ import type {
   ListOpsPgCircuits200,
   ListOpsPlaces200,
   ListOpsPlacesParams,
+  ListOpsProductionsParams,
   ListOpsPromoterContractTermsParams,
   ListOpsPromotersParams,
   ListOpsReceivables200,
@@ -237,7 +238,9 @@ import type {
   OpsNotificationTemplateDetail,
   OpsPayoutBatchDetail,
   OpsProductionImageModerated,
+  OpsProductionImageOpened,
   OpsProductionImages,
+  OpsProductionSearch,
   OpsPromoterCreate,
   OpsPromoterDetail,
   OpsPromoterPage,
@@ -12949,7 +12952,137 @@ export const usePutOpsProductionAliases = <TError = ErrorType<ProblemResponse>,
       > => {
       return useMutation(getPutOpsProductionAliasesMutationOptions(options), queryClient);
     }
-    export type listOpsProductionImagesResponse200 = {
+    export type listOpsProductionsResponse200 = {
+  data: OpsProductionSearch
+  status: 200
+}
+
+export type listOpsProductionsResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type listOpsProductionsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listOpsProductionsResponseSuccess = (listOpsProductionsResponse200) & {
+  headers: Headers;
+};
+export type listOpsProductionsResponseError = (listOpsProductionsResponse400 | listOpsProductionsResponse403) & {
+  headers: Headers;
+};
+
+export const getListOpsProductionsUrl = (params: ListOpsProductionsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/ops/productions?${stringifiedParams}` : `/v1/ops/productions`
+}
+
+/**
+ * SCR-048 ⑧, ADR-0582 결정 6. 글에 UUID가 있으면 그 공연·회차·공연 그림이 든 공연을 주고(그림 주소를 그대로 붙여 넣을 수 있다), 없으면 띄어쓰기를 뺀 이름에 그 글이 든 공연을 최근에 만든 차례로 20개까지 준다. 등록 중인 공연도 나온다. Cache-Control: no-store
+ * @summary 공연 찾기(이름, 또는 공연·회차·그림의 ID나 주소)
+ */
+export const listOpsProductions = async (params: ListOpsProductionsParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsProductionsResponseSuccess> => {
+
+  return orvalFetch<listOpsProductionsResponseSuccess>(getListOpsProductionsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListOpsProductionsQueryKey = (params?: ListOpsProductionsParams,) => {
+    return [
+    `/v1/ops/productions`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListOpsProductionsQueryOptions = <TData = Awaited<ReturnType<typeof listOpsProductions>>, TError = ErrorType<ProblemResponse>>(params: ListOpsProductionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsProductions>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListOpsProductionsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listOpsProductions>>> = ({ signal }) => listOpsProductions(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOpsProductions>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListOpsProductionsQueryResult = NonNullable<Awaited<ReturnType<typeof listOpsProductions>>>
+export type ListOpsProductionsQueryError = ErrorType<ProblemResponse>
+
+
+export function useListOpsProductions<TData = Awaited<ReturnType<typeof listOpsProductions>>, TError = ErrorType<ProblemResponse>>(
+ params: ListOpsProductionsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsProductions>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOpsProductions>>,
+          TError,
+          Awaited<ReturnType<typeof listOpsProductions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListOpsProductions<TData = Awaited<ReturnType<typeof listOpsProductions>>, TError = ErrorType<ProblemResponse>>(
+ params: ListOpsProductionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsProductions>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOpsProductions>>,
+          TError,
+          Awaited<ReturnType<typeof listOpsProductions>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListOpsProductions<TData = Awaited<ReturnType<typeof listOpsProductions>>, TError = ErrorType<ProblemResponse>>(
+ params: ListOpsProductionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsProductions>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 공연 찾기(이름, 또는 공연·회차·그림의 ID나 주소)
+ */
+
+export function useListOpsProductions<TData = Awaited<ReturnType<typeof listOpsProductions>>, TError = ErrorType<ProblemResponse>>(
+ params: ListOpsProductionsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsProductions>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListOpsProductionsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type listOpsProductionImagesResponse200 = {
   data: OpsProductionImages
   status: 200
 }
@@ -12980,7 +13113,7 @@ export const getListOpsProductionImagesUrl = (productionId: string,) => {
 }
 
 /**
- * POL-044, ADR-0582 결정 6(소유자 결정 2026-12-25). 포스터 다음에 상세 이미지를 순서대로 준다. 파트너가 지운 그림은 나오지 않는다. 내린 그림은 공개 주소가 없으므로 작은 그림을 preview에 바로 싣는다. Cache-Control: no-store
+ * POL-044, ADR-0582 결정 6(소유자 결정 2026-12-25). 포스터 다음에 상세 이미지를 순서대로 준다. 파트너가 지운 그림은 나오지 않는다. 내린 그림과 비공개 자리의 그림은 hidden이 true이고 그림을 싣지 않는다(열어 보기는 createOpsProductionImageView). Cache-Control: no-store
  * @summary 공연 그림과 조치 기록(cs_agent·operator 이상)
  */
 export const listOpsProductionImages = async (productionId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsProductionImagesResponseSuccess> => {
@@ -13072,7 +13205,103 @@ export function useListOpsProductionImages<TData = Awaited<ReturnType<typeof lis
 
 
 
-export type createOpsProductionImageTakedownResponse200 = {
+export type createOpsProductionImageViewResponse200 = {
+  data: OpsProductionImageOpened
+  status: 200
+}
+
+export type createOpsProductionImageViewResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsProductionImageViewResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsProductionImageViewResponseSuccess = (createOpsProductionImageViewResponse200) & {
+  headers: Headers;
+};
+export type createOpsProductionImageViewResponseError = (createOpsProductionImageViewResponse403 | createOpsProductionImageViewResponse404) & {
+  headers: Headers;
+};
+
+export const getCreateOpsProductionImageViewUrl = (imageId: string,) => {
+
+
+
+
+  return `/v1/ops/production-images/${encodeURIComponent(String(imageId))}/views`
+}
+
+/**
+ * ADR-0582 결정 6. 내린 그림과 법적 요청으로 중지한 공연의 그림은 유해할 수 있어 목록에 싣지 않고, 사람이 눌러 이 요청을 보낼 때만 준다. 누가 언제 열었는지를 먼저 기록하고, 기록하지 못하면 그림을 주지 않는다. Cache-Control: no-store
+ * @summary 비공개 자리의 공연 그림 열어 보기(열람 기록)
+ */
+export const createOpsProductionImageView = async (imageId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsProductionImageViewResponseSuccess> => {
+
+  return orvalFetch<createOpsProductionImageViewResponseSuccess>(getCreateOpsProductionImageViewUrl(imageId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCreateOpsProductionImageViewMutationKey = () => ['createOpsProductionImageView'] as const;
+
+export const getCreateOpsProductionImageViewMutationOptions = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsProductionImageView>>, TError,CreateOpsProductionImageViewMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createOpsProductionImageView>>, TError,CreateOpsProductionImageViewMutationVariables, TContext> => {
+
+const mutationKey = getCreateOpsProductionImageViewMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsProductionImageView>>, CreateOpsProductionImageViewMutationVariables> = (props) => {
+          const {imageId} = props ?? {};
+
+          return  createOpsProductionImageView(imageId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateOpsProductionImageViewMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsProductionImageView>>>
+
+    export type CreateOpsProductionImageViewMutationError = ErrorType<ProblemResponse>
+    export type CreateOpsProductionImageViewMutationVariables = {imageId: string}
+
+    /**
+ * @summary 비공개 자리의 공연 그림 열어 보기(열람 기록)
+ */
+export const useCreateOpsProductionImageView = <TError = ErrorType<ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsProductionImageView>>, TError,CreateOpsProductionImageViewMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createOpsProductionImageView>>,
+        TError,
+        CreateOpsProductionImageViewMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateOpsProductionImageViewMutationOptions(options), queryClient);
+    }
+    export type createOpsProductionImageTakedownResponse200 = {
   data: OpsProductionImageModerated
   status: 200
 }

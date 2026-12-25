@@ -5334,7 +5334,36 @@ export const PutOpsProductionAliasesBody = zod.object({
 export const PutOpsProductionAliasesResponse = zod.unknown()
 
 /**
- * POL-044, ADR-0582 결정 6(소유자 결정 2026-12-25). 포스터 다음에 상세 이미지를 순서대로 준다. 파트너가 지운 그림은 나오지 않는다. 내린 그림은 공개 주소가 없으므로 작은 그림을 preview에 바로 싣는다. Cache-Control: no-store
+ * SCR-048 ⑧, ADR-0582 결정 6. 글에 UUID가 있으면 그 공연·회차·공연 그림이 든 공연을 주고(그림 주소를 그대로 붙여 넣을 수 있다), 없으면 띄어쓰기를 뺀 이름에 그 글이 든 공연을 최근에 만든 차례로 20개까지 준다. 등록 중인 공연도 나온다. Cache-Control: no-store
+ * @summary 공연 찾기(이름, 또는 공연·회차·그림의 ID나 주소)
+ */
+export const listOpsProductionsQueryQMax = 200;
+
+
+export const listOpsProductionsQueryQRegExp = new RegExp('\\S');
+
+
+export const ListOpsProductionsQueryParams = zod.object({
+  "q": zod.string().min(1).max(listOpsProductionsQueryQMax).regex(listOpsProductionsQueryQRegExp)
+})
+
+export const listOpsProductionsResponseItemsMax = 20;
+
+
+
+export const ListOpsProductionsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "productionId": zod.uuid(),
+  "title": zod.string(),
+  "promoterName": zod.string().describe('파트너사 상호'),
+  "saleReview": zod.enum(['DRAFT', 'SUBMITTED', 'APPROVED', 'REJECTED', 'SUSPENDED']),
+  "takenDownCount": zod.int().describe('관제가 내려 둔 그림 수')
+})).max(listOpsProductionsResponseItemsMax),
+  "hasMore": zod.boolean().describe('20개보다 많다')
+}).describe('관제의 공연 찾기 결과(SCR-048 ⑧)')
+
+/**
+ * POL-044, ADR-0582 결정 6(소유자 결정 2026-12-25). 포스터 다음에 상세 이미지를 순서대로 준다. 파트너가 지운 그림은 나오지 않는다. 내린 그림과 비공개 자리의 그림은 hidden이 true이고 그림을 싣지 않는다(열어 보기는 createOpsProductionImageView). Cache-Control: no-store
  * @summary 공연 그림과 조치 기록(cs_agent·operator 이상)
  */
 export const ListOpsProductionImagesParams = zod.object({
@@ -5354,7 +5383,8 @@ export const ListOpsProductionImagesResponse = zod.object({
   "alt": zod.string(),
   "order": zod.int(),
   "takenDownAt": zod.iso.datetime({"offset":true}).nullable().describe('내려가 있으면 내린 때'),
-  "preview": zod.string().nullable().describe('작은 그림. 공개 중이면 주소, 비공개 자리에 있으면 data:image/webp;base64 글이다. 파일을 읽지 못하면 null'),
+  "hidden": zod.boolean().describe('그림이 비공개 자리에 있다. 사람이 눌러 열어 볼 때만 그림을 준다'),
+  "preview": zod.string().nullable().describe('작은 그림의 공개 주소. 내렸거나 비공개 자리에 있으면 null'),
   "takedowns": zod.array(zod.object({
   "takedownId": zod.uuid(),
   "basis": zod.enum(['LEGAL_REPORT', 'RIGHTS', 'POLICY']).describe('공연 그림을 내린 근거. LEGAL_REPORT 법 위반 신고·기관 요청, RIGHTS 저작권·초상권 등 권리 침해, POLICY 운영 기준 위반(ADR-0582 결정 6)'),
@@ -5367,6 +5397,18 @@ export const ListOpsProductionImagesResponse = zod.object({
 })).describe('이 그림의 조치 기록. 새것부터')
 })).max(listOpsProductionImagesResponseImagesMax)
 }).describe('관제가 보는 공연 그림과 조치 기록(ADR-0582 결정 6)')
+
+/**
+ * ADR-0582 결정 6. 내린 그림과 법적 요청으로 중지한 공연의 그림은 유해할 수 있어 목록에 싣지 않고, 사람이 눌러 이 요청을 보낼 때만 준다. 누가 언제 열었는지를 먼저 기록하고, 기록하지 못하면 그림을 주지 않는다. Cache-Control: no-store
+ * @summary 비공개 자리의 공연 그림 열어 보기(열람 기록)
+ */
+export const CreateOpsProductionImageViewParams = zod.object({
+  "imageId": zod.uuid()
+})
+
+export const CreateOpsProductionImageViewResponse = zod.object({
+  "image": zod.string().nullable().describe('data:image/webp;base64 글. 파일이 없으면 null이다')
+})
 
 /**
  * POL-044, ADR-0582 결정 6(소유자 결정 2026-12-25). 공연 상세·검색·홈에서 바로 빠지고 공개 주소가 내려간다. 판매는 이어진다. 내린 사람·근거·까닭을 기록하고 파트너 알림함에 알린다. 포스터를 내리면 새 포스터를 올릴 때까지 판매 승인 요청과 승인이 422 sale-review-images-missing이다. 이미 내린 그림이면 새 기록 없이 200이다

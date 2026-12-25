@@ -33,6 +33,21 @@ REVOKE ALL ON "production_image_takedown" FROM core_app, core_partner;
 --> statement-breakpoint
 GRANT SELECT, INSERT, UPDATE ("restored_at", "restored_by", "restore_reason") ON "production_image_takedown" TO core_ops;
 --> statement-breakpoint
+-- 비공개 자리의 그림을 관제가 열어 본 기록. 고치거나 지우는 권한은 아무에게도 주지 않는다
+CREATE TABLE "production_image_view" (
+	"id" uuid PRIMARY KEY NOT NULL,
+	"image_id" uuid NOT NULL,
+	"production_id" uuid NOT NULL,
+	"viewed_by" uuid NOT NULL,
+	"viewed_at" timestamp with time zone NOT NULL
+);
+--> statement-breakpoint
+CREATE INDEX "production_image_view_image_idx" ON "production_image_view" USING btree ("image_id","viewed_at");
+--> statement-breakpoint
+REVOKE ALL ON "production_image_view" FROM core_app, core_partner;
+--> statement-breakpoint
+GRANT SELECT, INSERT ON "production_image_view" TO core_ops;
+--> statement-breakpoint
 GRANT SELECT, UPDATE ("taken_down_at", "location") ON "production_image" TO core_ops;
 --> statement-breakpoint
 CREATE POLICY "production_image_ops" ON "production_image" FOR ALL TO core_ops USING (true) WITH CHECK (true);

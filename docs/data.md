@@ -804,6 +804,13 @@ erDiagram
         uuid promoter_id "테넌트(행 보안, 명단의 promoter_id와 같다)"
         uuid account_id "회원 코드를 바꾼 계정. 명단 파기 때 함께 지운다(파기 시각이 지난 뒤 첫 정비, ADR-0261 결정 7)"
     }
+    production_image_view {
+        uuid id PK "관제가 비공개 자리의 공연 그림을 열어 본 기록(ADR-0582 결정 6, 0145). 넣기와 읽기만 한다"
+        uuid image_id
+        uuid production_id
+        uuid viewed_by "관리 계정"
+        timestamptz viewed_at
+    }
     production_image_takedown {
         uuid id PK "관제가 공연 그림 한 장을 내린 조치(ADR-0582 결정 6, 0145). core_ops가 넣고, 되돌린 칸만 고친다"
         uuid image_id "외래키 없음. 파트너가 그림을 지워도 기록이 남는다. 되돌리지 않은 조치는 그림마다 하나(부분 유일)"

@@ -30,6 +30,7 @@ const SCREENS = [
   ['/cs/approvals', 'scr-046'],
   [`/cancellations/${UUID}`, 'scr-047'],
   [`/sale-reviews/${UUID}`, 'scr-048'],
+  [`/production-images/${UUID}`, 'scr-048-images'],
   ['/settlements', 'scr-049'],
   ['/scanner-devices', 'scr-053'],
   ['/investigations', 'scr-070'],

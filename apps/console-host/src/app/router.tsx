@@ -29,6 +29,9 @@ const shellScreens: RouteObject[] = [
   // SCR-048 판매 승인
   { path: 'sale-reviews', lazy: () => import(/* webpackChunkName: "scr-048" */ '@/pages/sale-review').then((m) => ({ Component: m.Page })) },
   { path: 'sale-reviews/:productionId', lazy: () => import(/* webpackChunkName: "scr-048" */ '@/pages/sale-review').then((m) => ({ Component: m.Page })) },
+  // SCR-048 ⑧ 공연 그림
+  { path: 'production-images', lazy: () => import(/* webpackChunkName: "scr-048-images" */ '@/pages/production-images').then((m) => ({ Component: m.Page })) },
+  { path: 'production-images/:productionId', lazy: () => import(/* webpackChunkName: "scr-048-images" */ '@/pages/production-images').then((m) => ({ Component: m.Page })) },
   // SCR-049 정산 지급
   { path: 'settlements', lazy: () => import(/* webpackChunkName: "scr-049" */ '@/pages/settlements').then((m) => ({ Component: m.Page })) },
   // SCR-053 스캐너 기기 관리

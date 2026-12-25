@@ -5,15 +5,18 @@ import { CLOCK, type Clock, type DbTransaction, PLATFORM_LOGGER, type PlatformLo
 import { hiddenImageKey } from '../domain/display-image-hold.js';
 import { CDN_INVALIDATION, type CdnInvalidation, IMAGE_OBJECT_STORE, IMAGE_ORIGIN, type ImageObjectStore } from '../domain/media-ports.js';
 import { type ImageKind, imageBaseUrl, publicKey } from '../domain/production-image.js';
-import { type ImageTakedownBasis, type ModeratedImage, PRODUCTION_IMAGE_MODERATION_STORE, type ProductionImageModerationStore } from '../domain/production-image-moderation.js';
+import { type FoundProduction, type ImageTakedownBasis, PRODUCTION_IMAGE_MODERATION_STORE, type ProductionImageModerationStore } from '../domain/production-image-moderation.js';
 import { SEARCH_READ_MODEL_SYNC, type SearchReadModelSync } from '../domain/search.js';
 import { HomeCacheInvalidator } from './home-cache.js';
 import { PlaceProductionImages } from './place-production-images.js';
 import { notFound, productionImageNotTakenDown } from './problems.js';
 import { SEARCH_CDN_PATHS, withSearchSync } from './search-maintenance.js';
 
-/** 관제에 보일 작은 그림. 모든 원본의 폭이 800px 이상이라 늘 있다 */
+/** 목록에 보일 작은 그림과 열어 볼 그림. 모든 원본의 폭이 800px 이상이라 둘 다 늘 있다 */
 const PREVIEW = '320.webp';
+const OPENED = '640.webp';
+const SEARCH_LIMIT = 20;
+const UUID_IN_TEXT = /[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}/i;
 
 export type ImageModeration = { readonly action: 'TAKE_DOWN'; readonly basis: ImageTakedownBasis; readonly reason: string } | { readonly action: 'RESTORE'; readonly reason: string };
 
@@ -26,6 +29,7 @@ export interface OpsProductionImages {
     alt: string;
     order: number;
     takenDownAt: string | null;
+    hidden: boolean;
     preview: string | null;
     takedowns: { takedownId: string; basis: ImageTakedownBasis; reason: string; takenDownAt: string; takenDownBy: string; restoredAt: string | null; restoredBy: string | null; restoreReason: string | null }[];
   }[];
@@ -45,23 +49,42 @@ export class ModerateProductionImage {
     @Optional() @Inject(HomeCacheInvalidator) private readonly homeCache?: Pick<HomeCacheInvalidator, 'invalidate'>,
   ) {}
 
+  /** 글에 UUID가 있으면 그 공연·회차·그림으로, 없으면 이름으로 찾는다 */
+  async search(text: string): Promise<{ items: FoundProduction[]; hasMore: boolean }> {
+    const id = UUID_IN_TEXT.exec(text)?.[0].toLowerCase();
+    const found = await this.store.search(id === undefined ? { title: text } : { id }, SEARCH_LIMIT + 1);
+    return { items: found.slice(0, SEARCH_LIMIT), hasMore: found.length > SEARCH_LIMIT };
+  }
+
+  /**
+   * 비공개 자리의 그림을 연다. 기록을 먼저 남기고, 남기지 못하면 던져서 그림을 주지 않는다.
+   * 비공개 자리의 주소는 만들지 않고 응답에 바로 싣는다(ADR-0582 결정 4)
+   * @throws 404 없는 그림이거나 비공개 자리에 있지 않은 그림
+   */
+  async open(q: { imageId: string; by: string }): Promise<{ image: string | null }> {
+    if (!(await this.store.recordView({ viewId: uuidv7(this.clock), imageId: q.imageId, by: q.by, at: new Date(this.clock.now()) }))) throw notFound();
+    const bytes = await this.objects.readHidden(hiddenImageKey(publicKey(q.imageId, OPENED)));
+    if (!bytes) this.logger?.warn({ event: 'production_image_missing', imageId: q.imageId }, '비공개 자리에 공연 그림의 파일이 없다');
+    return { image: bytes ? `data:image/webp;base64,${Buffer.from(bytes).toString('base64')}` : null };
+  }
+
   /** @throws 404 없는 공연 */
   async list(productionId: string): Promise<OpsProductionImages> {
     const p = await this.store.find(productionId);
     if (!p) throw notFound();
-    const images = await Promise.all(
-      p.images.map(async (i) => ({
+    const images = p.images.map((i) => ({
         imageId: i.imageId,
         kind: i.kind,
         alt: i.alt,
         order: i.order,
         takenDownAt: i.takenDownAt?.toISOString() ?? null,
-        preview: await this.#preview(i),
+        hidden: i.location === 'PRIVATE',
+        // 내린 그림은 유해할 수 있어 파일을 아직 옮기지 못했어도 싣지 않는다
+        preview: i.location === 'PRIVATE' || i.takenDownAt ? null : `${imageBaseUrl(this.origin, i.imageId)}/${PREVIEW}`,
         takedowns: p.takedowns
           .filter((t) => t.imageId === i.imageId)
           .map(({ imageId: _, ...t }) => ({ ...t, takenDownAt: t.takenDownAt.toISOString(), restoredAt: t.restoredAt?.toISOString() ?? null })),
-      })),
-    );
+    }));
     return { productionId: p.productionId, title: p.title, images };
   }
 
@@ -101,18 +124,6 @@ export class ModerateProductionImage {
       logger.info({ event: m.action === 'TAKE_DOWN' ? 'production_image_taken_down' : 'production_image_restored', productionId: out.productionId, imageId: q.imageId, accountId: q.by, ...(m.action === 'TAKE_DOWN' ? { basis: m.basis } : {}) }, '관제가 공연 그림을 조치했다');
     }
     return { takenDown: out.takenDown };
-  }
-
-  async #preview(i: ModeratedImage): Promise<string | null> {
-    if (i.location === 'PUBLIC') return `${imageBaseUrl(this.origin, i.imageId)}/${PREVIEW}`;
-    // 비공개 자리의 주소는 만들지 않고 응답에 바로 싣는다(ADR-0582 결정 4)
-    try {
-      const bytes = await this.objects.readHidden(hiddenImageKey(publicKey(i.imageId, PREVIEW)));
-      return bytes ? `data:image/webp;base64,${Buffer.from(bytes).toString('base64')}` : null;
-    } catch (e) {
-      this.logger?.warn({ event: 'production_image_preview_failed', imageId: i.imageId, err: e instanceof Error ? e.name : 'unknown' }, '비공개 자리의 공연 그림을 읽지 못했다');
-      return null;
-    }
   }
 
   async #invalidate(productionId: string): Promise<void> {

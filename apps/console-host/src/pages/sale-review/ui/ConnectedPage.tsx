@@ -527,6 +527,12 @@ export function ConnectedPage() {
                   <div className="col" style={{ gap: 2 }}>
                     <h3 className="t-md fw-b">{detail.title}</h3>
                     <span className="t-xs muted">{detail.promoterName} · 제출 {formatKst(detail.submittedAt)}</span>
+                    {chosen === 'viewer' ? null : (
+                      <Link className="link-more t-xs" to={`/production-images/${detail.productionId}`}>
+                        공연 그림 보기
+                        <i className="ic ic-chevron-right" aria-hidden="true" />
+                      </Link>
+                    )}
                   </div>
                   <div className="row" style={{ gap: 6 }}>
                     {detail.reapproval ? <span className="badge badge-warning">재승인</span> : null}

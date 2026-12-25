@@ -1,4 +1,5 @@
 // 도메인 층: 공연 그림을 비공개 자리로 옮길지의 판정과, 관제가 한 장을 내리고 되돌리는 일의 포트(ADR-0582 결정 5·6, D25-17·18).
+import type { SaleReview } from './production.js';
 import type { ImageKind } from './production-image.js';
 
 /** 내린 근거: 법 위반 신고·기관 요청, 저작권·초상권 같은 권리 침해, 운영 기준 위반 */
@@ -48,7 +49,19 @@ export interface LockedImage {
   readonly lastTakedown: Pick<ImageTakedownRecord, 'takedownId' | 'basis' | 'restoredAt'> | null;
 }
 
+export interface FoundProduction {
+  readonly productionId: string;
+  readonly title: string;
+  readonly promoterName: string;
+  readonly saleReview: SaleReview;
+  readonly takenDownCount: number;
+}
+
 export interface ProductionImageModerationStore<Tx> {
+  /** id를 주면 그 공연·회차·그림이 든 공연, title을 주면 띄어쓰기를 뺀 이름에 그 글이 든 공연을 최근에 만든 차례로 준다 */
+  search(q: { id: string } | { title: string }, limit: number): Promise<FoundProduction[]>;
+  /** 비공개 자리의 그림이면 열람을 기록하고 true. 없는 그림이거나 공개 중이면 기록하지 않고 false */
+  recordView(q: { viewId: string; imageId: string; by: string; at: Date }): Promise<boolean>;
   transaction<T>(work: (tx: Tx) => Promise<T>): Promise<T>;
   find(productionId: string): Promise<ModeratedProduction | undefined>;
   /** 그림이 든 공연 행을 잠근다. 없는 그림이면 undefined */

@@ -1055,6 +1055,11 @@ function ReportedReviewPanel(p: {
         {panel.rating !== null ? <span className="t-xs muted">별점 {panel.rating}점</span> : null}
       </div>
       {panel.noticeText ? <p className="t-sm muted">{panel.noticeText}</p> : null}
+      {p.review.review.eventId ? (
+        <Link className="link-more t-sm" to={`/production-images?q=${encodeURIComponent(p.review.review.eventId)}`}>
+          이 공연의 그림 보기
+        </Link>
+      ) : null}
       <p className="t-sm" style={{ whiteSpace: 'pre-wrap' }}>{panel.body}</p>
       {panel.images.length > 0 ? (
         <ul className="row wrap" style={{ gap: 8 }} aria-label="후기 사진">

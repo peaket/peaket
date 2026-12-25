@@ -61,7 +61,7 @@ afterAll(async () => {
 });
 
 const rows = async (text: string, values: unknown[] = []) => (await admin.pool.query(text, values)).rows as Record<string, unknown>[];
-const keysOf = (id: string) => [`production/${id}/320.avif`, `production/${id}/320.webp`];
+const keysOf = (id: string) => [`production/${id}/320.avif`, `production/${id}/640.webp`];
 const publicOf = (id: string) => [...objects.published.keys()].filter((k) => k.includes(id)).sort();
 const hiddenOf = (id: string) => [...objects.hidden.keys()].filter((k) => k.includes(id)).sort();
 const hiddenKeys = (id: string) => keysOf(id).map((k) => `hidden/${k}`);
@@ -122,7 +122,9 @@ describe('관제가 공연 그림 한 장을 내리고 되돌린다', () => {
 
     const seen = json(await list(p, identity.ops('operator')));
     expect(seen.images.map((i: Record<string, unknown>) => [i.kind, i.takenDownAt !== null])).toEqual([['POSTER', true], ['DETAIL', false]]);
-    expect(seen.images[0].preview).toBe(`data:image/webp;base64,${Buffer.from(keysOf(p.poster)[1]!).toString('base64')}`);
+    // 내려간 그림은 목록에 싣지 않는다
+    expect(seen.images.map((i: Record<string, unknown>) => i.hidden)).toEqual([true, false]);
+    expect(seen.images[0].preview).toBeNull();
     expect(seen.images[1].preview).toContain(`/production/${p.detail}/320.webp`);
     expect(seen.images[0].takedowns).toEqual([expect.objectContaining({ basis: 'RIGHTS', reason: '사진 사용 허락 없음', takenDownAt: new Date(NOW).toISOString(), takenDownBy: cs['x-user-id'], restoredAt: null, restoredBy: null, restoreReason: null })]);
     expect(await inbox(p)).toEqual([{ kind: 'PRODUCTION_IMAGE_TAKEN_DOWN', vars: { productionTitle: '그림 내림', imageKind: 'POSTER', basis: 'RIGHTS', reason: '사진 사용 허락 없음' } }]);
@@ -217,6 +219,46 @@ describe('관제가 공연 그림 한 장을 내리고 되돌린다', () => {
     const r = await svc.http.inject({ method: 'POST', url: `/v1/ops/sale-reviews/${p.productionId}/approvals`, headers: { ...identity.ops('operator'), 'content-type': 'application/json' }, payload: JSON.stringify({ scales: [{ eventId: p.eventId, scale: 'SMALL' }] }) });
     expect([r.statusCode, json(r)]).toEqual([422, expect.objectContaining({ type: 'https://peaket.example/problems/sale-review-images-missing', missing: ['POSTER'] })]);
     expect((await rows('select sale_review from production where id = $1', [p.productionId]))[0]!.sale_review).toBe('SUBMITTED');
+  });
+});
+
+describe('공연 찾기와 비공개 그림 열어 보기', () => {
+  const find = (q: string, headers = identity.ops('cs_agent')) => svc.http.inject({ method: 'GET', url: `/v1/ops/productions?q=${encodeURIComponent(q)}`, headers });
+  const open = (imageId: string, headers = identity.ops('cs_agent')) => svc.http.inject({ method: 'POST', url: `/v1/ops/production-images/${imageId}/views`, headers });
+
+  test('IMG-41 이름의 일부나 공연·회차·그림의 ID와 주소로 찾고, 찾기 글의 %는 글자로 본다', async () => {
+    const p = await seeded('별빛 100% 콘서트');
+    const other = await seeded('별빛 1000 콘서트', { approved: false });
+    await post(p.poster, 'takedown', { basis: 'POLICY', reason: '까닭' });
+    const row = { productionId: p.productionId, title: '별빛 100% 콘서트', promoterName: '(주)피켓공연', saleReview: 'APPROVED', takenDownCount: 1 };
+    for (const q of [' 100%콘 ', p.productionId, p.eventId.toUpperCase(), `https://img.peaket.test/production/${p.detail}/640.webp`]) expect(json(await find(q)), q).toEqual({ items: [row], hasMore: false });
+    expect(json(await find('별빛 100')).items.map((x: { productionId: string }) => x.productionId).sort()).toEqual([p.productionId, other.productionId].sort());
+    expect(json(await find(randomUUID()))).toEqual({ items: [], hasMore: false });
+    for (const bad of ['', '   ', '가'.repeat(201)]) expect((await find(bad)).statusCode, bad.slice(0, 5)).toBe(400);
+    expect((await find('별빛', identity.ops('viewer'))).statusCode).toBe(403);
+  });
+
+  test('IMG-42 [ASVS v5.0.0-16.2.1] 비공개 그림은 열 때마다 누가 언제 열었는지 남기고, 기록하지 못하면 주지 않으며, 공개 중인 그림은 열람으로 치지 않는다', async () => {
+    const p = await seeded('열람 기록');
+    await post(p.poster, 'takedown', { basis: 'LEGAL_REPORT', reason: '신고' });
+    const viewer = identity.ops('operator');
+    const views = () => rows('select viewed_by, viewed_at from production_image_view where production_id = $1', [p.productionId]);
+    const r = await open(p.poster, viewer);
+    expect([r.statusCode, r.headers['cache-control'], json(r)]).toEqual([200, 'no-store', { image: `data:image/webp;base64,${Buffer.from(keysOf(p.poster)[1]!).toString('base64')}` }]);
+    expect(await views()).toEqual([{ viewed_by: viewer['x-user-id'], viewed_at: new Date(NOW) }]);
+    expect((await open(p.detail)).statusCode).toBe(404);
+    expect((await open(p.poster, identity.ops('viewer'))).statusCode).toBe(403);
+    expect(await views()).toHaveLength(1);
+    await admin.pool.query('alter table production_image_view add constraint block_it check (false) not valid');
+    try {
+      const failed = await open(p.poster);
+      expect(failed.statusCode).toBeGreaterThanOrEqual(500);
+      expect(failed.payload).not.toContain('base64');
+    } finally {
+      await admin.pool.query('alter table production_image_view drop constraint block_it');
+    }
+    // 열람 기록은 관제 역할도 고치거나 지우지 못한다
+    for (const text of ['delete from production_image_view', 'update production_image_view set viewed_at = now()']) await expect(ops.pool.query(text)).rejects.toMatchObject({ code: '42501' });
   });
 });
 
