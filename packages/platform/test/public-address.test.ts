@@ -16,7 +16,8 @@ describe('N-T20 바깥 주소의 시작 검사', () => {
   });
 
   test('N-T20 ⑤ local·ci·demo와 시험은 없으면 기본값이고 자리 표시 도메인과 http를 받는다', () => {
-    for (const env of [{}, { PEAKET_ENV: 'local' }, { PEAKET_ENV: 'ci' }, { PEAKET_ENV: 'demo', NODE_ENV: 'production' }]) {
+    const envs: Record<string, string>[] = [{}, { PEAKET_ENV: 'local' }, { PEAKET_ENV: 'ci' }, { PEAKET_ENV: 'demo', NODE_ENV: 'production' }];
+    for (const env of envs) {
       expect(of(env)).toBe('https://peaket.example');
       expect(of({ ...env, [N]: 'http://localhost:3000' })).toBe('http://localhost:3000');
     }
