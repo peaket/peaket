@@ -2,6 +2,7 @@
 // 판매 자격 명단 파기(sale-eligibility-purge)와 사본 다시 넘기기(sale-eligibility-copy)다. 정비 역할 연결(PEAKET_MAINTENANCE_DATABASE_URL, 모든 테넌트)을 쓴다.
 // 그 로그인 사용자는 core_maintenance 역할(마이그레이션 0008)에 들어 있어야 한다(리뷰 S7).
 // 사본을 쓰는 쪽은 소유자 결정 대기라 사본 어댑터는 늘 실패하는 어댑터다(지표 sale_eligibility_copy_unwired_total, 일은 실패로 끝나 정비 실패 지표에도 남는다).
+import { purgeDisplayRevisions } from './display-revision-retention.js';
 import { type Clock, type Database, type MaintenanceMetrics, type MaintenanceTask, createPlatformLogger, describeDropFailures, deleteInBatches, dropMonthlyPartitions, ensureMonthlyPartitions, loadPlatformConfig, monthlyPartitionsAhead, recordErasure } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import { purgeFraudAppealNotices, RETENTION_BATCH, withdrawalRetentionTasks } from './withdrawal-retention.js';
@@ -48,7 +49,7 @@ export interface KopisWiring {
   pause?: KopisPause;
 }
 
-export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-report-retention', 'review-takedown-retention', 'review-purge-legacy', 'review-image-place', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-broadcast-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge', INQUIRY_RETENTION_TASK, 'fraud-appeal-notice-purge', 'webhook-delivery-purge', 'withdrawal-separate', 'notification-inbox-retention', 'merch-recipient-retention', 'appeal-body-retention'] as const;
+export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-report-retention', 'review-takedown-retention', 'review-purge-legacy', 'review-image-place', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-broadcast-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge', INQUIRY_RETENTION_TASK, 'display-revision-purge', 'fraud-appeal-notice-purge', 'webhook-delivery-purge', 'withdrawal-separate', 'notification-inbox-retention', 'merch-recipient-retention', 'appeal-body-retention'] as const;
 
 /** 한 문장(한 트랜잭션)에 지우는 줄 수 [가정](docs/devops.md §7.2 '파티션 표'의 나눠 지우기) */
 const PARTNER_INBOX_PURGE_BATCH = 10_000;
@@ -184,6 +185,12 @@ export function coreMaintenanceTasks(
   });
   // ADR-0551: 보관 기간이 지난 문의를 지운다. 분쟁·수사 보전 표시가 있으면 남기고, 지운 문의는 파기 기록(ADR-0555)에 남긴다
   tasks.push(inquiryRetentionTask(new DrizzleInquiryRetentionStore(database), clock));
+  // 팬에게 보인 공연·상품 표시의 기록(보인 기간이 끝난 뒤 6개월, ADR-0581)
+  tasks.push({
+    name: 'display-revision-purge',
+    when: 'daily',
+    run: async (signal) => logger.info({ kind: 'display-revision-purge', ...(await purgeDisplayRevisions(database, clock, undefined, signal)) }, '보존 기간이 지난 표시 기록을 지웠다'),
+  });
   // ADR-0558: 부정 예매 소명 알림 상태는 이의 창과 이용 제한이 끝난 뒤 30일 [가정]에 지운다(docs/data.md fraud_appeal_notice)
   tasks.push({
     name: 'fraud-appeal-notice-purge',

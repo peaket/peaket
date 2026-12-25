@@ -469,7 +469,8 @@ erDiagram
     event ||--o{ kopis_report : "1일 전송(FR-054)"
     production ||--o{ sale_eligibility_list : "판매 자격 명단(팬클럽 선예매)"
     sale_eligibility_list ||--o{ sale_eligibility_member : ""
-    production ||--o{ production_revision : "판매 승인 판본(ADR-0086·0093)"
+    production ||--o{ production_revision : "팬에게 보인 표시의 판본(ADR-0581)"
+    event ||--o{ event_scale_change : "규모 올리기의 사유(POL-030)"
     promoter ||--o{ promoter_contract : "계약 조건과 유효 기간(ADR-0086)"
     promoter ||--o{ seller_profile_change : "판매자 정보 변경 요청(ADR-0086)"
     event {
@@ -522,8 +523,8 @@ erDiagram
         jsonb suspension_open_event_ids "중지 때 이미 판매 중이던 회차 ID 배열. 재개는 이 회차와 아직 오픈 전인 회차만 다시 연다(중지 동안 오픈 시각이 지난 회차는 열지 않는다, ADR-0123 결정 5)"
         jsonb suspension_leftover_event_ids "재개 때 다시 열지 않은 판매 종료 전 회차 ID 배열(비면 null). 재승인·정비가 이 가운데 오픈 시각이 미래로 바뀐 회차의 판매 중지 표시만 풀고 뺀다. 다시 판매 중지하면 비운다(ADR-0401 결정 2)"
         timestamptz created_at
-    }
         timestamptz youth_harmless_declared_at "등록할 때 청소년 유해 공연이 아니라고 답한 시각(ADR-0584, 0130). NULL이면 묻기 전에 등록했다"
+    }
     production_image {
         uuid id PK "서버가 만든 이미지 ID(UUIDv7). 원본 키·파생본 경로는 이 값으로만 만든다(원본 파일 이름은 버린다, ADR-0257)"
         uuid production_id FK
@@ -802,11 +803,33 @@ erDiagram
         uuid account_id "회원 코드를 바꾼 계정. 명단 파기 때 함께 지운다(파기 시각이 지난 뒤 첫 정비, ADR-0261 결정 7)"
     }
     production_revision {
-        uuid production_id PK "아직 만들지 않음(2026-12-25 확인, unbuilt-2026-12-25 U-01)"
+        uuid production_id PK "팬에게 보인 공연 표시의 판본(ADR-0581, 0131). 표가 바뀔 때 DB 트리거가 적는다"
         int revision_no PK
-        jsonb approved_content "판매 승인한 내용"
-        uuid approved_by
-        timestamptz approved_at
+        jsonb content "보인 내용: 이름·설명·연령·이미지 ID와 설명·출연자·공연장·회차·가격·취소 규정·판매자 정보"
+        timestamptz shown_from "보이기 시작한 때"
+        timestamptz shown_to "보이기가 끝난 때. NULL이면 지금 보인다. 끝난 뒤 6개월이 지나야 지운다"
+    }
+    product_revision {
+        uuid product_id PK "팬에게 보인 상품 표시의 판본(ADR-0581, 0131). 칸의 뜻은 production_revision과 같다"
+        int revision_no PK
+        jsonb content "보인 내용: 이름·가격·배송비·반품 주소·고시 항목·판매 기간·판매자 정보"
+        timestamptz shown_from
+        timestamptz shown_to
+    }
+    event_scale_change {
+        uuid id PK
+        uuid event_id FK "판매 승인 뒤 규모를 올린 회차(POL-030, 0127)"
+        uuid promoter_id
+        text from_scale "LARGE|MEDIUM|SMALL"
+        text to_scale "LARGE|MEDIUM"
+        text reason "운영자가 적은 사유(1~500자)"
+        bool interval_exception
+        uuid changed_by "올린 관리 계정"
+        text changed_by_role "operator|commander"
+        timestamptz changed_at
+        timestamptz audit_sent_at "ops 감사 받기(EVENT_SCALE_CHANGED)가 받은 시각. 비면 core relay가 30분 [가정]마다 다시 보낸다"
+        int audit_refused_count
+        timestamptz audit_failed_at "거절 3번 [가정]째. 채워지면 더 보내지 않는다"
     }
     promoter_contract {
         uuid id PK
@@ -2038,6 +2061,7 @@ erDiagram
         int height
         smallint sort "후기 안 순서(0~2)"
         text thumb_key "목록 파생본(240px [가정]) 키"
+        text location "PUBLIC|PRIVATE. 파일이 있는 자리. 가린 후기의 사진은 hidden/ 아래 비공개 자리다(ADR-0582, 0128)"
         text view_key "보기 파생본(긴 변 1,280px [가정]) 키. 원본 키는 두지 않는다(파생본을 만든 뒤 원본을 지운다)"
         timestamptz created_at
         timestamptz attached_at
@@ -2061,7 +2085,6 @@ erDiagram
         text outcome "NO_ACTION|TEMP_BLOCKED|BLOCKED"
         uuid case_id "CS 처리함 건(같은 후기의 신고는 한 건, ops 논리 DB라 외래키 없음)"
         timestamptz created_at
-        text location "PUBLIC|PRIVATE. 파일이 있는 자리. 가린 후기의 사진은 hidden/ 아래 비공개 자리다(ADR-0582, 0128)"
         timestamptz resolved_at
         timestamptz purge_at "처리 뒤 1년 [가정]"
     }
@@ -3475,8 +3498,8 @@ erDiagram
 - **종류별 필수 칸(상속관계)**: 한 표에 여러 종류를 담는 표는 종류마다 필수 칸을 검사한다. 예: `CHECK ((kind = 'TEMPLATE') = (template_code IS NOT NULL))`, `CHECK (kind <> 'LAYOUT' OR promoter_id IS NOT NULL)`(`venue`), `CHECK ((kind = 'EVENT') = (event_id IS NOT NULL))`(`settlement_statement`), `CHECK ((role IN ('partner_admin','partner_member')) = (promoter_id IS NOT NULL))`(`admin_account`).
 - **다형 참조의 중복 막기**: `cs_case`에 `UNIQUE (kind, target_ref) WHERE status <> 'RESOLVED'`를 건다(처음에는 `CONTENT_REPORT`·`RIGHTS_REQUEST`·`PORTONE_LEDGER_MISMATCH` 세 종류에만 걸었고, ops-svc 첫 마이그레이션이 모든 종류로 건 것을 2026-11-23에 정본으로 삼았다. 사건이 다시 오는 것은 `cs_case_request(event_key)`로 따로 막는다, 추천 적용 2026-11-23, ADR-0364 결정 4). ops-svc는 신고 이벤트를 `INSERT … ON CONFLICT DO NOTHING`으로 받아, 같은 후기의 신고가 건 둘로 생기지 않는다. 포트원 원장 불일치도 같은 방식이라 30분마다 대사해도 같은 이체·파트너의 건이 하나다(추천 적용 2026-10-28, ADR-0108). 다른 논리 DB를 가리키는 ID(`review.basis_order_id`, `content_report.case_id`, `inquiry.case_id`, `cs_case.target_ref`)는 하루 한 번 고아 행(가리키는 대상이 없는 행) 수를 세어 지표로 낸다.
 - **승인자는 자식 표**: 2인 승인의 '같은 사람 두 번 금지·요청자 본인 금지'(§5)를 DB가 지키도록, 승인을 JSON 배열 대신 자식 표(`approval_vote`·`command_approval`)에 두고 `UNIQUE (요청 ID, 승인자)`와 요청자(판정자)와 다른지 검사하는 CHECK를 건다. 운영 명령은 기록의 사람 칸이 가명 참조라, 이 검사를 대응 표 `command_actor`의 `UNIQUE (command_id, admin_account_id)`가 한다(추천 적용 2026-10-29, ADR-0149). 이상 표시에 든 스캔 기록도 자식 표 `gate_flag_scan`에 둔다. **회차 취소는 표를 두지 않는다**(ADR-0597 결정 3): 승인자가 한 명이라 ops `event_cancellation_request` 행의 `judged_by`와 `approved_by`가 다르다는 CHECK로 지킨다. 이 CHECK는 아직 없고 지금은 앱만 막는다(docs/lanes/unbuilt-2026-12-25.md U-03).
-- **표시·광고 기록 6개월**(전자상거래법 시행령 제6조 제1항 제1호, 2026-12-24): 공연 표시의 기록은 아래 `production_revision`에 남기기로 했다. **이 표는 아직 만들지 않았다**(2026-12-25 확인). 지금은 `production`이 마지막 값만 갖고 있어, 고치기 전의 표시를 6개월 동안 보여 줄 수 없다. 실제 판매를 시작하기 전에 만든다(docs/lanes/unbuilt-2026-12-25.md U-01). 지우는 잡을 만들 때는 6개월보다 짧게 두지 않는다. 상품 표시의 판본도 남기지 않는다. 둘 다 출시 전 필수다(docs/review/pre-release-checklist.md).
-- **판본 이력**: 판매 승인한 공연의 승인 판본은 `production_revision`(회차 단위 `event_revision`에서 공연 단위로 바꿈, ADR-0093. 아직 만들지 않음), 파트너 계약 조건(수수료율)은 `promoter_contract`(유효 기간이 겹치지 않게 기간 키 `UNIQUE (promoter_id, valid_during WITHOUT OVERLAPS)`, `btree_gist` 확장 필요), 판매자 정보 변경 요청은 `seller_profile_change`에 남긴다. 지금 값은 `production`·`event`·`promoter`에 있다.
+- **표시·광고 기록 6개월**(전자상거래법 시행령 제6조 제1항 제1호, 2026-12-24): 공연 표시는 `production_revision`, 상품 표시는 `product_revision`에 바뀔 때마다 남긴다. 표시를 바꾸는 표에 건 DB 트리거가 커밋 직전에 적으므로 앱의 어느 길로 바꿔도 빠지지 않는다. 보인 기간이 끝나고 6개월이 지나기 전에는 표 주인도 지우거나 고치지 못하고, 정비 일 `display-revision-purge`가 날마다 지난 것을 지운다(ADR-0581, 0131).
+- **판본 이력**: 판매 승인한 공연의 승인 판본은 `production_revision`(회차 단위 `event_revision`에서 공연 단위로 바꿈, ADR-0093. 승인뿐 아니라 보인 내용이 바뀔 때마다 남긴다, ADR-0581), 파트너 계약 조건(수수료율)은 `promoter_contract`(유효 기간이 겹치지 않게 기간 키 `UNIQUE (promoter_id, valid_during WITHOUT OVERLAPS)`, `btree_gist` 확장 필요), 판매자 정보 변경 요청은 `seller_profile_change`에 남긴다. 지금 값은 `production`·`event`·`promoter`에 있다.
 - **계정 병합 사슬**: 병합할 때 흡수 계정을 가리키던 계정도 새 대표 계정을 가리키게 고쳐, `merged_into_account_id`가 한 단계만 이어지게 한다.
 
 복사한 칸 목록(역정규화, 추천 적용 2026-10-22, ADR-0086): 다른 표의 값을 복사해 둔 칸과 맞추는 방법이다.
