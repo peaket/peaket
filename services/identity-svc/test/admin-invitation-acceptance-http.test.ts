@@ -174,7 +174,7 @@ describe('관리 계정 초대 수락(BOT-152, BAT-046 서버 몫)', () => {
     const csAgent = await invite('cs_agent', { email: 'start-cs-agent@peaket.example' });
     expect(json(await start('ops', csAgent.token))).toMatchObject({ role: 'cs_agent', passkeyRequired: false });
     const csLead = await invite('cs_lead', { email: 'start-cs-lead@peaket.example' });
-    expect(json(await start('ops', csLead.token))).toMatchObject({ role: 'cs_lead', passkeyRequired: false });
+    expect(json(await start('ops', csLead.token))).toMatchObject({ role: 'cs_lead', passkeyRequired: true });
     // promoterName 칸은 늘 있고 identity가 채우지 않는다(계약상 nullable, RV096-13)
     expect(b).toHaveProperty('promoterName');
     expect(b.promoterName).toBeNull();
@@ -360,6 +360,16 @@ describe('관리 계정 초대 수락(BOT-152, BAT-046 서버 몫)', () => {
     expect(await store.listRecoveryCodes(a.id)).toHaveLength(10);
     expect(problemOf(await complete('partner', step))).toEqual({ status: 410, type: 'invitation-step-invalid' });
     expect(problemOf(await start('partner', a.token))).toEqual({ status: 410, type: 'invitation-invalid' });
+  });
+
+  test('BOT-152 ⑥-2 cs_lead도 commander처럼 패스키 없이 활성화되지 않고(409), 등록하면 완료된다(POL-020, D25-26)', async () => {
+    const lead = await invite('cs_lead', { email: 'passkey-cs-lead@peaket.example' });
+    const step = stepOf(await start('ops', lead.token));
+    expect((await setPassword('ops', step)).statusCode).toBe(200);
+    expect((await confirm('ops', step, codeAt(seedOf(await enroll('ops', step))))).statusCode).toBe(200);
+    expect(problemOf(await complete('ops', step))).toEqual({ status: 409, type: 'passkey-not-registered' });
+    await registerPasskey('ops', step);
+    expect((await complete('ops', step)).statusCode).toBe(204);
   });
 
   test('BOT-152 ⑦ partner_member·viewer는 next가 PASSKEY여도 패스키를 건너뛰고 완료할 수 있다', async () => {

@@ -1188,7 +1188,7 @@ export const getCreateOpsAuthReauthenticationUrl = () => {
 }
 
 /**
- * FR-028, POL-020, ADR-0206(추천 적용 2026-11-05, BUILD_ORDER BOT-122). 위험 운영 명령과 그 승인, 승인 업무, 권한·역할 변경, 수사기관 자료, 내 패스키 등록과 지우기 직전에 부른다. 파트너 재인증(POST /v1/partner/auth/reauthentications)과 같은 두 단계이고, 1단계 본문은 OpsReauthPasswordStep이다. 패스키 서명의 RP ID는 console.peaket.example, 출처는 관제 콘솔 출처 하나다. 그 작업에 패스키가 필요한지는 받는 서비스가 본다(commander가 하는 승인은 패스키까지, cs_lead는 비밀번호·인증 앱 코드까지, docs/security/authz-matrix.md §6). Cache-Control: no-store. gw-ops가 Origin을 확인한다. 정본은 docs/features/identity.md §6 '관리 계정 패스키의 첫 구현'
+ * FR-028, POL-020, ADR-0206(추천 적용 2026-11-05, BUILD_ORDER BOT-122). 위험 운영 명령과 그 승인, 승인 업무, 권한·역할 변경, 수사기관 자료, 내 패스키 등록과 지우기 직전에 부른다. 파트너 재인증(POST /v1/partner/auth/reauthentications)과 같은 두 단계이고, 1단계 본문은 OpsReauthPasswordStep이다. 패스키 서명의 RP ID는 console.peaket.example, 출처는 관제 콘솔 출처 하나다. 그 작업에 패스키가 필요한지는 받는 서비스가 본다(승인은 commander와 cs_lead 모두 패스키까지, docs/security/authz-matrix.md §6). Cache-Control: no-store. gw-ops가 Origin을 확인한다. 정본은 docs/features/identity.md §6 '관리 계정 패스키의 첫 구현'
  * @summary 운영자·CS 관리 계정 재인증(비밀번호·인증 앱 코드, 요청하면 패스키 확인까지) → 재인증 토큰
  */
 export const createOpsAuthReauthentication = async (opsReauthPasswordStepAdminReauthPasskeyStep: OpsReauthPasswordStep | AdminReauthPasskeyStep, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsAuthReauthenticationResponseSuccess> => {
@@ -1672,7 +1672,7 @@ export const getDeleteOpsAuthPasskeyUrl = (passkeyId: string,) => {
 }
 
 /**
- * FR-028, POL-020, ADR-0206(추천 적용 2026-11-05, BUILD_ORDER BOT-122). 파트너 지우기(DELETE /v1/partner/auth/passkeys/{passkeyId})와 같은 규칙이다. operator·commander는 마지막 하나를 지우지 못한다(docs/design/d5 SCR-028 '패스키 줄'). gw-ops가 Origin을 확인한다
+ * FR-028, POL-020, ADR-0206(추천 적용 2026-11-05, BUILD_ORDER BOT-122). 파트너 지우기(DELETE /v1/partner/auth/passkeys/{passkeyId})와 같은 규칙이다. operator·commander·cs_lead는 마지막 하나를 지우지 못한다(docs/design/d5 SCR-028 '패스키 줄'). gw-ops가 Origin을 확인한다
  * @summary 내 패스키 지우기(재인증 토큰 필요, 필수 역할의 마지막 하나는 409)
  */
 export const deleteOpsAuthPasskey = async (passkeyId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<deleteOpsAuthPasskeyResponseSuccess> => {
@@ -23287,7 +23287,7 @@ export const getCreateOpsAuthInvitationCompletionUrl = () => {
 }
 
 /**
- * FR-028, POL-020, identity §6, I-T53 ①, docs/planning/03 §2.7 A2. POST /v1/partner/auth/invitation-completions와 같은 규칙이다. operator·commander는 패스키가 하나 이상 있어야 활성화된다(commander는 분실·보호 잠금 재초대로 이 경로를 지난다). 관제 배포의 허용 IP에서만 받고 gw-ops가 Origin을 확인한다
+ * FR-028, POL-020, identity §6, I-T53 ①, docs/planning/03 §2.7 A2. POST /v1/partner/auth/invitation-completions와 같은 규칙이다. operator·commander·cs_lead는 패스키가 하나 이상 있어야 활성화된다(commander는 분실·보호 잠금 재초대로 이 경로를 지난다). 관제 배포의 허용 IP에서만 받고 gw-ops가 Origin을 확인한다
  * @summary 운영자·CS 초대 수락 마치기(복구 코드 보관 확인, 계정 활성화)
  */
 export const createOpsAuthInvitationCompletion = async (adminInvitationCompletionCreate: AdminInvitationCompletionCreate, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsAuthInvitationCompletionResponseSuccess> => {

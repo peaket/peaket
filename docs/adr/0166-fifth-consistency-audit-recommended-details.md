@@ -31,7 +31,7 @@
 4. **승인 업무의 재인증 요소는 승인하는 역할에 따라 다르다.**
    - commander가 하는 승인·실행: 비밀번호·TOTP·패스키
    - cs_lead가 하는 승인·실행: 비밀번호·TOTP
-   - cs_lead에게는 패스키 등록 의무가 없다(POL-020). d5 SCR-046의 '패스키 확인' 단계는 commander에게만 있다.
+   - cs_lead에게는 패스키 등록 의무가 없다(POL-020). d5 SCR-046의 '패스키 확인' 단계는 commander에게만 있다. (2026-12-25 소유자 결정 D25-26으로 바뀌었다: `cs_lead`도 등록해야 하고 승인 때 쓴다. [ADR-0586](0586-retention-hold-from-console.md) 결정 12)
 5. **빠진 REST 경로를 더한다.**
    - 통보 철회에 따른 노출 복원: `POST /v1/ops/compliance/notices/{noticeId}/withdrawal`
    - 보안 사고 해당 판단: `…/incidents/{incidentId}/determination`, commander

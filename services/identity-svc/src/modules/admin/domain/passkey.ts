@@ -21,8 +21,8 @@ export const WEBAUTHN_CHALLENGE_TTL_MS = 5 * 60_000;
 export const WEBAUTHN_CHALLENGE_BYTES = 32;
 /** 한 계정의 패스키 상한 [가정] */
 export const PASSKEY_LIMIT = 10;
-/** 패스키가 하나 이상 있어야 하는 역할: 마지막 하나는 지우지 못한다(identity §6 'MFA' 행의 등록 의무) */
-export const PASSKEY_REQUIRED_ROLES: readonly AdminRole[] = ['partner_admin', 'operator', 'commander'];
+/** 패스키가 하나 이상 있어야 하는 역할: 마지막 하나는 지우지 못한다(identity §6 'MFA' 행의 등록 의무. cs_lead는 승인 업무를 확인한다, 소유자 결정 D25-26) */
+export const PASSKEY_REQUIRED_ROLES: readonly AdminRole[] = ['partner_admin', 'operator', 'commander', 'cs_lead'];
 /** 받는 서명 방식(COSE): ES256, EdDSA, RS256 */
 export const WEBAUTHN_ALGORITHMS: readonly number[] = [-7, -8, -257];
 /** 이름표가 없을 때 */

@@ -151,7 +151,7 @@ export function AuthM({ v, close }: { v: V; close?: () => void }) {
                     <li className="row" style={{ gap: "8px", alignItems: "flex-start" }}>
                       <i className="ic ic-mail ic-14" aria-hidden="true" style={{ marginTop: "1px" }} />
                       <span>
-                        초대를 받았다면 초대 이메일의 링크로 들어와 비밀번호 만들기(15자 이상, 조합 규칙 없음, 유출된 비밀번호 제외) → 인증 앱 등록 → 패스키 등록(operator·commander는 필수) → 복구 코드 확인 순서로 계정을 만듭니다. 휴대폰에서 인증 앱을 등록할 때는 같은 기기로 QR을 찍을 수 없으므로 설정 키를 복사해 인증 앱에 넣습니다.
+                        초대를 받았다면 초대 이메일의 링크로 들어와 비밀번호 만들기(15자 이상, 조합 규칙 없음, 유출된 비밀번호 제외) → 인증 앱 등록 → 패스키 등록(operator·commander·cs_lead는 필수) → 복구 코드 확인 순서로 계정을 만듭니다. 휴대폰에서 인증 앱을 등록할 때는 같은 기기로 QR을 찍을 수 없으므로 설정 키를 복사해 인증 앱에 넣습니다.
                       </span>
                     </li>
                     <li className="row" style={{ gap: "8px", alignItems: "flex-start" }}>
@@ -464,7 +464,7 @@ export function AuthM({ v, close }: { v: V; close?: () => void }) {
                         </div>
                         <div className="banner banner-info">
                           <i className="ic ic-key" aria-hidden="true" />
-                          <div className="banner-body">operator·commander는 이 단계를 마쳐야 계정이 활성화됩니다. 이 계정의 역할(viewer)은 나중에 내 계정에서 등록할 수 있습니다.</div>
+                          <div className="banner-body">operator·commander·cs_lead는 이 단계를 마쳐야 계정이 활성화됩니다. 이 계정의 역할(viewer)은 나중에 내 계정에서 등록할 수 있습니다.</div>
                         </div>
                         <button className="btn btn-primary btn-lg btn-block is-focus" type="button" aria-describedby="iv-pk-d">
                           <i className="ic ic-key" aria-hidden="true" />
@@ -891,7 +891,7 @@ export function MeM({ v, close, prefs, me = BOARD_ME }: { v: V; close?: () => vo
                     <button className="btn btn-outline btn-sm" type="button" aria-describedby="me-sec-d">패스키 등록</button>
                     <button className="btn btn-outline btn-sm" type="button" aria-disabled="true" aria-describedby="me-pk-why">지우기</button>
                   </div>
-                  <span className="hint" id="me-pk-why">위험 명령을 하는 역할은 패스키가 하나 이상 있어야 합니다. 다른 패스키를 먼저 등록하세요</span>
+                  <span className="hint" id="me-pk-why">위험 명령이나 승인을 하는 역할은 패스키가 하나 이상 있어야 합니다. 다른 패스키를 먼저 등록하세요</span>
                 </li>
                 <li className="li" style={{ borderBottom: "0" }}>
                   <div className="col grow" style={{ gap: "2px" }}>

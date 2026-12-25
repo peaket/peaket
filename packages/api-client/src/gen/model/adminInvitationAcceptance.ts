@@ -32,7 +32,7 @@ export interface AdminInvitationAcceptance {
      * @nullable
      */
   promoterName?: string | null;
-  /** partner_admin·operator·commander면 true(identity §6 'MFA' 행) */
+  /** partner_admin·operator·commander·cs_lead면 true(identity §6 'MFA' 행) */
   passkeyRequired: boolean;
   /** 처음은 언제나 비밀번호다 */
   next: AdminInvitationAcceptanceNext;

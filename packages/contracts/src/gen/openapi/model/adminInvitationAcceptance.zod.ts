@@ -20,7 +20,7 @@ export const AdminInvitationAcceptance = zod.object({
   "displayName": zod.string().describe('초대 때 받은 표시 이름. 완료 때 고칠 수 있다'),
   "role": zod.enum(['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead', 'partner_admin', 'partner_member']).describe('관리 계정 역할 하나(docs/data.md admin_account.role, docs/planning/03 §3). 앞의 다섯은 관제 역할(group OPS), 뒤의 둘은 파트너 역할(group PARTNER)이다'),
   "promoterName": zod.string().nullish().describe('파트너 계정의 파트너사 상호'),
-  "passkeyRequired": zod.boolean().describe('partner_admin·operator·commander면 true(identity §6 \'MFA\' 행)'),
+  "passkeyRequired": zod.boolean().describe('partner_admin·operator·commander·cs_lead면 true(identity §6 \'MFA\' 행)'),
   "next": zod.enum(['PASSWORD']).describe('처음은 언제나 비밀번호다')
 }).describe('초대 수락 시작 응답')
 
