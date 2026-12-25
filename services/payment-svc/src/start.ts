@@ -607,7 +607,7 @@ let circuitsRef: PgCircuits | undefined;
     void confirmRunner.tick();
   };
   const logMismatch = mismatchCancelLog(service.logger);
-  const unknownResolver = new PaymentUnknownResolver({ queries: confirmJobs, gateways, guards, log: paymentUnknownLog(service.logger), signals: unknownSignals, clock: systemClock, methodRefs, methodRefSignals, deposit, disallowedDeposit, resolution: resolutionSignals, funnel, ...(mismatchAutoCancel ? { mismatchCancels: { claim: (job) => confirmJobs.claimMismatchCancel(job), release: (job, atMs) => confirmJobs.releaseMismatchCancel(job, atMs) } } : {}), mismatchReport: (e) => { logMismatch(e); unknownSignals.mismatchCancel(e); } });
+  const unknownResolver = new PaymentUnknownResolver({ queries: confirmJobs, gateways, guards, log: paymentUnknownLog(service.logger), signals: unknownSignals, clock: systemClock, methodRefs, methodRefSignals, deposit, disallowedDeposit, resolution: resolutionSignals, funnel, ...(mismatchAutoCancel ? { mismatchCancels: { stopped: () => confirmJobs.mismatchCancelStopped(), claim: (job) => confirmJobs.claimMismatchCancel(job), release: (job, atMs) => confirmJobs.releaseMismatchCancel(job, atMs) } } : {}), mismatchReport: (e) => { logMismatch(e); unknownSignals.mismatchCancel(e); } });
   unknownResolver.start();
 
   // 새 결제 진입 정지 판정자(BUILD_ORDER PRF-202, ADR-0105 결정 8): Lease로 뽑은 파드 하나가 돈다. 파드 밖(local·ci)은 이 프로세스 하나만 리더다

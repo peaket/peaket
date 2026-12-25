@@ -16,7 +16,7 @@ const CHARGED = 60_000;
 type Found = Extract<QueryResult, { kind: 'FOUND' }>;
 const found = (over: Partial<Found> = {}): QueryResult => ({ kind: 'FOUND', paymentRef: SECRET_PAYMENT_KEY, orderRef: ORDER_ID, status: 'APPROVED', amount: CHARGED, balanceAmount: CHARGED, currency: 'KRW', method: 'CARD', ...over });
 
-async function run(answers: (QueryResult | Error)[], o: { job?: Partial<UnknownQueryJob>; cancel?: CancelResult | Error; claim?: MismatchCancelClaim | Error; off?: boolean; tokens?: number } = {}) {
+async function run(answers: (QueryResult | Error)[], o: { job?: Partial<UnknownQueryJob>; cancel?: CancelResult | Error; claim?: MismatchCancelClaim | Error; stopped?: boolean | Error; off?: boolean; tokens?: number } = {}) {
   const calls: string[] = [];
   const cancels: unknown[] = [];
   const reports: { event: string; amount?: number }[] = [];
@@ -54,6 +54,10 @@ async function run(answers: (QueryResult | Error)[], o: { job?: Partial<UnknownQ
     mismatchReport: ({ event, amount }) => void reports.push({ event, ...(amount === undefined ? {} : { amount }) }),
     ...(o.off ? {} : {
       mismatchCancels: {
+        stopped: async () => {
+          if (o.stopped instanceof Error) throw o.stopped;
+          return o.stopped ?? false;
+        },
         claim: async () => {
           calls.push('claim');
           if (o.claim instanceof Error) throw o.claim;
@@ -122,6 +126,12 @@ describe('취소하지 않는다', () => {
     }
   });
 
+  test('P-T83 이미 멈춰 있거나 멈춤을 읽지 못하면 결제사에 두 번째 조회도 하지 않는다', async () => {
+    const stopped = await run([found()], { stopped: true });
+    expect([stopped.calls, stopped.reports]).toEqual([['query'], [{ event: 'stopped' }]]);
+    expect((await run([found()], { stopped: new Error('db') })).calls).toEqual(['query']);
+  });
+
   test('P-T83 취소에 쓸 호출 토큰이 없으면 표시도 쓰지 않는다', async () => {
     // 묶음 크기가 토큰 두 개라 두 번 조회하고 나면 남지 않는다
     const r = await run([found()], { tokens: 2 });
@@ -129,7 +139,9 @@ describe('취소하지 않는다', () => {
   });
 
   test('P-T83 한 시간 상한은 승인 100건에 1건이고 적어도 1건, 많아도 5건이다', () => {
-    expect([0, 99, 100, 199, 200, 499, 500, 100_000].map(mismatchCancelAllowance)).toEqual([1, 1, 1, 1, 2, 4, 5, 5]);
+    expect([0, 99, 100, 199, 200, 499, 500, 100_000].map((n) => mismatchCancelAllowance(n, false))).toEqual([1, 1, 1, 1, 2, 4, 5, 5]);
+    // 사람이 막 푼 뒤에는 승인이 아무리 많아도 1건이다
+    expect(mismatchCancelAllowance(100_000, true)).toBe(1);
   });
 
 
@@ -160,7 +172,7 @@ describe('한 번만 전액 취소한다', () => {
   test('P-T83 결제사가 429로 처리 전에 돌려보냈을 때만 표시를 지워 다음 조회가 같은 멱등키로 다시 보내게 한다', async () => {
     const r = await run([found()], { cancel: { outcome: 'UNKNOWN', throttled: true } });
     expect(r.released).toEqual([NOW]);
-    expect(r.reports.map((e) => e.event)).toEqual(['sent', 'throttled']);
+    expect(r.reports.map((e) => e.event)).toEqual(['throttled']);
     expect(r.calls.filter((c) => c === 'cancel')).toHaveLength(1);
   });
 

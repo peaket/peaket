@@ -863,6 +863,8 @@ export interface TossSellerRegistration {
  * requestPayouts는 던지지 않고 결과 넷을 돌려주고, 나머지는 응답을 받지 못하거나 복호가 실패하면 던진다.
  */
 export interface TossPayoutTransport {
+  /** 그 상점의 키가 있는가 */
+  configured?(pgStore: PgStore): boolean;
   requestPayouts(pgStore: PgStore, input: { payoutDate: string; idempotencyKey: string; items: readonly { refPayoutId: string; amount: number; tossSellerId: string }[] }): Promise<TossSendResult>;
   getPayout(pgStore: PgStore, pgPayoutId: string): Promise<{ pgPayoutId: string; status: PayoutStatus; errorCode?: string }>;
   /** 예약지급 취소. 결과 본문은 쓰지 않는다(던지지 않으면 취소됨, F-07-7 I-06) */
@@ -880,6 +882,8 @@ export interface TossPayoutTransport {
 export interface PayoutGateway {
   readonly pg: Pg;
   submit(input: PayoutSubmitInput): Promise<PayoutSubmitResult>;
+  /** 그 상점으로 보낼 설정이 있는가. 없으면 보내기 전에 거절로 본다(멱등키를 적지 않는다, ADR-0568). 없는 어댑터는 늘 된다 */
+  canSend?(pgStore: PgStore): boolean;
 }
 
 export interface VerifiedReauth {

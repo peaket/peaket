@@ -465,10 +465,10 @@ describe('조회가 결과를 정한 때', () => {
   });
 
   /** 자동 취소의 멈춤 스위치를 사람이 푼 상태로 둔다(세기는 그때부터) */
-  const releaseControl = (atMs: number) => q("update payment_auto_cancel_control set stopped = false, reason = 'RELEASED', changed_by = 'test', changed_at = $1", [new Date(atMs)]);
+  const releaseControl = (ago = '0 seconds') => q("update payment_auto_cancel_control set stopped = false, reason = 'RELEASED', changed_by = 'test', changed_at = clock_timestamp() - $1::interval", [ago]);
   const control = async () => (await q<{ stopped: boolean; reason: string }>('select stopped, reason from payment_auto_cancel_control'))[0];
   const mismatchDeps = (jobs: DrizzleConfirmJobs, events: string[]): Partial<PaymentUnknownResolverDeps> => ({
-    mismatchCancels: { claim: (j) => jobs.claimMismatchCancel(j), release: (j, at) => jobs.releaseMismatchCancel(j, at) },
+    mismatchCancels: { stopped: () => jobs.mismatchCancelStopped(), claim: (j) => jobs.claimMismatchCancel(j), release: (j, at) => jobs.releaseMismatchCancel(j, at) },
     mismatchReport: (e) => void events.push(e.event),
   });
   const mismatched = async (o: { advance?: boolean } = {}) => {
@@ -481,7 +481,7 @@ describe('조회가 결과를 정한 때', () => {
   test('P-T83 승인 금액이 다르면 두 파드가 겹쳐도 한 번만 전액 취소하고, 결제사가 취소를 확인한 뒤에 돈을 받지 않은 결제로 닫는다', async () => {
     const h = await harness();
     const f = await mismatched();
-    await releaseControl(h.clock.now());
+    await releaseControl();
     const events: string[] = [];
     const jobs = new DrizzleConfirmJobs({ database: runnerDb, clock: h.clock });
     const other = new DrizzleConfirmJobs({ database: otherRunnerDb, clock: h.clock });
@@ -519,7 +519,7 @@ describe('조회가 결과를 정한 때', () => {
     const pods = [runnerDb, otherRunnerDb].map((database) => new DrizzleConfirmJobs({ database, clock: h.clock }));
     const fs: Accepted[] = [];
     for (let i = 0; i < 4; i += 1) fs.push(await mismatched({ advance: i === 3 }));
-    await releaseControl(h.clock.now());
+    await releaseControl();
     const all = (await pods[0]!.claimDueQueries('SIMULATOR', 50)).filter((j) => fs.some((f) => f.orderId === j.orderId));
     expect(all).toHaveLength(4);
     // 승인이 0건이라 한 시간에 한 건까지다
@@ -527,16 +527,40 @@ describe('조회가 결과를 정한 때', () => {
     expect(kinds).toEqual(['CLAIMED', 'LIMIT', 'STOPPED', 'STOPPED']);
     expect(await control()).toEqual({ stopped: true, reason: 'LIMIT' });
     expect((await q<{ n: number }>('select count(*)::int as n from payment where amount_mismatch_cancel_at is not null'))[0]!.n).toBe(1);
-    h.clock.advance(60_000);
-    await releaseControl(h.clock.now());
+    await releaseControl();
     const left = await q<{ order_id: string }>('select order_id::text as order_id from payment where amount_mismatch_cancel_at is null');
     expect((await pods[0]!.claimMismatchCancel(all.find((j) => j.orderId === left[0]!.order_id)!)).kind).toBe('CLAIMED');
+  });
+
+  test('P-T83 파드의 시계가 하루 늦거나 빨라도, 푼 뒤 첫 한 시간은 승인이 많아도 한 건이고 그 뒤에는 승인 수를 따른다', async () => {
+    const h = await harness();
+    const jobs = new DrizzleConfirmJobs({ database: runnerDb, clock: h.clock });
+    const fs: Accepted[] = [];
+    for (let i = 0; i < 3; i += 1) fs.push(await mismatched({ advance: i === 2 }));
+    const all = (await jobs.claimDueQueries('SIMULATOR', 50)).filter((j) => fs.some((f) => f.orderId === j.orderId));
+    const skewed = [-1, 1].map((days) => new DrizzleConfirmJobs({ database: runnerDb, clock: { ...h.clock, now: () => Date.now() + days * 86_400_000 } as never }));
+    // 최근 승인 300건: 보통이면 3건까지다
+    await q(`insert into payment select r.* from (select * from payment limit 1) p, generate_series(1, 300) g,
+      lateral jsonb_populate_record(null::payment, to_jsonb(p) || jsonb_build_object('id', gen_random_uuid(), 'order_id', gen_random_uuid(), 'status', 'APPROVED', 'approved_at', clock_timestamp(), 'next_query_at', null, 'attempt_no', 1 + 0 * g)) r`);
+    const kinds = async () => {
+      const out = [];
+      for (const [i, j] of all.entries()) out.push((await skewed[i % 2]!.claimMismatchCancel(j)).kind);
+      await q('update payment set amount_mismatch_cancel_at = null');
+      return out;
+    };
+    await releaseControl();
+    expect(await kinds()).toEqual(['CLAIMED', 'LIMIT', 'STOPPED']);
+    await releaseControl('61 minutes');
+    expect(await kinds()).toEqual(['CLAIMED', 'CLAIMED', 'CLAIMED']);
+    // 바꾼 시각이 앞날이면 세지 못하므로 멈춘 것으로 본다
+    await releaseControl('-5 minutes');
+    expect([await jobs.mismatchCancelStopped(), ...(await kinds())]).toEqual([true, 'STOPPED', 'STOPPED', 'STOPPED']);
   });
 
   test('P-T83 한 파드가 옛 조회로 승인을 쥔 사이 다른 파드가 취소를 보냈으면, 승인을 쓰지 않는다', async () => {
     const h = await harness();
     const f = await mismatched();
-    await releaseControl(h.clock.now());
+    await releaseControl();
     const a = new DrizzleConfirmJobs({ database: runnerDb, clock: h.clock });
     const b = new DrizzleConfirmJobs({ database: otherRunnerDb, clock: h.clock });
     // 표시 전에 잡은 행이라 mismatchCancelled가 없다
@@ -552,16 +576,17 @@ describe('조회가 결과를 정한 때', () => {
   test('P-T83 보낸 지 10분이 지나도 결과 모름이면 두 파드가 쓸어도 한 번만 알리고, 429로 지운 표시는 다시 보낼 수 있다', async () => {
     const h = await harness();
     const f = await mismatched();
-    await releaseControl(h.clock.now());
+    await releaseControl();
     const jobs = new DrizzleConfirmJobs({ database: runnerDb, clock: h.clock });
     const other = new DrizzleConfirmJobs({ database: otherRunnerDb, clock: h.clock });
     const job = await jobOf(jobs, f);
     const first = await jobs.claimMismatchCancel(job);
     await jobs.releaseMismatchCancel(job, (first as { atMs: number }).atMs);
     expect((await jobs.claimMismatchCancel(job)).kind).toBe('CLAIMED');
-    h.clock.advance(10 * 60_000);
+    const age = (sent: string) => q("update payment set amount_mismatch_cancel_at = clock_timestamp() - $2::interval where order_id = $1", [f.orderId, sent]);
+    await age('9 minutes');
     expect(await jobs.markUnconfirmedMismatchCancels(100)).toEqual([]);
-    h.clock.advance(1);
+    await age('11 minutes');
     const marked = await Promise.all([jobs.markUnconfirmedMismatchCancels(100), other.markUnconfirmedMismatchCancels(100)]);
     expect(marked.flat()).toEqual([f.orderId]);
     expect(await jobs.markUnconfirmedMismatchCancels(100)).toEqual([]);

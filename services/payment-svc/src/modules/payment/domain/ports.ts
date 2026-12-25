@@ -476,6 +476,8 @@ export interface PaymentMismatchCancels {
    * 멈춤 행을 잠그므로 파드가 여럿이어도 상한을 함께 넘지 못한다. 멈춤 행이 없으면 멈춘 것으로 본다
    */
   claim(job: UnknownQueryJob): Promise<MismatchCancelClaim>;
+  /** 멈춰 있는가. 멈췄으면 두 번째 조회도 부르지 않는다(결제사 호출을 아낀다). 잠그지 않으므로 마지막 판정은 claim이 한다 */
+  stopped(): Promise<boolean>;
   /** 결제사가 처리하지 않은 것이 분명할 때(429)만 표시를 지운다. 다음 조회가 처음부터 다시 확인하고 같은 멱등키로 보낸다 */
   release(job: UnknownQueryJob, atMs: number): Promise<void>;
 }

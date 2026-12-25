@@ -571,30 +571,45 @@ export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQue
     return r.rows.length > 0;
   }
 
-  /** 자동 취소를 부르기 전의 표시(PaymentMismatchCancels.claim). 멈춤 행을 먼저 잠가 파드들이 상한을 차례로 센다 */
+  /** 멈춰 있는가(잠그지 않고 읽는다). 결제사를 한 번 더 부르기 전에 거르는 데만 쓰고, 판정은 claimMismatchCancel이 한다 */
+  async mismatchCancelStopped(): Promise<boolean> {
+    const r = await this.o.database.db.execute(sql`select stopped or changed_at > clock_timestamp() as stopped from payment_auto_cancel_control where kind = 'AMOUNT_MISMATCH'`);
+    return (r.rows[0] as { stopped: boolean } | undefined)?.stopped !== false;
+  }
+
+  /**
+   * 자동 취소를 부르기 전의 표시(PaymentMismatchCancels.claim). 멈춤 행을 먼저 잠가 파드들이 상한을 차례로 센다.
+   * 사람이 멈춤을 푼 시각은 DB 시계이므로 표시·지금·창도 모두 DB 시계로 센다. 파드의 시계가 어긋나도 상한이 새지 않는다.
+   * 지금은 행을 잠근 뒤에 읽는다(기다리는 동안 앞 파드가 쓴 표시보다 이르지 않게)
+   */
   async claimMismatchCancel(job: UnknownQueryJob): Promise<MismatchCancelClaim> {
     return this.#tx(async (tx) => {
-      const control = (await tx.execute(sql`select stopped, changed_at from payment_auto_cancel_control where kind = 'AMOUNT_MISMATCH' for update`)).rows[0] as { stopped: boolean; changed_at: Date | string } | undefined;
-      if (control === undefined || control.stopped) return { kind: 'STOPPED' };
-      const now = this.o.clock.now();
-      const from = now - MISMATCH_CANCEL_WINDOW_MS;
-      // 사람이 멈춤을 푼 뒤에는 그때부터 다시 센다
-      const since = new Date(Math.max(from, new Date(control.changed_at).getTime()));
-      const counted = (
+      const locked = await tx.execute(sql`select stopped from payment_auto_cancel_control where kind = 'AMOUNT_MISMATCH' for update`);
+      if ((locked.rows[0] as { stopped: boolean } | undefined)?.stopped !== false) return { kind: 'STOPPED' };
+      const state = (
         await tx.execute(sql`
-          select (select count(*)::int from payment where amount_mismatch_cancel_at >= ${since}::timestamptz) as sent,
+          select c.changed_at > t.now as future, c.changed_at > t.from_at as just_released,
+                 (select count(*)::int from payment where amount_mismatch_cancel_at >= greatest(t.from_at, c.changed_at)) as sent,
                  (select count(*)::int from (
-                    select 1 from payment where status = 'APPROVED' and pg = ${job.pg} and approved_at >= ${new Date(from)}::timestamptz
-                    limit ${MISMATCH_CANCEL_HOURLY_LIMIT * MISMATCH_CANCEL_APPROVALS_PER_CANCEL}::int) a) as approvals`)
-      ).rows[0] as { sent: number; approvals: number };
+                    select 1 from payment where status = 'APPROVED' and pg = ${job.pg} and approved_at >= t.from_at
+                    limit ${MISMATCH_CANCEL_HOURLY_LIMIT * MISMATCH_CANCEL_APPROVALS_PER_CANCEL}::int) a) as approvals
+          from payment_auto_cancel_control c,
+               (select n as now, n - ${MISMATCH_CANCEL_WINDOW_MS}::int * interval '1 millisecond' as from_at from (select clock_timestamp() as n) x) t
+          where c.kind = 'AMOUNT_MISMATCH'`)
+      ).rows[0] as { future: boolean; just_released: boolean; sent: number; approvals: number };
+      // 바꾼 시각이 앞날이면 그때까지 보낸 것이 하나도 세이지 않는다
+      if (state.future) return { kind: 'STOPPED' };
       const eligible = await tx.execute(sql`select 1 from payment where id = ${job.paymentId}::uuid and status = 'UNKNOWN' and amount_mismatch_cancel_at is null for update`);
       if (eligible.rows.length === 0) return { kind: 'SKIPPED' };
-      if (Number(counted.sent) >= mismatchCancelAllowance(Number(counted.approvals))) {
-        await tx.execute(sql`update payment_auto_cancel_control set stopped = true, reason = 'LIMIT', changed_at = ${new Date(now)}::timestamptz, changed_by = 'system' where kind = 'AMOUNT_MISMATCH'`);
+      if (Number(state.sent) >= mismatchCancelAllowance(Number(state.approvals), state.just_released)) {
+        await tx.execute(sql`update payment_auto_cancel_control set stopped = true, reason = 'LIMIT', changed_at = clock_timestamp(), changed_by = 'system' where kind = 'AMOUNT_MISMATCH'`);
         return { kind: 'LIMIT' };
       }
-      await tx.execute(sql`update payment set amount_mismatch_cancel_at = ${new Date(now)}::timestamptz where id = ${job.paymentId}::uuid`);
-      return { kind: 'CLAIMED', atMs: now };
+      // 밀리초로 반올림한 값이 방금 푼 시각보다 이르면 세이지 않으므로 올림한다
+      const marked = await tx.execute(sql`
+        update payment set amount_mismatch_cancel_at = date_trunc('milliseconds', clock_timestamp()) + interval '1 millisecond'
+        where id = ${job.paymentId}::uuid returning amount_mismatch_cancel_at as at`);
+      return { kind: 'CLAIMED', atMs: new Date((marked.rows[0] as { at: Date | string }).at).getTime() };
     });
   }
 
@@ -608,16 +623,15 @@ export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQue
   }
 
   async markUnconfirmedMismatchCancels(limit: number): Promise<string[]> {
-    const now = this.o.clock.now();
     const r = await this.#tx((tx) =>
       tx.execute(sql`
         with picked as (
           select id from payment
-          where amount_mismatch_cancel_at < ${new Date(now - MISMATCH_CANCEL_CONFIRM_MS)}::timestamptz and status = 'UNKNOWN' and mismatch_cancel_alerted_at is null
+          where amount_mismatch_cancel_at < clock_timestamp() - ${MISMATCH_CANCEL_CONFIRM_MS}::int * interval '1 millisecond' and status = 'UNKNOWN' and mismatch_cancel_alerted_at is null
           order by amount_mismatch_cancel_at
           limit ${limit}::int
           for update skip locked)
-        update payment p set mismatch_cancel_alerted_at = ${new Date(now)}::timestamptz
+        update payment p set mismatch_cancel_alerted_at = clock_timestamp()
         from picked where p.id = picked.id
         returning p.order_id::text as order_id`),
     );

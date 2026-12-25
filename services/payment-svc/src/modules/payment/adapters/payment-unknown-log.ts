@@ -22,7 +22,7 @@ function quietly(write: () => void): void {
 }
 
 const MISMATCH_LINES: Readonly<Record<MismatchCancelEvent, { readonly kind: string; readonly sev1?: true; readonly text: string }>> = {
-  sent: { kind: 'payment-amount-mismatch-cancel-sent', text: '승인 금액이 주문과 다른 결제의 전액 취소를 보낸다' },
+  sent: { kind: 'payment-amount-mismatch-cancel-sent', text: '승인 금액이 주문과 다른 결제의 전액 취소를 보냈다' },
   cancelled: { kind: 'payment-amount-mismatch-cancelled', text: '결제사가 자동 취소를 받아들였다(다음 조회가 확인한 뒤 닫는다)' },
   unanswered: { kind: 'payment-amount-mismatch-cancel-unanswered', text: '자동 취소의 답이 분명하지 않다(다시 보내지 않고 조회로 확인한다)' },
   throttled: { kind: 'payment-amount-mismatch-cancel-throttled', text: '결제사가 자동 취소를 처리 전에 돌려보냈다(다음 조회 때 다시 확인한다)' },

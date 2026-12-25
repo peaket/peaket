@@ -88,6 +88,15 @@ export class HttpTossPayoutTransport implements TossPayoutTransport {
     }
   }
 
+  configured(pgStore: PgStore): boolean {
+    try {
+      this.#store(pgStore);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async requestPayouts(pgStore: PgStore, input: { payoutDate: string; idempotencyKey: string; items: readonly { refPayoutId: string; amount: number; tossSellerId: string }[] }): Promise<TossSendResult> {
     let s: Store;
     try {

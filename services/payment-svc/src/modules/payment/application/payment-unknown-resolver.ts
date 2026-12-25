@@ -614,7 +614,14 @@ export class PaymentUnknownResolver {
   async #cancelMismatch(job: UnknownQueryJob, gateway: PaymentGatewayPort, guard: PgCallGuard, first: QueryResult): Promise<void> {
     const cancels = this.deps.mismatchCancels;
     const charged = mismatchedCharge(first, job);
-    if (cancels === undefined || charged === undefined || this.#stopped || !guard.tryTakeToken()) return;
+    if (cancels === undefined || charged === undefined || this.#stopped) return;
+    try {
+      if (await cancels.stopped()) return this.#reportMismatch('stopped', job.orderId);
+    } catch (err) {
+      this.#runError('anomaly', err, job.orderId);
+      return;
+    }
+    if (this.#stopped || !guard.tryTakeToken()) return;
     const second = await this.#query(gateway, guard, job);
     if (second === CIRCUIT_OPEN) return guard.refundTokens();
     // 표시만 쓰고 부르지 못하는 일이 없게 취소의 토큰을 표시 전에 쥔다
@@ -632,7 +639,6 @@ export class PaymentUnknownResolver {
       if (claim.kind !== 'SKIPPED') this.#reportMismatch(claim.kind === 'LIMIT' ? 'limit' : 'stopped', job.orderId);
       return;
     }
-    this.#reportMismatch('sent', job.orderId, charged);
     let result: CancelResult = { outcome: 'UNKNOWN' };
     try {
       result = await this.#guarded(gateway.cancel({ paymentRef: job.paymentRef, amount: 'ALL', reason: MISMATCH_CANCEL_REASON, idemKey: mismatchCancelIdemKey(job.paymentId), expectedBalance: charged }));
@@ -650,6 +656,8 @@ export class PaymentUnknownResolver {
       }
       return;
     }
+    // 429로 되풀이한 시도는 보낸 건수와 금액에 넣지 않는다
+    this.#reportMismatch('sent', job.orderId, charged);
     this.#reportMismatch(result.outcome === 'CANCELLED' ? 'cancelled' : 'unanswered', job.orderId);
   }
 

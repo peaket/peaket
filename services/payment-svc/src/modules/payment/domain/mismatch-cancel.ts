@@ -34,9 +34,12 @@ export const MISMATCH_CANCEL_APPROVALS_PER_CANCEL = 100;
 /** 보낸 뒤 이만큼 지나도 결과 모름이면 '확인하지 못함'을 한 번 알린다 [가정] */
 export const MISMATCH_CANCEL_CONFIRM_MS = 10 * 60_000;
 
-/** 최근 한 시간에 보낼 수 있는 자동 취소 수. 정상 결제가 모두 잘못 읽히면 승인이 0이라 1건에서 멈춘다 */
-export const mismatchCancelAllowance = (approvals: number): number =>
-  Math.min(MISMATCH_CANCEL_HOURLY_LIMIT, Math.max(1, Math.floor(approvals / MISMATCH_CANCEL_APPROVALS_PER_CANCEL)));
+/**
+ * 최근 한 시간에 보낼 수 있는 자동 취소 수. 정상 결제가 모두 잘못 읽히면 승인이 0이라 1건에서 멈춘다.
+ * 사람이 멈춤을 푼 뒤 첫 한 시간은 승인 수와 상관없이 1건이다(사람이 한 건씩 확인하는 동안)
+ */
+export const mismatchCancelAllowance = (approvals: number, justReleased: boolean): number =>
+  justReleased ? 1 : Math.min(MISMATCH_CANCEL_HOURLY_LIMIT, Math.max(1, Math.floor(approvals / MISMATCH_CANCEL_APPROVALS_PER_CANCEL)));
 
 /**
  * 표시하기의 답. CLAIMED일 때만 결제사 취소를 부른다.

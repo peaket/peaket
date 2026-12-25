@@ -956,4 +956,32 @@ describe('J-T51 답을 모르는 지급 요청은 처음 보낸 그대로만 다
     expect(x.store.statements.get(sid(1))?.status).toBe('FAILED');
     expect(x.cases('PAYOUT_FAILED')).toEqual([expect.objectContaining({ sourceId: p.payoutId, eventKey: `payout-failed:${p.payoutId}` })]);
   });
+
+  test('J-T51 ⑥ 셀러가 등록되지 않아 결제사를 부르지 않았으면 키를 적지 않고, 등록한 뒤에는 보통 요청으로 나간다', async () => {
+    const { x, batchId } = await sent();
+    const sellers = new Map(x.store.tossSellers);
+    x.store.tossSellers.clear();
+    expect((await x.settlements.executeBatch(batchId)).lastSubmitError).toBe('SELLER_NOT_REGISTERED');
+    expect(posts(x)).toHaveLength(0);
+    expect(x.payoutsOf(sid(1))[0]!.sendKey ?? null).toBeNull();
+    expect(x.cases('PAYOUT_ERROR')).toHaveLength(1);
+    for (const [k, v] of sellers) x.store.tossSellers.set(k, v);
+    expect((await x.settlements.executeBatch(batchId)).status).toBe('SUBMITTED');
+  });
+
+  test('J-T51 ⑦ 거절된 요청은 다시 실행해도 같은 키이고, RB-19의 절차로 새 지급일을 적으면 새 키로 나가며 날짜 재시도도 다시 한 번 쓴다', async () => {
+    const { x, batchId } = await sent();
+    x.fake.inject({ ...POST, times: 3 }, { code: 'INVALID_PAYOUT_DATE', status: 400 });
+    await x.settlements.executeBatch(batchId);
+    await x.settlements.executeBatch(batchId);
+    expect(posts(x)).toHaveLength(3);
+    expect(key(x, 2)).toBe(key(x, 1));
+    // RB-19 '거절된 지급 요청을 새 키로 보내기'의 두 문장과 같은 쓰기
+    const p = x.payoutsOf(sid(1))[0]!;
+    x.store.payouts.set(p.payoutId, { ...p, payoutDate: '2026-12-14', sendKey: null, sentAt: null });
+    x.store.batches.set(batchId, { ...x.store.batches.get(batchId)!, dateRetryUsed: false });
+    expect((await x.settlements.executeBatch(batchId)).status).toBe('SUBMITTED');
+    expect(key(x, 3)).not.toBe(key(x, 2));
+    expect((posts(x)[3]!.body as { payoutDate: string }[])[0]!.payoutDate).toBe('2026-12-14');
+  });
 });

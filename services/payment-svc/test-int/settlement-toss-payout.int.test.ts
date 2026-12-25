@@ -6,6 +6,7 @@
 // J-T5 두 연결의 묶음 잡기가 겹쳐도 전송 한 번, J-T15 ② 같은 실패를 두 연결이 반영해도 새 순번 하나(재요청 행·감사·T13 한 트랜잭션)
 // J-T25 장부 원천(DrizzlePgLedgerSource)이 실제 원장을 읽고, 같은 달 대사는 부분 유일로 한 행·CS 건 하나
 // Outbox 실패는 Outbox 파티션이 없는 먼 날짜 시계를 쓴 저장소로 만든다(트랜잭션 끝 문장이 실패한다).
+import { readFileSync } from 'node:fs';
 import 'reflect-metadata';
 import { createDatabase, ensureOutboxPartitions, fakeClock, type Database } from '@peaket/platform';
 import { drizzle } from 'drizzle-orm/node-postgres';
@@ -426,6 +427,32 @@ describe('J-T5 두 연결의 묶음 잡기', () => {
     const t = new Date(BASE + 10 * 60_000);
     await db1.pool.query('update payout_batch set next_submit_at = $2 where id = $1', [batchId, t]);
     expect(await Promise.all([store.claimBatchSubmit(batchId, t, new Date(t.getTime() + 60_000)), new DrizzleSettlementStore(db2, p.clock).claimBatchSubmit(batchId, t, new Date(t.getTime() + 60_000))]).then((r) => r.sort())).toEqual([false, true]);
+  });
+});
+
+describe('J-T51 ⑦ 거절된 지급 요청', () => {
+  test('J-T51 ⑦ 거절되면 같은 키로 남고, RB-19의 문장을 그대로 돌리면 새 지급일·새 키로 한 번 나간다', async () => {
+    const p = pods();
+    const promoterId = await partner(p);
+    const s = await statement(p, { promoterId, amount: 4_500_000, payoutDate: '2027-03-05' });
+    const batchId = await approved(p, '2027-03-05');
+    fake.inject({ method: 'POST', path: /^\/v2\/payouts$/, times: 2 }, { code: 'INVALID_DESTINATION', status: 400 });
+    await p.a.executeBatch(batchId);
+    await p.a.executeBatch(batchId);
+    const row = async () => (await q<{ send_key: string | null; sent_at: Date | null; pg_payout_id: string | null }>('select send_key, sent_at, pg_payout_id from payout where statement_id = $1', [s.statementId]))[0]!;
+    const old = await row();
+    expect(old).toMatchObject({ send_key: expect.stringMatching(/^peaket-payout-/), sent_at: expect.any(Date), pg_payout_id: null });
+    expect(payoutPosts().slice(-2).map((r) => r.headers['idempotency-key'])).toEqual([old.send_key, old.send_key]);
+
+    const runbook = readFileSync(new URL('../../../docs/runbooks/RB-19.md', import.meta.url), 'utf8').split('### 거절된 지급 요청을 새 키로 보내기')[1]!.split('\n## ')[0]!;
+    const [read, write] = [...runbook.matchAll(/```sql([\s\S]*?)```/g)].map((m) => m[1]!.replaceAll('<묶음 ID>', batchId).replaceAll('<새 지급일>', '2027-03-08').replaceAll('<1의 send_key>', old.send_key!));
+    expect((await db1.pool.query(read!)).rows).toEqual([expect.objectContaining({ send_key: old.send_key, last_submit_error: 'INVALID_DESTINATION' })]);
+    await db1.pool.query(write!);
+    expect(await row()).toMatchObject({ send_key: null, sent_at: null });
+
+    expect((await p.a.executeBatch(batchId)).status).toBe('SUBMITTED');
+    const now = await row();
+    expect([now.pg_payout_id === null, now.send_key === old.send_key]).toEqual([false, false]);
   });
 });
 

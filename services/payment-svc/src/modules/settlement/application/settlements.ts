@@ -36,7 +36,7 @@ import type {
   VerifiedAdjustmentApproval,
   VerifiedPayoutApproval,
 } from '../domain/ports.js';
-import type { OpsIntakeRow, OpsIntakeTarget, PayoutAccountAuditSink, PortonePlatformTransport, SettlementAlertSink, VerifiedReauth } from '../domain/ports.js';
+import type { OpsIntakeRow, OpsIntakeTarget, PayoutAccountAuditSink, PayoutSubmitResult, PortonePlatformTransport, SettlementAlertSink, VerifiedReauth } from '../domain/ports.js';
 import { REFUND_BANK_CODES } from '@peaket/validation/refund-account';
 import { kstDateOf } from './portone-payouts.js';
 import { z } from 'zod';
@@ -49,7 +49,7 @@ import { checkPayoutOverlaps, payoutOverlapNotice } from './payout-overlap-check
 import { PORTONE_ALERT, portoneLedgerBalance, PortonePayouts } from './portone-payouts.js';
 import { closePortoneTransfer, mayStillArrive } from './portone-transfer-closing.js';
 import type { PortonePayoutConfig } from '../domain/payout-adapters.js';
-import { classifyTossFailure, DEFAULT_TOSS_PAYOUT_TERMS, ledgerBalance, splitTossPayoutAmount, TOSS_PAYOUT_DATE_ERRORS, tossPayoutRequests, type TossPayoutTerms } from '../domain/payout-adapters.js';
+import { classifyTossFailure, DEFAULT_TOSS_PAYOUT_TERMS, ledgerBalance, splitTossPayoutAmount, TOSS_PAYOUT_DATE_ERRORS, type TossPayoutRequestGroup, tossPayoutRequests, type TossPayoutTerms } from '../domain/payout-adapters.js';
 import { nextBankBusinessDay, payoutFailureAction, payoutRetryable, retryPayoutDate, submitBackoffMs, submitDeadlineFor } from '../domain/payout-failure.js';
 import { isLivePayout, isUnansweredPayout } from '../domain/payout-liveness.js';
 import { kstMonthOf, payoutUsageFee, pgBalanceSeverity } from '../domain/pg-balance-reconciliation.js';
@@ -2289,11 +2289,20 @@ export class Settlements {
       }
     }
     const sellerIds = await this.#tossSellerIds(pending, boundStatements, b.pgStore);
-    pending = await this.#freezeRequests(pending, b.payoutDate, now);
-    const first = await gateway.submit({ batch: b, payouts: pending, tossSellerIds: sellerIds, now });
+    // 결제사를 부르지 않고 거절할 요청은 멱등키를 적기 전에 거른다. 적으면 고친 뒤에도 옛 키와 지급일에 묶인다(ADR-0568)
+    const requests = this.#requestsOf(pending, b.payoutDate, now);
+    const refused = requests.flatMap((r) => {
+      const missing = r.payouts.find((p) => !sellerIds[p.payoutId]);
+      const code = gateway.canSend?.(b.pgStore) === false ? 'PAYOUT_STORE_UNCONFIGURED' : missing ? 'SELLER_NOT_REGISTERED' : undefined;
+      return code === undefined ? [] : [{ idempotencyKey: r.idempotencyKey, refPayoutIds: r.payouts.map((p) => p.refPayoutId), result: { kind: 'REJECTED', code } as TossSendResult }];
+    });
+    const refusedRefs = new Set(refused.flatMap((g) => g.refPayoutIds));
+    pending = await this.#freezeRequests(pending, requests.filter((r) => !refusedRefs.has(r.payouts[0]!.refPayoutId)), now);
+    const sending = pending.filter((p) => !refusedRefs.has(p.refPayoutId));
+    const first: PayoutSubmitResult = sending.length === 0 ? { status: 'PENDING', groups: [] } : await gateway.submit({ batch: b, payouts: sending, tossSellerIds: sellerIds, now });
     // 묶음별 결과가 없는 실행 기록 어댑터는 묶음 전체의 결과만 반영한다(포트원과 같다)
     if (!first.groups) return this.#submitManual(b, first, boundStatements, now);
-    let groups = first.groups;
+    let groups = [...first.groups, ...refused];
     let batchDate = b.payoutDate;
     let dateRetryUsed = b.dateRetryUsed;
     const payoutDates = new Map<string, string>();
@@ -2379,13 +2388,18 @@ export class Settlements {
     return { ...b, payoutDate: batchDate, ...set };
   }
 
-  /**
-   * 결제사를 부르기 전에 보낼 요청의 멱등키와 시각을 지급 건에 적는다(ADR-0568). 이미 적힌 지급 건은 그대로 두므로, 답을 모르는 요청은 늘 처음 보낸 그대로 다시 나간다.
-   * 그 사이 다른 실행이 먼저 적었거나 처음 보낸 요청을 다시 만들 수 없으면 보내지 않고 409다
-   */
-  async #freezeRequests(pending: readonly PayoutRecord[], fallbackDate: string, now: Date): Promise<PayoutRecord[]> {
+  /** 보낼 지급 건을 요청으로 나눈다. 답을 모르는 요청을 처음 보낸 그대로 다시 만들 수 없으면 보내지 않고 409다(ADR-0568) */
+  #requestsOf(pending: readonly PayoutRecord[], fallbackDate: string, now: Date): TossPayoutRequestGroup[] {
     const requests = tossPayoutRequests(pending, fallbackDate, now);
     if (requests === undefined) throw new SettlementProblem('payout-not-retryable', 409, '답을 모르는 지급 요청을 처음 보낸 그대로 다시 보낼 수 없습니다. 결제사 관리자 화면에서 참조 번호를 확인해 주세요');
+    return requests;
+  }
+
+  /**
+   * 결제사를 부르기 전에 보낼 요청의 멱등키와 시각을 지급 건에 적는다(ADR-0568). 이미 적힌 지급 건은 그대로 두므로, 답을 모르는 요청은 늘 처음 보낸 그대로 다시 나간다.
+   * 그 사이 다른 실행이 먼저 적었으면 보내지 않고 409다
+   */
+  async #freezeRequests(pending: readonly PayoutRecord[], requests: readonly TossPayoutRequestGroup[], now: Date): Promise<PayoutRecord[]> {
     const fresh = requests.filter((r) => r.sentAt === undefined).flatMap((r) => r.payouts.map((p) => ({ ...p, sendKey: r.idempotencyKey, sentAt: now, updatedAt: now })));
     if (fresh.length === 0) return [...pending];
     const out = await this.d.store.writePayoutChanges({
