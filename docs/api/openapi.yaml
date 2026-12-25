@@ -2107,7 +2107,7 @@ components:
     ComplianceNoticePage: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/ComplianceNotice' } }, nextCursor: { type: [string, 'null'] } } }
     DataRequest:
       type: object
-      description: "자료 요청 한 건(GET /v1/ops/compliance/data-requests·/v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 '자료 요청의 상태' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)"
+      description: "자료 요청 한 건(GET /v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 '자료 요청의 상태' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)"
       required: [view, requestId, requester, agencyName, kind, dueAt, status]
       properties:
         view: { type: string, enum: [SUMMARY, FULL] }
@@ -2131,7 +2131,32 @@ components:
         decisions: { type: array, description: "FULL만. 승인·거부·만료 기록(시간 순)", items: { type: object, properties: { decision: { type: string, enum: [APPROVED, REJECTED_REVISE, REJECTED_DECLINE, EXPIRED] }, deciderRole: { type: string, enum: [commander, system] }, reason: { type: [string, 'null'] }, decidedAt: { type: string, format: date-time } } } }
         submission: { type: [object, 'null'], description: "FULL만. 제출 기록", properties: { submittedAt: { type: string, format: date-time }, recipient: { type: string }, channel: { type: string }, fileSha256: { type: string } } }
         retainUntil: { type: string, format: date-time, description: "FULL만. 보존 끝. 제출을 기록하면 제공한 날부터 다시 센다" }
-    DataRequestPage: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/DataRequest' } }, nextCursor: { type: [string, 'null'] } } }
+    DataRequestListItem:
+      type: object
+      description: "자료 요청 목록의 한 줄(GET /v1/ops/compliance/data-requests). 칸의 뜻과 칸 가림은 DataRequest와 같고 요청 대상자(subjects)만 없다. 목록은 여러 건을 한꺼번에 보여 누구의 자료를 봤는지 접속기록에 남길 수 없으므로, 대상자는 접속기록을 남기는 상세에서만 준다(소유자 결정 2026-12-25)"
+      required: [view, requestId, requester, agencyName, kind, dueAt, status]
+      properties:
+        view: { type: string, enum: [SUMMARY, FULL] }
+        requestId: { type: string, format: uuid }
+        requester: { type: string, enum: [AGENCY, POLICE] }
+        agencyName: { type: string }
+        kind: { type: string, enum: [REPORT, CDR, SUBSCRIBER] }
+        dueAt: { type: string, format: date-time }
+        status: { type: string, enum: [RECEIVED, REFUSED, PENDING_APPROVAL, APPROVED, EXTRACTED, SUBMITTED] }
+        receivedAt: { type: string, format: date-time }
+        legalBasis: { type: string }
+        purpose: { type: string }
+        dataItems: { type: array, items: { type: string, enum: [BOOKINGS, BUYER_INFO, ACCESS_LOGS, POSTS, SUBSCRIBER_INFO] } }
+        periodFrom: { type: [string, 'null'], format: date-time }
+        periodTo: { type: [string, 'null'], format: date-time }
+        refusalReason: { type: [string, 'null'] }
+        emergency: { type: [object, 'null'], properties: { basis: { type: string, enum: [LIFE_THREAT, OTHER] }, letterChecked: { type: boolean }, identityChecked: { type: boolean }, warrantReceived: { type: boolean, description: "법원 허가서 원본(COURT_WARRANT)이 올라왔다" }, disposalDemandedAt: { type: [string, 'null'], format: date-time }, disposalNote: { type: [string, 'null'] } } }
+        documents: { type: array, items: { $ref: '#/components/schemas/ComplianceDocument' } }
+        extraction: { type: [object, 'null'], properties: { dataItems: { type: array, items: { type: string } }, periodFrom: { type: [string, 'null'], format: date-time }, periodTo: { type: [string, 'null'], format: date-time }, rowCounts: { type: object, additionalProperties: { type: integer }, description: "항목별로 뽑힐 행 수(센 값)" }, reason: { type: string }, requestedAt: { type: string, format: date-time }, requesterRole: { type: string, enum: [operator, commander] }, approvalExpiresAt: { type: string, format: date-time, description: "요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때" } } }
+        decisions: { type: array, items: { type: object, properties: { decision: { type: string, enum: [APPROVED, REJECTED_REVISE, REJECTED_DECLINE, EXPIRED] }, deciderRole: { type: string, enum: [commander, system] }, reason: { type: [string, 'null'] }, decidedAt: { type: string, format: date-time } } } }
+        submission: { type: [object, 'null'], properties: { submittedAt: { type: string, format: date-time }, recipient: { type: string }, channel: { type: string }, fileSha256: { type: string } } }
+        retainUntil: { type: string, format: date-time }
+    DataRequestPage: { type: object, properties: { items: { type: array, items: { $ref: '#/components/schemas/DataRequestListItem' } }, nextCursor: { type: [string, 'null'] } } }
     SecurityIncident:
       type: object
       description: "보안 사고 한 건(GET /v1/ops/compliance/incidents·/v1/ops/compliance/incidents/{incidentId}). viewer와 CS 담당자는 view SUMMARY로 건 요약(ID, 종류, 가장 가까운 기한, 상태)만 받고, operator·commander는 view FULL이다. 통지 대상 목록과 대상자 식별값은 어느 역할에도 싣지 않는다(docs/security/authz-matrix.md §4.1 '보안 사고와 이용자 통지' 행, 추천 적용 2026-10-30, open-items 74번)"

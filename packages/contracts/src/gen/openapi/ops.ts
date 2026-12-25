@@ -1978,19 +1978,15 @@ export const ListOpsComplianceDataRequestsResponse = zod.object({
   "requester": zod.enum(['AGENCY', 'POLICE']),
   "agencyName": zod.string(),
   "kind": zod.enum(['REPORT', 'CDR', 'SUBSCRIBER']),
-  "dueAt": zod.iso.datetime({"offset":true}).describe('요청서에 적힌 제출 기한'),
+  "dueAt": zod.iso.datetime({"offset":true}),
   "status": zod.enum(['RECEIVED', 'REFUSED', 'PENDING_APPROVAL', 'APPROVED', 'EXTRACTED', 'SUBMITTED']),
-  "receivedAt": zod.iso.datetime({"offset":true}).optional().describe('FULL만'),
-  "legalBasis": zod.string().optional().describe('FULL만'),
-  "purpose": zod.string().optional().describe('FULL만'),
-  "subjects": zod.array(zod.object({
-  "kind": zod.enum(['ACCOUNT_ID', 'ORDER_NUMBER', 'PHONE', 'EMAIL']).optional(),
-  "value": zod.string().optional()
-})).optional().describe('FULL만. 요청 대상자(DataRequestCreate.subjects와 같다)'),
-  "dataItems": zod.array(zod.enum(['BOOKINGS', 'BUYER_INFO', 'ACCESS_LOGS', 'POSTS', 'SUBSCRIBER_INFO'])).optional().describe('FULL만. 요청서의 범위'),
-  "periodFrom": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
-  "periodTo": zod.iso.datetime({"offset":true}).nullish().describe('FULL만'),
-  "refusalReason": zod.string().nullish().describe('FULL만. 점검표가 통과하지 않았거나 제공하지 않음(DECLINE)으로 끝낸 사유'),
+  "receivedAt": zod.iso.datetime({"offset":true}).optional(),
+  "legalBasis": zod.string().optional(),
+  "purpose": zod.string().optional(),
+  "dataItems": zod.array(zod.enum(['BOOKINGS', 'BUYER_INFO', 'ACCESS_LOGS', 'POSTS', 'SUBSCRIBER_INFO'])).optional(),
+  "periodFrom": zod.iso.datetime({"offset":true}).nullish(),
+  "periodTo": zod.iso.datetime({"offset":true}).nullish(),
+  "refusalReason": zod.string().nullish(),
   "emergency": zod.object({
   "basis": zod.enum(['LIFE_THREAT', 'OTHER']).optional(),
   "letterChecked": zod.boolean().optional(),
@@ -1998,7 +1994,7 @@ export const ListOpsComplianceDataRequestsResponse = zod.object({
   "warrantReceived": zod.boolean().optional().describe('법원 허가서 원본(COURT_WARRANT)이 올라왔다'),
   "disposalDemandedAt": zod.iso.datetime({"offset":true}).nullish(),
   "disposalNote": zod.string().nullish()
-}).nullish().describe('FULL만. 긴급 요청의 구분과 확인, 허가서가 올라왔는지, 폐기를 요구한 기록(ADR-0549). 보통 요청은 null'),
+}).nullish(),
   "documents": zod.array(zod.object({
   "documentId": zod.uuid().optional(),
   "kind": zod.enum(['OFFICIAL_LETTER', 'COURT_WARRANT', 'SUBMISSION_FILE', 'TAKEDOWN_REPORT']).optional().describe('SUBMISSION_FILE은 commander가 추출을 승인한 뒤 서버가 만든 제출 파일이다. 올리기로는 만들 수 없다(ComplianceDocumentUpload.kind에 없다, 추천 적용 2026-10-30, open-items 68번). TAKEDOWN_REPORT는 통보 조치 결과서다. 통보를 차단·철회하면 서버가 만들고, 그 뒤 같은 내용 자동 숨김이 생기면 POST /v1/ops/compliance/notices/{noticeId}/action-reports로 다시 만든다. CSV(UTF-8)이고 칸은 구분·통보 ID·조치 ID·조치 종류·대상 게시물 ID·조치 시각·복원 시각·처리자·내용 지문이다. 기관 이름·요약·사유·게시물 본문·작성자는 싣지 않는다. 서버가 만든 파일이라 scanStatus는 CLEAN이다(control-tower §9 \'게시물 차단 및 증적 생성\', C-T16·C-T22, 형식은 [가정], ADR-0400)'),
@@ -2007,7 +2003,7 @@ export const ListOpsComplianceDataRequestsResponse = zod.object({
   "sha256": zod.string().regex(listOpsComplianceDataRequestsResponseItemsItemDocumentsItemSha256RegExp).optional(),
   "scanStatus": zod.enum(['PENDING', 'CLEAN', 'THREAT']).optional().describe('PENDING 검사 중, CLEAN 위협 없음(내려받기 가능), THREAT 위협 발견(내려받기 막음, SEV2)'),
   "uploadedAt": zod.iso.datetime({"offset":true}).optional()
-}).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional().describe('FULL만. 요청서·법원 허가서 원본과, 승인 뒤 만든 제출 파일(kind SUBMISSION_FILE)'),
+}).describe('올린 원본의 메타데이터. 원본은 공개하지 않는 격리 버킷에 받아 악성 코드 검사 결과가 \'위협 없음\'(CLEAN)일 때만 감사 저장소로 옮겨 내려받게 한다. 보존은 그 기록과 같다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9)')).optional(),
   "extraction": zod.object({
   "dataItems": zod.array(zod.string()).optional(),
   "periodFrom": zod.iso.datetime({"offset":true}).nullish(),
@@ -2017,21 +2013,21 @@ export const ListOpsComplianceDataRequestsResponse = zod.object({
   "requestedAt": zod.iso.datetime({"offset":true}).optional(),
   "requesterRole": zod.enum(['operator', 'commander']).optional(),
   "approvalExpiresAt": zod.iso.datetime({"offset":true}).optional().describe('요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때')
-}).nullish().describe('FULL만. 지금의 추출 요청'),
+}).nullish(),
   "decisions": zod.array(zod.object({
   "decision": zod.enum(['APPROVED', 'REJECTED_REVISE', 'REJECTED_DECLINE', 'EXPIRED']).optional(),
   "deciderRole": zod.enum(['commander', 'system']).optional(),
   "reason": zod.string().nullish(),
   "decidedAt": zod.iso.datetime({"offset":true}).optional()
-})).optional().describe('FULL만. 승인·거부·만료 기록(시간 순)'),
+})).optional(),
   "submission": zod.object({
   "submittedAt": zod.iso.datetime({"offset":true}).optional(),
   "recipient": zod.string().optional(),
   "channel": zod.string().optional(),
   "fileSha256": zod.string().optional()
-}).nullish().describe('FULL만. 제출 기록'),
-  "retainUntil": zod.iso.datetime({"offset":true}).optional().describe('FULL만. 보존 끝. 제출을 기록하면 제공한 날부터 다시 센다')
-}).describe('자료 요청 한 건(GET /v1/ops/compliance/data-requests·/v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 \'자료 요청의 상태\' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)')).optional(),
+}).nullish(),
+  "retainUntil": zod.iso.datetime({"offset":true}).optional()
+}).describe('자료 요청 목록의 한 줄(GET /v1/ops/compliance/data-requests). 칸의 뜻과 칸 가림은 DataRequest와 같고 요청 대상자(subjects)만 없다. 목록은 여러 건을 한꺼번에 보여 누구의 자료를 봤는지 접속기록에 남길 수 없으므로, 대상자는 접속기록을 남기는 상세에서만 준다(소유자 결정 2026-12-25)')).optional(),
   "nextCursor": zod.string().nullish()
 })
 
@@ -2166,7 +2162,7 @@ export const GetOpsComplianceDataRequestResponse = zod.object({
   "fileSha256": zod.string().optional()
 }).nullish().describe('FULL만. 제출 기록'),
   "retainUntil": zod.iso.datetime({"offset":true}).optional().describe('FULL만. 보존 끝. 제출을 기록하면 제공한 날부터 다시 센다')
-}).describe('자료 요청 한 건(GET /v1/ops/compliance/data-requests·/v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 \'자료 요청의 상태\' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)')
+}).describe('자료 요청 한 건(GET /v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 \'자료 요청의 상태\' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)')
 
 /**
  * FR-034, POL-025. 소유자 결정 2026-10-30(open-items 68번), 세부는 추천 적용 2026-10-30. RECEIVED인 요청만 받고 PENDING_APPROVAL로 바꾼다. 승인 대기의 모양은 2인 명령과 같다(control-tower §4 T4·T6·T7). 서버가 항목별로 뽑힐 행 수를 세어 extraction.rowCounts로 돌려준다(센 값). 재인증 토큰은 비밀번호·TOTP와 패스키를 거친 것이어야 하고 작업 묶음 act는 '수사기관 자료'다(추천 적용 2026-10-30, docs/features/identity.md §3). 승인 대기는 요청 뒤 24시간 [가정]과 제출 기한 가운데 이른 때에 만료되어 RECEIVED로 돌아간다(행위자 SYSTEM). 승인 권한자에게 콘솔 알림과 온콜 앱 푸시를 보낸다
@@ -2256,7 +2252,7 @@ export const CreateOpsComplianceDataRequestExtractionRequestResponse = zod.objec
   "fileSha256": zod.string().optional()
 }).nullish().describe('FULL만. 제출 기록'),
   "retainUntil": zod.iso.datetime({"offset":true}).optional().describe('FULL만. 보존 끝. 제출을 기록하면 제공한 날부터 다시 센다')
-}).describe('자료 요청 한 건(GET /v1/ops/compliance/data-requests·/v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 \'자료 요청의 상태\' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)')
+}).describe('자료 요청 한 건(GET /v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 \'자료 요청의 상태\' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)')
 
 /**
  * FR-034, POL-025. 소유자 결정 2026-10-30(open-items 68번), 세부는 추천 적용 2026-10-30. 두 번째 승인(POST /v1/ops/commands/{commandId}/approvals)과 같은 모양이다. 재인증 토큰은 비밀번호·TOTP와 패스키를 거친 것이어야 한다(factors에 passkey, act는 '수사기관 자료', POL-020, docs/features/identity.md §3, 추천 적용 2026-10-30). PENDING_APPROVAL이면 APPROVED로 바꾸고, 시스템이 승인된 범위의 행만 뽑아 제출 파일(documents의 kind SUBMISSION_FILE)과 SHA-256을 만든 뒤 EXTRACTED가 된다. 요청자 ≠ 승인자는 DB 검사 제약도 지킨다(docs/data.md data_request_approval)
@@ -2332,7 +2328,7 @@ export const CreateOpsComplianceDataRequestApprovalResponse = zod.object({
   "fileSha256": zod.string().optional()
 }).nullish().describe('FULL만. 제출 기록'),
   "retainUntil": zod.iso.datetime({"offset":true}).optional().describe('FULL만. 보존 끝. 제출을 기록하면 제공한 날부터 다시 센다')
-}).describe('자료 요청 한 건(GET /v1/ops/compliance/data-requests·/v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 \'자료 요청의 상태\' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)')
+}).describe('자료 요청 한 건(GET /v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 \'자료 요청의 상태\' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)')
 
 /**
  * FR-034. 소유자 결정 2026-10-30(open-items 68번), 세부는 추천 적용 2026-10-30. outcome REVISE면 RECEIVED로 돌아가 operator가 범위를 고쳐 다시 요청하고, DECLINE이면 REFUSED(제공하지 않음)로 끝난다. 사유는 요청 기록에 남는다(control-tower §9 P5·P6)
@@ -2413,7 +2409,7 @@ export const CreateOpsComplianceDataRequestRejectionResponse = zod.object({
   "fileSha256": zod.string().optional()
 }).nullish().describe('FULL만. 제출 기록'),
   "retainUntil": zod.iso.datetime({"offset":true}).optional().describe('FULL만. 보존 끝. 제출을 기록하면 제공한 날부터 다시 센다')
-}).describe('자료 요청 한 건(GET /v1/ops/compliance/data-requests·/v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 \'자료 요청의 상태\' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)')
+}).describe('자료 요청 한 건(GET /v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 \'자료 요청의 상태\' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)')
 
 /**
  * FR-034, POL-025. 소유자 결정 2026-10-30(open-items 68번), 세부는 추천 적용 2026-10-30. EXTRACTED인 요청만 받는다. fileSha256이 승인 뒤 만든 제출 파일과 다르면 422이고 대장에 행을 만들지 않는다. 받으면 SUBMITTED가 되고 제공 대장(provision_ledger)에 행을 쓰며, 보존 끝을 제공한 날부터 다시 센다(통신사실확인자료 7년, 통신이용자정보 1년, control-tower §9 P8)
@@ -2499,7 +2495,7 @@ export const CreateOpsComplianceDataRequestSubmissionResponse = zod.object({
   "fileSha256": zod.string().optional()
 }).nullish().describe('FULL만. 제출 기록'),
   "retainUntil": zod.iso.datetime({"offset":true}).optional().describe('FULL만. 보존 끝. 제출을 기록하면 제공한 날부터 다시 센다')
-}).describe('자료 요청 한 건(GET /v1/ops/compliance/data-requests·/v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 \'자료 요청의 상태\' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)')
+}).describe('자료 요청 한 건(GET /v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 \'자료 요청의 상태\' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)')
 
 /**
  * FR-034, POL-025, ADR-0549(소유자 결정 2026-12-24). 허가서 없이 낸 긴급 요청(SUBMITTED)에만 적는다. 법원 허가서 원본이 올라와 있거나 이미 적었으면 409다
@@ -2580,7 +2576,7 @@ export const CreateOpsComplianceDataRequestDisposalDemandResponse = zod.object({
   "fileSha256": zod.string().optional()
 }).nullish().describe('FULL만. 제출 기록'),
   "retainUntil": zod.iso.datetime({"offset":true}).optional().describe('FULL만. 보존 끝. 제출을 기록하면 제공한 날부터 다시 센다')
-}).describe('자료 요청 한 건(GET /v1/ops/compliance/data-requests·/v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 \'자료 요청의 상태\' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)')
+}).describe('자료 요청 한 건(GET /v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 \'자료 요청의 상태\' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)')
 
 /**
  * FR-034, POL-025. 통보 공문 원본 올리기(POST /v1/ops/compliance/notices/{noticeId}/documents)와 같은 규칙이다. 요청서와 법원 허가서는 대장과 함께 법정 기간 보존한다(추천 적용 2026-10-30, control-tower §9, ADR-0159 결정 9)

@@ -4,6 +4,7 @@
 // 약속(.claude/skills/peaket-test-antipatterns):
 // - HTTP 경계(createService + ComplianceModule.register)로 부른다. 저장소·감사 체인·열람 기록·경보 기록은 진짜 메모리 구현이고, 가짜는 재인증·자료 원천·악성 코드 검사기·시계뿐이다.
 import 'reflect-metadata';
+import { GetOpsComplianceDataRequestResponse, ListOpsComplianceDataRequestsResponse } from '@peaket/contracts/openapi/ops';
 import { randomUUID } from 'node:crypto';
 import { Writable } from 'node:stream';
 import { createService, fakeClock, PlatformMetrics, ProblemError, validateMetricRegistry } from '@peaket/platform';
@@ -306,6 +307,31 @@ describe('조회 역할의 칸 가림(정본 C-T57)', () => {
         expect(row.view).toBe('SUMMARY');
       }
     }
+  });
+
+  test('C-T62 ⑥ [ASVS v5.0.0-8.1.2] [ASVS v5.0.0-15.3.1] 자료 요청 목록에는 어느 역할에게도 대상자가 없고 접속기록도 남지 않는다. 대상자는 상세를 열 때 접속기록과 함께 나온다', async () => {
+    const h = await harness();
+    const a = identity.ops('operator');
+    const id = await newRequest(h, a);
+    for (const role of ['operator', 'commander', 'cs_lead'] as const) {
+      const r = await h.get(REQUESTS, role === 'operator' ? a : identity.ops(role));
+      expect(r.statusCode, r.payload).toBe(200);
+      const item = (json(r).items as Record<string, unknown>[]).find((x) => x.requestId === id)!;
+      expect(item, role).not.toHaveProperty('subjects');
+      expect(r.payload, role).not.toContain(SUBJECT);
+      // 관제 역할은 대상자 말고는 상세와 같은 칸을 본다
+      if (role !== 'cs_lead') expect(item).toMatchObject({ view: 'FULL', purpose: expect.any(String), dataItems: expect.any(Array) });
+    }
+    expect(h.access.rows).toEqual([]);
+    expect(json(await h.get(`${REQUESTS}/${id}`, a))).toMatchObject({ subjects: [{ value: SUBJECT }] });
+    expect(h.access.rows).toHaveLength(1);
+  });
+
+  test('C-T62 ⑥ 계약의 목록 한 줄은 상세에서 대상자만 뺀 것이다(칸을 더할 때 한쪽만 고치지 않게)', () => {
+    const detail = Object.keys(GetOpsComplianceDataRequestResponse.shape);
+    const item = Object.keys(ListOpsComplianceDataRequestsResponse.shape.items.unwrap().element.shape);
+    expect(item).toEqual(detail.filter((k) => k !== 'subjects'));
+    expect(detail).toContain('subjects');
   });
 
   test('C-T57 ③ operator는 원문 칸을 보고, 자료 요청 상세 열람은 접속기록에 남는다', async () => {

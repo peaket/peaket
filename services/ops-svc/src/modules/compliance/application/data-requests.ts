@@ -222,14 +222,16 @@ export class DataRequests {
       this.d.records.findProvisionLedgers(ids),
     ]);
     return {
-      items: page.items.map((r) =>
-        dataRequestFullView(r, {
+      // 목록에는 대상자를 싣지 않는다. 대상자는 접속기록을 남기는 상세에서만 준다(control-tower §9 '목록·상세 조회', 소유자 결정 2026-12-25)
+      items: page.items.map((r) => {
+        const { subjects: _subjects, ...item } = dataRequestFullView(r, {
           nowMs: now,
           documents: documents.filter((d) => d.ownerId === r.requestId),
           decisions: decisions.filter((d) => d.requestId === r.requestId),
           ...(ledgers.find((l) => l.requestId === r.requestId) ? { ledger: ledgers.find((l) => l.requestId === r.requestId)! } : {}),
-        }),
-      ),
+        });
+        return item;
+      }),
       nextCursor: page.nextCursor,
     };
   }

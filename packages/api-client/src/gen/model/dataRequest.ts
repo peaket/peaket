@@ -22,7 +22,7 @@ import type { DataRequestSubmission } from './dataRequestSubmission';
 import type { DataRequestView } from './dataRequestView';
 
 /**
- * 자료 요청 한 건(GET /v1/ops/compliance/data-requests·/v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 '자료 요청의 상태' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)
+ * 자료 요청 한 건(GET /v1/ops/compliance/data-requests/{requestId}와, 추출 요청·승인·거부·제출 기록의 응답). CS 담당자는 view SUMMARY로 건 요약(ID, 기관, 종류, 기한, 상태)만 받고 요청 대상자 식별값·범위·제출 파일은 받지 않는다. operator·commander는 view FULL이고, 상세를 열면 관리 계정 접속기록에 남는다(docs/security/authz-matrix.md §4.1, docs/features/control-tower.md §9). 상태와 전이는 control-tower §9 '자료 요청의 상태' P1~P8이다(추천 적용 2026-10-30, open-items 68·74번)
  */
 export interface DataRequest {
   view: DataRequestView;

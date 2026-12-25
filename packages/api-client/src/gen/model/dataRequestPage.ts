@@ -9,10 +9,10 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
-import type { DataRequest } from './dataRequest';
+import type { DataRequestListItem } from './dataRequestListItem';
 
 export interface DataRequestPage {
-  items?: DataRequest[];
+  items?: DataRequestListItem[];
   /** @nullable */
   nextCursor?: string | null;
 }

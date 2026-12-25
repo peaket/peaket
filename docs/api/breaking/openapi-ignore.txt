@@ -180,3 +180,4 @@ PATCH /v1/identity/profile added the new `MARKETING_USE` enum value to the `cons
 PATCH /v1/identity/profile added the new `CI_LINKAGE` enum value to the `consents/items/kind` response property for the response status `200`  # 이유: 가입 동의를 나눴다(ADR-0550, 소유자 승인 2026-12-25). 읽는 쪽은 소비자 웹뿐이고 함께 고쳤다
 PUT /v1/identity/consents/{kind} added the new `MARKETING_USE` enum value to the `kind` response property for the response status `200`  # 이유: 가입 동의를 나눴다(ADR-0550, 소유자 승인 2026-12-25). 읽는 쪽은 소비자 웹뿐이고 함께 고쳤다
 PUT /v1/identity/consents/{kind} added the new `CI_LINKAGE` enum value to the `kind` response property for the response status `200`  # 이유: 가입 동의를 나눴다(ADR-0550, 소유자 승인 2026-12-25). 읽는 쪽은 소비자 웹뿐이고 함께 고쳤다
+GET /v1/ops/compliance/data-requests removed the optional property `items/items/subjects` from the response with the `200` status  # 이유: 목록에서 요청 대상자를 빼고 접속기록을 남기는 상세에서만 준다(control-tower §9, 소유자 답 다13, D25-9 2026-12-25). 읽는 쪽은 관제 콘솔뿐이고 상세로만 읽는다

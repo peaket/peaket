@@ -417,6 +417,7 @@ export * from './dataRequest.zod.js';
 export * from './dataRequestCreate.zod.js';
 export * from './dataRequestDisposalDemandCreate.zod.js';
 export * from './dataRequestExtractionCreate.zod.js';
+export * from './dataRequestListItem.zod.js';
 export * from './dataRequestPage.zod.js';
 export * from './dataRequestRejectionCreate.zod.js';
 export * from './dataRequestSubmissionCreate.zod.js';
