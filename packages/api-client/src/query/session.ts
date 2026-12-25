@@ -8,24 +8,30 @@ const LOGOUT = 'logout';
 let known: string | undefined;
 const listeners = new Set<() => void>();
 let channel: BroadcastChannel | undefined;
+/** 사람이 바뀐 횟수. 화면을 새로 그릴 열쇠로 쓴다(use-identity-epoch.ts) */
+let epoch = 0;
 
 function changeTo(next: string | undefined): void {
   known = next;
+  epoch += 1;
   for (const listener of [...listeners]) listener();
 }
 
-/** 확인한 사람이 앞과 다르면 바뀐 것이다. 처음 확인한 것은 바뀐 것이 아니다 */
-function meet(identity: string): void {
-  if (known === undefined) known = identity;
-  else if (known !== identity) changeTo(identity);
+/** 뒤로 가기로 되살아난 문서는 멈춰 있는 동안의 알림을 듣지 못했다. 누구인지부터 다시 묻게 한다 */
+function forgetWhenRestored(e: PageTransitionEvent): void {
+  if (e.persisted) changeTo(undefined);
 }
 
 function openChannel(): BroadcastChannel | undefined {
   if (channel || typeof window === 'undefined' || typeof BroadcastChannel === 'undefined') return channel;
+  window.addEventListener?.('pageshow', forgetWhenRestored);
   channel = new BroadcastChannel(CHANNEL);
   channel.addEventListener('message', ({ data }: MessageEvent<unknown>) => {
     if (data === LOGOUT) changeTo(undefined);
-    else if (typeof data === 'object' && data !== null && 'identity' in data && typeof data.identity === 'string') meet(data.identity);
+    else if (typeof data === 'object' && data !== null && 'identity' in data && typeof data.identity === 'string') {
+      // 이 탭이 누구의 값인지 아직 확인하지 못했으면, 받아 둔 것이 다른 사람의 것일 수 있어 버린다
+      if (known !== data.identity) changeTo(data.identity);
+    }
   });
   return channel;
 }
@@ -36,7 +42,9 @@ function openChannel(): BroadcastChannel | undefined {
  */
 export function confirmIdentity(identity: string): void {
   if (known === identity) return;
-  meet(identity);
+  // 이 탭이 처음 확인한 것은 바뀐 것이 아니다. 그 사이 다른 탭에서 바뀌었으면 알림으로 이미 알았다
+  if (known === undefined) known = identity;
+  else changeTo(identity);
   openChannel()?.postMessage({ identity });
 }
 
@@ -45,11 +53,22 @@ export function endSessionInOtherTabs(): void {
   openChannel()?.postMessage(LOGOUT);
 }
 
-/** 앞 세션이 끝났거나 새로 로그인했다. 이 탭과 다른 탭이 앞 사람의 값을 버린다 */
+/** 로그아웃했다. 이 탭과 다른 탭이 앞 사람의 값을 버린다 */
 export function endSessionInEveryTab(): void {
-  changeTo(undefined);
+  forgetSession();
   endSessionInOtherTabs();
 }
+
+/**
+ * 새로 로그인했다. 이 탭이 앞 사람의 값을 버린다. 다른 탭에는 알리지 않는다: 셸이 곧 confirmIdentity로 누구인지 알리고,
+ * 같은 사람이 다시 로그인한 것이면 다른 탭이 쓰던 글을 잃지 않는다
+ */
+export function forgetSession(): void {
+  changeTo(undefined);
+}
+
+/** 사람이 바뀔 때마다 커지는 수 */
+export const identityEpoch = (): number => epoch;
 
 /** 사람이나 역할이 바뀔 때마다 부른다. 돌려준 함수로 그만 듣는다 */
 export function onIdentityChange(listener: () => void): () => void {

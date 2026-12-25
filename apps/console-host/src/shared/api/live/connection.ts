@@ -7,10 +7,11 @@
 //   브라우저 탭을 30초 넘게 숨기면 위젯 흐름만 닫고 다시 보이면 다시 열며 키마다 위젯 조회(최근 15분)로 채운다(ADR-0361 결정 9). 늘 여는 흐름은 숨겨도 그대로다
 // 닫힘 뒤 토큰 갱신(POST /v1/ops/auth/access-tokens)이 401이면 로그인 화면으로 간다.
 import type { HostOperator, HostView, Unsubscribe } from '@peaket/console-contract';
-import { ManagedStream, frameData, type RefreshResult, type SseFrame, type StreamFetch } from './live-stream';
+import { ManagedStream, frameData, type SseFrame, type StreamFetch } from './live-stream';
 import { WidgetStreams } from './widget-stream';
 import { createSlotServices, type SlotServices } from './console-services';
 import { ensureConsoleApi } from '../index';
+import { refreshOpsToken } from '../refresh';
 import { hostActions, hostStore, type LiveAlert, type LiveControl, type LiveHostState } from '@/shared/model/live-host';
 
 type LiveEvent = 'alert' | 'command' | 'presence' | 'approval' | 'reset' | 'control' | 'autoAction';
@@ -24,18 +25,6 @@ const streamFetch: StreamFetch = async (url, init) => {
   const r = await fetch(url, init);
   return { ok: r.ok, status: r.status, body: r.body };
 };
-
-async function refreshToken(): Promise<RefreshResult> {
-  if (!ensureConsoleApi()) return 'failed';
-  try {
-    const { createOpsAuthAccessToken } = await import('@peaket/api-client/endpoints/ops');
-    await createOpsAuthAccessToken();
-    return 'ok';
-  } catch (e) {
-    const status = (e as { status?: number } | null)?.status;
-    return status === 401 ? 'unauthorized' : 'failed';
-  }
-}
 
 /** reset 뒤 내 승인 대기를 명령 REST(GET /v1/ops/commands?state=PENDING_APPROVAL,REVERT_PENDING)로 다시 읽어 호스트 슬라이스를 바꾼다 */
 async function resyncApprovals(): Promise<void> {
@@ -208,7 +197,7 @@ function newStream(url: () => string, onFrame: (f: SseFrame) => void, resume: bo
     fetch: streamFetch,
     timers,
     random: Math.random,
-    refresh: refreshToken,
+    refresh: refreshOpsToken,
     onUnauthorized: () => goLogin(),
     onFrame,
     resume,

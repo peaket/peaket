@@ -3,9 +3,9 @@
 import assert from 'node:assert/strict';
 import { build } from 'esbuild';
 import { createElement, useState } from 'react';
-import { afterEach, test } from 'node:test';
+import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { held, ok, open, status } from '../../../shared/lib/test-render.mjs';
+import { held, ok, open, status, textOf } from '../../../shared/lib/test-render.mjs';
 
 const API = 'https://api.peaket.example';
 process.env.NEXT_PUBLIC_API_ORIGIN = API;
@@ -47,7 +47,7 @@ const openPage = (t, server, init = { kind: 'list' }) =>
     server,
     screen: async () => {
       document.body.nodeType = 1;
-      const { HeroRating, ReviewSummaryProvider } = await import('../../../_pages/event-detail/ui/DetailReviews.tsx');
+      const { HeroRating, ReviewSection, ReviewSummaryProvider } = await import('../../../_pages/event-detail/ui/DetailReviews.tsx');
       const { ReviewModalsClient } = await import('./ReviewModalsClient.tsx');
       function Page() {
         const [isOpen, setIsOpen] = useState(false);
@@ -55,6 +55,7 @@ const openPage = (t, server, init = { kind: 'list' }) =>
           ReviewSummaryProvider,
           { eventId: EVENT },
           createElement(HeroRating),
+          createElement(ReviewSection, { path: PATH, sectionClass: '' }),
           createElement('button', { type: 'button', onClick: () => setIsOpen(!isOpen) }, '모달 여닫기'),
           isOpen ? createElement(ReviewModalsClient, { init: { reviewId: '', photo: 1, from: 'list', preview: null, ...init }, path: PATH, guest: false, title: '바다의 노래', rounds: [{ value: EVENT, label: '12/25(금) 19:00' }], currentRound: EVENT, loginHref: '/login' }) : null,
         );
@@ -62,13 +63,20 @@ const openPage = (t, server, init = { kind: 'list' }) =>
       return createElement(Page);
     },
   });
+/** 후기 쓰기 칸을 채운다 */
+async function writeReview(s) {
+  await toggleModal(s);
+  const all = (tag) => s.all((n) => n.tag === tag);
+  await s.until(() => all('textarea').length === 1, '쓰기 칸');
+  await s.change(all('input').find((n) => n.props.type === 'radio' && n.props.value === 4), 4);
+  await s.change(all('textarea')[0], '무대가 가까워 배우의 표정까지 잘 보였습니다.');
+}
+/** 실행부의 누르기는 이 폼의 보내기까지 잇지 않아 폼의 onSubmit을 부른다 */
+async function submitReview(s) {
+  s.all((n) => n.tag === 'form')[0].props.onSubmit({ preventDefault() {} });
+  await s.settle();
+}
 const toggleModal = (s) => s.click(s.button('모달 여닫기'));
-
-// 캐시는 문서에 하나라 시험 사이에도 남는다. 세션이 끝난 것으로 알려 비운다
-afterEach(async () => {
-  const { endSessionInEveryTab } = await import('@peaket/api-client/query/session');
-  endSessionInEveryTab();
-});
 
 test('FE-T50 ⑲ 공연 페이지와 후기 모달이 같은 요약을 써도 요청은 1번이고, 모달을 닫았다 다시 열어도 목록을 다시 묻지 않는다', async (t) => {
   const s = await openPage(t, reviewServer());
@@ -83,17 +91,56 @@ test('FE-T50 ⑲ 공연 페이지와 후기 모달이 같은 요약을 써도 �
   assert.equal(s.server.of(LIST)[0].search, '?sort=LATEST&limit=10');
 });
 
-test('FE-T50 ⑳ 후기를 지우면 목록과 요약을 한 번씩만 다시 받고, 공연 페이지의 별점 줄도 바뀐다', async (t) => {
-  const s = await openPage(t, reviewServer({ 'DELETE /v1/reviews/rv-1': status(204) }));
+/** 공연 페이지의 후기 섹션에 보이는 최근 후기(모달을 닫고 본다) */
+const recentOnPage = (s) => s.all((n) => n.tag === 'article').map((n) => /후기 본문 (?:\d+|새것|옛것)/.exec(textOf(n))?.[0]);
+const SECOND = 1_000;
+
+test('FE-T50 ⑳-1 후기를 지우면 목록은 새로 받고 요약은 최근 후기에서 바로 뺀다. CDN이 옛 요약을 주는 60초 안에는 요약을 다시 묻지 않고, 지나면 새 값을 받는다', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: Date.parse('2026-12-25T00:00:00Z') });
+  const s = await openPage(t, reviewServer({ [SUMMARY]: ok({ averageRating: 4.6, count: 128, recent: [review(1), review(2)] }), 'DELETE /v1/reviews/rv-1': status(204) }));
   await toggleModal(s);
-  await s.until(() => s.text().includes('후기 본문 1'), '내 후기');
-  Object.assign(s.server.routes, { [LIST]: ok({ items: [review(2)], nextCursor: null }), [SUMMARY]: ok({ averageRating: 3.9, count: 127, recent: [] }) });
+  await s.until(() => s.buttons('게시물 rv-1 삭제').length === 1, '내 후기');
+  s.server.routes[LIST] = ok({ items: [review(2)], nextCursor: null });
   await s.click(s.button('게시물 rv-1 삭제'));
   await s.click(s.button('지우기'));
-  await s.until(() => s.text().includes('3.9'), '바뀐 별점');
-  assert.ok(!s.text().includes('후기 본문 1'));
+  await s.until(() => s.server.of(LIST).length === 2, '목록 다시 받기');
+  await toggleModal(s);
+  assert.deepEqual(recentOnPage(s), ['후기 본문 2']);
+
+  t.mock.timers.setTime(Date.parse('2026-12-25T00:00:59Z'));
+  await toggleModal(s);
+  await toggleModal(s);
+  assert.equal(s.server.of(SUMMARY).length, 1);
+  assert.deepEqual(recentOnPage(s), ['후기 본문 2']);
+
+  t.mock.timers.setTime(Date.parse('2026-12-25T00:01:01Z'));
+  s.server.routes[SUMMARY] = ok({ averageRating: 3.9, count: 127, recent: [review(2)] });
+  await toggleModal(s);
+  await s.until(() => s.text().includes('3.9'), '60초가 지난 뒤의 새 요약');
   assert.equal(s.server.of(SUMMARY).length, 2);
-  assert.equal(s.server.of(LIST).length, 2);
+});
+
+test('FE-T50 ⑳-2 후기를 쓰면 서버가 준 그 후기를 공연 페이지의 최근 후기 맨 앞에 바로 보이고, 답에 없는 평균과 개수는 지어내지 않는다', async (t) => {
+  const created = review('새것', { mine: true });
+  const late = held(ok({ averageRating: 1.1, count: 1, recent: [review('옛것')] }));
+  const s = await openPage(
+    t,
+    reviewServer({ [SUMMARY]: ok({ averageRating: 4.6, count: 128, recent: [review(1), review(2)] }), [`GET /v1/events/${EVENT}/review-eligibility`]: ok({ eligible: true }), [CREATE]: ok(created) }),
+    { kind: 'write', from: 'detail' },
+  );
+  await writeReview(s);
+  // 쓰는 순간 요약을 다시 받고 있었어도 그 늦은 옛 답이 덮지 않는다
+  s.server.routes[SUMMARY] = late;
+  const { webQueryClient } = await import('../../../shared/api/query-client.tsx');
+  const { reviewSummaryQuery } = await import('../../../entities/review/browser.ts');
+  void webQueryClient().refetchQueries({ queryKey: reviewSummaryQuery(EVENT).queryKey });
+  await s.settle();
+  await submitReview(s);
+  await s.until(() => recentOnPage(s)[0] === '후기 본문 새것', '쓴 후기');
+  late.release();
+  await s.settle();
+  assert.deepEqual(recentOnPage(s), ['후기 본문 새것', '후기 본문 1']);
+  assert.ok(s.text().includes('4.6') && s.text().includes('128'));
 });
 
 test('FE-T50 ㉑ 다른 탭에서 로그아웃하면 받아 둔 목록이 화면에서 사라지고 새로 묻는다', async (t) => {
@@ -127,19 +174,11 @@ test('FE-T50 ㉒ [더 보기]는 다음 쪽만 받아 잇고, 실패하면 받�
 
 test('FE-T50 ㉓ 등록의 답을 듣지 못하고 다시 누르면 처음 멱등 키로 보내고, 서버가 거절한 뒤 다시 누르면 새 키로 보낸다', async (t) => {
   const s = await openPage(t, reviewServer({ [`GET /v1/events/${EVENT}/review-eligibility`]: ok({ eligible: true }), [CREATE]: status(500) }), { kind: 'write', from: 'detail' });
-  await toggleModal(s);
-  const all = (tag) => s.all((n) => n.tag === tag);
-  await s.until(() => all('textarea').length === 1, '쓰기 칸');
-  await s.change(all('input').find((n) => n.props.type === 'radio' && n.props.value === 4), 4);
-  await s.change(all('textarea')[0], '무대가 가까워 배우의 표정까지 잘 보였습니다.');
-  const send = async () => {
-    all('form')[0].props.onSubmit({ preventDefault() {} });
-    await s.settle();
-  };
-  await send();
+  await writeReview(s);
+  await submitReview(s);
   s.server.routes[CREATE] = status(422, 'invalid-body');
-  await send();
-  await send();
+  await submitReview(s);
+  await submitReview(s);
   const [first, again, afterRefusal] = s.server.of(CREATE).map((c) => c.idempotencyKey);
   assert.equal(again, first);
   assert.notEqual(afterRefusal, first);

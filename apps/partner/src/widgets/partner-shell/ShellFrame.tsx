@@ -8,6 +8,7 @@
 import { usePathname, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { Fragment, useState, type ReactNode } from 'react';
+import { useIdentityEpoch } from '@peaket/api-client/query/use-identity-epoch';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { IdleWarning, PartnerShell, type PartnerNavKey } from '@peaket/ds/PartnerShell';
 import { stellaOrg } from '@/entities/partner-org';
@@ -96,6 +97,8 @@ function LiveShell({ children }: { children: ReactNode }) {
   // 로그아웃이 끝나 화면을 떠나는 중에는 유휴 시계가 다른 주소로 보내지 않게 멈춘다
   const loggedOut = logoutStatus === 'done';
   const idle = useIdleGuard(!loggedOut);
+  // 다른 사람으로 바뀌면 화면을 새로 그린다(앞 사람의 값과 쓰던 글이 남지 않게)
+  const personNo = useIdentityEpoch();
   const { mustChangePassword, pageNo, onChanged } = usePasswordGate(pathname, retry);
   // 로그아웃을 보내는 동안 온 401이 로그인 주소를 바꾸지 않게 알림 조회도 멈춘다
   const isLeaving = logoutStatus === 'pending' || loggedOut;
@@ -137,7 +140,7 @@ function LiveShell({ children }: { children: ReactNode }) {
           onUrgentClose={closeUrgent}
           renderLink={renderNextLink}
         >
-          <Fragment key={pageNo}>{children}</Fragment>
+          <Fragment key={`${pageNo}:${personNo}`}>{children}</Fragment>
           <Toaster />
         </PartnerShell>
       </div>

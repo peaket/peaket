@@ -46,7 +46,7 @@ import {
   type ReviewItem,
   type ReviewSort,
 } from '@/entities/review';
-import { invalidateReviews, reviewListQuery, reviewSummaryQuery, type ReviewList } from '@/entities/review/browser';
+import { reviewCreated, reviewDeleted, reviewListQuery, reviewModerated, reviewSummaryQuery, reviewUpdated, type ReviewList } from '@/entities/review/browser';
 import { ensureBrowserApi, withFanRefresh } from '@/shared/api';
 import { WebQueryProvider } from '@/shared/api/query-client';
 import type { Scr016State } from '@/shared/config/screens.discovery';
@@ -406,7 +406,7 @@ function ReviewModals({ init, path, theme, guest, title, rounds, currentRound, l
       setRemoved((prev) => new Set(prev).add(id));
       setAskDelete(null);
       showLocalToast({ icon: 'ic-check', text: '후기를 지웠습니다' });
-      void invalidateReviews(queryClient);
+      void reviewDeleted(queryClient, id);
     } catch (e) {
       setAskDelete(null);
       showLocalToast({ icon: 'ic-alert', text: e instanceof ApiError && e.status === 403 ? '내 후기만 지울 수 있습니다' : '후기를 지우지 못했습니다. 잠시 뒤 다시 시도해 주세요.' });
@@ -417,18 +417,19 @@ function ReviewModals({ init, path, theme, guest, title, rounds, currentRound, l
     try {
       const [{ createEventReview, updateReview }] = await Promise.all([import('@peaket/api-client/endpoints/reviews')]);
       if (editing) {
-        await withFanRefresh(() => updateReview(editing.id, { rating, body, images }));
+        const { data: updated } = await withFanRefresh(() => updateReview(editing.id, { rating, body, images }));
+        void reviewUpdated(queryClient, updated);
       } else {
         const intent = writeIntent({ rating, body, images }, unheardWrite.current);
         try {
-          await withFanRefresh(() => createEventReview(eventId, intent.body, { headers: { 'Idempotency-Key': intent.idempotencyKey } }));
+          const { data: created } = await withFanRefresh(() => createEventReview(eventId, intent.body, { headers: { 'Idempotency-Key': intent.idempotencyKey } }));
           unheardWrite.current = null;
+          void reviewCreated(queryClient, created, rounds.map((round) => round.value));
         } catch (e) {
           unheardWrite.current = isOutcomeUnknown(e) ? intent : null;
           throw e;
         }
       }
-      void invalidateReviews(queryClient);
       const text = editing ? '후기를 고쳤습니다' : '후기를 등록했습니다';
       if (writeFrom === 'list') {
         setEditing(undefined);
@@ -652,7 +653,7 @@ function ReviewModals({ init, path, theme, guest, title, rounds, currentRound, l
                       moderator={moderator}
                       onModerated={(text) => {
                         showLocalToast({ icon: 'ic-check', text });
-                        void invalidateReviews(queryClient);
+                        void reviewModerated(queryClient);
                       }}
                     />
                   </li>

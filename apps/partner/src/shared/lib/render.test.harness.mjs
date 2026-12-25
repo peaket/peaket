@@ -692,8 +692,8 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
 
   const load = (path) => import(`${SRC}${path}${version}`);
   // 누가 로그인했는지는 앱 밖 패키지의 모듈이 기억해 화면마다 새로 읽히지 않는다. 새 문서처럼 잊게 한다
-  const { endSessionInEveryTab } = await import('@peaket/api-client/query/session');
-  endSessionInEveryTab();
+  const { forgetSession } = await import('@peaket/api-client/query/session');
+  forgetSession();
   // 늦게 가져오는 모듈을 미리 읽어 둔다. '요청이 나가지 않는다'를 볼 때 모듈 읽기가 늦어서 안 나간 것과 섞이지 않는다
   await Promise.all(['shared/api/index.ts', 'shared/api/partner-live.ts', 'shared/api/reauth.ts'].map(load));
   // 토스트 저장소는 디자인 부품 패키지에 있어 화면마다 새로 읽지 않는다. 앞 시험이 띄운 것을 내린다

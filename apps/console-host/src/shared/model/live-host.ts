@@ -177,6 +177,10 @@ export const hostActions = {
   autoAction(a: LiveAutoAction, nowMs = Date.now()): void {
     hostStore.setState((s) => ({ autoActions: mergeAutoAction(s.autoActions as readonly LiveAutoAction[], a, nowMs) }));
   },
+  /** 사람이 바뀌었다. 고른 회차만 두고 앞 사람이 받은 값(내 승인 대기·경보 등)을 버린다. 다음 연결이 처음 값부터 다시 읽는다 */
+  forgetPerson(): void {
+    hostStore.setState((s) => ({ ...INITIAL_HOST, scope: s.scope, resyncSeq: s.resyncSeq }));
+  },
   resync(): void {
     hostStore.setState((s) => ({ resyncSeq: s.resyncSeq + 1 }));
   },

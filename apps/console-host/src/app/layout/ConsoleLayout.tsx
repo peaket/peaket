@@ -1,7 +1,7 @@
 // 관제 셸 경로(CMP-065 console). 위 상태 바·역할별 내비·탭 막대는 호스트 상태(useHost)에서 그리고, 화면은 <Outlet />에 늦게 싣는다.
 // 화면 덩어리를 받지 못해도 셸은 그대로 두고 그 자리만 오류 카드로 바꾼다(router.tsx의 ScreenError, d5 §3.3).
 import { useEffect, useRef, useState } from 'react';
-import { confirmIdentity, endSessionInEveryTab } from '@peaket/api-client/query/session';
+import { confirmIdentity, endSessionInEveryTab, onIdentityChange } from '@peaket/api-client/query/session';
 import { Outlet, useLocation, useNavigate, useNavigation, useSearchParams } from 'react-router';
 import { ConsoleShell } from '@peaket/ds/ConsoleShell';
 import { MY_APPROVALS_HREF } from '@/entities/command';
@@ -10,14 +10,14 @@ import { BOARD_BADGES, navFor, navKeyFor, tabKeyFor, tabsFor } from '@/shared/co
 import { useLayout } from '@/shared/lib/layout';
 import { clearUiPrefs, useBodyTheme, useResolvedTheme, useUiPrefs } from '@/shared/lib/theme';
 import { useBoardHost, useHost, useHostStore } from '@/features/preview-host';
-import { useLiveHost } from '@/shared/model/live-host';
+import { hostActions, useLiveHost } from '@/shared/model/live-host';
 import { KstClock } from '@/shared/ui/KstClock';
 import { useShellUi } from '@/shared/model/shell';
 import { renderRouterLink } from '@/shared/ui/RouterLink';
 import { opsApiAvailable } from '@/shared/api';
 import { endOpsSession } from '@/shared/api/session';
 import { useOpsSession } from '@/shared/api/session-query';
-import { startLive } from '@/shared/api/live';
+import { startLive, stopLive } from '@/shared/api/live';
 import { preloadScreen, scheduleDashboardPreload } from '@/shared/lib/preload';
 import { ShortcutsDialog } from './ShortcutsDialog';
 import { useCsApprovals, useEventInfo, useLost } from './live-shell';
@@ -113,11 +113,23 @@ export function ConsoleLayout() {
     void (async () => {
       clearUiPrefs();
       await endOpsSession();
+      // 끝낸 세션으로 화면이 다시 묻지 않게 먼저 거둔다
+      setSessionChecked(false);
       endSessionInEveryTab();
       setSession(null);
       navigate('/login');
     })();
   };
+
+  // 사람이 바뀌면 앞 사람의 관제 흐름과 받은 값도 버린다. 세션을 다시 확인하면 아래에서 새로 연다(그동안 셸과 화면은 그리지 않는다)
+  useEffect(
+    () =>
+      onIdentityChange(() => {
+        stopLive();
+        hostActions.forgetPerson();
+      }),
+    [],
+  );
 
   // 탭마다 늘 여는 흐름 하나와 위젯 흐름 하나(ADR-0100 결정 1, ADR-0360). ?state= 미리보기와 관제 API 주소가 없는 빌드에서는 열지 않는다.
   // 한 번 열면 화면을 옮겨도 닫지 않는다(탭을 숨겨도 닫지 않는다, frontend §4.4.4). 토큰 갱신이 401이면 로그인 화면으로 간다

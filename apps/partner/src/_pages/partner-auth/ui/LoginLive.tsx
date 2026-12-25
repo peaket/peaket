@@ -7,7 +7,7 @@
 // 목업 값을 쓰지 않는다: 이메일은 사용자가 넣고, 비밀번호·코드는 이 부품의 상태에만 둔다(성공하면 지운다).
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
-import { endSessionInEveryTab } from '@peaket/api-client/query/session';
+import { forgetSession } from '@peaket/api-client/query/session';
 import { createPartnerLoginSession } from '@/shared/api/partner-live';
 import { lockNeedsLink } from '@/shared/lib/account-lock';
 import { browserDeviceId } from '@/shared/lib/device-id';
@@ -36,9 +36,9 @@ import { HumanCheck, type HumanCheckTrouble } from './HumanCheck';
 
 const transport: LoginTransport = { createSession: createPartnerLoginSession };
 
-/** 로그인을 마쳤다. 앞 세션에서 받아 둔 값을 버리고(다른 탭도) 유휴 시계를 다시 센다 */
+/** 로그인을 마쳤다. 앞 세션에서 받아 둔 값을 버리고 유휴 시계를 다시 센다 */
 function startSession(): void {
-  endSessionInEveryTab();
+  forgetSession();
   markSessionTouched();
 }
 

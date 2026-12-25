@@ -5,12 +5,13 @@ type Session = typeof import('../src/query/session');
 let session: Session;
 let otherTab: BroadcastChannel;
 let changes: number;
+let onPageShow: (e: PageTransitionEvent) => void;
 let stopListening: () => void;
 const heard: unknown[] = [];
 
 beforeEach(async () => {
   // 창이 있는 곳(브라우저)에서만 채널을 연다
-  vi.stubGlobal('window', {});
+  vi.stubGlobal('window', { addEventListener: (_: 'pageshow', fn: typeof onPageShow) => (onPageShow = fn) });
   vi.resetModules();
   session = await import('../src/query/session');
   otherTab = new BroadcastChannel('peaket.session');
@@ -41,6 +42,30 @@ test('FE-T50 ⑰ 다른 탭이 로그아웃하거나 다른 계정으로 로그�
   await vi.waitFor(() => expect(changes).toBe(1));
   otherTab.postMessage('logout');
   await vi.waitFor(() => expect(changes).toBe(2));
+});
+
+test('FE-T50 ⑰-2 누구의 값을 들고 있는지 모르는 탭은 다른 탭이 누구라고 알리면 받아 둔 것을 버린다', async () => {
+  otherTab.postMessage({ identity: 'b' });
+  await vi.waitFor(() => expect(changes).toBe(1));
+  session.confirmIdentity('b');
+  expect(changes).toBe(1);
+});
+
+test('FE-T50 ⑰-3 다시 로그인한 것은 이 탭만 비우고, 같은 사람이면 다른 탭은 그대로다', async () => {
+  session.confirmIdentity('a');
+  session.forgetSession();
+  expect(changes).toBe(1);
+  session.confirmIdentity('a');
+  await vi.waitFor(() => expect(heard).toEqual([{ identity: 'a' }, { identity: 'a' }]));
+  expect(changes).toBe(1);
+});
+
+test('FE-T50 ⑰-4 뒤로 가기로 되살아난 문서는 받아 둔 것을 버린다. 처음 연 문서는 아니다', () => {
+  const show = (persisted: boolean) => onPageShow({ persisted } as PageTransitionEvent);
+  show(false);
+  expect(changes).toBe(0);
+  show(true);
+  expect(changes).toBe(1);
 });
 
 test('FE-T50 ⑱ 이 탭의 일을 다른 탭에 알린다. 떠나는 로그아웃은 다른 탭에만 알린다', async () => {

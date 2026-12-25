@@ -130,10 +130,10 @@ export function AppShell({
   const cartOwner = session.status === 'member' ? session.me.name : session.status === 'guest' ? null : undefined;
   const cartCount = useShopCartCount(cartOwner);
   const [headerNotifications, setHeaderNotifications] = useState<WebShellNotifications | null>(null);
-  const nickname = session.status === 'member' ? session.me.name : null;
   useEffect(() => {
-    if (nickname !== null) void sessionWiring().then((m) => m.identify(nickname), () => undefined);
-  }, [nickname]);
+    // 받는 중이거나 모르면 누구인지 말하지 않는다
+    if (cartOwner !== undefined) void sessionWiring().then((m) => m.identify(cartOwner), () => undefined);
+  }, [cartOwner]);
   useEffect(() => {
     // 붙기 전에 떠나도 받은 뒤 바로 멈춘다
     const started = nextTask().then(sessionWiring).then(

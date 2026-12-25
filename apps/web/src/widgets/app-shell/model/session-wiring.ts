@@ -46,8 +46,11 @@ export async function enable(toast?: (message: string, icon?: string) => void): 
   return r.kind === 'subscribed';
 }
 
-/** 지금 로그인한 팬. 다른 탭에서 다른 계정으로 로그인했으면 이 탭이 받아 둔 앞 계정의 값을 버린다(docs/frontend.md §3.1.1 '캐시 비우기') */
-export const identify = (nickname: string): void => confirmIdentity(nickname);
+/**
+ * 서버가 확인해 준 지금 팬(비로그인이면 null). 다른 탭에서 다른 계정으로 로그인했거나 세션이 끝났으면 받아 둔 앞 계정의 값을 버린다
+ * (docs/frontend.md §3.1.1 '캐시 비우기')
+ */
+export const identify = (nickname: string | null): void => confirmIdentity(nickname === null ? 'guest' : `member:${nickname}`);
 
 let rebound = false;
 

@@ -13,7 +13,8 @@
     "./query": "./src/query/index.ts",
     "./query/key": "./src/query/api-key.ts",
     "./query/late": "./src/query/late.ts",
-    "./query/session": "./src/query/session.ts"
+    "./query/session": "./src/query/session.ts",
+    "./query/use-identity-epoch": "./src/query/use-identity-epoch.ts"
   },
   "scripts": {
     "gen": "node scripts/generate.mjs",
