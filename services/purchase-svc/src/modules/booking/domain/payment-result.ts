@@ -146,7 +146,7 @@ export interface PaymentEventSkipSignals {
  * - PG_MISMATCH: 사건 결제사가 주문의 접수한 결제 시도의 결제사와 다름, 또는 접수한 결제 시도가 없음
  * - NOT_YET_SUPPORTED: PARTIAL_CANCELED·CANCELED. 맡을 단계(취소)가 생기면 보류 표에서 다시 처리한다
  *   (건너뛰면 그 사건을 영영 잃는다, 리뷰 M3)
- * - CHARGED_ON_CLOSED_ORDER: 닫힌 주문(FAILED·EXPIRED·COMPENSATED)에 과금 사건(APPROVED·AWAITING_DEPOSIT) — 과금됐는데 주문이 닫혔다(SEV1, 리뷰 M2).
+ * - CHARGED_ON_CLOSED_ORDER: 닫힌 주문(FAILED·EXPIRED·COMPENSATED·REFUNDED)에 과금 사건(APPROVED·AWAITING_DEPOSIT) — 과금됐는데 주문이 닫혔다(SEV1, 리뷰 M2).
  *   CS 처리함 건과 환불로 닫는 길은 보상 세 걸음(PRF-173) 무렵이다(TICKET_NOT_ISSUED와 같은 꼴, CS 건 요청 계약은 GAT-280, docs/features/payment.md §2)
  * - SOLD_MISMATCH: 승인 쓰기에서 SOLD로 바꾼 판매 행 수가 주문 좌석 수와 다름(판매 행이 없어졌다. 되돌렸다, SEV1, 리뷰 M4)
  * - DEPOSIT_REVERSED_NOT_CONFIRMED: 입금 되돌림 사건인데 주문이 CONFIRMED가 아니다(발권 전·부분 환불 등). 전이하지 않고 사람이 본다(SEV1, BUILD_ORDER HOT-152)
@@ -170,7 +170,7 @@ export const PAYMENT_RESULT_HOLD_LOG: Readonly<Record<PaymentResultHoldReason, {
 };
 
 /** 닫힌 주문 상태(과금 사건이 오면 CHARGED_ON_CLOSED_ORDER, 리뷰 M2) */
-export const PAYMENT_RESULT_CLOSED_STATUSES: ReadonlySet<OrderStatus> = new Set<OrderStatus>(['FAILED', 'EXPIRED', 'COMPENSATED']);
+export const PAYMENT_RESULT_CLOSED_STATUSES: ReadonlySet<OrderStatus> = new Set<OrderStatus>(['FAILED', 'EXPIRED', 'COMPENSATED', 'REFUNDED']);
 /** 과금을 뜻하는 사건 종류(리뷰 M2) */
 export const PAYMENT_RESULT_CHARGE_TYPES: ReadonlySet<PaymentEventType> = new Set<PaymentEventType>(['APPROVED', 'AWAITING_DEPOSIT']);
 /**

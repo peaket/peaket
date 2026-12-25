@@ -144,8 +144,8 @@ describe('decidePaymentResult: 전이 표의 칸(종류 넷 × 출발 상태 셋
   });
 });
 
-/** 닫힌 주문(리뷰 M2): 과금 사건(APPROVED·AWAITING_DEPOSIT)이 오면 CHARGED_ON_CLOSED_ORDER(SEV1) */
-const CLOSED = ['FAILED', 'EXPIRED', 'COMPENSATED'] as const;
+/** 닫힌 주문(리뷰 M2, REFUNDED는 소유자 결정 D25-8 라3): 과금 사건(APPROVED·AWAITING_DEPOSIT)이 오면 CHARGED_ON_CLOSED_ORDER(SEV1) */
+const CLOSED = ['FAILED', 'EXPIRED', 'COMPENSATED', 'REFUNDED'] as const;
 const CHARGES = ['APPROVED', 'AWAITING_DEPOSIT'] as const;
 const isClosedCharge = (type: string, status: string) => (CHARGES as readonly string[]).includes(type) && (CLOSED as readonly string[]).includes(status);
 
@@ -171,7 +171,7 @@ describe('decidePaymentResult: 표 밖의 조합은 보류(HOLD IMPOSSIBLE, 닫�
     for (const type of CHARGES) expect(decide(type, status), type).toEqual(hold('CHARGED_ON_CLOSED_ORDER'));
   });
 
-  test.each(['CONFIRMED', 'REFUNDED', 'CREATED', 'ACCEPTED'] as const)('FR011_%s 주문에 APPROVED(새 순번)는 있을 수 없는 조합이라 HOLD IMPOSSIBLE이다(SEV2)', (status) => {
+  test.each(['CONFIRMED', 'PARTIALLY_REFUNDED', 'CREATED', 'ACCEPTED'] as const)('FR011_%s 주문에 APPROVED(새 순번)는 있을 수 없는 조합이라 HOLD IMPOSSIBLE이다(SEV2)', (status) => {
     expect(decide('APPROVED', status)).toEqual(hold('IMPOSSIBLE'));
   });
 
