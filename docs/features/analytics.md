@@ -125,6 +125,8 @@ ADR-0042의 1층(원시 비즈니스 이벤트)은 브론즈, 2층(공연 리포
 
 - **부정 예매 사건 집계 규칙(추천 적용 2026-11-27, F-04-19)**: 사건 수는 사건 하나를 한 번 센다. 소명 요청 계정은 `appealRequestedAtMs`가 있는 계정, 소명 인정은 `appealResult`가 `ACCEPTED`, 이의 인정은 `objectionResult`가 `ACCEPTED`, 조치 계정은 `actionNotifiedAtMs`가 있는 계정이다. 표 수는 조치 계정마다 `ticketCount`를 한 번만 더한다(같은 계정이 여러 사건에 있으면 가장 큰 값). 계정 수가 5 [가정] 미만인 사유 범주 칸은 같은 회차의 `OTHER`('기타') 행으로 합치고, 합칠 때 계정 집합은 합집합으로 다시 센다. 출력은 회차·사유 범주·수만 담고 계정 ID·사건 ID·시각을 넣지 않는다. 지표 32(소명 인정 비율)는 소명 인정 계정 수 / 소명 요청 계정 수이고 분모가 0이면 값이 없다. 실제 적재·dbt 모델·리포트 표시는 데이터 갈래가 맡는다. 파일은 ops-svc의 일회 작업 `fraud-summary-export`가 매일 09:00 KST [가정]에 회차마다 하나씩 쓴다. R3 마감은 늘 영업일 10:00 KST라 이 스케줄 하나가 '하루 1회와 R3 때'를 함께 채운다. 바뀌지 않은 회차도 사건을 만든 지 365일 [가정]까지 날마다 다시 쓴다. 브론즈가 90일 뒤 지워지기 때문이다(추천 적용 2026-12-24, ADR-0526).
 
+**아직 만들지 않은 브론즈 표 넷(2026-12-25 확인)**: `brz_ops_command`, `brz_ops_case`, `brz_cost`, `brz_slo_snapshot`. 만드는 마이그레이션도 원천 파일을 쓰는 코드도 없다. 그래서 CS와 비용의 골드 표는 비어 있고, 회차 요약의 SLO·비용 칸은 NULL이다(docs/lanes/unbuilt-2026-12-25.md U-12).
+
 브론즈 표의 칸 이름은 아래와 같다(소유자 결정 2026-11-11, open-items 101번 ⑽). 개인정보·계정 ID·자유 텍스트는 넣지 않는다.
 - `brz_ops_command`: `command_id`, `seq`, `command_kind`, `type`, `actor_role`, `event_id`, `reason_code`, `occurred_at`, `result`, `dry_run`.
 - `brz_ops_case`: `case_id`, `kind`, `status`, `event_id`, `reason_code`, `opened_at`, `due_at`, `closed_at`, `outcome`.

@@ -388,6 +388,8 @@ architecture §6.4의 원칙('앱 × 상태 종류'마다 도구 하나)을 그�
 | 스트림 결합 | — | — | — | 호스트 스트림 어댑터(작은 유틸 둘: `latestEvery`·`shareByKey`)가 묶어 Zustand 동작으로 쓴다(아래, 기술 검토 낮음-097) | — |
 | Worker가 가진 상태 | 좌석 상태 배열·좌표·연결(§3.5), QR 서명 | — | 자동 채우기·검증 계산 | — | 판정 목록 사본·디코더 |
 | 영속 저장 | §3.12 표 | §3.12 표 | sessionStorage 초안만 | 화면 설정만 | Dexie(§3.8) |
+
+**지금(2026-12-25 확인)**: 위 표의 두 도구는 화면 코드에 아직 없다. React Hook Form은 어느 `package.json`에도 없고, 만든 폼은 직접 쓴 상태와 검사 함수로 돈다(공연 등록 화면은 쓰지 않기로 정했다, ADR-0245 결정 6). TanStack Query는 `packages/api-client`가 훅을 만들지만 부르는 화면이 없고, 화면은 같은 패키지의 호출 함수를 직접 부른다. 정본과 코드 가운데 어느 쪽에 맞출지는 정하지 않았다(docs/lanes/unbuilt-2026-12-25.md '결정이 필요한 것').
 | 환경(테마·로케일) | React Context | 빌드에 넣는다 | React Context | React Context | React Context |
 
 - **흐름 상태 기계는 XState로 두고, 시험은 기계에서 만든다(추천 적용 2026-10-28, 기술 검토 낮음-096)**: XState를 고른 이유는 둘이다. 안 되는 전이를 구조로 막는 것과, 기계 정의에서 시험 경로를 만들어 모든 전이를 도는 모델 기반 시험이다. 그래서 XState 기계마다 시험 파일이 `@xstate/graph`(MIT, 3.0)의 `createTestModel`로 기계에서 경로(`getShortestPaths`·`getSimplePaths`)를 만들고, 경로마다 가짜 서버나 화면으로 같은 사건을 일으켜 도착한 상태를 본다. 사람이 고른 경우 목록이 아니라 기계가 시험 범위를 정하므로, 전이를 더하면 시험 경로도 함께 는다. 좌석 연결(FE-T11)과 결제 결과(FE-T24)가 이 방식이고, 예매 흐름·본인확인 창·파트너 위저드·스캐너 로그인과 동기화 기계도 같다. 대기실 경량 페이지는 번들 예산 때문에 XState 없이 손으로 쓴 타입 있는 상태표이고(§3.4), FE-T2가 그 표의 모든 전이를 돈다. 바꿀 조건: 모든 전이를 덮는 최단 경로만 돌려도 PR 시험이 5분 [가정]을 넘거나, XState 기계가 셋 이하로 줄면, 대기실과 같은 타입 있는 손 상태표 하나로 맞추고 XState를 빼는 안을 다시 본다(번들과 익힐 도구가 하나 준다).
@@ -1695,7 +1697,7 @@ allowBuilds:
 
 | 종류 | 도구 | 쓰는 시험(예) |
 | --- | --- | --- |
-| 단위·컴포넌트(jsdom: Node 안에서 흉내 낸 브라우저 환경) | Vitest + React Testing Library. 가짜 시계는 `vi.useFakeTimers` | FE-T2·FE-T4·FE-T9·FE-T12·FE-T23·FE-T24 |
+| 단위·컴포넌트(jsdom: Node 안에서 흉내 낸 브라우저 환경) | Vitest + React Testing Library. 가짜 시계는 `vi.useFakeTimers`. **앱에는 아직 들이지 않았다**(아래) | FE-T2·FE-T4·FE-T9·FE-T12·FE-T23·FE-T24 |
 | 실제 브라우저 Web API(WebCrypto·IndexedDB·Web Locks·BroadcastChannel·EventSource) | Vitest 브라우저 모드 + Playwright 공급자(`@vitest/browser-playwright`), Chromium·Firefox·WebKit 세 엔진. FE-T7은 공급자를 새로 들이지 않고 `tools/web-checks/purchase`의 Playwright 검사(원본을 타입만 지워 내는 작은 서버)로 보고, Node 단위 시험이 같은 벡터를 본다(2026-11-06 ADR-0221 결정 7). FE-T15의 브라우저 칸은 대기실 검사(HOT-347)가 본다 | FE-T7·FE-T13·FE-T15·FE-T28 |
 | E2E·성능 | Playwright(`@playwright/test`) 세 엔진(CI의 kind), 성능 추적, memlab | FE-T3·FE-T5·FE-T6·FE-T8·FE-T10·FE-T14·FE-T27 |
 | 접근성 | axe-core(`@axe-core/playwright`, Storybook 접근성 검사)와 키보드·화면 낭독기 수동 확인 | FE-T18 |
@@ -1706,6 +1708,7 @@ allowBuilds:
 
 대기실 경량 페이지(React 밖)의 FE-T3·FE-T4·FE-T6·FE-T15 브라우저 칸은 Playwright 세 엔진 검사(`tools/web-checks/queue-room/`)가 맡는다. 여러 탭(FE-T6)은 한 브라우저 문맥의 탭 셋으로 보고 탭마다 자기 요청을 센다(ADR-0218). 운영 빌드에 출처만 검사용 가짜 API로 바꾼 대기실 빌드를 같은 출처 검사 틀로 띄우고, 사전 요청·폴링 간격·끊긴 시각은 가짜 API의 검사 기록으로 센다(Playwright가 가로챈 경로의 사전 요청에 스스로 답하기 때문이다). 위 표의 jsdom(FE-T4)·Vitest 브라우저 모드(FE-T15) 칸은 React 앱 쪽 시험이고, 대기실 상태 기계·fetch 층의 단위 시험은 node 시험(`apps/web/queue-room/test`)이다(추천 적용 2026-11-06, ADR-0217).
 
+- **지금(2026-12-25 확인)**: 앱 작업 공간의 시험은 Node 내장 시험 실행기(`node --test`)로 돌고, React Testing Library와 jsdom은 어느 `package.json`에도 없다. 화면을 눌러 보는 확인은 `tools/web-checks`의 Playwright가 맡는다. Vitest로 옮길지 지금 방식을 정본으로 할지는 정하지 않았다(docs/lanes/unbuilt-2026-12-25.md '결정이 필요한 것').
 - 단언과 가짜 함수는 Vitest 하나(`expect`, `vi.fn`, `vi.useFakeTimers`)로 쓴다. 원문 ADR-0018의 `@web/test-runner` + mocha + chai + sinon은 쓰지 않는다. 같은 시험 파일을 jsdom과 실제 브라우저에서 같은 러너로 돌리기 때문이다.
 - 지금 있는 것(2026-11-01, openspec 변경 `add-contracts-package`): Vitest 5.0.5를 `packages/contracts`가 처음 쓴다(설정도 그 패키지에 있고, 함께 쓸 패키지가 생기면 `@peaket/config`로 올린다). 뿌리 `pnpm test`가 Turborepo `test` 작업으로 모든 패키지의 시험을 돌린다. 퍼블리싱 화면(ADR-0170)의 목업 시험은 Node 내장 시험 실행기(`node --test`)로 돌고, 그 화면에 데이터를 잇는 단계에서 Vitest로 옮긴다(추천 적용 2026-11-01).
 - Vitest 브라우저 모드는 Vitest 4.0(2025-10-22)부터 안정판이다. 공급자는 따로 받는 패키지다. 2026-10-28 레지스트리 판은 vitest 5.0.5, `@vitest/browser-playwright` 5.0.5, `@playwright/test` 1.64.1, axe-core 4.14.0이다.
