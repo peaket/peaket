@@ -169,6 +169,8 @@ export const production = pgTable(
     requestedPlace: jsonb('requested_place'),
     /** 새 아티스트 이름 요청 [{ name, sortOrder }] */
     requestedArtists: jsonb('requested_artists'),
+    /** 청소년 유해 공연이 아니라고 답한 시각(0130, ADR-0584). NULL이면 묻기 전에 등록한 공연이다 */
+    youthHarmlessDeclaredAt: at('youth_harmless_declared_at'),
     /** 공연 판(0054, 마지막 승인 내용의 판). 읽기만 하고 고치기는 F-07-3 몫이다(F-07-12) */
     version: integer('version').notNull().default(1),
     createdAt: at('created_at').notNull().defaultNow(),

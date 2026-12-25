@@ -453,7 +453,7 @@ export class DrizzleSaleStore implements SaleStore {
     if (!UUID.test(productionId)) return undefined;
     const r = await this.db.db.execute(sql`
       select p.id, p.title, p.promoter_id, pr.legal_name as promoter_name, p.sale_review, p.sale_approved_at, p.sale_submitted_at, p.rejection_reason,
-             p.sale_policy, p.pending_revision, p.place_id, p.requested_place, p.requested_artists, p.accessible_seating_check, pl.name as place_name,
+             p.sale_policy, p.pending_revision, p.place_id, p.requested_place, p.requested_artists, p.accessible_seating_check, p.youth_harmless_declared_at, pl.name as place_name,
              pr.legal_name, pr.representative, pr.address, pr.phone, pr.email, pr.business_reg_no, pr.mail_order_report_no, pr.exemption_basis, pr.verified_at
         from production p
         join promoter pr on pr.id = p.promoter_id
@@ -475,6 +475,7 @@ export class DrizzleSaleStore implements SaleStore {
           requested_place: { name?: string } | null;
           requested_artists: { name?: string; sortOrder?: number }[] | null;
           accessible_seating_check: unknown;
+          youth_harmless_declared_at: Date | string | null;
           place_name: string | null;
           legal_name: string;
           representative: string | null;
@@ -533,6 +534,7 @@ export class DrizzleSaleStore implements SaleStore {
       accessibleSeatingCheck: accessibleSeatingOf(p.accessible_seating_check)?.confirmed ?? null,
       accessibleSeating: accessibleSeatingOf(p.accessible_seating_check),
       gateZoneGaps: await readGateZoneGaps(this.db.db, productionId, p.promoter_id),
+      youthHarmlessDeclaredAt: p.youth_harmless_declared_at === null ? null : new Date(p.youth_harmless_declared_at),
       events: (ev.rows as { id: string; open_at: Date | string; starts_at: Date | string; status: EventStatus; scale: 'LARGE' | 'MEDIUM' | 'SMALL' | null; pg_primary: 'TOSS' | 'PORTONE' | null; pg_fallback: 'TOSS' | 'PORTONE' | null }[]).map((e) => ({
         eventId: e.id,
         openAt: new Date(e.open_at),
@@ -741,9 +743,9 @@ export class DrizzleSaleStore implements SaleStore {
       cancelReview: async () => {
         await tx.update(production).set({ pendingRevision: null, saleReview: 'APPROVED', saleSubmittedAt: null, rejectionReason: null }).where(mineProduction);
       },
+      recordScaleChange: async (row) => void (await tx.insert(eventScaleChange).values(row)),
       setEventScale: async (eventId, scale, version) => {
         await tx.update(event).set({ scale, version }).where(and(eq(event.id, eventId), eq(event.productionId, p.id), eq(event.promoterId, tenantId)));
-      recordScaleChange: async (row) => void (await tx.insert(eventScaleChange).values(row)),
       },
       currentCommissionRateBp: async (promoterId) => {
         // 승인 잠금 안에서 지금 계약을 읽는다(계약 변경과 겹치지 않게). core_ops 연결이라 모든 테넌트를 본다

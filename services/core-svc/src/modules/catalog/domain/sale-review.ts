@@ -197,6 +197,8 @@ export interface OpsSaleReviewDetail {
   accessibleSeating: AccessibleSeatingRecord | null;
   /** 승인하면 쓰일 좌석맵(재승인 대기 판이 있으면 그 판)에서 입장 게이트 구역이 빠진 구역. 승인은 이 목록이 비어야 된다(ADR-0554) */
   gateZoneGaps: GateZoneGap[];
+  /** 등록할 때 청소년 유해 공연이 아니라고 답한 시각. null이면 묻지 않은 공연이다(ADR-0584) */
+  youthHarmlessDeclaredAt: Date | null;
   /** SALE_STOP·SALE_RESUME가 2인 승인 대기 중인가(ADR-0123, F-07-4). ops 명령 기록을 읽지 못하면 false다 */
   suspensionApprovalPending: boolean;
 }

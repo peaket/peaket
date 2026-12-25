@@ -112,6 +112,8 @@ export interface SaleReviewDetail {
   accessibleSeating: AccessibleSeatingSummary | null;
   /** 승인하면 쓰일 좌석맵에서 입장 게이트가 빠진 구역. 비어야 승인된다(ADR-0554) */
   gateZoneGaps: GateZoneGap[];
+  /** 등록할 때 청소년 유해 공연이 아니라고 답한 시각. null이면 묻지 않은 공연이다(ADR-0584) */
+  youthHarmlessDeclaredAt: string | null;
   salePolicy: unknown[];
   events: SaleReviewEvent[];
   suspensionApprovalPending: boolean;
@@ -276,6 +278,7 @@ export function mapSaleReviewDetail(raw: Record<string, unknown>): SaleReviewDet
       };
     }),
     suspensionApprovalPending: raw.suspensionApprovalPending === true,
+    youthHarmlessDeclaredAt: typeof raw.youthHarmlessDeclaredAt === 'string' ? raw.youthHarmlessDeclaredAt : null,
     gateZoneGaps: (Array.isArray(raw.gateZoneGaps) ? raw.gateZoneGaps : []).map((g) => ({ name: S((g as Record<string, unknown>).name), missingSeats: N((g as Record<string, unknown>).missingSeats) })),
   };
 }

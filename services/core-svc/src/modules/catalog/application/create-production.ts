@@ -8,12 +8,14 @@ import { CATALOG_REPOSITORY, type CatalogRepository, type NewProduction, type Re
 import { type DescriptionDoc, descriptionText, type KopisFields } from '../domain/description.js';
 import type { Genre } from '../domain/production.js';
 import type { EventDraft } from '../domain/registration.js';
-import { notFound } from './problems.js';
+import { notFound, productionYouthHarmful } from './problems.js';
 import { assertDraft, assertOpenSlot } from './schedule-checks.js';
 
 export interface ProductionInput {
   title: string;
   genre: Genre;
+  /** 청소년 유해 공연인지의 답(ADR-0584). 화면은 늘 묻는다 */
+  youthHarmful?: boolean;
   ageRating?: string;
   runningMinutes?: number;
   placeId?: string;
@@ -46,6 +48,7 @@ export class CreateProduction {
   ) {}
 
   async run(c: { tenantId: string; accountId: string; input: ProductionInput; once: RequestOnce }): Promise<ProductionCreated> {
+    if (c.input.youthHarmful === true) throw productionYouthHarmful();
     return this.repo.registerOnce(c.once, c.tenantId, async (tx) => {
       const now = new Date(this.clock.now());
       c.input.events.forEach((e, i) => assertDraft(e, i, now, c.input.runningMinutes));
@@ -62,6 +65,7 @@ export class CreateProduction {
         promoterId: c.tenantId,
         title: c.input.title,
         genre: c.input.genre,
+        ...(c.input.youthHarmful === false ? { youthHarmlessDeclaredAt: now } : {}),
         ...(c.input.ageRating !== undefined ? { ageRating: c.input.ageRating } : {}),
         ...(c.input.runningMinutes !== undefined ? { runningMinutes: c.input.runningMinutes } : {}),
         ...(text ? { description: text, descriptionDoc: c.input.description as DescriptionDoc } : {}),

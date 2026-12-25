@@ -13,6 +13,8 @@ export const openMaintenanceWindow = (eventIndex: number, suggestedOpenAt?: Date
 export const openTooClose = (eventIndex: number, suggestedOpenAt?: Date) =>
   new ProblemError({ type: 'open-too-close', status: 409, title: '다른 공연과 오픈 시각이 5분 안입니다', extensions: suggestion(eventIndex, suggestedOpenAt) });
 export const partnerAdminRequired = () => new ProblemError({ type: 'partner-admin-required', status: 403, title: '파트너 관리자만 할 수 있습니다' });
+/** 청소년 유해 공연은 받지 않는다(소유자 결정 2026-12-25, ADR-0584) */
+export const productionYouthHarmful = () => new ProblemError({ type: 'production-youth-harmful', status: 422, title: '청소년 유해 공연은 등록할 수 없습니다' });
 export const productionSuspended = () => new ProblemError({ type: 'production-suspended', status: 409, title: '판매 중지 중에는 바꿀 수 없습니다' });
 export const wishLimit = () => new ProblemError({ type: 'wish-limit', status: 422, title: '찜 수를 넘었습니다' });
 export const invalidWishCursor = (detail: string) => new ProblemError({ type: 'invalid-query', status: 400, title: '목록 조건이 올바르지 않습니다', detail });

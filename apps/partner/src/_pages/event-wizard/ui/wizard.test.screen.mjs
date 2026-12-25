@@ -76,7 +76,7 @@ export async function openWizard(t, { pathname, props, routes = {}, from = pathn
 
 /** 1단계를 다 채운 임시저장 값. 회차 시각은 아직 비어 있다 */
 export const draftOf = (o = {}) => ({
-  title: '겨울 콘서트', genre: '콘서트', ageRating: '만 7세 이상', runningMinutes: '120', place: { kind: 'picked', id: 'pl1', name: '피켓홀' }, artists: [{ artistId: 'a1', name: '가수' }], aliases: [],
+  title: '겨울 콘서트', genre: '콘서트', youthHarmful: 'NO', ageRating: '만 7세 이상', runningMinutes: '120', place: { kind: 'picked', id: 'pl1', name: '피켓홀' }, artists: [{ artistId: 'a1', name: '가수' }], aliases: [],
   producer: '피켓 기획', notice: '', description: null, images: [], rounds: [roundOf()], queueOrder: 'HYBRID', seatAssignment: 'PICK', perPersonLimit: 4, ...o,
 });
 export const roundOf = (o = {}) => ({ key: 'r1', openAt: '', lobbyMinutes: 10, entryOpensAt: '', startsAt: '', endsAt: '', reentryAllowed: false, ...o });

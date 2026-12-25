@@ -69,6 +69,7 @@ export const PartnerProductionBody = z
   .object({
     title: StorableText(1, 100),
     genre: z.enum(GENRES),
+    youthHarmful: z.boolean().optional(),
     ageRating: StorableText(1, 30).optional(),
     runningMinutes: z.int().min(1).max(1440).optional(),
     placeId: z.uuid().optional(),
@@ -112,6 +113,7 @@ export function toProductionInput(b: z.output<typeof PartnerProductionBody>): Pr
   return {
     title: b.title,
     genre: b.genre,
+    ...(b.youthHarmful !== undefined ? { youthHarmful: b.youthHarmful } : {}),
     ...(b.ageRating !== undefined ? { ageRating: b.ageRating } : {}),
     ...(b.runningMinutes !== undefined ? { runningMinutes: b.runningMinutes } : {}),
     ...(b.description ? { description: b.description as DescriptionDoc } : {}),

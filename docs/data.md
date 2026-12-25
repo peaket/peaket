@@ -523,6 +523,7 @@ erDiagram
         jsonb suspension_leftover_event_ids "재개 때 다시 열지 않은 판매 종료 전 회차 ID 배열(비면 null). 재승인·정비가 이 가운데 오픈 시각이 미래로 바뀐 회차의 판매 중지 표시만 풀고 뺀다. 다시 판매 중지하면 비운다(ADR-0401 결정 2)"
         timestamptz created_at
     }
+        timestamptz youth_harmless_declared_at "등록할 때 청소년 유해 공연이 아니라고 답한 시각(ADR-0584, 0130). NULL이면 묻기 전에 등록했다"
     production_image {
         uuid id PK "서버가 만든 이미지 ID(UUIDv7). 원본 키·파생본 경로는 이 값으로만 만든다(원본 파일 이름은 버린다, ADR-0257)"
         uuid production_id FK

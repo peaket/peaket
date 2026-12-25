@@ -29,6 +29,8 @@ export interface RoundDraft {
 export interface WizardDraft {
   title: string;
   genre: string;
+  /** 청소년 유해 공연인지. 고르기 전에는 빈 글이다(ADR-0584) */
+  youthHarmful: '' | 'NO' | 'YES';
   ageRating: string;
   runningMinutes: string;
   place: PlaceChoice | null;
@@ -56,6 +58,8 @@ export interface FieldError {
   message: string;
 }
 
+/** 청소년 유해 공연은 받지 않는다(소유자 결정 2026-12-25, ADR-0584) */
+export const YOUTH_HARMFUL_TEXT = '청소년 유해 공연은 피켓에서 판매할 수 없습니다';
 export const ALIAS_MAX = 5;
 export const ARTIST_MAX = 20;
 export const ROUND_MAX = 50;
@@ -70,6 +74,7 @@ export function emptyDraft(): WizardDraft {
   return {
     title: '',
     genre: '',
+    youthHarmful: '',
     ageRating: '',
     runningMinutes: '',
     place: null,
@@ -117,6 +122,8 @@ function validateBasic(d: WizardDraft): FieldError[] {
   };
   required('title', d.title, '공연명', 100);
   if (d.genre === '') add('genre', '장르를 골라 주세요');
+  if (d.youthHarmful === '') add('youthHarmful', '청소년 유해 공연인지 골라 주세요');
+  else if (d.youthHarmful === 'YES') add('youthHarmful', YOUTH_HARMFUL_TEXT);
   if (!isSelectableAgeRating(d.ageRating)) add('ageRating', '관람 연령을 골라 주세요');
   if (d.runningMinutes.trim() === '') add('runningMinutes', '러닝타임을 입력해 주세요');
   else if (runningMinutesOf(d.runningMinutes) === undefined) add('runningMinutes', '러닝타임은 1~1,440분 사이의 정수로 적어 주세요');
@@ -191,6 +198,7 @@ export function toCreateBody(d: WizardDraft) {
   return {
     title: d.title.trim(),
     genre: d.genre,
+    youthHarmful: d.youthHarmful !== 'NO',
     ageRating: d.ageRating.trim(),
     runningMinutes: Number(d.runningMinutes.trim()),
     ...(d.place?.kind === 'picked' ? { placeId: d.place.id } : {}),
@@ -254,6 +262,8 @@ export function problemToErrors(p: { status: number; type: string; extensions: R
       return atOpen('수요일 03:00~06:30에는 오픈할 수 없습니다');
     case 'event-schedule-invalid':
       return round ? [{ step: 2, field: round, message: ROUND_RECHECK_TEXT }] : formError(ROUND_RECHECK_TEXT);
+    case 'production-youth-harmful':
+      return [{ step: 1, field: 'youthHarmful', message: YOUTH_HARMFUL_TEXT }];
     case 'queue-order-invalid':
       return [{ step: 4, field: 'queueOrder', message: '대기열 정렬 방식을 다시 골라 주세요' }];
     case 'not-found':
@@ -349,7 +359,7 @@ export function serializeDraft(d: WizardDraft): string {
 
 /** 저장할 때와 지금의 규칙이 다른 칸을 맞춘다: 설명·이미지가 없던 때의 값을 채우고, 목록에 없는 옛 관람 연령은 비워 다시 고르게 한다 */
 function upgradeDraft(d: WizardDraft): WizardDraft {
-  return { ...d, description: d.description ?? null, images: normalizeImages(d.images), ageRating: isSelectableAgeRating(d.ageRating) ? d.ageRating : '' };
+  return { ...d, youthHarmful: d.youthHarmful === 'NO' || d.youthHarmful === 'YES' ? d.youthHarmful : '', description: d.description ?? null, images: normalizeImages(d.images), ageRating: isSelectableAgeRating(d.ageRating) ? d.ageRating : '' };
 }
 
 /** 저장한 글 → 임시저장 값. 판이 다르거나 모양이 깨졌으면 null(새로 시작한다) */

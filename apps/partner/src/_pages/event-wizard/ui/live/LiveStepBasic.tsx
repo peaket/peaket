@@ -3,7 +3,7 @@ import dynamic from 'next/dynamic';
 import { useCallback, useState, type KeyboardEvent } from 'react';
 import { isEmptyDoc, type PeaketDoc } from '@/features/rich-text/doc';
 import { GENRES, kopisRows } from '../../model/fixtures';
-import { ALIAS_MAX, kopisStatus } from '../../model/form';
+import { ALIAS_MAX, kopisStatus, type WizardDraft } from '../../model/form';
 import { ArtistField } from './ArtistField';
 import { AgeRatingField, CHIP_STYLE, errorAttrs, FieldLabel, FieldMessage, RunningMinutesField, SHORT_FIELDS, TextField, type StepProps } from './fields';
 import { ImageField, type ImageFieldProps } from './ImageField';
@@ -131,6 +131,21 @@ export function LiveStepBasic(props: StepProps & { onApiError: (e: unknown) => v
                 <i className="ic ic-chevron-down" aria-hidden="true" />
               </div>
               <FieldMessage id="w-genre" error={genreError} />
+            </div>
+            <div className="field">
+              <FieldLabel htmlFor="w-youth" required>
+                청소년 유해 공연인가요?
+              </FieldLabel>
+              <div className={errorOf('youthHarmful') ? 'input-group is-error' : 'input-group'}>
+                <select id="w-youth" value={draft.youthHarmful} onChange={(e) => update({ youthHarmful: e.target.value as WizardDraft['youthHarmful'] }, 'youthHarmful')} {...errorAttrs('w-youth', errorOf('youthHarmful'))}>
+                  <option value="">고르기</option>
+                  <option value="NO">해당하지 않음</option>
+                  <option value="YES">해당함(판매할 수 없음)</option>
+                </select>
+                <i className="ic ic-chevron-down" aria-hidden="true" />
+              </div>
+              <FieldMessage id="w-youth" error={errorOf('youthHarmful')} />
+              <span className="t-xs muted">청소년보호법의 청소년유해매체물에 해당하는 공연을 말합니다</span>
             </div>
             <AgeRatingField id="w-age" required value={draft.ageRating} error={errorOf('ageRating')} onChange={(ageRating) => update({ ageRating }, 'ageRating')} />
             <RunningMinutesField id="w-run" required value={draft.runningMinutes} error={errorOf('runningMinutes')} onChange={(runningMinutes) => update({ runningMinutes }, 'runningMinutes')} />

@@ -226,6 +226,7 @@ export class DrizzleCatalogRepository implements CatalogRepository {
           requestedArtists: p.requestedArtists.length > 0 ? p.requestedArtists : null,
           title: p.title,
           genre: p.genre,
+          ...(p.youthHarmlessDeclaredAt ? { youthHarmlessDeclaredAt: p.youthHarmlessDeclaredAt } : {}),
           ageRating: p.ageRating ?? null,
           runningMinutes: p.runningMinutes ?? null,
           description: p.description ?? null,

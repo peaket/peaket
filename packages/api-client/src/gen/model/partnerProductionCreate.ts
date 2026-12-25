@@ -23,6 +23,8 @@ export interface PartnerProductionCreate {
   description?: ProductionDescriptionDocInput;
   /** 공연예술통합전산망 항목 가운데 파트너가 적는 칸(공연법 시행규칙 §2, transfer-refund §2.4). 나머지는 공연명·회차·공연장·가격·판매 집계에서 온다. 위저드가 임시저장하므로 여기서는 선택이고 필수 여부는 판매 승인 요청이 본다(ADR-0244) */
   kopisFields?: PartnerProductionCreateKopisFields;
+  /** 청소년 유해 공연인지(청소년보호법 제2조 제2호·제3호의 청소년유해매체물에 해당하는 공연). true면 등록하지 않고 422 production-youth-harmful이다. 화면은 늘 묻고 보낸다. 보내지 않으면 관제가 판매 승인 때 확인한다(소유자 결정 2026-12-25, ADR-0584) */
+  youthHarmful?: boolean;
   /**
      * 공연명 1~100자 [가정]
      * @minLength 1

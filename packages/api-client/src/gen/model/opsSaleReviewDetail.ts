@@ -49,6 +49,11 @@ export interface OpsSaleReviewDetail {
   accessibleSeatingCheck?: boolean | null;
   /** 파트너 확인과 서버가 좌석맵으로 다시 센 휠체어석 값(LCH-090). 아직 요청 전이면 null */
   accessibleSeating?: OpsSaleReviewAccessibleSeating | null;
+  /**
+     * 파트너가 등록할 때 청소년 유해 공연이 아니라고 답한 시각. null이면 묻지 않은 공연이라 관제가 확인한다(ADR-0584)
+     * @nullable
+     */
+  youthHarmlessDeclaredAt?: string | null;
   /** 승인하면 쓰일 좌석맵에서 입장 게이트 구역이 빠진 구역. 비어야 승인된다(ADR-0554) */
   gateZoneGaps?: GateZoneGap[];
   /** 승인 이력이 있는 공연의 변경 재승인인지 */

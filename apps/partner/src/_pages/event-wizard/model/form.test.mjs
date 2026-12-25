@@ -20,6 +20,7 @@ const filled = (o = {}) => ({
   ...emptyDraft(),
   title: '겨울 콘서트',
   genre: '콘서트',
+  youthHarmful: 'NO',
   ageRating: '만 7세 이상',
   runningMinutes: '120',
   place: { kind: 'picked', id: '0190f3a1-7c2e-7a00-8000-000000000001', name: '피켓홀' },
@@ -31,7 +32,7 @@ const filled = (o = {}) => ({
 const fields = (errs) => errs.map((e) => e.field);
 
 test('SCR-021 1단계: 보드에서 필수로 표시한 칸이 비면 넘어가지 못한다', () => {
-  assert.deepEqual(fields(validateStep(emptyDraft(), 1)).sort(), ['ageRating', 'artists', 'genre', 'place', 'producer', 'runningMinutes', 'title']);
+  assert.deepEqual(fields(validateStep(emptyDraft(), 1)).sort(), ['ageRating', 'artists', 'genre', 'place', 'producer', 'runningMinutes', 'title', 'youthHarmful']);
   assert.deepEqual(validateStep(filled(), 1), []);
   assert.deepEqual(fields(validateStep(filled({ title: '   ' }), 1)), ['title']);
 });
@@ -354,4 +355,14 @@ test('WI-15 ⑦ 회차 머리 오류는 그 회차의 칸을 고치거나 회차
 
 test('WI-15 ⑧ 회차 차례를 알 수 없는 서버 거절은 없는 회차를 짚지 않는다', () => {
   for (const eventIndex of [undefined, -1, 1.5, '1']) assert.deepEqual(fields(problemToErrors({ status: 422, type: 'event-schedule-invalid', extensions: { eventIndex } })), ['form'], String(eventIndex));
+});
+
+test('SCR-021 1단계: 청소년 유해 공연은 고르면 넘어가지 못하고, 옛 임시저장은 다시 묻는다(ADR-0584)', () => {
+  const [issue] = validateStep(filled({ youthHarmful: 'YES' }), 1);
+  assert.deepEqual([issue.field, issue.message], ['youthHarmful', '청소년 유해 공연은 피켓에서 판매할 수 없습니다']);
+  assert.equal(toCreateBody(filled()).youthHarmful, false);
+  assert.deepEqual(problemToErrors({ status: 422, type: 'production-youth-harmful', extensions: {} }), [{ step: 1, field: 'youthHarmful', message: '청소년 유해 공연은 피켓에서 판매할 수 없습니다' }]);
+  const old = JSON.parse(serializeDraft(filled()));
+  delete old.draft.youthHarmful;
+  assert.deepEqual(fields(validateStep(parseDraft(JSON.stringify(old)), 1)), ['youthHarmful']);
 });

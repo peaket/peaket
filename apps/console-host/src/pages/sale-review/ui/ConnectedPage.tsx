@@ -698,6 +698,9 @@ export function ConnectedPage() {
                       </button>
                     </>
                   ) : null}
+                  <p className={detail.youthHarmlessDeclaredAt ? 't-sm' : 't-sm fw-b'}>
+                    {detail.youthHarmlessDeclaredAt ? '청소년 유해 공연: 파트너가 해당 없음으로 답함' : '청소년 유해 공연인지 묻기 전에 등록한 공연입니다. 승인 전에 확인해 주세요'}
+                  </p>
                   {gateZoneLabel(detail.gateZoneGaps) ? <p className="t-sm fw-b">{gateZoneLabel(detail.gateZoneGaps)}</p> : null}
                   <p className="t-sm" data-accessible-check={String(detail.accessibleSeatingCheck)}>{accessibleSeatingLabel(detail.accessibleSeating)}</p>
                   {detail.accessibleSeating?.shortfallReason ? <p className="t-xs muted">부족 이유: {detail.accessibleSeating.shortfallReason}{detail.accessibleSeating.note ? ` · ${detail.accessibleSeating.note}` : ''}</p> : null}

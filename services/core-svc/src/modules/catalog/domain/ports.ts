@@ -69,6 +69,8 @@ export interface NewProduction {
   promoterId: string;
   title: string;
   genre: Genre;
+  /** 청소년 유해 공연이 아니라고 답한 시각 */
+  youthHarmlessDeclaredAt?: Date;
   ageRating?: string;
   runningMinutes?: number;
   /** 구조 문서에서 만든 글자판 */

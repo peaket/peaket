@@ -36,6 +36,7 @@ export const OpsSaleReviewDetail = zod.object({
   "onlineWheelchairSeats": zod.int().nullish().describe('온라인 판매 가능 휠체어석 수(판매 제외가 아닌 것)'),
   "opsChecked": zod.boolean().nullish().describe('판매 승인 때 운영자가 이 휠체어석 줄을 확인했는지(승인 본문 accessibleSeatingCheck를 합친 값, ADR-0401 결정 1). 승인 전이거나 새 판매 승인 요청 뒤면 null')
 }).describe('파트너가 확인한 휠체어석과 서버가 저장된 좌석맵으로 다시 센 값(FR-023, LCH-090). 좌석맵이 없으면 수 칸은 null이고 확인·이유만 있다'),zod.null()]).optional().describe('파트너 확인과 서버가 좌석맵으로 다시 센 휠체어석 값(LCH-090). 아직 요청 전이면 null'),
+  "youthHarmlessDeclaredAt": zod.iso.datetime({"offset":true}).nullish().describe('파트너가 등록할 때 청소년 유해 공연이 아니라고 답한 시각. null이면 묻지 않은 공연이라 관제가 확인한다(ADR-0584)'),
   "gateZoneGaps": zod.array(zod.object({
   "sectionId": zod.string(),
   "name": zod.string().describe('좌석맵의 구역 이름'),

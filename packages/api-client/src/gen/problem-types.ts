@@ -400,6 +400,7 @@ export type ProblemType =
   | 'product-ticket-link-invalid'
   | 'product-type-invalid'
   | 'production-suspended'
+  | 'production-youth-harmful'
   | 'promoter-directory-unavailable'
   | 'promoter-mismatch'
   | 'provider-down'
@@ -988,6 +989,7 @@ export const PROBLEM_TYPES = {
   'product-ticket-link-invalid': { status: 422, title: "티켓 연동 여부와 연결 회차가 맞지 않습니다" },
   'product-type-invalid': { status: 422, title: "쓸 수 없는 상품 유형입니다" },
   'production-suspended': { status: 409, title: "판매 중지 중에는 바꿀 수 없습니다" },
+  'production-youth-harmful': { status: 422, title: "청소년 유해 공연은 등록할 수 없습니다" },
   'promoter-directory-unavailable': { status: 503, title: "파트너사 정보를 확인할 수 없습니다" },
   'promoter-mismatch': { status: 422, title: "계정의 파트너사와 다릅니다" },
   'provider-down': { status: 503, title: "지금은 본인확인을 할 수 없습니다" },

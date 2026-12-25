@@ -15,6 +15,7 @@ const FIELD_IDS: Record<string, string> = {
   place: 'w-venue',
   artists: 'w-artist',
   genre: 'w-genre',
+  youthHarmful: 'w-youth',
   ageRating: 'w-age',
   runningMinutes: 'w-run',
   producer: 'w-prod',

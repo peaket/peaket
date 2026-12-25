@@ -383,6 +383,7 @@ export class MemorySaleStore implements SaleStore {
       accessibleSeatingCheck: accessibleSeatingOf(p.accessibleSeating ?? p.accessibleSeatingCheck)?.confirmed ?? null,
       accessibleSeating: accessibleSeatingOf(p.accessibleSeating ?? p.accessibleSeatingCheck),
       gateZoneGaps: await this.gateZoneGaps(productionId, p.promoterId),
+      youthHarmlessDeclaredAt: this.repo.registrations.get(productionId)?.youthHarmlessDeclaredAt ?? null,
       events: events.map((e) => ({
         eventId: e.id,
         openAt: e.openAt,
