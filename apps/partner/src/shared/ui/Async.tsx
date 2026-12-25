@@ -1,6 +1,6 @@
 'use client';
 // 화면이 API를 부를 때 같은 로딩·실패·빈 모양을 쓴다. 요청은 화면이 사라지면 끊는다(docs/frontend.md §4.4).
-import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { ReactNode } from 'react';
 import type { UseQueryResult } from '@tanstack/react-query';
 import { problemMessage } from '@/shared/api/problem';
 
@@ -10,66 +10,24 @@ export type AsyncState<T> =
   | { status: 'error'; data: null; error: unknown };
 
 /** 읽기 하나의 상태와 [다시 불러오기] */
-export type AsyncRead<T> = AsyncState<T> & { reload: () => void };
-
-export type AsyncResult<T> = AsyncRead<T> & {
-  setData: (next: T) => void;
+export type AsyncRead<T> = AsyncState<T> & {
+  reload: () => void;
+  /** 값은 있는데 다시 받기에 실패한 까닭. 쓰기 뒤에 다시 받는 화면은 RefreshError로 알린다 */
+  refreshError: unknown;
 };
 
 /**
- * 질의(useQuery)의 결과를 이 앱의 읽기 상태로 바꾼다. 새 읽기는 useAsync 대신 이것을 쓴다(docs/frontend.md §3.1.1).
+ * 질의(useQuery)의 결과를 이 앱의 읽기 상태로 바꾼다(docs/frontend.md §3.1.1).
  * 한 번 받은 값은 뒤에서 다시 받는 동안이나 다시 받기가 실패했을 때도 그대로 보인다
  */
 export function asyncReadOf<T>(query: UseQueryResult<T>): AsyncRead<T> {
   const reload = () => void query.refetch();
-  if (query.data !== undefined) return { status: 'ready', data: query.data, error: null, reload };
-  if (query.isError) return { status: 'error', data: null, error: query.error, reload };
-  return { ...LOADING, reload };
+  if (query.data !== undefined) return { status: 'ready', data: query.data, error: null, reload, refreshError: query.error };
+  if (query.isError) return { status: 'error', data: null, error: query.error, reload, refreshError: null };
+  return { ...LOADING, reload, refreshError: null };
 }
 
 const LOADING = { status: 'loading', data: null, error: null } as const;
-
-/**
- * key가 바뀌면 다시 부른다. 그 순간부터 loading이라 앞 key의 값을 새 key의 것처럼 보이지 않는다. load는 매 렌더 새 함수여도 되고, 마지막 것만 쓴다.
- * 앞선 요청은 key가 바뀌거나 화면이 사라질 때 끊고(AbortController), 늦게 온 답은 버린다.
- * 부르는 동안은 loading으로 돌아가고, reload는 같은 key로 한 번 더 부른다.
- */
-export function useAsync<T>(key: string, load: (signal: AbortSignal) => Promise<T>): AsyncResult<T> {
-  const [read, setRead] = useState<{ key: string; state: AsyncState<T> }>({ key, state: LOADING });
-  const [tick, setTick] = useState(0);
-  const loadRef = useRef(load);
-  loadRef.current = load;
-  const keyRef = useRef(key);
-  keyRef.current = key;
-  useEffect(() => {
-    const ac = new AbortController();
-    let alive = true;
-    const setState = (state: AsyncState<T>) => setRead({ key, state });
-    setState(LOADING);
-    loadRef.current(ac.signal).then(
-      (data) => {
-        if (alive) setState({ status: 'ready', data, error: null });
-      },
-      (error: unknown) => {
-        if (alive && !ac.signal.aborted) setState({ status: 'error', data: null, error });
-      },
-    );
-    return () => {
-      alive = false;
-      ac.abort();
-    };
-  }, [key, tick]);
-  const reload = useCallback(() => setTick((v) => v + 1), []);
-  const setData = useCallback((next: T) => setRead({ key: keyRef.current, state: { status: 'ready', data: next, error: null } }), []);
-  return { ...(read.key === key ? read.state : LOADING), reload, setData };
-}
-
-/** 마지막으로 읽은 값. 다시 읽는 동안이나 다시 읽기가 실패해도 그려 둔 내용을 남길 때 쓴다. 한 번도 읽지 못했으면 null */
-export function useLastData<T>(result: AsyncResult<T>): T | null {
-  const last = useRef<T | null>(null);
-  if (result.status === 'ready') last.current = result.data;
-  return last.current;
-}
 
 export function LoadingCard({ label = '불러오는 중입니다' }: { label?: string }) {
   return (
@@ -83,6 +41,12 @@ export function LoadingCard({ label = '불러오는 중입니다' }: { label?: s
       </div>
     </div>
   );
+}
+
+/** 처리한 뒤 다시 받지 못했을 때. 앞서 받은 내용은 그대로 보인다 */
+export function RefreshError({ read, title }: { read: Pick<AsyncRead<unknown>, 'refreshError' | 'reload'>; title: string }) {
+  if (read.refreshError === null) return null;
+  return <ErrorCard title={title} error={read.refreshError} onRetry={read.reload} fallback="아래 내용은 앞서 불러온 것이라 지금과 다를 수 있습니다." />;
 }
 
 export interface ErrorCardProps {

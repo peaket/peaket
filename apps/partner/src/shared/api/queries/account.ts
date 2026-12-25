@@ -27,3 +27,17 @@ export const payoutAccountQuery = queryOptions({
   queryFn: async ({ signal }) => (await import('@/shared/api/partner-live')).getPayoutAccount(signal),
   ...FRESHNESS.decision,
 });
+
+/** 인증 앱·복구 코드·패스키 수 같은 보안 요약 */
+export const securitySettingsQuery = queryOptions({
+  queryKey: apiKey('/v1/partner/auth/security-settings'),
+  queryFn: async ({ signal }) => (await import('@/shared/api/partner-live')).getPartnerAuthSecuritySettings(signal),
+  ...FRESHNESS.account,
+});
+
+/** 로그인한 기기들 */
+export const signedInDevicesQuery = queryOptions({
+  queryKey: apiKey('/v1/partner/auth/sessions'),
+  queryFn: async ({ signal }) => (await import('@/shared/api/partner-live')).getPartnerAuthSessions(signal),
+  ...FRESHNESS.account,
+});

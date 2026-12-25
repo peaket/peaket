@@ -4,13 +4,16 @@
 // partner_admin이 POST로 요청하거나 DELETE로 변경을 취소한다. 계좌는 요청 본문에만 쓰고 저장하지 않는다.
 // partner_member에게는 요청·취소 단추를 이유 글과 함께 꺼 두고, 역할을 모를 때 서버가 403으로 거절하면 이 방문 동안 끈다(ADR-0508).
 import Link from 'next/link';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient, type UseQueryResult } from '@tanstack/react-query';
 import { adminButtonProps, useAdminGate } from '@/features/admin-only';
 import { isProblem, problemMessage, problemType } from '@/shared/api/problem';
+import { productionChanged } from '@/shared/api/queries/productions';
 import { routes } from '@/shared/config/routes';
 import { Modal } from '@/shared/ui/Modal';
 import { InfoTip } from '@/shared/ui/info-tip';
 import { performanceSellerNotice } from '@/shared/lib/seller-notice';
+import { saleReviewQuery } from '../model/sale-review-query';
 import {
   emptySaleReviewForm,
   formFromStatus,
@@ -27,6 +30,8 @@ import {
 } from '../model/sale-review-live';
 
 type Load = { kind: 'loading' } | { kind: 'ready'; status: SaleReviewStatusLike } | { kind: 'notfound' } | { kind: 'error'; message: string };
+
+const EMPTY_FORM = emptySaleReviewForm();
 
 const SCALE_LABEL = { LARGE: '대형', MEDIUM: '중형', SMALL: '소형' } as const;
 const SHORTFALL = [
@@ -48,9 +53,26 @@ interface Notice {
   fixInEdit?: true | undefined;
 }
 
+function loadOf(review: UseQueryResult<SaleReviewStatusLike>): Load {
+  // 요청한 뒤 현황을 다시 읽지 못했으면, 요청하기 전의 현황을 지금 것처럼 보이지 않는다
+  if (review.isPending || (review.isError && review.isFetching)) return { kind: 'loading' };
+  if (review.isSuccess) return { kind: 'ready', status: review.data };
+  const { error } = review;
+  if (isProblem(error) && error.status === 404) return { kind: 'notfound' };
+  if (isProblem(error) && error.status === 403) return { kind: 'error', message: '이 공연의 판매 승인 현황을 볼 권한이 없습니다.' };
+  return { kind: 'error', message: problemMessage(error, '판매 승인 현황을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.') };
+}
+
 export function LiveSaleReview({ productionId }: { productionId: string }) {
-  const [screen, setScreen] = useState<Load>({ kind: 'loading' });
-  const [form, setForm] = useState<SaleReviewForm>(() => emptySaleReviewForm());
+  const queryClient = useQueryClient();
+  const review = useQuery(saleReviewQuery(productionId));
+  const screen = loadOf(review);
+  const served = review.data;
+  const initialForm = useMemo(() => (served ? formFromStatus(served) : EMPTY_FORM), [served]);
+  /** 사람이 적은 값. 적기 전에는 서버 값을 보이고, 현황을 새로 읽으면 버린다 */
+  const [edited, setEdited] = useState<SaleReviewForm | null>(null);
+  const form = edited ?? initialForm;
+  const setForm = (change: (now: SaleReviewForm) => SaleReviewForm) => setEdited((now) => change(now ?? initialForm));
   const [issues, setIssues] = useState<SaleReviewIssue[]>([]);
   const [busy, setBusy] = useState(false);
   const { isMember, noteRefusal } = useAdminGate();
@@ -64,24 +86,6 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
   const view = useMemo(() => (status ? saleReviewView(status) : null), [status]);
   const setConfirmOpen = (open: boolean) => setConfirm(open ? 'request' : null);
 
-  const load = useCallback(async () => {
-    setScreen({ kind: 'loading' });
-    try {
-      const { partnerApi, OPERATIONS } = await import('@/shared/api');
-      const s = await partnerApi().request<SaleReviewStatusLike>(OPERATIONS.getPartnerProductionSaleReview, { params: { productionId } });
-      setScreen({ kind: 'ready', status: s });
-      setForm(formFromStatus(s));
-    } catch (e) {
-      if (isProblem(e) && e.status === 404) setScreen({ kind: 'notfound' });
-      else if (isProblem(e) && e.status === 403) setScreen({ kind: 'error', message: '이 공연의 판매 승인 현황을 볼 권한이 없습니다.' });
-      else setScreen({ kind: 'error', message: problemMessage(e, '판매 승인 현황을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.') });
-    }
-  }, [productionId]);
-
-  useEffect(() => {
-    void load();
-  }, [load]);
-
   useEffect(() => {
     if (issues.length === 0) return;
     document.getElementById(fieldId(issues[0]!.field))?.focus();
@@ -94,7 +98,18 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
     if (!notice || !el || announced.current === notice) return;
     announced.current = notice;
     el.focus();
-  }, [notice, screen]);
+  }, [notice, screen.kind]);
+
+  /** 새 현황을 받으면 적던 값을 버리고 그 값에서 다시 시작한다 */
+  const reread = async () => {
+    await review.refetch();
+    setEdited(null);
+  };
+  /** 요청이나 취소로 공연이 바뀌었다. 이 현황과 함께 다른 화면의 공연도 다시 받는다 */
+  const rereadChanged = async () => {
+    await productionChanged(queryClient, productionId);
+    setEdited(null);
+  };
 
   const updateSeller = (key: keyof SaleReviewForm['seller'], value: string) => setForm((f) => ({ ...f, seller: { ...f.seller, [key]: value } }));
   const updatePayout = (key: keyof SaleReviewForm['payout'], value: string) => setForm((f) => ({ ...f, payout: { ...f.payout, [key]: value } }));
@@ -122,13 +137,13 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
       await partnerApi().request(OPERATIONS.createPartnerProductionSaleReview, { params: { productionId }, body: toSaleReviewBody(form) });
       setConfirmOpen(false);
       setNotice({ tone: 'ok', text: '판매 승인을 요청했습니다. 운영자가 확인하면 상태가 바뀝니다.' });
-      await load();
+      await rereadChanged();
     } catch (e) {
       const p = problemOf(e);
       noteRefusal(e);
       setConfirmOpen(false);
       setNotice({ tone: 'bad', text: p.message, fixInEdit: p.fixInEdit });
-      if (p.reload) await load();
+      if (p.reload) await rereadChanged();
     } finally {
       setBusy(false);
     }
@@ -143,13 +158,13 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
       await partnerApi().request(OPERATIONS.deletePartnerProductionSaleReview, { params: { productionId } });
       setConfirmOpen(false);
       setNotice({ tone: 'ok', text: '변경 요청을 취소했습니다. 마지막 승인 내용으로 돌아갔습니다.' });
-      await load();
+      await rereadChanged();
     } catch (e) {
       const p = problemOf(e);
       noteRefusal(e);
       setConfirmOpen(false);
       setNotice({ tone: 'bad', text: p.message, fixInEdit: p.fixInEdit });
-      if (p.reload) await load();
+      if (p.reload) await rereadChanged();
     } finally {
       setBusy(false);
     }
@@ -206,7 +221,7 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
         <section className="card pad-lg col" style={{ gap: 10 }} role="alert">
           <h1 className="t-lg">판매 승인 현황을 불러오지 못했습니다</h1>
           <p className="t-sm">{screen.message}</p>
-          <button className="btn btn-outline" type="button" onClick={() => void load()}>
+          <button className="btn btn-outline" type="button" onClick={() => void reread()}>
             다시 시도
           </button>
         </section>
@@ -233,7 +248,7 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
           </div>
         </div>
         <div className="row" style={{ gap: 8, alignItems: 'center' }}>
-          <button className="btn btn-outline" type="button" onClick={() => void load()} disabled={busy}>
+          <button className="btn btn-outline" type="button" onClick={() => void reread()} disabled={busy || review.isFetching} aria-busy={review.isFetching}>
             <i className="ic ic-refresh" aria-hidden="true" /> 새로 고침
           </button>
         </div>
@@ -525,7 +540,7 @@ export function LiveSaleReview({ productionId }: { productionId: string }) {
             <a className="btn btn-outline" href={routes.eventTab(productionId, 'edit')}>
               등록 정보로
             </a>
-            <button className="btn btn-outline" type="button" onClick={() => void load()} disabled={busy}>
+            <button className="btn btn-outline" type="button" onClick={() => void reread()} disabled={busy || review.isFetching} aria-busy={review.isFetching}>
               새로 고침
             </button>
           </div>

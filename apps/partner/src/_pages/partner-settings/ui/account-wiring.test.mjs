@@ -14,6 +14,7 @@ const live = readdirSync(liveDir)
   .join('\n');
 const page = read('./AccountPage.tsx');
 const api = read('../../../shared/api/partner-live.ts');
+const queries = read('../../../shared/api/queries/account.ts');
 
 const needLive = () => assert.ok(live.length > 0, 'partner-settings/ui/live/AccountSecurityLive.tsx가 없다');
 
@@ -29,9 +30,13 @@ test('I-T53 ③ SCR-020 내 계정은 ?state=가 없으면 실제 보안 줄을 
 
 test('I-T53 ③ 실제 보안 줄은 partner-live의 여섯 함수만 부르고 fetch를 직접 만들지 않으며 otpauth 주소를 글로 보인다', () => {
   needLive();
+  // 읽기 둘은 질의 파일을 거친다
+  for (const [name, query] of [['getPartnerAuthSecuritySettings', 'securitySettingsQuery'], ['getPartnerAuthSessions', 'signedInDevicesQuery']]) {
+    assert.match(live, new RegExp(`useQuery\\(${query}\\)`), `${query}로 읽지 않는다`);
+    assert.match(queries, new RegExp(`export const ${query} = [\\s\\S]{0,240}\\.${name}\\(signal\\)`), `${query}가 ${name}을 부르지 않는다`);
+    assert.match(api, new RegExp(`export async function ${name}\\(`), `${name}이 partner-live.ts에 없다`);
+  }
   for (const name of [
-    'getPartnerAuthSecuritySettings',
-    'getPartnerAuthSessions',
     'beginPartnerTotpEnrollment',
     'confirmPartnerTotpEnrollment',
     'recreatePartnerRecoveryCodes',
@@ -70,7 +75,8 @@ test('I-T53 ③ [ASVS v5.0.0-7.5.2] 기기 로그아웃은 재인증 토큰을 X
   assert.match(live, /deletePartnerAuthSession\(/);
   assert.match(live, /reauthToken/);
   assert.match(live, /session-not-found/);
-  assert.match(live, /reload|refresh|다시 불러/);
+  assert.match(live, /close\(\);\s+rereadDevices\(\);/);
+  assert.match(live, /rereadDevices = \(\) => void queryClient\.invalidateQueries\(\{ queryKey: signedInDevicesQuery\.queryKey \}\)/);
   // 지금 기기 줄에는 로그아웃을 두지 않고, 다른 로그인이 있을 때만 '이 기기의 다른 로그인 끝내기'를 보인다
   assert.match(live, /deviceRowActions\(/);
   assert.match(live, /canEndOtherLogins/);

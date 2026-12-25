@@ -4,11 +4,13 @@
 // 계좌는 은행과 끝 4자리만 그린다. 입력한 계좌번호는 이 부품 상태에만 두고 PUT 뒤·닫을 때 지운다(저장소·주소·로그 없음).
 // 재인증 실행부(WebAuthn 변환)는 누를 때 늦게 가져온다(docs/frontend.md §4.1).
 import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { REFUND_BANKS } from '@peaket/validation/refund-account';
 import { useAdminGate } from '@/features/admin-only';
-import { getPayoutAccount, putPayoutAccount } from '@/shared/api/partner-live';
+import { putPayoutAccount } from '@/shared/api/partner-live';
 import { isProblem } from '@/shared/api/problem';
-import { ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
+import { payoutAccountQuery } from '@/shared/api/queries/account';
+import { asyncReadOf, ErrorCard, LoadingCard, RefreshError } from '@/shared/ui/Async';
 import { InfoTip } from '@/shared/ui/info-tip';
 import { Modal } from '@/shared/ui/Modal';
 import { payoutAccountView, payoutProblemMessage } from '../../model/payout-live';
@@ -20,7 +22,8 @@ type Step = 'closed' | 'reauth' | 'change';
 
 export function PayoutLive() {
   const { isMember, noteRefusal } = useAdminGate();
-  const account = useAsync('payout-account', (signal) => getPayoutAccount(signal));
+  const account = asyncReadOf(useQuery(payoutAccountQuery));
+  const queryClient = useQueryClient();
   const [step, setStep] = useState<Step>('closed');
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
@@ -97,7 +100,7 @@ export function PayoutLive() {
       setBankCode('');
       setReauthToken('');
       setStep('closed');
-      account.setData(next);
+      queryClient.setQueryData(payoutAccountQuery.queryKey, next);
       setDoneHold(payoutAccountView(next, BANK_NAMES).holdUntilText);
     } catch (e) {
       // 재인증 토큰은 한 번만 쓴다. 실패하면 버리고, 403 reauth-required면 재인증 대화상자부터 다시 연다
@@ -110,7 +113,8 @@ export function PayoutLive() {
         setStep('reauth');
       } else if (problem && (problem.status === 412 || problem.status === 428)) {
         setStep('closed');
-        account.reload();
+        // 다른 사람이 먼저 바꿨다. 새 판을 읽어야 다시 낼 수 있다
+        void queryClient.invalidateQueries({ queryKey: payoutAccountQuery.queryKey });
       } else {
         setStep('reauth');
       }
@@ -177,6 +181,7 @@ export function PayoutLive() {
 
       {account.status === 'loading' ? <LoadingCard label="정산 계좌를 불러오는 중입니다" /> : null}
       {account.status === 'error' ? <ErrorCard error={account.error} onRetry={account.reload} fallback="정산 계좌를 불러오지 못했습니다" /> : null}
+      <RefreshError read={account} title="정산 계좌를 다시 불러오지 못했습니다" />
 
       {view ? (
         <section className="card pad-lg col gap-4 max-md:gap-3 max-md:p-4" aria-labelledby="h-po-live">

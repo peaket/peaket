@@ -21,7 +21,7 @@ test('J-T42 ① 실제 판 파일이 있고 ?state= 없는 정산 계좌 화면�
 
 test('J-T42 ① 실제 판은 공용 partner-live의 지금 계좌 읽기·바꾸기만 부르고 fetch를 직접 만들지 않는다', () => {
   assert.ok(liveFiles.length > 0, '실제 판 파일이 없어 이 검사가 빈 글을 본다');
-  for (const name of ['getPayoutAccount', 'putPayoutAccount']) assert.match(live, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
+  for (const name of ['payoutAccountQuery', 'putPayoutAccount']) assert.match(live, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
   assert.doesNotMatch(live, /\bfetch\s*\(/);
 });
 

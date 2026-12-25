@@ -2,6 +2,7 @@
 // SCR-023 [상품 목록] 실제 API 판(openapi listPartnerProducts). 목업 ProductListSection은 ?state= 미리보기에 남긴다.
 import Link from 'next/link';
 import { useState } from 'react';
+import { apiKey } from '@peaket/api-client/query/key';
 import { listProducts, type PartnerProductPage, type PartnerProductSummary, type ProductStatus } from '@/shared/api/partner-live';
 import { routes } from '@/shared/config/routes';
 import { usePagedList } from '@/shared/lib/use-paged-list';
@@ -84,7 +85,7 @@ export function LiveProductListSection({ newHref }: { newHref: string }) {
   const [appliedQ, setAppliedQ] = useState('');
   const [status, setStatus] = useState<'' | ProductStatus>('');
   const { list, reload, readMore } = usePagedList<PartnerProductSummary, PartnerProductPage>({
-    key: `${kind}|${appliedQ}|${status}`,
+    queryKey: apiKey('/v1/partner/products', { query: { kind, q: appliedQ, status } }),
     start: () => (cursor, signal) =>
       listProducts(
         {

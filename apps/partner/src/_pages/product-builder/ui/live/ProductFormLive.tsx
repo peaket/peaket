@@ -4,8 +4,10 @@
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
 import { useEffect, useState } from 'react';
-import { createProduct, getProduct, updateProduct, type PartnerProductCreate, type PartnerProductDetail, type PartnerProductUpdateBody } from '@/shared/api/partner-live';
+import { useQueryClient } from '@tanstack/react-query';
+import { createProduct, updateProduct, type PartnerProductCreate, type PartnerProductDetail, type PartnerProductUpdateBody } from '@/shared/api/partner-live';
 import { isAnswerLost, isPreconditionFailed, isProblem, problemName } from '@/shared/api/problem';
+import { productQuery, productSaved } from '@/shared/api/queries/merch';
 import { routes } from '@/shared/config/routes';
 import { useAttemptKeys } from '@/shared/lib/use-attempt-keys';
 import { useSending } from '@/shared/lib/use-sending';
@@ -46,6 +48,7 @@ const UPDATE_LOST: Outcome = { kind: 'error', text: '답을 받지 못했습니�
 
 export function LiveProductForm({ listHref, editing }: { listHref: string; editing?: PartnerProductDetail }) {
   const router = useRouter();
+  const queryClient = useQueryClient();
   const [v, setV] = useState<ProductFormValues>(() => (editing ? detailToForm(editing) : EMPTY_PRODUCT_FORM));
   /** 고치는 상품의 마지막으로 아는 서버 값. 저장할 때마다 새 판으로 바뀐다 */
   const [saved, setSaved] = useState<PartnerProductDetail | null>(editing ?? null);
@@ -93,6 +96,7 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
     try {
       // 내용마다 키를 따로 기억한다. 고친 내용이 거절돼도 앞서 답을 잃은 내용의 키가 남는다
       const made = await createKeys.send(content, content, (key) => createProduct(body, key));
+      productSaved(queryClient, made);
       leaveCreated(made.productId, made.status);
       setCreatedId(made.productId);
       router.replace(routes.product(made.productId));
@@ -111,6 +115,7 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
     setOutcome(null);
     try {
       const now = await updateProduct(before.productId, body, before.version);
+      productSaved(queryClient, now);
       setSaved(now);
       setWasUpdateLost(false);
       setOutcome({ kind: 'ok', text: savedText(now.status) });
@@ -134,7 +139,7 @@ export function LiveProductForm({ listHref, editing }: { listHref: string; editi
   /** 저장된 내용으로 폼을 바꾼다. 읽지 못하면 적은 값을 둔다 */
   async function reread(productId: string) {
     try {
-      const now = await getProduct(productId);
+      const now = await queryClient.fetchQuery(productQuery(productId));
       setSaved(now);
       setV(detailToForm(now));
       setErrors({});

@@ -2,7 +2,7 @@
 // 서버는 취소되거나 아직 승인 전인 회차도 넣어 검사하므로 회차를 거르지 않는다.
 import type { SalePolicyContext } from '@peaket/validation/sale-policy';
 import type { PartnerHomeEvent, PartnerProductionOverview } from '@/shared/api/partner-live';
-import type { AsyncResult } from '@/shared/ui/Async';
+import type { AsyncRead } from '@/shared/ui/Async';
 import type { PriceTier } from './api';
 
 export interface PolicyReference {
@@ -22,8 +22,8 @@ export interface EditBlock {
   retry?: () => void;
 }
 
-type ProductionRead = AsyncResult<PartnerProductionOverview>;
-type TiersRead = AsyncResult<PriceTier[]>;
+type ProductionRead = AsyncRead<PartnerProductionOverview>;
+type TiersRead = AsyncRead<PriceTier[]>;
 
 export function referenceOf(production: ProductionRead, tiers: TiersRead): PolicyReference | null {
   if (production.status !== 'ready' || tiers.status !== 'ready') return null;

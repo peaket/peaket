@@ -2,13 +2,16 @@
 // SCR-027 [예매자 명단]·[다운로드 이력] 실제 API 판(openapi listPartnerEventAttendees·attendee-exports).
 // 명단 보기·내려받기는 파트너 관리자만. 내려받기는 비밀번호·TOTP·패스키 재인증(act BOOKER_EXPORT) 뒤에만 된다.
 import { useState } from 'react';
+import { apiKey } from '@peaket/api-client/query/key';
+import { useQuery } from '@tanstack/react-query';
 import { useAdminGate } from '@/features/admin-only';
-import { createAttendeeExport, listAttendeeExports, listAttendees, type AttendeePage, type AttendeeRow } from '@/shared/api/partner-live';
+import { createAttendeeExport, listAttendees, type AttendeePage, type AttendeeRow } from '@/shared/api/partner-live';
 import { isPartnerAdminRequired, isProblem, isRetentionEnded } from '@/shared/api/problem';
+import { attendeeExportsQuery } from '@/shared/api/queries/events';
 import { requestBookerExportReauth } from '@/shared/api/reauth';
 import { saveBlob } from '@/shared/lib/save-blob';
 import { usePagedList } from '@/shared/lib/use-paged-list';
-import { EmptyCard, ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
+import { asyncReadOf, EmptyCard, ErrorCard, LoadingCard } from '@/shared/ui/Async';
 import { ListRest } from '@/shared/ui/ListRest';
 import { Modal } from '@/shared/ui/Modal';
 import { checkAttendeeExportReason, downloadName, exportCount, exportFormatLabel, exportResult, exportWhen, reauthErrorView } from '../../model/roster-live';
@@ -69,9 +72,11 @@ function AdminRoster({ eventName, rounds, startRound }: AdminRosterProps) {
   const { noteRefusal } = useAdminGate();
   const [selected, setSelected] = useRoundChoice(rounds, startRound);
   const { list, reload, readMore } = usePagedList<AttendeeRow, AttendeePage>({
-    key: `attendees:${selected}`,
+    queryKey: apiKey('/v1/partner/events/{eventId}/attendees', { params: { eventId: selected }, query: { limit: PAGE_SIZE } }),
     start: () => (cursor, signal) => listAttendees(selected, { limit: PAGE_SIZE, ...(cursor ? { cursor } : {}) }, signal),
     idOf: (row) => row.orderId,
+    // 볼 때마다 접속기록이 남고 개인정보가 든 명단이다. 저절로 다시 읽지 않고, 떠나면 버린다
+    freshness: 'decision',
   });
   const roundLabelOf = (eventId: string): string => rounds.find((r) => r.eventId === eventId)?.label ?? '회차를 확인할 수 없음';
   const [open, setOpen] = useState(false);
@@ -287,9 +292,7 @@ export function LiveExportLogPanel(props: LiveExportLogPanelProps) {
 
 function AdminExportLog({ eventName, rounds, startRound }: AdminExportLogProps) {
   const [selected, setSelected] = useRoundChoice(rounds, startRound);
-  const page = useAsync(`exports:${selected}`, (signal) =>
-    !selected ? Promise.resolve({ items: [], nextCursor: null }) : listAttendeeExports(selected, { limit: PAGE_SIZE }, signal),
-  );
+  const page = asyncReadOf(useQuery({ ...attendeeExportsQuery(selected, PAGE_SIZE), enabled: selected !== '' }));
   if (page.status === 'error' && isPartnerAdminRequired(page.error)) return <LogLock />;
 
   return (

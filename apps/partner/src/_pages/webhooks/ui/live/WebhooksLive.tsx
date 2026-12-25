@@ -2,11 +2,10 @@
 // SCR-025 웹훅 연동 실제 API 판(openapi list/create/updatePartnerWebhook·secret-rotations·deliveries·redeliveries).
 // 비밀 원문은 등록·재발급 응답에만 한 번 보이고, 목록에는 발급 시각만 있다.
 import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { adminButtonProps, useAdminGate } from '@/features/admin-only';
 import {
   createWebhook,
-  listWebhookDeliveries,
-  listWebhooks,
   redeliverWebhook,
   rotateWebhookSecret,
   updateWebhook,
@@ -15,9 +14,10 @@ import {
   type WebhookEventType,
 } from '@/shared/api/partner-live';
 import { problemMessage } from '@/shared/api/problem';
-import { EmptyCard, ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
+import { asyncReadOf, EmptyCard, ErrorCard, LoadingCard, RefreshError } from '@/shared/ui/Async';
 import { InfoTip } from '@/shared/ui/info-tip';
 import { Modal } from '@/shared/ui/Modal';
+import { deliveriesQuery, webhookCreated, webhooksQuery } from '../../model/queries';
 import {
   EVENT_TYPE_OPTIONS,
   checkWebhookUrl,
@@ -109,7 +109,9 @@ function DeliveryTable({ rows, isMember, onRedeliver, busy }: { rows: WebhookDel
 
 export function LiveWebhooksPage() {
   const { isMember, noteRefusal } = useAdminGate();
-  const endpoints = useAsync('webhooks', (signal) => listWebhooks(signal));
+  const queryClient = useQueryClient();
+  const endpoints = asyncReadOf(useQuery(webhooksQuery));
+  const rereadEndpoints = () => void queryClient.invalidateQueries({ queryKey: webhooksQuery.queryKey });
   const [endpointId, setEndpointId] = useState<string | null>(null);
   const [creating, setCreating] = useState(false);
   const list = endpoints.status === 'ready' ? endpoints.data : [];
@@ -124,11 +126,8 @@ export function LiveWebhooksPage() {
   const [newSecret, setNewSecret] = useState<{ secret: string; previousValidUntil?: string } | null>(null);
   const [deliveryFilter, setDeliveryFilter] = useState<'all' | 'RETRYING' | 'DEAD' | 'SUCCEEDED'>('all');
   const [redelivering, setRedelivering] = useState<string | null>(null);
-  const deliveries = useAsync(`deliveries:${endpoint?.endpointId ?? 'none'}|${deliveryFilter}`, (signal) =>
-    endpoint
-      ? listWebhookDeliveries(endpoint.endpointId, { ...(deliveryFilter === 'all' ? {} : { status: [deliveryFilter] }), limit: 50 }, signal)
-      : Promise.resolve({ items: [], nextCursor: null }),
-  );
+  const deliveriesOfThis = deliveriesQuery(endpoint?.endpointId ?? '', deliveryFilter);
+  const deliveries = asyncReadOf(useQuery({ ...deliveriesOfThis, enabled: endpoint !== null }));
 
   useEffect(() => {
     if (!endpoint) {
@@ -162,13 +161,14 @@ export function LiveWebhooksPage() {
         await updateWebhook(endpoint.endpointId, { url: url.trim(), eventTypes }, endpoint.version);
         setMessage({ kind: 'ok', text: '웹훅 주소와 구독을 저장했습니다.' });
       } else {
-        const created = await createWebhook({ url: url.trim(), eventTypes });
-        setNewSecret({ secret: created.secret });
+        const { secret, ...created } = await createWebhook({ url: url.trim(), eventTypes });
+        webhookCreated(queryClient, created);
+        setNewSecret({ secret });
         setEndpointId(created.endpointId);
         setCreating(false);
         setMessage({ kind: 'ok', text: '웹훅을 등록했습니다. 서명 비밀은 지금 한 번만 보입니다.' });
       }
-      endpoints.reload();
+      rereadEndpoints();
     } catch (e) {
       noteRefusal(e);
       setMessage({ kind: 'error', text: problemMessage(e, '웹훅을 저장하지 못했습니다.') });
@@ -184,7 +184,7 @@ export function LiveWebhooksPage() {
     try {
       await updateWebhook(endpoint.endpointId, { status: endpoint.status === 'ACTIVE' ? 'DISABLED' : 'ACTIVE' }, endpoint.version);
       setMessage({ kind: 'ok', text: endpoint.status === 'ACTIVE' ? '웹훅을 껐습니다.' : '웹훅을 다시 켰습니다.' });
-      endpoints.reload();
+      rereadEndpoints();
     } catch (e) {
       noteRefusal(e);
       setMessage({ kind: 'error', text: problemMessage(e, '웹훅 상태를 바꾸지 못했습니다.') });
@@ -201,7 +201,7 @@ export function LiveWebhooksPage() {
       const r = await rotateWebhookSecret(endpoint.endpointId);
       setNewSecret({ secret: r.secret, previousValidUntil: r.previousSecretValidUntil });
       setRotateOpen(false);
-      endpoints.reload();
+      rereadEndpoints();
     } catch (e) {
       if (noteRefusal(e)) setRotateOpen(false);
       setMessage({ kind: 'error', text: problemMessage(e, '서명 비밀을 재발급하지 못했습니다.') });
@@ -216,7 +216,7 @@ export function LiveWebhooksPage() {
     try {
       await redeliverWebhook(d.deliveryId);
       setMessage({ kind: 'ok', text: '같은 webhook-id로 다시 보냅니다.' });
-      deliveries.reload();
+      void queryClient.invalidateQueries({ queryKey: deliveriesOfThis.queryKey.slice(0, 1) });
     } catch (e) {
       noteRefusal(e);
       setMessage({ kind: 'error', text: problemMessage(e, '다시 보내지 못했습니다.') });
@@ -254,6 +254,7 @@ export function LiveWebhooksPage() {
 
       {endpoints.status === 'loading' ? <LoadingCard label="웹훅 설정을 불러오는 중입니다" /> : null}
       {endpoints.status === 'error' ? <ErrorCard error={endpoints.error} onRetry={endpoints.reload} fallback="웹훅 설정을 불러오지 못했습니다" /> : null}
+      <RefreshError read={endpoints} title="웹훅 설정을 다시 불러오지 못했습니다" />
 
       {endpoints.status === 'ready' ? (
         <div className="grid-12 max-lg:flex max-lg:flex-col max-lg:gap-5" style={{ rowGap: 20, alignItems: 'start' }}>
@@ -474,8 +475,10 @@ export function LiveWebhooksPage() {
               </button>
             ))}
           </div>
-          {deliveries.status === 'loading' ? <LoadingCard label="발송 기록을 불러오는 중입니다" /> : null}
+          {endpoint && deliveries.status === 'loading' ? <LoadingCard label="발송 기록을 불러오는 중입니다" /> : null}
           {deliveries.status === 'error' ? <ErrorCard error={deliveries.error} onRetry={deliveries.reload} fallback="발송 기록을 불러오지 못했습니다" /> : null}
+          <RefreshError read={deliveries} title="발송 기록을 다시 불러오지 못했습니다" />
+          {endpoint ? null : <EmptyCard title="보낸 이벤트가 없습니다" />}
           {deliveries.status === 'ready' ? <DeliveryTable rows={deliveries.data.items} isMember={isMember} onRedeliver={(d) => void redeliver(d)} busy={redelivering} /> : null}
         </section>
       ) : null}

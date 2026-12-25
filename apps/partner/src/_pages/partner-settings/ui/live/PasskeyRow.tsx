@@ -2,11 +2,13 @@
 // 내 계정의 패스키 줄(d5 §6.1 ⑦, POL-020, ADR-0206): 목록, 등록(재인증 → 이름 → 브라우저 창), 지우기(재인증).
 // 재인증 토큰은 이름을 정하는 동안만 이 부품에 둔다. 등록이 실패하거나 닫으면 버리고, 다시 하려면 재인증부터다.
 import { useRef, useState, type FormEvent } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePartnerAccount } from '@/entities/partner-session';
 import { isNotFound } from '@/shared/api/problem';
-import { ErrorCard, useAsync, useLastData } from '@/shared/ui/Async';
+import { securitySettingsQuery } from '@/shared/api/queries/account';
+import { ErrorCard } from '@/shared/ui/Async';
 import { Modal } from '@/shared/ui/Modal';
-import { deletePasskey, getPasskeys, registerPasskey } from '../../api/passkeys';
+import { deletePasskey, passkeysQuery, registerPasskey } from '../../api/passkeys';
 import { LAST_PASSKEY_TEXT, passkeyFailureText, passkeyNameOf, passkeyViewsOf, PASSKEY_UNSUPPORTED_TEXT, type PasskeyView } from '../../model/passkeys-live';
 import { SecurityRow } from '../SecurityRow';
 import { ReauthDialog } from './ReauthDialog';
@@ -23,11 +25,11 @@ const CLOSED: Flow = { kind: 'closed' };
 const canCreatePasskey = () => typeof navigator !== 'undefined' && typeof navigator.credentials?.create === 'function';
 
 /** knownCount는 보안 요약이 준 패스키 수다. 목록을 읽지 못한 동안 재인증에 패스키가 필요한지 정한다 */
-export function PasskeyRow({ knownCount, onChanged }: { knownCount: number; onChanged: () => void }) {
+export function PasskeyRow({ knownCount }: { knownCount: number }) {
   const { session } = usePartnerAccount();
-  const list = useAsync('account-passkeys', getPasskeys);
-  const items = useLastData(list);
-  const passkeys = items && passkeyViewsOf(items);
+  const queryClient = useQueryClient();
+  const list = useQuery(passkeysQuery);
+  const passkeys = list.data ? passkeyViewsOf(list.data) : null;
   const [flow, setFlow] = useState<Flow>(CLOSED);
   const [isUnsupported, setIsUnsupported] = useState(false);
 
@@ -38,8 +40,8 @@ export function PasskeyRow({ knownCount, onChanged }: { knownCount: number; onCh
 
   function finish() {
     close();
-    list.reload();
-    onChanged();
+    // 보안 요약에도 패스키 수가 있다
+    for (const { queryKey } of [passkeysQuery, securitySettingsQuery]) void queryClient.invalidateQueries({ queryKey });
   }
 
   function startRegister() {
@@ -69,8 +71,8 @@ export function PasskeyRow({ knownCount, onChanged }: { knownCount: number; onCh
           </button>
         }
       >
-        {list.status === 'error' ? <ErrorCard error={list.error} onRetry={list.reload} fallback="패스키 목록을 불러오지 못했습니다" /> : null}
-        {passkeys === null && list.status === 'loading' ? (
+        {list.isError ? <ErrorCard error={list.error} onRetry={() => void list.refetch()} fallback="패스키 목록을 불러오지 못했습니다" /> : null}
+        {list.isPending ? (
           <p className="t-sm muted" role="status">
             패스키를 불러오는 중입니다
           </p>

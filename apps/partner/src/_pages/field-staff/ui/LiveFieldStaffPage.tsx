@@ -4,23 +4,19 @@
 // [현장 운영]은 그 회차의 gate-status·flags(ticket-svc)를 부른다. 목업 회차 ID(perf-…)는 쓰지 않는다.
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { kstStamp } from '@/shared/lib/kst';
 import { SALE_REVIEW_BADGE, SALE_REVIEW_LABEL, type SaleReview } from '@/shared/lib/sale-review';
-import { getPartnerProduction, type PartnerProductionOverview } from '@/shared/api/partner-live';
-import { problemMessage } from '@/shared/api/problem';
+import { isNotFound, problemMessage } from '@/shared/api/problem';
+import { rereadProduction } from '@/shared/api/queries/productions';
 import { routes } from '@/shared/config/routes';
-import { EventTabs } from '@/widgets/event-context';
+import { EventTabs, useProductionDetail } from '@/widgets/event-context';
 import { defaultOpsRoundOf, kstTimeOf, opsRoundsOf, type OpsRound } from '../model/ops-view';
 import { EntryPolicyLive } from './EntryPolicyLive';
 import { LiveOpsPanel } from './LiveOpsPanel';
 import { LiveStaffPanel } from './LiveStaffPanel';
 import { SubTabs } from './SubTabs';
-
-type DetailState =
-  | { kind: 'loading' }
-  | { kind: 'ready'; title: string; saleReview: string; isPublic: boolean; rounds: OpsRound[] }
-  | { kind: 'error'; message: string; notFound: boolean };
 
 export interface LiveFieldStaffPageProps {
   productionId: string;
@@ -29,35 +25,14 @@ export interface LiveFieldStaffPageProps {
 }
 
 export function LiveFieldStaffPage({ productionId, round, keep }: LiveFieldStaffPageProps) {
-  const [detail, setDetail] = useState<DetailState>({ kind: 'loading' });
-  const [reload, setReload] = useState(0);
+  const queryClient = useQueryClient();
+  const production = useProductionDetail(productionId);
+  const events = production.data?.events;
+  const rounds = useMemo(() => opsRoundsOf(events ?? []), [events]);
   const [picked, setPicked] = useState<string | null>(round);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const router = useRouter();
   const pathname = usePathname();
-
-  useEffect(() => {
-    const controller = new AbortController();
-    setDetail({ kind: 'loading' });
-    void getPartnerProduction(productionId, controller.signal).then(
-      (value) => {
-        if (controller.signal.aborted) return;
-        const next = readyDetailOf(value);
-        setDetail(next);
-        // 주소에 회차가 없으면 지금 입장 창 안인 회차(없으면 다음·마지막)를 한 번만 골라 둔다
-        setPicked((prev) => prev ?? defaultOpsRoundOf(next.rounds, Date.now())?.eventId ?? null);
-      },
-      (error: unknown) => {
-        if (controller.signal.aborted) return;
-        setDetail({
-          kind: 'error',
-          message: problemMessage(error, '공연 정보를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.'),
-          notFound: typeof error === 'object' && error !== null && (error as { status?: unknown }).status === 404,
-        });
-      },
-    );
-    return () => controller.abort();
-  }, [productionId, reload]);
 
   useEffect(() => {
     const tick = window.setInterval(() => setNowMs(Date.now()), 30_000);
@@ -66,7 +41,12 @@ export function LiveFieldStaffPage({ productionId, round, keep }: LiveFieldStaff
 
   useEffect(() => setPicked(round), [round]);
 
-  if (detail.kind === 'loading') {
+  useEffect(() => {
+    // 주소에 회차가 없으면 지금 입장 창 안인 회차(없으면 다음·마지막)를 한 번만 골라 둔다. 보는 동안 시각이 지나도 다른 회차로 넘어가지 않는다
+    setPicked((prev) => prev ?? defaultOpsRoundOf(rounds, Date.now())?.eventId ?? null);
+  }, [rounds]);
+
+  if (production.status === 'loading') {
     return (
       <section className="card state" role="status" aria-live="polite">
         <h2 className="t-lg">공연 정보를 불러오는 중입니다…</h2>
@@ -75,17 +55,18 @@ export function LiveFieldStaffPage({ productionId, round, keep }: LiveFieldStaff
     );
   }
 
-  if (detail.kind === 'error') {
+  if (production.status === 'error') {
+    const notFound = isNotFound(production.error);
     return (
       <section className="card state" role="alert">
-        <h2 className="t-lg">{detail.notFound ? '공연을 찾을 수 없습니다' : '공연 정보를 불러오지 못했습니다'}</h2>
-        <p className="t-sm muted">{detail.notFound ? '없는 공연이거나 다른 파트너의 공연입니다.' : detail.message}</p>
-        {detail.notFound ? (
+        <h2 className="t-lg">{notFound ? '공연을 찾을 수 없습니다' : '공연 정보를 불러오지 못했습니다'}</h2>
+        <p className="t-sm muted">{notFound ? '없는 공연이거나 다른 파트너의 공연입니다.' : problemMessage(production.error, '공연 정보를 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.')}</p>
+        {notFound ? (
           <Link className="btn btn-outline" href={routes.events()}>
             공연 관리로 돌아가기
           </Link>
         ) : (
-          <button className="btn btn-outline" type="button" onClick={() => setReload((n) => n + 1)}>
+          <button className="btn btn-outline" type="button" onClick={production.reload}>
             다시 시도
           </button>
         )}
@@ -93,12 +74,12 @@ export function LiveFieldStaffPage({ productionId, round, keep }: LiveFieldStaff
     );
   }
 
-  const rounds = detail.rounds;
+  const { title, saleReview, hasApprovalHistory } = production.data;
   const selected = rounds.find((r) => r.eventId === picked) ?? defaultOpsRoundOf(rounds, nowMs) ?? rounds[0] ?? null;
   if (selected === null) {
     return (
       <>
-        <LiveHeader productionId={productionId} title={detail.title} saleReview={detail.saleReview} keep={keep} />
+        <LiveHeader productionId={productionId} title={title} saleReview={saleReview} keep={keep} />
         <section className="card state">
           <h2 className="t-lg">회차가 없습니다</h2>
           <p className="t-sm muted">현장 운영은 회차별로 봅니다. 회차를 등록한 뒤 다시 열어 주세요.</p>
@@ -110,9 +91,7 @@ export function LiveFieldStaffPage({ productionId, round, keep }: LiveFieldStaff
   /** 보던 화면을 둔 채 회차를 다시 읽는다 */
   async function rereadRounds(): Promise<readonly OpsRound[] | null> {
     try {
-      const next = readyDetailOf(await getPartnerProduction(productionId));
-      setDetail(next);
-      return next.rounds;
+      return opsRoundsOf((await rereadProduction(queryClient, productionId)).events);
     } catch {
       return null;
     }
@@ -127,7 +106,7 @@ export function LiveFieldStaffPage({ productionId, round, keep }: LiveFieldStaff
 
   return (
     <>
-      <LiveHeader productionId={productionId} title={detail.title} saleReview={detail.saleReview} keep={keep} />
+      <LiveHeader productionId={productionId} title={title} saleReview={saleReview} keep={keep} />
 
       <section className="col" style={{ gap: 16 }} aria-labelledby="gs-h">
         <div className="row between wrap max-md:flex-col max-md:items-stretch md:items-end" style={{ gap: 12 }}>
@@ -136,7 +115,7 @@ export function LiveFieldStaffPage({ productionId, round, keep }: LiveFieldStaff
               현장 스태프·현장 운영
             </h2>
             <span className="t-sm muted">{headLineOf(selected, nowMs)}</span>
-            <EntryPolicyLive key={selected.eventId} round={selected} isPublic={detail.isPublic} nowMs={nowMs} reread={rereadRounds} />
+            <EntryPolicyLive key={selected.eventId} round={selected} isPublic={hasApprovalHistory} nowMs={nowMs} reread={rereadRounds} />
           </div>
           <div className="field md:w-[232px] lg:w-[260px]">
             <label className="label" htmlFor="gs-round">
@@ -164,10 +143,6 @@ export function LiveFieldStaffPage({ productionId, round, keep }: LiveFieldStaff
       </section>
     </>
   );
-}
-
-function readyDetailOf(value: PartnerProductionOverview): DetailState & { kind: 'ready' } {
-  return { kind: 'ready', title: value.title, saleReview: value.saleReview, isPublic: value.hasApprovalHistory, rounds: opsRoundsOf(value.events) };
 }
 
 /* ---------- 머리 ---------- */

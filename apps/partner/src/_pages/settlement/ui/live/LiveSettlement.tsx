@@ -1,11 +1,11 @@
 'use client';
 // SCR-027 정산·명단의 실제 공연 화면(d5 §6.10). 공연을 한 번 읽어 머리·공연 탭·하위 탭 다섯을 그린다. 시안 공연과 ?state=는 SettlementPage가 그린다.
 // 하위 탭의 자료는 그 탭을 열었을 때 그 탭의 부품이 읽는다. 예매자 명단은 볼 때마다 접근 기록이 남으므로 미리 읽지 않는다.
-import { getPartnerProduction, type PartnerProductionOverview } from '@/shared/api/partner-live';
+import type { PartnerProductionOverview } from '@/shared/api/partner-live';
 import { isNotFound, problemMessage } from '@/shared/api/problem';
 import { saleReviewOf } from '@/shared/lib/sale-review';
-import { LoadingCard, useAsync } from '@/shared/ui/Async';
-import { EventContextHeader, EventNotFound } from '@/widgets/event-context';
+import { LoadingCard } from '@/shared/ui/Async';
+import { EventContextHeader, EventNotFound, useProductionDetail } from '@/widgets/event-context';
 import { settlementRoundsOf, startRoundOf } from '../../model/rounds';
 import { SubTabs } from '../client';
 import { SettlementSection } from '../parts';
@@ -21,7 +21,7 @@ export interface LiveSettlementProps {
 }
 
 export function LiveSettlement({ productionId, round }: LiveSettlementProps) {
-  const production = useAsync(`production:${productionId}`, (signal) => getPartnerProduction(productionId, signal));
+  const production = useProductionDetail(productionId);
 
   if (production.status === 'loading') return <LoadingCard label="공연 정보를 불러오는 중입니다" />;
   if (production.status === 'error') return isNotFound(production.error) ? <EventNotFound /> : <LoadFailed error={production.error} onRetry={production.reload} />;

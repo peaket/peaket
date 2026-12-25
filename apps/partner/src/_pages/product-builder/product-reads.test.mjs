@@ -128,9 +128,11 @@ test('MS-15 ① 기간은 KST 날짜다. 오전 9시 전에도, 자정 앞뒤에
       for (const [days, from] of Object.entries(froms)) {
         await choose(s, select(s, '기간'), `최근 ${days}일`);
         await s.settle();
-        const { from: a, to: b } = queries(s, STATS).at(-1);
-        assert.deepEqual([a, b], [from, to], `최근 ${days}일`);
+        // 처음에 읽은 30일은 받아 둔 값을 다시 쓴다(FE-T50)
+        const asked = queries(s, STATS).filter((q) => q.from === from);
+        assert.deepEqual(asked.map((q) => q.to), [to], `최근 ${days}일`);
       }
+      assert.equal(queries(s, STATS).length, 3, '다른 기간으로도 물었다');
     });
   }
 });

@@ -25,7 +25,7 @@ test('[ASVS v5.0.0-3.5.3] transfer-refund:v5.0.0-3.5.3 SCR044_요청은_POST·�
   assert.equal(methodOf(partner, 'getPartnerProduction'), 'GET');
   // 실제 호출은 공용 partner-live만 지난다
   // 공연은 공용 머리가 함께 읽을 수 있어 부르는 이름을 보지 않는다(한 번만 읽는지는 ET-11 ④가 화면으로 본다)
-  for (const name of ['requestEventCancellation', 'getEventCancellation', 'newIdempotencyKey']) {
+  for (const name of ['requestEventCancellation', 'cancellationQuery', 'newIdempotencyKey']) {
     assert.match(live, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
   }
   assert.match(api, /OPERATIONS\.createPartnerEventCancellation/);

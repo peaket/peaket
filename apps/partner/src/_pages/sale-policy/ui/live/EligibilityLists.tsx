@@ -2,22 +2,23 @@
 // SCR-024 판매 자격 명단(d5 §6.7, ADR-0261 결정 6·7, ADR-0520 결정 6): 목록과 지우기. 올리기는 EligibilityUpload가 맡는다.
 // 명단만 읽고 명단만 다시 읽는다. 저장하지 않은 규칙과 적던 폼은 건드리지 않는다.
 import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Button } from '@peaket/ds/Button';
 import type { SalePolicyRule } from '@peaket/validation/sale-policy';
 import { useAdminGate } from '@/features/admin-only';
 import { isNotFound } from '@/shared/api/problem';
 import { kstStamp } from '@/shared/lib/kst';
-import { ErrorCard, LoadingCard, useLastData, type AsyncResult } from '@/shared/ui/Async';
+import { ErrorCard, LoadingCard } from '@/shared/ui/Async';
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
 import { deleteEligibility, type EligibilityList } from '../../model/api';
 import { isListLocked, removeFailureText } from '../../model/failures';
+import { eligibilityListsQuery } from '../../model/queries';
 import { EligibilityUpload } from './EligibilityUpload';
 
 const ADMIN_REASON_ID = 'lists-admin-reason';
 
 export interface EligibilityListsProps {
   productionId: string;
-  read: AsyncResult<EligibilityList[]>;
   /** 지금 목록의 규칙들. 지울 명단을 쓰는 규칙이 있는지 알린다 */
   rules: readonly SalePolicyRule[];
   /** 명단 요청의 실패를 화면에도 알린다(판매 중지면 머리와 규칙도 바뀐다) */
@@ -33,10 +34,16 @@ function lockText(list: EligibilityList): string {
 
 const isUsedBy = (rule: SalePolicyRule, key: string) => JSON.stringify(rule).includes(`"has":${JSON.stringify(key)}`);
 
-export function EligibilityLists({ productionId, read, rules, onFailed }: EligibilityListsProps) {
+export function EligibilityLists({ productionId, rules, onFailed }: EligibilityListsProps) {
   const { isMember, noteRefusal } = useAdminGate();
   // 규칙을 저장하거나 명단을 바꾸면 다시 읽는다. 그동안과 실패한 때에도 보이던 목록을 비우지 않는다
-  const shown = useLastData(read);
+  const listsQuery = eligibilityListsQuery(productionId);
+  const lists = useQuery(listsQuery);
+  const shown = lists.data?.items ?? null;
+  /** 지금 서버의 목록이라고 믿어도 되는가. 다시 받는 동안과 실패한 뒤에는 모른다 */
+  const isCurrent = lists.isSuccess && !lists.isFetching;
+  const queryClient = useQueryClient();
+  const reread = () => void queryClient.invalidateQueries({ queryKey: listsQuery.queryKey });
   const [asking, setAsking] = useState<EligibilityList | null>(null);
   const [isRemoving, setIsRemoving] = useState(false);
   const [failure, setFailure] = useState<string | null>(null);
@@ -59,7 +66,7 @@ export function EligibilityLists({ productionId, read, rules, onFailed }: Eligib
       else {
         setFailure(removeFailureText(error));
         refused(error);
-        if (isListLocked(error)) read.reload();
+        if (isListLocked(error)) reread();
       }
     } finally {
       setIsRemoving(false);
@@ -69,8 +76,8 @@ export function EligibilityLists({ productionId, read, rules, onFailed }: Eligib
 
   /** 지운 명단을 고를 수 없게 먼저 빼고 서버의 목록을 다시 읽는다. 읽지 못해도 지운 것은 지운 것이다 */
   function forget(list: EligibilityList) {
-    if (read.status === 'ready') read.setData(read.data.filter((x) => x.key !== list.key));
-    read.reload();
+    queryClient.setQueryData(listsQuery.queryKey, (old) => old && { ...old, items: old.items.filter((x) => x.key !== list.key) });
+    reread();
   }
 
   return (
@@ -83,10 +90,10 @@ export function EligibilityLists({ productionId, read, rules, onFailed }: Eligib
           명단 올리기와 지우기는 파트너 관리자만 할 수 있습니다
         </p>
       ) : null}
-      {read.status === 'loading' && shown === null ? <LoadingCard label="명단을 불러오는 중입니다" /> : null}
-      {read.status === 'error' ? <ErrorCard title="명단을 불러오지 못했습니다" error={read.error} onRetry={read.reload} fallback="잠시 뒤 다시 불러와 주세요." /> : null}
-      {read.status === 'error' && shown !== null && shown.length > 0 ? <p className="t-sm muted">아래는 마지막으로 읽은 명단입니다</p> : null}
-      {read.status === 'ready' && read.data.length === 0 ? <p className="t-sm muted">올린 명단이 없습니다</p> : null}
+      {lists.isPending ? <LoadingCard label="명단을 불러오는 중입니다" /> : null}
+      {lists.isError ? <ErrorCard title="명단을 불러오지 못했습니다" error={lists.error} onRetry={reread} fallback="잠시 뒤 다시 불러와 주세요." /> : null}
+      {lists.isError && shown !== null && shown.length > 0 ? <p className="t-sm muted">아래는 마지막으로 읽은 명단입니다</p> : null}
+      {lists.isSuccess && lists.data.items.length === 0 ? <p className="t-sm muted">올린 명단이 없습니다</p> : null}
       {shown !== null && shown.length > 0 ? (
         <ul className="col" style={{ gap: 8 }}>
           {shown.map((list) => (
@@ -102,9 +109,9 @@ export function EligibilityLists({ productionId, read, rules, onFailed }: Eligib
       ) : null}
       <EligibilityUpload
         productionId={productionId}
-        known={read.status === 'ready' ? read.data : null}
+        known={isCurrent ? shown : null}
         adminReasonId={isMember ? ADMIN_REASON_ID : undefined}
-        onMayHaveChanged={read.reload}
+        onMayHaveChanged={reread}
         onFailed={refused}
       />
       {asking ? (

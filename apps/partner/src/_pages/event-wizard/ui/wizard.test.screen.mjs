@@ -4,6 +4,7 @@
 // 이름이 *.test.mjs로 끝나지 않아 node --test가 시험 파일로 돌리지 않는다.
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { flat, isOff, nameOf, ok, open, serverOf, status, textOf } from '../../../shared/lib/render.test.harness.mjs';
 
@@ -64,7 +65,8 @@ export async function openWizard(t, { pathname, props, routes = {}, from = pathn
         const head = new DataView(await file.slice(0, 24).arrayBuffer());
         return { width: head.getUint32(16), height: head.getUint32(20), close() {} };
       };
-      return createElement((await load(module))[name], props);
+      const { partnerQueryClient } = await load('shared/api/query-client.ts');
+      return createElement(QueryClientProvider, { client: partnerQueryClient() }, createElement((await load(module))[name], props));
     },
   });
   mine.last = s;

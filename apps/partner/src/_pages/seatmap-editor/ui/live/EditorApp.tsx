@@ -5,6 +5,8 @@
 // 앱 안 링크도 같은 확인을 묻는다(결정 32). 저장 요청이 오가는 동안은 편집을 받지 않는다(결정 30).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStore } from 'zustand';
+import { useQueryClient } from '@tanstack/react-query';
+import { productionChanged } from '@/shared/api/queries/productions';
 import { sameTabLink } from '@/shared/lib/same-tab-link';
 import { mountSeatmapCanvas, type CanvasHandle } from '@/widgets/seatmap-canvas';
 import { docFromLayout, emptyDoc, sectionsInOrder } from '../../model/doc';
@@ -35,6 +37,7 @@ const LEAVE_TEXT = '저장하지 않은 변경이 있습니다. 이 화면을 �
 const inField = (t: EventTarget | null) => t instanceof HTMLInputElement || t instanceof HTMLTextAreaElement || t instanceof HTMLSelectElement || (t instanceof HTMLElement && t.isContentEditable);
 
 export default function EditorApp({ productionId }: { productionId: string }) {
+  const queryClient = useQueryClient();
   const [phase, setPhase] = useState<Phase>({ kind: 'loading' });
   const [importOpen, setImportOpen] = useState(false);
   const [templateOpen, setTemplateOpen] = useState(false);
@@ -89,6 +92,7 @@ export default function EditorApp({ productionId }: { productionId: string }) {
               const v = typeof (layout as { layoutVersion?: unknown })?.layoutVersion === 'number' ? (layout as { layoutVersion: number }).layoutVersion : 1;
               st.getState().reset(docFromLayout(layout), versionOfEtag(etag, v), false);
               setPhase({ kind: 'edit', store: st });
+              void productionChanged(queryClient, productionId);
             }}
           />
         ) : null}
@@ -113,6 +117,7 @@ function Workspace({ store, productionId, onNotFound }: { store: EditorStore; pr
   const locked = useStore(store, (s) => s.locked);
   const changes = useStore(store, (s) => s.changes);
   const [scale, setScale] = useState(1);
+  const queryClient = useQueryClient();
   const saving = useStore(store, (s) => s.saving);
   const [busyUntil, setBusyUntil] = useState<number | null>(null);
   const [now, setNow] = useState(() => Date.now());
@@ -235,6 +240,8 @@ function Workspace({ store, productionId, onNotFound }: { store: EditorStore; pr
       setSavedAt(kstTime(Date.now()));
       setNotice(a.notice);
       setBusyUntil(null);
+      // 승인된 공연이면 재승인 대기로 바뀌고 진행 단계도 달라진다
+      void productionChanged(queryClient, productionId);
     } else if (a.kind === 'busy') {
       setBusyUntil(a.retryAt);
       setNow(Date.now());

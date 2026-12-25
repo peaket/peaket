@@ -3,12 +3,15 @@
 // 회차를 고르면 그 회차의 결제사별 정산서를 읽어 표·카드로 그리고, 이의 제기는 파트너 관리자만 한다(답을 잃고 다시 보내면 처음 Idempotency-Key를 쓴다).
 // 계좌는 정산서에 끝 4자리만 오고 이 판은 계좌를 그리지 않는다. 상계 내역 줄은 다른 기능 몫이라 그리지 않는다(F-07-8).
 import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { AdminOnly, useAdminGate } from '@/features/admin-only';
 import { StatementDownload } from '@/features/statement-download';
-import { createSettlementDispute, downloadEventStatements, listEventSettlements } from '@/shared/api/partner-live';
+import { createSettlementDispute, downloadEventStatements } from '@/shared/api/partner-live';
 import { isAnswerLost, isProblem } from '@/shared/api/problem';
+import { eventSettlementsQuery } from '@/shared/api/queries/events';
+import { settlementDisputed } from '@/shared/api/queries/merch';
 import { useAttemptKeys, type AttemptKeys } from '@/shared/lib/use-attempt-keys';
-import { EmptyCard, ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
+import { asyncReadOf, EmptyCard, ErrorCard, LoadingCard, RefreshError } from '@/shared/ui/Async';
 import { Modal } from '@/shared/ui/Modal';
 import { DISPUTE_ANSWER_LOST, DISPUTE_REASONS, disputeProblemMessage, settleStatementsView, type DisputeReasonCode, type SettleItemView } from '../../model/settle-live';
 import { useRoundChoice } from './use-round-choice';
@@ -127,7 +130,9 @@ function StatusCell({ item }: { item: SettleItemView }) {
 
 export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly LiveSettleRound[]; startRound?: string }) {
   const [selected, setSelected] = useRoundChoice(rounds, startRound);
-  const page = useAsync(`event-settlements:${selected}`, (signal) => (selected ? listEventSettlements(selected, signal) : Promise.resolve([])));
+  const queryClient = useQueryClient();
+  const statements = eventSettlementsQuery(selected);
+  const page = asyncReadOf(useQuery({ ...statements, enabled: selected !== '' }));
   const [dispute, setDispute] = useState<SettleItemView | null>(null);
   const disputeKeys = useAttemptKeys();
   const [message, setMessage] = useState<{ kind: 'ok' | 'error'; text: string } | null>(null);
@@ -168,6 +173,7 @@ export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly LiveS
 
       {page.status === 'loading' ? <LoadingCard label="정산서를 불러오는 중입니다" /> : null}
       {page.status === 'error' ? <ErrorCard error={page.error} onRetry={page.reload} fallback="정산서를 불러오지 못했습니다" /> : null}
+      <RefreshError read={page} title="정산서를 다시 불러오지 못했습니다" />
 
       {view && view.groups.length === 0 ? (
         <EmptyCard title="아직 정산서가 없습니다">회차가 끝난 다음 영업일에 계산하고 같은 날 알립니다.</EmptyCard>
@@ -292,7 +298,8 @@ export function LiveSettlePanel({ rounds, startRound }: { rounds: readonly LiveS
           onDone={() => {
             setDispute(null);
             setMessage({ kind: 'ok', text: '이의를 접수했습니다. 그 정산서만 지급을 멈추고 PEAKET이 확인합니다.' });
-            page.reload();
+            void queryClient.invalidateQueries({ queryKey: statements.queryKey });
+            settlementDisputed(queryClient);
           }}
         />
       ) : null}

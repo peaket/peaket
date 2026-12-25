@@ -10,6 +10,8 @@ import { AGAIN_FIELD, button, buttons, CHANGE, changeFormTests, CURRENT, CURRENT
 process.env.TZ = 'America/New_York';
 
 const MIN = 60_000;
+/** 1분 조회가 한 번 도는 시간. 주기에 ±20%를 흩으므로(docs/frontend.md §3.1.1) 늦어도 이때까지는 한 번, 더 일찍 돌아도 한 번이다 */
+const POLL = 72_000;
 const NOW = Date.parse('2026-12-23T03:00:00Z');
 const TITLE = '비밀번호를 바꿔 주세요';
 const CHANGED = '비밀번호를 바꿨습니다';
@@ -82,7 +84,7 @@ test('AS-01 ⑦ 쓰던 중 토큰이 바뀌어 1분 조회가 403을 받으면 �
   await says(s, '남은 코드 9개');
   assert.equal(cards(s).length, 0);
   server.locked = true;
-  t.mock.timers.tick(MIN);
+  t.mock.timers.tick(POLL);
   await appears(s);
   onlyCard(s);
 });
@@ -114,9 +116,11 @@ for (const [n, what, start] of [['⑬', '처음부터', true], ['⑭', '쓰던 �
     t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: NOW });
     const server = lockable({}, { locked: start });
     const s = await openConsole(t, { server });
+    // 브라우저에서는 문서의 visibilitychange가 창까지 올라간다. 서버 값 캐시는 창에서 듣는다
+    document.addEventListener('visibilitychange', (e) => window.fire('visibilitychange', e));
     await s.settle();
     server.locked = true;
-    t.mock.timers.tick(MIN);
+    t.mock.timers.tick(POLL);
     await appears(s);
     await s.settle();
     const reads = () => server.calls.filter((c) => c.method === 'GET').length;
@@ -167,7 +171,7 @@ test('AS-02 ③ 쓰던 화면은 가려졌다가 적어 둔 글과 요소가 그
   await s.change(draft(s), '쓰던 글');
   const before = draft(s);
   server.locked = true;
-  t.mock.timers.tick(MIN);
+  t.mock.timers.tick(POLL);
   await appears(s);
   onlyCard(s);
   assert.equal(fields(s, '메모').length, 0, '쓰던 화면이 카드 뒤에 보인다');
@@ -177,12 +181,12 @@ test('AS-02 ③ 쓰던 화면은 가려졌다가 적어 둔 글과 요소가 그
   assert.equal(fields(s, '메모').length, 1);
   await says(s, '해오름컴퍼니');
   const asked = server.count('GET', '/v1/partner/notification-unread-count');
-  t.mock.timers.tick(MIN);
+  t.mock.timers.tick(POLL);
   await s.settle();
   assert.ok(server.count('GET', '/v1/partner/notification-unread-count') > asked, '알림 조회가 멈춘 채다');
   // 그 뒤 다시 이 상태가 되면 카드도 다시 뜬다
   server.locked = true;
-  t.mock.timers.tick(MIN);
+  t.mock.timers.tick(POLL);
   await appears(s);
 });
 
@@ -259,7 +263,7 @@ const IDLE_STARTS = [
   ['처음부터 뜬 카드', true, {}],
   ['쓰던 중에 뜬 카드', false, draftPage],
 ];
-/** 카드가 떠 있는 화면. 서버 세션을 늘린 때는 NOW이고, 돌려준 때는 그 1분 뒤다. pass(분)은 1분씩 보낸다 */
+/** 카드가 떠 있는 화면. 서버 세션을 늘린 때는 NOW이고, 돌려준 때는 그 1분 12초 뒤다. pass(분)은 1분씩 보낸다 */
 async function idleCard(t, startLocked, page, routes = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: NOW });
   const server = lockable(routes, { locked: startLocked });
@@ -272,7 +276,7 @@ async function idleCard(t, startLocked, page, routes = {}) {
       await s.settle();
     }
   };
-  await pass(1);
+  t.mock.timers.tick(POLL);
   await appears(s);
   return { s, pass, reads: () => server.calls.filter((c) => c.method === 'GET').length };
 }

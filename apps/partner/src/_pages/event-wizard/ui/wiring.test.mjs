@@ -6,17 +6,20 @@ import { test } from 'node:test';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const page = read('./LiveSaleReview.tsx');
+const readQuery = read('../model/sale-review-query.ts');
 const model = read('../model/sale-review-live.ts');
 const wizard = read('./EventWizardPage.tsx');
 const api = read('../../../shared/api/partner-live.ts');
 
 test('S-T41 ⑫ 화면은 실제 판매 승인 현황·요청·변경 취소 API를 부르고 성공 뒤 다시 읽는다', () => {
   for (const name of ['getPartnerProductionSaleReview', 'createPartnerProductionSaleReview', 'deletePartnerProductionSaleReview']) {
-    assert.match(page, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
+    assert.match(page + readQuery, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
   }
+  assert.match(page, /useQuery\(saleReviewQuery\(productionId\)\)/);
   assert.match(page, /import\('@\/shared\/api'\)/);
   assert.match(page, /partnerApi\(\)\.request/);
-  assert.match(page, /await load\(\)/);
+  assert.match(page, /await productionChanged\(queryClient, productionId\)/);
+  assert.match(page, /await rereadChanged\(\)/);
   assert.match(page, /spinner|불러오는 중/);
 });
 

@@ -2,8 +2,9 @@
 // SCR-027 [부정 예매 조치] 실제 API 판(openapi getPartnerEventFraudReport, FR-074·POL-046 ⑧, forensic-replay.md §6.7.7).
 // 회차를 고르면 끝난 사건(ACTIONED·CLEARED·REVERSED)의 집계를 읽는다. 404 fraud-report-not-ready는 '집계 전',
 // 다른 파트너 회차 403은 잠금 카드, 5xx는 다시 불러오기 카드다. 사람 단위 값은 응답에 없다.
-import { getPartnerEventFraudReport } from '@/shared/api/partner-live';
-import { EmptyCard, ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
+import { useQuery } from '@tanstack/react-query';
+import { fraudReportQuery } from '@/shared/api/queries/events';
+import { asyncReadOf, EmptyCard, ErrorCard, LoadingCard } from '@/shared/ui/Async';
 import { FRAUD_REPORT_INTRO, FRAUD_REPORT_NOT_READY } from '../../model/fraud-report';
 import { fraudReportErrorKind } from '../../model/report-live';
 import { FraudAsOfBadge, FraudReportBody } from '../fraud-report-view';
@@ -17,7 +18,7 @@ export interface LiveFraudRound {
 
 export function LiveFraudPanel({ rounds, startRound }: { rounds: readonly LiveFraudRound[]; startRound?: string }) {
   const [selected, setSelected] = useRoundChoice(rounds, startRound);
-  const page = useAsync(`partner-fraud-report:${selected}`, (signal) => (selected ? getPartnerEventFraudReport(selected, signal) : Promise.resolve(null)));
+  const page = asyncReadOf(useQuery({ ...fraudReportQuery(selected), enabled: selected !== '' }));
   const roundLabel = rounds.find((r) => r.eventId === selected)?.label ?? '';
 
   if (rounds.length === 0) return <EmptyCard title="회차가 없습니다">부정 예매 조치 집계를 볼 회차가 아직 없습니다.</EmptyCard>;

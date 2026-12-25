@@ -7,9 +7,9 @@
 //   '유휴 만료 2분 전 경고' · '유휴 만료'이고, 역할은 ?role=member 또는 실무자 상태다.
 import { usePathname, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
-import { Fragment, useState, type ReactNode } from 'react';
+import { Fragment, useEffect, useState, type ReactNode } from 'react';
 import { useIdentityEpoch } from '@peaket/api-client/query/use-identity-epoch';
-import { QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClientProvider } from '@tanstack/react-query';
 import { IdleWarning, PartnerShell, type PartnerNavKey } from '@peaket/ds/PartnerShell';
 import { stellaOrg } from '@/entities/partner-org';
 import { me } from '@/entities/partner-user';
@@ -100,6 +100,11 @@ function LiveShell({ children }: { children: ReactNode }) {
   // 다른 사람으로 바뀌면 화면을 새로 그린다(앞 사람의 값과 쓰던 글이 남지 않게)
   const personNo = useIdentityEpoch();
   const { mustChangePassword, pageNo, onChanged } = usePasswordGate(pathname, retry);
+  useEffect(() => {
+    // 카드에 가려진 화면은 숨긴 탭과 같다. 비밀번호를 바꿀 때까지 어느 읽기든 403이라 주기와 창 초점으로 되풀이하지 않는다
+    focusManager.setFocused(mustChangePassword ? false : undefined);
+    return () => focusManager.setFocused(undefined);
+  }, [mustChangePassword]);
   // 로그아웃을 보내는 동안 온 401이 로그인 주소를 바꾸지 않게 알림 조회도 멈춘다
   const isLeaving = logoutStatus === 'pending' || loggedOut;
   const { inbox, urgent, markRead } = useInbox(!isLeaving && !mustChangePassword);

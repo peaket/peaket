@@ -1,17 +1,15 @@
 'use client';
 // SCR-026 실시간 판매 현황의 실제 API 경로. UUID 공연이고 ?state=가 없을 때만 이 화면을 쓴다(page가 고른다).
 // GET /v1/partner/productions/{productionId}로 회차·판매 상태를 받고, 고른 회차의
-// GET /v1/partner/events/{eventId}/live-snapshot을 1분마다 묻는다(d5 §6.9, docs/frontend.md §4.4.3).
+// GET /v1/partner/events/{eventId}/live-snapshot을 다음 집계 시각마다(1분) 묻는다(d5 §6.9, docs/frontend.md §4.4.3).
 // 첫 로딩·성공·오류(5xx·네트워크)·수동 새로고침을 두고, 조회가 실패해도 마지막 값은 지우지 않는다.
 // 오픈 전·판매 중·종료는 회차의 saleStatus로 가른다. 응답에 없는 매출·구역 판매 대상 좌석 수는 만들지 않는다.
 import Link from 'next/link';
-import { useEffect, useState } from 'react';
 import { Skeleton, SkeletonGroup } from '@peaket/ds/Skeleton';
-import { getPartnerProduction, type PartnerProductionOverview } from '@/shared/api/partner-live';
 import { isNotFound, problemMessage } from '@/shared/api/problem';
 import { routes } from '@/shared/config/routes';
 import { SALE_REVIEW_BADGE, SALE_REVIEW_LABEL, type SaleReview } from '@/shared/lib/sale-review';
-import { EventTabs } from '@/widgets/event-context';
+import { EventTabs, useProductionDetail } from '@/widgets/event-context';
 import { LIVE_STALE_AFTER_MS, freshnessOf } from '../model/live-poll';
 import { ageTextOf, liveValuesOf, reviewOfDetail, roundsOf, type SalePhase } from '../model/live';
 import { MinuteChart, MinuteTable } from './MinuteChart';
@@ -20,36 +18,14 @@ import { TileGroups, TileSkeletons } from './TileGroups';
 import { ToggleCard } from './ToggleCard';
 import { useLiveSnapshot } from './use-live-snapshot';
 
-type DetailState =
-  | { status: 'loading' }
-  | { status: 'ready'; detail: PartnerProductionOverview }
-  | { status: 'error'; message: string; notFound: boolean };
-
 export function LiveSalesPage({ productionId, round, keep }: { productionId: string; round: string | null; keep?: string }) {
-  const [detail, setDetail] = useState<DetailState>({ status: 'loading' });
-  const [reload, setReload] = useState(0);
+  const production = useProductionDetail(productionId);
 
-  useEffect(() => {
-    const controller = new AbortController();
-    setDetail({ status: 'loading' });
-    void getPartnerProduction(productionId, controller.signal).then(
-      (value) => {
-        if (!controller.signal.aborted) setDetail({ status: 'ready', detail: value });
-      },
-      (error: unknown) => {
-        if (controller.signal.aborted) return;
-        setDetail({ status: 'error', message: problemMessage(error, '공연 정보를 불러오지 못했습니다.'), notFound: isNotFound(error) });
-      },
-    );
-    return () => controller.abort();
-  }, [productionId, reload]);
-
-  const ready = detail.status === 'ready' ? detail.detail : null;
-  const rounds = ready === null ? [] : roundsOf(ready);
+  const rounds = production.data === null ? [] : roundsOf(production.data);
   const selected = rounds.find((r) => r.eventId === round) ?? rounds[0] ?? null;
   const { state, refresh, nowMs } = useLiveSnapshot(selected?.eventId ?? null);
 
-  if (detail.status === 'loading') {
+  if (production.status === 'loading') {
     return (
       <div className="col gap-4">
         <SkeletonGroup label="공연 정보를 불러오는 중">
@@ -65,17 +41,18 @@ export function LiveSalesPage({ productionId, round, keep }: { productionId: str
     );
   }
 
-  if (detail.status === 'error') {
+  if (production.status === 'error') {
+    const notFound = isNotFound(production.error);
     return (
       <section className="card state" role="alert">
-        <h1 className="t-lg">{detail.notFound ? '공연을 찾을 수 없습니다' : '공연 정보를 불러오지 못했습니다'}</h1>
-        <p className="t-sm muted">{detail.notFound ? '없는 공연이거나 다른 파트너의 공연입니다.' : detail.message}</p>
-        {detail.notFound ? (
+        <h1 className="t-lg">{notFound ? '공연을 찾을 수 없습니다' : '공연 정보를 불러오지 못했습니다'}</h1>
+        <p className="t-sm muted">{notFound ? '없는 공연이거나 다른 파트너의 공연입니다.' : problemMessage(production.error, '공연 정보를 불러오지 못했습니다.')}</p>
+        {notFound ? (
           <Link className="btn btn-outline" href={routes.events()}>
             공연 관리로 돌아가기
           </Link>
         ) : (
-          <button className="btn btn-outline" type="button" onClick={() => setReload((n) => n + 1)}>
+          <button className="btn btn-outline" type="button" onClick={production.reload}>
             다시 시도
           </button>
         )}
@@ -104,7 +81,7 @@ export function LiveSalesPage({ productionId, round, keep }: { productionId: str
 
   return (
     <>
-      <LiveHeader productionId={productionId} title={detail.detail.title} review={reviewOfDetail(detail.detail)} keep={keep} />
+      <LiveHeader productionId={productionId} title={production.data.title} review={reviewOfDetail(production.data)} keep={keep} />
 
       <section className="col" style={{ gap: 16 }} aria-labelledby="live-h">
         <div className="flex flex-col gap-2.5 md:flex-row md:flex-wrap md:items-center md:justify-between md:gap-3">

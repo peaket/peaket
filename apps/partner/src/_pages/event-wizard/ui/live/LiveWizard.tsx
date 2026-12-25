@@ -6,6 +6,8 @@
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState } from 'react';
 import { useStickyInset } from '@peaket/ds/sticky-inset';
+import { useQueryClient } from '@tanstack/react-query';
+import { productionChanged, productionCreated } from '@/shared/api/queries/productions';
 import { routes } from '@/shared/config/routes';
 import { usePostcodeDocument } from '@/shared/lib/postcode-document';
 import { DraftKeeper } from '../../model/draft-keeper';
@@ -192,6 +194,7 @@ export function LiveWizard() {
   /** 다른 탭이 등록했거나 초안을 지웠다 */
   const [closed, setClosed] = useState(false);
   const sending = useRef(false);
+  const queryClient = useQueryClient();
   /** 회차(key)마다 자동 값을 계산한 바탕. 값이 밖에서 바뀌면 비우고 그 값에서 다시 시작한다 */
   const timeBases = useRef(new Map<string, TimeBasis>());
   /** 값이 밖에서 바뀌면(복원·다른 탭·처음부터) 편집기를 새로 그린다. 편집기는 처음 내용만 읽는다 */
@@ -326,6 +329,7 @@ export function LiveWizard() {
     try {
       const done = await createProduction(payload, key);
       keeper.finish();
+      productionCreated(queryClient);
       setCreated(done);
       setFocusTick((t) => t + 1);
       startUploads(done.productionId, { images: draft.images, files: media.files, rows: new Map() });
@@ -353,7 +357,7 @@ export function LiveWizard() {
     setUploads({ ...base, rows: mark });
     // 올리기 코드는 이때 늦게 싣는다. 덩어리를 받지 못하면 줄마다 오류(다시 올리기 가능)가 된다(runUploads)
     const done = [...base.rows.values()].filter((r) => r.status === 'done').map((r) => r.key);
-    void runUploads({
+    const uploading = runUploads({
       load: () => import('../../model/image-upload'),
       productionId,
       images: base.images,
@@ -367,6 +371,7 @@ export function LiveWizard() {
         if (r.unauthorized) leaveForLogin();
       },
     });
+    void uploading.then(() => productionChanged(queryClient, productionId));
   }
 
   function startOver() {

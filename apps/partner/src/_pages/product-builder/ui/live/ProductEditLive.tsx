@@ -1,12 +1,13 @@
 'use client';
 // SCR-023 [상품 고치기] 실제 API 판(openapi getPartnerProduct·updatePartnerProduct).
 import Link from 'next/link';
-import { getProduct } from '@/shared/api/partner-live';
-import { ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
+import { useQuery } from '@tanstack/react-query';
+import { productQuery } from '@/shared/api/queries/merch';
+import { asyncReadOf, ErrorCard, LoadingCard } from '@/shared/ui/Async';
 import { LiveProductForm } from './ProductFormLive';
 
 export function ProductEditLive({ productId, listHref }: { productId: string; listHref: string }) {
-  const page = useAsync(`product:${productId}`, (signal) => getProduct(productId, signal));
+  const page = asyncReadOf(useQuery(productQuery(productId)));
   if (page.status === 'loading') return <LoadingCard label="상품을 불러오는 중입니다" />;
   if (page.status === 'error')
     return (

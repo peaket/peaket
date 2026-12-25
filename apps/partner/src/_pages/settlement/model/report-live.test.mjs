@@ -84,7 +84,7 @@ test('FR-068/FR-074 404·403·5xx를 화면 상태로 가른다(부정 예매는
 });
 
 test('FR-068 판매 요약 실제 판은 계약 함수 하나로 읽고 로딩·404·403·5xx 카드를 둔다', () => {
-  assert.match(live, /\bgetPartnerEventReport\b/);
+  assert.match(live, /\bsalesReportQuery\(selected\)/);
   assert.match(live, /\bsummaryReportErrorKind\(/);
   assert.match(live, /LoadingCard/);
   assert.match(live, /ErrorCard/);
@@ -98,7 +98,7 @@ test('FR-068 판매 요약 실제 판은 계약 함수 하나로 읽고 로딩·
 });
 
 test('FR-074 부정 예매 실제 판은 계약 함수 하나로 읽고 집계 전·403·5xx·집계 본문을 둔다', () => {
-  assert.match(fraudLive, /\bgetPartnerEventFraudReport\b/);
+  assert.match(fraudLive, /\bfraudReportQuery\(selected\)/);
   assert.match(fraudLive, /\bfraudReportErrorKind\(/);
   assert.match(fraudLive, /FRAUD_REPORT_NOT_READY/);
   assert.match(fraudLive, /FraudReportBody/);

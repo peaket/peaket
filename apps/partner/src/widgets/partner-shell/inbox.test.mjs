@@ -399,7 +399,8 @@ for (const [n, what, answer] of [['⑥', '500', status(500)], ['⑦', '연결 �
 
 /* ---------- PI-16 1분마다 묻기 ---------- */
 
-const MIN = 60_000;
+/** 1분 조회가 한 번 도는 시간. 주기에 ±20%를 흩으므로(docs/frontend.md §3.1.1) 늦어도 이때까지는 한 번, 더 일찍 돌아도 한 번이다 */
+const POLL = 72_000;
 /** 공용 가드의 401(packages/platform auth.ts의 UnauthorizedException과 도전 머리 → problem-filter.ts의 이름 없는 오류) */
 const unauthorized = () =>
   new Response(JSON.stringify({ type: 'about:blank', title: 'Unauthorized', status: 401, traceId: '00000000000000000000000000000001' }), {
@@ -412,6 +413,8 @@ const refused = status(401, 'refresh-token-invalid');
 async function openAt(t, server) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: Date.parse('2026-12-22T02:00:00Z') });
   const s = await openConsole(t, { server });
+  // 브라우저에서는 문서의 visibilitychange가 창까지 올라간다. 서버 값 캐시는 창에서 듣는다
+  document.addEventListener('visibilitychange', (e) => window.fire('visibilitychange', e));
   await s.until(() => s.server.count('GET', COUNT_PATH) === 1, '첫 수 묻기');
   await s.settle();
   return {
@@ -426,14 +429,14 @@ async function openAt(t, server) {
 
 test('PI-16 ① 화면이 보이는 동안 1분마다 수를 다시 묻고 배지를 바꾼다', async (t) => {
   const { s, asked, pass } = await openAt(t, consoleServer({ [UNREAD]: ok({ count: 1, capped: false }) }));
-  await pass(59_000);
-  assert.equal(asked(), 1, '1분이 되기 전에 다시 물었다');
+  await pass(47_000);
+  assert.equal(asked(), 1, '1분에서 20% 넘게 이르게 물었다');
   s.server.routes[UNREAD] = ok({ count: 4, capped: false });
-  await pass(1_000);
+  await pass(POLL - 47_000);
   assert.equal(asked(), 2);
   assert.equal(inboxBadge(s), '4');
-  await pass(MIN);
-  await pass(MIN);
+  await pass(POLL);
+  await pass(POLL);
   assert.equal(asked(), 4);
   assert.equal(s.server.count('GET', LIST_PATH), 0, '목록까지 주기로 읽는다');
 });
@@ -441,7 +444,7 @@ test('PI-16 ① 화면이 보이는 동안 1분마다 수를 다시 묻고 배�
 test('PI-16 ② 화면이 숨으면 묻지 않고, 다시 보이면 바로 한 번 묻고 1분마다 한 번씩만 잇는다', async (t) => {
   const { s, asked, pass } = await openAt(t, consoleServer());
   await s.show(false);
-  for (let i = 0; i < 5; i += 1) await pass(MIN);
+  for (let i = 0; i < 5; i += 1) await pass(POLL);
   assert.equal(asked(), 1, '숨은 화면이 물었다');
   await s.show(true);
   await s.until(() => asked() === 2, '다시 보이면 바로 묻기');
@@ -449,9 +452,9 @@ test('PI-16 ② 화면이 숨으면 묻지 않고, 다시 보이면 바로 한 �
   await s.show(false);
   await s.show(true);
   await s.until(() => asked() === 3, '다시 보이면 바로 묻기');
-  await pass(MIN);
+  await pass(POLL);
   assert.equal(asked(), 4);
-  await pass(MIN);
+  await pass(POLL);
   assert.equal(asked(), 5);
 });
 
@@ -459,7 +462,7 @@ test('PI-16 ③ 한 번 실패해도 다음 주기에 다시 물어 배지가 �
   const { s, pass } = await openAt(t, consoleServer({ [UNREAD]: status(500) }));
   assert.equal(inboxBadge(s), '');
   s.server.routes[UNREAD] = ok({ count: 2, capped: false });
-  await pass(MIN);
+  await pass(POLL);
   await badgeIs(s, '2');
 });
 
@@ -468,13 +471,13 @@ test('PI-16 ⑤ PI-12 한 번 읽은 뒤의 조회가 실패하면 직전에 읽
   await badgeIs(s, '6');
   for (const [i, broken] of [status(500), status(503)].entries()) {
     s.server.routes[UNREAD] = broken;
-    await pass(MIN);
+    await pass(POLL);
     assert.equal(asked(), i + 2);
     assert.equal(inboxBadge(s), '6');
     assert.ok(nameOf(inboxButton(s)).includes('6'), nameOf(inboxButton(s)));
   }
   s.server.routes[UNREAD] = ok({ count: 0, capped: false });
-  await pass(MIN);
+  await pass(POLL);
   await badgeIs(s, '');
 });
 
@@ -488,7 +491,7 @@ test('PI-16 ④ 사람이 아무것도 하지 않은 동안 주기 조회가 401
   const touched = s.localStorage.getItem(TOUCHED_KEY);
   s.server.routes[UNREAD] = unauthorized;
   s.server.routes[REFRESH] = refused;
-  for (let i = 0; i < 3; i += 1) await pass(MIN);
+  for (let i = 0; i < 3; i += 1) await pass(POLL);
   await s.show(false);
   await s.show(true);
   assert.ok(asked() >= 4, `401 뒤로 묻지 않았다(${asked()}번)`);
@@ -510,7 +513,7 @@ for (const [n, what, refreshed] of [['⑥', '갱신이 되면 한 번 갱신하�
     let renewed = false;
     s.server.routes[UNREAD] = () => (renewed ? ok({ count: 5, capped: false })() : unauthorized());
     s.server.routes[REFRESH] = () => (refreshed ? ((renewed = true), ok({})()) : refused());
-    await pass(MIN);
+    await pass(POLL);
     await s.until(() => s.server.writes().length === 2, '사람 입력 뒤의 갱신');
     if (refreshed) await badgeIs(s, '5');
     else await s.until(() => s.moves.length > 0, '로그인 화면으로 이동');

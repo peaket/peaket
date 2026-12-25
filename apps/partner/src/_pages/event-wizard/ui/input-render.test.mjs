@@ -7,6 +7,7 @@ import { test } from 'node:test';
 
 register('../../../shared/lib/render.test.resolve.mjs', import.meta.url);
 const { createElement } = await import('react');
+const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { renderToStaticMarkup } = await import('react-dom/server');
 const { blankRound, emptyDraft, problemToErrors } = await import('../model/form.ts');
 const { LiveWizard } = await import('./live/LiveWizard.tsx');
@@ -69,7 +70,7 @@ const sources = () =>
   );
 
 test('WI-01 ① 저장한 적이 없는 하단 막대에는 저장 글이 없고, 저장 시각·저장 실패 문구는 남아 있다', () => {
-  const html = renderToStaticMarkup(createElement(LiveWizard));
+  const html = renderToStaticMarkup(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(LiveWizard)));
   assert.equal(textOf(between(html, '1단계라 이전 단계가 없습니다', '<button')), '1단계라 이전 단계가 없습니다');
   assert.doesNotMatch(html, /자동으로 임시저장합니다/);
   const src = read('./live/LiveWizard.tsx');

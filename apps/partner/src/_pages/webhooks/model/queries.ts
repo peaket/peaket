@@ -1,0 +1,27 @@
+// 웹훅 주소와 발송 기록의 읽기(openapi listPartnerWebhooks·listPartnerWebhookDeliveries).
+import { FRESHNESS } from '@peaket/api-client/query';
+import { apiKey } from '@peaket/api-client/query/key';
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
+import { listWebhookDeliveries, listWebhooks, type WebhookDelivery, type WebhookEndpoint } from '@/shared/api/partner-live';
+
+/** 고치는 폼의 처음 값과 저장할 판이라 열 때마다 새로 읽고, 쓰던 주소를 덮지 않게 창 초점으로는 다시 묻지 않는다. 서명 비밀은 들어 있지 않다 */
+export const webhooksQuery = queryOptions({
+  queryKey: apiKey('/v1/partner/webhooks'),
+  queryFn: ({ signal }) => listWebhooks(signal),
+  ...FRESHNESS.decision,
+});
+
+/** 등록했다. 목록을 다시 받는 동안에도 방금 만든 주소를 고를 수 있게 먼저 넣는다(비밀 원문은 넣지 않는다) */
+export function webhookCreated(client: QueryClient, created: WebhookEndpoint): void {
+  client.setQueryData(webhooksQuery.queryKey, (old) => old && [...old, created]);
+}
+
+/** 한 주소의 발송 기록 최근 50건 */
+export const deliveriesQuery = (endpointId: string, status: 'all' | WebhookDelivery['status']) => {
+  const query = { ...(status === 'all' ? {} : { status: [status] }), limit: 50 };
+  return queryOptions({
+    queryKey: apiKey('/v1/partner/webhooks/{endpointId}/deliveries', { params: { endpointId }, query }),
+    queryFn: ({ signal }) => listWebhookDeliveries(endpointId, query, signal),
+    ...FRESHNESS.account,
+  });
+};

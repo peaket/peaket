@@ -285,11 +285,6 @@ export interface ProductionOption {
   title: string;
 }
 
-export interface EventOption {
-  eventId: string;
-  startsAt: string;
-}
-
 export interface DownloadedFile {
   blob: Blob;
   filename: string;
@@ -364,15 +359,6 @@ export async function listProductions(cursor: string | undefined, signal?: Abort
     signal,
   });
   return { items: r.items.map((p) => ({ productionId: p.productionId, title: p.title })), nextCursor: r.nextCursor };
-}
-
-export async function listProductionEvents(productionId: string, signal?: AbortSignal): Promise<EventOption[]> {
-  const { partnerApi, OPERATIONS } = await load();
-  const r = await partnerApi().request<{ events: { eventId: string; startsAt: string }[] }>(OPERATIONS.getPartnerProduction, {
-    params: { productionId },
-    signal,
-  });
-  return r.events.map((e) => ({ eventId: e.eventId, startsAt: e.startsAt }));
 }
 
 /* ---------- 웹훅 ---------- */

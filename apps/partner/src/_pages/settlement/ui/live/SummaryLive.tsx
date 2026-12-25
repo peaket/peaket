@@ -2,8 +2,9 @@
 // SCR-027 [판매 요약] 실제 API 판(openapi getPartnerEventReport, FR-068·POL-040, d5 §6.10).
 // 회차를 고르면 R3 뒤 확정 집계(gold.partner_sales_gold)를 읽는다. R3 전 404는 '확정 전', 다른 파트너 회차 403은 잠금 카드,
 // 그 밖의 실패는 다시 불러오기 카드다. 판매 5건 미만 칸은 서버가 합쳐 보낸 salesCurve의 merged로만 표시한다.
-import { getPartnerEventReport } from '@/shared/api/partner-live';
-import { EmptyCard, ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
+import { useQuery } from '@tanstack/react-query';
+import { salesReportQuery } from '@/shared/api/queries/events';
+import { asyncReadOf, EmptyCard, ErrorCard, LoadingCard } from '@/shared/ui/Async';
 import { summaryReportErrorKind, summaryView } from '../../model/report-live';
 import { StateCard } from '../parts';
 import { useRoundChoice } from './use-round-choice';
@@ -15,7 +16,7 @@ export interface LiveSummaryRound {
 
 export function LiveSummaryPanel({ rounds, startRound }: { rounds: readonly LiveSummaryRound[]; startRound?: string }) {
   const [selected, setSelected] = useRoundChoice(rounds, startRound);
-  const page = useAsync(`partner-sales-report:${selected}`, (signal) => (selected ? getPartnerEventReport(selected, signal) : Promise.resolve(null)));
+  const page = asyncReadOf(useQuery({ ...salesReportQuery(selected), enabled: selected !== '' }));
   const roundLabel = rounds.find((r) => r.eventId === selected)?.label ?? '';
 
   if (rounds.length === 0) return <EmptyCard title="회차가 없습니다">판매 요약을 볼 회차가 아직 없습니다.</EmptyCard>;

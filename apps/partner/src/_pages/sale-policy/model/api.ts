@@ -55,28 +55,10 @@ export async function readPolicy(productionId: string, signal: AbortSignal): Pro
   return r.data;
 }
 
-/** 지금 좌석맵의 등급. 배치본이 아직 없으면(404) 빈 목록이다 */
-export async function readPriceTiers(productionId: string, signal: AbortSignal): Promise<PriceTier[]> {
-  const { client, ops } = await live();
-  try {
-    const r = await client.send<{ priceTiers: PriceTier[] }>(ops.getPartnerProductionSeatmap, { params: { productionId }, signal });
-    return r.data.priceTiers;
-  } catch (e) {
-    if ((e as { status?: unknown }).status === 404) return [];
-    throw e;
-  }
-}
-
 export async function savePolicy(productionId: string, version: number, rules: readonly SalePolicyRule[]): Promise<{ version: number; pending: boolean }> {
   const { client, ops } = await live();
   const r = await client.send<{ version: number; pending: boolean }>(ops.putPartnerSalePolicy, { params: { productionId }, body: { rules }, ifMatch: `"${version}"`, timeoutMs: 20_000 });
   return r.data;
-}
-
-export async function listEligibility(productionId: string, signal: AbortSignal): Promise<EligibilityList[]> {
-  const { client, ops } = await live();
-  const r = await client.send<{ items: EligibilityList[] }>(ops.listPartnerSaleEligibilityLists, { params: { productionId }, signal });
-  return r.data.items;
 }
 
 export async function uploadEligibility(productionId: string, key: string, name: string, file: File): Promise<UploadResult> {

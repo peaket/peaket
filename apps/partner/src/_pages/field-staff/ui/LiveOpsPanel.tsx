@@ -4,7 +4,7 @@
 // - PUT /v1/partner/events/{eventId}/device-placements/{deviceId}: 기기 배치 바꾸기(PlacementLive).
 // - GET /v1/partner/events/{eventId}/flags: 이상 표시 목록(커서 '더 보기').
 // 응답에 없는 값(전체 티켓 수·비율·로그인·점검 시각·확인 필요 건수)은 지어내지 않고 OpsPanel이 '원천 없음'으로 보인다.
-// 현황은 5초, 이상 표시 첫 장은 30초마다 갱신한다(model/ops-poll.ts). 실패해도 마지막 값은 지우지 않고 '오래된 값'으로 표시한다.
+// 현황은 10초, 이상 표시 첫 장은 30초마다 갱신한다(model/ops-poll.ts). 실패해도 마지막 값은 지우지 않고 '오래된 값'으로 표시한다.
 import { useState } from 'react';
 import { ageTextOf, gateViewOf, kstClockOf, type OpsPlacementView, type OpsRound } from '../model/ops-view';
 import { opsStatusFreshnessOf } from '../model/ops-poll';
@@ -115,7 +115,7 @@ export function LiveOpsPanel({ eventId, round }: LiveOpsPanelProps) {
                 <span>
                   마지막 갱신 <span className="num">{updated}</span>
                 </span>
-                {stale ? <span className="badge badge-warning">오래된 값</span> : <span className="badge badge-outline">5초마다 갱신</span>}
+                {stale ? <span className="badge badge-warning">오래된 값</span> : <span className="badge badge-outline">10초마다 갱신</span>}
               </span>
               <button className="btn btn-outline btn-sm" type="button" onClick={refresh} disabled={state.fetching} aria-busy={state.fetching}>
                 <i className="ic ic-refresh" aria-hidden="true" />
@@ -135,8 +135,8 @@ export function LiveOpsPanel({ eventId, round }: LiveOpsPanelProps) {
               <div className="banner banner-warning" role="status">
                 <i className="ic ic-clock" aria-hidden="true" />
                 <div className="banner-body">
-                  <span className="banner-title">15초 넘게 새 값을 받지 못했습니다</span>
-                  5초마다 다시 확인합니다. 값이 계속 비어 있으면 새로고침을 눌러 주세요.
+                  <span className="banner-title">30초 넘게 새 값을 받지 못했습니다</span>
+                  10초마다 다시 확인합니다. 값이 계속 비어 있으면 새로고침을 눌러 주세요.
                 </div>
               </div>
             ) : null}

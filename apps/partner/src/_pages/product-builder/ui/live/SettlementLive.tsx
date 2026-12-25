@@ -8,6 +8,9 @@ import { StatementDownload } from '@/features/statement-download';
 import { createSettlementDispute, downloadStatement, listProductSettlements, type ProductSettlementPage, type SettlementStatement } from '@/shared/api/partner-live';
 import { isAnswerLost, isConflict } from '@/shared/api/problem';
 import { useAttemptKeys, type AttemptKeys } from '@/shared/lib/use-attempt-keys';
+import { apiKey } from '@peaket/api-client/query/key';
+import { useQueryClient } from '@tanstack/react-query';
+import { settlementDisputed } from '@/shared/api/queries/merch';
 import { usePagedList } from '@/shared/lib/use-paged-list';
 import { useSending } from '@/shared/lib/use-sending';
 import { EmptyCard, ErrorCard, LoadingCard } from '@/shared/ui/Async';
@@ -38,6 +41,7 @@ interface DisputeDialogProps {
 }
 
 function DisputeDialog({ statement, keys, refresh, onClose, onEnd }: DisputeDialogProps) {
+  const queryClient = useQueryClient();
   const { noteRefusal } = useAdminGate();
   const [reasonCode, setReasonCode] = useState<(typeof DISPUTE_REASONS)[number]['code'] | null>(null);
   const [detail, setDetail] = useState('');
@@ -68,6 +72,7 @@ function DisputeDialog({ statement, keys, refresh, onClose, onEnd }: DisputeDial
       return;
     }
     onEnd({ kind: 'ok', text: '이의를 접수했습니다. 그 정산서만 지급을 멈추고 PEAKET이 확인합니다.' });
+    settlementDisputed(queryClient);
     void refresh();
   }
 
@@ -169,7 +174,8 @@ function StatementFile({ statement, block = false }: { statement: SettlementStat
 
 export function LiveSettlementSection() {
   const { list, reload, readMore, refresh } = usePagedList<SettlementStatement, ProductSettlementPage>({
-    key: 'product-settlements',
+    queryKey: apiKey('/v1/partner/product-settlements', { query: { limit: 100 } }),
+    freshness: 'decision',
     start: () => (cursor, signal) => listProductSettlements({ ...(cursor ? { cursor } : {}), limit: 100 }, signal),
     idOf: (s) => s.statementId ?? `${s.pgStore}|${s.periodStart}|${s.revision}`,
   });

@@ -1,16 +1,18 @@
 'use client';
 // SCR-024 판매 정책 화면의 라이브 모드(ADR-0261, ADR-0520, d5 §6.7). 읽기 넷(공연·좌석맵의 등급·정책·명단)을 따로 하고 나눠 준다.
 // 하나가 실패해도 나머지는 쓸 수 있고, 다시 읽기는 그 하나만 읽는다. 규칙은 규칙 목록이 들고 있어 다른 읽기가 건드리지 않는다.
-import { useRef, useState } from 'react';
+import { useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAdminGate } from '@/features/admin-only';
 import { isNotFound } from '@/shared/api/problem';
+import { productionPatched } from '@/shared/api/queries/productions';
 import { useLeaveGuard } from '@/shared/lib/use-leave-guard';
-import { ErrorCard, LoadingCard, useAsync, useLastData } from '@/shared/ui/Async';
+import { asyncReadOf, ErrorCard, LoadingCard } from '@/shared/ui/Async';
 import { BigScreenNotice } from '@/shared/ui/BigScreenNotice';
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
 import { EventNotFound, LiveEventFrame, useProductionDetail } from '@/widgets/event-context';
-import { listEligibility, readPriceTiers } from '../../model/api';
 import { isSuspended } from '../../model/failures';
+import { eligibilityListsQuery, priceTiersQuery } from '../../model/queries';
 import { editBlockOf, referenceOf, type EditBlock } from '../../model/reference';
 import { afterSave, ruleStateOf } from '../../model/rule-state';
 import { usePolicyRules, type RuleItem } from '../../model/use-policy-rules';
@@ -26,27 +28,23 @@ const REREADING: EditBlock = { text: '판매 정책을 다시 불러오는 중�
 
 export function LiveSalePolicy({ productionId }: { productionId: string }) {
   const production = useProductionDetail(productionId);
-  const tiers = useAsync(`tiers:${productionId}`, (signal) => readPriceTiers(productionId, signal));
-  const lists = useAsync(`lists:${productionId}`, (signal) => listEligibility(productionId, signal));
-  const knownLists = useLastData(lists) ?? [];
+  const tiers = asyncReadOf(useQuery(priceTiersQuery(productionId)));
+  const listsQuery = eligibilityListsQuery(productionId);
+  const lists = useQuery(listsQuery);
+  const knownLists = lists.data?.items ?? [];
+  const queryClient = useQueryClient();
   const { isMember, noteRefusal } = useAdminGate();
-
-  // 답을 기다리는 사이 공연을 다시 읽었을 수 있어 마지막 것을 고친다
-  const latestProduction = useRef(production);
-  latestProduction.current = production;
 
   /** 서버가 판매 중지라고 거절했으면 머리와 규칙의 상태도 그렇게 바꾼다 */
   function noteSuspension(error: unknown) {
-    const { status, data, setData } = latestProduction.current;
-    if (isSuspended(error) && status === 'ready') setData({ ...data, saleReview: 'SUSPENDED' });
+    if (isSuspended(error)) void productionPatched(queryClient, productionId, (detail) => ({ ...detail, saleReview: 'SUSPENDED' }));
   }
 
   const rules = usePolicyRules(productionId, {
     onSaved: (pending) => {
-      const { status, data, setData } = latestProduction.current;
-      if (status === 'ready') setData(afterSave(data, pending));
+      void productionPatched(queryClient, productionId, (detail) => afterSave(detail, pending));
       // 서버는 규칙을 저장하며 그 규칙이 쓰는 명단의 잠금 시각을 다시 정한다
-      lists.reload();
+      void queryClient.invalidateQueries({ queryKey: listsQuery.queryKey });
     },
     onSaveFailed: (error) => {
       noteRefusal(error);
@@ -111,7 +109,7 @@ export function LiveSalePolicy({ productionId }: { productionId: string }) {
               />
             </section>
           ) : null}
-          <EligibilityLists productionId={productionId} read={lists} rules={ruleValues} onFailed={noteSuspension} />
+          <EligibilityLists productionId={productionId} rules={ruleValues} onFailed={noteSuspension} />
           <BigScreenNotice
             title="규칙 편집과 시뮬레이션은 태블릿이나 데스크톱에서 합니다"
             body="새 규칙 저장·JSON 보기·판매 자격 명단 올리기도 큰 화면에서 합니다"
@@ -124,7 +122,7 @@ export function LiveSalePolicy({ productionId }: { productionId: string }) {
               productionId={productionId}
               editor={editor}
               rules={ruleValues}
-              lists={{ items: knownLists, isComplete: lists.status === 'ready' }}
+              lists={{ items: knownLists, isComplete: lists.isSuccess && !lists.isFetching }}
               reference={reference}
               block={block}
               blockId={BLOCK_ID}

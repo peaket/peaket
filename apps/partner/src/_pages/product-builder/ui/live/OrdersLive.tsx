@@ -1,6 +1,7 @@
 'use client';
 // SCR-023 [굿즈 주문 현황] 실제 API 판(openapi listPartnerMerchOrderStats). 개인정보 없는 집계만 본다.
 import { useState } from 'react';
+import { apiKey } from '@peaket/api-client/query/key';
 import { listMerchOrderStats, type MerchOrderStats } from '@/shared/api/partner-live';
 import { kstDate } from '@/shared/lib/kst';
 import { usePagedList } from '@/shared/lib/use-paged-list';
@@ -25,7 +26,7 @@ export function LiveOrdersSection() {
   const [productionId, setProductionId] = useState('');
   const productionsRead = useAllProductions();
   const { list, reload, readMore } = usePagedList<MerchOrderStats['items'][number], MerchOrderStats>({
-    key: `${period}|${productionId}`,
+    queryKey: apiKey('/v1/partner/merch-order-stats', { query: { period, linkedProductionId: productionId } }),
     start: () => {
       const filter = { ...recentRange(Number(period)), ...(productionId ? { linkedProductionId: productionId } : {}) };
       return (cursor, signal) => listMerchOrderStats({ ...filter, ...(cursor ? { cursor } : {}), limit: 100 }, signal);

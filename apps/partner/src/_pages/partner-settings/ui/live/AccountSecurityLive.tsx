@@ -5,16 +5,16 @@
 // - 복구 코드와 인증 앱 비밀 키는 이 부품 상태에만 두고 창을 닫으면 지운다.
 import dynamic from 'next/dynamic';
 import { useEffect, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   beginPartnerTotpEnrollment,
   deletePartnerAuthSession,
-  getPartnerAuthSecuritySettings,
-  getPartnerAuthSessions,
   recreatePartnerRecoveryCodes,
 } from '@/shared/api/partner-live';
 import { isProblem } from '@/shared/api/problem';
+import { signedInDevicesQuery, securitySettingsQuery } from '@/shared/api/queries/account';
 import { PASSWORD_HINT } from '@/shared/lib/password-rules';
-import { ErrorCard, LoadingCard, useAsync, useLastData } from '@/shared/ui/Async';
+import { ErrorCard, LoadingCard } from '@/shared/ui/Async';
 import { accountSecurityView, deviceRowActions, deviceSessionsView } from '../../model/account-live';
 import { SecurityRow } from '../SecurityRow';
 import { PasskeyRow } from './PasskeyRow';
@@ -32,12 +32,13 @@ type OpenDialog =
   | { kind: 'device-reauth'; sessionId: string };
 
 export function AccountSecurityLive() {
-  const summary = useAsync('account-security', (signal) => getPartnerAuthSecuritySettings(signal));
-  const sessions = useAsync('account-sessions', (signal) => getPartnerAuthSessions(signal));
-  // 요약을 다시 읽는 동안에도 줄을 그대로 둔다
-  const settings = useLastData(summary);
-  const view = settings && accountSecurityView(settings);
-  const devices = sessions.status === 'ready' ? deviceSessionsView(sessions.data, Date.now()) : [];
+  const queryClient = useQueryClient();
+  // 다시 읽는 동안과 다시 읽지 못했을 때에도 줄을 그대로 둔다
+  const summary = useQuery(securitySettingsQuery);
+  const sessions = useQuery(signedInDevicesQuery);
+  const view = summary.data ? accountSecurityView(summary.data) : null;
+  const devices = sessions.data ? deviceSessionsView(sessions.data, Date.now()) : [];
+  const rereadDevices = () => void queryClient.invalidateQueries({ queryKey: signedInDevicesQuery.queryKey });
   const [dialog, setDialog] = useState<OpenDialog | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[]>([]);
   const close = () => setDialog(null);
@@ -52,7 +53,7 @@ export function AccountSecurityLive() {
   function showNewCodes(codes: string[]) {
     close();
     setRecoveryCodes(codes);
-    summary.reload();
+    void queryClient.invalidateQueries({ queryKey: securitySettingsQuery.queryKey });
   }
 
   async function endDevice(sessionId: string, reauthToken: string) {
@@ -63,7 +64,7 @@ export function AccountSecurityLive() {
       if (!(isProblem(e) && e.status === 404 && e.type === 'session-not-found')) throw e;
     }
     close();
-    sessions.reload();
+    rereadDevices();
   }
 
   return (
@@ -72,8 +73,8 @@ export function AccountSecurityLive() {
         <h2 className="t-lg" id="h-sec-live" style={{ paddingBottom: 14 }}>
           보안
         </h2>
-        {summary.status === 'loading' && !view ? <LoadingCard label="보안 설정을 불러오는 중입니다" /> : null}
-        {summary.status === 'error' ? <ErrorCard error={summary.error} onRetry={summary.reload} fallback="보안 설정을 불러오지 못했습니다" /> : null}
+        {summary.isPending ? <LoadingCard label="보안 설정을 불러오는 중입니다" /> : null}
+        {summary.isError ? <ErrorCard error={summary.error} onRetry={() => void summary.refetch()} fallback="보안 설정을 불러오지 못했습니다" /> : null}
         {view ? (
           <>
             <SecurityRow
@@ -97,7 +98,7 @@ export function AccountSecurityLive() {
               <p className="t-sm">{view.totpText}</p>
               <p className="t-xs muted">로그인할 때마다 인증 앱의 6자리 코드를 씁니다</p>
             </SecurityRow>
-            <PasskeyRow knownCount={passkeyCount} onChanged={summary.reload} />
+            <PasskeyRow knownCount={passkeyCount} />
             <SecurityRow
               title="복구 코드"
               action={
@@ -120,9 +121,9 @@ export function AccountSecurityLive() {
           </h2>
           <span className="t-sm muted">최대 {view?.sessionLimit ?? 2}대</span>
         </div>
-        {sessions.status === 'loading' ? <LoadingCard label="로그인 기기를 불러오는 중입니다" /> : null}
-        {sessions.status === 'error' ? <ErrorCard error={sessions.error} onRetry={sessions.reload} fallback="로그인 기기를 불러오지 못했습니다" /> : null}
-        {sessions.status === 'ready' && devices.length === 0 ? <p className="t-sm muted">지금 로그인한 기기만 있습니다</p> : null}
+        {sessions.isPending ? <LoadingCard label="로그인 기기를 불러오는 중입니다" /> : null}
+        {sessions.isError ? <ErrorCard error={sessions.error} onRetry={() => void sessions.refetch()} fallback="로그인 기기를 불러오지 못했습니다" /> : null}
+        {sessions.isSuccess && devices.length === 0 ? <p className="t-sm muted">지금 로그인한 기기만 있습니다</p> : null}
         {devices.map((d) => {
           const { canLogout, canEndOtherLogins } = deviceRowActions(d);
           const askEnd = () => setDialog({ kind: 'device-reauth', sessionId: d.sessionId });
@@ -152,7 +153,7 @@ export function AccountSecurityLive() {
           onClose={close}
           onChanged={() => {
             close();
-            sessions.reload();
+            rereadDevices();
           }}
         />
       ) : null}

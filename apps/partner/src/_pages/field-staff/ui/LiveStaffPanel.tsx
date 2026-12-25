@@ -4,7 +4,10 @@
 // - 초대: POST /v1/partner/events/{eventId}/staff-invitations (1~200명, gate_staff·gate_lead)
 // - 재발송: POST /v1/partner/staff/{assignmentId}/invitation, 해제: DELETE /v1/partner/staff/{assignmentId}
 // 미리보기(?state=)에서는 기존 목업 StaffPanel을 그대로 쓰고, 이 부품은 실제 경로에서만 쓴다.
-import { useCallback, useEffect, useState } from 'react';
+import { useState } from 'react';
+import { FRESHNESS } from '@peaket/api-client/query';
+import { apiKey } from '@peaket/api-client/query/key';
+import { queryOptions, useQuery, useQueryClient } from '@tanstack/react-query';
 import { OPERATIONS, partnerApi } from '@/shared/api';
 import { isAnswerLost, problemMessage } from '@/shared/api/problem';
 import { ConfirmDialog } from '@/shared/ui/ConfirmDialog';
@@ -12,7 +15,24 @@ import { invitationInputOf, staffRowsOf, type StaffRole, type StaffRow } from '.
 
 const revokeTargetOf = (row: StaffRow): string => row.nickname ?? '수락 전 초대';
 
-type Load = { kind: 'loading' } | { kind: 'ready'; rows: StaffRow[] } | { kind: 'error'; text: string };
+/** 배정 명단 전체. 초대·해제를 이 상태로 정하고 닉네임이 들어, 열 때마다 새로 읽고 떠나면 버린다 */
+const staffQuery = (eventId: string) =>
+  queryOptions({
+    queryKey: apiKey('/v1/partner/events/{eventId}/staff', { params: { eventId } }),
+    queryFn: async ({ signal }) => {
+      const items: unknown[] = [];
+      let cursor: string | null = null;
+      // 한 쪽은 100명이다. 끝까지 읽어 명단이 잘린 것을 전부로 보이지 않는다
+      do {
+        const r: { items: unknown[]; nextCursor?: string | null } = await partnerApi().request(OPERATIONS.listPartnerEventStaff, { params: { eventId }, query: { limit: 100, ...(cursor ? { cursor } : {}) }, signal });
+        items.push(...r.items);
+        cursor = r.nextCursor && r.nextCursor !== cursor ? r.nextCursor : null;
+      } while (cursor);
+      return { items };
+    },
+    select: staffRowsOf,
+    ...FRESHNESS.decision,
+  });
 
 const STATUS_BADGE: Record<string, string> = {
   '초대 중': 'badge badge-warning',
@@ -27,7 +47,10 @@ function Badge({ status }: { status: string }) {
 }
 
 export function LiveStaffPanel({ eventId }: { eventId: string }) {
-  const [load, setLoad] = useState<Load>({ kind: 'loading' });
+  const queryClient = useQueryClient();
+  const { queryKey } = staffQuery(eventId);
+  const staff = useQuery(staffQuery(eventId));
+  const loadRows = () => queryClient.invalidateQueries({ queryKey });
   const [emails, setEmails] = useState('');
   const [role, setRole] = useState<StaffRole>('gate_staff');
   const [inviteErrors, setInviteErrors] = useState<{ line: number; input: string; reason: string }[]>([]);
@@ -35,27 +58,6 @@ export function LiveStaffPanel({ eventId }: { eventId: string }) {
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
 
   const [revoking, setRevoking] = useState<StaffRow | null>(null);
-
-  const loadRows = useCallback(async (): Promise<void> => {
-    setLoad({ kind: 'loading' });
-    try {
-      const items: unknown[] = [];
-      let cursor: string | null = null;
-      // 한 쪽은 100명이다. 끝까지 읽어 명단이 잘린 것을 전부로 보이지 않는다
-      do {
-        const r: { items: unknown[]; nextCursor?: string | null } = await partnerApi().request(OPERATIONS.listPartnerEventStaff, { params: { eventId }, query: { limit: 100, ...(cursor ? { cursor } : {}) } });
-        items.push(...r.items);
-        cursor = r.nextCursor && r.nextCursor !== cursor ? r.nextCursor : null;
-      } while (cursor);
-      setLoad({ kind: 'ready', rows: staffRowsOf({ items }) });
-    } catch (e) {
-      setLoad({ kind: 'error', text: problemMessage(e, '명단을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요') });
-    }
-  }, [eventId]);
-
-  useEffect(() => {
-    void loadRows();
-  }, [loadRows]);
 
   async function invite(): Promise<void> {
     const input = invitationInputOf(emails, role);
@@ -108,7 +110,7 @@ export function LiveStaffPanel({ eventId }: { eventId: string }) {
     }
   }
 
-  const rows = load.kind === 'ready' ? load.rows : [];
+  const rows = staff.data ?? [];
 
   return (
     <div className="col" style={{ gap: 16 }}>
@@ -182,17 +184,18 @@ export function LiveStaffPanel({ eventId }: { eventId: string }) {
           <h3 className="t-md fw-b" id="ros-h">
             배정 명단
           </h3>
-          <button className="btn btn-outline btn-sm" type="button" onClick={() => void loadRows()} disabled={busy !== null}>
+          <button className="btn btn-outline btn-sm" type="button" onClick={() => void loadRows()} disabled={busy !== null || staff.isFetching} aria-busy={staff.isFetching}>
             <i className="ic ic-refresh" aria-hidden="true" /> 새로 고침
           </button>
         </div>
-        {load.kind === 'loading' ? <p className="t-sm muted">불러오는 중…</p> : null}
-        {load.kind === 'error' ? (
+        {staff.isPending ? <p className="t-sm muted">불러오는 중…</p> : null}
+        {staff.isError ? (
           <p className="t-sm" role="alert">
-            {load.text}
+            {problemMessage(staff.error, '명단을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요')}
+            {rows.length > 0 ? ' 아래는 앞서 불러온 명단입니다.' : null}
           </p>
         ) : null}
-        {load.kind === 'ready' && rows.length === 0 ? <p className="t-sm muted">배정된 현장 스태프가 없습니다.</p> : null}
+        {staff.isSuccess && rows.length === 0 ? <p className="t-sm muted">배정된 현장 스태프가 없습니다.</p> : null}
         {rows.length > 0 ? (
           <>
             <div className="table-wrap table-scroll max-md:hidden">

@@ -39,7 +39,7 @@ test('SCR-037 실제 경로는 목업 회차·목업 값을 쓰지 않는다', (
 
 test('SCR-037 ①⑦ 실제 화면이 gate-status·flags와 회차 UUID를 잇는다', () => {
   const live = read(liveUrl);
-  assert.match(live, /getPartnerProduction/, '회차를 실제 공연에서 받는다');
+  assert.match(live, /useProductionDetail\(productionId\)/, '회차를 실제 공연에서 받는다');
   assert.match(live, /opsRoundsOf/);
   assert.match(live, /value=\{selected\.eventId\}/, '회차 select 값이 eventId(UUID)다');
   assert.match(live, /<LiveStaffPanel eventId=\{selected\.eventId\}/, '스태프 명단도 고른 회차로 부른다');
@@ -55,14 +55,12 @@ test('SCR-037 ①⑦ 실제 화면이 gate-status·flags와 회차 UUID를 잇�
   assert.match(ops, /role="alert"/);
 
   const hooks = read(hooksUrl);
-  assert.match(hooks, /getPartnerEventGateStatus/, '현황은 gate-status에서 읽는다');
+  assert.match(hooks, /gateStatusQuery\(eventId\)/, '현황은 gate-status에서 읽는다');
   assert.match(hooks, /listPartnerEventFlags/, '이상 표시는 flags에서 읽는다');
-  assert.match(hooks, /OPS_FLAGS_INTERVAL_MS/);
-  assert.match(hooks, /createOpsStatusPoller/);
-  assert.match(hooks, /visibilitychange/, '탭 숨김·복귀를 듣는다');
-  assert.match(hooks, /poller\.stop\(\)/, '언마운트하면 멈춘다');
-  assert.match(hooks, /poller\.start\(\)/);
-  assert.match(hooks, /cursor\.current/, '더 보기는 커서를 넘긴다');
+  // 주기·숨긴 탭·떠나면 멈춤은 poll-queries.test.mjs가 화면을 열어 본다
+  assert.match(hooks, /refetchInterval: opsFlagsPoll/);
+  assert.match(hooks, /refetchInterval: opsStatusPoll\(isVisible\)/);
+  assert.match(hooks, /cursor: pageParam/, '더 보기는 커서를 넘긴다');
   assert.match(hooks, /mergeFlagRows/, '이어 붙일 때 중복을 막는다');
 });
 

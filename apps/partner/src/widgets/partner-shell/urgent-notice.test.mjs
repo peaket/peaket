@@ -11,6 +11,8 @@ import { consoleServer, inboxBadge, inboxPanel, LOGOUT, logoutButtons, NOTICES, 
 process.env.TZ = 'America/New_York';
 
 const MIN = 60_000;
+/** 1분 조회가 한 번 도는 시간. 주기에 ±20%를 흩으므로(docs/frontend.md §3.1.1) 늦어도 이때까지는 한 번, 더 일찍 돌아도 한 번이다 */
+const POLL = 72_000;
 const NOW = Date.parse('2026-12-22T15:35:00Z');
 const COUNT_PATH = '/v1/partner/notification-unread-count';
 const LIST_PATH = '/v1/partner/notifications';
@@ -72,6 +74,8 @@ const popupFramesSince = (s, from) => s.frames.slice(from).filter((f) => flat(f)
 async function openAt(t, server, over = {}) {
   t.mock.timers.enable({ apis: ['Date', 'setInterval', 'setTimeout'], now: NOW });
   const s = await openConsole(t, { server, ...over });
+  // 브라우저에서는 문서의 visibilitychange가 창까지 올라간다. 서버 값 캐시는 창에서 듣는다
+  document.addEventListener('visibilitychange', (e) => window.fire('visibilitychange', e));
   await s.until(() => server.count('GET', COUNT_PATH) >= 1, '첫 수 묻기');
   await s.settle();
   return {
@@ -126,7 +130,7 @@ for (const [n, email] of [['⑤', true], ['⑥', false]]) {
 for (const [n, what, answer] of [['⑦', 'null이면', { count: 1, capped: false, urgent: null }], ['⑧', '없으면(옛 서버)', { count: 1, capped: false }]]) {
   test(`UN-12 ${n} UN-18 urgent가 ${what} 팝업이 없고 배지는 그대로다`, async (t) => {
     const { s, pass } = await openAt(t, consoleServer({ [UNREAD]: ok(answer) }));
-    await pass(MIN);
+    await pass(POLL);
     assert.equal(modals(s).length, 0);
     assert.equal(inboxBadge(s), '1');
   });
@@ -135,17 +139,17 @@ for (const [n, what, answer] of [['⑦', 'null이면', { count: 1, capped: false
 test('UN-12 ⑨ 이미 열린 화면에도 다음 1분 조회에 새 공지가 오면 팝업이 뜨고, 조회가 실패해도 떠 있는 팝업은 남는다', async (t) => {
   const server = urgentServer([]);
   const { s, pass } = await openAt(t, server);
-  await pass(MIN);
+  await pass(POLL);
   assert.equal(popups(s).length, 0);
   server.add(urgentOf(1));
-  await pass(MIN);
+  await pass(POLL);
   await appears(s, '[발생] 결제 확정이');
   const answer = server.routes[UNREAD];
   server.routes[UNREAD] = status(503);
-  await pass(MIN);
+  await pass(POLL);
   popup(s);
   server.routes[UNREAD] = answer;
-  await pass(MIN);
+  await pass(POLL);
   popup(s);
   assert.deepEqual(server.writes(), []);
 });
@@ -171,7 +175,7 @@ for (const [n, what, close] of [
     await s.until(() => inboxBadge(s) === '', '배지가 사라짐');
     assert.deepEqual(server.writes(), [readOf(1)]);
     const closedFrom = s.frames.findIndex((f, i) => i >= from && !flat(f).some((x) => isModal(x)));
-    await pass(MIN);
+    await pass(POLL);
     assert.equal(popupFramesSince(s, closedFrom), 0, '닫은 팝업이 잠깐 다시 보였다');
     assert.deepEqual(server.writes(), [readOf(1)]);
   });
@@ -185,13 +189,13 @@ for (const [n, what, answer] of [['③', '500', status(500)], ['④', '연결 �
     await press(s, CONFIRM);
     const from = s.frames.length;
     await s.until(() => server.writes().includes(readOf(1)), '읽음 보내기');
-    for (let i = 0; i < 3; i += 1) await pass(MIN);
+    for (let i = 0; i < 3; i += 1) await pass(POLL);
     await s.show(false);
     await s.show(true);
     assert.equal(popupFramesSince(s, from - 1), 0, '닫은 공지가 다시 떴다');
     assert.equal(inboxBadge(s), '1', '읽지 못한 알림은 배지에 남는다');
     server.add(urgentOf(2, { phase: 'RESOLVED', title: '정상으로 돌아왔습니다' }));
-    await pass(MIN);
+    await pass(POLL);
     await appears(s, '[해결] 정상으로 돌아왔습니다');
   });
 }
@@ -214,7 +218,7 @@ test('UN-13 ⑦ 알림함이 이미 열려 있을 때 [알림함에서 보기]�
   await openInbox(s);
   await s.until(() => words(inboxPanel(s)).includes('아직 알림이 없습니다'), '빈 목록');
   server.add(urgentOf(1));
-  await pass(MIN);
+  await pass(POLL);
   await appears(s, '결제 확정이');
   await press(s, TO_INBOX);
   await s.until(() => words(inboxPanel(s)).includes('[발생] 결제 확정이'), '알림함의 공지');
@@ -227,7 +231,7 @@ test('UN-13 ⑧ 팝업이 떠 있는 사이 더 새로운 공지가 와도 읽�
   await appears(s, '첫 공지');
   server.add(urgentOf(2, { phase: 'ONGOING', title: '둘째 공지' }));
   for (let i = 0; i < 2; i += 1) {
-    await pass(MIN);
+    await pass(POLL);
     assert.ok(words(popup(s)).includes('첫 공지') && !words(popup(s)).includes('둘째 공지'), `읽던 글이 바뀌었다: ${words(popup(s))}`);
   }
   assert.equal(inboxBadge(s), '2');
@@ -238,7 +242,7 @@ test('UN-13 ⑧ 팝업이 떠 있는 사이 더 새로운 공지가 와도 읽�
   await press(s, CONFIRM);
   await s.until(() => server.writes().length === 2, '둘째 공지의 읽음');
   assert.deepEqual(server.writes(), [readOf(1), readOf(2)]);
-  await pass(MIN);
+  await pass(POLL);
   assert.equal(popups(s).length, 0);
 });
 
@@ -249,13 +253,13 @@ test('UN-13 ⑨ 팝업이 떠 있는 사이 다른 기기에서 읽어 urgent가
   await appears(s, '결제 확정이');
   notice.readAt = '2026-12-22T15:36:00.000Z';
   for (let i = 0; i < 2; i += 1) {
-    await pass(MIN);
+    await pass(POLL);
     assert.ok(words(popup(s)).includes('결제 확정이'));
   }
   assert.equal(inboxBadge(s), '');
   await press(s, CONFIRM);
   assert.equal(popups(s).length, 0);
-  await pass(MIN);
+  await pass(POLL);
   assert.equal(popups(s).length, 0);
   assert.deepEqual(server.writes(), [readOf(1)]);
 });
@@ -281,13 +285,13 @@ for (const [n, what, close] of [['①', '버튼', (s) => press(s, CONFIRM)], ['�
     await s.click(draftInput(s));
     await s.change(draftInput(s), '쓰던 글');
     server.add(urgentOf(1));
-    await pass(MIN);
+    await pass(POLL);
     await appears(s, '결제 확정이');
     assert.ok(holdsFocus(s, popup(s)), '초점이 팝업 안에 없다');
     assert.equal(draftInput(s).getAttribute('value'), '쓰던 글');
     // 다시 묻는 동안(1분마다 다시 그려도) 초점이 튀지 않는다
     const at = s.focused();
-    await pass(MIN);
+    await pass(POLL);
     assert.equal(s.focused(), at);
     await close(s);
     assert.equal(draftInput(s).getAttribute('value'), '쓰던 글');
@@ -318,7 +322,7 @@ for (const [n, what, first, how, goOn] of [
     await s.until(() => idleShown(s), '유휴 경고');
     if (!first) {
       server.add(urgentOf(1));
-      await pass(MIN);
+      await pass(POLL);
       assert.ok(idleShown(s));
     }
     assert.ok(words(topModal(s)).includes(IDLE), `맨 위가 유휴 경고가 아니다: ${words(topModal(s))}`);
@@ -340,7 +344,7 @@ test('UN-14 ⑤ 사람이 아무것도 하지 않은 동안 팝업이 떠도 유
   const touched = s.localStorage.getItem(TOUCHED_KEY);
   for (let i = 0; i < 30; i += 1) await pass(MIN);
   server.add(urgentOf(1));
-  await pass(MIN);
+  await pass(POLL);
   await appears(s, '결제 확정이');
   for (let i = 0; i < 26; i += 1) await pass(MIN);
   assert.ok(!idleShown(s));
@@ -358,7 +362,7 @@ test('UN-14 ⑥ 로그아웃을 보내는 동안에는 공지가 와도 뜨지 �
   // 수를 묻는 중에 로그아웃을 누른다. 그 답에 새 공지가 있다
   const late = held(server.routes[UNREAD]);
   server.routes[UNREAD] = late;
-  await pass(MIN);
+  await pass(POLL);
   server.add(urgentOf(1));
   const logout = held(status(500));
   server.routes[LOGOUT] = logout;

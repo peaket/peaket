@@ -48,7 +48,7 @@ test('SCR-026 실제 경로는 목업 상수·목업 공연을 쓰지 않는다'
 
 test('SCR-026 ②③④ 라이브 화면이 회차·집계 API, 1분 폴링, 오류·재시도를 잇는다', () => {
   const live = read(liveUrl);
-  assert.match(live, /getPartnerProduction/, '회차·판매 상태를 실제 API에서 받는다');
+  assert.match(live, /useProductionDetail\(productionId\)/, '회차·판매 상태를 실제 API에서 받는다');
   assert.match(live, /useLiveSnapshot/);
   assert.match(live, /freshnessOf/);
   assert.match(live, /roundsOf/);
@@ -62,11 +62,9 @@ test('SCR-026 ②③④ 라이브 화면이 회차·집계 API, 1분 폴링, 오
   assert.match(live, /다시 확인/);
 
   const hook = read(hookUrl);
-  assert.match(hook, /getPartnerLiveSnapshot/);
-  assert.match(hook, /visibilitychange/, '탭 숨김·복귀를 듣는다');
-  assert.match(hook, /poller\.setVisible/);
-  assert.match(hook, /poller\.stop\(\)/, '언마운트하면 멈춘다');
-  assert.match(hook, /poller\.start\(\)/);
+  // 주기·숨긴 탭·떠나면 멈춤은 live-queries.test.mjs가 화면을 열어 본다
+  assert.match(hook, /liveSnapshotQuery\(/);
+  assert.match(hook, /refetchInterval: livePollDelay\(isVisible\)/);
 
   // 화면은 사용자가 준 HTML을 넣지 않는다
   for (const url of [pageUrl, liveUrl, previewUrl]) assert.equal(/dangerouslySetInnerHTML|innerHTML/.test(read(url)), false);

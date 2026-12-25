@@ -3,8 +3,10 @@
 // 연 때의 판을 If-Match로 보낸다. 현장 책임자가 스캐너에서 먼저 바꿨으면(412) 지금 배치를 다시 읽어 보이고, 사람이 보고 다시 누르게 한다.
 // 답을 잃으면 다시 읽어 이미 바뀌었는지 본다.
 import { useState } from 'react';
-import { getPartnerEventGateStatus, putDevicePlacement } from '@/shared/api/partner-live';
+import { useQueryClient } from '@tanstack/react-query';
+import { putDevicePlacement } from '@/shared/api/partner-live';
 import { isAnswerLost, isPreconditionFailed } from '@/shared/api/problem';
+import { gateStatusQuery } from '@/shared/api/queries/events';
 import { useSending } from '@/shared/lib/use-sending';
 import { Modal } from '@/shared/ui/Modal';
 import { placementOf, type OpsPlacementView } from '../model/ops-view';
@@ -30,6 +32,7 @@ export function PlacementLive({ eventId, placement, gateZones, reentryAllowed, o
   const [mode, setMode] = useState<Mode>(placement.mode === '퇴장' && reentryAllowed ? 'OUT' : 'IN');
   const [error, setError] = useState<string | null>(null);
   const { isSending, send } = useSending();
+  const queryClient = useQueryClient();
 
   const isWanted = (p: OpsPlacementView): boolean => p.zone === zone && p.mode === (mode === 'OUT' ? '퇴장' : '입장');
   const done = () => onDone(`${placement.device}의 배치를 ${zone} · ${mode === 'OUT' ? '퇴장' : '입장'}으로 바꿨습니다. 다음 동기화 때 그 스캐너에 적용됩니다.`);
@@ -67,8 +70,11 @@ export function PlacementLive({ eventId, placement, gateZones, reentryAllowed, o
   }
 
   async function readCurrent(): Promise<OpsPlacementView | undefined> {
+    const query = gateStatusQuery(eventId);
     try {
-      return placementOf(await getPartnerEventGateStatus(eventId), placement.key);
+      // 주기 조회가 쓰기보다 먼저 떠났을 수 있다. 그 답을 받지 않게 끊고 묻는다
+      await queryClient.cancelQueries({ queryKey: query.queryKey });
+      return placementOf(await queryClient.fetchQuery(query), placement.key);
     } catch {
       return undefined;
     }

@@ -3,13 +3,12 @@
 // 한쪽이 실패해도 다른 쪽은 그리고, 실패한 것만 다시 읽는다(ADR-0520 결정 1).
 import { useRouter } from 'next/navigation';
 import { useMemo } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { problemMessage } from '@/shared/api/problem';
 import type { PartnerHomeQuery } from '@/shared/api/partner-live';
-import { useAsync } from '@/shared/ui/Async';
-import { takeFirstTodo } from '../model/first-requests';
-import { getPartnerTodoSummary } from '../model/home-request';
+import { asyncReadOf } from '@/shared/ui/Async';
 import { homeFiltersOf, homeHrefOf, homeQueryOf, homeRowsOf, todoCardsOf, type HomeFilterValues } from '../model/live';
-import { useProductionList, type ProductionList } from '../model/use-production-list';
+import { todoSummaryQuery, useProductionList, type ProductionList } from '../model/queries';
 import { HomeLiveView, type HomeViewMode } from './live-view';
 
 const queryOf = (filters: HomeFilterValues) => homeQueryOf(filters, new Date()) as PartnerHomeQuery;
@@ -28,8 +27,8 @@ export function LivePartnerHome({ qs }: { qs: string }) {
   const router = useRouter();
   const params = useMemo(() => new URLSearchParams(qs), [qs]);
   const filters = homeFiltersOf(params);
-  const { list, reload, readMore } = useProductionList(JSON.stringify(filters), () => queryOf(filters));
-  const todo = useAsync('todo-summary', (signal) => takeFirstTodo() ?? getPartnerTodoSummary(signal));
+  const { list, reload, readMore } = useProductionList(filters, () => queryOf(filters));
+  const todo = asyncReadOf(useQuery(todoSummaryQuery));
   const isReady = list.status === 'ready';
 
   return (

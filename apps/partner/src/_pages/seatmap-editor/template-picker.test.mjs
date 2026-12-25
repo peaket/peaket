@@ -1,6 +1,7 @@
 // 좌석맵 템플릿 고르기의 읽는 중·실패·0개·있음(SCR-022, d5 §6.5, ADR-0520 결정 1). 계획 FEAT-partner-event-truth-2026-12-23 ET-10.
 // 에디터가 여는 대화상자 부품을 그대로 연다. 에디터의 캔버스(Konva)는 이 도우미가 그리지 못한다.
 import assert from 'node:assert/strict';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { createElement } from 'react';
 import { test } from 'node:test';
 import { held, ok, open, status } from '../../shared/lib/render.test.harness.mjs';
@@ -16,7 +17,11 @@ const openPicker = (t, answer) =>
   open(t, {
     pathname: `/events/${PRODUCTION}/seatmap`,
     server: consoleServer({ [TEMPLATES]: answer }),
-    screen: async (load) => createElement('main', null, createElement((await load('_pages/seatmap-editor/ui/live/TemplatePicker.tsx')).TemplatePicker, { productionId: PRODUCTION, onClose() {}, onCreated() {} })),
+    screen: async (load) => {
+      const { partnerQueryClient } = await load('shared/api/query-client.ts');
+      const { TemplatePicker } = await load('_pages/seatmap-editor/ui/live/TemplatePicker.tsx');
+      return createElement(QueryClientProvider, { client: partnerQueryClient() }, createElement('main', null, createElement(TemplatePicker, { productionId: PRODUCTION, onClose() {}, onCreated() {} })));
+    },
   });
 
 test('ET-10 ① 읽는 중과 실패를 없다고 하지 않고, 까닭과 다시 읽기를 준다. 다시 읽으면 템플릿이 보인다', async (t) => {

@@ -2,7 +2,10 @@
 // 템플릿으로 시작(ADR-0066, ADR-0264 결정 1·17, d5 §6.5): 공개된 10종 카드에서 고르고 변형·목표 좌석 수를 정한다.
 // 만들기는 POST …/seatmap이고 서버가 구역 비율로 목표 수를 나눈다. 이미 좌석이 있으면 409면 지우고 다시 만들지 묻는다.
 import { useState } from 'react';
-import { ErrorCard, LoadingCard, useAsync } from '@/shared/ui/Async';
+import { FRESHNESS } from '@peaket/api-client/query';
+import { apiKey } from '@peaket/api-client/query/key';
+import { queryOptions, useQuery } from '@tanstack/react-query';
+import { asyncReadOf, ErrorCard, LoadingCard } from '@/shared/ui/Async';
 import { createSeatmapFromTemplate, getSeatmapTemplate, listSeatmapTemplates } from '../../model/seatmap-api';
 import { LiveDialog } from './LiveDialog';
 
@@ -32,6 +35,14 @@ interface Detail extends Summary {
   layout: unknown;
 }
 
+/** 공개된 템플릿은 모든 파트너에게 같다 */
+const templatesQuery = queryOptions({
+  queryKey: apiKey('/v1/partner/seatmap-templates'),
+  queryFn: async () => (await listSeatmapTemplates()) as { items?: Summary[] } | undefined ?? {},
+  select: ({ items }) => items ?? [],
+  ...FRESHNESS.publicContent,
+});
+
 const valueOf = (v: Variant): string | number | boolean => {
   if (v.kind === 'BOOLEAN') return v.defaultValue === true;
   if (v.kind === 'NUMBER') return typeof v.defaultValue === 'number' ? v.defaultValue : (v.min ?? 0);
@@ -39,7 +50,7 @@ const valueOf = (v: Variant): string | number | boolean => {
 };
 
 export function TemplatePicker({ productionId, onClose, onCreated }: { productionId: string; onClose: () => void; onCreated: (layout: unknown, etag: string | null) => void }) {
-  const templates = useAsync('seatmap-templates', async () => ((await listSeatmapTemplates()) as { items?: Summary[] })?.items ?? []);
+  const templates = asyncReadOf(useQuery(templatesQuery));
   const [detail, setDetail] = useState<Detail | null>(null);
   const [variant, setVariant] = useState<Record<string, unknown>>({});
   const [target, setTarget] = useState(0);

@@ -1,208 +1,53 @@
-// SCR-026 1분 주기 조회 운전자(d5 §6.9, docs/frontend.md §4.4.3, ADR-0091).
-// 가짜 타이머로 60초 시작·정지, 탭 숨김 정지·다시 보임 즉시 조회, 연타 방지, 실패 뒤 재시도와 이전 값 유지를 본다.
+// SCR-026 판매 현황 주기 조회의 규칙(d5 §6.9, docs/frontend.md §4.4.3, ADR-0091): 다음에 언제 묻는지와 '갱신 늦음'.
+// 화면이 정말 그때 묻는지, 숨기고 다시 볼 때, 실패 뒤 값 유지, 연타는 ../live-queries.test.mjs가 화면을 열어 본다.
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
 import { test } from 'node:test';
 
-register('../../../shared/lib/test-ts-resolve.mjs', import.meta.url);
-const { createLivePoller, freshnessOf, LIVE_POLL_INTERVAL_MS, LIVE_STALE_AFTER_MS } = await import('./live-poll.ts');
+register('../../../shared/lib/render.test.resolve.mjs', import.meta.url);
+const { livePollDelay, livePollErrorOf, freshnessOf, LIVE_HIDDEN_INTERVAL_MS, LIVE_POLL_INTERVAL_MS, LIVE_SPREAD_MS, LIVE_STALE_AFTER_MS } = await import('./live-poll.ts');
 
-const SNAPSHOT = {
-  asOf: '2026-10-25T11:22:00+09:00',
-  nextUpdateAt: '2026-10-25T11:23:00+09:00',
-  sold: 1204,
-  remaining: 1196,
-};
-
-/** setTimeout/clearTimeout만 흉내 내는 가짜 타이머. advance()가 때가 된 일을 지금 시각 순서로 실행한다 */
-function fakeTimers() {
-  let now = 0;
-  let nextId = 0;
-  const tasks = new Map();
-  return {
-    setTimeout(fn, ms) {
-      const id = ++nextId;
-      tasks.set(id, { at: now + ms, fn });
-      return id;
-    },
-    clearTimeout(handle) {
-      tasks.delete(handle);
-    },
-    advance(ms) {
-      now += ms;
-      let ran = true;
-      while (ran) {
-        ran = false;
-        for (const [id, task] of [...tasks]) {
-          if (task.at > now) continue;
-          tasks.delete(id);
-          task.fn();
-          ran = true;
-        }
-      }
-    },
-    get pending() {
-      return tasks.size;
-    },
-  };
-}
-
-/** fetch가 곧바로 끝나는 약속이라 마이크로태스크만 풀어 주면 된다 */
-async function flush() {
-  for (let i = 0; i < 30; i++) await Promise.resolve();
-}
-
-test('SCR-026 ④ 화면을 열면 바로 한 번, 60초마다 조회하고 멈추면 더 부르지 않는다', async () => {
-  const timers = fakeTimers();
-  const calls = [];
-  const poller = createLivePoller({
-    fetchSnapshot: async () => {
-      calls.push(1);
-      return SNAPSHOT;
-    },
-    onChange: () => {},
-    timers,
-    intervalMs: LIVE_POLL_INTERVAL_MS,
-  });
-
-  poller.start();
-  await flush();
-  assert.equal(calls.length, 1, 'start()는 바로 한 번 묻는다');
-  assert.deepEqual(poller.getState().snapshot, SNAPSHOT);
-
-  timers.advance(LIVE_POLL_INTERVAL_MS - 1);
-  await flush();
-  assert.equal(calls.length, 1, '60초가 되기 전에는 묻지 않는다');
-
-  timers.advance(1);
-  await flush();
-  assert.equal(calls.length, 2, '60초가 지나면 한 번 더 묻는다');
-
-  poller.stop();
-  assert.equal(timers.pending, 0, '멈추면 예약을 지운다');
-  timers.advance(LIVE_POLL_INTERVAL_MS * 3);
-  await flush();
-  assert.equal(calls.length, 2, '멈춘 뒤에는 부르지 않는다');
+const NOW = Date.parse('2026-10-25T02:22:20.000Z');
+/** 22:20에 받은 값. 다음 집계는 nextIn 뒤다 */
+const queryOf = (nextIn, over = {}) => ({
+  queryHash: 'q',
+  state: { status: 'success', error: null, errorUpdatedAt: 0, errorUpdateCount: 0, dataUpdateCount: 1, dataUpdatedAt: NOW, data: { nextUpdateAt: new Date(NOW + nextIn).toISOString() }, ...over },
 });
 
-test('SCR-026 ④ 탭을 숨기면 멈추고, 다시 보이면 바로 한 번 묻는다', async () => {
-  const timers = fakeTimers();
-  const calls = [];
-  const poller = createLivePoller({
-    fetchSnapshot: async () => {
-      calls.push(1);
-      return SNAPSHOT;
-    },
-    onChange: () => {},
-    timers,
-  });
-
-  poller.start();
-  await flush();
-  assert.equal(calls.length, 1);
-
-  poller.setVisible(false);
-  assert.equal(poller.getState().paused, true);
-  assert.equal(timers.pending, 0, '숨기면 예약을 지운다');
-  timers.advance(LIVE_POLL_INTERVAL_MS * 2);
-  await flush();
-  assert.equal(calls.length, 1, '숨긴 동안에는 묻지 않는다');
-
-  poller.setVisible(true);
-  await flush();
-  assert.equal(poller.getState().paused, false);
-  assert.equal(calls.length, 2, '다시 보이면 바로 한 번 묻는다');
-
-  timers.advance(LIVE_POLL_INTERVAL_MS);
-  await flush();
-  assert.equal(calls.length, 3, '다시 보인 뒤에는 60초 주기가 이어진다');
-
-  poller.stop();
+test('SCR-026 ④ 다음 집계 시각에 0~5초를 더한 때 묻는다', () => {
+  assert.equal(livePollDelay(true, 0)(queryOf(40_000)), 40_000);
+  assert.equal(livePollDelay(true, LIVE_SPREAD_MS)(queryOf(40_000)), 45_000);
+  const delay = livePollDelay(true)(queryOf(40_000));
+  assert.ok(delay >= 40_000 && delay <= 45_000, String(delay));
 });
 
-test('SCR-026 1분 갱신은 수동 새로고침과 겹쳐도 한 번만 보낸다(연타 방지)', async () => {
-  const timers = fakeTimers();
-  const calls = [];
-  let release;
-  const poller = createLivePoller({
-    fetchSnapshot: () => {
-      calls.push(1);
-      return new Promise((resolve) => {
-        release = resolve;
-      });
-    },
-    onChange: () => {},
-    timers,
-  });
-
-  poller.start();
-  assert.equal(calls.length, 1);
-  poller.refresh();
-  poller.refresh();
-  assert.equal(calls.length, 1, '조회 중에는 새 요청을 보내지 않는다');
-  assert.equal(poller.getState().fetching, true);
-
-  release(SNAPSHOT);
-  await flush();
-  assert.equal(poller.getState().fetching, false);
-
-  poller.refresh();
-  assert.equal(calls.length, 2, '앞 조회가 끝나면 수동 새로고침이 간다');
-  poller.stop();
+test('SCR-026 ④ 같은 값이면 언제 그려도 같은 간격이다. 그릴 때마다 타이머가 처음부터 다시 돌지 않는다', () => {
+  assert.equal(livePollDelay(true)(queryOf(40_000)), livePollDelay(true)(queryOf(40_000)));
 });
 
-test('SCR-026 ③ 5xx·네트워크 오류는 한 줄로 알리고 60초 뒤 다시 시도한다', async () => {
-  const timers = fakeTimers();
-  let calls = 0;
-  const poller = createLivePoller({
-    fetchSnapshot: async () => {
-      calls += 1;
-      if (calls === 1) throw Object.assign(new Error('down'), { status: 503 });
-      return SNAPSHOT;
-    },
-    onChange: () => {},
-    timers,
-  });
-
-  poller.start();
-  await flush();
-  assert.equal(poller.getState().snapshot, null, '첫 조회 실패면 값이 없다');
-  assert.equal(poller.getState().loading, false);
-  assert.equal(poller.getState().failures, 1);
-  assert.equal(poller.getState().error?.status, 503);
-  assert.match(poller.getState().error?.message ?? '', /서버가 응답하지 못했습니다/);
-
-  timers.advance(LIVE_POLL_INTERVAL_MS);
-  await flush();
-  assert.equal(calls, 2, '실패해도 다음 주기에 다시 묻는다');
-  assert.deepEqual(poller.getState().snapshot, SNAPSHOT);
-  assert.equal(poller.getState().failures, 0);
-  assert.equal(poller.getState().error, null);
-  poller.stop();
+test('SCR-026 ④ 이미 지났거나, 1분보다 멀거나, 읽을 수 없는 집계 시각은 믿지 않고 1분 뒤에 묻는다', () => {
+  for (const nextIn of [-1, 0, 60_001, 3_600_000]) assert.equal(livePollDelay(true, 0)(queryOf(nextIn)), LIVE_POLL_INTERVAL_MS, String(nextIn));
+  assert.equal(livePollDelay(true, 0)(queryOf(0, { data: { nextUpdateAt: '모름' } })), LIVE_POLL_INTERVAL_MS);
+  assert.equal(livePollDelay(true, 0)(queryOf(0, { data: undefined, dataUpdatedAt: 0 })), LIVE_POLL_INTERVAL_MS);
 });
 
-test('SCR-026 ③ 갱신이 실패해도 이전 값을 지우지 않는다', async () => {
-  const timers = fakeTimers();
-  let calls = 0;
-  const poller = createLivePoller({
-    fetchSnapshot: async () => {
-      calls += 1;
-      if (calls === 1) return SNAPSHOT;
-      throw new TypeError('Failed to fetch');
-    },
-    onChange: () => {},
-    timers,
-  });
+test('SCR-026 ③ 실패하면 1분 뒤에 묻고, 서버가 더 늦게 오라고 하면(Retry-After) 그보다 이르게 묻지 않는다', () => {
+  const failed = (retryAfter) => queryOf(10_000, { status: 'error', error: { status: 503, retryAfter }, errorUpdatedAt: NOW, errorUpdateCount: 1 });
+  assert.equal(livePollDelay(true, 0)(failed(null)), LIVE_POLL_INTERVAL_MS);
+  assert.equal(livePollDelay(true, 0)(failed('5')), LIVE_POLL_INTERVAL_MS);
+  const later = livePollDelay(true, 0)(failed('120'));
+  assert.ok(later >= 120_000 && later <= 144_000, String(later));
+});
 
-  poller.start();
-  await flush();
-  timers.advance(LIVE_POLL_INTERVAL_MS);
-  await flush();
+test('SCR-026 ④ 숨긴 탭은 5분마다 묻는다(ADR-0091)', () => {
+  assert.equal(livePollDelay(false, 0)(queryOf(40_000)), LIVE_HIDDEN_INTERVAL_MS);
+  assert.equal(LIVE_HIDDEN_INTERVAL_MS, 300_000);
+});
 
-  assert.deepEqual(poller.getState().snapshot, SNAPSHOT, '마지막 성공 값을 그대로 둔다');
-  assert.equal(poller.getState().failures, 1);
-  assert.match(poller.getState().error?.message ?? '', /서버에 연결하지 못했습니다/);
-  poller.stop();
+test('SCR-026 ③ 5xx와 연결 오류를 서버 원문 없이 한 줄로 바꾼다', () => {
+  assert.equal(livePollErrorOf({ status: 503, title: 'raw' }).status, 503);
+  assert.match(livePollErrorOf({ status: 503, title: 'raw' }).message, /서버가 응답하지 못했습니다/);
+  assert.match(livePollErrorOf(new TypeError('Failed to fetch')).message, /서버에 연결하지 못했습니다/);
 });
 
 test('SCR-026 ③ 두 번 잇달아 실패하거나 3분 넘게 지나면 갱신 늦음이다', () => {

@@ -1,8 +1,10 @@
 'use client';
 // 부가 상품을 연결할 공연과 회차. 읽는 중·실패·없음을 칸마다 다르게 보이고 그 칸만 다시 읽는다(ADR-0520 결정 1).
 // 이미 연결된 공연과 회차는 목록을 읽지 못해도 선택지로 남긴다. 회차는 하나뿐이어도 대신 고르지 않는다.
-import { listProductionEvents, type PartnerProductDetail } from '@/shared/api/partner-live';
-import { ErrorCard, useAsync } from '@/shared/ui/Async';
+import { useQuery } from '@tanstack/react-query';
+import type { PartnerProductDetail } from '@/shared/api/partner-live';
+import { productionQuery } from '@/shared/api/queries/productions';
+import { asyncReadOf, ErrorCard } from '@/shared/ui/Async';
 import { kstText } from '../../model/product-live';
 import { FieldError, FormSelect, invalidProps } from './product-fields';
 import { ProductionsReadState, useAllProductions } from './productions-read';
@@ -64,8 +66,8 @@ interface EventFieldProps {
 }
 
 function EventField({ productionId, value, savedEventId, error, onChange }: EventFieldProps) {
-  const read = useAsync(`events:${productionId}`, (signal) => (productionId ? listProductionEvents(productionId, signal) : Promise.resolve([])));
-  const events = read.status === 'ready' ? read.data : [];
+  const read = asyncReadOf(useQuery({ ...productionQuery(productionId), enabled: productionId !== '' }));
+  const events = read.data?.events ?? [];
   const isSavedMissing = savedEventId !== null && !events.some((e) => e.eventId === savedEventId);
   return (
     <div className="field">

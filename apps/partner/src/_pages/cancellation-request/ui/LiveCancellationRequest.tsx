@@ -10,10 +10,11 @@ import { ProgressBar } from '@peaket/ds/ProgressBar';
 import { Select } from '@peaket/ds/Select';
 import { TextArea } from '@peaket/ds/TextArea';
 import { TextField } from '@peaket/ds/TextField';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAdminGate } from '@/features/admin-only';
-import { getEventCancellation, newIdempotencyKey, requestEventCancellation, type PartnerEventCancellationStatus, type PartnerHomeEvent } from '@/shared/api/partner-live';
-import { isProblem, problemType } from '@/shared/api/problem';
-import { ErrorCard, useAsync } from '@/shared/ui/Async';
+import { newIdempotencyKey, requestEventCancellation, type PartnerHomeEvent } from '@/shared/api/partner-live';
+import { cancellationQuery } from '@/shared/api/queries/events';
+import { asyncReadOf, ErrorCard, RefreshError } from '@/shared/ui/Async';
 import { Modal } from '@/shared/ui/Modal';
 import { LiveEventFrame, useProductionDetail } from '@/widgets/event-context';
 import { errorOf, kstLocalToIso, kstText, startRoundOf, statusView, validateRequest, type FaultChoice, type RequestField } from '../model/live';
@@ -50,17 +51,6 @@ export function LiveCancellationRequest({ productionId, round }: LiveCancellatio
   );
 }
 
-/** 그 회차의 요청 상태. 요청이 없으면(404 not-found) null이다 */
-async function readStatus(eventId: string, signal: AbortSignal): Promise<PartnerEventCancellationStatus | null> {
-  if (!eventId) return null;
-  try {
-    return await getEventCancellation(eventId, signal);
-  } catch (e) {
-    if (isProblem(e) && problemType(e) === 'not-found') return null;
-    throw e;
-  }
-}
-
 interface CancellationRequestProps {
   events: readonly PartnerHomeEvent[];
   round?: string;
@@ -84,8 +74,11 @@ function CancellationRequest({ events, round }: CancellationRequestProps) {
   const rounds = useMemo(() => [...events].sort((a, b) => Date.parse(a.startsAt) - Date.parse(b.startsAt)), [events]);
   const selectedEventId = picked !== null && picked.round === round ? picked.eventId : startRoundOf(rounds, round);
   const current = rounds.find((r) => r.eventId === selectedEventId) ?? null;
-  // 회차를 바꾸면 앞 회차의 상태는 바로 사라지고 늦은 답은 버려진다(useAsync)
-  const statusRead = useAsync(`cancellation:${selectedEventId}`, (signal) => readStatus(selectedEventId, signal));
+  // 회차마다 질의가 달라, 회차를 바꾸면 앞 회차의 상태는 바로 사라지고 늦은 답은 버려진다
+  const queryClient = useQueryClient();
+  const statusQuery = cancellationQuery(selectedEventId);
+  const statusRead = asyncReadOf(useQuery({ ...statusQuery, enabled: current !== null }));
+  const rereadStatus = () => void queryClient.invalidateQueries({ queryKey: statusQuery.queryKey });
   const status = statusRead.data;
 
   const openConfirm = () => {
@@ -120,14 +113,14 @@ function CancellationRequest({ events, round }: CancellationRequestProps) {
       await requestEventCancellation(current.eventId, r.body, key);
       setConfirmOpen(false);
       setNotice({ tone: 'ok', text: '요청을 보냈습니다. PEAKET 운영자가 판정하면 상태가 바뀝니다.' });
-      statusRead.reload();
+      rereadStatus();
     } catch (e) {
       const mapped = errorOf(e as never);
       setConfirmOpen(false);
       noteRefusal(e);
       if (mapped.kind === 'date-invalid') setFieldError({ field: 'newStartsAt', message: mapped.text });
       setNotice({ tone: 'bad', text: mapped.text });
-      if (mapped.kind === 'active') statusRead.reload();
+      if (mapped.kind === 'active') rereadStatus();
     } finally {
       setBusy(false);
     }
@@ -242,11 +235,12 @@ function CancellationRequest({ events, round }: CancellationRequestProps) {
         </div>
       </section>
 
-      {statusRead.status === 'loading' ? <p className="t-sm muted">요청 상태를 불러오는 중…</p> : null}
+      {current !== null && statusRead.status === 'loading' ? <p className="t-sm muted">요청 상태를 불러오는 중…</p> : null}
       {statusRead.status === 'error' ? (
         <ErrorCard title="요청 상태를 불러오지 못했습니다" error={statusRead.error} onRetry={statusRead.reload} fallback="잠시 뒤 다시 불러와 주세요." />
       ) : null}
-      {statusRead.status === 'ready' && status === null ? <p className="t-sm muted">이 회차에는 아직 요청이 없습니다.</p> : null}
+      {current === null || (statusRead.status === 'ready' && status === null) ? <p className="t-sm muted">이 회차에는 아직 요청이 없습니다.</p> : null}
+      <RefreshError read={statusRead} title="요청 상태를 다시 불러오지 못했습니다" />
       {status && sv ? (
         <section className="card col gap-4 p-4 md:gap-[18px] md:p-6" aria-labelledby="cx-status-h">
           <div className="flex flex-col gap-3 md:flex-row md:flex-wrap md:items-start md:justify-between">

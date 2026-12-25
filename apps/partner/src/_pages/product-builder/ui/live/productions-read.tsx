@@ -1,17 +1,18 @@
 'use client';
 // 고르기 칸에 넣을 내 공연 전부. 상품 폼의 연결 공연과 주문 현황의 거르기가 함께 쓴다.
 import { useEffect } from 'react';
+import { apiKey } from '@peaket/api-client/query/key';
 import { listProductions, type ProductionOption } from '@/shared/api/partner-live';
 import { usePagedList } from '@/shared/lib/use-paged-list';
 import { ErrorCard } from '@/shared/ui/Async';
 
 export function useAllProductions() {
   const { list, reload, readMore } = usePagedList<ProductionOption, { items: ProductionOption[]; nextCursor: string | null }>({
-    key: 'productions',
+    queryKey: apiKey('/v1/partner/productions', { query: { limit: 100 } }),
     start: () => listProductions,
     idOf: (p) => p.productionId,
   });
-  const canReadOn = list.status === 'ready' && list.nextCursor !== null && list.more === 'idle';
+  const canReadOn = list.status === 'ready' && list.nextCursor !== null && list.more === 'idle' && !list.isRefreshing;
   // 고르기 칸에는 [ 더 보기 ]를 둘 자리가 없어 끝까지 저절로 잇는다
   useEffect(() => {
     if (canReadOn) readMore();

@@ -5,6 +5,9 @@ import { useState } from 'react';
 import { useAdminGate } from '@/features/admin-only';
 import { listMerchOrderItems, type Fulfillment, type MerchOrderItem, type MerchOrderItemPage } from '@/shared/api/partner-live';
 import { useAttemptKeys } from '@/shared/lib/use-attempt-keys';
+import { apiKey } from '@peaket/api-client/query/key';
+import { useQueryClient } from '@tanstack/react-query';
+import { merchOrdersChanged } from '@/shared/api/queries/merch';
 import { usePagedList } from '@/shared/lib/use-paged-list';
 import { EmptyCard, ErrorCard, LoadingCard } from '@/shared/ui/Async';
 import { BigScreenNotice } from '@/shared/ui/BigScreenNotice';
@@ -46,12 +49,20 @@ export function LiveShippingSection() {
   const [status, setStatus] = useState('');
   const [fulfillment, setFulfillment] = useState<'' | Fulfillment>('');
   const orders = usePagedList<MerchOrderItem, MerchOrderItemPage>({
-    key: `${status}|${fulfillment}`,
+    queryKey: apiKey('/v1/partner/merch-order-items', { query: { status, fulfillment } }),
     start: () => (cursor, signal) =>
       listMerchOrderItems({ ...(status ? { status: [status] } : {}), ...(fulfillment ? { fulfillment } : {}), ...(cursor ? { cursor } : {}), limit: 100 }, signal),
     idOf: (item) => item.itemId,
+    // 반품 기한과 판을 보고 처리하고, 받는 분의 가린 값이 든 목록이다
+    freshness: 'decision',
   });
-  const { list, refresh } = orders;
+  const queryClient = useQueryClient();
+  const { list } = orders;
+  /** 처리한 뒤 목록을 다시 읽고, 다른 화면의 집계도 다시 받게 한다 */
+  const refresh = () => {
+    merchOrdersChanged(queryClient);
+    return orders.refresh();
+  };
   const items = list.status === 'ready' ? list.items : [];
 
   /** 결과는 한 번에 하나만, 그 일을 한 자리에 보인다 */
