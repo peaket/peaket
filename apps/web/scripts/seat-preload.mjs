@@ -14,7 +14,7 @@ const ASSET = /^static\/[A-Za-z0-9._~/-]+\.(?:js|css)$/;
  * 첫 그림이 기다리는 늦은 묶음이 내보내는 이름(ADR-0475 결정 1). 차례는 좌석 화면이 부르는 차례다(src/_pages/seats/ui/SeatsLive.tsx).
  * 그 화면이 첫 그림 전에 기다리는 import()를 더하거나 빼면 여기도 고친다
  */
-const AWAITED_EXPORTS = ['openPurchaseSession', 'createBooking', 'browserApiClient', 'createBehaviorTracker', 'createSeatMap'];
+const AWAITED_EXPORTS = ['openPurchaseSession', 'createBooking', 'browserApiClient', 'createBehaviorTracker', 'startPurchasePresence', 'createSeatMap'];
 /** 첫 화면 JS가 늦은 묶음을 적는 꼴: Promise.all(["static/chunks/….js", …].map(…)) */
 const LATE_GROUP = /Promise\.all\(\[("static\/[^\]]+")\]\.map\(/g;
 /** 첫 화면 JS가 Worker를 적는 꼴: "static/chunks/turbopack-worker-….js",["static/chunks/….js", …] */

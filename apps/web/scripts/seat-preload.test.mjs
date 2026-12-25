@@ -40,8 +40,8 @@ test('SCR-008 좌석 경로를 매니페스트에서 찾지 못하면 빌드를 
 // ---------------------------------------------------------------------------------------------
 // 첫 그림까지 기다리는 늦은 묶음(ADR-0475 결정 1~3)
 
-/** 첫 그림이 기다리는 묶음이 내보내는 이름 → 고정 자료의 묶음(docs/frontend.md §5.1: 구매 세션 열기·예매 흐름·API 클라이언트·행동 요약·좌석맵 본체) */
-const AWAITED = { openPurchaseSession: 'purchase', createBooking: 'booking', browserApiClient: 'api', createBehaviorTracker: 'tracker', createSeatMap: 'seatmap' };
+/** 첫 그림이 기다리는 묶음이 내보내는 이름 → 고정 자료의 묶음(docs/frontend.md §5.1: 구매 세션 열기·예매 흐름·API 클라이언트·행동 요약·구매 세션 알림(ADR-0496)·좌석맵 본체) */
+const AWAITED = { openPurchaseSession: 'purchase', createBooking: 'booking', browserApiClient: 'api', createBehaviorTracker: 'tracker', startPurchasePresence: 'presence', createSeatMap: 'seatmap' };
 
 /**
  * 빌드 두 벌. file은 역할 → 파일 이름, v는 줄인 변수 둘, n은 모듈 번호에 더하는 값, api는 browserApiClient를 내보내는 꼴이다
@@ -55,7 +55,7 @@ const BUILDS = [
     api: (e) => `"browserApiClient",0,function(){return d()?${e}:null}`,
     file: {
       main: '2jyzo7gx24hvt', runtime: 'turbopack-32g9idqqcaa90', shell: '2iyr_ledbg31c', loaders: '30tvwufajcq4h', page: '1w1hk66bkf6w3',
-      purchase: '3wsc7ftagyq8a', booking: '0kiahxw6g9pi2', contract: '3zqom-8xn2w_e', http: '3z0sbwzr_oph0', api: '1knkz6lrbjqdb', tracker: '2k0m9vwtyjksp',
+      purchase: '3wsc7ftagyq8a', booking: '0kiahxw6g9pi2', contract: '3zqom-8xn2w_e', http: '3z0sbwzr_oph0', api: '1knkz6lrbjqdb', tracker: '2k0m9vwtyjksp', presence: '3n0j0b_k-wmer',
       seatmap: '0mf4u4rapf1nt', schema: '430gmcz-5hqxs', engine: '323fhdc1r6fpv', worker: 'turbopack-worker-3u9zil6-2a08n', workerMain: '2kp_vua0s0l3-', workerBoot: 'turbopack-29mhcjraq95f7',
       seatList: '2vcun9l5fbcuz', autoWish: '3wdpuha4dpan8', catalog: '1r7b-w4-rj6ld', catalogQuery: '1v2_d1xrt6sgx', navigation: '2dfb30-gvu6sg', checkout: '4192fnvi9voou', proofMain: '2bsfq4oqbkz1s', proofBoot: 'turbopack-34y9429x5y2ol',
     },
@@ -67,7 +67,7 @@ const BUILDS = [
     api: (e) => `"browserApiClient",()=>${e}.b`,
     file: {
       main: '0aa1b2c3d4e5f', runtime: 'turbopack-0zz9y8x7w6v5u', shell: '3m_-n1b2v3c4x', loaders: '1q-w2e3r4t5y_', page: '2z-x1c2v3b4n_',
-      purchase: '0p9o8i7u6y5t4', booking: '3l_k2j1h0g9f8', contract: '1-a_s2d3f4g5h', http: '2m3n4b5v6c7x8', api: '0q1w2e3r4t5y6', tracker: '3_7u8i9o0p1a2',
+      purchase: '0p9o8i7u6y5t4', booking: '3l_k2j1h0g9f8', contract: '1-a_s2d3f4g5h', http: '2m3n4b5v6c7x8', api: '0q1w2e3r4t5y6', tracker: '3_7u8i9o0p1a2', presence: '2p3r4s5n6c7e8',
       seatmap: '1s2d3f4g5h6j7', schema: '2k3l4z5x6c7v8', engine: '0b1n2m3q4w5e6', worker: 'turbopack-worker-0r1t2y3u4i5o6', workerMain: '3p4a5s6d7f8g9', workerBoot: 'turbopack-1h2j3k4l5z6x7',
       seatList: '2c3v4b5n6m7q8', autoWish: '0w1e2r3t4y5u6', catalog: '3i4o5p6a7s8d9', catalogQuery: '1f2g3h4j5k6l7', navigation: '2x3c4v5b6n7m8', checkout: '0e1r2t3y4u5i6', proofMain: '3o4p5a6s7d8f9', proofBoot: 'turbopack-1g2h3j4k5l6z7',
     },
@@ -75,7 +75,7 @@ const BUILDS = [
 ];
 
 /** 화면이 첫 그림까지 받는 늦은 파일의 역할. 좌석맵 본체와 Worker는 schema·engine을, 예매 흐름과 API 클라이언트는 contract·http를 함께 쓴다 */
-const AWAITED_ROLES = ['purchase', 'booking', 'contract', 'http', 'api', 'tracker', 'seatmap', 'schema', 'engine', 'worker', 'workerMain', 'workerBoot'];
+const AWAITED_ROLES = ['purchase', 'booking', 'contract', 'http', 'api', 'tracker', 'presence', 'seatmap', 'schema', 'engine', 'worker', 'workerMain', 'workerBoot'];
 /** 첫 그림이 기다리지 않는 묶음에만 있는 파일: 좌석 목록·자동 배정 양식·회차 요약·문서 이동(ADR-0475 결정 2) */
 const NOT_AWAITED_ROLES = ['seatList', 'autoWish', 'catalog', 'catalogQuery', 'navigation'];
 
@@ -86,6 +86,7 @@ const SEAT_GROUPS = {
   autoWish: [['autoWish'], 204991, 586628],
   seatList: [['seatList'], 617634, 903866],
   tracker: [['tracker'], 735336, 784984],
+  presence: [['presence'], 735338, 784986],
   purchase: [['purchase'], 690319, 983766],
   seatmap: [['seatmap', 'schema', 'engine'], 629718, 978521],
 };
@@ -122,7 +123,7 @@ function build(b, { drop = [], extra = [], workers = 1, content = {} } = {}) {
     loaders: chunk(...groups(SEAT_GROUPS)),
     // 첫 화면 본문: 늦은 이름을 쓰고(구조 분해·호출), Worker 원본 주소와 Worker를 적는다
     page: chunk(
-      `${id(942535)},${v}=>{"use strict";let o=async()=>{let{PurchaseKeyError:j,openPurchaseSession:M}=await ${v}.A(${id(690319)});let[{createBooking:R,readWish:L},O,{createBehaviorTracker:P,listenBehavior:B}]=await Promise.all([${v}.A(${id(560868)}),${v}.A(${id(19918)}),${v}.A(${id(735336)})]),N=O.browserApiClient(),{createSeatMap:Z}=await ${v}.A(${id(629718)})};${v}.A(${id(617634)}).then(e=>e.SeatList);${v}.A(${id(204991)}).then(e=>e.AutoWishForm);${v}.s(["SeatsLive",0,o],${id(942535)})}`,
+      `${id(942535)},${v}=>{"use strict";let o=async()=>{let{PurchaseKeyError:j,openPurchaseSession:M}=await ${v}.A(${id(690319)});let[{createBooking:R,readWish:L},O,{createBehaviorTracker:P,listenBehavior:B},{startPurchasePresence:V}]=await Promise.all([${v}.A(${id(560868)}),${v}.A(${id(19918)}),${v}.A(${id(735336)}),${v}.A(${id(735338)})]),N=O.browserApiClient(),{createSeatMap:Z}=await ${v}.A(${id(629718)})};${v}.A(${id(617634)}).then(e=>e.SeatList);${v}.A(${id(204991)}).then(e=>e.AutoWishForm);${v}.s(["SeatsLive",0,o],${id(942535)})}`,
       `${id(677643)},${v}=>{${v}.q("/_next/static/media/seatmap.worker.1fl7fa-8x8wrs.ts")}`,
       ...workerRefs.slice(0, workers),
     ),
@@ -133,6 +134,7 @@ function build(b, { drop = [], extra = [], workers = 1, content = {} } = {}) {
     booking: chunk(`${id(260762)},${v}=>{"use strict";var r=${v}.i(${id(57375)});${v}.s(["REHOLD_WAIT_MS",0,3e4,"autoFailureOf",0,E,"createBooking",0,function(e){let t=(0,r.f)(s,{input:{limit:e.limit}}).start();return t},"remainingMs",0,f],${id(260762)})}`),
     api: chunk(`${id(112064)},${v}=>{"use strict";let p=${v}.F;${v}.s([${b.api(w)},"ensureBrowserApi",0,p],${id(112064)})}`),
     tracker: chunk(`${id(784984)},${v}=>{"use strict";${v}.s(["createBehaviorTracker",0,function(e){let t=e(),n=0,r=Array(8).fill(0);return{summary:()=>r}},"listenBehavior",0,l],${id(784984)})}`),
+    presence: chunk(`${id(784986)},${v}=>{"use strict";${v}.s(["startPurchasePresence",0,function(e){return()=>e.stop()},"readSessionEnd",0,q],${id(784986)})}`),
     seatmap: chunk(`${id(978521)},${v}=>{"use strict";function n(e,t){return t?new URL(e,t).href:e}${v}.s(["createSeatMap",0,function(e){let r=(e={...e,layoutUrl:n(e.layoutUrl)}).canvas.width;return{mode:"worker",width:r}}],${id(978521)})}`),
     contract: chunk(`${id(803440)},${v}=>{"use strict";let a={getEvent:{operationId:"getEvent",method:"GET",path:"/v1/events/{eventId}"}};${v}.s(["OPERATIONS",0,a],${id(803440)})}`),
     http: chunk(`${id(563261)},${v}=>{"use strict";${v}.s(["K",0,d],${id(563261)})}`),
