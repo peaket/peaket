@@ -4,9 +4,9 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| A | 190 | 24 | 5 | 0 | 3 | 8 | 0 | 0 | 0 | 230 |
+| A | 211 | 0 | 5 | 0 | 4 | 10 | 0 | 0 | 0 | 230 |
 | B | 60 | 0 | 0 | 0 | 0 | 29 | 0 | 0 | 0 | 89 |
-| 합계 | 250 | 24 | 5 | 0 | 3 | 37 | 0 | 0 | 0 | 319 |
+| 합계 | 271 | 0 | 5 | 0 | 4 | 39 | 0 | 0 | 0 | 319 |
 
 ## docs/features/payment.md
 
@@ -55,7 +55,7 @@
 | P-T36 | ④ | 가상계좌 입금 대기 | ④ 티켓 VOIDED·키 폐기·좌석 PENDING, 재입금하면 새로 발권 … 의 첫 구현은 payment-svc·purchase-svc의 원장·사건·주문… | 자동 시험 | A | 시험: services/invariant-checker/test-int/invariants.int.test.ts, services/payment-svc/test-int/payment-deposit.int.test.t… |
 | P-T36 | ⑤ | 가상계좌 입금 대기 | ⑤ 입금 전 취소로 FAILED. 모든 경우에 이중 발권 0건. 첫 구현은 … 의 첫 구현은 payment-svc·purchase-svc의 원장·사건·주문… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-deposit.int.test.ts, services/payment-svc/test/deposit-reversal.test.ts 외 1곳 |
 | P-T37 | ① | 판매 종료 전후 주문 | ① 홀드·결제 시간 안이면 201·202와 CONFIRMED | 자동 시험 | A | 시험: services/purchase-svc/test-int/orders-e2e.int.test.ts, services/purchase-svc/test/create-order.test.ts |
-| P-T37 | ② | 판매 종료 전후 주문 | ② 지금 규칙대로 다시 시도 가능 | ID만 | A | 시험: services/purchase-svc/test-int/orders-e2e.int.test.ts, services/purchase-svc/test/create-order.test.ts 외 1곳 |
+| P-T37 | ② | 판매 종료 전후 주문 | ② 지금 규칙대로 다시 시도 가능 | 자동 시험 | A | 시험: services/purchase-svc/test/start-payment.test.ts |
 | P-T37 | ③ | 판매 종료 전후 주문 | ③ 410 `sale-ended`, 주문·과금 0건 | 자동 시험 | A | 시험: services/purchase-svc/test-int/orders-e2e.int.test.ts, services/purchase-svc/test/create-order.test.ts |
 | P-T38 | — | 결제창에서 돌아온 첫 요청 | 복귀 화면의 첫 요청에는 팬 쿠키가 실리지 않고, 응답은 정적 셸이다(서버는 결제 값을 읽거나 로그에 남기지 않는다). 쿠키가 필요한 결제 접수는 페이지… | 미검증 | A | 실제 결제창 · 실제 결제창(토스 이동 방식, 포트원 리디렉션 방식)에서 돌아온 첫 요청은 결제사 계정이 있어야 본다. 브라우저 확인은 시뮬레이터로만 했다 |
 | P-T39 | ① | 승인 뒤 발권 재시도와 발권 기한 | ① 결제 취소 0건, 재시도로 발권, 화면은 '결제 완료, 티켓 발급 중'이고 60초 넘으면 알림(`ISSUE_DELAYED`)과 SEV2 | 다른 단계 | A | PRF-170 · 발권 재시도·기한은 purchase-svc 실행기 몫이다(끝난 단계). (이름을 단 시험도 있다) |
@@ -81,9 +81,9 @@
 | P-T43 | ③ | 새 결제 진입 정지와 다시 열기 | ③ 예상 대기가 10초 아래로 1분 이어지면 열리고, 확인 호출은 나가지 않는다 … , PromQL의 `path="direct"`를 본다. … 의 예상 대기를… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-channel-limit.int.test.ts, services/payment-svc/test-int/payment-entry-pause-j… |
 | P-T43 | ④ | 새 결제 진입 정지와 다시 열기 | ④ 옛 판정자의 늦은 쓰기는 판 번호로 거절된다. 재시도 큐 건의 긴 확정 소요는 시작·해제 판정에 들어가지 않고, NFR-006 Degraded 측정에는… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-entry-pause-judge.int.test.ts |
 | P-T44 | ① | 결제 결과 롱 폴링의 시간 초과 순서(추천 적용 2026-10-28… | ① 3초에 확정으로 답한다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/payment-status-e2e.int.test.ts |
-| P-T44 | ② | 결제 결과 롱 폴링의 시간 초과 순서(추천 적용 2026-10-28… | ② 25초에 '확정 전' 상태로 답하고, 브라우저가 다시 물어 두 번째 응답에서 확정을 받는다 | ID만 | A | 시험: services/purchase-svc/test-int/payment-status-e2e.int.test.ts |
-| P-T44 | ③ | 결제 결과 롱 폴링의 시간 초과 순서(추천 적용 2026-10-28… | ③ 같은 식으로 이어 묻다가 확정을 받는다 | ID만 | A | 시험: services/purchase-svc/test-int/payment-status-e2e.int.test.ts |
-| P-T44 | ④ | 결제 결과 롱 폴링의 시간 초과 순서(추천 적용 2026-10-28… | ④ 게이트웨이가 27초에 504 Problem으로 끝내고 브라우저가 다시 묻는다. 모든 경우에 CloudFront가 한 조회를 원본에 다시 보낸 기록이… | ID만 | A | 시험: services/purchase-svc/test-int/payment-status-e2e.int.test.ts |
+| P-T44 | ② | 결제 결과 롱 폴링의 시간 초과 순서(추천 적용 2026-10-28… | ② 25초에 '확정 전' 상태로 답하고, 브라우저가 다시 물어 두 번째 응답에서 확정을 받는다 | 자동 시험 | A | 시험: services/purchase-svc/test/payment-status-waiters.test.ts |
+| P-T44 | ③ | 결제 결과 롱 폴링의 시간 초과 순서(추천 적용 2026-10-28… | ③ 같은 식으로 이어 묻다가 확정을 받는다 | 자동 시험 | A | 시험: services/purchase-svc/test/payment-status-waiters.test.ts |
+| P-T44 | ④ | 결제 결과 롱 폴링의 시간 초과 순서(추천 적용 2026-10-28… | ④ 게이트웨이가 27초에 504 Problem으로 끝내고 브라우저가 다시 묻는다. 모든 경우에 CloudFront가 한 조회를 원본에 다시 보낸 기록이… | 다른 단계 | A | 스테이징 배포 · 게이트웨이 27초 504와 재전송 0건은 실제 CloudFront 뒤에서 본다. 27초 값은 `deploy/gateways/test/route-contract.test.mjs`가 지킨다 |
 | P-T45 | ① | 주문·결제 멱등키의 범위·지문·처리 중·보관(추천 적용… | ① 두 번째도 같은 201과 같은 주문 ID | 자동 시험 | A | 시험: services/purchase-svc/test-int/order-writes.int.test.ts, services/purchase-svc/test-int/orders-e2e.int.test.ts 외 2곳 |
 | P-T45 | ② | 주문·결제 멱등키의 범위·지문·처리 중·보관(추천 적용… | ② 422 `idempotency-key-reused`, 새 주문 없음 | 자동 시험 | A | 시험: services/purchase-svc/test-int/order-writes.int.test.ts, services/purchase-svc/test-int/orders-e2e.int.test.ts 외 2곳 |
 | P-T45 | ③ | 주문·결제 멱등키의 범위·지문·처리 중·보관(추천 적용… | ③ 1초 [가정] 기다린 뒤 409 `idempotency-request-in-progress`와 `Retry-After`, 첫 접수가 끝난 뒤 다시 보내면… | 자동 시험 | A | 시험: services/purchase-svc/test-int/accept-e2e.int.test.ts, services/purchase-svc/test-int/order-accepts.int.test.ts 외 4곳 |
@@ -100,36 +100,36 @@
 | P-T48 | — | 인기 회차 결제 결과의 키 단위 동시 처리(추천 적용… | 결제 확정 p99 3초 안이다. 같은 주문의 사건은 순서대로 반영되고, 소비 지연(lag)이 늘기만 하지 않는다. 통과하지 못하면 결제 토픽을 주문 키 새… | 자동 시험 | A | 시험: services/purchase-svc/test/payment-result-handler.test.ts |
 | P-T49 | ① | 예매 제한의 주문 생성 집행(소유자 결정 2026-10-30… | ① 403 `booking-restricted`, 주문 행 0건, 두 좌석이 바로 풀려 다른 계정이 잡을 수 있다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/booking-restrictions.int.test.ts, services/purchase-svc/test-int/orders-e2e.int.test… |
 | P-T49 | ② | 예매 제한의 주문 생성 집행(소유자 결정 2026-10-30… | ② 홀드는 201, 주문은 다시 403 | 자동 시험 | A | 시험: services/payment-svc/test-int/purchase-path-e2e.int.test.ts |
-| P-T49 | ③ | 예매 제한의 주문 생성 집행(소유자 결정 2026-10-30… | ③ 받는다(막지 않는다) | ID만 | A | 시험: services/payment-svc/test-int/purchase-path-e2e.int.test.ts, services/purchase-svc/test-int/booking-restrictions.int… |
+| P-T49 | ③ | 예매 제한의 주문 생성 집행(소유자 결정 2026-10-30… | ③ 받는다(막지 않는다) | 자동 시험 | A | 시험: services/payment-svc/test-int/purchase-path-e2e.int.test.ts |
 | P-T49 | ④ | 예매 제한의 주문 생성 집행(소유자 결정 2026-10-30… | ④ 201 Order | 자동 시험 | A | 시험: services/purchase-svc/test-int/booking-restrictions.int.test.ts, services/purchase-svc/test-int/orders-e2e.int.test… |
 | P-T49 | ⑤ | 예매 제한의 주문 생성 집행(소유자 결정 2026-10-30… | ⑤ 10분 [가정] 안에 사본이 다시 서고 그 뒤 주문이 403이다 | 다른 단계 | A | GAT-310 · `SetBookingRestriction`을 받는 쪽이 생기는 GAT-310 뒤에 본다(시범 범위 표의 끝 문단) |
 | P-T49 | ⑥ | 예매 제한의 주문 생성 집행(소유자 결정 2026-10-30… | ⑥ `PERMISSION_DENIED` | 다른 단계 | A | GAT-310 · `SetBookingRestriction`을 받는 쪽이 생기는 GAT-310 뒤에 본다(시범 범위 표의 끝 문단) |
-| P-T50 | ① | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ① A·B의 승인 사건에 같은 `paymentMethodRef`와 6자리 `cardBin`이 실린다 … 과 원장·로그·사건의 0건)은… | ID만 | A | 시험: packages/contracts/test/generated-schemas.test.ts, services/payment-svc/test-int/payment-method-ref.int.test.ts 외 8곳 |
-| P-T50 | ② | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ② `paymentMethodRef`가 다르다 … 과 원장·로그·사건의 0건)은 `test-int/payment-method-ref.int.test.ts`가… | ID만 | A | 시험: packages/contracts/test/generated-schemas.test.ts, services/payment-svc/test-int/payment-method-ref.int.test.ts 외 8곳 |
-| P-T50 | ③ | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ③ 두 칸이 없다 … 과 원장·로그·사건의 0건)은 `test-int/payment-method-ref.int.test.ts`가 돈다. | ID만 | A | 시험: packages/contracts/test/generated-schemas.test.ts, services/payment-svc/test-int/payment-method-ref.int.test.ts 외 8곳 |
+| P-T50 | ① | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ① A·B의 승인 사건에 같은 `paymentMethodRef`와 6자리 `cardBin`이 실린다 … 과 원장·로그·사건의 0건)은… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-method-ref.int.test.ts |
+| P-T50 | ② | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ② `paymentMethodRef`가 다르다 … 과 원장·로그·사건의 0건)은 `test-int/payment-method-ref.int.test.ts`가… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-method-ref.int.test.ts |
+| P-T50 | ③ | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ③ 두 칸이 없다 … 과 원장·로그·사건의 0건)은 `test-int/payment-method-ref.int.test.ts`가 돈다. | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-method-ref.int.test.ts |
 | P-T50 | ④ | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ④ `cardBin`은 앞 6자리다. `issuer`가 빠지면 그 자리를 빈 글자로 두고 계산한 `paymentMethodRef`와 `cardBin`이 함께… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-method-ref.int.test.ts |
-| P-T50 | ⑤ | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ⑤ 취소 사건에 승인 때와 같은 두 값이 있다 … 는 취소 단계가 만든다. | ID만 | A | 시험: packages/contracts/test/generated-schemas.test.ts, services/payment-svc/test-int/payment-method-ref.int.test.ts 외 8곳 |
-| P-T50 | ⑥ | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ⑥ 조회 응답의 카드 정보로 같은 값이 나온다 … 과 원장·로그·사건의 0건)은 `test-int/payment-method-ref.int.test.ts`가… | ID만 | A | 시험: packages/contracts/test/generated-schemas.test.ts, services/payment-svc/test-int/payment-method-ref.int.test.ts 외 8곳 |
-| P-T50 | ⑦ | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ⑦ 보이는 자리 수가 기록과 다르면 스모크가 실패로 남고 계산식을 다시 본다. 결제 원장·로그·사건에 가린 번호와 카드 번호 원문이 0건이고, 분석 저장소… | ID만 | A | 시험: packages/contracts/test/generated-schemas.test.ts, services/payment-svc/test-int/payment-method-ref.int.test.ts 외 8곳 |
+| P-T50 | ⑤ | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ⑤ 취소 사건에 승인 때와 같은 두 값이 있다 … 는 취소 단계가 만든다. | 미검증 | A | 소유자 결정 · payment-svc가 환불의 취소 사건을 내지 않아 볼 사건이 없다(CLEANUP-money ⑤-1) |
+| P-T50 | ⑥ | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ⑥ 조회 응답의 카드 정보로 같은 값이 나온다 … 과 원장·로그·사건의 0건)은 `test-int/payment-method-ref.int.test.ts`가… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-method-ref.int.test.ts |
+| P-T50 | ⑦ | 결제 수단 연결값(추천 적용 2026-10-31, ADR-0171… | ⑦ 보이는 자리 수가 기록과 다르면 스모크가 실패로 남고 계산식을 다시 본다. 결제 원장·로그·사건에 가린 번호와 카드 번호 원문이 0건이고, 분석 저장소… | 다른 단계 | A | 결제사 시험 계정 · 토스가 가린 번호의 실물이 있어야 한다 |
 | P-T51 | ① | 결제 화면 행동 요약(추천 적용 2026-10-31, ADR-0171… | ① `BehaviorSignal`(screen `PAYMENT`, `journeyId`, pid, 회차) 1건이고 `netClass`·`asn`·기기 가명이… | 자동 시험 | A | 시험: services/purchase-svc/test/grpc-payment-checkout.test.ts, services/purchase-svc/test/start-payment.test.ts |
 | P-T51 | ② | 결제 화면 행동 요약(추천 적용 2026-10-31, ADR-0171… | ② 신호가 늘지 않는다 … 의 purchase-svc 몫은 PRF-191 시험이 보고, 소비 쪽 0건은 적재 작업자가 생길 때 본다(추천 적용… | 자동 시험 | A | 시험: services/purchase-svc/test/start-payment.test.ts |
 | P-T51 | ③ | 결제 화면 행동 요약(추천 적용 2026-10-31, ADR-0171… | ③ 결제 시도는 정상이고 신호가 0건이다 … 의 purchase-svc 몫은 PRF-191 시험이 보고, 소비 쪽 0건은 적재 작업자가 생길 때 본다(추천 적용… | 자동 시험 | A | 시험: services/purchase-svc/test/start-payment.test.ts |
-| P-T51 | ④ | 결제 화면 행동 요약(추천 적용 2026-10-31, ADR-0171… | ④ 응답은 정상이고 버린 신호가 `telemetry_dropped_total`로 세어진다 … 의 purchase-svc 몫은 PRF-191 시험이 보고, 소비… | 자동 시험 | A | 시험: services/purchase-svc/test/grpc-payment-checkout.test.ts, services/purchase-svc/test/start-payment.test.ts |
+| P-T51 | ④ | 결제 화면 행동 요약(추천 적용 2026-10-31, ADR-0171… | ④ 응답은 정상이고 버린 신호가 `telemetry_dropped_total`로 세어진다 … 의 purchase-svc 몫은 PRF-191 시험이 보고, 소비… | 자동 시험 | A | 시험: services/purchase-svc/test/grpc-payment-checkout.test.ts, services/purchase-svc/test/main-telemetry.test.ts 외 1곳 |
 | P-T51 | ⑤ | 결제 화면 행동 요약(추천 적용 2026-10-31, ADR-0171… | ⑤ 고른 결제사가 요약과 관계없이 §2.2 규칙대로다. `trust-reassess`의 원시 적재와 분석 저장소에 screen `PAYMENT` 신호가… | 자동 시험 | A | 시험: services/purchase-svc/test/start-payment.test.ts |
 | P-T52 | ① | 주문 생성 사건의 조사용 칸(추천 적용 2026-10-31… | ① 두 CREATED 사건의 `contactRef`가 같고, `journeyId`가 그 구매 세션 입장 토큰의 `jny`와 같다 | 자동 시험 | A | 시험: services/purchase-svc/test-int/orders-e2e.int.test.ts, services/purchase-svc/test/create-order.test.ts 외 1곳 |
-| P-T52 | ② | 주문 생성 사건의 조사용 칸(추천 적용 2026-10-31… | ② A 주문의 `contactRef`가 identity `account_contact_ref`의 B 휴대폰(PHONE) 값과 같다 | ID만 | A | 시험: services/purchase-svc/test-int/identity-grpc.int.test.ts, services/purchase-svc/test-int/orders-e2e.int.test.ts 외 5곳 |
-| P-T52 | ③ | 주문 생성 사건의 조사용 칸(추천 적용 2026-10-31… | ③ CREATED 밖의 주문 사건에는 두 칸이 없고, `PaymentEvent`에는 여정 ID가 없다. 조사 적재가 주문 ID로 결제 사건을 그 여정에 잇는다… | ID만 | A | 시험: services/purchase-svc/test-int/identity-grpc.int.test.ts, services/purchase-svc/test-int/orders-e2e.int.test.ts 외 5곳 |
-| P-T53 | ① | 승인 명령 접수(추천 적용 2026-11-09, BUILD_ORDER… | ①는 원장 1행·이력 첫 행 1행·승인 명령 1행이고 같은 답이다. | ID만 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts, services/payment-svc/test-int/payment-process.int.test.ts 외… |
-| P-T53 | ② | 승인 명령 접수(추천 적용 2026-11-09, BUILD_ORDER… | ②는 원장 1행·이력 첫 행 1행·승인 명령 1행이고 같은 답이다. | ID만 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts, services/payment-svc/test-int/payment-process.int.test.ts 외… |
-| P-T53 | ③ | 승인 명령 접수(추천 적용 2026-11-09, BUILD_ORDER… | ③은 `FAILED_PRECONDITION`과 SEV2 로그 한 줄이고 행이 바뀌지 않는다. | ID만 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts, services/payment-svc/test-int/payment-process.int.test.ts 외… |
-| P-T53 | ④ | 승인 명령 접수(추천 적용 2026-11-09, BUILD_ORDER… | ④는 `INVALID_ARGUMENT`이고 쓴 행이 없다. | ID만 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts, services/payment-svc/test-int/payment-process.int.test.ts 외… |
-| P-T53 | ⑤ | 승인 명령 접수(추천 적용 2026-11-09, BUILD_ORDER… | ⑤는 계약이 맞아 `IN_PROGRESS`를 받는다. 어떤 로그에도 결제 키·토큰이 없다. 코드 리뷰로 더한 것(추천 적용 2026-11-09… | ID만 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts, services/payment-svc/test-int/payment-process.int.test.ts 외… |
-| P-T54 | ① | 결제 결과 조회 서버(추천 적용 2026-11-09… | ①은 그 사건의 `event_key`·`event_seq`다. | ID만 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts, services/payment-svc/test-int/payment-process.int.test.ts 외… |
-| P-T54 | ② | 결제 결과 조회 서버(추천 적용 2026-11-09… | ②는 `RESOLVED`를 뺀 마지막 수출 사건이다. | ID만 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts, services/payment-svc/test-int/payment-process.int.test.ts 외… |
-| P-T54 | ③ | 결제 결과 조회 서버(추천 적용 2026-11-09… | ③은 두 칸이 비어 있다. | ID만 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts, services/payment-svc/test-int/payment-process.int.test.ts 외… |
-| P-T54 | ④ | 결제 결과 조회 서버(추천 적용 2026-11-09… | ④는 답에 없다. | ID만 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts, services/payment-svc/test-int/payment-process.int.test.ts 외… |
-| P-T54 | ⑤ | 결제 결과 조회 서버(추천 적용 2026-11-09… | ⑤는 100건이 되고 101건은 `INVALID_ARGUMENT`다. | ID만 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts, services/payment-svc/test-int/payment-process.int.test.ts 외… |
-| P-T54 | ⑥ | 결제 결과 조회 서버(추천 적용 2026-11-09… | ⑥은 `payment (order_id)` 유일 인덱스와 `payment_event` 기본 키를 쓴다. 표가 잠겨 읽지 못하면 문장 시간 한도 400ms… | ID만 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts, services/payment-svc/test-int/payment-process.int.test.ts 외… |
+| P-T52 | ② | 주문 생성 사건의 조사용 칸(추천 적용 2026-10-31… | ② A 주문의 `contactRef`가 identity `account_contact_ref`의 B 휴대폰(PHONE) 값과 같다 | 자동 시험 | A | 시험: services/identity-svc/test/investigation.test.ts |
+| P-T52 | ③ | 주문 생성 사건의 조사용 칸(추천 적용 2026-10-31… | ③ CREATED 밖의 주문 사건에는 두 칸이 없고, `PaymentEvent`에는 여정 ID가 없다. 조사 적재가 주문 ID로 결제 사건을 그 여정에 잇는다… | 자동 시험 | A | 시험: services/payment-svc/test-int/purchase-path-e2e.int.test.ts, services/purchase-svc/test/order-domain.test.ts |
+| P-T53 | ① | 승인 명령 접수(추천 적용 2026-11-09, BUILD_ORDER… | ①는 원장 1행·이력 첫 행 1행·승인 명령 1행이고 같은 답이다. | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts |
+| P-T53 | ② | 승인 명령 접수(추천 적용 2026-11-09, BUILD_ORDER… | ②는 원장 1행·이력 첫 행 1행·승인 명령 1행이고 같은 답이다. | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts |
+| P-T53 | ③ | 승인 명령 접수(추천 적용 2026-11-09, BUILD_ORDER… | ③은 `FAILED_PRECONDITION`과 SEV2 로그 한 줄이고 행이 바뀌지 않는다. | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts |
+| P-T53 | ④ | 승인 명령 접수(추천 적용 2026-11-09, BUILD_ORDER… | ④는 `INVALID_ARGUMENT`이고 쓴 행이 없다. | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts |
+| P-T53 | ⑤ | 승인 명령 접수(추천 적용 2026-11-09, BUILD_ORDER… | ⑤는 계약이 맞아 `IN_PROGRESS`를 받는다. 어떤 로그에도 결제 키·토큰이 없다. 코드 리뷰로 더한 것(추천 적용 2026-11-09… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts |
+| P-T54 | ① | 결제 결과 조회 서버(추천 적용 2026-11-09… | ①은 그 사건의 `event_key`·`event_seq`다. | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts |
+| P-T54 | ② | 결제 결과 조회 서버(추천 적용 2026-11-09… | ②는 `RESOLVED`를 뺀 마지막 수출 사건이다. | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts |
+| P-T54 | ③ | 결제 결과 조회 서버(추천 적용 2026-11-09… | ③은 두 칸이 비어 있다. | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts |
+| P-T54 | ④ | 결제 결과 조회 서버(추천 적용 2026-11-09… | ④는 답에 없다. | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts |
+| P-T54 | ⑤ | 결제 결과 조회 서버(추천 적용 2026-11-09… | ⑤는 100건이 되고 101건은 `INVALID_ARGUMENT`다. | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts |
+| P-T54 | ⑥ | 결제 결과 조회 서버(추천 적용 2026-11-09… | ⑥은 `payment (order_id)` 유일 인덱스와 `payment_event` 기본 키를 쓴다. 표가 잠겨 읽지 못하면 문장 시간 한도 400ms… | 자동 시험 | A | 시험: services/payment-svc/test-int/payment-grpc.int.test.ts |
 | P-T55 | ① | 탈퇴 참여자와 탈퇴 미룸 409(추천 적용, 2026-11-18… | ① A에 주문이 없거나 APPROVED·CONFIRMED·FAILED·EXPIRED·COMPENSATED·PARTIALLY_REFUNDED·REFUNDED… | 자동 시험 | A | 시험: services/purchase-svc/test-int/withdrawal-participant.int.test.ts, services/purchase-svc/test/process-account-withdr… |
 | P-T55 | ② | 탈퇴 참여자와 탈퇴 미룸 409(추천 적용, 2026-11-18… | ② A의 CREATED·AUTHENTICATED·ACCEPTED·RESERVED·UNKNOWN 주문은 상태마다 하나씩만 있어도 각각 `PENDING`·이유… | 자동 시험 | A | 시험: services/purchase-svc/test-int/withdrawal-participant.int.test.ts, services/purchase-svc/test/process-account-withdr… |
 | P-T55 | ③ | 탈퇴 참여자와 탈퇴 미룸 409(추천 적용, 2026-11-18… | ③ A의 AWAITING_DEPOSIT 주문마다 `CancelPayment`가 취소 ID `withdrawal-{주문 ID}`·금액 = 주문 금액·사유… | 자동 시험 | A | 시험: services/purchase-svc/test-int/withdrawal-participant.int.test.ts, services/purchase-svc/test/process-account-withdr… |
@@ -251,14 +251,14 @@
 | v5.0.0-2.1.2 | — | L2 | 여러 데이터 항목을 함께 볼 때의 논리적·문맥적 일관성을 검증하는 방법을 문서에 정의한다. | 자동 시험 | B | 시험: services/purchase-svc/test/seat-layout.test.ts |
 | v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | 다른 단계 | B | 결제 공통 후속 · 결제 공통 경로·게이트웨이의 기존 시험이 맡는다. BAT-050은 ticket-svc 발권·취소·월렛만 본다. (이름을 단 시험도 있다) |
 | v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/core-svc/test-int/f079-partner-result.int.test.ts, services/core-svc/test-int/seatmap-import.int.test.ts 외… |
-| v5.0.0-2.2.2 | — | L1 | 입력 검증을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 검증에 의존하지 않는다. | 자동 시험 | B | 시험: services/purchase-svc/test/auto-assign.test.ts, services/purchase-svc/test/hold-seats.test.ts 외 2곳 |
+| v5.0.0-2.2.2 | — | L1 | 입력 검증을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 검증에 의존하지 않는다. | 자동 시험 | B | 시험: services/payment-svc/test/settlement-payout-registration.test.ts, services/purchase-svc/test/auto-assign.test.ts 외… |
 | v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-checkout.int.test.ts, services/payment-svc/test-int/payment-confirm-runner.int… |
 | v5.0.0-2.3.1 | — | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/consumers.int.test.ts, services/purchase-svc/test-int/order-accepts.int.test.ts 외 26곳 |
 | v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | 자동 시험 | B | 시험: services/admission-ctrl/test/admission-leader.test.ts, services/admission-ctrl/test/aimd.test.ts 외 14곳 |
 | v5.0.0-2.3.3 | — | L2 | 업무 로직 수준의 트랜잭션으로 작업이 전부 성공하거나 이전의 올바른 상태로 되돌아가게 한다. | 자동 시험 | B | 시험: services/payment-svc/test-int/compensation-transfer.int.test.ts, services/payment-svc/test-int/payment-cancel-refund… |
 | v5.0.0-2.3.4 | — | L2 | 한정 수량 자원이 로직 조작으로 이중 예약되지 않도록 업무 수준 잠금을 쓴다. | 자동 시험 | B | 시험: packages/platform/test-int/idempotency.int.test.ts, packages/platform/test-int/template.int.test.ts 외 12곳 |
 | v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-call-guard.int.test.ts, services/payment-svc/test-int/payment-reconciliation.i… |
-| v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | 자동 시험 | B | 시험: services/purchase-svc/test/snapshot-http.test.ts |
+| v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | 자동 시험 | B | 시험: services/payment-svc/test/settlement-export.test.ts, services/purchase-svc/test/snapshot-http.test.ts |
 | v5.0.0-3.2.2 | — | L1 | HTML이 아니라 글로 보일 내용은 `textContent` 같은 안전한 렌더링 함수로 다룬다. | 자동 시험 | B | 시험: apps/web/src/_pages/checkout/model/checkout-seller-notice.test.mjs, apps/web/src/_pages/queue-verify/model/verify-fl… |
 | v5.0.0-3.3.1 | — | L1 | 쿠키에 `Secure`를 두고, `__Host-`를 쓰지 않으면 이름에 `__Secure-` 접두사를 붙인다. | 자동 시험 | B | 시험: apps/web/src/features/social-login/server/login-routes.test.mjs, apps/web/src/shared/i18n/locale-cookie.test.mjs |
 | v5.0.0-3.3.2 | — | L2 | 쿠키마다 목적에 맞는 `SameSite`를 둬 CSRF 같은 공격 노출을 줄인다. | 다른 단계 | B | 결제 공통 후속 · 결제 공통 경로·게이트웨이의 기존 시험이 맡는다. BAT-050은 ticket-svc 발권·취소·월렛만 본다. (이름을 단 시험도 있다) |
@@ -270,15 +270,15 @@
 | v5.0.0-3.4.4 | — | L2 | 모든 응답에 `X-Content-Type-Options: nosniff`를 둔다. | 다른 단계 | B | 결제 공통 후속 · 결제 공통 경로·게이트웨이의 기존 시험이 맡는다. BAT-050은 ticket-svc 발권·취소·월렛만 본다. |
 | v5.0.0-3.4.5 | — | L2 | 리퍼러 정책을 둬 URL 경로·쿼리 같은 기술적 민감 데이터가 `Referer` 헤더로 제3자 서비스에 새지 않게 한다. | 다른 단계 | B | 결제 공통 후속 · 결제 공통 경로·게이트웨이의 기존 시험이 맡는다. BAT-050은 ticket-svc 발권·취소·월렛만 본다. (이름을 단 시험도 있다) |
 | v5.0.0-3.4.6 | — | L2 | 모든 HTTP 응답에 CSP `frame-ancestors`를 둬 기본적으로 끼워 넣을 수 없게 하고, 필요한 자원만 끼워 넣기를… | 자동 시험 | B | 시험: apps/web/src/_app/security/page-headers.test.mjs |
-| v5.0.0-3.5.1 | — | L1 | CORS 사전 요청에 기대지 않는다면 민감 기능 요청이 애플리케이션에서 왔는지 확인한다(위조 방지 토큰, safelisted가 아닌 헤더 요구 등). | 자동 시험 | B | 시험: apps/web/scripts/local-fan-gateway.test.mjs, apps/web/src/features/social-login/server/login-routes.test.mjs 외 4곳 |
-| v5.0.0-3.5.2 | — | L1 | CORS 사전 요청에 기댄다면 사전 요청을 일으키지 않는 요청으로 그 기능을 부를 수 없게 한다(`Origin`·`Content-Type` 확인 등). | 다른 단계 | B | 결제 공통 후속 · 결제 공통 경로·게이트웨이의 기존 시험이 맡는다. BAT-050은 ticket-svc 발권·취소·월렛만 본다. |
+| v5.0.0-3.5.1 | — | L1 | CORS 사전 요청에 기대지 않는다면 민감 기능 요청이 애플리케이션에서 왔는지 확인한다(위조 방지 토큰, safelisted가 아닌 헤더 요구 등). | 자동 시험 | B | 시험: apps/web/scripts/local-fan-gateway.test.mjs, apps/web/src/features/social-login/server/login-routes.test.mjs 외 5곳 |
+| v5.0.0-3.5.2 | — | L1 | CORS 사전 요청에 기댄다면 사전 요청을 일으키지 않는 요청으로 그 기능을 부를 수 없게 한다(`Origin`·`Content-Type` 확인 등). | 다른 단계 | B | 결제 공통 후속 · 결제 공통 경로·게이트웨이의 기존 시험이 맡는다. BAT-050은 ticket-svc 발권·취소·월렛만 본다. (이름을 단 시험도 있다) |
 | v5.0.0-3.5.3 | — | L1 | 민감 기능은 GET·HEAD·OPTIONS 같은 안전 메서드가 아닌 POST·PUT·PATCH·DELETE 같은 메서드로 부르거나, `Sec-Fetch-*`… | 다른 단계 | B | 결제 공통 후속 · 결제 공통 경로·게이트웨이의 기존 시험이 맡는다. BAT-050은 ticket-svc 발권·취소·월렛만 본다. (이름을 단 시험도 있다) |
 | v5.0.0-3.5.4 | — | L2 | 서로 다른 애플리케이션을 다른 호스트 이름에 둬 동일 출처 정책의 제한을 쓴다. | 다른 단계 | B | 결제 공통 후속 · 결제 공통 경로·게이트웨이의 기존 시험이 맡는다. BAT-050은 ticket-svc 발권·취소·월렛만 본다. (이름을 단 시험도 있다) |
-| v5.0.0-3.5.5 | — | L2 | `postMessage`로 받은 메시지는 출처를 믿을 수 없거나 형식이 틀리면 버린다. | 자동 시험 | B | 시험: apps/web/src/features/identity-verify/flow.test.mjs |
-| v5.0.0-3.7.1 | — | L2 | 지원이 끝났거나 안전하지 않은 클라이언트 기술(플러그인, Flash 등)을 쓰지 않는다. | 다른 단계 | B | 결제 공통 후속 · 결제 공통 경로·게이트웨이의 기존 시험이 맡는다. BAT-050은 ticket-svc 발권·취소·월렛만 본다. |
+| v5.0.0-3.5.5 | — | L2 | `postMessage`로 받은 메시지는 출처를 믿을 수 없거나 형식이 틀리면 버린다. | 자동 시험 | B | 시험: apps/web/src/features/identity-verify/flow.test.mjs, apps/web/src/features/web-push/push-sw.test.mjs |
+| v5.0.0-3.7.1 | — | L2 | 지원이 끝났거나 안전하지 않은 클라이언트 기술(플러그인, Flash 등)을 쓰지 않는다. | 다른 단계 | B | 결제 공통 후속 · 결제 공통 경로·게이트웨이의 기존 시험이 맡는다. BAT-050은 ticket-svc 발권·취소·월렛만 본다. (이름을 단 시험도 있다) |
 | v5.0.0-3.7.2 | — | L2 | 애플리케이션이 통제하지 않는 다른 호스트로 자동 이동시킬 때는 허용 목록에 있는 곳으로만 보낸다. | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-checkout.int.test.ts, services/payment-svc/test-int/payment-merch-grpc.int.tes… |
 | v5.0.0-8.2.1 | — | L1 | 기능 접근을 명시적 권한이 있는 호출자로 제한한다. | 자동 시험 | B | 시험: services/identity-svc/test-int/admin-password-change.int.test.ts, services/identity-svc/test/admin-password-change.t… |
-| v5.0.0-8.2.2 | — | L1 | 데이터 접근을 그 데이터 항목에 명시적 권한이 있는 호출자로 제한해 IDOR·BOLA를 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/idempotency-rls.int.test.ts, services/core-svc/test-int/partner-home.int.test.ts 외 59곳 |
+| v5.0.0-8.2.2 | — | L1 | 데이터 접근을 그 데이터 항목에 명시적 권한이 있는 호출자로 제한해 IDOR·BOLA를 막는다. | 자동 시험 | B | 시험: services/core-svc/test-int/fraud-appeal-notice.int.test.ts, services/core-svc/test-int/idempotency-rls.int.test.ts… |
 | v5.0.0-8.2.3 | — | L2 | 필드 수준 접근을 그 필드에 명시적 권한이 있는 호출자로 제한해 BOPLA를 막는다. | 자동 시험 | B | 시험: services/payment-svc/test-int/compensation-transfer.int.test.ts, services/payment-svc/test-int/payment-checkout.int… |
 | v5.0.0-11.2.1 | — | L2 | 업계에서 검증된 암호 구현(라이브러리, 하드웨어 가속 구현)을 쓴다. | 자동 시험 | B | 시험: services/payment-svc/test/payment-method-ref.test.ts, services/payment-svc/test/settlement-toss-transport.test.ts |
 | v5.0.0-11.2.2 | — | L2 | 난수·인증 암호화·MAC·해시 알고리즘, 키 길이, 라운드, 암호와 운용 모드를 언제든 바꿀 수 있고 키·비밀번호 교체와 데이터 재암호화도 할 수 있게… | 자동 시험 | B | 시험: services/payment-svc/test/payment-kms-keys.test.ts |
@@ -286,30 +286,30 @@
 | v5.0.0-11.3.1 | — | L1 | ECB 같은 안전하지 않은 블록 모드와 PKCS#1 v1.5 같은 약한 패딩을 쓰지 않는다. | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-kms.int.test.ts, services/payment-svc/test/payment-kms-keys.test.ts 외 2곳 |
 | v5.0.0-11.3.2 | — | L1 | AES-GCM처럼 승인된 암호와 운용 모드만 쓴다. | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-deposit.int.test.ts, services/payment-svc/test/virtual-account-deposit.test.ts |
 | v5.0.0-11.3.3 | — | L2 | 암호화한 데이터를 인증 암호화(또는 승인된 암호와 MAC의 조합)로 무단 변경에서 보호한다. | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-deposit.int.test.ts, services/payment-svc/test-int/payment-kms.int.test.ts 외… |
-| v5.0.0-11.5.1 | — | L2 | 추측되면 안 되는 모든 난수와 문자열은 CSPRNG로 만들고 128비트 이상의 엔트로피를 갖는다(UUID는 이 조건을 만족하지 않는다). | 자동 시험 | B | 시험: services/payment-svc/test/pg-selection.test.ts, services/payment-svc/test/simulator-gateway.test.ts 외 2곳 |
+| v5.0.0-11.5.1 | — | L2 | 추측되면 안 되는 모든 난수와 문자열은 CSPRNG로 만들고 128비트 이상의 엔트로피를 갖는다(UUID는 이 조건을 만족하지 않는다). | 자동 시험 | B | 시험: apps/web/src/_app/security/source-rules.test.mjs, services/payment-svc/test/pg-selection.test.ts 외 3곳 |
 | v5.0.0-12.2.1 | — | L1 | 클라이언트와 외부에 노출된 HTTP 서비스 사이의 모든 연결에 TLS를 쓰고, 안전하지 않거나 암호화되지 않은 통신으로 돌아가지 않는다. | 다른 단계 | B | 결제 공통 후속 · payment-svc·플랫폼의 TLS·KMS 경로가 맡는다. BAT-050 범위 밖이다. |
 | v5.0.0-12.2.2 | — | L1 | 외부에 노출된 서비스는 공인 TLS 인증서를 쓴다. | 다른 단계 | B | 결제 공통 후속 · payment-svc·플랫폼의 TLS·KMS 경로가 맡는다. BAT-050 범위 밖이다. |
 | v5.0.0-12.3.1 | — | L2 | 애플리케이션에 들어오고 나가는 모든 연결(모니터링·관리 도구, 원격 접속, 미들웨어, DB, 파트너 시스템, 외부 API 등)에 TLS 같은 암호화 프로토콜을… | 자동 시험 | B | 시험: services/payment-svc/test/portone-config.test.ts, services/payment-svc/test/toss-config.test.ts |
-| v5.0.0-12.3.2 | — | L2 | TLS 클라이언트가 서버 인증서를 검증한 뒤 통신한다. | 다른 단계 | B | 결제 공통 후속 · payment-svc·플랫폼의 TLS·KMS 경로가 맡는다. BAT-050 범위 밖이다. |
+| v5.0.0-12.3.2 | — | L2 | TLS 클라이언트가 서버 인증서를 검증한 뒤 통신한다. | 다른 단계 | B | 결제 공통 후속 · payment-svc·플랫폼의 TLS·KMS 경로가 맡는다. BAT-050 범위 밖이다. (이름을 단 시험도 있다) |
 | v5.0.0-12.3.3 | — | L2 | 애플리케이션 안 내부 HTTP 서비스 사이의 모든 연결에 TLS 같은 전송 암호화를 쓰고, 안전하지 않거나 암호화되지 않은 통신으로 돌아가지 않는다. | 다른 단계 | B | 결제 공통 후속 · payment-svc·플랫폼의 TLS·KMS 경로가 맡는다. BAT-050 범위 밖이다. |
 | v5.0.0-12.3.4 | — | L2 | 내부 서비스 사이 TLS는 신뢰한 인증서를 쓰고, 내부 발급·자체 서명 인증서를 쓰면 받는 서비스가 지정한 내부 CA와 지정한 자체 서명 인증서만 신뢰하게 한다. | 다른 단계 | B | 결제 공통 후속 · payment-svc·플랫폼의 TLS·KMS 경로가 맡는다. BAT-050 범위 밖이다. |
-| v5.0.0-13.1.1 | — | L2 | 애플리케이션의 통신 필요(의존하는 외부 서비스, 사용자가 외부 위치를 줄 수 있는 경우 포함)를 모두 문서화한다. | 자동 시험 | B | 시험: services/purchase-svc/test/consumers.test.ts |
+| v5.0.0-13.1.1 | — | L2 | 애플리케이션의 통신 필요(의존하는 외부 서비스, 사용자가 외부 위치를 줄 수 있는 경우 포함)를 모두 문서화한다. | 자동 시험 | B | 시험: services/payment-svc/test/settlement-security-baseline.test.ts, services/purchase-svc/test/consumers.test.ts |
 | v5.0.0-13.2.1 | — | L2 | 표준 사용자 세션을 쓰지 않는 백엔드 구성 요소 사이 통신을 개별 서비스 계정·단기 토큰·인증서로 인증하고, 바뀌지 않는 비밀번호·API 키를 쓰지 않는다. | 자동 시험 | B | 시험: services/payment-svc/test-int/portone-gateway.int.test.ts, services/payment-svc/test-int/toss-gateway.int.test.ts 외… |
 | v5.0.0-13.2.2 | — | L2 | 백엔드 통신을 최소 권한 계정으로 한다. | 자동 시험 | B | 시험: services/payment-svc/test-int/app-role-grants.int.test.ts, services/payment-svc/test-int/maintenance-round.int.test… |
 | v5.0.0-13.2.3 | — | L2 | 서비스 인증에 기본 자격 증명을 쓰지 않는다. | 자동 시험 | B | 시험: services/payment-svc/test/portone-config.test.ts, services/payment-svc/test/toss-config.test.ts |
 | v5.0.0-13.2.4 | — | L2 | 애플리케이션이 통신할 수 있는 외부 자원의 허용 목록을 정의한다. | 자동 시험 | B | 시험: services/payment-svc/test/portone-config.test.ts, services/payment-svc/test/toss-config.test.ts |
 | v5.0.0-13.2.5 | — | L2 | 서버가 요청을 보내거나 자원을 불러올 수 있는 대상의 허용 목록을 설정한다. | 자동 시험 | B | 시험: services/payment-svc/test/portone-config.test.ts, services/payment-svc/test/toss-config.test.ts |
 | v5.0.0-13.3.1 | — | L2 | 키 보관소 같은 비밀 관리 도구로 백엔드 비밀을 안전하게 만들고 저장·접근 통제·폐기하며, 소스 코드와 빌드 산출물에 비밀을 넣지 않고, L3는 HSM 같은… | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-kms.int.test.ts, services/payment-svc/test-int/payment-process.int.test.ts 외… |
-| v5.0.0-13.3.2 | — | L2 | 비밀 자산 접근은 최소 권한 원칙을 따른다. | 자동 시험 | B | 시험: tools/ci/edge-flag-writer.test.mjs, tools/ci/platform-security.test.mjs |
-| v5.0.0-14.1.1 | — | L2 | 애플리케이션이 만들고 처리하는 민감 데이터를 Base64·JWT 본문처럼 인코딩만 된 것까지 모두 찾아, 따라야 할 데이터 보호·개인정보 법규와 표준을 반영한… | 다른 단계 | B | core-svc 판매 자격 후속 · core-svc 판매 자격 시험이 맡는다. BAT-050은 ticket-svc 발권만 본다. |
+| v5.0.0-13.3.2 | — | L2 | 비밀 자산 접근은 최소 권한 원칙을 따른다. | 자동 시험 | B | 시험: tools/ci/edge-flag-writer.test.mjs, tools/ci/f027t3-iac.test.mjs 외 2곳 |
+| v5.0.0-14.1.1 | — | L2 | 애플리케이션이 만들고 처리하는 민감 데이터를 Base64·JWT 본문처럼 인코딩만 된 것까지 모두 찾아, 따라야 할 데이터 보호·개인정보 법규와 표준을 반영한… | 다른 단계 | B | core-svc 판매 자격 후속 · core-svc 판매 자격 시험이 맡는다. BAT-050은 ticket-svc 발권만 본다. (이름을 단 시험도 있다) |
 | v5.0.0-14.1.2 | — | L2 | 보호 등급마다 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, DB 수준 암호화, 개인정보 보호 기술 같은 보호 요구사항을… | 다른 단계 | B | core-svc 판매 자격 후속 · core-svc 판매 자격 시험이 맡는다. BAT-050은 ticket-svc 발권만 본다. |
 | v5.0.0-14.2.1 | — | L1 | 민감 데이터는 HTTP 본문이나 헤더로만 서버에 보내고 URL·쿼리 문자열에 넣지 않는다. | 자동 시험 | B | 시험: services/payment-svc/test/pg-selection.test.ts |
 | v5.0.0-14.2.2 | — | L2 | 민감 데이터가 로드밸런서·애플리케이션 캐시 같은 서버 구성요소에 캐시되지 않게 하거나 사용 뒤 안전하게 지운다. | 다른 단계 | B | core-svc 좌석맵 후속 · core-svc 좌석맵 저장 시험이 맡는다. BAT-050은 ticket-svc 발권만 본다. (이름을 단 시험도 있다) |
 | v5.0.0-14.2.3 | — | L2 | 정의된 민감 데이터를 신뢰하지 않는 제3자(사용자 추적 도구 등)에게 보내지 않는다. | 자동 시험 | B | 시험: apps/web/src/widgets/app-shell/model/search-quality.test.mjs, services/payment-svc/test/portone-gateway.test.ts 외 1곳 |
-| v5.0.0-14.2.4 | — | L2 | 보호 등급 문서에 정한 대로 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, 개인정보 보호 기술을 구현한다. | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-cancel-refund-account.int.test.ts… |
+| v5.0.0-14.2.4 | — | L2 | 보호 등급 문서에 정한 대로 암호화, 무결성 검증, 보존, 로그 기록 방식과 로그 속 민감 데이터 접근 통제, 개인정보 보호 기술을 구현한다. | 자동 시험 | B | 시험: apps/web/src/features/session-cleanup/expired.test.mjs, services/payment-svc/test-int/payment-cancel-refund-account… |
 | v5.0.0-14.3.1 | — | L1 | 클라이언트나 세션이 끝나면 브라우저 DOM 같은 클라이언트 저장소에서 인증 뒤 받은 데이터를 지우고, 서버에 연결되지 않을 때도 클라이언트가 스스로 지울 수… | 자동 시험 | B | 시험: apps/web/queue-room/test/logout.test.mjs, apps/web/src/features/session-cleanup/routine.test.mjs 외 2곳 |
 | v5.0.0-14.3.2 | — | L2 | 민감 데이터가 브라우저에 캐시되지 않게 `Cache-Control: no-store` 등 캐시 방지 헤더를 둔다. | 자동 시험 | B | 시험: apps/web/src/features/wallet-device-key/sw-rules.test.mjs, services/purchase-svc/test/accept-http.test.ts 외 5곳 |
-| v5.0.0-14.3.3 | — | L2 | 브라우저 저장소(localStorage, sessionStorage, IndexedDB, 쿠키)에 세션 토큰 말고는 민감 데이터를 두지 않는다. | 자동 시험 | B | 시험: apps/web/queue-room/test/autoassign.test.mjs, apps/web/src/_pages/seats/model/storage.test.mjs 외 3곳 |
+| v5.0.0-14.3.3 | — | L2 | 브라우저 저장소(localStorage, sessionStorage, IndexedDB, 쿠키)에 세션 토큰 말고는 민감 데이터를 두지 않는다. | 자동 시험 | B | 시험: apps/web/queue-room/test/autoassign.test.mjs, apps/web/src/_pages/compensation/ui/live-wiring.test.mjs 외 5곳 |
 | v5.0.0-15.1.1 | — | L1 | 취약한 서드파티 구성요소와 라이브러리 갱신의 위험 기반 조치 기한을 문서에 정한다. | 다른 단계 | B | 결제 공통 후속 · 배포·로깅·공급망 공통 통제가 맡는다. BAT-050 범위 밖이다. |
 | v5.0.0-15.1.2 | — | L2 | 모든 서드파티 라이브러리의 목록(SBOM)을 유지하고, 미리 정한 믿을 수 있고 계속 관리되는 저장소에서 오는지 확인한다. | 다른 단계 | B | 결제 공통 후속 · 배포·로깅·공급망 공통 통제가 맡는다. BAT-050 범위 밖이다. |
 | v5.0.0-15.1.3 | — | L2 | 시간이 오래 걸리거나 자원을 많이 쓰는 기능을 문서에 밝히고, 그 남용으로 가용성을 잃지 않는 방법과 응답 만들기가 호출자의 시간 초과보다 길어지지 않게 하는… | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-call-guard.int.test.ts, services/payment-svc/test-int/payment-channel-limit.in… |
@@ -317,9 +317,9 @@
 | v5.0.0-15.3.2 | — | L2 | 백엔드가 외부 URL을 부를 때 의도하지 않은 리디렉션을 따라가지 않는다. | 자동 시험 | B | 시험: services/payment-svc/test/portone-gateway.test.ts, services/payment-svc/test/toss-gateway.test.ts |
 | v5.0.0-15.3.3 | — | L2 | 컨트롤러·액션마다 허용 필드를 제한해 대량 할당 공격을 막는다. | 자동 시험 | B | 시험: services/payment-svc/test/settlement-payout-account.http.test.ts, services/purchase-svc/test/accept-http.test.ts 외… |
 | v5.0.0-15.3.4 | — | L2 | 모든 프록시·미들웨어가 사용자의 원래 IP를 최종 사용자가 조작할 수 없는 신뢰 필드로 넘기고, 애플리케이션·웹 서버는 그 값을 로그와 레이트 리밋 같은 보안… | 다른 단계 | B | 결제 공통 후속 · 배포·로깅·공급망 공통 통제가 맡는다. BAT-050 범위 밖이다. |
-| v5.0.0-15.3.5 | — | L2 | 변수 타입을 확인하고 엄격한 동등·비교 연산을 써서 타입 혼동을 막는다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/f021-sale-pause-control.int.test.ts, services/purchase-svc/test/hold-seats.test.ts 외… |
-| v5.0.0-15.3.6 | — | L2 | 프로토타입 오염을 막도록 JavaScript를 작성한다(객체 리터럴 대신 `Set`·`Map` 등). | 자동 시험 | B | 시험: services/payment-svc/test/portone-gateway.test.ts, services/purchase-svc/test/http.test.ts |
-| v5.0.0-15.3.7 | — | L2 | HTTP 파라미터 오염 공격을 막는다. | 자동 시험 | B | 시험: services/purchase-svc/test/read-seat-snapshot.test.ts, services/purchase-svc/test/snapshot-http.test.ts |
+| v5.0.0-15.3.5 | — | L2 | 변수 타입을 확인하고 엄격한 동등·비교 연산을 써서 타입 혼동을 막는다. | 자동 시험 | B | 시험: services/payment-svc/test/settlement-provider-json.test.ts, services/purchase-svc/test-int/f021-sale-pause-control.i… |
+| v5.0.0-15.3.6 | — | L2 | 프로토타입 오염을 막도록 JavaScript를 작성한다(객체 리터럴 대신 `Set`·`Map` 등). | 자동 시험 | B | 시험: services/payment-svc/test/portone-gateway.test.ts, services/payment-svc/test/settlement-provider-json.test.ts 외 1곳 |
+| v5.0.0-15.3.7 | — | L2 | HTTP 파라미터 오염 공격을 막는다. | 자동 시험 | B | 시험: services/payment-svc/test/settlement-receivable-http.test.ts, services/payment-svc/test/settlement-security-baseline… |
 | v5.0.0-16.2.1 | — | L2 | 로그 항목에 언제, 어디서, 누가, 무엇을 같은 조사용 메타데이터를 넣는다. | 다른 단계 | B | 결제 공통 후속 · 배포·로깅·공급망 공통 통제가 맡는다. BAT-050 범위 밖이다. (이름을 단 시험도 있다) |
 | v5.0.0-16.2.2 | — | L2 | 로그 구성요소의 시각을 동기화하고 UTC 또는 시간대 오프셋을 쓴다. | 다른 단계 | B | 결제 공통 후속 · 배포·로깅·공급망 공통 통제가 맡는다. BAT-050 범위 밖이다. |
 | v5.0.0-16.2.3 | — | L2 | 로그 목록에 적힌 파일과 서비스로만 로그를 저장·전송한다. | 다른 단계 | B | 결제 공통 후속 · 배포·로깅·공급망 공통 통제가 맡는다. BAT-050 범위 밖이다. |
@@ -329,7 +329,7 @@
 | v5.0.0-16.3.2 | — | L2 | 실패한 인가 시도를 기록하고, L3는 민감 데이터 접근을 포함한 모든 인가 결정을 그 데이터는 빼고 기록한다. | 자동 시험 | B | 시험: services/purchase-svc/test/accept-http.test.ts, services/purchase-svc/test/accept-payment.test.ts 외 2곳 |
 | v5.0.0-16.3.3 | — | L2 | 문서화한 보안 이벤트와 보안 통제를 우회하려는 시도를 기록한다. | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-deposit.int.test.ts, services/payment-svc/test-int/payment-reconciliation.int… |
 | v5.0.0-16.3.4 | — | L2 | 예상하지 못한 오류와 보안 통제 실패를 기록한다. | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-call-guard.int.test.ts, services/payment-svc/test-int/payment-confirm-runner.i… |
-| v5.0.0-16.5.1 | — | L2 | 예상하지 못한 오류나 보안상 민감한 오류에는 일반 메시지를 돌려주고 내부 정보를 드러내지 않는다. | 다른 단계 | B | 결제 공통 후속 · 배포·로깅·공급망 공통 통제가 맡는다. BAT-050 범위 밖이다. |
+| v5.0.0-16.5.1 | — | L2 | 예상하지 못한 오류나 보안상 민감한 오류에는 일반 메시지를 돌려주고 내부 정보를 드러내지 않는다. | 다른 단계 | B | 결제 공통 후속 · 배포·로깅·공급망 공통 통제가 맡는다. BAT-050 범위 밖이다. (이름을 단 시험도 있다) |
 | v5.0.0-16.5.2 | — | L2 | 외부 자원 접근이 실패해도 안전하게 동작한다. | 자동 시험 | B | 시험: packages/platform/test-int/control-sync.int.test.ts, packages/platform/test-int/kafka.int.test.ts 외 81곳 |
 | v5.0.0-16.5.3 | — | L2 | 예외가 나도 안전하게 실패하고, 검증 오류가 있는데도 거래를 처리하는 fail-open을 막는다. | 자동 시험 | B | 시험: services/payment-svc/test-int/payment-call-guard.int.test.ts, services/payment-svc/test-int/payment-channel-limit.in… |
 | v5.0.0-2.3.5 | — | L3 | 고가치 업무 흐름에는 여러 사람의 승인을 요구한다. | 다른 단계 | B | 결제 공통 후속 · 배포·로깅·공급망 공통 통제가 맡는다. BAT-050 범위 밖이다. |

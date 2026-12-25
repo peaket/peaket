@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 132 | 21 | 0 | 0 | 0 | 5 | 0 | 0 | 1 | 159 |
-| 합계 | 132 | 21 | 0 | 0 | 0 | 5 | 0 | 0 | 1 | 159 |
+| B | 153 | 0 | 0 | 0 | 1 | 5 | 0 | 0 | 0 | 159 |
+| 합계 | 153 | 0 | 0 | 0 | 1 | 5 | 0 | 0 | 0 | 159 |
 
 ## docs/features/bot-defense.md
 
@@ -25,7 +25,7 @@
 | B-T6 | ③ | 축소 운영 두 층: ① 피처 Redis를 멈추면 trust-svc가… | ③ 그동안 받은 사전 검증 토큰에 '검증 보류'가 있고, 되살린 뒤 토큰 갱신에서 다시 판정된다 | 자동 시험 | B | 시험: services/queue-svc/test/degraded-limits.test.ts, services/queue-svc/test/preverify.test.ts 외 1곳 |
 | B-T6 | ④ | 축소 운영 두 층: ① 피처 Redis를 멈추면 trust-svc가… | ④ 그동안 추가 검증 제출은 통과로 처리되지 않는다 | 자동 시험 | B | 시험: services/queue-svc/test-int/verification-store.int.test.ts, services/queue-svc/test/verification-cases.ts 외 2곳 |
 | B-T6 | ⑤ | 축소 운영 두 층: ① 피처 Redis를 멈추면 trust-svc가… | ⑤ 서킷이 열리고 닫힐 때 운영 사건 줄과 경보가 남는다(FR-039, NFR-001) | 다른 단계 | B | OPS-290 · 서킷이 열리고 닫힐 때의 운영 사건 줄(`ops_event`)은 ops-svc 몫이다. queue-svc의 서킷 지표와 보안 로그는 BOT-050 시험이 본다(B-T6 ②) |
-| B-T7 | ① | ASN 분류표: ① 새 판을 S3에 두면 1시간 안에 두 서비스가… | ① 새 판을 S3에 두면 1시간 안에 두 서비스가 읽는다 | ID만 | B | 시험: packages/platform/test/asn-table.test.ts, services/queue-svc/test/degraded-limits.test.ts 외 1곳 |
+| B-T7 | ① | ASN 분류표: ① 새 판을 S3에 두면 1시간 안에 두 서비스가… | ① 새 판을 S3에 두면 1시간 안에 두 서비스가 읽는다 | 미검증 | B | 새 기능 · 분류표를 S3에서 읽지 않고 파일로 받는다 |
 | B-T7 | ② | ASN 분류표: ① 새 판을 S3에 두면 1시간 안에 두 서비스가… | ② S3를 막으면 마지막 판으로 판정하고 7일 [가정] 넘게 새 판이 없으면 SEV3 | 자동 시험 | B | 시험: packages/platform/test/asn-table.test.ts |
 | B-T7 | ③ | ASN 분류표: ① 새 판을 S3에 두면 1시간 안에 두 서비스가… | ③ `CloudFront-Viewer-ASN`이 없는 요청은 그 밖으로 보고 IP 한도를 걸지 않는다 | 자동 시험 | B | 시험: packages/platform/test/asn-table.test.ts, services/queue-svc/test/degraded-limits.test.ts 외 1곳 |
 | B-T8 | ① | 허니팟 경로: ① 로그인한 같은 출처 클릭은 `tr:hp:{pid}`가… | ①로그인한 같은 출처 클릭은 `tr:hp:{pid}`가 생기고 다음 사전 검증이 `CHALLENGE`(사유 범주 `INTERACTION`)다 | 자동 시험 | B | 시험: services/trust-svc/test/honeypot.test.ts |
@@ -51,9 +51,9 @@
 | B-T15 | ① | 판정 근거 조회(`GetVerdictEvidence`, 추천 적용… | ① 응답에 사유 범주, 확정 신호 종류, 판정 출처, 시각, 프로필 판, 그 기기의 30일 추가 검증 수만 있고 점수·가중치·기기 가명은 없다. 근거 키가… | 자동 시험 | B | 시험: services/trust-svc/test-int/main-evidence.int.test.ts, services/trust-svc/test-int/verdict-evidence.int.test.ts 외 1곳 |
 | B-T15 | ② | 판정 근거 조회(`GetVerdictEvidence`, 추천 적용… | ② ops-svc 밖의 신원으로도 불러 보면 거부된다(메시 L7 허용 목록 몫)(세부 나눔은 추천 적용 2026-11-10, BUILD_ORDER… | 다른 단계 | B | HOT-400 · `GetVerdictEvidence`를 부르는 신원을 ops-svc로 줄이는 것은 메시 L7 허용 목록이다(B-T20 ⑩과 같다, BAT-200에서 정함, 2026-11-10) |
 | B-T16 | ① | 기기 키 통일(추천 적용 2026-10-31, ADR-0171… | ①로그인(identity-svc `CreateSession`) | 자동 시험 | B | 시험: services/identity-svc/test/investigation.test.ts, services/trust-svc/test-int/main-key-info.int.test.ts 외 1곳 |
-| B-T16 | ② | 기기 키 통일(추천 적용 2026-10-31, ADR-0171… | ②로비 입장 | ID만 | B | 시험: packages/platform/test/inv-ref.test.ts, services/identity-svc/test/investigation.test.ts 외 4곳 |
-| B-T16 | ③ | 기기 키 통일(추천 적용 2026-10-31, ADR-0171… | ③ 사전 검증을 한다. identity `device.device_ref`, `BehaviorSignal.deviceRef`… | ID만 | B | 시험: packages/platform/test/inv-ref.test.ts, services/identity-svc/test/investigation.test.ts 외 4곳 |
-| B-T17 | ① | 여정 ID(추천 적용 2026-10-31, §3.1·§4.1): ①… | ①로비 입장과 사전 검증 판정의 `TrustVerdict.journeyId`·`BehaviorSignal.journeyId`가 그 토큰의 `jny`와 같다 | ID만 | B | 시험: services/trust-svc/test-int/telemetry-kafka.int.test.ts, services/trust-svc/test/score-risk.test.ts 외 1곳 |
+| B-T16 | ② | 기기 키 통일(추천 적용 2026-10-31, ADR-0171… | ②로비 입장 | 자동 시험 | B | 시험: services/trust-svc/test-int/device-key.int.test.ts |
+| B-T16 | ③ | 기기 키 통일(추천 적용 2026-10-31, ADR-0171… | ③ 사전 검증을 한다. identity `device.device_ref`, `BehaviorSignal.deviceRef`… | 자동 시험 | B | 시험: services/trust-svc/test-int/device-key.int.test.ts |
+| B-T17 | ① | 여정 ID(추천 적용 2026-10-31, §3.1·§4.1): ①… | ①로비 입장과 사전 검증 판정의 `TrustVerdict.journeyId`·`BehaviorSignal.journeyId`가 그 토큰의 `jny`와 같다 | 자동 시험 | B | 시험: services/trust-svc/test/score-risk.test.ts, services/trust-svc/test/telemetry-recorder.test.ts |
 | B-T17 | ② | 여정 ID(추천 적용 2026-10-31, §3.1·§4.1): ①… | ② `journey_id`만 다르고 나머지가 같은 요청 둘의 판정·사유 범주가 같다(점수에 쓰지 않음) | 자동 시험 | B | 시험: services/trust-svc/test/score-risk.test.ts |
 | B-T17 | ③ | 여정 ID(추천 적용 2026-10-31, §3.1·§4.1): ①… | ③로그인·추가 검증 제출 판정은 `journey_id`가 비어도 판정한다 | 자동 시험 | B | 시험: services/trust-svc/test/score-risk.test.ts |
 | B-T17 | ④ | 여정 ID(추천 적용 2026-10-31, §3.1·§4.1): ①… | ④로비 입장의 `BehaviorSignal`은 screen `LOBBY`, 사전 검증은 `EVENT_DETAIL`이다. 연결: FR-072 | 자동 시험 | B | 시험: services/trust-svc/test/score-risk.test.ts |
@@ -62,12 +62,12 @@
 | B-T18 | ③ | 끝단 신호(추천 적용 2026-10-31, §3.3): ① HTTPS로… | ③ 대기열 경로 요청은 `edgeBotLabels`가 빈다(Bot Control 없음) | 자동 시험 | B | 시험: tools/local/e2e/gateways.e2e.mjs |
 | B-T18 | ④ | 끝단 신호(추천 적용 2026-10-31, §3.3): ① HTTPS로… | ④ 원본 확인 헤더 없이 위조 `CloudFront-Viewer-JA4-Fingerprint`·`CloudFront-Viewer-ASN`·x-amzn-waf-b… | 자동 시험 | B | 시험: deploy/gateways/test/gateways.test.mjs, tools/local/e2e/gateways.e2e.mjs |
 | B-T18 | ⑤ | 끝단 신호(추천 적용 2026-10-31, §3.3): ① HTTPS로… | ⑤ `ScoreRiskRequest`에 JA4·끝단 라벨 칸이 없고, WAF 토큰 지문 라벨은 어디에도 남지 않는다. 연결: FR-072 | 자동 시험 | B | 시험: deploy/gateways/test/gateways.test.mjs |
-| B-T19 | ① | 좌석·결제 행동 요약(추천 적용 2026-10-31, §4.1): ①… | ① 직접 선택 공연에서 구매 세션의 첫 홀드에 `behavior`를 실으면 purchase-svc가 screen `SEAT`인… | ID만 | B | 시험: apps/web/src/_pages/seats/model/booking-machine.test.mjs, apps/web/src/features/behavior-summary/tracker.test.mjs 외… |
-| B-T19 | ② | 좌석·결제 행동 요약(추천 적용 2026-10-31, §4.1): ①… | ② 결제 시도 시작의 `behavior`는 screen `PAYMENT` 한 건이다 | ID만 | B | 시험: apps/web/src/_pages/seats/model/booking-machine.test.mjs, apps/web/src/features/behavior-summary/tracker.test.mjs 외… |
-| B-T19 | ③ | 좌석·결제 행동 요약(추천 적용 2026-10-31, §4.1): ①… | ③ 좌석 자동 배정 공연의 홀드에는 `SEAT` 신호가 없다 | ID만 | B | 시험: apps/web/src/_pages/seats/model/booking-machine.test.mjs, apps/web/src/features/behavior-summary/tracker.test.mjs 외… |
+| B-T19 | ① | 좌석·결제 행동 요약(추천 적용 2026-10-31, §4.1): ①… | ① 직접 선택 공연에서 구매 세션의 첫 홀드에 `behavior`를 실으면 purchase-svc가 screen `SEAT`인… | 자동 시험 | B | 시험: services/purchase-svc/test/seat-behavior.test.ts |
+| B-T19 | ② | 좌석·결제 행동 요약(추천 적용 2026-10-31, §4.1): ①… | ② 결제 시도 시작의 `behavior`는 screen `PAYMENT` 한 건이다 | 자동 시험 | B | 시험: services/purchase-svc/test/start-payment.test.ts |
+| B-T19 | ③ | 좌석·결제 행동 요약(추천 적용 2026-10-31, §4.1): ①… | ③ 좌석 자동 배정 공연의 홀드에는 `SEAT` 신호가 없다 | 자동 시험 | B | 시험: services/purchase-svc/test/seat-behavior.test.ts |
 | B-T19 | ④ | 좌석·결제 행동 요약(추천 적용 2026-10-31, §4.1): ①… | ④ `SEAT`·`PAYMENT` 신호 1만 건을 넣어도 `trust.behavior_raw` 행 수와 재평가 후보 수가 늘지 않는다 | 자동 시험 | B | 시험: services/trust-reassess/test-int/reassess.int.test.ts, services/trust-reassess/test/behavior-worker.test.ts |
-| B-T19 | ⑤ | 좌석·결제 행동 요약(추천 적용 2026-10-31, §4.1): ①… | ⑤ 홀드·결제 경로에서 trust-svc `ScoreRisk` 호출이 0건이다 | ID만 | B | 시험: apps/web/src/_pages/seats/model/booking-machine.test.mjs, apps/web/src/features/behavior-summary/tracker.test.mjs 외… |
-| B-T19 | ⑥ | 좌석·결제 행동 요약(추천 적용 2026-10-31, §4.1): ①… | ⑥ 요약 본문에 정해지지 않은 칸(좌표 배열 등)을 넣으면 400이다. 연결: FR-072, NFR-020 | ID만 | B | 시험: apps/web/src/_pages/seats/model/booking-machine.test.mjs, apps/web/src/features/behavior-summary/tracker.test.mjs 외… |
+| B-T19 | ⑤ | 좌석·결제 행동 요약(추천 적용 2026-10-31, §4.1): ①… | ⑤ 홀드·결제 경로에서 trust-svc `ScoreRisk` 호출이 0건이다 | 자동 시험 | B | 시험: services/ops-svc/test/source-rules.test.ts |
+| B-T19 | ⑥ | 좌석·결제 행동 요약(추천 적용 2026-10-31, §4.1): ①… | ⑥ 요약 본문에 정해지지 않은 칸(좌표 배열 등)을 넣으면 400이다. 연결: FR-072, NFR-020 | 자동 시험 | B | 시험: services/purchase-svc/test/http.test.ts |
 | B-T20 | ① | 부정 예매 조사에서 오는 라벨(추천 적용 2026-10-31, §9):… | ① `FRAUD_ACTIONED` BOT이면 `tr:block` 키가 생기고 값에 확정 출처와 건 ID가 있다 … 의 기기에… | 자동 시험 | B | 시험: services/trust-svc/test-int/apply-label.int.test.ts, services/trust-svc/test-int/main-label.int.test.ts |
 | B-T20 | ② | 부정 예매 조사에서 오는 라벨(추천 적용 2026-10-31, §9):… | ② 외부 게시물 대조만 있는 계정은 `tr:block` 키가 생기지 않는다(라벨 출처가 아니다) | 자동 시험 | B | 시험: services/trust-svc/test-int/apply-label.int.test.ts |
 | B-T20 | ③ | 부정 예매 조사에서 오는 라벨(추천 적용 2026-10-31, §9):… | ③의 기기에 `FRAUD_APPEAL_ACCEPTED` HUMAN을 보내면 키가 지워진다(`REMOVED`) | 자동 시험 | B | 시험: services/trust-svc/test-int/apply-label.int.test.ts |
@@ -106,7 +106,7 @@
 | B-T24 | ⑤ | 기기 라벨 키(추천 적용 2026-11-09, ADR-0251): ①… | ⑤ 다시 받으면 돌아온다. 받지 못한 라벨만 15·30·60초 [가정]에 흔들림을 더해 다시 받는다 | 자동 시험 | B | 시험: packages/platform/test/inv-ref.test.ts |
 | B-T24 | ⑥ | 기기 라벨 키(추천 적용 2026-11-09, ADR-0251): ①… | ⑥ 라벨 키 값은 로그·직렬화에 나오지 않는다 | 자동 시험 | B | 시험: packages/platform/test/inv-ref.test.ts |
 | B-T24 | ⑦ | 기기 라벨 키(추천 적용 2026-11-09, ADR-0251): ①… | ⑦ 값 라벨 키는 local·ci·demo에서만 받는다 | 자동 시험 | B | 시험: packages/platform/test/inv-ref.test.ts, services/trust-svc/test/device-refs.test.ts |
-| B-T24 | ⑧ | 기기 라벨 키(추천 적용 2026-11-09, ADR-0251): ①… | ⑧ 운영에 키 설정이 없으면 시작은 하고 `NO_KEY`로 센다. 연결: NFR-022, ASVS 16.3.4 | ID만 | B | 시험: packages/platform/test/inv-ref.test.ts, services/trust-svc/test-int/device-key.int.test.ts 외 3곳 |
+| B-T24 | ⑧ | 기기 라벨 키(추천 적용 2026-11-09, ADR-0251): ①… | ⑧ 운영에 키 설정이 없으면 시작은 하고 `NO_KEY`로 센다. 연결: NFR-022, ASVS 16.3.4 | 자동 시험 | B | 시험: services/trust-svc/test-int/main-no-key-metric.int.test.ts |
 | B-T25 | — | 로그인 판정의 근거(추천 적용 2026-11-09, ADR-0251):… | 로그인 판정의 근거(추천 적용 2026-11-09, ADR-0251): 이력이 없는 새 기기의 로그인은 통신사 대역 ASN이 있어도, 호스팅 대역의 위험이 기준… | 자동 시험 | B | 시험: services/trust-svc/test/instant-features.test.ts |
 | B-T26 | ① | 기기 라벨 키 회전 이음(추천 적용 2026-11-10, §4.10):… | ①이음 기간의 사전 검증은 새 판 키가 없고 옛 판 키가 있는 `tr:devacct`·`tr:devhist`·`tr:block`·`tr:devshare`(그… | 자동 시험 | B | 시험: services/trust-svc/test-int/rotation.int.test.ts, services/trust-svc/test/device-refs.test.ts |
 | B-T26 | ② | 기기 라벨 키 회전 이음(추천 적용 2026-11-10, §4.10):… | ② 새 판 키가 이미 있으면 옛 판 키로 덮지 않는다 | 자동 시험 | B | 시험: services/trust-svc/test-int/rotation.int.test.ts |
@@ -142,36 +142,36 @@
 
 | 항목 | 세부 | 제목 | 판정 기준 앞부분 | 상태 | 등급 | 근거 |
 | --- | --- | --- | --- | --- | --- | --- |
-| v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | ID만 | B | 다른 곳 시험: services/core-svc/test-int/home.int.test.ts, services/core-svc/test/fan-notify-http.test.ts 외 14곳 (영역:… |
+| v5.0.0-2.1.3 | — | L2 | 사용자별·시스템 전체의 업무 로직 한도와 검증 기대값을 문서화한다. | 자동 시험 | B | 시험: services/ops-svc/test/security-documents.test.ts |
 | v5.0.0-2.2.1 | — | L1 | 입력이 업무·기능 기대를 만족하는지 허용 목록(값·패턴·범위)이나 미리 정한 규칙의 기대 구조·논리 한도로 검증하고, L1은 업무·보안 결정에 쓰는 입력에… | 자동 시험 | B | 시험: services/purchase-svc/test-int/accept-e2e.int.test.ts, services/purchase-svc/test-int/consumers.int.test.ts 외 42곳 |
 | v5.0.0-2.2.2 | — | L1 | 입력 검증을 신뢰할 수 있는 서비스 계층에서 강제하고 클라이언트 검증에 의존하지 않는다. | 자동 시험 | B | 시험: services/purchase-svc/test/auto-assign.test.ts, services/purchase-svc/test/hold-seats.test.ts 외 2곳 |
 | v5.0.0-2.2.3 | — | L2 | 관련 데이터 항목의 조합이 미리 정한 규칙에 맞는지 확인한다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/hold-list.int.test.ts, services/purchase-svc/test-int/order-store.int.test.ts 외 10곳 |
 | v5.0.0-2.3.1 | — | L1 | 같은 사용자의 업무 흐름을 정해진 순서대로만 처리하고 단계를 건너뛰지 못하게 한다. | 자동 시험 | B | 시험: services/purchase-svc/test-int/consumers.int.test.ts, services/purchase-svc/test-int/order-accepts.int.test.ts 외 28곳 |
 | v5.0.0-2.3.2 | — | L2 | 문서화된 업무 로직 한도를 구현해 악용을 막는다. | 자동 시험 | B | 시험: services/admission-ctrl/test/admission-leader.test.ts, services/admission-ctrl/test/aimd.test.ts 외 24곳 |
 | v5.0.0-2.4.1 | — | L2 | 데이터 유출, 쓰레기 데이터, 할당량 소진, 레이트 리밋 위반, 서비스 거부, 비싼 자원 남용으로 이어지는 과도한 호출을 막는 자동화 방지 통제를 둔다. | 자동 시험 | B | 시험: services/identity-svc/test/login-verdict.test.ts, services/identity-svc/test/trust-login-risk.test.ts 외 14곳 |
-| v5.0.0-2.4.2 | — | L3 | 비즈니스 업무 로직 흐름이 물리적 인간의 현실적인 동작 타이밍을 요구하도록 설계하여 비정상적으로 빠른 기계적 제출을 방어한다. | 빈칸 | B | 영역: services/trust-svc |
-| v5.0.0-6.1.1 | — | L1 | 레이트 리밋·자동화 방지·적응형 대응 같은 통제가 크리덴셜 스터핑과 비밀번호 무차별 대입을 어떻게 막는지 문서에 정한다. 통제를 어떻게 설정하는지와 악의적 계정… | ID만 | B | 다른 곳 시험: services/identity-svc/test/admin-login.test.ts (영역: services/trust-svc) |
-| v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | 자동 시험 | B | 시험: services/ops-svc/test/bot-review-http.test.ts, services/ops-svc/test/investigation-replay-export.test.ts 외 4곳 |
+| v5.0.0-2.4.2 | — | L3 | 비즈니스 업무 로직 흐름이 물리적 인간의 현실적인 동작 타이밍을 요구하도록 설계하여 비정상적으로 빠른 기계적 제출을 방어한다. | 자동 시험 | B | 시험: services/trust-svc/test/scorers.test.ts |
+| v5.0.0-6.1.1 | — | L1 | 레이트 리밋·자동화 방지·적응형 대응 같은 통제가 크리덴셜 스터핑과 비밀번호 무차별 대입을 어떻게 막는지 문서에 정한다. 통제를 어떻게 설정하는지와 악의적 계정… | 자동 시험 | B | 시험: services/ops-svc/test/security-documents.test.ts |
+| v5.0.0-3.2.1 | — | L1 | API 응답·사용자가 올린 파일 등이 잘못된 문맥(HTML 등)으로 그려지지 않게 한다(`Sec-Fetch-*`, CSP sandbox… | 자동 시험 | B | 시험: services/ops-svc/test/bot-review-http.test.ts, services/ops-svc/test/event-report-http.test.ts 외 5곳 |
 | v5.0.0-3.2.2 | — | L1 | HTML이 아니라 글로 보일 내용은 `textContent` 같은 안전한 렌더링 함수로 다룬다. | 자동 시험 | B | 시험: apps/console-host/src/pages/bot-review/ui/wiring.test.mjs, apps/console-host/src/pages/cancellation/model/live.test… |
 | v5.0.0-3.3.1 | — | L1 | 쿠키에 `Secure`를 두고, `__Host-`를 쓰지 않으면 이름에 `__Secure-` 접두사를 붙인다. | 자동 시험 | B | 시험: services/queue-svc/test/edge-entry-function.test.ts, services/queue-svc/test/edge-first-visit-function.test.ts |
-| v5.0.0-3.3.2 | — | L2 | 쿠키마다 목적에 맞는 `SameSite`를 둬 CSRF 같은 공격 노출을 줄인다. | ID만 | B | 다른 곳 시험: apps/web/src/_pages/transfer-offer/model/offer-flow.test.mjs, apps/web/src/_pages/transfer-offer/ui/live-wiring… |
+| v5.0.0-3.3.2 | — | L2 | 쿠키마다 목적에 맞는 `SameSite`를 둬 CSRF 같은 공격 노출을 줄인다. | 자동 시험 | B | 시험: services/queue-svc/test/edge-first-visit-function.test.ts |
 | v5.0.0-3.3.3 | — | L2 | 다른 호스트와 공유하도록 설계한 쿠키가 아니면 이름에 `__Host-` 접두사를 쓴다. | 자동 시험 | B | 시험: services/queue-svc/test/edge-first-visit-function.test.ts |
 | v5.0.0-3.3.4 | — | L2 | 스크립트가 읽을 필요 없는 쿠키(세션 토큰 등)는 `HttpOnly`이고 그 값은 `Set-Cookie`로만 보낸다. | 자동 시험 | B | 시험: services/queue-svc/test/edge-first-visit-function.test.ts, services/queue-svc/test/first-visit-cookie.test.ts |
-| v5.0.0-3.4.1 | — | L1 | 모든 응답에 HSTS를 둔다(최대 기간 1년 이상, L2부터 하위 도메인 포함). | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test/gateway-http-rules.test.ts 외 5곳 (영역:… |
-| v5.0.0-3.4.2 | — | L1 | CORS `Access-Control-Allow-Origin`은 고정 값으로 두거나 요청의 `Origin`을 신뢰 출처 허용 목록과 대조해 정하고, `*`을… | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/queue-svc/test/state-http.test.ts 외 1곳 (영역:… |
+| v5.0.0-3.4.1 | — | L1 | 모든 응답에 HSTS를 둔다(최대 기간 1년 이상, L2부터 하위 도메인 포함). | 자동 시험 | B | 시험: deploy/gateways/test/gateways.test.mjs, tools/ci/platform-security.test.mjs |
+| v5.0.0-3.4.2 | — | L1 | CORS `Access-Control-Allow-Origin`은 고정 값으로 두거나 요청의 `Origin`을 신뢰 출처 허용 목록과 대조해 정하고, `*`을… | 자동 시험 | B | 시험: deploy/gateways/test/gateways.test.mjs |
 | v5.0.0-3.4.3 | — | L2 | HTTP 응답에 CSP를 둬 브라우저가 신뢰한 콘텐츠·자원만 싣고 실행하게 하고, 최소한 `object-src 'none'`·`base-uri 'none'`과… | 자동 시험 | B | 시험: apps/web/server/csp-hash-server.test.mjs, apps/web/server/static-asset-headers.test.mjs 외 6곳 |
-| v5.0.0-3.4.4 | — | L2 | 모든 응답에 `X-Content-Type-Options: nosniff`를 둔다. | ID만 | B | 다른 곳 시험: deploy/gateways/test/gateways.test.mjs, services/v0-monolith/test-int/seat.int.test.ts 외 5곳 (영역:… |
+| v5.0.0-3.4.4 | — | L2 | 모든 응답에 `X-Content-Type-Options: nosniff`를 둔다. | 자동 시험 | B | 시험: deploy/gateways/test/gateways.test.mjs, tools/ci/platform-security.test.mjs |
 | v5.0.0-3.4.5 | — | L2 | 리퍼러 정책을 둬 URL 경로·쿼리 같은 기술적 민감 데이터가 `Referer` 헤더로 제3자 서비스에 새지 않게 한다. | 자동 시험 | B | 시험: apps/web/src/shared/lib/staff-fragment.test.mjs, apps/web/src/widgets/app-shell/model/search-quality.test.mjs |
 | v5.0.0-3.4.6 | — | L2 | 모든 HTTP 응답에 CSP `frame-ancestors`를 둬 기본적으로 끼워 넣을 수 없게 하고, 필요한 자원만 끼워 넣기를… | 자동 시험 | B | 시험: apps/web/src/_app/security/page-headers.test.mjs |
 | v5.0.0-3.5.1 | — | L1 | CORS 사전 요청에 기대지 않는다면 민감 기능 요청이 애플리케이션에서 왔는지 확인한다(위조 방지 토큰, safelisted가 아닌 헤더 요구 등). | 자동 시험 | B | 시험: apps/web/scripts/local-fan-gateway.test.mjs, apps/web/src/features/social-login/server/login-routes.test.mjs 외 1곳 |
 | v5.0.0-3.5.2 | — | L1 | CORS 사전 요청에 기댄다면 사전 요청을 일으키지 않는 요청으로 그 기능을 부를 수 없게 한다(`Origin`·`Content-Type` 확인 등). | 자동 시험 | B | 시험: services/queue-svc/test/admission.test.ts, services/queue-svc/test/http.test.ts 외 2곳 |
 | v5.0.0-3.5.3 | — | L1 | 민감 기능은 GET·HEAD·OPTIONS 같은 안전 메서드가 아닌 POST·PUT·PATCH·DELETE 같은 메서드로 부르거나, `Sec-Fetch-*`… | 자동 시험 | B | 시험: services/trust-svc/test/honeypot.test.ts |
-| v5.0.0-3.5.4 | — | L2 | 서로 다른 애플리케이션을 다른 호스트 이름에 둬 동일 출처 정책의 제한을 쓴다. | ID만 | B | 다른 곳 시험: apps/console-host/src/app/forensics-headers.test.mjs, apps/forensics/src/lib/build.test.mjs 외 5곳 (영역:… |
-| v5.0.0-3.5.5 | — | L2 | `postMessage`로 받은 메시지는 출처를 믿을 수 없거나 형식이 틀리면 버린다. | ID만 | B | 다른 곳 시험: apps/forensics/src/lib/replay/chart-runtime.test.mjs, apps/partner/src/_pages/seatmap-editor/security.test.mjs… |
-| v5.0.0-3.7.1 | — | L2 | 지원이 끝났거나 안전하지 않은 클라이언트 기술(플러그인, Flash 등)을 쓰지 않는다. | ID만 | B | 다른 곳 시험: tools/web-checks/console-csp/console.spec.mjs, tools/web-checks/console-csp/partner.spec.mjs 외 1곳 (영역:… |
-| v5.0.0-3.7.2 | — | L2 | 애플리케이션이 통제하지 않는 다른 호스트로 자동 이동시킬 때는 허용 목록에 있는 곳으로만 보낸다. | 자동 시험 | B | 시험: apps/web/queue-room/test/verify-return.test.mjs, apps/web/src/_pages/login/model/state.test.mjs 외 6곳 |
-| v5.0.0-3.6.1 | — | L3 | 외부에 둔 클라이언트 자산은 정적이고 버전이 붙은 자원을 SRI로 검증할 때만 쓰고, 안 되면 자원마다 보안 결정으로 문서에 남긴다. | ID만 | B | 다른 곳 시험: tools/web-checks/csp/web.spec.mjs (영역: services/trust-svc) |
+| v5.0.0-3.5.4 | — | L2 | 서로 다른 애플리케이션을 다른 호스트 이름에 둬 동일 출처 정책의 제한을 쓴다. | 자동 시험 | B | 시험: deploy/gateways/test/gateways.test.mjs |
+| v5.0.0-3.5.5 | — | L2 | `postMessage`로 받은 메시지는 출처를 믿을 수 없거나 형식이 틀리면 버린다. | 자동 시험 | B | 시험: services/ops-svc/test/source-rules.test.ts |
+| v5.0.0-3.7.1 | — | L2 | 지원이 끝났거나 안전하지 않은 클라이언트 기술(플러그인, Flash 등)을 쓰지 않는다. | 자동 시험 | B | 시험: services/ops-svc/test/source-rules.test.ts |
+| v5.0.0-3.7.2 | — | L2 | 애플리케이션이 통제하지 않는 다른 호스트로 자동 이동시킬 때는 허용 목록에 있는 곳으로만 보낸다. | 자동 시험 | B | 시험: apps/web/queue-room/test/verify-return.test.mjs, apps/web/src/_pages/login/model/state.test.mjs 외 7곳 |
+| v5.0.0-3.6.1 | — | L3 | 외부에 둔 클라이언트 자산은 정적이고 버전이 붙은 자원을 SRI로 검증할 때만 쓰고, 안 되면 자원마다 보안 결정으로 문서에 남긴다. | 자동 시험 | B | 시험: services/ops-svc/test/source-rules.test.ts |
 | v5.0.0-5.2.3 | — | L2 | 압축 파일은 풀기 전에 풀린 크기와 파일 수 상한을 확인한다. | 자동 시험 | B | 시험: tools/perf-ledger/human-data.test.mjs |
-| v5.0.0-16.1.1 | — | L2 | 기술 스택의 계층마다 어떤 이벤트를 어떤 형식으로 기록하는지, 로그를 어디에 두고 어디에 쓰는지, 접근을 어떻게 통제하는지, 얼마나 보관하는지를 적은 로그… | ID만 | B | 다른 곳 시험: services/core-svc/test-int/seatmap-import.int.test.ts, services/core-svc/test/search-removal.test.ts 외 4곳 (영역:… |
+| v5.0.0-16.1.1 | — | L2 | 기술 스택의 계층마다 어떤 이벤트를 어떤 형식으로 기록하는지, 로그를 어디에 두고 어디에 쓰는지, 접근을 어떻게 통제하는지, 얼마나 보관하는지를 적은 로그… | 자동 시험 | B | 시험: services/ops-svc/test/security-documents.test.ts |
 | v5.0.0-16.3.3 | — | L2 | 문서화한 보안 이벤트와 보안 통제를 우회하려는 시도를 기록한다. | 자동 시험 | B | 시험: services/trust-reassess/test-int/reassess.int.test.ts, services/trust-reassess/test/behavior-worker.test.ts 외 7곳 |
 | v5.0.0-16.3.4 | — | L2 | 예상하지 못한 오류와 보안 통제 실패를 기록한다. | 자동 시험 | B | 시험: services/queue-svc/test/trust-risk.test.ts, services/queue-svc/test/verification-cases.ts 외 10곳 |

@@ -1,8 +1,9 @@
 # 갈래 3 — 구간 끝 정리 목록
 
+- **2026-12-25 판정(R-1161)**: 2026-12-24 정리 묶음 다섯이 이 목록을 줄마다 판정했다. 근거로 든 파일이나 코드가 저장소에 있는 것만 줄 끝에 적었다(닫힘 20줄, 일부 닫힘 4줄). 결정이 필요한 줄 7개와 고치지 않은 줄 48개의 까닭은 `docs/review/plans/CLEANUP-{gate,money,ops,seat,web}-2026-12-24.md`의 '정리 목록 판정' 절에 있다. 보고가 고쳤다고 했지만 근거 파일을 적지 않은 10줄은 닫지 않았다. 보고의 줄 번호는 이 줄을 넣기 전 것이라 하나 작다.
 - 2026-11-18 `docs/lanes/lane3.md`의 같은 이름 절에서 옮겼다(ADR-0283 결정 1). 갈래 3은 구간의 자기 단계를 다 끝낸 뒤, 그 밖에는 이 목록을 고칠 때만 읽는다.
 
-- BOT-055 브라우저 확인: 좌석 화면을 열 때마다 CSP 위반 `script-src eval`이 1건 생긴다. 화면 묶음의 zod 4가 `Function("")`로 평가 가능 여부를 시험하기 때문이다. 콘솔에 찍히지 않고 동작도 막히지 않는다(zod의 `jitless` 설정을 볼 것, apps/web 좌석 화면).
+- BOT-055 브라우저 확인: 좌석 화면을 열 때마다 CSP 위반 `script-src eval`이 1건 생긴다. 화면 묶음의 zod 4가 `Function("")`로 평가 가능 여부를 시험하기 때문이다. 콘솔에 찍히지 않고 동작도 막히지 않는다(zod의 `jitless` 설정을 볼 것, apps/web 좌석 화면). — **닫힘(2026-12-24, CLEANUP-web, R-1161)**: zod-jitless.ts.
 - HOT-042 브라우저 확인: 검증 화면의 토큰 해시 칸에서 Enter를 눌러도 실행되지 않는다(`ShuffleVerifier.tsx`의 `onSubmit`이 기본 동작만 막는다, HOT-050부터). 입력 칸의 Enter로 다시 계산이 돌게 한다.
 - 새 맥락 리뷰의 중간·낮은 지적 가운데 그 단계에서 고치지 않은 것을 '단계 ID: 지적 한 줄(파일)' 꼴로 적는다. 이 구간의 자기 단계를 다 끝낸 뒤 한 번에 고친다(ADR-0190 결정 2).
 - BAT-200(BOT-090): 같은 회차를 취소하고 다시 줄 선 뒤 또 격리되어 이의를 보내면 앞 대기 참여의 이의를 지우고 새로 쓴다(정본 `q:appeal`은 처음 것만). ops-svc가 글을 옮기기 전이면 첫 건의 내용 읽기·결과 반영이 NOT_FOUND가 된다(services/queue-svc `verification-lua.ts`)
@@ -10,7 +11,7 @@
 - BAT-200(BAS-010): 창 메시지 규칙이 `const w = window; w.addEventListener(…)`·`document.defaultView.addEventListener(…)` 같은 별칭을 잡지 못한다(`packages/config/eslint/web-security.mjs`)
 - BAT-200(BOT-090): 로컬 게이트웨이 대역이 `x-forwarded-for`를 다시 채우지 않아 queue-svc가 빈 IP를 받는다(local 전용, `apps/web/scripts/local-fan-gateway.mjs`). queue-svc `q:dup` 해석이 verification 모듈에 복제됐다(`entry/index.ts`가 `parseHeld`를 내보내게)
 - BAT-200: 화면에서 queue-svc·trust-svc·identity-svc까지 띄우는 로컬 실제 스택 스크립트(세션 scratchpad `realstack/`)를 `tools/local/`에 둘지 감독과 정한다
-- BAT-200(BOT-090): 소셜 로그인 제공자 주소(`PEAKET_OIDC_*_ISSUER`)가 운영에서 틀린 꼴이면 CSP 헤더 만들기가 던져 그 화면이 500이 된다. 본인확인기관 출처처럼 틀린 꼴만 빼고 경고하게 감쌀지 본다(`apps/web/src/_app/security/page-headers.ts`·`proxy.ts`)
+- BAT-200(BOT-090): 소셜 로그인 제공자 주소(`PEAKET_OIDC_*_ISSUER`)가 운영에서 틀린 꼴이면 CSP 헤더 만들기가 던져 그 화면이 500이 된다. 본인확인기관 출처처럼 틀린 꼴만 빼고 경고하게 감쌀지 본다(`apps/web/src/_app/security/page-headers.ts`·`proxy.ts`) — **닫힘(2026-12-24, CLEANUP-gate, R-1161)**: `page-headers.test.mjs:152`가 틀린 꼴을 빼는 것을 본다.
 - BAT-200(BAS-010): 응답 스키마 표시가 `z.array(z.any())`·`z.object().passthrough()`처럼 안쪽에서 칸을 거르지 않는 꼴은 아직 막지 않는다. 화면·외부 호출 규칙의 이름 단 예외 목록은 부분집합 고정 시험이 없다(`packages/config/eslint`)
 - BAT-200: queue-svc `entry-store.int`의 `Q-T45④`가 PC 부하로 한 번 대기열 Redis 마감 초과로 흔들렸다(다시 돌려 통과, 이번 변경과 닿지 않는 길)
 - BAT-200 브라우저 확인: 기각 뒤에도 셸의 닫기 링크 이름이 '…(대기는 유지됩니다)'로 남아 대기 참여가 끝난 상황과 맞지 않는다(apps/web SCR-009 셸)
@@ -29,8 +30,8 @@
 - ~~HOT-012 구현 리뷰 IR-08(낮음): 저장소가 거절한 답도 차단기 창의 '끝난 호출'에 들어 실패율을 낮춘다(`services/queue-svc/src/modules/sale/application/edge-flag-sync.ts:84`). 같은 30초에 거절이 10번 있은 뒤 저장소가 멈추면 차단기가 실패 3번이 아니라 10번에 열리고, 그만큼 판매 상태 처리가 최대 1.9초씩 더 늦는다. 판매 상태는 그대로 쓰이고 차단기도 결국 열린다. 고친다면 거절을 창에 넣지 않게 공용 차단기를 바꾼다(`docs/review/plans/HOT-012-edge-adapters.md`).~~ — **닫힘(2026-12-16, HOT-012-cleanup-2026-12-16)**: 공용 차단기(`packages/platform/src/circuit-breaker.ts`)가 `isFailure`가 거짓인 업무 거절을 판정 창의 호출 수·실패 수에 넣지 않게 `ignored`로 나눈다. 거절 10번 뒤 실패 3번 회귀 시험(platform 41/41)과 실제 엣지 차단기 사례(queue-svc 120/120)로 확인했다.
 - HOT-011: queue-svc 통합 전체 실행 때만 시간에 기댄 묶음 시험 Q-T52③(test/batch-cases.ts)이 한 번 흔들렸다(따로 돌리면 통과). 부하가 겹쳐 시간이 밀린 것으로 보이나 원인은 확인하지 않았다.
 - BOT-044 뒤처리: 본인확인 복귀·탈퇴·로그인 수단 흐름의 손으로 쓴 fetch도 `fetchOnce`(시간 한도, 쓰지 않는 본문 버리기)로 바꾼다(docs/frontend.md §4.1 'api-client 밖의 호출'의 남는 한계, apps/web features/identity-verify·account-withdraw·login-methods).
-- BOT-047 브라우저 확인: 만 14세 미만 가입 취소 화면의 [홈으로]가 d5 §5.5의 보조 버튼이 아니라 글자 링크다(HOT-323부터, apps/web signup-consent)
-- BOT-047 브라우저 확인: 공연 상세의 콘솔 오류 한 줄. CSP의 `frame-src 'none' https://challenges.cloudflare.com`은 'none'과 출처를 함께 적은 것이다(HOT-290, apps/web security-headers.mjs)
+- BOT-047 브라우저 확인: 만 14세 미만 가입 취소 화면의 [홈으로]가 d5 §5.5의 보조 버튼이 아니라 글자 링크다(HOT-323부터, apps/web signup-consent) — **닫힘(2026-12-24, CLEANUP-web, R-1161)**: SignupForm.tsx 215행이 PermissionDenied 부품으로 바뀌었다.
+- BOT-047 브라우저 확인: 공연 상세의 콘솔 오류 한 줄. CSP의 `frame-src 'none' https://challenges.cloudflare.com`은 'none'과 출처를 함께 적은 것이다(HOT-290, apps/web security-headers.mjs) — **닫힘(2026-12-24, CLEANUP-web, R-1161)**: security-headers.mjs 162~165행이 출처를 더할 때 'none'을 뺀다.
 - BAT-203: 바꾼 Lua(진입 번호 묶음·로비 창·입장)의 옛·새 성능 비교(ADR-0265 결정 10)는 갈래 1 몫이다. `loadtest/micro/lua-compare.mjs`의 `queue` 묶음에 `entry-lua.ts` 원문을 더하는 일을 감독이 갈래 1과 맞춘다
 - BAT-203: queue-svc 전체 시험을 두 번 돌리는 가운데 `GrpcTrustRisk.verify(VERIFICATION)`의 B-T11 시험이 한 번 UNAVAILABLE/ALLOW로 흔들렸다(바로 다시 돌려 665개 통과, 이번 변경과 닿지 않는 trust gRPC 시험)
 - BAT-205: 실제 Schema Registry 컨테이너로 등록·BACKWARD_TRANSITIVE를 확인하는 통합 시험과 ArgoCD PreSync 실행은 배포 단계다. 지금은 `tools/ci/avro-schema.mjs`의 정적·태그 대비 검사와 가짜 HTTP 등록 시험까지다
@@ -52,7 +53,7 @@
 - W8-ci-fix(W4): 언젠가 날짜가 지나 터질 고정 날짜 test-int 넷 — core-svc `catalog`(2026-12 무렵, 근거 약함), `queue-sale-eligibility-copy`(2027-01-01, `PEXPIREAT` 절대 시각), `shop-notify`(2027-03, 시스템 시계로 `NOT_STARTED`), purchase-svc `seat-hold-ledger`(2031). 기준 시각을 서버 시각에서 잡게 고친다(docs/review/plans/W8-ci-fix.md (나)).
 - W8-ci-fix(W1·W2): `cancellation.int` 기준 '3일 전'의 까닭 주석이 없고(421·433행 두 시험은 반납이 늘 NOT_READY 길), `priority-hold.int` B1-01·⑦ 만료 회수는 아직 PC 시계 기준이라 컨테이너 시계와 어긋나면 흔들릴 수 있다(⑦ 여유 약 50ms).
 - BAT-415(시험 이의 7): payment 어댑터 `CANCEL_IDEM_KEY`를 취소 ID 규칙(9~64자, 접두 포함 16자 이상)에 맞게 좁히고, 짧은 키를 쓰는 시험 54곳(toss 52·simulator 1·pg-circuit 1)을 늘린다. 입력 검사가 이미 9자 이상만 받아 운영 동작은 같다.
-- W8-audit2a(다시 보기 N2): 이전 판 행 고치기 정비 일(`review-purge-legacy`)이 멈춤 신호로 끝나도 남은 대상 수를 세지만, 플랫폼 정비 반복은 신호가 끊기면 '정비 일 끝' 줄을 적지 않고 빠져나가 그 수가 어디에도 남지 않고, 표 전체를 훑는 세기 한 번만큼 종료·리더 넘김이 늦어진다. 신호가 끊겼으면 세지 않거나 주석을 실제 동작에 맞춘다(services/core-svc `review-maintenance.ts`, packages/platform `maintenance.ts`)
+- W8-audit2a(다시 보기 N2): 이전 판 행 고치기 정비 일(`review-purge-legacy`)이 멈춤 신호로 끝나도 남은 대상 수를 세지만, 플랫폼 정비 반복은 신호가 끊기면 '정비 일 끝' 줄을 적지 않고 빠져나가 그 수가 어디에도 남지 않고, 표 전체를 훑는 세기 한 번만큼 종료·리더 넘김이 늦어진다. 신호가 끊겼으면 세지 않거나 주석을 실제 동작에 맞춘다(services/core-svc `review-maintenance.ts`, packages/platform `maintenance.ts`) — **일부 닫힘(2026-12-24, CLEANUP-seat, R-1161)**: 멈춤 신호로 끝나면 남은 수를 세지 않는다(review-maintenance.ts). 다른 보고(CLEANUP-web)는 이렇게 적었다: maintenance.ts 그대로. packages/platform이라 따로 정한다.
 - W8-audit2a(다시 보기 N4): 메모리 후기 저장소의 새 상수 `ACCOUNTS_WITHDRAWN`이 `isLegacyRow` 설명 주석과 함수 사이에 끼어 주석이 상수에 붙었고, 토픽 글을 `ACCOUNTS_WITHDRAWN_TOPIC`(`account-withdrawn.handler.ts`)과 따로 두 저장소에 적었다. 주석 자리를 바로잡고 한 상수를 함께 쓴다(services/core-svc `memory-review-store.ts`·`drizzle-review-store.ts`, 동작 영향 없음)
 - W8-audit2a(다시 보기 N5, 낮음): 손으로 하는 파기가 `order by id limit … for update`로 잠가, 같은 계정을 거의 동시에 두 번 부르면 보류 행이 50개 넘게 남아도 뒤 호출이 0행으로 409를 낼 수 있다(`drizzle-review-store.ts:327-335`). 정본은 409를 끝 신호로 쓴다. 겹쳐 부르기는 드물고 파기는 이미 끝난 뒤다.
 - W8-audit2a(검증 2 V14, 낮음): C1 대체 예약 때 남기는 경고 줄(`account-withdrawn.handler.ts:81`)을 보는 단언이 없다. 경고 줄은 계획 §9.2에만 있고 정본에는 없다.
@@ -65,11 +66,11 @@
 - BAT-420(다시 보기 3 P2, 낮음, 팬 취소를 여는 웨이브 맨 앞): Saga의 '요청 행에는 실패 표시 안 함' 조건이 행이 아니라 입력의 요청 ID를 본다(`cancel-ticket.ts:188·197~213`). 팬 취소가 지금 403으로 닫혀 닿지 않는다.
 - BAT-420(검증 2 낮음 여덟): X02 처리가 던지면 틱 끝 다시 열기 건너뜀, X05 2xx가 무응답 잇따름을 끊지 않음, X07 한 번 답한 뒤 무응답이면 예산을 넘겨 부름, X19 끝난 행의 항목도 다시 엶, X22 실패 표시된 행의 항목도 잡음, X23 남은 잡기를 풀지 않음, X10 Saga 팬 길 시도 상한 경계, X04 어댑터가 200을 거절(ops는 늘 202). 계획 BAT-420.md '## 검증' 검증 2.
 - 웨이브 8 갈래 3 시험 흔들림: purchase-svc 단위 `grpc-new-payment-pause`·`grpc-payment-checkout`이 전체 실행 한 번에 실패했다가 다시 돌리면 통과했다(BAT-420 N1·N2·N7 구현 담당 기록).
-- W9-fix1(R-676) 리뷰 R1 낮음: 업무 거절률 전체 정지(`stop.all`)가 실행 시작 때 읽은 `request.progress.perPg`로 결제사를 고른다. `perPg`가 없는 행이면 던지고, 그 실행 중 쓸어 담기로 처음 생긴 결제사 몫은 '전체' 정지에서 빠진다(다음 실행은 막히므로 돈은 많아야 그 실행 안의 몇 건). 잠근 값·항목의 결제사 합으로 고르고 `?? []`(services/purchase-svc `event-refund-service.ts:512`)
+- W9-fix1(R-676) 리뷰 R1 낮음: 업무 거절률 전체 정지(`stop.all`)가 실행 시작 때 읽은 `request.progress.perPg`로 결제사를 고른다. `perPg`가 없는 행이면 던지고, 그 실행 중 쓸어 담기로 처음 생긴 결제사 몫은 '전체' 정지에서 빠진다(다음 실행은 막히므로 돈은 많아야 그 실행 안의 몇 건). 잠근 값·항목의 결제사 합으로 고르고 `?? []`(services/purchase-svc `event-refund-service.ts:512`) — **닫힘(2026-12-24, CLEANUP-money, R-1161)**: 전체 정지가 항목의 결제사 합으로 멈춘다(event-refund-service.ts stop.all).
 - W9-fix1(R-676) 리뷰 R2 참고: 환급 서비스는 `deadlineMs`에 시각(지금 + 30초)을 넘기는데 어댑터는 그 값을 길이로 읽어 상한 5초로 자른다. 지금은 표 한 장이 호출 두세 개라 30초 안에 들지만, '표 한도 30초'는 어댑터 상한이 받쳐 주는 값이다. 남은 길이(`deadline − now`)로 넘기거나 정본에 적는다(`grpc-payment-cancellations.ts:48`, `grpc-ticket-cancellations.ts:64·105·170`)
 - W9-fix1(R-676) 리뷰 R3 참고(확인 필요): `dueWindowClosures`가 이미 닫힌 연기 요청도 끝날 때까지 틱마다 다시 고른다. 잠근 쓰기와 SEV3 `REFUND_WINDOW_CLOSED` 경보가 틱마다 되풀이될 수 있다(돈·멈춤 쪽은 안전). 경보 중복을 확인하고 닫힘 표시 칸이나 조건을 둔다(`drizzle-event-refund-store.ts:307~316`)
 - W9-fix1(R-676) 리뷰 R4 낮음(문서): openapi `/v1/ops/event-cancellations/{requestId}/pauses`·`/resumptions` 응답에 끝난 작업의 409가 없다(전부터 409를 돌려줌). 409 `CONFLICT` 한 줄을 더한다(docs/api/openapi.yaml)
-- W9-fix1(R-676) 리뷰 R5 낮음: `services/purchase-svc/src/modules/refund/index.ts:160` 주석이 아직 '빈 뼈대'다. 다음 손질 때 지운다
+- W9-fix1(R-676) 리뷰 R5 낮음: `services/purchase-svc/src/modules/refund/index.ts:160` 주석이 아직 '빈 뼈대'다. 다음 손질 때 지운다 — **닫힘(2026-12-24, CLEANUP-money, R-1161)**: 주석 셋에서 지웠다(refund/index.ts).
 - W9-fix1(R-676) 계획 범위 밖: 결제사 몫 하나가 자동 정지하면 요청 전체가 PAUSED가 되어(`statusAfterRun`, 시험 `event-refund-gat130` R-T9) 다른 결제사 몫도 멈춘다. 정본 transfer-refund §5 '다른 결제사 몫은 계속한다'·data `event_cancellation_request.status`와 어긋난다(멈추는 쪽이라 돈은 안전, 상태 규칙을 바꾸면 시험·ops 화면이 함께 바뀜)
 - W9-fix1(R-676) 검증 때 본 것: 통합 전체를 한 번에 돌리면 `identity-grpc.int`의 previousPid 단언이 가끔 실패한다(그 파일만 돌리면 46개 모두 통과, 몰릴 때 흔들리는 시험). 2026-11-22 W12-purchase-fixes 확인: 실제 루프백 `@grpc/grpc-js` 서버를 부르고 재확인 150ms·연락처 50ms 벽시계 마감이라 채널 콜드 스타트가 원인 후보다(계획 §4).
 - W9-fix3(R-675) 리뷰 N3 낮음: pg-simulator의 `authorization` 비교가 옛 꼴(길이 먼저 비교)이다. local·CI용이라 운영 위험은 없다. 원하면 `constantTimeEqual`로(services/pg-simulator/src/server.ts:59)
@@ -80,7 +81,7 @@
 - BAT-415-reauth(R-688) 마지막 검증 살아남은 2(관측, 통과 기준 밖): 거절 로그의 사건 이름 `event`를 바꿔도, start.ts가 감싼 로거의 `info`를 `warn`으로 이어도 시험이 통과한다. start.ts 글 시험에 감싼 두 줄을 더하거나 함수가 서비스 로거를 바로 받게 한다
 - BAT-416(R-689) 계획 메모 낮음: epoch 밀리초 식(`TIME[1]*1000 + floor(TIME[2]/1000)`)과 정수 글 함수가 좌석 Lua 아홉 파일에 따로 복사돼 있다. 하나로 묶을지 정한다(모듈 경계를 넘음)
 - BAT-425(R-716) 뒤 CI가 드러낸 것(2026-11-23, W12-ci-green 확인): payment-svc 통합 `test-int/compensation-transfer.int.test.ts` 여덟과 `test-int/payment-grpc.int.test.ts`의 마이그레이션 모양 하나가 `develop`에서 실패한다. core-svc 시작 시험 실패에 가려져 CI `node` 잡이 여기까지 오지 못했다. J-T28은 `beforeEach`의 `truncate compensation_transfer, partner_receivable…`(93줄)가 다른 표의 외래키에 걸려 `cannot truncate a table referenced in a foreign key constraint`로 끝나고, `payment-grpc`는 `compensation_transfer` 판을 `0025`로 기대하는데 지금은 `0028`이다. BAT-425가 뒤 묶음의 payment 마이그레이션 0026~0028과 새 외래키를 모른 채 남긴 시험으로 보인다. payment-svc를 고치는 다음 묶음이 먼저 고친다. W12-ci-green의 마지막 CI 실행은 문서·시험 파일만 바꿔 `node` 잡을 건너뛰어 초록불이었고, 이 실패는 아직 `develop`에 남아 있다. **R-780로 고침(2026-11-23, 갈래 5 FIX-payment-int)**: 시험 결함이었다. truncate 목록에 `guarantee_collection`(0026 외래키)을 더하고, PRF180 표 목록에 0025·0026의 `payout_batch_audit`·`guarantee_collection`·`settlement_webhook_receipt`를 더했다. `0028`은 판 번호가 아니라 Vitest가 보인 남은 원소 수였다. payment 통합 27파일 594 통과.
-- BAT-416(R-689) 검증 낮음: `tools/ci/trace-check.mjs`의 ID 정규식이 `WIR-01`을 찾을 때 `W7-WIR-01`에도 맞는다. 보고서를 합치면 다른 리뷰의 같은 번호가 섞여 셀 수 있다
+- BAT-416(R-689) 검증 낮음: `tools/ci/trace-check.mjs`의 ID 정규식이 `WIR-01`을 찾을 때 `W7-WIR-01`에도 맞는다. 보고서를 합치면 다른 리뷰의 같은 번호가 섞여 셀 수 있다 — **닫힘(2026-12-24, CLEANUP-web, R-1161)**: trace-check.mjs 정규식과 시험.
 - BAT-416(R-689) 검증 등가 2: 하나뿐인 `TIME` 읽기를 구역 고리 안으로 옮김(Valkey는 스크립트 동안 TIME을 멈춤), `tonumber` 빼기(자동 바꿈) — 시험으로 가를 수 없어 그대로 둔다
 - BAT-408(R-691) 검증 대조 약함: I-T85 ⑤는 흐름 함수 단위 시험과 `SettingsFlows.tsx` 글 읽기뿐이라 실제 화면 버튼에서 재인증 양식 `purpose`까지를 보지 않는다(예: `LiveLoginMethods.tsx` 합치기 버튼이 남긴 할 일을 add로 저장하는 결함). 다섯 버튼의 양식 `purpose`를 E2E로 단언한다(화면 E2E 묶음에서)
 - BAT-408(R-691) 검증 살아남은 2(겹친 가드): 웹 콜백의 둘째 옛 쿠키 거르기는 첫 거르기 때문에 닿지 않는 줄이고, identity gRPC 층의 operation 검사는 유스케이스 검사와 같은 답을 낸다(gRPC 처리기에 가짜 유스케이스를 꽂아 `run`이 불리지 않는지 보는 시험을 더할지 정한다). 상한 때문에 돌리지 않은 표본 열(권한 M15·M17·M22 포함)은 단언을 읽어서만 확인했다
@@ -93,11 +94,11 @@
 - 2026-11-19 흔들림(전체 감독이 넘김): identity `test/trust-login-risk.test.ts` BOT-050 첫 시험이 CI에서 gRPC 첫 호출 516ms로 300ms 데드라인을 넘긴다. 시험마다 새 채널이라 연결 준비가 데드라인 안에 든다 — 데드라인은 두고 `beforeAll`에서 같은 주소로 `waitForReady` 클라이언트를 열어 두거나 한 번 미리 부른다. 다시 나오면 먼저 고친다. ops `event-cancellation-core-apply-main.test.ts`도 다섯 서비스를 한꺼번에 돌릴 때만 30초 시간 초과
 - F-05-7 RV-03 낮음: 조각을 지우는 `captureStaffFragment`가 `ssr: false`로 늦게 싣는 부품 안에 있어 실행부를 받는 동안 `#token=`·`#code=`가 주소창에 남는다. 로더 부품으로 옮긴다(`StaffInvitationsLive.tsx`·`StaffApproveLive.tsx`)
 - F-05-7 RV-04 낮음: 스캐너 세션 끝내기가 계정 잠금·상태 확인 없이 팬 세션 생존을 트랜잭션 밖에서 본다. 다른 기기 로그아웃과 같은 차례로 맞추거나 까닭을 적는다(`end-scanner-session.ts`)
-- F-05-7 RV-05 낮음: 스캐너 세션 목록 차례가 메모리 저장소만 정해지지 않았다. 승인 시각 최신 순으로 맞춘다(`memory-staff-assignment-store.ts`)
+- F-05-7 RV-05 낮음: 스캐너 세션 목록 차례가 메모리 저장소만 정해지지 않았다. 승인 시각 최신 순으로 맞춘다(`memory-staff-assignment-store.ts`) — **닫힘(2026-12-24, CLEANUP-gate, R-1161)**: `memory-staff-assignment-store.ts`.
 - F-05-7 RV-06 낮음: 화면 상태 이름 '만료'·'본인확인 필요'(I-T91 ②)와 d5 §5.26 '만료·사용됨'·'본인확인 전'이 다르다. 한쪽으로 맞춘다
 - F-05-7 RV-07 낮음: ADR-0362 결정 2 받는 자 줄과 04-ia ④ 글자가 다르고, openapi `GET /v1/identity/scanner-sessions` 설명에 `expires_at > now` 조건이 없다(문서만)
 - F-05-7 RV-08 낮음: 스태프 홈·설정 화면 연결을 소스 글자 정규식으로 본다. 브라우저 확인 뒤 화면 그리기 시험으로 바꿀 후보
-- F-05-7 첫 JS: `/staff/*`·`/my/settings` 네 경로가 CI budgets 잡 경로 목록에 없다. 목록에 더할지 정한다
+- F-05-7 첫 JS: `/staff/*`·`/my/settings` 네 경로가 CI budgets 잡 경로 목록에 없다. 목록에 더할지 정한다 — **닫힘(2026-12-24, CLEANUP-gate, R-1161)**: `budgets/routes.mjs:43-63`에 네 경로가 있다.
 - F-06-2 RV-03 중간: 오류 이름의 상태 코드·제목이 목록과 다르고(`invalid-body` 400/422, "없는 건입니다"↔"찾을 수 없습니다") 도우미 함수라 오류 목록 검사가 잡지 못한다(`cs-cases.ts`)
 - F-06-2 RV-06 중간: Kafka 받기가 `.strict()`라 생산자가 선택 칸을 더하면 보류 없이 버린다. asyncapi `CaseRequested`는 닫힌 모양이 아니다(`consumers/case-requests.ts`)
 - F-06-2 RV-07 중간: '판정 대기' 건이 판정·반려 뒤에도 열려 1영업일 뒤 SEV2 경보가 잘못 난다(`event-cancellations.ts`·`cs-judgement-pending.ts`)
@@ -106,12 +107,12 @@
 - F-06-2 RV-10 낮음: 기한 바퀴가 읽은 뒤 사람이 해결한 건에도 경보를 연다(`cs-case-deadline-tick.ts`)
 - F-06-2 RV-11 낮음: 공휴일 파일 필수를 `staging`·`prod` 글자로만 본다. `PEAKET_ENV`가 비면 platform은 prod로 본다(`business-calendar.ts`). staging·prod 값 파일에 공휴일 파일 연결이 아직 없다
 - F-06-2 RV-13 낮음: 0030 앞의 열린 건은 기한이 비어 경보가 나지 않고 목록 끝에 간다
-- F-06-2 RV-15 낮음: ops-svc 시험이 `apps/console-host`·`packages/api-client` 원본을 의존 선언 밖 상대 경로로 읽는다. CLAUDE.md 큰 그림의 목록에 더하거나 의존을 선언한다
+- F-06-2 RV-15 낮음: ops-svc 시험이 `apps/console-host`·`packages/api-client` 원본을 의존 선언 밖 상대 경로로 읽는다. CLAUDE.md 큰 그림의 목록에 더하거나 의존을 선언한다 — **닫힘(2026-12-24, CLEANUP-ops, R-1161)**: CLAUDE.md의 의존 밖 가져오기 목록에 ops-svc 시험이 적혀 있다.
 - F-06-2 검증 1: 어느 표본에도 실패하지 않은 시험 파일 `cs-case-deadlines.test.ts`·`cs-calendar-main-wiring.test.ts`·`cs-inbox-screen-link.test.ts`·콘솔 `model/live.test.mjs`
-- F-05-1 RV-01 중간: ticket-svc 알림 보내기 반복에 진행 중 표시가 없어 한 바퀴가 임대 60초를 넘기면 다음 바퀴가 같은 행을 다시 잡는다(시도 횟수만 부푼다, `start.ts`)
+- F-05-1 RV-01 중간: ticket-svc 알림 보내기 반복에 진행 중 표시가 없어 한 바퀴가 임대 60초를 넘기면 다음 바퀴가 같은 행을 다시 잡는다(시도 횟수만 부푼다, `start.ts`) — **닫힘(2026-12-24, CLEANUP-gate, R-1161)**: `start.ts`의 두 고리.
 - F-05-1 RV-02 중간: 24시간 1회 재발급을 티켓 행 FOR UPDATE 하나로 지키는데 REISSUE 두 건 동시 요청 시험이 없다
 - F-05-1 RV-03 중간: GAT-030 키 증명 PoC PC 측정(`docs/review/measurements/F-05-1-key-proof-poc.md`(예정))과 실기기 확인 목록이 없다(GAT-020을 막음)
-- F-05-1 RV-04 중간: 입장 키 알림 메일이 notify §4.7 끝 문장('내 티켓에서 확인하세요')으로 끝나지 않는다
+- F-05-1 RV-04 중간: 입장 키 알림 메일이 notify §4.7 끝 문장('내 티켓에서 확인하세요')으로 끝나지 않는다 — **닫힘(2026-12-24, CLEANUP-web, R-1161)**: fan-notification-worker.ts, internal-notify-ticket.http.test.ts.
 - F-05-1 RV-05 중간: ticket 시작 파일 조립 시험이 start()를 띄우지 않고 소스 글을 정규식으로 본다
 - F-05-1 RV-06 중간: 킬 스위치 시험이 보통 워커 활성 상태에서 킬 모드로 바꾸는 되돌리기 순서를 보지 않는다
 - F-05-1 RV-07 낮음: offline-gate §10.1 로그 줄 `wallet-sw.mode`가 없고 result 목록이 코드와 다르다
@@ -121,8 +122,8 @@
 - F-05-1 RV-11 낮음: 첫 JS `/`가 175.7kB로 한도에 꼭 맞고, 보낸 알림 행 지우기가 색인 없이 5초마다 돈다
 - F-05-1 월렛 목록 `GET /v1/tickets`를 받는 서비스가 없어 월렛 화면 티켓은 목업이다(계획 담당이 넘김)
 - F-06-7 데모 무대: 합본 Service가 queue gRPC 50052를 열지 않아 데모 값에 queue 주소가 없다. 결과 반영 호출이 계속 다시 보내기로 쌓인다(갈래 4 무대 몫, `deploy/envs/local/demo/ops-svc.yaml`)
-- F-06-7 TR-12 낮음: 통합 B-T28 ⑥의 trust `tr:lbl` 판 확인이 빠졌다(`test-int/verification-appeal.int.test.ts`)
-- F-06-7 TR-16 낮음: ops 통합 시험이 queue·trust·identity 원본을 의존 선언 밖 상대 경로로 읽는다. CI 빌드 범위와 CLAUDE.md 목록에 더한다
+- F-06-7 TR-12 낮음: 통합 B-T28 ⑥의 trust `tr:lbl` 판 확인이 빠졌다(`test-int/verification-appeal.int.test.ts`) — **닫힘(2026-12-24, CLEANUP-ops, R-1161)**: 통합 시험이 `tr:lbl`을 단언한다.
+- F-06-7 TR-16 낮음: ops 통합 시험이 queue·trust·identity 원본을 의존 선언 밖 상대 경로로 읽는다. CI 빌드 범위와 CLAUDE.md 목록에 더한다 — **닫힘(2026-12-24, CLEANUP-gate, R-1161)**: CLAUDE.md에 적혔다.
 - F-06-7 TR-21 낮음: 결정 처리기 시험이 `.trim() === ''` 같은 글자 꼴·들여쓰기에 묶여 있다(`wiring.test.mjs`)
 - F-06-7 TR-22 낮음: 배경 작업 호출 데드라인 값이 정본에 없고 상세 데드라인 시험의 여유가 0.2~0.25초로 좁다
 - F-06-7 TR-23 낮음: 열린 건에 다른 eventKey가 오면 `duplicate`인지 `existing`인지 bot-defense §12 글이 모호하다
@@ -134,7 +135,7 @@
 - F-05-6 IR-02 중간: 큐 비움 보고 upsert가 받은 시각 차례를 지키지 않아 늦게 커밋된 옛 보고가 새 보고를 덮어쓸 수 있다. ALL_REPORTED/TIMEOUT 판단과 미보고 건 수가 흔들린다(`services/ticket-svc/src/modules/scanner/adapters/db/drizzle-entry-close-store.ts`)
 - F-05-6 IR-03 중간: 입장 기록 마감 후보 고르기가 매분 `ticket` 표 전체를 `group by`+`not exists`로 훑는다. `event_starts_at`·`event_id` 색인이 없어 100만 장 규모에서 비싸다. `EXPLAIN`으로 재고 색인·회차 목록을 더한다(`drizzle-entry-close-store.ts`, ticket 0019, data.md §5.1) — **닫힘 2026-11-24**: ticket 0020이 `ticket_event_start`(회차 목록)·`(starts_at, event_id)` 색인·`ticket (event_id)` 색인·유지 트리거를 만들고, 후보 질의를 목록 읽기로 바꿨다. 실제 PostgreSQL `EXPLAIN` 시험은 `entry-close.int.test.ts`의 IR-03 둘, 정본은 data.md §5.1.
 - F-05-6 IR-04 중간(시험 경합, 구현 결함 아님): `entry-close-start.int`의 TIMEOUT 시험이 이미 TIMEOUT 창을 지난 회차를 만들어 200ms 배경 판단이 HTTP 보고보다 먼저 마감하면 미보고 건이 2개가 된다. 시험 담당이 회차를 창 안에 두고 보고를 먼저 확정하게 고친다
-- F-05-6 IR-05 중간: 계획 §5에 없는 shared platform 스캐너 세션 캐시 재확인 분기가 시험 없이 들어갔다. '캐시 일치 → 확인 호출 0' 단언과 계획 파일 목록 보강(`packages/platform/src/auth.ts`·`scanner-auth.ts`)
+- F-05-6 IR-05 중간: 계획 §5에 없는 shared platform 스캐너 세션 캐시 재확인 분기가 시험 없이 들어갔다. '캐시 일치 → 확인 호출 0' 단언과 계획 파일 목록 보강(`packages/platform/src/auth.ts`·`scanner-auth.ts`) — **닫힘(2026-12-24, CLEANUP-gate, R-1161)**: `scanner-auth.test.ts:340`과 `scanner-auth-f055.test.ts:421`이 본다.
 - F-05-6 IR-06 낮음: 메모리 스캐너 게이트 저장소가 옛 행(`state_seq` 없음)을 CONCURRENT가 아니라 지금 마지막 번호로 견줘 PG와 다르다(`memory-scanner-gate-store.ts`) — **닫힘 2026-11-24**: 옛 행이면 null로 넘겨 CONCURRENT가 되게 고쳤고, `scanner-gate-awareness.test.ts`에 옛 행 시험을 더했다(기준 트리 KNOWN → 고침 CONCURRENT).
 - F-05-6 IR-07 낮음: `ScannerGateStore.listFlags`의 `gateZone`을 계획의 '필수'에서 optional로 낮춰, 구역을 모르는 호출이 거르지 않고 지나갈 수 있다(`domain/ports.ts`, `drizzle-scanner-gate-store.ts`)
 - F-05-6 IR-08 낮음: core·ops 재전송 100건을 한 판단에서 차례로 보내 의존 장애 시 마감 판단이 수 분으로 늘고, 영구 실패 100건이 뒤 알림을 굶긴다(`application/entry-close.ts`, `start.ts`)
@@ -150,16 +151,16 @@
 - F-05-8 IR-08 중간: 대기열 전송이 찜 목록 화면의 online·visibility에만 걸리고, 상세에서 오프라인으로 누른 동작은 찜 목록을 열고 사건을 만들기 전까지 안 간다. 화면 mount에서 한 번 보내고, 홈·상세도 같은 큐를 읽게 한다(`LikesLive.tsx`·`DetailPersonal.tsx`·`HomePersonal.tsx`)
 - F-05-8 IR-09 중간: 오프라인·원천 장애 때 보여 줄 '저장된 목록'이 없다. 마지막 성공 목록을 두는 길과 개인정보 저장 위치를 정한다(계획 §7, `LikesLive.tsx`)
 - F-05-8 IR-10 중간: `peaket.wishQueue`를 잠금 없이 통째로 덮어써 다른 탭이 동시에 다른 공연을 찜하면 한쪽이 사라진다. `peaket.refresh`처럼 Web Locks로 감싼다(`queue.ts`·`LikesLive.tsx`)
-- F-05-8 IR-11 중간: 계획 §6의 GAT-260 화면 시험 `apps/web/src/_pages/likes/model/live.test.mjs`가 없다. `serverLikeCards`·찜 해제 실패 되돌림을 단위로 본다
+- F-05-8 IR-11 중간: 계획 §6의 GAT-260 화면 시험 `apps/web/src/_pages/likes/model/live.test.mjs`가 없다. `serverLikeCards`·찜 해제 실패 되돌림을 단위로 본다 — **닫힘(2026-12-24, CLEANUP-web, R-1161)**: likes/model/live.test.mjs가 있다.
 - F-05-8 IR-12 낮음: 화면이 `limit:100` 한 쪽만 받아 101번째 찜부터 안 보이고, 안 쓰는 import·부품(`CoreAccountEventHandler`·`serverLikeCards`·`LikesClient.UnlikeButton`)과 `WISH_PAGE_DEFAULT`/`?? 20` 중복이 있다(`LikesLive.tsx`·`main.ts`·`LikesPage.tsx`·`wish.ts`)
-- F-05-10 IR-09 중간: 판정 소리가 매번 새 `AudioContext`를 만들고 `resume()`을 부르지 않아 자동재생 정책에서 무음일 수 있고, d5 §8.3의 거부 '두 번 비프'가 한 번의 120ms 음이다. `emitFeedback`이 `play` Promise를 기다린 뒤 낭독해 `play`가 끝나지 않으면 낭독이 막힌다(`apps/scanner/src/app/feedback-io.ts`, `src/judge/feedback.ts`). 실기 확인 뒤 고친다.
+- F-05-10 IR-09 중간: 판정 소리가 매번 새 `AudioContext`를 만들고 `resume()`을 부르지 않아 자동재생 정책에서 무음일 수 있고, d5 §8.3의 거부 '두 번 비프'가 한 번의 120ms 음이다. `emitFeedback`이 `play` Promise를 기다린 뒤 낭독해 `play`가 끝나지 않으면 낭독이 막힌다(`apps/scanner/src/app/feedback-io.ts`, `src/judge/feedback.ts`). 실기 확인 뒤 고친다. — **일부 닫힘(2026-12-24, CLEANUP-gate, R-1161)**: `feedback-io.ts`, 새 시험 `feedback-io.test.ts`. 실기기에서 들어 보지는 않았다.
 - F-05-10 IR-10 중간: 카메라 프레임을 계획의 `createImageBitmap` 대신 메인 스레드 `OffscreenCanvas.getImageData`로 만들어 `ImageData`를 구조적 복사한다. 판정 예산 1단계 10ms에 readback·복사가 들어가고 transfer 목록도 쓰지 않는다(`apps/scanner/src/app/useQrReader.ts`, `src/workers/scan-worker-client.ts`).
 - F-05-10 IR-11 낮음: Worker self 래퍼가 `parseScanWorkerRequest` 전에 `{type:'prepare'}`의 `state`를 저장해 모양이 틀린 prepare도 판정 state를 바꾸고, `judged`의 `outcome`은 결과·필수 칸을 확인하지 않는다. ASVS 3.5.5의 심층 방어를 더한다(`apps/scanner/src/workers/scan.worker.ts`, `src/workers/qr-protocol.ts`).
 - F-05-10 IR-12 낮음: `staleDevices`가 배치마다 `findById`를 불러 N+1이고 같은 구역을 고르기 전에 다른 구역 기기도 읽는다. 입장 창 판정이 `inEntryWindow`와 `staleDevicesOf`에 두 번 적혀 있고, `isFreshnessStale`·`shouldRegisterBackgroundSync`는 시험에만 쓰인다(`services/ticket-svc/src/modules/scanner/application/scanner-freshness.ts`, `apps/scanner/src/app/freshness-notice.ts`, `src/sync/background-sync.ts`).
 - F-05-10 IR-13 낮음: 서비스 워커 업로드가 실패·부분 수락에서 `queue.fail`을 부르지 않아 시도 수·다음 시각이 남지 않고 화면 업로더와 다른 재시도 규칙이 된다(`apps/scanner/src/sync/background-sync.ts` `runBackgroundUpload`).
-- F-05-10 IR-14 낮음: 서비스 워커 캐시 이름이 고정이고 activate에서 옛 캐시를 지우지 않는다. 로컬 데모 nginx 스캐너 CSP에 `'wasm-unsafe-eval'`이 없어 실제 zxing 경로가 막힌다(운영 스캐너 CSP는 맞다, `deploy/local/demo/nginx/scanner.conf`, `packages/config/headers/security-headers.mjs`).
+- F-05-10 IR-14 낮음: 서비스 워커 캐시 이름이 고정이고 activate에서 옛 캐시를 지우지 않는다. 로컬 데모 nginx 스캐너 CSP에 `'wasm-unsafe-eval'`이 없어 실제 zxing 경로가 막힌다(운영 스캐너 CSP는 맞다, `deploy/local/demo/nginx/scanner.conf`, `packages/config/headers/security-headers.mjs`). — **일부 닫힘(2026-12-24, CLEANUP-web, R-1161)**: scanner.conf 12행에 wasm-unsafe-eval이 있다. 서비스 워커 캐시 이름 부분은 보지 않음.
 - F-05-12 TR-16 낮음(2026-11-26 시험 리뷰에서 넘김, 시험 고침 범위 밖): 새 시험 이름에 요구사항·시험 ID가 없는 곳이 있다(SCR-052는 화면 ID다). purchase 좌석 이름 대역이 계획 §4 `IssueSeatLabels.labels`와 다른 `{resolve}`를 쓴다. `devicesViewOf`가 `GateStatus`에 없는 `selfDeviceId`를 요구한다. ticket 시험의 대역 verifier가 `TICKET`·`TICKET_2`를 모두 받고, `beforeAll`의 `catch`가 조립 오류를 삼킨다. 시험 고침 담당이 고치지 않고 이 목록으로 넘겼다.
-- F-05-12 IR-12 낮음(2026-11-26 구현 리뷰에서 넘김): `ticket_booth_registrations_total{result}`가 배선만 되고 아무도 부르지 않아 늘 0이다. `TicketBooth.onRegister`를 `DeviceKeys`의 등록 결과에 잇거나 지표를 없앤다(`services/ticket-svc/src/start.ts:161-171`, `modules/ticket/application/booth.ts:49`).
+- F-05-12 IR-12 낮음(2026-11-26 구현 리뷰에서 넘김): `ticket_booth_registrations_total{result}`가 배선만 되고 아무도 부르지 않아 늘 0이다. `TicketBooth.onRegister`를 `DeviceKeys`의 등록 결과에 잇거나 지표를 없앤다(`services/ticket-svc/src/start.ts:161-171`, `modules/ticket/application/booth.ts:49`). — **닫힘(2026-12-24, CLEANUP-gate, R-1161)**: `start.ts:268`이 등록 결과마다 센다.
 - F-05-12 IR-13 낮음(2026-11-26 구현 리뷰에서 넘김): 메모리 부스 저장소 `overridePasses`가 `note`를 싣지 않고 `reason`도 늘 `OVERRIDE_OTHER`로 물러난다. PostgreSQL 저장소와 같은 계약 시험으로 맞춘다(`modules/ticket/adapters/memory-booth-store.ts:166-187`).
 - F-05-12 IR-14 낮음(2026-11-26 구현 리뷰에서 넘김): 부스 허용 경로가 내는 400(코드 형식)·403(Origin 없음·다름)·415(JSON 아님)가 openapi에 없다. 계약과 스캐너 화면 문구를 맞춘다(`docs/api/openapi.yaml:6438-6439`, `modules/scanner/inbound/scanner-booth.controller.ts:34-41`).
 - F-05-9 RV059-12 중간: O-T41 닫힌 고리 측정이 `docs/verification.md` §3.5 규칙 1(고정 도착률)과 다르다. 스태프가 다음 사람을 부르는 실제 레인에는 맞지만, 계획·보고서에 그 까닭과 "절대 분당 값은 서버 용량이 아니다"를 적어 k6/rps 값과 견주지 않게 한다(계획 §5.3)
@@ -175,10 +176,10 @@
 - F-05-11 TR-14 남음: ticket 알림 싱크의 HTTP 202·422를 `sent_at`으로 적는 매핑은 단위 시험이 대역(`{kind:'sent'}`)으로만 본다. 실제 HTTP 어댑터(`http-transfer-notice-sink.ts`)의 상태 코드 매핑 시험을 구현 때 더한다.
 - F-05-11 TR-15 남음: purchase `EventRefundService`가 `UNAVAILABLE`을 내는 것까지만 시험했다. `event-refund.controller.ts`가 그 코드를 503으로 매핑하는 시험을 구현 때 더한다.
 - F-05-11 TR-16 남음: SCR-013 받은 표의 `receivedFromNickname` 표시는 소스에 이름이 있는지만 본다. `WalletLive`가 실제로 그 값을 글자로 그리는지(받은 표 카드의 조건 분기)는 화면 확인·구현 리뷰에서 본다.
-- F-05-11 TR-18 남음: identity ticket 탈퇴 참여자의 gRPC 답 `state` 매핑(`toWithdrawalAnswer`에 해당하는 ticket 판)은 이름·클라이언트 수만 본다. ticket 참여자 process/state 매핑 시험을 구현 때 더한다.
+- F-05-11 TR-18 남음: identity ticket 탈퇴 참여자의 gRPC 답 `state` 매핑(`toWithdrawalAnswer`에 해당하는 ticket 판)은 이름·클라이언트 수만 본다. ticket 참여자 process/state 매핑 시험을 구현 때 더한다. — **닫힘(2026-12-24, CLEANUP-gate, R-1161)**: 새 시험 `ticket-withdrawal-answer.test.ts`.
 - F-05-11 정리: ticket `transfer_notice`의 `effective_*` 칸·7일 purge 인덱스·`0040` 식 인덱스의 EXPLAIN 사용 확인은 구현·운영 리뷰에서 본다.
 - F-05-11 IR-14(중간): Drizzle `withdrawForEvent`는 `transfer_offer JOIN ticket … FOR UPDATE`로 잠그고 `accept`는 티켓 → 요청 차례로 잠근다. 같은 표에서 겹치면 교착(40P01)이 날 수 있으니 잠금 차례를 티켓 → 요청으로 맞추고 교착 재시도를 더한다.
-- F-05-11 IR-16(중간): 받은 요청 목록이 요청 한 건마다 identity `BatchGetNicknames`를 한 번씩 부른다(페이지 20이면 20 RPC). 결제자 계정을 모아 500개까지 한 번에 묻도록 줄인다.
+- F-05-11 IR-16(중간): 받은 요청 목록이 요청 한 건마다 identity `BatchGetNicknames`를 한 번씩 부른다(페이지 20이면 20 RPC). 결제자 계정을 모아 500개까지 한 번에 묻도록 줄인다. — **닫힘(2026-12-24, CLEANUP-gate, R-1161)**: `fan-ticket-query.ts:30`이 모아서 한 번 묻는다.
 - F-05-11 IR-17(낮음): `memoryTicketRegistry`(module 전역 Map)와 `MemoryDeviceKeyStore.instances`(static 배열)가 테스트·로컬 조립에 전역 상태를 만든다. `deviceKeys` 포트 주입 짝으로 바꿔 가짜가 진짜와 같은 계약을 쓰게 한다.
 
 ## FIX-scanner-web-2026-12-23 뒤에 남은 일(2026-12-23, R-1147)
@@ -188,8 +189,8 @@
 - 근무 준비 화면에 공연 이름이 없다. `GET /v1/scanner/shift`에 회차 이름이 없어서다.
 - 데모 nginx에 `/_t/rum`·`/_t/csp`가 없어 데모에서는 판정 시간 지표가 수집되지 않는다.
 - 전부터 있던 흔들리는 시험: `services/ticket-svc/test/admission-devices-http.test.ts` 'PUT activation…'. 시계가 고정돼 기기 차례가 무작위 ID로 갈린다(서버 구현 담당이 따로 돌려 다섯 번에 한 번 실패, 기록 담당이 전체를 두 번 돌려 한 번 실패).
-- 전체 목록 저장이 `keys` 표에도 같은 키를 한 번 더 쓴다. 읽는 곳이 없으므로(`apps/scanner/src/storage/package-store.ts`) 빼서 저장 시간을 줄인다.
-- 낮음: 운영 빌드도 주소에 `?live=0`을 붙이면 시안 화면이 열린다(전부터).
+- 전체 목록 저장이 `keys` 표에도 같은 키를 한 번 더 쓴다. 읽는 곳이 없으므로(`apps/scanner/src/storage/package-store.ts`) 빼서 저장 시간을 줄인다. — **일부 닫힘(2026-12-24, CLEANUP-gate, R-1161)**: `package-store.ts`. 줄어든 저장 시간은 재지 않았다.
+- 낮음: 운영 빌드도 주소에 `?live=0`을 붙이면 시안 화면이 열린다(전부터). — **닫힘(2026-12-24, CLEANUP-gate, R-1161)**: `config.ts`·`App.tsx`.
 
 ## FIX-scanner-live-gaps-2026-12-23 뒤에 남은 일(2026-12-23, R-1151)
 

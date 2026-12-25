@@ -4,8 +4,8 @@
 
 | 등급 | 자동 시험 | ID만 | 측정 | 사람 확인 | 미검증 | 다른 단계 | 없앰 | 해당 없음 | 빈칸 | 합계 |
 | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
-| B | 135 | 0 | 2 | 0 | 1 | 0 | 0 | 0 | 8 | 146 |
-| 합계 | 135 | 0 | 2 | 0 | 1 | 0 | 0 | 0 | 8 | 146 |
+| B | 137 | 0 | 3 | 0 | 2 | 3 | 0 | 0 | 1 | 146 |
+| 합계 | 137 | 0 | 3 | 0 | 2 | 3 | 0 | 0 | 1 | 146 |
 
 ## docs/devops.md
 
@@ -24,22 +24,22 @@
 | D-T11 | — | 서명이나 출처 증명이 없는 이미지 배포 | 스테이징·운영에서는 기동이 거부되고, 데모에서는 위반이 기록된다. 구현(추천 적용 2026-11-20, BAT-085, ADR-0318):… | 자동 시험 | B | 시험: deploy/policies/test/f028k-leader-pod-mark.test.mjs, deploy/policies/test/kyverno-policies.test.mjs 외 1곳 |
 | D-T12 | ① | 워크플로가 서드파티 액션을 태그로 참조하거나, 조직 허용 목록에 없는… | ① 저장소의 워크플로 검사(`tools/ci/check-workflows.mjs`)가 PR에서 막는다: 태그·가지·짧은 SHA 참조와, GitHub 소유가… | 자동 시험 | B | 시험: tools/ci/check-workflows.test.mjs |
 | D-T12 | ② | 워크플로가 서드파티 액션을 태그로 참조하거나, 조직 허용 목록에 없는… | ② 조직 정책 때문에 워크플로가 실패한다(소유자가 조직 설정을 적용한 뒤 한 번 확인한다). 연결: ADR-0263 결정 10(추천 적용 2026-11-10… | 미검증 | B | BAT-202 · 조직 Actions 정책은 GitHub 조직 설정이라 저장소 시험으로 보지 못한다. 2026-11-10 조직 API에서 `sha_pinning_required: true`·허용 목록을 읽었지만… |
-| D-T13 | — | 수정본이 공개된 지 31일째인 높음 등급 취약점이 있는 이미지를… | 승격 PR이 막힌다. 30일 뒤 만료되는 예외 기록이 있으면 통과하고, 예외가 만료되면 다시 막힌다 | 빈칸 | B | — |
-| D-T14 | — | 입장 시간 중 스캐너 새 버전 배포 | 근무 중인 스캐너는 옛 버전을 유지하고, 다음 근무를 준비할 때 새 버전이 적용된다 | 빈칸 | B | — |
+| D-T13 | — | 수정본이 공개된 지 31일째인 높음 등급 취약점이 있는 이미지를… | 승격 PR이 막힌다. 30일 뒤 만료되는 예외 기록이 있으면 통과하고, 예외가 만료되면 다시 막힌다 | 미검증 | B | 새 기능 · 승격 PR이 이미지 취약점 기한을 보지 않는다. `tools/ci/vuln-deadline.mjs`의 보고서를 쓰는 자리가 없다 |
+| D-T14 | — | 입장 시간 중 스캐너 새 버전 배포 | 근무 중인 스캐너는 옛 버전을 유지하고, 다음 근무를 준비할 때 새 버전이 적용된다 | 자동 시험 | B | 시험: apps/scanner/test/sw-update.test.ts |
 | D-T15 | — | 옛 HTML을 연 탭이 새 배포 뒤 자산을 요청 | 옛 정적 자산이 그대로 응답되고(404 없음), 클라이언트 탐색에서는 `deploymentId`가 달라 페이지 전체를 새로 고친다 | 빈칸 | B | — |
 | D-T16 | — | `ttl` 6시간이 지난 스테이징 스택 | 다음 정리 실행 때 삭제된다. 삭제가 실패하면 SEV2 경보가 난다 | 자동 시험 | B | 시험: tools/ci/staging-infra.test.mjs |
-| D-T17 | — | 오픈 시각을 수요일 04:10(KST)으로 등록 | 오픈 간격 규칙 검사와 같은 자리에서 거부된다(관리형 유지보수 창) | 빈칸 | B | — |
+| D-T17 | — | 오픈 시각을 수요일 04:10(KST)으로 등록 | 오픈 간격 규칙 검사와 같은 자리에서 거부된다(관리형 유지보수 창) | 자동 시험 | B | 시험: services/core-svc/test/partner-production.http.test.ts, services/core-svc/test/registration.test.ts |
 | D-T18 | ① | 로컬 kind에서 파드 하나에 peaket.io/diagnose=hea… | ① 그 파드가 준비 상태를 내리고 진행 중인 요청을 마친다. 그 뒤 진단 보고서와 힙 스냅샷을 증거 저장소(AWS 흉내 서버 moto의 S3)에 올리고 다시… | 자동 시험 | B | 시험: packages/platform/test/diagnose.test.ts, packages/platform/test/evidence-store.test.ts 외 2곳 |
 | D-T18 | ② | 로컬 kind에서 파드 하나에 peaket.io/diagnose=hea… | ② `--disable-sigusr1`이 없는 Node 파드는 Kyverno가 거부한다(Kyverno 정책은 BUILD_ORDER BAS-150. … 로 나눈… | 자동 시험 | B | 시험: tools/local/e2e/kyverno.e2e.mjs |
 | D-T19 | ① | 서비스 템플릿의 준비 조건에 Redis 호출을 넣은 판과, 정상 판에서… | ① 앞의 판은 템플릿 시험이 실패해 PR이 막힌다. … 로 나누고 | 자동 시험 | B | 시험: packages/platform/test/control.test.ts, packages/platform/test/readiness-deps.test.ts |
 | D-T19 | ② | 서비스 템플릿의 준비 조건에 Redis 호출을 넣은 판과, 정상 판에서… | ② 정상 판은 Redis가 멈춰도 준비 상태가 그대로이고 생존 프로브 재시작은 0이다. 요청에는 즉시 실패나 대체 경로로 답한다. … 로 나누고 | 자동 시험 | B | 시험: packages/platform/test-int/probes.int.test.ts |
 | D-T19 | ③ | 서비스 템플릿의 준비 조건에 Redis 호출을 넣은 판과, 정상 판에서… | ③이벤트 루프를 2초씩 막아도 준비 상태가 유지되고(준비 프로브 5초·시간 초과 3초·연속 6회 [가정]) Service에서 빠지는 파드는 0이다. … 로… | 자동 시험 | B | 시험: tools/local/chart.test.mjs, tools/local/e2e/probes.e2e.mjs |
 | D-T19 | ④ | 서비스 템플릿의 준비 조건에 Redis 호출을 넣은 판과, 정상 판에서… | ④ 같은 시험을 쿠버네티스 기본값(시간 초과 1초·연속 3회)으로 돌리면 빠지는 것을 기록해 값의 근거로 남긴다(측정, 결과… | 측정 | B | BAT-075 · 쿠버네티스 기본 준비 프로브(10초·시간 초과 1초·연속 3회)로 이벤트 루프를 2초씩 막는 비교를 로컬 kind에서 돌려, Service에서 빠진 파드 수와 그 시각을 적는다(판정이 아니라 값의… |
-| D-T20 | — | 스트림 작업자 판 올리기: 사건을 계속 보내면서 작업자를 롤링으로… | 새 파드는 커밋한 위치부터 이어 읽고, 판매 좌석·금액 누적이 끊김 없이 정답과 같다(겹친 행은 읽을 때 지운다). 쓰기 성공 전에 커밋한 묶음이 없다 | 빈칸 | B | — |
-| D-T21 | — | `feature/*` 가지에서 `main`으로 PR을, 같은 가지에서… | `main` PR은 가지 규칙 검사가 실패해 병합되지 않는다. `develop` PR은 스쿼시로 병합된다 | 빈칸 | B | — |
+| D-T20 | — | 스트림 작업자 판 올리기: 사건을 계속 보내면서 작업자를 롤링으로… | 새 파드는 커밋한 위치부터 이어 읽고, 판매 좌석·금액 누적이 끊김 없이 정답과 같다(겹친 행은 읽을 때 지운다). 쓰기 성공 전에 커밋한 묶음이 없다 | 다른 단계 | B | INF-020 · 실제 클러스터의 롤링 배포가 필요하다 |
+| D-T21 | — | `feature/*` 가지에서 `main`으로 PR을, 같은 가지에서… | `main` PR은 가지 규칙 검사가 실패해 병합되지 않는다. `develop` PR은 스쿼시로 병합된다 | 다른 단계 | B | 구간 5(인프라 구축) · 실제 GitHub 가지 규칙에 PR을 내 본다 |
 | D-T22 | — | `release/1.5.0`을 마무리하기 전에 `main`에만 있는… | 병합 결과 트리가 후보 트리와 달라 필수 검사가 실패한다. `main`을 릴리스 가지에 병합하고 새 후보를 데모에서 검증한 뒤에 통과한다 | 자동 시험 | B | 시험: tools/ci/check-merge-tree.test.mjs, tools/ci/release-plan.test.mjs |
 | D-T23 | — | `release/1.5.0` 마무리 | `main` 병합 커밋에 `v1.5.0` 태그와 GitHub Release가 생긴다. 운영 승격 PR은 데모에서 검증한 다이제스트로 열린다(다시 빌드 없음)… | 자동 시험 | B | 시험: tools/ci/release-plan.test.mjs |
-| D-T24 | — | 사람 계정이 `v1.5.0` 태그를 옮기거나 지우거나… | 규칙 세트가 거부하고 조직 감사 로그에 남는다 | 빈칸 | B | — |
+| D-T24 | — | 사람 계정이 `v1.5.0` 태그를 옮기거나 지우거나… | 규칙 세트가 거부하고 조직 감사 로그에 남는다 | 다른 단계 | B | 구간 5(인프라 구축) · 실제 GitHub 태그 규칙과 조직 감사 로그로 본다 |
 | D-T25 | — | `release/1.6.0`이 열려 있는 동안… | `main`에 `v1.5.1` 태그가 붙는다. 역병합 PR의 대상은 `develop`이 아니라 `release/1.6.0`이다 | 자동 시험 | B | 시험: tools/ci/release-plan.test.mjs |
 | D-T26 | — | 대형 회차 동결 창 안에서 `hotfix/1.5.2`를 마무리한다 | `main` 병합과 태그는 된다. 운영 승격 PR은 동결 게이트에 막혔다가 창이 끝난 뒤 진행된다 | 자동 시험 | B | 시험: tools/ci/freeze-gate.test.mjs |
 | D-T27 | — | 서비스 템플릿에서 우아한 종료를 뺀 판(공용 gRPC 서버가 마감 없이… | 앞의 판은 진행 중이던 호출이 끊겨 템플릿 시험이 실패하고 PR이 막힌다. 정상 판은 그 호출을 성공으로 끝내고 새 호출은 받지 않는다 | 자동 시험 | B | 시험: packages/platform/test-int/shutdown.int.test.ts, packages/platform/test/grpc-server.test.ts |
@@ -48,7 +48,7 @@
 | D-T29 | ② | 서비스 템플릿의 시작 작업(추천 적용 2026-10-28… | ② 동안은 준비 상태가 아니다. | 자동 시험 | B | 시험: packages/platform/test/control.test.ts |
 | D-T29 | ③ | 서비스 템플릿의 시작 작업(추천 적용 2026-10-28… | ③ 동안은 준비 상태가 아니다. | 자동 시험 | B | 시험: packages/platform/test/control.test.ts |
 | D-T29 | ④ | 서비스 템플릿의 시작 작업(추천 적용 2026-10-28… | ④는 30초 [가정] 뒤 준비 상태가 되며 SEV2 `control_sync_lagging{kind}`가 뜬다. 준비 프로브는 시작 작업이 켠 표시만 본다… | 자동 시험 | B | 시험: packages/platform/test/control.test.ts |
-| D-T30 | — | IAM 코드에서 워크로드의 Pod Identity 역할에… | 셋 모두 정적 검사가 PR을 막는다. 워크로드마다 MSK 전용 역할 하나와, 그 역할만 맡을 수 있는 Pod Identity 역할의 짝이면 통과한다 | 자동 시험 | B | 시험: tools/ci/data-platform.test.mjs, tools/ci/f09-4-t3.test.mjs 외 1곳 |
+| D-T30 | — | IAM 코드에서 워크로드의 Pod Identity 역할에… | 다섯 모두 정적 검사가 PR을 막는다. 워크로드마다 MSK 전용 역할 하나와, 그 역할만 맡을 수 있는 Pod Identity 역할의 짝이면 통과한다 | 자동 시험 | B | 시험: deploy/workloads/test/inf020-kafka.test.mjs, tools/ci/data-platform.test.mjs 외 3곳 |
 | D-T32 | ① | 공급망 잡 분리(추천 적용 2026-10-28, 기술 검토… | ①은 워크플로 검사(`tools/ci/check-workflows.mjs`)가 PR을 막는다. 빌드 잡의 권한 규칙(그 잡의 `permissions`가… | 자동 시험 | B | 시험: tools/ci/check-workflows.test.mjs |
 | D-T32 | ② | 공급망 잡 분리(추천 적용 2026-10-28, 기술 검토… | ② 캐시 금지 규칙은 이 묶음에서 더했다. 빌드 잡에는 `id-token` 권한이 없어 토큰 요청도 실패한다. | 자동 시험 | B | 시험: tools/ci/check-workflows.test.mjs, tools/ci/image-build.test.mjs |
 | D-T32 | ③ | 공급망 잡 분리(추천 적용 2026-10-28, 기술 검토… | ③은 `gitops-check`가 인증서의 소스 ref·실행기 종류로 거부하고, 스테이징·운영 입장 정책도 기동을 거부한다. 출시·핫픽스 가지를 GitHub… | 자동 시험 | B | 시험: tools/ci/gitops-check.test.mjs, tools/ci/supply-chain-verify.test.mjs |
@@ -69,7 +69,7 @@
 | D-T36 | ⑤ | 메시 포트별 허용 표(추천 적용 2026-10-28, 기술 검토… | ⑤ 연결된다 | 자동 시험 | B | 시험: deploy/platform/mesh/test/mesh-policies.test.mjs, tools/local/e2e/mesh-netpol.e2e.mjs |
 | D-T36 | ⑥ | 메시 포트별 허용 표(추천 적용 2026-10-28, 기술 검토… | ⑥ gw-fan은 연결되고 그 밖의 파드는 거부된다 | 자동 시험 | B | 시험: deploy/platform/mesh/test/mesh-policies.test.mjs, tools/local/e2e/mesh-netpol.e2e.mjs |
 | D-T36 | ⑦ | 메시 포트별 허용 표(추천 적용 2026-10-28, 기술 검토… | ⑦ 여덟 서비스와 admission-ctrl의 `GetAdminAuthz` 호출은 연결되고 그 밖의 파드는 거부된다(메시 없는 kind에서 '그 밖의 파드'는… | 자동 시험 | B | 시험: deploy/platform/mesh/test/mesh-policies.test.mjs, tools/local/e2e/mesh-netpol.e2e.mjs |
-| D-T31 | — | admission-ctrl 롤링의 리더 교체 횟수(추천 적용… | 주석을 단 판은 롤링마다 리더 교체가 보통 1번이고, 2번 넘는 회차가 있으면 그 회차와 이유를 남긴다. 단 적 없는 판은 교체 횟수 분포(최악 3번)를 남겨… | 빈칸 | B | — |
+| D-T31 | — | admission-ctrl 롤링의 리더 교체 횟수(추천 적용… | 주석을 단 판은 롤링마다 리더 교체가 보통 1번이고, 2번 넘는 회차가 있으면 그 회차와 이유를 남긴다. 단 적 없는 판은 교체 횟수 분포(최악 3번)를 남겨… | 측정 | B | OPS-440 · 롤링을 20번 해 리더 교체 횟수를 센다 |
 | D-T40 | ① | 축소 성능 상대 비교(추천 적용 2026-10-28, 기술 검토… | ①은 실행마다 p99 비율을 남기고, 그 가장 큰 벗어남이 기준값의 근거가 된다. | 자동 시험 | B | 시험: tools/perf-ledger/ledger.test.mjs |
 | D-T40 | ② | 축소 성능 상대 비교(추천 적용 2026-10-28, 기술 검토… | ②는 기준값을 넘어 야간 시험이 실패하고 SEV3 알림이 난다. | 자동 시험 | B | 시험: tools/perf-ledger/ledger.test.mjs |
 | D-T40 | ③ | 축소 성능 상대 비교(추천 적용 2026-10-28, 기술 검토… | ③은 경고만 남기고 병합·승격을 막지 않는다 | 자동 시험 | B | 시험: tools/perf-ledger/ledger.test.mjs |

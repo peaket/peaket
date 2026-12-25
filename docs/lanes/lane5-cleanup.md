@@ -1,5 +1,6 @@
 # 갈래 5 — 구간 끝 정리 목록
 
+- **2026-12-25 판정(R-1161)**: 2026-12-24 정리 묶음 다섯이 이 목록을 줄마다 판정했다. 근거로 든 파일이나 코드가 저장소에 있는 것만 줄 끝에 적었다(닫힘 3줄, 일부 닫힘 1줄). 결정이 필요한 줄 4개와 고치지 않은 줄 35개의 까닭은 `docs/review/plans/CLEANUP-{gate,money,ops,seat,web}-2026-12-24.md`의 '정리 목록 판정' 절에 있다. 보고가 고쳤다고 했지만 근거 파일을 적지 않은 4줄은 닫지 않았다. 보고의 줄 번호는 이 줄을 넣기 전 것이라 하나 작다.
 - **독자와 용도**: 갈래 5가 묶음 중에 찾았지만 그 묶음에서 고치지 않은 중간·낮은 지적과 남은 일을 모은다. 구간 마무리 때 한 번에 고치고, 고친 줄은 지운다(ADR-0190 결정 2, ADR-0283 결정 6). 공용 턴 규칙은 [docs/PROGRESS.md](../PROGRESS.md)다.
 
 ## BAT-600(LCH-010·020, 2026-11-19)
@@ -30,7 +31,7 @@
 - C-04(낮음): 지급일은 아직 주말만 뺀 날짜(은행 영업일 달력 출처 확인 필요, settlement §5.1). 배포 환경 값에 `PEAKET_HOLIDAY_CALENDAR_FILE`이 없어 이의 기한도 주말만 뺀다(리뷰 RV-16).
 - C-05(낮음): 조정 근거 메모 원문은 payment에만 있고 ops 승인 업무에는 앞 200자 [가정]만 보인다(SCR-046 때 정함).
 - 리뷰 낮음·중간: RV-06(주 첫 영업일 06시 한 시간 안 실패면 그 주 상품 정산서를 다시 계산하지 않음, 중간), RV-10(인가 실패 로그 `accountId`가 가려짐 → 가명 참조), RV-11(파트너 이의 `Idempotency-Key` 받고 안 씀), RV-12(UUID 아닌 정산서 ID 500 가능), RV-13(조정 요청 멱등 대조가 이의 ID 안 봄), RV-14(NOTIFIED 조정 적용 뒤 이의 기한 짧아짐), RV-15(계약 `SettlementStatement`에 조정 합계 칸 없음), RV-17(ops-svc `openapi:emit` 없음 — D-T38 대상 밖), RV-19(옛 DISPUTED 중 이의가 모두 닫힌 행을 풀 길 없음), RV-20(`demo-objects.mjs` 토픽 수 주석), RV-21(상품 항목 환급 ≤ 판매 대금 보장 없음·수수료율 9,091bp 넘으면 계산 지급액 음수), RV-22(EXECUTING 반려 허용이 정본·시험에 없음).
-- 시험: E-02 ops-svc 통합 시험이 CI `ci-node.yml` 통합 잡에 없다(TA-V15). 검증 2가 놓친 통합 표본 D-1a·b(조건부 갱신의 묶음 없음·조정 합계 조건, 지금은 다른 조건이 막음 — LCH-110이 묶음을 따로 바꾸면 시험 필요)·D-2d(`resolution_note` 1~2,000자 DB 제약을 보는 통합 시험 없음).
+- 시험: E-02 ops-svc 통합 시험이 CI `ci-node.yml` 통합 잡에 없다(TA-V15). 검증 2가 놓친 통합 표본 D-1a·b(조건부 갱신의 묶음 없음·조정 합계 조건, 지금은 다른 조건이 막음 — LCH-110이 묶음을 따로 바꾸면 시험 필요)·D-2d(`resolution_note` 1~2,000자 DB 제약을 보는 통합 시험 없음). — **일부 닫힘(2026-12-24, CLEANUP-web, R-1161)**: ci-node.yml 196행. 놓친 통합 표본은 보지 않음.
 - 상품 정산서: core 원천이 지금 항목 상태로 거르므로, 정산 기준일 뒤·그 주 계산 전 전액 환급 항목이 판매·환급 양쪽에서 빠진다(지급액·수수료는 같고 두 칸 합계만 정본 §4.5와 다름).
 - 흔들림 후보(2026-11-23 FIX-payment-int 합치기 때): BAT-215·220 뒤 트리의 payment 통합 전체에서 `payment-process` PRF180 설정 시험·`purchase-path-e2e` V4 ③·P-T25 둘이 부하 중 실패, 두 파일만 다시 돌리면 28 통과.
 - 남은 폴더: `D:/ticketpass-lane5-F-07-5-pre`(실패 확인용 작업 폴더, worktree 등록은 지웠으나 긴 경로로 폴더가 남음. 지우기 명령이 막혀 소유자 몫).
@@ -114,7 +115,7 @@
 
 구현 리뷰 지적 가운데 중간·낮음이다. 자세한 내용과 정본 근거는 `docs/review/plans/F-07-9.md` '구현 리뷰' 절에 있다.
 
-- IR-01(중간): 소비자 웹 POL-037 고지가 `apps/web/src/_pages/booking-result/ui/ResultLive.tsx:147`·`apps/web/src/_pages/event-detail/model/content.ts:26`·`apps/web/src/_pages/order-detail/ui/DetailParts.tsx:16`에 아직 복사돼 있다. `ResultLive`는 "예매 취소와 환불은 PEAKET이 처리합니다"가 빠졌고, event-detail·order-detail은 빈 상호에서 `판매자: .`가 된다. 공용 함수 하나로 모으고 예매 확인서에 전체 문장을 쓴다. 이번 변경 밖의 기존 결함이라 이 기능의 판정을 막지는 않는다.
+- IR-01(중간): 소비자 웹 POL-037 고지가 `apps/web/src/_pages/booking-result/ui/ResultLive.tsx:147`·`apps/web/src/_pages/event-detail/model/content.ts:26`·`apps/web/src/_pages/order-detail/ui/DetailParts.tsx:16`에 아직 복사돼 있다. `ResultLive`는 "예매 취소와 환불은 PEAKET이 처리합니다"가 빠졌고, event-detail·order-detail은 빈 상호에서 `판매자: .`가 된다. 공용 함수 하나로 모으고 예매 확인서에 전체 문장을 쓴다. 이번 변경 밖의 기존 결함이라 이 기능의 판정을 막지는 않는다. — **닫힘(2026-12-24, CLEANUP-web, R-1161)**: 실제 화면은 broker-notice.ts 한 원천. 미리보기 BookingResultPreview만 글을 따로 적는다.
 - IR-02(중간): `apps/partner/src/_pages/sale-policy/ui/LiveSalePolicy.tsx:190` 모바일 규칙 카드의 규칙 이름이 `pickRule`을 부르는 버튼인데, 편집 구역이 `max-md:hidden`이라 휴대폰에서는 눌러도 보이는 변화가 없다. `link-more`가 19px이라 24px 터치 목표에도 못 미치고, 40자 규칙 이름은 `nowrap`으로 잘린다. 카드에서는 글자로만 두거나 24px 이상으로 만든다.
 - IR-03(낮음): `apps/partner/src/shared/lib/seller-notice.ts:17`의 `productSellerNotice`는 화면에서 쓰지 않는 시험 전용 함수다. 상품 화면을 실제 API로 이을 때 쓰거나 지운다(TR-10).
 - IR-04(낮음): `apps/partner/src/shared/lib/seller-notice.ts:37` ⑤ "부정판매는 처벌·과징금 대상입니다"는 POL-024 라목 원문이 아닌 요약이다. 요약임을 표시하거나 원문을 쓴다(TR-12).
@@ -126,7 +127,7 @@
 리뷰 지적 번호는 `docs/review/plans/F-07-10.md` '시험 리뷰' 절의 것이다. 높음·보안·통과 기준 13건(TR-01~13)은 시험 담당이 고치고, 아래 낮은 지적과 남은 위험은 정리 목록에 둔다.
 
 - TR-14(낮음): 계획 §6의 시험 ID 자리표시(`OPS-05~07`·`WEB-01~04`)가 실제(`OPS-05~09`·`WEB-01~05`)와 다르고, 계획 I-07은 `reviewDetailOf`가 폭·높이를 남긴다고 하지만 `OPS-05`는 버린다. `review-photo-upload.test.mjs`는 `out.imageId`·`e.status`·`photo.id`처럼 생성 변수 이름을 고정하고, `review-images.http.test.ts:337`은 `reviewMaintenanceTasks(..., { images } as never)`로 타입을 지운다. `review-panel.test.mjs:85`는 cs_lead의 후기 조치를 허용하지만 openapi `POST /v1/ops/reviews/{reviewId}/moderation`의 `x-peaket-roles`는 cs_agent뿐이다(d5 §7.6 `:3312`는 cs_agent·cs_lead 처리). 계획 §6의 수치와 실제 시험 수를 맞추고, 변수 이름 대신 행동을, 역할은 계약과 d5 가운데 하나로 맞춘다.
-- `review_image`의 실제 SQL(제약·색인·GRANT)과 같은 사진을 두 후기에 동시에 붙이는 경합은 시험 리뷰 때 Docker를 쓰지 않아 `test-int`로 미뤘다. 2026-11-26 구현 리뷰가 Docker `lane5-F-07-10`로 실제 SQL을 확인해 사진 교체·순서 바꾸기의 `23505` 결함(IR-01)을 찾았다. 아래 구현 리뷰와 계획 '구현 리뷰'를 본다.
+- `review_image`의 실제 SQL(제약·색인·GRANT)과 같은 사진을 두 후기에 동시에 붙이는 경합은 시험 리뷰 때 Docker를 쓰지 않아 `test-int`로 미뤘다. 2026-11-26 구현 리뷰가 Docker `lane5-F-07-10`로 실제 SQL을 확인해 사진 교체·순서 바꾸기의 `23505` 결함(IR-01)을 찾았다. 아래 구현 리뷰와 계획 '구현 리뷰'를 본다. — **닫힘(2026-12-24, CLEANUP-seat, R-1161)**: test-int/review-images.int.test.ts가 있다.
 - SCR-016 사진 업로드·관제 후기 패널의 실제 Chromium 누름은 F-08-7(웨이브 끝 브라우저 확인)로 미뤘다. 이 시험은 소스·모델·HTTP 대역까지다.
 - `image-worker`가 이 저장소에 없어 실제 디코딩·재인코딩·메타데이터 제거는 대역으로만 본다. 개발·운영 업로드는 `image-worker` 배포가 생겨야 끝까지 돈다(계획 §남은 위험).
 
@@ -138,7 +139,7 @@
 - IR-13(낮음): `review-images.ts:165-166`이 422 확장을 `{ reason, extensions: { reason } }`로 겹쳐 `extensions.extensions.reason`을 함께 내보낸다. 계약에 없는 칸을 지운다.
 - IR-15(낮음): `ConnectedPage.tsx:121-142`가 역할과 무관하게 후기 상세를 불러 operator·commander에게 403 오류 문구를 보이고(openapi GET은 cs_agent·cs_lead만, d5 `:3312`는 operator·commander 조회 허용), 건을 바꿔도 이전 후기 상태를 지우지 않는다. 역할별 호출·상태 초기화를 맞춘다.
 - IR-16(낮음): 계획의 구현 리뷰 범위 `b19fc1416`·설명 길이 부등호는 이번 리뷰 커밋에서 바로잡았다(계획 `:449`·`:475`). `docs/lanes/lane5.md` 진행 로그와 BUILD_ORDER F-07-10 비고는 기록 커밋 몫으로 남는다.
-- **2026-11-26 구현 리뷰가 Docker로 확인한 것**: 잠금 `lane5-F-07-10`로 기존 후기 통합 5파일 20/20을 다시 통과했고, 임시 PostgreSQL에 0052를 적용해 `DrizzleReviewStore`의 사진 교체·순서 바꾸기가 부분 유일 `(review_id, sort)` 때문에 `23505`로 실패하는 것을 재현했다. 아래 계획 §검증 `남은 위험`의 "새 사진 통합 시험 없음"은 이 재현을 `test-int/review-images.int.test.ts`로 남기는 일로 바뀐다(IR-09).
+- **2026-11-26 구현 리뷰가 Docker로 확인한 것**: 잠금 `lane5-F-07-10`로 기존 후기 통합 5파일 20/20을 다시 통과했고, 임시 PostgreSQL에 0052를 적용해 `DrizzleReviewStore`의 사진 교체·순서 바꾸기가 부분 유일 `(review_id, sort)` 때문에 `23505`로 실패하는 것을 재현했다. 아래 계획 §검증 `남은 위험`의 "새 사진 통합 시험 없음"은 이 재현을 `test-int/review-images.int.test.ts`로 남기는 일로 바뀐다(IR-09). — **닫힘(2026-12-24, CLEANUP-seat, R-1161)**: 저장소가 사진을 모두 떼어 낸 뒤 다시 붙인다(drizzle-review-store.ts 251행). 시험은 review-images.int.test.ts다.
 - **남은 위험(기록)**: 가린 후기의 사진은 API 응답에서만 빠지고 공개 CDN 객체 주소는 남는다. 불법 촬영물 가림처럼 객체 회수가 필요한 경우 F-07-11 전에 공개 객체 삭제·비공개 이동 가운데 하나를 정한다.
 - **2026-12-02 T1 마감에서 닫음**: IR-10(작업자 비정상 폭·높이 503), IR-12(죽은 `cleanupDue`), IR-14(부분 공개 되돌림)는 계획 '남은 T1 마감'에서 고쳤다. `review-image-cleanup`은 이제 `PEAKET_IMAGE_BUCKET`이 있으면 S3, 없고 `PEAKET_IMAGE_STORE_DIR`이 있으면 개발 폴더를 쓴다. 실제 클러스터 relay 환경 값은 T4다.
 
