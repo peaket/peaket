@@ -35,7 +35,7 @@ export class RedisBookingRestrictions implements BookingRestrictions {
     if (i.untilMs !== undefined && (!Number.isSafeInteger(i.untilMs) || i.untilMs < 0)) throw new RangeError('예매 제한 사본의 끝 시각이 0 이상 정수가 아니다');
     const key = bookingRestrictionKey(i.accountId);
     try {
-      const r = await this.redis.evalScript(SET, [key], [i.state, i.restrictionId, i.untilMs === undefined ? '' : String(i.untilMs), String(i.version)]);
+      const r = await this.redis.evalScript(SET, [key], [i.state, i.restrictionId, i.untilMs === undefined ? '' : String(i.untilMs), String(i.version), String(Date.now())]);
       return { changed: Number(str(r)) === 1 };
     } catch (e) {
       if (isRedisUnavailable(e) || isRedisOutOfMemory(e)) throw new OrderSeatStoreUnavailable(e);

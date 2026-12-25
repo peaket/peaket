@@ -180,7 +180,7 @@ describe('SET_BOOKING_RESTRICTION_LUA · s:rst 판 가드(M2-10, GAT-310)', () =
     expect(SET_BOOKING_RESTRICTION_LUA.indexOf('return 0')).toBeLessThan(SET_BOOKING_RESTRICTION_LUA.indexOf("HSET', KEYS[1], 'st'"));
   });
 
-  test('apply는 s:rst:{account}에 state·restrictionId·until·version 차례로 넘기고 1/0을 changed로 바꾼다', async () => {
+  test('apply는 s:rst:{account}에 state·restrictionId·until·version·지금(ms) 차례로 넘기고 1/0을 changed로 바꾼다', async () => {
     for (const [reply, changed] of [
       [1, true],
       [0, false],
@@ -192,7 +192,7 @@ describe('SET_BOOKING_RESTRICTION_LUA · s:rst 판 가드(M2-10, GAT-310)', () =
       if (!isEval(c)) return;
       expect(c.script.source).toBe(SET_BOOKING_RESTRICTION_LUA);
       expect(c.keys).toEqual([`s:rst:${ACCOUNT}`]);
-      expect(c.args).toEqual(['ACTIVE', 'r1', '1000', '7']);
+      expect(c.args).toEqual(['ACTIVE', 'r1', '1000', '7', expect.stringMatching(/^[1-9][0-9]{12}$/)]);
     }
   });
 });

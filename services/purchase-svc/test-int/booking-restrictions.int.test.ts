@@ -74,7 +74,8 @@ async function put(accountId: string, fields: Record<string, string>): Promise<v
   await redis.command(['HSET', key, ...Object.entries(fields).flat()], { key });
 }
 
-const UNTIL = 1_793_761_199_200; // 2026-11-04T23:59:59.200Z 근처의 유닉스 밀리초
+// 끝이 지난 제한의 사본은 수명이 다해 바로 사라지므로 늘 앞날로 둔다. 초로 나누어떨어지지 않게 200ms를 붙인다
+const UNTIL = Math.floor((Date.now() + 3_600_000) / 1000) * 1000 + 200;
 
 describe('RedisBookingRestrictions.read', () => {
   test('키 이름은 s:rst:{계정 ID}다(회차 해시 태그 없이 계정 단위로 흩는다)', () => {
@@ -158,6 +159,26 @@ describe('RedisBookingRestrictions.read', () => {
 
   // 정본 모호: st 칸이 빈 글이면 '없음'(사본 없음)인지 '틀린 값'(망가진 사본)인지 적혀 있지 않다. 어댑터 설명의 'st가 ACTIVE·LIFTED가 아니면 Error'를 따라 망가진 사본으로 가정한다
   // 망가진 사본 시험은 같은 계정의 맞는 사본을 먼저 읽어 본 뒤(읽기가 되는 저장소에서) 칸 하나만 망가뜨린다
+  test('Q-T59 사본은 q:rst와 같은 수명을 갖는다: 제한은 끝 + 1일, 푼 것은 30일이고, 같은 판은 수명만 다시 세우고 옛 판은 건드리지 않는다', async () => {
+    const DAY = 86_400_000;
+    const a = randomUUID();
+    const key = bookingRestrictionKey(a);
+    const until = Date.now() + 10 * DAY;
+    const ttl = async () => Number(await redis.command(['PEXPIRETIME', key], { key }));
+    const set = (state: 'ACTIVE' | 'LIFTED', version: number) => restrictions.apply({ accountId: a, restrictionId: 'r1', state, untilMs: until, version });
+    expect(await set('ACTIVE', 2)).toEqual({ changed: true });
+    expect(await ttl()).toBe(until + DAY);
+    await redis.command(['PERSIST', key], { key });
+    expect(await set('ACTIVE', 1)).toEqual({ changed: false });
+    expect(await ttl()).toBe(-1);
+    expect(await set('ACTIVE', 2)).toEqual({ changed: false });
+    expect(await ttl()).toBe(until + DAY);
+    const at = Date.now();
+    expect(await set('LIFTED', 3)).toEqual({ changed: true });
+    expect(await ttl()).toBeGreaterThanOrEqual(at + 30 * DAY);
+    expect(await ttl()).toBeLessThan(at + 30 * DAY + 60_000);
+  });
+
   test.each(['active', 'Active', 'BANNED', 'RESTRICTED', ''])("st가 ACTIVE·LIFTED가 아니면('%s') 망가진 사본이라 Error다(제한 없음으로 숨기지 않는다)", async (st) => {
     const a = randomUUID();
     await put(a, { st: 'ACTIVE', until: String(UNTIL) });
@@ -243,7 +264,7 @@ describe('Q-T59 RedisBookingRestrictions.apply · SetBookingRestriction', () => 
 
   test('gRPC SetBookingRestriction이 proto 칸을 읽어 실제 s:rst에 쓴다', async () => {
     const b = randomUUID();
-    const ends = { seconds: 1_793_761_199, nanos: 200_000_000 };
+    const ends = { seconds: Math.floor(UNTIL / 1000), nanos: 200_000_000 };
     expect(await call({ account_id: b, restriction_id: 'r2', state: 'BOOKING_RESTRICTION_STATE_ACTIVE', ends_at: ends, version: 10 })).toEqual({ changed: true });
     expect(await restrictions.read(b)).toEqual({ st: 'ACTIVE', untilMs: UNTIL });
     expect(await call({ account_id: b, restriction_id: 'r2', state: 'BOOKING_RESTRICTION_STATE_LIFTED', version: 10 })).toEqual({ changed: false });
