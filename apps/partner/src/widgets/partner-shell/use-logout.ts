@@ -1,6 +1,7 @@
 'use client';
 // 파트너 로그아웃(ADR-0508 결정 4). 묻지 않고 서버 세션을 끝내고, 끝난 것을 확인했을 때만 로그인 화면으로 간다.
 import { useRef, useState } from 'react';
+import { endSessionInOtherTabs } from '@peaket/api-client/query/session';
 import { routes } from '@/shared/config/routes';
 import { forgetSessionTouched } from '@/shared/lib/session-clock';
 
@@ -29,6 +30,7 @@ export function useLogout(): { status: LogoutStatus; onLogout: () => void } {
         // 화면을 떠날 때까지 sending을 풀지 않는다(다시 눌러도 한 번만 간다)
         setStatus('done');
         forgetSessionTouched();
+        endSessionInOtherTabs();
         window.location.replace(routes.login());
       },
       () => {

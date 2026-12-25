@@ -7,6 +7,7 @@
 // 목업 값을 쓰지 않는다: 이메일은 사용자가 넣고, 비밀번호·코드는 이 부품의 상태에만 둔다(성공하면 지운다).
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
+import { endSessionInEveryTab } from '@peaket/api-client/query/session';
 import { createPartnerLoginSession } from '@/shared/api/partner-live';
 import { lockNeedsLink } from '@/shared/lib/account-lock';
 import { browserDeviceId } from '@/shared/lib/device-id';
@@ -34,6 +35,12 @@ import { LoginStepper, ResultBlock } from './AuthFrame';
 import { HumanCheck, type HumanCheckTrouble } from './HumanCheck';
 
 const transport: LoginTransport = { createSession: createPartnerLoginSession };
+
+/** 로그인을 마쳤다. 앞 세션에서 받아 둔 값을 버리고(다른 탭도) 유휴 시계를 다시 센다 */
+function startSession(): void {
+  endSessionInEveryTab();
+  markSessionTouched();
+}
 
 /** 지금 필요한 사람 확인 하나. round가 바뀌면 창을 새로 띄운다. token은 마친 뒤 보내기 전까지만 있다 */
 interface HumanCheckRound {
@@ -121,7 +128,7 @@ export function LoginLive({ next }: { next?: string | null }) {
         return;
       }
       if (result.kind === 'done') {
-        markSessionTouched();
+        startSession();
         router.replace(loginDestination(next));
         return;
       }
@@ -156,7 +163,7 @@ export function LoginLive({ next }: { next?: string | null }) {
       const result = await submitCode(transport, { loginStep, code: codeValue });
       if (result.kind === 'done') {
         setCode('');
-        markSessionTouched();
+        startSession();
         router.replace(loginDestination(next));
         return;
       }

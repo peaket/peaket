@@ -1,6 +1,7 @@
 'use client';
 // 화면이 API를 부를 때 같은 로딩·실패·빈 모양을 쓴다. 요청은 화면이 사라지면 끊는다(docs/frontend.md §4.4).
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import type { UseQueryResult } from '@tanstack/react-query';
 import { problemMessage } from '@/shared/api/problem';
 
 export type AsyncState<T> =
@@ -8,10 +9,23 @@ export type AsyncState<T> =
   | { status: 'ready'; data: T; error: null }
   | { status: 'error'; data: null; error: unknown };
 
-export type AsyncResult<T> = AsyncState<T> & {
-  reload: () => void;
+/** 읽기 하나의 상태와 [다시 불러오기] */
+export type AsyncRead<T> = AsyncState<T> & { reload: () => void };
+
+export type AsyncResult<T> = AsyncRead<T> & {
   setData: (next: T) => void;
 };
+
+/**
+ * 질의(useQuery)의 결과를 이 앱의 읽기 상태로 바꾼다. 새 읽기는 useAsync 대신 이것을 쓴다(docs/frontend.md §3.1.1).
+ * 한 번 받은 값은 뒤에서 다시 받는 동안이나 다시 받기가 실패했을 때도 그대로 보인다
+ */
+export function asyncReadOf<T>(query: UseQueryResult<T>): AsyncRead<T> {
+  const reload = () => void query.refetch();
+  if (query.data !== undefined) return { status: 'ready', data: query.data, error: null, reload };
+  if (query.isError) return { status: 'error', data: null, error: query.error, reload };
+  return { ...LOADING, reload };
+}
 
 const LOADING = { status: 'loading', data: null, error: null } as const;
 

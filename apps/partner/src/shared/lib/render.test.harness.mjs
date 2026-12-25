@@ -5,10 +5,28 @@
 //   s.text() · s.button('로그아웃') · await s.click(노드) · await s.until(() => 조건) · server.count('GET', 경로)
 import assert from 'node:assert/strict';
 import { register } from 'node:module';
+import { environmentManager, timeoutManager } from '@tanstack/react-query';
 import * as React from 'react';
 import { renderToString } from 'react-dom/server';
 
 register('./render.test.resolve.mjs', import.meta.url);
+
+// 서버 값 캐시는 처음 읽힐 때 창이 있는지로 서버인지 정한다. 이 실행부는 화면을 열 때 창을 만드므로 물을 때마다 보게 한다
+environmentManager.setIsServer(() => typeof window === 'undefined');
+// 화면을 닫은 뒤 캐시를 치우는 타이머(5분)가 시험 프로세스를 붙잡지 않게 한다. 전역은 부를 때 읽어 시험이 멈춘 시계도 따르고,
+// 지울 때는 만든 시계로 지운다(앞 시험이 멈춘 시계의 타이머를 다음 시험의 시계로 지우면 Node의 가짜 시계가 깨진다)
+const startWith = (start, clear) => (fn, ms) => {
+  const stop = globalThis[clear];
+  const timer = globalThis[start](fn, ms);
+  timer?.unref?.();
+  return { stop: () => stop(timer) };
+};
+timeoutManager.setTimeoutProvider({
+  setTimeout: startWith('setTimeout', 'clearTimeout'),
+  clearTimeout: (timer) => timer?.stop(),
+  setInterval: startWith('setInterval', 'clearInterval'),
+  clearInterval: (timer) => timer?.stop(),
+});
 
 const SRC = new URL('../../', import.meta.url).href;
 export const API = 'https://partner-api.peaket.example';
@@ -570,6 +588,14 @@ export function serverOf(routes) {
 
 /* ---------- 화면 열기 ---------- */
 
+/** 탭 사이 알림. 듣는 채널이 열려 있어도 시험이 끝나면 프로세스가 끝난다 */
+class ScreenBroadcastChannel extends BroadcastChannel {
+  constructor(name) {
+    super(name);
+    this.unref();
+  }
+}
+
 function memoryStorage(seed) {
   const map = new Map(Object.entries(seed));
   return { getItem: (k) => map.get(k) ?? null, setItem: (k, v) => void map.set(k, String(v)), removeItem: (k) => void map.delete(k), clear: () => map.clear(), key: (i) => [...map.keys()][i] ?? null, get length() { return map.size; } };
@@ -660,11 +686,14 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
   Object.assign(document.body, place);
   const window = { ...win, location, history, document, localStorage, sessionStorage: memoryStorage({}), navigator: globalThis.navigator, confirm: () => assert.fail('브라우저의 묻는 창(confirm)을 열었다'), matchMedia: (query) => ({ matches: width === null ? wide : mediaMatches(query, width), media: query, addEventListener() {}, removeEventListener() {} }), setTimeout, clearTimeout, setInterval, clearInterval, requestAnimationFrame: drawLater, cancelAnimationFrame: notLater, performance: { now: () => 0, getEntriesByType: () => [] } };
   const navigate = (to) => void moves.push(`router:${to}`);
-  const globals = { window, document, localStorage, location, history, FormData: ScreenFormData, FileReader: ScreenFileReader, requestAnimationFrame: drawLater, cancelAnimationFrame: notLater, fetch: (u, i) => server.fetch(u, i), testNext: { pathname, search, nonce, router: { push: navigate, replace: navigate, refresh() {}, prefetch() {}, back() {} } } };
+  const globals = { BroadcastChannel: ScreenBroadcastChannel, window, document, localStorage, location, history, FormData: ScreenFormData, FileReader: ScreenFileReader, requestAnimationFrame: drawLater, cancelAnimationFrame: notLater, fetch: (u, i) => server.fetch(u, i), testNext: { pathname, search, nonce, router: { push: navigate, replace: navigate, refresh() {}, prefetch() {}, back() {} } } };
   const before = Object.fromEntries(Object.keys(globals).map((k) => [k, Object.getOwnPropertyDescriptor(globalThis, k)]));
   for (const [k, value] of Object.entries(globals)) Object.defineProperty(globalThis, k, { value, configurable: true, writable: true });
 
   const load = (path) => import(`${SRC}${path}${version}`);
+  // 누가 로그인했는지는 앱 밖 패키지의 모듈이 기억해 화면마다 새로 읽히지 않는다. 새 문서처럼 잊게 한다
+  const { endSessionInEveryTab } = await import('@peaket/api-client/query/session');
+  endSessionInEveryTab();
   // 늦게 가져오는 모듈을 미리 읽어 둔다. '요청이 나가지 않는다'를 볼 때 모듈 읽기가 늦어서 안 나간 것과 섞이지 않는다
   await Promise.all(['shared/api/index.ts', 'shared/api/partner-live.ts', 'shared/api/reauth.ts'].map(load));
   // 토스트 저장소는 디자인 부품 패키지에 있어 화면마다 새로 읽지 않는다. 앞 시험이 띄운 것을 내린다

@@ -8,11 +8,13 @@
 import { usePathname, useSearchParams } from 'next/navigation';
 import dynamic from 'next/dynamic';
 import { Fragment, useState, type ReactNode } from 'react';
+import { QueryClientProvider } from '@tanstack/react-query';
 import { IdleWarning, PartnerShell, type PartnerNavKey } from '@peaket/ds/PartnerShell';
 import { stellaOrg } from '@/entities/partner-org';
 import { me } from '@/entities/partner-user';
 import { PartnerAccountProvider, usePartnerAccount } from '@/entities/partner-session';
 import { notifications, urgentNotice, urgentPopupOf } from '@/entities/notification';
+import { partnerQueryClient } from '@/shared/api/query-client';
 import { routes } from '@/shared/config/routes';
 import { readParam, resolveRole } from '@/shared/lib/preview';
 import { renderNextLink } from '@/shared/ui/link';
@@ -73,12 +75,15 @@ const HREFS = {
 };
 
 export function ShellFrame({ children }: { children: ReactNode }) {
+  const [queryClient] = useState(partnerQueryClient);
   const state = readParam(useSearchParams() ?? undefined, 'state');
   if (state !== undefined) return <PreviewShell state={state}>{children}</PreviewShell>;
   return (
-    <PartnerAccountProvider>
-      <LiveShell>{children}</LiveShell>
-    </PartnerAccountProvider>
+    <QueryClientProvider client={queryClient}>
+      <PartnerAccountProvider>
+        <LiveShell>{children}</LiveShell>
+      </PartnerAccountProvider>
+    </QueryClientProvider>
   );
 }
 

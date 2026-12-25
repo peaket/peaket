@@ -12,9 +12,9 @@ const model = readFileSync(new URL('./model/seller-live.ts', import.meta.url), '
 const page = readFileSync(new URL('./ui/SellerPage.tsx', import.meta.url), 'utf8');
 
 test('F-07-9 T1-14 LCH-170 실제 판은 GET seller-profile·GET payout-account를 함께 부르고 ?state=가 없을 때만 열린다', () => {
-  assert.match(live, /getPartnerSellerProfile\(signal\)/);
-  assert.match(live, /getPayoutAccount\(signal\)/);
-  assert.match(live, /Promise\.allSettled/);
+  // 두 요청이 실제로 나가고, 계좌를 읽지 못해도 화면을 그리는 것은 ui/live/seller-queries.test.mjs(FE-T50 ㉕·㉖)가 화면을 열어 본다
+  assert.match(live, /useQuery\(sellerProfileQuery\)/);
+  assert.match(live, /useQuery\(payoutAccountQuery\)/);
   assert.match(page, /readParam\(sp, 'state'\) === undefined/);
   assert.match(page, /<SellerLive isMember=\{pv\.isMember\} \/>/);
   assert.match(page, /PreviewStateSwitcher path=\{routes\.settingsSeller\(\)\}/);

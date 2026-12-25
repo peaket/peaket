@@ -3,15 +3,17 @@
 // 한쪽이 실패해도 다른 쪽은 그리고, 실패한 것만 다시 읽는다(ADR-0520 결정 1). 이름·상태·탭은 공용 틀이 그린다.
 import { SALE_REVIEW_BADGE, SALE_REVIEW_LABEL } from '@/shared/lib/sale-review';
 import { performanceSellerNotice } from '@/shared/lib/seller-notice';
-import { getPartnerSellerProfile, type PartnerSellerProfile } from '@/shared/api/partner-live';
-import { useAsync, type AsyncResult } from '@/shared/ui/Async';
+import { useQuery } from '@tanstack/react-query';
+import type { PartnerSellerProfile } from '@/shared/api/partner-live';
+import { sellerProfileQuery } from '@/shared/api/queries/account';
+import { asyncReadOf, type AsyncRead } from '@/shared/ui/Async';
 import { LiveEventFrame, useProductionDetail } from '@/widgets/event-context';
 import { eventRowsOf, overviewModeOf, productionOfDetail, progressOf, reviewNoticeOf } from '../model/live';
 import { OverviewLiveView, type OverviewLiveViewProps } from './live-view';
 
 export function LiveEventOverview({ productionId }: { productionId: string }) {
   const production = useProductionDetail(productionId);
-  const seller = useAsync('seller-profile', (signal) => getPartnerSellerProfile(signal));
+  const seller = asyncReadOf(useQuery(sellerProfileQuery));
 
   if (production.status !== 'ready') {
     return (
@@ -48,7 +50,7 @@ export function LiveEventOverview({ productionId }: { productionId: string }) {
   );
 }
 
-function sellerViewOf(read: AsyncResult<PartnerSellerProfile>): OverviewLiveViewProps['seller'] {
+function sellerViewOf(read: AsyncRead<PartnerSellerProfile>): OverviewLiveViewProps['seller'] {
   if (read.status === 'loading') return 'loading';
   if (read.status === 'error') return null;
   const { seller } = read.data;

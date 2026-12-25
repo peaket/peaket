@@ -5,10 +5,12 @@
 // 대화상자는 태블릿·데스크톱에서만 연다(d5 §3.9: 판매자 정보 변경 요청은 휴대폰 범위 밖, 안내 카드는 SellerLiveView).
 import { useState } from 'react';
 import { REFUND_BANKS } from '@peaket/validation/refund-account';
+import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useAdminGate } from '@/features/admin-only';
-import { createSellerProfileChangeRequest, getPartnerSellerProfile, getPayoutAccount, type SellerChangeState, type SellerProfileField } from '@/shared/api/partner-live';
+import { createSellerProfileChangeRequest, type SellerProfileField } from '@/shared/api/partner-live';
 import { isProblem } from '@/shared/api/problem';
-import { useAsync } from '@/shared/ui/Async';
+import { payoutAccountQuery, sellerProfileQuery } from '@/shared/api/queries/account';
+import { asyncReadOf } from '@/shared/ui/Async';
 import { BigScreenNotice } from '@/shared/ui/BigScreenNotice';
 import { Modal } from '@/shared/ui/Modal';
 import {
@@ -24,22 +26,20 @@ import { SellerLiveView, type SellerLiveMessage } from '../seller-live-view';
 
 const BANK_NAMES: Readonly<Record<string, string>> = Object.fromEntries(REFUND_BANKS.map((b) => [b.code, b.label]));
 
-interface Loaded {
-  profile: Awaited<ReturnType<typeof getPartnerSellerProfile>>;
-  payout: Awaited<ReturnType<typeof getPayoutAccount>> | null;
-}
-
 type Step = 'closed' | 'open';
 
 export function SellerLive({ isMember: memberInPreview }: { isMember: boolean }) {
   // 페이지가 넘기는 값은 시안의 역할이라 실제 화면에서는 늘 false다. 실제 역할은 내 세션에서 온다
   const gate = useAdminGate();
   const isMember = memberInPreview || gate.isMember;
-  // 판매자 정보는 필수, 정산 계좌는 없어도 화면을 그린다(Promise.allSettled).
-  const loaded = useAsync<Loaded>('seller-profile', async (signal) => {
-    const [profile, payout] = await Promise.allSettled([getPartnerSellerProfile(signal), getPayoutAccount(signal)]);
-    if (profile.status === 'rejected') throw profile.reason;
-    return { profile: profile.value, payout: payout.status === 'fulfilled' ? payout.value : null };
+  const queryClient = useQueryClient();
+  const profile = asyncReadOf(useQuery(sellerProfileQuery));
+  // 정산 계좌는 읽지 못해도 화면을 그린다
+  const payout = useQuery(payoutAccountQuery);
+  const changeRequest = useMutation({
+    mutationFn: (draft: SellerChangeDraft) => createSellerProfileChangeRequest(sellerChangeBody(draft)),
+    // 새 요청이 가장 최근 요청이 되므로 앞 요청의 결과는 지운다(settlement §6 '어느 결과를 보이나')
+    onSuccess: (pendingChange) => queryClient.setQueryData(sellerProfileQuery.queryKey, (old) => old && { ...old, pendingChange, lastDecision: null }),
   });
   const [message, setMessage] = useState<SellerLiveMessage | null>(null);
   const [step, setStep] = useState<Step>('closed');
@@ -47,12 +47,13 @@ export function SellerLive({ isMember: memberInPreview }: { isMember: boolean })
   const [values, setValues] = useState<Partial<Record<SellerProfileField, string>>>({});
   const [evidenceRef, setEvidenceRef] = useState('');
   const [formError, setFormError] = useState<string | null>(null);
-  const [busy, setBusy] = useState(false);
+  const busy = changeRequest.isPending;
 
-  const data = loaded.status === 'ready' ? loaded.data : null;
+  // 정산 계좌의 답이 올 때까지 기다려, '확인 필요'가 잠깐 보였다가 계좌로 바뀌지 않게 한다
+  const mode = profile.status === 'ready' && payout.isPending ? 'loading' : profile.status;
   const picked = SELLER_PROFILE_FIELDS.filter((f) => checked.includes(f.field));
   const currentOf = (field: SellerProfileField): string =>
-    data ? (sellerProfileRows(data.profile.seller).find((row) => row.field === field)?.value ?? '') : '';
+    profile.data ? (sellerProfileRows(profile.data.seller).find((row) => row.field === field)?.value ?? '') : '';
 
   function open() {
     if (isMember) return;
@@ -84,19 +85,16 @@ export function SellerLive({ isMember: memberInPreview }: { isMember: boolean })
   }
 
   async function submit() {
-    if (loaded.status !== 'ready') return;
+    if (mode !== 'ready') return;
     const draft: SellerChangeDraft = { ...collectDraft(checked, values), evidenceRef };
     const invalid = sellerChangeDraftError(draft);
     if (invalid) {
       setFormError(invalid);
       return;
     }
-    setBusy(true);
     setFormError(null);
     try {
-      const state: SellerChangeState = await createSellerProfileChangeRequest(sellerChangeBody(draft));
-      // 새 요청이 가장 최근 요청이 되므로 앞 요청의 결과는 지운다(settlement §6 '어느 결과를 보이나')
-      loaded.setData({ ...loaded.data, profile: { ...loaded.data.profile, pendingChange: state, lastDecision: null } });
+      const state = await changeRequest.mutateAsync(draft);
       setStep('closed');
       setMessage({ kind: 'success', text: sellerChangeSuccessText(state) });
     } catch (e) {
@@ -108,31 +106,29 @@ export function SellerLive({ isMember: memberInPreview }: { isMember: boolean })
         // 다른 사람이 먼저 냈거나 이 요청이 이미 접수됐다. 검토 중 요청을 다시 읽어 배지로 보인다
         setStep('closed');
         setMessage({ kind: 'error', text: sellerChangeProblemMessage(problem) });
-        loaded.reload();
+        void queryClient.invalidateQueries({ queryKey: sellerProfileQuery.queryKey });
       } else {
         setFormError(problem ? sellerChangeProblemMessage(problem) : '서버에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요');
       }
-    } finally {
-      setBusy(false);
     }
   }
 
   return (
     <>
       <SellerLiveView
-        mode={loaded.status === 'ready' ? 'ready' : loaded.status}
+        mode={mode}
         isMember={isMember}
-        profile={data?.profile ?? null}
-        payout={data?.payout ?? null}
+        profile={profile.data}
+        payout={payout.data ?? null}
         message={message}
-        error={loaded.status === 'error' ? loaded.error : null}
+        error={profile.error}
         bankNames={BANK_NAMES}
         mobileNotice={<BigScreenNotice title="판매자 정보 변경 요청은 태블릿이나 데스크톱에서 합니다" />}
-        onRetry={loaded.reload}
+        onRetry={profile.reload}
         onChangeRequest={open}
       />
 
-      {step === 'open' && data ? (
+      {step === 'open' && mode === 'ready' ? (
         <div className="max-md:hidden">
           <Modal id="seller-req-live" defaultOpen persistent labelledBy="sr-live-t" describedBy="sr-live-w" maxWidth={520} sheetOnMobile={false}>
             <h2 className="dialog-title" id="sr-live-t">
