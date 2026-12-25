@@ -270,16 +270,20 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
 
   const TicketCard = cardModule.current?.TicketCard;
   let body: ReactNode;
+  // 카드가 없는 상태(오류·빈 목록·없는 표)도 '불러오는 중'의 높이를 지킨다. 낮아지면 바닥글이 위로 뛴다(CLS 0.083, 한도 0.1, 2026-12-26)
+  let isShort = false;
   if (screen === 'login') {
     body = null;
   } else if (screen === 'loading' || (detail && ticketId === null)) {
     body = loading;
   } else if (screen === 'error') {
+    isShort = true;
     body = <ErrorState title="티켓을 불러오지 못했습니다" description="인터넷 연결을 확인한 뒤 다시 시도해 주세요." onRetry={retry} />;
   } else if (detail) {
     if (found && TicketCard) body = <TicketCard card={found} qrFallback={qrFallback} admission={admission} />;
     else if (sync === 'pending') body = loading;
-    else
+    else {
+      isShort = true;
       body = (
         <EmptyState
           icon="ticket"
@@ -293,7 +297,9 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
           }
         />
       );
+    }
   } else if (screen === 'empty') {
+    isShort = true;
     body = (
       <EmptyState
         icon="ticket"
@@ -380,7 +386,7 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
               ))}
             </section>
           ) : null}
-          {body}
+          {isShort ? <div className="min-h-[434px]">{body}</div> : body}
         </div>
       </main>
     </>

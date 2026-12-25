@@ -141,6 +141,17 @@ test('NFR-012 기본 폭: 로그인을 확인하는 동안 월렛 본문은 보�
   expect(await footerTop()).toBe(before);
   listNow();
   await expect(page.getByText('아직 티켓이 없습니다')).toBeVisible();
+  // 카드가 없는 상태로 바뀌어도 바닥글이 위로 뛰지 않는다
+  expect(await footerTop()).toBe(before);
+});
+
+test('NFR-012 기본 폭: 목록을 받지 못한 오류 상태로 바뀌어도 월렛 바닥글이 제자리다', async ({ page, context }) => {
+  await fanApi(context, { tickets: [fail(503)] });
+  await page.goto(`${WEB}/my/tickets`);
+  const footerTop = () => page.locator('.wf-notice').first().evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY));
+  const before = await footerTop();
+  await expect(page.getByText('티켓을 불러오지 못했습니다')).toBeVisible();
+  expect(await footerTop()).toBe(before);
 });
 
 test('O-T52 ② 기본 폭: 표가 0장이면 "아직 티켓이 없습니다"와 ( 공연 둘러보기 › )다', async ({ page, context }) => {
