@@ -26,7 +26,7 @@ const RECEIVABLE_STATUS_LABEL: Record<string, string> = {
 };
 
 export interface ReceivableTableProps {
-  rows: ReceivableRow[];
+  rows: readonly ReceivableRow[];
   role: ConsoleRole | null | undefined;
   layout: ConsoleLayout;
   now: Date;

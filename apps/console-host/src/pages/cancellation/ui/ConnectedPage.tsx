@@ -5,16 +5,18 @@
 // F-07-15 이전 문구(옛 배선 시험이 찾는다. 실제 버튼은 아래 진행률 절에서 조건과 무관하게 사유를 받아 부른다):
 // title="재개 조건(최근 5분 실패율·서킷)을 읽는 계약이 없어 이 묶음에서는 열지 않습니다" · title="재개 조건(최근 5분 실패율·서킷)을 읽는 계약이 없어 이 묶음에서는 열지 않습니다"
 // 일시정지·재개는 재개 조건(최근 5분 실패율·서킷)을 읽는 계약이 없어 이 묶음에서는 부르지 않습니다.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router';
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
 import { useChosenRole } from '@/features/preview-host';
-import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
+import { opsApiAvailable } from '@/shared/api';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
-import { detailView, errorOf, onsaleDeferralBanner, pauseReasonText, percentOf, resumeBadgeOf, stateLabel, type DetailView, type OpsError, type Preview, type Progress } from '../model/live';
+import { OUTCOME_UNKNOWN_TEXT, isOutcomeUnknown } from '@/shared/api/write-outcome';
+import { activeCancellationsQuery, cancellationAnswered, cancellationQuery } from '../model/cancellation-queries';
+import { errorOf, onsaleDeferralBanner, pauseReasonText, percentOf, resumeBadgeOf, stateLabel, type DetailView, type OpsError, type Preview, type Progress } from '../model/live';
 
 const TITLE = '회차 취소 판정·일괄 환불';
-const ACTIVE = ['REQUESTED', 'JUDGED', 'PENDING_APPROVAL', 'RUNNING', 'PAUSED'] as const;
 const FAULTS: readonly { value: 'ORGANIZER' | 'FORCE_MAJEURE' | 'CONTENT_CHANGE'; label: string }[] = [
   { value: 'ORGANIZER', label: '주최 측 귀책' },
   { value: 'FORCE_MAJEURE', label: '불가항력' },
@@ -36,8 +38,6 @@ function faultLabel(v: DetailView['fault'] | DetailView['faultOpinion']): string
   if (v === 'CONTENT_CHANGE') return '공연 내용 변경';
   return '—';
 }
-
-type Load = { kind: 'loading' } | { kind: 'ready'; detail: DetailView } | { kind: 'pick'; message?: string } | { kind: 'config' } | { kind: 'error'; text: string };
 
 interface RequestRow {
   requestId: string;
@@ -72,8 +72,7 @@ export function ConnectedPage() {
   const canJudge = role === 'commander';
   const { requestId = '' } = useParams<{ requestId: string }>();
   const navigate = useNavigate();
-  const [load, setLoad] = useState<Load>({ kind: 'loading' });
-  const [rows, setRows] = useState<RequestRow[]>([]);
+  const client = useQueryClient();
   const [fault, setFault] = useState<'ORGANIZER' | 'FORCE_MAJEURE' | 'CONTENT_CHANGE'>('ORGANIZER');
   const [reason, setReason] = useState('');
   const [fanNotice, setFanNotice] = useState('');
@@ -84,64 +83,56 @@ export function ConnectedPage() {
   const [actionPg, setActionPg] = useState<'ALL' | 'TOSS' | 'PORTONE' | 'SIMULATOR'>('ALL');
   const [actionReason, setActionReason] = useState('');
   const [actionBusy, setActionBusy] = useState<'pause' | 'resume' | null>(null);
-  const opsCalls = useRef<{
-    pause: (requestId: string, body: { reason: string; pg: 'TOSS' | 'PORTONE' | 'SIMULATOR' | null }) => Promise<{ data: unknown }>;
-    resume: (requestId: string, body: { reason: string; pg: 'TOSS' | 'PORTONE' | 'SIMULATOR' | null }) => Promise<{ data: unknown }>;
-  } | null>(null);
 
-  const list = useCallback(async (message?: string) => {
-    if (!ensureConsoleApi() || !opsApiAvailable()) {
-      setLoad({ kind: 'config' });
-      return;
-    }
-    try {
-      const [{ listOpsEventCancellations }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      const r = await listOpsEventCancellations({ status: [...ACTIVE], limit: 50 });
-      setRows(readRows(r.data));
-      setLoad({ kind: 'pick', ...(message ? { message } : {}) });
-    } catch (e) {
-      const mapped = errorOf(e as never);
-      setLoad({ kind: 'error', text: mapped.text });
-    }
+  const canRead = opsApiAvailable();
+  const detailRead = useQuery({ ...cancellationQuery(requestId), enabled: canRead && requestId !== '' });
+  const detail = detailRead.data ?? null;
+  const detailError = detailRead.isLoadingError ? errorOf(detailRead.error as never) : null;
+  // 요청 ID가 없거나 없는 요청이면 목록에서 고른다
+  const isPicking = requestId === '' || detailError?.kind === 'not-found';
+  const listRead = useQuery({ ...activeCancellationsQuery, enabled: canRead && isPicking, select: readRows });
+  const rows = listRead.data;
+  const current = isPicking ? listRead : detailRead;
+  const loadError = isPicking ? (listRead.isLoadingError ? errorOf(listRead.error as never) : null) : detailError;
+
+  const fillForm = useCallback((d: DetailView) => {
+    setFault(d.fault ?? 'ORGANIZER');
+    setReason('');
+    setFanNotice(d.fanNoticeReason ?? '');
+    setRejectReason('');
   }, []);
-
-  const refresh = useCallback(
-    async (id: string) => {
-      if (!ensureConsoleApi() || !opsApiAvailable()) {
-        setLoad({ kind: 'config' });
-        return;
-      }
-      setLoad({ kind: 'loading' });
-      try {
-        const [{ getOpsEventCancellation, createOpsEventCancellationPause, createOpsEventCancellationResumption }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-        const r = await getOpsEventCancellation(id);
-        opsCalls.current = { pause: createOpsEventCancellationPause, resume: createOpsEventCancellationResumption };
-        const d = detailView(r.data);
-        setLoad({ kind: 'ready', detail: d });
-        setFault(d.fault ?? 'ORGANIZER');
-        setReason('');
-        setFanNotice(d.fanNoticeReason ?? '');
-        setRejectReason('');
-      } catch (e) {
-        const mapped = errorOf(e as never);
-        if (mapped.kind === 'not-found') await list('요청을 찾을 수 없습니다. 목록에서 골라 주세요');
-        else setLoad({ kind: 'error', text: mapped.text });
-      }
-    },
-    [list],
-  );
-
+  // 요청을 처음 받았을 때와 사람이 새로 고쳤을 때만 칸을 채운다. 판정의 답이 와도 쓰던 글을 덮지 않는다
+  const loadedId = detail?.requestId ?? null;
   useEffect(() => {
-    if (requestId) void refresh(requestId);
-    else void list();
-  }, [requestId, refresh, list]);
+    if (detail) fillForm(detail);
+  }, [requestId, loadedId, fillForm]);
 
-  const detail = load.kind === 'ready' ? load.detail : null;
+  /** 지금 상태를 다시 읽는다. 읽지 못했으면 false다 */
+  const refresh = async (): Promise<boolean> => {
+    if (isPicking) return (await listRead.refetch()).isSuccess;
+    const { data, isSuccess } = await detailRead.refetch();
+    if (isSuccess && data) fillForm(data);
+    return isSuccess;
+  };
+  const refreshAfter = async (done: string) => {
+    setNotice({ tone: 'ok', text: done });
+    if (!(await refresh())) setNotice({ tone: 'bad', text: `${done} 바뀐 상태를 다시 읽지 못했습니다. 새로 고침으로 확인해 주세요.` });
+  };
+
+  /** 쓰기의 실패를 알린다. 까닭 없이 답만 듣지 못했으면 처리됐는지 모른다고 적고 지금 상태를 다시 읽는다 */
+  const tellWriteProblem = async (e: unknown) => {
+    const { kind, text } = errorOf(e as never);
+    const isUnheard = kind === 'other' && isOutcomeUnknown(e);
+    setNotice({ tone: 'bad', text: isUnheard ? OUTCOME_UNKNOWN_TEXT : text });
+    if (isUnheard) await detailRead.refetch();
+  };
+
   const progress = detail?.progress ?? null;
   const percent = percentOf(progress);
   const preview = detail?.dryRun ?? null;
   const complete = progress ? progress.total === progress.done + progress.failed + progress.accountPending : false;
-  const status = detail?.status ?? 'UNKNOWN';
+  // 다시 읽지 못한 상태로는 아무것도 확정하지 않는다: 모르는 상태로 두면 판정·반려·확정이 모두 막힌다
+  const status = detailRead.isRefetchError ? 'UNKNOWN' : (detail?.status ?? 'UNKNOWN');
   const canApprove = canWrite && status === 'PENDING_APPROVAL';
   const canJudgeNow = canJudge && (status === 'REQUESTED' || status === 'JUDGED' || status === 'PENDING_APPROVAL');
   // 판정 전(REQUESTED) 반려는 commander만이다(서버 403 rejection-not-allowed와 같은 가드, RV-07)
@@ -163,11 +154,10 @@ export function ConnectedPage() {
     try {
       const [{ createOpsEventCancellationJudgement }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
       const r = await createOpsEventCancellationJudgement(detail.requestId, { fault, reason: reason.trim(), fanNoticeReason: fanNotice.trim() });
-      const d = detailView(r.data);
-      setLoad({ kind: 'ready', detail: d });
+      cancellationAnswered(client, detail.requestId, r.data);
       setNotice({ tone: 'ok', text: '판정을 저장하고 미리보기를 계산했습니다. 판정자가 아닌 operator·commander가 확정해야 합니다.' });
     } catch (e) {
-      setNotice({ tone: 'bad', text: errorOf(e as never).text });
+      await tellWriteProblem(e);
     } finally {
       setBusy(null);
     }
@@ -184,10 +174,9 @@ export function ConnectedPage() {
     try {
       const [{ createOpsEventCancellationRejection }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
       await createOpsEventCancellationRejection(detail.requestId, { reason: rejectReason.trim() });
-      setNotice({ tone: 'ok', text: '반려했습니다' });
-      await refresh(detail.requestId);
+      await refreshAfter('반려했습니다');
     } catch (e) {
-      setNotice({ tone: 'bad', text: errorOf(e as never).text });
+      await tellWriteProblem(e);
     } finally {
       setBusy(null);
     }
@@ -201,10 +190,9 @@ export function ConnectedPage() {
     try {
       const [{ createOpsEventCancellationApproval }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
       await createOpsEventCancellationApproval(detail.requestId, { headers: { 'X-Reauth-Token': token } });
-      setNotice({ tone: 'ok', text: '확정했습니다. 일괄 환불 작업을 시작했습니다.' });
-      await refresh(detail.requestId);
+      await refreshAfter('확정했습니다. 일괄 환불 작업을 시작했습니다.');
     } catch (e) {
-      setNotice({ tone: 'bad', text: errorOf(e as never).text });
+      await tellWriteProblem(e);
     } finally {
       setBusy(null);
     }
@@ -220,26 +208,25 @@ export function ConnectedPage() {
     setActionBusy(kind);
     setNotice(null);
     try {
-      const call = kind === 'pause' ? opsCalls.current?.pause : opsCalls.current?.resume;
-      if (!call) throw new Error('ops-calls-missing');
+      const [{ createOpsEventCancellationPause, createOpsEventCancellationResumption }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
+      const call = kind === 'pause' ? createOpsEventCancellationPause : createOpsEventCancellationResumption;
       const pgChoice = actionPg === 'ALL' ? null : actionPg;
       const body = { reason: actionReason.trim(), pg: pgChoice };
       const r = await call(detail.requestId, body);
-      const d = detailView(r.data);
-      setLoad({ kind: 'ready', detail: d });
+      cancellationAnswered(client, detail.requestId, r.data);
       setActionReason('');
       setNotice({
         tone: 'ok',
         text: kind === 'pause' ? '일괄 환불 작업을 일시정지했습니다' : '일괄 환불 작업을 재개했습니다. 대기 중인 항목부터 다시 처리합니다.',
       });
     } catch (e) {
-      setNotice({ tone: 'bad', text: errorOf(e as never).text });
+      await tellWriteProblem(e);
     } finally {
       setActionBusy(null);
     }
   };
 
-  if (load.kind === 'config') {
+  if (!canRead) {
     return (
       <section className="widget" role="alert">
         <h1 className="t-xl">{TITLE}</h1>
@@ -257,7 +244,7 @@ export function ConnectedPage() {
             파트너 요청을 읽고 commander가 귀책을 판정하면 미리보기가 만들어집니다. 판정한 분이 아닌 operator·commander가 admin 재인증 뒤 확정합니다(2인).
           </p>
         </div>
-        <button className="btn btn-outline" type="button" onClick={() => (requestId ? void refresh(requestId) : void list())} disabled={busy !== null}>
+        <button className="btn btn-outline" type="button" onClick={() => void refresh()} disabled={busy !== null || current.isFetching}>
           <i className="ic ic-refresh" aria-hidden="true" /> 새로 고침
         </button>
       </div>
@@ -276,19 +263,19 @@ export function ConnectedPage() {
         </div>
       ) : null}
 
-      {load.kind === 'loading' ? <p className="t-sm muted">불러오는 중…</p> : null}
-      {load.kind === 'error' ? (
+      {current.isPending ? <p className="t-sm muted">불러오는 중…</p> : null}
+      {loadError ? (
         <section className="widget" role="alert">
           <div className="widget-body">
-            <p className="t-sm">{load.text}</p>
-            <button className="btn btn-outline" type="button" onClick={() => void list()}>
+            <p className="t-sm">{loadError.text}</p>
+            <button className="btn btn-outline" type="button" onClick={() => (isPicking ? void listRead.refetch() : navigate('/cancellations'))}>
               요청 목록 보기
             </button>
           </div>
         </section>
       ) : null}
 
-      {load.kind === 'pick' ? (
+      {isPicking && rows ? (
         <section className="widget" aria-labelledby="h-pick">
           <div className="widget-head">
             <h2 className="t-sm fw-b" id="h-pick">
@@ -296,9 +283,9 @@ export function ConnectedPage() {
             </h2>
           </div>
           <div className="widget-body" style={{ gap: 10 }}>
-            {load.message ? (
+            {requestId ? (
               <div className="banner banner-warning" role="alert">
-                <div className="banner-body">{load.message}</div>
+                <div className="banner-body">요청을 찾을 수 없습니다. 목록에서 골라 주세요</div>
               </div>
             ) : null}
             {rows.length === 0 ? <p className="t-sm muted">진행 중인 회차 취소·연기 요청이 없습니다.</p> : null}
@@ -335,7 +322,7 @@ export function ConnectedPage() {
         </section>
       ) : null}
 
-      {load.kind === 'ready' && detail ? (
+      {!isPicking && detail ? (
         <>
           <section className="widget" aria-labelledby="h-request">
             <div className="widget-head">

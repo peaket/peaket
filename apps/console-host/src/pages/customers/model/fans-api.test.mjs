@@ -1,7 +1,7 @@
 // F-06-5 SCR-066 실제 호출 시험: 찾기(주문번호→예매번호 재시도)·계정·열람·목록 다섯이 계약 경로로 가는지.
 // 전역 fetch만 대역으로 바꾸고 api-client 생성 호출은 진짜를 쓴다.
 import { register } from 'node:module';
-import { test } from 'node:test';
+import { afterEach, test } from 'node:test';
 import assert from 'node:assert/strict';
 import { fakeRest, json, problem } from '../../accounts/model/accounts.test.fakes.mjs';
 
@@ -11,6 +11,13 @@ globalThis.__OPS_API_ORIGIN__ = 'https://ops-api.test';
 globalThis.__CONSOLE_BUILD__ = 'mf';
 
 const api = await import('./fans-api.ts');
+const { queryClient } = await import('../../../shared/api/query-client.ts');
+afterEach(() => queryClient.clear());
+/** 화면이 받는 줄과 다음 커서 */
+const readPages = async (query, pages = 1) => {
+  const data = await queryClient.fetchInfiniteQuery({ ...query, pages });
+  return { items: query.select(data), nextCursor: query.getNextPageParam(data.pages.at(-1), data.pages, data.pageParams.at(-1)) };
+};
 const ACC = '0194f065-0000-7000-8000-00000000000a';
 
 const detail = (over = {}) => ({
@@ -73,10 +80,9 @@ test('F-06-5 ③④ 계정 요약·열람은 계약 경로와 본문을 그대�
   rest.install();
   t.after(() => rest.restore());
 
-  const d = await api.loadFan(ACC);
-  assert.equal(d.kind, 'done');
-  assert.equal(d.value.nameMasked, '김**트');
-  assert.deepEqual(d.value.loginProviders, ['KAKAO']);
+  const d = await queryClient.fetchQuery(api.fanQuery(ACC));
+  assert.equal(d.nameMasked, '김**트');
+  assert.deepEqual(d.loginProviders, ['KAKAO']);
 
   const r = await api.revealFan(ACC, { fields: ['NAME', 'PHONE'], reason: '분쟁 접수 #123 확인', orderId: 'order-1' });
   assert.equal(r.kind, 'done');
@@ -105,13 +111,22 @@ test('F-06-5 ⑤ 목록 다섯은 계약 경로·커서·limit으로 가고 깨�
   rest.install();
   t.after(() => rest.restore());
 
-  assert.deepEqual(await api.loadOrders(ACC, 'c1', 10), { kind: 'done', value: { items: [{ orderId: 'order-1', orderNo: '2026120200001', reservationNo: null, kind: 'TICKET', title: '', status: '', amount: 120000, orderedAt: '2026-12-01T00:00:00.000Z', buyerNameMasked: null, buyerPhoneMasked: null }], nextCursor: 'c2' } });
-  assert.equal((await api.loadTickets(ACC)).value.items[0].ticketId, 'ticket-1');
-  assert.equal((await api.loadTransfers(ACC)).value.items[0].direction, 'SENT');
-  assert.equal((await api.loadQueueEntries(ACC, 'case-1')).value.items[0].eventId, 'event-1');
-  assert.equal((await api.loadCases(ACC)).value.items[0].kind, 'INQUIRY');
+  assert.deepEqual(await readPages(api.fanOrdersQuery(ACC)), { items: [{ orderId: 'order-1', orderNo: '2026120200001', reservationNo: null, kind: 'TICKET', title: '', status: '', amount: 120000, orderedAt: '2026-12-01T00:00:00.000Z', buyerNameMasked: null, buyerPhoneMasked: null }], nextCursor: 'c2' });
+  assert.equal((await readPages(api.fanTicketsQuery(ACC))).items[0].ticketId, 'ticket-1');
+  assert.equal((await readPages(api.fanTransfersQuery(ACC))).items[0].direction, 'SENT');
+  assert.equal((await readPages(api.fanQueueQuery(ACC, 'case-1'))).items[0].eventId, 'event-1');
+  assert.equal((await readPages(api.fanCasesQuery(ACC))).items[0].kind, 'INQUIRY');
 
-  assert.deepEqual(rest.sent('GET', `/v1/ops/fans/${ACC}/orders`)[0].query, { cursor: 'c1', limit: '10' });
+  queryClient.clear();
+  await readPages(api.fanOrdersQuery(ACC), 2);
+  assert.deepEqual(rest.sent('GET', `/v1/ops/fans/${ACC}/orders`).map((c) => c.query), [{ limit: '50' }, { limit: '50' }, { cursor: 'c2', limit: '50' }]);
   assert.deepEqual(rest.sent('GET', `/v1/ops/fans/${ACC}/queue-entries`)[0].query, { caseId: 'case-1', limit: '50' });
   assert.deepEqual(rest.sent('GET', `/v1/ops/fans/${ACC}/tickets`)[0].query, { limit: '50' });
+});
+
+test('FE-T50 팬 조회의 읽기는 모두 값을 들고 있지 않고, 창 초점·재연결로 저절로 묻지 않는다(조회마다 접속기록이 남는다)', () => {
+  const queries = [api.fanQuery(ACC), api.fanOrdersQuery(ACC), api.fanTicketsQuery(ACC), api.fanTransfersQuery(ACC), api.fanQueueQuery(ACC, 'case-1'), api.fanCasesQuery(ACC)];
+  for (const { staleTime, gcTime, refetchOnWindowFocus, refetchOnReconnect, refetchInterval } of queries) {
+    assert.deepEqual({ staleTime, gcTime, refetchOnWindowFocus, refetchOnReconnect, refetchInterval }, { staleTime: 0, gcTime: 0, refetchOnWindowFocus: false, refetchOnReconnect: false, refetchInterval: undefined });
+  }
 });

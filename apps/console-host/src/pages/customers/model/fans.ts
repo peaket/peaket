@@ -316,6 +316,7 @@ export function problemOf(e: unknown): { status: number; type: string } {
 }
 
 export function problemText(status: number, type: string): string {
+  if (type === 'invalid-fan') return '서버 응답에서 계정을 읽지 못했습니다. 다시 시도해 주세요';
   if (type === 'reason-required' || type === 'reason-too-short' || type === 'reason-too-long') return '열람 사유는 5자 이상 500자까지 적어 주세요';
   if (type === 'field-not-on-order') return '주문에는 이메일이 없습니다';
   if (status === 403) return '이 팬을 볼 권한이 없습니다';

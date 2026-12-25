@@ -1,11 +1,13 @@
 // SCR-066 실제 경로: ops-svc 팬 조회 API에 연결한 화면(F-06-5, d5 §7.14).
 // 찾기(주문번호·예매번호·회원 코드) → 계정 요약(가린 값) → 탭 다섯 → [열람] 사유 대화상자.
 // 이름·전화·이메일 원문은 이 화면의 메모리에만 두고 브라우저 저장소에 쓰지 않는다. 서버 글은 글자 노드로만 그린다.
-import { type FormEvent, useCallback, useEffect, useState } from 'react';
+// 조회마다 접속기록이 하나 남는다. 탭은 처음 열 때 한 번만 묻고(FanAccount의 opened), 저절로 다시 묻지 않는다.
+import { type FormEvent, useEffect, useState } from 'react';
+import { useInfiniteQuery, useQuery, type UseInfiniteQueryResult } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
 import { RetentionHoldPanel } from '@/features/retention-hold';
-import { ensureConsoleApi } from '@/shared/api';
-import { readOpsSession } from '@/shared/api/session-query';
+import { opsApiAvailable } from '@/shared/api';
+import { useOpsSession } from '@/shared/api/session-query';
 import { Overlay } from '@/shared/ui/Overlay';
 import {
   caseKindLabel,
@@ -15,6 +17,8 @@ import {
   fieldLabel,
   kstClock,
   kstDateTime,
+  problemOf,
+  problemText,
   statusBadge,
   statusLabel,
   tabsFor,
@@ -30,15 +34,13 @@ import {
   type OpsRole,
   type UnmaskField,
 } from '../model/fans';
-import { loadCases, loadFan, loadOrders, loadQueueEntries, loadTickets, loadTransfers, revealFan, searchFan } from '../model/fans-api';
+import { fanCasesQuery, fanOrdersQuery, fanQuery, fanQueueQuery, fanTicketsQuery, fanTransfersQuery, revealFan, searchFan } from '../model/fans-api';
 import { revealStateOf } from '../model/reveal';
 import { AccountRevealButton, RetentionNotice } from './AccountReveal';
 
 const TITLE = '팬 조회';
-const ops = () => import('@peaket/api-client/endpoints/ops');
 
-type DetailLoad = { kind: 'none' } | { kind: 'loading' } | { kind: 'ready'; detail: FanDetail } | { kind: 'not-found' } | { kind: 'forbidden' } | { kind: 'config' } | { kind: 'error'; message: string };
-type ListState<T> = { kind: 'idle' } | { kind: 'loading' } | { kind: 'ready'; items: T[]; nextCursor: string | null } | { kind: 'error'; message: string };
+type ListState<T> = { kind: 'loading' } | { kind: 'ready'; items: T[]; hasMore: boolean; moreError: string | null } | { kind: 'error'; message: string };
 type RevealTarget = { kind: 'account' } | { kind: 'order'; orderId: string };
 interface RevealDialog {
   target: RevealTarget;
@@ -67,132 +69,31 @@ const EMPTY: Record<FanTab, string> = {
 /** 화면 값이 없으면 '—'를 보인다(서버가 가린 값과 없는 값을 섞지 않는다) */
 const shown = (value: string | null | undefined): string => (value === null || value === undefined || value === '' ? '—' : value);
 
-const pageFailure = <T,>(r: { kind: 'problem'; status: number; message: string } | { kind: 'config' }, set: (s: ListState<T>) => void): void => {
-  if (r.kind === 'config') return;
-  set({ kind: 'error', message: r.status === 403 ? '이 목록을 볼 권한이 없습니다' : r.message });
+const listFailure = (e: unknown): string => {
+  const { status, type } = problemOf(e);
+  return status === 403 ? '이 목록을 볼 권한이 없습니다' : problemText(status, type);
 };
+
+/** 이력 목록 하나의 화면 상태. 다음 쪽만 실패했으면 받은 줄은 그대로 둔다 */
+function listStateOf<T>({ data, error, hasNextPage, isFetchNextPageError }: UseInfiniteQueryResult<T[]>): ListState<T> {
+  if (data) return { kind: 'ready', items: data, hasMore: hasNextPage, moreError: isFetchNextPageError ? listFailure(error) : null };
+  return error ? { kind: 'error', message: listFailure(error) } : { kind: 'loading' };
+}
 
 export function ConnectedPage() {
   const { accountId = '' } = useParams<{ accountId: string }>();
   const navigate = useNavigate();
-  const [config, setConfig] = useState(true);
-  const [role, setRole] = useState<OpsRole>('');
-  const [detail, setDetail] = useState<DetailLoad>({ kind: 'none' });
-  const [tab, setTab] = useState<FanTab>('cases');
-  const [orders, setOrders] = useState<ListState<FanOrder>>({ kind: 'idle' });
-  const [tickets, setTickets] = useState<ListState<FanTicket>>({ kind: 'idle' });
-  const [transfers, setTransfers] = useState<ListState<FanTransfer>>({ kind: 'idle' });
-  const [queue, setQueue] = useState<ListState<FanQueueEntry>>({ kind: 'idle' });
-  const [cases, setCases] = useState<ListState<FanCase>>({ kind: 'idle' });
   const [query, setQuery] = useState('');
   const [searchNote, setSearchNote] = useState<string | null>(null);
   const [searching, setSearching] = useState(false);
-  const [revealed, setRevealed] = useState<Revealed | null>(null);
-  const [orderRevealed, setOrderRevealed] = useState<Record<string, Revealed>>({});
-  const [dialog, setDialog] = useState<RevealDialog | null>(null);
   const [notice, setNotice] = useState<string | null>(null);
-  // 이 계정의 열람이 410(보존 끝)을 받았다. 요약 응답이 살아 보여도 [열람]을 막는다(화면 메모리에만 둔다)
-  const [revealGone, setRevealGone] = useState(false);
+  /** 찾기가 계정을 주지 못했다. 다른 계정을 열 때까지 계정 자리에 그 까닭을 보인다 */
+  const [missed, setMissed] = useState<'not-found' | 'forbidden' | null>(null);
 
   useEffect(() => {
-    if (!ensureConsoleApi()) {
-      setConfig(false);
-      return;
-    }
-    void (async () => {
-      try {
-        setRole((await readOpsSession()).role);
-      } catch {
-        setRole('');
-      }
-    })();
-  }, []);
-
-  useEffect(() => {
-    if (!ensureConsoleApi()) {
-      setConfig(false);
-      return;
-    }
-    if (!accountId) {
-      setDetail({ kind: 'none' });
-      return;
-    }
-    setDetail({ kind: 'loading' });
-    setRevealed(null);
-    setOrderRevealed({});
-    setRevealGone(false);
+    setMissed(null);
     setNotice(null);
-    setOrders({ kind: 'idle' });
-    setTickets({ kind: 'idle' });
-    setTransfers({ kind: 'idle' });
-    setQueue({ kind: 'idle' });
-    setCases({ kind: 'idle' });
-    setTab(role === 'operator' || role === 'commander' ? 'cases' : 'orders');
-    void (async () => {
-      const r = await loadFan(accountId);
-      if (r.kind === 'done') setDetail({ kind: 'ready', detail: r.value });
-      else if (r.kind === 'config') setDetail({ kind: 'config' });
-      else if (r.status === 404) setDetail({ kind: 'not-found' });
-      else if (r.status === 403) setDetail({ kind: 'forbidden' });
-      else setDetail({ kind: 'error', message: r.message });
-    })();
   }, [accountId]);
-
-  const fetchOrders = useCallback(async (id: string, cursor?: string) => {
-    if (!cursor) setOrders({ kind: 'loading' });
-    const r = await loadOrders(id, cursor);
-    if (r.kind === 'done') setOrders((prev) => (cursor && prev.kind === 'ready' ? { kind: 'ready', items: [...prev.items, ...r.value.items], nextCursor: r.value.nextCursor } : { kind: 'ready', ...r.value }));
-    else pageFailure(r, setOrders);
-  }, []);
-
-  const fetchTickets = useCallback(async (id: string, cursor?: string) => {
-    if (!cursor) setTickets({ kind: 'loading' });
-    const r = await loadTickets(id, cursor);
-    if (r.kind === 'done') setTickets((prev) => (cursor && prev.kind === 'ready' ? { kind: 'ready', items: [...prev.items, ...r.value.items], nextCursor: r.value.nextCursor } : { kind: 'ready', ...r.value }));
-    else pageFailure(r, setTickets);
-  }, []);
-
-  const fetchTransfers = useCallback(async (id: string, cursor?: string) => {
-    if (!cursor) setTransfers({ kind: 'loading' });
-    const r = await loadTransfers(id, cursor);
-    if (r.kind === 'done') setTransfers((prev) => (cursor && prev.kind === 'ready' ? { kind: 'ready', items: [...prev.items, ...r.value.items], nextCursor: r.value.nextCursor } : { kind: 'ready', ...r.value }));
-    else pageFailure(r, setTransfers);
-  }, []);
-
-  const fetchQueue = useCallback(async (id: string, caseId: string, cursor?: string) => {
-    if (!cursor) setQueue({ kind: 'loading' });
-    const r = await loadQueueEntries(id, caseId, cursor);
-    if (r.kind === 'done') setQueue((prev) => (cursor && prev.kind === 'ready' ? { kind: 'ready', items: [...prev.items, ...r.value.items], nextCursor: r.value.nextCursor } : { kind: 'ready', ...r.value }));
-    else pageFailure(r, setQueue);
-  }, []);
-
-  const fetchCases = useCallback(async (id: string, cursor?: string) => {
-    if (!cursor) setCases({ kind: 'loading' });
-    const r = await loadCases(id, cursor);
-    if (r.kind === 'done') setCases((prev) => (cursor && prev.kind === 'ready' ? { kind: 'ready', items: [...prev.items, ...r.value.items], nextCursor: r.value.nextCursor } : { kind: 'ready', ...r.value }));
-    else pageFailure(r, setCases);
-  }, []);
-
-  // 탭을 처음 열 때 한 번만 부른다. 같은 탭을 다시 눌러도 커서를 잃지 않는다
-  useEffect(() => {
-    if (detail.kind !== 'ready' || !accountId) return;
-    const info = tabsFor(detail.detail, role).find((t) => t.key === tab);
-    if (!info?.enabled) return;
-    if (tab === 'orders' && orders.kind === 'idle') void fetchOrders(accountId);
-    if (tab === 'tickets' && tickets.kind === 'idle') void fetchTickets(accountId);
-    if (tab === 'transfers' && transfers.kind === 'idle') void fetchTransfers(accountId);
-    if (tab === 'queue' && queue.kind === 'idle' && detail.detail.selfRequestCaseIds[0]) void fetchQueue(accountId, detail.detail.selfRequestCaseIds[0]);
-    if (tab === 'cases' && cases.kind === 'idle') void fetchCases(accountId);
-  }, [tab, detail, role, accountId, orders.kind, tickets.kind, transfers.kind, queue.kind, cases.kind, fetchOrders, fetchTickets, fetchTransfers, fetchQueue, fetchCases]);
-
-  // 역할을 늦게 알았거나(깊은 주소) 권한이 바뀌어 지금 탭을 볼 수 없으면 볼 수 있는 첫 탭으로 옮긴다
-  useEffect(() => {
-    if (detail.kind !== 'ready') return;
-    const tabs = tabsFor(detail.detail, role);
-    if (tabs.find((t) => t.key === tab)?.enabled) return;
-    const fallback = tabs.find((t) => t.enabled);
-    if (fallback) setTab(fallback.key);
-  }, [detail, role, tab]);
 
   const submitSearch = async (e: FormEvent) => {
     e.preventDefault();
@@ -205,11 +106,9 @@ export function ConnectedPage() {
     setSearching(true);
     try {
       const r = await searchFan(query);
-      if (r.kind === 'config') {
-        setConfig(false);
-        return;
-      }
+      if (r.kind === 'config') return;
       if (r.kind === 'done') {
+        setMissed(null);
         setSearchNote(`${r.via}로 계정 1개를 찾았습니다`);
         setQuery('');
         // 병합된 흡수 계정이면 대표 계정으로 연다(계약 OpsFanSummary.mergedIntoAccountId)
@@ -217,50 +116,17 @@ export function ConnectedPage() {
         return;
       }
       if (r.kind === 'not-found') {
-        setDetail({ kind: 'not-found' });
+        setMissed('not-found');
         return;
       }
-      if (r.status === 403) setDetail({ kind: 'forbidden' });
+      if (r.status === 403) setMissed('forbidden');
       else setNotice(r.message);
     } finally {
       setSearching(false);
     }
   };
 
-  const openAccountReveal = () => {
-    if (detail.kind !== 'ready') return;
-    const fields: UnmaskField[] = [];
-    if (detail.detail.nameMasked) fields.push('NAME');
-    if (detail.detail.phoneMasked) fields.push('PHONE');
-    if (detail.detail.emailMasked) fields.push('EMAIL');
-    setDialog({ target: { kind: 'account' }, fields, reason: '', error: null, busy: false });
-  };
-
-  const submitReveal = async () => {
-    if (!dialog || detail.kind !== 'ready') return;
-    const plan = unmaskPlan({ fields: dialog.fields, reason: dialog.reason, ...(dialog.target.kind === 'order' ? { orderId: dialog.target.orderId } : {}) });
-    if (!plan.ok) {
-      setDialog({ ...dialog, error: plan.message });
-      return;
-    }
-    setDialog({ ...dialog, busy: true, error: null });
-    const r = await revealFan(detail.detail.accountId, plan.body);
-    if (r.kind === 'done') {
-      if (dialog.target.kind === 'account') setRevealed(r.value);
-      else setOrderRevealed((prev) => ({ ...prev, [dialog.target.kind === 'order' ? dialog.target.orderId : '']: r.value }));
-      setDialog(null);
-      return;
-    }
-    if (r.kind === 'config') {
-      setConfig(false);
-      return;
-    }
-    // 보존 끝(410 retention-ended): 대화상자에 그 글을 보이고 요약 [열람]도 막는다. 주문 줄 [열람]은 그대로다
-    if (r.status === 410) setRevealGone(true);
-    setDialog({ ...dialog, busy: false, error: r.message });
-  };
-
-  if (!config) {
+  if (!opsApiAvailable()) {
     return (
       <section className="widget" role="alert">
         <h1 className="t-xl">{TITLE}</h1>
@@ -315,84 +181,151 @@ export function ConnectedPage() {
         </div>
       </form>
 
-      {detail.kind === 'not-found' ? (
-        <section className="widget" aria-labelledby="h-none">
-          <div className="state" role="status">
-            <span className="state-icon">
-              <i className="ic ic-search" aria-hidden="true" />
-            </span>
-            <h2 className="t-lg" id="h-none">
-              찾는 계정이 없습니다
-            </h2>
-            <p className="t-sm muted">주문번호·예매번호·회원 코드를 다시 확인해 주세요. 이름·전화번호로는 찾지 않습니다.</p>
-          </div>
-        </section>
-      ) : null}
+      {missed ? <Missed why={missed} /> : accountId ? <FanAccount key={accountId} accountId={accountId} /> : null}
+    </>
+  );
+}
 
-      {detail.kind === 'forbidden' ? (
-        <section className="widget" role="status">
-          <div className="state">
-            <span className="state-icon">
-              <i className="ic ic-lock" aria-hidden="true" />
-            </span>
-            <h2 className="t-lg">팬 조회를 볼 권한이 없습니다</h2>
-            <p className="t-sm muted">CS 담당자와 operator·commander가 씁니다. 셸 메뉴에도 이 화면이 없습니다.</p>
-            <Link to="/dashboard" className="btn btn-outline">
-              대시보드로
-            </Link>
-          </div>
-        </section>
-      ) : null}
+function Missed({ why }: { why: 'not-found' | 'forbidden' }) {
+  if (why === 'not-found') {
+    return (
+      <section className="widget" aria-labelledby="h-none">
+        <div className="state" role="status">
+          <span className="state-icon">
+            <i className="ic ic-search" aria-hidden="true" />
+          </span>
+          <h2 className="t-lg" id="h-none">
+            찾는 계정이 없습니다
+          </h2>
+          <p className="t-sm muted">주문번호·예매번호·회원 코드를 다시 확인해 주세요. 이름·전화번호로는 찾지 않습니다.</p>
+        </div>
+      </section>
+    );
+  }
+  return (
+    <section className="widget" role="status">
+      <div className="state">
+        <span className="state-icon">
+          <i className="ic ic-lock" aria-hidden="true" />
+        </span>
+        <h2 className="t-lg">팬 조회를 볼 권한이 없습니다</h2>
+        <p className="t-sm muted">CS 담당자와 operator·commander가 씁니다. 셸 메뉴에도 이 화면이 없습니다.</p>
+        <Link to="/dashboard" className="btn btn-outline">
+          대시보드로
+        </Link>
+      </div>
+    </section>
+  );
+}
 
-      {detail.kind === 'loading' ? (
+/** 계정 하나. 계정이 바뀌면 부르는 쪽의 key가 이 부품을 새로 만들어 앞 계정의 열람 값과 연 탭을 버린다 */
+function FanAccount({ accountId }: { accountId: string }) {
+  const { result: session } = useOpsSession();
+  const role: OpsRole = session?.kind === 'session' ? session.session.role : '';
+  const fan = useQuery(fanQuery(accountId));
+  const detail = fan.data;
+  const [chosenTab, setChosenTab] = useState<FanTab | null>(null);
+  const [opened, setOpened] = useState<readonly FanTab[]>([]);
+  const [revealed, setRevealed] = useState<Revealed | null>(null);
+  const [orderRevealed, setOrderRevealed] = useState<Record<string, Revealed>>({});
+  const [dialog, setDialog] = useState<RevealDialog | null>(null);
+  // 이 계정의 열람이 410(보존 끝)을 받았다. 요약 응답이 살아 보여도 [열람]을 막는다(화면 메모리에만 둔다)
+  const [revealGone, setRevealGone] = useState(false);
+
+  // 고른 탭을 볼 수 없으면(깊은 주소·권한) 볼 수 있는 첫 탭을 보인다
+  const available = tabsFor(detail ?? null, role).filter((t) => t.enabled).map((t) => t.key);
+  const tab = chosenTab && available.includes(chosenTab) ? chosenTab : (available[0] ?? 'cases');
+  // 탭을 처음 열 때 한 번만 묻는다. 한 번 연 탭은 떠나도 질의를 켜 두어, 돌아왔을 때 다시 묻지(기록을 하나 더 남기지) 않는다.
+  // 역할을 알기 전에는 열지 않는다: 보지도 않을 탭을 묻게 된다
+  const canOpen = detail !== undefined && session !== null;
+  useEffect(() => {
+    if (canOpen) setOpened((prev) => (prev.includes(tab) ? prev : [...prev, tab]));
+  }, [canOpen, tab]);
+  const selfCaseId = detail?.selfRequestCaseIds[0];
+  const lists = {
+    orders: useInfiniteQuery({ ...fanOrdersQuery(accountId), enabled: opened.includes('orders') }),
+    tickets: useInfiniteQuery({ ...fanTicketsQuery(accountId), enabled: opened.includes('tickets') }),
+    transfers: useInfiniteQuery({ ...fanTransfersQuery(accountId), enabled: opened.includes('transfers') }),
+    queue: useInfiniteQuery({ ...fanQueueQuery(accountId, selfCaseId ?? ''), enabled: opened.includes('queue') && selfCaseId !== undefined }),
+    cases: useInfiniteQuery({ ...fanCasesQuery(accountId), enabled: opened.includes('cases') }),
+  };
+  // 두 번 눌러도 가고 있는 요청을 끊고 새로 묻지 않는다
+  const more = (key: FanTab) => () => void lists[key].fetchNextPage({ cancelRefetch: false });
+  const retry = (key: FanTab) => () => void lists[key].refetch({ cancelRefetch: false });
+
+  const openAccountReveal = () => {
+    if (!detail) return;
+    const fields: UnmaskField[] = [];
+    if (detail.nameMasked) fields.push('NAME');
+    if (detail.phoneMasked) fields.push('PHONE');
+    if (detail.emailMasked) fields.push('EMAIL');
+    setDialog({ target: { kind: 'account' }, fields, reason: '', error: null, busy: false });
+  };
+
+  const submitReveal = async () => {
+    if (!dialog || !detail) return;
+    const plan = unmaskPlan({ fields: dialog.fields, reason: dialog.reason, ...(dialog.target.kind === 'order' ? { orderId: dialog.target.orderId } : {}) });
+    if (!plan.ok) {
+      setDialog({ ...dialog, error: plan.message });
+      return;
+    }
+    setDialog({ ...dialog, busy: true, error: null });
+    const r = await revealFan(detail.accountId, plan.body);
+    if (r.kind === 'done') {
+      if (dialog.target.kind === 'account') setRevealed(r.value);
+      else setOrderRevealed((prev) => ({ ...prev, [dialog.target.kind === 'order' ? dialog.target.orderId : '']: r.value }));
+      setDialog(null);
+      return;
+    }
+    if (r.kind === 'config') return;
+    // 보존 끝(410 retention-ended): 대화상자에 그 글을 보이고 요약 [열람]도 막는다. 주문 줄 [열람]은 그대로다
+    if (r.status === 410) setRevealGone(true);
+    setDialog({ ...dialog, busy: false, error: r.message });
+  };
+
+  if (!detail) {
+    if (fan.isPending) {
+      return (
         <section className="widget" role="status">
           <p className="t-sm muted" style={{ padding: 16 }}>
             계정을 불러오는 중…
           </p>
         </section>
-      ) : null}
+      );
+    }
+    const { status, type } = problemOf(fan.error);
+    if (status === 404) return <Missed why="not-found" />;
+    if (status === 403) return <Missed why="forbidden" />;
+    return (
+      <section className="widget" role="alert">
+        <p className="t-sm">{problemText(status, type)}</p>
+        <button className="btn btn-outline" type="button" onClick={() => void fan.refetch()}>
+          다시 불러오기
+        </button>
+      </section>
+    );
+  }
 
-      {detail.kind === 'error' ? (
-        <section className="widget" role="alert">
-          <p className="t-sm">{detail.message}</p>
-          <button className="btn btn-outline" type="button" onClick={() => navigate(0)}>
-            다시 불러오기
-          </button>
-        </section>
-      ) : null}
-
-      {detail.kind === 'ready' ? (
-        <DetailBody
-          d={detail.detail}
-          role={role}
-          tab={tab}
-          setTab={setTab}
-          orders={orders}
-          tickets={tickets}
-          transfers={transfers}
-          queue={queue}
-          cases={cases}
-          revealed={revealed}
-          revealGone={revealGone}
-          orderRevealed={orderRevealed}
-          onRevealAccount={openAccountReveal}
-          onRevealOrder={(orderId) => setDialog({ target: { kind: 'order', orderId }, fields: ['NAME', 'PHONE'], reason: '', error: null, busy: false })}
-          more={{
-            orders: () => (orders.kind === 'ready' && orders.nextCursor ? void fetchOrders(detail.detail.accountId, orders.nextCursor) : undefined),
-            tickets: () => (tickets.kind === 'ready' && tickets.nextCursor ? void fetchTickets(detail.detail.accountId, tickets.nextCursor) : undefined),
-            transfers: () => (transfers.kind === 'ready' && transfers.nextCursor ? void fetchTransfers(detail.detail.accountId, transfers.nextCursor) : undefined),
-            queue: () => (queue.kind === 'ready' && queue.nextCursor && detail.detail.selfRequestCaseIds[0] ? void fetchQueue(detail.detail.accountId, detail.detail.selfRequestCaseIds[0], queue.nextCursor) : undefined),
-            cases: () => (cases.kind === 'ready' && cases.nextCursor ? void fetchCases(detail.detail.accountId, cases.nextCursor) : undefined),
-          }}
-          retry={{
-            orders: () => void fetchOrders(detail.detail.accountId),
-            tickets: () => void fetchTickets(detail.detail.accountId),
-            transfers: () => void fetchTransfers(detail.detail.accountId),
-            queue: () => (detail.detail.selfRequestCaseIds[0] ? void fetchQueue(detail.detail.accountId, detail.detail.selfRequestCaseIds[0]) : undefined),
-            cases: () => void fetchCases(detail.detail.accountId),
-          }}
-        />
-      ) : null}
+  return (
+    <>
+      <DetailBody
+        d={detail}
+        role={role}
+        tab={tab}
+        setTab={setChosenTab}
+        orders={listStateOf(lists.orders)}
+        tickets={listStateOf(lists.tickets)}
+        transfers={listStateOf(lists.transfers)}
+        queue={listStateOf(lists.queue)}
+        cases={listStateOf(lists.cases)}
+        revealed={revealed}
+        revealGone={revealGone}
+        orderRevealed={orderRevealed}
+        onRevealAccount={openAccountReveal}
+        onRevealOrder={(orderId) => setDialog({ target: { kind: 'order', orderId }, fields: ['NAME', 'PHONE'], reason: '', error: null, busy: false })}
+        more={{ orders: more('orders'), tickets: more('tickets'), transfers: more('transfers'), queue: more('queue'), cases: more('cases') }}
+        retry={{ orders: retry('orders'), tickets: retry('tickets'), transfers: retry('transfers'), queue: retry('queue'), cases: retry('cases') }}
+      />
 
       {dialog ? (
         <Overlay onClose={() => (dialog.busy ? undefined : setDialog(null))}>
@@ -620,7 +553,12 @@ function LoadNote({ state }: { state: ListState<unknown> }) {
 function More({ state, onMore, onRetry }: { state: ListState<unknown>; onMore: () => void; onRetry: () => void }) {
   return (
     <>
-      {state.kind === 'ready' && state.nextCursor ? (
+      {state.kind === 'ready' && state.moreError ? (
+        <p className="t-sm" role="alert">
+          {state.moreError}
+        </p>
+      ) : null}
+      {state.kind === 'ready' && state.hasMore ? (
         <button className="btn btn-outline" type="button" onClick={onMore}>
           더 보기
         </button>

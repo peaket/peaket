@@ -3,15 +3,19 @@
 // operator·commander만 승인·반려하고 viewer·CS는 읽기만 한다. 승인 본문은 회차별 scales와 (있으면) placeId만 낸다.
 // 판매 중지·재개는 회차마다 운영 명령(SALE_STOP·SALE_RESUME)을 내고, 요청자가 아닌 commander가 운영 명령 화면에서 승인한다(ADR-0123).
 import { countText } from '@/shared/lib/count';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams, useSearchParams } from 'react-router';
-import { ApiError } from '@peaket/api-client';
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { NoAccess, ReadOnlyScope } from '@/features/screen-access';
 import { useChosenRole, useHost } from '@/features/preview-host';
-import { ensureConsoleApi } from '@/shared/api';
+import { opsApiAvailable } from '@/shared/api';
+import { failureOf } from '@/shared/api/ops-read';
+import { saleReviewsQuery } from '@/shared/api/sale-reviews-query';
+import { OUTCOME_UNKNOWN_TEXT, isOutcomeUnknown } from '@/shared/api/write-outcome';
 import { Overlay } from '@/shared/ui/Overlay';
+import { demandForecastQuery, saleReviewChanged, saleReviewQuery } from '../model/sale-review-queries';
 import {
   accessibleSeatingLabel,
   gateZoneLabel,
@@ -22,8 +26,6 @@ import {
   formatKst,
   initialScales,
   linkageBody,
-  mapDemandForecast,
-  mapSaleReviewDetail,
   mapSaleReviewList,
   saleReviewDetailProblem,
   saleReviewFilterOf,
@@ -43,9 +45,7 @@ import {
   validateRejection,
   type DemandForecastSummary,
   type ResolvedLinkage,
-  type SaleReviewDetail,
   type SaleReviewEvent,
-  type SaleReviewPage,
   type SaleReviewFilter,
   type ShowScale,
   type SuspensionReasonCode,
@@ -78,7 +78,7 @@ interface SuspensionPlan {
   next: number;
 }
 
-type Load = { kind: 'loading' } | { kind: 'ready' } | { kind: 'config' } | { kind: 'forbidden' } | { kind: 'error'; message: string };
+const NO_EVENTS: readonly SaleReviewEvent[] = [];
 
 export function ConnectedPage() {
   const chosen = useChosenRole();
@@ -87,11 +87,24 @@ export function ConnectedPage() {
   const [sp, setSp] = useSearchParams();
   // 상태 탭은 주소(?status=)가 정한다. 목록에서 공연을 열어도 고른 탭이 남는다
   const filter: ListStatus = saleReviewFilterOf(sp.get('status'));
-  const [page, setPage] = useState<SaleReviewPage>({ items: [], nextCursor: null });
-  const [detail, setDetail] = useState<SaleReviewDetail | null>(null);
-  const [screen, setScreen] = useState<Load>({ kind: 'loading' });
-  /** 고른 공연만 읽지 못했을 때의 글. 목록은 그대로 두고 확인 패널 자리에 보인다 */
-  const [detailError, setDetailError] = useState<string | null>(null);
+  const client = useQueryClient();
+  const write = canAct(chosen);
+  const read = canRead(chosen);
+  const canAsk = opsApiAvailable() && (!chosen || read);
+  const list = useQuery({ ...saleReviewsQuery(filter), enabled: canAsk, select: mapSaleReviewList });
+  const page = list.data;
+  // 고른 공연만 읽지 못해도(없는 공연·낡은 링크) 목록은 그대로 두고, 그 까닭을 확인 패널 자리에 보인다
+  const detailRead = useQuery({ ...saleReviewQuery(productionId), enabled: canAsk && productionId !== '' });
+  const detail = detailRead.data ?? null;
+  const detailError = detailRead.isLoadingError ? saleReviewDetailProblem(detailRead.error) : null;
+  const events = detail?.events ?? NO_EVENTS;
+  /** 회차별 수요 예측(SCR-048, ADR-0078). 읽지 못한 회차는 null이다 */
+  const forecasts = useQueries({
+    queries: events.map(({ eventId }) => demandForecastQuery(eventId)),
+    combine: (reads) => Object.fromEntries(events.map(({ eventId }, i) => [eventId, reads[i]?.data ?? null])) as Record<string, DemandForecastSummary | null>,
+  });
+  const [isWriteForbidden, setIsWriteForbidden] = useState(false);
+  const isForbidden = isWriteForbidden || failureOf(list.error).status === 403;
   const [scales, setScales] = useState<Record<string, ShowScale | ''>>({});
   const [reason, setReason] = useState('');
   const [busy, setBusy] = useState(false);
@@ -109,8 +122,6 @@ export function ConnectedPage() {
   const [placeItems, setPlaceItems] = useState<{ placeId: string; name: string; address: string }[]>([]);
   const [createPlaceOpen, setCreatePlaceOpen] = useState(false);
   const [newPlace, setNewPlace] = useState({ name: '', address: '', region: '', reason: '' });
-  /** 회차별 수요 예측(SCR-048, ADR-0078). 읽지 못한 회차는 null이다 */
-  const [forecasts, setForecasts] = useState<Record<string, DemandForecastSummary | null>>({});
   const [raiseFor, setRaiseFor] = useState<{ eventId: string; current: ShowScale } | null>(null);
   const [raiseScale, setRaiseScale] = useState<ShowScale | ''>('');
   const [raiseReason, setRaiseReason] = useState('');
@@ -122,12 +133,12 @@ export function ConnectedPage() {
   const [reauthOpen, setReauthOpen] = useState(false);
   const [suspendResult, setSuspendResult] = useState<{ kind: SuspensionKind; sent: number; total: number; suspensionRef: string; at: number } | null>(null);
 
-  const write = canAct(chosen);
-  const read = canRead(chosen);
-  const approvalIssues = useMemo(() => (detail ? [...validateApproval(detail, scales), ...validateLinkage(detail, resolved)] : ['공연을 고르세요']), [detail, scales, resolved]);
+  // 다시 읽지 못한 공연은 지금 상태를 모르므로 승인도 반려도 하지 않는다
+  const staleIssue = detailRead.isRefetchError ? '이 공연의 지금 상태를 다시 읽지 못했습니다. 새로 고친 뒤 정해 주세요' : null;
+  const approvalIssues = useMemo(() => (detail ? [...(staleIssue ? [staleIssue] : []), ...validateApproval(detail, scales), ...validateLinkage(detail, resolved)] : ['공연을 고르세요']), [detail, scales, resolved, staleIssue]);
   const selectedPlaceName = placeItems.find((p) => p.placeId === resolved.placeId)?.name ?? null;
   const isCs = chosen === 'cs_agent' || chosen === 'cs_lead';
-  const rejectionIssue = validateRejection(reason);
+  const rejectionIssue = staleIssue ?? validateRejection(reason);
   const suspensionIssues = useMemo(() => (detail && suspendFor ? saleSuspensionIssues(detail, suspendFor, suspendReason) : []), [detail, suspendFor, suspendReason]);
   const suspensionTargetList = useMemo<SaleReviewEvent[]>(() => (detail && suspendFor ? suspensionTargets(detail) : []), [detail, suspendFor]);
   const suspensionPastOpen = useMemo<SaleReviewEvent[]>(() => (detail && suspendFor === 'SALE_RESUME' ? suspensionPastOpenTargets(detail, Date.now()) : []), [detail, suspendFor]);
@@ -136,66 +147,24 @@ export function ConnectedPage() {
   const stopApprovalPending = detail?.suspensionApprovalPending === true || (localSuspensionPending && detail?.status === 'APPROVED' && suspendResult?.kind === 'SALE_STOP');
   const resumeApprovalPending = localSuspensionPending && detail?.status === 'SUSPENDED' && suspendResult?.kind === 'SALE_RESUME';
 
-  const loadForecasts = useCallback(async (eventIds: readonly string[]) => {
-    if (eventIds.length === 0) {
-      setForecasts({});
-      return;
-    }
-    try {
-      const [{ getOpsEventDemandForecast }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      const rows = await Promise.all(
-        eventIds.map(async (eventId) => {
-          try {
-            const r = await getOpsEventDemandForecast(eventId);
-            return [eventId, mapDemandForecast(r.data)] as const;
-          } catch {
-            return [eventId, null] as const;
-          }
-        }),
-      );
-      setForecasts(Object.fromEntries(rows));
-    } catch {
-      setForecasts(Object.fromEntries(eventIds.map((id) => [id, null])));
-    }
-  }, []);
-
-  const load = useCallback(async () => {
-    if (!ensureConsoleApi()) {
-      setScreen({ kind: 'config' });
-      return;
-    }
-    setScreen((prev) => (prev.kind === 'ready' ? prev : { kind: 'loading' }));
-    try {
-      const [{ listOpsSaleReviews, getOpsSaleReview }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      // 상세를 읽지 못해도(없는 공연·낡은 링크) 목록은 그린다. 목록이 없으면 다른 공연을 고를 수 없다
-      const [listResult, detailResult] = await Promise.allSettled([
-        listOpsSaleReviews({ status: [filter], limit: 100 }),
-        productionId !== '' ? getOpsSaleReview(productionId) : Promise.resolve(null),
-      ]);
-      if (listResult.status === 'rejected') throw listResult.reason;
-      setPage(mapSaleReviewList(listResult.value.data));
-      setDetailError(detailResult.status === 'rejected' ? saleReviewDetailProblem(detailResult.reason) : null);
-      if (detailResult.status === 'fulfilled' && detailResult.value) {
-        const mapped = mapSaleReviewDetail(detailResult.value.data as unknown as Record<string, unknown>);
-        setDetail(mapped);
-        setScales(initialScales(mapped.events));
-        setResolved({ artists: {}, placeId: mapped.placeId });
-        setSeatingChecked(false);
-        void loadForecasts(mapped.events.map((e) => e.eventId));
-      } else {
-        setDetail(null);
-        setForecasts({});
-      }
-      setScreen({ kind: 'ready' });
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 403) setScreen({ kind: 'forbidden' });
-      else setScreen({ kind: 'error', message: saleReviewProblem(e).message });
-    }
-  }, [filter, productionId, loadForecasts]);
-
+  // 상세를 새로 읽을 때마다(같은 값이 와도) 고르던 규모·연결·확인 표시를 그 판에 맞춰 다시 시작한다. 앞 판을 보고 한 확인으로 승인하지 않게 한다
+  const { dataUpdatedAt } = detailRead;
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (!detail) return;
+    setScales(initialScales(detail.events));
+    setResolved({ artists: {}, placeId: detail.placeId });
+    setSeatingChecked(false);
+  }, [productionId, dataUpdatedAt]);
+
+  const load = () => saleReviewChanged(client, productionId, events.map(({ eventId }) => eventId));
+
+  /** 쓰기의 답을 듣지 못했으면 처리됐는지 모른다고 적고 지금 상태를 다시 읽는다. 그랬으면 true다 */
+  const tellUnknownOutcome = async (e: unknown): Promise<boolean> => {
+    if (failureOf(e).status !== 0 || !isOutcomeUnknown(e)) return false;
+    setNotice({ tone: 'bad', text: OUTCOME_UNKNOWN_TEXT });
+    await load();
+    return true;
+  };
 
   const changeFilter = (next: ListStatus) => {
     setNotice(null);
@@ -304,10 +273,11 @@ export function ConnectedPage() {
       setReason('');
       await load();
     } catch (e) {
-      const problem = saleReviewProblem(e);
       setConfirm(null);
+      if (await tellUnknownOutcome(e)) return;
+      const problem = saleReviewProblem(e);
       setNotice({ tone: 'bad', text: problem.message });
-      if (problem.kind === 'forbidden') setScreen({ kind: 'forbidden' });
+      if (problem.kind === 'forbidden') setIsWriteForbidden(true);
       if (problem.reload) await load();
     } finally {
       setBusy(false);
@@ -332,6 +302,7 @@ export function ConnectedPage() {
       setNotice({ tone: 'ok', text: '규모를 올렸습니다. 동결 달력과 CDN 한도는 서버가 다시 계산합니다.' });
       await load();
     } catch (e) {
+      if (await tellUnknownOutcome(e)) return;
       const problem = scaleProblem(e);
       setNotice({ tone: 'bad', text: problem.message });
       if (problem.reload) await load();
@@ -427,10 +398,10 @@ export function ConnectedPage() {
   };
 
   if (chosen && !read) return <NoAccess title={TITLE} role={chosen} who="viewer·operator·commander·CS 담당자" />;
-  if (screen.kind === 'config') {
+  if (!opsApiAvailable()) {
     return <section className="widget" role="alert"><div className="widget-body t-sm">관제 API 주소가 설정되지 않아 판매 승인을 부를 수 없습니다. 빌드의 <code>PEAKET_OPS_API_ORIGIN</code>을 확인해 주세요.</div></section>;
   }
-  if (screen.kind === 'forbidden') return <NoAccess title={TITLE} role={chosen ?? 'viewer'} who="viewer·operator·commander·CS 담당자" />;
+  if (isForbidden) return <NoAccess title={TITLE} role={chosen ?? 'viewer'} who="viewer·operator·commander·CS 담당자" />;
 
   return (
     <ReadOnlyScope on={!!chosen && !write} role={chosen ?? 'viewer'} who="operator·commander">
@@ -440,7 +411,7 @@ export function ConnectedPage() {
           <p className="t-sm muted">판매 조건은 파트너가 정합니다. 운영자는 확인과 승인·반려만 합니다. 켜진 결제사의 지급대행 등록이 끝나지 않은 파트너의 공연은 서버가 승인을 막습니다.</p>
         </div>
         <div className="row" style={{ gap: 8 }}>
-          <button className="btn btn-outline" type="button" onClick={() => void load()} disabled={busy}>
+          <button className="btn btn-outline" type="button" onClick={() => void load()} disabled={busy || list.isFetching}>
             <i className="ic ic-refresh" aria-hidden="true" /> 새로 고침
           </button>
         </div>
@@ -502,7 +473,7 @@ export function ConnectedPage() {
         <section className="widget span-4" aria-labelledby="sr-list">
           <div className="widget-head">
             <h2 className="t-sm fw-b" id="sr-list">승인 목록</h2>
-            <span className="badge">{countText(screen.kind === 'ready', page.items.length)}</span>
+            <span className="badge">{countText(page !== undefined, page?.items.length ?? 0)}</span>
           </div>
           <div className="widget-body col" style={{ padding: 12, gap: 10 }}>
             <div className="row wrap" role="tablist" aria-label="판매 승인 상태">
@@ -512,13 +483,13 @@ export function ConnectedPage() {
                 </button>
               ))}
             </div>
-            {screen.kind === 'loading' ? <p className="t-sm muted" role="status">목록을 불러오는 중…</p> : null}
-            {screen.kind === 'error' ? <p className="t-sm" role="alert">{screen.message}</p> : null}
-            {page.items.length === 0 && screen.kind === 'ready' ? (
+            {list.isPending ? <p className="t-sm muted" role="status">목록을 불러오는 중…</p> : null}
+            {list.isError ? <p className="t-sm" role="alert">{saleReviewProblem(list.error).message}</p> : null}
+            {page?.items.length === 0 ? (
               <div className="state" role="status"><h3 className="t-md">{filter === 'SUBMITTED' ? '승인 대기 공연이 없습니다' : '해당 상태의 공연이 없습니다'}</h3></div>
             ) : null}
             <ul className="col" style={{ gap: 8 }}>
-              {page.items.map((item) => (
+              {page?.items.map((item) => (
                 <li key={item.productionId}>
                   <Link
                     to={`/sale-reviews/${item.productionId}?status=${filter}`}
@@ -537,7 +508,7 @@ export function ConnectedPage() {
                 </li>
               ))}
             </ul>
-            {page.nextCursor !== null ? <p className="t-xs muted">다음 장이 있습니다. 상태를 좁혀 주세요.</p> : null}
+            {page && page.nextCursor !== null ? <p className="t-xs muted">다음 장이 있습니다. 상태를 좁혀 주세요.</p> : null}
           </div>
         </section>
 
@@ -547,9 +518,9 @@ export function ConnectedPage() {
             {chosen && !write ? <span className="badge">읽기 전용</span> : null}
           </div>
           <div className="widget-body col" style={{ padding: 16, gap: 14 }}>
-            {screen.kind === 'loading' && !detail ? <p className="t-sm muted" role="status">확인 패널을 불러오는 중…</p> : null}
-            {detailError && screen.kind !== 'loading' ? <p className="t-sm" role="alert">{detailError}</p> : null}
-            {!detail && !detailError && screen.kind !== 'loading' ? <p className="t-sm muted">왼쪽 목록에서 공연을 고르세요.</p> : null}
+            {detailRead.isLoading ? <p className="t-sm muted" role="status">확인 패널을 불러오는 중…</p> : null}
+            {detailError ? <p className="t-sm" role="alert">{detailError}</p> : null}
+            {productionId === '' ? <p className="t-sm muted">왼쪽 목록에서 공연을 고르세요.</p> : null}
             {detail ? (
               <>
                 <div className="row between wrap" style={{ gap: 8 }}>

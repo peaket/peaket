@@ -5,11 +5,16 @@ import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
+/** 화면이 읽는 질의(서버 값 캐시, docs/frontend.md §3.1.1) */
+const queries = read('../model/promoter-queries.ts') + read('../../../shared/api/promoters-query.ts') + read('../../../shared/api/ops-read.ts');
 
 test('SCR065_계약_탭은_목록·상세·계약_이력_변경_요청을_실제_API로_부른다', () => {
   const src = read('./ConnectedPage.tsx');
   for (const name of ['ensureConsoleApi', 'opsApiAvailable', 'listOpsPromoters', 'getOpsPromoter', 'listOpsPromoterContractTerms', 'createOpsPromoterContractTermChange', 'createOpsPromoter']) {
-    assert.match(src, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
+    assert.match(src + queries, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
+  }
+  for (const query of ['promotersQuery', 'promoterDetailQuery', 'contractTermsQuery']) {
+    assert.match(src, new RegExp(`useQuery\\(\\{ \\.\\.\\.${query}\\(`), `${query}로 읽지 않는다`);
   }
   assert.match(src, /import\('@peaket\/api-client\/endpoints\/ops'\)/);
   assert.match(src, /type Tab = 'contract' \| 'seller' \| 'pg'/);
@@ -78,8 +83,8 @@ test('SCR065_결제사_등록_탭은_모르는_상태를_등록_전이라고_적
   assert.match(src, /tab === 'pg'/);
   // 이 경로의 등록 값은 서버가 늘 빈 값으로 준다. 판매 승인 화면에서 '등록됨'인 파트너를 여기서 '등록 전'이라고 적지 않는다
   assert.match(src, /등록 상태를 이 화면에 아직 연결하지 않았습니다/);
-  assert.match(src, /payoutAccount: null/);
-  assert.match(src, /pgRegistration: \{ tossSellers: unknown\[\]; portonePartnerRegistered: boolean \}/);
+  assert.match(queries, /payoutAccount: null/);
+  assert.match(queries, /pgRegistration: \{ tossSellers: unknown\[\]; portonePartnerRegistered: boolean \}/);
   assert.equal((src.match(/<dd>확인 안 됨<\/dd>/g) ?? []).length, 3);
   assert.doesNotMatch(src, /<dd>(등록 전|연동 전)<\/dd>/);
 });
@@ -122,18 +127,13 @@ test('SCR065_RV-03_계약_변경_요청은_멱등_키를_보낸다', () => {
 
 test('F-07-9 T2-12_파트너를_바꾸면_이전_상세·검토를_버리고_늦게_온_응답으로_덮지_않는다', () => {
   const src = read('./ConnectedPage.tsx');
-  // selectedId가 바뀌는 효과가 상세·계약 이력·검토를 먼저 비우고 나서 새 상세를 부른다.
-  const effectAt = src.indexOf('파트너를 바꾸면 이전 상세');
-  assert.ok(effectAt >= 0, 'selectedId 효과의 초기화 주석이 없다');
-  const effect = src.slice(effectAt, effectAt + 1000);
-  const clearAt = effect.indexOf('setDetailState(null)');
-  const reviewAt = effect.indexOf('switchSellerReview(prev, selectedId)');
-  const loadAt = effect.indexOf('getOpsPromoter(selectedId)');
-  assert.ok(clearAt >= 0, '바뀐 파트너를 읽기 전에 이전 detail을 비우지 않는다');
-  assert.ok(reviewAt > clearAt, '상세를 비우기 전에 검토 상태를 초기화한다');
-  assert.ok(loadAt > reviewAt, '검토를 초기화하기 전에 새 상세를 부른다');
-  // 응답의 파트너 ID가 지금 고른 파트너와 같을 때만 상세를 그린다(늦은 응답·전환 직전 렌더).
-  assert.match(src, /detailState\.promoterId === selectedId \? detailState : null/);
+  // 상세와 계약 이력은 파트너 ID를 키로 하는 질의라 앞 파트너의 값이나 늦게 온 답이 새 파트너의 자리에 오지 않는다(동작은 connected-notice.test.mjs).
+  assert.match(src, /useQuery\(\{ \.\.\.promoterDetailQuery\(selectedId \?\? ''\)/);
+  assert.match(src, /const detail = detailRead\.data \?\? null;/);
+  assert.match(queries, /params: \{ promoterId \}/);
+  assert.doesNotMatch(src + queries, /placeholderData|keepPreviousData/, '앞 파트너의 값을 새 파트너의 자리에 남긴다');
+  // selectedId가 바뀌는 효과가 검토를 비운다.
+  assert.match(src, /setReview\(\(prev\) => switchSellerReview\(prev, selectedId\)\);[\s\S]{0,400}\}, \[selectedId\]\);/);
   // 승인·반려는 지금 상세의 요청 ID를 그 파트너에 묶고, 결정 호출은 묶인 대상일 때만 보낸다.
   assert.match(src, /const requestId = detail\.pendingSellerChange\?\.requestId;/);
   assert.match(src, /setReview\(beginSellerReview\(selectedId, requestId, 'APPLIED'\)\)/);

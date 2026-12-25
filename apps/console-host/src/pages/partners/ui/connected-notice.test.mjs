@@ -1,167 +1,8 @@
 // F-07-9 implementation-review follow-up (IR-04, IR-05) behavioural tests for ConnectedPage.
-// Loads the actual ConnectedPage.tsx with a minimal test React hook runtime and a fake ops API so the
-// notice and pendingSellerChange state transitions are exercised without a browser or Docker.
-import { register } from 'node:module';
-import { fileURLToPath } from 'node:url';
+// 진짜 연결 화면을 서버 값 캐시와 함께 열고(shared/lib/test-render.mjs) 서버 대역의 답만 바꿔, 알림과 pendingSellerChange가 바뀌는 차례를 누르며 본다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-
-const ROOT = new URL('../../../../../../', import.meta.url);
-const SRC = new URL('../../../', import.meta.url);
-const CONSOLE_PKG = fileURLToPath(new URL('../../../../package.json', import.meta.url));
-
-const dataModule = (source) => `data:text/javascript;base64,${Buffer.from(source, 'utf8').toString('base64')}`;
-
-const HOOK_SOURCE = `
-import { existsSync, readFileSync } from 'node:fs';
-import { createRequire } from 'node:module';
-import { fileURLToPath } from 'node:url';
-
-let cfg;
-let esbuild;
-
-export function initialize(data) {
-  cfg = data;
-  const req = createRequire(cfg.consolePkg);
-  esbuild = createRequire(req.resolve('esbuild-loader'))('esbuild');
-}
-
-const firstExisting = (base) => {
-  for (const ext of ['', '.ts', '.tsx', '.mts', '/index.ts', '/index.tsx']) {
-    const u = new URL(base.replace(/\\/$/, '') + ext);
-    if (ext === '' && !/\\.[a-z]+$/i.test(u.pathname)) continue;
-    if (existsSync(fileURLToPath(u))) return u.href;
-  }
-  return undefined;
-};
-
-export async function resolve(spec, ctx, next) {
-  if (cfg.mocks[spec]) return { url: cfg.mocks[spec], shortCircuit: true };
-  if (spec.startsWith('@/')) {
-    const hit = firstExisting(new URL(spec.slice(2), cfg.src).href);
-    if (hit) return next(hit, ctx);
-  }
-  if (spec.startsWith('.') && ctx.parentURL?.startsWith('file:') && !/\\.(m?js|json)$/i.test(spec)) {
-    const hit = firstExisting(new URL(spec, ctx.parentURL).href);
-    if (hit) return next(hit, ctx);
-  }
-  return next(spec, ctx);
-}
-
-export async function load(url, ctx, next) {
-  if (url.startsWith(cfg.root) && /\\.(tsx?|mts)$/.test(url) && !url.includes('/node_modules/')) {
-    const path = fileURLToPath(url);
-    const { code } = await esbuild.transform(readFileSync(path, 'utf8'), {
-      loader: path.endsWith('x') ? 'tsx' : 'ts',
-      format: 'esm',
-      jsx: 'automatic',
-      target: 'es2022',
-      sourcefile: path,
-    });
-    return { format: 'module', source: code, shortCircuit: true };
-  }
-  return next(url, ctx);
-}
-`;
-
-register(dataModule(HOOK_SOURCE), import.meta.url, {
-  data: {
-    root: ROOT.href,
-    src: SRC.href,
-    consolePkg: CONSOLE_PKG,
-    mocks: {
-      react: dataModule(`
-        const r = () => globalThis.__partnersReact;
-        export const useState = (...a) => r().useState(...a);
-        export const useRef = (...a) => r().useRef(...a);
-        export const useEffect = (...a) => r().useEffect(...a);
-        export const useMemo = (...a) => r().useMemo(...a);
-        export const useCallback = (...a) => r().useCallback(...a);
-      `),
-      'react/jsx-runtime': dataModule(`
-        export const Fragment = Symbol.for('peaket.test.fragment');
-        export const jsx = (type, props) => globalThis.__partnersJsx(type, props);
-        export const jsxs = (type, props) => globalThis.__partnersJsx(type, props);
-        export const jsxDEV = (type, props) => globalThis.__partnersJsx(type, props);
-      `),
-      '@peaket/ds/Field': dataModule(`
-        export function FieldError(props) {
-          return { type: 'span', props: { children: props.children } };
-        }
-      `),
-      '@peaket/ds/Select': dataModule(`
-        export function Select(props) {
-          return {
-            type: 'label',
-            props: {
-              children: [
-                { type: 'span', props: { children: props.label } },
-                {
-                  type: 'select',
-                  props: {
-                    id: props.id,
-                    value: props.value ?? '',
-                    onChange: props.onChange,
-                    children: (props.options ?? []).map((o) => ({ type: 'option', props: { value: o.value, children: o.label } })),
-                  },
-                },
-                props.error ? { type: 'span', props: { children: props.error } } : null,
-              ],
-            },
-          };
-        }
-      `),
-      '@peaket/ds/TextArea': dataModule(`
-        export function TextArea(props) {
-          return {
-            type: 'label',
-            props: {
-              children: [
-                { type: 'span', props: { children: props.label } },
-                {
-                  type: 'textarea',
-                  props: {
-                    id: props.id,
-                    value: props.value ?? '',
-                    onChange: props.onChange,
-                    rows: props.rows,
-                    maxLength: props.maxLength,
-                  },
-                },
-                props.hint ? { type: 'span', props: { children: props.hint } } : null,
-                props.error ? { type: 'span', props: { children: props.error } } : null,
-              ],
-            },
-          };
-        }
-      `),
-      '@peaket/api-client/endpoints/ops': dataModule(`
-        const api = () => globalThis.__partnersFakeApi;
-        export const listOpsPromoters = (...a) => api().listOpsPromoters(...a);
-        export const getOpsPromoter = (...a) => api().getOpsPromoter(...a);
-        export const listOpsPromoterContractTerms = (...a) => api().listOpsPromoterContractTerms(...a);
-        export const createOpsPromoterSellerProfileChangeDecision = (...a) => api().createOpsPromoterSellerProfileChangeDecision(...a);
-        export const createOpsPromoter = (...a) => api().createOpsPromoter(...a);
-        export const createOpsPromoterContractTermChange = (...a) => api().createOpsPromoterContractTermChange(...a);
-      `),
-      '@/features/preview-host': dataModule(`export const useChosenRole = () => 'operator';`),
-      '@/features/screen-access': dataModule(`
-        export function NoAccess() {
-          return { type: 'div', props: { children: 'no access' } };
-        }
-      `),
-      '@/shared/api': dataModule(`
-        export const ensureConsoleApi = () => true;
-        export const opsApiAvailable = () => true;
-      `),
-      '@/shared/lib/layout': dataModule(`export const useLayout = () => 'desktop';`),
-    },
-  },
-});
-
-globalThis.__partnersJsx = (type, props) => ({ type, props: props ?? {} });
-
-const FRAGMENT = Symbol.for('peaket.test.fragment');
+import { done, nameOf, openConsolePage, serverOf, status, textOf } from '../../../shared/lib/test-render.mjs';
 
 const CONTRACT = {
   commissionRateBp: 1000,
@@ -207,182 +48,49 @@ const detailOf = (promoterId, legalName, extra = {}) => ({
   ...extra,
 });
 
-const noop = () => undefined;
+const PATH = '/v1/ops/promoters';
+const IDS = ['promoter-a', 'promoter-b', 'promoter-c'];
 
-function createRuntime() {
-  const hooks = [];
-  let cursor = 0;
-  let dirty = true;
-  let component = null;
-  let tree = null;
-  let effectQueue = [];
-
-  const sameDeps = (a, b) => Array.isArray(a) && Array.isArray(b) && a.length === b.length && a.every((v, i) => Object.is(v, b[i]));
-
-  const react = {
-    useState(initial) {
-      const i = cursor++;
-      if (!hooks[i]) {
-        const entry = { value: typeof initial === 'function' ? initial() : initial };
-        entry.set = (next) => {
-          const value = typeof next === 'function' ? next(entry.value) : next;
-          if (!Object.is(entry.value, value)) {
-            entry.value = value;
-            dirty = true;
-          }
-        };
-        hooks[i] = entry;
-      }
-      return [hooks[i].value, hooks[i].set];
-    },
-    useRef(initial) {
-      const i = cursor++;
-      if (!hooks[i]) hooks[i] = { ref: { current: initial } };
-      return hooks[i].ref;
-    },
-    useMemo(factory, deps) {
-      const i = cursor++;
-      const entry = hooks[i];
-      if (!entry || !sameDeps(entry.deps, deps)) {
-        const value = factory();
-        hooks[i] = { deps, value };
-        return value;
-      }
-      return entry.value;
-    },
-    useCallback(fn, deps) {
-      return react.useMemo(() => fn, deps);
-    },
-    useEffect(effect, deps) {
-      const i = cursor++;
-      effectQueue.push({ i, effect, deps });
-    },
-  };
-
-  function runRender() {
-    cursor = 0;
-    effectQueue = [];
-    dirty = false;
-    const element = component();
-    for (const { i, effect, deps } of effectQueue) {
-      const entry = hooks[i] ?? {};
-      if (!entry.effect || !sameDeps(entry.effect.deps, deps)) {
-        if (typeof entry.effect?.cleanup === 'function') entry.effect.cleanup();
-        entry.effect = { deps, cleanup: undefined };
-        const cleanup = effect();
-        if (typeof cleanup === 'function') entry.effect.cleanup = cleanup;
-        hooks[i] = entry;
-      }
-    }
-    tree = toTree(element);
+/** 대역 함수({ data }를 돌려주거나 { status, type }을 던진다)를 HTTP 답으로 */
+const answer = (run, code = 200) => async (req) => {
+  try {
+    return done(code, (await run(req.body ? JSON.parse(req.body) : undefined)).data)();
+  } catch (e) {
+    if (typeof e.status !== 'number') throw e;
+    return status(e.status, e.type, {}, e.extensions)();
   }
+};
 
-  function render() {
-    let guard = 0;
-    do {
-      runRender();
-      if (guard++ > 100) throw new Error('render loop did not settle');
-    } while (dirty);
-    return tree;
-  }
-
-  async function settle(rounds = 12) {
-    for (let i = 0; i < rounds; i++) {
-      if (dirty) render();
-      await new Promise((resolve) => setImmediate(resolve));
-    }
-    if (dirty) render();
-  }
-
-  function currentTree() {
-    if (dirty || tree === null) render();
-    return tree;
-  }
-
-  const labelOf = (node) => textOfTree(node).replace(/\s+/g, ' ').trim();
-
-  async function clickText(label) {
-    const treeNow = currentTree();
-    const matches = collect(treeNow, (n) => n.type === 'button' && labelOf(n) === label);
-    assert.equal(matches.length, 1, `button '${label}' count ${matches.length}`);
-    const handler = matches[0].props.onClick;
-    assert.equal(typeof handler, 'function', `button '${label}' has no onClick`);
-    const result = handler({ preventDefault: noop, stopPropagation: noop });
-    if (result && typeof result.then === 'function') await result;
-    await settle();
-  }
-
-  async function fireChange(predicate, value, label) {
-    const treeNow = currentTree();
-    const matches = collect(treeNow, (n) => typeof n.type === 'string' && predicate(n));
-    assert.equal(matches.length, 1, `${label} count ${matches.length}`);
-    const handler = matches[0].props.onChange;
-    assert.equal(typeof handler, 'function', `${label} has no onChange`);
-    handler({ target: { value } });
-    await settle();
-  }
-
+async function boot(t, api) {
+  const server = serverOf({
+    [`GET ${PATH}`]: answer(() => api.listOpsPromoters()),
+    [`POST ${PATH}`]: answer((body) => api.createOpsPromoter(body), 201),
+    ...Object.fromEntries(
+      IDS.flatMap((id) => [
+        [`GET ${PATH}/${id}`, answer(() => api.getOpsPromoter(id))],
+        [`GET ${PATH}/${id}/contract-terms`, answer(() => api.listOpsPromoterContractTerms(id))],
+        [`POST ${PATH}/${id}/seller-profile-change-decisions/request-a`, answer((body) => api.createOpsPromoterSellerProfileChangeDecision(id, 'request-a', body))],
+      ]),
+    ),
+  });
+  const s = await openConsolePage(t, { server, module: 'pages/partners/ui/ConnectedPage.tsx', name: 'ConnectedPage', url: '/partners' });
   return {
-    react,
-    setComponent(fn) {
-      component = fn;
+    server,
+    tree: s.tree,
+    text: s.text,
+    bannerTexts: () => s.all((n) => n.getAttribute('role') === 'status' && /\bbanner\b/.test(n.getAttribute('class') ?? '')).map(textOf),
+    hasButton: (label) => s.buttons(label).length > 0,
+    async clickText(label) {
+      const found = s.buttons(label);
+      assert.equal(found.length, 1, `button '${label}' count ${found.length}`);
+      await s.click(found[0]);
     },
-    render,
-    settle,
-    tree: currentTree,
-    text: () => textOfTree(currentTree()),
-    bannerTexts: () =>
-      collect(currentTree(), (n) => n.props?.role === 'status' && typeof n.props?.className === 'string' && /\bbanner\b/.test(n.props.className)).map((n) =>
-        textOfTree(n),
-      ),
-    hasButton: (label) => collect(currentTree(), (n) => n.type === 'button' && labelOf(n) === label).length > 0,
-    clickText,
-    fireChange,
+    async fireChange(predicate, value, label) {
+      const found = s.all(predicate);
+      assert.equal(found.length, 1, `${label} count ${found.length}`);
+      await s.change(found[0], value);
+    },
   };
-}
-
-function toTree(node) {
-  if (node === null || node === undefined || node === false || node === true) return null;
-  if (typeof node === 'string' || typeof node === 'number') return String(node);
-  if (Array.isArray(node)) return node.map(toTree);
-  if (typeof node === 'object' && node.type) {
-    if (node.type === FRAGMENT) return toTree(node.props?.children);
-    if (typeof node.type === 'function') return toTree(node.type(node.props ?? {}));
-    return { type: node.type, props: node.props ?? {}, children: toTree(node.props?.children) };
-  }
-  return null;
-}
-
-function textOfTree(node) {
-  if (node === null || node === undefined) return '';
-  if (typeof node === 'string') return node;
-  if (Array.isArray(node)) return node.map(textOfTree).join(' ');
-  return textOfTree(node.children);
-}
-
-function collect(node, predicate, out = []) {
-  if (node === null || node === undefined) return out;
-  if (Array.isArray(node)) {
-    for (const child of node) collect(child, predicate, out);
-    return out;
-  }
-  if (typeof node === 'string') return out;
-  if (predicate(node)) out.push(node);
-  collect(node.children, predicate, out);
-  return out;
-}
-
-let bootedComponent = null;
-
-async function boot(api) {
-  globalThis.__partnersFakeApi = api;
-  const rt = createRuntime();
-  globalThis.__partnersReact = rt.react;
-  if (!bootedComponent) bootedComponent = (await import('./ConnectedPage.tsx')).ConnectedPage;
-  rt.setComponent(bootedComponent);
-  rt.render();
-  await rt.settle();
-  return rt;
 }
 
 const baseApi = (promoters, details, overrides = {}) => ({
@@ -418,7 +126,7 @@ const baseApi = (promoters, details, overrides = {}) => ({
 
 const textOfBanner = (text) => text.replace(/\s+/g, ' ').trim();
 
-test('F-07-9 IR-04 승인 뒤 상세 다시 읽기가 503이어도 그 요청을 비우고 알림에 다시 읽기 실패 글을 붙인다', async () => {
+test('F-07-9 IR-04 승인 뒤 상세 다시 읽기가 503이어도 그 요청을 비우고 알림에 다시 읽기 실패 글을 붙인다', async (t) => {
   const promoters = [promoter('promoter-a', '가 파트너'), promoter('promoter-b', '나 파트너')];
   const details = new Map([['promoter-a', detailOf('promoter-a', '가 파트너', { pendingSellerChange: PENDING_A })]]);
   let detailCalls = 0;
@@ -429,13 +137,13 @@ test('F-07-9 IR-04 승인 뒤 상세 다시 읽기가 503이어도 그 요청을
       throw { status: 503, type: 'dependency-unavailable' };
     },
   });
-  const rt = await boot(api);
+  const rt = await boot(t, api);
   assert.match(rt.text(), /가 파트너/);
 
   await rt.clickText('판매자 정보');
   assert.match(rt.text(), /검토 중인 변경 요청/);
   await rt.clickText('승인');
-  await rt.fireChange((n) => n.type === 'textarea' && n.props.id === 'seller-review-reason', '증빙을 확인했습니다.', 'internal reason');
+  await rt.fireChange((n) => n.tag === 'textarea' && n.id === 'seller-review-reason', '증빙을 확인했습니다.', 'internal reason');
   await rt.clickText('승인하기');
 
   const text = rt.text();
@@ -449,7 +157,7 @@ test('F-07-9 IR-04 승인 뒤 상세 다시 읽기가 503이어도 그 요청을
   assert.match(rt.bannerTexts().map(textOfBanner).join(' '), /바뀐 정보를 다시 읽지 못했습니다/);
 });
 
-test('F-07-9 IR-04 다른 사람이 먼저 결정한 409 알림 뒤 상세 다시 읽기가 503이어도 그 알림을 유지하고 다시 읽기 실패 글을 붙인다', async () => {
+test('F-07-9 IR-04 다른 사람이 먼저 결정한 409 알림 뒤 상세 다시 읽기가 503이어도 그 알림을 유지하고 다시 읽기 실패 글을 붙인다', async (t) => {
   const promoters = [promoter('promoter-a', '가 파트너'), promoter('promoter-b', '나 파트너')];
   const details = new Map([['promoter-a', detailOf('promoter-a', '가 파트너', { pendingSellerChange: PENDING_A })]]);
   let detailCalls = 0;
@@ -463,12 +171,12 @@ test('F-07-9 IR-04 다른 사람이 먼저 결정한 409 알림 뒤 상세 다�
       throw { status: 409, type: 'seller-change-decided', extensions: { decidedStatus: 'REJECTED', decidedReasonCategory: 'REGISTRY_MISMATCH' } };
     },
   });
-  const rt = await boot(api);
+  const rt = await boot(t, api);
 
   await rt.clickText('판매자 정보');
   await rt.clickText('반려');
-  await rt.fireChange((n) => n.type === 'select' && n.props.id === 'seller-review-category', 'OTHER', 'rejection category');
-  await rt.fireChange((n) => n.type === 'textarea' && n.props.id === 'seller-review-reason', '증빙이 다릅니다.', 'internal reason');
+  await rt.fireChange((n) => n.tag === 'select' && n.id === 'seller-review-category', 'OTHER', 'rejection category');
+  await rt.fireChange((n) => n.tag === 'textarea' && n.id === 'seller-review-reason', '증빙이 다릅니다.', 'internal reason');
   await rt.clickText('반려하기');
 
   const text = rt.text();
@@ -480,7 +188,7 @@ test('F-07-9 IR-04 다른 사람이 먼저 결정한 409 알림 뒤 상세 다�
   assert.match(rt.bannerTexts().map(textOfBanner).join(' '), /이미 반려된 요청입니다/);
 });
 
-test('F-07-9 IR-05 다른 파트너를 고르면 앞 파트너의 알림을 비운다', async () => {
+test('F-07-9 IR-05 다른 파트너를 고르면 앞 파트너의 알림을 비운다', async (t) => {
   const promoters = [promoter('promoter-a', '가 파트너'), promoter('promoter-b', '나 파트너')];
   const details = new Map([
     ['promoter-a', detailOf('promoter-a', '가 파트너', { pendingSellerChange: PENDING_A })],
@@ -496,11 +204,11 @@ test('F-07-9 IR-05 다른 파트너를 고르면 앞 파트너의 알림을 비�
       return { data: details.get(id) };
     },
   });
-  const rt = await boot(api);
+  const rt = await boot(t, api);
 
   await rt.clickText('판매자 정보');
   await rt.clickText('승인');
-  await rt.fireChange((n) => n.type === 'textarea' && n.props.id === 'seller-review-reason', '증빙을 확인했습니다.', 'internal reason');
+  await rt.fireChange((n) => n.tag === 'textarea' && n.id === 'seller-review-reason', '증빙을 확인했습니다.', 'internal reason');
   await rt.clickText('승인하기');
   assert.ok(rt.bannerTexts().some((t) => t.includes('판매자 정보 변경 요청을 승인했습니다.')), '앞 파트너의 결정 알림이 없다');
 
@@ -511,7 +219,7 @@ test('F-07-9 IR-05 다른 파트너를 고르면 앞 파트너의 알림을 비�
   assert.match(after, /나 파트너/);
 });
 
-test('F-07-9 IR-05 파트너사 등록 성공 글은 새 파트너를 고를 때 남긴다', async () => {
+test('F-07-9 IR-05 파트너사 등록 성공 글은 새 파트너를 고를 때 남긴다', async (t) => {
   const promoters = [promoter('promoter-a', '가 파트너'), promoter('promoter-b', '나 파트너')];
   const details = new Map([
     ['promoter-a', detailOf('promoter-a', '가 파트너')],
@@ -525,11 +233,11 @@ test('F-07-9 IR-05 파트너사 등록 성공 글은 새 파트너를 고를 때
       return { data: created };
     },
   });
-  const rt = await boot(api);
+  const rt = await boot(t, api);
 
   await rt.clickText('파트너사 등록');
   await rt.fireChange(
-    (n) => n.type === 'input' && findEnclosingLabelText(rt.tree(), n) === '상호',
+    (n) => n.tag === 'input' && n.closest('label') !== null && nameOf(n.closest('label')) === '상호',
     '(주)새파트너',
     'create legal name',
   );
@@ -540,19 +248,22 @@ test('F-07-9 IR-05 파트너사 등록 성공 글은 새 파트너를 고를 때
   assert.match(text, /\(주\)새파트너/);
 });
 
-function findEnclosingLabelText(tree, target) {
-  const walk = (node, labelText = null) => {
-    if (!node || typeof node === 'string') return undefined;
-    if (Array.isArray(node)) {
-      for (const child of node) {
-        const found = walk(child, labelText);
-        if (found !== undefined) return found;
-      }
-      return undefined;
-    }
-    if (node === target) return labelText;
-    const nextLabel = node.type === 'label' ? textOfTree(node).replace(/\s+/g, ' ').trim() : labelText;
-    return walk(node.children, nextLabel);
-  };
-  return walk(tree);
-}
+test('FE-T50 파트너사 화면은 목록·상세·이력을 1번씩만 읽고, 고른 파트너를 바꿔도 목록을 다시 묻지 않는다', async (t) => {
+  const promoters = [promoter('promoter-a', '가 파트너'), promoter('promoter-b', '나 파트너')];
+  const rt = await boot(t, baseApi(promoters, new Map([['promoter-b', detailOf('promoter-b', '나 파트너')]])));
+  await rt.clickText('나 파트너');
+  assert.deepEqual(
+    [PATH, `${PATH}/promoter-a`, `${PATH}/promoter-a/contract-terms`, `${PATH}/promoter-b`, `${PATH}/promoter-b/contract-terms`].map((path) => rt.server.count('GET', path)),
+    [1, 1, 1, 1, 1],
+  );
+});
+
+test('FE-T50 계약 이력을 읽지 못하면 계약 기간이 없다고 적지 않는다', async (t) => {
+  const rt = await boot(t, baseApi([promoter('promoter-a', '가 파트너')], new Map(), {
+    async listOpsPromoterContractTerms() {
+      throw { status: 404, type: 'not-found' };
+    },
+  }));
+  assert.match(rt.text(), /변경 이력을 불러오지 못했습니다/);
+  assert.doesNotMatch(rt.text(), /계약 기간이 없습니다/);
+});

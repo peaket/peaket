@@ -6,15 +6,20 @@ import { test } from 'node:test';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const page = read('./ConnectedPage.tsx');
+/** 화면이 읽는 질의(서버 값 캐시, docs/frontend.md §3.1.1) */
+const queries = read('../model/sale-review-queries.ts') + read('../../../shared/api/sale-reviews-query.ts');
 const model = read('../model/sale-review.ts');
 const routePage = read('./Page.tsx');
 
 test('S-T41 ⑫ 화면은 실제 목록·상세·승인·반려 API를 부르고 성공 뒤 다시 읽는다', () => {
   for (const name of ['listOpsSaleReviews', 'getOpsSaleReview', 'createOpsSaleReviewApproval', 'createOpsSaleReviewRejection']) {
-    assert.match(page, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
+    assert.match(page + queries, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
   }
+  assert.match(page, /useQuery\(\{ \.\.\.saleReviewsQuery\(filter\)/);
+  assert.match(page, /useQuery\(\{ \.\.\.saleReviewQuery\(productionId\)/);
   assert.match(page, /import\('@peaket\/api-client\/endpoints\/ops'\)/);
-  assert.match(page, /ensureConsoleApi\(/);
+  assert.match(read('../../../shared/api/ops-read.ts'), /ensureConsoleApi\(\)/);
+  assert.match(page, /const load = \(\) => saleReviewChanged\(client, productionId,/);
   assert.match(page, /await load\(/);
   assert.match(page, /useParams/);
 });
@@ -23,8 +28,8 @@ test('S-T41 ⑫ 목록은 기본 승인 대기와 상태 필터를 쓰고 상세
   assert.match(page, /saleReviewFilterOf\(sp\.get\('status'\)\)/);
   assert.match(page, /q\.set\('status', next\)/);
   // 상세를 읽지 못해도 목록은 남는다(낡은 링크로 들어와도 다른 공연을 고를 수 있다)
-  assert.match(page, /Promise\.allSettled\(/);
-  assert.match(page, /if \(listResult\.status === 'rejected'\) throw listResult\.reason;/);
+  assert.match(page, /const detailError = detailRead\.isLoadingError \? saleReviewDetailProblem\(detailRead\.error\) : null;/);
+  assert.match(page, /\{list\.isError \?/);
   assert.match(page, /rejectionReason/);
   assert.match(page, /반려 사유/);
   assert.match(page, /salePolicy/);
@@ -66,8 +71,9 @@ test('S-T41 ⑫ LCH-080_ 아티스트·공연장 연결과 지급대행 등록 �
 
 test('LCH-090 ㉠㉡ SCR-048은 수요 예측을 읽어 보이고 규모 올리기를 실제 API로 부른다', () => {
   for (const name of ['getOpsEventDemandForecast', 'createOpsEventScaleChange']) {
-    assert.match(page, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
+    assert.match(page + queries, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
   }
+  assert.match(page, /demandForecastQuery\(eventId\)/);
   assert.match(model, /mapDemandForecast/);
   assert.match(model, /scaleRaiseIssues/);
   assert.match(model, /scaleChangeBody/);

@@ -12,21 +12,22 @@ test('SCR064_ 실제 경로는 연결 화면을 쓰고 디자인 보드는 ?stat
   assert.match(page, /import \{ ConnectedPage \} from '\.\/ConnectedPage'/);
   const connected = read('./ConnectedPage.tsx');
   assert.doesNotMatch(connected, /board-[dmt]|MainD|MainT|MainM|valsD|PreviewSwitcher/);
-  assert.match(connected, /loadAccounts\(/);
-  assert.match(connected, /loadAccountDetail\(/);
-  assert.match(connected, /loadPermissionChanges\(/);
+  assert.match(connected, /useInfiniteQuery\(\{ \.\.\.accountListQuery\(/);
+  assert.match(connected, /useQuery\(\{ \.\.\.accountDetailQuery\(/);
+  assert.match(connected, /useInfiniteQuery\(\{ \.\.\.permissionChangesQuery\(/);
+  assert.match(connected, /useQuery\(\{ \.\.\.promotersQuery\(/);
   assert.match(connected, /InviteDialog/);
   assert.match(connected, /RoleDialog/);
   assert.match(connected, /ReauthDialog/);
 });
 
 test('SCR064_ 읽기 경로는 계약의 목록·상세·권한 이력·파트너사 호출을 쓴다', () => {
-  const src = read('../model/accounts-api.ts');
+  const src = read('../model/accounts-api.ts') + read('../../../shared/api/promoters-query.ts');
   for (const name of ['listOpsAdminAccounts', 'getOpsAdminAccount', 'listOpsAdminAccountPermissionChanges', 'listOpsPromoters']) {
     assert.match(src, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
   }
   assert.match(src, /etagFrom\(r\.headers/);
-  assert.match(src, /ensureConsoleApi/);
+  assert.match(read('../../../shared/api/ops-read.ts'), /ensureConsoleApi\(\)/);
 });
 
 test('SCR064_ 쓰기 경로는 역할 변경 If-Match·권한 변경 재인증·초대 멱등 키를 그대로 쓴다', () => {

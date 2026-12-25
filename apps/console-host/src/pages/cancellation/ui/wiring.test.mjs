@@ -8,6 +8,8 @@ import { readFileSync } from 'node:fs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const connected = read('./ConnectedPage.tsx');
+/** 화면이 읽는 질의(서버 값 캐시, docs/frontend.md §3.1.1) */
+const queries = read('../model/cancellation-queries.ts');
 const page = read('./Page.tsx');
 const dialog = read('../../../features/admin-reauth/ReauthDialog.tsx');
 const ops = read('../../../../../../packages/api-client/src/gen/endpoints/ops/ops.ts');
@@ -26,9 +28,11 @@ test('[ASVS v5.0.0-3.5.3] transfer-refund:v5.0.0-3.5.3 SCR047_판정·확정은_
   assert.equal(methodOf(ops, 'createOpsEventCancellationApproval'), 'POST');
   assert.equal(methodOf(ops, 'createOpsEventCancellationRejection'), 'POST');
   // 실행부는 공용 ops 생성 호출로만 지나고 화면이 fetch를 만들지 않는다
-  assert.equal(count(connected, /import\('@peaket\/api-client\/endpoints\/ops'\)/g), 5, 'ops 실행부 늦은 import');
-  assert.doesNotMatch(connected, /\bfetch\s*\(/);
-  assert.match(connected, /ensureConsoleApi\(\)/);
+  // 쓰기 넷(판정·반려·확정·일시정지와 재개)이 바로 부르고, 읽기 둘은 공용 readOps를 지난다
+  assert.equal(count(connected, /import\('@peaket\/api-client\/endpoints\/ops'\)/g), 4, 'ops 실행부 늦은 import');
+  assert.equal(count(queries, /readOps\(/g), 2, '읽기 둘');
+  assert.doesNotMatch(connected + queries, /\bfetch\s*\(/);
+  assert.match(read('../../../shared/api/ops-read.ts'), /ensureConsoleApi\(\)/);
   assert.match(connected, /opsApiAvailable\(\)/);
 });
 
@@ -57,10 +61,11 @@ test('SCR047_판정은_세_귀책과_팬_통지_사유를_보내고_확정은_�
 });
 
 test('SCR047_요청_고르기와_상세를_실제_API로_읽고_dryRun을_디코더로_푼다', () => {
-  assert.match(connected, /const ACTIVE = \['REQUESTED', 'JUDGED', 'PENDING_APPROVAL', 'RUNNING', 'PAUSED'\] as const/);
-  assert.match(connected, /listOpsEventCancellations\(\{ status: \[\.\.\.ACTIVE\], limit: 50 \}\)/);
-  assert.match(connected, /getOpsEventCancellation\(id\)/);
-  assert.match(connected, /const d = detailView\(r\.data\)/);
+  assert.match(queries, /const ACTIVE = \['REQUESTED', 'JUDGED', 'PENDING_APPROVAL', 'RUNNING', 'PAUSED'\] as const/);
+  assert.match(queries, /listOpsEventCancellations\(\{ status: \[\.\.\.ACTIVE\], limit: 50 \}/);
+  assert.match(queries, /getOpsEventCancellation\(requestId/);
+  assert.match(queries, /select: detailView/);
+  assert.match(connected, /useQuery\(\{ \.\.\.cancellationQuery\(requestId\)/);
   assert.match(connected, /const preview = detail\?\.dryRun \?\? null/);
   // 미리보기는 해석한 다섯 값과 결제사별 몫만 그린다(원본 JSON을 찍지 않는다)
   for (const label of ['대상 주문', '환급 총액', '배상 대상', '배상 총액', '결제사', '예상 소요']) {
@@ -73,8 +78,8 @@ test('SCR047_요청_고르기와_상세를_실제_API로_읽고_dryRun을_디코
   assert.match(connected, /Math\.ceil\(p\.estimatedSeconds \/ 60\)/);
   assert.doesNotMatch(connected, /JSON\.stringify/);
   // 요청 ID가 없거나 404면 목록에서 고른다
-  assert.match(connected, /if \(requestId\) void refresh\(requestId\);\s*else void list\(\);/);
-  assert.match(connected, /if \(mapped\.kind === 'not-found'\) await list\('요청을 찾을 수 없습니다\. 목록에서 골라 주세요'\)/);
+  assert.match(connected, /const isPicking = requestId === '' \|\| detailError\?\.kind === 'not-found';/);
+  assert.match(connected, /요청을 찾을 수 없습니다\. 목록에서 골라 주세요/);
 });
 
 test('SCR047_진행률은_done나누기_total이고_accountPending을_따로_센다', () => {

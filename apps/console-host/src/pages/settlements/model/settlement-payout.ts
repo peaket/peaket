@@ -3,7 +3,6 @@
 import { ApiError } from '@peaket/api-client';
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
 
-export type LoadKind = 'loading' | 'ready' | 'config' | 'forbidden' | 'error';
 
 export interface BatchRow {
   batchId: string;

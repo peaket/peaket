@@ -2,11 +2,14 @@
 // 디자인 보드(ui/board-*.tsx)는 미리보기(?state=)에 남기고, 실제 경로는 이 화면을 쓴다(d5 §7.11, offline-gate §6.1·§8).
 import { countText } from '@/shared/lib/count';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import QRCode from 'qrcode';
 import { useChosenRole } from '@/features/preview-host';
-import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
+import { opsApiAvailable } from '@/shared/api';
+import { promotersQuery } from '@/shared/api/promoters-query';
 import { SCANNER_ORIGIN } from '@/shared/config/origins';
 import { Overlay } from '@/shared/ui/Overlay';
+import { scannerDevicesChanged, scannerDevicesQuery } from '../model/devices-query';
 import {
   type DeviceRow,
   type DeviceStatus,
@@ -16,17 +19,18 @@ import {
   formatKstDate,
   formatKstDateTime,
   lastSeenSummary,
-  mapDeviceList,
   promoterLabel,
   statusLabel,
   statusTone,
 } from '../model/devices';
 
-type Load = { kind: 'loading' } | { kind: 'ready'; items: DeviceRow[]; nextCursor: string | null } | { kind: 'error'; message: string } | { kind: 'config' };
 interface Promoter {
   promoterId: string;
   legalName: string;
 }
+const NO_DEVICES: readonly DeviceRow[] = [];
+const promotersOf = (page: { items?: readonly { promoterId?: string; legalName?: string }[] }): Promoter[] =>
+  (page.items ?? []).flatMap((p) => (p.promoterId ? [{ promoterId: p.promoterId, legalName: p.legalName ?? promoterLabel(p.promoterId) }] : []));
 interface CodeState {
   deviceId: string;
   code: string;
@@ -38,9 +42,10 @@ const NOW = () => Date.now();
 export function ConnectedPage() {
   const role = useChosenRole() ?? 'operator';
   const canAct = role === 'operator' || role === 'commander';
-  const [load, setLoad] = useState<Load>({ kind: 'loading' });
-  const [promoters, setPromoters] = useState<readonly Promoter[]>([]);
-  const [partnerWarning, setPartnerWarning] = useState(false);
+  const client = useQueryClient();
+  const devices = useQuery({ ...scannerDevicesQuery, enabled: opsApiAvailable() });
+  // 파트너 목록만 실패해도 기기 목록은 그린다. 이름 대신 짧은 파트너 ID를 쓰고 화면에 그 사실을 알린다
+  const { data: promoters = [], isLoadingError: partnerWarning } = useQuery({ ...promotersQuery(), enabled: opsApiAvailable(), select: promotersOf });
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [partnerFilter, setPartnerFilter] = useState('');
   const [statusFilter, setStatusFilter] = useState<DeviceStatus | 'ALL'>('ALL');
@@ -62,46 +67,20 @@ export function ConnectedPage() {
     toastTimer.current = setTimeout(() => setToast(null), 5000);
   }, []);
 
-  const refresh = useCallback(async () => {
-    if (!ensureConsoleApi()) {
-      setLoad({ kind: 'config' });
-      return;
-    }
-    setLoad({ kind: 'loading' });
-    try {
-      const [{ listOpsScannerDevices, listOpsPromoters }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      const [devices, partners] = await Promise.all([
-        listOpsScannerDevices({ limit: 100 }),
-        listOpsPromoters({ limit: 100 }).catch(() => null),
-      ]);
-      const page = mapDeviceList(devices.data);
-      setLoad({ kind: 'ready', ...page });
-      setSelectedId((prev) => prev ?? page.items[0]?.deviceId ?? null);
-      if (partners) {
-        setPromoters((partners.data.items ?? []).flatMap((p) => (p.promoterId ? [{ promoterId: p.promoterId, legalName: p.legalName ?? promoterLabel(p.promoterId) }] : [])));
-        setPartnerWarning(false);
-      } else {
-        // 파트너 목록만 실패해도 기기 목록은 그린다. 이름 대신 짧은 파트너 ID를 쓰고 화면에 그 사실을 알린다
-        setPartnerWarning(true);
-      }
-    } catch {
-      setLoad({ kind: 'error', message: '기기 목록을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.' });
-    }
-  }, []);
-
   useEffect(() => {
-    void refresh();
     // '9초 전' 같은 상대 시각만 15초마다 다시 그린다(서버를 다시 부르지는 않는다)
     const tick = setInterval(() => setTick((n) => n + 1), 15_000);
     return () => {
       clearInterval(tick);
       clearTimeout(toastTimer.current);
     };
-  }, [refresh]);
+  }, []);
 
-  const items = load.kind === 'ready' ? load.items : [];
+  const items = devices.data?.items ?? NO_DEVICES;
+  // 고르기 전에는 첫 기기를 보인다
+  const shownId = selectedId ?? items[0]?.deviceId ?? null;
   const filtered = useMemo(() => filterDevices(items, { promoterId: partnerFilter, status: statusFilter }), [items, partnerFilter, statusFilter]);
-  const selected = items.find((d) => d.deviceId === selectedId) ?? null;
+  const selected = items.find((d) => d.deviceId === shownId) ?? null;
   const partnerName = (id: string) => promoters.find((p) => p.promoterId === id)?.legalName ?? promoterLabel(id);
 
   useEffect(() => {
@@ -140,7 +119,7 @@ export function ConnectedPage() {
         setSelectedId(r.data.deviceId);
       }
       notify('기기를 등록했습니다. 등록 코드를 스캐너 앱에 입력하세요.');
-      await refresh();
+      await scannerDevicesChanged(client);
     } catch {
       notify('기기를 등록하지 못했습니다. 입력과 권한을 확인해 주세요.');
     } finally {
@@ -175,7 +154,7 @@ export function ConnectedPage() {
       setRevokeReason('');
       setCode(null);
       notify('기기를 폐기했습니다. 이 기기의 다음 요청부터 막힙니다.');
-      await refresh();
+      await scannerDevicesChanged(client);
     } catch {
       notify('기기를 폐기하지 못했습니다. 사유와 권한을 확인해 주세요.');
     } finally {
@@ -193,7 +172,7 @@ export function ConnectedPage() {
     }
   };
 
-  if (load.kind === 'config') {
+  if (!opsApiAvailable()) {
     return (
       <section className="widget" role="alert">
         <h1 className="t-xl">스캐너 기기 관리</h1>
@@ -220,7 +199,7 @@ export function ConnectedPage() {
           <section className="widget" aria-labelledby="h-dev">
             <div className="widget-head">
               <h2 className="t-sm fw-b" id="h-dev">
-                기기 {countText(load.kind === 'ready', filtered.length, '대')}
+                기기 {countText(devices.data !== undefined, filtered.length, '대')}
               </h2>
               <div className="actions" style={{ gap: 8 }}>
                 <label className="t-xs muted" htmlFor="f-pt">파트너</label>
@@ -246,12 +225,12 @@ export function ConnectedPage() {
                 </div>
               </div>
             </div>
-            {load.kind === 'loading' ? (
+            {devices.isPending ? (
               <p className="t-sm muted" role="status" aria-busy="true" style={{ padding: 16 }}>기기 목록을 불러오는 중입니다…</p>
-            ) : load.kind === 'error' ? (
+            ) : !devices.data ? (
               <div className="state" style={{ padding: 24 }} role="alert">
-                <p className="t-md">{load.message}</p>
-                <button className="btn btn-secondary" type="button" onClick={() => void refresh()}>다시 불러오기</button>
+                <p className="t-md">기기 목록을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.</p>
+                <button className="btn btn-secondary" type="button" onClick={() => void devices.refetch()}>다시 불러오기</button>
               </div>
             ) : filtered.length === 0 ? (
               <div className="state" style={{ padding: 24 }}>
@@ -273,9 +252,9 @@ export function ConnectedPage() {
                 </thead>
                 <tbody>
                   {filtered.map((d) => (
-                    <tr key={d.deviceId} className={d.deviceId === selectedId ? 'is-selected' : undefined}>
+                    <tr key={d.deviceId} className={d.deviceId === shownId ? 'is-selected' : undefined}>
                       <td>
-                        <button className="fw-b" type="button" style={{ color: 'inherit', background: 'none', border: 0, padding: 0 }} onClick={() => { setSelectedId(d.deviceId); setCode(null); }} aria-current={d.deviceId === selectedId ? 'true' : undefined}>
+                        <button className="fw-b" type="button" style={{ color: 'inherit', background: 'none', border: 0, padding: 0 }} onClick={() => { setSelectedId(d.deviceId); setCode(null); }} aria-current={d.deviceId === shownId ? 'true' : undefined}>
                           {d.name}
                         </button>
                       </td>

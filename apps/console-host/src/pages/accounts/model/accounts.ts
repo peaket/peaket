@@ -447,6 +447,7 @@ export function etagFrom(headers: { get(name: string): string | null } | undefin
 
 /** 서버 Problem을 우리 글로. type은 주소의 끝 경로다(api-client error.ts) */
 export function accountProblem({ status, type }: { status: number; type?: string | undefined }): string {
+  if (type === 'invalid-account') return '서버 응답에서 계정을 읽지 못했습니다. 목록을 새로 고쳐 주세요';
   if (status === 0) return '관제 API에 연결하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
   if (status === 401) return '로그인이 만료되었습니다. 다시 로그인해 주세요';
   if (status === 400) return '입력한 값이 맞지 않습니다. 다시 확인해 주세요';

@@ -1,21 +1,23 @@
 // SCR-073 연결 화면: 알림 템플릿 목록·상세·등록·내부 검토·제출·상태 새로 고침·활성·폐기를 계약 API로 부른다(ADR-0391).
 // 역할은 서버 세션(GET /v1/ops/auth/sessions/me)에서 읽고, 화면 판정은 편의이며 서버가 다시 막는다.
 // 이 계약에는 재인증(X-Reauth-Token)이 없으므로 재인증 대화상자를 쓰지 않는다.
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate, useParams } from 'react-router';
-import type { OpsNotificationTemplate, OpsNotificationTemplateDetail } from '@peaket/api-client/model';
-import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
-import { readOpsSession } from '@/shared/api/session-query';
+import type { OpsNotificationTemplate } from '@peaket/api-client/model';
+import { opsApiAvailable } from '@/shared/api';
+import { failureOf } from '@/shared/api/ops-read';
+import { useOpsSession } from '@/shared/api/session-query';
 import { useLayout } from '@/shared/lib/layout';
 import { createNotificationTemplateActions, type ActionResult } from '../model/actions';
 import { notificationProblem, type NotificationLayout, type NotificationRole } from '../model/notification-templates';
+import { templateChanged, templateQuery, templatesQuery } from '../model/template-queries';
 import { CreateDialog } from './CreateDialog';
 import { DetailPanel, type DetailProblem } from './DetailPanel';
 import { ListPanel, type ListFilters } from './ListPanel';
 import { RetireDialog } from './RetireDialog';
 import { ReviewDialog } from './ReviewDialog';
 
-type Load = { kind: 'loading' } | { kind: 'ready' } | { kind: 'error'; status: number; message: string } | { kind: 'config' };
 type Dialog = 'create' | 'review' | 'retire' | null;
 const ROLE = ['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'] as const;
 
@@ -29,13 +31,12 @@ export function ConnectedPage() {
   const params = useParams<{ templateId?: string }>();
   const templateId = params.templateId ?? null;
   const actions = useMemo(() => createNotificationTemplateActions(), []);
-  const [role, setRole] = useState<NotificationRole | null>(null);
-  const [accountId, setAccountId] = useState<string | null>(null);
-  const [load, setLoad] = useState<Load>({ kind: 'loading' });
-  const [items, setItems] = useState<OpsNotificationTemplate[]>([]);
+  const client = useQueryClient();
+  // 역할·계정은 서버 세션에서 읽는다. 읽지 못하면 가장 좁은 viewer로 두고, 실제 허용은 서버가 다시 본다
+  const { result: session } = useOpsSession();
+  const role = session ? roleOf(session.kind === 'session' ? session.session.role : undefined) : null;
+  const accountId = session?.kind === 'session' ? session.session.adminAccountId || null : null;
   const [filters, setFilters] = useState<ListFilters>({ kind: '', locale: '', status: '' });
-  const [detail, setDetail] = useState<OpsNotificationTemplateDetail | null>(null);
-  const [detailLoad, setDetailLoad] = useState<Load>({ kind: 'loading' });
   const [problem, setProblem] = useState<DetailProblem | null>(null);
   const [dialog, setDialog] = useState<Dialog>(null);
   const [dialogProblem, setDialogProblem] = useState<string | null>(null);
@@ -48,85 +49,23 @@ export function ConnectedPage() {
     return () => clearTimeout(timer);
   }, [toast]);
 
-  // 세션에서 역할·계정을 읽는다. 읽지 못하면 가장 좁은 viewer로 두고, 실제 허용은 서버가 다시 본다
-  useEffect(() => {
-    if (!ensureConsoleApi()) {
-      setLoad({ kind: 'config' });
-      return;
-    }
-    let alive = true;
-    void (async () => {
-      try {
-        const data = await readOpsSession();
-        if (alive) {
-          setRole(roleOf(data.role));
-          setAccountId(data.adminAccountId || null);
-        }
-      } catch {
-        if (alive) setRole('viewer');
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  const loadList = useCallback(async () => {
-    const { listOpsNotificationTemplates } = await import('@peaket/api-client/endpoints/ops');
-    const r = await listOpsNotificationTemplates({
-      limit: 100,
-      ...(filters.kind.trim() !== '' ? { kind: filters.kind.trim() } : {}),
+  const kind = filters.kind.trim();
+  const list = useQuery({
+    ...templatesQuery({
+      ...(kind !== '' ? { kind } : {}),
       ...(filters.locale !== '' ? { locale: filters.locale as OpsNotificationTemplate['locale'] } : {}),
       ...(filters.status !== '' ? { status: filters.status as OpsNotificationTemplate['status'] } : {}),
-    });
-    setItems((r.data as { items?: OpsNotificationTemplate[] }).items ?? []);
-  }, [filters]);
+    }),
+    enabled: role !== null && !templateId,
+  });
+  const items = list.data?.items ?? [];
+  const listFailure = list.isLoadingError ? failureOf(list.error) : null;
+  const detailRead = useQuery({ ...templateQuery(templateId ?? ''), enabled: role !== null && templateId !== null });
+  const detail = detailRead.data ?? null;
+  const detailFailure = detailRead.isLoadingError ? failureOf(detailRead.error) : null;
 
-  useEffect(() => {
-    if (!role) return;
-    let alive = true;
-    setLoad({ kind: 'loading' });
-    void (async () => {
-      try {
-        await loadList();
-        if (alive) setLoad({ kind: 'ready' });
-      } catch (e) {
-        const p = (typeof e === 'object' && e !== null ? e : {}) as { status?: number; type?: string };
-        if (alive) setLoad({ kind: 'error', status: p.status ?? 0, message: notificationProblem({ status: p.status ?? 0, ...(p.type ? { type: p.type } : {}) }) });
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [role, loadList]);
-
-  const loadDetail = useCallback(async () => {
-    if (!templateId) {
-      setDetail(null);
-      return;
-    }
-    setDetailLoad({ kind: 'loading' });
-    try {
-      const { getOpsNotificationTemplate } = await import('@peaket/api-client/endpoints/ops');
-      const r = await getOpsNotificationTemplate(templateId);
-      setDetail(r.data as OpsNotificationTemplateDetail);
-      setDetailLoad({ kind: 'ready' });
-      setProblem(null);
-    } catch (e) {
-      const p = (typeof e === 'object' && e !== null ? e : {}) as { status?: number; type?: string };
-      const status = p.status ?? 0;
-      setDetail(null);
-      setDetailLoad({ kind: 'error', status, message: notificationProblem({ status, ...(p.type ? { type: p.type } : {}) }) });
-    }
-  }, [templateId]);
-
-  useEffect(() => {
-    if (role) void loadDetail();
-  }, [role, loadDetail]);
-
-  const reload = useCallback(async () => {
-    await Promise.all([loadList().catch(() => undefined), loadDetail().catch(() => undefined)]);
-  }, [loadList, loadDetail]);
+  // 다른 템플릿을 열면 앞 템플릿에서 난 오류를 지운다
+  useEffect(() => setProblem(null), [templateId]);
 
   /**
    * 동작 하나를 보내고 결과를 화면 자리에 나눠 담는다. 성공하면 알림을 띄우고 목록·상세를 다시 읽는다.
@@ -141,7 +80,7 @@ export function ConnectedPage() {
     if (out.kind === 'done') {
       setToast(done);
       if (close) setDialog(null);
-      await reload();
+      await templateChanged(client, templateId);
       return out.value;
     }
     if (out.kind === 'problem') {
@@ -152,13 +91,11 @@ export function ConnectedPage() {
       else setProblem({ status: 422, message: out.message });
     } else if (out.kind === 'busy') {
       setToast('같은 요청을 처리하고 있습니다. 잠시만 기다려 주세요.');
-    } else if (out.kind === 'config') {
-      setLoad({ kind: 'config' });
     }
     return undefined;
   };
 
-  if (load.kind === 'config' || !opsApiAvailable()) {
+  if (!opsApiAvailable()) {
     return (
       <section className="widget" role="alert">
         <div className="widget-body t-sm">관제 API 주소가 설정되지 않아 알림 템플릿 화면을 부를 수 없습니다. 빌드의 PEAKET_OPS_API_ORIGIN을 확인해 주세요.</div>
@@ -183,10 +120,10 @@ export function ConnectedPage() {
           {toast}
         </div>
       ) : null}
-      {load.kind === 'error' ? (
+      {listFailure ? (
         <div className="banner banner-warning" role="alert">
-          {load.message}
-          {load.status === 401 ? (
+          {notificationProblem(listFailure)}
+          {listFailure.status === 401 ? (
             <span>
               {' '}
               <a href="/login">로그인</a>
@@ -197,10 +134,10 @@ export function ConnectedPage() {
 
       {templateId ? (
         <>
-          {detailLoad.kind === 'loading' && !detail ? <p className="muted">템플릿을 불러오는 중…</p> : null}
-          {detailLoad.kind === 'error' ? (
+          {detailRead.isPending ? <p className="muted">템플릿을 불러오는 중…</p> : null}
+          {detailFailure ? (
             <div className="banner banner-warning" role="alert">
-              {detailLoad.message}
+              {notificationProblem(detailFailure)}
               <span>
                 {' '}
                 <button className="btn btn-ghost btn-sm" type="button" onClick={() => navigate('/notifications/templates')}>
@@ -234,8 +171,8 @@ export function ConnectedPage() {
         </>
       ) : (
         <>
-          {load.kind === 'loading' && items.length === 0 ? <p className="muted">알림 템플릿을 불러오는 중…</p> : null}
-          <ListPanel known={load.kind === 'ready'} role={role ?? 'viewer'} layout={layout as NotificationLayout} items={items} filters={filters} onFilters={setFilters} onOpen={(id) => navigate(`/notifications/templates/${id}`)} onCreate={() => setDialog('create')} />
+          {list.isPending ? <p className="muted">알림 템플릿을 불러오는 중…</p> : null}
+          <ListPanel known={list.data !== undefined} role={role ?? 'viewer'} layout={layout as NotificationLayout} items={items} filters={filters} onFilters={setFilters} onOpen={(id) => navigate(`/notifications/templates/${id}`)} onCreate={() => setDialog('create')} />
         </>
       )}
 

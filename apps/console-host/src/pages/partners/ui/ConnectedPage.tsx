@@ -1,17 +1,20 @@
 // SCR-065 실제 경로: ops-svc 파트너사·계약 API에 연결한 화면(BAT-615 LCH-070).
 // 계약 탭(지금 조건·변경 이력·변경 요청·승인 대기), 판매자 정보 탭(있는 칸만), 결제사 등록 탭은 지급대행 연동 전 자리다.
 // viewer는 메뉴에서 숨기고(들어와도 안내), CS는 읽기만 한다. 승인은 SCR-046(다음 묶음)에서 한다.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { ConsoleRole } from '@peaket/ds/ConsoleShell';
 import { FieldError } from '@peaket/ds/Field';
 import { Select } from '@peaket/ds/Select';
 import { TextArea } from '@peaket/ds/TextArea';
-import type { SellerChangeDecisionResult, SellerChangeSummary, SellerRejectionCategory } from '@peaket/api-client/model';
+import type { SellerChangeDecisionResult, SellerRejectionCategory } from '@peaket/api-client/model';
 import { useChosenRole } from '@/features/preview-host';
 import { NoAccess } from '@/features/screen-access';
-import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
+import { opsApiAvailable } from '@/shared/api';
+import { promotersChanged, promotersQuery } from '@/shared/api/promoters-query';
 import { useLayout } from '@/shared/lib/layout';
 import { contractProblemMessage, formatBp, formatKst, guaranteeLabel, parseBp, periodLabel, type GuaranteeKind } from '../model/contracts';
+import { contractTermsQuery, promoterChanged, promoterDetailQuery, sellerChangeDecided, type PromoterDetail } from '../model/promoter-queries';
 import {
   EMPTY_SELLER_REVIEW,
   SELLER_REJECTION_OPTIONS,
@@ -45,30 +48,7 @@ interface PromoterSummary {
   contractChangePending: boolean;
 }
 
-interface ContractPeriod {
-  commissionRateBp: number;
-  guaranteeRateBp: number;
-  guaranteeKind: GuaranteeKind;
-  validFrom: string;
-  validUntil: string | null;
-  approvalId: string | null;
-}
-
-interface PromoterDetail {
-  promoterId: string;
-  legalName: string;
-  contract: ContractPeriod;
-  pendingContractApprovalId: string | null;
-  seller: Record<string, string | null> | null;
-  pendingSellerChange: SellerChangeSummary | null;
-  verifiedAt: string | null;
-  payoutAccount: null;
-  pgRegistration: { tossSellers: unknown[]; portonePartnerRegistered: boolean };
-}
-
 type Tab = 'contract' | 'seller' | 'pg';
-type Load = { kind: 'loading' } | { kind: 'ready'; items: PromoterSummary[] } | { kind: 'config' } | { kind: 'error'; message: string };
-
 const ACCESS: Record<ConsoleRole, boolean> = { viewer: false, operator: true, commander: true, cs_agent: true, cs_lead: true };
 const TITLE = '파트너사·계약';
 
@@ -86,12 +66,8 @@ export function ConnectedPage() {
   const canDecide = canDecideSellerChange(role);
   const listSpan = layout === 'phone' ? 'span-12' : 'span-5';
   const detailSpan = layout === 'phone' ? 'span-12' : 'span-7';
-  const [load, setLoad] = useState<Load>({ kind: 'loading' });
+  const client = useQueryClient();
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detailState, setDetailState] = useState<PromoterDetail | null>(null);
-  // 다른 파트너를 고른 뒤 효과가 돌기 전 한 번, 또는 늦은 응답이 와도 이전 파트너 상세를 그리지 않는다.
-  const detail = detailState && detailState.promoterId === selectedId ? detailState : null;
-  const [terms, setTerms] = useState<ContractPeriod[]>([]);
   const [tab, setTab] = useState<Tab>('contract');
   const [query, setQuery] = useState('');
   const [busy, setBusy] = useState(false);
@@ -129,31 +105,23 @@ export function ConnectedPage() {
   // 파트너사 등록 성공 알림은 새 파트너를 고르며 나오므로 그 선택 전환 동안만 남긴다.
   const keepNoticeFor = useRef<string | null>(null);
 
-  const refresh = useCallback(async () => {
-    if (!ensureConsoleApi() || !opsApiAvailable()) {
-      setLoad({ kind: 'config' });
-      return;
-    }
-    setLoad({ kind: 'loading' });
-    try {
-      const [{ listOpsPromoters }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      const body = (await listOpsPromoters({ limit: 100, ...(query.trim() ? { q: query.trim() } : {}) })).data as unknown as { items: PromoterSummary[] };
-      const items = body.items ?? [];
-      setLoad({ kind: 'ready', items });
-      setSelectedId((prev) => (prev && items.some((p) => p.promoterId === prev) ? prev : (items[0]?.promoterId ?? null)));
-    } catch {
-      setLoad({ kind: 'error', message: '파트너사 목록을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.' });
-    }
-  }, [query]);
+  const canList = ACCESS[role] && opsApiAvailable();
+  const list = useQuery({ ...promotersQuery(query.trim()), enabled: canList, select: (page) => (page.items ?? []) as unknown as PromoterSummary[] });
+  const { data: items, isFetching: isListFetching } = list;
+  // 고른 파트너가 목록에 없으면 첫 파트너를 고른다. 다시 받는 동안에는 두고 기다린다
+  useEffect(() => {
+    if (!items) return;
+    setSelectedId((prev) => (prev && (isListFetching || items.some((p) => p.promoterId === prev)) ? prev : (items[0]?.promoterId ?? null)));
+  }, [items, isListFetching]);
+
+  // 상세는 파트너마다 따로 든 값이라, 다른 파트너를 고르면 앞 파트너의 상세나 늦게 온 답을 그리지 않는다
+  const detailRead = useQuery({ ...promoterDetailQuery(selectedId ?? ''), enabled: canList && selectedId !== null });
+  const termsRead = useQuery({ ...contractTermsQuery(selectedId ?? ''), enabled: canList && selectedId !== null });
+  const detail = detailRead.data ?? null;
+  const terms = termsRead.data;
 
   useEffect(() => {
-    void refresh();
-  }, [refresh]);
-
-  useEffect(() => {
-    // 파트너를 바꾸면 이전 상세·계약 이력·검토를 즉시 버린다. 로딩 중에 이전 파트너의 상세나 요청 ID를 쓰지 않는다.
-    setDetailState(null);
-    setTerms([]);
+    // 파트너를 바꾸면 이전 검토를 즉시 버린다. 로딩 중에 이전 파트너의 요청 ID를 쓰지 않는다.
     setReview((prev) => switchSellerReview(prev, selectedId));
     // 다른 파트너로 바꾸면 앞 파트너의 알림도 비운다(등록 성공 뒤 새 파트너로 옮기는 중이면 남긴다).
     if (keepNoticeFor.current !== null) {
@@ -161,29 +129,19 @@ export function ConnectedPage() {
     } else {
       setNotice(null);
     }
-    if (!selectedId) return;
-    let live = true;
-    void (async () => {
-      try {
-        const [{ getOpsPromoter, listOpsPromoterContractTerms }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-        const [d, t] = await Promise.all([getOpsPromoter(selectedId), listOpsPromoterContractTerms(selectedId, { limit: 100 })]);
-        if (!live) return;
-        setDetailState(d.data as unknown as PromoterDetail);
-        setTerms(((t.data as unknown as { items: ContractPeriod[] }).items ?? []) as ContractPeriod[]);
-      } catch {
-        if (live) setNotice({ tone: 'bad', text: '파트너사 상세를 불러오지 못했습니다.' });
-      }
-    })();
-    return () => {
-      live = false;
-    };
   }, [selectedId]);
+  const isDetailMissing = detailRead.isLoadingError || termsRead.isLoadingError;
+  useEffect(() => {
+    if (isDetailMissing) setNotice({ tone: 'bad', text: '파트너사 상세를 불러오지 못했습니다.' });
+  }, [isDetailMissing, selectedId]);
 
   const current = detail?.contract ?? null;
   const pending = detail?.pendingContractApprovalId ?? null;
   const reviewRequestId = detail?.pendingSellerChange?.requestId ?? null;
   const reviewOpen = reviewDecision !== null && reviewTargets(review, selectedId, reviewRequestId);
-  const selected = useMemo(() => (load.kind === 'ready' ? load.items.find((p) => p.promoterId === selectedId) : undefined), [load, selectedId]);
+  const selected = items?.find((p) => p.promoterId === selectedId);
+
+  const refresh = () => (selectedId ? promoterChanged(client, selectedId) : promotersChanged(client));
 
   const create = async () => {
     const commissionRateBp = parseBp(createRate);
@@ -204,7 +162,7 @@ export function ConnectedPage() {
       const createdId = (created.data as unknown as PromoterDetail).promoterId;
       setNotice({ tone: 'ok', text: '파트너사와 첫 계약을 등록했습니다.' });
       keepNoticeFor.current = createdId;
-      await refresh();
+      await promotersChanged(client);
       setSelectedId(createdId);
     } catch (e) {
       setNotice({ tone: 'bad', text: contractProblemMessage(e) });
@@ -240,11 +198,7 @@ export function ConnectedPage() {
       setChangeKind('');
       setChangeReason('');
       setNotice({ tone: 'ok', text: '변경 요청을 보냈습니다. 요청자가 아닌 commander가 승인해야 적용됩니다.' });
-      const [{ getOpsPromoter, listOpsPromoterContractTerms }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      const [d, t] = await Promise.all([getOpsPromoter(selectedId), listOpsPromoterContractTerms(selectedId, { limit: 100 })]);
-      if (selectedRef.current !== selectedId) return;
-      setDetailState(d.data as unknown as PromoterDetail);
-      setTerms(((t.data as unknown as { items: ContractPeriod[] }).items ?? []) as ContractPeriod[]);
+      await promoterChanged(client, selectedId);
     } catch (e) {
       setNotice({ tone: 'bad', text: contractProblemMessage(e) });
     } finally {
@@ -263,18 +217,11 @@ export function ConnectedPage() {
     setReview(EMPTY_SELLER_REVIEW);
     if (!selectedId) return;
     try {
-      const { getOpsPromoter } = await import('@peaket/api-client/endpoints/ops');
-      const fresh = await getOpsPromoter(selectedId);
-      if (selectedRef.current !== selectedId) return;
-      setDetailState(fresh.data as unknown as PromoterDetail);
+      await client.fetchQuery(promoterDetailQuery(selectedId));
     } catch {
-      if (selectedRef.current !== selectedId) return;
       // 결정은 이미 저장됐다. 그 요청만 비우고 다시 읽기 실패를 알림에 붙인다.
-      setDetailState((prev) =>
-        prev && prev.promoterId === selectedId && prev.pendingSellerChange?.requestId === requestId
-          ? { ...prev, pendingSellerChange: null }
-          : prev,
-      );
+      sellerChangeDecided(client, selectedId, requestId);
+      if (selectedRef.current !== selectedId) return;
       setNotice({ tone: result.tone, text: `${result.text} 바뀐 정보를 다시 읽지 못했습니다. 목록을 새로 고쳐 확인해 주세요.` });
     }
   };
@@ -297,6 +244,8 @@ export function ConnectedPage() {
     try {
       const { createOpsPromoterSellerProfileChangeDecision } = await import('@peaket/api-client/endpoints/ops');
       const saved = (await createOpsPromoterSellerProfileChangeDecision(selectedId, requestId, sent)).data as SellerChangeDecisionResult;
+      // 승인된 변경은 상호를 바꿀 수 있다
+      void promotersChanged(client);
       // 응답을 기다리는 사이 다른 파트너를 골랐으면 그 화면의 상세·검토를 덮지 않는다.
       if (selectedRef.current !== selectedId) return;
       // 다른 사람이 먼저 같은 상태로 결정했으면 서버는 200과 처음 저장한 값을 준다(J-T45 ③).
@@ -316,7 +265,7 @@ export function ConnectedPage() {
   };
 
   if (!ACCESS[role]) return <NoAccess title={TITLE} role={role} who="operator·commander·CS 담당" />;
-  if (load.kind === 'config') {
+  if (!opsApiAvailable()) {
     return (
       <section className="widget" role="alert">
         <h1 className="t-xl">{TITLE}</h1>
@@ -333,7 +282,7 @@ export function ConnectedPage() {
           <p className="t-sm muted">파트너의 계약 수수료율·보증, 판매자 정보, 결제사 등록을 봅니다. 수수료율·보증 변경은 operator가 요청하고 요청자가 아닌 commander가 승인합니다(2인).</p>
         </div>
         <div className="row" style={{ gap: 8 }}>
-          <button className="btn btn-outline" type="button" onClick={() => void refresh()} disabled={busy}>
+          <button className="btn btn-outline" type="button" onClick={() => void refresh()} disabled={busy || list.isFetching}>
             <i className="ic ic-refresh" aria-hidden="true" /> 새로 고침
           </button>
           {canWrite ? (
@@ -390,14 +339,14 @@ export function ConnectedPage() {
         <div className={`${listSpan} col`} style={{ gap: 16 }}>
           <section className="widget" aria-labelledby="h-partners">
             <div className="widget-head">
-              <h2 className="t-sm fw-b" id="h-partners">파트너 {load.kind === 'ready' ? `${load.items.length}곳` : '—'}</h2>
+              <h2 className="t-sm fw-b" id="h-partners">파트너 {items ? `${items.length}곳` : '—'}</h2>
             </div>
             <div className="widget-body" style={{ gap: 8 }}>
               <input className="input" placeholder="상호 검색" value={query} onChange={(e) => setQuery(e.target.value)} aria-label="상호 검색" />
-              {load.kind === 'loading' ? <p className="t-sm muted">불러오는 중…</p> : null}
-              {load.kind === 'error' ? <p className="t-sm" role="alert">{load.message}</p> : null}
-              {load.kind === 'ready' && load.items.length === 0 ? <p className="t-sm muted">등록된 파트너사가 없습니다.</p> : null}
-              {load.kind === 'ready' && load.items.length > 0 ? (
+              {list.isPending ? <p className="t-sm muted">불러오는 중…</p> : null}
+              {list.isError && !items ? <p className="t-sm" role="alert">파트너사 목록을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.</p> : null}
+              {items?.length === 0 ? <p className="t-sm muted">등록된 파트너사가 없습니다.</p> : null}
+              {items && items.length > 0 ? (
                 <div className="table-wrap">
                   <table className="table dense">
                     <caption className="sr-only">파트너사 목록. 이름을 누르면 오른쪽에 상세가 열립니다</caption>
@@ -409,7 +358,7 @@ export function ConnectedPage() {
                       </tr>
                     </thead>
                     <tbody>
-                      {load.items.map((p) => (
+                      {items.map((p) => (
                         <tr key={p.promoterId} className={p.promoterId === selectedId ? 'is-selected' : undefined}>
                           <td>
                             <button className="link fw-b" type="button" style={{ color: 'inherit' }} aria-current={p.promoterId === selectedId} onClick={() => setSelectedId(p.promoterId)}>
@@ -449,7 +398,7 @@ export function ConnectedPage() {
         </div>
 
         <div className={`${detailSpan} col`} style={{ gap: 16 }}>
-          {!selectedId && load.kind === 'ready' ? (
+          {!selectedId && items ? (
             <section className="widget"><p className="t-sm muted" style={{ padding: 16 }}>왼쪽에서 파트너사를 골라 주세요.</p></section>
           ) : null}
           {selectedId ? (
@@ -535,7 +484,7 @@ export function ConnectedPage() {
                     ) : null}
                     <section className="col" style={{ gap: 8 }} aria-labelledby="h-history">
                       <h3 className="t-sm fw-b" id="h-history">변경 이력</h3>
-                      {terms.length === 0 ? <p className="t-sm muted">계약 기간이 없습니다.</p> : (
+                      {!terms ? <p className="t-sm muted" role="status">{termsRead.isError ? '변경 이력을 불러오지 못했습니다.' : '변경 이력을 불러오는 중…'}</p> : terms.length === 0 ? <p className="t-sm muted">계약 기간이 없습니다.</p> : (
                         <ol className="timeline">
                           {terms.map((t) => (
                             <li className="tl-item" key={`${t.validFrom}-${t.approvalId ?? 'first'}`}>

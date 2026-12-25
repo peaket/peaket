@@ -12,7 +12,7 @@ test('F-06-5 SCR066_ 실제 경로는 연결 화면을 쓰고 디자인 보드�
   assert.match(page, /import \{ ConnectedPage \} from '\.\/ConnectedPage'/);
   const connected = read('./ConnectedPage.tsx');
   assert.doesNotMatch(connected, /board-[dmt]|MainD|MainT|MainM|valsD|PreviewSwitcher/);
-  for (const call of ['searchFan(', 'loadFan(', 'revealFan(', 'loadOrders(', 'loadTickets(', 'loadTransfers(', 'loadQueueEntries(', 'loadCases(']) {
+  for (const call of ['searchFan(', 'useQuery(fanQuery(', 'revealFan(', 'useInfiniteQuery({ ...fanOrdersQuery(', 'useInfiniteQuery({ ...fanTicketsQuery(', 'useInfiniteQuery({ ...fanTransfersQuery(', 'useInfiniteQuery({ ...fanQueueQuery(', 'useInfiniteQuery({ ...fanCasesQuery(']) {
     assert.ok(connected.includes(call), `${call} 배선이 없다`);
   }
   assert.match(connected, /tabsFor\(/);
@@ -72,8 +72,10 @@ test('F-06-5 ⑫ 세부 4 계정 요약은 AccountReveal 부품 둘(단추·보�
   const flag = gone[1][0].toLowerCase() + gone[1].slice(1);
   assert.ok(connected.includes(`const [${flag}, set${gone[1]}] = useState`), `${flag} 상태(useState)가 없다`);
   assert.match(connected, new RegExp(`revealStateOf\\([^()]*,\\s*(?:p\\.)?${flag}\\b`));
-  // 다른 계정을 열면 그 상태를 거둔다
-  assert.ok(connected.includes(`set${gone[1]}(false)`), `set${gone[1]}(false)가 없다`);
+  // 다른 계정을 열면 그 상태를 거둔다: 상태를 든 부품을 계정마다 새로 만든다(동작은 fan-reads.test.mjs)
+  assert.match(connected, /<FanAccount key=\{accountId\} accountId=\{accountId\} \/>/);
+  const account = connected.slice(connected.indexOf('function FanAccount('), connected.indexOf('function DetailBody('));
+  assert.ok(account.includes(`const [${flag}, set${gone[1]}] = useState(false)`), `${flag}가 계정 부품의 상태가 아니다`);
   // 410 상태는 화면 메모리에만 둔다
   assert.doesNotMatch(connected, /localStorage|sessionStorage|indexedDB/);
 });

@@ -1,7 +1,12 @@
-// SCR-066 팬 조회의 읽기·열람 호출(F-06-5). 화면은 이 파일로만 관제 API를 부른다.
+// SCR-066 팬 조회의 찾기·열람 호출과 읽기 질의(F-06-5, docs/frontend.md §3.1.1). 화면은 이 파일로만 관제 API를 부른다.
+// 조회마다 접속기록이 하나 남는다(ADR-0600의 관제 규칙): 읽기는 모두 FRESHNESS.decision이라 창 초점·재연결로 다시 묻지 않고, 화면을 떠나면 바로 버린다.
 // 정본: docs/api/openapi.yaml /v1/ops/fan-lookups, /v1/ops/fans/{accountId}(단건·unmaskings·orders·tickets·transfers·queue-entries·cases).
 // 찾는 값은 본문으로만 보내고 주소·로그에 남기지 않는다(POST …-lookups, guidelines §9). 원문은 메모리에만 둔다.
+import { FRESHNESS } from '@peaket/api-client/query';
+import { apiKey, type ReadPath } from '@peaket/api-client/query/key';
+import { infiniteQueryOptions, queryOptions, type InfiniteData } from '@tanstack/react-query';
 import { ensureConsoleApi } from '@/shared/api';
+import { cursorParam, nextCursorOf, readOps } from '@/shared/api/ops-read';
 import {
   caseOf,
   detailOf,
@@ -15,15 +20,9 @@ import {
   ticketOf,
   transferOf,
   unmaskingOf,
-  type FanCase,
   type FanDetail,
-  type FanOrder,
-  type FanQueueEntry,
   type FanSummary,
-  type FanTicket,
-  type FanTransfer,
   type FanUnmasking,
-  type Page,
   type UnmaskField,
 } from './fans';
 
@@ -64,18 +63,17 @@ export async function searchFan(input: string): Promise<SearchResult> {
   return { kind: 'not-found', via: plan[0]!.label };
 }
 
-export async function loadFan(accountId: string): Promise<ApiResult<FanDetail>> {
-  if (!ensureConsoleApi()) return { kind: 'config' };
-  try {
-    const { getOpsFan } = await import('@peaket/api-client/endpoints/ops');
-    const r = await getOpsFan(accountId);
-    const detail = detailOf(r.data);
-    if (!detail) return { kind: 'problem', status: 0, type: '', message: '서버 응답에서 계정을 읽지 못했습니다. 다시 시도해 주세요' };
-    return { kind: 'done', value: detail };
-  } catch (e) {
-    return failure(e);
-  }
-}
+export const fanQuery = (accountId: string) =>
+  queryOptions({
+    queryKey: apiKey('/v1/ops/fans/{accountId}', { params: { accountId } }),
+    queryFn: ({ signal }) =>
+      readOps(async (ops): Promise<{ data: FanDetail }> => {
+        const data = detailOf((await ops.getOpsFan(accountId, { signal })).data);
+        if (!data) throw Object.assign(new Error('팬 상세 답의 모양이 다르다'), { status: 0, type: 'invalid-fan' });
+        return { data };
+      }),
+    ...FRESHNESS.decision,
+  });
 
 /** 가린 값 열기. 성공 값은 화면 메모리에만 두고 브라우저 저장소에 쓰지 않는다 */
 export async function revealFan(accountId: string, body: { fields: UnmaskField[]; reason: string; orderId?: string }): Promise<ApiResult<FanUnmasking>> {
@@ -91,59 +89,29 @@ export async function revealFan(accountId: string, body: { fields: UnmaskField[]
   }
 }
 
-const pageQuery = (cursor?: string, limit = 50) => ({ ...(cursor ? { cursor } : {}), limit });
+interface RawPage {
+  items?: unknown[];
+  nextCursor?: string | null;
+}
+type FanListPath = Extract<ReadPath, `/v1/ops/fans/{accountId}/${string}`>;
+type Ops = Parameters<Parameters<typeof readOps>[0]>[0];
 
-export async function loadOrders(accountId: string, cursor?: string, limit?: number): Promise<ApiResult<Page<FanOrder>>> {
-  if (!ensureConsoleApi()) return { kind: 'config' };
-  try {
-    const { listOpsFanOrders } = await import('@peaket/api-client/endpoints/ops');
-    const r = await listOpsFanOrders(accountId, pageQuery(cursor, limit));
-    return { kind: 'done', value: pageOf(r.data, orderOf) };
-  } catch (e) {
-    return failure(e);
-  }
+/** 팬 한 명의 이력 하나. 이어 받은 쪽까지 하나의 목록이고 깨진 줄은 버린다 */
+function fanListQuery<T>(path: FanListPath, accountId: string, itemOf: (raw: unknown) => T | null, read: (ops: Ops, page: { cursor?: string; limit: number }, signal: AbortSignal) => Promise<{ data: RawPage }>, filter: { caseId?: string } = {}) {
+  return infiniteQueryOptions({
+    queryKey: [...apiKey(path, { params: { accountId }, query: { ...filter, limit: 50 } }), 'pages'],
+    queryFn: ({ pageParam, signal }) => readOps((ops) => read(ops, { ...cursorParam(pageParam), limit: 50 }, signal)),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextCursorOf,
+    select: ({ pages }: InfiniteData<RawPage>): T[] => pages.flatMap((page) => pageOf(page, itemOf).items),
+    ...FRESHNESS.decision,
+  });
 }
 
-export async function loadTickets(accountId: string, cursor?: string, limit?: number): Promise<ApiResult<Page<FanTicket>>> {
-  if (!ensureConsoleApi()) return { kind: 'config' };
-  try {
-    const { listOpsFanTickets } = await import('@peaket/api-client/endpoints/ops');
-    const r = await listOpsFanTickets(accountId, pageQuery(cursor, limit));
-    return { kind: 'done', value: pageOf(r.data, ticketOf) };
-  } catch (e) {
-    return failure(e);
-  }
-}
-
-export async function loadTransfers(accountId: string, cursor?: string, limit?: number): Promise<ApiResult<Page<FanTransfer>>> {
-  if (!ensureConsoleApi()) return { kind: 'config' };
-  try {
-    const { listOpsFanTransfers } = await import('@peaket/api-client/endpoints/ops');
-    const r = await listOpsFanTransfers(accountId, pageQuery(cursor, limit));
-    return { kind: 'done', value: pageOf(r.data, transferOf) };
-  } catch (e) {
-    return failure(e);
-  }
-}
-
-export async function loadQueueEntries(accountId: string, caseId: string, cursor?: string, limit?: number): Promise<ApiResult<Page<FanQueueEntry>>> {
-  if (!ensureConsoleApi()) return { kind: 'config' };
-  try {
-    const { listOpsFanQueueEntries } = await import('@peaket/api-client/endpoints/ops');
-    const r = await listOpsFanQueueEntries(accountId, { caseId, ...pageQuery(cursor, limit) });
-    return { kind: 'done', value: pageOf(r.data, queueEntryOf) };
-  } catch (e) {
-    return failure(e);
-  }
-}
-
-export async function loadCases(accountId: string, cursor?: string, limit?: number): Promise<ApiResult<Page<FanCase>>> {
-  if (!ensureConsoleApi()) return { kind: 'config' };
-  try {
-    const { listOpsFanCases } = await import('@peaket/api-client/endpoints/ops');
-    const r = await listOpsFanCases(accountId, pageQuery(cursor, limit));
-    return { kind: 'done', value: pageOf(r.data, caseOf) };
-  } catch (e) {
-    return failure(e);
-  }
-}
+export const fanOrdersQuery = (accountId: string) => fanListQuery('/v1/ops/fans/{accountId}/orders', accountId, orderOf, (ops, page, signal) => ops.listOpsFanOrders(accountId, page, { signal }));
+export const fanTicketsQuery = (accountId: string) => fanListQuery('/v1/ops/fans/{accountId}/tickets', accountId, ticketOf, (ops, page, signal) => ops.listOpsFanTickets(accountId, page, { signal }));
+export const fanTransfersQuery = (accountId: string) => fanListQuery('/v1/ops/fans/{accountId}/transfers', accountId, transferOf, (ops, page, signal) => ops.listOpsFanTransfers(accountId, page, { signal }));
+export const fanCasesQuery = (accountId: string) => fanListQuery('/v1/ops/fans/{accountId}/cases', accountId, caseOf, (ops, page, signal) => ops.listOpsFanCases(accountId, page, { signal }));
+/** 대기 참여는 본인 확인을 요청한 문의·건(caseId)을 대야 볼 수 있다 */
+export const fanQueueQuery = (accountId: string, caseId: string) =>
+  fanListQuery('/v1/ops/fans/{accountId}/queue-entries', accountId, queueEntryOf, (ops, page, signal) => ops.listOpsFanQueueEntries(accountId, { caseId, ...page }, { signal }), { caseId });

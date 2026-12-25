@@ -3,17 +3,20 @@
 // 승인·반려는 승인 업무 경로, 확인 요청·포트원 실행 기록은 지급 묶음 경로를 부른다.
 // viewer는 읽기만, operator는 확인 요청·실행 기록, commander는 재인증 뒤 승인·반려한다. CS 두 역할은 쓰지 않는다.
 import { countText } from '@/shared/lib/count';
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { ApiError } from '@peaket/api-client';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { NoAccess, ReadOnlyScope } from '@/features/screen-access';
 import { useChosenRole } from '@/features/preview-host';
-import { ensureConsoleApi } from '@/shared/api';
+import { opsApiAvailable } from '@/shared/api';
+import { failureOf } from '@/shared/api/ops-read';
+import { OUTCOME_UNKNOWN_TEXT, isOutcomeUnknown } from '@/shared/api/write-outcome';
 import { useLayout } from '@/shared/lib/layout';
 import { Overlay } from '@/shared/ui/Overlay';
+import { payoutApprovalsQuery, payoutBatchQuery, payoutBatchesQuery, payoutsChanged, receivableAnswered, receivablesQuery, statementsQuery } from '../model/payout-queries';
 import {
-  appendReceivablePage,
   canApprove,
   canRead,
   canRecordExecution,
@@ -21,11 +24,6 @@ import {
   formatDateKst,
   formatKst,
   holdLabel,
-  mapApproval,
-  mapBatch,
-  mapBatchDetail,
-  mapReceivable,
-  mapStatement,
   receivableBody,
   receivableFormError,
   receivableKeyAfter,
@@ -35,9 +33,7 @@ import {
   statusLabel,
   won,
   type ApprovalRow,
-  type BatchDetail,
   type BatchRow,
-  type LoadKind,
   type ReceivableActionKind,
   type ReceivableActionView,
   type ReceivableForm,
@@ -52,7 +48,11 @@ const todayKst = (): string => new Intl.DateTimeFormat('en-CA', { timeZone: 'Asi
 /** 지급 멱등 키. 겹칠 수 있는 대체값(시각·Math.random)을 쓰지 않는다: 키가 겹치면 다른 지급 요청이 앞 요청의 답을 받는다 */
 const newKey = (): string => crypto.randomUUID();
 
-type Screen = { kind: LoadKind; message?: string };
+/** 받기 전에 그릴 빈 목록 */
+const NONE: readonly never[] = [];
+
+/** 보내기 전에 화면이 막은 입력 */
+class InputError extends Error {}
 
 /** 확인 대화상자의 상태(계획 §3.3). 멱등 키는 대화상자를 열 때 한 번 만들고 그 대화상자의 다시 시도에 쓴다 */
 interface ReceivableDialogState {
@@ -71,19 +71,8 @@ export function ConnectedPage() {
   const [sp, setSp] = useSearchParams();
   const [payoutDate, setPayoutDate] = useState(sp.get('date') ?? todayKst());
   const [selected, setSelected] = useState(sp.get('batch'));
-  const [batches, setBatches] = useState<BatchRow[]>([]);
-  const [approvals, setApprovals] = useState<ApprovalRow[]>([]);
-  /** 승인 업무를 볼 권한이 없는 역할(viewer). 승인 상태를 '없음'이 아니라 볼 수 없음으로 그린다 */
-  const [approvalsHidden, setApprovalsHidden] = useState(false);
-  const [statements, setStatements] = useState<StatementRow[]>([]);
-  const [receivables, setReceivables] = useState<ReceivableRow[]>([]);
-  /** 다음 쪽 커서. null이면 더 없다(끝은 nextCursor null로만 판정한다, guidelines §3) */
-  const [receivablesCursor, setReceivablesCursor] = useState<string | null>(null);
-  const [receivablesMoreBusy, setReceivablesMoreBusy] = useState(false);
   /** '처리할 미수금(OPEN·BILLED)'만 보기. 기본은 전체로 두어 d5 §7.10 ⑤ 표의 지금 모습을 지킨다 */
   const [onlyPendingReceivables, setOnlyPendingReceivables] = useState(false);
-  const [detail, setDetail] = useState<BatchDetail | null>(null);
-  const [screen, setScreen] = useState<Screen>({ kind: 'loading' });
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const [busy, setBusy] = useState(false);
   const [requestOpen, setRequestOpen] = useState(false);
@@ -104,127 +93,75 @@ export function ConnectedPage() {
   const write = canRecordExecution(chosen);
   const approve = canApprove(chosen);
   const read = canRead(chosen);
-  const selectedBatch = useMemo(() => batches.find((b) => b.batchId === selected) ?? null, [batches, selected]);
+  const client = useQueryClient();
+  const canAsk = opsApiAvailable() && (!chosen || read);
+  const batchesRead = useQuery({ ...payoutBatchesQuery(payoutDate), enabled: canAsk });
+  const approvalsRead = useQuery({ ...payoutApprovalsQuery, enabled: canAsk });
+  const statementsRead = useQuery({ ...statementsQuery(payoutDate), enabled: canAsk });
+  const receivablesRead = useInfiniteQuery({ ...receivablesQuery(onlyPendingReceivables), enabled: canAsk });
+  const batches: readonly BatchRow[] = batchesRead.data ?? NONE;
+  const approvals: readonly ApprovalRow[] = approvalsRead.data ?? NONE;
+  const statements: readonly StatementRow[] = statementsRead.data ?? NONE;
+  const receivables: readonly ReceivableRow[] = receivablesRead.data?.rows ?? NONE;
+  // viewer는 정산을 읽지만 승인 업무는 못 본다(docs/planning/03 §3). 이 조회 하나의 403은 화면을 막지 않고, 승인 상태를 '없음'이 아니라 볼 수 없음으로 그린다
+  const approvalsHidden = failureOf(approvalsRead.error).status === 403;
+  // 미수금의 다음 쪽만 실패한 것은 [더 보기]가 따로 알린다
+  const receivablesError = receivablesRead.isFetchNextPageError ? null : receivablesRead.error;
+  const failure = batchesRead.error ?? statementsRead.error ?? receivablesError ?? (approvalsHidden ? null : approvalsRead.error);
+  const isForbidden = failure !== null && failureOf(failure).status === 403;
+  const isLoading = batchesRead.isPending || statementsRead.isPending || approvalsRead.isPending;
+  const isReady = !isLoading && failure === null;
+
+  // 고른 묶음이 이 지급일에 없으면 첫 묶음을 보인다
+  const batchId = batchesRead.data ? ((batches.some((b) => b.batchId === selected) ? selected : batches[0]?.batchId) ?? null) : null;
+  const detailRead = useQuery({ ...payoutBatchQuery(batchId ?? ''), enabled: canAsk && batchId !== null });
+  const detail = detailRead.data ?? null;
+  const selectedBatch = useMemo(() => batches.find((b) => b.batchId === batchId) ?? null, [batches, batchId]);
   const selectedApproval = useMemo(
     () => approvals.find((a) => a.targetRef === selectedBatch?.batchId) ?? (selectedBatch?.approvalId ? approvals.find((a) => a.approvalId === selectedBatch.approvalId) : undefined),
     [approvals, selectedBatch],
   );
+  // 다시 읽지 못한 묶음은 지금 상태를 모르므로 승인·반려·실행 기록을 막는다
+  const isStale = batchesRead.isRefetchError || approvalsRead.isRefetchError || detailRead.isRefetchError;
 
-  const load = useCallback(async () => {
-    if (!ensureConsoleApi()) {
-      setScreen({ kind: 'config' });
-      return;
-    }
-    setScreen((prev) => (prev.kind === 'ready' ? prev : { kind: 'loading' }));
-    try {
-      const ops = await import('@peaket/api-client/endpoints/ops');
-      const [batchResponse, approvalResponse, statementResponse, receivableResponse] = await Promise.all([
-        ops.listOpsPayoutBatches({ payoutDate, limit: 100 }),
-        // viewer는 정산을 읽지만 승인 업무는 못 본다(docs/planning/03 §3). 이 조회 하나의 403이 화면 전체를 막지 않게 한다
-        ops.listOpsApprovalRequests({ status: ['PENDING_APPROVAL', 'APPROVED', 'EXECUTING', 'FAILED'], limit: 100 }).catch((e: unknown) => {
-          if (e instanceof ApiError && e.status === 403) return null;
-          throw e;
-        }),
-        ops.listOpsSettlements({ payoutDate, limit: 100 }),
-        ops.listOpsReceivables({
-          limit: 100,
-          ...(onlyPendingReceivables ? { status: ['OPEN', 'BILLED'] } : {}),
-        }),
-      ]);
-      const nextBatches = (batchResponse.data.items as unknown as Record<string, unknown>[]).map(mapBatch);
-      setBatches(nextBatches);
-      setApprovals(((approvalResponse?.data.items ?? []) as unknown as Record<string, unknown>[]).map(mapApproval));
-      setApprovalsHidden(approvalResponse === null);
-      setStatements((statementResponse.data.items as unknown as Record<string, unknown>[]).map(mapStatement));
-      setReceivables((receivableResponse.data.items as unknown as Record<string, unknown>[]).map(mapReceivable));
-      setReceivablesCursor(receivableResponse.data.nextCursor ?? null);
-      const id = selected && nextBatches.some((b) => b.batchId === selected) ? selected : (nextBatches[0]?.batchId ?? null);
-      if (id) {
-        setSelected(id);
-        const detailResponse = await ops.getOpsPayoutBatch(id);
-        setDetail(mapBatchDetail(detailResponse.data as unknown as Record<string, unknown>));
-      } else {
-        setDetail(null);
-      }
-      setScreen({ kind: 'ready' });
-    } catch (e) {
-      if (e instanceof ApiError && e.status === 403) setScreen({ kind: 'forbidden' });
-      else setScreen({ kind: 'error', message: problemText(e) });
-    }
-  }, [payoutDate, selected, onlyPendingReceivables]);
+  const load = () => payoutsChanged(client);
 
-  useEffect(() => {
-    void load();
-  }, [load]);
-
-  /**
-   * 미수금 [더 보기](F-07-15-cursor, 계획 §3.5). 첫 쪽과 같은 limit·상태 필터에 커서를 더해 부르고
-   * 받은 쪽을 appendReceivablePage로 이어 붙인다. 같은 커서가 다시 오면 더 부르지 않고 오류로 끝낸다(guidelines §3).
-   */
+  /** 미수금 [더 보기](F-07-15-cursor, 계획 §3.5). 첫 쪽과 같은 limit·상태 필터에 커서를 더해 이어 받는다 */
   const loadMoreReceivables = async () => {
-    if (!receivablesCursor) return;
-    if (receivablesMoreBusy) return;
-    setReceivablesMoreBusy(true);
-    try {
-      const ops = await import('@peaket/api-client/endpoints/ops');
-      const response = await ops.listOpsReceivables({
-        limit: 100,
-        ...(onlyPendingReceivables ? { status: ['OPEN', 'BILLED'] } : {}),
-        cursor: receivablesCursor,
-      });
-      const merged = appendReceivablePage(
-        receivables,
-        {
-          items: (response.data.items as unknown as Record<string, unknown>[]).map(mapReceivable),
-          nextCursor: response.data.nextCursor ?? null,
-        },
-        receivablesCursor,
-      );
-      if (merged.repeated) {
-        // 같은 커서가 다시 왔다. 조용히 멈추지 않고 오류를 보이며 커서를 비운다(guidelines §3).
-        setNotice({ tone: 'bad', text: '미수금 목록을 더 읽지 못했습니다. 다시 불러와 주세요.' });
-        setReceivablesCursor(null);
-      } else {
-        setReceivables(merged.rows);
-        setReceivablesCursor(merged.nextCursor);
-      }
-    } catch (e) {
-      setNotice({ tone: 'bad', text: problemText(e) });
-    } finally {
-      setReceivablesMoreBusy(false);
-    }
+    const { error, isFetchNextPageError } = await receivablesRead.fetchNextPage({ cancelRefetch: false });
+    if (isFetchNextPageError) setNotice({ tone: 'bad', text: problemText(error) });
   };
+  // 같은 커서가 다시 왔다. 조용히 멈추지 않고 오류를 보인다(guidelines §3). 이어 받는 질의는 더 묻지 않는다
+  const isCursorRepeated = receivablesRead.data?.repeated === true;
+  useEffect(() => {
+    if (isCursorRepeated) setNotice({ tone: 'bad', text: '미수금 목록을 더 읽지 못했습니다. 다시 불러와 주세요.' });
+  }, [isCursorRepeated]);
 
-  /** 필터를 바꾸면 커서를 버리고 첫 쪽부터 다시 읽는다(load가 onlyPendingReceivables를 보고 새로 부른다) */
-  const changeReceivableFilter = (pending: boolean) => {
-    if (pending === onlyPendingReceivables) return;
-    setOnlyPendingReceivables(pending);
-    setReceivablesCursor(null);
-  };
-
-  const selectBatch = async (batchId: string) => {
+  const selectBatch = (batchId: string) => {
     setSelected(batchId);
     const q = new URLSearchParams(sp);
     q.set('date', payoutDate);
     q.set('batch', batchId);
     setSp(q, { replace: true });
-    try {
-      const ops = await import('@peaket/api-client/endpoints/ops');
-      const res = await ops.getOpsPayoutBatch(batchId);
-      setDetail(mapBatchDetail(res.data as unknown as Record<string, unknown>));
-    } catch (e) {
-      setNotice({ tone: 'bad', text: problemText(e) });
-    }
   };
 
   const changeDate = (date: string) => {
     setPayoutDate(date);
     setSelected(null);
-    setDetail(null);
     const q = new URLSearchParams(sp);
     q.set('date', date);
     q.delete('batch');
     setSp(q, { replace: true });
+  };
+
+  /** 쓰기의 실패를 알린다. 답을 듣지 못했으면 처리됐는지 모른다고 적고 지금 상태를 다시 읽는다 */
+  const tellWriteProblem = async (e: unknown) => {
+    if (isUnheard(e)) {
+      setNotice({ tone: 'bad', text: OUTCOME_UNKNOWN_TEXT });
+      await load();
+    } else {
+      setNotice({ tone: 'bad', text: problemText(e) });
+    }
   };
 
   const requestBatch = async () => {
@@ -240,7 +177,7 @@ export function ConnectedPage() {
       };
       if (form.pg === 'PORTONE') {
         const amount = Number(form.portoneAmount.replaceAll(',', ''));
-        if (!Number.isSafeInteger(amount) || amount < 0) throw new Error('포트원 지급대행 계좌 잔액을 적어 주세요');
+        if (!Number.isSafeInteger(amount) || amount < 0) throw new InputError('포트원 지급대행 계좌 잔액을 적어 주세요');
         body.portoneBalance = { amount, observedAt: new Date(form.observedAt).toISOString() };
       }
       await ops.createOpsPayoutBatch(body, { headers: { 'Idempotency-Key': newKey() } });
@@ -248,7 +185,7 @@ export function ConnectedPage() {
       setNotice({ tone: 'ok', text: '지급 묶음 확인을 요청했습니다. commander가 승인하면 결제사에 지급을 요청합니다.' });
       await load();
     } catch (e) {
-      setNotice({ tone: 'bad', text: problemText(e) });
+      await tellWriteProblem(e);
       if (e instanceof ApiError && e.status === 409 && e.type === 'payout-batch-exists') setRequestOpen(false);
     } finally {
       setBusy(false);
@@ -267,7 +204,7 @@ export function ConnectedPage() {
       await load();
     } catch (e) {
       setReauthOpen(false);
-      setNotice({ tone: 'bad', text: problemText(e) });
+      await tellWriteProblem(e);
       if (e instanceof ApiError && e.status === 409) await load();
     } finally {
       setBusy(false);
@@ -286,7 +223,7 @@ export function ConnectedPage() {
       setNotice({ tone: 'ok', text: '지급 묶음을 반려했습니다. 정산서는 다시 확정되어 다음 묶음에 들어갑니다.' });
       await load();
     } catch (e) {
-      setNotice({ tone: 'bad', text: problemText(e) });
+      await tellWriteProblem(e);
     } finally {
       setBusy(false);
     }
@@ -304,7 +241,7 @@ export function ConnectedPage() {
       setNotice({ tone: 'ok', text: '포트원 일괄 지급 실행을 기록했습니다.' });
       await load();
     } catch (e) {
-      setNotice({ tone: 'bad', text: problemText(e) });
+      await tellWriteProblem(e);
     } finally {
       setBusy(false);
     }
@@ -358,7 +295,7 @@ export function ConnectedPage() {
         await load();
         return;
       }
-      setReceivables((rows) => rows.map((r) => (r.receivableId === result.row.receivableId ? result.row : r)));
+      receivableAnswered(client, result.row);
       setReceivableDialog(null);
       setNotice({ tone: 'ok', text: result.notice });
     } catch (e) {
@@ -382,8 +319,8 @@ export function ConnectedPage() {
   };
 
   if (chosen === 'cs_agent' || chosen === 'cs_lead' || (chosen && !read)) return <NoAccess title={TITLE} role={chosen} who="viewer·operator·commander" />;
-  if (screen.kind === 'config') return <section className="widget" role="alert"><div className="widget-body t-sm">관제 API 주소가 설정되지 않아 정산 지급을 부를 수 없습니다. 빌드의 <code>PEAKET_OPS_API_ORIGIN</code>을 확인해 주세요.</div></section>;
-  if (screen.kind === 'forbidden') return <NoAccess title={TITLE} role={chosen ?? 'viewer'} who="viewer·operator·commander" />;
+  if (!opsApiAvailable()) return <section className="widget" role="alert"><div className="widget-body t-sm">관제 API 주소가 설정되지 않아 정산 지급을 부를 수 없습니다. 빌드의 <code>PEAKET_OPS_API_ORIGIN</code>을 확인해 주세요.</div></section>;
+  if (isForbidden) return <NoAccess title={TITLE} role={chosen ?? 'viewer'} who="viewer·operator·commander" />;
 
   return (
     <ReadOnlyScope on={!!chosen && !write} role={chosen ?? 'viewer'} who="operator·commander">
@@ -410,8 +347,8 @@ export function ConnectedPage() {
           <div className="banner-body">{notice.text}</div>
         </div>
       ) : null}
-      {screen.kind === 'loading' ? <p className="t-sm muted" role="status">정산 지급을 불러오는 중…</p> : null}
-      {screen.kind === 'error' ? <p className="t-sm" role="alert">{screen.message}</p> : null}
+      {isLoading ? <p className="t-sm muted" role="status">정산 지급을 불러오는 중…</p> : null}
+      {failure ? <p className="t-sm" role="alert">{problemText(failure)}</p> : null}
 
       <div className="tabs" role="tablist" aria-label="지급일">
         {[payoutDate].map((d) => (
@@ -427,10 +364,10 @@ export function ConnectedPage() {
           <section className="widget" aria-labelledby="h-batches">
             <div className="widget-head">
               <h2 className="t-sm fw-b" id="h-batches">결제사·결제 상점별 지급 묶음 · {formatDateKst(payoutDate)}</h2>
-              <span className="badge">{countText(screen.kind === 'ready', batches.length)}</span>
+              <span className="badge">{countText(isReady, batches.length)}</span>
             </div>
             <div className="widget-body col" style={{ gap: 10 }}>
-              {batches.length === 0 && screen.kind === 'ready' ? (
+              {batches.length === 0 && isReady ? (
                 <div className="state" role="status" style={{ padding: 32 }}>
                   <h3 className="t-md">오늘 처리할 지급 묶음이 없습니다</h3>
                   <p className="t-sm muted">지급일 탭에서 다른 날을 고르면 그날의 지급 묶음과 정산서를 봅니다.</p>
@@ -441,18 +378,18 @@ export function ConnectedPage() {
                 return (
                   <article
                     key={b.batchId}
-                    className={`card${selected === b.batchId ? ' is-selected' : ''}`}
+                    className={`card${batchId === b.batchId ? ' is-selected' : ''}`}
                     style={{ padding: '12px 14px', cursor: 'pointer' }}
                     role="button"
                     tabIndex={0}
-                    onClick={() => void selectBatch(b.batchId)}
+                    onClick={() => selectBatch(b.batchId)}
                     onKeyDown={(e) => {
                       if (e.key === 'Enter' || e.key === ' ') {
                         e.preventDefault();
-                        void selectBatch(b.batchId);
+                        selectBatch(b.batchId);
                       }
                     }}
-                    aria-current={selected === b.batchId ? 'true' : undefined}
+                    aria-current={batchId === b.batchId ? 'true' : undefined}
                   >
                     <div className="row between wrap" style={{ gap: 8 }}>
                       <div className="col" style={{ gap: 2 }}>
@@ -479,7 +416,7 @@ export function ConnectedPage() {
           <section className="widget" aria-labelledby="h-statements">
             <div className="widget-head">
               <h2 className="t-sm fw-b" id="h-statements">정산서 · {formatDateKst(payoutDate)} 지급</h2>
-              <span className="badge">{countText(screen.kind === 'ready', statements.length)}</span>
+              <span className="badge">{countText(isReady, statements.length)}</span>
             </div>
             <div className="table-wrap">
               <table className="table dense">
@@ -513,7 +450,7 @@ export function ConnectedPage() {
               {selectedApproval ? <span className="badge">{statusLabel(selectedApproval.status)}</span> : null}
             </div>
             <div className="widget-body col" style={{ gap: 10 }}>
-              {!detail ? <p className="t-sm muted">왼쪽에서 지급 묶음을 고르세요.</p> : (
+              {!detail ? <p className="t-sm muted" role="status">{detailRead.isError ? problemText(detailRead.error) : batchId ? '묶음 상세를 불러오는 중…' : '왼쪽에서 지급 묶음을 고르세요.'}</p> : (
                 <>
                   <dl className="kv">
                     <dt>요청</dt><dd>{selectedApproval ? `${selectedApproval.requestedBy?.role ?? 'operator'} · ${formatKst(selectedApproval.requestedAt)}` : approvalsHidden ? '볼 수 없음' : '—'}</dd>
@@ -522,8 +459,8 @@ export function ConnectedPage() {
                     <dt>필요 승인</dt><dd>commander 1명 · {approvalsHidden ? '승인 상태는 operator·commander만 봅니다' : selectedApproval?.status === 'APPROVED' || selectedApproval?.status === 'EXECUTING' ? '완료' : '아직 없음'}</dd>
                   </dl>
                   <div className="row wrap" style={{ gap: 6 }}>
-                    <button className="btn btn-primary btn-sm" type="button" disabled={!approve || !selectedApproval?.canApprove || busy} onClick={() => setReauthOpen(true)} aria-describedby="approve-why">지급 묶음 승인하기</button>
-                    <button className="btn btn-outline btn-sm" type="button" disabled={!approve || !selectedApproval?.canApprove || busy} onClick={() => setRejectOpen(true)}>반려하기</button>
+                    <button className="btn btn-primary btn-sm" type="button" disabled={!approve || !selectedApproval?.canApprove || busy || isStale} onClick={() => setReauthOpen(true)} aria-describedby="approve-why">지급 묶음 승인하기</button>
+                    <button className="btn btn-outline btn-sm" type="button" disabled={!approve || !selectedApproval?.canApprove || busy || isStale} onClick={() => setRejectOpen(true)}>반려하기</button>
                   </div>
                   <p className="hint" id="approve-why">{approve ? (selectedApproval?.canApprove ? '승인 직전에 admin 재인증(비밀번호·인증 앱·패스키)을 받습니다.' : '요청자 본인은 승인할 수 없습니다. 다른 commander가 승인합니다.') : '지급 묶음 승인은 commander가 합니다.'}</p>
                   <hr className="divider" />
@@ -547,7 +484,7 @@ export function ConnectedPage() {
                   {detail.batch.pg === 'PORTONE' ? (
                     <div className="row" style={{ gap: 8 }}>
                       <input className="input input-sm" aria-label="포트원 일괄 지급 ID" placeholder="일괄 지급 ID" value={bulkPayoutId} onChange={(e) => setBulkPayoutId(e.target.value)} />
-                      <button className="btn btn-secondary btn-sm" type="button" disabled={!write || busy || bulkPayoutId.trim() === ''} onClick={() => setPortoneOpen(true)}>실행 기록 저장하기</button>
+                      <button className="btn btn-secondary btn-sm" type="button" disabled={!write || busy || isStale || bulkPayoutId.trim() === ''} onClick={() => setPortoneOpen(true)}>실행 기록 저장하기</button>
                     </div>
                   ) : null}
                   <p className="t-xs muted">지급한 돈은 결제사가 되돌려 주지 않습니다. 합계와 제외 목록을 확인하세요.</p>
@@ -595,7 +532,7 @@ export function ConnectedPage() {
                   id="receivable-filter"
                   className="input input-sm"
                   value={onlyPendingReceivables ? 'PENDING' : 'ALL'}
-                  onChange={(e) => changeReceivableFilter(e.target.value === 'PENDING')}
+                  onChange={(e) => setOnlyPendingReceivables(e.target.value === 'PENDING')}
                 >
                   <option value="ALL">전체</option>
                   <option value="PENDING">처리할 미수금(OPEN·BILLED)</option>
@@ -604,16 +541,17 @@ export function ConnectedPage() {
               </div>
             </div>
             <div className="widget-body col" style={{ gap: 8 }}>
-              {receivables.length === 0 && screen.kind === 'ready' ? <p className="t-sm muted">{onlyPendingReceivables ? '처리할 미수금이 없습니다.' : '미수금이 없습니다.'}</p> : null}
-              {receivables.length === 0 && screen.kind === 'error' ? <p className="t-sm muted">미수금을 받지 못했습니다.</p> : null}
+              {receivablesRead.isPending ? <p className="t-sm muted" role="status">미수금을 불러오는 중…</p> : null}
+              {receivables.length === 0 && receivablesRead.isSuccess ? <p className="t-sm muted">{onlyPendingReceivables ? '처리할 미수금이 없습니다.' : '미수금이 없습니다.'}</p> : null}
+              {receivables.length === 0 && receivablesRead.isError ? <p className="t-sm muted">미수금을 받지 못했습니다.</p> : null}
               <ReceivableTable
                 rows={receivables}
                 role={chosen}
                 layout={layout}
                 now={new Date()}
                 onAction={openReceivable}
-                nextCursor={receivablesCursor}
-                moreBusy={receivablesMoreBusy}
+                nextCursor={receivablesRead.data?.nextCursor}
+                moreBusy={receivablesRead.isFetchingNextPage}
                 onMore={() => void loadMoreReceivables()}
               />
             </div>
@@ -730,6 +668,9 @@ function asRecord(value: unknown): Record<string, unknown> {
   if (value && typeof value === 'object' && !Array.isArray(value)) return value as Record<string, unknown>;
   return {};
 }
+
+/** 쓰기의 답을 듣지 못했는가. 보내기 전에 화면이 막은 것(입력 확인)과 까닭을 아는 503은 아니다 */
+const isUnheard = (e: unknown): boolean => (e instanceof ApiError ? isOutcomeUnknown(e) && !e.type.startsWith('payout-') : !(e instanceof InputError));
 
 function problemText(e: unknown): string {
   if (e instanceof ApiError) {

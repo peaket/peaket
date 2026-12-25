@@ -1,0 +1,34 @@
+// 승인 업무(GET /v1/ops/approval-requests). 셸의 내 승인 수, 정산 지급, CS 승인 화면이 같은 자료를 본다(docs/frontend.md §3.1.1).
+import { FRESHNESS } from '@peaket/api-client/query';
+import { apiKey } from '@peaket/api-client/query/key';
+import type { ApprovalRequest, ListOpsApprovalRequestsParams } from '@peaket/api-client/model';
+import { queryOptions, type QueryClient } from '@tanstack/react-query';
+import { readOps } from './ops-read';
+
+const APPROVALS = '/v1/ops/approval-requests';
+const DETAIL = '/v1/ops/approval-requests/';
+
+/** 승인은 지금 상태로 정하므로 열 때마다 새로 묻는다 */
+export const approvalsQuery = (params: ListOpsApprovalRequestsParams) =>
+  queryOptions({
+    queryKey: apiKey(APPROVALS, { query: { ...params } }),
+    queryFn: ({ signal }) => readOps((ops) => ops.listOpsApprovalRequests(params, { signal })),
+    ...FRESHNESS.decision,
+  });
+
+export const approvalQuery = (approvalId: string) =>
+  queryOptions({
+    queryKey: apiKey('/v1/ops/approval-requests/{approvalId}', { params: { approvalId } }),
+    queryFn: ({ signal }) => readOps((ops) => ops.getOpsApprovalRequest(approvalId, { signal })),
+    ...FRESHNESS.decision,
+  });
+
+/** 승인 업무를 만들거나 승인·반려·철회했다. 셸의 승인 수까지 다시 읽는다 */
+export const approvalsChanged = (client: QueryClient): Promise<void> =>
+  client.invalidateQueries({ predicate: ({ queryKey: [path] }) => path === APPROVALS || (typeof path === 'string' && path.startsWith(DETAIL)) });
+
+/** 승인·철회의 답이 새 상세를 준다(반려는 본문이 없다). 상세를 다시 묻지 않고 목록과 셸의 승인 수만 다시 읽는다 */
+export function approvalAnswered(client: QueryClient, approvalId: string, answer: ApprovalRequest): void {
+  client.setQueryData(approvalQuery(approvalId).queryKey, answer);
+  void client.invalidateQueries({ queryKey: apiKey(APPROVALS) });
+}

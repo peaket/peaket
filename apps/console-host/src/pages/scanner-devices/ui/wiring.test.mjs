@@ -6,11 +6,13 @@ import { test } from 'node:test';
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
 test('SCR053_ 기기 화면은 목록·등록·등록 코드·폐기 API와 QR을 쓴다', () => {
-  const src = read('./ConnectedPage.tsx');
+  const src = read('./ConnectedPage.tsx') + read('../model/devices-query.ts');
   for (const name of ['listOpsScannerDevices', 'createOpsScannerDevice', 'createOpsScannerDeviceEnrollmentCode', 'createOpsScannerDeviceRevocation']) {
     assert.match(src, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
   }
-  assert.match(src, /ensureConsoleApi/);
+  assert.match(read('../../../shared/api/ops-read.ts'), /ensureConsoleApi\(\)/);
+  assert.match(src, /useQuery\(\{ \.\.\.scannerDevicesQuery/);
+  assert.match(src, /scannerDevicesChanged\(client\)/);
   assert.match(src, /QRCode\.toDataURL/);
   assert.match(src, /enrollmentUrl/);
   assert.match(src, /navigator\.clipboard\.writeText/);

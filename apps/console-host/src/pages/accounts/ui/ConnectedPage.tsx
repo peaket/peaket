@@ -5,13 +5,16 @@
 // 쓰기 머리: 역할 변경 PUT은 If-Match(상세 응답 ETag)와 X-Reauth-Token(act PERMISSION_CHANGE), 초대 POST는 X-Reauth-Token과
 // Idempotency-Key를 쓰고, 세션 강제 종료 DELETE는 둘 다 쓰지 않는다(계약 그대로, guidelines §7·§12).
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { opsApiAvailable } from '@/shared/api';
+import { failureOf } from '@/shared/api/ops-read';
+import { promotersQuery } from '@/shared/api/promoters-query';
 import type { OpsSessionResult } from '@/shared/api/session';
 import { useOpsSession } from '@/shared/api/session-query';
 import { useLayout } from '@/shared/lib/layout';
 import { Overlay } from '@/shared/ui/Overlay';
 import { createAccountActions, type ActionResult } from '../model/account-actions';
-import { loadAccountDetail, loadAccounts, loadPermissionChanges, loadPromoterOptions } from '../model/accounts-api';
+import { accountChanged, accountDetailQuery, accountListChanged, accountListQuery, accountProblemText, permissionChangesQuery } from '../model/accounts-api';
 import {
   accountName,
   accountProblem,
@@ -23,6 +26,7 @@ import {
   isPartnerRole,
   lockLabel,
   lockText,
+  mapPromoterOptions,
   permissionMeta,
   permissionText,
   roleChoicesFor,
@@ -31,15 +35,11 @@ import {
   sessionLabel,
   statusLabel,
   statusTone,
-  type AccountDetail,
   type AccountGroup,
   type AccountRole,
-  type AccountRow,
   type AccountSession,
   type AccountStatus,
   type InviteDraft,
-  type PermissionChange,
-  type PromoterOption,
 } from '../model/accounts';
 import { DesignationDialog, type DesignationRequest } from './DesignationDialog';
 import { InviteDialog } from './InviteDialog';
@@ -47,7 +47,6 @@ import { ReauthDialog } from './ReauthDialog';
 import { RoleDialog } from './RoleDialog';
 
 type Access = 'checking' | 'ok' | 'config' | 'login' | 'denied' | 'error';
-type List = { kind: 'loading' } | { kind: 'ready'; rows: AccountRow[]; nextCursor: string | null } | { kind: 'error'; message: string };
 
 /** 이 화면을 쓸 수 있는가. 권한 밖이면 관리 계정 API를 부르지 않는다 */
 function accessOf(session: OpsSessionResult | null): Access {
@@ -76,6 +75,7 @@ const resultMessage = (out: ActionResult<unknown>): string => {
 };
 
 export function ConnectedPage() {
+  const client = useQueryClient();
   const layout = useLayout();
   const { result: session } = useOpsSession();
   const access = accessOf(session);
@@ -83,24 +83,8 @@ export function ConnectedPage() {
   const actor = useMemo(() => (session?.kind === 'session' ? { accountId: session.session.adminAccountId, role: session.session.role } : null), [session]);
   const [tab, setTab] = useState<AccountGroup>('OPS');
   const [status, setStatus] = useState<'ALL' | AccountStatus>('ALL');
-  const [list, setList] = useState<List>({ kind: 'loading' });
-  const [reloadKey, setReloadKey] = useState(0);
-  const [moreRows, setMoreRows] = useState(false);
   const [selectedId, setSelectedId] = useState<string | null>(null);
 
-  const [detail, setDetail] = useState<AccountDetail | null>(null);
-  const [detailEtag, setDetailEtag] = useState<string | null>(null);
-  const [detailState, setDetailState] = useState<'idle' | 'loading' | 'ready' | 'error'>('idle');
-  const [detailError, setDetailError] = useState<string | null>(null);
-  const [detailTick, setDetailTick] = useState(0);
-  const [history, setHistory] = useState<PermissionChange[]>([]);
-  const [historyCursor, setHistoryCursor] = useState<string | null>(null);
-  const [historyState, setHistoryState] = useState<'idle' | 'loading' | 'error'>('idle');
-  const [historyError, setHistoryError] = useState<string | null>(null);
-  const [historyMore, setHistoryMore] = useState(false);
-
-  const [promoters, setPromoters] = useState<PromoterOption[]>([]);
-  const [promotersLoaded, setPromotersLoaded] = useState(false);
   const [inviteOpen, setInviteOpen] = useState(false);
   const [inviteError, setInviteError] = useState<string | null>(null);
   const [roleOpen, setRoleOpen] = useState(false);
@@ -154,86 +138,31 @@ export function ConnectedPage() {
   );
 
   // 1) 초대·파트너 탭에 쓸 파트너사 이름. 실패해도 화면은 ID로 계속 쓴다
+  const { data: promoters = [], error: promotersError } = useQuery({ ...promotersQuery(), enabled: access === 'ok', select: mapPromoterOptions });
   useEffect(() => {
-    if (access !== 'ok' || promotersLoaded) return;
-    let alive = true;
-    void (async () => {
-      const r = await loadPromoterOptions();
-      if (!alive) return;
-      setPromotersLoaded(true);
-      if (r.kind === 'done') setPromoters(r.value);
-      else if (r.kind === 'problem' && r.status !== 403) notify('파트너사 목록을 불러오지 못했습니다. 파트너사는 ID로 보입니다');
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [access, promotersLoaded, notify]);
+    if (promotersError && failureOf(promotersError).status !== 403) notify('파트너사 목록을 불러오지 못했습니다. 파트너사는 ID로 보입니다');
+  }, [promotersError, notify]);
 
   // 2) 목록. group은 계약의 필수 쿼리이고, 검색(q)은 계약에 없어 보내지 않는다
+  const list = useInfiniteQuery({ ...accountListQuery({ group: tab, ...(status === 'ALL' ? {} : { status }) }), enabled: access === 'ok' });
+  const { data: listRows, isFetching: isListFetching } = list;
+  // 고른 계정이 목록에 없으면 첫 계정을 고른다. 다시 받는 동안에는 막 초대한 계정이 아직 없을 수 있어 두고 기다린다
   useEffect(() => {
-    if (access !== 'ok') return;
-    let alive = true;
-    setList({ kind: 'loading' });
-    void (async () => {
-      const r = await loadAccounts({ group: tab, ...(status === 'ALL' ? {} : { status }), limit: 50 });
-      if (!alive) return;
-      if (r.kind === 'config') return;
-      if (r.kind === 'problem') {
-        setList({ kind: 'error', message: r.message });
-        return;
-      }
-      setList({ kind: 'ready', rows: r.value.items, nextCursor: r.value.nextCursor });
-      setSelectedId((prev) => (prev && r.value.items.some((x) => x.adminAccountId === prev) ? prev : (r.value.items[0]?.adminAccountId ?? null)));
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [access, tab, status, reloadKey]);
+    if (!listRows) return;
+    setSelectedId((prev) => {
+      if (prev && (isListFetching || listRows.some((x) => x.adminAccountId === prev))) return prev;
+      return listRows[0]?.adminAccountId ?? null;
+    });
+  }, [listRows, isListFetching]);
 
   // 3) 고른 계정의 상세·세션·권한 이력
-  useEffect(() => {
-    if (access !== 'ok' || !selectedId) {
-      setDetail(null);
-      setDetailEtag(null);
-      setDetailState('idle');
-      setHistory([]);
-      setHistoryCursor(null);
-      setHistoryState('idle');
-      return;
-    }
-    let alive = true;
-    setDetailState('loading');
-    setDetailError(null);
-    setHistoryState('loading');
-    setHistoryError(null);
-    void (async () => {
-      const [d, h] = await Promise.all([loadAccountDetail(selectedId), loadPermissionChanges(selectedId)]);
-      if (!alive) return;
-      if (d.kind === 'config' || h.kind === 'config') return;
-      if (d.kind === 'problem') {
-        setDetail(null);
-        setDetailState('error');
-        setDetailError(d.message);
-      } else {
-        setDetail(d.value.detail);
-        setDetailEtag(d.value.etag);
-        setDetailState('ready');
-      }
-      if (h.kind === 'problem') {
-        setHistory([]);
-        setHistoryCursor(null);
-        setHistoryState('error');
-        setHistoryError(h.message);
-      } else {
-        setHistory(h.value.items);
-        setHistoryCursor(h.value.nextCursor);
-        setHistoryState('idle');
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [access, selectedId, detailTick]);
+  const hasSelection = access === 'ok' && selectedId !== null;
+  const detailRead = useQuery({ ...accountDetailQuery(selectedId ?? ''), enabled: hasSelection });
+  const detail = detailRead.data?.detail ?? null;
+  const detailEtag = detailRead.data?.etag ?? null;
+  const historyRead = useInfiniteQuery({ ...permissionChangesQuery(selectedId ?? ''), enabled: hasSelection });
+  const history = historyRead.data ?? [];
+  const reloadDetail = () => (selectedId ? accountChanged(client, selectedId) : Promise.resolve());
 
   // 다른 계정을 고르면 앞 계정의 승인 대기 안내를 지운다(상세를 다시 읽어도 남긴다)
   useEffect(() => {
@@ -241,32 +170,13 @@ export function ConnectedPage() {
   }, [selectedId]);
 
   const loadMore = async () => {
-    if (list.kind !== 'ready' || !list.nextCursor || moreRows) return;
-    setMoreRows(true);
-    const r = await loadAccounts({ group: tab, ...(status === 'ALL' ? {} : { status }), cursor: list.nextCursor, limit: 50 });
-    setMoreRows(false);
-    if (r.kind === 'done') {
-      setList((prev) => {
-        if (prev.kind !== 'ready') return prev;
-        const seen = new Set(prev.rows.map((x) => x.adminAccountId));
-        return { kind: 'ready', rows: [...prev.rows, ...r.value.items.filter((x) => !seen.has(x.adminAccountId))], nextCursor: r.value.nextCursor };
-      });
-    } else if (r.kind === 'problem') {
-      notify(r.message);
-    }
+    const { error, isFetchNextPageError } = await list.fetchNextPage();
+    if (isFetchNextPageError) notify(accountProblemText(error));
   };
 
   const moreHistory = async () => {
-    if (!detail || !historyCursor || historyMore) return;
-    setHistoryMore(true);
-    const r = await loadPermissionChanges(detail.adminAccountId, historyCursor);
-    setHistoryMore(false);
-    if (r.kind === 'done') {
-      setHistory((prev) => [...prev, ...r.value.items]);
-      setHistoryCursor(r.value.nextCursor);
-    } else if (r.kind === 'problem') {
-      notify(r.message);
-    }
+    const { error, isFetchNextPageError } = await historyRead.fetchNextPage();
+    if (isFetchNextPageError) notify(accountProblemText(error));
   };
 
   const openInvite = () => {
@@ -285,12 +195,12 @@ export function ConnectedPage() {
       setInviteOpen(false);
       setTab(out.value.group);
       setSelectedId(out.value.adminAccountId);
-      setReloadKey((k) => k + 1);
+      void accountListChanged(client);
       notify('초대 링크를 보냈습니다. 받은 분이 등록을 마치면 활성이 됩니다.');
       return;
     }
     setInviteError(resultMessage(out));
-    if (out.kind === 'problem' && out.status === 412) setReloadKey((k) => k + 1);
+    if (out.kind === 'problem' && out.status === 412) void accountListChanged(client);
   };
 
   const submitRole = async (role: AccountRole, reason: string) => {
@@ -301,22 +211,22 @@ export function ConnectedPage() {
     const out = await actions.changeRole(detail, role, reason, detailEtag);
     setActionBusy(false);
     if (out.kind === 'done') {
-      setDetail((prev) => (prev ? { ...prev, ...out.value } : prev));
+      client.setQueryData(accountDetailQuery(detail.adminAccountId).queryKey, (old) => old && { ...old, detail: { ...old.detail, ...out.value } });
       setRoleOpen(false);
-      setDetailTick((t) => t + 1);
-      setReloadKey((k) => k + 1);
+      void reloadDetail();
+      void accountListChanged(client);
       notify('역할을 바꿨습니다. 그 계정의 모든 세션이 끝났습니다.');
       return;
     }
     if (out.kind === 'approval') {
       setRoleOpen(false);
-      setDetailTick((t) => t + 1);
+      void reloadDetail();
       setApprovalNotice('commander 역할 변경은 다른 commander의 승인을 기다립니다.');
       notify(`승인 업무로 넘겼습니다${out.approvalId ? ` (${out.approvalId})` : ''}. 다른 commander가 승인하면 바뀝니다.`);
       return;
     }
     setRoleError(resultMessage(out));
-    if (out.kind === 'problem' && out.status === 412) setDetailTick((t) => t + 1);
+    if (out.kind === 'problem' && out.status === 412) void reloadDetail();
   };
 
   const submitDesignation = async (r: DesignationRequest) => {
@@ -328,13 +238,13 @@ export function ConnectedPage() {
     setActionBusy(false);
     if (out.kind === 'done') {
       setDesignationOpen(false);
-      setDetailTick((t) => t + 1);
-      setReloadKey((k) => k + 1);
+      void reloadDetail();
+      void accountListChanged(client);
       notify(r.kind === 'grant' ? `${designationLabel(r.designation)}으로 지정했습니다.` : `${designationLabel(r.designation)} 지정을 거두었습니다.`);
       return;
     }
     setDesignationError(resultMessage(out));
-    if (out.kind === 'problem' && out.status === 409) setDetailTick((t) => t + 1);
+    if (out.kind === 'problem' && out.status === 409) void reloadDetail();
   };
 
   const runEnd = async () => {
@@ -345,12 +255,12 @@ export function ConnectedPage() {
     setConfirmEnd(null);
     if (out.kind === 'done') {
       notify(confirmEnd.kind === 'all' ? '모든 세션을 강제 종료했습니다.' : '세션을 강제 종료했습니다.');
-      setDetailTick((t) => t + 1);
-      setReloadKey((k) => k + 1);
+      void reloadDetail();
+      void accountListChanged(client);
       return;
     }
     notify(resultMessage(out));
-    if (out.kind === 'problem' && (out.status === 404 || out.status === 409)) setDetailTick((t) => t + 1);
+    if (out.kind === 'problem' && (out.status === 404 || out.status === 409)) void reloadDetail();
   };
 
   if (access === 'checking') {
@@ -401,7 +311,7 @@ export function ConnectedPage() {
     );
   }
 
-  const rows = list.kind === 'ready' ? list.rows : [];
+  const rows = listRows ?? [];
   const choices = detail ? roleChoicesFor(actor?.role, detail.role).filter((r) => r !== detail.role) : [];
   const self = !!detail && detail.adminAccountId === actor?.accountId;
   const designationIssue = detail ? designationOpenIssue(actor?.role, detail) : '계정을 고르세요';
@@ -449,7 +359,7 @@ export function ConnectedPage() {
           <section className="widget" aria-labelledby="acc-list-h">
             <div className="widget-head">
               <h2 className="t-sm fw-b" id="acc-list-h">
-                {tab === 'OPS' ? '운영자·CS 계정' : '파트너 계정'} {list.kind === 'ready' ? `${rows.length}개` : ''}
+                {tab === 'OPS' ? '운영자·CS 계정' : '파트너 계정'} {listRows ? `${rows.length}개` : ''}
               </h2>
               <div className="actions" style={{ gap: 8 }}>
                 <label className="t-xs muted" htmlFor="acc-status">
@@ -467,14 +377,14 @@ export function ConnectedPage() {
                 </div>
               </div>
             </div>
-            {list.kind === 'loading' ? (
+            {list.isPending ? (
               <p className="t-sm muted" role="status" aria-busy="true" style={{ padding: 16 }}>
                 계정 목록을 불러오는 중입니다…
               </p>
-            ) : list.kind === 'error' ? (
+            ) : !listRows ? (
               <div className="state" style={{ padding: 24 }} role="alert">
-                <p className="t-md">{list.message}</p>
-                <button className="btn btn-secondary" type="button" onClick={() => setReloadKey((k) => k + 1)}>
+                <p className="t-md">{accountProblemText(list.error)}</p>
+                <button className="btn btn-secondary" type="button" onClick={() => void list.refetch()}>
                   다시 불러오기
                 </button>
               </div>
@@ -539,10 +449,10 @@ export function ConnectedPage() {
                 </tbody>
               </table>
             )}
-            {list.kind === 'ready' && list.nextCursor ? (
+            {listRows && list.hasNextPage ? (
               <div className="row" style={{ padding: 12, justifyContent: 'center' }}>
-                <button className="btn btn-outline btn-sm" type="button" onClick={() => void loadMore()} disabled={moreRows}>
-                  {moreRows ? '더 불러오는 중…' : '더 불러오기'}
+                <button className="btn btn-outline btn-sm" type="button" onClick={() => void loadMore()} disabled={list.isFetchingNextPage}>
+                  {list.isFetchingNextPage ? '더 불러오는 중…' : '더 불러오기'}
                 </button>
               </div>
             ) : null}
@@ -561,12 +471,12 @@ export function ConnectedPage() {
             </div>
             {!selectedId ? (
               <p className="t-sm muted" style={{ padding: 16 }}>왼쪽에서 계정을 고르세요.</p>
-            ) : detailState === 'loading' ? (
+            ) : detailRead.isPending ? (
               <p className="t-sm muted" role="status" aria-busy="true" style={{ padding: 16 }}>계정 상세를 불러오는 중입니다…</p>
-            ) : detailState === 'error' ? (
+            ) : detailRead.isError && !detail ? (
               <div className="state" style={{ padding: 16 }} role="alert">
-                <p className="t-sm">{detailError ?? '계정을 불러오지 못했습니다.'}</p>
-                <button className="btn btn-secondary btn-sm" type="button" onClick={() => setDetailTick((t) => t + 1)}>
+                <p className="t-sm">{accountProblemText(detailRead.error)}</p>
+                <button className="btn btn-secondary btn-sm" type="button" onClick={() => void reloadDetail()}>
                   다시 불러오기
                 </button>
               </div>
@@ -683,10 +593,10 @@ export function ConnectedPage() {
                     <h3 className="t-sm fw-b" id="acc-history-h">권한 이력</h3>
                     <span className="t-xs muted">3년 보관</span>
                   </div>
-                  {historyState === 'loading' ? (
+                  {historyRead.isPending ? (
                     <p className="t-sm muted" role="status" aria-busy="true">권한 이력을 불러오는 중입니다…</p>
-                  ) : historyState === 'error' ? (
-                    <p className="t-sm" role="alert">{historyError ?? '권한 이력을 불러오지 못했습니다.'}</p>
+                  ) : !historyRead.data ? (
+                    <p className="t-sm" role="alert">{accountProblemText(historyRead.error)}</p>
                   ) : history.length === 0 ? (
                     <p className="t-sm muted">권한 변경 이력이 없습니다.</p>
                   ) : (
@@ -702,9 +612,9 @@ export function ConnectedPage() {
                       ))}
                     </ol>
                   )}
-                  {historyState !== 'loading' && historyCursor ? (
-                    <button className="btn btn-outline btn-sm" type="button" onClick={() => void moreHistory()} disabled={historyMore}>
-                      {historyMore ? '더 불러오는 중…' : '권한 이력 더 보기'}
+                  {historyRead.hasNextPage ? (
+                    <button className="btn btn-outline btn-sm" type="button" onClick={() => void moreHistory()} disabled={historyRead.isFetchingNextPage}>
+                      {historyRead.isFetchingNextPage ? '더 불러오는 중…' : '권한 이력 더 보기'}
                     </button>
                   ) : null}
                 </section>

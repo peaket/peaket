@@ -1,0 +1,90 @@
+// SCR-049 정산 지급의 질의(docs/frontend.md §3.1.1). 모두 돈이라 열 때마다 새로 묻고 화면을 떠나면 버린다(decision).
+// 승인 업무는 다른 화면과 나눠 쓴다(shared/api/approvals-query.ts).
+import { FRESHNESS } from '@peaket/api-client/query';
+import { apiKey } from '@peaket/api-client/query/key';
+import type { ListOpsReceivables200 } from '@peaket/api-client/model';
+import { infiniteQueryOptions, queryOptions, type InfiniteData, type QueryClient } from '@tanstack/react-query';
+import { approvalsChanged, approvalsQuery } from '@/shared/api/approvals-query';
+import { cursorParam, nextCursorOf, readOps } from '@/shared/api/ops-read';
+import { appendReceivablePage, mapApproval, mapBatch, mapBatchDetail, mapReceivable, mapStatement, type ReceivableRow } from './settlement-payout';
+
+type Raw = Record<string, unknown>;
+const rawItems = (page: { items?: unknown }): Raw[] => (page.items ?? []) as Raw[];
+
+export const payoutBatchesQuery = (payoutDate: string) =>
+  queryOptions({
+    queryKey: apiKey('/v1/ops/payout-batches', { query: { payoutDate, limit: 100 } }),
+    queryFn: ({ signal }) => readOps((ops) => ops.listOpsPayoutBatches({ payoutDate, limit: 100 }, { signal })),
+    select: (page) => rawItems(page).map(mapBatch),
+    ...FRESHNESS.decision,
+  });
+
+export const payoutBatchQuery = (batchId: string) =>
+  queryOptions({
+    queryKey: apiKey('/v1/ops/payout-batches/{batchId}', { params: { batchId } }),
+    queryFn: ({ signal }) => readOps((ops) => ops.getOpsPayoutBatch(batchId, { signal })),
+    select: (raw) => mapBatchDetail(raw as unknown as Raw),
+    ...FRESHNESS.decision,
+  });
+
+export const statementsQuery = (payoutDate: string) =>
+  queryOptions({
+    queryKey: apiKey('/v1/ops/settlements', { query: { payoutDate, limit: 100 } }),
+    queryFn: ({ signal }) => readOps((ops) => ops.listOpsSettlements({ payoutDate, limit: 100 }, { signal })),
+    select: (page) => rawItems(page).map(mapStatement),
+    ...FRESHNESS.decision,
+  });
+
+export const payoutApprovalsQuery = queryOptions({
+  ...approvalsQuery({ status: ['PENDING_APPROVAL', 'APPROVED', 'EXECUTING', 'FAILED'], limit: 100 }),
+  select: (page) => rawItems(page).map(mapApproval),
+});
+
+export interface Receivables {
+  rows: ReceivableRow[];
+  /** 다음 쪽 커서. null이면 더 없다(끝은 nextCursor null로만 판정한다, guidelines §3) */
+  nextCursor: string | null;
+  /** 서버가 방금 보낸 커서를 되돌려 줬다. 더 읽지 못한다(guidelines §3) */
+  repeated: boolean;
+}
+
+/** 이어 받은 쪽들을 한 목록으로. 같은 미수금은 한 번만 보인다 */
+function receivablesOf({ pages, pageParams }: InfiniteData<ListOpsReceivables200, string | null>): Receivables {
+  return pages.reduce<Receivables>(
+    (all, page, i) => appendReceivablePage(all.rows, { items: rawItems(page).map(mapReceivable), nextCursor: page.nextCursor ?? null }, pageParams[i] ?? null),
+    { rows: [], nextCursor: null, repeated: false },
+  );
+}
+
+/** onlyPending은 '처리할 미수금'(OPEN·BILLED)만 */
+export function receivablesQuery(onlyPending: boolean) {
+  const query = { limit: 100, ...(onlyPending ? { status: ['OPEN', 'BILLED'] as ('OPEN' | 'BILLED')[] } : {}) };
+  return infiniteQueryOptions({
+    queryKey: [...apiKey('/v1/ops/receivables', { query }), 'pages'],
+    queryFn: ({ pageParam, signal }) => readOps((ops) => ops.listOpsReceivables({ ...query, ...cursorParam(pageParam) }, { signal })),
+    initialPageParam: null as string | null,
+    getNextPageParam: nextCursorOf,
+    select: receivablesOf,
+    ...FRESHNESS.decision,
+  });
+}
+
+/** 미수금 동작의 답(남은 금액·상태)을 이어 받은 모든 쪽의 그 줄에 넣는다 */
+export function receivableAnswered(client: QueryClient, { receivableId, remaining, status }: ReceivableRow): void {
+  client.setQueriesData<InfiniteData<ListOpsReceivables200, string | null>>(
+    { queryKey: apiKey('/v1/ops/receivables') },
+    (old) =>
+      old && {
+        ...old,
+        pages: old.pages.map((page) => ({ ...page, items: rawItems(page).map((r) => (r.receivableId === receivableId ? { ...r, remaining, status } : r)) as unknown as ListOpsReceivables200['items'] })),
+      },
+  );
+}
+
+const PAYOUT_PATHS = ['/v1/ops/payout-batches', '/v1/ops/settlements', '/v1/ops/receivables'];
+
+/** 지급 묶음·정산서·미수금이 바뀌었거나 사람이 새로 고쳤다 */
+export async function payoutsChanged(client: QueryClient): Promise<void> {
+  const isPayout = (path: unknown): boolean => typeof path === 'string' && PAYOUT_PATHS.some((p) => path === p || path.startsWith(`${p}/`));
+  await Promise.all([client.invalidateQueries({ predicate: ({ queryKey: [path] }) => isPayout(path) }), approvalsChanged(client)]);
+}
