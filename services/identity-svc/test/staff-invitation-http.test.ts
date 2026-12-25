@@ -21,7 +21,7 @@ const controller = (accept: () => Promise<never>): StaffInvitationController =>
   new StaffInvitationController({ accept } as unknown as StaffInvitations);
 
 const accept = (c: StaffInvitationController) =>
-  c.accept({ inviteToken: 'invite-token' } as never, { accountId: 'account-1' } as never, reply);
+  c.accept({ inviteToken: 'invite-token' } as never, { accountId: 'account-1' } as never, { id: 'req-1', ip: '203.0.113.9', headers: {} } as never, reply);
 
 describe('StaffInvitationController 수락 오류 [C2-02]', () => {
   test('PHONE_UNVERIFIED는 403 identity-verification-required, PHONE_UNAVAILABLE은 503 provider-down이다', async () => {

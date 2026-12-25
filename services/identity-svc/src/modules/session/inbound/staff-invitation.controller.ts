@@ -1,6 +1,6 @@
 // 받는 층: 현장 스태프 초대 조회·수락·거절·내 배정 목록(openapi /v1/staff-invitation-*·/v1/staff-assignments,
 // BUILD_ORDER GAT-210, identity §6.1). 토큰은 URL 조각에서 꺼내 본문으로만 받는다.
-import { Body, Controller, Get, HttpCode, Post, Query, Res } from '@nestjs/common';
+import { Body, Controller, Get, HttpCode, Post, Query, Req, Res } from '@nestjs/common';
 import {
   CreateStaffInvitationAcceptanceBody,
   CreateStaffInvitationAcceptanceResponse,
@@ -11,9 +11,10 @@ import {
   ListStaffAssignmentsResponse,
 } from '@peaket/contracts/openapi/identity';
 import { ContractBody, ContractQuery, ContractRouteSchema, CurrentPrincipal, ProblemError, RequestValidationError, Roles, type Principal } from '@peaket/platform';
-import type { FastifyReply } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { StaffInvitationError, StaffInvitations, type StaffAssignmentView, type StaffInvitationView } from '../application/staff-invitations.js';
+import { withStaffAccessLog } from './staff-access-log.js';
 
 function reject(e: unknown): never {
   if (e instanceof StaffInvitationError) {
@@ -57,17 +58,20 @@ export class StaffInvitationController {
   async accept(
     @ContractBody(CreateStaffInvitationAcceptanceBody) body: z.output<typeof CreateStaffInvitationAcceptanceBody>,
     @CurrentPrincipal() me: Principal,
+    @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<StaffAssignmentView> {
     void reply.header('cache-control', 'no-store');
     try {
-      return await this.invitations.accept({
-        inviteToken: body.inviteToken,
-        accountId: me.accountId,
-        consentCollection: body.consentCollection,
-        consentProvision: body.consentProvision,
-        consentVersion: body.consentVersion,
-      });
+      return await withStaffAccessLog({ event: 'INVITATION_ACCEPT', accountId: me.accountId, request }, () =>
+        this.invitations.accept({
+          inviteToken: body.inviteToken,
+          accountId: me.accountId,
+          consentCollection: body.consentCollection,
+          consentProvision: body.consentProvision,
+          consentVersion: body.consentVersion,
+        }),
+      );
     } catch (e) {
       reject(e);
     }

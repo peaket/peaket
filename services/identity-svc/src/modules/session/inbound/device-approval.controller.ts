@@ -1,12 +1,13 @@
 // 받는 층: 스캐너 승인 화면 조회·승인·거부(openapi POST /v1/device-approval-lookups·/v1/device-approvals, SCR-051, GAT-220).
 // 확인 코드는 URL 조각에서 꺼내 본문으로만 받고, 응답에 배정 파트너 이름은 싣지 않는다.
-import { Controller, HttpCode, Post, Res } from '@nestjs/common';
+import { Controller, HttpCode, Post, Req, Res } from '@nestjs/common';
 import { CreateDeviceApprovalBody, CreateDeviceApprovalLookupBody, CreateDeviceApprovalLookupResponse } from '@peaket/contracts/openapi/identity';
 import { ContractBody, ContractRouteSchema, CurrentPrincipal, ProblemError, Roles, type Principal } from '@peaket/platform';
-import type { FastifyReply } from 'fastify';
+import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { DeviceApprovalError, DeviceApprovals } from '../application/device-approvals.js';
 import { rethrowScannerAuth } from './scanner-auth-problem.js';
+import { withStaffAccessLog } from './staff-access-log.js';
 
 function reject(e: unknown): never {
   if (e instanceof DeviceApprovalError) {
@@ -54,18 +55,21 @@ export class DeviceApprovalController {
   async decide(
     @ContractBody(CreateDeviceApprovalBody) body: z.output<typeof CreateDeviceApprovalBody>,
     @CurrentPrincipal() me: Principal,
+    @Req() request: FastifyRequest,
     @Res({ passthrough: true }) reply: FastifyReply,
   ): Promise<void> {
     void reply.header('cache-control', 'no-store');
     try {
-      await this.approvals.decide({
-        userCode: body.userCode,
-        accountId: me.accountId,
-        sessionId: me.sessionId,
-        decision: body.decision,
-        ...(body.assignmentId !== undefined ? { assignmentId: body.assignmentId } : {}),
-        ...(body.proxy !== undefined ? { proxy: body.proxy } : {}),
-      });
+      await withStaffAccessLog({ event: 'SCANNER_APPROVAL', act: body.decision, accountId: me.accountId, request }, () =>
+        this.approvals.decide({
+          userCode: body.userCode,
+          accountId: me.accountId,
+          sessionId: me.sessionId,
+          decision: body.decision,
+          ...(body.assignmentId !== undefined ? { assignmentId: body.assignmentId } : {}),
+          ...(body.proxy !== undefined ? { proxy: body.proxy } : {}),
+        }),
+      );
     } catch (e) {
       reject(e);
     }

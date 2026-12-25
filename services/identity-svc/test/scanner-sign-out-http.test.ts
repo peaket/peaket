@@ -180,6 +180,6 @@ describe('저장소·기기 원장이 잠깐 답하지 않으면 503이다', () 
     const reply = { header: () => undefined } as never;
     const me = { accountId: id(4), sessionId: id(6) } as never;
     await expect(c.lookup({ userCode: 'BCDF-GHJK' }, me, reply)).rejects.toMatchObject({ slug: 'scanner-auth-unavailable' });
-    await expect(c.decide({ userCode: 'BCDF-GHJK', decision: 'approve' } as never, me, reply)).rejects.toMatchObject({ slug: 'scanner-auth-unavailable' });
+    await expect(c.decide({ userCode: 'BCDF-GHJK', decision: 'approve' } as never, me, { id: 'req-1', ip: '203.0.113.9', headers: {} } as never, reply)).rejects.toMatchObject({ slug: 'scanner-auth-unavailable' });
   });
 });
