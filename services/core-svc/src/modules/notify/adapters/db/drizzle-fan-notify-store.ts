@@ -195,6 +195,21 @@ export class DrizzleFanNotifyStore implements FanNotifyStore {
     });
   }
 
+  async mergeInbox(primaryAccountId: string, absorbedAccountId: string) {
+    // 논리 키의 끝은 계정 ID라(notificationInboxLogicalKey) 대표 계정 것으로 바꿔야 겹침이 보인다
+    const key = sql`regexp_replace(a.logical_key, ${`:${absorbedAccountId}$`}, ${`:${primaryAccountId}`})`;
+    return this.db.transaction(async (tx) => {
+      await tx.execute(sql`
+        update notification_inbox p set read_at = coalesce(p.read_at, a.read_at) from notification_inbox a
+        where a.account_id = ${absorbedAccountId}::uuid and p.account_id = ${primaryAccountId}::uuid and p.logical_key = ${key} and p.read_at is null and a.read_at is not null`);
+      const deduped = await tx.execute(sql`
+        delete from notification_inbox a using notification_inbox p
+        where a.account_id = ${absorbedAccountId}::uuid and p.account_id = ${primaryAccountId}::uuid and p.logical_key = ${key}`);
+      const moved = await tx.execute(sql`update notification_inbox a set account_id = ${primaryAccountId}::uuid, logical_key = ${key} where a.account_id = ${absorbedAccountId}::uuid`);
+      return { moved: moved.rowCount ?? 0, deduped: deduped.rowCount ?? 0 };
+    });
+  }
+
   async listPushSubscriptions(accountId: string) {
     const rows = await this.db.db.select().from(pushSubscription).where(eq(pushSubscription.accountId, accountId)).orderBy(asc(pushSubscription.boundAt));
     return rows.map(push);

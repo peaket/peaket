@@ -280,6 +280,7 @@ export class NotificationIntake {
     const now = new Date(this.d.clock.now());
     const sub = await this.d.store.mergeSubscriptions(i.primaryAccountId, i.mergedAccountId, now);
     const push = await this.d.store.mergePushSubscriptions(i.primaryAccountId, i.mergedAccountId, now);
+    await this.d.store.mergeInbox(i.primaryAccountId, i.mergedAccountId);
     const out = { created: 0, duplicate: 0, subscriptionsMoved: sub.moved + sub.deduped, pushMoved: push.moved + push.deduped };
     for (const channel of ['EMAIL', 'WEB_PUSH'] as const) {
       const r = await this.enqueue({ kind: 'ACCOUNT_MERGED', targetId: i.eventKey, accountId: i.primaryAccountId, channel, vars: {}, dedupKey: `ACCOUNT_MERGED:${i.eventKey}:${i.primaryAccountId}:${channel}` });

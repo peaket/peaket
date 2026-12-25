@@ -95,6 +95,11 @@ export class MemoryFanNotifyStore implements FanNotifyStore {
     return { moved, deduped };
   }
 
+  /** 알림함은 따로 든 메모리 저장소(MemoryNotificationInboxStore)에 있어 여기서 옮길 것이 없다. 옮기는 규칙은 test-int/notify-inbox가 본다 */
+  async mergeInbox() {
+    return { moved: 0, deduped: 0 };
+  }
+
   async listPushSubscriptions(accountId: string) {
     return [...this.push.values()].filter((p) => p.accountId === accountId).sort((a, b) => a.boundAt.getTime() - b.boundAt.getTime());
   }

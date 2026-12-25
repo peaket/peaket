@@ -61,6 +61,8 @@ export interface FanNotifyStore {
   deleteSubscription(accountId: string, eventId: string, kind: 'OPEN' | 'CANCELLATION'): Promise<boolean>;
   deleteSubscriptionById(id: string): Promise<boolean>;
   mergeSubscriptions(primaryAccountId: string, absorbedAccountId: string, now: Date): Promise<{ moved: number; deduped: number }>;
+  /** 흡수 계정의 알림함을 대표 계정으로 옮긴다. 같은 알림이 있으면 대표 계정 것만 두고, 하나라도 읽었으면 읽음이다(notify §4.11) */
+  mergeInbox(primaryAccountId: string, absorbedAccountId: string): Promise<{ moved: number; deduped: number }>;
 
   // 웹 푸시 구독
   listPushSubscriptions(accountId: string): Promise<PushSubscriptionRecord[]>;

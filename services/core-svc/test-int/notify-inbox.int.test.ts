@@ -4,7 +4,7 @@ import { createDatabase, type Database } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
-import { DrizzleNotificationInboxStore, DrizzleNotificationIntakeWriter, encodeNotificationInboxCursor, notificationInboxRecordForJob, type NotificationInboxCategory, type NotificationInboxRecord } from '../src/modules/notify/index.js';
+import { DrizzleFanNotifyStore, DrizzleNotificationInboxStore, DrizzleNotificationIntakeWriter, encodeNotificationInboxCursor, notificationInboxRecordForJob, type NotificationInboxCategory, type NotificationInboxRecord } from '../src/modules/notify/index.js';
 import { fanNotifyProviders, NOTIFICATION_INTAKE_WRITER } from '../src/modules/notify/notify.module.js';
 import type { NotificationJob } from '../src/modules/notify/domain/fan-notify-records.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
@@ -208,5 +208,37 @@ describe('0062 알림함(실제 PostgreSQL)', () => {
     expect(mine.find((r) => r.id === second.id)?.readAt).toEqual(new Date(NOW + 10_000));
     expect(mine.find((r) => r.id === oldRead.id)?.readAt).toEqual(new Date(NOW - 5_000));
     expect((await appStore.list(other, { categories: [], unreadOnly: false, cursor: null, limit: 20 }))[0]?.readAt).toBeNull();
+  });
+
+  test('N-T33 ⑭ 계정을 합치면 흡수 계정의 알림함이 대표 계정으로 옮겨지고, 같은 알림은 하나만 남으며 하나라도 읽었으면 읽음이다', async () => {
+    const [primary, absorbed, other] = [randomUUID(), randomUUID(), randomUUID()];
+    const store = new DrizzleNotificationInboxStore(app);
+    const read = new Date(NOW + 1_000);
+    const add = async (accountId: string, target: string, readAt: Date | null = null) => {
+      const r = record({ accountId, logicalKey: `BOOKING_CONFIRMED:${target}:${accountId}`, readAt });
+      await admin.pool.query(
+        'insert into notification_inbox (id, account_id, logical_key, kind, category, vars, template_version, created_at, read_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $9)',
+        [r.id, r.accountId, r.logicalKey, r.kind, r.category, r.vars, r.templateVersion, r.createdAt, r.readAt],
+      );
+      return r.id;
+    };
+    const moved = await add(absorbed, 'only-absorbed');
+    const kept = await add(primary, 'both');
+    await add(absorbed, 'both', read);
+    const keptRead = await add(primary, 'both-read', read);
+    await add(absorbed, 'both-read');
+    const theirs = await add(other, 'only-absorbed');
+    const merge = () => new DrizzleFanNotifyStore(app).mergeInbox(primary, absorbed);
+    expect(await merge()).toEqual({ moved: 1, deduped: 2 });
+    const left = await rows('select id, account_id, logical_key, read_at from notification_inbox where account_id = any($1)', [[primary, absorbed, other]]);
+    expect(Object.fromEntries(left.map((r) => [r.id, [r.account_id, r.logical_key, r.read_at]]))).toEqual({
+      [moved]: [primary, `BOOKING_CONFIRMED:only-absorbed:${primary}`, null],
+      [kept]: [primary, `BOOKING_CONFIRMED:both:${primary}`, read],
+      [keptRead]: [primary, `BOOKING_CONFIRMED:both-read:${primary}`, read],
+      [theirs]: [other, `BOOKING_CONFIRMED:only-absorbed:${other}`, null],
+    });
+    // 같은 병합 사건을 다시 받아도 그대로다
+    expect(await merge()).toEqual({ moved: 0, deduped: 0 });
+    expect(await store.find(primary, `BOOKING_CONFIRMED:only-absorbed:${primary}`)).toBeTruthy();
   });
 });
