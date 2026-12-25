@@ -34,8 +34,6 @@ export interface SeatsView {
   oneMinute: boolean;
   /** 연장을 이미 했다 */
   extended: boolean;
-  /** 무활동 경고 대화상자 */
-  idle: boolean;
   /** 집중 머리의 홀드 타이머 */
   hold: WebShellHold | null;
 }
@@ -107,7 +105,6 @@ export function seatsView(state: Scr010State): SeatsView {
         : null,
     oneMinute,
     extended,
-    idle: state === '무활동 경고',
     hold,
   };
 }

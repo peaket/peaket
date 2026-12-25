@@ -3,10 +3,8 @@
 // - NavButton: 보드의 <button> 모양을 지키며 다음 화면이나 같은 화면의 다른 상태(퍼블리싱 흉내)로 옮긴다. aria-disabled면 움직이지 않는다.
 // - GradeChips: 등급으로 좁히기(aria-pressed 하나 고르기). 지금은 지도 모양을 바꾸지 않는다(근사).
 // - QtyStepper: 수동 선택의 매수(키트 .stepper-num). 한도에서 + 비활성.
-// - IdleDialog: 무활동 경고(role=alertdialog, 휴대폰 시트 · 태블릿 위 가운데 대화상자).
 import { useRouter } from 'next/navigation';
-import { useRef, useState, type ReactNode } from 'react';
-import { Dialog } from '@peaket/ds/Dialog';
+import { useState, type ReactNode } from 'react';
 
 export interface NavButtonProps {
   href: string;
@@ -72,34 +70,5 @@ export function QtyStepper({ initial, max, labelledBy, describedBy, onChange }: 
         <i className="ic ic-plus ic-16" aria-hidden="true" />
       </button>
     </div>
-  );
-}
-
-export function IdleDialog() {
-  const [open, setOpen] = useState(true);
-  const continueRef = useRef<HTMLButtonElement>(null);
-  // '계속하기'는 구매 세션 무활동 연장을 요청한다(d5 §5.10). 퍼블리싱에서는 닫기만 한다.
-  return (
-    <Dialog
-      open={open}
-      onClose={() => setOpen(false)}
-      role="alertdialog"
-      layout="auto"
-      icon="clock"
-      iconTone="warning"
-      title="계속 예매하시겠어요?"
-      describedBy="idle-d"
-      initialFocus={continueRef}
-      dismissible={false}
-      actions={
-        <button ref={continueRef} className="btn btn-primary btn-lg max-md:w-full" type="button" onClick={() => setOpen(false)}>
-          계속하기
-        </button>
-      }
-    >
-      <p className="t-md" id="idle-d">
-        1분 뒤 예매가 끝납니다
-      </p>
-    </Dialog>
   );
 }

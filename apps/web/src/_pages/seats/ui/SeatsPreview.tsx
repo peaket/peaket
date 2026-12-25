@@ -24,7 +24,7 @@ import { seatBanners } from '../model/notice';
 import { seatsView, zoomTargets, type SeatsView } from '../model/view';
 import { GoneState } from './GoneState';
 import { Swatch, ZoneLevelItems } from './ZoneLegend';
-import { GradeChips, IdleDialog, NavButton, QtyStepper } from './SeatControls';
+import { GradeChips, NavButton, QtyStepper } from './SeatControls';
 import { SeatMap } from './SeatMap';
 import { SeatTreeList } from './SeatTreeList';
 import { SummaryBar, SummaryCard, SummarySheet, type SummaryLinks } from './Summary';
@@ -365,7 +365,6 @@ export async function SeatsPreview({ params, searchParams }: Props) {
           {v.auto ? <AutoArea view={v} checkoutHref={`/booking/${head.perf.id}/checkout`} toState={toState} /> : null}
           {v.gone ? <GoneState kind={v.gone} /> : null}
         </div>
-        {v.idle ? <IdleDialog /> : null}
       </main>
       <PreviewSwitcher path={path} states={SCR010_STATES} current={state} keep={keep} />
     </AppShell>

@@ -24,14 +24,13 @@ export const SCR009_STATES = [
 ] as const;
 export type Scr009State = (typeof SCR009_STATES)[number];
 
-/** SCR-010 좌석 선택: 보드 상태 23 */
+/** SCR-010 좌석 선택: 보드 상태 23에서 무활동 경고를 뺀 22(ADR-0491) */
 export const SCR010_STATES = [
   '전체 배치',
   '확대 — 좌석',
   '경합 패배',
   '목록으로 보기',
   '홀드 1분 전',
-  '무활동 경고',
   '자동 배정 결과',
   '실시간 반영 지연',
   '확대 중간',
