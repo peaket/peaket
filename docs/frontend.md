@@ -267,9 +267,9 @@ Turborepo 작업은 `lint`·`typecheck`·`test`·`build`·`size`·`e2e`이고, P
 
 | 앱 | 프레임워크와 판(2026-10-21 레지스트리) | 서버 쪽 | 브라우저 쪽 핵심 구성 요소 |
 | --- | --- | --- | --- |
-| 소비자 웹 | Next.js 16.4(App Router, Cache Components, `proxy.ts`), React 19.3, TanStack Query 5, Zustand 5, XState 5, React Hook Form 7 + Zod 4, Serwist 9(월렛), `openid-client` 6(`oauth4webapi` 3 위, 소셜 로그인의 얇은 OIDC 클라이언트, ADR-0119, I-T51에서 고름 2026-11-03) | 웹 앱 서버: ISR·동적 화면, 소셜 로그인(인가 코드 교환과 ID 토큰 확인, 로그인 진행 쿠키), 연결 제안 쿠키를 읽는 경로 | 좌석맵 Worker, 구매 세션 서명기, 결제사 SDK 적재기, 월렛 QR Worker, 본인확인 창 관리자 |
+| 소비자 웹 | Next.js 16.4(App Router, Cache Components, `proxy.ts`), React 19.3, TanStack Query 5, Zustand 5, XState 5, Zod 4, Serwist 9(월렛), `openid-client` 6(`oauth4webapi` 3 위, 소셜 로그인의 얇은 OIDC 클라이언트, ADR-0119, I-T51에서 고름 2026-11-03) | 웹 앱 서버: ISR·동적 화면, 소셜 로그인(인가 코드 교환과 ID 토큰 확인, 로그인 진행 쿠키), 연결 제안 쿠키를 읽는 경로 | 좌석맵 Worker, 구매 세션 서명기, 결제사 SDK 적재기, 월렛 QR Worker, 본인확인 창 관리자 |
 | 대기실 경량 페이지 | TypeScript + rolldown(Vite 8) 빌드, 프레임워크는 쓰지 않는다 | 없다(AWS 파일 저장소인 S3의 정적 파일) | 상태표(§3.4), 폴러, 시계, 저장소, 탭 조정, 텔레메트리 lite |
-| 파트너 콘솔 | Next.js 16.4, React 19.3, TanStack Query 5(`@peaket/api-client` 훅), Zustand 5, RHF + Zod, TanStack Table 9(CMP-031 표 논리, 기술 검토 낮음-100), Chart.js 4.6, Konva 10.9(좌석맵 에디터 편집 캔버스, 명령형으로 쓴다, §5.6) | 파트너 앱 서버: 요청마다 셸(nonce), 여러 호출을 묶는 화면의 서버 컴포넌트. 로그인은 화면이 gw-partner를 바로 부르고 앱 서버에는 로그인 상태가 없다(ADR-0119). tRPC는 쓰지 않는다(ADR-0100) | 좌석맵 에디터 캔버스와 계산 Worker, DSL 시뮬레이터. 판매 현황은 SSE가 아니라 1분 주기 조회다(§4.4.3, 기술 검토 낮음-024, 2026-11-01 정합 점검). 무거운 부분은 `next/dynamic`으로 쓸 때 싣는다(§5.6) |
+| 파트너 콘솔 | Next.js 16.4, React 19.3, TanStack Query 5(`@peaket/api-client` 훅), Zustand 5, Zod 4, TanStack Table 9(CMP-031 표 논리, 기술 검토 낮음-100), Chart.js 4.6, Konva 10.9(좌석맵 에디터 편집 캔버스, 명령형으로 쓴다, §5.6) | 파트너 앱 서버: 요청마다 셸(nonce), 여러 호출을 묶는 화면의 서버 컴포넌트. 로그인은 화면이 gw-partner를 바로 부르고 앱 서버에는 로그인 상태가 없다(ADR-0119). tRPC는 쓰지 않는다(ADR-0100) | 좌석맵 에디터 캔버스와 계산 Worker, DSL 시뮬레이터. 판매 현황은 SSE가 아니라 1분 주기 조회다(§4.4.3, 기술 검토 낮음-024, 2026-11-01 정합 점검). 무거운 부분은 `next/dynamic`으로 쓸 때 싣는다(§5.6) |
 | 관제 콘솔 | webpack 5.112 + `@module-federation/enhanced` 2.9, React 19.3, React Router 8.5(데이터 라우터), Zustand 5, TanStack Query 5(`@peaket/api-client` 훅), TanStack Table 9(CMP-031 표 논리), EventSource(브라우저 내장 SSE), Chart.js 4.6 | 없다(S3 정적 파일, 원격은 같은 출처 `/remotes/`) | 원격 적재기(무결성·대체·미리 받기), 화면별로 늦게 싣는 경로, 호스트 Zustand 저장소와 원격에 넘기는 읽기 전용 `host` 통로, 스트림 어댑터, SSE 흐름 관리(늘 여는 흐름, 보이는 위젯 목록이 바뀌면 위젯 흐름 다시 열기, §5.7, ADR-0100) |
 | 스캐너 | Vite 8 + vite-plugin-pwa 2(Workbox 7), Dexie 4, zxing-wasm 3, React 19.3, Zustand 5, XState 5 | 없다(S3 정적 파일) | 카메라·디코딩·판정 Worker, Dexie 저장소, 업로드 큐, 변경분 수신기, 화면 꺼짐 방지 |
 
@@ -284,7 +284,7 @@ RADIO가 말하는 뷰 층·저장소 층·데이터 접근 층을 앱마다 이
 | 층 | 소비자 웹 | 대기실 경량 페이지 | 파트너 콘솔 | 관제 콘솔 | 스캐너 |
 | --- | --- | --- | --- | --- | --- |
 | 뷰 | React 서버·클라이언트 컴포넌트, `@peaket/ds` | DOM 템플릿 + `textContent` 갱신 | React 클라이언트 컴포넌트 | 호스트 셸 + 원격 위젯(React) | React 화면 + 판정 오버레이 |
-| 저장소(클라이언트 상태) | TanStack Query(서버 캐시), Zustand(UI·좌석 선택), XState(예매·소켓·결제 결과 흐름) | 손으로 쓴 상태표 | TanStack Query(api-client 훅), Zustand(에디터 문서·화면 상태), RHF(폼) | Zustand(호스트 저장소 하나 + 원격마다 저장소) + 호스트 스트림 어댑터(작은 유틸 둘, §3.1) | Dexie(영속) + Zustand(화면 상태) + XState(로그인·동기화) |
+| 저장소(클라이언트 상태) | TanStack Query(서버 캐시), Zustand(UI·좌석 선택), XState(예매·소켓·결제 결과 흐름) | 손으로 쓴 상태표 | TanStack Query(api-client 훅), Zustand(에디터 문서·화면 상태) | Zustand(호스트 저장소 하나 + 원격마다 저장소) + 호스트 스트림 어댑터(작은 유틸 둘, §3.1) | Dexie(영속) + Zustand(화면 상태) + XState(로그인·동기화) |
 | 데이터 접근 | `@peaket/api-client`(교차 출처 REST·롱 폴링), 좌석 WebSocket 클라이언트(Worker 안) | 대기열 부분 클라이언트(폴러·진입·입장 확정) | `@peaket/api-client`(`partner-api` 직접, 판매 현황은 1분 주기 조회, §4.4.3) + 내려받기 | `@peaket/api-client`(REST: 명령·조회) + SSE 흐름 둘 | `@peaket/api-client` 스캐너 부분(요청마다 기기 키로 DPoP 증명을 붙인다. mTLS 선택지면 인증서는 브라우저가 처리한다) |
 | 서버 쪽 조합 | 웹 앱 서버(ISR, 소셜 로그인 경로) | 없다 | 파트너 앱 서버의 서버 컴포넌트(여러 호출을 묶는 화면만 gw-partner REST를 묶어 읽는다) | 없다 | 없다 |
 
@@ -381,7 +381,7 @@ architecture §6.4의 원칙('앱 × 상태 종류'마다 도구 하나)을 그�
 | --- | --- | --- | --- | --- | --- |
 | 서버 상태 캐시 | TanStack Query | 상태표 안 값(마지막 파일) | TanStack Query(api-client 훅) | TanStack Query(api-client 훅, REST 조회) + Zustand(SSE로 받은 값, ADR-0100) | Dexie(목록·변경분) |
 | 주소 상태 | Next.js 경로·검색 매개변수 | 경로(회차 ID) | Next.js 경로 | React Router 경로·`?event=&tab=` | 경로 |
-| 폼 상태 | React Hook Form + Zod | 없다 | React Hook Form + Zod | React Hook Form + Zod | 예외 통과 사유 폼만(RHF) |
+| 폼 상태(ADR-0595) | React 상태 + 순수한 검사 함수 | 없다 | 웹과 같다 | 웹과 같다 | 예외 통과 사유 폼만, 웹과 같다 |
 | 전역 UI 상태 | Zustand | 없다 | Zustand | Zustand(호스트 저장소 하나, 원격마다 저장소, §3.10) | Zustand |
 | 흐름 상태 기계 | XState(예매 흐름, 좌석 연결, 결제 결과, 본인확인 창) | 손으로 쓴 상태표(§3.4) | XState(위저드 단계) | Zustand `commands` 슬라이스 + 명령 수명주기 표 | XState(로그인, 근무 준비, 동기화) |
 | 대규모 세밀 편집 | — | — | Zustand(정규화한 문서와 바뀐 ID 묶음, §3.9) | — | — |
@@ -389,7 +389,7 @@ architecture §6.4의 원칙('앱 × 상태 종류'마다 도구 하나)을 그�
 | Worker가 가진 상태 | 좌석 상태 배열·좌표·연결(§3.5), QR 서명 | — | 자동 채우기·검증 계산 | — | 판정 목록 사본·디코더 |
 | 영속 저장 | §3.12 표 | §3.12 표 | sessionStorage 초안만 | 화면 설정만 | Dexie(§3.8) |
 
-**지금(2026-12-25 확인)**: 위 표의 두 도구는 화면 코드에 아직 없다. React Hook Form은 어느 `package.json`에도 없고, 만든 폼은 직접 쓴 상태와 검사 함수로 돈다(공연 등록 화면은 쓰지 않기로 정했다, ADR-0245 결정 6). TanStack Query는 `packages/api-client`가 훅을 만들지만 부르는 화면이 없고, 화면은 같은 패키지의 호출 함수를 직접 부른다. 정본과 코드 가운데 어느 쪽에 맞출지는 정하지 않았다(docs/lanes/unbuilt-2026-12-25.md '결정이 필요한 것').
+**지금(2026-12-25 확인)**: 위 표의 TanStack Query는 화면 코드에 아직 없다. `packages/api-client`가 훅을 만들지만 부르는 화면이 없고, 화면은 같은 패키지의 호출 함수를 직접 부른다. 정본과 코드 가운데 어느 쪽에 맞출지는 정하지 않았다(docs/lanes/unbuilt-2026-12-25.md '결정이 필요한 것').
 | 환경(테마·로케일) | React Context | 빌드에 넣는다 | React Context | React Context | React Context |
 
 - **흐름 상태 기계는 XState로 두고, 시험은 기계에서 만든다(추천 적용 2026-10-28, 기술 검토 낮음-096)**: XState를 고른 이유는 둘이다. 안 되는 전이를 구조로 막는 것과, 기계 정의에서 시험 경로를 만들어 모든 전이를 도는 모델 기반 시험이다. 그래서 XState 기계마다 시험 파일이 `@xstate/graph`(MIT, 3.0)의 `createTestModel`로 기계에서 경로(`getShortestPaths`·`getSimplePaths`)를 만들고, 경로마다 가짜 서버나 화면으로 같은 사건을 일으켜 도착한 상태를 본다. 사람이 고른 경우 목록이 아니라 기계가 시험 범위를 정하므로, 전이를 더하면 시험 경로도 함께 는다. 좌석 연결(FE-T11)과 결제 결과(FE-T24)가 이 방식이고, 예매 흐름·본인확인 창·파트너 위저드·스캐너 로그인과 동기화 기계도 같다. 대기실 경량 페이지는 번들 예산 때문에 XState 없이 손으로 쓴 타입 있는 상태표이고(§3.4), FE-T2가 그 표의 모든 전이를 돈다. 바꿀 조건: 모든 전이를 덮는 최단 경로만 돌려도 PR 시험이 5분 [가정]을 넘거나, XState 기계가 셋 이하로 줄면, 대기실과 같은 타입 있는 손 상태표 하나로 맞추고 XState를 빼는 안을 다시 본다(번들과 익힐 도구가 하나 준다).
@@ -613,7 +613,7 @@ architecture §6.4의 원칙('앱 × 상태 종류'마다 도구 하나)을 그�
 | 데이터 | 보존 | 어디 | 잃어도 되나 |
 | --- | --- | --- | --- |
 | 좌석 선택(홀드 전) | 아니오 | Zustand | 된다(다시 고른다) |
-| 예매자 정보 입력 | 아니오 | RHF | 된다(저장된 예매자 정보로 다시 채운다) |
+| 예매자 정보 입력 | 아니오 | React 상태 | 된다(저장된 예매자 정보로 다시 채운다) |
 | 결제 화면 초안(동의 체크·고른 수단) | 탭 안 | sessionStorage | 된다 |
 | 자동 배정 희망 조건 | 예(회차 판매 종료까지) | localStorage | 안 된다(차례가 오면 사람 조작 없이 보낸다) |
 | 최근 검색어 | 예 | localStorage | 된다 |
@@ -1699,8 +1699,8 @@ allowBuilds:
 
 | 종류 | 도구 | 쓰는 시험(예) |
 | --- | --- | --- |
-| 단위·컴포넌트(jsdom: Node 안에서 흉내 낸 브라우저 환경) | Vitest + React Testing Library. 가짜 시계는 `vi.useFakeTimers`. **앱에는 아직 들이지 않았다**(아래) | FE-T2·FE-T4·FE-T9·FE-T12·FE-T23·FE-T24 |
-| 실제 브라우저 Web API(WebCrypto·IndexedDB·Web Locks·BroadcastChannel·EventSource) | Vitest 브라우저 모드 + Playwright 공급자(`@vitest/browser-playwright`), Chromium·Firefox·WebKit 세 엔진. FE-T7은 공급자를 새로 들이지 않고 `tools/web-checks/purchase`의 Playwright 검사(원본을 타입만 지워 내는 작은 서버)로 보고, Node 단위 시험이 같은 벡터를 본다(2026-11-06 ADR-0221 결정 7). FE-T15의 브라우저 칸은 대기실 검사(HOT-347)가 본다 | FE-T7·FE-T13·FE-T15·FE-T28 |
+| 앱의 단위 시험(계산, 상태 전이, 부품이 그려 낸 HTML) | Node 내장 시험 실행기(`node --test`, ADR-0595) | FE-T2·FE-T4·FE-T9·FE-T12·FE-T23·FE-T24 |
+| 실제 브라우저 Web API(WebCrypto·IndexedDB·Web Locks·BroadcastChannel·EventSource) | Playwright 세 엔진(Chromium·Firefox·WebKit, ADR-0595). FE-T7은 `tools/web-checks/purchase`의 Playwright 검사(원본을 타입만 지워 내는 작은 서버)로 보고, Node 단위 시험이 같은 벡터를 본다(2026-11-06 ADR-0221 결정 7). FE-T15의 브라우저 칸은 대기실 검사(HOT-347)가 본다 | FE-T7·FE-T13·FE-T15·FE-T28 |
 | E2E·성능 | Playwright(`@playwright/test`) 세 엔진(CI의 kind), 성능 추적, memlab | FE-T3·FE-T5·FE-T6·FE-T8·FE-T10·FE-T14·FE-T27 |
 | 접근성 | axe-core(`@axe-core/playwright`, Storybook 접근성 검사)와 키보드·화면 낭독기 수동 확인 | FE-T18 |
 | 빌드 산출물 검사 | size-limit, Lighthouse CI, 빌드 목록 검사 스크립트 | FE-T1·FE-T21·FE-T22·FE-T25 |
@@ -1708,11 +1708,11 @@ allowBuilds:
 | 토큰 검사 | Node 내장 시험 실행기(`node --test`)로 도는 `packages/ds`의 검사 스크립트. tokens.json과 d2 §5 대비표를 읽는다(추천 적용 2026-11-04) | FE-T44·FE-T45 |
 | CSS 층 검사 | 빌드 산출물의 CSS를 읽는 검사 스크립트와 Playwright 3엔진의 계산된 스타일(`tools/web-checks/seed-css/`, 추천 적용 2026-11-04) | FE-T36 |
 
-대기실 경량 페이지(React 밖)의 FE-T3·FE-T4·FE-T6·FE-T15 브라우저 칸은 Playwright 세 엔진 검사(`tools/web-checks/queue-room/`)가 맡는다. 여러 탭(FE-T6)은 한 브라우저 문맥의 탭 셋으로 보고 탭마다 자기 요청을 센다(ADR-0218). 운영 빌드에 출처만 검사용 가짜 API로 바꾼 대기실 빌드를 같은 출처 검사 틀로 띄우고, 사전 요청·폴링 간격·끊긴 시각은 가짜 API의 검사 기록으로 센다(Playwright가 가로챈 경로의 사전 요청에 스스로 답하기 때문이다). 위 표의 jsdom(FE-T4)·Vitest 브라우저 모드(FE-T15) 칸은 React 앱 쪽 시험이고, 대기실 상태 기계·fetch 층의 단위 시험은 node 시험(`apps/web/queue-room/test`)이다(추천 적용 2026-11-06, ADR-0217).
+대기실 경량 페이지(React 밖)의 FE-T3·FE-T4·FE-T6·FE-T15 브라우저 칸은 Playwright 세 엔진 검사(`tools/web-checks/queue-room/`)가 맡는다. 여러 탭(FE-T6)은 한 브라우저 문맥의 탭 셋으로 보고 탭마다 자기 요청을 센다(ADR-0218). 운영 빌드에 출처만 검사용 가짜 API로 바꾼 대기실 빌드를 같은 출처 검사 틀로 띄우고, 사전 요청·폴링 간격·끊긴 시각은 가짜 API의 검사 기록으로 센다(Playwright가 가로챈 경로의 사전 요청에 스스로 답하기 때문이다). 위 표의 앱 단위 시험(FE-T4)·브라우저 Web API(FE-T15) 칸은 React 앱 쪽 시험이고, 대기실 상태 기계·fetch 층의 단위 시험은 node 시험(`apps/web/queue-room/test`)이다(추천 적용 2026-11-06, ADR-0217).
 
-- **지금(2026-12-25 확인)**: 앱 작업 공간의 시험은 Node 내장 시험 실행기(`node --test`)로 돌고, React Testing Library와 jsdom은 어느 `package.json`에도 없다. 화면을 눌러 보는 확인은 `tools/web-checks`의 Playwright가 맡는다. Vitest로 옮길지 지금 방식을 정본으로 할지는 정하지 않았다(docs/lanes/unbuilt-2026-12-25.md '결정이 필요한 것').
-- 단언과 가짜 함수는 Vitest 하나(`expect`, `vi.fn`, `vi.useFakeTimers`)로 쓴다. 원문 ADR-0018의 `@web/test-runner` + mocha + chai + sinon은 쓰지 않는다. 같은 시험 파일을 jsdom과 실제 브라우저에서 같은 러너로 돌리기 때문이다.
-- 지금 있는 것(2026-11-01, openspec 변경 `add-contracts-package`): Vitest 5.0.5를 `packages/contracts`가 처음 쓴다(설정도 그 패키지에 있고, 함께 쓸 패키지가 생기면 `@peaket/config`로 올린다). 뿌리 `pnpm test`가 Turborepo `test` 작업으로 모든 패키지의 시험을 돌린다. 퍼블리싱 화면(ADR-0170)의 목업 시험은 Node 내장 시험 실행기(`node --test`)로 돌고, 그 화면에 데이터를 잇는 단계에서 Vitest로 옮긴다(추천 적용 2026-11-01).
+- **두 러너의 경계(소유자 결정 2026-12-25, ADR-0595)**: 앱(`apps/*`)과 `tools/*`는 `node --test`, `packages/*`(`ds`와 `config`는 `node --test`)와 `services/*`는 Vitest다. 앱에는 React Testing Library, jsdom, Vitest를 들이지 않는다. 누르기와 포커스는 Playwright로 본다.
+- 단언과 가짜 함수는 그 러너의 것을 쓴다(앱은 `node:assert`와 `node:test`의 `mock`, 패키지는 Vitest). 원문 ADR-0018의 `@web/test-runner` + mocha + chai + sinon은 쓰지 않는다.
+- 지금 있는 것(2026-11-01, openspec 변경 `add-contracts-package`): Vitest 5.0.5를 `packages/contracts`가 처음 쓴다(설정도 그 패키지에 있고, 함께 쓸 패키지가 생기면 `@peaket/config`로 올린다). 뿌리 `pnpm test`가 Turborepo `test` 작업으로 모든 패키지의 시험을 돌린다. 퍼블리싱 화면(ADR-0170)의 목업 시험은 Node 내장 시험 실행기(`node --test`)로 돌고, 데이터를 이은 뒤에도 그대로 쓴다(ADR-0595).
 - Vitest 브라우저 모드는 Vitest 4.0(2025-10-22)부터 안정판이다. 공급자는 따로 받는 패키지다. 2026-10-28 레지스트리 판은 vitest 5.0.5, `@vitest/browser-playwright` 5.0.5, `@playwright/test` 1.64.1, axe-core 4.14.0이다.
 - 지금 있는 것(2026-11-04, BUILD_ORDER BAS-170): 토큰 검사 FE-T44·FE-T45는 `pnpm --filter @peaket/ds test`가 돈다(생성물 차이 `tokens:check` 포함). 시각 회귀 FE-T40은 대기실 경량 페이지 셸 네 상태 × 라이트·다크 × Chromium·WebKit(휴대폰 폭 360)부터 찍는다(`tools/web-checks/visual/`, 기준 이미지는 그 폴더의 `__screenshots__/`). 브라우저 검사 도구 `tools/web-checks/`는 뿌리 작업 공간과 따로 둔 작업 공간이다(자기 잠금 파일, `tools/poc/login-compare`와 같은 꼴). Storybook 이야기는 Storybook이 생기는 BAS-180에서, 같은 상태의 React 대기 패널(`QueuePanel`, CMP-015)과 셸은 같은 상태에서 패널 자리를 견준다(2026-11-06 HOT-349, ADR-0220, `tools/web-checks/visual/queue-panel.spec.mjs`). Playwright는 1.64.1이고, 기준 이미지를 찍는 컨테이너는 `mcr.microsoft.com/playwright:v1.64.1-noble`(다이제스트 고정, CI 화면 잡 `ci-web.yml`)이다. 층 순서 검사 FE-T36은 `tools/web-checks/seed-css/`에 있다(앱 다섯을 `PEAKET_POC=seed-css`로 빌드하면 탐침 화면이 함께 묶인다. 결과는 §6.3 PoC 표). 세 검사 모두 화면 잡이 바뀐 범위 `web`에서 돈다(devops §3.1).
 - 지금 있는 것(2026-11-04, BUILD_ORDER BAS-180): `@peaket/ds` Storybook 10.6.5와 `addon-a11y`가 있다. Storybook은 뿌리와 따로 둔 작업 공간 `tools/storybook`(자기 잠금 파일, 사용 통계 전송·새 판 확인 끔)이고, 이야기 71개는 부품 옆 `packages/ds/src/components/*/*.stories.tsx`에 둔다(CMP-001·002·004·006·008~011·017~020·030·040·044, 상태마다 하나). 뿌리에 두면 Storybook이 들여온 Babel 7이 화면 앱의 `next → styled-jsx` 선택 의존성으로 이어져 semver 6.3.1이 앱 의존성에 섞였다(2026-11-04 새 맥락 리뷰). 정적 빌드(`tools/storybook`에서 `pnpm run build`)를 판을 고정한 컨테이너에서 세 검사가 연다. ① FE-T40: 모든 이야기 × 라이트·다크 × Chromium·WebKit 시각 회귀(`tools/web-checks/visual/ds-stories.spec.mjs`, 대기실 셸과 같은 틀·문턱) ② FE-T18: 모든 이야기 × 라이트·다크 axe 검사(WCAG 2.2 AA까지, `tools/web-checks/ds/a11y.spec.mjs`, Storybook 화면의 `addon-a11y`와 같은 axe-core) ③ 부품 동작: 이유 있는 비활성 버튼(d2 §3.6, 누르기·Enter·Space·폼 제출 막기, 설명 잇기, `data-disabled`), 대화상자(초점 가두기·바깥 숨기기·Esc·바깥 누르기·초점 되돌리기·스크롤 잠금), 위험 확인, 탭 화살표, 알림 영역, 입력의 이름·설명을 Chromium·WebKit·Firefox에서 본다(`tools/web-checks/ds/behavior.spec.mjs`). 컨테이너 명령은 `node lib/docker.mjs ds`·`visual`이다. 부품 속을 SEED 동작 부품으로 바꿀 때는 바꾸기 전 구현으로 기준 이미지를 먼저 만들고 바꾼 뒤 같은지 본다(ADR-0192).

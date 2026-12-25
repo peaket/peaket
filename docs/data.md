@@ -55,7 +55,7 @@ PostgreSQL은 연결 하나마다 서버 프로세스 하나를 띄우고 그만
 
 ## 2. ERD (PostgreSQL 주요 엔티티)
 
-ERD는 한 그림에 담으면 mermaid의 그림 글자 수 한도(그림 하나에 50,000자)를 넘어 그려지지 않아서, 업무 묶음별로 여덟 그림으로 나눈다(2026-10-28, docs/planning/03 §5.5, ADR-0138. ⑦은 같은 한도에 닿아 2026-12-04에 ⑦-1·⑦-2로 나눴다, CIFIX-2026-12-04). 표마다 컬럼은 한 그림에만 적는다. 다른 그림에서 컬럼을 적은 표는 이름만 있는 상자로 보인다. 관계선은 '여럿' 쪽 표가 있는 그림에 둔다. 표가 실제로 어느 DB에 있는지는 §1 저장소 지도가 정본이다. 두 표가 §1에서 다른 DB에 있으면 그 관계선은 외래키가 아니라 ID만 담는 연결이다. 선에 '외래키 없음'이 적혀 있지 않아도 같다(2026-11-02 정합 점검, §1 공유 클러스터 행). 관계선에만 나오고 어느 그림에도 칸을 적지 않았던 표 셋의 칸을 이제 아래 그림에 적는다: ④ `webhook_receipt`, ⑤ `ticket_addon`, ⑥ `product_stock`(2026-11-11 소유자 결정 "추천안대로", open-items 101번). ② `price_tier`는 칸을 적었고, `event_seat_price`는 지금 만들지 않아 그림에서 뺐다(추천 적용 2026-11-10, ADR-0260 결정 2). 그림에 없는 표와 보기도 있다: 대체 결제사 전환 상태 `pg_switch`와 회차 지정 사본 `event_pg_config`(payment DB, §1·§4의 3과 '결제사 선택 표', 추천 적용 2026-11-09, BUILD_ORDER PRF-190), 명령 상태 표와 만료 차단 정리 작업이 읽는 읽기 전용 보기 `waf_block_expiry_v`(ops DB, §4의 6, docs/features/control-tower.md §5·§7, ADR-0113·0162), Outbox 표(§4의 7), 멱등 기록 표 `idempotency_record`(아래 '서비스마다 둔 멱등 기록 표'), 예매 제한 보낼 사본 `booking_restriction_dispatch`와 소명 계정 링크 `appeal_account`(ops DB, 아래 '예매 제한 보낼 사본' 글, ADR-0415), 처리 못 한 사건의 보류 표 `held_event`(Kafka를 소비하는 서비스의 DB마다, §4의 15), 계정 병합 대응표 `merged_account`(§4의 9 ②의 기록을 가진 서비스의 DB마다)(2026-11-02 정합 점검).
+ERD는 한 그림에 담으면 mermaid의 그림 글자 수 한도(그림 하나에 50,000자)를 넘어 그려지지 않아서, 업무 묶음별로 여덟 그림으로 나눈다(2026-10-28, docs/planning/03 §5.5, ADR-0138. ⑦은 같은 한도에 닿아 2026-12-04에 ⑦-1·⑦-2로 나눴다, CIFIX-2026-12-04). 표마다 컬럼은 한 그림에만 적는다. 다른 그림에서 컬럼을 적은 표는 이름만 있는 상자로 보인다. 관계선은 '여럿' 쪽 표가 있는 그림에 둔다. 표가 실제로 어느 DB에 있는지는 §1 저장소 지도가 정본이다. 두 표가 §1에서 다른 DB에 있으면 그 관계선은 외래키가 아니라 ID만 담는 연결이다. 선에 '외래키 없음'이 적혀 있지 않아도 같다(2026-11-02 정합 점검, §1 공유 클러스터 행). 관계선에만 나오고 어느 그림에도 칸을 적지 않았던 표 둘의 칸을 이제 아래 그림에 적는다: ④ `webhook_receipt`, ⑥ `product_stock`(2026-11-11 소유자 결정 "추천안대로", open-items 101번. 함께 적었던 ⑤ `ticket_addon`은 만들지 않기로 해 뺐다, ADR-0597). ② `price_tier`는 칸을 적었고, `event_seat_price`는 지금 만들지 않아 그림에서 뺐다(추천 적용 2026-11-10, ADR-0260 결정 2). 그림에 없는 표와 보기도 있다: 대체 결제사 전환 상태 `pg_switch`와 회차 지정 사본 `event_pg_config`(payment DB, §1·§4의 3과 '결제사 선택 표', 추천 적용 2026-11-09, BUILD_ORDER PRF-190), 명령 상태 표와 만료 차단 정리 작업이 읽는 읽기 전용 보기 `waf_block_expiry_v`(ops DB, §4의 6, docs/features/control-tower.md §5·§7, ADR-0113·0162), Outbox 표(§4의 7), 멱등 기록 표 `idempotency_record`(아래 '서비스마다 둔 멱등 기록 표'), 예매 제한 보낼 사본 `booking_restriction_dispatch`와 소명 계정 링크 `appeal_account`(ops DB, 아래 '예매 제한 보낼 사본' 글, ADR-0415), 처리 못 한 사건의 보류 표 `held_event`(Kafka를 소비하는 서비스의 DB마다, §4의 15), 계정 병합 대응표 `merged_account`(§4의 9 ②의 기록을 가진 서비스의 DB마다)(2026-11-02 정합 점검).
 
 **① 계정과 관리 계정**
 
@@ -861,8 +861,6 @@ erDiagram
     event ||--|| event_sale : "회차 판매 상태(purchase, ADR-0122)"
     purchase_order ||--o{ compensation : "배상(주최 측 귀책·공연 내용 변경)"
     event_cancellation_request ||--o{ order_cancellation : "일괄 환불 취소(ADR-0086)"
-    event_cancellation_request ||--o{ event_cancellation_approval : "판정자 외 승인(ADR-0086)"
-    event_cancellation_request ||--o{ event_refund_pg_part : "일괄 환불의 결제사 몫(기술 검토 중간-045)"
     event_cancellation_request ||--o{ event_refund_item : "BAT-425 첫 몫의 티켓별 취소 ID·상태(2026-11-14, R-558)"
     fraud_cancellation_request ||--o{ fraud_cancellation_ticket : "부정 예매 운영자 취소의 표별 결과(추천 적용 2026-11-16, GAT-080)"
     fraud_cancellation_ticket ||--o| order_cancellation : "받은 표의 취소(사유 FRAUD)"
@@ -1139,18 +1137,8 @@ erDiagram
         timestamptz onsale_deferred_since "온세일 윈도우 미룸을 시작한 시각. 이어진 창 동안 70분 상한을 여기서 센다(추천 적용 2026-12-03, ADR-0404, purchase 0047)"
         timestamptz onsale_deferred_until "새 묶음을 다시 볼 시각 = min(이어진 창 끝, 시작 + 70분). onsale_deferred_since와 함께 있거나 함께 빈다"
     }
-    event_refund_pg_part {
-        uuid request_id PK "회차 취소 요청. 이 표는 아직 만들지 않음(2026-12-25 확인, unbuilt-2026-12-25 U-02). 지금 진행은 event_cancellation_request.progress와 event_refund_item으로 센다"
-        text pg PK "TOSS|PORTONE|SIMULATOR. 일괄 환불 작업의 결제사 몫(추천 적용 2026-10-28, 기술 검토 중간-045)"
-        text state "RUNNING|PAUSED|COMPLETED"
-        text pause_reason "AUTO_FAILURE_RATE|AUTO_CONSECUTIVE_FAILURES|AUTO_CIRCUIT_OPEN|AUTO_REJECT_RATE|MANUAL. PAUSED일 때만"
-        uuid paused_by "수동 일시정지한 commander(자동이면 NULL)"
-        timestamptz paused_at "다시 알림(1시간 [가정]마다)의 기준"
-        uuid resumed_by
-        text reason "정지·재개 사유(감사 로그와 같은 값)"
-    }
     event_refund_item {
-        uuid request_id PK "BAT-425 첫 몫(2026-11-14, R-558). event_refund_pg_part의 결제사 몫 진행률은 아직 event_cancellation_request.progress JSONB로 센다"
+        uuid request_id PK "BAT-425 첫 몫(2026-11-14, R-558). 결제사별 진행과 멈춤은 event_cancellation_request.progress JSONB로 센다(ADR-0597)"
         uuid ticket_id PK
         uuid order_id
         uuid cancellation_id "같은 요청·티켓이면 같은 결정적 UUID. 결제사 멱등키 cancel-{cancellation_id}"
@@ -1198,12 +1186,6 @@ erDiagram
         text section_id "구역 ID(주문 사건 items의 sectionId, ADR-0150, 추천 적용 2026-11-05, BUILD_ORDER PRF-160)"
         int unit_price "주문 때 가격 스냅샷, 티켓 단위 환급 계산의 기준"
         uuid ticket_id "발권 뒤 채움, ticket DB라 외래 키 없음"
-    }
-    event_cancellation_approval {
-        uuid request_id PK "아직 만들지 않음(2026-12-25 확인, unbuilt-2026-12-25 U-03). 지금은 ops DB의 event_cancellation_request.judged_by·approved_by와 앱 검사가 대신한다"
-        uuid approver_id PK
-        uuid judged_by "판정자. CHECK (approver_id <> judged_by)"
-        timestamptz approved_at
     }
 ```
 
@@ -1715,7 +1697,6 @@ erDiagram
     ticket ||--o{ gate_flag : "이상 표시"
     ticket ||--o{ booth_authorization : "부스 재발급 허용"
     device_key ||--o| device_key_notice : "입장 키 알림(ADR-0363)"
-    ticket ||--o{ ticket_addon : ""
     event ||--|| scanner_seq : "회차별 변경 일련번호 카운터(ADR-0086)"
     event ||--o| scanner_event_policy : "스캐너 변경분용 입장 정책 사본(추천 적용 2026-11-23, F-05-4)"
     gate_flag ||--o{ gate_flag_scan : "이상 표시에 든 스캔(ADR-0086)"
@@ -1746,14 +1727,6 @@ erDiagram
         timestamptz entry_opens_at "입장 시작(소유권 동결의 시작). 연기하면 같은 만큼 옮긴다. 모르면 빈 값이고 공연 시작 24시간 전으로 본다"
         timestamptz postponed_at "연기로 시작을 옮긴 때. core-svc 사본이 바뀐 시작을 따라오면 비운다. 값이 있는 동안은 사본의 옛 시작으로 덮지 않고 입장 기록도 마감하지 않는다"
         timestamptz checked_at "core-svc에 마지막으로 물은 때. 다시 물을 차례를 정한다"
-    }
-    ticket_addon {
-        uuid id PK "아직 만들지 않음(2026-12-25 확인, unbuilt-2026-12-25 U-04). 지금은 core merch_order_item.linked_ticket_id가 이용권과 티켓을 잇는다(ADR-0301)"
-        uuid ticket_id FK
-        uuid product_id "core 논리 DB의 product(ADR-0101). 외래키 없음"
-        uuid merch_order_item_id "core 논리 DB의 주문 항목. 외래키 없음"
-        text status "ISSUED|CANCELLED"
-        timestamptz created_at "NOT NULL DEFAULT now()"
     }
     transfer_offer {
         uuid id PK
@@ -3437,6 +3410,7 @@ erDiagram
 
 이 셋이 위 규칙의 요청 지문 비교(같은 키에 다른 본문이면 422)까지 모두 지키는지는 이 확인에서 보지 않았다(docs/lanes/unbuilt-2026-12-25.md U-05).
 
+- **지울 행을 고르는 기준(소유자 결정 2026-12-25, ADR-0598)**: 5년은 그 거래에서 마지막으로 일어난 일(결제, 취소, 환급, 배송, 반품)부터 센다. 아래 ID 범위는 후보를 좁히는 데만 쓰고, 그때가 지났는지 다시 본다. 이 지우기는 아직 만들지 않았다(docs/lanes/unbuilt-2026-12-25.md U-18).
 - 보존 기한이 지난 행은 정비 잡이 정비 시간(04:00~06:00)에 ID 순으로 1만 건 [가정]씩 나눠 지운다. ID가 시간순(서버가 만든 UUIDv7)이라 `id < <기한 경계>` 범위로 기본 키를 탄다.
 - 한 묶음은 한 트랜잭션이다. 자식 행을 먼저, 부모 행을 나중에 지운다. 외래 키에는 연쇄 삭제를 걸지 않는다. 묶음 사이에 0.5초 [가정] 쉰다.
 - 읽기 복제본 지연이 1초 [가정]를 넘거나 쓰기 인스턴스 CPU가 경보 기준을 넘으면 그날 밤은 멈추고 다음 정비 시간에 이어 한다. 그달 몫을 정비 시간 안에 다 못 지우면 SEV3(`kind` hygiene), 보존 기한 뒤 5일 [가정] 안에 못 지우면 SEV2(`kind` legal)다.
@@ -3492,7 +3466,7 @@ erDiagram
 - **금액 칸 자료형(추천 적용 2026-10-28, 기술 검토 높음-20)**: 금액은 모두 원 단위 정수다. 결제 한 건에 딸린 금액(주문·결제·결제 취소 금액, 주문 취소의 환급, 배상, 상품·좌석 가격)은 `int`(약 21억 4,748만 원까지)로 둔다. 여러 건을 모은 금액(정산서 항목, 수기 조정, 지급 묶음 합계, 지급 건, 미수금, 결제사 잔액)과 그런 금액을 담는 승인 업무 금액(`approval_request.amount`)은 `bigint`로 둔다. 큰 공연 하나의 정산서만으로도 `int`를 넘기 때문이다(25억 원 정산서, docs/features/settlement.md J-T4). openapi는 `bigint` 칸에 `format: int64`를 붙인다. 앱은 `bigint` 칸을 Drizzle `mode: 'number'`로 받는다. JavaScript 숫자는 2^53 − 1(약 9,007조)까지 정확하고, Drizzle 문서도 2^31을 넘고 2^53보다 작은 값에 이 방식을 권한다(2026-10-28 확인). 금액에는 값을 32비트로 자르는 비트 연산을 쓰지 않는다.
 - **종류별 필수 칸(상속관계)**: 한 표에 여러 종류를 담는 표는 종류마다 필수 칸을 검사한다. 예: `CHECK ((kind = 'TEMPLATE') = (template_code IS NOT NULL))`, `CHECK (kind <> 'LAYOUT' OR promoter_id IS NOT NULL)`(`venue`), `CHECK ((kind = 'EVENT') = (event_id IS NOT NULL))`(`settlement_statement`), `CHECK ((role IN ('partner_admin','partner_member')) = (promoter_id IS NOT NULL))`(`admin_account`).
 - **다형 참조의 중복 막기**: `cs_case`에 `UNIQUE (kind, target_ref) WHERE status <> 'RESOLVED'`를 건다(처음에는 `CONTENT_REPORT`·`RIGHTS_REQUEST`·`PORTONE_LEDGER_MISMATCH` 세 종류에만 걸었고, ops-svc 첫 마이그레이션이 모든 종류로 건 것을 2026-11-23에 정본으로 삼았다. 사건이 다시 오는 것은 `cs_case_request(event_key)`로 따로 막는다, 추천 적용 2026-11-23, ADR-0364 결정 4). ops-svc는 신고 이벤트를 `INSERT … ON CONFLICT DO NOTHING`으로 받아, 같은 후기의 신고가 건 둘로 생기지 않는다. 포트원 원장 불일치도 같은 방식이라 30분마다 대사해도 같은 이체·파트너의 건이 하나다(추천 적용 2026-10-28, ADR-0108). 다른 논리 DB를 가리키는 ID(`review.basis_order_id`, `content_report.case_id`, `inquiry.case_id`, `cs_case.target_ref`)는 하루 한 번 고아 행(가리키는 대상이 없는 행) 수를 세어 지표로 낸다.
-- **승인자는 자식 표**: 2인 승인의 '같은 사람 두 번 금지·요청자 본인 금지'(§5)를 DB가 지키도록, 승인을 JSON 배열 대신 자식 표(`approval_vote`·`command_approval`·`event_cancellation_approval`. 마지막 표는 아직 만들지 않았다. 지금 회차 취소는 ops DB의 요청 행에 판정자와 승인자를 한 칸씩 두고 앱이 서로 다른 사람인지 본다, docs/lanes/unbuilt-2026-12-25.md U-03)에 두고 `UNIQUE (요청 ID, 승인자)`와 요청자(판정자)와 다른지 검사하는 CHECK를 건다. 운영 명령은 기록의 사람 칸이 가명 참조라, 이 검사를 대응 표 `command_actor`의 `UNIQUE (command_id, admin_account_id)`가 한다(추천 적용 2026-10-29, ADR-0149). 이상 표시에 든 스캔 기록도 자식 표 `gate_flag_scan`에 둔다.
+- **승인자는 자식 표**: 2인 승인의 '같은 사람 두 번 금지·요청자 본인 금지'(§5)를 DB가 지키도록, 승인을 JSON 배열 대신 자식 표(`approval_vote`·`command_approval`)에 두고 `UNIQUE (요청 ID, 승인자)`와 요청자(판정자)와 다른지 검사하는 CHECK를 건다. 운영 명령은 기록의 사람 칸이 가명 참조라, 이 검사를 대응 표 `command_actor`의 `UNIQUE (command_id, admin_account_id)`가 한다(추천 적용 2026-10-29, ADR-0149). 이상 표시에 든 스캔 기록도 자식 표 `gate_flag_scan`에 둔다. **회차 취소는 표를 두지 않는다**(ADR-0597 결정 3): 승인자가 한 명이라 ops `event_cancellation_request` 행의 `judged_by`와 `approved_by`가 다르다는 CHECK로 지킨다. 이 CHECK는 아직 없고 지금은 앱만 막는다(docs/lanes/unbuilt-2026-12-25.md U-03).
 - **표시·광고 기록 6개월**(전자상거래법 시행령 제6조 제1항 제1호, 2026-12-24): 공연 표시의 기록은 아래 `production_revision`에 남기기로 했다. **이 표는 아직 만들지 않았다**(2026-12-25 확인). 지금은 `production`이 마지막 값만 갖고 있어, 고치기 전의 표시를 6개월 동안 보여 줄 수 없다. 실제 판매를 시작하기 전에 만든다(docs/lanes/unbuilt-2026-12-25.md U-01). 지우는 잡을 만들 때는 6개월보다 짧게 두지 않는다. 상품 표시의 판본도 남기지 않는다. 둘 다 출시 전 필수다(docs/review/pre-release-checklist.md).
 - **판본 이력**: 판매 승인한 공연의 승인 판본은 `production_revision`(회차 단위 `event_revision`에서 공연 단위로 바꿈, ADR-0093. 아직 만들지 않음), 파트너 계약 조건(수수료율)은 `promoter_contract`(유효 기간이 겹치지 않게 기간 키 `UNIQUE (promoter_id, valid_during WITHOUT OVERLAPS)`, `btree_gist` 확장 필요), 판매자 정보 변경 요청은 `seller_profile_change`에 남긴다. 지금 값은 `production`·`event`·`promoter`에 있다.
 - **계정 병합 사슬**: 병합할 때 흡수 계정을 가리키던 계정도 새 대표 계정을 가리키게 고쳐, `merged_into_account_id`가 한 단계만 이어지게 한다.
@@ -3747,7 +3721,7 @@ erDiagram
 
 **세션·캐시 클러스터의 키 이름(소유자 결정 2026-11-11, open-items 101번)**: 이 클러스터에 두는 키의 이름을 적는다. `id:sess:{sid}`(identity 사용자 세션), `rl:{scope}:{key}`(전역 레이트 리밋 카운터, Envoy Gateway 전역 레이트 리밋 서비스. 키는 레이트 리밋 서비스가 만드는 꼴(도메인·서술자 키와 값·창 시작 시각을 `_`로 이음) 앞에 접두사 `rl:`을 붙인 것이고 수명은 그 창의 길이다, 추천 적용 2026-11-16, BUILD_ORDER HOT-410), `catalog:v:{key}`(catalog 읽기 모델 캐시), `web:isr:{key}`·`web:data:{key}`·`web:{tag}:{태그 이름}`(웹 앱 서버의 ISR·데이터 캐시와 태그 무효화 시각. 앞의 `{tag}`는 글자 그대로 쓰는 클러스터 해시 태그이고, 꼴과 수명은 docs/frontend.md §5.18 '공유 캐시 처리기 세부'. 처음 적은 `web:isr:{tag}`를 추천 적용 2026-11-16 BAT-170에서 이렇게 나눴다), `shop:{product:P}:stock`(굿즈 재고 차감 카운터), `rl:tenant:{tenantId}`(서비스 층 파트너 테넌트 한도 카운터. 첫 요청에 60초 수명을 걸고 그 창 안에서 세며, 게이트웨이의 `rl:{scope}:{key}`와 같은 접두사를 쓰지만 이 키는 파트너 API를 받는 모든 서비스·파드가 함께 쓴다. ops-svc·payment-svc는 `PEAKET_TENANT_REDIS_URL`이 가리키는 세션·캐시 클러스터를 쓰고 core·ticket·identity는 기존 세션·캐시 Redis 주소를 쓰며, ops-svc·payment-svc의 재인증 Redis와 분리한다, 추천 적용 2026-11-20, BAT-173, 리뷰 RV-01)이다. 수명은 아래 표의 등급과 '모든 키에 TTL' 규칙을 따르고, 정확한 접두사·칸은 그 키를 쓰는 서비스 구현에서 확정한다.
 
-**좌석·대기열 키 수명(소유자 결정 2026-11-11, open-items 103번)**: `bitmap`·`expiry`·`quota`·`ctl`은 회차 종료 + 1일, `hold`는 만료까지, `secver`는 TTL 없음, `s:jti`는 토큰 만료, `s:session`은 세션 종료 + 1일이다. 지금 키 표와 구현은 `bitmap`·`hold`·`expiry`에 판매 종료 + 1일 안전망을 쓰고, `secver`는 회차 키와 같은 TTL, `s:session`은 처음 `exp` + 60초를 쓴다. 구현 직전에 이 세 값(`hold`·`secver`·`s:session`)을 결정값과 맞출지 안전망을 함께 둘지 한 번 더 확인한다. **2026-12-25 확인: 구현이 끝났지만 이 물음은 정해지지 않았다.** 지금 코드는 이 문단의 '지금 키 표와 구현' 값이다(소유자 결정 대기, docs/lanes/unbuilt-2026-12-25.md '결정이 필요한 것').
+**좌석·대기열 키 수명(소유자 결정 2026-12-25, ADR-0596. 2026-11-11 결정을 바꿨다)**: `bitmap`·`expiry`·`quota`·`fence`·`secver`·`epoch`·`stream`은 판매 종료 + 1일 [가정]이다. `hold`는 만료되면 만료 작업이 지우고, 남더라도 판매 종료 + 1일에 사라진다. `s:session`은 세션을 열 때 받은 입장 토큰의 `exp` + 60초 [가정], `s:jti`는 다시 받을 수 있는 가장 늦은 토큰의 `exp` + 60초 [가정]이다. `ctl`은 처음 쓴 때부터 30일이고, 사라져도 2초마다 원본에서 다시 쓴다. 나머지는 위 키 표를 따른다.
 
 | 키 묶음 | 등급 | 지워지거나 장애 조치로 잃으면 | 마지막을 지키는 것 | 메모리가 차서 쓰기가 실패하면 |
 | --- | --- | --- | --- | --- |
@@ -4134,7 +4108,7 @@ erDiagram
 | MFA TOTP 시드 | AES-256-GCM 기반 AWS KMS 봉투 암호화를 쓴다(인증 때 복호화 필요). 서울 KMS가 응답하지 않으면 도쿄의 다중 리전 복제 키로 복호한다(추천 적용 2026-10-28, ADR-0102) | MFA 등록을 해제하거나 계정을 삭제하면 바로 파기 |
 | 세션 토큰, 리프레시 토큰 | 데이터베이스에는 원문 저장을 금지하고 SHA-256 단방향 해시값만 저장한다(원문은 HttpOnly 세큐어 쿠키로 단말에 보관) | 세션을 끝내면 토큰 해시(`refresh_hash`·`prev_refresh_hash`·`refresh_token_hash`)를 같은 트랜잭션에서 바로 삭제하고, `session` 행은 `terminated_at` 뒤 90일 [가정] 보존한다(소유자 결정 2026-11-11, open-items 101번) |
 | 본인확인 연계정보 (CI) | 연계정보(본인확인 기관이 주는, 사람마다 하나인 연계 식별값)는 AWS KMS HMAC 키로 만든 HMAC-SHA256 해시값과 키 버전으로 저장한다(본인확인 때 보존 중인 모든 키 버전으로 중복 조회). pid는 별도 KMS HMAC 키로 본인확인 때 한 번 계산해 키 버전과 함께 저장한다. 발급하는 JWT(서명된 정보 묶음 형식의 토큰) 액세스 토큰에는 이 pid만 넣는다(ADR-0050) | 회원이 탈퇴하면 바로 영구 파기한다(재가입 자체를 막으려는 보관은 하지 않는다, POL-033). 예외는 부정 예매 소명 요청이나 이용 제한 중에 탈퇴한 사람의 CI HMAC 하나다. 이 값은 `restricted_ci_hold`에 남기고, 제한이 걸리면 제한 끝까지(1년 [가정]을 넘지 않는다), 걸리지 않으면 그 회차 공연일 + 30일 [가정]에 지운다(아래 '이용 제한(부정 예매) 중 탈퇴한 사람의 CI HMAC' 행, 2026-11-01 정합 점검, ADR-0171 결정 5). 단, 본인인증 수집 출처·일시·목적·대상자 메타데이터는 1년 이상 보존한다 |
-| 일반 개인정보 (성명, 전화번호, 이메일, 배송지 주소 등 P2 등급) | 스토리지 레벨 AWS KMS 암호화(EBS/RDS KMS 암호화)를 쓴다. 애플리케이션 로그를 남길 때는 pino redact로 마스킹을 강제한다 | 주문·결제 기록은 전자상거래법에 따라 5년, 소비자 불만 및 분쟁 해결 기록은 3년 보존한다. 회원이 탈퇴하면 그 기록의 개인 식별 칸을 서비스 DB마다 둔 보존 전용 스키마로 옮겨 분리해 보관하고(아래 '탈퇴 회원 거래 기록의 보존 전용 스키마', 표준 개인정보 보호지침 제11조의 '물리적 또는 기술적 방법'), 법정 시한이 되면 영구 파기한다 |
+| 일반 개인정보 (성명, 전화번호, 이메일, 배송지 주소 등 P2 등급) | 스토리지 레벨 AWS KMS 암호화(EBS/RDS KMS 암호화)를 쓴다. 애플리케이션 로그를 남길 때는 pino redact로 마스킹을 강제한다 | 주문·결제 기록은 전자상거래법에 따라 5년, 소비자 불만 및 분쟁 해결 기록은 3년 보존한다. 5년은 그 거래에서 마지막으로 일어난 일부터 센다(ADR-0598). 회원이 탈퇴하면 그 기록의 개인 식별 칸을 서비스 DB마다 둔 보존 전용 스키마로 옮겨 분리해 보관하고(아래 '탈퇴 회원 거래 기록의 보존 전용 스키마', 표준 개인정보 보호지침 제11조의 '물리적 또는 기술적 방법'), 법정 시한이 되면 영구 파기한다 |
 | 시스템 접속기록 (접속 일시, 접속 IP 주소, 단말기 정보) | 전용 접속기록 저장소에 스토리지 암호화를 쓴다. 표 이름은 `access_log`다(소유자 결정 2026-11-11, open-items 101번). 하루 단위 해시 앵커(그날 접속기록 파일 목록과 SHA-256을 감사 앵커 버킷 S3 Object Lock에 남긴다)로 변조를 찾는다(추천 적용 2026-10-20, ADR-0073). 표는 ClickHouse ReplicatedMergeTree, `PARTITION BY toYYYYMMDD(ts)`(일 해시 앵커·3개월 보존과 맞아 파티션 약 92개), `ORDER BY (ts)`, 원문 IP 조회용 bloom filter 건너뛰기 색인 [가정, 4.1.4]이고, 쓰기는 에이전트 수집기의 clickhouse 내보내기이고, 원천은 게이트웨이 접근 로그와 identity-svc의 접속기록 줄(로그인·재인증·로그아웃·토큰 갱신) 둘이다(ADR-0076 결정 7, ADR-0077 결정 8, ADR-0089). 관리 계정의 줄은 ops-svc가 매일 감사 저장소로 옮겨 최소 2년 둔다. 이 읽기는 행 정책(행마다 보이는 조건을 거는 기능)으로 관리 계정 줄만 보이는 전용 사용자로 한다(docs/features/control-tower.md §7). 들어오는 길은 '잃지 않는 갈래'(읽은 위치 저장, 디스크 큐, 끝없는 재시도, 원천 건수 대조)이고, identity-svc 줄에는 파드별 일련번호 `seq`를 싣는다(docs/observability.md §7). 하루 파티션마다 Parquet 사본을 접속기록 사본 버킷(S3 Object Lock 준수 모드)에 내보내, 7일 백업이 덮지 못하는 3개월 안의 날짜를 되살린다(RB-38). 이 DB에는 넣는 사용자와 읽는 사용자만 두고, 지우기·표 바꾸기는 마이그레이션 역할만 한다(추천 적용 2026-10-28, 기술 검토 높음-21). 사용자는 넣는 `al_ingest`(INSERT만), 관리 계정 줄 읽기 `al_admin_reader`(행 정책), 수사 대응 읽기 `al_investigation`(개인 계정, POL-025)이다 [가정](docs/security/secrets-and-keys.md, 추천 적용 2026-10-29, ADR-0146 결정 6). 승인된 수사기관 자료 요청을 시스템이 뽑을 때는 추출 전용 서비스 자격 `al_authority_reader`(ops-svc 추출 어댑터만, `access_log`의 네 칸 `ts`·`client_ip`·`user_agent`·`account_id` SELECT만)를 쓴다(소유자 결정 2026-12-05, [ADR-0430](adr/0430-authority-data-extraction-sources.md), docs/features/control-tower.md §9 '자료 추출·제출 승인') | 최소 3개월 보존 (통신비밀보호법 시행령 §41②2호 준용, 전기통신사업자 간주 POL-025). 하루 사본은 그 날짜의 3개월 보존이 끝난 뒤 7일 [가정]까지 두고 수명 주기 규칙으로 지운다 |
 | 보안 사고·신고·통지 기록, 접속기록 점검 기록 (`security_incident`, `incident_filing`, `access_review`, `access_finding`, `access_finding_evidence`, `access_review_run`) | ops-svc 감사 저장소, 스토리지 암호화와 WORM 사본 | 관리 계정 접속기록과 같이 2년 이상 보존한다 [가정, docs/security/internal-management-plan.md §4.5가 받아 쓴다]. 매일 이상 탐지 규칙과 시작값은 같은 계획 §4.2다(추천 적용 2026-10-30). 개인정보 원문은 넣지 않고 대상 수와 요약만 남긴다(ADR-0049) |
 | 사용자 행동 신호 원시 데이터 | ClickHouse 시계열 테이블에 TTL 적용 | 수집 후 30일이 지나면 자동 파기한다. S3 장기 보존 영역에는 식별자가 없는 비식별 집계 데이터만 옮긴다. 집계는 `close-runner`가 회차 마감 뒤 하루 1회 조회·홀드·구매 수와 구역·시간대만 세어 Parquet로 `s3://peaket-analytics/behavior-aggregate/dt=YYYY-MM-DD/`에 쓰고 1년 보존한다(소유자 결정 2026-11-11, open-items 96번) |
@@ -4206,7 +4180,7 @@ erDiagram
 - **구현(2026-12-25, FEAT-retention-jobs, ADR-0555)**: purchase 0053과 core 0103이 `retention.order_buyer`·`merch_order_recipient`·`appeal_body`를 만든다. core 0114가 `retention.inquiry_text`(제목, 팬이 쓴 글의 목록)를 만든다. 옮긴 문의의 원래 자리에는 '분리 보관한 문의'라는 정해 둔 글만 남고 답변과 처리 이력은 그대로 둔다.
   - 옮기기: 탈퇴를 마친 계정을 `retention.withdrawn_account`에 적고, 정비 일 `order-buyer-separate`·`withdrawal-separate`가 날마다 그 계정의 끝난 주문, 결정된 소명, 닫힌 문의를 옮긴다. 결제·환불·배상·반품·분쟁이 끝나지 않은 주문, 판매자가 배송지를 볼 수 있는 주문(배송 완료 뒤 3개월, ADR-0531), 결정을 기다리는 소명, 열린 문의는 끝난 뒤 옮긴다.
   - 파기: 정비 일 `order-buyer-retention`·`merch-recipient-retention`·`appeal-body-retention`이 정비 시간에 1,000건 [가정]씩 지운다. 탈퇴하지 않은 회원의 원래 칸도 같은 기한에 비운다. 주문·소명 행은 남는다. 문의는 `inquiry-retention`이 행을 지울 때 옮긴 글도 함께 지워진다.
-  - 기한을 세는 때: 예매자 정보는 주문과 마지막 상태 변화 가운데 늦은 때 + 달력 5년, 굿즈 수령인은 주문·배송·수령·반품·환급 가운데 가장 늦은 때 + 달력 5년, 소명 본문은 결정한 때 + 달력 3년이다(UTC). 취소와 배송의 기록도 5년을 채우게 하려는 것이다.
+  - 기한을 세는 때(소유자 결정 2026-12-25, ADR-0598): 예매자 정보는 주문과 마지막 상태 변화 가운데 늦은 때 + 달력 5년, 굿즈 수령인은 주문·배송·수령·반품·환급 가운데 가장 늦은 때 + 달력 5년, 소명 본문은 결정한 때 + 달력 3년이다(UTC). 취소와 배송의 기록도 5년을 채우게 하려는 것이다.
   - 지우지 않는 것: 위의 끝나지 않은 주문, 상품 정산서에 들지 않은 굿즈 항목, 같은 대상의 소명이 진행 중인 소명, 보전 표시(`retention.order_hold`·`record_hold`, 문의는 `inquiry.retention_hold`, 사유 `DISPUTE`·`INVESTIGATION`)가 있는 행이다. 표시를 거는 화면은 아직 없다.
 - 서비스 역할(앱의 DB 사용자)은 이 스키마에 옮긴 내용을 읽지 못한다. 탈퇴 때 넣고 기한 뒤 지우는 데 드는 원래 행의 ID와 지울 시각만 읽는다(추천 적용 2026-12-14). 읽는 역할은 DB마다 하나(`<서비스>_retention_reader` [가정])이고, 분쟁·소비자 불만 처리와 수사기관 요청(POL-025) 때 사유를 적고 쓴다. 그 접근은 내부 관리계획 §4의 접속기록 점검 대상이다.
 - 예외 하나(소유자 결정 2026-12-05, [ADR-0430](adr/0430-authority-data-extraction-sources.md)): purchase-svc의 수사기관 자료 추출 서버(`AuthorityDataService`, docs/features/control-tower.md §9 '자료 추출·제출 승인')만 서비스 안에서 보존 읽기 역할로 `retention.order_buyer`를 읽어, 탈퇴 회원의 예매자 이름·전화도 낸다. 사유는 자료 요청 ID이고, 그 읽기도 접속기록 점검 대상이다. 2026-12-25부터 예매자 칸을 읽는 트랜잭션만 `purchase_retention_reader`로 바꿔(`SET LOCAL ROLE`) 주문 표와 보존 표를 이어 읽는다.
