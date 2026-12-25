@@ -1,7 +1,7 @@
 # ADR-0565: 승인 금액이 주문과 다른 결제는 두 번 확인한 뒤 한 번만 자동으로 취소한다
 
 - **상태**: 채택(2026-12-25, 소유자 결정 D25-9)
-- **관련**: [ADR-0029](0029-multi-pg-architecture.md), [docs/features/payment.md](../features/payment.md) §2 '금액이 다른 결제의 자동 취소'·§4.2 10번, docs/lanes/unbuilt-2026-12-25.md U-08
+- **관련**: [ADR-0029](0029-pg-adapter-toss-default-portone-compatible.md), [docs/features/payment.md](../features/payment.md) §2 '금액이 다른 결제의 자동 취소'·§4.2 10번, docs/lanes/unbuilt-2026-12-25.md U-08
 - **관련 ID**: FR-041, 시험 P-T83
 
 말 풀이: '멱등키'는 같은 요청을 여러 번 보내도 한 번만 처리하게 하는 표다. '결과 모름'은 결제사의 답을 아직 믿을 수 없어 확정하지 않은 결제다.
