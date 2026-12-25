@@ -6,8 +6,8 @@
 // peaket-webpack-<원격> 정책은 만들지 않는다, 이름은 목록에 둔다, frontend §5.14.1 '붙인 곳', ADR-0361 결정 2·3) 그 꼴로 바꿨다.
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
-import { PAGE_HEADERS, REPORTING_ENDPOINTS, staticAppHeaders } from '../../../packages/config/headers/security-headers.mjs';
-import { signInConsole } from '../lib/console-session.mjs';
+import { consoleLoginHeaders, PAGE_HEADERS, REPORTING_ENDPOINTS, staticAppHeaders } from '../../../packages/config/headers/security-headers.mjs';
+import { SESSION, signInConsole } from '../lib/console-session.mjs';
 import { HOST } from '../seed-css/apps.mjs';
 import { CONSOLE_PORT } from '../playwright.console-csp.config.mjs';
 
@@ -61,16 +61,20 @@ async function track(page) {
 const directives = (csp) => Object.fromEntries(csp.split(';').map((d) => d.trim()).filter(Boolean).map((d) => [d.split(/\s+/)[0], d.split(/\s+/).slice(1)]));
 
 test('F-03-1 T11 [ASVS v5.0.0-3.4.3][ASVS v5.0.0-3.4.5][ASVS v5.0.0-3.4.6][ASVS v5.0.0-3.4.7][ASVS v5.0.0-3.4.8][ASVS v5.0.0-3.7.1] 관제 미리보기 서버의 화면·원격 진입 파일 응답 헤더가 staticAppHeaders(console)와 같고 정본 묶음 C 값이다', async ({ request }) => {
-  const want = staticAppHeaders('console');
   expect(REMOTE_ENTRIES).toHaveLength(2);
   for (const path of ['/login', '/dashboard', '/commands', `/investigations/${UUID}`, ...REMOTE_ENTRIES]) {
-    const res = await request.get(`${BASE}${path}`);
+    // 로그인하지 않으면 보호 화면이 /login으로 넘어가 로그인 문서의 헤더를 보게 된다. 세션 쿠키를 싣고 넘김 없이 읽는다
+    const res = await request.get(`${BASE}${path}`, { headers: { cookie: SESSION }, maxRedirects: 0 });
     expect(res.status(), path).toBe(200);
     const h = res.headers();
+    // 사람 확인 도구의 출처는 로그인 문서에만 연다(ADR-0590)
+    const want = path === '/login' ? consoleLoginHeaders() : staticAppHeaders('console');
     for (const [k, v] of Object.entries(want)) expect(h[k.toLowerCase()], `${path} ${k}`).toBe(v);
     // 정본 글 상자 값(코드 값과 따로 본다)
     const d = directives(h['content-security-policy']);
     expect(d['default-src'], path).toEqual(["'none'"]);
+    expect(d['script-src'], path).toEqual(path === '/login' ? ["'self'", 'https://challenges.cloudflare.com'] : ["'self'"]);
+    expect(d['frame-src'], path).toEqual(path === '/login' ? ['https://challenges.cloudflare.com'] : undefined);
     expect(d['object-src'], path).toEqual(["'none'"]);
     expect(d['base-uri'], path).toEqual(["'none'"]);
     expect(d['frame-ancestors'], path).toEqual(["'none'"]);

@@ -5,7 +5,7 @@ import { sendCookieWithDocuments } from './session-cookie.mjs';
 const OPS_API = 'https://ops-api.peaket.example';
 
 /** 미리보기 서버의 화면 문 앞(scripts/access-gate.mjs)이 보는 쿠키. 이 검사는 값을 확인하는 서버를 두지 않아 있기만 하면 된다 */
-const SESSION = '__Host-peaket_ops_at=web-checks';
+export const SESSION = '__Host-peaket_ops_at=web-checks';
 
 export async function signInConsole(page) {
   await sendCookieWithDocuments(page, undefined, SESSION);

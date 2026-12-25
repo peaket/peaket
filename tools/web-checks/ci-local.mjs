@@ -22,6 +22,8 @@ export const BUILDS = {
   'console-host': [ROOT, 'pnpm --filter @peaket/console-host build'],
   'rich-text': [HERE, 'node rich-text/build.mjs'],
   'queue-room': [HERE, 'node queue-room/build.mjs'],
+  // 위는 화면 검사용이고, 이것은 크기·예산 검사가 읽는 운영 빌드(dist)다
+  'queue-room-dist': [ROOT, 'pnpm --filter @peaket/queue-room build'],
   'seatmap-demo': [ROOT, 'pnpm --filter @peaket/seatmap demo:build'],
   storybook: [path.join(ROOT, 'tools/storybook'), 'pnpm run build'],
 };
