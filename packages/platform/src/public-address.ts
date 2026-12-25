@@ -24,6 +24,13 @@ export function publicHostFromEnv(env: Env, name: string, fallback: string): str
   return raw || fallback;
 }
 
+/** 끝의 /를 모두 뗀다. 정규식(/\/+$/)은 /가 길게 이어진 글에서 제곱으로 느려져 쓰지 않는다 */
+function withoutTrailingSlashes(address: string): string {
+  let end = address.length;
+  while (end > 0 && address[end - 1] === '/') end -= 1;
+  return address.slice(0, end);
+}
+
 /**
  * 바깥에 보이는 주소 하나. 끝의 /는 뗀다. 쿼리·조각·사용자 정보는 어느 환경에서도 받지 않고, path: true가 아니면 경로도 받지 않는다.
  * local·ci·demo·시험은 빈 값이면 fallback이고 http도 받는다
@@ -33,7 +40,7 @@ export function publicAddressFromEnv(env: Env, name: string, fallback: string, o
   const raw = env[name]?.trim();
   if (!raw) {
     if (strict) throw new PlatformConfigError(`${name}이 없다(staging·prod는 고객이 여는 실제 주소를 넣어야 한다. 없으면 열리지 않는 링크가 나간다)`);
-    return fallback.replace(/\/+$/, '');
+    return withoutTrailingSlashes(fallback);
   }
   if (!URL.canParse(raw)) throw new PlatformConfigError(`${name}이 주소가 아니다: ${raw}`);
   const url = new URL(raw);
@@ -41,5 +48,5 @@ export function publicAddressFromEnv(env: Env, name: string, fallback: string, o
   if (url.search !== '' || url.hash !== '' || url.username !== '' || url.password !== '') throw new PlatformConfigError(`${name}에는 쿼리·조각·사용자 정보를 붙일 수 없다`);
   if (!o.path && url.pathname !== '/') throw new PlatformConfigError(`${name}은 경로가 없는 출처여야 한다: ${raw}`);
   if (strict && isPlaceholderHost(url.hostname)) throw new PlatformConfigError(`${name}에 자리 표시 도메인이 남았다: ${raw}`);
-  return raw.replace(/\/+$/, '');
+  return withoutTrailingSlashes(raw);
 }

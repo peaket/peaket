@@ -31,7 +31,9 @@ export async function startDemoImageOrigin({ endpoint, bucket, host, port, env, 
     const key = publishedKey(req.url);
     if (!key) return reply(404);
     try {
-      const r = await fetchImpl(`${base}/${key}`, { redirect: 'error', signal: AbortSignal.timeout(S3_TIMEOUT_MS) });
+      // 꼴을 이미 확인했지만 조각마다 다시 인코딩해, 꼴이 느슨해져도 다른 경로·쿼리를 부르지 못하게 한다
+      const objectPath = key.split('/').map(encodeURIComponent).join('/');
+      const r = await fetchImpl(`${base}/${objectPath}`, { redirect: 'error', signal: AbortSignal.timeout(S3_TIMEOUT_MS) });
       // 없는 객체와 거절된 객체를 가르지 않는다(있는지 알려 주지 않는다)
       if (r.status === 404 || r.status === 403) return reply(404);
       if (r.status !== 200) throw new Error(`S3 응답 ${r.status}`);
