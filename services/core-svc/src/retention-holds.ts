@@ -1,8 +1,10 @@
 // 굿즈 주문·소명의 보전 표시(retention.record_hold, ADR-0586). 표시를 보고 지우지 않는 쪽은 withdrawal-retention.ts다.
 // shop·support 두 모듈의 표를 함께 보므로 모듈 밖 조립에 둔다. 수령인·본문의 값은 읽지 않고 있는지만 본다.
-import { type Clock, type Database, type DbTransaction } from '@peaket/platform';
+import { type Clock, type Database, type DbTransaction, type RetentionHoldReason, type RetentionHolds, type RetentionTarget, type RetentionTargetState } from '@peaket/platform';
 import { type SQL, sql } from 'drizzle-orm';
-import type { RetentionHoldReason, RetentionHolds, RetentionTarget, RetentionTargetKind, RetentionTargetState } from './modules/support/index.js';
+
+export const RETENTION_TARGET_KINDS = ['MERCH_ORDER', 'APPEAL'] as const;
+type RetentionTargetKind = (typeof RETENTION_TARGET_KINDS)[number];
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const NOT_FOUND: RetentionTarget = { state: 'NOT_FOUND', targetId: null, hold: null };
@@ -19,7 +21,7 @@ const TARGETS: Record<RetentionTargetKind, { table: SQL; column: SQL; present: S
   APPEAL: { table: sql`appeal`, column: sql`appeal_id`, present: sql`o.body <> ''`, separated: sql`exists (select 1 from retention.appeal_body k where k.appeal_id = o.id)`, number: null },
 };
 
-export class DrizzleRecordHolds implements RetentionHolds {
+export class DrizzleRecordHolds implements RetentionHolds<RetentionTargetKind> {
   constructor(
     private readonly database: Database,
     private readonly clock: Clock,

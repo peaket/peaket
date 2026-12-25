@@ -39,17 +39,25 @@ afterAll(async () => {
   container?.stop();
 });
 beforeEach(async () => {
+  await admin.query('delete from retention_hold');
   await admin.query('delete from provision_ledger');
   await admin.query('delete from admin_data_access_purge_run');
 });
 
-async function ledger(kind: 'CDR' | 'SUBSCRIBER' | 'REPORT', holdRef: string | null = null): Promise<string> {
+/** 그 줄의 자료 요청에 보전 표시를 건다(원장이 원본이다) */
+const hold = (id: string) =>
+  app.query(
+    "insert into retention_hold (id, target_kind, target_id, reason, document_ref, note, status, created_by, created_at, updated_at, version, idempotency_key, request_hash) select gen_random_uuid(), 'DATA_REQUEST', request_id, 'DISPUTE', 'a', 'b', 'ACTIVE', gen_random_uuid(), now(), now(), 1, gen_random_uuid(), 'h' from provision_ledger where id = $1",
+    [id],
+  );
+async function ledger(kind: 'CDR' | 'SUBSCRIBER' | 'REPORT', held = false): Promise<string> {
   const id = randomUUID();
   const retain = retainUntilOf(kind, SUBMITTED);
   await app.query(
-    'insert into provision_ledger (id, request_id, submitted_at, recipient, channel, file_sha256, retain_until, delete_hold_ref, created_at) values ($1, $2, $3, $4, $5, $6, $7, $8, $3)',
-    [id, randomUUID(), new Date(SUBMITTED), RECIPIENT, '암호화 파일 직접 전달', Buffer.alloc(32, 7), retain === undefined ? null : new Date(retain), holdRef],
+    'insert into provision_ledger (id, request_id, submitted_at, recipient, channel, file_sha256, retain_until, created_at) values ($1, $2, $3, $4, $5, $6, $7, $3)',
+    [id, randomUUID(), new Date(SUBMITTED), RECIPIENT, '암호화 파일 직접 전달', Buffer.alloc(32, 7), retain === undefined ? null : new Date(retain)],
   );
+  if (held) await hold(id);
   return id;
 }
 const left = async () => (await admin.query('select id::text as id from provision_ledger')).rows.map((r: { id: string }) => r.id).sort();
@@ -99,14 +107,14 @@ describe('기관 제공 대장 보존 끝 파기(PostgreSQL)', () => {
   });
 
   test('LEDGER ② [ASVS v5.0.0-14.2.7] 보류 표시가 걸린 줄은 기한이 지나도 지우지 않고, 보류를 풀면 다음 실행이 지운다', async () => {
-    const held = await ledger('SUBSCRIBER', randomUUID());
+    const held = await ledger('SUBSCRIBER', true);
     const free = await ledger('SUBSCRIBER');
     const late = retainUntilOf('SUBSCRIBER', SUBMITTED)! + 10 * 365 * 24 * 60 * 60 * 1000;
     expect(await run(late)).toEqual({ candidates: 1, purged: 1 });
     expect(await left()).toEqual([held]);
     expect(await chained(held)).toEqual([]);
     expect(await chained(free)).toHaveLength(1);
-    await app.query('update provision_ledger set delete_hold_ref = null where id = $1', [held]);
+    await admin.query('delete from retention_hold');
     expect(await run(late)).toEqual({ candidates: 1, purged: 1 });
     expect(await left()).toEqual([]);
   });
@@ -115,7 +123,8 @@ describe('기관 제공 대장 보존 끝 파기(PostgreSQL)', () => {
     const id = await ledger('SUBSCRIBER');
     const late = retainUntilOf('SUBSCRIBER', SUBMITTED)! + 1;
     await app.query('begin');
-    await app.query('update provision_ledger set delete_hold_ref = $2 where id = $1', [id, randomUUID()]);
+    await app.query("select pg_advisory_xact_lock(hashtext('legal-record-hold'))");
+    await hold(id);
     const purging = run(late);
     await expect.poll(async () => (await admin.query("select count(*)::int as n from pg_stat_activity where application_name = 'ops-svc-ledger-purge-it-job' and wait_event_type = 'Lock'")).rows[0].n, { timeout: 15_000 }).toBe(1);
     await app.query('commit');
@@ -126,7 +135,7 @@ describe('기관 제공 대장 보존 끝 파기(PostgreSQL)', () => {
 
   test('LEDGER ④ [V-T32] 지운 줄의 ID만 파기 기록으로 Outbox에 함께 적고(보류한 줄은 없다), 적지 못하면 지우기와 체인이 함께 되돌아가고 실패가 남는다', async () => {
     const ids = [await ledger('SUBSCRIBER'), await ledger('SUBSCRIBER')].sort();
-    const held = await ledger('SUBSCRIBER', randomUUID());
+    const held = await ledger('SUBSCRIBER', true);
     const late = retainUntilOf('SUBSCRIBER', SUBMITTED)! + 1;
     await admin.query('revoke execute on function public.peaket_erasure_record(uuid, jsonb, jsonb) from ops_audit_purge');
     await expect(run(late)).rejects.toThrow();
@@ -153,7 +162,7 @@ describe('기관 제공 대장 보존 끝 파기(PostgreSQL)', () => {
     try {
       await expect(job.query('select 1 from provision_ledger')).rejects.toMatchObject({ code: '42501' });
       await job.query('set role ops_audit_purge');
-      await expect(job.query('update provision_ledger set delete_hold_ref = null')).rejects.toMatchObject({ code: '42501' });
+      await expect(job.query('update provision_ledger set recipient = 1::text')).rejects.toMatchObject({ code: '42501' });
       await expect(job.query('delete from data_request')).rejects.toMatchObject({ code: '42501' });
     } finally {
       await job.end();

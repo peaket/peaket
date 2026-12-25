@@ -5,6 +5,7 @@ import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { DrizzleAdminDataAccessStore } from '../src/modules/audit/index.js';
 import { DrizzleRetentionHoldStore, RetentionHolds, type RetentionTargets, type RetentionTargetState } from '../src/modules/retention-holds/index.js';
+import { fakeReauth, tokenFor } from '../test/event-cancellation-fixtures.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
 const TARGET = '0194f065-0000-7000-8000-0000000000d1';
@@ -19,7 +20,8 @@ const targets: RetentionTargets = {
   set: async () => (down ? Promise.reject(new Error('down')) : state),
 };
 let holds: RetentionHolds;
-const actor = (role: string) => ({ accountId: randomUUID(), role, sourceIp: '192.0.2.7' });
+const actor = (role: string) => ({ accountId: randomUUID(), sessionId: randomUUID(), role, sourceIp: '192.0.2.7' });
+const confirm = (holdId: string, who: ReturnType<typeof actor>) => holds.confirmRelease(holdId, who, tokenFor(who.accountId));
 const input = (targetRef = TARGET) => ({ targetKind: 'ORDER' as const, targetRef, reason: 'DISPUTE' as const, documentRef: '2026가합1', note: '소송 중' });
 
 beforeAll(async () => {
@@ -28,7 +30,7 @@ beforeAll(async () => {
   admin = createDatabase({ url: pg.url, applicationName: 'retention-holds-admin', max: 2 });
   await admin.pool.query("create role it_hold_app login password 'it' in role ops_app");
   app = createDatabase({ url: pg.urlFor('it_hold_app', 'it'), applicationName: 'retention-holds-app', max: 6 });
-  holds = new RetentionHolds({ store: new DrizzleRetentionHoldStore(app), targets, access: new DrizzleAdminDataAccessStore(app), alerts: { handle: async () => undefined, resolve: async () => undefined }, clock });
+  holds = new RetentionHolds({ store: new DrizzleRetentionHoldStore(app), targets, access: new DrizzleAdminDataAccessStore(app), alerts: { handle: async () => undefined, resolve: async () => undefined }, reauth: fakeReauth(), clock });
 }, 300_000);
 afterAll(async () => {
   await Promise.allSettled([app?.close(), admin?.close()]);
@@ -45,8 +47,8 @@ test('V-T32 보전 원장 ① 앱 역할로 걸고 두 사람이 풀며, 행과 
   const lead = actor('cs_lead');
   const holdId = String((await holds.create(input(), cs, randomUUID())).holdId);
   await holds.requestRelease(holdId, '판결 확정', cs);
-  await expect(holds.confirmRelease(holdId, cs)).rejects.toMatchObject({ status: 403 });
-  expect(await holds.confirmRelease(holdId, lead)).toMatchObject({ status: 'RELEASED', releaseRequestedBy: cs.accountId, releaseConfirmedBy: lead.accountId });
+  await expect(confirm(holdId, cs)).rejects.toMatchObject({ status: 403 });
+  expect(await confirm(holdId, lead)).toMatchObject({ status: 'RELEASED', releaseRequestedBy: cs.accountId, releaseConfirmedBy: lead.accountId });
   expect((await holds.list({ limit: 10 }, lead)).items).toEqual([]);
   expect((await holds.list({ limit: 10, statuses: ['RELEASED'], targetKind: 'ORDER', targetId: TARGET }, lead)).items).toHaveLength(1);
   const access = await admin.pool.query<{ work: string }>("select filter->>'work' as work from admin_data_access where target_kind = 'RETENTION_HOLD' order by id");

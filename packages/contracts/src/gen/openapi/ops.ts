@@ -3569,7 +3569,7 @@ export const listOpsRetentionHoldsQueryLimitMax = 100;
 
 export const ListOpsRetentionHoldsQueryParams = zod.object({
   "status": zod.array(zod.enum(['SETTING', 'ACTIVE', 'RELEASE_REQUESTED', 'RELEASING', 'RELEASED', 'REJECTED'])).optional().describe('쉼표로 이은 상태'),
-  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL']).optional(),
+  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL', 'ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE']).optional(),
   "targetId": zod.uuid().optional(),
   "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
   "limit": zod.int().min(1).max(listOpsRetentionHoldsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
@@ -3578,7 +3578,7 @@ export const ListOpsRetentionHoldsQueryParams = zod.object({
 export const ListOpsRetentionHoldsResponse = zod.object({
   "items": zod.array(zod.object({
   "holdId": zod.uuid(),
-  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문'),
+  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL', 'ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문, ENTRY_RECORD는 회차 하나의 입장 기록 전부, DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장, NOTICE는 게시물 통보의 공문 원본'),
   "targetId": zod.uuid(),
   "reason": zod.enum(['DISPUTE', 'INVESTIGATION']).describe('DISPUTE는 끝나지 않은 분쟁(소송·분쟁 조정), INVESTIGATION은 끝나지 않은 수사기관·법원의 요청'),
   "documentRef": zod.string().describe('근거 문서 번호(사건 번호, 공문 번호)'),
@@ -3597,7 +3597,7 @@ export const ListOpsRetentionHoldsResponse = zod.object({
 })
 
 /**
- * FR-044, FR-034, ADR-0586. 주문·굿즈 주문·소명의 개인정보를 기한이 지나도 지우지 않게 한다. 탈퇴해 분리 보관한 기록에도 걸린다. 이미 지운 기록에는 걸 수 없다. ops-svc가 원장과 감사 기록을 먼저 쓰고 기록을 가진 서비스(purchase-svc·core-svc)에 보낸다. 보내지 못하면 503이고 status SETTING으로 남아 1분마다 다시 보낸다. 같은 멱등 키로 다시 부르면 같은 표시를 돌려준다
+ * FR-044, FR-034, ADR-0586. 주문·굿즈 주문·소명의 개인정보, 회차의 입장 기록, 자료 요청과 게시물 통보의 원본을 기한이 지나도 지우지 않게 한다. 탈퇴해 분리 보관한 기록에도 걸린다. 이미 지운 기록에는 걸 수 없다. ops-svc가 원장과 감사 기록을 먼저 쓰고 기록을 가진 서비스(purchase-svc·core-svc·ticket-svc)에 보낸다(자료 요청·게시물 통보는 ops-svc가 가진다). 보내지 못하면 503이고 status SETTING으로 남아 1분마다 다시 보낸다. 같은 멱등 키로 다시 부르면 같은 표시를 돌려준다
  * @summary 보전 표시 걸기(근거 문서 번호와 까닭 필수)
  */
 export const CreateOpsRetentionHoldHeader = zod.object({
@@ -3615,8 +3615,8 @@ export const createOpsRetentionHoldBodyNoteMax = 1000;
 
 
 export const CreateOpsRetentionHoldBody = zod.object({
-  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문'),
-  "targetRef": zod.string().min(1).max(createOpsRetentionHoldBodyTargetRefMax).regex(createOpsRetentionHoldBodyTargetRefRegExp).describe('기록의 ID나 사람이 읽는 번호. ORDER는 예매번호, MERCH_ORDER는 굿즈 주문번호, APPEAL은 ID만'),
+  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL', 'ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문, ENTRY_RECORD는 회차 하나의 입장 기록 전부, DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장, NOTICE는 게시물 통보의 공문 원본'),
+  "targetRef": zod.string().min(1).max(createOpsRetentionHoldBodyTargetRefMax).regex(createOpsRetentionHoldBodyTargetRefRegExp).describe('기록의 ID나 사람이 읽는 번호. ORDER는 예매번호, MERCH_ORDER는 굿즈 주문번호, ENTRY_RECORD는 회차 ID, 나머지는 ID만'),
   "reason": zod.enum(['DISPUTE', 'INVESTIGATION']).describe('DISPUTE는 끝나지 않은 분쟁(소송·분쟁 조정), INVESTIGATION은 끝나지 않은 수사기관·법원의 요청'),
   "documentRef": zod.string().min(1).max(createOpsRetentionHoldBodyDocumentRefMax),
   "note": zod.string().min(1).max(createOpsRetentionHoldBodyNoteMax)
@@ -3624,7 +3624,7 @@ export const CreateOpsRetentionHoldBody = zod.object({
 
 export const CreateOpsRetentionHoldResponse = zod.object({
   "holdId": zod.uuid(),
-  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문'),
+  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL', 'ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문, ENTRY_RECORD는 회차 하나의 입장 기록 전부, DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장, NOTICE는 게시물 통보의 공문 원본'),
   "targetId": zod.uuid(),
   "reason": zod.enum(['DISPUTE', 'INVESTIGATION']).describe('DISPUTE는 끝나지 않은 분쟁(소송·분쟁 조정), INVESTIGATION은 끝나지 않은 수사기관·법원의 요청'),
   "documentRef": zod.string().describe('근거 문서 번호(사건 번호, 공문 번호)'),
@@ -3658,7 +3658,7 @@ export const CreateOpsRetentionHoldReleaseRequestBody = zod.object({
 
 export const CreateOpsRetentionHoldReleaseRequestResponse = zod.object({
   "holdId": zod.uuid(),
-  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문'),
+  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL', 'ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문, ENTRY_RECORD는 회차 하나의 입장 기록 전부, DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장, NOTICE는 게시물 통보의 공문 원본'),
   "targetId": zod.uuid(),
   "reason": zod.enum(['DISPUTE', 'INVESTIGATION']).describe('DISPUTE는 끝나지 않은 분쟁(소송·분쟁 조정), INVESTIGATION은 끝나지 않은 수사기관·법원의 요청'),
   "documentRef": zod.string().describe('근거 문서 번호(사건 번호, 공문 번호)'),
@@ -3675,16 +3675,20 @@ export const CreateOpsRetentionHoldReleaseRequestResponse = zod.object({
 }).describe('분쟁·수사가 끝날 때까지 개인정보를 지우지 않는 보전 표시 한 건(ADR-0586). 대상의 이름·연락처·글은 싣지 않는다')
 
 /**
- * FR-044, ADR-0586. 확인하면 표시가 풀리고, 기한이 지난 기록은 다음 정비에 지워진다. 서비스에 닿지 못하면 503이고 status RELEASING으로 남아 1분마다 다시 보낸다. 같은 사람이 다시 보내면 같은 답이다
+ * FR-044, ADR-0586. 지워지게 만드는 마지막 확인이라 직전에 재인증한다(docs/security/authz-matrix.md §6). 확인하면 표시가 풀리고, 기한이 지난 기록은 다음 정비에 지워진다. 서비스에 닿지 못하면 503이고 status RELEASING으로 남아 1분마다 다시 보낸다. 같은 사람이 다시 보내면 같은 답이다
  * @summary 보전 표시 풀기 확인(요청한 사람이 아닌 commander·cs_lead)
  */
 export const CreateOpsRetentionHoldReleaseConfirmationParams = zod.object({
   "holdId": zod.uuid()
 })
 
+export const CreateOpsRetentionHoldReleaseConfirmationHeader = zod.object({
+  "X-Reauth-Token": zod.string().describe('재인증 토큰(typ reauth+jwt, 5분 1회용). 팬·관리 계정 모두 이 헤더로만 받는다(guidelines §7). 패스키를 포함한 본인확인 수단으로 발급하며, 검증은 결제사 HTTP URL과 무관하게 identity-svc JWKS로 한다')
+})
+
 export const CreateOpsRetentionHoldReleaseConfirmationResponse = zod.object({
   "holdId": zod.uuid(),
-  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문'),
+  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL', 'ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문, ENTRY_RECORD는 회차 하나의 입장 기록 전부, DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장, NOTICE는 게시물 통보의 공문 원본'),
   "targetId": zod.uuid(),
   "reason": zod.enum(['DISPUTE', 'INVESTIGATION']).describe('DISPUTE는 끝나지 않은 분쟁(소송·분쟁 조정), INVESTIGATION은 끝나지 않은 수사기관·법원의 요청'),
   "documentRef": zod.string().describe('근거 문서 번호(사건 번호, 공문 번호)'),

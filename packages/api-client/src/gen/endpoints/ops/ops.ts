@@ -9504,7 +9504,7 @@ export const getCreateOpsRetentionHoldUrl = () => {
 }
 
 /**
- * FR-044, FR-034, ADR-0586. 주문·굿즈 주문·소명의 개인정보를 기한이 지나도 지우지 않게 한다. 탈퇴해 분리 보관한 기록에도 걸린다. 이미 지운 기록에는 걸 수 없다. ops-svc가 원장과 감사 기록을 먼저 쓰고 기록을 가진 서비스(purchase-svc·core-svc)에 보낸다. 보내지 못하면 503이고 status SETTING으로 남아 1분마다 다시 보낸다. 같은 멱등 키로 다시 부르면 같은 표시를 돌려준다
+ * FR-044, FR-034, ADR-0586. 주문·굿즈 주문·소명의 개인정보, 회차의 입장 기록, 자료 요청과 게시물 통보의 원본을 기한이 지나도 지우지 않게 한다. 탈퇴해 분리 보관한 기록에도 걸린다. 이미 지운 기록에는 걸 수 없다. ops-svc가 원장과 감사 기록을 먼저 쓰고 기록을 가진 서비스(purchase-svc·core-svc·ticket-svc)에 보낸다(자료 요청·게시물 통보는 ops-svc가 가진다). 보내지 못하면 503이고 status SETTING으로 남아 1분마다 다시 보낸다. 같은 멱등 키로 다시 부르면 같은 표시를 돌려준다
  * @summary 보전 표시 걸기(근거 문서 번호와 까닭 필수)
  */
 export const createOpsRetentionHold = async (createOpsRetentionHoldBody: CreateOpsRetentionHoldBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsRetentionHoldResponseSuccess> => {
@@ -9760,7 +9760,7 @@ export const getCreateOpsRetentionHoldReleaseConfirmationUrl = (holdId: string,)
 }
 
 /**
- * FR-044, ADR-0586. 확인하면 표시가 풀리고, 기한이 지난 기록은 다음 정비에 지워진다. 서비스에 닿지 못하면 503이고 status RELEASING으로 남아 1분마다 다시 보낸다. 같은 사람이 다시 보내면 같은 답이다
+ * FR-044, ADR-0586. 지워지게 만드는 마지막 확인이라 직전에 재인증한다(docs/security/authz-matrix.md §6). 확인하면 표시가 풀리고, 기한이 지난 기록은 다음 정비에 지워진다. 서비스에 닿지 못하면 503이고 status RELEASING으로 남아 1분마다 다시 보낸다. 같은 사람이 다시 보내면 같은 답이다
  * @summary 보전 표시 풀기 확인(요청한 사람이 아닌 commander·cs_lead)
  */
 export const createOpsRetentionHoldReleaseConfirmation = async (holdId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsRetentionHoldReleaseConfirmationResponseSuccess> => {

@@ -1,5 +1,5 @@
 // 보전 표시 패널(ADR-0586). target을 주면 그 기록의 표시만(주문 줄·소명 상세), 없으면 끝나지 않은 표시 모두(법정 조치의 '보전 표시' 탭)를 다룬다.
-import { useId, useRef, useState } from 'react';
+import { type ComponentType, useId, useRef, useState } from 'react';
 import { useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useOpsSession } from '@/shared/api/session-query';
 import { OUTCOME_UNKNOWN_TEXT } from '@/shared/api/write-outcome';
@@ -12,14 +12,19 @@ import { canSetRetentionHold, holdProblemText, type HoldDraft, type HoldTargetKi
 /** 답이 오지 않은 처리(연결 끊김·시간 초과). 5xx는 서버가 까닭을 준다 */
 const isUnanswered = (e: unknown): boolean => typeof (e as { status?: unknown } | null)?.status !== 'number';
 
+/** 관제 재인증 창(features/admin-reauth의 ReauthDialog). 같은 층의 조각이라 화면이 넘긴다 */
+type ReauthDialogSlot = ComponentType<{ open: boolean; title: string; description: string; onDone: (token: string) => void; onClose: () => void }>;
+
 /** 다른 기록을 보일 때는 key를 바꿔 새로 연다 */
-export function RetentionHoldPanel({ target, title = '보전 표시' }: { target?: { kind: HoldTargetKind; id: string }; title?: string }) {
+export function RetentionHoldPanel({ target, title = '보전 표시', reauthDialog: ReauthDialog }: { target?: { kind: HoldTargetKind; id: string }; title?: string; reauthDialog: ReauthDialogSlot }) {
   const phone = useLayout() === 'phone';
   const headingId = useId();
   const client = useQueryClient();
   const { result: session } = useOpsSession();
   const holds = useInfiniteQuery(holdsQuery(target));
   const [busy, setBusy] = useState(false);
+  /** 다시 인증하면 풀 표시 */
+  const [confirming, setConfirming] = useState<string | null>(null);
   const [message, setMessage] = useState<{ bad: boolean; text: string } | null>(null);
   /** 답을 받지 못한 걸기의 내용과 멱등 키 */
   const pending = useRef<{ body: string; key: string } | null>(null);
@@ -77,7 +82,7 @@ export function RetentionHoldPanel({ target, title = '보전 표시' }: { target
           viewer={viewer}
           busy={busy}
           onRequest={(note) => void run(() => requestRelease(h.holdId, note), '풀기를 요청했습니다. 다른 사람이 확인할 때까지 표시는 그대로입니다')}
-          onConfirm={() => void run(() => confirmRelease(h.holdId), '보전 표시를 풀었습니다')}
+          onConfirm={() => setConfirming(h.holdId)}
         />
       ))}
       {items && holds.hasNextPage && !holds.isFetchNextPageError ? (
@@ -91,6 +96,17 @@ export function RetentionHoldPanel({ target, title = '보전 표시' }: { target
         </p>
       ) : null}
       {items && canSetRetentionHold(viewer) && (!target || items.length === 0) ? <HoldForm {...(target ? { target } : {})} busy={busy} onSubmit={submit} /> : null}
+      <ReauthDialog
+        open={confirming !== null}
+        title="보전 표시 풀기"
+        description="풀면 보관 기한이 지난 기록은 다음 정비 때 지워지고 되돌릴 수 없습니다. 비밀번호와 인증 앱의 6자리 코드를 넣고, 이어서 뜨는 패스키 창에서 확인해 주세요."
+        onDone={(token) => {
+          const holdId = confirming;
+          setConfirming(null);
+          if (holdId) void run(() => confirmRelease(holdId, token), '보전 표시를 풀었습니다');
+        }}
+        onClose={() => setConfirming(null)}
+      />
     </section>
   );
 }

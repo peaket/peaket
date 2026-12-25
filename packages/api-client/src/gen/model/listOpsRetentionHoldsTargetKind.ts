@@ -17,4 +17,7 @@ export const ListOpsRetentionHoldsTargetKind = {
   ORDER: 'ORDER',
   MERCH_ORDER: 'MERCH_ORDER',
   APPEAL: 'APPEAL',
+  ENTRY_RECORD: 'ENTRY_RECORD',
+  DATA_REQUEST: 'DATA_REQUEST',
+  NOTICE: 'NOTICE',
 } as const;

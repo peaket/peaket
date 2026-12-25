@@ -25,7 +25,7 @@ import {
 import { CommandsModule, type CommandExecutor, type CommandsModuleExtras, type HandleCommandEvent } from './modules/commands/index.js';
 import { DrizzleCommandStore, IdentityActiveCommanders, MemoryCommandStore } from './modules/commands/index.js';
 import { CasesModule, DrizzleCsCaseStore, IdentityCsAssigneeDirectory, MemoryCsCaseStore, csCaseKit, supportCaseWiringFromEnv, type BusinessCalendar, type CsAppealPorts, type CsAppealStore, type CsCaseKit, type CsCaseSignals, type SupportCaseReplyPort, type TicketIssueRequeue } from './modules/cases/index.js';
-import { AuditCompliance, ComplianceModule, type AuthorityDataCounter, type AuthorityExtractor, type ComplianceAudit, type ComplianceCore, type ComplianceDocumentBlobs, type ComplianceDocumentScanner, type ComplianceNoticeStore, type ComplianceRecordsStore, type ComplianceReauth, type DataRequestExtractSignals } from './modules/compliance/index.js';
+import { DrizzleLegalRecordTargets, AuditCompliance, ComplianceModule, type AuthorityDataCounter, type AuthorityExtractor, type ComplianceAudit, type ComplianceCore, type ComplianceDocumentBlobs, type ComplianceDocumentScanner, type ComplianceNoticeStore, type ComplianceRecordsStore, type ComplianceReauth, type DataRequestExtractSignals } from './modules/compliance/index.js';
 import {
   AuditNoticeTemplates,
   CommandLedgerNoticeUsage,
@@ -88,7 +88,7 @@ import {
   type InvestigationsModuleDeps,
 } from './modules/investigations/index.js';
 import { ResearchExportsModule, type ResearchExportsModuleDeps } from './modules/research-exports/index.js';
-import { DrizzleRetentionHoldStore, MemoryRetentionHoldStore, RetentionHoldsModule, UnavailableRetentionTargets, type RetentionTargets } from './modules/retention-holds/index.js';
+import { DrizzleRetentionHoldStore, MemoryRetentionHoldStore, RetentionHoldsModule, RoutedRetentionTargets, UnavailableRetentionTargets, type RetentionTargets } from './modules/retention-holds/index.js';
 import { DrizzleStatisticsLogStore, MemoryStatisticsLogStore, StatisticsLogModule, type StatisticsLogStore } from './modules/statistics-log/index.js';
 import { AccessReviewModule, DrizzleAccessReviewStore, MemoryAccessReviewStore, type AccessFindingEvidenceStore } from './modules/access-review/index.js';
 import {
@@ -677,7 +677,13 @@ export class AppModule {
           ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
           ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
           fanLookupModule(o, dataAccess),
-          RetentionHoldsModule.register({ store: new DrizzleRetentionHoldStore(o.database), targets: o.retentionTargets ?? new UnavailableRetentionTargets(), access: dataAccess, alerts: new RecordOpsAlert(alerts, () => o.nowMs ?? Date.now()) }),
+          RetentionHoldsModule.register({
+            store: new DrizzleRetentionHoldStore(o.database),
+            targets: new RoutedRetentionTargets(new DrizzleLegalRecordTargets(o.database, () => o.nowMs ?? Date.now()), o.retentionTargets ?? new UnavailableRetentionTargets()),
+            access: dataAccess,
+            alerts: new RecordOpsAlert(alerts, () => o.nowMs ?? Date.now()),
+            reauth: o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier(),
+          }),
           partnerReportsModule(o),
           ...reportsAndDecisionsModules(o, new DrizzleDecisionStore(o.database)),
           DemandForecastModule.register({ storage: 'database', database: o.database, ...demandForecastWiringFromEnv(process.env).wiring, ...(o.demandForecast ?? {}) }),
@@ -794,7 +800,7 @@ export class AppModule {
         ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
         ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
         fanLookupModule(o, dataAccess),
-        RetentionHoldsModule.register({ store: new MemoryRetentionHoldStore(chain), targets: o.retentionTargets ?? new UnavailableRetentionTargets(), access: dataAccess, alerts: new RecordOpsAlert(memoryAlerts, () => o.nowMs ?? Date.now()) }),
+        RetentionHoldsModule.register({ store: new MemoryRetentionHoldStore(chain), targets: o.retentionTargets ?? new UnavailableRetentionTargets(), access: dataAccess, alerts: new RecordOpsAlert(memoryAlerts, () => o.nowMs ?? Date.now()), reauth: o.approvals?.reauth ?? o.payouts?.reauth ?? new UnavailableApprovalVerifier() }),
         partnerReportsModule(o),
         ...reportsAndDecisionsModules(o, new MemoryDecisionStore(chain)),
         DemandForecastModule.register({ storage: 'memory', ...(o.demandForecast ?? {}) }),

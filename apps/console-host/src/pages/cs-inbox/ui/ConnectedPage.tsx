@@ -8,6 +8,7 @@
 import { type KeyboardEvent, type ReactNode, type RefObject, useEffect, useRef, useState } from 'react';
 import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { RetentionHoldPanel } from '@/features/retention-hold';
 import { opsApiAvailable } from '@/shared/api';
 import { approvalsChanged } from '@/shared/api/approvals-query';
@@ -635,7 +636,7 @@ export function ConnectedPage() {
               </CaseDetail>
             ) : null}
             {selected ? <InquiryRecordPanel record={selected.record} onReload={() => void loadDetail(selected.c.caseId)} /> : null}
-            {selected && retentionTargetOf(selected.c) ? <RetentionHoldPanel key={`hold|${selected.c.caseId}`} target={retentionTargetOf(selected.c)!} title="소명 보전 표시" /> : null}
+            {selected && retentionTargetOf(selected.c) ? <RetentionHoldPanel reauthDialog={ReauthDialog} key={`hold|${selected.c.caseId}`} target={retentionTargetOf(selected.c)!} title="소명 보전 표시" /> : null}
             {selected?.retention ? (
               <InquiryRetentionPanel
                 key={`${selected.c.caseId}|${selected.retention.hold ?? ''}`}

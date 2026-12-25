@@ -14,6 +14,7 @@ import { serviceStage, type ServiceStage } from '../../../packages/platform/test
 import { kst, urlOf } from '../../../packages/platform/test-int/partition-stage.js';
 import { migrateTicket } from '../scripts/migrate.mjs';
 import { DrizzleScannerGateStore } from '../src/modules/scanner/adapters/db/drizzle-scanner-gate-store.js';
+import { DrizzleEntryRecordHolds } from '../src/modules/scanner/adapters/db/drizzle-entry-record-holds.js';
 import type { ScanEventInput } from '../src/modules/scanner/domain/scanner-gate.js';
 import { scanPartitionTasks } from '../src/scan-partitions.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
@@ -210,6 +211,58 @@ describe('정비', () => {
     expect((await run(/^scan_event-partitions-drop$/)).reports['scan_event-partitions-drop']).toMatchObject({ dropped: ['scan_event_p202103'], held: 0 });
     // 변경분은 마감 + 1년이다
     expect((await run(/^scanner_change-partitions-drop$/)).reports['scanner_change-partitions-drop']).toMatchObject({ dropped: expect.arrayContaining(['scanner_change_p202102', 'scanner_change_p202103', 'scanner_change_p202104']) });
+  }, 60_000);
+
+  test('V-T32 입장 기록 보전 ① 관제가 앱 역할로 건 표시는 기한이 지나도 그 회차의 기록을 남기고, 풀면 다음 정비가 지운다. 지운 뒤에는 걸 수 없다(ADR-0586)', async () => {
+    const old = KST('2020-06-20T22:00:00');
+    const holds = new DrizzleEntryRecordHolds(app, clock);
+    const seed = async (createdAt: number) => {
+      const eventId = eventAt(createdAt);
+      const scan = scanOf(eventId, await ticketOf(eventId), old);
+      await upload(eventId, [scan], old);
+      await s.admin.query("insert into entry_close (event_id, closed_at, reason, role_ends_at) values ($1, $2, 'TIMEOUT', $2)", [eventId, new Date(old)]);
+      return { eventId, scanId: scan.id };
+    };
+    const [held, other] = [await seed(KST('2020-05-05T00:00:00')), await seed(KST('2020-05-06T00:00:00'))];
+    expect(await holds.set('ENTRY_RECORD', held.eventId, 'INVESTIGATION')).toEqual({ state: 'PRESENT', targetId: held.eventId, hold: 'INVESTIGATION' });
+    expect(await holds.set('ENTRY_RECORD', held.eventId, 'DISPUTE')).toMatchObject({ hold: 'DISPUTE' });
+    await run(/-ensure$/);
+    await run(/^scan_event-partitions-drop$/);
+    expect([(await partitionOf(held.scanId)).length, (await partitionOf(other.scanId)).length]).toEqual([1, 0]);
+    expect(await holds.set('ENTRY_RECORD', other.eventId, 'DISPUTE')).toEqual({ state: 'ERASED', targetId: other.eventId, hold: null });
+    expect((await holds.set('ENTRY_RECORD', held.eventId, null)).hold).toBeNull();
+    await run(/^scan_event-partitions-drop$/);
+    expect(await partitionOf(held.scanId)).toEqual([]);
+    expect((await s.admin.query('select 1 from entry_record_hold where event_id = any($1)', [[held.eventId, other.eventId]])).rows).toHaveLength(0);
+    // 아직 기록이 없는 앞날의 회차에는 걸리고, 모르는 회차에는 걸리지 않는다
+    const future = eventAt(Date.now());
+    expect((await holds.find('ENTRY_RECORD', future)).state).toBe('NOT_FOUND');
+    await s.admin.query("insert into ticket_event_start (event_id, starts_at) values ($1, now() + interval '30 days')", [future]);
+    expect((await holds.set('ENTRY_RECORD', future, 'INVESTIGATION')).state).toBe('PRESENT');
+    // 앱 역할은 건 때와 회차를 바꾸지 못한다
+    for (const change of ['held_at = now()', 'event_id = gen_random_uuid()']) await expect(s.app.query(`update entry_record_hold set ${change}`), change).rejects.toMatchObject({ code: '42501' });
+  }, 60_000);
+
+  test('V-T32 입장 기록 보전 ② 정비가 회차를 고른 뒤에 표시가 걸리면 그 회차의 행을 지우지 않는다(ADR-0586)', async () => {
+    const old = KST('2020-06-20T22:00:00');
+    // UUIDv7이 아닌 회차라 기본 파티션에 남고, 정비는 행을 골라 지운다
+    const eventId = randomUUID();
+    const scan = scanOf(eventId, await ticketOf(eventId), old);
+    await upload(eventId, [scan], old);
+    const holder = new pg.Client({ connectionString: s.ownerUrl });
+    await holder.connect();
+    try {
+      await holder.query('begin');
+      await holder.query("select pg_advisory_xact_lock(hashtext('entry-record-hold'))");
+      const purging = run(/^scan_event-partitions-drop$/);
+      await expect.poll(async () => (await s.admin.query("select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted")).rows[0].n, { timeout: 15_000 }).toBe(1);
+      await holder.query("insert into entry_record_hold (event_id, reason) values ($1, 'DISPUTE')", [eventId]);
+      await holder.query('commit');
+      await purging;
+      expect(await partitionOf(scan.id)).toEqual(['scan_event_default']);
+    } finally {
+      await holder.end();
+    }
   }, 60_000);
 
   test('[ASVS v5.0.0-13.2.2] O-T56 ⑦ 정비 역할은 회차 ID 밖의 칸을 읽지 못하고, 함수는 다른 표·범위 밖 날짜·기한 안의 파티션을 거절한다', async () => {

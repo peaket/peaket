@@ -426,8 +426,8 @@ const research = researchSilver
   : undefined;
 // 명령·감사 체인 지표(BAT-355): ops_command_dry_run_unavailable_total, ops_audit_mac_lag_seconds, ops_audit_kms_failover_total. 서비스를 만든 뒤 레지스트리에 붙인다
 const commandSignals = new PromCommandSignals();
-// 보전 표시를 가진 두 서비스(ADR-0586). 주소가 없는 쪽의 걸기·풀기는 503이다
-const retentionTargets = new GrpcRetentionTargets({ ...(purchaseGrpcAddr ? { purchaseAddress: purchaseGrpcAddr } : {}), ...(coreGrpcUrl ? { coreAddress: coreGrpcUrl } : {}), ...(internalGrpcToken ? { token: internalGrpcToken } : {}) });
+// 보전 표시를 가진 세 서비스(ADR-0586). 주소가 없는 쪽의 걸기·풀기는 503이다
+const retentionTargets = new GrpcRetentionTargets({ ...(purchaseGrpcAddr ? { purchaseAddress: purchaseGrpcAddr } : {}), ...(coreGrpcUrl ? { coreAddress: coreGrpcUrl } : {}), ...(ticketGrpcUrl ? { ticketAddress: ticketGrpcUrl } : {}), ...(internalGrpcToken ? { token: internalGrpcToken } : {}) });
 const auditSignals = new AuditSignals();
 const notificationTemplateSignals = new PromNotificationTemplateSignals();
 // 수사기관 자료 추출(F-03-8-ops): 자료 주인 넷 gRPC·접속기록 ClickHouse·제출 파일 S3. local·ci 밖에서 설정이 하나라도 없으면 여기서 시작하지 않는다

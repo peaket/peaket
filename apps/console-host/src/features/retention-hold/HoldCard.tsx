@@ -1,6 +1,6 @@
 // 보전 표시 한 건. 푸는 것은 두 사람이 한다: 한 사람이 까닭을 적어 요청하고, 다른 팀장이 확인한다.
 import { useId, useState } from 'react';
-import { canConfirmRelease, canRequestRelease, KIND_LABEL, REASON_LABEL, STATUS_LABEL, type HoldViewer, type RetentionHoldView } from './model';
+import { canConfirmRelease, canRequestRelease, KIND_LABEL, REASON_LABEL, SCOPE_NOTE, STATUS_LABEL, type HoldViewer, type RetentionHoldView } from './model';
 
 export function HoldCard({ hold: h, viewer, busy, onRequest, onConfirm }: { hold: RetentionHoldView; viewer: HoldViewer; busy: boolean; onRequest: (note: string) => void; onConfirm: () => void }) {
   const [note, setNote] = useState('');
@@ -11,6 +11,7 @@ export function HoldCard({ hold: h, viewer, busy, onRequest, onConfirm }: { hold
         {KIND_LABEL[h.targetKind]} · {STATUS_LABEL[h.status]}
       </h4>
       <p className="t-xs mono muted">{h.targetId}</p>
+      {SCOPE_NOTE[h.targetKind] ? <p className="t-xs">이 회차에 온 모든 관객의 기록이 대상입니다.</p> : null}
       <p className="t-sm">
         {REASON_LABEL[h.reason]} · 근거 문서 {h.documentRef} · {h.createdText}에 걸음
       </p>
@@ -42,7 +43,7 @@ export function HoldCard({ hold: h, viewer, busy, onRequest, onConfirm }: { hold
       {h.status === 'RELEASE_REQUESTED' ? (
         canConfirmRelease(h, viewer) ? (
           <div className="row wrap" style={{ gap: 8 }}>
-            <p className="t-sm">풀면 보관 기한이 지난 기록은 다음 정비 때 지워집니다.</p>
+            <p className="t-sm">풀면 보관 기한이 지난 기록은 다음 정비 때 지워집니다. 되돌릴 수 없어 다시 인증합니다.</p>
             <button className="btn btn-danger" type="button" disabled={busy} onClick={onConfirm}>
               풀기 확인
             </button>

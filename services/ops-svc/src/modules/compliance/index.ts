@@ -9,7 +9,9 @@ export { MemoryComplianceNoticeStore } from './adapters/memory-compliance-notice
 export { MemoryComplianceRecords } from './adapters/memory-compliance-records.js';
 export { DrizzleComplianceNoticeStore } from './adapters/db/drizzle-compliance-notice-store.js';
 export { DrizzleComplianceRecords } from './adapters/db/drizzle-compliance-records.js';
-export { PROVISION_LEDGER_PURGE_RECORD_TYPE, ProvisionLedgerPurger, type ProvisionLedgerPurgeOptions } from './adapters/db/provision-ledger-purge.js';
+export { PROVISION_LEDGER_PURGE_RECORD_TYPE, ProvisionLedgerPurger } from './adapters/db/provision-ledger-purge.js';
+export { DrizzleLegalRecordTargets } from './adapters/db/legal-record-targets.js';
+export { RETENTION_HOLD_PURGE_RECORD_TYPE, RetentionHoldPurger } from './adapters/db/retention-hold-purge.js';
 export { AGENCY_ORIGINAL_PURGE_RECORD_TYPE, AGENCY_ORIGINALS, RequestFilePurger, SUBMISSION_FILE_PURGE_RECORD_TYPE, SUBMISSION_FILES } from './adapters/db/request-file-purge.js';
 export { REQUEST_SUBJECT_PURGE_RECORD_TYPE, RequestSubjectPurger } from './adapters/db/request-subject-purge.js';
 export { HttpCoreCompliance } from './adapters/http-core-compliance.js';

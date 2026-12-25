@@ -16,7 +16,7 @@ export const listOpsRetentionHoldsParamsLimitMax = 100;
 
 export const ListOpsRetentionHoldsParams = zod.object({
   "status": zod.array(zod.enum(['SETTING', 'ACTIVE', 'RELEASE_REQUESTED', 'RELEASING', 'RELEASED', 'REJECTED'])).optional(),
-  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL']).optional().describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문'),
+  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL', 'ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE']).optional().describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문, ENTRY_RECORD는 회차 하나의 입장 기록 전부, DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장, NOTICE는 게시물 통보의 공문 원본'),
   "targetId": zod.uuid().optional(),
   "cursor": zod.string().optional(),
   "limit": zod.int().min(1).max(listOpsRetentionHoldsParamsLimitMax).optional()

@@ -3,8 +3,8 @@
 import 'reflect-metadata';
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
-import { coreV1Retentionhold, purchaseV1Retentionhold } from '@peaket/contracts/proto';
-import { createService, fakeClock, startGrpcServer, type FakeClock } from '@peaket/platform';
+import { coreV1Retentionhold, purchaseV1Retentionhold, ticketV1Retentionhold } from '@peaket/contracts/proto';
+import { createService, fakeClock, ProblemError, startGrpcServer, type FakeClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterEach, beforeEach, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
@@ -14,6 +14,7 @@ import { MemoryAdminDataAccessStore, MemoryAuditChain } from '../src/modules/aud
 import { RetentionHolds, GrpcRetentionTargets, MemoryRetentionHoldStore } from '../src/modules/retention-holds/index.js';
 import { FakeAdminIdentity } from './admin-support.js';
 import { StubService } from './cs-appeal-support.js';
+import { tokenFor } from './event-cancellation-fixtures.js';
 import { FakeIdentity } from './support.js';
 
 const TOKEN = 'retention-hold-internal-token-0000';
@@ -22,6 +23,15 @@ const ORDER_ID = '0194f065-0000-7000-8000-0000000000d1';
 const DAY = 86_400_000;
 const LOAD: protoLoader.Options = { keepCase: true, longs: Number, enums: String, defaults: true, oneofs: true };
 type State = 'NOT_FOUND' | 'ERASED' | 'PRESENT' | 'SEPARATED';
+
+/** identity 재인증 확인기 대역. 토큰이 없거나 작업 묶음이 다르면 403, 그 밖은 토큰에 적힌 계정·요소를 돌려준다 */
+const reauth = {
+  verify: async (token: string | undefined, o: { act: string }) => {
+    const [act, accountId, factors] = (token ?? '').split(':');
+    if (act !== o.act) throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
+    return { accountId: accountId ?? '', factors: (factors ?? '').split('+') };
+  },
+};
 
 /** 표시 하나를 가진 서비스 대역. 지웠거나 없는 기록에는 걸지 않는다 */
 class Owner {
@@ -34,7 +44,7 @@ class Owner {
       return { value: { state: `RETENTION_TARGET_STATE_${this.state}`, hold: this.hold } };
     },
   });
-  start(owner: 'purchase' | 'core', proto: unknown) {
+  start(owner: 'purchase' | 'core' | 'ticket', proto: unknown) {
     const pkg = grpc.loadPackageDefinition(protoLoader.fromJSON(proto as Parameters<typeof protoLoader.fromJSON>[0], LOAD)) as unknown as { peaket: Record<string, { v1: { RetentionHoldService: grpc.ServiceClientConstructor } }> };
     return startGrpcServer({
       host: '127.0.0.1',
@@ -49,6 +59,7 @@ class Owner {
 
 let purchase: Owner;
 let core: Owner;
+let ticket: Owner;
 let identity: FakeIdentity;
 let targets: GrpcRetentionTargets;
 let svc: Awaited<ReturnType<typeof createService>>;
@@ -61,31 +72,32 @@ const people: Record<string, Record<string, string>> = {};
 beforeEach(async () => {
   purchase = new Owner();
   core = new Owner();
-  const [p, c] = await Promise.all([purchase.start('purchase', purchaseV1Retentionhold), core.start('core', coreV1Retentionhold)]);
-  targets = new GrpcRetentionTargets({ purchaseAddress: `127.0.0.1:${p.port}`, coreAddress: `127.0.0.1:${c.port}`, token: TOKEN });
+  ticket = new Owner();
+  const [p, c, t] = await Promise.all([purchase.start('purchase', purchaseV1Retentionhold), core.start('core', coreV1Retentionhold), ticket.start('ticket', ticketV1Retentionhold)]);
+  targets = new GrpcRetentionTargets({ purchaseAddress: `127.0.0.1:${p.port}`, coreAddress: `127.0.0.1:${c.port}`, ticketAddress: `127.0.0.1:${t.port}`, token: TOKEN });
   identity = new FakeIdentity();
   clock = fakeClock({ now: NOW });
   audit = new MemoryAuditChain();
   svc = await createService({
     name: 'ops-svc',
-    module: AppModule.register({ memory: true, adminAccounts: { identity: new FakeAdminIdentity() }, retentionTargets: targets, auditChain: audit }),
+    module: AppModule.register({ memory: true, adminAccounts: { identity: new FakeAdminIdentity() }, retentionTargets: targets, auditChain: audit, approvals: { reauth } as never }),
     env: { PEAKET_ENV: 'ci' },
     clock,
     adminAuthz: identity,
   });
   alerts = svc.app.get<MemoryOpsAlertStore>(OPS_ALERT_STORE, { strict: false });
-  closers = [() => svc.close(), async () => targets.close(), () => p.close(), () => c.close()];
+  closers = [() => svc.close(), async () => targets.close(), () => p.close(), () => c.close(), () => t.close()];
   for (const role of ['viewer', 'operator', 'commander', 'cs_agent', 'cs_lead'] as const) people[role] = identity.ops(role);
 });
 afterEach(async () => {
   for (const close of closers) await close();
 });
 
-const call = async (who: Record<string, string>, method: 'GET' | 'POST', path = '', body?: unknown, key?: string) => {
+const call = async (who: Record<string, string>, method: 'GET' | 'POST', path = '', body?: unknown, key?: string, reauth?: string) => {
   const r = await svc.http.inject({
     method,
     url: `/v1/ops/retention-holds${path}`,
-    headers: { ...who, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(key ? { 'idempotency-key': key } : {}) },
+    headers: { ...who, ...(body === undefined ? {} : { 'content-type': 'application/json' }), ...(key ? { 'idempotency-key': key } : {}), ...(reauth ? { 'x-reauth-token': reauth } : {}) },
     ...(body === undefined ? {} : { payload: JSON.stringify(body) }),
   });
   const json = JSON.parse(r.payload || '{}') as Record<string, unknown>;
@@ -109,6 +121,8 @@ describe('FR-044 보전 표시(ADR-0586)', () => {
     expect(JSON.stringify(first.payload)).not.toContain('환불 소송');
     for (const targetKind of ['MERCH_ORDER', 'APPEAL']) expect((await set(people.operator, { targetKind, reason: 'INVESTIGATION' })).status).toBe(201);
     expect(core.stub.of('SetRetentionHold').map((c) => c.kind)).toEqual(['RETENTION_TARGET_KIND_MERCH_ORDER', 'RETENTION_TARGET_KIND_APPEAL']);
+    expect((await set(people.operator, { targetKind: 'ENTRY_RECORD', targetRef: ORDER_ID })).body.status).toBe('ACTIVE');
+    expect(ticket.stub.of('SetRetentionHold')).toEqual([expect.objectContaining({ kind: 'RETENTION_TARGET_KIND_ENTRY_RECORD', target_id: ORDER_ID })]);
   });
 
   test('V-T32 보전 관제 ② 이미 지운 기록은 409, 없는 기록은 404이고 표시를 적지 않는다. 탈퇴해 옮겨 둔 기록에는 걸린다', async () => {
@@ -137,12 +151,16 @@ describe('FR-044 보전 표시(ADR-0586)', () => {
 
   test('V-T32 보전 관제 ⑤ 풀기는 요청한 사람이 아닌 commander·cs_lead가 확인해야 되고, 그 전에는 표시가 그대로다', async () => {
     const holdId = String((await set(people.cs_lead)).body.holdId);
-    const release = (who: string) => call(people[who]!, 'POST', `/${holdId}/release-confirmations`);
+    const release = (who: string, token: string | undefined = tokenFor(people[who]!['x-user-id']!)) => call(people[who]!, 'POST', `/${holdId}/release-confirmations`, undefined, undefined, token);
     expect(await release('commander')).toMatchObject({ status: 409, type: 'retention-hold-state-conflict' });
     expect((await call(people.cs_lead!, 'POST', `/${holdId}/release-requests`, { note: '' })).status).toBe(400);
     expect((await call(people.cs_lead!, 'POST', `/${holdId}/release-requests`, { note: '판결이 확정됐다' })).body).toMatchObject({ status: 'RELEASE_REQUESTED', releaseNote: '판결이 확정됐다' });
     expect(await release('cs_lead')).toMatchObject({ status: 403, type: 'retention-hold-self-release' });
     for (const who of ['cs_agent', 'operator', 'viewer']) expect((await release(who)).status, who).toBe(403);
+    // 다시 인증하지 않았거나, 남의 토큰·다른 작업의 토큰·패스키가 없는 토큰이면 풀리지 않는다 [ASVS v5.0.0-7.5.3]
+    const me = people.commander!['x-user-id']!;
+    for (const token of ['', tokenFor(people.cs_lead!['x-user-id']!), tokenFor(me, { act: 'OPS_COMMAND' }), tokenFor(me, { factors: ['password', 'totp'] })]) expect(await release('commander', token), token).toMatchObject({ status: 403, type: 'reauth-required' });
+    expect((await items())[0]!.status).toBe('RELEASE_REQUESTED');
     expect(purchase.hold).toBe('RETENTION_HOLD_REASON_DISPUTE');
     expect((await release('commander')).body.status).toBe('RELEASED');
     expect(purchase.hold).toBe('RETENTION_HOLD_REASON_UNSPECIFIED');
@@ -209,7 +227,7 @@ describe('FR-044 보전 표시(ADR-0586)', () => {
 describe('FR-064 보전 표시의 접속기록(ADR-0586)', () => {
   const actor = { accountId: randomUUID(), role: 'cs_agent', sourceIp: '192.0.2.7' };
   const make = (access: Pick<MemoryAdminDataAccessStore, 'record'>) =>
-    new RetentionHolds({ store: new MemoryRetentionHoldStore(audit), targets, access: access as MemoryAdminDataAccessStore, alerts: { handle: async () => undefined, resolve: async () => undefined }, clock });
+    new RetentionHolds({ store: new MemoryRetentionHoldStore(audit), targets, access: access as MemoryAdminDataAccessStore, alerts: { handle: async () => undefined, resolve: async () => undefined }, reauth, clock });
 
   test('V-T32 보전 관제 ⑩ 보고 걸 때마다 누가 어디서 무엇을 다뤘는지 남기고, 까닭 글은 남기지 않는다. 남기지 못하면 걸지도 보여 주지도 않는다', async () => {
     const rows: Record<string, unknown>[] = [];

@@ -2544,7 +2544,7 @@ erDiagram
         text channel "낸 방법"
         bytea file_sha256 "data_request.submission_sha256과 같아야 한다"
         timestamptz retain_until "제공한 날부터 7y(통신사실확인자료) or 1y(통신이용자정보). 지나면 하루 한 번 access-log-purge 잡이 지우고 체인에 PROVISION_LEDGER_PURGED와 파기 기록(ADR-0555)을 남긴다(ops 0086·0087)"
-        uuid delete_hold_ref "optional, 삭제 보류 근거 건 ID(수사 요청·진행 중 분쟁). 있으면 지우지 않는다(ops 0086)"
+        uuid delete_hold_ref "쓰지 않는다. 값을 적지 못한다(ops 0120). 보전 표시는 retention_hold가 원본이다(ADR-0586). 다음 출시에 지운다"
     }
     compliance_document {
         uuid id PK "메타데이터만. 바이트는 격리 버킷(S3). 칸은 아래 설명"
@@ -2811,7 +2811,7 @@ erDiagram
         bytea submission_sha256 "승인 뒤 만든 제출 파일의 SHA-256. 제출 기록의 값과 같아야 한다"
         timestamptz submitted_at
         timestamptz retain_until "7y or 1y. 접수한 날부터 세고, 제출을 기록하면 제공한 날부터 다시 센다. 신고 자료(REPORT)는 null"
-        uuid delete_hold_ref "optional, 삭제 보류 근거 건 ID. 있으면 이 요청의 파일과 대상자 값을 지우지 않는다(ops 0109)"
+        uuid delete_hold_ref "쓰지 않는다. 값을 적지 못한다(ops 0120). 보전 표시는 retention_hold가 원본이다(ADR-0586). 다음 출시에 지운다"
         timestamptz subjects_erased_at "보존 끝으로 대상자 값을 지운 때(ops 0109). 그때 subjects는 빈 목록이다"
         int version "상태 전이의 비교·교환(compare-and-set) 판. 서버 칸"
         timestamptz created_at
@@ -2927,8 +2927,8 @@ erDiagram
         timestamptz retain_until "occurred_at + 2년(UTC 달력, 2월 29일이면 3월 1일)"
     }
     retention_hold {
-        uuid id PK "주문·굿즈 주문·소명의 보전 표시 원장(ops 0110, ADR-0586). 지울 때 보는 표시는 purchase retention.order_hold와 core retention.record_hold다"
-        text target_kind "ORDER|MERCH_ORDER|APPEAL"
+        uuid id PK "보전 표시 원장(ops 0110, ADR-0586). 다른 서비스의 기록은 purchase retention.order_hold, core retention.record_hold, ticket entry_record_hold가 지울 때 보는 표시다. ops의 자료 요청·게시물 통보는 이 표를 바로 본다. 풀렸거나 걸지 못한 줄은 3년 뒤 지운다(ops 0120, 파기 기록 retention-hold)"
+        text target_kind "ORDER|MERCH_ORDER|APPEAL|ENTRY_RECORD|DATA_REQUEST|NOTICE(ops 0120)"
         uuid target_id "끝나지 않은 표시는 기록마다 하나"
         text reason "DISPUTE|INVESTIGATION"
         text document_ref "근거 문서 번호"
@@ -3442,7 +3442,7 @@ erDiagram
     }
 ```
 
-**법정 원본 표(`compliance_document`, F-07-11)**: 통보 공문·자료 요청서·법원 허가서와 승인 뒤 만든 제출 파일의 메타데이터만 둔다. 칸은 `kind`(OFFICIAL_LETTER·COURT_WARRANT·SUBMISSION_FILE·TAKEDOWN_REPORT. TAKEDOWN_REPORT는 차단·철회 뒤 서버가 만드는 통보 조치 결과서 CSV이고 `scan_status`는 CLEAN이다, ops 0053, LCH-160, ADR-0400), `media_type`(PDF·CSV·XLSX), `size_bytes`(20MB [가정]까지), `sha256`, `scan_status`(PENDING·CLEAN·THREAT. CLEAN일 때만 내려준다), `original_name`(정화한 파일 이름, 메타데이터로만), `object_key`(서버가 만든 키), `uploaded_by`, `uploaded_at`, `delete_hold_ref`(삭제 보류 근거 건 ID, ops 0107)이다. 원본 바이트는 DB에 넣지 않고 격리 버킷(S3)에 둔다(ADR-0159 결정 9). `SUBMISSION_FILE`은 제공 대장과 같은 기한(대장이 없으면 `data_request.retain_until`)에 역할 `ops_audit_purge`가 버킷의 파일과 함께 지우고, 체인 `SUBMISSION_FILE_PURGED`와 파기 기록 `submission-file`을 남긴다(ADR-0579). 자료 요청의 요청서·허가서 원본(`OFFICIAL_LETTER`·`COURT_WARRANT`)도 요청이 끝났으면(SUBMITTED·REFUSED) 같은 기한에 지우고 체인 `AGENCY_ORIGINAL_PURGED`와 파기 기록 `agency-original`을 남긴다(ops 0109).
+**법정 원본 표(`compliance_document`, F-07-11)**: 통보 공문·자료 요청서·법원 허가서와 승인 뒤 만든 제출 파일의 메타데이터만 둔다. 칸은 `kind`(OFFICIAL_LETTER·COURT_WARRANT·SUBMISSION_FILE·TAKEDOWN_REPORT. TAKEDOWN_REPORT는 차단·철회 뒤 서버가 만드는 통보 조치 결과서 CSV이고 `scan_status`는 CLEAN이다, ops 0053, LCH-160, ADR-0400), `media_type`(PDF·CSV·XLSX), `size_bytes`(20MB [가정]까지), `sha256`, `scan_status`(PENDING·CLEAN·THREAT. CLEAN일 때만 내려준다), `original_name`(정화한 파일 이름, 메타데이터로만), `object_key`(서버가 만든 키), `uploaded_by`, `uploaded_at`, `delete_hold_ref`(쓰지 않는다. 값을 적지 못한다, ops 0120)이다. 원본 바이트는 DB에 넣지 않고 격리 버킷(S3)에 둔다(ADR-0159 결정 9). `SUBMISSION_FILE`은 제공 대장과 같은 기한(대장이 없으면 `data_request.retain_until`)에 역할 `ops_audit_purge`가 버킷의 파일과 함께 지우고, 체인 `SUBMISSION_FILE_PURGED`와 파기 기록 `submission-file`을 남긴다(ADR-0579). 자료 요청의 요청서·허가서 원본(`OFFICIAL_LETTER`·`COURT_WARRANT`)도 요청이 끝났으면(SUBMITTED·REFUSED) 같은 기한에 지우고 체인 `AGENCY_ORIGINAL_PURGED`와 파기 기록 `agency-original`을 남긴다(ops 0109). 신고기관 공문 요청(REPORT)의 원본과 대상자 값은 처리한 지 3년, 게시물 통보의 공문 원본은 가린 조치를 철회한 지 3년에 지운다. 조치가 아직 효력이 있으면 남긴다(ops 0120, 소유자 결정 D25-19).
 
 **예매 제한 보낼 사본(`booking_restriction_dispatch`, ops 0057)과 소명 계정 링크(`appeal_account`, ops 0058)(추천 적용 2026-12-03, 기능 F-06-4, ADR-0415)**: 위 그림이 mermaid 글자 수 한도에 닿아 칸을 여기 적는다. `booking_restriction_dispatch`는 예매 제한 집행 사본(queue-svc `q:rst`·purchase-svc `s:rst`)을 보낼 일을 계정·받는 곳마다 한 행으로 둔다(기본 키 `(account_id, target)`, 받는 쪽 사본이 계정 단위라서). 칸은 `target`(QUEUE·PURCHASE), 보낼 값 `restriction_id`·`restriction_state`(ACTIVE·LIFTED)·`ends_at`(LIFTED는 푼 시각)·`version`(`booking_restriction.version`), 보내기 상태 `state`(PENDING·APPLIED·FAILED. FAILED도 다시 보낼 수 있는 실패면 작업 워커가 10분마다 계속 보낸다)·`attempts`·`next_attempt_at`(APPLIED와 다시 보내지 않는 실패면 NULL)·`claimed_until`(30초 [가정])·`last_error`(gRPC 상태 이름만)·`result`, `created_at`·`updated_at`이다. 제한을 걸거나 푸는 트랜잭션(`booking_restriction` 쓰기)이 두 행을 함께 넣고, 판이 같거나 클 때만 바꿔 넣는다. 결과는 판이 그대로일 때만 적는다. 10분 [가정] 다시 세우기는 끝나지 않은 ACTIVE 제한(계정마다 가장 큰 판)을 같은 판으로 다시 넣는다(docs/features/queue-admission.md §6 '예매 제한 확인'). 한 계정에 제한이 겹치면 두 행에 싣는 것은 그 계정의 효력 제한(끝나지 않은 ACTIVE 가운데 끝이 가장 늦은 것, 없으면 방금 쓴 행의 LIFTED)이고 판은 방금 쓴 행의 판, 다시 세우기와 다시 실행의 다시 넣기는 효력 제한을 그 계정의 가장 큰 판(올리지 않음)으로 넣는다. 고르는 차례와 계정 잠금 열쇠는 ADR-0422 결정 7이 정본이다. `appeal_account`는 소명 ID(core `appeal.id` = 소명 CS 건의 `target_ref`, 다른 논리 DB라 외래키 없음) → 소명한 계정(`account_id`)과 `created_at`이다. ops-svc가 소명을 원본과 대조해 받을 때 먼저 적고, 소명 건(`APPEAL`)의 계정 병합 막기 호출이 이 계정을 싣는다. `cs_case_dispatch`의 `ACCOUNT_HOLD_OPEN`·`ACCOUNT_HOLD_CLOSE`는 소명 건에도 쓴다: 건을 처음 여는 트랜잭션에 OPEN(연 때의 판), 해결하는 갱신 트랜잭션에 CLOSE(해결한 판)를 넣고 identity `SetAccountHold`(kind `APPEAL`)로 보낸다. 링크가 아직 없으면 시도 수를 그대로 둔 채 10분 [가정] 뒤로 미루고 `last_error`를 `APPEAL_ACCOUNT_MISSING`으로 두며, 링크를 적을 때 그 시각으로 당긴다. `appeal_account`의 파기는 ops-svc 릴레이 정비 일 `appeal-account-purge`(하루 한 번, 정비 역할 `ops_maintenance`)가 한다: 그 소명 ID의 소명 건(`APPEAL`)이 모두 해결됐으면 가장 늦은 `resolved_at` + `interval '3 years'`, 소명 건이 없으면 `created_at` + 3년이 지난 링크를 1만 건 [가정]씩 지우고, 열린 소명 건의 링크는 남긴다(§6 '소명 본문'과 같은 기준, ADR-0422 결정 5). 소명 건과 승인 업무 기록 자체의 3년 보존·파기는 이 일 밖이다.
 
@@ -3503,7 +3503,7 @@ erDiagram
 **입장 기록 두 표의 파티션 함수(소유자 결정 2026-12-25, ADR-0588)**: `scan_event`·`scanner_change`는 기본 파티션에서 행을 옮겨야 붙고 지우는 때를 회차마다 정하므로 함수 셋을 따로 둔다(ticket 0041). 거절 코드와 고정한 `search_path`, 실행 권한은 위 둘과 같다. 잠금 기다림은 모두 0.3초 [가정]이고, 표 주인의 연결도 이 함수를 부른다.
 
 - `public.peaket_scan_partition_attach(표, 시작 날짜)`: 그 달 파티션을 만들고 기본 파티션에 있던 그 달의 행을 옮겨 붙인다. 2020-01부터 6개월 뒤까지 받는다. 옮기는 동안 그 표의 쓰기는 기다리고 읽기는 이어진다.
-- `public.peaket_scan_partition_events(파티션 이름)`: 그 안의 회차마다 `KEEP`(기한 안)·`HELD`(기한은 지났지만 남긴다)·`EXPIRED`(지운다)를 준다. 기한은 `entry_close.closed_at`(없으면 마지막 기록)부터 `scan_event` 5년, `scanner_change` 1년이다. `HELD`는 `entry_record_hold`(회차, 사유 `DISPUTE`·`INVESTIGATION`, 표시한 시각)에 있거나, `CANCEL_REQUESTED` 티켓이 있거나, CS에 넘기지 못한 `SUSPECT`·`UNDETERMINED` 이상 표시가 있는 회차다. 보전 표시를 거는 화면은 아직 없다.
+- `public.peaket_scan_partition_events(파티션 이름)`: 그 안의 회차마다 `KEEP`(기한 안)·`HELD`(기한은 지났지만 남긴다)·`EXPIRED`(지운다)를 준다. 기한은 `entry_close.closed_at`(없으면 마지막 기록)부터 `scan_event` 5년, `scanner_change` 1년이다. `HELD`는 `entry_record_hold`(회차, 사유 `DISPUTE`·`INVESTIGATION`, 표시한 시각)에 있거나, `CANCEL_REQUESTED` 티켓이 있거나, CS에 넘기지 못한 `SUSPECT`·`UNDETERMINED` 이상 표시가 있는 회차다. 보전 표시는 관제 화면에서 회차 단위로 건다(ADR-0586). 앱 역할은 표시를 넣고 사유를 고치고 지운다. 회차의 행을 지우는 정비는 같은 잠금 안에서 표시를 다시 본다.
 - `public.peaket_scan_partition_drop(표, 시작 날짜)`: 모든 회차가 `EXPIRED`일 때만 떼어 지운다. 남길 회차가 섞인 파티션과 기본 파티션에서는 정비가 `EXPIRED` 회차의 행만 지운다. 둘 다 파기 기록을 남긴다(ADR-0555).
 
 **앱 역할의 표 권한(추천 적용 2026-12-14, FIX-app-role-grants-2026-12-14)**: 표의 주인은 마이그레이션 잡의 DDL 역할이고, 서비스는 주인이 아닌 앱 역할 `<서비스>_app`으로 붙는다(docs/devops.md §7.2·§8.3). identity·payment·purchase·ticket은 앱 역할이 하나이고, 권한을 `services/<서비스>/db/roles.sql`에 표마다 적는다.
@@ -4254,7 +4254,7 @@ erDiagram
   - 파기: 정비 일 `order-buyer-retention`·`merch-recipient-retention`·`appeal-body-retention`이 정비 시간에 1,000건 [가정]씩 지운다. 탈퇴하지 않은 회원의 원래 칸도 같은 기한에 비운다. 주문·소명 행은 남는다. 문의는 `inquiry-retention`이 행을 지울 때 옮긴 글도 함께 지워진다.
   - 기한을 세는 때(소유자 결정 2026-12-25, ADR-0598): 예매자 정보는 주문과 마지막 상태 변화 가운데 늦은 때 + 달력 5년, 굿즈 수령인은 주문·배송·수령·반품·환급 가운데 가장 늦은 때 + 달력 5년, 소명 본문은 결정한 때 + 달력 3년이다(UTC). 취소와 배송의 기록도 5년을 채우게 하려는 것이다.
   - 지우지 않는 것: 위의 끝나지 않은 주문, 상품 정산서에 들지 않은 굿즈 항목, 같은 대상의 소명이 진행 중인 소명, 보전 표시(`retention.order_hold`·`record_hold`, 문의는 `inquiry.retention_hold`, 사유 `DISPUTE`·`INVESTIGATION`)가 있는 행이다.
-  - 표시 걸기(2026-12-25, [ADR-0586](adr/0586-retention-hold-from-console.md)): 관제 화면이 주문·굿즈 주문·소명에 걸고 두 사람의 확인으로 푼다. 누가 무슨 근거로 했는지는 ops `retention_hold`에 있고, 표시는 내부 gRPC `RetentionHoldService`가 바꾼다. 앱 역할은 표시를 넣고 사유를 고치고 지울 수 있지만, 건 때와 대상은 고치지 못한다. 옮긴 이름·연락처·글은 여전히 읽지 못한다.
+  - 표시 걸기(2026-12-25, [ADR-0586](adr/0586-retention-hold-from-console.md)): 관제 화면이 주문·굿즈 주문·소명·회차의 입장 기록·자료 요청·게시물 통보에 걸고 두 사람의 확인으로 푼다. 누가 무슨 근거로 했는지는 ops `retention_hold`에 있고, 표시는 내부 gRPC `RetentionHoldService`가 바꾼다. 앱 역할은 표시를 넣고 사유를 고치고 지울 수 있지만, 건 때와 대상은 고치지 못한다. 옮긴 이름·연락처·글은 여전히 읽지 못한다.
 - 서비스 역할(앱의 DB 사용자)은 이 스키마에 옮긴 내용을 읽지 못한다. 같은 DB의 전용 스키마로 두는 것은 소유자가 확정했고, 시험 결과와 남은 확인은 [ADR-0592](adr/0592-retention-schema-stays-in-same-database.md)에 있다(2026-12-25). 탈퇴 때 넣고 기한 뒤 지우는 데 드는 원래 행의 ID와 지울 시각만 읽는다(추천 적용 2026-12-14). 읽는 역할은 DB마다 하나(`<서비스>_retention_reader` [가정])이고, 분쟁·소비자 불만 처리와 수사기관 요청(POL-025) 때 사유를 적고 쓴다. 그 접근은 내부 관리계획 §4의 접속기록 점검 대상이다.
 - 예외 하나(소유자 결정 2026-12-05, [ADR-0430](adr/0430-authority-data-extraction-sources.md)): purchase-svc의 수사기관 자료 추출 서버(`AuthorityDataService`, docs/features/control-tower.md §9 '자료 추출·제출 승인')만 서비스 안에서 보존 읽기 역할로 `retention.order_buyer`를 읽어, 탈퇴 회원의 예매자 이름·전화도 낸다. 사유는 자료 요청 ID이고, 그 읽기도 접속기록 점검 대상이다. 2026-12-25부터 예매자 칸을 읽는 트랜잭션만 `purchase_retention_reader`로 바꿔(`SET LOCAL ROLE`) 주문 표와 보존 표를 이어 읽는다.
 - 계정 ID처럼 여러 표를 잇는 칸을 원래 행에 둘지 옮길지는 탈퇴 처리 잡을 만들 때 정한다 [가정]. 지금은 원래 행에 둔다. identity의 계정 행과 프로필은 탈퇴 때 지워지므로 계정 ID만으로는 사람을 다시 찾지 못하지만, 같은 사람의 기록을 잇는 값이라 P2로 다룬다.

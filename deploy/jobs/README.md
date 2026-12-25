@@ -90,7 +90,8 @@ F-04-19의 후보 계산 스케줄러는 `ops-svc` 프로세스 안의 1시간 �
 - 지표·경보: 상시 ops-svc 파드가 `admin_data_access_purge_run`을 읽어 `admin_data_access_purge_runs_total{result}`·`admin_data_access_purged_total`·`admin_data_access_purge_last_success_timestamp_seconds`를 낸다. 한 번이라도 성공한 뒤 26시간 넘게 성공이 없으면 SEV2, 실패 실행이 생기면 SEV2(`deploy/platform/observability/alerts/access-review.yaml`). 한 번도 돌지 않은 환경은 울리지 않으므로, 켠 뒤 첫 성공을 눈으로 확인한다.
 - 같은 실행이 이어서 기관에 낸 제출 파일(`compliance_document`의 `SUBMISSION_FILE`과 버킷의 파일)을 제공 대장과 같은 기한에 지운다(ops 0107·0108, ADR-0579). 풀기 전에 `PEAKET_COMPLIANCE_BUCKET`을 실제 이름으로 바꾸고, ServiceAccount `access-log-purge`에 그 버킷의 `s3:ListBucketVersions`·`s3:DeleteObjectVersion`만 준다. 시험은 `services/ops-svc/test-int/request-file-purge.int.test.ts`.
 - 기관이 보낸 요청서·허가서 원본과 요청 행의 대상자 값도 같은 기한에 이어서 지운다(ops 0109·0118·0119). 버킷에 Object Lock을 걸면 이 파기가 실패한다(docs/infra.md §9 '법정 원본 버킷').
-- 같은 실행이 이어서 기관 제공 대장 `provision_ledger`도 지운다(ops 0086): 통신사실확인자료는 제공한 날부터 7년, 통신이용자정보는 1년. `delete_hold_ref`가 있는 줄은 남기고, 지운 줄마다 체인에 `PROVISION_LEDGER_PURGED`를 남긴다. 실패하면 같은 실행 기록 표에 FAILURE가 남아 같은 경보가 울린다. 시험은 `services/ops-svc/test-int/provision-ledger-purge.int.test.ts`.
+- 신고기관 공문 요청의 원본·대상자 값과 게시물 통보의 공문 원본은 3년에, 끝난 보전 표시 원장도 3년에 이어서 지운다(ops 0120~0122).
+- 같은 실행이 이어서 기관 제공 대장 `provision_ledger`도 지운다(ops 0086): 통신사실확인자료는 제공한 날부터 7년, 통신이용자정보는 1년. 보전 표시(`retention_hold`, ADR-0586)가 걸린 자료 요청의 줄은 남기고, 지운 줄마다 체인에 `PROVISION_LEDGER_PURGED`를 남긴다. 실패하면 같은 실행 기록 표에 FAILURE가 남아 같은 경보가 울린다. 시험은 `services/ops-svc/test-int/provision-ledger-purge.int.test.ts`.
 - 정적 시험: `node --test tools/ci/ops-275-t3.test.mjs`(⑥). DB 시험: `services/ops-svc/test-int/access-log-purge.int.test.ts`.
 
 # security-log-scan — WAF 로그·CloudTrail 보안 감사 스캔(F-09-6 T1, BOT-140)

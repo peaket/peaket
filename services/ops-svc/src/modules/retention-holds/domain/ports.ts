@@ -3,7 +3,7 @@ import type { RetentionHoldReason, RetentionHoldRecord, RetentionHoldStatus, Ret
 
 export type RetentionTargetState = 'NOT_FOUND' | 'ERASED' | 'PRESENT' | 'SEPARATED';
 
-/** 표시를 가진 서비스(ORDER는 purchase-svc, MERCH_ORDER·APPEAL은 core-svc). 닿지 못하면 던진다 */
+/** 표시를 가진 쪽(ORDER는 purchase-svc, MERCH_ORDER·APPEAL은 core-svc, ENTRY_RECORD는 ticket-svc, DATA_REQUEST·NOTICE는 ops-svc의 법정 기록). 닿지 못하면 던진다 */
 export interface RetentionTargets {
   find(kind: RetentionHoldTargetKind, ref: string): Promise<{ readonly state: RetentionTargetState; readonly targetId: string | null }>;
   /** 걸거나(사유) 푼다(null). 같은 값을 다시 보내도 같다 */

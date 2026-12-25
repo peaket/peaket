@@ -37,7 +37,7 @@ import 'reflect-metadata';
 import { readFileSync } from 'node:fs';
 import { randomBytes } from 'node:crypto';
 import type { Writable } from 'node:stream';
-import { CircuitBreaker, createDatabase, createExternalHttpClient, createHotRedis, createService, type Database, errorSummary, FunnelStageSignals, HotPathMetrics, internalGrpcTokenFromEnv, kafkaTelemetrySend, type KafkaTelemetrySender, RedisReauthJtiStore, runbookGateConfigFromProcess, systemClock, telemetryDroppedCounter, telemetryKafkaFromEnv, TelemetrySink } from '@peaket/platform';
+import { CircuitBreaker, createDatabase, createExternalHttpClient, createHotRedis, createService, type Database, errorSummary, FunnelStageSignals, HotPathMetrics, internalGrpcTokenFromEnv, kafkaTelemetrySend, type KafkaTelemetrySender, RedisReauthJtiStore, runbookGateConfigFromProcess, retentionHoldHandlers, systemClock, telemetryDroppedCounter, telemetryKafkaFromEnv, TelemetrySink } from '@peaket/platform';
 import { startServiceControlSync } from '@peaket/platform/stream-worker';
 import { checkProducerSchemas, createAvroEncoder, readSchemaIdsFile, type AvroEncoder } from '@peaket/platform/avro';
 import { avroSchemas } from '@peaket/contracts/avro';
@@ -206,7 +206,7 @@ import {
   DrizzleTicketStats,
   GetDailyTicketCounts,
   DrizzleRetentionHolds,
-  retentionHoldHandlers,
+  RETENTION_TARGET_KINDS,
   retentionHoldServiceDefinition,
   ticketStatsHandlers,
   ticketStatsPackage,
@@ -1293,7 +1293,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     // 분쟁·수사가 끝날 때까지 예매자 정보를 지우지 않는 표시(ops-svc만, ADR-0586)
     grpcServices.push({
       definition: retentionHoldServiceDefinition(),
-      handlers: retentionHoldHandlers(new DrizzleRetentionHolds(database, systemClock), (method, err) => service.logger.error({ err: errorSummary(err), method }, 'RetentionHoldService 처리 실패')),
+      handlers: retentionHoldHandlers(RETENTION_TARGET_KINDS, new DrizzleRetentionHolds(database, systemClock), (method, err) => service.logger.error({ err: errorSummary(err), method }, 'RetentionHoldService 처리 실패')),
     });
     const quotaSales = new DrizzleSeatSales(database);
     const checkPurchaseQuota = new CheckPurchaseQuota({

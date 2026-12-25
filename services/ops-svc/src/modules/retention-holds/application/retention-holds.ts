@@ -1,4 +1,5 @@
 // 보전 표시 유스케이스(ADR-0586). 거는 일은 한 사람이, 푸는 일은 두 사람이 한다: 풀면 기한이 지난 기록이 다음 정비에 지워지기 때문이다.
+// - 지워지게 만드는 마지막 확인은 다시 인증해야 한다(작업 묶음 '승인 업무', docs/security/authz-matrix.md §6).
 // - ops DB에 먼저 적고(감사 기록과 한 트랜잭션) 서비스에 보낸다. 보내지 못하면 503이고 행은 남아 정비 작업(syncPending)이 1분마다 다시 보낸다.
 // - 이미 지운 기록에는 걸 수 없다고 답한다. 탈퇴해 옮겨 둔 기록에는 걸린다.
 // - 누가 무엇을 봤는지 법정 접속기록에 남기고, 남기지 못하면 503으로 닫는다. 까닭 글은 접속기록·감사 기록에 싣지 않는다(사람 이름이 들 수 있다).
@@ -23,6 +24,10 @@ export interface RetentionHoldActor {
   /** 받는 층이 입구 규칙으로 고른 접속지 */
   readonly sourceIp: string;
 }
+/** 관제 재인증 토큰 확인기. 세션·작업 묶음이 다르거나 이미 쓴 토큰이면 던진다 */
+export interface RetentionHoldReauth {
+  verify(token: string | undefined, o: { sessionId: string; act: 'APPROVAL' }): Promise<{ accountId: string; factors: readonly string[] }>;
+}
 export interface RetentionHoldInput {
   readonly targetKind: RetentionHoldTargetKind;
   /** 기록의 ID나 사람이 읽는 번호 */
@@ -36,6 +41,7 @@ export interface RetentionHoldsDeps {
   readonly targets: RetentionTargets;
   readonly access: AdminDataAccessStore;
   readonly alerts: RetentionHoldAlerts;
+  readonly reauth: RetentionHoldReauth;
   readonly clock: Clock;
 }
 
@@ -127,12 +133,15 @@ export class RetentionHolds {
   }
 
   /** 풀기를 요청하지 않은 다른 사람이 확인한다. 풀면 기한이 지난 기록은 다음 정비에 지워진다 */
-  async confirmRelease(holdId: string, actor: RetentionHoldActor): Promise<Record<string, unknown>> {
+  async confirmRelease(holdId: string, actor: RetentionHoldActor & { readonly sessionId: string }, reauthToken: string | undefined): Promise<Record<string, unknown>> {
     const h = await this.#get(holdId);
     if (h.releaseRequestedBy === actor.accountId) throw problem('retention-hold-self-release', 403, '풀기를 요청한 사람은 확인할 수 없습니다');
     // 확인을 적은 뒤 서비스에 닿지 못했거나 이미 끝난 요청을 다시 보냈다
     if ((h.status === 'RELEASING' || h.status === 'RELEASED') && h.releaseConfirmedBy === actor.accountId) return this.#view(await this.#push(h));
     if (h.status !== 'RELEASE_REQUESTED') throw conflict('풀기를 요청한 표시만 확인할 수 있습니다');
+    // 할 수 있는 확인인지 본 뒤에 쓴다. 토큰은 한 번만 쓸 수 있다
+    const verified = await this.d.reauth.verify(reauthToken, { sessionId: actor.sessionId, act: 'APPROVAL' });
+    if (verified.accountId !== actor.accountId || !verified.factors.includes('passkey')) throw problem('reauth-required', 403, '다시 인증해 주세요');
     await this.#recordAccess(actor, 1, { work: 'HOLD_RELEASE_CONFIRM', holdId });
     return this.#view(await this.#push(await this.#change(h, { status: 'RELEASING', releaseConfirmedBy: actor.accountId }, this.#audit(h, 'RETENTION_HOLD_RELEASE_CONFIRMED', actor))));
   }

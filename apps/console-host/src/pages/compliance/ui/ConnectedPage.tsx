@@ -146,6 +146,8 @@ export function ConnectedPage() {
   const [busy, setBusy] = useState(false);
   const [notice, setNotice] = useState<{ tone: 'ok' | 'bad'; text: string } | null>(null);
   const [reauth, setReauth] = useState<PendingReauth>(null);
+  /** 보전 표시를 펼친 기록. 조회마다 접속기록이 남아 누를 때만 읽는다 */
+  const [holdOpenFor, setHoldOpenFor] = useState<string | null>(null);
   const [registerOpen, setRegisterOpen] = useState(false);
   const [form, setForm] = useState<Record<string, string>>({});
   const [checks, setChecks] = useState<Record<string, boolean>>({});
@@ -315,6 +317,7 @@ export function ConnectedPage() {
 
   const noticeDetail = tab === 'requests' && selectedId?.startsWith('N:') ? detail : null;
   const dataDetail = tab === 'requests' && selectedId?.startsWith('D:') ? detail : null;
+  const holdTarget = noticeDetail ? { kind: 'NOTICE' as const, id: text(noticeDetail.noticeId) } : dataDetail ? { kind: 'DATA_REQUEST' as const, id: text(dataDetail.requestId) } : null;
 
   if (!opsApiAvailable()) {
     return (
@@ -355,7 +358,7 @@ export function ConnectedPage() {
 
       {tab === 'holds' ? (
         <section className="widget">
-          <div className="widget-body">{role === 'viewer' ? <p className="t-sm">viewer는 보전 표시를 볼 수 없습니다.</p> : <RetentionHoldPanel title="끝나지 않은 보전 표시" />}</div>
+          <div className="widget-body">{role === 'viewer' ? <p className="t-sm">viewer는 보전 표시를 볼 수 없습니다.</p> : <RetentionHoldPanel reauthDialog={ReauthDialog} title="끝나지 않은 보전 표시" />}</div>
         </section>
       ) : (
       <div className="grid-12" style={{ rowGap: 16, alignItems: 'start' }}>
@@ -538,6 +541,15 @@ export function ConnectedPage() {
                     }, '폐기 요구를 기록했습니다.');
                   }}
                 />
+              ) : null}
+              {holdTarget && role !== 'viewer' ? (
+                holdOpenFor === holdTarget.id ? (
+                  <RetentionHoldPanel reauthDialog={ReauthDialog} key={holdTarget.id} target={holdTarget} />
+                ) : (
+                  <button className="btn btn-outline btn-sm" type="button" onClick={() => setHoldOpenFor(holdTarget.id)}>
+                    보전 표시 보기
+                  </button>
+                )
               ) : null}
               {tab === 'incidents' && detail ? (
                 <IncidentPanel

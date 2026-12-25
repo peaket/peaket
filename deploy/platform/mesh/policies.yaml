@@ -1599,6 +1599,14 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.ticket.v1.RetentionHoldService/*
+    - from:
+        - source:
+            principals:
               - cluster.local/ns/core/sa/identity-svc
       to:
         - operation:

@@ -1,6 +1,6 @@
 // 보전 표시 걸기. 근거 문서 번호와 까닭이 없으면 보내지 않는다.
 import { type FormEvent, useState } from 'react';
-import { draftIssue, KIND_LABEL, REASON_LABEL, REF_LABEL, type HoldDraft, type HoldReason, type HoldTargetKind } from './model';
+import { draftIssue, KIND_LABEL, REASON_LABEL, REF_LABEL, SCOPE_NOTE, type HoldDraft, type HoldReason, type HoldTargetKind } from './model';
 
 /** target을 주면 그 기록에만 건다. 없으면 종류와 번호를 직접 적는다(탈퇴한 회원의 기록은 팬 조회에 나오지 않는다) */
 export function HoldForm({ target, busy, onSubmit }: { target?: { kind: HoldTargetKind; id: string }; busy: boolean; onSubmit: (d: HoldDraft) => void }) {
@@ -31,6 +31,7 @@ export function HoldForm({ target, busy, onSubmit }: { target?: { kind: HoldTarg
             <span className="field-label">{REF_LABEL[draft.targetKind]}</span>
             <input className="input" value={draft.targetRef} maxLength={64} required onChange={(e) => put({ targetRef: e.target.value })} />
           </label>
+          {SCOPE_NOTE[draft.targetKind] ? <p className="t-sm">{SCOPE_NOTE[draft.targetKind]}</p> : null}
         </>
       )}
       <label className="field">

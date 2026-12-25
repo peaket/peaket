@@ -5,6 +5,7 @@
 import { type FormEvent, useEffect, useState } from 'react';
 import { useInfiniteQuery, useQuery, type UseInfiniteQueryResult } from '@tanstack/react-query';
 import { Link, useNavigate, useParams } from 'react-router';
+import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { RetentionHoldPanel } from '@/features/retention-hold';
 import { opsApiAvailable } from '@/shared/api';
 import { useOpsSession } from '@/shared/api/session-query';
@@ -621,7 +622,7 @@ function OrdersTable({ state, orderRevealed, onReveal, onMore, onRetry }: { stat
           </table>
         </div>
       ) : null}
-      {holdFor ? <RetentionHoldPanel key={holdFor.orderId} target={{ kind: holdFor.kind === 'MERCH' ? 'MERCH_ORDER' : 'ORDER', id: holdFor.orderId }} title={`보전 표시: 주문 ${holdFor.orderNo || holdFor.orderId}`} /> : null}
+      {holdFor ? <RetentionHoldPanel reauthDialog={ReauthDialog} key={holdFor.orderId} target={{ kind: holdFor.kind === 'MERCH' ? 'MERCH_ORDER' : 'ORDER', id: holdFor.orderId }} title={`보전 표시: 주문 ${holdFor.orderNo || holdFor.orderId}`} /> : null}
       <More state={state} onMore={onMore} onRetry={onRetry} />
     </>
   );

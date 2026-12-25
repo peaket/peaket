@@ -44,3 +44,25 @@ test('V-T32 보전 화면 ⑦ 읽지 못하면 걸린 표시가 없다고 하지
   await s.click(s.button('다시 불러오기'));
   await s.until(() => s.text().includes('둘째 표시'), '둘째 쪽');
 });
+
+test('V-T32 보전 화면 ⑨ [ASVS v5.0.0-7.5.3] 풀기 확인은 다시 인증한 토큰을 그 요청의 머리에만 싣고, 인증하지 않으면 보내지 않는다', async (t) => {
+  const waiting = hold({ status: 'RELEASE_REQUESTED', releaseRequestedBy: 'other', releaseNote: '판결 확정' });
+  const s = await openPanel(t, { [`GET ${HOLDS}`]: page([waiting]) });
+  const confirm = `POST ${HOLDS}/h-1/release-confirmations`;
+  s.server.routes[confirm] = done(200, hold({ status: 'RELEASED' }));
+  s.server.routes['POST /v1/ops/auth/reauthentications'] = done(200, { next: 'DONE', reauthToken: 'tok-1', factors: ['password', 'totp', 'passkey'], expiresInSeconds: 300 });
+  await s.click(s.button('풀기 확인'));
+  await s.settle();
+  assert.equal(s.server.count('POST', `${HOLDS}/h-1/release-confirmations`), 0, '인증 전에 보냈다');
+  const inputs = s.all((n) => n.tag === 'input' && ['password', 'text'].includes(n.props.type ?? 'text'));
+  const password = inputs.find((n) => n.props.type === 'password');
+  const code = inputs.filter((n) => n !== password).at(-1);
+  await s.change(password, 'pw');
+  await s.change(code, '123456');
+  s.server.routes[`GET ${HOLDS}`] = page([]);
+  await s.click(s.button('확인하고 계속'));
+  await s.until(() => s.text().includes('보전 표시를 풀었습니다'), '풀린 뒤');
+  const [sent] = s.server.calls.filter((c) => c.method === 'POST' && c.path.endsWith('/release-confirmations'));
+  assert.equal(new Headers(sent.headers).get('x-reauth-token'), 'tok-1');
+  assert.doesNotMatch(s.text(), /tok-1/);
+});

@@ -1,6 +1,7 @@
 // 보전 표시(ADR-0586, docs/data.md §6): 분쟁·수사가 끝날 때까지 주문·굿즈·소명의 개인정보를 기한이 지나도 지우지 않는다.
-// 표시 자체는 purchase·core가 갖고 지울 때 본다. ops는 누가 무슨 근거로 걸고 풀었는지와, 두 사람의 확인을 맡는다.
-export const RETENTION_HOLD_TARGET_KINDS = ['ORDER', 'MERCH_ORDER', 'APPEAL'] as const;
+// 표시 자체는 purchase·core·ticket이 갖고 지울 때 본다. ops가 가진 기록(DATA_REQUEST·NOTICE)은 지울 때 이 원장을 바로 본다. ops는 누가 무슨 근거로 걸고 풀었는지와, 두 사람의 확인을 맡는다.
+// ENTRY_RECORD는 회차 하나의 입장 기록 전부다. DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장이고, NOTICE는 게시물 통보의 공문 원본이다
+export const RETENTION_HOLD_TARGET_KINDS = ['ORDER', 'MERCH_ORDER', 'APPEAL', 'ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE'] as const;
 export type RetentionHoldTargetKind = (typeof RETENTION_HOLD_TARGET_KINDS)[number];
 export const RETENTION_HOLD_REASONS = ['DISPUTE', 'INVESTIGATION'] as const;
 export type RetentionHoldReason = (typeof RETENTION_HOLD_REASONS)[number];

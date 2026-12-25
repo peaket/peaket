@@ -1,14 +1,14 @@
 // 접속기록 보존 끝 파기 일회 진입점(ops-svc 이미지, OPS-275 잔여, W8-audit2b 계획 §6 'T4 설계', ops 0056).
 // 실행: node --import @peaket/platform/telemetry/register dist/jobs/access-log-purge.js (package.json 스크립트 access-log:purge)
 // 운영은 하루 1회 CronJob(deploy/jobs/access-log-purge.yaml)이 띄운다. DSN의 로그인 역할은 ops_audit_purge_login이고 트랜잭션마다 ops_audit_purge로 바꾼다.
-// 접속기록(2년) 다음에 기관에 낸 제출 파일(ops 0107), 기관이 보낸 원본과 요청의 대상자 값(ops 0109), 기관 제공 대장(ops 0086)을 지운다(모두 7년·1년). 하나가 실패해도 나머지는 돈다.
+// 접속기록(2년) 다음에 기관에 낸 제출 파일(ops 0107), 기관이 보낸 원본과 요청의 대상자 값(ops 0109), 기관 제공 대장(ops 0086)을 지운다(7년·1년, 신고기관 공문은 3년). 끝난 보전 표시(ops 0120)도 3년 뒤 지운다. 하나가 실패해도 나머지는 돈다.
 // 파일의 바이트는 PEAKET_COMPLIANCE_BUCKET에서 지운다. 버킷 값이 없으면 파일 파기만 실패로 끝낸다: 행만 지우면 파일이 남은 줄 모른다.
 // PEAKET_ACCESS_LOG_PURGE_DRY_RUN이 false가 아니면(기본) 지우지 않고 대상 수만 센다(첫 배포).
 // 끝 코드: 0 성공(드라이런 포함), 1 파기 실패, 2 설정 오류.
 import { randomUUID } from 'node:crypto';
 import { createDatabase, createPlatformLogger, systemClock } from '@peaket/platform';
 import { DrizzleAdminDataAccessPurger } from '../modules/audit/index.js';
-import { AGENCY_ORIGINALS, ProvisionLedgerPurger, RequestFilePurger, RequestSubjectPurger, S3ComplianceDocumentBlobs, SUBMISSION_FILES } from '../modules/compliance/index.js';
+import { AGENCY_ORIGINALS, ProvisionLedgerPurger, RequestFilePurger, RequestSubjectPurger, RetentionHoldPurger, S3ComplianceDocumentBlobs, SUBMISSION_FILES } from '../modules/compliance/index.js';
 
 async function main(): Promise<number> {
   const env = process.env;
@@ -43,24 +43,18 @@ async function main(): Promise<number> {
       logger.error({ err, target: files.target }, `${name} 보존 끝 파기가 실패했다`);
     }
   }
-  try {
-    const batchId = randomUUID();
-    const run = await new RequestSubjectPurger(database, { setRole: true }).run({ nowMs: Date.now(), runId: randomUUID(), batchId, dryRun });
-    logger.info({ dryRun, ...run, batchId }, '자료 요청 대상자 값 보존 끝 파기 결과');
-  } catch (err) {
-    failed = true;
-    logger.error({ err }, '자료 요청 대상자 값 보존 끝 파기가 실패했다');
+  // 대장은 요청의 기한을 정하므로 원본과 대상자 값 다음에 지운다
+  for (const [name, Purger] of [['자료 요청 대상자 값', RequestSubjectPurger], ['기관 제공 대장', ProvisionLedgerPurger], ['끝난 보전 표시', RetentionHoldPurger]] as const) {
+    try {
+      const batchId = randomUUID();
+      const run = await new Purger(database, { setRole: true }).run({ nowMs: Date.now(), runId: randomUUID(), batchId, dryRun });
+      logger.info({ dryRun, ...run, batchId }, `${name} 보존 끝 파기 결과`);
+    } catch (err) {
+      failed = true;
+      logger.error({ err }, `${name} 보존 끝 파기가 실패했다`);
+    }
   }
-  try {
-    const batchId = randomUUID();
-    const run = await new ProvisionLedgerPurger(database, { setRole: true }).run({ nowMs: Date.now(), runId: randomUUID(), batchId, dryRun });
-    logger.info({ dryRun, ...run, batchId }, '기관 제공 대장 보존 끝 파기 결과');
-  } catch (err) {
-    failed = true;
-    logger.error({ err }, '기관 제공 대장 보존 끝 파기가 실패했다');
-  } finally {
-    await database.close();
-  }
+  await database.close();
   return failed ? 1 : 0;
 }
 

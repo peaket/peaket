@@ -508,8 +508,8 @@ export { AccountMergeCheck, type AccountMergeCheckDeps, type AccountMergeCheckRe
 export { accountMergeCheckHandlers, accountMergeCheckPackage, type AccountMergeCheckPackage, type AccountMergeCheckUseCases } from './inbound/account-merge-check.grpc.js';
 export { GetDailyTicketCounts } from './application/ticket-stats.js';
 export { DrizzleTicketStats } from './adapters/db/drizzle-ticket-stats.js';
-export { DrizzleRetentionHolds } from './adapters/db/drizzle-retention-holds.js';
-export { retentionHoldHandlers, retentionHoldServiceDefinition } from './inbound/retention-hold.grpc.js';
+export { DrizzleRetentionHolds, RETENTION_TARGET_KINDS } from './adapters/db/drizzle-retention-holds.js';
+export { retentionHoldServiceDefinition } from './inbound/retention-hold.grpc.js';
 export { ticketStatsHandlers, ticketStatsPackage, type TicketStatsPackage, type TicketStatsUseCases } from './inbound/ticket-stats.grpc.js';
 export { isKstDate as isKstTicketStatsDate, kstDayRange, type DailyTicketCount, type TicketStatsReader } from './domain/ticket-stats.js';
 export { MemoryAccountMergeReads } from './adapters/memory-account-merge-reads.js';

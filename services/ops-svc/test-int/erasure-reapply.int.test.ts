@@ -26,7 +26,7 @@ import { DrizzleOrderBuyerRetention, orderBuyerRetentionTasks } from '../../purc
 import { migrateTicket } from '../../ticket-svc/scripts/migrate.mjs';
 import { DrizzleTransferStore } from '../../ticket-svc/src/modules/ticket/adapters/db/drizzle-transfer-store.js';
 import { migrateOps } from '../scripts/migrate.mjs';
-import { AGENCY_ORIGINALS, MemoryComplianceDocumentBlobs, ProvisionLedgerPurger, RequestFilePurger, RequestSubjectPurger, SUBMISSION_FILES } from '../src/modules/compliance/index.js';
+import { AGENCY_ORIGINALS, MemoryComplianceDocumentBlobs, ProvisionLedgerPurger, RequestFilePurger, RequestSubjectPurger, RetentionHoldPurger, SUBMISSION_FILES } from '../src/modules/compliance/index.js';
 import { FraudRetention, fraudRetentionTasks } from '../src/modules/investigations/index.js';
 import { DataErasedEventsHandler } from '../src/consumers/data-erased-events.js';
 import { DirObjectFolder, DrizzleErasureRecordStore, ERASURE_REFS_KEEP_MS, ErasureCopies, ErasureReapply, erasureRefsPurgeTask, ErasureRefused } from '../src/modules/erasure/index.js';
@@ -159,12 +159,20 @@ beforeAll(async () => {
   for (const days of [8, 1]) await seedRow(live['ticket-svc'], 'transfer_notice', { type: 'TRANSFER_OFFERED', party: 'SENDER', sent_at: ago(days) });
 
   // 기관 제공 대장: 기한이 지난 것, 지났지만 보류한 것, 남은 것(파기 역할 권한은 provision-ledger-purge 시험이 본다)
-  for (const [days, hold] of [[1, null], [1, randomUUID()], [-1, null]] as const) await seedRow(live['ops-svc'], 'provision_ledger', { retain_until: ago(days), delete_hold_ref: hold });
+  const hold = (id: string, o: Record<string, unknown> = {}) => seedRow(live['ops-svc'], 'retention_hold', { target_kind: 'DATA_REQUEST', target_id: id, reason: 'DISPUTE', document_ref: 'a', note: 'b', status: 'ACTIVE', release_requested_by: randomUUID(), release_confirmed_by: randomUUID(), ...o });
+  for (const [days, held] of [[1, false], [1, true], [-1, false]] as const) {
+    const requestId = randomUUID();
+    await seedRow(live['ops-svc'], 'provision_ledger', { request_id: requestId, retain_until: ago(days) });
+    if (held) await hold(requestId);
+  }
+  // 끝난 보전 표시: 3년이 지난 것, 아직인 것
+  for (const days of [4 * 366, 1]) await hold(randomUUID(), { status: 'RELEASED', ended_at: ago(days) });
   // 기관에 낸 제출 파일: 기한이 지난 것, 지났지만 보류한 것, 남은 것
-  for (const [days, hold] of [[1, null], [1, randomUUID()], [-1, null]] as const) {
+  for (const [days, held] of [[1, false], [1, true], [-1, false]] as const) {
     const requestId = randomUUID();
     await seedRow(live['ops-svc'], 'data_request', { id: requestId, kind: 'SUBSCRIBER', subjects: '[{"kind":"ACCOUNT_ID","value":"a"}]', data_items: '["BOOKINGS"]', retain_until: ago(days), status: 'SUBMITTED' });
-    for (const kind of ['SUBMISSION_FILE', 'OFFICIAL_LETTER']) await seedRow(live['ops-svc'], 'compliance_document', { owner_kind: 'DATA_REQUEST', owner_id: requestId, kind, delete_hold_ref: hold });
+    for (const kind of ['SUBMISSION_FILE', 'OFFICIAL_LETTER']) await seedRow(live['ops-svc'], 'compliance_document', { owner_kind: 'DATA_REQUEST', owner_id: requestId, kind });
+    if (held) await hold(requestId);
   }
 
   // 부정 예매: 닫힌 지 3년 지난 사건과 이력, 사건 없는 회차의 고정 기록, 끝난 지 3년 지난 제한. 하나씩은 남는다
@@ -214,6 +222,7 @@ beforeAll(async () => {
   await transfers.purgeSent(NOW - 7 * DAY);
   for (const files of [SUBMISSION_FILES, AGENCY_ORIGINALS]) await new RequestFilePurger(live['ops-svc'], new MemoryComplianceDocumentBlobs(), files, { clock }).run({ nowMs: NOW, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
   await new RequestSubjectPurger(live['ops-svc'], { clock }).run({ nowMs: NOW, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
+  await new RetentionHoldPurger(live['ops-svc'], { clock }).run({ nowMs: NOW, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
   await new ProvisionLedgerPurger(live['ops-svc'], { clock }).run({ nowMs: NOW, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
   for (const t of fraudRetentionTasks(live['ops-svc'], clock)) await t.run();
   await new FraudRetention(live['ops-svc'], clock).purgeEvents([ENDED_EVENT]);

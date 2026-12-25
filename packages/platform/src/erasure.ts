@@ -274,6 +274,8 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
     'agency-original': { refKind: 'ROW', steps: [byId('compliance_document')] },
     // 자료 요청에 적힌 대상자 값(ops 0109). 요청 행은 남는다
     'request-subject': { refKind: 'ROW', steps: [clear('data_request', "subjects = '[]'::jsonb, subjects_erased_at = $2::timestamptz", 'id = any($1::uuid[]) and subjects_erased_at is null')] },
+    // 끝난 보전 표시 기록(ops 0120)
+    'retention-hold': { refKind: 'ROW', steps: [byId('retention_hold')] },
   },
 };
 

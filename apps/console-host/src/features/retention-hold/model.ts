@@ -1,5 +1,5 @@
-// 주문·굿즈·소명의 보전 표시 화면 모델(openapi /v1/ops/retention-holds*, ADR-0586). 서버가 역할과 상태를 다시 본다.
-export type HoldTargetKind = 'ORDER' | 'MERCH_ORDER' | 'APPEAL';
+// 보전 표시 화면 모델(openapi /v1/ops/retention-holds*, ADR-0586). 서버가 역할과 상태를 다시 본다.
+export type HoldTargetKind = 'ORDER' | 'MERCH_ORDER' | 'APPEAL' | 'ENTRY_RECORD' | 'DATA_REQUEST' | 'NOTICE';
 export type HoldReason = 'DISPUTE' | 'INVESTIGATION';
 export type HoldStatus = 'SETTING' | 'ACTIVE' | 'RELEASE_REQUESTED' | 'RELEASING' | 'RELEASED' | 'REJECTED';
 
@@ -29,7 +29,16 @@ export interface HoldDraft {
   readonly note: string;
 }
 
-export const KIND_LABEL: Readonly<Record<HoldTargetKind, string>> = { ORDER: '티켓 주문의 예매자 정보', MERCH_ORDER: '굿즈 주문의 수령인 정보', APPEAL: '소명 본문' };
+export const KIND_LABEL: Readonly<Record<HoldTargetKind, string>> = {
+  ORDER: '티켓 주문의 예매자 정보',
+  MERCH_ORDER: '굿즈 주문의 수령인 정보',
+  APPEAL: '소명 본문',
+  ENTRY_RECORD: '회차 전체의 입장 기록',
+  DATA_REQUEST: '기관 자료 요청의 원본·대상자·제출 파일·제공 대장',
+  NOTICE: '게시물 통보의 공문 원본',
+};
+/** 한 사람이나 한 주문보다 넓은 대상은 무엇까지 남는지 걸기 전에 알린다 */
+export const SCOPE_NOTE: Partial<Readonly<Record<HoldTargetKind, string>>> = { ENTRY_RECORD: '이 회차에 온 모든 관객의 입장 기록을 함께 남깁니다. 주문 하나만 남기려면 티켓 주문을 고르세요.' };
 export const REASON_LABEL: Readonly<Record<HoldReason, string>> = { DISPUTE: '소송이나 분쟁 조정이 끝나지 않음', INVESTIGATION: '수사기관이나 법원의 요청이 끝나지 않음' };
 export const STATUS_LABEL: Readonly<Record<HoldStatus, string>> = {
   SETTING: '걸고 있음. 아직 걸리지 않았습니다',
@@ -39,7 +48,7 @@ export const STATUS_LABEL: Readonly<Record<HoldStatus, string>> = {
   RELEASED: '풀림',
   REJECTED: '걸지 못함. 이미 지운 기록입니다',
 };
-export const REF_LABEL: Readonly<Record<HoldTargetKind, string>> = { ORDER: '예매번호나 주문 ID', MERCH_ORDER: '굿즈 주문번호나 주문 ID', APPEAL: '소명 ID' };
+export const REF_LABEL: Readonly<Record<HoldTargetKind, string>> = { ORDER: '예매번호나 주문 ID', MERCH_ORDER: '굿즈 주문번호나 주문 ID', APPEAL: '소명 ID', ENTRY_RECORD: '회차 ID', DATA_REQUEST: '자료 요청 ID', NOTICE: '통보 ID' };
 
 const KST_DATE = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: '2-digit', day: '2-digit' });
 const str = (v: unknown): string => (typeof v === 'string' ? v : '');
@@ -83,7 +92,7 @@ export const canConfirmRelease = (h: Pick<RetentionHoldView, 'status' | 'release
   !v.phone && (v.role === 'commander' || v.role === 'cs_lead') && h.status === 'RELEASE_REQUESTED' && h.releaseRequestedBy !== v.accountId;
 
 export function draftIssue(d: HoldDraft): string | null {
-  if (!/^[0-9A-Za-z-]{1,64}$/.test(d.targetRef.trim())) return `${REF_LABEL[d.targetKind]}를 적어 주세요`;
+  if (!/^[0-9A-Za-z-]{1,64}$/.test(d.targetRef.trim())) return `${REF_LABEL[d.targetKind]}를 바르게 적어 주세요`;
   if (d.reason === '') return '보전하는 사유를 골라 주세요';
   if (d.documentRef.trim() === '') return '근거 문서 번호를 적어 주세요';
   if (d.note.trim() === '') return '보전하는 까닭을 적어 주세요';
@@ -95,6 +104,8 @@ const PROBLEMS: Readonly<Record<string, string>> = {
   'retention-hold-exists': '이 기록에는 이미 보전 표시가 있습니다',
   'retention-hold-state-conflict': '다른 사람이 먼저 처리했습니다. 다시 불러온 상태를 확인해 주세요',
   'retention-hold-self-release': '풀기를 요청한 사람은 확인할 수 없습니다. 다른 담당자에게 확인을 부탁해 주세요',
+  'reauth-required': '다시 인증하지 못해 풀지 않았습니다. 다시 확인을 눌러 인증해 주세요',
+  'reauth-unavailable': '지금 다시 인증할 수 없어 풀지 않았습니다. 잠시 뒤 다시 시도해 주세요',
   'retention-hold-access-log-unavailable': '접속기록을 남기지 못해 처리하지 않았습니다. 잠시 뒤 다시 시도해 주세요',
   'retention-hold-unavailable': '지금 반영하지 못했습니다. 상태가 \'걸고 있음\'이나 \'풀고 있음\'이면 1분마다 다시 보냅니다. 표시가 보이지 않으면 다시 시도해 주세요',
 };

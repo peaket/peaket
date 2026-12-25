@@ -63,3 +63,9 @@ test('V-T32 보전 화면 ⑤ 이미 지운 기록·본인 확인·닿지 못한
   assert.equal(retentionTargetOf({ kind: 'APPEAL', category: 'FRAUD_CASE', targetRef }), null);
   assert.equal(retentionTargetOf({ kind: 'INQUIRY', category: 'OTHER', targetRef }), null);
 });
+
+test('V-T32 보전 화면 ⑧ 회차 단위 대상은 모든 관객의 기록이 남는다고 걸기 전과 건 뒤에 말한다', () => {
+  assert.match(textOf(card({ targetKind: 'ENTRY_RECORD' })), /회차 전체의 입장 기록.*모든 관객/);
+  assert.doesNotMatch(textOf(card({})), /모든 관객/);
+  for (const targetKind of ['ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE']) assert.match(m.draftIssue({ targetKind, targetRef: '', reason: 'DISPUTE', documentRef: 'a', note: 'b' }), /ID/);
+});

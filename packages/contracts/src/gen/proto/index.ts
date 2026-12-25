@@ -22,5 +22,6 @@ export { queueV1Queue } from './peaket-queue-v1-queue.js';
 export { seatmapV1Seatmap } from './peaket-seatmap-v1-seatmap.js';
 export { ticketV1Gateflagreview } from './peaket-ticket-v1-gate_flag_review.js';
 export { ticketV1Partnertodo } from './peaket-ticket-v1-partner_todo.js';
+export { ticketV1Retentionhold } from './peaket-ticket-v1-retention_hold.js';
 export { ticketV1Ticket } from './peaket-ticket-v1-ticket.js';
 export { trustV1Trust } from './peaket-trust-v1-trust.js';

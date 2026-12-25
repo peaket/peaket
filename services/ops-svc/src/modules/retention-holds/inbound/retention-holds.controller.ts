@@ -1,5 +1,5 @@
 // 받는 층: 보전 표시(openapi /v1/ops/retention-holds*, ADR-0586). 역할은 공용 RolesGuard가, 풀기의 다른 사람 확인은 유스케이스가 본다.
-import { Controller, Get, Header, HttpCode, Post, Req } from '@nestjs/common';
+import { Controller, Get, Header, Headers, HttpCode, Post, Req } from '@nestjs/common';
 import {
   CreateOpsRetentionHoldBody,
   CreateOpsRetentionHoldReleaseConfirmationParams,
@@ -71,7 +71,12 @@ export class RetentionHoldsController {
   @Header('Cache-Control', 'no-store')
   @Roles(['commander', 'cs_lead'])
   @ContractRouteSchema({ params: CreateOpsRetentionHoldReleaseConfirmationParams, responses: { 200: CreateOpsRetentionHoldReleaseConfirmationResponse } })
-  async confirmRelease(@ContractParams(CreateOpsRetentionHoldReleaseConfirmationParams) params: { holdId: string }, @CurrentPrincipal() me: Principal, @Req() request: FastifyRequest) {
-    return this.holds.confirmRelease(params.holdId, actorOf(me, request));
+  async confirmRelease(
+    @ContractParams(CreateOpsRetentionHoldReleaseConfirmationParams) params: { holdId: string },
+    @Headers('x-reauth-token') reauthToken: string | undefined,
+    @CurrentPrincipal() me: Principal,
+    @Req() request: FastifyRequest,
+  ) {
+    return this.holds.confirmRelease(params.holdId, { ...actorOf(me, request), sessionId: me.sessionId }, reauthToken);
   }
 }

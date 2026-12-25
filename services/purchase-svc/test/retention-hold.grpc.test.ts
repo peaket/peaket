@@ -1,8 +1,8 @@
 // V-T32 보전 표시를 받는 쪽(docs/api/proto/peaket/purchase/v1/retention_hold.proto, ADR-0586, FR-044). 실제 gRPC 서버로 부른다.
 import * as grpc from '@grpc/grpc-js';
-import { INTERNAL_GRPC_CALLER_HEADER, INTERNAL_GRPC_TOKEN_HEADER, startGrpcServer } from '@peaket/platform';
+import { INTERNAL_GRPC_CALLER_HEADER, INTERNAL_GRPC_TOKEN_HEADER, retentionHoldHandlers, startGrpcServer } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, expect, test } from 'vitest';
-import { retentionHoldHandlers, retentionHoldServiceDefinition } from '../src/modules/booking/index.js';
+import { RETENTION_TARGET_KINDS, retentionHoldServiceDefinition } from '../src/modules/booking/index.js';
 
 const TOKEN = 'retention-hold-internal-token-0000';
 const ID = '0194f065-0000-7000-8000-0000000000d1';
@@ -22,7 +22,7 @@ beforeAll(async () => {
     services: [
       {
         definition: retentionHoldServiceDefinition(),
-        handlers: retentionHoldHandlers({ find: (kind, ref) => (calls.push(['find', kind, ref]), answer(null)), set: (kind, id, hold) => (calls.push(['set', kind, id, hold]), answer(hold)) }, () => undefined),
+        handlers: retentionHoldHandlers(RETENTION_TARGET_KINDS, { find: (kind, ref) => (calls.push(['find', kind, ref]), answer(null)), set: (kind, id, hold) => (calls.push(['set', kind, id, hold]), answer(hold)) }, () => undefined),
       },
     ],
   });

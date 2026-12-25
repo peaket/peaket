@@ -4,7 +4,7 @@
 // 실행: node --import @peaket/platform/telemetry/register dist/main.js. 정본: docs/architecture.md §3.1·§3.2, docs/features/offline-gate.md.
 import 'reflect-metadata';
 import type { Writable } from 'node:stream';
-import { type AdminAuthzPort, type Clock, Counter, createDatabase, FunnelStageSignals, SCANNER_AUTH_REJECTIONS, type ScannerAuthRejection, createExternalHttpClient, createHotRedis, createService, Gauge, errorSummary, internalGrpcTokenFromEnv, loadPlatformConfig, MemoryDpopReplayStore, outboxHealth, REDIS_GENERAL_DEADLINE_MS, reauthJtiStoreFromEnv, type ScannerSessionCheck, systemClock } from '@peaket/platform';
+import { type AdminAuthzPort, type Clock, Counter, createDatabase, FunnelStageSignals, SCANNER_AUTH_REJECTIONS, type ScannerAuthRejection, createExternalHttpClient, createHotRedis, createService, Gauge, errorSummary, internalGrpcTokenFromEnv, loadPlatformConfig, MemoryDpopReplayStore, outboxHealth, REDIS_GENERAL_DEADLINE_MS, reauthJtiStoreFromEnv, type ScannerSessionCheck, retentionHoldHandlers, systemClock } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { GrpcAdminAuthz } from './adapters/identity-admin-authz.js';
 import { loadTicketServiceConfig, TICKET_DB_POOL_MAX } from './config.js';
@@ -71,6 +71,9 @@ import {
   ScannerFreshness,
   SCANNER_FRESHNESS_ALERT_MS,
   DuplicateSurge,
+  DrizzleEntryRecordHolds,
+  RETENTION_TARGET_KINDS,
+  retentionHoldServiceDefinition,
 } from './modules/scanner/index.js';
 
 const SERVICE = 'ticket-svc';
@@ -776,6 +779,13 @@ export async function start(o: StartOptions): Promise<StartedService> {
           ),
         },
         {
+          // 분쟁·수사가 끝날 때까지 회차의 입장 기록을 지우지 않는 표시(ops-svc만, ADR-0586)
+          definition: retentionHoldServiceDefinition(),
+          handlers: retentionHoldHandlers(RETENTION_TARGET_KINDS, new DrizzleEntryRecordHolds(database, systemClock), (method, err) => {
+            service!.logger.error({ method, err: errorSummary(err) }, 'RetentionHoldService 처리 실패');
+          }),
+        },
+        {
           // 계정 병합 확인(identity-svc만, I-T31). 내부 토큰은 서버 가로채기(아래 internal.services)가 보고 호출자는 보지 않는다(계획 D-2).
           // 드라이버 오류는 쿼리 매개변수(계정 ID)를 실을 수 있어 errorSummary로 줄여 싣는다
           definition: ticketPackage().AccountMergeCheckService.service,
@@ -786,7 +796,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       ],
       internal: {
         ...(internalGrpcToken ? { token: internalGrpcToken } : {}),
-        services: ['peaket.ticket.v1.ScannerDeviceService', 'peaket.ticket.v1.WithdrawalParticipantService', 'peaket.ticket.v1.FanTicketQueryService', 'peaket.ticket.v1.AccountMergeCheckService'],
+        services: ['peaket.ticket.v1.ScannerDeviceService', 'peaket.ticket.v1.WithdrawalParticipantService', 'peaket.ticket.v1.FanTicketQueryService', 'peaket.ticket.v1.AccountMergeCheckService', 'peaket.ticket.v1.RetentionHoldService'],
       },
     });
     service.readiness.complete('grpc');

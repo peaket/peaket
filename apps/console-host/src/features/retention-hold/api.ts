@@ -42,6 +42,7 @@ export async function setHold(d: HoldDraft, key: string): Promise<void> {
 export async function requestRelease(holdId: string, note: string): Promise<void> {
   await readOps((ops) => ops.createOpsRetentionHoldReleaseRequest(holdId, { note: note.trim() }));
 }
-export async function confirmRelease(holdId: string): Promise<void> {
-  await readOps((ops) => ops.createOpsRetentionHoldReleaseConfirmation(holdId));
+/** 토큰은 이 요청 하나의 머리에만 쓰고 어디에도 두지 않는다 */
+export async function confirmRelease(holdId: string, reauthToken: string): Promise<void> {
+  await readOps((ops) => ops.createOpsRetentionHoldReleaseConfirmation(holdId, { headers: { 'X-Reauth-Token': reauthToken } }));
 }

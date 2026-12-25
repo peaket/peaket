@@ -3,9 +3,9 @@
 // 듣기 시작한 뒤 Kafka 소비자(탈퇴 사건의 후기 파기와 16분 뒤 다시 정리, W7-audit COV2-06·ADR-0278, docs/streaming.md §2.6 'core-svc 소비자')를 켠다. 브로커 주소(PEAKET_KAFKA_BROKERS)가 없으면
 // local·ci만 경고 한 줄로 소비자 없이 뜨고 그 밖의 환경은 시작하지 않는다. 소비자를 켜지 못하면 오류 한 줄 뒤 SIGTERM과 같은 차례로 끝내고 종료 코드 1을 둔다.
 import { fileURLToPath } from 'node:url';
-import { DrizzleRecordHolds } from './retention-holds.js';
+import { DrizzleRecordHolds, RETENTION_TARGET_KINDS } from './retention-holds.js';
 import { WithdrawalRetention } from './withdrawal-retention.js';
-import { assertInternalGrpcToken, createDatabase, createExternalHttpClient, createHotRedis, createService, errorSummary, loadLogPseudonymizer, loadPlatformConfig, reauthJtiStoreFromEnv, type StartedGrpcServer, type SettingsStore, systemClock } from '@peaket/platform';
+import { assertInternalGrpcToken, createDatabase, createExternalHttpClient, createHotRedis, createService, errorSummary, loadLogPseudonymizer, loadPlatformConfig, reauthJtiStoreFromEnv, type StartedGrpcServer, type SettingsStore, retentionHoldHandlers, systemClock } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { type GrpcServiceBinding, startGrpcServer } from './grpc-server.js';
 import { assertCoreGrpcServices, CORE_INTERNAL_TOKEN_GRPC_SERVICES, grpcServiceNameOf } from './grpc-services.js';
@@ -144,7 +144,6 @@ import {
   SupportAppeals,
   SupportCases,
   startSupportGrpc,
-  retentionHoldHandlers,
   retentionHoldServiceDefinition,
   supportViewServices,
   supportCaseServiceDefinition,
@@ -600,7 +599,7 @@ const businessGrpcServices: GrpcServiceBinding[] = [
   {
     // 분쟁·수사가 끝날 때까지 굿즈 수령인·소명 본문을 지우지 않는 표시(ADR-0586). ops-svc만 부른다
     definition: retentionHoldServiceDefinition(),
-    handlers: retentionHoldHandlers(new DrizzleRecordHolds(database, systemClock), (method, err) => service.logger.error({ err, method }, 'RetentionHoldService 처리 실패')),
+    handlers: retentionHoldHandlers(RETENTION_TARGET_KINDS, new DrizzleRecordHolds(database, systemClock), (method, err) => service.logger.error({ err, method }, 'RetentionHoldService 처리 실패')),
   },
   // 팬에게 보이는 예매 제한·부정 예매 소명 사본. ops-svc는 업무 포트 하나(PEAKET_CORE_GRPC_URL)로만 부른다
   ...supportViewServices(supportViewOptions),

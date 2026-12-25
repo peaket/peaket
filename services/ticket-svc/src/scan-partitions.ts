@@ -21,6 +21,7 @@ import {
   uuidv7Time,
 } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
+import { lockEntryRecordHolds } from './modules/scanner/index.js';
 
 const FUNCTIONS = { attach: 'peaket_scan_partition_attach', drop: 'peaket_scan_partition_drop' } as const;
 /** 값은 scripts/migrate.mjs의 훅과 같다 */
@@ -89,7 +90,13 @@ async function deleteEvents(database: Database, clock: Clock, table: Table, even
   let rows = 0;
   for (let at = 0; at < events.length && !signal?.aborted; at += EVENTS_PER_BATCH) {
     const ids = events.slice(at, at + EVENTS_PER_BATCH);
-    rows += await database.transaction((tx) => ERASE[table].events(tx, clock, ids));
+    rows += await database.transaction(async (tx) => {
+      // 회차를 고른 뒤에 보전 표시가 걸렸을 수 있다. 표시를 거는 쪽과 같은 잠금 안에서 다시 본다
+      await lockEntryRecordHolds(tx);
+      const { rows: held } = await tx.execute(sql`select event_id::text as id from entry_record_hold where event_id = any(${sql.param(ids)}::uuid[])`);
+      const free = ids.filter((id) => !held.some((h) => h.id === id));
+      return free.length > 0 ? ERASE[table].events(tx, clock, free) : 0;
+    });
   }
   return rows;
 }

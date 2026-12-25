@@ -89,11 +89,13 @@
       "transfer_notice": "target: transfer-notice",
       "scan_event": "target: scan-event, scan-event-rows",
       "scanner_change": "target: scanner-change, scanner-change-rows",
-      "device_key_notice": "gap: 기기 키 알림(계정 ID). 정비가 보낸 시각으로 다시 지운다"
+      "device_key_notice": "gap: 기기 키 알림(계정 ID). 정비가 보낸 시각으로 다시 지운다",
+      "entry_record_hold": "none: 보전 표시를 푸는 것이다. 개인정보가 없고, 누가 풀었는지는 ops retention_hold에 남는다(ADR-0586)"
     },
     "ops-svc": {
       "admin_data_access": "none: 지운 행의 해시를 감사 체인과 admin_data_access_purge에 따로 남긴다(ops 0056)",
       "provision_ledger": "target: provision-ledger",
+      "retention_hold": "target: retention-hold",
       "compliance_document": "target: submission-file, agency-original",
       "ops_alert_record": "none: 경보 이력이라 개인정보가 없다",
       "bot_review_session_claim": "none: 판정하는 동안만 있는 잠금 줄이다",

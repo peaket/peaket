@@ -23,6 +23,8 @@ export { GateFlagCases, GATE_FLAG_CASES_EVERY_MS, type GateFlagCasesDeps } from 
 export { gateFlagCaseEventKey, reviewHistoryOf, type GateFlagReview, type PendingGateFlagCase } from './domain/gate-flag-review.js';
 export { gateFlagReviewHandlers, ticketGateFlagReviewPackage } from './inbound/gate-flag-review.grpc.js';
 export { DrizzleScannerShiftStore } from './adapters/db/drizzle-scanner-shift-store.js';
+export { DrizzleEntryRecordHolds, lockEntryRecordHolds, RETENTION_TARGET_KINDS } from './adapters/db/drizzle-entry-record-holds.js';
+export { retentionHoldServiceDefinition } from './inbound/retention-hold.grpc.js';
 export { DrizzleEntryCloseStore } from './adapters/db/drizzle-entry-close-store.js';
 export { MemoryEnrollmentCodeStore } from './adapters/memory-enrollment-code-store.js';
 export { RedisEnrollmentCodeStore } from './adapters/redis-enrollment-code-store.js';

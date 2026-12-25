@@ -285,6 +285,7 @@ export * from './createOpsResearchExportBody.zod.js';
 export * from './createOpsResearchExportHeaders.zod.js';
 export * from './createOpsRetentionHoldBody.zod.js';
 export * from './createOpsRetentionHoldHeaders.zod.js';
+export * from './createOpsRetentionHoldReleaseConfirmationHeaders.zod.js';
 export * from './createOpsRetentionHoldReleaseRequestBody.zod.js';
 export * from './createOpsReviewModerationBody.zod.js';
 export * from './createOpsSaleReviewApprovalBody.zod.js';

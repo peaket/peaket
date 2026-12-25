@@ -16,6 +16,7 @@ GRANT SELECT, INSERT, UPDATE ON "account_admission_device" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE ON "device_key" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "device_key_notice" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE ON "entry_close" TO "ticket_app";
+GRANT SELECT, INSERT, UPDATE ("reason"), DELETE ON "entry_record_hold" TO "ticket_app"; -- 까닭: 관제가 회차의 보전 표시를 걸고 푼다(ADR-0586)
 GRANT SELECT, INSERT, UPDATE ON "event_entry_time" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE ON "fraud_transfer_lock" TO "ticket_app";
 GRANT SELECT, INSERT, UPDATE ON "gate_flag" TO "ticket_app";
@@ -44,7 +45,7 @@ GRANT SELECT, INSERT, UPDATE ON "transfer_recipient_lookup" TO "ticket_app";
 GRANT SELECT, INSERT ON "transfer_reclaim" TO "ticket_app";
 GRANT SELECT, INSERT, DELETE ON "transfer_withdrawal_run" TO "ticket_app";
 GRANT USAGE ON SEQUENCE "outbox_seq" TO "ticket_app";
--- 앱이 쓰지 않는 표: peaket_migration(마이그레이션 실행기), entry_record_hold(분쟁·수사 보전 표시. 지우는 함수만 읽는다)
+-- 앱이 쓰지 않는 표: peaket_migration(마이그레이션 실행기)
 
 -- Outbox는 0023이 만들었다.
 GRANT SELECT ON outbox TO "ticket_outbox_relay";
@@ -78,3 +79,5 @@ DO $$ BEGIN
 EXCEPTION WHEN insufficient_privilege THEN
   RAISE NOTICE 'pgstattuple 설치·실행 권한 주기를 건너뛴다: %', SQLERRM;
 END $$;
+-- 회차의 행을 지우기 직전에 그 사이 걸린 보전 표시를 다시 본다(ADR-0586). 어느 회차인지만 읽는다
+GRANT SELECT ("event_id") ON "entry_record_hold" TO "ticket_maintenance";

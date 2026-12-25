@@ -90,8 +90,6 @@ export const dataRequest = pgTable(
     submissionSha256: bytea('submission_sha256'),
     submittedAt: at('submitted_at'),
     retainUntil: at('retain_until'),
-    /** 삭제 보류 근거 건 ID. 있으면 이 요청의 파일과 대상자 값을 지우지 않는다 */
-    deleteHoldRef: uuid('delete_hold_ref'),
     /** 보존 끝으로 대상자 값을 지운 때. 그때 subjects는 빈 목록이다 */
     subjectsErasedAt: at('subjects_erased_at'),
     version: integer('version').notNull().default(1),
@@ -147,7 +145,6 @@ export const provisionLedger = pgTable(
     retainUntil: at('retain_until'),
     createdAt: at('created_at').notNull(),
     // 진행 중인 수사·분쟁 건의 ID. 있으면 보존 끝이 지나도 지우지 않는다(0086)
-    deleteHoldRef: uuid('delete_hold_ref'),
   },
   (t) => [
     check('provision_ledger_recipient_check', sql`char_length(${t.recipient}) between 1 and 200`),
@@ -172,8 +169,6 @@ export const complianceDocument = pgTable(
     objectKey: text('object_key').notNull(),
     uploadedBy: text('uploaded_by').notNull(),
     uploadedAt: at('uploaded_at').notNull(),
-    /** 삭제 보류 근거 건 ID. 있으면 보존 끝이 지나도 지우지 않는다(ops 0107) */
-    deleteHoldRef: uuid('delete_hold_ref'),
   },
   (t) => [
     check('compliance_document_owner_check', sql`${t.ownerKind} in ('NOTICE', 'DATA_REQUEST')`),
