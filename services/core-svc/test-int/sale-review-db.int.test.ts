@@ -7,7 +7,9 @@ import { eq } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { AppModule } from '../src/app.module.js';
-import { artist, event, place, production, productionArtist, productionImage, promoter, seat, section, venue } from '../src/modules/catalog/adapters/db/schema.js';
+import { artist, event, place, production, productionArtist, productionImage, promoter, saleEligibilityList, seat, section, venue } from '../src/modules/catalog/adapters/db/schema.js';
+import { DrizzleScaleChangeAuditStore } from '../src/modules/catalog/index.js';
+import { LOCK_BEFORE_SALE_MS } from '../src/modules/catalog/domain/sale-eligibility.js';
 import { layoutVenueId } from '../src/modules/catalog/domain/seatmap-layout.js';
 import { RecordingPayoutRegistration, type RegisterInput } from '../test/payout-registration-double.js';
 import { FakeIdentity, quiet, testMedia } from '../test/support.js';
@@ -501,5 +503,41 @@ describe('판매 승인의 입장 게이트 구역 조건 실제 PostgreSQL 경�
     for (const q of ['select x, y from seat', 'select tier_id from seat', 'select shape from section', "update seat set gate_zone = '동문'", 'delete from section']) {
       await expect(opsDb.pool.query(q), q).rejects.toMatchObject({ code: '42501' });
     }
+  });
+});
+
+describe('판매 승인 뒤의 관제 쓰기 실제 PostgreSQL 경로(ADR-0583, POL-030)', () => {
+  test('S-T41 ⑬ 재승인으로 규칙이 바뀌면 같은 승인에서 명단의 잠금 시각과 사본 판을 다시 적고, 관제 역할은 명단의 다른 칸을 고치지 못한다', async () => {
+    const openAt = new Date(NOW + 10 * 86_400_000);
+    const p = await makeProduction({ saleReview: 'SUBMITTED', approvedAt: new Date(NOW - 86_400_000), submittedAt: new Date(NOW), openAt });
+    const listId = randomUUID();
+    await admin.db.insert(saleEligibilityList).values({ id: listId, productionId: p.productionId, promoterId: TENANT, key: 'fanclub-2026', name: '팬클럽', memberCount: 1, fileSha256: Buffer.alloc(32, 1), version: 1, uploadedAt: new Date(NOW), uploadedBy: randomUUID(), lockedAt: null, destroyDueAt: new Date(NOW + 1) });
+    const from = '2026-12-05T11:00:00.000Z';
+    const salePolicy = [{ version: 1, name: '선예매', rounds: 'ALL', during: { from }, rule: { if: { fact: 'buyer.lists', has: 'fanclub-2026' }, then: { limitPerPerson: 2 }, else: { deny: 'PRESALE_ONLY' } } }];
+    await admin.db.update(production).set({ pendingRevision: { salePolicy } }).where(eq(production.id, p.productionId));
+    const before = (await admin.pool.query('select copy_seq from sale_eligibility_list where id = $1', [listId])).rows[0].copy_seq as string;
+    const ok = await approval(identity.ops('operator'), p.productionId, { scales: [{ eventId: p.eventId, scale: 'SMALL' }] });
+    expect(ok.statusCode, ok.payload).toBe(200);
+    const after = (await admin.pool.query('select locked_at, destroy_due_at, copy_seq from sale_eligibility_list where id = $1', [listId])).rows[0] as { locked_at: Date; destroy_due_at: Date; copy_seq: string };
+    expect(after.locked_at.getTime()).toBe(Date.parse(from) - LOCK_BEFORE_SALE_MS);
+    expect(after.destroy_due_at.getTime()).toBeGreaterThan(NOW + 86_400_000);
+    expect(Number(after.copy_seq)).toBeGreaterThan(Number(before));
+    for (const set of ["name = '바꿈'", 'member_count = 0', "key = 'other'", 'copied_seq = 0']) await expect(opsDb.pool.query(`update sale_eligibility_list set ${set}`), set).rejects.toMatchObject({ code: '42501' });
+  });
+
+  test('C-T43 ⑭ 회차 규모를 올리면 사유와 한 사람이 같은 트랜잭션에 남고, 관제 역할은 보낸 표시만 고친다', async () => {
+    const p = await makeProduction({ saleReview: 'APPROVED', approvedAt: new Date(NOW - 86_400_000), openAt: new Date(NOW + 20 * 86_400_000) });
+    await admin.db.update(event).set({ scale: 'SMALL' }).where(eq(event.id, p.eventId));
+    const r = await svc.http.inject({ method: 'POST', url: `/v1/ops/events/${p.eventId}/scale-changes`, headers: { ...identity.ops('operator'), 'content-type': 'application/json' }, payload: JSON.stringify({ scale: 'MEDIUM', reason: '구독자가 예상보다 많음' }) });
+    expect(r.statusCode, r.payload).toBe(200);
+    const store = new DrizzleScaleChangeAuditStore(opsDb);
+    const row = (await store.unsent(100)).find((x) => x.eventId === p.eventId)!;
+    expect(row).toMatchObject({ promoterId: TENANT, fromScale: 'SMALL', toScale: 'MEDIUM', reason: '구독자가 예상보다 많음', intervalException: false, changedByRole: 'operator' });
+    await expect(opsDb.pool.query("update event_scale_change set reason = '바꿈'")).rejects.toMatchObject({ code: '42501' });
+    expect(await store.refuse(row.id, new Date(NOW))).toEqual({ refusedCount: 1, failed: false });
+    await store.markSent(row.id, new Date(NOW + 1));
+    await store.markSent(row.id, new Date(NOW + 2));
+    expect((await admin.pool.query('select audit_sent_at, audit_refused_count from event_scale_change where id = $1', [row.id])).rows[0]).toEqual({ audit_sent_at: new Date(NOW + 1), audit_refused_count: 1 });
+    expect((await store.unsent(100)).some((x) => x.id === row.id)).toBe(false);
   });
 });

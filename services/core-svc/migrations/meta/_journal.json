@@ -745,6 +745,13 @@
       "breakpoints": true
     },
     {
+      "idx": 125,
+      "version": "7",
+      "when": 1796000000125,
+      "tag": "0125_sale_eligibility_ops_lock_times",
+      "breakpoints": true
+    },
+    {
       "idx": 126,
       "version": "7",
       "when": 1796000000126,

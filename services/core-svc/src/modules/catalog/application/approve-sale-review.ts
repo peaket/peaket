@@ -18,6 +18,7 @@ import { assertGateZones, assertOpensAhead } from '../domain/sale-review.js';
 import { checkLinkage, linkageProblemOf } from '../domain/sale-review-linkage.js';
 import { PublishSaleConfigs } from './publish-sale-configs.js';
 import { HomeCacheInvalidator } from './home-cache.js';
+import { refreshListTimes } from './sale-policy.js';
 import { notFound, productionSuspended, saleReviewProblem } from './problems.js';
 
 export interface ApproveSaleReviewInput {
@@ -102,6 +103,8 @@ export class ApproveSaleReview {
           }
         }
         const approved = await tx.approve(withRate);
+        // 공개본의 규칙과 회차가 바뀌었다. 명단의 잠금·파기 시각을 같은 트랜잭션에서 다시 적고 사본을 새 판으로 넘긴다(ADR-0261 결정 7·9, ADR-0583)
+        await refreshListTimes(tx, approved, approved.production.rules, input.now);
         await tx.notifyPartner(
           saleReviewApprovedEntry({ promoterId: tenantId, productionId: q.productionId, productionTitle: st.production.title ?? '', reapproval: st.production.saleApprovedAt !== null, decidedAt: input.now }),
         );
