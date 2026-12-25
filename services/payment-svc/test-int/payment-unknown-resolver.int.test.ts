@@ -450,6 +450,43 @@ describe('조회가 결과를 정한 때', () => {
     expect(queryCount(text, 'amount_mismatch') - queryCount(before, 'amount_mismatch')).toBe(1);
   });
 
+  test('P-T85 승인 중인 채 1시간이 지난 결제만 한 번 표시하고, 결과 모름으로 넘어가면 표시를 비운다', async () => {
+    const h = await harness();
+    const jobs = new DrizzleConfirmJobs({ database: runnerDb, clock: h.clock });
+    const stuck = await accepted();
+    const fresh = await accepted();
+    await q("update payment set status_changed_at = $2 where order_id = $1", [stuck.orderId, new Date(h.clock.now() - 61 * 60_000)]);
+    await q("update payment set status_changed_at = $2 where order_id = $1", [fresh.orderId, new Date(h.clock.now() - 59 * 60_000)]);
+    const marked = await jobs.markStuckApprovals(100);
+    expect(marked).toContain(stuck.orderId);
+    expect(marked).not.toContain(fresh.orderId);
+    expect(await jobs.markStuckApprovals(100)).not.toContain(stuck.orderId);
+    await q("delete from payment_confirm_job where payment_id in (select id from payment where order_id = any($1::uuid[]))", [[stuck.orderId, fresh.orderId]]);
+  });
+
+  test('P-T83 승인 금액이 다르면 두 파드가 겹쳐도 한 번만 전액 취소하고, 결제사가 취소를 확인한 뒤에 돈을 받지 않은 결제로 닫는다', async () => {
+    const h = await harness();
+    const f = await unknownPayment();
+    sim.patchQuery(f.paymentKey, { totalAmount: f.amount + 1, balanceAmount: f.amount + 1 });
+    const sent: string[] = [];
+    const sender = (database: Database): Partial<PaymentUnknownResolverDeps> => {
+      const jobs = new DrizzleConfirmJobs({ database, clock: h.clock });
+      return { mismatchCancels: { claim: async (j) => { const ok = await jobs.claimMismatchCancel(j); if (ok) sent.push(j.orderId); return ok; }, done: () => undefined } };
+    };
+    const [job] = await new DrizzleConfirmJobs({ database: runnerDb, clock: h.clock }).claimDueQueries('SIMULATOR', 50).then((all) => all.filter((j) => j.orderId === f.orderId));
+    await Promise.all([h.resolver(sender(runnerDb)).runJob(job!), h.resolver(sender(otherRunnerDb), 'b').runJob(job!)]);
+    expect(sent).toEqual([f.orderId]);
+    // 취소를 보냈다고 닫지 않는다
+    expect((await ledger(f)).p).toMatchObject({ status: 'UNKNOWN', approved_at: null });
+
+    h.clock.advance(120_000);
+    await drive(h.resolver(sender(runnerDb)));
+    const { p, events } = await ledger(f);
+    expect(p).toMatchObject({ status: 'CANCELED', approved_at: null, next_query_at: null });
+    expect(typesOf(events).slice(-2)).toEqual(['CANCELED', 'RESOLVED']);
+    expect(sent).toEqual([f.orderId]);
+  });
+
   test('P-T3_답의 주문 ID가 원장과 다르면 승인으로 쓰지 않는다 [ASVS v5.0.0-2.2.3] [ASVS v5.0.0-16.5.3]', async () => {
     const h = await harness();
     const f = await unknownPayment();

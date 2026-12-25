@@ -89,14 +89,16 @@ export class MerchPaymentResults {
       }
       // 받아짐을 몰랐던 작업도 원장에 기록이 있으면 받아진 것이다
       const sent = job.sent ? {} : { sent: true };
-      if (s.status === 'APPROVED' || s.status === 'PARTIAL_CANCELED' || s.status === 'CANCELED') {
+      // 승인된 적 없이 닫힌 취소(승인 시각 없음)는 돈을 받지 않은 결제다. 결제됨으로 읽으면 굿즈가 공짜로 나간다
+      const neverCharged = s.status === 'CANCELED' && s.approvedAtMs === undefined;
+      if (!neverCharged && (s.status === 'APPROVED' || s.status === 'PARTIAL_CANCELED' || s.status === 'CANCELED')) {
         const released = await this.d.store.applyPaid(job.orderId, { paymentId: s.paymentId, pg: s.pg, approvedAtMs: s.approvedAtMs ?? now });
         if (released) {
           out.paid++;
           this.d.signals?.order('paid');
           await this.#release(released, false, 'paid');
         }
-      } else if (s.status === 'FAILED') await this.#fail(job.orderId, now, out);
+      } else if (neverCharged || s.status === 'FAILED') await this.#fail(job.orderId, now, out);
       else if (s.status === 'UNKNOWN') await this.d.store.rescheduleJob(job.orderId, now + PULL_UNKNOWN_MS, sent);
       else if (s.status === 'AWAITING_DEPOSIT') {
         // 입금 대기: 주문을 AWAITING_DEPOSIT으로 바꾸고 재고 예약을 입금 기한 + 10분 [가정]까지 늘린다(EXTEND 1회, ADR-0314)

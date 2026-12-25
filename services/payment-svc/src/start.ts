@@ -72,6 +72,7 @@ import {
   paymentServiceHandlers,
   PaymentUnknownResolver,
   paymentCancelLog,
+  mismatchCancelLog,
   paymentUnknownLog,
   type PaymentWebhookLog,
   paymentWebhookLog,
@@ -598,7 +599,7 @@ let circuitsRef: PgCircuits | undefined;
   wakeConfirm = () => {
     void confirmRunner.tick();
   };
-  const unknownResolver = new PaymentUnknownResolver({ queries: confirmJobs, gateways, guards, log: paymentUnknownLog(service.logger), signals: unknownSignals, clock: systemClock, methodRefs, methodRefSignals, deposit, disallowedDeposit, resolution: resolutionSignals, funnel });
+  const unknownResolver = new PaymentUnknownResolver({ queries: confirmJobs, gateways, guards, log: paymentUnknownLog(service.logger), signals: unknownSignals, clock: systemClock, methodRefs, methodRefSignals, deposit, disallowedDeposit, resolution: resolutionSignals, funnel, ...(env.PEAKET_PAYMENT_MISMATCH_AUTO_CANCEL?.trim() === 'off' ? {} : { mismatchCancels: { claim: (job) => confirmJobs.claimMismatchCancel(job), done: mismatchCancelLog(service.logger) } }) });
   unknownResolver.start();
 
   // 새 결제 진입 정지 판정자(BUILD_ORDER PRF-202, ADR-0105 결정 8): Lease로 뽑은 파드 하나가 돈다. 파드 밖(local·ci)은 이 프로세스 하나만 리더다

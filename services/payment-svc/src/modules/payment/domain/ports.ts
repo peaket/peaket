@@ -1,7 +1,7 @@
 // 승인 명령 접수와 결과 조회의 포트(docs/features/payment.md §2 '승인 명령 접수의 첫 구현', BUILD_ORDER PRF-180).
 import type { ConfirmPaymentCommand, GetPaymentKey, PaymentDetailRow, PaymentLedgerStatus, PaymentRecord, PaymentState } from './confirm-command.js';
 import type { ConfirmFinish, ConfirmJob, ConfirmTarget, PaymentConfirmOutcome, PaymentEventMessage } from './confirm-runner.js';
-import type { FailureCategory, PayMethod, PaymentGatewayPort, PgName, WebhookInvalidReason } from './payment-gateway.js';
+import type { FailureCategory, PayMethod, PaymentGatewayPort, PgName, WebhookInvalidReason, WebhookTrigger } from './payment-gateway.js';
 import type { PaymentMethodRefMissingReason } from './payment-method-ref.js';
 import type { EntryPauseReason, EntryPauses, EntryPauseStage } from './entry-pause.js';
 import type { ClusterPauseReading, EntryPauseProbeOutcome, EntryPauseRecord, EntryPauseWrite, EntryTrialFirstResult, EntryTrialRow } from './entry-pause-judge.js';
@@ -451,6 +451,13 @@ export interface PaymentUnknownQueries {
   markOverdueBatch(limit: number): Promise<string[]>;
 
   /**
+   * 승인 중(ACCEPTED)인 채 1시간 [가정]이 지난 결제의 표시(소유자 결정 D25-8 라4). 승인 기한은 인증 + 10분이라 이만큼 남아 있으면 실행기가 끝내지 못한 것이다.
+   * markOverdueBatch와 같은 방법으로 overdue_at을 한 번만 쓴다. 결과 모름으로 넘어가면 비워, 그 뒤 1시간 표시가 다시 선다
+   * @returns 이번에 표시한 행의 주문 ID
+   */
+  markStuckApprovals?(limit: number): Promise<string[]>;
+
+  /**
    * 답 반영(명세 `query`). 한 트랜잭션: payment 행 FOR UPDATE → status가 잡을 때의 상태가 아니면 STALE
    * → 다음 순번으로 결과 사건(exported true), UNKNOWN을 떠날 때만 그다음 순번으로 RESOLVED 사건(exported true. 입금 대기의 T16·T17은 내지 않는다)
    * → payment(status, status_changed_at = 지금, APPROVED는 approved_at, FAILED는 failure_category, pg_confirm_token 지움, next_query_at 비움. 입금 대기를 쓰면 가상계좌 칸과 입금 기한 + 10분의 next_query_at, 그 밖은 가상계좌 칸을 지운다)
@@ -459,8 +466,18 @@ export interface PaymentUnknownQueries {
   resolve(job: UnknownQueryJob, finish: ResolvedFinish): Promise<ResolveUnknownResult>;
 }
 
+/** 금액이 다른 결제의 자동 취소가 쓰는 포트(ADR-0565). 없으면 자동으로 취소하지 않고 사람이 본다 */
+export interface PaymentMismatchCancels {
+  /** `status = 'UNKNOWN' AND amount_mismatch_cancel_at IS NULL` 조건으로 지금을 쓴다. 이번에 썼으면 true이고, 그때만 결제사 취소를 부른다 */
+  claim(job: UnknownQueryJob): Promise<boolean>;
+  /** 결과의 로그. unconfirmed는 SEV1이다. 주문 ID만 싣고 금액·결제 키는 싣지 않는다. 던지지 않는다 */
+  done(e: { readonly orderId: string; readonly result: 'cancelled' | 'unconfirmed' }): void;
+}
+
 /** UNKNOWN 해소의 로그(주문 ID·결제사·오류 코드만 싣는다. 결제 키·토큰·금액은 싣지 않는다). 던지지 않는다 */
 export interface PaymentUnknownLog {
+  /** 승인 중인 채 1시간이 지났다(SEV2, kind payment-approval-stuck). 주문 ID만 싣고 결제마다 한 번이다 */
+  approvalStuck?(e: { readonly orderId: string }): void;
   /** 조회 답의 금액이 원장과 다르다(SEV1, kind payment-unknown-amount-mismatch). 결제마다 한 번이다 */
   amountMismatch(e: { readonly orderId: string }): void;
   /** 조회 답의 주문 ID가 원장과 다르다(SEV1, kind payment-unknown-order-mismatch). 결제마다 한 번이다 */
@@ -970,4 +987,6 @@ export interface PaymentWebhookLog {
 export interface PaymentWebhookSignals {
   /** payment_webhook_received_total{pg, outcome}를 1 올린다 */
   outcome(pg: PgName, outcome: PaymentWebhookOutcome): void;
+  /** payment_webhook_signature_total{result}를 1 올린다(토스 결제 웹훅) */
+  signature?(result: NonNullable<WebhookTrigger['signature']>): void;
 }

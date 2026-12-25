@@ -20,6 +20,16 @@ function quietly(write: () => void): void {
   }
 }
 
+/** 금액이 다른 결제의 자동 취소 로그. 취소를 확인하면 warn(payment-amount-mismatch-cancelled), 확인하지 못하면 error(payment-amount-mismatch-cancel-unconfirmed, SEV1, csCase) */
+export const mismatchCancelLog =
+  (logger: Pick<PlatformLogger, 'warn' | 'error'>) =>
+  ({ orderId, result }: { readonly orderId: string; readonly result: 'cancelled' | 'unconfirmed' }): void =>
+    quietly(() =>
+      result === 'cancelled'
+        ? logger.warn({ kind: 'payment-amount-mismatch-cancelled', orderId }, '승인 금액이 주문과 다른 결제를 전액 취소했다')
+        : logger.error({ kind: 'payment-amount-mismatch-cancel-unconfirmed', severity: 'SEV1', orderId, csCase: PAYMENT_UNKNOWN_CS_CASE }, '승인 금액이 주문과 다른 결제의 자동 취소를 확인하지 못했다(다시 보내지 않는다. 사람이 결제사에서 본다)'),
+    );
+
 /**
  * 플랫폼 로거에 잇는다. 줄의 kind: amountMismatch는 error(payment-unknown-amount-mismatch, SEV1), orderMismatch는 error(payment-unknown-order-mismatch, SEV1),
  * cancelledAtPg는 error(payment-unknown-cancelled-at-pg, SEV1, csCase), lateDeposit은 error(payment-late-deposit, SEV1, csCase), overdue는 error(payment-unknown-overdue, SEV2, csCase), noAdapter는 warn(payment-unknown-no-adapter), writeFailed는 error(payment-unknown-write-failed, code),
@@ -33,6 +43,7 @@ export function paymentUnknownLog(logger: Pick<PlatformLogger, 'warn' | 'error'>
       quietly(() => logger.error({ kind: 'payment-unknown-cancelled-at-pg', severity: 'SEV1', orderId, csCase: PAYMENT_UNKNOWN_CS_CASE }, '승인을 기록한 적 없는 결제를 결제사가 취소했다(사람이 본다)')),
     lateDeposit: ({ orderId }) => quietly(() => logger.error({ kind: 'payment-late-deposit', severity: 'SEV1', orderId, csCase: PAYMENT_LATE_DEPOSIT_CS_CASE }, '실패로 끝난 결제에 입금이 확인됐다(사람이 본다, 대사 단계가 닫는다)')),
     overdue: ({ orderId }) => quietly(() => logger.error({ kind: 'payment-unknown-overdue', severity: 'SEV2', orderId, csCase: PAYMENT_UNKNOWN_CS_CASE }, '결과를 모르는 결제가 1시간 넘게 풀리지 않았다')),
+    approvalStuck: ({ orderId }) => quietly(() => logger.error({ kind: 'payment-approval-stuck', severity: 'SEV2', orderId, csCase: PAYMENT_UNKNOWN_CS_CASE }, '승인 중인 결제가 1시간 넘게 끝나지 않았다')),
     noAdapter: ({ pg }) => quietly(() => logger.warn({ kind: 'payment-unknown-no-adapter', pg }, '결제사 어댑터가 없어 단독 조회를 건너뛰었다')),
     writeFailed: ({ orderId, code }) => quietly(() => logger.error({ kind: 'payment-unknown-write-failed', orderId, code }, '단독 조회 결과를 쓰지 못했다(다음 간격에 다시 조회한다)')),
     staleAnswer: ({ orderId }) => quietly(() => logger.warn({ kind: 'payment-unknown-stale', orderId }, '원장이 이미 UNKNOWN이 아니어서 조회 답을 쓰지 않았다')),

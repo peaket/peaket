@@ -73,6 +73,8 @@ export const payment = pgTable(
     entryOpensAt: at('entry_opens_at'),
     // 가상계좌를 내도 되는가(승인 명령의 칸, 비면 지금처럼 받는다, POL-014, H2)
     virtualAccountAllowed: boolean('virtual_account_allowed'),
+    /** 금액이 달라 자동 취소를 보낸 시각(ADR-0565). 부르기 전에 한 번만 쓴다 */
+    amountMismatchCancelAt: at('amount_mismatch_cancel_at'),
   },
   (t) => [
     uniqueIndex('payment_order_id_key').on(t.orderId),
@@ -80,6 +82,8 @@ export const payment = pgTable(
     index('payment_query_due_idx').on(t.nextQueryAt).where(sql`${t.status} IN ('UNKNOWN', 'AWAITING_DEPOSIT') OR (${t.status} IN ('FAILED', 'APPROVED') AND ${t.nextQueryAt} IS NOT NULL)`),
     // 1시간 표시(docs/data.md §5.1 상태 쓸기 작업)
     index('payment_unknown_status_changed_idx').on(t.statusChangedAt).where(sql`${t.status} = 'UNKNOWN'`),
+    // 승인 중인 채 1시간이 지난 결제 찾기(0064, 소유자 결정 D25-8 라4)
+    index('payment_accepted_status_changed_idx').on(t.statusChangedAt).where(sql`${t.status} = 'ACCEPTED'`),
     // 웹훅의 결제 참조로 원장 찾기(docs/data.md §5.1, BUILD_ORDER HOT-150, 마이그레이션 0005)
     index('payment_pg_ref_idx').on(t.pg, t.pgPaymentRef),
     // 대사의 원장 쪽 단계와 해시 지우기(docs/data.md §5.1, BUILD_ORDER HOT-153, 마이그레이션 0008)

@@ -330,6 +330,8 @@ export interface WebhookTrigger {
   depositDone?: true;
   /** 결제사가 입금 완료를 되돌렸다고 알렸다(토스 입금 통보 WAITING_FOR_DEPOSIT, 포트원 Transaction.VirtualAccountIssued, BUILD_ORDER HOT-152). 결과가 아니라 조회를 부르는 신호다 */
   depositReversed?: true;
+  /** 서명 확인의 결과(토스). verified 확인함, missing 서명 머리가 없음, unchecked 보안 키를 넣지 않아 보지 않음. 지표로만 센다 */
+  signature?: 'verified' | 'missing' | 'unchecked';
 }
 
 /** 웹훅을 거절한 까닭. 닫힌 값만 쓴다(보안 로그·지표에 원문이 실리지 않게, BUILD_ORDER HOT-150) */

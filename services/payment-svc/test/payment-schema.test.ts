@@ -85,6 +85,10 @@ const TAG_0050 = '0050_product_refund_scan';
 const TAG_0051 = '0051_product_refund_scan_validate';
 /** 정비 역할이 파기 기록만 Outbox에 적는 함수(ADR-0555, BAS-060) */
 const TAG_0052 = '0052_erasure_record_function';
+/** 금액이 다른 결제의 자동 취소를 보낸 시각(ADR-0565) */
+const TAG_0063 = '0063_amount_mismatch_cancel';
+/** 승인 중에 멈춘 결제 찾기(소유자 결정 D25-8 라4) */
+const TAG_0064 = '0064_payment_stuck_approval_idx';
 /** 비워 둔 번호(docs/lanes/coord.md)가 있으면 그 자리를 건너 견준다. 지금은 없다(0022를 BAT-600이 채웠다) */
 const RESERVED_ELSEWHERE = new Set<number>([31]);
 const reservedFile = (f: string) => [...RESERVED_ELSEWHERE].some((n) => f.startsWith(`${String(n).padStart(4, '0')}_`));
@@ -140,6 +144,8 @@ const KNOWN_MIGRATIONS: [number, string][] = [
   [50, TAG_0050],
   [51, TAG_0051],
   [52, TAG_0052],
+  [63, TAG_0063],
+  [64, TAG_0064],
 ];
 const ADDED_COLUMN_0012 = 'virtual_account_allowed';
 const ADDED_COLUMN_0014 = 'cancelled_amount';
@@ -210,10 +216,10 @@ const HASH_INDEX_0008 = 'payment_deposit_hash_idx';
 const SHAPES_0000 = SHAPES.map((s) => ({
   ...s,
   // 0022가 order_kind를 더하고 event_id의 NOT NULL을 풀었다(0000에서 event_id는 NOT NULL이다)
-  columns: s.columns.filter((c) => c.name !== ADDED_COLUMN_0022 && c.name !== ADDED_COLUMN && c.name !== ADDED_COLUMN_0004 && c.name !== ADDED_COLUMN_0005 && c.name !== ADDED_COLUMN_0006 && c.name !== ADDED_COLUMN_0009 && c.name !== ADDED_COLUMN_0012 && c.name !== ADDED_COLUMN_0014 && c.name !== ADDED_COLUMN_0018 && c.name !== ADDED_JOB_COLUMN_0010 && !ADDED_COLUMNS_0002.includes(c.name) &&  !(s.name === 'payment_confirm_job' && c.name === 'pg')).map((c) => (s.name === 'payment' && c.name === 'event_id' ? { ...c, notNull: true } : c)),
+  columns: s.columns.filter((c) => c.name !== 'amount_mismatch_cancel_at' && c.name !== ADDED_COLUMN_0022 && c.name !== ADDED_COLUMN && c.name !== ADDED_COLUMN_0004 && c.name !== ADDED_COLUMN_0005 && c.name !== ADDED_COLUMN_0006 && c.name !== ADDED_COLUMN_0009 && c.name !== ADDED_COLUMN_0012 && c.name !== ADDED_COLUMN_0014 && c.name !== ADDED_COLUMN_0018 && c.name !== ADDED_JOB_COLUMN_0010 && !ADDED_COLUMNS_0002.includes(c.name) &&  !(s.name === 'payment_confirm_job' && c.name === 'pg')).map((c) => (s.name === 'payment' && c.name === 'event_id' ? { ...c, notNull: true } : c)),
   checks: s.checks.filter((k) => !ADDED_CHECKS_0022.includes(k.name) && k.name !== ADDED_CHECK && k.name !== NEXT_QUERY_CHECK && k.name !== JOB_PG_CHECK && k.name !== ADDED_CHECK_0014 && k.name !== ADDED_CHECK_0018),
   // 0003이 잡기 색인을 바꾼다(0000은 next_attempt_at 하나짜리다)
-  indexes: s.name === 'payment_confirm_job' ? [{ name: 'payment_confirm_job_next_idx', unique: false, columns: ['next_attempt_at'] }] : s.indexes.filter((i) => i.name !== QUERY_DUE_INDEX && i.name !== ADDED_OVERDUE_INDEX_0002 && i.name !== ADDED_INDEX_0005 && i.name !== RECON_INDEX_0008 && i.name !== HASH_INDEX_0008),
+  indexes: s.name === 'payment_confirm_job' ? [{ name: 'payment_confirm_job_next_idx', unique: false, columns: ['next_attempt_at'] }] : s.indexes.filter((i) => i.name !== 'payment_accepted_status_changed_idx' && i.name !== QUERY_DUE_INDEX && i.name !== ADDED_OVERDUE_INDEX_0002 && i.name !== ADDED_INDEX_0005 && i.name !== RECON_INDEX_0008 && i.name !== HASH_INDEX_0008),
 }));
 
 describe('표 정의(schema.ts)', () => {
@@ -259,6 +265,7 @@ describe('표 정의(schema.ts)', () => {
       ['query_touched_at', TZ, false],
       ['entry_opens_at', TZ, false],
       ['virtual_account_allowed', 'boolean', false],
+      ['amount_mismatch_cancel_at', TZ, false],
     ]);
   });
 
@@ -311,6 +318,7 @@ describe('표 정의(schema.ts)', () => {
       { name: 'payment_order_id_key', unique: true, columns: ['order_id'] },
       { name: QUERY_DUE_INDEX, unique: false, columns: ['next_query_at'] },
       { name: ADDED_OVERDUE_INDEX_0002, unique: false, columns: ['status_changed_at'] },
+      { name: 'payment_accepted_status_changed_idx', unique: false, columns: ['status_changed_at'] },
       { name: ADDED_INDEX_0005, unique: false, columns: ['pg', 'pg_payment_ref'] },
       { name: RECON_INDEX_0008, unique: false, columns: ['pg', 'approved_at', 'id'] },
       { name: HASH_INDEX_0008, unique: false, columns: ['approved_at'] },
@@ -676,6 +684,7 @@ describe('마이그레이션 기록(migrations/meta)', () => {
   const latestAll = snapshotOf('0023_snapshot.json');
   const latest24 = snapshotOf('0024_snapshot.json');
   const snap0022 = snapshotOf('0022_snapshot.json');
+  const latest64 = snapshotOf('0064_snapshot.json');
 
   test('P-T43_리뷰 고침 H4: 0011 스냅샷의 앞은 0010 스냅샷이고, SQL은 reopened_at과 first_call_at 칸만 더한다', () => {
     expect(twelfth.prevId).toBe(eleventh.id);
@@ -911,8 +920,8 @@ describe('마이그레이션 기록(migrations/meta)', () => {
     const shapes = [...SHAPES, receiptShape, ...reconShapes, ...selectionShapes, ...entryShapes, ...limitShapes, cancelShape];
     expect(Object.keys(latestAll.tables).filter((t) => shapes.some((s) => `public.${s.name}` === t)).sort()).toEqual(shapes.map((s) => `public.${s.name}`).sort());
     for (const s of shapes) {
-      // 0023은 0021에서 갈라진 스냅샷이라 0022의 order_kind가 없다. payment_cancel은 0024, 나머지는 0022에서 본다
-      const snapshot = s.name === 'payment_cancel' ? latest24 : snap0022;
+      // 0023은 0021에서 갈라진 스냅샷이라 0022의 order_kind가 없다. payment는 칸과 인덱스를 더한 0064, payment_cancel은 0024, 나머지는 0022에서 본다
+      const snapshot = s.name === 'payment' ? latest64 : s.name === 'payment_cancel' ? latest24 : snap0022;
       const t = snapshot.tables[`public.${s.name}`]!;
       expect(Object.entries(t.columns).map(([n, c]) => [n, c.type, c.notNull]), s.name).toEqual(cols(s));
       expect(Object.entries(t.columns).filter(([, c]) => c.primaryKey).map(([n]) => n), s.name).toEqual(s.columns.filter((c) => c.primary).map((c) => c.name));

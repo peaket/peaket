@@ -25,7 +25,8 @@ import type { ConfirmCard, ConfirmVirtualAccount, PaymentGatewayPort, PgName, Qu
 import { type PaymentMethodLink, paymentMethodLinkOf } from '../domain/payment-method-ref.js';
 import { PG_NAMES, type PgCallGuard, type PgCallGuards } from '../domain/pg-call-guard.js';
 import { isProbeFailure, isQueryOutage, PG_CIRCUIT_DEFER_MS, PG_CIRCUIT_PROBE_PAYMENT_REF, PG_CIRCUIT_PROBE_TIMEOUT_MS, PgCircuitOpenError } from '../domain/pg-circuit.js';
-import type { PaymentApprovedFunnel, PaymentGateways, PaymentMethodRefSignals, PaymentMethodRefs, PaymentResolutionSignals, PaymentUnknownLog, PaymentUnknownQueries, PaymentUnknownSignals } from '../domain/ports.js';
+import { mismatchCancelIdemKey, mismatchedCharge, MISMATCH_CANCEL_REASON } from '../domain/mismatch-cancel.js';
+import type { PaymentApprovedFunnel, PaymentGateways, PaymentMismatchCancels, PaymentMethodRefSignals, PaymentMethodRefs, PaymentResolutionSignals, PaymentUnknownLog, PaymentUnknownQueries, PaymentUnknownSignals } from '../domain/ports.js';
 import {
   decideQueryAnswer,
   decideReversalAnswer,
@@ -80,6 +81,8 @@ export interface PaymentUnknownResolverDeps {
   methodRefSignals?: PaymentMethodRefSignals;
   /** 입금 대기 쓰기의 포트(BUILD_ORDER HOT-151). 없으면 발급 정보를 쓰지 않는다 */
   deposit?: DepositWriteDeps;
+  /** 금액이 다른 결제의 자동 취소(ADR-0565). 없으면 취소하지 않고 SEV1만 남긴다 */
+  mismatchCancels?: PaymentMismatchCancels;
   /** 결제 확정 소요 지표(BUILD_ORDER PRF-200). 없으면 재지 않는다 */
   resolution?: PaymentResolutionSignals;
   /**
@@ -225,7 +228,23 @@ export class PaymentUnknownResolver {
       this.#safe(() => this.deps.log.overdue({ orderId }));
       this.#safe(() => this.deps.signals.overdue());
     }
-    return { marked: orderIds.length };
+    return { marked: orderIds.length + (await this.#sweepStuckApprovals()) };
+  }
+
+  /** 승인 중인 채 1시간이 지난 결제(소유자 결정 D25-8 라4). 실패해도 앞 표시의 결과는 그대로다 */
+  async #sweepStuckApprovals(): Promise<number> {
+    let orderIds: string[];
+    try {
+      orderIds = (await this.deps.queries.markStuckApprovals?.(UNKNOWN_OVERDUE_BATCH)) ?? [];
+    } catch (err) {
+      this.#runError('overdue', err);
+      return 0;
+    }
+    for (const orderId of orderIds) {
+      this.#safe(() => this.deps.log.approvalStuck?.({ orderId }));
+      this.#safe(() => this.deps.signals.overdue());
+    }
+    return orderIds.length;
   }
 
   async #tickOnce(): Promise<UnknownTickResult> {
@@ -403,6 +422,7 @@ export class PaymentUnknownResolver {
     const decision = decideQueryAnswer(answer, job, this.deps.clock.now(), () => this.#linkOf(card));
     if (decision.kind === 'ASK_AGAIN') {
       await this.#reportAnomaly(job, decision);
+      await this.#cancelMismatch(job, gateway, guard, answer);
       await this.#reschedule(job, decision.nextAtMs, decision.keepAttempts === true);
       return this.#askedAgain(job, decision.outcome);
     }
@@ -559,7 +579,7 @@ export class PaymentUnknownResolver {
   }
 
   /** 실행기 한도로 감싼다. 한도를 넘기면 UnknownQueryGuardTimeout으로 거절하고, 어댑터가 늦게 끝나도 자리는 이미 돌아갔다 */
-  async #guarded(work: Promise<QueryResult>): Promise<QueryResult> {
+  async #guarded<T>(work: Promise<T>): Promise<T> {
     let handle: ReturnType<typeof setTimeout> | undefined;
     const guard = new Promise<never>((_resolve, reject) => {
       handle = setTimeout(() => reject(new UnknownQueryGuardTimeout()), this.deps.queryGuardMs ?? UNKNOWN_QUERY_GUARD_MS);
@@ -570,6 +590,34 @@ export class PaymentUnknownResolver {
     } finally {
       clearTimeout(handle);
     }
+  }
+
+  /**
+   * 승인 금액이 주문과 다른 결제를 한 번만 전액 취소한다(docs/features/payment.md §2 '금액이 다른 결제의 자동 취소', ADR-0565). 던지지 않는다.
+   * 차례: 답 확인 → 바로 다시 조회해 같은 금액인지 확인 → 원장에 표시(결제마다 한 번) → 결제마다 하나인 멱등키로 취소.
+   * 취소 답을 믿고 닫지 않는다. 닫는 것은 다음 조회가 전액 취소라고 답할 때다. 어느 단계든 분명하지 않으면 결과 모름과 SEV1로 남는다
+   */
+  async #cancelMismatch(job: UnknownQueryJob, gateway: PaymentGatewayPort, guard: PgCallGuard, first: QueryResult): Promise<void> {
+    const cancels = this.deps.mismatchCancels;
+    const charged = mismatchedCharge(first, job);
+    if (cancels === undefined || charged === undefined || this.#stopped || !guard.tryTakeToken()) return;
+    const second = await this.#query(gateway, guard, job);
+    if (second === CIRCUIT_OPEN) return guard.refundTokens();
+    if (mismatchedCharge(second, job) !== charged || this.#stopped) return;
+    try {
+      if (!(await cancels.claim(job))) return;
+    } catch (err) {
+      this.#runError('anomaly', err, job.orderId);
+      return;
+    }
+    let cancelled = false;
+    try {
+      const result = await this.#guarded(gateway.cancel({ paymentRef: job.paymentRef, amount: 'ALL', reason: MISMATCH_CANCEL_REASON, idemKey: mismatchCancelIdemKey(job.paymentId), expectedBalance: charged }));
+      cancelled = result.outcome === 'CANCELLED';
+    } catch (err) {
+      this.#runError('call', err, job.orderId);
+    }
+    this.#safe(() => cancels.done({ orderId: job.orderId, result: cancelled ? 'cancelled' : 'unconfirmed' }));
   }
 
   /** 어긋난 답의 SEV1을 결제마다 한 번 낸다(표시를 이번에 쓴 행만 로그를 낸다). 던지지 않는다 */

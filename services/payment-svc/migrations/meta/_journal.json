@@ -330,6 +330,20 @@
       "when": 1798200000052,
       "tag": "0052_erasure_record_function",
       "breakpoints": true
+    },
+    {
+      "idx": 63,
+      "version": "7",
+      "when": 1798300000063,
+      "tag": "0063_amount_mismatch_cancel",
+      "breakpoints": true
+    },
+    {
+      "idx": 64,
+      "version": "7",
+      "when": 1798300000064,
+      "tag": "0064_payment_stuck_approval_idx",
+      "breakpoints": true
     }
   ]
 }

@@ -52,7 +52,7 @@ export { PromPaymentResolutionSignals } from './adapters/prom-payment-resolution
 export { createPgHttp, type PgHttp, type PgHttpOptions } from './adapters/pg/pg-http.js';
 export { PaymentConfirmRunner, type ConfirmRunnerTimer, type ConfirmTickResult, type PaymentConfirmRunnerDeps } from './application/payment-confirm-runner.js';
 export { PaymentUnknownResolver, type PaymentUnknownResolverDeps, type UnknownResolverTimer, type UnknownSweepResult, type UnknownTickResult } from './application/payment-unknown-resolver.js';
-export { PAYMENT_UNKNOWN_CS_CASE, paymentUnknownLog } from './adapters/payment-unknown-log.js';
+export { PAYMENT_UNKNOWN_CS_CASE, mismatchCancelLog, paymentUnknownLog } from './adapters/payment-unknown-log.js';
 export { PromPaymentUnknownSignals } from './adapters/prom-payment-unknown-signals.js';
 export { CONFIRM_RUNNER_DB_MAX, confirmRunnerDatabaseOptions, DrizzleConfirmJobs, type DrizzleConfirmJobsOptions } from './adapters/db/drizzle-confirm-jobs.js';
 export { jsonPaymentEventCodec, TRADE_PAYMENTS_TOPIC } from './adapters/payment-events.js';

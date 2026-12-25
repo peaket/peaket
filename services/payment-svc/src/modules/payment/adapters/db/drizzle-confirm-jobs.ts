@@ -7,7 +7,7 @@
 // - read는 트랜잭션 없이 한 문장이다(잠금이 없어 기다릴 일이 없다. 쓰기만 문장 시간 한도를 건다).
 // - 잡기의 '임대가 지났다'는 lease_until < 지금이다(같은 시각은 아직 임대 중이다, drizzle-ticket-issue.ts와 같다).
 import { type Clock, type Database, type DatabaseOptions, type DbTransaction, uuidv7, writeOutbox } from '@peaket/platform';
-import { sql } from 'drizzle-orm';
+import { type SQL, sql } from 'drizzle-orm';
 import type { PaymentLedgerStatus, PaymentOrderKind } from '../../domain/confirm-command.js';
 import {
   buildPaymentEvent,
@@ -147,6 +147,7 @@ type QueryRow = {
   pg_tx_id: string | null;
   amount: number | string;
   anomaly_logged_at: Date | string | null;
+  amount_mismatch_cancel_at?: Date | string | null;
   query_attempts: number | string;
   status: string;
   deposit_due_at: Date | string | null;
@@ -440,6 +441,8 @@ export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQue
           virtual_account_bank = ${deposit?.bank ?? null},
           deposit_secret_hash = case when ${keepHash}::boolean then coalesce(${deposit?.secretHash ?? null}::bytea, deposit_secret_hash) else ${deposit?.secretHash ?? null}::bytea end,
           cancelled_amount = case when ${finish.status} = 'CANCELED' then amount else cancelled_amount end,
+          -- 승인 중 1시간 표시는 결과 모름의 1시간 표시와 따로 센다
+          overdue_at = case when ${finish.status} = 'UNKNOWN' then null else overdue_at end,
           query_attempts = case when ${awaiting}::boolean then 0 else query_attempts end
       where id = ${target.paymentId}::uuid`);
     return message;
@@ -492,7 +495,7 @@ export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQue
     return this.#tx(async (tx) => {
       // 상태 목록은 부분 인덱스 조건과 맞도록 값 자리가 아니라 문장에 그대로 적는다. RETURNING 차례가 정해지지 않아 고르기와 밀기를 나눈다(고른 차례를 지키고 간격 식은 도메인 하나다)
       const r = await tx.execute(sql`
-        select id::text as id, order_id::text as order_id, event_id::text as event_id, order_kind, attempt_no, pg, pg_payment_ref, pg_tx_id, virtual_account_allowed, amount, anomaly_logged_at, query_attempts, status, deposit_due_at, deposit_notified_at, entry_opens_at,
+        select id::text as id, order_id::text as order_id, event_id::text as event_id, order_kind, attempt_no, pg, pg_payment_ref, pg_tx_id, virtual_account_allowed, amount, anomaly_logged_at, amount_mismatch_cancel_at, query_attempts, status, deposit_due_at, deposit_notified_at, entry_opens_at,
                case when status = 'AWAITING_DEPOSIT' then (select max(e.occurred_at) from payment_event e where e.payment_id = payment.id and e.type = ${DEPOSIT_REVERSED_EVENT_TYPE}) end as reversed_at,
                case when status = 'UNKNOWN' then (select e.occurred_at from payment_event e where e.payment_id = payment.id and e.seq = 1) end as accepted_at
         from payment
@@ -525,6 +528,7 @@ export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQue
           ...(row.entry_opens_at === null ? {} : { entryOpensAtMs: msOf(row.entry_opens_at) }),
           ...(row.virtual_account_allowed === null ? {} : { virtualAccountAllowed: row.virtual_account_allowed }),
           ...(row.accepted_at === null ? {} : { acceptedAtMs: msOf(row.accepted_at) }),
+          ...(row.amount_mismatch_cancel_at ? { mismatchCancelled: true as const } : {}),
         };
       });
       const ids = jobs.map((j) => j.paymentId);
@@ -554,6 +558,17 @@ export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQue
       tx.execute(sql`
         update payment set anomaly_logged_at = ${new Date(this.o.clock.now())}::timestamptz
         where id = ${job.paymentId}::uuid and status = ${sourceOf(job)} and anomaly_logged_at is null
+        returning id`),
+    );
+    return r.rows.length > 0;
+  }
+
+  /** 자동 취소를 부르기 전의 표시(PaymentMismatchCancels.claim). 결제마다 한 번만 true다 */
+  async claimMismatchCancel(job: UnknownQueryJob): Promise<boolean> {
+    const r = await this.#tx((tx) =>
+      tx.execute(sql`
+        update payment set amount_mismatch_cancel_at = ${new Date(this.o.clock.now())}::timestamptz
+        where id = ${job.paymentId}::uuid and status = 'UNKNOWN' and amount_mismatch_cancel_at is null
         returning id`),
     );
     return r.rows.length > 0;
@@ -1015,14 +1030,22 @@ export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQue
   }
 
   async markOverdueBatch(limit: number): Promise<string[]> {
+    return this.#markOverdue(limit, sql`'UNKNOWN'`);
+  }
+
+  async markStuckApprovals(limit: number): Promise<string[]> {
+    return this.#markOverdue(limit, sql`'ACCEPTED'`);
+  }
+
+  async #markOverdue(limit: number, status: SQL): Promise<string[]> {
     if (!isPositiveInt(limit)) throw new RangeError(`limit은 1 이상의 정수다: ${String(limit)}`);
     const now = this.o.clock.now();
     const r = await this.#tx((tx) =>
-      // 'UNKNOWN'은 부분 인덱스 조건과 맞도록 값 자리가 아니라 문장에 그대로 적는다. 잠긴 행을 건너뛰고 overdue_at IS NULL을 보므로 두 파드가 겹쳐도 행마다 한 번이다
+      // 상태는 부분 인덱스 조건과 맞도록 값 자리가 아니라 문장에 그대로 적는다. 잠긴 행을 건너뛰고 overdue_at IS NULL을 보므로 두 파드가 겹쳐도 행마다 한 번이다
       tx.execute(sql`
         with picked as (
           select id from payment
-          where status = 'UNKNOWN' and status_changed_at < ${new Date(now - UNKNOWN_OVERDUE_MS)}::timestamptz and overdue_at is null
+          where status = ${status} and status_changed_at < ${new Date(now - UNKNOWN_OVERDUE_MS)}::timestamptz and overdue_at is null
           order by status_changed_at
           limit ${limit}::int
           for update skip locked)

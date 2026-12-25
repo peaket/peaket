@@ -48,7 +48,7 @@ export const UNKNOWN_QUERY_NO_TOKEN_DELAY_MS = 1_000;
 export const RESOLVED_EVENT_TYPE = 'RESOLVED';
 
 /** payment_unknown_query_total{outcome}의 값 */
-export const PAYMENT_UNKNOWN_QUERY_OUTCOMES = ['approved', 'failed', 'waiting', 'still_processing', 'not_found', 'amount_mismatch', 'cancelled_at_pg', 'query_failed', 'no_adapter', 'deposit_approved', 'deposit_expired', 'deposit_waiting', 'late_deposit', 'deposit_reversed', 'reversal_waiting', 'reversal_unconfirmed', 'reversal_no_time'] as const;
+export const PAYMENT_UNKNOWN_QUERY_OUTCOMES = ['approved', 'failed', 'waiting', 'still_processing', 'not_found', 'amount_mismatch', 'cancelled_at_pg', 'query_failed', 'no_adapter', 'deposit_approved', 'deposit_expired', 'deposit_waiting', 'late_deposit', 'deposit_reversed', 'reversal_waiting', 'reversal_unconfirmed', 'reversal_no_time', 'mismatch_cancelled'] as const;
 export type PaymentUnknownQueryOutcome = (typeof PAYMENT_UNKNOWN_QUERY_OUTCOMES)[number];
 
 /** 잡은 UNKNOWN 한 행(claimDueQueries의 결과). 답 반영에 필요한 원장 값을 함께 싣는다 */
@@ -69,6 +69,8 @@ export interface UnknownQueryJob extends Pick<ConfirmTarget, 'virtualAccountAllo
   readonly entryOpensAtMs?: number;
   /** 승인 접수 시각(epoch ms, payment_event 첫 행). UNKNOWN 행의 결제 확정 소요 시작점이다(BUILD_ORDER PRF-200) */
   readonly acceptedAtMs?: number;
+  /** 금액이 달라 자동 취소를 이미 보냈다(amount_mismatch_cancel_at이 있다, ADR-0565). 승인으로 쓰지 않고, 결제사가 전액 취소라고 답하면 닫는다 */
+  readonly mismatchCancelled?: true;
 }
 
 /** UNKNOWN을 떠나는 결과(UNKNOWN으로 끝나는 갈래는 없다) */
@@ -87,10 +89,10 @@ export type QueryDecision =
   | { readonly kind: 'ASK_AGAIN'; readonly outcome: 'still_processing' | 'not_found' | 'amount_mismatch' | 'cancelled_at_pg' | 'query_failed' | 'deposit_waiting'; readonly anomaly?: QueryAnomaly; readonly nextAtMs?: number; readonly keepAttempts?: true };
 
 /** 원장을 바꾸는 결과의 지표 값 */
-export type ResolveOutcome = 'approved' | 'failed' | 'waiting' | 'deposit_approved' | 'deposit_expired';
+export type ResolveOutcome = 'approved' | 'failed' | 'waiting' | 'deposit_approved' | 'deposit_expired' | 'mismatch_cancelled';
 
 /** decideQueryAnswer가 보는 원장 값. deposit이 있으면 입금 대기 행이다 */
-export type QueryLedger = Pick<UnknownQueryJob, 'orderId' | 'amount' | 'deposit'> & Partial<Pick<UnknownQueryJob, 'queryAttempts'>>;
+export type QueryLedger = Pick<UnknownQueryJob, 'orderId' | 'amount' | 'deposit'> & Partial<Pick<UnknownQueryJob, 'queryAttempts' | 'mismatchCancelled'>>;
 
 /**
  * 입금 오류 확인의 조회 답 → 할 일(payment §6 '확정', BUILD_ORDER HOT-152).
@@ -154,12 +156,15 @@ function decideFound(answer: Extract<QueryResult, { kind: 'FOUND' }>, ledger: Qu
   if (ledger.deposit !== undefined) return decideDepositFound(answer, ledger, ledger.deposit, nowMs, method);
   switch (answer.status) {
     case 'APPROVED': {
-      if (answer.amount !== ledger.amount) return AMOUNT_MISMATCH;
+      // 자동 취소를 보낸 결제는 뒤늦게 금액이 맞는 답이 와도 승인으로 쓰지 않는다(취소가 처리 중일 수 있다)
+      if (answer.amount !== ledger.amount || ledger.mismatchCancelled === true) return AMOUNT_MISMATCH;
       const parsed = answer.approvedAt === undefined ? Number.NaN : Date.parse(answer.approvedAt);
       return { kind: 'RESOLVE', finish: { status: 'APPROVED', result: 'APPROVED', approvedAtMs: Number.isNaN(parsed) ? nowMs : parsed, ...method, ...linkFinishFields(linkOf?.()) }, outcome: 'approved' };
     }
     case 'PARTIAL_CANCELED':
     case 'CANCELED':
+      // 우리가 보낸 자동 취소를 결제사가 전액 취소로 확인했다: 받은 돈이 없는 결제로 닫는다(주문은 T15, ADR-0565)
+      if (answer.status === 'CANCELED' && ledger.mismatchCancelled === true) return { kind: 'RESOLVE', finish: { status: 'CANCELED', result: 'DECLINED', ...method }, outcome: 'mismatch_cancelled' };
       // 승인을 기록한 적 없는 결제를 결제사가 취소한 드문 경우다. APPROVED로 쓰면 승인 전이가 표를 내주므로 사람이 본다(취소·대사 단계가 잇는다)
       return CANCELLED_AT_PG;
     case 'FAILED':
