@@ -186,6 +186,9 @@ spec:
             value: /v1/identity/consents
         - path:
             type: PathPrefix
+            value: /v1/identity/human-check-consent
+        - path:
+            type: PathPrefix
             value: /v1/identity/me
         - path:
             type: PathPrefix

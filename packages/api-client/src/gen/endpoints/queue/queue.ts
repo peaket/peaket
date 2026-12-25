@@ -120,7 +120,7 @@ export const getCreateQueueLobbyParticipantUrl = (eventId: string,) => {
 }
 
 /**
- * FR-005. 본인확인 완료(`ticket:buy`) + 사람 확인(Cloudflare Turnstile) 결과 + 위험 점수. pid당 1장. 위험 점수가 높으면 201 참가 토큰에 verification: REQUIRED를 실어 추가 검증(FR-020)으로 보낸다(303 대신, ADR-0079 결정 4). POL-001·002·030
+ * FR-005. 본인확인 완료(`ticket:buy`) + 위험 점수. 사람 확인 도구는 띄우지 않는다(ADR-0590). pid당 1장. 위험 점수가 높으면 201 참가 토큰에 verification: REQUIRED를 실어 추가 검증(FR-020)으로 보낸다(303 대신, ADR-0079 결정 4). POL-001·002·030
  * @summary 로비 입장(참가 토큰 발급)
  */
 export const createQueueLobbyParticipant = async (eventId: string,
@@ -347,7 +347,7 @@ export const getCreateQueuePreVerificationUrl = (eventId: string,) => {
 }
 
 /**
- * FR-006, FR-039, POL-003. 공연 상세에서 미리 호출. 만료가 가까우면 조용히 갱신. 본문에 사람 확인 토큰과 행동 신호 요약을 함께 보내고 trust-svc가 위험 점수를 낸다(행동 신호 요약을 보내는 경로, 추천 적용 2026-10-15, ADR-0065 결정 9). 교차 출처 JSON이라 사전 요청이 붙는다
+ * FR-006, FR-039, POL-003. 공연 상세에서 미리 호출. 만료가 가까우면 조용히 갱신. 본문에 행동 신호 요약을 보내고 trust-svc가 위험 점수를 낸다(행동 신호 요약을 보내는 경로, 추천 적용 2026-10-15, ADR-0065 결정 9). 교차 출처 JSON이라 사전 요청이 붙는다
  * @summary 사전 검증 토큰 발급(오픈 후 도착 경로의 사람 확인 통과 표시, 15분. 최초 발급 시각 유지, ADR-0041)
  */
 export const createQueuePreVerification = async (eventId: string,
@@ -1583,7 +1583,7 @@ export const getCreateQueueVerificationUrl = (eventId: string,) => {
 }
 
 /**
- * FR-020, POL-006. 통과하면 원래 순번의 차례, 지났으면 다음 빈자리. 서버는 먼저 휴대폰 본인확인 재통과를 identity-svc 결과로 본다(identity.proto CheckReverification: 추가 검증을 시작한 뒤 같은 사람으로 확정된 REVERIFY 본인확인이 있는지, 추천 적용 2026-10-30). 재통과가 있을 때만 challengeToken을 trust-svc ScoreRisk(맥락 VERIFICATION, 사람 확인만, action verify)로 서버 검증을 맡겨 한 번 쓰기 토큰을 태우지 않는다(재통과가 없으면 200 REVERIFY_REQUIRED, 추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259). trust-svc나 identity-svc가 답하지 않으면 통과로 보지 않고 503으로 답한다(축소 운영의 '막지 않는다'는 대기열에 들어오는 일의 규칙이다). appeal은 trust-svc 없이도 받는다: queue-svc가 이의 내용을 대기열 Redis에 두고 CS 처리함 건 요청(asyncapi support.cases-requested, kind VERIFICATION_APPEAL)을 낸 뒤 202로 답한다(추천 적용 2026-10-30, docs/features/bot-defense.md §5.2·§12, ADR-0156 결정 8·14). 대기 참여는 이 계정의 q:dup:{pid}:E가 가리키는 대기표이고 본문으로 받지 않는다
+ * FR-020, POL-006. 통과하면 원래 순번의 차례, 지났으면 다음 빈자리. 서버는 먼저 휴대폰 본인확인 재통과를 identity-svc 결과로 본다(identity.proto CheckReverification: 추가 검증을 시작한 뒤 같은 사람으로 확정된 REVERIFY 본인확인이 있는지, 추천 적용 2026-10-30). 사람 확인 도구의 동의를 거부한 제출(humanCheckDeclined)은 재통과만으로 통과시킨다(ADR-0590). 재통과가 있을 때만 challengeToken을 trust-svc ScoreRisk(맥락 VERIFICATION, 사람 확인만, action verify)로 서버 검증을 맡겨 한 번 쓰기 토큰을 태우지 않는다(재통과가 없으면 200 REVERIFY_REQUIRED, 추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259). trust-svc나 identity-svc가 답하지 않으면 통과로 보지 않고 503으로 답한다(축소 운영의 '막지 않는다'는 대기열에 들어오는 일의 규칙이다). appeal은 trust-svc 없이도 받는다: queue-svc가 이의 내용을 대기열 Redis에 두고 CS 처리함 건 요청(asyncapi support.cases-requested, kind VERIFICATION_APPEAL)을 낸 뒤 202로 답한다(추천 적용 2026-10-30, docs/features/bot-defense.md §5.2·§12, ADR-0156 결정 8·14). 대기 참여는 이 계정의 q:dup:{pid}:E가 가리키는 대기표이고 본문으로 받지 않는다
  * @summary 추가 검증(챌린지 + 본인확인 재통과) 제출과 이의 제기
  */
 export const createQueueVerification = async (eventId: string,

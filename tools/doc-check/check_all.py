@@ -866,6 +866,7 @@ IF_MATCH_EXEMPT = {('PUT', '/v1/productions/{productionId}/wish'): '내 찜',
                    ('PATCH', '/v1/reviews/{reviewId}'): '작성자만 고치는 내 후기',
                    ('PATCH', '/v1/identity/profile'): '내 프로필',
                    ('PUT', '/v1/identity/consents/{kind}'): '내 선택 동의',
+                   ('PUT', '/v1/identity/human-check-consent'): '내 사람 확인 동의(멱등)',
                    ('PUT', '/v1/events/{eventId}/purchase-session'): '같은 구매 세션의 내 화면 프레즌스(마지막 가시성 상태가 이기고 idempotent)',
                    ('PATCH', '/v1/holds/{holdId}/seats'): '같은 구매 세션의 내 홀드 좌석 집합(마지막 저장이 이기고 add/remove는 idempotent)'}
 

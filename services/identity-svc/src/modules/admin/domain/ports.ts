@@ -155,7 +155,7 @@ export class LoginCountersUnavailable extends Error {
 export const HUMAN_CHECK = Symbol('identity.HumanCheck');
 /** 사람 확인(Cloudflare Turnstile 검증 API, auth-controls §2.3) */
 export interface HumanCheck {
-  verify(token: string, ctx: { aud: AdminAud; remoteIp: string }): Promise<'OK' | 'FAILED' | 'UNAVAILABLE'>;
+  verify(token: string, ctx: { aud: AdminAud }): Promise<'OK' | 'FAILED' | 'UNAVAILABLE'>;
 }
 
 export const ADMIN_LOGIN_SIGNALS = Symbol('identity.AdminLoginSignals');

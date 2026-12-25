@@ -4,6 +4,7 @@
 export type ProblemType =
   | 'access-finding-self-resolution'
   | 'access-review-state-conflict'
+  | 'account-closing'
   | 'action-target-invalid'
   | 'admin-account-locked'
   | 'admin-account-state-conflict'
@@ -117,6 +118,7 @@ export type ProblemType =
   | 'consent-version-outdated'
   | 'contact-required'
   | 'contact-unavailable'
+  | 'contact-verification-required'
   | 'contract-apply-failed'
   | 'contract-approval-conflict'
   | 'contract-approval-not-pending'
@@ -590,6 +592,7 @@ export const PROBLEM_TYPE_BASE = "https://peaket.example/problems/";
 export const PROBLEM_TYPES = {
   'access-finding-self-resolution': { status: 403, title: "점검 대상 본인은 종결할 수 없습니다. 다른 commander가 종결합니다" },
   'access-review-state-conflict': { status: 409, title: "지금 접속기록 점검 상태에서는 할 수 없습니다" },
+  'account-closing': { status: 409, title: "탈퇴를 처리하는 중인 계정입니다" },
   'action-target-invalid': { status: 422, title: "조치 대상 계정·표가 올바르지 않습니다" },
   'admin-account-locked': { status: 423, title: "계정이 잠겼습니다" },
   'admin-account-state-conflict': { status: 409, title: "지금 계정 상태에서는 할 수 없습니다" },
@@ -703,6 +706,7 @@ export const PROBLEM_TYPES = {
   'consent-version-outdated': { status: 422, title: "동의 문안이 바뀌었습니다. 다시 확인해 주세요" },
   'contact-required': { status: 422, title: "연락처를 등록해 주세요" },
   'contact-unavailable': { status: 503, title: "연락처를 확인하지 못했습니다" },
+  'contact-verification-required': { status: 422, title: "새 번호로 휴대폰 본인확인을 해 주세요" },
   'contract-apply-failed': { status: 503, title: "계약 조건을 적용하지 못했습니다" },
   'contract-approval-conflict': { status: 409, title: "다른 사람이 먼저 처리했습니다" },
   'contract-approval-not-pending': { status: 409, title: "승인 대기 중인 계약 변경이 아닙니다" },

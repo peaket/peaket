@@ -90,7 +90,7 @@ test('AC-T7③_유출목록범위조회의span은_이름·속성어디에도SHA-
 
 test('BOT-111넘김_사람확인검증은_traceparent를보내지않고_경로틀span하나만남는다', async () => {
   const h = new TurnstileHumanCheck({ url: `${url}/turnstile/v0/siteverify`, secret: 'test-secret', hostnames: { partner: 'partner.peaket.example', ops: 'console.peaket.example' } });
-  expect(await h.verify('t', { aud: 'ops', remoteIp: '198.51.100.1' })).toBe('OK');
+  expect(await h.verify('t', { aud: 'ops' })).toBe('OK');
   expect(seen.map((x) => x.path)).toEqual(['/turnstile/v0/siteverify']);
   for (const k of ['traceparent', 'tracestate', 'baggage']) expect(seen[0]!.headers[k]).toBeUndefined();
   expect((await ours()).map((s) => s.attributes)).toEqual([expect.objectContaining({ 'url.template': '/turnstile/v0/siteverify', 'peaket.provider': 'turnstile', 'http.request.method': 'POST' })]);

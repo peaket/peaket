@@ -4,14 +4,13 @@
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
 import { ACCOUNT_CLAIMS, type AccountClaims, SESSION_STORE, type SessionStore } from '../domain/ports.js';
-import { currentConsents, maskPhone } from '../domain/profile.js';
-import type { ConsentKind } from '../domain/signup.js';
+import { currentConsents, maskPhone, type ProfileConsentKind } from '../domain/profile.js';
 import { AccountError } from './account-error.js';
 import { requireLiveSession } from './get-account-summary.js';
 
 /** openapi IdentityConsent */
 export interface IdentityConsentView {
-  kind: ConsentKind;
+  kind: ProfileConsentKind;
   /** 동의한 고지 문안의 판 */
   noticeVersion: string;
   /** MARKETING만 수신 채널, 나머지는 null */
@@ -43,6 +42,11 @@ export class GetIdentityProfile {
   /** @throws AccountError SESSION_ENDED */
   async run(i: { accountId: string; sessionId: string }): Promise<IdentityProfileView> {
     const { accountId } = await requireLiveSession(this.store, this.clock, i);
+    return this.of(accountId);
+  }
+
+  /** 세션 확인을 이미 한 쪽(프로필 고치기)이 새 프로필을 만든다. @throws AccountError SESSION_ENDED(계정 행이 없다) */
+  async of(accountId: string): Promise<IdentityProfileView> {
     // 계정 요약과 같은 출처를 쓴다: 본인확인 여부는 토큰의 ticket:buy와 같은 계정 클레임이다(docs/features/identity.md §8 '계정 요약')
     const [profile, claims] = await Promise.all([this.store.profileOf(accountId), this.claims.of(accountId)]);
     if (profile === null) throw new AccountError('SESSION_ENDED', '계정 행이 없다');

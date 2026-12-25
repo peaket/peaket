@@ -709,11 +709,11 @@ export const GetIdentityProfileResponse = zod.object({
 }).describe('계정 설정의 프로필(GET /v1/identity/profile). 이메일과 연계정보는 싣지 않는다')
 
 /**
- * FR-017, POL-019, POL-023, ADR-0203 결정 2, I-T18, SCR-017 ⑦, docs/design/d5 §1.6 18번. 보낸 칸만 바꾼다. 혼자 바꾸는 자기 상태라 If-Match 없이 마지막 저장이 이긴다(guidelines §12 예외). 같은 요청을 다시 보내도 결과가 같아 멱등 키를 받지 않는다. 닉네임은 가입 마무리와 같은 규칙이다(NFC, 앞뒤 공백 제거, 문자소 2~12개, 중복은 NFKC·대소문자 접기). phone을 바꿀 때만 재인증 토큰이 필요하고(FAN_SENSITIVE, 5분 한 번), 휴대폰 번호 수집 동의(PRIVACY_PHONE)가 있어야 한다. 닉네임은 이미 낸 후기·양도 표시에 소급하지 않는다 [가정](후기 작성자 표시는 첫 글자만이다). Cache-Control: no-store phone은 연락처 값이고 소유를 확인하지 않는다. 양도 받는 사람 찾기(POST /v1/transfer-recipient-lookups)는 이 값이 아니라 본인확인을 마친 번호로만 찾는다 [가정](구현 단계가 지킨다).
+ * FR-017, POL-019, POL-023, ADR-0203 결정 2, I-T18, SCR-017 ⑦, docs/design/d5 §1.6 18번. 보낸 칸만 바꾼다. 혼자 바꾸는 자기 상태라 If-Match 없이 마지막 저장이 이긴다(guidelines §12 예외). 같은 요청을 다시 보내도 결과가 같아 멱등 키를 받지 않는다. 닉네임은 가입 마무리와 같은 규칙이다(NFC, 앞뒤 공백 제거, 문자소 2~12개, 중복은 NFKC·대소문자 접기). phone은 null(지우기)만 받고, 지울 때만 재인증 토큰이 필요하다(FAN_SENSITIVE, op CONTACT_CHANGE, 5분 한 번). 새 번호는 여기서 받지 않는다. 새 번호로 휴대폰 본인확인(POST /v1/identity/verifications, purpose CONTACT)을 마치면 확인한 번호가 계정 연락처가 된다(소유자 결정 2026-12-25, ADR-0503·0591). 닉네임은 이미 낸 후기·양도 표시에 소급하지 않는다 [가정](후기 작성자 표시는 첫 글자만이다). Cache-Control: no-store. 양도 받는 사람 찾기(POST /v1/transfer-recipient-lookups)는 이 값이 아니라 본인확인을 마친 번호로만 찾는다 [가정](구현 단계가 지킨다).
  * @summary 내 프로필 고치기(닉네임, 연락처, 저장된 예매자 정보)
  */
 export const UpdateIdentityProfileHeader = zod.object({
-  "X-Reauth-Token": zod.string().optional().describe('phone을 바꿀 때 필수(guidelines §7)')
+  "X-Reauth-Token": zod.string().optional().describe('phone을 지울 때 필수(guidelines §7)')
 })
 
 export const updateIdentityProfileBodyNicknameMax = 64;
@@ -726,7 +726,7 @@ export const updateIdentityProfileBodySavedBookerPhoneRegExp = new RegExp('^(010
 
 export const UpdateIdentityProfileBody = zod.object({
   "nickname": zod.string().min(1).max(updateIdentityProfileBodyNicknameMax).optional().describe('닉네임(규칙은 ADR-0203 결정 2, 서버가 다시 본다)'),
-  "phone": zod.string().regex(updateIdentityProfileBodyPhoneRegExp).nullish().describe('휴대폰 번호(숫자만, 010은 11자리). null이면 지운다. 재인증 필요'),
+  "phone": zod.string().regex(updateIdentityProfileBodyPhoneRegExp).nullish().describe('null이면 연락처를 지운다(재인증 필요). 번호를 보내면 422 contact-verification-required다. 새 번호는 휴대폰 본인확인(purpose CONTACT)으로만 바꾼다(ADR-0591)'),
   "savedBookerName": zod.string().min(1).max(updateIdentityProfileBodySavedBookerNameMax).nullish().describe('저장된 예매자 성명. null이면 지운다. 50자 상한은 [가정]'),
   "savedBookerPhone": zod.string().regex(updateIdentityProfileBodySavedBookerPhoneRegExp).nullish().describe('저장된 예매자 휴대폰 번호. null이면 지운다')
 }).strict().describe('프로필 고치기 본문(보낸 칸만 바꾼다)')
@@ -750,6 +750,12 @@ export const UpdateIdentityProfileResponse = zod.object({
   "agreedAt": zod.iso.datetime({"offset":true})
 }).describe('동의 하나(data.md consent). 동의한 종류만 나온다'))
 }).describe('계정 설정의 프로필(GET /v1/identity/profile). 이메일과 연계정보는 싣지 않는다')
+
+/**
+ * FR-020, POL-006, SCR-009, ADR-0590. 추가 검증 화면이 사람 확인 도구(Cloudflare Turnstile)를 띄우기 전에 부른다. 도구가 뜨면 IP 주소 같은 값이 브라우저에서 국외의 Cloudflare로 바로 가므로 그 국외 이전에 동의했음을 남긴다. 고지 문안의 판과 동의 일시는 서버가 정한다. 같은 판에 다시 동의해도 처음 일시를 그대로 두므로 멱등 키를 받지 않는다. 띄울 때마다 묻는 동의라 계정 설정의 동의 목록(GET /v1/identity/profile)에는 싣지 않는다. Cache-Control: no-store
+ * @summary 사람 확인 도구를 띄우기 전의 동의 남기기(추가 검증 화면)
+ */
+export const PutIdentityHumanCheckConsentResponse = zod.void()
 
 /**
  * FR-017, POL-023, SCR-017 ④, docs/planning/03 §1.2, docs/design/d5 §1.6 18번. 선택 동의만 받는다(필수 동의는 철회 대신 탈퇴다). MARKETING_USE는 개인정보의 홍보 이용 동의, CI_LINKAGE는 공연법 적용 대상이 아닌 입장권 때문에 본인확인하기 전에 받는 연계정보 별도 동의다(ADR-0550). 고지 문안의 판과 동의 일시는 서버가 정해 consent에 남긴다(가입 마무리와 같다, ADR-0203). 마케팅 수신 채널은 §1.2의 기본값 [가정]이다. 이미 같은 판의 동의가 있으면 그대로 200이라 멱등 키를 받지 않는다. 동의·거부 결과의 14일 안 통지는 알림이 맡는다(§1.2). Cache-Control: no-store

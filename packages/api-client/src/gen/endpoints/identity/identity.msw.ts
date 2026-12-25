@@ -546,6 +546,16 @@ export const getUpdateIdentityProfileMockHandler = (overrideResponse?: IdentityP
   }, options)
 }
 
+export const getPutIdentityHumanCheckConsentMockHandler = (overrideResponse?: void | ((info: Parameters<HttpResponseResolver>[0]) => Promise<void> | void), options?: RequestHandlerOptions) => {
+  return http.put('*/v1/identity/human-check-consent', async (info: Parameters<HttpResponseResolver>[0]) => {
+  if (typeof overrideResponse === 'function') {await overrideResponse(info); }
+
+    return new HttpResponse(null,
+      { status: 204
+      })
+  }, options)
+}
+
 export const getPutIdentityConsentMockHandler = (overrideResponse?: IdentityConsent | ((info: Parameters<HttpResponseResolver<{ kind: string }>>[0]) => Promise<IdentityConsent> | IdentityConsent), options?: RequestHandlerOptions) => {
   return http.put<{ kind: string }>('*/v1/identity/consents/:kind', async (info: Parameters<HttpResponseResolver<{ kind: string }>>[0]) => {
 
@@ -671,6 +681,7 @@ export const getIdentityMock = () => [
   getListStaffAssignmentsMockHandler(),
   getGetIdentityProfileMockHandler(),
   getUpdateIdentityProfileMockHandler(),
+  getPutIdentityHumanCheckConsentMockHandler(),
   getPutIdentityConsentMockHandler(),
   getDeleteIdentityConsentMockHandler(),
   getGetIdentityScannerSessionsMockHandler(),

@@ -169,31 +169,31 @@ describe('사람 확인 검증(Turnstile siteverify 흉내 서버, auth-controls
   }
   const hostnames = { partner: 'partner.peaket.example', ops: 'console.peaket.example' };
 
-  test('I-T58①②③_성공·hostname·action이모두맞아야OK이고_비밀·토큰·IP·멱등키를보낸다', async () => {
+  test('I-T58①②③_성공·hostname·action이모두맞아야OK이고_비밀·토큰·멱등키만보낸다(이용자 IP는 보내지 않는다, ADR-0139 결정 5)', async () => {
     const s = await fakeSiteverify((f) => ({ success: f.response === 'good', hostname: f.response === 'good' ? 'partner.peaket.example' : 'x', action: 'login' }));
     const h = new TurnstileHumanCheck({ url: s.url, secret: 'test-secret', hostnames });
-    expect(await h.verify('good', { aud: 'partner', remoteIp: '203.0.113.5' })).toBe('OK');
-    expect(s.seen[0]).toMatchObject({ secret: 'test-secret', response: 'good', remoteip: '203.0.113.5', idempotency_key: expect.stringMatching(/^[0-9a-f-]{36}$/) });
+    expect(await h.verify('good', { aud: 'partner' })).toBe('OK');
+    expect(s.seen[0]).toEqual({ secret: 'test-secret', response: 'good', idempotency_key: expect.stringMatching(/^[0-9a-f-]{36}$/) });
     // 다른 콘솔의 hostname이면 실패(토큰을 옮겨 쓰지 못한다)
-    expect(await h.verify('good', { aud: 'ops', remoteIp: '203.0.113.5' })).toBe('FAILED');
-    expect(await h.verify('bad', { aud: 'partner', remoteIp: '203.0.113.5' })).toBe('FAILED');
+    expect(await h.verify('good', { aud: 'ops' })).toBe('FAILED');
+    expect(await h.verify('bad', { aud: 'partner' })).toBe('FAILED');
     await s.close();
     const wrongAction = await fakeSiteverify(() => ({ success: true, hostname: 'partner.peaket.example', action: 'signup' }));
-    expect(await new TurnstileHumanCheck({ url: wrongAction.url, secret: 'test-secret', hostnames }).verify('t', { aud: 'partner', remoteIp: '203.0.113.5' })).toBe('FAILED');
+    expect(await new TurnstileHumanCheck({ url: wrongAction.url, secret: 'test-secret', hostnames }).verify('t', { aud: 'partner' })).toBe('FAILED');
     await wrongAction.close();
   });
 
   test('I-T58④_답이늦으면같은멱등키로한번더묻고_두번다늦으면UNAVAILABLE이며_비밀이없으면늘UNAVAILABLE이다', async () => {
     const s = await fakeSiteverify((_f, n) => (n === 1 ? 'HANG' : { success: true, hostname: 'console.peaket.example', action: 'login' }));
     const h = new TurnstileHumanCheck({ url: s.url, secret: 'test-secret', hostnames, timeoutMs: 200 });
-    expect(await h.verify('t', { aud: 'ops', remoteIp: '198.51.100.1' })).toBe('OK');
+    expect(await h.verify('t', { aud: 'ops' })).toBe('OK');
     expect(s.seen).toHaveLength(2);
     expect(s.seen[1]!.idempotency_key).toBe(s.seen[0]!.idempotency_key);
     await s.close();
     const dead = await fakeSiteverify(() => 'HANG');
-    expect(await new TurnstileHumanCheck({ url: dead.url, secret: 'test-secret', hostnames, timeoutMs: 150 }).verify('t', { aud: 'ops', remoteIp: '198.51.100.1' })).toBe('UNAVAILABLE');
+    expect(await new TurnstileHumanCheck({ url: dead.url, secret: 'test-secret', hostnames, timeoutMs: 150 }).verify('t', { aud: 'ops' })).toBe('UNAVAILABLE');
     await dead.close();
-    expect(await new TurnstileHumanCheck({ url: 'http://127.0.0.1:9', secret: undefined, hostnames }).verify('t', { aud: 'ops', remoteIp: '198.51.100.1' })).toBe('UNAVAILABLE');
+    expect(await new TurnstileHumanCheck({ url: 'http://127.0.0.1:9', secret: undefined, hostnames }).verify('t', { aud: 'ops' })).toBe('UNAVAILABLE');
   });
 
   test('BOT-111넘김_검증호출이잇달아실패해차단기가열리면_부르지않고UNAVAILABLE이며_실패가아닌답(FAILED)은세지않는다', async () => {
@@ -201,18 +201,18 @@ describe('사람 확인 검증(Turnstile siteverify 흉내 서버, auth-controls
     const breaker = createCircuitBreaker({ service: 'identity-svc', dependency: 'turnstile', minCalls: 2, failureRatePercent: 50, clock: fakeClock() });
     const h = new TurnstileHumanCheck({ url: down.url, secret: 'test-secret', hostnames, breaker });
     // 5xx 두 번(처음 + 같은 멱등 키로 한 번 더)으로 열린다
-    expect(await h.verify('t', { aud: 'ops', remoteIp: '198.51.100.1' })).toBe('UNAVAILABLE');
+    expect(await h.verify('t', { aud: 'ops' })).toBe('UNAVAILABLE');
     expect(down.seen).toHaveLength(2);
     expect(breaker.state).toBe('open');
     // 열린 동안은 사람 확인 서비스를 부르지 않고 답하지 않음과 같은 결과다(다시 묻지도 않는다)
-    expect(await h.verify('t', { aud: 'ops', remoteIp: '198.51.100.1' })).toBe('UNAVAILABLE');
+    expect(await h.verify('t', { aud: 'ops' })).toBe('UNAVAILABLE');
     expect(down.seen).toHaveLength(2);
     await down.close();
     // 토큰이 틀린 답(200, success false)은 사람 확인 서비스가 답한 것이라 실패로 세지 않는다
     const no = await fakeSiteverify(() => ({ success: false }));
     const b2 = createCircuitBreaker({ service: 'identity-svc', dependency: 'turnstile', minCalls: 2, failureRatePercent: 50, clock: fakeClock() });
     const h2 = new TurnstileHumanCheck({ url: no.url, secret: 'test-secret', hostnames, breaker: b2 });
-    for (let i = 0; i < 3; i++) expect(await h2.verify('t', { aud: 'ops', remoteIp: '198.51.100.1' })).toBe('FAILED');
+    for (let i = 0; i < 3; i++) expect(await h2.verify('t', { aud: 'ops' })).toBe('FAILED');
     expect(b2.state).toBe('closed');
     expect(no.seen).toHaveLength(3);
     await no.close();
@@ -245,7 +245,7 @@ describe('사람 확인 검증(Turnstile siteverify 흉내 서버, auth-controls
     });
     await new Promise<void>((r) => redirecting.listen(0, '127.0.0.1', r));
     const from = `http://127.0.0.1:${(redirecting.address() as { port: number }).port}/siteverify`;
-    expect(await new TurnstileHumanCheck({ url: from, secret: 'test-secret', hostnames }).verify('t', { aud: 'ops', remoteIp: '198.51.100.1' })).toBe('UNAVAILABLE');
+    expect(await new TurnstileHumanCheck({ url: from, secret: 'test-secret', hostnames }).verify('t', { aud: 'ops' })).toBe('UNAVAILABLE');
     expect(hits).toBe(2);
     expect(other).toEqual([]);
     redirecting.closeAllConnections();
@@ -254,7 +254,7 @@ describe('사람 확인 검증(Turnstile siteverify 흉내 서버, auth-controls
     await new Promise<void>((r) => elsewhere.close(() => r()));
     // 맞는 답이라도 본문이 상한(64KiB [가정])을 넘으면 닿지 못한 것으로 본다(메모리에 끝없이 쌓지 않는다)
     const big = await fakeSiteverify(() => ({ success: true, hostname: 'console.peaket.example', action: 'login', pad: 'x'.repeat(200 * 1024) }));
-    expect(await new TurnstileHumanCheck({ url: big.url, secret: 'test-secret', hostnames }).verify('t', { aud: 'ops', remoteIp: '198.51.100.1' })).toBe('UNAVAILABLE');
+    expect(await new TurnstileHumanCheck({ url: big.url, secret: 'test-secret', hostnames }).verify('t', { aud: 'ops' })).toBe('UNAVAILABLE');
     await big.close();
   });
 });

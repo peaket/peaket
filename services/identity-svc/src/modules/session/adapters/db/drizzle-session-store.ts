@@ -2,7 +2,7 @@
 // 그래서 데드라인 뒤 다시 보낸 요청이 먼저 온 요청과 겹쳐도 세션·기기 행은 한 번만 생긴다(I-T50 ①).
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock, CONTROL_TOPICS, DATABASE, type Database, type DbTransaction, recordErasure, uuidv7, writeOutbox } from '@peaket/platform';
-import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, or, sql } from 'drizzle-orm';
+import { and, asc, eq, gt, inArray, isNotNull, isNull, lte, ne, or, sql } from 'drizzle-orm';
 import { accountWithdrawnMessage } from '../account-withdrawn-message.js';
 import { newDeviceLoginMessage } from '../new-device-message.js';
 import { loginMethodChangedMessage } from '../login-method-message.js';
@@ -631,6 +631,11 @@ export class DrizzleSessionStore implements SessionStore {
       deleteConsentsOf: async (accountId, kind) =>
         // 그 종류의 행을 판과 상관없이 모두 지운다(data.md consent). 계정 ID를 함께 걸어 다른 계정은 건드리지 않는다
         (await tx.delete(consent).where(and(eq(consent.accountId, accountId), eq(consent.kind, kind))).returning({ id: consent.id })).length,
+      nicknameKeyTakenByOther: async (key, accountId) => (await tx.select({ id: account.id }).from(account).where(and(eq(account.nicknameKey, key), ne(account.id, accountId))).limit(1)).length > 0,
+      updateProfile: async (accountId, v) => {
+        // 바꿀 칸이 없으면(연락처만 지우는 요청) 쓰지 않는다
+        if (Object.keys(v).length > 0) await tx.update(account).set(v).where(eq(account.id, accountId));
+      },
       clearPhone: async (accountId) => {
         // PRIVACY_PHONE 철회: 수집 근거가 사라진 번호를 남기지 않는다(openapi deleteIdentityConsent [가정])
         await tx.update(account).set({ phone: null }).where(eq(account.id, accountId));

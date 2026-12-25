@@ -139,3 +139,26 @@ describe('deleteIdentityConsent 철회 저장소(PostgreSQL)', () => {
     expect(await store.transaction((tx) => tx.deleteConsentsOf(a.accountId, 'MARKETING'))).toBe(0);
   });
 });
+
+describe('updateIdentityProfile·putIdentityHumanCheckConsent 저장소(PostgreSQL, ADR-0590·0591)', () => {
+  test('U-15 ⑤ updateProfile은 보낸 칸만 바꾸고, 같은 닉네임 키는 다른 계정에서만 쓰인 것으로 본다', async () => {
+    const a = await signedUp();
+    const b = await signedUp();
+    await store.transaction(async (tx) => {
+      expect(await tx.nicknameKeyTakenByOther(a.nickname, a.accountId)).toBe(false);
+      expect(await tx.nicknameKeyTakenByOther(a.nickname, b.accountId)).toBe(true);
+      await tx.updateProfile(a.accountId, { savedBookerName: '김민지' });
+      await tx.updateProfile(a.accountId, {});
+    });
+    expect(await store.profileOf(a.accountId)).toMatchObject({ nickname: a.nickname, phone: '01012345678', savedBookerName: '김민지', savedBookerPhone: null });
+    expect(await store.profileOf(b.accountId)).toMatchObject({ nickname: b.nickname, savedBookerName: null });
+  });
+
+  test('B-T30 ④ consent 표가 HUMAN_CHECK를 받고, 검사는 검증까지 끝나 있으며, 모르는 종류는 막는다', async () => {
+    const { accountId } = await signedUp();
+    expect(await store.transaction((tx) => tx.saveConsent({ accountId, kind: 'HUMAN_CHECK', noticeVersion: PRIVACY_NOTICE, channels: null, now: NOW }))).toEqual({ agreedAt: NOW });
+    const check = await db.pool.query("select convalidated from pg_constraint where conname = 'consent_kind_check'");
+    expect(check.rows).toEqual([{ convalidated: true }]);
+    await expect(db.pool.query("insert into consent (id, account_id, kind, notice_version, agreed_at) values ($1, $2, 'OTHER', 'x', now())", [randomUUID(), accountId])).rejects.toMatchObject({ code: '23514' });
+  });
+});

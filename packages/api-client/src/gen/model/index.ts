@@ -1306,6 +1306,7 @@ export * from './resumeConditionWindowSeconds';
 export * from './review';
 export * from './reviewEligibility';
 export * from './reviewEligibilityReason';
+export * from './reviewHiddenReason';
 export * from './reviewImage';
 export * from './reviewImageUpload';
 export * from './reviewImageUploadStatus';

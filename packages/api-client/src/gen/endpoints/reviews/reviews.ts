@@ -1174,7 +1174,7 @@ export const getListReviewsUrl = (params: ListReviewsParams,) => {
 }
 
 /**
- * FR-033, FR-070, POL-024, POL-044, ADR-0066, docs/design/d5 §1.6 18번. 세션 계정이 쓴 후기만 준다(경로와 쿼리에 계정 값이 없다). 이번에는 status=HIDDEN만 받는다(내 글 전체 목록은 범위 밖). 통보·같은 내용 차단과 불법 촬영물 신고 확인 중인 글은 남의 목록에서 빠지므로 글쓴이가 볼 곳은 이 목록과 공연 상세의 내 후기뿐이다. 신고한 계정과 신고 상세는 싣지 않는다(authz-matrix §4.1). 이의는 고객 문의(category MODERATION_APPEAL)로 받는다. Cache-Control: private, no-store
+ * FR-033, FR-070, POL-024, POL-044, ADR-0066, docs/design/d5 §1.6 18번. 세션 계정이 쓴 후기만 준다(경로와 쿼리에 계정 값이 없다). 이번에는 status=HIDDEN만 받는다(내 글 전체 목록은 범위 밖). 늦게 쓴 글부터 주고, 본인 글이라 본문과 별점을 싣는다. 가린 까닭은 hiddenReason이다. 통보·같은 내용 차단과 불법 촬영물 신고 확인 중인 글은 남의 목록에서 빠지므로 글쓴이가 볼 곳은 이 목록과 공연 상세의 내 후기뿐이다. 신고한 계정과 신고 상세는 싣지 않는다(authz-matrix §4.1). 이의는 고객 문의(category MODERATION_APPEAL)로 받는다. Cache-Control: private, no-store
  * @summary 내 후기 가운데 가려진 글 목록(내 차단 글 조회)
  */
 export const listReviews = async (params: ListReviewsParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listReviewsResponseSuccess> => {

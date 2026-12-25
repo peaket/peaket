@@ -8,8 +8,12 @@ export type OptionalConsentKind = (typeof OPTIONAL_CONSENT_KINDS)[number];
 
 export const isOptionalConsentKind = (v: string): v is OptionalConsentKind => (OPTIONAL_CONSENT_KINDS as readonly string[]).includes(v);
 
+/** 계정 설정이 보이는 동의(openapi IdentityConsent). HUMAN_CHECK는 띄울 때마다 묻는 기록이라 싣지 않는다(ADR-0590 결정 4) */
+export type ProfileConsentKind = Exclude<ConsentKind, 'HUMAN_CHECK'>;
+
 /** 동의 행을 프로필에 싣는 차례(가입 화면의 차례와 같다) */
-export const CONSENT_KIND_ORDER: readonly ConsentKind[] = ['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING', 'MARKETING_USE', 'CI_LINKAGE'];
+export const CONSENT_KIND_ORDER: readonly ProfileConsentKind[] = ['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING', 'MARKETING_USE', 'CI_LINKAGE'];
+const isProfileConsent = (c: ProfileConsent): c is ProfileConsent & { kind: ProfileConsentKind } => (CONSENT_KIND_ORDER as readonly ConsentKind[]).includes(c.kind);
 
 /** 저장소가 읽은 동의 한 행(openapi IdentityConsent의 원천) */
 export interface ProfileConsent {
@@ -23,9 +27,9 @@ export interface ProfileConsent {
  * 종류마다 마지막 동의 하나만 남긴다. 새 판에 다시 동의하면 행이 늘어나므로(data.md consent.notice_version) 화면에는 그 종류의 지금 상태만 준다.
  * 같은 시각이면 판이 큰(늦은 문서의) 동의를 남긴다. 차례는 가입 화면과 같다
  */
-export function currentConsents(rows: readonly ProfileConsent[]): ProfileConsent[] {
-  const latest = new Map<ConsentKind, ProfileConsent>();
-  for (const r of rows) {
+export function currentConsents(rows: readonly ProfileConsent[]): (ProfileConsent & { kind: ProfileConsentKind })[] {
+  const latest = new Map<ProfileConsentKind, ProfileConsent & { kind: ProfileConsentKind }>();
+  for (const r of rows.filter(isProfileConsent)) {
     const cur = latest.get(r.kind);
     if (!cur || r.agreedAt > cur.agreedAt || (r.agreedAt === cur.agreedAt && r.noticeVersion > cur.noticeVersion)) latest.set(r.kind, r);
   }

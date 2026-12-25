@@ -61,6 +61,8 @@ export const ListEventReviewsResponse = zod.object({
   "status": zod.enum(['VISIBLE', 'HIDDEN']).optional().describe('HIDDEN(통보·같은 내용·불법 촬영물 신고 확인 중·신고 처리로 가림)은 본인에게 \'노출 제한\'으로 보인다. 신고 처리로 임시조치·노출 차단한 후기는 남에게도 본문·사진·별점 없이 notice만 있는 자리로 온다(ADR-0066)'),
   "notice": zod.enum(['RIGHTS_TEMP', 'POLICY']).optional().describe('신고 처리로 가린 후기의 공시(정보통신망법 §44의2② 후단). RIGHTS_TEMP면 화면이 \'권리 침해 신고로 임시조치된 후기입니다(noticeUntil까지)\', POLICY면 \'운영정책에 따라 가려진 후기입니다\'를 보인다. 통보·같은 내용 차단과 불법 촬영물 신고 확인 중 가림은 남의 목록에서 빠지고 이 값이 없다(추천 적용 2026-10-19, ADR-0066)'),
   "noticeUntil": zod.iso.datetime({"offset":true}).optional().describe('RIGHTS_TEMP의 끝 시각(30일 이내)'),
+  "hiddenReason": zod.enum(['NOTICE', 'SAME_CONTENT', 'SAME_AUTHOR', 'FILMING_HOLD', 'RIGHTS_TEMP', 'POLICY']).optional().describe('가린 까닭. 내 가려진 글 목록(GET /v1/reviews?status=HIDDEN)에만 싣는다. NOTICE 관계 기관의 통보, SAME_CONTENT 통보받은 글과 같은 내용, SAME_AUTHOR 통보받은 글쓴이가 같은 공연에 쓴 다른 글, FILMING_HOLD 불법 촬영물 신고 확인 중, RIGHTS_TEMP 권리 침해 신고로 임시조치, POLICY 운영정책(2026-12-25, ADR-0591)'),
+  "productionTitle": zod.string().optional().describe('공연 이름. 내 가려진 글 목록에만 싣는다(2026-12-25, ADR-0591)'),
   "permalink": zod.string().optional().describe('이 후기를 가리키는 같은 출처 주소(신고 모달의 신고기관 바로가기 때 복사, FR-016·FR-070). 형식은 docs/design/d5 SCR-016')
 }).describe('관람 후기(소유자 결정 2026-10-14, ADR-0063). 작성자는 닉네임 첫 글자와 \'**\', 관람 회차 일시만 싣고 이메일·전화번호·실명·계정 ID는 싣지 않는다. 본인 후기는 mine으로만 알린다(추천 적용 2026-10-14, ADR-0063)')).optional(),
   "nextCursor": zod.string().nullish()
@@ -125,6 +127,8 @@ export const CreateEventReviewResponse = zod.object({
   "status": zod.enum(['VISIBLE', 'HIDDEN']).optional().describe('HIDDEN(통보·같은 내용·불법 촬영물 신고 확인 중·신고 처리로 가림)은 본인에게 \'노출 제한\'으로 보인다. 신고 처리로 임시조치·노출 차단한 후기는 남에게도 본문·사진·별점 없이 notice만 있는 자리로 온다(ADR-0066)'),
   "notice": zod.enum(['RIGHTS_TEMP', 'POLICY']).optional().describe('신고 처리로 가린 후기의 공시(정보통신망법 §44의2② 후단). RIGHTS_TEMP면 화면이 \'권리 침해 신고로 임시조치된 후기입니다(noticeUntil까지)\', POLICY면 \'운영정책에 따라 가려진 후기입니다\'를 보인다. 통보·같은 내용 차단과 불법 촬영물 신고 확인 중 가림은 남의 목록에서 빠지고 이 값이 없다(추천 적용 2026-10-19, ADR-0066)'),
   "noticeUntil": zod.iso.datetime({"offset":true}).optional().describe('RIGHTS_TEMP의 끝 시각(30일 이내)'),
+  "hiddenReason": zod.enum(['NOTICE', 'SAME_CONTENT', 'SAME_AUTHOR', 'FILMING_HOLD', 'RIGHTS_TEMP', 'POLICY']).optional().describe('가린 까닭. 내 가려진 글 목록(GET /v1/reviews?status=HIDDEN)에만 싣는다. NOTICE 관계 기관의 통보, SAME_CONTENT 통보받은 글과 같은 내용, SAME_AUTHOR 통보받은 글쓴이가 같은 공연에 쓴 다른 글, FILMING_HOLD 불법 촬영물 신고 확인 중, RIGHTS_TEMP 권리 침해 신고로 임시조치, POLICY 운영정책(2026-12-25, ADR-0591)'),
+  "productionTitle": zod.string().optional().describe('공연 이름. 내 가려진 글 목록에만 싣는다(2026-12-25, ADR-0591)'),
   "permalink": zod.string().optional().describe('이 후기를 가리키는 같은 출처 주소(신고 모달의 신고기관 바로가기 때 복사, FR-016·FR-070). 형식은 docs/design/d5 SCR-016')
 }).describe('관람 후기(소유자 결정 2026-10-14, ADR-0063). 작성자는 닉네임 첫 글자와 \'**\', 관람 회차 일시만 싣고 이메일·전화번호·실명·계정 ID는 싣지 않는다. 본인 후기는 mine으로만 알린다(추천 적용 2026-10-14, ADR-0063)')
 
@@ -169,6 +173,8 @@ export const GetEventReviewSummaryResponse = zod.object({
   "status": zod.enum(['VISIBLE', 'HIDDEN']).optional().describe('HIDDEN(통보·같은 내용·불법 촬영물 신고 확인 중·신고 처리로 가림)은 본인에게 \'노출 제한\'으로 보인다. 신고 처리로 임시조치·노출 차단한 후기는 남에게도 본문·사진·별점 없이 notice만 있는 자리로 온다(ADR-0066)'),
   "notice": zod.enum(['RIGHTS_TEMP', 'POLICY']).optional().describe('신고 처리로 가린 후기의 공시(정보통신망법 §44의2② 후단). RIGHTS_TEMP면 화면이 \'권리 침해 신고로 임시조치된 후기입니다(noticeUntil까지)\', POLICY면 \'운영정책에 따라 가려진 후기입니다\'를 보인다. 통보·같은 내용 차단과 불법 촬영물 신고 확인 중 가림은 남의 목록에서 빠지고 이 값이 없다(추천 적용 2026-10-19, ADR-0066)'),
   "noticeUntil": zod.iso.datetime({"offset":true}).optional().describe('RIGHTS_TEMP의 끝 시각(30일 이내)'),
+  "hiddenReason": zod.enum(['NOTICE', 'SAME_CONTENT', 'SAME_AUTHOR', 'FILMING_HOLD', 'RIGHTS_TEMP', 'POLICY']).optional().describe('가린 까닭. 내 가려진 글 목록(GET /v1/reviews?status=HIDDEN)에만 싣는다. NOTICE 관계 기관의 통보, SAME_CONTENT 통보받은 글과 같은 내용, SAME_AUTHOR 통보받은 글쓴이가 같은 공연에 쓴 다른 글, FILMING_HOLD 불법 촬영물 신고 확인 중, RIGHTS_TEMP 권리 침해 신고로 임시조치, POLICY 운영정책(2026-12-25, ADR-0591)'),
+  "productionTitle": zod.string().optional().describe('공연 이름. 내 가려진 글 목록에만 싣는다(2026-12-25, ADR-0591)'),
   "permalink": zod.string().optional().describe('이 후기를 가리키는 같은 출처 주소(신고 모달의 신고기관 바로가기 때 복사, FR-016·FR-070). 형식은 docs/design/d5 SCR-016')
 }).describe('관람 후기(소유자 결정 2026-10-14, ADR-0063). 작성자는 닉네임 첫 글자와 \'**\', 관람 회차 일시만 싣고 이메일·전화번호·실명·계정 ID는 싣지 않는다. 본인 후기는 mine으로만 알린다(추천 적용 2026-10-14, ADR-0063)')).max(getEventReviewSummaryResponseRecentMax).optional()
 }).describe('공연 상세 후기 섹션(그 공연의 모든 회차 후기의 평균 별점, 후기 수, 최근 후기 2개, ADR-0093). 개인 값 없음')
@@ -223,6 +229,8 @@ export const GetReviewResponse = zod.object({
   "status": zod.enum(['VISIBLE', 'HIDDEN']).optional().describe('HIDDEN(통보·같은 내용·불법 촬영물 신고 확인 중·신고 처리로 가림)은 본인에게 \'노출 제한\'으로 보인다. 신고 처리로 임시조치·노출 차단한 후기는 남에게도 본문·사진·별점 없이 notice만 있는 자리로 온다(ADR-0066)'),
   "notice": zod.enum(['RIGHTS_TEMP', 'POLICY']).optional().describe('신고 처리로 가린 후기의 공시(정보통신망법 §44의2② 후단). RIGHTS_TEMP면 화면이 \'권리 침해 신고로 임시조치된 후기입니다(noticeUntil까지)\', POLICY면 \'운영정책에 따라 가려진 후기입니다\'를 보인다. 통보·같은 내용 차단과 불법 촬영물 신고 확인 중 가림은 남의 목록에서 빠지고 이 값이 없다(추천 적용 2026-10-19, ADR-0066)'),
   "noticeUntil": zod.iso.datetime({"offset":true}).optional().describe('RIGHTS_TEMP의 끝 시각(30일 이내)'),
+  "hiddenReason": zod.enum(['NOTICE', 'SAME_CONTENT', 'SAME_AUTHOR', 'FILMING_HOLD', 'RIGHTS_TEMP', 'POLICY']).optional().describe('가린 까닭. 내 가려진 글 목록(GET /v1/reviews?status=HIDDEN)에만 싣는다. NOTICE 관계 기관의 통보, SAME_CONTENT 통보받은 글과 같은 내용, SAME_AUTHOR 통보받은 글쓴이가 같은 공연에 쓴 다른 글, FILMING_HOLD 불법 촬영물 신고 확인 중, RIGHTS_TEMP 권리 침해 신고로 임시조치, POLICY 운영정책(2026-12-25, ADR-0591)'),
+  "productionTitle": zod.string().optional().describe('공연 이름. 내 가려진 글 목록에만 싣는다(2026-12-25, ADR-0591)'),
   "permalink": zod.string().optional().describe('이 후기를 가리키는 같은 출처 주소(신고 모달의 신고기관 바로가기 때 복사, FR-016·FR-070). 형식은 docs/design/d5 SCR-016')
 }).describe('관람 후기(소유자 결정 2026-10-14, ADR-0063). 작성자는 닉네임 첫 글자와 \'**\', 관람 회차 일시만 싣고 이메일·전화번호·실명·계정 ID는 싣지 않는다. 본인 후기는 mine으로만 알린다(추천 적용 2026-10-14, ADR-0063)')
 
@@ -281,6 +289,8 @@ export const UpdateReviewResponse = zod.object({
   "status": zod.enum(['VISIBLE', 'HIDDEN']).optional().describe('HIDDEN(통보·같은 내용·불법 촬영물 신고 확인 중·신고 처리로 가림)은 본인에게 \'노출 제한\'으로 보인다. 신고 처리로 임시조치·노출 차단한 후기는 남에게도 본문·사진·별점 없이 notice만 있는 자리로 온다(ADR-0066)'),
   "notice": zod.enum(['RIGHTS_TEMP', 'POLICY']).optional().describe('신고 처리로 가린 후기의 공시(정보통신망법 §44의2② 후단). RIGHTS_TEMP면 화면이 \'권리 침해 신고로 임시조치된 후기입니다(noticeUntil까지)\', POLICY면 \'운영정책에 따라 가려진 후기입니다\'를 보인다. 통보·같은 내용 차단과 불법 촬영물 신고 확인 중 가림은 남의 목록에서 빠지고 이 값이 없다(추천 적용 2026-10-19, ADR-0066)'),
   "noticeUntil": zod.iso.datetime({"offset":true}).optional().describe('RIGHTS_TEMP의 끝 시각(30일 이내)'),
+  "hiddenReason": zod.enum(['NOTICE', 'SAME_CONTENT', 'SAME_AUTHOR', 'FILMING_HOLD', 'RIGHTS_TEMP', 'POLICY']).optional().describe('가린 까닭. 내 가려진 글 목록(GET /v1/reviews?status=HIDDEN)에만 싣는다. NOTICE 관계 기관의 통보, SAME_CONTENT 통보받은 글과 같은 내용, SAME_AUTHOR 통보받은 글쓴이가 같은 공연에 쓴 다른 글, FILMING_HOLD 불법 촬영물 신고 확인 중, RIGHTS_TEMP 권리 침해 신고로 임시조치, POLICY 운영정책(2026-12-25, ADR-0591)'),
+  "productionTitle": zod.string().optional().describe('공연 이름. 내 가려진 글 목록에만 싣는다(2026-12-25, ADR-0591)'),
   "permalink": zod.string().optional().describe('이 후기를 가리키는 같은 출처 주소(신고 모달의 신고기관 바로가기 때 복사, FR-016·FR-070). 형식은 docs/design/d5 SCR-016')
 }).describe('관람 후기(소유자 결정 2026-10-14, ADR-0063). 작성자는 닉네임 첫 글자와 \'**\', 관람 회차 일시만 싣고 이메일·전화번호·실명·계정 ID는 싣지 않는다. 본인 후기는 mine으로만 알린다(추천 적용 2026-10-14, ADR-0063)')
 
@@ -340,7 +350,7 @@ export const CreateReviewReportResponse = zod.object({
 })
 
 /**
- * FR-033, FR-070, POL-024, POL-044, ADR-0066, docs/design/d5 §1.6 18번. 세션 계정이 쓴 후기만 준다(경로와 쿼리에 계정 값이 없다). 이번에는 status=HIDDEN만 받는다(내 글 전체 목록은 범위 밖). 통보·같은 내용 차단과 불법 촬영물 신고 확인 중인 글은 남의 목록에서 빠지므로 글쓴이가 볼 곳은 이 목록과 공연 상세의 내 후기뿐이다. 신고한 계정과 신고 상세는 싣지 않는다(authz-matrix §4.1). 이의는 고객 문의(category MODERATION_APPEAL)로 받는다. Cache-Control: private, no-store
+ * FR-033, FR-070, POL-024, POL-044, ADR-0066, docs/design/d5 §1.6 18번. 세션 계정이 쓴 후기만 준다(경로와 쿼리에 계정 값이 없다). 이번에는 status=HIDDEN만 받는다(내 글 전체 목록은 범위 밖). 늦게 쓴 글부터 주고, 본인 글이라 본문과 별점을 싣는다. 가린 까닭은 hiddenReason이다. 통보·같은 내용 차단과 불법 촬영물 신고 확인 중인 글은 남의 목록에서 빠지므로 글쓴이가 볼 곳은 이 목록과 공연 상세의 내 후기뿐이다. 신고한 계정과 신고 상세는 싣지 않는다(authz-matrix §4.1). 이의는 고객 문의(category MODERATION_APPEAL)로 받는다. Cache-Control: private, no-store
  * @summary 내 후기 가운데 가려진 글 목록(내 차단 글 조회)
  */
 export const listReviewsQueryLimitMax = 100;
@@ -382,6 +392,8 @@ export const ListReviewsResponse = zod.object({
   "status": zod.enum(['VISIBLE', 'HIDDEN']).optional().describe('HIDDEN(통보·같은 내용·불법 촬영물 신고 확인 중·신고 처리로 가림)은 본인에게 \'노출 제한\'으로 보인다. 신고 처리로 임시조치·노출 차단한 후기는 남에게도 본문·사진·별점 없이 notice만 있는 자리로 온다(ADR-0066)'),
   "notice": zod.enum(['RIGHTS_TEMP', 'POLICY']).optional().describe('신고 처리로 가린 후기의 공시(정보통신망법 §44의2② 후단). RIGHTS_TEMP면 화면이 \'권리 침해 신고로 임시조치된 후기입니다(noticeUntil까지)\', POLICY면 \'운영정책에 따라 가려진 후기입니다\'를 보인다. 통보·같은 내용 차단과 불법 촬영물 신고 확인 중 가림은 남의 목록에서 빠지고 이 값이 없다(추천 적용 2026-10-19, ADR-0066)'),
   "noticeUntil": zod.iso.datetime({"offset":true}).optional().describe('RIGHTS_TEMP의 끝 시각(30일 이내)'),
+  "hiddenReason": zod.enum(['NOTICE', 'SAME_CONTENT', 'SAME_AUTHOR', 'FILMING_HOLD', 'RIGHTS_TEMP', 'POLICY']).optional().describe('가린 까닭. 내 가려진 글 목록(GET /v1/reviews?status=HIDDEN)에만 싣는다. NOTICE 관계 기관의 통보, SAME_CONTENT 통보받은 글과 같은 내용, SAME_AUTHOR 통보받은 글쓴이가 같은 공연에 쓴 다른 글, FILMING_HOLD 불법 촬영물 신고 확인 중, RIGHTS_TEMP 권리 침해 신고로 임시조치, POLICY 운영정책(2026-12-25, ADR-0591)'),
+  "productionTitle": zod.string().optional().describe('공연 이름. 내 가려진 글 목록에만 싣는다(2026-12-25, ADR-0591)'),
   "permalink": zod.string().optional().describe('이 후기를 가리키는 같은 출처 주소(신고 모달의 신고기관 바로가기 때 복사, FR-016·FR-070). 형식은 docs/design/d5 SCR-016')
 }).describe('관람 후기(소유자 결정 2026-10-14, ADR-0063). 작성자는 닉네임 첫 글자와 \'**\', 관람 회차 일시만 싣고 이메일·전화번호·실명·계정 ID는 싣지 않는다. 본인 후기는 mine으로만 알린다(추천 적용 2026-10-14, ADR-0063)')).optional(),
   "nextCursor": zod.string().nullish()

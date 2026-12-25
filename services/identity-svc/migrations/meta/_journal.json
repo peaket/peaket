@@ -365,6 +365,20 @@
       "when": 1795791605501,
       "tag": "0056_admin_break_glass_request_validate",
       "breakpoints": true
+    },
+    {
+      "idx": 60,
+      "version": "7",
+      "when": 1795791600060,
+      "tag": "0060_consent_human_check",
+      "breakpoints": true
+    },
+    {
+      "idx": 61,
+      "version": "7",
+      "when": 1795791600061,
+      "tag": "0061_consent_human_check_validate",
+      "breakpoints": true
     }
   ]
 }

@@ -441,6 +441,7 @@ export type OperationId =
   | 'listWishes'
   | 'putEventPurchaseSessionPresence'
   | 'putIdentityConsent'
+  | 'putIdentityHumanCheckConsent'
   | 'putOpsAdminAccountRole'
   | 'putOpsArtistAliases'
   | 'putOpsCaseInquiryHold'
@@ -914,6 +915,7 @@ export const OPERATIONS = {
   listWishes: {operationId: "listWishes",method: "GET",path: "/v1/wishes",host: "api",kind: "read",cookie: true,query: ["cursor","limit","productionIds"]},
   putEventPurchaseSessionPresence: {operationId: "putEventPurchaseSessionPresence",method: "PUT",path: "/v1/events/{eventId}/purchase-session",host: "api",kind: "write",cookie: true,purchaseSigned: true},
   putIdentityConsent: {operationId: "putIdentityConsent",method: "PUT",path: "/v1/identity/consents/{kind}",host: "api",kind: "write",cookie: true},
+  putIdentityHumanCheckConsent: {operationId: "putIdentityHumanCheckConsent",method: "PUT",path: "/v1/identity/human-check-consent",host: "api",kind: "write",cookie: true},
   putOpsAdminAccountRole: {operationId: "putOpsAdminAccountRole",method: "PUT",path: "/v1/ops/admin-accounts/{adminAccountId}/role",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   putOpsArtistAliases: {operationId: "putOpsArtistAliases",method: "PUT",path: "/v1/ops/artists/{artistId}/aliases",host: "ops-api",kind: "write",cookie: true,ifMatch: true},
   putOpsCaseInquiryHold: {operationId: "putOpsCaseInquiryHold",method: "PUT",path: "/v1/ops/cases/{caseId}/inquiry-hold",host: "ops-api",kind: "write",cookie: true,ifMatch: true},

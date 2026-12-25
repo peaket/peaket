@@ -4188,7 +4188,7 @@ export const getUpdateIdentityProfileUrl = () => {
 }
 
 /**
- * FR-017, POL-019, POL-023, ADR-0203 결정 2, I-T18, SCR-017 ⑦, docs/design/d5 §1.6 18번. 보낸 칸만 바꾼다. 혼자 바꾸는 자기 상태라 If-Match 없이 마지막 저장이 이긴다(guidelines §12 예외). 같은 요청을 다시 보내도 결과가 같아 멱등 키를 받지 않는다. 닉네임은 가입 마무리와 같은 규칙이다(NFC, 앞뒤 공백 제거, 문자소 2~12개, 중복은 NFKC·대소문자 접기). phone을 바꿀 때만 재인증 토큰이 필요하고(FAN_SENSITIVE, 5분 한 번), 휴대폰 번호 수집 동의(PRIVACY_PHONE)가 있어야 한다. 닉네임은 이미 낸 후기·양도 표시에 소급하지 않는다 [가정](후기 작성자 표시는 첫 글자만이다). Cache-Control: no-store phone은 연락처 값이고 소유를 확인하지 않는다. 양도 받는 사람 찾기(POST /v1/transfer-recipient-lookups)는 이 값이 아니라 본인확인을 마친 번호로만 찾는다 [가정](구현 단계가 지킨다).
+ * FR-017, POL-019, POL-023, ADR-0203 결정 2, I-T18, SCR-017 ⑦, docs/design/d5 §1.6 18번. 보낸 칸만 바꾼다. 혼자 바꾸는 자기 상태라 If-Match 없이 마지막 저장이 이긴다(guidelines §12 예외). 같은 요청을 다시 보내도 결과가 같아 멱등 키를 받지 않는다. 닉네임은 가입 마무리와 같은 규칙이다(NFC, 앞뒤 공백 제거, 문자소 2~12개, 중복은 NFKC·대소문자 접기). phone은 null(지우기)만 받고, 지울 때만 재인증 토큰이 필요하다(FAN_SENSITIVE, op CONTACT_CHANGE, 5분 한 번). 새 번호는 여기서 받지 않는다. 새 번호로 휴대폰 본인확인(POST /v1/identity/verifications, purpose CONTACT)을 마치면 확인한 번호가 계정 연락처가 된다(소유자 결정 2026-12-25, ADR-0503·0591). 닉네임은 이미 낸 후기·양도 표시에 소급하지 않는다 [가정](후기 작성자 표시는 첫 글자만이다). Cache-Control: no-store. 양도 받는 사람 찾기(POST /v1/transfer-recipient-lookups)는 이 값이 아니라 본인확인을 마친 번호로만 찾는다 [가정](구현 단계가 지킨다).
  * @summary 내 프로필 고치기(닉네임, 연락처, 저장된 예매자 정보)
  */
 export const updateIdentityProfile = async (identityProfileUpdateInput: IdentityProfileUpdateInput, options?: Parameters<typeof orvalFetch>[1]): Promise<updateIdentityProfileResponseSuccess> => {
@@ -4266,6 +4266,102 @@ export const useUpdateIdentityProfile = <TError = ErrorType<ProblemResponse | Un
         TContext
       > => {
       return useMutation(getUpdateIdentityProfileMutationOptions(options), queryClient);
+    }
+    export type putIdentityHumanCheckConsentResponse204 = {
+  data: void
+  status: 204
+}
+
+export type putIdentityHumanCheckConsentResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type putIdentityHumanCheckConsentResponse429 = {
+  data: TooManyRequestsResponse
+  status: 429
+}
+
+export type putIdentityHumanCheckConsentResponseSuccess = (putIdentityHumanCheckConsentResponse204) & {
+  headers: Headers;
+};
+export type putIdentityHumanCheckConsentResponseError = (putIdentityHumanCheckConsentResponse401 | putIdentityHumanCheckConsentResponse429) & {
+  headers: Headers;
+};
+
+export const getPutIdentityHumanCheckConsentUrl = () => {
+
+
+
+
+  return `/v1/identity/human-check-consent`
+}
+
+/**
+ * FR-020, POL-006, SCR-009, ADR-0590. 추가 검증 화면이 사람 확인 도구(Cloudflare Turnstile)를 띄우기 전에 부른다. 도구가 뜨면 IP 주소 같은 값이 브라우저에서 국외의 Cloudflare로 바로 가므로 그 국외 이전에 동의했음을 남긴다. 고지 문안의 판과 동의 일시는 서버가 정한다. 같은 판에 다시 동의해도 처음 일시를 그대로 두므로 멱등 키를 받지 않는다. 띄울 때마다 묻는 동의라 계정 설정의 동의 목록(GET /v1/identity/profile)에는 싣지 않는다. Cache-Control: no-store
+ * @summary 사람 확인 도구를 띄우기 전의 동의 남기기(추가 검증 화면)
+ */
+export const putIdentityHumanCheckConsent = async ( options?: Parameters<typeof orvalFetch>[1]): Promise<putIdentityHumanCheckConsentResponseSuccess> => {
+
+  return orvalFetch<putIdentityHumanCheckConsentResponseSuccess>(getPutIdentityHumanCheckConsentUrl(),
+  {
+    ...options,
+    method: 'PUT'
+
+
+  }
+);}
+
+
+
+
+
+export const getPutIdentityHumanCheckConsentMutationKey = () => ['putIdentityHumanCheckConsent'] as const;
+
+export const getPutIdentityHumanCheckConsentMutationOptions = <TError = ErrorType<UnauthorizedResponse | TooManyRequestsResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putIdentityHumanCheckConsent>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof putIdentityHumanCheckConsent>>, TError,void, TContext> => {
+
+const mutationKey = getPutIdentityHumanCheckConsentMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof putIdentityHumanCheckConsent>>, void> = () => {
+
+
+          return  putIdentityHumanCheckConsent(requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type PutIdentityHumanCheckConsentMutationResult = NonNullable<Awaited<ReturnType<typeof putIdentityHumanCheckConsent>>>
+
+    export type PutIdentityHumanCheckConsentMutationError = ErrorType<UnauthorizedResponse | TooManyRequestsResponse>
+
+
+    /**
+ * @summary 사람 확인 도구를 띄우기 전의 동의 남기기(추가 검증 화면)
+ */
+export const usePutIdentityHumanCheckConsent = <TError = ErrorType<UnauthorizedResponse | TooManyRequestsResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof putIdentityHumanCheckConsent>>, TError,void, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof putIdentityHumanCheckConsent>>,
+        TError,
+        void,
+        TContext
+      > => {
+      return useMutation(getPutIdentityHumanCheckConsentMutationOptions(options), queryClient);
     }
     export type putIdentityConsentResponse200 = {
   data: IdentityConsent

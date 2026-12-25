@@ -21,7 +21,7 @@ export interface IdentityProfileUpdateInput {
      */
   nickname?: string;
   /**
-     * 휴대폰 번호(숫자만, 010은 11자리). null이면 지운다. 재인증 필요
+     * null이면 연락처를 지운다(재인증 필요). 번호를 보내면 422 contact-verification-required다. 새 번호는 휴대폰 본인확인(purpose CONTACT)으로만 바꾼다(ADR-0591)
      * @nullable
      * @pattern ^(010[0-9]{8}|01[16789][0-9]{7,8})$
      */

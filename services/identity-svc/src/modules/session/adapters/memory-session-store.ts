@@ -621,6 +621,11 @@ export class MemorySessionStore implements SessionStore {
           }
         return n;
       },
+      nicknameKeyTakenByOther: async (key, accountId) => [...s.accounts.values()].some((a) => a.nicknameKey === key && a.id !== accountId),
+      updateProfile: async (accountId, v) => {
+        const a = s.accounts.get(accountId);
+        if (a) Object.assign(a, v);
+      },
       clearPhone: async (accountId) => {
         const a = s.accounts.get(accountId);
         if (a) a.phone = null;

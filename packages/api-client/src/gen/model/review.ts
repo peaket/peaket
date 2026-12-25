@@ -9,6 +9,7 @@
  *
  * OpenAPI spec version: 1.0.0-draft
  */
+import type { ReviewHiddenReason } from './reviewHiddenReason';
 import type { ReviewImage } from './reviewImage';
 import type { ReviewNotice } from './reviewNotice';
 import type { ReviewStatus } from './reviewStatus';
@@ -46,6 +47,10 @@ export interface Review {
   notice?: ReviewNotice;
   /** RIGHTS_TEMP의 끝 시각(30일 이내) */
   noticeUntil?: string;
+  /** 가린 까닭. 내 가려진 글 목록(GET /v1/reviews?status=HIDDEN)에만 싣는다. NOTICE 관계 기관의 통보, SAME_CONTENT 통보받은 글과 같은 내용, SAME_AUTHOR 통보받은 글쓴이가 같은 공연에 쓴 다른 글, FILMING_HOLD 불법 촬영물 신고 확인 중, RIGHTS_TEMP 권리 침해 신고로 임시조치, POLICY 운영정책(2026-12-25, ADR-0591) */
+  hiddenReason?: ReviewHiddenReason;
+  /** 공연 이름. 내 가려진 글 목록에만 싣는다(2026-12-25, ADR-0591) */
+  productionTitle?: string;
   /** 이 후기를 가리키는 같은 출처 주소(신고 모달의 신고기관 바로가기 때 복사, FR-016·FR-070). 형식은 docs/design/d5 SCR-016 */
   permalink?: string;
 }

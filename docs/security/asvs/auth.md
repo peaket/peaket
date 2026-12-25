@@ -130,6 +130,12 @@ V6.2와 V6.4 세부 항목은 비밀번호를 쓰는 파트너와 운영자의 �
 | v5.0.0-7.6.1 | L2 | 신뢰 당사자와 IdP 사이의 세션 수명·종료가 문서대로 동작하고, IdP 인증 간격이 최대 시간에 이를 때처럼 필요하면 재인증을 요구한다. | 적용 | `web BFF` 세션 핸들러. 소셜 제공자 세션과 PEAKET 세션은 따로 두고(identity §2), PEAKET 세션의 절대 만료(팬 30일, POL-019)가 지나면 소셜 제공자 로그인을 다시 거친다. 민감 작업 전에는 소셜 제공자 재인증을 요구한다(identity §7) (코드: `services/identity-svc`) | 미실행 | — |
 | v5.0.0-7.6.2 | L2 | 사용자 동의나 명시적 동작 없이 세션을 만들지 않는다. | 적용 | `web BFF` (로그인 버튼을 눌렀을 때만 OAuth를 시작하고, 무음 자동 로그인은 하지 않는다) | 미실행 | — |
 
+- **2026-12-25 내 프로필 고치기와 사람 확인 동의(ADR-0590·0591) 구현 위치**: `services/identity-svc/src/modules/session/application/update-identity-profile.ts`·`record-human-check-consent.ts`, `inbound/profile.controller.ts`. 시험 `services/identity-svc/test/identity-profile-http.test.ts`(U-15 ⑤~⑨, B-T30 ④·⑤).
+  - 2.2.1·15.3.3: 계약이 정한 칸만 받고 모르는 칸은 400이다. 회원 코드와 이메일은 이 경로로 바꾸지 못한다.
+  - 7.4.1: 끝난 세션으로는 고치거나 동의를 남기지 못한다(401).
+  - 7.5.1: 연락처를 지우려면 이 작업의 재인증 토큰(`CONTACT_CHANGE`)이 있어야 하고 한 번만 쓴다. 새 연락처는 계정 본인의 휴대폰 본인확인으로만 들어온다.
+  - 8.2.2: 대상 계정은 게이트웨이가 넘긴 신원에서만 정한다. 경로와 본문에 계정 값이 없다.
+  - 14.3.2: 응답은 `no-store`다. 연락처는 가린 값만 준다.
 - **2026-12-23 파트너 로그인의 막힌 길과 내 계정(SCR-020, ADR-0519) 구현 위치**: 화면 코드만 더했고 서버와 계약은 그대로다. 시험은 저장소의 그리기 시험이고, 실제 Turnstile·패스키 창·CSP가 막고 여는 것은 `미실행`이다.
   - 3.4.3: 사람 확인의 외부 출처는 `/login`의 CSP에만 연다. `apps/partner/proxy.ts`, 시험 `apps/partner/src/_pages/partner-auth/login-csp.test.mjs`·`login-document.test.mjs`.
   - 6.2.3·6.2.7: 지금 비밀번호와 새 비밀번호를 함께 받고, 붙여넣기와 비밀번호 관리자를 막지 않는다. `apps/partner/src/features/change-password/`, 시험 `apps/partner/src/widgets/partner-shell/must-change.test.mjs`·`_pages/partner-settings/password-change.test.mjs`.

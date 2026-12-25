@@ -22,7 +22,7 @@ beforeEach(async () => {
 afterEach(() => verifier?.close());
 
 const check = (url: string) => turnstileFromEnv({ PEAKET_ENV: 'local', PEAKET_TURNSTILE_URL: url, PEAKET_TURNSTILE_SECRET: 'local-only' });
-const partner = { aud: 'partner', remoteIp: '203.0.113.5' } as const;
+const partner = { aud: 'partner' } as const;
 
 test('AS-19 ③ 개발용 흉내 창의 로그인 토큰을 identity-svc가 받고, 같은 토큰을 다시 쓰면 거절한다', async () => {
   const human = check(verifier.url);

@@ -12,7 +12,7 @@
 import type { BehaviorSummary } from './behaviorSummary';
 
 export type CreateQueuePreVerificationBody = {
-  /** Cloudflare Turnstile 응답 토큰(300초 1회용, trust-svc가 서버 검증) */
+  /** Cloudflare Turnstile 응답 토큰(300초 1회용, trust-svc가 서버 검증). 2026-12-25부터 화면은 싣지 않는다. 의심되는 사람에게만 추가 검증 화면에서 도구를 띄운다(ADR-0590). 옛 화면이 실어 보내면 검증한다 */
   humanCheckToken?: string;
   /** 기기 식별값(CSPRNG 128비트, base64url 22자, docs/frontend.md §3.12). 형식이 다르면 400 */
   deviceId?: string;

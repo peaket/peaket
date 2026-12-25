@@ -20,7 +20,7 @@ export const updateIdentityProfileBodySavedBookerPhoneRegExp = new RegExp('^(010
 
 export const UpdateIdentityProfileBody = zod.object({
   "nickname": zod.string().min(1).max(updateIdentityProfileBodyNicknameMax).optional().describe('닉네임(규칙은 ADR-0203 결정 2, 서버가 다시 본다)'),
-  "phone": zod.string().regex(updateIdentityProfileBodyPhoneRegExp).nullish().describe('휴대폰 번호(숫자만, 010은 11자리). null이면 지운다. 재인증 필요'),
+  "phone": zod.string().regex(updateIdentityProfileBodyPhoneRegExp).nullish().describe('null이면 연락처를 지운다(재인증 필요). 번호를 보내면 422 contact-verification-required다. 새 번호는 휴대폰 본인확인(purpose CONTACT)으로만 바꾼다(ADR-0591)'),
   "savedBookerName": zod.string().min(1).max(updateIdentityProfileBodySavedBookerNameMax).nullish().describe('저장된 예매자 성명. null이면 지운다. 50자 상한은 [가정]'),
   "savedBookerPhone": zod.string().regex(updateIdentityProfileBodySavedBookerPhoneRegExp).nullish().describe('저장된 예매자 휴대폰 번호. null이면 지운다')
 }).strict().describe('프로필 고치기 본문(보낸 칸만 바꾼다)')

@@ -14,7 +14,7 @@ import * as zod from 'zod';
 
 
 /**
- * FR-005. 본인확인 완료(`ticket:buy`) + 사람 확인(Cloudflare Turnstile) 결과 + 위험 점수. pid당 1장. 위험 점수가 높으면 201 참가 토큰에 verification: REQUIRED를 실어 추가 검증(FR-020)으로 보낸다(303 대신, ADR-0079 결정 4). POL-001·002·030
+ * FR-005. 본인확인 완료(`ticket:buy`) + 위험 점수. 사람 확인 도구는 띄우지 않는다(ADR-0590). pid당 1장. 위험 점수가 높으면 201 참가 토큰에 verification: REQUIRED를 실어 추가 검증(FR-020)으로 보낸다(303 대신, ADR-0079 결정 4). POL-001·002·030
  * @summary 로비 입장(참가 토큰 발급)
  */
 export const CreateQueueLobbyParticipantParams = zod.object({
@@ -51,7 +51,7 @@ export const DeleteMyQueueLobbyParticipantParams = zod.object({
 export const DeleteMyQueueLobbyParticipantResponse = zod.void()
 
 /**
- * FR-006, FR-039, POL-003. 공연 상세에서 미리 호출. 만료가 가까우면 조용히 갱신. 본문에 사람 확인 토큰과 행동 신호 요약을 함께 보내고 trust-svc가 위험 점수를 낸다(행동 신호 요약을 보내는 경로, 추천 적용 2026-10-15, ADR-0065 결정 9). 교차 출처 JSON이라 사전 요청이 붙는다
+ * FR-006, FR-039, POL-003. 공연 상세에서 미리 호출. 만료가 가까우면 조용히 갱신. 본문에 행동 신호 요약을 보내고 trust-svc가 위험 점수를 낸다(행동 신호 요약을 보내는 경로, 추천 적용 2026-10-15, ADR-0065 결정 9). 교차 출처 JSON이라 사전 요청이 붙는다
  * @summary 사전 검증 토큰 발급(오픈 후 도착 경로의 사람 확인 통과 표시, 15분. 최초 발급 시각 유지, ADR-0041)
  */
 export const CreateQueuePreVerificationParams = zod.object({
@@ -76,7 +76,7 @@ export const createQueuePreVerificationBodyBehaviorSummaryScrollDistancePxMin = 
 
 
 export const CreateQueuePreVerificationBody = zod.object({
-  "humanCheckToken": zod.string().optional().describe('Cloudflare Turnstile 응답 토큰(300초 1회용, trust-svc가 서버 검증)'),
+  "humanCheckToken": zod.string().optional().describe('Cloudflare Turnstile 응답 토큰(300초 1회용, trust-svc가 서버 검증). 2026-12-25부터 화면은 싣지 않는다. 의심되는 사람에게만 추가 검증 화면에서 도구를 띄운다(ADR-0590). 옛 화면이 실어 보내면 검증한다'),
   "deviceId": zod.string().optional().describe('기기 식별값(CSPRNG 128비트, base64url 22자, docs/frontend.md §3.12). 형식이 다르면 400'),
   "preverifyToken": zod.string().optional().describe('갱신할 때 지금 가진 사전 검증 토큰. 서명이 맞고 회차·계정·기기가 같고 만료 전이면 최초 발급 시각과 여정 ID(jny)를 그대로 옮긴다. 없거나 맞지 않으면 새 여정(추천 적용 2026-11-03, queue-admission §3 \'첫 구현의 세부\')'),
   "behaviorSummary": zod.object({
@@ -388,7 +388,7 @@ export const GetQueueVerificationResponse = zod.object({
 }).describe('추가 검증 상태(GET /v1/queues/{eventId}/verification, 추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259)')
 
 /**
- * FR-020, POL-006. 통과하면 원래 순번의 차례, 지났으면 다음 빈자리. 서버는 먼저 휴대폰 본인확인 재통과를 identity-svc 결과로 본다(identity.proto CheckReverification: 추가 검증을 시작한 뒤 같은 사람으로 확정된 REVERIFY 본인확인이 있는지, 추천 적용 2026-10-30). 재통과가 있을 때만 challengeToken을 trust-svc ScoreRisk(맥락 VERIFICATION, 사람 확인만, action verify)로 서버 검증을 맡겨 한 번 쓰기 토큰을 태우지 않는다(재통과가 없으면 200 REVERIFY_REQUIRED, 추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259). trust-svc나 identity-svc가 답하지 않으면 통과로 보지 않고 503으로 답한다(축소 운영의 '막지 않는다'는 대기열에 들어오는 일의 규칙이다). appeal은 trust-svc 없이도 받는다: queue-svc가 이의 내용을 대기열 Redis에 두고 CS 처리함 건 요청(asyncapi support.cases-requested, kind VERIFICATION_APPEAL)을 낸 뒤 202로 답한다(추천 적용 2026-10-30, docs/features/bot-defense.md §5.2·§12, ADR-0156 결정 8·14). 대기 참여는 이 계정의 q:dup:{pid}:E가 가리키는 대기표이고 본문으로 받지 않는다
+ * FR-020, POL-006. 통과하면 원래 순번의 차례, 지났으면 다음 빈자리. 서버는 먼저 휴대폰 본인확인 재통과를 identity-svc 결과로 본다(identity.proto CheckReverification: 추가 검증을 시작한 뒤 같은 사람으로 확정된 REVERIFY 본인확인이 있는지, 추천 적용 2026-10-30). 사람 확인 도구의 동의를 거부한 제출(humanCheckDeclined)은 재통과만으로 통과시킨다(ADR-0590). 재통과가 있을 때만 challengeToken을 trust-svc ScoreRisk(맥락 VERIFICATION, 사람 확인만, action verify)로 서버 검증을 맡겨 한 번 쓰기 토큰을 태우지 않는다(재통과가 없으면 200 REVERIFY_REQUIRED, 추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259). trust-svc나 identity-svc가 답하지 않으면 통과로 보지 않고 503으로 답한다(축소 운영의 '막지 않는다'는 대기열에 들어오는 일의 규칙이다). appeal은 trust-svc 없이도 받는다: queue-svc가 이의 내용을 대기열 Redis에 두고 CS 처리함 건 요청(asyncapi support.cases-requested, kind VERIFICATION_APPEAL)을 낸 뒤 202로 답한다(추천 적용 2026-10-30, docs/features/bot-defense.md §5.2·§12, ADR-0156 결정 8·14). 대기 참여는 이 계정의 q:dup:{pid}:E가 가리키는 대기표이고 본문으로 받지 않는다
  * @summary 추가 검증(챌린지 + 본인확인 재통과) 제출과 이의 제기
  */
 export const CreateQueueVerificationParams = zod.object({
@@ -400,10 +400,11 @@ export const createQueueVerificationBodyAppealMax = 4000;
 
 
 export const CreateQueueVerificationBody = zod.object({
+  "humanCheckDeclined": zod.boolean().optional().describe('사람 확인 도구의 국외 이전 동의를 거부하고 휴대폰 본인확인 재통과만으로 통과하려는 제출이면 true(false는 400). 서버는 사람 확인을 하지 않고 재통과만 본다. 재통과가 없으면 REVERIFY_REQUIRED다(소유자 결정 2026-12-25, ADR-0590)'),
   "challengeToken": zod.string().optional().describe('심층 챌린지(CMP-047)의 사람 확인 토큰(action verify, 300초 한 번 쓰기)'),
   "appeal": zod.string().max(createQueueVerificationBodyAppealMax).optional().describe('설명·재검토 요청 내용. 화면·서버는 NFC 정규화 뒤 grapheme 1,000자로 센다. 빈 문자열이면 설명 요청(추천 적용 2026-10-14, ADR-0062). NUL(U+0000)·양방향 제어 글자(U+202A~U+202E, U+2066~U+2069)·0폭 글자(U+200B~U+200D, U+FEFF)가 있으면 400이다(추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259, docs/features/bot-defense.md §12 \'접수\')'),
   "deviceId": zod.string().optional().describe('기기 식별값(CSPRNG 128비트, base64url 22자, docs/frontend.md §3.12, 로비 입장·사전 검증과 같은 모양). trust-svc가 기기 이력과 차단 기기 목록을 볼 때 쓴다. 선택이고 형식이 다르면 400(추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259)')
-}).strict().describe('추가 검증 제출 본문. challengeToken과 appeal 가운데 정확히 하나만 보낸다(둘 다 있거나 둘 다 없으면 400, 추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259)')
+}).strict().describe('추가 검증 제출 본문. challengeToken, humanCheckDeclined, appeal 가운데 정확히 하나만 보낸다(둘 이상이거나 모두 없으면 400, 추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259·0590)')
 
 export const CreateQueueVerificationResponse = zod.object({
   "result": zod.enum(['PASSED', 'CHALLENGE_FAILED', 'REVERIFY_REQUIRED', 'PERSON_MISMATCH']).describe('PASSED 통과. CHALLENGE_FAILED 사람 확인 실패(다시 할 수 있다). REVERIFY_REQUIRED 추가 검증을 시작한 뒤의 본인확인 재통과가 없음(trust-svc를 부르지 않았다). PERSON_MISMATCH 재확인한 사람이 이 계정의 사람과 다름'),

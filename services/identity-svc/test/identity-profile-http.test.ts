@@ -27,16 +27,18 @@ const PRIVACY_NOTICE = '2026-12-25';
 const MARKETING_NOTICE = '2026-12-24';
 let svc: Awaited<ReturnType<typeof createService>>;
 let store: MemorySessionStore;
+let signer: JoseTokenSigner;
 const clock = fakeClock({ now: Date.parse('2026-11-03T03:00:00.000Z') });
 
 beforeAll(async () => {
   const fan = await fanKey();
   const keys = await TokenKeyRing.fromEnv({ PEAKET_ENV: 'ci', PEAKET_FAN_TOKEN_KEY: JSON.stringify(fan.privateJwk) });
+  signer = new JoseTokenSigner(keys, ISSUER);
   svc = await createService({
     name: 'identity-svc',
     module: AppModule.register({
       memory: true,
-      session: { signer: new JoseTokenSigner(keys, ISSUER), keys, deviceRefs: testDeviceRefs(), signals: recordingSignals(), cookieDomain: 'peaket.example' },
+      session: { signer, keys, deviceRefs: testDeviceRefs(), signals: recordingSignals(), cookieDomain: 'peaket.example' },
       verification: { provider: testAgency(clock), hashers: HmacIdentityHashers.single(Buffer.alloc(32, 4), Buffer.alloc(32, 5)) },
     }),
     env: { PEAKET_ENV: 'ci' },
@@ -280,5 +282,96 @@ describe('DELETE /v1/identity/consents/{kind}(deleteIdentityConsent)', () => {
     for (const kind of ['TERMS', 'PRIVACY_REQUIRED', 'UNKNOWN']) expect((await deleteConsent(s, kind)).statusCode).toBe(400);
     expect(store.consentsOf(s.accountId)).toEqual([]);
     await expect(svc.app.get(DeleteIdentityConsent).run({ accountId: s.accountId, sessionId: s.sessionId, kind: 'TERMS' })).rejects.toThrow(ConsentError);
+  });
+});
+
+describe('PATCH /v1/identity/profile(updateIdentityProfile, ADR-0591)', () => {
+  const patch = (s: Fan, body: Record<string, unknown>, reauth?: string) =>
+    svc.http.inject({ method: 'PATCH', url: PROFILE, headers: { ...fan(s), ...(reauth ? { 'x-reauth-token': reauth } : {}) }, payload: JSON.stringify(body) });
+  const reauthFor = async (s: Fan, operation: 'CONTACT_CHANGE' | 'SESSION_END' = 'CONTACT_CHANGE') =>
+    (await signer.reauth({ accountId: s.accountId, sessionId: s.sessionId, provider: 'kakao', strength: 'verified', operation }, clock.now())).token;
+  const member = async (nickname: string) => {
+    const s = await login();
+    expect((await signup(s, { consents: { terms: true, privacy: true, marketing: false, phone: true }, nickname, phone: '01012345678' })).statusCode).toBe(200);
+    return s;
+  };
+  const typeOf = (r: { body: string }) => String((JSON.parse(r.body) as { type?: string }).type).split('/').at(-1);
+
+  test('U-15 ⑤ 보낸 칸만 바꾸고 바뀐 프로필을 no-store로 준다. 같은 요청을 다시 보내도 결과가 같다 [ASVS v5.0.0-14.3.2]', async () => {
+    const s = await member('고치기팬');
+    const r = await patch(s, { nickname: '  새이름 ' });
+    expect(r.statusCode).toBe(200);
+    expect(r.headers['cache-control']).toBe('no-store');
+    expect(JSON.parse(r.body)).toMatchObject({ nickname: '새이름', phoneMasked: '010-****-5678', savedBookerName: null });
+    expect((await patch(s, { nickname: '새이름' })).statusCode).toBe(200);
+    expect(JSON.parse((await patch(s, { savedBookerName: '김민지', savedBookerPhone: '01099998888' })).body)).toMatchObject({ nickname: '새이름', savedBookerName: '김민지', savedBookerPhone: '01099998888' });
+    expect(JSON.parse((await patch(s, { savedBookerPhone: null })).body)).toMatchObject({ savedBookerName: '김민지', savedBookerPhone: null });
+  });
+
+  test('U-15 ⑥ 닉네임은 가입과 같은 규칙이다: 꼴이 틀리면 400, 다른 사람이 쓰는 이름(모양만 다른 것 포함)이면 409, 내 이름의 모양만 바꾸는 것은 된다', async () => {
+    const a = await member('PeaketFan');
+    const b = await member('다른이름');
+    const invalid = await patch(b, { nickname: '한' });
+    expect([invalid.statusCode, typeOf(invalid)]).toEqual([400, 'nickname-invalid']);
+    const taken = await patch(b, { nickname: 'ｐeaketfan' });
+    expect([taken.statusCode, typeOf(taken)]).toEqual([409, 'nickname-taken']);
+    expect(store.accountOf(b.accountId)?.nickname).toBe('다른이름');
+    expect(JSON.parse((await patch(a, { nickname: 'peaketFAN' })).body)).toMatchObject({ nickname: 'peaketFAN' });
+  });
+
+  test('U-15 ⑦ 새 연락처는 받지 않는다(재인증이 있어도 422). 함께 보낸 닉네임도 바꾸지 않는다', async () => {
+    const s = await member('연락처팬');
+    const r = await patch(s, { phone: '01055556666', nickname: '바뀌면안됨' }, await reauthFor(s));
+    expect([r.statusCode, typeOf(r)]).toEqual([422, 'contact-verification-required']);
+    expect(store.accountOf(s.accountId)).toMatchObject({ phone: '01012345678', nickname: '연락처팬' });
+  });
+
+  test('U-15 ⑧ 연락처 지우기는 이 작업의 재인증이 있어야 하고 그 토큰은 한 번만 쓴다 [ASVS v5.0.0-7.5.1]', async () => {
+    const s = await member('지우기팬');
+    for (const token of [undefined, 'x', await reauthFor(s, 'SESSION_END'), await reauthFor(await member('남의토큰'))]) {
+      const r = await patch(s, { phone: null }, token);
+      expect([r.statusCode, typeOf(r)]).toEqual([403, 'reauth-required']);
+    }
+    expect(store.accountOf(s.accountId)?.phone).toBe('01012345678');
+    const token = await reauthFor(s);
+    expect(JSON.parse((await patch(s, { phone: null }, token)).body)).toMatchObject({ phoneMasked: null });
+    expect((await patch(s, { phone: null }, token)).statusCode).toBe(403);
+  });
+
+  test('U-15 ⑨ 모르는 칸과 빈 본문은 400, 세션이 없거나 끝났으면 401, 탈퇴를 처리하는 계정은 409다 [ASVS v5.0.0-7.4.1]', async () => {
+    const s = await member('경계팬');
+    for (const body of [{}, { email: 'a@b.c' }, { memberCode: 'X' }]) expect((await patch(s, body)).statusCode).toBe(400);
+    expect((await svc.http.inject({ method: 'PATCH', url: PROFILE, headers: { 'content-type': 'application/json' }, payload: '{"nickname":"새이름둘"}' })).statusCode).toBe(401);
+    store.setStatus(s.accountId, 'WITHDRAWAL_PENDING');
+    const closing = await patch(s, { nickname: '새이름둘' });
+    expect([closing.statusCode, typeOf(closing)]).toEqual([409, 'account-closing']);
+    store.setStatus(s.accountId, 'ACTIVE');
+    await svc.app.get(EndSession).run({ sessionId: s.sessionId, accountId: s.accountId });
+    expect((await patch(s, { nickname: '새이름둘' })).statusCode).toBe(401);
+  });
+});
+
+describe('PUT /v1/identity/human-check-consent(putIdentityHumanCheckConsent, ADR-0590)', () => {
+  const record = (headers: Record<string, string>) => svc.http.inject({ method: 'PUT', url: '/v1/identity/human-check-consent', headers });
+  const bare = (s: Fan) => ({ 'x-user-id': s.accountId, 'x-session-id': s.sessionId, 'x-user-aud': 'fan', 'x-user-scope': '' });
+
+  test('B-T30 ④ 지금 판의 동의를 한 번 남기고, 다시 보내도 처음 일시를 지키며, 계정 설정의 동의 목록에는 싣지 않는다', async () => {
+    const s = await login();
+    const r = await record(bare(s));
+    expect([r.statusCode, r.headers['cache-control'], r.body]).toEqual([204, 'no-store', '']);
+    const first = store.consentsOf(s.accountId);
+    expect(first).toMatchObject([{ kind: 'HUMAN_CHECK', noticeVersion: PRIVACY_NOTICE }]);
+    clock.advance(60_000);
+    expect((await record(bare(s))).statusCode).toBe(204);
+    expect(store.consentsOf(s.accountId)).toEqual(first);
+    expect(JSON.parse((await getProfile(s)).body)).toMatchObject({ consents: [] });
+  });
+
+  test('B-T30 ⑤ 세션이 없거나 끝났으면 401이고 남기지 않는다', async () => {
+    expect((await record({})).statusCode).toBe(401);
+    const s = await login();
+    await svc.app.get(EndSession).run({ sessionId: s.sessionId, accountId: s.accountId });
+    expect((await record(bare(s))).statusCode).toBe(401);
+    expect(store.consentsOf(s.accountId)).toEqual([]);
   });
 });

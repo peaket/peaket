@@ -63,7 +63,7 @@ export const consent = pgTable(
   },
   (t) => [
     unique('consent_account_kind_version_key').on(t.accountId, t.kind, t.noticeVersion),
-    check('consent_kind_check', sql`${t.kind} in ('TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING', 'MARKETING_USE', 'CI_LINKAGE')`),
+    check('consent_kind_check', sql`${t.kind} in ('TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING', 'MARKETING_USE', 'CI_LINKAGE', 'HUMAN_CHECK')`),
   ],
 );
 

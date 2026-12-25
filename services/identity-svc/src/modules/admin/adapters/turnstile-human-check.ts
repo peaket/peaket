@@ -42,7 +42,7 @@ export class TurnstileHumanCheck implements HumanCheck {
     this.#http = createExternalHttpClient({ provider: 'turnstile', baseUrl: `${u.origin}${u.pathname.slice(0, cut)}`, timeoutCapMs: o.timeoutMs ?? TIMEOUT_MS, ...(o.fetch ? { fetch: o.fetch } : {}) });
   }
 
-  async verify(token: string, ctx: { aud: AdminAud; remoteIp: string }): Promise<'OK' | 'FAILED' | 'UNAVAILABLE'> {
+  async verify(token: string, ctx: { aud: AdminAud }): Promise<'OK' | 'FAILED' | 'UNAVAILABLE'> {
     if (!this.o.secret) return 'UNAVAILABLE';
     const key = randomUUID();
     for (let attempt = 0; attempt < 2; attempt++) {
@@ -53,7 +53,7 @@ export class TurnstileHumanCheck implements HumanCheck {
     return 'UNAVAILABLE';
   }
 
-  async #once(token: string, ctx: { aud: AdminAud; remoteIp: string }, idempotencyKey: string): Promise<'OK' | 'FAILED' | 'RETRY' | 'STOP'> {
+  async #once(token: string, ctx: { aud: AdminAud }, idempotencyKey: string): Promise<'OK' | 'FAILED' | 'RETRY' | 'STOP'> {
     let json: Verdict;
     try {
       json = await (this.o.breaker ? this.o.breaker.run(() => this.#call(token, ctx, idempotencyKey)) : this.#call(token, ctx, idempotencyKey));
@@ -66,8 +66,8 @@ export class TurnstileHumanCheck implements HumanCheck {
   }
 
   /** siteverify 한 번. 5xx·3xx(따르지 않은 리디렉트)·기한 넘김·연결 실패·본문을 읽지 못함(상한 넘음 포함)은 던진다(차단기가 실패로 센다) */
-  async #call(token: string, ctx: { aud: AdminAud; remoteIp: string }, idempotencyKey: string): Promise<Verdict> {
-    const body = new URLSearchParams({ secret: this.o.secret!, response: token, remoteip: ctx.remoteIp, idempotency_key: idempotencyKey });
+  async #call(token: string, ctx: { aud: AdminAud }, idempotencyKey: string): Promise<Verdict> {
+    const body = new URLSearchParams({ secret: this.o.secret!, response: token, idempotency_key: idempotencyKey });
     const r = await this.#http.request({ method: 'POST', path: this.#path, headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: body.toString() });
     if (r.status >= 500 || (r.status >= 300 && r.status < 400)) {
       await r.body?.cancel();

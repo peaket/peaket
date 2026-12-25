@@ -227,6 +227,10 @@ export interface SessionTx {
    * '선택 동의를 철회하면 그 종류의 행을 지운다'). 판과 상관없이 전부 지우고 지운 줄 수를 준다. 다른 계정의 행은 건드리지 않는다
    */
   deleteConsentsOf(accountId: string, kind: ConsentKind): Promise<number>;
+  /** 그 닉네임 키를 다른 계정이 쓰는가(내 닉네임을 같은 키의 다른 모양으로 바꾸는 것은 막지 않는다) */
+  nicknameKeyTakenByOther(key: string, accountId: string): Promise<boolean>;
+  /** 프로필의 보낸 칸만 바꾼다(openapi PATCH /v1/identity/profile). 부르는 쪽이 계정과 닉네임 키를 잠근 뒤 부른다 */
+  updateProfile(accountId: string, v: { nickname?: string; nicknameKey?: string; savedBookerName?: string | null; savedBookerPhone?: string | null }): Promise<void>;
   /** 계정의 휴대폰 번호를 비운다(PRIVACY_PHONE 철회, openapi deleteIdentityConsent [가정]) */
   clearPhone(accountId: string): Promise<void>;
   /** before 때나 그 전에 만든 가입 전 ACTIVE 계정 ID(최대 limit개, 정비 signup-incomplete-purge) */

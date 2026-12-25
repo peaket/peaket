@@ -217,7 +217,7 @@ export class LoginPasswordStep {
     if (accountNeedsHumanCheck(state, now, this.cfg) || peek.accountAlert || peek.sourceAlert || peek.globalAlert) {
       if (!c.i.humanCheckToken) return this.#humanRequired(c.i.aud);
       if (verifyToken) {
-        const v = await this.human.verify(c.i.humanCheckToken, { aud: c.i.aud, remoteIp: c.i.ip });
+        const v = await this.human.verify(c.i.humanCheckToken, { aud: c.i.aud });
         if (v === 'UNAVAILABLE') return { kind: 'HUMAN_CHECK_UNAVAILABLE' };
         if (v === 'FAILED') return this.#humanRequired(c.i.aud);
         human.verified = true;

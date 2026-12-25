@@ -24,6 +24,7 @@ import { LOGIN_RISK, type LoginRisk, ACCOUNT_CLOSURE, DEVICE_REFS, type DeviceRe
 import { AccountController, ProvidersController } from './inbound/account.controller.js';
 import { ListProviders } from './application/list-providers.js';
 import { GetRecipients } from './application/get-recipients.js';
+import { UpdateIdentityProfile } from './application/update-identity-profile.js';
 import { WithdrawAdConsent } from './application/withdraw-ad-consent.js';
 import { AddProvider } from './application/add-provider.js';
 import { UnlinkProvider } from './application/unlink-provider.js';
@@ -47,6 +48,7 @@ import { GetAccountSummary } from './application/get-account-summary.js';
 import { DeleteIdentityConsent } from './application/delete-identity-consent.js';
 import { GetIdentityProfile } from './application/get-identity-profile.js';
 import { PutIdentityConsent } from './application/put-identity-consent.js';
+import { RecordHumanCheckConsent } from './application/record-human-check-consent.js';
 import { CompleteSignup } from './application/complete-signup.js';
 import { CheckNickname } from './application/check-nickname.js';
 import { CancelSignup } from './application/cancel-signup.js';
@@ -164,6 +166,8 @@ export class SessionModule {
         GetAccountSummary,
         GetIdentityProfile,
         PutIdentityConsent,
+        RecordHumanCheckConsent,
+        UpdateIdentityProfile,
         DeleteIdentityConsent,
         CompleteSignup,
         CheckNickname,

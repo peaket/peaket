@@ -57,7 +57,7 @@ message ScoreRiskRequest {
   string pid = 3;
   string account_id = 4;
   // 사람 확인 토큰. trust-svc가 서버 검증한다. 300초 1회용이라 저장하지 않는다.
-  // 허용 hostname은 www이고 action은 맥락마다 정해져 있다(docs/features/bot-defense.md §6 표). 팬 로그인 판정이면 비운다.
+  // 허용 hostname은 www이고 action은 맥락마다 정해져 있다(docs/features/bot-defense.md §6 표). 팬 로그인 판정이면 비운다. 로비 입장·사전 검증도 비운다(도구는 추가 검증에서만 띄운다, ADR-0590).
   string human_check_token = 5;
   // 브라우저가 보낸 기기 식별값. trust-svc가 기기 가명 deviceRef = invRef("device", device_id)(키 판 접두어 + base64url, docs/security/secrets-and-keys.md)로 바꾼 뒤에만 저장한다(ADR-0053).
   // 라벨 키를 받지 못해 계산하지 못하면 판정을 막지 않고 기기 신호를 '값 없음'으로 두며, TrustVerdict의 deviceRef를 비우고 refMissing을 참으로 낸다(추천 적용 2026-10-31, ADR-0171).

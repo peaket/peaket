@@ -11,9 +11,11 @@
  */
 
 /**
- * 추가 검증 제출 본문. challengeToken과 appeal 가운데 정확히 하나만 보낸다(둘 다 있거나 둘 다 없으면 400, 추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259)
+ * 추가 검증 제출 본문. challengeToken, humanCheckDeclined, appeal 가운데 정확히 하나만 보낸다(둘 이상이거나 모두 없으면 400, 추천 적용 2026-11-10, BUILD_ORDER BOT-090, ADR-0259·0590)
  */
 export interface QueueVerificationSubmitRequest {
+  /** 사람 확인 도구의 국외 이전 동의를 거부하고 휴대폰 본인확인 재통과만으로 통과하려는 제출이면 true(false는 400). 서버는 사람 확인을 하지 않고 재통과만 본다. 재통과가 없으면 REVERIFY_REQUIRED다(소유자 결정 2026-12-25, ADR-0590) */
+  humanCheckDeclined?: boolean;
   /** 심층 챌린지(CMP-047)의 사람 확인 토큰(action verify, 300초 한 번 쓰기) */
   challengeToken?: string;
   /**
