@@ -268,6 +268,18 @@ spec:
             runbook_url: https://github.com/peaket/peaket/blob/develop/docs/data.md#2-erd-postgresql-주요-엔티티
             dashboard_url: /d/peaket-observability-pipeline
             description: '이번 달 뒤로 미리 만든 월 파티션이 2개 [가정] 미만이다. 파티션을 만드는 일이 실패했는지와 maintenance_task_failures_total을 함께 본다. 표 이름은 경보 인스턴스 라벨(table)로 본다.'
+        - alert: maintenance_partition_default_rows
+          # 새벽 정비가 달 파티션으로 옮긴 뒤에도 기본 파티션에 행이 남으면 SEV3 hygiene(ADR-0588). 저장은 되고 있으므로 급하지 않다
+          expr: partition_default_rows > 0
+          for: 10m
+          labels:
+            severity: sev3
+            kind: hygiene
+          annotations:
+            summary: '{{ $labels.service }}의 기본 파티션에 옮기지 못한 행이 남았다'
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/data.md#2-erd-postgresql-주요-엔티티
+            dashboard_url: /d/peaket-observability-pipeline
+            description: '맞는 달 파티션이 없는 행이 기본 파티션에 있다. 저장과 조회는 그대로 되지만 기한이 지나도 파티션째 지울 수 없다. 만드는 일이 실패했는지(maintenance_task_failures_total)와, 시각을 담지 않은(UUIDv7이 아닌) 회차 ID가 들어왔는지 본다. 표 이름은 경보 인스턴스 라벨(table)로 본다.'
         - alert: maintenance_task_stale
           # 지금 리더의 정비 일 마지막 성공이 26시간 [가정]을 넘은 채 5분이면 SEV2 hygiene(정본 §3 244줄).
           # 옛 리더의 lastSuccess series는 resetGauges가 지우지 않으므로 outbox_relay_is_leader로 거른다.

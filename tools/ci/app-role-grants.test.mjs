@@ -36,6 +36,8 @@ function remainingTables(service) {
       if (head === 'CREATE VIEW') left.add(name);
       if (head === 'DROP TABLE' || head === 'DROP VIEW') left.delete(name);
       const renamed = /^alter\s+table\s+(\S+)\s+rename\s+to\s+(\S+)$/i.exec(words.join(' ').trim());
+      const attached = /^alter\s+table\s+\S+\s+attach\s+partition\s+(\S+)\s/i.exec(words.join(' ').trim());
+      if (attached) left.delete(attached[1]);
       if (renamed) {
         left.delete(renamed[1]);
         left.add(renamed[2]);

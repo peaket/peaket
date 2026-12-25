@@ -44,7 +44,7 @@ GRANT SELECT, INSERT, UPDATE ON "transfer_recipient_lookup" TO "ticket_app";
 GRANT SELECT, INSERT ON "transfer_reclaim" TO "ticket_app";
 GRANT SELECT, INSERT, DELETE ON "transfer_withdrawal_run" TO "ticket_app";
 GRANT USAGE ON SEQUENCE "outbox_seq" TO "ticket_app";
--- 앱이 쓰지 않는 표: peaket_migration(마이그레이션 실행기)
+-- 앱이 쓰지 않는 표: peaket_migration(마이그레이션 실행기), entry_record_hold(분쟁·수사 보전 표시. 지우는 함수만 읽는다)
 
 -- Outbox는 0023이 만들었다.
 GRANT SELECT ON outbox TO "ticket_outbox_relay";
@@ -63,6 +63,12 @@ GRANT MAINTAIN ON "scan_event" TO "ticket_maintenance";
 GRANT DELETE ON "scan_event" TO "ticket_maintenance";
 GRANT MAINTAIN ON "scanner_change" TO "ticket_maintenance";
 GRANT DELETE ON "scanner_change" TO "ticket_maintenance";
+-- 입장 기록의 달 파티션(ADR-0588). 지울 회차는 함수가 정하고, 정비 역할은 회차 ID 밖의 칸을 읽지 못한다
+GRANT SELECT ("event_id") ON "scan_event", "scanner_change" TO "ticket_maintenance";
+REVOKE ALL ON FUNCTION public.peaket_scan_partition_attach(text, date), public.peaket_scan_partition_events(text), public.peaket_scan_partition_drop(text, date) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.peaket_scan_partition_attach(text, date), public.peaket_scan_partition_events(text), public.peaket_scan_partition_drop(text, date) TO "ticket_maintenance";
+REVOKE ALL ON FUNCTION public.peaket_erasure_record(uuid, jsonb, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.peaket_erasure_record(uuid, jsonb, jsonb) TO "ticket_maintenance";
 
 -- 부푼 인덱스 확인용 pgstattuple은 슈퍼유저만 설치할 수 있고 함수의 실행 권한도 슈퍼유저만 줄 수 있다.
 -- 권한이 없으면(42501) 이 둘만 건너뛰고 알림을 남긴다. 다른 오류는 잡지 않는다(docs/devops.md §7.2 '도구 판정과 실행기 계약').

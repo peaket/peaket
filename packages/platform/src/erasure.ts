@@ -228,6 +228,18 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
   'ticket-svc': {
     'transfer-withdrawal-run': { refKind: 'ROW', steps: [byId('transfer_withdrawal_run')] },
     'transfer-notice': { refKind: 'ROW', steps: [byId('transfer_notice')] },
+    // 입장 스캔 기록(ADR-0588): 파티션째 떼거나, 남길 회차가 섞인 파티션에서는 기한이 지난 회차의 행만 지운다. ID는 회차 ID다
+    'scan-event': {
+      refKind: 'PARTITION',
+      steps: [{ table: 'scan_event', method: 'DROP_PARTITION', apply: '', pending: 'select count(*)::int as n from unnest($1::text[]) as p(name) where to_regclass(p.name) is not null' }],
+    },
+    'scan-event-rows': { refKind: 'ROW', steps: [byId('scan_event', 'event_id')] },
+    // 스캐너에 내려보낸 변경분. 티켓 ID가 들어 있다
+    'scanner-change': {
+      refKind: 'PARTITION',
+      steps: [{ table: 'scanner_change', method: 'DROP_PARTITION', apply: '', pending: 'select count(*)::int as n from unnest($1::text[]) as p(name) where to_regclass(p.name) is not null' }],
+    },
+    'scanner-change-rows': { refKind: 'ROW', steps: [byId('scanner_change', 'event_id')] },
   },
   'ops-svc': {
     // 기관 제공 대장의 보존 끝 파기(ops 0086)와 같다. 보류한 줄은 지우지 않아 기록에도 없다

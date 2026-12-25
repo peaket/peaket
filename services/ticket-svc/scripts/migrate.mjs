@@ -25,24 +25,12 @@ export async function migrateTicket(databaseUrl) {
       afterMigrate: async (client) => {
         // 파티션을 부모 표에 붙이는 일은 표 주인(DDL 역할)만 한다. 실행기가 넘긴 같은 연결(client)에서 한다
         // (docs/data.md §2 '파티션 표 규칙'의 '같은 연결', docs/devops.md §7.2 '도구 판정과 실행기 계약').
-        // 표가 실제 파티션 부모(relkind='p')일 때만 월 파티션을 만든다. 지금 스키마는 일반 표라
-        // ATTACH PARTITION이 42809로 실패한다(정본 data.md의 파티션 규칙과 다른 점, open-items).
-        /** @param {string} table */
-        const partitioned = async (table) => {
-          const r = await client.query("select relkind from pg_class where oid = to_regclass($1)", [`public.${table}`]);
-          return r.rows[0]?.relkind === 'p';
-        };
-        if (await partitioned('scan_event')) {
-          const scan = await ensureMonthlyPartitionsOnClient(client, systemClock, { table: 'scan_event', key: 'uuidv7' });
-          console.log(`입장 기록 파티션 ${scan.created.length}개를 만들었다`);
-        } else {
-          console.log('scan_event는 파티션 표가 아니다(현 스키마). 월 파티션 유지보기를 건너뛴다');
-        }
-        if (await partitioned('scanner_change')) {
-          const change = await ensureMonthlyPartitionsOnClient(client, systemClock, { table: 'scanner_change', key: 'uuidv7' });
-          console.log(`스캐너 변경 파티션 ${change.created.length}개를 만들었다`);
-        } else {
-          console.log('scanner_change는 파티션 표가 아니다(현 스키마). 월 파티션 유지보기를 건너뛴다');
+        // 입장 기록 두 표는 기본 파티션이 있어 0041의 함수로 붙인다(그 달의 행을 기본 파티션에서 옮긴다, ADR-0588).
+        // 이미 팔고 있는 회차는 만든 달이 지났으므로 지난 12개월 [가정]도 만든다. 값은 정비 일(src/scan-partitions.ts)과 같다
+        const functions = { attach: 'peaket_scan_partition_attach', drop: 'peaket_scan_partition_drop' };
+        for (const table of ['scan_event', 'scanner_change']) {
+          const { created } = await ensureMonthlyPartitionsOnClient(client, systemClock, { table, key: 'uuidv7', monthsBack: 12, functions });
+          console.log(`${table} 파티션 ${created.length}개를 만들었다`);
         }
         const outboxExists = await client.query("SELECT to_regclass('public.outbox') AS name");
         if (outboxExists.rows[0]?.name !== null && outboxExists.rows[0]?.name !== undefined) {

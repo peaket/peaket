@@ -33,6 +33,8 @@ export interface MaintenanceMetrics {
   lastSuccess: Gauge<'service' | 'task'>;
   failures: Counter<'service' | 'task'>;
   partitionsAhead: Gauge<'service' | 'table'>;
+  /** 옮긴 뒤에도 기본(DEFAULT) 파티션에 남은 행. 0이 아니면 맞는 달이 없는 행이 쌓인다(ADR-0588) */
+  partitionDefaultRows: Gauge<'service' | 'table'>;
   retentionIncomplete: Gauge<'service' | 'table'>;
   retentionOverdue: Gauge<'service' | 'table'>;
   service: string;
@@ -45,6 +47,7 @@ export function maintenanceMetrics(registry: Registry, service: string): Mainten
     lastSuccess: new Gauge({ name: 'maintenance_task_last_success_timestamp_seconds', help: '정비 일의 마지막 성공 시각(유닉스 초)', labelNames: ['service', 'task'], registers }),
     failures: new Counter({ name: 'maintenance_task_failures_total', help: '정비 일의 실패 수', labelNames: ['service', 'task'], registers }),
     partitionsAhead: new Gauge({ name: 'partitions_ahead', help: '이번 달 뒤로 미리 만든 월 파티션 수(2 [가정]보다 적으면 SEV2)', labelNames: ['service', 'table'], registers }),
+    partitionDefaultRows: new Gauge({ name: 'partition_default_rows', help: '정비가 옮긴 뒤에도 기본 파티션에 남은 행 수(0보다 크면 SEV3 hygiene)', labelNames: ['service', 'table'], registers }),
     retentionIncomplete: new Gauge({ name: 'maintenance_retention_incomplete', help: '그날 보존 기한이 지난 행을 다 지우지 못했다(SEV3 hygiene)', labelNames: ['service', 'table'], registers }),
     retentionOverdue: new Gauge({ name: 'maintenance_retention_overdue_seconds', help: '남은 가장 오래된 지울 행이 기한을 넘긴 시간(5일 [가정] 넘으면 SEV2 legal)', labelNames: ['service', 'table'], registers }),
   };
@@ -157,6 +160,7 @@ export class MaintenanceRunner {
     this.metrics?.retentionIncomplete.reset();
     this.metrics?.retentionOverdue.reset();
     this.metrics?.partitionsAhead.reset();
+    this.metrics?.partitionDefaultRows.reset();
   }
 
   #wake: AbortController | undefined;

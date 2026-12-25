@@ -9,7 +9,7 @@ import type { Clock } from './clock.js';
 import type { Database } from './database.js';
 import type { MigrationClient } from './migrations.js';
 import { inMaintenanceWindow } from './outbox.js';
-import { attachPartition, dropPartitionInto, kstDate, needsPartitionFunctions, recordDropFailure, type DropResult } from './partition-functions.js';
+import { attachPartition, dropPartitionInto, kstDate, needsPartitionFunctions, partitionFunctionName, type PartitionFunctions, recordDropFailure, type DropResult } from './partition-functions.js';
 import { uuidLowerBound } from './uuid.js';
 
 /** 기본값: 이번 달부터 3개월 [가정] 앞까지 만들고, 미리 만든 달이 2개월 [가정]보다 적으면 경보한다(minAheadMonths) */
@@ -26,6 +26,10 @@ export interface MonthlyPartitionSpec {
   /** 나누는 열의 종류: UUIDv7 ID(회차 ID 등) 또는 timestamptz(발송 시각) */
   key: 'uuidv7' | 'timestamptz';
   monthsAhead?: number;
+  /** 이번 달 앞으로 몇 달까지 만드나(기본 0). 이미 만든 회차의 달을 뒤늦게 나눌 때 쓴다 */
+  monthsBack?: number;
+  /** 기본(DEFAULT) 파티션이 있는 표가 쓰는 자기 함수(ADR-0588). 없으면 공용 길이다 */
+  functions?: PartitionFunctions;
 }
 
 export interface MonthlyPartition {
@@ -128,12 +132,12 @@ export async function ensureMonthlyPartitions(database: Database, clock: Clock, 
   const existing = new Set((await partitionTables(database, spec.table)).filter((p) => p.attached).map((p) => p.name));
   const created: string[] = [];
   let viaFunction: boolean | undefined;
-  for (let i = 0; i <= ahead; i += 1) {
+  for (let i = -(spec.monthsBack ?? 0); i <= ahead; i += 1) {
     const p = monthlyPartitionOf(spec, addKstMonths(thisMonth, i));
     if (existing.has(p.name)) continue;
-    viaFunction ??= await needsPartitionFunctions(database, spec.table);
+    viaFunction ??= spec.functions !== undefined || (await needsPartitionFunctions(database, spec.table));
     if (viaFunction) {
-      if ((await attachPartition(database, spec.table, kstDate(p.month))) === 'created') created.push(p.name);
+      if ((await attachPartition(database, spec.table, kstDate(p.month), spec.functions)) === 'created') created.push(p.name);
       continue;
     }
     const name = sql.identifier(p.name);
@@ -165,9 +169,14 @@ export async function ensureMonthlyPartitionsOnClient(
   const thisMonth = kstMonthStart(clock.now());
   const existing = new Set((await partitionTablesOnClient(client, spec.table)).filter((p) => p.attached).map((p) => p.name));
   const created: string[] = [];
-  for (let i = 0; i <= ahead; i += 1) {
+  for (let i = -(spec.monthsBack ?? 0); i <= ahead; i += 1) {
     const p = monthlyPartitionOf(spec, addKstMonths(thisMonth, i));
     if (existing.has(p.name)) continue;
+    if (spec.functions) {
+      const { rows } = await client.query(`SELECT public.${partitionFunctionName(spec.functions.attach)}($1, $2::date) AS result`, [spec.table, kstDate(p.month)]);
+      if ((rows[0] as { result?: unknown } | undefined)?.result === 'created') created.push(p.name);
+      continue;
+    }
     await client.query('BEGIN');
     try {
       await client.query(`SET LOCAL lock_timeout = '${LOCK_TIMEOUT}'`);
@@ -216,9 +225,9 @@ export async function dropMonthlyPartitions(
       result.blocked.push(p.name);
       continue;
     }
-    viaFunction ??= await needsPartitionFunctions(database, spec.table);
+    viaFunction ??= spec.functions !== undefined || (await needsPartitionFunctions(database, spec.table));
     if (viaFunction) {
-      await dropPartitionInto(result, database, spec.table, p.name, kstDate(p.month));
+      await dropPartitionInto(result, database, spec.table, p.name, kstDate(p.month), spec.functions);
       continue;
     }
     const client = await database.pool.connect();

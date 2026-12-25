@@ -109,7 +109,7 @@ export const scannerSeq = pgTable('scanner_seq', {
   lastSeq: bigint('last_seq', { mode: 'number' }).notNull().default(0),
 });
 
-/** 회차별 변경 기록. (event_id, seq)가 기본 키이고 seq는 커밋 순서와 같다. */
+/** 회차별 변경 기록. 회차를 만든 달로 나눈 파티션 표다(ADR-0588). (event_id, seq)가 기본 키이고 seq는 커밋 순서와 같다. */
 export const scannerChange = pgTable(
   'scanner_change',
   {
@@ -129,7 +129,7 @@ export const scannerChange = pgTable(
   ],
 );
 
-/** 스캔 기록(offline-gate §6.5). 클라이언트 ID로 멱등하고, 서버가 다시 판정한 결과를 남긴다. */
+/** 스캔 기록(offline-gate §6.5). 회차를 만든 달로 나눈 파티션 표다(ADR-0588). (회차, 클라이언트 ID)로 멱등하고, 서버가 다시 판정한 결과를 남긴다. */
 export const scanEvent = pgTable(
   'scan_event',
   {
@@ -159,7 +159,6 @@ export const scanEvent = pgTable(
   },
   (t) => [
     primaryKey({ columns: [t.eventId, t.id] }),
-    uniqueIndex('scan_event_id_key').on(t.id),
     index('scan_event_ticket_time_idx').on(t.eventId, t.ticketId, t.scannedAtDevice, t.deviceSeq),
     check('scan_event_direction_check', sql`${t.direction} IN ('IN', 'OUT')`),
     check('scan_event_method_check', sql`${t.method} IN ('QR', 'OVERRIDE', 'VERIFY')`),

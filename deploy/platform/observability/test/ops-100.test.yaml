@@ -735,6 +735,24 @@ tests:
           - labels: 'ALERTS{alertname="maintenance_partitions_ahead_low",alertstate="firing",kind="hygiene",service="core-svc",severity="sev2",table="notification_delivery"}'
             value: 1
 
+  # O-T56 ⑪ 기본 파티션에 남은 행이 0이면 울리지 않고 1건 이상이 10분 이어지면 SEV3 hygiene(ADR-0588)
+  - name: 'O-T56 ⑪ 기본 파티션의 행이 10분 넘게 남으면 SEV3 hygiene이고 0이면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'partition_default_rows{service="ticket-svc",table="scan_event"}'
+        values: '0x40 3x80'
+      - series: 'partition_default_rows{service="ticket-svc",table="scanner_change"}'
+        values: '0x120'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="maintenance_partition_default_rows",alertstate="firing"}'
+        eval_time: 19m
+        exp_samples: []
+      - expr: 'ALERTS{alertname="maintenance_partition_default_rows",alertstate="firing"}'
+        eval_time: 20m30s
+        exp_samples:
+          - labels: 'ALERTS{alertname="maintenance_partition_default_rows",alertstate="firing",kind="hygiene",service="ticket-svc",severity="sev3",table="scan_event"}'
+            value: 1
+
   # OPS-140-S3-A1(a) 지금 리더(instance="relay-0")의 정비 일 마지막 성공이 26시간 전이면 5분 뒤 SEV2 hygiene.
   # 26시간 정각은 아직 넘지 않았다: 4분에는 대기(pending)만 하고 6분에 발생한다.
   # 같은 리더의 다른 일(outbox-partitions-ensure)은 최근 성공이라 울리지 않는다.

@@ -148,6 +148,8 @@ const OPS_ALERTS = [
   // F-01-11-close(F011C ③): 경보 기록 표는 법정 보존이 아니라 13개월 위생 보존이라 legal 규칙에서 빼고 sev3·hygiene으로 따로 본다
   ['ops_alert_record_retention_overdue', 'sev3', 'hygiene', '5m', ['maintenance_retention_overdue_seconds{table="ops_alert_record"}', '> 5 * 24 * 3600']],
   ['maintenance_partitions_ahead_low', 'sev2', 'hygiene', '10m', ['partitions_ahead', '< 2']],
+  // ADR-0588: 정비가 옮긴 뒤에도 기본 파티션에 남은 행
+  ['maintenance_partition_default_rows', 'sev3', 'hygiene', '10m', ['partition_default_rows', '> 0']],
   // F-01-11-s3(OPS-140): 정비 일의 침묵(stale·실패·absent) 다섯. stale은 리더 join으로 옛 복제의 series를 거른다
   ['maintenance_task_stale', 'sev2', 'hygiene', '5m', ['maintenance_task_last_success_timestamp_seconds', 'and on(instance, service)', 'outbox_relay_is_leader == 1', '> 26 * 3600']],
   ['maintenance_task_failures', 'sev3', 'hygiene', '0m', ['increase(maintenance_task_failures_total[1h])', '> 0']],
@@ -261,6 +263,7 @@ test('OPS-140-S2-A4 정비 경보 셋은 정본 이름·라벨·for를 쓰고 �
     // F011C ③: 경보 기록 표는 13개월 위생 보존이라 법정 지연(legal) 규칙에서 뺀다(table!="ops_alert_record")
     ['maintenance_retention_overdue', 'sev2', 'legal', '5m', 'maintenance_retention_overdue_seconds{table!="ops_alert_record"} > 5 * 24 * 3600'],
     ['maintenance_partitions_ahead_low', 'sev2', 'hygiene', '10m', 'partitions_ahead < 2'],
+    ['maintenance_partition_default_rows', 'sev3', 'hygiene', '10m', 'partition_default_rows > 0'],
   ];
   for (const [name, severity, kind, forValue, expr] of want) {
     const r = by(name);
@@ -291,6 +294,7 @@ test('OPS-140-S3-A4 정비 stale·실패·absent 경보 다섯은 계획의 이�
       'maintenance_retention_overdue',
       'ops_alert_record_retention_overdue',
       'maintenance_partitions_ahead_low',
+      'maintenance_partition_default_rows',
       'maintenance_task_stale',
       'maintenance_task_failures',
       'maintenance_retention_incomplete_absent',
@@ -300,7 +304,7 @@ test('OPS-140-S3-A4 정비 stale·실패·absent 경보 다섯은 계획의 이�
     'ops-100-maintenance: 경보 이름·차례(S2 셋, F011C 새 규칙 하나, S3 다섯)',
   );
   const alerts = groups.flatMap((g) => g.rules ?? []).filter((r) => r.alert);
-  assert.equal(alerts.length, 48, '경보 수');
+  assert.equal(alerts.length, 49, '경보 수');
   const by = (name) => {
     const hits = alerts.filter((r) => r.alert === name);
     assert.equal(hits.length, 1, `${name}이 하나가 아니다(${hits.length})`);

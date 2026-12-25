@@ -253,6 +253,7 @@ describe('회차 잠금의 차례(O-T29 ④, 시험 리뷰 RV-01)', () => {
   let uploadDb: Database;
   let installed = false;
 
+  /** 파티션 표의 트리거는 조각에서 돌아 TG_TABLE_NAME이 조각 이름이다(ADR-0588). 부모 이름으로 되돌려 견준다 */
   async function installHold(): Promise<void> {
     if (installed) return;
     await database.pool.query(`
@@ -260,7 +261,7 @@ describe('회차 잠금의 차례(O-T29 ④, 시험 리뷰 RV-01)', () => {
       create function f056_hold() returns trigger language plpgsql as $$
       declare k bigint;
       begin
-        select lock_key into k from f056_hold_target where event_id = new.event_id and tbl = TG_TABLE_NAME;
+        select lock_key into k from f056_hold_target where event_id = new.event_id and tbl = regexp_replace(TG_TABLE_NAME, '_(p[0-9]{6}|default)$', '');
         if k is not null then
           perform pg_advisory_lock(k);
           perform pg_advisory_unlock(k);

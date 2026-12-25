@@ -30,12 +30,28 @@ async function callFunction<T extends string>(database: Database, call: SQL, kno
   return answer;
 }
 
-/** day: 파티션이 시작하는 한국 시각 날짜(kstDate) */
-export const attachPartition = (database: Database, parent: string, day: string): Promise<'created' | 'exists'> =>
-  callFunction(database, sql`select public.peaket_partition_attach(${parent}, ${day}::date) as result`, ['created', 'exists']);
+/**
+ * 공용 함수 대신 쓰는 그 표만의 함수(기본 파티션에서 행을 옮겨야 붙는 표, ADR-0588). 받는 값과 돌려주는 글은 공용 함수와 같다.
+ * 있으면 표 주인의 연결도 이 함수를 부른다: 직접 DDL은 기본 파티션에 그 달의 행이 있으면 붙이지 못한다
+ */
+export interface PartitionFunctions {
+  attach: string;
+  drop: string;
+}
+const FUNCTION_NAME = /^peaket_[a-z_]{1,50}$/;
+/** 함수 이름은 매개변수로 넘길 수 없어 꼴을 본 뒤 식별자로 넣는다 */
+export function partitionFunctionName(name: string): string {
+  if (!FUNCTION_NAME.test(name)) throw new Error('파티션 함수 이름은 peaket_로 시작하는 소문자·밑줄이다');
+  return name;
+}
+const functionName = (name: string) => sql.identifier(partitionFunctionName(name));
 
-export const dropPartition = (database: Database, parent: string, day: string): Promise<'dropped' | 'blocked' | 'missing'> =>
-  callFunction(database, sql`select public.peaket_partition_drop(${parent}, ${day}::date) as result`, ['dropped', 'blocked', 'missing']);
+/** day: 파티션이 시작하는 한국 시각 날짜(kstDate) */
+export const attachPartition = (database: Database, parent: string, day: string, own?: PartitionFunctions): Promise<'created' | 'exists'> =>
+  callFunction(database, sql`select public.${functionName(own?.attach ?? 'peaket_partition_attach')}(${parent}, ${day}::date) as result`, ['created', 'exists']);
+
+export const dropPartition = (database: Database, parent: string, day: string, own?: PartitionFunctions): Promise<'dropped' | 'blocked' | 'missing'> =>
+  callFunction(database, sql`select public.${functionName(own?.drop ?? 'peaket_partition_drop')}(${parent}, ${day}::date) as result`, ['dropped', 'blocked', 'missing']);
 
 export interface DropResult {
   dropped: string[];
@@ -62,9 +78,9 @@ export function recordDropFailure(result: DropResult, name: string, error: unkno
 }
 
 /** 지우기 함수를 부르고 답을 목록으로 옮긴다. missing은 다른 정비가 먼저 지운 것이라 어디에도 넣지 않는다. 오류는 적고 돌아와 다음 파티션을 계속하게 한다 */
-export async function dropPartitionInto(result: DropResult, database: Database, parent: string, name: string, day: string): Promise<void> {
+export async function dropPartitionInto(result: DropResult, database: Database, parent: string, name: string, day: string, own?: PartitionFunctions): Promise<void> {
   try {
-    const answer = await dropPartition(database, parent, day);
+    const answer = await dropPartition(database, parent, day, own);
     if (answer !== 'missing') result[answer].push(name);
   } catch (error) {
     recordDropFailure(result, name, error);

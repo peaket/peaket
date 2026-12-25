@@ -43,6 +43,9 @@ function remainingTables(dir) {
       if (head === 'CREATE VIEW') left.add(name);
       if (head === 'DROP TABLE' || head === 'DROP VIEW') left.delete(name);
       const renamed = /^alter\s+table\s+(\S+)\s+rename\s+to\s+(\S+)$/i.exec(words.join(' ').trim());
+      // 부모에 붙인 표는 파티션 조각이다. 앱은 부모로만 읽고 쓰므로 표로 세지 않는다
+      const attached = /^alter\s+table\s+\S+\s+attach\s+partition\s+(\S+)\s/i.exec(words.join(' ').trim());
+      if (attached) left.delete(attached[1]);
       if (renamed) {
         left.delete(renamed[1]);
         left.add(renamed[2]);

@@ -1,6 +1,6 @@
 // ticket-svc 마이그레이션 직후 훅과 역할 SQL(db/roles.sql)을 실제 PostgreSQL 18에서 본다(F-09-2-t2 계획 §6, BAS-060, D-T44 ⑤).
 // 단언 값은 정본에서 적고 코드 상수를 가져오지 않는다:
-// - 첫 파티션: Outbox 일 파티션은 오늘(한국 시각)부터 7일 앞, 월 파티션은 이번 달부터 3개월 앞, DEFAULT 파티션 없음(docs/data.md §2 '파티션 표 규칙', §4의 7 '정리').
+// - 첫 파티션: Outbox 일 파티션은 오늘(한국 시각)부터 7일 앞, 월 파티션은 지난 12개월부터 3개월 앞, DEFAULT 파티션은 입장 기록 두 표에만(docs/data.md §2 '파티션 표 규칙', §4의 7 '정리').
 // - 역할: <db>_outbox_relay는 Outbox 읽기와 sent_at 고치기만(docs/data.md §4의 7 '배치', ADR-0116), <db>_maintenance는 파티션 부모 표 ANALYZE(MAINTAIN)·보존 나눠 지우기 DELETE·pgstattuple
 //   (docs/data.md §2 '파티션 표 규칙', docs/devops.md §7.2 '파티션 표', docs/BUILD_ORDER.md BAS-060 FND-090이 넘긴 것), ASVS 13.2.2(docs/security/asvs/delivery.md).
 // - 훅은 정비 역할 주소로 따로 붙지 않고 DDL 역할 연결에서 돌고, 역할 SQL은 대기 파일이 없는 실행에서도 다시 적용한다(docs/devops.md §7.2 '도구 판정과 실행기 계약').
@@ -126,6 +126,19 @@ describe('ticket-svc 마이그레이션 직후 훅과 역할 SQL(F-09-2-t2)', ()
     expect(names).toEqual(expectedAround(names, migratedFrom, migratedTo, outboxExpected));
     // 모든 자식이 범위 경계(FOR VALUES FROM … TO …)다. DEFAULT 파티션이면 경계 식이 'DEFAULT'다
     expect(outbox.filter((c) => !/^FOR VALUES FROM \('[0-9a-f-]{36}'\) TO \('[0-9a-f-]{36}'\)$/.test(c.bound)).map((c) => `${c.name}: ${c.bound}`)).toEqual([]);
+  });
+
+  test('BAS-060 ①-2 입장 기록 두 표는 지난 12개월부터 3개월 앞까지의 달 파티션 16개와 기본 파티션 하나를 갖는다(ADR-0588)', async () => {
+    const months = (ms: number, parent: string): string[] => {
+      const d = new Date(ms + KST_OFFSET_MS);
+      return Array.from({ length: 16 }, (_, i) => `${parent}_p${new Date(Date.UTC(d.getUTCFullYear(), d.getUTCMonth() - 12 + i, 1)).toISOString().slice(0, 7).replace('-', '')}`);
+    };
+    for (const parent of ['scan_event', 'scanner_change']) {
+      const all = await children(url, parent);
+      expect(all.filter((c) => c.bound === 'DEFAULT').map((c) => c.name)).toEqual([`${parent}_default`]);
+      const names = all.filter((c) => c.bound !== 'DEFAULT').map((c) => c.name);
+      expect(names).toEqual(expectedAround(names, migratedFrom, migratedTo, (ms) => months(ms, parent)));
+    }
   });
 
   test('[ASVS v5.0.0-13.2.2] BAS-060 ② 실행기만 돌려도 db/roles.sql이 들어가 ticket_outbox_relay는 Outbox 읽기·sent_at 고치기만, ticket_maintenance는 부모 표 MAINTAIN·보존 지우기 DELETE·pgstattuple 실행을 받는다', async () => {

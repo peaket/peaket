@@ -262,7 +262,7 @@ export class DrizzleTicketStore implements TicketStore {
       const entered =
         rows.length === 0
           ? { rows: [{ n: 0 }] }
-          : await tx.execute(sql`select count(distinct s.ticket_id)::int as n from scan_event s where s.ticket_id = any(${idArray}) and s.direction = 'IN' and s.result = 'PASS'`);
+          : await tx.execute(sql`select count(distinct s.ticket_id)::int as n from scan_event s join ticket t on t.id = s.ticket_id and t.event_id = s.event_id where t.id = any(${idArray}) and s.direction = 'IN' and s.result = 'PASS'`);
       const alreadyEntered = Number((entered.rows[0] as { n: number | string } | undefined)?.n ?? 0);
       const targeted = new Set(input.ticketIds ?? []);
       if (alreadyEntered === 0) return { voided: 0, alreadyEntered: 0 };

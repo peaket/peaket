@@ -82,6 +82,8 @@
     "ticket-svc": {
       "transfer_withdrawal_run": "target: transfer-withdrawal-run",
       "transfer_notice": "target: transfer-notice",
+      "scan_event": "target: scan-event, scan-event-rows",
+      "scanner_change": "target: scanner-change, scanner-change-rows",
       "device_key_notice": "gap: 기기 키 알림(계정 ID). 정비가 보낸 시각으로 다시 지운다"
     },
     "ops-svc": {
