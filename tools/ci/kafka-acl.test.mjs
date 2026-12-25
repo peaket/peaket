@@ -4,7 +4,7 @@ import assert from 'node:assert/strict';
 import { cpSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import { clusterProblems, clusterNameProblems, compareAcl, infraFiles, kafkaUsage, KNOWN_UNUSED, loadWorkloads, policyProblems, ROOT, SERVICES, unlistedServices } from './kafka-acl.mjs';
+import { clusterProblems, clusterNameProblems, compareAcl, infraFiles, kafkaUsage, KNOWN_UNUSED, loadWorkloads, policyProblems, renderInfra, ROOT, SERVICES, unlistedServices } from './kafka-acl.mjs';
 import { tempDir } from './git-fixture.mjs';
 
 const { usage, problems } = kafkaUsage();
@@ -77,7 +77,11 @@ test('D-T30 ⑥ infra/modules/msk-iam의 세 파일은 권한 원천에서 만�
   const main = infraFiles()['main.tf'];
   const names = [...main.matchAll(/:(?:topic|group)\/\$\{var\.cluster_names\["(?:trade-control|telemetry)"\]\}\/\*\/([^"]+)"/g)].map((m) => m[1]);
   assert.ok(names.length > 60, `자원 ${names.length}개`);
-  assert.deepEqual(names.filter((n) => n.includes('*')), []);
+  // 별표는 방송형 소비 그룹의 파드 이름 자리에만 있다(ADR-0570). 앞은 서비스 이름, 뒤는 제어 토픽 둘 가운데 하나다
+  const starred = names.filter((n) => n.includes('*'));
+  assert.equal(starred.length, [...usage.values()].flatMap((u) => u.groups).filter((g) => g.includes('<pod>')).length);
+  assert.deepEqual(starred.filter((n) => !/^[a-z][a-z-]*[a-z]-\*\.control\.(?:settings|sessions-terminated)$/.test(n)), []);
+  assert.doesNotMatch(main, /arn:aws:kafka:[^"]*<pod>/);
   assert.doesNotMatch(main, /"kafka-cluster:\*"/);
 });
 
@@ -85,7 +89,8 @@ test('D-T30 ⑧ 그룹 이름의 환경 자리는 모듈의 environment 값이 �
   const main = infraFiles()['main.tf'];
   assert.deepEqual(main.match(/arn:aws:kafka:[^"]*<env>[^"]*/g), null, '환경 이름 자리가 글자 그대로 남으면 그 그룹의 권한이 어느 환경에서도 맞지 않는다');
   assert.match(main, /:group\/\$\{var\.cluster_names\["trade-control"\]\}\/\*\/peaket\.core-svc\.\$\{var\.environment\}"/);
-  // 파드 이름 자리는 아직 정하지 않았다(소유자 결정). 정하기 전에 배포하면 terraform plan이 여기서 멈춘다
+  // 파드 이름 자리는 별표로 낸다(ADR-0570). 그 밖의 자리 표시자가 남으면 terraform plan이 여기서 멈춘다
+  assert.throws(() => renderInfra([{ ...clone(loadWorkloads().find((w) => w.name === 'trust-svc')), mskRole: { name: 'x', permissions: [{ actions: ['kafka-cluster:AlterGroup'], resources: ['cluster:trade-control', 'group:trust-svc-<pod>.trade.orders'] }] } }], {}), /파드 이름 자리는 제어 토픽 그룹에만/);
   assert.match(main, /precondition \{\s+condition\s+= length\(local\.placeholders\) == 0/);
   const variables = readFileSync(join(ROOT, 'infra/modules/msk-iam/variables.tf'), 'utf8');
   const block = /variable "environment" \{[\s\S]*?\n\}/.exec(variables)?.[0] ?? '';

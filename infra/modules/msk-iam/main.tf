@@ -2,8 +2,8 @@
 # 연결(Connect)과 멱등 쓰기는 클러스터 자원에, 나머지는 토픽·그룹마다 하나씩 준다(AWS가 정한 동작별 자원). ARN의 별표는 클러스터의 고유 번호(만들 때 정해짐) 자리다.
 locals {
   iam = jsondecode(file("${path.module}/iam-plan.json"))
-  # 환경 이름을 채운 뒤에도 이름에 남은 자리 표시자(<pod> 등)
-  placeholders = distinct(regexall("<[a-z]+>", join(" ", flatten([for w in local.iam.workloads : [for entries in values(w.clusters) : [for e in entries : replace(try(e.group, e.topic, ""), "<env>", var.environment)]]]))))
+  # 환경 이름과 제어 토픽 그룹의 파드 이름(정책에서는 별표, ADR-0570)을 뺀 뒤에도 남은 자리 표시자
+  placeholders = distinct(regexall("<[a-z]+>", join(" ", flatten([for w in local.iam.workloads : [for entries in values(w.clusters) : [for e in entries : replace(replace(try(e.group, e.topic, ""), "<env>", var.environment), "/-<pod>\\.control\\.(settings|sessions-terminated)$/", "")]]]))))
 }
 
 # 자리 표시자가 남은 권한은 어떤 그룹과도 맞지 않는다. 만들기 전에 계획에서 멈춘다.
@@ -125,8 +125,8 @@ resource "aws_iam_policy" "purchase_svc_msk" {
           "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.purchase-svc-account-merge.${var.environment}",
           "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.purchase-svc-hold-ledger.${var.environment}",
           "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.purchase-svc-order-saga.${var.environment}",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/purchase-svc-<pod>.control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/purchase-svc-<pod>.control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/purchase-svc-*.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/purchase-svc-*.control.sessions-terminated",
         ]
       },
       {
@@ -212,8 +212,8 @@ resource "aws_iam_policy" "queue_svc_msk" {
         Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
           "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.queue-svc.${var.environment}",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/queue-svc-<pod>.control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/queue-svc-<pod>.control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/queue-svc-*.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/queue-svc-*.control.sessions-terminated",
         ]
       },
       {
@@ -297,8 +297,8 @@ resource "aws_iam_policy" "core_svc_msk" {
         Resource = [
           "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.core-svc-notify.${var.environment}",
           "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.core-svc.${var.environment}",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/core-svc-<pod>.control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/core-svc-<pod>.control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/core-svc-*.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/core-svc-*.control.sessions-terminated",
         ]
       },
     ]
@@ -365,8 +365,8 @@ resource "aws_iam_policy" "ops_svc_msk" {
           "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.ops-svc.${var.environment}",
           "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.ops-svc-data-access.${var.environment}",
           "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/peaket.ops-svc-data-erasure.${var.environment}",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/ops-svc-<pod>.control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/ops-svc-<pod>.control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/ops-svc-*.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/ops-svc-*.control.sessions-terminated",
         ]
       },
     ]
@@ -425,7 +425,7 @@ resource "aws_iam_policy" "trust_svc_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/trust-svc-<pod>.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/trust-svc-*.control.settings",
         ]
       },
       {
@@ -514,8 +514,8 @@ resource "aws_iam_policy" "identity_svc_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/identity-svc-<pod>.control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/identity-svc-<pod>.control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/identity-svc-*.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/identity-svc-*.control.sessions-terminated",
         ]
       },
     ]
@@ -575,8 +575,8 @@ resource "aws_iam_policy" "payment_svc_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/payment-svc-<pod>.control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/payment-svc-<pod>.control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/payment-svc-*.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/payment-svc-*.control.sessions-terminated",
         ]
       },
     ]
@@ -636,8 +636,8 @@ resource "aws_iam_policy" "ticket_svc_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/ticket-svc-<pod>.control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/ticket-svc-<pod>.control.sessions-terminated",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/ticket-svc-*.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/ticket-svc-*.control.sessions-terminated",
         ]
       },
     ]
@@ -696,7 +696,7 @@ resource "aws_iam_policy" "realtime_gw_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/realtime-gw-<pod>.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/realtime-gw-*.control.settings",
         ]
       },
     ]
@@ -755,7 +755,7 @@ resource "aws_iam_policy" "admission_ctrl_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/admission-ctrl-<pod>.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/admission-ctrl-*.control.settings",
         ]
       },
     ]
@@ -823,7 +823,7 @@ resource "aws_iam_policy" "core_svc_outbox_relay_msk" {
         Effect = "Allow"
         Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
-          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/core-svc-<pod>.control.settings",
+          "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/core-svc-*.control.settings",
         ]
       },
     ]

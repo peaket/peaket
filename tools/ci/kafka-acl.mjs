@@ -374,7 +374,7 @@ export function policyProblems(main, usage) {
       for (const a of s[2].matchAll(/:(cluster|topic|group)\/\$\{var\.cluster_names\["([\w-]+)"\]\}\/\*(?:\/([^"\n]+))?"/g)) {
         for (const action of actions) {
           if (ACTION_RESOURCE[action] !== a[1]) problems.push(`${name ?? p[1]} ${a[2]}: kafka-cluster:${action}는 ${a[1]} 자원에 줄 수 없다(${ACTION_RESOURCE[action] ?? '모르는 동작'})`);
-          else granted.add(`${a[2]} ${a[1]} ${(a[3] ?? '').replaceAll('${var.environment}', '<env>')} ${action}`);
+          else granted.add(`${a[2]} ${a[1]} ${(a[3] ?? '').replaceAll('${var.environment}', '<env>').replace(/-\*\.control\./, '-<pod>.control.')} ${action}`);
         }
       }
     }
@@ -437,6 +437,9 @@ export function clusterNameProblems(files = tfFiles(ROOT)) {
   return problems;
 }
 
+/** 방송형 소비 그룹 `<서비스>-<pod>.<제어 토픽>` */
+const POD_GROUP = /^([a-z][a-z-]*[a-z])-<pod>\.(control\.(?:settings|sessions-terminated))$/;
+
 const HEAD = '생성 파일이다. 손으로 고치지 않는다(원천 deploy/data/peaket-data.yaml mskIam, node tools/ci/kafka-acl.mjs --write)';
 const snake = (name) => name.replaceAll('-', '_');
 
@@ -480,16 +483,21 @@ export function renderInfra(workloads, kept) {
     }),
     ...(kept.invRefKeys ? { invRefKeys: kept.invRefKeys } : {}),
   };
-  // 환경 이름은 모듈 변수가 채운다. 남은 `<pod>`는 아래 placeholders 검사가 계획을 멈춘다
-  const arn = (type, cluster, name) => `"arn:aws:kafka:\${var.region}:\${var.account_id}:${type}/\${var.cluster_names["${cluster}"]}/*${name === undefined ? '' : `/${name.replaceAll('<env>', '${var.environment}')}`}"`;
+  // 환경 이름은 모듈 변수가 채운다. 파드 이름은 뜰 때 정해지므로 그 자리만 별표다(ADR-0570). 제어 토픽 그룹 밖에서는 받지 않는다
+  const named = (name) => {
+    const filled = name.replaceAll('<env>', '${var.environment}').replace(POD_GROUP, '$1-*.$2');
+    if (filled.includes('<pod>')) throw new Error(`파드 이름 자리는 제어 토픽 그룹에만 쓴다: ${name}`);
+    return filled;
+  };
+  const arn = (type, cluster, name) => `"arn:aws:kafka:\${var.region}:\${var.account_id}:${type}/\${var.cluster_names["${cluster}"]}/*${name === undefined ? '' : `/${named(name)}`}"`;
   const statement = (actions, resources) => ['      {', '        Effect = "Allow"', `        Action = [${actions.map((a) => `"kafka-cluster:${a}"`).join(', ')}]`, '        Resource = [', ...resources.map((r) => `          ${r},`), '        ]', '      },'].join('\n');
   const main = [
     `# ${HEAD}.`,
     '# 연결(Connect)과 멱등 쓰기는 클러스터 자원에, 나머지는 토픽·그룹마다 하나씩 준다(AWS가 정한 동작별 자원). ARN의 별표는 클러스터의 고유 번호(만들 때 정해짐) 자리다.',
     'locals {',
     '  iam = jsondecode(file("${path.module}/iam-plan.json"))',
-    '  # 환경 이름을 채운 뒤에도 이름에 남은 자리 표시자(<pod> 등)',
-    '  placeholders = distinct(regexall("<[a-z]+>", join(" ", flatten([for w in local.iam.workloads : [for entries in values(w.clusters) : [for e in entries : replace(try(e.group, e.topic, ""), "<env>", var.environment)]]]))))',
+    '  # 환경 이름과 제어 토픽 그룹의 파드 이름(정책에서는 별표, ADR-0570)을 뺀 뒤에도 남은 자리 표시자',
+    '  placeholders = distinct(regexall("<[a-z]+>", join(" ", flatten([for w in local.iam.workloads : [for entries in values(w.clusters) : [for e in entries : replace(replace(try(e.group, e.topic, ""), "<env>", var.environment), "/-<pod>\\\\.control\\\\.(settings|sessions-terminated)$/", "")]]]))))',
     '}',
     '',
     '# 자리 표시자가 남은 권한은 어떤 그룹과도 맞지 않는다. 만들기 전에 계획에서 멈춘다.',
