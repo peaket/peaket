@@ -89,8 +89,10 @@ export function harness(o = {}) {
   const flush = async () => {
     for (let i = 0; i < 30; i++) await new Promise((r) => setImmediate(r));
   };
-  const make = () =>
-    createVerifyFlow({
+  /** o.consent: 'ask'면 시험이 직접 답한다. 없으면 동의를 묻자마자 동의한다(동의 뒤의 흐름을 보는 시험) */
+  const consents = [];
+  const make = () => {
+    const f = createVerifyFlow({
       eventId: o.eventId ?? 'e1',
       now: () => now,
       random: () => 0.5,
@@ -109,6 +111,10 @@ export function harness(o = {}) {
         checks.push(now);
         return human();
       },
+      recordConsent: async () => {
+        consents.push(now);
+        return o.recordConsent ? o.recordConsent() : true;
+      },
       read: () => server.read(now),
       submit: (body) => server.submit(body, now),
       admit: (body) => server.admit(body, now),
@@ -116,15 +122,21 @@ export function harness(o = {}) {
       local,
       session,
       navigate: (u) => navs.push(u),
-      onChange: (v) => views.push(v),
+      onChange: (v) => {
+        views.push(v);
+        if (v.challenge === 'consent' && o.consent !== 'ask' && !v.consentFailed) f.agree();
+      },
       ...(o.tokenMaxAgeMs !== undefined ? { tokenMaxAgeMs: o.tokenMaxAgeMs } : {}),
       ...(o.pollMs !== undefined ? { pollMs: o.pollMs } : {}),
       ...(o.autoRetries !== undefined ? { autoRetries: o.autoRetries } : {}),
       leaveAfterMs: o.leaveAfterMs ?? 1000,
     });
+    return f;
+  };
   const h = {
     f: make(),
     server,
+    consents,
     local,
     session,
     navs,

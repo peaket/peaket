@@ -1,5 +1,6 @@
 // ScoreRisk(docs/features/bot-defense.md §2·§4): ① 입력 정리 ② 확정 신호 ③ 점수기 모두 돌리기 ④ 가중합과 기준값 ⑤ 기록.
 // 사람 확인 토큰은 1회용이라 확정 신호로 판정이 정해져도 검증은 한다. 판정 기록은 응답을 보낸 뒤 쓴다(실패해도 판정은 그대로, §18).
+// 로비 입장·사전 검증은 사람 확인 토큰 없이 온다(ADR-0590). 토큰이 있으면(옛 화면) 지금처럼 검증한다.
 // 추가 검증 제출(VERIFICATION)은 HumanCheck만 보고 가중합을 하지 않는다(§3.1·§5.2, FR-020).
 // 로비 입장·사전 검증에서만: 키 회전의 이음 기간이면 피처를 읽기 전에 옛 판 키를 새 판으로 옮기고(§4.10), 그림자 판이 있으면 ③·④만 그 판으로 다시 계산해 따로 기록한다(§10.4).
 import { type Clock, uuidv7 } from '@peaket/platform';
@@ -175,9 +176,11 @@ export class ScoreRisk {
       });
     }
     // 그림자 판의 CHALLENGE는 판정 근거 키와 기기 이력을 쓰지 않는다(위는 적용 판정만 본다)
-    // 사람 확인을 통과한 판정의 계정만 기기 집합에 넣는다(그러지 않으면 아무 값으로나 남의 기기 이력을 더럽힐 수 있다)
+    // 로비 입장·사전 검증의 계정을 기기 집합에 넣는다. 사람 확인에 실패했거나 보류된 판정은 뺀다.
+    // 사람 확인 도구를 의심될 때만 쓰므로 토큰이 없는 판정도 넣는다(넣지 않으면 '한 기기의 여러 계정' 신호가 사라진다, ADR-0590 결정 3).
+    // 남의 기기 집합에 들어가려면 128비트 deviceId를 알아야 하고, 계정마다 하루 새 기기 수에 상한이 있다
     // 기기 집합을 옮기지 못했으면 새 판 집합에 넣지 않는다(다음 판정이 옮기게, §4.10 '실패')
-    if (human === 'PASSED' && deviceRef && req.pid !== '' && !notMoved.has('accounts')) {
+    if ((human === 'PASSED' || (perEvent && human === 'ABSENT')) && deviceRef && req.pid !== '' && !notMoved.has('accounts')) {
       this.#d.after(async () => {
         try {
           await features.addAccount({ deviceRef, pid: req.pid, now, newDevicesPerDay: current.params.device.newDevicesPerDay });
@@ -228,11 +231,11 @@ export class ScoreRisk {
     return passed ? { verdict: 'ALLOW', degraded } : { verdict: 'CHALLENGE', reason: 'HUMAN_CHECK', degraded };
   }
 
-  /** 로그인은 토큰 없이 확인하지 않는다(ABSENT). 그 밖의 맥락에서 토큰이 비면 실패로 본다 */
+  /** 추가 검증 제출은 토큰이 비면 실패다. 로그인은 토큰을 보지 않고, 로비 입장·사전 검증은 토큰이 비면 원래 없는 값이다(ADR-0590 결정 1) */
   #humanCheck(req: ScoreRequest): Promise<HumanCheckResult> {
     if (req.context === 'LOGIN') return Promise.resolve('ABSENT');
-    if (!req.humanCheckToken) return Promise.resolve('FAILED');
-    return this.#d.human.verify({ token: req.humanCheckToken, action: ACTION[req.context], remoteIp: req.client.ip, deadlineAtMs: req.deadlineAtMs });
+    if (!req.humanCheckToken) return Promise.resolve(req.context === 'VERIFICATION' ? 'FAILED' : 'ABSENT');
+    return this.#d.human.verify({ token: req.humanCheckToken, action: ACTION[req.context], deadlineAtMs: req.deadlineAtMs });
   }
 
   /** 그림자 판의 판정. 점수기·합치기가 던지면 이 요청의 그림자 기록만 없다 */
@@ -307,7 +310,7 @@ function validate(r: ScoreRequest): void {
 }
 
 /**
- * 이력이 있는 기기인가(지난 30일 사람 확인을 통과한 계정이나 추가 검증 기록이 있다). 로그인 판정의 근거는 이것 하나다.
+ * 이력이 있는 기기인가(지난 30일 로비 입장·사전 검증을 한 계정이나 추가 검증 기록이 있다). 로그인 판정의 근거는 이것 하나다.
  * 처음 보는 기기는 위험 0이어도 '이 기기를 안다'는 근거가 아니고(훔친 비밀번호로 새 기기에서 로그인해도 같다), 망·브라우저 정보·나이의 값도 근거가 아니다. 기준값을 넘으면 decide가 CHALLENGE를 낸다(identity §7, ADR-0248 결정 4, ADR-0251 결정 7)
  */
 const hasDeviceHistory = (d: DeviceSignals): boolean => d.state === 'READ' && ((d.accounts ?? 0) > 0 || (d.history !== undefined && d.history.sent + d.history.passed + d.history.failed > 0));

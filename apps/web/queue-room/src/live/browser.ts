@@ -2,7 +2,6 @@
 import { links, ORIGINS } from '../config';
 import { createClock } from './clock.ts';
 import type { Env, Schedule } from './controller.ts';
-import { humanCheck } from './human-check';
 import { steadyNow } from './steady.ts';
 import { createTabs, type ChannelLike, type LocksLike } from './tabs.ts';
 import { createNet, tokenHash } from './net.ts';
@@ -97,7 +96,6 @@ export function browserEnv(eventId: string, schedule: () => Promise<Schedule | n
     sha256: tokenHash,
     refresh,
     schedule,
-    humanCheck,
     tabs: browserTabs(eventId),
   };
 }

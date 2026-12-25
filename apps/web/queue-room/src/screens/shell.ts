@@ -17,7 +17,7 @@ function paintAccount(avatar: HTMLElement, name: HTMLElement, hint: HTMLElement,
   hint.textContent = acct ? ' 계정 메뉴(로그아웃)' : ' 메뉴(로그아웃)';
 }
 
-/** 계정 요약이 늦게 왔을 때 머리만 그 자리에서 바꾼다(화면 전체를 다시 그리면 사람 확인 위젯·초점이 흔들린다) */
+/** 계정 요약이 늦게 왔을 때 머리만 그 자리에서 바꾼다(화면 전체를 다시 그리면 초점이 흔들린다) */
 export function updateAccount(root: HTMLElement, acct: AccountDisplay | null): void {
   const toggle = root.querySelector<HTMLElement>('[data-q="account-toggle"]');
   if (!toggle) return;

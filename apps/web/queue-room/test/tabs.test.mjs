@@ -134,7 +134,7 @@ test('FE-T6 두 탭이 함께 진입해 409 already-waiting을 받으면 저장�
 test('FE-T6 다른 탭이 참가 토큰·대기표를 저장하고 방송하면(stored) 저장소에서 다시 시작한다', async () => {
   const w = createWorld();
   const sched = { openAtMs: START + 10 * 60_000, lobbyOpensAtMs: START - 60_000 };
-  const a = openTab(w, { multi: true, schedule: sched, hc: () => null, handler: () => reply(500) });
+  const a = openTab(w, { multi: true, schedule: sched, handler: () => reply(403, {}, { problem: 'human-check-failed' }) });
   await a.start();
   assert.deepEqual([a.last().state, a.last().phase], ['lobby-join', 'failed']);
   // 다른 탭(b)이 참가를 마치고 방송했다

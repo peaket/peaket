@@ -96,7 +96,7 @@ export interface ModalDeps {
   cancel?: () => Promise<boolean>;
   /** 대기 취소를 확인하면 가는 곳(공연 상세 SCR-002, 굿즈는 상품 상세) */
   cancelTo: string;
-  /** 다른 기기 참가: 이 기기에서 다시 참가를 고른 뒤(시연은 사람 확인 중으로) */
+  /** 다른 기기 참가: 이 기기에서 다시 참가를 고른 뒤(시연은 참가 확인 중으로) */
   onRejoin?: () => void;
   /** 메뉴 시트에서 로그아웃을 고르면 로그아웃 확인으로 바꾼다 */
   openLogout?: () => void;

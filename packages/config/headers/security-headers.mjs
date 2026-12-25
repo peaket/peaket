@@ -81,8 +81,8 @@ export const CSP = {
     "connect-src 'self' {api} {queue} {queueFiles}; worker-src 'self'; manifest-src 'self'; frame-src 'none'; form-action 'self'; " +
     TAIL,
   'A′':
-    "default-src 'none'; script-src 'self' https://challenges.cloudflare.com; style-src 'self'; img-src 'self' data:; " +
-    "connect-src 'self' {queue} {queueFiles} {api}; frame-src https://challenges.cloudflare.com; manifest-src 'self'; form-action {identity}; " +
+    "default-src 'none'; script-src 'self'; style-src 'self'; img-src 'self' data:; " +
+    "connect-src 'self' {queue} {queueFiles} {api}; frame-src 'none'; manifest-src 'self'; form-action {identity}; " +
     TAIL,
   B:
     "default-src 'self'; script-src 'nonce-{n}' 'strict-dynamic'; style-src 'self' 'nonce-{n}'; style-src-attr 'unsafe-inline'; img-src 'self' data: blob: {img}; font-src 'self'; " +

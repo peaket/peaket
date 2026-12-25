@@ -3,7 +3,6 @@
 // 답이 없거나 서버 오류면 '검증 보류'(PENDING)이고, 토큰이 틀렸거나 만료·재사용이면 보통의 실패다. Cloudflare 쪽 내부 오류와 우리 비밀 키 오류는 이용자 탓이 아니어서 보류다.
 // 부르는 것은 플랫폼 바깥 호출 클라이언트다(추적 머리 없음, 리디렉트 안 따름, 응답 본문 상한). 토큰·비밀은 로그·오류에 싣지 않는다.
 import { randomUUID } from 'node:crypto';
-import { isIP } from 'node:net';
 import { type CircuitBreaker, type CircuitBreakerOptions, createExternalHttpClient, type ExternalHttpClient, ProblemError, publicHostFromEnv } from '@peaket/platform';
 import type { HumanCheckPort, HumanCheckRequest } from '../domain/ports.js';
 import type { HumanCheckResult } from '../domain/types.js';
@@ -99,7 +98,6 @@ export class TurnstileHumanCheck implements HumanCheckPort {
   /** siteverify 한 번. 5xx·3xx·기한 넘김·연결 실패·본문을 읽지 못함·Cloudflare/설정 쪽 오류는 던진다(차단기가 실패로 센다) */
   async #call(req: HumanCheckRequest, idempotencyKey: string, timeoutMs: number): Promise<SiteverifyBody> {
     const params: Record<string, string> = { secret: this.#o.secret!, response: req.token, idempotency_key: idempotencyKey };
-    if (isIP(req.remoteIp) !== 0) params.remoteip = req.remoteIp;
     const r = await this.#http.request({ method: 'POST', path: this.#path, headers: { 'content-type': 'application/x-www-form-urlencoded' }, body: new URLSearchParams(params).toString(), timeoutCapMs: timeoutMs });
     if (r.status >= 500 || (r.status >= 300 && r.status < 400)) {
       await r.body?.cancel();

@@ -8,7 +8,7 @@ import type { BookingPhase, EventDetail } from './detail.ts';
 import type { LiveSale } from './live-sale.ts';
 import type { EligibilityGate } from './sale.ts';
 
-export type Primary = { type: 'link'; label: string; href: string } | { type: 'enter'; label: string } | { type: 'disabled'; label: string } | { type: 'countdown' } | { type: 'verify'; label: string };
+export type Primary = { type: 'link'; label: string; href: string } | { type: 'lobby'; label: string; href: string } | { type: 'enter'; label: string } | { type: 'disabled'; label: string } | { type: 'countdown' } | { type: 'verify'; label: string };
 
 export interface CtaModel {
   desc?: string;
@@ -88,7 +88,7 @@ export function bookingCta(i: {
     case 'notYet':
       return { desc: SAME_ORDER, alert: { iconOnlyBelowMd: true }, primary: { type: 'countdown' }, minW: 240 };
     case 'lobby':
-      return { desc: SAME_ORDER, alert: {}, primary: { type: 'link', label: '로비 입장', href: i.queueHref }, minW: 200 };
+      return { desc: SAME_ORDER, alert: {}, primary: { type: 'lobby', label: '로비 입장', href: i.queueHref }, minW: 200 };
     case 'fifo':
       return { desc: `예매는 ${data.openTimeText}에 열립니다`, alert: {}, primary: { type: 'disabled', label: '예매하기' }, minW: 200 };
     case 'queue':

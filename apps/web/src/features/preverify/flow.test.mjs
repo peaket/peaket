@@ -1,4 +1,4 @@
-// 공연 상세 사전 검증 흐름(SCR-002 ⑦, ADR-0211 결정 2·4). 가짜 시계·타이머·보이기·위젯·호출로 돌린다.
+// 공연 상세 사전 검증 흐름(SCR-002 ⑦, ADR-0211 결정 2·4). 가짜 시계·타이머·보이기·호출로 돌린다.
 // 2026-11-05 새 맥락 리뷰가 찾은 것(조용한 갱신 건너뜀·지터 사라짐·이미 줄 선 팬·저장 실패·갱신이 멈추지 않음)의 재현을 담는다.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
@@ -14,9 +14,9 @@ const ok = (now, ttl = 900_000) => ({ preverifyToken: `pv-${now}`, expiresAt: ne
 const apiError = (status, type, retryAfter = null) => Object.assign(new Error(type), { status, type, retryAfter, date: null });
 
 /**
- * 흐름에 가짜 시계·타이머·보이기·사람 확인·네트워크를 넣어 돌린다.
+ * 흐름에 가짜 시계·타이머·보이기·네트워크를 넣어 돌린다.
  * run(ms)가 가짜 시각을 옮기며 예약된 타이머를 차례로 풀고, states로 화면에 알린 값을 모은다.
- * o.human·o.post로 사람 확인과 제출 응답만 바꿔 끼운다.
+ * o.post로 제출 응답만 바꿔 끼운다.
  */
 function harness(o = {}) {
   let now = NOW;
@@ -29,7 +29,6 @@ function harness(o = {}) {
   const posts = [];
   const states = [];
   let personal = 0;
-  let humanCalls = 0;
   let loginChecks = 0;
   const flush = async () => {
     for (let i = 0; i < 20; i++) await new Promise((r) => setImmediate(r));
@@ -50,10 +49,7 @@ function harness(o = {}) {
       vis.add(cb);
       return () => vis.delete(cb);
     },
-    humanCheck: async (silent) => {
-      humanCalls += 1;
-      return o.human ? o.human(silent) : `hc-${silent ? 's' : 'v'}`;
-    },
+    ...(o.ensureConsent ? { ensureConsent: o.ensureConsent } : {}),
     ...(o.ensureLogin
       ? {
           ensureLogin: async () => {
@@ -82,9 +78,6 @@ function harness(o = {}) {
     last: () => states[states.length - 1],
     get personal() {
       return personal;
-    },
-    get humanCalls() {
-      return humanCalls;
     },
     get loginChecks() {
       return loginChecks;
@@ -115,33 +108,33 @@ function harness(o = {}) {
   };
 }
 
-test('SCR-002 [예매하기]: 사람 확인 → 사전 검증 → 저장 → 대기실. 본문에 사람 확인 토큰·기기·요약', async () => {
+test('SCR-002 [예매하기]: 사전 검증 → 저장 → 대기실. 사람 확인 도구를 띄우지 않아 본문에 그 토큰이 없다(ADR-0590)', async () => {
   const h = harness();
   h.f.enter();
   await h.flush();
   assert.deepEqual(h.navs, ['/queue/e1']);
-  assert.equal(h.posts[0].body.humanCheckToken, 'hc-v');
+  assert.deepEqual(Object.keys(h.posts[0].body).sort(), ['behaviorSummary', 'deviceId']);
   assert.equal(h.posts[0].body.deviceId, 'd1');
   assert.equal(h.posts[0].body.behaviorSummary.v, 1);
   assert.equal(JSON.parse(h.kv.getItem(KEY)).preverifyToken, `pv-${NOW}`);
   assert.equal(h.last().open, false);
 });
 
-test('SCR-002 비로그인·모름 세션은 사람 확인을 열지 않고 로그인으로 보낸다', async () => {
+test('SCR-002 비로그인·모름 세션은 사전 검증을 부르지 않고 로그인으로 보낸다', async () => {
   let signedIn = false;
   const h = harness({ ensureLogin: async () => (signedIn ? 'ok' : 'login') });
   h.f.enter();
   await h.flush();
   assert.deepEqual(h.navs, ['/login?next=%2Fevents%2Fe1']);
-  assert.deepEqual([h.humanCalls, h.posts.length, h.last().open], [0, 0, false], '로그인 전에는 사람 확인과 사전 검증을 부르지 않는다');
+  assert.deepEqual([h.posts.length, h.last().open], [0, false], '로그인 전에는 사전 검증을 부르지 않는다');
   signedIn = true;
   h.f.enter();
   await h.flush();
   assert.deepEqual(h.navs, ['/login?next=%2Fevents%2Fe1', '/queue/e1']);
-  assert.deepEqual([h.humanCalls, h.posts.length], [1, 1], '로그인한 뒤에만 사람 확인과 사전 검증을 부른다');
+  assert.equal(h.posts.length, 1, '로그인한 뒤에만 사전 검증을 부른다');
 });
 
-test('SCR-002 이미 줄을 섰으면(대기표·참가 토큰·진행 중 진입) 사람 확인 없이 대기실로 간다', async () => {
+test('SCR-002 이미 줄을 섰으면(대기표·참가 토큰·진행 중 진입) 사전 검증 없이 대기실로 간다', async () => {
   for (const rec of [{ ticket: { queueTicket: 'q', seq: 1, generation: 1, segment: 0 } }, { lobby: { lobbyToken: 'l' } }, { entry: { entryRequestId: 'r', token: 't' } }]) {
     const kv = memory();
     kv.setItem(KEY, JSON.stringify({ ...rec, savedAt: NOW }));
@@ -183,17 +176,13 @@ test('SCR-002 대화상자를 닫으면 진행 중 요청을 버리고 다시 �
   assert.equal(g.posts.length, 1);
 });
 
-test('SCR-002 저장하지 못하면 대기실로 가지 않고 안내한다, 위젯을 못 불러온 것과 사람 확인 실패를 나눈다, 본인확인 전 403은 개인 상태를 다시 읽는다', async () => {
+test('SCR-002 저장하지 못하면 대기실로 가지 않고 안내한다, 거절(403)은 실패다, 본인확인 전 403은 개인 상태를 다시 읽는다', async () => {
   const kv = { getItem: () => null, setItem: () => { throw new Error('quota'); }, removeItem: () => undefined };
   let h = harness({ kv });
   h.f.enter();
   await h.flush();
   assert.deepEqual([h.last().step, h.navs], ['storage', []]);
-  h = harness({ human: () => 'unavailable' });
-  h.f.check();
-  await h.flush();
-  assert.equal(h.last().step, 'unavailable');
-  h = harness({ human: () => null });
+  h = harness({ post: () => Promise.reject(apiError(403, 'human-check-failed')) });
   h.f.check();
   await h.flush();
   assert.equal(h.last().step, 'failed');
@@ -214,10 +203,9 @@ test('SCR-002 조용한 갱신: 만료 2분 전에 숨겨져 있었으면 다시
   await h.flush();
   assert.equal(h.posts.length, 2, '다시 보이면 갱신한다');
   assert.equal(h.posts[1].body.preverifyToken, first);
-  assert.equal(h.posts[1].body.humanCheckToken, 'hc-s', '보이지 않는 모드');
 });
 
-test('SCR-002 조용한 갱신의 일시 실패는 만료 전까지 늘려 가며 다시, 조작이 필요하면 멈춘다', async () => {
+test('SCR-002 조용한 갱신의 일시 실패는 만료 전까지 늘려 가며 다시, 거절이면 멈춘다', async () => {
   let fail = true;
   const h = harness({ post: (b, now) => (b.preverifyToken && fail ? Promise.reject(apiError(503, 'x')) : ok(now)) });
   h.f.check();
@@ -230,12 +218,46 @@ test('SCR-002 조용한 갱신의 일시 실패는 만료 전까지 늘려 가�
   fail = false;
   await h.run(30_000);
   assert.ok(JSON.parse(h.kv.getItem(KEY)).preverifyExpiresAt > NOW + 900_000, '갱신된 토큰');
-  const g = harness({ human: (silent) => (silent ? 'interactive' : 'hc-v') });
+  const g = harness({ post: (b, now) => (b.preverifyToken ? Promise.reject(apiError(403, 'human-check-failed')) : ok(now)) });
   g.f.check();
   await g.flush();
   await g.run(900_100);
-  assert.equal(g.posts.length, 1, '조작이 필요하면 갱신하지 않는다');
-  assert.equal(g.last().token, null, '만료 뒤 카드가 다시 사람 확인');
+  assert.equal(g.posts.length, 2, '거절당한 갱신은 다시 보내지 않는다');
+  assert.equal(g.last().token, null, '만료 뒤 카드가 다시 [확인하기]');
+});
+
+test('SCR-002 먼저 받을 동의(일반 팬미팅의 연계정보, ADR-0550): 동의해야 사전 검증과 대기실로 가고, 거부하면 멈추며, 유효한 토큰이 있어도 묻는다', async () => {
+  let answer = false;
+  let asked = 0;
+  const h = harness({ ensureConsent: async () => ((asked += 1), answer) });
+  h.f.check();
+  await h.flush();
+  assert.deepEqual([asked, h.posts.length], [0, 1], '오픈 전 [확인하기]에서는 묻지 않는다');
+  h.f.enter();
+  await h.flush();
+  assert.deepEqual([asked, h.navs, h.last().open, h.last().step], [1, [], false, 'idle'], '거부하면 유효한 토큰이 있어도 대기실로 가지 않는다');
+  answer = true;
+  h.f.enter();
+  await h.flush();
+  assert.deepEqual([asked, h.navs, h.posts.length], [2, ['/queue/e1'], 1]);
+  h.f.enter();
+  await h.flush();
+  assert.equal(asked, 2, '한 번 확인한 동의는 이 화면에서 다시 묻지 않는다');
+});
+
+test('SCR-002 동의 기록을 읽거나 남기지 못하면 실패를 보이고, [다시 시도]는 동의부터 다시 확인한다(동의 없이 보내지 않는다)', async () => {
+  let broken = true;
+  const h = harness({ ensureConsent: async () => { if (broken) throw new Error('down'); return true; } });
+  h.f.enter();
+  await h.flush();
+  assert.deepEqual([h.last().step, h.last().open, h.posts.length], ['failed', true, 0]);
+  h.f.retry();
+  await h.flush();
+  assert.equal(h.posts.length, 0);
+  broken = false;
+  h.f.retry();
+  await h.flush();
+  assert.deepEqual([h.posts.length, h.navs], [1, ['/queue/e1']]);
 });
 
 test('SCR-002 대기실이 키를 지웠거나(입장) 이미 줄을 섰으면 갱신으로 키를 되살리지 않는다', async () => {

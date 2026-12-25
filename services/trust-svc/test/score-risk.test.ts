@@ -469,10 +469,27 @@ describe('B-T11 추가 검증 제출', () => {
     expect(w.human.calls.map((c) => c.action)).toEqual(['verify', 'lobby', 'preverify']);
   });
 
-  test('[ASVS v5.0.0-2.4.1] 사람확인토큰이없는사전검증은실패로세어CHALLENGE쪽으로간다', async () => {
+  test.each(['PREVERIFY', 'LOBBY_ENTRY'] as const)('B-T29②_사람확인토큰이없는%s는_원래없는값이라다른신호로만판정한다', async (context) => {
     const w = world();
-    const r = await w.score.run(request({ humanCheckToken: '' }));
-    expect(r).toEqual({ verdict: 'CHALLENGE', reason: 'HUMAN_CHECK', degraded: false });
+    expect(await w.score.run(request({ context, humanCheckToken: '' }))).toEqual({ verdict: 'ALLOW', degraded: false });
     expect(w.human.calls).toHaveLength(0);
+    expect(w.signals.seen).toContain('missing:HumanCheck:absent');
+    w.features.blockDevice(DEVICE_REF);
+    expect(await w.score.run(request({ context, humanCheckToken: '' }))).toEqual({ verdict: 'CHALLENGE', reason: 'DEVICE_HISTORY', degraded: false });
+  });
+
+  test('B-T29③_토큰없는판정의계정도기기집합에넣고_토큰이있는데실패하거나보류면넣지않는다', async () => {
+    const accountsOf = (w: ReturnType<typeof world>) => w.features.accountCount(DEVICE_REF, w.clock.now());
+    const absent = world();
+    await absent.score.run(request({ humanCheckToken: '' }));
+    await absent.flush();
+    expect(accountsOf(absent)).toBe(1);
+    for (const result of ['FAILED', 'PENDING'] as const) {
+      const w = world();
+      w.human.set(result);
+      await w.score.run(request());
+      await w.flush();
+      expect(accountsOf(w)).toBe(0);
+    }
   });
 });

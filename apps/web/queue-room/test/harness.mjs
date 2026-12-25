@@ -160,9 +160,8 @@ export function createWorld() {
 /**
  * 탭 하나. multi면 실제 탭 조정(src/live/tabs.ts)을 가짜 잠금·채널로 돌린다(없으면 한 탭).
  * schedule: 공연 공개 요약의 일정({openAtMs, lobbyOpensAtMs}) 또는 null(실패)을 돌려주는 값·함수. 기본은 이미 오픈했고 로비가 없는 회차
- * hc: 사람 확인 토큰을 돌려주는 함수(부른 횟수를 받는다). null이면 위젯 실패
  */
-export function openTab(world, { handler, hidden = false, online = () => true, rec, schedule, hc, multi = false } = {}) {
+export function openTab(world, { handler, hidden = false, online = () => true, rec, schedule, multi = false } = {}) {
   let isHidden = typeof hidden === 'function' ? null : hidden;
   const hiddenNow = () => (typeof hidden === 'function' && isHidden === null ? hidden() : isHidden);
   const wakers = new Set();
@@ -174,7 +173,6 @@ export function openTab(world, { handler, hidden = false, online = () => true, r
   const views = [];
   const navs = [];
   const preloads = [];
-  let hcCalls = 0;
   let refreshes = 0;
   const call = (c) => {
     calls.push(c);
@@ -228,10 +226,6 @@ export function openTab(world, { handler, hidden = false, online = () => true, r
       const s = typeof schedule === 'function' ? schedule(world.now) : schedule;
       return s === undefined ? { openAtMs: START - 60_000, lobbyOpensAtMs: null } : s;
     },
-    humanCheck: async () => {
-      hcCalls++;
-      return hc ? hc(hcCalls) : `hc-${hcCalls}`;
-    },
     ...(tabs ? { tabs } : {}),
   };
   const t = {
@@ -250,9 +244,6 @@ export function openTab(world, { handler, hidden = false, online = () => true, r
     },
     get refreshes() {
       return refreshes;
-    },
-    get hcCalls() {
-      return hcCalls;
     },
     start() {
       t.ctl = startQueue(env, (v) => views.push(v));

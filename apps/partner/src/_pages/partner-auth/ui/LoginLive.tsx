@@ -3,7 +3,7 @@
 // 1단계(이메일·비밀번호)가 통과하면 서버가 준 loginStep으로 2단계(TOTP)를 부르고,
 // 2단계가 DONE이면 gw-partner가 내린 세션 쿠키를 브라우저가 받은 뒤 파트너 홈(/events)으로 간다. 유휴 시계도 이때 다시 센다(ADR-0505 결정 4).
 // 실패는 model/login-live.ts가 계약의 오류 이름만으로 기존 디자인 상태(실패·반복 실패·시간 잠금·보호 잠금)에 모은다.
-// 사람 확인은 서버가 요구할 때만 창을 띄우고, 받은 토큰은 다음 1단계 요청에 한 번만 싣는다(ADR-0519 결정 4, auth-controls §2.3).
+// 사람 확인은 서버가 요구하고 이용자가 국외 이전에 동의한 뒤에만 창을 띄우고(ADR-0590), 받은 토큰은 다음 1단계 요청에 한 번만 싣는다(ADR-0519 결정 4, auth-controls §2.3).
 // 목업 값을 쓰지 않는다: 이메일은 사용자가 넣고, 비밀번호·코드는 이 부품의 상태에만 둔다(성공하면 지운다).
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
@@ -54,6 +54,8 @@ export function LoginLive({ next }: { next?: string | null }) {
   const [localError, setLocalError] = useState<string | null>(null);
   /** 사람 확인이 필요 없으면 null이고, 창도 외부 스크립트도 싣지 않는다 */
   const [humanCheck, setHumanCheck] = useState<HumanCheckRound | null>(null);
+  /** 사람 확인 도구의 국외 이전 동의. 화면을 새로 열면 다시 묻는다(ADR-0590) */
+  const [hasAgreedHumanCheck, setHasAgreedHumanCheck] = useState(false);
   // 같은 틱에 두 번 눌러도 요청이 둘 나가지 않게 state와 별개로 잠근다
   const inFlight = useRef(false);
 
@@ -267,6 +269,8 @@ export function LoginLive({ next }: { next?: string | null }) {
             {humanCheck ? (
               <HumanCheck
                 key={humanCheck.round}
+                agreed={hasAgreedHumanCheck}
+                onAgree={() => setHasAgreedHumanCheck(true)}
                 trouble={humanCheck.trouble}
                 onToken={onHumanCheckToken}
                 onTrouble={(trouble) => setHumanCheck((now) => now && { ...now, token: null, trouble })}

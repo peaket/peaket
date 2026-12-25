@@ -294,25 +294,24 @@ test('LOCAL-SHARE ① 카카오 공개 JS 키를 .env.social.local에서만 읽�
   assert.match(dockerfile, /NEXT_PUBLIC_KAKAO_JS_KEY=\$NEXT_PUBLIC_KAKAO_JS_KEY/, 'Dockerfile ENV에 카카오 공개 키가 전달되지 않는다');
 });
 
-test('Turnstile 로컬 테스트: web·queue-room에 Cloudflare 테스트 sitekey를 굽고, queue-room CSP가 Turnstile 스크립트·프레임을 허용한다', () => {
+test('Turnstile 로컬 테스트: web에만 Cloudflare 테스트 sitekey를 굽고, queue-room은 도구를 싣지 않아 CSP도 그 출처를 열지 않는다(ADR-0590)', () => {
   assert.equal(DEMO_TURNSTILE_TEST_SITEKEY, '1x00000000000000000000AA', 'Cloudflare 문서의 항상 통과하는 테스트 sitekey');
   const empty = mkdtempSync(join(tmpdir(), 'peaket-turnstile-'));
   const web = localBuildArgs('web', { env: {}, root: empty });
   assert.equal(web.NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY, DEMO_TURNSTILE_TEST_SITEKEY, 'web 빌드에 Turnstile 테스트 sitekey가 없다');
-  assert.equal(web.VITE_PEAKET_TURNSTILE_SITEKEY, undefined, 'web 빌드에 queue-room용 VITE 값이 섞였다');
-  assert.deepEqual(localBuildArgs('queue-room', { env: {}, root: empty }), { VITE_PEAKET_TURNSTILE_SITEKEY: DEMO_TURNSTILE_TEST_SITEKEY }, 'queue-room 빌드에 Turnstile 테스트 sitekey가 없다');
+  assert.deepEqual(localBuildArgs('queue-room', { env: {}, root: empty }), {}, 'queue-room은 사람 확인 도구를 싣지 않는다');
   assert.deepEqual(localBuildArgs('identity-svc', { env: {}, root: empty }), {}, 'Turnstile 테스트 값이 다른 워크로드 빌드로 새면 안 된다');
 
   const webDockerfile = readFileSync(join(REPO, 'apps/web/Dockerfile'), 'utf8');
   assert.match(webDockerfile, /^ARG NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY$/m, 'web Dockerfile에 NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY ARG가 없다');
   assert.match(webDockerfile, /NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY=\$NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY/, 'web Dockerfile ENV에 Turnstile sitekey가 달리지 않는다');
   const queueDockerfile = readFileSync(join(REPO, 'apps/web/queue-room/Dockerfile'), 'utf8');
-  assert.match(queueDockerfile, /^ARG VITE_PEAKET_TURNSTILE_SITEKEY$/m, 'queue-room Dockerfile에 VITE_PEAKET_TURNSTILE_SITEKEY ARG가 없다');
-  assert.match(queueDockerfile, /ENV VITE_PEAKET_TURNSTILE_SITEKEY=\$VITE_PEAKET_TURNSTILE_SITEKEY/m, 'queue-room Dockerfile ENV에 Turnstile sitekey가 달리지 않는다');
+  assert.doesNotMatch(queueDockerfile, /TURNSTILE/, 'queue-room 이미지에 사이트 키가 남았다');
 
   const nginx = readFileSync(join(REPO, 'deploy/local/demo/nginx/queue-room.conf'), 'utf8');
-  assert.match(nginx, /script-src 'self' https:\/\/challenges\.cloudflare\.com;/, 'queue-room nginx CSP가 Turnstile 스크립트 출처를 허용하지 않는다');
-  assert.match(nginx, /frame-src https:\/\/challenges\.cloudflare\.com;/, 'queue-room nginx CSP가 Turnstile 프레임 출처를 허용하지 않는다');
+  assert.doesNotMatch(nginx, /challenges\.cloudflare\.com/, 'queue-room nginx CSP가 쓰지 않는 외부 출처를 연다');
+  assert.match(nginx, /script-src 'self';/);
+  assert.match(nginx, /frame-src 'none';/);
 });
 
 /**

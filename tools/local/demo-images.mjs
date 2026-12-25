@@ -245,13 +245,12 @@ export const DEMO_TURNSTILE_TEST_SITEKEY = '1x00000000000000000000AA';
 
 /**
  * 로컬 웹·기기실 이미지에만 붙이는 빌드 인자. web은 카카오 공개 키(있으면)와 Turnstile 테스트 sitekey,
- * queue-room은 Turnstile 테스트 sitekey를 받는다(다른 워크로드에는 아무것도 붙이지 않는다).
+ * 다른 워크로드에는 아무것도 붙이지 않는다(queue-room은 사람 확인 도구를 싣지 않는다, ADR-0590).
  * @param {string} workload
  * @param {{ env?: Record<string, string | undefined>, root?: string }} [o]
  */
 export function localBuildArgs(workload, o = {}) {
   if (workload === 'web') return { ...localWebBuildArgs(o), NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY: DEMO_TURNSTILE_TEST_SITEKEY };
-  if (workload === 'queue-room') return { VITE_PEAKET_TURNSTILE_SITEKEY: DEMO_TURNSTILE_TEST_SITEKEY };
   return {};
 }
 

@@ -40,10 +40,13 @@ const firstStep = async (s, i = -1) => {
   assert.match(deviceId, /^[A-Za-z0-9_-]{22}$/);
   return rest;
 };
-async function login(s, { email = EMAIL, password = PASSWORD } = {}) {
+const AGREE = '동의하고 사람 확인하기';
+/** 1단계를 보낸다. 사람 확인의 동의를 처음 물으면 동의한다(동의 자체는 AS-08 ⑨가 본다) */
+async function login(s, { email = EMAIL, password = PASSWORD, agree = true } = {}) {
   await fill(s, '업무용 이메일', email);
   await fill(s, '비밀번호', password);
   await press(s, '다음');
+  if (agree) for (const b of buttons(s, AGREE)) await s.click(b);
 }
 
 /* ---------- AS-07 해제 링크 다시 받기 ---------- */
@@ -289,6 +292,23 @@ async function explains(s) {
   await s.until(() => /사람 확인/.test(alertsShown(s)) && buttons(s, AGAIN).length === 1, '사람 확인 실패의 까닭과 다시 하기');
   await blockedUntilChecked(s);
 }
+
+test('AS-08 ⑨ ADR-0590 동의하기 전에는 창도 외부 스크립트도 싣지 않고, 동의하지 않을 때의 길을 알린다. 동의하면 이 화면에서는 다시 묻지 않는다', async (t) => {
+  const s = await openLogin(t, { answer: HUMAN_REQUIRED });
+  await login(s, { agree: false });
+  await says(s, AGREE);
+  assert.deepEqual(s.scripts, []);
+  assert.match(s.shownText(), /Cloudflare/);
+  assert.match(s.shownText(), /재초대를 요청하면/);
+  await blockedUntilChecked(s);
+  await press(s, AGREE);
+  const widget = await widgetAppears(s);
+  await widget.tell('callback', 'token-agreed');
+  await press(s, '다음');
+  assert.equal((await firstStep(s)).humanCheckToken, 'token-agreed');
+  await s.until(() => widget.made.length === 2, '실패 뒤 새 창(동의를 다시 묻지 않는다)');
+  assert.equal(buttons(s, AGREE).length, 0);
+});
 
 test('AS-09 ① 스크립트를 싣지 못하면 까닭과 다시 하기를 보이고, 다시 하면 새로 실어 이어진다', async (t) => {
   const s = await openLogin(t, { answer: HUMAN_REQUIRED });

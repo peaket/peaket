@@ -84,7 +84,8 @@ export interface CaseRequestPublisher {
 }
 
 /** 지표(docs/features/bot-defense.md §15): queue_verification_submissions_total{result}·queue_verification_appeals_total{result} */
-export type SubmissionResult = 'passed' | 'challenge_failed' | 'reverify_required' | 'person_mismatch' | 'unavailable' | 'rate_limited';
+/** passed_without_human_check: 사람 확인 도구의 동의를 거부하고 본인확인 재통과만으로 통과했다(ADR-0590) */
+export type SubmissionResult = 'passed' | 'passed_without_human_check' | 'challenge_failed' | 'reverify_required' | 'person_mismatch' | 'unavailable' | 'rate_limited';
 export type AppealResult = 'accepted' | 'duplicate' | 'publish_failed';
 export interface VerificationSignals {
   submission(result: SubmissionResult): void;

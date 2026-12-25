@@ -63,11 +63,19 @@ describe('낮음12 전원 ALLOW를 막는 검사', () => {
   test('재검토5_가중치합이부동소수점오차로만기준값보다작으면읽는다', () => {
     const near = parse();
     for (const k of Object.keys(near.intensities.BASE.ON.weights)) near.intensities.BASE.ON.weights[k] = 0;
-    near.intensities.BASE.ON.weights.HumanCheck = 0.7;
+    near.intensities.BASE.ON.weights.NetworkScore = 0.7;
     near.intensities.BASE.ON.weights.DeviceTrust = 0.1;
     near.intensities.BASE.ON.threshold = 0.8;
     expect(0.7 + 0.1).toBeLessThan(0.8);
     expect(() => parseRuleSet(JSON.stringify(near))).not.toThrow();
+  });
+
+  test('B-T29①_사람확인가중치가있어야만기준에닿는판은읽지않는다_로비와사전검증에는토큰이없다', () => {
+    const leaning = parse();
+    for (const k of Object.keys(leaning.intensities.BASE.ON.weights)) leaning.intensities.BASE.ON.weights[k] = 0.1;
+    leaning.intensities.BASE.ON.weights.HumanCheck = 1;
+    leaning.intensities.BASE.ON.threshold = 1;
+    expect(() => parseRuleSet(JSON.stringify(leaning))).toThrow('intensities.BASE.ON');
   });
 
   test('낮음12_가중치합이기준값보다작으면읽지않는다', () => {

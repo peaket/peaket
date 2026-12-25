@@ -155,7 +155,7 @@ export function createQueueMock({ now, state, schedule = () => null }) {
       if (kind === 'pre-verifications' && req.method === 'POST') {
         void io.readJson(req).then((b) => {
           const keys = b && typeof b === 'object' ? Object.keys(b) : [];
-          // humanCheckToken은 계약에서 선택이다(없으면 위험 판정이 높게 본다)
+          // humanCheckToken은 계약에서 선택이다(지금 화면은 싣지 않는다, ADR-0590)
           if (!b || typeof b !== 'object' || (b.humanCheckToken !== undefined && typeof b.humanCheckToken !== 'string') || keys.some((k) => !['humanCheckToken', 'deviceId', 'preverifyToken', 'behaviorSummary'].includes(k))) return io.badRequest();
           const s = b.behaviorSummary;
           if (s !== undefined && (typeof s !== 'object' || s === null || s.v !== 1 || !Number.isInteger(s.windowMs) || s.windowMs < 0 || s.windowMs > 3_600_000)) return io.badRequest();
@@ -180,7 +180,7 @@ export function createQueueMock({ now, state, schedule = () => null }) {
       if (kind === 'lobby-participants' && req.method === 'POST') {
         void io.readJson(req).then((b) => {
           const keys = b && typeof b === 'object' ? Object.keys(b) : [];
-          if (!b || typeof b.humanCheckToken !== 'string' || b.humanCheckToken.length === 0 || keys.some((k) => !['humanCheckToken', 'deviceId'].includes(k))) return io.badRequest();
+          if (!b || (b.humanCheckToken !== undefined && typeof b.humanCheckToken !== 'string') || keys.some((k) => !['humanCheckToken', 'deviceId'].includes(k))) return io.badRequest();
           if (!sched || sched.lobbyOpensAtMs === null || now() < sched.lobbyOpensAtMs) return problem(409, 'queue-not-open', '아직 로비가 열리지 않았습니다');
           if (now() >= sched.openAtMs) return lobbyClosed();
           const mode = state.queueLobby;
@@ -189,8 +189,8 @@ export function createQueueMock({ now, state, schedule = () => null }) {
           if (mode === 'sale-eligibility') return problem(403, 'sale-eligibility-required', '이 판매 단계의 예매 대상이 아닙니다');
           if (mode === 'human-fail') return problem(428, 'human-check-required', '사람 확인을 마친 뒤 다시 시도해 주세요');
           // 혼잡·장애는 사람 확인 토큰마다 한 번만(다시 보내면 지나간다)
-          if ((mode === 'busy' || mode === 'down') && !e.once.has(`lobby:${b.humanCheckToken}`)) {
-            e.once.add(`lobby:${b.humanCheckToken}`);
+          if ((mode === 'busy' || mode === 'down') && !e.once.has(`lobby:${b.humanCheckToken ?? b.deviceId}`)) {
+            e.once.add(`lobby:${b.humanCheckToken ?? b.deviceId}`);
             return mode === 'busy'
               ? problem(429, 'server-busy', '요청이 많아 잠시 기다려야 합니다', { 'retry-after': '2' })
               : problem(503, 'dependency-unavailable', '잠시 후 다시 시도해 주세요', { 'retry-after': '1' });
@@ -410,12 +410,13 @@ export function createQueueMock({ now, state, schedule = () => null }) {
           const keys = b && typeof b === 'object' ? Object.keys(b) : [];
           const hasToken = typeof b?.challengeToken === 'string' && b.challengeToken.length > 0;
           const hasAppeal = typeof b?.appeal === 'string';
-          // 본문 형식(openapi QueueVerificationSubmitRequest): 둘 가운데 정확히 하나, 정하지 않은 칸 없음, deviceId 모양, 이의 1,000자(NFC grapheme)
+          // 본문 형식(openapi QueueVerificationSubmitRequest): 셋 가운데 정확히 하나, 정하지 않은 칸 없음, deviceId 모양, 이의 1,000자(NFC grapheme)
           if (
             !b ||
             typeof b !== 'object' ||
-            keys.some((k) => !['challengeToken', 'appeal', 'deviceId'].includes(k)) ||
-            hasToken === hasAppeal ||
+            keys.some((k) => !['challengeToken', 'humanCheckDeclined', 'appeal', 'deviceId'].includes(k)) ||
+            [hasToken, b.humanCheckDeclined === true, hasAppeal].filter(Boolean).length !== 1 ||
+            (b.humanCheckDeclined !== undefined && b.humanCheckDeclined !== true) ||
             (b.challengeToken !== undefined && !hasToken) ||
             (b.deviceId !== undefined && !(typeof b.deviceId === 'string' && DEVICE_ID.test(b.deviceId))) ||
             (hasAppeal && (graphemes(b.appeal) > 1000 || APPEAL_FORBIDDEN.test(b.appeal)))
@@ -448,7 +449,7 @@ export function createQueueMock({ now, state, schedule = () => null }) {
               ? problem(429, 'verification-submit-limited', '확인을 너무 많이 시도했습니다. 잠시 뒤 다시 시도해 주세요', { 'retry-after': '5' })
               : problem(503, 'dependency-unavailable', '잠시 후 다시 시도해 주세요', { 'retry-after': '2' });
           }
-          if (mode === 'challenge-failed') return send(200, { result: 'CHALLENGE_FAILED' });
+          if (mode === 'challenge-failed' && hasToken) return send(200, { result: 'CHALLENGE_FAILED' });
           if (mode === 'reverify') return send(200, { result: 'REVERIFY_REQUIRED' });
           if (mode === 'mismatch') return send(200, { result: 'PERSON_MISMATCH' });
           // 첫 제출은 재통과 전으로 본다(화면이 토큰을 받자마자 보내 본 것)

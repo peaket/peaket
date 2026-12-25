@@ -393,7 +393,7 @@ function startLive(eventId: string): void {
     }
   });
   void schedule();
-  // 저전력은 다시 그리지 않고 몸체 class만 바꾼다(다시 그리면 사람 확인 위젯 자리가 사라진다)
+  // 저전력은 다시 그리지 않고 몸체 class만 바꾼다(다시 그리면 입력 중인 초점이 사라진다)
   watchBattery(() => document.body.classList.toggle('q-still', still));
   // 다른 탭(소비자 웹·대기실)의 로그아웃: 상태 기계를 멈추고 이 탭의 저장물도 지운 뒤 로그인 화면으로(§5.14.4 4번)
   try {

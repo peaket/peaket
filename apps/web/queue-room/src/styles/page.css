@@ -14,7 +14,7 @@
   .q-skip:focus { position: fixed; left: 8px; top: 8px; z-index: 1000; width: auto; height: auto; margin: 0; padding: 8px 12px; overflow: visible; clip: auto; white-space: nowrap; border-radius: var(--r-md); background: var(--surface); color: var(--link); box-shadow: var(--shadow-md); }
 
 
-  /* 움직임: 스피너 회전, 진행 표시(사람 확인 중) */
+  /* 움직임: 스피너 회전, 진행 표시(참가 확인 중) */
   .spinner { animation: q-spin .8s linear infinite; }
   .progress.indet > span { animation: q-indet 1.4s ease-in-out infinite; }
 

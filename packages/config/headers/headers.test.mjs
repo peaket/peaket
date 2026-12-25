@@ -96,9 +96,11 @@ test('배포 응답 헤더 정책에 고정 문자열로 드는 A′·C·D의 CS
 
 test("[ASVS v5.0.0-3.4.3] 정본 글 상자의 '+' 줄(사람 확인·본인확인·파트너·관제 Trusted Types 보고)이 변형으로 있다", () => {
   const plus = Object.values(canon).flatMap((c) => c.plus).join('\n');
-  assert.match(plus, /사람 확인을 싣는 화면\(공연 상세\): script-src와 frame-src에 https:\/\/challenges\.cloudflare\.com/);
-  assert.match(asWritten('A', ['humanCheck']), /script-src 'self' \{h\} https:\/\/challenges\.cloudflare\.com;.*frame-src https:\/\/challenges\.cloudflare\.com;/);
-  assert.doesNotMatch(asWritten('A', ['humanCheck']), /frame-src 'none'/);
+  assert.match(plus, /사람 확인을 싣는 화면\(추가 검증 SCR-009\): script-src와 frame-src에 https:\/\/challenges\.cloudflare\.com/);
+  assert.match(asWritten('B', ['humanCheck']), /script-src 'nonce-\{n\}' 'strict-dynamic' https:\/\/challenges\.cloudflare\.com;.*frame-src https:\/\/challenges\.cloudflare\.com;/);
+  assert.doesNotMatch(asWritten('B', ['humanCheck']), /frame-src 'none'/);
+  // 대기실과 공연 상세는 도구를 싣지 않는다(ADR-0590)
+  assert.doesNotMatch(staticAppHeaders('queue-room', { origins: IDENTITY })['Content-Security-Policy'], /cloudflare/);
   assert.match(plus, /본인확인을 여는 화면.*form-action에 본인확인기관 출처/);
   assert.match(asWritten('B', ['identityForm']), /form-action 'self' \{본인확인기관 출처\(연동 계약 때 확정\)\};/);
   // 장소 지도(카카오 SDK·타일, 대체 오픈스트리트맵)와 카카오톡 공유(공연 상세, ADR-0461·0476)

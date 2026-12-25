@@ -1,6 +1,7 @@
 // SCR-009 추가 검증 흐름(d5 §5.9 상태 표·'제출 차례와 되살리기', docs/frontend.md §4.2.1 8·9번, ADR-0259 결정 1~4).
 // 화면 틀(React)과 떼어 시계·타이머·보이기·위젯·호출·저장소·이동을 주입받는다(시험은 가짜로 바꾼다).
 // - 들어오면(새로고침 포함) 상태 읽기 GET …/verification으로 사유 범주·이의 접수·결과를 되살리고, 추가 검증 중이면 몇 초 [가정] 간격으로 다시 묻는다
+// - 사람 확인 도구는 이용자가 국외 이전에 동의한 뒤에만 띄운다(ADR-0590). 동의하지 않으면 도구 없이 ③ 본인확인만으로 {humanCheckDeclined, deviceId}를 보낸다
 // - 제출 차례: ② 사람 확인 토큰을 받아 두고 → ③ 본인확인(REVERIFY)을 마친 뒤 → {challengeToken, deviceId}를 보낸다.
 //   토큰을 받은 지 240초 [가정]가 넘었으면 보내기 전에 위젯을 다시 돌린다(토큰 수명 300초). 이의는 {appeal}만 따로 보낸다
 // - 통과 뒤 이동은 고정 경로다(주소의 바깥 값을 쓰지 않는다, ASVS 3.7.2): 차례 전이면 대기실(SCR-008), 지났으면 입장 확정 → 좌석(SCR-010)
@@ -23,8 +24,8 @@ export const AUTO_RETRY_MAX = 3;
 const GRACE_MS = 15 * 60_000;
 
 export type Phase = 'loading' | 'load-failed' | 'verifying' | 'passed' | 'accepted' | 'rejected' | 'leaving';
-/** ② 사람 확인: idle(아직) · checking(위젯 도는 중) · ready(토큰 있음) · failed(실패·서버가 CHALLENGE_FAILED) · unavailable(위젯을 못 불러옴) */
-export type ChallengeStep = 'idle' | 'checking' | 'ready' | 'failed' | 'unavailable';
+/** ② 사람 확인: idle(아직) · consent(동의를 기다림) · declined(동의하지 않음, 본인확인만 한다) · checking(위젯 도는 중) · ready(토큰 있음) · failed(실패·서버가 CHALLENGE_FAILED) · unavailable(위젯을 못 불러옴) */
+export type ChallengeStep = 'idle' | 'consent' | 'declined' | 'checking' | 'ready' | 'failed' | 'unavailable';
 /**
  * 제출: sending · retry(503·연결, 새 토큰으로 자동 다시) · limited(429, 자동 다시) · stalled(자동 다시 보내기를 다 써서 [다시 시도]를 기다림)
  * · reverify(서버가 REVERIFY_REQUIRED) · mismatch(PERSON_MISMATCH)
@@ -38,6 +39,8 @@ export interface VerifyView {
   /** 사유 범주 글(표에 없는 값이면 null) */
   reason: string | null;
   challenge: ChallengeStep;
+  /** 동의를 남기지 못했다(동의 단계에서만). 남기지 못하면 도구를 띄우지 않는다 */
+  consentFailed?: boolean;
   /** ③ 본인확인을 이 화면에서 마쳤다(서버가 REVERIFY_REQUIRED·PERSON_MISMATCH로 답하면 다시 false) */
   reverified: boolean;
   /** reverify: 이 탭에서 본인확인을 마쳤는데도 서버가 재통과를 찾지 못했다(안내를 보인다). 처음 제출의 REVERIFY_REQUIRED는 ③으로만 보낸다 */
@@ -80,6 +83,8 @@ export interface VerifyDeps {
   onVisible(cb: () => void): () => void;
   /** ② 위젯(action verify)을 돌려 토큰을 받는다. 실패면 null, 위젯을 못 불러왔으면 'unavailable' */
   humanCheck(signal: AbortSignal): Promise<string | null | 'unavailable'>;
+  /** 도구를 띄우기 전의 동의를 서버에 남긴다(PUT /v1/identity/human-check-consent). 남겼으면 참 */
+  recordConsent(): Promise<boolean>;
   /** GET …/verification의 200 본문. 실패는 던진다(401은 토큰 갱신 한 번 뒤) */
   read(signal: AbortSignal): Promise<unknown>;
   /** POST …/verification. 200·202 응답. 실패는 던진다 */
@@ -102,6 +107,10 @@ export interface VerifyDeps {
 }
 
 export interface VerifyFlow {
+  /** 사람 확인 도구의 국외 이전에 동의했다: 동의를 남긴 뒤 도구를 띄운다 */
+  agree(): void;
+  /** 동의하지 않는다: 도구 없이 ③ 본인확인만으로 보낸다(도구가 실패했거나 뜨지 않을 때도 고를 수 있다) */
+  decline(): void;
   /** ③ 본인확인을 마쳤다(기관 창 결과 success). 토큰이 있으면 보낸다 */
   reverified(): void;
   /** ② 실패 뒤 [다시 시도] */
@@ -214,6 +223,8 @@ export function createVerifyFlow(d: VerifyDeps): VerifyFlow {
   let disposed = false;
   let token: { value: string; at: number } | null = null;
   let challengeRun: AbortController | null = null;
+  /** 도구를 띄워도 되는가. 화면을 열 때마다 새로 묻는다 */
+  let answer: 'none' | 'saving' | 'agreed' | 'declined' = 'none';
   let sending = false;
   let submitTimer: unknown = null;
   let appealTimer: unknown = null;
@@ -243,6 +254,8 @@ export function createVerifyFlow(d: VerifyDeps): VerifyFlow {
   const clear = (t: unknown) => {
     if (t !== null) d.clearTimer(t);
   };
+  /** 다시 보내기를 기다리는 동안의 ② 모양: 동의하지 않은 사람은 그대로, 나머지는 도구를 새로 돌린다 */
+  const notStarted = (): ChallengeStep => (answer === 'declined' ? 'declined' : 'idle');
   const active = () => !disposed && v.phase === 'verifying';
 
   /** 하한(Retry-After)이 있으면 하한 × (1 + U(0, 0.2)), 없으면 전체 지터 0 ~ min(2초 × 2^(실패 수 − 1), 8초) */
@@ -371,6 +384,7 @@ export function createVerifyFlow(d: VerifyDeps): VerifyFlow {
 
   // ── ② 사람 확인 ──
   async function runChallenge(): Promise<void> {
+    if (answer !== 'agreed') return set({ challenge: answer === 'declined' ? 'declined' : 'consent' });
     challengeRun?.abort();
     const ac = new AbortController();
     challengeRun = ac;
@@ -395,6 +409,7 @@ export function createVerifyFlow(d: VerifyDeps): VerifyFlow {
     // 이 탭의 본인확인 기억에 기대지 않는다: 서버가 재통과를 찾지 못했다고 답한 뒤에만 ③을 기다린다
     if (!active() || sending || submitTimer !== null || v.submit === 'stalled') return;
     if (mustReverify && !v.reverified) return;
+    if (answer === 'declined') return void send({ humanCheckDeclined: true });
     if (!token) {
       if (v.challenge === 'idle') void runChallenge();
       return;
@@ -405,16 +420,16 @@ export function createVerifyFlow(d: VerifyDeps): VerifyFlow {
       void runChallenge();
       return;
     }
-    void send(token.value);
+    void send({ challengeToken: token.value });
   }
 
-  async function send(challengeToken: string): Promise<void> {
+  async function send(proof: { challengeToken: string } | { humanCheckDeclined: true }): Promise<void> {
     sending = true;
     set({ submit: 'sending' });
     const id = d.deviceId();
     let res: { status: number; body: unknown };
     try {
-      res = await d.submit({ challengeToken, ...(id ? { deviceId: id } : {}) }, all.signal);
+      res = await d.submit({ ...proof, ...(id ? { deviceId: id } : {}) }, all.signal);
     } catch (err) {
       sending = false;
       if (!active()) return;
@@ -424,11 +439,11 @@ export function createVerifyFlow(d: VerifyDeps): VerifyFlow {
       if (r.kind === 'retry') {
         // 503·연결 끊김: 서버가 토큰을 Turnstile에 이미 냈을 수 있다. 쓴 토큰은 버리고, 다시 보낼 때 위젯을 다시 돌린다
         token = null;
-        if (autoRetried >= autoMax) return set({ submit: 'stalled', challenge: 'idle' });
+        if (autoRetried >= autoMax) return set({ submit: 'stalled', challenge: notStarted() });
         autoRetried++;
       }
       if (r.kind === 'retry' || r.kind === 'limited') {
-        set({ submit: r.kind, retryAt: d.now() + r.delayMs, ...(r.kind === 'retry' ? { challenge: 'idle' as const } : {}) });
+        set({ submit: r.kind, retryAt: d.now() + r.delayMs, ...(r.kind === 'retry' ? { challenge: notStarted() } : {}) });
         submitTimer = d.setTimer(() => {
           submitTimer = null;
           if (!active()) return;
@@ -557,6 +572,30 @@ export function createVerifyFlow(d: VerifyDeps): VerifyFlow {
   void load();
 
   return {
+    agree() {
+      // 두 번 눌러도 한 번만 남긴다
+      if (!active() || v.challenge !== 'consent' || answer !== 'none') return;
+      answer = 'saving';
+      void d.recordConsent().then((saved) => {
+        if (!active() || answer === 'declined') return;
+        if (!saved) {
+          answer = 'none';
+          return set({ consentFailed: true });
+        }
+        answer = 'agreed';
+        set({ consentFailed: false });
+        void runChallenge();
+      });
+    },
+    decline() {
+      if (!active() || sending || v.challenge === 'declined') return;
+      challengeRun?.abort();
+      challengeRun = null;
+      token = null;
+      answer = 'declined';
+      set({ challenge: 'declined', consentFailed: false });
+      trySubmit();
+    },
     reverified() {
       if (!active()) return;
       mustReverify = false;
@@ -567,11 +606,13 @@ export function createVerifyFlow(d: VerifyDeps): VerifyFlow {
       if (!active() || v.submit !== 'stalled') return;
       autoRetried = 0;
       token = null;
-      set({ submit: 'idle', challenge: 'idle' });
+      set({ submit: 'idle', challenge: notStarted() });
       trySubmit();
     },
     retryChallenge() {
-      if (!active() || v.challenge === 'checking' || v.challenge === 'ready') return;
+      if (!active() || v.challenge === 'checking' || v.challenge === 'ready' || v.challenge === 'consent') return;
+      // 동의하지 않은 사람이 다시 누르면 동의부터 묻는다
+      if (answer === 'declined') answer = 'none';
       void runChallenge();
     },
     sendAppeal(text) {

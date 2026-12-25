@@ -47,12 +47,28 @@ export function appealLength(text: string): number {
   return n;
 }
 
+/** 국외 이전 동의에서 알리는 다섯 가지(개인정보 보호법 §28의8 ②). 처리방침 국-08과 같은 내용이다 */
+export const HUMAN_CHECK_CONSENT_ITEMS: readonly { term: string; desc: string }[] = [
+  { term: '받는 곳', desc: 'Cloudflare, Inc.(cloudflare.com/privacypolicy)' },
+  { term: '보내는 항목', desc: 'IP 주소, 브라우저와 기기 정보, 사람 확인 신호. 입력한 글은 보내지 않습니다' },
+  { term: '나라·때·방법', desc: '미국·영국·싱가포르·호주·독일·포르투갈·프랑스·일본·캐나다·네덜란드·아랍에미리트·인도·멕시코·말레이시아·스웨덴. 도구를 띄울 때 브라우저가 바로 보냅니다' },
+  { term: '목적과 보유 기간', desc: '사람인지 봇인지 가리기. Cloudflare는 자기 탐지 기능을 고치는 데도 씁니다. 보유 기간은 개인정보 처리방침에 있습니다' },
+  { term: '거부권과 불이익', desc: '동의하지 않아도 됩니다. 휴대폰 본인확인만으로 통과할 수 있고 순번도 그대로입니다' },
+];
+
 /** 화면 글(d5 §5.9 상태 표. '정본 밖' 표시가 붙은 것은 d5에 문구가 없어 이 화면이 둔 글이다) */
 export const COPY = {
   intro: '자동으로 확인된 사항이 있어 한 번 더 확인합니다. 통과하면 원래 순번의 차례에 입장합니다',
   appealHint: '설명을 요청하거나 재검토를 신청할 수 있습니다',
   challengeFailed: '확인하지 못했습니다. 다시 시도해 주세요',
   challengeUnavailable: '사람 확인을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요',
+  /** 정본 밖: 사람 확인 도구를 띄우기 전의 동의(개인정보 보호법 §28의8, ADR-0590) */
+  consentIntro: '사람 확인은 Cloudflare가 만든 도구로 합니다. 도구를 띄우면 아래 정보가 국외로 가므로 먼저 동의를 받습니다',
+  consentAgree: '동의하고 사람 확인하기',
+  consentDecline: '동의하지 않고 본인확인만 하기',
+  consentFailed: '동의를 남기지 못했습니다. 다시 시도해 주세요',
+  declined: '사람 확인 도구를 쓰지 않습니다. 휴대폰 본인확인을 마치면 통과합니다',
+  retryHumanCheck: '사람 확인으로 바꾸기',
   autoRetry: '잠시 뒤 자동으로 다시 시도합니다',
   limited: '확인을 너무 많이 시도했습니다. 잠시 뒤 다시 시도해 주세요',
   /** 정본 밖: 서버가 REVERIFY_REQUIRED로 답함(③으로 돌아간다) */

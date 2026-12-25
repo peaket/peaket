@@ -15,15 +15,6 @@ export const ORIGINS = {
   api: pick('VITE_PEAKET_API_ORIGIN', MOCK, 'https://api.peaket.example'),
 } as const;
 
-/**
- * 사람 확인 위젯(ADR-0208 결정 3). 운영은 Cloudflare Turnstile(사이트 키는 공개 값 VITE_PEAKET_TURNSTILE_SITEKEY),
- * 개발 서버는 같은 함수 모양의 시뮬레이터(src/dev/human-check-sim.ts)다. 개발에서도 VITE_PEAKET_HUMAN_CHECK=turnstile이면 실제 위젯을 싣는다
- */
-export const HUMAN_CHECK = {
-  mode: import.meta.env.DEV && env.VITE_PEAKET_HUMAN_CHECK !== 'turnstile' ? ('simulator' as const) : ('turnstile' as const),
-  siteKey: typeof env.VITE_PEAKET_TURNSTILE_SITEKEY === 'string' ? env.VITE_PEAKET_TURNSTILE_SITEKEY : '',
-};
-
 /** 웹 푸시 공개키(공개 값, 소비자 웹 NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY와 같다). 없으면 탭 안 알림만 쓴다(ADR-0533) */
 export const VAPID_PUBLIC_KEY = typeof env.VITE_PEAKET_VAPID_PUBLIC_KEY === 'string' ? env.VITE_PEAKET_VAPID_PUBLIC_KEY : '';
 

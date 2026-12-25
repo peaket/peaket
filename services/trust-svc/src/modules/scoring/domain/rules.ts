@@ -26,11 +26,12 @@ const weights = z
 /** 가중치 합 검사의 여유. 소수 덧셈 오차로 합과 기준값이 같은 판이 거부되지 않게 한다 */
 const WEIGHT_SUM_TOLERANCE = 1e-9;
 
-// 가중치가 전부 0이거나 합이 기준값보다 작으면 어떤 요청도 기준에 닿지 못해 전원 ALLOW가 된다. 그런 판은 읽지 않는다
+// 가중치가 전부 0이거나 합이 기준값보다 작으면 어떤 요청도 기준에 닿지 못해 전원 ALLOW가 된다. 그런 판은 읽지 않는다.
+// 사람 확인은 합에서 뺀다. 로비 입장·사전 검증에는 사람 확인 토큰이 없어(ADR-0590), 그 가중치에 기대는 판은 아무도 잡지 못한다
 const profile = z
   .object({ threshold: positive, weights })
   .strict()
-  .refine((p) => Object.values(p.weights).reduce((a, b) => a + b, 0) >= p.threshold - WEIGHT_SUM_TOLERANCE, { message: '가중치 합이 기준값에 닿지 못한다' });
+  .refine((p) => SCORER_NAMES.reduce((sum, n) => (n === 'HumanCheck' ? sum : sum + p.weights[n]), 0) >= p.threshold - WEIGHT_SUM_TOLERANCE, { message: '사람 확인을 뺀 가중치 합이 기준값에 닿지 못한다' });
 const byShuffle = z.object({ ON: profile, OFF: profile, NONE: profile }).strict();
 
 /** 낮은 끝이 높은 끝보다 작아야 한다(같으면 나눗셈이 0으로 나뉜다) */

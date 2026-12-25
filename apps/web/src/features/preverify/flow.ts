@@ -1,12 +1,13 @@
-// 공연 상세의 사전 검증 흐름(SCR-002 ⑦, ADR-0211 결정 2·4). 화면 틀(React)과 떼어 시계·타이머·보이기·위젯·호출을 주입받는다.
-// - [확인하기](선착순 오픈 전)·[예매하기](오픈 뒤): 사람 확인 → POST …/pre-verifications → 회차 키에 저장(대기실과 같은 키)
-// - 대기열에 이미 서 있으면(대기표·참가 토큰·진행 중 진입) 사람 확인 없이 바로 대기실로 간다
+// 공연 상세의 사전 검증 흐름(SCR-002 ⑦, ADR-0211 결정 2·4). 화면 틀(React)과 떼어 시계·타이머·보이기·호출을 주입받는다.
+// - [확인하기](선착순 오픈 전)·[예매하기](오픈 뒤): POST …/pre-verifications → 회차 키에 저장(대기실과 같은 키)
+// - 사람 확인 도구는 여기서 띄우지 않는다. 서버가 의심하면 진입한 뒤 추가 검증 화면으로 보낸다(ADR-0590)
+// - 대기열에 이미 서 있으면(대기표·참가 토큰·진행 중 진입) 확인 없이 바로 대기실로 간다
 // - 일시 실패(503·429·연결)는 하한 위 지터의 실제 시각에 다시 보낸다. 화면의 남은 초는 표시만 한다
 // - 조용한 갱신: 만료 2분 전, 보이는 동안만. 숨겨져 있었으면 다시 보일 때 한다. 일시 실패는 만료 전까지 늘려 가며 다시,
-//   사람 조작이 필요하거나(위젯) 거절(4xx)이면 멈춘다. 대기실이 키를 지웠거나(입장) 이미 줄을 섰으면 갱신하지 않는다
+//   거절(4xx)이면 멈춘다. 대기실이 키를 지웠거나(입장) 이미 줄을 섰으면 갱신하지 않는다
 import { needsRefresh, readPreverify, usableForEntry, writePreverify, type KV, type Preverify } from './model.ts';
 
-export type Step = 'idle' | 'checking' | 'sending' | 'failed' | 'unavailable' | 'not-open' | 'verify' | 'retry' | 'storage';
+export type Step = 'idle' | 'checking' | 'sending' | 'failed' | 'not-open' | 'verify' | 'retry' | 'storage';
 
 export interface FlowState {
   token: Preverify | null;
@@ -18,9 +19,6 @@ export interface FlowState {
   retryAt?: number;
 }
 
-/** 위젯 결과: 토큰, 사람 확인 실패(null), 위젯을 불러오지 못함('unavailable'), 조용한 갱신에서 조작이 필요함('interactive') */
-export type HumanResult = string | null | 'unavailable' | 'interactive';
-
 export interface FlowDeps {
   eventId: string;
   kv: KV | null;
@@ -30,15 +28,16 @@ export interface FlowDeps {
   clearTimer(id: unknown): void;
   visible(): boolean;
   onVisible(cb: () => void): () => void;
-  humanCheck(silent: boolean, signal: AbortSignal): Promise<HumanResult>;
   /** 201 본문을 돌려준다. 실패면 ApiError 꼴(status·type·retryAfter·date)을 던진다 */
   post(body: Record<string, unknown>, signal: AbortSignal): Promise<unknown>;
   body(): Record<string, unknown>;
   navigate(url: string): void;
   /** 개인 상태를 다시 읽는다(본인확인 전 403) */
   refreshPersonal(): void;
-  /** 사람 확인을 열기 전에 로그인 여부를 확인한다. 비로그인·모름이면 'login' */
+  /** 확인을 시작하기 전에 로그인 여부를 확인한다. 비로그인·모름이면 'login' */
   ensureLogin?(): Promise<'ok' | 'login'>;
+  /** 이 예매에 먼저 받을 동의가 있으면 묻는다(일반 팬미팅의 연계정보 동의, ADR-0550). 거부하면 거짓, 확인하지 못하면 던진다 */
+  ensureConsent?(): Promise<boolean>;
   queueHref: string;
   loginHref: string;
   onChange(s: FlowState): void;
@@ -87,7 +86,7 @@ export function outcomeOfError(e: unknown, random: () => number, failures = 1, n
   return { kind: 'retry', delayMs: Math.round(random() * Math.min(2000 * 2 ** Math.max(0, failures - 1), 8000)) };
 }
 
-/** 저장소에 대기 진행(대기표·참가 토큰·진행 중 진입)이 있는가: 있으면 사람 확인 없이 대기실로 간다 */
+/** 저장소에 대기 진행(대기표·참가 토큰·진행 중 진입)이 있는가: 있으면 확인 없이 대기실로 간다 */
 export function hasQueueProgress(kv: KV | null, eventId: string): boolean {
   try {
     const r = JSON.parse(kv?.getItem(`peaket.queue.${eventId}`) ?? 'null') as Record<string, unknown> | null;
@@ -107,6 +106,8 @@ export function createPreverifyFlow(d: FlowDeps) {
   let silentFailures = 0;
   let disposed = false;
   let enterChecks = 0;
+  /** 이 예매에 먼저 받을 동의를 이미 확인했다(물을 것이 없으면 늘 참) */
+  let consented = !d.ensureConsent;
   const emit = () => d.onChange({ ...s });
   const set = (patch: Partial<FlowState>) => {
     Object.assign(s, patch);
@@ -123,21 +124,10 @@ export function createPreverifyFlow(d: FlowDeps) {
     retryTimer = null;
     const ac = new AbortController();
     run = ac;
-    if (!silent) set({ step: 'checking' });
-    const human = await d.humanCheck(silent, ac.signal);
-    if (ac.signal.aborted || disposed) return;
-    if (human === null || human === 'interactive' || human === 'unavailable') {
-      if (silent) {
-        // 조작이 필요하면 멈추고(만료 뒤 카드가 다시 '사람 확인'), 위젯을 불러오지 못했으면 늘려 가며 다시 한다
-        if (human === 'unavailable') scheduleSilentRetry(outcomeOfError(null, d.random, ++silentFailures, d.now()));
-        return;
-      }
-      return set({ step: human === 'unavailable' ? 'unavailable' : 'failed' });
-    }
     if (!silent) set({ step: 'sending' });
     const current = readPreverify(d.kv, d.eventId, d.now());
     try {
-      const body = { ...d.body(), humanCheckToken: human, ...(current ? { preverifyToken: current.token } : {}) };
+      const body = { ...d.body(), ...(current ? { preverifyToken: current.token } : {}) };
       const res = await d.post(body, ac.signal);
       if (ac.signal.aborted || disposed) return;
       const p = preverifyFromResponse(res, d.now());
@@ -209,6 +199,38 @@ export function createPreverifyFlow(d: FlowDeps) {
     }, Math.max(0, s.token.expiresAt - now + 50));
   }
 
+  /** 로그인과 먼저 받을 동의를 확인한 뒤 진입한다. 유효한 토큰이 있으면 바로 대기실로 간다 */
+  async function enterChecked(check: number): Promise<void> {
+    const stale = () => disposed || check !== enterChecks;
+    if (d.ensureLogin) {
+      const login = await d.ensureLogin().catch(() => 'login' as const);
+      if (stale()) return;
+      if (login === 'login') {
+        set({ step: 'idle', open: false });
+        return d.navigate(d.loginHref);
+      }
+    }
+    if (d.ensureConsent) {
+      let agreed: boolean;
+      try {
+        agreed = await d.ensureConsent();
+      } catch {
+        if (!stale()) set({ step: 'failed', open: true });
+        return;
+      }
+      if (stale()) return;
+      if (!agreed) return set({ step: 'idle', open: false });
+      consented = true;
+    }
+    if (hasUsableToken()) {
+      set({ step: 'idle', open: false });
+      return d.navigate(d.queueHref);
+    }
+    set({ open: true });
+    void attempt(false);
+  }
+  const hasUsableToken = () => usableForEntry(readPreverify(d.kv, d.eventId, d.now()), d.now());
+
   const stopVisible = d.onVisible(() => refreshIfDue());
   schedule();
   emit();
@@ -223,34 +245,18 @@ export function createPreverifyFlow(d: FlowDeps) {
     },
     /** 오픈 뒤 [예매하기] */
     enter() {
-      if (hasQueueProgress(d.kv, d.eventId) || usableForEntry(readPreverify(d.kv, d.eventId, d.now()), d.now())) return d.navigate(d.queueHref);
+      if (hasQueueProgress(d.kv, d.eventId) || (consented && hasUsableToken())) return d.navigate(d.queueHref);
       failures = 0;
-      const check = ++enterChecks;
-      if (!d.ensureLogin) {
-        set({ intent: 'enter', open: true });
-        void attempt(false);
+      set({ intent: 'enter', step: 'checking' });
+      void enterChecked(++enterChecks);
+    },
+    /** 실패 안내의 [다시 시도]. 동의를 확인하지 못해 멈췄으면 처음부터 다시 한다 */
+    retry() {
+      if (s.intent === 'enter' && !consented) {
+        set({ step: 'checking', open: false });
+        void enterChecked(++enterChecks);
         return;
       }
-      set({ step: 'checking' });
-      void (async () => {
-        let login: 'ok' | 'login' = 'login';
-        try {
-          login = await d.ensureLogin!();
-        } catch {
-          login = 'login';
-        }
-        if (disposed || check !== enterChecks) return;
-        if (login === 'login') {
-          set({ step: 'idle', open: false });
-          d.navigate(d.loginHref);
-          return;
-        }
-        set({ intent: 'enter', open: true });
-        void attempt(false);
-      })();
-    },
-    /** 실패 안내의 [다시 시도] */
-    retry() {
       void attempt(false);
     },
     close() {

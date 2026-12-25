@@ -182,6 +182,29 @@ export function verificationCases(name: string, setup: () => Promise<Verificatio
     return { w, eventId, schedule, store, reverification, risk, cases, options, signals, log, submit, appeal, read, get, resolve, verifying, submitAs, appealAs };
   }
 
+  // ---------- 사람 확인 도구의 동의를 거부한 제출(ADR-0590) ----------
+
+  test(`${name}: B-T30 ① 동의를 거부한 제출은 trust-svc를 부르지 않고 본인확인 재통과만으로 PASSED이며 따로 센다`, async () => {
+    const risk = recordingRisk('CHALLENGE');
+    const rev = recordingReverification('PASSED');
+    const x = await world({ risk, reverification: rev });
+    const { ticket, startedAt } = await x.verifying({ seq: 40, serving: 10 });
+    expect(await x.submit.run({ eventId: x.eventId, accountId: ACCOUNT, pid: PID, deviceId: DEVICE })).toEqual({ result: 'PASSED', queueNumber: 40, graceUntil: null });
+    expect(risk.calls).toEqual([]);
+    expect(rev.calls).toEqual([{ accountId: ACCOUNT, pid: PID, notBeforeMs: startedAt }]);
+    expect(await x.w.verifyOf(x.eventId, ticket)).toMatch(/^PASSED:\d+:DEVICE_HISTORY$/);
+    expect(x.signals.submissions).toEqual(['passed_without_human_check']);
+  });
+
+  test(`${name}: B-T30 ② 동의를 거부해도 재통과가 없거나 다른 사람이면 통과하지 않고 verify 칸은 VERIFYING 그대로다`, async () => {
+    for (const [answer, result] of [['NOT_FOUND', 'REVERIFY_REQUIRED'], ['PERSON_MISMATCH', 'PERSON_MISMATCH']] as const) {
+      const x = await world({ reverification: recordingReverification(answer) });
+      const { ticket } = await x.verifying();
+      expect(await x.submit.run({ eventId: x.eventId, accountId: ACCOUNT, pid: PID })).toEqual({ result });
+      expect(await x.w.verifyOf(x.eventId, ticket)).toMatch(/^VERIFYING:/);
+    }
+  });
+
   // ---------- 제출(challengeToken) ----------
 
   test(`${name}: B-T11 제출은 VERIFICATION 맥락으로만 부르고 차단 목록 기기도 챌린지와 재통과면 PASSED다`, async () => {

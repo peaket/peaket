@@ -84,31 +84,30 @@ export function lobbyScreen(c: LiveCtx): HTMLElement[] {
     h('p', { class: 'row t-sm q-guide' }, ic('history', 'ic-16 muted'), h('span', null, REVEAL_GUIDE)),
   );
 
-  // ② 사람 확인(CMP-047). 통과하면 접혀서 "확인 완료"
+  // ② 참가 확인. 사람 확인 도구는 띄우지 않고 서버가 판정한다(ADR-0590). 참가하면 접혀서 "확인 완료"
   if (joined) {
     frame.append(
       h('section', { class: 'card row q-hc', 'aria-labelledby': 'hc-h' },
         ic('shield', 'tx-success'),
-        h('h2', { class: 't-md fw-b grow', id: 'hc-h' }, '사람 확인'),
+        h('h2', { class: 't-md fw-b grow', id: 'hc-h' }, '참가 확인'),
         h('span', { class: 'badge badge-success' }, ic('check'), '확인 완료'),
       ),
     );
   }
   if (v.state === 'lobby-join' && phase === 'not-yet') frame.append(notYetCard(c, v.joinAt ?? steadyNow()));
   if (v.state === 'lobby-join' && phase === 'checking') {
-    // 위젯은 이 자리(#hc-slot)에 늦게 싣는다(src/live/human-check.ts). 진행 막대의 읽히는 이름만 둔다(보이는 글은 더하지 않는다)
+    // 진행 막대의 읽히는 이름만 둔다(보이는 글은 더하지 않는다)
     frame.append(
       h('section', { class: 'card col q-hc q-g12', 'aria-labelledby': 'hc-h2' },
-        h('div', { class: 'row q-g10' }, ic('shield', 'muted'), h('h2', { class: 't-md fw-b grow', id: 'hc-h2' }, '사람 확인')),
-        h('div', { class: 'progress indet', role: 'progressbar', 'aria-label': '사람 확인 중' }, h('span')),
-        h('div', { id: 'hc-slot', class: 'q-hc-slot' }),
+        h('div', { class: 'row q-g10' }, ic('shield', 'muted'), h('h2', { class: 't-md fw-b grow', id: 'hc-h2' }, '참가 확인')),
+        h('div', { class: 'progress indet', role: 'progressbar', 'aria-label': '참가 확인 중' }, h('span')),
       ),
     );
   }
   if (v.state === 'lobby-join' && phase === 'failed') {
     frame.append(
       h('section', { class: 'card col q-hc q-g12', 'aria-labelledby': 'hc-h3' },
-        h('div', { class: 'row q-g10' }, ic('shield', 'muted'), h('h2', { class: 't-md fw-b grow', id: 'hc-h3', tabindex: '-1' }, '사람 확인')),
+        h('div', { class: 'row q-g10' }, ic('shield', 'muted'), h('h2', { class: 't-md fw-b grow', id: 'hc-h3', tabindex: '-1' }, '참가 확인')),
         h('div', { class: 'banner banner-danger', role: 'alert' },
           ic('alert-circle'),
           h('div', { class: 'banner-body col q-g8' },
@@ -223,7 +222,7 @@ function waitSection(text: string): HTMLElement {
   );
 }
 
-/** 참가 전, 이 기기의 로비 버튼이 열리기까지 남은 초(d5 §5.7, 소유자 결정 2026-10-30). 0이 되면 상태 기계가 사람 확인을 시작한다 */
+/** 참가 전, 이 기기의 로비 버튼이 열리기까지 남은 초(d5 §5.7, 소유자 결정 2026-10-30). 0이 되면 상태 기계가 참가 요청을 보낸다 */
 function notYetCard(c: LiveCtx, joinAt: number): HTMLElement {
   const remain = h('span', { class: 'num' }, clock(Math.ceil((joinAt - steadyNow()) / 1000), false));
   c.onCleanup(countdown(joinAt, (sec) => {

@@ -42,9 +42,9 @@ const BASE_ROUTES: readonly RouteRule[] = [
   // 서비스 워커가 캐시 못 한 문서를 대체하는 정적 오프라인 화면(BAT-350)
   cached('/~offline'),
   cached('/booking/[eventId]/checkout/return', 'return'),
-  // 공연 상세는 사람 확인 위젯을 싣고 본인확인기관 창을 연다(§5.14.1 A의 '+' 줄 둘, '변형은 실제 화면에 걸려야 한다')
+  // 공연 상세는 본인확인기관 창을 연다(사람 확인 도구는 추가 검증 화면에만 싣는다, ADR-0590)(§5.14.1 A의 '+' 줄 둘, '변형은 실제 화면에 걸려야 한다')
   // 장소 지도(오픈스트리트맵 프레임)와 카카오톡 공유도 공연 상세에만 둔다(ADR-0461)
-  cached('/events/[id]', 'web', ['humanCheck', 'identityForm', 'map', 'kakaoShare']),
+  cached('/events/[id]', 'web', ['identityForm', 'map', 'kakaoShare']),
   cached('/events/[id]/shuffle-proof'),
   cached('/help'),
   cached('/help/shuffle'),

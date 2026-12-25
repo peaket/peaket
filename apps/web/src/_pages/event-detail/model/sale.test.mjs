@@ -390,7 +390,7 @@ test('[W7L2-S2] 대기실 표시 없이 조각만 붙인 링크는 명단 밖 �
   assert.deepEqual(cta({ eligibility: q }).primary, { type: 'enter', label: '예매하기' });
   const l = gate({ phase: 'lobby', fan: fan(true), denied: r.denied });
   assert.equal(l, null);
-  assert.deepEqual(cta({ phase: 'lobby', now: OPEN - 5 * 60_000, eligibility: l, live: { status: 'loading' } }).primary, { type: 'link', label: '로비 입장', href: 'https://queue.peaket.example/e1' });
+  assert.deepEqual(cta({ phase: 'lobby', now: OPEN - 5 * 60_000, eligibility: l, live: { status: 'loading' } }).primary, { type: 'lobby', label: '로비 입장', href: 'https://queue.peaket.example/e1' });
   // 비회원: 비활성이 아니라 로그인 버튼
   const g = gate({ phase: 'queue', session: { status: 'guest' }, nowMs: OPEN + 60_000, fan: { status: 'idle' }, denied: r.denied });
   assert.equal(g, null);

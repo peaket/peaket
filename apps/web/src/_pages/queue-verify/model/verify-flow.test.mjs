@@ -389,3 +389,37 @@ test('이의 글은 NFC 정규화 뒤 grapheme 1,000자까지 보내고 1,001자
   h.f.dispose();
   x.f.dispose();
 });
+
+test('ADR-0590 사람 확인 도구는 동의한 뒤에만 띄운다: 묻는 동안 도구도 제출도 없고, 동의를 남긴 뒤 도구가 돈다. 남기지 못하면 띄우지 않는다', async () => {
+  let saved = false;
+  const h = harness({ consent: 'ask', recordConsent: () => saved });
+  await h.flush();
+  assert.equal(h.last().challenge, 'consent');
+  assert.deepEqual([h.checks.length, h.consents.length, h.server.submits.length], [0, 0, 0]);
+  h.f.agree();
+  await h.flush();
+  assert.deepEqual([h.last().challenge, h.last().consentFailed, h.checks.length], ['consent', true, 0], '남기지 못하면 도구를 띄우지 않는다');
+  saved = true;
+  h.f.agree();
+  h.f.agree();
+  await h.flush();
+  assert.deepEqual([h.last().challenge, h.checks.length, h.consents.length], ['ready', 1, 2], '두 번 눌러도 한 번만 남기고 도구도 하나다');
+  assert.equal(h.server.submits[0].body.challengeToken, 'hc-1');
+});
+
+test('ADR-0590 동의하지 않으면 도구 없이 본인확인만으로 통과한다(본인확인 전에는 통과하지 않는다). 뒤에 사람 확인으로 바꾸면 동의부터 다시 묻는다', async () => {
+  const h = harness({ consent: 'ask' });
+  await h.flush();
+  h.f.decline();
+  await h.flush();
+  assert.deepEqual(h.server.submits.map((x) => x.body), [{ humanCheckDeclined: true, deviceId: 'AAAAAAAAAAAAAAAAAAAAAA' }]);
+  assert.deepEqual([h.last().phase, h.last().challenge, h.last().submit], ['verifying', 'declined', 'reverify'], '본인확인 전이면 ③으로 간다');
+  h.f.retryChallenge();
+  await h.flush();
+  assert.equal(h.last().challenge, 'consent');
+  h.f.decline();
+  h.reverify();
+  await h.flush();
+  assert.equal(h.last().phase, 'passed');
+  assert.deepEqual([h.checks.length, h.consents.length], [0, 0], '도구를 띄우지도 동의를 남기지도 않았다');
+});

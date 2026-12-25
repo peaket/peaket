@@ -137,7 +137,7 @@ test('[ASVS v5.0.0-3.4.3] 캐시 화면(A)은 해시 자리를 넣은 막는 CSP
   assert.equal(home[CSP_TEMPLATE_HEADER], renderCsp('A', { hashes: [HASH_SENTINEL] }));
   assert.equal(home['Content-Security-Policy-Report-Only'], renderCsp('A', {}));
   assert.equal(home['Reporting-Endpoints'], REPORTING_ENDPOINTS);
-  assert.equal(cachedCsp('/events/e-1')[CSP_TEMPLATE_HEADER], renderCsp('A', { variants: ['humanCheck', 'identityForm', 'map', 'kakaoShare'], origins: { identity: headersModule.IDENTITY_AGENCY_PLACEHOLDER }, hashes: [HASH_SENTINEL] }));
+  assert.equal(cachedCsp('/events/e-1')[CSP_TEMPLATE_HEADER], renderCsp('A', { variants: ['identityForm', 'map', 'kakaoShare'], origins: { identity: headersModule.IDENTITY_AGENCY_PLACEHOLDER }, hashes: [HASH_SENTINEL] }));
   assert.deepEqual(cachedCsp('/my/settings'), {}, '요청 화면에는 주지 않는다');
   assert.deepEqual(cachedCsp('/logout'), {});
 });
@@ -170,6 +170,8 @@ test('[ASVS v5.0.0-3.4.3] 추가 검증(SCR-009) 화면의 CSP: 이 응답의 no
   const other = newNonce();
   assert.notEqual(pageHeaders('/queue/evt-1/verify', { nonce: other })['Content-Security-Policy'], csp);
   for (const p of ['/my/settings', '/booking/evt-1/checkout', '/booking/evt-1/seats']) assert.doesNotMatch(pageHeaders(p, { nonce })['Content-Security-Policy'], /challenges\.cloudflare\.com/, p);
+  // 공연 상세는 도구를 싣지 않는다(의심될 때만 추가 검증 화면에서 띄운다, ADR-0590)
+  assert.doesNotMatch(cachedCsp('/events/evt-1')[CSP_TEMPLATE_HEADER], /challenges\.cloudflare\.com/);
 });
 
 /** 정책 글 → 지시어 표 */
@@ -269,7 +271,7 @@ test('[ASVS v5.0.0-3.4.3] FIX-demo-findings T2 ① 전체 이동 규칙은 그 �
   // 정본 글 상자의 '+' 줄이 가리키는 화면(docs/frontend.md §5.14.1)
   const needs = (group, pattern) => headersModule.navigationRules(group).find((r) => r.pattern === pattern)?.needs;
   // 공연 상세는 공연장 지도와 카카오톡 공유도 싣는다(ADR-0461)
-  assert.deepEqual(needs('cached', '/events/[id]'), ['humanCheck', 'identityForm', 'map', 'kakaoShare']);
+  assert.deepEqual(needs('cached', '/events/[id]'), ['identityForm', 'map', 'kakaoShare']);
   assert.deepEqual(needs('request', '/login'), ['socialLogin']);
   assert.equal(needs('cached', '/login'), undefined);
   assert.equal(needs('request', '/events/[id]'), undefined);

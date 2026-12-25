@@ -46,7 +46,7 @@ afterAll(async () => {
   await telemetry.shutdown();
 });
 
-const request = (deadlineMs = 2_000) => ({ token: 'tok-1', action: 'preverify' as const, remoteIp: '198.51.100.7', deadlineAtMs: Date.now() + deadlineMs });
+const request = (deadlineMs = 2_000) => ({ token: 'tok-1', action: 'preverify' as const, deadlineAtMs: Date.now() + deadlineMs });
 
 test('V-T31 ③ [ASVS v5.0.0-14.2.3] (대조) SDK를 띄운 채 전역 fetch로 부르면 흉내 서버가 traceparent를 받는다', async () => {
   const r = await fetch(`${base}/turnstile/v0/siteverify`, { method: 'POST', body: 'x=1' });

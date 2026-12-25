@@ -78,6 +78,18 @@ describe('추가 검증 경로', () => {
     expect(risk.calls.at(-1)).toMatchObject({ humanCheckToken: 'verify-ok', deviceId: DEVICE, client: expect.objectContaining({ ip: expect.any(String) }) });
   });
 
+  test('B-T30 ③ 사람 확인 동의를 거부한 제출(humanCheckDeclined)은 토큰 없이 받고 본인확인 재통과로 통과한다', async () => {
+    reverify = 'PASSED';
+    human = 'CHALLENGE';
+    const { eventId, ticket } = await verifying({ seq: 7, serving: 3 });
+    const calls = risk.calls.length;
+    const r = await post(eventId, { humanCheckDeclined: true, deviceId: DEVICE });
+    expect(r.statusCode).toBe(200);
+    expect(JSON.parse(r.payload)).toEqual({ result: 'PASSED', queueNumber: 7, graceUntil: null });
+    expect(risk.calls).toHaveLength(calls);
+    expect(store.db.verify.get(eventId)!.get(ticket)).toMatch(/^PASSED:/);
+  });
+
   test('B-T11 차례가 지난 뒤 통과하면 200 본문의 graceUntil이 통과 시각 + 유예다(응답 스키마가 날짜를 그대로 싣는다)', async () => {
     reverify = 'PASSED';
     human = 'ALLOW';
@@ -282,7 +294,7 @@ describe('추가 검증 경로', () => {
     const { eventId, ticket } = await verifying();
     expect((await post(eventId, JSON.stringify({ challengeToken: 't' }), { contentType: 'text/plain;charset=UTF-8' })).statusCode).toBe(415);
     expect((await post(eventId, 'challengeToken=t', { contentType: 'application/x-www-form-urlencoded' })).statusCode).toBe(415);
-    for (const bad of [{ challengeToken: 't', appeal: 'x' }, {}, { challengeToken: 't', extra: 1 }, { challengeToken: 't', deviceId: 'short' }, { challengeToken: '' }, { challengeToken: 'x'.repeat(2_049) }, { appeal: 1 }]) {
+    for (const bad of [{ challengeToken: 't', appeal: 'x' }, { challengeToken: 't', humanCheckDeclined: true }, { humanCheckDeclined: true, appeal: 'x' }, { humanCheckDeclined: false }, {}, { challengeToken: 't', extra: 1 }, { challengeToken: 't', deviceId: 'short' }, { challengeToken: '' }, { challengeToken: 'x'.repeat(2_049) }, { appeal: 1 }]) {
       const r = await post(eventId, bad);
       expect(r.statusCode, JSON.stringify(bad)).toBe(400);
     }

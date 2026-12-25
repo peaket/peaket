@@ -1,6 +1,7 @@
 // 추가 검증 제출(openapi POST /v1/queues/{eventId}/verification의 challengeToken, docs/features/bot-defense.md §5.2, FR-020, POL-006, ADR-0259 결정 1·2·5).
 // 차례: 대기 참여 찾기 → verify 칸(PASSED면 200 PASSED 다시, BLOCKED면 410, VERIFYING이 아니면 409) → identity-svc CheckReverification(not_before = VERIFYING 시각)
 // → 재통과가 있을 때만 제출 수(q:vsub, 넘으면 429) → trust-svc ScoreRisk(VERIFICATION)로 사람 확인 토큰을 태운다 → 답이 없거나 보류면 센 제출을 되돌린다(ADR-0259 결정 12).
+// 사람 확인 도구의 동의를 거부한 제출(humanCheckDeclined)은 trust-svc를 부르지 않고 본인확인 재통과만으로 통과한다(ADR-0590 결정 2). 그 수는 지표로 따로 센다.
 // 둘 가운데 하나라도 답이 없으면 통과로 보지 않고 503이며 verify 칸은 VERIFYING 그대로다(축소 운영의 '막지 않는다'는 대기열에 들어오는 일의 규칙이다).
 // 통과는 회차 슬롯 Lua가 VERIFYING일 때만 PASSED:{서버 시각}:{사유}로 바꾸고, 빠진 번호 비트는 그대로 둔다(queue-admission §7).
 import { Inject, Injectable, Optional } from '@nestjs/common';
@@ -28,7 +29,8 @@ import { VerificationError } from './verification-error.js';
 
 export interface SubmitInput extends Caller {
   accountId: string;
-  challengeToken: string;
+  /** 사람 확인 토큰. 도구의 동의를 거부했으면 없다 */
+  challengeToken?: string;
   deviceId?: string;
   client?: VerificationClient;
 }
@@ -58,7 +60,7 @@ export class SubmitVerification {
     await openScheduleOf(this.schedules, i.eventId, this.clock.now());
     const entry = await findEntry(this.store, i);
     const v = entry.verify;
-    if (v?.state === 'PASSED') return this.#passed(i, entry, v.atMs, v.reason, false);
+    if (v?.state === 'PASSED') return this.#passed(i, entry, v.atMs, v.reason);
     if (v?.state === 'BLOCKED') throw new VerificationError('BLOCKED', '이의 기각으로 끝난 대기 참여');
     if (v?.state !== 'VERIFYING' || !entry.fieldHash) throw new VerificationError('NOT_VERIFYING', '추가 검증 중인 대기 참여가 아니다');
     const reason = v.reason;
@@ -76,6 +78,8 @@ export class SubmitVerification {
       this.#done(i, r.signal, reason);
       return { result: r.result };
     }
+
+    if (i.challengeToken === undefined) return this.#settle(i, entry, entry.fieldHash, reason, 'passed_without_human_check');
 
     // 한 대기 참여의 제출 한도(사람 슬롯 카운터, 게이트웨이 한도와 따로): trust-svc 검증을 실제로 부를 때만 센다(ADR-0259 결정 12).
     // 재통과 확인이 통과한 뒤 ScoreRisk 바로 앞에서 세고, 넘은 제출은 trust-svc를 부르지 않는다
@@ -105,19 +109,24 @@ export class SubmitVerification {
       throw this.#unavailable(i, 'trust-svc', reason, human);
     }
 
-    const s = await this.store.settleVerify(i.eventId, entry.fieldHash, 'PASSED');
-    if (s.kind === 'APPLIED') return this.#passed(i, entry, parseVerify(s.value)!.atMs, reason, true);
+    return this.#settle(i, entry, entry.fieldHash, reason, 'passed');
+  }
+
+  /** verify 칸을 VERIFYING일 때만 PASSED로 바꾸고 200 본문을 만든다. signal은 이번에 통과했을 때 세는 결과다 */
+  async #settle(i: SubmitInput, entry: FoundEntry, fieldHash: string, reason: string, signal: 'passed' | 'passed_without_human_check'): Promise<SubmitResult> {
+    const s = await this.store.settleVerify(i.eventId, fieldHash, 'PASSED');
+    if (s.kind === 'APPLIED') return this.#passed(i, entry, parseVerify(s.value)!.atMs, reason, signal);
     // 그사이 다른 길(이의 인정·기각·대기 취소)이 칸을 바꿨다
     const now = s.kind === 'CURRENT' ? parseVerify(s.value) : null;
-    if (now?.state === 'PASSED') return this.#passed(i, entry, now.atMs, reason, false);
+    if (now?.state === 'PASSED') return this.#passed(i, entry, now.atMs, reason);
     if (now?.state === 'BLOCKED') throw new VerificationError('BLOCKED', '이의 기각으로 끝난 대기 참여');
     throw new VerificationError('NOT_VERIFYING', '추가 검증 중인 대기 참여가 아니다');
   }
 
-  async #passed(i: SubmitInput, entry: FoundEntry, passedAtMs: number, reason: string, fresh: boolean): Promise<SubmitResult> {
+  async #passed(i: SubmitInput, entry: FoundEntry, passedAtMs: number, reason: string, fresh?: 'passed' | 'passed_without_human_check'): Promise<SubmitResult> {
     const body = await passedBody(this.store, i.eventId, entry, passedAtMs, this.options.graceMs);
     // 이미 통과한 대기 참여가 다시 보낸 것은 제출 결과로 세지 않는다(같은 200을 다시 준다)
-    if (fresh) this.#done(i, 'passed', reason);
+    if (fresh) this.#done(i, fresh, reason);
     return body;
   }
 

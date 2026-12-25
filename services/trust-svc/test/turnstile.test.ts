@@ -43,7 +43,7 @@ afterEach(async () => {
 const delay = (ms: number) => new Promise((r) => setTimeout(r, ms));
 const checker = (o: { breaker?: Pick<CircuitBreaker, 'run'>; secret?: string | undefined } = {}) =>
   new TurnstileHumanCheck({ url, secret: 'secret' in o ? o.secret : 'test-secret-value', hostname: 'www.peaket.example', ...(o.breaker ? { breaker: o.breaker } : {}) });
-const req = (o: Partial<Parameters<TurnstileHumanCheck['verify']>[0]> = {}) => ({ token: 't-1', action: 'preverify' as const, remoteIp: '198.51.100.7', deadlineAtMs: Date.now() + 800, ...o });
+const req = (o: Partial<Parameters<TurnstileHumanCheck['verify']>[0]> = {}) => ({ token: 't-1', action: 'preverify' as const, deadlineAtMs: Date.now() + 800, ...o });
 
 describe('B-T5 사람 확인 서버 검증', () => {
   test('B-T5①_검증API가늦으면같은idempotency_key로한번다시묻는다', async () => {
@@ -144,17 +144,11 @@ describe('B-T5 사람 확인 서버 검증', () => {
     expect(seen).toHaveLength(0);
   });
 
-  test('맞는응답은통과이고_비밀·토큰·IP를본문으로만보낸다', async () => {
+  test('맞는응답은통과이고_비밀·토큰을본문으로만보내며_이용자IP는보내지않는다(ADR-0139 결정 5)', async () => {
     reply = (_s, _n, res) => ok(res);
     await expect(checker().verify(req())).resolves.toBe('PASSED');
     expect(seen[0]!.body.get('secret')).toBe('test-secret-value');
     expect(seen[0]!.body.get('response')).toBe('t-1');
-    expect(seen[0]!.body.get('remoteip')).toBe('198.51.100.7');
-  });
-
-  test('IP모양이아니면remoteip를보내지않는다', async () => {
-    reply = (_s, _n, res) => ok(res);
-    await checker().verify(req({ remoteIp: 'not-an-ip' }));
-    expect(seen[0]!.body.has('remoteip')).toBe(false);
+    expect([...seen[0]!.body.keys()].sort()).toEqual(['idempotency_key', 'response', 'secret']);
   });
 });

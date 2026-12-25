@@ -1,7 +1,7 @@
 // 대기실 상태 기계를 실제 응답으로 돌린다(docs/frontend.md §3.4, ADR-0207·0208).
 // boot → lobby-join → lobby → (셔플 결과) ─┐
 //      → enter → (batching) ──────────────┴→ waiting ⇄ stale·paused·all-held·offline·grace → turn → soon·admitted·verify-redirect와 끝 상태.
-// 바깥(네트워크·시간·저장소·이동·사람 확인·탭 조정)은 모두 주입받아, 시험이 가짜 시계로 흐름 전체를 돌린다.
+// 바깥(네트워크·시간·저장소·이동·탭 조정)은 모두 주입받아, 시험이 가짜 시계로 흐름 전체를 돌린다.
 // 기다림 규칙(§4.1 '기다림', §5.1): 서버가 준 하한(Retry-After·retryAfterSeconds·retryAfterMs·결과 공개 시각)은 탭 전환·연결 사건으로 깨지 않는다.
 // 실패 뒤 다시 보내기는 전체 지터(0 ~ min(0.5초 × 2^n, 8초))다. 폴링 간격만 보이게 되거나 연결이 돌아오거나 리더가 되면 일찍 깬다.
 // 여러 탭(§5.1, ADR-0208 결정 5): 리더만 자기 간격으로 묻고, 리더가 아닌 탭은 다른 탭의 방송이 자기 간격의 2배보다 오래됐을 때만 묻는다.
@@ -38,7 +38,7 @@ export interface QueueView {
   rejoinAllowed?: boolean;
   /** offline·stale·lobby 오프라인: 마지막으로 받은 시각(보정 시계) */
   lastSyncAt?: number;
-  /** lobby-join: not-yet(이 기기의 버튼이 아직)·checking(사람 확인·참가 중)·failed(사람 확인 실패). lobby: countdown·reveal·calculating·delayed */
+  /** lobby-join: not-yet(이 기기의 버튼이 아직)·checking(참가 중)·failed(참가 실패). lobby: countdown·reveal·calculating·delayed */
   phase?: 'not-yet' | 'checking' | 'failed' | 'countdown' | 'reveal' | 'calculating' | 'delayed';
   /** lobby-join not-yet: 이 기기의 버튼이 열리는 시각(이 기기 시계) */
   joinAt?: number;
@@ -103,8 +103,6 @@ export interface Env {
   refresh(): Promise<'ok' | 'rejected' | 'unavailable'>;
   /** 공연 공개 요약의 일정. 받지 못하면 null */
   schedule(): Promise<Schedule | null>;
-  /** 사람 확인 위젯을 그려 토큰을 받는다(action lobby). 위젯 실패면 null */
-  humanCheck(signal: AbortSignal): Promise<string | null>;
   /** 같은 회차 탭 조정. 없으면 한 탭 */
   tabs?: Tabs;
   /** 좌석 자원 미리 받기(낮은 우선순위, 결과를 기다리지 않는다, ADR-0216). 없으면 받지 않는다 */
@@ -116,7 +114,7 @@ export interface Controller {
   cancel(): Promise<boolean>;
   /** 만료 뒤 다시 줄 서기·다른 기기 참가 뒤 이 기기에서 다시 참가 */
   rejoin(): void;
-  /** 사람 확인 실패 뒤 [다시 시도] */
+  /** 참가 실패 뒤 [다시 시도] */
   retry(): void;
   /** 차례 도래 유예의 [지금 입장] */
   admitNow(): void;
@@ -187,7 +185,7 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
   const isLobbyState = (v: QueueView) => v.state === 'lobby-join' || v.state === 'lobby';
   /**
    * 로비 ⑤ 공지 읽기(ADR-0437). 로비 화면(lobby-join·lobby)에서만 돌고, 다른 화면 값을 내면 멈춘다(대기 화면은 자기 구간 파일의 banner를 쓴다).
-   * 로비 버튼이 열리기 전(not-yet)과 카운트다운에 읽는다. 사람 확인·참가 중(checking·failed)은 로비 개방 순간 몰림에 더하지 않게,
+   * 로비 버튼이 열리기 전(not-yet)과 카운트다운에 읽는다. 참가 중(checking·failed)은 로비 개방 순간 몰림에 더하지 않게,
    * 오픈 1분 [가정] 전 ~ 순서 발표 지연 전(reveal·calculating)은 오픈 순간 몰림에 더하지 않게 쉰다. 순서 발표 지연(delayed)에서 다시 읽는다
    */
   const noticeMode = (): LobbyNoticeMode => {
@@ -235,7 +233,7 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
     env.navigate(url);
   };
   /**
-   * 판매 자격 명단 밖(로비 참가·진입 403 sale-eligibility-required, Q-T36 ⑧): 사람 확인 실패가 아니라 공연 상세의 '자격 없음' 안내로 간다.
+   * 판매 자격 명단 밖(로비 참가·진입 403 sale-eligibility-required, Q-T36 ⑧): 참가 실패가 아니라 공연 상세의 '자격 없음' 안내로 간다.
    * 주소 조각은 서버·CDN에 가지 않아 ISR 캐시 키가 갈리지 않고 개인 값이 없다(ADR-0272 결정 4, docs/frontend.md §3.4)
    */
   const deniedEvent = () => `${urls.event}${SALE_ELIGIBILITY_DENIED_HASH}`;
@@ -403,7 +401,7 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
         continue;
       }
       if (reply && reply.status >= 400 && reply.status < 500) {
-        // 403·404 등과 꼴이 틀린 요청(400·415): 공연 상세가 상태(사람 확인·본인확인·오픈 전)를 다시 그린다
+        // 403·404 등과 꼴이 틀린 요청(400·415): 공연 상세가 상태(예매 전 확인·본인확인·오픈 전)를 다시 그린다
         clearEntryMine();
         // 사전 검증 토큰이 맞지 않으면 그 토큰도 지운다. 남기면 공연 상세가 그 토큰으로 다시 보내 두 화면을 오간다(ADR-0211 결정 4)
         if (reply.problem === 'preverify-invalid') store.write({ preverifyToken: undefined, preverifyIssuedAt: undefined, preverifyExpiresAt: undefined });
@@ -441,7 +439,7 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
     }
   }
 
-  // ── 로비 참가(ADR-0208 결정 3) ──
+  // ── 로비 참가(ADR-0208 결정 3). 사람 확인 도구는 띄우지 않는다. 의심되면 서버가 추가 검증으로 보낸다(ADR-0590) ──
   async function lobbyJoin(sig: AbortSignal, s: Schedule, skipUnlock = false): Promise<void> {
     // 참가 전에도 오픈까지의 카운트다운을 보인다(d5 §5.7 ①)
     const joinView = (phase: 'not-yet' | 'checking' | 'failed', extra: Partial<QueueView> = {}): QueueView => ({ state: 'lobby-join', phase, openAt: toDevice(s.openAtMs), ...extra });
@@ -460,23 +458,16 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
         if (stopped(sig)) return;
       }
     }
-    let token: string | null = null;
     let failures = 0;
     let refreshed = false;
+    show(joinView('checking'));
     while (!stopped(sig)) {
-      if (!token) {
-        show(joinView('checking'));
-        token = await env.humanCheck(sig);
-        if (stopped(sig)) return;
-        if (!token) return show(joinView('failed'));
-      }
-      const { reply, sentAt, receivedAt } = await timed(() => net.postJson(`${urls.queue}${base}/lobby-participants`, { humanCheckToken: token, ...deviceField() }, sig));
+      const { reply, sentAt, receivedAt } = await timed(() => net.postJson(`${urls.queue}${base}/lobby-participants`, { ...deviceField() }, sig));
       if (stopped(sig)) return;
       if (reply?.status === 201) {
         clock.sample(field(reply, 'serverTimeMs'), sentAt, receivedAt);
         const l = lobbyOf(reply.body);
         if (!l) {
-          token = null;
           await wait(backoff(++failures), sig);
           continue;
         }
@@ -487,7 +478,7 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
         return lobby(sig, l);
       }
       if (reply?.status === 401) {
-        // 게이트웨이가 거절해 사람 확인 토큰을 쓰지 않았다: 갱신 한 번 뒤 같은 토큰으로
+        // 액세스 토큰 만료: 갱신 한 번 뒤 다시 보낸다
         const r = refreshed ? 'rejected' : await env.refresh();
         refreshed = true;
         if (stopped(sig)) return;
@@ -515,19 +506,14 @@ export function startQueue(env: Env, onView: (v: QueueView) => void): Controller
       }
       if (reply?.status === 429) {
         await wait(above(reply.retryAfterMs ?? 1000), sig);
-        // 축소 운영 한도(queue-request-limited, bot-defense §11.2)는 서버가 판정을 불러 토큰을 썼을 수 있어 503처럼 새 사람 확인을 받는다.
-        // 게이트웨이 429는 토큰을 쓰지 않았으므로 같은 토큰으로 다시 보낸다
-        if (reply.problem === 'queue-request-limited') token = null;
         continue;
       }
       if (reply?.status === 503) {
         await wait(reply.retryAfterMs !== null ? above(reply.retryAfterMs) : backoff(++failures), sig);
-        token = null;
         continue;
       }
       if (reply && reply.status >= 400 && reply.status < 500) return leave(urls.event, sig);
       failures++;
-      token = null;
       await wait(backoff(failures), sig, !env.online());
     }
   }

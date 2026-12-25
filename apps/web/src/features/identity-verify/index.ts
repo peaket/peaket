@@ -13,7 +13,7 @@ export {
   type VerifyTriggerProps,
   type VerifyIdentityButtonProps,
 } from './ui/VerifyFlow';
-export { VERIFY_PURPOSE_TEXT, VERIFY_WAITING_TEXT, VERIFY_DONE_TOAST, type VerifyPurpose, type VerifyOutcome } from './model';
+export { CI_CONSENT, VERIFY_PURPOSE_TEXT, VERIFY_WAITING_TEXT, VERIFY_DONE_TOAST, type VerifyPurpose, type VerifyOutcome } from './model';
 export {
   startCallerFlow,
   takeReturnedBoothToken,
@@ -23,5 +23,5 @@ export {
   type StartAnswer,
   type VerifyApi,
 } from './flow';
-export { browserCallerEnv, browserSessionStore, browserVerifyApi } from './browser';
+export { browserCallerEnv, browserSessionStore, browserVerifyApi, recordCiConsent } from './browser';
 export { ContactPhoneField, type ContactPhoneFieldProps } from './ui/ContactPhoneField';

@@ -1,6 +1,6 @@
 // 받는 층: 추가 검증 제출·이의 제기·상태 읽기(openapi POST·GET /v1/queues/{eventId}/verification, docs/features/bot-defense.md §5.2·§12, ADR-0259 결정 1~5).
 // 팬 경로라 게이트웨이가 넘긴 신원(계정·pid)을 쓴다. 대기 참여는 본문이 아니라 이 계정의 q:dup이 가리키는 대기표로 찾는다(남의 대기 참여를 고르지 못한다).
-// 본문은 계약처럼 닫고(정하지 않은 칸 400), challengeToken과 appeal 가운데 정확히 하나만 받는다. application/json만 받는다(다른 형식 415, ASVS 3.5.2).
+// 본문은 계약처럼 닫고(정하지 않은 칸 400), challengeToken·humanCheckDeclined·appeal 가운데 정확히 하나만 받는다. application/json만 받는다(다른 형식 415, ASVS 3.5.2).
 // 응답은 JSON뿐이고 캐시하지 않는다(ASVS 3.2.1·14.3.2). 응답 스키마 표시(@ContractRouteSchema responses)는 스키마에 없는 칸을 내보내지 않는다(ASVS 15.3.1).
 import { Controller, Get, HttpCode, Param, Post, Res } from '@nestjs/common';
 import { QueueVerificationAppealReceipt, QueueVerificationResult, QueueVerificationState, QueueVerificationSubmitRequest } from '@peaket/contracts/openapi/model';
@@ -22,7 +22,8 @@ const TOKEN_MAX = 2048;
 
 // 계약 본문(닫힘, appeal 4,000 단위)에 계약 설명의 규칙을 더한다: 둘 가운데 정확히 하나, 기기 식별값 모양, 이의 글은 NFC 뒤 grapheme 1,000자
 const SubmitBody = QueueVerificationSubmitRequest.superRefine((b, ctx) => {
-  if ((b.challengeToken === undefined) === (b.appeal === undefined)) ctx.addIssue({ code: 'custom', message: 'challengeToken과 appeal 가운데 정확히 하나만 보낸다' });
+  if ([b.challengeToken, b.humanCheckDeclined, b.appeal].filter((v) => v !== undefined).length !== 1) ctx.addIssue({ code: 'custom', message: 'challengeToken·humanCheckDeclined·appeal 가운데 정확히 하나만 보낸다' });
+  if (b.humanCheckDeclined === false) ctx.addIssue({ code: 'custom', message: 'humanCheckDeclined는 참만 보낸다' });
   if (b.challengeToken !== undefined && (b.challengeToken.length === 0 || b.challengeToken.length > TOKEN_MAX)) ctx.addIssue({ code: 'custom', message: '사람 확인 토큰 길이가 틀렸다' });
   if (b.deviceId !== undefined && !DEVICE_ID.test(b.deviceId)) ctx.addIssue({ code: 'custom', message: '기기 식별값 모양이 틀렸다' });
   if (b.appeal !== undefined && !appealFits(b.appeal)) ctx.addIssue({ code: 'custom', message: '이의 글은 1,000자까지이고 NUL·양방향 제어·0폭 글자를 받지 않는다' });
@@ -116,7 +117,7 @@ export class VerificationController {
         void reply.code(202);
         return { appealId: out.appealId, receivedAt: out.receivedAt };
       }
-      return this.submitVerification.run({ ...c, challengeToken: body.challengeToken!, ...(body.deviceId ? { deviceId: body.deviceId } : {}), client: clientOf(reply) });
+      return this.submitVerification.run({ ...c, ...(body.challengeToken !== undefined ? { challengeToken: body.challengeToken } : {}), ...(body.deviceId ? { deviceId: body.deviceId } : {}), client: clientOf(reply) });
     });
   }
 }

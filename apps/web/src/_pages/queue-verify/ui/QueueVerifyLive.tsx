@@ -10,7 +10,7 @@ import { deviceId } from '@/shared/lib/device-id';
 import { dateTimeText, parseTime } from '@/shared/lib/kst';
 import { AppShell } from '@/widgets/app-shell';
 import { createVerifyFlow, type KV, type VerifyFlow, type VerifyView } from '../model/verify-flow';
-import { APPEAL_MAX, appealHasForbidden, appealLength, COPY, fixedPaths } from '../model/view';
+import { APPEAL_MAX, appealHasForbidden, appealLength, COPY, fixedPaths, HUMAN_CHECK_CONSENT_ITEMS } from '../model/view';
 import { AcceptedResult, AppealHeading, AppealReceived, DangerBanner, IntroBanner, PassedResult, PrivacyLink, RejectedResult, TurnNote, VerifyFrame, VerifySteps } from './parts';
 
 const ReverifyStep = lazy(() => import('./ReverifyStep'));
@@ -30,6 +30,17 @@ async function queueApi() {
   const [queue, api] = await Promise.all([import('@peaket/api-client/endpoints/queue'), import('@/shared/api')]);
   api.ensureBrowserApi();
   return { queue, withFanRefresh: api.withFanRefresh };
+}
+
+/** 도구를 띄우기 전의 동의를 계정에 남긴다. 남겼으면 참 */
+async function recordHumanCheckConsent(): Promise<boolean> {
+  try {
+    const [identity, api] = await Promise.all([import('@peaket/api-client/endpoints/identity'), import('@/shared/api')]);
+    api.ensureBrowserApi();
+    return (await api.withFanRefresh(() => identity.putIdentityHumanCheckConsent())).status === 204;
+  } catch {
+    return false;
+  }
 }
 
 /** 자리가 그려질 때까지 기다린다(추가 검증 중 화면이 그려진 다음 위젯을 그 자리에 그린다) */
@@ -92,9 +103,9 @@ export function QueueVerifyLive({ eventId }: { eventId: string }) {
         const el = await slot.current.get(signal);
         if (!el) return null;
         const { runHumanCheck } = await import('@/features/human-check/load');
-        const r = await runHumanCheck(el, 'verify', signal);
-        return r === 'interactive' ? null : r;
+        return runHumanCheck(el, signal);
       },
+      recordConsent: recordHumanCheckConsent,
       read: async (signal) => {
         const { queue, withFanRefresh } = await queueApi();
         return (await withFanRefresh(() => queue.getQueueVerification(eventId, { signal }))).data;
@@ -205,7 +216,7 @@ function Body({ view, slotRef, flow }: { view: VerifyView | null; slotRef: (e: H
   }
 
   // 추가 검증 중
-  const step = view.challenge !== 'ready' ? 1 : 2;
+  const step = view.challenge !== 'ready' && view.challenge !== 'declined' ? 1 : 2;
   const retrying = view.submit === 'retry' || view.submit === 'limited';
   return (
     <>
@@ -219,7 +230,17 @@ function Body({ view, slotRef, flow }: { view: VerifyView | null; slotRef: (e: H
         <h2 className="t-md fw-b" id="ch-h">
           사람 확인
         </h2>
-        {/* CMP-047 사람 확인 심층 챌린지(action verify). 위젯 스크립트는 이 자리가 그려진 뒤 늦게 싣는다 */}
+        {/* CMP-047 사람 확인 심층 챌린지(action verify). 위젯 스크립트는 동의한 뒤 이 자리가 그려지면 늦게 싣는다(ADR-0590) */}
+        {view.challenge === 'consent' ? <HumanCheckConsent failed={view.consentFailed === true} flow={flow} /> : null}
+        {view.challenge === 'declined' ? (
+          <p className="t-sm" role="status">
+            {COPY.declined}{' '}
+            <button type="button" className="btn btn-text btn-sm" onClick={() => flow()?.retryChallenge()}>
+              {COPY.retryHumanCheck}
+            </button>
+          </p>
+        ) : null}
+        {view.challenge === 'consent' || view.challenge === 'declined' ? null : (
         <div className="card center min-h-[132px] md:min-h-40" role="group" aria-label="사람 확인 심층 챌린지" style={{ padding: 16, textAlign: 'center' }}>
           {view.challenge === 'ready' ? (
             <p className="row t-sm" style={{ gap: 8 }}>
@@ -230,13 +251,19 @@ function Body({ view, slotRef, flow }: { view: VerifyView | null; slotRef: (e: H
           {view.challenge === 'checking' ? <div ref={slotRef} /> : null}
           {view.challenge === 'idle' || view.challenge === 'failed' || view.challenge === 'unavailable' ? <i className="ic ic-shield ic-32 muted" aria-hidden="true" /> : null}
         </div>
+        )}
         {view.challenge === 'failed' || view.challenge === 'unavailable' ? (
           <DangerBanner
             text={view.challenge === 'failed' ? COPY.challengeFailed : COPY.challengeUnavailable}
             action={
-              <button type="button" className={buttonClass({ variant: 'outline', size: 'sm' })} style={{ alignSelf: 'flex-start' }} onClick={() => flow()?.retryChallenge()}>
-                다시 시도
-              </button>
+              <span className="row wrap" style={{ gap: 8 }}>
+                <button type="button" className={buttonClass({ variant: 'outline', size: 'sm' })} onClick={() => flow()?.retryChallenge()}>
+                  다시 시도
+                </button>
+                <button type="button" className={buttonClass({ variant: 'outline', size: 'sm' })} onClick={() => flow()?.decline()}>
+                  {COPY.consentDecline}
+                </button>
+              </span>
             }
           />
         ) : null}
@@ -306,6 +333,30 @@ function Body({ view, slotRef, flow }: { view: VerifyView | null; slotRef: (e: H
 
       <PrivacyLink />
     </>
+  );
+}
+
+/** 사람 확인 도구를 띄우기 전의 국외 이전 동의. 두 버튼을 같은 크기로 두어 거부가 더 어렵지 않게 한다 */
+function HumanCheckConsent({ failed, flow }: { failed: boolean; flow: () => VerifyFlow | null }) {
+  return (
+    <div className="card col" style={{ gap: 12, padding: 16 }} role="group" aria-label="사람 확인 도구 동의">
+      <p className="t-sm">{COPY.consentIntro}</p>
+      <dl className="col" style={{ gap: 8 }}>
+        {HUMAN_CHECK_CONSENT_ITEMS.map((it) => (
+          <div key={it.term} className="col" style={{ gap: 2 }}>
+            <dt className="t-xs fw-b muted">{it.term}</dt>
+            <dd className="t-sm">{it.desc}</dd>
+          </div>
+        ))}
+      </dl>
+      {failed ? <DangerBanner text={COPY.consentFailed} /> : null}
+      <button type="button" className={buttonClass({ variant: 'outline', block: true })} onClick={() => flow()?.agree()}>
+        {COPY.consentAgree}
+      </button>
+      <button type="button" className={buttonClass({ variant: 'outline', block: true })} onClick={() => flow()?.decline()}>
+        {COPY.consentDecline}
+      </button>
+    </div>
   );
 }
 

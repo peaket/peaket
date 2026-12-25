@@ -130,7 +130,7 @@ test('[FE-T18] 기존 상태(로비 닫힘·카운트다운·로비·선착순·
   const pre = { live: LOADING };
   assert.deepEqual(cta({ phase: 'closed', ...pre }), { desc: '로비는 19:50에 열립니다', alert: {}, primary: { type: 'disabled', label: '로비 입장' }, minW: 200 });
   assert.deepEqual(cta({ phase: 'notYet', ...pre }), { desc: SAME_ORDER, alert: { iconOnlyBelowMd: true }, primary: { type: 'countdown' }, minW: 240 });
-  assert.deepEqual(cta({ phase: 'lobby', ...pre }), { desc: SAME_ORDER, alert: {}, primary: { type: 'link', label: '로비 입장', href: QUEUE_HREF }, minW: 200 });
+  assert.deepEqual(cta({ phase: 'lobby', ...pre }), { desc: SAME_ORDER, alert: {}, primary: { type: 'lobby', label: '로비 입장', href: QUEUE_HREF }, minW: 200 });
   assert.deepEqual(cta({ phase: 'fifo', data: FIFO, ...pre }), { desc: '예매는 20:00에 열립니다', alert: {}, primary: { type: 'disabled', label: '예매하기' }, minW: 200 });
   assert.deepEqual(cta({ phase: 'queue' }), QUEUE);
   assert.deepEqual(cta({ phase: 'ended', live: LOADING }), ENDED);

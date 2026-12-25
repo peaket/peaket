@@ -40,6 +40,7 @@
       "notification_broadcast": "none: 대량 발송의 회차·합계만 든다. 계정 ID와 받는 주소가 없다",
       "notification_dedup": "none: 중복 막기 키다. 정비가 7일로 다시 지운다",
       "notification_cs_case_job": "none: CS 건 ID만 든 일감이다. 정비가 30일로 다시 지운다",
+      "webhook_delivery": "none: 파트너 웹훅 발송 원장이다. 팬의 개인정보가 없고 정비가 끝난 지 30일 뒤 다시 지운다(ADR-0564)",
       "partner_notification": "gap: 파트너 알림 원장(관리 계정 ID). 정비가 90일로 다시 지운다",
       "partner_inbox": "gap: 파트너 알림함(관리 계정 ID). 정비가 90일로 다시 지운다",
       "idempotency_record": "none: 다시 보낸 요청을 알아보는 기록이다. 정비가 24시간으로 다시 지운다",

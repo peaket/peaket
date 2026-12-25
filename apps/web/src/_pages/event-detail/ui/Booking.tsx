@@ -12,7 +12,7 @@
 // 가입 마무리·본인확인보다 먼저이고(제한된 팬은 그것을 해도 예매하지 못한다), 판매 종료·취소 회차가 제한보다 앞선다.
 // 선예매·판매 정책·매진(ADR-0272, HOT-346): 판매 중에는 대기 상태 파일 구간 0으로 등급·회차 매진을 얹고([ 취소표 알림 받기 ]), 회원 팬이면 팬별 판매 자격으로
 // 선예매 대상 안내와 이유 있는 비활성 버튼을 그린다. 버튼 차례는 model/cta.ts의 bookingCta가 고르고, 조각 경계에 다시 고른다.
-// 오픈 뒤 [예매하기]는 사전 검증 토큰을 거친다(Preverify.tsx, ADR-0211): 유효한 토큰이 있으면 바로, 없으면 사람 확인 뒤 대기실로 간다.
+// 오픈 뒤 [예매하기]는 사전 검증 토큰을 거친다(Preverify.tsx, ADR-0211): 유효한 토큰이 있으면 바로, 없으면 확인 뒤 대기실로 간다. 사람 확인 도구는 띄우지 않는다(ADR-0590).
 import Link from 'next/link';
 import { createContext, useContext, useEffect, useRef, useState, type ReactNode } from 'react';
 import { RoundPicker } from '@peaket/ds/RoundPicker';
@@ -37,6 +37,7 @@ import { eligibilityGate, needsEligibility, presaleNotice, saleBoundaryAfter, ty
 import { useDetailPersonal } from './DetailPersonal';
 import { PreverifyCard, usePreverify } from './Preverify';
 import { useDeniedMarker, useLiveSale, useSaleEligibility } from './sale-live';
+import { needsCiConsent } from '../model/exempt-genre';
 import { VerifyButtonLazy } from './VerifyButtonLazy';
 import { useSelectedRound } from './round-context';
 
@@ -321,8 +322,8 @@ function PrimaryButton({
   }
   if (p.type === 'countdown') return <LobbyCountdown unlockAt={unlockAt} describedBy={descId} className={className} />;
   if (p.type === 'enter') return <EnterButton label={p.label} className={className} />;
+  if (p.type === 'lobby') return <LobbyLink href={p.href} label={p.label} className={className} />;
   if (p.type === 'link') {
-    // 대기실(로비·대기열)은 별도 빌드라 전체 이동이다
     return (
       <a className={cx('btn btn-primary', className)} href={p.href} data-verify-return>
         {p.label}
@@ -508,7 +509,27 @@ export function BookingPanelCta({ data: given }: { data?: BookingData }) {
   );
 }
 
-/** 오픈 뒤 [예매하기]: 사전 검증 토큰이 유효하면 대기실로, 없으면 사람 확인 대화상자(ADR-0211 결정 2) */
+/** [로비 입장]. 대기실은 별도 빌드라 전체 이동이다. 일반 팬미팅이면 연계정보 동의를 먼저 확인한다(ADR-0550) */
+function LobbyLink({ href, label, className }: { href: string; label: string; className: string }) {
+  const { goWithConsent } = usePreverify();
+  const isCiConsentNeeded = needsCiConsent(useSelectedRound()?.detail.genre);
+  return (
+    <a
+      className={cx('btn btn-primary', className)}
+      href={href}
+      data-verify-return
+      onClick={(e) => {
+        if (!isCiConsentNeeded) return;
+        e.preventDefault();
+        goWithConsent(href);
+      }}
+    >
+      {label}
+    </a>
+  );
+}
+
+/** 오픈 뒤 [예매하기]: 사전 검증 토큰이 유효하면 대기실로, 없으면 확인 대화상자(ADR-0211 결정 2) */
 function EnterButton({ label, className }: { label: string; className: string }) {
   const { enter, view } = usePreverify();
   const busy = view.step === 'checking' || view.step === 'sending';
@@ -519,7 +540,7 @@ function EnterButton({ label, className }: { label: string; className: string })
   );
 }
 
-/** 선착순 공연의 오픈 전: 사전 사람 확인 카드(d5 §5.2 '사전 사람 확인'). 개인 상태(로그인·가입·본인확인)가 먼저다 */
+/** 선착순 공연의 오픈 전: 예매 전 확인 카드(d5 §5.2 '예매 전 확인'). 개인 상태(로그인·가입·본인확인)가 먼저다 */
 export function BookingPreverifyCard({ className }: { className?: string }) {
   const { phase } = useBooking();
   const s = useFanSession();

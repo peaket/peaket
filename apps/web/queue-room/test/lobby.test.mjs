@@ -12,7 +12,7 @@ const LT = 'lt-1';
 const lobbyBody = (now, over = {}) => ({ lobbyToken: LT, seedHash: 'ab'.repeat(32), drandChain: 'quicknet', drandRound: 100, algorithmVersion: 'v1', lobbyOpenedAt: iso(START), shuffleResultAt: iso(over.resultAt ?? START + 10 * 60_000 + 3000), shuffleSpreadSec: 8, serverTimeMs: now, ...over.extra });
 const isLobbyPost = (c) => c.m === 'POSTJSON' && c.url === `https://q/v1/queues/e1/lobby-participants`;
 
-test('SCR-007 오픈 전 로비: 이 기기의 열리는 시각까지 기다린 뒤 사람 확인 → 참가(JSON) → 카운트다운 → 공개 시각 + 지연에 셔플 결과(404면 다시) → 순번으로 대기 → 입장 확정은 참가 토큰', async () => {
+test('SCR-007 오픈 전 로비: 이 기기의 열리는 시각까지 기다린 뒤 참가(JSON, 사람 확인 도구 없음 ADR-0590) → 카운트다운 → 공개 시각 + 지연에 셔플 결과(404면 다시) → 순번으로 대기 → 입장 확정은 참가 토큰', async () => {
   const T0 = START + 10 * 60_000;
   const resultAt = T0 + 3000;
   let published = false;
@@ -32,17 +32,16 @@ test('SCR-007 오픈 전 로비: 이 기기의 열리는 시각까지 기다린 
     },
   });
   await h.start();
-  // 열리기 전: 남은 시간을 보이고 사람 확인·참가 요청을 보내지 않는다
+  // 열리기 전: 남은 시간을 보이고 참가 요청을 보내지 않는다
   if (UNLOCK_MS > 0) {
     assert.deepEqual([h.last().state, h.last().phase, h.last().joinAt, h.last().openAt], ['lobby-join', 'not-yet', START + UNLOCK_MS, T0], '참가 전에도 오픈까지 카운트다운(브라우저 확인에서 찾음)');
-    assert.equal(h.hcCalls, 0);
     await h.run(UNLOCK_MS - 1);
     assert.equal(h.calls.filter(isLobbyPost).length, 0, '열리는 시각 전에는 보내지 않는다');
   }
   await h.run(1);
-  assert.ok(h.views.some((v) => v.state === 'lobby-join' && v.phase === 'checking' && v.openAt === T0), '사람 확인 중');
+  assert.ok(h.views.some((v) => v.state === 'lobby-join' && v.phase === 'checking' && v.openAt === T0), '참가 확인 중');
   const post = h.calls.find(isLobbyPost);
-  assert.deepEqual(post.body, { humanCheckToken: 'hc-1', deviceId: DEVICE });
+  assert.deepEqual(post.body, { deviceId: DEVICE });
   // 참가 완료: 카운트다운(오픈 시각은 공개 요약의 값)과 시드 해시. 저장소에 참가 토큰과 공시 값
   assert.deepEqual([h.last().state, h.last().phase, h.last().openAt, h.last().seedHash], ['lobby', 'countdown', T0, 'ab'.repeat(32)]);
   const rec = h.store.read();
@@ -70,7 +69,7 @@ test('SCR-007 오픈 전 로비: 이 기기의 열리는 시각까지 기다린 
   assert.deepEqual(h.navs, ['/booking/e1/seats']);
 });
 
-test('SCR-007 다시 열면 저장한 참가 토큰으로 로비부터 이어 간다(사람 확인·참가를 다시 하지 않는다)', async () => {
+test('SCR-007 다시 열면 저장한 참가 토큰으로 로비부터 이어 간다(참가를 다시 하지 않는다)', async () => {
   const h = harness({
     schedule: { openAtMs: START + 60_000, lobbyOpensAtMs: START - 60_000 },
     rec: { lobby: { lobbyToken: LT, seedHash: 'cd'.repeat(32), shuffleResultAtMs: START + 63_000, shuffleSpreadSec: 0 } },
@@ -78,24 +77,22 @@ test('SCR-007 다시 열면 저장한 참가 토큰으로 로비부터 이어 �
   });
   await h.start();
   assert.deepEqual([h.last().state, h.last().phase, h.last().seedHash], ['lobby', 'countdown', 'cd'.repeat(32)]);
-  assert.equal(h.hcCalls, 0);
   assert.equal(h.calls.length, 0);
 });
 
-test('[ASVS v5.0.0-16.5.2] SCR-007 참가 응답: REQUIRED는 저장 뒤 추가 검증, 401은 갱신 뒤 같은 토큰, 403 본인확인 전은 공연 상세, 그 밖 403·428은 사람 확인 실패와 다시 시도', async () => {
+test('[ASVS v5.0.0-16.5.2] SCR-007 참가 응답: REQUIRED는 저장 뒤 추가 검증, 401은 갱신 뒤 다시, 403 본인확인 전은 공연 상세, 그 밖 403·428은 참가 실패와 다시 시도', async () => {
   const sched = { openAtMs: START + 10 * 60_000, lobbyOpensAtMs: START - 60_000 };
   // REQUIRED
   let h = harness({ schedule: sched, handler: ({ m, now }) => (m === 'POSTJSON' ? reply(201, lobbyBody(now, { extra: { verification: 'REQUIRED', verificationReason: 'NETWORK' } })) : reply(500)) });
   await h.start();
   assert.deepEqual(h.navs, ['/queue/e1/verify']);
   assert.equal(h.store.read().lobby.lobbyToken, LT, '돌아오면 boot가 로비로 잇는다');
-  // 401 → 갱신 → 같은 사람 확인 토큰으로 다시
+  // 401 → 갱신 → 다시
   let n = 0;
   h = harness({ schedule: sched, handler: ({ m, now }) => (m === 'POSTJSON' ? (++n === 1 ? reply(401) : reply(201, lobbyBody(now))) : reply(500)) });
   await h.start();
   assert.equal(h.refreshes, 1);
-  assert.equal(h.hcCalls, 1, '게이트웨이가 거절한 토큰은 쓰지 않았으므로 다시 쓴다');
-  assert.deepEqual(h.calls.filter(isLobbyPost).map((c) => c.body.humanCheckToken), ['hc-1', 'hc-1']);
+  assert.equal(h.calls.filter(isLobbyPost).length, 2);
   assert.equal(h.last().state, 'lobby');
   // 401 두 번 → 로그인 만료
   h = harness({ schedule: sched, handler: ({ m }) => (m === 'POSTJSON' ? reply(401) : reply(500)) });
@@ -105,7 +102,7 @@ test('[ASVS v5.0.0-16.5.2] SCR-007 참가 응답: REQUIRED는 저장 뒤 추가 
   h = harness({ schedule: sched, handler: ({ m }) => (m === 'POSTJSON' ? reply(403, {}, { problem: 'identity-verification-required' }) : reply(500)) });
   await h.start();
   assert.deepEqual(h.navs, ['/events/e1']);
-  // 그 밖 403·428 → 사람 확인 실패, [다시 시도]는 새 토큰
+  // 그 밖 403·428 → 참가 실패, [다시 시도]로 다시 보낸다
   for (const [status, problem] of [[403, 'human-check-failed'], [428, 'human-check-required']]) {
     n = 0;
     h = harness({ schedule: sched, handler: ({ m, now }) => (m === 'POSTJSON' ? (++n === 1 ? reply(status, {}, { problem }) : reply(201, lobbyBody(now))) : reply(500)) });
@@ -113,16 +110,12 @@ test('[ASVS v5.0.0-16.5.2] SCR-007 참가 응답: REQUIRED는 저장 뒤 추가 
     assert.deepEqual([h.last().state, h.last().phase], ['lobby-join', 'failed'], `${status}`);
     h.ctl.retry();
     await h.run(0);
-    assert.equal(h.hcCalls, 2);
+    assert.equal(h.calls.filter(isLobbyPost).length, 2);
     assert.equal(h.last().state, 'lobby');
   }
-  // 위젯 실패(토큰 없음) → 보내지 않고 실패
-  h = harness({ schedule: sched, hc: () => null, handler: () => reply(500) });
-  await h.start();
-  assert.deepEqual([h.last().state, h.last().phase, h.calls.length], ['lobby-join', 'failed', 0]);
 });
 
-test('SCR-007 참가 409: 다른 탭이 받은 참가 토큰이 저장소에 있으면 그것으로 로비, 없으면 다른 기기. 429는 같은 토큰, 503은 새 토큰으로 다시', async () => {
+test('SCR-007 참가 409: 다른 탭이 받은 참가 토큰이 저장소에 있으면 그것으로 로비, 없으면 다른 기기. 429·503은 하한 뒤 다시', async () => {
   const sched = { openAtMs: START + 10 * 60_000, lobbyOpensAtMs: START - 60_000 };
   let h = harness({ schedule: sched, handler: ({ m }) => (m === 'POSTJSON' ? reply(409, {}, { problem: 'already-joined' }) : reply(500)) });
   await h.start();
@@ -137,7 +130,7 @@ test('SCR-007 참가 409: 다른 탭이 받은 참가 토큰이 저장소에 있
   });
   await h.start();
   assert.deepEqual([h.last().state, h.last().seedHash], ['lobby', 'ef'.repeat(32)]);
-  // 429: Retry-After 하한 위(0.5 → 1.1배) 뒤 같은 토큰
+  // 429: Retry-After 하한 위(0.5 → 1.1배) 뒤 다시
   let n = 0;
   h = harness({ schedule: sched, handler: ({ m, now }) => (m === 'POSTJSON' ? (++n === 1 ? reply(429, {}, { retryAfterMs: 2000 }) : reply(201, lobbyBody(now))) : reply(500)) });
   await h.start();
@@ -145,20 +138,20 @@ test('SCR-007 참가 409: 다른 탭이 받은 참가 토큰이 저장소에 있
   await h.run(2199);
   assert.equal(h.calls.filter(isLobbyPost).length, 1, '하한 × 1.1 전에는 다시 보내지 않는다');
   await h.run(1);
-  assert.deepEqual(h.calls.filter(isLobbyPost).map((c) => c.body.humanCheckToken), ['hc-1', 'hc-1']);
-  // 축소 운영의 429(queue-request-limited): 서버가 판정을 불러 토큰을 썼을 수 있어 503처럼 새 사람 확인(BOT-050 리뷰 3)
+  assert.equal(h.calls.filter(isLobbyPost).length, 2);
+  // 축소 운영의 429(queue-request-limited)
   n = 0;
   h = harness({ schedule: sched, handler: ({ m, now }) => (m === 'POSTJSON' ? (++n === 1 ? reply(429, { type: 'https://peaket.example/problems/queue-request-limited' }, { retryAfterMs: 10_000, problem: 'queue-request-limited' }) : reply(201, lobbyBody(now))) : reply(500)) });
   await h.start();
   await h.run(11_000);
-  assert.deepEqual(h.calls.filter(isLobbyPost).map((c) => c.body.humanCheckToken), ['hc-1', 'hc-2']);
+  assert.equal(h.calls.filter(isLobbyPost).length, 2);
   assert.equal(h.last().state, 'lobby');
-  // 503: 서버가 토큰을 썼는지 모르므로 새 사람 확인
+  // 503
   n = 0;
   h = harness({ schedule: sched, handler: ({ m, now }) => (m === 'POSTJSON' ? (++n === 1 ? reply(503, {}, { retryAfterMs: 1000 }) : reply(201, lobbyBody(now))) : reply(500)) });
   await h.start();
   await h.run(1100);
-  assert.deepEqual(h.calls.filter(isLobbyPost).map((c) => c.body.humanCheckToken), ['hc-1', 'hc-2']);
+  assert.equal(h.calls.filter(isLobbyPost).length, 2);
   assert.equal(h.last().state, 'lobby');
 });
 
@@ -227,7 +220,6 @@ test('SCR-007 다른 기기 참가 뒤 이 기기에서 다시 참가: 오픈 �
   h.ctl.rejoin();
   await h.run(0);
   assert.deepEqual(h.calls.map((c) => `${c.m} ${c.url.replace('https://q/v1/queues/e1/', '')}`), ['POSTJSON lobby-participants', 'DELETE lobby-participants/me', 'POSTJSON lobby-participants']);
-  assert.equal(h.hcCalls, 2, '다시 참가에는 새 사람 확인 토큰');
   assert.equal(h.last().state, 'lobby');
   // 오픈 뒤(로비 취소가 409) → 대기 취소 뒤 진입
   h = harness({
@@ -300,20 +292,20 @@ test('SCR-007 다른 탭의 로비 끝 상태 방송은 로비 문구(via)로 �
   assert.deepEqual([b.last().state, b.last().via], ['cancelled-elsewhere', 'lobby']);
 });
 
-test('[Q-T36 ⑧] SCR-007 로비 참가 403 sale-eligibility-required는 사람 확인 실패가 아니라 공연 상세 주소 + #sale-eligibility-required로 간다(human-check-failed 403은 그대로 사람 확인 실패, identity-verification-required는 조각 없는 공연 상세)', async () => {
+test('[Q-T36 ⑧] SCR-007 로비 참가 403 sale-eligibility-required는 참가 실패가 아니라 공연 상세 주소 + #sale-eligibility-required로 간다(human-check-failed 403은 그대로 참가 실패, identity-verification-required는 조각 없는 공연 상세)', async () => {
   const sched = { openAtMs: START + 10 * 60_000, lobbyOpensAtMs: START - 60_000 };
-  // 명단 밖: 공연 상세의 예매 제한 안내로(주소 조각, ADR-0272 결정 4). 사람 확인 실패 화면을 보이지 않고 다시 보내지 않는다
+  // 명단 밖: 공연 상세의 예매 제한 안내로(주소 조각, ADR-0272 결정 4). 참가 실패 화면을 보이지 않고 다시 보내지 않는다
   let h = harness({ schedule: sched, handler: ({ m }) => (m === 'POSTJSON' ? reply(403, {}, { problem: 'sale-eligibility-required' }) : reply(500)) });
   await h.start();
   assert.deepEqual(h.navs, ['/events/e1#sale-eligibility-required']);
-  assert.ok(!h.views.some((v) => v.state === 'lobby-join' && v.phase === 'failed'), '사람 확인 실패를 보이지 않는다');
+  assert.ok(!h.views.some((v) => v.state === 'lobby-join' && v.phase === 'failed'), '참가 실패를 보이지 않는다');
   assert.equal(h.calls.filter(isLobbyPost).length, 1, '참가를 다시 보내지 않는다');
   assert.equal(h.store.read()?.lobby, undefined, '참가 토큰을 저장하지 않는다');
   // 본인확인 전: 조각 없는 공연 상세(그대로)
   h = harness({ schedule: sched, handler: ({ m }) => (m === 'POSTJSON' ? reply(403, {}, { problem: 'identity-verification-required' }) : reply(500)) });
   await h.start();
   assert.deepEqual(h.navs, ['/events/e1']);
-  // 목록 밖 403 문제 유형(대소문자·뒤 글자 포함)은 그대로 사람 확인 실패
+  // 목록 밖 403 문제 유형(대소문자·뒤 글자 포함)은 그대로 참가 실패
   for (const problem of ['human-check-failed', 'Sale-Eligibility-Required', 'sale-eligibility-required-x', 'sale-policy-denied']) {
     h = harness({ schedule: sched, handler: ({ m }) => (m === 'POSTJSON' ? reply(403, {}, { problem }) : reply(500)) });
     await h.start();

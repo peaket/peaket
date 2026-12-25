@@ -26,7 +26,6 @@ test('[ASVS v5.0.0-3.5.6] JSONP를 쓰지 않는다: 스크립트를 만드는 �
     'apps/console-host/src/shared/lib/remotes/load-remote.ts',
     'apps/partner/src/features/human-check/turnstile.ts',
     'apps/partner/src/shared/lib/kakao-postcode.ts',
-    'apps/web/queue-room/src/live/human-check.ts',
     'apps/web/src/_pages/event-detail/ui/VenueMap.tsx',
     'apps/web/src/_pages/shop-checkout/model/postcode.ts',
     'apps/web/src/features/copy-share/kakao.ts',

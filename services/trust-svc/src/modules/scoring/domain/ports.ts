@@ -9,7 +9,6 @@ import type { BehaviorSummary, DeviceHistory, HardSignal, HumanAction, HumanChec
 export interface HumanCheckRequest {
   token: string;
   action: HumanAction;
-  remoteIp: string;
   deadlineAtMs: number;
 }
 

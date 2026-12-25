@@ -4,15 +4,14 @@
 // 가져오는 동안은 같은 모양의 누를 수 없는 버튼을 둔다(자리가 흔들리지 않게).
 import { lazy, Suspense } from 'react';
 import type { VerifyIdentityButtonProps } from '@/features/identity-verify';
+import { needsCiConsent } from '../model/exempt-genre';
 import { useSelectedRound } from './round-context';
 
 const VerifyIdentityButton = lazy(() => import('@/features/identity-verify').then((m) => ({ default: m.VerifyIdentityButton })));
 
-/** 공연법 적용 대상이 아닌 것으로 보는 장르(POL-001). 이 입장권 때문에 처음 본인확인하면 연계정보 별도 동의를 먼저 받는다(ADR-0550) */
-const EXEMPT_GENRES: ReadonlySet<string> = new Set(['팬미팅']);
-
 export function VerifyButtonLazy(props: VerifyIdentityButtonProps) {
-  const genre = useSelectedRound()?.detail.genre;
+  // 이 입장권 때문에 처음 본인확인하면 연계정보 별도 동의를 먼저 받는다(ADR-0550)
+  const ciConsent = needsCiConsent(useSelectedRound()?.detail.genre);
   return (
     <Suspense
       fallback={
@@ -21,7 +20,7 @@ export function VerifyButtonLazy(props: VerifyIdentityButtonProps) {
         </button>
       }
     >
-      <VerifyIdentityButton {...props} ciConsent={genre !== undefined && EXEMPT_GENRES.has(genre)} />
+      <VerifyIdentityButton {...props} ciConsent={ciConsent} />
     </Suspense>
   );
 }
