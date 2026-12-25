@@ -1726,6 +1726,13 @@
     "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
     "expiresAt": "2027-06-30"
   },
+  "services/ticket-svc/migrations/0040_scan_tables_monthly_partitions.sql": {
+    "rules": [
+      "renaming-table"
+    ],
+    "reason": "ADR-0588: 옛 표를 기본 파티션으로 바꾸며 같은 트랜잭션에서 같은 이름의 새 표를 세운다. 앞선 판의 앱도 그대로 읽고 쓴다. 소유자 승인 2026-12-25(D25-23)",
+    "expiresAt": "2027-06-30"
+  },
   "services/v0-monolith/migrations/0000_v0_inventory.sql": {
     "rules": [
       "require-concurrent-index-creation"

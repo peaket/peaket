@@ -6,7 +6,7 @@ ClickHouse 서버의 TLS 인증서를 내는 PEAKET 전용 인증 기관(인증�
 | --- | --- | --- |
 | Secret `peaket-store-ca` | 인증 기관의 인증서와 개인키 | `data`에만 |
 | Secret `clickhouse-tls`·`clickhouse-access-log-tls` | 서버 인증서와 개인키. ClickHouse 파드만 붙인다 | `data` |
-| ConfigMap `peaket-store-ca`(칸 `ca.crt`) | 인증 기관의 공개 인증서. 비밀이 아니다 | 클라이언트가 있는 `core`·`data`·`observability`·`otel` |
+| ConfigMap `peaket-store-ca`(칸 `ca.crt`) | 인증 기관의 공개 인증서. 비밀이 아니다 | 클라이언트가 있는 `core`·`data`·`observability`·`otel`·`platform` |
 
 ## 처음 올릴 때
 
@@ -17,7 +17,7 @@ ClickHouse 서버의 TLS 인증서를 내는 PEAKET 전용 인증 기관(인증�
    kubectl -n data get secret peaket-store-ca -o jsonpath='{.data.ca\.crt}' | base64 -d > ca.crt
    ```
 
-3. `ca.crt`로 네 네임스페이스에 ConfigMap `peaket-store-ca`를 만든다. 환경 값 폴더(`deploy/envs/<환경>/`)에 커밋해 검토를 거친다.
+3. `ca.crt`로 다섯 네임스페이스에 ConfigMap `peaket-store-ca`를 만든다. 환경 값 폴더(`deploy/envs/<환경>/`)에 커밋해 검토를 거친다.
 4. ClickHouse 두 서버가 위 Secret을 붙이고 TLS 포트(8443·9440)만 연다. 그 뒤 클라이언트를 올린다. ConfigMap이 없으면 클라이언트 파드는 뜨지 않는다.
 
 ## 갱신

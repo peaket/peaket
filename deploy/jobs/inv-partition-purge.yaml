@@ -86,6 +86,8 @@ spec:
                 - { name: OTEL_SERVICE_NAME, value: ops-svc }
                 - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
                 - { name: PEAKET_INV_PURGE_CLICKHOUSE_URL, value: "https://clickhouse.data.svc.cluster.local:8443" }
+                # ClickHouse 서버 인증서를 낸 저장소용 사설 CA(deploy/platform/store-ca, ADR-0577)
+                - { name: NODE_EXTRA_CA_CERTS, value: /etc/peaket/store-ca/ca.crt }
                 - { name: PEAKET_INV_PURGE_CLICKHOUSE_USER, value: inv_purger }
                 - { name: PEAKET_PUSHGATEWAY_URL, value: "http://prometheus-pushgateway.observability.svc:9091" }
                 - name: PEAKET_INV_PURGE_CLICKHOUSE_PASSWORD
@@ -111,6 +113,9 @@ spec:
                 limits: { memory: 256Mi }
               volumeMounts:
                 - { name: tmp, mountPath: /tmp }
+                - { name: store-ca, mountPath: /etc/peaket/store-ca, readOnly: true }
           volumes:
             - name: tmp
               emptyDir: {}
+            - name: store-ca
+              configMap: { name: peaket-store-ca }

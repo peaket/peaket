@@ -4,14 +4,14 @@ rule_files:
 evaluation_interval: 30s
 tests:
   - name: 'P-T83 payment_mismatch_cancel_stopped: 한 파드에서 한 번 오르면 SEV1이고 30분 뒤 풀린다'
-    interval: 30s
+    interval: 15s
     input_series:
       - series: 'payment_mismatch_cancel_total{event="limit",instance="payment-svc-a"}'
-        values: '0x10 1x90'
+        values: '0x21 1x180'
       - series: 'payment_mismatch_cancel_total{event="limit",instance="payment-svc-b"}'
-        values: '0x100'
+        values: '0x200'
       - series: 'payment_mismatch_cancel_total{event="sent",instance="payment-svc-a"}'
-        values: '0x5 3x95'
+        values: '0x11 3x190'
     promql_expr_test:
       - expr: 'ALERTS{alertstate="firing"}'
         eval_time: 5m
@@ -25,14 +25,14 @@ tests:
         eval_time: 40m
         exp_samples: []
   - name: 'P-T83 payment_mismatch_cancel_unconfirmed: 한 파드에서 한 번 오르면 SEV1이고 30분 뒤 풀린다'
-    interval: 30s
+    interval: 15s
     input_series:
       - series: 'payment_mismatch_cancel_total{event="unconfirmed",instance="payment-svc-a"}'
-        values: '0x10 1x90'
+        values: '0x21 1x180'
       - series: 'payment_mismatch_cancel_total{event="unconfirmed",instance="payment-svc-b"}'
-        values: '0x100'
+        values: '0x200'
       - series: 'payment_mismatch_cancel_total{event="sent",instance="payment-svc-a"}'
-        values: '0x5 3x95'
+        values: '0x11 3x190'
     promql_expr_test:
       - expr: 'ALERTS{alertstate="firing"}'
         eval_time: 5m
