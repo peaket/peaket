@@ -1740,5 +1740,117 @@
     ],
     "reason": "기준선(소유자 결정 2026-12-05 ⑤, W4-CIFIX-1): 2026-12-05 전에 더한 마이그레이션의 Squawk 2.74.0 기존 지적. 새 마이그레이션은 예외 없이 통과해야 한다",
     "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0097_notification_broadcast.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "색인은 모두 같은 파일에서 만든 빈 새 표의 것이라 트랜잭션 안에서 만들어도 기존 행이나 요청을 막지 않는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0103_retention_schema.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "색인은 모두 같은 파일에서 만든 빈 새 표의 것이라 트랜잭션 안에서 만들어도 기존 행이나 요청을 막지 않는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0046_staff_accounts.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "색인은 모두 같은 파일에서 만든 빈 새 표의 것이라 트랜잭션 안에서 만들어도 기존 행이나 요청을 막지 않는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0077_bot_review_session_claim.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "색인은 모두 같은 파일에서 만든 빈 새 표의 것이라 트랜잭션 안에서 만들어도 기존 행이나 요청을 막지 않는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0079_erasure_record.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "색인은 모두 같은 파일에서 만든 빈 새 표의 것이라 트랜잭션 안에서 만들어도 기존 행이나 요청을 막지 않는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/purchase-svc/migrations/0053_retention_order_buyer.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "색인은 모두 같은 파일에서 만든 빈 새 표의 것이라 트랜잭션 안에서 만들어도 기존 행이나 요청을 막지 않는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ticket-svc/migrations/0027_account_admission_device.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "색인은 모두 같은 파일에서 만든 빈 새 표의 것이라 트랜잭션 안에서 만들어도 기존 행이나 요청을 막지 않는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0089_partner_inbox_settlement_kinds.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "값 검사 제약을 새 값까지 담은 것으로 바꾼다. 옛 제약을 지운 뒤 같은 이름으로 NOT VALID 제약을 바로 더하는 꼴(docs/devops.md §7.2)이고 옛 값을 모두 담는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0091_partner_urgent_notice_kinds.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "값 검사 제약을 새 값까지 담은 것으로 바꾼다. 옛 제약을 지운 뒤 같은 이름으로 NOT VALID 제약을 바로 더하는 꼴(docs/devops.md §7.2)이고 옛 값을 모두 담는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0093_partner_product_idempotency.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "값 검사 제약을 새 값까지 담은 것으로 바꾼다. 옛 제약을 지운 뒤 같은 이름으로 NOT VALID 제약을 바로 더하는 꼴(docs/devops.md §7.2)이고 옛 값을 모두 담는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0100_takedown_same_author.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "값 검사 제약을 새 값까지 담은 것으로 바꾼다. 옛 제약을 지운 뒤 같은 이름으로 NOT VALID 제약을 바로 더하는 꼴(docs/devops.md §7.2)이고 옛 값을 모두 담는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0047_contact_verification.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "값 검사 제약을 새 값까지 담은 것으로 바꾼다. 옛 제약을 지운 뒤 같은 이름으로 NOT VALID 제약을 바로 더하는 꼴(docs/devops.md §7.2)이고 옛 값을 모두 담는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0048_consent_kinds.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "값 검사 제약을 새 값까지 담은 것으로 바꾼다. 옛 제약을 지운 뒤 같은 이름으로 NOT VALID 제약을 바로 더하는 꼴(docs/devops.md §7.2)이고 옛 값을 모두 담는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0073_partner_notice_delivery.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "같은 파일에서 더한 새 칸 delivery_status의 값 검사 제약이다. 지우는 줄은 다시 돌려도 되게 하는 IF EXISTS이고 옛 제약은 없으며, 바로 NOT VALID로 더한다(docs/devops.md §7.2). 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0045_product_settlement_once.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "값 검사 제약을 새 값까지 담은 것으로 바꾼다. 옛 제약을 지운 뒤 같은 이름으로 NOT VALID 제약을 바로 더하는 꼴(docs/devops.md §7.2)이고 옛 값을 모두 담는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/payment-svc/migrations/0050_product_refund_scan.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "값 검사 제약을 새 값까지 담은 것으로 바꾼다. 옛 제약을 지운 뒤 같은 이름으로 NOT VALID 제약을 바로 더하는 꼴(docs/devops.md §7.2)이고 옛 값을 모두 담는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
   }
 }

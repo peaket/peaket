@@ -138,3 +138,10 @@ condition = 'AND'
 targetRules = ['generic-api-key']
 paths = ['''^services/payment-svc/test-int/reconciled\-ledger\-day\.int\.test\.ts$''', '''^docs/review/plans/FIX\-reconciled\-ledger\-double\-2026\-12\-18\.md$''']
 regexes = ['''^cancel\-[a-z]{6}\-[a-z]{5}\-a1$''']
+
+[[allowlists]]
+description = '''데모 이미지 빌드 시험이 지어낸 카카오 공유 앱 키(0~f를 두 번 늘어놓은 32자, 커밋 50223342a)와 토스 웹훅 서명 시험이 지어낸 서명 키 조각(대소문자를 섞은 16자, 커밋 f6ddbef47). 어느 서비스의 키도 아니다. 소유자 승인 2026-12-26'''
+condition = 'AND'
+targetRules = ['generic-api-key']
+paths = ['''^tools/local/demo\-images\.test\.mjs$''', '''^services/payment\-svc/test/toss\-webhook\-signature\.test\.ts$''']
+regexes = ['''^(?:0123456789abcdef){2}$''', '''^AbCdEf012345\x36789$''']
