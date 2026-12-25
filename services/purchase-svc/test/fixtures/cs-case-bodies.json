@@ -35,7 +35,7 @@
       "adapter": "HttpRefundAccountNotice",
       "metricKind": "REFUND_ACCOUNT_PENDING",
       "input": { "cancellationId": "0193a000-0000-7000-8000-0000000c0005", "orderId": "0193a000-0000-7000-8000-0000000d0005" },
-      "body": { "eventKey": "adfce1ad-f982-6539-3b86-013300a1aa8b", "kind": "REFUND_ACCOUNT_PENDING", "sourceId": "0193a000-0000-7000-8000-0000000c0005", "category": "REFUND", "createdAt": "2026-11-19T01:00:00.000Z" }
+      "body": { "eventKey": "adfce1ad-f982-6539-3b86-013300a1aa8b", "kind": "REFUND_ACCOUNT_PENDING", "sourceId": "0193a000-0000-7000-8000-0000000c0005", "category": "REFUND", "detail": "결제사에서 진행 중인 취소가 있을 수 있습니다. 결제 도구로 결제사 상태를 확인하기 전에는 손으로 환급하지 마세요.", "createdAt": "2026-11-19T01:00:00.000Z" }
     }
   ]
 }

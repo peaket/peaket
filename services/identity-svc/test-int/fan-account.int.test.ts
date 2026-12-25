@@ -137,8 +137,8 @@ test('I-T79_⑧ 동의 행의 고지 문안 판은 동의마다 문서의 시행
   const s = await t.login();
   await t.complete.run({ accountId: s.accountId, sessionId: s.sessionId, input: { ...FORM, consents: { ...FORM.consents, marketingUse: true }, nickname: unique() } });
   const rows = await q<{ kind: string; notice_version: string }>('select kind, notice_version from consent where account_id = $1', [s.accountId]);
-  // 연계정보 동의(CI_LINKAGE)는 가입이 아니라 팬미팅의 첫 본인확인에서 받는다(ADR-0550)
-  const { CI_LINKAGE: _later, ...atSignup } = CONSENT_NOTICE_VERSIONS;
+  // 가입에서 받지 않는 둘: 연계정보 동의(CI_LINKAGE)는 팬미팅의 첫 본인확인에서(ADR-0550), 사람 확인 도구 동의(HUMAN_CHECK)는 추가 검증 화면에서 받는다(ADR-0590 결정 4)
+  const { CI_LINKAGE: _atFirstVerification, HUMAN_CHECK: _atQueueVerification, ...atSignup } = CONSENT_NOTICE_VERSIONS;
   expect(Object.fromEntries(rows.map((r) => [r.kind, r.notice_version]))).toEqual(atSignup);
 });
 

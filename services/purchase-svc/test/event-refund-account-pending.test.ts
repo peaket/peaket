@@ -274,7 +274,7 @@ describe('P-T72 ⑤ HttpRefundAccountNotice', () => {
     await notice.open({ cancellationId: CANCELLATION, orderId: '0193a000-0000-7000-8000-0000000004e2', nowMs: NOW });
     expect(seen).toHaveLength(1);
     expect(seen[0]).toMatchObject({ method: 'POST', path: '/internal/v1/cs-cases', timeoutCapMs: 5_000, headers: { 'content-type': 'application/json', 'x-peaket-internal-token': 'it-token' } });
-    expect(JSON.parse(seen[0]!.body as string)).toEqual({ eventKey: expectedKey(), kind: 'REFUND_ACCOUNT_PENDING', sourceId: CANCELLATION, category: 'REFUND', createdAt: new Date(NOW).toISOString() });
+    expect(JSON.parse(seen[0]!.body as string)).toEqual({ eventKey: expectedKey(), kind: 'REFUND_ACCOUNT_PENDING', sourceId: CANCELLATION, category: 'REFUND', detail: '결제사에서 진행 중인 취소가 있을 수 있습니다. 결제 도구로 결제사 상태를 확인하기 전에는 손으로 환급하지 마세요.', createdAt: new Date(NOW).toISOString() });
   });
 
   test('P-T72 ⑤ 2xx 밖(401·409·500)은 던진다(연 시각을 쓰지 않게)', async () => {

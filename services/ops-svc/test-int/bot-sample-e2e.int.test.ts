@@ -312,6 +312,8 @@ const assignEnv = (): Record<string, string> => ({
   // 배포 CronJob(deploy/jobs/bot-review-assign.yaml)의 plain env와 같은 이름이어야 한다(⑪의 글자 대조, R-978)
   OTEL_SERVICE_NAME: 'ops-svc',
   NODE_OPTIONS: '--disable-sigusr1',
+  // 저장소용 사설 CA(ADR-0577). 시험의 ClickHouse는 TLS가 없는 http라 쓰이지 않는다. 파일이 없으면 Node는 경고만 낸다
+  NODE_EXTRA_CA_CERTS: '/etc/peaket/store-ca/ca.crt',
   PEAKET_BOT_REVIEW_SOURCE: 'clickhouse',
   PEAKET_ANALYTICS_CLICKHOUSE_URL: ch.url,
   PEAKET_ANALYTICS_CLICKHOUSE_USER: 'an_ops_reader',
@@ -560,7 +562,10 @@ describe('FR-049 BOT-080 표본 후보 원장 끝에서 끝(실제 Kafka·ClickH
     const env = assignEnv();
     expect([...Object.keys(plain), ...secretNames].sort()).toEqual(Object.keys(env).sort());
     expect(secretNames.sort()).toEqual(['PEAKET_ANALYTICS_CLICKHOUSE_PASSWORD', 'PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD', 'PEAKET_DATABASE_URL']);
-    for (const name of ['NODE_OPTIONS', 'PEAKET_BOT_REVIEW_SOURCE', 'PEAKET_ANALYTICS_CLICKHOUSE_USER', 'PEAKET_BOT_SAMPLE_CLICKHOUSE_USER']) expect(plain[name], name).toBe(env[name]);
+    for (const name of ['NODE_OPTIONS', 'NODE_EXTRA_CA_CERTS', 'PEAKET_BOT_REVIEW_SOURCE', 'PEAKET_ANALYTICS_CLICKHOUSE_USER', 'PEAKET_BOT_SAMPLE_CLICKHOUSE_USER']) expect(plain[name], name).toBe(env[name]);
+    // CA 파일은 그 자리에 실제로 붙는다(이름만 맞고 붙지 않으면 운영에서 TLS가 실패한다)
+    expect(job).toMatch(/- \{ name: store-ca, mountPath: \/etc\/peaket\/store-ca, readOnly: true \}/);
+    expect(job).toMatch(/- name: store-ca\n\s*configMap: \{ name: peaket-store-ca \}/);
 
     const run = await runAssign();
     expect(run.code, run.stderr.slice(-2000)).toBe(0);

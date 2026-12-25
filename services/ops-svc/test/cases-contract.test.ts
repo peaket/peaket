@@ -23,7 +23,7 @@ describe('P-T75 ① purchase-svc CS 건 본문 다섯 종류를 실제 받는 �
       const first = await controller.create(c.body);
       expect(first, c.name).toMatchObject({ accepted: true, caseId: expect.any(String) });
       expect(store.cases.size, c.name).toBe(1);
-      expect([...store.cases.values()][0], c.name).toMatchObject({ kind: c.body.kind, targetRef: c.body.sourceId, status: 'OPEN' });
+      expect([...store.cases.values()][0], c.name).toMatchObject({ kind: c.body.kind, targetRef: c.body.sourceId, status: 'OPEN', detail: c.body.detail ?? null });
       const again = await controller.create(c.body);
       expect(again, `${c.name} 다시`).toEqual(first);
       expect(store.cases.size, `${c.name} 다시`).toBe(1);
