@@ -3,7 +3,7 @@
 // 필요한 것: Docker 엔진, apache/kafka:3.9.2, valkey/valkey:8.1-alpine. Kafka 토픽은 시험이 먼저 만든다(자동 생성 끔).
 import * as grpc from '@grpc/grpc-js';
 import * as protoLoader from '@grpc/proto-loader';
-import { avroSchemas } from '@peaket/contracts/avro';
+import { avroSchemas, localSchemaIds } from '@peaket/contracts/avro';
 import { queueV1Queue } from '@peaket/contracts/proto';
 import { TrustVerdict } from '@peaket/contracts/asyncapi';
 import { createHotRedis, type HotRedis, systemClock } from '@peaket/platform';
@@ -72,7 +72,7 @@ async function ready(): Promise<void> {
 }
 
 const encoder = createAvroEncoder({
-  schemaIds: { [`${CANDIDATES}-${RECORD}`]: 14 },
+  schemaIds: { [`${CANDIDATES}-${RECORD}`]: localSchemaIds[`${CANDIDATES}-${RECORD}`]! },
   schemas: avroSchemas,
   produces: [{ topic: CANDIDATES, record: RECORD }],
 });

@@ -3,7 +3,7 @@
 // decode는 실제 공용 Avro 리더로 계약 판 바이트를 읽어, 깨진 바이트·모르는 스키마·계약 위반을 거절로 돌리는지 본다.
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
-import { avroSchemas } from '@peaket/contracts/avro';
+import { avroSchemas, localSchemaIds } from '@peaket/contracts/avro';
 import { UnknownSchemaError, createAvroEncoder } from '@peaket/platform/avro';
 import { beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { telemetryEncoder } from './avro-telemetry.js';
@@ -298,7 +298,8 @@ describe('F-04-21-consume 후보 소비 실행기', () => {
 
     for (const env of ['local', 'ci']) {
       const source = select(env);
-      const schema = (await source.byId(14)) as { name: string };
+      // 로컬 번호는 주제 이름 차례라 토픽이 늘면 밀린다(ADR-0357 결정 4)
+      const schema = (await source.byId(localSchemaIds['telemetry.trust-candidates-peaket.telemetry.TrustCandidate']!)) as { name: string };
       expect(schema.name).toBe('TrustCandidate');
       await expect(source.byId(99)).rejects.toMatchObject({ name: 'UnknownSchemaError' });
     }
