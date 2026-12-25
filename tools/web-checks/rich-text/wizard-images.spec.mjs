@@ -1,7 +1,8 @@
 // 위저드 1단계 포스터·상세 이미지(CMP-069 제어형, ADR-0257 결정 4, 두 칸으로 나눔은 ADR-0507) 재현 시험. FE-T41과 같은 파트너 빌드·서버(/events/new)를 쓴다.
 // 브라우저에서만 드러나는 초점 결함을 본다: 줄을 [위로]·[아래로]로 옮긴 뒤 다른 칸에 글자를 치면 초점이 옮기기 버튼으로 끌려가지 않아야 한다.
 import { deflateSync } from 'node:zlib';
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './session-test.mjs';
 
 const DRAFT_KEY = 'peaket.partner.wizard-draft.v1';
 

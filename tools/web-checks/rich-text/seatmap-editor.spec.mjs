@@ -2,7 +2,8 @@
 // 파트너 API(https://partner-api.peaket.example)는 page.route로 채우고, 답은 실제 core-svc 통합 시험과 같은 골든 파일
 // (services/core-svc/test-int/fixtures/seatmap-editor/)이다. 문서 상태는 화면의 [JSON으로 내보내기] 파일로 읽는다(시험용 창 변수를 두지 않는다, FE-T21).
 // 늦게 싣는 덩어리 크기와 CSP·Trusted Types 위반은 reports/seatmap-editor.json에 남긴다.
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { signInPartner, test } from './session-test.mjs';
 import { existsSync, mkdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 import { isBidiFirefox } from '../lib/firefox.mjs';
@@ -669,6 +670,7 @@ test('FE-T46 ⑧ 구역 ID가 __proto__인 JSON을 가져온 뒤에도 그 구�
 
 test('휴대폰 폭에서는 편집 화면(캔버스·Konva)을 싣지 않고 미리보기와 요약 줄만 보인다', async ({ browser }) => {
   const ctx = await browser.newContext({ viewport: { width: 375, height: 812 }, baseURL: test.info().project.use.baseURL });
+  await signInPartner(ctx);
   const page = await ctx.newPage();
   const bodies = [];
   page.on('response', async (r) => {

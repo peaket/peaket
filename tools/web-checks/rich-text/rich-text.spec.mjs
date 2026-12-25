@@ -4,7 +4,8 @@
 // ⑤ 키보드(굵게 단축키, 도구 막대 방향키)와 역할(textbox·toolbar). 잰 값은 reports/rich-text.json에 남는다.
 // Next.js가 늦게 싣는 덩어리를 <script src>로 넣는 Trusted Types 위반은 따로 센다(frameworkViolations). OPS-340(F-03-1, ADR-0360 결정 7)이 좁은 기본 정책으로 없앴으므로
 // 그 수도 0이어야 하고, 페이지가 만든 정책 이름은 파트너 보고 모드 목록(docs/frontend.md §5.14.1: peaket peaket-paste nextjs default) 안이다.
-import { test, expect } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './session-test.mjs';
 import { mkdirSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { gzipSync } from 'node:zlib';
 

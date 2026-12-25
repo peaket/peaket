@@ -2,7 +2,8 @@
 // STADIUM 크기(약 5만 석) 시험 배치(플로어 사각형 6개 + 스탠드 곡선 띠 30개)를 가짜 API로 열고 ① 구역 하나를 5초 끌기 ② 회전 손잡이로 5초 돌리기
 // ③ 좌석 다듬기에서 상자로 약 1,000석을 골라 화살표로 옮기기를 CPU 스로틀 없이 한 번, 4배 느린 CPU(Chromium CDP)로 한 번 잰다.
 // 프레임 시간은 requestAnimationFrame 간격, 긴 작업은 longtask, 조작 지연은 Event Timing(keydown·pointer) duration이다. 결과는 reports/fe-t33.json.
-import { expect, test } from '@playwright/test';
+import { expect } from '@playwright/test';
+import { test } from './session-test.mjs';
 import { mkdirSync, writeFileSync } from 'node:fs';
 
 const API = 'https://partner-api.peaket.example';

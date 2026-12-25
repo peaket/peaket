@@ -7,12 +7,6 @@ import { firefoxUse } from './lib/firefox.mjs';
 import { EXTERNAL_SERVERS, HOST } from './seed-css/apps.mjs';
 
 const PORT = 4122;
-/**
- * 로그인한 것처럼 연다. 세션 쿠키가 없으면 proxy가 위저드 대신 로그인 화면으로 보낸다. proxy는 값이 있는지만 보고, 이 검사는 서버 API의 답을 쓰지 않는다.
- * 요청 머리로 넣는 까닭: WebKit은 http 주소에서 Secure 쿠키(__Secure- 접두)를 저장하지 않는다
- */
-const SESSION = '__Secure-peaket_partner_at=web-checks';
-
 export default defineConfig({
   testDir: './rich-text',
   testMatch: /\.spec\.mjs$/,
@@ -21,7 +15,7 @@ export default defineConfig({
   workers: 1,
   forbidOnly: !!process.env.CI,
   reporter: [['list'], ['junit', { outputFile: 'reports/rich-text.junit.xml' }]],
-  use: { baseURL: `http://${HOST}:${PORT}`, trace: 'off', extraHTTPHeaders: { cookie: SESSION } },
+  use: { baseURL: `http://${HOST}:${PORT}`, trace: 'off' },
   projects: [
     { name: 'chromium', use: { ...devices['Desktop Chrome'] } },
     { name: 'webkit', use: { ...devices['Desktop Safari'] } },
