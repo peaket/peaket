@@ -96,7 +96,7 @@
   ],
   "generator": { "droppedIterationsMax": 0, "cpuPctMax": 80, "memPctMax": 90, "minHttpReqs": 1 },
   "k8": {
-    "ids": ["G-01", "G-02", "G-03", "G-04", "G-05", "G-06", "G-07", "G-08", "G-09", "G-10"],
+    "ids": ["G-01", "G-02", "G-03", "G-04", "G-05", "G-06", "G-07", "G-08", "G-10"],
     "intervals": {
       "fast": { "scrapeSec": 5, "evalSec": 5, "groupWaitSec": 5, "forSec": 0 },
       "opsRt": { "scrapeSec": 15, "evalSec": 5, "groupWaitSec": 5, "forSec": 0 },

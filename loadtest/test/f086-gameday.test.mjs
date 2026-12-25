@@ -27,13 +27,13 @@ const ALTERNATE = ['G-02', 'G-03', 'G-04', 'G-10', 'G-16', 'G-26', 'G-27', 'G-29
 const SIMULATED = ['G-17', 'G-28', 'G-32', 'G-33'];
 /** 이 계획의 무대로 §5.2의 장애를 낼 수 없는 시나리오(RV086-01) */
 const STAGE_MISSING = ['G-02', 'G-07', 'G-09', 'G-14', 'G-25', 'G-29', 'G-30'];
-/** K8은 G-01~G-10만 본다(docs/observability.md §12) */
-const K8_IDS = ALL_IDS.slice(0, 10);
+/** K8의 탐지는 G-01~G-10에서 G-09를 뺀 9종만 센다(docs/observability.md §12, ADR-0575) */
+const K8_IDS = ALL_IDS.slice(0, 10).filter((id) => id !== 'G-09');
 /** 정본 §4: slo-fast만 긁기 5초, 그 밖은 15초. §12: G-08~G-10은 for 30초 */
 const FAST_INTERVAL = { scrapeSec: 5, evalSec: 5, groupWaitSec: 5, forSec: 0 };
 const OPS_RT_INTERVAL = { scrapeSec: 15, evalSec: 5, groupWaitSec: 5, forSec: 0 };
 const CAUSE_INTERVAL = { scrapeSec: 15, evalSec: 5, groupWaitSec: 5, forSec: 30 };
-const K8_INTERVAL = Object.fromEntries(K8_IDS.map((id) => [id, id === 'G-07' ? OPS_RT_INTERVAL : ['G-08', 'G-09', 'G-10'].includes(id) ? CAUSE_INTERVAL : FAST_INTERVAL]));
+const K8_INTERVAL = Object.fromEntries(K8_IDS.map((id) => [id, id === 'G-07' ? OPS_RT_INTERVAL : ['G-08', 'G-10'].includes(id) ? CAUSE_INTERVAL : FAST_INTERVAL]));
 const MODE_BY_ID = Object.fromEntries(ALL_IDS.map((id) => [id, LOCAL.includes(id) ? '로컬 실행' : ALTERNATE.includes(id) ? '대체 장애' : '모의 진행']));
 const CAUSE_TYPES = ['변경', '외부 의존', '내부 저장소·메시징', '용량·포화', '코드 결함', '데이터', '보안', '운영 조작', '기반', '기타'];
 const RESPONSE_CHECKS = ['expectedAlert', 'expectedAction', 'invariantHeld'];
@@ -292,7 +292,7 @@ test('MSR-060 ② 측정 창 4d~4g·무대·잠금·중단 규칙·인자 규칙
   const parsed = m.parseGamedayArgs(['--window', '4d']);
   assert.equal(parsed.command, 'run');
   assert.equal(parsed.window, '4d');
-  assert.deepEqual(parsed.scenarios, K8_IDS);
+  assert.deepEqual(parsed.scenarios, ALL_IDS.slice(0, 10));
 
   expectUsage(() => m.parseGamedayArgs([]), /--window/);
   expectUsage(() => m.parseGamedayArgs(['--window', '4z']), /4z|창/);
@@ -426,21 +426,25 @@ test('MSR-060 ③ K8 간격·탐지 60초·전파 3초·소진 배수·발생기
   r = m.judgeScenario(scenarioRun({ scenario: 'G-26' }));
   assert.equal(r.verdict, '판정 못 함');
 
-  // K8 종합: 10종 결과가 모두 통과일 때만 통과
+  // K8 종합: 9종 결과가 모두 통과일 때만 통과
   const passResults = K8_IDS.map((id) => ({ scenario: id, verdict: '통과', alertDetected: true, detectionSec: 30, propagationSec: 2 }));
   let k8 = m.judgeK8Results(passResults);
   assert.equal(k8.verdict, '통과');
-  assert.equal(k8.detected, 10);
-  assert.equal(k8.within60, 10);
+  assert.equal(k8.detected, 9);
+  assert.equal(k8.within60, 9);
   assert.equal(k8.maxPropagationSec, 2);
   k8 = m.judgeK8Results(passResults.map((x) => (x.scenario === 'G-05' ? { ...x, verdict: '미달' } : x)));
   assert.equal(k8.verdict, '미달');
   k8 = m.judgeK8Results(passResults.map((x) => (x.scenario === 'G-05' ? { ...x, verdict: '무효' } : x)));
   assert.equal(k8.verdict, '판정 못 함');
-  k8 = m.judgeK8Results(passResults.slice(0, 9));
+  k8 = m.judgeK8Results(passResults.slice(0, 8));
   assert.equal(k8.verdict, '판정 못 함');
+  // G-09(리더 교체)는 울리지 않는 것이 맞아 탐지 셈에 들지 않는다(ADR-0575). 끼워 넣으면 셈을 받지 않는다
+  assert.deepEqual(m.K8_DETECTION_IDS, K8_IDS);
+  const withLeader = [...passResults, { scenario: 'G-09', verdict: '통과', alertDetected: false, detectionSec: null, propagationSec: null }];
+  assert.equal(m.judgeK8Results(withLeader).verdict, '판정 못 함');
 
-  // 현재 무대에서는 G-09(admission-ctrl 리더)를 낼 수 없어 K8 종합은 판정 못 함
+  // 현재 무대에서는 G-02·G-07을 낼 수 없어 K8 종합은 판정 못 함
   const rawRuns = K8_IDS.map((id) => m.judgeScenario(scenarioRun({ scenario: id })));
   k8 = m.judgeK8(rawRuns);
   assert.equal(k8.verdict, '판정 못 함');

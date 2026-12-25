@@ -19,10 +19,10 @@
     "used": false
   },
   "k8": {
-    "ids": ["G-01", "G-02", "G-03", "G-04", "G-05", "G-06", "G-07", "G-08", "G-09", "G-10"],
+    "ids": ["G-01", "G-02", "G-03", "G-04", "G-05", "G-06", "G-07", "G-08", "G-10"],
     "detectionSec": 60,
     "propagationSec": 3,
-    "denominator": 10,
+    "denominator": 9,
     "g07Fallback": "T1이 없으면 T1p로 계산하고 usedT1p를 표시한다",
     "csv": ["scenario", "source", "run_id", "t0", "t1", "t1p", "t2", "t3", "detection_sec", "propagation_sec", "verdict", "evidence"],
     "rows": [
@@ -34,7 +34,6 @@
       { "id": "G-06", "source": "F-08-6" },
       { "id": "G-07", "source": "F-08-6" },
       { "id": "G-08", "source": "F-08-6" },
-      { "id": "G-09", "source": "F-08-6" },
       { "id": "G-10", "source": "F-08-6·F-08-12" }
     ]
   },
@@ -105,9 +104,9 @@
     { "id": "F-08-6", "status": "미측정" }
   ],
   "boundaries": [
-    { "feature": "F-08-6", "owns": "Game Day 33종 전체·gameday.mjs·SLO/KPI ADR", "doesNot": "이 기능은 K8 10행만 읽고 33종을 다시 만들지 않는다" },
+    { "feature": "F-08-6", "owns": "Game Day 33종 전체·gameday.mjs·SLO/KPI ADR", "doesNot": "이 기능은 K8 9행만 읽고 33종을 다시 만들지 않는다" },
     { "feature": "F-08-12", "owns": "14종 로컬 실행·gameday-local.mjs·보고서", "doesNot": "이 기능은 G-02·G-10 두 행만 읽고 도구·보고서를 고치지 않는다" },
-    { "feature": "F-08-13", "owns": "G-18·G-26~G-28·G-32·G-33·복원 연습 3종", "doesNot": "이 기능은 K8 10종에 닿지 않고 결과를 미측정(증거 설계만)으로 인용만 한다" },
+    { "feature": "F-08-13", "owns": "G-18·G-26~G-28·G-32·G-33·복원 연습 3종", "doesNot": "이 기능은 K8 9종에 닿지 않고 결과를 미측정(증거 설계만)으로 인용만 한다" },
     { "feature": "F-08-15", "owns": "OPS-520 보내기 비교·Sentry 운영 방식·OPS-530 M4 블로그", "doesNot": "이 기능은 OPS-510 계산 결과만 넘긴다" }
   ],
   "commands": [

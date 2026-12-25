@@ -122,7 +122,7 @@ const CATALOG = [
   ['G-06', 'realtime-gw 송신 큐 포화', 'realtime-gw', '송신 버퍼 큐 포화', '버퍼 1초 연결 비율 경보', '1초 묶음·화면 밖 폴링'],
   ['G-07', '스트림 작업자 밀림', 'ops-rt', 'ClickHouse 삽입 지연', '실시간 표 신선도 경고', 'Prometheus 대체 표시'],
   ['G-08', 'ops-svc 전면 종료', 'ops-svc', '관제 백엔드 파드 전면 종료', 'ops-svc 가용성 상실 SEV1', '런북 CLI로 제어 gRPC'],
-  ['G-09', 'admission-ctrl 리더 종료', 'admission-ctrl', '리더 SIGKILL', '리더 부재 SEV2', 'Lease 대기 파드 승격·중복 0'],
+  ['G-09', 'admission-ctrl 리더 종료', 'admission-ctrl', '리더 SIGKILL', '리더 부재 30초 초과일 때만 SEV2', 'Lease 대기 파드 승격·중복 0'],
   ['G-10', 'Kafka 브로커 1대 오프라인', 'kafka', '브로커 1대 오프라인', '브로커 오프라인 SEV2', 'RF3·minISR2로 거래 지속'],
   ['G-11', '관측 스택 전체 정지', 'observability', '관측 스택 전체 정지', '데드맨 스위치·온콜', 'Prometheus 밖 숫자·런북 CLI'],
   ['G-12', '자동 제어·수동 명령 충돌', 'admission-ctrl', '자동 AIMD·수동 명령 충돌', '자동화 제어 충돌 기록', '15분 수동 우선·복귀'],
@@ -155,10 +155,16 @@ function modeOf(id) {
   return '로컬 실행';
 }
 
+/**
+ * 탐지 시간을 세는 시나리오. G-01~G-10에서 G-09(리더 교체)를 뺀다(ADR-0575).
+ * 대기 파드가 30초 안에 이어받으면 경보가 울리지 않는 것이 맞아, 울렸는지로 셀 수 없다. G-09는 기대 대응(새 리더·중복 0건)으로 판정한다
+ */
+export const K8_DETECTION_IDS = Object.freeze(ALL_IDS.slice(0, 10).filter((id) => id !== 'G-09'));
+
 function k8IntervalOf(id) {
-  if (!ALL_IDS.slice(0, 10).includes(id)) return null;
+  if (!K8_DETECTION_IDS.includes(id)) return null;
   if (id === 'G-07') return { ...OPS_RT_INTERVAL };
-  if (['G-08', 'G-09', 'G-10'].includes(id)) return { ...CAUSE_INTERVAL };
+  if (['G-08', 'G-10'].includes(id)) return { ...CAUSE_INTERVAL };
   return { ...FAST_INTERVAL };
 }
 
@@ -335,8 +341,8 @@ export function judgeK8Results(results) {
     within60: list.filter((r) => typeof r.detectionSec === 'number' && r.detectionSec <= GAMEDAY_DEFAULTS.detectLimitSec).length,
     maxPropagationSec: list.reduce((m, r) => (typeof r.propagationSec === 'number' ? Math.max(m, r.propagationSec) : m), 0),
   };
-  if (list.length !== 10 || new Set(ids).size !== 10 || !ALL_IDS.slice(0, 10).every((id) => ids.includes(id))) {
-    return { verdict: '판정 못 함', reasons: ['K8 10종 결과가 모두 있지 않다'], ...base };
+  if (list.length !== K8_DETECTION_IDS.length || new Set(ids).size !== list.length || !K8_DETECTION_IDS.every((id) => ids.includes(id))) {
+    return { verdict: '판정 못 함', reasons: ['K8 9종 결과가 모두 있지 않다'], ...base };
   }
   if (list.some((r) => r.verdict === '무효' || r.verdict === '판정 못 함')) return { verdict: '판정 못 함', reasons: ['무효·판정 못 함 결과가 있다'], ...base };
   if (list.some((r) => r.verdict === '미달')) return { verdict: '미달', reasons: ['미달 결과가 있다'], ...base };
@@ -581,7 +587,7 @@ export function renderGamedayReport() {
     '| 시나리오 | 탐지(초) | 전파(초) | 판정 | 표시 |',
     '| --- | --- | --- | --- | --- |',
   );
-  for (const id of ALL_IDS.slice(0, 10)) lines.push(`| ${id} | 미측정 | 미측정 | 미측정 | 미측정 |`);
+  for (const id of K8_DETECTION_IDS) lines.push(`| ${id} | 미측정 | 미측정 | 미측정 | 미측정 |`);
   lines.push(
     '',
     '## 3. 포스트모템·인시던트',

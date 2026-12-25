@@ -1,5 +1,5 @@
 // F-08-14 K8/K9·관측 백엔드 비교의 순수 함수. 계획 docs/review/plans/F-08-14.md §6~§10.
-// - K8은 G-01~G-10의 T0·T1·T1p·T2·T3에서 탐지·전파를 계산한다. G-07만 T1 대신 T1p를 쓴다.
+// - K8은 G-01~G-10에서 G-09를 뺀 9종(ADR-0575)의 T0·T1·T1p·T2·T3에서 탐지·전파를 계산한다. G-07만 T1 대신 T1p를 쓴다.
 // - K9는 HPA 파드 확장 시간(복제 1→N, --settle)이다. 관측 백엔드 비교는 OPS-510이다.
 // - OPS-510은 로컬 양을 외삽해 후보·구성 요소·요청 기록 저장소 세 안의 연간 비용을 계산한다.
 // - 이 파일은 측정 결과를 주장하지 않는다. 입력이 없으면 미측정/판정 못 함이다.
@@ -19,7 +19,7 @@ export class UsageError extends Error {
 }
 
 export const F0814_WINDOW = '3g';
-export const F0814_K8_IDS = Object.freeze(Array.from({ length: 10 }, (_, i) => `G-${String(i + 1).padStart(2, '0')}`));
+export const F0814_K8_IDS = Object.freeze(['G-01', 'G-02', 'G-03', 'G-04', 'G-05', 'G-06', 'G-07', 'G-08', 'G-10']);
 export const F0814_VERDICTS = Object.freeze(['통과', '미달', '판정 못 함', '무효', '미측정']);
 export const F0814_K8_LIMITS = Object.freeze({ detectionSec: 60, propagationSec: 3, detectionRate: 1 });
 export const F0814_K9_LIMITS = Object.freeze({ readySec: 60 });
@@ -43,7 +43,6 @@ export const F0814_K8_INTERVALS = Object.freeze({
   'G-06': fast,
   'G-07': slow,
   'G-08': cause,
-  'G-09': cause,
   'G-10': cause,
 });
 
@@ -57,7 +56,6 @@ export const F0814_SCENARIOS = Object.freeze([
   ['G-06', 'realtime-gw 파드의 소켓 송신 버퍼 큐 포화 상태 유발', '버퍼로 1초 간격이 된 연결 비율 경보(`realtime_gw_buffer_slow_connections` ÷ `realtime_gw_connections` 5% [가정] 30초, SEV2)와 `realtime_gw_degraded` 경보(ADR-0298)'],
   ['G-07', '스트림 작업자 `ops-rt` 밀림 주입(ClickHouse 삽입 지연, ADR-0099)', '판매 중 탭 머리의 신선도가 경고 색(1분 p95 5초 넘음)으로 바뀌는 것이 K8의 탐지다. 3분 넘게 이어지면 SEV3(hygiene, ADR-0071)(추천 적용 2026-10-20, ADR-0073)'],
   ['G-08', 'ops-svc 관제 백엔드 파드 모두 강제 종료 (CrashLoopBackOff)', 'ops-svc 가용성 상실 SEV1(§5 관제 자체·기반 신호, 30초 [가정])'],
-  ['G-09', 'admission-ctrl 리더 파드의 프로세스 강제 종료 (SIGKILL)', 'admission-ctrl 리더 부재 30초 [가정] 초과 SEV2(§5)'],
   ['G-10', 'MSK Kafka 브로커 노드 1대 강제 오프라인 격리', '브로커 오프라인 SEV2, 거래 토픽 소비 지연 30초 [가정]·1분이면 같은 SEV2(§5)'],
 ].map(([id, name, expectedAlert], index) => Object.freeze({
   id,
@@ -825,7 +823,7 @@ export function validateF0814Report(markdown, options = {}) {
     if (!md.includes(heading)) reasons.push(`${heading}이 없다`);
   }
   const k8 = md.split(/\r?\n/).filter((line) => /^\| G-\d\d \|/.test(line));
-  if (k8.length !== 10) reasons.push(`K8 행이 10개가 아니다: ${k8.length}`);
+  if (k8.length !== F0814_K8_IDS.length) reasons.push(`K8 행이 ${F0814_K8_IDS.length}개가 아니다: ${k8.length}`);
   for (const id of F0814_K8_IDS) if (!k8.some((line) => line.startsWith(`| ${id} |`))) reasons.push(`${id} K8 행이 없다`);
   for (const line of k8) {
     const cells = line.split('|').slice(1, -1).map((x) => x.trim());
@@ -865,7 +863,7 @@ export function validateF0814Plan(plan) {
   if (plan?.batch !== 'F-08-14') reasons.push('batch가 F-08-14가 아니다');
   if (plan?.feature !== 'F-08-14') reasons.push('feature가 F-08-14가 아니다');
   if (plan?.window?.id !== '3g') reasons.push('창이 3g가 아니다');
-  if (JSON.stringify(plan?.k8?.ids) !== JSON.stringify(F0814_K8_IDS)) reasons.push('K8 10종이 아니다');
+  if (JSON.stringify(plan?.k8?.ids) !== JSON.stringify(F0814_K8_IDS)) reasons.push('K8 9종이 아니다');
   if (plan?.k9?.metric !== 'hpa-pod-ready' || plan?.k9?.limitSec !== 60) reasons.push('K9 계약이 다르다');
   if (JSON.stringify(plan?.backends?.map((x) => x.id)) !== JSON.stringify(F0814_BACKENDS)) reasons.push('후보 3이 아니다');
   if (JSON.stringify(plan?.traceStores?.map((x) => x.id)) !== JSON.stringify(F0814_TRACE_STORES)) reasons.push('요청 기록 3안이 아니다');

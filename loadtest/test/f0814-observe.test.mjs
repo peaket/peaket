@@ -16,7 +16,8 @@ const PLAN_JSON = path.join(ROOT, 'loadtest', 'plan', 'f0814-plan.json');
 const REPORT = path.join(ROOT, 'docs', 'review', 'measurements', 'F-08-14.md');
 const PLAN_DOC = path.join(ROOT, 'docs', 'review', 'plans', 'F-08-14.md');
 
-const K8_IDS = Array.from({ length: 10 }, (_, i) => `G-${String(i + 1).padStart(2, '0')}`);
+/** G-01~G-10에서 G-09를 뺀 9종(리더 교체는 울리지 않는 것이 맞다, ADR-0575) */
+const K8_IDS = ['G-01', 'G-02', 'G-03', 'G-04', 'G-05', 'G-06', 'G-07', 'G-08', 'G-10'];
 /** docs/observability.md §12:736~747의 이름과 기대 경보. 느슨한 조각이 아니라 전체 문자열이다. */
 const K8_EXPECTED = [
   {
@@ -60,11 +61,6 @@ const K8_EXPECTED = [
     alert: 'ops-svc 가용성 상실 SEV1(§5 관제 자체·기반 신호, 30초 [가정])',
   },
   {
-    id: 'G-09',
-    name: 'admission-ctrl 리더 파드의 프로세스 강제 종료 (SIGKILL)',
-    alert: 'admission-ctrl 리더 부재 30초 [가정] 초과 SEV2(§5)',
-  },
-  {
     id: 'G-10',
     name: 'MSK Kafka 브로커 노드 1대 강제 오프라인 격리',
     alert: '브로커 오프라인 SEV2, 거래 토픽 소비 지연 30초 [가정]·1분이면 같은 SEV2(§5)',
@@ -73,7 +69,7 @@ const K8_EXPECTED = [
 const K8_INTERVALS = Object.fromEntries([
   ...['G-01', 'G-02', 'G-03', 'G-04', 'G-05', 'G-06'].map((id) => [id, { scrapeSec: 5, evalSec: 5, groupWaitSec: 5, forSec: 0 }]),
   ['G-07', { scrapeSec: 15, evalSec: 5, groupWaitSec: 5, forSec: 0 }],
-  ...['G-08', 'G-09', 'G-10'].map((id) => [id, { scrapeSec: 15, evalSec: 5, groupWaitSec: 5, forSec: 30 }]),
+  ...['G-08', 'G-10'].map((id) => [id, { scrapeSec: 15, evalSec: 5, groupWaitSec: 5, forSec: 30 }]),
 ]);
 const PRIOR = [
   { id: 'F-08-5', status: '무효·미측정', evidence: '측정' },
@@ -244,11 +240,11 @@ function reportInput(overrides = {}) {
   };
 }
 
-test('F0814-1 ① K8 10종 ID·차례·이름·기대 경보가 docs/observability.md §12와 같고 G-11~G-33이 없다', async () => {
+test('F0814-1 ① K8 9종 ID·차례·이름·기대 경보가 docs/observability.md §12와 같고 G-09·G-11~G-33이 없다', async () => {
   const m = need(await load());
   assert.equal(m.F0814_WINDOW, '3g');
   assert.deepEqual(m.F0814_K8_IDS, K8_IDS);
-  assert.equal(m.F0814_SCENARIOS.length, 10);
+  assert.equal(m.F0814_SCENARIOS.length, 9);
   for (const [i, expected] of K8_EXPECTED.entries()) {
     const s = m.F0814_SCENARIOS.find((x) => x.id === expected.id);
     assert.ok(s, `${expected.id}가 카탈로그에 없다`);
@@ -259,8 +255,8 @@ test('F0814-1 ① K8 10종 ID·차례·이름·기대 경보가 docs/observabili
     assert.equal(s.canonical, 'docs/observability.md §12');
     assert.ok(String(s.source).includes('F-08-6'), `${expected.id}의 입력에 F-08-6이 없다`);
   }
-  for (const s of m.F0814_SCENARIOS) assert.ok(K8_IDS.includes(s.id), `${s.id}는 K8 10종이 아니다`);
-  assert.equal(m.F0814_SCENARIOS.some((s) => /^G-(1[1-9]|2[0-9]|3[0-3])$/.test(s.id)), false);
+  for (const s of m.F0814_SCENARIOS) assert.ok(K8_IDS.includes(s.id), `${s.id}는 K8 9종이 아니다`);
+  assert.equal(m.F0814_SCENARIOS.some((s) => /^G-(09|1[1-9]|2[0-9]|3[0-3])$/.test(s.id)), false);
 });
 
 test('F0814-1 ② 입력 표·선행 인용·입력 읽기: F-08-13은 미측정(설계만), 파일 없음/0행은 미측정', async () => {
@@ -310,13 +306,13 @@ test('F0814-1 ② 입력 표·선행 인용·입력 읽기: F-08-13은 미측정
   withTemp({ 'F-08-6-gameday.md': md, 'empty.md': '| 시나리오 | 탐지(초) | 전파(초) | 판정 | 증거 |\n| --- | --- | --- | --- | --- |\n' }, (p) => {
     const got = m.readK8Report(p['F-08-6-gameday.md']);
     assert.equal(got.ok, true);
-    assert.equal(got.rows.length, 10);
+    assert.equal(got.rows.length, 9);
     assert.deepEqual(got.rows.map((r) => r.id), K8_IDS);
     assert.equal(m.readK8Report(p['empty.md']).ok, false);
   });
 });
 
-test('F0814-1 ③ K8 경계·간격·k8.csv 시각 칸: 60.000/60.001초, 3.000/3.001초, 분모 10', async () => {
+test('F0814-1 ③ K8 경계·간격·k8.csv 시각 칸: 60.000/60.001초, 3.000/3.001초, 분모 9', async () => {
   const m = need(await load());
   assert.deepEqual(m.F0814_K8_LIMITS, { detectionSec: 60, propagationSec: 3, detectionRate: 1 });
   assert.deepEqual(m.F0814_K9_LIMITS, { readySec: 60 });
@@ -339,20 +335,20 @@ test('F0814-2 ① judgeK8 기록 없음 → 미측정, detectionRate null, measu
   assert.equal(r.measuredRate, 0);
   assert.equal(r.measured, 0);
   assert.equal(r.detected, 0);
-  assert.equal(r.missing.length, 10);
+  assert.equal(r.missing.length, 9);
   assert.ok(r.reasons.length > 0);
 });
 
-test('F0814-2 ② judgeK8 10행 모두 60.000초·3.000초와 실행 증거·운영 간격 → 통과, 탐지율 1', async () => {
+test('F0814-2 ② judgeK8 9행 모두 60.000초·3.000초와 실행 증거·운영 간격 → 통과, 탐지율 1', async () => {
   const m = need(await load());
   const rows = K8_IDS.map((id) => k8Row(id, { t1: 60_000, t1p: 59_000, t2: 70_000, t3: 73_000 }));
   const r = m.judgeK8({ rows });
   assert.equal(r.verdict, '통과');
   assert.equal(r.detectionRate, 1);
   assert.equal(r.measuredRate, 1);
-  assert.equal(r.measured, 10);
-  assert.equal(r.detected, 10);
-  assert.equal(r.within60, 10);
+  assert.equal(r.measured, 9);
+  assert.equal(r.detected, 9);
+  assert.equal(r.within60, 9);
   assert.equal(r.maxDetectionSec, 60);
   assert.equal(r.propagationMaxSec, 3);
   assert.equal(r.propagationVerdict, '통과');
@@ -363,13 +359,13 @@ test('F0814-2 ② judgeK8 10행 모두 60.000초·3.000초와 실행 증거·운
   assert.equal(r.perScenario[0].propagationSec, 3);
 });
 
-test('F0814-2 ③ judgeK8 60.0005·3.0005·59.9999·2.9999 경계와 미탐지 → 미달, 탐지율 0.9', async () => {
+test('F0814-2 ③ judgeK8 60.0005·3.0005·59.9999·2.9999 경계와 미탐지 → 미달, 탐지율 8/9', async () => {
   const m = need(await load());
   const over = k8Rows();
   over[0] = { ...over[0], t1: 60_000.5, t1p: 59_000 };
   const r1 = m.judgeK8({ rows: over });
   assert.equal(r1.verdict, '미달');
-  assert.equal(r1.detectionRate, 0.9);
+  assert.equal(r1.detectionRate, 8 / 9);
   assert.equal(r1.maxDetectionSec, 60.0005);
 
   const under = K8_IDS.map((id) => k8Row(id, { t1: 59_999.9, t1p: 59_000, t2: 70_000, t3: 72_999.9 }));
@@ -387,7 +383,7 @@ test('F0814-2 ③ judgeK8 60.0005·3.0005·59.9999·2.9999 경계와 미탐지 �
   missed[2] = { ...missed[2], t1: 120_000, t1p: 119_000 };
   const r4 = m.judgeK8({ rows: missed });
   assert.equal(r4.verdict, '미달');
-  assert.equal(r4.detectionRate, 0.9);
+  assert.equal(r4.detectionRate, 8 / 9);
   assert.equal(r4.maxDetectionSec, 120);
 });
 
@@ -402,7 +398,7 @@ test('F0814-2 ④ judgeK8 일부 행 → 판정 못 함, 무효·증거 없음·
   const duplicate = [...k8Rows(), k8Row('G-01')];
   assert.equal(m.judgeK8({ rows: duplicate }).verdict, '무효');
 
-  const unknown = [...k8Rows().slice(0, 9), k8Row('G-99')];
+  const unknown = [...k8Rows().slice(0, 8), k8Row('G-99')];
   assert.equal(m.judgeK8({ rows: unknown }).verdict, '무효');
 
   const noEvidence = k8Rows();
@@ -728,7 +724,7 @@ test('F0814-5 ① parseF0814Args: --window 3g 필수, 입력 인자, 금지 인�
   assert.throws(() => m.parseF0814Args(['--window', '3g', '--unknown']), (e) => e?.name === 'UsageError');
 });
 
-test('F0814-5 ② f0814-plan.json: prices·boundaries·commands·notIncluded 전체·traceStores·K8 10종', async () => {
+test('F0814-5 ② f0814-plan.json: prices·boundaries·commands·notIncluded 전체·traceStores·K8 9종', async () => {
   const m = need(await load());
   const p = readJson(PLAN_JSON);
   assert.equal(m.validateF0814Plan(p).ok, true);
@@ -756,11 +752,11 @@ test('F0814-5 ② f0814-plan.json: prices·boundaries·commands·notIncluded 전
   assert.doesNotMatch(text, /--inject|--docker|--kind|--k6|--browser/);
 });
 
-test('F0814-5 ③ renderF0814Report: K8 10행·K9 표·후보 3·구성 요소 5·요청 기록 3·선행 상태·0% 없음·48시간/P0', async () => {
+test('F0814-5 ③ renderF0814Report: K8 9행·K9 표·후보 3·구성 요소 5·요청 기록 3·선행 상태·0% 없음·48시간/P0', async () => {
   const m = need(await load());
   const md = m.renderF0814Report(reportInput());
   for (const id of K8_IDS) assert.match(md, new RegExp(`\\| ${id} \\|`), `${id} 행이 없다`);
-  assert.equal((md.match(/^\| G-\d\d \|/gm) ?? []).length, 10);
+  assert.equal((md.match(/^\| G-\d\d \|/gm) ?? []).length, 9);
   for (const heading of ['## 1. K8', '## 2. K9', '## 3. OPS-510', '## 4. 구성 요소', '## 5. 요청 기록', '## 6. 선행 측정 인용', '## 7. 한계', '## 8. 장부·게이트', '## 9. 주장하지 않는 것']) assert.ok(md.includes(heading), `${heading}이 없다`);
   assert.match(md, /\| 실행 ID \| 시작 \| 첫 확장 \| 파드 준비 \| 확장\(초\) \| 준비\(초\) \| 판정 \|/);
   for (const id of ['self', 'aws', 'datadog']) assert.match(md, new RegExp(`\\| ${id} \\|`), `${id} 후보 행이 없다`);
@@ -814,7 +810,7 @@ test('F0814-5 ⑤ validateF0814Plan: 창·batch·notIncluded·prices·boundaries
   assert.equal(m.validateF0814Plan({ ...p, commands: [{ cmd: 'run --inject' }] }).ok, false);
 });
 
-test('F0814-6 ① 계획 문서: 정본 자리·범위·측정 설계·경계·검증, K8 10종·K9·OPS-510, 금지 수치가 좁은 부정문 밖에 없음', async () => {
+test('F0814-6 ① 계획 문서: 정본 자리·범위·측정 설계·경계·검증, K8 9종·K9·OPS-510, 금지 수치가 좁은 부정문 밖에 없음', async () => {
   const md = read(PLAN_DOC);
   for (const heading of PLAN_SECTIONS) assert.ok(md.includes(heading), `${heading}이 없다`);
   for (const id of K8_IDS) assert.ok(md.includes(id), `${id}가 계획에 없다`);
