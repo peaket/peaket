@@ -6,6 +6,8 @@ import { allocateRefunds, isUnsettled, productSettlementItems, refundedOrder, un
 export class MemoryMerchOrderStore implements MerchOrderStore {
   readonly orders = new Map<string, MerchOrderRecord>();
   readonly items = new Map<string, MerchOrderItemRecord>();
+  /** 예매자 명단 시험의 이름·연락처(주문 ID). 굿즈 주문에는 구매자 칸이 없고, 운영의 명단 원천은 purchase-svc다 */
+  readonly buyers = new Map<string, { buyerName: string; buyerPhone: string }>();
   /** 끝난 환급(merch_refund CANCELLED) */
   readonly refunds: SettledRefund[] = [];
 
@@ -26,7 +28,7 @@ export class MemoryMerchOrderStore implements MerchOrderStore {
         current.quantity += item.quantity;
         if (item.seatLabel) current.seatLabel = current.seatLabel ? `${current.seatLabel}, ${item.seatLabel}` : item.seatLabel;
       } else {
-        byOrder.set(order.orderId, { orderId: order.orderId, eventId, buyerName: order.buyerName ?? '', buyerPhone: order.buyerPhone ?? '', seatLabel: item.seatLabel, quantity: item.quantity });
+        byOrder.set(order.orderId, { orderId: order.orderId, eventId, buyerName: this.buyers.get(order.orderId)?.buyerName ?? '', buyerPhone: this.buyers.get(order.orderId)?.buyerPhone ?? '', seatLabel: item.seatLabel, quantity: item.quantity });
       }
     }
     return [...byOrder.values()].sort((a, b) => a.orderId.localeCompare(b.orderId));

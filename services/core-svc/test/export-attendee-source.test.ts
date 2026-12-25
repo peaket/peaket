@@ -153,8 +153,6 @@ describe('A2-17 메모리 명단 원천', () => {
     orderId,
     promoterId: TENANT,
     eventId: EVENT,
-    buyerName: '김민수',
-    buyerPhone: '010-1234-5678',
     status: 'PAID',
     pg: 'TOSS',
     pgStore: 'STANDARD',

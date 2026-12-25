@@ -47,6 +47,8 @@ async function migrateFolder(url: string, folder: string): Promise<void> {
   }
 }
 
+let stopped: unknown;
+
 beforeAll(async () => {
   container = await startPostgres();
   partial = migrationsUpTo(26);
@@ -64,6 +66,9 @@ beforeAll(async () => {
       [id, SELLER, EVENT, status],
     );
   }
+  // 구매자 칸에 값이 든 주문이 있으면 0136에서 멈추고, 비운 뒤에는 이어서 끝까지 간다
+  stopped = await migrateCore(container.url).then(() => undefined, (e: unknown) => e);
+  await admin.pool.query('update merch_order set buyer_name = null, buyer_phone = null');
   await migrateCore(container.url);
   appDb = await loginFor(admin, container, 'core_app_login', 'core_app', 2);
   partnerDb = await loginFor(admin, container, 'core_partner_login', 'core_partner', 2);
@@ -110,6 +115,12 @@ describe('굿즈 주문 마이그레이션 0027·0028(실제 PostgreSQL)', () =>
       { column_name: 'buyer_phone', is_nullable: 'YES' },
       { column_name: 'pg', is_nullable: 'YES' },
     ]);
+  });
+
+  test('V-T32 ㉓ 구매자 이름·연락처가 든 옛 주문이 있으면 마이그레이션이 멈추고, 그 뒤로는 값을 넣을 수 없다', async () => {
+    expect(stopped).toBeDefined();
+    const id = await newOrder();
+    for (const column of ['buyer_name', 'buyer_phone']) await rejects(q(`update merch_order set ${column} = 'x' where id = $1`, [id]), '23514');
   });
 
   test('P-T57 ① merch_order 상태 CHECK는 정본 다섯 값만 받고 목록 밖 값마다 거절한다', async () => {

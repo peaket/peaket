@@ -72,8 +72,6 @@ const order = (orderId: string, o: Partial<MerchOrderRecord> = {}): MerchOrderRe
   orderId,
   promoterId: TENANT,
   eventId: EVENT,
-  buyerName: '김민수',
-  buyerPhone: '010-1234-5678',
   status: 'PAID',
   pg: 'TOSS',
   pgStore: 'STANDARD',
@@ -86,8 +84,10 @@ const order = (orderId: string, o: Partial<MerchOrderRecord> = {}): MerchOrderRe
 beforeAll(async () => {
   const o1 = randomUUID();
   const o2 = randomUUID();
+  merch.buyers.set(o1, { buyerName: '김민수', buyerPhone: '010-1234-5678' });
+  merch.buyers.set(o2, { buyerName: '이서', buyerPhone: '010-9876-5432' });
   await merch.insertOrder(order(o1), [item({ orderId: o1 })]);
-  await merch.insertOrder(order(o2, { buyerName: '이서', buyerPhone: '010-9876-5432' }), [item({ orderId: o2, seatLabel: 'B-03', quantity: 1 })]);
+  await merch.insertOrder(order(o2), [item({ orderId: o2, seatLabel: 'B-03', quantity: 1 })]);
   events.add(TENANT, EVENT, 'LUMEN 콘서트', new Date('2026-10-25T12:00:00Z'));
   svc = await createService({
     name: 'core-svc',

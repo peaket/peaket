@@ -150,9 +150,9 @@ async function seed(): Promise<void> {
   await admin.pool.query('delete from promoter_contract');
   await admin.db.insert(webhookEndpoint).values(Object.values(SEED_ENDPOINTS));
   await admin.db.insert(merchOrder).values([
-    { id: OA1, promoterId: A, eventId: EVENT_A, fulfillment: 'DELIVERY', buyerName: '김민수', buyerPhone: '010-1234-5678', status: 'PAID', amount: 33_000, pg: 'TOSS', pgStore: 'STANDARD', shippingFee: 3000, paidAt: ORDERED, orderedAt: ORDERED },
-    { id: OA2, promoterId: A, eventId: EVENT_A, fulfillment: 'DELIVERY', buyerName: '이서', buyerPhone: '010-9876-5432', status: 'CREATED', amount: 12_000, pgStore: 'STANDARD', shippingFee: 0, orderedAt: ORDERED },
-    { id: OB, promoterId: B, eventId: null, fulfillment: 'DELIVERY', buyerName: '박비', buyerPhone: '010-5555-0000', status: 'PAID', amount: 20_000, pg: 'TOSS', pgStore: 'STANDARD', shippingFee: 0, paidAt: ORDERED, orderedAt: ORDERED },
+    { id: OA1, promoterId: A, eventId: EVENT_A, fulfillment: 'DELIVERY', status: 'PAID', amount: 33_000, pg: 'TOSS', pgStore: 'STANDARD', shippingFee: 3000, paidAt: ORDERED, orderedAt: ORDERED },
+    { id: OA2, promoterId: A, eventId: EVENT_A, fulfillment: 'DELIVERY', status: 'CREATED', amount: 12_000, pgStore: 'STANDARD', shippingFee: 0, orderedAt: ORDERED },
+    { id: OB, promoterId: B, eventId: null, fulfillment: 'DELIVERY', status: 'PAID', amount: 20_000, pg: 'TOSS', pgStore: 'STANDARD', shippingFee: 0, paidAt: ORDERED, orderedAt: ORDERED },
   ]);
   await admin.db.insert(merchOrderItem).values([
     {

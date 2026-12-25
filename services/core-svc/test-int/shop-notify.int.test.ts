@@ -299,7 +299,7 @@ describe('shop·notify PostgreSQL [BAT-610 R-567]', () => {
     const orderId = randomUUID();
     const itemId = randomUUID();
     await admin.pool.query(
-      "insert into merch_order (id, promoter_id, event_id, buyer_name, buyer_phone, status, pg, pg_store, shipping_fee, ordered_at) values ($1,$2,$3,'김민수','010-1234-5678','PAID','TOSS','STANDARD',3000,now())",
+      "insert into merch_order (id, promoter_id, event_id, status, pg, pg_store, shipping_fee, ordered_at) values ($1,$2,$3,'PAID','TOSS','STANDARD',3000,now())",
       [orderId, A, EVENT_A],
     );
     await admin.pool.query(
@@ -318,7 +318,7 @@ describe('shop·notify PostgreSQL [BAT-610 R-567]', () => {
     const item1 = randomUUID();
     const item2 = randomUUID();
     await admin.pool.query(
-      "insert into merch_order (id, promoter_id, event_id, buyer_name, buyer_phone, status, pg, pg_store, shipping_fee, ordered_at) values ($1,$2,$3,'김민수','010-1234-5678','PAID','TOSS','STANDARD',3000,now())",
+      "insert into merch_order (id, promoter_id, event_id, status, pg, pg_store, shipping_fee, ordered_at) values ($1,$2,$3,'PAID','TOSS','STANDARD',3000,now())",
       [orderId, A, EVENT_A],
     );
     for (const id of [item1, item2]) {
@@ -338,7 +338,7 @@ describe('shop·notify PostgreSQL [BAT-610 R-567]', () => {
   test('merch 주문·내보내기 이력도 파트너 테넌트 RLS로 갈린다 [ASVS v5.0.0-8.4.1]', async () => {
     const orderId = randomUUID();
     await admin.pool.query(
-      "insert into merch_order (id, promoter_id, event_id, buyer_name, buyer_phone, status, pg, pg_store, shipping_fee, ordered_at) values ($1,$2,$3,'이서','010-9876-5432','PAID','TOSS','STANDARD',0,now())",
+      "insert into merch_order (id, promoter_id, event_id, status, pg, pg_store, shipping_fee, ordered_at) values ($1,$2,$3,'PAID','TOSS','STANDARD',0,now())",
       [orderId, A, EVENT_A],
     );
     const own = await partnerDb.transaction(async (tx) => tx.select({ id: merchOrderTable.id }).from(merchOrderTable), { tenantId: A });

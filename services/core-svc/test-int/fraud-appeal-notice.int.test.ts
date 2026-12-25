@@ -101,9 +101,14 @@ describe('N-T16 소명 알림 상태', () => {
     const gone = view();
     await notices.apply(keep);
     await notices.apply(gone);
-    await admin.pool.query("update fraud_appeal_notice set purge_after = now() - interval '1 minute' where account_id = $1", [gone.accountId]);
+    // 사건이 끝났다는 판을 받은 행만 지운다. 이의가 들어와 다시 열리면 남긴다(ADR-0585)
+    const reopened = view();
+    await notices.apply(reopened);
+    for (const v of [gone, reopened]) await notices.apply({ ...v, version: 3, caseStatus: 'ACTIONED' });
+    await notices.apply({ ...reopened, version: 4, caseStatus: 'OBJECTED' });
+    await admin.pool.query("update fraud_appeal_notice set purge_after = now() - interval '1 minute'");
     const task = coreMaintenanceTasks(maintenance, systemClock, {}).tasks.find((t) => t.name === 'fraud-appeal-notice-purge')!;
     await task.run(new AbortController().signal);
-    expect([await row(gone.accountId), (await row(keep.accountId)) !== undefined]).toEqual([undefined, true]);
+    expect([await row(gone.accountId), (await row(keep.accountId)) !== undefined, (await row(reopened.accountId)) !== undefined]).toEqual([undefined, true, true]);
   });
 });

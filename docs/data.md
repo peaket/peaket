@@ -2156,8 +2156,8 @@ erDiagram
         uuid pickup_slot_id "PICKUP만. 고른 현장 수령 시간대(pickup_slot.id). CHECK ((fulfillment = 'PICKUP') = (pickup_slot_id IS NOT NULL)) [가정](openapi MerchOrderCreatePickup의 pickupSlotId, 추천 적용 2026-10-30)"
         timestamptz purchase_confirmed_at "에스크로 구매 확정(결제사 상태, 3영업일 무선택이면 자동)"
         uuid event_id "연결 회차(있을 때)"
-        text buyer_name
-        text buyer_phone
+        text buyer_name "쓰지 않는다. 값을 넣지 못하게 막았고 다음 출시에서 칸을 지운다(소유자 결정 2026-12-25 다10)"
+        text buyer_phone "buyer_name과 같다"
         int shipping_fee "처음 배송비"
         timestamptz ordered_at "주문 시각"
         timestamptz paid_at
@@ -2435,7 +2435,8 @@ erDiagram
         bigint request_version "소명 요청 알림을 적은 판. 전달 상태를 이 판의 이메일로 본다. 아직 요청하지 않았으면 NULL(추천 적용 2026-12-24, ADR-0558)"
         timestamptz first_viewed_at "본인이 소명 화면을 처음 연 때. 전달됐다는 기록이다(ADR-0558)"
         timestamptz purge_after "지울 때. 소명 기한·이의 창·잠금·이용 제한 가운데 가장 늦은 때 + 30일 [가정]"
-        timestamptz updated_at "사건이 끝나고 이의 창이 닫힌 뒤 30일 [가정]에 지운다. 탈퇴하면 바로 지운다"
+        bool case_ended "사건이 끝났는지(ops-svc 사건 상태가 ACTIONED·CLEARED·REVERSED). 끝나기 전에는 탈퇴해도 지우지 않는다(ADR-0585)"
+        timestamptz updated_at "사건이 끝나고 이의 창이 닫힌 뒤 30일 [가정]에 지운다"
     }
     wish {
         uuid account_id PK "identity 논리 DB라 외래키 없음. 병합 때 대표 계정으로 옮긴다(§4의 9번)"

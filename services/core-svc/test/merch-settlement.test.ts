@@ -9,8 +9,6 @@ const order: MerchOrderRecord = {
   orderId: ORDER,
   promoterId: randomUUID(),
   eventId: randomUUID(),
-  buyerName: '김민수',
-  buyerPhone: '010-1234-5678',
   status: 'PAID',
   pg: 'TOSS',
   pgStore: 'STANDARD',

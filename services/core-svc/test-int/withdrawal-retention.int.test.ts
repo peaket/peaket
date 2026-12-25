@@ -341,18 +341,21 @@ test('[ASVS v5.0.0-13.2.2] V-T32 ⑰ core 정비 역할은 정해 둔 파기 기
   }
 });
 
-test('V-T32 ⑮ 부정 예매 소명 알림 상태는 지울 때가 지나면 지우되, 결정을 기다리는 소명이 있으면 남긴다', async () => {
-  const notice = async (purgeAfter: Date) => {
+test('V-T32 ⑮ 부정 예매 소명 알림 상태는 지울 때가 지나면 지우되, 사건이 끝나지 않았거나 결정을 기다리는 소명이 있으면 남긴다', async () => {
+  const notice = async (purgeAfter: Date, ended = true) => {
     const row = { account_id: randomUUID(), case_id: randomUUID() };
-    await seedRow(admin, 'fraud_appeal_notice', { ...row, purge_after: purgeAfter });
+    await seedRow(admin, 'fraud_appeal_notice', { ...row, purge_after: purgeAfter, case_ended: ended });
     return row;
   };
   const due = await notice(new Date(NOW - 1));
   const today = await notice(new Date(NOW));
   const open = await notice(new Date(NOW - DAY));
+  // 조사 중인 사건은 몇 해가 지나도, 그 사이 탈퇴해도 남긴다(ADR-0585)
+  const investigating = await notice(at(3), false);
+  await store.handle(investigating.account_id);
   await appeal({ account_id: open.account_id, kind: 'FRAUD_CASE', target_id: open.case_id, status: 'SUBMITTED', decided_at: null });
   expect(await purgeFraudAppealNotices(maintenance, clock, 100)).toBe(1);
-  expect(await ids('select case_id::text as id from fraud_appeal_notice')).toEqual([today.case_id, open.case_id].sort());
+  expect(await ids('select case_id::text as id from fraud_appeal_notice')).toEqual([today.case_id, open.case_id, investigating.case_id].sort());
   expect(await recorded('fraud-appeal-notice')).toEqual([`${due.account_id}:${due.case_id}`]);
   expect(await purgeFraudAppealNotices(maintenance, clock, 100)).toBe(0);
 });

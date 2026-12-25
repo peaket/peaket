@@ -46,6 +46,8 @@ export interface FraudNoticeState {
   /** 본인이 소명 화면을 처음 연 때 */
   readonly firstViewedAt: Date | null;
   readonly purgeAfter: Date;
+  /** 사건이 끝났는지. 끝나기 전에는 지우지 않는다(ADR-0585) */
+  readonly caseEnded: boolean;
   readonly updatedAt: Date;
 }
 
@@ -65,6 +67,8 @@ export interface FraudNoticePlan {
 const DAY = 86_400_000;
 /** 이의 창이 닫힌 뒤 30일 [가정]에 지운다(docs/data.md fraud_appeal_notice) */
 const PURGE_AFTER_MS = 30 * DAY;
+/** 끝난 사건의 상태(ops-svc fraud_case.status). 이의가 들어오면 다시 OBJECTED가 되어 열린 것으로 본다 */
+const ENDED_CASES: ReadonlySet<string> = new Set(['ACTIONED', 'CLEARED', 'REVERSED']);
 
 const REASON: Readonly<Record<string, string>> = {
   MACRO_BOT: '자동화 프로그램(매크로·봇)',
@@ -151,6 +155,7 @@ export function planFraudNotices(o: { prev: FraudNoticeState | undefined; view: 
       requestVersion,
       firstViewedAt: prev?.firstViewedAt ?? null,
       purgeAfter: new Date(Math.max(nowMs, v.dueAtMs, v.objectionDueAtMs ?? 0, v.lockExpiresAtMs ?? 0, until ?? 0) + PURGE_AFTER_MS),
+      caseEnded: v.caseStatus !== undefined && ENDED_CASES.has(v.caseStatus),
       updatedAt: new Date(nowMs),
     },
   };

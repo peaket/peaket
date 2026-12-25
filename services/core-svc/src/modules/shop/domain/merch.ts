@@ -23,9 +23,6 @@ export interface MerchOrderRecord {
   orderId: string;
   promoterId: string;
   eventId: string | null;
-  /** BAT-610 코드에만 있던 칸. 새 주문은 채우지 않는다(ADR-0300 결정 9) */
-  buyerName: string | null;
-  buyerPhone: string | null;
   status: MerchOrderStatus;
   /** 결제 접수 때 고정한 결제사. 접수 전에는 null */
   pg: MerchPg | null;

@@ -95,8 +95,6 @@ export const merchOrder = pgTable(
     promoterId: uuid('promoter_id').notNull(),
     eventId: uuid('event_id'),
     fulfillment: text('fulfillment'),
-    buyerName: text('buyer_name'),
-    buyerPhone: text('buyer_phone'),
     status: text('status').notNull().default('CREATED'),
     amount: integer('amount'),
     stockReservedUntil: at('stock_reserved_until'),

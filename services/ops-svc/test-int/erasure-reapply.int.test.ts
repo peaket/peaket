@@ -109,7 +109,7 @@ async function seedPerson(accountId: string, email: string): Promise<void> {
     await seedRow(c, 'merch_order_item', { order_id: orderId, status: 'DELIVERED', fulfillment: 'DELIVERY', shipped_at: ago(years * 366 - 1), delivered_at: ago(years * 366 - 2), statement_id: randomUUID() });
     await seedRow(c, 'appeal', { account_id: accountId, body: `${email} 소명`, status: 'DECIDED', decided_at: ago(years * 366) });
   }
-  await seedRow(c, 'fraud_appeal_notice', { account_id: accountId, purge_after: ago(accountId === GONE ? 1 : -1) });
+  await seedRow(c, 'fraud_appeal_notice', { account_id: accountId, case_ended: true, purge_after: ago(accountId === GONE ? 1 : -1) });
   for (const years of [1, 6]) {
     const at = ago(years * 366);
     const orderId = uuidv7(fakeClock({ now: at.getTime() }));

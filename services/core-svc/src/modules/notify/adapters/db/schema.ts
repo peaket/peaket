@@ -286,6 +286,7 @@ export const fraudAppealNotice = pgTable(
     /** 본인이 소명 화면을 처음 연 때 */
     firstViewedAt: at('first_viewed_at'),
     purgeAfter: at('purge_after').notNull(),
+    caseEnded: boolean('case_ended').notNull().default(false),
     updatedAt: at('updated_at').notNull(),
   },
   (t) => [

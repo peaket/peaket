@@ -196,14 +196,14 @@ export function withdrawalRetentionTasks(database: Database, clock: Clock): Main
 
 /**
  * 부정 예매 소명 알림 상태 한 묶음을 지운다(ADR-0558, docs/data.md fraud_appeal_notice). 정비 역할로 돈다.
- * 지울 때(purge_after)가 지났어도 결정을 기다리는 소명이 있으면 남긴다: 전달 기록이 없으면 조치가 막힌다.
+ * 지울 때(purge_after)가 지났어도 사건이 끝나지 않았거나 결정을 기다리는 소명이 있으면 남긴다: 전달 기록이 없으면 조치가 막힌다(ADR-0585).
  */
 export function purgeFraudAppealNotices(database: Database, clock: Clock, limit: number): Promise<number> {
   return database.transaction(async (tx) => {
     const refs = idsOf(
       await tx.execute(sql`
         select n.account_id::text || ':' || n.case_id::text as id from fraud_appeal_notice n
-        where n.purge_after < ${new Date(clock.now()).toISOString()}::timestamptz
+        where n.case_ended and n.purge_after < ${new Date(clock.now()).toISOString()}::timestamptz
           and not exists (select 1 from appeal a where a.account_id = n.account_id and a.kind = 'FRAUD_CASE' and a.target_id = n.case_id::text and a.status = 'SUBMITTED')
         order by n.purge_after limit ${limit}`),
     );
