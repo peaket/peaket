@@ -15,6 +15,7 @@ const EVENT = '0190f3a1-7c2e-7a00-8000-00000000e001';
 const PATH = `/events/${EVENT}`;
 const LIST = `GET /v1/events/${EVENT}/reviews`;
 const SUMMARY = `GET /v1/events/${EVENT}/review-summary`;
+const ELIGIBILITY = `GET /v1/events/${EVENT}/review-eligibility`;
 const CREATE = `POST /v1/events/${EVENT}/reviews`;
 const review = (n, over = {}) => ({ reviewId: `rv-${n}`, eventId: EVENT, authorDisplay: '지**', rating: 5, body: `후기 본문 ${n}`, createdAt: '2026-12-01T00:00:00Z', images: [], status: 'VISIBLE', ...over });
 
@@ -120,8 +121,8 @@ test('FE-T50 ⑳-1 후기를 지우면 목록은 새로 받고 요약은 최근 
   assert.equal(s.server.of(SUMMARY).length, 2);
 });
 
-test('FE-T50 ⑳-2 후기를 쓰면 서버가 준 그 후기를 공연 페이지의 최근 후기 맨 앞에 바로 보이고, 답에 없는 평균과 개수는 지어내지 않는다', async (t) => {
-  const created = review('새것', { mine: true });
+test('FE-T50 ⑳-2 후기를 쓰면 서버의 답대로 최근 후기 맨 앞과 평균·개수를 바로 고치고, 늦게 온 옛 요약이 덮지 않는다', async (t) => {
+  const created = review('새것', { mine: true, summary: { averageRating: 4.7, count: 129 } });
   const late = held(ok({ averageRating: 1.1, count: 1, recent: [review('옛것')] }));
   const s = await openPage(
     t,
@@ -140,7 +141,46 @@ test('FE-T50 ⑳-2 후기를 쓰면 서버가 준 그 후기를 공연 페이지
   late.release();
   await s.settle();
   assert.deepEqual(recentOnPage(s), ['후기 본문 새것', '후기 본문 1']);
-  assert.ok(s.text().includes('4.6') && s.text().includes('128'));
+  assert.ok(s.text().includes('4.7') && s.text().includes('129'));
+  assert.equal(s.server.of(SUMMARY).length, 2, '쓴 뒤에는 요약을 다시 묻지 않는다');
+});
+
+test('FE-T50 웹 ⑮ 첫 후기를 쓰면 요약이 0개에서 1개로 바로 바뀐다', async (t) => {
+  const first = review('새것', { mine: true, summary: { averageRating: 4, count: 1 } });
+  const s = await openPage(
+    t,
+    reviewServer({ [SUMMARY]: ok({ averageRating: null, count: 0, recent: [] }), [LIST]: ok({ items: [], nextCursor: null }), [ELIGIBILITY]: ok({ eligible: true }), [CREATE]: ok(first) }),
+    { kind: 'write', from: 'detail' },
+  );
+  await writeReview(s);
+  await submitReview(s);
+  await s.until(() => recentOnPage(s)[0] === '후기 본문 새것', '쓴 후기');
+  assert.ok(s.text().includes('4.0') || s.text().includes('4점'), s.text());
+  assert.equal(s.server.of(SUMMARY).length, 1);
+});
+
+test('FE-T50 웹 ⑯ 이미 쓴 회차에서 쓰기를 열면 내 후기를 받아 고치기로 열고, 고친 답의 평균으로 요약을 고친다. 열 때마다 자격을 새로 묻는다', async (t) => {
+  const mine = review(1, { mine: true, body: '후기 본문 1. 무대가 가까웠습니다.' });
+  const s = await openPage(
+    t,
+    reviewServer({
+      [ELIGIBILITY]: ok({ eligible: false, reason: 'ALREADY_WRITTEN', myReviewId: 'rv-1' }),
+      'GET /v1/reviews/rv-1': ok(mine),
+      'PATCH /v1/reviews/rv-1': ok({ ...mine, body: '후기 본문 새것', summary: { averageRating: 4.5, count: 128 } }),
+    }),
+    { kind: 'write', from: 'detail' },
+  );
+  await toggleModal(s);
+  await s.until(() => s.all((n) => n.tag === 'textarea').length === 1, '고치기 칸');
+  assert.equal(s.all((n) => n.tag === 'textarea')[0].props.value, mine.body);
+  await toggleModal(s);
+  await toggleModal(s);
+  await s.until(() => s.all((n) => n.tag === 'textarea').length === 1, '다시 연 고치기 칸');
+  assert.equal(s.server.of(ELIGIBILITY).length, 2);
+  await submitReview(s);
+  await s.until(() => s.text().includes('4.5'), '고친 평균');
+  assert.equal(s.server.of('PATCH /v1/reviews/rv-1').length, 1);
+  assert.equal(s.server.of(CREATE).length, 0);
 });
 
 test('FE-T50 ㉑ 다른 탭에서 로그아웃하면 받아 둔 목록이 화면에서 사라지고 새로 묻는다', async (t) => {

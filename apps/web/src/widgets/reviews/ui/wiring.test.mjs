@@ -16,7 +16,7 @@ test('SCR016_ 후기 모달은 목록·요약·자격·쓰기/고치기/지우�
   assert.match(src, /mapReviewPage/);
   assert.match(src, /useInfiniteQuery\(reviewListQuery\(eventId, sort\)\)/);
   assert.match(src, /useQuery\(reviewSummaryQuery\(eventId\)\)/);
-  assert.match(src, /withFanRefresh\(\(\) => listEventReviews\(eventId, \{ \.\.\.query, /);
+  assert.match(src, /readFan\(\(\) => listEventReviews\(eventId, \{ \.\.\.query, /);
   assert.match(src, /\{ sort: reviewSortParam\(sort\), limit: REVIEW_PAGE_SIZE \}/);
   assert.match(src, /REVIEW_PAGE_SIZE = 10;/);
   assert.match(src, /e\.status === 503/);

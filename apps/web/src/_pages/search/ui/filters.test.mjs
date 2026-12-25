@@ -37,8 +37,7 @@ test('SCR-003 지난 공연은 제외 스위치로 바꾸고 기본은 제외다
 test('SCR-003 정렬 선택지는 즉시 바뀌고, 결과를 바꿀 때 이전 결과를 둔 채 새 결과를 기다린다', () => {
   assert.match(sort, /pending \?\? actual/);
   assert.match(sort, /setPending\(next\)/);
-  assert.match(results, /const wait = previous \? 0 :/);
-  assert.match(results, /kind: 'ready', view: state\.previous\.view/);
+  // 앞 결과를 둔 채 기다리는 것은 search-queries.test.mjs(FE-T50 웹 ⑪)가 화면으로 본다
 });
 
 test('SCR-003 필터 선택지와 정렬은 카드형 선택지·목록 상자(MenuSelect)를 쓴다', () => {

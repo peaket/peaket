@@ -15,7 +15,7 @@ import { likesView } from '../model/state';
 import { AlertsPanel } from './AlertsPanel';
 import { LikesTabs } from './LikesClient';
 import { LikeCardList, LikesEmpty } from './LikeCardList';
-import { LikesLive } from './LikesLive';
+import { LikesLiveLoader } from './LikesLiveLoader';
 
 /** 목업 카드 → 공통 카드(미리보기 화면 전용) */
 function previewCards(offline: boolean): LiveCard[] {
@@ -48,7 +48,7 @@ export async function LikesPage({ searchParams }: PageProps) {
       >
         <h1 className="t-xl">관심 공연·알림 신청</h1>
         {live ? (
-          <LikesLive initialTab={v.tab} initialOffline={v.offline} />
+          <LikesLiveLoader initialTab={v.tab} />
         ) : (
           <LikesTabs
             initial={v.tab}

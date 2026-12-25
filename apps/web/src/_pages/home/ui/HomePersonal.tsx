@@ -6,13 +6,15 @@
 // (모르는 상태에서 켜면 이미 있던 신청의 밤 푸시 설정을 덮어쓴다). 팬 API 주소가 없으면(개발 서버에서 넣지 않았을 때) 비로그인처럼 둔다.
 // api-client(실행부·작업 서술 표·호출 함수)는 늦게 가져온다(첫 화면 JS 예산, §5.8).
 import Link from 'next/link';
-import { createContext, useCallback, useContext, useEffect, useMemo, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { createContext, useCallback, useContext, useState, type ReactNode } from 'react';
+import { useLateQuery, type LateRead } from '@peaket/api-client/query/late';
 import { alertChannelsToApi, type AlertChannelChoice } from '@/entities/subscription';
 import { alertFailureText, OpenAlertProvider, OpenAlertToggle } from '@/features/open-alert';
 import { enableWebPush } from '@/widgets/app-shell';
-import { isRefreshUnavailableError, isUnauthorizedError as isUnauthorized } from '@/shared/api/refresh';
+import { isUnauthorizedError, looksSignedOut } from '@/shared/api/refresh';
 import { ORIGINS } from '@/shared/config/origins';
 import { cx } from '@/shared/lib/cx';
+import { useOffline } from '@/shared/lib/use-offline';
 import { PicturePoster } from '@/shared/ui/PicturePoster';
 import { likeSubText, statusBadge, toCard, type HomeCard } from '../model/feed';
 
@@ -44,94 +46,60 @@ export function usePersonal(): PersonalValue {
 /** 홈 카드가 한 번에 묻는 회차 수 상한(openapi listSubscriptions eventIds 최대 50) */
 const MAX_EVENT_IDS = 50;
 
-/** api-client와 그 시작을 늦게 가져온다 */
-async function loadApi() {
-  const [identity, api] = await Promise.all([import('@peaket/api-client/endpoints/identity'), import('@/shared/api')]);
-  api.ensureBrowserApi();
-  return { ...identity, withFanRefresh: api.withFanRefresh };
-}
+const loadWishes = async () => {
+  const { lateWishList } = await import('@/entities/like/browser');
+  return lateWishList(20, ({ items }) => {
+    const now = new Date();
+    return (items ?? []).flatMap((c) => toCard(c, now) ?? []);
+  });
+};
+const loadAlerts = async (eventIds: string) => (await import('@/entities/subscription/browser')).lateOpenAlerts(eventIds);
+
+const NO_WISHES: HomeCard[] = [];
+const NO_ALERTS: ReadonlySet<string> = new Set();
+const isGuestRead = (read: LateRead<unknown>): boolean => read.status === 'error' && looksSignedOut(read.error);
 
 export function HomePersonalProvider({ alertEventIds, children }: { alertEventIds: readonly string[]; children: ReactNode }) {
-  const [status, setStatus] = useState<Status>('loading');
-  const [wishes, setWishes] = useState<HomeCard[]>([]);
-  const [alerts, setAlerts] = useState<ReadonlySet<string>>(new Set());
-  const [alertsKnown, setAlertsKnown] = useState(false);
-  const key = alertEventIds.join(',');
-  const ids = useMemo(() => [...new Set(key ? key.split(',') : [])].slice(0, MAX_EVENT_IDS), [key]);
-
-  useEffect(() => {
-    let live = true;
-    if (!ORIGINS.api) {
-      setStatus('guest');
-      return;
-    }
-    const api = loadApi();
-    api
-      .then(({ withFanRefresh, listWishes }) => withFanRefresh(() => listWishes({ limit: 20 })))
-      .then((w) => {
-        if (!live) return;
-        const now = new Date();
-        setWishes((w.data.items ?? []).flatMap((c) => toCard(c, now) ?? []));
-        setStatus('ready');
-      })
-      .catch((e: unknown) => {
-        // 401(갱신 뒤에도)은 비로그인이다. 갱신이 일시 장애로 끝나도 '다시 불러오기' 상태가 없어 예전처럼 비로그인 모양이다. 그 밖의 실패는 찜한 공연 줄만 숨긴다
-        if (live) setStatus(isUnauthorized(e) || isRefreshUnavailableError(e) ? 'guest' : 'ready');
-      });
-    if (ids.length > 0) {
-      api
-        .then(({ withFanRefresh, listSubscriptions }) => withFanRefresh(() => listSubscriptions({ eventIds: ids.join(',') })))
-        .then((s) => {
-          if (!live) return;
-          setAlerts(new Set((s.data.items ?? []).flatMap((x) => (x.eventId && x.open ? [x.eventId] : []))));
-          setAlertsKnown(true);
-        })
-        .catch((e: unknown) => {
-          if (live && (isUnauthorized(e) || isRefreshUnavailableError(e))) setStatus('guest');
-        });
-    }
-    return () => {
-      live = false;
-    };
-  }, [ids]);
+  const eventIds = [...new Set(alertEventIds)].slice(0, MAX_EVENT_IDS).join(',');
+  // 한쪽이 없거나 실패해도 다른 쪽은 보인다. 찜을 못 받으면(비로그인이 아닌 실패) 찜한 공연 줄만 숨긴다
+  const wishes = useLateQuery('', ORIGINS.api ? loadWishes : null);
+  const alerts = useLateQuery(eventIds, ORIGINS.api && eventIds ? loadAlerts : null);
+  /** 쓰다가 세션이 끝난 것을 알았다 */
+  const [hasEnded, setHasEnded] = useState(false);
+  const isGuest = !ORIGINS.api || hasEnded || isGuestRead(wishes) || isGuestRead(alerts);
 
   const setAlert = useCallback(async (eventId: string, on: boolean, channels?: AlertChannelChoice): Promise<true | string> => {
     try {
-      const { withFanRefresh, createEventSubscription, deleteEventSubscriptions } = await loadApi();
+      const [{ createEventSubscription, deleteEventSubscriptions }, { ensureBrowserApi, withFanRefresh }, { webQueryClient }, { subscriptionChanged }] = await Promise.all([
+        import('@peaket/api-client/endpoints/identity'),
+        import('@/shared/api'),
+        import('@/shared/api/query-client'),
+        import('@/entities/subscription/browser'),
+      ]);
+      ensureBrowserApi();
       await withFanRefresh<unknown>(() =>
         on ? createEventSubscription(eventId, { kind: 'OPEN', ...(channels ? { channels: alertChannelsToApi(channels) } : {}) }) : deleteEventSubscriptions(eventId, { kind: 'OPEN' }),
       );
-      setAlerts((prev) => {
-        const next = new Set(prev);
-        if (on) next.add(eventId);
-        else next.delete(eventId);
-        return next;
-      });
+      subscriptionChanged(webQueryClient(), eventId, { open: on });
       return true;
     } catch (e) {
-      if (isUnauthorized(e)) setStatus('guest');
+      if (isUnauthorizedError(e)) setHasEnded(true);
       return alertFailureText(e, on);
     }
   }, []);
 
-  return <PersonalContext.Provider value={{ status, wishes, alertsKnown, alerts, setAlert }}>{children}</PersonalContext.Provider>;
-}
-
-const subscribeOnline = (cb: () => void) => {
-  window.addEventListener('online', cb);
-  window.addEventListener('offline', cb);
-  return () => {
-    window.removeEventListener('online', cb);
-    window.removeEventListener('offline', cb);
-  };
-};
-
-/** 연결이 끊겼는가(서버가 그릴 때와 첫 그리기는 연결된 것으로 본다) */
-function useOffline(): boolean {
-  return useSyncExternalStore(
-    subscribeOnline,
-    () => !navigator.onLine,
-    () => false,
+  return (
+    <PersonalContext.Provider
+      value={{
+        status: isGuest ? 'guest' : wishes.status === 'loading' ? 'loading' : 'ready',
+        wishes: wishes.status === 'ready' ? wishes.data : NO_WISHES,
+        alertsKnown: alerts.status === 'ready',
+        alerts: alerts.status === 'ready' ? alerts.data : NO_ALERTS,
+        setAlert,
+      }}
+    >
+      {children}
+    </PersonalContext.Provider>
   );
 }
 

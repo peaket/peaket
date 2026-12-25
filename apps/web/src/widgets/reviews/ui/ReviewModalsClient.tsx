@@ -35,7 +35,6 @@ import {
   BANNED_PHRASES,
   MY_MASKED_EMAIL,
   REVIEW_SORT_LABEL,
-  mapReview,
   mapReviewSummary,
   photoUploadFailure,
   canSubmitWrite,
@@ -46,7 +45,7 @@ import {
   type ReviewItem,
   type ReviewSort,
 } from '@/entities/review';
-import { reviewCreated, reviewDeleted, reviewListQuery, reviewModerated, reviewSummaryQuery, reviewUpdated, type ReviewList } from '@/entities/review/browser';
+import { reviewCreated, reviewDeleted, reviewListQuery, reviewModerated, reviewSummaryQuery, reviewUpdated, reviewWriteQuery, type ReviewList } from '@/entities/review/browser';
 import { ensureBrowserApi, withFanRefresh } from '@/shared/api';
 import { WebQueryProvider } from '@/shared/api/query-client';
 import type { Scr016State } from '@/shared/config/screens.discovery';
@@ -243,10 +242,14 @@ function ReviewModals({ init, path, theme, guest, title, rounds, currentRound, l
   const list = useMemo(() => listStateOf(loaded, listError), [loaded, listError]);
   const { data: summaryData } = useQuery(reviewSummaryQuery(eventId));
   const summary = mapReviewSummary(summaryData ?? {});
-  const [editing, setEditing] = useState<Review | undefined>(undefined);
+  // 쓰기 창은 열기 전에 자격을 확인한다. 이미 쓴 회차면 그 후기를 고치게 한다
+  const permit = useQuery({ ...reviewWriteQuery(eventId), enabled: view.kind === 'write' && !guest });
+  const writeCheck: WriteCheck = permit.isFetching || permit.isPending ? 'checking' : permit.error ? writeCheckFailure(permit.error) : permit.data.canWrite ? 'ready' : 'noRight';
+  /** 목록에서 고르고 [고치기]를 누른 후기 */
+  const [picked, setPicked] = useState<Review | undefined>(undefined);
+  const editing = (permit.data?.canWrite ? permit.data.mine : undefined) ?? picked;
   const [writeFrom, setWriteFrom] = useState<'list' | 'detail'>('detail');
   const [writeKey, setWriteKey] = useState(0);
-  const [writeCheck, setWriteCheck] = useState<WriteCheck>(init.kind === 'write' ? 'checking' : 'ready');
   const [toast, setToast] = useState<LocalToast | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const opener = useRef<HTMLElement | null>(null);
@@ -309,48 +312,9 @@ function ReviewModals({ init, path, theme, guest, title, rounds, currentRound, l
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  // 쓰기 모달은 열기 전에 자격을 확인한다. 이미 쓴 회차면 그 후기를 받아 고치기로 바꾼다.
   useEffect(() => {
-    if (view.kind !== 'write') return;
-    if (guest) {
-      setView((v) => ({ ...v, kind: 'login' }));
-      return;
-    }
-    let live = true;
-    setWriteCheck('checking');
-    void (async () => {
-      try {
-        const [{ getEventReviewEligibility, getReview }] = await Promise.all([import('@peaket/api-client/endpoints/reviews')]);
-        if (!ensureBrowserApi()) {
-          if (live) setWriteCheck('unavailable');
-          return;
-        }
-        const r = await withFanRefresh(() => getEventReviewEligibility(eventId));
-        if (!live) return;
-        if (r.data.eligible) {
-          setWriteCheck('ready');
-          return;
-        }
-        if (r.data.reason === 'ALREADY_WRITTEN' && r.data.myReviewId) {
-          const mine = await withFanRefresh(() => getReview(r.data.myReviewId!));
-          const mapped = mapReview(mine.data);
-          if (live && mapped?.kind === 'review' && !mapped.restricted) {
-            setEditing(mapped);
-            setWriteKey((k) => k + 1);
-            setWriteCheck('ready');
-            return;
-          }
-        }
-        if (live) setWriteCheck('noRight');
-      } catch (e) {
-        if (!live) return;
-        setWriteCheck(writeCheckFailure(e));
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [view.kind, eventId, guest]);
+    if (view.kind === 'write' && guest) setView((v) => ({ ...v, kind: 'login' }));
+  }, [view.kind, guest]);
 
   // 뒤로·앞으로 가기: 주소에서 다시 정한다
   useEffect(() => {
@@ -413,18 +377,21 @@ function ReviewModals({ init, path, theme, guest, title, rounds, currentRound, l
     }
   };
 
+  /** 이 공연의 회차들 */
+  const eventIds = rounds.map((round) => round.value);
+
   const submitWrite = async (rating: number, body: string, images: { imageId: string; alt?: string }[]): Promise<WriteResult> => {
     try {
       const [{ createEventReview, updateReview }] = await Promise.all([import('@peaket/api-client/endpoints/reviews')]);
       if (editing) {
         const { data: updated } = await withFanRefresh(() => updateReview(editing.id, { rating, body, images }));
-        void reviewUpdated(queryClient, updated);
+        void reviewUpdated(queryClient, updated, eventIds);
       } else {
         const intent = writeIntent({ rating, body, images }, unheardWrite.current);
         try {
           const { data: created } = await withFanRefresh(() => createEventReview(eventId, intent.body, { headers: { 'Idempotency-Key': intent.idempotencyKey } }));
           unheardWrite.current = null;
-          void reviewCreated(queryClient, created, rounds.map((round) => round.value));
+          void reviewCreated(queryClient, created, eventIds);
         } catch (e) {
           unheardWrite.current = isOutcomeUnknown(e) ? intent : null;
           throw e;
@@ -432,7 +399,7 @@ function ReviewModals({ init, path, theme, guest, title, rounds, currentRound, l
       }
       const text = editing ? '후기를 고쳤습니다' : '후기를 등록했습니다';
       if (writeFrom === 'list') {
-        setEditing(undefined);
+        setPicked(undefined);
         backToList();
         showLocalToast({ icon: 'ic-check', text });
       } else {
@@ -642,7 +609,7 @@ function ReviewModals({ init, path, theme, guest, title, rounds, currentRound, l
                       onReport={() => openReport(it.id)}
                       onEdit={() => {
                         if (it.kind !== 'review') return;
-                        setEditing(it);
+                        setPicked(it);
                         setWriteFrom('list');
                         setWriteKey((k) => k + 1);
                         focusNext.current = null;
@@ -710,7 +677,7 @@ function ReviewModals({ init, path, theme, guest, title, rounds, currentRound, l
           currentRound={currentRound}
           onClose={() => {
             if (writeFrom === 'list') {
-              setEditing(undefined);
+              setPicked(undefined);
               backToList(editing ? `rv-ed-${editing.id}` : undefined);
             } else closeAll();
           }}

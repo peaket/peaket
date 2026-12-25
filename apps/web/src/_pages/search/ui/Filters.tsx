@@ -6,6 +6,7 @@
 // 데스크톱(lg): 왼쪽 3칸 필터 패널(보드 SCR-003-d aside).
 import { useRouter } from 'next/navigation';
 import { useEffect, useId, useRef, useState } from 'react';
+import { useLateQuery } from '@peaket/api-client/query/late';
 import { Dialog } from '@peaket/ds/Dialog';
 import { Skeleton, SkeletonGroup } from '@peaket/ds/Skeleton';
 import { Toggle } from '@peaket/ds/Toggle';
@@ -14,6 +15,7 @@ import { PicturePoster } from '@/shared/ui/PicturePoster';
 import { cx } from '@/shared/lib/cx';
 import { GENRES, GENRE_LABEL } from '@/shared/config/genres';
 import { venueImageOf } from '@/shared/config/venues';
+import type { PlaceInfo } from '../model/places';
 import { searchUrl, STATUS_OPTIONS, type SearchFilters, type SearchQuery } from '../model/search';
 
 type Group = 'genre' | 'date' | 'status' | 'venue';
@@ -182,45 +184,19 @@ function DateFields({ f, apply, name, legend }: { f: SearchFilters; apply: (f: S
   );
 }
 
-interface PlaceInfo {
-  id: string;
-  name: string;
-  initial: string;
-  imageUrl?: string;
-}
-
 /** 응답·목록에서 알게 된 공연장 이름. 선택 태그와 대화상자가 서로의 이름을 안다 */
 const PLACE_NAMES = new Map<string, string>();
-let placesOnce: Promise<PlaceInfo[]> | undefined;
 
-/** 홈 피드의 공연장 줄(이미지·이니셜 포함). 한 번 받아 두고 공연장 찾기와 선택 태그가 함께 쓴다 */
-function usePlaceCatalog(): PlaceInfo[] | undefined {
-  const [list, setList] = useState<PlaceInfo[] | undefined>(undefined);
-  useEffect(() => {
-    let live = true;
-    placesOnce ??= (async () => {
-      const [{ getHome }, api] = await Promise.all([import('@peaket/api-client/endpoints/catalog'), import('@/shared/api')]);
-      api.ensureBrowserApi();
-      const r = await getHome();
-      return (r.data.places ?? []).flatMap((p): PlaceInfo[] => {
-        if (!p.placeId || !p.name) return [];
-        const initial = p.initial || Array.from(p.name.trim())[0] || '';
-        PLACE_NAMES.set(p.placeId, p.name);
-        return [{ id: p.placeId, name: p.name, initial, ...(p.imageUrl ? { imageUrl: p.imageUrl } : {}) }];
-      });
-    })().catch(() => {
-      placesOnce = undefined;
-      return [];
-    });
-    void placesOnce.then((l) => {
-      if (live) setList(l);
-    });
-    return () => {
-      live = false;
-    };
-  }, []);
-  return list;
+const loadPlaces = async () => (await import('../api/places-query')).latePlaces();
+
+/** 홈 피드의 공연장 줄(이미지·이니셜 포함). 공연장 찾기와 선택 태그가 함께 쓴다. 못 받으면 빈 목록이다(이름으로 찾기는 된다) */
+function usePlaceCatalog(): readonly PlaceInfo[] | undefined {
+  const read = useLateQuery('', loadPlaces);
+  if (read.status === 'loading') return undefined;
+  return read.status === 'ready' ? read.data : NO_PLACES;
 }
+
+const NO_PLACES: readonly PlaceInfo[] = [];
 
 const normalizePlaceQuery = (s: string) => s.normalize('NFKC').toLowerCase().replace(/\s+/g, '');
 
@@ -269,7 +245,7 @@ function VenueFinderDialog({
   open: boolean;
   onClose: () => void;
   selectedIds: readonly string[];
-  places: PlaceInfo[] | undefined;
+  places: readonly PlaceInfo[] | undefined;
   onApply: (ids: readonly string[]) => void;
 }) {
   const [search, setSearch] = useState('');
@@ -535,7 +511,7 @@ function PastToggle({ id, f, apply, className }: { id: string; f: SearchFilters;
 }
 
 /** 칩 글: 고른 값이 있으면 ' · 콘서트' */
-function chipSuffix(group: Group, p: FiltersProps, places: PlaceInfo[] | undefined): string | null {
+function chipSuffix(group: Group, p: FiltersProps, places: readonly PlaceInfo[] | undefined): string | null {
   const f = p.query.filters;
   if (group === 'genre') return f.genre ? ` · ${GENRE_LABEL[f.genre]}` : null;
   if (group === 'status') return f.status ? ` · ${STATUS_OPTIONS.find((o) => o.value === f.status)?.label ?? ''}` : null;

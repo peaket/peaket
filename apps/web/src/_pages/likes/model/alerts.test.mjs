@@ -85,7 +85,7 @@ test('SCR-054 ④ 401은 로그인 안내로, 5xx는 문의 번호·다시 시�
   assert.equal(traceIdOf({ status: 500 }), undefined);
 
   const feed = read('../ui/use-alert-feed.ts');
-  assert.match(feed, /alertFailureScreen\(e\)/);
+  assert.match(feed, /alertFailureScreen\(failure\)/);
   assert.ok(feed.includes('traceIdOf'), '5xx 문의 번호를 읽는다');
 
   const live = read('../ui/AlertsLive.tsx');
@@ -109,7 +109,8 @@ test('SCR-054 ⑥ ?state= 미리보기 보드는 목업 그대로 남고, 실제
   assert.ok(page.includes('PreviewSwitcher'));
   assert.ok(page.includes('<AlertsPanel items={alerts} />'));
 
-  const feed = read('../ui/use-alert-feed.ts');
+  // 읽기는 질의 파일에, 회차 공개 요약은 여러 화면이 나눠 쓰는 질의에 있다(ADR-0600)
+  const feed = read('../ui/use-alert-feed.ts') + read('../api/alert-feed-query.ts') + read('../../../shared/api/public-event.ts');
   const live = read('../ui/AlertsLive.tsx');
   const likesLive = read('../ui/LikesLive.tsx');
   for (const [name, source] of [

@@ -8,13 +8,14 @@
 import Link from 'next/link';
 import { useRouter, useSearchParams } from 'next/navigation';
 import { useEffect, useMemo, useRef, useState } from 'react';
+import { useLateQuery } from '@peaket/api-client/query/late';
 import { SEARCH_QUERY_SYNC_EVENT } from '@peaket/ds/WebShell';
 import { cx } from '@/shared/lib/cx';
 import { PicturePoster } from '@/shared/ui/PicturePoster';
 // 정규화만 쓴다. 자동완성 모듈(후보 바꾸기)을 이 화면 덩어리에 끌어들이지 않게 패키지의 거르기 경로에서 바로 가져온다(첫 JS, docs/frontend.md §5.8)
 import { normalizeInput } from '@peaket/search-normalize/refine';
 import { searchQuality } from '@/widgets/app-shell/model/search-quality-client';
-import { hasFilters, josa, NO_FILTERS, pageNumbers, readQuery, SEARCH_SKELETON_MIN_MS, searchUrl, toApiParams, toResultView, type CardStatus, type ResultCard, type ResultView, type SearchQuery } from '../model/search';
+import { hasFilters, josa, NO_FILTERS, pageNumbers, readQuery, SEARCH_SKELETON_MIN_MS, searchUrl, type CardStatus, type ResultCard, type ResultView, type SearchQuery } from '../model/search';
 import { FilterChips, FilterPanel } from './Filters';
 import { SortSelect } from './SortSelect';
 
@@ -29,75 +30,39 @@ const STATUS_BADGE: Record<CardStatus, { text: string; cls: string }> = {
 const H_RES = 't-md fw-b md:text-xl md:leading-[27px] lg:text-2xl lg:leading-8';
 
 /** 서버 결과가 도착하기 전까지의 화면. 이미 결과가 있으면 그 결과를 그대로 두고 pending만 참으로 둔다 */
-type Shown = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; view: ResultView; key: string; pending: boolean };
+type Shown = { kind: 'loading' } | { kind: 'error'; retry: () => void } | { kind: 'ready'; view: ResultView; pending: boolean };
 
-/** 어느 주소(key)의 결과인지 함께 둔다. 주소가 바뀐 직후 옛 결과를 새 주소와 섞어 그리지 않는다(뒤로 가기 때 옛 쪽 수로 주소를 덮어쓰던 결함) */
-type State =
-  | { key: string; kind: 'loading'; previous?: { key: string; view: ResultView } }
-  | { key: string; kind: 'error' }
-  | { key: string; kind: 'ready'; view: ResultView };
+const loadSearch = async (search: string) => (await import('../api/search-query')).lateSearch(search);
 
-/** 주소의 검색 조건으로 검색 API를 부른다(같은 조건이면 다시 부르지 않는다, retry를 올리면 다시 부른다) */
-function useSearch(query: SearchQuery, key: string, retry: number): Shown {
-  const [state, setState] = useState<State>({ key, kind: 'loading' });
-  const ready = useRef<{ key: string; view: ResultView } | null>(null);
+/** 주소의 검색 조건으로 찾은 결과. 첫 결과만 최소 0.6초 뼈대를 보여 짧은 깜빡임을 막는다 */
+function useSearch(search: string): Shown {
+  const read = useLateQuery(search, loadSearch);
+  const [isSkeletonDue, setIsSkeletonDue] = useState(true);
   useEffect(() => {
-    const ctrl = new AbortController();
-    const startedAt = performance.now();
-    const previous = ready.current;
-    // 처음 보는 검색만 뼈대를 보여 주고, 이미 그린 결과가 있으면 새 결과가 올 때까지 그대로 둔다(정렬·필터 변경에 깜빡임 없음)
-    setState((cur) => {
-      if (previous) return { key, kind: 'loading', previous };
-      if (cur.kind === 'ready') return { key, kind: 'loading', previous: { key: cur.key, view: cur.view } };
-      return { key, kind: 'loading' };
-    });
-    const apply = (next: State) => {
-      if (ctrl.signal.aborted) return;
-      ready.current = next.kind === 'ready' ? { key: next.key, view: next.view } : null;
-      setState(next);
-    };
-    const settle = (next: State) => {
-      // 첫 결과만 최소 0.6초 뼈대를 보여 짧은 깜빡임을 막는다. 이미 결과를 보여 주는 중이면 바로 바꾼다
-      const wait = previous ? 0 : Math.max(0, SEARCH_SKELETON_MIN_MS - (performance.now() - startedAt));
-      if (wait === 0) {
-        apply(next);
-        return;
-      }
-      const timer = setTimeout(() => apply(next), wait);
-      ctrl.signal.addEventListener('abort', () => clearTimeout(timer), { once: true });
-    };
-    void (async () => {
-      try {
-        const [{ listSearchResults }, api] = await Promise.all([import('@peaket/api-client/endpoints/catalog'), import('@/shared/api')]);
-        api.ensureBrowserApi();
-        const r = await listSearchResults(toApiParams(query), { signal: ctrl.signal });
-        if (!ctrl.signal.aborted) settle({ key, kind: 'ready', view: toResultView(r.data) });
-      } catch {
-        if (!ctrl.signal.aborted) settle({ key, kind: 'error' });
-      }
-    })();
-    return () => ctrl.abort();
-    // key가 검색 조건 전체다(query는 그때마다 새 객체)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [key, retry]);
+    const timer = setTimeout(() => setIsSkeletonDue(false), SEARCH_SKELETON_MIN_MS);
+    return () => clearTimeout(timer);
+  }, []);
+  // 정렬·필터를 바꾸면 새 결과가 올 때까지 앞 결과를 그대로 둔다. 실패를 보인 뒤에는 앞 결과로 돌아가지 않는다
+  const [previous, setPrevious] = useState<ResultView | null>(null);
+  const settled = read.status === 'ready' ? read.data : read.status === 'error' ? null : previous;
+  if (settled !== previous && !isSkeletonDue) setPrevious(settled);
   return useMemo<Shown>(() => {
-    if (state.kind === 'ready') return { kind: 'ready', view: state.view, key: state.key, pending: state.key !== key };
-    if (state.kind === 'loading' && state.previous) return { kind: 'ready', view: state.previous.view, key: state.previous.key, pending: true };
-    if (state.kind === 'error' && state.key !== key) return { kind: 'loading' };
-    return state.kind === 'error' ? { kind: 'error' } : { kind: 'loading' };
-  }, [state, key]);
+    if (!previous && isSkeletonDue) return { kind: 'loading' };
+    if (read.status === 'ready') return { kind: 'ready', view: read.data, pending: false };
+    if (read.status === 'error') return { kind: 'error', retry: read.retry };
+    return previous ? { kind: 'ready', view: previous, pending: true } : { kind: 'loading' };
+  }, [read, previous, isSkeletonDue]);
 }
 
 export function SearchResults() {
   const params = useSearchParams();
   const key = params.toString();
   const query = useMemo(() => readQuery(new URLSearchParams(key)), [key]);
-  const [retry, setRetry] = useState(0);
   // 같은 검색 화면 안의 이동(링크·필터)은 popstate가 없어 머리 입력이 주소의 q를 다시 읽게 알린다(ds WebSearchBox queryFromUrl)
   useEffect(() => {
     window.dispatchEvent(new Event(SEARCH_QUERY_SYNC_EVENT));
   }, [key]);
-  const shown = useSearch(query, key, retry);
+  const shown = useSearch(key);
   const router = useRouter();
   const heading = useRef<HTMLHeadingElement>(null);
   /** 쪽 번호 링크를 눌러 이동한 주소(그 결과가 오면 초점을 옮긴다. 필터 변경과 가른다) */
@@ -138,7 +103,7 @@ export function SearchResults() {
                 <i className="ic ic-alert-circle" aria-hidden="true" />
               </span>
               <p className="t-md fw-b">검색하지 못했습니다. 다시 시도해 주세요</p>
-              <button className="btn btn-outline" type="button" onClick={() => setRetry((n) => n + 1)}>
+              <button className="btn btn-outline" type="button" onClick={shown.retry}>
                 <i className="ic ic-refresh" aria-hidden="true" />
                 다시 시도
               </button>
