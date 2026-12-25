@@ -158,6 +158,8 @@ test.describe('FE-T30 style 속성과 nonce 없는 요소(ADR-0111)', () => {
       }
       // 입장 기기 목록(ADR-0493)처럼 나중에 생긴 칸도 불러오기를 마쳐야 두 번이 같은 화면이다
       await expect(page.locator('main .spinner'), `${path}에 불러오는 중인 칸이 남았다`).toHaveCount(0, { timeout: 15_000 });
+      // 글꼴이 늦게 오면 글자 폭이 달라진다. 두 번 모두 같은 글꼴로 그린 뒤 견준다
+      await page.evaluate(() => document.fonts.ready);
       const out = await page.evaluate(() =>
         [...document.querySelectorAll('[style]')].map((el) => {
           const cs = getComputedStyle(el);
