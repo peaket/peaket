@@ -235,8 +235,8 @@ beforeAll(async () => {
     } else {
       jobStore = new JobStore(appDb);
       jobProcessing = new JobProcessing({ store: jobStore, clock, waitMs: 10 });
-      worker = new JobWorker({ store: jobStore, processing, objects: store, clock });
-      jobWorkerFactory = (o) => new JobWorker(o);
+      worker = new JobWorker({ store: jobStore, processing, objects: store, holds: new mod.DrizzleDisplayImageHolds(appDb), cdn, clock });
+      jobWorkerFactory = (o) => new JobWorker({ holds: new mod.DrizzleDisplayImageHolds(appDb), cdn, ...o });
     }
   } catch (e) {
     startFailure = e instanceof Error ? e.message : String(e);

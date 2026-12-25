@@ -188,6 +188,10 @@ describe('F-10-2 S3 이미지 저장소', () => {
     expect(await anonymous(key)).toBe(200);
     await s3.deleteHidden(hidden);
     expect(await s3.readHidden(hidden)).toBeUndefined();
-    for (const bad of [`hidden/production/${id}/240.webp`, key, `hidden/review/${id}/../240.webp`]) await expect(s3.putHidden(bad, new Uint8Array([1])), bad).rejects.toThrow();
+    // 팬에게 보인 뒤 지운 공연 그림도 같은 자리다(ADR-0581). 형식은 이름을 따른다
+    await s3.putHidden(`hidden/production/${id}/320.avif`, new Uint8Array([4]));
+    expect(await anonymous(`hidden/production/${id}/320.avif`)).not.toBe(200);
+    expect((await head(`hidden/production/${id}/320.avif`)).headers.get('content-type')).toBe('image/avif');
+    for (const bad of [`hidden/banner/${id}/1280.webp`, `hidden/staging/production/${id}/320.webp`, key, `hidden/review/${id}/../240.webp`]) await expect(s3.putHidden(bad, new Uint8Array([1])), bad).rejects.toThrow();
   });
 });

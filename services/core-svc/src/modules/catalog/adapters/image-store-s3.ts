@@ -10,8 +10,8 @@ const NAME = '(?:(?:320|640|960|1280)\\.(?:avif|webp)|(?:240|1280)\\.webp)';
 const QUARANTINE = new RegExp(`^quarantine/${KIND}/${ID}$`);
 const STAGING = new RegExp(`^staging/${KIND}/${ID}/${NAME}$`);
 const PUBLIC = new RegExp(`^${KIND}/${ID}/${NAME}$`);
-/** 가린 후기의 사진(ADR-0582). 공개 접두사 밖이라 CDN과 공개 정책이 내주지 않는다 */
-const HIDDEN = new RegExp(`^hidden/review/${ID}/${NAME}$`);
+/** 가린 후기의 사진(ADR-0582)과 표시 기록이 가리키는 지운 그림(ADR-0581). 공개 접두사 밖이라 CDN과 공개 정책이 내주지 않는다 */
+const HIDDEN = new RegExp(`^hidden/(?:production|review)/${ID}/${NAME}$`);
 const CONTENT_TYPES: Record<string, string> = { webp: 'image/webp', avif: 'image/avif' };
 const PUBLIC_CACHE = 'public, max-age=31536000, immutable';
 const PRIVATE_CACHE = 'private, no-store';
@@ -188,7 +188,7 @@ export class S3ImageObjectStore implements ImageObjectStore {
 
   async putHidden(key: string, bytes: Uint8Array): Promise<void> {
     await this.#client.send(
-      new PutObjectCommand({ Bucket: this.#bucket, Key: checked(HIDDEN, key), Body: bytes, CacheControl: PRIVATE_CACHE, ContentType: 'image/webp', ...(this.#kmsKeyId ? { ServerSideEncryption: 'aws:kms', SSEKMSKeyId: this.#kmsKeyId } : {}) }),
+      new PutObjectCommand({ Bucket: this.#bucket, Key: checked(HIDDEN, key), Body: bytes, CacheControl: PRIVATE_CACHE, ContentType: CONTENT_TYPES[key.slice(key.lastIndexOf('.') + 1)]!, ...(this.#kmsKeyId ? { ServerSideEncryption: 'aws:kms', SSEKMSKeyId: this.#kmsKeyId } : {}) }),
     );
   }
 

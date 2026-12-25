@@ -802,6 +802,13 @@ erDiagram
         uuid promoter_id "테넌트(행 보안, 명단의 promoter_id와 같다)"
         uuid account_id "회원 코드를 바꾼 계정. 명단 파기 때 함께 지운다(파기 시각이 지난 뒤 첫 정비, ADR-0261 결정 7)"
     }
+    display_image_hold {
+        uuid image_id PK "팬에게 보인 뒤 지운 공연 그림(ADR-0581 결정 5, 0132). production_image 행이 지워질 때 DB 트리거가 적는다. 표시에 쓰인 적이 없으면 적지 않는다"
+        uuid production_id
+        uuid promoter_id
+        timestamptz removed_at
+        timestamptz hidden_at "파일을 비공개 자리(hidden/production/…)로 옮긴 것을 정비 일이 확인한 때"
+    }
     production_revision {
         uuid production_id PK "팬에게 보인 공연 표시의 판본(ADR-0581, 0131). 표가 바뀔 때 DB 트리거가 적는다"
         int revision_no PK
@@ -3498,7 +3505,7 @@ erDiagram
 - **종류별 필수 칸(상속관계)**: 한 표에 여러 종류를 담는 표는 종류마다 필수 칸을 검사한다. 예: `CHECK ((kind = 'TEMPLATE') = (template_code IS NOT NULL))`, `CHECK (kind <> 'LAYOUT' OR promoter_id IS NOT NULL)`(`venue`), `CHECK ((kind = 'EVENT') = (event_id IS NOT NULL))`(`settlement_statement`), `CHECK ((role IN ('partner_admin','partner_member')) = (promoter_id IS NOT NULL))`(`admin_account`).
 - **다형 참조의 중복 막기**: `cs_case`에 `UNIQUE (kind, target_ref) WHERE status <> 'RESOLVED'`를 건다(처음에는 `CONTENT_REPORT`·`RIGHTS_REQUEST`·`PORTONE_LEDGER_MISMATCH` 세 종류에만 걸었고, ops-svc 첫 마이그레이션이 모든 종류로 건 것을 2026-11-23에 정본으로 삼았다. 사건이 다시 오는 것은 `cs_case_request(event_key)`로 따로 막는다, 추천 적용 2026-11-23, ADR-0364 결정 4). ops-svc는 신고 이벤트를 `INSERT … ON CONFLICT DO NOTHING`으로 받아, 같은 후기의 신고가 건 둘로 생기지 않는다. 포트원 원장 불일치도 같은 방식이라 30분마다 대사해도 같은 이체·파트너의 건이 하나다(추천 적용 2026-10-28, ADR-0108). 다른 논리 DB를 가리키는 ID(`review.basis_order_id`, `content_report.case_id`, `inquiry.case_id`, `cs_case.target_ref`)는 하루 한 번 고아 행(가리키는 대상이 없는 행) 수를 세어 지표로 낸다.
 - **승인자는 자식 표**: 2인 승인의 '같은 사람 두 번 금지·요청자 본인 금지'(§5)를 DB가 지키도록, 승인을 JSON 배열 대신 자식 표(`approval_vote`·`command_approval`)에 두고 `UNIQUE (요청 ID, 승인자)`와 요청자(판정자)와 다른지 검사하는 CHECK를 건다. 운영 명령은 기록의 사람 칸이 가명 참조라, 이 검사를 대응 표 `command_actor`의 `UNIQUE (command_id, admin_account_id)`가 한다(추천 적용 2026-10-29, ADR-0149). 이상 표시에 든 스캔 기록도 자식 표 `gate_flag_scan`에 둔다. **회차 취소는 표를 두지 않는다**(ADR-0597 결정 3): 승인자가 한 명이라 ops `event_cancellation_request` 행의 `judged_by`와 `approved_by`가 다르다는 CHECK로 지킨다. 이 CHECK는 아직 없고 지금은 앱만 막는다(docs/lanes/unbuilt-2026-12-25.md U-03).
-- **표시·광고 기록 6개월**(전자상거래법 시행령 제6조 제1항 제1호, 2026-12-24): 공연 표시는 `production_revision`, 상품 표시는 `product_revision`에 바뀔 때마다 남긴다. 표시를 바꾸는 표에 건 DB 트리거가 커밋 직전에 적으므로 앱의 어느 길로 바꿔도 빠지지 않는다. 보인 기간이 끝나고 6개월이 지나기 전에는 표 주인도 지우거나 고치지 못하고, 정비 일 `display-revision-purge`가 날마다 지난 것을 지운다(ADR-0581, 0131).
+- **표시·광고 기록 6개월**(전자상거래법 시행령 제6조 제1항 제1호, 2026-12-24): 공연 표시는 `production_revision`, 상품 표시는 `product_revision`에 바뀔 때마다 남긴다. 표시를 바꾸는 표에 건 DB 트리거가 커밋 직전에 적으므로 앱의 어느 길로 바꿔도 빠지지 않는다. 보인 기간이 끝나고 6개월이 지나기 전에는 표 주인도 지우거나 고치지 못하고, 정비 일 `display-revision-purge`가 날마다 지난 것을 지운다(ADR-0581, 0131). 판본이 가리키는 그림은 파트너가 지워도 파일을 비공개 자리에 같은 기간 두고(`display_image_hold`, 0132), 정비 일 `display-image-retention`이 판본이 모두 지워진 뒤 지운다.
 - **판본 이력**: 판매 승인한 공연의 승인 판본은 `production_revision`(회차 단위 `event_revision`에서 공연 단위로 바꿈, ADR-0093. 승인뿐 아니라 보인 내용이 바뀔 때마다 남긴다, ADR-0581), 파트너 계약 조건(수수료율)은 `promoter_contract`(유효 기간이 겹치지 않게 기간 키 `UNIQUE (promoter_id, valid_during WITHOUT OVERLAPS)`, `btree_gist` 확장 필요), 판매자 정보 변경 요청은 `seller_profile_change`에 남긴다. 지금 값은 `production`·`event`·`promoter`에 있다.
 - **계정 병합 사슬**: 병합할 때 흡수 계정을 가리키던 계정도 새 대표 계정을 가리키게 고쳐, `merged_into_account_id`가 한 단계만 이어지게 한다.
 

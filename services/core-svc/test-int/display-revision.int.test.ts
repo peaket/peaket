@@ -7,6 +7,7 @@ import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { CORE_MAINTENANCE_TASK_NAMES, coreMaintenanceTasks } from '../src/maintenance-tasks.js';
 import { purgeDisplayRevisions } from '../src/display-revision-retention.js';
+import { DrizzleDisplayImageHolds, ImageJobWorker, MemoryCdnInvalidation, MemoryImageJobStore, MemoryImageObjectStore, retainDisplayImages } from '../src/modules/catalog/index.js';
 import { artist, event, place, priceTier, production, productionArtist, productionImage, promoter, venue } from '../src/modules/catalog/adapters/db/schema.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { loginFor } from './roles.js';
@@ -14,6 +15,7 @@ import { loginFor } from './roles.js';
 let pg: PostgresContainer;
 let admin: Database;
 let partner: Database;
+let app: Database;
 let ops: Database;
 let maintenance: Database;
 const TENANT = randomUUID();
@@ -24,6 +26,7 @@ beforeAll(async () => {
   pg = await startPostgres();
   await migrateCore(pg.url);
   admin = createDatabase({ url: pg.url, applicationName: 'core-svc-display-revision-it', max: 4 });
+  app = await loginFor(admin, pg, 'core_app_display', 'core_app', 2);
   partner = await loginFor(admin, pg, 'core_partner_display', 'core_partner', 2);
   ops = await loginFor(admin, pg, 'core_ops_display', 'core_ops', 2);
   maintenance = await loginFor(admin, pg, 'core_maintenance_display', 'core_maintenance', 2);
@@ -32,7 +35,7 @@ beforeAll(async () => {
   await admin.db.insert(artist).values({ id: ARTIST, name: 'LUMEN', createdBy: randomUUID() });
 }, 240_000);
 afterAll(async () => {
-  await Promise.allSettled([partner?.close(), ops?.close(), maintenance?.close(), admin?.close()]);
+  await Promise.allSettled([partner?.close(), app?.close(), ops?.close(), maintenance?.close(), admin?.close()]);
   pg?.stop();
 });
 
@@ -173,5 +176,87 @@ describe('보존 6개월(U-01)', () => {
     expect((await revisions(old)).map((r) => r.revision_no)).toEqual([2]);
     expect(await revisions(p.productionId)).toHaveLength(2);
     expect(await purgeDisplayRevisions(maintenance, systemClock, 100)).toEqual({ production: 0, product: 0 });
+  });
+});
+
+describe('팬에게 보인 뒤 지운 그림(U-01, D25-13)', () => {
+  const keysOf = (id: string) => [`production/${id}/320.avif`, `production/${id}/320.webp`];
+  const posterOf = async (productionId: string) => (await admin.pool.query("select id from production_image where production_id = $1 and kind = 'POSTER'", [productionId])).rows[0].id as string;
+  const removeImage = (id: string) => partner.transaction(async (tx) => tx.execute(sql`delete from production_image where id = ${id}::uuid`), { tenantId: TENANT });
+  const holds = async (...ids: string[]) => (await admin.pool.query('select image_id, hidden_at from display_image_hold where image_id = any($1)', [ids])).rows as { image_id: string; hidden_at: Date | null }[];
+  async function world(...ids: string[]) {
+    const objects = new MemoryImageObjectStore();
+    const cdn = new MemoryCdnInvalidation();
+    const jobs = new MemoryImageJobStore();
+    for (const key of ids.flatMap(keysOf)) await objects.putPublic(key, new TextEncoder().encode(key), 'image/webp');
+    const worker = new ImageJobWorker({ store: jobs, processing: { process: async () => ({ status: 'UNKNOWN' }) }, objects, holds: new DrizzleDisplayImageHolds(app), cdn, clock: systemClock });
+    const clean = async (id: string) => {
+      const now = new Date(systemClock.now());
+      await jobs.enqueue({ sourceKey: `cleanup/production/${id}`, kind: 'CLEANUP', derivativeKeys: keysOf(id) }, now);
+      return worker.runOnce(now);
+    };
+    const retain = () => retainDisplayImages({ store: new DrizzleDisplayImageHolds(maintenance), objects, invalidatePaths: (p) => cdn.invalidatePaths(p), clock: systemClock });
+    return { objects, cdn, clean, retain };
+  }
+
+  test('U-01 ⑦ 판본이 가리키는 그림은 정리 작업이 지우지 않고 비공개 자리로 옮기며, 보인 적이 없는 그림은 지운다', async () => {
+    const [shown, never] = [await draft(), await draft()];
+    await approve(shown.productionId);
+    const [a, b] = [await posterOf(shown.productionId), await posterOf(never.productionId)];
+    const w = await world(a, b);
+    await removeImage(a);
+    await removeImage(b);
+    expect((await holds(a, b)).map((h) => h.image_id)).toEqual([a]);
+    expect(await w.clean(a)).toMatchObject({ done: 1 });
+    expect(await w.clean(b)).toMatchObject({ done: 1 });
+    expect([...w.objects.published.keys()]).toEqual([]);
+    expect([...w.objects.hidden.keys()].sort()).toEqual(keysOf(a).map((k) => `hidden/${k}`));
+    expect(w.cdn.pathCalls).toEqual([[`/production/${a}/*`]]);
+    // 정리 작업이 이미 옮긴 그림은 정비 일이 옮긴 때만 적고, 판본이 남아 있는 동안 지우지 않는다
+    expect(await w.retain()).toEqual({ hidden: 1, removed: 0, failed: 0 });
+    expect((await holds(a))[0]!.hidden_at).not.toBeNull();
+    expect(await w.retain()).toEqual({ hidden: 0, removed: 0, failed: 0 });
+    expect(w.objects.hidden.size).toBe(2);
+    for (const db of [admin, maintenance]) await expect(db.pool.query('delete from display_image_hold where image_id = $1', [a])).rejects.toMatchObject({ code: '42501' });
+    await expect(app.pool.query('update display_image_hold set hidden_at = now() where image_id = $1', [a])).rejects.toMatchObject({ code: '42501' });
+    await expect(partner.pool.query('select 1 from display_image_hold')).rejects.toMatchObject({ code: '42501' });
+  });
+
+  test('U-01 ⑧ 보인 기간이 끝나고 6개월이 지나면 판본과 함께 그림을 지운다', async () => {
+    const [p, recent] = [await draft(), await draft()];
+    const [a, b] = [await posterOf(p.productionId), await posterOf(recent.productionId)];
+    const add = (productionId: string, image: string, ago: string) => admin.pool.query("insert into production_revision (production_id, revision_no, content, shown_from, shown_to) values ($1, 1, $2, now() - interval '2 years', now() - $3::interval)", [productionId, JSON.stringify({ images: [{ imageId: image, kind: 'POSTER' }] }), ago]);
+    await add(p.productionId, a, '6 months 1 hour');
+    await add(recent.productionId, b, '5 months 29 days');
+    const w = await world(a, b);
+    await removeImage(a);
+    await removeImage(b);
+    // 정리 작업이 돌지 못한 그림도 정비 일이 옮긴다
+    expect(await w.retain()).toMatchObject({ hidden: 2, removed: 0, failed: 0 });
+    expect(w.objects.published.size).toBe(0);
+    expect(w.objects.hidden.size).toBe(4);
+    await purgeDisplayRevisions(maintenance, systemClock, 100);
+    expect(await w.retain()).toMatchObject({ removed: 1, failed: 0 });
+    expect([...w.objects.hidden.keys()].sort()).toEqual(keysOf(b).map((k) => `hidden/${k}`));
+    expect((await holds(a, b)).map((h) => h.image_id)).toEqual([b]);
+  });
+
+  test('U-01 ⑨ 상품 표시의 대표 사진이 가리키는 그림도 남기고, 다른 판매자의 상품은 보지 않는다', async () => {
+    const [p, q] = [await draft(), await draft()];
+    const [a, b] = [await posterOf(p.productionId), await posterOf(q.productionId)];
+    const other = randomUUID();
+    await admin.db.insert(promoter).values({ id: other, legalName: '(주)다른곳' });
+    const sell = (tenant: string, image: string) => admin.pool.query(`insert into product (id, promoter_id, type, name, price, fulfillments, attributes, status, published_at, updated_at) values ($1, $2, 'MERCH', '포스터', 5000, '{DELIVERY}', $3, 'PUBLISHED', now(), now())`, [randomUUID(), tenant, JSON.stringify({ imageUrl: `https://img.peaket.test/production/${image}` })]);
+    await sell(TENANT, a);
+    await sell(other, b);
+    await removeImage(a);
+    await removeImage(b);
+    expect((await holds(a, b)).map((h) => h.image_id)).toEqual([a]);
+  });
+
+  test('U-01 ⑩ 정비 일 목록에 그림 보관이 판본 지우기 다음에 있다', () => {
+    expect(CORE_MAINTENANCE_TASK_NAMES).toContain('display-image-retention');
+    const names = coreMaintenanceTasks(maintenance, systemClock, { PEAKET_IMAGE_STORE_DIR: '/nonexistent-display-image' }).tasks.map((t) => t.name);
+    expect(names.indexOf('display-image-retention')).toBe(names.indexOf('display-revision-purge') + 1);
   });
 });

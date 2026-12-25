@@ -9,7 +9,7 @@ import { createDatabase, fakeClock, type Database } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
-import { DrizzleImageJobStore, GrpcImageProcessing, ImageJobProcessing, ImageJobWorker, S3ImageObjectStore } from '../src/modules/catalog/index.js';
+import { DrizzleImageJobStore, GrpcImageProcessing, ImageJobProcessing, ImageJobWorker, MemoryCdnInvalidation, S3ImageObjectStore } from '../src/modules/catalog/index.js';
 import { reviewImageQuarantineKey, type ReviewImageRecord } from '../src/modules/review/domain/review-image.js';
 import { ReviewImages } from '../src/modules/review/application/review-images.js';
 import { DrizzleReviewStore, reviewMaintenanceTasks } from '../src/modules/review/index.js';
@@ -177,7 +177,7 @@ beforeAll(async () => {
     const clock = fakeClock({ now: NOW });
     objects = new ScanningS3Store({ bucket: BUCKET, region: REGION, endpoint, env: 'ci' });
     grpcProcessing = new GrpcImageProcessing(`127.0.0.1:${port}`);
-    worker = new ImageJobWorker({ store: jobs, processing: grpcProcessing, objects, clock });
+    worker = new ImageJobWorker({ store: jobs, processing: grpcProcessing, objects, holds: { held: async () => false }, cdn: new MemoryCdnInvalidation(), clock });
     worker.start(20);
     const jobProcessing = new ImageJobProcessing({ store: jobs, clock, waitMs: 20 });
     images = new ReviewImages({ store: appStore, processing: jobProcessing, objects, origin: 'https://img.peaket.test', clock });

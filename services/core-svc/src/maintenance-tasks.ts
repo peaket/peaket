@@ -7,6 +7,9 @@ import { type Clock, type Database, type MaintenanceMetrics, type MaintenanceTas
 import { sql } from 'drizzle-orm';
 import { purgeFraudAppealNotices, RETENTION_BATCH, withdrawalRetentionTasks } from './withdrawal-retention.js';
 import {
+  DrizzleDisplayImageHolds,
+  LogCdnInvalidation,
+  retainDisplayImages,
   DrizzleSaleConfigFacts,
   DrizzleSaleConfigMaintenanceStore,
   DrizzleSaleConfigReader,
@@ -49,7 +52,7 @@ export interface KopisWiring {
   pause?: KopisPause;
 }
 
-export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-report-retention', 'review-takedown-retention', 'review-purge-legacy', 'review-image-place', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-broadcast-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge', INQUIRY_RETENTION_TASK, 'display-revision-purge', 'fraud-appeal-notice-purge', 'webhook-delivery-purge', 'withdrawal-separate', 'notification-inbox-retention', 'merch-recipient-retention', 'appeal-body-retention'] as const;
+export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-report-retention', 'review-takedown-retention', 'review-purge-legacy', 'review-image-place', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-broadcast-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge', INQUIRY_RETENTION_TASK, 'display-revision-purge', 'display-image-retention', 'fraud-appeal-notice-purge', 'webhook-delivery-purge', 'withdrawal-separate', 'notification-inbox-retention', 'merch-recipient-retention', 'appeal-body-retention'] as const;
 
 /** 한 문장(한 트랜잭션)에 지우는 줄 수 [가정](docs/devops.md §7.2 '파티션 표'의 나눠 지우기) */
 const PARTNER_INBOX_PURGE_BATCH = 10_000;
@@ -191,6 +194,19 @@ export function coreMaintenanceTasks(
     when: 'daily',
     run: async (signal) => logger.info({ kind: 'display-revision-purge', ...(await purgeDisplayRevisions(database, clock, undefined, signal)) }, '보존 기간이 지난 표시 기록을 지웠다'),
   });
+  // 팬에게 보인 뒤 지운 그림(ADR-0581 결정 5). 판본 지우기 다음에 두어 같은 날 함께 지운다
+  if (imageObjects) {
+    const cdn = new LogCdnInvalidation(logger);
+    tasks.push({
+      name: 'display-image-retention',
+      when: 'daily',
+      run: async (signal) => {
+        const r = await retainDisplayImages({ store: new DrizzleDisplayImageHolds(database), objects: imageObjects, invalidatePaths: (paths) => cdn.invalidatePaths(paths), clock, logger, signal });
+        logger.info({ kind: 'display-image-retention', ...r }, '팬에게 보인 뒤 지운 그림을 옮기거나 기한이 지난 것을 지웠다');
+        if (r.failed > 0) throw new Error(`지운 그림 ${r.failed}개를 옮기거나 지우지 못했다`);
+      },
+    });
+  }
   // ADR-0558: 부정 예매 소명 알림 상태는 이의 창과 이용 제한이 끝난 뒤 30일 [가정]에 지운다(docs/data.md fraud_appeal_notice)
   tasks.push({
     name: 'fraud-appeal-notice-purge',

@@ -14,6 +14,7 @@ import { OPS_CATALOG_STORE } from './domain/ops-catalog-ports.js';
 import { DrizzleOpsCatalog } from './adapters/db/drizzle-ops-catalog.js';
 import { LogCdnInvalidation, MemoryCdnInvalidation, unavailableImageProcessing, unavailableSeatmapParser } from './adapters/cdn-invalidation.js';
 import { DrizzleCatalogRepository, PARTNER_DATABASE } from './adapters/db/drizzle-catalog-repository.js';
+import { DrizzleDisplayImageHolds } from './adapters/db/drizzle-display-image-holds.js';
 import { DrizzleProductionMedia } from './adapters/db/drizzle-production-media.js';
 import { DrizzleSaleStore } from './adapters/db/drizzle-sale-store.js';
 import { DrizzleSeatmapLayoutStore } from './adapters/db/drizzle-seatmap-layout.js';
@@ -24,7 +25,7 @@ import { MemoryImageJobStore } from './adapters/memory-image-jobs.js';
 import { BannerUploads } from './application/banner-uploads.js';
 import { BannerUploadController } from './inbound/banner-upload.controller.js';
 import { IMAGE_JOB_STORE, type ImageJobStore } from './domain/image-job.js';
-import { MemoryCatalogRepository, MemoryProductionMedia } from './adapters/memory-catalog-repository.js';
+import { MemoryCatalogRepository, MemoryDisplayImageHolds, MemoryProductionMedia } from './adapters/memory-catalog-repository.js';
 import { MemorySaleStore } from './adapters/memory-sale-store.js';
 import { MemorySeatmapLayoutStore } from './adapters/memory-seatmap-layout.js';
 import { MemorySearchDictionarySource, MemorySearchIndex } from './adapters/memory-search-index.js';
@@ -90,6 +91,7 @@ import {
   SEATMAP_PARSER,
   type SeatmapParser,
 } from './domain/media-ports.js';
+import { DISPLAY_IMAGE_HOLDS } from './domain/display-image-hold.js';
 import { LOG_PSEUDONYM, type LogPseudonym, MEMBER_CODE_DIRECTORY, type MemberCodeDirectory, SALE_ELIGIBILITY_COPY, SALE_ELIGIBILITY_FILE_MAC, SALE_ELIGIBILITY_METRICS, type SaleEligibilityCopy, type SaleEligibilityFileMac } from './domain/eligibility-ports.js';
 import { SaleEligibilityMetrics } from './application/sale-eligibility-metrics.js';
 import { AssignEventPg } from './application/assign-event-pg.js';
@@ -357,6 +359,7 @@ export class CatalogModule implements NestModule {
           { provide: CATALOG_REPOSITORY, useClass: DrizzleCatalogRepository },
           { provide: OPS_CATALOG_STORE, useFactory: (db: Database) => new DrizzleOpsCatalog(db), inject: [OPS_DATABASE] },
           { provide: PARTNER_PRODUCTION_MEDIA, useClass: DrizzleProductionMedia },
+          { provide: DISPLAY_IMAGE_HOLDS, useFactory: (db: Database) => new DrizzleDisplayImageHolds(db), inject: [DATABASE] },
           { provide: SEATMAP_LAYOUT_STORE, useClass: DrizzleSeatmapLayoutStore },
           { provide: SALE_STORE, useClass: DrizzleSaleStore },
           { provide: OPS_DATABASE, useFactory: (db: Database) => o.opsDatabase ?? db, inject: [DATABASE] },
@@ -425,6 +428,7 @@ export class CatalogModule implements NestModule {
         { provide: CATALOG_REPOSITORY, useValue: repo },
         { provide: OPS_CATALOG_STORE, useExisting: CATALOG_REPOSITORY },
         { provide: PARTNER_PRODUCTION_MEDIA, useValue: new MemoryProductionMedia(repo) },
+        { provide: DISPLAY_IMAGE_HOLDS, useValue: new MemoryDisplayImageHolds(repo) },
         { provide: SEATMAP_LAYOUT_STORE, useValue: new MemorySeatmapLayoutStore(repo) },
         { provide: SALE_STORE, useValue: new MemorySaleStore(repo, partnerInbox) },
         { provide: OPS_SALE_STORE, useExisting: SALE_STORE },

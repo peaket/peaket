@@ -8,6 +8,7 @@ import type { PartnerEventSource, PartnerProductionSource, PartnerProductionSumm
 import { PARTNER_TODO_EVENT_IDS_MAX, PARTNER_TODO_EVENT_WINDOW_MS } from '../domain/partner-todo-sources.js';
 import { type CatalogEvent, type EventSaleState, isPublic, type Production } from '../domain/production.js';
 import { type ProductionPatch } from '../domain/production-edit.js';
+import type { DisplayImageHolds } from '../domain/display-image-hold.js';
 import type { PartnerProductionMedia, ProductionImageTx } from '../domain/media-ports.js';
 import type { ProductionImageRow } from '../domain/production-image.js';
 import type { EventDraft, PendingEvent } from '../domain/registration.js';
@@ -129,6 +130,8 @@ export class MemoryCatalogRepository implements CatalogRepository {
   readonly wishes = new Map<string, Map<string, Date>>();
   /** 공연 이미지 행(이미지 ID → 행) */
   readonly images = new Map<string, ProductionImageRow>();
+  /** 팬에게 보인 뒤 지운 그림의 ID */
+  readonly heldImages = new Set<string>();
   /** 공연 ID → 배치본(메모리 배치본 저장소가 쓴다) */
   readonly layouts = new Map<string, MemoryLayout>();
   /** 공연장 틀(TEMPLATE) ID → 판 0 초안과 공개 표시(시험이 넣는다) */
@@ -761,6 +764,14 @@ export class MemoryCatalogRepository implements CatalogRepository {
   }
 }
 
+/** 메모리 짝: 팬에게 보인 뒤 지운 그림(ADR-0581 결정 5) */
+export class MemoryDisplayImageHolds implements DisplayImageHolds {
+  constructor(private readonly repo: Pick<MemoryCatalogRepository, 'heldImages'>) {}
+  async held(imageId: string): Promise<boolean> {
+    return this.repo.heldImages.has(imageId);
+  }
+}
+
 /** 메모리 공연 이미지 저장소: 메모리 카탈로그의 공연·이미지 지도를 함께 쓴다. 공연마다 한 줄로 세워 잠금을 흉내 낸다 */
 export class MemoryProductionMedia implements PartnerProductionMedia {
   readonly #locks = new Map<string, Promise<unknown>>();
@@ -784,7 +795,12 @@ export class MemoryProductionMedia implements PartnerProductionMedia {
       const tx: ProductionImageTx = {
         images: async () => mine().map((i) => ({ ...i })),
         insert: async (r) => void writes.push(() => this.repo.images.set(r.id, { ...r })),
-        remove: async (id) => void writes.push(() => this.repo.images.delete(id)),
+        remove: async (id) =>
+          void writes.push(() => {
+            this.repo.images.delete(id);
+            // DB는 판본을 보고 적는다(0132). 메모리에는 판본이 없어 판매 승인한 적이 있는 공연의 그림을 보인 것으로 친다
+            if (this.repo.productions.get(productionId)?.saleApprovedAt) this.repo.heldImages.add(id);
+          }),
         update: async (id, patch) =>
           void writes.push(() => {
             const cur = this.repo.images.get(id);

@@ -52,9 +52,9 @@ export interface ImageObjectStore {
   /** 공개 위치에 이미 있는가(재시도 게시의 멱등 확인). 어댑터가 없으면 putPublic이 중복을 막는다 */
   publicExists?(key: string): Promise<boolean>;
   deletePublic(key: string): Promise<void>;
-  /** 공개 파생본 읽기(가린 후기의 사진을 비공개 자리로 옮길 때만, ADR-0582). 없으면 undefined */
+  /** 공개 파생본 읽기(비공개 자리로 옮길 때만, ADR-0581·0582). 없으면 undefined */
   readPublic(key: string): Promise<Uint8Array | undefined>;
-  /** 가린 후기의 사진이 있는 비공개 자리(hidden/review/…). 같은 키는 덮어쓴다 */
+  /** 비공개 자리: 가린 후기의 사진(hidden/review/…)과 팬에게 보인 뒤 지운 공연 그림(hidden/production/…). 같은 키는 덮어쓴다 */
   putHidden(key: string, bytes: Uint8Array): Promise<void>;
   readHidden(key: string): Promise<Uint8Array | undefined>;
   deleteHidden(key: string): Promise<void>;

@@ -792,6 +792,13 @@
       "when": 1796000000131,
       "tag": "0131_display_revision",
       "breakpoints": true
+    },
+    {
+      "idx": 132,
+      "version": "7",
+      "when": 1796000000132,
+      "tag": "0132_display_image_hold",
+      "breakpoints": true
     }
   ]
 }

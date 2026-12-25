@@ -4,6 +4,7 @@
 import { randomUUID } from 'node:crypto';
 import { fakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
+import { MemoryCdnInvalidation } from '../src/modules/catalog/adapters/cdn-invalidation.js';
 import { MemoryImageObjectStore } from '../src/modules/catalog/adapters/image-store.js';
 import { MemoryImageJobStore } from '../src/modules/catalog/adapters/memory-image-jobs.js';
 import { ImageJobWorker } from '../src/modules/catalog/application/image-jobs.js';
@@ -14,7 +15,7 @@ const clock = fakeClock({ now: NOW });
 
 function workerWith(store: MemoryImageJobStore, outcome: ProcessOutcome): ImageJobWorker {
   const processing: ImageProcessing = { process: async () => outcome };
-  return new ImageJobWorker({ store, processing, objects: new MemoryImageObjectStore(), clock });
+  return new ImageJobWorker({ store, processing, objects: new MemoryImageObjectStore(), holds: { held: async () => false }, cdn: new MemoryCdnInvalidation(), clock });
 }
 
 describe('F-10-2 이미지 작업 attempts', () => {

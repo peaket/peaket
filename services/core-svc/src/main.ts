@@ -36,7 +36,9 @@ import {
   GrpcSeatmapParser,
   HomeFeedMetrics,
   ImageJobProcessing,
+  DrizzleDisplayImageHolds,
   ImageJobWorker,
+  LogCdnInvalidation,
   bannerUploadHandlers,
   S3ImageObjectStore,
   HttpOpsApprovals,
@@ -401,7 +403,9 @@ const imageObjectStore = imageBucket
       ...(process.env.PEAKET_ENV ? { env: process.env.PEAKET_ENV } : {}),
     })
   : new LocalFolderImageStore(imageStoreDir!);
-const imageJobWorker = new ImageJobWorker({ store: imageJobStore, processing: imageWorkerProc ?? imageProcessing, objects: imageObjectStore, clock: systemClock, log: (line) => console.log(JSON.stringify({ level: 'info', ...line })) });
+// 실제 CDN 지우기는 배포 단계에서 잇는다(ADR-0257 결정 3). 지금은 기록만 남는다
+const imageCdn = new LogCdnInvalidation({ info: (line: object, msg?: string) => console.log(JSON.stringify({ level: 'info', ...line, msg })) } as never);
+const imageJobWorker = new ImageJobWorker({ store: imageJobStore, processing: imageWorkerProc ?? imageProcessing, objects: imageObjectStore, holds: new DrizzleDisplayImageHolds(database), cdn: imageCdn, clock: systemClock, log: (line) => console.log(JSON.stringify({ level: 'info', ...line })) });
 imageJobWorker.start(500);
 /** 요청 하나(머리·본문)를 다 받는 시한 [가정]: 천천히 보내는 연결이 올리기 버퍼와 칸막이 자리를 오래 쥐지 않게(ADR-0257 결정 2) */
 const REQUEST_TIMEOUT_MS = 100_000;

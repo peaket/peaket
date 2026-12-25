@@ -6,6 +6,7 @@
 // 어떤 거절이든 원본을 지우고 행을 남기지 않는다(catalog-review 5.1.1). 원본·파생본 키는 서버가 만든 이미지 ID로만 만든다(5.3.2).
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, deadlineExceeded, PLATFORM_LOGGER, type PlatformLogger, requestContext, RequestValidationError, uuidv7 } from '@peaket/platform';
+import { DISPLAY_IMAGE_HOLDS, type DisplayImageHolds, hideDisplayImage } from '../domain/display-image-hold.js';
 import {
   CDN_INVALIDATION,
   type CdnInvalidation,
@@ -99,6 +100,7 @@ export class ProductionImages {
     @Inject(CDN_INVALIDATION) private readonly cdn: CdnInvalidation,
     @Inject(IMAGE_ORIGIN) private readonly origin: string,
     @Inject(CLOCK) private readonly clock: Clock,
+    @Inject(DISPLAY_IMAGE_HOLDS) private readonly holds: DisplayImageHolds,
     @Optional() @Inject(PLATFORM_LOGGER) private readonly logger?: Pick<PlatformLogger, 'info' | 'warn'>,
   ) {}
 
@@ -353,7 +355,7 @@ export class ProductionImages {
       throw notFound();
     }
     if (r === 'poster') throw posterNotDeletable();
-    // 커밋 뒤: 공개 파생본 여덟 개를 지우고 공연 태그를 무효화한다(뒤에서 한다)
+    // 커밋 뒤: 공개 파생본 여덟 개를 지우거나(팬에게 보인 적이 없는 그림) 비공개 자리로 옮기고 공연 태그를 무효화한다(뒤에서 한다)
     const at = { productionId: q.productionId, accountId: q.who.accountId, imageId: q.imageId };
     this.#background(async () => {
       await this.#enqueueCleanup(at, q.imageId);
@@ -390,6 +392,16 @@ export class ProductionImages {
       } catch {
         this.#warn({ event: 'production_image_cleanup_enqueue_failed', ...at, imageId }, '옛 파생본 정리 작업을 맡기지 못해 바로 지운다');
       }
+    }
+    try {
+      // 팬에게 보인 그림은 표시 기록과 같은 기간 남긴다(ADR-0581 결정 5). 물어보지 못했으면 지우지 않는다. 보관 표에 있는 것은 정비 일이 다시 옮긴다
+      if (await this.holds.held(imageId)) {
+        await hideDisplayImage(this.store, (paths) => this.cdn.invalidatePaths(paths), imageId);
+        return;
+      }
+    } catch (err) {
+      this.#warn({ event: 'production_image_leftover', ...at, imageId, where: 'public', count: keys.length, err: err instanceof Error ? err.name : 'unknown' }, '지운 그림을 비공개 자리로 옮기지 못했다');
+      return;
     }
     await this.#cleanup(at, { quarantine: [], staging: [], public: keys });
   }
