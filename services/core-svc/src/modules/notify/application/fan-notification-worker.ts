@@ -465,7 +465,7 @@ export class FanNotificationWorker {
       const rendered = renderBookingConfirmed(resolved.locale, {
         vars: job.vars as Record<string, string | number>,
         seller: catalog.seller,
-        customerCenterUrl: `${(this.d.publicOrigin ?? 'https://peaket.example').replace(/\/+$/, '')}/support`,
+        customerCenterUrl: `${(this.d.publicOrigin ?? 'https://peaket.example').replace(/\/+$/, '')}/help`,
         publicOrigin: this.d.publicOrigin ?? 'https://peaket.example',
       });
       subject = rendered.subject;

@@ -9,6 +9,7 @@ import {
   appealContentError,
   canSeeReasonCategories,
   createFraudAppealBody,
+  fraudDateText,
   fraudAppealProblem,
   fraudDeadlineText,
   fraudStatusText,
@@ -101,7 +102,13 @@ export function FraudAppealLive({ caseId }: { caseId: string }) {
       <section className="widget">
         <h2 className="t-sm fw-b">내 요청</h2>
         <p>{fraudDeadlineText(view)} · 상태 {fraudStatusText(view)}</p>
-        {reasons ? <p>확인하려는 내용 {reasonLabels(view).join(', ')}</p> : null}
+        {reasons ? (
+          <div className="col" style={{ gap: 2 }}>
+            <p id="appeal-reasons">확인하려는 내용</p>
+            {/* 이름표마다 따로 그려야 문구집에서 찾는다(이어 붙이면 번역되지 않는다) */}
+            <ul aria-labelledby="appeal-reasons">{reasonLabels(view).map((label) => <li key={label}>{label}</li>)}</ul>
+          </div>
+        ) : null}
         {view.party === 'HOLDER' ? (
           <div className="col" style={{ gap: 2 }}>
             <p>{holderTicketText(view)}</p>
@@ -110,12 +117,13 @@ export function FraudAppealLive({ caseId }: { caseId: string }) {
         ) : (
           <p>
             잠긴 표 {view.lockedTicketIds.length}매 · {view.lockActive
-              ? `양도 잠금${view.lockExpiresAtMs ? `(늦어도 ${new Date(view.lockExpiresAtMs).toLocaleDateString('ko-KR')}까지)` : ''}`
+              ? `양도 잠금${view.lockExpiresAtMs ? `(늦어도 ${fraudDateText(view.lockExpiresAtMs)}까지)` : ''}`
               : '잠금 풀림'}
           </p>
         )}
         {objection ? <p>{objection}</p> : null}
-        {view.actionResult ? <p>취소된 표 {view.actionResult.cancelledTicketIds.length}매{view.actionResult.restrictedUntilMs ? ` · 이용 제한 ${new Date(view.actionResult.restrictedUntilMs).toLocaleDateString('ko-KR')}까지` : ''}</p> : null}
+        {view.actionResult ? <p>취소된 표 {view.actionResult.cancelledTicketIds.length}매</p> : null}
+        {view.actionResult?.restrictedUntilMs ? <p>이용 제한 {fraudDateText(view.actionResult.restrictedUntilMs)}까지</p> : null}
         {view.objectionNote ? <p>이의 결과 이유 {view.objectionNote}</p> : null}
       </section>
       {priority.length > 0 ? (

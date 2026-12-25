@@ -127,7 +127,11 @@ export function fraudAppealProblem(e: unknown): { kind: 'auth' | 'deadline' | 'i
 }
 
 const won = new Intl.NumberFormat('ko-KR');
-const when = new Intl.DateTimeFormat('ko-KR', { year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+// 한국 시각 24시간으로 적는다. '오전·오후'는 문구집이 옮기지 못해 다른 언어 화면에 한국어로 남는다
+const when = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
+const day = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric' });
+/** 날짜만(한국 시각) */
+export const fraudDateText = (ms: number): string => day.format(new Date(ms));
 
 /** 우선 구매 권리 가운데 지금 살 수 있는 것(OFFERED이고 기한 전)만 화면 줄로 만든다. 원래 가격·수수료 없음은 openapi FraudAppealView의 뜻이다 */
 export function priorityPurchaseRows(v: FraudLiveView, nowMs: number): readonly { seatLabel: string; priceText: string; deadlineText: string; statusText: string }[] {
@@ -145,7 +149,7 @@ const REASON_LABEL: Readonly<Record<string, string>> = {
 };
 /** 알린 사유 범주의 이름표. 모르는 값은 코드 그대로 보이지 않는다 */
 export function reasonLabels(v: FraudLiveView): string[] {
-  return v.reasonCategories.map((c) => REASON_LABEL[c] ?? '그 밖의 내용');
+  return [...new Set(v.reasonCategories.map((c) => REASON_LABEL[c] ?? '그 밖의 내용'))];
 }
 
 /** 소명을 낼 수 없는 까닭 */

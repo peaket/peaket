@@ -17,7 +17,7 @@ const input = (locale: 'ko' | 'en' | 'ja' | 'zh' = 'ko') => ({
     orderId: '0190f3a1-7c2e-7f00-8000-0000000000f1',
   },
   seller: SELLER,
-  customerCenterUrl: 'https://peaket.example/support',
+  customerCenterUrl: 'https://peaket.example/help',
   publicOrigin: 'https://peaket.example',
   locale,
 });

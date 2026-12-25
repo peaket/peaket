@@ -448,7 +448,7 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
     }
     case 'ACCOUNT_MERGED':
     case 'ACCOUNT_MERGED_ABSORBED':
-      return { title: '계정을 합쳤습니다', body: 'PEAKET 계정 두 개를 하나로 합쳤습니다. 예매·알림 설정은 대표 계정에서 확인해 주세요.', url: '/my' };
+      return { title: '계정을 합쳤습니다', body: 'PEAKET 계정 두 개를 하나로 합쳤습니다. 예매·알림 설정은 대표 계정에서 확인해 주세요.', url: '/my/settings' };
     case 'DEVICE_KEY_REISSUED':
     case 'DEVICE_KEY_LATE_ISSUE': {
       // 문안은 notify §4.7. 링크는 허용한 앞부분 `/my/`의 티켓 펼침(§3.5)

@@ -30,7 +30,7 @@ const email = (productionName: string) =>
   renderBookingConfirmed('ko', {
     vars: { productionName, venueName: '홀', eventStartsAt: '2026-12-24T19:00:00+09:00', seatSummary: 'R석 2매', amount: 1000, bookingNoLast4: '0001', orderId: 'o/1?x' },
     seller: SELLER as never,
-    customerCenterUrl: 'https://peaket.example/support',
+    customerCenterUrl: 'https://peaket.example/help',
     publicOrigin: 'https://peaket.example',
   });
 
