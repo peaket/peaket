@@ -520,8 +520,11 @@ mskIam:
         permissions:
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:ReadData, kafka-cluster:DescribeGroup, kafka-cluster:AlterGroup]
             resources: [cluster:trade-control, topic:control.settings, group:admission-ctrl-<pod>.control.settings]
+          # 자동 감축의 운영 명령 기록만 쓴다(ADR-0572)
+          - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:WriteData, kafka-cluster:WriteDataIdempotently]
+            resources: [cluster:trade-control, topic:ops.command-events]
       sessionName: admission-ctrl-<env>
-      writeTopics: []
+      writeTopics: [ops.command-events]
       readTopics: [control.settings]
       consumerGroups: [admission-ctrl-<pod>.control.settings]
     - name: core-svc-outbox-relay
@@ -572,9 +575,9 @@ mskIam:
           action: sts:AssumeRole
         permissions:
           - actions: [kafka-cluster:Connect, kafka-cluster:DescribeTopic, kafka-cluster:WriteData, kafka-cluster:WriteDataIdempotently]
-            resources: [cluster:trade-control, topic:audit.data-erased, topic:control.settings, topic:ops.command-events]
+            resources: [cluster:trade-control, topic:audit.data-erased, topic:control.settings]
       sessionName: ops-svc-outbox-relay-<env>
-      writeTopics: [audit.data-erased, control.settings, ops.command-events]
+      writeTopics: [audit.data-erased, control.settings]
       readTopics: []
       consumerGroups: []
     - name: payment-svc-outbox-relay

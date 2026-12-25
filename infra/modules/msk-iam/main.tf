@@ -739,7 +739,7 @@ resource "aws_iam_policy" "admission_ctrl_msk" {
     Statement = [
       {
         Effect = "Allow"
-        Action = ["kafka-cluster:Connect"]
+        Action = ["kafka-cluster:Connect", "kafka-cluster:WriteDataIdempotently"]
         Resource = [
           "arn:aws:kafka:${var.region}:${var.account_id}:cluster/${var.cluster_names["trade-control"]}/*",
         ]
@@ -756,6 +756,13 @@ resource "aws_iam_policy" "admission_ctrl_msk" {
         Action = ["kafka-cluster:DescribeGroup", "kafka-cluster:AlterGroup"]
         Resource = [
           "arn:aws:kafka:${var.region}:${var.account_id}:group/${var.cluster_names["trade-control"]}/*/admission-ctrl-*.control.settings",
+        ]
+      },
+      {
+        Effect = "Allow"
+        Action = ["kafka-cluster:DescribeTopic", "kafka-cluster:WriteData"]
+        Resource = [
+          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/ops.command-events",
         ]
       },
     ]
@@ -934,7 +941,6 @@ resource "aws_iam_policy" "ops_svc_outbox_relay_msk" {
         Resource = [
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/audit.data-erased",
           "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/control.settings",
-          "arn:aws:kafka:${var.region}:${var.account_id}:topic/${var.cluster_names["trade-control"]}/*/ops.command-events",
         ]
       },
     ]

@@ -7,11 +7,13 @@ import { createHotRedis, createService, inClusterLeaseApi, LeaseElector, type Le
 import { plainFifoFromEnv } from '@peaket/shuffle';
 import { AppModule } from './app.module.js';
 import { CommittedSeedSource, kmsSeedClient, minReplicasOf, type RootDisclosure, RedisBatchStore, RedisShuffleRecords, resultFilesFromEnv, shuffleRuntimeFromEnv, ThreadRootCalculator } from './modules/batch/index.js';
-import { AdmissionLeader, ApplyLeaderControl, LEADER_STORE, LeaderCycleSnapshots, LeaderMetrics, LeaderPodMark, PreviewLeader, type LeaderStore, PrometheusControlInputs } from './modules/leader/index.js';
+import { AdmissionLeader, ApplyLeaderControl, AutoActionEvents, type AutoActionProducer, LEADER_STORE, LeaderCycleSnapshots, LeaderMetrics, LeaderPodMark, PreviewLeader, type LeaderStore, PrometheusControlInputs } from './modules/leader/index.js';
 import { startAdmissionControlServer } from './control/control-server.js';
 import { ApplyRb35, commanderKeysFromProcess, RedisRb35Store, Rb35Worker, SignedMarkAuth } from './modules/rb35/index.js';
 
 const SERVICE = 'admission-ctrl';
+/** 종료 때 남은 자동 감축 기록을 더 보내 보는 시간 [가정] */
+const AUTO_ACTION_CLOSE_MS = 3_000;
 
 export interface StartOptions {
   /** 이 서비스의 환경 값(시작 파일은 process.env, 합본은 공통 값과 이 서비스의 환경 파일을 합친 값) */
@@ -41,6 +43,15 @@ export interface StartPlan {
 export function startPlanOf(env: Record<string, string | undefined>): StartPlan {
   if (env.PEAKET_ADMISSION_SHADOW === '1') return { elector: false, leader: false, control: false, rb35: false, batch: false, shadow: true };
   return { elector: true, leader: true, control: true, rb35: true, batch: true, shadow: false };
+}
+
+/** 자동 감축 기록의 생산자(제어 설정 읽기와 같은 거래·제어 클러스터 주소와 인증). 브로커 주소가 없으면 없다. Kafka 클라이언트(네이티브 모듈)는 켤 때만 싣는다 */
+async function commandEventsProducer(env: Record<string, string | undefined>): Promise<(() => AutoActionProducer) | undefined> {
+  if (!env.PEAKET_KAFKA_BROKERS?.trim()) return undefined;
+  const { controlSyncConfigFromEnv, createKafkaProducer } = await import('@peaket/platform/stream-worker');
+  const kafka = controlSyncConfigFromEnv(SERVICE, env, { sessions: false });
+  if (!kafka.enabled) return undefined;
+  return () => createKafkaProducer({ kind: 'default', brokers: kafka.brokers, clientId: `${SERVICE}-${kafka.env}-${kafka.pod}`, ...(kafka.auth ? { auth: kafka.auth } : {}) });
 }
 
 export async function start(o: StartOptions): Promise<StartedService> {
@@ -136,14 +147,27 @@ export async function start(o: StartOptions): Promise<StartedService> {
         minReplicas: 0,
       };
 
+  // 자동 감축의 운영 명령 기록(ops.command-events, 거래·제어 클러스터, ADR-0572). 리더만 보낸다. 브로커가 없으면(local·ci만 허락, 아래 제어 설정 읽기가 가른다)
+  // 보내지 못한 것으로 세기만 한다. 감축 자체는 이 길과 상관없이 돈다
+  const autoActionLog: { warn?: (err: unknown, waiting: number) => void } = {};
+  const makeProducer = plan.leader ? await commandEventsProducer(env) : undefined;
+  const autoActions = plan.leader
+    ? new AutoActionEvents({
+        ...(makeProducer ? { make: makeProducer } : {}),
+        onResult: (result) => metrics.autoActionRecord(result),
+        onError: (err, waiting) => autoActionLog.warn?.(err, waiting),
+      })
+    : undefined;
+
   // 사전 모의가 읽을 리더 주기 값(F-02-5, ADR-0365 결정 11·16). 리더와 제어 서버가 같은 객체를 본다
   const snapshots = new LeaderCycleSnapshots();
   const service = await createService({
     name: SERVICE,
     env,
     ...(o.logDestination ? { logDestination: o.logDestination } : {}),
-    module: AppModule.register({ redis, elector, metrics, snapshots, plainFifo, ...(controlInputs ? { controlInputs } : {}), batch }),
+    module: AppModule.register({ redis, elector, metrics, snapshots, plainFifo, ...(controlInputs ? { controlInputs } : {}), ...(autoActions ? { autoActions } : {}), batch }),
   });
+  autoActionLog.warn = (err, waiting) => service.logger.warn({ dep: 'kafka', waiting, err: err instanceof Error ? { type: err.name, message: err.message } : String(err) }, '자동 감축 기록을 운영 명령 토픽에 보내지 못했다(감축은 이미 적용됐다, 다시 보낸다)');
   metrics.register(service.metrics.registry);
   for (const message of resultFileWarnings) service.logger.warn({ dep: 'queue-files' }, message);
   if (plainFifo) service.logger.warn({}, '순수 선착순 시험 값이 켜져 있다(운영 구성이 아니다, ADR-0459)');
@@ -208,6 +232,8 @@ export async function start(o: StartOptions): Promise<StartedService> {
       // 제어 포트를 먼저 닫아 새 제어 쓰기를 받지 않는다(처리 중인 호출은 마감까지 기다린다)
       return (control?.close() ?? Promise.resolve())
         .then(() => leader.stop())
+        // 리더가 멈춘 뒤라 새 감축이 없다. 남은 기록을 잠깐 더 보내 본다
+        .then(() => autoActions?.close(AUTO_ACTION_CLOSE_MS))
         .then(() => elector.stop())
         .then(() => podMark.stop())
         .then(() => service.close())

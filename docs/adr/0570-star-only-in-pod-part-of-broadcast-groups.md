@@ -1,7 +1,7 @@
 # ADR-0570: 제어 토픽을 읽는 소비 그룹의 권한에서 파드 이름 자리에만 별표를 쓴다(2026-12-25)
 
 - **상태**: 채택(2026-12-25, 소유자 결정 D25-8 나3)
-- **관련**: [devops §9.4](../devops.md) '클러스터와 자리 표시자', [ADR-0333](0333-session-termination-scope-and-svc-enforcement.md) 결정 2, ASVS 13.2.2
+- **관련**: [devops §9.4](../devops.md) '클러스터와 자리 표시자', [ADR-0333](0333-service-pods-consume-terminated-sessions-drop-queue-withdrawal-delay.md) 결정 2, ASVS 13.2.2
 - **관련 ID**: D-T30 ⑥⑧, NFR-011
 
 ## 맥락

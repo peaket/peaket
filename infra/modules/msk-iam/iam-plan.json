@@ -788,7 +788,8 @@
           {
             "cluster": "trade-control",
             "actions": [
-              "Connect"
+              "Connect",
+              "WriteDataIdempotently"
             ]
           },
           {
@@ -803,6 +804,13 @@
             "actions": [
               "DescribeGroup",
               "AlterGroup"
+            ]
+          },
+          {
+            "topic": "ops.command-events",
+            "actions": [
+              "DescribeTopic",
+              "WriteData"
             ]
           }
         ]
@@ -963,13 +971,6 @@
           },
           {
             "topic": "control.settings",
-            "actions": [
-              "DescribeTopic",
-              "WriteData"
-            ]
-          },
-          {
-            "topic": "ops.command-events",
             "actions": [
               "DescribeTopic",
               "WriteData"

@@ -38,13 +38,14 @@ export class LeaderMetrics {
   readonly #stale = new Gauge({ name: 'admission_control_input_stale', help: '제어 입력 없음(입력별 1/0)', labelNames: ['event_id', 'input'] as const, registers: [] });
   readonly #decrease = new Counter({ name: 'admission_target_decrease_total', help: '동시 입장 목표 감축 수(사유별, 예산 감축은 여정 포함)', labelNames: ['reason', 'journey'] as const, registers: [] });
   readonly #suppressed = new Counter({ name: 'admission_decrease_suppressed_total', help: '감축 확인 시간 동안 막은 AIMD 감축 수', registers: [] });
+  readonly #autoActions = new Counter({ name: 'admission_auto_action_records_total', help: '자동 감축을 운영 명령 기록(ops.command-events)으로 보낸 결과(sent·dropped·out_of_range)', labelNames: ['result'] as const, registers: [] });
   readonly #ignored = new Counter({ name: 'admission_budget_signal_ignored_total', help: '연동 여정이 아니라 감축하지 않은 예산 신호 수', labelNames: ['journey'] as const, registers: [] });
   readonly #openGaps = new Gauge({ name: 'admission_open_gap_violations', help: '진행 중인 회차끼리 오픈 시각이 5분 [가정]보다 가까운 쌍의 수', registers: [] });
   readonly #shadowDiff = new Gauge({ name: 'admission_shadow_diff', help: '그림자 목표와 리더 aimdTarget의 차이(절댓값). 0보다 크면 승격 전 확인', labelNames: ['event_id'] as const, registers: [] });
   readonly #shadowTarget = new Gauge({ name: 'admission_shadow_target', help: '그림자가 같은 입력으로 계산한 AIMD 목표', labelNames: ['event_id'] as const, registers: [] });
 
   register(registry: Registry): this {
-    for (const m of [this.#inFlight, this.#ratio, this.#soon, this.#dropped, this.#loop, this.#leader, this.#fenced, this.#leaseFailures, this.#publish, this.#seedReveal, this.#beaconStopped, this.#rootDisclose, this.#rb35, this.#arrivalSlots, this.#arrivalNumbers, this.#slots, this.#target, this.#stale, this.#decrease, this.#suppressed, this.#ignored, this.#openGaps, this.#shadowDiff, this.#shadowTarget]) registry.registerMetric(m);
+    for (const m of [this.#inFlight, this.#ratio, this.#soon, this.#dropped, this.#loop, this.#leader, this.#fenced, this.#leaseFailures, this.#publish, this.#seedReveal, this.#beaconStopped, this.#rootDisclose, this.#rb35, this.#arrivalSlots, this.#arrivalNumbers, this.#slots, this.#target, this.#stale, this.#decrease, this.#suppressed, this.#ignored, this.#autoActions, this.#openGaps, this.#shadowDiff, this.#shadowTarget]) registry.registerMetric(m);
     return this;
   }
 
@@ -56,6 +57,11 @@ export class LeaderMetrics {
     for (const d of e.decreases) this.#decrease.inc({ reason: d.reason, journey: d.journey ?? '' });
     if (e.suppressed > 0) this.#suppressed.inc(e.suppressed);
     for (const journey of e.ignored) this.#ignored.inc({ journey });
+  }
+
+  /** 자동 감축 기록을 보낸 결과. dropped면 관제 기록에 그 감축이 없다(ADR-0572) */
+  autoActionRecord(result: string): void {
+    this.#autoActions.inc({ result });
   }
 
   /** 시드 공개 결과(REVEALED·ALREADY·NOT_YET·NOT_PUBLISHED·STOPPED·NO_RECORD·ERROR, ADR-0232 결정 7). ERROR가 이어지면 공개 약속을 지키지 못한다 */

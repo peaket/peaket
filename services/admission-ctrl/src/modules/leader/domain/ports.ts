@@ -1,4 +1,5 @@
 // 리더 컨텍스트의 포트: 대기열 Redis의 리더 쓰기(펜싱 Lua)와 Lease 세대(docs/features/queue-admission.md §5, ADR-0056·0182).
+import type { Decrease } from './aimd.js';
 import type { LeaderControlWrite } from './control.js';
 
 /** 회차 일정 사본(q:{event:E}:cfg)에서 리더가 쓰는 값 */
@@ -216,5 +217,11 @@ export interface LeaderControlStoreWrite extends LeaderControlWrite {
   readonly keepUntilMs?: number;
 }
 export type LeaderControlResult = { readonly kind: 'FENCED' } | { readonly kind: 'OK'; readonly appliedVersion: number; readonly changed: boolean };
+
+/** 적용한 자동 감축을 운영 명령 기록으로 보내는 길(ADR-0572). 기다리지 않고 던지지 않는다 */
+export const AUTO_ACTION_SINK = Symbol('admission.AutoActionSink');
+export interface AutoActionSink {
+  offer(a: { eventId: string; generation: number; atMs: number; decrease: Decrease }): void;
+}
 
 export const LEADER_CYCLE_SNAPSHOTS = Symbol('admission.LeaderCycleSnapshots');

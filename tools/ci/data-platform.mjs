@@ -351,9 +351,11 @@ function validateMskIam(spec, errors) {
   const byName = new Map(workloads.map((w) => [w.name, w]));
   // purchase-svc는 Outbox를 거치지 않는 텔레메트리 둘(홀드 시도·행동 신호)만 바로 보낸다(asyncapi telemetry.purchase·telemetry.behavior)
   for (const topic of byName.get('purchase-svc')?.writeTopics ?? []) add(errors, topic.startsWith('telemetry.'), `purchase-svc API가 텔레메트리 밖 토픽에 쓴다: ${topic}`);
-  for (const name of ['core-svc', 'ops-svc', 'identity-svc', 'payment-svc', 'ticket-svc', 'realtime-gw', 'admission-ctrl']) {
+  for (const name of ['core-svc', 'ops-svc', 'identity-svc', 'payment-svc', 'ticket-svc', 'realtime-gw']) {
     add(errors, Array.isArray(byName.get(name)?.writeTopics) && byName.get(name).writeTopics.length === 0, `${name} API 파드에 쓰기 권한이 있다`);
   }
+  // admission-ctrl은 DB가 없어 Outbox를 거치지 못한다. 자동 감축 기록 하나만 바로 보낸다(ADR-0572)
+  add(errors, JSON.stringify(byName.get('admission-ctrl')?.writeTopics) === '["ops.command-events"]', 'admission-ctrl API가 ops.command-events 하나에만 쓰지 않는다');
   const queueWrites = byName.get('queue-svc')?.writeTopics ?? [];
   add(errors, queueWrites.includes('support.cases-requested'), 'queue-svc가 support.cases-requested에 쓰지 않는다');
   for (const topic of queueWrites) {

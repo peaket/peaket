@@ -1,5 +1,7 @@
 // 리더 컨텍스트의 공개 면(시작 파일은 이 파일로만 들어온다).
 export { AdmissionLeader } from './application/admission-leader.js';
+// 자동 감축의 운영 명령 기록(ops.command-events, ADR-0572)
+export { AutoActionEvents, autoActionMessages, COMMAND_EVENTS_TOPIC, commandIdOfEventKey, type AppliedDecrease, type AutoActionProducer, type AutoActionResult } from './application/auto-action-events.js';
 export { LeaderMetrics } from './application/leader-metrics.js';
 export { LeaderModule, type LeaderModuleOptions } from './leader.module.js';
 export { LEADER_STORE, LEADER_CYCLE_SNAPSHOTS, type Elector, type LeaderControlResult, type LeaderControlStoreWrite, type LeaderStore } from './domain/ports.js';

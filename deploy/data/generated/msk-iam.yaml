@@ -444,8 +444,17 @@ workloads:
             - cluster:trade-control
             - topic:control.settings
             - group:admission-ctrl-<pod>.control.settings
+        - actions:
+            - kafka-cluster:Connect
+            - kafka-cluster:DescribeTopic
+            - kafka-cluster:WriteData
+            - kafka-cluster:WriteDataIdempotently
+          resources:
+            - cluster:trade-control
+            - topic:ops.command-events
     sessionName: admission-ctrl-<env>
-    writeTopics: []
+    writeTopics:
+      - ops.command-events
     readTopics:
       - control.settings
     consumerGroups:
@@ -544,12 +553,10 @@ workloads:
             - cluster:trade-control
             - topic:audit.data-erased
             - topic:control.settings
-            - topic:ops.command-events
     sessionName: ops-svc-outbox-relay-<env>
     writeTopics:
       - audit.data-erased
       - control.settings
-      - ops.command-events
     readTopics: []
     consumerGroups: []
   - name: payment-svc-outbox-relay

@@ -32,7 +32,7 @@ import {
   TICK_MS,
 } from '../domain/plan.js';
 import { pgGroupOf, pgWithRatio, type PgFields } from '../domain/pg-ratio.js';
-import { CONTROL_INPUTS, LEADER_CYCLE_SNAPSHOTS, type Control, type ControlInputsReader, type ControlSnapshot, ELECTOR, type Elector, type EventPlan, LEADER_STORE, type LeaderStore, PUBLISHER, type Publisher, SEED_REVEALER, type SeedRevealer } from '../domain/ports.js';
+import { AUTO_ACTION_SINK, type AutoActionSink, CONTROL_INPUTS, LEADER_CYCLE_SNAPSHOTS, type Control, type ControlInputsReader, type ControlSnapshot, ELECTOR, type Elector, type EventPlan, LEADER_STORE, type LeaderStore, PUBLISHER, type Publisher, SEED_REVEALER, type SeedRevealer } from '../domain/ports.js';
 import type { LeaderCycleSnapshots } from './preview-leader.js';
 import { SERVING_RATE_WINDOW_MS, servingRateOf, type ServingSample } from './preview-leader.js';
 import { drandRoundTimeMs, SEED_REVEAL_AFTER_MS } from '@peaket/shuffle';
@@ -134,6 +134,7 @@ export class AdmissionLeader {
     @Optional() @Inject(CONTROL_INPUTS) private readonly inputs?: ControlInputsReader,
     @Optional() @Inject(SEED_REVEALER) private readonly revealer?: SeedRevealer,
     @Optional() @Inject(LEADER_CYCLE_SNAPSHOTS) private readonly snapshots?: LeaderCycleSnapshots,
+    @Optional() @Inject(AUTO_ACTION_SINK) private readonly autoActions?: AutoActionSink,
   ) {}
 
   start(): void {
@@ -369,6 +370,8 @@ export class AdmissionLeader {
         fields: p.fields,
       });
       if (r.kind === 'FENCED') return this.#fence(gen, eventId);
+      // 저장소에 적용된 뒤에만 남긴다(FENCED면 옛 리더의 판단이라 버린다, ADR-0572)
+      for (const decrease of p.control.decreases) this.autoActions?.offer({ eventId, generation: gen, atMs: now, decrease });
       this.#last.set(eventId, { waiting: r.waiting, slots: r.slots, soon: r.soon, inFlight: r.inFlight, ratio: r.ratio, saleState: r.saleState, gated: r.gated === 1 });
       // 실제 최근 10초 serving 증가 속도를 위해 이번 주기 표본을 남긴다(IR-07)
       const samples = (this.#servingSamples.get(eventId) ?? []).filter((s) => s.atMs >= now - SERVING_RATE_WINDOW_MS);

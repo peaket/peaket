@@ -777,7 +777,7 @@ const INF020_WORKLOADS = {
   },
   'admission-ctrl': {
     readTopics: ['control.settings'],
-    writeTopics: [],
+    writeTopics: ['ops.command-events'],
     consumerGroups: ['admission-ctrl-<pod>.control.settings'],
     clusters: ['trade-control'],
   },

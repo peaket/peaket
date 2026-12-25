@@ -39,7 +39,6 @@ export const KNOWN_UNUSED = {
   'analytics-ingest 읽기 identity.accounts-merged': '작업자가 읽지 않는다(TRADE_TOPICS에 없다)',
   'core-svc 읽기 trade.tickets': '티켓 사건을 읽는 처리기가 없다',
   'inv-ingest 그룹 inv-ingest': 'docs/infra.md의 옛 이름이다. 코드는 peaket.inv-ingest.<env>다',
-  'ops-svc-outbox-relay 쓰기 ops.command-events': '이 토픽에 쓰는 코드가 어느 서비스에도 없다(소비자만 있다)',
   'queue-svc 쓰기 동작 identity.accounts-withdrawn': MIXED,
   'queue-svc 쓰기 동작 trade.purchase-sessions': MIXED,
   'queue-svc 쓰기 동작 trade.seats': MIXED,
@@ -201,7 +200,7 @@ export function kafkaUsage(root = ROOT, services = SERVICES) {
 /** 환경 값 이름 → 클러스터(docs/streaming.md §2.6, ADR-0249 결정 4) */
 const BROKER_ENVS = [['PEAKET_TELEMETRY_KAFKA_BROKERS', 'telemetry'], ['PEAKET_KAFKA_BROKERS', 'trade-control']];
 /** 공용 패키지의 설정 함수가 읽는 클러스터(packages/platform telemetry-sink.ts·relay-process.ts) */
-const PLATFORM_BROKERS = { telemetryKafkaFromEnv: 'telemetry', loadOutboxRelayProcessConfig: 'trade-control' };
+const PLATFORM_BROKERS = { telemetryKafkaFromEnv: 'telemetry', loadOutboxRelayProcessConfig: 'trade-control', controlSyncConfigFromEnv: 'trade-control' };
 
 /**
  * 코드가 실제로 붙는 클러스터가 토픽의 클러스터(asyncapi servers)와 같은지 본다. 브로커 식을 환경 값 이름까지 글자로 거슬러 올라간다.
