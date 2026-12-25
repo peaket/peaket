@@ -38,7 +38,7 @@ export function sqlError(code: string, message: string): pg.DatabaseError {
   return error;
 }
 
-const FUNCTION_CALL = /^select public\.peaket_partition_(attach|drop)\(\$1(?:::text)?, ?\$2::date\) as "?result"?$/i;
+const FUNCTION_CALL = /^select public\."?peaket_partition_(attach|drop)"?\(\$1(?:::text)?, ?\$2::date\) as "?result"?$/i;
 
 export interface ScriptedDatabase extends Database {
   readonly sent: SentQuery[];

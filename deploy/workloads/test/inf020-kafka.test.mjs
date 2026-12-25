@@ -29,7 +29,8 @@ const SERVICES = [
   { name: 'ticket-svc', namespace: 'ticket', readTopics: ['control.settings', 'control.sessions-terminated'], writeTopics: [], groups: ['ticket-svc-<pod>.control.settings', 'ticket-svc-<pod>.control.sessions-terminated'] },
   { name: 'trust-svc', namespace: 'trust', readTopics: ['control.settings', 'telemetry.trust-candidates'], writeTopics: ['telemetry.behavior', 'telemetry.trust-verdicts'], groups: ['trust-svc-<pod>.control.settings', 'peaket.trust-svc.reassess.<env>'] },
   { name: 'realtime-gw', namespace: 'purchase', readTopics: ['control.settings'], writeTopics: [], groups: ['realtime-gw-<pod>.control.settings'] },
-  { name: 'admission-ctrl', namespace: 'queue', readTopics: ['control.settings'], writeTopics: [], groups: ['admission-ctrl-<pod>.control.settings'] },
+  // 자동 감축마다 행위자 SYSTEM의 명령 기록을 관제로 보낸다(ADR-0572)
+  { name: 'admission-ctrl', namespace: 'queue', readTopics: ['control.settings'], writeTopics: ['ops.command-events'], groups: ['admission-ctrl-<pod>.control.settings'] },
 ];
 
 function load(name) {
