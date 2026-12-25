@@ -55,7 +55,7 @@ flowchart TB
 | docs/frontend.md §2.2 저장소와 패키지 구조 | 모노레포 apps/ 및 packages/, FSD 계층 규칙과 ESLint 검사 | UI 컴포넌트와 비즈니스 로직의 순환 참조 및 스파게티 의존성 방지 | — |
 | docs/frontend.md §2.5 경로별 렌더링·캐시·헤더 표 | 경로별 렌더링 전략(SSG/ISR/CSR/정적 셸), 캐시 윈도우, CSP 헤더 A~F 분리 | CDN 캐시 정적 페이지와 nonce CSP 동적 페이지의 루트 레이아웃 분리 | 한 판 5단계 |
 | docs/frontend.md §3 데이터 모델(D) | 상태 소유권, 서버/클라이언트 데이터 분리, 시계 동기화, 좌석 Worker 배열 | 브라우저 메모리 릭을 방지하고 정확한 남은 시간 계산 보장 | 한 판 9단계 |
-| docs/frontend.md §3.1 상태 소유권 | 앱 $\times$ 상태 종류별 단일 도구 배정 (TanStack Query, Zustand, XState, RHF) | 도구 파편화를 막고 린트 규칙으로 상태 소유권 침범 차단 | — |
+| docs/frontend.md §3.1 상태 소유권 | 앱 $\times$ 상태 종류별 단일 도구 배정 (TanStack Query, Zustand, XState. 폼은 React 상태) | 도구 파편화를 막고 린트 규칙으로 상태 소유권 침범 차단 | — |
 | docs/frontend.md §3.4 대기실 상태 기계 | 대기실 23개 상태(표 22행)와 전이 조건, 결번 비트맵 기반 앞 인원 계산 | 정적 대기실에서 무거운 외부 라이브러리 없이 순수 손코딩 상태표 구동 | 한 판 5단계 |
 | docs/frontend.md §3.12 브라우저 저장소 규칙 | LocalStorage, SessionStorage, IndexedDB 허용 키 목록 및 암호화 규칙 | 인가되지 않은 토큰 및 민감정보의 브라우저 저장 차단(ASVS 14.3.3) | 한 판 15단계 |
 | docs/frontend.md §4 인터페이스(I) | api-client 공통 정책, HTTP 에러 핸들링, 실시간 웹소켓/SSE 계약, 위젯 규격 | 화면 코드가 원시 fetch를 직접 호출하지 못하도록 래퍼로 캡슐화 | — |

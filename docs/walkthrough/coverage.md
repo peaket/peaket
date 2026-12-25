@@ -1,6 +1,6 @@
 # 덮개 표
 
-- **정본 매핑 기준**: ADR-0558까지
+- **정본 매핑 기준**: ADR-0598까지
 - **세지 않는 것**: 작업 기록과 비정본이다. `docs/adr`, `docs/walkthrough`, `docs/perf-ledger`, `docs/lanes`, `docs/study`, `docs/blog`, `docs/review/audit`, `docs/review/browser-check`, `docs/review/ledger`, `docs/review/manual-a11y`, `docs/review/measurements`, `docs/review/plans`, `docs/review/qa`, `docs/progress-archive.md`, `docs/review/ledger-notes.md`. 설계를 정하는 글은 해설서가 다루지 않아도 빼지 않고 빈칸으로 보인다.
 - **이 문서가 하는 일**: 정본의 큰 절(`## ` 제목)과 ADR, FR·NFR·POL·SCR·CMP 하나하나가 해설서의 어느 편에서 설명되는지 적는다. 빈칸이 0이면 docs 전체를 덮었다고 본다([ADR-0177](../adr/0177-walkthrough-explain-in-interview.md) 결정 6).
 - **만드는 법**: 손으로 쓰지 않고 스크립트로 센다. 해설서 파일에 그 정본 문서의 경로와 `§번호`가 함께 나오거나(예: `docs/features/payment.md §3`), 분야 편 §2 표에 그 문서의 `| §3 …` 행이 있으면 그 절을 덮었다고 본다. 번호 없는 절은 제목 글자로 찾는다. ID는 해설서에 그 번호가 나오면 덮었다고 본다. 정본이 바뀌면 `python -I -X utf8 tools/walkthrough/coverage.py --write`로 다시 만든다.
@@ -10,15 +10,15 @@
 
 | 대상 | 수 | 빈칸 |
 | --- | --- | --- |
-| 정본 큰 절(ADR 제외) | 1178 | 460 |
-| ADR | 501 | 0 |
+| 정본 큰 절(ADR 제외) | 1179 | 461 |
+| ADR | 511 | 5 |
 | FR | 74 | 0 |
 | NFR | 28 | 0 |
 | POL | 46 | 0 |
 | SCR | 73 | 0 |
 | CMP | 83 | 0 |
-| ADR 자리표대로 그 편에 나오는가([결정 카드 목록](decisions/README.md) §3) | 501 | 0 |
-| PostgreSQL 표(docs/data.md §2 ERD)가 DB 설계 편에 나오는가 | 255 | 0 |
+| ADR 자리표대로 그 편에 나오는가([결정 카드 목록](decisions/README.md) §3) | 511 | 0 |
+| PostgreSQL 표(docs/data.md §2 ERD)가 DB 설계 편에 나오는가 | 252 | 0 |
 | Redis 키(docs/data.md §3 키 표의 행)가 DB 설계 편에 나오는가 | 98 | 0 |
 
 빈칸 0은 해설서 어딘가에 그 절이나 ID의 설명 줄이 있다는 뜻이다. 설명의 깊이는 편마다 다르다. 분야 편 §2 '절마다 읽기' 표가 절마다 한 줄씩 '무엇을 정하나·왜'를 적고, 깊은 설명은 한 판 문서·결정 카드·DB 설계 편이 맡는다.
@@ -759,6 +759,7 @@
 | 2. D18-1 — 운영 일일 대사(온세일 일정 어댑터) 켜짐 확인 | — |
 | 3. D18-2 — 운영 결제 도구 셋 활성화 확인 | — |
 | 4. D18-3·D18-4 — Docker/CI 환경 PostgreSQL 통합 확인(이번 세션 미실행) | — |
+| 법률 결정에 딸린 확인(2026-12-24, D24-6~12) | — |
 
 ### docs/review/t4-readiness.md
 
@@ -2408,11 +2409,21 @@
 | ADR-0545 | 분야 12·분야 13·카드 목록 |
 | ADR-0546 | D-06·D-18·DB 13·분야 10·분야 16·분야 9·카드 목록·한 판 |
 | ADR-0547 | D-32·분야 6·카드 목록·현황 |
+| ADR-0548 | — |
+| ADR-0549 | — |
+| ADR-0550 | — |
+| ADR-0551 | DB 11·DB 13 |
+| ADR-0552 | — |
 | ADR-0553 | 카드 목록 |
 | ADR-0554 | DB 13·분야 10·분야 13·분야 4·카드 목록 |
 | ADR-0555 | D-27·DB 11·DB 12·DB 13·DB 9·분야 18·분야 20·분야 21 외 3곳 |
+| ADR-0556 | — |
 | ADR-0557 | D-08·D-09·D-10·D-22·D-30·DB 13·분야 11·분야 12 외 3곳 |
 | ADR-0558 | D-01·D-02·D-03·D-05·D-06·D-07·D-14·D-17 외 15곳 |
+| ADR-0595 | D-34·분야 5·카드 목록 |
+| ADR-0596 | 카드 목록 |
+| ADR-0597 | 카드 목록 |
+| ADR-0598 | 카드 목록 |
 
 ## 4. 기능 요구(FR)
 

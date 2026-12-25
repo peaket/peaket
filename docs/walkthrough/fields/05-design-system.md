@@ -54,7 +54,7 @@ flowchart LR
 | docs/design/d2-design-system.md §1.1 SEED 컴포넌트 대응표 | 83개 컴포넌트 분류(SEED 순수 16, 확장 26, 피켓 전용 41) 및 당근 로고/색상 배제 | 오픈소스 컴포넌트를 최대한 재활용하고 도메인 특화 부품만 선별 개발 | — |
 | docs/design/d2-design-system.md §2 컴포넌트 카탈로그 [보완] | CMP-001~083 컴포넌트별 용도, 변형, 상태, 접근성 요건, 사용 화면 매핑 | 화면설계서의 UI 요구사항을 단일 카탈로그로 통합 관리 | 한 판 9단계, 분야 편 9~14 |
 | docs/design/d2-design-system.md §3 공통 패턴 | 6대 UI 공통 패턴(폼 검증, 데이터 그리드, 상태 화면, 모달, 확인 절차, 비활성 버튼) | 동일한 UX 문제를 화면마다 제각각 구현하는 파편화 방지 | — |
-| docs/design/d2-design-system.md §3.1 폼 입력 및 검증 패턴 | React Hook Form + Zod, grapheme 글자 수 계산, 300ms 디바운스, 민감정보 저장 금지 | 봇 방해 없는 사용자 편의 보장 및 뒤늦은 응답의 상태 덮어쓰기 방지 | [결정 카드 D-34](../decisions/D34-styling-forms-test-tools.md) |
+| docs/design/d2-design-system.md §3.1 폼 입력 및 검증 패턴 | React 상태와 검사 함수(ADR-0595), grapheme 글자 수 계산, 300ms 디바운스, 민감정보 저장 금지 | 봇 방해 없는 사용자 편의 보장 및 뒤늦은 응답의 상태 덮어쓰기 방지 | [결정 카드 D-34](../decisions/D34-styling-forms-test-tools.md) |
 | docs/design/d2-design-system.md §3.2 테이블 및 대규모 데이터 그리드 패턴 | `aria-sort`, 커서 기반 페이지네이션, 가상 스크롤(Virtualization) | 수만 행의 티켓/로그 데이터를 브라우저 렉 없이 부드럽게 렌더링 | — |
 | docs/design/d2-design-system.md §3.3 빈 화면, 로딩, 에러, 권한 없음 패턴 | 사유 및 후속 조치 버튼 표출, Skeleton 우선, 관제 위젯별 Error Boundary | 부분 장애 발생 시 전체 대시보드 마비 차단 | — |
 | docs/design/d2-design-system.md §3.4 토스트 및 모달 다이얼로그 패턴 | 토스트는 경량 피드백 한정, 모달 단일 포커스 트랩, 중첩 모달 엄격 금지 | 포커스 트랩 충돌로 인한 키보드 네비게이션 마비 차단 | — |
@@ -128,8 +128,8 @@ SEED Design 3.0은 APCA(Lc 75) 기준을 적용하여 라이트 모드 텍스트
 
 ### 3.4 6대 공통 UI 패턴 구현 아키텍처
 
-1. **폼 입력 및 검증 패턴 (RHF + Zod, §3.1)**:
-   - 비제어 컴포넌트 기반으로 렌더링을 최소화하고, 클라이언트와 서버가 동일한 Zod 스키마를 공유한다.
+1. **폼 입력 및 검증 패턴 (§3.1)**:
+   - 폼 라이브러리 없이 React 상태와 순수한 검사 함수로 만든다. 화면과 서버가 함께 쓰는 규칙은 Zod로 한 번만 쓴다.
    - 글자 수 계산은 단순 `.length`가 아닌 `Intl.Segmenter` 기반의 grapheme(실제 보이는 글자 단위) 클러스터를 적용하여 이모지 및 한글 결합 문자의 글자 수 왜곡을 방지한다.
    - 비동기 유효성 검증(아이디/쿠폰 중복 확인 등)은 300ms 디바운스와 `AbortController`를 필수 적용하여 이전 요청의 뒤늦은 응답이 최신 결과를 덮어쓰지 않도록 차단한다.
 2. **테이블 및 대규모 데이터 그리드 (TanStack Table 9, §3.2)**:

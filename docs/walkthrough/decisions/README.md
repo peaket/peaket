@@ -572,6 +572,10 @@ ADR마다 설명을 찾아갈 자리 하나를 적는다. 번호는 0001부터 0
 | ADR-0555 | [개인정보를 지울 때마다 무엇을 지웠는지 남기고, 백업을 되살리면 그 기록대로 다시 지운다](../../adr/0555-erasure-record-and-reapply-after-restore.md) | D-27 |
 | ADR-0557 | [오픈 알림과 취소표 알림을 조각으로 나눠 보내고, 보내기 직전에 회차를 다시 본다](../../adr/0557-open-and-cancellation-alert-broadcast.md) | D-08 |
 | ADR-0558 | [소명 요청이 고객에게 전달됐다는 기록이 없으면 표 취소와 이용 제한을 실행하지 않는다](../../adr/0558-appeal-notice-delivery-before-fraud-action.md) | D-01 |
+| ADR-0595 | [화면 폼에 폼 라이브러리를 쓰지 않고, 앱 시험은 Node 내장 시험 실행기와 Playwright로 한다](../../adr/0595-no-form-library-and-node-test-for-apps.md) | D-34 |
+| ADR-0596 | [좌석 Redis 키는 판매 종료 하루 뒤에, 구매 세션 키는 처음 정한 만료 1분 뒤에 지운다](../../adr/0596-seat-redis-key-expiry-follows-sale-end.md) | DB 14 |
+| ADR-0597 | [만들지 않은 표 셋을 정본에서 뺀다](../../adr/0597-drop-unused-tables-from-canon.md) | DB 13 |
+| ADR-0598 | [거래기록 5년은 그 거래에서 마지막으로 일어난 일부터 센다](../../adr/0598-five-years-counted-from-last-transaction-event.md) | DB 11 |
 
 ---
 
