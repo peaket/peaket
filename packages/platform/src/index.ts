@@ -169,6 +169,7 @@ export {
   type RejectedPosition,
 } from './batch-consumer.js';
 export { HELD_EVENT_KEEP_DAYS, HELD_EVENT_TABLE, deleteReprocessedHeldEvents, drizzleHeldEventStore, heldEventCounts, heldEventTable, reprocessHeldEvents, type ReprocessResult } from './held-events.js';
+export { type SesClientLike, sesClientOf, type SesSdk, type SesSendInput } from './ses-mail.js';
 export { announceDisabledFeatures, type DisabledFeature } from './disabled-features.js';
 export { READINESS, READINESS_DIAGNOSING, READINESS_SHUTTING_DOWN, Readiness } from './readiness.js';
 export { GRPC_SERVER_DEFAULTS, RPC_UNKNOWN_METHOD, startGrpcServer, type GrpcServiceBinding, type StartedGrpcServer, type StartGrpcServerOptions } from './grpc-server.js';

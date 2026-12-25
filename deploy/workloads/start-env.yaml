@@ -63,6 +63,11 @@ services:
       PEAKET_TURNSTILE_HOSTNAME_OPS: 관제 로그인 사람 확인의 호스트. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
       PEAKET_PUBLIC_ORIGIN: 스캐너가 부르는 게이트웨이 출처(팬 웹이 아니다). 기기 증명을 견준다. 없으면 요청 머리를 믿게 되므로 staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
     gap:
+      PEAKET_ADMIN_MAIL_PROVIDER: ses면 관리자 초대·잠금 해제와 현장 스태프 초대 메일을 보낸다. 없거나 off면 두 메일을 끄고 뜨며 /ready와 경보로 알린다. 켤 때는 아래 넷을 넣고, 발송 정책(infra/modules/notify-ses의 send_policy_arn)을 identity-svc 역할에 붙인다
+      PEAKET_SES_REGION: PEAKET_ADMIN_MAIL_PROVIDER=ses일 때만. ap-northeast-2
+      PEAKET_NOTIFY_MAIL_FROM: PEAKET_ADMIN_MAIL_PROVIDER=ses일 때만. 발송 정책이 허락한 발신 주소 하나
+      PEAKET_SES_CONFIGURATION_SET: PEAKET_ADMIN_MAIL_PROVIDER=ses일 때만
+      PEAKET_NOTIFY_MAIL_RATE_PER_SEC: PEAKET_ADMIN_MAIL_PROVIDER=ses일 때만. core-notify-sender와 합쳐 계정의 초당 한도를 넘지 않게 나눈다
       PEAKET_KMS_FAILOVER_REGION: 후추 KMS 키의 복제 리전. 없으면 시작하지 않는다. 키도 여러 리전에서 쓰는 키(mrk-)여야 한다
   ops-svc:
     secret:

@@ -4,6 +4,7 @@
 // 서비스 뼈대가, 업무 gRPC 포트는 이 파일이 연다.
 // 종료 세션 목록(ADR-0333 결정 2): 듣기 전에 제어 토픽(설정·종료 세션) 소비를 켜고, 서비스를 닫은 뒤 끈다. identity 자신의 경로는 DB로도 끝난 세션을 막는다(identity §8)
 import 'reflect-metadata';
+import { disabledStaffMail, SesStaffMail, sesStaffMailConfigFromEnv } from './ses-staff-mail.js';
 import { type AdminAuthzPort, CircuitBreaker, type CircuitBreakerOptions, Counter, createDatabase, createExternalHttpClient, createHotRedis, createService, internalGrpcTokenFromEnv, invRefKeyInfoGauge, loadPlatformConfig, publicOriginFromEnv, systemClock, publicAddressFromEnv, scannerPwaOriginFromEnv } from '@peaket/platform';
 import { AppModule } from './app.module.js';
 import { KMSClient } from '@aws-sdk/client-kms';
@@ -126,7 +127,10 @@ const adminBreaches = hibpBreachListFromEnv(process.env, adminAuth);
 const adminHumanCheck = turnstileFromEnv(process.env, lateBreaker('turnstile', TURNSTILE_BREAKER));
 // 관리 토큰 갱신은 팬과 같은 갱신 지표(aud partner·ops)로 낸다: 재사용 탐지 SEV3 경보가 함께 본다(identity §10.1, BOT-130). adminSignals는 위(KMS 넘기기 앞)에서 만든다
 // 계정 주인 메일(해제 링크 등): 운영 발송 대행은 정본에 없다 [가정]. local·ci는 PEAKET_ADMIN_MAIL_DIR 파일 대역(BOT-121)
-const adminMailer = adminMailerFromEnv(process.env);
+// 운영 발송기(SES)는 PEAKET_ADMIN_MAIL_PROVIDER=ses일 때만 켠다(U-19, ADR-0562). 꺼져 있으면 /ready와 경보로 드러난다
+const staffMailConfig = sesStaffMailConfigFromEnv(process.env);
+const sesStaffMail = staffMailConfig ? new SesStaffMail(staffMailConfig) : undefined;
+const adminMailer = adminMailerFromEnv(process.env) ?? sesStaffMail?.admin ?? null;
 const consoleOrigins = { partner: publicAddressFromEnv(process.env, 'PEAKET_PARTNER_CONSOLE_ORIGIN', 'https://partner.peaket.example'), ops: publicAddressFromEnv(process.env, 'PEAKET_OPS_CONSOLE_ORIGIN', 'https://console.peaket.example') };
 // 관리 계정 패스키의 RP ID·출처(identity §6 '관리 계정 패스키의 첫 구현', ADR-0206): RP ID는 콘솔 출처의 호스트다. 경로가 있거나 https가 아니면(local·ci는 localhost만 http) 시작하지 않는다
 // 환경 이름이 없거나 비면 운영(prod)으로 본다(플랫폼 설정 loadPlatformConfig와 같은 닫힌 쪽 기본값, 새 맥락 리뷰 2026-11-05)
@@ -171,7 +175,7 @@ const env = process.env.PEAKET_ENV || 'prod';
 const coreHttpUrl = process.env.PEAKET_CORE_HTTP_URL;
 if (!coreHttpUrl && env !== 'local' && env !== 'ci') throw new Error('PEAKET_CORE_HTTP_URL이 없다(파트너 초대의 회차 소유 확인, 운영 필수)');
 const coreEventOwners = coreHttpUrl ? new HttpCoreEventOwners(createExternalHttpClient({ provider: 'core-svc', baseUrl: coreHttpUrl, timeoutCapMs: 5_000 }), process.env.PEAKET_INTERNAL_TOKEN) : undefined;
-const staffInviteMailer = staffInviteMailerFromEnv(process.env);
+const staffInviteMailer = staffInviteMailerFromEnv(process.env) ?? sesStaffMail?.staff ?? null;
 const staffInvitationUrl = staffInvitationUrlFromEnv(process.env);
 // C2-09: 잘못된 게이트웨이 공개 출처(경로·질의·조각)는 첫 요청이 아니라 시작 때 닫는다
 publicOriginFromEnv(process.env);
@@ -215,6 +219,7 @@ const service = await createService({
   // 파트너 테넌트당 600회/분 공용 가드(BAT-173, D-T50 ⑦). identity의 Redis는 세션·캐시 클러스터다
   ...(cache ? { tenantRateLimit: { redis: cache } } : {}),
   ...(adminPepper ? { adminAuthz } : {}),
+  disabledFeatures: env === 'local' || env === 'ci' ? [] : disabledStaffMail({ admin: adminMailer !== null, staff: staffInviteMailer !== null }),
   module: AppModule.register({ database, session: { signer, keys, deviceRefs: devices, signals, cookieDomain: process.env.PEAKET_COOKIE_DOMAIN || undefined, ...(cache ? { linkProposals: new RedisLinkProposals(cache, Date.now), mergeProposals: new RedisMergeProposals(cache, Date.now), nicknameCheckLimits: new RedisNicknameCheckLimits(cache) } : {}), mergeCheckers: merge.checkers, ...(mergeNotice ? { mergeNotice } : {}), withdrawalParticipants: withdrawal.participants, withdrawalSignals: signals, invRefs: invRefs.ring, ...(loginRisk ? { loginRisk } : {}), ...(contactRefRps ? { contactRefRps } : {}), ...(deviceAuthorizations ? { deviceAuthorizations } : {}), ...(deviceApprovalLimits ? { deviceApprovalLimits } : {}), ...(scannerDevices ? { scannerDevices } : {}), ...(scannerDpopReplay ? { scannerDpopReplay } : {}), ...(coreEventOwners ? { coreEventOwners } : {}), ...(staffInviteMailer ? { staffInviteMailer } : {}), staffInvitationUrl, partnerStaff: Boolean(adminPepper) }, verification: { ...verification, boothSignals: { result: (r: 'started' | 'verified' | 'mismatch' | 'consent' | 'not_verified') => boothReverificationCounter.inc({ result: r }) } }, ...(adminPepper ? { admin: { config: adminAuth, lists: adminLists, pepper: adminPepper, breaches: adminBreaches, humanCheck: adminHumanCheck, signals: adminSignals, totpCipher: adminTotpCipher, signer: keys.has('admin') ? new JoseAdminTokenSigner(keys, tokenIssuerFromEnv(process.env)) : null, reauthVerifier: keys.has('admin') ? new JoseAdminReauthVerifier(keys, tokenIssuerFromEnv(process.env), systemClock) : null, relyingParties, cookieDomain: process.env.PEAKET_COOKIE_DOMAIN || undefined, mailer: adminMailer, consoleOrigins, ...(cache ? { counters: new RedisLoginCounters(cache), passkeyChallenges: new RedisPasskeyChallenges(cache) } : {}) } } : {}) }) });
 signals.register(service.metrics.registry);
 service.metrics.registry.registerMetric(boothReverificationCounter);

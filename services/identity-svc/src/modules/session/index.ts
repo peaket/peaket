@@ -72,6 +72,7 @@ export {
   type CoreEventOwners,
   type StaffInviteMail,
   type StaffInviteMailer,
+  type StaffRole,
 } from './domain/staff.js';
 export { CORE_EVENT_OWNER_TIMEOUT_MS, HttpCoreEventOwners, coreEventOwnerOf } from './adapters/http-core-event-owners.js';
 export { FileStaffInviteMailer, STAFF_MAIL_DIR_ENV, STAFF_MAIL_FILE, staffInvitationUrlFromEnv, staffInviteMailerFromEnv } from './adapters/file-staff-invite-mailer.js';

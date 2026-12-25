@@ -8,6 +8,7 @@ export { Pbkdf2AdminPasswords } from './adapters/pbkdf2-admin-passwords.js';
 export { adminPepperFromEnv, kmsPepperClient } from './adapters/kms-pepper.js';
 export { HibpBreachList, hibpBreachListFromEnv } from './adapters/hibp-breach-list.js';
 export { DrizzleAdminAccountStore } from './adapters/db/drizzle-admin-account-store.js';
+export type { AdminMailer, AdminMailKind } from './domain/ports.js';
 export { SetAdminPassword } from './application/set-admin-password.js';
 export { AdminPasswordError, PASSWORD_ADVICE, REJECTION_TEXT } from './application/admin-password-error.js';
 export { AdminModule, type AdminModuleOptions } from './admin.module.js';
