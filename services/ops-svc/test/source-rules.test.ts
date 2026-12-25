@@ -87,11 +87,15 @@ describe('코드 규칙', () => {
     expect(all.filter((s) => /createHash\(\s*['"](md5|sha1|md4|ripemd160)['"]/i.test(s.text)).map((s) => s.file).sort()).toEqual(['services/ops-svc/src/adapters/http-sale-reopen.ts', 'services/ops-svc/src/modules/audit/ots.ts']);
   });
 
-  test('SRC ⑨ [ASVS v5.0.0-14.3.3] [ASVS v5.0.0-3.3.4] 관제·포렌식·문의 화면이 브라우저 저장소에 두는 것은 관제 화면 설정 하나뿐이고 쿠키를 읽거나 쓰지 않는다', () => {
+  test('SRC ⑨ [ASVS v5.0.0-14.3.3] [ASVS v5.0.0-3.3.4] 관제·포렌식·문의 화면이 브라우저 저장소에 두는 것은 관제 화면 설정과 기기 식별값(D25-8 바3) 둘뿐이고 쿠키를 읽거나 쓰지 않는다', () => {
     expect(hits(screens, /\b(sessionStorage|indexedDB|caches\.open|document\.cookie|cookieStore)\b/)).toEqual([]);
     const storage = screens.filter((s) => /\blocalStorage\b/.test(s.text));
-    expect(storage.map((s) => s.file)).toEqual(['apps/console-host/src/shared/lib/theme.ts']);
-    expect(storage[0]!.text).toMatch(/KEY\s*=\s*['"]peaket\.console\.ui['"]/);
+    // docs/frontend.md §3.12 표의 두 키다. 키를 바꾸거나 다른 키를 함께 쓰면 여기서 멈춘다
+    const calls = (text: string) => [...text.matchAll(/\.(?:getItem|setItem|removeItem)\(\s*([^,)]+)/g)].map((m) => m[1]);
+    expect(storage.map((s) => [s.file, /\bKEY\s*=\s*['"]([^'"]+)['"]/.exec(s.text)?.[1], [...new Set(calls(s.text))]]).sort()).toEqual([
+      ['apps/console-host/src/shared/lib/device-id.ts', 'peaket.device', ['KEY']],
+      ['apps/console-host/src/shared/lib/theme.ts', 'peaket.console.ui', ['KEY']],
+    ]);
   });
 
   test('SRC ⑩ [ASVS v5.0.0-15.3.2] 서버가 밖을 부를 때는 리디렉션을 따르지 않는 공용 클라이언트를 쓰고, fetch를 바로 부르는 곳은 redirect를 끈다', () => {
