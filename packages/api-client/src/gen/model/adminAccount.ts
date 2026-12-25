@@ -38,7 +38,7 @@ export interface AdminAccount {
   lockKind?: AdminAccountLockKind;
   /** 잠겼을 때만. 계정 연속 실패 5회(시간 잠금), 2단계 실패 5회, 비밀번호 연속 실패 누계 100(보호 잠금). 화면은 이 값으로 잠김 상세 글을 고른다(docs/design/d5 SCR-064 '잠김 상세'). 계정 주인에게는 보호 잠금의 원인을 알리지 않는다(auth-controls §3.2) */
   lockReason?: AdminAccountLockReason;
-  /** 시간 잠금만 */
+  /** 2026-12-25 전에 건 잠금에만. 그 뒤의 잠금은 본인이 풀 때까지라 싣지 않는다(ADR-0571) */
   lockedUntil?: string;
   /** 인증 앱 등록 여부 */
   totpEnrolled?: boolean;

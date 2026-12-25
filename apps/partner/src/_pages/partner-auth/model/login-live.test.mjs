@@ -132,8 +132,9 @@ test('③ 423 admin-account-locked는 시간 잠금·보호 잠금으로 갈라�
   assert.deepEqual(timed, { kind: 'locked', lock: 'TIMED', retryAfterSeconds: 900 });
   assert.equal(loginViewStateOf(timed), '시간 잠금');
   assert.equal(lockedMinutesOf(timed), 15);
-  assert.match(lockedTitleOf(timed), /15분 동안 잠겼습니다/);
-  assert.match(loginFailureText(timed), /업무 이메일로 보낸 링크/);
+  assert.match(lockedTitleOf(timed), /이 브라우저에서는 15분 뒤에/);
+  assert.match(loginFailureText(timed), /다른 브라우저/);
+  assert.match(loginFailureText({ kind: 'locked', lock: 'TIMED', retryAfterSeconds: null }), /업무 이메일로 보낸 링크/);
   // Retry-After/retryAfterSeconds가 없으면 없는 시간을 지어내지 않는다
   assert.equal(lockedMinutesOf({ kind: 'locked', lock: 'TIMED', retryAfterSeconds: null }), null);
   assert.equal(lockedTitleOf({ kind: 'locked', lock: 'TIMED', retryAfterSeconds: null }), '계정이 잠겼습니다.');

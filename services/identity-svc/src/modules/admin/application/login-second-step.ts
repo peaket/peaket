@@ -5,7 +5,7 @@ import { createHash, randomBytes, randomUUID } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock, PASSWORD_CHANGE_SCOPE } from '@peaket/platform';
 import type { AdminAuthConfig } from '../domain/auth-config.js';
-import { activeLock, nextTimedLockMs, onSecondFactorFailure, remainingBeforeLock } from '../domain/login-rules.js';
+import { activeLock, onSecondFactorFailure, pairLockMsOf, pairLockUntilOf, remainingBeforeLock, secondsUntil } from '../domain/login-rules.js';
 import {
   ADMIN_LOGIN_SIGNALS,
   ADMIN_LOGIN_STORE,
@@ -47,11 +47,10 @@ export type SecondStepOutcome =
   | { kind: 'DONE'; sessionId: string; accessToken: string; accessExpiresAt: number; refreshToken: string; absoluteExpiresAt: number }
   | { kind: 'STEP_INVALID' }
   | { kind: 'CODE_INVALID'; remainingAttempts: number }
-  | { kind: 'LOCKED'; lock: 'TIMED'; retryAfterSeconds: number }
+  | { kind: 'LOCKED'; lock: 'TIMED'; retryAfterSeconds: number | null }
   | { kind: 'LOCKED'; lock: 'PROTECT' }
   | { kind: 'BUSY' };
 
-const secondsUntil = (until: number, now: number) => Math.max(1, Math.ceil((until - now) / 1000));
 
 @Injectable()
 export class LoginSecondStep {
@@ -193,8 +192,8 @@ export class LoginSecondStep {
       ipHash,
       emailHash: shortHash(email),
       now,
-      accountLockedUntil: accountLock?.kind === 'TIMED' ? accountLock.until : null,
-      pairLockMs: nextTimedLockMs(box.d.next, now, this.cfg),
+      accountLockedUntil: pairLockUntilOf(box.d.next, now, this.cfg),
+      pairLockMs: pairLockMsOf(box.d.next, now, this.cfg),
       limits: {
         pairLockAfter: this.cfg.pairLockAfterFailures,
         multiSourceIps: this.cfg.multiSourceIpsPerHour,

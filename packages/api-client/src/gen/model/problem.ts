@@ -53,10 +53,10 @@ export interface Problem {
   remainingAttempts?: number;
   /** 관리 계정 로그인 401 admin-login-failed에만. 다음 시도에 사람 확인 토큰이 필요한지(auth-controls §2.3, 추천 적용 2026-11-05) */
   humanCheckRequired?: boolean;
-  /** 관리 계정 로그인 423 admin-account-locked에만. TIMED는 시간 잠금이나 출발지 묶음 잠금(Retry-After와 retryAfterSeconds를 함께 준다), PROTECT는 보호 잠금(원인은 싣지 않는다, auth-controls §3.2, 추천 적용 2026-11-05) */
+  /** 관리 계정 로그인 423 admin-account-locked에만. TIMED는 로그인 실패로 걸린 잠금이다. retryAfterSeconds가 없으면 계정 잠금(본인이 해제 링크로 풀 때까지, ADR-0571), 있으면 그 출발지만 막힌 묶음 잠금(Retry-After도 준다)이다. PROTECT는 보호 잠금(원인은 싣지 않는다, auth-controls §3.2, 추천 적용 2026-11-05) */
   lock?: ProblemLock;
   /**
-     * 관리 계정 로그인 423(lock TIMED)에만. 잠금이 풀릴 때까지 남은 초(화면의 남은 분 표시, Retry-After와 같은 값, 추천 적용 2026-11-05)
+     * 관리 계정 로그인 423(lock TIMED)의 묶음 잠금에만. 풀릴 때까지 남은 초(화면의 남은 분 표시, Retry-After와 같은 값, 추천 적용 2026-11-05). 계정 잠금은 저절로 풀리지 않아 싣지 않는다(ADR-0571)
      * @minimum 1
      */
   retryAfterSeconds?: number;

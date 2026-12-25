@@ -284,7 +284,7 @@ erDiagram
         timestamptz breach_checked_at "마지막으로 유출 비밀번호 목록과 대조한 시각. 로그인에 성공할 때 30일 [가정]이 지났으면 다시 본다(auth-controls §4.3 8, 추천 적용 2026-10-30)"
         bool password_change_required "비밀번호 바꾸기 필요 표시. 비밀번호만 맞은 로그인이나 유출 목록 적중 때 켠다. 켜져 있으면 다음 세션은 비밀번호 바꾸기와 로그아웃만 한다. 이미 열린 세션도 다음 토큰 갱신부터 같다(BOT-130). 바꾸면 끈다(auth-controls §3.5, 추천 적용 2026-10-30)"
         text lock_kind "NONE|TIMED|PROTECT(없음·시간 잠금·보호 잠금, docs/security/auth-controls.md §3.2, 기술 검토 중간-052)"
-        timestamptz locked_until "TIMED면 잠금이 풀리는 시각(15분, 풀린 뒤 24시간 안에 다시 잠기면 1시간). 본인 해제 때는 푼 시각을 남긴다(반복 잠금 기준, BOT-121)"
+        timestamptz locked_until "TIMED면 비어 있다(본인이 풀 때까지, ADR-0571. 그 결정 전에 건 잠금에만 풀리는 시각이 있다). 본인 해제 때는 푼 시각을 남긴다(BOT-121)"
         jsonb recent_lock_at "24시간 안의 잠금 시각 목록. 24시간 안 잠금 횟수를 센다"
         timestamptz locked_at "마지막으로 잠긴 시각(감사·화면 표시용)"
         text lock_reason "FAILED_ATTEMPTS|SECOND_FACTOR_FAILURES|PASSWORD_FAILURE_TOTAL. 잠근 까닭(계정 실패 수 5, 2단계 실패 수 5, 비밀번호 연속 실패 누계 100). 관제 화면의 잠김 상세에만 쓰고 계정 주인에게는 알리지 않는다(추천 적용 2026-10-30)"
@@ -1742,7 +1742,7 @@ erDiagram
         uuid id PK
         uuid account_id "조회한 계정. 회원 코드·휴대폰 번호 원문·찾은 계정 ID는 남기지 않는다"
         timestamptz looked_up_at "인덱스 (account_id, looked_up_at DESC). 계정당 미끄러지는 60분 창에 10회 [가정]를 센다"
-        text result "FOUND|NOT_FOUND|LIMITED|UNAVAILABLE. LIMITED는 한도 셈에서 뺀다"
+        text result "FOUND|NOT_FOUND|LIMITED|UNAVAILABLE. LIMITED는 한도 셈에서 빼고 계정마다 1시간에 한 행만 남긴다"
     }
     ticket_return {
         uuid account_id PK "돌려준 받은 사람"

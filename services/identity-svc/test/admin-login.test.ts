@@ -11,6 +11,7 @@ import { LoginPasswordStep, type LoginStepOutcome, sourceAddressOf } from '../sr
 import { RecordAdminLoginSuccess } from '../src/modules/admin/application/record-login-success.js';
 import { clientIpOf } from '../src/modules/admin/inbound/admin-login.controller.js';
 import { DEFAULT_ADMIN_AUTH_CONFIG } from '../src/modules/admin/domain/auth-config.js';
+import { onSelfUnlock } from '../src/modules/admin/domain/login-rules.js';
 import { type AdminLoginSignals, type BreachList, BreachListUnavailable, type HumanCheck, LoginCountersUnavailable } from '../src/modules/admin/domain/ports.js';
 
 const M = 60_000;
@@ -73,7 +74,9 @@ async function harness(o: { writeVersion?: number } = {}) {
   let n = 0;
   const attempt = (i: { aud?: 'partner' | 'ops'; email?: string; password?: string; ip?: string; deviceId?: string; token?: string } = {}): Promise<LoginStepOutcome> =>
     step.run({ aud: i.aud ?? 'partner', email: i.email ?? 'minji.kim@haeoreum.example', password: i.password ?? `틀린비밀번호${++n}`, ip: i.ip ?? '203.0.113.10', deviceId: i.deviceId ?? 'dev-a', humanCheckToken: i.token });
-  return { clock, store, counters, human, breaches, signals, step, success, attempt };
+  /** 해제 링크와 인증 앱 코드로 본인이 푼 뒤의 상태(링크 자체는 admin-unlock.test.ts가 본다) */
+  const selfUnlock = (id = PARTNER) => store.updateLoginState(id, clock.now(), (cur) => ({ next: onSelfUnlock(cur, clock.now()), notices: [] }));
+  return { clock, store, counters, human, breaches, signals, step, success, attempt, selfUnlock };
 }
 
 describe('잠금 규칙(auth-controls §3, I-T11)', () => {
@@ -108,7 +111,7 @@ describe('잠금 규칙(auth-controls §3, I-T11)', () => {
     expect(gone.kind === 'FAILED' && next.kind === 'FAILED' && gone.remainingAttempts - next.remainingAttempts).toBe(1);
   });
 
-  test('I-T11①_한출발지에서5회틀리면계정과묶음이15분잠기고_3회뒤부터사람확인이며_잠긴동안은비밀번호를보지않고세지않는다 [ASVS v5.0.0-6.3.1]', async () => {
+  test('I-T11①_한출발지에서5회틀리면계정이본인이풀때까지잠기고_3회뒤부터사람확인이며_잠긴동안은비밀번호를보지않고세지않는다 [ASVS v5.0.0-6.3.1]', async () => {
     const t = await harness();
     expect(await t.attempt()).toMatchObject({ kind: 'FAILED', remainingAttempts: 4, humanCheckRequired: false });
     expect(await t.attempt()).toMatchObject({ kind: 'FAILED', remainingAttempts: 3, humanCheckRequired: false });
@@ -118,46 +121,64 @@ describe('잠금 규칙(auth-controls §3, I-T11)', () => {
     expect(await t.attempt({ token: 'bad' })).toEqual({ kind: 'HUMAN_CHECK_REQUIRED' });
     expect(t.store.peek(PARTNER)!.failedAttempts).toBe(3);
     expect(await t.attempt({ token: 'ok' })).toMatchObject({ kind: 'FAILED', remainingAttempts: 1, humanCheckRequired: true });
-    expect(await t.attempt({ token: 'ok' })).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: 15 * 60 });
+    // 계정 잠금은 저절로 풀리지 않으므로 남은 시간을 주지 않는다(ADR-0571)
+    expect(await t.attempt({ token: 'ok' })).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: null });
     const row = t.store.peek(PARTNER)!;
-    expect(row).toMatchObject({ lockKind: 'TIMED', lockedUntil: t.clock.now() + 15 * M, failedAttempts: 0, passwordFailureTotal: 5, lockReason: 'FAILED_ATTEMPTS' });
+    expect(row).toMatchObject({ lockKind: 'TIMED', lockedUntil: null, failedAttempts: 0, passwordFailureTotal: 5, lockReason: 'FAILED_ATTEMPTS' });
     expect(t.store.notices(PARTNER)).toEqual(['TIMED_LOCK']);
     // 잠긴 동안은 맞는 비밀번호도 거절하고 세지 않는다
     t.clock.advance(5 * M);
-    expect(await t.attempt({ password: PW, token: 'ok' })).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: 10 * 60 });
+    expect(await t.attempt({ password: PW, token: 'ok' })).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: null });
     expect(t.store.peek(PARTNER)!.passwordFailureTotal).toBe(5);
-    // 15분 뒤에는 풀린다(24시간 안에 잠긴 적이 있어 사람 확인은 필요하다)
-    t.clock.advance(10 * M);
-    expect(await t.attempt({ password: PW })).toEqual({ kind: 'HUMAN_CHECK_REQUIRED' });
+    // 15분도, 1시간도, 30일도 지나면 풀리지 않는다. 다른 출발지도 같다
+    for (const wait of [10 * M, H, 30 * D]) {
+      t.clock.advance(wait);
+      expect(await t.attempt({ password: PW, token: 'ok' })).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: null });
+      expect(await t.attempt({ password: PW, token: 'ok', ip: '198.51.100.9', deviceId: 'dev-z' })).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: null });
+    }
+    // 본인이 풀면 들어온다
+    await t.selfUnlock();
     expect(await t.attempt({ password: PW, token: 'ok' })).toMatchObject({ kind: 'PASSED' });
     expect(t.signals.failures.filter((f) => f === 'partner:password')).toHaveLength(5);
   });
 
-  test('I-T11④_24시간안에다른출발지에서다시5회틀리면1시간잠금이다', async () => {
+  test('I-T11④_24시간안에다른출발지에서다시5회틀리면그묶음잠금이1시간이다', async () => {
     const t = await harness();
     for (let i = 0; i < 5; i++) await t.attempt({ token: 'ok' });
+    await t.selfUnlock();
+    // 본인이 풀어도 여러 번 틀린 그 출발지는 15분 동안 막힌다
+    expect(await t.attempt({ password: PW, token: 'ok' })).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: 15 * 60 });
     t.clock.advance(16 * M);
+    const b = { ip: '198.51.100.7', deviceId: 'dev-b', token: 'ok' };
     let last: LoginStepOutcome | undefined;
-    for (let i = 0; i < 5; i++) last = await t.attempt({ ip: '198.51.100.7', deviceId: 'dev-b', token: 'ok' });
-    expect(last).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: 60 * 60 });
+    for (let i = 0; i < 5; i++) last = await t.attempt(b);
+    expect(last).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: null });
     expect(t.store.peek(PARTNER)!.recentLockAt).toHaveLength(2);
-    // 반복 잠금은 '풀린 뒤 24시간 안'으로 센다(§3.2): 잠금을 건 때부터 24시간이 지났어도 풀린 때부터는 안이면 1시간(재리뷰 2026-11-05)
-    const u = await harness();
-    for (let i = 0; i < 5; i++) await u.attempt({ token: 'ok' });
-    u.clock.advance(D + 5 * M);
-    for (let i = 0; i < 5; i++) last = await u.attempt({ ip: '198.51.100.8', token: 'ok' });
-    expect(last).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: 60 * 60 });
-    // 풀린 때부터 24시간이 지난 뒤의 잠금은 다시 15분이다
+    await t.selfUnlock();
+    expect(await t.attempt({ ...b, password: PW })).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: 60 * 60 });
+    // 앞의 잠금에서 24시간이 지난 뒤의 묶음 잠금은 다시 15분이다
     t.clock.advance(D + H);
-    for (let i = 0; i < 5; i++) last = await t.attempt({ ip: '192.0.2.9', token: 'ok' });
-    expect(last).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: 15 * 60 });
+    const c = { ip: '192.0.2.9', token: 'ok' };
+    for (let i = 0; i < 5; i++) last = await t.attempt(c);
+    expect(last).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: null });
+    await t.selfUnlock();
+    expect(await t.attempt({ ...c, password: PW })).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: 15 * 60 });
+  });
+
+  test('ADR-0571_앞판이끝시각을적은잠금은그시각에풀리고_새잠금만본인이풀때까지다(배포가섞이는동안)', async () => {
+    const t = await harness();
+    await t.store.updateLoginState(PARTNER, t.clock.now(), (cur) => ({ next: { ...cur, lockKind: 'TIMED', lockReason: 'FAILED_ATTEMPTS', lockedUntil: t.clock.now() + 15 * M }, notices: [] }));
+    expect(await t.attempt({ password: PW, token: 'ok' })).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: 15 * 60 });
+    t.clock.advance(15 * M);
+    expect(await t.attempt({ password: PW, token: 'ok' })).toMatchObject({ kind: 'PASSED' });
   });
 
   test('묶음잠금은그출발지만막고_다른출발지는계정잠금이풀리면들어온다', async () => {
     const t = await harness();
     for (let i = 0; i < 5; i++) await t.attempt({ token: 'ok' });
+    await t.selfUnlock();
     t.clock.advance(15 * M);
-    // 같은 길이로 걸린 묶음 잠금도 함께 풀린다. 묶음 실패 수는 잠금을 걸 때 0으로 돌아간다
+    // 묶음 잠금은 시간이 지나면 풀린다. 묶음 실패 수는 잠금을 걸 때 0으로 돌아간다
     expect(await t.attempt({ password: PW, token: 'ok' })).toMatchObject({ kind: 'PASSED' });
     // 계정이 잠기기 전에 한 출발지에서만 5번(다른 출발지의 성공이 계정 수를 0으로 돌린 경우): 그 묶음만 잠긴다
     const u = await harness();
@@ -211,7 +232,7 @@ describe('크리덴셜 스터핑(auth-controls §2, AC-T1·AC-T2·AC-T9)', () =>
       ghost.push(await t.attempt({ email: 'nobody@haeoreum.example', ip: '203.0.113.51', token: i >= 3 ? 'ok' : undefined }));
     }
     expect(ghost).toEqual(real);
-    expect(real.at(-1)).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: 15 * 60 });
+    expect(real.at(-1)).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: null });
     // 사람 확인 요구도 같다
     expect(await t.attempt({ ip: '203.0.113.50' })).toEqual(await t.attempt({ email: 'nobody@haeoreum.example', ip: '203.0.113.51' }));
     expect(t.store.allNotices().every((n) => n.accountId === PARTNER)).toBe(true);
@@ -376,8 +397,11 @@ describe('비밀번호 연속 실패 누계(AC-T3, NIST SP 800-63B-4 §3.2.2)', 
       const notice = t.store.notices(PARTNER).filter((k) => k === 'PASSWORD_FAILURE_NOTICE').length;
       expect([i, notice]).toEqual([i, i >= 50 ? 1 : 0]);
       if (i === 50) expect(t.signals.alerts).toContain('password_failure_notice');
-      // 시간 잠금(5번마다)이 풀릴 때까지 시계를 보낸다(24시간 안이면 1시간)
-      if (i % 5 === 0 && i < 100) t.clock.advance(H + M);
+      // 5번마다 잠긴다. 주인이 로그인하지 않고 풀기만 하면 누계는 이어진다. 묶음 잠금(1시간)이 지나게 시계를 보낸다
+      if (i % 5 === 0 && i < 100) {
+        await t.selfUnlock();
+        t.clock.advance(H + M);
+      }
     }
     expect(last).toEqual({ kind: 'LOCKED', lock: 'PROTECT' });
     const row = t.store.peek(PARTNER)!;
@@ -395,7 +419,11 @@ describe('비밀번호 연속 실패 누계(AC-T3, NIST SP 800-63B-4 §3.2.2)', 
     const t = await harness();
     for (let i = 1; i <= 99; i++) {
       await t.attempt({ token: 'ok' });
-      if (i % 5 === 0) t.clock.advance(H + M);
+      // 계정 잠금은 본인이 풀고(ADR-0571), 출발지 묶음 잠금은 시간이 지나 풀린다
+      if (i % 5 === 0) {
+        await t.selfUnlock();
+        t.clock.advance(H + M);
+      }
     }
     expect(t.store.peek(PARTNER)!.passwordFailureTotal).toBe(99);
     expect(await t.attempt({ password: PW, token: 'ok' })).toMatchObject({ kind: 'PASSED' });

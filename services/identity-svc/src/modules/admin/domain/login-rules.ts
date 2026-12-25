@@ -12,7 +12,10 @@ export interface AccountLoginState {
   /** 2단계 실패 수(로그인 2단계와 해제 링크의 코드, 로그인 성공만 0, BOT-121) */
   secondFactorFailures: number;
   lockKind: LockKind;
-  /** TIMED만. 잠금이 풀리는 시각 ms */
+  /**
+   * TIMED이고 null이면 시간이 지나도 풀리지 않는다(ADR-0571). 값이 있으면 그 결정 전에 건 잠금의 풀리는 시각이다.
+   * NONE이면 본인이 마지막으로 푼 시각이다
+   */
   lockedUntil: number | null;
   /** 24시간 안의 잠금 시각 ms */
   recentLockAt: number[];
@@ -27,19 +30,30 @@ type Cfg = Pick<
   'captchaAfterFailures' | 'lockAfterFailures' | 'timedLockFirstMs' | 'timedLockRepeatMs' | 'timedLockRepeatWindowMs' | 'passwordFailureCap' | 'passwordFailureNotice' | 'protectAfterSecondFactorFailures'
 >;
 
-/** 지금 걸린 잠금. 시간 잠금은 끝 시각이 지나면 없다 */
-export function activeLock(s: AccountLoginState, now: number): { kind: 'TIMED'; until: number } | { kind: 'PROTECT' } | null {
+/** 지금 걸린 잠금. TIMED는 본인이 풀 때까지다(until = Infinity). 결정 ADR-0571 전에 건 잠금만 끝 시각이 있고 그때 풀린다 */
+export function activeLock(s: Pick<AccountLoginState, 'lockKind' | 'lockedUntil'>, now: number): { kind: 'TIMED'; until: number } | { kind: 'PROTECT' } | null {
   if (s.lockKind === 'PROTECT') return { kind: 'PROTECT' };
-  if (s.lockKind === 'TIMED' && s.lockedUntil !== null && s.lockedUntil > now) return { kind: 'TIMED', until: s.lockedUntil };
+  if (s.lockKind === 'TIMED' && (s.lockedUntil === null || s.lockedUntil > now)) return { kind: 'TIMED', until: s.lockedUntil ?? Number.POSITIVE_INFINITY };
   return null;
 }
 
 const recentLocks = (s: AccountLoginState, now: number, cfg: Cfg) => s.recentLockAt.filter((t) => t > now - cfg.timedLockRepeatWindowMs && t <= now);
 
-/** 다음 시간 잠금의 길이: 마지막 시간 잠금이 풀린 뒤 24시간 [가정] 안이면 1시간, 아니면 15분(§3.2 '풀린 뒤 24시간 안에 다시 걸리면', 재리뷰 2026-11-05) */
-export function nextTimedLockMs(s: AccountLoginState, now: number, cfg: Cfg): number {
-  return s.lockedUntil !== null && now - s.lockedUntil < cfg.timedLockRepeatWindowMs ? cfg.timedLockRepeatMs : cfg.timedLockFirstMs;
+/**
+ * 출발지 묶음 잠금의 길이(§3.2): 그 계정이 24시간 [가정] 안에 앞서 잠긴 적이 있으면 1시간, 아니면 15분.
+ * 이번에 건 잠금(now)은 세지 않는다
+ */
+export function pairLockMsOf(s: AccountLoginState, now: number, cfg: Cfg): number {
+  return recentLocks(s, now, cfg).some((t) => t < now) ? cfg.timedLockRepeatMs : cfg.timedLockFirstMs;
 }
+
+/** 이번에 계정이 잠겼으면 그 출발지 묶음도 함께 잠근다. 계정 잠금은 끝이 없으므로 묶음 잠금의 끝은 따로 정한다 */
+export function pairLockUntilOf(next: AccountLoginState, now: number, cfg: Cfg): number | null {
+  return activeLock(next, now)?.kind === 'TIMED' ? now + pairLockMsOf(next, now, cfg) : null;
+}
+
+/** 다시 해 볼 때까지 남은 초. 끝이 없는 계정 잠금이면 null이다(Retry-After를 싣지 않는다) */
+export const secondsUntil = (until: number, now: number): number | null => (Number.isFinite(until) ? Math.max(1, Math.ceil((until - now) / 1000)) : null);
 
 /** 계정 쪽 사람 확인 조건(§2.3 1·2): 계정 실패 수 3 [가정] 이상이거나 24시간 안에 시간 잠금이 걸린 적이 있다 */
 export function accountNeedsHumanCheck(s: AccountLoginState, now: number, cfg: Cfg): boolean {
@@ -77,18 +91,17 @@ function failure(s: AccountLoginState, now: number, cfg: Cfg, password: boolean)
     };
   }
   if (failedAttempts >= cfg.lockAfterFailures) {
-    const until = now + nextTimedLockMs(s, now, cfg);
     notices.unshift('TIMED_LOCK');
     return {
-      next: { failedAttempts: 0, passwordFailureTotal, secondFactorFailures, lockKind: 'TIMED', lockedUntil: until, recentLockAt: [...recent, now], lockReason: 'FAILED_ATTEMPTS', lockedAt: now },
+      next: { failedAttempts: 0, passwordFailureTotal, secondFactorFailures, lockKind: 'TIMED', lockedUntil: null, recentLockAt: [...recent, now], lockReason: 'FAILED_ATTEMPTS', lockedAt: now },
       notices,
-      locked: { kind: 'TIMED', until },
+      locked: { kind: 'TIMED', until: Number.POSITIVE_INFINITY },
     };
   }
   return { next: { ...s, failedAttempts, passwordFailureTotal, secondFactorFailures, recentLockAt: recent }, notices, locked: null };
 }
 
-/** 본인 해제(§3.3): 시간 잠금만 푼다. 계정 실패 수 0, 푼 시각을 locked_until에 남겨 '풀린 뒤 24시간 안' 반복 잠금을 센다. 2단계 실패 수·누계·24시간 안 잠금 기록은 그대로 */
+/** 본인 해제(§3.3): 시간 잠금만 푼다. 계정 실패 수 0, 푼 시각을 locked_until에 남긴다. 2단계 실패 수·누계·24시간 안 잠금 기록은 그대로 */
 export function onSelfUnlock(s: AccountLoginState, now: number): AccountLoginState {
   return { ...s, failedAttempts: 0, lockKind: 'NONE', lockedUntil: now, lockReason: null };
 }

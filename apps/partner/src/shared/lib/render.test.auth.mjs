@@ -126,7 +126,7 @@ const HINT = '서로 관계없는 낱말 여러 개를 이은 문장이나 비�
 /** admin-password-change.controller.ts의 REJECTED 답 */
 export const rejected = (reason, detail) => status(422, 'password-rejected', {}, { detail, reason, advice: HINT });
 const locked = (more) => status(423, 'admin-account-locked', more.retryAfterSeconds ? { 'retry-after': String(more.retryAfterSeconds) } : {}, more);
-export const TIMED = locked({ lock: 'TIMED', retryAfterSeconds: 900 });
+export const TIMED = locked({ lock: 'TIMED' });
 export const PROTECT = locked({ lock: 'PROTECT' });
 export const UNAVAILABLE = status(503, 'admin-login-unavailable', { 'retry-after': '5' });
 export const BUSY = status(429, 'admin-login-busy', { 'retry-after': '1' });
@@ -146,7 +146,7 @@ const FAILURES = [
   ['거절: 지금 비밀번호와 같음', rejected('SAME_AS_CURRENT', '지금 비밀번호와 다른 비밀번호를 정해 주세요'), /지금 비밀번호와 (다른|같은)/, { near: NEW_FIELD }],
   ['거절: 화면이 모르는 이유', rejected('SOMETHING_NEW', 'raw-server-detail'), /비밀번호/, { near: NEW_FIELD }],
   ['유출 목록에 닿지 못함(503)', UNAVAILABLE, /지금은 비밀번호를 확인할 수 없습니다\. 잠시 뒤 다시 시도해 주세요/, { near: NEW_FIELD }],
-  ['시간 잠금(423)', TIMED, /계정이 15분 동안 잠겼습니다/, { stops: true }],
+  ['로그인 실패 잠금(423)', TIMED, /계정이 잠겼습니다/, { stops: true }],
   ['보호 잠금(423)', PROTECT, /보안을 위해 계정을 잠갔습니다/, { stops: true, never: /\d+분|코드|\d+번|실패/ }],
   ['바쁨(429)', BUSY, /다시 시도/, {}],
   ['500', status(500), /다시 시도/, {}],

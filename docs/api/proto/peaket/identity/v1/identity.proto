@@ -760,7 +760,7 @@ message AdminAccount {
   AdminAccountStatus status = 6;
   AdminLockKind lock_kind = 7;
   AdminLockReason lock_reason = 8;
-  // 시간 잠금만(epoch 밀리초)
+  // 풀리는 시각이 있는 옛 잠금만(epoch 밀리초). 0이면 본인이 풀 때까지다(ADR-0571)
   int64 locked_until_ms = 9;
   bool totp_enrolled = 10;
   int32 passkey_count = 11;

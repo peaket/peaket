@@ -72,7 +72,7 @@ export class UnlockWithLink {
     if (!account || account.status !== 'ACTIVE' || !ROLES_OF_AUD[i.aud].includes(account.role)) return { kind: 'LINK_INVALID' };
     const lock = activeLock(account.state, now);
     if (lock?.kind === 'PROTECT') return { kind: 'PROTECTED' };
-    // 시간 잠금이 이미 끝났으면 풀 것이 없다(새 맥락 리뷰 2026-11-05)
+    // 이미 풀렸으면 할 것이 없다(새 맥락 리뷰 2026-11-05)
     if (lock?.kind !== 'TIMED') return { kind: 'LINK_INVALID' };
     const check = await this.#checkCode(link.accountId, i.code, now);
     if (check === 'UNREADABLE') return { kind: 'CODE_INVALID', remainingAttempts: Math.max(0, Math.min(this.cfg.unlockLinkCodeAttempts - link.codeFailures, this.cfg.protectAfterSecondFactorFailures - account.state.secondFactorFailures)) };

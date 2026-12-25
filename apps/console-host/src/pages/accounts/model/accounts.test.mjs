@@ -108,10 +108,11 @@ test('SCR064_ 역할·상태·잠금·지정·세션·날짜 표기', () => {
   assert.equal(M.roleLabel('partner_admin'), '파트너 관리자');
   assert.equal(M.statusLabel('INVITE_EXPIRED'), '초대 만료');
   assert.equal(M.statusTone('ACTIVE'), 'success');
-  assert.equal(M.lockLabel('TIMED'), '시간 잠금');
+  assert.equal(M.lockLabel('TIMED'), '로그인 실패 잠금');
   assert.equal(M.lockText({ lockKind: 'NONE' }), '잠금 없음');
   assert.equal(M.lockText({ lockKind: 'PROTECT', lockReason: 'PASSWORD_FAILURE_TOTAL' }), '보호 잠금 · 재초대로만 풀립니다');
-  assert.match(M.lockText({ lockKind: 'TIMED', lockReason: 'FAILED_ATTEMPTS', lockedUntil: '2026-10-15T13:56:00.000Z' }), /시간 잠금 · 계정 연속 실패 5회 · 10\/15\(목\) 22:56 KST에 풀림/);
+  assert.match(M.lockText({ lockKind: 'TIMED', lockReason: 'FAILED_ATTEMPTS', lockedUntil: '2026-10-15T13:56:00.000Z' }), /로그인 실패 잠금 · 계정 연속 실패 5회 · 10\/15\(목\) 22:56 KST에 풀림/);
+  assert.equal(M.lockText({ lockKind: 'TIMED', lockReason: 'FAILED_ATTEMPTS' }), '로그인 실패 잠금 · 계정 연속 실패 5회 · 본인이 메일 링크와 인증 앱 코드로 풉니다');
   assert.equal(M.authenticatorText({ status: 'ACTIVE', totpEnrolled: true, passkeyCount: 1 }), '등록됨 · 패스키 1개');
   assert.equal(M.authenticatorText({ status: 'INVITED', totpEnrolled: false, passkeyCount: 0 }), '등록 전');
   assert.equal(M.formatKstDate('2026-10-15T05:20:00.000Z'), '10/15(목)');

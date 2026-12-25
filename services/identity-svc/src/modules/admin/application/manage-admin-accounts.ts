@@ -108,8 +108,8 @@ export const effectiveStatus = (a: Pick<ManagedAccount, 'status' | 'inviteExpire
 export function viewOf(a: ManagedAccount, now: number): AdminAccountView {
   const status = effectiveStatus(a, now);
   const removed = a.status === 'REMOVED';
-  // 지금 걸린 잠금만 싣는다: 끝난 시간 잠금은 DB에 TIMED로 남아도 잠김이 아니다(auth-controls §3.2, 재검토 2026-11-05)
-  const lock = removed ? 'NONE' : a.lockKind === 'PROTECT' ? 'PROTECT' : a.lockKind === 'TIMED' && a.lockedUntil !== null && a.lockedUntil > now ? 'TIMED' : 'NONE';
+  // 지금 걸린 잠금만 싣는다. TIMED는 본인이 풀 때까지고(lockedUntil null), ADR-0571 전에 건 것만 끝 시각이 지나면 잠김이 아니다
+  const lock = removed ? 'NONE' : a.lockKind === 'PROTECT' ? 'PROTECT' : a.lockKind === 'TIMED' && (a.lockedUntil === null || a.lockedUntil > now) ? 'TIMED' : 'NONE';
   return {
     adminAccountId: a.id,
     emailMasked: removed || !a.email ? '' : maskAdminEmail(a.email),
@@ -131,7 +131,7 @@ export function viewOf(a: ManagedAccount, now: number): AdminAccountView {
   };
 }
 
-function normalizeEmail(raw: string): string {
+export function normalizeEmail(raw: string): string {
   const e = raw.trim().toLowerCase();
   if (e.length === 0 || e.length > 254 || !EMAIL.test(e)) throw new AdminAccountInputError('업무 이메일 꼴이 아니다');
   return e;
@@ -277,7 +277,7 @@ export class ManageAdminAccounts {
         await tx.resetInvite(target.id, now);
       } else {
         if (target.status !== 'ACTIVE') return 'STATE_CONFLICT';
-        // 보호 잠금 해제는 보호 잠금인 계정만(시간 잠금만이면 409, 본인 해제 링크로 푼다)
+        // 보호 잠금 해제는 보호 잠금인 계정만(로그인 실패 잠금만이면 409, 본인 해제 링크로 푼다)
         if (i.reason === 'PROTECT_LOCK' && target.lockKind !== 'PROTECT') return 'STATE_CONFLICT';
         await tx.wipeCredentials(target.id, now);
       }

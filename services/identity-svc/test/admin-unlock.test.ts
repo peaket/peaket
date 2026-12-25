@@ -82,7 +82,7 @@ describe('본인 해제 링크(auth-controls §3.3, AC-T5, I-T11)', () => {
     // 링크 토큰은 해시만 둔다
     expect(JSON.stringify(t.store.unlockLinks(PARTNER))).not.toContain(t.lastLinkToken()!);
     expect(await t.unlock.run({ aud: 'partner', unlockToken: t.lastLinkToken()!, code: t.code() })).toEqual({ kind: 'UNLOCKED' });
-    // 푼 시각을 locked_until에 남겨 '풀린 뒤 24시간 안' 반복 잠금(§3.2)을 센다
+    // 푼 시각을 locked_until에 남긴다
     expect(t.store.peek(PARTNER)).toMatchObject({ lockKind: 'NONE', lockedUntil: t.clock.now(), failedAttempts: 0, passwordFailureTotal: 5 });
     expect(t.store.notices(PARTNER)).toContain('UNLOCKED');
     // ③ 같은 출발지는 묶음 잠금으로 거절되고 계정은 다시 잠기지 않는다
@@ -117,8 +117,8 @@ describe('본인 해제 링크(auth-controls §3.3, AC-T5, I-T11)', () => {
     const third = t.lastLinkToken()!;
     t.clock.advance(31 * M);
     expect(await t.unlock.run({ aud: 'partner', unlockToken: third, code: t.code() })).toEqual({ kind: 'LINK_INVALID' });
-    // 본인 해제 뒤 24시간 안의 잠금은 1시간이다(§3.2)
-    expect(t.store.peek(PARTNER)!.lockedUntil! - (t.clock.now() - 31 * M)).toBe(H);
+    // 링크가 지나도 잠금은 그대로다(ADR-0571). 새 링크를 받아야 풀린다
+    expect(t.store.peek(PARTNER)).toMatchObject({ lockKind: 'TIMED', lockedUntil: null });
     // 다른 콘솔 경로로는 쓸 수 없다
     await t.resend.run({ aud: 'partner', email: EMAIL });
     await t.dispatch.run();
@@ -200,9 +200,16 @@ describe('알림 발송 고리', () => {
     expect(t.mailer.sent).toHaveLength(1);
     await t.dispatch.run();
     expect(t.mailer.sent).toHaveLength(1);
-    // 시간 잠금이 이미 끝난 뒤에 처음 보내게 되면 링크를 만들지 않는다
+    // 지금의 잠금은 시간이 지나도 그대로라 늦게라도 링크를 보낸다(ADR-0571)
+    const late = await harness();
+    await late.lockOut();
+    late.clock.advance(16 * M);
+    await late.dispatch.run();
+    expect(late.mailer.sent).toHaveLength(1);
+    // 끝나는 시각이 있던 옛 잠금이 이미 끝난 뒤에 처음 보내게 되면 링크를 만들지 않는다
     const u = await harness();
     await u.lockOut();
+    await u.store.updateLoginState(PARTNER, u.clock.now(), (cur) => ({ next: { ...cur, lockedUntil: u.clock.now() + 15 * M }, notices: [] }));
     u.clock.advance(16 * M);
     await u.dispatch.run();
     expect(u.mailer.sent).toHaveLength(0);
@@ -235,6 +242,8 @@ describe('리뷰 재현(BOT-121)', () => {
     await t.lockOut();
     await t.dispatch.run();
     const token = t.lastLinkToken()!;
+    // ADR-0571 전에 건 잠금에는 끝나는 시각이 있다
+    await t.store.updateLoginState(PARTNER, t.clock.now(), (cur) => ({ next: { ...cur, lockedUntil: t.clock.now() + 15 * M }, notices: [] }));
     t.clock.advance(20 * M);
     expect(await t.unlock.run({ aud: 'partner', unlockToken: token, code: t.code() })).toEqual({ kind: 'LINK_INVALID' });
     // 저장소의 확정 단계도 보호 잠금이면 풀지 않는다(앞의 검사와 확정 사이에 보호 잠금이 걸린 경우)

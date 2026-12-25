@@ -6,7 +6,7 @@ import { isIP } from 'node:net';
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
 import type { AdminAuthConfig } from '../domain/auth-config.js';
-import { type AccountLoginState, accountNeedsHumanCheck, activeLock, nextTimedLockMs, type NoticeKind, onPasswordFailure } from '../domain/login-rules.js';
+import { type AccountLoginState, accountNeedsHumanCheck, activeLock, type NoticeKind, onPasswordFailure, pairLockMsOf, pairLockUntilOf, secondsUntil } from '../domain/login-rules.js';
 import {
   ADMIN_LOGIN_SIGNALS,
   ADMIN_LOGIN_STORE,
@@ -42,7 +42,7 @@ const BUSY_LEASE_MS = 30_000;
 export type LoginStepOutcome =
   | { kind: 'PASSED'; loginStep: string; expiresInSeconds: number }
   | { kind: 'FAILED'; remainingAttempts: number; humanCheckRequired: boolean }
-  | { kind: 'LOCKED'; lock: 'TIMED'; retryAfterSeconds: number }
+  | { kind: 'LOCKED'; lock: 'TIMED'; retryAfterSeconds: number | null }
   | { kind: 'LOCKED'; lock: 'PROTECT' }
   | { kind: 'HUMAN_CHECK_REQUIRED' }
   | { kind: 'HUMAN_CHECK_UNAVAILABLE' }
@@ -107,7 +107,6 @@ export function sourceAddressOf(ip: string): string {
 }
 
 const NOTICE_ALERT: Partial<Record<NoticeKind, 'password_failure_notice' | 'protect_lock'>> = { PASSWORD_FAILURE_NOTICE: 'password_failure_notice', PROTECT_LOCK: 'protect_lock' };
-const secondsUntil = (until: number, now: number) => Math.max(1, Math.ceil((until - now) / 1000));
 
 /** 출발지가 든 실패 셈의 한도(1단계와 비밀번호 바꾸기가 같이 쓴다, auth-controls §3.1) */
 export const failureLimitsOf = (cfg: AdminAuthConfig): LoginFailureLimits => ({
@@ -293,8 +292,8 @@ export class LoginPasswordStep {
       ipHash,
       emailHash,
       now,
-      accountLockedUntil: accountLock?.kind === 'TIMED' ? accountLock.until : null,
-      pairLockMs: nextTimedLockMs(next, now, this.cfg),
+      accountLockedUntil: pairLockUntilOf(next, now, this.cfg),
+      pairLockMs: pairLockMsOf(next, now, this.cfg),
       limits,
     });
     await signalPasswordFailure(this.signals, this.store, { accountId: account && !asGhost ? account.id : null, aud, notices, rec, now });

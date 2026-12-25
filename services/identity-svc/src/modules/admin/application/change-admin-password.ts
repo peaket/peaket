@@ -4,7 +4,7 @@
 import { Inject, Injectable, Optional } from '@nestjs/common';
 import { CLOCK, type Clock, PASSWORD_CHANGE_SCOPE, PLATFORM_LOGGER, type PlatformLogger } from '@peaket/platform';
 import type { AdminAuthConfig } from '../domain/auth-config.js';
-import { activeLock, nextTimedLockMs, onPasswordFailure } from '../domain/login-rules.js';
+import { activeLock, onPasswordFailure, pairLockMsOf, pairLockUntilOf, secondsUntil } from '../domain/login-rules.js';
 import {
   ADMIN_LOGIN_SIGNALS,
   ADMIN_PASSWORDS,
@@ -27,7 +27,6 @@ import { emailKeyOf, failureLimitsOf, shortHash, signalPasswordFailure, sourceAd
 import { ADMIN_AUTH_CONFIG, SetAdminPassword } from './set-admin-password.js';
 
 const BUSY_LEASE_MS = 30_000;
-const secondsUntil = (until: number, now: number) => Math.max(1, Math.ceil((until - now) / 1000));
 
 type FailCtx = { aud: AdminAud; accountId: string; email: string; pair: string; ipHash: string };
 
@@ -35,7 +34,7 @@ export type ChangePasswordOutcome =
   | { kind: 'CHANGED'; accessToken?: string; absoluteExpiresAt?: number }
   | { kind: 'CURRENT_INVALID' }
   | { kind: 'REJECTED'; reason: AdminPasswordRejection }
-  | { kind: 'LOCKED'; retryAfterSeconds: number }
+  | { kind: 'LOCKED'; retryAfterSeconds: number | null }
   | { kind: 'PROTECTED' }
   | { kind: 'NOT_FOUND' }
   /** 그 세션이 없거나 끝났거나 만료됐다(가드의 역할 캐시 안에서 끝난 경우, 받는 층이 401) */
@@ -134,8 +133,8 @@ export class ChangeAdminPassword {
       ipHash: c.ipHash,
       emailHash: shortHash(emailKeyOf(c.email)),
       now,
-      accountLockedUntil: lock?.kind === 'TIMED' ? lock.until : null,
-      pairLockMs: nextTimedLockMs(box.d.next, now, this.cfg),
+      accountLockedUntil: pairLockUntilOf(box.d.next, now, this.cfg),
+      pairLockMs: pairLockMsOf(box.d.next, now, this.cfg),
       limits: failureLimitsOf(this.cfg),
     });
     await signalPasswordFailure(this.signals, this.store, { accountId: c.accountId, aud: c.aud, notices: box.d.notices, rec, now });

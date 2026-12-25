@@ -8,6 +8,8 @@
 import { useRouter } from 'next/navigation';
 import { useRef, useState, type FormEvent } from 'react';
 import { createPartnerLoginSession } from '@/shared/api/partner-live';
+import { lockNeedsLink } from '@/shared/lib/account-lock';
+import { browserDeviceId } from '@/shared/lib/device-id';
 import { markSessionTouched } from '@/shared/lib/session-clock';
 import { PasswordInput } from '@/shared/ui/PasswordInput';
 import { resendUnlockLink } from '../api/unlock';
@@ -105,7 +107,8 @@ export function LoginLive({ next }: { next?: string | null }) {
     setFailure(null);
     setLocalError(null);
     try {
-      const result = await submitPassword(transport, { email: emailValue, password: passwordValue, ...(humanCheckToken === null ? {} : { humanCheckToken }) });
+      const deviceId = browserDeviceId();
+      const result = await submitPassword(transport, { email: emailValue, password: passwordValue, ...(deviceId === undefined ? {} : { deviceId }), ...(humanCheckToken === null ? {} : { humanCheckToken }) });
       if (result.kind !== 'failed') setHumanCheck(null);
       if (result.kind === 'totp') {
         setLoginStep(result.loginStep);
@@ -405,7 +408,7 @@ export function LoginLive({ next }: { next?: string | null }) {
 
 type Resend = { kind: 'idle' } | { kind: 'sending' } | { kind: 'sent' } | { kind: 'failed'; text: string };
 
-/** 시간 잠금·보호 잠금(423 admin-account-locked). 보호 잠금은 원인을 알리지 않고 재초대만 안내하며, 해제 링크를 다시 보내지 않는다 */
+/** 로그인 실패 잠금·보호 잠금(423 admin-account-locked). 보호 잠금은 원인을 알리지 않고 재초대만 안내하며, 해제 링크를 다시 보내지 않는다 */
 function LockedBlock({ failure, email, onReset }: { failure: Extract<LoginFailure, { kind: 'locked' }>; email: string; onReset: () => void }) {
   const protect = failure.lock === 'PROTECT';
   return (
@@ -416,7 +419,7 @@ function LockedBlock({ failure, email, onReset }: { failure: Extract<LoginFailur
         title={lockedTitleOf(failure)}
         body={lockedBodyOf(failure)}
       />
-      {protect ? null : <ResendUnlockLink email={email} />}
+      {lockNeedsLink(failure) ? <ResendUnlockLink email={email} /> : null}
       <button className="btn btn-outline btn-lg btn-block" type="button" onClick={onReset}>
         로그인 화면으로 돌아가기
       </button>

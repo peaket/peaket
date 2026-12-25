@@ -38,7 +38,8 @@ const MESSAGE = {
   failed: '이메일 또는 비밀번호가 맞지 않습니다. 다시 확인해 주세요',
   codeInvalid: '인증 앱 코드가 맞지 않습니다. 다시 확인해 주세요',
   stepInvalid: '로그인이 만료되었습니다. 이메일과 비밀번호부터 다시 입력해 주세요',
-  lockedTimed: '로그인 실패가 반복되어 계정이 잠겼습니다. 업무 이메일로 보낸 링크에서 인증 앱 코드를 넣으면 바로 풀 수 있습니다',
+  lockedTimed: '로그인 실패가 반복되어 계정이 잠겼습니다. 업무 이메일로 보낸 링크에서 인증 앱 코드를 넣어야 풀립니다',
+  lockedHere: '로그인 실패가 반복되어 이 브라우저가 잠시 막혔습니다. 바로 로그인하려면 다른 브라우저나 다른 기기를 쓰세요.',
   lockedProtect: '보안을 위해 계정을 잠갔습니다. 운영자에게 재초대를 요청하세요',
   busy: '지금은 다른 로그인 시도가 처리 중입니다. 잠시 뒤 다시 시도해 주세요',
   unavailable: '지금은 로그인할 수 없습니다. 잠시 뒤 다시 시도해 주세요',
@@ -105,7 +106,7 @@ function failureOf(e: unknown, phase: Phase): LoginFailure {
     const lock = ext.lock === 'PROTECT' ? 'PROTECT' : 'TIMED';
     return lock === 'PROTECT'
       ? fail('보호 잠금', MESSAGE.lockedProtect, status, type, { ...extras, lock })
-      : fail('반복 실패·시간 잠금', MESSAGE.lockedTimed, status, type, { ...extras, lock });
+      : fail('반복 실패·시간 잠금', extras.retryAfterSeconds === undefined ? MESSAGE.lockedTimed : MESSAGE.lockedHere, status, type, { ...extras, lock });
   }
   if (status === 428) return fail(current, MESSAGE.humanCheck, status, type, extras);
   if (status === 429) {
@@ -124,10 +125,10 @@ async function ops() {
 const isLoginStep = (v: unknown): v is string => typeof v === 'string' && /^[A-Za-z0-9_-]{43}$/.test(v);
 
 /** 1단계: 이메일·비밀번호. 맞으면 loginStep을 받아 TOTP 단계로 간다 */
-export async function submitPassword(input: { email: string; password: string }): Promise<PasswordResult> {
+export async function submitPassword(input: { email: string; password: string; deviceId?: string }): Promise<PasswordResult> {
   try {
     const { createOpsAuthSession } = await ops();
-    const r = await createOpsAuthSession({ email: input.email.trim(), password: input.password });
+    const r = await createOpsAuthSession({ email: input.email.trim(), password: input.password, ...(input.deviceId === undefined ? {} : { deviceId: input.deviceId }) });
     const d = (typeof r.data === 'object' && r.data !== null ? r.data : {}) as { next?: unknown; loginStep?: unknown; expiresInSeconds?: unknown };
     if (d.next === 'TOTP' && isLoginStep(d.loginStep)) {
       return { kind: 'totp', loginStep: d.loginStep, expiresInSeconds: typeof d.expiresInSeconds === 'number' ? d.expiresInSeconds : 0 };

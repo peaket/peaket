@@ -66,7 +66,7 @@ export class AdminPasswordChangeController {
       case 'REJECTED':
         throw new ProblemError({ type: 'password-rejected', status: 422, title: '쓸 수 없는 비밀번호입니다', detail: REJECTION_TEXT[o.reason], normalBranch: true, extensions: { reason: o.reason, advice: PASSWORD_ADVICE } });
       case 'LOCKED':
-        throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, retryAfterSeconds: o.retryAfterSeconds, extensions: { lock: 'TIMED', retryAfterSeconds: o.retryAfterSeconds } });
+        throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }), extensions: { lock: 'TIMED', ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }) } });
       case 'PROTECTED':
         throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, extensions: { lock: 'PROTECT' } });
       case 'NOT_FOUND':

@@ -8,6 +8,7 @@ import { useNavigate, useSearchParams } from 'react-router';
 import { useHostStore } from '@/features/preview-host';
 import { ensureConsoleApi } from '@/shared/api';
 import { endOpsSession } from '@/shared/api/session';
+import { browserDeviceId } from '@/shared/lib/device-id';
 import { useLayout } from '@/shared/lib/layout';
 import { useDocumentTitle } from '@/shared/lib/title';
 import { completeLogin, LOGIN_MESSAGES, submitPassword, type LoginFailure } from '../model/login';
@@ -180,7 +181,7 @@ export function ConnectedLogin() {
     setBusy(true);
     setError(null);
     try {
-      const r = await submitPassword({ email, password });
+      const r = await submitPassword({ email, password, deviceId: browserDeviceId() });
       if (r.kind === 'fail') {
         handleFailure(r);
         return;
@@ -228,12 +229,16 @@ export function ConnectedLogin() {
   };
 
   if (stage === 'locked') {
-    const wait = retryAfter !== null && retryAfter > 0 ? (retryAfter >= 60 ? `약 ${Math.ceil(retryAfter / 60)}분 뒤에` : `${retryAfter}초 뒤에`) : '잠시 뒤에';
+    // 남은 시간이 있으면 이 브라우저만 막힌 것이라 해제 링크로 풀리지 않는다. 없으면 계정이 잠긴 것이다(ADR-0571)
+    const here = retryAfter !== null && retryAfter > 0;
+    const wait = here ? ` ${retryAfter >= 60 ? `약 ${Math.ceil(retryAfter / 60)}분` : `${retryAfter}초`} 뒤에 다시 시도할 수 있습니다.` : '';
     return (
-      <StateCard tone="danger" title="계정이 잠겼습니다" message={`${error ?? LOGIN_MESSAGES.lockedTimed} ${wait} 다시 시도할 수 있습니다.`}>
-        <button className="btn btn-outline btn-lg btn-block" type="button" aria-disabled={busy ? 'true' : undefined} onClick={() => void resendUnlock()}>
-          해제 링크 다시 받기
-        </button>
+      <StateCard tone="danger" title={here ? '잠시 뒤 다시 로그인하세요' : '계정이 잠겼습니다'} message={`${error ?? LOGIN_MESSAGES.lockedTimed}${wait}`}>
+        {here ? null : (
+          <button className="btn btn-outline btn-lg btn-block" type="button" aria-disabled={busy ? 'true' : undefined} onClick={() => void resendUnlock()}>
+            해제 링크 다시 받기
+          </button>
+        )}
         {unlockNote ? <p className="t-sm" role="status">{unlockNote}</p> : null}
         <button className="btn btn-secondary btn-lg btn-block" type="button" onClick={restart}>다른 계정으로 로그인</button>
       </StateCard>

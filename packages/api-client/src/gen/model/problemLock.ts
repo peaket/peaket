@@ -11,7 +11,7 @@
  */
 
 /**
- * 관리 계정 로그인 423 admin-account-locked에만. TIMED는 시간 잠금이나 출발지 묶음 잠금(Retry-After와 retryAfterSeconds를 함께 준다), PROTECT는 보호 잠금(원인은 싣지 않는다, auth-controls §3.2, 추천 적용 2026-11-05)
+ * 관리 계정 로그인 423 admin-account-locked에만. TIMED는 로그인 실패로 걸린 잠금이다. retryAfterSeconds가 없으면 계정 잠금(본인이 해제 링크로 풀 때까지, ADR-0571), 있으면 그 출발지만 막힌 묶음 잠금(Retry-After도 준다)이다. PROTECT는 보호 잠금(원인은 싣지 않는다, auth-controls §3.2, 추천 적용 2026-11-05)
  */
 export type ProblemLock = typeof ProblemLock[keyof typeof ProblemLock];
 

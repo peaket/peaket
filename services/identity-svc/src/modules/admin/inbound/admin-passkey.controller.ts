@@ -85,9 +85,9 @@ const unavailable = (e: unknown): never => {
   }
   throw e;
 };
-const locked = (o: { lock: 'TIMED'; retryAfterSeconds: number } | { lock: 'PROTECT' }): never => {
+const locked = (o: { lock: 'TIMED'; retryAfterSeconds: number | null } | { lock: 'PROTECT' }): never => {
   if (o.lock === 'PROTECT') throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, extensions: { lock: 'PROTECT' } });
-  throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, retryAfterSeconds: o.retryAfterSeconds, extensions: { lock: 'TIMED', retryAfterSeconds: o.retryAfterSeconds } });
+  throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }), extensions: { lock: 'TIMED', ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }) } });
 };
 /** 가드의 신원 401과 같다(RFC 9110 §15.5.2): 그 사이 끝난 세션 */
 const sessionInvalid = (reply: FastifyReply): never => {

@@ -8,7 +8,7 @@ import { createHash, randomBytes } from 'node:crypto';
 import { Inject, Injectable } from '@nestjs/common';
 import { CLOCK, type Clock } from '@peaket/platform';
 import type { AdminAuthConfig } from '../domain/auth-config.js';
-import { activeLock, nextTimedLockMs, onPasswordFailure, onSecondFactorFailure, remainingBeforeLock } from '../domain/login-rules.js';
+import { activeLock, onPasswordFailure, onSecondFactorFailure, pairLockMsOf, pairLockUntilOf, remainingBeforeLock, secondsUntil } from '../domain/login-rules.js';
 import { ADMIN_REAUTH_TTL_MS, REAUTH_ACTS_OF_AUD, type ReauthAct, type ReauthFactor, type RelyingParties, signCountAccepted, WEBAUTHN_CHALLENGE_BYTES, WEBAUTHN_CHALLENGE_TTL_MS } from '../domain/passkey.js';
 import {
   ADMIN_LOGIN_SIGNALS,
@@ -44,11 +44,10 @@ import { recordLegalAccess } from '../../session/legal-access-log.js';
 
 /** 같은 계정의 재인증을 한 번에 하나만 하게 잡는 임대 시간. 처리가 끝나면 바로 놓는다(끊긴 경우만 기다린다) */
 const BUSY_LEASE_MS = 30_000;
-const secondsUntil = (until: number, now: number) => Math.max(1, Math.ceil((until - now) / 1000));
 /** 챌린지·등록 ID는 원문 대신 이 해시로 저장소 키를 만든다 */
 export const handleHashOf = (handle: string) => createHash('sha256').update(handle, 'utf8').digest('hex');
 
-type Locked = { kind: 'LOCKED'; lock: 'TIMED'; retryAfterSeconds: number } | { kind: 'LOCKED'; lock: 'PROTECT' };
+type Locked = { kind: 'LOCKED'; lock: 'TIMED'; retryAfterSeconds: number | null } | { kind: 'LOCKED'; lock: 'PROTECT' };
 export type ReauthDone = { kind: 'DONE'; reauthToken: string; factors: ReauthFactor[]; expiresInSeconds: number };
 export type ReauthStartOutcome =
   | ReauthDone
@@ -226,8 +225,8 @@ export class ReauthenticateAdmin {
       ipHash: c.ipHash,
       emailHash: shortHash(emailKeyOf(c.email)),
       now,
-      accountLockedUntil: lock?.kind === 'TIMED' ? lock.until : null,
-      pairLockMs: nextTimedLockMs(box.d.next, now, this.cfg),
+      accountLockedUntil: pairLockUntilOf(box.d.next, now, this.cfg),
+      pairLockMs: pairLockMsOf(box.d.next, now, this.cfg),
       limits: failureLimitsOf(this.cfg),
     });
     await signalPasswordFailure(this.signals, this.store, { accountId: c.accountId, aud: c.aud, notices: box.d.notices, rec, now });
@@ -255,8 +254,8 @@ export class ReauthenticateAdmin {
       ipHash: c.ipHash,
       emailHash: shortHash(emailKeyOf(c.email)),
       now,
-      accountLockedUntil: lock?.kind === 'TIMED' ? lock.until : null,
-      pairLockMs: nextTimedLockMs(box.d.next, now, this.cfg),
+      accountLockedUntil: pairLockUntilOf(box.d.next, now, this.cfg),
+      pairLockMs: pairLockMsOf(box.d.next, now, this.cfg),
       limits: failureLimitsOf(this.cfg),
     });
     this.signals.failure(c.aud, 'second_factor');

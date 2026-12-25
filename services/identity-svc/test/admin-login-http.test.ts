@@ -17,6 +17,7 @@ import { TurnstileHumanCheck } from '../src/modules/admin/adapters/turnstile-hum
 import { loadPolicyLists } from '../src/modules/admin/adapters/word-list-files.js';
 import { DEFAULT_ADMIN_AUTH_CONFIG } from '../src/modules/admin/domain/auth-config.js';
 import { BeginTotpEnrollment, ConfirmTotpEnrollment } from '../src/modules/admin/application/totp-enrollment.js';
+import { onSelfUnlock } from '../src/modules/admin/domain/login-rules.js';
 import { ADMIN_LOGIN_STORE } from '../src/modules/admin/domain/ports.js';
 import { base32Decode, totpAt } from '../src/modules/admin/domain/totp.js';
 import { JoseTokenSigner, TokenKeyRing } from '../src/modules/session/index.js';
@@ -107,8 +108,9 @@ describe('REST 꼴(openapi AdminLoginPasswordStep·AdminLoginStep)', () => {
     await post('/v1/partner/auth/sessions', { email: 'minji.kim@haeoreum.example', password: 'nope-4', humanCheckToken: 'ok' }, ip);
     const r5 = await post('/v1/partner/auth/sessions', { email: 'minji.kim@haeoreum.example', password: 'nope-5', humanCheckToken: 'ok' }, ip);
     expect(r5.statusCode).toBe(423);
-    expect(r5.headers['retry-after']).toBe('900');
-    expect(JSON.parse(r5.payload)).toMatchObject({ type: 'https://peaket.example/problems/admin-account-locked', lock: 'TIMED', retryAfterSeconds: 900 });
+    expect(JSON.parse(r5.payload)).toMatchObject({ type: 'https://peaket.example/problems/admin-account-locked', lock: 'TIMED' });
+    expect(JSON.parse(r5.payload)).not.toHaveProperty('retryAfterSeconds');
+    expect(r5.headers['retry-after']).toBeUndefined();
     // 없는 이메일도 같은 꼴이다
     const g = await post('/v1/partner/auth/sessions', { email: 'nobody@haeoreum.example', password: 'nope' }, '198.51.100.22');
     expect(g.statusCode).toBe(401);
@@ -261,7 +263,9 @@ describe('로그인 2단계 REST(openapi AdminLoginSecondStep·AdminLoginDone, B
   const cookieMap = (sc: string | string[] | undefined) => Object.fromEntries((Array.isArray(sc) ? sc : sc ? [sc] : []).map((c) => [c.split('=')[0]!, c]));
 
   test('I-T10_2단계가맞으면200next DONE과파트너쿠키둘(Domain·Path·Max-Age·Strict)이고본문에토큰이없다 [ASVS v5.0.0-3.3.1] [ASVS v5.0.0-3.3.2] [ASVS v5.0.0-3.3.4]', async () => {
+    // 앞 시험이 잠근 계정은 시간이 지나도 풀리지 않는다(ADR-0571). 본인이 푼 것으로 하고 출발지 묶음 잠금만 시간으로 넘긴다
     clock.advance(16 * 60_000);
+    await svc.app.get<MemoryAdminAccountStore>(ADMIN_LOGIN_STORE).updateLoginState(PARTNER, clock.now(), (cur) => ({ next: onSelfUnlock(cur, clock.now()), notices: [] }));
     const r1 = await post('/v1/partner/auth/sessions', { email: 'minji.kim@haeoreum.example', password: PW, humanCheckToken: 'ok' }, '198.51.100.140');
     expect(r1.statusCode).toBe(200);
     const { loginStep } = JSON.parse(r1.payload) as { loginStep: string };

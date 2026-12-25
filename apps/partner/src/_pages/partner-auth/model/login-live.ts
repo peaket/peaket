@@ -185,7 +185,7 @@ function resultOf(r: PartnerLoginResponse): LoginSubmitResult {
 /** 1단계 제출(이메일·비밀번호) → TOTP 단계 또는 실패 */
 export async function submitPassword(
   transport: LoginTransport,
-  input: { email: string; password: string; humanCheckToken?: string },
+  input: { email: string; password: string; deviceId?: string; humanCheckToken?: string },
   signal?: AbortSignal,
 ): Promise<LoginSubmitResult> {
   try {

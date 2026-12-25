@@ -67,7 +67,7 @@ function respond(o: LoginStepOutcome, reply: FastifyReply): object {
       throw new ProblemError({ type: 'admin-login-failed', status: 401, title: '이메일이나 비밀번호가 맞지 않습니다', normalBranch: true, extensions: { remainingAttempts: o.remainingAttempts, humanCheckRequired: o.humanCheckRequired } });
     case 'LOCKED':
       if (o.lock === 'PROTECT') throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, extensions: { lock: 'PROTECT' } });
-      throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, retryAfterSeconds: o.retryAfterSeconds, extensions: { lock: 'TIMED', retryAfterSeconds: o.retryAfterSeconds } });
+      throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }), extensions: { lock: 'TIMED', ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }) } });
     case 'HUMAN_CHECK_REQUIRED':
       throw new ProblemError({ type: 'human-check-required', status: 428, title: '사람 확인을 마친 뒤 다시 시도해 주세요', normalBranch: true });
     case 'BUSY':
@@ -85,7 +85,7 @@ function respondSecond(o: Exclude<SecondStepOutcome, { kind: 'DONE' }>): never {
       throw new ProblemError({ type: 'admin-login-code-invalid', status: 401, title: '인증 앱 코드가 맞지 않습니다', normalBranch: true, extensions: { remainingAttempts: o.remainingAttempts } });
     case 'LOCKED':
       if (o.lock === 'PROTECT') throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, extensions: { lock: 'PROTECT' } });
-      throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, retryAfterSeconds: o.retryAfterSeconds, extensions: { lock: 'TIMED', retryAfterSeconds: o.retryAfterSeconds } });
+      throw new ProblemError({ type: 'admin-account-locked', status: 423, title: '계정이 잠겼습니다', normalBranch: true, ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }), extensions: { lock: 'TIMED', ...(o.retryAfterSeconds === null ? {} : { retryAfterSeconds: o.retryAfterSeconds }) } });
     case 'BUSY':
       throw new ProblemError({ type: 'admin-login-busy', status: 429, title: '잠시 뒤 다시 시도해 주세요', normalBranch: true, retryAfterSeconds: 1 });
   }

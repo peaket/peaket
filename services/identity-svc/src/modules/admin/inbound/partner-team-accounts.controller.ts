@@ -40,7 +40,7 @@ export class PartnerTeamAccountsController {
         emailMasked: a.emailMasked,
         role: a.role,
         status: a.status,
-        locked: a.lockKind !== 'NONE' && (a.lockKind === 'PROTECT' || a.lockedUntil !== null),
+        locked: a.lockKind !== 'NONE',
         ...(a.lastLoginAt !== null ? { lastLoginAt: new Date(a.lastLoginAt).toISOString() } : {}),
       })),
       nextCursor: page.nextOffset === null ? null : Buffer.from(`o${page.nextOffset}`).toString('base64url'),

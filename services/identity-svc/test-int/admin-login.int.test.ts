@@ -10,6 +10,7 @@ import { Pbkdf2AdminPasswords } from '../src/modules/admin/adapters/pbkdf2-admin
 import { loginKeys, RedisLoginCounters } from '../src/modules/admin/adapters/redis-login-counters.js';
 import { emailKeyOf, LoginPasswordStep, pairRefOf, shortHash } from '../src/modules/admin/application/login-password-step.js';
 import { RecordAdminLoginSuccess } from '../src/modules/admin/application/record-login-success.js';
+import { onSelfUnlock } from '../src/modules/admin/domain/login-rules.js';
 import { DEFAULT_ADMIN_AUTH_CONFIG } from '../src/modules/admin/domain/auth-config.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { startValkey, type ValkeyContainer } from './valkey.js';
@@ -54,18 +55,18 @@ function stepWith(store: DrizzleAdminAccountStore) {
   return { step, counters, success: new RecordAdminLoginSuccess(store, counters, clock) };
 }
 
-test('PostgreSQL·Valkey에서_한출발지5회실패는계정시간잠금과같은끝시각의묶음잠금이고_알림행과잠금칸이남으며_성공처리가셈을지운다 [ASVS v5.0.0-6.3.1]', async () => {
+test('PostgreSQL·Valkey에서_한출발지5회실패는끝이없는계정잠금과15분묶음잠금이고_알림행과잠금칸이남으며_성공처리가셈을지운다 [ASVS v5.0.0-6.3.1]', async () => {
   const id = '0190f3a1-7c2e-7a00-8000-0000000003a1';
   const store = await account(id, 'ops.int@peaket.example');
   const { step, counters, success } = stepWith(store);
   const run = (password: string, token?: string) => step.run({ aud: 'ops', email: 'OPS.int@peaket.example ', password, ip: '203.0.113.60', deviceId: 'dev-i', ...(token ? { humanCheckToken: token } : {}) });
   for (let i = 0; i < 4; i++) await run(`wrong-${i}`, 'ok');
-  expect(await run('wrong-4', 'ok')).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: 900 });
+  expect(await run('wrong-4', 'ok')).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: null });
   const [row] = await q<{ lock_kind: string; locked_until: Date; failed_attempts: number; password_failure_total: number; recent_lock_at: string[]; lock_reason: string }>(
     'select lock_kind, locked_until, failed_attempts, password_failure_total, recent_lock_at, lock_reason from admin_account where id = $1',
     [id],
   );
-  expect(row).toMatchObject({ lock_kind: 'TIMED', locked_until: new Date(clock.now() + 15 * M), failed_attempts: 0, password_failure_total: 5, lock_reason: 'FAILED_ATTEMPTS' });
+  expect(row).toMatchObject({ lock_kind: 'TIMED', locked_until: null, failed_attempts: 0, password_failure_total: 5, lock_reason: 'FAILED_ATTEMPTS' });
   expect(row!.recent_lock_at).toHaveLength(1);
   expect(await q('select kind from admin_security_notice where admin_account_id = $1', [id])).toEqual([{ kind: 'TIMED_LOCK' }]);
   // 묶음 키: 끝 시각을 정수 글로 둔다(Lua의 1.7e+12 꼴이 아니다)
@@ -73,8 +74,10 @@ test('PostgreSQL·Valkey에서_한출발지5회실패는계정시간잠금과같
   const raw = (await redis.command(['HGET', loginKeys.pair(id, pair), 'until'], { key: loginKeys.pair(id, pair) })) as string;
   expect(String(raw)).toBe(String(clock.now() + 15 * M));
   expect((await counters.peek({ subject: id, pair, ipHash: shortHash('203.0.113.60'), now: clock.now() })).pairLockedUntil).toBe(clock.now() + 15 * M);
-  // 15분 뒤 맞는 비밀번호로 1단계를 통과하면 로그인 단계 행(해시만)이 생긴다
+  // 시간이 지나도 계정 잠금은 그대로다(ADR-0571). 본인이 푼 뒤 맞는 비밀번호로 1단계를 통과하면 로그인 단계 행(해시만)이 생긴다
   clock.advance(15 * M);
+  expect(await run(PW, 'ok')).toEqual({ kind: 'LOCKED', lock: 'TIMED', retryAfterSeconds: null });
+  await store.updateLoginState(id, clock.now(), (cur) => ({ next: onSelfUnlock(cur, clock.now()), notices: [] }));
   const r = await run(PW, 'ok');
   if (r.kind !== 'PASSED') throw new Error(`통과해야 한다: ${r.kind}`);
   const steps = await q<{ token_hash: Buffer; aud: string; pair_ref: string; expires_at: Date }>('select token_hash, aud, pair_ref, expires_at from admin_login_step where admin_account_id = $1', [id]);

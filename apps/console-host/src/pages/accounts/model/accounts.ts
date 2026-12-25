@@ -257,7 +257,7 @@ export function lockLabel(lockKind: LockKind): string {
     case 'NONE':
       return '잠금 없음';
     case 'TIMED':
-      return '시간 잠금';
+      return '로그인 실패 잠금';
     case 'PROTECT':
       return '보호 잠금';
   }
@@ -273,9 +273,10 @@ const LOCK_REASON_LABELS: Record<LockReason, string> = {
 export function lockText(a: Pick<AccountRow, 'lockKind' | 'lockReason' | 'lockedUntil'>): string {
   if (a.lockKind === 'NONE') return '잠금 없음';
   if (a.lockKind === 'PROTECT') return '보호 잠금 · 재초대로만 풀립니다';
-  const until = a.lockedUntil ? ` · ${formatKstDateTime(a.lockedUntil)}에 풀림` : '';
+  // 풀리는 시각은 ADR-0571 전에 건 잠금에만 있다
+  const until = a.lockedUntil ? ` · ${formatKstDateTime(a.lockedUntil)}에 풀림` : ' · 본인이 메일 링크와 인증 앱 코드로 풉니다';
   const why = a.lockReason ? ` · ${LOCK_REASON_LABELS[a.lockReason]}` : '';
-  return `시간 잠금${why}${until}`;
+  return `로그인 실패 잠금${why}${until}`;
 }
 
 export const designationLabel = (d: Designation): string => DESIGNATION_LABELS[d];

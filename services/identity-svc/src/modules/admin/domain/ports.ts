@@ -133,7 +133,7 @@ export interface LoginFailureRecorded {
 }
 export interface LoginCounters {
   peek(i: { subject: string; pair: string; ipHash: string; now: number }): Promise<LoginCountersPeek>;
-  /** 실패 하나를 센다. 계정이 이번에 시간 잠금이면 accountLockedUntil, 묶음만 잠그게 되면 pairLockMs 길이로 묶음 잠금 */
+  /** 실패 하나를 센다. 계정이 이번에 잠겼으면 accountLockedUntil(묶음 잠금의 끝), 묶음만 잠그게 되면 pairLockMs 길이로 묶음 잠금 */
   recordFailure(i: { subject: string; pair: string; ipHash: string; emailHash: string; now: number; accountLockedUntil: number | null; pairLockMs: number; limits: LoginFailureLimits }): Promise<LoginFailureRecorded>;
   clearPair(subject: string, pair: string): Promise<void>;
   /** 해제 링크 다시 받기: 이메일 해시마다 창 안의 횟수를 세고(없는 이메일도), 한도 안이면 하나 더한다 */
@@ -409,7 +409,7 @@ export interface ManagedAccount {
 }
 /** 트랜잭션 안에서 읽은 계정(지정·패스키 수는 싣지 않는다: 지정은 designationsFor로 따로 읽는다, 재검토 2026-11-05) */
 export type LockedAccount = Omit<ManagedAccount, 'designations' | 'passkeyCount'>;
-export type AdminAccountRequestKind = 'INVITE' | 'CHANGE_ROLE' | 'REINVITE' | 'REMOVE' | 'DESIGNATE' | 'REVOKE_DESIGNATION' | 'TERMINATE_SESSIONS';
+export type AdminAccountRequestKind = 'INVITE' | 'CHANGE_ROLE' | 'REINVITE' | 'REMOVE' | 'DESIGNATE' | 'REVOKE_DESIGNATION' | 'TERMINATE_SESSIONS' | 'UNLOCK_LINK';
 /** 관리 호출 한 번의 트랜잭션 안에서 쓰는 것 */
 export interface AdminManagementTx {
   findRequest(requestId: string): Promise<{ kind: AdminAccountRequestKind; accountId: string; result: string } | null>;

@@ -34,7 +34,12 @@ const openLogin = (t, { answer = PASSED, routes = {}, env = {}, search = '' } = 
     screen: async (load) => (await load('_pages/partner-auth/ui/LoginPage.tsx')).default({ params: Promise.resolve({}), searchParams: Promise.resolve(Object.fromEntries(new URLSearchParams(search))) }),
   });
 const sent = (s) => s.server.calls.filter((c) => `${c.method} ${c.path}` === LOGIN);
-const firstStep = (s, i = -1) => bodyOf(sent(s).at(i), 'AdminLoginPasswordStep');
+/** 1단계 본문. 브라우저 기기 식별값(deviceId, D25-8 바3)은 늘 실리므로 꼴만 보고 나머지를 돌려준다 */
+const firstStep = async (s, i = -1) => {
+  const { deviceId, ...rest } = await bodyOf(sent(s).at(i), 'AdminLoginPasswordStep');
+  assert.match(deviceId, /^[A-Za-z0-9_-]{22}$/);
+  return rest;
+};
 async function login(s, { email = EMAIL, password = PASSWORD } = {}) {
   await fill(s, '업무용 이메일', email);
   await fill(s, '비밀번호', password);
@@ -51,7 +56,7 @@ test('AS-07 ① 시간 잠금 안내의 [ 해제 링크 다시 받기 ]는 넣�
   const answer = held(accepted);
   const s = await openLogin(t, { answer: TIMED, routes: { [RESEND]: answer } });
   await login(s, { email: ` ${EMAIL} ` });
-  await says(s, '계정이 15분 동안 잠겼습니다');
+  await says(s, '계정이 잠겼습니다');
   assert.ok(!s.shownText().includes(SENT_WORDS));
   const resend = button(s, RESEND_BUTTON);
   await Promise.all([s.click(resend), s.click(resend)]);
@@ -63,6 +68,13 @@ test('AS-07 ① 시간 잠금 안내의 [ 해제 링크 다시 받기 ]는 넣�
   assert.equal(calls.length, 1);
   assert.deepEqual(await bodyOf(calls[0], 'AdminUnlockLinkCreate'), { email: EMAIL });
   leavesNoTrace(s, [EMAIL, PASSWORD]);
+});
+
+test('AS-07 ⑪ 남은 시간이 있는 잠금은 이 브라우저만 막힌 것이라 해제 링크 버튼이 없고 다른 브라우저를 안내한다(ADR-0571)', async (t) => {
+  const s = await openLogin(t, { answer: status(423, 'admin-account-locked', { 'retry-after': '900' }, { lock: 'TIMED', retryAfterSeconds: 900 }) });
+  await login(s);
+  await says(s, '이 브라우저에서는 15분 뒤에 다시 로그인할 수 있습니다');
+  assert.equal(buttons(s, RESEND_BUTTON).length, 0);
 });
 
 test('AS-07 ② 2단계에서 잠겨도 같은 버튼이 있고 1단계에 넣은 이메일로 부른다', async (t) => {
@@ -376,7 +388,7 @@ test('AS-09 ⑩ 사람 확인 뒤 계정이 잠기면 창을 거둔다', async (
   s.server.routes[LOGIN] = TIMED;
   await widget.tell('callback', 'token-last');
   await login(s);
-  await says(s, '계정이 15분 동안 잠겼습니다');
+  await says(s, '계정이 잠겼습니다');
   assert.equal(widget.live().length, 0);
 });
 

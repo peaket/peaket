@@ -136,7 +136,13 @@ test('SCR-028 ③ 401·423·429는 보드 상태(로그인·TOTP 단계·시간 
   assert.equal(timed.state, '반복 실패·시간 잠금');
   assert.equal(timed.lock, 'TIMED');
   assert.equal(timed.retryAfterSeconds, 900);
-  assert.match(timed.message, /잠겼습니다/);
+  assert.match(timed.message, /이 브라우저/);
+
+  // 남은 시간이 없으면 계정 잠금이다(ADR-0571). 링크로 풀라고 안내한다
+  api.on('POST', SESSIONS, () => problem(423, 'admin-account-locked', { lock: 'TIMED' }));
+  const account = await submitPassword({ email: EMAIL, password: 'nope' });
+  assert.equal(account.retryAfterSeconds, undefined);
+  assert.match(account.message, /계정이 잠겼습니다.*넣어야 풀립니다/);
 
   api.on('POST', SESSIONS, () => problem(423, 'admin-account-locked', { lock: 'PROTECT' }));
   const protect = await submitPassword({ email: EMAIL, password: 'nope' });
