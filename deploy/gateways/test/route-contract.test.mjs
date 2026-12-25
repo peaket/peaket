@@ -19,8 +19,8 @@ const DIR = resolve(HERE, '..');
 const REPO = resolve(DIR, '..', '..');
 
 // ---- 정본 값 ----
-const GATEWAYS = ['gw-queue', 'gw-fan', 'gw-partner', 'gw-ops', 'gw-scanner'];
-const API_HOST = { 'gw-queue': 'queue.peaket.example', 'gw-fan': 'api.peaket.example', 'gw-partner': 'partner-api.peaket.example', 'gw-ops': 'ops-api.peaket.example', 'gw-scanner': 'scanner-api.peaket.example' };
+const GATEWAYS = ['gw-queue', 'gw-fan', 'gw-partner', 'gw-ops', 'gw-scanner', 'gw-staff'];
+const API_HOST = { 'gw-queue': 'queue.peaket.example', 'gw-fan': 'api.peaket.example', 'gw-partner': 'partner-api.peaket.example', 'gw-ops': 'ops-api.peaket.example', 'gw-scanner': 'scanner-api.peaket.example', 'gw-staff': 'staff.peaket.example' };
 const GATEWAY_OF_HOST = Object.fromEntries(Object.entries(API_HOST).map(([g, h]) => [h, g]));
 /** 게이트웨이가 확인하는 액세스 토큰 방식(infra §4.1 '인증 종류 대조') */
 const ACCESS = ['fanCookie', 'staffCookie', 'partnerCookie', 'opsCookie', 'staffToken'];

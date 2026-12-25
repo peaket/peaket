@@ -83,6 +83,13 @@ spec:
               gateway.envoyproxy.io/owning-gateway-namespace: envoy-gateway-system
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+          podSelector:
+            matchLabels:
+              gateway.envoyproxy.io/owning-gateway-name: gw-staff
+              gateway.envoyproxy.io/owning-gateway-namespace: envoy-gateway-system
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: core
           podSelector:
             matchLabels:
@@ -227,6 +234,13 @@ spec:
           podSelector:
             matchLabels:
               gateway.envoyproxy.io/owning-gateway-name: gw-scanner
+              gateway.envoyproxy.io/owning-gateway-namespace: envoy-gateway-system
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+          podSelector:
+            matchLabels:
+              gateway.envoyproxy.io/owning-gateway-name: gw-staff
               gateway.envoyproxy.io/owning-gateway-namespace: envoy-gateway-system
         - namespaceSelector:
             matchLabels:
@@ -1331,6 +1345,13 @@ spec:
           podSelector:
             matchLabels:
               gateway.envoyproxy.io/owning-gateway-name: gw-fan
+              gateway.envoyproxy.io/owning-gateway-namespace: envoy-gateway-system
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: envoy-gateway-system
+          podSelector:
+            matchLabels:
+              gateway.envoyproxy.io/owning-gateway-name: gw-staff
               gateway.envoyproxy.io/owning-gateway-namespace: envoy-gateway-system
       ports:
         - protocol: TCP

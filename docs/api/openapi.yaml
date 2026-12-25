@@ -18,6 +18,8 @@ servers:
     description: "gw-partner (외부 PG 웹훅 수신 포함). CloudFront partner 배포의 대체 도메인이다(ADR-0144 결정 3). 교차 출처 응답은 Access-Control-Allow-Origin https://partner.peaket.example, Expose-Headers X-Trace-Id·ETag·Retry-After를 내고 사전 요청에 If-Match·X-Requested-With를 허용한다(guidelines §9 'CORS 응답 헤더', 기술 검토 낮음-023·030. Retry-After·X-Requested-With는 좌석맵 저장의 429·503과 좌석맵 가져오기·이미지 올리기의 사전 요청 머리 (추천 적용, 2026-11-10, 리뷰, ADR-0264 결정 35))"
   - url: https://ops-api.peaket.example
     description: "gw-ops. 경로는 CloudFront 관제(console) 배포 → 관제 원본 NLB → gw-ops다. 관제 배포 웹 ACL의 맨 앞 규칙이 시청자 IP를 허용 목록(사내망·VPN 출구 IP)으로 거르고, gw-ops가 원본 확인 헤더와 CloudFront-Viewer-Address로 허용 IP를 한 번 더 본다. VPN으로만 닿는 내부 로드 밸런서는 관리 도구(Grafana·ArgoCD·Alertmanager)용이고 이 경로가 아니다(추천 적용 2026-10-29, ADR-0144 결정 2). 교차 출처 응답은 Access-Control-Allow-Origin https://console.peaket.example, Expose-Headers X-Trace-Id·ETag를 내고 사전 요청에 If-Match를 허용한다(guidelines §9 'CORS 응답 헤더')"
+  - url: https://staff.peaket.example
+    description: "gw-staff. 현장 스태프의 휴대폰 웹(초대 수락, 스캐너 로그인 승인, 내 배정). 화면과 API가 같은 호스트다(ADR-0490, ADR-0573)"
   - url: https://scanner-api.peaket.example
     description: "gw-scanner (CloudFront 미경유). 기기 자격의 기본안은 기기 키 DPoP다(RFC 9449, 추천 적용 2026-10-28, 기술 검토 중간-057): 모든 스캐너 요청에 DPoP 헤더의 증명을 싣고, 스태프 토큰은 Authorization: DPoP로 보낸다. 기기 등록 경로(POST /v1/scanner/device-enrollments)는 기기 자격 전이라 등록 코드와 DPoP로 받는다(추천 적용 2026-10-14, ADR-0062). 브라우저 요청은 자격 증명 없이(credentials omit) 오고, 사전 요청에 Access-Control-Allow-Headers Authorization·DPoP·Content-Type을 낸다. 교차 출처 응답은 Access-Control-Expose-Headers에 Date(스캐너 시계 보정, ADR-0079 결정 3)와 WWW-Authenticate, X-Trace-Id·ETag를 더하고, 사전 요청에 If-Match도 허용한다(guidelines §9 'CORS 응답 헤더', 기술 검토 낮음-023·030). 하드웨어 키가 필요한 운영 환경의 선택지 mTLS(deviceMtls)는 클라이언트 인증서를 VerifyIfGiven으로 받고 OPTIONS를 뺀 경로에서 검증된 인증서를 요구한다(docs/features/offline-gate.md §6.1)"
 security:
@@ -31,6 +33,9 @@ x-peaket-gateways:
     - { prefix: /v1/notify-webhooks/, server: 'https://partner-api.peaket.example' }
     - { prefix: /v1/scanner/, server: 'https://scanner-api.peaket.example' }
     - { prefix: /v1/queues/, server: 'https://queue.peaket.example' }
+    - { prefix: /v1/staff, server: 'https://staff.peaket.example' }
+    - { prefix: /v1/device-approval, server: 'https://staff.peaket.example' }
+    - { prefix: /v1/identity/scanner-sessions, server: 'https://staff.peaket.example' }
     - { prefix: /v1/, server: 'https://api.peaket.example' }
 x-peaket-problem-types:
   description: "이름 붙은 오류(RFC 9457 Problem의 type)의 목록이다(guidelines §2, 추천 적용 2026-11-05, BUILD_ORDER BAS-040). type URI는 base 뒤에 이름을 붙인 것이고, 한 이름은 언제나 같은 status와 title로 낸다(title은 번역만 달라진다, RFC 9457 §3.1.3). 응답 설명에 적는 오류 이름과 서비스 코드가 내는 type은 이 목록에 있어야 한다(문서 점검 api 검사, packages/platform/test/problem-types.test.ts). 이름이 없는 오류는 type about:blank와 HTTP 상태 문구를 낸다. 화면은 이 목록에서 만든 @peaket/api-client의 표로 문구 키를 고른다(docs/frontend.md §5.12)"
@@ -5956,6 +5961,8 @@ paths:
       parameters: [{ name: q, in: query, required: true, description: "정규화한 입력. 한글 음절이 하나라도 있으면 1자부터, 로마자·숫자·낱자만이면 2자부터 [가정]", schema: { type: string, minLength: 1, maxLength: 50 } }]
       responses: { '200': { description: 자동완성 후보, content: { application/json: { schema: { $ref: '#/components/schemas/SuggestResult' } } } }, '400': { $ref: '#/components/responses/Problem', description: "query-too-short(최소 길이 미달), 50자 초과" } }
   /v1/events/{eventId}:
+    # 팬 화면과 스태프 화면이 함께 쓴다(ADR-0573)
+    x-peaket-also-hosts: ['https://staff.peaket.example']
     get:
       operationId: getEvent
       tags: [catalog]
@@ -6091,6 +6098,8 @@ paths:
       requestBody: { required: true, content: { application/x-www-form-urlencoded: { schema: { additionalProperties: false, type: object, required: [List-Unsubscribe], properties: { List-Unsubscribe: { type: string, enum: [One-Click] } } } } } }
       responses: { '200': { description: "처리함(토큰이 맞지 않아도 같은 응답)" }, '429': { $ref: '#/components/responses/TooManyRequests', description: "IP별 요청 한도 초과" } }
   /v1/identity/verifications:
+    # 팬 화면과 스태프 화면이 함께 쓴다(ADR-0573)
+    x-peaket-also-hosts: ['https://staff.peaket.example']
     post:
       operationId: createIdentityVerification
       tags: [identity]
@@ -6101,6 +6110,8 @@ paths:
       requestBody: { required: true, content: { application/json: { schema: { additionalProperties: false, type: object, required: [next], properties: { purpose: { type: string, enum: [FIRST, REVERIFY, MINOR_CONTRACT, CONTACT], default: FIRST, description: "CONTACT는 주문서의 [휴대폰 인증]이다: 본인확인과 같이 판정하고(본인확인한 계정은 같은 사람이어야 한다) VERIFIED이면 기관이 준 번호를 계정 연락처(account.phone)로 저장하고 휴대폰 번호 수집 동의를 남긴다. 기관이 번호를 주지 않으면 FAILED(ADR-0503). 목적 문구는 부르는 화면이 버튼 위 한 줄로 보인다. REVERIFY는 추가 검증(SCR-009)과, 로그인 판정이 CHALLENGE·UNKNOWN인 세션에서 재인증이 '요청만 함'인 양도 요청·환급·배상 계좌 입력(docs/features/identity.md §7 '로그인 판정의 처리', 추천 적용 2026-10-30), MINOR_CONTRACT는 미성년자 계약 취소 확인(목적 동의 뒤). 부스 대조는 POST /v1/identity/booth-reverifications로 시작한다" }, next: { type: string, pattern: '^(?!.*%(?:2[fF]%2[fF]|5[cC]))/(?!/)[^\\\u0000-\u001f\u007f]*$', maxLength: 512, description: "결과를 보인 뒤 돌아갈 같은 출처 상대 경로. docs/frontend.md §5.14.3 safeNext()와 같은 규칙이다: 512자 이하, /로 시작, //·/\\로 시작하지 않음, 제어 문자·백슬래시·%2f%2f·%5c(대소문자 무시) 없음(FE-T12). 서버도 이 규칙으로 거절한다(ASVS 3.7.2)" } } } } } }
       responses: { '201': { description: 기관 창 값(본인확인 건을 만든다), content: { application/json: { schema: { $ref: '#/components/schemas/VerificationStart' } } } }, '400': { $ref: '#/components/responses/Problem', description: "next가 같은 출처 상대 경로가 아님(next-invalid), 아직 받지 않는 목적(purpose-not-supported: MINOR_CONTRACT는 그 단계 전까지, 추천 적용 2026-11-03)" }, '409': { $ref: '#/components/responses/Problem', description: "already-verified: FIRST인데 이 계정은 이미 본인확인함" }, '503': { $ref: '#/components/responses/ServiceUnavailable', description: "provider-down: 본인확인기관을 쓸 수 없음(계약 전 운영 쪽 환경, 기관 장애). 이미 본인확인한 계정은 영향 없음(docs/features/identity.md §5·§10, 추천 적용 2026-11-03)" } }
   /v1/identity/verifications/{verificationId}/result:
+    # 팬 화면과 스태프 화면이 함께 쓴다(ADR-0573)
+    x-peaket-also-hosts: ['https://staff.peaket.example']
     post:
       operationId: createIdentityVerificationResult
       tags: [identity]

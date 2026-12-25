@@ -24,7 +24,7 @@ const SCRIPT = join(HERE, 'gateway-routes.mjs');
 const REPO = resolve(HERE, '..', '..');
 
 // ---- 정본 값(docs/infra.md §4.1 '호스트와 내부 경로', openapi servers) ----
-const GATEWAYS = ['gw-queue', 'gw-fan', 'gw-partner', 'gw-ops', 'gw-scanner'];
+const GATEWAYS = ['gw-queue', 'gw-fan', 'gw-partner', 'gw-ops', 'gw-scanner', 'gw-staff'];
 /** 게이트웨이마다 생성기가 맡는 API 호스트 */
 const API_HOST = {
   'gw-queue': 'queue.peaket.example',
@@ -32,6 +32,7 @@ const API_HOST = {
   'gw-partner': 'partner-api.peaket.example',
   'gw-ops': 'ops-api.peaket.example',
   'gw-scanner': 'scanner-api.peaket.example',
+  'gw-staff': 'staff.peaket.example',
 };
 /** 저장소 openapi 맨 위 x-peaket-gateways 규칙과 같은 차례(위에서부터 처음 맞는 것) */
 const RULES = [
@@ -40,6 +41,9 @@ const RULES = [
   { prefix: '/v1/webhooks/', server: 'https://partner-api.peaket.example' },
   { prefix: '/v1/scanner/', server: 'https://scanner-api.peaket.example' },
   { prefix: '/v1/queues/', server: 'https://queue.peaket.example' },
+  { prefix: '/v1/staff', server: 'https://staff.peaket.example' },
+  { prefix: '/v1/device-approval', server: 'https://staff.peaket.example' },
+  { prefix: '/v1/identity/scanner-sessions', server: 'https://staff.peaket.example' },
   { prefix: '/v1/', server: 'https://api.peaket.example' },
 ];
 /** 시험이 흉내 내는 메서드(TRACE는 따로 본다) */
@@ -193,23 +197,25 @@ function allowedByRoutes(routes, host, path) {
 /** 계약 경로 틀 → 정규식(틀 {이름}은 빗금 없는 한 마디, 나머지 글자는 그대로) */
 const templateRe = (p) => new RegExp(`^${p.replace(/[.*+?^$()|[\]\\]/g, '\\$&').replace(/\\?\{[^}/]+\\?\}/g, '[^/]+')}$`);
 /** 경로를 받는 서버 호스트(경로 servers가 이기고, 없으면 x-peaket-gateways의 위에서 처음 맞는 규칙) */
-function hostOf(openapi, path) {
+function hostsOfPath(openapi, path) {
   const item = openapi.paths[path];
-  const url = item.servers?.[0]?.url ?? (openapi['x-peaket-gateways']?.rules ?? []).find((r) => path.startsWith(r.prefix))?.server;
-  return url ? new URL(url).host : undefined;
+  const urls = item.servers?.map((x) => x.url) ?? [(openapi['x-peaket-gateways']?.rules ?? []).find((r) => path.startsWith(r.prefix))?.server];
+  return [...urls, ...(item['x-peaket-also-hosts'] ?? [])].filter(Boolean).map((u) => new URL(u).host);
 }
+/** 그 호스트가 받는 계약 경로인가(두 게이트웨이가 함께 받는 경로가 있다, ADR-0573) */
+const onHost = (openapi, path, host) => hostsOfPath(openapi, path).includes(host);
 const opMethods = (item) => METHODS.filter((m) => item[lc(m)]);
 /** 계약이 그 호스트·경로에서 받는 메서드(틀이 맞는 계약 경로 모두) */
 function allowedByContract(openapi, host, path) {
   const out = new Set();
-  for (const [p, item] of Object.entries(openapi.paths)) if (hostOf(openapi, p) === host && templateRe(p).test(path)) for (const m of opMethods(item)) out.add(m);
+  for (const [p, item] of Object.entries(openapi.paths)) if (onHost(openapi, p, host) && templateRe(p).test(path)) for (const m of opMethods(item)) out.add(m);
   return out;
 }
 /** 흉내 볼 경로: 계약 경로마다 틀을 채운 것, 틀이 있으면 한 마디 더 붙인 것과 빈 마디 */
 function samplePaths(openapi, host) {
   const out = new Set();
   for (const p of Object.keys(openapi.paths)) {
-    if (hostOf(openapi, p) !== host) continue;
+    if (!onHost(openapi, p, host)) continue;
     out.add(p.replace(/\{[^}]+\}/g, 'a1'));
     if (/\{[^}]+\}/.test(p)) {
       out.add(p.replace(/\{[^}]+\}/g, 'a1/zz9'));
@@ -227,7 +233,7 @@ const isServerToServer = (op) => (op?.tags ?? []).includes('webhooks') && Array.
 /** 그 호스트·경로에 브라우저가 부를 계약 작업(외부 수신이 아닌 작업)이 있는가 */
 function browserFacing(openapi, host, path) {
   for (const [p, item] of Object.entries(openapi.paths))
-    if (hostOf(openapi, p) === host && templateRe(p).test(path)) for (const m of opMethods(item)) if (!isServerToServer(item[lc(m)])) return true;
+    if (onHost(openapi, p, host) && templateRe(p).test(path)) for (const m of opMethods(item)) if (!isServerToServer(item[lc(m)])) return true;
   return false;
 }
 
@@ -289,7 +295,7 @@ function smallSpec() {
   return { openapi, sources };
 }
 
-/** 다섯 게이트웨이 모두의 작은 계약과 원천 */
+/** 여섯 게이트웨이 모두의 작은 계약과 원천 */
 function fiveSpec() {
   const openapi = openapiOf({
     '/v1/queues/{eventId}/entries': 'POST',
@@ -298,6 +304,7 @@ function fiveSpec() {
     '/v1/partner/productions/{productionId}/events': 'POST',
     '/v1/ops/events/{eventId}': 'GET PATCH',
     '/v1/scanner/device-enrollments': 'POST',
+    '/v1/staff-assignments': 'GET',
   });
   const sources = {
     'gw-queue': [sourceRoute('gw-queue', 'gw-queue-api', [{ prefixes: ['/v1/queues'], backend: 'queue-svc' }])],
@@ -305,6 +312,7 @@ function fiveSpec() {
     'gw-partner': [sourceRoute('gw-partner', 'gw-partner-api', [{ prefixes: ['/v1/partner/productions'], backend: 'core-svc', app: 'partner' }])],
     'gw-ops': [sourceRoute('gw-ops', 'gw-ops-api', [{ prefixes: ['/v1/ops/events'], backend: 'core-svc', app: 'console' }])],
     'gw-scanner': [sourceRoute('gw-scanner', 'gw-scanner-public', [{ prefixes: ['/v1/scanner/device-enrollments'], backend: 'ticket-svc', app: 'scanner' }])],
+    'gw-staff': [sourceRoute('gw-staff', 'gw-staff-api', [{ prefixes: ['/v1/staff-assignments'], backend: 'identity-svc' }])],
   };
   return { openapi, sources };
 }
@@ -343,13 +351,13 @@ test('[ASVS v5.0.0-3.5.3] 같은 틀의 다른 경로(/v1/orders/{id}와 /v1/ord
   for (const path of ['/v1/orders/o1/receiptxpdf', '/v1/orders/o1/receipt.pdfx', '/v1/orders/o1/receipt/pdf']) assert.equal(allowedByRoutes(fan, host, path).size, 0, `${path}가 라우트에 맞는다(점을 아무 글자로 읽었다)`);
 });
 
-test('D-T42 ③ 생성기는 다섯 게이트웨이 각각 계약 경로마다 OPTIONS 조건을 넣고 HEAD는 넣지 않는다', () => {
+test('D-T42 ③ 생성기는 여섯 게이트웨이 각각 계약 경로마다 OPTIONS 조건을 넣고 HEAD는 넣지 않는다', () => {
   const { openapi, sources } = fiveSpec();
   const by = routesByGateway(generated(openapi, sources).files);
-  assert.deepEqual(Object.keys(by).sort(), [...GATEWAYS].sort(), '게이트웨이 다섯의 생성 파일');
+  assert.deepEqual(Object.keys(by).sort(), [...GATEWAYS].sort(), '게이트웨이 여섯의 생성 파일');
   for (const gw of GATEWAYS) {
     const host = API_HOST[gw];
-    const paths = Object.keys(openapi.paths).filter((p) => hostOf(openapi, p) === host);
+    const paths = Object.keys(openapi.paths).filter((p) => onHost(openapi, p, host));
     assert.ok(paths.length > 0, `${gw}: 시험 계약 경로가 없다`);
     for (const p of paths) {
       const got = allowedByRoutes(apiRoutes(by[gw], gw), host, p.replace(/\{[^}]+\}/g, 'a1'));
@@ -972,15 +980,15 @@ test('D-T42 ② openapi info.version만 올리고 다시 만들지 않으면 --c
 
 const ROUTES_DIR = join(REPO, 'deploy', 'gateways', 'routes');
 const repoOpenapi = () => parse(readFileSync(join(REPO, 'docs', 'api', 'openapi.yaml'), 'utf8'));
-/** 저장소의 라우트 원천(게이트웨이 다섯) */
+/** 저장소의 라우트 원천(게이트웨이 여섯) */
 function repoSources() {
   assert.ok(existsSync(ROUTES_DIR), `라우트 원천 폴더가 없다: ${ROUTES_DIR}`);
   const out = {};
   for (const f of readdirSync(ROUTES_DIR).filter((n) => /\.ya?ml$/.test(n)).sort()) out[f.replace(/\.ya?ml$/, '')] = routesIn(readFileSync(join(ROUTES_DIR, f), 'utf8'));
-  assert.deepEqual(Object.keys(out).sort(), [...GATEWAYS].sort(), '라우트 원천은 게이트웨이 다섯의 파일이다');
+  assert.deepEqual(Object.keys(out).sort(), [...GATEWAYS].sort(), '라우트 원천은 게이트웨이 여섯의 파일이다');
   return out;
 }
-/** 저장소의 생성 파일(게이트웨이 다섯) */
+/** 저장소의 생성 파일(게이트웨이 여섯) */
 function repoGenerated() {
   const out = new Map();
   for (const gw of GATEWAYS) {
@@ -1002,7 +1010,7 @@ test('D-T42 ①② 저장소의 생성 파일이 지금 openapi와 원천으로 
   assert.equal(c.status, 0, `저장소에서 --check: ${c.stdout}${c.stderr}`);
 });
 
-test('AZ-T1 ① 허용 규칙(인증 종류 이름표)이 없는 시험용 경로를 다섯 게이트웨이 원천 각각에 더하면 생성기가 멈춰 그 경로가 나가지 않는다', () => {
+test('AZ-T1 ① 허용 규칙(인증 종류 이름표)이 없는 시험용 경로를 여섯 게이트웨이 원천 각각에 더하면 생성기가 멈춰 그 경로가 나가지 않는다', () => {
   for (const gw of GATEWAYS) {
     const sources = JSON.parse(JSON.stringify(repoSources()));
     const open = sourceRoute(gw, `${gw}-az-t1`, [{ prefixes: ['/v1/az-t1-test'], backend: 'core-svc' }]);
@@ -1017,7 +1025,7 @@ test('AZ-T1 ① 허용 규칙(인증 종류 이름표)이 없는 시험용 경�
   }
 });
 
-test('[ASVS v5.0.0-3.5.3] 저장소의 생성 라우트에서 계약에 없는 경로·메서드 짝이 하나도 없고 계약 짝은 모두 있다(다섯 게이트웨이 각각)', () => {
+test('[ASVS v5.0.0-3.5.3] 저장소의 생성 라우트에서 계약에 없는 경로·메서드 짝이 하나도 없고 계약 짝은 모두 있다(여섯 게이트웨이 각각)', () => {
   const disk = repoGenerated();
   const openapi = repoOpenapi();
   const by = routesByGateway(disk);
@@ -1033,12 +1041,12 @@ test('[ASVS v5.0.0-3.5.3] 저장소의 생성 라우트에서 계약에 없는 �
   }
 });
 
-test('D-T42 ③ 저장소의 생성 라우트(다섯 게이트웨이 각각)에 계약 경로마다 OPTIONS 조건이 있다(외부 수신만 있는 경로는 빼고, RV-03)', () => {
+test('D-T42 ③ 저장소의 생성 라우트(여섯 게이트웨이 각각)에 계약 경로마다 OPTIONS 조건이 있다(외부 수신만 있는 경로는 빼고, RV-03)', () => {
   const by = routesByGateway(repoGenerated());
   const openapi = repoOpenapi();
   for (const gw of GATEWAYS) {
     const host = API_HOST[gw];
-    const paths = Object.keys(openapi.paths).filter((p) => hostOf(openapi, p) === host && browserFacing(openapi, host, p.replace(/\{[^}]+\}/g, 'a1')));
+    const paths = Object.keys(openapi.paths).filter((p) => onHost(openapi, p, host) && browserFacing(openapi, host, p.replace(/\{[^}]+\}/g, 'a1')));
     assert.ok(paths.length > 0, `${gw}: 계약 경로가 없다`);
     for (const p of paths) {
       const got = allowedByRoutes(apiRoutes(by[gw], gw), host, p.replace(/\{[^}]+\}/g, 'a1'));
@@ -1053,7 +1061,7 @@ test('RV-03 저장소: 외부 수신 작업(태그 webhooks·security: [])만 �
   const s2s = Object.keys(openapi.paths).filter((p) => opMethods(openapi.paths[p]).length && opMethods(openapi.paths[p]).every((m) => isServerToServer(openapi.paths[p][lc(m)])));
   assert.deepEqual(s2s.sort(), ['/v1/notify-webhooks/ses', '/v1/notify-webhooks/solapi', '/v1/webhooks/portone', '/v1/webhooks/toss'], '외부 수신만 있는 경로');
   for (const p of s2s) {
-    const gw = GATEWAYS.find((g) => API_HOST[g] === hostOf(openapi, p));
+    const gw = GATEWAYS.find((g) => onHost(openapi, p, API_HOST[g]));
     const got = allowedByRoutes(apiRoutes(by[gw], gw), API_HOST[gw], p);
     assert.deepEqual([...got].sort(), ['POST'], `${gw} ${p}: 받는 메서드 ${fmt(got)}`);
   }
@@ -1083,7 +1091,7 @@ test('D-T43 ③ 저장소: openapi의 CDN 캐시 공개 읽기(홈·검색·자�
         const ms = matchesOf(rule).filter((m) => m.method !== 'OPTIONS');
         if (!ms.length) continue;
         // 맞춤 조건이 CDN 캐시 작업의 경로(틀을 채운 것)와 메서드에 맞으면 그 작업의 조건이다
-        const isCdn = (m) => cdnOps.some(([cm, cp]) => cm === m.method && hostOf(openapi, cp) === API_HOST[gw] && pathMatches(m, cp.replace(/\{[^}]+\}/g, 'a1')));
+        const isCdn = (m) => cdnOps.some(([cm, cp]) => cm === m.method && onHost(openapi, cp, API_HOST[gw]) && pathMatches(m, cp.replace(/\{[^}]+\}/g, 'a1')));
         const kinds = new Set(ms.map((m) => (isCdn(m) ? 'cdn' : 'other')));
         assert.ok(kinds.size === 1, `${gw}/${r.metadata?.name}: CDN 캐시 작업과 다른 작업이 한 규칙에 섞였다`);
         if (kinds.has('cdn')) assert.ok(!mentionsTraceId(rule), `${gw}/${r.metadata?.name}: CDN 캐시 작업 규칙에 X-Trace-Id가 있다`);
@@ -1194,7 +1202,7 @@ function telemetrySource() {
   return src;
 }
 
-/** 다섯 게이트웨이의 작은 계약과 원천에 gw-fan 텔레메트리 라우트를 더한다(openapi에는 /_t/가 없다) */
+/** 여섯 게이트웨이의 작은 계약과 원천에 gw-fan 텔레메트리 라우트를 더한다(openapi에는 /_t/가 없다) */
 function telemetrySpec() {
   const openapi = openapiOf({
     '/v1/queues/{eventId}/entries': 'POST',
@@ -1202,6 +1210,7 @@ function telemetrySpec() {
     '/v1/partner/events/{eventId}': 'PATCH',
     '/v1/ops/events/{eventId}': 'GET',
     '/v1/scanner/device-enrollments': 'POST',
+    '/v1/staff-assignments': 'GET',
   });
   const sources = {
     'gw-queue': [sourceRoute('gw-queue', 'gw-queue-api', [{ prefixes: ['/v1/queues'], backend: 'queue-svc' }])],
@@ -1209,6 +1218,7 @@ function telemetrySpec() {
     'gw-partner': [sourceRoute('gw-partner', 'gw-partner-api', [{ prefixes: ['/v1/partner/events'], backend: 'core-svc', app: 'partner' }])],
     'gw-ops': [sourceRoute('gw-ops', 'gw-ops-api', [{ prefixes: ['/v1/ops/events'], backend: 'core-svc', app: 'console' }])],
     'gw-scanner': [sourceRoute('gw-scanner', 'gw-scanner-api', [{ prefixes: ['/v1/scanner'], backend: 'ticket-svc', app: 'scanner' }])],
+    'gw-staff': [sourceRoute('gw-staff', 'gw-staff-api', [{ prefixes: ['/v1/staff-assignments'], backend: 'identity-svc' }])],
   };
   return { openapi, sources };
 }

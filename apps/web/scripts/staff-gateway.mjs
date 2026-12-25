@@ -1,4 +1,4 @@
-// 로컬 스태프 게이트웨이 대역(ADR-0490). gw-staff가 없을 때 스태프 호스트의 /v1/staff*·/v1/device-approval*·/v1/staff/identity/access-tokens와
+// 로컬 스태프 게이트웨이 대역(ADR-0490). 로컬에는 gw-staff를 올리지 않아(ADR-0573 결정 5) 스태프 호스트의 /v1/staff*·/v1/device-approval*·/v1/staff/identity/access-tokens와
 // 스태프 화면이 읽는 공개 회차 요약(/v1/events/*)을 identity-svc·core-svc로 넘긴다. 스태프 쿠키(__Secure-peaket_staff_at)만 검증하고 aud=staff만 받는다.
 import { createServer, request as httpRequest } from 'node:http';
 import { request as httpsRequest } from 'node:https';

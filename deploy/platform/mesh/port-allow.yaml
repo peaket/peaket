@@ -56,6 +56,10 @@ callers:
   gw-scanner:
     principal: cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-scanner-1784b03e
     meshless: { namespace: envoy-gateway-system, podLabels: { gateway.envoyproxy.io/owning-gateway-name: gw-scanner, gateway.envoyproxy.io/owning-gateway-namespace: envoy-gateway-system } }
+  # 현장 스태프 웹의 입구(ADR-0573)
+  gw-staff:
+    principal: cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-staff-1721d720
+    meshless: { namespace: envoy-gateway-system, podLabels: { gateway.envoyproxy.io/owning-gateway-name: gw-staff, gateway.envoyproxy.io/owning-gateway-namespace: envoy-gateway-system } }
   identity-svc:
     principal: cluster.local/ns/core/sa/identity-svc
     meshless: { namespace: core, podLabels: { app.kubernetes.io/name: identity-svc, app.kubernetes.io/component: service } }
@@ -434,7 +438,7 @@ workloads:
           peaket.trust.v1.TrustService: [identity-svc, queue-svc]
       metrics: { port: 9464, callers: [prometheus] }
 
-  # 소비자 웹 앱 서버(라우트 gw-fan → web/web:3000). 지표 포트를 열지 않는다(구현 메모 5)
+  # 소비자 웹 앱 서버(라우트 gw-fan·gw-staff → web/web:3000). 지표 포트를 열지 않는다(구현 메모 5)
   web:
     namespace: web
     podLabels: { app.kubernetes.io/name: web, app.kubernetes.io/component: service }

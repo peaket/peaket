@@ -28,9 +28,6 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/identity/access-tokens
-        - path:
-            type: Exact
-            value: /v1/staff/identity/access-tokens
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:
@@ -207,9 +204,6 @@ spec:
             value: /v1/identity/providers
         - path:
             type: PathPrefix
-            value: /v1/identity/scanner-sessions
-        - path:
-            type: PathPrefix
             value: /v1/identity/sessions
         - path:
             type: PathPrefix
@@ -220,24 +214,6 @@ spec:
         - path:
             type: PathPrefix
             value: /v1/identity/verifications
-        - path:
-            type: PathPrefix
-            value: /v1/device-approval-lookups
-        - path:
-            type: PathPrefix
-            value: /v1/device-approvals
-        - path:
-            type: PathPrefix
-            value: /v1/staff-assignments
-        - path:
-            type: PathPrefix
-            value: /v1/staff-invitation-acceptances
-        - path:
-            type: PathPrefix
-            value: /v1/staff-invitation-lookups
-        - path:
-            type: PathPrefix
-            value: /v1/staff-invitation-rejections
       filters:
         - type: RequestHeaderModifier
           requestHeaderModifier:

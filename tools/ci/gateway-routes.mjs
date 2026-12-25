@@ -136,14 +136,14 @@ function traceRegexOf(v) {
 }
 
 /**
- * 경로를 받는 호스트들(경로 servers가 이기고, 없으면 x-peaket-gateways의 위에서 처음 맞는 규칙)
+ * 경로를 받는 호스트들(경로 servers가 이기고, 없으면 x-peaket-gateways의 위에서 처음 맞는 규칙. 다른 게이트웨이도 함께 받으면 x-peaket-also-hosts에 적는다, ADR-0573)
  * @param {Record<string, any>} openapi @param {string} path
  */
 export function hostsOf(openapi, path) {
   const item = openapi.paths?.[path] ?? {};
   const urls = Array.isArray(item.servers) && item.servers.length ? item.servers.map((s) => s?.url) : [(openapi['x-peaket-gateways']?.rules ?? []).find((r) => path.startsWith(r.prefix))?.server];
   const out = [];
-  for (const u of urls.filter(Boolean)) {
+  for (const u of [...urls, ...(item['x-peaket-also-hosts'] ?? [])].filter(Boolean)) {
     try {
       out.push(new URL(u).host);
     } catch {

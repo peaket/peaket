@@ -42,7 +42,7 @@ RADIO는 서버를 검은 상자로 두라고 한다. 이 문서도 게이트웨
 ### 0.3 이 문서에서 쓰는 이름
 
 - **앱**: 소비자 웹(`apps/web`, `www.peaket.example`), 파트너 콘솔(`apps/partner`, `partner.peaket.example`), 관제 콘솔(`apps/console-host`, `console.peaket.example`), 게이트 스캐너 PWA(설치형 앱처럼 쓰는 웹 앱. `apps/scanner`, `scanner.peaket.example`). 소비자 웹 안의 **대기실 경량 페이지**(`apps/web/queue-room`)와 **월렛**(`/my/tickets`)은 따로 부른다.
-- **API 호스트**: `api`(gw-fan), `queue`(gw-queue), `queue-files`(대기열 파일 배포), `partner-api`(gw-partner, partner 배포), `ops-api`(gw-ops, console 배포), `scanner-api`(gw-scanner). 모두 화면 호스트와 다른 출처이고 같은 사이트(`peaket.example`)다.
+- **API 호스트**: `api`(gw-fan), `queue`(gw-queue), `queue-files`(대기열 파일 배포), `partner-api`(gw-partner, partner 배포), `ops-api`(gw-ops, console 배포), `scanner-api`(gw-scanner), `staff`(gw-staff, ADR-0573). `staff`만 화면과 같은 호스트이고 나머지는 화면 호스트와 다른 출처이며 같은 사이트(`peaket.example`)다.
 - **원격 위젯**: 관제 콘솔에 Module Federation으로 끼우는 화면 조각이다. 그 서비스를 맡은 가상 팀이 `apps/widgets/<원격 이름>`(대기열 `queue`, 구매 `purchase`)에서 만들고, 관제 호스트와 따로 배포한다(ADR-0165).
 - **흐름 표시값**: 브라우저가 재서 보내는 업무 지연(대기 반영 시간, 좌석 델타 종단 지연, 좌석맵 준비 시간, 결제 확정 시간, 스캔 판정 시간).
 

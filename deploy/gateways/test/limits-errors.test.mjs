@@ -22,8 +22,8 @@ const REPO = resolve(DIR, '..', '..');
 const CONTROLLER_FILE = join(DIR, 'controller', 'envoy-gateway.yaml');
 
 // ---- 정본 값 ----
-const GATEWAYS = ['gw-queue', 'gw-fan', 'gw-partner', 'gw-ops', 'gw-scanner'];
-const API_HOST = { 'gw-queue': 'queue.peaket.example', 'gw-fan': 'api.peaket.example', 'gw-partner': 'partner-api.peaket.example', 'gw-ops': 'ops-api.peaket.example', 'gw-scanner': 'scanner-api.peaket.example' };
+const GATEWAYS = ['gw-queue', 'gw-fan', 'gw-partner', 'gw-ops', 'gw-scanner', 'gw-staff'];
+const API_HOST = { 'gw-queue': 'queue.peaket.example', 'gw-fan': 'api.peaket.example', 'gw-partner': 'partner-api.peaket.example', 'gw-ops': 'ops-api.peaket.example', 'gw-scanner': 'scanner-api.peaket.example', 'gw-staff': 'staff.peaket.example' };
 /** 게이트웨이가 만든 응답의 상태와 HTTP 상태 문구(docs/infra.md §4.1 '게이트웨이 오류의 Problem') */
 /** 응답 고치기로 내는 상태(404는 뺀다: API 호스트는 직접 응답 필터 peaket-api-not-found, infra §4.1 '게이트웨이 오류의 Problem', 판단: 구현 kind 확인 둘째 2 (다)) */
 const PROBLEM_TITLES = { 413: 'Content Too Large', 429: 'Too Many Requests', 503: 'Service Unavailable' };
@@ -37,6 +37,8 @@ const globalTarget = (r) => {
   const parents = (r.spec?.parentRefs ?? []).map((p) => p.name);
   if (parents.includes('gw-fan')) return ['token', 'optional'].includes(r.metadata?.labels?.[AUTH_LABEL]);
   if (parents.includes('gw-partner')) return sourceName(r) === 'gw-partner-api';
+  // 스태프 계정도 팬 계정과 같은 값이다(ADR-0573)
+  if (parents.includes('gw-staff')) return r.metadata?.labels?.[AUTH_LABEL] === 'token';
   return false;
 };
 const WEBHOOK_ROUTE = 'gw-partner-webhooks';
@@ -253,6 +255,7 @@ test("D-T43 ① API 호스트 다섯의 남은 경로·맞지 않는 메서드 4
     ['gw-partner', 'GET', '/v1/zz-no-such'],
     ['gw-ops', 'GET', '/v1/zz-no-such'],
     ['gw-scanner', 'GET', '/v1/zz-no-such'],
+    ['gw-staff', 'GET', '/v1/zz-no-such'],
     // 맞지 않는 메서드(계약은 POST만)
     ['gw-partner', 'GET', '/v1/partner/productions/p1/events'],
     ['gw-fan', 'PUT', '/v1/events/e1/holds'],

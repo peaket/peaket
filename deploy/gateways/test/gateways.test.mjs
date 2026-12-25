@@ -1,4 +1,4 @@
-// 게이트웨이 다섯(gw-queue·gw-fan·gw-partner·gw-ops·gw-scanner)의 정의 파일 정적 시험(BUILD_ORDER HOT-400, 묶음 BAT-055 계획 §6의 '정' 층).
+// 게이트웨이 여섯(gw-queue·gw-fan·gw-partner·gw-ops·gw-scanner·gw-staff)의 정의 파일 정적 시험(BUILD_ORDER HOT-400, 묶음 BAT-055 계획 §6의 '정' 층).
 // deploy/gateways/*.yaml(쿠버네티스 객체, 여러 문서를 ---로 이음)을 읽어 kind·metadata.name·spec만 본다(계획 §5).
 // 정본: docs/infra.md §4.1 'Envoy 게이트웨이의 첫 구현'·§9 '응답 보안 헤더'·'접근 로그의 복귀 경로 쿼리', docs/architecture.md §4 'CSRF 확인 규칙',
 // docs/features/identity.md §3 '발급자와 검증 규칙'·'공개키 배포', docs/observability.md §6 '신뢰 경계의 추적 문맥', docs/features/search.md §8 '첫 값',
@@ -18,15 +18,17 @@ const DIR = resolve(HERE, '..');
 const REPO = resolve(DIR, '..', '..');
 
 // ---- 정본 값(docs/infra.md §4.1·§9, docs/features/identity.md §3) ----
-const GATEWAYS = ['gw-queue', 'gw-fan', 'gw-partner', 'gw-ops', 'gw-scanner'];
+const GATEWAYS = ['gw-queue', 'gw-fan', 'gw-partner', 'gw-ops', 'gw-scanner', 'gw-staff'];
 /** CloudFront를 거치는 넷(gw-scanner는 거치지 않는다) */
-const BEHIND_CLOUDFRONT = ['gw-queue', 'gw-fan', 'gw-partner', 'gw-ops'];
+const BEHIND_CLOUDFRONT = ['gw-queue', 'gw-fan', 'gw-partner', 'gw-ops', 'gw-staff'];
 const HOSTS = {
   'gw-queue': ['queue.peaket.example', 'queue-files.peaket.example'],
   'gw-fan': ['api.peaket.example', 'www.peaket.example'],
   'gw-partner': ['partner-api.peaket.example', 'partner.peaket.example'],
   'gw-ops': ['ops-api.peaket.example'],
   'gw-scanner': ['scanner-api.peaket.example'],
+  // 화면과 API가 한 호스트다(ADR-0573)
+  'gw-staff': ['staff.peaket.example'],
 };
 /** 게이트웨이마다 허용 출처는 화면 호스트 하나(docs/infra.md §9 'CORS') */
 const SCREEN = {
@@ -35,17 +37,18 @@ const SCREEN = {
   'gw-partner': 'https://partner.peaket.example',
   'gw-ops': 'https://console.peaket.example',
   'gw-scanner': 'https://scanner.peaket.example',
+  'gw-staff': 'https://staff.peaket.example',
 };
-const ALL_SCREENS = ['https://www.peaket.example', 'https://partner.peaket.example', 'https://console.peaket.example', 'https://scanner.peaket.example'];
+const ALL_SCREENS = ['https://www.peaket.example', 'https://partner.peaket.example', 'https://console.peaket.example', 'https://scanner.peaket.example', 'https://staff.peaket.example'];
 /** 허용 목록 밖 출처(목록 밖 값마다 거부를 본다): 다른 화면 넷 + 비슷한 꼴 */
 const outsideOrigins = (gw) => [...ALL_SCREENS.filter((o) => o !== SCREEN[gw]), 'http://www.peaket.example', 'https://evil.example', 'null', '*'];
 /** 게이트웨이마다 믿는 키 셋과 대상(identity §3 '발급자와 검증 규칙': 팬 키 셋은 fan, 관리는 partner·ops, 스태프는 scanner) */
-const KEYSET = { 'gw-queue': 'fan', 'gw-fan': 'fan', 'gw-partner': 'admin', 'gw-ops': 'admin', 'gw-scanner': 'staff' };
-const AUDIENCE = { 'gw-queue': 'fan', 'gw-fan': 'fan', 'gw-partner': 'partner', 'gw-ops': 'ops', 'gw-scanner': 'scanner' };
+const KEYSET = { 'gw-queue': 'fan', 'gw-fan': 'fan', 'gw-partner': 'admin', 'gw-ops': 'admin', 'gw-scanner': 'staff', 'gw-staff': 'staff' };
+const AUDIENCE = { 'gw-queue': 'fan', 'gw-fan': 'fan', 'gw-partner': 'partner', 'gw-ops': 'ops', 'gw-scanner': 'scanner', 'gw-staff': 'staff' };
 /** 라우트마다 넣는 x-peaket-app(infra §4.1 '들어올 때 지우고 넣는 머리') */
-const APP = { 'gw-queue': 'web', 'gw-fan': 'web', 'gw-partner': 'partner', 'gw-ops': 'console', 'gw-scanner': 'scanner' };
+const APP = { 'gw-queue': 'web', 'gw-fan': 'web', 'gw-partner': 'partner', 'gw-ops': 'console', 'gw-scanner': 'scanner', 'gw-staff': 'web' };
 /** 같은 출처 앱 서버 경로를 두는 게이트웨이와 그 화면 호스트(observability §6 '앱 서버가 브라우저 값을 받는 길') */
-const APP_SERVER = { 'gw-fan': 'www.peaket.example', 'gw-partner': 'partner.peaket.example' };
+const APP_SERVER = { 'gw-fan': 'www.peaket.example', 'gw-partner': 'partner.peaket.example', 'gw-staff': 'staff.peaket.example' };
 const HSTS = 'max-age=31536000; includeSubDomains';
 const API_CSP = "default-src 'none'; frame-ancestors 'none'";
 const MAX_AGE_SECONDS = 7200;
@@ -167,13 +170,13 @@ function boundText(route) {
   return JSON.stringify([route.spec, ...ext.map((x) => x?.spec), ...policies.map((p) => p.spec)]) + '\n' + lua.join('\n');
 }
 
-/** 경로 하나가 라우트 규칙의 어느 match에 맞는가(Exact > 긴 PathPrefix > 정규식) */
+/** 경로 하나가 라우트 규칙의 어느 match에 맞는가(Exact > 긴 정규식 > 긴 PathPrefix) */
 function pathScore(match, method, path) {
   if (match.method && match.method !== method) return -1;
   const p = match.path ?? { type: 'PathPrefix', value: '/' };
   const v = p.value ?? '/';
   if (p.type === 'Exact') return v === path ? 100000 : -1;
-  if (p.type === 'RegularExpression') return new RegExp(`^${v}$`).test(path) ? 1 : -1;
+  if (p.type === 'RegularExpression') return new RegExp(`^${v}$`).test(path) ? 5000 + v.length + (match.method ? 0.5 : 0) : -1; // 정규식은 앞부분 매치보다 앞이고, 긴 것이 먼저다(Envoy Gateway의 차례)
   const pre = v.endsWith('/') ? v : `${v}/`;
   return path === v || path.startsWith(pre) || v === '/' ? 10 + v.length : -1;
 }
@@ -834,7 +837,7 @@ test('HOT-400 authz-matrix §5.1 RV-03 openapi에서 admissionToken을 요구하
   }
 });
 
-test('[ASVS v5.0.0-3.5.1] RV-02 출처 확인(csrf)은 API 호스트 라우트에만 붙고 gw-fan-app·gw-partner-app에는 없다', () => {
+test('[ASVS v5.0.0-3.5.1] RV-02 출처 확인(csrf)은 API 호스트 라우트에만 붙고 gw-fan-app·gw-partner-app·gw-staff-app에는 없다', () => {
   requireDefinitions();
   for (const gw of Object.keys(APP_SERVER)) {
     const app = named('HTTPRoute', `${gw}-app`);
@@ -843,8 +846,9 @@ test('[ASVS v5.0.0-3.5.1] RV-02 출처 확인(csrf)은 API 호스트 라우트�
     const onApp = [...routePolicies('SecurityPolicy', app), ...OBJECTS.filter((o) => o.kind === 'EnvoyPatchPolicy' && targetsRoute(o, app))];
     assert.deepEqual(onApp.flatMap((p) => findKey(p.spec ?? {}, 'csrf')), [], `${gw}-app: 출처 확인이 붙었다`);
     // API 호스트 라우트는 그대로 출처 확인을 받는다
-    const apiHost = HOSTS[gw].find((h) => h !== APP_SERVER[gw]);
-    const apiRoutes = routesOnHost(gw, apiHost).filter((r) => routeRules(r).some((x) => (x.backendRefs ?? []).length > 0));
+    // gw-staff는 화면과 API가 한 호스트라 앱 서버 라우트만 뺀다
+    const apiHost = HOSTS[gw].find((h) => h !== APP_SERVER[gw]) ?? APP_SERVER[gw];
+    const apiRoutes = routesOnHost(gw, apiHost).filter((r) => r !== app && routeRules(r).some((x) => (x.backendRefs ?? []).length > 0));
     assert.ok(apiRoutes.length > 0, `${gw}: ${apiHost} 라우트가 없다`);
     assert.ok(apiRoutes.some((r) => routePolicies('SecurityPolicy', r).some((p) => findKey(p.spec ?? {}, 'csrf').length > 0)), `${gw}: ${apiHost}의 출처 확인이 없다`);
   }
@@ -882,8 +886,8 @@ const CSRF_EXCEPTIONS = [];
 test('[ASVS v5.0.0-3.5.1] VF-02 API 호스트의 쿠키 인증 쓰기 라우트마다 그 라우트를 겨눈 csrf가 있고 additionalOrigins가 그 게이트웨이의 화면 출처 하나다', () => {
   requireDefinitions();
   for (const gw of BEHIND_CLOUDFRONT) {
-    const apiHosts = HOSTS[gw].filter((h) => h !== APP_SERVER[gw] && h !== 'queue-files.peaket.example');
-    const routes = routesOf(gw).filter((r) => (r.spec?.hostnames ?? []).some((h) => apiHosts.includes(h)) && hasWrite(r) && routeProviders(r).some((p) => (p.extractFrom?.cookies ?? []).length > 0));
+    const apiHosts = HOSTS[gw].filter((h) => (HOSTS[gw].length === 1 || h !== APP_SERVER[gw]) && h !== 'queue-files.peaket.example');
+    const routes = routesOf(gw).filter((r) => r.metadata?.name !== `${gw}-app` && (r.spec?.hostnames ?? []).some((h) => apiHosts.includes(h)) && hasWrite(r) && routeProviders(r).some((p) => (p.extractFrom?.cookies ?? []).length > 0));
     assert.ok(routes.length > 0, `${gw}: 쿠키로 인증하는 쓰기 라우트가 없다`);
     for (const r of routes) {
       if (CSRF_EXCEPTIONS.includes(r.metadata?.name)) continue;
@@ -1059,7 +1063,7 @@ const deref = (o) => {
     .reduce((x, k) => x?.[k], openapi());
 };
 /** 화면이 교차 출처로 부르는 API 호스트(app 화면 호스트와 CDN 파일 호스트는 뺀다) */
-const API_HOSTS = { 'gw-queue': ['queue.peaket.example'], 'gw-fan': ['api.peaket.example'], 'gw-partner': ['partner-api.peaket.example'], 'gw-ops': ['ops-api.peaket.example'], 'gw-scanner': ['scanner-api.peaket.example'] };
+const API_HOSTS = { 'gw-queue': ['queue.peaket.example'], 'gw-fan': ['api.peaket.example'], 'gw-partner': ['partner-api.peaket.example'], 'gw-ops': ['ops-api.peaket.example'], 'gw-scanner': ['scanner-api.peaket.example'], 'gw-staff': ['staff.peaket.example'] };
 /** 사전 요청 없이 늘 허용되는 요청 머리(Fetch 표준 CORS-safelisted). 이것만으로는 사전 요청이 생기지 않는다 */
 const SAFELISTED_REQUEST = new Set(['accept', 'accept-language', 'content-language']);
 /** 스크립트가 늘 읽을 수 있는 응답 머리(Fetch 표준 CORS-safelisted response-header). Set-Cookie는 노출할 수 없다 */
@@ -1095,7 +1099,7 @@ function operationsOnRoutes() {
       const M = method.toUpperCase();
       const hits = Object.entries(API_HOSTS)
         .flatMap(([gw, hosts]) => hosts.map((h) => ({ gw, host: h, hit: routeFor(gw, h, M, sample) })))
-        .filter((x) => x.hit && (x.hit.rule.backendRefs ?? []).length > 0);
+        .filter((x) => x.hit && (x.hit.rule.backendRefs ?? []).length > 0 && !x.hit.route.metadata?.name?.endsWith('-app'));
       if (hits.length === 0) continue;
       // 여러 호스트에 맞으면 경로 앞부분으로 고른다(openapi servers의 호스트 나눔)
       const prefer = /^\/v1\/queues\//.test(path) ? 'queue.' : /^\/v1\/(partner|webhooks)\//.test(path) ? 'partner-api.' : /^\/v1\/ops\//.test(path) ? 'ops-api.' : /^\/v1\/scanner\//.test(path) ? 'scanner-api.' : 'api.';
@@ -1558,4 +1562,30 @@ test('CIFIXMQ2 ① HOT-400 identity §3 다섯 게이트웨이는 바깥 x-peake
   // 빈 통과를 막는다: gw-fan에는 백엔드로 넘기는 규칙이 여럿 있다(api·www·좌석 델타·텔레메트리)
   assert.ok(rules >= 8, `본 gw-fan 백엔드 규칙 수 ${rules}`);
   assert.deepEqual(problems, [], `바깥 ${ORIGIN_APP}가 게이트웨이 뒤 백엔드에 닿는다`);
+});
+
+test('ADR-0573 gw-staff는 aud staff 토큰만 받고, /v1 아래는 계약 라우트나 404이며, 화면만 앱 서버로 간다', () => {
+  requireDefinitions();
+  const host = 'staff.peaket.example';
+  const providers = routesOf('gw-staff').flatMap(routeProviders);
+  assert.ok(providers.length > 0, '스태프 토큰을 보는 라우트가 없다');
+  for (const p of providers) {
+    assert.deepEqual(p.audiences, ['staff']);
+    assert.deepEqual(p.extractFrom?.cookies, ['__Secure-peaket_staff_at']);
+    assert.match(p.remoteJWKS.uri, /\/internal\/jwks\/staff\.json$/);
+  }
+  const token = [['POST', '/v1/staff-invitation-lookups'], ['POST', '/v1/staff-invitation-acceptances'], ['POST', '/v1/device-approvals'], ['GET', '/v1/staff-assignments'], ['DELETE', '/v1/identity/scanner-sessions/s1'], ['POST', '/v1/identity/verifications']];
+  for (const [method, path] of token) {
+    const hit = routeFor('gw-staff', host, method, path);
+    assert.equal(hit?.route.metadata.name, 'gw-staff-api', `${method} ${path}`);
+    assert.deepEqual(backendNames(hit.rule), ['identity-svc']);
+  }
+  assert.deepEqual(backendNames(routeFor('gw-staff', host, 'POST', '/v1/staff/identity/access-tokens').rule), ['identity-svc']);
+  assert.deepEqual(backendNames(routeFor('gw-staff', host, 'GET', '/v1/events/e1').rule), ['core-svc']);
+  // 팬 API와 내부 경로는 앱 서버로도 새지 않는다
+  for (const [method, path] of [['GET', '/v1/identity/me'], ['GET', '/v1/tickets'], ['DELETE', '/v1/staff-assignments'], ['GET', '/v1/events/e1/seatmap-snapshot'], ['POST', '/v1'], ['GET', '/v1/zz-no-such']])
+    assert.equal(routeFor('gw-staff', host, method, path)?.route.metadata.name, 'gw-staff-not-found', `${method} ${path}`);
+  for (const path of ['/', '/staff', '/staff/approve', '/verify/return', '/v1x']) assert.deepEqual(backendNames(routeFor('gw-staff', host, 'GET', path).rule), ['web'], path);
+  // 팬 입구에는 스태프 경로가 남아 있지 않다
+  for (const [method, path] of [...token.slice(0, 5), ['POST', '/v1/staff/identity/access-tokens']]) assert.equal(routeFor('gw-fan', 'api.peaket.example', method, path)?.route.metadata.name, 'gw-fan-not-found', `gw-fan ${method} ${path}`);
 });

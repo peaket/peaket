@@ -104,7 +104,9 @@ export async function proxy(req: NextRequest): Promise<NextResponse> {
     }
   } else {
     if (pathname.startsWith('/v1/')) {
-      const gateway = process.env.PEAKET_DEV_STAFF_GATEWAY_ORIGIN || 'http://localhost:4014';
+      // 운영에서는 gw-staff가 /v1을 먼저 받는다(ADR-0573). 앱까지 왔으면 계약에 없는 경로다
+      const gateway = process.env.PEAKET_DEV_STAFF_GATEWAY_ORIGIN || (dev ? 'http://localhost:4014' : undefined);
+      if (!gateway) return new NextResponse(null, { status: 404, headers: { 'cache-control': 'no-store' } });
       return NextResponse.rewrite(new URL(`${pathname}${req.nextUrl.search}`, gateway));
     }
     if (pathname === '/' || pathname === '/login' || pathname === '/invitations' || pathname === '/approve') {

@@ -122,10 +122,13 @@ export function gatewaysAdmissionMode(argv) {
 }
 export const GATEWAY_ORIGINS = { www: 'https://www.peaket.example', partner: 'https://partner.peaket.example', console: 'https://console.peaket.example', scanner: 'https://scanner.peaket.example' };
 
-/** deploy/gateways/*.yaml의 객체(파일 이름 차례, 문서 차례) */
+/** 로컬에 올리지 않는 게이트웨이(ADR-0573 결정 5): PC 포트를 클러스터를 만들 때 정해서 도는 클러스터에 더할 수 없다. 스태프 API는 apps/web/scripts/staff-gateway.mjs가 대신한다 */
+export const NOT_LOCAL_GATEWAYS = ['gw-staff'];
+
+/** 로컬에 올릴 deploy/gateways/*.yaml의 객체(파일 이름 차례, 문서 차례) */
 export function readGatewayObjects(dir) {
   const out = [];
-  for (const f of readdirSync(dir).filter((n) => /\.ya?ml$/.test(n)).sort()) {
+  for (const f of readdirSync(dir).filter((n) => /\.ya?ml$/.test(n) && !NOT_LOCAL_GATEWAYS.includes(n.split('.')[0])).sort()) {
     for (const d of parseAllDocuments(readFileSync(join(dir, f), 'utf8'))) {
       if (d.errors.length) throw new Error(`${f}: ${d.errors[0].message}`);
       const o = d.toJS();

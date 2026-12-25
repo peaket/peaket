@@ -1,0 +1,689 @@
+# gw-staff 게이트웨이: 현장 스태프의 휴대폰 웹 전용 입구(ADR-0490, ADR-0573). 정본: docs/infra.md §4.1, docs/security/authz-matrix.md §5.1.
+# 다른 게이트웨이와 다른 점은 셋이다.
+# - 호스트가 하나다(staff.peaket.example). 화면과 API가 같은 출처라야 Domain 없는 스태프 쿠키가 실린다.
+#   그래서 /v1 아래는 생성 라우트(gw-staff.routes.yaml, 원천 routes/gw-staff.yaml)와 남은 경로 404가 받고, 그 밖은 앱 서버가 받는다.
+# - 스태프 키 묶음의 aud=staff 토큰만 받는다. 스캐너 토큰(aud=scanner)과 팬 토큰은 401이다.
+# - 화면 앱은 소비자 웹과 같은 배포(web)다. x-peaket-app도 web이고, 스태프 화면인지는 앱이 호스트로 가른다(apps/web/proxy.ts).
+# 정적 시험: node --test "deploy/gateways/test/*.test.mjs"
+---
+# gw-staff: 듣는 호스트(docs/infra.md §4.1 '호스트와 내부 경로'). 화면과 API가 한 호스트, HTTPS만. 인증서 Secret은 운영에서 cert-manager가, 로컬은 cluster.mjs가 만든다
+apiVersion: gateway.networking.k8s.io/v1
+kind: Gateway
+metadata:
+  name: gw-staff
+  namespace: envoy-gateway-system
+spec:
+  gatewayClassName: peaket
+  listeners:
+    - name: staff
+      hostname: staff.peaket.example
+      port: 443
+      protocol: HTTPS
+      tls:
+        mode: Terminate
+        certificateRefs:
+          - kind: Secret
+            name: gw-staff-staff-tls
+      allowedRoutes:
+        namespaces:
+          from: Same
+---
+# gw-staff: 연결·들어올 때 머리·응답 머리(docs/infra.md §4.1 '들어올 때 지우고 넣는 머리'·'클라이언트 IP'·'응답 머리', §9 '응답 보안 헤더')
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: ClientTrafficPolicy
+metadata:
+  name: gw-staff-client
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: gw-staff
+  clientIPDetection:
+    xForwardedFor:
+      numTrustedHops: 1
+  tls:
+    minVersion: "1.2"
+    maxVersion: "1.3"
+    ciphers:
+      - ECDHE-ECDSA-AES128-GCM-SHA256
+      - ECDHE-RSA-AES128-GCM-SHA256
+      - ECDHE-ECDSA-AES256-GCM-SHA384
+      - ECDHE-RSA-AES256-GCM-SHA384
+      - ECDHE-ECDSA-CHACHA20-POLY1305
+      - ECDHE-RSA-CHACHA20-POLY1305
+  headers:
+    withUnderscoresAction: DropHeader
+    earlyRequestHeaders:
+      mutations:
+        - remove: x-peaket-browser-traceparent
+      set:
+        - name: x-peaket-browser-traceparent
+          value: "%REQ(traceparent)%"
+      remove:
+        - traceparent
+        - tracestate
+        - baggage
+        - x-peaket-app
+        - x-peaket-origin-app
+        - x-user-id
+        - x-session-id
+        - x-user-aud
+        - x-user-scope
+        - x-user-pid
+        - x-user-pid-prev
+        - x-user-role
+        - x-tenant-id
+        - forwarded
+        - x-real-ip
+        - x-forwarded-host
+        - x-forwarded-port
+        - x-forwarded-prefix
+        - x-forwarded-proto
+      removeOnMatch:
+        - type: Prefix
+          value: x-user-
+    lateResponseHeaders:
+      set:
+        - name: Strict-Transport-Security
+          value: max-age=31536000; includeSubDomains
+        - name: X-Content-Type-Options
+          value: nosniff
+      addIfAbsent:
+        - name: Content-Security-Policy
+          value: default-src 'none'; frame-ancestors 'none'
+      add:
+        - name: Vary
+          value: Origin
+---
+# gw-staff: 원본 확인·끝단 신호 머리 지우기와 토큰 유형(typ) 확인(공통 Lua, JWT 확인 뒤에 돈다)
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyExtensionPolicy
+metadata:
+  name: gw-staff-edge
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: gw-staff
+  lua:
+    - type: ValueRef
+      valueRef:
+        group: ""
+        kind: ConfigMap
+        name: peaket-gateway-edge-lua
+      filterContext:
+        originVerify: true
+        checkTyp: false
+        tokenCookie: __Secure-peaket_staff_at
+        tokenScheme: Bearer
+---
+# gw-staff: 토큰 확인이 대상(aud)으로 거절한 응답(Envoy는 403과 WWW-Authenticate error="invalid_token")을 401로 바꾼다
+# (docs/features/identity.md §3 발급자와 검증 규칙, I-T36: 다른 대상의 토큰은 역할과 상관없이 401. 2026-11-16 kind 확인). 출처 확인·인가의 403은 그 머리가 없어 그대로다.
+# 게이트웨이가 스스로 만든 404(없는 경로·맞지 않는 메서드)·413·429·503은 고정 Problem 본문(type about:blank, title은 HTTP 상태 문구, detail·instance 없음)으로 바꾼다
+# (docs/infra.md §4.1 '게이트웨이 오류의 Problem', docs/api/guidelines.md §2, D-T43 ①, ASVS 16.5.1). source: Local이라 서비스가 낸 응답(본문 그대로)은 건드리지 않는다.
+# 바꾼 응답에는 lateResponseHeaders가 닿지 않아 응답 보안 머리와 X-Trace-Id를 그 응답에 다시 단다(X-Trace-Id 치환이 되는지는 kind 확인 대상).
+# 404는 여기서 고치지 않는다: 고친 응답은 머리를 새로 써 X-Trace-Id가 빠진다(2026-11-16 kind). API 호스트의 남은 경로·맞지 않는 메서드 404는
+# 직접 응답 필터 peaket-api-not-found가 같은 Problem 본문과 X-Trace-Id를 낸다(00-common.yaml, docs/infra.md §4.1 '추적 머리', 계획 '판단: 구현 kind 확인의 남은 것' 1 (가)②).
+# 403(인가·출처 확인 거절, W7-WIR-08)·405(TRACE, W7-SEC-04)도 같은 고정 본문으로 바꾼다. 403은 대상 거절을 401로 바꾸는 첫 고치기 뒤에 둔다(그 고치기가 먼저 맞는다).
+# 라우트에 따로 건 BackendTrafficPolicy(한도)는 mergeType: StrategicMerge로 이 정책에 합쳐 그 라우트에도 이 응답 고치기가 닿는다.
+# 게이트웨이가 만든 503(차단 상한 넘침·연결 실패·건강한 파드 없음)에는 Retry-After: 2 [가정]를 단다(docs/infra.md §4.1 '게이트웨이 차단 상한', docs/api/guidelines.md §2, V-T43 ②).
+# 차단 상한(circuitBreaker)도 이 정책에 두어, 합친 라우트 정책이 그 칸을 적지 않으면 이 값이 그 라우트에 닿는다.
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: gw-staff-responses
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: Gateway
+      name: gw-staff
+  # 차단 상한(서킷 브레이커, docs/infra.md §4.1 '게이트웨이 차단 상한', V-T43). 프록시 파드 하나·라우트 규칙 하나마다 센다.
+  # 값은 정본 '지금 값과 잰 값(적용 보류)'의 지금 값이다(BAT-058 진단 측정이 결정 규칙대로 정함, docs/infra.md §4.1 '진단 측정으로 정함', ADR-0287 결정 11).
+  # 연결 = 동시 처리 = ⌈k × R_pod × L_gw⌉, 보류 = ⌈동시 × q⌉. 재시도(retry)는 어디에도 두지 않는다(ADR-0009 결정 3)
+  circuitBreaker:
+    maxConnections: 6084
+    maxParallelRequests: 6084
+    maxPendingRequests: 761
+  responseOverride:
+    - match:
+        statusCodes:
+          - type: Value
+            value: 403
+        responseHeaders:
+          - name: WWW-Authenticate
+            value:
+              type: RegularExpression
+              value: .*invalid_token.*
+      source: Local
+      response:
+        statusCode: 401
+        contentType: application/problem+json
+        body:
+          type: Inline
+          inline: '{"type":"about:blank","title":"Unauthorized","status":401}'
+        header:
+          set:
+            - name: WWW-Authenticate
+              value: Bearer error="invalid_token"
+            - name: Strict-Transport-Security
+              value: max-age=31536000; includeSubDomains
+            - name: X-Content-Type-Options
+              value: nosniff
+            - name: Content-Security-Policy
+              value: default-src 'none'; frame-ancestors 'none'
+    # www 출처의 403(입장 토큰 ⑨ 다른 회차를 Lua가 낸 것, 교차 출처 필터가 머리를 단 출처 확인·인가 403): 고친 응답은 머리를 새로 써
+    # Lua·교차 출처 필터가 단 머리가 빠지므로 같은 머리 넷을 고정 값으로 다시 단다(docs/infra.md §4.1 '거절 응답의 교차 출처 머리', ADR-0288 결정 6,
+    # BAT-057 리뷰 반영 R057-1). 조건 없는 403 고치기보다 앞에 둔다(먼저 맞는 것이 이긴다). 허용 밖 출처는 머리가 없어 아래 조건 없는 403으로 간다
+    - match:
+        statusCodes:
+          - type: Value
+            value: 403
+        responseHeaders:
+          - name: Access-Control-Allow-Origin
+            value:
+              type: Exact
+              value: https://staff.peaket.example
+      source: Local
+      response:
+        contentType: application/problem+json
+        body:
+          type: Inline
+          inline: '{"type":"about:blank","title":"Forbidden","status":403}'
+        header:
+          set:
+            - name: Strict-Transport-Security
+              value: max-age=31536000; includeSubDomains
+            - name: X-Content-Type-Options
+              value: nosniff
+            - name: Content-Security-Policy
+              value: default-src 'none'; frame-ancestors 'none'
+            - name: Access-Control-Allow-Origin
+              value: https://staff.peaket.example
+            - name: Access-Control-Allow-Credentials
+              value: "true"
+            - name: Vary
+              value: Origin
+            - name: Access-Control-Expose-Headers
+              value: WWW-Authenticate
+    - match:
+        statusCodes:
+          - type: Value
+            value: 413
+      source: Local
+      response:
+        contentType: application/problem+json
+        body:
+          type: Inline
+          inline: '{"type":"about:blank","title":"Content Too Large","status":413}'
+        header:
+          set:
+            - name: Strict-Transport-Security
+              value: max-age=31536000; includeSubDomains
+            - name: X-Content-Type-Options
+              value: nosniff
+            - name: Content-Security-Policy
+              value: default-src 'none'; frame-ancestors 'none'
+    - match:
+        statusCodes:
+          - type: Value
+            value: 429
+        requestHeaders:
+          - name: X-User-Id
+            value:
+              type: RegularExpression
+              value: .+
+      source: Local
+      response:
+        contentType: application/problem+json
+        body:
+          type: Inline
+          inline: '{"type":"about:blank","title":"Too Many Requests","status":429}'
+        header:
+          set:
+            - name: Retry-After
+              value: "60"
+            - name: Strict-Transport-Security
+              value: max-age=31536000; includeSubDomains
+            - name: X-Content-Type-Options
+              value: nosniff
+            - name: Content-Security-Policy
+              value: default-src 'none'; frame-ancestors 'none'
+    - match:
+        statusCodes:
+          - type: Value
+            value: 429
+      source: Local
+      response:
+        contentType: application/problem+json
+        body:
+          type: Inline
+          inline: '{"type":"about:blank","title":"Too Many Requests","status":429}'
+        header:
+          set:
+            - name: Retry-After
+              value: "1"
+            - name: Strict-Transport-Security
+              value: max-age=31536000; includeSubDomains
+            - name: X-Content-Type-Options
+              value: nosniff
+            - name: Content-Security-Policy
+              value: default-src 'none'; frame-ancestors 'none'
+    - match:
+        statusCodes:
+          - type: Value
+            value: 503
+      source: Local
+      response:
+        contentType: application/problem+json
+        body:
+          type: Inline
+          inline: '{"type":"about:blank","title":"Service Unavailable","status":503}'
+        header:
+          set:
+            - name: Retry-After
+              value: "2"
+            - name: Strict-Transport-Security
+              value: max-age=31536000; includeSubDomains
+            - name: X-Content-Type-Options
+              value: nosniff
+            - name: Content-Security-Policy
+              value: default-src 'none'; frame-ancestors 'none'
+    - match:
+        statusCodes:
+          - type: Value
+            value: 403
+      source: Local
+      response:
+        contentType: application/problem+json
+        body:
+          type: Inline
+          inline: '{"type":"about:blank","title":"Forbidden","status":403}'
+        header:
+          set:
+            - name: Strict-Transport-Security
+              value: max-age=31536000; includeSubDomains
+            - name: X-Content-Type-Options
+              value: nosniff
+            - name: Content-Security-Policy
+              value: default-src 'none'; frame-ancestors 'none'
+    - match:
+        statusCodes:
+          - type: Value
+            value: 405
+      source: Local
+      response:
+        contentType: application/problem+json
+        body:
+          type: Inline
+          inline: '{"type":"about:blank","title":"Method Not Allowed","status":405}'
+        header:
+          set:
+            - name: Strict-Transport-Security
+              value: max-age=31536000; includeSubDomains
+            - name: X-Content-Type-Options
+              value: nosniff
+            - name: Content-Security-Policy
+              value: default-src 'none'; frame-ancestors 'none'
+---
+# gw-staff-trace: 교차 출처 응답만(토큰 확인 없음)
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: gw-staff-trace-security
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-staff-trace
+  cors:
+    allowOrigins:
+      - https://staff.peaket.example
+    allowMethods:
+      - GET
+      - POST
+      - PUT
+      - PATCH
+      - DELETE
+    allowHeaders:
+      - Content-Type
+      - Idempotency-Key
+      - If-Match
+      - X-Reauth-Token
+      - X-Admission-Token
+      - X-Client-Ephemeral-Key
+      - X-Purchase-Mac
+      - X-Purchase-Seq
+      - X-Peaket-Event-Id
+      - X-Requested-With
+    exposeHeaders:
+      - Date
+      - X-Trace-Id
+      - ETag
+      - Location
+      - Retry-After
+      - WWW-Authenticate
+    maxAge: 7200s
+    allowCredentials: true
+---
+# gw-staff-public: 교차 출처·출처 확인(토큰 확인 없음, 공개 경로)
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: gw-staff-public-security
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-staff-public
+  cors:
+    allowOrigins:
+      - https://staff.peaket.example
+    allowMethods:
+      - GET
+      - POST
+      - PUT
+      - PATCH
+      - DELETE
+    allowHeaders:
+      - Content-Type
+      - Idempotency-Key
+      - If-Match
+      - X-Reauth-Token
+      - X-Admission-Token
+      - X-Client-Ephemeral-Key
+      - X-Purchase-Mac
+      - X-Purchase-Seq
+      - X-Peaket-Event-Id
+      - X-Requested-With
+    exposeHeaders:
+      - Date
+      - X-Trace-Id
+      - ETag
+      - Location
+      - Retry-After
+      - WWW-Authenticate
+    maxAge: 7200s
+    allowCredentials: true
+  csrf:
+    additionalOrigins:
+      - https://staff.peaket.example
+---
+# gw-staff-api: 교차 출처·출처 확인·토큰 확인·인가(유효한 토큰)
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: gw-staff-api-security
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-staff-api
+  cors:
+    allowOrigins:
+      - https://staff.peaket.example
+    allowMethods:
+      - GET
+      - POST
+      - PUT
+      - PATCH
+      - DELETE
+    allowHeaders:
+      - Content-Type
+      - Idempotency-Key
+      - If-Match
+      - X-Reauth-Token
+      - X-Admission-Token
+      - X-Client-Ephemeral-Key
+      - X-Purchase-Mac
+      - X-Purchase-Seq
+      - X-Peaket-Event-Id
+      - X-Requested-With
+    exposeHeaders:
+      - Date
+      - X-Trace-Id
+      - ETag
+      - Location
+      - Retry-After
+      - WWW-Authenticate
+    maxAge: 7200s
+    allowCredentials: true
+  csrf:
+    additionalOrigins:
+      - https://staff.peaket.example
+  jwt:
+    providers:
+      - name: staff-staff
+        issuer: https://identity.peaket.example
+        audiences:
+          - staff
+        remoteJWKS:
+          uri: http://identity-svc.core.svc.cluster.local:8080/internal/jwks/staff.json
+          backendRefs:
+            - group: ""
+              kind: Service
+              name: identity-svc
+              namespace: core
+              port: 8080
+          cacheDuration: 300s
+        extractFrom:
+          headers:
+            - name: Authorization
+              valuePrefix: "Bearer "
+          cookies:
+            - __Secure-peaket_staff_at
+        claimToHeaders:
+          - header: X-User-Id
+            claim: sub
+          - header: X-Session-Id
+            claim: sid
+          - header: X-User-Aud
+            claim: aud
+          - header: X-User-Scope
+            claim: scope
+  authorization:
+    defaultAction: Deny
+    rules:
+      - name: valid-token
+        action: Allow
+        principal:
+          jwt:
+            provider: staff-staff
+            claims:
+              - name: aud
+                values:
+                  - staff
+---
+# gw-staff-api: 공통 Lua + 토큰 유형(typ) 확인(JWT 확인보다 앞에서 실린 토큰의 머리를 직접 읽는다)
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: EnvoyExtensionPolicy
+metadata:
+  name: gw-staff-api-edge
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-staff-api
+  lua:
+    - type: ValueRef
+      valueRef:
+        group: ""
+        kind: ConfigMap
+        name: peaket-gateway-edge-lua
+      filterContext:
+        originVerify: true
+        checkTyp: true
+        tokenCookie: __Secure-peaket_staff_at
+        tokenScheme: Bearer
+---
+# gw-staff-app: 소비자 웹과 같은 앱 서버의 스태프 화면. 브라우저 traceparent를 옮긴 x-peaket-browser-traceparent를 이 라우트에서만 넘긴다(docs/observability.md §6). CSP·Referrer-Policy·COOP는 앱 값을 그대로 둔다
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: gw-staff-app
+  namespace: envoy-gateway-system
+spec:
+  parentRefs:
+    - name: gw-staff
+      sectionName: staff
+  hostnames:
+    - staff.peaket.example
+  rules:
+    - matches:
+        - path:
+            type: PathPrefix
+            value: /
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-peaket-app
+                value: web
+              - name: x-forwarded-for
+                value: "%DOWNSTREAM_REMOTE_ADDRESS_WITHOUT_PORT%"
+            # 게이트웨이가 옮긴 앱 머리(x-peaket-origin-app)는 텔레메트리 입구만 읽는다. 바깥 값이 든 채 백엔드로 넘기지 않는다(docs/infra.md §4.1)
+            remove:
+              - x-peaket-origin-app
+      backendRefs:
+        - group: ""
+          kind: Service
+          name: web
+          namespace: web
+          port: 3000
+---
+# gw-staff: /v1의 남은 경로도 TRACE는 404가 아니라 405다. 생성 TRACE 라우트의 정규식(/.*)이 아래 404 라우트의 /v1/.*보다 짧아 밀리므로 같은 길이로 다시 적는다
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: gw-staff-v1-trace
+  namespace: envoy-gateway-system
+spec:
+  parentRefs:
+    - name: gw-staff
+      sectionName: staff
+  hostnames:
+    - staff.peaket.example
+  rules:
+    - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/.*
+          method: TRACE
+        - path:
+            type: Exact
+            value: /v1
+          method: TRACE
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-peaket-app
+                value: web
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.envoyproxy.io
+            kind: HTTPRouteFilter
+            name: peaket-trace-not-allowed
+---
+# gw-staff: /v1 아래에서 계약 라우트에 맞지 않는 경로·메서드는 404다. 앱 서버로 넘기지 않는다(토큰 확인 없음, 정규식이 앱 서버의 앞부분 매치보다 먼저다)
+apiVersion: gateway.networking.k8s.io/v1
+kind: HTTPRoute
+metadata:
+  name: gw-staff-not-found
+  namespace: envoy-gateway-system
+spec:
+  parentRefs:
+    - name: gw-staff
+      sectionName: staff
+  hostnames:
+    - staff.peaket.example
+  rules:
+    - matches:
+        - path:
+            type: RegularExpression
+            value: /v1/.*
+        - path:
+            type: Exact
+            value: /v1
+      filters:
+        - type: RequestHeaderModifier
+          requestHeaderModifier:
+            set:
+              - name: x-peaket-app
+                value: web
+        - type: ExtensionRef
+          extensionRef:
+            group: gateway.envoyproxy.io
+            kind: HTTPRouteFilter
+            name: peaket-api-not-found
+---
+# gw-staff-not-found: 교차 출처 응답만(토큰 확인 없음)
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: SecurityPolicy
+metadata:
+  name: gw-staff-not-found-security
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-staff-not-found
+  cors:
+    allowOrigins:
+      - https://staff.peaket.example
+    allowMethods:
+      - GET
+      - POST
+      - PUT
+      - PATCH
+      - DELETE
+    allowHeaders:
+      - Content-Type
+      - Idempotency-Key
+      - If-Match
+      - X-Reauth-Token
+      - X-Admission-Token
+      - X-Client-Ephemeral-Key
+      - X-Purchase-Mac
+      - X-Purchase-Seq
+      - X-Peaket-Event-Id
+      - X-Requested-With
+    exposeHeaders:
+      - Date
+      - X-Trace-Id
+      - ETag
+      - Location
+      - Retry-After
+      - WWW-Authenticate
+    maxAge: 7200s
+    allowCredentials: true
+---
+# gw-staff: 스태프 계정마다 분당 60회(docs/infra.md §4.1 '전역 레이트 리밋 걸기', gw-fan과 같은 값). 토큰이 없는 요청은 세지 않는다
+apiVersion: gateway.envoyproxy.io/v1alpha1
+kind: BackendTrafficPolicy
+metadata:
+  name: gw-staff-account-rate-limit
+  namespace: envoy-gateway-system
+spec:
+  targetRefs:
+    - group: gateway.networking.k8s.io
+      kind: HTTPRoute
+      name: gw-staff-api
+  mergeType: StrategicMerge
+  rateLimit:
+    global:
+      rules:
+        - clientSelectors:
+          - headers:
+              - name: X-User-Id
+                type: Distinct
+          limit:
+            requests: 60
+            unit: Minute
+          shared: true

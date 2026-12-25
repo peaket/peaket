@@ -22,10 +22,10 @@ const HERE = dirname(fileURLToPath(import.meta.url));
 const DIR = resolve(HERE, '..');
 
 // ---- 정본 값(docs/infra.md §4.1 '게이트웨이 차단 상한') ----
-const GATEWAYS = ['gw-queue', 'gw-fan', 'gw-partner', 'gw-ops', 'gw-scanner'];
+const GATEWAYS = ['gw-queue', 'gw-fan', 'gw-partner', 'gw-ops', 'gw-scanner', 'gw-staff'];
 /**
  * 지금 운영 값(docs/infra.md §4.1 '지금 값과 잰 값(적용 보류)'·'진단 측정으로 정함', 실측(PC) 2026-11-19 BAT-058 진단 측정, ADR-0287 결정 11, k 3.9·R_pod 3,120):
- * gw-queue는 동시·연결 2,434와 보류 305, 나머지 넷은 동시·연결 6,084와 보류 761. 이력: 첫 값(측정 전) 2,400·300·6,000·750, 첫 측정의 잰 값(적용 보류) 3,120·390·7,800·975
+ * gw-queue는 동시·연결 2,434와 보류 305, 나머지 다섯은 동시·연결 6,084와 보류 761. 이력: 첫 값(측정 전) 2,400·300·6,000·750, 첫 측정의 잰 값(적용 보류) 3,120·390·7,800·975
  */
 const LIMITS = {
   'gw-queue': { maxConnections: 2434, maxParallelRequests: 2434, maxPendingRequests: 305 },
@@ -33,6 +33,8 @@ const LIMITS = {
   'gw-partner': { maxConnections: 6084, maxParallelRequests: 6084, maxPendingRequests: 761 },
   'gw-ops': { maxConnections: 6084, maxParallelRequests: 6084, maxPendingRequests: 761 },
   'gw-scanner': { maxConnections: 6084, maxParallelRequests: 6084, maxPendingRequests: 761 },
+  // 재지 않은 값이다. 나머지 넷과 같게 둔다 [가정](ADR-0573)
+  'gw-staff': { maxConnections: 6084, maxParallelRequests: 6084, maxPendingRequests: 761 },
 };
 /** 길게 쥐는 규칙(관제 SSE 두 흐름)은 세 칸 65,536 [가정] */
 const LONG_HOLD = { maxConnections: 65536, maxParallelRequests: 65536, maxPendingRequests: 65536 };
@@ -44,7 +46,7 @@ const RETRY_AFTER_503 = '2';
 const RETRY_AFTER_429_ACCOUNT = '60';
 const RETRY_AFTER_429_OTHER = '1';
 const PROBLEM_503 = { type: 'about:blank', title: 'Service Unavailable', status: 503 };
-const API_HOST = { 'gw-queue': 'queue.peaket.example', 'gw-fan': 'api.peaket.example', 'gw-partner': 'partner-api.peaket.example', 'gw-ops': 'ops-api.peaket.example', 'gw-scanner': 'scanner-api.peaket.example' };
+const API_HOST = { 'gw-queue': 'queue.peaket.example', 'gw-fan': 'api.peaket.example', 'gw-partner': 'partner-api.peaket.example', 'gw-ops': 'ops-api.peaket.example', 'gw-scanner': 'scanner-api.peaket.example', 'gw-staff': 'staff.peaket.example' };
 /** 관제 SSE 두 흐름(요청 시간 상한을 끈 규칙, docs/infra.md §4.1 '경로별 시간 상한')과 결제 결과 롱 폴링(27초) — 계약 경로로 고른다(규칙 이름에 기대지 않는다) */
 const SSE_REQUESTS = [
   ['GET', '/v1/ops/events/e-breaker/live'],

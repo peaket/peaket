@@ -199,7 +199,7 @@ ASVS(웹 보안 기준을 만드는 비영리 단체 OWASP가 만든 웹 앱 보
 
 ### 5.1 게이트웨이(ADR-0008)
 
-- 게이트웨이는 클라이언트별로 다섯이다(gw-queue, gw-fan, gw-partner, gw-ops, gw-scanner). 각자 자기 대상의 서명 키만 믿으므로, 다른 대상의 토큰은 역할과 상관없이 401이다(I-T19, I-T36).
+- 게이트웨이는 클라이언트별로 여섯이다(gw-queue, gw-fan, gw-partner, gw-ops, gw-scanner, gw-staff). 각자 자기 대상의 서명 키만 믿으므로, 다른 대상의 토큰은 역할과 상관없이 401이다(I-T19, I-T36).
 - 경로마다 허용하는 대상·`scope`를 Envoy Gateway `SecurityPolicy`의 `authorization` 규칙으로 적는다. 역할은 게이트웨이가 보지 않는다. 토큰에 역할이 없고, 서비스가 요청마다 판정한다(소유자 결정 2026-10-31, ADR-0172). `defaultAction`은 `Deny`로 적는다. Envoy Gateway는 이 값을 적지 않아도 기본이 `Deny`이고, 규칙은 처음 맞는 것이 이긴다(API 문서, 2026-10-30 확인). 그래도 읽는 사람이 헷갈리지 않게 적는다(추천 적용 2026-10-30).
 - 공개 경로(로그인 없이 부르는 경로)는 따로 묶은 경로 정의에 두고, docs/api/openapi.yaml의 공개 표시(`security: []`)와 같은 목록으로 맞춘다.
 - **게이트웨이가 요구하는 스코프(추천 적용 2026-11-16, BAT-060 시험 이의)**: 작업마다 openapi 확장 칸 `x-peaket-scopes`에 적는다(지금 값은 `ticket:buy`뿐). 붙은 작업은 대기열 진입·입장 확정과 구매 경로(위 §3.5 '구매 경로', 모든 갈래에 `admissionToken`)다. openapi `security`의 쿠키 방식에는 스코프 칸이 없어 이 칸을 둔다. 게이트웨이 라우트 생성기가 이 칸으로 라우트의 인가를 대조하고, 칸의 값이 이상하면(배열이 아님, 모르는 값, `ticket:buy`인데 토큰 없는 갈래가 있음) 조용히 버리지 않고 멈춘다(docs/infra.md §4.1 '인증 종류 대조' ④, 추천 적용 2026-11-17, W9-fix3).
@@ -245,7 +245,7 @@ docs/api/openapi.yaml의 모든 작업은 허용 역할 칸 `x-peaket-roles`를 
 | --- | --- | --- | --- | --- |
 | `public` | 로그인하지 않은 누구나(공개 작업) | `{}`(빈 요구: `security: []`, 또는 `security: [{}, …]`의 첫 대안) | — | 모든 게이트웨이와 정적 파일 호스트 |
 | `fan` | 팬 계정(docs/planning/03 §3 팬 열. 역할이 없는 계정이다, §3.1) | `fanCookie`·`refreshCookie`·`linkCookie` | `admissionToken` | gw-fan·gw-queue, 계정 연결 제안은 소비자 웹 앱 서버 |
-| `staff` | 현장 스태프 계정의 휴대폰 웹(초대 수락, 스캐너 로그인 승인, 내 배정, 스캐너 로그아웃. ADR-0490·0541). 배정은 서비스가 본다 | `staffCookie`·`staffRefreshCookie` | — | gw-staff(아직 없음, ADR-0490 '남은 일') |
+| `staff` | 현장 스태프 계정의 휴대폰 웹(초대 수락, 스캐너 로그인 승인, 내 배정, 스캐너 로그아웃. ADR-0490·0541). 배정은 서비스가 본다 | `staffCookie`·`staffRefreshCookie` | — | gw-staff(정의만 있고 배포 전, ADR-0573) |
 | `partner_admin` | 파트너 관리자 | `partnerCookie`·`partnerRefreshCookie` | — | gw-partner |
 | `partner_member` | 파트너 실무자 | `partnerCookie`·`partnerRefreshCookie` | — | gw-partner |
 | `viewer` | 관제 역할: 대시보드와 지표 조회만(docs/features/control-tower.md §10의 관제 역할군) | `opsCookie`·`opsRefreshCookie` | — | gw-ops |

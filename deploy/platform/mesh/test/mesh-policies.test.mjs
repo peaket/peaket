@@ -34,7 +34,7 @@ const CACERTS = join(MESH, 'cacerts.yaml');
 // ===================== 정본 값 =====================
 
 const GW_NS = 'envoy-gateway-system';
-const GATEWAYS = ['gw-fan', 'gw-ops', 'gw-partner', 'gw-queue', 'gw-scanner'];
+const GATEWAYS = ['gw-fan', 'gw-ops', 'gw-partner', 'gw-queue', 'gw-scanner', 'gw-staff'];
 /** docs/devops.md §5.2 '네임스페이스 지도'(inv-ingest는 docs/streaming.md §2.2, core-notify-sender는 core의 notify 워커, Prometheus는 observability) */
 const NAMESPACE_OF = {
   'admission-ctrl': 'queue',
@@ -538,7 +538,7 @@ function restGateways() {
   if (reachCache) return reachCache;
   const r = gatewayReach();
   assert.ok(r.routes > 0, 'deploy/gateways 맨 위 YAML에서 라우트를 하나도 읽지 못했다');
-  assert.deepEqual(sorted(r.gateways), GATEWAYS, 'deploy/gateways의 Gateway는 다섯이다');
+  assert.deepEqual(sorted(r.gateways), GATEWAYS, 'deploy/gateways의 Gateway는 여섯이다');
   for (const p of r.pairs) {
     assert.equal(p.kind, 'Service', `${p.via}: Service가 아닌 백엔드 ${p.kind}/${p.name}`);
     assert.ok(REST_RECEIVERS.includes(p.name), `${p.via}: 이 시험의 정본 표에 없는 백엔드 ${p.namespace}/${p.name}(새 서비스면 정본 표와 시험을 함께 고친다)`);
@@ -698,10 +698,10 @@ const ALL_PORTS = [8080, WEBHOOK_PORT, 3000, 3001, 50051, 50052, 50061, METRICS_
 test('MS-01 D-T36 ① 정적 게이트웨이 → 서비스 REST 포트: 두 생성 파일의 REST 규칙에 든 게이트웨이가 라우트 backendRefs·remoteJWKS로 시험이 뽑은 쌍과 같고, 경로를 보내지 않는 게이트웨이는 하나씩 없다', () => {
   const reach = restGateways();
   // 정본 쌍의 보기(계획 6 MS-01, 2026-11-18 저장소 라우트): 시험의 라우트 읽기가 틀리면 여기서 먼저 깨진다
-  assert.deepEqual(sorted(reach.get('core-svc')), ['gw-fan', 'gw-ops', 'gw-partner'], 'core-svc REST에 닿는 게이트웨이(gw-queue·gw-scanner 없음)');
+  assert.deepEqual(sorted(reach.get('core-svc')), ['gw-fan', 'gw-ops', 'gw-partner', 'gw-staff'], 'core-svc REST에 닿는 게이트웨이(gw-queue·gw-scanner 없음)');
   assert.deepEqual(sorted(reach.get('queue-svc')), ['gw-queue'], 'queue-svc REST는 gw-queue만');
   assert.ok(reach.get('identity-svc').has('gw-queue'), 'gw-queue는 공개키 묶음(remoteJWKS)으로 identity-svc REST에 닿는다');
-  assert.deepEqual(sorted(reach.get('web')), ['gw-fan'], '손으로 쓴 gw-fan.yaml의 web 백엔드');
+  assert.deepEqual(sorted(reach.get('web')), ['gw-fan', 'gw-staff'], '손으로 쓴 gw-fan.yaml·gw-staff.yaml의 web 백엔드');
   assert.deepEqual(sorted(reach.get('partner')), ['gw-partner'], '손으로 쓴 gw-partner.yaml의 partner 백엔드');
   const mesh = meshObjects();
   const meshless = meshlessObjects();
