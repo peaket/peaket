@@ -48,6 +48,11 @@ const bad = (title: string) => new ProblemError({ type: 'invalid-query', status:
 export class WebhookDispatcher {
   constructor(private readonly d: DispatcherDeps) {}
 
+  /** 이 사건 종류를 고른 켜진 주소가 있는가. 사건을 만드는 쪽이 자료를 더 읽기 전에 본다 */
+  async hasSubscriber(promoterId: string, eventType: WebhookEventType): Promise<boolean> {
+    return (await this.d.store.listActiveEndpoints(promoterId)).some((e) => e.eventTypes.includes(eventType));
+  }
+
   /** 사건 하나를 구독한 엔드포인트마다 발송 행을 만든다. 같은 사건은 같은 webhook-id다. */
   async enqueue(input: EnqueueInput): Promise<WebhookDeliveryView[]> {
     if (!WEBHOOK_EVENT_TYPES.includes(input.eventType)) throw bad('모르는 웹훅 이벤트 종류입니다');

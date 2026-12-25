@@ -999,6 +999,9 @@ export interface SettlementEventValue {
   eventKey: string;
   /** STATEMENT_NOTIFIED에만 있다 */
   noticeReason?: StatementNoticeReason;
+  /** STATEMENT_NOTIFIED에만 있다: 지급액과 이의 기한(파트너 웹훅 statement.notified, ADR-0564) */
+  payoutAmount?: number;
+  disputeDueAt?: string;
 }
 
 /** 내용에서 정한 UUID 꼴(sha256 앞 16바이트, 판 8·변형 RFC 4122). 같은 재료면 같은 값이라 다시 보내도 중복 제거된다 */
@@ -1048,6 +1051,8 @@ export function statementNotifiedEvent(s: StatementRecord, noticeReason: Stateme
     occurredAt: at.toISOString(),
     eventKey: settlementEventKey(s.statementId, 'STATEMENT_NOTIFIED', auditId),
     noticeReason,
+    payoutAmount: s.payoutAmount,
+    ...(s.disputeDueAt ? { disputeDueAt: s.disputeDueAt.toISOString() } : {}),
   };
 }
 

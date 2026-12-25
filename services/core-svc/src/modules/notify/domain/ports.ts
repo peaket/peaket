@@ -33,3 +33,16 @@ export const WEBHOOK_TRANSPORT = Symbol.for('peaket.notify.webhook-transport');
 export interface WebhookTransport {
   send(input: { url: string; headers: Record<string, string>; body: string }): Promise<{ status: number }>;
 }
+
+// ---- 파트너 웹훅 order.cancelled의 재료(ADR-0564) ----
+export type WebhookCancelCause = 'FAN' | 'EVENT_CANCELLATION' | 'EVENT_POSTPONEMENT' | 'OPERATOR';
+export interface OrderCancellationView {
+  readonly cancellationId: string;
+  readonly refundAmount: number;
+  readonly cause: WebhookCancelCause;
+  readonly cancelledAt: string;
+}
+/** purchase-svc `GET /internal/v1/orders/{orderId}/cancellations`: 환급을 시작한 취소만 준다. 없는 주문은 빈 목록이다 */
+export interface OrderCancellationReader {
+  cancellations(orderId: string): Promise<readonly OrderCancellationView[]>;
+}

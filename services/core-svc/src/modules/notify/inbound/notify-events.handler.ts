@@ -6,6 +6,7 @@
 import { AccountMerged, LoginMethodChanged, NewDeviceLogin, OrderEvent, type AccountMergedOutput, type LoginMethodChangedOutput, type NewDeviceLoginOutput, type OrderEventOutput } from '@peaket/contracts/asyncapi';
 import type { ConsumedMessage, KeyedHandler } from '@peaket/platform';
 import type { NotificationIntake } from '../application/notification-intake.js';
+import type { WebhookSources } from '../application/webhook-sources.js';
 
 export type NotifyKafkaEvent =
   | { topic: 'trade.orders'; order: OrderEventOutput }
@@ -23,7 +24,7 @@ export interface NotifyOrderReader {
 }
 
 export class NotifyEventHandler implements KeyedHandler<NotifyKafkaEvent> {
-  constructor(private readonly d: { intake: Intake; logger?: { warn(o: object, msg?: string): void }; orderReader?: NotifyOrderReader }) {}
+  constructor(private readonly d: { intake: Intake; logger?: { warn(o: object, msg?: string): void }; orderReader?: NotifyOrderReader; /** 파트너 웹훅(ADR-0564). 없으면 만들지 않는다 */ webhooks?: Pick<WebhookSources, 'orderConfirmed' | 'orderCancelled'> }) {}
 
   /**
    * Kafka 값 바이트를 계약 Zod로 해독한다. null·JSON 아님·Avro로 읽지 못함·계약 위반은 던져 보류로 간다.
@@ -72,7 +73,10 @@ export class NotifyEventHandler implements KeyedHandler<NotifyKafkaEvent> {
   async handle(e: NotifyKafkaEvent): Promise<void> {
     switch (e.topic) {
       case 'trade.orders': {
-        if (!NOTICE_TYPES.has(e.order.type)) return; // 알림 대상이 아닌 주문 사건은 no-op(오프셋만 커밋)
+        if (!NOTICE_TYPES.has(e.order.type)) {
+          await this.#webhook(e.order); // 팬 알림 대상이 아닌 주문 사건은 파트너 웹훅만 본다
+          return;
+        }
         const occurredAtMs = Date.parse(e.order.occurredAt);
         await this.d.intake.tradeEvent({
           type: e.order.type as 'EVENT_CANCELLATION_CONFIRMED' | 'EVENT_POSTPONED' | 'REFUNDED' | 'REFUND_FAILED',
@@ -85,6 +89,7 @@ export class NotifyEventHandler implements KeyedHandler<NotifyKafkaEvent> {
           ...(e.order.postponedTo !== undefined ? { postponedTo: e.order.postponedTo } : {}),
           ...(e.order.refundWindowClosesAt !== undefined ? { refundWindowClosesAt: e.order.refundWindowClosesAt } : {}),
         });
+        await this.#webhook(e.order);
         return;
       }
       case 'identity.accounts-merged': {
@@ -112,5 +117,15 @@ export class NotifyEventHandler implements KeyedHandler<NotifyKafkaEvent> {
         await this.d.intake.newDeviceLogin(e.device);
       }
     }
+  }
+
+  /** 확정은 처음 한 번만, 취소는 일부·전부 환급 사건마다 본다(취소가 생길 때와 환급이 끝날 때 모두 이 둘이 온다) */
+  async #webhook(o: OrderEventOutput): Promise<void> {
+    const { webhooks } = this.d;
+    if (!webhooks) return;
+    const { eventId, orderId } = o;
+    const occurredAt = new Date(o.occurredAt);
+    if (o.type === 'CONFIRMED' && o.firstInStage) await webhooks.orderConfirmed({ eventId, orderId, amount: o.amount, tierIds: o.items.map((i) => i.tierId), occurredAt });
+    else if (o.type === 'PARTIALLY_REFUNDED' || o.type === 'REFUNDED') await webhooks.orderCancelled({ eventId, orderId, occurredAt });
   }
 }

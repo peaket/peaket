@@ -169,10 +169,10 @@ export interface CoreApplyStore {
 
 // ---- 판정 알림(ADR-0517 결정 3, 파트너 알림함 SCR-062) ----
 
-/** core-svc에 보내는 판정 알림 한 건. 이 칸이 요청 본문 전부다(내부 판정 사유·판정자·귀책·금액은 없다) */
+/** core-svc에 보내는 판정 알림 한 건. 이 칸이 요청 본문 전부다(내부 판정 사유·판정자·금액은 없다) */
 export type DecisionNotice = { readonly requestId: string; readonly eventId: string; readonly promoterId: string; readonly kind: EventCancellationKind } & (
   | { readonly result: 'REJECTED'; readonly reason: string }
-  | { readonly result: 'CONFIRMED'; /** 연기 확정에만 있다(ISO 8601) */ readonly newStartsAt?: string }
+  | { readonly result: 'CONFIRMED'; /** 연기 확정에만 있다(ISO 8601) */ readonly newStartsAt?: string; /** 파트너 웹훅에 싣는 귀책 갈래와 확정 시각(ADR-0564) */ readonly fault?: EventCancellationFault; readonly confirmedAt?: string }
 );
 
 /** core-svc POST /internal/v1/notify/event-cancellation-decisions. 2xx가 아니거나 시간 초과·연결 실패면 던진다(4xx는 DecisionNoticeRejected) */

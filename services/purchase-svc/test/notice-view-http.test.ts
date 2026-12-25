@@ -33,11 +33,15 @@ const notice = {
   eventId: EVENT,
   tierIds: ['R', 'S'],
 };
+const cancellation = { cancellationId: '0190f3a1-7c2e-7f00-8000-0000000000c1', refundAmount: 99_000, cause: 'FAN' as const, cancelledAt: '2026-12-25T03:00:00.000Z' };
 const noticeViews = {
   calls: [] as string[],
   async get(orderId: string) {
     this.calls.push(orderId);
     return orderId === ORDER ? notice : undefined;
+  },
+  async cancellations(orderId: string) {
+    return orderId === ORDER ? [cancellation] : undefined;
   },
 };
 
@@ -106,6 +110,26 @@ describe('F-06-8 notice-view', () => {
     expect(noticeAllowedOf!({ status: 'PARTIALLY_REFUNDED', orderCancellationActive: false, eventCancellationApprovalPending: false })).toBe(false);
     expect(noticeAllowedOf!({ status: 'CONFIRMED', orderCancellationActive: true, eventCancellationApprovalPending: false })).toBe(false);
     expect(noticeAllowedOf!({ status: 'CONFIRMED', orderCancellationActive: false, eventCancellationApprovalPending: true })).toBe(false);
+  });
+
+  test('N-T41 ⑦ [ASVS v5.0.0-8.2.1] 주문의 취소 목록은 내부 토큰으로만 읽히고, 금액·갈래·시각만 준다', async () => {
+    const read = (orderId: string, token?: string) => svc.http.inject({ method: 'GET', url: `/internal/v1/orders/${orderId}/cancellations`, headers: token ? { 'x-peaket-internal-token': token } : {} });
+    expect((await read(ORDER)).statusCode).toBe(401);
+    expect((await read(ORDER, 'wrong-token')).statusCode).toBe(401);
+    expect((await read(UNKNOWN, TOKEN)).statusCode).toBe(404);
+    expect(json(await read(ORDER, TOKEN))).toEqual({ items: [cancellation] });
+  });
+
+  test('N-T41 ⑦ 환급을 시작한 취소만 읽고 재량 면제는 뺀다. 자세한 까닭은 네 갈래로 줄인다', async () => {
+    const db = scriptedDatabase({ owns: null });
+    try {
+      expect(await new booking.DrizzleBookingNoticeReader(db).cancellations(ORDER)).toBeUndefined();
+      const query = db.sent[0]!.text;
+      expect(query).toContain("c.status in ('REFUND_PENDING', 'REFUNDED')");
+      expect(query).toContain("c.approval_kind is distinct from 'DISCRETIONARY_WAIVER'");
+    } finally {
+      await db.close();
+    }
   });
 
   test('IR068-14 주문 취소 진행 판정은 REQUESTED·REFUND_PENDING만 활성으로 본다', async () => {

@@ -274,6 +274,41 @@ export const tradeSettlementEvent: Readonly<Record<string, unknown>> = {
           ]
         }
       ]
+    },
+    {
+      "name": "payoutAmount",
+      "doc": "STATEMENT_NOTIFIED 때 지급액(원, 0 아래면 미수금). 파트너 웹훅 statement.notified에 싣는다(ADR-0564, 2026-12-25). 이 칸이 없는 옛 사건은 웹훅을 만들지 않는다",
+      "type": [
+        "null",
+        "long"
+      ],
+      "default": null,
+      "x-present-when": [
+        {
+          "type": [
+            "STATEMENT_NOTIFIED"
+          ]
+        }
+      ]
+    },
+    {
+      "name": "disputeDueAt",
+      "doc": "STATEMENT_NOTIFIED 때 이의 기한(ADR-0564, 2026-12-25). payoutAmount와 함께 싣는다",
+      "type": [
+        "null",
+        {
+          "type": "long",
+          "logicalType": "timestamp-millis"
+        }
+      ],
+      "default": null,
+      "x-present-when": [
+        {
+          "type": [
+            "STATEMENT_NOTIFIED"
+          ]
+        }
+      ]
     }
   ]
 };

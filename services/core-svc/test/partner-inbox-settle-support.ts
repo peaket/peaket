@@ -39,10 +39,12 @@ export function settlementEvent(round: Review, at: Date, over: Record<string, un
     occurredAt: at.toISOString(),
     eventKey: randomUUID(),
     noticeReason: 'FIRST',
+    payoutAmount: 1_000_000,
+    disputeDueAt: '2027-01-05T15:00:00.000Z',
     ...over,
   };
 }
-const NOT_NOTIFIED = { salesAmount: undefined, refundAmount: undefined, feeAmount: undefined, revision: undefined, supersedesId: undefined, noticeReason: undefined };
+const NOT_NOTIFIED = { salesAmount: undefined, refundAmount: undefined, feeAmount: undefined, revision: undefined, supersedesId: undefined, noticeReason: undefined, payoutAmount: undefined, disputeDueAt: undefined };
 /** 지급 완료 사건(payoutEvent) */
 export const payoutCompleted = (round: Review, at: Date, over: Record<string, unknown> = {}) => settlementEvent(round, at, { ...NOT_NOTIFIED, amount: 24_920_000, type: 'PAYOUT_COMPLETED', ...over });
 /** 상품 정산서로 바꾸는 칸 */

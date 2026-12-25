@@ -13,8 +13,9 @@ export function decisionNoticeDueOf(r: EventCancellationRecord): DecisionNoticeD
   const common = { requestId: r.requestId, eventId: r.eventId, promoterId: r.promoterId!, kind: r.kind };
   // 반려된 요청은 더 바뀌지 않으므로 고친 시각이 반려 시각이다. 확정된 요청은 멈춤·재개가 고친 시각을 옮기므로 확정 시각을 쓴다
   if (r.status === 'REJECTED') return { notice: { ...common, result: 'REJECTED', reason: r.rejectionReason ?? '' }, decidedAtMs: r.updatedAt.getTime() };
+  const confirmedAt = r.approvedAt ?? r.updatedAt;
   return {
-    notice: { ...common, result: 'CONFIRMED', ...(r.kind === 'POSTPONE' && r.newStartsAt ? { newStartsAt: r.newStartsAt.toISOString() } : {}) },
-    decidedAtMs: (r.approvedAt ?? r.updatedAt).getTime(),
+    notice: { ...common, result: 'CONFIRMED', ...(r.kind === 'POSTPONE' && r.newStartsAt ? { newStartsAt: r.newStartsAt.toISOString() } : {}), ...(r.fault ? { fault: r.fault, confirmedAt: confirmedAt.toISOString() } : {}) },
+    decidedAtMs: confirmedAt.getTime(),
   };
 }

@@ -96,4 +96,31 @@ describe('F-06-8 purchase PostgreSQL', () => {
       values (${randomUUID()}::uuid, ${first.id}::uuid, ${randomUUID()}::uuid, 'USER', 10, false, 0, 0, 0, 'REQUESTED', now(), now())`);
     expect((await reader.get(first.id))?.noticeAllowed).toBe(false);
   });
+
+  test('N-T41 ⑦ 주문의 취소 목록은 환급을 시작한 취소만, 표를 취소하지 않는 재량 면제를 빼고, 까닭을 네 갈래로 준다', async () => {
+    const o = order({ bookingNo: null });
+    const plain = order({ bookingNo: null });
+    await insertOrder(o);
+    await insertOrder(plain);
+    const add = (n: number, reason: string, status: string, approvalKind: string | null = null) => {
+      const id = randomUUID();
+      return db.db
+        .execute(sql`
+          insert into order_cancellation (id, order_id, ticket_id, reason, days_before, within_24h, deduction_bp, deduction_amount, refund_amount, status, approval_kind, created_at, status_changed_at)
+          values (${id}::uuid, ${o.id}::uuid, ${randomUUID()}::uuid, ${reason}, 10, false, 0, 0, ${n * 1000}, ${status}, ${approvalKind}, ${`2026-12-25T03:00:0${n}Z`}::timestamptz, now())`)
+        .then(() => id);
+    };
+    const [user, event, fraud] = [await add(1, 'USER', 'REFUND_PENDING'), await add(2, 'EVENT_CANCELLED', 'REFUNDED'), await add(3, 'FRAUD', 'REFUND_PENDING')];
+    await add(4, 'USER', 'REQUESTED');
+    await add(5, 'USER', 'VOIDED');
+    await add(6, 'EXCEPTION', 'REFUNDED', 'DISCRETIONARY_WAIVER');
+    const reader = new DrizzleBookingNoticeReader(db);
+    expect(await reader.cancellations(o.id)).toEqual([
+      { cancellationId: user, refundAmount: 1000, cause: 'FAN', cancelledAt: '2026-12-25T03:00:01.000Z' },
+      { cancellationId: event, refundAmount: 2000, cause: 'EVENT_CANCELLATION', cancelledAt: '2026-12-25T03:00:02.000Z' },
+      { cancellationId: fraud, refundAmount: 3000, cause: 'OPERATOR', cancelledAt: '2026-12-25T03:00:03.000Z' },
+    ]);
+    expect(await reader.cancellations(plain.id)).toEqual([]);
+    expect(await reader.cancellations(randomUUID())).toBeUndefined();
+  });
 });

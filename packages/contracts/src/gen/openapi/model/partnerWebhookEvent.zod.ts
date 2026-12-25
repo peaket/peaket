@@ -31,7 +31,7 @@ export const PartnerWebhookEvent = zod.object({
   "refundAmount": zod.int(),
   "cause": zod.enum(['FAN', 'EVENT_CANCELLATION', 'EVENT_POSTPONEMENT', 'OPERATOR']),
   "cancelledAt": zod.iso.datetime({"offset":true})
-}).describe('예매 취소·환급. 예매 취소가 확정되어 환급을 시작할 때(입장 시작 뒤 접수한 취소는 입장 기록 확인 뒤, Cancellation REFUND_PENDING)'),zod.object({
+}).describe('예매 취소·환급. 취소마다 한 건이고 표 한 장이다(ticketCount 1). 예매 취소가 확정되어 환급을 시작할 때(입장 시작 뒤 접수한 취소는 입장 기록 확인 뒤, Cancellation REFUND_PENDING)'),zod.object({
   "eventId": zod.string(),
   "soldOutAt": zod.iso.datetime({"offset":true})
 }).describe('매진. 회차의 모든 좌석이 팔렸을 때(queue-admission §8)'),zod.object({

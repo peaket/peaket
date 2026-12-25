@@ -4,7 +4,7 @@ import { CanActivate, Controller, ExecutionContext, Get, Inject, Injectable, Opt
 import { constantTimeEqual, ContractRouteSchema, INTERNAL_TOKEN, INTERNAL_TOKEN_REQUIRED, ProblemError, Roles } from '@peaket/platform';
 import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { BookingNoticeReader, BookingNoticeView } from '../domain/ports.js';
+import type { BookingNoticeReader, BookingNoticeView, OrderCancellationView } from '../domain/ports.js';
 
 const NoticeView = z.object({
   bookingNo: z.string().nullable(),
@@ -13,6 +13,11 @@ const NoticeView = z.object({
   phoneE164: z.string().nullable(),
   eventId: z.string().uuid(),
   tierIds: z.array(z.string()),
+});
+
+/** 파트너 웹훅 order.cancelled의 재료(ADR-0564). 계정·좌석·표 ID는 싣지 않는다 */
+const Cancellations = z.object({
+  items: z.array(z.object({ cancellationId: z.uuid(), refundAmount: z.number().int(), cause: z.enum(['FAN', 'EVENT_CANCELLATION', 'EVENT_POSTPONEMENT', 'OPERATOR']), cancelledAt: z.string() })),
 });
 
 export const BOOKING_NOTICE_READER = Symbol.for('peaket.booking.notice-reader');
@@ -52,5 +57,14 @@ export class NoticeViewController {
     const view = await this.reader?.get(orderId);
     if (!view) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
     return view;
+  }
+
+  @Get(':orderId/cancellations')
+  @Roles(['public'])
+  @ContractRouteSchema({ responses: { 200: Cancellations } })
+  async cancellations(@Param('orderId') orderId: string): Promise<{ items: OrderCancellationView[] }> {
+    const items = await this.reader?.cancellations?.(orderId);
+    if (!items) throw new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
+    return { items: [...items] };
   }
 }

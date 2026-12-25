@@ -285,6 +285,8 @@ export {
 } from './domain/partner-inbox.js';
 export { insertPartnerInbox } from './adapters/db/partner-inbox-insert.js';
 // 다른 서비스에서 정해진 일(정산 사건·회차 취소 판정)의 알림(ADR-0517)
+export { type SettlementWebhook, WEBHOOK_MAX_AGE_MS, WebhookSources, type WebhookSourcesDeps } from './application/webhook-sources.js';
+export { HttpOrderCancellations } from './adapters/http-order-cancellations.js';
 export { PartnerInboxSources, PartnerInboxSubjectMismatch, type EventCancellationDecision, type SettlementNotice } from './application/partner-inbox-sources.js';
 export { DrizzlePartnerInboxSubjects, DrizzlePartnerInboxWriter } from './adapters/db/drizzle-partner-inbox-sources.js';
 export { SettlementNoticeHandler, SETTLEMENTS_TOPIC, type SettlementNoticeRecord } from './inbound/settlement-notice.handler.js';

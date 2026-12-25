@@ -117,6 +117,8 @@ import {
   BroadcastPlanner,
   DrizzleBroadcastEvents,
   WebhookDispatcher,
+  WebhookSources,
+  HttpOrderCancellations,
   WebhookWorker,
   notificationTemplateHandlers,
   notificationTemplateServiceDefinition,
@@ -701,6 +703,16 @@ else {
     heldEvents: new DrizzleNotifyHeldEvents(consumerDatabase),
     signals: notifySignals,
   });
+  // 파트너 웹훅에 넣을 사건(ADR-0564). 회차의 판매자는 소비자 풀로 읽고 발송 행은 발송기 풀(core_notify)로 넣는다. 보내는 일은 webhookWorker가 한다
+  const purchaseHttp = process.env.PEAKET_PURCHASE_HTTP_URL;
+  const webhookSources = new WebhookSources({
+    dispatcher: new WebhookDispatcher({ store: new DrizzleWebhookStore(notifyDatabase, partnerInboxSignals), transport: { send: () => Promise.reject(new Error('소비자는 웹훅을 보내지 않는다')) }, clock: systemClock }),
+    owners: new DrizzlePartnerInboxSubjects(consumerDatabase),
+    clock: systemClock,
+    logger: service.logger,
+    ...(purchaseHttp ? { cancellations: new HttpOrderCancellations(createExternalHttpClient({ provider: 'purchase-svc', baseUrl: purchaseHttp, timeoutCapMs: 300 }), process.env.PEAKET_INTERNAL_TOKEN) } : {}),
+  });
+  if (!purchaseHttp) service.logger.warn({ kind: 'webhook-sources-wiring' }, 'PEAKET_PURCHASE_HTTP_URL이 없어 주문 취소 웹훅(order.cancelled)을 만들지 않는다');
   consumers = startCoreConsumers({
     env: kafka.env,
     brokers: kafka.brokers,
@@ -718,13 +730,15 @@ else {
         logger: service.logger,
         // 매진이 풀리면 취소표 알림 차례를 잡는다(notify §6). 같은 판은 한 번만 잡힌다
         onReopened: (e) => service.app.get(BroadcastPlanner).saleReopened(e),
+        onSoldOut: (e) => webhookSources.soldOut(e),
       }),
       // 회차·판매자는 소비자 풀(core_app)로 읽고, 알림함에는 발송기 풀(core_notify)로 넣는다(ADR-0517)
       settlements: new SettlementNoticeHandler(
         new PartnerInboxSources({ subjects: new DrizzlePartnerInboxSubjects(consumerDatabase), writer: new DrizzlePartnerInboxWriter(notifyDatabase, partnerInboxSignals), clock: systemClock }),
+        webhookSources,
       ),
     }),
-    notify: new NotifyEventHandler({ intake: bookingConsumerIntake, logger: service.logger, orderReader }),
+    notify: new NotifyEventHandler({ intake: bookingConsumerIntake, logger: service.logger, orderReader, webhooks: webhookSources }),
     booking: { intake: bookingConsumerIntake, reader: orderReader, alerts: new DrizzleBroadcastEvents(consumerDatabase) },
     recheck: consumerReviews,
     registry: service.metrics.registry,

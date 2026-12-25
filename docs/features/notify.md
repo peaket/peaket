@@ -786,7 +786,7 @@ docs/design/d5 §9.1의 '공연 전날·당일 아침 월렛 열기, 입장 24�
 
 - **다른 서비스에서 오는 알림(추천 적용 2026-12-22, ADR-0517)**:
   - 정산은 core-svc 소비자가 `trade.settlements`를 읽어 적는다. 알림이 되는 사건은 `STATEMENT_NOTIFIED`와 `PAYOUT_COMPLETED` 둘이고, 나머지와 모르는 종류는 읽고 지나간다. 까닭은 사건의 `noticeReason`을 따르고, 없거나 모르는 값이면 판본(`revision`)이 2 이상일 때 정정, 아니면 첫 통지로 본다. 값은 JSON이다. 토픽을 Avro로 옮길 때 이 처리기도 함께 바꾼다.
-  - 회차 취소 판정은 ops-svc만 부르는 내부 `POST /internal/v1/notify/event-cancellation-decisions`(내부 토큰)로 받는다. 본문은 `{requestId, eventId, promoterId, kind, result}`에 반려면 `reason`, 연기 확정이면 `newStartsAt`이다. 다른 칸은 받지 않는다. 성공은 202 `{created, duplicate}`, 토큰이 없거나 틀리면 401, 꼴이 틀리면 422 `invalid-notify-event`다. 보내는 쪽의 다시 보내기는 docs/features/transfer-refund.md §5 '판정을 파트너에게 알리기'다.
+  - 회차 취소 판정은 ops-svc만 부르는 내부 `POST /internal/v1/notify/event-cancellation-decisions`(내부 토큰)로 받는다. 본문은 `{requestId, eventId, promoterId, kind, result}`에 반려면 `reason`, 확정이면 `fault`·`confirmedAt`(파트너 웹훅에만 쓴다, ADR-0564), 연기 확정이면 `newStartsAt`이다. 다른 칸은 받지 않는다. 성공은 202 `{created, duplicate}`, 토큰이 없거나 틀리면 401, 꼴이 틀리면 422 `invalid-notify-event`다. 보내는 쪽의 다시 보내기는 docs/features/transfer-refund.md §5 '판정을 파트너에게 알리기'다.
   - 공연 이름·회차 시각·공연 ID는 보낸 값을 믿지 않고 core-svc가 제 표에서 읽는다. 없는 회차, 없는 판매자, 회차의 판매자가 다른 것은 넣지 않는다. 정산 사건은 보류 표로 가고(docs/streaming.md §2.6), 내부 입구는 422다.
   - 보류는 업무 키 단위라, 정산 사건의 업무 키는 `eventKey`다. 판매자나 정산서로 두면 틀린 사건 하나가 바른 사건까지 막는다.
   - 알림 보관 기간보다 오래된 정산 사건은 넣지 않고 지나간다. 소비자를 처음 켤 때는 토픽에 남은 사건이 한꺼번에 알림이 된다(ADR-0517 결정 6).
@@ -967,6 +967,16 @@ T는 오픈 시각(`open_at`), L은 로비 개방 리드(기본 10분, 회차 �
 정본은 ADR-0053 결정 4, ADR-0062 결정 28, ADR-0109, docs/api/guidelines.md §8 '파트너 웹훅(발송)'이다. 이 절은 그 규칙을 모으고, 관리 API와 몇 가지를 더한다.
 
 - **형식**: Standard Webhooks. 머리는 `webhook-id`(사건 키, 다시 보내도 같다), `webhook-timestamp`(시도 시각, 유닉스 초), `webhook-signature`(`v1,` 뒤에 base64 `HMAC-SHA256(비밀, id.timestamp.본문)`)다. 본문은 `{type, timestamp, data}` thin 본문이고 개인정보·계정 ID·좌석 번호가 없다. 이벤트 8종 가운데 엔드포인트가 고른 것만 보낸다.
+- **사건을 만드는 곳**([ADR-0564](../adr/0564-partner-webhook-event-sources.md), 2026-12-25): core-svc가 이미 읽는 사건과 내부 호출에서 만든다. 사건 키를 `webhook-id`로 써서 같은 사건을 다시 받아도 한 번만 간다. 7일 [가정]보다 오래된 사건은 보내지 않는다.
+
+| 웹훅 | 만드는 때 | 원천 |
+| --- | --- | --- |
+| `order.confirmed` | 주문이 처음 확정될 때 | `trade.orders` CONFIRMED(`firstInStage`) |
+| `order.cancelled` | 취소마다 한 건(표 한 장). 환급을 시작한 뒤다 | `trade.orders` PARTIALLY_REFUNDED·REFUNDED를 받고 purchase-svc `GET /internal/v1/orders/{orderId}/cancellations`로 취소를 읽는다 |
+| `event.sold_out` | 매진으로 바뀔 때. 풀렸다가 다시 매진되면 다시 간다 | `trade.seats` EventSaleChanged |
+| `event.cancelled`·`event.postponed` | 회차 취소·연기 확정 때 | ops-svc가 부르는 `event-cancellation-decisions`(`fault`·`confirmedAt`) |
+| `statement.notified`·`payout.completed`·`payout.failed` | 정산서 통지, 지급 결과 | `trade.settlements` |
+
 - **비밀**: 엔드포인트마다 32바이트 난수에 `whsec_`를 붙여 등록·재발급 응답에 한 번만 보이고 Secrets Manager에 둔다. 재발급하면 24시간 동안 옛 비밀과 새 비밀의 서명을 공백으로 이어 함께 보낸다. 정기 교체는 1년이다. 이번에 엔드포인트 표에 옛 비밀 위치와 겹침 끝 시각 칸을 더했다(추천 적용 2026-10-30).
 - **SSRF 막기**: SSRF는 서버가 남이 준 주소로 요청을 보내게 해 내부망이나 클라우드 메타데이터에 닿게 하는 공격이다. 등록·수정 때 `https`·포트 443만, 사용자 정보·IP 주소·`localhost`류 이름을 받지 않고, 해석한 IP가 모두 공인 대역이어야 한다. 보낼 때는 연결마다 IP를 다시 검사하고 그 IP로 바로 연결한다. 리디렉션은 따르지 않는다. 응답은 64KiB [가정]까지 읽고, 연결 3초·전체 10초 [가정]에 끊는다. 발송 파드의 나가는 통신은 '공인 주소의 443만'이다(V-T34).
 - **재시도**: 처음 보낸 뒤 1분·5분·30분·2시간·6시간·12시간 [가정]에 다시 보내고 모두 실패하면 DEAD다. 2xx만 성공이다. DEAD는 SEV3이고 파트너 콘솔 알림함과 SCR-025 ③에 보인다. 대형·중형 온세일 윈도우에는 다시 보내기의 새 묶음을 시작하지 않는다(처음 보내기는 미루지 않는다, docs/api/guidelines.md §8).
@@ -1121,6 +1131,7 @@ docs/verification.md의 V-T36(알림 규칙)을 여기 N-T1~N-T5로 옮겼다. �
 | N-T38 | 파트너 알림: 지급 연기(2026-12-14, F-06-3-notice, §4.16, ADR-0468): 판매자 둘과 이메일이 빈 판매자를 두고, 내부 입구에 맞는·틀린·되풀이한 요청을 보내고, 메일 대행을 성공·실패·한도 초과로 바꾼다 | ① 맞는 요청은 202이고 같은 열쇠는 한 행이며 처음 날짜가 남는다. 토큰이 틀리면 401, 모르는 종류·정의 밖 칸·없는 날짜·열쇠와 다른 판매자·없는 판매자는 422이고 행이 없다 ② 판매자마다 메일 한 통이 보내는 순간의 이메일로 가고 제목·본문에 미룬 날짜가 있다 ③ 실패는 정한 간격으로 다시 보내고, 영구 거절과 최대 시도는 `DEAD`, 기한이 지나면 `EXPIRED`다. 우리 초당 한도는 시도로 세지 않는다 ④ 원장·로그에 주소·본문·대행 오류 원문이 없다 ⑤ 게이지 둘과 SEV3 둘이 기준에서 울리고 풀린다 ⑥ 실제 PostgreSQL에서 두 워커가 겹쳐도 한 통이고, `core_notify`는 판매자 표의 `id`·`email`만 읽으며 다른 역할은 원장을 쓰지 못한다 ⑦ 끝난 지 90일 넘은 행만 지워진다. | FR-062, settlement J-T47, ADR-0468 |
 | N-T39 | 차례 임박 웹 푸시(2026-12-24, §4.18, ADR-0533): 같은 묶음을 동시에 여러 번 보내고, 기한이 지난 항목·틀린 모양·틀린 토큰을 보내고, 푸시 서비스를 실패시키고, 구독을 없앤다 | ① 대기 참여마다 한 번 보내고 원장 한 줄(`SENT`)이며 알림함에는 없다 ② 기한이 지났으면 적지 않고, 60초 안에 보내지 못했거나 실패하면 다시 보내지 않고 `EXPIRED`다 ③ 문자·이메일 대체가 0건이다 ④ 토큰이 틀리면 `UNAUTHENTICATED`, 모양이 틀리면 `INVALID_ARGUMENT`이고 아무것도 적지 않는다 | FR-040, POL-008 |
 | N-T40 | 새 기기 로그인 알림(추천 적용 2026-12-24, POL-019, ADR-0001): 같은 `identity.new-device-logins` 사건을 두 번 넣는다 | 계정 이메일과 웹 푸시로 한 번씩 보낸다. 제목은 '새 기기에서 로그인했습니다'(d5 SCR-072)이고 본문은 시각·기기 이름·하지 않은 일일 때 할 일이며 [가정], 누르면 계정 설정(SCR-017)이다. 알림함의 보안 칸에 남고, 끌 수 없으며, 문자 대체는 하지 않는다 | HTTP·단위 시험(`notify-identity-events.test.ts`, `notify-kafka-wiring.test.ts`) |
+| N-T41 | 파트너 웹훅 사건을 만드는 쪽(2026-12-25, ADR-0564, FR-025): ① 주문 확정을 두 번, 다시 확정을 한 번 ② 일부 취소와 환급 완료 ③ 구독하지 않은 종류·오래된 사건·없는 회차 ④ 매진, 등급 매진만 더해진 판, 풀림, 다시 매진 ⑤ 정산서 통지·지급 완료·지급 실패, 지급액 칸이 없는 옛 통지 ⑥ 회차 취소·연기 확정을 두 번 ⑦ 취소 목록을 토큰 없이 읽는다 | 본문이 openapi `PartnerWebhookEvent`의 필수 칸을 모두 갖고 모르는 칸이 없으며 계정·좌석이 없다. 같은 사건은 한 번, 그 판매자에게만 간다. ③은 만들지 않는다. ④는 두 번이다. ⑤의 옛 통지는 알림함에만 간다. ⑦은 401이다 | 단위 시험 |
 
 ## 15. 검토한 다른 안
 

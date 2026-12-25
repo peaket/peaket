@@ -52,6 +52,7 @@ export const webhookDelivery = pgTable(
     check('webhook_delivery_status_check', sql`${t.status} in ('PENDING', 'RETRYING', 'SUCCEEDED', 'DEAD')`),
     unique('webhook_delivery_endpoint_event_uq').on(t.endpointId, t.webhookId),
     index('webhook_delivery_endpoint_created_idx').on(t.endpointId, t.createdAt),
+    index('webhook_delivery_finished_idx').on(t.finishedAt).where(sql`${t.finishedAt} is not null`),
     index('webhook_delivery_due_idx').on(t.nextAttemptAt).where(sql`${t.status} in ('PENDING', 'RETRYING')`),
   ],
 );

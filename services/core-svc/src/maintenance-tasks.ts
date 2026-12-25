@@ -48,7 +48,7 @@ export interface KopisWiring {
   pause?: KopisPause;
 }
 
-export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-report-retention', 'review-takedown-retention', 'review-purge-legacy', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-broadcast-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge', INQUIRY_RETENTION_TASK, 'fraud-appeal-notice-purge', 'withdrawal-separate', 'notification-inbox-retention', 'merch-recipient-retention', 'appeal-body-retention'] as const;
+export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-report-retention', 'review-takedown-retention', 'review-purge-legacy', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-broadcast-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge', INQUIRY_RETENTION_TASK, 'fraud-appeal-notice-purge', 'webhook-delivery-purge', 'withdrawal-separate', 'notification-inbox-retention', 'merch-recipient-retention', 'appeal-body-retention'] as const;
 
 /** 한 문장(한 트랜잭션)에 지우는 줄 수 [가정](docs/devops.md §7.2 '파티션 표'의 나눠 지우기) */
 const PARTNER_INBOX_PURGE_BATCH = 10_000;
@@ -67,6 +67,15 @@ async function purgePartnerInbox(database: Database, clock: Clock, signal?: Abor
     if (deleted < PARTNER_INBOX_PURGE_BATCH) break;
   }
   return total;
+}
+
+const WEBHOOK_DELIVERY_RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
+async function purgeWebhookDeliveries(database: Database, clock: Clock, limit: number): Promise<number> {
+  const before = new Date(clock.now() - WEBHOOK_DELIVERY_RETENTION_MS).toISOString();
+  const r = await database.db.execute(sql`
+    delete from webhook_delivery where finished_at < ${before}::timestamptz and id in (
+      select id from webhook_delivery where finished_at < ${before}::timestamptz order by finished_at limit ${limit})`);
+  return r.rowCount ?? 0;
 }
 
 /**
@@ -180,6 +189,12 @@ export function coreMaintenanceTasks(
     name: 'fraud-appeal-notice-purge',
     when: 'daily',
     run: (signal) => deleteInBatches(clock, (limit) => purgeFraudAppealNotices(database, clock, limit), { batchSize: RETENTION_BATCH, ignoreWindow: true, ...(signal ? { signal } : {}) }),
+  });
+  // 파트너 웹훅 발송 원장은 끝난 뒤 30일 [가정]에 지운다(docs/data.md §6, ADR-0564). 개인정보가 없어 파기 기록은 남기지 않는다
+  tasks.push({
+    name: 'webhook-delivery-purge',
+    when: 'daily',
+    run: (signal) => deleteInBatches(clock, (limit) => purgeWebhookDeliveries(database, clock, limit), { batchSize: PARTNER_INBOX_PURGE_BATCH, ignoreWindow: true, ...(signal ? { signal } : {}) }),
   });
   if (o.shop) {
     // 굿즈 수령인·소명 본문·탈퇴 계정의 알림 정보(docs/data.md §6). 정비 역할에는 그 칸을 열지 않아 서비스 역할로 돈다

@@ -82,6 +82,9 @@ describe('J-T35 ① 계산과 통지는 한 트랜잭션', () => {
       eventKey: expect.stringMatching(UUID_RE),
       // PS-07: 알린 까닭(ADR-0517 결정 2)
       noticeReason: 'FIRST',
+      // 파트너 웹훅이 쓰는 두 칸(ADR-0564)
+      payoutAmount: 24_920_000,
+      disputeDueAt: new Date(DUE_AT).toISOString(),
     });
     // 같은 회차를 다시 계산해도 정산서·사건이 늘지 않는다
     await f.settlements.calculateEvent({ promoterId: s.promoterId, eventId: s.eventId, pg: 'TOSS', pgStore: 'STANDARD' });

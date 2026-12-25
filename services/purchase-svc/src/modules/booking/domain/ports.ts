@@ -356,6 +356,17 @@ export interface BookingNoticeView {
 /** notice-view 읽기(운영은 purchase DB, `GET /internal/v1/orders/{orderId}/notice-view`) */
 export interface BookingNoticeReader {
   get(orderId: string): Promise<BookingNoticeView | undefined>;
+  /** 환급을 시작한 취소 목록(파트너 웹훅 order.cancelled, ADR-0564). 없는 주문이면 undefined */
+  cancellations?(orderId: string): Promise<readonly OrderCancellationView[] | undefined>;
+}
+
+/** 취소 까닭을 파트너에게 보이는 네 갈래로 줄인 값. 부정 예매나 예외 환불의 자세한 까닭은 싣지 않는다 */
+export type OrderCancellationCause = 'FAN' | 'EVENT_CANCELLATION' | 'EVENT_POSTPONEMENT' | 'OPERATOR';
+export interface OrderCancellationView {
+  readonly cancellationId: string;
+  readonly refundAmount: number;
+  readonly cause: OrderCancellationCause;
+  readonly cancelledAt: string;
 }
 
 /** 관련 주문 확인의 최소 칸(F-04-15). 이름·전화번호·좌석 ID는 싣지 않는다 */

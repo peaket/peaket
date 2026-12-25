@@ -69,6 +69,7 @@ import { PartnerInbox } from './application/partner-inbox.js';
 import { MemoryPartnerInboxStore } from './adapters/memory-partner-inbox-store.js';
 import { DrizzlePartnerInboxStore } from './adapters/db/drizzle-partner-inbox-store.js';
 import { PartnerInboxSources } from './application/partner-inbox-sources.js';
+import { WebhookSources } from './application/webhook-sources.js';
 import { MemoryPartnerInboxSubjects } from './adapters/memory-partner-inbox-subjects.js';
 import { DrizzlePartnerInboxSubjects, DrizzlePartnerInboxWriter } from './adapters/db/drizzle-partner-inbox-sources.js';
 import { SettlementNoticeHandler } from './inbound/settlement-notice.handler.js';
@@ -441,7 +442,7 @@ export class NotifyModule {
         useFactory: (store: PartnerInboxStore, clock: Clock) => new PartnerInbox(store, clock),
         inject: [PARTNER_INBOX_STORE, CLOCK],
       },
-      { provide: SettlementNoticeHandler, useFactory: (sources: PartnerInboxSources) => new SettlementNoticeHandler(sources), inject: [PartnerInboxSources] },
+      { provide: SettlementNoticeHandler, useFactory: (sources: PartnerInboxSources, webhooks: WebhookSources) => new SettlementNoticeHandler(sources, webhooks), inject: [PartnerInboxSources, WebhookSources] },
       ...fan.providers,
     ];
     const controllers = [PartnerWebhookController, PartnerNotificationController, InternalWebhookEventController, InternalNotifyController, FanNotifyController, FanNotificationInboxController, InternalNotifyIdentityController, InternalNotifyTicketController, InternalNotifyTransferController, InternalNotifyPartnerController, InternalNotifyEventCancellationController, InternalNotifyUrgentNoticeController, ProviderEventsController, NotifyWebhookController, InternalNotifyResendController, InternalNotifyDeliveriesController];
@@ -465,6 +466,11 @@ export class NotifyModule {
             provide: PartnerUrgentNotices,
             useFactory: (clock: Clock) => new PartnerUrgentNotices({ subjects: new DrizzlePartnerInboxSubjects(o.database), store: new DrizzlePartnerUrgentNoticeStore(o.notifyDatabase, o.partnerInboxSignals), clock }),
             inject: [CLOCK],
+          },
+          {
+            provide: WebhookSources,
+            useFactory: (dispatcher: WebhookDispatcher, clock: Clock) => new WebhookSources({ dispatcher, owners: new DrizzlePartnerInboxSubjects(o.database), clock }),
+            inject: [WebhookDispatcher, CLOCK],
           },
           { provide: WEBHOOK_STORE, useFactory: (db: Database) => new DrizzleWebhookStore(db), inject: [NOTIFY_PARTNER_DATABASE] },
           { provide: WEBHOOK_TRANSPORT, useValue: o.transport ?? new HttpsWebhookTransport() },
@@ -492,6 +498,7 @@ export class NotifyModule {
           useFactory: (clock: Clock) => new PartnerInboxSources({ subjects, writer: { insert: async (entry) => partnerInbox.insert(entry) }, clock }),
           inject: [CLOCK],
         },
+        { provide: WebhookSources, useFactory: (dispatcher: WebhookDispatcher, clock: Clock) => new WebhookSources({ dispatcher, owners: subjects, clock }), inject: [WebhookDispatcher, CLOCK] },
         { provide: PartnerUrgentNotices, useFactory: (clock: Clock) => new PartnerUrgentNotices({ subjects, store: urgentStore, clock }), inject: [CLOCK] },
         {
           provide: WEBHOOK_TRANSPORT,

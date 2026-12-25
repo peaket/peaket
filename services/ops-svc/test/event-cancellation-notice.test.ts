@@ -22,8 +22,11 @@ afterEach(async () => {
   vi.unstubAllGlobals();
 });
 
+/** 파트너 웹훅이 쓰는 두 칸(ADR-0564). 시험의 판정은 늘 주최 측 귀책이다 */
+const DECIDED = { fault: 'ORGANIZER', confirmedAt: expect.stringMatching(/^\d{4}-\d\d-\d\dT[\d:.]+Z$/) as string };
+
 describe('PS-08 무엇을 언제 보내는가', () => {
-  test('PS-08 ① PS-12 취소가 확정되면 요청·회차·판매자·종류·결과만 한 번 보내고, 요청·판정 때는 보내지 않는다 [ASVS v5.0.0-14.2.6]', async () => {
+  test('PS-08 ① PS-12 취소가 확정되면 요청·회차·판매자·종류·결과와 귀책 갈래·확정 시각만 한 번 보내고, 요청·판정 때는 보내지 않는다 [ASVS v5.0.0-14.2.6]', async () => {
     const r = s.round();
     const id = await s.request(r);
     await s.ticks(1);
@@ -32,15 +35,15 @@ describe('PS-08 무엇을 언제 보내는가', () => {
     expect(s.core.sent).toEqual([]);
     expect((await s.approve(id)).body['status']).toBe('RUNNING');
     await s.ticks(3);
-    // 칸이 더 있으면(내부 판정 사유·귀책·판정자·금액) 실패한다
-    expect(s.core.sent.map(({ body, token }) => ({ body, token }))).toStrictEqual([{ body: { requestId: id, eventId: r.eventId, promoterId: r.promoterId, kind: 'CANCEL', result: 'CONFIRMED' }, token: TOKEN }]);
+    // 칸이 더 있으면(내부 판정 사유·판정자·금액) 실패한다
+    expect(s.core.sent.map(({ body, token }) => ({ body, token }))).toStrictEqual([{ body: { requestId: id, eventId: r.eventId, promoterId: r.promoterId, kind: 'CANCEL', result: 'CONFIRMED', ...DECIDED }, token: TOKEN }]);
   });
 
   test('PS-08 ② PS-12 연기가 확정되면 새 시작 시각을 함께 한 번 보낸다', async () => {
     const r = s.round();
     const id = await s.confirmed(r, { kind: 'POSTPONE', newStartsAt: '2027-03-20T19:00:00+09:00' });
     await s.ticks(3);
-    expect(s.core.accepted).toStrictEqual([{ requestId: id, eventId: r.eventId, promoterId: r.promoterId, kind: 'POSTPONE', result: 'CONFIRMED', newStartsAt: '2027-03-20T10:00:00.000Z' }]);
+    expect(s.core.accepted).toStrictEqual([{ requestId: id, eventId: r.eventId, promoterId: r.promoterId, kind: 'POSTPONE', result: 'CONFIRMED', ...DECIDED, newStartsAt: '2027-03-20T10:00:00.000Z' }]);
   });
 
   test('PS-08 ③ 관제가 직접 낸 취소도 그 회차의 판매자에게 보내고, 내부 요청 사유는 싣지 않는다', async () => {
@@ -49,7 +52,7 @@ describe('PS-08 무엇을 언제 보내는가', () => {
     await s.judge(id);
     expect((await s.approve(id)).statusCode).toBe(200);
     await s.ticks(2);
-    expect(s.core.accepted).toStrictEqual([{ requestId: id, eventId: r.eventId, promoterId: r.promoterId, kind: 'CANCEL', result: 'CONFIRMED' }]);
+    expect(s.core.accepted).toStrictEqual([{ requestId: id, eventId: r.eventId, promoterId: r.promoterId, kind: 'CANCEL', result: 'CONFIRMED', ...DECIDED }]);
   });
 
   test.each([

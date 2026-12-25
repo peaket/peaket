@@ -776,6 +776,7 @@ describe('시작 파일(main.ts)과 relay 정비 일 조립', () => {
         // ADR-0551: 보관 기간이 지난 문의 지우기
         ['inquiry-retention', 'daily'],
         ['fraud-appeal-notice-purge', 'daily'],
+        ['webhook-delivery-purge', 'daily'],
       ],
       purge: { purged: 0, dropFailed: 0 },
     });

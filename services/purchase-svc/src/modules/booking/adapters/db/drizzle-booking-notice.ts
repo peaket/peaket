@@ -3,7 +3,7 @@
 import type { Database } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import { noticeAllowedOf, type OrderStatus } from '../../domain/order.js';
-import type { BookingNoticeReader, BookingNoticeView } from '../../domain/ports.js';
+import type { BookingNoticeReader, BookingNoticeView, OrderCancellationCause, OrderCancellationView } from '../../domain/ports.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 
@@ -15,6 +15,8 @@ interface NoticeRow {
   order_cancellation_active: boolean;
   event_cancellation_approval_pending: boolean;
 }
+
+const CAUSE: Record<string, OrderCancellationCause> = { EVENT_CANCELLED: 'EVENT_CANCELLATION', EVENT_POSTPONED: 'EVENT_POSTPONEMENT', EXCEPTION: 'OPERATOR', FRAUD: 'OPERATOR' };
 
 export class DrizzleBookingNoticeReader implements BookingNoticeReader {
   constructor(private readonly db: Database) {}
@@ -50,5 +52,22 @@ export class DrizzleBookingNoticeReader implements BookingNoticeReader {
       eventId: row.event_id,
       tierIds,
     };
+  }
+
+  /** 표를 취소하지 않는 재량 면제 행과, 아직 입장 기록을 확인하는 중(REQUESTED)이거나 무효가 된 취소는 뺀다 */
+  async cancellations(orderId: string): Promise<readonly OrderCancellationView[] | undefined> {
+    if (!UUID.test(orderId)) return undefined;
+    const r = await this.db.db.execute(sql`
+      select c.id, c.refund_amount, c.reason, c.created_at
+        from purchase_order o
+        left join order_cancellation c
+          on c.order_id = o.id and c.status in ('REFUND_PENDING', 'REFUNDED') and c.approval_kind is distinct from 'DISCRETIONARY_WAIVER'
+       where o.id = ${orderId}::uuid
+       order by c.created_at, c.id`);
+    const rows = (r as unknown as { rows: { id: string | null; refund_amount: number | string; reason: string; created_at: Date | string }[] }).rows;
+    if (rows.length === 0) return undefined;
+    return rows
+      .filter((x) => x.id !== null)
+      .map((x) => ({ cancellationId: x.id!, refundAmount: Number(x.refund_amount), cause: CAUSE[x.reason] ?? 'FAN', cancelledAt: new Date(x.created_at).toISOString() }));
   }
 }

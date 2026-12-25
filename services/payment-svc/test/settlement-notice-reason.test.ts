@@ -40,6 +40,9 @@ describe('PS-07 정산서 통지의 까닭', () => {
       occurredAt: '2026-11-18T01:00:00.000Z',
       eventKey: keyOf(statement.statementId, 'STATEMENT_NOTIFIED', auditId),
       noticeReason: 'FIRST',
+      // 파트너 웹훅이 쓰는 두 칸(ADR-0564): 지급액과 이의 기한(2영업일)
+      payoutAmount: 24_920_000,
+      disputeDueAt: '2026-11-20T01:00:00.000Z',
     });
   });
 

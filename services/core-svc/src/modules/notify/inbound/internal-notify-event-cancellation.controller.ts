@@ -6,14 +6,17 @@ import { Body, Controller, Headers, HttpCode, Inject, Optional, Post } from '@ne
 import { constantTimeEqual, ContractRouteSchema, INTERNAL_TOKEN, ProblemError, Roles } from '@peaket/platform';
 import { z } from 'zod';
 import { PartnerInboxSources, PartnerInboxSubjectMismatch } from '../application/partner-inbox-sources.js';
+import { type EventFault, WebhookSources } from '../application/webhook-sources.js';
 import type { EventCancellationOutcome } from '../domain/partner-inbox.js';
 
 const request = { requestId: z.uuid(), eventId: z.uuid(), promoterId: z.uuid() };
-/** 결과마다 있어야 하는 칸이 다르다. strict라 내부 판정 사유·귀책이 실려 오면 받지 않는다 */
+/** 확정에만 싣는 귀책 갈래와 확정 시각(파트너 웹훅, ADR-0564). 이 칸 전의 ops-svc는 보내지 않으며, 그때는 알림만 넣는다 */
+const confirmed = { result: z.literal('CONFIRMED'), fault: z.enum(['ORGANIZER', 'FORCE_MAJEURE', 'CONTENT_CHANGE']).optional(), confirmedAt: z.iso.datetime({ offset: true }).optional() };
+/** 결과마다 있어야 하는 칸이 다르다. strict라 내부 판정 사유가 실려 오면 받지 않는다 */
 export const EventCancellationDecisionBody = z.union([
   z.strictObject({ ...request, kind: z.enum(['CANCEL', 'POSTPONE']), result: z.literal('REJECTED'), reason: z.string().min(1) }),
-  z.strictObject({ ...request, kind: z.literal('CANCEL'), result: z.literal('CONFIRMED') }),
-  z.strictObject({ ...request, kind: z.literal('POSTPONE'), result: z.literal('CONFIRMED'), newStartsAt: z.iso.datetime({ offset: true }) }),
+  z.strictObject({ ...request, kind: z.literal('CANCEL'), ...confirmed }),
+  z.strictObject({ ...request, kind: z.literal('POSTPONE'), ...confirmed, newStartsAt: z.iso.datetime({ offset: true }) }),
 ]);
 export const EventCancellationDecisionResponse = z.object({ created: z.number().int(), duplicate: z.number().int() });
 
@@ -30,6 +33,7 @@ const invalid = (): ProblemError =>
 export class InternalNotifyEventCancellationController {
   constructor(
     private readonly sources: PartnerInboxSources,
+    private readonly webhooks: WebhookSources,
     @Optional() @Inject(INTERNAL_TOKEN) private readonly expected?: string,
   ) {}
 
@@ -44,10 +48,22 @@ export class InternalNotifyEventCancellationController {
     if (!parsed.success) throw invalid();
     const { requestId, eventId, promoterId } = parsed.data;
     try {
-      return await this.sources.eventCancellationDecided({ requestId, eventId, promoterId, outcome: outcomeOf(parsed.data) });
+      const done = await this.sources.eventCancellationDecided({ requestId, eventId, promoterId, outcome: outcomeOf(parsed.data) });
+      // 알림함이 회차의 판매자를 확인한 뒤다. 실패하면 ops-svc가 다시 보내고, 같은 요청은 한 번만 간다
+      if (parsed.data.result === 'CONFIRMED') await this.#webhook(parsed.data);
+      return done;
     } catch (e) {
       if (e instanceof PartnerInboxSubjectMismatch) throw invalid();
       throw e;
     }
+  }
+
+  async #webhook(b: Extract<z.output<typeof EventCancellationDecisionBody>, { result: 'CONFIRMED' }>): Promise<void> {
+    if (b.fault === undefined || b.confirmedAt === undefined) return;
+    const common = { requestId: b.requestId, eventId: b.eventId, promoterId: b.promoterId, fault: b.fault satisfies EventFault, confirmedAt: new Date(b.confirmedAt) };
+    if (b.kind === 'CANCEL') return this.webhooks.eventCancellationConfirmed({ ...common, kind: 'CANCEL' });
+    // 연기의 환급 신청은 바뀐 공연 시작까지다(docs/features/transfer-refund.md §5 '연기와 신청 창')
+    const newStartsAt = new Date(b.newStartsAt);
+    await this.webhooks.eventCancellationConfirmed({ ...common, kind: 'POSTPONE', newStartsAt, refundRequestDeadline: newStartsAt });
   }
 }
