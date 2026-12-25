@@ -4,22 +4,23 @@
 // /reauth/token으로 토큰을 메모리에 받음 → 계좌를 다시 입력해 POST /v1/compensations/{id}/account.
 // 계좌는 저장소·주소·로그에 남기지 않고 요청 본문에만 싣는다. 계좌 원문은 응답에도 두지 않는다.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { Button } from '@peaket/ds/Button';
 import { NoticeBanner } from '@peaket/ds/NoticeBanner';
 import { BankAccountForm } from '@peaket/ds/BankAccountForm';
 import { REFUND_BANKS, refundAccountShape } from '@peaket/validation/refund-account';
+import { WebQueryProvider } from '@/shared/api/query-client';
 import { reauthFailureText, REAUTH_UNAVAILABLE } from '@/shared/lib/reauth-failure';
 import { pickupReauthToken, submitReauthForm } from '@/shared/lib/reauth-return';
 import { AppShell } from '@/widgets/app-shell';
 import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import { COMPENSATION_REAUTH_EXPIRED, COMPENSATION_REAUTH_NOT_SENT } from '../model/copy';
-import { compensationViewOf, type CompensationView } from '../model/live';
+import { compensationAnswered, compensationQuery, UnreadableCompensation } from '../api/compensation-query';
+import { compensationViewOf } from '../model/live';
 
 const won = (n: number) => `₩${new Intl.NumberFormat('ko-KR').format(n)}`;
 const BANKS = REFUND_BANKS.map((b) => ({ value: b.code, label: b.label }));
-
-type Load = { kind: 'loading' } | { kind: 'ready'; view: CompensationView } | { kind: 'error'; text: string; traceId?: string };
 
 interface ProblemLike {
   readonly status?: unknown;
@@ -47,8 +48,29 @@ const fieldValue = (form: HTMLFormElement, id: string): string => {
   return el?.value ?? '';
 };
 
-export function CompensationLive({ compensationId }: { compensationId: string }) {
-  const [load, setLoad] = useState<Load>({ kind: 'loading' });
+/** 읽지 못한 까닭 */
+function readFailureText(e: unknown): { text: string; traceId?: string } {
+  return e instanceof UnreadableCompensation ? { text: '배상금 정보를 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요' } : errorText(e as ProblemLike);
+}
+
+export interface CompensationLiveProps {
+  compensationId: string;
+}
+
+export function CompensationLive(props: CompensationLiveProps) {
+  return (
+    <WebQueryProvider>
+      <Compensation {...props} />
+    </WebQueryProvider>
+  );
+}
+
+type CompensationProps = CompensationLiveProps;
+
+function Compensation({ compensationId }: CompensationProps) {
+  const client = useQueryClient();
+  const read = useQuery(compensationQuery(compensationId));
+  const readFailure = read.data || read.isFetching || !read.error ? null : readFailureText(read.error);
   const [token, setToken] = useState<string | null>(null);
   const [awaitingConfirm, setAwaitingConfirm] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -58,39 +80,11 @@ export function CompensationLive({ compensationId }: { compensationId: string })
   const started = useRef(false);
   const keyRef = useRef<string | null>(null);
 
-  const loadCompensation = useCallback(async () => {
-    setLoad({ kind: 'loading' });
-    setError(null);
-    try {
-      const [{ OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
-      if (!api.fanApiAvailable()) {
-        setLoad({ kind: 'error', text: '지금은 배상금 계좌를 입력할 수 없습니다. 잠시 뒤 다시 시도해 주세요' });
-        return;
-      }
-      const client = api.browserApiClient();
-      if (!client) {
-        setLoad({ kind: 'error', text: '지금은 배상금 계좌를 입력할 수 없습니다. 잠시 뒤 다시 시도해 주세요' });
-        return;
-      }
-      const r = await api.withFanRefresh(() => client.send(OPERATIONS.getCompensation, { params: { compensationId } }));
-      const view = compensationViewOf(r.data);
-      if (!view) {
-        setLoad({ kind: 'error', text: '배상금 정보를 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요' });
-        return;
-      }
-      setLoad({ kind: 'ready', view });
-    } catch (e) {
-      const mapped = errorText(e as ProblemLike);
-      setLoad({ kind: 'error', text: mapped.text, ...(mapped.traceId ? { traceId: mapped.traceId } : {}) });
-    }
-  }, [compensationId]);
-
-  // 처음 한 번: 배상 건을 읽고, 재인증에서 돌아왔으면 토큰을 한 번 받아 계좌를 다시 받는다.
+  // 처음 한 번: 재인증에서 돌아왔으면 토큰을 한 번 받아 계좌를 다시 받는다.
   useEffect(() => {
     if (started.current) return;
     started.current = true;
     void (async () => {
-      await loadCompensation();
       const picked = await pickupReauthToken();
       if (picked.kind === 'token') {
         setToken(picked.token);
@@ -111,9 +105,9 @@ export function CompensationLive({ compensationId }: { compensationId: string })
     setNotice(null);
     try {
       const [{ OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
-      const client = api.browserApiClient();
-      if (!client) throw new Error('no-client');
-      const r = await api.withFanRefresh(() => client.send<{ providers?: { provider?: unknown }[] }>(OPERATIONS.getIdentityProviders));
+      const sender = api.browserApiClient();
+      if (!sender) throw new Error('no-client');
+      const r = await api.withFanRefresh(() => sender.send<{ providers?: { provider?: unknown }[] }>(OPERATIONS.getIdentityProviders));
       const provider = (r.data.providers ?? []).map((p) => p.provider).find((p): p is string => typeof p === 'string' && p.length > 0);
       if (!provider) {
         setNotice('다시 로그인할 수단을 찾지 못했습니다. 로그인 수단을 확인한 뒤 다시 시도해 주세요');
@@ -145,11 +139,11 @@ export function CompensationLive({ compensationId }: { compensationId: string })
       setNotice(null);
       try {
         const [{ OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
-        const client = api.browserApiClient();
-        if (!client) throw new Error('no-client');
+        const sender = api.browserApiClient();
+        if (!sender) throw new Error('no-client');
         keyRef.current ??= crypto.randomUUID();
         const r = await api.withFanRefresh(() =>
-          client.send(OPERATIONS.createCompensationAccount, {
+          sender.send(OPERATIONS.createCompensationAccount, {
             params: { compensationId },
             body: shape.value,
             idempotencyKey: keyRef.current!,
@@ -157,7 +151,7 @@ export function CompensationLive({ compensationId }: { compensationId: string })
           }),
         );
         const view = compensationViewOf(r.data);
-        if (view) setLoad({ kind: 'ready', view });
+        if (view) compensationAnswered(client, compensationId, view);
         setDone(view?.requested === true || view?.paid === true);
         setToken(null);
         setAwaitingConfirm(false);
@@ -174,10 +168,10 @@ export function CompensationLive({ compensationId }: { compensationId: string })
         setBusy(false);
       }
     },
-    [compensationId],
+    [client, compensationId],
   );
 
-  const view = load.kind === 'ready' ? load.view : null;
+  const view = read.data ?? null;
 
   return (
     <AppShell>
@@ -203,12 +197,12 @@ export function CompensationLive({ compensationId }: { compensationId: string })
               ) : null}
             </NoticeBanner>
           ) : null}
-          {load.kind === 'loading' ? <PageLoadingSkeleton label="배상금 정보를 불러오는 중" lines={3} /> : null}
-          {load.kind === 'error' ? (
+          {!read.data && !readFailure ? <PageLoadingSkeleton label="배상금 정보를 불러오는 중" lines={3} /> : null}
+          {readFailure ? (
             <div className="card col gap-3 p-4" role="alert">
-              <p className="t-md">{load.text}</p>
-              {load.traceId ? <p className="t-xs muted">문의 번호 {load.traceId}</p> : null}
-              <Button variant="secondary" onClick={() => void loadCompensation()}>
+              <p className="t-md">{readFailure.text}</p>
+              {readFailure.traceId ? <p className="t-xs muted">문의 번호 {readFailure.traceId}</p> : null}
+              <Button variant="secondary" onClick={() => void read.refetch()}>
                 다시 시도
               </Button>
             </div>

@@ -8,7 +8,7 @@ import { SCR015_ADDON_STATES } from '@/shared/config/screens.booking';
 import type { PageProps } from '@/shared/lib/page-props';
 import { AppShell } from '@/widgets/app-shell';
 import { addonPreviewStateOf, isTicketId } from '../model/live';
-import { TicketAddonsLive } from './TicketAddonsLive';
+import { TicketAddonsLiveLoader } from './TicketAddonsLiveLoader';
 
 type Props = PageProps<{ ticketId: string }>;
 
@@ -30,7 +30,7 @@ export async function TicketAddonsPage({ params, searchParams }: Props) {
   return (
     <AppShell current="shop">
       <main className="page-main" id="main" tabIndex={-1}>
-        <TicketAddonsLive ticketId={ticketId} orderRouteAvailable={ORDER_ROUTE_AVAILABLE} />
+        <TicketAddonsLiveLoader ticketId={ticketId} orderRouteAvailable={ORDER_ROUTE_AVAILABLE} />
       </main>
     </AppShell>
   );

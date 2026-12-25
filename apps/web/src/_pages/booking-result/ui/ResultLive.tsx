@@ -3,6 +3,8 @@
 import Link from 'next/link';
 import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { brokerNotice } from '@/shared/config/broker-notice';
+import { useLateQuery } from '@peaket/api-client/query/late';
+import type { EventPublicSummary } from '@peaket/api-client/model';
 import { AppShell } from '@/widgets/app-shell';
 import type { ResultContext } from '../model/result-machine';
 import { failureText } from '../model/result-text';
@@ -361,16 +363,23 @@ const clearPurchase = (eventId: string, orderId: string, all: boolean) => {
   sessionStorage.removeItem(`peaket.admission.${eventId}`);
 };
 
+const loadEvent = async (eventId: string) => (await import('@/shared/api/public-event')).latePublicEvent(eventId);
+const loadIssued = async (eventId: string) => (await import('@/entities/ticket/browser')).lateIssuedTickets(eventId);
+
+const headOf = ({ title, placeName, seller }: EventPublicSummary): Head => ({ title: title ?? '결제 결과', subtitle: placeName ?? '', ...(seller ? { seller: seller as Seller } : {}) });
+
 export function ResultLive({ eventId }: { eventId: string }) {
   const [snap, setSnap] = useState<{ value: string; ctx: ResultContext }>({ value: 'checking', ctx: { unknownLong: false } });
   const [orderId, setOrderId] = useState('');
-  const [head, setHead] = useState<Head | null>(null);
-  const [tickets, setTickets] = useState<readonly TicketLine[]>([]);
+  const event = useLateQuery(eventId, orderId ? loadEvent : null);
+  const head = event.status === 'ready' ? headOf(event.data) : null;
+  // 확정이면 발권한 티켓을 보인다(받지 못해도 마이 티켓 링크로 볼 수 있다)
+  const issued = useLateQuery(eventId, snap.value === 'confirmed' ? loadIssued : null);
+  const tickets = issued.status === 'ready' ? issued.data.flatMap(({ ticketId, seatLabel, gateZone }): TicketLine[] => (ticketId ? [{ ticketId, seatLabel, gateZone }] : [])) : [];
   const started = useRef(false);
 
   useEffect(() => {
     let live = true;
-    const abort = new AbortController();
     const order = new URLSearchParams(window.location.search).get('order');
     if (!order) {
       setSnap({ value: 'gone', ctx: { unknownLong: false } });
@@ -379,7 +388,7 @@ export function ResultLive({ eventId }: { eventId: string }) {
     setOrderId(order);
     let stop: (() => void) | undefined;
     void (async () => {
-      const [api, { startResult }, { getEvent }] = await Promise.all([import('@/shared/api'), import('../model/result-runtime'), import('@peaket/api-client/endpoints/catalog')]);
+      const [api, { startResult }] = await Promise.all([import('@/shared/api'), import('../model/result-runtime')]);
       if (!live) return;
       const client = api.browserApiClient();
       if (!client) return setSnap({ value: 'gone', ctx: { unknownLong: false } });
@@ -393,12 +402,9 @@ export function ResultLive({ eventId }: { eventId: string }) {
       const r = startResult({ orderId: order, client, refresh: api.refreshFanToken, acceptedAt });
       stop = r.stop;
       r.actor.subscribe((s) => live && setSnap({ value: String(s.value), ctx: s.context }));
-      const e = (await getEvent(eventId, { signal: abort.signal }).catch(() => null))?.data;
-      if (live && e) setHead({ title: e.title ?? '결제 결과', subtitle: e.placeName ?? '', ...(e.seller ? { seller: e.seller as Seller } : {}) });
     })().catch(() => live && setSnap({ value: 'gone', ctx: { unknownLong: false } }));
     return () => {
       live = false;
-      abort.abort();
       stop?.();
     };
   }, [eventId]);
@@ -410,6 +416,7 @@ export function ResultLive({ eventId }: { eventId: string }) {
     if (value === 'confirmed' || value === 'awaitingDeposit') {
       started.current = true;
       clearPurchase(eventId, orderId, true);
+      void import('@/shared/api/bookings-changed').then((m) => m.bookingsChanged(), () => undefined);
     } else if (value === 'failed' || value === 'orderExpired') {
       started.current = true;
       clearPurchase(eventId, orderId, false);
@@ -418,30 +425,6 @@ export function ResultLive({ eventId }: { eventId: string }) {
       sessionStorage.removeItem(`peaket.accept.${orderId}`);
     }
   }, [value, orderId, eventId]);
-
-  // 확정이면 발권한 티켓을 보인다(받지 못해도 마이 티켓 링크로 볼 수 있다)
-  useEffect(() => {
-    if (value !== 'confirmed') return;
-    let live = true;
-    void (async () => {
-      const [{ OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
-      const client = api.browserApiClient();
-      if (!client) return;
-      // 커서를 따라 끝까지 받되(guidelines §3) 몇 쪽 [가정]에서 멈춘다. 이 회차의 쓸 수 있는 티켓만 보인다(환불·무효 제외)
-      const found: TicketLine[] = [];
-      let cursor: string | undefined;
-      for (let page = 0; page < 5; page++) {
-        const r = await client.send<{ items?: Array<TicketLine & { eventId?: string; status?: string }>; nextCursor?: string | null }>(OPERATIONS.listTickets, cursor ? { query: { cursor } } : {});
-        for (const t of r.data.items ?? []) if (t.eventId === eventId && t.status !== 'REFUNDED' && t.status !== 'VOIDED') found.push(t);
-        cursor = r.data.nextCursor ?? undefined;
-        if (!cursor) break;
-      }
-      if (live) setTickets(found);
-    })().catch(() => undefined);
-    return () => {
-      live = false;
-    };
-  }, [value, eventId]);
 
   return (
     <AppShell variant="focus" focus={{ title: head?.title ?? '결제 결과', subtitle: head?.subtitle ?? '', closeHref: `/events/${encodeURIComponent(eventId)}`, closeLabel: '닫고 공연 상세로 가기' }}>

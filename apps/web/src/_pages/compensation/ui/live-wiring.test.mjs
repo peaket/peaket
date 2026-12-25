@@ -9,11 +9,12 @@ const count = (src, re) => (src.match(re) ?? []).length;
 
 test('SCR043_실제_경로는_배상_조회와_계좌_입력을_생성_호출로_부른다', () => {
   const live = read('./CompensationLive.tsx');
+  const query = read('../api/compensation-query.ts');
   const tickets = read('../../../../../../packages/api-client/src/gen/endpoints/tickets/tickets.ts');
   for (const name of ['getCompensation', 'createCompensationAccount', 'getIdentityProviders']) {
-    assert.match(live, new RegExp(`\\b${name}\\b|OPERATIONS\\.${name}\\b`), `${name} 호출이 없다`);
+    assert.match(live + query, new RegExp(`\\b${name}\\b|OPERATIONS\\.${name}\\b`), `${name} 호출이 없다`);
   }
-  assert.match(live, /client\.send\(OPERATIONS\.createCompensationAccount/);
+  assert.match(live, /sender\.send\(OPERATIONS\.createCompensationAccount/);
   assert.match(live, /headers: \{ 'X-Reauth-Token': reauthToken \}/);
   assert.match(live, /idempotencyKey: /);
   assert.match(live, /withFanRefresh\(/);

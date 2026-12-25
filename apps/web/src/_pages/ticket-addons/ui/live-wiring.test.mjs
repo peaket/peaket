@@ -9,10 +9,11 @@ const page = read('./TicketAddonsPage.tsx');
 const live = read('./TicketAddonsLive.tsx');
 const preview = read('./TicketAddonsPreview.tsx');
 const api = read('../api/client.ts');
+const queries = read('../api/addon-queries.ts');
 const model = read('../model/live.ts');
 
 test('SCR-013 ③ ① 실제 화면은 티켓 ID로 티켓·이 회차 상품·이미 산 이용권을 읽고 목업 상수를 쓰지 않는다', () => {
-  assert.match(page, /<TicketAddonsLive ticketId=\{ticketId\}/);
+  assert.match(page, /<TicketAddonsLiveLoader ticketId=\{ticketId\}/);
   assert.match(api, /OPERATIONS\.getTicket/);
   assert.match(api, /OPERATIONS\.listShopProducts/);
   assert.match(api, /linkedEventId/);
@@ -20,13 +21,15 @@ test('SCR-013 ③ ① 실제 화면은 티켓 ID로 티켓·이 회차 상품·�
   assert.match(api, /addonProductOf/);
   assert.match(api, /OPERATIONS\.listTicketAddons/);
   assert.match(api, /params: \{ ticketId \}/);
-  assert.match(live, /loadAddonTicket\(ticketId\)/);
-  assert.match(live, /loadAddonProducts\(ticket\.eventId\)/);
-  assert.match(live, /loadPurchasedAddons\(ticketId\)/);
+  assert.match(live, /useQuery\(addonsQuery\(ticketId\)\)/);
+  assert.match(queries, /loadAddonTicket\(ticketId\)/);
+  assert.match(queries, /loadAddonProducts\(ticket\.eventId\)/);
+  assert.match(queries, /loadPurchasedAddons\(ticketId\)/);
   for (const [name, source] of [
     ['TicketAddonsPage', page],
     ['TicketAddonsLive', live],
     ['api/client', api],
+    ['api/addon-queries', queries],
     ['model/live', model],
   ]) {
     assert.doesNotMatch(
@@ -83,11 +86,10 @@ test('SCR-013 ③ ④ 주문·결제는 기존 결제창을 다시 쓰고, 오�
   assert.match(live, /payment-already-accepted/);
   assert.match(live, /\/shop\/checkout\/return\?order=/);
 
-  assert.match(live, /addonLoadFailureOf\(e, !navigator\.onLine\)/);
+  assert.match(live, /addonLoadFailureOf\(read\.error, offline\)/);
   assert.match(live, /orderFailureText\(addonProblemOf\(e\)/);
   assert.match(live, /navigator\.onLine/);
-  assert.match(live, /'online'/);
-  assert.match(live, /'offline'/);
+  assert.match(live, /const offline = useOffline\(\)/);
   assert.match(live, /오프라인입니다/);
   for (const status of ['401', '403', '404', '409', '422', '503']) {
     assert.match(model, new RegExp(`case ${status}`), `${status} 문구 갈래가 없다`);

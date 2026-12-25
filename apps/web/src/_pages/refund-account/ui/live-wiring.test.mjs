@@ -9,11 +9,12 @@ const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
 test('SCR060_실제_경로는_취소_상세와_계좌_입력을_생성_호출로_부른다', () => {
   const live = read('./RefundAccountLive.tsx');
+  const query = read('../api/refund-query.ts') + read('../../../shared/api/public-event.ts');
   const tickets = read('../../../../../../packages/api-client/src/gen/endpoints/tickets/tickets.ts');
   for (const name of ['getCancellation', 'createCancellationAccount', 'getIdentityProviders', 'getEvent']) {
-    assert.match(live, new RegExp(`\\b${name}\\b|OPERATIONS\\.${name}\\b`), `${name} 호출이 없다`);
+    assert.match(live + query, new RegExp(`\\b${name}\\b|OPERATIONS\\.${name}\\b`), `${name} 호출이 없다`);
   }
-  assert.match(live, /client\.send\(OPERATIONS\.createCancellationAccount/);
+  assert.match(live, /sender\.send\(OPERATIONS\.createCancellationAccount/);
   assert.match(live, /headers: \{ 'X-Reauth-Token': reauthToken \}/);
   assert.match(live, /idempotencyKey: /);
   assert.match(tickets, /export const createCancellationAccount/);

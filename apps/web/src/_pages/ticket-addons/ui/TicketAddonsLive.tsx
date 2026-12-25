@@ -6,12 +6,15 @@
 // 본문/응답에 없어서 그 칸은 '안내 값'으로만 보인다. 결제 금액은 결제 시도 응답의 amount/totalAmount를 최종으로 보여 준다.
 import Link from 'next/link';
 import { useCallback, useEffect, useRef, useState, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Button } from '@peaket/ds/Button';
 import { MenuSelect } from '@peaket/ds/MenuSelect';
-import { productBrokerNotice, saleStatusBadge, won, type ProductOption, type ShopProductDetailView } from '@/entities/product';
+import { productBrokerNotice, saleStatusBadge, won, type ProductOption } from '@/entities/product';
 import type { PaymentWindow, WindowAttempt, WindowPayMethod } from '@/entities/payment/browser';
-import { fanApiAvailable } from '@/shared/api';
+import { WebQueryProvider } from '@/shared/api/query-client';
+import { useOffline } from '@/shared/lib/use-offline';
 import { cx } from '@/shared/lib/cx';
+import { addonDetailQuery, addonsQuery } from '../api/addon-queries';
 import {
   ADDON_TERMS,
   addonLoadFailureOf,
@@ -27,12 +30,9 @@ import {
   orderFailureText,
   orderOptionsOf,
   paymentAmountOf,
-  purchasedAddonOf,
-  ticketViewOf,
   type AddonDetailState,
   type AddonNotice,
   type AddonProductView,
-  type AddonTicketView,
   type PurchasedAddonView,
 } from '../model/live';
 
@@ -50,21 +50,6 @@ const PAY_METHOD_LABEL: Record<WindowPayMethod, string> = {
   VIRTUAL_ACCOUNT: '가상계좌',
   MOBILE: '휴대폰 결제',
 };
-
-type Load =
-  | { kind: 'loading' }
-  | { kind: 'login' }
-  | { kind: 'forbidden' }
-  | { kind: 'missing' }
-  | { kind: 'offline' }
-  | { kind: 'error'; text: string; traceId?: string }
-  | { kind: 'ready'; ticket: AddonTicketView; products: readonly AddonProductView[]; purchased: readonly PurchasedAddonView[] };
-
-type Detail =
-  | { kind: 'idle' }
-  | { kind: 'loading'; productId: string }
-  | { kind: 'ready'; productId: string; product: ShopProductDetailView }
-  | { kind: 'error'; productId: string; text: string; traceId?: string };
 
 interface ActiveOrder {
   orderId: string;
@@ -88,15 +73,30 @@ function loginHrefOf(ticketId: string): string {
   return `/login?next=${encodeURIComponent(`${ticketHrefOf(ticketId)}/addons`)}`;
 }
 
-export function TicketAddonsLive({ ticketId, orderRouteAvailable }: TicketAddonsLiveProps) {
-  const [load, setLoad] = useState<Load>({ kind: 'loading' });
-  const [reload, setReload] = useState(0);
-  const [online, setOnline] = useState(true);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+export function TicketAddonsLive(props: TicketAddonsLiveProps) {
+  return (
+    <WebQueryProvider>
+      <TicketAddons {...props} />
+    </WebQueryProvider>
+  );
+}
+
+type TicketAddonsProps = TicketAddonsLiveProps;
+
+function TicketAddons({ ticketId, orderRouteAvailable }: TicketAddonsProps) {
+  const offline = useOffline();
+  const read = useQuery(addonsQuery(ticketId));
+  const failure = read.data || read.isFetching || !read.error ? null : addonLoadFailureOf(read.error, offline);
+  const products = read.data?.products ?? [];
+  const [pickedId, setPickedId] = useState<string | null>(null);
+  // 고르기 전에는 살 수 있는 첫 상품이다
+  const selected = products.find((p) => p.id === pickedId) ?? products.find(canOrderAddon);
   const [quantity, setQuantity] = useState(1);
-  const [detail, setDetail] = useState<Detail>({ kind: 'idle' });
-  const [detailTry, setDetailTry] = useState(0);
-  const [options, setOptions] = useState<Record<string, string>>({});
+  const detail = useQuery({ ...addonDetailQuery(selected?.id ?? ''), enabled: selected !== undefined });
+  const detailProduct = detail.data ?? undefined;
+  /** 상품마다 고른 옵션. 고르지 않은 칸은 기본값이다 */
+  const [picks, setPicks] = useState<Record<string, Record<string, string>>>({});
+  const options = { ...defaultOptionsOf(detailProduct?.options), ...(selected ? picks[selected.id] : undefined) };
   const [notice, setNotice] = useState<AddonNotice | null>(null);
   const [busy, setBusy] = useState(false);
   const [active, setActive] = useState<ActiveOrder | null>(null);
@@ -104,96 +104,8 @@ export function TicketAddonsLive({ ticketId, orderRouteAvailable }: TicketAddons
   const winRef = useRef<PaymentWindow | null>(null);
   const idemRef = useRef<{ key: string; fingerprint: string } | null>(null);
 
-  // 오프라인(연결 끊김)은 주문·조회를 막고 배너로 알린다. 첫 HTML에는 배너를 그리지 않는다(서버·브라우저 첫 그림이 같게)
-  useEffect(() => {
-    const update = () => setOnline(navigator.onLine);
-    update();
-    window.addEventListener('online', update);
-    window.addEventListener('offline', update);
-    return () => {
-      window.removeEventListener('online', update);
-      window.removeEventListener('offline', update);
-    };
-  }, []);
-
-  // 티켓 → 이 회차 상품 → 이미 산 이용권. 하나라도 읽지 못하면 화면 갈래를 정한다
-  useEffect(() => {
-    let live = true;
-    setLoad({ kind: 'loading' });
-    setNotice(null);
-    setSelectedId(null);
-    setDetail({ kind: 'idle' });
-    setOptions({});
-    setActive(null);
-    void (async () => {
-      if (!fanApiAvailable()) {
-        if (live) setLoad({ kind: 'error', text: '지금은 부가 상품을 불러올 수 없습니다. 잠시 뒤 다시 시도해 주세요' });
-        return;
-      }
-      try {
-        const api = await import('../api/client');
-        const raw = await api.loadAddonTicket(ticketId);
-        const ticket = ticketViewOf(raw, ticketId);
-        if (!ticket) throw new Error('ticket-shape');
-        const [products, addonPage] = await Promise.all([api.loadAddonProducts(ticket.eventId), api.loadPurchasedAddons(ticketId)]);
-        const purchased = (addonPage.items ?? []).flatMap((a): PurchasedAddonView[] => {
-          const p = purchasedAddonOf(a);
-          return p ? [p] : [];
-        });
-        if (!live) return;
-        setLoad({ kind: 'ready', ticket, products, purchased });
-        const first = products.find(canOrderAddon);
-        if (first) setSelectedId(first.id);
-      } catch (e) {
-        if (live) setLoad(addonLoadFailureOf(e, !navigator.onLine));
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [ticketId, reload]);
-
-  const selected = load.kind === 'ready' && selectedId ? load.products.find((p) => p.id === selectedId) : undefined;
-  const detailForSelected = selected && detail.kind !== 'idle' && detail.productId === selected.id ? detail : undefined;
-  const detailState: AddonDetailState = !selected ? 'idle' : detailForSelected ? detailForSelected.kind : 'loading';
-  const detailProduct = detailForSelected?.kind === 'ready' ? detailForSelected.product : undefined;
+  const detailState: AddonDetailState = !selected ? 'idle' : detail.isFetching || detail.isPending ? 'loading' : detailProduct ? 'ready' : 'error';
   const maxQuantity = selected ? maxQuantityOf(selected) : 0;
-
-  // 고른 상품의 옵션·판매 기간은 상세에서 읽는다(목록 계약에는 옵션이 없다)
-  useEffect(() => {
-    if (!selectedId) {
-      setDetail({ kind: 'idle' });
-      return;
-    }
-    let live = true;
-    setDetail({ kind: 'loading', productId: selectedId });
-    setOptions({});
-    void (async () => {
-      try {
-        const api = await import('../api/client');
-        const product = await api.loadAddonDetail(selectedId);
-        if (!live) return;
-        if (!product) {
-          setDetail({ kind: 'error', productId: selectedId, text: '상품 정보를 찾지 못했습니다. 상품 목록을 다시 확인해 주세요' });
-          return;
-        }
-        setDetail({ kind: 'ready', productId: selectedId, product });
-        setOptions(defaultOptionsOf(product.options));
-      } catch (e) {
-        if (!live) return;
-        const p = addonProblemOf(e);
-        setDetail({
-          kind: 'error',
-          productId: selectedId,
-          text: '상품 정보를 불러오지 못했습니다. 다시 시도해 주세요',
-          ...(p.traceId ? { traceId: p.traceId } : {}),
-        });
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [selectedId, detailTry]);
 
   // 남은 수량·한도가 줄면 고른 수량을 그 안으로 맞춘다
   useEffect(() => {
@@ -202,7 +114,7 @@ export function TicketAddonsLive({ ticketId, orderRouteAvailable }: TicketAddons
 
   const blockedReason = addonOrderBlockedReason({
     routeAvailable: orderRouteAvailable,
-    offline: !online,
+    offline,
     selected: Boolean(selected),
     orderable: selected ? canOrderAddon(selected) : false,
     detail: detailState,
@@ -354,21 +266,21 @@ export function TicketAddonsLive({ ticketId, orderRouteAvailable }: TicketAddons
 
       <div className="col" style={{ gap: 4 }}>
         <h1 className="t-xl md:text-[32px] md:leading-[42px] md:tracking-[-0.01em]">티켓 연동 부가 상품</h1>
-        {load.kind === 'ready' ? (
+        {read.data ? (
           <p className="t-sm muted lg:text-base lg:leading-[22px]">
-            {load.ticket.title}
-            {load.ticket.whenText ? (
+            {read.data.ticket.title}
+            {read.data.ticket.whenText ? (
               <>
                 {' · '}
-                <span className="num">{load.ticket.whenText}</span>
+                <span className="num">{read.data.ticket.whenText}</span>
               </>
             ) : null}
-            {load.ticket.seatLabel ? ` · ${load.ticket.seatLabel}` : null}
+            {read.data.ticket.seatLabel ? ` · ${read.data.ticket.seatLabel}` : null}
           </p>
         ) : null}
       </div>
 
-      {!online ? (
+      {offline ? (
         <div className="banner banner-warning" role="status">
           <i className="ic ic-alert-circle" aria-hidden="true" />
           <div className="banner-body">오프라인입니다. 연결이 돌아오면 조회와 주문을 다시 할 수 있습니다</div>
@@ -404,8 +316,8 @@ export function TicketAddonsLive({ ticketId, orderRouteAvailable }: TicketAddons
         </div>
       ) : null}
 
-      {load.kind === 'loading' ? <StateCard title="부가 상품을 불러오고 있습니다" /> : null}
-      {load.kind === 'login' ? (
+      {!read.data && !failure ? <StateCard title="부가 상품을 불러오고 있습니다" /> : null}
+      {failure?.kind === 'login' ? (
         <StateCard
           icon="ic-user"
           title="로그인이 필요합니다"
@@ -417,7 +329,7 @@ export function TicketAddonsLive({ ticketId, orderRouteAvailable }: TicketAddons
           }
         />
       ) : null}
-      {load.kind === 'forbidden' ? (
+      {failure?.kind === 'forbidden' ? (
         <StateCard
           icon="ic-ticket"
           title="티켓을 가진 분만 부가 상품을 살 수 있습니다"
@@ -429,7 +341,7 @@ export function TicketAddonsLive({ ticketId, orderRouteAvailable }: TicketAddons
           }
         />
       ) : null}
-      {load.kind === 'missing' ? (
+      {failure?.kind === 'missing' ? (
         <StateCard
           icon="ic-ticket"
           title="티켓을 찾을 수 없습니다"
@@ -441,31 +353,31 @@ export function TicketAddonsLive({ ticketId, orderRouteAvailable }: TicketAddons
           }
         />
       ) : null}
-      {load.kind === 'offline' ? (
+      {failure?.kind === 'offline' ? (
         <StateCard
           icon="ic-alert-circle"
           role="alert"
           title="오프라인입니다"
           lead="연결이 돌아오면 다시 불러와 주세요"
-          action={<Button onClick={() => setReload((n) => n + 1)}>다시 시도</Button>}
+          action={<Button onClick={() => void read.refetch()}>다시 시도</Button>}
         />
       ) : null}
-      {load.kind === 'error' ? (
+      {failure?.kind === 'error' ? (
         <StateCard
           icon="ic-alert-circle"
           role="alert"
           title="부가 상품을 불러오지 못했습니다"
           lead={
             <>
-              {load.text}
-              {load.traceId ? <span className="t-xs muted"> 문의 번호 {load.traceId}</span> : null}
+              {failure.text}
+              {failure.traceId ? <span className="t-xs muted"> 문의 번호 {failure.traceId}</span> : null}
             </>
           }
-          action={<Button onClick={() => setReload((n) => n + 1)}>다시 시도</Button>}
+          action={<Button onClick={() => void read.refetch()}>다시 시도</Button>}
         />
       ) : null}
 
-      {load.kind === 'ready' ? (
+      {read.data ? (
         <>
           <div className="banner banner-info">
             <i className="ic ic-ticket" aria-hidden="true" />
@@ -476,13 +388,13 @@ export function TicketAddonsLive({ ticketId, orderRouteAvailable }: TicketAddons
             </div>
           </div>
 
-          {load.purchased.length > 0 ? (
+          {read.data.purchased.length > 0 ? (
             <section className="col gap-2" aria-labelledby="h-purchased">
               <h2 className="t-md fw-b" id="h-purchased">
                 이 티켓에 연동된 이용권
               </h2>
               <ul className="col gap-2">
-                {load.purchased.map((a) => (
+                {read.data.purchased.map((a) => (
                   <li className="card-flat row between items-center gap-3 px-4 py-3" key={a.itemId}>
                     <span className="col" style={{ gap: 2 }}>
                       <span className="t-sm fw-b">{a.name}</span>
@@ -504,7 +416,7 @@ export function TicketAddonsLive({ ticketId, orderRouteAvailable }: TicketAddons
                 <p className="hint">월렛 이용권으로 발급되는 상품만 이 화면에서 주문할 수 있습니다</p>
               </div>
 
-              {load.products.length === 0 ? (
+              {products.length === 0 ? (
                 <div className="card-flat state px-5 py-12 md:px-6 md:py-16">
                   <span className="state-icon">
                     <i className="ic ic-box" aria-hidden="true" />
@@ -513,14 +425,14 @@ export function TicketAddonsLive({ ticketId, orderRouteAvailable }: TicketAddons
                 </div>
               ) : (
                 <ul className="col gap-3">
-                  {load.products.map((p) => (
+                  {products.map((p) => (
                     <ProductRow
                       key={p.id}
                       product={p}
-                      selected={p.id === selectedId}
+                      selected={p.id === selected?.id}
                       disabled={active !== null || !canOrderAddon(p)}
                       onSelect={() => {
-                        setSelectedId(p.id);
+                        setPickedId(p.id);
                         setQuantity(1);
                         setNotice(null);
                       }}
@@ -528,7 +440,7 @@ export function TicketAddonsLive({ ticketId, orderRouteAvailable }: TicketAddons
                   ))}
                 </ul>
               )}
-              {load.products.length > 0 && !load.products.some(canOrderAddon) ? (
+              {products.length > 0 && !products.some(canOrderAddon) ? (
                 <p className="t-sm muted">지금은 살 수 있는 상품이 없습니다. 판매가 시작되면 다시 확인해 주세요</p>
               ) : null}
             </section>
@@ -557,12 +469,12 @@ export function TicketAddonsLive({ ticketId, orderRouteAvailable }: TicketAddons
                   {detailState === 'error' ? (
                     <div className="col gap-2" role="alert">
                       <p className="t-sm" style={{ color: 'var(--danger)' }}>
-                        {detailForSelected?.kind === 'error' ? detailForSelected.text : '상품 정보를 불러오지 못했습니다'}
+                        {detail.error ? '상품 정보를 불러오지 못했습니다. 다시 시도해 주세요' : '상품 정보를 찾지 못했습니다. 상품 목록을 다시 확인해 주세요'}
                       </p>
-                      {detailForSelected?.kind === 'error' && detailForSelected.traceId ? (
-                        <span className="t-xs muted">문의 번호 {detailForSelected.traceId}</span>
+                      {detail.error && addonProblemOf(detail.error).traceId ? (
+                        <span className="t-xs muted">문의 번호 {addonProblemOf(detail.error).traceId}</span>
                       ) : null}
-                      <button className="btn btn-outline self-start" type="button" onClick={() => setDetailTry((n) => n + 1)}>
+                      <button className="btn btn-outline self-start" type="button" onClick={() => void detail.refetch()}>
                         상품 정보 다시 불러오기
                       </button>
                     </div>
@@ -577,7 +489,7 @@ export function TicketAddonsLive({ ticketId, orderRouteAvailable }: TicketAddons
                           index={i}
                           value={options[o.label] ?? o.defaultValue}
                           disabled={active !== null}
-                          onChange={(value) => setOptions((prev) => ({ ...prev, [o.label]: value }))}
+                          onChange={(value) => selected && setPicks((prev) => ({ ...prev, [selected.id]: { ...prev[selected.id], [o.label]: value } }))}
                         />
                       ))}
                     </div>

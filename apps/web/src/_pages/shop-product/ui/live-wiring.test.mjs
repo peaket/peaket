@@ -60,8 +60,10 @@ test('WEB-SHOP ⑤ 5xx는 문의 번호와 [다시 시도]를 보인다', () => 
 });
 
 test('WEB-SHOP ④ 상세 응답의 Cache-Control(s-maxage=5)은 브라우저가 다시 읽어 한정 수량을 얹는다', () => {
-  assert.match(stock, /getShopProduct/);
-  assert.match(stock, /ensureBrowserApi\(\)/);
+  const query = read('../api/stock-query.ts');
+  assert.match(query, /getShopProduct\(productId/);
+  assert.match(query, /ensureBrowserApi\(\)/);
+  assert.match(stock, /lateProduct\(productId\)/);
   assert.match(stock, /limitedQuantity/);
   assert.match(stock, /remainingQuantity/);
   assert.match(live, /<LiveStock/);

@@ -4,23 +4,23 @@
 // /reauth/token으로 토큰을 메모리에 받음 → 계좌를 다시 입력해 POST /v1/cancellations/{id}/account.
 // 계좌는 저장소·주소·로그에 남기지 않고 요청 본문에만 싣는다. 계좌 원문은 응답에도 두지 않는다.
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import { Button } from '@peaket/ds/Button';
 import { NoticeBanner } from '@peaket/ds/NoticeBanner';
 import { BankAccountForm } from '@peaket/ds/BankAccountForm';
 import { REFUND_BANKS, refundAccountShape } from '@peaket/validation/refund-account';
+import { WebQueryProvider } from '@/shared/api/query-client';
 import { reauthFailureText, REAUTH_UNAVAILABLE } from '@/shared/lib/reauth-failure';
 import { pickupReauthToken, submitReauthForm } from '@/shared/lib/reauth-return';
 import { AppShell } from '@/widgets/app-shell';
 import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import { REFUND_REAUTH_EXPIRED, REFUND_REAUTH_NOT_SENT } from '../model/copy';
-import { cancellationViewOf, type CancellationView } from '../model/live';
+import { refundAnswered, refundQuery, UnreadableCancellation } from '../api/refund-query';
+import { cancellationViewOf } from '../model/live';
 
 const won = (n: number) => `₩${new Intl.NumberFormat('ko-KR').format(n)}`;
 const BANKS = REFUND_BANKS.map((b) => ({ value: b.code, label: b.label }));
-const textOf = (v: unknown): string => (typeof v === 'string' ? v : '');
-
-type Load = { kind: 'loading' } | { kind: 'ready'; view: CancellationView; eventTitle: string } | { kind: 'error'; text: string; traceId?: string };
 
 interface ProblemLike {
   readonly status?: unknown;
@@ -51,8 +51,29 @@ const fieldValue = (form: HTMLFormElement, id: string): string => {
   return el?.value ?? '';
 };
 
-export function RefundAccountLive({ refundId }: { refundId: string }) {
-  const [load, setLoad] = useState<Load>({ kind: 'loading' });
+/** 읽지 못한 까닭 */
+function readFailureText(e: unknown): { text: string; traceId?: string } {
+  return e instanceof UnreadableCancellation ? { text: '취소 정보를 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요' } : errorText(e as ProblemLike);
+}
+
+export interface RefundAccountLiveProps {
+  refundId: string;
+}
+
+export function RefundAccountLive(props: RefundAccountLiveProps) {
+  return (
+    <WebQueryProvider>
+      <RefundAccount {...props} />
+    </WebQueryProvider>
+  );
+}
+
+type RefundAccountProps = RefundAccountLiveProps;
+
+function RefundAccount({ refundId }: RefundAccountProps) {
+  const client = useQueryClient();
+  const read = useQuery(refundQuery(refundId));
+  const readFailure = read.data || read.isFetching || !read.error ? null : readFailureText(read.error);
   const [token, setToken] = useState<string | null>(null);
   const [awaitingConfirm, setAwaitingConfirm] = useState(false);
   const [notice, setNotice] = useState<string | null>(null);
@@ -62,50 +83,11 @@ export function RefundAccountLive({ refundId }: { refundId: string }) {
   const started = useRef(false);
   const keyRef = useRef<string | null>(null);
 
-  const loadCancellation = useCallback(async () => {
-    setLoad({ kind: 'loading' });
-    setError(null);
-    try {
-      const [{ OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
-      if (!api.fanApiAvailable()) {
-        setLoad({ kind: 'error', text: '지금은 환급 계좌를 입력할 수 없습니다. 잠시 뒤 다시 시도해 주세요' });
-        return;
-      }
-      const client = api.browserApiClient();
-      if (!client) {
-        setLoad({ kind: 'error', text: '지금은 환급 계좌를 입력할 수 없습니다. 잠시 뒤 다시 시도해 주세요' });
-        return;
-      }
-      const r = await api.withFanRefresh(() => client.send(OPERATIONS.getCancellation, { params: { cancellationId: refundId } }));
-      const view = cancellationViewOf(r.data);
-      if (!view) {
-        setLoad({ kind: 'error', text: '취소 정보를 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요' });
-        return;
-      }
-      let eventTitle = '';
-      const eventId = view.eventId;
-      if (eventId) {
-        try {
-          const ev = await api.withFanRefresh(() => client.send(OPERATIONS.getEvent, { params: { eventId } }));
-          const raw = (typeof ev.data === 'object' && ev.data !== null ? ev.data : {}) as Record<string, unknown>;
-          eventTitle = textOf(raw.title);
-        } catch {
-          // 회차 이름은 없어도 환급 계좌 입력은 계속한다
-        }
-      }
-      setLoad({ kind: 'ready', view, eventTitle });
-    } catch (e) {
-      const mapped = errorText(e as ProblemLike);
-      setLoad({ kind: 'error', text: mapped.text, ...(mapped.traceId ? { traceId: mapped.traceId } : {}) });
-    }
-  }, [refundId]);
-
-  // 처음 한 번: 취소 상세를 읽고, 재인증에서 돌아왔으면 토큰을 한 번 받아 계좌를 다시 받는다.
+  // 처음 한 번: 재인증에서 돌아왔으면 토큰을 한 번 받아 계좌를 다시 받는다.
   useEffect(() => {
     if (started.current) return;
     started.current = true;
     void (async () => {
-      await loadCancellation();
       const picked = await pickupReauthToken();
       if (picked.kind === 'token') {
         setToken(picked.token);
@@ -126,9 +108,9 @@ export function RefundAccountLive({ refundId }: { refundId: string }) {
     setNotice(null);
     try {
       const [{ OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
-      const client = api.browserApiClient();
-      if (!client) throw new Error('no-client');
-      const r = await api.withFanRefresh(() => client.send<{ providers?: { provider?: unknown }[] }>(OPERATIONS.getIdentityProviders));
+      const sender = api.browserApiClient();
+      if (!sender) throw new Error('no-client');
+      const r = await api.withFanRefresh(() => sender.send<{ providers?: { provider?: unknown }[] }>(OPERATIONS.getIdentityProviders));
       const provider = (r.data.providers ?? []).map((p) => p.provider).find((p): p is string => typeof p === 'string' && p.length > 0);
       if (!provider) {
         setNotice('다시 로그인할 수단을 찾지 못했습니다. 로그인 수단을 확인한 뒤 다시 시도해 주세요');
@@ -160,11 +142,11 @@ export function RefundAccountLive({ refundId }: { refundId: string }) {
       setNotice(null);
       try {
         const [{ OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
-        const client = api.browserApiClient();
-        if (!client) throw new Error('no-client');
+        const sender = api.browserApiClient();
+        if (!sender) throw new Error('no-client');
         keyRef.current ??= crypto.randomUUID();
         const r = await api.withFanRefresh(() =>
-          client.send(OPERATIONS.createCancellationAccount, {
+          sender.send(OPERATIONS.createCancellationAccount, {
             params: { cancellationId: refundId },
             body: shape.value,
             idempotencyKey: keyRef.current!,
@@ -172,7 +154,7 @@ export function RefundAccountLive({ refundId }: { refundId: string }) {
           }),
         );
         const view = cancellationViewOf(r.data);
-        if (view) setLoad((prev) => (prev.kind === 'ready' ? { ...prev, view } : prev));
+        if (view) refundAnswered(client, refundId, view);
         setDone(view?.done === true || view?.status === 'REFUND_PENDING');
         setToken(null);
         setAwaitingConfirm(false);
@@ -189,11 +171,10 @@ export function RefundAccountLive({ refundId }: { refundId: string }) {
         setBusy(false);
       }
     },
-    [refundId],
+    [client, refundId],
   );
 
-  const view = load.kind === 'ready' ? load.view : null;
-  const eventTitle = load.kind === 'ready' ? load.eventTitle : '';
+  const { view, eventTitle } = read.data ?? { view: null, eventTitle: '' };
 
   return (
     <AppShell>
@@ -219,12 +200,12 @@ export function RefundAccountLive({ refundId }: { refundId: string }) {
               ) : null}
             </NoticeBanner>
           ) : null}
-          {load.kind === 'loading' ? <PageLoadingSkeleton label="환급 정보를 불러오는 중" lines={3} /> : null}
-          {load.kind === 'error' ? (
+          {!read.data && !readFailure ? <PageLoadingSkeleton label="환급 정보를 불러오는 중" lines={3} /> : null}
+          {readFailure ? (
             <div className="card col gap-3 p-4" role="alert">
-              <p className="t-md">{load.text}</p>
-              {load.traceId ? <p className="t-xs muted">문의 번호 {load.traceId}</p> : null}
-              <Button variant="secondary" onClick={() => void loadCancellation()}>
+              <p className="t-md">{readFailure.text}</p>
+              {readFailure.traceId ? <p className="t-xs muted">문의 번호 {readFailure.traceId}</p> : null}
+              <Button variant="secondary" onClick={() => void read.refetch()}>
                 다시 시도
               </Button>
             </div>

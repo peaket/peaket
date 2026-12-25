@@ -8,6 +8,7 @@ import { readFileSync } from 'node:fs';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const live = read('./TicketCancelLive.tsx');
+const query = read('../api/cancel-query.ts');
 const loader = read('./TicketCancelLiveLoader.tsx');
 const accountSection = read('./AccountSection.tsx');
 const resultCard = read('./ResultCard.tsx');
@@ -24,21 +25,21 @@ const methodOf = (src, name) => {
 };
 
 test('SCR038_실제_경로는_생성_호출과_X-Reauth-Token을_쓴다', () => {
-  for (const name of ['getTicket', 'getTicketCancellationQuote', 'createTicketCancellation']) {
-    assert.match(live, new RegExp(`OPERATIONS\\.${name}\\b`), `${name} 호출이 없다`);
+  for (const name of ['getTicket', 'getTicketCancellationQuote']) {
+    assert.match(query, new RegExp(`readFan\\(\\(\\) => ${name}\\(ticketId\\b`), `${name} 호출이 없다`);
   }
-  assert.match(live, /client\.send\(OPERATIONS\.createTicketCancellation/);
+  assert.match(live, /useQuery\(cancelQuery\(ticketId\)\)/);
+  assert.match(live, /sender\.send\(OPERATIONS\.createTicketCancellation/);
   assert.match(live, /headers: \{ 'X-Reauth-Token': reauthToken \}/);
   assert.match(live, /idempotencyKey: attempt\.key/);
   assert.match(live, /withFanRefresh\(/);
   assert.match(live, /browserApiClient\(\)/);
-  assert.match(live, /fanApiAvailable\(\)/);
   // 실행부는 첫 화면이 아니라 필요할 때 가져온다
-  assert.equal(count(live, /import\('@peaket\/api-client'\)/g), 3, 'api-client 늦은 import');
-  assert.equal(count(live, /import\('@\/shared\/api'\)/g), 3, 'shared/api 늦은 import');
+  assert.equal(count(live, /import\('@peaket\/api-client'\)/g), 2, 'api-client 늦은 import');
+  assert.equal(count(live, /import\('@\/shared\/api'\)/g), 2, 'shared/api 늦은 import');
   // 티켓·견적을 먼저 읽고, 견적의 참·거짓으로 재인증 purpose를 정한다
-  assert.ok(live.indexOf('OPERATIONS.getTicket,') < live.indexOf('OPERATIONS.getTicketCancellationQuote'), '티켓을 먼저 읽는다');
-  assert.match(live, /setNeedAccount\(qv\.refundAccountRequired\)/);
+  assert.ok(query.indexOf('=> getTicket(') < query.indexOf('=> getTicketCancellationQuote('), '티켓을 먼저 읽는다');
+  assert.match(live, /const needAccount = accountDemanded \|\| quote\?\.refundAccountRequired === true/);
   assert.match(live, /needAccount \? 'ticket-cancel-refund-account' : reauthPurposeOf\(quote\)/);
 });
 
@@ -198,7 +199,7 @@ test('SCR038_첫_JS를_줄이려고_실제_화면과_계좌·결과를_늦게_�
 test('SCR038_5xx_오류는_문의용_traceId를_그린다', () => {
   // G3: 5xx에서 서버 title·detail 대신 문의용 traceId만 보인다(frontend §4.1 '오류 모양')
   assert.match(live, /error\.traceId/);
-  assert.match(live, /load\.traceId/);
+  assert.match(live, /readFailure\.traceId/);
   assert.match(live, /문의 번호/);
-  assert.doesNotMatch(live, /(?:error|load)\.(?:title|detail)/);
+  assert.doesNotMatch(live, /(?:error|readFailure)\.(?:title|detail)/);
 });

@@ -6,46 +6,27 @@
 // 카드 끝 4자리는 계약에 없어 '원결제 수단'으로만 쓴다.
 // URL의 티켓 한 장만 취소한다(같은 주문의 여러 좌석은 지갑·주문 읽기 계약이 생기는 다음 묶음).
 import { useCallback, useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import Link from 'next/link';
 import dynamic from 'next/dynamic';
 import { Button } from '@peaket/ds/Button';
 import { NoticeBanner } from '@peaket/ds/NoticeBanner';
 import { refundAccountShape } from '@peaket/validation/refund-account';
+import { bookingsChanged } from '@/shared/api/bookings-changed';
+import { WebQueryProvider } from '@/shared/api/query-client';
 import { reauthFailureText } from '@/shared/lib/reauth-failure';
 import { pickupReauthToken, submitReauthForm } from '@/shared/lib/reauth-return';
 import { AppShell } from '@/widgets/app-shell';
 import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import { errorOf, keyForBody, reauthPurposeOf, sendFailureOf, takePending, writePending, type AttemptKey, type CancelError, type CancelPurpose, type ProblemLike, type StorageLike } from '../model/cancel-flow';
-import { quoteView, resultView, refundMethodText, type QuoteView, type ResultView } from '../model/view';
+import { cancelQuery } from '../api/cancel-query';
+import { resultView, refundMethodText, type ResultView } from '../model/view';
 
 const won = (n: number) => `₩${new Intl.NumberFormat('ko-KR').format(n)}`;
 
 // 계좌 입력과 결과 카드는 그릴 때만 받는다(첫 묶음·실제 화면 첫 묶음에서 뺀다, frontend §5.8)
 const AccountSection = dynamic(() => import('./AccountSection').then((m) => m.AccountSection), { ssr: false });
 const ResultCard = dynamic(() => import('./ResultCard').then((m) => m.ResultCard), { ssr: false });
-
-interface TicketLine {
-  seatLabel: string;
-  gateZone: string;
-  eventTitle: string;
-  placeName: string;
-  eventStartsAt: string;
-  status: string;
-}
-
-const textOf = (v: unknown): string => (typeof v === 'string' ? v : '');
-
-function ticketOf(raw: unknown): TicketLine {
-  const t = (typeof raw === 'object' && raw !== null ? raw : {}) as Record<string, unknown>;
-  return {
-    seatLabel: textOf(t.seatLabel),
-    gateZone: textOf(t.gateZone),
-    eventTitle: textOf(t.eventTitle),
-    placeName: textOf(t.placeName),
-    eventStartsAt: textOf(t.eventStartsAt),
-    status: textOf(t.status),
-  };
-}
 
 /** 표준 sessionStorage를 화면 저장소 모양으로 쓴다(브라우저가 막으면 null) */
 const tabStore: StorageLike = {
@@ -72,15 +53,30 @@ const tabStore: StorageLike = {
   },
 };
 
-type Load = { kind: 'loading' } | { kind: 'ready' } | { kind: 'error'; text: string; traceId?: string };
+export interface TicketCancelLiveProps {
+  ticketId: string;
+}
 
-export function TicketCancelLive({ ticketId }: { ticketId: string }) {
-  const [load, setLoad] = useState<Load>({ kind: 'loading' });
-  const [ticket, setTicket] = useState<TicketLine | null>(null);
-  const [quote, setQuote] = useState<QuoteView | null>(null);
+export function TicketCancelLive(props: TicketCancelLiveProps) {
+  return (
+    <WebQueryProvider>
+      <TicketCancel {...props} />
+    </WebQueryProvider>
+  );
+}
+
+type TicketCancelProps = TicketCancelLiveProps;
+
+function TicketCancel({ ticketId }: TicketCancelProps) {
+  const client = useQueryClient();
+  const read = useQuery(cancelQuery(ticketId));
+  const { ticket, quote } = read.data ?? { ticket: null, quote: null };
+  const readFailure = read.data || read.isFetching || !read.error ? null : errorOf(read.error as ProblemLike);
   const [token, setToken] = useState<string | null>(null);
   const [awaitingConfirm, setAwaitingConfirm] = useState(false);
-  const [needAccount, setNeedAccount] = useState(false);
+  /** 견적은 계좌가 필요 없다고 했지만 서버가 취소 요청에 계좌를 요구했다 */
+  const [accountDemanded, setAccountDemanded] = useState(false);
+  const needAccount = accountDemanded || quote?.refundAccountRequired === true;
   const [account, setAccount] = useState({ bankCode: '', accountNumber: '', holderName: '' });
   const [accountError, setAccountError] = useState<string | null>(null);
   const [error, setError] = useState<CancelError | null>(null);
@@ -91,39 +87,11 @@ export function TicketCancelLive({ ticketId }: { ticketId: string }) {
   const keyRef = useRef<string | null>(null);
   const attemptRef = useRef<AttemptKey | null>(null);
 
-  const loadTicket = useCallback(async () => {
-    setLoad({ kind: 'loading' });
-    setError(null);
-    try {
-      const [{ OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
-      if (!api.fanApiAvailable()) {
-        setLoad({ kind: 'error', text: '지금은 예매 취소를 할 수 없습니다. 잠시 뒤 다시 시도해 주세요' });
-        return;
-      }
-      const client = api.browserApiClient();
-      if (!client) {
-        setLoad({ kind: 'error', text: '지금은 예매 취소를 할 수 없습니다. 잠시 뒤 다시 시도해 주세요' });
-        return;
-      }
-      const t = await api.withFanRefresh(() => client.send(OPERATIONS.getTicket, { params: { ticketId } }));
-      const q = await api.withFanRefresh(() => client.send(OPERATIONS.getTicketCancellationQuote, { params: { ticketId } }));
-      const qv = quoteView(q.data);
-      setTicket(ticketOf(t.data));
-      setQuote(qv);
-      setNeedAccount(qv.refundAccountRequired);
-      setLoad({ kind: 'ready' });
-    } catch (e) {
-      const mapped = errorOf(e as ProblemLike);
-      setLoad({ kind: 'error', text: mapped.text, traceId: mapped.traceId });
-    }
-  }, [ticketId]);
-
-  // 처음 한 번: 티켓·견적을 읽고, 재인증에서 돌아왔으면 표시를 한 번 꺼내 토큰을 받는다.
+  // 처음 한 번: 재인증에서 돌아왔으면 표시를 한 번 꺼내 토큰을 받는다.
   useEffect(() => {
     if (started.current) return;
     started.current = true;
     void (async () => {
-      await loadTicket();
       const pending = takePending(tabStore);
       if (!pending || pending.ticketId !== ticketId) return;
       keyRef.current = pending.key;
@@ -164,15 +132,15 @@ export function TicketCancelLive({ ticketId }: { ticketId: string }) {
       setAccountError(null);
       try {
         const [{ OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
-        const client = api.browserApiClient();
-        if (!client) throw new Error('no-client');
+        const sender = api.browserApiClient();
+        if (!sender) throw new Error('no-client');
         // 같은 본문이면 같은 키, 계좌를 더한 새 본문이면 새 키다(frontend §4.1 '멱등키')
         const attempt = keyForBody(attemptRef.current, body, () => keyRef.current ?? crypto.randomUUID());
         attemptRef.current = attempt;
         keyRef.current = attempt.key;
         // Idempotency-Key는 attempt.key다. 같은 본문의 다시 시도는 같은 키, 계좌를 더한 새 본문은 새 키다.
         const r = await api.withFanRefresh(() =>
-          client.send(OPERATIONS.createTicketCancellation, {
+          sender.send(OPERATIONS.createTicketCancellation, {
             params: { ticketId },
             body,
             idempotencyKey: attempt.key,
@@ -180,6 +148,7 @@ export function TicketCancelLive({ ticketId }: { ticketId: string }) {
           }),
         );
         setResult(resultView(r.data));
+        void bookingsChanged(client);
         setToken(null);
         setAwaitingConfirm(false);
         setNotice(null);
@@ -204,14 +173,14 @@ export function TicketCancelLive({ ticketId }: { ticketId: string }) {
           return;
         }
         if (failed.needAccount) {
-          setNeedAccount(true);
+          setAccountDemanded(true);
           setAccountError(null);
         }
       } finally {
         setBusy(false);
       }
     },
-    [account, needAccount, ticketId],
+    [account, client, needAccount, ticketId],
   );
 
   /** 재인증으로 떠난다. purpose는 견적의 refundAccountRequired(또는 422 뒤 계좌 필요)로 정한다 */
@@ -222,9 +191,9 @@ export function TicketCancelLive({ ticketId }: { ticketId: string }) {
       setNotice(null);
       try {
         const [{ OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
-        const client = api.browserApiClient();
-        if (!client) throw new Error('no-client');
-        const r = await api.withFanRefresh(() => client.send<{ providers?: { provider?: unknown }[] }>(OPERATIONS.getIdentityProviders));
+        const sender = api.browserApiClient();
+        if (!sender) throw new Error('no-client');
+        const r = await api.withFanRefresh(() => sender.send<{ providers?: { provider?: unknown }[] }>(OPERATIONS.getIdentityProviders));
         const provider = (r.data.providers ?? []).map((p) => p.provider).find((p): p is string => typeof p === 'string' && p.length > 0);
         if (!provider) {
           setNotice('다시 로그인할 수단을 찾지 못했습니다. 로그인 수단을 확인한 뒤 다시 시도해 주세요');
@@ -292,18 +261,18 @@ export function TicketCancelLive({ ticketId }: { ticketId: string }) {
             ) : null}
           </div>
 
-          {load.kind === 'loading' ? <PageLoadingSkeleton label="티켓과 환급액을 불러오는 중" lines={4} /> : null}
-          {load.kind === 'error' ? (
+          {!read.data && !readFailure ? <PageLoadingSkeleton label="티켓과 환급액을 불러오는 중" lines={4} /> : null}
+          {readFailure ? (
             <div className="card col gap-3 p-4 md:p-5" role="alert">
-              <p className="t-md">{load.text}</p>
-              {load.traceId ? <TraceLine traceId={load.traceId} /> : null}
-              <Button variant="secondary" onClick={() => void loadTicket()}>
+              <p className="t-md">{readFailure.text}</p>
+              {readFailure.traceId ? <TraceLine traceId={readFailure.traceId} /> : null}
+              <Button variant="secondary" onClick={() => void read.refetch()}>
                 다시 시도
               </Button>
             </div>
           ) : null}
 
-          {load.kind === 'ready' && quote && ticket ? (
+          {quote && ticket ? (
             <>
               {result ? (
                 <ResultCard result={result} accountUsed={needAccount && accountReady} />
