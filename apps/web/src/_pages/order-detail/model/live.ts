@@ -12,32 +12,10 @@ export function orderDetailModeOf(hasMockEntry: boolean): OrderDetailMode {
   return hasMockEntry ? 'preview' : 'live';
 }
 
-/** 한 API의 결과. Promise.allSettled 결과를 화면이 읽는 모양으로 줄인다(모델 시험용). */
-export type OrderApiResult<T> = { ok: true; data: T } | { ok: false; status: number; traceId?: string };
-
-export type OrderDetailLoad =
-  | { kind: 'ticket'; detail: OrderDetail }
-  | { kind: 'goods'; detail: ShopOrderDetail }
-  | { kind: 'notfound' }
-  | { kind: 'forbidden' }
-  | { kind: 'login' }
-  | { kind: 'error'; traceId?: string };
-
-/**
- * 두 상세 경로의 결과를 하나로 모은다. 차례:
- * ① 하나라도 200이면 그 주문(티켓 먼저) ② 둘 다 404면 없는 주문(계약상 남의 주문도 같은 404)
- * ③ 401이면 로그인 ④ 403이면 권한 없음(계약 밖이지만 게이트웨이가 낼 수 있다) ⑤ 그 밖(5xx·연결 실패)은 오류 화면이다.
- * 서버 title·detail은 쓰지 않고 traceId만 싣는다.
- */
-export function resolveOrderDetail(ticket: OrderApiResult<OrderDetail>, goods: OrderApiResult<ShopOrderDetail>): OrderDetailLoad {
-  if (ticket.ok) return { kind: 'ticket', detail: ticket.data };
-  if (goods.ok) return { kind: 'goods', detail: goods.data };
-  const statuses = [ticket.status, goods.status];
-  if (statuses.includes(401)) return { kind: 'login' };
-  if (statuses.every((s) => s === 404)) return { kind: 'notfound' };
-  if (statuses.includes(403)) return { kind: 'forbidden' };
-  const traceId = [ticket, goods].find((r): r is Extract<OrderApiResult<unknown>, { ok: false }> => !r.ok && Boolean(r.traceId))?.traceId;
-  return traceId ? { kind: 'error', traceId } : { kind: 'error' };
+/** 화면에 보일 문의 번호. 서버의 title·detail은 쓰지 않는다 */
+export function traceIdOf(e: unknown): string | undefined {
+  const traceId = (e as { traceId?: unknown } | null)?.traceId;
+  return typeof traceId === 'string' && traceId ? traceId : undefined;
 }
 
 /* ---------- 표시 값 ---------- */

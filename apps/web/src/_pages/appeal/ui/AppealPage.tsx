@@ -56,7 +56,7 @@ import type { PageProps } from '@/shared/lib/page-props';
 import { PreviewSwitcher } from '@/shared/ui/PreviewSwitcher';
 import { AppShell } from '@/widgets/app-shell';
 import { appealView, type AppealView } from '../model/state';
-import { AppealLive } from './AppealLive';
+import { AppealLiveLoader } from './AppealLiveLoader';
 import { ObjectionToggle } from './ObjectionToggle';
 
 const HINT = '건강 정보 같은 민감한 내용은 적지 않아도 됩니다';
@@ -116,7 +116,7 @@ export async function AppealPage({ params, searchParams }: PageProps<{ id: strin
       <AppShell dark={dark}>
         <main className="page-main px-4 pt-4 pb-10 md:px-6 md:pt-8 md:pb-12 lg:pt-10 lg:pb-16" id="main" tabIndex={-1}>
           <div className="col mx-auto w-full max-w-[560px] gap-5">
-            <AppealLive id={id} />
+            <AppealLiveLoader id={id} />
           </div>
         </main>
       </AppShell>

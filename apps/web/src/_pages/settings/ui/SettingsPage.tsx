@@ -25,7 +25,7 @@ import {
 import { settingsView, type SettingsDone } from '../model/state';
 import { AccountView } from './AccountView';
 import { SettingsFlows } from './SettingsFlows';
-import { SettingsLive } from './SettingsLive';
+import { SettingsLiveLoader } from './SettingsLiveLoader';
 
 const SETTINGS_PATH = '/my/settings';
 
@@ -64,7 +64,7 @@ export async function SettingsPage({ searchParams }: PageProps) {
             <DoneView done={v.done} quote={quote} />
           ) : live ? (
             // 실제 흐름: 프로필·본인확인·선택 동의를 서버 값으로 그린다. 목업 ME·PROFILE을 넘기지 않는다
-            <SettingsLive restricted={v.restricted} />
+            <SettingsLiveLoader restricted={v.restricted} />
           ) : (
             <AccountView
               profile={PREVIEW_PROFILE}

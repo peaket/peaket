@@ -637,7 +637,7 @@ export async function open(t, { pathname, search = '', hash = '', server, screen
   const doc = eventTarget();
   const envBefore = Object.fromEntries(Object.keys(env).map((k) => [k, process.env[k]]));
   Object.assign(process.env, env);
-  const location = { pathname, search, hash, origin: 'https://partner.peaket.example', href: `https://partner.peaket.example${pathname}${search}${hash}`, replace: (to) => void moves.push(String(to)), assign: (to) => assert.fail(`location.assign(${to}): 뒤로 가기로 돌아오지 않게 replace를 쓴다`), reload: () => assert.fail('문서를 다시 열었다') };
+  const location = { pathname, search, hash, origin: 'https://partner.peaket.example', hostname: 'partner.peaket.example', href: `https://partner.peaket.example${pathname}${search}${hash}`, replace: (to) => void moves.push(String(to)), assign: (to) => assert.fail(`location.assign(${to}): 뒤로 가기로 돌아오지 않게 replace를 쓴다`), reload: () => assert.fail('문서를 다시 열었다') };
   // 주소창. Next 라우터는 첫 효과가 돈 뒤 replaceState를 감싸고, 제 상태(__NA)가 아닌 부름에서만 기억한 주소를 바꾼다(next app-router.js)
   const addresses = [];
   /** 기록에 함께 넘긴 상태(탭을 되살려도 남는다) */

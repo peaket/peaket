@@ -7,21 +7,18 @@ import { test } from 'node:test';
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const app = read('./AppShell.tsx');
 const hook = read('./header-notifications.tsx');
+const query = read('../../entities/notification/browser.ts');
 const shell = read('../../../../../packages/ds/src/components/WebShell/WebShell.tsx');
 const panels = read('../../../../../packages/ds/src/components/WebShell/HeaderPanels.tsx');
 const cart = read('./model/cart-count.ts');
 
 test('SCR-072 ⑧ 머리 알림은 안 읽은 수와 최근 목록을 API로 읽고 항목을 읽음 처리한 뒤 이동한다', () => {
-  assert.match(hook, /export const HEADER_NOTIFICATIONS_LIMIT = 5/);
-  assert.match(hook, /getNotificationUnreadCount\(\)/);
-  assert.match(hook, /listNotifications\(\{ limit: HEADER_NOTIFICATIONS_LIMIT \}\)/);
-  assert.match(hook, /createNotificationRead\(item\.id\)/);
-  assert.match(hook, /withFanRefresh/);
-  assert.match(hook, /openHref\(item\.href/);
-  assert.match(hook, /NOTIFICATIONS_CHANGED_EVENT/);
-  assert.match(hook, /visibilitychange/);
-  assert.match(hook, /withRead\(current, item\.id, readAt\)/);
-  assert.match(hook, /setUnreadCount\(beforeUnread\)/, '실패하면 안 읽은 수를 되돌린다');
+  // 다시 보일 때 읽기·읽음 처리·되돌리기는 notification-queries.test.mjs(FE-T50 웹)가 화면으로 본다
+  assert.match(query, /const RECENT = \{ limit: 5 \}/);
+  assert.match(query, /readFan\(\(\) => getNotificationUnreadCount\(/);
+  assert.match(query, /readFan\(\(\) => listNotifications\(RECENT,/);
+  assert.match(query, /createNotificationRead\(id\)/);
+  assert.match(hook, /openHref\(href/);
 });
 
 test('SCR-072 ⑧ 셸 머리 알림 버튼은 안 읽은 수 배지와 팝오버·더보기·전체 알림함 링크를 그린다', () => {

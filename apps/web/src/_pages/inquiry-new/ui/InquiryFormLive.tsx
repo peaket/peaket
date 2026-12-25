@@ -5,7 +5,8 @@
 // 입력은 화면에만 둔다(브라우저 저장소에 남기지 않는다, asvs 14.3.3).
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useEffect, useRef, useState, type FormEvent } from 'react';
+import { useRef, useState, type FormEvent } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { FormErrorSummary } from '@peaket/ds/FormErrorSummary';
 import { MenuSelect } from '@peaket/ds/MenuSelect';
 import { TextArea } from '@peaket/ds/TextArea';
@@ -19,12 +20,14 @@ import {
   inquiryTypeNotice,
   type InquiryType,
 } from '@/entities/inquiry';
-import { createInquiryOnServer } from '@/entities/inquiry/browser';
+import { createInquiryOnServer, inquiryListsChanged } from '@/entities/inquiry/browser';
+import { useMyOrders } from '@/entities/order/browser';
+import { WebQueryProvider } from '@/shared/api/query-client';
+import { isUnauthorizedError } from '@/shared/api/refresh';
 import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
-import { loadInquiryOrders } from '../api/orders';
 import { findAccountNumbers, maskAccountNumbers } from '../model/account';
 import { BODY_MAX, initialLiveDraft, validateDraft, type InquiryDraft, type InquiryErrors } from '../model/form';
-import type { InquiryOrderOption } from '../model/orders';
+import { orderOptionsOf, type InquiryOrderOption } from '../model/orders';
 
 const FIELD_IDS = { type: 'q-type', title: 'q-title', body: 'q-body' } as const;
 const LOGIN_NEXT = '/help/inquiries/new';
@@ -35,7 +38,16 @@ interface Banner {
 }
 
 export function InquiryFormLive() {
+  return (
+    <WebQueryProvider>
+      <InquiryForm />
+    </WebQueryProvider>
+  );
+}
+
+function InquiryForm() {
   const router = useRouter();
+  const client = useQueryClient();
   const [draft, setDraft] = useState<InquiryDraft>(initialLiveDraft);
   const [errors, setErrors] = useState<InquiryErrors>({});
   const [submitCount, setSubmitCount] = useState(0);
@@ -46,34 +58,10 @@ export function InquiryFormLive() {
   const [banner, setBanner] = useState<Banner | null>(null);
   const [orderError, setOrderError] = useState<string | undefined>();
   const [acceptedWithoutTarget, setAcceptedWithoutTarget] = useState(false);
-  const [orders, setOrders] = useState<readonly InquiryOrderOption[]>([]);
-  const [ordersState, setOrdersState] = useState<'loading' | 'ready' | 'failed'>('loading');
-  const [ordersNote, setOrdersNote] = useState<string | undefined>();
+  const orders = useMyOrders();
+  const orderChoices = orderOptionsOf([...(orders.ticket ?? [])], [...(orders.goods ?? [])]);
+  const isSignedOut = login || isUnauthorizedError(orders.error);
   const lastAttempt = useRef<{ key: string; fingerprint: string } | null>(null);
-
-  useEffect(() => {
-    let alive = true;
-    loadInquiryOrders()
-      .then((list) => {
-        if (!alive) return;
-        setOrders(list);
-        setOrdersState('ready');
-        if (list.length === 0) setOrdersNote('관련 주문이 없습니다. 선택하지 않고 접수할 수 있습니다');
-      })
-      .catch((e: unknown) => {
-        if (!alive) return;
-        const p = inquiryProblem(e, 'list');
-        setOrdersState('failed');
-        if (p.kind === 'auth') {
-          setLogin(true);
-          return;
-        }
-        setOrdersNote('관련 주문을 불러오지 못했습니다. 선택하지 않고 접수할 수 있습니다');
-      });
-    return () => {
-      alive = false;
-    };
-  }, []);
 
   const set = (k: keyof InquiryDraft) => (v: string) => {
     if (k === 'orderId') setOrderError(undefined);
@@ -125,6 +113,7 @@ export function InquiryFormLive() {
     try {
       const created = await createInquiryOnServer(payload, key);
       lastAttempt.current = null;
+      void inquiryListsChanged(client);
       const href = createdInquiryHref(created);
       if (href === null) {
         // 서버는 접수했지만 상세 주소를 만들 수 없다. 다시 보내지 말고 목록에서 확인하게 한다
@@ -160,11 +149,21 @@ export function InquiryFormLive() {
   const summary = (['type', 'title', 'body'] as const)
     .filter((k) => errors[k])
     .map((k) => ({ fieldId: FIELD_IDS[k], message: errors[k]! }));
-  const orderOptions: readonly InquiryOrderOption[] = [{ value: '', label: '선택 안 함' }, ...orders];
+  const orderOptions: readonly InquiryOrderOption[] = [{ value: '', label: '선택 안 함' }, ...orderChoices];
+
+  const ordersNote = orders.isPending
+    ? undefined
+    : !orders.error
+      ? orderChoices.length === 0
+        ? '관련 주문이 없습니다. 선택하지 않고 접수할 수 있습니다'
+        : undefined
+      : isSignedOut
+        ? undefined
+        : '관련 주문을 불러오지 못했습니다. 선택하지 않고 접수할 수 있습니다';
 
   return (
     <>
-      {login ? (
+      {isSignedOut ? (
         <div className="banner banner-warning" role="alert">
           <i className="ic ic-alert" aria-hidden="true" />
           <div className="banner-body">
@@ -231,7 +230,7 @@ export function InquiryFormLive() {
               onChange={(e) => set('orderId')(e.target.value)}
               error={orderError}
             />
-            {ordersState === 'loading' ? <p className="t-xs muted">관련 주문을 불러오는 중입니다</p> : null}
+            {orders.isPending ? <p className="t-xs muted">관련 주문을 불러오는 중입니다</p> : null}
             {ordersNote !== undefined ? (
               <p className="t-xs muted" role="status">
                 {ordersNote}

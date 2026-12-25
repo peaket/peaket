@@ -8,7 +8,7 @@ import { firstParam, type PageProps } from '@/shared/lib/page-props';
 import { PreviewSwitcher } from '@/shared/ui/PreviewSwitcher';
 import { AppShell } from '@/widgets/app-shell';
 import { NOTIFICATION_PREVIEW_STATES } from '../model/preview';
-import { NotificationsLive } from './NotificationsLive';
+import { NotificationsLiveLoader } from './NotificationsLiveLoader';
 import { NotificationsPreview } from './NotificationsPreview';
 
 export async function NotificationsPage({ searchParams }: PageProps) {
@@ -23,7 +23,7 @@ export async function NotificationsPage({ searchParams }: PageProps) {
     <AppShell dark={dark}>
       <main className="page-main px-4 pt-4 pb-10 md:px-6 md:pt-6 md:pb-12 lg:px-8 lg:pt-8 lg:pb-16" id="main" tabIndex={-1}>
         <div className="col mx-auto w-full max-w-[720px] gap-5 lg:gap-6">
-          {live ? <NotificationsLive /> : <NotificationsPreview state={state} now={Date.now()} />}
+          {live ? <NotificationsLiveLoader /> : <NotificationsPreview state={state} now={Date.now()} />}
         </div>
       </main>
       <PreviewSwitcher path="/my/notifications" states={NOTIFICATION_PREVIEW_STATES} current={state} keep={{ theme: dark ? 'dark' : undefined }} />

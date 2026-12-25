@@ -1,7 +1,6 @@
 // SCR-072 알림함의 실제 값(openapi listNotifications·createNotificationRead·createNotificationReadAll, d5 §5.36, FR-053).
 // 서버가 만든 제목·본문을 그대로 쓰고, 화면은 분류·시각·읽음 여부·이동 주소만 덧붙인다(원문 개인정보를 새로 만들지 않는다).
 // 목록·필터·커서·읽음·이동·실패 구분은 순수 함수라 node --test가 별칭 import 없이 바로 읽는다.
-import { isUnauthorizedError } from '../../shared/api/refresh.ts';
 import { kstDate, kstParts, parseTime } from '../../shared/lib/kst.ts';
 
 export const NOTIFICATION_CATEGORIES = [
@@ -15,8 +14,6 @@ export const NOTIFICATION_CATEGORIES = [
   'EVENT_ALERT',
   'AD',
 ] as const;
-/** 알림 읽음·모두 읽음으로 헤더 배지가 바뀌었을 때 같은 화면 안에 알린다 */
-export const NOTIFICATIONS_CHANGED_EVENT = 'peaket:notifications-changed';
 export type NotificationCategory = (typeof NOTIFICATION_CATEGORIES)[number];
 
 /** 계약의 분류 한글 이름(칩 묶음과 별개로 항목 배지에 쓴다) */
@@ -182,16 +179,6 @@ export function unreadCountOf(items: readonly NotificationItem[]): number {
   return items.filter((item) => item.unread).length;
 }
 
-/** 한 항목을 읽음으로 바꾼다. unreadOnly 목록에서는 항목을 뺀다(서버 unreadOnly와 같은 모양) */
-export function withRead(items: readonly NotificationItem[], id: string, readAt: string, unreadOnly = false): NotificationItem[] {
-  const next = items.map((item) => (item.id === id && item.unread ? { ...item, readAt, unread: false } : item));
-  return unreadOnly ? next.filter((item) => item.id !== id) : next;
-}
-
-export function markAllRead(items: readonly NotificationItem[], readAt: string): NotificationItem[] {
-  return items.map((item) => (item.unread ? { ...item, readAt, unread: false } : item));
-}
-
 /** 다음 쪽을 이어 붙인다. 같은 알림이 두 번 오면 처음 것만 남긴다(커서가 겹쳐도 화면이 늘지 않게) */
 export function appendNotificationPage(current: readonly NotificationItem[], next: readonly NotificationItem[]): NotificationItem[] {
   const seen = new Set(current.map((item) => item.id));
@@ -212,13 +199,6 @@ export function filterNotificationItems(
 ): NotificationItem[] {
   const categories = NOTIFICATION_CATEGORY_FILTERS.find((f) => f.key === filter)?.categories;
   return items.filter((item) => (tab === 'unread' ? item.unread : true) && (!categories || (categories as readonly string[]).includes(item.category)));
-}
-
-export type NotificationFailure = 'login' | 'error';
-
-/** 401(갱신 뒤에도)이면 로그인 화면으로, 그 밖(5xx·연결 실패)은 다시 시도 안내다 */
-export function notificationFailureScreen(e: unknown): NotificationFailure {
-  return isUnauthorizedError(e) ? 'login' : 'error';
 }
 
 /** 5xx에만 서버가 실은 문의 번호(traceId)를 읽는다(4xx의 내부 값은 화면에 보이지 않는다) */

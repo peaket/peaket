@@ -22,9 +22,8 @@ test('U-15 ③ 저장된 예매자 정보: 빈칸은 지우기, 번호는 숫자
   assert.equal(savedBookerUpdate('김민지', '02-123-4567'), null);
 });
 
-test('U-15 ④ 프로필 저장 실패는 문제 종류로 까닭을 고르고, 401은 로그인으로 보낸다', () => {
+test('U-15 ④ 프로필 저장 실패는 문제 종류로 까닭을 고른다', () => {
   assert.match(profileSaveFailure({ status: 409, type: 'nickname-taken' }).text, /사용 중/);
   assert.match(profileSaveFailure({ status: 400, type: 'nickname-invalid' }).text, /2~12자/);
-  assert.deepEqual(profileSaveFailure({ status: 401 }), { kind: 'login' });
   assert.match(profileSaveFailure({ status: 503, type: 'toString' }).text, /잠시 뒤/);
 });

@@ -6,8 +6,12 @@
 // 목업 보드는 OrderDetailPage가 ?state=·목업 주문 ID에만 그리고, 이 부품은 목업 자료를 가져오지 않는다.
 import Link from 'next/link';
 import { notFound } from 'next/navigation';
-import { useCallback, useEffect, useState, type ReactNode } from 'react';
+import { useEffect, type ReactNode } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import type { OrderDetail, ShopOrderDetail } from '@peaket/api-client/model';
+import { orderQuery } from '@/entities/order/browser';
+import { WebQueryProvider } from '@/shared/api/query-client';
+import { isUnauthorizedError } from '@/shared/api/refresh';
 import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
 import { AppShell } from '@/widgets/app-shell';
 import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
@@ -27,75 +31,48 @@ import {
   pickupWindowText,
   purchaseConfirmedText,
   quantityOf,
-  resolveOrderDetail,
   seatsText,
   sellerViewOf,
   tiersText,
   ticketBadgesOf,
   ticketTitleOf,
+  traceIdOf,
   virtualAccountOf,
-  type OrderApiResult,
-  type OrderDetailLoad,
   type SellerView,
 } from '../model/live';
 import { BackLink, DetailHead, InquiryLink, LegalBanner, MinorNotice, MORE, NumberCard } from './DetailParts';
 
-type Load = { kind: 'loading' } | OrderDetailLoad;
-
 const won = (n: number): string => `₩${new Intl.NumberFormat('ko-KR').format(n)}`;
 
-function resultOf<T>(r: PromiseSettledResult<{ data: T }>): OrderApiResult<T> {
-  if (r.status === 'fulfilled') return { ok: true, data: r.value.data };
-  const e = r.reason as { status?: unknown; traceId?: unknown } | null;
-  const status = typeof e?.status === 'number' ? e.status : 0;
-  const traceId = typeof e?.traceId === 'string' && e.traceId ? e.traceId : undefined;
-  return traceId ? { ok: false, status, traceId } : { ok: false, status };
+export interface LiveOrderDetailProps {
+  orderId: string;
 }
 
-export function LiveOrderDetail({ orderId }: { orderId: string }) {
-  const [load, setLoad] = useState<Load>({ kind: 'loading' });
+export function LiveOrderDetail(props: LiveOrderDetailProps) {
+  return (
+    <WebQueryProvider>
+      <OrderScreen {...props} />
+    </WebQueryProvider>
+  );
+}
 
-  const run = useCallback(async () => {
-    setLoad({ kind: 'loading' });
-    try {
-      const [{ OPERATIONS }, api] = await Promise.all([import('@peaket/api-client'), import('@/shared/api')]);
-      // 팬 API 주소가 없는 빌드(퍼블리싱 미리보기)는 실제 주문을 읽을 수 없다. 목업 주문이 아닌 ID는 404 화면으로 닫는다.
-      if (!api.fanApiAvailable()) {
-        setLoad({ kind: 'notfound' });
-        return;
-      }
-      const client = api.browserApiClient();
-      if (!client) {
-        setLoad({ kind: 'error' });
-        return;
-      }
-      const [ticket, goods] = await Promise.allSettled([
-        api.withFanRefresh(() => client.send<OrderDetail>(OPERATIONS.getOrder, { params: { orderId } })),
-        api.withFanRefresh(() => client.send<ShopOrderDetail>(OPERATIONS.getShopOrder, { params: { orderId } })),
-      ]);
-      setLoad(resolveOrderDetail(resultOf(ticket), resultOf(goods)));
-    } catch {
-      setLoad({ kind: 'error' });
-    }
-  }, [orderId]);
+type OrderScreenProps = LiveOrderDetailProps;
+
+function OrderScreen({ orderId }: OrderScreenProps) {
+  const { data: order, error, isFetching, refetch } = useQuery(orderQuery(orderId));
+  const isSignedOut = !order && isUnauthorizedError(error);
 
   useEffect(() => {
-    void run();
-  }, [run]);
+    if (isSignedOut) window.location.assign(loginHrefAfterRefresh(`/my/orders/${encodeURIComponent(orderId)}`));
+  }, [isSignedOut, orderId]);
 
-  useEffect(() => {
-    if (load.kind === 'login') window.location.assign(loginHrefAfterRefresh(`/my/orders/${encodeURIComponent(orderId)}`));
-  }, [load.kind, orderId]);
-
+  if (isSignedOut) return <LoginMoving />;
+  if (!order) return isFetching ? <Loading /> : <LoadError traceId={traceIdOf(error)} onRetry={() => void refetch()} />;
   // 없는 주문은 기존 404 화면((request)/not-found)으로 보낸다. 반드시 그리는 중에 던져야 경계가 받는다.
-  if (load.kind === 'notfound') notFound();
+  if (order.kind === 'notfound') notFound();
+  if (order.kind === 'forbidden') return <Forbidden />;
 
-  if (load.kind === 'loading') return <Loading />;
-  if (load.kind === 'login') return <LoginMoving />;
-  if (load.kind === 'forbidden') return <Forbidden />;
-  if (load.kind === 'error') return <LoadError traceId={load.traceId} onRetry={run} />;
-
-  return <AppShell>{load.kind === 'ticket' ? <TicketView d={load.detail} /> : <GoodsView d={load.detail} />}</AppShell>;
+  return <AppShell>{order.kind === 'ticket' ? <TicketView d={order.detail} /> : <GoodsView d={order.detail} />}</AppShell>;
 }
 
 function PageMain({ children }: { children: ReactNode }) {
@@ -149,7 +126,7 @@ function Forbidden() {
   );
 }
 
-function LoadError({ traceId, onRetry }: { traceId?: string; onRetry: () => void }) {
+function LoadError({ traceId, onRetry }: { traceId: string | undefined; onRetry: () => void }) {
   return (
     <AppShell>
       <PageMain>

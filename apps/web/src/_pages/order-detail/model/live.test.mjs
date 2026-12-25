@@ -12,16 +12,25 @@ const {
   orderDetailModeOf,
   paymentText,
   quantityOf,
-  resolveOrderDetail,
   seatsText,
   tiersText,
   ticketBadgesOf,
   ticketTitleOf,
+  traceIdOf,
   virtualAccountOf,
 } = await import('./live.ts');
+const { orderFoundOf } = await import('../../../entities/order/found.ts');
 
-const ok = (data) => ({ ok: true, data });
-const fail = (status, traceId) => (traceId ? { ok: false, status, traceId } : { ok: false, status });
+const ok = (value) => ({ status: 'fulfilled', value });
+const fail = (status, traceId) => ({ status: 'rejected', reason: { status, ...(traceId ? { traceId } : {}) } });
+/** 던진 까닭 */
+const thrown = (ticket, goods) => {
+  try {
+    return { returned: orderFoundOf(ticket, goods) };
+  } catch (e) {
+    return e;
+  }
+};
 
 const ticket = (over = {}) => ({
   orderId: '0190f3a1-7c2e-7a00-8000-000000000001',
@@ -67,20 +76,22 @@ test('WEB-ORD ⑤ 목업 주문 ID만 미리보기 보드이고, 그 밖의 ID�
 });
 
 test('WEB-ORD ⑥ 티켓이면 티켓 상세, 굿즈면 굿즈 상세를 고른다', () => {
-  assert.equal(resolveOrderDetail(ok(ticket()), ok(goods())).kind, 'ticket');
-  assert.equal(resolveOrderDetail(fail(404), ok(goods())).kind, 'goods');
-  assert.equal(resolveOrderDetail(ok(ticket()), fail(404)).kind, 'ticket');
+  assert.equal(orderFoundOf(ok(ticket()), ok(goods())).kind, 'ticket');
+  assert.equal(orderFoundOf(fail(404), ok(goods())).kind, 'goods');
+  assert.equal(orderFoundOf(ok(ticket()), fail(404)).kind, 'ticket');
 });
 
 test('WEB-ORD ⑦ 둘 다 404면 없는 주문(남의 주문도 같은 404), 401이면 로그인, 403이면 권한 없음, 5xx면 오류 화면이다', () => {
-  assert.deepEqual(resolveOrderDetail(fail(404), fail(404)), { kind: 'notfound' });
-  assert.deepEqual(resolveOrderDetail(fail(401), fail(404)), { kind: 'login' });
-  assert.deepEqual(resolveOrderDetail(fail(403), fail(404)), { kind: 'forbidden' });
-  assert.deepEqual(resolveOrderDetail(fail(500, 'trace-1'), fail(404)), { kind: 'error', traceId: 'trace-1' });
+  assert.deepEqual(orderFoundOf(fail(404), fail(404)), { kind: 'notfound' });
+  assert.deepEqual(thrown(fail(401), fail(404)), { status: 401 });
+  assert.deepEqual(orderFoundOf(fail(403), fail(404)), { kind: 'forbidden' });
+  assert.deepEqual(thrown(fail(500, 'trace-1'), fail(404)), { status: 500, traceId: 'trace-1' });
   // 한쪽만 5xx여도 404로 단정하지 않는다(서버 장애를 없는 주문으로 보이지 않는다)
-  assert.deepEqual(resolveOrderDetail(fail(404), fail(502)), { kind: 'error' });
+  assert.deepEqual(thrown(fail(404, 'trace-404'), fail(502)), { status: 502 });
+  assert.equal(traceIdOf(thrown(fail(404, 'trace-404'), fail(502, 'trace-502'))), 'trace-502');
+  assert.equal(traceIdOf(thrown(fail(404), fail(502))), undefined);
   // 연결 실패(status 0)도 오류다
-  assert.deepEqual(resolveOrderDetail(fail(0), fail(0)), { kind: 'error' });
+  assert.deepEqual(thrown(fail(0), fail(0)), { status: 0 });
 });
 
 test('WEB-ORD ⑧ 배지·제목·입금 안내는 d5 §5.29의 글자를 쓴다', () => {

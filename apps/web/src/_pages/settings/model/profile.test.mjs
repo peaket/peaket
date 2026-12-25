@@ -7,25 +7,21 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   avatarText,
-  consentBoardFrom,
+  consentValuesOf,
   consentFailure,
-  EMPTY_CONSENTS,
   formatPhone,
   formatVerifiedAt,
-  isConsentSaved,
   loadFailure,
   maskPhone,
   MISSING,
   profileView,
   savedBookerText,
-  withConsentFailure,
-  withConsentStart,
-  withConsentSuccess,
 } from './profile.ts';
 
 const PAGE = readFileSync(new URL('../ui/SettingsPage.tsx', import.meta.url), 'utf8');
 const VIEW = readFileSync(new URL('../ui/AccountView.tsx', import.meta.url), 'utf8');
 const LIVE = readFileSync(new URL('../ui/SettingsLive.tsx', import.meta.url), 'utf8');
+const QUERY = readFileSync(new URL('../../../entities/me/browser.ts', import.meta.url), 'utf8');
 
 // ── ① 프로필 매핑·마스킹 ──
 test('SCR-017 ⑦ 프로필은 서버 값(이름·회원 코드·본인확인·가린 휴대폰·저장된 예매자)을 그리고 없는 값은 —다', () => {
@@ -78,33 +74,19 @@ test('SCR-017 ⑦ 프로필은 서버 값(이름·회원 코드·본인확인·�
 
 // ── ② 선택 동의 토글 ──
 test('SCR-017 ④ 선택 동의는 프로필의 동의 목록으로 켜짐을 그리고, 저장 중에는 두 번째 누름을 받지 않는다', () => {
-  const board = consentBoardFrom([
+  const values = consentValuesOf([
     { kind: 'TERMS' },
     { kind: 'MARKETING', noticeVersion: '2026-11-01', agreedAt: '2026-11-02T00:00:00.000Z' },
   ]);
-  assert.deepEqual(board.values, { MARKETING: true, MARKETING_USE: false, PRIVACY_PHONE: false, CI_LINKAGE: false });
+  assert.deepEqual(values, { MARKETING: true, MARKETING_USE: false, PRIVACY_PHONE: false, CI_LINKAGE: false });
+  assert.deepEqual(consentValuesOf(undefined), { MARKETING: false, MARKETING_USE: false, PRIVACY_PHONE: false, CI_LINKAGE: false });
 
-  const started = withConsentStart(EMPTY_CONSENTS, 'MARKETING', true);
-  assert.equal(started.values.MARKETING, true);
-  assert.equal(started.saving, 'MARKETING');
-  // 저장 중 연타: 다른 종류도, 같은 종류도 새 저장을 시작하지 않는다
-  assert.equal(withConsentStart(started, 'PRIVACY_PHONE', true), started);
-  assert.equal(withConsentStart(started, 'MARKETING', false), started);
-
-  const saved = withConsentSuccess(started, 'MARKETING');
-  assert.deepEqual(saved, { values: { MARKETING: true, MARKETING_USE: false, PRIVACY_PHONE: false, CI_LINKAGE: false }, saving: null, error: null });
-
-  // 같은 판의 동의를 다시 보낸 200(멱등)과 끄기의 204는 모두 저장 성공이다. 같은 답이 두 번 와도 화면은 같다
-  assert.equal(isConsentSaved(200), true);
-  assert.equal(isConsentSaved(204), true);
-  assert.deepEqual(withConsentSuccess(saved, 'MARKETING'), saved);
-
+  // 먼저 바꾸기·저장 중 연타·되돌리기는 ui/settings-queries.test.mjs(FE-T50 웹)가 화면으로 본다
   // 화면은 실제 PUT·DELETE를 부르고, 스위치는 저장 중에 꺼진다(연타 방지)
-  assert.match(LIVE, /putIdentityConsent\(kind\)/);
-  assert.match(LIVE, /deleteIdentityConsent\(kind\)/);
-  assert.match(LIVE, /isConsentSaved\(r\.status\)/);
+  assert.match(QUERY, /putIdentityConsent\(kind\)/);
+  assert.match(QUERY, /deleteIdentityConsent\(kind\)/);
   // 휴대폰 번호 수집을 끄면 서버가 번호도 비우므로 가린 연락처를 곧바로 지운다
-  assert.match(LIVE, /kind === 'PRIVACY_PHONE' && !next/);
+  assert.match(QUERY, /kind === 'PRIVACY_PHONE' && !on \? \{ phoneMasked: null \}/);
   assert.match(VIEW, /disabled=\{binding\.disabled \|\| saving\}/);
   assert.match(VIEW, /aria-busy=\{saving \|\| undefined\}/);
   // 마케팅은 알림 수신, 휴대폰 번호 수집은 프로필의 연락처 아래에 있다
@@ -120,38 +102,27 @@ test('SCR-017 ④ 선택 동의는 프로필의 동의 목록으로 켜짐을 �
 
 // ── ③ 실패 원복 ──
 test('SCR-017 ④ 선택 동의 저장이 실패하면 낙관적으로 바꾼 값을 되돌리고 오류 문구(5xx는 문의 번호)를 보인다', () => {
-  const started = withConsentStart(EMPTY_CONSENTS, 'PRIVACY_PHONE', true);
-  const failed = withConsentFailure(started, 'PRIVACY_PHONE', false, '설정을 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요', 'trc-500');
-  assert.equal(failed.values.PRIVACY_PHONE, false);
-  assert.equal(failed.saving, null);
-  assert.deepEqual(failed.error, { kind: 'PRIVACY_PHONE', text: '설정을 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요', traceId: 'trc-500' });
-
   // 5xx는 문의 번호를 싣고, 4xx·429는 서버 title을 옮기지 않는다
   assert.deepEqual(consentFailure({ status: 500, traceId: 'trc-9' }), {
-    kind: 'error',
     text: '설정을 저장하지 못했습니다. 잠시 뒤 다시 시도해 주세요',
     traceId: 'trc-9',
   });
   assert.equal(consentFailure({ status: 429, traceId: 'trc-429' }).traceId, undefined);
   assert.match(consentFailure({ status: 429 }).text, /잠시 뒤/);
 
-  // 화면은 실패에서 되돌리고, 같은 줄에 role="alert"로 알린다
-  assert.match(LIVE, /setBoard\(\(b\) => withConsentFailure\(b, kind, previous, failure\.text, failure\.traceId\)\)/);
+  // 화면은 실패에서 되돌리고(ui/settings-queries.test.mjs FE-T50 웹 ㉛), 같은 줄에 role="alert"로 알린다
+  assert.match(LIVE, /\.\.\.consentFailure\(save\.error\)/);
   assert.match(VIEW, /role="alert"/);
   assert.match(VIEW, /문의 번호 <span className="mono">\{error\.traceId\}<\/span>/);
 });
 
 // ── ④ 401 ──
 test('SCR-017 401(갱신 뒤에도)은 로그인 화면으로 보내고, 프로필·동의 어느 쪽 실패도 같은 규칙을 쓴다', () => {
-  assert.deepEqual(loadFailure({ status: 401 }), { kind: 'login' });
-  assert.deepEqual(consentFailure({ status: 401 }), { kind: 'login' });
-  // 5xx·연결 실패는 로그인 화면으로 보내지 않는다
-  assert.equal(loadFailure({ status: 503 }).kind, 'error');
-  assert.equal(loadFailure(new TypeError('Failed to fetch')).kind, 'error');
+  // 401만 그렇다. 5xx·연결 실패는 로그인 화면으로 보내지 않는다(화면은 ui/settings-queries.test.mjs가 본다)
+  assert.match(LIVE, /const isSignedOut = isUnauthorizedError\(error\) \|\| isUnauthorizedError\(save\.error\)/);
 
   assert.match(LIVE, /loginHrefAfterRefresh\(SETTINGS_PATH\)/);
   assert.match(LIVE, /window\.location\.assign\(/);
-  assert.match(LIVE, /f\.kind === 'login' \|\| isUnauthorizedError\(e\)/);
 });
 
 // ── ⑤ 미리보기 유지 ──
@@ -162,10 +133,10 @@ test('SCR-017 미리보기(?state=)는 기존 보드를 유지하고, 실제 경
   assert.match(PAGE, /<SettingsFlows\s+key=\{state\}/);
   assert.match(PAGE, /<AccountView\s+profile=\{PREVIEW_PROFILE\}/);
   // 실제 경로는 별도 클라이언트 부품이 서버 값으로 그린다
-  assert.match(PAGE, /<SettingsLive restricted=\{v\.restricted\} \/>/);
+  assert.match(PAGE, /<SettingsLiveLoader restricted=\{v\.restricted\} \/>/);
   assert.match(LIVE, /^'use client';/m);
-  assert.match(LIVE, /getIdentityProfile\(\)/);
-  assert.match(LIVE, /withFanRefresh/);
+  assert.match(LIVE, /useQuery\(profileQuery\)/);
+  assert.match(QUERY, /readFan\(\(\) => getIdentityProfile\(/);
   assert.doesNotMatch(LIVE, /\bME\b|PROFILE\.|PREVIEW_PROFILE|withdrawQuote|DEVICE_SESSIONS|LINKED_PROVIDERS/);
   assert.doesNotMatch(VIEW, /@\/entities\/me/);
   // 실제 경로의 셸·재인증 창에 목업 제공자(카카오)를 넘기지 않는다

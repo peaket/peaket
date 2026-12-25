@@ -2,8 +2,9 @@
 // F-04-15 SCR-042 부정 예매 소명 운영 화면(동결 로컬, LCH-310).
 // GET /v1/fraud-appeal-requests로 자기 요청을 찾고, POST /v1/appeals(kind FRAUD_CASE)로 낸다.
 import Link from 'next/link';
-import { useCallback, useEffect, useState } from 'react';
-import { ensureBrowserApi, withFanRefresh } from '@/shared/api';
+import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
+import { withFanRefresh } from '@/shared/api';
 import { PageLoadingSkeleton } from '@/shared/ui/PageLoadingSkeleton';
 import {
   appealContentError,
@@ -14,54 +15,29 @@ import {
   fraudDeadlineText,
   fraudStatusText,
   holderTicketText,
-  mapFraudLive,
   objectionText,
   priorityPurchaseRows,
   reasonLabels,
   submissionClosedText,
   submissionOf,
-  type FraudLiveView,
 } from '../model/fraud-live';
+import { fraudAppealQuery, recordFraudAppealSeen } from './appeal-api';
 
-export function FraudAppealLive({ caseId }: { caseId: string }) {
-  const [view, setView] = useState<FraudLiveView | null>(null);
+export interface FraudAppealLiveProps {
+  caseId: string;
+}
+
+export function FraudAppealLive({ caseId }: FraudAppealLiveProps) {
+  const { data: view, error, isFetching, refetch } = useQuery(fraudAppealQuery(caseId));
   const [text, setText] = useState('');
-  const [screen, setScreen] = useState<'loading' | 'ready' | 'login' | 'missing' | 'error'>('loading');
   const [message, setMessage] = useState('');
   const nowMs = Date.now();
 
-  const load = useCallback(async () => {
-    if (!ensureBrowserApi()) {
-      setScreen('error');
-      setMessage('지금은 소명을 볼 수 없습니다');
-      return;
-    }
-    try {
-      // 알림 링크로 바로 들어온 사람은 액세스 토큰이 끝났을 수 있다. 한 번 갱신하고 다시 부른다(docs/frontend.md §4.1)
-      const { listFraudAppealRequests, createFraudAppealRequestReceipt } = await import('@peaket/api-client/endpoints/support');
-      const r = await withFanRefresh(() => listFraudAppealRequests({ limit: 100 }));
-      const found = (r.data.items as unknown as Record<string, unknown>[]).find((x) => x.caseId === caseId);
-      if (!found) {
-        setScreen('missing');
-        return;
-      }
-      setView(mapFraudLive(found, Date.now()));
-      setScreen('ready');
-      // 요청을 실제로 보였다는 기록이다(ADR-0558). 남기지 못해도 화면은 그대로 쓰고, 다음에 열 때 다시 남긴다
-      void withFanRefresh(() => createFraudAppealRequestReceipt(caseId)).catch(() => undefined);
-    } catch (e) {
-      const p = fraudAppealProblem(e);
-      if (p.kind === 'auth') setScreen('login');
-      else {
-        setMessage(p.message);
-        setScreen('error');
-      }
-    }
-  }, [caseId]);
-
+  // 요청을 화면에 보인 뒤에만 남긴다
+  const isShown = Boolean(view);
   useEffect(() => {
-    void load();
-  }, [load]);
+    if (isShown) void recordFraudAppealSeen(caseId);
+  }, [isShown, caseId]);
 
   const submit = async () => {
     if (!view) return;
@@ -76,16 +52,19 @@ export function FraudAppealLive({ caseId }: { caseId: string }) {
       const idempotencyKey = crypto.randomUUID();
       await withFanRefresh(() => createAppeal(createFraudAppealBody(view, text) as never, { headers: { 'idempotency-key': idempotencyKey } } as never));
       setText('');
-      await load();
+      await refetch();
     } catch (e) {
       setMessage(fraudAppealProblem(e).message);
     }
   };
 
-  if (screen === 'login') return <p className="state">로그인한 뒤 다시 시도해 주세요. <Link href="/login">로그인</Link></p>;
-  if (screen === 'missing') return <p className="state">내 소명 요청이 아닙니다.</p>;
-  if (screen === 'error') return <p className="state">{message || '소명을 불러오지 못했습니다'}</p>;
-  if (screen === 'loading' || !view) return <PageLoadingSkeleton label="확인 요청을 불러오는 중" lines={4} />;
+  if (view === undefined) {
+    if (isFetching || !error) return <PageLoadingSkeleton label="확인 요청을 불러오는 중" lines={4} />;
+    const p = fraudAppealProblem(error);
+    if (p.kind !== 'auth') return <p className="state">{p.message || '소명을 불러오지 못했습니다'}</p>;
+    return <p className="state">로그인한 뒤 다시 시도해 주세요. <Link href="/login">로그인</Link></p>;
+  }
+  if (!view) return <p className="state">내 소명 요청이 아닙니다.</p>;
 
   const sub = submissionOf(view, nowMs);
   const reasons = canSeeReasonCategories(view);

@@ -10,7 +10,7 @@ import { firstParam, type PageProps } from '@/shared/lib/page-props';
 import { PreviewSwitcher } from '@/shared/ui/PreviewSwitcher';
 import { AppShell } from '@/widgets/app-shell';
 import { InquiryList } from './InquiryList';
-import { InquiryListLive } from './InquiryListLive';
+import { InquiryListLiveLoader } from './InquiryListLiveLoader';
 
 const H1 = 't-xl md:text-[32px] md:leading-[42px] md:tracking-[-0.01em]';
 
@@ -55,7 +55,7 @@ export async function InquiriesPage({ searchParams }: PageProps) {
               <InquiryList items={INQUIRIES} />
             )
           ) : (
-            <InquiryListLive />
+            <InquiryListLiveLoader />
           )}
 
           <p className="t-xs muted">문의 기록은 처리가 끝난 뒤 문의 종류에 따라 1년에서 5년 동안 볼 수 있습니다.</p>

@@ -6,7 +6,8 @@
 // 오류: 401 로그인, 409 기한 경과·이미 접수, 404 없는 소명, 5xx·오프라인 [다시 시도]. 기한이 지나면 제출을 막는다.
 // 양도 회수(RECLAIM)는 공개 API에 소명 대상 원천이 없어 제출 폼을 두지 않는다. 주소로 찾은 지난 소명의 상태·결과만 보인다.
 import Link from 'next/link';
-import { useCallback, useRef, useState } from 'react';
+import { useRef, useState } from 'react';
+import { useQueryClient } from '@tanstack/react-query';
 import { AppealCaseCard, AppealForm } from '@peaket/ds/AppealForm';
 import { dateTimeText } from '@/shared/lib/kst';
 import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
@@ -26,7 +27,7 @@ import {
   type AppealLiveView,
   type BookingRestrictionLive,
 } from '../model/restriction-live';
-import { loadAppealTarget, submitRestrictionAppeal } from './appeal-api';
+import { appealSubmitted, appealTargetQuery, submitRestrictionAppeal } from './appeal-api';
 
 const HINT = '건강 정보 같은 민감한 내용은 적지 않아도 됩니다';
 const INQUIRY_HREF = '/help/inquiries/new';
@@ -34,8 +35,8 @@ const BTN_SECONDARY = 'btn btn-secondary btn-block';
 
 export function RestrictionAppealLive({
   id,
-  restriction: initialRestriction,
-  appeals: initialAppeals,
+  restriction,
+  appeals,
   offline,
 }: {
   id: string;
@@ -43,8 +44,7 @@ export function RestrictionAppealLive({
   appeals: readonly AppealLiveView[];
   offline: boolean;
 }) {
-  const [restriction, setRestriction] = useState(initialRestriction);
-  const [appeals, setAppeals] = useState<readonly AppealLiveView[]>(initialAppeals);
+  const client = useQueryClient();
   const [message, setMessage] = useState('');
   const [login, setLogin] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -53,77 +53,70 @@ export function RestrictionAppealLive({
 
   const screen = resolveRestrictionScreen(id, restriction, appeals, Date.now());
 
-  const refresh = useCallback(async () => {
+  /** 서버의 지금 상태를 다시 읽는다. 읽지 못했으면 그 까닭을 준다 */
+  const reread = (): Promise<Error | null> => client.fetchQuery(appealTargetQuery).then(
+      () => null,
+      (e: Error) => e,
+    );
+
+  const refresh = async () => {
     if (busyRef.current) return;
     busyRef.current = true;
     setBusy(true);
-    try {
-      const data = await loadAppealTarget();
-      setRestriction(data.restriction);
-      setAppeals(data.appeals);
-    } catch (e) {
-      const p = appealLiveProblem(e);
+    const failure = await reread();
+    if (failure) {
+      const p = appealLiveProblem(failure);
       if (p.kind === 'auth') setLogin(true);
       else setMessage(p.message);
+    }
+    busyRef.current = false;
+    setBusy(false);
+  };
+
+  const submit = async (text: string) => {
+    if (busyRef.current) return;
+    if (offline) {
+      setMessage('연결이 끊겼습니다. 연결을 확인한 뒤 다시 시도해 주세요');
+      return;
+    }
+    const issue = appealContentError(text);
+    if (issue) {
+      setMessage(issue);
+      return;
+    }
+    // 화면을 오래 열어 둔 사이 기한이 지났을 수 있다. 제출 직전에 한 번 더 본다(서버도 409로 막는다)
+    if (restriction.dueAtMs !== null && Date.now() > restriction.dueAtMs) {
+      setMessage('기한이 지났습니다. 고객센터로 문의해 주세요');
+      return;
+    }
+    // 같은 본문을 다시 보내면 같은 멱등 키를 쓴다(응답을 못 받고 다시 눌러도 한 번만 접수, guidelines §4)
+    const body = text.trim();
+    const previous = lastAttempt.current;
+    const key = previous !== null && previous.body === body ? previous.key : crypto.randomUUID();
+    lastAttempt.current = { key, body };
+    busyRef.current = true;
+    setBusy(true);
+    setMessage('');
+    try {
+      const saved = await submitRestrictionAppeal(id, body, key);
+      lastAttempt.current = null;
+      appealSubmitted(client, saved);
+    } catch (e) {
+      const p = appealLiveProblem(e, 'submit');
+      if (p.kind === 'auth') {
+        setLogin(true);
+        return;
+      }
+      if (p.kind === 'conflict') {
+        // 기한 경과·이미 접수는 원본을 다시 읽어 상태 화면으로 바꾼다. 다시 읽지 못해도 아래 안내는 남긴다
+        await reread();
+      }
+      setMessage(p.message);
     } finally {
       busyRef.current = false;
       setBusy(false);
     }
-  }, []);
-
-  const submit = useCallback(
-    async (text: string) => {
-      if (busyRef.current) return;
-      if (offline) {
-        setMessage('연결이 끊겼습니다. 연결을 확인한 뒤 다시 시도해 주세요');
-        return;
-      }
-      const issue = appealContentError(text);
-      if (issue) {
-        setMessage(issue);
-        return;
-      }
-      // 화면을 오래 열어 둔 사이 기한이 지났을 수 있다. 제출 직전에 한 번 더 본다(서버도 409로 막는다)
-      if (restriction.dueAtMs !== null && Date.now() > restriction.dueAtMs) {
-        setMessage('기한이 지났습니다. 고객센터로 문의해 주세요');
-        return;
-      }
-      // 같은 본문을 다시 보내면 같은 멱등 키를 쓴다(응답을 못 받고 다시 눌러도 한 번만 접수, guidelines §4)
-      const body = text.trim();
-      const previous = lastAttempt.current;
-      const key = previous !== null && previous.body === body ? previous.key : crypto.randomUUID();
-      lastAttempt.current = { key, body };
-      busyRef.current = true;
-      setBusy(true);
-      setMessage('');
-      try {
-        const saved = await submitRestrictionAppeal(id, body, key);
-        lastAttempt.current = null;
-        setAppeals((list) => [saved, ...list.filter((a) => a.appealId !== saved.appealId)]);
-      } catch (e) {
-        const p = appealLiveProblem(e, 'submit');
-        if (p.kind === 'auth') {
-          setLogin(true);
-          return;
-        }
-        if (p.kind === 'conflict') {
-          // 기한 경과·이미 접수는 원본을 다시 읽어 상태 화면으로 바꾼다
-          try {
-            const data = await loadAppealTarget();
-            setRestriction(data.restriction);
-            setAppeals(data.appeals);
-          } catch {
-            // 다시 읽지 못해도 아래 안내는 남긴다
-          }
-        }
-        setMessage(p.message);
-      } finally {
-        busyRef.current = false;
-        setBusy(false);
-      }
-    },
-    [id, offline, restriction.dueAtMs],
-  );
+  };
 
   if (login) {
     return (

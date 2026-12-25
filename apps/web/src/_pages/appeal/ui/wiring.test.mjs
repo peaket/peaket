@@ -8,12 +8,13 @@ const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 
 test('UI-05 SCR-042 부정 예매 실제 화면은 listFraudAppealRequests·createAppeal만 부르고 목업을 가져오지 않는다', () => {
   const page = read('./FraudAppealLive.tsx');
+  const api = read('./appeal-api.ts');
+  assert.match(page, /useQuery\(fraudAppealQuery\(caseId\)\)/);
   for (const name of ['listFraudAppealRequests', 'createAppeal']) {
-    assert.match(page, new RegExp(`\\b${name}\\s*\\(`), `${name} 호출식이 없다`);
+    assert.match(page + api, new RegExp(`\\b${name}\\s*\\(`), `${name} 호출식이 없다`);
   }
   assert.match(page, /import\('@peaket\/api-client\/endpoints\/support'\)/);
-  assert.match(page, /ensureBrowserApi\(/);
-  assert.match(page, /mapFraudLive\(/);
+  assert.match(api, /mapFraudLive\(/);
   assert.match(page, /createFraudAppealBody\(/);
   assert.doesNotMatch(page, /from ['"][^'"]*entities\/appeal/);
   // IR-15: 잠금 최대 기한·제외 표·이의 상태를 보이고, 우선 구매 기한은 서버 시각으로 판정한다.
@@ -31,8 +32,10 @@ test('UI-05 SCR-042 부정 예매 실제 화면은 listFraudAppealRequests·crea
 
 test('ADR-0558 SCR-042 확인 요청을 화면에 보인 뒤에만 열람을 남기고, 다른 화면은 남기지 않으며, 사유 코드와 표 ID를 그대로 보이지 않는다', () => {
   const page = read('./FraudAppealLive.tsx');
-  assert.ok(page.indexOf("setScreen('ready')") < page.indexOf('createFraudAppealRequestReceipt(caseId)'), '보이기 전에 열람을 남긴다');
-  assert.equal(page.match(/createFraudAppealRequestReceipt\(/g).length, 1);
+  assert.match(page, /if \(isShown\) void recordFraudAppealSeen\(caseId\)/, '보이기 전에 열람을 남긴다');
+  assert.match(page, /const isShown = Boolean\(view\)/);
+  assert.equal(page.match(/recordFraudAppealSeen\(/g).length, 1);
+  assert.equal(read('./appeal-api.ts').match(/createFraudAppealRequestReceipt\(/g).length, 1);
   assert.doesNotMatch(read('../../checkout/model/fraud-lock.ts'), /createFraudAppealRequestReceipt/);
   assert.doesNotMatch(page, /reasonCategories\.join|TicketIds\.join/);
   // 확인 중인 사람을 부정 예매자로 부르는 말을 쓰지 않는다(소유자 결정 D24-20)
@@ -48,7 +51,7 @@ test('UI-05 SCR-042 실제 경로는 제한·소명 API로 잇고, 목업 보드
   // 서버 페이지: 알려진 예시 id면 보드, 그 밖의 실제 id면 AppealLive
   assert.match(route, /const base = getAppeal\(id\)/);
   assert.match(route, /if \(!base\)/);
-  assert.match(route, /<AppealLive id=\{id\}/);
+  assert.match(route, /<AppealLiveLoader id=\{id\}/);
   assert.match(route, /SCR042_STATES/);
   assert.match(route, /PreviewSwitcher/);
   assert.doesNotMatch(route, /FraudAppealLive/);
@@ -64,8 +67,8 @@ test('UI-05 SCR-042 실제 경로는 제한·소명 API로 잇고, 목업 보드
   for (const name of ['getMyBookingRestriction', 'listAppeals', 'createAppeal', 'getAppeal']) {
     assert.match(api, new RegExp(`\\b${name}\\s*\\(`), `${name} 호출식이 없다`);
   }
-  assert.match(api, /import\('@peaket\/api-client\/endpoints\/support'\)/);
-  assert.match(api, /withFanRefresh\(/);
+  assert.match(api, /@peaket\/api-client\/endpoints\/support/);
+  assert.match(api, /readFan\(/);
   assert.match(api, /createRestrictionAppealBody\(/);
   assert.match(restriction, /submitRestrictionAppeal\(/);
   assert.match(restriction, /resolveRestrictionScreen\(/);

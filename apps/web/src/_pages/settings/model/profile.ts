@@ -146,51 +146,17 @@ export interface ConsentBoard {
   error: ConsentError | null;
 }
 
-export const EMPTY_CONSENTS: ConsentBoard = {
-  values: { MARKETING: false, MARKETING_USE: false, PRIVACY_PHONE: false, CI_LINKAGE: false },
-  saving: null,
-  error: null,
-};
-
 /** 프로필의 동의 목록 → 켜짐/꺼짐. 필수 동의(TERMS·PRIVACY_REQUIRED)는 선택 칸이 아니라 무시한다 */
-export function consentBoardFrom(consents: readonly IdentityConsentLike[] | undefined): ConsentBoard {
-  const values = { ...EMPTY_CONSENTS.values };
-  for (const c of consents ?? []) {
-    if (c.kind === 'MARKETING' || c.kind === 'MARKETING_USE' || c.kind === 'PRIVACY_PHONE' || c.kind === 'CI_LINKAGE') values[c.kind] = true;
-  }
-  return { values, saving: null, error: null };
+export function consentValuesOf(consents: readonly IdentityConsentLike[] = []): ConsentValues {
+  const isOn = (kind: OptionalConsentKind): boolean => consents.some((c) => c.kind === kind);
+  return { MARKETING: isOn('MARKETING'), MARKETING_USE: isOn('MARKETING_USE'), PRIVACY_PHONE: isOn('PRIVACY_PHONE'), CI_LINKAGE: isOn('CI_LINKAGE') };
 }
 
-/** 누른 값을 먼저 화면에 반영하고(낙관적 갱신) 그 종류를 저장 중으로 표시한다. 다른 종류가 저장 중이면 무시한다(연타) */
-export function withConsentStart(b: ConsentBoard, kind: OptionalConsentKind, next: boolean): ConsentBoard {
-  if (b.saving !== null) return b;
-  return { values: { ...b.values, [kind]: next }, saving: kind, error: null };
+/** 계정 설정의 실패 안내. 5xx는 문의 번호(traceId)와 함께다. 401은 화면이 로그인으로 보낸다 */
+export interface SettingsFailure {
+  text: string;
+  traceId?: string;
 }
-
-/**
- * 저장 성공. 서버가 같은 판의 동의를 다시 받아 200을 준 경우(멱등)에도 그대로 성공이다.
- * 이미 성공한 뒤 같은 답이 한 번 더 와도 화면은 같다.
- */
-export function withConsentSuccess(b: ConsentBoard, kind: OptionalConsentKind): ConsentBoard {
-  return b.saving === kind ? { ...b, saving: null } : b;
-}
-
-/** 저장 실패: 낙관적으로 바꿨던 값을 되돌리고 그 종류의 오류를 남긴다(다른 종류의 오류는 지우지 않는다) */
-export function withConsentFailure(b: ConsentBoard, kind: OptionalConsentKind, previous: boolean, text: string, traceId?: string): ConsentBoard {
-  return {
-    values: { ...b.values, [kind]: previous },
-    saving: b.saving === kind ? null : b.saving,
-    error: { kind, text, ...(traceId ? { traceId } : {}) },
-  };
-}
-
-/** 저장됨으로 보는 응답: 켜기 200(새 동의·같은 판 다시 보냄), 끄기 204(없어도 204다) */
-export function isConsentSaved(status: number): boolean {
-  return status === 200 || status === 204;
-}
-
-/** 계정 설정의 실패 갈래. 401은 로그인, 5xx는 문의 번호(traceId)와 함께 다시 시도 안내다 */
-export type SettingsFailure = { kind: 'login' } | { kind: 'error'; text: string; traceId?: string };
 
 const statusOf = (e: unknown): number => {
   const s = (e as { status?: unknown } | null)?.status;
@@ -204,9 +170,8 @@ const traceOf = (e: unknown): string | undefined => {
 
 const failureOf = (e: unknown, text: string): SettingsFailure => {
   const status = statusOf(e);
-  if (status === 401) return { kind: 'login' };
   const traceId = status >= 500 ? traceOf(e) : undefined;
-  return { kind: 'error', text, ...(traceId ? { traceId } : {}) };
+  return { text, ...(traceId ? { traceId } : {}) };
 };
 
 /** 프로필 읽기 실패. 서버 title·detail은 옮기지 않고 5xx의 문의 번호만 싣는다(G3, docs/frontend.md §4.1) */

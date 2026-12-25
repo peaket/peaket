@@ -1,6 +1,7 @@
 // SCR-017 계정 설정의 본문(프로필 ⑦ → 본인확인 ① → 로그인한 기기 ② → 로그인 수단 ③ → 예매 제한 → 알림 수신 ④ → 개인정보 ⑤ → 탈퇴 ⑥).
 // 미리보기(SettingsPage)와 실제 흐름(SettingsLive)이 같은 배치를 쓰도록 본문을 여기에 둔다.
 // 실제 흐름에서는 값이 모두 GET /v1/identity/profile의 응답이고, 미리보기에서는 기존 보드 목업이다.
+import type { ReactNode } from 'react';
 import Link from 'next/link';
 import { MARKETING_NOTICE, MARKETING_USE_NOTICE, OptionalNotice, PHONE_NOTICE } from '@/entities/consent-notice';
 import { VERIFY_PURPOSE_TEXT, VerifyIdentityButton } from '@/features/identity-verify';
@@ -10,7 +11,6 @@ import { avatarText, MISSING, savedBookerText, type ConsentBoard, type OptionalC
 import { LINKED_PROVIDERS, PROVIDER_INFO, RESTRICTION } from '../model/account';
 import { CiConsentRow } from './CiConsentRow';
 import { ConsentErrorLine } from './ConsentErrorLine';
-import { HiddenReviews } from './HiddenReviews';
 import { ContactEditor, NicknameEditor, SavedBookerEditor, type ProfileEditing } from './ProfileEditors';
 import { CopyCodeButton, SettingsDevices, WithdrawStartButton } from './SettingsFlows';
 
@@ -50,6 +50,8 @@ export interface AccountViewProps extends AccountLoad {
   consents?: ConsentBinding | null;
   /** 실제 흐름의 프로필 고치기. 미리보기면 null(누를 수 없는 보드 모양) */
   editing?: ProfileEditing | null;
+  /** 실제 흐름의 가려진 내 후기 목록. 서버 값 캐시를 싣는 부품이라 늦게 싣는 쪽(SettingsLive)이 넘긴다 */
+  hiddenReviews?: ReactNode;
 }
 
 export function AccountView({
@@ -60,6 +62,7 @@ export function AccountView({
   live,
   consents = null,
   editing = null,
+  hiddenReviews = null,
   loading = false,
   error = null,
   offline = false,
@@ -123,7 +126,7 @@ export function AccountView({
           <Gap />
           <NotificationSection consents={consents} />
           <Gap />
-          {live && !loading && !error ? <HiddenReviewSection /> : null}
+          {hiddenReviews && !loading && !error ? <HiddenReviewSection>{hiddenReviews}</HiddenReviewSection> : null}
           <Gap />
           <PrivacySection />
           <Gap />
@@ -356,13 +359,13 @@ function ProvidersSection() {
   );
 }
 
-function HiddenReviewSection() {
+function HiddenReviewSection({ children }: { children: ReactNode }) {
   return (
     <section className={cx('col gap-3 md:col-span-2', PAD, CARD)} aria-labelledby="h-hidden-reviews">
       <div className="section-title">
         <h2 id="h-hidden-reviews">가려진 내 후기</h2>
       </div>
-      <HiddenReviews />
+      {children}
     </section>
   );
 }

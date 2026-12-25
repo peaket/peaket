@@ -4,247 +4,79 @@
 // - 탭 [새로운 알림](처음 여는 탭)·[전체], 분류 칩은 서버에 unreadOnly·category(쉼표)로 보낸다. 머리의 안 읽은 수는 응답의 unreadCount다.
 // - 항목을 누르면 읽음(204, 멱등)을 보내고 서버가 허용한 내부 경로(url)로 간다. 실패하면 화면을 되돌리고 다시 시도하게 한다.
 // - 401(갱신도 401)은 /login?next=/my/notifications, 그 밖의 실패는 문의 번호(traceId)와 [다시 시도], 연결 끊김은 오프라인 안내다.
-// - 개인 알림은 브라우저 저장소에 남기지 않는다(d5 §5.36 오프라인). api-client는 첫 화면 JS 예산을 줄이려고 늦게 싣는다.
+// - 개인 알림은 브라우저 저장소에 남기지 않는다(d5 §5.36 오프라인). 이 파일은 첫 화면 JS 예산을 줄이려고 늦게 싣는다.
 import Link from 'next/link';
 import { useRouter } from 'next/navigation';
-import { useCallback, useEffect, useRef, useState, useSyncExternalStore, type ReactNode } from 'react';
+import { useEffect, useState, type ReactNode } from 'react';
+import { useInfiniteQuery, useMutation, useQueryClient } from '@tanstack/react-query';
 import { EmptyState } from '@peaket/ds/EmptyState';
 import { ErrorState } from '@peaket/ds/ErrorState';
 import { Skeleton, SkeletonGroup } from '@peaket/ds/Skeleton';
 import { Tabs } from '@peaket/ds/Tabs';
-import { ORIGINS } from '@/shared/config/origins';
+import { inboxQuery, readAllNotifications, readNotification } from '@/entities/notification/browser';
+import { WebQueryProvider } from '@/shared/api/query-client';
+import { isUnauthorizedError } from '@/shared/api/refresh';
 import { openHref } from '@/shared/lib/document-navigator';
 import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
+import { useOffline } from '@/shared/lib/use-offline';
 import { useToast } from '@/shared/ui/toast';
-import {
-  NOTIFICATIONS_CHANGED_EVENT,
-  appendNotificationPage,
-  categoryParamOf,
-  markAllRead,
-  notificationFailureScreen,
-  notificationItems,
-  notificationTraceId,
-  unreadCountOf,
-  withRead,
-  type NotificationFilterKey,
-  type NotificationItem,
-  type NotificationRow,
-  type NotificationTab,
-} from '../model/inbox';
+import { categoryParamOf, notificationTraceId, type NotificationFilterKey, type NotificationItem, type NotificationTab } from '../model/inbox';
 import { CategoryChips } from './CategoryChips';
 import { NotificationRows } from './NotificationRows';
 import { NotificationsHead } from './NotificationsHead';
 
 const PATH = '/my/notifications';
-const PAGE_SIZE = 20;
 
-async function loadApi() {
-  const [identity, api] = await Promise.all([import('@peaket/api-client/endpoints/identity'), import('@/shared/api')]);
-  api.ensureBrowserApi();
-  return {
-    listNotifications: identity.listNotifications,
-    createNotificationRead: identity.createNotificationRead,
-    createNotificationReadAll: identity.createNotificationReadAll,
-    withFanRefresh: api.withFanRefresh,
-  };
-}
-
-const subscribeOnline = (cb: () => void) => {
-  window.addEventListener('online', cb);
-  window.addEventListener('offline', cb);
-  return () => {
-    window.removeEventListener('online', cb);
-    window.removeEventListener('offline', cb);
-  };
-};
-
-/** 연결이 끊겼는가(서버가 그릴 때와 첫 그리기는 연결된 것으로 본다) */
-function useOffline(): boolean {
-  return useSyncExternalStore(
-    subscribeOnline,
-    () => !navigator.onLine,
-    () => false,
+export function NotificationsLive() {
+  return (
+    <WebQueryProvider>
+      <Inbox />
+    </WebQueryProvider>
   );
 }
 
-type Screen = 'loading' | 'ready' | 'login' | 'error';
-type More = 'idle' | 'loading' | 'error';
-
-interface PageQuery {
-  tab: NotificationTab;
-  category: NotificationFilterKey | null;
-  cursor?: string;
-  append: boolean;
-}
-
-export function NotificationsLive() {
+function Inbox() {
   const router = useRouter();
   const toast = useToast();
   const offline = useOffline();
-  const [screen, setScreen] = useState<Screen>(ORIGINS.api ? 'loading' : 'error');
-  const [items, setItems] = useState<NotificationItem[]>([]);
-  const [unread, setUnread] = useState(0);
-  const [cursor, setCursor] = useState<string | null>(null);
-  const [more, setMore] = useState<More>('idle');
+  const client = useQueryClient();
   const [tab, setTab] = useState<NotificationTab>('unread');
   const [category, setCategory] = useState<NotificationFilterKey | null>(null);
-  const [traceId, setTraceId] = useState<string | undefined>(undefined);
-  const [busyAll, setBusyAll] = useState(false);
-  const [readingId, setReadingId] = useState<string | null>(null);
+  const { data, error, isFetching, isFetchingNextPage, isFetchNextPageError, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery(
+    inboxQuery({ unreadOnly: tab === 'unread', category: categoryParamOf(category) }),
+  );
+  const items = data?.items ?? [];
+  const unread = data?.unreadCount ?? 0;
 
-  const mounted = useRef(true);
-  const requestSeq = useRef(0);
-  const seenCursor = useRef(new Set<string>());
-  const itemsRef = useRef<NotificationItem[]>([]);
-  const unreadRef = useRef(0);
-  const tabRef = useRef<NotificationTab>('unread');
-  const readingRef = useRef<string | null>(null);
-  const allBusyRef = useRef(false);
-  itemsRef.current = items;
-  unreadRef.current = unread;
-  tabRef.current = tab;
+  const onRefused = (e: unknown) => {
+    if (!isUnauthorizedError(e)) toast('읽음으로 바꾸지 못했습니다. 다시 시도해 주세요', 'ic-alert-circle');
+  };
+  const readOne = useMutation({ mutationFn: ({ id }: NotificationItem) => readNotification(id, client), onError: onRefused });
+  const readAll = useMutation({
+    mutationFn: () => readAllNotifications(client),
+    onSuccess: () => toast('모두 읽음으로 바꿨습니다', 'ic-check-circle'),
+    onError: onRefused,
+  });
+  const isSaving = readOne.isPending || readAll.isPending;
 
-  const loadPage = useCallback(async (query: PageQuery): Promise<boolean> => {
-    const token = ++requestSeq.current;
-    if (query.append) {
-      setMore('loading');
-    } else {
-      setScreen('loading');
-      setTraceId(undefined);
-      setItems([]);
-      setCursor(null);
-    }
-    try {
-      const api = await loadApi();
-      const categoryParam = categoryParamOf(query.category);
-      const r = await api.withFanRefresh(() =>
-        api.listNotifications({
-          limit: PAGE_SIZE,
-          ...(query.tab === 'unread' ? { unreadOnly: true } : {}),
-          ...(categoryParam ? { category: categoryParam } : {}),
-          ...(query.cursor ? { cursor: query.cursor } : {}),
-        }),
-      );
-      if (!mounted.current || token !== requestSeq.current) return false;
-      const page = notificationItems((r.data.items ?? []) as NotificationRow[], Date.now());
-      setItems((current) => (query.append ? appendNotificationPage(current, page) : page));
-      setUnread(typeof r.data.unreadCount === 'number' ? Math.max(0, r.data.unreadCount) : unreadCountOf(page));
-      setCursor(r.data.nextCursor ?? null);
-      setScreen('ready');
-      setMore('idle');
-      return true;
-    } catch (e) {
-      if (!mounted.current || token !== requestSeq.current) return false;
-      if (notificationFailureScreen(e) === 'login') {
-        setScreen('login');
-        return false;
-      }
-      setTraceId(notificationTraceId(e));
-      if (query.append) setMore('error');
-      else setScreen('error');
-      return false;
-    }
-  }, []);
-
-  const reload = useCallback(async (): Promise<void> => {
-    seenCursor.current.clear();
-    await loadPage({ tab, category, append: false });
-  }, [loadPage, tab, category]);
-
-  useEffect(() => {
-    mounted.current = true;
-    void reload();
-    return () => {
-      mounted.current = false;
-    };
-  }, [reload]);
+  const screen = [error, readOne.error, readAll.error].some(isUnauthorizedError) ? 'login' : data ? 'ready' : isFetching ? 'loading' : 'error';
+  const traceId = notificationTraceId(error);
 
   // 401은 세션을 다시 확인한 뒤에도 401이다. 로그인 화면에서 돌아올 곳을 이 화면으로 둔다
   useEffect(() => {
     if (screen === 'login') window.location.assign(loginHrefAfterRefresh(PATH));
   }, [screen]);
 
-  // 끊겼다가 연결되면 스스로 다시 읽는다(오프라인 안내만 남기고 멈추지 않는다)
-  const wasOffline = useRef(offline);
-  useEffect(() => {
-    if (wasOffline.current && !offline && screen === 'error' && itemsRef.current.length === 0) void reload();
-    wasOffline.current = offline;
-  }, [offline, screen, reload]);
-
-  const loadMore = useCallback(async (): Promise<void> => {
-    if (!cursor || more === 'loading') return;
-    if (seenCursor.current.has(cursor)) {
-      // 서버가 같은 커서를 다시 주면 목록이 끝난 것으로 본다(무한 [더 보기]를 막는다)
-      setCursor(null);
+  const open = (item: NotificationItem): void => {
+    if (isSaving) return;
+    if (!item.unread) {
+      openHref(item.href, (to) => router.push(to));
       return;
     }
-    seenCursor.current.add(cursor);
-    const ok = await loadPage({ tab: tabRef.current, category, cursor, append: true });
-    if (!ok) seenCursor.current.delete(cursor);
-  }, [cursor, more, category, loadPage]);
+    readOne.mutate(item, { onSuccess: () => openHref(item.href, (to) => router.push(to)) });
+  };
 
-  const open = useCallback(
-    async (item: NotificationItem): Promise<void> => {
-      if (allBusyRef.current || readingRef.current !== null) return;
-      if (!item.unread) {
-        openHref(item.href, (to) => router.push(to));
-        return;
-      }
-      const before = { items: itemsRef.current, unread: unreadRef.current };
-      const readAt = new Date().toISOString();
-      readingRef.current = item.id;
-      setReadingId(item.id);
-      // 낙관적으로 먼저 바꾸고, 실패하면 누르기 전 모양으로 되돌린다
-      setItems(withRead(before.items, item.id, readAt, tabRef.current === 'unread'));
-      setUnread(Math.max(0, before.unread - 1));
-      try {
-        const api = await loadApi();
-        await api.withFanRefresh(() => api.createNotificationRead(item.id));
-        window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT));
-        openHref(item.href, (to) => router.push(to));
-      } catch (e) {
-        if (!mounted.current) return;
-        setItems(before.items);
-        setUnread(before.unread);
-        if (notificationFailureScreen(e) === 'login') setScreen('login');
-        else toast('읽음으로 바꾸지 못했습니다. 다시 시도해 주세요', 'ic-alert-circle');
-      } finally {
-        readingRef.current = null;
-        if (mounted.current) setReadingId(null);
-      }
-    },
-    [router, toast],
-  );
-
-  const readAll = useCallback(async (): Promise<void> => {
-    if (allBusyRef.current || readingRef.current !== null || unreadRef.current === 0) return;
-    const before = { items: itemsRef.current, unread: unreadRef.current, cursor };
-    const readAt = new Date().toISOString();
-    allBusyRef.current = true;
-    setBusyAll(true);
-    setItems(tabRef.current === 'unread' ? [] : markAllRead(before.items, readAt));
-    // 안 읽음 탭은 모두 읽은 뒤 더 볼 쪽이 없다. 다음 커서도 지워 [더 보기]가 남지 않게 한다
-    if (tabRef.current === 'unread') setCursor(null);
-    setUnread(0);
-    try {
-      const api = await loadApi();
-      await api.withFanRefresh(() => api.createNotificationReadAll());
-      window.dispatchEvent(new Event(NOTIFICATIONS_CHANGED_EVENT));
-      toast('모두 읽음으로 바꿨습니다', 'ic-check-circle');
-    } catch (e) {
-      if (!mounted.current) return;
-      setItems(before.items);
-      setUnread(before.unread);
-      setCursor(before.cursor);
-      if (notificationFailureScreen(e) === 'login') setScreen('login');
-      else toast('읽음으로 바꾸지 못했습니다. 다시 시도해 주세요', 'ic-alert-circle');
-    } finally {
-      allBusyRef.current = false;
-      if (mounted.current) setBusyAll(false);
-    }
-  }, [toast, cursor]);
-
-  const empty = screen === 'ready' && items.length === 0;
+  const empty = items.length === 0;
 
   let body: ReactNode;
   if (screen === 'login') {
@@ -285,7 +117,7 @@ export function NotificationsLive() {
             {traceId ? <span className="t-xs muted" style={{ display: 'block', marginTop: 4 }}>문의 번호 {traceId}</span> : null}
           </>
         }
-        onRetry={() => void reload()}
+        onRetry={() => void refetch()}
       />
     );
   } else if (empty) {
@@ -311,12 +143,12 @@ export function NotificationsLive() {
       />
     );
   } else {
-    body = <NotificationRows items={items} busyId={readingId} onOpen={(item) => void open(item)} />;
+    body = <NotificationRows items={items} busyId={readOne.isPending ? readOne.variables.id : null} onOpen={open} />;
   }
 
   return (
     <>
-      <NotificationsHead unread={unread} busy={busyAll} onReadAll={() => void readAll()} />
+      <NotificationsHead unread={unread} busy={readAll.isPending} onReadAll={() => !isSaving && unread > 0 && readAll.mutate()} />
       <Tabs
         label="알림 보기"
         value={tab}
@@ -339,9 +171,9 @@ export function NotificationsLive() {
               </div>
             ) : null}
             {body}
-            {screen === 'ready' && cursor ? (
+            {screen === 'ready' && hasNextPage ? (
               <div className="col items-center" style={{ gap: 8 }}>
-                {more === 'error' ? (
+                {isFetchNextPageError ? (
                   <p className="t-sm muted" role="status">
                     알림을 더 불러오지 못했습니다
                   </p>
@@ -349,11 +181,11 @@ export function NotificationsLive() {
                 <button
                   className="btn btn-outline"
                   type="button"
-                  aria-busy={more === 'loading' || undefined}
-                  disabled={more === 'loading'}
-                  onClick={() => void loadMore()}
+                  aria-busy={isFetchingNextPage || undefined}
+                  disabled={isFetchingNextPage}
+                  onClick={() => void fetchNextPage()}
                 >
-                  {more === 'loading' ? '불러오는 중' : more === 'error' ? '다시 시도' : '더 보기'}
+                  {isFetchingNextPage ? '불러오는 중' : isFetchNextPageError ? '다시 시도' : '더 보기'}
                 </button>
               </div>
             ) : null}

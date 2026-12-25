@@ -8,14 +8,12 @@ const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const page = read('./OrderDetailPage.tsx');
 const loader = read('./LiveOrderDetailLoader.tsx');
 const live = read('./LiveOrderDetail.tsx');
+const query = read('../../../entities/order/browser.ts');
 
 test('WEB-ORD ⑪ 실제 주문 ID는 두 실제 경로를 모두 시도하고, 목록과 같은 /my/orders/{orderId} 링크를 쓴다', () => {
-  for (const name of ['getOrder', 'getShopOrder']) assert.match(live, new RegExp(`OPERATIONS\\.${name}\\b`), `${name} 호출이 없다`);
-  assert.match(live, /params: \{ orderId \}/);
-  assert.match(live, /Promise\.allSettled/);
-  assert.match(live, /withFanRefresh/);
-  assert.match(live, /browserApiClient\(\)/);
-  assert.match(live, /fanApiAvailable\(\)/);
+  for (const name of ['getOrder', 'getShopOrder']) assert.match(query, new RegExp(`readFan\\(\\(\\) => ${name}\\(orderId\\b`), `${name} 호출이 없다`);
+  assert.match(query, /Promise\.allSettled/);
+  assert.match(live, /useQuery\(orderQuery\(orderId\)\)/);
   assert.match(live, /\/my\/orders\/\$\{encodeURIComponent\(orderId\)\}/);
   // 목록(SCR-055)의 링크와 같은 ID 체계인지: 목록은 orderId로 /my/orders/{id}를 만든다
   const list = read('../../orders/model/live.ts');
@@ -23,7 +21,7 @@ test('WEB-ORD ⑪ 실제 주문 ID는 두 실제 경로를 모두 시도하고, 
 });
 
 test('WEB-ORD ⑫ 없는 주문은 기존 404 화면, 401은 로그인, 403은 권한 없음, 서버 오류는 문의 번호와 다시 시도다', () => {
-  assert.match(live, /if \(load\.kind === 'notfound'\) notFound\(\)/);
+  assert.match(live, /if \(order\.kind === 'notfound'\) notFound\(\)/);
   assert.match(live, /from 'next\/navigation'/);
   assert.match(live, /loginHrefAfterRefresh/);
   assert.match(live, /kind === 'forbidden'/);

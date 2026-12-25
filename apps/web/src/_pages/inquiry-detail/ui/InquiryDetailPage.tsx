@@ -9,7 +9,7 @@ import { firstParam, type PageProps } from '@/shared/lib/page-props';
 import { PreviewSwitcher } from '@/shared/ui/PreviewSwitcher';
 import { AppShell } from '@/widgets/app-shell';
 import { FollowUpForm, SubmittedToast } from './DetailClient';
-import { InquiryDetailLive } from './InquiryDetailLive';
+import { InquiryDetailLiveLoader } from './InquiryDetailLiveLoader';
 import { InquiryDetailView, InquiryNotFound } from './InquiryDetailView';
 
 type Props = PageProps<{ id: string }>;
@@ -49,7 +49,7 @@ export async function InquiryDetailPage({ params, searchParams }: Props) {
       <AppShell variant="default" dark={dark}>
         <main className="page-main" id="main" tabIndex={-1}>
           <div className={WRAP}>
-            <InquiryDetailLive id={id} submitted={submitted} />
+            <InquiryDetailLiveLoader id={id} submitted={submitted} />
           </div>
         </main>
       </AppShell>

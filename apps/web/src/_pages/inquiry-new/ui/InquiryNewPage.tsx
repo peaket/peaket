@@ -10,7 +10,7 @@ import { firstParam, type PageProps } from '@/shared/lib/page-props';
 import { PreviewSwitcher } from '@/shared/ui/PreviewSwitcher';
 import { AppShell } from '@/widgets/app-shell';
 import { InquiryForm } from './InquiryForm';
-import { InquiryFormLive } from './InquiryFormLive';
+import { InquiryFormLiveLoader } from './InquiryFormLiveLoader';
 
 const H1 = 't-xl md:text-[32px] md:leading-[42px] md:tracking-[-0.01em]';
 
@@ -38,7 +38,7 @@ export async function InquiryNewPage({ searchParams }: PageProps) {
               // key: 상태를 바꾸면 입력을 처음 값으로 다시 그린다
               <InquiryForm key={state} state={state} />
             ) : (
-              <InquiryFormLive />
+              <InquiryFormLiveLoader />
             )}
           </div>
         </div>

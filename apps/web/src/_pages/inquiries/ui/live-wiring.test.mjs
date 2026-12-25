@@ -23,10 +23,9 @@ const liveModel = read('../../../entities/inquiry/live.ts');
 test('R-T27 ① 목록은 GET /v1/inquiries를 상태·페이지로 읽고, 최근 순·더 보기·빈 목록을 보인다', () => {
   assert.match(browserApi, /support\.listInquiries/);
   assert.match(browserApi, /status: statuses/);
-  assert.match(listLive, /listInquiryPage\(\{/);
-  assert.match(listLive, /page: pageNumber/);
-  assert.match(listLive, /limit: PAGE_LIMIT/);
-  assert.match(listLive, /inquiryApiStatusesOf\(key\)/);
+  assert.match(listLive, /useInfiniteQuery\(inquiryListQuery\(filter\)\)/);
+  assert.match(browserApi, /listInquiryPage\(\{ page, limit: PAGE_LIMIT/);
+  assert.match(browserApi, /inquiryApiStatusesOf\(filter\)/);
   assert.match(listLive, /더 보기/);
   assert.match(listLive, /문의한 내역이 없습니다/);
   assert.match(listLive, /이 상태의 문의가 없습니다/);
@@ -46,7 +45,7 @@ test('R-T27 ② 접수는 계약 본문(category·orderRef·title·body)을 POST
   assert.match(formLive, /createInquiryOnServer\(payload, key\)/);
   assert.match(formLive, /createdInquiryHref\(created\)/);
   assert.match(formLive, /router\.push\(`\$\{href\}\?submitted=1`\)/);
-  assert.match(formLive, /loadInquiryOrders\(\)/);
+  assert.match(formLive, /useMyOrders\(\)/);
   assert.match(formLive, /orderOptions/);
   assert.match(formLive, /crypto\.randomUUID\(\)/);
   assert.match(liveModel, /category: InquiryCategoryCode/);
@@ -60,7 +59,8 @@ test('R-T27 ② 접수는 계약 본문(category·orderRef·title·body)을 POST
 test('R-T27 ④ 상세는 GET /v1/inquiries/{id}로 읽고, 기록을 시간 순으로 보이며 추가 문의를 POST …/messages로 보낸다', () => {
   assert.match(browserApi, /support\.getInquiry\(id\)/);
   assert.match(browserApi, /support\.createInquiryMessage\(/);
-  assert.match(detailLive, /fetchInquiryDetail\(id\)/);
+  assert.match(detailLive, /useQuery\(inquiryQuery\(id\)\)/);
+  assert.match(browserApi, /fetchInquiryDetail\(id\)/);
   assert.match(detailLive, /InquiryDetailView/);
   assert.match(detailLive, /InquiryMessageForm/);
   assert.match(detailLive, /SubmittedToast no=\{q\.no\}/);
@@ -70,7 +70,7 @@ test('R-T27 ④ 상세는 GET /v1/inquiries/{id}로 읽고, 기록을 시간 순
   assert.match(messageForm, /onGone\(\)/);
   assert.match(liveModel, /sort\(\(a, b\) => \(parseTime\(a\.createdAt\) \?\? 0\) - \(parseTime\(b\.createdAt\) \?\? 0\)\)/);
   assert.match(liveModel, /'닫힘'/);
-  assert.match(detailLive, /newAnswer: false/);
+  assert.match(browserApi, /newAnswer: false/);
 });
 
 test('R-T27 ⑤ 401·403·404·409·5xx·오프라인을 화면 갈래로 나눈다', () => {
@@ -80,8 +80,8 @@ test('R-T27 ⑤ 401·403·404·409·5xx·오프라인을 화면 갈래로 나눈
   assert.match(liveModel, /status >= 500/);
   assert.match(liveModel, /status === 0/);
   assert.match(liveModel, /연결이 끊겼습니다/);
-  assert.match(listLive, /p\.kind === 'auth'/);
-  assert.match(detailLive, /p\.kind === 'not-found'/);
+  assert.match(listLive, /failure\?\.kind === 'auth'/);
+  assert.match(detailLive, /reason === 'not-found'/);
   assert.match(formLive, /p\.kind === 'auth'/);
   assert.match(formLive, /setLogin\(true\)/);
 });
@@ -93,13 +93,13 @@ test('R-T27 ⑥ ?state= 미리보기 보드는 목업으로 남고, 실제 경�
   assert.match(helpPage, /<RecentInquiriesLive \/>/);
   assert.match(helpPage, /\{preview \? <PreviewSwitcher/);
   assert.match(listPage, /<InquiryList items=\{INQUIRIES\} \/>/);
-  assert.match(listPage, /<InquiryListLive \/>/);
+  assert.match(listPage, /<InquiryListLiveLoader \/>/);
   assert.match(listPage, /\{preview \? <PreviewSwitcher/);
   assert.match(formPage, /<InquiryForm key=\{state\} state=\{state\} \/>/);
-  assert.match(formPage, /<InquiryFormLive \/>/);
+  assert.match(formPage, /<InquiryFormLiveLoader \/>/);
   assert.match(formPage, /\{preview \? <PreviewSwitcher/);
   assert.match(detailPage, /getInquiry\(id\)/);
-  assert.match(detailPage, /<InquiryDetailLive id=\{id\} submitted=\{submitted\} \/>/);
+  assert.match(detailPage, /<InquiryDetailLiveLoader id=\{id\} submitted=\{submitted\} \/>/);
   assert.match(detailPage, /<PreviewSwitcher/);
   assert.match(formPreview, /INQUIRY_ORDER_OPTIONS/);
   assert.match(formPreview, /DEMO_INQUIRY_ID/);

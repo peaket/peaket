@@ -1,53 +1,32 @@
 'use client';
 // 내 후기 가운데 가려진 글과 까닭(GET /v1/reviews?status=HIDDEN, POL-024·044, ADR-0591).
 // 가려진 글은 남의 목록에서 빠지므로, 글쓴이가 까닭을 보고 이의를 낼 곳이 여기다. 신고한 사람과 신고 내용은 서버가 주지 않는다.
-import { useCallback, useEffect, useState } from 'react';
-import { hiddenReasonText, hiddenUntilText, type HiddenReviewLike } from '../model/hidden-reviews';
-
-type Loaded = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; items: readonly HiddenReviewLike[]; next: string | null };
-
-async function readPage(cursor: string | null): Promise<{ items: readonly HiddenReviewLike[]; next: string | null }> {
-  const [reviews, api] = await Promise.all([import('@peaket/api-client/endpoints/reviews'), import('@/shared/api')]);
-  api.ensureBrowserApi();
-  const page = (await api.withFanRefresh(() => reviews.listReviews({ status: 'HIDDEN', ...(cursor ? { cursor } : {}) }))).data;
-  return { items: page.items ?? [], next: page.nextCursor ?? null };
-}
+import { useInfiniteQuery } from '@tanstack/react-query';
+import { hiddenReviewsQuery } from '@/entities/review/browser';
+import { hiddenReasonText, hiddenUntilText } from '../model/hidden-reviews';
 
 export function HiddenReviews() {
-  const [state, setState] = useState<Loaded>({ kind: 'loading' });
+  const { data: reviews, isFetching, isFetchingNextPage, isFetchNextPageError, hasNextPage, fetchNextPage, refetch } = useInfiniteQuery(hiddenReviewsQuery);
 
-  const load = useCallback(async (before: readonly HiddenReviewLike[], cursor: string | null) => {
-    try {
-      const page = await readPage(cursor);
-      setState({ kind: 'ready', items: [...before, ...page.items], next: page.next });
-    } catch {
-      setState({ kind: 'error' });
-    }
-  }, []);
-  useEffect(() => void load([], null), [load]);
-
-  if (state.kind === 'loading') {
-    return (
+  if (!reviews) {
+    return isFetching ? (
       <p className="t-sm muted" role="status">
         가려진 후기를 확인하고 있습니다
       </p>
-    );
-  }
-  if (state.kind === 'error') {
-    return (
+    ) : (
       <p className="t-sm">
         가려진 후기를 불러오지 못했습니다{' '}
-        <button className="btn btn-text btn-sm" type="button" onClick={() => void load([], null)}>
+        <button className="btn btn-text btn-sm" type="button" onClick={() => void refetch()}>
           다시 시도
         </button>
       </p>
     );
   }
-  if (state.items.length === 0) return <p className="t-sm muted">가려진 후기가 없습니다</p>;
+  if (reviews.length === 0) return <p className="t-sm muted">가려진 후기가 없습니다</p>;
   return (
     <>
       <ul className="col" style={{ gap: 12 }}>
-        {state.items.map((r) => {
+        {reviews.map((r) => {
           const until = hiddenUntilText(r.noticeUntil);
           return (
             <li key={r.reviewId} className="col" style={{ gap: 4 }}>
@@ -61,8 +40,13 @@ export function HiddenReviews() {
           );
         })}
       </ul>
-      {state.next ? (
-        <button className="btn btn-outline btn-sm" type="button" style={{ alignSelf: 'flex-start' }} onClick={() => void load(state.items, state.next)}>
+      {isFetchNextPageError ? (
+        <p className="t-sm" role="alert">
+          다음 후기를 불러오지 못했습니다. 다시 눌러 주세요
+        </p>
+      ) : null}
+      {hasNextPage ? (
+        <button className="btn btn-outline btn-sm" type="button" style={{ alignSelf: 'flex-start' }} disabled={isFetchingNextPage} onClick={() => void fetchNextPage()}>
           더 보기
         </button>
       ) : null}

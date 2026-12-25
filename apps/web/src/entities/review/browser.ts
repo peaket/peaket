@@ -6,8 +6,10 @@ import {
   getGetEventReviewEligibilityQueryKey,
   getGetEventReviewSummaryQueryKey,
   getListEventReviewsQueryKey,
+  getListReviewsQueryKey,
   getReview,
   listEventReviews,
+  listReviews,
 } from '@peaket/api-client/endpoints/reviews';
 import type { Review, ReviewPage, ReviewSummary, ReviewWritten } from '@peaket/api-client/model';
 import { infiniteQueryOptions, queryOptions, type InfiniteData, type Query, type QueryClient } from '@tanstack/react-query';
@@ -31,7 +33,7 @@ export interface ReviewList {
 
 const listOf = ({ pages }: InfiniteData<ReviewPage>): ReviewList => {
   const mapped = pages.map(mapReviewPage);
-  return { items: mapped.flatMap((page) => page.items), nextCursor: mapped.at(-1)?.nextCursor ?? null };
+  return { items: mapped.flatMap((page) => page.items ?? []), nextCursor: mapped.at(-1)?.nextCursor ?? null };
 };
 
 /** 후기 목록. [더 보기]로 이어 받은 쪽까지 하나의 값이다. 정렬마다 따로 둔다 */
@@ -47,6 +49,18 @@ export const reviewListQuery = (eventId: string, sort: ReviewSort) => {
     ...FRESHNESS.publicContent,
   });
 };
+
+const HIDDEN = { status: 'HIDDEN' } as const;
+
+/** 가려진 내 후기와 까닭(POL-024·044, ADR-0591). [더 보기]로 이어 받은 쪽까지 하나의 값이다 */
+export const hiddenReviewsQuery = infiniteQueryOptions({
+  queryKey: [...getListReviewsQueryKey(HIDDEN), 'pages'],
+  queryFn: ({ pageParam, signal }) => readFan(() => listReviews({ ...HIDDEN, ...(pageParam ? { cursor: pageParam } : {}) }, { signal })),
+  initialPageParam: null as string | null,
+  getNextPageParam: (last) => last.nextCursor ?? null,
+  select: ({ pages }) => pages.flatMap((page) => page.items ?? []),
+  ...FRESHNESS.account,
+});
 
 /** 이 회차에 후기를 쓸 수 있는가. 이미 썼으면 mine이 고칠 내 후기다(가려져 고칠 수 없으면 쓸 수도 없다) */
 export type WritePermit = { canWrite: false } | { canWrite: true; mine?: ShownReview };

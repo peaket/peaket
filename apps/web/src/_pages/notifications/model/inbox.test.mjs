@@ -9,14 +9,11 @@ import {
   categoryParamOf,
   filterNotificationItems,
   isSafeNotificationUrl,
-  markAllRead,
-  notificationFailureScreen,
   notificationItems,
   notificationTarget,
   notificationTraceId,
   timeAgoText,
   unreadCountOf,
-  withRead,
 } from './inbox.ts';
 import { NOTIFICATION_PREVIEW_STATES, previewNotificationItems } from './preview.ts';
 
@@ -78,6 +75,8 @@ const ROWS = [
   },
 ];
 
+const query = readFileSync(new URL('../../../entities/notification/browser.ts', import.meta.url), 'utf8');
+
 test('N-T34 ① 목록을 최근 순 그대로 옮기고 서버 제목·본문을 바꾸지 않으며 안 읽음을 센다', () => {
   const items = notificationItems(ROWS, NOW);
 
@@ -121,24 +120,7 @@ test('N-T34 ① 목록을 최근 순 그대로 옮기고 서버 제목·본문�
 });
 
 test('N-T34 ② 읽음은 낙관적으로 바꾸고, 실패를 되돌릴 수 있게 누르기 전 목록을 남기며, 안전한 내부 경로로만 간다', () => {
-  const items = notificationItems(ROWS, NOW);
-  const readAt = '2026-12-02T03:00:00.000Z';
-
-  const after = withRead(items, 'ntf-1', readAt);
-  assert.equal(after.find((item) => item.id === 'ntf-1').unread, false);
-  assert.equal(after.find((item) => item.id === 'ntf-1').readAt, readAt);
-  assert.equal(unreadCountOf(after), 2);
-  // 실패하면 before 그대로 되돌린다(화면은 before를 그대로 다시 그린다)
-  assert.equal(unreadCountOf(items), 3);
-
-  const unreadTab = withRead(items, 'ntf-1', readAt, true);
-  assert.equal(unreadTab.some((item) => item.id === 'ntf-1'), false, '읽지 않음 탭에서는 읽은 항목을 뺀다');
-  assert.equal(unreadTab.length, 4);
-
-  const allRead = markAllRead(items, readAt);
-  assert.equal(unreadCountOf(allRead), 0);
-  assert.ok(allRead.every((item) => item.readAt !== null));
-
+  // 먼저 바꾸기·되돌리기·안 읽음 목록에서 빼기는 ui/notification-queries.test.mjs(FE-T50 웹)가 화면으로 본다
   assert.deepEqual(notificationTarget({ url: '/my/orders/ord-1', category: 'BOOKING' }), { href: '/my/orders/ord-1', fallback: false });
   for (const bad of ['https://evil.example/x', '//evil.example/x', '/admin', '/my-evil', '/my\\orders', null, undefined]) {
     assert.equal(isSafeNotificationUrl(bad), false, String(bad));
@@ -149,10 +131,11 @@ test('N-T34 ② 읽음은 낙관적으로 바꾸고, 실패를 되돌릴 수 있
   assert.deepEqual(notificationTarget({ url: 'https://evil.example/x', category: 'SECURITY' }), { href: '/my/settings', fallback: true });
 
   const live = read('../ui/NotificationsLive.tsx');
-  assert.match(live, /createNotificationRead\(item\.id\)/, '항목을 열 때 POST /v1/notifications/{id}/read를 보낸다');
+  assert.match(live, /readNotification\(id, client\)/, '항목을 열 때 POST /v1/notifications/{id}/read를 보낸다');
+  assert.match(query, /createNotificationRead\(id\)/);
   // 이동은 openHref를 거친다(권한이 더 필요한 화면이면 문서를 새로 연다, 계획 FIX-demo-findings-2026-12-14 T7)
   assert.match(live, /openHref\(\s*item\.href\s*,/, '읽음이 끝나면 서버가 허용한 url로 이동한다');
-  assert.ok(live.includes('setItems(before.items)'), '실패하면 누르기 전 목록으로 되돌린다');
+  // 실패하면 누르기 전 목록으로 되돌리는 것은 notification-queries.test.mjs가 화면으로 본다
   const rows = read('../ui/NotificationRows.tsx');
   assert.ok(rows.includes('새 알림') && rows.includes('읽은 알림'), '안 읽음은 색만이 아니라 글자로도 알린다');
   assert.ok(rows.includes('aria-label'), '항목 링크 이름에 분류·제목·시각을 넣는다');
@@ -172,17 +155,14 @@ test('N-T34 ③ 다음 커서 쪽을 이어 붙이되 같은 알림은 한 번�
   assert.deepEqual(appendNotificationPage(first, []), first);
 
   const live = read('../ui/NotificationsLive.tsx');
-  assert.ok(live.includes('nextCursor'), '응답의 nextCursor를 읽는다');
-  assert.match(live, /cursor:\s*query\.cursor/, '다음 쪽은 커서를 보낸다');
-  assert.ok(live.includes('limit: PAGE_SIZE'), '한 쪽 크기를 정해 보낸다');
+  assert.ok(query.includes('nextCursor'), '응답의 nextCursor를 읽는다');
+  assert.match(query, /cursor:\s*pageParam/, '다음 쪽은 커서를 보낸다');
+  assert.ok(query.includes('limit: PAGE_SIZE'), '한 쪽 크기를 정해 보낸다');
   assert.ok(live.includes('더 보기'), '다음 커서가 있으면 [더 보기]를 그린다');
-  assert.ok(live.includes('seenCursor'), '같은 커서가 반복되면 멈춘다');
+  assert.match(query, /!asked\.includes\(nextCursor\)/, '같은 커서가 반복되면 멈춘다');
 });
 
 test('N-T34 ④ 401(갱신 뒤 401)은 로그인으로, 5xx는 문의 번호·다시 시도로 보인다', () => {
-  assert.equal(notificationFailureScreen({ status: 401 }), 'login');
-  assert.equal(notificationFailureScreen({ status: 500, traceId: 'tr-072' }), 'error');
-  assert.equal(notificationFailureScreen({ status: 503, type: 'https://peaket.example/problems/refresh-unavailable' }), 'error');
   assert.equal(notificationTraceId({ status: 500, traceId: 'tr-072' }), 'tr-072');
   assert.equal(notificationTraceId({ status: 503, traceId: 'tr-072' }), 'tr-072');
   assert.equal(notificationTraceId({ status: 404, traceId: 'tr-072' }), undefined, '4xx의 내부 값은 보이지 않는다');
@@ -217,7 +197,7 @@ test('N-T34 ⑥ ?state= 미리보기 보드는 목업을 남기고, 실서버 �
   const page = read('../ui/NotificationsPage.tsx');
   assert.ok(page.includes('PreviewSwitcher'));
   assert.ok(page.includes("NOTIFICATION_PREVIEW_STATES"));
-  assert.match(page, /live \? <NotificationsLive \/> : <NotificationsPreview/, '실서버 모드와 보드를 가른다');
+  assert.match(page, /live \? <NotificationsLiveLoader \/> : <NotificationsPreview/, '실서버 모드와 보드를 가른다');
 
   const live = read('../ui/NotificationsLive.tsx');
   assert.doesNotMatch(live, /previewNotification|previewNotificationRows/, '실서버 화면은 미리보기 목업을 가져오지 않는다');
