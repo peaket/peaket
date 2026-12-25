@@ -78,7 +78,7 @@ interface HoldView {
   frozen?: boolean;
 }
 
-type Phase = 'loading' | 'ready' | 'ended' | 'failed' | 'restricted' | 'other-tab';
+type Phase = 'loading' | 'ready' | 'ended' | 'failed' | 'restricted' | 'other-tab' | 'reselect';
 
 const problemOf = (e: unknown, ApiError: typeof import('@peaket/api-client').ApiError) => (e instanceof ApiError ? { status: e.status, type: e.type, extensions: e.extensions } : {});
 const TOSS_METHODS = 'co-toss-methods';
@@ -441,6 +441,22 @@ export function CheckoutLive({ eventId }: { eventId: string }) {
         >
           다시 시도
         </button>
+      </section>,
+    );
+  }
+  if (phase === 'reselect') {
+    // 앞 결제가 실패한 홀드라 같은 좌석으로 이어서 주문할 수 없다. 홀드는 이미 풀었다
+    return shell(
+      <section className="state" role="alert" style={{ padding: '96px 24px 24px' }}>
+        <h1 className="sr-only">주문·결제</h1>
+        <span className="state-icon">
+          <i className="ic ic-alert" aria-hidden="true" />
+        </span>
+        <h2 className="t-lg">좌석을 다시 골라 주세요</h2>
+        <p className="t-sm muted">앞서 결제가 실패해 이 좌석으로는 이어서 주문할 수 없습니다. 요금은 청구되지 않습니다</p>
+        <a className="btn btn-primary" href={canRetrySeats && seatsHref ? seatsHref : queueHref}>
+          {canRetrySeats ? '좌석 다시 고르기' : '대기열로 돌아가기'}
+        </a>
       </section>,
     );
   }
@@ -822,6 +838,13 @@ function Ready({ eventId, hold, event, seatsHref, queueHref, canRetrySeats, expi
         } catch (e) {
           if (e instanceof PurchaseKeyError) return apply(e.reason === 'storage' ? { kind: 'retry' } : { kind: 'ended' });
           const out = orderOutcome(e instanceof ApiError ? { status: e.status, type: e.type, extensions: e.extensions } : {});
+          if (out.kind === 'other-tab' && out.orderId) {
+            const { recoverOrderedHold } = await import('../model/failed-order');
+            if ((await recoverOrderedHold(client, { orderId: out.orderId, holdId: hold.holdId, purchase: signer.current! })) === 'reselect') {
+              clearDraft(eventId);
+              return setPhase('reselect');
+            }
+          }
           if (out.kind !== 'refresh' || refreshed) return apply(out);
           refreshed = true;
           const r2 = await api.refreshFanToken();
