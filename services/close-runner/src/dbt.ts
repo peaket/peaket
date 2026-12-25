@@ -1,10 +1,13 @@
 // dbt 부르기(docs/features/analytics.md §4.1 'SQL 규칙', docs/security/asvs/analytics.md 1.2.5·15.2.2, F-04-6).
 // 셸을 거치지 않고 고정 인자 목록으로 실행한다. 회차·판 ID는 UUID, 단계는 R0~R3, 품질 실패 지표 코드는 소문자·숫자·밑줄만 넣는다.
 import { spawn } from 'node:child_process';
+import type { CoverageFailure } from './coverage.js';
 import { STAGES, type Stage } from './schedule.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/;
 const CODE = /^[a-z0-9_]{1,64}$/;
+/** 빈 구간 글: 토픽·파티션·위치만(quality_check.sql이 SQL 글자로 넣는다) */
+const RANGES = /^[a-z0-9_.\-/~, …]{1,400}$/;
 const DATE_KEY = /^\d{4}-\d{2}-\d{2}$/;
 
 export interface DbtVars {
@@ -12,6 +15,8 @@ export interface DbtVars {
   run_id: string;
   stage: Stage;
   quality_failed?: readonly string[];
+  /** 다시 채울 수 없는 빈 구간(ADR-0576). 데이터 품질의 coverage 검사가 FAIL로 적는다 */
+  coverage_failed?: CoverageFailure | null;
   /** R2 판(온세일 사실을 옮길 판) */
   onsale_run?: string | null;
   /** 앞 현재 판과 그 판에서 옮길 날의 기준(그보다 앞선 날) */
@@ -28,6 +33,11 @@ export function checkVars(v: DbtVars): DbtVars {
   }
   if (!STAGES.includes(v.stage)) throw new Error('stage는 R0~R3이어야 한다');
   for (const c of v.quality_failed ?? []) if (!CODE.test(c)) throw new Error('quality_failed에는 지표 코드만 넣는다');
+  if (v.coverage_failed) {
+    for (const c of v.coverage_failed.affects) if (!CODE.test(c)) throw new Error('coverage_failed.affects에는 지표 코드만 넣는다');
+    if (!Number.isSafeInteger(v.coverage_failed.count) || v.coverage_failed.count < 1) throw new Error('coverage_failed.count는 1 이상 정수다');
+    if (!RANGES.test(v.coverage_failed.ranges)) throw new Error('coverage_failed.ranges에는 토픽·파티션·위치만 넣는다');
+  }
   if (v.carry_before !== undefined && v.carry_before !== null && !DATE_KEY.test(v.carry_before)) throw new Error('carry_before는 YYYY-MM-DD여야 한다');
   if ((v.carry_run ?? null) !== null && (v.carry_before ?? null) === null) throw new Error('carry_run에는 carry_before가 함께 있어야 한다');
   if ((v.holidays?.length ?? 0) > 400) throw new Error('holidays는 400개 이하여야 한다');

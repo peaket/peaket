@@ -4,9 +4,15 @@
 --   sold_le_target: 회차 판매 좌석 ≤ 판매 대상 좌석(불변식). 어기면 데이터 사고로 보고 판매 지표 판정을 보류한다
 --   tier_reference: 판매 사실(F2)의 등급이 등급 차원(dim_tier)에 있다(참조 무결성. dbt relationships 시험도 같은 것을 본다)
 --   event_combo: 짝이 없는 사건 수(확정 주문의 결제 승인, 판매 좌석·발권의 확정 주문, macros/event_combo.sql). 토픽마다 실리는 때가 달라 WARN이고 판정은 막지 않는다
---   external: 마감 실행기(F-04-6)가 넘긴 바깥 검사(커버리지·실시간 대비·정확성)의 실패 지표(변수 quality_failed)
+--   coverage: 다시 채울 수 없는 적재 빈 구간(변수 coverage_failed, ADR-0576). Kafka 보관 7일이 지나 마감을 더 미루지 않는 대신 실패로 적고 관련 지표의 판정을 보류한다
+--   external: 마감 실행기(F-04-6)가 넘긴 바깥 검사(실시간 대비·정확성)의 실패 지표(변수 quality_failed)
 {%- set external = var('quality_failed', []) %}
 {%- for code in external %}{%- if not modules.re.fullmatch('[a-z0-9_]{1,64}', code | string) %}{{ exceptions.raise_compiler_error('quality_failed에는 지표 코드(소문자·숫자·밑줄)만 넣는다') }}{%- endif %}{%- endfor %}
+{%- set coverage = var('coverage_failed', none) %}
+{%- if coverage %}
+{%- for code in coverage['affects'] %}{%- if not modules.re.fullmatch('[a-z0-9_]{1,64}', code | string) %}{{ exceptions.raise_compiler_error('coverage_failed.affects에는 지표 코드만 넣는다') }}{%- endif %}{%- endfor %}
+{%- if not modules.re.fullmatch('[a-z0-9_./~, …-]{1,400}', coverage['ranges'] | string) %}{{ exceptions.raise_compiler_error('coverage_failed.ranges에는 토픽·파티션·위치만 넣는다') }}{%- endif %}
+{%- endif %}
 with ev as (
     select event_id, seat_count, open_date from {{ ref('dim_event') }} where {{ this_run() }}
 ),
@@ -49,6 +55,12 @@ checks as (
     select event_id, 'event_combo', if(bad > 0, 'WARN', 'PASS'), bad, CAST([] AS Array(String)),
            concat('승인 없는 확정 주문 ', toString(unpaid), ', 주문 없는 판매 좌석 ', toString(unordered), ', 확정 주문 없는 발권 ', toString(unconfirmed))
     from combo
+    {%- if coverage %}
+    union all
+    select event_id, 'coverage', 'FAIL', toUInt64({{ coverage['count'] | int }}), [{% for c in coverage['affects'] %}'{{ c }}'{{ ', ' if not loop.last }}{% endfor %}],
+           '채울 수 없는 빈 구간 {{ coverage['count'] | int }}개: {{ coverage['ranges'] }}'
+    from ev
+    {%- endif %}
     {%- if external | length > 0 %}
     union all
     select event_id, 'external', 'FAIL', toUInt64({{ external | length }}), [{% for c in external %}'{{ c }}'{{ ', ' if not loop.last }}{% endfor %}],

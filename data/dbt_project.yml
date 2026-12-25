@@ -31,6 +31,8 @@ vars:
   small_cell_min: 5
   # 마감 실행기(F-04-6)가 넘기는 바깥 품질 검사 실패(커버리지·실시간 대비·정확성, analytics §7): 걸린 지표 코드 목록. 그 지표의 규칙은 '판정 보류(데이터 품질 실패)'
   quality_failed: []
+  # 다시 채울 수 없는 적재 빈 구간 {affects, count, ranges}(ADR-0576)
+  coverage_failed: null
   # 판 잇기(마감 실행기 F-04-6, macros/close.sql): R2 판 ID(온세일 동결), 앞 현재 판 ID와 그보다 앞선 날을 옮길 기준 날짜
   onsale_run: null
   carry_run: null

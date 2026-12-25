@@ -22,7 +22,8 @@ rules_agg as (
     from {{ ref('mtr_rule_check') }} group by event_id
 ),
 qa as (
-    select event_id, countIf(status = 'FAIL') as failed, count() as checks, groupUniqArrayArray(affects) as failed_metrics
+    select event_id, countIf(status = 'FAIL') as failed, count() as checks, groupUniqArrayArray(affects) as failed_metrics,
+           anyIf(detail, check_name = 'coverage' and status = 'FAIL') as coverage_detail
     from {{ ref('mtr_data_quality') }} group by event_id
 )
 select ev.event_id as event_id, ev.close_stage as stage, ev.as_of as generated_at,
@@ -30,7 +31,8 @@ select ev.event_id as event_id, ev.close_stage as stage, ev.as_of as generated_a
        ra.rule_checks as rule_checks,
        toUInt8(ifNull(qa.failed, 0) = 0) as quality_coverage_ok,
        ifNull(qa.failed_metrics, CAST([] AS Array(String))) as quality_failed_metrics,
-       toUInt64(ifNull(qa.checks, 0)) as quality_checks
+       toUInt64(ifNull(qa.checks, 0)) as quality_checks,
+       ifNull(qa.coverage_detail, '') as quality_coverage_detail
 from ev
 left join metrics_agg as ma on ma.event_id = ev.event_id
 left join rules_agg as ra on ra.event_id = ev.event_id

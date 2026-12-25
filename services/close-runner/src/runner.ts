@@ -1,13 +1,14 @@
 // 마감 실행기 한 바퀴(docs/features/analytics.md §4.1~§4.3, OPS-240, F-04-6). CronJob이 10분마다 [가정] `run-once`로 부른다.
 // 할 일(단계 마감·매일 쌓기)을 오래된 예정부터 한 회차씩 처리한다:
-//   ⓪ 커버리지 대조: 그 회차의 Kafka 위치에 빈 구간이 있으면 아무것도 만들지 않고 보류한다(A-T17, coverage.ts). 다음 실행이 다시 본다
+//   ⓪ 커버리지 대조: 그 회차의 Kafka 위치에 다시 채울 수 있는 빈 구간이 있으면 아무것도 만들지 않고 보류한다(A-T17, coverage.ts). 다음 실행이 다시 본다.
+//      Kafka 보관 7일이 지나 채울 수 없는 구간만 남으면 마감하고, 빈 구간을 데이터 품질 실패로 적어 관련 지표의 판정을 보류한다(ADR-0576)
 //   ① 사실·차원 빌드(R2 뒤에는 온세일 사실을 R2 판에서, 오래된 날의 F15·F8과 사라진 기준 자료 차원은 앞 현재 판에서 옮긴다)
 //   ② 실시간 표 대비 대조(모든 단계)와 R3이면 정산 대조 → 어긋난 지표 코드를 이어 붙여 quality_failed로 넘긴다.
 //   ③ 지표·판정 빌드 ④ 그 빌드까지 성공하면 현재 판을 바꾼다. 품질 대조 실패는 판정 보류로 리포트에 싣고,
 //      판을 바꾸지 않는 것은 dbt 빌드·정산 대조 질의·가명정보 기록·판 바꾸기가 실패했을 때다(직전 판 리포트가 그대로, '마감 지연').
 // 실행마다 gold.close_run_log에 한 줄을 남긴다(정산 대조 질의가 던지면 남기지 못하고 그 바퀴가 끝난다).
 import { reconcileRun } from './accuracy.js';
-import { coverageGaps, heldReason } from './coverage.js';
+import { coverageFailure, coverageGaps, heldReason } from './coverage.js';
 import { ClickHouseError, type ClickHouse } from './clickhouse.js';
 import { type DbtExec, type DbtVars, factsArgs, metricsArgs, swapArgs } from './dbt.js';
 import { type EventRef, type EventState, kstDateKey, planTasks, type Stage, STAGES, type Task } from './schedule.js';
@@ -185,12 +186,15 @@ export async function runTask(deps: RunnerDeps, task: Task, carryRun: string | n
     return { task, runId, result, qualityFailed, detail };
   };
   const gaps = await coverageGaps(ch, task.eventId);
-  if (gaps.length > 0) return finish('FAILED', heldReason(gaps));
+  const fillable = gaps.filter((g) => !g.unfillable);
+  if (fillable.length > 0) return finish('FAILED', heldReason(fillable));
+  const lost = gaps.length > 0 ? coverageFailure(gaps) : null;
   const facts = await dbt(factsArgs(base), left());
   if (facts.code !== 0) return finish(facts.timedOut ? 'TIMEOUT' : 'FAILED', `사실·차원 빌드 실패: ${lastLine(facts.tail)}`);
   // 실시간 대비 대조(A-T8)는 모든 단계에서, 정산 대조는 R3에서만. 실패 코드는 정산 → 실시간 순으로 중복 없이 이어 붙인다(한쪽이 다른 쪽을 덮어쓰지 않는다)
   const notes: string[] = [];
   const failedCodes: string[] = [];
+  if (lost) notes.push(`채울 수 없는 빈 구간 ${lost.count}개(${lost.ranges})`);
   if (task.stage === 'R3') {
     const r = await reconcileRun(ch, task.eventId, runId);
     failedCodes.push(...r.failed);
@@ -199,9 +203,10 @@ export async function runTask(deps: RunnerDeps, task: Task, carryRun: string | n
   const rt = await realtimeRun(ch, task.eventId, runId);
   failedCodes.push(...rt.failed);
   notes.push(rt.detail);
-  qualityFailed = [...new Set(failedCodes)];
+  const external = [...new Set(failedCodes)];
+  qualityFailed = [...new Set([...(lost?.affects ?? []), ...external])];
   const reconciled = notes.join('; ');
-  const metrics = await dbt(metricsArgs({ ...base, quality_failed: qualityFailed }), left());
+  const metrics = await dbt(metricsArgs({ ...base, quality_failed: external, ...(lost ? { coverage_failed: lost } : {}) }), left());
   if (metrics.code !== 0) return finish(metrics.timedOut ? 'TIMEOUT' : 'FAILED', `지표·판정 빌드 실패: ${lastLine(metrics.tail)}`);
   // 가명정보 처리 기록은 단계 마감(STAGE)에서만 남긴다. 매일 쌓기(DAILY)는 같은 단계를 다시 만드는 일이라
   // 회차·단계·판이 같은 기록을 되풀이하지 않는다. 기록이 실패하면 판을 바꾸지 않고 다음 실행이 다시 시도한다.

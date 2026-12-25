@@ -35,6 +35,7 @@ export const EventReport = zod.object({
 })).optional(),
   "quality": zod.object({
   "coverageOk": zod.boolean().optional(),
+  "coverageDetail": zod.string().optional().describe('다시 채울 수 없어 빠진 채 마감한 구간(토픽·파티션·위치만, ADR-0576). 없으면 빠진 구간이 없다'),
   "realtimeDiffSeats": zod.int().optional(),
   "realtimeDiffSalesWon": zod.int().optional(),
   "realtimeDiffFunnelRatio": zod.number().optional(),

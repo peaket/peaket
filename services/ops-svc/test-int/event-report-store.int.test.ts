@@ -72,7 +72,7 @@ const MTR_EVENT_REPORT_DDL = `CREATE TABLE gold.mtr_event_report (
   event_id String, stage String, generated_at DateTime64(3),
   metrics Array(Tuple(String, String, Nullable(Float64), Nullable(Float64), Nullable(Float64), Nullable(UInt64), Nullable(Float64), Nullable(Float64), Nullable(Float64), UInt8)),
   rule_checks Array(Tuple(String, String, String, Nullable(String))),
-  quality_coverage_ok UInt8, quality_failed_metrics Array(String), quality_checks UInt64
+  quality_coverage_ok UInt8, quality_failed_metrics Array(String), quality_checks UInt64, quality_coverage_detail String DEFAULT ''
 ) ENGINE = MergeTree ORDER BY event_id`;
 
 async function runLog(eventId: string, stage: string, kind: string, result: string, finishedMs: number): Promise<void> {
@@ -85,7 +85,7 @@ async function setCurrent(eventId: string, stage: string, generatedMs: number): 
   await ch!.exec(`DELETE FROM gold.mtr_event_report WHERE event_id = '${eventId}'`).catch(() => ch!.exec(`ALTER TABLE gold.mtr_event_report DELETE WHERE event_id = '${eventId}' SETTINGS mutations_sync = 2`));
   const final = stage === 'R0' ? 0 : 1;
   await ch!.exec(
-    `INSERT INTO gold.mtr_event_report VALUES ('${eventId}', '${stage}', '${at(generatedMs)}',
+    `INSERT INTO gold.mtr_event_report (event_id, stage, generated_at, metrics, rule_checks, quality_coverage_ok, quality_failed_metrics, quality_checks) VALUES ('${eventId}', '${stage}', '${at(generatedMs)}',
       [('sold_seats', '', 2400, 2400, 3000, 2400, 2300, 2100, 2500, ${final}), ('first_hold_success_rate', '', 0.95, 950, 1000, 1000, NULL, NULL, NULL, ${final}),
        ('first_hold_success_rate', 'grade=VIP', 0.5, 50, 100, 100, NULL, NULL, NULL, ${final})],
       [('sold_out_minutes', 'TRIGGERED', '', NULL), ('admission_to_purchase_rate', 'DEFERRED', 'QUALITY_FAILED', NULL), ('first_hold_success_rate', 'NOT_TRIGGERED', '', NULL)],

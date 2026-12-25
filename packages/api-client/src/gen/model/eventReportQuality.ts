@@ -12,6 +12,8 @@
 
 export type EventReportQuality = {
   coverageOk?: boolean;
+  /** 다시 채울 수 없어 빠진 채 마감한 구간(토픽·파티션·위치만, ADR-0576). 없으면 빠진 구간이 없다 */
+  coverageDetail?: string;
   realtimeDiffSeats?: number;
   realtimeDiffSalesWon?: number;
   realtimeDiffFunnelRatio?: number;

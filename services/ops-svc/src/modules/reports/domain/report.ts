@@ -44,6 +44,8 @@ export interface ReportRuleCheck {
 
 export interface ReportQuality {
   readonly coverageOk: boolean;
+  /** 다시 채울 수 없어 빠진 채 마감한 구간(토픽·파티션·위치만, ADR-0576) */
+  readonly coverageDetail?: string;
 }
 
 /** 현재 판의 mtr_event_report에서 읽은 값. 없으면 ReportSource가 null을 준다 */
@@ -92,6 +94,7 @@ export interface ReportRuleCheckView {
 /** openapi EventReport.quality와 같은 모양 */
 export interface ReportQualityView {
   coverageOk?: boolean;
+  coverageDetail?: string;
   realtimeDiffSeats?: number;
   realtimeDiffSalesWon?: number;
   realtimeDiffFunnelRatio?: number;
@@ -228,7 +231,7 @@ export function eventReportOf(payload: ReportPayload): ReportView {
       final: payload.stage === 'R0' ? false : m.final === true,
     })),
     ruleChecks: payload.ruleChecks.map(ruleCheckOf),
-    quality: { coverageOk: payload.quality.coverageOk },
+    quality: { coverageOk: payload.quality.coverageOk, ...(payload.quality.coverageDetail ? { coverageDetail: payload.quality.coverageDetail } : {}) },
   };
 }
 
@@ -280,7 +283,7 @@ export function markdownOf(report: ReportView): string {
   lines.push('');
 
   lines.push('## 데이터 품질', '');
-  lines.push(`- 커버리지: ${report.quality?.coverageOk === true ? '통과' : '실패'}`);
+  lines.push(`- 커버리지: ${report.quality?.coverageOk === true ? '통과' : '실패'}${report.quality?.coverageDetail ? ` (${cell(report.quality.coverageDetail)})` : ''}`);
   lines.push('');
 
   if (report.decisionChecks && report.decisionChecks.length > 0) {

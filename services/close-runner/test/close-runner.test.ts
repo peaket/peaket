@@ -7,6 +7,7 @@ import { reconcile } from '../src/accuracy.js';
 import { ClickHouseError, type ClickHouse } from '../src/clickhouse.js';
 import { checkVars, type DbtExec, factsArgs, metricsArgs, swapArgs } from '../src/dbt.js';
 import { loadIntakeDir, REF_MAX_BYTES } from '../src/intake.js';
+import { SALES_METRICS, TELEMETRY_METRICS } from '../src/coverage.js';
 import { compareRealtime } from '../src/realtime-diff.js';
 import { runTask } from '../src/runner.js';
 import { nextBusinessDay10Kst, parseHolidayCalendar, planTasks, stageTimes } from '../src/schedule.js';
@@ -117,7 +118,7 @@ describe('한 회차 처리(analytics §4.1·§4.2)', () => {
     const { ch, inserts } = fakeCh((sql) => {
       asked.push(sql);
       if (sql.includes('GROUP BY topic, partition')) return [{ topic: 'trade.orders', partition: 3, first: '10', last: '40' }];
-      if (sql.includes('leadInFrame')) return Array.from({ length: 7 }, (_, i) => ({ a: String(11 + i * 3), b: String(12 + i * 3) }));
+      if (sql.includes('leadInFrame')) return Array.from({ length: 7 }, (_, i) => ({ a: String(11 + i * 3), b: String(12 + i * 3), unfillable: 0 }));
       return [];
     });
     const calls: string[][] = [];
@@ -130,6 +131,45 @@ describe('한 회차 처리(analytics §4.1·§4.2)', () => {
     expect(calls).toEqual([]);
     expect(JSON.parse(inserts.find((i) => i.table === 'gold.close_run_log')!.body)).toMatchObject({ result: 'FAILED', detail: out.detail });
     expect(asked.join('\n')).not.toContain('brz_setting_changed');
+  });
+
+  it('A-T17 원본 보관 7일이 지나 채울 수 없는 구간만 남으면 마감하고, 빠진 구간과 판정을 보류할 판매 지표를 지표 빌드·실행 기록에 넘긴다. 채울 수 있는 구간이 하나라도 있으면 보류한다', async () => {
+    const lost = { a: '11', b: '12', unfillable: 1 };
+    const run = async (gaps: readonly Record<string, unknown>[], topic = 'trade.orders') => {
+      const { ch, inserts } = fakeCh((sql) => {
+        if (sql.includes('GROUP BY topic, partition')) return [{ topic, partition: 3, first: '10', last: '40', seen: '1' }];
+        return sql.includes('leadInFrame') ? [...gaps] : [];
+      });
+      const calls: string[][] = [];
+      const dbt: DbtExec = async (args) => {
+        calls.push([...args]);
+        return { code: 0, tail: '', timedOut: false };
+      };
+      const out = await runTask({ ch, dbt, now: () => new Date('2026-07-06T01:05:00Z'), newRunId: () => R, holidays: new Set(), log: () => {} }, { ...task, stage: 'R1' }, null, null);
+      return { out, calls, log: JSON.parse(inserts.find((i) => i.table === 'gold.close_run_log')!.body) as { detail: string; quality_failed: string[] } };
+    };
+    const closed = await run([lost]);
+    expect(closed.out.result).toBe('DONE');
+    expect(closed.calls.map((c) => c[0])).toEqual(['build', 'build', 'run-operation']);
+    const vars = JSON.parse(closed.calls[1]!.at(-1)!) as { coverage_failed: { affects: string[]; count: number; ranges: string }; quality_failed: string[] };
+    expect(vars.coverage_failed).toEqual({ affects: [...SALES_METRICS], count: 1, ranges: 'trade.orders/3 11~12' });
+    expect(closed.log.detail).toContain('채울 수 없는 빈 구간 1개(trade.orders/3 11~12)');
+    expect(closed.log.quality_failed).toEqual(expect.arrayContaining(['sold_seats', 'sales_amount', 'sale_rate_60m']));
+
+    const telemetry = await run([lost], 'telemetry.queue');
+    const t = JSON.parse(telemetry.calls[1]!.at(-1)!) as { coverage_failed: { affects: string[] } };
+    expect(t.coverage_failed.affects).toEqual([...TELEMETRY_METRICS]);
+
+    const mixed = await run([{ a: '20', b: '20', unfillable: 0 }, lost]);
+    expect(mixed.out).toMatchObject({ result: 'FAILED', detail: '마감 보류: 적재에 빈 구간 1개(trade.orders/3 20~20). 다시 적재하면 다음 실행이 이어 간다' });
+    expect(mixed.calls).toEqual([]);
+  });
+
+  it('A-T17 [ASVS v5.0.0-1.2.5] 빠진 구간의 글과 지표 코드는 정해진 글자만 dbt에 넘긴다', () => {
+    const v = { event_id: E, run_id: R, stage: 'R1' as const };
+    const ok = { affects: ['sold_seats'], count: 1, ranges: 'trade.orders/3 11~12' };
+    expect(checkVars({ ...v, coverage_failed: ok }).coverage_failed).toEqual(ok);
+    for (const bad of [{ ...ok, ranges: "x' OR 1=1" }, { ...ok, ranges: '' }, { ...ok, affects: ["a'b"] }, { ...ok, count: 0 }]) expect(() => checkVars({ ...v, coverage_failed: bad })).toThrow();
   });
 
   it('A-T9 ③ R3는 사실 빌드 뒤 정산 대조를 하고 어긋난 지표 코드를 지표 빌드의 quality_failed로 넘긴 뒤 판을 바꾼다, R2 판이 있으면 온세일을 옮기고 앞 판에서 80일 앞의 날을 잇는다', async () => {

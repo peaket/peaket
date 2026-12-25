@@ -75,6 +75,27 @@ class CloseCoverage(stage.CloseRunner):
         self.assertEqual((code, run['result']), (0, 'DONE'), run)
         self.assertEqual(self.q(f"SELECT sold_seats FROM gold.fct_event_summary WHERE event_id = '{e}'"), [(3,)])
 
+    def test_1b_gap_past_retention_closes_with_failure(self):
+        """A-T17 뒤 위치가 실린 지 7일이 지나 채울 수 없는 구간이면 마감하고, 리포트에 빠진 구간을 실패로 적고 판매 지표 판정을 보류한다. 7일이 안 지났으면 계속 보류한다"""
+        e = self.event()
+        self.sale(e, OPEN + timedelta(minutes=5), 'o1', 'S-1', 'TOSS')
+        first = type(self).offset
+        type(self).offset += 3
+        self.sale(e, OPEN + timedelta(minutes=9), 'o3', 'S-3', 'TOSS')
+        age = lambda d: self.ch.command(f'ALTER TABLE bronze.brz_offset UPDATE loaded_at = now64(3) - INTERVAL {d} WHERE offset > {first} SETTINGS mutations_sync = 2')
+        age('167 HOUR')
+        self.assertEqual(self.close()[1]['result'], 'FAILED')
+        age('169 HOUR')
+        code, run = self.close()
+        self.assertEqual((code, run['result']), (0, 'DONE'), run)
+        lost = f't/0 {first + 1}~{first + 3}'
+        self.assertIn(lost, run['detail'])
+        rows = self.q(f"SELECT status, failed_count, detail, has(affects, 'sales_amount') FROM gold.mtr_data_quality WHERE event_id = '{e}' AND check_name = 'coverage'")
+        self.assertEqual(rows, [('FAIL', 1, f'채울 수 없는 빈 구간 1개: {lost}', 1)])
+        self.assertEqual(self.q(f"SELECT quality_coverage_ok, quality_coverage_detail FROM gold.mtr_event_report WHERE event_id = '{e}'"), [(0, f'채울 수 없는 빈 구간 1개: {lost}')])
+        # 판정을 보류할 지표 목록에 판매 지표가 있다
+        self.assertEqual(self.q(f"SELECT has(quality_failed_metrics, 'sale_rate_60m') FROM gold.mtr_event_report WHERE event_id = '{e}'"), [(1,)])
+
     def test_2_event_combo_is_reported(self):
         """[ASVS v5.0.0-2.2.3] 승인 없는 확정 주문, 주문 없는 판매 좌석, 확정 주문 없는 발권의 수가 리포트 데이터 품질에 남고 마감은 막지 않는다"""
         e = self.event()

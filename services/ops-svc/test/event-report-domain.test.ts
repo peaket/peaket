@@ -150,6 +150,14 @@ describe('F-04-21 A-T20 ① 리포트 도메인', () => {
     });
   });
 
+  test('A-T17 채울 수 없어 빠진 채 마감한 구간은 리포트 JSON과 Markdown에 커버리지 실패로 적힌다', () => {
+    const r = api();
+    const coverageDetail = '채울 수 없는 빈 구간 1개: trade.orders/3 11~12';
+    const view = r.eventReportOf(payload({ quality: { coverageOk: false, coverageDetail } }));
+    expect(view.quality).toEqual({ coverageOk: false, coverageDetail });
+    expect(r.markdownOf(view)).toContain(`- 커버리지: 실패 (${coverageDetail})`);
+  });
+
   test('A-T20 ① 마감 실행의 최신 결과와 스냅샷 유무로 DONE·DELAYED·PENDING을 가른다', () => {
     const r = api();
     const done = r.eventReportOf(payload({ stage: 'R0' }));

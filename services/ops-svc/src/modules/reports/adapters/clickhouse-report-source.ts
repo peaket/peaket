@@ -35,7 +35,7 @@ FORMAT JSON`,
        arrayMap(m -> (tupleElement(m, 1), tupleElement(m, 3), tupleElement(m, 4), tupleElement(m, 5), tupleElement(m, 6),
                       tupleElement(m, 7), tupleElement(m, 8), tupleElement(m, 9), tupleElement(m, 10)),
                 arrayFilter(m -> tupleElement(m, 2) = '', metrics)) AS metrics,
-       rule_checks, quality_coverage_ok
+       rule_checks, quality_coverage_ok, quality_coverage_detail
 FROM gold.mtr_event_report
 WHERE event_id = {event_id:String}
 LIMIT 1
@@ -148,7 +148,7 @@ export class ClickHouseReportSource implements GeneratingReportSource {
       generatedAtMs,
       metrics: metricsOf(row.metrics),
       ruleChecks: ruleChecksOf(row.rule_checks),
-      quality: { coverageOk: num(row.quality_coverage_ok) === 1 },
+      quality: { coverageOk: num(row.quality_coverage_ok) === 1, ...(text(row.quality_coverage_detail) ? { coverageDetail: text(row.quality_coverage_detail) } : {}) },
     };
   }
 
