@@ -1,5 +1,6 @@
 // LCH-180·LCH-185 약관·처리방침 본문 검사(docs/security/data-classification.md, POL-027, POL-046).
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { POLICY_DOCS, getPolicyDoc } from './model.ts';
 
@@ -203,7 +204,7 @@ test('LCH-180 LG-07 처리방침 표는 소명 3년·후기·신고 1년·알림
   assert.match(keep('예매 제한'), /3년/);
   assert.match(keep('관람 후기'), /탈퇴할 때까지.*3년/);
   assert.match(keep('후기 신고'), /처리가 끝난 뒤 1년/);
-  assert.match(keep('서비스 알림'), /알림함 1년.*90일/);
+  assert.match(keep('서비스 알림'), /알림함 1년.*90일.*121일/);
   assert.doesNotMatch(text(doc('privacy')), /표시·광고 기록/);
 });
 
@@ -211,4 +212,40 @@ test('LCH-185 LG-08 후기 기준은 통보 때 같은 글쓴이의 다른 후�
   const s = JSON.stringify(doc('community').sections.find((x) => x.id === 'cp-5'));
   for (const phrase of ['같은 글쓴이의 후기', '자동으로 함께 가립니다', '다시 보이게', '통보가 철회되면', '게시물 조치 이의']) assert.ok(s.includes(phrase), phrase);
   assert.ok(!s.includes('때에만'));
+});
+
+// 처리방침의 쿠키 보관 기간이 쿠키를 주는 코드와 어긋나면 실패한다. 새 팬 쿠키를 더하면 이 표와 처리방침에 함께 더한다
+test('LCH-180 LG-09 쿠키 표의 이름과 보관 기간은 쿠키를 주는 코드의 값과 같다', () => {
+  const src = (path) => readFileSync(new URL(`../../../../../${path}`, import.meta.url), 'utf8');
+  const cookies = src('apps/web/src/features/social-login/server/cookies.ts');
+  const locale = src('apps/web/src/shared/i18n/locale-cookie.ts');
+  const session = src('services/identity-svc/src/modules/session/domain/session.ts');
+  const entry = src('services/queue-svc/edge/entry-viewer-request.js');
+  const visit = src('services/queue-svc/edge/preverify-viewer-response.js');
+  /** 코드의 곱셈식(10 * 60_000)이나 수를 초로 읽는다 */
+  const seconds = (text, re, unit) => {
+    const found = re.exec(text)?.[1];
+    assert.ok(found, String(re));
+    return found.split('*').reduce((n, x) => n * Number(x.trim().replaceAll('_', '')), 1) / unit;
+  };
+  const ms = (name) => seconds(cookies, new RegExp(`${name} = ([\\d_ *]+);`), 1000);
+  const DAY = 86_400;
+  const sessionText = (idle, max) => `마지막 이용 뒤 ${idle / DAY}일, 로그인 뒤 길어도 ${max / DAY}일`;
+  const login = sessionText(seconds(session, /SESSION_IDLE_MS = ([\d_ *]+);/, 1000), seconds(session, /SESSION_ABSOLUTE_MS = ([\d_ *]+);/, 1000));
+  const minutes = (s) => `${s / 60}분`;
+  const expected = {
+    '__Host-peaket_fv': `${seconds(visit, /Max-Age=(\d+)/, 1) / DAY / 365}년`,
+    '__Host-peaket_oidc': minutes(ms('PROGRESS_TTL_MS')),
+    '__Secure-peaket_at': `${login}(담긴 토큰은 ${minutes(seconds(session, /ACCESS_TOKEN_TTL_MS = ([\d_ *]+);/, 1000))})`,
+    '__Secure-peaket_rt': login,
+    '__Host-peaket_arr': minutes(seconds(entry, /Max-Age=(\d+)/, 1)),
+    '__Host-peaket_link': minutes(ms('LINK_TTL_MS')),
+    '__Host-peaket_locale': `${seconds(locale, /LOCALE_COOKIE_MAX_AGE = ([\d_ *]+);/, 1) / DAY}일`,
+    '__Host-peaket_reauth': minutes(ms('REAUTH_RESULT_TTL_MS')),
+  };
+  const table = doc('privacy').sections.find((x) => x.id === 'pp-6').blocks.find((b) => b.kind === 'table');
+  assert.deepEqual(Object.fromEntries(table.rows.map((r) => [r[0], r[2]])), expected);
+  // 코드가 주는 팬 쿠키가 표에 모두 있다(현장 스태프 쿠키는 팬 처리방침의 대상이 아니다)
+  const names = [cookies, locale, entry, visit].flatMap((x) => [...x.matchAll(/'(__(?:Host|Secure)-peaket_[a-z_]+)'/g)].map((m) => m[1]));
+  assert.deepEqual([...new Set(names)].filter((n) => !n.includes('_staff_')).sort(), Object.keys(expected).sort());
 });
