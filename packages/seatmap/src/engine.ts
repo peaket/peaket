@@ -10,7 +10,7 @@ import { BitmapCache, scaleBucket } from './bitmaps';
 import { buildGrids, cameraFit, hitAtScreen, type Camera, type SectionGrid } from './grid';
 import { FLAG, decodeLayout, sectionOf, seatIdOf, type DecodedLayout, type SeatMapColumnsFile } from './layout';
 import { overviewPalette, pointInPolygon, sectionTierMask, sectionTiers } from './overview';
-import { drawSeat, seatState, seatStyle, type ColorMode, type Ctx2D } from './paint';
+import { drawSeat, eraseSeat, seatState, seatStyle, type ColorMode, type Ctx2D } from './paint';
 import { applyDelta, applySnapshot, decodeSnapshot, STATE, type DeltaDecision, type Frame, type SectionVersions, type Snapshot } from './wire';
 
 /** 좌석 한 칸(피치) cm. 좌석은 이 칸 안에 지름 SEAT_DIAMETER_CM인 원으로 그린다 */
@@ -51,7 +51,8 @@ type ImageCtx = Ctx2D & { drawImage(image: unknown, x: number, y: number, w: num
 
 /** 구역 비트맵을 만드는 쪽(Worker는 OffscreenCanvas, 메인 스레드는 OffscreenCanvas나 canvas 요소, 시험은 가짜) */
 export interface BitmapFactory {
-  create(w: number, h: number): { ctx: Ctx2D; finish(): { image: unknown; close?: () => void } };
+  /** finish의 live가 참이면 image가 ctx의 캔버스 그대로라, 바뀐 좌석만 그 위에 덧칠할 수 있다 */
+  create(w: number, h: number): { ctx: Ctx2D; finish(): { image: unknown; close?: () => void; live?: boolean } };
 }
 
 export interface EngineOptions {
@@ -139,11 +140,14 @@ export class SeatMapEngine {
     if (v) this.place(this.cam.scale, v.x + v.w / 2, v.y + v.h / 2, width / 2, height / 2);
   }
 
-  /** 델타 묶음을 반영하고, 바뀐 구역의 비트맵을 버린다(§4.4 적용 순서는 wire.applyDelta) */
+  /** 델타 묶음을 반영하고, 비트맵에는 바뀐 좌석만 다시 그리게 한다(§4.4 적용 순서는 wire.applyDelta) */
   applyDelta(frame: Extract<Frame, { type: 'delta' }>): DeltaDecision {
     const d = applyDelta(this.state, this.versions, frame, this.L.sectionStart, this.L.sectionEnd);
-    if (d.kind === 'apply') for (const s of d.sections) this.cache.invalidate(s);
-    else this.cache.clear();
+    if (d.kind === 'apply') {
+      for (const s of frame.sections) {
+        if (d.sections.includes(s.sectionIndex)) this.cache.touch(s.sectionIndex, Array.from(s.offsets, (o) => this.L.sectionStart[s.sectionIndex]! + o));
+      }
+    } else this.cache.clear();
     return d;
   }
 
@@ -362,7 +366,7 @@ export class SeatMapEngine {
     const k = this.seatIndexOf(seatId);
     if (k < 0) return;
     this.released.set(k, untilMs);
-    this.cache.invalidate(sectionOf(this.L, k).section);
+    this.cache.touch(sectionOf(this.L, k).section, [k]);
   }
 
   isRecentlyReleased(k: number, nowMs: number): boolean {
@@ -376,7 +380,7 @@ export class SeatMapEngine {
     for (const [k, until] of this.released) {
       if (until <= nowMs) {
         this.released.delete(k);
-        this.cache.invalidate(sectionOf(this.L, k).section);
+        this.cache.touch(sectionOf(this.L, k).section, [k]);
       } else if (next === undefined || until < next) next = until;
     }
     return next;
@@ -388,7 +392,7 @@ export class SeatMapEngine {
     if (k < 0) return;
     if (on && this.state[k] === STATE.UNAVAILABLE) {
       this.state[k] = STATE.HELD;
-      this.cache.invalidate(sectionOf(this.L, k).section);
+      this.cache.touch(sectionOf(this.L, k).section, [k]);
     }
     if (this.isMine(k) !== on) this.toggleMine(k);
   }
@@ -399,7 +403,7 @@ export class SeatMapEngine {
 
   toggleMine(k: number): void {
     this.mine[k >> 3]! ^= 1 << (k & 7);
-    this.cache.invalidate(sectionOf(this.L, k).section);
+    this.cache.touch(sectionOf(this.L, k).section, [k]);
   }
 
   /** 지금 배율에서 좌석 원의 지름(CSS px) */
@@ -701,11 +705,18 @@ export class SeatMapEngine {
       const made = this.o.bitmaps!.create(w, h);
       made.ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
       const size = SEAT_DIAMETER_CM * scale;
-      for (let k = L.sectionStart[s]!; k <= L.sectionEnd[s]!; k++) {
-        this.paintSeat(made.ctx, k, (L.x[k]! - b[0]! + pad) * scale, (L.y[k]! - b[1]! + pad) * scale, size, theme);
-      }
+      const at = (k: number): [number, number] => [(L.x[k]! - b[0]! + pad) * scale, (L.y[k]! - b[1]! + pad) * scale];
+      for (let k = L.sectionStart[s]!; k <= L.sectionEnd[s]!; k++) this.paintSeat(made.ctx, k, ...at(k), size, theme);
       const fin = made.finish();
-      bmp = { image: fin.image, close: fin.close, scale, bytes: w * h * 4 };
+      // 좌석 하나가 바뀔 때마다 구역 2,000석을 다시 그리면 변경분이 그리기보다 빨리 와 밀린다(2026-12-25, S-T21)
+      const repaint = (seats: Iterable<number>): void => {
+        for (const k of seats) {
+          const [x, y] = at(k);
+          eraseSeat(made.ctx, x, y, size);
+          this.paintSeat(made.ctx, k, x, y, size, theme);
+        }
+      };
+      bmp = { image: fin.image, close: fin.close, scale, bytes: w * h * 4, ...(fin.live ? { repaint } : {}) };
       this.cache.set(s, bucket, bmp);
     }
     const k = cam.scale / bmp.scale;

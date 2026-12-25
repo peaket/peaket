@@ -46,7 +46,7 @@ function elementBitmaps(): BitmapFactory | undefined {
       const c = document.createElement('canvas');
       c.width = w;
       c.height = h;
-      return { ctx: c.getContext('2d') as unknown as Ctx2D, finish: () => ({ image: c }) };
+      return { ctx: c.getContext('2d') as unknown as Ctx2D, finish: () => ({ image: c, live: true }) };
     },
   };
 }

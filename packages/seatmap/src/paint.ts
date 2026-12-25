@@ -13,6 +13,7 @@ export interface Ctx2D {
   fillStyle: string | CanvasGradient | CanvasPattern;
   strokeStyle: string | CanvasGradient | CanvasPattern;
   lineWidth: number;
+  globalCompositeOperation?: string;
   font: string;
   setTransform(a: number, b: number, c: number, d: number, e: number, f: number): void;
   fillRect(x: number, y: number, w: number, h: number): void;
@@ -105,6 +106,14 @@ function strongBorder(base: string, surface: string, fill: string, ink: string):
  * 안쪽 배경은 그 상태 색을 바탕색에 아주 옅게 섞은 색, 무늬는 테두리와 같은 진한 색이다.
  */
 export function seatStyle(s: SeatState, mode: ColorMode): SeatStyle {
+  // 색은 상태와 모드로만 정해진다. 그리기는 좌석마다(한 구역 2,000석) 부르므로 대비를 매번 다시 재면 변경분 반영이 0.6~1.3초로 밀렸다(2026-12-25, S-T21)
+  return (STYLES[mode][s] ??= makeSeatStyle(s, mode));
+}
+
+/** 한 번 고른 색을 상태·모드마다 쥔다 */
+const STYLES: Record<ColorMode, Partial<Record<SeatState, SeatStyle>>> = { light: {}, dark: {} };
+
+function makeSeatStyle(s: SeatState, mode: ColorMode): SeatStyle {
   const palette = seatColor[mode];
   const c = color[mode];
   const base = s === 'recently-released' ? palette.available : palette[s];
@@ -123,6 +132,17 @@ function wheelchairMark(ctx: Ctx2D, ink: string, sx: number, sy: number, q: numb
   ctx.moveTo(sx - q / 3, sy - q);
   ctx.lineTo(sx - q / 3, sy);
   ctx.stroke();
+}
+
+/** 투명한 구역 비트맵에서 좌석 하나를 지운다. 가장자리 반투명 화소가 덧칠할 때마다 진해지지 않게 반 화소 넓게 지운다 */
+export function eraseSeat(ctx: Ctx2D, sx: number, sy: number, size: number): void {
+  ctx.globalCompositeOperation = 'destination-out';
+  ctx.fillStyle = '#000000';
+  ctx.beginPath();
+  ctx.arc(sx, sy, size / 2 + 0.5, 0, Math.PI * 2);
+  ctx.closePath();
+  ctx.fill();
+  ctx.globalCompositeOperation = 'source-over';
 }
 
 /**

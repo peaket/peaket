@@ -827,8 +827,12 @@ export const offscreenBitmaps: BitmapFactory = {
     return {
       ctx,
       finish: () => {
-        const image = oc.transferToImageBitmap();
-        return { image, close: () => image.close() };
+        // 캔버스를 그대로 쥐어 바뀐 좌석만 덧칠한다. 버릴 때는 크기를 0으로 줄여 메모리를 바로 돌려준다
+        const close = () => {
+          oc.width = 0;
+          oc.height = 0;
+        };
+        return { image: oc, close, live: true };
       },
     };
   },

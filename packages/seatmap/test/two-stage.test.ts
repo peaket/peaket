@@ -1,7 +1,7 @@
 // 두 단계 그리기·미니맵·[전체 보기]·구역 비트맵 캐시 시험(CMP-021, docs/design/d5 좌석맵 상태 표, docs/frontend.md §5.2, BUILD_ORDER HOT-120)
 import { describe, expect, it, vi } from 'vitest';
 import { color } from '@peaket/ds/tokens';
-import { BitmapCache, cameraFit, DIRECT_DRAW_MIN_PX, FromWorker, MAX_SEAT_PX, SeatMapEngine, seatStyle, scaleBucket, sectionStatus, decodeLayout, STATE } from '../src/index';
+import { BitmapCache, cameraFit, DIRECT_DRAW_MIN_PX, FromWorker, MAX_SEAT_PX, SeatMapEngine, seatStyle, scaleBucket, sectionStatus, decodeLayout, decodeSnapshot, STATE } from '../src/index';
 import { overviewPalette } from '../src/overview';
 import { createHandler } from '../src/worker';
 import { encodeSnapshot, fakeCtx, makeLayout } from './fixtures';
@@ -109,6 +109,49 @@ describe('좌석 단계의 그리기', () => {
     e.draw();
     expect(created.length).toBe(made + 1);
     expect(e.cache.bytes).toBeLessThanOrEqual(e.cache.maxBytes);
+  });
+
+  it('[FE-T11] S-T21 덧칠할 수 있는 구역 비트맵은 바뀐 좌석만 다시 그리고 새로 만들지 않으며, 구역 스냅샷이 오면 통째로 다시 만든다', () => {
+    const made: Array<ReturnType<typeof fakeCtx>> = [];
+    const ctx = fakeCtx();
+    const bitmaps = {
+      create: () => {
+        const c = fakeCtx();
+        made.push(c);
+        return { ctx: c, finish: () => ({ image: c, live: true }) };
+      },
+    };
+    const e = new SeatMapEngine({ ctx, width: W, height: H, dpr: 1, theme: 'light', bitmaps });
+    e.load(makeLayout(), encodeSnapshot({ layoutVersion: 3, seatEpoch: 1, sections: [[0, 1], [1, 1], [2, 1], [3, 1]], occupied: Array(800).fill(false) }));
+    e.focusSection(2);
+    e.draw();
+    const count = made.length;
+    const bitmap = made.find((c) => ctx.calls.some(([n, image]) => n === 'drawImage' && image === c))!;
+    expect(bitmap).toBeDefined();
+    for (const c of made) c.calls.length = 0;
+
+    // 좌석 둘이 바뀌고 하나는 두 번 바뀌었다. 그릴 때 두 좌석만, 마지막 상태로 한 번씩 칠한다
+    const seat = (k: number, state: number, version: number) =>
+      e.applyDelta({ type: 'delta', serverTimeMs: 0, maxWaitMs: 0, seatEpoch: 1, sections: [{ sectionIndex: 2, sectionVersion: version, offsets: Uint16Array.of(k), states: Uint8Array.of(state) }] });
+    expect(seat(3, 1, 2).kind).toBe('apply');
+    seat(7, 1, 3);
+    seat(3, 2, 4);
+    expect(made.flatMap((c) => c.calls)).toEqual([]);
+    e.draw();
+    expect(made.length, '새로 만들지 않는다').toBe(count);
+    const fills = made.flatMap((c) => c.calls).filter(([n]) => n === 'fill').map(([, c]) => c);
+    const erased = '#000000';
+    expect(fills.filter((c) => c === erased)).toHaveLength(2);
+    expect(fills.filter((c) => c === seatStyle('sold', 'light').fill)).toHaveLength(1);
+    expect(fills.filter((c) => c === seatStyle('held-by-others', 'light').fill)).toHaveLength(1);
+    // 다시 그려도 더 칠하지 않는다
+    for (const c of made) c.calls.length = 0;
+    e.draw();
+    expect(made.flatMap((c) => c.calls)).toEqual([]);
+
+    e.applySectionSnapshot(decodeSnapshot(encodeSnapshot({ flags: 1, layoutVersion: 3, seatEpoch: 1, sections: [[2, 9]], occupied: Array(200).fill(true) })));
+    e.draw();
+    expect(made.length).toBeGreaterThan(count);
   });
 
   it('좌석이 바로 그리기 기준(24px) 이상인 배율에서는 비트맵 없이 보이는 좌석만 바로 그리고, 미니맵에 지금 보는 범위를 그린다', () => {
