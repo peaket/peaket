@@ -107,8 +107,22 @@ spec:
               kubernetes.io/metadata.name: purchase
           podSelector:
             matchLabels:
+              app.kubernetes.io/name: payment-svc
+              app.kubernetes.io/component: outbox-relay
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: purchase
+          podSelector:
+            matchLabels:
               app.kubernetes.io/name: purchase-svc
               app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: purchase
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: purchase-svc
+              app.kubernetes.io/component: outbox-relay
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: ticket
@@ -474,6 +488,13 @@ spec:
               app.kubernetes.io/component: service
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: core
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: core-svc
+              app.kubernetes.io/component: outbox-relay
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: envoy-gateway-system
           podSelector:
             matchLabels:
@@ -500,6 +521,13 @@ spec:
             matchLabels:
               app.kubernetes.io/name: purchase-svc
               app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: purchase
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: purchase-svc
+              app.kubernetes.io/component: outbox-relay
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: queue
@@ -611,6 +639,13 @@ spec:
             matchLabels:
               app.kubernetes.io/name: purchase-svc
               app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: purchase
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: purchase-svc
+              app.kubernetes.io/component: outbox-relay
       ports:
         - protocol: TCP
           port: 8080
@@ -637,6 +672,13 @@ spec:
               kubernetes.io/metadata.name: core
           podSelector:
             matchLabels:
+              app.kubernetes.io/name: core-svc
+              app.kubernetes.io/component: outbox-relay
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: core
+          podSelector:
+            matchLabels:
               app.kubernetes.io/name: ops-svc
               app.kubernetes.io/component: service
         - namespaceSelector:
@@ -646,6 +688,13 @@ spec:
             matchLabels:
               app.kubernetes.io/name: purchase-svc
               app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: purchase
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: purchase-svc
+              app.kubernetes.io/component: outbox-relay
       ports:
         - protocol: TCP
           port: 50051
@@ -690,6 +739,13 @@ spec:
               app.kubernetes.io/component: service
         - namespaceSelector:
             matchLabels:
+              kubernetes.io/metadata.name: core
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: core-svc
+              app.kubernetes.io/component: outbox-relay
+        - namespaceSelector:
+            matchLabels:
               kubernetes.io/metadata.name: envoy-gateway-system
           podSelector:
             matchLabels:
@@ -729,7 +785,7 @@ spec:
           podSelector:
             matchLabels:
               app.kubernetes.io/name: core-svc
-              app.kubernetes.io/component: service
+              app.kubernetes.io/component: outbox-relay
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: core
@@ -1171,6 +1227,13 @@ spec:
             matchLabels:
               app.kubernetes.io/name: purchase-svc
               app.kubernetes.io/component: service
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: purchase
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: purchase-svc
+              app.kubernetes.io/component: outbox-relay
       ports:
         - protocol: TCP
           port: 50052
@@ -1255,6 +1318,13 @@ spec:
     - Ingress
   ingress:
     - from:
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: core
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: core-svc
+              app.kubernetes.io/component: service
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: envoy-gateway-system

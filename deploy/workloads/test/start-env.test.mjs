@@ -99,6 +99,23 @@ test('D25-6 릴레이가 있는 서비스는 배포 값에서 켜져 있거나 �
   }
 });
 
+test('ADR-0560 릴레이 여섯은 자기 Kafka 역할로 붙고, DB 주소는 Secret 이름으로만 받으며, 스키마 번호가 필요한 릴레이는 그 파일을 붙인다', () => {
+  for (const svc of SERVICES.filter((s) => existsSync(join(REPO, 'services', s, 'src', 'relay.ts')))) {
+    const { outboxRelay: r, schemaIds } = valuesOf(svc);
+    assert.equal(r.enabled, true, svc);
+    assert.deepEqual(r.command?.slice(-1), ['dist/relay.js'], svc);
+    assert.equal(r.secretEnvFrom, `${svc}-relay-secrets`);
+    assert.equal(r.env.PEAKET_KAFKA_AUTH, 'msk-iam', svc);
+    assert.equal(r.env.PEAKET_KAFKA_MSK_ROLE_ARN, `arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-${svc}-outbox-relay`, `${svc}: 서비스 역할이면 Outbox 주제에 쓰지 못한다`);
+    assert.deepEqual(Object.keys(r.env).filter((k) => /DATABASE_URL|TOKEN$|SECRET/.test(k)), [], svc);
+    const needsSchema = ['relay.ts', 'relay-app.ts'].some((f) => existsSync(join(REPO, 'services', svc, 'src', f)) && /readSchemaIdsFile|EventCodecFromEnv/.test(code(join(REPO, 'services', svc, 'src', f))));
+    assert.equal(schemaIds?.enabled === true, needsSchema, `${svc}: 스키마 번호 파일`);
+    // 두 자리에 겹친 이름은 어느 값이 이기는지 헷갈린다
+    const top = Object.keys(valuesOf(svc).env ?? {});
+    assert.deepEqual(top.filter((k) => k in r.env || k in (valuesOf(svc).service?.env ?? {})), [], `${svc}: 최상위 env와 겹친 이름`);
+  }
+});
+
 test('D25-6 모든 서비스가 받는 공통 비밀은 플랫폼 원본이 요구하는 이름이다', () => {
   const all = sources(join(REPO, 'packages', 'platform', 'src')).map(code).join('\n');
   assert.deepEqual(Object.keys(LIST.common), ['PEAKET_INTERNAL_GRPC_TOKEN', 'PEAKET_LOG_PSEUDONYM_KEY']);

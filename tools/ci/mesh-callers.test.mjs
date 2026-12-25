@@ -40,7 +40,7 @@ export function targetsIn(text) {
 }
 
 /** 릴레이·정비 파드는 서비스와 다른 서비스 계정(<서비스>-outbox-relay)으로 돈다(deploy/charts/peaket-service/templates/outbox-relay.yaml) */
-const RELAY_FILES = /\/src\/(?:relay|relay-app|relay-[a-z-]+|maintenance-tasks)\.ts$/;
+const RELAY_FILES = /\/src\/(?:relay|relay-app|relay-[a-z-]+|maintenance-tasks|modules\/kopis\/adapters\/grpc-reconciled-ledger)\.ts$/;
 
 function usage() {
   const pairs = new Map();
@@ -69,21 +69,8 @@ function allowed(allow = ALLOW) {
   return out;
 }
 
-/** 아직 열지 않은 쌍과 까닭. 열거나 부르는 코드를 없애면 여기서 지운다(남아 있으면 실패한다) */
-const RELAY = '릴레이 파드는 서비스 계정이 따로인데 허용 표에 없다. 소유자가 열기로 한 넷 밖이라 결정을 기다린다(FIX-prod-start-2026-12-25)';
-const KNOWN_CLOSED = {
-  'core-svc -> web rest': '홈 캐시 무효화. 여는 결정을 기다린다(deploy/workloads/start-env.yaml PEAKET_WEB_INTERNAL_URL)',
-  'core-svc-outbox-relay -> ops-svc rest': RELAY,
-  'core-svc-outbox-relay -> payment-svc grpc': RELAY,
-  'core-svc-outbox-relay -> purchase-svc grpc': RELAY,
-  'core-svc-outbox-relay -> purchase-svc rest': RELAY,
-  'payment-svc-outbox-relay -> core-svc rest': RELAY,
-  'purchase-svc-outbox-relay -> core-svc rest': RELAY,
-  'purchase-svc-outbox-relay -> ops-svc rest': RELAY,
-  'purchase-svc-outbox-relay -> payment-svc grpc': RELAY,
-  'purchase-svc-outbox-relay -> payment-svc rest': RELAY,
-  'purchase-svc-outbox-relay -> ticket-svc grpc': RELAY,
-};
+/** 아직 열지 않은 쌍과 까닭. 새로 부르는 코드가 생기면 표를 열거나 여기에 까닭을 적는다(연 뒤에도 남아 있으면 실패한다) */
+const KNOWN_CLOSED = {};
 
 const PAIRS = usage();
 const missingOf = (pairs, allow) => [...pairs.keys()].filter((p) => !allow.has(p)).sort();
@@ -93,6 +80,32 @@ test('D-T36 D25-7 [ASVS v5.0.0-13.1.1] 서비스 코드가 부르는 안쪽 서�
   assert.ok(pairs.size >= 40, `뽑은 쌍 ${pairs.size}개`);
   assert.deepEqual(missingOf(pairs, allowed()), Object.keys(KNOWN_CLOSED).sort(), '운영에서 막힐 호출이다. port-allow.yaml에 더하거나 KNOWN_CLOSED에 까닭을 적는다');
   for (const [p, why] of Object.entries(KNOWN_CLOSED)) assert.ok(why.length >= 10, `${p}: 까닭이 없다`);
+});
+
+test('D-T36 ADR-0560 공연예술통합전산망 원장 읽기는 릴레이만 조립한다(서비스 파드의 호출로 세지 않는 근거)', () => {
+  assert.match(code('services/core-svc/src/relay.ts'), /assembleKopisWiring\(/);
+  const users = walk('services/core-svc/src').filter((f) => /(?<!function )assembleKopisWiring\(/.test(code(f)));
+  assert.deepEqual(users, ['services/core-svc/src/relay.ts']);
+});
+
+/** ADR-0560이 릴레이에 연 쌍. 하나씩 빼면 막힌 호출로 알려야 한다 */
+test('D-T36 ADR-0560 릴레이가 부르는 열 쌍과 core-svc → web은 열려 있고, 안쪽 서비스를 부르지 않는 릴레이는 표에 없다', () => {
+  const relayPairs = [...PAIRS.keys()].filter((p) => p.includes('-outbox-relay ->')).sort();
+  assert.deepEqual(relayPairs, [
+    'core-svc-outbox-relay -> ops-svc rest',
+    'core-svc-outbox-relay -> payment-svc grpc',
+    'core-svc-outbox-relay -> purchase-svc grpc',
+    'core-svc-outbox-relay -> purchase-svc rest',
+    'payment-svc-outbox-relay -> core-svc rest',
+    'purchase-svc-outbox-relay -> core-svc rest',
+    'purchase-svc-outbox-relay -> ops-svc rest',
+    'purchase-svc-outbox-relay -> payment-svc grpc',
+    'purchase-svc-outbox-relay -> payment-svc rest',
+    'purchase-svc-outbox-relay -> ticket-svc grpc',
+  ]);
+  // 거꾸로도 본다: 코드가 부르지 않는 릴레이 쌍은 표에도 없다
+  assert.deepEqual([...allowed()].filter((p) => p.includes('-outbox-relay ->')).sort(), relayPairs);
+  assert.ok(PAIRS.has('core-svc -> web rest') && allowed().has('core-svc -> web rest'));
 });
 
 /** D25-7이 연 네 쌍: [부르는 쪽, 받는 쪽, 메서드, 경로] */

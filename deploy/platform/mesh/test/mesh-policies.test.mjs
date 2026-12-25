@@ -137,9 +137,21 @@ const INTERNAL_HTTP = [
   ['ticket-svc', 'identity-svc'],
   ['identity-svc', 'purchase-svc'],
   ['queue-svc', 'ops-svc'],
+  // ADR-0560(소유자 결정 2026-12-25 나5): 배너·공지를 고친 뒤 소비자 웹의 홈 캐시 비우기
+  ['core-svc', 'web'],
 ];
+/** 릴레이 파드가 REST 포트를 부르는 쌍(ADR-0560). 코드가 부르는 곳은 tools/ci/mesh-callers.test.mjs가 원본에서 뽑아 견준다 */
+const RELAY_HTTP = [
+  ['core-svc-outbox-relay', 'ops-svc'],
+  ['core-svc-outbox-relay', 'purchase-svc'],
+  ['payment-svc-outbox-relay', 'core-svc'],
+  ['purchase-svc-outbox-relay', 'core-svc'],
+  ['purchase-svc-outbox-relay', 'ops-svc'],
+  ['purchase-svc-outbox-relay', 'payment-svc'],
+];
+const RELAY_CALLERS = ['core-svc-outbox-relay', 'payment-svc-outbox-relay', 'purchase-svc-outbox-relay'];
 /** ADR-0285 결정 9 표(20쌍) 밖에서 REST 포트를 부르는 Job 신원(F-01-11-close, port-allow.yaml:188 ops-svc rest.callers).
- * 표와 섞지 않아 INTERNAL_HTTP.length === 24 단언(MS-19)을 지킨다. */
+ * 표와 섞지 않아 INTERNAL_HTTP.length === 25 단언(MS-19)을 지킨다. */
 const REST_JOB_CALLERS = { 'ops-svc': ['alert-hygiene-report', 'close-runner'] };
 /**
  * 업무 gRPC 부르는 쪽(받는 워크로드 → proto 서비스 → 부르는 쪽, 메서드마다 다르면 { 메서드: 부르는 쪽 }).
@@ -198,17 +210,18 @@ const GRPC = {
   'payment-svc': {
     // 수사기관 자료 추출 원천: ops-svc만(F-03-8, 계획 docs/review/plans/F-03-8-canon.md §4.2, authority_data.proto 머리 주석·docs/api/proto/README.md §3)
     'peaket.payment.v1.AuthorityDataService': ['ops-svc'],
-    'peaket.payment.v1.CompensationTransferService': { RequestCompensationTransfer: ['purchase-svc'], GetCompensationTransfer: [] },
+    'peaket.payment.v1.CompensationTransferService': { RequestCompensationTransfer: ['purchase-svc'], GetCompensationTransfer: ['purchase-svc-outbox-relay'] },
     // 파트너 홈 할 일 카드의 정산 이의 기한: core-svc만(payment/v1/partner_todo.proto 머리 주석, ADR-0506 결정 1, F-07-12-todo)
     'peaket.payment.v1.PartnerTodoQueryService': ['core-svc'],
     'peaket.payment.v1.PaymentService': {
       PrepareCheckout: ['purchase-svc', 'core-svc'],
-      ConfirmPayment: ['purchase-svc', 'core-svc'],
-      BatchGetPayments: ['purchase-svc'],
-      GetPayment: ['purchase-svc'],
-      // 공연예술통합전산망 1일 전송의 대사 완료 원장: core-svc만(F-07-16 G-1, ADR-0434 결정 1·8)
-      GetReconciledLedgerDay: ['core-svc'],
-      CancelPayment: ['purchase-svc', 'core-svc'],
+      ConfirmPayment: ['purchase-svc', 'core-svc', 'core-svc-outbox-relay'],
+      // core-svc 릴레이는 굿즈 결제 결과를 당겨 본다(ADR-0560)
+      BatchGetPayments: ['purchase-svc', 'core-svc-outbox-relay'],
+      GetPayment: ['purchase-svc', 'purchase-svc-outbox-relay'],
+      // 공연예술통합전산망 1일 전송의 대사 완료 원장: 그 일을 도는 core-svc 릴레이만(ADR-0560, F-07-16 G-1, ADR-0434 결정 1·8)
+      GetReconciledLedgerDay: ['core-svc-outbox-relay'],
+      CancelPayment: ['purchase-svc', 'core-svc', 'purchase-svc-outbox-relay', 'core-svc-outbox-relay'],
       GetNewPaymentPause: ['purchase-svc'],
       RegisterPayoutSeller: ['core-svc'],
       ApprovePayoutBatch: ['ops-svc'],
@@ -228,8 +241,8 @@ const GRPC = {
     'peaket.purchase.v1.PriorityPurchaseService': ['ops-svc'],
     // 입장 확정 전 1인 구매 한도 확인: queue-svc만(purchase/v1/quota.proto 머리 주석, ADR-0498 결정 1, F-02-1)
     'peaket.purchase.v1.PurchaseQuotaService': ['queue-svc'],
-    // 공연예술통합전산망 1일 전송의 표 수: core-svc만(F-07-16 G-1, ADR-0434 결정 2·8)
-    'peaket.purchase.v1.TicketStatsService': ['core-svc'],
+    // 공연예술통합전산망 1일 전송의 표 수: 그 일을 도는 core-svc 릴레이만(ADR-0560, F-07-16 G-1, ADR-0434 결정 2·8)
+    'peaket.purchase.v1.TicketStatsService': ['core-svc-outbox-relay'],
     // 탈퇴 참여자: identity-svc만 부른다(ADR-0284 결정 1, docs/features/identity.md §8 '참여자 호출', docs/api/proto/README.md §3)
     'peaket.purchase.v1.WithdrawalParticipantService': ['identity-svc'],
   },
@@ -254,18 +267,18 @@ const GRPC = {
     'peaket.ticket.v1.ScannerDeviceService': ['ops-svc'],
     'peaket.ticket.v1.TicketReclaimService': ['ops-svc'],
     // 연기 확정 시작의 양도 요청 철회: purchase-svc만(ticket.proto 머리 주석, F-05-11, docs/features/transfer-refund.md §5)
-    'peaket.ticket.v1.TicketTransferService': ['purchase-svc'],
+    'peaket.ticket.v1.TicketTransferService': ['purchase-svc', 'purchase-svc-outbox-relay'],
     // 탈퇴 참여자(ticket 몫): identity-svc만(ticket.proto 머리 주석, docs/features/identity.md §8)
     'peaket.ticket.v1.WithdrawalParticipantService': ['identity-svc'],
     'peaket.ticket.v1.TicketService': {
       IssueTickets: ['purchase-svc'],
-      BlockTicketIssuance: ['purchase-svc'],
+      BlockTicketIssuance: ['purchase-svc', 'purchase-svc-outbox-relay'],
       // 입금 오류 되돌림(purchase-svc)과 FLAGGED 취소 무효(ops-svc, F-06-3 IR-30)(ticket.proto VoidTickets 주석)
       VoidTickets: ['purchase-svc', 'ops-svc'],
-      CancelTickets: ['purchase-svc'],
+      CancelTickets: ['purchase-svc', 'purchase-svc-outbox-relay'],
       OperatorCancelTickets: ['purchase-svc'],
-      EventCancelTickets: ['purchase-svc'],
-      GetEntryRecords: ['purchase-svc'],
+      EventCancelTickets: ['purchase-svc', 'purchase-svc-outbox-relay'],
+      GetEntryRecords: ['purchase-svc', 'purchase-svc-outbox-relay'],
       CheckReviewEligibility: ['core-svc'],
       ListHeldTickets: ['core-svc'],
       // 월렛 열기 안내 예약 생산자(core-svc)만(proto README §3 'core-svc → ticket-svc ListWalletReminderCandidates', ADR-0438 결정 8, F-06-1-wallet)
@@ -318,6 +331,11 @@ for (const [n, ns] of Object.entries(NAMESPACE_OF)) {
   else if (n === 'ops-breakglass') IDENTITY[n] = { principal: 'cluster.local/ns/ops-breakglass/sa/ops-breakglass', namespace: ns, podLabels: { 'batch.kubernetes.io/job-name': 'runbook-test' } };
   else IDENTITY[n] = { principal: `cluster.local/ns/${ns}/sa/${n}`, namespace: ns, podLabels: serviceLabels(n) };
 }
+/** 릴레이 파드(ADR-0560): 서비스 계정 <서비스>-outbox-relay, 라벨은 서비스와 이름이 같고 component가 다르다 */
+for (const r of RELAY_CALLERS) {
+  const svc = r.replace('-outbox-relay', '');
+  IDENTITY[r] = { principal: `cluster.local/ns/${NAMESPACE_OF[svc]}/sa/${r}`, namespace: NAMESPACE_OF[svc], podLabels: { 'app.kubernetes.io/name': svc, 'app.kubernetes.io/component': 'outbox-relay' } };
+}
 for (const g of GATEWAYS) IDENTITY[g] = { principal: `cluster.local/ns/${GW_NS}/sa/${gatewayServiceAccount(g)}`, namespace: GW_NS, podLabels: gatewayLabels(g) };
 /** 워크로드가 아닌 부르는 쪽(Job): 월간 경보 위생 보고 CronJob(F-01-11-close, deploy/jobs/alert-hygiene-report.yaml, port-allow.yaml:74).
  * platform 네임스페이스는 앰비언트가 아니고 CronJob은 T4 전 suspend: true라 MS-15가 보는 IDENTITY에는 넣지 않는다. */
@@ -345,7 +363,8 @@ const OUTSIDERS = (() => {
   // 워크로드가 아닌 부르는 쪽(core-notify-sender·inv-ingest)도 같은 이름 라벨의 릴레이·작업 파드가 있을 수 있다(검증 V09)
   for (const n of ['admission-ctrl', 'core-svc', 'identity-svc', 'ops-svc', 'payment-svc', 'purchase-svc', 'queue-svc', 'realtime-gw', 'ticket-svc', 'trust-svc', 'web', 'core-notify-sender', 'inv-ingest']) {
     const ns = NAMESPACE_OF[n];
-    out.push({ who: `${n} 릴레이 파드`, namespace: ns, podLabels: { 'app.kubernetes.io/name': n, 'app.kubernetes.io/component': 'outbox-relay' } });
+    // 부르는 쪽으로 연 릴레이 셋은 목록 밖이 아니다(MS-10이 받는 포트마다 정확히 견준다)
+    if (!RELAY_CALLERS.includes(`${n}-outbox-relay`)) out.push({ who: `${n} 릴레이 파드`, namespace: ns, podLabels: { 'app.kubernetes.io/name': n, 'app.kubernetes.io/component': 'outbox-relay' } });
     out.push({ who: `${n} 이름 라벨만`, namespace: ns, podLabels: { 'app.kubernetes.io/name': n } });
     for (const other of ['default', ns === 'core' ? 'purchase' : 'core']) out.push({ who: `${n} 라벨을 단 ${other} 파드`, namespace: other, podLabels: serviceLabels(n) });
   }
@@ -538,7 +557,7 @@ function restGateways() {
 function expectedCallers() {
   const out = new Map(WORKLOADS.map((w) => [w, new Map()]));
   const gw = restGateways();
-  for (const w of REST_RECEIVERS) out.get(w).set(REST_PORT(w), new Set([...gw.get(w), ...INTERNAL_HTTP.filter(([, to]) => to === w).map(([from]) => from), ...(REST_JOB_CALLERS[w] ?? [])]));
+  for (const w of REST_RECEIVERS) out.get(w).set(REST_PORT(w), new Set([...gw.get(w), ...[...INTERNAL_HTTP, ...RELAY_HTTP].filter(([, to]) => to === w).map(([from]) => from), ...(REST_JOB_CALLERS[w] ?? [])]));
   for (const w of GRPC_RECEIVERS) {
     const all = new Set();
     for (const v of Object.values(GRPC[w])) for (const c of Array.isArray(v) ? v : Object.values(v).flat()) all.add(c);
@@ -880,7 +899,7 @@ test('MS-08 proto 대조: ControlReceiver를 뺀 proto 서비스는 모두 정�
   for (const w of WORKLOADS) for (const m of control.methods) assert.equal(waypointAllowed(mesh, w, `/${CONTROL_SERVICE}/${m}`).size, 0, `${w} 웨이포인트에 ${CONTROL_SERVICE}/${m} 경로`);
 });
 
-test('MS-09 [ASVS v5.0.0-13.1.1] 부르는 쪽 표 대조: proto 메서드마다 웨이포인트가 받는 주체가 정본 표(서비스·메서드 → 부르는 쪽)와 같다(TicketService/ListTickets는 아무도 없음(FIX-wallet-tickets), IssueTickets에 web 없음, VoidTickets는 purchase-svc·ops-svc, 배상 송금은 RequestCompensationTransfer만 purchase-svc이고 GetCompensationTransfer는 아무도 없음)', () => {
+test('MS-09 [ASVS v5.0.0-13.1.1] 부르는 쪽 표 대조: proto 메서드마다 웨이포인트가 받는 주체가 정본 표(서비스·메서드 → 부르는 쪽)와 같다(TicketService/ListTickets는 아무도 없음(FIX-wallet-tickets), IssueTickets에 web 없음, VoidTickets는 purchase-svc·ops-svc, 배상 송금은 RequestCompensationTransfer만 purchase-svc이고 GetCompensationTransfer는 purchase-svc 릴레이만)', () => {
   const mesh = meshObjects();
   const table = methodTable();
   assert.ok(table.size > 80, `정본 표가 너무 작다(${table.size})`);
@@ -904,10 +923,10 @@ test('MS-09 [ASVS v5.0.0-13.1.1] 부르는 쪽 표 대조: proto 메서드마다
   const wd = waypointAllowed(mesh, 'purchase-svc', '/peaket.purchase.v1.WithdrawalParticipantService/ProcessAccountWithdrawal');
   assert.ok(wd.has(principalOf('identity-svc')), 'ProcessAccountWithdrawal에 identity-svc가 없다');
   for (const n of ['web', 'purchase-svc', 'ops-svc', 'core-svc', ...GATEWAYS]) assert.ok(!wd.has(principalOf(n)) && !wd.has(ALL), `ProcessAccountWithdrawal에 ${n}`);
-  // 배상 송금(ADR-0317 결정 1): 송금 요청은 purchase-svc 하나, 부르는 쪽 0개(경계)인 송금 조회는 아무도 부르지 못한다
+  // 배상 송금(ADR-0317 결정 1): 송금 요청은 purchase-svc 하나, 송금 조회는 결과를 확정하는 purchase-svc 릴레이 하나다(ADR-0560)
   const comp = (m) => sorted(waypointAllowed(mesh, 'payment-svc', `/peaket.payment.v1.CompensationTransferService/${m}`));
   assert.deepEqual(comp('RequestCompensationTransfer'), [principalOf('purchase-svc')]);
-  assert.deepEqual(comp('GetCompensationTransfer'), [], 'CompensationTransferService/GetCompensationTransfer에 규칙이 있다');
+  assert.deepEqual(comp('GetCompensationTransfer'), [principalOf('purchase-svc-outbox-relay')]);
 });
 
 // ===================== MS-10 기본 거부 =====================
@@ -1260,16 +1279,17 @@ test('MS-18 메시 없는 출처 칸의 꼴: 다른 네임스페이스의 부르
   assert.ok(peers > 50, `출처 칸이 너무 적다(${peers})`);
 });
 
-test('MS-19 내부 HTTP 부르는 쪽: ADR-0285 결정 9 표의 17쌍(2026-11-22 보충·2026-11-23 ADR-0370 포함)과 ADR-0288 결정 8·ADR-0353·F-07-4의 세 쌍, D25-7의 네 쌍(24쌍)마다 받는 쪽 REST 규칙에 부르는 쪽이 있고, 표에 없는 서비스 신원은 REST 규칙에 없다(게이트웨이 빼고)', () => {
+test('MS-19 내부 HTTP 부르는 쪽: ADR-0285 결정 9 표의 17쌍(2026-11-22 보충·2026-11-23 ADR-0370 포함)과 ADR-0288 결정 8·ADR-0353·F-07-4의 세 쌍, D25-7의 네 쌍, ADR-0560의 core-svc → web(25쌍)과 릴레이 여섯 쌍마다 받는 쪽 REST 규칙에 부르는 쪽이 있고, 표에 없는 서비스 신원은 REST 규칙에 없다(게이트웨이 빼고)', () => {
   const mesh = meshObjects();
   const meshless = meshlessObjects();
-  assert.equal(INTERNAL_HTTP.length, 24);
-  for (const [from, to] of INTERNAL_HTTP) {
+  assert.equal(INTERNAL_HTTP.length, 25);
+  assert.equal(RELAY_HTTP.length, 6);
+  for (const [from, to] of [...INTERNAL_HTTP, ...RELAY_HTTP]) {
     assert.ok(allowedOn(meshNodeAllow(mesh, to), REST_PORT(to)).has(principalOf(from)), `policies.yaml ${to} REST에 ${from}가 없다`);
     assert.equal(meshlessAllows(meshless, to, REST_PORT(to), IDENTITY[from]), true, `meshless ${to} REST에 ${from}가 닿지 못한다`);
   }
   for (const w of REST_RECEIVERS) {
-    const want = sorted([...INTERNAL_HTTP.filter(([, to]) => to === w).map(([from]) => from), ...(REST_JOB_CALLERS[w] ?? [])]);
+    const want = sorted([...[...INTERNAL_HTTP, ...RELAY_HTTP].filter(([, to]) => to === w).map(([from]) => from), ...(REST_JOB_CALLERS[w] ?? [])]);
     const got = [...allowedOn(meshNodeAllow(mesh, w), REST_PORT(w))].map((p) => nameOfPrincipal.get(p) ?? p).filter((n) => !GATEWAYS.includes(n));
     assert.deepEqual(sorted(got), want, `policies.yaml ${w} REST의 게이트웨이 밖 신원`);
     const gotNl = meshlessCallerNames(meshless, w, REST_PORT(w)).filter((n) => !GATEWAYS.includes(n));
@@ -1300,21 +1320,21 @@ test('PRF-050 PRF-137 ADR-0288 결정 8·ADR-0385 생성 정책이 purchase-svc�
 
 const COMP_SVC = 'peaket.payment.v1.CompensationTransferService';
 
-test('W12M-01 ① 배상 송금은 메서드 단위다: payment-svc 웨이포인트의 RequestCompensationTransfer는 purchase-svc 주체 하나뿐(ops-svc·core-svc·web·게이트웨이 다섯 없음), GetCompensationTransfer는 받는 주체 0이고, 어느 규칙에도 서비스 통째 경로가 없다(ADR-0317 결정 1, docs/api/proto/README.md §3)', () => {
+test('W12M-01 ① 배상 송금은 메서드 단위다: payment-svc 웨이포인트의 RequestCompensationTransfer는 purchase-svc 주체 하나뿐(ops-svc·core-svc·web·게이트웨이 다섯 없음), GetCompensationTransfer는 purchase-svc 릴레이 하나뿐이고, 어느 규칙에도 서비스 통째 경로가 없다(ADR-0317 결정 1, docs/api/proto/README.md §3)', () => {
   const mesh = meshObjects();
   // 정본 proto의 메서드 둘(새 메서드가 생기면 정본에서 부르는 쪽을 찾아 이 시험을 고친다)
   assert.deepEqual(sorted(protos().get(COMP_SVC)?.methods ?? []), ['GetCompensationTransfer', 'RequestCompensationTransfer'], `${COMP_SVC}의 proto 메서드`);
   const req = waypointAllowed(mesh, 'payment-svc', `/${COMP_SVC}/RequestCompensationTransfer`);
   assert.deepEqual(sorted(req), [principalOf('purchase-svc')], 'RequestCompensationTransfer의 주체');
   for (const n of ['ops-svc', 'core-svc', 'web', 'payment-svc', 'identity-svc', ...GATEWAYS]) assert.ok(!req.has(principalOf(n)) && !req.has(ALL), `RequestCompensationTransfer에 ${n}`);
-  assert.deepEqual(sorted(waypointAllowed(mesh, 'payment-svc', `/${COMP_SVC}/GetCompensationTransfer`)), [], 'GetCompensationTransfer를 받는 주체가 있다(부르는 쪽 없음)');
+  assert.deepEqual(sorted(waypointAllowed(mesh, 'payment-svc', `/${COMP_SVC}/GetCompensationTransfer`)), [principalOf('purchase-svc-outbox-relay')], 'GetCompensationTransfer의 주체');
   const wide = [];
   for (const p of mesh.filter((o) => o.kind === 'AuthorizationPolicy'))
     for (const r of p.spec?.rules ?? []) for (const t of r.to ?? []) for (const pat of t.operation?.paths ?? []) if (pat === `/${COMP_SVC}/*`) wide.push(p.metadata?.name);
-  assert.deepEqual(wide, [], `/${COMP_SVC}/* 경로 규칙이 있는 정책(서비스 통째로 열면 GetCompensationTransfer까지 열린다)`);
+  assert.deepEqual(wide, [], `/${COMP_SVC}/* 경로 규칙이 있는 정책(서비스 통째로 열면 부르는 쪽이 메서드를 넘는다)`);
 });
 
-test('W12M-01 ② purchase-svc → payment-svc REST: purchase-svc는 payment-svc REST 8080에 메시·메시 없는 둘 다 닿고 제어 50061·지표 9464에는 둘 다 닿지 않으며, purchase-svc 릴레이 파드·이름 라벨만 단 파드는 메시 없는 판에서 payment-svc REST에 닿지 않는다(ADR-0285 결정 9 보충, docs/features/transfer-refund.md §5 \'서킷 연결\')', () => {
+test('W12M-01 ② purchase-svc → payment-svc REST: purchase-svc는 payment-svc REST 8080에 메시·메시 없는 둘 다 닿고 제어 50061·지표 9464에는 둘 다 닿지 않으며, purchase-svc 릴레이 파드는 REST에만 닿으며(ADR-0560) 이름 라벨만 단 파드는 메시 없는 판에서 닿지 않는다(ADR-0285 결정 9 보충, docs/features/transfer-refund.md §5 \'서킷 연결\')', () => {
   const mesh = meshObjects();
   const meshless = meshlessObjects();
   const allow = meshNodeAllow(mesh, 'payment-svc');
@@ -1328,7 +1348,8 @@ test('W12M-01 ② purchase-svc → payment-svc REST: purchase-svc는 payment-svc
   }
   const relay = { namespace: 'purchase', podLabels: { 'app.kubernetes.io/name': 'purchase-svc', 'app.kubernetes.io/component': 'outbox-relay' } };
   const nameOnly = { namespace: 'purchase', podLabels: { 'app.kubernetes.io/name': 'purchase-svc' } };
-  assert.equal(meshlessAllows(meshless, 'payment-svc', rest, relay), false, 'meshless payment-svc REST에 purchase-svc 릴레이 파드가 닿는다');
+  assert.equal(meshlessAllows(meshless, 'payment-svc', rest, relay), true, 'meshless payment-svc REST에 purchase-svc 릴레이 파드가 닿지 못한다');
+  for (const port of [CONTROL_PORT, METRICS_PORT]) assert.equal(meshlessAllows(meshless, 'payment-svc', port, relay), false, `meshless payment-svc ${port}에 purchase-svc 릴레이 파드가 닿는다`);
   assert.equal(meshlessAllows(meshless, 'payment-svc', rest, nameOnly), false, 'meshless payment-svc REST에 이름 라벨만 단 purchase-svc 파드가 닿는다');
 });
 
@@ -1355,10 +1376,10 @@ const T3_NEW = [
   ['ticket-svc', 'peaket.ticket.v1.TicketService', 'GetReclaimBasis', ['ops-svc']],
   ['ticket-svc', 'peaket.ticket.v1.TicketService', 'ReclaimTransfer', ['ops-svc']],
   ['ticket-svc', 'peaket.ticket.v1.TicketService', 'VoidTickets', ['ops-svc', 'purchase-svc']],
-  ['ticket-svc', 'peaket.ticket.v1.TicketTransferService', null, ['purchase-svc']],
+  ['ticket-svc', 'peaket.ticket.v1.TicketTransferService', null, ['purchase-svc', 'purchase-svc-outbox-relay']],
   ['ticket-svc', 'peaket.ticket.v1.WithdrawalParticipantService', null, ['identity-svc']],
   ['ticket-svc', 'peaket.ticket.v1.FanTicketQueryService', null, ['ops-svc']],
-  ['purchase-svc', 'peaket.purchase.v1.TicketStatsService', null, ['core-svc']],
+  ['purchase-svc', 'peaket.purchase.v1.TicketStatsService', null, ['core-svc-outbox-relay']],
 ];
 
 test('D-T36 T3M-01 ① 새로 연 업무 gRPC 경로는 정확히 정본의 부르는 쪽만 받는다: 팬 조회 셋·알림 템플릿·양도 회수·부정 예매 표 나열은 ops-svc, 흡수 계정 통지·ticket 탈퇴 참여자는 identity-svc, 양도 철회는 purchase-svc, 부스 재발급 대조는 ticket-svc 하나이고 웹·게이트웨이·다른 받는 쪽 웨이포인트는 받지 않는다', () => {

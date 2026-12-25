@@ -102,7 +102,9 @@ test('INF020-KAFKA ⑥ 공용 차트 렌더의 앱 컨테이너 env에 같은 Ka
       assert.ok(relay, 'identity-svc-outbox-relay Deployment가 없다');
       const relayEnv = Object.fromEntries((relay.spec.template.spec.containers[0].env ?? []).filter((e) => 'value' in e).map((e) => [e.name, e.value]));
       assert.equal(relayEnv.PEAKET_KAFKA_BROKERS, undefined, 'identity 릴레이 env에 PEAKET_KAFKA_BROKERS가 새어 나갔다');
-      assert.equal(relayEnv.PEAKET_KAFKA_AUTH, undefined, 'identity 릴레이 env에 PEAKET_KAFKA_AUTH가 새어 나갔다');
+      // 인증은 릴레이 자기 역할로 받는다. 서비스 역할이 새어 나가면 안 된다(ADR-0560)
+      assert.equal(relayEnv.PEAKET_KAFKA_AUTH, 'msk-iam');
+      assert.equal(relayEnv.PEAKET_KAFKA_MSK_ROLE_ARN, 'arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-identity-svc-outbox-relay');
     }
   }
 });

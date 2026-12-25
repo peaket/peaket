@@ -100,6 +100,24 @@ service:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
 
+# 감사·관제 사건을 Kafka로 보내는 릴레이. 이 파드가 돌지 않으면 사건이 나가지 않고, 마이그레이션 때 만든 Outbox 일 파티션이 끝나면 쓰기도 멈춘다(ADR-0560).
+# 같은 이미지의 dist/relay.js, 복제 2, Lease 리더 하나. DB 주소 PEAKET_OUTBOX_DATABASE_URL(릴레이 역할)·PEAKET_MAINTENANCE_DATABASE_URL(정비 역할)은 ops-svc-relay-secrets에서 온다.
+# 하나라도 없으면 시작하지 않는다. Kafka 주소와 계정은 환경 값이 덮는다(서비스 파드와 역할이 다르다).
+# 서비스와 같은 관제 노드 풀에 두지 않는다(차트가 릴레이에는 노드 고르기를 주지 않는다)
+outboxRelay:
+  enabled: true
+  replicas: 2
+  command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/relay.js"]
+  secretEnvFrom: ops-svc-relay-secrets
+  env:
+    PEAKET_KAFKA_BROKERS: "<trade-control-msk-bootstrap-brokers>"
+    PEAKET_KAFKA_AUTH: msk-iam
+    PEAKET_KAFKA_MSK_ROLE_ARN: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-ops-svc-outbox-relay"
+    AWS_REGION: ap-northeast-2
+  resources:
+    requests: { cpu: 50m, memory: 192Mi }
+    limits: { memory: 384Mi }
+
 # DB 마이그레이션 PreSync Job(BAS-060, F-09-2). 이 서비스만 켠다. Secret 키는 ddl-url·maintenance-url이다.
 migration:
   enabled: true

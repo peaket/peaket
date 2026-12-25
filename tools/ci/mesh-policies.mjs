@@ -521,7 +521,7 @@ export function valuesProblems(workloads, values, callers = new Map()) {
       const env = at.split('.').reduce((o, k) => o?.[k], v);
       if (isObject(env)) {
         for (const [k, x] of Object.entries(env)) {
-          const item = { file, key: `${at}.${k}`, value: x, name, from: namespaceOf(name) };
+          const item = { file, key: `${at}.${k}`, value: x, name: at === 'outboxRelay.env' ? `${name}-outbox-relay` : name, from: namespaceOf(name) };
           if (GRPC_URL_KEY.test(k)) grpcUrls.push(item);
           else if (/^http:\/\//.test(String(x))) httpUrls.push(item);
         }
@@ -537,7 +537,8 @@ export function valuesProblems(workloads, values, callers = new Map()) {
     return from === undefined || from === w.namespace ? undefined : `${from}에서 다른 네임스페이스의 ${w.name}을(를) 짧은 이름으로 부르면 풀리지 않는다(<이름>.${w.namespace}.svc.cluster.local로 적는다)`;
   };
   /** 부르는 쪽 목록에 없는 워크로드의 주소를 받으면 메시가 그 호출을 막는다. 원천이 모르는 배포 단위(부르는 쪽에도 없음)는 보지 않는다 */
-  const callerProblem = (w, allowed, name) => (callers.has(name) && !allowed.has(name) ? `${name}이(가) ${w.name}의 부르는 쪽 목록에 없어 메시가 막는다(${SOURCE_FILE})` : undefined);
+  // 릴레이 파드는 신원이 따로다. 원천에 그 신원이 아예 없어도 주소를 받으면 막힌 호출이다
+  const callerProblem = (w, allowed, name) => ((callers.has(name) || name.endsWith('-outbox-relay')) && !allowed.has(name) ? `${name}이(가) ${w.name}의 부르는 쪽 목록에 없어 메시가 막는다(${SOURCE_FILE})` : undefined);
   const grpcCallersOf = (w) => new Set([...w.ports.grpc.services.values()].flatMap((s) => [...(s.callers ?? []), ...(s.methods ? [...s.methods.values()].flat() : [])]));
   for (const { file, key, value, name, from } of grpcUrls) {
     const m = /^([a-z0-9-]+)-grpc(?:\.([a-z0-9-]+)\.svc(?:\.cluster\.local)?)?:(\d+)$/.exec(String(value));

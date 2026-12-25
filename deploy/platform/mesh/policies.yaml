@@ -1,7 +1,7 @@
 # 생성 파일이다. 손으로 고치지 않는다(원천 deploy/platform/mesh/port-allow.yaml과 deploy/gateways/*.yaml의 라우트·공개키 묶음 주소, docs/api/proto에서 node tools/ci/mesh-policies.mjs --write가 만든다, ADR-0285 결정 2)
 # 운영 오버레이 몫: 받는 쪽 노드 프록시 인가 정책 <워크로드>-ports(포트마다 허용 주체, 업무 gRPC 포트는 그 워크로드의 웨이포인트 하나), 업무 gRPC 워크로드의
 # 웨이포인트 <워크로드>-waypoint와 업무 gRPC Service <워크로드>-grpc, 웨이포인트 인가 정책 <워크로드>-waypoint-callers(서비스·메서드 경로마다 부르는 쪽, docs/architecture.md §5 '포트별 허용 표')
-# 부르는 쪽이 없어 규칙을 만들지 않은 업무 gRPC(아무도 부르지 못함): peaket.payment.v1.CompensationTransferService/GetCompensationTransfer, peaket.ticket.v1.TicketService/ListTickets
+# 부르는 쪽이 없어 규칙을 만들지 않은 업무 gRPC(아무도 부르지 못함): peaket.ticket.v1.TicketService/ListTickets
 ---
 apiVersion: security.istio.io/v1
 kind: AuthorizationPolicy
@@ -60,7 +60,9 @@ spec:
               - cluster.local/ns/core/sa/identity-svc
               - cluster.local/ns/core/sa/ops-svc
               - cluster.local/ns/purchase/sa/payment-svc
+              - cluster.local/ns/purchase/sa/payment-svc-outbox-relay
               - cluster.local/ns/purchase/sa/purchase-svc
+              - cluster.local/ns/purchase/sa/purchase-svc-outbox-relay
               - cluster.local/ns/ticket/sa/ticket-svc
       to:
         - operation:
@@ -652,10 +654,12 @@ spec:
               - cluster.local/ns/platform/sa/alert-hygiene-report
               - cluster.local/ns/data/sa/close-runner
               - cluster.local/ns/core/sa/core-svc
+              - cluster.local/ns/core/sa/core-svc-outbox-relay
               - cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-ops-72791c8c
               - cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-partner-9b6ecb24
               - cluster.local/ns/purchase/sa/payment-svc
               - cluster.local/ns/purchase/sa/purchase-svc
+              - cluster.local/ns/purchase/sa/purchase-svc-outbox-relay
               - cluster.local/ns/queue/sa/queue-svc
               - cluster.local/ns/ticket/sa/ticket-svc
       to:
@@ -725,6 +729,7 @@ spec:
               - cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-partner-9b6ecb24
               - cluster.local/ns/core/sa/ops-svc
               - cluster.local/ns/purchase/sa/purchase-svc
+              - cluster.local/ns/purchase/sa/purchase-svc-outbox-relay
       to:
         - operation:
             ports:
@@ -817,6 +822,14 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/purchase/sa/purchase-svc-outbox-relay
+      to:
+        - operation:
+            paths:
+              - /peaket.payment.v1.CompensationTransferService/GetCompensationTransfer
+    - from:
+        - source:
+            principals:
               - cluster.local/ns/purchase/sa/purchase-svc
       to:
         - operation:
@@ -841,6 +854,7 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/core/sa/core-svc-outbox-relay
               - cluster.local/ns/purchase/sa/purchase-svc
       to:
         - operation:
@@ -850,7 +864,9 @@ spec:
         - source:
             principals:
               - cluster.local/ns/core/sa/core-svc
+              - cluster.local/ns/core/sa/core-svc-outbox-relay
               - cluster.local/ns/purchase/sa/purchase-svc
+              - cluster.local/ns/purchase/sa/purchase-svc-outbox-relay
       to:
         - operation:
             paths:
@@ -867,6 +883,7 @@ spec:
         - source:
             principals:
               - cluster.local/ns/core/sa/core-svc
+              - cluster.local/ns/core/sa/core-svc-outbox-relay
               - cluster.local/ns/purchase/sa/purchase-svc
       to:
         - operation:
@@ -884,6 +901,7 @@ spec:
         - source:
             principals:
               - cluster.local/ns/purchase/sa/purchase-svc
+              - cluster.local/ns/purchase/sa/purchase-svc-outbox-relay
       to:
         - operation:
             paths:
@@ -891,7 +909,7 @@ spec:
     - from:
         - source:
             principals:
-              - cluster.local/ns/core/sa/core-svc
+              - cluster.local/ns/core/sa/core-svc-outbox-relay
       to:
         - operation:
             paths:
@@ -941,6 +959,7 @@ spec:
         - source:
             principals:
               - cluster.local/ns/core/sa/core-svc
+              - cluster.local/ns/core/sa/core-svc-outbox-relay
               - cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-fan-2f99f311
               - cluster.local/ns/core/sa/identity-svc
               - cluster.local/ns/core/sa/ops-svc
@@ -1084,7 +1103,7 @@ spec:
     - from:
         - source:
             principals:
-              - cluster.local/ns/core/sa/core-svc
+              - cluster.local/ns/core/sa/core-svc-outbox-relay
       to:
         - operation:
             paths:
@@ -1587,6 +1606,7 @@ spec:
         - source:
             principals:
               - cluster.local/ns/purchase/sa/purchase-svc
+              - cluster.local/ns/purchase/sa/purchase-svc-outbox-relay
       to:
         - operation:
             paths:
@@ -1595,6 +1615,7 @@ spec:
         - source:
             principals:
               - cluster.local/ns/purchase/sa/purchase-svc
+              - cluster.local/ns/purchase/sa/purchase-svc-outbox-relay
       to:
         - operation:
             paths:
@@ -1611,6 +1632,7 @@ spec:
         - source:
             principals:
               - cluster.local/ns/purchase/sa/purchase-svc
+              - cluster.local/ns/purchase/sa/purchase-svc-outbox-relay
       to:
         - operation:
             paths:
@@ -1619,6 +1641,7 @@ spec:
         - source:
             principals:
               - cluster.local/ns/purchase/sa/purchase-svc
+              - cluster.local/ns/purchase/sa/purchase-svc-outbox-relay
       to:
         - operation:
             paths:
@@ -1692,6 +1715,7 @@ spec:
         - source:
             principals:
               - cluster.local/ns/purchase/sa/purchase-svc
+              - cluster.local/ns/purchase/sa/purchase-svc-outbox-relay
       to:
         - operation:
             paths:
@@ -1848,6 +1872,7 @@ spec:
     - from:
         - source:
             principals:
+              - cluster.local/ns/core/sa/core-svc
               - cluster.local/ns/envoy-gateway-system/sa/envoy-envoy-gateway-system-gw-fan-2f99f311
       to:
         - operation:

@@ -5,6 +5,9 @@ name: web
 probes:
   enabled: false
 
+# 내부 HTTP 공유 토큰 PEAKET_INTERNAL_TOKEN은 Secret으로만 받는다. 없으면 core-svc의 홈 캐시 비우기가 401로 막혀 고친 배너와 공지가 늦게 보인다
+secretEnvFrom: web-secrets
+
 service:
   enabled: true
   replicas: 1

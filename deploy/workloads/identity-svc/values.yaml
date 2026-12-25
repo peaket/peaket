@@ -70,7 +70,11 @@ outboxRelay:
   replicas: 2
   command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/relay.js"]
   secretEnvFrom: identity-svc-relay-secrets
-  env: {}
+  # 운영 Kafka 인증. 비밀이 아니고, 없으면 릴레이가 시작하지 않는다. 역할은 서비스 파드와 다르다(ADR-0560)
+  env:
+    PEAKET_KAFKA_AUTH: msk-iam
+    PEAKET_KAFKA_MSK_ROLE_ARN: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-identity-svc-outbox-relay"
+    AWS_REGION: ap-northeast-2
   resources:
     requests: { cpu: 50m, memory: 192Mi }
     limits: { memory: 384Mi }

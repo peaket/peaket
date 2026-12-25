@@ -25,6 +25,14 @@ env:
   # 팬 취소의 재인증 토큰을 확인할 팬 공개키 묶음과 발급자. 둘 다 없으면 local·ci 밖에서는 시작하지 않는다(D25-7이 메시 허용 표를 열었다)
   PEAKET_IDENTITY_FAN_JWKS_URL: http://identity-svc.core.svc.cluster.local:8080/internal/jwks/fan.json
   PEAKET_IDENTITY_ISSUER: https://identity.peaket.example
+  # BAT-425 GAT-120: 회차 취소 일괄 환불의 자동 정지가 읽는 payment-svc 내부 `GET /internal/v1/circuits`의 뿌리 주소.
+  # 없으면 local·ci는 늘 닫힌 대역이고 그 밖 환경은 시작하지 않는다(서킷이 늘 닫힌 채 조용히 도는 것을 막는다). 일괄 환불은 릴레이가 이어서 돌므로 릴레이도 받는 이 자리에 둔다
+  PEAKET_PAYMENT_HTTP_URL: http://payment-svc.purchase.svc.cluster.local:8080
+
+# 생산자 스키마 번호 파일. 등록 Job(schemaRegistry)이 쓴 ConfigMap schema-ids를 서비스와 릴레이 파드에 붙인다(ADR-0357 결정 4).
+# ConfigMap이 없으면 파드가 뜨지 않고 기다린다. 등록 Job의 이미지와 등록소 주소는 환경 값 몫이다(start-env.yaml)
+schemaIds:
+  enabled: true
 
 service:
   # 핫패스: 온디맨드 노드에 둔다(karpenter.sh/capacity-type: on-demand [가정, BAT-076 NodePool 라벨과 맞춘다], ADR-0102 결정 3)
@@ -50,9 +58,6 @@ service:
     PEAKET_ADMISSION_JWKS_URL: http://queue-svc.queue.svc.cluster.local:8080/internal/jwks/admission.json
     PEAKET_ADMISSION_ISSUER: https://queue.peaket.example
     PEAKET_SEATMAP_DIR: /etc/peaket/seatmaps
-    # BAT-425 GAT-120: 회차 취소 일괄 환불의 자동 정지가 읽는 payment-svc 내부 `GET /internal/v1/circuits`의 뿌리 주소.
-    # 없으면 local·ci는 늘 닫힌 대역이고 그 밖 환경은 시작하지 않는다(서킷이 늘 닫힌 채 조용히 도는 것을 막는다)
-    PEAKET_PAYMENT_HTTP_URL: http://payment-svc.purchase.svc.cluster.local:8080
     # F-05-3 IR-01: 우선 구매 권리 상태 대조가 부르는 queue-svc 업무 gRPC(웨이포인트 Service queue-svc-grpc, ADR-0285 결정 5, ADR-0385).
     # 값이 없으면 local·ci·demo는 대조를 끄고 그 밖의 환경은 시작하지 않는다.
     PEAKET_QUEUE_GRPC_ADDR: queue-svc-grpc.queue.svc.cluster.local:50051
@@ -66,6 +71,31 @@ service:
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
+
+# 주문·좌석·구매 세션 사건을 Kafka로 보내고 회차 취소 일괄 환불, 보상, 주문 만료 안전망, 좌석 다시 만들기를 도는 릴레이. 이 파드가 돌지 않으면 사건이 나가지 않고, 마이그레이션 때 만든 Outbox 일 파티션이 끝나면 쓰기도 멈춘다(ADR-0560).
+# 같은 이미지의 dist/relay.js, 복제 2, Lease 리더 하나. DB 주소 PEAKET_OUTBOX_DATABASE_URL(릴레이 역할)·PEAKET_MAINTENANCE_DATABASE_URL(정비 역할)은 purchase-svc-relay-secrets에서 온다. 서비스 역할 주소 PEAKET_DATABASE_URL과 그 밖의 비밀은 purchase-svc-secrets에서 함께 받는다.
+# 하나라도 없으면 시작하지 않는다. Kafka 주소와 계정은 환경 값이 덮는다(서비스 파드와 역할이 다르다)
+outboxRelay:
+  enabled: true
+  replicas: 2
+  command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/relay.js"]
+  secretEnvFrom: purchase-svc-relay-secrets
+  env:
+    PEAKET_KAFKA_BROKERS: "<trade-control-msk-bootstrap-brokers>"
+    PEAKET_KAFKA_AUTH: msk-iam
+    PEAKET_KAFKA_MSK_ROLE_ARN: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-purchase-svc-outbox-relay"
+    AWS_REGION: ap-northeast-2
+    PEAKET_SEATMAP_DIR: /etc/peaket/seatmaps
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
+  volumes:
+    - name: seatmaps
+      configMap:
+        name: purchase-svc-seatmaps
+        optional: true
+  volumeMounts:
+    - { name: seatmaps, mountPath: /etc/peaket/seatmaps, readOnly: true }
 
 # DB 마이그레이션 PreSync Job(BAS-060, F-09-2). 이 서비스만 켠다. Secret 키는 ddl-url·maintenance-url이다.
 migration:

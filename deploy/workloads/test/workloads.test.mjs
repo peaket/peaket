@@ -658,7 +658,9 @@ test('F-07-12-todo-addr AD-06 ① core-svc가 할 일 카드 원천 셋의 주�
     PEAKET_TICKET_GRPC_URL: 'ticket-svc-grpc.ticket.svc.cluster.local:50052',
   };
   const pick = (from) => Object.fromEntries(Object.keys(expected).map((k) => [k, from[k]]));
-  assert.deepEqual(pick(v.service.env), expected, 'service.env의 원천 주소');
+  // 결제 주소는 릴레이도 읽으므로 최상위 env에 있다(ADR-0560). 한 이름이 두 자리에 있으면 어느 값이 이기는지 헷갈리므로 한 곳에만 둔다
+  assert.deepEqual(pick({ ...v.env, ...v.service.env }), expected, '배포 값의 원천 주소');
+  assert.equal(v.service.env.PEAKET_PAYMENT_GRPC_ADDR, undefined, '최상위 env와 겹친다');
 
   const mesh = parse(readFileSync(join(REPO, 'deploy', 'platform', 'mesh', 'port-allow.yaml'), 'utf8')).workloads;
   assert.deepEqual(

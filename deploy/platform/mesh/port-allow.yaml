@@ -28,6 +28,17 @@ callers:
   core-svc:
     principal: cluster.local/ns/core/sa/core-svc
     meshless: { namespace: core, podLabels: { app.kubernetes.io/name: core-svc, app.kubernetes.io/component: service } }
+  # Outbox 릴레이 파드 셋(사건을 Kafka로 보내고 정비 일을 도는 파드). 서비스 파드와 신원이 다르다(공용 차트 templates/outbox-relay.yaml).
+  # 실제로 부르는 곳만 연다(ADR-0560). identity·ops·ticket 릴레이는 안쪽 서비스를 부르지 않는다
+  core-svc-outbox-relay:
+    principal: cluster.local/ns/core/sa/core-svc-outbox-relay
+    meshless: { namespace: core, podLabels: { app.kubernetes.io/name: core-svc, app.kubernetes.io/component: outbox-relay } }
+  payment-svc-outbox-relay:
+    principal: cluster.local/ns/purchase/sa/payment-svc-outbox-relay
+    meshless: { namespace: purchase, podLabels: { app.kubernetes.io/name: payment-svc, app.kubernetes.io/component: outbox-relay } }
+  purchase-svc-outbox-relay:
+    principal: cluster.local/ns/purchase/sa/purchase-svc-outbox-relay
+    meshless: { namespace: purchase, podLabels: { app.kubernetes.io/name: purchase-svc, app.kubernetes.io/component: outbox-relay } }
   # 게이트웨이 프록시: 서비스 계정은 Envoy Gateway v1.10이 만드는 이름 envoy-<네임스페이스>-<게이트웨이>-<sha256("<네임스페이스>/<게이트웨이>") 앞 8자>
   # (internal/infrastructure/kubernetes/proxy, docs/infra.md §9 '메시 포트별 허용 정책의 첫 구현', 2026-11-18 v1.10.0 소스 확인). 판을 올리면 kind 시험(MK-08)이 본다
   gw-fan:
@@ -133,7 +144,8 @@ workloads:
       # ops-svc는 판매 설정 사본·회차 규모 변경과 회차 취소·연기의 core 회차 상태 반영(/internal/v1/events/{eventId}/cancellation-status, 2026-11-19 GAT-110), 판정 알림(/internal/v1/notify/event-cancellation-decisions, 2026-12-22 ADR-0517), 파트너 긴급 공지(/internal/v1/notify/partner-urgent-notices, 2026-12-23 ADR-0518)를 부른다(ADR-0285 결정 9 표)
       # 감사 체크포인트 게시 작업(ops-svc 이미지)은 끝난 회차 목록 GET /internal/v1/events/onsale-closed를 읽는다(BAT-360, 감독 결정 2026-11-22, ADR-0348 결정 9. 같은 쌍이라 규칙은 그대로)
       # identity-svc는 파트너 현장 스태프 초대의 회차 소유 확인에 판매 설정 사본을 읽는다(BAT-450B, ADR-0353. ADR-0285 결정 9 표 보충)
-      rest: { port: 8080, callers: [identity-svc, ops-svc, payment-svc, purchase-svc, ticket-svc] }
+      # 릴레이 둘(ADR-0560): payment-svc 릴레이는 일일 대사의 온세일 일정, purchase-svc 릴레이는 판매 설정 사본·온세일 일정·입장 기록 마감 시각을 읽는다
+      rest: { port: 8080, callers: [identity-svc, ops-svc, payment-svc, payment-svc-outbox-relay, purchase-svc, purchase-svc-outbox-relay, ticket-svc] }
       grpc:
         port: 50051
         services:
@@ -216,7 +228,8 @@ workloads:
       # payment-svc는 지급 묶음 승인 ID를 ops-svc 지급 승인 기록과 대조한다(GET /internal/v1/payout-approvals/{approvalId}, BAT-625, ADR-0345)
       # core-svc는 관제 판매 승인 목록·상세의 판매 중지·재개 승인 대기 표시를 위해 회차 ID를 묶어 묻는다(POST /internal/v1/sale-suspensions/pending, F-07-4, ADR-0123)
       # close-runner는 마감 단계의 가명정보 처리 기록을 남긴다(POST /internal/v1/ops/pseudonymization-log, OPS-210)
-      rest: { port: 8080, callers: [alert-hygiene-report, close-runner, core-svc, payment-svc, purchase-svc, queue-svc, ticket-svc] }
+      # 릴레이 둘(ADR-0560): core-svc 릴레이는 판매자 정보 결정의 감사 기록 재전송, purchase-svc 릴레이는 환급 실패·이상 표시 같은 CS 처리함 건
+      rest: { port: 8080, callers: [alert-hygiene-report, close-runner, core-svc, core-svc-outbox-relay, payment-svc, purchase-svc, purchase-svc-outbox-relay, queue-svc, ticket-svc] }
       # 콘솔 경보 기록(Alertmanager → ops-svc 웹훅, 8081). 주체는 alertmanager 하나이고 REST 8080에는 넣지 않는다(ADR-0447 결정 1·2, F-01-11-s5)
       webhook: { port: 8081, callers: [alertmanager] }
       metrics: { port: 9464, callers: [prometheus] }
@@ -235,32 +248,34 @@ workloads:
       # purchase-svc는 회차 취소 일괄 환불 자동 정지의 결제사 서킷 상태를 GET /internal/v1/circuits로 읽는다
       # (docs/features/transfer-refund.md §5 '서킷 연결', ADR-0285 결정 9 표 보충 2026-11-22 W12-mesh)
       # core-svc는 판매 승인 요청·승인에서 지급대행 등록·등록 읽기·판매자 확인을 부른다(settlement §3, ADR-0370 결정 3·4, ADR-0285 결정 9 표 보충 2026-11-23 F-07-7)
-      rest: { port: 8080, callers: [core-svc, ops-svc, purchase-svc] }
+      # purchase-svc 릴레이는 일괄 환불의 결제사 서킷과 정산 다시 계산을 부른다(ADR-0560)
+      rest: { port: 8080, callers: [core-svc, ops-svc, purchase-svc, purchase-svc-outbox-relay] }
       grpc:
         port: 50051
         services:
           # 수사기관 자료 추출 원천(ADR-0430, docs/api/proto/README.md §3, F-03-8 2026-12-05)
           peaket.payment.v1.AuthorityDataService: [ops-svc]
           # 배상 송금 요청은 purchase-svc만 compensation_id 멱등으로 부른다(ADR-0317 결정 1, docs/api/proto/README.md §3).
-          # 송금 조회는 부르는 쪽이 없다(W12-mesh)
+          # 송금 조회는 결과를 확정하는 purchase-svc 릴레이만 부른다(ADR-0560)
           peaket.payment.v1.CompensationTransferService:
             methods:
-              GetCompensationTransfer: []
+              GetCompensationTransfer: [purchase-svc-outbox-relay]
               RequestCompensationTransfer: [purchase-svc]
           # 파트너 홈 할 일 카드의 정산 이의 기한 개수(ADR-0506 결정 1, partner_todo.proto 머리 주석 '부르는 쪽: core-svc만', F-07-12-todo)
           peaket.payment.v1.PartnerTodoQueryService: [core-svc]
           peaket.payment.v1.PaymentService:
             methods:
               ApprovePayoutBatch: [ops-svc]
-              BatchGetPayments: [purchase-svc]
-              CancelPayment: [core-svc, purchase-svc]
+              # core-svc 릴레이는 굿즈 결제 결과를 당겨 보고, 승인 명령과 환급을 다시 보낸다(ADR-0560)
+              BatchGetPayments: [core-svc-outbox-relay, purchase-svc]
+              CancelPayment: [core-svc, core-svc-outbox-relay, purchase-svc, purchase-svc-outbox-relay]
               # 명령 12(결제사 지정)의 하위 결제사 사전 판정(ADR-0349 결정 3, docs/api/proto/README.md §3, BAT-360)
               CheckEventPgAssignment: [ops-svc]
-              ConfirmPayment: [core-svc, purchase-svc]
+              ConfirmPayment: [core-svc, core-svc-outbox-relay, purchase-svc]
               GetNewPaymentPause: [purchase-svc]
-              GetPayment: [purchase-svc]
-              # 공연예술통합전산망 1일 전송의 대사 완료 원장(F-07-16 G-1, ADR-0434 결정 1·8: core-svc만 부른다)
-              GetReconciledLedgerDay: [core-svc]
+              GetPayment: [purchase-svc, purchase-svc-outbox-relay]
+              # 공연예술통합전산망 1일 전송의 대사 완료 원장(F-07-16 G-1, ADR-0434 결정 1·8: 그 일을 도는 core-svc 릴레이만 부른다, ADR-0560)
+              GetReconciledLedgerDay: [core-svc-outbox-relay]
               PrepareCheckout: [core-svc, purchase-svc]
               RegisterPayoutSeller: [core-svc]
               # 명령 6 대체 결제사 전환을 보내기 직전에 회차마다 갈 결제사·승인 상한을 묻는다(읽기 전용, ADR-0366 결정 5)
@@ -272,7 +287,8 @@ workloads:
     namespace: purchase
     podLabels: { app.kubernetes.io/name: purchase-svc, app.kubernetes.io/component: service }
     ports:
-      rest: { port: 8080, callers: [core-svc, identity-svc, ops-svc] }
+      # core-svc 릴레이는 판매 설정을 다시 맞출 때 판매 열기·다시 열기를 부른다(ADR-0560)
+      rest: { port: 8080, callers: [core-svc, core-svc-outbox-relay, identity-svc, ops-svc] }
       grpc:
         port: 50051
         services:
@@ -285,8 +301,8 @@ workloads:
           peaket.purchase.v1.PriorityPurchaseService: [ops-svc]
           # 입장 확정 전 1인 구매 한도 확인(ADR-0498, quota.proto 머리 주석 '부르는 쪽: queue-svc만', 호출 queue-svc GrpcPurchaseQuotas)
           peaket.purchase.v1.PurchaseQuotaService: [queue-svc]
-          # 공연예술통합전산망 1일 전송의 표 수(F-07-16 G-1, ADR-0434 결정 2·8: core-svc만 부른다)
-          peaket.purchase.v1.TicketStatsService: [core-svc]
+          # 공연예술통합전산망 1일 전송의 표 수(F-07-16 G-1, ADR-0434 결정 2·8: 그 일을 도는 core-svc 릴레이만 부른다, ADR-0560)
+          peaket.purchase.v1.TicketStatsService: [core-svc-outbox-relay]
           # 탈퇴 참여자(ADR-0284 결정 1, docs/api/proto/README.md §3: identity-svc만 부른다)
           peaket.purchase.v1.WithdrawalParticipantService: [identity-svc]
       control: { port: 50061, callers: [ops-svc, ops-breakglass] }
@@ -376,11 +392,12 @@ workloads:
           peaket.ticket.v1.TicketReclaimService: [ops-svc]
           peaket.ticket.v1.TicketService:
             methods:
-              BlockTicketIssuance: [purchase-svc]
-              CancelTickets: [purchase-svc]
+              # purchase-svc 릴레이는 보상(발권 막기)과 회차 취소·연기 일괄 환불, 환급 전 입장 기록 대조를 이어서 돈다(ADR-0560)
+              BlockTicketIssuance: [purchase-svc, purchase-svc-outbox-relay]
+              CancelTickets: [purchase-svc, purchase-svc-outbox-relay]
               CheckReviewEligibility: [core-svc]
-              EventCancelTickets: [purchase-svc]
-              GetEntryRecords: [purchase-svc]
+              EventCancelTickets: [purchase-svc, purchase-svc-outbox-relay]
+              GetEntryRecords: [purchase-svc, purchase-svc-outbox-relay]
               # 양도 회수 승인 전 대상 확인과 실행(F-06-3, ticket.proto rpc 주석 '부르는 쪽은 ops-svc뿐', 2026-12-03)
               GetReclaimBasis: [ops-svc]
               IssueTickets: [purchase-svc]
@@ -397,7 +414,7 @@ workloads:
               # ticket.proto VoidTickets 주석, 2026-12-03)
               VoidTickets: [ops-svc, purchase-svc]
           # 연기 확정 시작의 양도 요청 철회(ticket.proto 머리 주석 '부르는 쪽: purchase-svc', F-05-11, docs/features/transfer-refund.md §5, 2026-12-03)
-          peaket.ticket.v1.TicketTransferService: [purchase-svc]
+          peaket.ticket.v1.TicketTransferService: [purchase-svc, purchase-svc-outbox-relay]
           peaket.ticket.v1.TransferLockService: [ops-svc]
           # 탈퇴 참여자의 ticket 몫(ticket.proto 머리 주석 '부르는 쪽: identity-svc', docs/features/identity.md §8, 2026-12-03)
           peaket.ticket.v1.WithdrawalParticipantService: [identity-svc]
@@ -422,4 +439,5 @@ workloads:
     namespace: web
     podLabels: { app.kubernetes.io/name: web, app.kubernetes.io/component: service }
     ports:
-      rest: { port: 3000, callers: [] }
+      # core-svc는 배너·공지를 고친 뒤 홈 화면 캐시를 비운다(POST /internal/v1/home-cache, 내부 토큰, ADR-0560)
+      rest: { port: 3000, callers: [core-svc] }

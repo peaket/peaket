@@ -37,8 +37,8 @@ services:
       PEAKET_PUBLIC_FILE_DIR: 없으면 회차가 있는 공연의 좌석맵 저장만 끄고 뜬다(D25-6). 팬 좌석맵 파일을 S3에 두는 어댑터가 아직 없다
       PEAKET_IMAGE_STORE_DIR: PEAKET_IMAGE_BUCKET이 없을 때만 필요하다. 운영은 버킷을 넣는다
     optional:
+      PEAKET_PURCHASE_GRPC_ADDR: 릴레이만 읽는다. 배포 값의 outboxRelay.env에 있다(공연예술통합전산망 1일 전송)
       PEAKET_NOTIFY_SENDER_MODE: 시험용 가짜 발송 스위치. 운영에서 켜면 시작하지 않는다
-      PEAKET_WEB_INTERNAL_URL: 홈 캐시 무효화. 메시 허용 표에 core-svc → web을 더하는 결정을 기다린다
   evidence-collector:
     environment:
       PEAKET_DIAG_BUCKET: 진단 증거 버킷(차트가 evidence 값으로 넣는다)
@@ -137,7 +137,7 @@ services:
       PEAKET_PUBLIC_ORIGIN: 스캐너가 부르는 게이트웨이 출처(팬 웹이 아니다). 기기 증명을 견준다. 없으면 요청 머리를 믿게 되므로 staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
       PEAKET_SCANNER_PWA_ORIGIN: 스캐너 웹 출처. 다르면 기기 등록과 스캔이 모두 403이다. staging·prod는 없거나 example 같은 자리 표시 도메인이면 시작하지 않는다
     gap:
-      PEAKET_SCHEMA_IDS_FILE: 스키마 번호 파일. 없으면 시작하지 않는다. 차트의 schemaIds.enabled를 켜면 넣는데 어느 값 파일도 켜지 않았다
+      PEAKET_SCHEMA_IDS_FILE: 차트의 schemaIds가 넣는다. 다만 ConfigMap schema-ids를 만드는 스키마 등록 Job(schemaRegistry)의 이미지와 등록소가 아직 없어 파드가 기다린다. purchase-svc도 같다
   trust-svc:
     secret:
       PEAKET_TRUST_REDIS_CLUSTER_URLS: 봇 판정 Redis 주소(둘 가운데 하나)
@@ -155,9 +155,4 @@ common:
 
 # 릴레이 파드(서비스가 적어 둔 사건을 Kafka로 보내고 정비 일을 도는 따로 뜨는 파드)를 아직 켜지 않은 서비스와 까닭.
 # 켜려면 그 서비스 값 파일에 outboxRelay.enabled: true와 릴레이가 읽는 값을 넣고 여기서 지운다. 켜기 전에는 그 서비스의 사건이 나가지 않는다.
-relaysOff:
-  core-svc: 배포 값에 outboxRelay가 없다. 안쪽 호출 넷이 메시 허용 표에도 없다(tools/ci/mesh-callers.test.mjs KNOWN_CLOSED)
-  ops-svc: 배포 값에 outboxRelay가 없다
-  payment-svc: 배포 값에 outboxRelay가 없다. 안쪽 호출 하나가 메시 허용 표에도 없다
-  purchase-svc: 배포 값에 outboxRelay가 없다. 켤 때는 PEAKET_PAYMENT_HTTP_URL을 위쪽 env나 outboxRelay.env로 옮겨야 한다(지금은 서비스 파드만 받는 자리라 릴레이가 시작하지 않는다). 안쪽 호출 다섯이 메시 허용 표에도 없다
-  ticket-svc: 배포 값에 outboxRelay가 없다
+relaysOff: {}

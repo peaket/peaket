@@ -341,13 +341,21 @@ const SILENT_SECRETS = { 'queue-svc': ['PEAKET_FIRST_VISIT_COOKIE_KEYS'] };
 export function checkKafkaValues(files, workloads) {
   const problems = [];
   const byName = new Map(workloads.map((w) => [w.name, w]));
-  for (const { file, name, values } of files) {
-    const env = { ...(isObject(values.env) ? values.env : {}), ...(isObject(values.service?.env) ? values.service.env : {}) };
+  // 릴레이 파드는 역할이 따로다(peaket-msk-<서비스>-outbox-relay). 켠 환경 값이면 그 값도 함께 본다(ADR-0560)
+  const units = files.flatMap(({ file, name, values }) => [
+    { file, name, values, own: values.service?.env, at: '' },
+    ...(values.outboxRelay?.enabled === true ? [{ file, name: `${name}-outbox-relay`, values, own: values.outboxRelay.env, at: '릴레이', secret: Boolean(values.outboxRelay.secretEnvFrom) }] : []),
+  ]);
+  for (const { file: path, name, values, own, at, secret } of units) {
+    const file = at ? `${path}: ${at}` : path;
+    const env = { ...(isObject(values.env) ? values.env : {}), ...(isObject(own) ? own : {}) };
     const w = byName.get(name);
     const clusters = new Set((w?.mskRole?.permissions ?? []).flatMap((p) => p.resources ?? []).filter((x) => x.startsWith('cluster:')).map((x) => x.slice(8)));
     for (const c of [...clusters].sort(byText)) {
       const key = CLUSTER_ENV[c];
       const pieces = typeof env[key] === 'string' ? env[key].split(',').map((x) => x.trim()).filter(Boolean) : [];
+      // 릴레이는 주소를 Secret으로 받을 수 있다(identity-svc). 그때는 값을 볼 수 없으므로 인증 값만 본다
+      if (pieces.length === 0 && secret && env[key] === undefined) continue;
       if (pieces.length === 0) problems.push(`${file}: ${key}가 없다(${c} 클러스터에 붙는다)`);
       else if (!pieces.every((x) => /^[A-Za-z0-9.-]+:\d{1,5}$/.test(x))) problems.push(`${file}: ${key}가 '호스트:포트' 목록이 아니다`);
     }

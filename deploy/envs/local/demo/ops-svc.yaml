@@ -55,3 +55,6 @@ service:
 # 데모는 cluster.mjs가 같은 이미지로 마이그레이션을 먼저 돌린다. 차트 Job은 DDL Secret을 요구해 로컬에서 뜨지 않으므로 끈다
 migration:
   enabled: false
+# 기본 값이 켠 Outbox 릴레이는 데모에서 띄우지 않는다(운영용 Kafka 역할과 Secret이 없다, ADR-0560)
+outboxRelay:
+  enabled: false

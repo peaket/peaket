@@ -15,7 +15,7 @@ env:
   PEAKET_OPS_HTTP_URL: http://ops-svc.core.svc.cluster.local:8080
   PEAKET_IDENTITY_FAN_JWKS_URL: http://identity-svc.core.svc.cluster.local:8080/internal/jwks/fan.json
   PEAKET_IDENTITY_ISSUER: https://identity.peaket.example
-  PEAKET_PURCHASE_GRPC_ADDR: purchase-svc-grpc.purchase.svc.cluster.local:50051
+  PEAKET_PAYMENT_GRPC_ADDR: payment-svc-grpc.purchase.svc.cluster.local:50051
   # 고객이 여는 주소 둘은 환경 값(deploy/envs/<환경>/core-svc.yaml)이 넣는다. staging·prod는 없거나 자리 표시 도메인이면 시작하지 않는다:
   # PEAKET_PUBLIC_ORIGIN(팬 웹 출처, 메일·알림톡의 화면 링크), PEAKET_PUBLIC_API_ORIGIN(팬 API 출처, 한 번 누름 수신 거부)
 
@@ -33,8 +33,9 @@ service:
     # 내부 gRPC 주소(<워크로드>-grpc, ADR-0285 결정 5). 포트는 deploy/platform/mesh/port-allow.yaml과 같다. 파트너 홈 할 일 카드의 원천 셋이고(ADR-0506),
     # 다른 경로도 같은 값을 쓴다. PEAKET_IDENTITY_GRPC_URL이 없으면 core-svc가 시작하지 않는다
     PEAKET_IDENTITY_GRPC_URL: identity-svc-grpc:50051
-    PEAKET_PAYMENT_GRPC_ADDR: payment-svc-grpc.purchase.svc.cluster.local:50051
     PEAKET_TICKET_GRPC_URL: ticket-svc-grpc.ticket.svc.cluster.local:50052
+    # 배너·공지를 고친 뒤 소비자 웹의 홈 캐시를 비운다(POST /internal/v1/home-cache). 웹 파드도 같은 PEAKET_INTERNAL_TOKEN을 Secret으로 받아야 한다
+    PEAKET_WEB_INTERNAL_URL: http://web.web.svc.cluster.local:3000
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
@@ -50,6 +51,26 @@ externalSecret:
   data:
     - { secretKey: PEAKET_SALE_ELIGIBILITY_FILE_KEY, remoteRef: { key: core/sale-eligibility-file-key } }
     - { secretKey: PEAKET_MERCH_VOUCHER_KEY, remoteRef: { key: core/merch-voucher-key } }
+
+# 감사·CS 요청 사건을 Kafka로 보내고 굿즈 재고 만료·결제 결과·환급 재시도, 판매 설정 다시 맞추기를 도는 릴레이. 이 파드가 돌지 않으면 사건이 나가지 않고, 마이그레이션 때 만든 Outbox 일 파티션이 끝나면 쓰기도 멈춘다(ADR-0560).
+# 같은 이미지의 dist/relay.js, 복제 2, Lease 리더 하나. DB 주소 PEAKET_OUTBOX_DATABASE_URL(릴레이 역할)·PEAKET_MAINTENANCE_DATABASE_URL(정비 역할)은 core-svc-relay-secrets에서 온다. 서비스 역할 주소 PEAKET_DATABASE_URL과 그 밖의 비밀은 core-svc-secrets에서 함께 받는다.
+# 하나라도 없으면 시작하지 않는다. Kafka 주소와 계정은 환경 값이 덮는다(서비스 파드와 역할이 다르다).
+# 굿즈 재고 Redis PEAKET_SHOP_REDIS_URL과 대기열 Redis PEAKET_QUEUE_REDIS_URL, 이미지 버킷 PEAKET_IMAGE_BUCKET도 읽는다. 없으면 그 일만 다음 바퀴로 미룬다
+outboxRelay:
+  enabled: true
+  replicas: 2
+  command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/relay.js"]
+  secretEnvFrom: core-svc-relay-secrets
+  env:
+    PEAKET_KAFKA_BROKERS: "<trade-control-msk-bootstrap-brokers>"
+    PEAKET_KAFKA_AUTH: msk-iam
+    PEAKET_KAFKA_MSK_ROLE_ARN: "arn:aws:iam::<ACCOUNT_ID>:role/peaket-msk-core-svc-outbox-relay"
+    AWS_REGION: ap-northeast-2
+    # 공연예술통합전산망 1일 전송의 표 수. 이 릴레이만 부른다. 전산망 주소 PEAKET_KOPIS_URL이 없으면 그 일을 등록하지 않는다
+    PEAKET_PURCHASE_GRPC_ADDR: purchase-svc-grpc.purchase.svc.cluster.local:50051
+  resources:
+    requests: { cpu: 100m, memory: 256Mi }
+    limits: { memory: 512Mi }
 
 # DB 마이그레이션 PreSync Job(BAS-060, F-09-2). 이 서비스만 켠다. Secret 키는 ddl-url·maintenance-url이다.
 migration:

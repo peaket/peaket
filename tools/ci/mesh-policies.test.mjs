@@ -542,6 +542,8 @@ test('D-T36 MG-12 배포 값의 내부 주소: 다른 네임스페이스를 짧�
     ['purchase-svc', 'queue-svc-grpc.queue.svc.cluster.local:50051', 'queue-svc-grpc.core.svc.cluster.local:50051', ['PEAKET_QUEUE_GRPC_ADDR', '네임스페이스는 queue']],
     ['core-notify-sender', 'identity-svc-grpc:50051', 'trust-svc-grpc.trust.svc.cluster.local:50051', ['PEAKET_IDENTITY_GRPC_URL', '부르는 쪽 목록에 없어']],
     ['identity-svc', 'http://core-svc:8080', 'http://realtime-gw.purchase.svc.cluster.local:8080', ['PEAKET_CORE_HTTP_URL', '부르는 쪽 목록에 없어']],
+    // 릴레이가 받는 주소는 서비스가 아니라 릴레이의 신원으로 본다(ADR-0560)
+    ['core-svc', 'purchase-svc-grpc.purchase.svc.cluster.local:50051', 'ticket-svc-grpc.ticket.svc.cluster.local:50052', ['PEAKET_PURCHASE_GRPC_ADDR', 'core-svc-outbox-relay', '부르는 쪽 목록에 없어']],
   ]) {
     const root = fixture();
     const before = readIn(root, VALUES(w));

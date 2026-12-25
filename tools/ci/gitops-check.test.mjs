@@ -133,6 +133,16 @@ test('D-T32 ⑥ 붙는 Kafka 클러스터의 주소가 환경 값에 없거나 �
   // 텔레메트리에 붙지 않는 배포 단위에는 그 주소를 묻지 않고, Kafka를 쓰지 않는 배포 단위는 보지 않는다
   assert.deepEqual(run('identity-svc', { PEAKET_TELEMETRY_KAFKA_BROKERS: undefined }), []);
   assert.deepEqual(checkKafkaValues([{ file: 'web.yaml', name: 'web', values: {} }], workloads), []);
+  // 켠 릴레이는 자기 역할로 붙는다. 서비스 역할을 그대로 두거나 인증을 빼면 알린다(ADR-0560)
+  const relay = (env, o = {}) => checkKafkaValues([{ file: 'r.yaml', name: 'purchase-svc', values: { service: { env: good('purchase-svc') }, outboxRelay: { enabled: true, env, ...o } } }], workloads);
+  const own = { ...good('purchase-svc'), PEAKET_KAFKA_MSK_ROLE_ARN: 'arn:aws:iam::111122223333:role/peaket-msk-purchase-svc-outbox-relay' };
+  assert.deepEqual(relay(own), []);
+  assert.match(relay(good('purchase-svc')).join(), /릴레이: PEAKET_KAFKA_MSK_ROLE_ARN이 peaket-msk-purchase-svc-outbox-relay이 아니다/);
+  assert.match(relay({}).join(), /PEAKET_KAFKA_BROKERS가 없다.*PEAKET_KAFKA_AUTH/);
+  // 주소를 Secret으로 받으면 주소는 묻지 않지만 인증은 묻는다
+  assert.deepEqual(relay({ ...own, PEAKET_KAFKA_BROKERS: undefined }, { secretEnvFrom: 's' }), []);
+  assert.match(relay({}, { secretEnvFrom: 's' }).join(), /PEAKET_KAFKA_AUTH/);
+  assert.deepEqual(relay({}, { enabled: false }), []);
   // 최초 방문 쿠키 키는 비밀이라 이름만 본다
   assert.match(run('queue-svc', {}, {}).join(), /externalSecret\.data에 PEAKET_FIRST_VISIT_COOKIE_KEYS가 없다/);
 });
