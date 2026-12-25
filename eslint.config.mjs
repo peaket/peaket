@@ -11,6 +11,7 @@ import { serviceSecurityConfigs, serviceSecurityPlugin } from './packages/config
 import { webCompatConfigs, tsParser } from './packages/config/eslint/web-compat.mjs';
 import { webSecurityConfigs, webSecurityPlugin } from './packages/config/eslint/web-security.mjs';
 import { webBoundaryConfigs } from './packages/config/eslint/web-boundaries.mjs';
+import { serverStateConfigs } from './packages/config/eslint/server-state.mjs';
 
 /** 화면 코드(앱과 화면용 패키지의 소스). 브라우저 지원 린트를 건다(docs/frontend.md §1.5, BAS-210) */
 export const WEB_FILES = [
@@ -219,6 +220,8 @@ export default [
   ...webSecurityConfigs(WEB_FILES),
   // 화면 앱 구조: FSD 층 방향·조각 공개 파일·파일 이름·받는 값 타입 이름·Next.js 경로 파일(ADR-0329). 들이기 전 위반은 기준선 파일에 둔다
   ...webBoundaryConfigs(),
+  // 화면의 서버 값 읽기는 TanStack Query로(ADR-0600). useEffect로 REST를 부르던 곳은 기준선 파일에 개수로 두고 줄이기만 한다
+  ...serverStateConfigs(),
   NO_MOCKS_IN_APPS,
   API_CLIENT_HOME,
   ...PROTOTYPE_EVERYWHERE,
