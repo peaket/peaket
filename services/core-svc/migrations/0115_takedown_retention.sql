@@ -2,8 +2,6 @@
 -- 정비 역할만 지운다. 본문 지문(content_fingerprint)은 읽지 못한다.
 GRANT SELECT ("id", "review_id", "hidden_at"), DELETE ON "takedown_action" TO core_maintenance;
 --> statement-breakpoint
-CREATE INDEX "takedown_action_hidden_idx" ON "takedown_action" USING btree ("hidden_at", "id");
---> statement-breakpoint
 -- 파기 기록 함수(0113)의 허용 대상에 하나를 더한다. 나머지는 그대로다(tools/ci/erasure-record-function.test.mjs가 견준다)
 CREATE OR REPLACE FUNCTION public.peaket_erasure_record(p_id uuid, p_record jsonb, p_headers jsonb)
 RETURNS void

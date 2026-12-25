@@ -1,15 +1,11 @@
 -- 부정 예매 사건 기록과 예매 제한 기록의 보존 끝 파기(docs/data.md §6, FR-044, ADR-0173 결정 7, ADR-0089, ADR-0555, FEAT-retention-jobs-3-2026-12-25).
--- 사건은 닫힌 뒤 3년, 제한은 끝나거나 풀린 뒤 3년이다. 진행 중이거나 증거 묶음이 아직 파기되지 않은 것(분쟁·수사 보전 포함)은 남긴다.
+-- 사건은 닫힌 뒤 3년, 제한은 끝나거나 풀린 뒤 3년이다. 진행 중이거나 분쟁·수사로 보전 중인 것은 남긴다.
+-- 증거 묶음 행이 있는 사건은 파기한 묶음이라도 남긴다: 묶음 행과 관리 연속성 기록은 지울 수 없고 언제까지 둘지 정하지 않았다(unbuilt U-25).
 -- 감사 사슬(audit_chain)은 건드리지 않는다.
 -- 제한을 일찍 풀면 ends_at은 처음 정한 끝이라 푼 때를 따로 적는다. 비어 있으면 ends_at으로 센다.
 ALTER TABLE "booking_restriction" ADD COLUMN IF NOT EXISTS "ended_at" timestamp with time zone;
 --> statement-breakpoint
--- 파기한 증거 묶음의 행과 관리 연속성 기록은 사건보다 오래 남는다(지울 수 없는 해시 사슬이다). 그래서 외래 키를 떼고 사건 ID만 둔다.
-ALTER TABLE "evidence_bundle" DROP CONSTRAINT IF EXISTS "evidence_bundle_case_id_fkey";
---> statement-breakpoint
-CREATE INDEX IF NOT EXISTS "fraud_case_closed_idx" ON "fraud_case" ("closed_at", "id") WHERE "closed_at" IS NOT NULL;
---> statement-breakpoint
--- 지워도 되는 사건: 닫힌 때와 마지막 이의 판단 가운데 늦은 때부터 3년이 지났고, 남은 증거 묶음·열린 승인·기다리는 이의·효력 있는 제한이 없다
+-- 지워도 되는 사건: 닫힌 때와 마지막 이의 판단 가운데 늦은 때부터 3년이 지났고, 증거 묶음 행·열린 승인·기다리는 이의·효력 있는 제한이 없다
 CREATE OR REPLACE FUNCTION public.peaket_fraud_case_purgeable(p_id uuid)
 RETURNS boolean
 LANGUAGE sql
@@ -21,7 +17,7 @@ AS $peaket$
     WHERE c.id = p_id AND c.status IN ('ACTIONED', 'CLEARED', 'REVERSED') AND c.closed_at IS NOT NULL
       AND (greatest(c.closed_at, (SELECT max(m.objection_decided_at) FROM public.fraud_cluster_member m WHERE m.cluster_id = c.cluster_id)) AT TIME ZONE 'UTC' + interval '3 years') AT TIME ZONE 'UTC' <= now()
       AND NOT EXISTS (SELECT 1 FROM public.fraud_cluster_member m WHERE m.cluster_id = c.cluster_id AND m.objection_result = 'SUBMITTED')
-      AND NOT EXISTS (SELECT 1 FROM public.evidence_bundle b WHERE b.case_id = c.id AND b.status <> 'DISPOSED')
+      AND NOT EXISTS (SELECT 1 FROM public.evidence_bundle b WHERE b.case_id = c.id)
       AND NOT EXISTS (SELECT 1 FROM public.approval_request a WHERE a.kind = 'FRAUD_ACTION' AND a.target_ref = c.id::text AND a.status IN ('PENDING_APPROVAL', 'EXECUTING', 'FAILED'))
       AND NOT EXISTS (SELECT 1 FROM public.booking_restriction r WHERE r.fraud_case_id = c.id AND r.status = 'ACTIVE' AND r.ends_at > now()))
 $peaket$;

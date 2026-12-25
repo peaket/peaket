@@ -81,10 +81,9 @@ describe('부정 예매 사건 3년', () => {
     const keep: string[] = [];
     for (const status of ['INVESTIGATING', 'APPEAL_PENDING', 'DECISION_PENDING', 'OBJECTED']) keep.push((await fraudCase({ row: { status } })).id);
     keep.push((await fraudCase({ row: { closed_at: null } })).id);
-    for (const status of ['BUILDING', 'SEALED']) {
+    // 파기한 묶음도 행과 관리 연속성 기록이 남아 사건을 함께 둔다(unbuilt U-25)
+    for (const status of ['BUILDING', 'SEALED', 'DISPOSED']) {
       const c = await fraudCase();
-      // 파기한 묶음이 하나 있어도 다른 묶음이 남았으면 남긴다
-      await seedRow(admin, 'evidence_bundle', { case_id: c.id, status: 'DISPOSED' });
       await seedRow(admin, 'evidence_bundle', { case_id: c.id, status, hold_reason: 'INVESTIGATION' });
       keep.push(c.id);
     }
@@ -104,20 +103,15 @@ describe('부정 예매 사건 3년', () => {
     expect(await recorded('fraud-case')).toEqual([]);
   });
 
-  test('V-T32 ⑲ 3년 하루 전은 남기고 당일부터 이력·그래프 점·묶음까지 지우며, 파기한 묶음의 관리 기록과 감사 사슬은 그대로다', async () => {
+  test('V-T32 ⑲ 3년 하루 전은 남기고 당일부터 이력·그래프 점·묶음까지 지우며, 감사 사슬은 그대로다', async () => {
     const young = await fraudCase({ row: { closed_at: threeYearsAgo(1) } });
     const old = await fraudCase();
-    const bundleId = randomUUID();
-    await seedRow(admin, 'evidence_bundle', { id: bundleId, case_id: old.id, event_id: old.eventId, status: 'DISPOSED' });
-    await seedRow(admin, 'evidence_custody_log', { bundle_id: bundleId, seq: 1, action: 'DISPOSED' });
     const chain = async () => (await admin.pool.query('select count(*)::int as n, max(seq)::text as last from audit_chain')).rows;
     const before = await chain();
 
     await run('fraud-case-retention');
     for (const [table, column] of [['fraud_case', 'id'], ['fraud_case_event', 'case_id'], ['fraud_graph_node', 'case_id']] as const) expect(await ids(table, column), table).toEqual([young.id]);
     for (const [table, column] of [['fraud_cluster', 'id'], ['fraud_cluster_member', 'cluster_id']] as const) expect(await ids(table, column), table).toEqual([young.clusterId]);
-    expect(await ids('evidence_bundle')).toEqual([bundleId]);
-    expect(await ids('evidence_custody_log', 'bundle_id')).toContain(bundleId);
     expect(await chain()).toEqual(before);
     expect(await recorded('fraud-case')).toEqual([old.id]);
     // 다시 돌려도 더 지우거나 더 적지 않는다
