@@ -323,12 +323,13 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
 
   // 로그인을 아직 확인하지 못했고 이 기기에 저장한 티켓도 없으면 화면을 숨긴다(비로그인에게 '불러오는 중'·기기 등록 안내가 잠깐 보이지 않게,
   // 소유자 피드백 2026-12-21). 저장한 티켓이 있으면 연결이 없어도 입장 QR을 바로 보여야 하므로 숨기지 않는다
+  // 자리는 그대로 두고 그림만 숨긴다(visibility). 자리까지 없애면(hidden) 바닥글이 맨 위에 그려졌다가 확인 뒤 화면 아래로 밀린다(월렛 CLS 0.413, 한도 0.1, 2026-12-25)
   const unconfirmed = ORIGINS.api !== '' && (session.status === 'loading' || session.status === 'guest') && (cards?.length ?? 0) === 0;
 
   return (
     <>
       <OfflineBannerLazy forceOffline={offline} />
-      <main className="page-main" id="main" tabIndex={-1} hidden={unconfirmed} aria-busy={unconfirmed ? true : undefined}>
+      <main className="page-main" id="main" tabIndex={-1} style={unconfirmed ? { visibility: 'hidden' } : undefined} aria-busy={unconfirmed ? true : undefined}>
         <div className="col mx-auto w-full max-w-[1040px] gap-6 px-4 pt-5 pb-10 md:gap-7 md:px-6 md:pb-12 lg:gap-8 lg:px-8 lg:pt-8 lg:pb-16">
           <h1 className="t-xl lg:text-[32px] lg:leading-[42px]">{detail ? '티켓 상세' : '마이 티켓'}</h1>
           {returnNotice ? (

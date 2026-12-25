@@ -114,6 +114,35 @@ test('BAT-177 T6 ⑥ 기본 폭: 실제 월렛 /my/tickets 첫 HTML은 불러오
   expect(html).not.toMatch(/tkt-lumen-/);
 });
 
+test('NFR-012 기본 폭: 로그인을 확인하는 동안 월렛 본문은 보이지 않지만 자리는 지켜, 확인한 뒤 바닥글이 밀리지 않는다', async ({ page, context }) => {
+  await fanApi(context);
+  let confirm;
+  const held = new Promise((done) => (confirm = done));
+  const hold = async (route) => {
+    await held;
+    await route.fallback();
+  };
+  await context.route((url) => url.origin === new URL(FAN_API_ORIGIN).origin && url.pathname === '/v1/identity/me', hold);
+  // 표 목록도 붙잡아, 확인 앞뒤로 본문이 같은 '불러오는 중'이게 한다
+  let listNow;
+  const listHeld = new Promise((done) => (listNow = done));
+  await context.route((url) => url.origin === new URL(FAN_API_ORIGIN).origin && url.pathname === '/v1/tickets', async (route) => {
+    await listHeld;
+    await route.fallback();
+  });
+  await page.goto(`${WEB}/my/tickets`);
+  const loading = page.getByText('티켓을 불러오는 중입니다');
+  const footerTop = () => page.locator('.wf-notice').first().evaluate((el) => Math.round(el.getBoundingClientRect().top + window.scrollY));
+  await expect(page.locator('#main')).toHaveAttribute('aria-busy', 'true');
+  await expect(loading).toBeHidden();
+  const before = await footerTop();
+  confirm();
+  await expect(loading).toBeVisible();
+  expect(await footerTop()).toBe(before);
+  listNow();
+  await expect(page.getByText('아직 티켓이 없습니다')).toBeVisible();
+});
+
 test('O-T52 ② 기본 폭: 표가 0장이면 "아직 티켓이 없습니다"와 ( 공연 둘러보기 › )다', async ({ page, context }) => {
   const calls = await fanApi(context, { tickets: [list([])] });
   await page.goto(`${WEB}/my/tickets`);
