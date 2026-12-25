@@ -1022,6 +1022,13 @@
     "reason": "F-04-21-close ops 0062(계획 docs/review/plans/F-04-21-close.md §3.5). 색인 둘은 같은 파일에서 만든 빈 새 표 decision_record의 것이라 트랜잭션 안에서 만든다. 멱등 작업 검사 제약 바꾸기는 0048·0060과 같은 꼴(DROP 뒤 NOT VALID로 더하고 VALIDATE)이고, idempotency_record는 24시간 보관의 작은 표다",
     "expiresAt": "2027-06-30"
   },
+  "services/ticket-svc/migrations/0028_account_admission_device_client_id.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "ADR-0493 보완 ticket 0028. 유일 색인을 거는 account_admission_device는 바로 앞 0027이 만드는 표이고 둘 다 처음 함께 나간다. 운영에 적용할 때 표가 비어 있어 막히는 시간이 없다. 소유자 승인 2026-12-25(D25-11)",
+    "expiresAt": "2027-06-30"
+  },
   "services/ops-svc/migrations/0070_payment_ops_tools.sql": {
     "rules": [
       "ban-drop-constraint",
