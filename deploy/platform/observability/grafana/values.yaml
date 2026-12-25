@@ -125,8 +125,11 @@ datasources:
           port: 9440
           protocol: native
           secure: true
+          # 서버 인증서를 낸 저장소용 사설 CA(ADR-0577)
+          tlsAuthWithCACert: true
           username: an_grafana_reader
         secureJsonData:
+          tlsCACert: $__file{/etc/peaket/store-ca/ca.crt}
           password: $__env{PEAKET_GRAFANA_CLICKHOUSE_PASSWORD}
         editable: false
 
@@ -190,6 +193,10 @@ dashboardProviders:
         options:
           path: /var/lib/grafana/dashboards/onsale
 extraConfigmapMounts:
+  - name: peaket-store-ca
+    mountPath: /etc/peaket/store-ca
+    readOnly: true
+    configMap: peaket-store-ca
   - name: peaket-grafana-dashboards-queue
     mountPath: /var/lib/grafana/dashboards/queue
     readOnly: true

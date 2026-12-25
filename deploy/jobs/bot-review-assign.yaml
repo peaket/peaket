@@ -61,8 +61,10 @@ spec:
                 - { name: OTEL_SERVICE_NAME, value: ops-svc }
                 - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
                 - { name: PEAKET_BOT_REVIEW_SOURCE, value: clickhouse }
-                # [가정] ops-svc 값과 같은 Service 이름이다. 분석 저장소 배포 때 확인한다.
+                # ops-svc 값과 같은 Service 이름이다
                 - { name: PEAKET_ANALYTICS_CLICKHOUSE_URL, value: "https://clickhouse.data.svc.cluster.local:8443" }
+                # ClickHouse 서버 인증서를 낸 저장소용 사설 CA(deploy/platform/store-ca, ADR-0577)
+                - { name: NODE_EXTRA_CA_CERTS, value: /etc/peaket/store-ca/ca.crt }
                 - { name: PEAKET_ANALYTICS_CLICKHOUSE_USER, value: an_ops_reader }
                 - { name: PEAKET_BOT_SAMPLE_CLICKHOUSE_USER, value: bot_sample_writer }
                 # 비밀 셋은 Secret ops-svc-secrets의 같은 이름 키에서만 받는다(docs/security/secrets-and-keys.md).
@@ -85,6 +87,9 @@ spec:
                 limits: { memory: 256Mi }
               volumeMounts:
                 - { name: tmp, mountPath: /tmp }
+                - { name: store-ca, mountPath: /etc/peaket/store-ca, readOnly: true }
           volumes:
             - name: tmp
               emptyDir: {}
+            - name: store-ca
+              configMap: { name: peaket-store-ca }

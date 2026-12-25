@@ -70,15 +70,17 @@ service:
     # staging·prod의 ops-svc는 queue·trust 주소가 없으면 시작하지 않는다(docs/features/bot-defense.md §12 'CS 처리 첫 구현')
     PEAKET_QUEUE_GRPC_URL: queue-svc-grpc.queue.svc.cluster.local:50051
     # 표본 후보 원장은 분석 저장소 ClickHouse trust.bot_sample_review다. 적재는 ops-svc bot-sample-ingest와 CronJob bot-review-assign(ADR-0406).
-    # 분석 저장소 배포 때 Service 이름을 확인한다. 사용자는 읽기 전용 an_ops_reader이고 비밀은 Secret(ops-svc-secrets)에서 온다.
+    # 사용자는 읽기 전용 an_ops_reader이고 비밀은 Secret(ops-svc-secrets)에서 온다.
     PEAKET_BOT_REVIEW_SOURCE: clickhouse
     PEAKET_ANALYTICS_CLICKHOUSE_URL: https://clickhouse.data.svc.cluster.local:8443
     PEAKET_ANALYTICS_CLICKHOUSE_USER: an_ops_reader
+    # ClickHouse 서버 인증서를 낸 저장소용 사설 CA(deploy/platform/store-ca, ADR-0577). Node가 공인 CA 목록에 더해 믿는다
+    NODE_EXTRA_CA_CERTS: /etc/peaket/store-ca/ca.crt
     # 수사기관 자료 추출(F-03-8-ops, control-tower §9, 계획 docs/review/plans/F-03-8-ops.md §3.7 감독 결정 O-8): ops-svc가 자료 주인 넷과
     # 접속기록 DB에서 승인된 범위를 모아 제출 파일(CSV)을 감사 버킷에 둔다. staging·prod·demo는 아래 설정이 하나라도 없으면 시작하지 않는다
     # (local·ci는 경고하고 그 항목 셈·뽑기를 실패로 닫는다). 차트에 compliance 덩어리를 env로 옮기는 틀이 아직 없어 이름만 적는다(정리 목록).
     #   PEAKET_IDENTITY_GRPC_URL·PEAKET_CORE_GRPC_URL(위), PEAKET_PURCHASE_GRPC_ADDR·PEAKET_PAYMENT_GRPC_ADDR(<워크로드>-grpc:50051, 환경 값이 넣는다)
-    #   PEAKET_ACCESS_LOG_CLICKHOUSE_URL: 접속기록 ClickHouse HTTP 주소(사용자는 코드 상수 al_authority_reader, 비밀 PEAKET_AL_AUTHORITY_READER_PASSWORD는 Secret)
+    #   PEAKET_ACCESS_LOG_CLICKHOUSE_URL: 접속기록 ClickHouse HTTP 주소 https://clickhouse-access-log.data.svc.cluster.local:8443(분석 저장소와 다른 서버. 사용자는 코드 상수 al_authority_reader, 비밀 PEAKET_AL_AUTHORITY_READER_PASSWORD는 Secret)
     #   PEAKET_COMPLIANCE_BUCKET·PEAKET_COMPLIANCE_KMS_KEY_ID: 제출 파일·법정 원본 버킷과 KMS 키(정본 docs/infra.md에 아직 없다, 값은 비움)
     #   PEAKET_COMPLIANCE_S3_ENDPOINT: 흉내 S3 주소(local·ci만)
     # 내부 HTTP 공유 토큰 PEAKET_INTERNAL_TOKEN은 Secret에서 넣는다(비우면 로컬·CI처럼 검사를 끈다)
@@ -97,6 +99,10 @@ service:
     PEAKET_PURCHASE_CONTROL_GRPC_DNS: purchase-svc-control.purchase.svc.cluster.local:50061
     PEAKET_PAYMENT_CONTROL_GRPC_DNS: payment-svc-control.purchase.svc.cluster.local:50061
   resources:
+  volumes:
+    - { name: store-ca, configMap: { name: peaket-store-ca } }
+  volumeMounts:
+    - { name: store-ca, mountPath: /etc/peaket/store-ca, readOnly: true }
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }
 

@@ -93,7 +93,10 @@ datasources:
       port: 9440
       protocol: native
       secure: true
+      # 서버 인증서를 낸 저장소용 사설 CA(deploy/platform/store-ca, ADR-0577)
+      tlsAuthWithCACert: true
       username: an_grafana_reader
     secureJsonData:
+      tlsCACert: $__file{/etc/peaket/store-ca/ca.crt}
       password: $__env{PEAKET_GRAFANA_CLICKHOUSE_PASSWORD}
     editable: false

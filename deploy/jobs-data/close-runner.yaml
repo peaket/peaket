@@ -108,6 +108,10 @@ spec:
                 # TLS 포트만 쓴다(ADR-0053 결정 9). 마감 실행기와 dbt가 함께 읽는다
                 - { name: PEAKET_ANALYTICS_CLICKHOUSE_PORT, value: "8443" }
                 - { name: PEAKET_ANALYTICS_CLICKHOUSE_SECURE, value: "true" }
+                # ClickHouse 서버 인증서를 낸 저장소용 사설 CA(deploy/platform/store-ca, ADR-0577)
+                - { name: NODE_EXTRA_CA_CERTS, value: /etc/peaket/store-ca/ca.crt }
+                # dbt(파이썬)는 OpenSSL의 기본 CA 자리를 본다. dbt가 붙는 곳은 ClickHouse뿐이라 이 CA만 믿게 한다
+                - { name: SSL_CERT_FILE, value: /etc/peaket/store-ca/ca.crt }
                 - { name: PEAKET_ANALYTICS_CLICKHOUSE_USER, value: an_transform }
                 - { name: PEAKET_CLOSE_INTAKE_CLICKHOUSE_USER, value: an_intake }
                 - { name: PEAKET_OPS_HTTP_URL, value: "http://ops-svc.core.svc.cluster.local:8080" }
@@ -133,6 +137,7 @@ spec:
               volumeMounts:
                 - { name: tmp, mountPath: /tmp }
                 - { name: holidays, mountPath: /etc/peaket/holidays, readOnly: true }
+                - { name: store-ca, mountPath: /etc/peaket/store-ca, readOnly: true }
           volumes:
             # dbt의 target·log 폴더
             - name: tmp
@@ -140,3 +145,5 @@ spec:
             # 다른 서비스와 같은 공휴일 달력 파일. 없으면 파드가 뜨지 않는다
             - name: holidays
               configMap: { name: peaket-holiday-calendar }
+            - name: store-ca
+              configMap: { name: peaket-store-ca }

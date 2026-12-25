@@ -1,0 +1,77 @@
+# ClickHouse 서버 인증서를 내는 저장소용 사설 인증 기관(ADR-0577). 메시 CA·스캐너 CA·게이트웨이의 공인 인증서와 따로다.
+# - 발급자를 네임스페이스 범위(Issuer)로 두어 data 네임스페이스의 Certificate만 이 기관의 인증서를 받는다
+# - 기관의 개인키는 Secret peaket-store-ca(data 네임스페이스)에만 있다. 저장소에는 값이 없다
+# - 수명은 [가정]이다. 갱신 시점은 남은 수명 1/3(docs/infra.md §9)
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: peaket-store-ca-root
+  namespace: data
+  labels: { app.kubernetes.io/part-of: peaket }
+spec:
+  selfSigned: {}
+---
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: peaket-store-ca
+  namespace: data
+  labels: { app.kubernetes.io/part-of: peaket }
+spec:
+  isCA: true
+  commonName: PEAKET store CA
+  secretName: peaket-store-ca
+  duration: 43800h
+  renewBefore: 14600h
+  privateKey:
+    algorithm: ECDSA
+    size: 256
+    # 갱신해도 키를 바꾸지 않는다: 클라이언트가 가진 앞 CA 인증서로도 새 서버 인증서가 확인된다. 키를 바꿀 때는 README의 두 벌 절차를 쓴다
+    rotationPolicy: Never
+  issuerRef: { name: peaket-store-ca-root, kind: Issuer }
+---
+apiVersion: cert-manager.io/v1
+kind: Issuer
+metadata:
+  name: peaket-store-ca
+  namespace: data
+  labels: { app.kubernetes.io/part-of: peaket }
+spec:
+  ca:
+    secretName: peaket-store-ca
+---
+# 분석 저장소(골드·브론즈·실시간 표·조사). 복제본끼리 쓰는 이름은 ClickHouse를 배포할 때 더한다
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: clickhouse
+  namespace: data
+  labels: { app.kubernetes.io/part-of: peaket }
+spec:
+  secretName: clickhouse-tls
+  duration: 2160h
+  renewBefore: 720h
+  privateKey: { algorithm: ECDSA, size: 256, rotationPolicy: Always }
+  usages: [digital signature, server auth]
+  dnsNames:
+    - clickhouse.data.svc
+    - clickhouse.data.svc.cluster.local
+  issuerRef: { name: peaket-store-ca, kind: Issuer }
+---
+# 법정 접속기록 저장소(분석 저장소와 다른 서버, data/clickhouse/access-log/README.md)
+apiVersion: cert-manager.io/v1
+kind: Certificate
+metadata:
+  name: clickhouse-access-log
+  namespace: data
+  labels: { app.kubernetes.io/part-of: peaket }
+spec:
+  secretName: clickhouse-access-log-tls
+  duration: 2160h
+  renewBefore: 720h
+  privateKey: { algorithm: ECDSA, size: 256, rotationPolicy: Always }
+  usages: [digital signature, server auth]
+  dnsNames:
+    - clickhouse-access-log.data.svc
+    - clickhouse-access-log.data.svc.cluster.local
+  issuerRef: { name: peaket-store-ca, kind: Issuer }

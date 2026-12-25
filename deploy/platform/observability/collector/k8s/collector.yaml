@@ -1860,6 +1860,10 @@ spec:
                   fieldPath: spec.nodeName
             - name: PEAKET_CLUSTER
               value: <PEAKET_CLUSTER>
+            # 접속기록 ClickHouse의 인증서를 낸 저장소용 사설 CA(deploy/platform/store-ca, ADR-0577).
+            # 수집기(Go)는 이 폴더를 이미지의 공인 CA 묶음에 더해 읽는다. MSK의 공인 인증서도 그대로 확인된다
+            - name: SSL_CERT_DIR
+              value: /etc/peaket/store-ca
           ports:
             - name: grpc-otlp
               containerPort: 4317
@@ -1882,6 +1886,9 @@ spec:
               readOnly: true
             - name: otelcol-data
               mountPath: /var/lib/otelcol
+            - name: store-ca
+              mountPath: /etc/peaket/store-ca
+              readOnly: true
           securityContext:
             allowPrivilegeEscalation: false
             capabilities:
@@ -1892,6 +1899,9 @@ spec:
         - name: config
           configMap:
             name: otel-agent
+        - name: store-ca
+          configMap:
+            name: peaket-store-ca
         - name: varlogpods
           hostPath:
             path: /var/log/pods

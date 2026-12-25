@@ -57,8 +57,10 @@ externalSecret:
 # 백업·대조 대상(Envoy Gateway·Kafka·ClickHouse HTTP). 값은 정본과 jobs.yaml에서 읽는다.
 targets:
   clickhouse:
-    # ClickHouse HTTP. read-only al_export 사용자로 대조·사본을 읽는다(T3에서 추가한 작업 전용 사용자).
-    url: https://clickhouse.data.svc:8443
+    # 법정 접속기록 ClickHouse(수집기가 넣는 곳과 같은 서버, 분석 저장소와 다르다)의 HTTP. read-only al_export 사용자로 대조·사본을 읽는다(T3에서 추가한 작업 전용 사용자).
+    url: https://clickhouse-access-log.data.svc:8443
+    # 서버 인증서를 낸 저장소용 사설 CA의 공개 인증서(deploy/platform/store-ca, ADR-0577)
+    caConfigMap: peaket-store-ca
     database: access_log
     user: al_export
   envoy:

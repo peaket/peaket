@@ -84,7 +84,7 @@ test('OPS-070 T3 차트는 3 CronJob과 복원 Job을 정본 일정·KST·관측
     assert.deepEqual(container.securityContext.capabilities.drop, ['ALL']);
     assert.ok(container.args.some((a) => ['reconcile', 'anchor', 'copy'].includes(a)), `${c.metadata.name}: 작업 모드`);
     const env = Object.fromEntries(container.env.map((e) => [e.name, e.value ?? e.valueFrom]));
-    assert.equal(env.PEAKET_CLICKHOUSE_URL, 'https://clickhouse.data.svc:8443');
+    assert.equal(env.PEAKET_CLICKHOUSE_URL, 'https://clickhouse-access-log.data.svc:8443');
     assert.equal(env.PEAKET_ENVOY_URL, 'http://prometheus.observability.svc:9090');
     assert.equal(env.PEAKET_BUCKET_NAME, 'peaket-access-log-copy');
     assert.equal(env.PEAKET_PUSHGATEWAY_URL, 'http://prometheus-pushgateway.observability.svc:9091');

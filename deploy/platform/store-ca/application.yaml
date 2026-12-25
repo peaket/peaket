@@ -1,0 +1,25 @@
+# 저장소용 사설 인증 기관 Argo CD Application(ADR-0577, docs/infra.md §9 '인증서 라이프사이클').
+# manifests/의 cert-manager 객체를 data 네임스페이스에 싣는다. 모두 네임스페이스 범위라 데이터 팀 프로젝트로 충분하다.
+# 차례: cert-manager(infra/stacks/staging/cert-manager.tf) → 이 묶음 → ConfigMap peaket-store-ca(README.md) → ClickHouse와 그 클라이언트.
+# 실제 클러스터 동기화는 배포 때(T4) 한다
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: peaket-store-ca
+  namespace: argocd
+  labels:
+    app.kubernetes.io/part-of: peaket
+    peaket.io/environment: platform
+spec:
+  project: peaket-data
+  source:
+    repoURL: https://github.com/peaket/peaket
+    targetRevision: develop
+    path: deploy/platform/store-ca/manifests
+  destination:
+    server: https://kubernetes.default.svc
+    namespace: data
+  syncPolicy:
+    # prune을 끈다: 파일을 잘못 지웠을 때 인증 기관이 함께 사라지면 모든 저장소 연결이 끊긴다
+    automated: { prune: false, selfHeal: true }
+    syncOptions: [CreateNamespace=true]

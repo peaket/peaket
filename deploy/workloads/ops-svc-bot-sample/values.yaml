@@ -10,7 +10,7 @@
 #      소비자 그룹 peaket.ops-svc-bot-sample.<환경>, deploy/data/peaket-data.yaml)
 #   3. Secret ops-svc-secrets에 PEAKET_BOT_SAMPLE_CLICKHOUSE_PASSWORD(docs/security/secrets-and-keys.md). 이 Secret에는 작업자가 쓰지 않는
 #      ops DB 주소도 들어 있다. 전용 Secret으로 나눌지 그때 정한다
-#   4. 분석 저장소 ClickHouse의 실제 Service 이름 확인(아래 주소)
+#   4. ConfigMap peaket-store-ca(deploy/platform/store-ca/README.md)
 #   5. 심장 박동 rt-pulse를 먼저 띄운다. '계속 밀림' 경보가 그것에 기댄다(docs/observability.md §5 '스트림 작업자 신호')
 name: ops-svc-bot-sample
 
@@ -44,6 +44,12 @@ service:
     # 비밀번호는 env에 두지 않고 Secret(secretEnvFrom)으로 받는다
     PEAKET_ANALYTICS_CLICKHOUSE_URL: https://clickhouse.data.svc.cluster.local:8443
     PEAKET_BOT_SAMPLE_CLICKHOUSE_USER: bot_sample_writer
+    # ClickHouse 서버 인증서를 낸 저장소용 사설 CA(deploy/platform/store-ca, ADR-0577). Node가 공인 CA 목록에 더해 믿는다
+    NODE_EXTRA_CA_CERTS: /etc/peaket/store-ca/ca.crt
+  volumes:
+    - { name: store-ca, configMap: { name: peaket-store-ca } }
+  volumeMounts:
+    - { name: store-ca, mountPath: /etc/peaket/store-ca, readOnly: true }
   resources:
     requests: { cpu: 100m, memory: 256Mi }
     limits: { memory: 512Mi }

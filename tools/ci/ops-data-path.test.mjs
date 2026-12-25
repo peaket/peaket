@@ -53,6 +53,44 @@ test('DATA-PATH ① [ASVS v5.0.0-12.3.1] [ASVS v5.0.0-12.3.2] ClickHouse로 가�
   assert.deepEqual([...sources.map((file) => ({ file, text: read(file) })), ...deploy, { file: 'data/profiles.yml', text: read('data/profiles.yml') }].filter((x) => off.test(x.text)).map((x) => x.file), []);
 });
 
+test('DATA-PATH ⑭ [ASVS v5.0.0-12.3.2] [ASVS v5.0.0-12.3.4] ClickHouse로 가는 클라이언트마다 저장소용 사설 CA를 믿고, 부르는 이름이 모두 그 CA가 낸 인증서에 있으며, 개인키는 저장소에 없다', () => {
+  const objects = parseAllDocuments(read('deploy/platform/store-ca/manifests/certificates.yaml')).map((d) => d.toJS());
+  const certs = objects.filter((o) => o.kind === 'Certificate');
+  assert.ok(objects.every((o) => o.metadata.namespace === 'data' && ['Certificate', 'Issuer'].includes(o.kind)), '발급자는 data 네임스페이스 밖에서 쓸 수 없다');
+  const ca = certs.find((c) => c.spec.isCA);
+  // 갱신 때 키가 바뀌면 클라이언트가 가진 CA로 확인되지 않는다
+  assert.equal(ca.spec.privateKey.rotationPolicy, 'Never');
+  const servers = certs.filter((c) => !c.spec.isCA);
+  for (const c of servers) assert.deepEqual([c.spec.issuerRef, c.spec.usages.includes('server auth')], [{ name: 'peaket-store-ca', kind: 'Issuer' }, true], c.metadata.name);
+  const hours = (v) => Number(/^(\d+)h$/.exec(v)[1]);
+  for (const c of certs) assert.equal(hours(c.spec.renewBefore) * 3, hours(c.spec.duration), `${c.metadata.name}: 남은 수명 1/3에 갱신한다(docs/infra.md §9)`);
+  const names = new Set(servers.flatMap((c) => c.spec.dnsNames));
+
+  // 배포 원천에서 부르는 이름이 모두 인증서에 있고, 그 파일이 CA를 붙인다(차트는 틀과 값이 다른 파일이다)
+  const trustOf = { 'deploy/platform/observability/access-log/chart/values.yaml': 'deploy/platform/observability/access-log/chart/templates/_helpers.tpl', 'deploy/platform/observability/collector/access-log.yaml': 'deploy/platform/observability/collector/k8s/collector.yaml' };
+  const clients = deploy.filter((d) => !d.file.startsWith('deploy/platform/store-ca/') && /\bclickhouse[\w-]*\.data\.svc/.test(d.text));
+  assert.ok(clients.length >= 9, clients.map((c) => c.file).join());
+  for (const { file, text } of clients) {
+    for (const [host] of text.matchAll(/\bclickhouse[\w-]*\.data\.svc(?:\.cluster\.local)?/g)) assert.ok(names.has(host), `${file}: ${host}의 인증서가 없다`);
+    const trust = read(trustOf[file] ?? file).replace(/^\s*#.*$/gm, '');
+    assert.match(trust, /(NODE_EXTRA_CA_CERTS|SSL_CERT_DIR|tlsCACert)[\s\S]{0,40}\/etc\/peaket\/store-ca/, `${file}: 사설 CA를 믿는 설정이 없다`);
+    if (!file.endsWith('datasources-platform.yaml')) assert.match(trust, /mountPath: \/etc\/peaket\/store-ca/, `${file}: CA 파일을 붙이지 않는다`);
+  }
+  // 마감 실행기는 Node와 dbt(파이썬)가 따로 붙는다
+  const env = Object.fromEntries(closeRunner().spec.jobTemplate.spec.template.spec.containers[0].env.map((e) => [e.name, e.value]));
+  assert.deepEqual([env.NODE_EXTRA_CA_CERTS, env.SSL_CERT_FILE], ['/etc/peaket/store-ca/ca.crt', '/etc/peaket/store-ca/ca.crt']);
+  // 개인키가 든 Secret은 이름만 있고 클라이언트가 붙이지 않는다
+  assert.deepEqual(deploy.filter((d) => /secretName: peaket-store-ca\b|secret: \{ secretName: clickhouse[\w-]*-tls/.test(d.text) && !d.file.startsWith('deploy/platform/store-ca/')).map((d) => d.file), []);
+  assert.deepEqual(deploy.filter((d) => /BEGIN (EC |RSA )?PRIVATE KEY/.test(d.text)).map((d) => d.file), []);
+});
+
+test('DATA-PATH ⑮ 법정 접속기록을 넣는 곳·하루 사본을 뜨는 곳은 같은 서버이고 분석 저장소와 다르다', () => {
+  const hostOf = (p) => /(clickhouse[\w-]*)\.data\.svc/.exec(read(p).replace(/^\s*#.*$/gm, ''))[1];
+  const writers = ['deploy/platform/observability/collector/access-log.yaml', 'deploy/platform/observability/collector/k8s/collector.yaml', 'deploy/platform/observability/access-log/chart/values.yaml'].map(hostOf);
+  assert.deepEqual(writers, ['clickhouse-access-log', 'clickhouse-access-log', 'clickhouse-access-log']);
+  assert.equal(hostOf('deploy/workloads/ops-svc/values.yaml'), 'clickhouse');
+});
+
 test('DATA-PATH ② [ASVS v5.0.0-12.3.1] [ASVS v5.0.0-12.3.2] ops Aurora는 TLS를 강제하고 인증서를 확인하며, Kafka는 TLS만 받고, 서비스의 Kafka 연결은 TLS를 켠다', () => {
   const data = parse(read('deploy/data/peaket-data.yaml'));
   assert.ok(data.aurora.clusters.some((c) => c.name === 'ops'));

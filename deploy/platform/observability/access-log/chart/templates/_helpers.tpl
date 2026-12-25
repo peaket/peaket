@@ -56,6 +56,8 @@ containers:
         value: /tmp/access-log-metrics.prom
       - name: PEAKET_CLICKHOUSE_URL
         value: {{ $ctx.Values.targets.clickhouse.url | quote }}
+      - name: NODE_EXTRA_CA_CERTS
+        value: /etc/peaket/store-ca/ca.crt
       - name: PEAKET_CLICKHOUSE_USER
         value: {{ $ctx.Values.targets.clickhouse.user | quote }}
       - name: PEAKET_ENVOY_URL
@@ -90,6 +92,9 @@ containers:
         readOnly: true
       - name: tmp
         mountPath: /tmp
+      - name: store-ca
+        mountPath: /etc/peaket/store-ca
+        readOnly: true
 volumes:
   - name: scripts
     configMap:
@@ -97,4 +102,7 @@ volumes:
       defaultMode: 0555
   - name: tmp
     emptyDir: {}
+  - name: store-ca
+    configMap:
+      name: {{ $ctx.Values.targets.clickhouse.caConfigMap }}
 {{- end -}}
