@@ -30,9 +30,9 @@ const BY_OPERATION: Partial<Record<ProblemType, Partial<Record<OperationId, stri
   'booking-restricted': { createQueueAdmission: 'queue.admission.restricted', createOrder: 'order.create.restricted' },
 };
 
-export const PROBLEM_COPY_KEYS = Object.fromEntries(
-  (Object.keys(PROBLEM_TYPES) as ProblemType[]).map((t) => [t, FROM_TABLE[t] ?? `problem.${t}`]),
-) as Record<ProblemType, string>;
+// 쓰지 않는 화면의 묶음에서 오류 목록 전체(제목 포함)가 빠지게 부수 효과 없는 호출로 표시한다
+export const PROBLEM_COPY_KEYS = /* @__PURE__ */ (() =>
+  Object.fromEntries((Object.keys(PROBLEM_TYPES) as ProblemType[]).map((t) => [t, FROM_TABLE[t] ?? `problem.${t}`])))() as Record<ProblemType, string>;
 
 const isKnown = (t: string): t is ProblemType => Object.hasOwn(PROBLEM_TYPES, t);
 
