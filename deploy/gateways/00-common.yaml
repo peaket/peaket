@@ -21,6 +21,8 @@ spec:
 # - 경로 칸은 쿼리를 뗀 %REQ_WITHOUT_QUERY(:PATH)%다. Envoy Gateway v1.10은 이 명령을 보면 envoy.formatter.req_without_query를 스스로 더한다(internal/xds/translator/accesslog.go).
 # - 조사 칸 ja4·asn·edgeBotLabels는 Lua가 원본 확인 뒤에 남긴 값이다(위조 머리는 지워져 비는 칸, docs/features/bot-defense.md §3.3). 토큰의 jny는 입장 토큰 확인(BAT-057)과 함께 싣는다.
 # - 원본 확인 값(docs/security/secrets-and-keys.md 'CloudFront 원본 확인 헤더 값', 교체 중 두 값)은 Secret peaket-origin-verify에서 받는다. 저장소에는 값이 없다.
+#   지금 값(current)이 없으면 프록시 파드가 뜨지 않는다(ADR-0561). 조용히 뜨면 확인이 늘 틀려 gw-ops는 모두 403이고 나머지는 끝단 신호를 잃는다.
+#   교체 중 값(previous)은 바꿀 때만 있으므로 없어도 뜬다.
 #   Lua 검증(Strict)이 os.getenv로 읽는 이름을 allowedEnvVars에 적는다.
 # - 입장 토큰 공개키 목록(docs/infra.md §4.1 '입장 토큰 확인', ADR-0288 결정 5)은 ConfigMap peaket-admission-jwks의 jwks를 PEAKET_ADMISSION_JWKS로 받는다.
 #   optional: true라 ConfigMap이 없어도 프록시는 뜨고(그때 입장 토큰은 모두 거절), 값은 배포 때 queue-svc 묶음과 같게 넣는다(저장소에는 값이 없다).
@@ -46,7 +48,6 @@ spec:
                 secretKeyRef:
                   name: peaket-origin-verify
                   key: current
-                  optional: true
             - name: PEAKET_ORIGIN_VERIFY_PREVIOUS
               valueFrom:
                 secretKeyRef:
@@ -139,7 +140,6 @@ spec:
                 secretKeyRef:
                   name: peaket-origin-verify
                   key: current
-                  optional: true
             - name: PEAKET_ORIGIN_VERIFY_PREVIOUS
               valueFrom:
                 secretKeyRef:

@@ -30,3 +30,11 @@ test('두 프록시 설정이 필터 순서·환경 값·Lua 확인·접근 로�
   for (const need of ['PEAKET_ORIGIN_VERIFY', 'PEAKET_ORIGIN_VERIFY_PREVIOUS']) assert.ok(names.includes(need), need);
   assert.deepEqual(envOf(queue), envOf(common).filter((e) => names.includes(e.name)));
 });
+
+test('ADR-0561 두 프록시는 원본 확인 값(current)이 없으면 뜨지 않고, 교체 중 값(previous)은 없어도 뜬다', () => {
+  for (const spec of [byName('peaket-proxy'), byName('peaket-proxy-queue')]) {
+    const ref = (name) => envOf(spec).find((e) => e.name === name).valueFrom.secretKeyRef;
+    assert.deepEqual(ref('PEAKET_ORIGIN_VERIFY'), { name: 'peaket-origin-verify', key: 'current' }, 'optional이면 확인하지 않는 채로 뜬다');
+    assert.deepEqual(ref('PEAKET_ORIGIN_VERIFY_PREVIOUS'), { name: 'peaket-origin-verify', key: 'previous', optional: true });
+  }
+});
