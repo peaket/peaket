@@ -14,6 +14,7 @@ globalThis.__CONSOLE_BUILD__ = 'mf';
 const { createElement } = await import('react');
 const { renderToString } = await import('react-dom/server');
 const { MemoryRouter } = await import('react-router');
+const { QueryClient, QueryClientProvider } = await import('@tanstack/react-query');
 const { MeD, valsD } = await import('./board-d.tsx');
 const { MeM, valsM } = await import('./board-m.tsx');
 const { MeT, valsT } = await import('./board-t.tsx');
@@ -22,7 +23,7 @@ const prefs = { theme: 'auto', singleKey: false, setTheme: () => undefined, setS
 const ME = { name: '<img src=x onerror=alert(1)>', email: 'ops@peaket.example', role: 'operator', designations: ['FRAUD_INVESTIGATOR', 'ACCESS_REVIEWER'], connected: true };
 
 function render(component, props) {
-  return renderToString(createElement(MemoryRouter, { initialEntries: ['/me'] }, createElement(component, props)));
+  return renderToString(createElement(QueryClientProvider, { client: new QueryClient() }, createElement(MemoryRouter, { initialEntries: ['/me'] }, createElement(component, props))));
 }
 
 test('SCR-028 내 계정(데스크톱)은 서버 세션의 이름·이메일·역할·지정을 글자로 그리고 보드의 보안 설정·기기 견본을 그리지 않는다', () => {
@@ -51,7 +52,7 @@ test('SCR-028 내 계정(태블릿·휴대폰)도 같은 서버 세션 값을 �
 });
 
 test('SCR-028 실제 화면은 세 배치 모두 견본 보안 설정·기기 값과 눌러도 반응 없는 단추를 그리지 않고, 보드는 그대로다', () => {
-  const SAMPLE = ['09/30', '10/14', '8개 남음', '이 기기에서 로그아웃', '비밀번호 바꾸기', '패스키 등록', '업무용 노트북', '업무용 휴대폰', '업무용 태블릿', '관제실 단말'];
+  const SAMPLE = ['09/30', '10/14', '8개 남음', '이 기기에서 로그아웃', '비밀번호 바꾸기', '업무용 노트북', '업무용 휴대폰', '업무용 태블릿', '관제실 단말'];
   for (const [name, component, v] of [
     ['데스크톱', MeD, valsD('기본')],
     ['태블릿', MeT, valsT('기본')],

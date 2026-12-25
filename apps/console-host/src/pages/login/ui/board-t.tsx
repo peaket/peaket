@@ -853,7 +853,7 @@ export function MeT({ v, close, prefs, me = BOARD_ME }: { v: V; close?: () => vo
               </dl>
               <p className="t-xs muted">역할 부여와 회수는 계정·세션 관리에서 합니다. commander 역할은 다른 commander가 승인합니다.</p>
             </section>
-            {me.connected ? <ConnectedSecurity padding="pad-lg" /> : (
+            {me.connected ? <ConnectedSecurity padding="pad-lg" role={me.role} /> : (
             <section className="card pad-lg col" style={{ gap: "14px" }} aria-labelledby="me-sec">
               <h2 className="t-lg" id="me-sec">보안 설정</h2>
               <p className="row t-sm muted" id="me-sec-d" style={{ gap: "8px" }}>

@@ -61,5 +61,5 @@
 | D25-27 | '사기 의심'으로 중지한 공연의 그림은 자동으로 내리지 않는다. 필요하면 관제에서 한 장씩 내린다 | ADR-0582 | 구현 |
 | D25-28 | 공연 그림을 내린 기록과 열어 본 기록은 3년 둔다. 후기 가림 기록과 같다 | ADR-0582, docs/data.md §6 | 구현 |
 | D25-29 | 신고기관에 낸 기록의 제공 대장도 낸 파일과 같이 처리한 뒤 3년에 지운다. 보전 표시가 있으면 남긴다 | ADR-0579, docs/data.md §6 | 구현 |
-| D25-30 | 관제의 '내 계정'에 패스키 등록 화면을 만든다. 등록하기 전에 비밀번호와 인증 앱 코드를 다시 확인한다 | ADR-0586, docs/features/identity.md §6 | 대기 |
+| D25-30 | 관제의 '내 계정'에 패스키 등록 화면을 만든다. 등록하기 전에 비밀번호와 인증 앱 코드를 다시 확인한다 | ADR-0586, docs/features/identity.md §6, docs/design/d5 SCR-028 | 구현 |
 | D25-31 | 정산 조정 제안 건의 근거 금액(판매 대금·환급액·순액)은 `cs_lead`·operator·commander에게만 보이고 `cs_agent`에게는 숨긴다 | docs/features/transfer-refund.md, docs/security/authz-matrix.md | 구현 |

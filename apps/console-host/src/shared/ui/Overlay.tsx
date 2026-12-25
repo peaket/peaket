@@ -17,8 +17,11 @@ export function Overlay({ placement = 'center', onClose, children }: OverlayProp
   // 닫기 함수는 ref로 읽는다. 부모가 다시 그려 함수가 바뀌어도 초점 가두기 효과는 열 때 한 번만 돈다(초점이 튀지 않는다)
   const closeRef = useRef(onClose);
   closeRef.current = onClose;
+  // autoFocus 칸은 효과보다 먼저 초점을 가져가므로, 닫을 때 돌아갈 곳은 처음 그릴 때 읽는다
+  const opener = useRef(typeof document === 'undefined' ? null : document.activeElement);
   useEffect(() => {
-    const prev = document.activeElement as HTMLElement | null;
+    // 앞 대화상자에서 이어 열렸으면 그 안의 버튼은 이미 없다. 앞 대화상자가 돌려준 초점을 쓴다
+    const prev = (opener.current?.isConnected ? opener.current : document.activeElement) as HTMLElement | null;
     const first = ref.current?.querySelector<HTMLElement>('[autofocus], ' + FOCUSABLE);
     first?.focus({ preventScroll: true });
     const onKey = (e: KeyboardEvent) => {

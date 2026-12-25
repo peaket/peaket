@@ -5,6 +5,7 @@
 // 토큰·비밀번호·인증 코드는 저장하지 않고 창을 닫거나 성공하면 화면 상태에서도 지운다.
 import { useState } from 'react';
 import { reauthErrorMessage } from '@/features/admin-reauth/api';
+import { PasskeyHelp } from '@/features/admin-reauth/PasskeyHelp';
 import { Overlay } from '@/shared/ui/Overlay';
 import { requestPermissionReauth } from '../model/permission-reauth';
 
@@ -106,7 +107,7 @@ export function ReauthDialog({
             {busy ? '확인 중…' : '확인하고 계속'}
           </button>
         </div>
-        <p className="t-xs muted">패스키를 등록하지 않은 계정은 권한을 바꾸지 못합니다. 내 계정에서 패스키를 등록한 뒤 다시 시도해 주세요.</p>
+        <PasskeyHelp>패스키를 등록하지 않은 계정은 권한을 바꾸지 못합니다.</PasskeyHelp>
       </section>
     </Overlay>
   );

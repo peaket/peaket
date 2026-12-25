@@ -6,7 +6,8 @@
 import { useState } from 'react';
 import { Button } from '@peaket/ds/Button';
 import { Overlay } from '@/shared/ui/Overlay';
-import { requestApprovalReauth, requestReauth, reauthErrorMessage, type ReauthAct } from './api';
+import { requestAccountSecurityReauth, requestApprovalReauth, requestReauth, reauthErrorMessage, type ReauthAct } from './api';
+import { PasskeyHelp } from './PasskeyHelp';
 
 /** 회차 취소 확정 화면(SCR-047)의 기본 글. 다른 화면은 description을 넘긴다 */
 const APPROVAL_DESCRIPTION = '회차 취소 확정은 되돌릴 수 없습니다. 비밀번호와 인증 앱의 6자리 코드를 넣고, 이어서 뜨는 패스키 창에서 확인해 주세요.';
@@ -19,11 +20,15 @@ export interface ReauthDialogProps {
   title?: string;
   /** 무엇을 위해 다시 인증하는지(부르는 쪽 글) */
   description?: string;
+  /** 등록한 패스키가 있는가. act ACCOUNT_SECURITY만 본다: 하나도 없으면 비밀번호와 코드로 끝난다 */
+  hasPasskey?: boolean;
   onDone: (token: string) => void;
+  /** 재인증이 실패할 때마다(글은 이 창이 보인다) */
+  onFailed?: (e: unknown) => void;
   onClose: () => void;
 }
 
-export function ReauthDialog({ open, act = 'APPROVAL', title = '다시 인증해 주세요', description = APPROVAL_DESCRIPTION, onDone, onClose }: ReauthDialogProps) {
+export function ReauthDialog({ open, act = 'APPROVAL', title = '다시 인증해 주세요', description = APPROVAL_DESCRIPTION, hasPasskey = true, onDone, onFailed, onClose }: ReauthDialogProps) {
   const [password, setPassword] = useState('');
   const [code, setCode] = useState('');
   const [busy, setBusy] = useState(false);
@@ -47,12 +52,13 @@ export function ReauthDialog({ open, act = 'APPROVAL', title = '다시 인증해
     setBusy(true);
     setError(null);
     try {
-      const token = act === 'APPROVAL' ? await requestApprovalReauth({ password, code: code.trim() }) : await requestReauth({ act, password, code: code.trim() });
+      const token = act === 'APPROVAL' ? await requestApprovalReauth({ password, code: code.trim() }) : act === 'ACCOUNT_SECURITY' ? await requestAccountSecurityReauth({ password, code: code.trim(), hasPasskey }) : await requestReauth({ act, password, code: code.trim() });
       setPassword('');
       setCode('');
       onDone(token);
     } catch (e) {
       setError(reauthErrorMessage(e));
+      onFailed?.(e);
     } finally {
       setBusy(false);
     }
@@ -110,7 +116,7 @@ export function ReauthDialog({ open, act = 'APPROVAL', title = '다시 인증해
             확인하고 계속
           </Button>
         </div>
-        <p className="t-xs muted">패스키를 등록하지 않은 계정은 이 승인을 할 수 없습니다. 내 계정에서 패스키를 등록한 뒤 다시 시도해 주세요.</p>
+        {act === 'ACCOUNT_SECURITY' ? null : <PasskeyHelp>패스키를 등록하지 않은 계정은 이 작업을 할 수 없습니다.</PasskeyHelp>}
       </section>
     </Overlay>
   );

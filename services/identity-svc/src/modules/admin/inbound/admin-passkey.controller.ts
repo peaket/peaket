@@ -5,10 +5,11 @@ import { Controller, Delete, Get, Headers, HttpCode, Param, Post, Req, Res, Unau
 import { COOKIE_CHALLENGE, ContractBody, CurrentPrincipal, type Principal, ProblemError, RequestValidationError, Roles } from '@peaket/platform';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import { type FinishRegistrationOutcome, ManagePasskeys, type PasskeyView } from '../application/manage-passkeys.js';
+import { type BeginRegistrationOutcome, type FinishRegistrationOutcome, ManagePasskeys, type PasskeyView, type RemovePasskeyOutcome } from '../application/manage-passkeys.js';
 import { ReauthenticateAdmin, type ReauthFinishOutcome, type ReauthStartOutcome } from '../application/reauthenticate-admin.js';
 import { type AdminAud, LoginCountersUnavailable, PasskeyChallengesUnavailable, PepperUnavailable, ROLES_OF_AUD, TotpKeyUnavailable } from '../domain/ports.js';
-import { clientIpOf, userAgentOf } from './admin-login.controller.js';
+import { clientIpOf, requestIdOf, userAgentOf } from './admin-login.controller.js';
+import { type LegalAccessFailure, recordLegalAccess } from '../../session/legal-access-log.js';
 
 const RETRY_AFTER_S = 5;
 const b64u = (max: number) => z.string().min(1).max(max).regex(/^[A-Za-z0-9_-]+$/);
@@ -97,6 +98,21 @@ const sessionInvalid = (reply: FastifyReply): never => {
 const reauthRequired = (): never => {
   throw new ProblemError({ type: 'reauth-required', status: 403, title: '다시 인증해 주세요' });
 };
+type RecordedKind = Exclude<(BeginRegistrationOutcome | FinishRegistrationOutcome | RemovePasskeyOutcome)['kind'], 'NAME_INVALID'>;
+const PASSKEY_FAILURE: Record<Exclude<RecordedKind, 'OK'>, LegalAccessFailure> = {
+  REAUTH_REQUIRED: 'session',
+  SESSION_INVALID: 'session',
+  REGISTRATION_INVALID: 'passkey',
+  ATTESTATION_INVALID: 'passkey',
+  EXISTS: 'conflict',
+  LIMIT: 'limited',
+  NOT_FOUND: 'conflict',
+  LAST: 'conflict',
+};
+/** 패스키 등록·지우기를 누가 어디서 했는지 법정 접속기록에 남긴다(D25-30). 자격 ID·이름·토큰은 싣지 않는다 */
+function recordPasskey(act: 'REGISTER' | 'REMOVE', kind: RecordedKind, me: Principal, req: FastifyRequest): void {
+  recordLegalAccess({ event: 'PASSKEY', act, ...(kind === 'OK' ? { result: 'SUCCESS' } : { result: 'FAILED', failure: PASSKEY_FAILURE[kind] }), accountId: me.accountId, clientIp: clientIpOf(req), userAgent: userAgentOf(req), requestId: requestIdOf(req), isAdmin: true });
+}
 const view = (p: PasskeyView) => ({ passkeyId: p.passkeyId, name: p.name, createdAt: new Date(p.createdAt).toISOString(), lastUsedAt: p.lastUsedAt === null ? null : new Date(p.lastUsedAt).toISOString(), backedUp: p.backedUp, deviceType: p.deviceType, transports: p.transports });
 
 const PARTNER_ROLES = [...ROLES_OF_AUD.partner];
@@ -128,15 +144,15 @@ export class AdminPasskeyController {
   @Post('v1/partner/auth/passkey-registrations')
   @Roles(PARTNER_ROLES)
   @HttpCode(201)
-  partnerBegin(@Headers('x-reauth-token') token: string | undefined, @CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: FastifyReply): Promise<object> {
-    return this.#begin('partner', token, me, reply);
+  partnerBegin(@Headers('x-reauth-token') token: string | undefined, @CurrentPrincipal() me: Principal, @Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply): Promise<object> {
+    return this.#begin('partner', token, me, req, reply);
   }
 
   @Post('v1/ops/auth/passkey-registrations')
   @Roles(OPS_ROLES)
   @HttpCode(201)
-  opsBegin(@Headers('x-reauth-token') token: string | undefined, @CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: FastifyReply): Promise<object> {
-    return this.#begin('ops', token, me, reply);
+  opsBegin(@Headers('x-reauth-token') token: string | undefined, @CurrentPrincipal() me: Principal, @Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply): Promise<object> {
+    return this.#begin('ops', token, me, req, reply);
   }
 
   @Get('v1/partner/auth/passkeys')
@@ -154,29 +170,29 @@ export class AdminPasskeyController {
   @Post('v1/partner/auth/passkeys')
   @Roles(PARTNER_ROLES)
   @HttpCode(201)
-  partnerCreate(@ContractBody(PasskeyCreate) body: PasskeyCreateBody, @CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: FastifyReply): Promise<object> {
-    return this.#create('partner', body, me, reply);
+  partnerCreate(@ContractBody(PasskeyCreate) body: PasskeyCreateBody, @CurrentPrincipal() me: Principal, @Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply): Promise<object> {
+    return this.#create('partner', body, me, req, reply);
   }
 
   @Post('v1/ops/auth/passkeys')
   @Roles(OPS_ROLES)
   @HttpCode(201)
-  opsCreate(@ContractBody(PasskeyCreate) body: PasskeyCreateBody, @CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: FastifyReply): Promise<object> {
-    return this.#create('ops', body, me, reply);
+  opsCreate(@ContractBody(PasskeyCreate) body: PasskeyCreateBody, @CurrentPrincipal() me: Principal, @Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply): Promise<object> {
+    return this.#create('ops', body, me, req, reply);
   }
 
   @Delete('v1/partner/auth/passkeys/:passkeyId')
   @Roles(PARTNER_ROLES)
   @HttpCode(204)
-  partnerRemove(@Param('passkeyId') passkeyId: string, @Headers('x-reauth-token') token: string | undefined, @CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: FastifyReply): Promise<void> {
-    return this.#remove('partner', passkeyId, token, me, reply);
+  partnerRemove(@Param('passkeyId') passkeyId: string, @Headers('x-reauth-token') token: string | undefined, @CurrentPrincipal() me: Principal, @Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply): Promise<void> {
+    return this.#remove('partner', passkeyId, token, me, req, reply);
   }
 
   @Delete('v1/ops/auth/passkeys/:passkeyId')
   @Roles(OPS_ROLES)
   @HttpCode(204)
-  opsRemove(@Param('passkeyId') passkeyId: string, @Headers('x-reauth-token') token: string | undefined, @CurrentPrincipal() me: Principal, @Res({ passthrough: true }) reply: FastifyReply): Promise<void> {
-    return this.#remove('ops', passkeyId, token, me, reply);
+  opsRemove(@Param('passkeyId') passkeyId: string, @Headers('x-reauth-token') token: string | undefined, @CurrentPrincipal() me: Principal, @Req() req: FastifyRequest, @Res({ passthrough: true }) reply: FastifyReply): Promise<void> {
+    return this.#remove('ops', passkeyId, token, me, req, reply);
   }
 
   async #reauth(aud: AdminAud, body: ReauthBody, me: Principal, req: FastifyRequest, reply: FastifyReply): Promise<object> {
@@ -227,7 +243,7 @@ export class AdminPasskeyController {
     }
   }
 
-  async #begin(aud: AdminAud, token: string | undefined, me: Principal, reply: FastifyReply): Promise<object> {
+  async #begin(aud: AdminAud, token: string | undefined, me: Principal, req: FastifyRequest, reply: FastifyReply): Promise<object> {
     void reply.header('cache-control', 'no-store');
     let o;
     try {
@@ -235,6 +251,8 @@ export class AdminPasskeyController {
     } catch (e) {
       return unavailable(e);
     }
+    // 등록 시작은 아직 바뀐 것이 없다. 거절만 남기고 성공은 마칠 때 남긴다
+    if (o.kind !== 'OK') recordPasskey('REGISTER', o.kind, me, req);
     switch (o.kind) {
       case 'OK':
         return { registrationId: o.registrationId, publicKey: o.publicKey, expiresInSeconds: o.expiresInSeconds };
@@ -252,7 +270,7 @@ export class AdminPasskeyController {
     return { items: (await this.passkeys.list(me.accountId)).map(view) };
   }
 
-  async #create(aud: AdminAud, body: PasskeyCreateBody, me: Principal, reply: FastifyReply): Promise<object> {
+  async #create(aud: AdminAud, body: PasskeyCreateBody, me: Principal, req: FastifyRequest, reply: FastifyReply): Promise<object> {
     void reply.header('cache-control', 'no-store');
     let o: FinishRegistrationOutcome;
     try {
@@ -260,6 +278,7 @@ export class AdminPasskeyController {
     } catch (e) {
       return unavailable(e);
     }
+    if (o.kind !== 'NAME_INVALID') recordPasskey('REGISTER', o.kind, me, req);
     switch (o.kind) {
       case 'OK':
         return view(o.passkey);
@@ -278,9 +297,10 @@ export class AdminPasskeyController {
     }
   }
 
-  async #remove(aud: AdminAud, passkeyId: string, token: string | undefined, me: Principal, reply: FastifyReply): Promise<void> {
+  async #remove(aud: AdminAud, passkeyId: string, token: string | undefined, me: Principal, req: FastifyRequest, reply: FastifyReply): Promise<void> {
     void reply.header('cache-control', 'no-store');
     const o = await this.passkeys.remove({ aud, accountId: me.accountId, sessionId: me.sessionId, passkeyId, reauthToken: token ?? '' });
+    recordPasskey('REMOVE', o.kind, me, req);
     switch (o.kind) {
       case 'OK':
         return;

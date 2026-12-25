@@ -169,8 +169,8 @@ async function post(body: unknown): Promise<ReauthResponse> {
   return r.data as ReauthResponse;
 }
 
-/** 재인증 동작(openapi OpsReauthPasswordStep act). 운영 명령은 OPS_COMMAND, 회차 취소·정산 확정 승인은 APPROVAL(control-tower §3, ADR-0206), 수사기관 자료 추출·승인은 AUTHORITY_DATA(control-tower §9, F-03-7) */
-export type ReauthAct = 'OPS_COMMAND' | 'APPROVAL' | 'AUTHORITY_DATA';
+/** 재인증 동작(openapi OpsReauthPasswordStep act). 운영 명령은 OPS_COMMAND, 회차 취소·정산 확정 승인은 APPROVAL(control-tower §3, ADR-0206), 수사기관 자료 추출·승인은 AUTHORITY_DATA(control-tower §9, F-03-7), 내 패스키 등록·지우기는 ACCOUNT_SECURITY(identity §6, D25-30) */
+export type ReauthAct = 'OPS_COMMAND' | 'APPROVAL' | 'AUTHORITY_DATA' | 'ACCOUNT_SECURITY';
 
 /**
  * 비밀번호·TOTP를 확인하고, 서버가 패스키 단계를 주면 브라우저 패스키 창을 띄워 마친다.
@@ -189,6 +189,17 @@ export async function requestReauth(input: { act: ReauthAct; password: string; c
   const second = await post({ reauthStep: first.reauthStep, credential: serializeAssertion(credential) });
   if (second.next !== 'DONE' || !hasPasskeyFactor(second.factors)) throw new Error('패스키 확인 없이 발급된 재인증 토큰은 쓸 수 없습니다');
   return second.reauthToken;
+}
+
+/**
+ * 내 패스키를 등록하거나 지우기 전 재인증(act ACCOUNT_SECURITY). 등록한 패스키가 있으면 패스키까지 확인한다.
+ * 하나도 없을 때만 비밀번호와 인증 앱 코드로 끝난다. 그 판단은 서버가 다시 한다(패스키가 있는데 빠진 토큰은 403)
+ */
+export async function requestAccountSecurityReauth({ password, code, hasPasskey }: { password: string; code: string; hasPasskey: boolean }): Promise<string> {
+  if (hasPasskey) return requestReauth({ act: 'ACCOUNT_SECURITY', password, code });
+  const done = await post({ act: 'ACCOUNT_SECURITY', password, code, withPasskey: false });
+  if (done.next !== 'DONE') throw new Error('패스키 확인을 마치지 못했습니다');
+  return done.reauthToken;
 }
 
 /** 회차 취소·정산 확정 승인의 재인증(act APPROVAL). requestReauth의 얇은 감싸기 */

@@ -13,6 +13,7 @@ import type { MemoryAdminAccountStore } from '../src/modules/admin/adapters/memo
 import { loadPolicyLists } from '../src/modules/admin/adapters/word-list-files.js';
 import { LoginPasswordStep } from '../src/modules/admin/application/login-password-step.js';
 import { LoginSecondStep } from '../src/modules/admin/application/login-second-step.js';
+import { ManagePasskeys } from '../src/modules/admin/application/manage-passkeys.js';
 import { SetAdminPassword } from '../src/modules/admin/application/set-admin-password.js';
 import { BeginTotpEnrollment, ConfirmTotpEnrollment } from '../src/modules/admin/application/totp-enrollment.js';
 import { DEFAULT_ADMIN_AUTH_CONFIG } from '../src/modules/admin/domain/auth-config.js';
@@ -160,6 +161,42 @@ describe('관리 계정 재인증·패스키 REST(BOT-122)', () => {
     const s4 = json(await post('/v1/partner/auth/reauthentications', { act: 'ACCOUNT_SECURITY', password: PW, code: code(), withPasskey: true })) as { reauthStep: string; publicKey: { challenge: string; rpId: string } };
     const strong2 = json(await post('/v1/partner/auth/reauthentications', { reauthStep: s4.reauthStep, credential: authn.assert(s4.publicKey) })).reauthToken as string;
     expect(problemOf(await post('/v1/partner/auth/passkey-registrations', undefined, { 'x-reauth-token': strong2 }))).toEqual({ status: 409, type: 'passkey-limit' });
+  });
+
+  test('16.3.1 [ASVS v5.0.0-16.3.1] 패스키 등록과 지우기의 성공과 거절을 누가 어디서 했는지와 함께 접속기록에 남기고, 자격 ID·이름·토큰은 싣지 않는다(D25-30)', async () => {
+    const id = '0b8f1f2e-4a1d-4c1e-9b5a-0000000000b7';
+    const lines: Record<string, unknown>[] = [];
+    const spy = vi.spyOn(process.stdout, 'write').mockImplementation(((chunk: string | Uint8Array) => {
+      for (const l of String(chunk).split('\n')) if (l.includes('"event":"PASSKEY"')) lines.push(JSON.parse(l) as Record<string, unknown>);
+      return true;
+    }) as never);
+    const from = { 'x-forwarded-for': '203.0.113.44', 'user-agent': 'Chrome/130' };
+    const manage = svc.app.get(ManagePasskeys);
+    const finish = vi.spyOn(manage, 'finishRegistration').mockResolvedValue({ kind: 'OK', passkey: { passkeyId: id, name: '사무실 노트북', createdAt: 0, lastUsedAt: null, backedUp: true, deviceType: 'multiDevice', transports: [] } });
+    const remove = vi.spyOn(manage, 'remove').mockResolvedValue({ kind: 'OK' });
+    const url = `/v1/partner/auth/passkeys/${id}`;
+    const body = { registrationId: 'r'.repeat(43), credential: { id: 'Y3JlZA', rawId: 'Y3JlZA', type: 'public-key', clientExtensionResults: {}, response: { clientDataJSON: 'e30', attestationObject: 'o2M' } }, name: '사무실 노트북' };
+    const del = () => svc.http.inject({ method: 'DELETE', url, headers: headers({ ...from, 'x-reauth-token': 'secret-token' }) });
+    try {
+      expect((await post('/v1/partner/auth/passkey-registrations', undefined, from)).statusCode).toBe(403);
+      expect((await post('/v1/partner/auth/passkeys', body, from)).statusCode).toBe(201);
+      finish.mockResolvedValue({ kind: 'EXISTS' });
+      expect((await post('/v1/partner/auth/passkeys', body, from)).statusCode).toBe(409);
+      expect((await del()).statusCode).toBe(204);
+      remove.mockResolvedValue({ kind: 'LAST' });
+      expect((await del()).statusCode).toBe(409);
+    } finally {
+      for (const m of [spy, finish, remove]) m.mockRestore();
+    }
+    expect(lines.map((l) => [l.act, l.result, l.failure])).toEqual([
+      ['REGISTER', 'FAILED', 'session'],
+      ['REGISTER', 'SUCCESS', undefined],
+      ['REGISTER', 'FAILED', 'conflict'],
+      ['REMOVE', 'SUCCESS', undefined],
+      ['REMOVE', 'FAILED', 'conflict'],
+    ]);
+    for (const l of lines) expect(l).toMatchObject({ account_id: PA, client_ip: '203.0.113.44', user_agent: 'Chrome/130', is_admin: 1 });
+    for (const secret of ['secret-token', 'Y3JlZA', '사무실']) expect(JSON.stringify(lines)).not.toContain(secret);
   });
 
   test('HTTP: 틀린코드는422reauth-code-invalid·틀린비밀번호는422current-password-invalid_관제작업묶음은파트너경로에서400_비밀번호바꾸기필요세션은403', async () => {
