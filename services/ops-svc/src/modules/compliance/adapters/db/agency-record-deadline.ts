@@ -1,4 +1,4 @@
-// 기관이 보낸 원본과 대상자 값의 보존 끝(ADR-0579). r은 data_request, l은 그 provision_ledger, n은 takedown_notice다.
+// 기관이 보낸 원본, 기관에 낸 파일, 대상자 값의 보존 끝(ADR-0579). r은 data_request, l은 그 provision_ledger, n은 takedown_notice다.
 import { sql } from 'drizzle-orm';
 import { yearsAfter } from './legal-record-purger.js';
 

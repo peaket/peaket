@@ -13,7 +13,7 @@ import type { CreateOpsRetentionHoldBodyReason } from './createOpsRetentionHoldB
 import type { CreateOpsRetentionHoldBodyTargetKind } from './createOpsRetentionHoldBodyTargetKind';
 
 export type CreateOpsRetentionHoldBody = {
-  /** ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문, ENTRY_RECORD는 회차 하나의 입장 기록 전부, DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장, NOTICE는 게시물 통보의 공문 원본 */
+  /** ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문, ENTRY_RECORD는 회차 하나의 입장 기록 전부, DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장, NOTICE는 게시물 통보의 공문 원본과 조치 결과서 */
   targetKind: CreateOpsRetentionHoldBodyTargetKind;
   /**
      * 기록의 ID나 사람이 읽는 번호. ORDER는 예매번호, MERCH_ORDER는 굿즈 주문번호, ENTRY_RECORD는 회차 ID, 나머지는 ID만

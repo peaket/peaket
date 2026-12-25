@@ -35,7 +35,7 @@ export class DrizzleLegalRecordTargets implements RetentionTargets {
           from data_request r where r.id = ${id}::uuid`
         : sql`
           select coalesce(${noticeDeadline} >= ${new Date(this.nowMs())}::timestamptz, true)
-            or exists (select 1 from compliance_document d where d.owner_kind = 'NOTICE' and d.owner_id = n.id and d.kind in ('OFFICIAL_LETTER', 'COURT_WARRANT')) as present
+            or exists (select 1 from compliance_document d where d.owner_kind = 'NOTICE' and d.owner_id = n.id) as present
           from takedown_notice n where n.id = ${id}::uuid`,
     )) as unknown as { rows: { present: boolean }[] };
     return rows[0] ? (rows[0].present ? 'PRESENT' : 'ERASED') : 'NOT_FOUND';

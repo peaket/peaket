@@ -3578,7 +3578,7 @@ export const ListOpsRetentionHoldsQueryParams = zod.object({
 export const ListOpsRetentionHoldsResponse = zod.object({
   "items": zod.array(zod.object({
   "holdId": zod.uuid(),
-  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL', 'ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문, ENTRY_RECORD는 회차 하나의 입장 기록 전부, DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장, NOTICE는 게시물 통보의 공문 원본'),
+  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL', 'ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문, ENTRY_RECORD는 회차 하나의 입장 기록 전부, DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장, NOTICE는 게시물 통보의 공문 원본과 조치 결과서'),
   "targetId": zod.uuid(),
   "reason": zod.enum(['DISPUTE', 'INVESTIGATION']).describe('DISPUTE는 끝나지 않은 분쟁(소송·분쟁 조정), INVESTIGATION은 끝나지 않은 수사기관·법원의 요청'),
   "documentRef": zod.string().describe('근거 문서 번호(사건 번호, 공문 번호)'),
@@ -3615,7 +3615,7 @@ export const createOpsRetentionHoldBodyNoteMax = 1000;
 
 
 export const CreateOpsRetentionHoldBody = zod.object({
-  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL', 'ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문, ENTRY_RECORD는 회차 하나의 입장 기록 전부, DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장, NOTICE는 게시물 통보의 공문 원본'),
+  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL', 'ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문, ENTRY_RECORD는 회차 하나의 입장 기록 전부, DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장, NOTICE는 게시물 통보의 공문 원본과 조치 결과서'),
   "targetRef": zod.string().min(1).max(createOpsRetentionHoldBodyTargetRefMax).regex(createOpsRetentionHoldBodyTargetRefRegExp).describe('기록의 ID나 사람이 읽는 번호. ORDER는 예매번호, MERCH_ORDER는 굿즈 주문번호, ENTRY_RECORD는 회차 ID, 나머지는 ID만'),
   "reason": zod.enum(['DISPUTE', 'INVESTIGATION']).describe('DISPUTE는 끝나지 않은 분쟁(소송·분쟁 조정), INVESTIGATION은 끝나지 않은 수사기관·법원의 요청'),
   "documentRef": zod.string().min(1).max(createOpsRetentionHoldBodyDocumentRefMax),
@@ -3624,7 +3624,7 @@ export const CreateOpsRetentionHoldBody = zod.object({
 
 export const CreateOpsRetentionHoldResponse = zod.object({
   "holdId": zod.uuid(),
-  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL', 'ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문, ENTRY_RECORD는 회차 하나의 입장 기록 전부, DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장, NOTICE는 게시물 통보의 공문 원본'),
+  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL', 'ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문, ENTRY_RECORD는 회차 하나의 입장 기록 전부, DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장, NOTICE는 게시물 통보의 공문 원본과 조치 결과서'),
   "targetId": zod.uuid(),
   "reason": zod.enum(['DISPUTE', 'INVESTIGATION']).describe('DISPUTE는 끝나지 않은 분쟁(소송·분쟁 조정), INVESTIGATION은 끝나지 않은 수사기관·법원의 요청'),
   "documentRef": zod.string().describe('근거 문서 번호(사건 번호, 공문 번호)'),
@@ -3658,7 +3658,7 @@ export const CreateOpsRetentionHoldReleaseRequestBody = zod.object({
 
 export const CreateOpsRetentionHoldReleaseRequestResponse = zod.object({
   "holdId": zod.uuid(),
-  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL', 'ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문, ENTRY_RECORD는 회차 하나의 입장 기록 전부, DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장, NOTICE는 게시물 통보의 공문 원본'),
+  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL', 'ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문, ENTRY_RECORD는 회차 하나의 입장 기록 전부, DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장, NOTICE는 게시물 통보의 공문 원본과 조치 결과서'),
   "targetId": zod.uuid(),
   "reason": zod.enum(['DISPUTE', 'INVESTIGATION']).describe('DISPUTE는 끝나지 않은 분쟁(소송·분쟁 조정), INVESTIGATION은 끝나지 않은 수사기관·법원의 요청'),
   "documentRef": zod.string().describe('근거 문서 번호(사건 번호, 공문 번호)'),
@@ -3688,7 +3688,7 @@ export const CreateOpsRetentionHoldReleaseConfirmationHeader = zod.object({
 
 export const CreateOpsRetentionHoldReleaseConfirmationResponse = zod.object({
   "holdId": zod.uuid(),
-  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL', 'ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문, ENTRY_RECORD는 회차 하나의 입장 기록 전부, DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장, NOTICE는 게시물 통보의 공문 원본'),
+  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL', 'ENTRY_RECORD', 'DATA_REQUEST', 'NOTICE']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문, ENTRY_RECORD는 회차 하나의 입장 기록 전부, DATA_REQUEST는 자료 요청 하나의 대상자 값·원본·제출 파일·제공 대장, NOTICE는 게시물 통보의 공문 원본과 조치 결과서'),
   "targetId": zod.uuid(),
   "reason": zod.enum(['DISPUTE', 'INVESTIGATION']).describe('DISPUTE는 끝나지 않은 분쟁(소송·분쟁 조정), INVESTIGATION은 끝나지 않은 수사기관·법원의 요청'),
   "documentRef": zod.string().describe('근거 문서 번호(사건 번호, 공문 번호)'),

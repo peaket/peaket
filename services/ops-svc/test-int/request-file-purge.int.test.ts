@@ -50,12 +50,12 @@ type Kind = 'CDR' | 'SUBSCRIBER' | 'REPORT';
 const hold = (kind: 'DATA_REQUEST' | 'NOTICE', targetId: string, status = 'ACTIVE') =>
   seedRow(superDb, 'retention_hold', { id: randomUUID(), target_kind: kind, target_id: targetId, reason: 'DISPUTE', document_ref: '2026가합1', note: '소송', status, release_requested_by: randomUUID(), release_confirmed_by: randomUUID() });
 const release = () => app.query("update retention_hold set status = 'RELEASED', ended_at = now(), release_requested_by = gen_random_uuid(), release_confirmed_by = gen_random_uuid()");
-/** 게시물 통보 하나와 그 공문 */
-async function notice(status: 'OPEN' | 'TAKEN_DOWN' | 'WITHDRAWN'): Promise<{ id: string; noticeId: string; key: string }> {
+/** 게시물 통보 하나와 그 파일 */
+async function notice(status: 'OPEN' | 'TAKEN_DOWN' | 'WITHDRAWN', fileKind = 'OFFICIAL_LETTER'): Promise<{ id: string; noticeId: string; key: string }> {
   const [noticeId, id] = [randomUUID(), randomUUID()];
   const key = `compliance/notices/${noticeId}/${id}`;
   await seedRow(superDb, 'takedown_notice', { id: noticeId, status, requester: 'AGENCY', deadline: 'H24', review_ids: '[]', withdrawn_at: status === 'WITHDRAWN' ? new Date(SUBMITTED) : null });
-  await seedRow(superDb, 'compliance_document', { id, owner_kind: 'NOTICE', owner_id: noticeId, kind: 'OFFICIAL_LETTER', media_type: 'application/pdf', size_bytes: 3, original_name: NAME, object_key: key });
+  await seedRow(superDb, 'compliance_document', { id, owner_kind: 'NOTICE', owner_id: noticeId, kind: fileKind, media_type: 'application/pdf', size_bytes: 3, original_name: NAME, object_key: key });
   await blobs.put(key, Buffer.from('pdf'));
   return { id, noticeId, key };
 }
@@ -228,7 +228,7 @@ describe('끝난 보전 표시의 파기(PostgreSQL, D25-20)', () => {
 });
 
 describe('제출 파일 보존 끝 파기(PostgreSQL)', () => {
-  test('FILE ① [ASVS v5.0.0-14.2.7] 통신이용자정보는 1년, 통신사실확인자료는 7년이 지난 뒤에만 행과 저장소의 파일을 함께 지우고, 신고 자료와 요청서 원본은 남긴다', async () => {
+  test('FILE ① [ASVS v5.0.0-14.2.7] 통신이용자정보는 1년, 통신사실확인자료는 7년이 지난 뒤에만 행과 저장소의 파일을 함께 지우고, 요청서 원본은 남긴다. 신고기관에 낸 파일은 낸 지 3년에 지운다', async () => {
     const subscriber = await file('SUBSCRIBER');
     const cdr = await file('CDR');
     const report = await file('REPORT');
@@ -239,14 +239,18 @@ describe('제출 파일 보존 끝 파기(PostgreSQL)', () => {
     expect(await run(ONE_YEAR + 1)).toEqual({ candidates: 1, purged: 1 });
     expect(await left()).toEqual([cdr.id, report.id, letter.id].sort());
     expect([...blobs.objects.keys()].sort()).toEqual([cdr.key, report.key, letter.key].sort());
+    expect(await run(THREE_YEARS)).toEqual({ candidates: 0, purged: 0 });
+    expect(await run(THREE_YEARS + 1)).toEqual({ candidates: 1, purged: 1 });
+    expect(await left()).toEqual([cdr.id, letter.id].sort());
+    expect(blobs.objects.has(report.key)).toBe(false);
     expect(await run(SEVEN_YEARS + 1)).toEqual({ candidates: 1, purged: 1 });
-    expect(await left()).toEqual([report.id, letter.id].sort());
+    expect(await left()).toEqual([letter.id]);
 
     const [entry] = await chained(subscriber.id);
     expect(Object.keys(entry!.record!.payload).sort()).toEqual(['fileSha256', 'purgeBatchId', 'purgedAt', 'requestId', 'retainUntil']);
     expect(JSON.stringify(entry)).not.toContain('홍길동');
     const { rows } = await admin.query<{ body: string }>("select convert_from(payload, 'UTF8') as body from outbox where topic = $1 order by seq", [DATA_ERASED_TOPIC]);
-    expect(rows.map((r) => JSON.parse(r.body))).toEqual([subscriber, cdr].map((f) => expect.objectContaining({ service: 'ops-svc', target: 'submission-file', basis: 'RETENTION_EXPIRED', refs: [f.id] })));
+    expect(rows.map((r) => JSON.parse(r.body))).toEqual([subscriber, report, cdr].map((f) => expect.objectContaining({ service: 'ops-svc', target: 'submission-file', basis: 'RETENTION_EXPIRED', refs: [f.id] })));
   });
 
   test('FILE ② [ASVS v5.0.0-14.2.7] 보전 표시가 있으면 기한이 지나도 남기고, 제출하지 않은 파일은 요청의 기한으로 지운다', async () => {
@@ -259,6 +263,31 @@ describe('제출 파일 보존 끝 파기(PostgreSQL)', () => {
     await release();
     expect(await run(SEVEN_YEARS + 1)).toEqual({ candidates: 2, purged: 2 });
     expect(blobs.objects.size).toBe(0);
+  });
+
+  test('FILE ②-2 [ASVS v5.0.0-14.2.7] 게시물 조치 결과서는 조치를 철회한 지 3년에 지우고, 조치가 효력이 있거나 보전 표시가 있으면 남긴다. 신고기관 요청은 거부한 때부터 세고 처리 중이면 남긴다(D25-25)', async () => {
+    const withdrawn = await notice('WITHDRAWN', 'TAKEDOWN_REPORT');
+    const letter = await notice('WITHDRAWN');
+    const heldNotice = await notice('WITHDRAWN', 'TAKEDOWN_REPORT');
+    await hold('NOTICE', heldNotice.noticeId);
+    const refused = await file('REPORT', { submitted: false, status: 'REFUSED' });
+    const kept = [letter, heldNotice, await notice('TAKEN_DOWN', 'TAKEDOWN_REPORT'), await file('REPORT', { submitted: false, status: 'EXTRACTED' }), await file('REPORT', { hold: true })];
+    expect(await run(THREE_YEARS)).toEqual({ candidates: 0, purged: 0 });
+    // 공문 원본이 먼저 지워져도 결과서가 남아 있으면 지운 통보가 아니다
+    await run(THREE_YEARS + 1, false, originals());
+    const stateOf = async (id: string) => (await new DrizzleLegalRecordTargets(superDb, () => THREE_YEARS + 1).find('NOTICE', id)).state;
+    expect([await stateOf(withdrawn.noticeId), await stateOf(letter.noticeId)]).toEqual(['PRESENT', 'ERASED']);
+    expect(await run(SEVEN_YEARS + 1)).toEqual({ candidates: 2, purged: 2 });
+    expect(await left()).toEqual(kept.slice(1).map((f) => f.id).sort());
+    expect([withdrawn, refused].map((f) => blobs.objects.has(f.key))).toEqual([false, false]);
+    expect(await stateOf(withdrawn.noticeId)).toBe('ERASED');
+    expect((await chained(withdrawn.id))[0]!.record!.payload).toMatchObject({ noticeId: withdrawn.noticeId, retainUntil: new Date(THREE_YEARS).toISOString() });
+    // 저장소가 멈추면 행도 되돌아온다
+    await release();
+    const down = purger({ dispose: async () => Promise.reject(new Error('s3 down')) });
+    await expect(run(SEVEN_YEARS + 1, false, down)).rejects.toThrow('s3 down');
+    expect(await left()).toContain(heldNotice.id);
+    expect((await run(SEVEN_YEARS + 1)).purged).toBe(2);
   });
 
   test('FILE ③ 저장소에서 지우지 못하면 행·체인·파기 기록이 함께 되돌아오고 실패가 남으며, 다음 실행이 끝낸다. 이미 없는 파일도 성공이다', async () => {

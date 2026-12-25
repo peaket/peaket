@@ -35,7 +35,7 @@ export const KIND_LABEL: Readonly<Record<HoldTargetKind, string>> = {
   APPEAL: '소명 본문',
   ENTRY_RECORD: '회차 전체의 입장 기록',
   DATA_REQUEST: '기관 자료 요청의 원본·대상자·제출 파일·제공 대장',
-  NOTICE: '게시물 통보의 공문 원본',
+  NOTICE: '게시물 통보의 공문 원본·조치 결과서',
 };
 /** 한 사람이나 한 주문보다 넓은 대상은 무엇까지 남는지 걸기 전에 알린다 */
 export const SCOPE_NOTE: Partial<Readonly<Record<HoldTargetKind, string>>> = { ENTRY_RECORD: '이 회차에 온 모든 관객의 입장 기록을 함께 남깁니다. 주문 하나만 남기려면 티켓 주문을 고르세요.' };
