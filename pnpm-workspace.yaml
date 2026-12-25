@@ -24,3 +24,4 @@ overrides:                  # 막힌 판을 요구 범위 안의 출처 증명 �
   'cross-spawn@^7': 7.1.1   # orval·webpack-cli 등 전이(7.0.6). GHSA-ghv9-86vm-4v8m(critical) 수정 판(CIFIX-2026-12-04 2.4)
   'ws@^8': 8.23.1           # webpack-dev-server 전이(8.22.0). GHSA-37g9-w4hg-h9qr(high) 수정 판. 직접 쓰는 realtime-gw·v0-monolith도 같은 판(CIFIX-2026-12-04 2.4)
   'http-proxy-middleware@^4': 4.2.2  # webpack-dev-server 전이(4.2.1). GHSA-hvp5-3mrg-q5hg(high) 수정 판(CIFIX-2026-12-04 2.4)
+  es-toolkit: 1.53.1        # @nestjs/swagger 전이(1.52.0). GHSA-mc5p-3gj7-h877(high) 수정 판(CIFIX-2026-12-25)

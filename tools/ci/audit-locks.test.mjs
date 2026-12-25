@@ -438,6 +438,9 @@ const FIXED = [
   { folder: 'tools/web-checks', name: 'ws', major: 8, min: '8.23.0' },
   { folder: 'tools/web-checks', name: 'zod', min: '4.6.6' },
   { folder: 'tools/doc-check/mermaid', name: 'dompurify', min: '3.5.0' },
+  { folder: 'tools/doc-check/mermaid', name: 'es-toolkit', min: '1.53.1' },
+  { folder: 'tools/doc-check/mermaid', name: 'parse5', min: '8.1.1' },
+  { folder: '.', name: 'es-toolkit', min: '1.53.1' },
 ];
 test('[ASVS v5.0.0-15.2.1] BAS-010 LOCK ⑨ 잠금 파일의 취약한 전이 의존성이 모두 수정 판이고 overrides는 정확한 판이다', async (t) => {
   for (const { folder, name, min, exact, major } of FIXED) {
