@@ -775,6 +775,14 @@ function CaseDetail(p: CaseDetailProps) {
           <div className="banner-body">{p.notice.text}</div>
         </div>
       ) : null}
+      {c.detail ? (
+        <div className="banner banner-info">
+          <div className="banner-body">
+            <strong>처리 안내</strong>
+            <p className="t-sm" style={{ whiteSpace: 'pre-wrap', overflowWrap: 'anywhere' }}>{c.detail}</p>
+          </div>
+        </div>
+      ) : null}
       <dl className="kv">
         <dt>종류</dt>
         <dd>{kindLabel(c.kind)}</dd>

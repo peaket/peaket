@@ -25,6 +25,37 @@ async function openDispute(): Promise<string> {
   return r.body.caseId!;
 }
 
+describe('R-T49 ⑩ 처리 안내(detail)는 그 건을 보는 사람의 상세에만 실린다 [ASVS v5.0.0-8.2.3] [ASVS v5.0.0-15.3.1]', () => {
+  const open = async (kind: Parameters<typeof caseRequest>[0], detail: string) => {
+    const r = await h.intake(caseRequest(kind, { detail }));
+    expect(r.body.accepted, kind).toBe(true);
+    return r.body.caseId!;
+  };
+
+  test('R-T49 ⑩ 환불 대기와 알림 미도달의 안내는 CS 담당자에게 보이고, 목록과 갱신의 답에는 없다', async () => {
+    for (const kind of ['REFUND_ACCOUNT_PENDING', 'NOTIFICATION_UNDELIVERED'] as const) {
+      const id = await open(kind, `${kind} 안내\n둘째 줄`);
+      for (const role of ['cs_agent', 'cs_lead', 'operator', 'commander'] as const) expect((await h.get(h.as(role), id)).body.detail, `${kind} ${role}`).toBe(`${kind} 안내\n둘째 줄`);
+    }
+    const items = (await h.list(h.as('cs_agent'), 'limit=100')).body.items as Record<string, unknown>[];
+    expect(items).toHaveLength(2);
+    expect(items.filter((c) => 'detail' in c)).toEqual([]);
+  });
+
+  test('R-T49 ⑩ 지급 건의 안내는 operator·commander만 보고, 금액이 든 정산 조정 제안의 글은 누구에게도 싣지 않는다', async () => {
+    for (const kind of ['PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'PORTONE_LEDGER_MISMATCH'] as const) {
+      const id = await open(kind, '실행 멈춤');
+      for (const role of ['cs_agent', 'cs_lead'] as const) expect((await h.get(h.as(role), id)).status, `${kind} ${role}`).toBe(404);
+      for (const role of ['operator', 'commander'] as const) expect((await h.get(h.as(role), id)).body.detail, `${kind} ${role}`).toBe('실행 멈춤');
+    }
+    const suggested = await open('SETTLEMENT_ADJUSTMENT_SUGGESTED', '순액 10000원');
+    for (const role of ['cs_agent', 'cs_lead', 'operator', 'commander'] as const) {
+      const r = await h.get(h.as(role), suggested);
+      expect([r.status, 'detail' in r.body], role).toEqual([200, false]);
+    }
+  });
+});
+
 describe('R-T49 ① 역할 다섯의 목록·상세 [ASVS v5.0.0-8.2.2]', () => {
   test('J-T27 R-T49 ① CS 담당자 목록에는 지급·대사·KYC 건이 0건이고 그 상세는 없는 건과 같은 404, operator·commander는 모두, viewer는 403이다 [ASVS v5.0.0-8.2.2] [ASVS v5.0.0-8.2.1]', async () => {
     const dispute = await openDispute();

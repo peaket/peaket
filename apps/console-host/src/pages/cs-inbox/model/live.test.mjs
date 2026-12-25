@@ -22,6 +22,7 @@ const CASE = {
   createdAt: '2026-11-20T14:30:00.000Z',
   resolvedAt: null,
   resultNote: null,
+  detail: null,
 };
 
 test('R-T51 ① 건 하나는 CsCase 칸만 옮기고 모르는 칸(팬 이름·연락처 등)은 버린다', () => {

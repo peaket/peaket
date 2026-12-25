@@ -1,10 +1,11 @@
 // SCR-045 CS 처리함의 읽기와 쓰기 뒤의 화면(FE-T50, R-T51, ADR-0600). 진짜 연결 화면을 라우터 아래에 열고 서버 대역이 받은 요청을 센다.
 import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
 import { test } from 'node:test';
 import { createElement } from 'react';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createMemoryRouter, RouterProvider } from 'react-router';
-import { freshQueryClient, offline, ok, open, serverOf, status } from '../../../shared/lib/test-render.mjs';
+import { freshQueryClient, offline, ok, open, serverOf, status, textOf } from '../../../shared/lib/test-render.mjs';
 import { leaveAndReturn } from '../../../shared/lib/test-focus.mjs';
 
 const CASES = '/v1/ops/cases';
@@ -74,4 +75,32 @@ test('FE-T50 배정의 답을 듣지 못하면 하지 못했다고 적지 않고
   await s.until(() => s.text().includes('처리되었는지 알 수 없습니다'), '모름 알림');
   assert.ok(!s.text().includes('처리하지 못했습니다'));
   assert.equal(s.server.count('GET', ONE), 2);
+});
+
+// purchase-svc가 실제로 보내는 본문과 같은 표다(두 서비스의 계약 시험 P-T75 ①도 이 파일을 읽는다)
+const SENT = JSON.parse(readFileSync(new URL('../../../../../../services/purchase-svc/test/fixtures/cs-case-bodies.json', import.meta.url), 'utf8')).cases;
+
+test('R-T51 ⑦ 환불 대기 건을 열면 손으로 환급하지 말라는 안내가 상담사에게 보이고, 배정한 뒤에도 남는다', async (t) => {
+  const { detail } = SENT.find((c) => c.body.kind === 'REFUND_ACCOUNT_PENDING').body;
+  assert.match(detail, /손으로 환급하지 마세요/);
+  const refund = csCase({ kind: 'REFUND_ACCOUNT_PENDING', category: 'REFUND', detail });
+  const { detail: _onlyInDetail, ...listed } = { ...refund, assignee: 'admin-1', version: 8 };
+  const s = await openInbox(t, inboxServer('cs_agent', { [`GET ${ONE}`]: ok(refund), [`PATCH ${ONE}`]: ok(listed) }));
+  assert.ok(s.text().includes('처리 안내') && s.text().includes(detail));
+  await s.click(s.button(/나에게 배정/));
+  assert.ok(s.text().includes(detail), '갱신의 답에는 안내가 없지만 화면에서 사라지지 않는다');
+});
+
+test('R-T51 ⑦ 안내는 글로만 그리고 줄바꿈과 2,000자를 지킨다', async (t) => {
+  const detail = `첫 줄 <img src=x onerror=alert(1)>\n둘째 줄 ${'가'.repeat(1_950)}끝`;
+  const s = await openInbox(t, inboxServer('operator', { [`GET ${ONE}`]: ok(csCase({ kind: 'PORTONE_PAYOUT_EXECUTION', detail })) }));
+  const [body] = s.all((n) => n.tag === 'p' && textOf(n) === detail);
+  assert.ok(body, '안내 전체가 문단 하나에 그대로 있다');
+  assert.deepEqual(body.children.filter((c) => typeof c !== 'string'), [], '글이 요소가 되지 않는다');
+  assert.deepEqual([body.props.style.whiteSpace, body.props.style.overflowWrap], ['pre-wrap', 'anywhere']);
+});
+
+test('R-T51 ⑦ 안내가 없는 건에는 처리 안내 자리도 없다', async (t) => {
+  const s = await openInbox(t, inboxServer());
+  assert.ok(s.text().includes('건 상세') && !s.text().includes('처리 안내'));
 });

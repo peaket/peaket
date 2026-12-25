@@ -20,6 +20,8 @@ export interface CaseView {
   createdAt: string | null;
   resolvedAt: string | null;
   resultNote: string | null;
+  /** 건을 연 서비스가 적은 처리 안내. 상세에만 온다(openapi CsCaseDetail.detail) */
+  detail: string | null;
 }
 
 export interface CasePage {
@@ -61,6 +63,7 @@ export function caseViewOf(raw: unknown): CaseView | null {
     createdAt: isoOf(raw.createdAt),
     resolvedAt: isoOf(raw.resolvedAt),
     resultNote: typeof raw.resultNote === 'string' ? raw.resultNote : null,
+    detail: textOf(raw.detail),
   };
 }
 

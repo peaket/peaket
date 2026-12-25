@@ -123,6 +123,12 @@ export const OPS_APPROVAL_FAILURE_CATEGORIES: ReadonlySet<string> = new Set(['PA
 /** 그 가운데 commander만 고치는 category */
 export const COMMANDER_APPROVAL_FAILURE_CATEGORIES: ReadonlySet<string> = new Set(['COMMANDER_ROLE_CHANGE', 'CONTRACT_TERMS_CHANGE', 'FRAUD_ACTION']);
 
+/**
+ * 건 본문 글(detail)을 상세에 싣는 종류(openapi CsCaseDetail.detail, 소유자 결정 D25-8 라6). 글을 적는 곳을 하나씩 보고 개인정보·계좌가 없는 것만 넣는다.
+ * 모르는 종류는 싣지 않는다. 정산 조정 제안(SETTLEMENT_ADJUSTMENT_SUGGESTED)의 글에는 판매자의 판매 대금·순액이 있고 CS 담당자도 이 건을 보므로 넣지 않았다
+ */
+export const DETAIL_SHOWN_KINDS: ReadonlySet<CsCaseKind> = new Set<CsCaseKind>(['REFUND_ACCOUNT_PENDING', 'NOTIFICATION_UNDELIVERED', 'PAYOUT_DELAYED', 'PORTONE_PAYOUT_EXECUTION', 'PORTONE_LEDGER_MISMATCH']);
+
 /** operator·commander의 건인가(지급·대사·KYC 건과 운영 쪽 승인 업무 실행 실패 건). CS 담당자에게는 없는 건이다 */
 export function isOpsSideCase(c: Pick<CsCase, 'kind' | 'category'>): boolean {
   return SETTLEMENT_OPS_KINDS.has(c.kind) || (c.kind === 'APPROVAL_EXECUTION_FAILED' && OPS_APPROVAL_FAILURE_CATEGORIES.has(c.category));

@@ -13,6 +13,8 @@ import * as zod from 'zod';
 
 export const csCaseDetailOneResultNoteMax = 2000;
 
+export const csCaseDetailTwoDetailMax = 2000;
+
 export const csCaseDetailTwoReportsItemDetailMax = 2000;
 
 export const csCaseDetailTwoStatementDisputeDisputeDetailMax = 2000;
@@ -37,6 +39,7 @@ export const CsCaseDetail = zod.object({
   "byCategory": zod.record(zod.string(), zod.int()).optional()
 }).optional().describe('CONTENT_REPORT·RIGHTS_REQUEST만. 신고 수와 사유별 수. 신고자는 싣지 않는다(ADR-0066)')
 }).describe('CS 처리함 건(POL-038)').and(zod.object({
+  "detail": zod.string().min(1).max(csCaseDetailTwoDetailMax).optional().describe('건을 연 서비스가 적은 처리 안내(평문, 줄바꿈 있음). 상세에만 싣고 목록에는 싣지 않는다. 싣는 종류는 정해 둔 다섯(REFUND_ACCOUNT_PENDING, NOTIFICATION_UNDELIVERED, PAYOUT_DELAYED, PORTONE_PAYOUT_EXECUTION, PORTONE_LEDGER_MISMATCH)이고 개인정보·계좌·결제사 원문 오류는 없다. 그 밖 종류이거나 안내가 없으면 칸이 없다(소유자 결정 D25-8)'),
   "messages": zod.array(zod.object({
   "messageId": zod.string().optional(),
   "authorKind": zod.enum(['FAN', 'AGENT', 'SYSTEM']).optional(),

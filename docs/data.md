@@ -3269,6 +3269,7 @@ erDiagram
         uuid assignee
         bigint version "건 상태의 판 번호. 상태·결과·배정이 바뀔 때마다 1 오른다(PATCH의 If-Match·ETag 값, ADR-0364 결정 5). identity.proto SetAccountHold의 source_version, queue.proto ResolveVerificationAppeal의 case_version, trust.proto ApplyLabel의 source_version(CS 처리함 건일 때)이 이 값이다(추천 적용 2026-10-30)"
         text category "건 요청의 category(문의 유형, 신고 사유, 소명 대상 종류, DEDUCTION_GAP·ENTRY_AFTER_CANCEL 같은 세부, 승인 업무 실행 실패면 승인 종류). 없으면 빈 글(추천 적용 2026-11-23, ADR-0364)"
+        text detail "건을 연 서비스가 적은 처리 안내(1~2,000자, 평문, ops 0032). 널 허용. 개인정보·계좌·결제사 원문 오류는 싣지 않는다. 화면에는 정해 둔 종류만 상세에 싣는다(openapi CsCaseDetail.detail)"
         text result_note "해결 메모(1~2,000자, 평문). 해결할 때 필수. 감사 체인에는 본문을 남기지 않는다(추천 적용 2026-11-23, ADR-0364 결정 5)"
         timestamptz resolved_at "해결한 시각"
         timestamptz due_soon_alerted_for "기한 1영업일 전 경보(CS_CASE_DUE_SOON)를 연 기한 값. next_due_at과 같으면 다시 열지 않는다(ADR-0364 결정 3)"
