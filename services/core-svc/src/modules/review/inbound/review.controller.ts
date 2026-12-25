@@ -34,7 +34,7 @@ import {
 import { z } from 'zod';
 import { Reviews } from '../application/reviews.js';
 import { ReviewFeatureGuard } from '../application/review-feature.js';
-import type { EligibilityView, ReviewPage, ReviewSort, ReviewSummary, ReviewView } from '../domain/review.js';
+import type { EligibilityView, ReviewPage, ReviewSort, ReviewSummary, ReviewView, WrittenReview } from '../domain/review.js';
 
 const EventParams = z.object({ eventId: z.string() }).strict();
 const ReviewParams = z.object({ reviewId: z.string() }).strict();
@@ -83,8 +83,8 @@ export class ReviewController {
     @CurrentPrincipal() me: Principal,
     @IdempotencyRequest() idem: Idem,
     @Res({ passthrough: true }) reply: FastifyReply,
-  ): Promise<ReviewView> {
-    const made = await this.reviews.create(params.eventId.toLowerCase(), me.accountId, body, idem);
+  ): Promise<WrittenReview> {
+    const made = await this.reviews.withTotals(await this.reviews.create(params.eventId.toLowerCase(), me.accountId, body, idem));
     reply.header('Location', `/v1/reviews/${made.reviewId}`);
     return made;
   }
@@ -108,8 +108,8 @@ export class ReviewController {
   @Patch('reviews/:reviewId')
   @ContractRouteSchema({ responses: { 200: UpdateReviewResponse } })
   @Roles(['fan'])
-  async update(@ContractParams(ReviewParams) params: z.output<typeof ReviewParams>, @ContractBody(WriteBody) body: z.output<typeof WriteBody>, @CurrentPrincipal() me: Principal): Promise<ReviewView> {
-    return this.reviews.update(params.reviewId.toLowerCase(), me.accountId, body);
+  async update(@ContractParams(ReviewParams) params: z.output<typeof ReviewParams>, @ContractBody(WriteBody) body: z.output<typeof WriteBody>, @CurrentPrincipal() me: Principal): Promise<WrittenReview> {
+    return this.reviews.withTotals(await this.reviews.update(params.reviewId.toLowerCase(), me.accountId, body));
   }
 
   @Delete('reviews/:reviewId')

@@ -190,13 +190,17 @@ describe('관람 후기', () => {
     repo.events.set(sibling, { ...repo.events.get(eventId)!, id: sibling });
     const elsewhere = seed().eventId;
     const written: string[] = [];
+    const totals: unknown[] = [];
     for (const [event, rating] of [[eventId, 5], [sibling, 2], [elsewhere, 1]] as const) {
       const account = randomUUID();
       eligibility.set(account, event, { eligible: true, basisOrderId: randomUUID() });
       const r = await postReview(event, account, { rating, body: '회차마다 하나씩 남긴 관람 후기입니다.' });
       expect(r.statusCode).toBe(201);
+      // 쓴 답에 그 공연의 지금 평균과 개수가 온다(CDN이 60초 들고 있는 요약을 다시 묻지 않아도 되게, FE-T50, ADR-0600)
+      totals.push(JSON.parse(r.payload).summary);
       if (event !== elsewhere) written.push(JSON.parse(r.payload).reviewId);
     }
+    expect(totals).toEqual([{ averageRating: 5, count: 1 }, { averageRating: 3.5, count: 2 }, { averageRating: 1, count: 1 }]);
     expect(repo.events.get(sibling)!.productionId).toBe(productionId);
     for (const event of [eventId, sibling]) {
       const items = JSON.parse((await getReviews(event)).payload).items as { reviewId: string }[];

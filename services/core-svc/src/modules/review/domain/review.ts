@@ -171,9 +171,18 @@ export interface ReviewPage {
   readonly nextCursor: string | null;
 }
 
-export interface ReviewSummary {
+/** 한 공연의 모든 회차 후기의 평균 별점과 후기 수 */
+export interface ReviewTotals {
   readonly averageRating: number | null;
   readonly count: number;
+}
+
+/** 쓰거나 고친 후기의 답(openapi ReviewWritten) */
+export interface WrittenReview extends ReviewView {
+  readonly summary?: ReviewTotals;
+}
+
+export interface ReviewSummary extends ReviewTotals {
   readonly recent: readonly ReviewView[];
 }
 
@@ -360,7 +369,7 @@ export function hiddenReviewView({ review: r, reason }: HiddenReview, show: { ti
   };
 }
 
-export function summaryOf(items: readonly ReviewRecord[]): { averageRating: number | null; count: number } {
+export function summaryOf(items: readonly ReviewRecord[]): ReviewTotals {
   // 파기한 행(별점 null)은 DELETED라 여기 오지 않는다. 별점 없는 행은 세지 않는다
   const visible = items.filter((r): r is ReviewRecord & { rating: number } => r.status === 'VISIBLE' && r.rating !== null);
   if (visible.length === 0) return { averageRating: null, count: 0 };

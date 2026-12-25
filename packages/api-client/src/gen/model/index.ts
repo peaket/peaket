@@ -1347,6 +1347,8 @@ export * from './reviewStatus';
 export * from './reviewSummary';
 export * from './reviewWrite';
 export * from './reviewWriteImagesItem';
+export * from './reviewWritten';
+export * from './reviewWrittenSummary';
 export * from './saleEligibilityList';
 export * from './saleEligibilityListPage';
 export * from './saleEligibilityUploadResult';

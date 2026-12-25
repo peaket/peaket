@@ -99,9 +99,9 @@ export const CreateEventReviewBody = zod.object({
 }).strict()).max(createEventReviewBodyImagesMax).optional().describe('붙일 사진(최대 3장 [가정], 순서대로). POST /v1/review-images로 이 계정이 올린 READY 사진만. 고치기에서 보내면 사진 목록을 이 값으로 바꾸고 빠진 사진은 지운다(소유자 요청 2026-10-19, 세부는 추천 적용 2026-10-19, ADR-0066)')
 }).strict()
 
-export const createEventReviewResponseRatingMax = 5;
+export const createEventReviewResponseOneRatingMax = 5;
 
-export const createEventReviewResponseImagesMax = 3;
+export const createEventReviewResponseOneImagesMax = 3;
 
 
 
@@ -110,7 +110,7 @@ export const CreateEventReviewResponse = zod.object({
   "eventId": zod.string().optional(),
   "authorDisplay": zod.string().optional().describe('닉네임 첫 글자(grapheme) + \'**\'. 예: 김**'),
   "attendedStartsAt": zod.iso.datetime({"offset":true}).optional().describe('관람 회차 일시'),
-  "rating": zod.int().min(1).max(createEventReviewResponseRatingMax).optional(),
+  "rating": zod.int().min(1).max(createEventReviewResponseOneRatingMax).optional(),
   "body": zod.string().optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional(),
   "edited": zod.boolean().optional(),
@@ -123,14 +123,19 @@ export const CreateEventReviewResponse = zod.object({
   "alt": zod.string().optional().describe('사진 설명. 비었으면 화면이 \'후기 사진 1/3\'으로 읽는다'),
   "width": zod.int().optional(),
   "height": zod.int().optional()
-}).describe('후기에 붙은 사진(ADR-0066). 메타데이터를 지운 파생본 2종만 있고 원본은 없다. 이름은 서버가 만든 ID')).max(createEventReviewResponseImagesMax).optional().describe('후기 사진(최대 3장 [가정], ADR-0066). 남에게 가린 후기에는 싣지 않는다'),
+}).describe('후기에 붙은 사진(ADR-0066). 메타데이터를 지운 파생본 2종만 있고 원본은 없다. 이름은 서버가 만든 ID')).max(createEventReviewResponseOneImagesMax).optional().describe('후기 사진(최대 3장 [가정], ADR-0066). 남에게 가린 후기에는 싣지 않는다'),
   "status": zod.enum(['VISIBLE', 'HIDDEN']).optional().describe('HIDDEN(통보·같은 내용·불법 촬영물 신고 확인 중·신고 처리로 가림)은 본인에게 \'노출 제한\'으로 보인다. 신고 처리로 임시조치·노출 차단한 후기는 남에게도 본문·사진·별점 없이 notice만 있는 자리로 온다(ADR-0066)'),
   "notice": zod.enum(['RIGHTS_TEMP', 'POLICY']).optional().describe('신고 처리로 가린 후기의 공시(정보통신망법 §44의2② 후단). RIGHTS_TEMP면 화면이 \'권리 침해 신고로 임시조치된 후기입니다(noticeUntil까지)\', POLICY면 \'운영정책에 따라 가려진 후기입니다\'를 보인다. 통보·같은 내용 차단과 불법 촬영물 신고 확인 중 가림은 남의 목록에서 빠지고 이 값이 없다(추천 적용 2026-10-19, ADR-0066)'),
   "noticeUntil": zod.iso.datetime({"offset":true}).optional().describe('RIGHTS_TEMP의 끝 시각(30일 이내)'),
   "hiddenReason": zod.enum(['NOTICE', 'SAME_CONTENT', 'SAME_AUTHOR', 'FILMING_HOLD', 'RIGHTS_TEMP', 'POLICY']).optional().describe('가린 까닭. 내 가려진 글 목록(GET /v1/reviews?status=HIDDEN)에만 싣는다. NOTICE 관계 기관의 통보, SAME_CONTENT 통보받은 글과 같은 내용, SAME_AUTHOR 통보받은 글쓴이가 같은 공연에 쓴 다른 글, FILMING_HOLD 불법 촬영물 신고 확인 중, RIGHTS_TEMP 권리 침해 신고로 임시조치, POLICY 운영정책(2026-12-25, ADR-0591)'),
   "productionTitle": zod.string().optional().describe('공연 이름. 내 가려진 글 목록에만 싣는다(2026-12-25, ADR-0591)'),
   "permalink": zod.string().optional().describe('이 후기를 가리키는 같은 출처 주소(신고 모달의 신고기관 바로가기 때 복사, FR-016·FR-070). 형식은 docs/design/d5 SCR-016')
-}).describe('관람 후기(소유자 결정 2026-10-14, ADR-0063). 작성자는 닉네임 첫 글자와 \'**\', 관람 회차 일시만 싣고 이메일·전화번호·실명·계정 ID는 싣지 않는다. 본인 후기는 mine으로만 알린다(추천 적용 2026-10-14, ADR-0063)')
+}).describe('관람 후기(소유자 결정 2026-10-14, ADR-0063). 작성자는 닉네임 첫 글자와 \'**\', 관람 회차 일시만 싣고 이메일·전화번호·실명·계정 ID는 싣지 않는다. 본인 후기는 mine으로만 알린다(추천 적용 2026-10-14, ADR-0063)').and(zod.object({
+  "summary": zod.object({
+  "averageRating": zod.number().nullable().describe('소수 첫째 자리. 후기가 없으면 null'),
+  "count": zod.int()
+}).optional().describe('이 공연의 모든 회차 후기의 평균 별점과 후기 수(ReviewSummary와 같은 셈). 셈하지 못하면 싣지 않는다')
+})).describe('후기를 쓰거나 고친 답. 후기 요약(GET /v1/events/{eventId}/review-summary)은 브라우저와 CDN이 60초 들고 있어 쓴 직후 다시 물으면 옛 값이 온다. 쓴 사람의 화면이 요약을 바로 고칠 수 있게 지금 값을 함께 준다(2026-12-25, ADR-0600)')
 
 /**
  * FR-016, SCR-002 후기 섹션(소유자 결정 2026-10-14, ADR-0063). 이 회차가 속한 공연의 모든 회차 후기를 모은 요약이다(ADR-0093). 공연 상세와 같은 트래픽을 받으므로 쿠키를 캐시 키에 넣지 않고 Cache-Control: public, max-age=60 [가정]이다. mine은 늘 false(추천 적용 2026-10-14, ADR-0063)
@@ -261,9 +266,9 @@ export const UpdateReviewBody = zod.object({
 }).strict()).max(updateReviewBodyImagesMax).optional().describe('붙일 사진(최대 3장 [가정], 순서대로). POST /v1/review-images로 이 계정이 올린 READY 사진만. 고치기에서 보내면 사진 목록을 이 값으로 바꾸고 빠진 사진은 지운다(소유자 요청 2026-10-19, 세부는 추천 적용 2026-10-19, ADR-0066)')
 }).strict()
 
-export const updateReviewResponseRatingMax = 5;
+export const updateReviewResponseOneRatingMax = 5;
 
-export const updateReviewResponseImagesMax = 3;
+export const updateReviewResponseOneImagesMax = 3;
 
 
 
@@ -272,7 +277,7 @@ export const UpdateReviewResponse = zod.object({
   "eventId": zod.string().optional(),
   "authorDisplay": zod.string().optional().describe('닉네임 첫 글자(grapheme) + \'**\'. 예: 김**'),
   "attendedStartsAt": zod.iso.datetime({"offset":true}).optional().describe('관람 회차 일시'),
-  "rating": zod.int().min(1).max(updateReviewResponseRatingMax).optional(),
+  "rating": zod.int().min(1).max(updateReviewResponseOneRatingMax).optional(),
   "body": zod.string().optional(),
   "createdAt": zod.iso.datetime({"offset":true}).optional(),
   "edited": zod.boolean().optional(),
@@ -285,14 +290,19 @@ export const UpdateReviewResponse = zod.object({
   "alt": zod.string().optional().describe('사진 설명. 비었으면 화면이 \'후기 사진 1/3\'으로 읽는다'),
   "width": zod.int().optional(),
   "height": zod.int().optional()
-}).describe('후기에 붙은 사진(ADR-0066). 메타데이터를 지운 파생본 2종만 있고 원본은 없다. 이름은 서버가 만든 ID')).max(updateReviewResponseImagesMax).optional().describe('후기 사진(최대 3장 [가정], ADR-0066). 남에게 가린 후기에는 싣지 않는다'),
+}).describe('후기에 붙은 사진(ADR-0066). 메타데이터를 지운 파생본 2종만 있고 원본은 없다. 이름은 서버가 만든 ID')).max(updateReviewResponseOneImagesMax).optional().describe('후기 사진(최대 3장 [가정], ADR-0066). 남에게 가린 후기에는 싣지 않는다'),
   "status": zod.enum(['VISIBLE', 'HIDDEN']).optional().describe('HIDDEN(통보·같은 내용·불법 촬영물 신고 확인 중·신고 처리로 가림)은 본인에게 \'노출 제한\'으로 보인다. 신고 처리로 임시조치·노출 차단한 후기는 남에게도 본문·사진·별점 없이 notice만 있는 자리로 온다(ADR-0066)'),
   "notice": zod.enum(['RIGHTS_TEMP', 'POLICY']).optional().describe('신고 처리로 가린 후기의 공시(정보통신망법 §44의2② 후단). RIGHTS_TEMP면 화면이 \'권리 침해 신고로 임시조치된 후기입니다(noticeUntil까지)\', POLICY면 \'운영정책에 따라 가려진 후기입니다\'를 보인다. 통보·같은 내용 차단과 불법 촬영물 신고 확인 중 가림은 남의 목록에서 빠지고 이 값이 없다(추천 적용 2026-10-19, ADR-0066)'),
   "noticeUntil": zod.iso.datetime({"offset":true}).optional().describe('RIGHTS_TEMP의 끝 시각(30일 이내)'),
   "hiddenReason": zod.enum(['NOTICE', 'SAME_CONTENT', 'SAME_AUTHOR', 'FILMING_HOLD', 'RIGHTS_TEMP', 'POLICY']).optional().describe('가린 까닭. 내 가려진 글 목록(GET /v1/reviews?status=HIDDEN)에만 싣는다. NOTICE 관계 기관의 통보, SAME_CONTENT 통보받은 글과 같은 내용, SAME_AUTHOR 통보받은 글쓴이가 같은 공연에 쓴 다른 글, FILMING_HOLD 불법 촬영물 신고 확인 중, RIGHTS_TEMP 권리 침해 신고로 임시조치, POLICY 운영정책(2026-12-25, ADR-0591)'),
   "productionTitle": zod.string().optional().describe('공연 이름. 내 가려진 글 목록에만 싣는다(2026-12-25, ADR-0591)'),
   "permalink": zod.string().optional().describe('이 후기를 가리키는 같은 출처 주소(신고 모달의 신고기관 바로가기 때 복사, FR-016·FR-070). 형식은 docs/design/d5 SCR-016')
-}).describe('관람 후기(소유자 결정 2026-10-14, ADR-0063). 작성자는 닉네임 첫 글자와 \'**\', 관람 회차 일시만 싣고 이메일·전화번호·실명·계정 ID는 싣지 않는다. 본인 후기는 mine으로만 알린다(추천 적용 2026-10-14, ADR-0063)')
+}).describe('관람 후기(소유자 결정 2026-10-14, ADR-0063). 작성자는 닉네임 첫 글자와 \'**\', 관람 회차 일시만 싣고 이메일·전화번호·실명·계정 ID는 싣지 않는다. 본인 후기는 mine으로만 알린다(추천 적용 2026-10-14, ADR-0063)').and(zod.object({
+  "summary": zod.object({
+  "averageRating": zod.number().nullable().describe('소수 첫째 자리. 후기가 없으면 null'),
+  "count": zod.int()
+}).optional().describe('이 공연의 모든 회차 후기의 평균 별점과 후기 수(ReviewSummary와 같은 셈). 셈하지 못하면 싣지 않는다')
+})).describe('후기를 쓰거나 고친 답. 후기 요약(GET /v1/events/{eventId}/review-summary)은 브라우저와 CDN이 60초 들고 있어 쓴 직후 다시 물으면 옛 값이 온다. 쓴 사람의 화면이 요약을 바로 고칠 수 있게 지금 값을 함께 준다(2026-12-25, ADR-0600)')
 
 /**
  * FR-016(소유자 결정 2026-10-14, ADR-0063). 작성자만. 지운 뒤 같은 회차에 다시 쓸 수 있다. 통보로 숨긴 후기를 지워도 조치 증적(takedown_action)은 3년 남는다. 붙은 사진의 파생본도 지우고 CDN을 무효화한다(ADR-0066)
