@@ -21,7 +21,7 @@ globalThis.__CONSOLE_LINK_HOSTS__ = 'grafana.ops.test,sentry.ops.test,runbook.op
 
 const { createElement } = await import('react');
 const { renderToString } = await import('react-dom/server');
-const { MemoryRouter } = await import('react-router');
+const { MemoryRouter } = await import('../board.test.app.mjs');
 const { MainD, valsD } = await import('../board-d.tsx');
 const { MainT, valsT } = await import('../board-t.tsx');
 const { MainM, valsM } = await import('../board-m.tsx');

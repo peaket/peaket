@@ -4,10 +4,13 @@
 // - 체인은 체크포인트 목록·검증(GET /v1/ops/audit-checkpoints*)으로, 내보내기는 commander의 검증 묶음 경로로만 한다.
 // - 역할은 서버 세션(GET /v1/ops/auth/sessions/me)에서 읽고, viewer는 상세를 부르지 않는다. 위 상태 바는 덮지 않는다(계획 1-1).
 import { countText } from '@/shared/lib/count';
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
+import { useQueries, useQuery } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
-import { ensureConsoleApi } from '@/shared/api';
-import { readOpsSession } from '@/shared/api/session-query';
+import { opsApiAvailable } from '@/shared/api';
+import { checkpointVerificationQuery, checkpointsQuery } from '@/shared/api/audit-checkpoints-query';
+import { failureOf } from '@/shared/api/ops-read';
+import { useOpsSession } from '@/shared/api/session-query';
 import { useLayout } from '@/shared/lib/layout';
 import {
   auditRowsOf,
@@ -17,16 +20,15 @@ import {
   replayTimelineOf,
   type AuditActorFilter,
   type AuditRow,
-  type ChainView,
   type RawAuditCommand,
   type RawCheckpoint,
 } from '../model/audit';
+import { auditCommandQuery, auditCommandsQuery } from '../model/audit-queries';
 import { AuditTable } from './connected/AuditTable';
 import { ChainBanner } from './connected/ChainBanner';
 import { ExportBundleDialog } from './connected/ExportBundleDialog';
 import { ReplayPlayer } from './connected/ReplayPlayer';
 
-type Load = { kind: 'loading' } | { kind: 'ready' } | { kind: 'config' } | { kind: 'error'; message: string };
 type Tab = 'log' | 'downloads';
 type PeriodKey = '1h' | '24h' | '7d' | 'all';
 const HOUR = 60 * 60_000;
@@ -43,11 +45,22 @@ const ACTORS: readonly { key: AuditActorFilter; label: string }[] = [
   { key: 'RUNBOOK', label: '런북 CLI' },
 ];
 const TYPES = ['ALL', 'KILL_SWITCH', 'ADMISSION_TARGET', 'ADMISSION_PAUSE', 'BLOCK_ASN_IP', 'BOT_LEVEL', 'DEGRADED_MODE', 'LOG_LEVEL', 'FEATURE_OFF', 'AUTOMATION_STOP', 'PG_ASSIGN', 'TAKEDOWN', 'EVENT_CANCEL', 'SALE_STOP'] as const;
+/** 체인 배지를 정하려고 검증까지 읽는 최근 체크포인트의 수 */
+const VERIFIED_CHECKPOINTS = 5;
+const NO_ROWS: readonly AuditRow[] = [];
+const NO_CHECKPOINTS: RawCheckpoint[] = [];
 /** 재생 타이머 간격(화면 시계, 요청을 보내지 않는다) */
 const REPLAY_TICK_MS = 250;
 
 const text = (v: unknown): string => (typeof v === 'string' ? v : '');
 const rawOf = (v: unknown): Record<string, unknown> => (typeof v === 'object' && v !== null ? (v as Record<string, unknown>) : {});
+
+const itemsOf = (page: unknown): unknown[] => {
+  const { items } = rawOf(page);
+  return Array.isArray(items) ? items : [];
+};
+const rowsOf = (page: unknown): AuditRow[] => auditRowsOf(itemsOf(page) as RawAuditCommand[]);
+const checkpointsOf = (page: unknown): RawCheckpoint[] => itemsOf(page) as RawCheckpoint[];
 
 function formatKst(iso: string): string {
   const t = Date.parse(iso);
@@ -69,15 +82,30 @@ export function ConnectedPage() {
   const layout = useLayout();
   const [sp] = useSearchParams();
   const eventId = sp.get('event');
-  const [role, setRole] = useState<string | null>(null);
-  const [load, setLoad] = useState<Load>({ kind: 'loading' });
+  const { result: session } = useOpsSession();
+  const signedRole = session?.kind === 'session' ? session.session.role : null;
+  const role = signedRole === 'commander' || signedRole === 'operator' ? signedRole : 'viewer';
+  const canDetail = role === 'operator' || role === 'commander';
+
+  const commandsRead = useQuery({ ...auditCommandsQuery(eventId), enabled: opsApiAvailable(), select: rowsOf });
+  const checkpointsRead = useQuery({ ...checkpointsQuery(20), enabled: opsApiAvailable(), select: checkpointsOf });
+  const rows = commandsRead.data ?? NO_ROWS;
+  const checkpoints = checkpointsRead.data ?? NO_CHECKPOINTS;
+  const verifiedIds = checkpoints.slice(0, VERIFIED_CHECKPOINTS).map((cp) => text(cp.checkpointId)).filter((id) => id !== '');
+  const verifications = useQueries({ queries: verifiedIds.map((id) => checkpointVerificationQuery(id)) });
+  // 검증을 읽지 못하면 배지를 '대기'로 둔다(0으로 그리지 않는다)
+  const verifiedById = Object.fromEntries(verifiedIds.flatMap((id, i) => (verifications[i]?.data ? [[id, rawOf(verifications[i].data)]] : [])));
+  const reads = [commandsRead, checkpointsRead];
+  const failure = commandsRead.error ?? checkpointsRead.error;
+  const isLoading = reads.some((r) => r.isPending) || verifications.some((v) => v.isPending);
+  const isReady = !isLoading && failure === null;
+  const isRefreshing = reads.some((r) => r.isFetching);
+  const loadAll = () => Promise.all([...reads, ...verifications].map((r) => r.refetch()));
   const [tab, setTab] = useState<Tab>('log');
-  const [rows, setRows] = useState<AuditRow[]>([]);
-  const [checkpoints, setCheckpoints] = useState<RawCheckpoint[]>([]);
-  const [chain, setChain] = useState<ChainView>(() => chainViewOf([], {}, Date.now()));
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [detail, setDetail] = useState<Record<string, unknown> | null>(null);
-  const [detailError, setDetailError] = useState<string | null>(null);
+  const detailRead = useQuery({ ...auditCommandQuery(selectedId ?? ''), enabled: canDetail && selectedId !== null });
+  const detail = useMemo(() => (detailRead.data ? rawOf(detailRead.data) : null), [detailRead.data]);
+  const detailError = detailRead.isLoadingError ? '명령 상세를 읽지 못했습니다' : null;
   const [period, setPeriod] = useState<PeriodKey>('24h');
   const [actor, setActor] = useState<AuditActorFilter>('ALL');
   const [type, setType] = useState<string>('ALL');
@@ -92,8 +120,8 @@ export function ConnectedPage() {
   const [notice, setNotice] = useState<string | null>(null);
   const tick = useRef<ReturnType<typeof setInterval> | undefined>(undefined);
 
-  const canDetail = role === 'operator' || role === 'commander';
-  const canExport = exportAvailability({ role: role ?? 'viewer', layout }).bundle;
+  const chain = chainViewOf(checkpoints, verifiedById, nowMs);
+  const canExport = exportAvailability({ role, layout }).bundle;
 
   const selectedCheckpoint = useMemo(() => {
     if (!detail) return checkpoints[0] ?? null;
@@ -108,85 +136,6 @@ export function ConnectedPage() {
   }, [rows, period, actor, type, query, nowMs]);
 
   const timeline = useMemo(() => replayTimelineOf(filtered, checkpoints), [filtered, checkpoints]);
-
-  const loadAll = useCallback(async () => {
-    if (!ensureConsoleApi()) {
-      setLoad({ kind: 'config' });
-      return;
-    }
-    setLoad((p) => (p.kind === 'ready' ? p : { kind: 'loading' }));
-    try {
-      const ops = await import('@peaket/api-client/endpoints/ops');
-      const [list, cps] = await Promise.all([
-        ops.listOpsCommands({ limit: 100, ...(eventId ? { eventId } : {}) }),
-        ops.listOpsAuditCheckpoints({ limit: 20 }),
-      ]);
-      const items = rawOf(list.data).items;
-      setRows(auditRowsOf(Array.isArray(items) ? (items as RawAuditCommand[]) : []));
-      const cpItems = rawOf(cps.data).items;
-      const listCps = Array.isArray(cpItems) ? (cpItems as RawCheckpoint[]) : [];
-      setCheckpoints(listCps);
-      const verifications: Record<string, { valid?: unknown }> = {};
-      await Promise.all(
-        listCps.slice(0, 5).map(async (cp) => {
-          const id = text(cp.checkpointId);
-          if (!id) return;
-          try {
-            const v = await ops.getOpsAuditCheckpointVerification(id);
-            verifications[id] = rawOf(v.data);
-          } catch {
-            // 검증을 읽지 못하면 배지를 '대기'로 둔다(0으로 그리지 않는다)
-          }
-        }),
-      );
-      setChain(chainViewOf(listCps, verifications, Date.now()));
-      setLoad({ kind: 'ready' });
-    } catch (e) {
-      const p = rawOf(e);
-      setLoad({ kind: 'error', message: p.status === 403 ? '감사 기록을 볼 권한이 없습니다' : '감사 기록을 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요' });
-    }
-  }, [eventId]);
-
-  useEffect(() => {
-    void loadAll();
-  }, [loadAll]);
-
-  useEffect(() => {
-    let alive = true;
-    if (!ensureConsoleApi()) return;
-    void (async () => {
-      try {
-        const got = (await readOpsSession()).role;
-        if (alive) setRole(got === 'commander' || got === 'operator' ? got : 'viewer');
-      } catch {
-        if (alive) setRole('viewer');
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, []);
-
-  useEffect(() => {
-    if (!canDetail || !selectedId) {
-      setDetail(null);
-      return;
-    }
-    let alive = true;
-    setDetailError(null);
-    void (async () => {
-      try {
-        const ops = await import('@peaket/api-client/endpoints/ops');
-        const r = await ops.getOpsCommand(selectedId);
-        if (alive) setDetail(rawOf(r.data));
-      } catch {
-        if (alive) setDetailError('명령 상세를 읽지 못했습니다');
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [canDetail, selectedId]);
 
   useEffect(() => {
     setNowMs(Date.now());
@@ -235,7 +184,7 @@ export function ConnectedPage() {
     }
   };
 
-  if (load.kind === 'config') {
+  if (!opsApiAvailable()) {
     return (
       <section className="widget" role="alert">
         <div className="widget-body t-sm">관제 API 주소가 설정되지 않아 감사 기록을 부를 수 없습니다.</div>
@@ -250,22 +199,22 @@ export function ConnectedPage() {
           <h1>감사 로그·인시던트 리플레이</h1>
           <p className="t-sm muted">명령 원장과 감사 체크포인트를 읽습니다. 원본 로그·명단 다운로드 기록은 원천 연결 전입니다.</p>
         </div>
-        <button className="btn btn-outline" type="button" onClick={() => void loadAll()} disabled={load.kind === 'loading'}>
+        <button className="btn btn-outline" type="button" onClick={() => void loadAll()} disabled={isRefreshing}>
           <i className="ic ic-refresh" aria-hidden="true" /> 새로 고침
         </button>
       </div>
 
       {/* 체크포인트를 받지 못한 동안 '기록 없음'이라고 적지 않는다 */}
-      {load.kind === 'ready' || checkpoints.length > 0 ? <ChainBanner chain={chain} /> : null}
+      {isReady || checkpoints.length > 0 ? <ChainBanner chain={chain} /> : null}
 
       {notice ? (
         <div className="banner banner-info" role="status">
           <div className="banner-body">{notice}</div>
         </div>
       ) : null}
-      {load.kind === 'error' ? (
+      {failure ? (
         <div className="banner banner-danger" role="alert">
-          <div className="banner-body">{load.message}</div>
+          <div className="banner-body">{failureOf(failure).status === 403 ? '감사 기록을 볼 권한이 없습니다' : '감사 기록을 읽지 못했습니다. 잠시 뒤 다시 시도해 주세요'}</div>
         </div>
       ) : null}
 
@@ -291,7 +240,7 @@ export function ConnectedPage() {
           <section className="widget span-8" aria-labelledby="audit-list-h">
             <div className="widget-head">
               <h2 className="t-sm fw-b" id="audit-list-h">감사 기록</h2>
-              <span className="badge">{countText(load.kind === 'ready', filtered.length)}</span>
+              <span className="badge">{countText(commandsRead.data !== undefined, filtered.length)}</span>
             </div>
             <div className="widget-body col" style={{ padding: 12, gap: 10 }}>
               <div className="row wrap" style={{ gap: 8 }} role="group" aria-label="감사 기록 거르기">
@@ -324,8 +273,8 @@ export function ConnectedPage() {
                   <input className="input" value={query} onChange={(e) => setQuery(e.target.value)} />
                 </label>
               </div>
-              {load.kind === 'loading' ? <p className="t-sm muted" role="status">감사 기록을 불러오는 중…</p> : null}
-              {load.kind === 'ready' || filtered.length > 0 ? <AuditTable rows={filtered} selectedId={selectedId} onSelect={setSelectedId} /> : null}
+              {commandsRead.isPending ? <p className="t-sm muted" role="status">감사 기록을 불러오는 중…</p> : null}
+              {commandsRead.data ? <AuditTable rows={filtered} selectedId={selectedId} onSelect={setSelectedId} /> : null}
             </div>
           </section>
 
@@ -363,7 +312,7 @@ export function ConnectedPage() {
                 {selectedCheckpoint ? (
                   <p className="t-xs muted">검증 묶음은 체크포인트 {text(selectedCheckpoint.checkpointId)} 구간에서 냅니다.</p>
                 ) : null}
-                <button className="btn btn-ghost btn-sm" type="button" onClick={() => setExportOpen(true)} disabled={!canExport || selectedCheckpoint === null} aria-disabled={!canExport || selectedCheckpoint === null} title={canExport ? undefined : exportAvailability({ role: role ?? 'viewer', layout }).reason}>
+                <button className="btn btn-ghost btn-sm" type="button" onClick={() => setExportOpen(true)} disabled={!canExport || selectedCheckpoint === null} aria-disabled={!canExport || selectedCheckpoint === null} title={canExport ? undefined : exportAvailability({ role, layout }).reason}>
                   검증 묶음 내보내기
                 </button>
               </div>
@@ -372,7 +321,7 @@ export function ConnectedPage() {
             {layout !== 'phone' ? (
               <ReplayPlayer
                 timeline={timeline}
-                known={load.kind === 'ready'}
+                known={isReady}
                 layout={layout}
                 positionMs={positionMs || timeline[0]?.atMs || nowMs}
                 playing={playing}
@@ -391,7 +340,7 @@ export function ConnectedPage() {
 
       <ExportBundleDialog
         open={exportOpen}
-        role={role ?? 'viewer'}
+        role={role}
         layout={layout}
         checkpoint={
           selectedCheckpoint

@@ -16,7 +16,7 @@ globalThis.__CONSOLE_LINK_HOSTS__ = '';
 
 const { createElement } = await import('react');
 const { renderToString } = await import('react-dom/server');
-const { MemoryRouter } = await import('react-router');
+const { MemoryRouter } = await import('../board.test.app.mjs');
 const { EntryLive, EntryLiveView } = await import('./EntryLive.tsx');
 const { MainD, valsD } = await import('../board-d.tsx');
 const { MainT, valsT } = await import('../board-t.tsx');
@@ -57,7 +57,7 @@ const renderBoard = (Main, vals, state, live) =>
     createElement(
       MemoryRouter,
       { initialEntries: ['/dashboard'] },
-      createElement(Main, { v: vals(state), ctx: { live, slot: 'normal', recentReleased: false, tabHref: (t) => `/dashboard?tab=${t}` } }),
+      createElement(Main, { v: vals(state), ctx: { live, slot: 'normal', recentReleased: false, eventId: E, tabHref: (t) => `/dashboard?tab=${t}` } }),
     ),
   );
 const BOARDS = [
@@ -67,7 +67,7 @@ const BOARDS = [
 ];
 
 test('GAT-360 입장 탭 실제 값 부품은 첫 그리기에 목업 수를 쓰지 않고 불러오는 중이다', () => {
-  const html = renderToString(createElement(EntryLive, { eventId: E }));
+  const html = renderToString(createElement(MemoryRouter, null, createElement(EntryLive, { eventId: E })));
   assert.match(html, /입장 값을 불러오는 중/);
   assert.doesNotMatch(html, /7 \/ 7대|중복 입장 12|세션 밖 기록/);
 });

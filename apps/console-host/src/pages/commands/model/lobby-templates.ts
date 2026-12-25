@@ -1,9 +1,8 @@
 // 명령 7(LOBBY_BANNER) 작성 카드의 승인 템플릿 원천(F-03-5 남은 위험 5, F-03-7 T25).
 // 정본: openapi GET /v1/ops/notice-templates(status=APPROVED, limit≤100)와 NoticeTemplatePage(items: {templateId,title,texts,status}),
 // docs/features/control-tower.md §3 명령 7('미리 승인한 문구 템플릿'), 계획 docs/review/plans/F-03-5.md §4·§5.
-// 목록은 생성 클라이언트로만 읽는다(임의 URL 없음). 승인 여부·네 언어 검사는 서버가 정본이고, 화면은 목록과 표시만 만든다.
+// 목록은 공지 관리와 나눠 쓰는 질의(shared/api/notice-templates-query.ts)로 읽는다. 승인 여부·네 언어 검사는 서버가 정본이고, 화면은 목록과 표시만 만든다.
 import type { NoticeTemplate } from '@peaket/api-client/model';
-import { ensureConsoleApi } from '@/shared/api';
 
 export type LobbyLang = 'ko' | 'en' | 'ja' | 'zh';
 export const LOBBY_LANGS: readonly LobbyLang[] = ['ko', 'en', 'ja', 'zh'];
@@ -53,14 +52,8 @@ export function lobbyTemplateLabel(template: LobbyTemplate): string {
   return `${template.title} (${template.templateId}) · ${langs}`;
 }
 
-/** 승인된 템플릿만 읽는다. 실패·빈 목록은 화면이 같은 안내와 선택 불가로 보인다 */
-export async function loadLobbyTemplates(): Promise<LobbyTemplatesState> {
-  try {
-    if (!ensureConsoleApi()) return { kind: 'failed' };
-    const { listOpsNoticeTemplates } = await import('@peaket/api-client/endpoints/ops');
-    const r = await listOpsNoticeTemplates({ status: 'APPROVED', limit: 100 });
-    return { kind: 'ready', templates: lobbyTemplatesOf(r.data) };
-  } catch {
-    return { kind: 'failed' };
-  }
+/** 목록 질의의 결과를 고르기 칸의 상태로. 실패·빈 목록은 화면이 같은 안내와 선택 불가로 보인다 */
+export function lobbyTemplatesStateOf({ data, isError }: { data: LobbyTemplate[] | undefined; isError: boolean }): LobbyTemplatesState {
+  if (data) return { kind: 'ready', templates: data };
+  return isError ? { kind: 'failed' } : { kind: 'loading' };
 }

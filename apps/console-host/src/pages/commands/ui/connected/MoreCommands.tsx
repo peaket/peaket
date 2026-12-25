@@ -3,12 +3,14 @@
 //   (openapi POST /v1/ops/compliance/notices/{noticeId}/takedown '명령 10은 이 경로로만 낸다').
 // - 막힘·본문은 model/command-form.ts가 정하고, 이 부품은 칸만 그린다. 8·9는 계약 확정 전 표지를 단다.
 // - 작성 값이 차면 0.5초 멈춘 뒤 dry-run을 불러 결과를 그 자리에서 보인다. 재인증·멱등 키는 보내기 쪽(ConnectedPage)이 맡는다.
-import { useCallback, useEffect, useState } from 'react';
+import { useEffect, useState } from 'react';
+import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router';
+import { noticeTemplatesQuery } from '@/shared/api/notice-templates-query';
 import { commandAvailability, commandBodyOf, COMMAND_NAMES, type CommandDraft, type CommandKind, type ConsoleLayoutKind, type ConsoleRole } from '../../model/command-form';
 import type { DryRunResult } from '../../model/command-actions';
 import type { DryRunView } from '../../model/dry-run';
-import { LOBBY_TEMPLATES_UNREADABLE, NO_APPROVED_TEMPLATES, loadLobbyTemplates, lobbyTemplateLabel, type LobbyTemplatesState } from '../../model/lobby-templates';
+import { LOBBY_TEMPLATES_UNREADABLE, NO_APPROVED_TEMPLATES, lobbyTemplateLabel, lobbyTemplatesOf, lobbyTemplatesStateOf, type LobbyTemplatesState } from '../../model/lobby-templates';
 import { DryRunPanel } from './DryRunPanel';
 
 const KINDS: readonly CommandKind[] = ['ADMISSION_PAUSE', 'BLOCK_ASN_IP', 'BOT_LEVEL', 'LOBBY_BANNER', 'LOG_LEVEL', 'FEATURE_OFF', 'AUTOMATION_STOP', 'PG_ASSIGN'];
@@ -129,14 +131,10 @@ export function MoreCommands({
   const [kind, setKind] = useState<CommandKind>('ADMISSION_PAUSE');
   const [draft, setDraft] = useState<CommandDraft>(() => initial('ADMISSION_PAUSE', eventId ?? ''));
   const [dry, setDry] = useState<{ key: string; view: DryRunView | null; error?: string }>({ key: '', view: null });
-  const [lobbyTemplates, setLobbyTemplates] = useState<LobbyTemplatesState>({ kind: 'loading' });
   const availability = commandAvailability({ role, layout, kind });
   const ready = commandBodyOf(draft) !== null;
-  // 명령 7은 자유 입력 대신 승인된 템플릿 목록에서만 고른다(화면이 열릴 때 한 번 읽고, 실패하면 다시 읽기)
-  const reloadLobbyTemplates = useCallback(() => {
-    setLobbyTemplates({ kind: 'loading' });
-    void loadLobbyTemplates().then(setLobbyTemplates);
-  }, []);
+  // 명령 7은 자유 입력 대신 승인된 템플릿 목록에서만 고른다. 명령 7을 고를 때 읽는다
+  const lobbyTemplates = useQuery({ ...noticeTemplatesQuery({ status: 'APPROVED' }), enabled: kind === 'LOBBY_BANNER', select: lobbyTemplatesOf });
   // 휴대폰에서는 안전 쪽 조치인 명령 11만 고를 수 있다(control-tower §12)
   const kinds: readonly CommandKind[] = layout === 'phone' ? ['AUTOMATION_STOP'] : KINDS;
   const pick = (k: CommandKind) => {
@@ -149,10 +147,6 @@ export function MoreCommands({
     setDraft((d) => ({ ...d, ...patch }) as CommandDraft);
   };
   const draftKey = JSON.stringify(draft);
-
-  useEffect(() => {
-    reloadLobbyTemplates();
-  }, [reloadLobbyTemplates]);
 
   // 작성 값이 차면 한 번, 그 뒤 값이 바뀔 때마다 dry-run을 다시 부른다(명령 1·3·6 폼과 같은 0.5초 [가정])
   useEffect(() => {
@@ -233,10 +227,10 @@ export function MoreCommands({
           ) : null}
           {kind === 'LOBBY_BANNER' && draft.kind === 'LOBBY_BANNER' ? (
             <LobbyTemplatePicker
-              state={lobbyTemplates}
+              state={lobbyTemplatesStateOf(lobbyTemplates)}
               value={draft.templateId}
               onChange={(templateId) => set({ templateId })}
-              onRetry={reloadLobbyTemplates}
+              onRetry={() => void lobbyTemplates.refetch()}
             />
           ) : null}
           {kind === 'PG_ASSIGN' && draft.kind === 'PG_ASSIGN' ? (

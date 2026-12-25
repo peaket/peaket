@@ -4,23 +4,26 @@
 // - 스캐너 신선도(SEV2)·중복 입장 급증(SEV3): ops-svc GET /v1/ops/alerts?eventId=의 기존 경보 원천.
 // 계약에 없는 기기 이름·구역·동기화 경과·건수는 그리지 않고 '원천 없음' 자리로 밝힌다.
 // 30초마다 다시 읽고, 60초가 넘거나 새로 읽지 못하면 '오래된 값'과 까닭을 보인다. 관제는 감시만 한다.
-import { useCallback, useEffect, useRef, useState } from 'react';
-import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
+import { useEffect, useState } from 'react';
+import { FRESHNESS, pollEvery } from '@peaket/api-client/query';
+import { apiKey } from '@peaket/api-client/query/key';
+import { queryOptions, useQuery } from '@tanstack/react-query';
+import { opsApiAvailable } from '@/shared/api';
+import { readOps } from '@/shared/api/ops-read';
+import { readinessQuery } from '@/shared/api/readiness-query';
 import {
   ageText,
   elapsedText,
   entryLiveFailureText,
   entryLiveHasAny,
-  entrySourceErrorText,
+  entrySnapshotOf,
   entryStageOf,
+  isEntryLiveHeld,
   isEntryLiveStale,
-  loadEntryLive,
   type EntryAlert,
   type EntryLiveSnapshot,
   type EntrySchedule,
 } from '../../model/entry-live';
-
-const ops = () => import('@peaket/api-client/endpoints/ops');
 
 /** 자동 갱신 간격. '오래된 값' 기준(60초)의 절반이라 두 번 놓치면 늦음으로 보인다 */
 const REFRESH_MS = 30_000;
@@ -223,94 +226,47 @@ export function EntryLiveView({ snapshot, failure, held, refreshing, nowMs, onRe
   );
 }
 
-type LoadMode = 'initial' | 'manual' | 'auto';
+const entryAlertsQuery = (eventId: string) =>
+  queryOptions({
+    queryKey: apiKey('/v1/ops/alerts', { query: { eventId } }),
+    queryFn: ({ signal }) => readOps((ops) => ops.listOpsAlerts({ eventId }, { signal })),
+    ...FRESHNESS.account,
+  });
+
+/** 물을 수 없는 까닭(회차 없음·주소 없음)을 읽은 값 자리에 */
+const unasked = (why: string): EntryLiveSnapshot => ({ schedule: null, scheduleError: why, alerts: null, alertsError: null, updatedAt: 0 });
 
 export function EntryLive({ eventId }: { eventId: string | null }) {
-  const [snapshot, setSnapshot] = useState<EntryLiveSnapshot | null>(null);
-  const [failure, setFailure] = useState<string | null>(null);
-  const [held, setHeld] = useState(false);
+  const whyNot = !eventId ? '회차를 고르면 입장 값을 읽습니다' : !opsApiAvailable() ? '관제 API 주소가 없어 입장 값을 세지 못합니다' : null;
+  const poll = { enabled: whyNot === null, refetchInterval: pollEvery(REFRESH_MS) };
+  const readiness = useQuery({ ...readinessQuery(eventId ?? ''), ...poll });
+  const alerts = useQuery({ ...entryAlertsQuery(eventId ?? ''), ...poll });
   const [refreshing, setRefreshing] = useState(false);
-  const [nowMs, setNowMs] = useState(() => Date.now());
-  const latest = useRef<EntryLiveSnapshot | null>(null);
-  const generation = useRef(0);
-
-  const run = useCallback(
-    async (mode: LoadMode): Promise<void> => {
-      const gen = ++generation.current;
-      setRefreshing(mode === 'manual');
-      setNowMs(Date.now());
-      const fail = (text: string): void => {
-        if (gen !== generation.current) return;
-        if (latest.current !== null) {
-          setFailure(text);
-          setHeld(true);
-          return;
-        }
-        const empty: EntryLiveSnapshot = { schedule: null, scheduleError: text, alerts: null, alertsError: null, updatedAt: Date.now() };
-        latest.current = empty;
-        setSnapshot(empty);
-        setFailure(text);
-        setHeld(false);
-      };
-      try {
-        if (!eventId) {
-          fail('회차를 고르면 입장 값을 읽습니다');
-          return;
-        }
-        if (!ensureConsoleApi() || !opsApiAvailable()) {
-          fail('관제 API 주소가 없어 입장 값을 세지 못합니다');
-          return;
-        }
-        const { getOpsEventReadiness, listOpsAlerts } = await ops();
-        const next = await loadEntryLive(
-          {
-            readiness: async (id) => (await getOpsEventReadiness(id)).data,
-            alerts: async (id) => (await listOpsAlerts({ eventId: id })).data,
-          },
-          eventId,
-        );
-        if (gen !== generation.current) return;
-        const problem = next.scheduleError !== null || next.alertsError !== null;
-        // 한쪽이라도 실패하면 마지막으로 함께 읽은 값을 그대로 두고 '오래된 값'으로 보인다
-        if (problem && latest.current !== null) {
-          setFailure(entryLiveFailureText(next));
-          setHeld(true);
-          return;
-        }
-        latest.current = next;
-        setSnapshot(next);
-        setFailure(problem ? entryLiveFailureText(next) : null);
-        setHeld(false);
-      } catch (e) {
-        fail(entrySourceErrorText('입장 값', e));
-      } finally {
-        if (gen === generation.current) setRefreshing(false);
-      }
-    },
-    [eventId],
-  );
-
+  const [tick, setTick] = useState(() => Date.now());
   useEffect(() => {
-    generation.current += 1;
-    latest.current = null;
-    setSnapshot(null);
-    setFailure(null);
-    setHeld(false);
-    void run('initial');
-    const refresh = setInterval(() => {
-      void run('auto');
-    }, REFRESH_MS);
-    return () => {
-      clearInterval(refresh);
-    };
-  }, [run]);
-
-  useEffect(() => {
-    const tick = setInterval(() => setNowMs(Date.now()), TICK_MS);
-    return () => {
-      clearInterval(tick);
-    };
+    const timer = setInterval(() => setTick(Date.now()), TICK_MS);
+    return () => clearInterval(timer);
   }, []);
 
-  return <EntryLiveView snapshot={snapshot} failure={failure} held={held} refreshing={refreshing} nowMs={nowMs} onRefresh={() => void run('manual')} />;
+  const refresh = async () => {
+    if (whyNot !== null) return;
+    setRefreshing(true);
+    await Promise.all([readiness.refetch(), alerts.refetch()]);
+    setRefreshing(false);
+  };
+
+  const isWaiting = whyNot === null && (readiness.isPending || alerts.isPending);
+  const snapshot = whyNot !== null ? unasked(whyNot) : isWaiting ? null : entrySnapshotOf(readiness, alerts);
+  const hasProblem = snapshot !== null && (snapshot.scheduleError !== null || snapshot.alertsError !== null);
+  return (
+    <EntryLiveView
+      snapshot={snapshot}
+      failure={hasProblem ? entryLiveFailureText(snapshot) : null}
+      held={isEntryLiveHeld(readiness, alerts)}
+      refreshing={refreshing}
+      // 막 받은 값이 마지막으로 센 시각보다 새것일 수 있다
+      nowMs={Math.max(tick, snapshot?.updatedAt ?? 0)}
+      onRefresh={() => void refresh()}
+    />
+  );
 }

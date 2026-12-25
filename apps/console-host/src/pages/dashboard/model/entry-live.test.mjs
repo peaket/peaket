@@ -13,11 +13,14 @@ import {
   entryScheduleOf,
   entryStageOf,
   isEntryLiveStale,
-  loadEntryLive,
+  entrySnapshotOf,
+  isEntryLiveHeld,
 } from './entry-live.ts';
 
 const NOW = Date.parse('2026-10-25T08:12:30Z');
-const E = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
+/** 원천 하나를 읽은 결과(서버 값 캐시의 질의가 주는 세 칸) */
+const got = (data, dataUpdatedAt = NOW) => ({ data, error: null, dataUpdatedAt });
+const failed = (error) => ({ data: undefined, error, dataUpdatedAt: 0 });
 const SCHEDULE = {
   opensAt: '2026-10-01T10:00:00Z',
   saleEndsAt: '2026-10-24T10:00:00Z',
@@ -25,16 +28,15 @@ const SCHEDULE = {
   entryClosedAt: '2026-10-25T12:00:00Z',
 };
 
-test('GAT-360 ① readiness 일정과 경보 목록을 계약 칸만으로 옮긴다', async () => {
-  const snapshot = await loadEntryLive(
-    {
-      readiness: async () => ({
-        stage: 'entry',
-        schedule: SCHEDULE,
-        items: [],
-        preview: { verdict: 'go', failedRequired: [], failedRecommended: [] },
-      }),
-      alerts: async () => ({
+test('GAT-360 ① readiness 일정과 경보 목록을 계약 칸만으로 옮긴다', () => {
+  const snapshot = entrySnapshotOf(
+    got({
+      stage: 'entry',
+      schedule: SCHEDULE,
+      items: [],
+      preview: { verdict: 'go', failedRequired: [], failedRecommended: [] },
+    }),
+    got({
         seq: 9,
         items: [
           {
@@ -69,9 +71,6 @@ test('GAT-360 ① readiness 일정과 경보 목록을 계약 칸만으로 옮�
           { alertId: 'a4', status: 'firing', startsAt: '2026-10-25T08:11:00Z', severity: 'SEV2', title: '다른 경보', kind: 'slo', sourceKind: 'slo:hold' },
         ],
       }),
-    },
-    E,
-    NOW,
   );
 
   assert.equal(snapshot.updatedAt, NOW);
@@ -146,35 +145,17 @@ test('GAT-360 ① 경보 목록 모양이 계약과 다르면 null, 걸린 두 �
   assert.deepEqual(out, []);
 });
 
-test('GAT-360 ② 5xx·네트워크 오류를 까닭으로 남기고, 다시 읽으면 회복한다', async () => {
-  const failed = await loadEntryLive(
-    {
-      readiness: async () => {
-        throw { status: 503, data: { type: 'https://peaket.example/problems/readiness-source-unavailable' } };
-      },
-      alerts: async () => {
-        throw new Error('offline');
-      },
-    },
-    E,
-    NOW,
-  );
-  assert.equal(failed.schedule, null);
-  assert.equal(failed.alerts, null);
-  assert.match(failed.scheduleError, /core-svc 판매 설정/);
-  assert.match(failed.alertsError, /네트워크 오류/);
-  assert.equal(entryLiveHasAny(failed), false);
-  assert.match(entryLiveFailureText(failed), /회차 단계/);
-  assert.match(entryLiveFailureText(failed), /입장 경보/);
+test('GAT-360 ② 5xx·네트워크 오류를 까닭으로 남기고, 다시 읽으면 회복한다', () => {
+  const none = entrySnapshotOf(failed({ status: 503, type: 'readiness-source-unavailable' }), failed(new Error('offline')));
+  assert.equal(none.schedule, null);
+  assert.equal(none.alerts, null);
+  assert.match(none.scheduleError, /core-svc 판매 설정/);
+  assert.match(none.alertsError, /네트워크 오류/);
+  assert.equal(entryLiveHasAny(none), false);
+  assert.match(entryLiveFailureText(none), /회차 단계/);
+  assert.match(entryLiveFailureText(none), /입장 경보/);
 
-  const retried = await loadEntryLive(
-    {
-      readiness: async () => ({ stage: 'entry', schedule: SCHEDULE }),
-      alerts: async () => ({ seq: 1, items: [] }),
-    },
-    E,
-    NOW + 30_000,
-  );
+  const retried = entrySnapshotOf(got({ stage: 'entry', schedule: SCHEDULE }, NOW + 30_000), got({ seq: 1, items: [] }, NOW + 30_000));
   assert.equal(entryLiveHasAny(retried), true);
   assert.equal(retried.updatedAt, NOW + 30_000);
   assert.equal(retried.scheduleError, null);
@@ -182,34 +163,25 @@ test('GAT-360 ② 5xx·네트워크 오류를 까닭으로 남기고, 다시 읽
   assert.deepEqual(retried.alerts, []);
 });
 
-test('GAT-360 ② 한쪽 원천만 실패하면 다른 쪽 값은 살리고 까닭을 남긴다', async () => {
-  const partial = await loadEntryLive(
-    {
-      readiness: async () => {
-        throw { status: 500 };
-      },
-      alerts: async () => ({
-        seq: 1,
-        items: [
-          {
-            alertId: 'a1',
-            status: 'firing',
-            startsAt: '2026-10-25T08:10:00Z',
-            severity: 'SEV2',
-            title: '스캐너가 2분 넘게 변경분을 받지 못했다',
-            kind: 'hygiene',
-            sourceKind: 'scanner-freshness:dev-1',
-          },
-        ],
-      }),
-    },
-    E,
-    NOW,
-  );
+test('GAT-360 ② 한쪽 원천만 실패하면 다른 쪽 값은 살리고 까닭을 남긴다', () => {
+  const alert = { alertId: 'a1', status: 'firing', startsAt: '2026-10-25T08:10:00Z', severity: 'SEV2', title: '스캐너가 2분 넘게 변경분을 받지 못했다', kind: 'hygiene', sourceKind: 'scanner-freshness:dev-1' };
+  const partial = entrySnapshotOf(failed({ status: 500 }), got({ seq: 1, items: [alert] }));
   assert.equal(partial.schedule, null);
   assert.match(partial.scheduleError, /HTTP 500/);
   assert.equal(partial.alerts.length, 1);
   assert.equal(entryLiveHasAny(partial), true);
+});
+
+test('GAT-360 ② 다시 읽다 실패하면 앞서 받은 값을 두고, 읽은 시각은 두 원천 가운데 오래된 쪽이다', () => {
+  const readiness = got({ stage: 'entry', schedule: SCHEDULE }, NOW + 60_000);
+  const alerts = { ...got({ seq: 1, items: [] }), error: new Error('offline') };
+  const kept = entrySnapshotOf(readiness, alerts);
+  assert.deepEqual(kept.alerts, []);
+  assert.match(kept.alertsError, /네트워크 오류/);
+  assert.equal(kept.updatedAt, NOW);
+  assert.equal(isEntryLiveHeld(readiness, alerts), true);
+  assert.equal(isEntryLiveHeld(readiness, got({ items: [] })), false);
+  assert.equal(isEntryLiveHeld(failed(new Error('offline')), got({ items: [] })), false, '받은 적 없는 원천은 앞의 값이 없다');
 });
 
 test('GAT-360 ② 갱신 시각이 60초를 넘으면 오래된 값이고, 지난 시간 글은 값이 없으면 세지 못함이다', () => {

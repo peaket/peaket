@@ -14,7 +14,7 @@ globalThis.__PREVIEW__ = false;
 
 const { createElement } = await import('react');
 const { renderToString } = await import('react-dom/server');
-const { MemoryRouter } = await import('react-router');
+const { MemoryRouter } = await import('../../../dashboard/ui/board.test.app.mjs');
 
 const noop = () => undefined;
 const READ = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');

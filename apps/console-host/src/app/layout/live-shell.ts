@@ -1,7 +1,11 @@
 // 셸이 실제 화면에서만 쓰는 값: 고른 회차의 단계, CS 역할의 내 승인 대기 수, 흐름 끊김.
 import { useEffect, useState } from 'react';
-import { ensureConsoleApi } from '@/shared/api';
-import { hostActions, useLiveHost, type LiveEventInfo } from '@/shared/model/live-host';
+import { FRESHNESS, pollEvery } from '@peaket/api-client/query';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { opsApiAvailable } from '@/shared/api';
+import { approvalsQuery } from '@/shared/api/approvals-query';
+import { readinessQuery } from '@/shared/api/readiness-query';
+import { hostActions, useLiveHost } from '@/shared/model/live-host';
 
 /** 회차 단계·승인 수를 다시 읽는 간격 60초 [가정] */
 const REFRESH_MS = 60_000;
@@ -11,55 +15,27 @@ const LOST_AFTER_MS = 5_000;
 /** 고른 회차의 단계·판매 시각을 서버에서 읽어 호스트 저장소에 둔다. 읽지 못하면 비운다(앞 단계를 지금인 것처럼 남기지 않는다) */
 export function useEventInfo(enabled: boolean): void {
   const eventId = useLiveHost((s) => s.scope.eventId);
+  const isOn = enabled && eventId !== null && opsApiAvailable();
+  const { data, error } = useQuery({ ...readinessQuery(eventId ?? ''), enabled: isOn, refetchInterval: pollEvery(REFRESH_MS) });
   useEffect(() => {
-    if (!enabled || !eventId || !ensureConsoleApi()) return undefined;
-    let alive = true;
-    const read = async () => {
-      try {
-        const { getOpsEventReadiness } = await import('@peaket/api-client/endpoints/ops');
-        const r = await getOpsEventReadiness(eventId);
-        const d = r.data as { stage?: string; schedule?: LiveEventInfo['schedule'] };
-        if (alive) hostActions.eventInfo(typeof d.stage === 'string' ? { eventId, stage: d.stage, ...(d.schedule ? { schedule: d.schedule } : {}) } : null);
-      } catch {
-        if (alive) hostActions.eventInfo(null);
-      }
-    };
-    void read();
-    const timer = setInterval(() => void read(), REFRESH_MS);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [enabled, eventId]);
+    if (!isOn) return;
+    const known = error ? undefined : data;
+    hostActions.eventInfo(known?.stage ? { eventId, stage: known.stage, ...(known.schedule ? { schedule: known.schedule } : {}) } : null);
+  }, [isOn, eventId, data, error]);
 }
+
+const MY_APPROVALS = approvalsQuery({ awaitingMyApproval: true, limit: 100 });
 
 /** CS 역할이 지금 승인·반려할 수 있는 승인 업무 수. 아직 모르거나 읽지 못하면 null. 화면을 옮길 때와 60초마다 다시 읽는다 */
 export function useCsApprovals(enabled: boolean, pathname: string): number | null {
-  const [count, setCount] = useState<number | null>(null);
+  const client = useQueryClient();
+  const isOn = enabled && opsApiAvailable();
+  const { data, error } = useQuery({ ...MY_APPROVALS, enabled: isOn, refetchInterval: pollEvery(REFRESH_MS), staleTime: FRESHNESS.session.staleTime });
+  // 화면을 옮기면 다시 읽는다. 막 읽었거나 읽는 중이면 두고, 실패한 뒤에는 서버가 말한 때를 지키는 주기 조회에 맡긴다
   useEffect(() => {
-    if (!enabled || !ensureConsoleApi()) {
-      setCount(null);
-      return undefined;
-    }
-    let alive = true;
-    const read = async () => {
-      try {
-        const { listOpsApprovalRequests } = await import('@peaket/api-client/endpoints/ops');
-        const r = await listOpsApprovalRequests({ awaitingMyApproval: true, limit: 100 });
-        const items = (r.data as { items?: unknown[] }).items;
-        if (alive) setCount(Array.isArray(items) ? items.length : null);
-      } catch {
-        if (alive) setCount(null);
-      }
-    };
-    void read();
-    const timer = setInterval(() => void read(), REFRESH_MS);
-    return () => {
-      alive = false;
-      clearInterval(timer);
-    };
-  }, [enabled, pathname]);
-  return count;
+    if (isOn) void client.refetchQueries({ queryKey: MY_APPROVALS.queryKey, stale: true, predicate: ({ state }) => state.status === 'success' }, { cancelRefetch: false });
+  }, [client, isOn, pathname]);
+  return isOn && !error && data?.items ? data.items.length : null;
 }
 
 /** 끊김이 5초 넘게 이어졌는가 */

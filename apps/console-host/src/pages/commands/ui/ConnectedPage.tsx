@@ -8,10 +8,12 @@
 // 디자인 보드(ui/Page.tsx의 BoardPage)는 ?state= 미리보기에 남기고, 실제 경로는 이 화면을 쓴다.
 import { countText } from '@/shared/lib/count';
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
-import { readOpsSession } from '@/shared/api/session-query';
+import { checkpointVerificationQuery, checkpointsChanged, checkpointsQuery } from '@/shared/api/audit-checkpoints-query';
+import { useOpsSession } from '@/shared/api/session-query';
 import { onLive, setLiveEvent } from '@/shared/api/live';
 import { useLayout } from '@/shared/lib/layout';
 import { useLiveHost } from '@/shared/model/live-host';
@@ -32,11 +34,12 @@ import { DryRunPanel } from './connected/DryRunPanel';
 import { CommandCard } from './connected/CommandCard';
 import { KillSwitchConfirm } from './connected/KillSwitchConfirm';
 import { RevertDialog } from './connected/RevertDialog';
-import { PostReviewDialog, type PostReviewLoad } from './connected/PostReviewDialog';
-import { createPostReviewActions, type PostReviewActionResult } from '../model/post-review-actions';
-import type { PostReviewConfirmationBody, PostReviewSubmitBody, RawPostReview } from '../model/post-review';
+import { PostReviewDialog } from './connected/PostReviewDialog';
+import { createPostReviewActions, postReviewProblemOf, type PostReviewActionResult } from '../model/post-review-actions';
+import { postReviewQuery } from '../model/post-review-query';
+import type { PostReviewConfirmationBody, PostReviewSubmitBody } from '../model/post-review';
 
-type Load = { kind: 'loading' } | { kind: 'ready'; items: CommandRow[]; nextCursor: string | null } | { kind: 'error'; message: string } | { kind: 'config' };
+type Load = { kind: 'loading' } | { kind: 'ready'; items: CommandRow[]; nextCursor: string | null } | { kind: 'error'; message: string };
 type CheckpointRow = { checkpointId: string; fromSeq: number; toSeq: number; rootHash: string; prevCheckpointHash: string; reason: string; actorRef: string; createdAt: string };
 type Verification = { valid: boolean; rootValid: boolean; prevValid: boolean };
 
@@ -91,8 +94,12 @@ export function ConnectedPage() {
   const eventId = eventParam && UUID.test(eventParam) ? eventParam.toLowerCase() : null;
   // 목록 주소의 state·type(F-07-4 T2: SCR-048·SCR-046에서 바로 오는 길). 처음 한 번만 읽는다
   const [urlFilter] = useState(() => commandListFilterOf(params));
-  const [role, setRole] = useState<ConsoleRole | null>(null);
-  const [myAccountId, setMyAccountId] = useState<string | null>(null);
+  const client = useQueryClient();
+  // 역할은 서버 세션에서(계획 1-1). 읽지 못하면 가장 좁은 viewer로 본다(권한은 서버가 막는다)
+  const { result: session } = useOpsSession();
+  const signedRole = session?.kind === 'session' ? session.session.role : null;
+  const role: ConsoleRole | null = session === null ? null : signedRole === 'commander' || signedRole === 'operator' ? signedRole : 'viewer';
+  const myAccountId = session?.kind === 'session' ? session.session.adminAccountId || null : null;
   const canCheckpoint = role === 'commander';
   const canDetail = role === 'operator' || role === 'commander';
   const [load, setLoad] = useState<Load>({ kind: 'loading' });
@@ -102,8 +109,6 @@ export function ConnectedPage() {
   const [typeFilter, setTypeFilter] = useState<string | 'ALL'>(() => (urlFilter.type.length === 1 ? urlFilter.type[0]! : 'ALL'));
   const [query, setQuery] = useState('');
   const [tab, setTab] = useState<'commands' | 'audit'>('commands');
-  const [checkpoints, setCheckpoints] = useState<readonly CheckpointRow[]>([]);
-  const [checkpointsKnown, setCheckpointsKnown] = useState(false);
   const [verifications, setVerifications] = useState<Record<string, Verification>>({});
   const [checkpointReason, setCheckpointReason] = useState('');
   const [rejectOpen, setRejectOpen] = useState(false);
@@ -119,13 +124,10 @@ export function ConnectedPage() {
   const [revertOpen, setRevertOpen] = useState(false);
   const [reauthOpen, setReauthOpen] = useState(false);
   const [reviewOpen, setReviewOpen] = useState(false);
-  const [reviewLoad, setReviewLoad] = useState<PostReviewLoad>('loading');
-  const [reviewRaw, setReviewRaw] = useState<RawPostReview | null>(null);
-  const [reviewError, setReviewError] = useState<string | null>(null);
+  /** 제출·검토가 실패한 까닭. 읽기의 실패는 질의가 갖는다 */
+  const [reviewWriteError, setReviewWriteError] = useState<string | null>(null);
   const [nowMs, setNowMs] = useState(() => Date.now());
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const tabRef = useRef(tab);
-  tabRef.current = tab;
   const selectedRef = useRef(selectedId);
   selectedRef.current = selectedId;
   const syncRef = useRef<CommandSync | null>(null);
@@ -144,32 +146,6 @@ export function ConnectedPage() {
     clearTimeout(toastTimer.current);
     setToast(text);
     toastTimer.current = setTimeout(() => setToast(null), 5000);
-  }, []);
-
-  // 역할은 서버 세션에서(계획 1-1). 읽지 못하면 가장 좁은 viewer로 본다(권한은 서버가 막는다)
-  useEffect(() => {
-    if (!ensureConsoleApi()) {
-      setLoad({ kind: 'config' });
-      return;
-    }
-    let alive = true;
-    void (async () => {
-      try {
-        const data = await readOpsSession();
-        if (alive) {
-          setRole(data.role === 'commander' || data.role === 'operator' ? data.role : 'viewer');
-          setMyAccountId(data.adminAccountId || null);
-        }
-      } catch {
-        if (alive) {
-          setRole('viewer');
-          setMyAccountId(null);
-        }
-      }
-    })();
-    return () => {
-      alive = false;
-    };
   }, []);
 
   // 고른 회차(?event=)를 늘 여는 흐름에 알린다(대시보드와 같은 길)
@@ -213,24 +189,18 @@ export function ConnectedPage() {
     setDetail(null);
     setRejectOpen(false);
     setReviewOpen(false);
-    setReviewRaw(null);
     setMoreError(null);
     syncRef.current?.select(selectedId);
   }, [selectedId]);
 
-  const loadCheckpoints = useCallback(async () => {
-    if (!ensureConsoleApi()) return;
-    try {
-      const [{ listOpsAuditCheckpoints }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      const r = await listOpsAuditCheckpoints({ limit: 50 });
-      setCheckpoints((r.data.items ?? []) as CheckpointRow[]);
-      setCheckpointsKnown(true);
-    } catch {
-      notify('감사 체크포인트를 불러오지 못했습니다.');
-    }
-  }, [notify]);
+  const checkpointsRead = useQuery({ ...checkpointsQuery(50), enabled: tab === 'audit' && opsApiAvailable() });
+  const checkpoints = (checkpointsRead.data?.items ?? []) as CheckpointRow[];
+  const checkpointsError = checkpointsRead.error;
+  useEffect(() => {
+    if (checkpointsError) notify('감사 체크포인트를 불러오지 못했습니다.');
+  }, [checkpointsError, notify]);
 
-  // 감사 탭: 명령이 끝 상태가 되거나 reset이면 체크포인트를 다시 읽는다
+  // 명령이 끝 상태가 되거나 reset이면 감사 체인이 달라졌다. 감사 탭이 열려 있으면 바로, 아니면 열 때 다시 읽는다
   useEffect(() => {
     if (!opsApiAvailable()) {
       setLive('closed');
@@ -238,17 +208,15 @@ export function ConnectedPage() {
     }
     const offCommand = onLive('command', (data) => {
       const state = (data as { state?: unknown } | null)?.state;
-      if (tabRef.current === 'audit' && typeof state === 'string' && TERMINAL.has(state)) void loadCheckpoints();
+      if (typeof state === 'string' && TERMINAL.has(state)) void checkpointsChanged(client);
     });
-    const offReset = onLive('reset', () => {
-      if (tabRef.current === 'audit') void loadCheckpoints();
-    });
+    const offReset = onLive('reset', () => void checkpointsChanged(client));
     return () => {
       offCommand();
       offReset();
       clearTimeout(toastTimer.current);
     };
-  }, [loadCheckpoints]);
+  }, [client]);
 
   // 흐름 상태는 호스트 연결에서 읽는다
   const connected = useLiveHost((s) => s.connected);
@@ -264,10 +232,6 @@ export function ConnectedPage() {
   useEffect(() => {
     if (opsApiAvailable()) setLive(connected ? 'open' : 'connecting');
   }, [connected]);
-
-  useEffect(() => {
-    if (tab === 'audit') void loadCheckpoints();
-  }, [tab, loadCheckpoints]);
 
   // 카드의 남은 시간·전파 지연을 다시 그리는 시계(대기·전파 중인 명령이 열려 있을 때만)
   const ticking = detail?.state === 'PENDING_APPROVAL' || detail?.state === 'REVERT_PENDING' || detail?.state === 'DISPATCHED' || detail?.state === 'APPROVED';
@@ -302,37 +266,25 @@ export function ConnectedPage() {
     [actions],
   );
 
-  const openReview = useCallback(
-    async (commandId: string) => {
-      setReviewOpen(true);
-      setReviewLoad('loading');
-      setReviewError(null);
-      setReviewRaw(null);
-      if (!reviewActions) return;
-      const r = await reviewActions.load(commandId);
-      if (r.kind === 'ok') {
-        setReviewRaw(r.view);
-        setReviewLoad('ready');
-      } else {
-        setReviewError(r.kind === 'problem' || r.kind === 'blocked' ? (r.kind === 'problem' ? r.message : r.reason) : '사후 검토 보고서를 불러오지 못했습니다.');
-        setReviewLoad('error');
-      }
-    },
-    [reviewActions],
-  );
+  const reviewQuery = postReviewQuery(detail?.commandId ?? '');
+  const reviewRead = useQuery({ ...reviewQuery, enabled: reviewOpen && Boolean(detail?.commandId) });
+  const reviewError = reviewWriteError ?? (reviewRead.isLoadingError ? postReviewProblemOf(reviewRead.error).message : null);
+  const openReview = () => {
+    setReviewWriteError(null);
+    setReviewOpen(true);
+  };
 
   const afterReview = (r: PostReviewActionResult, okText: string) => {
     if (r.kind === 'ok' || r.kind === 'done') {
-      setReviewRaw(r.view);
-      setReviewLoad('ready');
-      setReviewError(null);
+      // 제출·검토의 답이 새 보고서를 준다
+      client.setQueryData(reviewQuery.queryKey, r.view);
+      setReviewWriteError(null);
       notify(okText);
       syncRef.current?.refresh();
       return;
     }
     const message = r.kind === 'problem' ? r.message : r.kind === 'blocked' ? r.reason : '사후 검토 보고서 값을 확인해 주세요.';
-    setReviewError(message);
-    setReviewLoad('error');
+    setReviewWriteError(message);
     notify(message);
   };
 
@@ -485,7 +437,7 @@ export function ConnectedPage() {
       const [{ createOpsAuditCheckpoint }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
       await createOpsAuditCheckpoint({ reason: checkpointReason.trim() });
       setCheckpointReason('');
-      await loadCheckpoints();
+      await checkpointsChanged(client);
       notify('감사 체크포인트를 만들었습니다.');
     } catch {
       notify('처리하지 못했습니다. 권한과 명령 상태를 확인해 주세요.');
@@ -496,15 +448,15 @@ export function ConnectedPage() {
 
   const verify = async (checkpointId: string) => {
     try {
-      const [{ getOpsAuditCheckpointVerification }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      const r = await getOpsAuditCheckpointVerification(checkpointId);
-      setVerifications((prev) => ({ ...prev, [checkpointId]: r.data as Verification }));
+      // 사람이 누른 검증은 늘 새로 셈한 결과를 보인다
+      const verified = await client.fetchQuery({ ...checkpointVerificationQuery(checkpointId), staleTime: 0 });
+      setVerifications((prev) => ({ ...prev, [checkpointId]: verified as Verification }));
     } catch {
       notify('검증하지 못했습니다.');
     }
   };
 
-  if (load.kind === 'config' || !opsApiAvailable()) {
+  if (!opsApiAvailable()) {
     return (
       <section className="widget" role="alert">
         <h1 className="t-xl">운영 명령</h1>
@@ -682,7 +634,7 @@ export function ConnectedPage() {
                     onReject={() => setRejectOpen(true)}
                     onRetry={() => void retry()}
                     onRevert={() => setRevertOpen(true)}
-                    {...(detail.commandId ? { onPostReview: () => void openReview(detail.commandId!) } : {})}
+                    {...(detail.commandId ? { onPostReview: openReview } : {})}
                   />
                   {rejectOpen ? (
                     <div className="widget" style={{ padding: 12 }}>
@@ -704,8 +656,8 @@ export function ConnectedPage() {
           <div className={`${layout === 'phone' ? 'span-12' : 'span-7'} col`} style={{ gap: 16 }}>
             <section className="widget" aria-labelledby="h-cp">
               <div className="widget-head">
-                <h2 className="t-sm fw-b" id="h-cp">감사 체크포인트 {countText(checkpointsKnown, checkpoints.length)}</h2>
-                <button className="btn btn-outline" type="button" onClick={() => void loadCheckpoints()}>새로 고침</button>
+                <h2 className="t-sm fw-b" id="h-cp">감사 체크포인트 {countText(checkpointsRead.data !== undefined, checkpoints.length)}</h2>
+                <button className="btn btn-outline" type="button" onClick={() => void checkpointsRead.refetch()}>새로 고침</button>
               </div>
               <table className="table" style={{ marginTop: 12 }}>
                 <thead>
@@ -726,7 +678,7 @@ export function ConnectedPage() {
                       </tr>
                     );
                   })}
-                  {checkpoints.length === 0 ? <tr><td colSpan={4} className="t-sm muted">{checkpointsKnown ? '체크포인트가 없습니다.' : '체크포인트를 아직 받지 못했습니다.'}</td></tr> : null}
+                  {checkpoints.length === 0 ? <tr><td colSpan={4} className="t-sm muted">{checkpointsRead.data ? '체크포인트가 없습니다.' : '체크포인트를 아직 받지 못했습니다.'}</td></tr> : null}
                 </tbody>
               </table>
             </section>
@@ -759,8 +711,8 @@ export function ConnectedPage() {
       {reviewOpen && detail ? (
         <PostReviewDialog
           detail={detail}
-          raw={reviewRaw}
-          load={reviewLoad}
+          raw={reviewRead.data ?? null}
+          load={reviewError ? 'error' : reviewRead.data ? 'ready' : 'loading'}
           error={reviewError}
           role={viewRole}
           layout={layout}
@@ -769,7 +721,8 @@ export function ConnectedPage() {
           onSubmit={(body) => void submitReview(body)}
           onConfirm={(body) => void confirmReview(body)}
           onReload={() => {
-            if (detail.commandId) void openReview(detail.commandId);
+            setReviewWriteError(null);
+            void reviewRead.refetch();
           }}
           onClose={() => setReviewOpen(false)}
         />

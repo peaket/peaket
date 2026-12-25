@@ -6,7 +6,10 @@
 // 서버 그리기·첫 그림에서는 효과가 돌기 전이라 '불러오는 중' 자리를 그린다. 값이 오래되면(5초 초과) '오래된 값'을 단다.
 import { useCallback, useEffect, useMemo, useState, type CSSProperties } from 'react';
 import type { WidgetKey } from '@peaket/console-contract';
-import { ensureConsoleApi } from '@/shared/api';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
+import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
+import { readinessQuery } from '@/shared/api/readiness-query';
+import { OUTCOME_UNKNOWN_TEXT, isOutcomeUnknown } from '@/shared/api/write-outcome';
 import { slotFor } from '@/shared/api/live';
 import { recentRange } from '@/shared/lib/links';
 import { useLiveHost } from '@/shared/model/live-host';
@@ -208,40 +211,24 @@ export function LiveControlCard({ eventId }: { eventId: string | null }) {
 }
 
 const problemText = (e: unknown): string => {
-  const p = e as { status?: number; data?: { type?: string; title?: string } } | null;
-  const type = String(p?.data?.type ?? '');
-  if (type.endsWith('/judgement-window-closed')) return '판정 창(오픈 30분 전~20분 전) 밖이라 기록하지 않았습니다';
-  if (type.endsWith('/recommended-reason-required')) return '실패한 권고 항목의 사유를 적어 주세요';
+  const p = e as { status?: number; type?: string; title?: string } | null;
+  if (isOutcomeUnknown(e)) return OUTCOME_UNKNOWN_TEXT;
+  if (p?.type === 'judgement-window-closed') return '판정 창(오픈 30분 전~20분 전) 밖이라 기록하지 않았습니다';
+  if (p?.type === 'recommended-reason-required') return '실패한 권고 항목의 사유를 적어 주세요';
   if (p?.status === 403) return '이 역할로는 판정할 수 없습니다';
-  return p?.data?.title ?? '판정을 기록하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
+  return p?.title ?? '판정을 기록하지 못했습니다. 잠시 뒤 다시 시도해 주세요';
 };
 
 /** T-30분 점검 탭(체크리스트·판정 자리·대화상자) */
 export function LiveReadinessPanel({ eventId, role }: { eventId: string | null; role: string | null | undefined }) {
-  const [readiness, setReadiness] = useState<Readiness | undefined>(undefined);
-  const [failed, setFailed] = useState(false);
+  const client = useQueryClient();
+  const query = readinessQuery(eventId ?? '');
+  const { data, isLoadingError: failed, refetch } = useQuery({ ...query, enabled: eventId !== null && opsApiAvailable() });
+  const readiness = data as unknown as Readiness | undefined;
   const [open, setOpen] = useState(false);
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | undefined>(undefined);
-  const [reload, setReload] = useState(0);
   const live = useWidgetResult<{ items?: Readiness['items']; preview?: Readiness['preview']; error?: string; at?: string }>('ops-readiness.checklist', eventId);
-
-  useEffect(() => {
-    let alive = true;
-    if (!eventId || !ensureConsoleApi()) return undefined;
-    void import('@peaket/api-client/endpoints/ops')
-      .then(({ getOpsEventReadiness }) => getOpsEventReadiness(eventId))
-      .then((r) => {
-        if (alive) {
-          setReadiness(r.data as unknown as Readiness);
-          setFailed(false);
-        }
-      })
-      .catch(() => alive && setFailed(true));
-    return () => {
-      alive = false;
-    };
-  }, [eventId, reload]);
 
   // 위젯 흐름의 항목·미리 보기로 바꾼다(원천 실패 값이면 그대로 둔다)
   const liveValue = live.value;
@@ -255,12 +242,13 @@ export function LiveReadinessPanel({ eventId, role }: { eventId: string | null; 
       const { createOpsGoNoGoJudgement } = await import('@peaket/api-client/endpoints/ops');
       await createOpsGoNoGoJudgement(eventId, { recommendedReasons });
       setOpen(false);
-      setReload((n) => n + 1);
     } catch (e) {
       setError(problemText(e));
     } finally {
       setBusy(false);
     }
+    // 판정은 준비 상태에 실려 온다. 실패했거나 답을 듣지 못했어도 지금 상태를 다시 읽는다
+    void client.invalidateQueries({ queryKey: query.queryKey });
   };
 
   if (!shown) {
@@ -279,7 +267,7 @@ export function LiveReadinessPanel({ eventId, role }: { eventId: string | null; 
             {!eventId ? '회차를 고르면 점검 값을 읽습니다.' : failed ? '점검 값을 받지 못했습니다(core-svc 판매 설정·지표 창고). 그 칸만 다시 읽을 수 있습니다.' : '점검 값을 불러오는 중입니다…'}
           </p>
           {failed ? (
-            <button className="btn btn-outline btn-sm" type="button" onClick={() => setReload((n) => n + 1)}>
+            <button className="btn btn-outline btn-sm" type="button" onClick={() => void refetch()}>
               <i className="ic ic-refresh" aria-hidden="true" />
               다시 시도
             </button>

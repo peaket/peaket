@@ -20,6 +20,19 @@ const APPROVED = { templateId: 'entry-delay', title: '입장 지연 안내', sta
 const IN_REVIEW = { templateId: 'draft-notice', title: '검토 중 공지', status: 'IN_REVIEW', texts: TEXTS, version: 1 };
 const noop = () => undefined;
 
+/** 화면처럼 캐시를 거쳐 읽고 고르기 칸의 상태로 바꾼다 */
+async function readState() {
+  const { lobbyTemplatesOf, lobbyTemplatesStateOf } = await import('./lobby-templates.ts');
+  const { noticeTemplatesQuery } = await import('../../../shared/api/notice-templates-query.ts');
+  const { queryClient } = await import('../../../shared/api/query-client.ts');
+  queryClient.clear();
+  try {
+    return lobbyTemplatesStateOf({ data: lobbyTemplatesOf(await queryClient.fetchQuery(noticeTemplatesQuery({ status: 'APPROVED' }))), isError: false });
+  } catch {
+    return lobbyTemplatesStateOf({ data: undefined, isError: true });
+  }
+}
+
 async function picker(state, value = '') {
   const mod = await import('../ui/connected/MoreCommands.tsx');
   assert.equal(typeof mod.LobbyTemplatePicker, 'function', 'MoreCommands.tsx에 LobbyTemplatePicker가 없다');
@@ -31,8 +44,8 @@ test('F-03-5 T18 ① 명령 7은 승인된 템플릿만 목록에서 고르고, 
   api.install();
   api.on('GET', '/v1/ops/notice-templates', () => json(200, { items: [APPROVED, IN_REVIEW], nextCursor: null }));
 
-  const { lobbyTemplatesOf, lobbyTemplateLabel, loadLobbyTemplates } = await import('./lobby-templates.ts');
-  const state = await loadLobbyTemplates();
+  const { lobbyTemplatesOf, lobbyTemplateLabel } = await import('./lobby-templates.ts');
+  const state = await readState();
   assert.equal(state.kind, 'ready');
   assert.deepEqual(state.templates.map((t) => t.templateId), ['entry-delay'], '승인된 행만 고른다');
 
@@ -56,8 +69,8 @@ test('F-03-5 T18 ② 목록 실패·빈 목록이면 안내를 보이고 자유 
   api.install();
   api.on('GET', '/v1/ops/notice-templates', () => problem(503, 'service-unavailable'));
 
-  const { loadLobbyTemplates, NO_APPROVED_TEMPLATES } = await import('./lobby-templates.ts');
-  const failed = await loadLobbyTemplates();
+  const { NO_APPROVED_TEMPLATES } = await import('./lobby-templates.ts');
+  const failed = await readState();
   assert.equal(failed.kind, 'failed');
 
   const failedHtml = await picker(failed);

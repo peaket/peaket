@@ -2,12 +2,14 @@
 // 회차는 ?event=, 표본 종류는 ?reviewKind=(기본 PASSED_SAMPLE)로 받는다. 디자인 보드(ui/Page.tsx)는 ?state= 미리보기에 남긴다.
 // 서버가 섞은 순서를 그대로 쓰고(sampleId로 다시 정렬하지 않는다), 표본마다 한 번만 기록한다.
 // 세션 가명·범주·타임라인은 글자 노드로만 그린다(ASVS 3.2.2). 판정·표본을 localStorage·sessionStorage에 두지 않는다.
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { ApiError } from '@peaket/api-client';
 import { NoAccess } from '@/features/screen-access';
 import { useChosenRole } from '@/features/preview-host';
-import { ensureConsoleApi } from '@/shared/api';
+import { opsApiAvailable } from '@/shared/api';
+import { botReviewChanged, botReviewQuery, pendingSamplesQuery, sampleJudged } from '../model/review-queries';
 import {
   canSubmit,
   EVIDENCE_KINDS,
@@ -15,8 +17,6 @@ import {
   formatPercent,
   formatRate,
   formatRateRange,
-  mapReview,
-  mapSamples,
   needsEvidence,
   parseReviewKind,
   recordedNotice,
@@ -52,7 +52,15 @@ export function ConnectedPage() {
   const [sp, setSp] = useSearchParams();
   const eventId = (sp.get('event') ?? '').trim();
   const reviewKind = parseReviewKind(sp.get('reviewKind'));
-  const [load, setLoad] = useState<Load>({ kind: 'loading' });
+  const client = useQueryClient();
+  // CS 두 역할만 쓴다. 다른 역할이면 권한 안내만 보이고 묻지 않는다
+  const isOtherRole = chosen !== null && chosen !== 'cs_agent' && chosen !== 'cs_lead';
+  const canRead = eventId !== '' && !isOtherRole && opsApiAvailable();
+  const progressRead = useQuery({ ...botReviewQuery(eventId, reviewKind), enabled: canRead });
+  const samplesRead = useQuery({ ...pendingSamplesQuery(eventId, reviewKind), enabled: canRead });
+  /** 판정을 보내다 안 것(기한 지남·권한 없음). 회차나 종류를 바꾸면 지운다 */
+  const [refused, setRefused] = useState<Extract<Load, { kind: 'expired' | 'no-access' }> | null>(null);
+  const load = refused ?? loadOf(eventId, progressRead, samplesRead);
   const [verdict, setVerdict] = useState<Verdict | null>(null);
   const [evidence, setEvidence] = useState<readonly EvidenceKind[]>([]);
   const [busy, setBusy] = useState(false);
@@ -60,40 +68,14 @@ export function ConnectedPage() {
   /** 503 재시도는 같은 Idempotency-Key로 보낸다(B15). 표본이 바뀌면 새 키다 */
   const idempotency = useRef<{ sampleId: string; key: string } | null>(null);
 
-  const refresh = useCallback(async () => {
-    if (eventId === '') {
-      setLoad({ kind: 'idle' });
-      return;
-    }
-    if (!ensureConsoleApi()) {
-      setLoad({ kind: 'config' });
-      return;
-    }
-    setLoad((prev) => (prev.kind === 'ready' ? prev : { kind: 'loading' }));
-    try {
-      const [{ getOpsEventBotReview, listOpsEventBotReviewSamples }] = await Promise.all([import('@peaket/api-client/endpoints/ops')]);
-      const [progressResponse, samplesResponse] = await Promise.all([
-        getOpsEventBotReview(eventId, { reviewKind }),
-        listOpsEventBotReviewSamples(eventId, { reviewKind, status: 'PENDING', limit: 100 }),
-      ]);
-      const progress = mapReview(progressResponse.data, reviewKind);
-      const samples = mapSamples(samplesResponse.data);
-      if (progress.targetCount === 0) {
-        setLoad({ kind: 'empty' });
-        return;
-      }
-      setLoad({ kind: 'ready', progress, samples });
-    } catch (e) {
-      setLoad(loadFailure(e));
-    }
-  }, [eventId, reviewKind]);
+  const refresh = () => botReviewChanged(client, eventId, reviewKind);
 
   useEffect(() => {
     setVerdict(null);
     setEvidence([]);
     idempotency.current = null;
-    void refresh();
-  }, [refresh]);
+    setRefused(null);
+  }, [eventId, reviewKind]);
 
   /** 첫 표본 ID. 수동 새로 고침·409 뒤 refresh로 표본이 바뀌면 아래 효과가 앞 표본의 입력을 지운다 */
   const currentSampleId = load.kind === 'ready' ? (load.samples[0]?.sampleId ?? null) : null;
@@ -135,12 +117,12 @@ export function ConnectedPage() {
       setVerdict(null);
       setEvidence([]);
       setNotice(recordedNotice(verdict!, recorded.data.verdict ?? verdict!));
-      await refresh();
+      await sampleJudged(client, eventId, reviewKind, sample.sampleId);
     } catch (e) {
       const failure = judgementFailure(e);
       if (failure.clearKey) idempotency.current = null;
-      if (failure.kind === 'expired') setLoad({ kind: 'expired' });
-      else if (failure.kind === 'no-access') setLoad({ kind: 'no-access' });
+      if (failure.kind === 'expired') setRefused({ kind: 'expired' });
+      else if (failure.kind === 'no-access') setRefused({ kind: 'no-access' });
       else setNotice(failure.message);
       if (failure.refresh) await refresh();
     } finally {
@@ -154,7 +136,7 @@ export function ConnectedPage() {
     setSp(next, { replace: true });
   };
 
-  if (chosen && chosen !== 'cs_agent' && chosen !== 'cs_lead') {
+  if (isOtherRole) {
     return <NoAccess title={TITLE} role={chosen} who="CS 담당자(cs_agent·cs_lead)" />;
   }
   if (load.kind === 'no-access') {
@@ -392,6 +374,21 @@ export function ConnectedPage() {
   );
 }
 
+interface Read<T> {
+  data: T | undefined;
+  error: unknown;
+}
+
+/** 두 읽기를 화면 상태 하나로. 하나라도 읽지 못하면 그 까닭을 보인다 */
+function loadOf(eventId: string, progress: Read<ReviewProgress>, samples: Read<SampleRow[]>): Load {
+  if (eventId === '') return { kind: 'idle' };
+  if (!opsApiAvailable()) return { kind: 'config' };
+  const failure = progress.error ?? samples.error;
+  if (failure) return loadFailure(failure);
+  if (!progress.data || !samples.data) return { kind: 'loading' };
+  return progress.data.targetCount === 0 ? { kind: 'empty' } : { kind: 'ready', progress: progress.data, samples: samples.data };
+}
+
 function loadFailure(e: unknown): Load {
   if (e instanceof ApiError) {
     if (e.status === 403) return { kind: 'no-access' };
@@ -414,5 +411,6 @@ function judgementFailure(e: unknown): { kind: 'notice' | 'expired' | 'no-access
     if (e.status === 503) return { kind: 'notice', message: '봇 라벨을 반영하지 못했습니다. 같은 요청을 다시 보내 주세요.', clearKey: false, refresh: false };
     return { kind: 'notice', message: `기록하지 못했습니다(HTTP ${e.status}). 다시 시도해 주세요.`, clearKey: true, refresh: false };
   }
-  return { kind: 'notice', message: '기록하지 못했습니다. 다시 시도해 주세요.', clearKey: true, refresh: false };
+  // 답을 듣지 못했다. 같은 키로 다시 보내면 서버가 한 번만 기록한다
+  return { kind: 'notice', message: '서버의 답을 받지 못해 기록되었는지 알 수 없습니다. 다시 누르면 같은 판정을 한 번만 기록합니다.', clearKey: false, refresh: false };
 }

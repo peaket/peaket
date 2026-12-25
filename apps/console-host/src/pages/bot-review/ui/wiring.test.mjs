@@ -7,32 +7,34 @@ import { test } from 'node:test';
 
 const read = (rel) => readFileSync(new URL(rel, import.meta.url), 'utf8');
 const page = read('./ConnectedPage.tsx');
+/** 화면이 읽는 질의(서버 값 캐시, docs/frontend.md §3.1.1) */
+const queries = read('../model/review-queries.ts');
 const model = read('../model/review.ts');
 
 test('FR-049 화면은 회차를 읽고 목록·진행·판정·근거·빈 상태를 실제 API로 그린다', () => {
   for (const name of ['getOpsEventBotReview', 'listOpsEventBotReviewSamples', 'createOpsBotReviewSampleJudgement']) {
-    assert.match(page, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
+    assert.match(page + queries, new RegExp(`\\b${name}\\b`), `${name} 호출이 없다`);
   }
   assert.match(page, /import\('@peaket\/api-client\/endpoints\/ops'\)/);
-  assert.match(page, /ensureConsoleApi\(/);
+  assert.match(read('../../../shared/api/ops-read.ts'), /ensureConsoleApi\(\)/);
   // 회차는 ?event=, 종류는 ?reviewKind=(기본 PASSED_SAMPLE)로 받는다
   assert.match(page, /sp\.get\('event'\)/);
   assert.match(page, /sp\.get\('reviewKind'\)/);
   assert.match(page, /parseReviewKind\(sp\.get\('reviewKind'\)\)/);
   // 목록은 아직 기록하지 않은 표본만 100건까지 받는다
-  assert.match(page, /status: 'PENDING'/);
-  assert.match(page, /limit: 100/);
+  assert.match(queries, /status: 'PENDING', limit: 100/);
   // 진행·목록을 함께 부르고 판정 뒤 다시 읽는다
-  assert.match(page, /Promise\.all\(/);
-  assert.match(page, /mapReview\(progressResponse\.data, reviewKind\)/);
-  assert.match(page, /mapSamples\(samplesResponse\.data\)/);
+  assert.match(page, /useQuery\(\{ \.\.\.botReviewQuery\(eventId, reviewKind\)/);
+  assert.match(page, /useQuery\(\{ \.\.\.pendingSamplesQuery\(eventId, reviewKind\)/);
+  assert.match(queries, /mapReview\(raw, reviewKind\)/);
+  assert.match(queries, /select: mapSamples/);
   assert.match(page, /await refresh\(\)/);
   // 상태 문구: 회차 없음·로딩·표본 없음·기한 지남·오류·권한 없음
   for (const text of ['회차를 고르세요', '표본을 불러오는 중', '검토할 표본이 없습니다', '검토 기한이 지났습니다', '다시 시도', '표본을 불러오지 못했습니다']) {
     assert.ok(page.includes(text), `${text} 문구가 없다`);
   }
   // CS 두 역할만 들어가고 나머지는 NoAccess다
-  assert.match(page, /chosen !== 'cs_agent' && chosen !== 'cs_lead'/);
+  assert.match(page, /chosen !== 'cs_agent' && chosen !== 'cs_lead';/);
   assert.match(page, /<NoAccess title=\{TITLE\}/);
   // 판정 오류 400·403·409·410·422·503을 구분한다
   for (const status of [409, 410, 422, 503]) assert.match(page, new RegExp(`status === ${status}`), `${status} 처리`);
@@ -47,7 +49,7 @@ test('FR-049 화면은 서버가 섞은 순서를 그대로 쓰고 판정·표�
   assert.equal(model.includes('.sort('), false, '모델이 목록을 다시 정렬한다');
   assert.match(page, /const sample = samples\[0\] \?\? null;/);
   // 판정·표본을 localStorage·sessionStorage에 두지 않는다
-  for (const src of [page, model]) {
+  for (const src of [page, model, queries]) {
     assert.equal(/localStorage\.|sessionStorage\.|window\.localStorage|window\.sessionStorage/.test(src), false, '브라우저 저장소를 쓴다');
   }
   // 멱등 키: 새 판정마다 새 UUID, 503 재시도는 같은 표본이면 같은 키
@@ -56,7 +58,7 @@ test('FR-049 화면은 서버가 섞은 순서를 그대로 쓰고 판정·표�
   assert.match(page, /idempotency\.current\?\.sampleId === sample\.sampleId/);
   assert.match(page, /idempotency\.current = \{ sampleId: sample\.sampleId, key \}/);
   // 기록한 표본은 목록에서 사라진다: 성공 뒤 서버를 다시 읽고, 새로고침도 서버 읽기다
-  assert.match(page, /idempotency\.current = null;[\s\S]{0,300}await refresh\(\)/);
+  assert.match(page, /idempotency\.current = null;[\s\S]{0,300}await sampleJudged\(client, eventId, reviewKind, sample\.sampleId\)/);
   // BOT 근거는 두 표본 모두 하나 이상 필수이고, 버튼이 막힌 까닭을 읽힌다
   assert.match(page, /needsEvidence\(reviewKind, verdict\)/);
   assert.match(page, /blockReason !== null/);

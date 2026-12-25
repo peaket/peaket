@@ -23,19 +23,21 @@ export interface EntryAlert {
   sourceKind: string | null;
 }
 
-/** 두 원천을 각각 부르는 통로. 시험은 가짜 함수를 넣고, 화면은 생성 호출 함수를 넣는다 */
-export interface EntryLiveSources {
-  readiness(eventId: string): Promise<unknown>;
-  alerts(eventId: string): Promise<unknown>;
+/** 원천 하나를 읽은 결과(서버 값 캐시의 질의에서 이 화면이 보는 칸). 다시 읽다 실패하면 앞서 받은 data와 error가 함께 있다 */
+export interface EntrySourceRead {
+  data: unknown;
+  error: unknown;
+  /** data를 받은 시각(ms). 받은 적이 없으면 0 */
+  dataUpdatedAt: number;
 }
 
-/** 한 번 읽은 값. 어느 한쪽이라도 요청이 실패하면 그 까닭을 같은 자리에 남긴다 */
+/** 두 원천에서 읽은 값. 어느 한쪽이라도 요청이 실패하면 그 까닭을 같은 자리에 남긴다 */
 export interface EntryLiveSnapshot {
   schedule: EntrySchedule | null;
   scheduleError: string | null;
   alerts: EntryAlert[] | null;
   alertsError: string | null;
-  /** 값을 읽은 시각(ms). 화면의 '마지막 갱신'과 '오래된 값' 판정에 쓴다 */
+  /** 값을 읽은 시각(ms, 두 원천 가운데 오래된 쪽). 화면의 '마지막 갱신'과 '오래된 값' 판정에 쓴다 */
   updatedAt: number;
 }
 
@@ -112,32 +114,33 @@ export function entryAlertsOf(raw: unknown): EntryAlert[] | null {
   return out;
 }
 
-/** 원천 요청 실패(5xx·네트워크·403)를 사람이 읽는 문장으로. Problem 본문이 있으면 그 type을 먼저 본다 */
+/** 원천 요청 실패(5xx·네트워크·403)를 사람이 읽는 문장으로. type은 api-client가 주소의 끝 경로로 준다 */
 export function entrySourceErrorText(what: string, e: unknown): string {
-  const p = (typeof e === 'object' && e !== null ? e : null) as { status?: unknown; data?: { type?: unknown } } | null;
+  const p = (typeof e === 'object' && e !== null ? e : null) as { status?: unknown; type?: unknown } | null;
   const status = typeof p?.status === 'number' ? p.status : null;
-  const type = typeof p?.data?.type === 'string' ? p.data.type : '';
-  if (type.endsWith('/readiness-source-unavailable')) return `${what} 원천(core-svc 판매 설정)을 읽지 못했습니다(HTTP 503)`;
+  if (p?.type === 'readiness-source-unavailable') return `${what} 원천(core-svc 판매 설정)을 읽지 못했습니다(HTTP 503)`;
   if (status !== null && status >= 500) return `${what} 원천이 서버 오류(HTTP ${status})로 응답했습니다`;
   if (status === 403) return `${what}을 볼 권한이 없습니다(HTTP 403)`;
   if (status !== null) return `${what} 요청이 거부되었습니다(HTTP ${status})`;
   return `${what} 원천에 닿지 못했습니다(네트워크 오류)`;
 }
 
-/** 두 원천을 함께 읽는다. 한쪽이 실패해도 다른 쪽 값은 살린다. updatedAt은 응답을 받은 뒤의 시각이다 */
-export async function loadEntryLive(sources: EntryLiveSources, eventId: string, nowMs?: number): Promise<EntryLiveSnapshot> {
-  const [readiness, alerts] = await Promise.allSettled([sources.readiness(eventId), sources.alerts(eventId)]);
-  const schedule = readiness.status === 'fulfilled' ? entryScheduleOf(readiness.value) : null;
-  const scheduleError = readiness.status === 'rejected' ? entrySourceErrorText('회차 단계', readiness.reason) : null;
-  const alertsValue = alerts.status === 'fulfilled' ? entryAlertsOf(alerts.value) : null;
-  const alertsError =
-    alerts.status === 'rejected'
-      ? entrySourceErrorText('입장 경보', alerts.reason)
-      : alertsValue === null
-        ? '입장 경보 목록의 모양을 읽지 못했습니다'
-        : null;
-  return { schedule, scheduleError, alerts: alertsValue, alertsError, updatedAt: nowMs ?? Date.now() };
+/** 두 원천의 결과를 한 화면 값으로. 한쪽이 실패해도 다른 쪽 값은 살리고, 다시 읽지 못한 쪽은 앞서 받은 값을 그대로 둔다 */
+export function entrySnapshotOf(readiness: EntrySourceRead, alerts: EntrySourceRead): EntryLiveSnapshot {
+  const alertsValue = alerts.data === undefined ? null : entryAlertsOf(alerts.data);
+  const isAlertsShapeWrong = alerts.data !== undefined && alertsValue === null;
+  const readAt = [readiness, alerts].filter(({ data }) => data !== undefined).map(({ dataUpdatedAt }) => dataUpdatedAt);
+  return {
+    schedule: readiness.data === undefined ? null : entryScheduleOf(readiness.data),
+    scheduleError: readiness.error ? entrySourceErrorText('회차 단계', readiness.error) : null,
+    alerts: alertsValue,
+    alertsError: alerts.error ? entrySourceErrorText('입장 경보', alerts.error) : isAlertsShapeWrong ? '입장 경보 목록의 모양을 읽지 못했습니다' : null,
+    updatedAt: readAt.length > 0 ? Math.min(...readAt) : 0,
+  };
 }
+
+/** 다시 읽지 못해 앞서 받은 값을 보이는 중인가 */
+export const isEntryLiveHeld = (...reads: readonly EntrySourceRead[]): boolean => reads.some(({ data, error }) => data !== undefined && Boolean(error));
 
 /** 일정이나 경보 중 하나라도 실제로 읽었는가. 빈 경보 목록([])도 읽은 값이다 */
 export function entryLiveHasAny(s: EntryLiveSnapshot | null): boolean {

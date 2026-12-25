@@ -18,7 +18,7 @@ globalThis.__CONSOLE_BUILD__ = 'mf';
 
 const { createElement } = await import('react');
 const { renderToString } = await import('react-dom/server');
-const { MemoryRouter } = await import('react-router');
+const { MemoryRouter } = await import('./board.test.app.mjs');
 const { MainD, valsD } = await import('./board-d.tsx');
 const { TAB_STATE } = await import('../states.ts');
 const { NO_SOURCE_TEAM_WIDGETS, SOURCED_TEAM_WIDGETS } = await import('../model/live-widgets.ts');

@@ -16,7 +16,7 @@ globalThis.__CONSOLE_SENTRY_URL__ = '';
 
 const { createElement } = await import('react');
 const { renderToString } = await import('react-dom/server');
-const { MemoryRouter } = await import('react-router');
+const { MemoryRouter } = await import('./board.test.app.mjs');
 const D = await import('./board-d.tsx');
 const T = await import('./board-t.tsx');
 const M = await import('./board-m.tsx');

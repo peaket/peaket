@@ -140,9 +140,9 @@ test('F-03-7 T19-1 실제 경로는 연결 화면을, 미리보기 ?state=는 �
 });
 
 test('F-03-7 T19-2 감사 연결 화면은 명령 원장·체크포인트·검증 묶음 API를 실제로 가져온다', () => {
-  const page = READ('../ui/ConnectedPage.tsx');
-  for (const name of ['listOpsCommands', 'listOpsAuditCheckpoints', 'getOpsAuditCheckpointVerification', 'createOpsAuditVerificationBundle', 'getOpsCommand']) {
+  const page = READ('../ui/ConnectedPage.tsx') + READ('../model/audit-queries.ts') + READ('../../../shared/api/audit-checkpoints-query.ts');
+  for (const name of ['auditCommandsQuery(eventId)', 'checkpointsQuery(20)', 'checkpointVerificationQuery(', 'auditCommandQuery(', 'listOpsCommands', 'listOpsAuditCheckpoints', 'getOpsAuditCheckpointVerification', 'createOpsAuditVerificationBundle', 'getOpsCommand']) {
     assert.ok(page.includes(name), `${name}을 가져오지 않는다`);
   }
-  assert.ok(page.includes('readOpsSession()'), '역할을 서버 세션에서 읽는다');
+  assert.ok(page.includes('useOpsSession()'), '역할을 서버 세션에서 읽는다');
 });

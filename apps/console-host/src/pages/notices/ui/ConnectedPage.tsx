@@ -2,14 +2,19 @@
 // 역할은 서버(GET /v1/ops/auth/sessions/me)에서 읽는다. viewer는 홈 구성 보기만, 휴대폰은 세 탭 모두 보기만 한다.
 // 시험은 REST 경계를 대역으로 바꾼다. 재인증은 템플릿 승인(APPROVAL)에만 쓴다.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
-import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
-import { readOpsSession } from '@/shared/api/session-query';
+import { opsApiAvailable } from '@/shared/api';
+import { noticeTemplatesChanged, noticeTemplatesQuery } from '@/shared/api/notice-templates-query';
+import { failureOf } from '@/shared/api/ops-read';
+import { saleReviewsQuery } from '@/shared/api/sale-reviews-query';
+import { useOpsSession } from '@/shared/api/session-query';
 import { useGridColumns, useLayout } from '@/shared/lib/layout';
 import { PhoneScopeCard } from '@/shared/ui/PhoneScopeCard';
 import { homeLayoutView, type HomeLayoutView } from '../model/home-layout';
 import { createNoticeActions } from '../model/notice-actions';
+import { homeLayoutQuery } from '../model/notice-queries';
 import { usePartnerNotices } from '../model/use-partner-notices';
 import {
   missingLanguages,
@@ -25,8 +30,6 @@ import { TemplateEditor, type TemplateDraft } from './connected/TemplateEditor';
 import { PartnerNoticePanel } from './connected/PartnerNoticePanel';
 import { HomeLayoutPanel } from './connected/HomeLayoutPanel';
 
-type Load = { kind: 'loading' } | { kind: 'ready' } | { kind: 'error'; message: string } | { kind: 'config' };
-
 const EMPTY_TEXTS: NoticeTexts = { ko: '', en: '', ja: '', zh: '' };
 const NEW_TEMPLATE: TemplateDraft = { templateId: '', title: '', texts: EMPTY_TEXTS };
 
@@ -39,12 +42,21 @@ export function ConnectedPage() {
   const layout = useLayout();
   const columns = useGridColumns();
   const [params, setParams] = useSearchParams();
-  const [role, setRole] = useState<NoticeRole | null>(null);
-  const [load, setLoad] = useState<Load>({ kind: 'loading' });
-  const [ready, setReady] = useState(false);
+  const client = useQueryClient();
+  // 역할은 서버 세션에서. 읽지 못하면 viewer로 본다(서버가 권한을 막는다)
+  const { result: session } = useOpsSession();
+  const signedRole = session?.kind === 'session' ? session.session.role : null;
+  const role: NoticeRole | null = session === null ? null : signedRole === 'commander' || signedRole === 'operator' ? signedRole : 'viewer';
   const tab = roleTab(role ?? 'viewer', params.get('tab'));
-  const [templates, setTemplates] = useState<TemplateRow[]>([]);
+  const canRead = role !== null && opsApiAvailable();
+  const templatesRead = useQuery({ ...noticeTemplatesQuery(), enabled: canRead && tab === 'templates' });
+  const templates = (templatesRead.data?.items ?? []) as TemplateRow[];
   const [templateDraft, setTemplateDraft] = useState<TemplateDraft | null>(null);
+  const homeRead = useQuery({ ...homeLayoutQuery, enabled: canRead && tab === 'home' });
+  /** 판매 승인 목록(홈 구성 공연 ID를 고칠 때 다시 판정하는 데 쓴다, TR-07) */
+  const approvedRead = useQuery({ ...saleReviewsQuery('APPROVED'), enabled: canRead && tab === 'home' });
+  const approvedProductionIds = useMemo(() => (approvedRead.data?.items ?? []).flatMap((i) => (i.productionId ? [i.productionId] : [])), [approvedRead.data]);
+  /** 고치는 중인 홈 구성. 서버에서 새로 받을 때마다 그 판에서 다시 시작한다 */
   const [homeView, setHomeView] = useState<HomeLayoutView | null>(null);
   const [homeReason, setHomeReason] = useState('');
   const [homeProblem, setHomeProblem] = useState<string | null>(null);
@@ -54,34 +66,10 @@ export function ConnectedPage() {
   const [reauthOpen, setReauthOpen] = useState(false);
   const reauthResolve = useRef<((token: string | null) => void) | null>(null);
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
-  const approvedRef = useRef<string[]>([]);
-  /** 판매 승인 목록(홈 구성 공연 ID를 고칠 때 다시 판정하는 데 쓴다, TR-07) */
-  const [approvedProductionIds, setApprovedProductionIds] = useState<string[]>([]);
-
   const notify = useCallback((text: string) => {
     clearTimeout(toastTimer.current);
     setToast(text);
     toastTimer.current = setTimeout(() => setToast(null), 5000);
-  }, []);
-
-  // 역할은 서버 세션에서. 읽지 못하면 viewer로 본다(서버가 권한을 막는다)
-  useEffect(() => {
-    if (!ensureConsoleApi()) {
-      setLoad({ kind: 'config' });
-      return;
-    }
-    let alive = true;
-    void (async () => {
-      try {
-        const got = (await readOpsSession()).role;
-        if (alive) setRole(got === 'commander' || got === 'operator' ? got : 'viewer');
-      } catch {
-        if (alive) setRole('viewer');
-      }
-    })();
-    return () => {
-      alive = false;
-    };
   }, []);
 
   const askReauth = useCallback(
@@ -97,56 +85,21 @@ export function ConnectedPage() {
 
   const partner = usePartnerNotices({
     actions,
-    active: tab === 'partner',
+    active: canRead && tab === 'partner',
     onSent: () => notify('파트너 긴급 공지를 접수했습니다. 전달되면 발송 이력에 파트너 수가 적힙니다.'),
   });
-  const { loadHistory: loadPartnerHistory } = partner;
-
-  const loadHome = useCallback(async () => {
-    const ops = await import('@peaket/api-client/endpoints/ops');
-    const [layoutRes, saleRes] = await Promise.all([ops.getOpsHomeLayout(), ops.listOpsSaleReviews({ status: ['APPROVED'], limit: 100 })]);
-    const approved = ((saleRes.data as { items?: { productionId: string }[] }).items ?? []).map((i) => i.productionId);
-    approvedRef.current = approved;
-    setApprovedProductionIds(approved);
-    setHomeView(homeLayoutView(layoutRes.data, { nowMs: Date.now(), approvedProductionIds: approved }));
-  }, []);
-
-  const loadTab = useCallback(
-    async (which: NoticeTab) => {
-      if (which === 'templates') {
-        const { listOpsNoticeTemplates } = await import('@peaket/api-client/endpoints/ops');
-        const r = await listOpsNoticeTemplates({ limit: 100 });
-        setTemplates((r.data as { items?: TemplateRow[] }).items ?? []);
-      } else if (which === 'partner') {
-        await loadPartnerHistory();
-      } else {
-        await loadHome();
-      }
-    },
-    [loadHome, loadPartnerHistory],
-  );
-
+  // 홈 구성과 승인 목록은 사람이 열거나 [다시 불러오기]를 누를 때, 게시한 때만 새로 온다(저절로 다시 묻지 않아 고치던 값을 덮지 않는다)
+  const { data: homeLayout, dataUpdatedAt: homeReadAt } = homeRead;
+  const { data: approvedPage, dataUpdatedAt: approvedReadAt } = approvedRead;
   useEffect(() => {
-    if (!role) return;
-    let alive = true;
-    setLoad({ kind: 'loading' });
-    setReady(false);
-    void (async () => {
-      try {
-        await loadTab(tab);
-        if (alive) {
-          setLoad({ kind: 'ready' });
-          setReady(true);
-        }
-      } catch (e) {
-        const p = (typeof e === 'object' && e !== null ? e : {}) as { status?: number; type?: string };
-        if (alive) setLoad({ kind: 'error', message: noticeProblem({ status: p.status ?? 0, ...(p.type ? { type: p.type } : {}) }) });
-      }
-    })();
-    return () => {
-      alive = false;
-    };
-  }, [role, tab, loadTab]);
+    if (homeLayout && approvedPage) setHomeView(homeLayoutView(homeLayout, { nowMs: Date.now(), approvedProductionIds }));
+  }, [homeLayout, homeReadAt, approvedPage, approvedReadAt, approvedProductionIds]);
+  const reloadHome = () => Promise.all([homeRead.refetch(), approvedRead.refetch()]);
+
+  /** 지금 탭이 기다리는 읽기 */
+  const tabReads = { templates: [templatesRead], partner: [partner.read], home: [homeRead, approvedRead] }[tab];
+  const failure = tabReads.find((read) => read.isLoadingError)?.error ?? null;
+  const isLoading = failure === null && tabReads.some((read) => read.isPending);
 
   const changeTab = (next: NoticeTab) => {
     const sp = new URLSearchParams(params);
@@ -156,11 +109,7 @@ export function ConnectedPage() {
     setTemplateDraft(null);
   };
 
-  const reloadTemplates = async () => {
-    const { listOpsNoticeTemplates } = await import('@peaket/api-client/endpoints/ops');
-    const r = await listOpsNoticeTemplates({ limit: 100 });
-    setTemplates((r.data as { items?: TemplateRow[] }).items ?? []);
-  };
+  const reloadTemplates = () => noticeTemplatesChanged(client);
 
   const saveTemplate = async () => {
     if (!actions || !templateDraft) return;
@@ -207,17 +156,12 @@ export function ConnectedPage() {
     if (out.kind === 'done') {
       setHomeReason('');
       notify('홈에 게시했습니다. 1분 안에 반영됩니다 [가정].');
-      const next = out.value as Parameters<typeof homeLayoutView>[0];
-      if (next) setHomeView(homeLayoutView(next, { nowMs: Date.now(), approvedProductionIds: approvedRef.current }));
+      // 게시의 답이 새 판을 준다
+      if (out.value) client.setQueryData(homeLayoutQuery.queryKey, out.value as typeof homeLayout);
     } else if (out.kind === 'problem') {
       setHomeProblem(out.message);
-      if (out.status === 412) {
-        try {
-          await loadHome();
-        } catch {
-          // 새로 읽기도 실패하면 화면은 지금 값을 그대로 둔다
-        }
-      }
+      // 새로 읽기도 실패하면 화면은 지금 값을 그대로 둔다
+      if (out.status === 412) await reloadHome();
     } else if (out.kind === 'invalid') {
       setHomeProblem(out.message);
     }
@@ -237,7 +181,7 @@ export function ConnectedPage() {
     }
   };
 
-  if (load.kind === 'config' || !opsApiAvailable()) {
+  if (!opsApiAvailable()) {
     return (
       <section className="widget" role="alert">
         <div className="widget-body t-sm">관제 API 주소가 설정되지 않아 공지 화면을 부를 수 없습니다. 빌드의 PEAKET_OPS_API_ORIGIN을 확인해 주세요.</div>
@@ -269,10 +213,10 @@ export function ConnectedPage() {
           {toast}
         </div>
       ) : null}
-      {load.kind === 'loading' && !ready ? <p className="muted">불러오는 중…</p> : null}
-      {load.kind === 'error' ? (
+      {isLoading ? <p className="muted">불러오는 중…</p> : null}
+      {failure ? (
         <div className="banner banner-warning" role="alert">
-          {load.message}
+          {noticeProblem(failureOf(failure))}
         </div>
       ) : null}
 
@@ -284,7 +228,7 @@ export function ConnectedPage() {
               <TemplateTable
                 role={phone ? 'viewer' : (role ?? 'viewer')}
                 items={templates}
-                known={ready}
+                known={templatesRead.data !== undefined}
                 onEdit={(row) => setTemplateDraft({ templateId: row.templateId, title: row.title, texts: { ...EMPTY_TEXTS, ...row.texts } })}
                 onNew={() => setTemplateDraft({ ...NEW_TEMPLATE, texts: { ...EMPTY_TEXTS } })}
                 onApprove={(row) => void approveTemplate(row)}
@@ -320,7 +264,7 @@ export function ConnectedPage() {
             onChange={partner.setDraft}
             onSend={partner.send}
             history={partner.history}
-            known={ready}
+            known={partner.read.data !== undefined}
             busy={partner.busy}
             error={partner.problem}
           />
@@ -341,12 +285,12 @@ export function ConnectedPage() {
               onReason={setHomeReason}
               onPublish={() => void publishHome()}
               onUpload={(index, file) => void uploadBanner(index, file)}
-              onReload={() => void loadHome()}
+              onReload={() => void reloadHome()}
               busy={busy}
               problem={homeProblem}
             />
           ) : (
-            <p className="muted">{load.kind === 'error' ? '홈 구성을 받지 못했습니다.' : '홈 구성을 불러오는 중…'}</p>
+            <p className="muted">{failure ? '홈 구성을 받지 못했습니다.' : '홈 구성을 불러오는 중…'}</p>
           )}
         </div>
       ) : null}

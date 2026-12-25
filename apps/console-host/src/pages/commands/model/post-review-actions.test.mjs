@@ -44,14 +44,20 @@ const submitBody = {
   followUps: [],
 };
 
+/** 화면처럼 서버 값 캐시를 거쳐 읽는다 */
+async function readReview(commandId) {
+  const { postReviewQuery } = await import('./post-review-query.ts');
+  const { queryClient } = await import('../../../shared/api/query-client.ts');
+  queryClient.clear();
+  return queryClient.fetchQuery(postReviewQuery(commandId));
+}
+
 test('F-03-7 T23-1 조회는 GET 한 번이고 본문·머리에 자격 증명을 싣지 않는다', async () => {
   const api = fakeRest();
   api.install();
   api.on('GET', GET, () => json(200, raw()));
-  const { createPostReviewActions } = await import('./post-review-actions.ts');
-  const a = createPostReviewActions({ role: 'operator', layout: 'desktop' });
-  const r = await a.load(C1);
-  assert.equal(r.kind, 'ok');
+  const r = await readReview(C1);
+  assert.equal(r.commandId, C1);
   const sent = api.sent('GET', GET);
   assert.equal(sent.length, 1);
   assert.equal(sent[0].headers['idempotency-key'], undefined);
@@ -114,7 +120,8 @@ test('F-03-7 T23-4 403·404·409·422·503을 서로 다른 우리 글로 바꾸
   const invalid = await a.submit(C1, submitBody);
   const unavailable = await a.confirm(C1, { assessment: 'APPROPRIATE', comment: '좋았습니다' });
   const self = await a.confirm(C1, { assessment: 'APPROPRIATE', comment: '좋았습니다' });
-  const missing = await a.load(C1);
+  const { postReviewProblemOf } = await import('./post-review-actions.ts');
+  const missing = await readReview(C1).then(() => assert.fail('404인데 읽었다'), postReviewProblemOf);
   assert.match(notExecutor.message, /실행한 commander만/);
   assert.match(conflict.message, /이미 제출했거나 검토를 마쳤거나/);
   assert.match(invalid.message, /값이 올바르지 않습니다/);

@@ -26,7 +26,7 @@ const ALLOWED = new Set(['grafana.ops.test', 'sentry.ops.test', 'runbook.ops.tes
 
 const { createElement } = await import('react');
 const { renderToString } = await import('react-dom/server');
-const { MemoryRouter } = await import('react-router');
+const { MemoryRouter } = await import('../board.test.app.mjs');
 
 const E = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
 const AT = '2026-11-23T11:15:00.000Z';
