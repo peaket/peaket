@@ -7,7 +7,8 @@
 import { type Clock, deleteInBatches, type MaintenanceTask } from '@peaket/platform';
 import type { ReviewStore } from '../domain/ports.js';
 import { REVIEW_IMAGE_CLEANUP_BATCH, REVIEW_IMAGE_UPLOAD_ATTEMPT_TTL_MS } from '../domain/review-image.js';
-import { cleanupDueReviewImages } from './review-images.js';
+import type { ImageObjectStore } from '../../catalog/index.js';
+import { cleanupDueReviewImages, placeReviewImages } from './review-images.js';
 
 /** 이전 판 행 고치기 한 묶음 1,000행 [가정](docs/data.md §2 '이전 판이 남긴 행 고치기') */
 export const REVIEW_PURGE_LEGACY_BATCH = 1_000;
@@ -15,7 +16,7 @@ export const REVIEW_PURGE_LEGACY_BATCH = 1_000;
 export const TAKEDOWN_PURGE_BATCH = 1_000;
 
 /** o.batch: 이전 판 행 고치기(review-purge-legacy)의 한 묶음 행 수(기본 1,000 [가정]). o.imageBatch: 사진 정리 한 묶음(기본 100) */
-export function reviewMaintenanceTasks(store: ReviewStore, clock: Clock, o: { batch?: number; imageBatch?: number; images?: { objects: { deletePublic(key: string): Promise<void> } } } = {}): MaintenanceTask[] {
+export function reviewMaintenanceTasks(store: ReviewStore, clock: Clock, o: { batch?: number; imageBatch?: number; images?: { objects: ImageObjectStore; invalidatePaths?: (paths: string[]) => Promise<unknown> } } = {}): MaintenanceTask[] {
   const batch = o.batch ?? REVIEW_PURGE_LEGACY_BATCH;
   const tasks: MaintenanceTask[] = [
     {
@@ -61,6 +62,13 @@ export function reviewMaintenanceTasks(store: ReviewStore, clock: Clock, o: { ba
     },
   ];
   if (o.images) {
+    const images = o.images;
+    // 가리거나 푸는 요청이 바로 옮긴다. 그때 실패했거나 임시조치 기한이 지나 풀린 후기의 사진을 여기서 맞춘다(ADR-0582)
+    tasks.push({
+      name: 'review-image-place',
+      when: 'daily',
+      run: (signal) => placeReviewImages(store, images.objects, { ...(images.invalidatePaths ? { invalidatePaths: images.invalidatePaths } : {}), signal, limit: 10_000 }),
+    });
     tasks.push({
       name: 'review-image-cleanup',
       when: 'daily',

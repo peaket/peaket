@@ -1,6 +1,7 @@
 // F-10-2 S3 이미지 저장소 어댑터(계획 docs/review/plans/F-10-2.md §3·§5·§7, docs/data.md §1, ADR-0257 결정 1).
 // AWS 흉내 서버 moto 5.2.5의 실제 S3 REST로 객체 머리·키 꼴·읽기·지우기를 본다. 값은 계획·정본에서 가져온다.
 // 시험 먼저: 구현 전에는 모듈이 없어 이 파일이 실패한다(ADR-0372).
+import type { ImageObjectStore } from '../src/modules/catalog/index.js';
 import { execFileSync } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
@@ -165,5 +166,28 @@ describe('F-10-2 S3 이미지 저장소', () => {
     await store.putPublic(`production/${ID}/640.avif`, new Uint8Array([1]), 'image/avif');
     await store.deletePublic(`production/${ID}/640.avif`);
     expect((await head(`production/${ID}/640.avif`)).status).toBe(404);
+  });
+
+  test('IMG-21 가린 후기의 사진은 서명 없이 읽히지 않는 자리에 있고, 되돌리면 같은 공개 주소로 읽힌다(ADR-0582) [ASVS v5.0.0-8.2.2]', async () => {
+    ready();
+    const id = randomUUID();
+    const key = `review/${id}/240.webp`;
+    const hidden = `hidden/${key}`;
+    const s3 = store as unknown as Pick<ImageObjectStore, 'readPublic' | 'putPublic' | 'deletePublic' | 'putHidden' | 'readHidden' | 'deleteHidden'>;
+    const anonymous = async (k: string) => (await fetch(`${endpoint}/${BUCKET}/${k}`)).status;
+    await s3.putPublic(key, new Uint8Array([1, 2, 3]), 'image/webp');
+    expect(await anonymous(key)).toBe(200);
+    await s3.putHidden(hidden, (await s3.readPublic(key))!);
+    await s3.putHidden(hidden, new Uint8Array([1, 2, 3]));
+    await s3.deletePublic(key);
+    expect(await anonymous(key)).not.toBe(200);
+    expect(await s3.readPublic(key)).toBeUndefined();
+    expect((await head(hidden)).headers.get('cache-control')).toBe('private, no-store');
+    expect(Array.from((await s3.readHidden(hidden))!)).toEqual([1, 2, 3]);
+    await s3.putPublic(key, (await s3.readHidden(hidden))!, 'image/webp');
+    expect(await anonymous(key)).toBe(200);
+    await s3.deleteHidden(hidden);
+    expect(await s3.readHidden(hidden)).toBeUndefined();
+    for (const bad of [`hidden/production/${id}/240.webp`, key, `hidden/review/${id}/../240.webp`]) await expect(s3.putHidden(bad, new Uint8Array([1])), bad).rejects.toThrow();
   });
 });

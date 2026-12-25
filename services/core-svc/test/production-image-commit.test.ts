@@ -39,6 +39,10 @@ function world(o: { lose: 'before' | 'after'; rereadFails?: boolean }) {
     deleteStaging: async () => undefined,
     putPublic: async (k) => void published.add(k),
     deletePublic: async (k) => void published.delete(k),
+    readPublic: async () => undefined,
+    putHidden: async () => undefined,
+    readHidden: async () => undefined,
+    deleteHidden: async () => undefined,
   };
   const warnings: Record<string, unknown>[] = [];
   const images = new ProductionImages(

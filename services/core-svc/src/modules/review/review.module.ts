@@ -73,7 +73,7 @@ export class ReviewModule {
         provide: Reviews,
         // 운영 로거는 손으로 처리의 운영 줄(review-purge-manual)에 쓴다
         useFactory: (store: ReviewStore, events: ReviewEventDirectory, eligibility: ReviewEligibility, fanProfile: FanProfile, notifier: ReviewNotifier, cases: ReviewCaseSink, clock: Clock, logger?: PlatformLogger) =>
-          new Reviews({ store, events, eligibility, fanProfile, notifier, cases, clock, ...(imageWiring ? { images: { origin: imageOrigin, objects: imageWiring.objects } } : {}), ...(logger ? { logger } : {}) }),
+          new Reviews({ store, events, eligibility, fanProfile, notifier, cases, clock, ...(imageWiring ? { images: { origin: imageOrigin, objects: imageWiring.objects, ...(imageWiring.invalidatePaths ? { invalidatePaths: imageWiring.invalidatePaths } : {}) } } : {}), ...(logger ? { logger } : {}) }),
         inject: [REVIEW_STORE, REVIEW_EVENT_DIRECTORY, REVIEW_ELIGIBILITY, FAN_PROFILE, REVIEW_NOTIFIER, REVIEW_CASE_SINK, CLOCK, { token: PLATFORM_LOGGER, optional: true }],
       },
       {

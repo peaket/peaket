@@ -27,6 +27,7 @@ export const REVIEW_IMAGE_UPLOAD_ATTEMPT_TTL_MS = 24 * 60 * 60 * 1000;
 export const FAN_MULTIPART_BULKHEAD = { name: 'fan-multipart', limit: 8, retryAfterSeconds: 10 } as const;
 
 export type ReviewImageStatus = 'UPLOADED' | 'SCANNING' | 'READY' | 'REJECTED' | 'DELETED';
+export type ReviewImageLocation = 'PUBLIC' | 'PRIVATE';
 export type ReviewImageRejectReason = 'UNSUPPORTED_TYPE' | 'TOO_LARGE' | 'TOO_SMALL' | 'MALWARE';
 
 export interface ReviewImageRecord {
@@ -41,6 +42,8 @@ export interface ReviewImageRecord {
   readonly sort: number;
   readonly thumbKey: string;
   readonly viewKey: string;
+  /** 파일이 있는 자리. 가린 후기의 사진은 PRIVATE다(ADR-0582). 없으면 PUBLIC */
+  readonly location?: ReviewImageLocation;
   readonly createdAtMs: number;
   readonly attachedAtMs?: number;
   readonly deletedAtMs?: number;
@@ -70,6 +73,8 @@ export const reviewImageDerivativeNamesFor = (width: number, height: number): re
 export const reviewImageQuarantineKey = (imageId: string) => `quarantine/review/${imageId}`;
 export const reviewImageStagingKey = (imageId: string, name: string) => `staging/review/${imageId}/${name}`;
 export const reviewImagePublicKey = (imageId: string, name: string) => `review/${imageId}/${name}`;
+/** 공개 키(review/{ID}/{이름})의 비공개 자리 */
+export const reviewImageHiddenKey = (publicKey: string) => `hidden/${publicKey}`;
 export const reviewImageThumbKey = (imageId: string) => reviewImagePublicKey(imageId, '240.webp');
 export const reviewImageViewKey = (imageId: string) => reviewImagePublicKey(imageId, '1280.webp');
 export const reviewImageBaseUrl = (origin: string, imageId: string) => `${origin.replace(/\/+$/, '')}/review/${imageId}`;
@@ -120,3 +125,6 @@ export function reviewImageView(row: ReviewImageRecord, origin: string): ReviewI
     height: row.height,
   };
 }
+
+/** 비공개 자리의 사진은 관제 상세의 응답에 바로 싣는다. 공개 주소를 만들지 않는다(ADR-0582) */
+export const reviewImageInline = (bytes: Uint8Array): string => `data:image/webp;base64,${Buffer.from(bytes).toString('base64')}`;

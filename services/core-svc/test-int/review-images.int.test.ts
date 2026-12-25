@@ -7,6 +7,7 @@ import { sql } from 'drizzle-orm';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../scripts/migrate.mjs';
+import { MemoryImageObjectStore } from '../src/modules/catalog/index.js';
 import type { ReviewImageRecord } from '../src/modules/review/domain/review-image.js';
 import { DrizzleReviewStore, reviewMaintenanceTasks, type ReviewRecord } from '../src/modules/review/index.js';
 import { startPostgres, type PostgresContainer } from './postgres.js';
@@ -183,11 +184,11 @@ describe('review_image 실제 DB [F-07-10 구현 리뷰]', () => {
       await appStore.insertReviewImage(image);
     }
     const deleted: string[] = [];
-    const objects = {
-      async deletePublic(key: string): Promise<void> {
+    const objects = new (class extends MemoryImageObjectStore {
+      override async deletePublic(key: string): Promise<void> {
         deleted.push(key);
-      },
-    };
+      }
+    })();
     const clock = fakeClock({ now: NOW });
     const task = reviewMaintenanceTasks(maintenanceStore, clock, { images: { objects } }).find((t) => t.name === 'review-image-cleanup');
     expect(task, 'review-image-cleanup').toBeDefined();
@@ -195,5 +196,55 @@ describe('review_image 실제 DB [F-07-10 구현 리뷰]', () => {
     expect(result.removed).toBeGreaterThanOrEqual(150);
     expect(await appStore.imageRowsByAccount(account)).toEqual([]);
     for (const imageId of ids) expect(deleted).toEqual(expect.arrayContaining(keysOf(imageId)));
+  });
+
+  test('IMG-23 가린 후기의 공개 사진과 다시 보이는 후기의 비공개 사진만 찾아 옮기고, 같은 사진을 둘이 옮기지 않는다', async () => {
+    const account = randomUUID();
+    const hidden = reviewOf(account, { status: 'HIDDEN' });
+    const visible = reviewOf(account);
+    const [a, b] = [imageOf(account), imageOf(account)];
+    for (const [review, image] of [[hidden, a], [visible, b]] as const) {
+      await appStore.insertReviewImage(image);
+      await appStore.insertReview(review, [{ imageId: image.imageId }]);
+    }
+    const mine = async () => (await appStore.misplacedImages(1_000)).filter((id) => id === a.imageId || id === b.imageId);
+    expect(await mine()).toEqual([a.imageId]);
+    let inside: boolean | undefined;
+    // 팬 요청(core_app)이 옮기는 동안 정비 역할은 같은 사진을 건너뛴다
+    const moved = await appStore.moveImage(a.imageId, async (row, to) => {
+      expect([row.imageId, to]).toEqual([a.imageId, 'PRIVATE']);
+      inside = await maintenanceStore.moveImage(a.imageId, async () => undefined);
+    });
+    expect([moved, inside]).toEqual([true, false]);
+    expect(await mine()).toEqual([]);
+    // 옮기기가 실패하면 자리는 그대로다
+    await admin.db.execute(sql`update review set status = 'VISIBLE' where id = ${hidden.reviewId}::uuid`);
+    expect(await mine()).toEqual([a.imageId]);
+    await expect(maintenanceStore.moveImage(a.imageId, () => Promise.reject(new Error('S3 실패')))).rejects.toThrow('S3 실패');
+    expect(await mine()).toEqual([a.imageId]);
+    expect(await maintenanceStore.moveImage(a.imageId, async (_row, to) => void expect(to).toBe('PUBLIC'))).toBe(true);
+    expect(await mine()).toEqual([]);
+  });
+
+  test('IMG-24 후기의 작성자와 근거 주문, 가림을 푼 시각은 앱·정비 역할도 표 주인도 바꾸지 못하고, 파기만 두 참조를 끊는다(ADR-0583)', async () => {
+    const account = randomUUID();
+    const r = reviewOf(account);
+    await appStore.insertReview(r, []);
+    const takedown = randomUUID();
+    await admin.db.execute(sql`insert into takedown_action (id, review_id, reason, content_fingerprint, hidden_at) values (${takedown}::uuid, ${r.reviewId}::uuid, 'POLICY', 'fp', now())`);
+    const refused = (db: Database, q: ReturnType<typeof sql>) => expect(db.db.execute(q)).rejects.toMatchObject({ cause: { code: '42501' } });
+    for (const db of [app, maintenance, admin]) {
+      await refused(db, sql`update review set account_id = ${randomUUID()}::uuid where id = ${r.reviewId}::uuid`);
+      await refused(db, sql`update review set basis_order_id = ${randomUUID()}::uuid where id = ${r.reviewId}::uuid`);
+      // 살아 있는 후기는 참조만 끊을 수도 없다
+      await refused(db, sql`update review set account_id = id, basis_order_id = id where id = ${r.reviewId}::uuid`);
+    }
+    await app.db.execute(sql`update takedown_action set restored_at = now() where id = ${takedown}::uuid`);
+    for (const db of [app, admin]) {
+      await refused(db, sql`update takedown_action set restored_at = now() + interval '1 hour' where id = ${takedown}::uuid`);
+      await refused(db, sql`update takedown_action set restored_at = null where id = ${takedown}::uuid`);
+    }
+    await appStore.softDeleteReview(r.reviewId, NOW + 5);
+    expect((await admin.pool.query('select account_id, basis_order_id, status from review where id = $1', [r.reviewId])).rows[0]).toEqual({ account_id: r.reviewId, basis_order_id: r.reviewId, status: 'DELETED' });
   });
 });

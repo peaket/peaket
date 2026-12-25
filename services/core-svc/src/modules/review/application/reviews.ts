@@ -47,7 +47,8 @@ import type {
   ReviewStore,
 } from '../domain/ports.js';
 import { FanProfileUnavailable, ReviewEligibilityUnavailable } from '../domain/ports.js';
-import { reviewImageView, type ReviewImageView } from '../domain/review-image.js';
+import { reviewImageHiddenKey, reviewImageInline, reviewImageView, type ReviewImageView } from '../domain/review-image.js';
+import { placeReviewImages } from './review-images.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 const DAY_MS = 24 * 60 * 60 * 1000;
@@ -63,7 +64,7 @@ export interface ReviewServiceDeps {
   readonly cases: ReviewCaseSink;
   readonly clock: Clock;
   /** 사진 공개 주소 출처와 객체 지우기. 없으면 사진 주소가 경로만 남고 지우기는 건너뛴다 */
-  readonly images?: { readonly origin: string; readonly objects: ReviewImageObjects };
+  readonly images?: { readonly origin: string; readonly objects: ReviewImageObjects; readonly invalidatePaths?: (paths: string[]) => Promise<unknown> };
   /** 손으로 처리의 운영 줄(review-purge-manual)과 닉네임 조회 실패 줄. 없으면 남기지 않는다(소비자 조립·단위 시험) */
   readonly logger?: { info(o: object, msg?: string): void; warn?(o: object, msg?: string): void };
 }
@@ -231,7 +232,10 @@ export class Reviews {
         throw e;
       }
       if (written.replayedRef) return this.#replayReview(written.replayedRef, accountId);
-      if (hidden) await this.d.store.insertTakedown(this.#takedown(id, 'SAME_CONTENT', fingerprint, now));
+      if (hidden) {
+        await this.d.store.insertTakedown(this.#takedown(id, 'SAME_CONTENT', fingerprint, now));
+        await this.#placeImages();
+      }
       // 통보로 가려진 글이 있는 사람이 같은 공연에 새로 쓴 후기도 가린다(ADR-0548)
       if (!hidden && (await this.#hideForAuthor(accountId, e.eventId, id, now))) return reviewView((await this.d.store.findReview(id))!, accountId, false, new Date(e.rounds.get(e.eventId) ?? e.startsAtMs).toISOString(), (await this.#imagesOf([id])).get(id) ?? [])!;
       const views = (await this.#imagesOf([id])).get(id) ?? [];
@@ -262,6 +266,7 @@ export class Reviews {
       if (hidden && same.length === 0) await this.d.store.insertTakedown(this.#takedown(reviewId, 'SAME_CONTENT', fingerprint, now));
       if (!hidden && same.length > 0) await this.d.store.restoreTakedowns(reviewId, now);
       if (!hidden) await this.#hideForAuthor(accountId, r.eventId, reviewId, now);
+      await this.#placeImages();
       const updated = (await this.d.store.findReview(reviewId))!;
       const e = await this.#event(updated.eventId);
       const views = (await this.#imagesOf([reviewId])).get(reviewId) ?? [];
@@ -327,6 +332,7 @@ export class Reviews {
         throw e;
       }
       if (written.replayedRef) return { reportId: written.replayedRef };
+      if (hide) await this.#placeImages();
       const kind = v.rightsHolder ? 'RIGHTS_REQUEST' : 'CONTENT_REPORT';
       const dueAtMs = now + (v.rightsHolder ? DAY_MS : 3 * DAY_MS);
       await this.d.cases.request({ kind, targetId: reviewId, dueAtMs, reportId, category: v.category, createdAtMs: now });
@@ -382,6 +388,7 @@ export class Reviews {
       });
       // 같은 지문에 다른 통보가 살아 있으면 지문을 지우지 않는다(하나를 풀었다고 같은 내용 차단이 풀리면 안 된다)
       if (effect.restoreTakedowns && !(await this.d.store.hasActiveNoticeFingerprint(live(r).contentFingerprint))) await this.d.store.removeHiddenFingerprint(live(r).contentFingerprint);
+      await this.#placeImages();
       const updated = (await this.d.store.findReview(reviewId))!;
       await this.d.notifier.moderationApplied(updated, input.action, input.reason);
       return { applied: true };
@@ -403,6 +410,7 @@ export class Reviews {
       // 후기 갱신·조치 기록·지문 등록을 저장소 한 트랜잭션으로 묶고, 같은 통보·후기는 다시 적용하지 않는다
       const { applied } = await this.d.store.applyNoticeTakedown({ reviewIds: input.reviewIds, noticeId: input.noticeId, nowMs: now });
       await this.#hideAuthorsOtherReviews(input.noticeId, now);
+      await this.#placeImages();
       return { noticeId: input.noticeId, applied, skipped: input.reviewIds.length - applied, deadlineAt: new Date(deadline).toISOString() };
     });
   }
@@ -437,6 +445,7 @@ export class Reviews {
       if (!this.#sameShow(facts, n.eventId, eventId)) continue;
       if ((await this.d.store.hideSameAuthor({ noticeId: n.noticeId, reviewIds: [reviewId], nowMs: now })) === 0) continue;
       await this.#noticeHidden((await this.d.store.findReview(reviewId))!, n.noticeId, 'NOTICE_SAME_AUTHOR', now);
+      await this.#placeImages();
       return true;
     }
     return false;
@@ -463,6 +472,7 @@ export class Reviews {
       if (graphemes(text).length > 2000) throw new ReviewProblem('notice-invalid', 422, '통보 철회 사유는 2,000자까지 쓸 수 있습니다');
       const before = (await this.d.store.takedownsByNotice(noticeId)).filter((t) => t.restoredAtMs === undefined);
       const out = await (this.d.store as ReviewStore & NoticeWithdrawStore).withdrawNotice(noticeId, this.d.clock.now());
+      await this.#placeImages();
       for (const t of before) {
         const r = await this.d.store.findReview(t.reviewId);
         if (r?.status === 'VISIBLE') await this.d.notifier.moderationApplied(r, 'NOTICE_WITHDRAWN', text);
@@ -537,7 +547,7 @@ export class Reviews {
           authorDisplay: r.authorDisplay,
           createdAt: new Date(r.createdAtMs).toISOString(),
           edited: r.edited,
-          images: (await this.#imagesOf([reviewId])).get(reviewId) ?? [],
+          images: (await this.#imagesOf([reviewId], true)).get(reviewId) ?? [],
         },
         summary: {
           total: reports.length,
@@ -604,12 +614,45 @@ export class Reviews {
     return this.d.store.oldestOverdueRecheckMs(this.d.clock.now());
   }
 
-  async #imagesOf(reviewIds: readonly string[]): Promise<Map<string, ReviewImageView[]>> {
+  /** 공개 자리의 사진은 주소로 준다. 가린 후기의 사진(비공개 자리)은 관제 상세(forOps)에만 응답에 바로 싣는다(ADR-0582) */
+  async #imagesOf(reviewIds: readonly string[], forOps = false): Promise<Map<string, ReviewImageView[]>> {
     const rows = await this.d.store.imagesByReviews(reviewIds);
     const origin = this.d.images?.origin ?? '';
     const out = new Map<string, ReviewImageView[]>();
-    for (const [id, list] of rows) out.set(id, list.filter((r) => r.status === 'READY').map((r) => reviewImageView(r, origin)));
+    for (const [id, list] of rows) {
+      const views: ReviewImageView[] = [];
+      for (const r of list) {
+        if (r.status !== 'READY') continue;
+        const view = reviewImageView(r, origin);
+        if ((r.location ?? 'PUBLIC') === 'PUBLIC') views.push(view);
+        else if (forOps) {
+          const bytes = await this.#hidden(r.viewKey);
+          if (bytes) views.push({ ...view, url: reviewImageInline(bytes), thumbnailUrl: reviewImageInline((await this.#hidden(r.thumbKey)) ?? bytes) });
+        }
+      }
+      out.set(id, views);
+    }
     return out;
+  }
+
+  async #hidden(key: string): Promise<Uint8Array | undefined> {
+    try {
+      return await this.d.images?.objects.readHidden(reviewImageHiddenKey(key));
+    } catch {
+      // 사진을 읽지 못해도 후기 글은 보인다
+      return undefined;
+    }
+  }
+
+  /** 가리거나 푼 후기의 사진을 맞는 자리로 옮긴다. 실패해도 요청은 성공이고 정비 일(review-image-place)이 다시 한다 */
+  async #placeImages(): Promise<void> {
+    const images = this.d.images;
+    if (!images) return;
+    try {
+      await placeReviewImages(this.d.store, images.objects, { ...(images.invalidatePaths ? { invalidatePaths: images.invalidatePaths } : {}), ...(this.d.logger?.warn ? { logger: this.d.logger as { warn(o: object, msg?: string): void } } : {}) });
+    } catch (e) {
+      this.d.logger?.warn?.({ event: 'review_image_move_failed', error: e instanceof Error ? e.name : 'unknown' }, '옮길 후기 사진을 찾지 못했다(정비 일이 다시 한다)');
+    }
   }
 
   async #deletePublic(keys: readonly string[]): Promise<void> {
@@ -617,6 +660,7 @@ export class Reviews {
     for (const key of keys) {
       try {
         await this.d.images.objects.deletePublic(key);
+        await this.d.images.objects.deleteHidden(reviewImageHiddenKey(key));
       } catch {
         // 지우지 못한 객체는 다음 정리 작업이 남은 행으로 다시 본다(요청은 성공으로 둔다)
       }

@@ -99,6 +99,18 @@ class TestStore implements ImageObjectStore {
     if (this.mode.failDeletes) throw new Error('지우기 실패(시험)');
     return this.inner.deletePublic(k);
   }
+  readPublic(k: string) {
+    return this.inner.readPublic(k);
+  }
+  putHidden(k: string, b: Uint8Array) {
+    return this.inner.putHidden(k, b);
+  }
+  readHidden(k: string) {
+    return this.inner.readHidden(k);
+  }
+  deleteHidden(k: string) {
+    return this.inner.deleteHidden(k);
+  }
 }
 
 type Reply = { status: string; derivative_keys?: string[]; width?: number; height?: number; reject_reason?: string; skipStaging?: boolean };

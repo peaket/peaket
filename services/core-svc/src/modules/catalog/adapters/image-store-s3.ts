@@ -10,6 +10,8 @@ const NAME = '(?:(?:320|640|960|1280)\\.(?:avif|webp)|(?:240|1280)\\.webp)';
 const QUARANTINE = new RegExp(`^quarantine/${KIND}/${ID}$`);
 const STAGING = new RegExp(`^staging/${KIND}/${ID}/${NAME}$`);
 const PUBLIC = new RegExp(`^${KIND}/${ID}/${NAME}$`);
+/** 가린 후기의 사진(ADR-0582). 공개 접두사 밖이라 CDN과 공개 정책이 내주지 않는다 */
+const HIDDEN = new RegExp(`^hidden/review/${ID}/${NAME}$`);
 const CONTENT_TYPES: Record<string, string> = { webp: 'image/webp', avif: 'image/avif' };
 const PUBLIC_CACHE = 'public, max-age=31536000, immutable';
 const PRIVATE_CACHE = 'private, no-store';
@@ -167,5 +169,34 @@ export class S3ImageObjectStore implements ImageObjectStore {
 
   async deletePublic(key: string): Promise<void> {
     await this.#client.send(new DeleteObjectCommand({ Bucket: this.#bucket, Key: checked(PUBLIC, key) }));
+  }
+
+  async #read(key: string): Promise<Uint8Array | undefined> {
+    try {
+      const r = await this.#client.send(new GetObjectCommand({ Bucket: this.#bucket, Key: key }));
+      if (!r.Body) return undefined;
+      return new Uint8Array(await r.Body.transformToByteArray());
+    } catch (e) {
+      if (isNotFound(e)) return undefined;
+      throw e;
+    }
+  }
+
+  readPublic(key: string): Promise<Uint8Array | undefined> {
+    return this.#read(checked(PUBLIC, key));
+  }
+
+  async putHidden(key: string, bytes: Uint8Array): Promise<void> {
+    await this.#client.send(
+      new PutObjectCommand({ Bucket: this.#bucket, Key: checked(HIDDEN, key), Body: bytes, CacheControl: PRIVATE_CACHE, ContentType: 'image/webp', ...(this.#kmsKeyId ? { ServerSideEncryption: 'aws:kms', SSEKMSKeyId: this.#kmsKeyId } : {}) }),
+    );
+  }
+
+  readHidden(key: string): Promise<Uint8Array | undefined> {
+    return this.#read(checked(HIDDEN, key));
+  }
+
+  async deleteHidden(key: string): Promise<void> {
+    await this.#client.send(new DeleteObjectCommand({ Bucket: this.#bucket, Key: checked(HIDDEN, key) }));
   }
 }

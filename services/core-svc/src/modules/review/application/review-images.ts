@@ -13,6 +13,7 @@ import {
   reviewImageDerivativeKeysMatch,
   reviewImageDerivativeNames,
   reviewImageDerivativeNamesFor,
+  reviewImageHiddenKey,
   reviewImagePublicKey,
   reviewImageQuarantineKey,
   reviewImageSpecViolation,
@@ -177,6 +178,52 @@ export class ReviewImages {
   }
 }
 
+/** 한 번에 옮기는 사진 수. 통보 하나가 가리는 후기 100개에 사진 셋씩이다 */
+export const REVIEW_IMAGE_MOVE_BATCH = 300;
+
+/**
+ * 후기 상태와 어긋난 자리에 있는 사진을 옮긴다(ADR-0582): 가린 후기의 사진은 비공개 자리로, 다시 보이는 후기의 사진은 공개 자리로.
+ * 가릴 때는 비공개 사본 → 공개 객체 지우기 → CDN 사본 지우기 차례이고, 모두 끝나야 자리를 적는다. 중간에 실패하면 다음 부름이 처음부터 다시 한다.
+ * 되돌릴 때 비공개 사본은 남긴다(다시 가리는 부름과 겹쳐도 파일을 잃지 않게). 사진 행을 지울 때 함께 지운다
+ */
+export async function placeReviewImages(
+  store: Pick<ReviewStore, 'misplacedImages' | 'moveImage'>,
+  objects: Pick<ImageObjectStore, 'readPublic' | 'putPublic' | 'deletePublic' | 'putHidden' | 'readHidden'>,
+  o: { invalidatePaths?: (paths: string[]) => Promise<unknown>; limit?: number; signal?: AbortSignal; logger?: { warn(o: object, msg?: string): void } } = {},
+): Promise<{ moved: number; failed: number }> {
+  const out = { moved: 0, failed: 0 };
+  for (const imageId of await store.misplacedImages(o.limit ?? REVIEW_IMAGE_MOVE_BATCH)) {
+    if (o.signal?.aborted) break;
+    try {
+      const moved = await store.moveImage(imageId, async (row, to) => {
+        const keys = [...new Set([row.thumbKey, row.viewKey])];
+        for (const key of keys) {
+          const hiddenKey = reviewImageHiddenKey(key);
+          if (to === 'PRIVATE') {
+            const bytes = await objects.readPublic(key);
+            if (bytes) await objects.putHidden(hiddenKey, bytes);
+            // 앞선 부름이 공개 객체를 지운 뒤 끊겼으면 비공개 사본이 이미 있다
+            else if (!(await objects.readHidden(hiddenKey))) throw new Error('review-image-missing');
+          } else if (!(await objects.readPublic(key))) {
+            const bytes = await objects.readHidden(hiddenKey);
+            if (!bytes) throw new Error('review-image-missing');
+            await objects.putPublic(key, bytes, 'image/webp');
+          }
+        }
+        if (to !== 'PRIVATE') return;
+        for (const key of keys) await objects.deletePublic(key);
+        // 공개 사진은 1년 동안 저장해 둔다. CDN에 남은 사본을 지우지 않으면 주소를 아는 사람은 계속 본다
+        await o.invalidatePaths?.([`/review/${row.imageId}/*`]);
+      });
+      if (moved) out.moved += 1;
+    } catch (e) {
+      out.failed += 1;
+      o.logger?.warn({ event: 'review_image_move_failed', imageId, error: e instanceof Error ? e.message.slice(0, 80) : 'unknown' }, '가린 후기의 사진을 옮기지 못했다(다음 차례에 다시 한다)');
+    }
+  }
+  return out;
+}
+
 /**
  * 정리 때가 된 사진 행의 공개 파생본을 지우고, 그 행의 공개 키를 모두 지운 행만 행에서 지운다.
  * 한 객체라도 실패한 행은 남겨 다음 정기 실행에서 다시 지운다(구현 리뷰 IR-03). 묶음이 가득 차면 빈 묶음까지 이어서
@@ -184,7 +231,7 @@ export class ReviewImages {
  */
 export async function cleanupDueReviewImages(
   store: Pick<ReviewStore, 'imageRowsDueForCleanup' | 'deleteImageRows'>,
-  objects: Pick<ImageObjectStore, 'deletePublic'>,
+  objects: Pick<ImageObjectStore, 'deletePublic' | 'deleteHidden'>,
   nowMs: number,
   o: { batch?: number; maxBatches?: number; signal?: AbortSignal } = {},
 ): Promise<{ removed: number; failed: number }> {
@@ -203,6 +250,7 @@ export async function cleanupDueReviewImages(
       for (const key of new Set([row.thumbKey, row.viewKey])) {
         try {
           await objects.deletePublic(key);
+          await objects.deleteHidden(reviewImageHiddenKey(key));
         } catch {
           ok = false;
         }

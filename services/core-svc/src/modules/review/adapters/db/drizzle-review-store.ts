@@ -5,7 +5,7 @@ import { randomUUID, timingSafeEqual } from 'node:crypto';
 import { type Database, type DbTransaction, IDEMPOTENCY_RETENTION_MS, eraseAndRecord, IdempotencyStore, recordErasure, systemClock } from '@peaket/platform';
 import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, type SQL, sql } from 'drizzle-orm';
 import type { HiddenReview, ReportRecord, ReviewRecord, ReviewSort, TakedownRecord } from '../../domain/review.js';
-import { REVIEW_IMAGE_UNATTACHED_TTL_MS, type ReviewImageAttach, type ReviewImageRecord } from '../../domain/review-image.js';
+import { type ReviewImageLocation, REVIEW_IMAGE_UNATTACHED_TTL_MS, type ReviewImageAttach, type ReviewImageRecord } from '../../domain/review-image.js';
 import type {
   HeldWithdrawalRow,
   NoticeWithdrawResult,
@@ -138,6 +138,7 @@ const imageOf = (r: ReviewImageRow): ReviewImageRecord => ({
   sort: r.sort,
   thumbKey: r.thumbKey,
   viewKey: r.viewKey,
+  location: r.location as ReviewImageLocation,
   createdAtMs: r.createdAt.getTime(),
   ...(r.attachedAt ? { attachedAtMs: r.attachedAt.getTime() } : {}),
   ...(r.deletedAt ? { deletedAtMs: r.deletedAt.getTime() } : {}),
@@ -375,6 +376,30 @@ export class DrizzleReviewStore implements ReviewStore {
   async deleteImageRows(imageIds: readonly string[]): Promise<void> {
     if (imageIds.length === 0) return;
     await this.database.db.delete(reviewImage).where(inArray(reviewImage.id, [...imageIds]));
+  }
+
+  async misplacedImages(limit: number): Promise<readonly string[]> {
+    // 가린 후기와 비공개 자리의 사진은 적다. 두 부분 인덱스(0129)에서 시작해 사진 전체를 훑지 않는다
+    const r = await this.database.db.execute(sql`
+      select id from (
+        select i.id, i.created_at from review r join review_image i on i.review_id = r.id where r.status = 'HIDDEN' and i.status = 'READY' and i.location = 'PUBLIC'
+        union all
+        select i.id, i.created_at from review_image i join review r on r.id = i.review_id where i.location = 'PRIVATE' and i.status = 'READY' and r.status = 'VISIBLE'
+      ) m order by created_at, id limit ${limit}`);
+    return (r.rows as { id: string }[]).map((x) => x.id);
+  }
+
+  async moveImage(imageId: string, move: (row: ReviewImageRecord, to: ReviewImageLocation) => Promise<void>): Promise<boolean> {
+    return this.database.transaction(async (tx) => {
+      const [row] = await tx.select().from(reviewImage).where(and(eq(reviewImage.id, imageId), eq(reviewImage.status, 'READY'))).for('update', { skipLocked: true });
+      if (!row || row.reviewId === null) return false;
+      const [r] = await tx.select({ status: review.status }).from(review).where(eq(review.id, row.reviewId));
+      const to: ReviewImageLocation = r?.status === 'HIDDEN' ? 'PRIVATE' : 'PUBLIC';
+      if (r === undefined || r.status === 'DELETED' || row.location === to) return false;
+      await move(imageOf(row), to);
+      await tx.update(reviewImage).set({ location: to }).where(eq(reviewImage.id, imageId));
+      return true;
+    });
   }
 
   async beginImageUpload(accountId: string, nowMs: number, sinceMs: number, limit: number): Promise<boolean> {

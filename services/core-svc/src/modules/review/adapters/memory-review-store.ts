@@ -2,7 +2,7 @@
 import { randomUUID } from 'node:crypto';
 import { IDEMPOTENCY_RETENTION_MS, idempotencyKeyReused } from '@peaket/platform';
 import { purgedReview, type ReportRecord, type ReviewRecord, type ReviewSort, type TakedownRecord } from '../domain/review.js';
-import { reviewImageAttachable, REVIEW_IMAGE_UNATTACHED_TTL_MS, type ReviewImageAttach, type ReviewImageRecord } from '../domain/review-image.js';
+import { type ReviewImageLocation, reviewImageAttachable, REVIEW_IMAGE_UNATTACHED_TTL_MS, type ReviewImageAttach, type ReviewImageRecord } from '../domain/review-image.js';
 import type {
   HeldWithdrawalRow,
   NoticeWithdrawResult,
@@ -490,6 +490,37 @@ export class MemoryReviewStore implements ReviewStore {
 
   async deleteImageRows(imageIds: readonly string[]): Promise<void> {
     for (const id of imageIds) this.images.delete(id);
+  }
+
+  /** 지금 후기 상태로 이 사진이 있어야 할 자리. 옮길 것이 없으면 undefined */
+  #placeOf(row: ReviewImageRecord): ReviewImageLocation | undefined {
+    const status = row.reviewId === null || row.status !== 'READY' ? undefined : this.reviews.get(row.reviewId)?.status;
+    if (status !== 'HIDDEN' && status !== 'VISIBLE') return undefined;
+    const to = status === 'HIDDEN' ? 'PRIVATE' : 'PUBLIC';
+    return (row.location ?? 'PUBLIC') === to ? undefined : to;
+  }
+
+  async misplacedImages(limit: number): Promise<readonly string[]> {
+    return [...this.images.values()]
+      .filter((r) => this.#placeOf(r) !== undefined)
+      .sort((a, b) => a.createdAtMs - b.createdAtMs || a.imageId.localeCompare(b.imageId))
+      .slice(0, limit)
+      .map((r) => r.imageId);
+  }
+
+  readonly #moving = new Set<string>();
+  async moveImage(imageId: string, move: (row: ReviewImageRecord, to: ReviewImageLocation) => Promise<void>): Promise<boolean> {
+    const row = this.images.get(imageId);
+    const to = row && this.#placeOf(row);
+    if (!row || !to || this.#moving.has(imageId)) return false;
+    this.#moving.add(imageId);
+    try {
+      await move({ ...row }, to);
+      this.images.set(imageId, { ...this.images.get(imageId)!, location: to });
+      return true;
+    } finally {
+      this.#moving.delete(imageId);
+    }
   }
 
   async beginImageUpload(accountId: string, nowMs: number, sinceMs: number, limit: number): Promise<boolean> {

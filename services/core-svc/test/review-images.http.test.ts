@@ -7,7 +7,7 @@ import { createService, fakeClock } from '@peaket/platform';
 import { randomUUID } from 'node:crypto';
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
-import { MemoryCatalogRepository, MemoryImageObjectStore, type Production, type SaleReview } from '../src/modules/catalog/index.js';
+import { MemoryCatalogRepository, MemoryCdnInvalidation, MemoryImageObjectStore, type Production, type SaleReview } from '../src/modules/catalog/index.js';
 import {
   MemoryFanProfile,
   MemoryReviewCaseSink,
@@ -39,6 +39,7 @@ class TestImageStore extends MemoryImageObjectStore {
   }
 }
 const objects = new TestImageStore();
+const cdn = new MemoryCdnInvalidation();
 const clock = fakeClock({ now: NOW_MS });
 const PROMOTER = randomUUID();
 
@@ -105,7 +106,7 @@ beforeAll(async () => {
     module: AppModule.register({
       memory: true,
       catalog: repo,
-      media: testMedia({ processing: processing as never, store: objects }),
+      media: testMedia({ processing: processing as never, store: objects, cdn }),
       review: { store, eligibility, fanProfile: fanProfiles, notifier, cases },
     }),
     env: { PEAKET_ENV: 'ci' },
@@ -526,6 +527,62 @@ describe('운영자 후기 상세', () => {
 });
 
 
+describe('가린 후기의 사진 자리(ADR-0582, POL-044)', () => {
+  const hiddenKeys = (imageId: string) => [...objects.hidden.keys()].filter((k) => k.startsWith(`hidden/review/${imageId}/`));
+  const detail = async (reviewId: string) => JSON.parse((await svc.http.inject({ method: 'GET', url: `/v1/ops/reviews/${reviewId}`, headers: identity.ops('cs_agent') })).payload).review.images as { url: string; thumbnailUrl: string }[];
+  const release = (reviewId: string) =>
+    svc.http.inject({ method: 'POST', url: `/v1/ops/reviews/${reviewId}/moderation`, headers: { ...identity.ops('cs_agent'), 'content-type': 'application/json' }, payload: JSON.stringify({ action: 'RELEASE', reason: '확인 뒤 되돌림' }) });
+  const hiddenReview = async () => {
+    const { eventId } = seed();
+    const me = randomUUID();
+    eligibility.set(me, eventId, { eligible: true, basisOrderId: randomUUID() });
+    const image = await uploadOk(me);
+    const { reviewId } = JSON.parse((await postReview(eventId, me, { rating: 5, body: `가려질 후기 본문입니다 ${randomUUID()}`, images: [{ imageId: image.imageId }] })).payload) as { reviewId: string };
+    return { eventId, me, reviewId, ...image };
+  };
+
+  test('IMG-21 가리면 공개 자리에서 없어지고 CDN 사본도 지우며 관제만 본다. 풀면 같은 주소로 다시 보인다', async () => {
+    const r = await hiddenReview();
+    const before = publishedKeys(r.imageId);
+    expect(before).toHaveLength(2);
+    expect((await report(r.reviewId, randomUUID(), 'ILLEGAL_FILMING')).statusCode).toBe(201);
+    expect(publishedKeys(r.imageId)).toEqual([]);
+    expect(hiddenKeys(r.imageId)).toHaveLength(2);
+    expect(cdn.pathCalls).toContainEqual([`/review/${r.imageId}/*`]);
+    const [seen] = await detail(r.reviewId);
+    expect(seen!.url).toBe(`data:image/webp;base64,${Buffer.from(WEBP).toString('base64')}`);
+    expect(seen!.thumbnailUrl).toMatch(/^data:image\/webp;base64,/);
+    // 남에게는 후기도 주소도 나가지 않는다
+    expect((await getReview(r.reviewId, randomUUID())).statusCode).toBe(404);
+
+    expect((await release(r.reviewId)).statusCode).toBe(200);
+    expect(publishedKeys(r.imageId).sort()).toEqual(before.sort());
+    expect(JSON.parse((await getReview(r.reviewId, randomUUID())).payload).images[0]).toMatchObject({ thumbnailUrl: r.thumbnailUrl });
+  });
+
+  test('IMG-22 옮기다 끊겨도 가리기는 성공하고, 정비 일이 이어서 옮긴다. 후기를 지우면 비공개 사본도 없어진다', async () => {
+    const r = await hiddenReview();
+    const real = cdn.invalidatePaths.bind(cdn);
+    cdn.invalidatePaths = () => Promise.reject(new Error('CDN 응답 없음'));
+    try {
+      expect((await report(r.reviewId, randomUUID(), 'ILLEGAL_FILMING')).statusCode).toBe(201);
+    } finally {
+      cdn.invalidatePaths = real;
+    }
+    // CDN 사본을 지우지 못했으므로 아직 옮긴 것으로 적지 않는다
+    expect(store.images.get(r.imageId)?.location ?? 'PUBLIC').toBe('PUBLIC');
+    const calls = cdn.pathCalls.length;
+    const task = reviewMaintenanceTasks(store, clock, { images: { objects, invalidatePaths: (p) => cdn.invalidatePaths(p) } }).find((t) => t.name === 'review-image-place')!;
+    expect(await task.run()).toMatchObject({ moved: 1, failed: 0 });
+    expect(cdn.pathCalls.slice(calls)).toEqual([[`/review/${r.imageId}/*`]]);
+    expect(store.images.get(r.imageId)?.location).toBe('PRIVATE');
+    expect(await task.run()).toEqual({ moved: 0, failed: 0 });
+    expect((await svc.http.inject({ method: 'DELETE', url: `/v1/reviews/${r.reviewId}`, headers: fan(r.me) })).statusCode).toBe(204);
+    expect(hiddenKeys(r.imageId)).toEqual([]);
+  });
+});
+
+
 describe('후기 사진 한도·설명·가림·정리(구현 리뷰 IR-03·04·06·07·08)', () => {
   test('IMG-12 [ASVS v5.0.0-2.4.1] 한도는 성공 장수가 아니라 시도로 세고, 동시에 올려도 30장을 넘지 않는다', async () => {
     const rejectedAccount = randomUUID();
@@ -577,6 +634,7 @@ describe('후기 사진 한도·설명·가림·정리(구현 리뷰 IR-03·04·
         }
         await objects.deletePublic(key);
       },
+      deleteHidden: (key: string) => objects.deleteHidden(key),
     };
     const task = reviewMaintenanceTasks(store, clock, { images: { objects: flaky } } as never).find((t) => t.name === 'review-image-cleanup');
     expect(task).toBeDefined();

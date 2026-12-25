@@ -133,6 +133,8 @@ export const reviewImage = pgTable(
     sort: smallint('sort').notNull().default(0),
     thumbKey: text('thumb_key').notNull(),
     viewKey: text('view_key').notNull(),
+    /** 파일이 있는 자리(0128, ADR-0582). 가린 후기의 사진은 PRIVATE다 */
+    location: text('location').notNull().default('PUBLIC'),
     createdAt: at('created_at').notNull(),
     attachedAt: at('attached_at'),
     deletedAt: at('deleted_at'),

@@ -1,6 +1,6 @@
 // review 모듈의 포트(도메인이 바깥을 모르게 한다). 어댑터는 메모리(시험)와 Drizzle(운영)이다.
 import type { HiddenReview, ReportRecord, ReviewRecord, ReviewSort, ShowFacts, TakedownRecord } from './review.js';
-import type { ReviewImageAttach, ReviewImageRecord } from './review-image.js';
+import type { ReviewImageAttach, ReviewImageLocation, ReviewImageRecord } from './review-image.js';
 
 export interface ReviewListInput {
   readonly productionId: string;
@@ -88,6 +88,13 @@ export interface ReviewStore {
   imageRowsDueForCleanup(nowMs: number, limit: number): Promise<readonly ReviewImageRecord[]>;
   insertReviewImage(row: ReviewImageRecord): Promise<void>;
   deleteImageRows(imageIds: readonly string[]): Promise<void>;
+  /** 후기 상태와 사진 자리가 어긋난 READY 사진(가렸는데 PUBLIC, 보이는데 PRIVATE)의 ID. 오래된 차례 */
+  misplacedImages(limit: number): Promise<readonly string[]>;
+  /**
+   * 사진 하나를 잠그고(다른 쪽이 잡고 있으면 건너뛴다) 지금 후기 상태로 갈 자리를 다시 정해 move를 부른 뒤 자리를 적는다.
+   * move가 던지면 자리는 그대로다. 옮겼으면 true
+   */
+  moveImage(imageId: string, move: (row: ReviewImageRecord, to: ReviewImageLocation) => Promise<void>): Promise<boolean>;
   /**
    * 한 시간 창의 올리기 시도를 한 트랜잭션으로 세고, 한도 안이면 이번 시도를 넣는다(구현 리뷰 IR-04).
    * 성공 행이 아니라 image-worker를 부른 시도(거절·실패 포함)를 세며, 동시 요청도 한도 안으로 직렬화한다.
@@ -176,9 +183,15 @@ export interface ReviewImageObjects {
   deleteStaging(key: string): Promise<void>;
   putPublic(key: string, bytes: Uint8Array, contentType: string): Promise<void>;
   deletePublic(key: string): Promise<void>;
+  readPublic(key: string): Promise<Uint8Array | undefined>;
+  putHidden(key: string, bytes: Uint8Array): Promise<void>;
+  readHidden(key: string): Promise<Uint8Array | undefined>;
+  deleteHidden(key: string): Promise<void>;
 }
 
 export interface ReviewImageWiring {
+  /** 옮긴 공개 사진의 CDN 사본을 지운다. 없으면 기록하지 않고 건너뛴다(개발·시험) */
+  readonly invalidatePaths?: (paths: string[]) => Promise<unknown>;
   readonly origin: string;
   readonly objects: ReviewImageObjects;
   readonly processing: { process(q: { sourceKey: string; kind: string; timeoutMs: number }): Promise<{ status: string; reason?: string; width?: number; height?: number; derivativeKeys?: string[] }> };

@@ -10,6 +10,7 @@ const NAME = '(?:(?:240|320|640|960|1280)\\.(?:avif|webp)|(?:1280)\\.webp)';
 const QUARANTINE = new RegExp(`^quarantine/${KIND}/${ID}$`);
 const STAGING = new RegExp(`^staging/${KIND}/${ID}/${NAME}$`);
 const PUBLIC = new RegExp(`^${KIND}/${ID}/${NAME}$`);
+const HIDDEN = new RegExp(`^hidden/review/${ID}/${NAME}$`);
 
 function checked(re: RegExp, key: string): string {
   if (!re.test(key)) throw new Error('정한 꼴이 아닌 객체 키');
@@ -21,6 +22,7 @@ export class MemoryImageObjectStore implements ImageObjectStore {
   readonly quarantine = new Map<string, Uint8Array>();
   readonly staging = new Map<string, Uint8Array>();
   readonly published = new Map<string, { bytes: Uint8Array; contentType: string }>();
+  readonly hidden = new Map<string, Uint8Array>();
 
   async putQuarantine(key: string, bytes: Uint8Array): Promise<void> {
     this.quarantine.set(checked(QUARANTINE, key), bytes);
@@ -48,6 +50,18 @@ export class MemoryImageObjectStore implements ImageObjectStore {
   }
   async deletePublic(key: string): Promise<void> {
     this.published.delete(checked(PUBLIC, key));
+  }
+  async readPublic(key: string): Promise<Uint8Array | undefined> {
+    return this.published.get(checked(PUBLIC, key))?.bytes;
+  }
+  async putHidden(key: string, bytes: Uint8Array): Promise<void> {
+    this.hidden.set(checked(HIDDEN, key), bytes);
+  }
+  async readHidden(key: string): Promise<Uint8Array | undefined> {
+    return this.hidden.get(checked(HIDDEN, key));
+  }
+  async deleteHidden(key: string): Promise<void> {
+    this.hidden.delete(checked(HIDDEN, key));
   }
 }
 
@@ -120,5 +134,25 @@ export class LocalFolderImageStore implements ImageObjectStore {
   }
   async deletePublic(key: string): Promise<void> {
     await rm(this.#path('public', checked(PUBLIC, key)), { force: true });
+  }
+  async #read(p: string): Promise<Uint8Array | undefined> {
+    try {
+      return new Uint8Array(await readFile(p));
+    } catch (e) {
+      if ((e as NodeJS.ErrnoException).code === 'ENOENT') return undefined;
+      throw e;
+    }
+  }
+  readPublic(key: string): Promise<Uint8Array | undefined> {
+    return this.#read(this.#path('public', checked(PUBLIC, key)));
+  }
+  async putHidden(key: string, bytes: Uint8Array): Promise<void> {
+    await this.#write(this.#path(checked(HIDDEN, key)), bytes);
+  }
+  readHidden(key: string): Promise<Uint8Array | undefined> {
+    return this.#read(this.#path(checked(HIDDEN, key)));
+  }
+  async deleteHidden(key: string): Promise<void> {
+    await rm(this.#path(checked(HIDDEN, key)), { force: true });
   }
 }
