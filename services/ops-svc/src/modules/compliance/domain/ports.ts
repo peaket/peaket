@@ -263,6 +263,11 @@ export interface ComplianceDocumentBlobs {
   get(key: string): Promise<Uint8Array | undefined>;
 }
 
+/** 보존 끝에 원본을 지운다. 앞선 판까지 모두 지우고, 이미 없으면 성공이다 */
+export interface ComplianceDocumentDisposer {
+  dispose(key: string): Promise<void>;
+}
+
 /** 관제 경보 기록(ops_alert). 같은 eventKey·kind는 한 건이다 */
 export interface ComplianceAlerts {
   handle(i: { readonly eventKey: string; readonly kind: string; readonly severity: 'SEV1' | 'SEV2' | 'SEV3'; readonly source: string; readonly reason: string; readonly detail?: Record<string, unknown> }): Promise<unknown>;
@@ -271,7 +276,7 @@ export interface ComplianceAlerts {
 
 /** 악성 코드 검사기. 저장소에 있는 파일의 검사 결과를 묻는다(바이트를 넘기지 않는다). 엔진이 붙기 전의 기본값은 CLEAN으로 적지 않고 PENDING으로 남긴다 */
 export interface ComplianceDocumentScanner {
-  scan(input: { readonly key: string; readonly bytes: Uint8Array; readonly mediaType: string }): Promise<ComplianceScanStatus>;
+  scan(input: { readonly key: string }): Promise<ComplianceScanStatus>;
 }
 
 /** 추출 요청 때 항목별로 뽑힐 행 수를 센다. 셈 원천이 없으면 undefined(값을 지어내지 않는다) */

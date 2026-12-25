@@ -168,6 +168,8 @@ export const complianceDocument = pgTable(
     objectKey: text('object_key').notNull(),
     uploadedBy: text('uploaded_by').notNull(),
     uploadedAt: at('uploaded_at').notNull(),
+    /** 삭제 보류 근거 건 ID. 있으면 보존 끝이 지나도 지우지 않는다(ops 0107) */
+    deleteHoldRef: uuid('delete_hold_ref'),
   },
   (t) => [
     check('compliance_document_owner_check', sql`${t.ownerKind} in ('NOTICE', 'DATA_REQUEST')`),

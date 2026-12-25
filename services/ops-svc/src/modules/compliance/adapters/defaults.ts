@@ -1,7 +1,7 @@
 // 조립에 포트가 없을 때 쓰는 닫힌 기본값(F-07-11).
 // 재인증·파일 저장·추출 원천이 없으면 통과시키지 않고 403·503·PENDING으로 닫는다. 값을 지어내지 않는다.
 import { ProblemError } from '@peaket/platform';
-import type { AuthorityDataCounter, AuthorityExtractor, ComplianceDocumentBlobs, ComplianceDocumentScanner, ComplianceReauth } from '../domain/ports.js';
+import type { AuthorityDataCounter, AuthorityExtractor, ComplianceDocumentBlobs, ComplianceDocumentDisposer, ComplianceDocumentScanner, ComplianceReauth } from '../domain/ports.js';
 
 const storageUnavailable = () =>
   new ProblemError({ type: 'compliance-document-storage-unavailable', status: 503, title: '법정 원본 저장소를 쓸 수 없습니다', retryAfterSeconds: 5 });
@@ -44,7 +44,7 @@ export class UnavailableComplianceDocumentBlobs implements ComplianceDocumentBlo
 }
 
 /** 단위 시험·local 메모리 조립의 파일 저장소. 프로세스가 끝나면 사라진다 */
-export class MemoryComplianceDocumentBlobs implements ComplianceDocumentBlobs {
+export class MemoryComplianceDocumentBlobs implements ComplianceDocumentBlobs, ComplianceDocumentDisposer {
   readonly objects = new Map<string, Uint8Array>();
 
   async put(key: string, bytes: Uint8Array): Promise<void> {
@@ -54,5 +54,9 @@ export class MemoryComplianceDocumentBlobs implements ComplianceDocumentBlobs {
   async get(key: string): Promise<Uint8Array | undefined> {
     const v = this.objects.get(key);
     return v ? new Uint8Array(v) : undefined;
+  }
+
+  async dispose(key: string): Promise<void> {
+    this.objects.delete(key);
   }
 }

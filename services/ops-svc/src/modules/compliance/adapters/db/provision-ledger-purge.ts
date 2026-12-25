@@ -8,6 +8,7 @@ import { createHash } from 'node:crypto';
 import { sql } from 'drizzle-orm';
 import { type Clock, type Database, type DbTransaction, recordErasure, systemClock } from '@peaket/platform';
 import { appendAuditIn } from '../../../audit/index.js';
+import { recordPurgeFailure } from './purge-failure.js';
 
 export const PROVISION_LEDGER_PURGE_RECORD_TYPE = 'PROVISION_LEDGER_PURGED';
 const BATCH = 500;
@@ -93,15 +94,7 @@ export class ProvisionLedgerPurger {
       }
       return { candidates, purged };
     } catch (err) {
-      const at = new Date(o.nowMs);
-      await this.database
-        .transaction(async (tx) => {
-          await this.#asPurger(tx);
-          await tx.execute(sql`
-            insert into admin_data_access_purge_run (id, dry_run, result, candidates, purged, started_at, finished_at)
-            values (${o.runId}::uuid, ${o.dryRun}, 'FAILURE', ${candidates}, ${purged}, ${at}::timestamptz, ${at}::timestamptz)`);
-        })
-        .catch(() => undefined);
+      await recordPurgeFailure(this.database, (tx) => this.#asPurger(tx), { ...o, candidates, purged });
       throw err;
     }
   }

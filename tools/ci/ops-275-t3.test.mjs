@@ -142,6 +142,9 @@ test('OPS-275 ⑲ ⑥ 파기 CronJob은 드라이런으로 시작하고, 전용 
   const secret = one(purge, 'ExternalSecret', 'ops-audit-purge-secrets');
   assert.equal(dsn.name, secret.spec.target.name);
   assert.ok(secret.spec.data.some((d) => d.secretKey === dsn.key));
+  // 제출 파일의 바이트도 지우므로 버킷과 전용 서비스 계정이 있다(ADR-0579)
+  assert.ok(env('PEAKET_COMPLIANCE_BUCKET') && cli.includes('env.PEAKET_COMPLIANCE_BUCKET'));
+  assert.equal(job.spec.jobTemplate.spec.template.spec.serviceAccountName, one(purge, 'ServiceAccount', 'access-log-purge').metadata.name);
   // 파기 DSN은 탐지 DSN(ops_app)과 다른 비밀이다
   assert.notEqual(secret.spec.data[0].remoteRef.key, one(objects, 'ExternalSecret', 'ops-access-review-secrets').spec.data[0].remoteRef.key);
   assert.match(read(PURGE_MIGRATION), /GRANT ops_audit_purge TO ops_audit_purge_login/);

@@ -25,6 +25,17 @@ spec:
       remoteRef:
         key: peaket/ops-audit-purge/database-url
 ---
+# 제출 파일을 지우는 S3 권한(그 버킷의 s3:ListBucketVersions·s3:DeleteObjectVersion만)을 Pod Identity로 붙인다. Kubernetes API는 쓰지 않는다
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: access-log-purge
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: access-log-purge
+    app.kubernetes.io/part-of: peaket
+automountServiceAccountToken: false
+---
 apiVersion: batch/v1
 kind: CronJob
 metadata:
@@ -56,6 +67,7 @@ spec:
             app.kubernetes.io/part-of: peaket
         spec:
           restartPolicy: Never
+          serviceAccountName: access-log-purge
           automountServiceAccountToken: false
           priorityClassName: peaket-control
           nodeSelector:
@@ -85,6 +97,9 @@ spec:
                 - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
                 # 첫 배포는 드라이런이다(대상 수만 세고 지우지 않는다)
                 - { name: PEAKET_ACCESS_LOG_PURGE_DRY_RUN, value: "true" }
+                - { name: AWS_REGION, value: ap-northeast-2 }
+                # 기관에 낸 제출 파일의 버킷. 버킷은 아직 없고 이름은 배포 때 정한다(deploy/workloads/ops-svc/values.yaml의 같은 이름 값)
+                - { name: PEAKET_COMPLIANCE_BUCKET, value: "<compliance-bucket>" }
                 - name: PEAKET_AUDIT_PURGE_DATABASE_URL
                   valueFrom:
                     secretKeyRef:
