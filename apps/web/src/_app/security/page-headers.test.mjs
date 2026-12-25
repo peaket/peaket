@@ -6,7 +6,7 @@ import { readdirSync, statSync } from 'node:fs';
 import { join, relative } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { PAGE_HEADERS, REPORTING_ENDPOINTS, renderCsp } from '@peaket/config/headers/security-headers.mjs';
-import { NONCE_HEADER, ROUTES, cachedCsp, matchRoute, newNonce, pageHeaders, socialAuthOrigins } from './page-headers.ts';
+import { NONCE_HEADER, ROUTES, cachedCsp, matchRoute, newNonce, pageHeaders, socialAuthOrigins, scriptOriginModeFromEnv } from './page-headers.ts';
 import { CSP_TEMPLATE_HEADER, HASH_SENTINEL } from '../../../server/csp-template.mjs';
 import * as headersModule from './page-headers.ts';
 
@@ -314,4 +314,28 @@ test('[ASVS v5.0.0-3.4.3] NFR-024 MAP-CSP ① 지도·카카오 공유 출처는
   assert.ok(directive('frame-src').includes('https://www.openstreetmap.org'), csp);
   assert.ok(directive('script-src').includes('https://t1.kakaocdn.net'), csp);
   assert.ok(directive('form-action').includes('https://sharer.kakao.com'), csp);
+});
+
+test('마11 [ASVS v5.0.0-3.4.3] 결제 화면의 스크립트 출처 정책은 기본이 꺼짐이고, report는 막지 않고 보고만, enforce는 본 정책 뒤에 잇는다', () => {
+  const at = (path, scriptOrigins) => pageHeaders(path, { nonce: 'A'.repeat(22), ...(scriptOrigins ? { scriptOrigins } : {}) });
+  const second = "script-src 'self' 'unsafe-inline' https://js.tosspayments.com https://cdn.portone.io; report-to csp";
+  const base = at('/booking/e-1/checkout')['Content-Security-Policy'];
+  assert.ok(!base.includes(second));
+  assert.deepEqual(at('/booking/e-1/checkout', 'report'), { ...at('/booking/e-1/checkout'), 'Content-Security-Policy-Report-Only': second });
+  assert.equal(at('/booking/e-1/checkout', 'enforce')['Content-Security-Policy'], `${base}, ${second}`);
+  // 두 번째 정책이 인라인을 열어도 첫 정책의 nonce가 그대로 막는다. nonce가 든 script-src가 먼저 온다
+  const first = `${base}, ${second}`.split(';').map((x) => x.trim()).find((x) => x.startsWith('script-src'));
+  assert.ok(first.includes("'nonce-") && first.includes("'strict-dynamic'") && !first.includes('unsafe-inline'), first);
+  // 굿즈 결제는 우편번호 출처까지, 결제가 아닌 화면에는 달지 않는다
+  assert.ok(at('/shop/checkout', 'enforce')['Content-Security-Policy'].endsWith('https://cdn.portone.io https://t1.kakaocdn.net; report-to csp'));
+  assert.deepEqual(at('/booking/e-1/seats', 'enforce'), at('/booking/e-1/seats'));
+});
+
+test('마11 설정 값: 없으면 off, 모르는 값은 경고하고 막지 않는 쪽(report)으로 돈다', () => {
+  const warned = [];
+  const mode = (v) => scriptOriginModeFromEnv({ PEAKET_CHECKOUT_SCRIPT_ORIGINS: v }, (m) => warned.push(m));
+  assert.deepEqual([undefined, '', 'off', 'report', 'enforce'].map(mode), ['off', 'off', 'off', 'report', 'enforce']);
+  assert.equal(warned.length, 0);
+  assert.equal(mode('on'), 'report');
+  assert.equal(warned.length, 1);
 });

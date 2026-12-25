@@ -206,6 +206,17 @@ export function renderCsp(bundle, o = {}) {
 }
 
 /**
+ * 결제 화면(E)에 한 겹 더하는 정책: 스크립트를 받는 출처만 못 박는다(소유자 결정 2026-12-25 마11).
+ * 'strict-dynamic'은 우리 스크립트가 넣은 스크립트를 출처와 관계없이 믿고, 그때 출처 목록은 무시된다. 그래서 목록만 적은 정책을 따로 단다.
+ * 브라우저는 두 정책을 모두 만족하는 것만 싣는다. 인라인은 첫 정책의 nonce가 막으므로 여기서는 열어 둔다(닫으면 우리 인라인까지 막힌다)
+ * @param {{ variants?: Array<keyof typeof CSP_VARIANTS> }} [o]
+ */
+export function checkoutScriptOriginCsp(o = {}) {
+  const extra = (o.variants ?? []).flatMap((v) => CSP_VARIANTS[v]?.add?.['script-src'] ?? []);
+  return `script-src 'self' 'unsafe-inline' ${[...CSP_ADDITIONS.E['script-src'], ...extra].join(' ')}; report-to csp`;
+}
+
+/**
  * Next.js 앱 정적 자산(`/_next/static/*`)의 CSP(정본 §5.14.1 첫머리). Web Worker는 화면이 아니라 자기 스크립트 응답의 CSP를 따른다.
  * 앱이 주지 않으면 게이트웨이가 API 기본값을 붙여 Worker가 나머지 조각을 가져오지 못한다
  * @param {readonly string[]} connect Worker가 부르는 바깥 출처(없으면 같은 출처만)

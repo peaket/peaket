@@ -17,7 +17,7 @@
 import { NextResponse, type NextRequest } from 'next/server';
 import { createEventGate, eventCacheTags, gatedEventIdFromPath } from './src/_app/routing/event-gate.ts';
 import { normalizeRoute } from './src/_app/routing/route-normalize.ts';
-import { NONCE_HEADER, cachedCsp, cspOriginsFromEnv, matchRoute, newNonce, pageHeaders } from './src/_app/security/page-headers.ts';
+import { NONCE_HEADER, cachedCsp, cspOriginsFromEnv, matchRoute, newNonce, pageHeaders, scriptOriginModeFromEnv } from './src/_app/security/page-headers.ts';
 import { chooseLocale, COUNTRY_HEADER } from './src/shared/i18n/locale-choice.ts';
 import { LOCALE_COOKIE, LOCALE_COOKIE_MAX_AGE } from './src/shared/i18n/locale-cookie.ts';
 import { splitLocale } from './src/shared/i18n/locale-routes.ts';
@@ -27,6 +27,8 @@ const dev = process.env.NODE_ENV === 'development';
 
 /** 환경마다 다른 출처(로컬 실행 등, page-headers.ts cspOriginsFromEnv). 본인확인기관 출처가 틀린 꼴이면 그 출처만 빼고 경고한다(웹 전체가 500이 되지 않게) */
 const origins = cspOriginsFromEnv(process.env);
+/** 결제 화면의 스크립트 출처를 한 겹 더 볼지. 기본은 꺼짐이다 */
+const scriptOrigins = scriptOriginModeFromEnv(process.env);
 
 /** 서버 API(gw-fan)에 묻는 앞 거르기. 주소가 없으면(개발·CI) 모양이 틀린 ID만 거른다 */
 const eventGate = createEventGate({ apiOrigin: process.env.PEAKET_API_ORIGIN?.trim() || undefined });
@@ -51,6 +53,8 @@ function stripSpoofed(h: Headers): Headers {
 function applyHeaders(res: NextResponse, headers: Record<string, string>): NextResponse {
   for (const [k, v] of Object.entries(headers)) {
     if (dev && k === 'Content-Security-Policy') res.headers.set('Content-Security-Policy-Report-Only', v);
+    // 개발 서버의 본 정책도 이 머리라 덮지 않고 잇는다
+    else if (dev && k === 'Content-Security-Policy-Report-Only') res.headers.append(k, v);
     else res.headers.set(k, v);
   }
   return res;
@@ -178,7 +182,7 @@ export async function proxy(req: NextRequest): Promise<NextResponse> {
   }
 
   const nonce = newNonce();
-  const headers = pageHeaders(pathname, { nonce, origins })!;
+  const headers = pageHeaders(pathname, { nonce, origins, scriptOrigins })!;
   const requestHeaders = stripSpoofed(new Headers(req.headers));
   requestHeaders.set(NONCE_HEADER, nonce);
   requestHeaders.set('Content-Security-Policy', headers['Content-Security-Policy']!);

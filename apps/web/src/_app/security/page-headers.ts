@@ -3,7 +3,7 @@
 //   proxy.ts가 주소만 보고 묶음을 고르려면 이 표가 필요하다. page-headers.test.mjs가 app/ 폴더와 같은지 본다.
 // - 요청마다 그리는 화면(B·E·F)은 요청마다 만든 nonce로 CSP를 만든다. 캐시 화면(A)은 응답 때 해시를 채울 정책 틀을 싣는다(cachedCsp, ADR-0193).
 // - 값은 packages/config/headers/security-headers.mjs 한 곳에서 가져온다(정본 글 상자·헤더 표와 글자까지 같다).
-import { PAGE_HEADERS, REPORTING_ENDPOINTS, renderCsp, type CspBundle, type CspVariant, type ProdOrigins } from '@peaket/config/headers/security-headers.mjs';
+import { checkoutScriptOriginCsp, PAGE_HEADERS, REPORTING_ENDPOINTS, renderCsp, type CspBundle, type CspVariant, type ProdOrigins } from '@peaket/config/headers/security-headers.mjs';
 import type { NavigationRule } from '@/shared/lib/document-navigation';
 import { LOCALE_PATTERNS } from '../../shared/i18n/locale-routes.ts';
 import { CSP_TEMPLATE_HEADER, HASH_SENTINEL } from '../../../server/csp-template.mjs';
@@ -289,6 +289,20 @@ export interface PageHeaderOptions {
   nonce?: string;
   /** 환경마다 다른 출처(로컬 개발 등). 본인확인기관 출처는 identity(없으면 IDENTITY_AGENCY_PLACEHOLDER) */
   origins?: Partial<ProdOrigins> & { identity?: string };
+  /** 결제 화면의 스크립트 출처를 한 겹 더 볼지(scriptOriginModeFromEnv). 없으면 off */
+  scriptOrigins?: ScriptOriginMode;
+}
+
+export type ScriptOriginMode = 'off' | 'report' | 'enforce';
+/**
+ * PEAKET_CHECKOUT_SCRIPT_ORIGINS: off(기본)·report(막지 않고 보고만)·enforce(막는다). 결제사 시험 키로 실제 결제창을 열어 본 뒤에만 enforce로 바꾼다
+ * (docs/review/plans/WAVE2-checkout-script-origins-2026-12-25.md). 모르는 값이면 경고하고 report로 돈다: 던지면 웹 전체가 500이고, 끄면 켠 줄로 안다
+ */
+export function scriptOriginModeFromEnv(env: Env, warn: OriginWarn = warnLine): ScriptOriginMode {
+  const v = env.PEAKET_CHECKOUT_SCRIPT_ORIGINS?.trim() || 'off';
+  if (v === 'off' || v === 'report' || v === 'enforce') return v;
+  warn('PEAKET_CHECKOUT_SCRIPT_ORIGINS는 off·report·enforce 가운데 하나다. report로 돈다');
+  return 'report';
 }
 
 /** 경로 표에 없는 주소(없는 화면의 404 등)는 캐시 화면처럼 다룬다: 빠진 화면이 헤더·CSP 없이 나가지 않게 한다 */
@@ -304,8 +318,13 @@ export function pageHeaders(pathname: string, o: PageHeaderOptions = {}): Record
   const page = otherHeaders(r.page ?? 'web');
   if (r.group === 'cached') return page;
   if (!o.nonce) throw new TypeError(`요청 화면 ${r.pattern}에는 요청마다 만든 nonce가 필요하다`);
+  const csp = renderCsp(r.bundle!, { nonce: o.nonce, origins: withIdentity(o.origins), variants: r.variants });
+  const mode = r.bundle === 'E' ? (o.scriptOrigins ?? 'off') : 'off';
+  const second = mode === 'off' ? '' : checkoutScriptOriginCsp({ variants: r.variants });
   return {
-    'Content-Security-Policy': renderCsp(r.bundle!, { nonce: o.nonce, origins: withIdentity(o.origins), variants: r.variants }),
+    // 머리 하나에 쉼표로 이은 정책 둘은 따로 온 두 정책과 같다. nonce가 든 정책을 앞에 둔다(Next.js가 첫 script-src에서 nonce를 읽는다)
+    'Content-Security-Policy': mode === 'enforce' ? `${csp}, ${second}` : csp,
+    ...(mode === 'report' ? { 'Content-Security-Policy-Report-Only': second } : {}),
     'Reporting-Endpoints': REPORTING_ENDPOINTS,
     ...page,
   };
