@@ -1,5 +1,6 @@
 // 병합한 계정의 옛 주문 취소(U-06, docs/features/payment.md §2 '계정을 병합해도', ADR-0566, P-T84).
 // 주문·표·좌석에는 산 계정(흡수된 옛 계정)이 그대로 적혀 있다. 대표 계정으로 들어온 사람은 그 주문을 자기 주문으로 취소한다.
+import { ownsOrder } from '../src/modules/refund/domain/order-owner.js';
 import { describe, expect, test } from 'vitest';
 import { CancelTicket, GetCancellationDetail, QuoteCancellation, RequestRefundAccount, WeekendBusinessCalendar, type CancellationOrderView } from '../src/modules/refund/index.js';
 
@@ -71,5 +72,15 @@ describe('병합한 계정의 옛 주문', () => {
     expect(seen).toEqual([PRIMARY]);
     await expect(refundAccount.run({ ...input, accountId: STRANGER } as never)).rejects.toThrow();
     expect(seen).toEqual([PRIMARY]);
+  });
+});
+
+describe('한 방향만', () => {
+  test('P-T84 대표 계정은 흡수한 계정의 주문을 갖지만, 흡수된 계정은 대표나 다른 흡수 계정의 주문을 갖지 못한다', async () => {
+    const [rep, a, b] = ['rep', 'a', 'b'];
+    const groups = { accountIdsOf: async () => [rep, a, b] };
+    expect(await ownsOrder(a, rep, groups)).toBe(true);
+    expect([await ownsOrder(rep, a, groups), await ownsOrder(b, a, groups)]).toEqual([false, false]);
+    expect(await ownsOrder(a, rep, undefined)).toBe(false);
   });
 });
