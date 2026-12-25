@@ -1,7 +1,7 @@
 // SCR-062 라이브 화면의 순수 렌더(TR-03). 훅·fetch 없이 상태를 받아 글자·요소만 그린다.
 // `LivePartnerHome.tsx`가 API 결과를 이 뷰에 넘긴다. 값은 React 글자 노드로만 넣는다.
 import { createElement, Fragment, type FormEvent, type ReactNode } from 'react';
-import { HOME_FILTER_OPTIONS, homeFiltersOf, type HomeFilterValues, type HomeRow, type TodoCard } from '../model/live';
+import { HOME_FILTER_OPTIONS, homeFiltersOf, todoCardsOf, type HomeFilterValues, type HomeRow, type TodoCard } from '../model/live';
 import { InfoTip } from '@/shared/ui/info-tip';
 
 export type HomeViewMode = 'loading' | 'error' | 'empty' | 'ready';
@@ -121,7 +121,7 @@ function More({ more, onMore }: { more: 'idle' | 'loading' | 'failed'; onMore?: 
 }
 
 function Todo({ cards, onRetry }: { cards: TodoCard[] | null | undefined; onRetry?: () => void }): ReactNode {
-  if (cards === undefined) return h('p', { className: 't-sm muted', role: 'status' }, '할 일을 불러오고 있습니다');
+  if (cards === undefined) return TodoCards({ cards: LOADING_CARDS, isLoading: true });
   if (cards === null) {
     return h(
       'div',
@@ -133,11 +133,15 @@ function Todo({ cards, onRetry }: { cards: TodoCard[] | null | undefined; onRetr
   return TodoCards({ cards });
 }
 
-function TodoCards({ cards }: { cards: TodoCard[] }): ReactNode {
+/** 이름과 안내가 든 빈 카드 넷. 읽는 동안에도 같은 자리를 차지해, 수가 온 뒤 아래 목록이 밀리지 않는다(판매 현황 CLS 0.281, 한도 0.1, 2026-12-25) */
+const LOADING_CARDS = todoCardsOf({ asOf: '', rejectedSaleReviewCount: null, settlementDisputeDueCount: null, settlementDisputeEarliestDueAt: null, openGateFlagCount: null, pendingStaffInvitationCount: null });
+
+function TodoCards({ cards, isLoading = false }: { cards: TodoCard[]; isLoading?: boolean }): ReactNode {
   return h(
     'section',
-    { className: 'col gap-3', 'aria-labelledby': 'h-todo' },
+    { className: 'col gap-3', 'aria-labelledby': 'h-todo', 'aria-busy': isLoading || undefined },
     h('h2', { className: 't-md fw-b', id: 'h-todo' }, '할 일'),
+    isLoading ? h('p', { className: 'sr-only', role: 'status' }, '할 일을 불러오고 있습니다') : null,
     h(
       'div',
       { className: 'grid grid-cols-2 gap-3 lg:grid-cols-4' },
@@ -146,7 +150,7 @@ function TodoCards({ cards }: { cards: TodoCard[] }): ReactNode {
           'div',
           { className: 'stat', key: c.label },
           h('span', { className: 'stat-label' }, c.label),
-          h('span', { className: 'stat-value' }, c.value),
+          isLoading ? h('span', { className: 'stat-value', 'aria-hidden': true }, h('span', { className: 'skel', style: { width: 56, height: 34 } })) : h('span', { className: 'stat-value' }, c.value),
           c.meta ? h('span', { className: 'stat-meta' }, c.meta) : null,
           c.href ? h('a', { className: 'link-more', href: c.href }, '반려된 공연 보기') : null,
         ),

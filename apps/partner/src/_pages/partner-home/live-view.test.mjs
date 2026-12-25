@@ -84,3 +84,11 @@ test('F-07-12 AC-05 UH-12 로딩이면 목록을 불러오는 중임을 그린�
   const html = renderToStaticMarkup(createElement(HomeLiveView, { mode: 'loading' }));
   assert.match(html, /공연 목록을 불러오고 있습니다/);
 });
+
+test('F-07-12 AC-05 할 일을 읽는 동안에도 카드 넷의 자리를 지키고, 모르는 수를 값처럼 보이지 않는다', async () => {
+  const { HomeLiveView } = await load();
+  const html = renderToStaticMarkup(createElement(HomeLiveView, { mode: 'loading' }));
+  assert.equal(html.match(/class="stat"/g)?.length, 4);
+  assert.match(html, /role="status"[^>]*>할 일을 불러오고 있습니다/);
+  assert.doesNotMatch(html, /확인할 수 없음|\d건/);
+});
