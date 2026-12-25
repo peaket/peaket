@@ -8,6 +8,7 @@
 //   조각은 늘 지운다(리뷰 R040-2, 보안 리뷰 W7L2-S2)
 // 시계는 효과 안에서만 읽는다(그리는 중에 읽으면 ISR 항목이 저장되지 않는다, ui/no-render-clock.test.mjs).
 import { useEffect, useRef, useState } from 'react';
+import { useLateQuery } from '@peaket/api-client/query/late';
 import { ORIGINS } from '@/shared/config/origins';
 import { browserClock } from '@/shared/lib/clock';
 import type { BookingPhase } from '../model/detail';
@@ -15,11 +16,13 @@ import type { LiveSale } from '../model/live-sale';
 import { takeDeniedMarker, type DetailSalePhase, type FanEligibilityState } from '../model/sale';
 
 type LiveDriver = { phase(p: BookingPhase | undefined): void; visible(): void; view(): LiveSale; listen(l: () => void): () => void };
-type EligibilityStore = { get(): FanEligibilityState; subscribe(l: () => void): () => void; refreshIfStarted(): Promise<void> };
 
 /** 회차마다 문서에 하나(여러 부품이 같은 값을 본다) */
 const liveDrivers = new Map<string, Promise<LiveDriver>>();
-const eligibilityStores = new Map<string, Promise<EligibilityStore>>();
+
+const IDLE: FanEligibilityState = { status: 'idle' };
+const LOADING: FanEligibilityState = { status: 'loading' };
+const NOT_KNOWN: FanEligibilityState = { status: 'none' };
 
 function liveDriver(eventId: string): Promise<LiveDriver> {
   let p = liveDrivers.get(eventId);
@@ -37,28 +40,6 @@ function liveDriver(eventId: string): Promise<LiveDriver> {
       return createLiveSaleDriver(store);
     });
     liveDrivers.set(eventId, p);
-  }
-  return p;
-}
-
-function eligibilityStore(eventId: string): Promise<EligibilityStore> {
-  let p = eligibilityStores.get(eventId);
-  if (!p) {
-    p = import('../model/eligibility-store').then(({ createEligibilityStore }) => {
-      const store = createEligibilityStore({
-        // 401이면 토큰을 한 번 갱신하고 다시 보낸다(withFanRefresh). 그래도 실패면 가게가 자격 모름으로 본다
-        fetchEligibility: async () => {
-          const [catalog, api] = await Promise.all([import('@peaket/api-client/endpoints/catalog'), import('@/shared/api')]);
-          api.ensureBrowserApi();
-          return (await api.withFanRefresh(() => catalog.getFanSaleEligibility(eventId))).data;
-        },
-      });
-      window.addEventListener('pageshow', (e) => {
-        if (e.persisted) void store.refreshIfStarted();
-      });
-      return store;
-    });
-    eligibilityStores.set(eventId, p);
   }
   return p;
 }
@@ -115,29 +96,26 @@ export function useLiveSale(eventId: string, phase: BookingPhase | undefined): L
   return live;
 }
 
-/** 팬별 판매 자격. needed(부를 때)가 아니면 받지 않고 idle이다. 받기 코드를 가져오는 동안도 받는 중이다 */
+const loadEligibility = async (eventId: string) => (await import('../api/eligibility')).lateEligibility(eventId);
+
+/** 이 안에 답이 없으면 자격 모름으로 보고, 늦은 답이 오면 그때 바꾼다(ADR-0272 결정 3) [가정] */
+const ELIGIBILITY_TIMEOUT_MS = 3_000;
+
+/** 팬별 판매 자격. needed(부를 때)가 아니면 받지 않고 idle이다. 못 받거나 모양이 틀리면 자격 모름(none)이다 */
 export function useSaleEligibility(eventId: string, needed: boolean): FanEligibilityState {
-  const [fan, setFan] = useState<FanEligibilityState>({ status: 'idle' });
+  const read = useLateQuery(eventId, needed ? loadEligibility : null);
+  const isWaiting = needed && read.status === 'loading';
+  const [isLate, setIsLate] = useState(false);
   useEffect(() => {
-    if (!needed) return;
-    let alive = true;
-    let off: (() => void) | undefined;
-    eligibilityStore(eventId).then(
-      (s) => {
-        if (!alive) return;
-        off = s.subscribe(() => setFan(s.get()));
-        setFan(s.get());
-      },
-      () => {
-        if (alive) setFan({ status: 'none' });
-      },
-    );
+    if (!isWaiting) return;
+    const timer = setTimeout(() => setIsLate(true), ELIGIBILITY_TIMEOUT_MS);
     return () => {
-      alive = false;
-      off?.();
+      clearTimeout(timer);
+      setIsLate(false);
     };
-  }, [eventId, needed]);
-  return needed && fan.status === 'idle' ? { status: 'loading' } : needed ? fan : { status: 'idle' };
+  }, [eventId, isWaiting]);
+  const waiting = isLate ? NOT_KNOWN : LOADING;
+  return !needed ? IDLE : read.status === 'ready' ? read.data : read.status === 'error' ? NOT_KNOWN : waiting;
 }
 
 /**

@@ -7,6 +7,8 @@ import { queryOptions } from '@tanstack/react-query';
 import { ensureBrowserApi } from '.';
 import { webQueryClient } from './query-client';
 
+export { webQueryClient };
+
 export const publicEventQuery = (eventId: string) =>
   queryOptions({
     queryKey: getGetEventQueryKey(eventId),

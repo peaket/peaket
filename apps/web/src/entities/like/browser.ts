@@ -16,5 +16,22 @@ export const wishListQuery = (limit: number) =>
 /** 첫 화면이 늦게 듣는 찜 목록(useLateQuery). select는 화면 값으로 바꾸는 함수다 */
 export const lateWishList = <T>(limit: number, select: (page: ListWishes200) => T): LateSource<T> => lateSource(webQueryClient(), { ...wishListQuery(limit), select });
 
+const wishStateQuery = (productionId: string) =>
+  queryOptions({
+    queryKey: getListWishesQueryKey({ productionIds: productionId }),
+    queryFn: ({ signal }) => readFan(() => listWishes({ productionIds: productionId }, { signal })),
+    ...OWN_CHOICES,
+  });
+
+/** 공연 하나를 찜했는가(useLateQuery). toShown은 서버 값을 화면 값으로 바꾸는 함수다 */
+export const lateWished = (productionId: string, toShown: (isWished: boolean) => boolean): LateSource<boolean> =>
+  lateSource(webQueryClient(), { ...wishStateQuery(productionId), select: ({ items }) => toShown((items ?? []).some((c) => c.productionId === productionId)) });
+
+/** 공연 상세에서 찜을 켜거나 껐다. 그 공연의 상태는 바로 바꾸고 목록은 다음에 여는 화면이 새로 받는다 */
+export async function wishSet(productionId: string, on: boolean, client = webQueryClient()): Promise<void> {
+  await wishesChanged(client);
+  client.setQueryData<ListWishes200>(wishStateQuery(productionId).queryKey, { items: on ? [{ productionId }] : [] });
+}
+
 /** 찜을 바꿨다. 지금 보는 목록은 그대로 두고(해제한 공연을 그 자리에서 다시 찜할 수 있게) 다음에 여는 화면이 새로 받는다 */
 export const wishesChanged = (client: QueryClient): Promise<void> => client.invalidateQueries({ queryKey: getListWishesQueryKey(), refetchType: 'none' });

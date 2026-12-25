@@ -60,10 +60,8 @@
     "apps/web/src/_pages/booking-result/ui/ResultLive.tsx": 1,
     "apps/web/src/_pages/checkout-return/ui/CheckoutReturnLive.tsx": 1,
     "apps/web/src/_pages/checkout/ui/CheckoutLive.tsx": 5,
-    "apps/web/src/_pages/event-detail/ui/DetailPersonal.tsx": 1,
     "apps/web/src/_pages/event-detail/ui/PreverifyHost.tsx": 1,
-    "apps/web/src/_pages/event-detail/ui/VenueOthers.tsx": 1,
-    "apps/web/src/_pages/event-detail/ui/sale-live.ts": 2,
+    "apps/web/src/_pages/event-detail/ui/sale-live.ts": 1,
     "apps/web/src/_pages/likes/ui/LikesLive.tsx": 1,
     "apps/web/src/_pages/login-link/ui/LiveLinkPrompt.tsx": 1,
     "apps/web/src/_pages/queue-verify/ui/QueueVerifyLive.tsx": 2,
@@ -72,7 +70,6 @@
     "apps/web/src/_pages/seats/ui/use-seat-notice.ts": 1,
     "apps/web/src/_pages/shop-cart/ui/ShopCartLive.tsx": 1,
     "apps/web/src/_pages/signup-consent/ui/SignupForm.tsx": 1,
-    "apps/web/src/entities/me/contact.ts": 1,
     "apps/web/src/features/identity-verify/ui/VerifyFlow.tsx": 1,
     "apps/web/src/widgets/ticket-wallet/ui/BoothReissueLive.tsx": 2
   }

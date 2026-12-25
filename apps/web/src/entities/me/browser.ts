@@ -1,9 +1,11 @@
 // 내 프로필의 서버 값(GET /v1/identity/profile). 이름·연락처·동의가 들어 있어 화면을 떠나면 버린다. 브라우저에서만 돌고 화면은 늦게 가져온다.
-import { FRESHNESS } from '@peaket/api-client/query';
+import { FRESHNESS, lateSource, type LateSource } from '@peaket/api-client/query';
 import { deleteIdentityConsent, getGetIdentityProfileQueryKey, getIdentityProfile, putIdentityConsent, updateIdentityProfile } from '@peaket/api-client/endpoints/identity';
 import type { IdentityConsent } from '@peaket/api-client/model';
 import { queryOptions, type QueryClient } from '@tanstack/react-query';
 import { readFan } from '@/shared/api';
+import { webQueryClient } from '@/shared/api/query-client';
+import { contactPhoneStateOf, type ContactPhoneState } from './contact-model';
 
 export const profileQuery = queryOptions({
   queryKey: getGetIdentityProfileQueryKey(),
@@ -11,6 +13,12 @@ export const profileQuery = queryOptions({
   ...FRESHNESS.account,
   gcTime: 0,
 });
+
+/** 주문서가 늦게 듣는 연락처(useLateQuery). 쓰던 결제를 흔들지 않게 창을 오갈 때는 다시 묻지 않는다 */
+export const lateContactPhone = (): LateSource<ContactPhoneState> =>
+  lateSource(webQueryClient(), { ...profileQuery, select: ({ phoneMasked }) => contactPhoneStateOf(phoneMasked), refetchOnWindowFocus: false, refetchOnReconnect: false });
+
+export const refreshProfile = (): Promise<void> => webQueryClient().refetchQueries({ queryKey: profileQuery.queryKey });
 
 /** 선택 동의를 켜거나 끈다. 같은 판의 동의를 다시 보내도 성공이다(멱등) */
 export async function saveConsent(client: QueryClient, kind: Parameters<typeof putIdentityConsent>[0], on: boolean): Promise<void> {

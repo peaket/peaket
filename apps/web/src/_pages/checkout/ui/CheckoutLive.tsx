@@ -3,7 +3,8 @@
 // 서버가 계산한 금액과 판매자 정보를 보인 뒤 서명한 POST /v1/orders로 주문을 만든다. 결제창(결제 시도·결제사 위젯)은 HOT-358이다.
 import type { PurchaseSigner } from '@peaket/api-client/purchase';
 import { Fragment, lazy, Suspense, useCallback, useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
-import { contactBlockReason, useAccountContact } from '@/entities/me';
+import { contactBlockReason } from '@/entities/me';
+import { useAccountContact } from '@/features/account-contact';
 import type { PaymentReturnCardProps } from '@/entities/payment';
 import { formatWon } from '@/entities/production';
 import { ORIGINS } from '@/shared/config/origins';

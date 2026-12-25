@@ -378,12 +378,24 @@ function createRoot(element) {
     effects.push(...fiber.effects);
   }
 
+  /** 늦게 받는 부품(React.lazy)의 알맹이. 아직 받는 중이면 undefined이고, 받으면 다시 그린다. Suspense의 fallback은 그리지 않는다 */
+  function loaded({ _init, _payload }) {
+    try {
+      return _init(_payload);
+    } catch (e) {
+      if (typeof e?.then !== 'function') throw e;
+      const redraw = () => void (dirty = true);
+      e.then(redraw, redraw);
+      return undefined;
+    }
+  }
+
   /** sole: 형제가 없는 자식인가 */
   function walk(node, key, parent, seen, sole = true) {
     if (node === null || node === undefined || typeof node === 'boolean') return;
     if (typeof node === 'string' || typeof node === 'number') return void parent.children.push(String(node));
     if (Array.isArray(node)) return node.forEach((child, i) => walk(child, `${key}/${child?.key ?? i}`, parent, seen, false));
-    if (node.$$typeof === TYPE.lazy) return walk(node._init(node._payload), key, parent, seen);
+    if (node.$$typeof === TYPE.lazy) return walk(loaded(node), key, parent, seen);
     if (typeof node[Symbol.iterator] === 'function') return walk([...node], key, parent, seen);
     // 포털은 type이 없는 노드다. 붙을 자리와 상관없이 부른 자리에 그린다
     if (node.$$typeof === TYPE.portal) return walk(node.children, `${key}#${node.key ?? ''}`, parent, seen);
@@ -418,7 +430,8 @@ function createRoot(element) {
       return;
     }
     if (type.$$typeof === TYPE.consumer) return walk(props.children(context.has(type._context) ? context.get(type._context) : type._context._currentValue), at, parent, seen);
-    while (type.$$typeof === TYPE.memo || type.$$typeof === TYPE.lazy) type = type.$$typeof === TYPE.memo ? type.type : type._init(type._payload);
+    while (type?.$$typeof === TYPE.memo || type?.$$typeof === TYPE.lazy) type = type.$$typeof === TYPE.memo ? type.type : loaded(type);
+    if (type === undefined) return;
     if (type.$$typeof === TYPE.forward_ref) return call((type.asFunction ??= (p) => type.render(p, p.ref ?? null)), props, at, parent, seen);
     if (type.prototype?.isReactComponent) return walk(props.children, at, parent, seen);
     return call(type, props, at, parent, seen);

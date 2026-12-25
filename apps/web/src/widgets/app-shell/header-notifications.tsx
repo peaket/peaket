@@ -4,7 +4,7 @@
 // - 팝오버를 열면 최근 알림 5건을 읽는다. 항목을 누르면 낙관적으로 읽음으로 바꾸고 POST 뒤 허용한 내부 경로로 간다. 실패하면 되돌린다.
 // - 첫 화면 JS 예산을 줄이려고 늦게 싣는다(docs/frontend.md §5.8).
 import { useRouter } from 'next/navigation';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import type { WebShellNotificationItem, WebShellNotifications } from '@peaket/ds/WebShell';
 import { useLateQuery } from '@peaket/api-client/query/late';
 import type { NotificationItem } from '@/entities/notification';

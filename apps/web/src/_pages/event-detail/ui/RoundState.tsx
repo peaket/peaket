@@ -39,12 +39,10 @@ function bookingDataOf(d: EventDetail, path: string, locale: Locale | undefined,
   };
 }
 
-/** 회차 공개 요약을 브라우저에서 받는다(공개 CDN 경로, 대기실과 같은 원본). 팬 API가 없으면 실패로 보고 보통 이동한다 */
-async function fetchDetail(eventId: string, signal: AbortSignal): Promise<EventDetail | undefined> {
-  const [{ getEvent }, api] = await Promise.all([import('@peaket/api-client/endpoints/catalog'), import('@/shared/api')]);
-  if (!api.ensureBrowserApi()) throw new Error('api-unavailable');
-  const r = await getEvent(eventId, { signal, credentials: 'omit' });
-  return toEventDetail(r.data);
+/** 회차 공개 요약을 브라우저에서 받는다(공개 CDN 경로, 대기실과 같은 원본). 관심 공연·결제 결과와 같은 캐시다. 팬 API가 없으면 실패로 보고 보통 이동한다 */
+async function fetchDetail(eventId: string): Promise<EventDetail | undefined> {
+  const { publicEventQuery, webQueryClient } = await import('@/shared/api/public-event');
+  return toEventDetail(await webQueryClient().fetchQuery(publicEventQuery(eventId)));
 }
 
 export function SelectedRoundProvider({ initial, locale, notice, children }: { initial: EventDetail; locale?: Locale; notice?: string; children: ReactNode }) {

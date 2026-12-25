@@ -95,7 +95,8 @@ test('갱신 일시 장애 오류를 가려내고, 홈·공연 상세의 개인 
   assert.equal(isRefreshUnavailableError(unauthorized), false);
   assert.equal(isRefreshUnavailableError(new Error('500')), false);
   const detail = readFileSync(new URL('../../_pages/event-detail/ui/DetailPersonal.tsx', import.meta.url), 'utf8');
-  assert.match(detail, /const guest = \(e: unknown\) => \{\s*\n\s*if \(live && \(isUnauthorized\(e\) \|\| isRefreshUnavailableError\(e\)\)\) setStatus\('guest'\);/);
+  assert.match(detail, /read\.status === 'error' && looksSignedOut\(read\.error\)/);
+  assert.match(detail, /isGuestRead\(alerts\) \|\| isGuestRead\(wish\) \? 'guest'/);
   const home = readFileSync(new URL('../../_pages/home/ui/HomePersonal.tsx', import.meta.url), 'utf8');
   assert.deepEqual([refreshUnavailableError(), unauthorized, new Error('500')].map(looksSignedOut), [true, true, false]);
   assert.match(home, /read\.status === 'error' && looksSignedOut\(read\.error\)/);

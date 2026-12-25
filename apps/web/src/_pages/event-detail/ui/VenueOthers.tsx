@@ -2,6 +2,7 @@
 // 이 공연장의 다른 공연(d5 §5.2 ⑮). 화면에 가까워지면 공개 검색(공연장 필터)으로 받아 카드 줄로 보인다. 없거나 받지 못하면 검색 링크만 남긴다.
 import Link from 'next/link';
 import { useEffect, useRef, useState } from 'react';
+import { useLateQuery } from '@peaket/api-client/query/late';
 import type { ProductionCard } from '@peaket/api-client/model';
 import { searchHref } from '@/shared/config/genres';
 import { PicturePoster } from '@/shared/ui/PicturePoster';
@@ -13,37 +14,26 @@ const STATUS_TEXT: Partial<Record<NonNullable<ProductionCard['saleStatus']>, { t
   SOLD_OUT: { text: '매진', cls: 'badge badge-danger' },
 };
 
-async function load(placeId: string, productionId: string): Promise<ProductionCard[]> {
-  const [{ listSearchResults }, api] = await Promise.all([import('@peaket/api-client/endpoints/catalog'), import('@/shared/api')]);
-  api.ensureBrowserApi();
-  const r = await listSearchResults({ placeId });
-  return (r.data.items ?? []).filter((c) => c.eventId && c.title && c.productionId !== productionId).slice(0, MAX);
-}
+const loadCards = async (placeId: string) => (await import('../api/venue-others')).lateVenueProductions(placeId);
 
 export function VenueOthers({ placeId, placeName, productionId }: { placeId: string; placeName: string; productionId: string }) {
-  const [cards, setCards] = useState<ProductionCard[]>([]);
+  const [isNear, setIsNear] = useState(false);
+  const read = useLateQuery(placeId, isNear ? loadCards : null);
+  const cards = read.status === 'ready' ? read.data.filter((c) => c.eventId && c.title && c.productionId !== productionId).slice(0, MAX) : [];
   const root = useRef<HTMLDivElement>(null);
   useEffect(() => {
-    const el = root.current;
-    if (!el) return;
-    let live = true;
+    if (!root.current) return;
     const io = new IntersectionObserver(
       ([entry]) => {
         if (!entry?.isIntersecting) return;
         io.disconnect();
-        load(placeId, productionId).then(
-          (list) => live && setCards(list),
-          () => undefined,
-        );
+        setIsNear(true);
       },
       { rootMargin: '400px' },
     );
-    io.observe(el);
-    return () => {
-      live = false;
-      io.disconnect();
-    };
-  }, [placeId, productionId]);
+    io.observe(root.current);
+    return () => io.disconnect();
+  }, []);
 
   return (
     <div ref={root} className="col gap-3">
