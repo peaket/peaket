@@ -173,8 +173,8 @@ erDiagram
     consent {
         uuid id PK
         uuid account_id FK
-        text kind "TERMS|PRIVACY_REQUIRED(동의가 아니라 가입에 필요한 처리의 고지 기록)|PRIVACY_PHONE|MARKETING(광고성 정보 수신)|MARKETING_USE(개인정보의 홍보 이용)|CI_LINKAGE(예외 입장권의 연계정보 별도 동의, 본인확인 전에 받음)(ADR-0550). 가입 화면(SCR-005 ②·③)과 계정 설정(SCR-017 ④)의 동의만 둔다. 예매·굿즈 택배 주문과 현장 스태프 배정의 동의는 그 기록의 consent_version과 시각으로 남긴다(추천 적용 2026-10-26, ADR-0089)"
-        text notice_version "동의한 고지 문안의 판. 그 문안이 있는 문서의 시행일이다(TERMS는 이용약관, PRIVACY_REQUIRED·PRIVACY_PHONE은 개인정보 처리방침, MARKETING·MARKETING_USE·CI_LINKAGE는 화면 문구를 바꾼 날, ADR-0235 결정 4). 새 판에 다시 동의하면 행을 더한다"
+        text kind "TERMS|PRIVACY_REQUIRED(동의가 아니라 가입에 필요한 처리의 고지 기록)|PRIVACY_PHONE|MARKETING(광고성 정보 수신)|MARKETING_USE(개인정보의 홍보 이용)|HUMAN_CHECK(추가 검증 화면이 사람 확인 도구를 띄우기 전에 받는 국외 이전 동의, ADR-0590)|CI_LINKAGE(예외 입장권의 연계정보 별도 동의, 본인확인 전에 받음)(ADR-0550). 가입 화면(SCR-005 ②·③)과 계정 설정(SCR-017 ④)의 동의만 둔다. 예매·굿즈 택배 주문과 현장 스태프 배정의 동의는 그 기록의 consent_version과 시각으로 남긴다(추천 적용 2026-10-26, ADR-0089)"
+        text notice_version "동의한 고지 문안의 판. 그 문안이 있는 문서의 시행일이다(TERMS는 이용약관, PRIVACY_REQUIRED·PRIVACY_PHONE은 개인정보 처리방침, MARKETING·MARKETING_USE·CI_LINKAGE·HUMAN_CHECK는 화면 문구를 바꾼 날, ADR-0235 결정 4). 새 판에 다시 동의하면 행을 더한다"
         text channels "MARKETING만. 수신 채널(docs/planning/03 §1.2)"
         timestamptz agreed_at "선택 동의(PRIVACY_PHONE·MARKETING·MARKETING_USE)를 철회하면 그 종류의 행을 지운다. 탈퇴하면 모두 지우고, 병합되면 흡수 계정의 행을 지운다(POL-034)"
     }
@@ -4188,10 +4188,10 @@ erDiagram
   - 파기: 정비 일 `order-buyer-retention`·`merch-recipient-retention`·`appeal-body-retention`이 정비 시간에 1,000건 [가정]씩 지운다. 탈퇴하지 않은 회원의 원래 칸도 같은 기한에 비운다. 주문·소명 행은 남는다. 문의는 `inquiry-retention`이 행을 지울 때 옮긴 글도 함께 지워진다.
   - 기한을 세는 때(소유자 결정 2026-12-25, ADR-0598): 예매자 정보는 주문과 마지막 상태 변화 가운데 늦은 때 + 달력 5년, 굿즈 수령인은 주문·배송·수령·반품·환급 가운데 가장 늦은 때 + 달력 5년, 소명 본문은 결정한 때 + 달력 3년이다(UTC). 취소와 배송의 기록도 5년을 채우게 하려는 것이다.
   - 지우지 않는 것: 위의 끝나지 않은 주문, 상품 정산서에 들지 않은 굿즈 항목, 같은 대상의 소명이 진행 중인 소명, 보전 표시(`retention.order_hold`·`record_hold`, 문의는 `inquiry.retention_hold`, 사유 `DISPUTE`·`INVESTIGATION`)가 있는 행이다. 표시를 거는 화면은 아직 없다.
-- 서비스 역할(앱의 DB 사용자)은 이 스키마에 옮긴 내용을 읽지 못한다. 탈퇴 때 넣고 기한 뒤 지우는 데 드는 원래 행의 ID와 지울 시각만 읽는다(추천 적용 2026-12-14). 읽는 역할은 DB마다 하나(`<서비스>_retention_reader` [가정])이고, 분쟁·소비자 불만 처리와 수사기관 요청(POL-025) 때 사유를 적고 쓴다. 그 접근은 내부 관리계획 §4의 접속기록 점검 대상이다.
+- 서비스 역할(앱의 DB 사용자)은 이 스키마에 옮긴 내용을 읽지 못한다. 같은 DB의 전용 스키마로 두는 것은 소유자가 확정했고, 시험 결과와 남은 확인은 [ADR-0592](adr/0592-retention-schema-stays-in-same-database.md)에 있다(2026-12-25). 탈퇴 때 넣고 기한 뒤 지우는 데 드는 원래 행의 ID와 지울 시각만 읽는다(추천 적용 2026-12-14). 읽는 역할은 DB마다 하나(`<서비스>_retention_reader` [가정])이고, 분쟁·소비자 불만 처리와 수사기관 요청(POL-025) 때 사유를 적고 쓴다. 그 접근은 내부 관리계획 §4의 접속기록 점검 대상이다.
 - 예외 하나(소유자 결정 2026-12-05, [ADR-0430](adr/0430-authority-data-extraction-sources.md)): purchase-svc의 수사기관 자료 추출 서버(`AuthorityDataService`, docs/features/control-tower.md §9 '자료 추출·제출 승인')만 서비스 안에서 보존 읽기 역할로 `retention.order_buyer`를 읽어, 탈퇴 회원의 예매자 이름·전화도 낸다. 사유는 자료 요청 ID이고, 그 읽기도 접속기록 점검 대상이다. 2026-12-25부터 예매자 칸을 읽는 트랜잭션만 `purchase_retention_reader`로 바꿔(`SET LOCAL ROLE`) 주문 표와 보존 표를 이어 읽는다.
 - 계정 ID처럼 여러 표를 잇는 칸을 원래 행에 둘지 옮길지는 탈퇴 처리 잡을 만들 때 정한다 [가정]. 지금은 원래 행에 둔다. identity의 계정 행과 프로필은 탈퇴 때 지워지므로 계정 ID만으로는 사람을 다시 찾지 못하지만, 같은 사람의 기록을 잇는 값이라 P2로 다룬다.
-- 같은 클러스터 안의 스키마·역할 분리가 '기술적 방법'으로 충분한지는 [확인 필요](POL-027, 법률 검토 wbs 7.4.1)다. 법률 검토가 물리적 분리를 요구하면 보존 전용 클러스터로 옮긴다(계획 §5).
+- 같은 DB 안의 스키마·역할 분리가 '기술적 방법'으로 충분한지는 실제 이용자를 받기 전에 전문가에게 한 번 더 묻는다(소유자 결정 2026-12-25, ADR-0592). 물리적 분리가 필요하다는 답이면 보존 전용 DB로 옮긴다(계획 §5).
 
 개인정보와 거래 데이터는 법정 보존 시한이 되면 정비 잡의 나눠 지우기(주문·결제·티켓과 그 자식 표. 표를 나누지 않고 기한이 지난 행을 UUIDv7 ID 범위로 1만 건 [가정]씩, 자식 행부터 지운다, §2, ADR-0114), PostgreSQL 파티션째 지우기(Outbox·`scan_event`·`seat_hold`·`scanner_change`·`notification_delivery`, ADR-0086. `scan_event`·`scanner_change`는 ADR-0588. 주문 멱등키 표 `order_idempotency`의 행은 24시간 [가정] 뒤 지운다, ADR-0083), ClickHouse TTL 자동 만료, 정기 배치 작업의 다단계 파기 파이프라인으로 파기한다. 파기 결과는 파기 감사 로그(FR-044, ops 전용 클러스터와 S3 Object Lock 사본)에 남긴다. 복원할 때 파기를 다시 적용하는 데 쓰는 대상 ID는 40일 [가정] 뒤 지우고, 그 뒤에는 파기한 사실(종류·건수·시각)만 감사 기록으로 남긴다(2026-11-02 정합 점검, docs/security/data-classification.md '백업 보존 상한과 파기').
 
