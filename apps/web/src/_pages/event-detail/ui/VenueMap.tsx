@@ -44,6 +44,9 @@ function loadKakaoMaps(key: string): Promise<KakaoMaps> {
   return sdkPromise;
 }
 
+/** 지도가 화면에서 이만큼 가까워지면 싣는다(위아래 px) [가정] */
+const NEAR_MARGIN = '300px';
+
 export function VenueMap({ name, location }: { name: string; location?: VenueLocation }) {
   const key = process.env.NEXT_PUBLIC_KAKAO_JS_KEY?.trim() ?? '';
   const latitude = location?.latitude;
@@ -52,8 +55,28 @@ export function VenueMap({ name, location }: { name: string; location?: VenueLoc
   const [mode, setMode] = useState<'loading' | 'ready' | 'fallback'>(() => (key && hasLocation ? 'loading' : 'fallback'));
   const containerRef = useRef<HTMLDivElement>(null);
   const mapsRef = useRef<KakaoMaps | null>(null);
+  const regionRef = useRef<HTMLDivElement>(null);
+  // 지도는 바깥 스크립트 수백 kB를 돌린다. 브라우저의 loading="lazy"는 화면에서 먼 지도도 첫 화면에 실어 공연 상세의 총 차단 시간을
+  // 170ms쯤 늘렸다(2026-12-25, 한도 200ms). 자리는 높이가 정해져 있어 늦게 실어도 밀리지 않는다
+  const [isNear, setIsNear] = useState(false);
 
   useEffect(() => {
+    const region = regionRef.current;
+    if (!region) return;
+    const watch = new IntersectionObserver(
+      (entries) => {
+        if (!entries.some((e) => e.isIntersecting)) return;
+        watch.disconnect();
+        setIsNear(true);
+      },
+      { rootMargin: `${NEAR_MARGIN} 0px` },
+    );
+    watch.observe(region);
+    return () => watch.disconnect();
+  }, [hasLocation]);
+
+  useEffect(() => {
+    if (!isNear) return;
     if (latitude === undefined || longitude === undefined || !key) {
       setMode('fallback');
       return;
@@ -82,7 +105,7 @@ export function VenueMap({ name, location }: { name: string; location?: VenueLoc
       stopped = true;
       if (timer !== undefined) clearTimeout(timer);
     };
-  }, [key, latitude, longitude]);
+  }, [isNear, key, latitude, longitude]);
 
   useEffect(() => {
     const maps = mapsRef.current;
@@ -98,8 +121,8 @@ export function VenueMap({ name, location }: { name: string; location?: VenueLoc
 
   if (latitude === undefined || longitude === undefined) return null;
   return (
-    <div className="relative h-[220px] w-full overflow-hidden md:h-[320px]" style={{ background: 'var(--surface-muted)' }} role="region" aria-label={`${name} 위치 지도`}>
-      {mode === 'fallback' ? (
+    <div ref={regionRef} className="relative h-[220px] w-full overflow-hidden md:h-[320px]" style={{ background: 'var(--surface-muted)' }} role="region" aria-label={`${name} 위치 지도`}>
+      {!isNear ? null : mode === 'fallback' ? (
         <iframe
           className="block h-full w-full border-0"
           src={mapEmbedUrl({ latitude, longitude })}
