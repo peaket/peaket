@@ -417,7 +417,8 @@ export function createSocialLogin(config: SocialLoginConfig, deps: SocialLoginDe
   }
 
   /**
-   * POST /logout: identity 세션을 끝내고 이 앱이 준 쿠키를 지운다. identity가 실패해도 쿠키는 지우고 503으로 알린다.
+   * POST /logout: identity 세션을 끝내고 이 앱이 준 쿠키를 지운다. identity가 실패해도 쿠키는 지운다.
+   * 화면 스크립트의 fetch에는 503으로 알리고(대화상자가 다시 시도를 안내한다), 스크립트 없이 양식이 문서로 이동한 요청이면 홈으로 보내며 `?logout=incomplete`로 알린다(D25-8 lane2:29).
    * 응답에는 `Clear-Site-Data: "cache"` 하나를 더한다(같은 출처 HTTP 캐시만. `"cookies"`는 등록 도메인 전체 쿠키를, `"storage"`는 월렛 입장 키를
    * 지우므로 넣지 않는다, docs/frontend.md §5.14.4 5번, ADR-0363 결정 8). 화면 출처의 저장물은 화면의 정리 루틴이 먼저 지운다
    */
@@ -436,6 +437,7 @@ export function createSocialLogin(config: SocialLoginConfig, deps: SocialLoginDe
         await identity.endSession(fan, requestId);
       } catch (e) {
         log('logout.failed', { reason: 'identity', code: codeOf(e) });
+        if (req.headers.get('sec-fetch-mode') === 'navigate') return respond(303, null, cookies, { location: '/?logout=incomplete', ...LOGOUT_CLEAR_SITE_DATA });
         return respond(503, '로그아웃을 마치지 못했습니다. 다시 시도해 주세요', cookies, LOGOUT_CLEAR_SITE_DATA);
       }
     }

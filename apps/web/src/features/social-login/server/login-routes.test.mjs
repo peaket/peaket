@@ -312,6 +312,18 @@ test('I-T71_⑧ identity가 답하지 않으면 로그아웃은 쿠키를 지우
   assert.deepEqual(failures().map((l) => [l.event, l.reason]), [['logout.failed', 'identity']]);
 });
 
+test('I-T71_⑧ identity가 답하지 않을 때 양식이 문서로 이동한 로그아웃은 쿠키를 지우고 홈으로 보내며 알린다(D25-8 lane2:29)', async () => {
+  const b = new Browser();
+  await login(b);
+  identity.mode.endFails = true;
+  const res = await app.dispatch(new Request(`${web.url}/logout`, { method: 'POST', headers: { origin: web.url, cookie: b.cookieHeader(web.url), 'sec-fetch-mode': 'navigate' } }));
+  assert.equal(res.status, 303);
+  assert.equal(res.headers.get('location'), '/?logout=incomplete');
+  assert.ok(res.headers.getSetCookie().some((c) => c.startsWith(`${AT}=;`)));
+  assert.deepEqual(failures().map((l) => [l.event, l.reason]), [['logout.failed', 'identity']]);
+  identity.mode.endFails = false;
+});
+
 // F-05-1(ADR-0363 결정 8, docs/frontend.md §5.14.4 5번): 소비자 웹 앱 서버의 로그아웃 응답은 Clear-Site-Data "cache" 하나다.
 // "cookies"(등록 도메인 전체 쿠키)·"storage"(월렛 입장 키)는 넣지 않는다. identity가 실패한 503에도 같다
 test('FE-T47 ① 로그아웃 응답의 Clear-Site-Data는 "cache" 하나이고 identity가 실패한 503에도 같다 [ASVS v5.0.0-14.3.1]', async () => {

@@ -29,7 +29,7 @@ import { useLocale } from '@/shared/i18n/jsx/host';
 import { useThemeMode } from '@/shared/lib/theme';
 import { lazyPart } from '@/shared/lib/lazy-part';
 import { nextTask } from '@/shared/lib/next-task';
-import { ToastProvider } from '@/shared/ui/toast';
+import { ToastProvider, useToast } from '@/shared/ui/toast';
 import { useShopCartCount } from './model/cart-count';
 import { useRecentSearches, useSuggestionSource } from './search-source';
 
@@ -201,8 +201,22 @@ export function AppShell({
       </WebShell>
       {/* 실제 월렛 워커 갱신 안내. 미리보기(updateAvailable)가 켜져 있으면 셸이 이미 그린다 */}
       {updateAvailable ? null : <WalletUpdateLoader />}
+      <LogoutIncomplete />
     </ToastProvider>
   );
+}
+
+/** 스크립트가 붙기 전에 눌러 서버가 세션을 끝내지 못한 로그아웃(`/?logout=incomplete`)을 알린다. 한 번 보이고 주소에서 지운다 */
+function LogoutIncomplete() {
+  const toast = useToast();
+  useEffect(() => {
+    const url = new URL(window.location.href);
+    if (url.searchParams.get('logout') !== 'incomplete') return;
+    url.searchParams.delete('logout');
+    window.history.replaceState(window.history.state, '', url);
+    toast('이 브라우저는 로그아웃했지만 서버에서는 마치지 못했습니다. 다시 로그인한 뒤 로그아웃해 주세요', 'ic-alert');
+  }, [toast]);
+  return null;
 }
 
 function UpcomingFromUrl({ onChange }: { onChange: (on: boolean) => void }) {
