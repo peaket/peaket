@@ -72,9 +72,16 @@ test('FE-T50 ㉙ 다른 탭이 로그아웃하면 받아 둔 값을 버리고 �
   const heard = [];
   otherTab.onmessage = (e) => heard.push(e.data);
 
+  // 부품의 상태에 든 앞 사람의 것(쓰던 요청)도 함께 사라져야 한다
+  await s.click(s.button('변경 요청'));
+  const [evidence] = s.all((n) => n.getAttribute('id') === 'sr-live-ref');
+  await s.change(evidence, '앞 사람의 근거 서류');
+  assert.ok(s.remembers('앞 사람의 근거 서류'));
+
   s.server.routes[SELLER] = ok(sellerOf('다른회사'));
   otherTab.postMessage('logout');
   await s.until(() => s.text().includes('다른회사'), '새 값');
+  assert.ok(!s.remembers('앞 사람의 근거 서류'), '앞 사람이 쓰던 글이 남았다');
   assert.ok(!s.text().includes('해오름컴퍼니'), '앞 사람의 회사가 남았다');
   assert.equal(s.server.count('GET', PROFILE_PATH), 2);
 

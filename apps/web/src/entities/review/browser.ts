@@ -85,8 +85,8 @@ const summariesWith = (client: QueryClient, reviewId: string | undefined): Query
 
 /** 내 후기를 썼다. created는 서버의 답이고, eventIds는 같은 공연의 회차들이다(다른 공연의 요약은 건드리지 않는다) */
 export async function reviewCreated(client: QueryClient, created: Review, eventIds: readonly string[]): Promise<void> {
-  const paths = eventIds.map((id) => getGetEventReviewSummaryQueryKey(id)[0]);
-  const ofProduction = summaries(client).filter(({ queryKey: [path] }) => paths.includes(path as string));
+  const paths: unknown[] = eventIds.map((id) => getGetEventReviewSummaryQueryKey(id)[0]);
+  const ofProduction = summaries(client).filter(({ queryKey: [path] }) => paths.includes(path));
   if (created.status !== 'HIDDEN') await patchRecent(client, ofProduction, (recent) => [inSummary(created), ...recent.filter((r) => r.reviewId !== created.reviewId)].slice(0, RECENT_MAX));
   await invalidateLists(client);
 }
