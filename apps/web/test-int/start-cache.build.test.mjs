@@ -3,6 +3,7 @@
 // 산출물이 없으면 건너뛰지 않고 실패한다(빈 결과 막기).
 // 파일 이름 꼴(계획 §14 W7L2-W1, docs/devops.md §3.1): *.build.test.mjs는 운영 빌드만 써 ci-web reflow 잡이 빌드 뒤 돈다(start-cache.int.test.mjs에서 나눔).
 // 실행: apps/web에서 node --test test-int/start-cache.build.test.mjs
+// test:build는 파일을 하나씩 돌린다: 두 시험 파일이 같은 standalone 폴더에 자산을 복사해, 함께 돌면 Windows에서 파일을 서로 막는다(EPIPE)
 import assert from 'node:assert/strict';
 import { spawn } from 'node:child_process';
 import { randomBytes } from 'node:crypto';
