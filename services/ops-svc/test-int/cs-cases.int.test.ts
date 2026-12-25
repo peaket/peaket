@@ -155,6 +155,16 @@ describe('실제 DB 위 건 받기 [R-T48 ①②]', () => {
     expect((await q<{ n: string }>('select count(*)::text as n from cs_case_request where case_id = $1', [a.caseId]))[0]!.n).toBe('2');
   });
 
+  test('R-T38 ④ 같은 취소의 환급 실패와 공제 차액은 어느 차례로 와도 열린 건이 둘이고, 같은 eventKey는 늘지 않는다(0117)', async () => {
+    for (const order of [['REFUND', 'DEDUCTION_GAP'], ['DEDUCTION_GAP', 'REFUND']]) {
+      const first = caseRequest('REFUND_FAILED', { category: order[0]! });
+      const second = { ...caseRequest('REFUND_FAILED', { category: order[1]! }), sourceId: first.sourceId };
+      for (const body of [first, second, first, second]) expect(await intake(body)).toMatchObject({ accepted: true });
+      const rows = await q<{ category: string }>("select category from cs_case where kind = 'REFUND_FAILED' and target_ref = $1 and status <> 'RESOLVED' order by category", [first.sourceId]);
+      expect(rows.map((r) => r.category)).toEqual(['DEDUCTION_GAP', 'REFUND']);
+    }
+  });
+
   test('R-T48 ③ 받지 않는 종류는 cs_case·cs_case_request 행이 0이다', async () => {
     // RETURN_DELAYED는 CS_CASE_KINDS에 있지만 아직 받지 않는 종류(ACCEPTED_KINDS 밖)다
     const body = caseRequest('RETURN_DELAYED');

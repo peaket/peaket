@@ -140,11 +140,13 @@ export interface CommandRolePolicy {
 }
 
 const ALL_ROLES = ['operator', 'commander'] as const;
+/** 거둔 명령: 아무도 요청하거나 승인하지 못한다 */
+const NO_ROLES: readonly never[] = [];
 const COMMANDER_ONLY = ['commander'] as const;
 
 /**
  * 명령 유형별 역할(B3-H01, docs/features/control-tower.md §3·§4, POL-021·POL-038).
- * 킬스위치·자동화 정지·봇 강도와 일괄 환불 멈춤·재개(docs/features/transfer-refund.md §5)는 commander만 요청·승인·재시도한다. 판매 중지·재개는 operator 이상이 요청하고
+ * 킬스위치·자동화 정지·봇 강도는 commander만 요청·승인·재시도한다. 판매 중지·재개는 operator 이상이 요청하고
  * 요청자가 아닌 commander가 승인한다(POL-038 ⑩, ADR-0123 결정 2).
  * Degraded Mode(명령 6)는 commander가 요청하고 요청자 아닌 operator 이상이 승인한다(control-tower §3 6행, ADR-0349 결정 6.
  * 명령 5의 같은 어긋남은 BAT-365). 회차 취소(EVENT_CANCEL)는 2인 승인을 유지하되 문서처럼 operator 이상이 승인한다.
@@ -163,8 +165,9 @@ const COMMAND_ROLE_POLICY: Readonly<Record<CommandType, CommandRolePolicy>> = {
   AUTOMATION_STOP: { requesterRoles: COMMANDER_ONLY, approverRoles: COMMANDER_ONLY },
   PG_ASSIGN: { requesterRoles: ALL_ROLES, approverRoles: ALL_ROLES },
   EVENT_CANCEL: { requesterRoles: ALL_ROLES, approverRoles: ALL_ROLES },
-  EVENT_REFUND_PAUSE: { requesterRoles: COMMANDER_ONLY, approverRoles: COMMANDER_ONLY },
-  EVENT_REFUND_RESUME: { requesterRoles: COMMANDER_ONLY, approverRoles: COMMANDER_ONLY },
+  // 더 받지 않는다. 멈춤·재개는 회차 취소 화면의 전용 경로 하나뿐이다(소유자 결정 D25-8 라2). 이름은 옛 기록을 읽으려고 남긴다
+  EVENT_REFUND_PAUSE: { requesterRoles: NO_ROLES, approverRoles: NO_ROLES },
+  EVENT_REFUND_RESUME: { requesterRoles: NO_ROLES, approverRoles: NO_ROLES },
   SCALE_CHANGE: { requesterRoles: ALL_ROLES, approverRoles: ALL_ROLES },
   SALE_STOP: { requesterRoles: ALL_ROLES, approverRoles: COMMANDER_ONLY },
   SALE_RESUME: { requesterRoles: ALL_ROLES, approverRoles: COMMANDER_ONLY },

@@ -688,7 +688,7 @@ export class AppModule {
               cancellations,
               {
                 suspension: new DrizzleSaleSuspensionLookup(o.database),
-                cases: new CsCaseEventCancellationCases(cases.receive),
+                cases: new CsCaseEventCancellationCases(cases.receive, { store: cases.store, cases: cases.system }),
                 // 파트너 경로는 파트너 풀과 세션 테넌트로만 접속한다(행 보안, authz-matrix §5.3 'ops-svc 구현')
                 partnerStore: new DrizzlePartnerEventCancellationStore(o.partnerDatabase ?? o.database),
               },
@@ -799,7 +799,7 @@ export class AppModule {
         ...reportsAndDecisionsModules(o, new MemoryDecisionStore(chain)),
         DemandForecastModule.register({ storage: 'memory', ...(o.demandForecast ?? {}) }),
         AccessReviewModule.register({ evidence: o.accessReview?.evidence ?? new MemoryAccessReviewStore() }),
-        EventCancellationsModule.register(eventCancellationDeps(o, cancellations, { suspension: new MemorySaleSuspensionLookup(store), cases: new CsCaseEventCancellationCases(cases.receive) }, chain)),
+        EventCancellationsModule.register(eventCancellationDeps(o, cancellations, { suspension: new MemorySaleSuspensionLookup(store), cases: new CsCaseEventCancellationCases(cases.receive, { store: cases.store, cases: cases.system }) }, chain)),
         ComplianceModule.register({
           storage: 'memory',
           ...(o.compliance?.store ? { store: o.compliance.store } : {}),

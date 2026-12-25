@@ -216,7 +216,10 @@ export interface DecisionNoticeStore {
 
 /** CS 처리함 JUDGEMENT_PENDING(대상 요청 ID). 같은 대상은 한 건 */
 export interface EventCancellationCases {
-  judgementPending(requestId: string, nowMs: number): Promise<void>;
+  /** 판정을 기다리는 건을 연다. round는 다시 판정할 때 그 요청의 판이다(같은 요청의 앞 건은 이미 닫혔다) */
+  judgementPending(requestId: string, nowMs: number, round?: number): Promise<void>;
+  /** 판정이나 반려로 기다림이 끝난 건을 해결로 닫는다. 열린 건이 없으면 아무 일도 하지 않는다 */
+  judgementDone?(requestId: string, resultNote: string, nowMs: number): Promise<void>;
 }
 
 // ---- BAT-420 몫 D(OPEN[45] 결정, 빈 뼈대): 회차 취소 요청 중 보류 취소의 환급 미룸(purchase-svc SetEventRefundHold) ----

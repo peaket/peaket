@@ -207,6 +207,15 @@ export interface CsCaseOpenInput {
 }
 
 /** 새 건 값(메모리·DB 저장소가 같은 기본값을 쓴다) */
+/** 회차 취소 확정 때 이미 공제하고 나간 취소의 차액(REFUND_FAILED의 분류) */
+export const DEDUCTION_GAP_CATEGORY = 'DEDUCTION_GAP';
+
+/**
+ * 같은 대상의 열린 건이 있어도 따로 여는 건인가. 조정 제안은 결제마다, 공제 차액은 같은 취소의 환급 실패와 할 일이 달라 나눈다(소유자 결정 D25-8 라6).
+ * 두 번 열리는 것은 eventKey가 막는다
+ */
+export const opensOwnCase = (i: Pick<CsCaseOpenInput, 'kind' | 'category'>): boolean => i.kind === 'SETTLEMENT_ADJUSTMENT_SUGGESTED' || (i.kind === 'REFUND_FAILED' && i.category === DEDUCTION_GAP_CATEGORY);
+
 export function newCsCase(i: CsCaseOpenInput): CsCase {
   return {
     caseId: i.caseId,

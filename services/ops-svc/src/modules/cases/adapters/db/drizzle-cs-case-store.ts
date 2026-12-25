@@ -11,6 +11,7 @@ import { DATABASE, IdempotencyStore, systemClock, type Database, type DbTransact
 import { sql, type SQL } from 'drizzle-orm';
 import { appendAuditIn, type AuditRecord } from '../../../audit/index.js';
 import { HANDOVER_KEY_PATTERN, flaggedCaseIdOfKey, handoverEventKey, type AbuseHandoverStore, type HandoverWrite } from '../../domain/abuse-handover.js';
+import { opensOwnCase } from '../../domain/cs-case.js';
 import type { CsCase, CsCaseKind, CsCaseListQuery, CsCaseOpenInput, CsCaseReceiveResult, CsCaseStatus, CsCaseStore } from '../../domain/cs-case.js';
 import {
   APPEAL_ACCOUNT_MISSING,
@@ -158,7 +159,7 @@ export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHand
   async #insertOpen(ex: Executor, input: CsCaseOpenInput): Promise<{ case: CsCase; created: boolean }> {
     // SETTLEMENT_ADJUSTMENT_SUGGESTED는 같은 정산서라도 결제(사건 키)마다 다른 건이다(F-07-8 J-T23 ③).
     // eventKey 중복은 receive가 먼저 거르므로, 이 종류는 (종류, 대상) 열린 건 유일 인덱스를 쓰지 않고 새로 넣는다.
-    if (input.kind === 'SETTLEMENT_ADJUSTMENT_SUGGESTED') {
+    if (opensOwnCase(input)) {
       const inserted = (
         await ex.execute(sql`
           insert into cs_case (id, kind, target_ref, status, category, progress_due_at, result_due_at, created_at, updated_at, detail, assignee)
@@ -173,11 +174,11 @@ export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHand
         insert into cs_case (id, kind, target_ref, status, category, progress_due_at, result_due_at, created_at, updated_at, detail, assignee)
         values (${input.caseId}::uuid, ${input.kind}, ${input.targetRef}, 'OPEN', ${input.category ?? ''}, ${ts(input.progressDueAtMs)}, ${ts(input.resultDueAtMs)},
                 ${new Date(input.nowMs)}::timestamptz, ${new Date(input.nowMs)}::timestamptz, ${input.detail ?? null}, ${input.assignee ?? null}::uuid)
-        on conflict (kind, target_ref) where status <> 'RESOLVED' and kind <> 'SETTLEMENT_ADJUSTMENT_SUGGESTED' do nothing
+        on conflict (kind, target_ref) where status <> 'RESOLVED' and kind <> 'SETTLEMENT_ADJUSTMENT_SUGGESTED' and category <> 'DEDUCTION_GAP' do nothing
         returning ${COLUMNS}`)
     ).rows as unknown as Row[];
     if (inserted[0]) return { case: toCase(inserted[0]), created: true };
-    const rows = (await ex.execute(sql`select ${COLUMNS} from cs_case where kind = ${input.kind} and target_ref = ${input.targetRef} and status <> 'RESOLVED' order by created_at limit 1`)).rows as unknown as Row[];
+    const rows = (await ex.execute(sql`select ${COLUMNS} from cs_case where kind = ${input.kind} and target_ref = ${input.targetRef} and status <> 'RESOLVED' and category <> 'DEDUCTION_GAP' order by created_at limit 1`)).rows as unknown as Row[];
     return { case: toCase(rows[0]!), created: false };
   }
 

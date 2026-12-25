@@ -528,6 +528,15 @@ describe('0013·0014 마이그레이션 실제 PostgreSQL 18 [BAT-420 GAT-110 P3
     });
   });
 
+  test('R-T37 ② 판정자와 확정자가 같은 줄은 DB도 거절하고, 다르거나 한쪽이 비면 받는다(0115·0116) [ASVS v5.0.0-2.3.5]', async () => {
+    const write = (judged: string | null, approved: string | null) => insert(base({ judged_by: judged, approved_by: approved }));
+    const [a, b] = [randomUUID(), randomUUID()];
+    for (const [judged, approved] of [[a, b], [a, null], [null, a], [null, null]] as const) await write(judged, approved);
+    await expect(write(a, a)).rejects.toThrow(/event_cancellation_two_people_check/);
+    const valid = await admin.query("select convalidated from pg_constraint where conname = 'event_cancellation_two_people_check'");
+    expect(valid.rows).toEqual([{ convalidated: true }]);
+  });
+
   test('GAT-110 P3 0014 멱등 기록 표는 (계정, 작업, 키) 중복과 목록 밖 작업을 거절한다', async () => {
     const put = (operation: string, key: string, account = 'acct-1') =>
       admin.query('insert into idempotency_record (account_ref, operation, idempotency_key, request_hash, result_ref, created_at) values ($1, $2, $3, $4, null, $5)', [account, operation, key, Buffer.alloc(32, 1), new Date(NOW)]);

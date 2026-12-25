@@ -1,21 +1,19 @@
 // 승인된 운영 명령을 실제 대상에 보내는 어댑터(BAT-465 GAT-300·R-584, BAT-425 GAT-130).
 // EVENT_CANCEL은 purchase-svc 회차 취소 일괄 환불을 gRPC(refund.proto)로 시작하고, gRPC 주소가 없으면 내부 HTTP 호환 경로로 물러난다.
-// EVENT_REFUND_PAUSE·EVENT_REFUND_RESUME은 같은 gRPC로 멈추고 다시 시작한다(수동 재개 경로).
+// 일괄 환불의 멈춤·재개는 명령으로 받지 않는다(회차 취소 전용 경로, 소유자 결정 D25-8 라2).
 // SCALE_CHANGE는 core-svc 관제 API(규모 올리기)를 부른다.
 // SALE_STOP·SALE_RESUME은 purchase-svc(원본 sale_control·좌석 사본)와 queue-svc(대기열 사본)를 차례로 부르고,
 // 제어 gRPC 주소가 있으면 ControlReceiver.ApplyControl(판 번호 ack)이 정본이다(ADR-0102·0123).
 import { requestContext, type ExternalHttpClient } from '@peaket/platform';
 import type { Command, CommandExecutionActor, CommandExecutionResult } from '../modules/commands/domain/command.js';
 import type { CommandExecutor, ControlDeliverer } from '../modules/commands/domain/ports.js';
-import type { EventRefundStarter, RefundFault, RefundKind, RefundPg } from './grpc-event-refunds.js';
+import type { EventRefundStarter, RefundFault, RefundKind } from './grpc-event-refunds.js';
 import type { ControlSender } from './grpc-control-sender.js';
 
 /** 환불 사유 코드(refund.proto Fault). 셋 밖의 값은 명령 값이 틀린 것으로 본다 */
 const FAULTS = new Set(['ORGANIZER', 'FORCE_MAJEURE', 'CONTENT_CHANGE']);
 /** 규모 변경 값(core-svc 관제 API Scale). 둘 밖의 값은 명령 값이 틀린 것으로 본다 */
 const SCALES = new Set(['LARGE', 'MEDIUM']);
-/** 결제사 이름(정본 PgName). 모르는 값은 빼고 보낸다 */
-const PGS = new Set(['TOSS', 'PORTONE', 'SIMULATOR']);
 /** 판매 중지 사유 코드(ADR-0123 결정 2) */
 const SUSPENSION_REASON_CODES = new Set(['SELLER_IDENTITY', 'LEGAL_REQUEST', 'FRAUD_SUSPECTED', 'OTHER']);
 
@@ -51,8 +49,6 @@ export class HttpCommandExecutor implements CommandExecutor {
 
   async execute(command: Command, actor: CommandExecutionActor): Promise<CommandExecutionResult> {
     if (command.type === 'EVENT_CANCEL') return this.#eventCancel(command, actor);
-    if (command.type === 'EVENT_REFUND_PAUSE') return this.#eventRefundPause(command);
-    if (command.type === 'EVENT_REFUND_RESUME') return this.#eventRefundResume(command);
     if (command.type === 'SCALE_CHANGE') return this.#scaleChange(command, actor);
     if (command.type === 'SALE_STOP' || command.type === 'SALE_RESUME') return this.#saleSuspension(command);
     return { status: 'FAILED', error: 'target-not-wired' };
@@ -106,32 +102,6 @@ export class HttpCommandExecutor implements CommandExecutor {
     });
     if (!res.ok) return { status: 'FAILED', error: `purchase-svc event refund ${res.status}` };
     return { status: 'SUCCEEDED', detail: { target: 'purchase-svc', transport: 'http', status: res.status } };
-  }
-
-  async #eventRefundPause(command: Command): Promise<CommandExecutionResult> {
-    if (!this.o.refunds) return { status: 'FAILED', error: 'target-not-wired' };
-    const requestId = command.params.requestId;
-    if (typeof requestId !== 'string' || requestId === '') return { status: 'FAILED', error: 'invalid-event-refund-params' };
-    const pg = typeof command.params.pg === 'string' && PGS.has(command.params.pg) ? (command.params.pg as RefundPg) : undefined;
-    try {
-      const r = await this.o.refunds.pause({ requestId, ...(pg ? { pg } : {}), reason: command.reason });
-      return { status: 'SUCCEEDED', detail: { target: 'purchase-svc', transport: 'grpc', jobId: r.jobId, state: r.state } };
-    } catch (err) {
-      return { status: 'FAILED', error: `purchase-svc event refund pause grpc ${grpcCodeOf(err)}` };
-    }
-  }
-
-  async #eventRefundResume(command: Command): Promise<CommandExecutionResult> {
-    if (!this.o.refunds) return { status: 'FAILED', error: 'target-not-wired' };
-    const requestId = command.params.requestId;
-    if (typeof requestId !== 'string' || requestId === '') return { status: 'FAILED', error: 'invalid-event-refund-params' };
-    const pg = typeof command.params.pg === 'string' && PGS.has(command.params.pg) ? (command.params.pg as RefundPg) : undefined;
-    try {
-      const r = await this.o.refunds.resume({ requestId, ...(pg ? { pg } : {}), reason: command.reason });
-      return { status: 'SUCCEEDED', detail: { target: 'purchase-svc', transport: 'grpc', jobId: r.jobId, state: r.state } };
-    } catch (err) {
-      return { status: 'FAILED', error: `purchase-svc event refund resume grpc ${grpcCodeOf(err)}` };
-    }
   }
 
   async #scaleChange(command: Command, actor: CommandExecutionActor): Promise<CommandExecutionResult> {

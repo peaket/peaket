@@ -364,6 +364,7 @@ export class EventCancellations {
     };
     const judgedAudit = audit('EVENT_CANCELLATION_JUDGED', judged.requestId, { ...eventBase(judged), status: judged.status, fault: judged.fault, reason: judged.judgementReason, fanNoticeReason: judged.fanNoticeReason }, nowMs);
     if (!(await this.store.save(judged, judgedAudit))) throw conflict();
+    await this.#judgementCase('done', judged, '판정했습니다', nowMs);
     if (!this.extra.reader) throw refundUnavailable();
     const dryRun = await this.extra.reader.preview({ eventId: judged.eventId, requestId: judged.requestId, fault: input.fault }).catch(() => {
       throw new EventCancellationProblem('event-refund-unavailable', 503, '미리보기를 계산하지 못했습니다(판정은 저장됨)');
@@ -533,7 +534,20 @@ export class EventCancellations {
     }
     if (!(await this.store.save(next, audit('EVENT_CANCELLATION_REJECTED', next.requestId, { ...eventBase(next), status: next.status, reason }, nowMs)))) throw conflict();
     if (next.status === 'REJECTED' && next.kind === 'CANCEL') await this.#releaseHold(next);
+    // 판정 전 반려는 기다림이 끝났고, 판정 뒤 반려는 다시 판정을 기다린다
+    if (next.status === 'REJECTED') await this.#judgementCase('done', next, '반려했습니다', nowMs);
+    else await this.#judgementCase('again', next, '', nowMs);
     return eventCancellationDetailView(next);
+  }
+
+  /** CS '판정 대기' 건을 판정 상태에 맞춘다. 실패해도 판정은 이미 저장됐으므로 경고만 남긴다 */
+  async #judgementCase(step: 'done' | 'again', r: EventCancellationRecord, resultNote: string, nowMs: number): Promise<void> {
+    try {
+      if (step === 'done') await this.extra.cases?.judgementDone?.(r.requestId, resultNote, nowMs);
+      else await this.extra.cases?.judgementPending(r.requestId, nowMs, r.version);
+    } catch (err) {
+      this.extra.log?.warn({ requestId: r.requestId, err: err instanceof Error ? err.name : 'unknown' }, 'event-cancellation-judgement-case-failed');
+    }
   }
 
   async pause(requestId: string, actor: OpsActor, input: { pg?: EventCancellationPg; reason: string }): Promise<EventCancellationView> {

@@ -29,7 +29,9 @@ const OTHER = '0193a000-0000-7000-8000-000000000003';
  * 요청이 commander인 유형(control-tower §3: 킬스위치·자동화 정지·봇 강도·Degraded Mode, transfer-refund §5: 일괄 환불 멈춤·재개).
  * 판매 중지·재개는 operator 이상이 요청하고 요청자가 아닌 commander가 승인한다(POL-038 ⑩, ADR-0123 결정 2).
  */
-const COMMANDER_ONLY: readonly CommandType[] = ['AUTOMATION_STOP', 'BOT_LEVEL', 'DEGRADED_MODE', 'EVENT_REFUND_PAUSE', 'EVENT_REFUND_RESUME', 'KILL_SWITCH'];
+const COMMANDER_ONLY: readonly CommandType[] = ['AUTOMATION_STOP', 'BOT_LEVEL', 'DEGRADED_MODE', 'KILL_SWITCH'];
+/** 거둔 명령(소유자 결정 D25-8 라2): 아무도 요청하거나 승인하지 못한다 */
+const RETIRED: readonly CommandType[] = ['EVENT_REFUND_PAUSE', 'EVENT_REFUND_RESUME'];
 /** 판매 중지·재개: 요청은 operator 이상, 승인은 commander만 */
 const SALE_TYPES: readonly CommandType[] = ['SALE_STOP', 'SALE_RESUME'];
 
@@ -58,6 +60,10 @@ describe('B3-H01 명령 유형별 역할', () => {
   test('정책 표가 모든 명령 유형을 덮고 commander 전용 유형은 요청이 commander이며, 판매 중지·재개는 operator 이상 요청·commander 승인이고, 승인은 명령 6만 요청자 아닌 operator 이상이다', () => {
     for (const type of COMMAND_TYPES) {
       const policy = commandModule.rolePolicyOf(type);
+      if (RETIRED.includes(type)) {
+        expect(policy, type).toEqual({ requesterRoles: [], approverRoles: [] });
+        continue;
+      }
       expect(policy.requesterRoles.length).toBeGreaterThan(0);
       expect(policy.approverRoles.length).toBeGreaterThan(0);
       // 명령 6(Degraded Mode·결제 감내 모드)은 정본이 'commander 요청 + 요청자 아닌 operator 이상 1인 승인'이다
@@ -84,6 +90,8 @@ describe('B3-H01 명령 유형별 역할', () => {
     for (const type of COMMANDER_ONLY) {
       await expect(f.create.execute(input(type, { requestedRole: 'operator' }))).rejects.toMatchObject({ status: 403, slug: 'command-role-forbidden' });
     }
+    // 거둔 명령은 commander도 요청하지 못한다
+    for (const type of RETIRED) await expect(f.create.execute(input(type)), type).rejects.toMatchObject({ status: 403, slug: 'command-role-forbidden' });
     // viewer는 어떤 명령도 요청할 수 없다.
     await expect(f.create.execute(input('LOG_LEVEL', { requestedRole: 'viewer' }))).rejects.toMatchObject({ status: 403, slug: 'command-role-forbidden' });
     expect(f.audit.entries).toHaveLength(0);

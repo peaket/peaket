@@ -30,6 +30,8 @@ export class HttpRefundAccountNotice implements RefundAccountNotice {
         kind: 'REFUND_ACCOUNT_PENDING',
         sourceId: q.cancellationId,
         category: 'REFUND',
+        // 결제사에 진행 중인 취소가 남아 있을 수 있다. 확인하지 않고 손으로 돌려주면 두 번 환급된다(소유자 결정 D25-8 라6)
+        detail: '결제사에서 진행 중인 취소가 있을 수 있습니다. 결제 도구로 결제사 상태를 확인하기 전에는 손으로 환급하지 마세요.',
         createdAt: new Date(q.nowMs).toISOString(),
       }),
       timeoutCapMs: TIMEOUT_MS,
