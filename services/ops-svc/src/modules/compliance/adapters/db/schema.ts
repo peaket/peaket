@@ -90,6 +90,10 @@ export const dataRequest = pgTable(
     submissionSha256: bytea('submission_sha256'),
     submittedAt: at('submitted_at'),
     retainUntil: at('retain_until'),
+    /** 삭제 보류 근거 건 ID. 있으면 이 요청의 파일과 대상자 값을 지우지 않는다 */
+    deleteHoldRef: uuid('delete_hold_ref'),
+    /** 보존 끝으로 대상자 값을 지운 때. 그때 subjects는 빈 목록이다 */
+    subjectsErasedAt: at('subjects_erased_at'),
     version: integer('version').notNull().default(1),
     createdAt: at('created_at').notNull(),
     updatedAt: at('updated_at').notNull(),
@@ -102,7 +106,7 @@ export const dataRequest = pgTable(
     check('data_request_legal_basis_check', sql`char_length(${t.legalBasis}) between 1 and 500`),
     check('data_request_purpose_check', sql`char_length(${t.purpose}) between 1 and 2000`),
     check('data_request_note_check', sql`char_length(${t.note}) <= 2000`),
-    check('data_request_subjects_check', sql`jsonb_typeof(${t.subjects}) = 'array' and jsonb_array_length(${t.subjects}) between 1 and 100`),
+    check('data_request_subjects_check', sql`jsonb_typeof(${t.subjects}) = 'array' and case when ${t.subjectsErasedAt} is null then jsonb_array_length(${t.subjects}) between 1 and 100 else jsonb_array_length(${t.subjects}) = 0 end`),
     check('data_request_data_items_check', sql`jsonb_typeof(${t.dataItems}) = 'array' and jsonb_array_length(${t.dataItems}) between 1 and 5`),
     check('data_request_version_check', sql`${t.version} > 0`),
     check('data_request_emergency_check', sql`${t.emergency} is null or (${t.kind} = 'CDR' and ${t.emergency} ->> 'basis' in ('LIFE_THREAT', 'OTHER'))`),

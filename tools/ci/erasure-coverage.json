@@ -90,7 +90,7 @@
     "ops-svc": {
       "admin_data_access": "none: 지운 행의 해시를 감사 체인과 admin_data_access_purge에 따로 남긴다(ops 0056)",
       "provision_ledger": "target: provision-ledger",
-      "compliance_document": "target: submission-file",
+      "compliance_document": "target: submission-file, agency-original",
       "ops_alert_record": "none: 경보 이력이라 개인정보가 없다",
       "bot_review_session_claim": "none: 판정하는 동안만 있는 잠금 줄이다",
       "ops_presence": "none: 접속 중 표시다. 되살아나도 곧 만료된다",

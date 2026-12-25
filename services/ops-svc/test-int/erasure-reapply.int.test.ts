@@ -26,7 +26,7 @@ import { DrizzleOrderBuyerRetention, orderBuyerRetentionTasks } from '../../purc
 import { migrateTicket } from '../../ticket-svc/scripts/migrate.mjs';
 import { DrizzleTransferStore } from '../../ticket-svc/src/modules/ticket/adapters/db/drizzle-transfer-store.js';
 import { migrateOps } from '../scripts/migrate.mjs';
-import { ProvisionLedgerPurger, SubmissionFilePurger, MemoryComplianceDocumentBlobs } from '../src/modules/compliance/index.js';
+import { AGENCY_ORIGINALS, MemoryComplianceDocumentBlobs, ProvisionLedgerPurger, RequestFilePurger, RequestSubjectPurger, SUBMISSION_FILES } from '../src/modules/compliance/index.js';
 import { FraudRetention, fraudRetentionTasks } from '../src/modules/investigations/index.js';
 import { DataErasedEventsHandler } from '../src/consumers/data-erased-events.js';
 import { DirObjectFolder, DrizzleErasureRecordStore, ERASURE_REFS_KEEP_MS, ErasureCopies, ErasureReapply, erasureRefsPurgeTask, ErasureRefused } from '../src/modules/erasure/index.js';
@@ -163,8 +163,8 @@ beforeAll(async () => {
   // 기관에 낸 제출 파일: 기한이 지난 것, 지났지만 보류한 것, 남은 것
   for (const [days, hold] of [[1, null], [1, randomUUID()], [-1, null]] as const) {
     const requestId = randomUUID();
-    await seedRow(live['ops-svc'], 'data_request', { id: requestId, kind: 'SUBSCRIBER', subjects: '[{"kind":"ACCOUNT_ID","value":"a"}]', data_items: '["BOOKINGS"]', retain_until: ago(days) });
-    await seedRow(live['ops-svc'], 'compliance_document', { owner_kind: 'DATA_REQUEST', owner_id: requestId, kind: 'SUBMISSION_FILE', delete_hold_ref: hold });
+    await seedRow(live['ops-svc'], 'data_request', { id: requestId, kind: 'SUBSCRIBER', subjects: '[{"kind":"ACCOUNT_ID","value":"a"}]', data_items: '["BOOKINGS"]', retain_until: ago(days), status: 'SUBMITTED' });
+    for (const kind of ['SUBMISSION_FILE', 'OFFICIAL_LETTER']) await seedRow(live['ops-svc'], 'compliance_document', { owner_kind: 'DATA_REQUEST', owner_id: requestId, kind, delete_hold_ref: hold });
   }
 
   // 부정 예매: 닫힌 지 3년 지난 사건과 이력, 사건 없는 회차의 고정 기록, 끝난 지 3년 지난 제한. 하나씩은 남는다
@@ -212,7 +212,8 @@ beforeAll(async () => {
   const transfers = new DrizzleTransferStore({ database: live['ticket-svc'], clock });
   await transfers.purgeWithdrawalRuns(NOW - 30 * DAY);
   await transfers.purgeSent(NOW - 7 * DAY);
-  await new SubmissionFilePurger(live['ops-svc'], new MemoryComplianceDocumentBlobs(), { clock }).run({ nowMs: NOW, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
+  for (const files of [SUBMISSION_FILES, AGENCY_ORIGINALS]) await new RequestFilePurger(live['ops-svc'], new MemoryComplianceDocumentBlobs(), files, { clock }).run({ nowMs: NOW, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
+  await new RequestSubjectPurger(live['ops-svc'], { clock }).run({ nowMs: NOW, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
   await new ProvisionLedgerPurger(live['ops-svc'], { clock }).run({ nowMs: NOW, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
   for (const t of fraudRetentionTasks(live['ops-svc'], clock)) await t.run();
   await new FraudRetention(live['ops-svc'], clock).purgeEvents([ENDED_EVENT]);

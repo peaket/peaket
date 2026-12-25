@@ -270,6 +270,10 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
     },
     // 기관에 낸 제출 파일(ops 0107). 파일 바이트는 저장소에서 지웠고 DB를 되살려도 돌아오지 않는다. 되살아난 것은 메타데이터 행뿐이다
     'submission-file': { refKind: 'ROW', steps: [byId('compliance_document')] },
+    // 기관이 보낸 요청서·허가서 원본(ops 0109). 지운 것과 되살아나는 것은 제출 파일과 같다
+    'agency-original': { refKind: 'ROW', steps: [byId('compliance_document')] },
+    // 자료 요청에 적힌 대상자 값(ops 0109). 요청 행은 남는다
+    'request-subject': { refKind: 'ROW', steps: [clear('data_request', "subjects = '[]'::jsonb, subjects_erased_at = $2::timestamptz", 'id = any($1::uuid[]) and subjects_erased_at is null')] },
   },
 };
 

@@ -63,7 +63,7 @@ export function DataRequestPanel({
           <dl className="kv t-sm">
             <dt>법적 근거</dt><dd>{text(request.legalBasis) || '—'}</dd>
             <dt>요청 목적</dt><dd>{text(request.purpose) || '—'}</dd>
-            <dt>대상자</dt><dd>{arr(request.subjects).map((s) => `${text(obj(s).kind)}:${text(obj(s).value)}`).join(', ') || '—'}</dd>
+            <dt>대상자</dt><dd>{arr(request.subjects).map((s) => `${text(obj(s).kind)}:${text(obj(s).value)}`).join(', ') || '보관 기한이 지나 지웠습니다'}</dd>
             <dt>요청 범위</dt><dd>{arr(request.dataItems).map((i) => DATA_ITEM_LABELS[String(i)] ?? String(i)).join(', ') || '—'}</dd>
             <dt>대상 기간</dt><dd>{text(request.periodFrom) || '—'} ~ {text(request.periodTo) || '—'}</dd>
             <dt>보존 끝</dt><dd>{text(request.retainUntil) || '—'}</dd>

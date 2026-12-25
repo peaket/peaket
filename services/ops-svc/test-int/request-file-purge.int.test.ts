@@ -8,7 +8,7 @@ import { anyRef, erasureFunctionAttempts, erasureFunctionRow, EXPECTED_ERASURE_A
 import { seedRow } from '../../../packages/platform/test-int/seed-row.js';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { DrizzleAuditChain } from '../src/modules/audit/index.js';
-import { MemoryComplianceDocumentBlobs, retainUntilOf, SUBMISSION_FILE_PURGE_RECORD_TYPE, SubmissionFilePurger } from '../src/modules/compliance/index.js';
+import { MemoryComplianceDocumentBlobs, retainUntilOf, AGENCY_ORIGINAL_PURGE_RECORD_TYPE, AGENCY_ORIGINALS, REQUEST_SUBJECT_PURGE_RECORD_TYPE, RequestFilePurger, RequestSubjectPurger, SUBMISSION_FILE_PURGE_RECORD_TYPE, SUBMISSION_FILES } from '../src/modules/compliance/index.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
 const SUBMITTED = Date.parse('2026-12-25T01:00:00.000Z');
@@ -47,24 +47,103 @@ beforeEach(async () => {
 
 type Kind = 'CDR' | 'SUBSCRIBER' | 'REPORT';
 /** 요청 하나와 그 파일. 제출했으면 대장도 있다 */
-async function file(kind: Kind, o: { submitted?: boolean; ledgerHold?: string; fileHold?: string; fileKind?: string } = {}): Promise<{ id: string; requestId: string; key: string }> {
+async function file(kind: Kind, o: { submitted?: boolean; ledgerHold?: string; fileHold?: string; fileKind?: string; status?: string; requestHold?: string } = {}): Promise<{ id: string; requestId: string; key: string }> {
   const requestId = randomUUID();
   const id = randomUUID();
   const key = `compliance/data-requests/${requestId}/${id}`;
   const retain = retainUntilOf(kind, SUBMITTED);
   const retainAt = retain === undefined ? null : new Date(retain);
-  await seedRow(superDb, 'data_request', { id: requestId, kind, requester: 'POLICE', subjects: '[{"kind":"PHONE","value":"+821012345678"}]', data_items: '["BOOKINGS"]', retain_until: retainAt, version: 1 });
+  await seedRow(superDb, 'data_request', { id: requestId, kind, requester: 'POLICE', subjects: '[{"kind":"PHONE","value":"+821012345678"}]', data_items: '["BOOKINGS"]', retain_until: retainAt, version: 1, status: o.status ?? 'SUBMITTED', delete_hold_ref: o.requestHold ?? null });
   await seedRow(superDb, 'compliance_document', { id, owner_kind: 'DATA_REQUEST', owner_id: requestId, kind: o.fileKind ?? 'SUBMISSION_FILE', media_type: 'text/csv', size_bytes: 3, original_name: NAME, object_key: key, delete_hold_ref: o.fileHold ?? null });
   if (o.submitted !== false) await seedRow(superDb, 'provision_ledger', { request_id: requestId, submitted_at: new Date(SUBMITTED), file_sha256: Buffer.alloc(32, 7), retain_until: retainAt, delete_hold_ref: o.ledgerHold ?? null });
   await blobs.put(key, Buffer.from('a,b'));
   return { id, requestId, key };
 }
 const left = async () => (await admin.query('select id::text as id from compliance_document')).rows.map((r: { id: string }) => r.id).sort();
-const purger = (files: { dispose(key: string): Promise<void> } = blobs, o: ConstructorParameters<typeof SubmissionFilePurger>[2] = {}) => new SubmissionFilePurger(purgeDb, files, { setRole: true, ...o });
+const purger = (files: { dispose(key: string): Promise<void> } = blobs, o: ConstructorParameters<typeof RequestFilePurger>[3] = {}) => new RequestFilePurger(purgeDb, files, SUBMISSION_FILES, { setRole: true, ...o });
 const run = (nowMs: number, dryRun = false, p = purger()) => p.run({ nowMs, runId: randomUUID(), batchId: randomUUID(), dryRun });
-const chained = async (id: string) => (await new DrizzleAuditChain(superDb).entriesBetween(1, 1_000_000)).filter((e) => e.record?.recordType === SUBMISSION_FILE_PURGE_RECORD_TYPE && e.record.recordId === id);
+const chained = async (id: string, type: string = SUBMISSION_FILE_PURGE_RECORD_TYPE) => (await new DrizzleAuditChain(superDb).entriesBetween(1, 1_000_000)).filter((e) => e.record?.recordType === type && e.record.recordId === id);
 const ONE_YEAR = retainUntilOf('SUBSCRIBER', SUBMITTED)!;
 const SEVEN_YEARS = retainUntilOf('CDR', SUBMITTED)!;
+
+const originals = (files: { dispose(key: string): Promise<void> } = blobs) => new RequestFilePurger(purgeDb, files, AGENCY_ORIGINALS, { setRole: true });
+const subjects = () => new RequestSubjectPurger(purgeDb, { setRole: true });
+const runSubjects = (nowMs: number, dryRun = false) => subjects().run({ nowMs, runId: randomUUID(), batchId: randomUUID(), dryRun });
+const named = async () => (await admin.query("select id::text as id from data_request where subjects <> '[]'::jsonb")).rows.map((r: { id: string }) => r.id).sort();
+
+describe('기관이 보낸 원본과 대상자 값의 보존 끝 파기(PostgreSQL, D25-14)', () => {
+  test('ORIGINAL ① [ASVS v5.0.0-14.2.7] 요청서와 허가서 원본은 대장의 기한이 지난 뒤 파일과 함께 지우고, 제출 파일과 신고 자료의 원본은 건드리지 않는다', async () => {
+    const letter = await file('SUBSCRIBER', { fileKind: 'OFFICIAL_LETTER' });
+    const warrant = await file('CDR', { fileKind: 'COURT_WARRANT' });
+    const sent = await file('SUBSCRIBER');
+    const report = await file('REPORT', { fileKind: 'OFFICIAL_LETTER' });
+    expect(await run(ONE_YEAR, false, originals())).toEqual({ candidates: 0, purged: 0 });
+    expect(await run(ONE_YEAR + 1, true, originals())).toEqual({ candidates: 1, purged: 0 });
+    expect(await run(ONE_YEAR + 1, false, originals())).toEqual({ candidates: 1, purged: 1 });
+    expect(blobs.objects.has(letter.key)).toBe(false);
+    expect(await run(SEVEN_YEARS + 1, false, originals())).toEqual({ candidates: 1, purged: 1 });
+    expect(await left()).toEqual([sent.id, report.id].sort());
+    expect([...blobs.objects.keys()].sort()).toEqual([sent.key, report.key].sort());
+    expect(await chained(letter.id, AGENCY_ORIGINAL_PURGE_RECORD_TYPE)).toHaveLength(1);
+    expect(await chained(warrant.id, AGENCY_ORIGINAL_PURGE_RECORD_TYPE)).toHaveLength(1);
+    const { rows } = await admin.query<{ body: string }>("select convert_from(payload, 'UTF8') as body from outbox where topic = $1 order by seq", [DATA_ERASED_TOPIC]);
+    expect(rows.map((r) => JSON.parse(r.body))).toEqual([letter, warrant].map((f) => expect.objectContaining({ target: 'agency-original', refs: [f.id] })));
+  });
+
+  test('ORIGINAL ② [ASVS v5.0.0-14.2.7] 거부한 요청은 요청의 기한을 따르고, 처리 중이거나 요청·대장·파일에 보류가 있으면 원본을 남긴다', async () => {
+    const refused = await file('SUBSCRIBER', { fileKind: 'OFFICIAL_LETTER', submitted: false, status: 'REFUSED' });
+    const kept = [
+      await file('SUBSCRIBER', { fileKind: 'OFFICIAL_LETTER', submitted: false, status: 'RECEIVED' }),
+      await file('SUBSCRIBER', { fileKind: 'OFFICIAL_LETTER', submitted: false, status: 'REFUSED', requestHold: randomUUID() }),
+      await file('SUBSCRIBER', { fileKind: 'OFFICIAL_LETTER', ledgerHold: randomUUID() }),
+      await file('SUBSCRIBER', { fileKind: 'OFFICIAL_LETTER', fileHold: randomUUID() }),
+    ];
+    expect(await run(SEVEN_YEARS + 1, false, originals())).toEqual({ candidates: 1, purged: 1 });
+    expect(await left()).toEqual(kept.map((f) => f.id).sort());
+    expect(blobs.objects.has(refused.key)).toBe(false);
+    // 요청에 건 보류는 제출 파일도 남긴다
+    const heldFile = await file('SUBSCRIBER', { requestHold: randomUUID() });
+    await run(SEVEN_YEARS + 1);
+    expect(await left()).toContain(heldFile.id);
+  });
+
+  test('SUBJECT ① [ASVS v5.0.0-14.2.7] 끝난 요청의 대상자 값만 기한 뒤 비우고 요청 행은 남긴다. 처리 중·보류·신고 자료는 그대로다', async () => {
+    const done = await file('SUBSCRIBER');
+    const refused = await file('SUBSCRIBER', { submitted: false, status: 'REFUSED' });
+    const kept = [
+      await file('SUBSCRIBER', { submitted: false, status: 'APPROVED' }),
+      await file('SUBSCRIBER', { requestHold: randomUUID() }),
+      await file('SUBSCRIBER', { ledgerHold: randomUUID() }),
+      await file('REPORT'),
+      await file('CDR'),
+    ].map((f) => f.requestId);
+    expect(await runSubjects(ONE_YEAR)).toEqual({ candidates: 0, purged: 0 });
+    expect(await runSubjects(ONE_YEAR + 1, true)).toEqual({ candidates: 2, purged: 0 });
+    expect(await runSubjects(ONE_YEAR + 1)).toEqual({ candidates: 2, purged: 2 });
+    expect(await runSubjects(ONE_YEAR + 1)).toEqual({ candidates: 0, purged: 0 });
+    expect(await named()).toEqual([...kept].sort());
+    expect((await admin.query('select count(*)::int as n from data_request')).rows[0].n).toBe(7);
+    const [entry] = await chained(done.requestId, REQUEST_SUBJECT_PURGE_RECORD_TYPE);
+    expect(JSON.stringify(entry)).not.toContain('821012345678');
+    const { rows } = await admin.query<{ body: string }>("select convert_from(payload, 'UTF8') as body from outbox where topic = $1", [DATA_ERASED_TOPIC]);
+    expect(rows.map((r) => JSON.parse(r.body))).toEqual([expect.objectContaining({ target: 'request-subject', refs: [done.requestId, refused.requestId].sort(), tables: [{ table: 'data_request', method: 'CLEAR' }] })]);
+  });
+
+  test('SUBJECT ② [ASVS v5.0.0-8.2.1] 지운 때가 없는 빈 목록은 DB가 받지 않고, 파기 역할은 보류를 풀거나 다른 칸을 고치지 못한다', async () => {
+    const one = await file('SUBSCRIBER');
+    await expect(app.query("update data_request set subjects = '[]'::jsonb where id = $1", [one.requestId])).rejects.toMatchObject({ code: '23514' });
+    await expect(app.query('update data_request set subjects_erased_at = now() where id = $1', [one.requestId])).rejects.toMatchObject({ code: '23514' });
+    expect((await admin.query("select convalidated from pg_constraint where conname = 'data_request_subjects_check'")).rows).toEqual([{ convalidated: true }]);
+    const job = new pg.Client({ connectionString: container!.urlFor('it_purge', 'it-purge') });
+    await job.connect();
+    try {
+      await job.query('set role ops_audit_purge');
+      for (const text of ['update data_request set delete_hold_ref = null', "update data_request set status = 'REFUSED'", 'delete from data_request']) await expect(job.query(text), text).rejects.toMatchObject({ code: '42501' });
+    } finally {
+      await job.end();
+    }
+  });
+});
 
 describe('제출 파일 보존 끝 파기(PostgreSQL)', () => {
   test('FILE ① [ASVS v5.0.0-14.2.7] 통신이용자정보는 1년, 통신사실확인자료는 7년이 지난 뒤에만 행과 저장소의 파일을 함께 지우고, 신고 자료와 요청서 원본은 남긴다', async () => {
