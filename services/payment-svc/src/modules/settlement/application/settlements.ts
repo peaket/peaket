@@ -259,6 +259,11 @@ const OVERDUE_LIMIT = 100;
 const RECON_BATCH_WINDOW_MS = DAY_MS;
 /** 09시 묶음의 503 실패를 이 수만큼 겪으면 CS PAYOUT_DELAYED(ADR-0369 결정 13) */
 const PREPARE_FAILURE_CASE_AT = 3;
+/** 아직 CONFIRMED인 정산서의 조각이 모두 답을 받았고 실패가 남았으면 그 실패한 조각들이다. 답을 기다리는 조각이 있으면 비어 있다 */
+const failedAfterAllAnswered = (s: StatementRecord, batchId: string, mine: readonly PayoutRecord[]): PayoutRecord[] =>
+  s.status === 'CONFIRMED' && s.payoutBatchId === batchId && mine.every((p) => p.pgPayoutId !== null) ? mine.filter((p) => p.status === 'FAILED') : [];
+/** 자동 전송이 이만큼 막혀 있으면 사람에게 알린다 [가정] */
+const SUBMIT_STUCK_MS = 60 * 60_000;
 const LIVE_BATCH_STATUSES = ['PREPARED', 'PENDING_APPROVAL', 'APPROVED', 'SUBMITTED'] as const;
 const UNFINISHED_PAYOUT: readonly PayoutRecord['status'][] = ['REQUESTED', 'IN_PROGRESS'];
 const sum = (rows: readonly { amount: number }[]): number => rows.reduce((s, r) => s + r.amount, 0);
@@ -268,6 +273,25 @@ const livePayouts = (rows: readonly PayoutRecord[]): PayoutRecord[] => {
   const replaced = new Set(rows.map((r) => r.retryOfPayoutId).filter((id): id is string => id !== null));
   return rows.filter((r) => !replaced.has(r.payoutId) && r.status !== 'CANCELED');
 };
+/**
+ * 승인된 묶음의 지급 건을 보내도 되는가(ADR-0567). 묶음 합계가 아니라 정산서마다 본다: 접수된 뒤 보류된 정산서는 지급 건이 취소돼 합계에서 빠지므로,
+ * 합계로 견주면 같은 묶음의 다른 정산서를 다시 보낼 수 없다. 승인한 금액이 그대로인지는 부르는 쪽이 정산서 합계로 이미 봤다.
+ * 보낼 건이 남은 정산서는 지급을 기다리는 상태여야 하고, 살아 있는 지급 건의 합이 그 정산서의 지급액과 같아야 한다
+ */
+const sendable = (batchId: string, statements: readonly StatementRecord[], payouts: readonly PayoutRecord[]): boolean => {
+  const live = livePayouts(payouts);
+  const known = new Set(statements.map((s) => s.statementId));
+  if (live.some((p) => isUnsent(p) && !known.has(p.statementId))) return false;
+  return statements.every((s) => {
+    const mine = live.filter((p) => p.statementId === s.statementId);
+    if (mine.length === 0) return true;
+    const waiting = s.status === 'CONFIRMED' || payoutRetryable(s, batchId);
+    if (!waiting && s.status !== 'PAID') return !mine.some(isUnsent);
+    return sum(mine) === s.payoutAmount;
+  });
+};
+/** 아직 결제사에 접수되지 않은 지급 건 */
+const isUnsent = (p: PayoutRecord): boolean => p.pgPayoutId === null && p.status === 'REQUESTED';
 /** 살아 있는 지급 건으로 다시 센 묶음 상태(모두 완료 COMPLETED, 실패가 있으면 PARTIAL_FAILED, 접수 전 건이 남으면 그대로) */
 const batchStatusOf = (current: PayoutBatchRecord['status'], live: readonly PayoutRecord[]): PayoutBatchRecord['status'] => {
   if (live.length > 0 && live.every((p) => p.status === 'COMPLETED')) return 'COMPLETED';
@@ -1131,7 +1155,9 @@ export class Settlements {
       const adjustmentAmount = current + a.amount;
       // 지급액 식 하나(RV-02): 계산 칸 그대로 + 바뀐 조정 합계
       const payoutAmount = payoutAmountOf({ ...s, adjustmentAmount });
-      const disputeDueAt = addKstBusinessDays(now, RENOTIFY_WINDOW_BUSINESS_DAYS, this.#holidays());
+      // 우리가 금액을 고친 탓에 이의를 낼 시간이 줄지 않게, 처음 기한과 새 기한 가운데 늦은 쪽을 쓴다(§4.3 '적용', J-T36 ⑤)
+      const renewed = addKstBusinessDays(now, RENOTIFY_WINDOW_BUSINESS_DAYS, this.#holidays());
+      const disputeDueAt = s.disputeDueAt && s.disputeDueAt.getTime() > renewed.getTime() ? s.disputeDueAt : renewed;
       const audit = this.#audit(s.statementId, s.status, 'NOTIFIED', `adjustment-applied-${a.reasonCode.toLowerCase()}`, facts.approvals[0] ?? 'system', now);
       const next: StatementRecord = { ...s, status: 'NOTIFIED', holdReason: null, adjustmentAmount, payoutAmount, disputeDueAt, updatedAt: now };
       const ok = await this.d.store.transitionStatement({
@@ -2028,9 +2054,21 @@ export class Settlements {
       } catch (e) {
         // 한 묶음의 실패가 나머지를 멈추지 않는다. 잡은 시각(5분 [가정]) 뒤 다시 본다
         this.d.log?.payoutJobFailed?.({ job: 'submit-payout-batch', batchId: b.batchId, reason: errorReason(e), at: now });
+        if (e instanceof SettlementProblem && e.status === 409) await this.#reportStuck(b, now);
       }
     }
     return { submitted, postponed };
+  }
+
+  /** 자동 전송이 같은 409로 1시간 넘게 막혔으면 CS PAYOUT_DELAYED를 묶음·지급일마다 한 번 연다(로그만 남으면 아무도 모른다, ADR-0567). 던지지 않는다 */
+  async #reportStuck(b: PayoutBatchRecord, now: Date): Promise<void> {
+    try {
+      const unsent = livePayouts(await this.d.store.listPayouts(b.batchId)).filter(isUnsent);
+      if (!unsent.some((p) => now.getTime() - p.createdAt.getTime() >= SUBMIT_STUCK_MS)) return;
+      await this.d.store.writePayoutChanges({ caseRequests: [caseOf('PAYOUT_DELAYED', b.batchId, `payout-stuck:${b.batchId}:${b.payoutDate}`, now)] });
+    } catch (e) {
+      this.d.log?.payoutJobFailed?.({ job: 'submit-payout-batch', batchId: b.batchId, reason: errorReason(e), at: now });
+    }
   }
 
   /**
@@ -2052,7 +2090,7 @@ export class Settlements {
     if (b.pg === 'PORTONE' && this.d.portone && 'transport' in gateway) return this.#submitPortonePlatform(b, this.d.portone, boundStatements, now);
     const payouts = await this.#startPayouts(b, boundStatements, now);
     const live = livePayouts(payouts);
-    if (sum(live) !== b.totalAmount) throw new SettlementProblem('payout-batch-amount-mismatch', 409, '승인한 지급 금액과 정산서 합계가 다릅니다');
+    if (b.pg === 'TOSS' ? !sendable(b.batchId, boundStatements, payouts) : sum(live) !== b.totalAmount) throw new SettlementProblem('payout-batch-amount-mismatch', 409, '승인한 지급 금액과 정산서 합계가 다릅니다');
     if (b.pg !== 'TOSS') return this.#submitManual(b, await gateway.submit({ batch: b, payouts }), boundStatements, now);
     return this.#submitToss(b, gateway, live, boundStatements, now);
   }
@@ -2295,6 +2333,8 @@ export class Settlements {
       if (!touched.has(s.statementId)) continue;
       const mine = after.filter((p) => p.statementId === s.statementId);
       // 조각이 모두 접수된(그리고 실패가 남지 않은) 정산서만 T9(CONFIRMED → SCHEDULED)·T13(FAILED → SCHEDULED)와 PAYOUT_SCHEDULED(금액 = 지급액)
+      const lost = failedAfterAllAnswered(s, b.batchId, mine);
+      if (lost.length > 0) transitions.push(this.#partlyFailed(s, b.batchId, lost, now));
       if (mine.length === 0 || mine.some((p) => p.pgPayoutId === null || p.status === 'FAILED')) continue;
       const audit = this.#audit(s.statementId, s.status, 'SCHEDULED', 'payout-accepted', 'system', now);
       const scheduled: StatementRecord = { ...s, status: 'SCHEDULED', updatedAt: now };
@@ -2381,6 +2421,13 @@ export class Settlements {
     return { applied: true };
   }
 
+  /** 조각 일부가 실패한 채 답이 모두 온 정산서(T20 CONFIRMED → FAILED, PAYOUT_FAILED 금액 = 실패한 조각의 합). 다시 보내는 것은 사람이 정한다 */
+  #partlyFailed(s: StatementRecord, batchId: string, lost: readonly PayoutRecord[], now: Date): StatementTransition {
+    const audit = this.#audit(s.statementId, s.status, 'FAILED', 'payout-partly-failed', 'system', now);
+    const failed: StatementRecord = { ...s, status: 'FAILED', updatedAt: now };
+    return { statementId: s.statementId, from: ['CONFIRMED'], to: 'FAILED', expect: { payoutBatchId: batchId }, optional: true, updatedAt: now, audits: [audit], events: [payoutEvent(failed, 'PAYOUT_FAILED', sum(lost), now, audit.auditId)] };
+  }
+
   /** 결과 반영의 같은 트랜잭션 쓰기(저장소가 지급 건을 바꾼 뒤 정산서·묶음 행을 잠근 채 읽은 값으로 부른다) */
   #afterPayoutFact(snap: PayoutFactSnapshot, now: Date, tossSellerId: string | undefined): PayoutWrite {
     const { payout, statement, statementPayouts, batch, batchPayouts } = snap;
@@ -2400,6 +2447,9 @@ export class Settlements {
       // 보류·옛 판이 됐거나 다른 묶음으로 간 정산서는 실패만 적는다(ADR-0466 결정 4). 새 순번을 만들면 저장소가 전체를 되돌려 실패 기록까지 잃는다.
       // 아직 그 묶음의 CONFIRMED면(조각 일부만 접수됨) 새 판이 맡지 않으므로 사람에게 알린다
       if (statement.status === 'CONFIRMED' && statement.payoutBatchId === payout.batchId) caseRequests.push(caseOf('PAYOUT_FAILED', payout.payoutId, `payout-failed:${payout.payoutId}`, now));
+      // 다른 조각의 답이 모두 왔으면 정산서를 FAILED로 옮겨, 사람이 그 조각을 다시 보낼 수 있게 한다(T20, ADR-0567)
+      const lost = failedAfterAllAnswered(statement, payout.batchId, livePayouts(statementPayouts));
+      if (lost.length > 0) transitions.push(this.#partlyFailed(statement, payout.batchId, lost, now));
     } else if (payout.status === 'FAILED' && payout.failureClass) {
       const audit = this.#audit(statement.statementId, statement.status, 'FAILED', `payout-failed-${payout.failureClass.toLowerCase()}`, 'system', now);
       const failed: StatementRecord = { ...statement, status: 'FAILED', updatedAt: now };

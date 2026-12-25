@@ -289,6 +289,16 @@ describe('J-T36 ⑤ 적용·반려', () => {
     expect(f.adjustmentApprovals.calls).toBe(callsBefore);
   });
 
+  test('J-T36 ⑤ 통지된 정산서를 고쳐도 이의 기한은 처음 기한보다 일러지지 않는다', async () => {
+    const f = await open();
+    const s = await notified(f);
+    const before = s.disputeDueAt!;
+    // 통지한 바로 그때 고친다: 적용 + 1영업일은 처음 기한(2영업일)보다 이르다
+    const { approvalId } = await registered(f, s.statementId, { amount: -20_000, reasonCode: 'LEDGER_ERROR', evidenceNote: '원장 오류 정정' });
+    expect((await apply(f, approvalId)).statusCode).toBe(200);
+    expect((await f.store.findStatementById(s.statementId))!.disputeDueAt?.toISOString()).toBe(new Date(before).toISOString());
+  });
+
   test('J-T36 ⑤ 이의 없는 조정은 CONFIRMED를 NOTIFIED(+1영업일)로 되돌리고(T18) 두 번째 조정은 합계에 더한다', async () => {
     const f = await open();
     const s = await notified(f);

@@ -262,10 +262,74 @@ describe('FIX-payout-cancel-race J-T46 ⑤ 보류된 정산서와 셀러 승인'
     expect(x.store.statements.get(s.statementId)).toMatchObject({ status: 'CONFIRMED', payoutBatchId: batchId });
 
     await x.settlements.applyPayoutFact({ pgPayoutId: 'tp-item3', status: 'FAILED', errorCode: 'ACCOUNT_CLOSED', observedAt: new Date(FAIL_AT) });
-    expect(x.store.statements.get(s.statementId)?.status).toBe('CONFIRMED');
+    // 답을 기다리는 조각이 없으므로 정산서도 FAILED다(T20). 그래야 사람이 다시 보낼 수 있다(ADR-0567)
+    expect(x.store.statements.get(s.statementId)?.status).toBe('FAILED');
     expect(x.store.payouts.get(p.payoutId)).toMatchObject({ status: 'FAILED', failureClass: 'ACCOUNT' });
     expect(x.store.batches.get(batchId)?.status).toBe('PARTIAL_FAILED');
     expect(x.cases('PAYOUT_FAILED')).toEqual([expect.objectContaining({ kind: 'PAYOUT_FAILED', sourceId: p.payoutId, eventKey: `payout-failed:${p.payoutId}` })]);
-    expect(x.events('PAYOUT_FAILED')).toEqual([]);
+    expect(x.events('PAYOUT_FAILED')).toEqual([expect.objectContaining({ statementId: s.statementId, amount: 1_000_000 })]);
+  });
+});
+
+describe('J-T50 토스 지급대행을 켜기 전의 두 조건(ADR-0567)', () => {
+  /** 조각 둘(9억 9천만 원대와 나머지)인 정산서를 접수 전 상태로 둔다 */
+  const twoPieces = async (second: { pgPayoutId: string | null }) => {
+    const x = (h = await tossHarness({ now: THU }));
+    const promoterId = randomUUID();
+    await x.partner(promoterId);
+    const s = await x.confirmed({ promoterId, amount: 3_000_000, payoutDate: FRI });
+    const batchId = await x.approvedBatch({ payoutDate: FRI });
+    const at = new Date(THU);
+    const a = seedPayout(x.store, { batchId, statementId: s.statementId, amount: 2_000_000, payoutDate: FRI, status: 'REQUESTED', pgPayoutId: 'tp-a', at });
+    const b = seedPayout(x.store, { batchId, statementId: s.statementId, amount: 1_000_000, payoutDate: FRI, status: 'REQUESTED', pgPayoutId: second.pgPayoutId, seq: 2, at } as never);
+    return { x, s, batchId, a, b };
+  };
+
+  test('J-T50 ① 조각 하나가 실패하고 나머지 답이 모두 왔으면 정산서가 FAILED가 되어 사람이 그 조각만 다시 보낸다', async () => {
+    const { x, s, a, b } = await twoPieces({ pgPayoutId: 'tp-b' });
+    await x.settlements.applyPayoutFact({ pgPayoutId: 'tp-a', status: 'FAILED', errorCode: 'ACCOUNT_CLOSED', observedAt: new Date(FAIL_AT) });
+    expect(x.store.statements.get(s.statementId)?.status).toBe('FAILED');
+    expect(x.events('PAYOUT_FAILED')).toEqual([expect.objectContaining({ amount: 2_000_000 })]);
+    const again = await x.settlements.retryPayout(a.payoutId, { actorId: randomUUID() });
+    expect(again).toMatchObject({ amount: 2_000_000, retryOfPayoutId: a.payoutId });
+    expect(x.store.payouts.get(b.payoutId)).toMatchObject({ status: 'REQUESTED', pgPayoutId: 'tp-b' });
+  });
+
+  test('J-T50 ② 답을 기다리는 조각이 남았으면 정산서를 옮기지 않고, 다시 보내기도 막혀 있다', async () => {
+    const { x, s, a } = await twoPieces({ pgPayoutId: null });
+    await x.settlements.applyPayoutFact({ pgPayoutId: 'tp-a', status: 'FAILED', errorCode: 'ACCOUNT_CLOSED', observedAt: new Date(FAIL_AT) });
+    expect(x.store.statements.get(s.statementId)?.status).toBe('CONFIRMED');
+    expect(x.cases('PAYOUT_FAILED')).toHaveLength(1);
+    await expect(x.settlements.retryPayout(a.payoutId, { actorId: randomUUID() })).rejects.toMatchObject({ type: expect.stringContaining('payout-not-retryable') });
+  });
+
+  test('J-T50 ③ 접수 뒤 보류된 정산서가 묶음에 있어도 다른 정산서의 다시 보내기는 나가고, 보류된 정산서는 보내지 않는다', async () => {
+    const { x, ss, batchId, fact } = await executed([4_000_000, 3_000_000]);
+    const [held, failed] = ss.map((s) => s.statementId) as [string, string];
+    await fact(x.payoutsOf(failed)[0]!, 'FAILED', 'BANK_MAINTENANCE');
+    const heldPayout = x.payoutsOf(held)[0]!;
+    x.store.payouts.set(heldPayout.payoutId, { ...heldPayout, status: 'CANCELED' });
+    await x.store.saveStatement({ ...x.store.statements.get(held)!, status: 'HELD', holdReason: 'RECALCULATION' });
+    if (x.payoutsOf(failed).length === 1) await x.settlements.retryPayout(x.payoutsOf(failed)[0]!.payoutId, { actorId: randomUUID() });
+
+    expect(await x.settlements.submitDueBatches()).toEqual({ submitted: 1, postponed: 0 });
+    expect(x.payoutsOf(failed).at(-1)!.pgPayoutId).not.toBeNull();
+    expect(x.store.statements.get(failed)?.status).toBe('SCHEDULED');
+    expect(x.payoutsOf(held)).toHaveLength(1);
+    expect(x.store.batches.get(batchId)?.nextSubmitAt).toBeNull();
+  });
+
+  test('J-T50 ④ 살아 있는 지급 건의 합이 정산서 지급액과 다르면 보내지 않고, 1시간 막히면 CS PAYOUT_DELAYED를 한 번 연다', async () => {
+    const { x, ss, fact } = await executed([3_000_000]);
+    const id = ss[0]!.statementId;
+    await fact(x.payoutsOf(id)[0]!, 'FAILED', 'ACCOUNT_CLOSED');
+    const next = await x.settlements.retryPayout(x.payoutsOf(id)[0]!.payoutId, { actorId: randomUUID() });
+    x.store.payouts.set(next.payoutId, { ...x.store.payouts.get(next.payoutId)!, amount: 3_000_001 });
+    for (const minutes of [1, 61, 10, 10]) {
+      x.clock.advance(minutes * 60_000);
+      expect((await x.settlements.submitDueBatches()).submitted).toBe(0);
+    }
+    expect(x.payoutsOf(id).at(-1)!.pgPayoutId).toBeNull();
+    expect(x.cases('PAYOUT_DELAYED').filter((c) => c.eventKey.startsWith('payout-stuck:'))).toHaveLength(1);
   });
 });
