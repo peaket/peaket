@@ -115,6 +115,16 @@ export function loadTossGatewayConfig(env: Record<string, string | undefined>): 
   return { baseUrl, secretKey, clientKey, ...(callsPerSecond === undefined ? {} : { callsPerSecond }), ...(webhookSecurityKeys === undefined ? {} : { webhookSecurityKeys }), ...(requireWebhookSignature ? { requireWebhookSignature } : {}) };
 }
 
+/**
+ * 금액이 다른 결제의 자동 취소를 켤지(PEAKET_PAYMENT_MISMATCH_AUTO_CANCEL, ADR-0565). 비었거나 off면 끔(기본), on이면 켬이다.
+ * 돈이 스스로 움직이는 기능이라 그 밖의 값은 시작하지 않는다(오타로 조용히 켜지거나 꺼지지 않게)
+ */
+export function mismatchAutoCancelOf(env: Record<string, string | undefined>): boolean {
+  const text = env.PEAKET_PAYMENT_MISMATCH_AUTO_CANCEL?.trim() || 'off';
+  if (text !== 'on' && text !== 'off') throw new Error('PEAKET_PAYMENT_MISMATCH_AUTO_CANCEL은 on이나 off여야 한다');
+  return text === 'on';
+}
+
 /** 서명이 없는 결제 웹훅을 거절할지. 비었거나 optional이면 받고, required면 거절한다. 그 밖의 값은 시작하지 않는다(오타로 조용히 꺼지지 않게) */
 function requireSignatureOf(raw: string | undefined): boolean {
   const text = raw?.trim() || 'optional';

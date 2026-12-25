@@ -507,7 +507,7 @@ describe('P-T16 포트원 취소 답 읽기', () => {
     ['404 PAYMENT_NOT_FOUND', { status: 404, body: { type: 'PAYMENT_NOT_FOUND' } }],
     ['표에 없는 type', { status: 400, body: { type: 'SOMETHING_NEW' } }],
   ])('P-T16_취소의 %s는 거절로 가정하지 않고 UNKNOWN이다 [ASVS v5.0.0-16.5.3]', async (_n, reply) => {
-    await expect(cancel(scripted([reply]).gateway)).resolves.toEqual({ outcome: 'UNKNOWN' });
+    await expect(cancel(scripted([reply]).gateway)).resolves.toEqual({ outcome: 'UNKNOWN', ...(_n === '429' ? { throttled: true } : {}) });
   });
 });
 

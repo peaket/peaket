@@ -89,6 +89,9 @@ const COLUMNS: Record<string, Record<string, [string, 'YES' | 'NO']>> = {
     query_touched_at: ['timestamp with time zone', 'YES'],
     entry_opens_at: ['timestamp with time zone', 'YES'],
     virtual_account_allowed: ['boolean', 'YES'],
+    // 금액이 다른 결제의 자동 취소(0063·0065, ADR-0565)
+    amount_mismatch_cancel_at: ['timestamp with time zone', 'YES'],
+    mismatch_cancel_alerted_at: ['timestamp with time zone', 'YES'],
     deposit_secret_hash: ['bytea', 'YES'],
     amount: ['integer', 'NO'],
     cancelled_amount: ['integer', 'NO'],
@@ -127,6 +130,14 @@ const COLUMNS: Record<string, Record<string, [string, 'YES' | 'NO']>> = {
     lease_until: ['timestamp with time zone', 'YES'],
     attempts: ['integer', 'NO'],
     created_at: ['timestamp with time zone', 'NO'],
+  },
+  // 자동 취소의 멈춤 스위치(0065, ADR-0565)
+  payment_auto_cancel_control: {
+    kind: ['text', 'NO'],
+    stopped: ['boolean', 'NO'],
+    reason: ['text', 'NO'],
+    changed_at: ['timestamp with time zone', 'NO'],
+    changed_by: ['text', 'NO'],
   },
   // 낮춘 결제사 채널 상한과 관측 하위 결제사(마이그레이션 0013, BUILD_ORDER PRF-203)
   payment_channel_limit: {
@@ -175,7 +186,7 @@ describe('마이그레이션과 표 모양', () => {
     // 0029(F-07-6, ADR-0369)가 toss_seller·payout_retry_audit·settlement_case_request·pg_balance_reconciliation을 더해 34개다
     // 0030·0032(F-07-7, ADR-0370)가 portone_partner·payout_account_change와 portone_transfer·portone_ledger_sync·settlement_alert_request를 더해 39개다(시험 이의 TO-14)
     // 0034(F-07-15)가 receivable_action을 더한다. 실행기 원장 peaket_migration은 업무 표가 아니라 목록에서 뺀다(F-09-2)
-    expect(before).toEqual(['compensation_transfer', 'event_pg_config', 'guarantee_collection', 'outbox', 'partner_receivable', 'payment', 'payment_cancel', 'payment_channel_limit', 'payment_confirm_job', 'payment_entry_pause', 'payment_entry_trial', 'payment_event', 'payment_ops_correction', 'payment_pg_channel_observed', 'payout', 'payout_account', 'payout_account_change', 'payout_batch', 'payout_batch_audit', 'payout_retry_audit', 'pg_balance_reconciliation', 'pg_switch', 'portone_ledger_sync', 'portone_partner', 'portone_transfer', 'receivable_action', 'receivable_movement', 'reconciliation_diff', 'reconciliation_run', 'reconciliation_seen', 'seller_kyc', 'settlement_alert_request', 'settlement_case_request', 'settlement_recalculation', 'settlement_refund_scan', 'settlement_statement', 'settlement_statement_audit', 'settlement_webhook_receipt', 'statement_adjustment', 'statement_dispute', 'statement_source', 'toss_seller', 'webhook_receipt']);
+    expect(before).toEqual(['compensation_transfer', 'event_pg_config', 'guarantee_collection', 'outbox', 'partner_receivable', 'payment', 'payment_auto_cancel_control', 'payment_cancel', 'payment_channel_limit', 'payment_confirm_job', 'payment_entry_pause', 'payment_entry_trial', 'payment_event', 'payment_ops_correction', 'payment_pg_channel_observed', 'payout', 'payout_account', 'payout_account_change', 'payout_batch', 'payout_batch_audit', 'payout_retry_audit', 'pg_balance_reconciliation', 'pg_switch', 'portone_ledger_sync', 'portone_partner', 'portone_transfer', 'receivable_action', 'receivable_movement', 'reconciliation_diff', 'reconciliation_run', 'reconciliation_seen', 'seller_kyc', 'settlement_alert_request', 'settlement_case_request', 'settlement_recalculation', 'settlement_refund_scan', 'settlement_statement', 'settlement_statement_audit', 'settlement_webhook_receipt', 'statement_adjustment', 'statement_dispute', 'statement_source', 'toss_seller', 'webhook_receipt']);
     await migratePayment(pgc!.url);
     await migratePayment(pgc!.url);
     expect(await tables()).toEqual(before);

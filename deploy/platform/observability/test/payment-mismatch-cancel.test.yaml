@@ -1,0 +1,47 @@
+# 금액이 다른 결제의 자동 취소 경보의 합성 시계열 시험(P-T83, ADR-0565). rule_files는 저장소 뿌리 기준이다.
+rule_files:
+  - deploy/platform/observability/alerts/payment-mismatch-cancel.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'P-T83 payment_mismatch_cancel_stopped: 한 파드에서 한 번 오르면 SEV1이고 30분 뒤 풀린다'
+    interval: 30s
+    input_series:
+      - series: 'payment_mismatch_cancel_total{event="limit",instance="payment-svc-a"}'
+        values: '0x10 1x90'
+      - series: 'payment_mismatch_cancel_total{event="limit",instance="payment-svc-b"}'
+        values: '0x100'
+      - series: 'payment_mismatch_cancel_total{event="sent",instance="payment-svc-a"}'
+        values: '0x5 3x95'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 7m
+        exp_samples:
+          - labels: 'ALERTS{alertname="payment_mismatch_cancel_stopped",alertstate="firing",kind="cause",severity="sev1"}'
+            value: 1
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 40m
+        exp_samples: []
+  - name: 'P-T83 payment_mismatch_cancel_unconfirmed: 한 파드에서 한 번 오르면 SEV1이고 30분 뒤 풀린다'
+    interval: 30s
+    input_series:
+      - series: 'payment_mismatch_cancel_total{event="unconfirmed",instance="payment-svc-a"}'
+        values: '0x10 1x90'
+      - series: 'payment_mismatch_cancel_total{event="unconfirmed",instance="payment-svc-b"}'
+        values: '0x100'
+      - series: 'payment_mismatch_cancel_total{event="sent",instance="payment-svc-a"}'
+        values: '0x5 3x95'
+    promql_expr_test:
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 5m
+        exp_samples: []
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 7m
+        exp_samples:
+          - labels: 'ALERTS{alertname="payment_mismatch_cancel_unconfirmed",alertstate="firing",kind="cause",severity="sev1"}'
+            value: 1
+      - expr: 'ALERTS{alertstate="firing"}'
+        eval_time: 40m
+        exp_samples: []

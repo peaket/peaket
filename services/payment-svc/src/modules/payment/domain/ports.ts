@@ -1,6 +1,7 @@
 // 승인 명령 접수와 결과 조회의 포트(docs/features/payment.md §2 '승인 명령 접수의 첫 구현', BUILD_ORDER PRF-180).
 import type { ConfirmPaymentCommand, GetPaymentKey, PaymentDetailRow, PaymentLedgerStatus, PaymentRecord, PaymentState } from './confirm-command.js';
 import type { ConfirmFinish, ConfirmJob, ConfirmTarget, PaymentConfirmOutcome, PaymentEventMessage } from './confirm-runner.js';
+import type { MismatchCancelClaim, MismatchCancelEvent } from './mismatch-cancel.js';
 import type { FailureCategory, PayMethod, PaymentGatewayPort, PgName, WebhookInvalidReason, WebhookTrigger } from './payment-gateway.js';
 import type { PaymentMethodRefMissingReason } from './payment-method-ref.js';
 import type { EntryPauseReason, EntryPauses, EntryPauseStage } from './entry-pause.js';
@@ -456,6 +457,8 @@ export interface PaymentUnknownQueries {
    * @returns 이번에 표시한 행의 주문 ID
    */
   markStuckApprovals?(limit: number): Promise<string[]>;
+  /** 자동 취소를 보낸 지 10분 [가정]이 지나도 결과 모름인 결제에 mismatch_cancel_alerted_at을 한 번만 쓴다(ADR-0565). 돌려주는 값은 이번에 쓴 주문 ID다 */
+  markUnconfirmedMismatchCancels?(limit: number): Promise<string[]>;
 
   /**
    * 답 반영(명세 `query`). 한 트랜잭션: payment 행 FOR UPDATE → status가 잡을 때의 상태가 아니면 STALE
@@ -468,11 +471,17 @@ export interface PaymentUnknownQueries {
 
 /** 금액이 다른 결제의 자동 취소가 쓰는 포트(ADR-0565). 없으면 자동으로 취소하지 않고 사람이 본다 */
 export interface PaymentMismatchCancels {
-  /** `status = 'UNKNOWN' AND amount_mismatch_cancel_at IS NULL` 조건으로 지금을 쓴다. 이번에 썼으면 true이고, 그때만 결제사 취소를 부른다 */
-  claim(job: UnknownQueryJob): Promise<boolean>;
-  /** 결과의 로그. unconfirmed는 SEV1이다. 주문 ID만 싣고 금액·결제 키는 싣지 않는다. 던지지 않는다 */
-  done(e: { readonly orderId: string; readonly result: 'cancelled' | 'unconfirmed' }): void;
+  /**
+   * 한 트랜잭션: 멈춤 행을 잠그고 읽는다 → 최근 한 시간 상한을 센다(넘으면 멈춤을 쓴다) → `status = 'UNKNOWN' AND amount_mismatch_cancel_at IS NULL`일 때 지금을 쓴다.
+   * 멈춤 행을 잠그므로 파드가 여럿이어도 상한을 함께 넘지 못한다. 멈춤 행이 없으면 멈춘 것으로 본다
+   */
+  claim(job: UnknownQueryJob): Promise<MismatchCancelClaim>;
+  /** 결제사가 처리하지 않은 것이 분명할 때(429)만 표시를 지운다. 다음 조회가 처음부터 다시 확인하고 같은 멱등키로 보낸다 */
+  release(job: UnknownQueryJob, atMs: number): Promise<void>;
 }
+
+/** 자동 취소의 로그와 지표. 주문 ID만 싣고 결제 키는 싣지 않는다. 금액은 지표의 합에만 쓴다. 던지지 않는다 */
+export type MismatchCancelReport = (e: { readonly event: MismatchCancelEvent; readonly orderId: string; readonly amount?: number }) => void;
 
 /** UNKNOWN 해소의 로그(주문 ID·결제사·오류 코드만 싣는다. 결제 키·토큰·금액은 싣지 않는다). 던지지 않는다 */
 export interface PaymentUnknownLog {

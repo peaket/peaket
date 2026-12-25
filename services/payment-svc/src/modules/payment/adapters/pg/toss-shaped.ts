@@ -243,8 +243,9 @@ export abstract class TossShapedGateway implements PaymentGatewayPort {
     const approvedAt = str(r.json?.approvedAt);
     const method = METHOD_CATEGORY.get(str(r.json?.method) ?? '');
     const card = tossCardOf(r.json?.card);
+    const currency = str(r.json?.currency);
     const virtualAccount = status === 'WAITING_FOR_DEPOSIT' ? tossVirtualAccountOf(r.json) : undefined;
-    return { kind: 'FOUND', paymentRef, orderRef, status, amount, balanceAmount, ...(approvedAt ? { approvedAt } : {}), ...(method ? { method } : {}), ...(card ? { card } : {}), ...(virtualAccount ? { virtualAccount } : {}) };
+    return { kind: 'FOUND', paymentRef, orderRef, status, amount, balanceAmount, ...(currency ? { currency } : {}), ...(approvedAt ? { approvedAt } : {}), ...(method ? { method } : {}), ...(card ? { card } : {}), ...(virtualAccount ? { virtualAccount } : {}) };
   }
 
   /**
@@ -317,7 +318,8 @@ export abstract class TossShapedGateway implements PaymentGatewayPort {
       ...(c.refundAccount === undefined ? {} : { refundReceiveAccount: { bank: c.refundAccount.bankCode, accountNumber: c.refundAccount.accountNumber, holderName: c.refundAccount.holderName } }),
     };
     const r = await this.#call('POST', '/v1/payments/{paymentKey}/cancel', { paymentKey: c.paymentRef }, body, c.idemKey);
-    if (r === 'NO_ANSWER' || r.status >= 500 || r.status === 429) return { outcome: 'UNKNOWN' };
+    if (r === 'NO_ANSWER' || r.status >= 500) return { outcome: 'UNKNOWN' };
+    if (r.status === 429) return { outcome: 'UNKNOWN', throttled: true };
     if (r.status === 200) {
       const s = str(r.json?.status);
       if (s !== 'CANCELED' && s !== 'PARTIAL_CANCELED') return { outcome: 'UNKNOWN' };

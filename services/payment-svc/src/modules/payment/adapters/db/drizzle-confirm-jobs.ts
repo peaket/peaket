@@ -8,6 +8,7 @@
 // - 잡기의 '임대가 지났다'는 lease_until < 지금이다(같은 시각은 아직 임대 중이다, drizzle-ticket-issue.ts와 같다).
 import { type Clock, type Database, type DatabaseOptions, type DbTransaction, uuidv7, writeOutbox } from '@peaket/platform';
 import { type SQL, sql } from 'drizzle-orm';
+import { type MismatchCancelClaim, mismatchCancelAllowance, MISMATCH_CANCEL_APPROVALS_PER_CANCEL, MISMATCH_CANCEL_CONFIRM_MS, MISMATCH_CANCEL_HOURLY_LIMIT, MISMATCH_CANCEL_WINDOW_MS } from '../../domain/mismatch-cancel.js';
 import type { PaymentLedgerStatus, PaymentOrderKind } from '../../domain/confirm-command.js';
 import {
   buildPaymentEvent,
@@ -198,6 +199,13 @@ const ownLease = (job: ConfirmJob) => sql`lease_owner = ${job.owner} and lease_u
 async function lockStatus(tx: DbTransaction, paymentId: string): Promise<PaymentLedgerStatus | undefined> {
   const r = await tx.execute(sql`select status from payment where id = ${paymentId}::uuid for update`);
   return (r.rows[0] as { status: PaymentLedgerStatus } | undefined)?.status;
+}
+
+/** 결과 모름을 풀기 전의 원장(payment 행 FOR UPDATE)과 자동 취소를 보냈는지 */
+async function lockForResolve(tx: DbTransaction, paymentId: string): Promise<{ status: PaymentLedgerStatus; cancelSent: boolean } | undefined> {
+  const r = await tx.execute(sql`select status, amount_mismatch_cancel_at is not null as cancel_sent from payment where id = ${paymentId}::uuid for update`);
+  const row = r.rows[0] as { status: PaymentLedgerStatus; cancel_sent: boolean } | undefined;
+  return row === undefined ? undefined : { status: row.status, cancelSent: row.cancel_sent };
 }
 
 /** 일반 취소의 원장 값(payment 행 FOR UPDATE) */
@@ -563,15 +571,57 @@ export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQue
     return r.rows.length > 0;
   }
 
-  /** 자동 취소를 부르기 전의 표시(PaymentMismatchCancels.claim). 결제마다 한 번만 true다 */
-  async claimMismatchCancel(job: UnknownQueryJob): Promise<boolean> {
+  /** 자동 취소를 부르기 전의 표시(PaymentMismatchCancels.claim). 멈춤 행을 먼저 잠가 파드들이 상한을 차례로 센다 */
+  async claimMismatchCancel(job: UnknownQueryJob): Promise<MismatchCancelClaim> {
+    return this.#tx(async (tx) => {
+      const control = (await tx.execute(sql`select stopped, changed_at from payment_auto_cancel_control where kind = 'AMOUNT_MISMATCH' for update`)).rows[0] as { stopped: boolean; changed_at: Date | string } | undefined;
+      if (control === undefined || control.stopped) return { kind: 'STOPPED' };
+      const now = this.o.clock.now();
+      const from = now - MISMATCH_CANCEL_WINDOW_MS;
+      // 사람이 멈춤을 푼 뒤에는 그때부터 다시 센다
+      const since = new Date(Math.max(from, new Date(control.changed_at).getTime()));
+      const counted = (
+        await tx.execute(sql`
+          select (select count(*)::int from payment where amount_mismatch_cancel_at >= ${since}::timestamptz) as sent,
+                 (select count(*)::int from (
+                    select 1 from payment where status = 'APPROVED' and pg = ${job.pg} and approved_at >= ${new Date(from)}::timestamptz
+                    limit ${MISMATCH_CANCEL_HOURLY_LIMIT * MISMATCH_CANCEL_APPROVALS_PER_CANCEL}::int) a) as approvals`)
+      ).rows[0] as { sent: number; approvals: number };
+      const eligible = await tx.execute(sql`select 1 from payment where id = ${job.paymentId}::uuid and status = 'UNKNOWN' and amount_mismatch_cancel_at is null for update`);
+      if (eligible.rows.length === 0) return { kind: 'SKIPPED' };
+      if (Number(counted.sent) >= mismatchCancelAllowance(Number(counted.approvals))) {
+        await tx.execute(sql`update payment_auto_cancel_control set stopped = true, reason = 'LIMIT', changed_at = ${new Date(now)}::timestamptz, changed_by = 'system' where kind = 'AMOUNT_MISMATCH'`);
+        return { kind: 'LIMIT' };
+      }
+      await tx.execute(sql`update payment set amount_mismatch_cancel_at = ${new Date(now)}::timestamptz where id = ${job.paymentId}::uuid`);
+      return { kind: 'CLAIMED', atMs: now };
+    });
+  }
+
+  /** 결제사가 처리하지 않은 취소의 표시를 지운다. 그 표시 그대로이고 아직 결과 모름일 때만이다 */
+  async releaseMismatchCancel(job: UnknownQueryJob, atMs: number): Promise<void> {
+    await this.#tx((tx) =>
+      tx.execute(sql`
+        update payment set amount_mismatch_cancel_at = null
+        where id = ${job.paymentId}::uuid and status = 'UNKNOWN' and amount_mismatch_cancel_at = ${new Date(atMs)}::timestamptz and mismatch_cancel_alerted_at is null`),
+    );
+  }
+
+  async markUnconfirmedMismatchCancels(limit: number): Promise<string[]> {
+    const now = this.o.clock.now();
     const r = await this.#tx((tx) =>
       tx.execute(sql`
-        update payment set amount_mismatch_cancel_at = ${new Date(this.o.clock.now())}::timestamptz
-        where id = ${job.paymentId}::uuid and status = 'UNKNOWN' and amount_mismatch_cancel_at is null
-        returning id`),
+        with picked as (
+          select id from payment
+          where amount_mismatch_cancel_at < ${new Date(now - MISMATCH_CANCEL_CONFIRM_MS)}::timestamptz and status = 'UNKNOWN' and mismatch_cancel_alerted_at is null
+          order by amount_mismatch_cancel_at
+          limit ${limit}::int
+          for update skip locked)
+        update payment p set mismatch_cancel_alerted_at = ${new Date(now)}::timestamptz
+        from picked where p.id = picked.id
+        returning p.order_id::text as order_id`),
     );
-    return r.rows.length > 0;
+    return (r.rows as { order_id: string }[]).map((row) => row.order_id);
   }
 
   async finishLateDepositCheck(job: UnknownQueryJob): Promise<boolean> {
@@ -1059,7 +1109,10 @@ export class DrizzleConfirmJobs implements PaymentConfirmJobs, PaymentUnknownQue
 
   async resolve(job: UnknownQueryJob, finish: ResolvedFinish): Promise<ResolveUnknownResult> {
     return this.#tx(async (tx) => {
-      if ((await lockStatus(tx, job.paymentId)) !== sourceOf(job)) return 'STALE';
+      const locked = await lockForResolve(tx, job.paymentId);
+      if (locked?.status !== sourceOf(job)) return 'STALE';
+      // 잡은 뒤에 다른 파드가 자동 취소를 보냈을 수 있다. 보낸 결제는 전액 취소로만 닫는다(옛 조회 답의 승인을 쓰면 환불된 결제로 발권한다, ADR-0565)
+      if (locked.cancelSent && finish.status !== 'CANCELED') return 'STALE';
       const now = this.o.clock.now();
       const message = await this.#recordResult(tx, job, finish, now);
       if (job.deposit !== undefined) {

@@ -1274,7 +1274,8 @@ erDiagram
         timestamptz query_touched_at "웹훅 조회 신호를 쓰거나 실행기가 잡은 마지막 시각. 결제별 최소 간격 5초 [가정]의 기준(추천 적용 2026-11-09, BUILD_ORDER HOT-150, 코드 리뷰)"
         timestamptz overdue_at "UNKNOWN이 1시간 [가정] 넘었다고 처음 알린 시각. 두 번 알리지 않는다(추천 적용 2026-11-09, BUILD_ORDER PRF-182). 입금 오류를 1시간 [가정] 확인하지 못한 SEV1에도 같은 칸을 쓰고 되돌림 통보를 처음 받을 때 비운다(추천 적용 2026-11-09, BUILD_ORDER HOT-152, 코드 리뷰)"
         timestamptz anomaly_logged_at "조회 답의 금액·주문 어긋남이나 결제사 쪽 취소 상태를 SEV1로 처음 알린 시각. 결제마다 한 번만 낸다. 널 허용(추천 적용 2026-11-09, BUILD_ORDER PRF-182, 코드 리뷰)"
-        timestamptz amount_mismatch_cancel_at "승인 금액이 주문과 달라 자동 취소를 보낸 시각. 부르기 전에 한 번만 쓴다. 널 허용(ADR-0565)"
+        timestamptz amount_mismatch_cancel_at "승인 금액이 주문과 달라 자동 취소를 보낸 시각. 부르기 전에 한 번만 쓰고, 결제사가 처리하지 않은 것이 분명할 때만 지운다. 널 허용(ADR-0565)"
+        timestamptz mismatch_cancel_alerted_at "그 취소가 10분 [가정] 안에 확인되지 않았다고 알린 시각. 한 번만 쓴다. 널 허용(ADR-0565)"
     }
     payment_event {
         uuid payment_id PK
@@ -1319,6 +1320,13 @@ erDiagram
         timestamptz first_result_at "판정자가 20건을 센다. 행은 admitted_at 7일 [가정] 뒤 지운다(추천 적용 2026-11-09, BUILD_ORDER PRF-200, 코드 리뷰)"
         int first_call_ms "널 허용, 0 이상. 첫 승인 호출에 걸린 시간(5초 [가정] 안 결론을 잰다, 추천 적용 2026-11-09, BUILD_ORDER PRF-200)"
         timestamptz first_call_at "널 허용. 첫 승인 호출을 시작한 시각. 판정자가 이 순서로 앞 20건 [가정]을 센다(느린 호출이 표본에서 빠지지 않게, 추천 적용 2026-11-09, BUILD_ORDER PRF-202, 코드 리뷰, 마이그레이션 0011)"
+    }
+    payment_auto_cancel_control {
+        text kind PK "AMOUNT_MISMATCH 하나(ADR-0565)"
+        bool stopped "멈춤이면 자동 취소를 보내지 않는다. 처음 값은 참"
+        text reason "INITIAL·LIMIT(상한 넘음)·OPERATOR(사람이 멈춤)·RELEASED(사람이 풂)"
+        timestamptz changed_at "바꾼 시각. 풀린 뒤의 상한은 이때부터 센다"
+        text changed_by "바꾼 이(system 또는 승인 번호)"
     }
     payment_channel_limit {
         text pg PK "TOSS|PORTONE|SIMULATOR. 첫 승인 호출 429로 낮춘 결제사 채널 상한을 모든 파드가 따르게 둔다(docs/features/payment.md §2 '낮춘 상한의 유지·전파·회복', 추천 적용 2026-11-10, BUILD_ORDER PRF-203, 마이그레이션 0013)"
@@ -1494,6 +1502,8 @@ erDiagram
         text failure_class "ACCOUNT|TRANSIENT|LIMIT_KYC|UNKNOWN(FAILED일 때 실패 코드의 갈래, settlement §12)"
         uuid retry_of_payout_id FK "이 지급 건이 대신한 실패 지급 건(재요청만)"
         int auto_retry_count "같은 지급 건 줄기의 자동 재요청 수. 점검 갈래는 2번까지 [가정]"
+        text send_key "처음 보낸 요청의 멱등키. 답을 모르면 이 요청 그대로만 다시 보낸다. 널 허용(ADR-0568)"
+        timestamptz sent_at "그 요청을 처음 보낸 시각. 널 허용"
     }
     payout_retry_audit {
         uuid id PK "지급 건 재요청 기록(payment 0029, ADR-0369 결정 8). 덧붙이기만 한다"

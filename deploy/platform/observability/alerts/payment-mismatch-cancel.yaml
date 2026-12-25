@@ -1,0 +1,34 @@
+# 금액이 다른 결제의 자동 취소 경보(ADR-0565). 정본: docs/features/payment.md §2 '금액이 다른 결제의 자동 취소', 런북 RB-19.
+# 파드마다 다른 일을 세므로 sum으로 묶는다. 값은 시작할 때 0으로 미리 보인다. 규칙 시험: deploy/platform/observability/test/payment-mismatch-cancel.test.yaml(+ .test.mjs).
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: payment-mismatch-cancel
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: payment-mismatch-cancel
+      interval: 30s
+      rules:
+        - alert: payment_mismatch_cancel_stopped
+          expr: sum(increase(payment_mismatch_cancel_total{event="limit"}[30m])) > 0
+          labels:
+            severity: sev1
+            kind: cause
+          annotations:
+            summary: 금액이 다른 결제의 자동 취소가 상한을 넘어 모두 멈췄다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-19.md
+            dashboard_url: /d/peaket-svc-payment-svc
+            description: '한 시간에 보낼 수 있는 자동 취소 수를 넘었다(payment §2). 정상 결제를 잘못 읽고 있을 수 있으므로 풀지 말고, 최근 취소한 결제를 결제사 화면의 금액과 견준다(RB-19 금액이 다른 결제의 자동 취소).'
+        - alert: payment_mismatch_cancel_unconfirmed
+          expr: sum(increase(payment_mismatch_cancel_total{event="unconfirmed"}[30m])) > 0
+          labels:
+            severity: sev1
+            kind: cause
+          annotations:
+            summary: 보낸 자동 취소가 10분 안에 확인되지 않았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/runbooks/RB-19.md
+            dashboard_url: /d/peaket-svc-payment-svc
+            description: '금액이 다른 결제의 전액 취소를 보냈는데 결제사 조회가 취소를 답하지 않는다. 다시 보내지 않으므로 사람이 결제사 화면에서 확인한다(RB-19 금액이 다른 결제의 자동 취소).'

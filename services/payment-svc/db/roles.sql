@@ -18,6 +18,7 @@ GRANT INSERT ON "outbox" TO "payment_app";
 GRANT SELECT, INSERT, UPDATE ON "partner_receivable" TO "payment_app";
 GRANT SELECT, INSERT, UPDATE ON "payment" TO "payment_app";
 GRANT SELECT, INSERT, UPDATE ON "payment_cancel" TO "payment_app";
+GRANT SELECT, UPDATE ON "payment_auto_cancel_control" TO "payment_app";
 GRANT SELECT, INSERT, UPDATE ON "payment_channel_limit" TO "payment_app";
 GRANT SELECT, INSERT, UPDATE, DELETE ON "payment_confirm_job" TO "payment_app";
 GRANT SELECT, INSERT, UPDATE ON "payment_entry_pause" TO "payment_app";

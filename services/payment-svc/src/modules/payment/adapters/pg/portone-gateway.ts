@@ -421,7 +421,9 @@ export class PortoneGateway implements PaymentGatewayPort {
       ...(c.refundAccount === undefined || bank === undefined ? {} : { refundAccount: { bank, number: c.refundAccount.accountNumber, holderName: c.refundAccount.holderName } }),
     };
     const r = await this.#post('/payments/{paymentId}/cancel', c.paymentRef, body, idem);
-    if (r === 'NO_ANSWER' || r.status >= 500 || r.status === 429) return { outcome: 'UNKNOWN' };
+    if (r === 'NO_ANSWER' || r.status >= 500) return { outcome: 'UNKNOWN' };
+    // 429는 결제사까지 처리되지 않은 요청이다(위 승인과 같다)
+    if (r.status === 429) return { outcome: 'UNKNOWN', throttled: true };
     if (r.status === 200) {
       const s = str((r.json?.cancellation as Record<string, unknown> | undefined)?.status);
       // 공식 스키마의 취소 답에는 남은 금액 칸이 없다. 다른 값으로 계산해 만들지 않는다(필요하면 단독 조회로 읽는다)
@@ -512,6 +514,7 @@ export class PortoneGateway implements PaymentGatewayPort {
     const method = METHOD_CATEGORY.get(str(paymentMethod?.type) ?? '');
     const card = portoneCardOfMethod(paymentMethod);
     const virtualAccount = status === 'WAITING_FOR_DEPOSIT' ? portoneVirtualAccountOf(paymentMethod) : undefined;
+    const currency = str(json?.currency);
     this.#reportChannel(json?.channel);
     return {
       kind: 'FOUND',
@@ -520,6 +523,7 @@ export class PortoneGateway implements PaymentGatewayPort {
       status,
       amount: total,
       balanceAmount: paid - cancelled,
+      ...(currency ? { currency } : {}),
       ...(approvedAt ? { approvedAt } : {}),
       ...(method ? { method } : {}),
       ...(card ? { card } : {}),

@@ -2,8 +2,11 @@
 // 돈이 스스로 움직이는 길이라 '취소하지 않는다'를 먼저 본다. 실제 PostgreSQL의 한 번 규칙은 test-int/payment-unknown-resolver.int.test.ts가 본다.
 import { fakeClock } from '@peaket/platform';
 import { describe, expect, test } from 'vitest';
+import { mismatchAutoCancelOf } from '../src/config.js';
 import { PaymentUnknownResolver } from '../src/modules/payment/application/payment-unknown-resolver.js';
 import type { CancelResult, PaymentGatewayPort, QueryResult } from '../src/modules/payment/domain/payment-gateway.js';
+import type { MismatchCancelClaim } from '../src/modules/payment/domain/mismatch-cancel.js';
+import { mismatchCancelAllowance } from '../src/modules/payment/domain/mismatch-cancel.js';
 import { PgCallGuards } from '../src/modules/payment/domain/pg-call-guard.js';
 import type { UnknownQueryJob } from '../src/modules/payment/domain/unknown-resolver.js';
 import { EVENT_ID, NOW, ORDER_ID, PAYMENT_ID, SECRET_PAYMENT_KEY } from './confirm-cases.js';
@@ -11,17 +14,18 @@ import { EVENT_ID, NOW, ORDER_ID, PAYMENT_ID, SECRET_PAYMENT_KEY } from './confi
 const LEDGER = 55_000;
 const CHARGED = 60_000;
 type Found = Extract<QueryResult, { kind: 'FOUND' }>;
-const found = (over: Partial<Found> = {}): QueryResult => ({ kind: 'FOUND', paymentRef: SECRET_PAYMENT_KEY, orderRef: ORDER_ID, status: 'APPROVED', amount: CHARGED, balanceAmount: CHARGED, method: 'CARD', ...over });
+const found = (over: Partial<Found> = {}): QueryResult => ({ kind: 'FOUND', paymentRef: SECRET_PAYMENT_KEY, orderRef: ORDER_ID, status: 'APPROVED', amount: CHARGED, balanceAmount: CHARGED, currency: 'KRW', method: 'CARD', ...over });
 
-async function run(answers: (QueryResult | Error)[], o: { job?: Partial<UnknownQueryJob>; cancel?: CancelResult | Error; claim?: boolean | Error; off?: boolean } = {}) {
+async function run(answers: (QueryResult | Error)[], o: { job?: Partial<UnknownQueryJob>; cancel?: CancelResult | Error; claim?: MismatchCancelClaim | Error; off?: boolean; tokens?: number } = {}) {
   const calls: string[] = [];
   const cancels: unknown[] = [];
-  const done: unknown[] = [];
+  const reports: { event: string; amount?: number }[] = [];
+  const released: number[] = [];
   const resolved: unknown[] = [];
   const logs: string[] = [];
   const gateway = {
     pg: 'SIMULATOR',
-    capabilities: () => ({ callsPerSecond: 300 }),
+    capabilities: () => ({ callsPerSecond: o.tokens === undefined ? 300 : o.tokens * 5 }),
     query: async () => {
       calls.push('query');
       const a = answers.length > 1 ? answers.shift()! : answers[0]!;
@@ -47,19 +51,20 @@ async function run(answers: (QueryResult | Error)[], o: { job?: Partial<UnknownQ
     signals: new Proxy({}, { get: () => () => undefined }) as never,
     clock,
     guards: new PgCallGuards({ gateways, podCount: 1, clock, signals: new Proxy({}, { get: () => () => undefined }) as never, log: { throttledFirst: () => undefined } }),
+    mismatchReport: ({ event, amount }) => void reports.push({ event, ...(amount === undefined ? {} : { amount }) }),
     ...(o.off ? {} : {
       mismatchCancels: {
         claim: async () => {
           calls.push('claim');
           if (o.claim instanceof Error) throw o.claim;
-          return o.claim ?? true;
+          return o.claim ?? { kind: 'CLAIMED', atMs: NOW };
         },
-        done: (e: unknown) => void done.push(e),
+        release: async (_job, atMs) => void released.push(atMs),
       },
     }),
   });
   const outcome = await resolver.runJob(job);
-  return { calls, cancels, done, resolved, logs, outcome };
+  return { calls, cancels, reports, released, resolved, logs, outcome };
 }
 
 describe('취소하지 않는다', () => {
@@ -91,6 +96,8 @@ describe('취소하지 않는다', () => {
     ['금액을 읽지 못한 답', { amount: Number.NaN }, {}],
     ['금액이 0인 답', { amount: 0, balanceAmount: 0 }, {}],
     ['가상계좌처럼 환급 계좌가 필요한 수단', { method: 'OTHER' }, {}],
+    ['통화를 모르는 답', { currency: undefined }, {}],
+    ['원화가 아닌 답', { currency: 'USD' }, {}],
     ['수단을 모르는 답', { method: undefined }, {}],
     ['입금 대기 결제', {}, { deposit: {} }],
     ['승인 원장의 입금 오류 확인', {}, { reversalCheck: {} }],
@@ -102,13 +109,29 @@ describe('취소하지 않는다', () => {
     expect(r.calls).not.toContain('cancel');
   });
 
-  test('P-T83 표시를 이번에 쓰지 못했거나(다른 파드가 먼저 보냄) 쓰기가 실패하면 부르지 않는다', async () => {
-    for (const claim of [false, new Error('db')]) {
+  test('P-T83 멈춰 있거나, 상한을 넘었거나, 이미 보냈거나, 표시 쓰기가 실패하면 부르지 않는다', async () => {
+    for (const [claim, reports] of [
+      [{ kind: 'STOPPED' }, [{ event: 'stopped' }]],
+      [{ kind: 'LIMIT' }, [{ event: 'limit' }]],
+      [{ kind: 'SKIPPED' }, []],
+      [new Error('db'), []],
+    ] as const) {
       const r = await run([found()], { claim });
       expect(r.calls).toEqual(['query', 'query', 'claim']);
-      expect(r.done).toEqual([]);
+      expect(r.reports).toEqual(reports);
     }
   });
+
+  test('P-T83 취소에 쓸 호출 토큰이 없으면 표시도 쓰지 않는다', async () => {
+    // 묶음 크기가 토큰 두 개라 두 번 조회하고 나면 남지 않는다
+    const r = await run([found()], { tokens: 2 });
+    expect(r.calls).toEqual(['query', 'query']);
+  });
+
+  test('P-T83 한 시간 상한은 승인 100건에 1건이고 적어도 1건, 많아도 5건이다', () => {
+    expect([0, 99, 100, 199, 200, 499, 500, 100_000].map(mismatchCancelAllowance)).toEqual([1, 1, 1, 1, 2, 4, 5, 5]);
+  });
+
 
   test('P-T83 기능을 끄면 전처럼 SEV1만 남긴다', async () => {
     const r = await run([found()], { off: true });
@@ -122,15 +145,23 @@ describe('한 번만 전액 취소한다', () => {
     const r = await run([found()]);
     expect(r.calls).toEqual(['query', 'query', 'claim', 'cancel']);
     expect(r.cancels).toEqual([{ paymentRef: SECRET_PAYMENT_KEY, amount: 'ALL', reason: 'AMOUNT_MISMATCH', idemKey: `cancel-mismatch-${PAYMENT_ID}`, expectedBalance: CHARGED }]);
-    expect(r.done).toEqual([{ orderId: ORDER_ID, result: 'cancelled' }]);
+    expect(r.reports).toEqual([{ event: 'sent', amount: CHARGED }, { event: 'cancelled' }]);
     expect(r.resolved).toEqual([]);
   });
 
   test.each<[string, CancelResult | Error]>([['모른다고 답함', { outcome: 'UNKNOWN' }], ['처리 중', { outcome: 'CANCEL_PENDING' }], ['거절', { outcome: 'REJECTED' }], ['던짐', new Error('socket')]])('P-T83 취소가 %s이면 결과 모름으로 두고 확인하지 못했다고 남긴다', async (_name, cancel) => {
     const r = await run([found()], { cancel });
     expect(r.calls.filter((c) => c === 'cancel')).toHaveLength(1);
-    expect(r.done).toEqual([{ orderId: ORDER_ID, result: 'unconfirmed' }]);
+    expect(r.reports.map((e) => e.event)).toEqual(['sent', 'unanswered']);
+    expect(r.released).toEqual([]);
     expect(r.resolved).toEqual([]);
+  });
+
+  test('P-T83 결제사가 429로 처리 전에 돌려보냈을 때만 표시를 지워 다음 조회가 같은 멱등키로 다시 보내게 한다', async () => {
+    const r = await run([found()], { cancel: { outcome: 'UNKNOWN', throttled: true } });
+    expect(r.released).toEqual([NOW]);
+    expect(r.reports.map((e) => e.event)).toEqual(['sent', 'throttled']);
+    expect(r.calls.filter((c) => c === 'cancel')).toHaveLength(1);
   });
 
   test('P-T83 보낸 뒤 결제사가 전액 취소라고 답하면 돈을 받지 않은 결제로 닫고, 뒤늦게 금액이 맞는 승인이 와도 승인으로 쓰지 않는다', async () => {
@@ -143,5 +174,13 @@ describe('한 번만 전액 취소한다', () => {
     const theirs = await run([found({ status: 'CANCELED', balanceAmount: 0 })]);
     expect(theirs.resolved).toEqual([]);
     expect(theirs.logs).toContain('cancelledAtPg');
+  });
+});
+
+describe('켜고 끄기', () => {
+  test('P-T83 기본은 끔이고 on일 때만 켜며, 다른 글이면 시작하지 않는다', () => {
+    expect([{}, { PEAKET_PAYMENT_MISMATCH_AUTO_CANCEL: '' }, { PEAKET_PAYMENT_MISMATCH_AUTO_CANCEL: 'off' }].map(mismatchAutoCancelOf)).toEqual([false, false, false]);
+    expect(mismatchAutoCancelOf({ PEAKET_PAYMENT_MISMATCH_AUTO_CANCEL: 'on' })).toBe(true);
+    for (const v of ['ON', 'true', '1']) expect(() => mismatchAutoCancelOf({ PEAKET_PAYMENT_MISMATCH_AUTO_CANCEL: v })).toThrow(/on이나 off/);
   });
 });

@@ -1,7 +1,8 @@
 // UNKNOWN 해소의 로그(BUILD_ORDER PRF-182, ASVS v5.0.0-16.2.5·16.3.4). 주문 ID·결제사만 싣고 결제 키·토큰·금액은 싣지 않는다.
 // 오류 객체는 싣지 않고 safeErrorCode만 싣는다(드라이버 오류의 글에 SQL 문장 값이 실릴 수 있다).
+import type { MismatchCancelEvent } from '../domain/mismatch-cancel.js';
 import type { PlatformLogger } from '@peaket/platform';
-import type { PaymentUnknownLog } from '../domain/ports.js';
+import type { MismatchCancelReport, PaymentUnknownLog } from '../domain/ports.js';
 import { safeErrorCode } from '../../../safe-error-code.js';
 
 /** CS 처리함 건의 종류 표시(계약이 없어 로그 표시로만 둔다, GAT-280) */
@@ -20,15 +21,25 @@ function quietly(write: () => void): void {
   }
 }
 
-/** 금액이 다른 결제의 자동 취소 로그. 취소를 확인하면 warn(payment-amount-mismatch-cancelled), 확인하지 못하면 error(payment-amount-mismatch-cancel-unconfirmed, SEV1, csCase) */
+const MISMATCH_LINES: Readonly<Record<MismatchCancelEvent, { readonly kind: string; readonly sev1?: true; readonly text: string }>> = {
+  sent: { kind: 'payment-amount-mismatch-cancel-sent', text: '승인 금액이 주문과 다른 결제의 전액 취소를 보낸다' },
+  cancelled: { kind: 'payment-amount-mismatch-cancelled', text: '결제사가 자동 취소를 받아들였다(다음 조회가 확인한 뒤 닫는다)' },
+  unanswered: { kind: 'payment-amount-mismatch-cancel-unanswered', text: '자동 취소의 답이 분명하지 않다(다시 보내지 않고 조회로 확인한다)' },
+  throttled: { kind: 'payment-amount-mismatch-cancel-throttled', text: '결제사가 자동 취소를 처리 전에 돌려보냈다(다음 조회 때 다시 확인한다)' },
+  stopped: { kind: 'payment-amount-mismatch-cancel-stopped', text: '자동 취소가 멈춰 있어 보내지 않았다' },
+  limit: { kind: 'payment-amount-mismatch-cancel-limit', sev1: true, text: '자동 취소가 상한을 넘어 모두 멈췄다(사람이 까닭을 본 뒤 푼다, RB-19)' },
+  unconfirmed: { kind: 'payment-amount-mismatch-cancel-unconfirmed', sev1: true, text: '승인 금액이 주문과 다른 결제의 자동 취소를 10분 안에 확인하지 못했다(사람이 결제사에서 본다, RB-19)' },
+};
+
+/** 금액이 다른 결제의 자동 취소 로그. 멈춤(limit)과 확인 못 함(unconfirmed)은 error(SEV1, csCase), 나머지는 warn이다 */
 export const mismatchCancelLog =
-  (logger: Pick<PlatformLogger, 'warn' | 'error'>) =>
-  ({ orderId, result }: { readonly orderId: string; readonly result: 'cancelled' | 'unconfirmed' }): void =>
-    quietly(() =>
-      result === 'cancelled'
-        ? logger.warn({ kind: 'payment-amount-mismatch-cancelled', orderId }, '승인 금액이 주문과 다른 결제를 전액 취소했다')
-        : logger.error({ kind: 'payment-amount-mismatch-cancel-unconfirmed', severity: 'SEV1', orderId, csCase: PAYMENT_UNKNOWN_CS_CASE }, '승인 금액이 주문과 다른 결제의 자동 취소를 확인하지 못했다(다시 보내지 않는다. 사람이 결제사에서 본다)'),
-    );
+  (logger: Pick<PlatformLogger, 'warn' | 'error'>): MismatchCancelReport =>
+  ({ event, orderId }) =>
+    quietly(() => {
+      const { kind, sev1, text } = MISMATCH_LINES[event];
+      if (sev1) logger.error({ kind, severity: 'SEV1', orderId, csCase: PAYMENT_UNKNOWN_CS_CASE }, text);
+      else logger.warn({ kind, orderId }, text);
+    });
 
 /**
  * 플랫폼 로거에 잇는다. 줄의 kind: amountMismatch는 error(payment-unknown-amount-mismatch, SEV1), orderMismatch는 error(payment-unknown-order-mismatch, SEV1),

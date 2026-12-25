@@ -13,6 +13,9 @@ import type { PaymentGatewayPort } from '../src/modules/payment/domain/payment-g
 import { CONFIRM_CALL_BUDGET_MS } from '../src/modules/payment/domain/payment-gateway.js';
 import { pgAdapterContract, type PgContractHarness } from './pg-contract.js';
 
+/** 토스 어댑터만 서명을 보고 그 결과를 싣는다(D25-8 라9). 이 파일의 웹훅에는 서명 머리가 없다 */
+const signature = (g: { readonly pg: string }) => (g.pg === 'TOSS' ? { signature: 'missing' as const } : {});
+
 const SECRET = `sim_sk_${randomBytes(16).toString('hex')}`;
 const CLIENT = 'sim_ck_test_client';
 const BASE = { baseUrl: 'http://pg.test', secretKey: SECRET, clientKey: CLIENT };
@@ -350,7 +353,7 @@ describe.each<[string, Make]>([
     ['부분 취소', { status: 200, body: { status: 'PARTIAL_CANCELED', balanceAmount: 7_000 } }, { outcome: 'CANCELLED', balanceAmount: 7_000 }],
     ['200인데 다른 상태', { status: 200, body: { status: 'DONE' } }, { outcome: 'UNKNOWN' }],
     ['처리 중', { status: 409, body: { code: 'IDEMPOTENT_REQUEST_PROCESSING' } }, { outcome: 'CANCEL_PENDING', pgCode: 'IDEMPOTENT_REQUEST_PROCESSING' }],
-    ['429', { status: 429, raw: '' }, { outcome: 'UNKNOWN' }],
+    ['429', { status: 429, raw: '' }, { outcome: 'UNKNOWN', throttled: true }],
     ['5xx', { status: 500, raw: '' }, { outcome: 'UNKNOWN' }],
     ['이미 전액 취소', { status: 400, body: { code: 'ALREADY_CANCELED_PAYMENT' } }, { outcome: 'CANCELLED', balanceAmount: 0, pgCode: 'ALREADY_CANCELED_PAYMENT' }],
     ['거절', { status: 400, body: { code: 'NOT_CANCELABLE_PAYMENT' } }, { outcome: 'REJECTED', pgCode: 'NOT_CANCELABLE_PAYMENT' }],
@@ -392,7 +395,7 @@ describe.each<[string, Make]>([
 
   it('P-T16_웹훅: 전송 ID를 중복 제거 키로 쓰고(머리 이름 대소문자 무관) 상태를 싣지 않는다', () => {
     const gateway = make();
-    expect(gateway.parseWebhook({ 'TossPayments-Webhook-Transmission-Id': 'wh_1' }, body)).toEqual({ kind: 'TRIGGER', dedupKey: `${gateway.pg}:wh_1`, paymentRef: 'tgen_1', orderRef: 'order-1' });
+    expect(gateway.parseWebhook({ 'TossPayments-Webhook-Transmission-Id': 'wh_1' }, body)).toEqual({ kind: 'TRIGGER', ...signature(gateway), dedupKey: `${gateway.pg}:wh_1`, paymentRef: 'tgen_1', orderRef: 'order-1' });
   });
 
   it.each<[string, Record<string, string | string[]>, string]>([
@@ -434,8 +437,8 @@ describe.each<[string, Make]>([
   it('P-T16_리뷰 고침 낮음: 웹훅의 결제 키·주문 ID는 200자까지 받고 주문 ID는 없어도 된다 [ASVS v5.0.0-2.2.1]', () => {
     const gateway = make();
     const long = 'x'.repeat(200);
-    expect(gateway.parseWebhook(hook, webhookOf({ paymentKey: long, orderId: long }))).toEqual({ kind: 'TRIGGER', dedupKey: `${gateway.pg}:wh_1`, paymentRef: long, orderRef: long });
-    expect(gateway.parseWebhook(hook, webhookOf({ paymentKey: 'tgen_1' }))).toEqual({ kind: 'TRIGGER', dedupKey: `${gateway.pg}:wh_1`, paymentRef: 'tgen_1' });
+    expect(gateway.parseWebhook(hook, webhookOf({ paymentKey: long, orderId: long }))).toEqual({ kind: 'TRIGGER', ...signature(gateway), dedupKey: `${gateway.pg}:wh_1`, paymentRef: long, orderRef: long });
+    expect(gateway.parseWebhook(hook, webhookOf({ paymentKey: 'tgen_1' }))).toEqual({ kind: 'TRIGGER', ...signature(gateway), dedupKey: `${gateway.pg}:wh_1`, paymentRef: 'tgen_1' });
   });
 });
 
@@ -613,12 +616,12 @@ describe('P-T16 토스 어댑터만의 것', () => {
   it('P-T16_입금 통보(DEPOSIT_CALLBACK)는 주문 ID와 대조할 secret만 실은 조회 신호이고 상태를 싣지 않는다 [ASVS v5.0.0-16.2.5]', () => {
     const deposit = JSON.stringify({ createdAt: '2026-11-09T10:00:00.000000', secret: 'deposit-secret', status: 'DONE', transactionKey: 't', orderId: 'order-1' });
     const parsed = toss().parseWebhook({ 'tosspayments-webhook-transmission-id': 'wh_1' }, deposit);
-    expect(parsed).toEqual({ kind: 'TRIGGER', dedupKey: 'TOSS:deposit:t:DONE:2026-11-09T10:00:00.000000', orderRef: 'order-1', depositSecret: 'deposit-secret', depositDone: true });
+    expect(parsed).toEqual({ kind: 'TRIGGER', signature: 'missing', dedupKey: 'TOSS:deposit:t:DONE:2026-11-09T10:00:00.000000', orderRef: 'order-1', depositSecret: 'deposit-secret', depositDone: true });
   });
 
   it('P-T16_리뷰 고침 L6: 입금 통보는 전송 ID 머리에 기대지 않고 거래 키와 상태로 중복을 가른다(머리가 없어도 받고, 다시 보내도 같은 키다)', () => {
     const deposit = JSON.stringify({ createdAt: '2026-11-09T10:00:00.000000', secret: 'deposit-secret', status: 'DONE', transactionKey: 'tx-1', orderId: 'order-1' });
-    const expected = { kind: 'TRIGGER', dedupKey: 'TOSS:deposit:tx-1:DONE:2026-11-09T10:00:00.000000', orderRef: 'order-1', depositSecret: 'deposit-secret', depositDone: true };
+    const expected = { kind: 'TRIGGER', signature: 'missing', dedupKey: 'TOSS:deposit:tx-1:DONE:2026-11-09T10:00:00.000000', orderRef: 'order-1', depositSecret: 'deposit-secret', depositDone: true };
     expect(toss().parseWebhook({}, deposit)).toEqual(expected);
     expect(toss().parseWebhook({ 'tosspayments-webhook-transmission-id': 'wh_1' }, deposit)).toEqual(expected);
     expect(toss().parseWebhook({ 'tosspayments-webhook-transmission-id': 'wh_2' }, deposit)).toEqual(expected);
@@ -644,7 +647,7 @@ describe('P-T16 토스 어댑터만의 것', () => {
 
   it('P-T17_리뷰 고침 H1: 전송 ID는 128자까지 받고 형식을 더 따지지 않는다(토스 문서가 불투명한 글이라고 적는다) [ASVS v5.0.0-2.2.1]', () => {
     const body = JSON.stringify({ eventType: 'PAYMENT_STATUS_CHANGED', data: { paymentKey: 'tgen_1' } });
-    for (const id of ['x'.repeat(128), 'a.b:c/d+e=~!']) expect(toss().parseWebhook({ 'tosspayments-webhook-transmission-id': id }, body)).toEqual({ kind: 'TRIGGER', dedupKey: `TOSS:${id}`, paymentRef: 'tgen_1' });
+    for (const id of ['x'.repeat(128), 'a.b:c/d+e=~!']) expect(toss().parseWebhook({ 'tosspayments-webhook-transmission-id': id }, body)).toEqual({ kind: 'TRIGGER', signature: 'missing', dedupKey: `TOSS:${id}`, paymentRef: 'tgen_1' });
   });
 
   it.each<[string, Record<string, unknown>]>([

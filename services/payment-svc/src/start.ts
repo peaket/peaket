@@ -16,7 +16,7 @@ import { hostname } from 'node:os';
 import type { Writable } from 'node:stream';
 import { type Clock, createDatabase, createHotRedis, createService, FunnelStageSignals, HotPathMetrics, inClusterLeaseApi, internalGrpcTokenFromEnv, invRefKeyInfoGauge, type LeaseApi, LeaseElector, memoryLeaseApi, type PlatformLogger, ProblemError, reauthJtiStoreFromEnv, systemClock, tenantRateLimitRedisUrlFromEnv } from '@peaket/platform';
 import { AppModule } from './app.module.js';
-import { assertPgAdapters, checkoutAdapterWarnings, loadCheckoutConfig, loadEntryPausePrometheusUrl, loadPaymentServiceConfig, loadPgApprovalTps, loadPgCallGuardConfig, loadPortoneChannelMap, loadPortoneGatewayConfig, loadSimulatorGatewayConfig, loadTossGatewayConfig, PAYMENT_BATCH_POOL_MAX, PAYMENT_HOT_POOL_MAX, webhookAcceptsSimulator } from './config.js';
+import { assertPgAdapters, checkoutAdapterWarnings, loadCheckoutConfig, loadEntryPausePrometheusUrl, loadPaymentServiceConfig, loadPgApprovalTps, loadPgCallGuardConfig, loadPortoneChannelMap, loadPortoneGatewayConfig, loadSimulatorGatewayConfig, loadTossGatewayConfig, mismatchAutoCancelOf, PAYMENT_BATCH_POOL_MAX, PAYMENT_HOT_POOL_MAX, webhookAcceptsSimulator } from './config.js';
 import { startGrpcServer } from './grpc-server.js';
 import { paymentControlPlane } from './control/payment-control.js';
 import { SimulatorPaymentGateway } from './modules/payment/adapters/pg/simulator-gateway.js';
@@ -146,6 +146,7 @@ import {
   ReceiveSettlementWebhook,
   TossPayoutGateway,
   tossPayoutConfigured,
+  tossPayoutEnabled,
   tossPayoutTerms,
   UnconfiguredSettlementWebhook,
   type PayoutGateway,
@@ -185,7 +186,11 @@ export function assembleTossPayout(
   baseUrl: string;
   createWebhook(o: { settlements: Settlements; store: SettlementStore; log: SettlementApprovalLog; signals?: SettlementSignals }): SettlementWebhookReceiver;
 } {
-  const config = tossPayoutConfigured(env);
+  const configured = tossPayoutConfigured(env);
+  // 키가 있어도 켜기 전 확인(settlement §5.2 '토스 지급대행을 켜기 전')을 마치고 on을 넣기 전에는 서지 않는다. 확인할 것이 없는 local·ci는 키만 본다
+  const enabled = tossPayoutEnabled(env);
+  if (configured && !enabled) deps.log.warn({ kind: 'toss-payout-disabled' }, '토스 지급대행의 키는 있지만 PEAKET_PG_TOSS_PAYOUT_ENABLED가 on이 아니라 켜지 않는다');
+  const config = enabled ? configured : undefined;
   const override = env.PEAKET_ENV === 'local' || env.PEAKET_ENV === 'ci' ? env.PEAKET_PG_TOSS_PAYOUT_BASE_URL?.trim() : undefined;
   const baseUrl = deps.baseUrl ?? (override ? override : TOSS_PAYOUT_BASE_URL);
   const now = () => new Date(deps.clock.now());
@@ -244,6 +249,8 @@ export interface StartedService {
 export async function start(o: StartOptions): Promise<StartedService> {
   const { env } = o;
   const config = loadPaymentServiceConfig(env);
+  // 돈이 스스로 움직이는 기능이라 기본은 끔이고, 모르는 값이면 듣기 전에 시작을 막는다(ADR-0565)
+  const mismatchAutoCancel = mismatchAutoCancelOf(env);
   // 토스 지급대행 설정(ADR-0369 결정 2). 반만 있거나 보안 키 모양이 틀리면 듣기 전에(DB·포트보다 먼저) 시작 실패다. 전송의 보안 로그는 서비스가 선 뒤 잇는 승인 로그로 남긴다
   let approvalLog: SettlementApprovalLog | undefined;
   const lateTossLog: SettlementApprovalLog = {
@@ -599,7 +606,8 @@ let circuitsRef: PgCircuits | undefined;
   wakeConfirm = () => {
     void confirmRunner.tick();
   };
-  const unknownResolver = new PaymentUnknownResolver({ queries: confirmJobs, gateways, guards, log: paymentUnknownLog(service.logger), signals: unknownSignals, clock: systemClock, methodRefs, methodRefSignals, deposit, disallowedDeposit, resolution: resolutionSignals, funnel, ...(env.PEAKET_PAYMENT_MISMATCH_AUTO_CANCEL?.trim() === 'off' ? {} : { mismatchCancels: { claim: (job) => confirmJobs.claimMismatchCancel(job), done: mismatchCancelLog(service.logger) } }) });
+  const logMismatch = mismatchCancelLog(service.logger);
+  const unknownResolver = new PaymentUnknownResolver({ queries: confirmJobs, gateways, guards, log: paymentUnknownLog(service.logger), signals: unknownSignals, clock: systemClock, methodRefs, methodRefSignals, deposit, disallowedDeposit, resolution: resolutionSignals, funnel, ...(mismatchAutoCancel ? { mismatchCancels: { claim: (job) => confirmJobs.claimMismatchCancel(job), release: (job, atMs) => confirmJobs.releaseMismatchCancel(job, atMs) } } : {}), mismatchReport: (e) => { logMismatch(e); unknownSignals.mismatchCancel(e); } });
   unknownResolver.start();
 
   // 새 결제 진입 정지 판정자(BUILD_ORDER PRF-202, ADR-0105 결정 8): Lease로 뽑은 파드 하나가 돈다. 파드 밖(local·ci)은 이 프로세스 하나만 리더다

@@ -75,6 +75,8 @@ export const payment = pgTable(
     virtualAccountAllowed: boolean('virtual_account_allowed'),
     /** 금액이 달라 자동 취소를 보낸 시각(ADR-0565). 부르기 전에 한 번만 쓴다 */
     amountMismatchCancelAt: at('amount_mismatch_cancel_at'),
+    /** 그 취소가 10분 안에 확인되지 않았다고 알린 시각(한 번) */
+    mismatchCancelAlertedAt: at('mismatch_cancel_alerted_at'),
   },
   (t) => [
     uniqueIndex('payment_order_id_key').on(t.orderId),
@@ -84,6 +86,8 @@ export const payment = pgTable(
     index('payment_unknown_status_changed_idx').on(t.statusChangedAt).where(sql`${t.status} = 'UNKNOWN'`),
     // 승인 중인 채 1시간이 지난 결제 찾기(0064, 소유자 결정 D25-8 라4)
     index('payment_accepted_status_changed_idx').on(t.statusChangedAt).where(sql`${t.status} = 'ACCEPTED'`),
+    // 자동 취소의 한 시간 상한과 확인 못 함 쓸기(0065, ADR-0565). 보낸 결제만 든다
+    index('payment_mismatch_cancel_idx').on(t.amountMismatchCancelAt).where(sql`${t.amountMismatchCancelAt} IS NOT NULL`),
     // 웹훅의 결제 참조로 원장 찾기(docs/data.md §5.1, BUILD_ORDER HOT-150, 마이그레이션 0005)
     index('payment_pg_ref_idx').on(t.pg, t.pgPaymentRef),
     // 대사의 원장 쪽 단계와 해시 지우기(docs/data.md §5.1, BUILD_ORDER HOT-153, 마이그레이션 0008)
@@ -416,6 +420,22 @@ export const paymentOpsCorrection = pgTable(
     check('payment_ops_correction_attempt_check', sql`${t.attempt} >= 0 AND ${t.attempt} <= 3`),
     check('payment_ops_correction_amount_check', sql`${t.amount} > 0`),
   ],
+);
+
+/**
+ * 자동 취소의 멈춤 스위치(ADR-0565). 종류마다 한 줄이고, 표시를 쓸 때마다 잠그고 읽는다. 상한을 넘으면 서비스가 멈추고 사람만 푼다(RB-19).
+ * 처음 값은 멈춤이다
+ */
+export const paymentAutoCancelControl = pgTable(
+  'payment_auto_cancel_control',
+  {
+    kind: text('kind').primaryKey(),
+    stopped: boolean('stopped').notNull(),
+    reason: text('reason').notNull(),
+    changedAt: at('changed_at').notNull(),
+    changedBy: text('changed_by').notNull(),
+  },
+  (t) => [check('payment_auto_cancel_control_kind_check', sql`${t.kind} IN ('AMOUNT_MISMATCH')`), check('payment_auto_cancel_control_reason_check', sql`${t.reason} IN ('INITIAL', 'LIMIT', 'OPERATOR', 'RELEASED')`)],
 );
 
 export const webhookReceipt = pgTable(

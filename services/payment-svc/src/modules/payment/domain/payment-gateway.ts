@@ -153,6 +153,8 @@ export type QueryResult =
       status: QueryStatus;
       amount: number;
       balanceAmount: number;
+      /** 결제사가 답한 통화. 답에 없으면 비운다(자동 취소만 본다, ADR-0565) */
+      currency?: string;
       approvedAt?: string;
       /** 결제 수단 분류. 어댑터가 결제사 값을 분류해 싣는다. 모르면 비운다(BUILD_ORDER PRF-182, 코드 리뷰) */
       method?: PayMethodCategory;
@@ -238,6 +240,8 @@ export type CancelOutcome = 'CANCELLED' | 'CANCEL_PENDING' | 'REJECTED' | 'UNKNO
 
 export interface CancelResult {
   outcome: CancelOutcome;
+  /** UNKNOWN 가운데 결제사가 429로 처리 전에 돌려보낸 것이 분명할 때만 참이다 */
+  throttled?: true;
   balanceAmount?: number;
   pgCode?: string;
   /** REJECTED의 까닭이 환불 계좌 확인 실패(은행·계좌번호·예금주)일 때만 싣는다(docs/features/payment.md §6 '가상계좌 환불 계좌 전달의 첫 구현', BUILD_ORDER GAT-090) */
