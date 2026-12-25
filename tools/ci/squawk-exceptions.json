@@ -1728,9 +1728,10 @@
   },
   "services/ticket-svc/migrations/0040_scan_tables_monthly_partitions.sql": {
     "rules": [
-      "renaming-table"
+      "renaming-table",
+      "require-concurrent-index-creation"
     ],
-    "reason": "ADR-0588: 옛 표를 기본 파티션으로 바꾸며 같은 트랜잭션에서 같은 이름의 새 표를 세운다. 앞선 판의 앱도 그대로 읽고 쓴다. 소유자 승인 2026-12-25(D25-23)",
+    "reason": "ADR-0588: 옛 표를 기본 파티션으로 바꾸며 같은 트랜잭션에서 같은 이름의 새 표를 세운다. 앞선 판의 앱도 그대로 읽고 쓴다. 소유자 승인 2026-12-25(D25-23). 색인 둘은 같은 파일에서 만든 빈 새 부모 표의 것이다. 소유자 승인 2026-12-26",
     "expiresAt": "2027-06-30"
   },
   "services/v0-monolith/migrations/0000_v0_inventory.sql": {
@@ -1854,6 +1855,84 @@
     "expiresAt": "2027-06-30"
   },
   "services/payment-svc/migrations/0050_product_refund_scan.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "값 검사 제약을 새 값까지 담은 것으로 바꾼다. 옛 제약을 지운 뒤 같은 이름으로 NOT VALID 제약을 바로 더하는 꼴(docs/devops.md §7.2)이고 옛 값을 모두 담는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0127_event_scale_change.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "색인은 모두 같은 파일에서 만든 빈 새 표의 것이라 트랜잭션 안에서 만들어도 기존 행이나 요청을 막지 않는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0131_display_revision.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "색인은 모두 같은 파일에서 만든 빈 새 표의 것이라 트랜잭션 안에서 만들어도 기존 행이나 요청을 막지 않는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/core-svc/migrations/0145_production_image_takedown.sql": {
+    "rules": [
+      "ban-drop-constraint",
+      "require-concurrent-index-creation"
+    ],
+    "reason": "값 검사 제약을 새 값까지 담은 것으로 바꾼다. 옛 제약을 지운 뒤 같은 이름으로 NOT VALID 제약을 바로 더하는 꼴(docs/devops.md §7.2)이고 옛 값을 모두 담는다. 소유자 승인 2026-12-26 색인은 모두 같은 파일에서 만든 빈 새 표의 것이라 트랜잭션 안에서 만들어도 기존 행이나 요청을 막지 않는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0055_admin_break_glass_request.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "값 검사 제약을 새 값까지 담은 것으로 바꾼다. 옛 제약을 지운 뒤 같은 이름으로 NOT VALID 제약을 바로 더하는 꼴(docs/devops.md §7.2)이고 옛 값을 모두 담는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/identity-svc/migrations/0060_consent_human_check.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "값 검사 제약을 새 값까지 담은 것으로 바꾼다. 옛 제약을 지운 뒤 같은 이름으로 NOT VALID 제약을 바로 더하는 꼴(docs/devops.md §7.2)이고 옛 값을 모두 담는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0105_admin_data_access_fraud_case.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "값 검사 제약을 새 값까지 담은 것으로 바꾼다. 옛 제약을 지운 뒤 같은 이름으로 NOT VALID 제약을 바로 더하는 꼴(docs/devops.md §7.2)이고 옛 값을 모두 담는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0109_request_personal_data_purge.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "대상자 목록 검사를 지운 요청의 빈 목록까지 받게 바꾼다(ADR-0579). 옛 제약을 지운 뒤 같은 이름의 NOT VALID 제약을 바로 더하고 0118이 검증한다. 지운 때가 없는 옛 행의 조건은 그대로다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0110_retention_hold.sql": {
+    "rules": [
+      "require-concurrent-index-creation"
+    ],
+    "reason": "색인은 모두 같은 파일에서 만든 빈 새 표의 것이라 트랜잭션 안에서 만들어도 기존 행이나 요청을 막지 않는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0111_admin_data_access_retention_hold.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "값 검사 제약을 새 값까지 담은 것으로 바꾼다. 옛 제약을 지운 뒤 같은 이름으로 NOT VALID 제약을 바로 더하는 꼴(docs/devops.md §7.2)이고 옛 값을 모두 담는다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0115_event_cancellation_two_people.sql": {
+    "rules": [
+      "ban-drop-constraint"
+    ],
+    "reason": "판정한 사람과 확정한 사람이 같으면 거절하는 검사를 더한다(ADR-0597). 지우는 줄은 다시 돌려도 되게 하는 IF EXISTS이고 옛 제약은 없으며, NOT VALID로 더한 뒤 0116이 검증한다. 소유자 승인 2026-12-26",
+    "expiresAt": "2027-06-30"
+  },
+  "services/ops-svc/migrations/0120_retention_hold_legal_records.sql": {
     "rules": [
       "ban-drop-constraint"
     ],
