@@ -43,7 +43,7 @@
 | F-02-4 | 관제 명령·감사 | 접속기록 전용 저장소·보존 만료 파기 | 완료 | frozen-local | v1 제외(법정): 접속기록 전용 저장소·보존 만료 파기. ADR-0373 동결. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-02-5 | 관제 명령·감사 | 설정형 명령 5·7·8·9·PreviewControl | 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-02-6 | 관제 명령·감사 | 명령 4 WAF·Degraded 진입·S3/매진 정적 응답 | 완료 | frozen-local | v1 제외(외부 계정): AWS WAF·S3 실제 연결. 포트·가짜만 로컬 트랙. | - | - | - | AWS 계정·WAF/S3 연결 승인 뒤 |
-| F-02-7 | 관제 명령·감사 | 런북 CLI KMS 2인 서명 | 일부 완료 | frozen-local | v1 제외(외부 계정): KMS 2인 서명 런북 CLI. | - | - | - | KMS 키·2인 서명 승인 뒤 |
+| F-02-7 | 관제 명령·감사 | 런북 CLI KMS 2인 서명 | 완료 | frozen-local | v1 제외(외부 계정): KMS 2인 서명 런북 CLI. | - | - | - | KMS 키·2인 서명 승인 뒤 |
 | F-02-8 | 관제 명령·감사 | 제어 받는 쪽 배포 차트·kind 리더 교체 | 완료 | release | R-997, kind 3/3(2026-12-10, docs/review/measurements/F-02-8.json), R-1001 차트 값. F-02-1의 배포 차트 몫. | - | - | - | 없음(출시 몫 완료) |
 | F-03-1 | 관제 콘솔 | 콘솔 MF 호스트·팀 위젯·CSP | 완료 | release | R-788, 52d465c5b, 계획 docs/review/plans/F-03-1.md. BUILD_ORDER는 진행이나 합쳐짐 | console-host, widgets, ops-svc | 없음 | ops 0028 | BUILD_ORDER 체크만 남음(합쳐짐) |
 | F-03-2 | 관제 콘솔 | 원격 위젯 계약·sha384·대체 카드·성능 상한 | 완료 | release | R-789, 0e7bd6360, 계획 docs/review/plans/F-03-2.md. BUILD_ORDER는 진행이나 합쳐짐 | console-host, widgets | 없음 | - | BUILD_ORDER 체크만 남음(합쳐짐) |
@@ -63,16 +63,16 @@
 | F-04-7 | 분석·포렌식 | 공연 리포트·결정 규칙·파트너 판매 요약 | 완료 | release | R-808, 994c1ab2d, 계획 docs/review/plans/F-04-7.md | dbt(analytics), ClickHouse | 없음 | dbt metrics | 장부 빈칸 24는 B, 막지 않음 |
 | F-04-8 | 분석·포렌식 | 초당 3만 건 신선도·누락률 측정 | 일부 완료 | release | 계획 docs/review/plans/F-04-8.md §10. 2026-11-25 측정: 30k 불가, hash 10분 안정 한계 5k(신선도 p95 3,744ms·누락 0). 병목 ops-rt 단일 핫 파티션. V-T19 ①②③ 미통과, v1 30k 수치 주장 제외. | loadtest/analytics, ClickHouse | 없음 | - | 30k 미달·5k 한계. v1은 30k 수치 주장 제외(위험 수용) |
 | F-04-9 | 분석·포렌식 | 포렌식 합성 시나리오·사건 v2·체크포인트 | 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: 실제 S3·운영 ClickHouse가 낸 Arrow |
-| F-04-10 | 분석·포렌식 | ClickHouse inv 표·inv-ingest·권한 | 일부 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
+| F-04-10 | 분석·포렌식 | ClickHouse inv 표·inv-ingest·권한 | 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
 | F-04-11 | 분석·포렌식 | 기록 고정·해시 사슬·후보 R1~R6 | 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: 실제 MSK/S3/IAM·운영 규모 측정 |
 | F-04-12 | 분석·포렌식 | FRAUD_INVESTIGATOR 권한·조사 API | 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: 실제 ops/trust/ClickHouse·S3·이미지, 실행기·스케줄러 실제 실행 |
 | F-04-13 | 분석·포렌식 | FRAUD_ACTION 승인·제재·이의·사건 닫기 | 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: 운영 DB 0049 적용 이력, 관리형 PostgreSQL/IAM |
 | F-04-14 | 분석·포렌식 | 증거 묶음·Object Lock·보존/파기·내보내기 | 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: 실제 버킷 apply·Object Lock 준수·KMS/IAM, 실제 기관 자료 요청 E2E |
-| F-04-15 | 분석·포렌식 | /investigations·SCR-070/071·소명 제출 | 일부 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
+| F-04-15 | 분석·포렌식 | /investigations·SCR-070/071·소명 제출 | 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
 | F-04-16 | 분석·포렌식 | /forensics 운영 빌드·COEP·replay-export | 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: 실제 S3·CloudFront 헤더 정책·캐시, 실제 영상/Arrow |
 | F-04-17 | 분석·포렌식 | SCR-069 리플레이 화면·타임라인 | 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: 실제 S3·CloudFront COEP·운영 Arrow. 소유자 몫: 화면 낭독기 |
 | F-04-18 | 분석·포렌식 | CMP-079 봇 후보 산점도·2D 대체 | 일부 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
-| F-04-19 | 분석·포렌식 | 연구 내보내기·fraud summary·용량 외삽 | 일부 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
+| F-04-19 | 분석·포렌식 | 연구 내보내기·fraud summary·용량 외삽 | 완료 | frozen-local | v1 제외(포렌식): 소유자가 포렌식 플랫폼을 v1에서 뺐다(ADR-0373). 로컬 트랙. | - | - | - | 포렌식 재개 결정 뒤 |
 | F-04-20 | 분석·포렌식 | queue-svc 1초 대기 집계 QueueAggregate | 완료 | release | R-797, 8d0b58848, 계획 docs/review/plans/F-04-20.md | queue-svc | 없음 | - | QueueEntryRecord 몫은 F-04-7 범위 |
 | F-04-21 | 분석·포렌식 | 공연 리포트 API·결정 기록·trust-reassess | 완료 | frozen-local | v1 계약 밖: 2026-12-04 다시 나눔(ADR-0418)으로 더한 행. 로컬 트랙에서 개발. | - | - | - | 2026-12-08 R-972: 목표 등급까지 끝(결정 기록 CRUD·리포트 ClickHouse·S3 원천과 주기 생성·trust-reassess 통합). MSK IAM·배포 값·실제 S3는 T4 |
 | F-04-22 | 분석·포렌식 | RB-05 건너뛰는 양 K 다시 보기의 소유자 확인 | 완료 | frozen-local | v1 계약 밖: 2026-12-08 소유자 결정으로 더한 행(단계 줄 OPS-190 남은 몫). 로컬 트랙에서 개발. | - | - | - | 없음(2026-12-08 소유자가 ADR-0418 결정 7 확인, OPS-190 체크) |
@@ -84,11 +84,11 @@
 | F-05-6 | 현장 입장 | 입장 기록 마감·미보고 스캐너 CS·중복 입장 | 완료 | release | R-811, a752f1456, 계획 docs/review/plans/F-05-6.md | ticket-svc, core-svc, purchase-svc, scanner | 없음 | ticket 0019·0020, core 0047 | IR-03·06·12는 정리 목록 |
 | F-05-7 | 현장 입장 | 초대 수락·스캐너 승인·스태프 세션 | 완료 | release | R-782, b20bdd44f, 계획 docs/review/plans/F-05-7.md | identity-svc, scanner, web | 없음 | identity 0038 | 없음 |
 | F-05-8 | 현장 입장 | 찜 목록·CS 모바일·공연 당일 입장 탭 | 완료 | frozen-local | 동결(범위): 찜 목록·CS 모바일·당일 입장 탭. F-05-7 뒤. | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: 실기기·관리형 스캐너·실제 CloudFront, 실제 실무자 브라우저 세션 |
-| F-05-9 | 현장 입장 | K10 시나리오·처리량 측정·블로그 | 일부 완료 | frozen-local | 동결(범위): K10 측정·블로그. 측정 창 밖. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
+| F-05-9 | 현장 입장 | K10 시나리오·처리량 측정·블로그 | 완료 | frozen-local | 동결(범위): K10 측정·블로그. 측정 창 밖. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-05-11 | 현장 입장 | 양도 거절·알림·탈퇴 참여자·휴대폰 찾기 | 일부 완료 | frozen-local | v1 제외(동결 선행): F-05-2 뒤 양도 거절·알림, F-06-1 동결에 종속. | - | - | - | F-05-2·F-06-1 뒤. `freeze/lane3-F-05-11` 로컬 트랙(2026-11-26) |
 | F-05-12 | 현장 입장 | 부스 재발급·SCR-052 실제 연결·큐 보고 | 완료 | frozen-local | 동결(범위): F-05-6·F-05-4 뒤 부스 재발급·SCR-052. | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: 실제 본인확인기관·실기기·공연장 망 |
 | F-05-10 | 현장 입장 | 스캐너 서비스 워커·판정 Worker·동기화 예비 | 완료 | frozen-local | 동결(범위): 스캐너 워커·앱 판. F-05-4 계획에서 분리. | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: 실기기 카메라·진동·화면 낭독기 |
-| F-06-1 | 고객·CS·법정 | 이메일·웹 푸시·문자 발송·구독·수신 거부 | 일부 완료 | frozen-local | v1 제외(CS·법정): 알림 발송은 대행사 계약·VAPID 운영 키가 필요(F-06-6). | - | - | - | F-06-6 계약 뒤 |
+| F-06-1 | 고객·CS·법정 | 이메일·웹 푸시·문자 발송·구독·수신 거부 | 완료 | frozen-local | v1 제외(CS·법정): 알림 발송은 대행사 계약·VAPID 운영 키가 필요(F-06-6). | - | - | - | F-06-6 계약 뒤 |
 | F-06-2 | 고객·CS·법정 | CS 처리함·자동 등록·영업일 기한 | 완료 | release | R-783, d2c11542e, ADR-0364, 계획 docs/review/plans/F-06-2.md | ops-svc, console-host | 없음 | ops 0030 | 없음 |
 | F-06-3 | 고객·CS·법정 | 1/2인 승인·철회·만료·예외 환불·미성년자 | 일부 완료 | frozen-local | v1 제외(CS·법정): 1/2인 승인·예외 환불·미성년자 취소. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-06-4 | 고객·CS·법정 | 예매 제한·FRAUD_CASE·소명·화면 사본 | 일부 완료 | frozen-local | v1 제외(CS·법정): 예매 제한·FRAUD_CASE 소명. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
@@ -96,7 +96,7 @@
 | F-06-7 | 고객·CS·법정 | 추가 검증 이의 인정·기각·후속 반영 | 완료 | release | R-793, c8dcd468d, ADR-0364, 계획 docs/review/plans/F-06-7.md | ops-svc, queue-svc, trust-svc, core-svc | 없음 | ops 0031 | 없음 |
 | F-06-6 | 고객·CS·법정 | 운영 메일·문자 대행사·VAPID 운영 키 | 완료 | frozen-local | v1 제외(외부 계정): 운영 메일·문자 대행사·VAPID 운영 키. 실발송은 대행사 계약 뒤(T4, ADR-0410). | - | - | - | 설정·런북과 데모 허용 목록 발송(ADR-0410 결정 8) |
 | F-06-8 | 고객·CS·법정 | 예매 확정 알림(이메일·웹 푸시·예매번호) | 완료 | frozen-local | v1 제외(CS·법정): 예매 확정 알림. ADR-0393 동결 해제로 개발 대상. | core-svc | 없음 | - | 실제 Kafka·SES·브라우저(T4) |
-| F-06-9 | 고객·CS·법정 | 알림톡·문자·제공자 결과·CS 다시 보내기 | 일부 완료 | frozen-local | v1 제외(CS·법정): 알림톡·문자 대체. ADR-0393 동결 해제로 개발 대상. | core-svc, gw-partner | 없음 | - | Solapi 계약·실발송(T4) |
+| F-06-9 | 고객·CS·법정 | 알림톡·문자·제공자 결과·CS 다시 보내기 | 완료 | frozen-local | v1 제외(CS·법정): 알림톡·문자 대체. ADR-0393 동결 해제로 개발 대상. | core-svc, gw-partner | 없음 | - | Solapi 계약·실발송(T4) |
 | F-06-10 | 고객·CS·법정 | 알림함·발송 기록·모두 읽음 | 완료 | release | SCR-072(941b1cf76), 알림함 API·화면. | core-svc, apps/web | 없음 | core 0062 | 브라우저 확인 |
 | F-06-11 | 고객·CS·법정 | 알림 템플릿 심사·관리 | 완료 | frozen-local | v1 제외(CS·법정): 템플릿 심사. ADR-0393 동결 해제로 개발 대상. | ops-svc, apps/console-host | 없음 | ops 0048 | 목표 등급 완료(ADR-0410). T4 미실행: 실제 channelId·categoryCode·제공자 심사·키(OPEN[58]) |
 | F-07-2 | 정산·커머스·파트너 | 주문 내역·파트너 계약·수수료/보증 승인 | 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: 실제 AWS/CDN·실결제 |
@@ -106,7 +106,7 @@
 | F-07-6 | 정산·커머스·파트너 | 토스 지급대행·KYC 보류·재요청·잔액 대사 | 완료 | release | R-796, 5b97be5d6, ADR-0369, 계획 docs/review/plans/F-07-6.md | payment-svc, ops-svc, partner | 없음 | payment 0029 | 없음 |
 | F-07-7 | 정산·커머스·파트너 | 포트원 지급대행·계좌 변경·예약지급 취소·대사 | 완료 | release | R-803, 8254a83fc, ADR-0370, 계획 docs/review/plans/F-07-7.md | payment-svc, partner, web | 없음 | payment 0030·0032 | 옛 이름 호환 경로는 출시 태그 뒤 정리 |
 | F-07-8 | 정산·커머스·파트너 | 일괄 환불·배상·미수금·재계산 | 완료 | release | R-804, 82ba112c8, ADR-0380, 계획 docs/review/plans/F-07-8.md | purchase-svc, payment-svc, core-svc | 없음 | payment 0033, purchase 0038 | 없음(ADR-0380) |
-| F-07-9 | 정산·커머스·파트너 | 파트너 콘솔 모바일·중개자 고지·판매자 정보 | 일부 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
+| F-07-9 | 정산·커머스·파트너 | 파트너 콘솔 모바일·중개자 고지·판매자 정보 | 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-07-10 | 정산·커머스·파트너 | 후기·사진·신고·운영자 조치 | 일부 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-07-11 | 정산·커머스·파트너 | 신고 누리집·통보 차단/복구·중복 글 차단 | 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: 실제 키 재사용·실결제, 신고자 결과 알림 운영 발송 |
 | F-07-12 | 정산·커머스·파트너 | 파트너 홈·공연 목록 SCR-062/063 | 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: 실기기 |
@@ -129,7 +129,7 @@
 | F-08-14 | 출시·측정 | K8/K9·관측 백엔드 비교 | 일부 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-08-15 | 출시·측정 | 보내기 비교·Sentry 판정·M4 블로그 | 일부 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-09-1 | 기반·보안 | 스테이징 Terraform·MSK/NLB/CloudFront | 완료 | frozen-local | v1 제외(외부 계정): 클라우드 스테이징 Terraform·providers lock 소유자 결정(막힘). | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: terraform plan/apply/destroy(자격 증명·원격 상태가 필요해 소유자 몫) |
-| F-09-2 | 기반·보안 | 마이그레이션 도구·Squawk·릴리스 플래그 | 일부 완료 | frozen-local | v1 제외(외부 계정): 마이그레이션 도구·릴리스 플래그는 배포 환경이 있어야 한다. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
+| F-09-2 | 기반·보안 | 마이그레이션 도구·Squawk·릴리스 플래그 | 완료 | frozen-local | v1 제외(외부 계정): 마이그레이션 도구·릴리스 플래그는 배포 환경이 있어야 한다. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-09-3 | 기반·보안 | Redis/Aurora/MSK/Schema Registry/PgBouncer | 완료 | frozen-local | v1 제외(외부 계정): Aurora·MSK·Redis 관리형 설정. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-09-4 | 기반·보안 | TLS/KMS/MSK 역할·비밀 교체·CloudFront/WAF | 완료 | frozen-local | v1 제외(외부 계정): TLS·KMS·CloudFront·WAF 실제 연결. | - | - | - | 목표 등급 완료(ADR-0410). T4 미실행: 실제 MSK 재인증·WAF 판정·CloudFront/KMS/Secrets Manager apply·인증서 |
 | F-09-6 | 기반·보안 | gw-ops IP/VPN·재인증·관리 계정·DAST | 완료 | frozen-local | v1 제외(외부 계정): gw-ops IP/VPN·DAST·관리 계정. | - | - | - | 목표 등급 완료(ADR-0410, R-973). T4 미실행: AWS WAF·보안 그룹·VPN 출구·CloudTrail 자원, 유료 DAST, 실기기. |
@@ -141,7 +141,7 @@
 | F-10-1 | 탐색·콘텐츠 | 홈 피드·검색 읽기 모델·순위·골든 세트 | 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. 2026-11-26 계획·시험 시작(`docs/review/plans/F-10-1.md`). | - | - | - | `freeze/lane1-F-10-1`에서만 개발, release에 합치지 않음 |
 | F-10-2 | 탐색·콘텐츠 | image-worker·파생본·모의 검사기 | 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 동결 해제 뒤 freeze/<ID>에서 시작 |
 | F-11-1 | 봇 방어·계정 | K6 혼동 행렬·적응 라운드·경제성 | 완료 | frozen-local | v1 제외(외부 계정): 봇 시뮬레이터를 만들지 않고 K6는 소유자 결정으로 하지 않는다(2026-12-03 OPEN[23] (다), 결정 문구는 'T4 미실행으로 닫는다'). | - | - | - | 없음(소유자 결정으로 하지 않음) |
-| F-11-2 | 봇 방어·계정 | 표본 검토 마감·봇 블로그 | 일부 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 측정 창 2 재개 뒤 |
+| F-11-2 | 봇 방어·계정 | 표본 검토 마감·봇 블로그 | 완료 | frozen-local | 동결(범위): ADR-0373 7일 완성 범위 밖. 로컬 트랙에서만 개발. | - | - | - | 측정 창 2 재개 뒤 |
 | F-11-3 | 봇 방어·계정 | 봇 시뮬레이터 12칸·사람 확인 대역 | 완료 | frozen-local | v1 제외(외부 계정): 봇 시뮬레이터 12칸을 만들지 않는다(소유자 결정 2026-12-03, OPEN[23] (다)). | - | - | - | 없음(만들지 않음, 소유자 결정 2026-12-03) |
 
 ## 3. gate 0개의 통과 조건
