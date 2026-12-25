@@ -23,6 +23,7 @@
     "@peaket/seatmap": "workspace:*",
     "@peaket/telemetry": "workspace:*",
     "@peaket/validation": "workspace:*",
+    "@tanstack/react-query": "5.105.0",
     "konva": "10.9.1",
     "lexical": "0.53.0",
     "next": "^16.4.5",
