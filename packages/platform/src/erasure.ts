@@ -50,6 +50,17 @@ const clear = (table: string, set: string, where: string): ErasureStep => ({
 const byId = (table: string, key = 'id') => del(table, `${key} = any($1::uuid[])`);
 const byAccount = (table: string) => byId(table, 'account_id');
 
+/** 기본(DEFAULT) 파티션이 있는 표를 회차를 만든 달로 나눈 파티션(이름 배열이 $1) 하나. 백업을 뜬 뒤에 만든 파티션이면 되살린 DB에는 그 달의 행이 기본 파티션에 있다 */
+const eventMonth = (table: string): ErasureStep[] => {
+  // 앞 48비트가 한국 시각 1일 0시의 유닉스 밀리초(ticket 0041의 함수와 같다)
+  const bound = (month: string) => `(lpad(to_hex((extract(epoch from (${month}) at time zone 'Asia/Seoul') * 1000)::bigint), 12, '0') || repeat('0', 20))::uuid`;
+  const month = "to_date(right(p.name, 6), 'YYYYMM')::timestamp";
+  return [
+    { table, method: 'DROP_PARTITION', apply: '', pending: 'select count(*)::int as n from unnest($1::text[]) as p(name) where to_regclass(p.name) is not null' },
+    del(`${table}_default`, `exists (select 1 from unnest($1::text[]) as p(name) where event_id >= ${bound(month)} and event_id < ${bound(`${month} + interval '1 month'`)})`),
+  ];
+};
+
 const UUID_TEXT = '[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}';
 const yearsAfter = (at: string, years: number) => `(${at} at time zone 'UTC' + interval '${years} years') at time zone 'UTC'`;
 
@@ -229,16 +240,10 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
     'transfer-withdrawal-run': { refKind: 'ROW', steps: [byId('transfer_withdrawal_run')] },
     'transfer-notice': { refKind: 'ROW', steps: [byId('transfer_notice')] },
     // 입장 스캔 기록(ADR-0588): 파티션째 떼거나, 남길 회차가 섞인 파티션에서는 기한이 지난 회차의 행만 지운다. ID는 회차 ID다
-    'scan-event': {
-      refKind: 'PARTITION',
-      steps: [{ table: 'scan_event', method: 'DROP_PARTITION', apply: '', pending: 'select count(*)::int as n from unnest($1::text[]) as p(name) where to_regclass(p.name) is not null' }],
-    },
+    'scan-event': { refKind: 'PARTITION', steps: eventMonth('scan_event') },
     'scan-event-rows': { refKind: 'ROW', steps: [byId('scan_event', 'event_id')] },
     // 스캐너에 내려보낸 변경분. 티켓 ID가 들어 있다
-    'scanner-change': {
-      refKind: 'PARTITION',
-      steps: [{ table: 'scanner_change', method: 'DROP_PARTITION', apply: '', pending: 'select count(*)::int as n from unnest($1::text[]) as p(name) where to_regclass(p.name) is not null' }],
-    },
+    'scanner-change': { refKind: 'PARTITION', steps: eventMonth('scanner_change') },
     'scanner-change-rows': { refKind: 'ROW', steps: [byId('scanner_change', 'event_id')] },
   },
   'ops-svc': {
@@ -304,7 +309,7 @@ export function checkErasure(r: Pick<ErasureRecord, 'service' | 'target' | 'refK
   const target = erasureTarget(r.service, r.target);
   if (r.refKind !== target.refKind) throw new RangeError(`${r.service} ${r.target}의 ID 종류가 다르다`);
   if (r.refs.length === 0 || r.refs.length > ERASURE_REFS_PER_RECORD) throw new RangeError(`기록 하나의 ID는 1~${ERASURE_REFS_PER_RECORD}개다`);
-  const parents = target.steps.map((s) => s.table);
+  const parents = target.steps.filter((s) => s.method === 'DROP_PARTITION').map((s) => s.table);
   const shape = target.refKind === 'PARTITION' ? (ref: string) => parents.some((p) => new RegExp(`^${p}_p[0-9]{6}$`).test(ref)) : (ref: string) => (target.refShape ?? UUID).test(ref);
   if (!r.refs.every(shape)) throw new RangeError(`${r.service} ${r.target}의 ID 꼴이 틀렸다`);
   return target;

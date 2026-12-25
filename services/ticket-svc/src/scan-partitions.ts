@@ -9,14 +9,17 @@ import {
   type Database,
   type DbTransaction,
   describeDropFailures,
+  type DropResult,
   dropMonthlyPartitions,
   eraseAndRecord,
   ensureMonthlyPartitions,
   kstMonthStart,
   type MaintenanceMetrics,
   type MaintenanceTask,
+  type MonthlyPartition,
   type MonthlyPartitionSpec,
   monthlyPartitionsAhead,
+  recordDropFailure,
   recordErasure,
   uuidv7Time,
 } from '@peaket/platform';
@@ -35,7 +38,7 @@ const EVENTS_PER_BATCH = 5;
 
 type Table = keyof typeof KEEP_MONTHS;
 
-/** 표마다의 파기 기록(ADR-0555). 회차의 행 지우기는 기록과 한 문장 묶음이고, 파티션은 떼기 전에 기록만 적는다 */
+/** 표마다의 파기 기록(ADR-0555). 회차의 행 지우기는 기록과 한 문장 묶음이고, 파티션은 떼는 트랜잭션에서 기록을 적는다 */
 const ERASE: Record<Table, { events(tx: DbTransaction, clock: Clock, refs: readonly string[]): Promise<number>; partition(tx: DbTransaction, clock: Clock, name: string): Promise<void> }> = {
   scan_event: {
     events: (tx, clock, refs) => eraseAndRecord(tx, clock, { service: 'ticket-svc', target: 'scan-event-rows', basis: 'RETENTION_EXPIRED', refs, erasedAt: clock.now() }, 'function'),
@@ -101,11 +104,28 @@ async function deleteEvents(database: Database, clock: Clock, table: Table, even
   return rows;
 }
 
+/**
+ * 떼기와 파기 기록이 한 트랜잭션이다. 고른 뒤에 보전 표시가 걸려 함수가 떼지 않으면(blocked) 기록도 남기지 않는다:
+ * 떼지 않은 파티션을 지웠다고 적으면, 백업을 되살린 뒤 남겨야 할 회차까지 지운다
+ */
+async function dropAndRecord(database: Database, clock: Clock, table: Table, p: MonthlyPartition): Promise<'dropped' | 'blocked' | 'missing'> {
+  const day = new Date(p.month + 9 * 60 * 60 * 1000).toISOString().slice(0, 10);
+  return database.transaction(async (tx) => {
+    await lockEntryRecordHolds(tx);
+    const r = await tx.execute(sql`select public.peaket_scan_partition_drop(${table}, ${day}::date) as result`);
+    const result = (r.rows[0] as { result: 'dropped' | 'blocked' | 'missing' }).result;
+    if (result === 'dropped') await ERASE[table].partition(tx, clock, p.name);
+    return result;
+  });
+}
+
 async function purge(database: Database, clock: Clock, spec: MonthlyPartitionSpec & { table: Table }, signal?: AbortSignal) {
   const oldest = addKstMonths(kstMonthStart(clock.now()), -KEEP_MONTHS[spec.table]);
+  const result: DropResult = { dropped: [], blocked: [], failed: [] };
   let deletedRows = 0;
   let held = 0;
-  const r = await dropMonthlyPartitions(database, clock, spec, async (p) => {
+  // 파티션을 차례로 고르는 일만 공용 함수에 맡긴다. 떼기는 기록과 한 트랜잭션이라 여기서 하고 늘 false를 돌려준다
+  const { skipped } = await dropMonthlyPartitions(database, clock, spec, async (p) => {
     if (signal?.aborted || p.month >= oldest) return false;
     const events = await eventsOf(database, p.name);
     const heldHere = events.filter((e) => e.state === 'HELD').length;
@@ -115,13 +135,17 @@ async function purge(database: Database, clock: Clock, spec: MonthlyPartitionSpe
       deletedRows += await deleteEvents(database, clock, spec.table, expiredIn(events), signal);
       return false;
     }
-    // 떼기는 다른 트랜잭션이라 먼저 적는다. 떼기가 실패해 내일 다시 적어도 기록은 하나다(ADR-0555)
-    if (events.length > 0) await database.transaction((tx) => ERASE[spec.table].partition(tx, clock, p.name));
-    return true;
+    try {
+      const answer = await dropAndRecord(database, clock, spec.table, p);
+      if (answer !== 'missing') result[answer].push(p.name);
+    } catch (err) {
+      recordDropFailure(result, p.name, err);
+    }
+    return false;
   });
-  if (r.skipped === undefined) deletedRows += await deleteEvents(database, clock, spec.table, expiredIn(await eventsOf(database, `${spec.table}_default`)), signal);
-  if (r.failed.length > 0) throw new Error(`${spec.table} 파티션을 지우지 못했다: ${describeDropFailures(r)}`);
-  return { dropped: r.dropped, deletedRows, held };
+  if (skipped === undefined) deletedRows += await deleteEvents(database, clock, spec.table, expiredIn(await eventsOf(database, `${spec.table}_default`)), signal);
+  if (result.failed.length > 0) throw new Error(`${spec.table} 파티션을 지우지 못했다: ${describeDropFailures(result)}`);
+  return { dropped: result.dropped, deletedRows, held };
 }
 
 /** 두 표의 만들기·지우기 일 넷. 모두 새벽 정비 시간에만 돈다: 파티션을 붙이고 떼는 순간에는 스캔 저장이 최대 0.3초 기다린다 */

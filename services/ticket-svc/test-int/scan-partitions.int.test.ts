@@ -243,6 +243,33 @@ describe('정비', () => {
     for (const change of ['held_at = now()', 'event_id = gen_random_uuid()']) await expect(s.app.query(`update entry_record_hold set ${change}`), change).rejects.toMatchObject({ code: '42501' });
   }, 60_000);
 
+  test('V-T32 입장 기록 보전 ③ 파티션을 떼기 직전에 표시가 걸리면 떼지 않고, 떼었다는 파기 기록도 남기지 않는다(ADR-0555, ADR-0586)', async () => {
+    const old = KST('2020-06-20T22:00:00');
+    const eventId = eventAt(KST('2020-04-05T00:00:00'));
+    const scan = scanOf(eventId, await ticketOf(eventId), old);
+    await upload(eventId, [scan], old);
+    await run(/-ensure$/);
+    expect(await partitionOf(scan.id)).toEqual(['scan_event_p202004']);
+    const recorded = async () => (await s.admin.query("select 1 from outbox where topic = 'audit.data-erased' and convert_from(payload, 'UTF8') like '%scan_event_p202004%'")).rowCount;
+    const holder = new pg.Client({ connectionString: s.ownerUrl });
+    await holder.connect();
+    try {
+      await holder.query('begin');
+      await holder.query("select pg_advisory_xact_lock(hashtext('entry-record-hold'))");
+      const purging = run(/^scan_event-partitions-drop$/);
+      await expect.poll(async () => (await s.admin.query("select count(*)::int as n from pg_locks where locktype = 'advisory' and not granted")).rows[0].n, { timeout: 15_000 }).toBe(1);
+      await holder.query("insert into entry_record_hold (event_id, reason) values ($1, 'INVESTIGATION')", [eventId]);
+      await holder.query('commit');
+      await purging;
+    } finally {
+      await holder.end();
+    }
+    expect([await partitionOf(scan.id), await recorded()]).toEqual([['scan_event_p202004'], 0]);
+    await s.admin.query('delete from entry_record_hold where event_id = $1', [eventId]);
+    await run(/^scan_event-partitions-drop$/);
+    expect([await partitionOf(scan.id), await recorded()]).toEqual([[], 1]);
+  }, 60_000);
+
   test('V-T32 입장 기록 보전 ② 정비가 회차를 고른 뒤에 표시가 걸리면 그 회차의 행을 지우지 않는다(ADR-0586)', async () => {
     const old = KST('2020-06-20T22:00:00');
     // UUIDv7이 아닌 회차라 기본 파티션에 남고, 정비는 행을 골라 지운다

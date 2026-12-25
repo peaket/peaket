@@ -44,6 +44,7 @@ describe('V-T32 파기 기록', () => {
       { service: 'core-svc', target: 'notification-delivery', refKind: 'PARTITION' as const, refs: ['notification_delivery'] },
       { service: 'core-svc', target: 'notification-delivery', refKind: 'PARTITION' as const, refs: ['notification_delivery_p202609; drop table review'] },
       { service: 'core-svc', target: 'notification-delivery', refKind: 'PARTITION' as const, refs: ['review_p202609'] },
+      { service: 'ticket-svc', target: 'scan-event', refKind: 'PARTITION' as const, refs: ['scan_event_default_p202609'] },
     ];
     for (const r of bad) {
       expect(() => checkErasure(r), JSON.stringify(r)).toThrow(RangeError);

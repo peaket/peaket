@@ -25,6 +25,7 @@ import { migratePurchase } from '../../purchase-svc/scripts/migrate.mjs';
 import { DrizzleOrderBuyerRetention, orderBuyerRetentionTasks } from '../../purchase-svc/src/modules/booking/adapters/db/drizzle-order-buyer-retention.js';
 import { migrateTicket } from '../../ticket-svc/scripts/migrate.mjs';
 import { DrizzleTransferStore } from '../../ticket-svc/src/modules/ticket/adapters/db/drizzle-transfer-store.js';
+import { scanPartitionTasks } from '../../ticket-svc/src/scan-partitions.js';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { AGENCY_ORIGINALS, MemoryComplianceDocumentBlobs, ProvisionLedgerPurger, RequestFilePurger, RequestSubjectPurger, RetentionHoldPurger, SUBMISSION_FILES } from '../src/modules/compliance/index.js';
 import { FraudRetention, fraudRetentionTasks } from '../src/modules/investigations/index.js';
@@ -42,6 +43,14 @@ const ago = (days: number) => new Date(NOW - days * DAY);
 const GONE = randomUUID();
 const KEPT = randomUUID();
 const ENDED_EVENT = randomUUID();
+/** 6년 전에 만든 회차. months는 그 달에서 옮긴 달 수 */
+const oldEvent = (months: number) => {
+  const d = new Date(NOW);
+  d.setUTCFullYear(d.getUTCFullYear() - 6, d.getUTCMonth() + months, 15);
+  return uuidv7(fakeClock({ now: d.getTime() }));
+};
+/** 입장 기록: 조각째 뗄 회차, 보전 표시가 있는 회차와 같은 달의 지울 회차, 백업 뒤에 조각을 만드는 회차, UUIDv7이 아닌 회차, 남을 회차 */
+const SCANS = { dropped: oldEvent(-3), held: oldEvent(-2), mixed: oldEvent(-2), late: oldEvent(-1), odd: '00000000-0000-4000-8000-0000000000e1', fresh: uuidv7(clock) };
 const EMAIL = 'gone-person@example.com';
 const APPROVED = { requestedBy: randomUUID(), approvedBy: randomUUID() };
 
@@ -117,6 +126,12 @@ async function seedPerson(accountId: string, email: string): Promise<void> {
   }
 }
 
+/** 회차 하나의 스캔 기록과 변경분을 그때 받은 것으로 넣는다 */
+async function seedScans(eventId: string, days: number): Promise<void> {
+  await seedRow(live['ticket-svc'], 'scan_event', { event_id: eventId, received_at: ago(days) });
+  await seedRow(live['ticket-svc'], 'scanner_change', { event_id: eventId, seq: 1, created_at: ago(days) });
+}
+
 /** 목록에 있는 표 전체. 되살린 뒤 다시 지운 DB와 살아 있는 DB를 견준다 */
 async function contentOf(db: Database, service: Service): Promise<Record<string, unknown[]>> {
   const out: Record<string, unknown[]> = {};
@@ -127,7 +142,7 @@ async function contentOf(db: Database, service: Service): Promise<Record<string,
   return out;
 }
 
-const partitions = async (db: Database) => (await db.pool.query<{ name: string }>(`select c.relname as name from pg_class c where c.relname like 'notification_delivery_p%' and c.relkind = 'r' order by 1`)).rows.map((r) => r.name);
+const partitions = async (db: Database) => (await db.pool.query<{ name: string }>(`select c.relname as name from pg_class c where c.relname ~ '^(notification_delivery|scan_event|scanner_change)_p' and c.relkind = 'r' order by 1`)).rows.map((r) => r.name);
 const job = (service: Service, sources = [copies, new DrizzleErasureRecordStore(ops)] as ConstructorParameters<typeof ErasureReapply>[1], target = restored[service]) => new ErasureReapply(target, sources, () => clock.now());
 
 beforeAll(async () => {
@@ -157,6 +172,14 @@ beforeAll(async () => {
   }
   for (const [accountId, days] of [[GONE, 40], [GONE, 35], [KEPT, 1]] as const) await seedRow(live['ticket-svc'], 'transfer_withdrawal_run', { account_id: accountId, state: 'DONE', created_at: ago(days) });
   for (const days of [8, 1]) await seedRow(live['ticket-svc'], 'transfer_notice', { type: 'TRANSFER_OFFERED', party: 'SENDER', sent_at: ago(days) });
+
+  // 입장 기록: 정비가 조각을 만든 뒤에 백업하고, late 회차는 백업 때 아직 기본 파티션에 있다
+  const ticketTasks = (names: RegExp) => scanPartitionTasks(live['ticket-svc'], clock).filter((t) => names.test(t.name));
+  for (const e of [SCANS.dropped, SCANS.held, SCANS.mixed]) await seedScans(e, 6 * 366 - 120);
+  await seedScans(SCANS.fresh, 0);
+  for (const t of ticketTasks(/-ensure$/)) await t.run();
+  for (const e of [SCANS.late, SCANS.odd]) await seedScans(e, 6 * 366 - 120);
+  await seedRow(live['ticket-svc'], 'entry_record_hold', { event_id: SCANS.held, reason: 'INVESTIGATION' });
 
   // 기관 제공 대장: 기한이 지난 것, 지났지만 보류한 것, 남은 것(파기 역할 권한은 provision-ledger-purge 시험이 본다)
   const hold = (id: string, o: Record<string, unknown> = {}) => seedRow(live['ops-svc'], 'retention_hold', { target_kind: 'DATA_REQUEST', target_id: id, reason: 'DISPUTE', document_ref: 'a', note: 'b', status: 'ACTIVE', release_requested_by: randomUUID(), release_confirmed_by: randomUUID(), ...o });
@@ -220,6 +243,7 @@ beforeAll(async () => {
   const transfers = new DrizzleTransferStore({ database: live['ticket-svc'], clock });
   await transfers.purgeWithdrawalRuns(NOW - 30 * DAY);
   await transfers.purgeSent(NOW - 7 * DAY);
+  for (const t of ticketTasks(/./)) await t.run();
   for (const files of [SUBMISSION_FILES, AGENCY_ORIGINALS]) await new RequestFilePurger(live['ops-svc'], new MemoryComplianceDocumentBlobs(), files, { clock }).run({ nowMs: NOW, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
   await new RequestSubjectPurger(live['ops-svc'], { clock }).run({ nowMs: NOW, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
   await new RetentionHoldPurger(live['ops-svc'], { clock }).run({ nowMs: NOW, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
@@ -268,6 +292,18 @@ describe('V-T32 파기 기록과 다시 지우기(실제 DB)', () => {
     expect(await contentOf(restored['identity-svc'], 'identity-svc')).toEqual(before);
   });
 
+  test('V-T32 ②-2 입장 기록은 조각째 뗀 것과 회차의 행을 지운 것이 따로 기록되고, 되살린 DB에는 다시 보인다', async () => {
+    const refsOf = (target: string) => records.filter((r) => r.target === target).flatMap((r) => r.refs).sort();
+    const monthOf = (eventId: string) => new Date(Number.parseInt(eventId.replaceAll('-', '').slice(0, 12), 16) + 9 * 3_600_000).toISOString().slice(0, 7).replace('-', '');
+    for (const [target, table] of [['scan-event', 'scan_event'], ['scanner-change', 'scanner_change']]) {
+      expect(refsOf(target!)).toEqual([SCANS.dropped, SCANS.late].map((e) => `${table}_p${monthOf(e)}`).sort());
+      expect(refsOf(`${target}-rows`)).toEqual([SCANS.mixed, SCANS.odd].sort());
+      const { rows } = await restored['ticket-svc'].pool.query<{ e: string; p: string }>(`select event_id::text as e, tableoid::regclass::text as p from ${table}`);
+      expect(rows.map((r) => r.e).sort()).toEqual(Object.values(SCANS).sort());
+      expect(rows.find((r) => r.e === SCANS.late)!.p).toBe(`${table}_default`);
+    }
+  });
+
   test('V-T32 ⑤ 승인이 모자라거나 계획·DB·시점이 다르면 아무것도 지우지 않는다', async () => {
     const run = job('identity-svc');
     const { plan } = await run.preview('identity-svc', RESTORED_TO);
@@ -296,7 +332,9 @@ describe('V-T32 파기 기록과 다시 지우기(실제 DB)', () => {
     }
     // 처리 기록은 지우지 않고 보존 전용 표로 옮긴다
     expect((await restored['identity-svc'].pool.query('select 1 from retention.verification_record where account_id = $1', [GONE])).rowCount).toBe(1);
-    expect(await partitions(restored['core-svc'])).toEqual(await partitions(live['core-svc']));
+    for (const s of ['core-svc', 'ticket-svc'] as const) expect(await partitions(restored[s]), s).toEqual(await partitions(live[s]));
+    // 입장 기록: 보전 표시가 있는 회차와 기한 안의 회차만 남는다
+    for (const t of ['scan_event', 'scanner_change']) expect((await restored['ticket-svc'].pool.query<{ e: string }>(`select event_id::text as e from ${t} order by 1`)).rows.map((r) => r.e), t).toEqual([SCANS.held, SCANS.fresh].sort());
     const { rows } = await ops.pool.query<{ result: string; n: number }>('select result, count(*)::int as n from erasure_reapply_run group by result');
     expect(rows).toEqual([{ result: 'SUCCESS', n: services.length * 2 }]);
   });
