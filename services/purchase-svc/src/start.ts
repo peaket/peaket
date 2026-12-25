@@ -469,6 +469,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
     refund = {
       orders: new DrizzleCancellationOrders(database, new SeatMapSaleConfigs(seatMap), refundTickets),
       entryRecords: refundTickets,
+      accounts: new DrizzleMergedAccounts({ database }),
       writes: cancellationWrites,
       approvalWrites: cancellationWrites,
       seats: new DrizzleSeatReturns(new DrizzleSeatSales(database), seatMap, new RedisSeatReturnNotices(redis)),

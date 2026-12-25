@@ -77,3 +77,7 @@ async function finalRepresentative(exec: Executor, accountId: string): Promise<s
     select id from chain order by depth desc limit 1`);
   return (r.rows[0] as { id: string } | undefined)?.id ?? accountId;
 }
+
+/** 그 계정과 그 계정으로 흡수된 계정의 ID 배열(SQL 조각). 부르는 문장이 `account_id = any(...)`로 쓰면 계정 인덱스를 탄다 */
+export const accountWithAbsorbed = (accountId: string) =>
+  sql`array(select ${accountId}::uuid union select absorbed_account_id from merged_account where representative_account_id = ${accountId}::uuid)`;

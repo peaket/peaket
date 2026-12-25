@@ -5,7 +5,7 @@ import { orderHistoryCheckTask as historyTaskOf, type OrderHistoryTaskDeps } fro
 
 export { DrizzleOrderStore, checkOrderHistory, type DrizzleOrderStoreOptions } from './adapters/db/drizzle-orders.js';
 export { DrizzleOrderHistory, type DrizzleOrderHistoryOptions } from './adapters/db/drizzle-order-history.js';
-export { DrizzleMergedAccounts, type DrizzleMergedAccountsOptions } from './adapters/db/drizzle-merged-accounts.js';
+export { accountWithAbsorbed, DrizzleMergedAccounts, type DrizzleMergedAccountsOptions } from './adapters/db/drizzle-merged-accounts.js';
 export { AccountMergedHandler, ACCOUNTS_MERGED_TOPIC, type AccountMergedEvent, type AccountMergedRecord } from './inbound/account-merged.handler.js';
 export { LayoutOrderSeatLabels, type OrderSeatMapSource } from './adapters/layout-order-seat-labels.js';
 export { GetOrder, type GetOrderCommand, type GetOrderDeps, type GetOrderResult } from './application/get-order.js';

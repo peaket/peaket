@@ -1,5 +1,6 @@
 // 지연 환급 계좌 입력 화면(SCR-060)이 읽는 취소 상세(F-07-15 I-03).
 // 결제자 본인만 읽고, 남의 취소·없는 취소는 같은 404다. 계좌 원문은 싣지 않는다.
+import { type AccountGroups, ownsOrder } from '../domain/order-owner.js';
 import { ProblemError } from '@peaket/platform';
 import type { CancellationOrders } from '../domain/ports.js';
 
@@ -17,7 +18,7 @@ export interface CancellationDetail {
 }
 
 export class GetCancellationDetail {
-  constructor(private readonly d: { orders: CancellationOrders }) {}
+  constructor(private readonly d: { orders: CancellationOrders; accounts?: AccountGroups }) {}
 
   /**
    * 결제자 본인의 취소만 돌려준다. 남의 취소·없는 취소는 같은 404로 답해 존재 여부를 나누어 알리지 않는다.
@@ -27,7 +28,7 @@ export class GetCancellationDetail {
     const record = await this.d.orders.findCancellation(i.cancellationId);
     if (!record) throw notFound();
     const order = await this.d.orders.findByTicket(record.ticketId);
-    if (!order || order.payerAccountId !== i.accountId) throw notFound();
+    if (!order || !(await ownsOrder(order.payerAccountId, i.accountId, this.d.accounts))) throw notFound();
     return {
       cancellationId: record.cancellationId,
       orderId: record.orderId,

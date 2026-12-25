@@ -1,9 +1,10 @@
 // 탈퇴 참여자의 계정 주문 찾기(WithdrawalOrders, docs/features/payment.md §4.1 '탈퇴 참여자의 첫 구현' '찾기', docs/data.md §5.1 '탈퇴 참여자의 계정 주문 찾기',
-// ADR-0284, BUILD_ORDER PRF-169). 호출마다 한 문장이고 인덱스 purchase_order_account_idx (account_id, id)를 탄다. 그 계정 ID의 주문만 읽는다.
+// ADR-0284, BUILD_ORDER PRF-169). 호출마다 한 문장이고 인덱스 purchase_order_account_idx (account_id, id)를 탄다. 그 계정과 그 계정으로 흡수된 계정의 주문을 읽는다(ADR-0566).
 // 문장 시간 한도는 부르는 쪽이 min(400ms [가정], 남은 시간)으로 준다. 연결 실패·문장 시간 초과 같은 일시 오류는 WithdrawalOrdersUnavailable(gRPC UNAVAILABLE)이고,
 // 그 밖의 SQL 오류는 그대로 던진다(INTERNAL). 주문 상태를 바꾸는 SQL은 쓰지 않는다.
 import { type Database, isTransientError } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
+import { accountWithAbsorbed } from './drizzle-merged-accounts.js';
 import { ORDER_STATUSES, type OrderStatus } from '../../domain/order.js';
 import { type WithdrawalOrder, type WithdrawalOrders, WithdrawalOrdersUnavailable } from '../../domain/ports.js';
 
@@ -20,7 +21,7 @@ export class DrizzleWithdrawalOrders implements WithdrawalOrders {
     try {
       rows = await this.database.transaction(
         async (tx) => {
-          const r = await tx.execute(sql`select id, status, amount from purchase_order where account_id = ${accountId}::uuid and ${WITHDRAWAL_OPEN} order by id`);
+          const r = await tx.execute(sql`select id, status, amount from purchase_order where account_id = any(${accountWithAbsorbed(accountId)}) and ${WITHDRAWAL_OPEN} order by id`);
           return r.rows as unknown as Row[];
         },
         { isolationLevel: 'read committed', accessMode: 'read only', statementTimeoutMs: o.statementTimeoutMs },

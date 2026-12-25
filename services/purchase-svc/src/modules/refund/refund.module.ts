@@ -1,5 +1,6 @@
 // 예매 취소 모듈 조립(GAT-070·GAT-080·GAT-120·GAT-130). 운영은 purchase DB·ticket-svc·payment-svc 어댑터를, 시험은 같은 포트의 대역을 넘긴다.
 // BAT-425: 지연 환급 계좌 다시 받기(RequestRefundAccount)와 배상 목록·계좌 입력(CompensationService)은 그 포트가 꽂혔을 때만 경로를 연다.
+import type { AccountGroups } from './domain/order-owner.js';
 import { type DynamicModule, Module, type Provider } from '@nestjs/common';
 import { CLOCK, type Clock, InternalTokenGuard } from '@peaket/platform';
 import { CancelTicket } from './application/cancel-ticket.js';
@@ -55,6 +56,8 @@ export interface RefundModuleDeps {
   approvalCompensations?: ApprovalCompensations;
   /** 승인 환불의 행 쓰기(ADR-0473). 운영은 writes와 같은 DrizzleCancellationWrites다. 없으면 승인 환불 실행은 409다 */
   approvalWrites?: ApprovalRefundWrites;
+  /** 계정 묶음(병합 대응표). 운영은 DrizzleMergedAccounts다. 없으면 같은 계정의 주문만 취소한다(ADR-0566) */
+  accounts?: AccountGroups;
   /** 운영 결제 도구 2·3의 티켓 환불 저장소(ADR-0477). 있으면 내부 경로를 연다 */
   refundOpsStore?: RefundOpsStore;
 }
@@ -71,6 +74,7 @@ export class RefundModule {
             calendar: deps.calendar,
             ...(deps.eventCancellations ? { eventCancellations: deps.eventCancellations } : {}),
             ...(deps.paymentMethods ? { paymentMethods: deps.paymentMethods } : {}),
+            ...(deps.accounts ? { accounts: deps.accounts } : {}),
           }),
       },
       {
@@ -85,6 +89,7 @@ export class RefundModule {
             ...(deps.seats ? { seats: deps.seats } : {}),
             ...(deps.eventCancellations ? { eventCancellations: deps.eventCancellations } : {}),
             ...(deps.paymentMethods ? { paymentMethods: deps.paymentMethods } : {}),
+            ...(deps.accounts ? { accounts: deps.accounts } : {}),
           }),
       },
       { provide: REAUTH_GATE, useValue: deps.reauth ?? unavailableReauth },
@@ -118,6 +123,7 @@ export class RefundModule {
                   orders: deps.orders,
                   writes: deps.refundAccountWrites!,
                   payments: deps.payments,
+                  ...(deps.accounts ? { accounts: deps.accounts } : {}),
                   ...(deps.reauth ? { reauth: deps.reauth } : {}),
                   ...(deps.refundAccountSignals ? { signals: deps.refundAccountSignals } : {}),
                 }),
@@ -142,7 +148,7 @@ export class RefundModule {
         : []),
       {
         provide: GetCancellationDetail,
-        useFactory: () => new GetCancellationDetail({ orders: deps.orders }),
+        useFactory: () => new GetCancellationDetail({ orders: deps.orders, ...(deps.accounts ? { accounts: deps.accounts } : {}) }),
       },
       ...(deps.refundOpsStore
         ? [

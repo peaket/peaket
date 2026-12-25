@@ -1,12 +1,12 @@
 // 탈퇴 참여자의 미사용 티켓 읽기(WithdrawalTicketStore, docs/features/payment.md §4.1 '미사용 티켓 견적' '답',
 // docs/data.md §5.1 '탈퇴 참여자의 계정 주문 찾기', docs/api/proto/peaket/purchase/v1/account.proto QuoteAccountWithdrawal, I-T26, BAT-013).
-// 호출마다 한 문장이고 인덱스 purchase_order_account_idx (account_id, id)를 탄다. 그 계정 ID의 주문만 읽는다.
+// 호출마다 한 문장이고 인덱스 purchase_order_account_idx (account_id, id)를 탄다. 그 계정과 그 계정으로 흡수된 계정의 주문을 읽는다(ADR-0566).
 // 미사용 티켓: purchase_order가 CONFIRMED·PARTIALLY_REFUNDED이고 order_item.ticket_id가 있으며 그 표에 order_cancellation 행이 없다.
 // unusedTicketsOf·pendingRefunds의 문장 시간 한도는 부르는 쪽이 준다. cancellationStatus는 행 하나를 기본 키로 읽어 한도를 두지 않는다. 연결 실패·문장 시간 초과 같은 일시 오류는 WithdrawalOrdersUnavailable(gRPC UNAVAILABLE)이고,
 // 그 밖의 SQL 오류는 그대로 던진다(INTERNAL). 주문·표·취소 행을 바꾸는 SQL은 쓰지 않는다.
 import { type Database, isTransientError } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
-import { WithdrawalOrdersUnavailable } from '../../../booking/index.js';
+import { accountWithAbsorbed, WithdrawalOrdersUnavailable } from '../../../booking/index.js';
 import type { WithdrawalTicket, WithdrawalTicketStore } from '../../domain/account-withdrawal-tickets.js';
 
 /** 읽는 주문 상태: 결제가 끝나 표를 가진 주문(취소가 일부 끝난 주문 포함) */
@@ -27,7 +27,7 @@ export class DrizzleWithdrawalTickets implements WithdrawalTicketStore {
             select i.ticket_id, i.order_id, o.event_id, i.unit_price, o.created_at
               from order_item i
               join purchase_order o on o.id = i.order_id
-             where o.account_id = ${accountId}::uuid
+             where o.account_id = any(${accountWithAbsorbed(accountId)})
                and ${UNUSED_ORDER_STATUSES}
                and i.ticket_id is not null
                and not exists (select 1 from order_cancellation c where c.order_id = i.order_id and c.ticket_id = i.ticket_id)
@@ -52,7 +52,7 @@ export class DrizzleWithdrawalTickets implements WithdrawalTicketStore {
             select count(*)::int as pending
               from order_cancellation c
               join purchase_order o on o.id = c.order_id
-             where o.account_id = ${accountId}::uuid
+             where o.account_id = any(${accountWithAbsorbed(accountId)})
                and c.reason = 'ACCOUNT_WITHDRAWAL'
                and c.status in ('REQUESTED', 'REFUND_PENDING')`);
           return q.rows as unknown as Array<{ pending: number | string }>;

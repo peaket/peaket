@@ -2,6 +2,7 @@
 // 결제자 본인·REFUND_PENDING·refund_account_required_at 있음·refund_attempt < 3 [가정]일 때만 받는다. 재인증 op REFUND_ACCOUNT·act FAN_HIGH_RISK.
 // 차례: 본인·상태 확인 → 재인증(모든 확인 뒤에만 jti를 잡는다) → 행 잠금 안에서 시도 1 올리고 커밋 → 결제사 취소(새 멱등키 cancel-{id}-a{n}) → 답 반영.
 // 계좌는 이 호출 안에서만 쓰고 저장·로그·사건·Outbox·지표 어디에도 남기지 않는다(POL-014).
+import { type AccountGroups, ownsOrder } from '../domain/order-owner.js';
 import { createHash, timingSafeEqual } from 'node:crypto';
 import { idempotencyKeyReused } from '@peaket/platform';
 import { refundAccountShape } from '@peaket/validation/refund-account';
@@ -51,6 +52,8 @@ export interface RequestRefundAccountDeps {
   readonly orders: CancellationOrders;
   readonly writes: RefundAccountWrites;
   readonly payments: PaymentCancellations;
+  /** 병합한 계정의 옛 주문도 내 주문으로 본다(ADR-0566) */
+  readonly accounts?: AccountGroups;
   /** 없으면 재인증을 확인하지 않는다(단위 대역). 운영 조립은 늘 꽂는다 */
   readonly reauth?: ReauthGate;
   readonly nowMs?: () => number;
@@ -76,7 +79,7 @@ export class RequestRefundAccount {
     if (!record) throw new RefundAccountNotFound();
     // 주문·결제자를 읽는다. 남의 취소와 없는 취소는 같은 404다(authz-matrix §3.2)
     const order = await this.o.orders.findByTicket(record.ticketId);
-    if (!order || order.payerAccountId !== i.accountId) throw new RefundAccountNotFound();
+    if (!order || !(await ownsOrder(order.payerAccountId, i.accountId, this.o.accounts))) throw new RefundAccountNotFound();
     // 재인증은 상태 확인 뒤에 본다(계좌 대기가 아닌 건에 토큰을 쓰지 않는다). 막히면 행 쓰기·payment 0이다.
     // 같은 키 재생도 재인증은 다시 확인한다(토큰이 없거나 만료면 403)
     if (this.o.reauth) {

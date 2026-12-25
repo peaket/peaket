@@ -40,7 +40,7 @@ import { TicketService } from '../../ticket-svc/src/modules/ticket/application/t
 import { ticketPackage, ticketServiceHandlers } from '../../ticket-svc/src/modules/ticket/inbound/ticket.grpc.js';
 import { migrateTicket } from '../../ticket-svc/scripts/migrate.mjs';
 import { GrpcWithdrawalParticipant } from '../../identity-svc/src/modules/session/adapters/grpc-withdrawal-participants.js';
-import { DrizzleOrderStore, DrizzleWithdrawalOrders, ProcessAccountWithdrawal, QuoteAccountWithdrawal, type WithdrawalDepositCancellations, type WithdrawalOrder, withdrawalParticipantHandlers } from '../src/modules/booking/index.js';
+import { DrizzleMergedAccounts, DrizzleOrderStore, DrizzleWithdrawalOrders, ProcessAccountWithdrawal, QuoteAccountWithdrawal, type WithdrawalDepositCancellations, type WithdrawalOrder, withdrawalParticipantHandlers } from '../src/modules/booking/index.js';
 import {
   AccountWithdrawalTickets,
   CancelTicket,
@@ -203,6 +203,7 @@ function withdrawalTickets(database: Database) {
     payments: realCancels,
     writes: new DrizzleCancellationWrites(database, new DrizzleOrderStore({ clock: systemClock })),
     seats,
+    accounts: new DrizzleMergedAccounts({ database }),
   });
   return new AccountWithdrawalTickets({
     store: new DrizzleWithdrawalTickets(database),
@@ -701,6 +702,18 @@ describe('미사용 티켓의 취소·환급·미룸(I-T26 ②, 실제 ticket-sv
     // B는 여전히 그대로다
     expect(await ordersOf(b)).toEqual(bBefore.orders);
     expect(await ticketRow(b1.ticketId)).toEqual(bBefore.ticket);
+  });
+
+  test('P-T84 대표 계정이 탈퇴하면 흡수된 옛 계정으로 산 미사용 표도 취소하고, 남의 표는 그대로다 [ASVS v5.0.0-8.2.2]', async () => {
+    const [primary, old, other] = [randomUUID(), randomUUID(), randomUUID()];
+    const bought = await ticketOrder(old, { eventStartsAtMs: Date.now() + 7 * DAY });
+    const others = await ticketOrder(other, { eventStartsAtMs: Date.now() + 7 * DAY });
+    await new DrizzleMergedAccounts({ database: purchaseDb }).record({ mergeId: randomUUID(), primaryAccountId: primary, mergedAccountId: old, confirmedAt: new Date() });
+    const otherBefore = await ticketRow(others.ticketId);
+
+    expect(await call(primary)).toMatchObject({ state: 'WITHDRAWAL_PARTICIPANT_STATE_DONE', unused_tickets_cancelled: 1, unused_tickets_pending: 0 });
+    expect(await ticketRow(bought.ticketId)).toMatchObject({ status: 'REFUNDED' });
+    expect(await ticketRow(others.ticketId)).toEqual(otherBefore);
   });
 
   test('I-T26①_PostgreSQL에서견적RPC는그계정이결제한미사용표만세고_취소기록·REFUNDED주문·다른계정표는빼며_POL-032금액을돌려준다 [ASVS v5.0.0-8.2.2]', async () => {

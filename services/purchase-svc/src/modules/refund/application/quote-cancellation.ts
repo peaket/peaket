@@ -2,6 +2,7 @@
 // 결제자만 견적을 본다. 보유자·양도 상태는 ticket-svc가 취소할 때 다시 보고, 견적은 주문·판매 설정만 읽는다.
 // refundAccountRequired는 가상계좌 결제이고 지금 환급할 때(입장 시작 전 취소)만 참이다. payment-svc GetPayment(300ms [가정])로 읽고, 읽지 못하면
 // DEPENDENCY_UNAVAILABLE(503 dependency-unavailable)이다(docs/features/payment.md §6 'purchase-svc 견적', BUILD_ORDER GAT-090).
+import { type AccountGroups, ownsOrder } from '../domain/order-owner.js';
 import { type CancellationOrders, type EventCancellationLookup, PAYMENT_METHOD_LOOKUP_DEADLINE_MS, type PaymentMethodLookup } from '../domain/ports.js';
 import type { BusinessCalendar, RefundQuote } from '../domain/refund-policy.js';
 import { quoteRefund } from '../domain/refund-policy.js';
@@ -48,13 +49,15 @@ export class QuoteCancellation {
       readonly eventCancellations?: EventCancellationLookup;
       /** 가상계좌 판정. 없으면 refundAccountRequired는 거짓이다(시험·옛 조립) */
       readonly paymentMethods?: PaymentMethodLookup;
+      /** 병합한 계정의 옛 주문도 내 주문으로 본다(ADR-0566). 없으면 같은 계정만 본다 */
+      readonly accounts?: AccountGroups;
     },
   ) {}
 
   async execute(i: QuoteCancellationInput): Promise<QuoteCancellationResult> {
     const order = await this.o.orders.findByTicket(i.ticketId);
     if (!order) return { status: 'NOT_FOUND' };
-    if (order.payerAccountId !== i.accountId) return { status: 'NOT_PAYER' };
+    if (!(await ownsOrder(order.payerAccountId, i.accountId, this.o.accounts))) return { status: 'NOT_PAYER' };
     // 결제자 확인 뒤에 본다(남의 표로 회차 상태를 알아내지 못한다)
     if (this.o.eventCancellations && (await this.o.eventCancellations.confirmed(order.eventId))) return { status: 'EVENT_CANCELLED' };
     if (order.orderStatus !== 'CONFIRMED' && order.orderStatus !== 'PARTIALLY_REFUNDED') return { status: 'ALREADY_ENDED' };

@@ -6,6 +6,7 @@
 // 결제 수단을 읽는다. 가상계좌인데 계좌가 없으면 REFUND_ACCOUNT_REQUIRED(422), 읽지 못하면 DEPENDENCY_UNAVAILABLE(503)이고 둘 다 아무것도 쓰지 않는다.
 // 입장 시작 뒤 취소·가상계좌가 아닌 결제에 온 계좌는 버리고 접수한다(재시도 큐·Outbox에 계좌가 들어가지 않는다). payment가 REFUND_ACCOUNT_REQUIRED로 답하면
 // 행을 계좌 대기(refund_account_required_at, next_refund_at 빔, 재시도 횟수 그대로)로 두고 REFUND_PENDING·refundAccountRequired로 답한다.
+import { type AccountGroups, ownsOrder } from '../domain/order-owner.js';
 import { REFUND_RETRY_MAX_ATTEMPTS, refundRetryDelayMs, type CancellationReason, type CancellationStatus, type CancelTicketResult, type RefundAccount } from '../domain/cancellation.js';
 import { type CancellationOrders, type CancellationWrites, type EventCancellationLookup, PAYMENT_METHOD_LOOKUP_DEADLINE_MS, type PaymentCancellations, type PaymentMethodLookup, type SeatReturns, type TicketCancellations } from '../domain/ports.js';
 import type { BusinessCalendar, RefundQuote } from '../domain/refund-policy.js';
@@ -46,13 +47,15 @@ export class CancelTicket {
       readonly eventCancellations?: EventCancellationLookup;
       /** 팬 취소의 가상계좌 판정. 없으면 판정하지 않고 본문의 계좌를 전처럼 넘긴다(시험·옛 조립) */
       readonly paymentMethods?: PaymentMethodLookup;
+      /** 병합한 계정의 옛 주문도 내 주문으로 본다(ADR-0566). 없으면 같은 계정만 본다 */
+      readonly accounts?: AccountGroups;
     },
   ) {}
 
   async execute(i: CancelTicketInput): Promise<CancelTicketResult> {
     const order = await this.o.orders.findByTicket(i.ticketId);
     if (!order) return { status: 'NOT_FOUND' };
-    if (order.payerAccountId !== i.accountId) return { status: 'NOT_PAYER' };
+    if (!(await ownsOrder(order.payerAccountId, i.accountId, this.o.accounts))) return { status: 'NOT_PAYER' };
     // 같은 취소 ID의 재요청은 견적·티켓 취소·좌석 되돌리기를 다시 하지 않는다. 주문이 이미 REFUNDED여도 처음 결과를 준다
     const existing = await this.o.orders.findCancellation(i.cancellationId);
     if (existing) {
@@ -101,7 +104,8 @@ export class CancelTicket {
     const ticket = await this.o.tickets.cancel({
       orderId: order.orderId,
       ticketIds: [i.ticketId],
-      requestedByAccountId: i.accountId,
+      // 표와 좌석에는 산 계정이 적혀 있다(병합해도 고치지 않는다)
+      requestedByAccountId: order.payerAccountId,
       cancellationId: i.cancellationId,
       deadlineMs: i.deadlineMs,
       // 취소 사유를 싣는다. ticket-svc는 첫 기록에 남기고, 다른 취소 ID에 첫 팬 취소로 이어 주는 것은 사유 USER 기록뿐이다(다시 보기 R1)
@@ -149,7 +153,7 @@ export class CancelTicket {
 
     // 취소표: 티켓 키를 폐기한 뒤 좌석을 RETURNED로 되돌린다. 이 단계가 실패하면 취소 행을 만들지 않아
     // 같은 취소 ID의 재시도가 티켓 취소(멱등)와 좌석 되돌리기를 다시 한다
-    if (this.o.seats) await this.o.seats.returnSold({ eventId: order.eventId, orderId: order.orderId, seatId: order.seatId, accountId: i.accountId, saleEndsAtMs: order.saleEndsAtMs });
+    if (this.o.seats) await this.o.seats.returnSold({ eventId: order.eventId, orderId: order.orderId, seatId: order.seatId, accountId: order.payerAccountId, saleEndsAtMs: order.saleEndsAtMs });
 
     // ticket-svc와 견적이 저마다 아는 입장 시작으로 가르고, 하나라도 입장 뒤라고 하면 미룬다(ADR-0543).
     // 입장이 시작됐지만 공연 시작 전인 취소도 키만 폐기하고 환급은 입장 기록 마감 뒤로 미룬다(ADR-0051 결정 13)
