@@ -1,5 +1,5 @@
 // CS 처리함 건의 PostgreSQL 구현(ops 0000·0030·0032, docs/data.md cs_case·cs_case_request).
-// 열린 (kind, target_ref) 하나는 부분 유일 인덱스 cs_case_open_key가, 같은 eventKey 한 번은 cs_case_request 기본 키가 지킨다(ADR-0364 결정 4).
+// 열린 (kind, target_ref) 하나는 부분 유일 인덱스 cs_case_open_split_key가(공제 차액과 조정 제안은 뺀다), 같은 eventKey 한 번은 cs_case_request 기본 키가 지킨다(ADR-0364 결정 4).
 // next_due_at은 두 기한 중 이른 것의 생성 열('infinity' 포함)이라 앱은 읽지 않고 두 기한에서 다시 센다. 갱신은 판(version) 조건부이고 감사를 같은 트랜잭션에 쓴다.
 // 추가 검증 이의(F-06-7, ops 0031, docs/data.md verification_case·cs_case_dispatch·§5.1 'CS 처리함 보낼 호출' 행):
 // 건을 처음 열 때 같은 트랜잭션에 이의 행과 보낼 호출 둘을 넣고, 결정은 건 해결·이의 결과·보낼 호출·감사·멱등 기록을 한 트랜잭션에 쓴다.
@@ -162,7 +162,7 @@ export class DrizzleCsCaseStore implements CsCaseStore, CsAppealStore, AbuseHand
   async #insertOpen(ex: Executor, input: CsCaseOpenInput): Promise<{ case: CsCase; created: boolean }> {
     // SETTLEMENT_ADJUSTMENT_SUGGESTED는 같은 정산서라도 결제(사건 키)마다 다른 건이다(F-07-8 J-T23 ③).
     // eventKey 중복은 receive가 먼저 거르므로, 이 종류는 (종류, 대상) 열린 건 유일 인덱스를 쓰지 않고 새로 넣는다.
-    // 공제 차액은 다음 출시가 인덱스 조건을 바꾸기 전까지 같은 취소의 환급 실패 건과 함께 열리지 못한다. 합치지 않고 waiting으로 미룬다(ops 0117, U-28)
+    // 옛 인덱스가 남은 동안(ops 0125가 지우기 전)만 공제 차액과 환급 실패가 부딪친다. 그때는 합치지 않고 waiting으로 미룬다
     if (opensOwnCase(input)) {
       const inserted = (
         await ex.execute(sql`
