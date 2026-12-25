@@ -19,7 +19,7 @@ import { useSelectedRound } from './round-context';
 const loadBody = () => import('./ReviewBody').then((m) => m.ReviewBody);
 const ReviewBody = lazyPart(loadBody);
 
-const SummaryContext = createContext<LateRead<ReviewSummary>>({ status: 'loading', data: null });
+const SummaryContext = createContext<LateRead<ReviewSummary>>({ status: 'loading' });
 
 const loadSummary = async (eventId: string) => {
   const [{ lateReviewSummary }] = await Promise.all([import('@/entities/review/browser'), loadBody()]);

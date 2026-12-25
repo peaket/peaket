@@ -195,12 +195,15 @@ describe('캐시 비우기', () => {
     const answers = ['앞 사람', '뒷사람'];
     const source = lateSource(client, { queryKey: ['내 것'], queryFn: async () => answers.shift() });
     const seen: unknown[] = [];
-    source.subscribe(() => seen.push(source.read()));
+    const stop = source((read) => seen.push(read));
     await settle();
     clearQueryCache(client);
     await settle();
     expect(seen.at(-1)).toEqual({ status: 'ready', data: '뒷사람' });
-    expect(seen).toContainEqual({ status: 'loading', data: null });
+    // 받는 중을 여러 번 알리는 것은 상관없다. 앞 사람의 값에서 뒷사람의 값으로 바로 넘어가지 않고 사이에 비워야 한다
+    const statuses = seen.map((read) => (read as { status: string }).status).filter((status, i, all) => status !== all[i - 1]);
+    expect(statuses).toEqual(['loading', 'ready', 'loading', 'ready']);
+    stop();
   });
 });
 

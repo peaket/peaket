@@ -2,10 +2,8 @@
 import { QueryObserver, notifyManager, type QueryClient, type QueryKey, type QueryObserverOptions } from '@tanstack/react-query';
 import type { LateRead } from './late';
 
-export interface LateSource<T> {
-  read: () => LateRead<T>;
-  subscribe: (listener: () => void) => () => void;
-}
+/** 지금 값을 바로 한 번, 그 뒤 바뀔 때마다 알린다. 돌려준 함수로 그만 듣는다 */
+export type LateSource<T> = (show: (read: LateRead<T>) => void) => () => void;
 
 export function lateSource<TQueryFnData, TError, TData, TQueryKey extends QueryKey>(
   client: QueryClient,
@@ -18,19 +16,20 @@ export function lateSource<TQueryFnData, TError, TData, TQueryKey extends QueryK
     const cached: unknown = client.getQueryCache().get(watched.queryHash);
     if (cached !== watched) observer.setOptions(options);
   };
-  return {
-    read: () => {
-      const { data, isError } = observer.getCurrentResult();
-      if (data !== undefined) return { status: 'ready', data };
-      return isError ? { status: 'error', data: null } : { status: 'loading', data: null };
-    },
-    subscribe: (listener) =>
-      observer.subscribe(
-        // useQuery처럼 바뀜을 한 박자 모아 알린다. 바로 알리면 캐시를 비우는 도중에 followCache가 아직 남은 질의를 본다
-        notifyManager.batchCalls(() => {
-          followCache();
-          listener();
-        }),
-      ),
+  const read = (): LateRead<TData> => {
+    const { data, isError } = observer.getCurrentResult();
+    if (data !== undefined) return { status: 'ready', data };
+    return { status: isError ? 'error' : 'loading' };
+  };
+  return (show) => {
+    // useQuery처럼 바뀜을 한 박자 모아 알린다. 바로 알리면 캐시를 비우는 도중에 followCache가 아직 남은 질의를 본다
+    const stop = observer.subscribe(
+      notifyManager.batchCalls(() => {
+        followCache();
+        show(read());
+      }),
+    );
+    show(read());
+    return stop;
   };
 }
