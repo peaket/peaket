@@ -154,6 +154,8 @@
 | **봇 판정용 행동 신호** | **30일** | 자체 기준 (NFR-018) | ClickHouse TTL |
 | **부정 예매 조사 기록** | **공연일 + 30일** | 자체 기준 (ADR-0173) | 회차 파티션을 통째로 지운다 |
 
+5년은 그 거래에서 마지막으로 일어난 일부터 센다([ADR-0598](../../adr/0598-five-years-counted-from-last-transaction-event.md)). 주문한 날부터 세면 늦게 환급한 기록이 5년을 채우지 못한다. 문의를 셋으로 나눈 까닭은 팬이 고른 유형을 믿을 수 없어서다. '계정'으로 골라도 내용은 환불일 수 있으니, 애매하면 가장 긴 5년을 둔다. 이 기간들은 조문을 읽고 우리가 정한 것이고 변호사의 자문이 아니다.
+
 ---
 
 ## 4. 저장소별 파기와 파기 기록
@@ -244,4 +246,5 @@
 6. [ADR-0114](../../adr/0114-no-monthly-partitions-for-order-payment-ticket-batched-retention-delete.md): 5년 만료 데이터 야간 분할 삭제 잡
 7. [ADR-0173](../../adr/0173-post-sale-forensics-self-legal-review.md): 부정 예매 조사 데이터 보존 및 파기
 8. [ADR-0555](../../adr/0555-erasure-record-and-reapply-after-restore.md): 파기 기록과 백업을 되살린 뒤 다시 지우기
-9. [ADR-0284](../../adr/0284-withdrawal-participant-contract-and-deferred-finish.md): 탈퇴를 여러 서비스에 묻고 미루는 방법
+9. [ADR-0551](../../adr/0551-inquiry-retention-split.md)·[ADR-0598](../../adr/0598-five-years-counted-from-last-transaction-event.md): 문의의 보관 기간과 5년을 세는 때
+10. [ADR-0284](../../adr/0284-withdrawal-participant-contract-and-deferred-finish.md): 탈퇴를 여러 서비스에 묻고 미루는 방법

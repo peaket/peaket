@@ -567,15 +567,21 @@ ADR마다 설명을 찾아갈 자리 하나를 적는다. 번호는 0001부터 0
 | ADR-0545 | [취소를 모르는 스캐너가 들여보낸 기록은 입장으로 세고 표시한다](../../adr/0545-pass-after-cancel-counts-as-entry.md) | 분야 편 12 |
 | ADR-0546 | [판매 일시정지 동안 흐른 시간만큼 구매 세션을 돌려준다](../../adr/0546-pause-returns-session-time.md) | D-06 |
 | ADR-0547 | [HTML에 실린 우리 스크립트 태그는 모두 integrity를 달고, 실행 중 넣는 조각은 같은 빌드의 /_next/static/에서만 온다](../../adr/0547-html-script-integrity-and-runtime-chunk-scope.md) | D-32 |
+| ADR-0548 | [통보받은 글쓴이가 같은 공연에 쓴 다른 후기를 자동으로 가리고 사람이 확인한다](../../adr/0548-notified-author-other-reviews.md) | 분야 편 21 |
+| ADR-0549 | [허가서 없이 온 긴급 통신사실확인 요청은 설정으로 닫아 두고, 열면 확인과 승인을 거쳐 최소 범위로 낸다](../../adr/0549-emergency-communication-record-requests.md) | 분야 편 21 |
+| ADR-0550 | [가입 동의를 나누고, 계약에 필요한 처리는 동의 대신 알린다](../../adr/0550-signup-consents-split.md) | 분야 편 8 |
+| ADR-0551 | [고객 문의의 보관 기간을 셋으로 나눈다](../../adr/0551-inquiry-retention-split.md) | DB 설계 편 11 |
+| ADR-0552 | [오류 도구로 보내는 사건에서 이용자 가명과 추적 ID를 뺀다](../../adr/0552-error-tool-without-user-and-trace-ids.md) | 분야 편 21 |
 | ADR-0553 | [알림톡이 문자로 바뀔 때 발송사가 붙이는 버튼 주소만 '문자에 링크 금지'의 예외로 둔다](../../adr/0553-vendor-button-link-in-sms-fallback.md) | 이 표만 — 앞선 결정의 값과 순서를 구현하며 정한 세부 |
 | ADR-0554 | [입장 게이트 구역이 빠진 좌석맵은 판매 승인을 받지 못한다](../../adr/0554-block-sale-review-without-gate-zone.md) | 분야 편 4 |
 | ADR-0555 | [개인정보를 지울 때마다 무엇을 지웠는지 남기고, 백업을 되살리면 그 기록대로 다시 지운다](../../adr/0555-erasure-record-and-reapply-after-restore.md) | D-27 |
+| ADR-0556 | [소비자분쟁해결기준의 나머지 공연 기준 셋을 따른다](../../adr/0556-remaining-performance-dispute-standards.md) | 이 표만 — CS가 건마다 처리하는 배상 기준. 시스템 구조는 바뀌지 않음 |
 | ADR-0557 | [오픈 알림과 취소표 알림을 조각으로 나눠 보내고, 보내기 직전에 회차를 다시 본다](../../adr/0557-open-and-cancellation-alert-broadcast.md) | D-08 |
 | ADR-0558 | [소명 요청이 고객에게 전달됐다는 기록이 없으면 표 취소와 이용 제한을 실행하지 않는다](../../adr/0558-appeal-notice-delivery-before-fraud-action.md) | D-01 |
 | ADR-0595 | [화면 폼에 폼 라이브러리를 쓰지 않고, 앱 시험은 Node 내장 시험 실행기와 Playwright로 한다](../../adr/0595-no-form-library-and-node-test-for-apps.md) | D-34 |
-| ADR-0596 | [좌석 Redis 키는 판매 종료 하루 뒤에, 구매 세션 키는 처음 정한 만료 1분 뒤에 지운다](../../adr/0596-seat-redis-key-expiry-follows-sale-end.md) | DB 14 |
-| ADR-0597 | [만들지 않은 표 셋을 정본에서 뺀다](../../adr/0597-drop-unused-tables-from-canon.md) | DB 13 |
-| ADR-0598 | [거래기록 5년은 그 거래에서 마지막으로 일어난 일부터 센다](../../adr/0598-five-years-counted-from-last-transaction-event.md) | DB 11 |
+| ADR-0596 | [좌석 Redis 키는 판매 종료 하루 뒤에, 구매 세션 키는 처음 정한 만료 1분 뒤에 지운다](../../adr/0596-seat-redis-key-expiry-follows-sale-end.md) | DB 설계 편 14 |
+| ADR-0597 | [만들지 않은 표 셋을 정본에서 뺀다](../../adr/0597-drop-unused-tables-from-canon.md) | DB 설계 편 13 |
+| ADR-0598 | [거래기록 5년은 그 거래에서 마지막으로 일어난 일부터 센다](../../adr/0598-five-years-counted-from-last-transaction-event.md) | DB 설계 편 11 |
 
 ---
 
