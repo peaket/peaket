@@ -29,7 +29,7 @@ import { GetFanSaleEligibilityResponse, GetSearchSuggestionsResponse, ListSearch
 import { CreatePartnerProductionImageResponse, UpdatePartnerProductionImageResponse } from '@peaket/contracts/openapi/partner';
 import { CreateTicketDeviceKeyBody, CreateTicketDeviceKeyResponse } from '@peaket/contracts/openapi/tickets';
 import { productionImage } from './mock-api/partner.mjs';
-import { ARTISTS, INITIAL_WISHES, searchResults, suggestions, suggestQueryOk, eventDetail, homeFeed, placeholderSvg, rankingFile, reviewSummary, startMockApi, subscriptionPage, wishPage } from './mock-api.mjs';
+import { ARTISTS, INITIAL_WISHES, searchResults, suggestions, suggestQueryOk, eventDetail, homeFeed, placeholderSvg, rankingFile, reviewSummary, startMockApi, subscriptionPage, wishPage, fixtureWeeks, movedCards } from './mock-api.mjs';
 import { decodeFrame, encodeSubscribe, encodeTimeSync } from '../../../packages/seatmap/src/wire.ts';
 
 const ORIGIN = 'http://127.0.0.1:4010';
@@ -1185,5 +1185,21 @@ test('CIFIXQL ④ 가짜 API는 질의 값을 싣는 네 경로(상태·좌석 �
     assert.equal(pre.headers.get('x-content-type-options'), 'nosniff');
   } finally {
     server.close();
+  }
+});
+
+test('고정 자료는 때가 지나도 대표 공연이 판매 중이게 주 단위로 옮긴다(FE-T18: 2026-12-23에 판매가 끝나 하단 예매 버튼이 사라졌다)', () => {
+  const original = JSON.parse(readFileSync(new URL('./mock-api/cards.json', import.meta.url), 'utf8'));
+  // 바라는 상태인 동안에는 옮기지 않는다
+  assert.equal(fixtureWeeks(Date.parse('2026-12-16T00:00:00Z')), 0);
+  assert.deepEqual(movedCards(original, 0), original);
+  for (const day of ['2026-12-16T00:00:01Z', '2026-12-25T06:00:00Z', '2027-08-01T00:00:00Z', '2031-02-28T23:59:59Z']) {
+    const now = Date.parse(day);
+    const { lumen, jazz } = movedCards(original, fixtureWeeks(now));
+    assert.ok(Date.parse(lumen.nextOpenAt) < now, `${day}: 이미 열렸다`);
+    // 대표 회차(첫날)의 판매는 시작 하루 전에 끝난다
+    assert.ok(Date.parse(lumen.saleEndsAt) - 2 * 86_400_000 > now, `${day}: 대표 회차를 아직 판다`);
+    assert.equal(new Date(lumen.periodStart).getUTCDay(), new Date(original.lumen.periodStart).getUTCDay(), `${day}: 요일이 같다`);
+    assert.equal(Date.parse(lumen.periodStart) - Date.parse(jazz.periodStart), Date.parse(original.lumen.periodStart) - Date.parse(original.jazz.periodStart), `${day}: 간격이 같다`);
   }
 });

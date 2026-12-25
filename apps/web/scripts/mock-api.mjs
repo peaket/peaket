@@ -55,6 +55,45 @@ const jsonBytes = (body) => Buffer.from(JSON.stringify(body).replace(/[<>&]/g, (
 const DAY = 24 * 60 * 60_000;
 const HOUR_MS = 60 * 60_000;
 
+/**
+ * 고정 자료(cards.json)의 날짜가 검사가 바라는 상태인 마지막 때. 이보다 늦으면 대표 공연의 판매가 끝나 예매 버튼·로비 화면이 사라진다
+ * (2026-12-23에 실제로 그랬다, FE-T18 하단 예매 띠). 그래서 서버로 띄울 때 지난 만큼 주 단위로 모든 날짜를 옮긴다: 요일과 서로의 간격은 그대로다
+ */
+const FIXTURE_LAST = Date.parse('2026-12-16T00:00:00Z');
+const WEEK = 7 * DAY;
+let pastOpenLimit = Date.parse('2026-11-01T11:00:00Z');
+
+/** 카드 묶음의 날짜 칸을 weeks주 뒤로 옮긴 새 카드 */
+export function movedCards(cardsByKey, weeks) {
+  const day = (v) => new Date(Date.parse(`${v}T00:00:00Z`) + weeks * WEEK).toISOString().slice(0, 10);
+  const at = (v) => new Date(Date.parse(v) + weeks * WEEK).toISOString().replace('.000Z', 'Z');
+  return Object.fromEntries(
+    Object.entries(cardsByKey).map(([k, c]) => [
+      k,
+      { ...c, periodStart: day(c.periodStart), periodEnd: day(c.periodEnd), saleEndsAt: at(c.saleEndsAt), ...(c.nextOpenAt ? { nextOpenAt: at(c.nextOpenAt) } : {}) },
+    ]),
+  );
+}
+
+/** 지금 옮겨야 할 주 수(0이면 그대로) */
+export const fixtureWeeks = (nowMs) => Math.max(0, Math.ceil((nowMs - FIXTURE_LAST) / WEEK));
+
+/** 이 프로세스의 고정 자료를 지금에 맞춘다. 서버로 띄울 때 한 번만 부른다(시험은 부르지 않고 때를 직접 넘긴다) */
+export function moveFixtures(nowMs = Date.now()) {
+  const weeks = fixtureWeeks(nowMs);
+  if (weeks === 0) return;
+  Object.assign(CARDS, movedCards(CARDS, weeks));
+  pastOpenLimit += weeks * WEEK;
+}
+
+/** 배너에 쓰는 기간 글: 12/24 · 12/24(목) · 12월 24일 */
+const md = (day) => `${Number(day.slice(5, 7))}/${Number(day.slice(8))}`;
+const mdw = (day) => `${md(day)}(${'일월화수목금토'[new Date(`${day}T00:00:00Z`).getUTCDay()]})`;
+const mdKo = (day) => `${Number(day.slice(5, 7))}월 ${Number(day.slice(8))}일`;
+/** '12월 24일부터 26일까지'. 달이 다르면 끝도 달을 적는다 */
+const spanKo = (c) => `${mdKo(c.periodStart)}부터 ${c.periodStart.slice(0, 7) === c.periodEnd.slice(0, 7) ? `${Number(c.periodEnd.slice(8))}일` : mdKo(c.periodEnd)}까지`;
+const until = (c) => `${c.periodEnd}T15:00:00Z`;
+
 /** 고정 자료의 {MOCK} 자리를 가짜 API 주소로 */
 function withOrigin(value, origin) {
   return JSON.parse(JSON.stringify(value).replaceAll('{MOCK}', origin));
@@ -73,9 +112,9 @@ export function homeFeed(origin, state = 'normal', now = new Date()) {
   return withOrigin(
     {
       banners: [
-        { bannerId: 'bn-lumen', productionId: CARDS.lumen.productionId, eventId: CARDS.lumen.eventId, title: 'LUMEN 콘서트 2026 서울', subtitle: '12/24(목)~12/26(토) · 피켓 아레나', imageUrl: '{MOCK}/img/banner-lumen', alt: 'LUMEN 콘서트 2026 서울, 12월 24일부터 26일까지 피켓 아레나', displayUntil: '2026-12-26T15:00:00Z' },
-        { bannerId: 'bn-musical', productionId: CARDS.musical.productionId, eventId: CARDS.musical.eventId, title: '뮤지컬 별빛 정원', subtitle: '11/28~1/18 · 피켓 아트홀', imageUrl: '{MOCK}/img/banner-musical', alt: '뮤지컬 별빛 정원, 11월 28일부터 1월 18일까지 피켓 아트홀', displayUntil: '2027-01-18T15:00:00Z' },
-        { bannerId: 'bn-fest', productionId: CARDS.fest.productionId, eventId: CARDS.fest.eventId, imageUrl: '{MOCK}/img/banner-fest', alt: '가을 야외 페스티벌, 11월 14일부터 15일까지 피켓 아레나', displayUntil: '2026-11-15T15:00:00Z' },
+        { bannerId: 'bn-lumen', productionId: CARDS.lumen.productionId, eventId: CARDS.lumen.eventId, title: 'LUMEN 콘서트 2026 서울', subtitle: `${mdw(CARDS.lumen.periodStart)}~${mdw(CARDS.lumen.periodEnd)} · 피켓 아레나`, imageUrl: '{MOCK}/img/banner-lumen', alt: `LUMEN 콘서트 2026 서울, ${spanKo(CARDS.lumen)} 피켓 아레나`, displayUntil: until(CARDS.lumen) },
+        { bannerId: 'bn-musical', productionId: CARDS.musical.productionId, eventId: CARDS.musical.eventId, title: '뮤지컬 별빛 정원', subtitle: `${md(CARDS.musical.periodStart)}~${md(CARDS.musical.periodEnd)} · 피켓 아트홀`, imageUrl: '{MOCK}/img/banner-musical', alt: `뮤지컬 별빛 정원, ${spanKo(CARDS.musical)} 피켓 아트홀`, displayUntil: until(CARDS.musical) },
+        { bannerId: 'bn-fest', productionId: CARDS.fest.productionId, eventId: CARDS.fest.eventId, imageUrl: '{MOCK}/img/banner-fest', alt: `가을 야외 페스티벌, ${spanKo(CARDS.fest)} 피켓 아레나`, displayUntil: until(CARDS.fest) },
       ],
       upcoming: cards(['lumen', 'jazz', 'fanmeet']),
       onSale: cards(['fest', 'play', 'musical']),
@@ -123,8 +162,6 @@ const SELLER = { legalName: '(주)피켓공연', representative: '김피켓', ad
 const PLACES = { '피켓 아레나': { placeId: 'a1d2c3b4-0000-4000-8000-000000000001', placeAddress: '서울 어딘가 1' }, '서울 소극장': { placeId: 'a1d2c3b4-0000-4000-8000-000000000002', placeAddress: '서울 어딘가 2' }, '피켓 아트홀': { placeId: 'a1d2c3b4-0000-4000-8000-000000000003', placeAddress: '서울 어딘가 3' } };
 const QUEUE_ORDERS = ['HYBRID', 'PREQUEUE_SHUFFLE', 'FIFO'];
 const LOBBY_MINUTES = 10;
-/** 판매 중·매진 카드의 오픈(이미 지남): 첫 회차 30일 전, 늦어도 2026-11-01 20:00 KST */
-const PAST_OPEN_LIMIT = Date.parse('2026-11-01T11:00:00Z');
 
 /**
  * 카드 하나의 회차들(시작 순). 기간 첫날~끝날 하루 한 회차이고, 시작 시각은 마지막 회차(카드 saleEndsAt + 24시간)의 시각이다.
@@ -136,7 +173,7 @@ function cardRounds(c) {
   const timeOfDay = (last + KST) % DAY;
   const first = Date.parse(`${c.periodStart}T00:00:00Z`) - KST + timeOfDay;
   const count = Math.min(Math.round((last - first) / DAY) + 1, 60);
-  const open = c.nextOpenAt ? Date.parse(c.nextOpenAt) : Math.min(first - 30 * DAY, PAST_OPEN_LIMIT);
+  const open = c.nextOpenAt ? Date.parse(c.nextOpenAt) : Math.min(first - 30 * DAY, pastOpenLimit); // 판매 중·매진 카드: 첫 회차 30일 전, 늦어도 2026-11-01 20:00 KST(옮기기 전)
   return Array.from({ length: count }, (_, i) => {
     const startsAt = first + i * DAY;
     const eventId = i === 0 ? c.eventId : `${c.eventId.slice(0, -4)}${(0x60 + i).toString(16)}${c.eventId.slice(-2)}`;
@@ -1102,6 +1139,7 @@ export async function startMockApi({
 
 if (process.argv[1] && fileURLToPath(import.meta.url) === process.argv[1]) {
   const port = Number(process.argv[2] ?? 4010);
+  moveFixtures();
   await startMockApi({ port });
   console.log(`가짜 API${process.env.PEAKET_MOCK_CATALOG === 'demo' ? '(시연 목록)' : ''}: http://127.0.0.1:${port} (상태 바꾸기 /__mock/state?home=empty&ranking=stale&fan=guest)`);
 }
