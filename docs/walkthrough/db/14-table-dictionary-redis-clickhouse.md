@@ -400,5 +400,5 @@ S3(AWS의 파일·객체 저장소)는 화면이 CDN CloudFront로 받는 공개
 
 | 곳 | 무엇이 다른가 | 지금 읽는 법 |
 | --- | --- | --- |
-| 좌석 키 수명(docs/data.md §3 '좌석·대기열 키 수명') | 소유자가 정한 값은 `bitmap`·`expiry`·`quota`·`ctl`이 회차 종료 + 1일, `s:session`이 세션 종료 + 1일인데, 키 표와 구현은 판매 종료 + 1일과 처음 만료 + 60초다 | 이 사전은 지금 구현의 값을 적었다. 정본도 구현 직전에 한 번 더 맞춘다고 적는다 |
-| 운영 기록 브론즈 표 | 정본은 `brz_ops_command`·`brz_ops_case`·`brz_cost`·`brz_slo_snapshot`도 적지만, `data/clickhouse/bronze`의 이전 파일에는 `brz_ops_forecast`·`brz_ops_fraud_summary`만 있다 | 나머지는 설계에 있는 표로 읽는다 |
+| 좌석 키 수명(docs/data.md §3 '좌석·대기열 키 수명') | 소유자가 정한 값은 `bitmap`·`expiry`·`quota`·`ctl`이 회차 종료 + 1일, `s:session`이 세션 종료 + 1일인데, 키 표와 구현은 판매 종료 + 1일과 처음 만료 + 60초다 | 이 사전은 지금 구현의 값을 적었다. 어느 쪽으로 맞출지는 소유자가 정한다([만들지 않은 것 표](../../lanes/unbuilt-2026-12-25.md) Q-3) |
+| 운영 기록 브론즈 표 | 정본은 `brz_ops_command`·`brz_ops_case`·`brz_cost`·`brz_slo_snapshot`도 적지만, `data/clickhouse/bronze`의 이전 파일에는 `brz_ops_forecast`·`brz_ops_fraud_summary`만 있다 | 정본에도 아직 만들지 않았다고 적었다. 그 자료를 쓰는 리포트 칸은 비어 있다 |
