@@ -1,6 +1,7 @@
 // 부정 예매 소명 알림을 마지막으로 보낸 상태(0099, docs/data.md fraud_appeal_notice). 발송기 연결(core_notify)로만 쓴다.
 import type { Database } from '@peaket/platform';
 import { and, eq, sql } from 'drizzle-orm';
+import type { NotificationJob } from '../../domain/fan-notify-records.js';
 import type { FraudNoticeStore, FraudNoticeWrite } from '../../domain/fraud-notice-ports.js';
 import type { FraudNoticeState } from '../../domain/fraud-notices.js';
 import { enqueueNotificationJob } from './notification-enqueue.js';
@@ -24,6 +25,10 @@ export class DrizzleFraudNoticeStore implements FraudNoticeStore {
       await tx.insert(fraudAppealNotice).values(values).onConflictDoUpdate({ target: [fraudAppealNotice.accountId, fraudAppealNotice.caseId], set: values });
       return w.next;
     });
+  }
+
+  async enqueue(job: NotificationJob, now: Date): Promise<void> {
+    await this.db.transaction((tx) => enqueueNotificationJob(tx, job, now));
   }
 
   async markViewed(key: { accountId: string; caseId: string }, now: Date): Promise<boolean> {

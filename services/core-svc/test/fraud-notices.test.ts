@@ -5,9 +5,12 @@ import { randomUUID } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { MemoryCatalogRepository } from '../src/modules/catalog/index.js';
-import { messageOf } from '../src/modules/notify/domain/fan-notify.js';
+import { fraudSmsBodyOf, isSmsJobAllowed, messageOf } from '../src/modules/notify/domain/fan-notify.js';
 import { fraudEmailBodyOf, planFraudNotices, type FraudAppealSnapshot, type FraudNoticeState } from '../src/modules/notify/domain/fraud-notices.js';
 import { FakeMailTransport, FakePushTransport, FanNotificationWorker, FraudAppealNotices, MemoryFanNotifyStore, MemoryNotificationInboxStore, MemoryRecipientDirectory } from '../src/modules/notify/index.js';
+import { fraudSmsFromEnv } from '../src/modules/notify/adapters/config.js';
+import { MemoryFraudNoticeStore } from '../src/modules/notify/adapters/memory-fraud-notice-store.js';
+import { MemoryNotificationIntakeWriter } from '../src/modules/notify/adapters/memory-notification-intake-writer.js';
 import { MemoryFraudAppealViews, SupportAppeals, supportViewServices } from '../src/modules/support/index.js';
 import { OPTOUT_KEY, seedEvent } from './fan-notify-support.js';
 import { fan, FakeIdentity, logSinkUnit, NOW_MS } from './support.js';
@@ -196,5 +199,68 @@ describe('ADR-0558 사본을 받아 알리고 전달 상태를 돌려준다', ()
     } finally {
       await s.close();
     }
+  });
+
+  test('N-T16 ⑥ 이메일이 반송되고 화면도 열지 않았으면 문자로 한 번 더 보낸다. 켜지 않으면 만들지 않는다(다11)', async () => {
+    const DAY_KST = Date.parse('2026-12-25T06:00:00Z'); // 한국 시각 15시
+    const NIGHT_KST = Date.parse('2026-12-25T13:30:00Z'); // 22시 30분
+    const run = async (o: { sms: boolean; at?: number; view?: Partial<FraudAppealSnapshot>; email?: Record<string, unknown> }) => {
+      const now = o.at ?? DAY_KST;
+      const store = new MemoryFanNotifyStore();
+      const notices = new FraudAppealNotices({ store: new MemoryFraudNoticeStore(new MemoryNotificationIntakeWriter(store, new MemoryNotificationInboxStore()), store), deliveries: store, events: { find: async () => undefined }, clock: fakeClock({ now }), sms: o.sms });
+      const v = payer({ dueAtMs: now + 3 * DAY });
+      await notices.apply(v);
+      const finish = (channel: string, delivery: Record<string, unknown>) => {
+        const job = [...store.jobs.values()].find((j) => j.channel === channel)!;
+        return store.finishJob({ job, delivery: { dedupKey: job.dedupKey, deliveryId: randomUUID(), sentAt: new Date(now), kind: job.kind, targetId: job.targetId, accountId: job.accountId, channel, providerMessageId: 'm', providerUpdatedAt: new Date(now), createdAt: new Date(now), status: 'SENT', ...delivery } as never });
+      };
+      await finish('EMAIL', o.email ?? { providerStatus: 'BOUNCED' });
+      const seen = { ...v, ...o.view };
+      return { v, seen, notices, finish, status: async () => (await notices.apply(seen)).status, sms: () => [...store.jobs.values()].filter((j) => j.channel === 'SMS') };
+    };
+
+    const off = await run({ sms: false });
+    expect([await off.status(), off.sms().length]).toEqual(['FAILED', 0]);
+
+    const on = await run({ sms: true });
+    expect(await on.status()).toBe('PENDING'); // 문자를 보내는 중이다
+    expect(await on.status()).toBe('PENDING');
+    expect(on.sms()).toHaveLength(1);
+    const text = fraudSmsBodyOf('FRAUD_APPEAL_REQUESTED', on.sms()[0]!.vars);
+    expect(text).toContain('마이페이지의 소명');
+    expect(text).not.toMatch(/https?:|매크로|부정/);
+    await on.finish('SMS', { providerStatus: 'DELIVERED' });
+    expect(await on.status()).toBe('DELIVERED');
+
+    // 문자까지 닿지 않으면 실패다. 다시 만들지 않는다
+    const both = await run({ sms: true });
+    await both.status();
+    await both.finish('SMS', { status: 'FAILED', providerStatus: null });
+    expect([await both.status(), both.sms().length]).toEqual(['FAILED', 0]);
+
+    // 이미 소명을 냈거나 조치가 끝난 사건에는 보내지 않는다
+    for (const view of [{ state: 'SUBMITTED' as const }, { actionResult: { cancelledTicketIds: ['t1'] } }]) {
+      const x = await run({ sms: true, view });
+      await x.status();
+      expect(x.sms(), JSON.stringify(view)).toHaveLength(0);
+    }
+
+    // 결과를 모르는 이메일은 24시간을 기다린 뒤에만, 닿은 이메일에는 보내지 않는다
+    for (const [hours, providerStatus, want] of [[23, null, 0], [24, null, 1], [48, 'DELIVERED', 0]] as const) {
+      const x = await run({ sms: true, email: { providerStatus, sentAt: new Date(DAY_KST - hours * 3_600_000) } });
+      await x.status();
+      expect(x.sms(), `${hours} ${providerStatus}`).toHaveLength(want);
+    }
+
+    // 밤이면 아침 8시로 미룬다
+    const night = await run({ sms: true, at: NIGHT_KST });
+    await night.status();
+    expect(night.sms()[0]!.nextAttemptAt.toISOString()).toBe('2026-12-25T23:00:00.000Z');
+  });
+
+  test('N-T16 ⑥ 문자는 켰을 때만이다: 기본 설정은 꺼짐이고, 발송 워커는 소명 요청의 문자만 받아들인다', () => {
+    expect([fraudSmsFromEnv({}), fraudSmsFromEnv({ PEAKET_NOTIFY_FRAUD_SMS: 'true' }), fraudSmsFromEnv({ PEAKET_NOTIFY_FRAUD_SMS: 'on' })]).toEqual([false, false, true]);
+    expect(isSmsJobAllowed('FRAUD_APPEAL_REQUESTED', 'FRAUD_APPEAL_REQUESTED:c:2:a:SMS')).toBe(true);
+    expect(isSmsJobAllowed('FRAUD_ACTION_NOTICE', 'FRAUD_ACTION_NOTICE:c:2:a:SMS')).toBe(false);
   });
 });

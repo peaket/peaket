@@ -83,6 +83,17 @@ describe('N-T16 소명 알림 상태', () => {
     expect(await notices.apply(v)).toEqual({ status: 'DELIVERED', deliveredAt: at });
   });
 
+  test('N-T16 ⑥ 문자를 켜면 반송된 소명 요청에 문자 작업이 함께 온 요청에도 하나만 적힌다', async () => {
+    const texting = new FraudAppealNotices({ store: new DrizzleFraudNoticeStore(notify), deliveries, events: { find: async () => undefined }, clock, sms: true });
+    const v = view();
+    await texting.apply(v);
+    const key = (await jobs(v.accountId)).find((j) => j.channel === 'EMAIL')!.dedup_key;
+    const at = new Date(clock.now());
+    await admin.pool.query("insert into notification_delivery (dedup_key, delivery_id, sent_at, kind, target_id, account_id, channel, status, provider_status, provider_updated_at, created_at) values ($1, $2, $3, 'FRAUD_APPEAL_REQUESTED', $4, $5, 'EMAIL', 'SENT', 'BOUNCED', $3, $3)", [key, randomUUID(), at, v.caseId, v.accountId]);
+    expect((await Promise.all([texting.apply(v), texting.apply(v)])).map((d) => d.status)).toEqual(['PENDING', 'PENDING']);
+    expect((await jobs(v.accountId)).filter((j) => j.channel === 'SMS').map((j) => j.dedup_key)).toEqual([key.replace(/:EMAIL$/, ':SMS')]);
+  });
+
   test('ASVS 8.2.2 팬 경로 역할은 이 표를 읽지 못하고, 정비 역할은 기한이 지난 행만 지운다', async () => {
     await expect(app.pool.query('select * from fraud_appeal_notice')).rejects.toMatchObject({ code: '42501' });
     await expect(notify.pool.query('delete from fraud_appeal_notice')).rejects.toMatchObject({ code: '42501' });

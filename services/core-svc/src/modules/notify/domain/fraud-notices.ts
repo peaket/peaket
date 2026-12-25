@@ -163,20 +163,30 @@ export interface FraudRequestDelivery {
 
 /**
  * 소명 요청이 전달됐는가. 받는 메일 서버가 이메일을 받았거나 본인이 소명 화면을 열었으면 전달이다.
+ * 이메일이 닿지 않아 문자를 보냈으면 통신사가 단말에 전했다고 알려 온 때도 전달이다(sms, 소유자 결정 2026-12-25).
  * 웹 푸시를 푸시 서비스가 받은 것과 알림함에 넣은 것은 사람이 받았다는 기록이 아니라 세지 않는다(ADR-0558)
  */
-export function fraudRequestDeliveryOf(state: FraudNoticeState | undefined, email: { status: string; providerStatus?: string | null; providerUpdatedAt?: Date | null; sentAt: Date } | undefined): FraudRequestDelivery {
+export function fraudRequestDeliveryOf(state: FraudNoticeState | undefined, email: DeliveryView | undefined, sms?: DeliveryView | 'WAITING'): FraudRequestDelivery {
   if (!state) return { status: 'NONE', deliveredAt: null };
-  // 스팸 신고는 받은 사람만 할 수 있다
-  const received = email?.providerStatus === 'DELIVERED' || email?.providerStatus === 'COMPLAINED' ? (email.providerUpdatedAt ?? email.sentAt) : null;
-  const times = [state.firstViewedAt, received].filter((x): x is Date => x !== null);
+  const text = sms === 'WAITING' ? undefined : sms;
+  const times = [state.firstViewedAt, receivedAt(email), receivedAt(text)].filter((x): x is Date => x !== null);
   if (times.length > 0) return { status: 'DELIVERED', deliveredAt: new Date(Math.min(...times.map((x) => x.getTime()))) };
   if (state.requestVersion === null) return { status: 'NONE', deliveredAt: null };
-  if (!email) return { status: 'PENDING', deliveredAt: null };
-  const dead = email.status === 'FAILED' || email.status === 'DEAD' || email.status === 'EXPIRED';
-  const refused = email.providerStatus === 'BOUNCED' || email.providerStatus === 'REJECTED' || email.providerStatus === 'FAILED';
-  return { status: dead || refused ? 'FAILED' : 'PENDING', deliveredAt: null };
+  // 문자를 보내는 중이면 아직 실패가 아니다. 문자까지 실패하면 이메일이 살아 있는지로 본다
+  if (sms === 'WAITING' || (text && !isFailed(text))) return { status: 'PENDING', deliveredAt: null };
+  return { status: email && isFailed(email) ? 'FAILED' : 'PENDING', deliveredAt: null };
 }
+
+interface DeliveryView {
+  readonly status: string;
+  readonly providerStatus?: string | null;
+  readonly providerUpdatedAt?: Date | null;
+  readonly sentAt: Date;
+}
+/** 스팸 신고는 받은 사람만 할 수 있다 */
+const receivedAt = (d: DeliveryView | undefined): Date | null => (d?.providerStatus === 'DELIVERED' || d?.providerStatus === 'COMPLAINED' ? (d.providerUpdatedAt ?? d.sentAt) : null);
+const isFailed = (d: DeliveryView): boolean =>
+  d.status === 'FAILED' || d.status === 'DEAD' || d.status === 'EXPIRED' || d.providerStatus === 'BOUNCED' || d.providerStatus === 'REJECTED' || d.providerStatus === 'FAILED';
 
 const KST = new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', year: 'numeric', month: 'long', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hourCycle: 'h23' });
 

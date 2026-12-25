@@ -37,6 +37,7 @@ services:
       PEAKET_PUBLIC_FILE_DIR: 없으면 회차가 있는 공연의 좌석맵 저장만 끄고 뜬다(D25-6). 팬 좌석맵 파일을 S3에 두는 어댑터가 아직 없다
       PEAKET_IMAGE_STORE_DIR: PEAKET_IMAGE_BUCKET이 없을 때만 필요하다. 운영은 버킷을 넣는다
     optional:
+      PEAKET_NOTIFY_FRAUD_SMS: on이면 소명 요청 이메일이 반송된 사람에게 문자를 한 번 더 보낸다(ADR-0558 결정 8). 건마다 돈이 들어 기본은 꺼짐이다
       PEAKET_PURCHASE_GRPC_ADDR: 릴레이만 읽는다. 배포 값의 outboxRelay.env에 있다(공연예술통합전산망 1일 전송)
       PEAKET_NOTIFY_SENDER_MODE: 시험용 가짜 발송 스위치. 운영에서 켜면 시작하지 않는다
   evidence-collector:

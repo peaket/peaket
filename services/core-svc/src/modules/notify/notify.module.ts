@@ -39,7 +39,7 @@ import { pushTransportFromEnv } from './adapters/file-push-transport.js';
 import { MemoryAbsorbedNoticeInbox } from './application/absorbed-notices.js';
 import { HttpsPushTransport } from './adapters/https-push-transport.js';
 import { GrpcAdConsentDirectory, GrpcRecipientDirectory, unavailableRecipients } from './adapters/grpc-recipient-directory.js';
-import { assertTestAllowlistForRealProviders, mailProviderConfigFromEnv, mailTransportFromEnv, optOutKeyFromEnv, publicApiOriginFromEnv, publicOriginFromEnv, smsProviderConfigFromEnv, smsTransportFromEnv, subscriptionSmsFromEnv, solapiTemplateRejectCodesFromEnv, solapiTemplateTransportFromEnv, topicKeyFromEnv, vapidFromEnv } from './adapters/config.js';
+import { assertTestAllowlistForRealProviders, fraudSmsFromEnv, mailProviderConfigFromEnv, mailTransportFromEnv, optOutKeyFromEnv, publicApiOriginFromEnv, publicOriginFromEnv, smsProviderConfigFromEnv, smsTransportFromEnv, subscriptionSmsFromEnv, solapiTemplateRejectCodesFromEnv, solapiTemplateTransportFromEnv, topicKeyFromEnv, vapidFromEnv } from './adapters/config.js';
 import { NotifyWorkerMetrics, ProviderEvents, ProviderEventsMetrics, type ProviderEventsWiring } from './application/provider-events.js';
 import { ProviderEventsController } from './inbound/provider-events.controller.js';
 import { NotifyWebhookController } from './inbound/notify-webhook.controller.js';
@@ -179,7 +179,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
   const broadcasts: BroadcastStore = o.storage === 'memory' ? new MemoryBroadcastStore(memoryStore) : new DrizzleBroadcastStore(o.senderDatabase!);
   const broadcastEvents: BroadcastEvents = o.storage === 'memory' ? new MemoryBroadcastEvents(catalogRepo, events, memoryStore) : new DrizzleBroadcastEvents(o.appDatabase!);
   const broadcastSignals = o.wiring?.notifySignals ? { signals: o.wiring.notifySignals } : {};
-  const fraudNoticeStore: FraudNoticeStore = o.storage === 'database' ? new DrizzleFraudNoticeStore(o.senderDatabase!) : new MemoryFraudNoticeStore(intakeWriter);
+  const fraudNoticeStore: FraudNoticeStore = o.storage === 'database' ? new DrizzleFraudNoticeStore(o.senderDatabase!) : new MemoryFraudNoticeStore(intakeWriter, store);
   // 월렛 안내 후보 원천(ADR-0438 결정 8). memory·시험은 빈 원천, database는 ticket gRPC 주소가 있을 때만 잇는다(없으면 빈 원천, 시작은 막지 않는다)
   const walletReminderSource: WalletReminderSource =
     o.wiring?.walletReminderSource ??
@@ -279,7 +279,7 @@ export function fanNotifyProviders(o: { storage: 'memory' | 'database'; wiring?:
     },
     {
       provide: FraudAppealNotices,
-      useFactory: (c: Clock) => new FraudAppealNotices({ store: fraudNoticeStore, deliveries: senderStore, events, ...(o.wiring?.bookingCatalog ? { catalog: o.wiring.bookingCatalog } : {}), clock: c }),
+      useFactory: (c: Clock) => new FraudAppealNotices({ store: fraudNoticeStore, deliveries: senderStore, events, ...(o.wiring?.bookingCatalog ? { catalog: o.wiring.bookingCatalog } : {}), clock: c, sms: fraudSmsFromEnv(env) }),
       inject: [CLOCK],
     },
     {

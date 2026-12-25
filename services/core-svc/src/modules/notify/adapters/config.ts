@@ -563,6 +563,8 @@ export function vapidFromEnv(env: Record<string, string | undefined>): VapidConf
 
 /** 신청 알림(오픈·취소표)을 문자로도 보낼지. 쓰지 않기로 정해 꺼 둔다(소유자 결정 2026-12-25). 'on'일 때만 켜진다. 켜면 팬 웹의 PHONE_ALERTS_AVAILABLE도 함께 켠다(ADR-0557) */
 export const subscriptionSmsFromEnv = (env: Record<string, string | undefined>): boolean => env.PEAKET_NOTIFY_SUBSCRIPTION_SMS === 'on';
+/** 소명 요청 이메일이 닿지 않은 사람에게 문자를 보낼지(소유자 결정 2026-12-25 다11). 건마다 돈이 들어 'on'일 때만 켜진다 */
+export const fraudSmsFromEnv = (env: Record<string, string | undefined>): boolean => env.PEAKET_NOTIFY_FRAUD_SMS === 'on';
 /** 팬 API의 공개 출처. 메일·알림의 한 번 누름 수신 거부 주소에 쓴다(화면 출처에는 /v1 경로가 없다) */
 export const PUBLIC_API_ORIGIN_ENV = 'PEAKET_PUBLIC_API_ORIGIN';
 export const publicApiOriginFromEnv = (env: Record<string, string | undefined>): string => publicAddressFromEnv(env, PUBLIC_API_ORIGIN_ENV, 'https://api.peaket.example');

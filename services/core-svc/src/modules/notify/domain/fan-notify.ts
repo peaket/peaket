@@ -189,10 +189,13 @@ export const bookingAlimtalkDedupKey = (o: { orderId: string; accountId: string 
 export const BOOKING_SMS_FALLBACK_SUFFIX = ':SMS';
 export const bookingSmsFallbackDedupKey = (alimtalkDedupKey: string): string => `${alimtalkDedupKey}${BOOKING_SMS_FALLBACK_SUFFIX}`;
 export const isBookingSmsFallbackJob = (dedupKey: string): boolean => dedupKey.startsWith('BOOKING_CONFIRMED:') && dedupKey.endsWith(BOOKING_SMS_FALLBACK_SUFFIX);
-/** 문자 작업을 보내도 되는가: 직접 허용 종류, 웹 푸시 주 채널의 대체, 예매 확정 알림톡의 대체 */
+/** 소명 요청 이메일이 닿지 않았을 때의 두 번째 길(ADR-0558 '문자'). 켜야만 만들어진다(fraudSmsFromEnv) */
+const FRAUD_SMS_KINDS: ReadonlySet<string> = new Set<FanNoticeKind>(['FRAUD_APPEAL_REQUESTED', 'FRAUD_HOLDER_NOTICE']);
+export const isFraudSmsJob = (kind: string, dedupKey: string): boolean => FRAUD_SMS_KINDS.has(kind) && dedupKey.endsWith(':SMS');
+/** 문자 작업을 보내도 되는가: 직접 허용 종류, 웹 푸시 주 채널의 대체, 예매 확정 알림톡의 대체, 소명 요청의 두 번째 길 */
 export const isSmsJobAllowed = (kind: string, dedupKey: string): boolean => {
   const k = kind as FanNoticeKind;
-  return SMS_ALLOWED_KINDS.has(k) || (isSmsFallbackJob(dedupKey) && WEB_PUSH_PRIMARY_KINDS.has(k)) || isBookingSmsFallbackJob(dedupKey);
+  return SMS_ALLOWED_KINDS.has(k) || (isSmsFallbackJob(dedupKey) && WEB_PUSH_PRIMARY_KINDS.has(k)) || isBookingSmsFallbackJob(dedupKey) || isFraudSmsJob(kind, dedupKey);
 };
 
 export const FAN_NOTICE_KINDS: readonly FanNoticeKind[] = [
@@ -550,6 +553,9 @@ export function messageOf(kind: FanNoticeKind, vars: Vars): NoticeMessage {
 
 /** 문자 본문: d5 §9.1 4190의 `[피켓]` 머리 + 제목 + 줄바꿈 + 본문 */
 export const smsBodyOf = (msg: NoticeMessage): string => smsText(withoutLinks(`[피켓] ${msg.title.replace(/^\[피켓\] /, '')}`) + `\n${withoutLinks(msg.body)}`);
+
+/** 소명 요청 문자. 링크는 문자에 넣지 않으므로 어디서 답하는지 말로 적는다. 사유는 적지 않는다(다른 사람이 볼 수 있다) */
+export const fraudSmsBodyOf = (kind: FanNoticeKind, vars: Vars): string => `${smsBodyOf(messageOf(kind, vars))}\n피켓 누리집에 로그인해 마이페이지의 소명에서 답할 수 있습니다.`;
 
 /**
  * 예매 확정 문자 대체 본문(notify §4.8·§4.10.2). 90바이트 SMS를 목표로 하고 넘으면 LMS다.

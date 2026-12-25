@@ -13,6 +13,8 @@ import {
   isBookingSmsFallbackJob,
   isNightKst,
   isSmsFallbackJob,
+  fraudSmsBodyOf,
+  isFraudSmsJob,
   isSmsJobAllowed,
   isSubscriptionNotice,
   TICKET_KEY_NOTICE_KINDS,
@@ -613,7 +615,7 @@ export class FanNotificationWorker {
       }
       return;
     }
-    const body = booking ? bookingSmsBodyOf(job.vars) : smsBodyOf(messageOf(job.kind as FanNoticeKind, job.vars));
+    const body = booking ? bookingSmsBodyOf(job.vars) : isFraudSmsJob(job.kind, job.dedupKey) ? fraudSmsBodyOf(job.kind as FanNoticeKind, job.vars) : smsBodyOf(messageOf(job.kind as FanNoticeKind, job.vars));
     if (body.length > SMS_MAX_CHARS) {
       await this.#finish(job, now, 'FAILED', null);
       out.failed += 1;
