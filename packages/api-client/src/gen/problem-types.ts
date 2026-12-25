@@ -125,6 +125,7 @@ export type ProblemType =
   | 'contract-change-pending'
   | 'contract-terms-changed'
   | 'contract-terms-missing'
+  | 'cs-case-waiting'
   | 'current-password-invalid'
   | 'data-request-checklist-failed'
   | 'data-request-event-mismatch'
@@ -722,6 +723,7 @@ export const PROBLEM_TYPES = {
   'contract-change-pending': { status: 409, title: "이미 승인 대기 중인 계약 변경이 있습니다" },
   'contract-terms-changed': { status: 409, title: "그 사이 지금 계약이 바뀌었습니다" },
   'contract-terms-missing': { status: 409, title: "지금 계약 조건이 없습니다" },
+  'cs-case-waiting': { status: 503, title: "같은 대상의 다른 건을 해결한 뒤 엽니다" },
   'current-password-invalid': { status: 422, title: "지금 비밀번호가 맞지 않습니다" },
   'data-request-checklist-failed': { status: 422, title: "법적 요건 점검표를 통과하지 못했습니다" },
   'data-request-event-mismatch': { status: 409, title: "기관 요청의 회차가 다릅니다" },

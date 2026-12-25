@@ -256,6 +256,7 @@ x-peaket-problem-types:
     notification-resend-not-allowed: { status: 409, title: "지금은 다시 보낼 수 없습니다" }
     notification-resend-rate-limited: { status: 429, title: "다시 보내기 한도를 넘었습니다" }
     notification-cs-case-already-open: { status: 409, title: "이미 CS 건이 열렸습니다" }
+    cs-case-waiting: { status: 503, title: "같은 대상의 다른 건을 해결한 뒤 엽니다" }
     invalid-reason: { status: 422, title: "다시 보내는 사유가 올바르지 않습니다" }
     invalid-request: { status: 400, title: "요청이 올바르지 않습니다" }
     notification-deliveries-unavailable: { status: 503, title: "알림 배송 목록을 읽을 수 없습니다" }
