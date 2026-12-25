@@ -3,6 +3,7 @@
 // 그 로그인 사용자는 core_maintenance 역할(마이그레이션 0008)에 들어 있어야 한다(리뷰 S7).
 // 사본을 쓰는 쪽은 소유자 결정 대기라 사본 어댑터는 늘 실패하는 어댑터다(지표 sale_eligibility_copy_unwired_total, 일은 실패로 끝나 정비 실패 지표에도 남는다).
 import { purgeDisplayRevisions } from './display-revision-retention.js';
+import { IMAGE_RECORD_PURGE_BATCH, purgeImageTakedowns, purgeImageViews } from './production-image-record-retention.js';
 import { type Clock, type Database, type MaintenanceMetrics, type MaintenanceTask, createPlatformLogger, describeDropFailures, deleteInBatches, dropMonthlyPartitions, ensureMonthlyPartitions, loadPlatformConfig, monthlyPartitionsAhead, recordErasure } from '@peaket/platform';
 import { sql } from 'drizzle-orm';
 import { purgeFraudAppealNotices, RETENTION_BATCH, withdrawalRetentionTasks } from './withdrawal-retention.js';
@@ -54,7 +55,7 @@ export interface KopisWiring {
   pause?: KopisPause;
 }
 
-export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-report-retention', 'review-takedown-retention', 'review-purge-legacy', 'review-image-place', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-broadcast-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge', INQUIRY_RETENTION_TASK, 'display-revision-purge', 'production-image-place', 'display-image-retention', 'fraud-appeal-notice-purge', 'webhook-delivery-purge', 'withdrawal-separate', 'notification-inbox-retention', 'merch-recipient-retention', 'appeal-body-retention'] as const;
+export const CORE_MAINTENANCE_TASK_NAMES = ['sale-eligibility-purge', 'sale-eligibility-copy', 'sale-config-publish', 'review-temp-block-expire', 'review-report-retention', 'review-takedown-retention', 'review-purge-legacy', 'review-image-place', 'review-image-cleanup', PRODUCT_ATTRIBUTES_TASK, MERCH_UNCLAIMED_TASK, 'notification-delivery-partitions', 'notification-delivery-purge', 'notification-subscription-expired', 'notification-dedup-purge', 'notification-broadcast-purge', 'notification-cs-case-purge', 'partner-notification-purge', 'partner-inbox-purge', INQUIRY_RETENTION_TASK, 'display-revision-purge', 'production-image-record-retention', 'production-image-place', 'display-image-retention', 'fraud-appeal-notice-purge', 'webhook-delivery-purge', 'withdrawal-separate', 'notification-inbox-retention', 'merch-recipient-retention', 'appeal-body-retention'] as const;
 
 /** 한 문장(한 트랜잭션)에 지우는 줄 수 [가정](docs/devops.md §7.2 '파티션 표'의 나눠 지우기) */
 const PARTNER_INBOX_PURGE_BATCH = 10_000;
@@ -195,6 +196,16 @@ export function coreMaintenanceTasks(
     name: 'display-revision-purge',
     when: 'daily',
     run: async (signal) => logger.info({ kind: 'display-revision-purge', ...(await purgeDisplayRevisions(database, clock, undefined, signal)) }, '보존 기간이 지난 표시 기록을 지웠다'),
+  });
+  // 공연 그림을 내린 기록과 열어 본 기록(3년, ADR-0582 결정 7)
+  tasks.push({
+    name: 'production-image-record-retention',
+    when: 'daily',
+    run: async (signal) => {
+      for (const purge of [purgeImageTakedowns, purgeImageViews]) {
+        await deleteInBatches(clock, (limit) => purge(database, clock.now(), limit), { batchSize: IMAGE_RECORD_PURGE_BATCH, ignoreWindow: true, ...(signal ? { signal } : {}) });
+      }
+    },
   });
   // 팬에게 보인 뒤 지운 그림(ADR-0581 결정 5). 판본 지우기 다음에 두어 같은 날 함께 지운다
   if (imageObjects) {

@@ -7,7 +7,7 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (f) => readFileSync(join(ROOT, f), 'utf8').replaceAll('\r\n', '\n');
-const FILES = { core: 'services/core-svc/migrations/0115_takedown_retention.sql', payment: 'services/payment-svc/migrations/0052_erasure_record_function.sql', ops: 'services/ops-svc/migrations/0122_erasure_record_retention_hold.sql', ticket: 'services/ticket-svc/migrations/0042_erasure_record_function.sql' };
+const FILES = { core: 'services/core-svc/migrations/0147_production_image_record_retention.sql', payment: 'services/payment-svc/migrations/0052_erasure_record_function.sql', ops: 'services/ops-svc/migrations/0122_erasure_record_retention_hold.sql', ticket: 'services/ticket-svc/migrations/0042_erasure_record_function.sql' };
 const bare = (sql) => sql.replace(/--[^\n]*/g, '');
 const CREATE = /CREATE (?:OR REPLACE )?FUNCTION public\.peaket_erasure_record\(/;
 const functionOf = (svc) => {

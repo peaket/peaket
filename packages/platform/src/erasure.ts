@@ -227,6 +227,9 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
     },
     'content-report': { refKind: 'ROW', steps: [byId('content_report')] },
     'takedown-action': { refKind: 'ROW', steps: [byId('takedown_action')] },
+    // 공연 그림을 내린 기록과 열어 본 기록(ADR-0582 결정 7)
+    'production-image-takedown': { refKind: 'ROW', steps: [byId('production_image_takedown')] },
+    'production-image-view': { refKind: 'ROW', steps: [byId('production_image_view')] },
     'notification-delivery': {
       refKind: 'PARTITION',
       steps: [{ table: 'notification_delivery', method: 'DROP_PARTITION', apply: '', pending: 'select count(*)::int as n from unnest($1::text[]) as p(name) where to_regclass(p.name) is not null' }],

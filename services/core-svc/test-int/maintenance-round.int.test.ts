@@ -34,6 +34,8 @@ const TASKS = [
   'partner-notification-purge',
   'partner-inbox-purge',
   'inquiry-retention',
+  'display-revision-purge',
+  'production-image-record-retention',
   'fraud-appeal-notice-purge',
   'webhook-delivery-purge',
 ];

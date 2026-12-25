@@ -775,6 +775,9 @@ describe('시작 파일(main.ts)과 relay 정비 일 조립', () => {
         ['partner-inbox-purge', 'daily'],
         // ADR-0551: 보관 기간이 지난 문의 지우기
         ['inquiry-retention', 'daily'],
+        // ADR-0581: 팬에게 보인 표시의 판본, ADR-0582: 공연 그림의 조치·열람 기록
+        ['display-revision-purge', 'daily'],
+        ['production-image-record-retention', 'daily'],
         ['fraud-appeal-notice-purge', 'daily'],
         ['webhook-delivery-purge', 'daily'],
       ],

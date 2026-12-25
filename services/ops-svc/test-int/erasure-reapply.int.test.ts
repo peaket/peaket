@@ -10,6 +10,7 @@ import { createDatabase, DATA_ERASED_TOPIC, type Database, ensureMonthlyPartitio
 import { afterAll, beforeAll, describe, expect, test } from 'vitest';
 import { migrateCore } from '../../core-svc/scripts/migrate.mjs';
 import { coreMaintenanceTasks } from '../../core-svc/src/maintenance-tasks.js';
+import { purgeImageTakedowns, purgeImageViews } from '../../core-svc/src/production-image-record-retention.js';
 import { purgeFraudAppealNotices, WithdrawalRetention, withdrawalRetentionTasks } from '../../core-svc/src/withdrawal-retention.js';
 import { DrizzleCatalogRepository } from '../../core-svc/src/modules/catalog/adapters/db/drizzle-catalog-repository.js';
 import { DrizzleReviewStore } from '../../core-svc/src/modules/review/adapters/db/drizzle-review-store.js';
@@ -210,6 +211,10 @@ beforeAll(async () => {
     await seedRow(o, 'fraud_snapshot', { event_id: days > 1 ? ENDED_EVENT : randomUUID(), version: 1 });
   }
   for (const days of [4 * 366, 1]) await seedRow(live['core-svc'], 'takedown_action', { hidden_at: ago(days), restored_at: ago(days) });
+  for (const days of [4 * 366, 1]) {
+    await seedRow(live['core-svc'], 'production_image_takedown', { taken_down_at: ago(days), restored_at: ago(days), restored_by: randomUUID(), restore_reason: '문제 없음' });
+    await seedRow(live['core-svc'], 'production_image_view', { viewed_at: ago(days) });
+  }
 
   // 2) 백업: 파기 전 사본. 템플릿으로 쓰려면 붙은 연결이 없어야 한다
   for (const s of services) {
@@ -237,6 +242,8 @@ beforeAll(async () => {
   await purgeFraudAppealNotices(core, clock, 100);
   await new DrizzleInquiryRetentionStore(core).purgeExpired(NOW, 100);
   await reviews.purgeTakedowns(NOW, 100);
+  await purgeImageTakedowns(core, NOW, 100);
+  await purgeImageViews(core, NOW, 100);
   await new DrizzleOrderBuyerRetention(live['purchase-svc'], clock).add(GONE);
   for (const t of orderBuyerRetentionTasks(live['purchase-svc'], clock)) await t.run();
   await paymentRetentionTasks(live['payment-svc'], clock, maintenanceMetrics(new PlatformMetrics('t').registry, 'payment-svc'))[0]!.run();

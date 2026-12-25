@@ -7,8 +7,10 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { anyRef, erasureFunctionAttempts, erasureFunctionRow, EXPECTED_ERASURE_ATTEMPTS } from '../../../packages/platform/test-int/erasure-function.js';
 import { seedRow } from '../../../packages/platform/test-int/seed-row.js';
 import { migrateCore } from '../scripts/migrate.mjs';
+import { coreMaintenanceTasks } from '../src/maintenance-tasks.js';
 import { DrizzleReviewStore } from '../src/modules/review/adapters/db/drizzle-review-store.js';
 import { DrizzleInquiryRetentionStore } from '../src/modules/support/index.js';
+import { purgeImageTakedowns, purgeImageViews } from '../src/production-image-record-retention.js';
 import { DrizzleRecordHolds } from '../src/retention-holds.js';
 import { purgeFraudAppealNotices, WithdrawalRetention, withdrawalRetentionTasks } from '../src/withdrawal-retention.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
@@ -284,6 +286,39 @@ describe('V-T32 ⑯ 알림함 1년', () => {
     expect((await admin.pool.query('select first_viewed_at from fraud_appeal_notice where account_id = $1', [gone])).rows).toEqual([{ first_viewed_at: viewedAt }]);
     expect((await admin.pool.query('select 1 from notification_delivery where account_id = $1', [gone])).rowCount).toBe(1);
     expect(await bodies()).toEqual([waiting]);
+  });
+});
+
+describe('V-T32 ㉕ 공연 그림의 조치·열람 기록 3년(D25-28)', () => {
+  const takedowns = () => ids('select id::text as id from production_image_takedown');
+  const views = () => ids('select id::text as id from production_image_view');
+  async function seed(table: string, o: Record<string, unknown>): Promise<string> {
+    const id = randomUUID();
+    await seedRow(admin, table, { id, ...o });
+    return id;
+  }
+  const takedown = (o: Record<string, unknown>) => seed('production_image_takedown', { taken_down_at: at(4), restored_at: null, restored_by: null, restore_reason: null, image_removed_at: null, ...o });
+  const restored = (when: Date) => ({ restored_at: when, restored_by: randomUUID(), restore_reason: '문제 없음' });
+  beforeEach(async () => void (await admin.pool.query('truncate production_image_takedown, production_image_view')));
+
+  test('V-T32 ㉕ 아직 내려가 있는 그림의 기록은 몇 년이 지나도 남기고, 되돌리거나 그림이 지워진 지 3년 하루 전이어도 남긴다', async () => {
+    const keep = [await takedown({}), await takedown(restored(at(3, 1))), await takedown({ image_removed_at: at(3, 1) })];
+    const seen = await seed('production_image_view', { viewed_at: at(3, 1) });
+    expect([await purgeImageTakedowns(maintenance, NOW, 100), await purgeImageViews(maintenance, NOW, 100)]).toEqual([0, 0]);
+    expect([await takedowns(), await views()]).toEqual([keep.sort(), [seen]]);
+    expect(await recorded('production-image-takedown')).toEqual([]);
+  });
+
+  test('V-T32 ㉕ 끝난 지, 연 지 3년이 된 당일부터 정비 역할이 묶음으로 지우고 기록하며, 까닭과 관리 계정은 읽지 못한다', async () => {
+    const old = [await takedown(restored(at(3))), await takedown({ image_removed_at: at(3) }), await takedown({ taken_down_at: at(3), ...restored(at(3)) })];
+    const down = await takedown({});
+    const seen = [await seed('production_image_view', { viewed_at: at(3) }), await seed('production_image_view', { viewed_at: at(4) })];
+    expect([await purgeImageTakedowns(maintenance, NOW, 2), await purgeImageTakedowns(maintenance, NOW, 2), await purgeImageTakedowns(maintenance, NOW, 2)]).toEqual([2, 1, 0]);
+    await coreMaintenanceTasks(maintenance, clock, { PEAKET_ENV: 'local' }).tasks.find((t) => t.name === 'production-image-record-retention')!.run();
+    expect([await takedowns(), await views()]).toEqual([[down], []]);
+    expect([await recorded('production-image-takedown'), await recorded('production-image-view')]).toEqual([old.sort(), seen.sort()]);
+    for (const text of ['select reason from production_image_takedown', 'select taken_down_by from production_image_takedown', 'select viewed_by from production_image_view']) await expect(maintenance.pool.query(text), text).rejects.toThrow(/permission denied/);
+    for (const text of ['delete from production_image_takedown', 'delete from production_image_view']) await expect(app.pool.query(text), text).rejects.toThrow(/permission denied/);
   });
 });
 

@@ -207,8 +207,8 @@ describe('관제가 공연 그림 한 장을 내리고 되돌린다', () => {
       await tx.insert(productionImage).values({ id: randomUUID(), productionId: p.productionId, promoterId: TENANT, kind: 'POSTER', alt: '새 포스터', displayOrder: 0, width: 1200, height: 1600, createdAt: new Date(NOW), updatedAt: new Date(NOW) });
     });
     expect([await kinds(), await down()]).toEqual([['DETAIL', 'POSTER'], []]);
-    // 조치 기록은 그림을 지워도 남는다
-    expect(await rows('select 1 from production_image_takedown where image_id = $1', [p.poster])).toHaveLength(1);
+    // 조치 기록은 그림을 지워도 남고, 되돌릴 수 없게 된 때부터 3년을 센다
+    expect(await rows('select restored_at, image_removed_at is not null as removed from production_image_takedown where image_id = $1', [p.poster])).toEqual([{ restored_at: null, removed: true }]);
   });
 
   test('IMG-36 요청 뒤 포스터가 내려갔으면 판매 승인이 422 sale-review-images-missing이다', async () => {
@@ -275,7 +275,7 @@ describe('법적 요청으로 판매를 중지한 공연의 그림', () => {
     expect(json(await summary(p)).detailImages).toEqual([]);
   });
 
-  test('IMG-38 다른 까닭의 중지는 그림을 옮기지 않는다', async () => {
+  test('IMG-38 사기 의심(D25-27)을 비롯한 다른 까닭의 중지는 그림을 옮기지 않는다', async () => {
     for (const reasonCode of ['SELLER_IDENTITY', 'FRAUD_SUSPECTED', 'OTHER']) {
       const p = await seeded(`중지 ${reasonCode}`);
       expect((await suspend(p, { kind: 'SUSPENDED', approvalId: `AP-${reasonCode}`, reasonCode, reason: '일정 변경' })).statusCode).toBe(200);
