@@ -10,6 +10,7 @@
 import { test, expect } from '@playwright/test';
 import { readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { countRequests, entryFile, entryOf, flipOneByte, stage, trackRemoteScripts, useAltQueue, writeList } from './forge.mjs';
+import { signInConsole } from '../lib/console-session.mjs';
 
 const DASH = '/dashboard?tab=live';
 const TITLE = { queue: '입장 비율·빈자리', purchase: '결제사' };
@@ -23,6 +24,7 @@ const failCard = (page, name) => page.getByRole('region', { name: TITLE[name] })
 const containerKinds = (page) => page.evaluate((c) => Object.fromEntries(Object.entries(c).map(([k, v]) => [k, typeof window[v]])), CONTAINER);
 
 let s;
+test.beforeEach(({ page }) => signInConsole(page));
 test.afterEach(async () => {
   await s?.close();
   s = undefined;

@@ -5,11 +5,13 @@
 // 2초 경계(1,999·2,000ms)는 단위 시험(src/shared/lib/preload.test.mjs)이 가짜 시계로 본다. 화면은 실제 시계로 아래 끝(타이머는 일찍 울리지 않는다)만 본다.
 import { test, expect } from '@playwright/test';
 import { countRequests, entryOf, flipOneByte, stage, trackRemoteScripts } from './forge.mjs';
+import { signInConsole } from '../lib/console-session.mjs';
 
 const PRELOAD_MS = 2_000;
 const CMD_CHUNK = /^\/assets\/scr-030\.[0-9a-f]+\.chunk\.js$/;
 
 let s;
+test.beforeEach(({ page }) => signInConsole(page));
 test.afterEach(async () => {
   await s?.close();
   s = undefined;

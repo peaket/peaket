@@ -10,6 +10,7 @@ import { test, expect } from '@playwright/test';
 import { cpSync, mkdirSync } from 'node:fs';
 import path from 'node:path';
 import { countRequests, entryFile, entryOf, flipOneByte, stage, trackPolicies, trackRemoteScripts, writeList } from './forge.mjs';
+import { signInConsole } from '../lib/console-session.mjs';
 
 const UUID = '0b8f1f2e-4a1d-4c1e-9b5a-1f0a2b3c4e01';
 /** 정본 §5.14.1 [C 관제 콘솔]의 Trusted Types 이름 목록(원격 이름은 queue·purchase) */
@@ -39,6 +40,7 @@ const SCREENS = [
 const DASH = '/dashboard?tab=live';
 
 let s;
+test.beforeEach(({ page }) => signInConsole(page));
 test.afterEach(async () => {
   await s?.close();
   s = undefined;
@@ -94,6 +96,7 @@ test('F-03-2 T5 FE-T39 ② 원격 하나의 주소를 목록 정식 주소와 �
     const ctx = await page.context().browser().newContext();
     const pg = await ctx.newPage();
     try {
+      await signInConsole(pg);
       const read = await trackPolicies(pg);
       const tries = await trackRemoteScripts(pg);
       const req = countRequests(pg, st.origin);

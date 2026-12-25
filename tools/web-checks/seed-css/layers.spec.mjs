@@ -2,14 +2,23 @@
 // - Tailwind 유틸(px-8 = 32px)이 같은 요소의 SEED 부품(action-button의 자기 여백)을 이긴다: utilities 층 > seed-components 층
 // - Tailwind 초기화(base 층의 button 배경 투명)가 SEED 부품 배경을 덮지 않고, 피켓 토큰(components 층)이 SEED 브랜드 색을 덮는다
 import { test, expect } from '@playwright/test';
-import { APPS, HOST, portOf } from './apps.mjs';
+import { APPS, HOST, portOf, sessionHeaders } from './apps.mjs';
+import { sendCookieWithDocuments } from '../lib/session-cookie.mjs';
 import { semanticColor, rgb } from '../lib/canon.mjs';
+
+/** 탐침 화면을 연다(파트너는 세션 쿠키가 없으면 로그인으로 넘어간다) */
+async function openProbe(page, app) {
+  const origin = `http://${HOST}:${portOf(app, 'poc')}`;
+  const { cookie } = sessionHeaders(app.name);
+  if (cookie) await sendCookieWithDocuments(page, origin, cookie);
+  await page.goto(origin + app.probe);
+}
 
 const primary = rgb(semanticColor('light', 'primary'));
 
 for (const app of APPS) {
   test(`FE-T36 ④ ${app.name}: 같은 요소의 Tailwind 유틸이 SEED 부품을 이기고 Tailwind 초기화가 SEED 부품을 덮지 않는다`, async ({ page }) => {
-    await page.goto(`http://${HOST}:${portOf(app, 'poc')}${app.probe}`);
+    await openProbe(page, app);
     await expect(page.locator('[data-probe="seed-only"]')).toBeVisible();
     const s = await page.evaluate(() => {
       const el = (p) => document.querySelector(`[data-probe="${p}"]`);
@@ -32,7 +41,7 @@ for (const app of APPS) {
 for (const app of APPS) {
   test(`SEED base를 실어도 ${app.name} 루트 color-scheme은 키트 테마를 따른다(운영체제 다크에서도)`, async ({ page, browserName }) => {
     await page.emulateMedia({ colorScheme: 'dark' });
-    await page.goto(`http://${HOST}:${portOf(app, 'poc')}${app.probe}`);
+    await openProbe(page, app);
     await expect(page.locator('[data-probe="seed-only"]')).toBeVisible();
     const { scheme, osDark } = await page.evaluate(() => ({ scheme: getComputedStyle(document.documentElement).colorScheme, osDark: matchMedia('(prefers-color-scheme: dark)').matches }));
     if (browserName === 'chromium') expect(osDark, '다크 흉내가 먹어야 시험이 뜻이 있다').toBe(true);

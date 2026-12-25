@@ -7,6 +7,7 @@
 import { readFileSync } from 'node:fs';
 import { test, expect } from '@playwright/test';
 import { PAGE_HEADERS, REPORTING_ENDPOINTS, staticAppHeaders } from '../../../packages/config/headers/security-headers.mjs';
+import { signInConsole } from '../lib/console-session.mjs';
 import { HOST } from '../seed-css/apps.mjs';
 import { CONSOLE_PORT } from '../playwright.console-csp.config.mjs';
 
@@ -85,6 +86,7 @@ test('F-03-1 T11 [ASVS v5.0.0-3.4.3][ASVS v5.0.0-3.4.5][ASVS v5.0.0-3.4.6][ASVS 
 });
 
 test('F-03-1 T12 [ASVS v5.0.0-3.2.2] 관제 운영 빌드를 묶음 C 헤더로 열어 화면 덩어리와 원격 둘을 실을 때 CSP·Trusted Types 위반 0이고 정책 이름이 목록 안이며 겹치지 않는다', async ({ page }) => {
+  await signInConsole(page);
   const read = await track(page);
   const names = new Set();
   const seen = new Set();

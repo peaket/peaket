@@ -31,7 +31,7 @@ for (const app of APPS) {
   const pocOrigin = `http://${HOST}:${portOf(app, 'poc')}`;
 
   test(`FE-T36 ①②③ ${app.name} 탐침 화면: 층 차례가 정한 대로이고 SEED recipe가 seed-components 층에 있으며 전체 CSS가 없다`, async ({ request }) => {
-    const { hrefs, files } = await firstScreenCss(request, pocOrigin, app.probe);
+    const { hrefs, files } = await firstScreenCss(request, pocOrigin, app.probe, sessionHeaders(app.name));
     expect(hrefs.length, '스타일시트가 없다').toBeGreaterThan(0);
     expect([...checkLayerOrder(files), ...checkSeedRules(files, { recipe: 'action-button' }), ...checkNoSeedAll(files)]).toEqual([]);
   });
