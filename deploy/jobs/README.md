@@ -154,3 +154,13 @@ WAF 로그와 CloudTrail 이벤트를 읽어 창 안 건수를 Pushgateway 지�
 
 - **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 close-runner 이미지 다이제스트 고정 (2) 위 표의 Pod Identity 역할 (3) Secrets Manager `peaket/close-runner/an-transform-password`·`an-intake-password`·`internal-token` 채우기 (4) `data` 네임스페이스에 ConfigMap `peaket-holiday-calendar` 만들기 (5) ClickHouse에 `data/clickhouse/`의 표와 사용자 적용 (6) ClickHouse·S3 네트워크 허용 (7) 첫 실행 뒤 `gold.close_run_log`와 끝 코드 확인.
 - 정적 시험: `node --test tools/ci/close-runner-deploy.test.mjs`. 끝에서 끝까지: `data/tests_int/test_close_runner.py`(이미지로 돌리려면 `PEAKET_CLOSE_RUNNER_IMAGE`에 이미지 이름을 준다).
+
+# inv-partition-purge — 조사 저장소 보존 끝 파기(ST-T24)
+
+부정 예매 조사 저장소(ClickHouse `inv`, 원문 IP가 있다)에서 공연일 + 30일이 지난 회차를 지우는 CronJob이다. 정본은 [docs/features/forensic-replay.md](../../docs/features/forensic-replay.md) §6.7.1, 권한은 [docs/data.md](../../docs/data.md) '부정 예매 사후 조사의 표'다.
+
+- 파일: `inv-partition-purge.yaml`(ExternalSecret `inv-partition-purge-secrets`, CronJob, 매일 20:00 UTC = 05:00 KST [가정]).
+- 명령: ops-svc 이미지에 함께 구운 `/opt/inv-ingest`의 `dist/purge-job.js`(package.json `purge`). 적재 작업자의 Kafka 설정은 받지 않는다. 끝 코드 0 성공, 2 설정 오류, 3 지우지 못했거나 남은 회차가 있음(지표를 보내지 못한 것 포함).
+- 결과: 로그 줄 `ops_event`(`INV_PARTITION_PURGE`), ops DB `erasure_record` 한 줄, 지표 둘. 경보는 `deploy/platform/observability/alerts/fraud-retention.yaml`이다.
+- **T4 전에는 `suspend: true`다.** 풀기 전에: (1) 서명된 ops-svc 이미지 다이제스트 고정 (2) Secrets Manager `peaket/inv-partition-purge/clickhouse-password`(`inv_purger`)와 `ops-database-url`(로그인 역할 `ops_purge_writer_login`의 멤버) 채우기 (3) platform → ClickHouse(8443)·ops DB·Pushgateway(9091) 네트워크 허용 (4) 손으로 한 번 띄워 끝 코드 0과 지표를 확인한다. 조사 적재를 켜는 배포와 함께 풀어야 한다: 적재만 돌면 원문 IP가 TTL(공연일 + 60일)까지 남는다.
+- 시험: `services/inv-ingest/test/purge-job.test.ts`, 실제 ClickHouse `services/inv-ingest/test-int/inv-ingest.int.test.ts` ST-T24 ⑧, 실제 PostgreSQL `services/ops-svc/test-int/fraud-retention.int.test.ts` ST-T24 ⑲.

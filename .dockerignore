@@ -24,6 +24,7 @@ services
 !services/ops-svc
 # 조사 계산기 CLI 단독 이미지와 ops-svc 이미지에 굽는 같은 CLI(F-04-19, ADR-0403 결정 1)
 !services/inv-forensics
+!services/inv-ingest
 # 분석 마감 실행기(OPS-240)와 그것이 부르는 dbt 모델. data 전체를 열지 않아 로컬 .venv·target이 맥락에 들지 않는다
 !services/close-runner
 !data/pyproject.toml

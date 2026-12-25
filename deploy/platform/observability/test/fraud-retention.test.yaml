@@ -1,0 +1,98 @@
+# 보존 끝 파기 경보의 규칙 시험(ST-T24, alerts/fraud-retention.yaml). 실행: node tools/ci/prom-rules.mjs test
+rule_files:
+  - deploy/platform/observability/alerts/fraud-retention.yaml
+evaluation_interval: 30s
+tests:
+  - name: 'ST-T24 ⑩ 기한이 지난 파티션이 24시간을 넘겨 남으면 울리고, 하루 안에 지워지면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'inv_partition_overdue{table="inv.inv_request"}'
+        values: '1x12000'
+      - series: 'inv_partition_overdue{table="inv.inv_step"}'
+        values: '1x4800 0x7200'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="inv_partition_overdue",alertstate="firing"}'
+        eval_time: 23h
+        exp_samples: []
+      - expr: 'ALERTS{alertname="inv_partition_overdue",alertstate="firing"}'
+        eval_time: 25h
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_partition_overdue",alertstate="firing",kind="legal",severity="sev3"}'
+            value: 1
+
+  - name: 'ST-T24 ⑪ 마지막 성공이 36시간을 넘으면 울리고, 멈춰 두어도(suspend) 울린다'
+    interval: 15s
+    input_series:
+      - series: 'inv_partition_purge_last_success_timestamp_seconds'
+        values: '0x12000'
+      - series: 'kube_cronjob_spec_suspend{namespace="platform",cronjob="inv-partition-purge"}'
+        values: '1x12000'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="inv_partition_purge_stale",alertstate="firing"}'
+        eval_time: 36h
+        exp_samples: []
+      - expr: 'ALERTS{alertname="inv_partition_purge_stale",alertstate="firing"}'
+        eval_time: 37h
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_partition_purge_stale",alertstate="firing",kind="legal",severity="sev3"}'
+            value: 1
+
+  - name: 'ST-T24 ⑫ 켠 뒤 한 번도 성공하지 못하면 36시간 뒤에 울린다'
+    interval: 15s
+    input_series:
+      - series: 'kube_cronjob_created{namespace="platform",cronjob="inv-partition-purge"}'
+        values: '0x12000'
+      - series: 'kube_cronjob_spec_suspend{namespace="platform",cronjob="inv-partition-purge"}'
+        values: '0x12000'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="inv_partition_purge_stale",alertstate="firing"}'
+        eval_time: 36h
+        exp_samples: []
+      - expr: 'ALERTS{alertname="inv_partition_purge_stale",alertstate="firing"}'
+        eval_time: 37h
+        exp_samples:
+          - labels: 'ALERTS{alertname="inv_partition_purge_stale",alertstate="firing",kind="legal",severity="sev3"}'
+            value: 1
+
+  - name: 'ST-T24 ⑬ 아직 켜지 않은 환경과 날마다 성공하는 환경은 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'kube_cronjob_created{namespace="platform",cronjob="inv-partition-purge"}'
+        values: '0x12000'
+      - series: 'kube_cronjob_spec_suspend{namespace="platform",cronjob="inv-partition-purge"}'
+        values: '1x12000'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="inv_partition_purge_stale",alertstate="firing"}'
+        eval_time: 48h
+        exp_samples: []
+
+  - name: 'ST-T24 ⑬-2 날마다 성공하면 울리지 않는다'
+    interval: 15s
+    input_series:
+      - series: 'inv_partition_purge_last_success_timestamp_seconds'
+        values: '0x5640 86400x5640 172800x1200'
+      - series: 'kube_cronjob_created{namespace="platform",cronjob="inv-partition-purge"}'
+        values: '0x13200'
+      - series: 'kube_cronjob_spec_suspend{namespace="platform",cronjob="inv-partition-purge"}'
+        values: '0x13200'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="inv_partition_purge_stale",alertstate="firing"}'
+        eval_time: 47h
+        exp_samples: []
+
+  - name: 'ST-T24 ⑭ 회차 기록 파기는 한 파드라도 26시간 안에 끝까지 돌면 울리지 않고, 모두 멈추면 울린다'
+    interval: 15s
+    input_series:
+      - series: 'fraud_event_retention_last_success_timestamp_seconds{pod="a"}'
+        values: '0x12000'
+      - series: 'fraud_event_retention_last_success_timestamp_seconds{pod="b"}'
+        values: '36000x12000'
+    promql_expr_test:
+      - expr: 'ALERTS{alertname="fraud_event_retention_stale",alertstate="firing"}'
+        eval_time: 35h
+        exp_samples: []
+      - expr: 'ALERTS{alertname="fraud_event_retention_stale",alertstate="firing"}'
+        eval_time: 37h
+        exp_samples:
+          - labels: 'ALERTS{alertname="fraud_event_retention_stale",alertstate="firing",kind="legal",severity="sev3"}'
+            value: 1

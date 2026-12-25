@@ -8,7 +8,7 @@
     "build": "tsc -p tsconfig.build.json",
     "start": "node dist/main.js",
     "migrate": "node dist/main.js migrate",
-    "purge": "node dist/main.js purge",
+    "purge": "node dist/purge-job.js",
     "test": "vitest run",
     "test:integration": "vitest run --config vitest.integration.config.mjs",
     "typecheck": "tsc --noEmit"

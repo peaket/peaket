@@ -1,0 +1,116 @@
+# 조사 저장소(ClickHouse inv, 원문 IP가 있다)의 보존 끝 파기 CronJob(docs/features/forensic-replay.md §6.7.1, ADR-0173 결정 7, ST-T24). 켜는 차례는 deploy/jobs/README.md 'inv-partition-purge'.
+# 공연일 + 30일이 지난 회차의 파티션을 네 표에서 지운다. ops-svc 이미지에 함께 구운 /opt/inv-ingest의 dist/purge-job.js를 부른다.
+# 조사 모듈(inv_reader)과 다른 자격을 쓴다: ClickHouse는 inv_purger, ops DB는 파기 기록 넣기만 되는 ops_purge_writer다.
+---
+# ClickHouse 비밀번호(inv_purger)와 ops DB 주소. ops DB의 로그인 역할은 ops_purge_writer_login(ops 0091)이고 작업이 ops_purge_writer로 바꿔 파기 기록을 넣기만 한다.
+apiVersion: external-secrets.io/v1
+kind: ExternalSecret
+metadata:
+  name: inv-partition-purge-secrets
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: inv-partition-purge
+    app.kubernetes.io/part-of: peaket
+spec:
+  refreshInterval: 1h
+  secretStoreRef:
+    kind: ClusterSecretStore
+    name: peaket-secrets
+  target:
+    name: inv-partition-purge-secrets
+    creationPolicy: Owner
+  data:
+    - secretKey: PEAKET_INV_PURGE_CLICKHOUSE_PASSWORD
+      remoteRef:
+        key: peaket/inv-partition-purge/clickhouse-password
+    - secretKey: PEAKET_INV_PURGE_OPS_DATABASE_URL
+      remoteRef:
+        key: peaket/inv-partition-purge/ops-database-url
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: inv-partition-purge
+  namespace: platform
+  labels:
+    app.kubernetes.io/name: inv-partition-purge
+    app.kubernetes.io/part-of: peaket
+spec:
+  # 매일 20:00 UTC = 05:00 KST [가정](정비 시간). 공연일 + 30일이 지난 뒤 하루 안에 지운다
+  schedule: "0 20 * * *"
+  timeZone: "Etc/UTC"
+  # 같은 회차를 두 번 지우지 않게 한다
+  concurrencyPolicy: Forbid
+  startingDeadlineSeconds: 3600
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  # T4 전에는 멈춰 둔다: 서명된 ops-svc 이미지 다이제스트, 비밀 값 둘, platform → ClickHouse·ops DB·Pushgateway 네트워크 허용이 준비되면 푼다(README)
+  suspend: true
+  jobTemplate:
+    spec:
+      backoffLimit: 1
+      activeDeadlineSeconds: 1800
+      ttlSecondsAfterFinished: 86400
+      template:
+        metadata:
+          labels:
+            app.kubernetes.io/name: inv-partition-purge
+            app.kubernetes.io/part-of: peaket
+        spec:
+          restartPolicy: Never
+          automountServiceAccountToken: false
+          priorityClassName: peaket-control
+          nodeSelector:
+            peaket.io/pool: ops
+          tolerations:
+            - key: peaket.io/pool
+              operator: Equal
+              value: ops
+              effect: NoSchedule
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 1000
+            runAsGroup: 1000
+            fsGroup: 1000
+            seccompProfile:
+              type: RuntimeDefault
+          containers:
+            - name: inv-partition-purge
+              # T4에서 서명된 다이제스트로 고정한다(docs/devops.md §5.2, ADR-0288)
+              image: ghcr.io/peaket/ops-svc:0.1.0
+              imagePullPolicy: IfNotPresent
+              workingDir: /opt/inv-ingest
+              command: ["node", "--import", "@peaket/platform/telemetry/register", "dist/purge-job.js"]
+              env:
+                - { name: PEAKET_ENV, value: prod }
+                - { name: OTEL_SERVICE_NAME, value: ops-svc }
+                - { name: NODE_OPTIONS, value: "--disable-sigusr1" }
+                - { name: PEAKET_INV_PURGE_CLICKHOUSE_URL, value: "https://clickhouse.data.svc.cluster.local:8443" }
+                - { name: PEAKET_INV_PURGE_CLICKHOUSE_USER, value: inv_purger }
+                - { name: PEAKET_PUSHGATEWAY_URL, value: "http://prometheus-pushgateway.observability.svc:9091" }
+                - name: PEAKET_INV_PURGE_CLICKHOUSE_PASSWORD
+                  valueFrom:
+                    secretKeyRef:
+                      name: inv-partition-purge-secrets
+                      key: PEAKET_INV_PURGE_CLICKHOUSE_PASSWORD
+                      optional: false
+                - name: PEAKET_INV_PURGE_OPS_DATABASE_URL
+                  valueFrom:
+                    secretKeyRef:
+                      name: inv-partition-purge-secrets
+                      key: PEAKET_INV_PURGE_OPS_DATABASE_URL
+                      optional: false
+                - { name: HOME, value: /tmp }
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: ["ALL"]
+              resources:
+                requests: { cpu: 50m, memory: 128Mi }
+                limits: { memory: 256Mi }
+              volumeMounts:
+                - { name: tmp, mountPath: /tmp }
+          volumes:
+            - name: tmp
+              emptyDir: {}

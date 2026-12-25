@@ -10,7 +10,7 @@ import { CLICKHOUSE_WRITER, ClickHouseHttp } from './clickhouse.js';
 import { eventDatesFromEnv } from './events.js';
 import { INGEST_LAG_SQL, lagSamples, type LagRow } from './lag.js';
 import { migrateInv, type Topology } from './migrate.js';
-import { purgeExpired } from './purge.js';
+import { purgeMain } from './purge-job.js';
 import { BatchRefResolver } from './refs.js';
 import { createInvSignals } from './signals.js';
 import { INV_INGEST_WORKER, localSchemaSource, startInvIngest } from './worker.js';
@@ -47,9 +47,6 @@ export function loadInvConfig(env: Env) {
     readerUrl: env.PEAKET_INV_READER_CLICKHOUSE_URL,
     readerUser: env.PEAKET_INV_READER_CLICKHOUSE_USER || 'inv_reader',
     readerPassword: env.PEAKET_INV_READER_CLICKHOUSE_PASSWORD ?? '',
-    purgeUrl: env.PEAKET_INV_PURGE_CLICKHOUSE_URL || env.PEAKET_INV_CLICKHOUSE_URL!,
-    purgeUser: env.PEAKET_INV_PURGE_CLICKHOUSE_USER || 'inv_purger',
-    purgePassword: env.PEAKET_INV_PURGE_CLICKHOUSE_PASSWORD ?? '',
     topology,
     migrationsDir: env.PEAKET_INV_MIGRATIONS_DIR || here('../../../data/clickhouse/inv'),
     asnTablePath: env.PEAKET_INV_ASN_TABLE,
@@ -73,19 +70,17 @@ export function createAdminApp(o: { registry: Registry; isReady(): boolean }): F
 }
 
 async function main(argv: string[], env: Env): Promise<void> {
+  // 파기는 적재 설정 없이 돈다(purge-job.ts)
+  if (argv[0] === 'purge') {
+    process.exitCode = await purgeMain(env);
+    return;
+  }
   const c = loadInvConfig(env);
   const logger = createPlatformLogger({ service: INV_INGEST_WORKER, env: c.env, version: env.PEAKET_VERSION ?? '0.0.0', pod: c.pod, clock: systemClock, level: 'info' });
   if (argv[0] === 'migrate') {
     const ch = new ClickHouseHttp({ baseUrl: c.clickhouseUrl, user: env.PEAKET_INV_MIGRATION_USER || c.clickhouseUser, password: env.PEAKET_INV_MIGRATION_PASSWORD ?? c.clickhousePassword });
     const n = await migrateInv((sql) => ch.exec(sql), c.migrationsDir, c.topology, c.passwords);
     logger.info({ kind: 'inv-migrate', statements: n }, 'inv 표·사용자 이전 끝');
-    return;
-  }
-  if (argv[0] === 'purge') {
-    const ch = new ClickHouseHttp({ baseUrl: c.purgeUrl, user: c.purgeUser, password: c.purgePassword });
-    const results = await purgeExpired({ clickhouse: ch, now: Date.now(), log: (line) => process.stdout.write(`${JSON.stringify(line)}\n`) });
-    logger.info({ kind: 'inv-purge', events: results.length, failed: results.filter((r) => r.result === 'FAILED').length }, '보존 파기 끝');
-    if (results.some((r) => r.result === 'FAILED')) process.exitCode = 3;
     return;
   }
   const registry = new Registry();

@@ -1,0 +1,58 @@
+# 부정 예매 조사 기록의 보존 끝 파기 경보(docs/observability.md §5 '부정 예매 조사 수집 신호', docs/features/forensic-replay.md §9, ADR-0173 결정 7, FR-044).
+# 보존 기간을 넘겨 개인정보(원문 IP 포함)를 두는 일이라 kind는 legal이다. 규칙 시험: deploy/platform/observability/test/fraud-retention.test.yaml
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: fraud-retention
+  namespace: observability
+  labels:
+    app.kubernetes.io/part-of: peaket
+spec:
+  groups:
+    - name: fraud-retention
+      interval: 30s
+      rules:
+        - alert: inv_partition_overdue
+          # 파기 작업이 돌고도 기한이 지난 회차 파티션이 24시간 [가정] 넘게 남으면 SEV3(정본)
+          expr: |
+            max(inv_partition_overdue) > 0
+          for: 24h
+          labels:
+            severity: sev3
+            kind: legal
+          annotations:
+            summary: 조사 저장소에 보존 기한이 지난 회차가 하루 넘게 남아 있다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/forensic-replay.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: '공연일 + 30일이 지난 회차의 조사 기록(원문 IP)이 지워지지 않았다. 어느 표인지는 지표의 table 라벨로 본다. CronJob inv-partition-purge의 로그에서 INV_PARTITION_PURGE의 result가 FAILED인 회차를 찾는다. 파기 기록(ops DB, 역할 ops_purge_writer)을 적지 못한 회차도 지우지 않는다.'
+        - alert: inv_partition_purge_stale
+          # 마지막 성공이 36시간 [가정]보다 오래되면 SEV3(정본). 켠 뒤 한 번도 성공하지 못한 것도 잡는다. 아직 켜지 않은 환경(suspend, 성공 기록 없음)은 울리지 않는다
+          expr: |
+            time() - max(inv_partition_purge_last_success_timestamp_seconds) > 36 * 3600
+            or on() (
+              time() - max(kube_cronjob_created{namespace="platform",cronjob="inv-partition-purge"}) > 36 * 3600
+              and on() (max(kube_cronjob_spec_suspend{namespace="platform",cronjob="inv-partition-purge"}) == 0)
+              unless on() max(inv_partition_purge_last_success_timestamp_seconds)
+            )
+          for: 10m
+          labels:
+            severity: sev3
+            kind: legal
+          annotations:
+            summary: 조사 저장소 보존 파기가 36시간 넘게 성공하지 않았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/forensic-replay.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: 'CronJob inv-partition-purge의 마지막 성공이 36시간 [가정]을 넘었거나 켠 뒤 한 번도 성공하지 못했다. 멈춰 있는지(suspend), ClickHouse 자격 inv_purger, ops DB 주소, Pushgateway를 본다. 끝 코드 2는 설정 오류, 3은 지우기 실패다.'
+        - alert: fraud_event_retention_stale
+          # 회차 기록 파기(1시간 [가정]마다)가 끝까지 돈 지 26시간 [가정]이 넘으면 SEV3. 회차 일정을 읽지 못한 회차가 하나라도 있으면 성공으로 세지 않는다
+          expr: |
+            time() - max(fraud_event_retention_last_success_timestamp_seconds) > 26 * 3600
+          for: 10m
+          labels:
+            severity: sev3
+            kind: legal
+          annotations:
+            summary: 부정 예매 후보 묶음과 고정 기록의 보존 파기가 26시간 넘게 끝나지 않았다
+            runbook_url: https://github.com/peaket/peaket/blob/develop/docs/features/forensic-replay.md
+            dashboard_url: /d/peaket-svc-ops-svc
+            description: '공연일 + 30일이 지난 후보 묶음·고정 기록을 지우는 일이 끝까지 돌지 못했다. ops-svc 로그의 회차 ID로 core-svc 회차 일정(sale-config)이 답하는지, DB 오류가 있는지 본다.'

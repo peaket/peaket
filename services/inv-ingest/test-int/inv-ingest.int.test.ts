@@ -12,6 +12,7 @@ import { ClickHouseHttp } from '../src/clickhouse.js';
 import { INGEST_LAG_SQL, type LagRow } from '../src/lag.js';
 import { migrateInv, migrationStatements } from '../src/migrate.js';
 import { purgeExpired } from '../src/purge.js';
+import { runPurge } from '../src/purge-job.js';
 import { invGroupId, localSchemaSource, startInvIngest } from '../src/worker.js';
 import { CH_PASSWORD, CH_USER, startClickHouse, type ClickHouseContainer } from './clickhouse.js';
 
@@ -197,6 +198,9 @@ test('ST-T24 ⑤ 실제 ClickHouse에서 지난 회차 파티션이 지워지고
   expect(partition).toHaveLength(0);
 }, 120_000);
 
+const retainUntil = async (admin: ClickHouseHttp, eventId: string) =>
+  new Date(Number((await admin.rows<{ ms: string }>(`SELECT toUnixTimestamp64Milli(max(retain_until)) ms FROM inv.inv_request WHERE event_id = '${eventId}'`))[0]!.ms)).toISOString();
+
 test('ST-T24 ⑧ 실제 ClickHouse에서 사용자 권한이 최소 권한이다', async () => {
   const admin = new ClickHouseHttp({ baseUrl: ch.url, user: CH_USER, password: CH_PASSWORD });
   // 비밀번호 자리표시자를 채워 사용자·프로필·권한을 만든다
@@ -225,15 +229,23 @@ test('ST-T24 ⑧ 실제 ClickHouse에서 사용자 권한이 최소 권한이다
     ),
   ).rejects.toThrow(/Not enough privileges|ACCESS_DENIED|readonly/);
 
-  // inv_purger: 회차 파티션 지우기만. 읽기는 거절되고, 파티션 지우기는 된다
-  await expect(purger.exec('SELECT count() FROM inv.inv_request')).rejects.toThrow(/Not enough privileges|ACCESS_DENIED/);
+  // inv_purger: 회차 ID와 기한 두 칸 읽기, 회차 파티션 지우기만. 다른 칸은 거절된다
+  for (const column of ['ip', 'account_id', '*']) await expect(purger.exec(`SELECT ${column} FROM inv.inv_request`), column).rejects.toThrow(/Not enough privileges|ACCESS_DENIED/);
+  await expect(purger.exec("INSERT INTO inv.inv_ingest_progress (topic) VALUES ('x')")).rejects.toThrow(/Not enough privileges|ACCESS_DENIED/);
   const dropId = 'cccccccc-cccc-7ccc-8ccc-cccccccccccc';
   await admin.exec(
     `INSERT INTO inv.inv_request (ts, ingested_at, request_id, event_id, gateway, route_kind, status, ip, asn, net_class, ja4, edge_bot_labels, device_ref, pid, account_id, journey_id, retain_until, ingest_rank) SETTINGS date_time_input_format = 'best_effort' FORMAT JSONEachRow\n` +
       `${JSON.stringify({ ts: iso(0), ingested_at: iso(0), request_id: 'r-drop', event_id: dropId, gateway: 'GW_QUEUE', route_kind: 'QUEUE_ENTRY', status: 200, ip: '::ffff:203.0.113.9', asn: 1, net_class: 'OTHER', ja4: '', edge_bot_labels: [], device_ref: '', pid: 'pid-9', account_id: 'acct-9', journey_id: '', retain_until: new Date(Date.now() + 365 * 86_400_000).toISOString(), ingest_rank: '1' })}\n`,
   );
-  await purger.exec(`ALTER TABLE inv.inv_request DROP PARTITION '${dropId}'`);
-  expect(await n(`SELECT count() c FROM inv.inv_request FINAL WHERE event_id = '${dropId}'`)).toBe(0);
+  // 운영과 같은 자격으로 파기 작업 전체를 돈다: 찾기 → 지우기 → 다시 보기
+  const later = Date.parse(await retainUntil(admin, dropId)) + 1;
+  const count = () => n(`SELECT count() c FROM inv.inv_request FINAL WHERE event_id = '${dropId}'`);
+  await runPurge({ clickhouse: purger, now: () => later - 1, log: () => undefined });
+  expect(await count()).toBe(1);
+  const done = await runPurge({ clickhouse: purger, now: () => later, log: () => undefined });
+  expect(done).toMatchObject({ failed: 0, left: 0 });
+  expect(done.events).toBeGreaterThan(0);
+  expect(await count()).toBe(0);
   // 다른 데이터베이스에는 권한이 없다
   await admin.exec('CREATE DATABASE IF NOT EXISTS it_other');
   await admin.exec('CREATE TABLE IF NOT EXISTS it_other.t (x UInt8) ENGINE = Memory');
