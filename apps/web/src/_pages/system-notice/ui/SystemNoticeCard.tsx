@@ -3,9 +3,8 @@
 // 휴대폰은 카드 꽉 찬 폭(아이콘 56·제목 t-lg), 태블릿(md)은 480·제목 t-xl, 데스크톱(lg)은 520. 500과 판매 일시 중단만 role="alert"(d3).
 // 'use client'가 없어 서버·클라이언트 어디서나 쓴다. 다시 시도 버튼만 클라이언트 부품이다.
 import Link from 'next/link';
-import type { ReactNode } from 'react';
 import type { Scr059State } from '@/shared/config/screens.discovery';
-import { RetryButton } from './RetryButton';
+import { CARD, H1, ICON, P, ServerErrorCard } from './ServerErrorCard';
 
 /** 클러스터 밖(GitHub Pages)에 두는 공개 상태 페이지(ADR-0032, Upptime). 주소는 [가정] — 배포 단계에서 정한다 */
 export const STATUS_PAGE_URL = 'https://status.peaket.example/';
@@ -13,11 +12,6 @@ export const STATUS_PAGE_URL = 'https://status.peaket.example/';
 /** 429·503의 Retry-After 예시(보드·d5 §9.2와 같은 18초) */
 export const RETRY_AFTER_EXAMPLE_SEC = 18;
 
-const CARD =
-  'card state mx-auto w-full gap-3 px-5 py-7 md:w-[480px] md:max-w-full md:gap-3.5 md:px-8 md:py-10 lg:w-[520px] lg:px-10 lg:py-11';
-const ICON = 'h-14 w-14 md:h-16 md:w-16';
-const H1 = 't-lg md:text-[24px] md:leading-8 md:tracking-[-0.005em]';
-const P = 't-sm muted md:text-base md:leading-[22px]';
 const LINK = 'link-more min-h-11 lg:min-h-8';
 
 export interface SystemNoticeCardProps {
@@ -67,16 +61,7 @@ export function SystemNoticeCard({ variant, onRetry, retryAfterSec = RETRY_AFTER
         </div>
       );
     case '500':
-      return (
-        <div className={CARD} role="alert">
-          <span className={`state-icon is-danger ${ICON}`}>
-            <i className="ic ic-alert-circle" aria-hidden="true" />
-          </span>
-          <h1 className={H1}>일시적인 오류입니다</h1>
-          <p className={P}>잠시 후 다시 시도해 주세요</p>
-          <RetryButton onRetry={onRetry} />
-        </div>
-      );
+      return <ServerErrorCard onRetry={onRetry} />;
     case '429':
       return (
         <div className={CARD}>
@@ -116,13 +101,4 @@ export function SystemNoticeCard({ variant, onRetry, retryAfterSec = RETRY_AFTER
         </div>
       );
   }
-}
-
-/** 셸 본문(main) — 카드를 가운데에 둔다(보드 main: justify-content center, 휴대폰 20/16 · 태블릿 48/24 · 데스크톱 56/32) */
-export function SystemNoticeMain({ children }: { children: ReactNode }) {
-  return (
-    <main className="page-main justify-center px-4 py-5 md:items-center md:px-6 md:py-12 lg:px-8 lg:py-14" id="main" tabIndex={-1}>
-      {children}
-    </main>
-  );
 }

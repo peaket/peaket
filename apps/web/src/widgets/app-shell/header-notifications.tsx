@@ -179,3 +179,11 @@ export function useHeaderNotifications(enabled: boolean): WebShellNotifications 
     [enabled, unreadCount, shownItems, loading, error, onOpen, onRetry, onOpenItem],
   );
 }
+
+/** 로그인한 동안만 붙는다. 값을 셸에 올리고, 로그아웃해 떼어지면 비운다 */
+export function HeaderNotificationsSource({ onChange }: { onChange: (value: WebShellNotifications | null) => void }) {
+  const value = useHeaderNotifications(true);
+  useEffect(() => onChange(value), [value, onChange]);
+  useEffect(() => () => onChange(null), [onChange]);
+  return null;
+}

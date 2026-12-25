@@ -10,7 +10,6 @@
 import { createContext, useCallback, useContext, useEffect, useState, type ReactNode } from 'react';
 import { alertChannelsToApi, type AlertChannelChoice } from '@/entities/subscription';
 import { alertFailureText, OpenAlertProvider } from '@/features/open-alert';
-import { queueWish, readStoredWishQueue, writeStoredWishQueue } from '@/features/wish-queue';
 import { enableWebPush } from '@/widgets/app-shell';
 import { isRefreshUnavailableError, isUnauthorizedError as isUnauthorized } from '@/shared/api/refresh';
 import { ORIGINS } from '@/shared/config/origins';
@@ -55,6 +54,9 @@ async function loadApi() {
   return { ...identity, withFanRefresh: api.withFanRefresh };
 }
 
+/** 찜 오프라인 대기열(FE-T37). 찜 상태와 함께 받아 두므로 버튼을 누를 수 있을 때는 이미 있다 */
+const loadWishQueue = () => import('@/features/wish-queue');
+
 export function DetailPersonalProvider({ eventId, productionId, loginHref, children }: { eventId: string; productionId: string; loginHref: string; children: ReactNode }) {
   const [status, setStatus] = useState<Status>('loading');
   const [alertKnown, setAlertKnown] = useState(false);
@@ -94,8 +96,8 @@ export function DetailPersonalProvider({ eventId, productionId, loginHref, child
       })
       .catch(guest);
     api
-      .then(({ withFanRefresh, listWishes }) => withFanRefresh(() => listWishes({ productionIds: productionId })))
-      .then((w) => {
+      .then(({ withFanRefresh, listWishes }) => Promise.all([withFanRefresh(() => listWishes({ productionIds: productionId })), loadWishQueue()]))
+      .then(([w, { readStoredWishQueue }]) => {
         if (!live) return;
         const fromServer = (w.data.items ?? []).some((c) => c.productionId === productionId);
         // 아직 보내지 못한 오프라인 동작이 있으면 화면은 그 마지막 동작을 따른다(FE-T37)
@@ -150,6 +152,7 @@ export function DetailPersonalProvider({ eventId, productionId, loginHref, child
     async (on: boolean): Promise<true | string> => {
       if (typeof navigator !== 'undefined' && !navigator.onLine) {
         // 오프라인이면 화면만 바꾸고 마지막 동작을 대기열에 남긴다(연결되면 다시 보낸다, FE-T37)
+        const { queueWish, readStoredWishQueue, writeStoredWishQueue } = await loadWishQueue();
         writeStoredWishQueue(queueWish(readStoredWishQueue(), productionId, on ? 'PUT' : 'DELETE', browserClock().now()));
         setWished(on);
         return true;

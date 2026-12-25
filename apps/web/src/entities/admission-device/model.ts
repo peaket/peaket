@@ -110,7 +110,7 @@ export function browserDeviceSignals(): DeviceSignals | undefined {
 
 /** 기기 이름 최대 길이(서버 계약과 같다) */
 export const ADMISSION_DEVICE_NAME_MAX = 60;
-export const ADMISSION_DEVICE_LIMIT = 3;
+export { ADMISSION_DEVICE_LIMIT } from './limit.ts';
 /** 공용 기기 한 번 설정: 마이페이지에서 켜 두면 로그아웃 때 이 기기의 입장 기기 등록도 해제한다 */
 export const ADMISSION_CLEAR_ON_LOGOUT_KEY = 'peaket.admissionDevice.clearOnLogout';
 /** 브라우저 프로필 영구 기기 식별자(localStorage). 로그아웃·새로고침에도 유지한다 */

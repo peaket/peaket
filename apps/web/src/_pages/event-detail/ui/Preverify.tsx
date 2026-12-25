@@ -1,12 +1,12 @@
 'use client';
 // SCR-002 사전 사람 확인(CMP-047)과 사전 검증 토큰(ADR-0211, docs/frontend.md §4.2.1 3번, d5 §5.2 '사전 사람 확인'·'오픈 뒤 진입').
-// 첫 화면 묶음에는 가벼운 부분만 둔다(§5.8 첫 JS): 저장된 토큰 읽기, 행동 신호 요약(수·간격만, ADR-0065 결정 9), 카드와 버튼.
-// 흐름(features/preverify/flow.ts)·대화상자·위젯·API 호출은 첫 그리기 뒤 늦게 싣는 PreverifyHost가 맡는다. 그 전에 누르면 실린 뒤 이어서 한다.
+// 첫 화면 묶음에는 가벼운 부분만 둔다(§5.8 첫 JS): 저장된 토큰 읽기, 카드와 버튼.
+// 행동 신호 요약(수·간격만, ADR-0065 결정 9)과 흐름(features/preverify/flow.ts)·대화상자·위젯·API 호출은 첫 그리기 뒤 늦게 싣는 PreverifyHost가 맡는다. 그 전에 누르면 실린 뒤 이어서 한다.
 // - 선착순 오픈 전: 카드가 "오픈 전에 확인을 마쳐 두세요"와 [확인하기]를 보이고, 통과하면 '확인 완료'와 남은 시간이다(만료 2분 전 조용히 갱신).
 // - 오픈 뒤 [예매하기]: 이미 줄을 섰거나 유효한 토큰이 있으면 바로 대기실로, 없으면 사람 확인 대화상자를 거친다.
 // 위젯은 대화상자 안 자리 하나와 조용한 갱신용 숨긴 자리 하나에만 그린다(카드는 휴대폰 히어로와 데스크톱 패널에 둘이라 위젯을 갖지 않는다).
 import { createContext, lazy, Suspense, useCallback, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
-import { createBehaviorTracker, listenBehavior } from '@/features/behavior-summary/tracker';
+import type { BehaviorTracker } from '@/features/behavior-summary/tracker';
 import { readPreverify, type KV, type Preverify } from '@/features/preverify/model';
 import { browserClock } from '@/shared/lib/clock';
 
@@ -54,16 +54,30 @@ export function PreverifyProvider({ eventId, loginHref, children }: { eventId: s
   const [mounted, setMounted] = useState(false);
   const actions = useRef<PreverifyActions | null>(null);
   const pending = useRef<'check' | 'enter' | null>(null);
-  const tracker = useRef<ReturnType<typeof createBehaviorTracker> | null>(null);
+  const tracker = useRef<BehaviorTracker | null>(null);
 
   // 첫 그리기 뒤: 저장된 토큰을 읽고, 행동 신호를 이 화면이 열린 동안만 센다(좌표·키 값은 남기지 않는다)
   useEffect(() => {
     setMounted(true);
     // 회차를 바꾸면(ADR-0500) 앞 회차의 확인 단계·대화상자를 버리고 그 회차의 저장 토큰부터 다시 본다
     setView({ ...IDLE, token: readPreverify(preverifyStorage(), eventId, browserClock().now()) });
-    const t = createBehaviorTracker(() => performance.now());
-    tracker.current = t;
-    return listenBehavior(window, t);
+    // 세는 코드도 첫 그리기 뒤에 받는다. 구간은 세기 시작한 때부터라 길이와 수가 어긋나지 않는다
+    let stop: (() => void) | undefined;
+    let live = true;
+    void import('@/features/behavior-summary/tracker').then(
+      ({ createBehaviorTracker, listenBehavior }) => {
+        if (!live) return;
+        const t = createBehaviorTracker(() => performance.now());
+        tracker.current = t;
+        stop = listenBehavior(window, t);
+      },
+      () => undefined,
+    );
+    return () => {
+      live = false;
+      stop?.();
+      tracker.current = null;
+    };
   }, [eventId]);
 
   const bind = useCallback((a: PreverifyActions | null) => {

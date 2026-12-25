@@ -25,9 +25,11 @@ test('SCR016_ 후기 모달은 목록·요약·자격·쓰기/고치기/지우�
 
 test('SCR016_ 후기 모달 본체는 첫 화면 JS에서 빼고 주소가 열 때만 동적으로 받는다', () => {
   const src = read('./ReviewModalsFromUrl.tsx');
-  assert.match(src, /dynamic\(\(\) => import\('\.\/ReviewModalsClient'\)/);
-  assert.doesNotMatch(src, /import \{ ReviewModalsClient \} from '\.\/ReviewModalsClient'/);
-  assert.match(src, /if \(!init\) return null/);
+  assert.match(src, /dynamic\(\(\) => import\('\.\/ReviewModalsResolved'\)/);
+  assert.doesNotMatch(src, /import \{[^}]*\} from '\.\/ReviewModals(?:Client|Resolved)'/);
+  // 주소에 모달 값이 없으면 고르는 규칙도 받지 않고, 받은 뒤에도 규칙이 없다고 하면 그리지 않는다
+  assert.match(src, /KEYS\.some\(\(k\) => query\.has\(k\)\) \? <ReviewModalsResolved/);
+  assert.match(read('./ReviewModalsResolved.tsx'), /if \(!init\) return null/);
 });
 
 test('SCR016_ 운영자 조치 컴포넌트는 core-svc 조치 API를 부른다', () => {

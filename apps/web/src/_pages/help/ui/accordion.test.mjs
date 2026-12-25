@@ -5,7 +5,7 @@ import { readFileSync } from 'node:fs';
 
 const files = [
   ['FaqSection.tsx', readFileSync(new URL('./FaqSection.tsx', import.meta.url), 'utf8')],
-  ['DetailModals.tsx', readFileSync(new URL('../../event-detail/ui/DetailModals.tsx', import.meta.url), 'utf8')],
+  ['DetailModalViews.tsx', readFileSync(new URL('../../event-detail/ui/DetailModalViews.tsx', import.meta.url), 'utf8')],
 ];
 
 test('HOME-ACC ① FAQ와 상세 아코디언 패널은 data-open으로 열림을 알리고 닫힘에 inert를 건다', () => {

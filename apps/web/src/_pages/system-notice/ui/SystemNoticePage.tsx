@@ -7,7 +7,8 @@ import { SCR059_STATES } from '@/shared/config/screens.discovery';
 import type { PageProps } from '@/shared/lib/page-props';
 import { PreviewSwitcher } from '@/shared/ui/PreviewSwitcher';
 import { AppShell } from '@/widgets/app-shell';
-import { SystemNoticeCard, SystemNoticeMain } from './SystemNoticeCard';
+import { SystemNoticeMain } from './ServerErrorCard';
+import { SystemNoticeCard } from './SystemNoticeCard';
 
 export async function SystemNoticePage({ searchParams }: PageProps) {
   if (process.env.NODE_ENV === 'production') notFound();

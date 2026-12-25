@@ -226,7 +226,8 @@ test('N-T34 ⑥ ?state= 미리보기 보드는 목업을 남기고, 실서버 �
 test('N-T34 ⑦ 셸의 계정 메뉴와 휴대폰 메뉴에서 알림함으로 들어간다', () => {
   const shell = read('../../../../../../packages/ds/src/components/WebShell/WebShell.tsx');
   assert.ok(shell.includes('notifications: "/my/notifications"'), '기본 주소가 /my/notifications다');
-  assert.ok(shell.includes('label: "알림함", href: h.notifications'), '데스크톱 계정 메뉴에 알림함이 있다');
+  const panels = read('../../../../../../packages/ds/src/components/WebShell/HeaderPanels.tsx');
+  assert.ok(panels.includes('label: "알림함", href: h.notifications'), '데스크톱 계정 메뉴에 알림함이 있다');
   const menu = read('../../../../../../packages/ds/src/components/WebShell/MenuSheet.tsx');
   assert.ok(menu.includes('row(hrefs.notifications, "알림함"'), '휴대폰 메뉴에 알림함이 있다');
 });

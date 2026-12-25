@@ -17,14 +17,15 @@ import type * as WalletSyncModule from '@/features/wallet-sync/sync';
 import { afterLoad } from '@/shared/lib/after-load';
 import { cx } from '@/shared/lib/cx';
 import { loginHrefAfterRefresh } from '@/shared/lib/token-refresh';
-import { reauthFailureText } from '@/shared/lib/reauth-failure';
-import { pickupReauthToken } from '@/shared/lib/reauth-return';
 import { ORIGINS } from '@/shared/config/origins';
-import { canReturn, receivedOfferCardsOf, returnFailureOf } from '../model/transfer-rules';
-import { DeviceQrLazy, OfflineBannerLazy, ReturnActionLazy as ReturnAction } from './wallet-lazy';
+import { lazyPart } from '@/shared/lib/lazy-part';
+import { OfflineBannerLazy } from './wallet-lazy';
 import { ADMISSION_DEVICE_LIMIT, type AdmissionDeviceLiveState } from '@/entities/admission-device';
-import { AdmissionDeviceLimitDialog } from '@/features/admission-device/ui/AdmissionDeviceLimitDialog';
-import { AdmissionDeviceUnsupportedDialog } from '@/features/admission-device/ui/AdmissionDeviceUnsupportedDialog';
+import type * as WalletTicketCardModule from './WalletTicketCard';
+
+/** 등록 한도·지원하지 않는 브라우저 안내는 그때만 받는다 */
+const AdmissionDeviceLimitDialog = lazyPart(() => import('@/features/admission-device/ui/AdmissionDeviceLimitDialog').then((m) => m.AdmissionDeviceLimitDialog));
+const AdmissionDeviceUnsupportedDialog = lazyPart(() => import('@/features/admission-device/ui/AdmissionDeviceUnsupportedDialog').then((m) => m.AdmissionDeviceUnsupportedDialog));
 
 export interface WalletLiveProps {
   /** 서버가 그린 '불러오는 중'(첫 HTML의 글과 QR 뼈대) */
@@ -51,82 +52,6 @@ type AdmissionModule = typeof import('@/features/admission-device/client');
 const loadSyncModule = (): Promise<SyncModule> => import('@/features/wallet-sync/sync');
 
 const H2 = 't-md fw-b lg:text-[20px] lg:leading-[27px]';
-const SUMMARY_FAILED = '공연 정보를 불러오지 못했습니다';
-
-let kst: Intl.DateTimeFormat | undefined;
-
-/** 회차 시작 글(KST, 예 10/25(일) 18:00). 표가 있을 때만 만든다 */
-function whenText(iso: string | null): string | null {
-  if (!iso) return null;
-  const at = Date.parse(iso);
-  if (Number.isNaN(at)) return null;
-  kst ??= new Intl.DateTimeFormat('ko-KR', { timeZone: 'Asia/Seoul', month: 'numeric', day: 'numeric', weekday: 'short', hour: '2-digit', minute: '2-digit', hour12: false });
-  return kst.format(new Date(at));
-}
-
-/** 배지 색(보드 CMP-028의 색 규칙: 유효 초록·진행 중 노랑·끝남 회색·무효 빨강) */
-function badgeClass(card: WalletCard): string {
-  switch (card.badge) {
-    case '사용 가능':
-    case '받은 티켓':
-      return 'badge badge-success';
-    case '양도 요청 중':
-    case '취소 접수됨':
-    case '확인 중':
-      return 'badge badge-warning';
-    case '무효':
-      return 'badge badge-danger';
-    default:
-      return 'badge';
-  }
-}
-
-function TicketCard({ card, qrFallback, admission }: { card: WalletCard; qrFallback: ReactNode; admission: AdmissionDeviceLiveState }) {
-  const hid = `wt-${card.ticketId}`;
-  const muted = card.badge === '지난 공연' || card.badge === '환급됨' || card.badge === '무효';
-  const when = whenText(card.startsAt);
-  const sub = [when, card.placeName].filter(Boolean).join(' · ');
-  return (
-    <article className={cx('col gap-3', muted ? 'card-flat px-4 py-[14px] lg:px-5 lg:py-4' : 'card p-4 lg:p-5')} aria-labelledby={hid}>
-      <div className="row between items-start gap-2">
-        <div className="col min-w-0 gap-1">
-          <h3 className={cx('t-md fw-b', (muted || card.title === null) && 'muted')} id={hid}>
-            {card.title ?? SUMMARY_FAILED}
-          </h3>
-          {sub ? <p className="t-sm muted">{sub}</p> : null}
-        </div>
-        <span className={badgeClass(card)}>{card.badge}</span>
-      </div>
-      {card.note ? <p className="t-sm">{card.note}</p> : null}
-      {card.received ? <p className="t-sm muted">보낸 분 {card.receivedFromNickname ?? '회원'}</p> : null}
-      {card.showQr ? (
-        <DeviceQrLazy
-          ticketId={card.ticketId}
-          label={card.qrLabel}
-          fallback={qrFallback}
-          admission={admission}
-          boothReissue={
-            <Link className="btn btn-secondary btn-block" href={`/my/tickets/${encodeURIComponent(card.ticketId)}/reissue`} prefetch={false}>
-              현장 부스에서 다시 받기
-              <i className="ic ic-chevron-right" aria-hidden="true" />
-            </Link>
-          }
-        />
-      ) : null}
-      {card.received &&
-      card.badge === '받은 티켓' &&
-      canReturn({ ticketId: card.ticketId, status: card.status, received: card.received, eventStartsAt: card.startsAt ?? undefined, entryOpensAt: card.entryOpensAt ?? undefined }, Date.now()) ? (
-        <ReturnAction ticketId={card.ticketId} eventId={card.eventId} />
-      ) : null}
-      {card.pendingOfferId ? (
-        <Link className="link-more" href={`/my/tickets/${encodeURIComponent(card.ticketId)}/transfer`}>
-          요청 보기
-          <i className="ic ic-chevron-right" aria-hidden="true" />
-        </Link>
-      ) : null}
-    </article>
-  );
-}
 
 export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
   const session = useFanSession();
@@ -136,6 +61,8 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
   const [returnNotice, setReturnNotice] = useState<string | null>(null);
   const [offers, setOffers] = useState<{ offerId: string; eventId: string; expiresAt: string; href: string }[]>([]);
   const syncModule = useRef<SyncModule | null>(null);
+  /** 표 카드 조각. 목록보다 먼저 받아 두므로 표가 있으면 늘 있다 */
+  const cardModule = useRef<typeof WalletTicketCardModule | null>(null);
   const admissionModule = useRef<AdmissionModule | null>(null);
   const [admission, setAdmission] = useState<AdmissionDeviceLiveState>({ phase: 'loading' });
   const admissionMounted = useRef(true);
@@ -238,7 +165,7 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
     // (docs/frontend.md §5.8 월렛 첫 JS·TBT 예산, CI 실행 45250236631에서 214.5ms > 200ms).
     const cancel = afterLoad(() => {
       void (async () => {
-        const { loadReceivedOffers } = await import('../model/transfer-actions');
+        const [{ loadReceivedOffers }, { receivedOfferCardsOf }] = await Promise.all([import('../model/transfer-actions'), import('../model/transfer-rules')]);
         const r = await loadReceivedOffers({ origin, fetch: globalThis.fetch });
         if (r.kind === 'ok') setOffers(receivedOfferCardsOf(r.body.items, Date.now()));
       })();
@@ -271,13 +198,19 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
       setReturnNotice('지금은 돌려줄 수 없습니다. 잠시 뒤 다시 시도해 주세요');
       return;
     }
+    const lost = () => setReturnNotice('지금은 돌려줄 수 없습니다. 잠시 뒤 다시 시도해 주세요');
     void (async () => {
+      const [{ pickupReauthToken }, { reauthFailureText }, { returnTicket }, { returnFailureOf }] = await Promise.all([
+        import('@/shared/lib/reauth-return'),
+        import('@/shared/lib/reauth-failure'),
+        import('../model/transfer-actions'),
+        import('../model/transfer-rules'),
+      ]);
       const r = await pickupReauthToken();
       if (r.kind !== 'token') {
         setReturnNotice(`다시 로그인하지 못했습니다: ${reauthFailureText(r.reason)}`);
         return;
       }
-      const { returnTicket } = await import('../model/transfer-actions');
       const out = await returnTicket({ ticketId: pending.ticketId as string, eventId: pending.eventId as string, reauthToken: r.token, idempotencyKey: pending.key as string, origin: ORIGINS.api, fetch: globalThis.fetch });
       if (out.kind === 'ok') {
         setReturnNotice('결제한 분에게 돌려주었습니다');
@@ -285,7 +218,7 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
       } else {
         setReturnNotice(returnFailureOf(out).text);
       }
-    })();
+    })().catch(lost);
   }, [resync]);
 
   useEffect(() => {
@@ -295,10 +228,11 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
   useEffect(() => {
     let cancelled = false;
     const cancel = afterLoad(() => {
-      void loadSyncModule()
-        .then(async (m) => {
+      void Promise.all([loadSyncModule(), import('./WalletTicketCard')])
+        .then(async ([m, ui]) => {
           if (cancelled) return;
           syncModule.current = m;
+          cardModule.current = ui;
           // 저장된 표로 먼저 그리고(오프라인 우선), 이어서 목록을 받는다
           const stored = await m.loadWalletCards(Date.now());
           if (!cancelled && run.current === 0) setCards(stored);
@@ -334,6 +268,7 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
   const retry = () => void resync();
   const found = ticketId === null ? null : (cards?.find((c) => c.ticketId === ticketId) ?? null);
 
+  const TicketCard = cardModule.current?.TicketCard;
   let body: ReactNode;
   if (screen === 'login') {
     body = null;
@@ -342,7 +277,7 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
   } else if (screen === 'error') {
     body = <ErrorState title="티켓을 불러오지 못했습니다" description="인터넷 연결을 확인한 뒤 다시 시도해 주세요." onRetry={retry} />;
   } else if (detail) {
-    if (found) body = <TicketCard card={found} qrFallback={qrFallback} admission={admission} />;
+    if (found && TicketCard) body = <TicketCard card={found} qrFallback={qrFallback} admission={admission} />;
     else if (sync === 'pending') body = loading;
     else
       body = (
@@ -380,9 +315,7 @@ export function WalletLive({ loading, qrFallback, detail }: WalletLiveProps) {
           내 티켓
         </h2>
         <div className="grid gap-3 md:grid-cols-2 md:items-start md:gap-x-4 lg:gap-x-6 lg:gap-y-4">
-          {(cards ?? []).map((c) => (
-            <TicketCard key={c.ticketId} card={c} qrFallback={qrFallback} admission={admission} />
-          ))}
+          {TicketCard ? (cards ?? []).map((c) => <TicketCard key={c.ticketId} card={c} qrFallback={qrFallback} admission={admission} />) : null}
         </div>
       </section>
     );

@@ -77,7 +77,7 @@ test('F-05-11 T13 ④ 실제 실행부에 회원 코드/휴대폰 번호 갈래�
 });
 
 test('F-05-11 T15 받은 표 카드가 receivedFromNickname을 보이고, 없으면 회원이다', () => {
-  const src = readAll('../../../widgets/ticket-wallet/ui/WalletLive.tsx', '../../../widgets/ticket-wallet/model/transfer-actions.ts', '../../../widgets/ticket-wallet/model/wallet.ts');
+  const src = readAll('../../../widgets/ticket-wallet/ui/WalletTicketCard.tsx', '../../../widgets/ticket-wallet/model/transfer-actions.ts', '../../../widgets/ticket-wallet/model/wallet.ts');
   assert.ok(src.includes('receivedFromNickname'), '받은 분 닉네임을 읽지 않는다');
   assert.ok(src.includes('회원'), '닉네임이 없을 때의 대체 값이 없다');
 });

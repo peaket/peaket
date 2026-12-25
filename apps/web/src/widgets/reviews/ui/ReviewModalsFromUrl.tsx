@@ -5,11 +5,10 @@
 import dynamic from 'next/dynamic';
 import { useSearchParams } from 'next/navigation';
 import { Suspense } from 'react';
-import { resolveReviewModal } from '../model/view';
 
 // 후기 모달 본체(목록·쓰기·신고·운영자 조치, api-client 실행부)는 첫 화면 JS 예산에서 뺀다.
 // 주소가 모달을 가리킬 때만 이 덩어리를 받는다(next/dynamic, docs/frontend.md §5.8).
-const ReviewModalsClient = dynamic(() => import('./ReviewModalsClient').then((m) => m.ReviewModalsClient), {
+const ReviewModalsResolved = dynamic(() => import('./ReviewModalsResolved').then((m) => m.ReviewModalsResolved), {
   ssr: false,
   loading: () => null,
 });
@@ -26,17 +25,12 @@ export interface ReviewModalsFromUrlProps {
   moderator?: boolean;
 }
 
-function Inner({ eventId, title, rounds, guest, moderator = false }: ReviewModalsFromUrlProps) {
-  const sp = new URLSearchParams(useSearchParams().toString());
-  // 퍼블리싱 상태 고르기(?state=)는 개발 빌드에서만 읽는다(운영 화면에서 목업 상태 모달이 열리지 않게)
-  if (process.env.NODE_ENV === 'production') sp.delete('state');
-  const init = resolveReviewModal(sp, guest);
-  if (!init) return null;
-  const path = `/events/${encodeURIComponent(eventId)}`;
-  const key = [init.kind, init.reviewId, init.photo, init.from].join('|');
-  // 운영자 조치는 운영자 화면에서 moderator를 참으로 준다. 개발 빌드에서는 ?moderator=1로 눈으로 확인할 수 있다.
-  const showModeration = moderator || (process.env.NODE_ENV !== 'production' && sp.get('moderator') === '1');
-  return <ReviewModalsClient key={key} init={init} path={path} guest={guest} title={title} rounds={rounds} currentRound={eventId} loginHref={`/login?next=${encodeURIComponent(path)}`} moderator={showModeration} />;
+/** 주소가 모달을 가리킬 수 있는 값. 하나도 없으면 고르는 규칙도 받지 않는다 */
+const KEYS = process.env.NODE_ENV === 'production' ? ['reviews', 'review', 'report'] : ['reviews', 'review', 'report', 'state'];
+
+function Inner(props: ReviewModalsFromUrlProps) {
+  const query = useSearchParams();
+  return KEYS.some((k) => query.has(k)) ? <ReviewModalsResolved {...props} /> : null;
 }
 
 export function ReviewModalsFromUrl(props: ReviewModalsFromUrlProps) {

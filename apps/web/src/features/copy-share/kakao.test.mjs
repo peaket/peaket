@@ -107,8 +107,8 @@ test('SHARE-KAKAO ③ SDK를 받지 못하면 거부하고 스크립트를 떼�
 });
 
 test('SHARE-KAKAO ④ 공유 창은 키가 있을 때만 SDK를 부르고, 없거나 실패하면 주소 복사로 간다', () => {
-  // 고르는 자리가 화면 부품(CopyShare.tsx) 안이라 원문에서 [카카오톡] 처리 함수를 떼어 차례를 본다
-  const src = readFileSync(new URL('./CopyShare.tsx', import.meta.url), 'utf8');
+  // 고르는 자리가 화면 부품(ShareDialog.tsx) 안이라 원문에서 [카카오톡] 처리 함수를 떼어 차례를 본다
+  const src = readFileSync(new URL('./ShareDialog.tsx', import.meta.url), 'utf8');
   const body = /async function toKakao\(\) \{([\s\S]*?)\n  \}\n/.exec(src)?.[1];
   assert.ok(body, 'toKakao 처리 함수가 있다');
   const gate = body.indexOf('if (kakaoReady())');

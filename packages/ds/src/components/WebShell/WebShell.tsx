@@ -10,18 +10,49 @@
 // 세 변형 모두 로그인한 화면이면 로그아웃에 닿고, 같은 확인 대화상자를 쓴다(ASVS 7.4.4).
 // 화면 본문은 그리지 않는다: children에 <main id="main" tabIndex={-1}>을 넣는다. 링크는 renderLink로 앱 라우터의 Link를 넣는다.
 // renderLink·onNavigate는 함수라서 서버 컴포넌트가 바로 넘길 수 없다 — 앱의 'use client' 감싸개에서 넘긴다(README).
-import { Fragment, lazy, Suspense, useEffect, useId, useRef, useState, type KeyboardEvent as ReactKeyboardEvent, type ReactNode, type RefObject } from "react";
+import { type ComponentType, Fragment, lazy, Suspense, useEffect, useId, useRef, useState, type ReactNode, type RefObject } from "react";
 import { cx } from "../../lib/cx";
 import { renderLinkOrAnchor, type RenderLink, type RenderLinkProps } from "../../lib/link";
-import { focusableIn, useFocusTrap, useOutsidePress } from "./focus-trap";
 import { SkipLink } from "../SkipLink";
 import { LocaleLinks, WebFooter, type WebFooterHrefs, type WebShellLocale } from "./WebFooter";
-import { WebSearchBox, type WebSearchPopup, type WebSearchSuggestion } from "./WebSearchBox";
+import type { AccountMenuProps } from "./HeaderPanels";
+import { loadSearchPopup, WebSearchBox, type WebSearchPopup, type WebSearchSuggestion } from "./WebSearchBox";
 
 const loadMenuSheet = () => import("./MenuSheet");
 const loadLogoutDialog = () => import("./LogoutDialog");
 const MenuSheet = lazy(() => loadMenuSheet().then((m) => ({ default: m.MenuSheet })));
 const LogoutDialog = lazy(() => loadLogoutDialog().then((m) => ({ default: m.LogoutDialog })));
+
+/**
+ * 눌러야 보이는 머리 창(알림·전체 장르)과 로그인한 뒤에만 보이는 계정 메뉴는 첫 JS에 넣지 않는다(docs/frontend.md §5.8).
+ * 조각을 받지 못하면(연결 끊김) 화면 전체가 오류 화면이 되지 않게, 그 창이 보여 주려던 화면으로 간다
+ */
+const loadPanels = () => import("./HeaderPanels");
+function GoTo({ fallbackHref }: { fallbackHref: string }) {
+  useEffect(() => window.location.assign(fallbackHref), [fallbackHref]);
+  return null;
+}
+type HeaderPanels = typeof import("./HeaderPanels");
+type WithFallback<K extends "NotificationPanel" | "GenrePanel"> = Parameters<HeaderPanels[K]>[0] & { fallbackHref: string };
+const NotificationPanel = lazy<ComponentType<WithFallback<"NotificationPanel">>>(() => loadPanels().then((m) => ({ default: m.NotificationPanel }), () => ({ default: GoTo })));
+const GenrePanel = lazy<ComponentType<WithFallback<"GenrePanel">>>(() => loadPanels().then((m) => ({ default: m.GenrePanel }), () => ({ default: GoTo })));
+const AccountMenuPart = lazy<ComponentType<AccountMenuProps>>(() => loadPanels().then((m) => ({ default: m.AccountMenu }), () => ({ default: AccountLink })));
+
+/** 계정 메뉴를 받지 못했을 때의 자리: 계정 설정으로 가는 링크(로그아웃도 거기 있다) */
+function AccountLink({ user, settingsHref }: AccountMenuProps) {
+  return (
+    <a className="btn btn-ghost btn-sm" href={settingsHref}>
+      {user.name}
+    </a>
+  );
+}
+function AccountMenu(p: AccountMenuProps) {
+  return (
+    <Suspense fallback={<span className={p.trigger === "acct" ? "skel ml-1 h-8 w-[76px] rounded-full" : "icon-btn"} aria-hidden="true" />}>
+      <AccountMenuPart {...p} />
+    </Suspense>
+  );
+}
 
 /** 한 번이라도 열렸는가. 닫히는 움직임을 그리도록 연 뒤에는 계속 둔다 */
 function useOpenedOnce(open: boolean): boolean {
@@ -284,12 +315,9 @@ export function WebShell({
   const [menuOpen, setMenuOpen] = useState(defaultOpen === "menu");
   const [logoutOpen, setLogoutOpen] = useState(defaultOpen === "logout");
   const [notifOpen, setNotifOpen] = useState(false);
-  const notifPanelRef = useRef<HTMLDivElement>(null);
   const notifBtnMobileRef = useRef<HTMLButtonElement>(null);
   const notifBtnDesktopRef = useRef<HTMLButtonElement>(null);
   const notifPanelId = `${useId()}-notifications`;
-  useOutsidePress([notifPanelRef, notifBtnMobileRef, notifBtnDesktopRef], notifOpen, () => setNotifOpen(false));
-  useFocusTrap(notifPanelRef, notifOpen, () => setNotifOpen(false));
   const notifOnOpen = notifications?.onOpen;
   useEffect(() => {
     if (notifOpen) notifOnOpen?.();
@@ -302,7 +330,7 @@ export function WebShell({
   const logoutOpened = useOpenedOnce(logoutOpen);
   // 누르면 바로 열리게, 첫 화면이 자리 잡은 뒤(2초 [가정]) 미리 받아 둔다
   useEffect(() => {
-    const warm = () => void Promise.all([loadMenuSheet(), loadLogoutDialog()]).catch(() => undefined);
+    const warm = () => void Promise.all([loadMenuSheet(), loadLogoutDialog(), loadPanels(), loadSearchPopup()]).catch(() => undefined);
     const timer = setTimeout(warm, 2000);
     return () => clearTimeout(timer);
   }, []);
@@ -532,7 +560,8 @@ export function WebShell({
                 {user ? (
                   <AccountMenu
                     user={user}
-                    items={accountItems(hrefs)}
+                    hrefs={hrefs}
+                    settingsHref={hrefs.settings}
                     onNavigate={navigate}
                     onLogout={askLogout}
                     defaultOpen={defaultOpen === "account"}
@@ -576,98 +605,17 @@ export function WebShell({
       )}
 
       {notifOpen && notifications ? (
-        <div
-          ref={notifPanelRef}
-          id={notifPanelId}
-          className="popover fixed right-2 top-[58px] z-[150] col w-[min(360px,calc(100vw-16px))] gap-2 lg:right-[max(16px,calc((100vw-1280px)/2+32px))] lg:top-[68px]"
-          role="dialog"
-          aria-label="알림"
-        >
-          <div className="row between" style={{ padding: "2px 4px 0", gap: 8 }}>
-            <h2 className="t-md fw-b">알림</h2>
-            <span className="t-xs muted">{unreadCount > 0 ? `읽지 않은 알림 ${unreadCount}건` : "모두 읽었습니다"}</span>
-          </div>
-          {notifications.error ? (
-            <div className="col items-start" style={{ gap: 8, padding: "4px" }}>
-              <p className="t-sm" role="alert">
-                {notifications.error}
-              </p>
-              {notifications.onRetry ? (
-                <button className="btn btn-outline btn-sm" type="button" onClick={notifications.onRetry}>
-                  다시 시도
-                </button>
-              ) : null}
-            </div>
-          ) : notifications.loading && (notifications.items?.length ?? 0) === 0 ? (
-            <div className="col" style={{ gap: 8 }} aria-busy="true" aria-label="알림을 불러오는 중">
-              {[0, 1, 2].map((i) => (
-                <span key={i} className="skel block" style={{ height: 46, borderRadius: 8 }} />
-              ))}
-            </div>
-          ) : notifications.items && notifications.items.length > 0 ? (
-            <ul className="col" style={{ gap: 2, margin: 0, padding: 0, listStyle: "none" }}>
-              {notifications.items.map((item) => {
-                const content = (
-                  <span className="col grow" style={{ gap: 3, minWidth: 0, alignItems: "flex-start" }}>
-                    <span className="row" style={{ gap: 6, maxWidth: "100%" }}>
-                      {item.unread ? (
-                        <span
-                          aria-hidden="true"
-                          style={{ width: 6, height: 6, borderRadius: 3, background: "var(--danger)", flex: "none" }}
-                        />
-                      ) : null}
-                      {item.unread ? <span className="sr-only">읽지 않음</span> : null}
-                      <span className={cx("t-sm ellipsis", item.unread && "fw-b")}>{item.title}</span>
-                    </span>
-                    {item.body ? <span className="t-xs muted line-clamp-2">{item.body}</span> : null}
-                    <span className="t-xs muted">{[item.categoryLabel, item.timeText].filter(Boolean).join(" · ")}</span>
-                  </span>
-                );
-                if (!notifications.onOpenItem) {
-                  return (
-                    <li key={item.id}>
-                      {link({ href: item.href, className: "menu-item", children: content })}
-                    </li>
-                  );
-                }
-                const onOpenItem = notifications.onOpenItem;
-                return (
-                  <li key={item.id}>
-                    <a
-                      className="menu-item"
-                      href={item.href}
-                      data-self-navigate=""
-                      style={{ alignItems: "flex-start", padding: "8px 10px" }}
-                      onClick={(event) => {
-                        if (event.defaultPrevented || event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-                        event.preventDefault();
-                        setNotifOpen(false);
-                        onOpenItem(item);
-                      }}
-                    >
-                      {content}
-                    </a>
-                  </li>
-                );
-              })}
-            </ul>
-          ) : notifications.items ? (
-            <p className="t-sm muted" role="status" style={{ padding: "8px 4px" }}>
-              알림이 없습니다
-            </p>
-          ) : null}
-          <div className="divider" />
-          {link({
-            href: notifications.href,
-            className: "link-more",
-            children: (
-              <>
-                {notifications.items && notifications.items.length > 1 ? "더보기" : "알림함 가기"}
-                <i className="ic ic-chevron-right" aria-hidden="true" />
-              </>
-            ),
-          })}
-        </div>
+        <Suspense fallback={null}>
+          <NotificationPanel
+            id={notifPanelId}
+            notifications={notifications}
+            unreadCount={unreadCount}
+            openers={[notifBtnMobileRef, notifBtnDesktopRef]}
+            onClose={() => setNotifOpen(false)}
+            renderLink={renderLink}
+            fallbackHref={notifications.href}
+          />
+        </Suspense>
       ) : null}
 
       {variant === "focus" && focus && (
@@ -688,7 +636,7 @@ export function WebShell({
             </div>
             {focus.hold ? <HoldTimer hold={focus.hold} /> : null}
             {user ? (
-              <AccountMenu user={user} items={[]} onNavigate={navigate} onLogout={askLogout} defaultOpen={false} trigger="icon" />
+              <AccountMenu user={user} settingsHref={hrefs.settings} onNavigate={navigate} onLogout={askLogout} defaultOpen={false} trigger="icon" />
             ) : null}
           </header>
           <header className="fh hidden h-16 p-0 lg:block">
@@ -714,7 +662,7 @@ export function WebShell({
               {user ? (
                 <AccountMenu
                   user={user}
-                  items={[]}
+                  settingsHref={hrefs.settings}
                   onNavigate={navigate}
                   onLogout={askLogout}
                   defaultOpen={defaultOpen === "account"}
@@ -844,141 +792,6 @@ function mainNav(h: WebShellHrefs): { key: WebNavKey; label: string; href: strin
   ];
 }
 
-interface AccountItem {
-  label: string;
-  href: string;
-  icon: string;
-}
-
-function accountItems(h: WebShellHrefs): AccountItem[] {
-  return [
-    { label: "마이 티켓", href: h.myTickets, icon: "ic-ticket" },
-    { label: "예매·주문 내역", href: h.orders, icon: "ic-receipt" },
-    { label: "관심 공연·알림", href: h.likes, icon: "ic-heart" },
-    { label: "알림함", href: h.notifications, icon: "ic-bell" },
-    { label: "계정 설정", href: h.settings, icon: "ic-settings" },
-    { label: "고객센터", href: h.help, icon: "ic-help" },
-  ];
-}
-
-/** 계정 메뉴(lg 머리·집중 셸). 버튼은 aria-haspopup="menu", 항목은 role="menuitem"(↑↓·Home·End·Esc) */
-function AccountMenu({
-  user,
-  items,
-  onNavigate,
-  onLogout,
-  defaultOpen,
-  trigger,
-  label,
-}: {
-  user: WebShellUser;
-  items: AccountItem[];
-  onNavigate: (href: string) => void;
-  onLogout: () => void;
-  defaultOpen: boolean;
-  trigger: "acct" | "icon";
-  label?: string;
-}) {
-  const [open, setOpen] = useState(defaultOpen);
-  const btnRef = useRef<HTMLButtonElement>(null);
-  const menuRef = useRef<HTMLDivElement>(null);
-  const menuId = `${useId()}-menu`;
-  const avatar = user.avatarText ?? Array.from(user.name)[0] ?? "";
-  useOutsidePress([btnRef, menuRef], open, () => setOpen(false));
-  useFocusTrap(menuRef, open, () => setOpen(false));
-
-  function onMenuKey(e: ReactKeyboardEvent<HTMLDivElement>) {
-    const list = menuRef.current ? focusableIn(menuRef.current) : [];
-    const i = list.indexOf(document.activeElement as HTMLElement);
-    const move = (n: number) => {
-      e.preventDefault();
-      list[(n + list.length) % list.length]?.focus();
-    };
-    if (e.key === "ArrowDown") move(i + 1);
-    else if (e.key === "ArrowUp") move(i - 1);
-    else if (e.key === "Home") move(0);
-    else if (e.key === "End") move(list.length - 1);
-    else if (e.key === "Tab") setOpen(false);
-  }
-
-  const name = label ?? `계정 메뉴 ${user.name}`;
-  return (
-    <div className="relative">
-      {trigger === "acct" ? (
-        <button
-          ref={btnRef}
-          className="acct"
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-controls={open ? menuId : undefined}
-          aria-label={label}
-          onClick={() => setOpen((v) => !v)}
-        >
-          <span className="avatar" aria-hidden="true">{avatar}</span>
-          {user.name}
-          {/* 이름은 보이는 글(사용자 이름)에서 나오고, 무엇을 여는지는 화면 낭독기만 읽는다(WCAG 2.5.3) */}
-          {label ? null : <span className="sr-only"> 계정 메뉴</span>}
-          <i className="ic ic-chevron-down" aria-hidden="true" />
-        </button>
-      ) : (
-        <button
-          ref={btnRef}
-          className="icon-btn"
-          type="button"
-          aria-haspopup="menu"
-          aria-expanded={open}
-          aria-controls={open ? menuId : undefined}
-          aria-label={label ?? "계정 메뉴(로그아웃)"}
-          onClick={() => setOpen((v) => !v)}
-        >
-          <i className="ic ic-user" aria-hidden="true" />
-        </button>
-      )}
-      {open && (
-        <div ref={menuRef} id={menuId} role="menu" aria-label={name} className="menu absolute right-0 top-[calc(100%+6px)] z-40" onKeyDown={onMenuKey}>
-          <div className="row" role="none" style={{ gap: 10, padding: "8px 10px 10px" }}>
-            <span className="avatar">{avatar}</span>
-            <span className="col" style={{ gap: 2 }}>
-              <span className="t-sm fw-b">{user.name}</span>
-              <span className="t-xs muted">본인확인 {user.verified ? "완료" : "전"}</span>
-            </span>
-          </div>
-          <div className="menu-sep" role="separator" />
-          {items.map((it) => (
-            <button
-              key={it.href + it.label}
-              className="menu-item"
-              type="button"
-              role="menuitem"
-              onClick={() => {
-                setOpen(false);
-                onNavigate(it.href);
-              }}
-            >
-              <i className={cx("ic ic-16", it.icon)} aria-hidden="true" style={{ color: "var(--text-muted)" }} />
-              {it.label}
-            </button>
-          ))}
-          {items.length > 0 && <div className="menu-sep" role="separator" />}
-          <button
-            className="menu-item"
-            type="button"
-            role="menuitem"
-            onClick={() => {
-              setOpen(false);
-              onLogout();
-            }}
-          >
-            <i className="ic ic-16 ic-logout" aria-hidden="true" style={{ color: "var(--text-muted)" }} />
-            로그아웃
-          </button>
-        </div>
-      )}
-    </div>
-  );
-}
-
 /** lg 머리의 '전체 장르' 창. 장르마다 검색 장르 필터로, 맨 아래 '전체 장르 보기'는 장르 필터 없는 검색으로 간다(d5 §5.1) */
 function GenrePopover({
   genres,
@@ -993,10 +806,7 @@ function GenrePopover({
 }) {
   const [open, setOpen] = useState(defaultOpen);
   const btnRef = useRef<HTMLButtonElement>(null);
-  const panelRef = useRef<HTMLDivElement>(null);
   const panelId = `${useId()}-genres`;
-  useOutsidePress([btnRef, panelRef], open, () => setOpen(false));
-  useFocusTrap(panelRef, open, () => setOpen(false));
   return (
     <div className="relative">
       <button
@@ -1013,46 +823,9 @@ function GenrePopover({
         전체 장르
       </button>
       {open && (
-        <div
-          ref={panelRef}
-          id={panelId}
-          role="dialog"
-          aria-label="전체 장르"
-          className="popover absolute left-0 top-[calc(100%+6px)] z-40 w-[520px]"
-          onClick={(e) => {
-            if ((e.target as HTMLElement).closest("a")) setOpen(false);
-          }}
-        >
-          <ul className="grid grid-cols-5 gap-1">
-            {genres.map((g) => (
-              <li key={g.href}>
-                {renderLinkOrAnchor(renderLink, {
-                  href: g.href,
-                  className: "pk-genre-link col items-center gap-1.5 rounded-(--r-md) py-2 text-center text-(--text)",
-                  children: (
-                    <>
-                      <span className="center" aria-hidden="true" style={{ width: 44, height: 44, borderRadius: "var(--r-lg)", background: "var(--surface-muted)", color: "var(--link)" }}>
-                        <i className={`ic ic-24 ic-genre-${g.icon}`} />
-                      </span>
-                      <span className="t-xs fw-m">{g.label}</span>
-                    </>
-                  ),
-                })}
-              </li>
-            ))}
-          </ul>
-          <div className="divider" style={{ margin: "8px 0" }} />
-          {renderLinkOrAnchor(renderLink, {
-            href: allHref,
-            className: "link-more",
-            children: (
-              <>
-                전체 장르 보기
-                <i className="ic ic-chevron-right" aria-hidden="true" />
-              </>
-            ),
-          })}
-        </div>
+        <Suspense fallback={null}>
+          <GenrePanel id={panelId} genres={genres} allHref={allHref} opener={btnRef} onClose={() => setOpen(false)} renderLink={renderLink} fallbackHref={allHref} />
+        </Suspense>
       )}
     </div>
   );

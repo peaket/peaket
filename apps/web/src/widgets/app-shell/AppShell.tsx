@@ -16,20 +16,24 @@ import {
   type WebNavKey,
   type WebSearchPopup,
   type WebShellFocusInfo,
+  type WebShellNotifications,
   type WebShellOverlay,
   type WebShellStaffInfo,
 } from '@peaket/ds/WebShell';
 import { shellUserOf, useFanSession, type MeSummary } from '@/entities/me';
-import { shopCartLineCount, syncShopCartOwner, useShopCart } from '@/entities/product/browser';
 // 셸 묶음에는 작은 로더만 든다(월렛 등록이 있을 때만 토스트 모듈을 늦게 불러온다, HOT-390)
 import { WalletUpdateLoader } from '@/features/wallet-device-key/ui/WalletUpdateLoader';
 import { GENRES, searchHref } from '@/shared/config/genres';
 import { LOCALE_HOMES } from '@/shared/i18n/locale-cookie';
 import { useLocale } from '@/shared/i18n/jsx/host';
 import { useThemeMode } from '@/shared/lib/theme';
+import { lazyPart } from '@/shared/lib/lazy-part';
 import { ToastProvider } from '@/shared/ui/toast';
-import { useHeaderNotifications } from './header-notifications';
+import { useShopCartCount } from './model/cart-count';
 import { useRecentSearches, useSuggestionSource } from './search-source';
+
+/** 머리 알림은 로그인한 뒤에만 쓴다. 받지 못하면 알림함으로 가는 링크가 남는다 */
+const HeaderNotificationsSource = lazyPart(() => import('./header-notifications').then((m) => m.HeaderNotificationsSource));
 
 const SHELL_GENRES = [
   ...GENRES.map((g) => ({ label: g.label, href: searchHref.genre(g.key), icon: g.icon })),
@@ -122,13 +126,9 @@ export function AppShell({
   const logout = useCallback((opts: { clearEntryKeys: boolean }) => sessionWiring().then((m) => m.logout(opts)), []);
   const signedIn = Boolean(live);
   // 비로그인 장바구니는 로그인한 계정 칸으로 합치고, 로그아웃하면 빈 비로그인 칸을 본다(홈·굿즈·장바구니가 같은 값을 쓴다)
-  const cartLines = useShopCart();
-  const cartCount = shopCartLineCount(cartLines);
   const cartOwner = session.status === 'member' ? session.me.name : session.status === 'guest' ? null : undefined;
-  useEffect(() => {
-    if (cartOwner !== undefined) syncShopCartOwner(cartOwner);
-  }, [cartOwner]);
-  const headerNotifications = useHeaderNotifications(signedIn);
+  const cartCount = useShopCartCount(cartOwner);
+  const [headerNotifications, setHeaderNotifications] = useState<WebShellNotifications | null>(null);
   useEffect(() => {
     // 붙기 전에 떠나도 받은 뒤 바로 멈춘다
     const started = sessionWiring().then(
@@ -145,6 +145,7 @@ export function AppShell({
           <UpcomingFromUrl onChange={setOnUpcoming} />
         </Suspense>
       ) : null}
+      {signedIn ? <HeaderNotificationsSource onChange={setHeaderNotifications} /> : null}
       <WebShell
         variant={variant}
         dark={dark}

@@ -13,10 +13,11 @@
 //   300ms [가정] 기다렸다 부르고 이전 요청은 취소한다. 기다리는 동안 뼈대를 보이고, 실패하면 창을 띄우지 않는다(Enter는 결과 화면으로, d5 §5.3).
 //   출처가 null을 주면(요청 최소 길이 미만) 창을 띄우지 않는다.
 // - 최근 검색어는 앱이 저장한다(onRecentChange로 알리고, recent가 바뀌면 따라간다). queryFromUrl이면 주소의 q를 입력에 채운다(검색 화면).
-import { useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
+import { type ComponentType, lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type KeyboardEvent, type ReactNode } from "react";
 import { cx } from "../../lib/cx";
-import { useOutsidePress } from "./focus-trap";
+import { useOutsidePress } from "./outside-press";
 import { searchPopupMode } from "./search-mode";
+import type { WebSearchPopupViewProps } from "./WebSearchPopup";
 
 export type WebSearchSuggestionKind = "production" | "artist" | "venue";
 
@@ -38,11 +39,12 @@ export interface WebSearchSuggestion {
 /** 자동완성 창 모양(보드 SCR-003 상태): 닫힘 · 최근 검색어 · 후보 · 후보 없음 · 불러오는 중 */
 export type WebSearchPopup = "closed" | "recent" | "suggest" | "none" | "loading";
 
+/** 자동완성 창의 그림. 초점이 오거나 글자를 쳐야 보이므로 첫 JS에 넣지 않는다(docs/frontend.md §5.8). 받지 못해도 Enter로 검색할 수 있다 */
+export const loadSearchPopup = () => import("./WebSearchPopup");
+const Popup = lazy<ComponentType<WebSearchPopupViewProps>>(() => loadSearchPopup().then((m) => ({ default: m.WebSearchPopupView }), () => ({ default: () => null })));
+
 /** 앱이 같은 화면 안에서 주소를 바꿨을 때 보내는 사건 이름(popstate가 없는 앱 이동). queryFromUrl이면 이 사건에도 주소의 q를 다시 읽는다 */
 export const SEARCH_QUERY_SYNC_EVENT = "peaket:search-query-sync";
-
-const kindText: Record<WebSearchSuggestionKind, string> = { production: "공연", artist: "아티스트", venue: "공연장" };
-const kindIcon: Record<WebSearchSuggestionKind, string> = { production: "ic-ticket", artist: "ic-user", venue: "ic-genre-venue" };
 
 export interface WebSearchBoxProps {
   /** 검색 화면 주소(폼 GET action). 검색어는 q */
@@ -83,44 +85,8 @@ export interface WebSearchBoxProps {
   limit?: number;
 }
 
-/**
- * 후보 이름에서 굵게 보일 부분을 그린다. highlights(여럿)는 겹치거나 이름 밖으로 나간 범위를 잘라 잇는다.
- * highlight가 없으면 검색어와 맞는 곳을, 그것도 없으면 이름 전체를 굵게 한다(맞는 곳이 없다는 뜻)
- */
-function Marked({ s, q }: { s: WebSearchSuggestion; q: string }) {
-  if (s.highlights) {
-    if (s.highlights.length === 0) return <strong>{s.label}</strong>;
-    const parts: ReactNode[] = [];
-    let at = 0;
-    [...s.highlights].sort((x, y) => x[0] - y[0]).forEach(([a0, b0], i) => {
-      const a = Math.max(a0, at);
-      const b = Math.min(b0, s.label.length);
-      if (b <= a) return;
-      if (a > at) parts.push(s.label.slice(at, a));
-      parts.push(<strong key={i}>{s.label.slice(a, b)}</strong>);
-      at = b;
-    });
-    if (at < s.label.length) parts.push(s.label.slice(at));
-    return <>{parts}</>;
-  }
-  let range: readonly [number, number] | null = null;
-  if (s.highlight !== undefined) range = s.highlight;
-  else if (q) {
-    const at = s.label.toLowerCase().indexOf(q.toLowerCase());
-    if (at >= 0) range = [at, at + q.length];
-  }
-  if (!range) return <strong>{s.label}</strong>;
-  const [a, b] = range;
-  return (
-    <>
-      {s.label.slice(0, a)}
-      <strong>{s.label.slice(a, b)}</strong>
-      {s.label.slice(b)}
-    </>
-  );
-}
-
-type Row = { kind: "recent"; text: string } | { kind: "suggestion"; s: WebSearchSuggestion } | { kind: "all" };
+/** 창 안 한 줄: 최근 검색어 · 후보 · '전체 결과 보기' */
+export type WebSearchRow = { kind: "recent"; text: string } | { kind: "suggestion"; s: WebSearchSuggestion } | { kind: "all" };
 
 export function WebSearchBox({
   action,
@@ -254,7 +220,7 @@ export function WebSearchBox({
     syncCount: live.length,
   });
   const shown = preview === "suggest" && popupSuggestions ? popupSuggestions : live;
-  const rows: Row[] =
+  const rows: WebSearchRow[] =
     mode === "recent"
       ? recent.map((text) => ({ kind: "recent" as const, text }))
       : mode === "suggest"
@@ -308,20 +274,6 @@ export function WebSearchBox({
       }
     }
   }
-
-  // 창 위치·모양: 데스크톱은 입력 아래(top 46), 휴대폰은 머리 바로 아래 꽉 찬 폭(위 모서리 없이 아래 선만), 태블릿은 좌우 16 띄운 둥근 창
-  const menu = bar
-    ? "menu absolute inset-x-0 top-14 z-20 gap-0.5 p-2 max-md:rounded-none max-md:border-x-0 max-md:border-t-0 md:inset-x-4 md:top-[52px]"
-    : "menu absolute inset-x-0 top-[46px] z-20 gap-0.5";
-  // 줄 높이: 휴대폰·태블릿은 누르기 쉬운 44·48, 데스크톱은 키트 기본(40)
-  const tall = bar ? "min-h-11" : "";
-  const allRow = bar ? "min-h-12 max-md:rounded-none md:rounded-[0_0_6px_6px]" : "rounded-[0_0_6px_6px]";
-  const kbdHint = (
-    <p className={cx("row t-xs muted", bar && "hidden md:flex")} style={{ gap: 6, padding: "8px 10px 4px", borderTop: "1px solid var(--border)" }}>
-      <span className="kbd">↑</span>
-      <span className="kbd">↓</span>로 고르고 <span className="kbd">Enter</span>로 검색합니다
-    </p>
-  );
 
   return (
     <form
@@ -396,135 +348,35 @@ export function WebSearchBox({
       {/* 닫힌 창: 보드처럼 빈 listbox만 숨겨 둔다(aria-controls가 가리킬 곳) */}
       {!expanded ? <ul id={listId} role="listbox" aria-label="자동완성" hidden /> : null}
 
-      {expanded && mode === "recent" ? (
-        <div className={cx(menu, bar && "pb-2.5")} onMouseDown={(e) => e.preventDefault()}>
-          <div className="row between" style={{ padding: "6px 10px 4px" }}>
-            <span className="eyebrow" id={recentHeadId}>
-              최근 검색어
-            </span>
-            <span className="t-xs muted">이 기기에만 저장됩니다</span>
-          </div>
-          <div className="grid grid-cols-[minmax(0,1fr)_auto] items-start">
-            <ul id={listId} role="listbox" aria-labelledby={recentHeadId} className="col">
-              {recent.map((text, i) => (
-                <li
-                  key={text}
-                  id={optionId(i)}
-                  role="option"
-                  aria-selected={active === i}
-                  className={cx("menu-item", tall, active === i && "is-active")}
-                  onClick={() => submit(text)}
-                >
-                  <i className="ic ic-history ic-16 muted" aria-hidden="true" />
-                  {text}
-                </li>
-              ))}
-            </ul>
-            <ul className="col" aria-label="최근 검색어 하나씩 지우기">
-              {recent.map((text) => (
-                <li key={text}>
-                  <button
-                    className="icon-btn"
-                    type="button"
-                    aria-label={`최근 검색어 ${text} 지우기`}
-                    style={bar ? undefined : { width: 40, height: 40 }}
-                    onClick={() => {
-                      setRecent((r) => r.filter((x) => x !== text));
-                      setActive(-1);
-                    }}
-                  >
-                    <i className="ic ic-close" aria-hidden="true" style={{ width: 16, height: 16 }} />
-                  </button>
-                </li>
-              ))}
-            </ul>
-          </div>
-          <div className="row" style={{ justifyContent: "flex-end", borderTop: "1px solid var(--border)", padding: bar ? "6px 6px 0" : "6px 6px 2px", marginTop: 4 }}>
-            <button
-              className={cx("btn btn-text btn-sm", tall)}
-              type="button"
-              onClick={() => {
-                setRecent(() => []);
-                setActive(-1);
-                inputRef.current?.focus();
-              }}
-            >
-              최근 검색어 전체 지우기
-            </button>
-          </div>
-        </div>
-      ) : null}
-
-      {expanded && mode === "loading" ? (
-        <div className={menu} onMouseDown={(e) => e.preventDefault()}>
-          <ul id={listId} role="listbox" aria-label="자동완성" aria-busy="true" />
-          <ul className="col" style={{ gap: 2 }} aria-hidden="true">
-            {[72, 56, 64].map((w, i) => (
-              <li key={w} className="menu-item" style={{ minHeight: 56, gap: 10 }}>
-                <span className="skel" style={{ width: 30, height: 40, flex: "none" }} />
-                <span className="col grow" style={{ gap: 6 }}>
-                  <span className="skel" style={{ height: 14, width: `${w}%` }} />
-                  <span className="skel" style={{ height: 12, width: `${[44, 30, 40][i]}%` }} />
-                </span>
-              </li>
-            ))}
-          </ul>
-        </div>
-      ) : null}
-
-      {expanded && (mode === "suggest" || mode === "none") ? (
-        <div className={menu} onMouseDown={(e) => e.preventDefault()}>
-          {mode === "none" ? (
-            <p className="row t-sm muted" style={{ gap: 8, padding: "12px 10px" }}>
-              <i className="ic ic-info ic-16" aria-hidden="true" />
-              맞는 공연·아티스트·공연장이 없습니다
-            </p>
-          ) : null}
-          <ul id={listId} role="listbox" aria-label="자동완성" className="col" style={{ gap: 2 }}>
-            {rows.map((row, i) =>
-              row.kind === "suggestion" ? (
-                <li
-                  key={row.s.id}
-                  id={optionId(i)}
-                  role="option"
-                  aria-selected={active === i}
-                  className={cx("menu-item", row.s.meta ? "min-h-14" : tall, active === i && "is-active")}
-                  style={{ gap: 10 }}
-                  onClick={() => choose(i)}
-                >
-                  <i className={cx("ic ic-16 muted", kindIcon[row.s.kind])} aria-hidden="true" />
-                  {row.s.thumbnail}
-                  <span className="col grow" style={{ gap: 2, minWidth: 0 }}>
-                    <span className="ellipsis">
-                      <Marked s={row.s} q={q} />
-                    </span>
-                    {row.s.meta ? <span className="t-xs muted num">{row.s.meta}</span> : null}
-                  </span>
-                  <span className="t-xs muted">{kindText[row.s.kind]}</span>
-                </li>
-              ) : row.kind === "all" ? (
-                <li
-                  key="all"
-                  id={optionId(i)}
-                  role="option"
-                  aria-selected={active === i}
-                  className={cx("menu-item", allRow, active === i && "is-active")}
-                  style={{ gap: 10, borderTop: "1px solid var(--border)", marginTop: mode === "suggest" ? 4 : 0 }}
-                  onClick={() => choose(i)}
-                >
-                  <i className="ic ic-search ic-16" aria-hidden="true" />
-                  <span className="grow fw-b">&apos;{q}&apos; 전체 결과 보기</span>
-                  <i className="ic ic-chevron-right ic-16" aria-hidden="true" />
-                </li>
-              ) : null,
-            )}
-          </ul>
-          {mode === "suggest" ? kbdHint : null}
-        </div>
+      {expanded ? (
+        <Suspense fallback={<ul id={listId} role="listbox" aria-label="자동완성" hidden />}>
+          <Popup
+            bar={bar}
+            mode={mode}
+            listId={listId}
+            recentHeadId={recentHeadId}
+            optionId={optionId}
+            rows={rows}
+            recent={recent}
+            active={active}
+            q={q}
+            onSubmit={submit}
+            onChoose={choose}
+            onRemoveRecent={(text) => {
+              setRecent((r) => r.filter((x) => x !== text));
+              setActive(-1);
+            }}
+            onClearRecent={() => {
+              setRecent(() => []);
+              setActive(-1);
+              inputRef.current?.focus();
+            }}
+          />
+        </Suspense>
       ) : null}
       {/* 늘 있는 알림 영역 하나(조건 덩어리 안에 두면 바뀔 때마다 새로 생겨 화면 낭독기가 읽지 않는다). 불러오는 중은 알리지 않는다 */}
       <p className="sr-only" role="status" aria-live="polite">
-        {expanded && mode === "suggest" ? `검색어 후보 ${shown.length}개` : expanded && mode === "none" ? "맞는 공연·아티스트·공연장이 없습니다" : ""}
+        {mode === "suggest" ? `검색어 후보 ${shown.length}개` : mode === "none" ? "맞는 공연·아티스트·공연장이 없습니다" : ""}
       </p>
     </form>
   );
