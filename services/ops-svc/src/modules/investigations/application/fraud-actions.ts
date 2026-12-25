@@ -46,6 +46,7 @@ import type {
   FraudRestrictionState,
   FraudTicketDirectory,
   IdempotentWrite,
+  InvestigationAccessLog,
   InvestigationStore,
   RestrictionExecutionSignals,
   RestrictionRowOfApproval,
@@ -137,6 +138,8 @@ export interface FraudActionsDeps {
   readonly abuse?: Pick<AbuseRestrictions, 'waitingExecutions' | 'settleExecution' | 'abuseRestrictionOf' | 'receiveAppeal'>;
   readonly now: () => number;
   readonly audit?: { append(r: CaseAuditRecord): Promise<void> };
+  /** 승인자의 사건 요약 열람과 자격 없는 승인·반려 시도의 접속기록(forensic-replay §6.4, internal-management-plan §4.2 OUT_OF_SCOPE) */
+  readonly access?: InvestigationAccessLog;
 }
 
 const DAY = 86_400_000;
@@ -344,6 +347,10 @@ export class FraudActions {
     return { view: this.caseView(saved, snapshot, schedule?.entryOpensAtMs), version: saved.version };
   }
 
+  async #denied(actor: FraudActionActor & { accountId: string }, r: FraudApprovalRecord, c: FraudCaseRecord, action: string): Promise<void> {
+    await this.d.access?.record({ accountId: actor.accountId, role: actor.role ?? 'viewer', action, caseId: c.caseId, eventId: c.eventId, detail: { approvalId: r.approvalId }, outcome: 'DENIED' });
+  }
+
   async getApprovalOrNull(approvalId: string): Promise<FraudApprovalRecord | null> {
     return this.d.approvals.get(approvalId);
   }
@@ -360,6 +367,7 @@ export class FraudActions {
     if (!c) throw bareProblem('not-found', 404, '사건을 찾을 수 없습니다');
     const viewedAt = await this.d.approvals.summaryViewedAt({ approvalId, adminAccountId: actor.accountId });
     const view = await this.#approvalView(r, c);
+    await this.d.access?.record({ accountId: actor.accountId, role: actor.role ?? 'viewer', action: 'APPROVAL_SUMMARY', caseId: c.caseId, eventId: c.eventId, rows: c.members.filter((m) => m.removedAtMs === null).length, detail: { approvalId }, outcome: 'ALLOWED' });
     return { ...view, canApprove: r.requestedBy !== actor.accountId && view.canApprove === true, summaryViewedAt: viewedAt === null ? null : iso(viewedAt) };
   }
 
@@ -407,7 +415,10 @@ export class FraudActions {
     }
     if (verified.accountId !== actor.accountId) throw bareProblem('reauth-required', 403, '재인증이 필요합니다');
     const eligible = await this.#eligible(actor.accountId, actor.role);
-    if (!eligible || actor.accountId === r.requestedBy) throw bareProblem('fraud-approver-ineligible', 403, '승인할 수 없는 사람입니다');
+    if (!eligible || actor.accountId === r.requestedBy) {
+      await this.#denied(actor, r, c, 'FRAUD_ACTION_APPROVE');
+      throw bareProblem('fraud-approver-ineligible', 403, '승인할 수 없는 사람입니다');
+    }
     const viewedAt = await this.d.approvals.summaryViewedAt({ approvalId, adminAccountId: actor.accountId });
     const designations = await this.#designations(actor.accountId);
     const recentlyRevoked = (await this.#recentRevocations(actor.accountId)).filter((x) => x.revokedAtMs > nowMs - 90 * DAY).map((x) => x.kind);
@@ -998,8 +1009,10 @@ export class FraudActions {
       throw bareProblem('approval-not-pending', 409, '승인 기한이 지났습니다');
     }
     if (r.status !== 'PENDING_APPROVAL' && r.status !== 'FAILED') throw bareProblem('approval-not-pending', 409, '승인 대기 중인 업무가 아닙니다');
-    if (actor.accountId === r.requestedBy) throw bareProblem('fraud-approver-ineligible', 403, '요청자는 반려할 수 없습니다');
-    if (!(await this.#eligible(actor.accountId, actor.role))) throw bareProblem('fraud-approver-ineligible', 403, '승인할 수 없는 사람입니다');
+    if (actor.accountId === r.requestedBy || !(await this.#eligible(actor.accountId, actor.role))) {
+      await this.#denied(actor, r, c, 'FRAUD_ACTION_REJECT');
+      throw bareProblem('fraud-approver-ineligible', 403, actor.accountId === r.requestedBy ? '요청자는 반려할 수 없습니다' : '승인할 수 없는 사람입니다');
+    }
     if (reason.trim() === '') throw bareProblem('approval-reason-required', 422, '반려 이유가 필요합니다');
     const priorDone = c.events.some((e) => e.kind === 'ACTION_EXECUTED');
     const next = this.#closedCase(c, priorDone ? 'ACTIONED' : 'INVESTIGATING', 'REJECTED', actor.accountId, nowMs);

@@ -9,7 +9,7 @@ import { createService, fakeClock } from '@peaket/platform';
 import { afterAll, beforeAll, beforeEach, describe, expect, test, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { AdminAccountProblem } from '../src/modules/admin-accounts/index.js';
-import { MemoryAuditChain } from '../src/modules/audit/index.js';
+import { MemoryAdminDataAccessStore, MemoryAuditChain } from '../src/modules/audit/index.js';
 import * as investigationsModule from '../src/modules/investigations/index.js';
 import {
   Investigations,
@@ -912,6 +912,27 @@ describe('F-04-13 FRAUD_ACTION 조치·승인', () => {
     expect(ok.statusCode, ok.payload).toBe(200);
     expect(cancelCalls.at(-1).targets.map((t: any) => t.ticketId)).toEqual([T(120)]);
     expect(locks.releases.some((r) => r.accountIds.includes(A(121)) && r.releaseReason === 'ACTION_CLOSED')).toBe(true);
+  });
+
+  test('C-T66 [ASVS v5.0.0-16.3.2] 승인자의 사건 요약 열람은 APPROVAL_SUMMARY로, 자기 요청을 승인·반려하려 한 시도는 FORBIDDEN으로 법정 접속기록에 남는다', async () => {
+    const spy = vi.spyOn(MemoryAdminDataAccessStore.prototype, 'record');
+    try {
+      const who = investigator();
+      const approver = commander();
+      const c = await seedCase({ status: 'APPEAL_PENDING', appealDueAtMs: NOW - HOUR, members: [memberOf(A(111), { appealResult: 'REJECTED', appealDueAtMs: NOW - HOUR })] });
+      const approvalId = String(json(await actionRequest(c.caseId, who, { fraudAction: 'RESTRICT', accountIds: [A(111)], reason: '봇' })).approvalId);
+      const rowsOf = (w: Record<string, string>) => spy.mock.calls.map(([r]) => r).filter((r) => r.adminAccountId === w['x-user-id']);
+      const mark = rowsOf(who).length;
+      expect((await getApproval(approvalId, approver)).statusCode).toBe(200);
+      expect(rowsOf(approver)).toEqual([expect.objectContaining({ action: 'VIEW_UNMASKED', targetKind: 'FRAUD_CASE', targetCount: 1, filter: { work: 'APPROVAL_SUMMARY', caseId: c.caseId, approvalId } })]);
+      expect((await approve(approvalId, who, { reason: '내가' })).statusCode).toBe(403);
+      expect((await reject(approvalId, who)).statusCode).toBe(403);
+      const tried = rowsOf(who).slice(mark).map((r) => [r.filter.work, r.filter.denied]);
+      // cs_lead·commander 아닌 역할은 공용 역할 가드가 먼저 막는다. 조사관은 요청자라 여기까지 온다
+      expect(tried).toEqual([['FRAUD_ACTION_APPROVE', 'FORBIDDEN'], ['FRAUD_ACTION_REJECT', 'FORBIDDEN']]);
+    } finally {
+      spy.mockRestore();
+    }
   });
 
   test('FX-T12 57 AZ-T15 ②③ [ASVS v5.0.0-16.5.3] FRAUD_ACTION 승인은 요청자·가명정보 취급자·지정 거둔 commander를 403으로 막는다', async () => {

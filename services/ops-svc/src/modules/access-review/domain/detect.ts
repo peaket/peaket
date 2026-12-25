@@ -3,6 +3,7 @@
 // - REPEAT_DOWNLOAD: 같은 관리 계정·회차·대상 종류·거른 조건의 DOWNLOAD가 24시간 안 3회 이상 [가정]
 // - OFF_HOURS: 근무 일정 밖의 조회·내려받기(일정이 없는 계정은 판단하지 않는다)
 // - OUTSIDE_IP: 관제 계정(promoter_id 없음)의 허용 IP 밖 접속지
+// - OUT_OF_SCOPE: 권한이 없어 막힌 시도(조사 화면·조치 승인). INV_CASE_VOLUME·INV_EXPORT_VOLUME: 조사 화면의 하루 조회·내보내기 양(계획 §4.2)
 // 근거에는 개인정보 원문(접속지 원문·사유·대상 팬 계정)을 넣지 않는다. 접속지는 가린 대역만 남긴다.
 import type { AdminDataAccessRow } from '../../audit/index.js';
 import { isWithinSchedule, kstClock, maskedNetwork, scheduleFor, type AllowedNetworks, type WorkSchedule } from './policy.js';
@@ -22,7 +23,12 @@ export const EVIDENCE_NETWORKS_MAX = 20;
 /** docs/data.md access_finding.rule(0047 CHECK와 같은 여덟) */
 export const ACCESS_FINDING_RULE_NAMES = ['REPEAT_DOWNLOAD', 'BULK_DOWNLOAD', 'OFF_HOURS', 'OUTSIDE_IP', 'OUT_OF_SCOPE', 'INV_CASE_VOLUME', 'INV_EXPORT_VOLUME', 'MANUAL_REVIEW'] as const;
 export type AccessFindingRuleName = (typeof ACCESS_FINDING_RULE_NAMES)[number];
-export type DetectedRule = 'BULK_DOWNLOAD' | 'REPEAT_DOWNLOAD' | 'OFF_HOURS' | 'OUTSIDE_IP';
+export type DetectedRule = 'BULK_DOWNLOAD' | 'REPEAT_DOWNLOAD' | 'OFF_HOURS' | 'OUTSIDE_IP' | 'OUT_OF_SCOPE' | 'INV_CASE_VOLUME' | 'INV_EXPORT_VOLUME';
+/** 조사 화면에서 하루(KST)에 연 사건·묶음이 이 수를 넘거나, 받은 계정 수 합이 아래 수를 넘으면 INV_CASE_VOLUME다([가정], 계획 §4.2) */
+export const INV_CASES_PER_DAY = 30;
+export const INV_ACCOUNTS_PER_DAY = 2_000;
+/** 증거 묶음을 하루(KST)에 이 수를 넘게 내보내면 INV_EXPORT_VOLUME다([가정], 계획 §4.2) */
+export const INV_EXPORTS_PER_DAY = 5;
 /** 설정이 있어야 도는 규칙 */
 export type PolicyRule = 'OFF_HOURS' | 'OUTSIDE_IP';
 
@@ -110,6 +116,38 @@ export function detectDownloadFindings(rows: readonly AdminDataAccessRow[], o: {
     }
   }
   return [...findingsOf('BULK_DOWNLOAD', bulk), ...findingsOf('REPEAT_DOWNLOAD', repeat)];
+}
+
+/** 사건·묶음을 여는 일(계획 §4.2 INV_CASE_VOLUME이 세는 넷) */
+const INV_OPEN_WORKS: ReadonlySet<unknown> = new Set(['FRAUD_CLUSTER_GET', 'FRAUD_CASE_GET', 'FRAUD_CASE_GRAPH', 'REPLAY_EXPORT']);
+const KST_OFFSET_MS = 9 * HOUR_MS;
+
+/**
+ * 조사 화면 접속기록(target_kind FRAUD_CASE)의 이상 건. 구간(windowFromMs 이후) 행만 본다.
+ * - OUT_OF_SCOPE: 권한이 없어 막힌 시도가 하나라도 있으면. 한도를 넘어 막힌 것(RATE_LIMITED)은 세지 않는다
+ * - 나머지 둘은 계정·KST 날짜마다 세고, 넘은 날의 행을 근거로 남긴다
+ */
+export function detectInvestigationFindings(rows: readonly AdminDataAccessRow[], o: { readonly windowFromMs: number }): readonly DetectedFinding[] {
+  const own = rows.filter((r) => r.targetKind === 'FRAUD_CASE' && r.occurredAtMs >= o.windowFromMs);
+  const allowed = own.filter((r) => r.filter.denied === undefined);
+  const overDays = (picked: readonly AdminDataAccessRow[], over: (day: readonly AdminDataAccessRow[]) => boolean): AdminDataAccessRow[] => {
+    const days = new Map<string, AdminDataAccessRow[]>();
+    for (const r of picked) {
+      const key = `${r.adminAccountId}\u0000${Math.floor((r.occurredAtMs + KST_OFFSET_MS) / (24 * HOUR_MS))}`;
+      days.set(key, [...(days.get(key) ?? []), r]);
+    }
+    return [...days.values()].filter(over).flat();
+  };
+  const opened = overDays(
+    allowed.filter((r) => INV_OPEN_WORKS.has(r.filter.work)),
+    (day) => new Set(day.map((r) => r.filter.caseId ?? r.filter.clusterId)).size > INV_CASES_PER_DAY || day.reduce((n, r) => n + r.targetCount, 0) > INV_ACCOUNTS_PER_DAY,
+  );
+  const exported = overDays(
+    // 같은 멱등 키로 다시 받은 것은 새 내보내기가 아니다
+    allowed.filter((r) => r.filter.work === 'EVIDENCE_EXPORT' && r.filter.replayed !== true),
+    (day) => day.length > INV_EXPORTS_PER_DAY,
+  );
+  return [...findingsOf('OUT_OF_SCOPE', own.filter((r) => r.filter.denied === 'FORBIDDEN')), ...findingsOf('INV_CASE_VOLUME', opened), ...findingsOf('INV_EXPORT_VOLUME', exported)];
 }
 
 export interface PolicyDetectionInput {

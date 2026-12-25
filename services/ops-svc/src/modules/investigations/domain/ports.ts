@@ -552,7 +552,12 @@ export interface InvestigationAccessLog {
     eventId?: string;
     caseId?: string;
     clusterId?: string;
+    /** 응답에 든 줄·점·파일 수(로그 줄) */
     rows?: number;
+    /** 응답에 든 계정 수. 줄 수와 다를 때만 준다(그래프·리플레이). 법정 접속기록의 대상 건수다 */
+    accounts?: number;
+    /** 사람이 적은 사유. 법정 접속기록에만 싣고 로그에는 쓰지 않는다 */
+    reason?: string;
     detail?: Record<string, unknown>;
     outcome: 'ALLOWED' | 'DENIED';
   }): Promise<void>;

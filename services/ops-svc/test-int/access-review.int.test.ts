@@ -80,10 +80,13 @@ describe('OPS-275 접속기록 하루 탐지(PostgreSQL)', () => {
     // 새벽 02:00 KST, 허용 대역 밖에서 가린 값 열람: OFF_HOURS와 OUTSIDE_IP
     await access.record(row({ action: 'VIEW_UNMASKED', targetKind: 'FAN_PROFILE', eventId: null, filter: {}, format: null, targetCount: 1, occurredAtMs: Date.parse('2026-12-02T17:00:00.000Z'), sourceIp: '198.51.100.23' }));
 
+    // 지정 없는 조사 화면 조회 시도(ops 0105의 FRAUD_CASE): OUT_OF_SCOPE
+    await access.record(row({ action: 'VIEW_UNMASKED', targetKind: 'FRAUD_CASE', eventId: null, filter: { work: 'FRAUD_CASE_GET', denied: 'FORBIDDEN' }, reason: null, format: null, targetCount: 0 }));
+
     const first = await job.runOnce(NOW);
-    expect(first).toMatchObject({ result: 'SUCCESS', findingsCreated: 3, rulesUnconfigured: [] });
+    expect(first).toMatchObject({ result: 'SUCCESS', findingsCreated: 4, rulesUnconfigured: [] });
     const findings = await records.findingsOfReview(first.reviewId!);
-    expect(findings.map((f) => f.rule).sort()).toEqual(['OFF_HOURS', 'OUTSIDE_IP', 'REPEAT_DOWNLOAD']);
+    expect(findings.map((f) => f.rule).sort()).toEqual(['OFF_HOURS', 'OUTSIDE_IP', 'OUT_OF_SCOPE', 'REPEAT_DOWNLOAD']);
     const repeat = findings.find((f) => f.rule === 'REPEAT_DOWNLOAD')!;
     const outside = findings.find((f) => f.rule === 'OUTSIDE_IP')!;
 
@@ -96,14 +99,14 @@ describe('OPS-275 접속기록 하루 탐지(PostgreSQL)', () => {
     // 다음 날: 네 번째 내려받기로 근거가 4건이 된다. 더 작은 값으로는 줄지 않는다
     await access.record(row({ occurredAtMs: NOW + HOUR }));
     const next = await job.runOnce(NOW + 20 * HOUR);
-    expect(next).toMatchObject({ findingsCreated: 0, findingsSkipped: 3 });
+    expect(next).toMatchObject({ findingsCreated: 0, findingsSkipped: 4 });
     expect(await store.evidenceOf(repeat.findingId)).toMatchObject({ accessCount: 4, targetCountTotal: 400, lastOccurredAtMs: NOW + HOUR });
     await store.upsertEvidence({ ...(await store.evidenceOf(repeat.findingId))!, accessCount: 2, accessIds: [(await store.evidenceOf(repeat.findingId))!.accessIds[0]!] });
     expect((await store.evidenceOf(repeat.findingId))!.accessCount).toBe(4);
 
     const { rows: runs } = await admin.query("select runner, result, reason, period, findings_created, rules_unconfigured from access_review_run order by finished_at");
     expect(runs).toEqual([
-      { runner: 'CRONJOB', result: 'SUCCESS', reason: null, period: '2026-12', findings_created: 3, rules_unconfigured: [] },
+      { runner: 'CRONJOB', result: 'SUCCESS', reason: null, period: '2026-12', findings_created: 4, rules_unconfigured: [] },
       { runner: 'CRONJOB', result: 'SUCCESS', reason: null, period: '2026-12', findings_created: 0, rules_unconfigured: [] },
     ]);
 
@@ -115,6 +118,12 @@ describe('OPS-275 접속기록 하루 탐지(PostgreSQL)', () => {
     expect(snap.findings.find((f) => f.rule === 'BULK_DOWNLOAD')).toEqual({ rule: 'BULK_DOWNLOAD', total: 0, open: 0 });
     // 말일(2026-12-31 23:59:59 KST)이 지나도 완료되지 않았으면 overdue
     expect((await store.snapshot(Date.parse('2027-01-01T00:00:00+09:00'))).overdue).toBe(true);
+  });
+
+  test('C-T63 ops 0105·0106 대상 종류는 FRAUD_CASE까지만 받고, 검사는 옛 줄까지 검증된 상태다', async () => {
+    await expect(access.record(row({ action: 'LIST', targetKind: 'SOMETHING' as never, reason: null, format: null }))).rejects.toThrow();
+    const { rows } = await admin.query("select convalidated from pg_constraint where conname = 'admin_data_access_target_kind_check'");
+    expect(rows).toEqual([{ convalidated: true }]);
   });
 
   test('OPS-275 ⑭ 0055 제약: 근거는 이상 건에 매이고 ID 100개·시간대 0~23을 넘지 못하며, ops_app은 두 표를 지우지 못한다', async () => {

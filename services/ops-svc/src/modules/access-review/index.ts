@@ -8,6 +8,7 @@ export {
   REPEAT_DOWNLOAD_COUNT,
   REPEAT_DOWNLOAD_WINDOW_MS,
   detectDownloadFindings,
+  detectInvestigationFindings,
   detectPolicyFindings,
   evidenceOf,
   pickReviewer,

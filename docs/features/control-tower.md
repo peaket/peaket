@@ -429,7 +429,7 @@ stateDiagram-v2
 
 **조회 기록과 대량 조회 점검**
 
-- 조사 화면의 조회·내려받기(후보 묶음, 사건, 연결 그래프, 리플레이 파일, 증거 묶음, 외부 게시물)와 승인자의 사건 요약 열람은 관리 계정 접속기록(`admin_data_access`, 2년)에 남고 대량 조회 점검(FR-064) 대상이다(ADR-0171 결정 7).
+- 조사 화면의 조회·내려받기(후보 묶음, 사건, 연결 그래프, 리플레이 파일, 증거 묶음, 외부 게시물)와 승인자의 사건 요약 열람은 관리 계정 접속기록(`admin_data_access`, 2년, 대상 종류 `FRAUD_CASE`)에 남고 대량 조회 점검(FR-064) 대상이다(ADR-0171 결정 7). 권한이 없어 막힌 시도도 남아 `OUT_OF_SCOPE`로 점검 목록에 오른다. 기록하지 못하면 자료를 주지 않고 503 `investigation-access-log-unavailable`이다(ADR-0578).
 - ops-svc의 정규 로그 줄에는 `invAccess`(조회 종류: `CLUSTER_LIST`·`CLUSTER`·`CASE_LIST`·`CASE`·`GRAPH`·`GRAPH_IP_REVEAL`·`REPLAY_EXPORT`·`EVIDENCE`·`EVIDENCE_EXPORT`·`EXTERNAL_POST`·`APPROVAL_SUMMARY`), `caseRef`(사건 ID), `rows`(돌려준 행 수)와 사람 가명 `accountRef`를 남긴다(docs/observability.md §7). 응답에 든 원문 IP·연락처 가명 같은 값은 로그 줄에 쓰지 않는다. 원문 IP는 법정 접속기록과 조사 저장소 두 곳에만 둔다(docs/observability.md).
 - 점검 규칙의 기준값(같은 사건 반복 조회, 한 번에 받은 행 수 등)은 내부 관리계획(docs/security/internal-management-plan.md §4.2)이 정한다.
 

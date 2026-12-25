@@ -251,6 +251,7 @@ export type ProblemType =
   | 'invalid-request'
   | 'invalid-seat'
   | 'invalid-time'
+  | 'investigation-access-log-unavailable'
   | 'investigation-link-unavailable'
   | 'investigation-source-expired'
   | 'investigator-required'
@@ -840,6 +841,7 @@ export const PROBLEM_TYPES = {
   'invalid-request': { status: 400, title: "요청이 올바르지 않습니다" },
   'invalid-seat': { status: 422, title: "고를 수 없는 좌석이 있습니다" },
   'invalid-time': { status: 400, title: "시각이 올바르지 않습니다" },
+  'investigation-access-log-unavailable': { status: 503, title: "접속기록을 남기지 못해 조사 자료를 주지 않습니다" },
   'investigation-link-unavailable': { status: 503, title: "조사 사건 연결을 쓸 수 없습니다" },
   'investigation-source-expired': { status: 410, title: "조사 원천 보존 기간이 끝났습니다" },
   'investigator-required': { status: 403, title: "부정 거래 조사관만 할 수 있습니다" },

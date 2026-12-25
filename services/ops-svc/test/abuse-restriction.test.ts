@@ -216,7 +216,8 @@ const harness = async () => {
     const approvalId = String(requested.approvalId);
     const cmd = as('commander');
     tokenAccount.set(cmd['x-session-id']!, cmd['x-user-id']!);
-    await actions.getApproval(approvalId, { accountId: cmd['x-user-id']!, role: 'commander' });
+    // 사건 요약 열람은 법정 접속기록에 접속지와 함께 남으므로 실제 경로로 연다(ADR-0578)
+    expect((await getApproval(approvalId, cmd)).status).toBe(200);
     const out = await actions.approve(approvalId, { accountId: cmd['x-user-id']!, sessionId: cmd['x-session-id']!, role: 'commander' }, 'approval-token', { reason: '근거' });
     expect(out.status).toBe('DONE');
     return queue.copies.get(accountId)!;

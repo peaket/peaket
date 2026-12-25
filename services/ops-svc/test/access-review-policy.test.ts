@@ -3,6 +3,7 @@
 import { randomUUID } from 'node:crypto';
 import { describe, expect, test } from 'vitest';
 import {
+  detectInvestigationFindings,
   detectPolicyFindings,
   isWithinSchedule,
   maskedNetwork,
@@ -120,6 +121,41 @@ describe('허용 IP 설정', () => {
     expect(maskedNetwork('198.51.100.77')).toBe('198.51.100.0/24');
     expect(maskedNetwork('::ffff:198.51.100.77')).toBe('198.51.100.0/24');
     expect(maskedNetwork('2001:db8:abcd:12::5')).toBe('2001:db8:abcd::/48');
+  });
+});
+
+describe('조사 화면 규칙(internal-management-plan §4.2)', () => {
+  const at = kst('2026-12-02T10:00:00');
+  const inv = (o: Partial<ReturnType<typeof row>> & { work: string; caseId?: string; denied?: string; replayed?: boolean }) => {
+    const { work, caseId, denied, replayed, ...rest } = o;
+    return row({ targetKind: 'FRAUD_CASE', action: 'VIEW_UNMASKED', targetCount: 1, occurredAtMs: at, filter: { work, ...(caseId ? { caseId } : {}), ...(denied ? { denied } : {}), ...(replayed ? { replayed } : {}) }, ...rest });
+  };
+  const rules = (rows: readonly ReturnType<typeof row>[]) => detectInvestigationFindings(rows, { windowFromMs: kst('2026-12-01T00:00:00') }).map((f) => f.rule);
+
+  test('FX-T16 C-T63 하루에 사건 30건까지는 정상이고 31건째부터 INV_CASE_VOLUME이다. 같은 사건을 여러 번 열어도 하나이고 날이 바뀌면 다시 센다', () => {
+    const cases = Array.from({ length: 31 }, () => randomUUID());
+    const open = (ids: readonly string[], o: { occurredAtMs?: number } = {}) => ids.flatMap((caseId) => [inv({ work: 'FRAUD_CASE_GET', caseId, ...o }), inv({ work: 'FRAUD_CASE_GRAPH', caseId, ...o })]);
+    expect(rules(open(cases.slice(0, 30)))).toEqual([]);
+    expect(rules(open(cases))).toEqual(['INV_CASE_VOLUME']);
+    // KST 자정을 넘긴 몫은 다음 날이다
+    expect(rules([...open(cases.slice(0, 16), { occurredAtMs: kst('2026-12-02T23:59:59') }), ...open(cases.slice(16), { occurredAtMs: kst('2026-12-03T00:00:00') })])).toEqual([]);
+  });
+
+  test('FX-T16 하루에 받은 계정 수 합이 2,000을 넘으면 INV_CASE_VOLUME이고, 목록·내보내기의 줄 수는 세지 않는다', () => {
+    const caseId = randomUUID();
+    expect(rules([inv({ work: 'FRAUD_CASE_GET', caseId, targetCount: 2_000 }), inv({ work: 'FRAUD_CASE_LIST', targetCount: 9_999 }), inv({ work: 'EVIDENCE_EXPORT', caseId, targetCount: 9_999 })])).toEqual([]);
+    expect(rules([inv({ work: 'FRAUD_CASE_GET', caseId, targetCount: 2_000 }), inv({ work: 'REPLAY_EXPORT', caseId, targetCount: 1 })])).toEqual(['INV_CASE_VOLUME']);
+  });
+
+  test('FX-T20 ⑨ 증거 묶음 내보내기는 하루 5건까지 정상이고 6건째부터 INV_EXPORT_VOLUME이다. 다시 받은 같은 내보내기는 세지 않는다', () => {
+    const exports = (n: number) => Array.from({ length: n }, () => inv({ work: 'EVIDENCE_EXPORT', action: 'DATA_EXPORT', caseId: randomUUID() }));
+    expect(rules([...exports(5), inv({ work: 'EVIDENCE_EXPORT', action: 'DATA_EXPORT', replayed: true })])).toEqual([]);
+    expect(rules(exports(6))).toEqual(['INV_EXPORT_VOLUME']);
+  });
+
+  test('C-T63 ① 권한이 없어 막힌 시도만 OUT_OF_SCOPE다. 한도로 막힌 것과 점검 구간 앞의 시도는 아니다', () => {
+    expect(rules([inv({ work: 'GRAPH_IP_REVEAL', denied: 'RATE_LIMITED' }), inv({ work: 'FRAUD_CASE_GET', denied: 'FORBIDDEN', occurredAtMs: kst('2026-11-30T10:00:00') })])).toEqual([]);
+    expect(rules([inv({ work: 'FRAUD_CASE_GET', denied: 'FORBIDDEN' })])).toEqual(['OUT_OF_SCOPE']);
   });
 });
 

@@ -94,6 +94,8 @@ export {
   UnavailableFraudForensicsRunner,
   UnavailableSnapshotVerifier,
 } from './adapters/logging-ports.js';
+export { LedgerInvestigationAccess } from './adapters/ledger-investigation-access.js';
+export { rememberRequestSource, requestSource } from './application/request-source.js';
 export { OpsFraudAlerts } from './adapters/ops-fraud-alerts.js';
 export { snapshotFromForensics, clustersFromForensics } from './domain/investigation.js';
 export {

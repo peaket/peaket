@@ -6,7 +6,8 @@ import type { FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import { ApprovalRouter } from '../application/approval-router.js';
 import type { OpsActor } from '../../payouts/index.js';
-import { bareProblem } from '../../investigations/index.js';
+import { clientIpOf } from '../../fan-lookup/index.js';
+import { bareProblem, rememberRequestSource } from '../../investigations/index.js';
 
 const ApprovalParams = z.object({ approvalId: z.string().min(1).max(64) });
 const RejectBody = z.object({ reason: z.string().min(1).max(2_000) }).strict();
@@ -74,7 +75,9 @@ export class ApprovalsController {
   @Header('Cache-Control', 'no-store')
   @Roles(['operator', 'commander', 'cs_agent', 'cs_lead'])
   @ContractRouteSchema({ params: ApprovalParams, responses: { 200: ApprovalView } })
-  async get(@ContractParams(ApprovalParams) params: z.output<typeof ApprovalParams>, @CurrentPrincipal() me: Principal) {
+  async get(@ContractParams(ApprovalParams) params: z.output<typeof ApprovalParams>, @CurrentPrincipal() me: Principal, @Req() request: FastifyRequest) {
+    // 부정 예매 승인 업무의 상세에는 사건 요약이 있어 접속기록을 남긴다
+    rememberRequestSource(clientIpOf(request));
     return this.router.get(params.approvalId, actorOf(me));
   }
 
@@ -99,6 +102,8 @@ export class ApprovalsController {
   @Roles(['commander', 'cs_lead'])
   @ContractRouteSchema({ params: ApprovalParams, responses: { 200: ApprovalView } })
   async approve(@ContractParams(ApprovalParams) params: z.output<typeof ApprovalParams>, @CurrentPrincipal() me: Principal, @Req() request: FastifyRequest, @Body() raw?: unknown) {
+    // 자격 없는 승인·반려 시도도 접속기록에 남는다
+    rememberRequestSource(clientIpOf(request));
     const token = request.headers['x-reauth-token'];
     const parsed = DecisionBody.safeParse(raw ?? {});
     if (!parsed.success) throw new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다' });
@@ -114,6 +119,7 @@ export class ApprovalsController {
   @Roles(['commander', 'cs_lead'])
   @ContractRouteSchema({ params: ApprovalParams, body: RejectBody, responses: { 200: ApprovalView } })
   async reject(@ContractParams(ApprovalParams) params: z.output<typeof ApprovalParams>, @ContractBody(RejectBody) body: z.output<typeof RejectBody>, @CurrentPrincipal() me: Principal, @Req() request: FastifyRequest) {
+    rememberRequestSource(clientIpOf(request));
     return this.router.reject(params.approvalId, actorOf(me), body.reason, ifMatchOf(request));
   }
 

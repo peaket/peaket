@@ -7,10 +7,11 @@
 import 'reflect-metadata';
 import { randomUUID } from 'node:crypto';
 import { createService, fakeClock } from '@peaket/platform';
-import { afterAll, beforeAll, describe, expect, test } from 'vitest';
+import { afterAll, afterEach, beforeAll, describe, expect, test, vi } from 'vitest';
 import { AppModule } from '../src/app.module.js';
 import { AdminAccountProblem } from '../src/modules/admin-accounts/index.js';
-import { MemoryAuditChain, type AuditRecord } from '../src/modules/audit/index.js';
+import { detectInvestigationFindings } from '../src/modules/access-review/index.js';
+import { MemoryAdminDataAccessStore, MemoryAuditChain, type AuditRecord } from '../src/modules/audit/index.js';
 import {
   FraudClusterRunService,
   FraudGraphUnavailableError,
@@ -1672,5 +1673,79 @@ describe('F-04-12 조사 HTTP', () => {
     const reveal = await send('POST', `/v1/ops/fraud-cases/${CASE_GRAPH_EMPTY}/ip-reveals`, who, { body: { nodeIds: ['n-ip'], reason: REVEAL_REASON } });
     expect(reveal.statusCode, reveal.payload).toBe(422);
     expectNoStore(reveal);
+  });
+});
+
+describe('조사 화면 열람의 법정 접속기록(admin_data_access FRAUD_CASE, ADR-0578)', () => {
+  /** AppModule이 만든 메모리 저장소에 쓰인 행. 진짜 record를 그대로 부르고 받은 행만 본다 */
+  const ledger = () => {
+    const spy = vi.spyOn(MemoryAdminDataAccessStore.prototype, 'record');
+    return { spy, rowsOf: (who: Record<string, string>) => spy.mock.calls.map(([r]) => r).filter((r) => r.adminAccountId === who['x-user-id']) };
+  };
+  afterEach(() => vi.restoreAllMocks());
+
+  test('C-T63 ① ③ [ASVS v5.0.0-16.3.2] 조회마다 한 일·대상 ID·계정 수·접속지가 한 행으로 남고, 계정 ID·IP 원문은 없으며, 사유는 IP 원문을 열 때만 있다', async () => {
+    const { rowsOf } = ledger();
+    const who = investigator();
+    const caller = { ...who, 'x-forwarded-for': '203.0.113.77' };
+    for (const url of [`/v1/ops/events/${EVENT}/fraud-overview`, `/v1/ops/fraud-clusters?eventId=${EVENT}`, `/v1/ops/fraud-clusters/${CL_MAIN}`, `/v1/ops/fraud-cases?eventId=${EVENT}`, `/v1/ops/fraud-cases/${CASE_SEEDED}`, `/v1/ops/fraud-cases/${CASE_SEEDED}/graph`]) {
+      const r = await send('GET', url, caller);
+      expect(r.statusCode, `${url} ${r.payload}`).toBe(200);
+    }
+    expect((await send('POST', `/v1/ops/fraud-cases/${CASE_SEEDED}/ip-reveals`, caller, { body: { nodeIds: ['n-ip'], reason: '수사기관 요청 확인' } })).statusCode).toBe(200);
+    const rows = rowsOf(who);
+    expect(rows.map((r) => [r.action, r.filter.work, r.reason])).toEqual([
+      ['LIST', 'FRAUD_OVERVIEW', null],
+      ['LIST', 'FRAUD_CLUSTER_LIST', null],
+      ['VIEW_UNMASKED', 'FRAUD_CLUSTER_GET', null],
+      ['LIST', 'FRAUD_CASE_LIST', null],
+      ['VIEW_UNMASKED', 'FRAUD_CASE_GET', null],
+      ['VIEW_UNMASKED', 'FRAUD_CASE_GRAPH', null],
+      ['VIEW_UNMASKED', 'GRAPH_IP_REVEAL', '수사기관 요청 확인'],
+    ]);
+    for (const r of rows) expect(r).toMatchObject({ targetKind: 'FRAUD_CASE', actorRole: 'cs_lead', promoterId: null, sourceIp: '203.0.113.77', sourceService: 'ops-svc', format: null });
+    const seeded = (await store.getCase(CASE_SEEDED))!;
+    // 그래프의 대상 건수는 점 수(3)가 아니라 계정 수다
+    expect(rows[5]).toMatchObject({ filter: { work: 'FRAUD_CASE_GRAPH', caseId: CASE_SEEDED }, eventId: EVENT, targetCount: seeded.members.filter((m) => m.removedAtMs === null).length });
+    const filters = JSON.stringify(rows.map((r) => r.filter));
+    for (const m of seeded.members) expect(filters).not.toContain(m.accountId);
+    expect(filters).not.toContain('203.0.113.45');
+  });
+
+  test('C-T63 ① ② [ASVS v5.0.0-16.3.2] 지정이 없거나 역할이 다른 사람의 시도는 FORBIDDEN으로 남고 그날 점검의 OUT_OF_SCOPE가 된다', async () => {
+    const { rowsOf } = ledger();
+    for (const role of ['commander', 'cs_lead', 'operator', 'cs_agent'] as const) {
+      const who = identity.ops(role);
+      admin.seed({ adminAccountId: who['x-user-id']!, role, designations: [] });
+      expect((await send('GET', `/v1/ops/fraud-cases/${CASE_SEEDED}/graph`, who)).statusCode).toBe(403);
+      const rows = rowsOf(who);
+      expect(rows, role).toHaveLength(1);
+      expect(rows[0]).toMatchObject({ targetKind: 'FRAUD_CASE', actorRole: role, targetCount: 0, reason: null, filter: { denied: 'FORBIDDEN', caseId: CASE_SEEDED } });
+      expect(detectInvestigationFindings(rows, { windowFromMs: 0 }).map((f) => [f.rule, f.subjectAccountId])).toEqual([['OUT_OF_SCOPE', who['x-user-id']]]);
+    }
+  });
+
+  test('C-T63 [ASVS v5.0.0-16.3.2] [ASVS v5.0.0-16.5.3] 접속기록을 남기지 못하면 조사 자료를 주지 않고 503이다', async () => {
+    const who = investigator();
+    const spy = vi.spyOn(MemoryAdminDataAccessStore.prototype, 'record').mockRejectedValue(new Error('db down'));
+    for (const r of [
+      await send('GET', `/v1/ops/fraud-cases/${CASE_SEEDED}`, who),
+      await send('GET', `/v1/ops/fraud-clusters?eventId=${EVENT}`, who),
+      await send('POST', `/v1/ops/fraud-cases/${CASE_SEEDED}/ip-reveals`, who, { body: { nodeIds: ['n-ip'], reason: '수사기관 요청 확인' } }),
+    ]) {
+      expect(r.statusCode, r.payload).toBe(503);
+      expect(typeOf(r)).toMatch(/investigation-access-log-unavailable$/);
+      expect(r.payload).not.toContain('203.0.113.45');
+      expect(r.payload).not.toContain(A(20));
+    }
+    expect(spy).toHaveBeenCalledTimes(3);
+  });
+
+  test('FX-T16 사건을 고치는 쓰기는 접속기록 행을 만들지 않는다(사건 기록과 감사 체인이 맡는다)', async () => {
+    const { rowsOf } = ledger();
+    const who = investigator();
+    const r = await send('PATCH', `/v1/ops/fraud-cases/${CASE_SEEDED}`, who, { body: { note: '메모' }, ifMatch: `"${(await store.getCase(CASE_SEEDED))!.version}"` });
+    expect(r.statusCode, r.payload).toBe(200);
+    expect(rowsOf(who)).toEqual([]);
   });
 });

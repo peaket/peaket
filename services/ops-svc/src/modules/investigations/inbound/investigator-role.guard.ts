@@ -4,8 +4,10 @@
 import { type CanActivate, type ExecutionContext, Injectable } from '@nestjs/common';
 import { currentPrincipal } from '@peaket/platform';
 import type { FastifyRequest } from 'fastify';
+import { clientIpOf } from '../../fan-lookup/index.js';
 import { bareProblem } from '../application/bare-problem.js';
 import { Investigations } from '../application/investigations.js';
+import { rememberRequestSource } from '../application/request-source.js';
 
 const UUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
 
@@ -16,8 +18,10 @@ export class InvestigatorRoleGuard implements CanActivate {
   async canActivate(context: ExecutionContext): Promise<boolean> {
     const me = currentPrincipal();
     if (!me) return false;
-    if (me.role === 'commander' || me.role === 'cs_lead') return true;
     const request = context.switchToHttp().getRequest<FastifyRequest>();
+    // 거절도 법정 접속기록에 남으므로 역할을 보기 전에 접속지를 묶는다
+    rememberRequestSource(clientIpOf(request));
+    if (me.role === 'commander' || me.role === 'cs_lead') return true;
     const params = (request.params ?? {}) as Record<string, unknown>;
     // 감사 기록의 대상 ID는 UUID만 받는다. 모양이 틀린 값은 싣지 않는다
     const idOf = (name: string): Record<string, string> => (typeof params[name] === 'string' && UUID.test(params[name]) ? { [name]: params[name] } : {});

@@ -213,10 +213,10 @@ export class Investigations {
     ids: { eventId?: string; caseId?: string; clusterId?: string },
     outcome: 'ALLOWED' | 'DENIED',
     rows?: number,
-    opts: { audit?: boolean } = {},
+    opts: { audit?: boolean; accounts?: number } = {},
   ): Promise<void> {
     const line = this.#accessLine(actor, action, ids, outcome, rows);
-    await this.d.access.record(line);
+    await this.d.access.record({ ...line, ...(opts.accounts !== undefined ? { accounts: opts.accounts } : {}) });
     if (this.d.audit && opts.audit !== false) {
       await this.d.audit.append({
         recordType: 'ADMIN_DATA_ACCESS',
@@ -249,7 +249,7 @@ export class Investigations {
     action: string,
     ids: { eventId?: string; caseId?: string; clusterId?: string },
     rows: number,
-    opts: { audit?: boolean } = {},
+    opts: { audit?: boolean; accounts?: number } = {},
   ): Promise<void> {
     await this.#record(actor, action, ids, 'ALLOWED', rows, opts);
   }
@@ -594,7 +594,7 @@ export class Investigations {
     if (replayFileIssue(file.bytes)) {
       throw problem('dependency-unavailable', 503, '조사 원천 파일이 올바르지 않습니다');
     }
-    await this.allow(actor, 'REPLAY_EXPORT', { caseId, eventId: c.eventId }, file.rowCount);
+    await this.allow(actor, 'REPLAY_EXPORT', { caseId, eventId: c.eventId }, file.rowCount, { accounts: activeMembers(c).length });
     return file;
   }
 
@@ -615,7 +615,7 @@ export class Investigations {
       if (error instanceof FraudGraphExpiredError) throw graphExpired();
       throw graphUnavailable();
     }
-    await this.allow(actor, 'FRAUD_CASE_GRAPH', { caseId }, g.nodes.length, { audit: false });
+    await this.allow(actor, 'FRAUD_CASE_GRAPH', { caseId, eventId: c.eventId }, g.nodes.length, { audit: false, accounts: scope.accountIds.length });
     return g;
   }
 
@@ -673,6 +673,7 @@ export class Investigations {
       action: 'GRAPH_IP_REVEAL',
       caseId,
       rows: items.length,
+      reason,
       detail: { nodeCount: items.length, reason },
       outcome: 'ALLOWED',
     });

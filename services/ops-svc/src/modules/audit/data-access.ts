@@ -15,7 +15,7 @@ import { appendAuditIn, type AuditChain, type AuditRecord } from './audit.js';
 export const ADMIN_DATA_ACCESS_RECORD_TYPE = 'ADMIN_DATA_ACCESS_RECORDED';
 
 export type AdminDataAccessAction = 'LIST' | 'DOWNLOAD' | 'VIEW_UNMASKED' | 'DATA_EXPORT';
-export type AdminDataAccessTargetKind = 'ATTENDEE_LIST' | 'SHIPPING_LIST' | 'FAN_PROFILE' | 'DATA_REQUEST';
+export type AdminDataAccessTargetKind = 'ATTENDEE_LIST' | 'SHIPPING_LIST' | 'FAN_PROFILE' | 'DATA_REQUEST' | 'FRAUD_CASE';
 
 export interface AdminDataAccessRow {
   readonly id: string;
@@ -26,7 +26,8 @@ export interface AdminDataAccessRow {
   readonly targetKind: AdminDataAccessTargetKind;
   readonly eventId: string | null;
   /**
-   * 명단 재현 조건(거른 조건), FAN_PROFILE이면 { targetAccountId, fields, orderId? }, 굿즈 배송지 보기면 { orderId }.
+   * 명단 재현 조건(거른 조건), FAN_PROFILE이면 { targetAccountId, fields, orderId? }, 굿즈 배송지 보기면 { orderId },
+   * FRAUD_CASE면 { work, 대상 ID들, denied? }.
    * 개인정보 원문은 넣지 않는다
    */
   readonly filter: Record<string, unknown>;

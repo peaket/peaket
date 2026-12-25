@@ -171,6 +171,7 @@ export class EvidenceBundles {
       caseId: bundle.caseId,
       eventId: bundle.eventId,
       rows: Math.max(1, bundle.files.length),
+      detail: { bundleId: bundle.bundleId },
       outcome: 'ALLOWED',
     });
     await this.#audit('EVIDENCE_VIEWED', { bundleId: bundle.bundleId, caseId: bundle.caseId }, this.d.now());
@@ -254,11 +255,21 @@ export class EvidenceBundles {
     return result;
   }
 
+  /** 내보내기의 접속기록. 파일을 만들어 남기기 전에 부른다: 기록하지 못하면 내보내지 않는다(ADR-0578) */
+  async #recordExport(actor: { accountId: string; role: string }, bundle: EvidenceBundleRecord, rows: number, body: { reason: string }, detail: Record<string, unknown>): Promise<void> {
+    await this.d.access.record({ accountId: actor.accountId, role: actor.role, action: 'EVIDENCE_EXPORT', eventId: bundle.eventId, caseId: bundle.caseId, rows, reason: body.reason, detail: { ...detail, bundleId: bundle.bundleId }, outcome: 'ALLOWED' });
+  }
+
   async export(actor: { accountId: string; role: string }, bundleId: string, idem: IdempotentWrite, body: { kind: EvidenceExportKind; dataRequestId?: string; reason: string }): Promise<Record<string, unknown>> {
     const found = await this.d.store.findByIdempotent(idem);
     if (found.kind === 'reused') throw bareProblem('idempotency-key-reused', 422, '같은 멱등 키를 다른 요청에 썼습니다');
     if (found.kind === 'in_progress') throw bareProblem('idempotency-request-in-progress', 409, '같은 요청을 처리 중입니다');
-    if (found.kind === 'replay') return found.result as Record<string, unknown>;
+    if (found.kind === 'replay') {
+      const again = found.result as Record<string, unknown>;
+      const b = await this.d.store.getBundle(bundleId);
+      if (b) await this.#recordExport(actor, b, Number(again.rows ?? 1), body, { replayed: true });
+      return again;
+    }
     if (!body || (body.kind !== 'AUTHORITY' && body.kind !== 'PROMOTER' && body.kind !== 'COMPLAINT')) throw bareProblem('invalid-body', 400, '내보내기 양식이 올바르지 않습니다');
     if (typeof body.reason !== 'string' || body.reason.trim() === '') throw bareProblem('invalid-body', 400, '사유가 필요합니다');
     const bundle = await this.d.store.getBundle(bundleId);
@@ -319,12 +330,12 @@ export class EvidenceBundles {
         actorId: actor.accountId,
         createdAtMs: nowMs,
       };
+      detail.dataRequestId = scope.dataRequestId;
+      if (built.rows > BULK_EXPORT_ROWS) detail.bulk = true;
+      await this.#recordExport(actor, bundle, built.rows, body, detail);
       await this.d.store.putExport(record, this.#custodyInput(actor.accountId, body.reason, nowMs, 'EXPORTED', 'AUTHORITY', undefined, scope.dataRequestId), { idem, result: this.#exportView(record) });
       await this.#ensureExportCustody(bundleId, this.#custodyInput(actor.accountId, body.reason, nowMs, 'EXPORTED', 'AUTHORITY', undefined, scope.dataRequestId));
       await this.#audit('EVIDENCE_EXPORTED', { bundleId, caseId: bundle.caseId, kind: 'AUTHORITY', rows: built.rows }, nowMs);
-      detail.dataRequestId = scope.dataRequestId;
-      if (built.rows > BULK_EXPORT_ROWS) detail.bulk = true;
-      await this.d.access.record({ accountId: actor.accountId, role: actor.role, action: 'EVIDENCE_EXPORT', eventId: bundle.eventId, caseId: bundle.caseId, rows: built.rows, detail, outcome: 'ALLOWED' });
       return this.#exportView(record);
     }
 
@@ -339,6 +350,8 @@ export class EvidenceBundles {
       const rows = closed.length;
       const exportId = randomUUID();
       const result = { kind: 'PROMOTER', exportId, rows, sha256: sha, csv };
+      if (rows > BULK_EXPORT_ROWS) detail.bulk = true;
+      await this.#recordExport(actor, bundle, rows, body, detail);
       await this.d.store.putExport(
         { exportId, bundleId, kind: 'PROMOTER', dataRequestId: null, documentId: null, sha256: sha, rows, reason: body.reason, actorId: actor.accountId, createdAtMs: nowMs },
         this.#custodyInput(actor.accountId, body.reason, nowMs, 'EXPORTED', 'PROMOTER'),
@@ -346,8 +359,6 @@ export class EvidenceBundles {
       );
       await this.#ensureExportCustody(bundleId, this.#custodyInput(actor.accountId, body.reason, nowMs, 'EXPORTED', 'PROMOTER'));
       await this.#audit('EVIDENCE_EXPORTED', { bundleId, caseId: bundle.caseId, kind: 'PROMOTER', rows }, nowMs);
-      if (rows > BULK_EXPORT_ROWS) detail.bulk = true;
-      await this.d.access.record({ accountId: actor.accountId, role: actor.role, action: 'EVIDENCE_EXPORT', eventId: bundle.eventId, caseId: bundle.caseId, rows, detail, outcome: 'ALLOWED' });
       return result;
     }
 
@@ -374,6 +385,7 @@ export class EvidenceBundles {
     const bytes = Buffer.from(canonicalJson(packet), 'utf8');
     const sha = sha256Hex(bytes);
     const exportId = randomUUID();
+    await this.#recordExport(actor, bundle, 1, body, detail);
     await this.d.store.putExport(
       { exportId, bundleId, kind: 'COMPLAINT', dataRequestId: null, documentId: null, sha256: sha, rows: 1, reason: body.reason, actorId: actor.accountId, createdAtMs: nowMs },
       this.#custodyInput(actor.accountId, body.reason, nowMs, 'EXPORTED', 'COMPLAINT'),
@@ -381,7 +393,6 @@ export class EvidenceBundles {
     );
     await this.#ensureExportCustody(bundleId, this.#custodyInput(actor.accountId, body.reason, nowMs, 'EXPORTED', 'COMPLAINT'));
     await this.#audit('EVIDENCE_EXPORTED', { bundleId, caseId: bundle.caseId, kind: 'COMPLAINT', rows: 1 }, nowMs);
-    await this.d.access.record({ accountId: actor.accountId, role: actor.role, action: 'EVIDENCE_EXPORT', eventId: bundle.eventId, caseId: bundle.caseId, rows: 1, detail, outcome: 'ALLOWED' });
     return packet;
   }
 
@@ -771,9 +782,9 @@ export class ExternalPosts {
       createdAtMs: nowMs,
     };
     const view = this.#postView(post);
+    await this.d.access.record({ accountId: actor.accountId, role: actor.role, action: 'EXTERNAL_POST', eventId: form.eventId, rows: 1, detail: { operation: 'REGISTER', postId }, outcome: 'ALLOWED' });
     const out = await this.d.store.putPost(post, { idem, result: view });
     if (out.replayed) return (out.result as Record<string, unknown>) ?? view;
-    await this.d.access.record({ accountId: actor.accountId, role: actor.role, action: 'EXTERNAL_POST', eventId: form.eventId, rows: 1, detail: { operation: 'REGISTER', postId }, outcome: 'ALLOWED' });
     if (matched.length > 0) await this.#postMatched(post, matched);
     return view;
   }

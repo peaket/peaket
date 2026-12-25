@@ -4,6 +4,7 @@
 // - 점검자는 identity의 살아 있는 ACCESS_REVIEWER 지정(활성 commander)에서 달마다 돌려 고른다(ADR-0405 결정 4).
 //   점검자 목록 어댑터가 없는 시험·local만 옛 환경 값 PEAKET_ACCESS_REVIEW_REVIEWER를 쓴다. 고를 사람이 없으면 아무 행도 만들지 않는다.
 // - admin_data_access에서 BULK_DOWNLOAD·REPEAT_DOWNLOAD와, 설정이 있으면 OFF_HOURS(근무 일정 밖)·OUTSIDE_IP(허용 IP 밖)를 찾는다.
+//   조사 화면 행(FRAUD_CASE)에서는 OUT_OF_SCOPE·INV_CASE_VOLUME·INV_EXPORT_VOLUME을 찾는다(ADR-0578).
 //   같은 점검·규칙·대상은 그달에 한 번만 만들고(0051 유일 색인), 근거(access_finding_evidence)는 날마다 누적 값으로 갱신한다.
 // - 실행마다 access_review_run(SUCCESS·FAILURE·SKIPPED)을 남긴다. 지표는 상시 ops-svc 파드가 이 기록을 읽어 낸다.
 // - 배포는 CronJob(deploy/jobs/access-review.yaml)이 일회 진입점 jobs/access-review-sweep.ts를 부른다.
@@ -13,6 +14,7 @@ import type { PlatformLogger } from '@peaket/platform';
 import {
   REPEAT_DOWNLOAD_WINDOW_MS,
   detectDownloadFindings,
+  detectInvestigationFindings,
   detectPolicyFindings,
   pickReviewer,
   unconfiguredRules,
@@ -140,6 +142,7 @@ export class AccessReviewSweepJob {
     const rows = await this.d.access.between(review.windowFromMs - REPEAT_DOWNLOAD_WINDOW_MS, Math.max(review.windowToMs, nowMs));
     const detected: DetectedFinding[] = [
       ...detectDownloadFindings(rows, { windowFromMs: review.windowFromMs }),
+      ...detectInvestigationFindings(rows, { windowFromMs: review.windowFromMs }),
       ...detectPolicyFindings(rows, { windowFromMs: review.windowFromMs, schedule: this.d.policy?.schedule ?? null, networks: this.d.policy?.networks ?? null }),
     ];
     const existing = await this.d.records.findingsOfReview(review.reviewId);

@@ -78,9 +78,11 @@ import {
   ExternalPosts,
   FraudActions,
   InvestigationsModule,
+  LedgerInvestigationAccess,
   MemoryBookingRestrictionApprovals,
   MemoryFraudApprovalStore,
   MemoryFraudRestrictions,
+  requestSource,
   RestrictionDispatch,
   type EvidenceBundlesDeps,
   type InvestigationsModuleDeps,
@@ -528,7 +530,20 @@ function fraudActionsOf(
     ...(abuse ? { abuse } : {}),
     now: typeof inv.now === 'function' ? inv.now : () => o.nowMs ?? Date.now(),
     ...(o.auditChain ? { audit: o.auditChain } : {}),
+    access: inv.access,
   });
+}
+
+/** 조사 화면 접속기록 포트를 법정 접속기록(admin_data_access)에도 남기는 것으로 감싼다. 조사·증거 묶음·승인 요약이 같은 포트를 쓴다(ADR-0578) */
+function withInvestigationLedger<T extends CommonWiring>(o: T, store: AdminDataAccessStore): T {
+  const inv = o.investigations;
+  if (!inv) return o;
+  const now = (): number => (typeof inv.now === 'function' ? inv.now() : (o.nowMs ?? Date.now()));
+  const ledger = (inner: InvestigationsModuleDeps['access']) => new LedgerInvestigationAccess(inner, store, requestSource, now);
+  const access = ledger(inv.access);
+  // 증거 묶음이 같은 포트를 받았으면 감싼 것도 하나로 쓴다
+  const evidence = inv.evidence ? { ...inv.evidence, access: inv.evidence.access === inv.access ? access : ledger(inv.evidence.access) } : undefined;
+  return { ...o, investigations: { ...inv, access, ...(evidence ? { evidence } : {}) } };
 }
 
 /** F-04-14 증거 서비스 한 벌. FraudActions와 InvestigationsModule이 같은 인스턴스를 쓴다. */
@@ -592,6 +607,7 @@ export class AppModule {
     if ('database' in o) {
       const chain = o.auditChain ?? new DrizzleAuditChain(o.database);
       const dataAccess = new DrizzleAdminDataAccessStore(o.database);
+      o = withInvestigationLedger(o, dataAccess);
       const checkpoints = new AuditCheckpointService(new DrizzleAuditCheckpointStore(o.database), chain, () => o.nowMs ?? Date.now());
       const store = new DrizzleCommandStore(o.database);
       const cancellations = new DrizzleEventCancellationStore(o.database);
@@ -722,6 +738,7 @@ export class AppModule {
     }
     const chain = o.auditChain ?? new MemoryAuditChain();
     const dataAccess = new MemoryAdminDataAccessStore(chain);
+    o = withInvestigationLedger(o, dataAccess);
     const checkpoints = new AuditCheckpointService(o.auditCheckpoints ?? new MemoryAuditCheckpointStore(), chain, () => o.nowMs ?? Date.now());
     const store = new MemoryCommandStore(chain);
     const cancellations = new MemoryEventCancellationStore(chain);
