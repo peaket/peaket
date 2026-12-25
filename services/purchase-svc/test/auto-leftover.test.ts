@@ -542,7 +542,8 @@ describe('자동 배정의 남은 자리 찾기 [S-T19]', () => {
     );
     // 고정한 seed가 모든 갈래(이어 찾기, 409, 남은 자리의 결과 유형 넷)를 지났는지 본다
     expect(Math.min(...Object.values(seen)), JSON.stringify(seen)).toBeGreaterThanOrEqual(10);
-  });
+    // 600경우를 다 본다. 느린 CI 러너에서 기본 5초를 넘었다(2026-12-25 실행 51801377891)
+  }, 30_000);
 });
 
 describe('좌석 비트맵 읽기 takenSeats [S-T19]', () => {
