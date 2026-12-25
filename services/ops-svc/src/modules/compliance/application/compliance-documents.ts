@@ -41,6 +41,8 @@ export interface ComplianceDocumentsDeps {
   readonly clock: Clock;
   /** 관리 계정 개인정보 열람 기록. 없으면(앱 조립 밖 시험) 제출 파일 내려받기도 기록 없이 준다 */
   readonly dataAccess?: AdminDataAccessStore;
+  /** 긴급 통신사실확인 요청이 열려 있는가(PEAKET_EMERGENCY_CDR, ADR-0549). 없으면 닫힘 */
+  readonly emergencyOpen?: boolean;
   /** 악성 코드가 발견된 원본의 SEV2(C-T56 ⑥). 없으면 경보를 열지 않는다 */
   readonly alerts?: ComplianceAlerts;
 }
@@ -54,6 +56,7 @@ export interface DownloadedDocument {
 
 const notFound = (): ProblemError => new ProblemError({ type: 'not-found', status: 404, title: '찾을 수 없습니다' });
 const invalidBody = (detail: string): ProblemError => new ProblemError({ type: 'invalid-body', status: 400, title: '요청 본문이 올바르지 않습니다', detail });
+const emergencyClosed = (): ProblemError => new ProblemError({ type: 'data-request-state-conflict', status: 409, title: '지금 자료 요청 상태에서는 할 수 없습니다', detail: '긴급 요청이 닫혀 있습니다(전기통신사업자 지위 확인 전)' });
 const notReady = (scanStatus: string): ProblemError =>
   new ProblemError({
     type: 'compliance-document-not-ready',
@@ -148,6 +151,11 @@ export class ComplianceDocuments {
     const doc = await this.d.records.findDocument(documentId);
     if (!doc) throw notFound();
     if (doc.scanStatus !== 'CLEAN') throw notReady(doc.scanStatus);
+    if (doc.kind === 'SUBMISSION_FILE' && doc.ownerKind === 'DATA_REQUEST' && this.d.emergencyOpen !== true) {
+      // 설정을 닫은 뒤에는 아직 내지 않은 긴급 요청의 제출 파일도 내려받지 못한다(ADR-0549)
+      const request = await this.d.records.findDataRequest(doc.ownerId);
+      if (request?.emergency && request.status !== 'SUBMITTED') throw emergencyClosed();
+    }
     let bytes: Uint8Array | undefined;
     try {
       bytes = await this.d.blobs.get(doc.objectKey);

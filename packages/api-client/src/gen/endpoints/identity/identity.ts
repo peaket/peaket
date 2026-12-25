@@ -4385,7 +4385,7 @@ export type deleteIdentityConsentResponseError = (deleteIdentityConsentResponse4
   headers: Headers;
 };
 
-export const getDeleteIdentityConsentUrl = (kind: 'MARKETING' | 'MARKETING_USE' | 'PRIVACY_PHONE',) => {
+export const getDeleteIdentityConsentUrl = (kind: 'MARKETING' | 'MARKETING_USE' | 'PRIVACY_PHONE' | 'CI_LINKAGE',) => {
 
 
 
@@ -4394,10 +4394,10 @@ export const getDeleteIdentityConsentUrl = (kind: 'MARKETING' | 'MARKETING_USE' 
 }
 
 /**
- * FR-017, POL-023, data.md consent('선택 동의를 철회하면 그 종류의 행을 지운다'), docs/design/d5 §1.6 18번. 없어도 204다(멱등). PRIVACY_PHONE을 철회하면 계정의 휴대폰 번호(account.phone)도 비운다 [가정](수집 근거가 사라진다). 그러면 양도 받는 사람 찾기와 공연 당일 문자 알림에서 그 번호를 쓰지 못한다. 저장된 예매자 정보는 이 동의와 따로다 [가정]. Cache-Control: no-store
- * @summary 선택 동의 철회(마케팅 알림, 휴대폰 번호 수집)
+ * FR-017, POL-023, data.md consent('선택 동의를 철회하면 그 종류의 행을 지운다'), docs/design/d5 §1.6 18번. 없어도 204다(멱등). PRIVACY_PHONE을 철회하면 계정의 휴대폰 번호(account.phone)도 비운다 [가정](수집 근거가 사라진다). 그러면 양도 받는 사람 찾기와 공연 당일 문자 알림에서 그 번호를 쓰지 못한다. 저장된 예매자 정보는 이 동의와 따로다 [가정]. CI_LINKAGE를 철회하면 동의 기록만 지우고 본인확인 기록은 남긴다(공연법에 따른 구매자 확인에도 쓴다, ADR-0550). Cache-Control: no-store
+ * @summary 선택 동의 철회(광고 수신, 홍보 이용, 휴대폰 번호 수집, 연계정보 이용)
  */
-export const deleteIdentityConsent = async (kind: 'MARKETING' | 'MARKETING_USE' | 'PRIVACY_PHONE', options?: Parameters<typeof orvalFetch>[1]): Promise<deleteIdentityConsentResponseSuccess> => {
+export const deleteIdentityConsent = async (kind: 'MARKETING' | 'MARKETING_USE' | 'PRIVACY_PHONE' | 'CI_LINKAGE', options?: Parameters<typeof orvalFetch>[1]): Promise<deleteIdentityConsentResponseSuccess> => {
 
   return orvalFetch<deleteIdentityConsentResponseSuccess>(getDeleteIdentityConsentUrl(kind),
   {
@@ -4444,10 +4444,10 @@ const {mutation: mutationOptions, request: requestOptions} = options ?
     export type DeleteIdentityConsentMutationResult = NonNullable<Awaited<ReturnType<typeof deleteIdentityConsent>>>
 
     export type DeleteIdentityConsentMutationError = ErrorType<UnauthorizedResponse | TooManyRequestsResponse>
-    export type DeleteIdentityConsentMutationVariables = {kind: 'MARKETING' | 'MARKETING_USE' | 'PRIVACY_PHONE'}
+    export type DeleteIdentityConsentMutationVariables = {kind: 'MARKETING' | 'MARKETING_USE' | 'PRIVACY_PHONE' | 'CI_LINKAGE'}
 
     /**
- * @summary 선택 동의 철회(마케팅 알림, 휴대폰 번호 수집)
+ * @summary 선택 동의 철회(광고 수신, 홍보 이용, 휴대폰 번호 수집, 연계정보 이용)
  */
 export const useDeleteIdentityConsent = <TError = ErrorType<UnauthorizedResponse | TooManyRequestsResponse>,
     TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof deleteIdentityConsent>>, TError,DeleteIdentityConsentMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}

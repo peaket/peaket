@@ -19,7 +19,7 @@ test("SCR-017 미리보기에 '본인확인 전' 상태가 있고, 그 상태만
   assert.equal(settingsView('본인확인 전').verified, false);
   for (const st of SCR017_STATES.filter((x) => x !== '본인확인 전')) assert.equal(settingsView(st).verified, true, st);
   // 휴대폰 본인확인 칸과 데스크톱 왼쪽 배지가 모두 보기 값의 본인확인 여부를 쓴다(목업 ME만 보지 않는다)
-  assert.match(VIEW, /<VerifySection verified=\{verified\} verifiedAt=\{profile\.verifiedAt\} loading=\{loading\} unknown=\{Boolean\(error\)\} \/>/);
+  assert.match(VIEW, /<VerifySection verified=\{verified\} verifiedAt=\{profile\.verifiedAt\} loading=\{loading\} unknown=\{Boolean\(error\)\} consents=\{consents\} \/>/);
   assert.match(VIEW, /<SideMenu profile=\{profile\} verified=\{verified\} \/>/);
 });
 

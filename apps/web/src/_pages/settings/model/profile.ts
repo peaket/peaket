@@ -129,7 +129,7 @@ export function avatarText(nickname: string): string {
 
 // ── ④ 선택 동의(광고성 정보 수신·개인정보의 홍보 이용·휴대폰 번호 수집, ADR-0550) ──
 
-export type OptionalConsentKind = 'MARKETING' | 'MARKETING_USE' | 'PRIVACY_PHONE';
+export type OptionalConsentKind = 'MARKETING' | 'MARKETING_USE' | 'PRIVACY_PHONE' | 'CI_LINKAGE';
 export type ConsentValues = Record<OptionalConsentKind, boolean>;
 
 export interface ConsentError {
@@ -147,7 +147,7 @@ export interface ConsentBoard {
 }
 
 export const EMPTY_CONSENTS: ConsentBoard = {
-  values: { MARKETING: false, MARKETING_USE: false, PRIVACY_PHONE: false },
+  values: { MARKETING: false, MARKETING_USE: false, PRIVACY_PHONE: false, CI_LINKAGE: false },
   saving: null,
   error: null,
 };
@@ -156,7 +156,7 @@ export const EMPTY_CONSENTS: ConsentBoard = {
 export function consentBoardFrom(consents: readonly IdentityConsentLike[] | undefined): ConsentBoard {
   const values = { ...EMPTY_CONSENTS.values };
   for (const c of consents ?? []) {
-    if (c.kind === 'MARKETING' || c.kind === 'MARKETING_USE' || c.kind === 'PRIVACY_PHONE') values[c.kind] = true;
+    if (c.kind === 'MARKETING' || c.kind === 'MARKETING_USE' || c.kind === 'PRIVACY_PHONE' || c.kind === 'CI_LINKAGE') values[c.kind] = true;
   }
   return { values, saving: null, error: null };
 }

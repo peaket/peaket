@@ -703,7 +703,7 @@ export function ConnectedPage() {
                         {checks.emergency === true ? (
                           <>
                             <label className="field"><span className="label">긴급 사유</span><select className="input" value={form.emergencyBasis ?? 'LIFE_THREAT'} onChange={(e) => setForm((f) => ({ ...f, emergencyBasis: e.target.value }))}><option value="LIFE_THREAT">생명·신체의 급박한 위험</option><option value="OTHER">그 밖의 긴급 사유(commander가 건마다 판단)</option></select></label>
-                            {[['letterChecked', '긴급 요청서 표지 사본을 받았다'], ['identityChecked', '요청한 사람의 신분 증표를 확인했다']].map(([k, l]) => <label key={k} className="check-row"><input className="ck" type="checkbox" checked={checks[k] === true} onChange={(e) => setChecks((c) => ({ ...c, [k]: e.target.checked }))} />{l}</label>)}
+                            {[['letterChecked', '긴급 요청서 표지 사본을 받았다'], ['identityChecked', '요청한 사람이 검사나 사법경찰관인지 신분 증표로 확인했다']].map(([k, l]) => <label key={k} className="check-row"><input className="ck" type="checkbox" checked={checks[k] === true} onChange={(e) => setChecks((c) => ({ ...c, [k]: e.target.checked }))} />{l}</label>)}
                           </>
                         ) : null}
                       </fieldset>

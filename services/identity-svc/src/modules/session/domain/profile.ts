@@ -8,9 +8,6 @@ export type OptionalConsentKind = (typeof OPTIONAL_CONSENT_KINDS)[number];
 
 export const isOptionalConsentKind = (v: string): v is OptionalConsentKind => (OPTIONAL_CONSENT_KINDS as readonly string[]).includes(v);
 
-/** 화면에서 바로 철회하는 종류. 연계정보 동의는 본인확인 기록이 함께 걸려 있어 고객 문의나 탈퇴로 철회한다(ADR-0550) */
-export const isWithdrawableConsentKind = (v: string): v is OptionalConsentKind => isOptionalConsentKind(v) && v !== 'CI_LINKAGE';
-
 /** 동의 행을 프로필에 싣는 차례(가입 화면의 차례와 같다) */
 export const CONSENT_KIND_ORDER: readonly ConsentKind[] = ['TERMS', 'PRIVACY_REQUIRED', 'PRIVACY_PHONE', 'MARKETING', 'MARKETING_USE', 'CI_LINKAGE'];
 

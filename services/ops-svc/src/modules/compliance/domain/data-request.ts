@@ -38,7 +38,7 @@ export interface DataRequestEmergencyInput {
   readonly basis: (typeof DATA_REQUEST_EMERGENCY_BASES)[number];
   /** 긴급 요청서 표지 사본을 받았다 */
   readonly letterChecked: boolean;
-  /** 요청한 사람의 신분 증표를 확인했다 */
+  /** 요청한 사람이 검사나 사법경찰관인지 신분 증표로 확인했다 */
   readonly identityChecked: boolean;
 }
 export interface DataRequestEmergency extends DataRequestEmergencyInput {
@@ -168,6 +168,8 @@ export function checklistFailures(
   if (o.emergency) {
     if (o.emergencyOpen !== true) failures.push('emergencyClosed');
     if (kind !== 'CDR' || checklist.courtWarrantAttached) failures.push('emergencyNotApplicable');
+    // 긴급 요청을 할 수 있는 자는 검사와 사법경찰관 같은 수사기관뿐이다(통신비밀보호법 §13①). 신고기관은 할 수 없다
+    if (requester !== 'POLICE') failures.push('emergencyRequesterNotInvestigator');
     if (!o.emergency.letterChecked) failures.push('emergencyLetterChecked');
     if (!o.emergency.identityChecked) failures.push('emergencyIdentityChecked');
   } else if (warrantRequired(kind, requester) && !checklist.courtWarrantAttached) failures.push('courtWarrantAttached');

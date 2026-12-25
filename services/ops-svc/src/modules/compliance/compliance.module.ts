@@ -188,7 +188,7 @@ export class ComplianceModule {
           clock: Clock,
           access: AdminDataAccessStore | null,
           alerts: ComplianceAlerts | null,
-        ) => new ComplianceDocuments({ records: r, notices: s, blobs: b, scanner: sc, audit: a, clock, ...(access ? { dataAccess: access } : {}), ...(alerts ? { alerts } : {}) }),
+        ) => new ComplianceDocuments({ records: r, notices: s, blobs: b, scanner: sc, audit: a, clock, emergencyOpen, ...(access ? { dataAccess: access } : {}), ...(alerts ? { alerts } : {}) }),
         inject: [COMPLIANCE_RECORDS, COMPLIANCE_STORE, COMPLIANCE_DOCUMENT_BLOBS, COMPLIANCE_DOCUMENT_SCANNER, COMPLIANCE_AUDIT, CLOCK, COMPLIANCE_DATA_ACCESS, COMPLIANCE_ALERTS],
       },
     ];

@@ -27,7 +27,7 @@ test('LCH-180 국-07 ① 처리방침 국외 이전 표의 오류 도구 줄은 
   assert.deepEqual(head, ['지점', '이전 항목', '나라(리전)', '받는 자', '목적', '보유 기간']);
   assert.deepEqual(row, [
     '국-07',
-    '오류 종류·스택 트레이스·화면 경로·브라우저/OS 판·릴리스(이용자를 알아보는 값과 추적 번호는 빼고 보냄)',
+    '오류 종류·스택 트레이스·화면 경로·브라우저/OS 판·릴리스(이용자 가명과 추적 번호는 빼고 보냄. 오류 글에 이름이나 주소가 섞이면 함께 갈 수 있음)',
     '미국(아이오와)',
     'Functional Software, Inc.(Sentry)',
     '오류 수집과 수정',
@@ -140,11 +140,11 @@ test('LCH-185 LG-04 운영정책에 후기 공개 항목 넷이 있다', () => {
 });
 
 // 기대값의 근거: 개인정보 보호법 제37조의2 제1항·제28조의8 제2항, 작성지침(2026.4.)의 '이와 유사한 기술', data-classification 국-08 행
-test('LCH-180 LG-05 처리방침은 브라우저 저장소 식별값·거부권·국-08의 나라 전부·Cloudflare의 두 역할·통계작성·표시광고 6개월을 적는다', () => {
+test('LCH-180 LG-05 처리방침은 브라우저 저장소 식별값·거부권·국-08의 나라 전부·Cloudflare의 두 역할·통계작성을 적는다', () => {
   const section = (id) => JSON.stringify(doc('privacy').sections.find((s) => s.id === id));
   const want = {
     'pp-1': ['같은 항 제4호(공정한 예매 계약의 체결·이행)'],
-    'pp-2': ['표시·광고 기록은 6개월'],
+    'pp-2': ['연계정보를 처리한 기록은 처리한 날부터 1년', '소명·이의 내용도 분쟁 처리 기록'],
     'pp-4': ['거부·설명·재검토'],
     'pp-5': ['거부할 수 있습니다', '제37조의2 제1항 단서'],
     'pp-6': ['peaket.device', 'peaket.admissionDevice.id'],
@@ -192,4 +192,23 @@ test('LCH-180·LCH-185 정책 문서 링크는 같은 출처 경로이고 정책
       if (policy) assert.ok(slugs.has(policy[1]), `${d.slug}: ${block.href}`);
     }
   }
+});
+
+// 기대값의 근거: docs/data.md §6(소명 본문·알림함·발송 기록·후기·신고·연계정보 처리 기록), ADR-0548 결정 1~3
+test('LCH-180 LG-07 처리방침 표는 소명 3년·후기·신고 1년·알림함 1년·탈퇴 뒤 연계정보 처리 기록 1년을 적고, 하지 않는 표시·광고 보관은 적지 않는다', () => {
+  const rows = doc('privacy').sections.find((x) => x.id === 'pp-1').blocks.find((b) => b.kind === 'table').rows;
+  const keep = (purpose) => rows.find((r) => r[0].startsWith(purpose))?.[2] ?? '';
+  assert.match(keep('본인확인'), /탈퇴해도 처리한 날부터 1년/);
+  assert.match(keep('부정 예매 조사'), /소명·이의 내용은 처리가 끝난 뒤 3년/);
+  assert.match(keep('예매 제한'), /3년/);
+  assert.match(keep('관람 후기'), /탈퇴할 때까지.*3년/);
+  assert.match(keep('후기 신고'), /처리가 끝난 뒤 1년/);
+  assert.match(keep('서비스 알림'), /알림함 1년.*90일/);
+  assert.doesNotMatch(text(doc('privacy')), /표시·광고 기록/);
+});
+
+test('LCH-185 LG-08 후기 기준은 통보 때 같은 글쓴이의 다른 후기도 자동으로 가리는 것과 되돌리는 길을 적는다', () => {
+  const s = JSON.stringify(doc('community').sections.find((x) => x.id === 'cp-5'));
+  for (const phrase of ['같은 글쓴이의 후기', '자동으로 함께 가립니다', '다시 보이게', '통보가 철회되면', '게시물 조치 이의']) assert.ok(s.includes(phrase), phrase);
+  assert.ok(!s.includes('때에만'));
 });

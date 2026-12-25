@@ -12,6 +12,8 @@ import { type PostgresContainer, startPostgres } from './postgres.js';
 
 const NOW = Date.parse('2026-11-22T00:00:00.000Z');
 const NOTICE = '2026-11-01';
+/** 처리방침의 시행일(개인정보 고지 둘) */
+const PRIVACY_NOTICE = '2026-12-25';
 let pg: PostgresContainer;
 let db: Database;
 let store: DrizzleSessionStore;
@@ -44,8 +46,8 @@ async function signedUp(): Promise<{ accountId: string; memberCode: string; nick
       memberCode,
       consents: [
         { kind: 'TERMS', noticeVersion: NOTICE, channels: null },
-        { kind: 'PRIVACY_REQUIRED', noticeVersion: NOTICE, channels: null },
-        { kind: 'PRIVACY_PHONE', noticeVersion: NOTICE, channels: null },
+        { kind: 'PRIVACY_REQUIRED', noticeVersion: PRIVACY_NOTICE, channels: null },
+        { kind: 'PRIVACY_PHONE', noticeVersion: PRIVACY_NOTICE, channels: null },
       ],
       now: NOW,
     });
@@ -66,8 +68,8 @@ describe('getIdentityProfile① 저장소(PostgreSQL)', () => {
       savedBookerName: '김민지',
       savedBookerPhone: '01099998888',
       consents: [
-        { kind: 'PRIVACY_PHONE', noticeVersion: NOTICE, channels: null, agreedAt: NOW },
-        { kind: 'PRIVACY_REQUIRED', noticeVersion: NOTICE, channels: null, agreedAt: NOW },
+        { kind: 'PRIVACY_PHONE', noticeVersion: PRIVACY_NOTICE, channels: null, agreedAt: NOW },
+        { kind: 'PRIVACY_REQUIRED', noticeVersion: PRIVACY_NOTICE, channels: null, agreedAt: NOW },
         { kind: 'TERMS', noticeVersion: NOTICE, channels: null, agreedAt: NOW },
       ],
     });

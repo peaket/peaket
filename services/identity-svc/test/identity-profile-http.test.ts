@@ -21,6 +21,8 @@ const PROFILE = '/v1/identity/profile';
 const CONSENTS = '/v1/identity/consents';
 /** 고지 문안의 판(docs/features/identity.md §8 가입 마무리: 약관·개인정보 처리방침 시행일) */
 const NOTICE = '2026-11-01';
+/** 처리방침의 시행일(개인정보 고지 둘) */
+const PRIVACY_NOTICE = '2026-12-25';
 /** 광고성 정보 수신 동의 문구를 바꾼 날(정보통신망법 §50①, 2026-12-24) */
 const MARKETING_NOTICE = '2026-12-24';
 let svc: Awaited<ReturnType<typeof createService>>;
@@ -81,8 +83,8 @@ describe('GET /v1/identity/profile(getIdentityProfile)', () => {
       savedBookerPhone: '01099998888',
       consents: [
         { kind: 'TERMS', noticeVersion: NOTICE, channels: null, agreedAt: iso(at) },
-        { kind: 'PRIVACY_REQUIRED', noticeVersion: NOTICE, channels: null, agreedAt: iso(at) },
-        { kind: 'PRIVACY_PHONE', noticeVersion: NOTICE, channels: null, agreedAt: iso(at) },
+        { kind: 'PRIVACY_REQUIRED', noticeVersion: PRIVACY_NOTICE, channels: null, agreedAt: iso(at) },
+        { kind: 'PRIVACY_PHONE', noticeVersion: PRIVACY_NOTICE, channels: null, agreedAt: iso(at) },
       ],
     });
     // 이메일·연락처 원문은 어느 칸에도 없다(가린 값만)
@@ -133,12 +135,12 @@ describe('PUT /v1/identity/consents/{kind}(putIdentityConsent)', () => {
     // 휴대폰 번호 수집 동의는 수신 채널이 없다. 두 동의가 한 계정에 쌓인다
     const phone = await putConsent(a, 'PRIVACY_PHONE');
     expect(phone.statusCode).toBe(200);
-    expect(JSON.parse(phone.body)).toEqual({ kind: 'PRIVACY_PHONE', noticeVersion: NOTICE, channels: null, agreedAt: iso(clock.now()) });
+    expect(JSON.parse(phone.body)).toEqual({ kind: 'PRIVACY_PHONE', noticeVersion: PRIVACY_NOTICE, channels: null, agreedAt: iso(clock.now()) });
     expect(store.consentsOf(a.accountId).map((c) => c.kind)).toEqual(['MARKETING', 'PRIVACY_PHONE']);
 
     const profile = await getProfile(a);
     expect(JSON.parse(profile.body).consents).toEqual([
-      { kind: 'PRIVACY_PHONE', noticeVersion: NOTICE, channels: null, agreedAt: iso(clock.now()) },
+      { kind: 'PRIVACY_PHONE', noticeVersion: PRIVACY_NOTICE, channels: null, agreedAt: iso(clock.now()) },
       marketing,
     ]);
     // 다른 계정에는 아무 동의도 생기지 않는다
@@ -221,7 +223,7 @@ describe('DELETE /v1/identity/consents/{kind}(deleteIdentityConsent)', () => {
       savedBookerPhone: '01099998888',
       consents: [
         { kind: 'TERMS', noticeVersion: NOTICE, channels: null },
-        { kind: 'PRIVACY_REQUIRED', noticeVersion: NOTICE, channels: null },
+        { kind: 'PRIVACY_REQUIRED', noticeVersion: PRIVACY_NOTICE, channels: null },
       ],
     });
   });
@@ -250,6 +252,16 @@ describe('DELETE /v1/identity/consents/{kind}(deleteIdentityConsent)', () => {
     expect((await deleteConsent(b, 'MARKETING')).statusCode).toBe(204);
     // 에이의 남은 동의는 비의 철회에 영향받지 않는다
     expect(store.consentsOf(a.accountId).map((c) => c.kind)).toEqual(['TERMS', 'PRIVACY_REQUIRED', 'MARKETING']);
+  });
+
+  // 개인정보 보호법 §38④: 동의한 곳보다 어렵지 않게 철회한다(ADR-0550)
+  test('SCR017_철회⑨_연계정보_이용_동의도_철회하고_그_종류만_지운다', async () => {
+    const s = await login();
+    expect((await putConsent(s, 'CI_LINKAGE')).statusCode).toBe(200);
+    expect((await putConsent(s, 'MARKETING')).statusCode).toBe(200);
+    expect((await deleteConsent(s, 'CI_LINKAGE')).statusCode).toBe(204);
+    expect(store.consentsOf(s.accountId).map((c) => c.kind)).toEqual(['MARKETING']);
+    expect((await deleteConsent(s, 'CI_LINKAGE')).statusCode).toBe(204);
   });
 
   test('SCR017_철회⑥_세션이_없거나_끝났으면_401이다 [ASVS v5.0.0-7.4.1]', async () => {

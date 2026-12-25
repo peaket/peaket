@@ -8,6 +8,8 @@ import { AdmissionDevicesPanel } from '@/features/admission-device/ui/AdmissionD
 import { cx } from '@/shared/lib/cx';
 import { avatarText, MISSING, savedBookerText, type ConsentBoard, type OptionalConsentKind, type ProfileView } from '../model/profile';
 import { LINKED_PROVIDERS, PROVIDER_INFO, RESTRICTION } from '../model/account';
+import { CiConsentRow } from './CiConsentRow';
+import { ConsentErrorLine } from './ConsentErrorLine';
 import { CopyCodeButton, SettingsDevices, WithdrawStartButton } from './SettingsFlows';
 
 /** 휴대폰은 맨 섹션, 태블릿부터 카드(키트 .card와 같은 테두리·모서리) */
@@ -104,7 +106,7 @@ export function AccountView({
         <div className="col md:grid md:grid-cols-2 md:gap-4 lg:gap-5">
           <ProfileSection profile={profile} providerLabel={providerLabel} live={live} consents={consents} loading={loading} />
           <Gap />
-          <VerifySection verified={verified} verifiedAt={profile.verifiedAt} loading={loading} unknown={Boolean(error)} />
+          <VerifySection verified={verified} verifiedAt={profile.verifiedAt} loading={loading} unknown={Boolean(error)} consents={consents} />
           <Gap />
           <DevicesSection providerLabel={providerLabel} />
           <Gap />
@@ -242,7 +244,7 @@ function ProfileSection({
   );
 }
 
-function VerifySection({ verified, verifiedAt, loading, unknown }: { verified: boolean; verifiedAt: string; loading: boolean; unknown: boolean }) {
+function VerifySection({ verified, verifiedAt, loading, unknown, consents }: { verified: boolean; verifiedAt: string; loading: boolean; unknown: boolean; consents: ConsentBinding | null }) {
   return (
     <section className={cx('col gap-3 md:col-span-2', PAD, CARD)} aria-labelledby="h-verify" aria-busy={loading || undefined}>
       <div className="section-title">
@@ -287,6 +289,7 @@ function VerifySection({ verified, verifiedAt, loading, unknown }: { verified: b
           </VerifyIdentityButton>
         </div>
       )}
+      {consents && !loading && !unknown ? <CiConsentRow binding={consents} /> : null}
     </section>
   );
 }
@@ -434,23 +437,6 @@ function ConsentSwitch({ id, kind, binding }: { id: string; kind: OptionalConsen
       aria-busy={saving || undefined}
       onChange={(e) => binding.onToggle(kind, e.target.checked)}
     />
-  );
-}
-
-/** 선택 동의 저장 실패 문구. 5xx면 문의 번호를 함께 보인다 */
-function ConsentErrorLine({ board, kind }: { board: ConsentBoard; kind: OptionalConsentKind }) {
-  const error = board.error?.kind === kind ? board.error : null;
-  if (!error) return null;
-  return (
-    <span className="t-xs tx-danger" role="alert">
-      {error.text}
-      {error.traceId ? (
-        <>
-          {' '}
-          문의 번호 <span className="mono">{error.traceId}</span>
-        </>
-      ) : null}
-    </span>
   );
 }
 

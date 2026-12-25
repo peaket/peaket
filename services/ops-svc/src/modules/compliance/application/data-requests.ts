@@ -288,6 +288,7 @@ export class DataRequests {
     let request = await this.d.records.findDataRequest(requestId);
     if (!request) throw notFound();
     request = await this.#expireIfDue(request);
+    this.#assertEmergencyOpen(request);
     if (request.status !== 'RECEIVED') throw stateConflict(`RECEIVED만 추출을 요청할 수 있습니다(지금 ${request.status})`);
 
     const periodFromMs = input.periodFrom ? Date.parse(input.periodFrom) : undefined;
@@ -334,7 +335,7 @@ export class DataRequests {
     if (!request) throw notFound();
     request = await this.#expireIfDue(request);
     if (request.status !== 'PENDING_APPROVAL' || !request.extraction) throw stateConflict(`승인 대기(PENDING_APPROVAL)만 승인할 수 있습니다(지금 ${request.status})`);
-    if (request.emergency && this.d.emergencyOpen !== true) throw stateConflict('긴급 요청이 닫혀 있습니다(전기통신사업자 지위 확인 전)');
+    this.#assertEmergencyOpen(request);
     if (request.extraction.requestedBy === actor.accountId) throw selfApproval();
 
     const now = this.d.clock.now();
@@ -389,6 +390,7 @@ export class DataRequests {
   async submit(requestId: string, input: DataRequestSubmissionInput, actor: ComplianceOperatorActor): Promise<unknown> {
     const request = await this.d.records.findDataRequest(requestId);
     if (!request) throw notFound();
+    this.#assertEmergencyOpen(request);
     if (request.status !== 'EXTRACTED') throw stateConflict(`EXTRACTED만 제출을 기록할 수 있습니다(지금 ${request.status})`);
     if (!request.submissionSha256) throw stateConflict('승인 뒤 만든 제출 파일이 없습니다');
     if (!/^[0-9a-f]{64}$/.test(input.fileSha256) || !Buffer.from(request.submissionSha256).equals(Buffer.from(hexBytes(input.fileSha256)))) throw submissionMismatch();
@@ -453,6 +455,8 @@ export class DataRequests {
     let picked = 0;
     let extracted = 0;
     for (const request of page.items) {
+      // 설정을 닫은 뒤에는 승인된 긴급 요청도 다시 뽑지 않는다(ADR-0549)
+      if (request.emergency && this.d.emergencyOpen !== true) continue;
       const claimed = await this.#claim(request);
       if (!claimed) continue;
       picked += 1;
@@ -470,6 +474,11 @@ export class DataRequests {
     if (request.status !== 'APPROVED' || now - request.updatedAtMs < DATA_REQUEST_EXTRACT_CLAIM_MS) return undefined;
     const claimed: DataRequestRecord = { ...request, version: request.version + 1, updatedAtMs: now };
     return (await this.d.records.saveDataRequest(claimed, request.version)) ? claimed : undefined;
+  }
+
+  /** 긴급 요청은 접수·추출·승인·제출의 단계마다 설정이 열려 있는지 다시 본다(ADR-0549). 폐기 요구는 닫은 뒤에도 적을 수 있다 */
+  #assertEmergencyOpen(request: DataRequestRecord): void {
+    if (request.emergency && this.d.emergencyOpen !== true) throw stateConflict('긴급 요청이 닫혀 있습니다(전기통신사업자 지위 확인 전)');
   }
 
   async #verifyReauth(actor: ComplianceOperatorActor, token: string | undefined): Promise<void> {

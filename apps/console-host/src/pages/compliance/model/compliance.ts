@@ -133,8 +133,9 @@ export function validateDataRequestDraft(d: DataRequestDraft): string | null {
   // 신고기관의 공연법 요청만 영장 없이 낸다. 통신이용자정보의 임의 제공은 전기통신사업자 지위를 확인하기 전에는 하지 않는다(POL-025)
   if (d.emergency) {
     if (d.kind !== 'CDR' || c.courtWarrantAttached) return '긴급 요청은 허가서가 아직 없는 통신사실확인자료에만 씁니다';
+    if (d.requester !== 'POLICE') return '긴급 요청은 검사나 사법경찰관 같은 수사기관만 할 수 있습니다';
     if (!d.emergency.letterChecked) return '긴급 요청서 표지 사본을 받았는지 확인해 주세요';
-    if (!d.emergency.identityChecked) return '요청한 사람의 신분 증표를 확인해 주세요';
+    if (!d.emergency.identityChecked) return '요청한 사람이 검사나 사법경찰관인지 신분 증표로 확인해 주세요';
   } else if (!(d.kind === 'REPORT' && d.requester === 'AGENCY') && !c.courtWarrantAttached) return '신고기관의 공연법 요청이 아니면 영장이나 법원 허가서가 첨부돼야 합니다';
   if (d.periodFrom && d.periodTo && Date.parse(d.periodFrom) > Date.parse(d.periodTo)) return '대상 기간의 시작이 끝보다 늦습니다';
   return null;

@@ -144,6 +144,7 @@ test('F-03-7 T8 FR-034-1 점검표 넷이 참이고, 신고기관의 공연법 �
   const emergency = { basis: 'LIFE_THREAT', letterChecked: true, identityChecked: true };
   assert.equal(validateDataRequestDraft({ ...ok, checklist: noWarrant, emergency }), null);
   assert.match(validateDataRequestDraft({ ...ok, checklist: noWarrant, emergency: { ...emergency, identityChecked: false } }), /신분 증표/);
+  assert.match(validateDataRequestDraft({ ...ok, requester: 'AGENCY', checklist: noWarrant, emergency }), /수사기관만/);
   assert.match(validateDataRequestDraft({ ...ok, checklist: noWarrant, emergency: { ...emergency, letterChecked: false } }), /표지 사본/);
   assert.match(validateDataRequestDraft({ ...ok, kind: 'SUBSCRIBER', checklist: noWarrant, emergency }), /통신사실확인자료에만/);
 });

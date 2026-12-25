@@ -82,7 +82,7 @@ test('SCR-017 ④ 선택 동의는 프로필의 동의 목록으로 켜짐을 �
     { kind: 'TERMS' },
     { kind: 'MARKETING', noticeVersion: '2026-11-01', agreedAt: '2026-11-02T00:00:00.000Z' },
   ]);
-  assert.deepEqual(board.values, { MARKETING: true, MARKETING_USE: false, PRIVACY_PHONE: false });
+  assert.deepEqual(board.values, { MARKETING: true, MARKETING_USE: false, PRIVACY_PHONE: false, CI_LINKAGE: false });
 
   const started = withConsentStart(EMPTY_CONSENTS, 'MARKETING', true);
   assert.equal(started.values.MARKETING, true);
@@ -92,7 +92,7 @@ test('SCR-017 ④ 선택 동의는 프로필의 동의 목록으로 켜짐을 �
   assert.equal(withConsentStart(started, 'MARKETING', false), started);
 
   const saved = withConsentSuccess(started, 'MARKETING');
-  assert.deepEqual(saved, { values: { MARKETING: true, MARKETING_USE: false, PRIVACY_PHONE: false }, saving: null, error: null });
+  assert.deepEqual(saved, { values: { MARKETING: true, MARKETING_USE: false, PRIVACY_PHONE: false, CI_LINKAGE: false }, saving: null, error: null });
 
   // 같은 판의 동의를 다시 보낸 200(멱등)과 끄기의 204는 모두 저장 성공이다. 같은 답이 두 번 와도 화면은 같다
   assert.equal(isConsentSaved(200), true);
@@ -111,6 +111,11 @@ test('SCR-017 ④ 선택 동의는 프로필의 동의 목록으로 켜짐을 �
   assert.match(VIEW, /id="sw-mkt" kind="MARKETING"/);
   assert.match(VIEW, /id="sw-mkt-use" kind="MARKETING_USE"/);
   assert.match(VIEW, /id="sw-phone-consent" kind="PRIVACY_PHONE"/);
+  // 연계정보 동의는 본인확인 절에서 철회한다(개인정보 보호법 제38조 제4항, ADR-0550). 켜는 곳은 본인확인 시작 화면이라 여기서는 끄기만 한다
+  const CI = readFileSync(new URL('../ui/CiConsentRow.tsx', import.meta.url), 'utf8');
+  assert.match(VIEW, /<CiConsentRow binding=\{consents\}/);
+  assert.match(CI, /id="sw-ci-consent"/);
+  assert.match(CI, /binding\.onToggle\('CI_LINKAGE', false\)/);
 });
 
 // ── ③ 실패 원복 ──
