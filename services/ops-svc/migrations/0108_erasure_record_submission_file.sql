@@ -1,5 +1,5 @@
 -- 파기 기록 함수(0090)의 허용 대상에 제출 파일(submission-file, 0107)을 더한다(ADR-0555, ADR-0579).
--- 함수는 통째로 바꿔야 하므로 0090의 본문을 그대로 두고 '허용 대상'에 한 줄만 더했다. 뒤에 이 함수를 또 바꾸는 이행은 이 줄을 빠뜨리면 안 된다(tools/ci/erasure-record-function.test.mjs가 본다).
+-- 함수는 통째로 바꿔야 하므로 0090의 본문을 그대로 두고, 허용 대상은 0091(사건·예매 제한)까지의 셋에 한 줄을 더했다. 뒤에 이 함수를 또 바꾸는 이행은 이 줄을 빠뜨리면 안 된다(tools/ci/erasure-record-function.test.mjs가 본다).
 CREATE OR REPLACE FUNCTION public.peaket_erasure_record(p_id uuid, p_record jsonb, p_headers jsonb)
 RETURNS void
 LANGUAGE plpgsql

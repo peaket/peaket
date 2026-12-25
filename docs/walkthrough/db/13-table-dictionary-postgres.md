@@ -918,7 +918,6 @@ ERD 그림은 업무 표를 그리고, 아래는 정본 글에서 정의한 표�
 | --- | --- | --- |
 | `idempotency_record` | 정본은 다섯 DB에 두기로 했지만 같은 이름의 표는 core·ops에만 있다 | ticket·purchase·payment는 작업의 표나 행에 키를 둔다. 어디인지는 docs/data.md §2 '서비스마다 둔 멱등 기록 표'에 있다 |
 | `merged_account` | 마이그레이션은 purchase에만 있다 | 다른 서비스는 대응표 없이 지금 소유 값만 고친다 |
-| `scan_event`·`scanner_change`의 파티션 | 정본은 회차 ID로 한 달씩 나누기로 했지만 지금은 나누지 않은 표다. 나눈 표는 `outbox`·`seat_hold`·`notification_delivery`다 | 조각째 지우는 방법은 아직 쓸 수 없다 |
 | `attendee_export_audit`, `payout_approval` | 쓰지 않지만 앞 판과 함께 돌 때를 위해 남긴 표다 | 새 설계를 설명할 때는 빼고 말한다. 지우는 것은 다음 출시다 |
 
 정본 그림에 있던 표 셋(`event_refund_pg_part`, `event_cancellation_approval`, `ticket_addon`)은 다른 칸이 이미 그 일을 해서 2026-12-25에 뺐다([ADR-0597](../../adr/0597-drop-unused-tables-from-canon.md)).

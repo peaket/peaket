@@ -262,8 +262,6 @@ const orderOf = (promoterId: string, over: Partial<MerchOrderRecord> = {}): Merc
   orderId: randomUUID(),
   promoterId,
   eventId: null,
-  buyerName: null,
-  buyerPhone: null,
   status: 'PAID',
   pg: 'TOSS',
   pgStore: 'STANDARD',
