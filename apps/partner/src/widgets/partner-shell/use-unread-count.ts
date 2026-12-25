@@ -3,6 +3,7 @@
 // 자동 조회는 사람 입력이 아니다. 401은 partnerApi의 세션 규칙이 다룬다(ADR-0505).
 import { useCallback, useEffect, useRef, useState } from 'react';
 import type { PartnerNotificationUnreadCount } from '@peaket/api-client/model';
+import { afterContent } from '@/shared/lib/after-content';
 
 const POLL_MS = 60_000;
 
@@ -54,6 +55,7 @@ export function useUnreadCount(enabled: boolean): UnreadCount {
 
 // API 실행부는 늦게 가져온다(첫 화면 JS 예산, docs/frontend.md §5.8)
 async function readUnreadCount(signal: AbortSignal): Promise<PartnerNotificationUnreadCount> {
+  await afterContent();
   const { partnerApi, OPERATIONS } = await import('@/shared/api');
   return partnerApi().request<PartnerNotificationUnreadCount>(OPERATIONS.getPartnerNotificationUnreadCount, { signal });
 }

@@ -37,6 +37,8 @@ export default async function PartnerHomePage({ searchParams }: RouteProps) {
             조건이 붙은 주소는 목록 주소가 달라 미리 받지 않는다(할 일은 조건이 없다) */}
         {qs === '' ? <link rel="preload" as="fetch" href={`${PARTNER_API_ORIGIN}/v1/partner/productions`} crossOrigin="use-credentials" /> : null}
         <link rel="preload" as="fetch" href={`${PARTNER_API_ORIGIN}/v1/partner/todo-summary`} crossOrigin="use-credentials" />
+        {/* 셸이 읽는 내 세션(역할). 화면 JS가 붙은 뒤에야 나가면 목록이 그려지는 때까지 밀린다(LCP 2.8초 → 3.3초, 2026-12-25) */}
+        <link rel="preload" as="fetch" href={`${PARTNER_API_ORIGIN}/v1/partner/auth/sessions/me`} crossOrigin="use-credentials" />
         <Suspense fallback={<p role="status">공연 목록을 불러오고 있습니다</p>}>
           <LivePartnerHome qs={qs} />
         </Suspense>

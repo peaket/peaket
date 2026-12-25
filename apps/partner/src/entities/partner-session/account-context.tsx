@@ -3,7 +3,9 @@
 // 역할은 화면을 고르는 데만 쓴다. 권한은 서버가 요청마다 확인한다.
 import { createContext, useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react';
 import type { PartnerSessionSelf } from '@peaket/api-client/model';
+import { OPERATIONS, partnerApi } from '@/shared/api';
 import type { PartnerSellerProfile } from '@/shared/api/partner-live';
+import { afterContent } from '@/shared/lib/after-content';
 import { accountViewOf, type AccountView, type Read, type SessionRead } from './model';
 
 export interface PartnerAccount {
@@ -28,14 +30,14 @@ const PartnerAccountContext = createContext<PartnerAccount>({
 
 export const usePartnerAccount = (): PartnerAccount => useContext(PartnerAccountContext);
 
-// API 실행부는 늦게 가져온다(첫 화면 JS 예산, docs/frontend.md §5.8)
+// 역할은 화면을 막고 여는 값이라 붙자마자 읽는다. 어느 콘솔 화면이든 곧바로 쓰므로 실행부를 늦게 가져오지 않는다. 늦게 가져오면 조각을 하나 더
+// 받은 뒤에야 요청이 나가 본문까지 밀렸다(판매 현황 LCP, 2026-12-25, docs/frontend.md §5.8). 회사 이름은 표시뿐이라 본문 뒤에 읽는다
 async function readSession(signal: AbortSignal): Promise<PartnerSessionSelf> {
-  const { partnerApi, OPERATIONS } = await import('@/shared/api');
   return partnerApi().request<PartnerSessionSelf>(OPERATIONS.getMyPartnerAuthSession, { signal });
 }
 
 async function readCompanyName(signal: AbortSignal): Promise<string> {
-  const { partnerApi, OPERATIONS } = await import('@/shared/api');
+  await afterContent();
   const profile = await partnerApi().request<PartnerSellerProfile>(OPERATIONS.getPartnerSellerProfile, { signal });
   return profile.seller.legalName;
 }
