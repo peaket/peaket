@@ -78,6 +78,9 @@ const separate = (o: { table: string; to: string; columns: string; keep: string;
 export const SEPARATED_INQUIRY_TITLE = '분리 보관한 문의';
 const SEPARATED_INQUIRY_BODY = '분리 보관한 문의 내용입니다';
 
+const NO_CASE_OF_CLUSTER = 'not exists (select 1 from fraud_case c where c.cluster_id = k.id)';
+const EVENTS_WITH_CASE = 'select c.event_id from fraud_case c where c.event_id = any($1::uuid[])';
+
 const SESSIONS_OF = '(select id from session where account_id = any($1::uuid[]))';
 
 /** 서비스마다 다시 지울 수 있는 대상. 단계는 적힌 차례로 한 트랜잭션에서 돈다 */
@@ -212,6 +215,7 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
       steps: [del('fraud_appeal_notice', "(account_id::text || ':' || case_id::text) = any($1::text[])")],
     },
     'content-report': { refKind: 'ROW', steps: [byId('content_report')] },
+    'takedown-action': { refKind: 'ROW', steps: [byId('takedown_action')] },
     'notification-delivery': {
       refKind: 'PARTITION',
       steps: [{ table: 'notification_delivery', method: 'DROP_PARTITION', apply: '', pending: 'select count(*)::int as n from unnest($1::text[]) as p(name) where to_regclass(p.name) is not null' }],
@@ -228,6 +232,30 @@ export const ERASURE_TARGETS: Readonly<Record<string, Readonly<Record<string, Er
   'ops-svc': {
     // 기관 제공 대장의 보존 끝 파기(ops 0086)와 같다. 보류한 줄은 지우지 않아 기록에도 없다
     'provision-ledger': { refKind: 'ROW', steps: [byId('provision_ledger')] },
+    // 사건 이력은 지울 수 없게 막혀 있어 좁은 함수(ops 0091)만 부른다. 함수가 3년·증거 보전을 다시 보고, 이력·그래프 점·묶음 계정까지 함께 지운다
+    'fraud-case': {
+      refKind: 'ROW',
+      steps: [{ table: 'fraud_case', method: 'DELETE', apply: 'select public.peaket_fraud_case_purge((select array_agg(x) from unnest($1::uuid[]) as x))', pending: 'select count(*)::int as n from fraud_case where id = any($1::uuid[])' }],
+    },
+    // ID는 회차다. 사건에 이어지지 않은 후보 묶음과, 사건이 없는 회차의 계산·고정 기록
+    'fraud-event-record': {
+      refKind: 'ROW',
+      steps: [
+        del('fraud_cluster_member', `cluster_id in (select k.id from fraud_cluster k where k.event_id = any($1::uuid[]) and ${NO_CASE_OF_CLUSTER})`),
+        del('fraud_cluster', `id in (select k.id from fraud_cluster k where k.event_id = any($1::uuid[]) and ${NO_CASE_OF_CLUSTER})`),
+        del('fraud_cluster_run', `event_id = any($1::uuid[]) and event_id not in (${EVENTS_WITH_CASE})`),
+        del('fraud_snapshot', `event_id = any($1::uuid[]) and event_id not in (${EVENTS_WITH_CASE})`),
+      ],
+    },
+    // 남은 제한이 없는 계정은 보낼 사본도 지운다
+    'booking-restriction': {
+      refKind: 'ROW',
+      steps: [
+        del('booking_restriction_dispatch', `account_id in (select r.account_id from booking_restriction r where r.id = any($1::uuid[])
+          and not exists (select 1 from booking_restriction o where o.account_id = r.account_id and o.id <> all($1::uuid[])))`),
+        byId('booking_restriction'),
+      ],
+    },
   },
 };
 

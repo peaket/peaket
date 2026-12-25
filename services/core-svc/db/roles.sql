@@ -22,6 +22,8 @@ REVOKE USAGE ON SEQUENCE "outbox_seq" FROM "core_maintenance";
 REVOKE ALL ON FUNCTION public.peaket_erasure_record(uuid, jsonb, jsonb) FROM PUBLIC;
 GRANT EXECUTE ON FUNCTION public.peaket_erasure_record(uuid, jsonb, jsonb) TO "core_maintenance";
 GRANT SELECT ("id") ON "content_report" TO "core_maintenance";
+-- 가린 조치 기록을 끝난 지 3년 뒤 지운다(0115, docs/data.md §2 '후기 파기'). 본문 지문은 읽지 못한다.
+GRANT SELECT ("id", "review_id", "hidden_at"), DELETE ON "takedown_action" TO "core_maintenance";
 
 -- 공연·회차·후기·검색 문서는 정비 역할이 통계만 모으고 지우지 않는다. 후기는 파기도 칸 고치기로 하고 행을 지우지 않는다(0022·0026, I-T83 ⑦⑧).
 GRANT MAINTAIN ON "production" TO "core_maintenance";

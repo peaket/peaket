@@ -7,6 +7,7 @@ import { afterAll, beforeAll, beforeEach, describe, expect, test } from 'vitest'
 import { anyRef, erasureFunctionAttempts, erasureFunctionRow, EXPECTED_ERASURE_ATTEMPTS } from '../../../packages/platform/test-int/erasure-function.js';
 import { seedRow } from '../../../packages/platform/test-int/seed-row.js';
 import { migrateCore } from '../scripts/migrate.mjs';
+import { DrizzleReviewStore } from '../src/modules/review/adapters/db/drizzle-review-store.js';
 import { DrizzleInquiryRetentionStore } from '../src/modules/support/index.js';
 import { purgeFraudAppealNotices, WithdrawalRetention, withdrawalRetentionTasks } from '../src/withdrawal-retention.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
@@ -282,6 +283,43 @@ describe('V-T32 ⑯ 알림함 1년', () => {
     expect((await admin.pool.query('select first_viewed_at from fraud_appeal_notice where account_id = $1', [gone])).rows).toEqual([{ first_viewed_at: viewedAt }]);
     expect((await admin.pool.query('select 1 from notification_delivery where account_id = $1', [gone])).rowCount).toBe(1);
     expect(await bodies()).toEqual([waiting]);
+  });
+});
+
+describe('V-T32 ㉒ 가린 조치 기록 3년', () => {
+  const actions = () => ids('select id::text as id from takedown_action');
+  const purge = (limit = 1_000) => new DrizzleReviewStore(maintenance).purgeTakedowns(NOW, limit);
+  async function takedown(o: Record<string, unknown> = {}, r?: Record<string, unknown>): Promise<string> {
+    const id = randomUUID();
+    const reviewId = randomUUID();
+    if (r) await seedRow(admin, 'review', { id: reviewId, rating: 5, content_fingerprint: 'f', author_display: '홍**', status: 'HIDDEN', ...r });
+    await seedRow(admin, 'takedown_action', { id, review_id: reviewId, hidden_at: at(4), restored_at: at(3), ...o });
+    return id;
+  }
+  beforeEach(async () => void (await admin.pool.query('truncate takedown_action, review cascade')));
+
+  test('V-T32 ㉒ 아직 가리고 있는 조치는 몇 년이 지나도 남기고, 되살린 지 3년 하루 전이어도 남긴다', async () => {
+    const keep: string[] = [];
+    for (const reason of ['NOTICE', 'SAME_CONTENT', 'SAME_AUTHOR', 'POLICY']) keep.push(await takedown({ reason, restored_at: null }, {}));
+    keep.push(await takedown({ restored_at: at(3, 1) }));
+    keep.push(await takedown({ hidden_at: at(3, 1), restored_at: null }));
+    expect(await purge()).toBe(0);
+    expect(await actions()).toEqual(keep.sort());
+    expect(await recorded('takedown-action')).toEqual([]);
+  });
+
+  test('V-T32 ㉒ 되살린 지 3년, 또는 후기가 지워진 지 3년이 된 당일부터 정비 역할이 지우고 기록하며, 다시 돌려도 같다', async () => {
+    const deleted = (deletedAt: Date) => ({ status: 'DELETED', body: '', rating: null, content_fingerprint: null, author_display: '', deleted_at: deletedAt });
+    const old = [await takedown(), await takedown({ restored_at: null }, deleted(at(3))), await takedown({ hidden_at: at(3), restored_at: null })];
+    const young = await takedown({ restored_at: null }, deleted(at(3, 1)));
+    expect(await purge(2)).toBe(2);
+    expect(await purge(2)).toBe(1);
+    expect(await purge(2)).toBe(0);
+    expect(await actions()).toEqual([young]);
+    expect(await recorded('takedown-action')).toEqual(old.sort());
+    // 정비 역할은 본문 지문을 읽지 못하고, 앱 역할은 지우지 못한다
+    await expect(maintenance.pool.query('select content_fingerprint from takedown_action')).rejects.toThrow(/permission denied/);
+    await expect(app.pool.query('delete from takedown_action')).rejects.toThrow(/permission denied/);
   });
 });
 

@@ -34,6 +34,12 @@ GRANT UPDATE ("id") ON "ops_alert_record" TO "ops_maintenance";
 REVOKE DELETE, TRUNCATE ON "ops_alert_record" FROM "ops_app";
 -- 파기 기록의 대상 ID는 40일 [가정] 뒤 비운다(ADR-0555). 비울 행을 고르려고 refs를 읽지만 행은 지우지 못한다: 종류·건수·시각은 남는다.
 GRANT SELECT ("erased_at", "refs"), UPDATE ("refs") ON "erasure_record" TO "ops_maintenance";
+-- 부정 예매 사건은 함수 둘로만 지우고, 예매 제한과 보낼 사본은 기한을 보는 칸만 읽어 지운다(0091, docs/data.md §6). 지운 것은 함수로 파기 기록만 적는다.
+REVOKE ALL ON FUNCTION public.peaket_fraud_case_purgeable(uuid), public.peaket_fraud_case_due(integer), public.peaket_fraud_case_purge(uuid[]), public.peaket_erasure_record(uuid, jsonb, jsonb) FROM PUBLIC;
+GRANT EXECUTE ON FUNCTION public.peaket_fraud_case_due(integer), public.peaket_fraud_case_purge(uuid[]), public.peaket_erasure_record(uuid, jsonb, jsonb) TO "ops_maintenance";
+GRANT SELECT ("id", "account_id", "fraud_case_id", "ends_at", "ended_at"), DELETE ON "booking_restriction" TO "ops_maintenance";
+GRANT SELECT ("account_id", "restriction_id", "state"), DELETE ON "booking_restriction_dispatch" TO "ops_maintenance";
+GRANT SELECT ("case_id", "status") ON "evidence_bundle" TO "ops_maintenance";
 REVOKE SELECT, UPDATE, DELETE, TRUNCATE ON "erasure_record", "erasure_reapply_run" FROM "ops_app";
 GRANT SELECT ("event_key") ON "erasure_record" TO "ops_app";
 -- 정비 시간에 보관 기간이 지난 멱등 기록을 지운다(docs/data.md §2 '서비스마다 둔 멱등 기록 표', 플랫폼 deleteExpiredIdempotencyRecords가 읽는 칸만 읽기).

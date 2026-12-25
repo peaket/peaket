@@ -23,6 +23,7 @@ const TASKS = [
   'sale-eligibility-copy',
   'review-temp-block-expire',
   'review-report-retention',
+  'review-takedown-retention',
   'review-purge-legacy',
   'notification-delivery-partitions',
   'notification-delivery-purge',

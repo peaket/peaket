@@ -252,6 +252,7 @@ export {
 export { MemoryFraudApprovalStore } from './adapters/memory-fraud-approval-store.js';
 export { DrizzleFraudApprovalStore } from './adapters/db/drizzle-fraud-approval-store.js';
 export { DrizzleFraudRestrictions } from './adapters/db/drizzle-fraud-restrictions.js';
+export { FRAUD_EVENT_KEEP_MS, FraudRetention, fraudRetentionTasks } from './adapters/db/fraud-retention.js';
 export { MemoryFraudRestrictions } from './adapters/memory-fraud-restrictions.js';
 export { InvalidListCursorError, RESTRICTION_COPY_TARGETS } from './domain/ports.js';
 // 겹친 제한의 계정 잠금 열쇠·효력 제한 고르기(ADR-0422 결정 7)

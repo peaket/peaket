@@ -94,6 +94,7 @@ export const takedownAction = pgTable(
     uniqueIndex('takedown_action_notice_review_uq').on(t.noticeId, t.reviewId).where(sql`${t.noticeId} is not null`),
     index('takedown_action_review_idx').on(t.reviewId),
     index('takedown_action_fingerprint_idx').on(t.contentFingerprint),
+    index('takedown_action_hidden_idx').on(t.hiddenAt, t.id),
   ],
 );
 

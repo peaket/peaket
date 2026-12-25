@@ -7,9 +7,14 @@ import { fileURLToPath } from 'node:url';
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), '../..');
 const read = (f) => readFileSync(join(ROOT, f), 'utf8').replaceAll('\r\n', '\n');
-const FILES = { core: 'services/core-svc/migrations/0113_erasure_record_function.sql', payment: 'services/payment-svc/migrations/0052_erasure_record_function.sql', ops: 'services/ops-svc/migrations/0090_erasure_record_function.sql' };
+const FILES = { core: 'services/core-svc/migrations/0115_takedown_retention.sql', payment: 'services/payment-svc/migrations/0052_erasure_record_function.sql', ops: 'services/ops-svc/migrations/0091_fraud_retention.sql' };
 const bare = (sql) => sql.replace(/--[^\n]*/g, '');
-const functionOf = (svc) => { const s = read(FILES[svc]); return s.slice(s.indexOf('CREATE FUNCTION'), s.indexOf('$peaket$;') + 9); };
+const CREATE = /CREATE (?:OR REPLACE )?FUNCTION public\.peaket_erasure_record\(/;
+const functionOf = (svc) => {
+  const s = read(FILES[svc]);
+  const at = s.search(CREATE);
+  return s.slice(at, s.indexOf('$peaket$;', at) + 9).replace('CREATE OR REPLACE FUNCTION', 'CREATE FUNCTION');
+};
 const common = (svc) => functionOf(svc).replace(/-- 허용 대상 시작[\s\S]*?-- 허용 대상 끝/, '').replaceAll(`'${svc}-svc`, "'x-svc");
 
 test('[ASVS v5.0.0-13.2.2] V-T32 ⑰ 세 서비스의 함수는 허용 대상만 다르고, 주인 권한·고정 경로로 돌며 PUBLIC에서 거둔다', () => {
@@ -19,7 +24,12 @@ test('[ASVS v5.0.0-13.2.2] V-T32 ⑰ 세 서비스의 함수는 허용 대상만
   assert.doesNotMatch(common('core'), /\bEXECUTE\b/, '받은 값으로 문장을 만들지 않는다');
   assert.deepEqual([...common('core').matchAll(/INSERT INTO (\S+)/g)].map((m) => m[1]), ['public.outbox']);
   assert.match(common('core'), /VALUES \(p_id, 'audit\.data-erased', /);
-  for (const f of Object.values(FILES)) assert.match(bare(read(f)), /REVOKE ALL ON FUNCTION public\.peaket_erasure_record\(uuid, jsonb, jsonb\) FROM PUBLIC;/, f);
+  for (const svc of Object.keys(FILES)) {
+    const files = globSync(`services/${svc}-svc/migrations/*.sql`, { cwd: ROOT }).map((f) => f.replaceAll('\\', '/')).sort().filter((f) => CREATE.test(read(f)));
+    // 함수를 다시 만든 가장 늦은 파일을 견준다. 바꿔 만들기는 처음 거둔 권한을 그대로 둔다
+    assert.equal(files.at(-1), FILES[svc]);
+    assert.match(bare(read(files[0])), /REVOKE ALL ON FUNCTION public\.peaket_erasure_record\(uuid, jsonb, jsonb\) FROM PUBLIC;/, files[0]);
+  }
 });
 
 test('[ASVS v5.0.0-13.2.2] V-T32 ⑰-2 함수의 허용 대상은 플랫폼 목록에 있고, function 길로 적는 대상과 같다', () => {
@@ -43,6 +53,7 @@ const SERVICE_ROLE_SITES = {
   'services/identity-svc/src/modules/session/adapters/db/drizzle-session-store.ts': ['account'],
   'services/identity-svc/src/modules/verification/adapters/db/drizzle-verification-store.ts': ['verification', 'verification-record'],
   'services/purchase-svc/src/modules/booking/adapters/db/drizzle-order-buyer-retention.ts': ['order-buyer', 'order-buyer-separate'],
+  'services/ops-svc/src/modules/investigations/adapters/db/fraud-retention.ts': ['fraud-event-record'],
   'services/ticket-svc/src/modules/ticket/adapters/db/drizzle-transfer-store.ts': ['(변수)'],
 };
 

@@ -100,6 +100,6 @@
   },
   "notDetected": {
     "identity-svc 계정 병합의 흡수 계정": "프로필 칸을 비우지만 탈퇴·보존 만료가 아니라 기록하지 않는다. 되살리면 병합도 사라져 사용자가 다시 병합한다",
-    "inv-ingest 조사 저장소(ClickHouse)": "회차 파티션째 지우고 로그 줄만 남긴다. ops DB에 넣는 역할(ops_purge_writer)은 있으나 쓰는 코드가 없다"
+    "inv-ingest 조사 저장소(ClickHouse)": "회차 파티션째 지우고 purge-job이 erasure_record에 바로 적는다(역할 ops_purge_writer). 백업을 되살려도 기한이 행에 있어 다음 날 파기 작업이 다시 지운다"
   }
 }

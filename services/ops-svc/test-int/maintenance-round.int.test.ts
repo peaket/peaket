@@ -10,7 +10,7 @@ import { migrateOps } from '../scripts/migrate.mjs';
 import { opsMaintenanceTasks } from '../src/relay-app.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
-const TASKS = ['outbox-partitions-ensure', 'outbox-partitions-drop', 'idempotency-records-delete', 'held-events-delete', 'ops_alert_record-retention', 'erasure-refs-purge', 'appeal-account-purge'];
+const TASKS = ['outbox-partitions-ensure', 'outbox-partitions-drop', 'idempotency-records-delete', 'held-events-delete', 'ops_alert_record-retention', 'erasure-refs-purge', 'fraud-case-retention', 'booking-restriction-retention', 'appeal-account-purge'];
 
 let container: PostgresContainer | undefined;
 let s: ServiceStage;

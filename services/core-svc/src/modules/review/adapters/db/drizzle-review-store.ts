@@ -2,8 +2,8 @@
 // 신고 저장·불법 촬영물 즉시 가림은 한 트랜잭션으로 한다(ASVS 2.3.3).
 // 작성자 지우기·탈퇴 파기는 docs/data.md §2 '후기 파기'의 칸을 한 문장으로 비우고, 탈퇴 사건은 파기와 다시 정리 예약을 한 트랜잭션에 쓴다(ADR-0278).
 import { randomUUID, timingSafeEqual } from 'node:crypto';
-import { type Database, type DbTransaction, IDEMPOTENCY_RETENTION_MS, IdempotencyStore, recordErasure, systemClock } from '@peaket/platform';
-import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, sql } from 'drizzle-orm';
+import { type Database, type DbTransaction, IDEMPOTENCY_RETENTION_MS, eraseAndRecord, IdempotencyStore, recordErasure, systemClock } from '@peaket/platform';
+import { and, asc, desc, eq, gt, inArray, isNotNull, isNull, lt, lte, ne, or, type SQL, sql } from 'drizzle-orm';
 import type { ReportRecord, ReviewRecord, ReviewSort, TakedownRecord } from '../../domain/review.js';
 import { REVIEW_IMAGE_UNATTACHED_TTL_MS, type ReviewImageAttach, type ReviewImageRecord } from '../../domain/review-image.js';
 import type {
@@ -473,6 +473,24 @@ export class DrizzleReviewStore implements ReviewStore {
         returning id::text as id`);
       const refs = (r.rows as { id: string }[]).map((x) => x.id);
       await recordErasure(tx, systemClock, { service: 'core-svc', target: 'content-report', basis: 'RETENTION_EXPIRED', refs, erasedAt: nowMs }, 'function');
+      return refs.length;
+    });
+  }
+
+  async purgeTakedowns(nowMs: number, limit: number): Promise<number> {
+    const now = new Date(nowMs);
+    const passed = (at: SQL) => sql`(${at} at time zone 'UTC' + interval '3 years') at time zone 'UTC' <= ${now}::timestamptz`;
+    return this.database.transaction(async (tx) => {
+      // 1,095일은 색인으로 좁히는 조건이고, 날짜는 달력 3년이 정한다
+      const refs = (
+        await tx.execute(sql`
+          select t.id::text as id from takedown_action t left join review r on r.id = t.review_id
+           where t.hidden_at <= ${now}::timestamptz - interval '1095 days'
+             and case when t.restored_at is not null then ${passed(sql`greatest(t.hidden_at, t.restored_at)`)}
+                      else coalesce(r.status, 'DELETED') = 'DELETED' and ${passed(sql`greatest(t.hidden_at, r.deleted_at)`)} end
+           order by t.hidden_at, t.id limit ${limit}`)
+      ).rows.map((x) => (x as { id: string }).id);
+      if (refs.length > 0) await eraseAndRecord(tx, systemClock, { service: 'core-svc', target: 'takedown-action', basis: 'RETENTION_EXPIRED', refs, erasedAt: nowMs }, 'function');
       return refs.length;
     });
   }

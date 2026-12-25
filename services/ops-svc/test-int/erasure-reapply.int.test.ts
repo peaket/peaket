@@ -27,6 +27,7 @@ import { migrateTicket } from '../../ticket-svc/scripts/migrate.mjs';
 import { DrizzleTransferStore } from '../../ticket-svc/src/modules/ticket/adapters/db/drizzle-transfer-store.js';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { ProvisionLedgerPurger } from '../src/modules/compliance/index.js';
+import { FraudRetention, fraudRetentionTasks } from '../src/modules/investigations/index.js';
 import { DataErasedEventsHandler } from '../src/consumers/data-erased-events.js';
 import { DirObjectFolder, DrizzleErasureRecordStore, ERASURE_REFS_KEEP_MS, ErasureCopies, ErasureReapply, erasureRefsPurgeTask, ErasureRefused } from '../src/modules/erasure/index.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
@@ -40,6 +41,7 @@ const ago = (days: number) => new Date(NOW - days * DAY);
 
 const GONE = randomUUID();
 const KEPT = randomUUID();
+const ENDED_EVENT = randomUUID();
 const EMAIL = 'gone-person@example.com';
 const APPROVED = { requestedBy: randomUUID(), approvedBy: randomUUID() };
 
@@ -159,6 +161,19 @@ beforeAll(async () => {
   // 기관 제공 대장: 기한이 지난 것, 지났지만 보류한 것, 남은 것(파기 역할 권한은 provision-ledger-purge 시험이 본다)
   for (const [days, hold] of [[1, null], [1, randomUUID()], [-1, null]] as const) await seedRow(live['ops-svc'], 'provision_ledger', { retain_until: ago(days), delete_hold_ref: hold });
 
+  // 부정 예매: 닫힌 지 3년 지난 사건과 이력, 사건 없는 회차의 고정 기록, 끝난 지 3년 지난 제한. 하나씩은 남는다
+  for (const days of [4 * 366, 1]) {
+    const [caseId, clusterId] = [randomUUID(), randomUUID()];
+    const o = live['ops-svc'];
+    await seedRow(o, 'fraud_cluster', { id: clusterId });
+    await seedRow(o, 'fraud_cluster_member', { cluster_id: clusterId });
+    await seedRow(o, 'fraud_case', { id: caseId, cluster_id: clusterId, status: 'ACTIONED', closed_at: ago(days) });
+    await seedRow(o, 'fraud_case_event', { case_id: caseId, seq: 1 });
+    await seedRow(o, 'booking_restriction', { status: 'LIFTED', ends_at: ago(days) });
+    await seedRow(o, 'fraud_snapshot', { event_id: days > 1 ? ENDED_EVENT : randomUUID(), version: 1 });
+  }
+  for (const days of [4 * 366, 1]) await seedRow(live['core-svc'], 'takedown_action', { hidden_at: ago(days), restored_at: ago(days) });
+
   // 2) 백업: 파기 전 사본. 템플릿으로 쓰려면 붙은 연결이 없어야 한다
   for (const s of services) {
     await live[s].close();
@@ -184,6 +199,7 @@ beforeAll(async () => {
   for (const t of withdrawalRetentionTasks(core, clock)) await t.run();
   await purgeFraudAppealNotices(core, clock, 100);
   await new DrizzleInquiryRetentionStore(core).purgeExpired(NOW, 100);
+  await reviews.purgeTakedowns(NOW, 100);
   await new DrizzleOrderBuyerRetention(live['purchase-svc'], clock).add(GONE);
   for (const t of orderBuyerRetentionTasks(live['purchase-svc'], clock)) await t.run();
   await paymentRetentionTasks(live['payment-svc'], clock, maintenanceMetrics(new PlatformMetrics('t').registry, 'payment-svc'))[0]!.run();
@@ -191,6 +207,8 @@ beforeAll(async () => {
   await transfers.purgeWithdrawalRuns(NOW - 30 * DAY);
   await transfers.purgeSent(NOW - 7 * DAY);
   await new ProvisionLedgerPurger(live['ops-svc'], { clock }).run({ nowMs: NOW, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
+  for (const t of fraudRetentionTasks(live['ops-svc'], clock)) await t.run();
+  await new FraudRetention(live['ops-svc'], clock).purgeEvents([ENDED_EVENT]);
 
   // 4) Outbox의 사건을 소비자 처리기로 보낸다(두 번 받아도 같다)
   const handler = new DataErasedEventsHandler(new DrizzleErasureRecordStore(ops), copies, clock);

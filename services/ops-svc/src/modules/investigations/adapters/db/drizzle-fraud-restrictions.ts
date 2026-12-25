@@ -103,9 +103,15 @@ async function lockAccount(tx: Executor, accountId: string): Promise<void> {
   await tx.execute(sql`select pg_advisory_xact_lock(hashtextextended(${bookingRestrictionLockKey(accountId)}, 0))`);
 }
 
-/** 그 계정 모든 행(사유·상태 무관)의 가장 큰 판. 행이 없으면 0 */
+/** 그 계정 모든 행(사유·상태 무관)과 보낼 사본의 가장 큰 판. 가장 큰 판의 행이 보존 끝에 먼저 지워져도 판이 뒤로 가지 않는다. 행이 없으면 0 */
 async function accountMaxVersion(ex: Executor, accountId: string): Promise<number> {
-  return Number(rowsOf(await ex.execute(sql`select coalesce(max(version), 0) as version from booking_restriction where account_id = ${accountId}::uuid`))[0]?.version ?? 0);
+  return Number(
+    rowsOf(
+      await ex.execute(sql`
+        select greatest((select max(version) from booking_restriction where account_id = ${accountId}::uuid),
+          (select max(version) from booking_restriction_dispatch where account_id = ${accountId}::uuid), 0) as version`),
+    )[0]?.version ?? 0,
+  );
 }
 
 /** 그 계정의 효력 제한 행(끝 > 지금인 ACTIVE 가운데 EFFECTIVE_ORDER 첫째). 없으면 undefined */
@@ -191,7 +197,7 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRest
     const inserted = await tx.execute(sql`
       insert into booking_restriction (id, account_id, reason_code, fraud_case_id, confirmed_by, starts_at, ends_at, appeal_due_at, status, version, approval_id)
       values (${i.restrictionId}::uuid, ${i.accountId}::uuid, ${FRAUD_RESTRICTION_REASON_CODE}, ${i.caseId}::uuid, ${i.actedBy}::uuid, now(), ${new Date(i.untilMs)}, now() + interval '1 day', 'ACTIVE', ${version}, ${approval}::uuid)
-      on conflict (id) do update set ends_at = excluded.ends_at, appeal_due_at = excluded.appeal_due_at, status = 'ACTIVE', version = excluded.version,
+      on conflict (id) do update set ends_at = excluded.ends_at, appeal_due_at = excluded.appeal_due_at, status = 'ACTIVE', ended_at = null, version = excluded.version,
         approval_id = coalesce(excluded.approval_id, booking_restriction.approval_id)
       ${RETURNING}
     `);
@@ -206,7 +212,7 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRest
       const next = (await accountMaxVersion(tx, i.accountId)) + 1;
       const rows = rowsOf(
         await tx.execute(sql`
-          update booking_restriction set status = 'LIFTED', version = ${next}, approval_id = coalesce(${i.approvalId ?? null}::uuid, approval_id)
+          update booking_restriction set status = 'LIFTED', ended_at = ${new Date(nowMs)}::timestamptz, version = ${next}, approval_id = coalesce(${i.approvalId ?? null}::uuid, approval_id)
           where id = ${i.restrictionId}::uuid and account_id = ${i.accountId}::uuid and fraud_case_id = ${i.caseId}::uuid and status = 'ACTIVE'
           ${RETURNING}
         `),
@@ -282,7 +288,7 @@ export class DrizzleFraudRestrictions implements FraudRestrictionRows, FraudRest
       const next = (await accountMaxVersion(tx, accountId)) + 1;
       const row = rowsOf(
         await tx.execute(sql`
-          update booking_restriction set status = 'LIFTED', version = ${next}, approval_id = ${i.approvalId}::uuid
+          update booking_restriction set status = 'LIFTED', ended_at = ${new Date(i.nowMs)}::timestamptz, version = ${next}, approval_id = ${i.approvalId}::uuid
            where id = ${i.restrictionId}::uuid and status = 'ACTIVE'
           returning ${ROW_COLUMNS}`),
       )[0];

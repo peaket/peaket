@@ -102,6 +102,11 @@ export interface ReviewStore {
   resolveReports(targetId: string, outcome: ReportRecord['outcome'], nowMs: number): Promise<void>;
   /** 처리 뒤 1년이 지난 신고 기록을 지운다(정비 review-report-retention). 지운 행 수 */
   purgeExpiredReports(nowMs: number, limit: number): Promise<number>;
+  /**
+   * 가린 조치 기록을 3년 뒤 지운다(정비 review-takedown-retention). 가린 때와 끝난 때(되살린 때, 후기가 지워진 때) 가운데 늦은 때부터 센다.
+   * 아직 가리고 있는 조치는 남긴다: 통보가 철회되면 이 기록으로 되살린다. 지운 행 수
+   */
+  purgeTakedowns(nowMs: number, limit: number): Promise<number>;
 
   /** 법정 통보 하나를 후기들에 한 트랜잭션으로 적용한다. 같은 noticeId·reviewId는 다시 적용하지 않는다(멱등) */
   applyNoticeTakedown(input: { reviewIds: readonly string[]; noticeId: string; nowMs: number }): Promise<{ applied: number }>;

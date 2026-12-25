@@ -254,6 +254,21 @@ export class MemoryReviewStore implements ReviewStore {
     return due.length;
   }
 
+  async purgeTakedowns(nowMs: number, limit: number): Promise<number> {
+    const passed = (atMs: number): boolean => {
+      const end = new Date(atMs);
+      end.setUTCFullYear(end.getUTCFullYear() + 3);
+      return end.getTime() <= nowMs;
+    };
+    const due = [...this.takedowns.values()].filter((t) => {
+      if (t.restoredAtMs !== undefined) return passed(Math.max(t.hiddenAtMs, t.restoredAtMs));
+      const r = this.reviews.get(t.reviewId);
+      return (!r || r.status === 'DELETED') && passed(Math.max(t.hiddenAtMs, r?.deletedAtMs ?? 0));
+    });
+    for (const t of due.slice(0, limit)) this.takedowns.delete(t.takedownId);
+    return Math.min(due.length, limit);
+  }
+
   async applyNoticeTakedown(i: { reviewIds: readonly string[]; noticeId: string; nowMs: number }): Promise<{ applied: number }> {
     let applied = 0;
     for (const reviewId of i.reviewIds) {

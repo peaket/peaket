@@ -43,6 +43,7 @@ import { ApprovalLifecycle, HttpApprovalLifecyclePorts, HttpPartnerNoticeNotifie
 import { ApprovalTickJob } from './jobs/approval-tick.js';
 import { AccessReviewSweepJob } from './jobs/access-review.js';
 import { DrizzleAccessReviewStore, IdentityAccessReviewers, PromAccessReviewSignals, accessReviewPolicyFromEnv, accessReviewRunnerFromEnv } from './modules/access-review/index.js';
+import { FraudEventRetentionJob } from './jobs/fraud-event-retention.js';
 import { RestrictionResendJob } from './jobs/restriction-resend.js';
 import { RestrictionDispatchJob } from './jobs/restriction-dispatch.js';
 import { DemandForecastJob } from './jobs/demand-forecast.js';
@@ -97,6 +98,7 @@ import {
   UnavailableFraudEventInfo,
   UnavailableFraudInquiries,
   UnavailableFraudSeats,
+  FraudRetention,
   startEvidenceSweep,
   VerifyDailySnapshots,
   consoleOriginFromEnv,
@@ -652,6 +654,11 @@ const snapshotVerifySweep = startSnapshotVerificationSweep({
   verify: service.app.get(VerifyDailySnapshots),
   onError: (err: unknown) => service.logger.warn({ err }, 'fraud snapshot verification tick failed'),
 });
+// 사건에 이어지지 않은 후보 묶음과 사건이 없는 회차의 고정 기록을 공연일 + 30일에 지운다(1시간 [가정], docs/data.md §6)
+const fraudEventRetention = coreUrl
+  ? new FraudEventRetentionJob({ store: new FraudRetention(database, systemClock), schedule: saleSchedule, clock: systemClock, logger: service.logger, registry: service.metrics.registry })
+  : undefined;
+fraudEventRetention?.start();
 // F-04-19 후보 계산 스케줄러(1시간 [가정]): T+60분 첫 판, 판매 종료까지 판 더하기, 판매 종료 뒤 중단.
 // 실행기 실패의 자동 재시도 3회는 FraudClusterRunService가 한다. CLI·core 회차 원천이 모두 있을 때만 켠다(T4 실제 ClickHouse).
 const fraudClusterFreezer = invForensics.freezer;
@@ -759,6 +766,7 @@ process.once('SIGTERM', () => {
   notificationTemplateReconcile?.stop();
   researchSweep?.stop();
   snapshotVerifySweep.stop();
+  fraudEventRetention?.stop();
   fraudClusterSweep?.stop();
   approvalTick.stop();
   accessReviewSweep?.stop();

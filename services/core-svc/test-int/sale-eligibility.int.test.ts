@@ -758,6 +758,7 @@ describe('시작 파일(main.ts)과 relay 정비 일 조립', () => {
         ['sale-eligibility-copy', 'daily'],
         ['review-temp-block-expire', 'daily'],
         ['review-report-retention', 'daily'],
+        ['review-takedown-retention', 'daily'],
         ['review-purge-legacy', 'window'],
         // BAT-455 알림 표 정비 넷(월 파티션·90일 지난 파티션·끝난 구독·7일 지난 중복 키)
         ['notification-delivery-partitions', 'daily'],
