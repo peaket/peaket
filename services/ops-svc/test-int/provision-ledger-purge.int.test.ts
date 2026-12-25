@@ -80,7 +80,7 @@ describe('기관 제공 대장 보존 끝 파기(PostgreSQL)', () => {
     }
   });
 
-  test('LEDGER ① [ASVS v5.0.0-14.2.7] 통신이용자정보는 1년, 통신사실확인자료는 7년이 지난 뒤에만 지우고(같은 시각이면 남긴다), 신고 자료는 지우지 않는다', async () => {
+  test('LEDGER ① [ASVS v5.0.0-14.2.7] 통신이용자정보는 1년, 통신사실확인자료는 7년이 지난 뒤에만 지우고(같은 시각이면 남긴다), 기한을 모르는 줄(자료 요청이 없는 신고 자료)은 지우지 않는다', async () => {
     const subscriber = await ledger('SUBSCRIBER');
     const cdr = await ledger('CDR');
     const report = await ledger('REPORT');

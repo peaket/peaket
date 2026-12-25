@@ -8,7 +8,7 @@ import { anyRef, erasureFunctionAttempts, erasureFunctionRow, EXPECTED_ERASURE_A
 import { seedRow } from '../../../packages/platform/test-int/seed-row.js';
 import { migrateOps } from '../scripts/migrate.mjs';
 import { DrizzleAuditChain } from '../src/modules/audit/index.js';
-import { MemoryComplianceDocumentBlobs, retainUntilOf, AGENCY_ORIGINAL_PURGE_RECORD_TYPE, AGENCY_ORIGINALS, REQUEST_SUBJECT_PURGE_RECORD_TYPE, RequestFilePurger, RequestSubjectPurger, SUBMISSION_FILE_PURGE_RECORD_TYPE, SUBMISSION_FILES, DrizzleLegalRecordTargets, ProvisionLedgerPurger, RETENTION_HOLD_PURGE_RECORD_TYPE, RetentionHoldPurger } from '../src/modules/compliance/index.js';
+import { DrizzleComplianceRecords, MemoryComplianceDocumentBlobs, PROVISION_LEDGER_PURGE_RECORD_TYPE, retainUntilOf, AGENCY_ORIGINAL_PURGE_RECORD_TYPE, AGENCY_ORIGINALS, REQUEST_SUBJECT_PURGE_RECORD_TYPE, RequestFilePurger, RequestSubjectPurger, SUBMISSION_FILE_PURGE_RECORD_TYPE, SUBMISSION_FILES, DrizzleLegalRecordTargets, ProvisionLedgerPurger, RETENTION_HOLD_PURGE_RECORD_TYPE, RetentionHoldPurger } from '../src/modules/compliance/index.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
 const SUBMITTED = Date.parse('2026-12-25T01:00:00.000Z');
@@ -187,6 +187,38 @@ describe('기관이 보낸 원본과 대상자 값의 보존 끝 파기(PostgreS
     expect(rows.map((r) => JSON.parse(r.body))).toEqual([expect.objectContaining({ target: 'request-subject', refs: [done.requestId, refused.requestId].sort(), tables: [{ table: 'data_request', method: 'CLEAR' }] })]);
     expect(await runSubjects(THREE_YEARS + 1)).toEqual({ candidates: 1, purged: 1 });
     expect(await named()).not.toContain(report);
+  });
+
+  test('LEDGER-REPORT ① [ASVS v5.0.0-14.2.7] 신고기관에 낸 기록의 제공 대장은 제출한 지 3년이 지나면 지우고, 보전 표시가 있으면 남긴다. 다른 종류의 기한은 그대로다(D25-29)', async () => {
+    const report = await file('REPORT');
+    const held = await file('REPORT', { hold: true });
+    const cdr = await file('CDR');
+    const ledgers = new ProvisionLedgerPurger(purgeDb, { setRole: true });
+    const purge = (nowMs: number) => ledgers.run({ nowMs, runId: randomUUID(), batchId: randomUUID(), dryRun: false });
+    const kept = async () => (await admin.query('select request_id::text as id from provision_ledger')).rows.map((r: { id: string }) => r.id).sort();
+    const idOf = async (requestId: string) => (await admin.query('select id::text as id from provision_ledger where request_id = $1', [requestId])).rows[0].id as string;
+    const reportLedger = await idOf(report.requestId);
+
+    expect(await purge(THREE_YEARS)).toEqual({ candidates: 0, purged: 0 });
+    // 파일과 대상자 값을 먼저 지워도 대장이 남아 있으면 표시를 걸 수 있다
+    const targets = new DrizzleLegalRecordTargets(superDb, () => THREE_YEARS + 1);
+    await run(THREE_YEARS + 1);
+    await runSubjects(THREE_YEARS + 1);
+    expect((await targets.find('DATA_REQUEST', report.requestId)).state).toBe('PRESENT');
+    expect(await purge(THREE_YEARS + 1)).toEqual({ candidates: 1, purged: 1 });
+    expect(await kept()).toEqual([held.requestId, cdr.requestId].sort());
+    expect((await targets.find('DATA_REQUEST', report.requestId)).state).toBe('ERASED');
+
+    const [entry] = await chained(reportLedger, PROVISION_LEDGER_PURGE_RECORD_TYPE);
+    expect(entry!.record!.payload).toMatchObject({ requestId: report.requestId, retainUntil: new Date(THREE_YEARS).toISOString() });
+    expect(await new DrizzleAuditChain(superDb).sourceMatches(entry!)).toBe(true);
+    const { rows } = await admin.query<{ body: string }>("select convert_from(payload, 'UTF8') as body from outbox where topic = $1", [DATA_ERASED_TOPIC]);
+    expect(rows.map((r) => JSON.parse(r.body)).filter((e) => e.target === 'provision-ledger')).toEqual([expect.objectContaining({ basis: 'RETENTION_EXPIRED', refs: [reportLedger] })]);
+
+    // 대장이 없어도 처리한 요청은 그대로 읽힌다
+    const records = new DrizzleComplianceRecords(superDb);
+    expect(await records.findProvisionLedger(report.requestId)).toBeUndefined();
+    expect((await records.findDataRequest(report.requestId))?.status).toBe('SUBMITTED');
   });
 
   test('SUBJECT ② [ASVS v5.0.0-8.2.1] 지운 때가 없는 빈 목록은 DB가 받지 않고, 파기 역할은 보류를 풀거나 다른 칸을 고치지 못한다', async () => {

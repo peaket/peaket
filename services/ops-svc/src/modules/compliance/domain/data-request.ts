@@ -138,7 +138,7 @@ export function approvalExpiresAtOf(requestedAtMs: number, dueAtMs: number): num
   return Math.min(requestedAtMs + DATA_REQUEST_APPROVAL_WINDOW_MS, dueAtMs);
 }
 
-/** 제공 대장 보존 끝. 통신사실확인자료 7년, 통신이용자정보 1년. 신고기관 자료(REPORT)는 정해진 값이 없다 */
+/** 제공 대장 보존 끝. 통신사실확인자료 7년, 통신이용자정보 1년. 신고기관 자료(REPORT)는 여기에 적지 않고, 지우는 정비가 처리한 때부터 3년으로 센다(ADR-0579) */
 export function retainUntilOf(kind: DataRequestKind, fromMs: number): number | undefined {
   if (kind === 'CDR') return yearsAfter(fromMs, 7);
   if (kind === 'SUBSCRIBER') return yearsAfter(fromMs, 1);
