@@ -19,6 +19,8 @@ export interface TossGatewayOptions extends TossShapedOptions {
   callsPerSecond?: number;
   /** 결제 웹훅 서명을 확인할 보안 키(64자 글 그대로, 지금·옛 키). 없으면 서명을 보지 않는다 */
   webhookSecurityKeys?: readonly string[];
+  /** 서명이 없는 결제 웹훅을 거절한다(기본 거짓). 실제 웹훅에 서명이 늘 붙는 것을 본 뒤에만 켠다(payment §5) */
+  requireWebhookSignature?: boolean;
 }
 
 /** 토스 승인 API의 구매자 쪽 거절(카드·계좌의 한도·정지·틀린 값, 공식 오류 코드 문서, 2026-11-09 확인). 이 목록만 CARD_DECLINED다 */
@@ -65,12 +67,14 @@ export class TossPaymentGateway extends TossShapedGateway {
   readonly #clientKey: string;
   readonly #callsPerSecond: number;
   readonly #webhookSecurityKeys: readonly string[];
+  readonly #requireWebhookSignature: boolean;
 
   constructor(o: TossGatewayOptions) {
     super('tosspayments', o);
     this.#clientKey = o.clientKey;
     this.#callsPerSecond = o.callsPerSecond ?? 300;
     this.#webhookSecurityKeys = o.webhookSecurityKeys ?? [];
+    this.#requireWebhookSignature = o.requireWebhookSignature === true;
   }
 
   capabilities(): PgCapabilities {
@@ -103,14 +107,19 @@ export class TossPaymentGateway extends TossShapedGateway {
     };
   }
 
-  /** 서명 머리가 있고 보안 키를 넣었으면 먼저 확인한다(payment §5). 맞아도 결제 결과는 단독 조회로만 정한다 */
+  /**
+   * 서명 머리가 있고 보안 키를 넣었으면 먼저 확인한다(payment §5). 맞아도 결제 결과는 단독 조회로만 정한다.
+   * requireWebhookSignature를 켜면 서명이 없는 웹훅도 거절한다(소유자 결정 D25-8 라9)
+   */
   override parseWebhook(headers: HeaderBag, body: string): WebhookParseResult {
+    const checked = this.#webhookSecurityKeys.length > 0;
     const signature = headerOf(headers, 'tosspayments-webhook-signature');
-    if (signature !== undefined && this.#webhookSecurityKeys.length > 0) {
+    if (checked) {
       const transmissionTime = headerOf(headers, 'tosspayments-webhook-transmission-time') ?? '';
-      if (!tossWebhookSignatureMatches({ signature, secrets: this.#webhookSecurityKeys, body, transmissionTime })) return { kind: 'INVALID', reason: 'SIGNATURE' };
+      if (signature === undefined ? this.#requireWebhookSignature : !tossWebhookSignatureMatches({ signature, secrets: this.#webhookSecurityKeys, body, transmissionTime })) return { kind: 'INVALID', reason: 'SIGNATURE' };
     }
-    return super.parseWebhook(headers, body);
+    const parsed = super.parseWebhook(headers, body);
+    return parsed.kind === 'TRIGGER' ? { ...parsed, signature: signature === undefined ? 'missing' : checked ? 'verified' : 'unchecked' } : parsed;
   }
 
   protected override failureCategoryOf(status: number, code: string): FailureCategory | undefined {

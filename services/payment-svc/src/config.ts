@@ -110,7 +110,16 @@ export function loadTossGatewayConfig(env: Record<string, string | undefined>): 
   }
   const callsPerSecond = tossCallsPerSecondOf(env.PEAKET_PG_TOSS_CALLS_PER_SECOND, secretKey);
   const webhookSecurityKeys = tossSecurityKeysOf(env.PEAKET_PG_TOSS_SECURITY_KEYS);
-  return { baseUrl, secretKey, clientKey, ...(callsPerSecond === undefined ? {} : { callsPerSecond }), ...(webhookSecurityKeys === undefined ? {} : { webhookSecurityKeys }) };
+  const requireWebhookSignature = requireSignatureOf(env.PEAKET_PG_TOSS_WEBHOOK_SIGNATURE);
+  if (requireWebhookSignature && webhookSecurityKeys === undefined) throw new Error('PEAKET_PG_TOSS_WEBHOOK_SIGNATURE=required이면 PEAKET_PG_TOSS_SECURITY_KEYS가 있어야 한다');
+  return { baseUrl, secretKey, clientKey, ...(callsPerSecond === undefined ? {} : { callsPerSecond }), ...(webhookSecurityKeys === undefined ? {} : { webhookSecurityKeys }), ...(requireWebhookSignature ? { requireWebhookSignature } : {}) };
+}
+
+/** 서명이 없는 결제 웹훅을 거절할지. 비었거나 optional이면 받고, required면 거절한다. 그 밖의 값은 시작하지 않는다(오타로 조용히 꺼지지 않게) */
+function requireSignatureOf(raw: string | undefined): boolean {
+  const text = raw?.trim() || 'optional';
+  if (text !== 'optional' && text !== 'required') throw new Error('PEAKET_PG_TOSS_WEBHOOK_SIGNATURE는 optional이나 required여야 한다');
+  return text === 'required';
 }
 
 /** 결제 웹훅 서명을 확인할 보안 키(쉼표로 이은 지금·옛 키, 대소문자를 바꾸지 않는다). 값이 없으면 undefined(서명을 보지 않는다) */

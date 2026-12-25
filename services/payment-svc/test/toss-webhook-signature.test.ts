@@ -38,19 +38,20 @@ const ORDER = '0194f000-0000-7000-8000-000000000001';
 const payment = JSON.stringify({ eventType: 'PAYMENT_STATUS_CHANGED', createdAt: '2026-12-24T10:00:00.000000', data: { paymentKey: 'tgen_1', orderId: ORDER } });
 const deposit = JSON.stringify({ createdAt: '2026-12-24T10:00:00.000000', secret: 'ps_secret', status: 'DONE', transactionKey: 'tx_1', orderId: ORDER });
 
-const world = (webhookSecurityKeys?: readonly string[]) => {
+const world = (webhookSecurityKeys?: readonly string[], requireWebhookSignature = false) => {
+  const signatures: string[] = [];
   const stored: unknown[] = [];
   const invalid: { reason: string }[] = [];
-  const gateway = new TossPaymentGateway({ baseUrl: 'https://api.tosspayments.com', secretKey: 'test_sk_x', clientKey: 'test_ck_x', ...(webhookSecurityKeys ? { webhookSecurityKeys } : {}) });
+  const gateway = new TossPaymentGateway({ baseUrl: 'https://api.tosspayments.com', secretKey: 'test_sk_x', clientKey: 'test_ck_x', ...(webhookSecurityKeys ? { webhookSecurityKeys } : {}), requireWebhookSignature });
   const webhooks = new ReceivePaymentWebhook({
     gateways: { of: (pg: string) => (pg === 'TOSS' ? gateway : undefined) },
     store: { receive: async (r: unknown) => (stored.push(r), { kind: 'QUERY_SIGNAL' }) },
     log: { invalid: (o: { reason: string }) => void invalid.push(o) },
-    signals: { outcome: () => undefined },
+    signals: { outcome: () => undefined, signature: (r: string) => void signatures.push(r) },
     clock: fakeClock({ now: NOW }),
     allowSimulator: false,
   } as never);
-  return { stored, invalid, receive: (body: string, h: Record<string, string>) => webhooks.receive('toss', h, Buffer.from(body)) };
+  return { signatures, stored, invalid, receive: (body: string, h: Record<string, string>) => webhooks.receive('toss', h, Buffer.from(body)) };
 };
 
 describe('결제 웹훅의 서명', () => {
@@ -76,6 +77,25 @@ describe('결제 웹훅의 서명', () => {
     const unconfigured = world();
     expect(await unconfigured.receive(payment, headers('v1:anything'))).toBe('ACCEPTED');
     expect(unconfigured.stored).toHaveLength(1);
+  });
+
+  test('P-T17 서명을 꼭 요구하게 켜면 서명 없는 웹훅도 400이고, 맞는 서명은 받으며, 붙는지는 지표로 센다', async () => {
+    const strict = world([KEY], true);
+    expect(await strict.receive(payment, headers())).toBe('REJECTED');
+    expect([strict.stored, strict.invalid]).toEqual([[], [expect.objectContaining({ reason: 'SIGNATURE' })]]);
+    expect(await strict.receive(payment, headers(`v1:${signed(payment, KEY)}`))).toBe('ACCEPTED');
+    expect(strict.signatures).toEqual(['verified']);
+    const loose = world([KEY]);
+    await loose.receive(payment, headers());
+    expect(loose.signatures).toEqual(['missing']);
+    const noKey = world();
+    await noKey.receive(payment, headers('v1:anything'));
+    expect(noKey.signatures).toEqual(['unchecked']);
+    const env = { PEAKET_ENV: 'ci', PEAKET_PG_TOSS_SECRET_KEY: 'test_sk_x', PEAKET_PG_TOSS_CLIENT_KEY: 'test_ck_x' };
+    expect(loadTossGatewayConfig({ ...env, PEAKET_PG_TOSS_SECURITY_KEYS: KEY, PEAKET_PG_TOSS_WEBHOOK_SIGNATURE: 'required' })?.requireWebhookSignature).toBe(true);
+    expect(loadTossGatewayConfig(env)).not.toHaveProperty('requireWebhookSignature');
+    expect(() => loadTossGatewayConfig({ ...env, PEAKET_PG_TOSS_WEBHOOK_SIGNATURE: 'required' })).toThrow(/SECURITY_KEYS/);
+    expect(() => loadTossGatewayConfig({ ...env, PEAKET_PG_TOSS_WEBHOOK_SIGNATURE: 'on' })).toThrow(/optional/);
   });
 
   test('P-T17 보안 키는 쉼표로 이은 64자 hex만 받고, 틀리면 값을 싣지 않은 글로 시작하지 않는다', () => {
