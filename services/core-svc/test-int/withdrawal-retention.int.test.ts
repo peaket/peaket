@@ -9,6 +9,7 @@ import { seedRow } from '../../../packages/platform/test-int/seed-row.js';
 import { migrateCore } from '../scripts/migrate.mjs';
 import { DrizzleReviewStore } from '../src/modules/review/adapters/db/drizzle-review-store.js';
 import { DrizzleInquiryRetentionStore } from '../src/modules/support/index.js';
+import { DrizzleRecordHolds } from '../src/retention-holds.js';
 import { purgeFraudAppealNotices, WithdrawalRetention, withdrawalRetentionTasks } from '../src/withdrawal-retention.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 import { loginFor } from './roles.js';
@@ -358,4 +359,40 @@ test('V-T32 ⑮ 부정 예매 소명 알림 상태는 지울 때가 지나면 �
   expect(await ids('select case_id::text as id from fraud_appeal_notice')).toEqual([today.case_id, open.case_id, investigating.case_id].sort());
   expect(await recorded('fraud-appeal-notice')).toEqual([`${due.account_id}:${due.case_id}`]);
   expect(await purgeFraudAppealNotices(maintenance, clock, 100)).toBe(0);
+});
+
+describe('V-T32 ⑫ 관제가 거는 보전 표시(ADR-0586)', () => {
+  const holds = () => new DrizzleRecordHolds(app, clock);
+
+  test('V-T32 ⑫-보전 ① 앱 역할로 굿즈 주문과 소명에 걸면 기한이 지나도 남고, 풀면 다음 정비에 지워진다', async () => {
+    const order = await merch({ order: { order_number: 'G-20211225-1' } });
+    const body = await appeal();
+    expect(await holds().find('MERCH_ORDER', 'G-20211225-1')).toEqual({ state: 'PRESENT', targetId: order, hold: null });
+    expect(await holds().set('MERCH_ORDER', order, 'DISPUTE')).toMatchObject({ state: 'PRESENT', hold: 'DISPUTE' });
+    expect(await holds().set('MERCH_ORDER', order, 'INVESTIGATION')).toMatchObject({ hold: 'INVESTIGATION' });
+    expect(await holds().set('APPEAL', body, 'INVESTIGATION')).toMatchObject({ state: 'PRESENT', hold: 'INVESTIGATION' });
+    for (const name of ['merch-recipient-retention', 'appeal-body-retention']) await run(name);
+    expect([await named(), await bodies()]).toEqual([[order], [body]]);
+    await holds().set('MERCH_ORDER', order, null);
+    await holds().set('APPEAL', body, null);
+    for (const name of ['merch-recipient-retention', 'appeal-body-retention']) await run(name);
+    expect([await named(), await bodies()]).toEqual([[], []]);
+    // 지운 뒤에는 걸 수 없다
+    expect(await holds().set('MERCH_ORDER', order, 'DISPUTE')).toEqual({ state: 'ERASED', targetId: order, hold: null });
+    expect((await holds().set('APPEAL', body, 'DISPUTE')).state).toBe('ERASED');
+    expect((await holds().find('APPEAL', 'G-20211225-1')).state).toBe('NOT_FOUND');
+    expect((await admin.pool.query('select 1 from retention.record_hold')).rows).toHaveLength(0);
+  });
+
+  test('V-T32 ⑫-보전 ② 탈퇴해 옮겨 둔 수령인과 소명 본문에도 걸리고, 정비가 지우지 않는다', async () => {
+    const order = await merch({ order: { recipient_name: null, recipient_phone: null, delivery_address: null } });
+    const body = await appeal({ body: '' });
+    await seedRow(admin, 'retention.merch_order_recipient', { order_id: order, recipient_name: '홍길동', delete_at: at(0, -1) });
+    await seedRow(admin, 'retention.appeal_body', { appeal_id: body, body: '사정', delete_at: at(0, -1) });
+    expect((await holds().set('MERCH_ORDER', order, 'DISPUTE')).state).toBe('SEPARATED');
+    expect((await holds().set('APPEAL', body, 'DISPUTE')).state).toBe('SEPARATED');
+    for (const name of ['merch-recipient-retention', 'appeal-body-retention']) await run(name);
+    expect(await ids('select order_id::text as id from retention.merch_order_recipient')).toEqual([order]);
+    expect(await ids('select appeal_id::text as id from retention.appeal_body')).toEqual([body]);
+  });
 });

@@ -132,6 +132,8 @@ import type {
   CreateOpsReceivableCollectionBody,
   CreateOpsReceivableGuaranteeCollectionBody,
   CreateOpsReceivableWriteOffBody,
+  CreateOpsRetentionHoldBody,
+  CreateOpsRetentionHoldReleaseRequestBody,
   CreateOpsSaleReviewApprovalBody,
   CreateOpsSaleReviewRejectionBody,
   CreateOpsScannerDeviceBody,
@@ -227,6 +229,8 @@ import type {
   ReceivableAction,
   ResearchExport,
   ResearchExportCreate,
+  RetentionHold,
+  RetentionHoldPage,
   ReviewModeration,
   ScannerDevice,
   ScannerDeviceCreated,
@@ -446,6 +450,14 @@ export const getCreateOpsCaseTicketReissueResponseMock = (overrideResponse: Part
 export const getCreateOpsCaseReplyResponseMock = (overrideResponse: Partial<Extract<InquiryMessage, object>> = {}): InquiryMessage => ({messageId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), authorKind: faker.helpers.arrayElement([faker.helpers.arrayElement(['FAN','AGENT','SYSTEM'] as const), undefined]), authorDisplay: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), kind: faker.helpers.arrayElement([faker.helpers.arrayElement(['MESSAGE','PROGRESS','ANSWER'] as const), undefined]), body: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), createdAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), ...overrideResponse})
 
 export const getPutOpsCaseInquiryHoldResponseMock = (overrideResponse: Partial<Extract<InquiryRetention, object>> = {}): InquiryRetention => ({hold: faker.helpers.arrayElement([faker.helpers.arrayElement(['DISPUTE','INVESTIGATION'] as const), null]), purgeAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), ...overrideResponse})
+
+export const getListOpsRetentionHoldsResponseMock = (overrideResponse: Partial<Extract<RetentionHoldPage, object>> = {}): RetentionHoldPage => ({items: Array.from({ length: faker.number.int({min: 1, max: 10}) }, (_, i) => i + 1).map(() => ({holdId: faker.string.uuid(), targetKind: faker.helpers.arrayElement(['ORDER','MERCH_ORDER','APPEAL'] as const), targetId: faker.string.uuid(), reason: faker.helpers.arrayElement(['DISPUTE','INVESTIGATION'] as const), documentRef: faker.string.alpha({length: {min: 10, max: 20}}), note: faker.string.alpha({length: {min: 10, max: 20}}), status: faker.helpers.arrayElement(['SETTING','ACTIVE','RELEASE_REQUESTED','RELEASING','RELEASED','REJECTED'] as const), createdBy: faker.string.uuid(), createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z', overdue: faker.datatype.boolean(), releaseRequestedBy: faker.helpers.arrayElement([faker.string.uuid(), null]), releaseRequestedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), releaseNote: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), releaseConfirmedBy: faker.helpers.arrayElement([faker.string.uuid(), null]), endedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null])})), nextCursor: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), ...overrideResponse})
+
+export const getCreateOpsRetentionHoldResponseMock = (overrideResponse: Partial<Extract<RetentionHold, object>> = {}): RetentionHold => ({holdId: faker.string.uuid(), targetKind: faker.helpers.arrayElement(['ORDER','MERCH_ORDER','APPEAL'] as const), targetId: faker.string.uuid(), reason: faker.helpers.arrayElement(['DISPUTE','INVESTIGATION'] as const), documentRef: faker.string.alpha({length: {min: 10, max: 20}}), note: faker.string.alpha({length: {min: 10, max: 20}}), status: faker.helpers.arrayElement(['SETTING','ACTIVE','RELEASE_REQUESTED','RELEASING','RELEASED','REJECTED'] as const), createdBy: faker.string.uuid(), createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z', overdue: faker.datatype.boolean(), releaseRequestedBy: faker.helpers.arrayElement([faker.string.uuid(), null]), releaseRequestedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), releaseNote: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), releaseConfirmedBy: faker.helpers.arrayElement([faker.string.uuid(), null]), endedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), ...overrideResponse})
+
+export const getCreateOpsRetentionHoldReleaseRequestResponseMock = (overrideResponse: Partial<Extract<RetentionHold, object>> = {}): RetentionHold => ({holdId: faker.string.uuid(), targetKind: faker.helpers.arrayElement(['ORDER','MERCH_ORDER','APPEAL'] as const), targetId: faker.string.uuid(), reason: faker.helpers.arrayElement(['DISPUTE','INVESTIGATION'] as const), documentRef: faker.string.alpha({length: {min: 10, max: 20}}), note: faker.string.alpha({length: {min: 10, max: 20}}), status: faker.helpers.arrayElement(['SETTING','ACTIVE','RELEASE_REQUESTED','RELEASING','RELEASED','REJECTED'] as const), createdBy: faker.string.uuid(), createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z', overdue: faker.datatype.boolean(), releaseRequestedBy: faker.helpers.arrayElement([faker.string.uuid(), null]), releaseRequestedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), releaseNote: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), releaseConfirmedBy: faker.helpers.arrayElement([faker.string.uuid(), null]), endedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), ...overrideResponse})
+
+export const getCreateOpsRetentionHoldReleaseConfirmationResponseMock = (overrideResponse: Partial<Extract<RetentionHold, object>> = {}): RetentionHold => ({holdId: faker.string.uuid(), targetKind: faker.helpers.arrayElement(['ORDER','MERCH_ORDER','APPEAL'] as const), targetId: faker.string.uuid(), reason: faker.helpers.arrayElement(['DISPUTE','INVESTIGATION'] as const), documentRef: faker.string.alpha({length: {min: 10, max: 20}}), note: faker.string.alpha({length: {min: 10, max: 20}}), status: faker.helpers.arrayElement(['SETTING','ACTIVE','RELEASE_REQUESTED','RELEASING','RELEASED','REJECTED'] as const), createdBy: faker.string.uuid(), createdAt: faker.date.past().toISOString().slice(0, 19) + 'Z', overdue: faker.datatype.boolean(), releaseRequestedBy: faker.helpers.arrayElement([faker.string.uuid(), null]), releaseRequestedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), releaseNote: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), null]), releaseConfirmedBy: faker.helpers.arrayElement([faker.string.uuid(), null]), endedAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', null]), ...overrideResponse})
 
 export const getGetOpsReviewResponseMock = (overrideResponse: Partial<Extract<OpsReviewDetail, object>> = {}): OpsReviewDetail => ({review: faker.helpers.arrayElement([{reviewId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), eventId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), rating: faker.helpers.arrayElement([faker.number.int({min: 1, max: 5}), undefined]), body: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), status: faker.helpers.arrayElement([faker.helpers.arrayElement(['VISIBLE','HIDDEN','DELETED'] as const), undefined]), notice: faker.helpers.arrayElement([faker.helpers.arrayElement(['RIGHTS_TEMP','POLICY'] as const), undefined]), noticeUntil: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), takedownReason: faker.helpers.arrayElement([faker.helpers.arrayElement(['NOTICE','SAME_CONTENT','SAME_AUTHOR','RIGHTS_TEMP','POLICY','FILMING_HOLD'] as const), undefined]), authorDisplay: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), createdAt: faker.helpers.arrayElement([faker.date.past().toISOString().slice(0, 19) + 'Z', undefined]), edited: faker.helpers.arrayElement([faker.datatype.boolean(), undefined]), images: faker.helpers.arrayElement([Array.from({ length: faker.number.int({min: 1, max: 3}) }, (_, i) => i + 1).map(() => ({imageId: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), thumbnailUrl: faker.helpers.arrayElement([faker.internet.url(), undefined]), url: faker.helpers.arrayElement([faker.internet.url(), undefined]), alt: faker.helpers.arrayElement([faker.string.alpha({length: {min: 10, max: 20}}), undefined]), width: faker.helpers.arrayElement([faker.number.int(), undefined]), height: faker.helpers.arrayElement([faker.number.int(), undefined])})), undefined])}, undefined]), summary: faker.helpers.arrayElement([{total: faker.helpers.arrayElement([faker.number.int(), undefined]), byCategory: faker.helpers.arrayElement([{
         [faker.string.alphanumeric(5)]: faker.number.int()
@@ -1602,6 +1614,54 @@ export const getPutOpsCaseInquiryHoldMockHandler = (overrideResponse?: InquiryRe
     return HttpResponse.json(overrideResponse !== undefined
     ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
     : getPutOpsCaseInquiryHoldResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getListOpsRetentionHoldsMockHandler = (overrideResponse?: RetentionHoldPage | ((info: Parameters<HttpResponseResolver>[0]) => Promise<RetentionHoldPage> | RetentionHoldPage), options?: RequestHandlerOptions) => {
+  return http.get('*/v1/ops/retention-holds', async (info: Parameters<HttpResponseResolver>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getListOpsRetentionHoldsResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getCreateOpsRetentionHoldMockHandler = (overrideResponse?: RetentionHold | ((info: Parameters<HttpResponseResolver<PathParams, CreateOpsRetentionHoldBody>>[0]) => Promise<RetentionHold> | RetentionHold), options?: RequestHandlerOptions) => {
+  return http.post<PathParams, CreateOpsRetentionHoldBody>('*/v1/ops/retention-holds', async (info: Parameters<HttpResponseResolver<PathParams, CreateOpsRetentionHoldBody>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCreateOpsRetentionHoldResponseMock(),
+      { status: 201
+      })
+  }, options)
+}
+
+export const getCreateOpsRetentionHoldReleaseRequestMockHandler = (overrideResponse?: RetentionHold | ((info: Parameters<HttpResponseResolver<{ holdId: string }, CreateOpsRetentionHoldReleaseRequestBody>>[0]) => Promise<RetentionHold> | RetentionHold), options?: RequestHandlerOptions) => {
+  return http.post<{ holdId: string }, CreateOpsRetentionHoldReleaseRequestBody>('*/v1/ops/retention-holds/:holdId/release-requests', async (info: Parameters<HttpResponseResolver<{ holdId: string }, CreateOpsRetentionHoldReleaseRequestBody>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCreateOpsRetentionHoldReleaseRequestResponseMock(),
+      { status: 200
+      })
+  }, options)
+}
+
+export const getCreateOpsRetentionHoldReleaseConfirmationMockHandler = (overrideResponse?: RetentionHold | ((info: Parameters<HttpResponseResolver<{ holdId: string }>>[0]) => Promise<RetentionHold> | RetentionHold), options?: RequestHandlerOptions) => {
+  return http.post<{ holdId: string }>('*/v1/ops/retention-holds/:holdId/release-confirmations', async (info: Parameters<HttpResponseResolver<{ holdId: string }>>[0]) => {
+
+
+    return HttpResponse.json(overrideResponse !== undefined
+    ? (typeof overrideResponse === "function" ? await overrideResponse(info) : overrideResponse)
+    : getCreateOpsRetentionHoldReleaseConfirmationResponseMock(),
       { status: 200
       })
   }, options)
@@ -3031,6 +3091,10 @@ export const getOpsMock = () => [
   getCreateOpsCaseTicketReissueMockHandler(),
   getCreateOpsCaseReplyMockHandler(),
   getPutOpsCaseInquiryHoldMockHandler(),
+  getListOpsRetentionHoldsMockHandler(),
+  getCreateOpsRetentionHoldMockHandler(),
+  getCreateOpsRetentionHoldReleaseRequestMockHandler(),
+  getCreateOpsRetentionHoldReleaseConfirmationMockHandler(),
   getGetOpsReviewMockHandler(),
   getCreateOpsReviewModerationMockHandler(),
   getCreateOpsApprovalRequestMockHandler(),

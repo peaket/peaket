@@ -200,6 +200,14 @@ spec:
       to:
         - operation:
             paths:
+              - /peaket.core.v1.RetentionHoldService/*
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
               - /peaket.core.v1.ReviewModerationService/*
     - from:
         - source:
@@ -1102,6 +1110,14 @@ spec:
         - operation:
             paths:
               - /peaket.purchase.v1.PurchaseQuotaService/*
+    - from:
+        - source:
+            principals:
+              - cluster.local/ns/core/sa/ops-svc
+      to:
+        - operation:
+            paths:
+              - /peaket.purchase.v1.RetentionHoldService/*
     - from:
         - source:
             principals:

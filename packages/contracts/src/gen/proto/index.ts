@@ -3,6 +3,7 @@ export { commonV1Common } from './peaket-common-v1-common.js';
 export { controlV1Control } from './peaket-control-v1-control.js';
 export { coreV1Authoritydata } from './peaket-core-v1-authority_data.js';
 export { coreV1Core } from './peaket-core-v1-core.js';
+export { coreV1Retentionhold } from './peaket-core-v1-retention_hold.js';
 export { identityV1Authoritydata } from './peaket-identity-v1-authority_data.js';
 export { identityV1Identity } from './peaket-identity-v1-identity.js';
 export { identityV1Partnertodo } from './peaket-identity-v1-partner_todo.js';
@@ -15,6 +16,7 @@ export { purchaseV1Authoritydata } from './peaket-purchase-v1-authority_data.js'
 export { purchaseV1Fraudcancellation } from './peaket-purchase-v1-fraud_cancellation.js';
 export { purchaseV1Quota } from './peaket-purchase-v1-quota.js';
 export { purchaseV1Refund } from './peaket-purchase-v1-refund.js';
+export { purchaseV1Retentionhold } from './peaket-purchase-v1-retention_hold.js';
 export { purchaseV1Ticketstats } from './peaket-purchase-v1-ticket_stats.js';
 export { queueV1Queue } from './peaket-queue-v1-queue.js';
 export { seatmapV1Seatmap } from './peaket-seatmap-v1-seatmap.js';

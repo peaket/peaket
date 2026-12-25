@@ -139,6 +139,9 @@ export type OperationId =
   | 'createOpsReceivableGuaranteeCollection'
   | 'createOpsReceivableWriteOff'
   | 'createOpsResearchExport'
+  | 'createOpsRetentionHold'
+  | 'createOpsRetentionHoldReleaseConfirmation'
+  | 'createOpsRetentionHoldReleaseRequest'
   | 'createOpsReviewModeration'
   | 'createOpsSaleReviewApproval'
   | 'createOpsSaleReviewRejection'
@@ -407,6 +410,7 @@ export type OperationId =
   | 'listOpsPromoterContractTerms'
   | 'listOpsPromoters'
   | 'listOpsReceivables'
+  | 'listOpsRetentionHolds'
   | 'listOpsSaleReviews'
   | 'listOpsScannerDevices'
   | 'listOpsSearchZeroResultQueries'
@@ -613,6 +617,9 @@ export const OPERATIONS = {
   createOpsReceivableGuaranteeCollection: {operationId: "createOpsReceivableGuaranteeCollection",method: "POST",path: "/v1/ops/receivables/{receivableId}/guarantee-collections",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsReceivableWriteOff: {operationId: "createOpsReceivableWriteOff",method: "POST",path: "/v1/ops/receivables/{receivableId}/write-offs",host: "ops-api",kind: "write",idempotent: true,cookie: true},
   createOpsResearchExport: {operationId: "createOpsResearchExport",method: "POST",path: "/v1/ops/research-exports",host: "ops-api",kind: "write",idempotent: true,cookie: true},
+  createOpsRetentionHold: {operationId: "createOpsRetentionHold",method: "POST",path: "/v1/ops/retention-holds",host: "ops-api",kind: "write",idempotent: true,cookie: true},
+  createOpsRetentionHoldReleaseConfirmation: {operationId: "createOpsRetentionHoldReleaseConfirmation",method: "POST",path: "/v1/ops/retention-holds/{holdId}/release-confirmations",host: "ops-api",kind: "write",cookie: true},
+  createOpsRetentionHoldReleaseRequest: {operationId: "createOpsRetentionHoldReleaseRequest",method: "POST",path: "/v1/ops/retention-holds/{holdId}/release-requests",host: "ops-api",kind: "write",cookie: true},
   createOpsReviewModeration: {operationId: "createOpsReviewModeration",method: "POST",path: "/v1/ops/reviews/{reviewId}/moderation",host: "ops-api",kind: "write",cookie: true},
   createOpsSaleReviewApproval: {operationId: "createOpsSaleReviewApproval",method: "POST",path: "/v1/ops/sale-reviews/{productionId}/approvals",host: "ops-api",kind: "write",cookie: true},
   createOpsSaleReviewRejection: {operationId: "createOpsSaleReviewRejection",method: "POST",path: "/v1/ops/sale-reviews/{productionId}/rejections",host: "ops-api",kind: "write",cookie: true},
@@ -881,6 +888,7 @@ export const OPERATIONS = {
   listOpsPromoterContractTerms: {operationId: "listOpsPromoterContractTerms",method: "GET",path: "/v1/ops/promoters/{promoterId}/contract-terms",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listOpsPromoters: {operationId: "listOpsPromoters",method: "GET",path: "/v1/ops/promoters",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","q"]},
   listOpsReceivables: {operationId: "listOpsReceivables",method: "GET",path: "/v1/ops/receivables",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","status"]},
+  listOpsRetentionHolds: {operationId: "listOpsRetentionHolds",method: "GET",path: "/v1/ops/retention-holds",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","status","targetId","targetKind"]},
   listOpsSaleReviews: {operationId: "listOpsSaleReviews",method: "GET",path: "/v1/ops/sale-reviews",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit","status"]},
   listOpsScannerDevices: {operationId: "listOpsScannerDevices",method: "GET",path: "/v1/ops/scanner-devices",host: "ops-api",kind: "read",cookie: true,query: ["cursor","limit"]},
   listOpsSearchZeroResultQueries: {operationId: "listOpsSearchZeroResultQueries",method: "GET",path: "/v1/ops/search/zero-result-queries",host: "ops-api",kind: "read",cookie: true,query: ["weekStart"]},

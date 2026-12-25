@@ -88,6 +88,7 @@ import {
   type InvestigationsModuleDeps,
 } from './modules/investigations/index.js';
 import { ResearchExportsModule, type ResearchExportsModuleDeps } from './modules/research-exports/index.js';
+import { DrizzleRetentionHoldStore, MemoryRetentionHoldStore, RetentionHoldsModule, UnavailableRetentionTargets, type RetentionTargets } from './modules/retention-holds/index.js';
 import { DrizzleStatisticsLogStore, MemoryStatisticsLogStore, StatisticsLogModule, type StatisticsLogStore } from './modules/statistics-log/index.js';
 import { AccessReviewModule, DrizzleAccessReviewStore, MemoryAccessReviewStore, type AccessFindingEvidenceStore } from './modules/access-review/index.js';
 import {
@@ -256,6 +257,8 @@ interface CommonWiring {
   };
   /** 관제 실시간 표(OPS-160, F-04-1): 0.5초 조회 보드와 파트너 판매 현황 REST. 시작 조립(rt-wiring)이 만든다. 없으면 그 경로를 열지 않는다 */
   readonly realtimeTable?: RealtimeTableModuleDeps;
+  /** 보전 표시를 보낼 서비스(ADR-0586). 없으면 걸기·풀기가 503이다 */
+  readonly retentionTargets?: RetentionTargets;
   /** F-04-12 부정 예매 조사 모듈. identity·audit은 AppModule이 채운다 */
   readonly investigations?: Omit<InvestigationsModuleDeps, 'identity' | 'audit'>;
   /** F-04-19 연구 내보내기 모듈. identity는 AppModule이 채운다. 없으면 그 경로를 열지 않는다(404) */
@@ -674,6 +677,7 @@ export class AppModule {
           ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
           ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
           fanLookupModule(o, dataAccess),
+          RetentionHoldsModule.register({ store: new DrizzleRetentionHoldStore(o.database), targets: o.retentionTargets ?? new UnavailableRetentionTargets(), access: dataAccess, alerts: new RecordOpsAlert(alerts, () => o.nowMs ?? Date.now()) }),
           partnerReportsModule(o),
           ...reportsAndDecisionsModules(o, new DrizzleDecisionStore(o.database)),
           DemandForecastModule.register({ storage: 'database', database: o.database, ...demandForecastWiringFromEnv(process.env).wiring, ...(o.demandForecast ?? {}) }),
@@ -790,6 +794,7 @@ export class AppModule {
         ...(o.research && o.adminAccounts ? [ResearchExportsModule.register({ ...o.research, identity: o.adminAccounts.identity })] : []),
         ...(o.realtimeTable ? [RealtimeTableModule.register(o.realtimeTable)] : []),
         fanLookupModule(o, dataAccess),
+        RetentionHoldsModule.register({ store: new MemoryRetentionHoldStore(chain), targets: o.retentionTargets ?? new UnavailableRetentionTargets(), access: dataAccess, alerts: new RecordOpsAlert(memoryAlerts, () => o.nowMs ?? Date.now()) }),
         partnerReportsModule(o),
         ...reportsAndDecisionsModules(o, new MemoryDecisionStore(chain)),
         DemandForecastModule.register({ storage: 'memory', ...(o.demandForecast ?? {}) }),

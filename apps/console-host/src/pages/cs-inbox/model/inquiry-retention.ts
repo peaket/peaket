@@ -26,6 +26,10 @@ export function inquiryRetentionOf(raw: unknown): InquiryRetention | null {
   return { hold: v.hold, purgeText: Number.isFinite(purgeMs) ? KST_DATE.format(purgeMs) : null };
 }
 
+/** 소명 건이면 보전 표시를 걸 소명(ADR-0586). 부정 예매 소명은 사건 기록이라 core의 소명 본문이 아니다 */
+export const retentionTargetOf = (c: { kind: string; category: string; targetRef: string }): { kind: 'APPEAL'; id: string } | null =>
+  c.kind === 'APPEAL' && c.category !== 'FRAUD_CASE' && /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i.test(c.targetRef) ? { kind: 'APPEAL', id: c.targetRef } : null;
+
 /** 표시를 바꿀 수 있는 사람과 화면(서버가 다시 본다, 휴대폰은 보기만) */
 export const canSetHold = (role: string, phone: boolean): boolean => !phone && (role === 'cs_agent' || role === 'cs_lead');
 

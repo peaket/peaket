@@ -453,6 +453,12 @@ export type ProblemType =
   | 'research-export-not-ready'
   | 'restriction-too-long'
   | 'retention-ended'
+  | 'retention-hold-access-log-unavailable'
+  | 'retention-hold-exists'
+  | 'retention-hold-self-release'
+  | 'retention-hold-state-conflict'
+  | 'retention-hold-target-erased'
+  | 'retention-hold-unavailable'
   | 'review-already-written'
   | 'review-eligibility-unavailable'
   | 'review-event-cancelled'
@@ -1043,6 +1049,12 @@ export const PROBLEM_TYPES = {
   'research-export-not-ready': { status: 409, title: "연구용 내보내기를 아직 만드는 중입니다" },
   'restriction-too-long': { status: 422, title: "이용 제한은 1년을 넘길 수 없습니다" },
   'retention-ended': { status: 410, title: "보관 기간이 끝났습니다" },
+  'retention-hold-access-log-unavailable': { status: 503, title: "접속기록을 남기지 못해 보전 표시를 다루지 못했습니다" },
+  'retention-hold-exists': { status: 409, title: "이 기록에는 이미 보전 표시가 있습니다" },
+  'retention-hold-self-release': { status: 403, title: "풀기를 요청한 사람은 확인할 수 없습니다" },
+  'retention-hold-state-conflict': { status: 409, title: "지금 상태에서는 할 수 없습니다" },
+  'retention-hold-target-erased': { status: 409, title: "이미 지운 기록이라 보전할 수 없습니다" },
+  'retention-hold-unavailable': { status: 503, title: "보전 표시를 지금 반영하지 못했습니다" },
   'review-already-written': { status: 409, title: "이 회차의 후기를 이미 썼습니다" },
   'review-eligibility-unavailable': { status: 503, title: "후기 자격을 잠시 확인할 수 없습니다" },
   'review-event-cancelled': { status: 403, title: "취소된 회차에는 후기를 쓸 수 없습니다" },

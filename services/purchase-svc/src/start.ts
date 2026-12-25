@@ -205,6 +205,9 @@ import {
   DrizzleAccountMergeReads,
   DrizzleTicketStats,
   GetDailyTicketCounts,
+  DrizzleRetentionHolds,
+  retentionHoldHandlers,
+  retentionHoldServiceDefinition,
   ticketStatsHandlers,
   ticketStatsPackage,
   ProcessAccountWithdrawal,
@@ -1286,6 +1289,11 @@ export async function start(o: StartOptions): Promise<StartedService> {
         { log: service.logger, ...(internalGrpcToken ? { internalToken: internalGrpcToken } : {}) },
       ),
     });
+    // 분쟁·수사가 끝날 때까지 예매자 정보를 지우지 않는 표시(ops-svc만, ADR-0586)
+    grpcServices.push({
+      definition: retentionHoldServiceDefinition(),
+      handlers: retentionHoldHandlers(new DrizzleRetentionHolds(database, systemClock), (method, err) => service.logger.error({ err: errorSummary(err), method }, 'RetentionHoldService 처리 실패')),
+    });
     const quotaSales = new DrizzleSeatSales(database);
     const checkPurchaseQuota = new CheckPurchaseQuota({
       config: (eventId) => seatMap.config(eventId),
@@ -1316,7 +1324,7 @@ export async function start(o: StartOptions): Promise<StartedService> {
       profile: service.config.grpcLbProfile,
       metrics: service.metrics,
       services: grpcServices,
-      internal: { ...(internalGrpcToken ? { token: internalGrpcToken } : {}), services: ['peaket.purchase.v1.EventRefundService', 'peaket.purchase.v1.FraudCancellationService', 'peaket.purchase.v1.WithdrawalParticipantService', 'peaket.purchase.v1.AccountMergeCheckService', 'peaket.purchase.v1.TicketStatsService'] },
+      internal: { ...(internalGrpcToken ? { token: internalGrpcToken } : {}), services: ['peaket.purchase.v1.EventRefundService', 'peaket.purchase.v1.FraudCancellationService', 'peaket.purchase.v1.WithdrawalParticipantService', 'peaket.purchase.v1.AccountMergeCheckService', 'peaket.purchase.v1.TicketStatsService', 'peaket.purchase.v1.RetentionHoldService'] },
     });
     service.logger.info({ port: refundGrpc.port }, 'purchase-svc gRPC 포트를 열었다');
   } else if (grpcServices.length > 0) {

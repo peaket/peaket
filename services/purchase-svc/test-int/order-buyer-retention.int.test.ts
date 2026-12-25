@@ -9,6 +9,7 @@ import { urlOf } from '../../../packages/platform/test-int/partition-stage.js';
 import { migratePurchase } from '../scripts/migrate.mjs';
 import { DrizzleAuthorityOrders } from '../src/modules/authority-data/index.js';
 import { DrizzleOrderBuyerRetention, orderBuyerRetentionTasks } from '../src/modules/booking/adapters/db/drizzle-order-buyer-retention.js';
+import { DrizzleRetentionHolds } from '../src/modules/booking/index.js';
 import { type PostgresContainer, startPostgres } from './postgres.js';
 
 const DAY = 86_400_000;
@@ -172,12 +173,53 @@ describe('V-T32 ⑪ 탈퇴 회원 예매자 정보의 분리 보관', () => {
     await store.add(gone);
     await run('order-buyer-separate');
     await expect(app.pool.query('select buyer_name from retention.order_buyer')).rejects.toThrow(/permission denied/);
-    await expect(app.pool.query('insert into retention.order_hold (order_id, reason, held_at) values ($1, $2, now())', [mine, 'DISPUTE'])).rejects.toThrow(/permission denied/);
+    // 표시는 걸 수 있지만(ADR-0586) 건 때를 바꾸거나 다른 주문으로 옮기지는 못한다
+    for (const change of ['held_at = now()', 'order_id = gen_random_uuid()']) await expect(app.pool.query(`update retention.order_hold set ${change}`), change).rejects.toThrow(/permission denied/);
     const authority = new DrizzleAuthorityOrders(app);
     const scope = { item: 'BUYER_INFO' as const, accountIds: [gone] };
     expect(await authority.countOrders(scope, { statementTimeoutMs: 5_000 })).toBe(1);
     expect(await authority.ordersAfter(scope, undefined, 10, { statementTimeoutMs: 5_000 })).toMatchObject([{ id: mine, buyerName: '홍길동', buyerPhone: '+821000000000' }]);
     // 같은 연결을 다음 질의가 써도 역할은 돌아와 있다
     await expect(app.pool.query('select buyer_name from retention.order_buyer')).rejects.toThrow(/permission denied/);
+  });
+});
+
+describe('V-T32 ⑩ 관제가 거는 보전 표시(ADR-0586)', () => {
+  const holds = () => new DrizzleRetentionHolds(app, clock);
+  const run = async (name: string) => orderBuyerRetentionTasks(app, clock).find((t) => t.name === name)!.run();
+
+  test('V-T32 ⑩-보전 ① 앱 역할로 예매번호로 찾아 걸면 기한이 지나도 남고, 풀면 다음 정비에 지워진다', async () => {
+    const id = await order();
+    await owner.pool.query('update purchase_order set booking_no = $2 where id = $1', [id, '2021122500001']);
+    expect(await holds().find('ORDER', '2021122500001')).toEqual({ state: 'PRESENT', targetId: id, hold: null });
+    expect(await holds().set('ORDER', id, 'DISPUTE')).toEqual({ state: 'PRESENT', targetId: id, hold: 'DISPUTE' });
+    // 다시 보내도 같고, 건 때는 바뀌지 않는다
+    const heldAt = async () => (await owner.pool.query<{ at: Date }>('select held_at as at from retention.order_hold')).rows.map((r) => r.at.getTime());
+    const first = await heldAt();
+    await holds().set('ORDER', id, 'INVESTIGATION');
+    expect(await heldAt()).toEqual(first);
+    await run('order-buyer-retention');
+    expect(await named()).toEqual([id]);
+    expect(await holds().set('ORDER', id, null)).toEqual({ state: 'PRESENT', targetId: id, hold: null });
+    await run('order-buyer-retention');
+    expect(await named()).toEqual([]);
+  });
+
+  test('V-T32 ⑩-보전 ② 탈퇴해 옮겨 둔 예매자 정보에도 걸린다', async () => {
+    const id = await order();
+    await owner.pool.query("insert into retention.order_buyer (order_id, buyer_name, buyer_phone, moved_at, delete_at) select id, buyer_name, buyer_phone, now(), $2 from purchase_order where id = $1", [id, new Date(NOW - DAY)]);
+    await owner.pool.query('update purchase_order set buyer_name = null, buyer_phone = null where id = $1', [id]);
+    expect(await holds().set('ORDER', id, 'INVESTIGATION')).toMatchObject({ state: 'SEPARATED', hold: 'INVESTIGATION' });
+    await run('order-buyer-retention');
+    expect((await kept()).map((r) => r.id)).toEqual([id]);
+  });
+
+  test('V-T32 ⑩-보전 ③ 이미 지운 주문과 없는 주문에는 걸지 않는다', async () => {
+    const id = await order();
+    await run('order-buyer-retention');
+    expect(await holds().set('ORDER', id, 'DISPUTE')).toEqual({ state: 'ERASED', targetId: id, hold: null });
+    expect((await holds().set('ORDER', randomUUID(), 'DISPUTE')).state).toBe('NOT_FOUND');
+    expect((await holds().find('ORDER', '없음')).state).toBe('NOT_FOUND');
+    expect((await owner.pool.query('select 1 from retention.order_hold')).rows).toHaveLength(0);
   });
 });

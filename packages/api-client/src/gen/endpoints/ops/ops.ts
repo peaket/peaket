@@ -130,6 +130,8 @@ import type {
   CreateOpsReceivableCollectionBody,
   CreateOpsReceivableGuaranteeCollectionBody,
   CreateOpsReceivableWriteOffBody,
+  CreateOpsRetentionHoldBody,
+  CreateOpsRetentionHoldReleaseRequestBody,
   CreateOpsSaleReviewApprovalBody,
   CreateOpsSaleReviewRejectionBody,
   CreateOpsScannerDeviceBody,
@@ -202,6 +204,7 @@ import type {
   ListOpsPromotersParams,
   ListOpsReceivables200,
   ListOpsReceivablesParams,
+  ListOpsRetentionHoldsParams,
   ListOpsSaleReviewsParams,
   ListOpsScannerDevices200,
   ListOpsScannerDevicesParams,
@@ -259,6 +262,8 @@ import type {
   ReportStage,
   ResearchExport,
   ResearchExportCreate,
+  RetentionHold,
+  RetentionHoldPage,
   ReviewModeration,
   ScannerDevice,
   ScannerDeviceCreated,
@@ -9302,6 +9307,523 @@ export const usePutOpsCaseInquiryHold = <TError = ErrorType<ProblemResponse>,
         TContext
       > => {
       return useMutation(getPutOpsCaseInquiryHoldMutationOptions(options), queryClient);
+    }
+    export type listOpsRetentionHoldsResponse200 = {
+  data: RetentionHoldPage
+  status: 200
+}
+
+export type listOpsRetentionHoldsResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type listOpsRetentionHoldsResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type listOpsRetentionHoldsResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type listOpsRetentionHoldsResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type listOpsRetentionHoldsResponseSuccess = (listOpsRetentionHoldsResponse200) & {
+  headers: Headers;
+};
+export type listOpsRetentionHoldsResponseError = (listOpsRetentionHoldsResponse400 | listOpsRetentionHoldsResponse401 | listOpsRetentionHoldsResponse403 | listOpsRetentionHoldsResponse503) & {
+  headers: Headers;
+};
+
+export const getListOpsRetentionHoldsUrl = (params?: ListOpsRetentionHoldsParams,) => {
+  const normalizedParams = new URLSearchParams();
+
+  Object.entries(params || {}).forEach(([key, value]) => {
+
+    if (value !== undefined) {
+      normalizedParams.append(key, value === null ? 'null' : String(value))
+    }
+  });
+
+  const stringifiedParams = normalizedParams.toString();
+
+  return stringifiedParams.length > 0 ? `/v1/ops/retention-holds?${stringifiedParams}` : `/v1/ops/retention-holds`
+}
+
+/**
+ * FR-044, FR-034, ADR-0586. status가 없으면 끝나지 않은 표시(SETTING·ACTIVE·RELEASE_REQUESTED·RELEASING)만 준다. 조회마다 접속기록을 남기고, 남기지 못하면 503이다. Cache-Control: private, no-store
+ * @summary 보전 표시 목록(최근에 건 것부터)
+ */
+export const listOpsRetentionHolds = async (params?: ListOpsRetentionHoldsParams, options?: Parameters<typeof orvalFetch>[1]): Promise<listOpsRetentionHoldsResponseSuccess> => {
+
+  return orvalFetch<listOpsRetentionHoldsResponseSuccess>(getListOpsRetentionHoldsUrl(params),
+  {
+    ...options,
+    method: 'GET'
+
+
+  }
+);}
+
+
+
+
+
+export const getListOpsRetentionHoldsQueryKey = (params?: ListOpsRetentionHoldsParams,) => {
+    return [
+    `/v1/ops/retention-holds`, ...(params ? [params] : [])
+    ] as const;
+    }
+
+
+export const getListOpsRetentionHoldsQueryOptions = <TData = Awaited<ReturnType<typeof listOpsRetentionHolds>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(params?: ListOpsRetentionHoldsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsRetentionHolds>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+) => {
+
+const {query: queryOptions, request: requestOptions} = options ?? {};
+
+  const queryKey =  queryOptions?.queryKey ?? getListOpsRetentionHoldsQueryKey(params);
+
+
+
+    const queryFn: QueryFunction<Awaited<ReturnType<typeof listOpsRetentionHolds>>> = ({ signal }) => listOpsRetentionHolds(params, { signal, ...requestOptions });
+
+
+
+
+
+   return  { queryKey, queryFn, ...queryOptions} as UseQueryOptions<Awaited<ReturnType<typeof listOpsRetentionHolds>>, TError, TData> & { queryKey: DataTag<QueryKey, TData, TError> }
+}
+
+export type ListOpsRetentionHoldsQueryResult = NonNullable<Awaited<ReturnType<typeof listOpsRetentionHolds>>>
+export type ListOpsRetentionHoldsQueryError = ErrorType<ProblemResponse | UnauthorizedResponse>
+
+
+export function useListOpsRetentionHolds<TData = Awaited<ReturnType<typeof listOpsRetentionHolds>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+ params: undefined |  ListOpsRetentionHoldsParams, options: { query:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsRetentionHolds>>, TError, TData>> & Pick<
+        DefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOpsRetentionHolds>>,
+          TError,
+          Awaited<ReturnType<typeof listOpsRetentionHolds>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  DefinedUseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListOpsRetentionHolds<TData = Awaited<ReturnType<typeof listOpsRetentionHolds>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+ params?: ListOpsRetentionHoldsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsRetentionHolds>>, TError, TData>> & Pick<
+        UndefinedInitialDataOptions<
+          Awaited<ReturnType<typeof listOpsRetentionHolds>>,
+          TError,
+          Awaited<ReturnType<typeof listOpsRetentionHolds>>
+        > , 'initialData'
+      >, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+export function useListOpsRetentionHolds<TData = Awaited<ReturnType<typeof listOpsRetentionHolds>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+ params?: ListOpsRetentionHoldsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsRetentionHolds>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+  ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> }
+/**
+ * @summary 보전 표시 목록(최근에 건 것부터)
+ */
+
+export function useListOpsRetentionHolds<TData = Awaited<ReturnType<typeof listOpsRetentionHolds>>, TError = ErrorType<ProblemResponse | UnauthorizedResponse>>(
+ params?: ListOpsRetentionHoldsParams, options?: { query?:Partial<UseQueryOptions<Awaited<ReturnType<typeof listOpsRetentionHolds>>, TError, TData>>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient
+ ):  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> } {
+
+  const queryOptions = getListOpsRetentionHoldsQueryOptions(params,options)
+
+  const query = useQuery(queryOptions, queryClient) as  UseQueryResult<TData, TError> & { queryKey: DataTag<QueryKey, TData, TError> };
+
+  return withQueryKey(query, queryOptions.queryKey);
+}
+
+
+
+
+
+
+export type createOpsRetentionHoldResponse201 = {
+  data: RetentionHold
+  status: 201
+}
+
+export type createOpsRetentionHoldResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsRetentionHoldResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsRetentionHoldResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsRetentionHoldResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsRetentionHoldResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsRetentionHoldResponse422 = {
+  data: ProblemResponse
+  status: 422
+}
+
+export type createOpsRetentionHoldResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createOpsRetentionHoldResponseSuccess = (createOpsRetentionHoldResponse201) & {
+  headers: Headers;
+};
+export type createOpsRetentionHoldResponseError = (createOpsRetentionHoldResponse400 | createOpsRetentionHoldResponse401 | createOpsRetentionHoldResponse403 | createOpsRetentionHoldResponse404 | createOpsRetentionHoldResponse409 | createOpsRetentionHoldResponse422 | createOpsRetentionHoldResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsRetentionHoldUrl = () => {
+
+
+
+
+  return `/v1/ops/retention-holds`
+}
+
+/**
+ * FR-044, FR-034, ADR-0586. 주문·굿즈 주문·소명의 개인정보를 기한이 지나도 지우지 않게 한다. 탈퇴해 분리 보관한 기록에도 걸린다. 이미 지운 기록에는 걸 수 없다. ops-svc가 원장과 감사 기록을 먼저 쓰고 기록을 가진 서비스(purchase-svc·core-svc)에 보낸다. 보내지 못하면 503이고 status SETTING으로 남아 1분마다 다시 보낸다. 같은 멱등 키로 다시 부르면 같은 표시를 돌려준다
+ * @summary 보전 표시 걸기(근거 문서 번호와 까닭 필수)
+ */
+export const createOpsRetentionHold = async (createOpsRetentionHoldBody: CreateOpsRetentionHoldBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsRetentionHoldResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsRetentionHoldResponseSuccess>(getCreateOpsRetentionHoldUrl(),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createOpsRetentionHoldBody)
+  }
+);}
+
+
+
+
+
+export const getCreateOpsRetentionHoldMutationKey = () => ['createOpsRetentionHold'] as const;
+
+export const getCreateOpsRetentionHoldMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsRetentionHold>>, TError,CreateOpsRetentionHoldMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createOpsRetentionHold>>, TError,CreateOpsRetentionHoldMutationVariables, TContext> => {
+
+const mutationKey = getCreateOpsRetentionHoldMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsRetentionHold>>, CreateOpsRetentionHoldMutationVariables> = (props) => {
+          const {data} = props ?? {};
+
+          return  createOpsRetentionHold(data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateOpsRetentionHoldMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsRetentionHold>>>
+    export type CreateOpsRetentionHoldMutationBody = BodyType<CreateOpsRetentionHoldBody>
+    export type CreateOpsRetentionHoldMutationError = ErrorType<ProblemResponse | UnauthorizedResponse>
+    export type CreateOpsRetentionHoldMutationVariables = {data: BodyType<CreateOpsRetentionHoldBody>}
+
+    /**
+ * @summary 보전 표시 걸기(근거 문서 번호와 까닭 필수)
+ */
+export const useCreateOpsRetentionHold = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsRetentionHold>>, TError,CreateOpsRetentionHoldMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createOpsRetentionHold>>,
+        TError,
+        CreateOpsRetentionHoldMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateOpsRetentionHoldMutationOptions(options), queryClient);
+    }
+    export type createOpsRetentionHoldReleaseRequestResponse200 = {
+  data: RetentionHold
+  status: 200
+}
+
+export type createOpsRetentionHoldReleaseRequestResponse400 = {
+  data: ProblemResponse
+  status: 400
+}
+
+export type createOpsRetentionHoldReleaseRequestResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsRetentionHoldReleaseRequestResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsRetentionHoldReleaseRequestResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsRetentionHoldReleaseRequestResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsRetentionHoldReleaseRequestResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createOpsRetentionHoldReleaseRequestResponseSuccess = (createOpsRetentionHoldReleaseRequestResponse200) & {
+  headers: Headers;
+};
+export type createOpsRetentionHoldReleaseRequestResponseError = (createOpsRetentionHoldReleaseRequestResponse400 | createOpsRetentionHoldReleaseRequestResponse401 | createOpsRetentionHoldReleaseRequestResponse403 | createOpsRetentionHoldReleaseRequestResponse404 | createOpsRetentionHoldReleaseRequestResponse409 | createOpsRetentionHoldReleaseRequestResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsRetentionHoldReleaseRequestUrl = (holdId: string,) => {
+
+
+
+
+  return `/v1/ops/retention-holds/${encodeURIComponent(String(holdId))}/release-requests`
+}
+
+/**
+ * FR-044, ADR-0586. 걸린 표시(ACTIVE)만 받는다. 다른 사람이 확인해야 풀린다. 같은 사람이 같은 까닭으로 다시 보내면 같은 답이다
+ * @summary 보전 표시 풀기 요청(까닭 필수, 확인 전에는 표시가 그대로)
+ */
+export const createOpsRetentionHoldReleaseRequest = async (holdId: string,
+    createOpsRetentionHoldReleaseRequestBody: CreateOpsRetentionHoldReleaseRequestBody, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsRetentionHoldReleaseRequestResponseSuccess> => {
+
+    const getHeaders = (h?: NonNullable<RequestInit['headers']>): Record<string, string | readonly string[]> => {
+    if (!h) return {};
+    if (h instanceof Headers) return Object.fromEntries(h.entries());
+    if (Symbol.iterator in h) {
+      return Object.fromEntries(
+        Array.from(h as Iterable<Iterable<string>>, (entry) => Array.from(entry) as [string, string]),
+      );
+    }
+    const headers: Record<string, string | readonly string[]> = {};
+    for (const [name, value] of Object.entries<string | readonly string[] | undefined>(h)) {
+      if (value !== undefined) headers[name] = value;
+    }
+    return headers;
+  };
+return orvalFetch<createOpsRetentionHoldReleaseRequestResponseSuccess>(getCreateOpsRetentionHoldReleaseRequestUrl(holdId),
+  {
+    ...options,
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', ...getHeaders(options?.headers) },
+    body: JSON.stringify(createOpsRetentionHoldReleaseRequestBody)
+  }
+);}
+
+
+
+
+
+export const getCreateOpsRetentionHoldReleaseRequestMutationKey = () => ['createOpsRetentionHoldReleaseRequest'] as const;
+
+export const getCreateOpsRetentionHoldReleaseRequestMutationOptions = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsRetentionHoldReleaseRequest>>, TError,CreateOpsRetentionHoldReleaseRequestMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createOpsRetentionHoldReleaseRequest>>, TError,CreateOpsRetentionHoldReleaseRequestMutationVariables, TContext> => {
+
+const mutationKey = getCreateOpsRetentionHoldReleaseRequestMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsRetentionHoldReleaseRequest>>, CreateOpsRetentionHoldReleaseRequestMutationVariables> = (props) => {
+          const {holdId,data} = props ?? {};
+
+          return  createOpsRetentionHoldReleaseRequest(holdId,data,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateOpsRetentionHoldReleaseRequestMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsRetentionHoldReleaseRequest>>>
+    export type CreateOpsRetentionHoldReleaseRequestMutationBody = BodyType<CreateOpsRetentionHoldReleaseRequestBody>
+    export type CreateOpsRetentionHoldReleaseRequestMutationError = ErrorType<ProblemResponse | UnauthorizedResponse>
+    export type CreateOpsRetentionHoldReleaseRequestMutationVariables = {holdId: string;data: BodyType<CreateOpsRetentionHoldReleaseRequestBody>}
+
+    /**
+ * @summary 보전 표시 풀기 요청(까닭 필수, 확인 전에는 표시가 그대로)
+ */
+export const useCreateOpsRetentionHoldReleaseRequest = <TError = ErrorType<ProblemResponse | UnauthorizedResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsRetentionHoldReleaseRequest>>, TError,CreateOpsRetentionHoldReleaseRequestMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createOpsRetentionHoldReleaseRequest>>,
+        TError,
+        CreateOpsRetentionHoldReleaseRequestMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateOpsRetentionHoldReleaseRequestMutationOptions(options), queryClient);
+    }
+    export type createOpsRetentionHoldReleaseConfirmationResponse200 = {
+  data: RetentionHold
+  status: 200
+}
+
+export type createOpsRetentionHoldReleaseConfirmationResponse401 = {
+  data: UnauthorizedResponse
+  status: 401
+}
+
+export type createOpsRetentionHoldReleaseConfirmationResponse403 = {
+  data: ProblemResponse
+  status: 403
+}
+
+export type createOpsRetentionHoldReleaseConfirmationResponse404 = {
+  data: ProblemResponse
+  status: 404
+}
+
+export type createOpsRetentionHoldReleaseConfirmationResponse409 = {
+  data: ProblemResponse
+  status: 409
+}
+
+export type createOpsRetentionHoldReleaseConfirmationResponse503 = {
+  data: ProblemResponse
+  status: 503
+}
+
+export type createOpsRetentionHoldReleaseConfirmationResponseSuccess = (createOpsRetentionHoldReleaseConfirmationResponse200) & {
+  headers: Headers;
+};
+export type createOpsRetentionHoldReleaseConfirmationResponseError = (createOpsRetentionHoldReleaseConfirmationResponse401 | createOpsRetentionHoldReleaseConfirmationResponse403 | createOpsRetentionHoldReleaseConfirmationResponse404 | createOpsRetentionHoldReleaseConfirmationResponse409 | createOpsRetentionHoldReleaseConfirmationResponse503) & {
+  headers: Headers;
+};
+
+export const getCreateOpsRetentionHoldReleaseConfirmationUrl = (holdId: string,) => {
+
+
+
+
+  return `/v1/ops/retention-holds/${encodeURIComponent(String(holdId))}/release-confirmations`
+}
+
+/**
+ * FR-044, ADR-0586. 확인하면 표시가 풀리고, 기한이 지난 기록은 다음 정비에 지워진다. 서비스에 닿지 못하면 503이고 status RELEASING으로 남아 1분마다 다시 보낸다. 같은 사람이 다시 보내면 같은 답이다
+ * @summary 보전 표시 풀기 확인(요청한 사람이 아닌 commander·cs_lead)
+ */
+export const createOpsRetentionHoldReleaseConfirmation = async (holdId: string, options?: Parameters<typeof orvalFetch>[1]): Promise<createOpsRetentionHoldReleaseConfirmationResponseSuccess> => {
+
+  return orvalFetch<createOpsRetentionHoldReleaseConfirmationResponseSuccess>(getCreateOpsRetentionHoldReleaseConfirmationUrl(holdId),
+  {
+    ...options,
+    method: 'POST'
+
+
+  }
+);}
+
+
+
+
+
+export const getCreateOpsRetentionHoldReleaseConfirmationMutationKey = () => ['createOpsRetentionHoldReleaseConfirmation'] as const;
+
+export const getCreateOpsRetentionHoldReleaseConfirmationMutationOptions = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsRetentionHoldReleaseConfirmation>>, TError,CreateOpsRetentionHoldReleaseConfirmationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+): UseMutationOptions<Awaited<ReturnType<typeof createOpsRetentionHoldReleaseConfirmation>>, TError,CreateOpsRetentionHoldReleaseConfirmationMutationVariables, TContext> => {
+
+const mutationKey = getCreateOpsRetentionHoldReleaseConfirmationMutationKey();
+const {mutation: mutationOptions, request: requestOptions} = options ?
+      options.mutation && 'mutationKey' in options.mutation && options.mutation.mutationKey ?
+      options
+      : {...options, mutation: {...options.mutation, mutationKey}}
+      : {mutation: { mutationKey, }, request: undefined};
+
+
+
+
+      const mutationFn: MutationFunction<Awaited<ReturnType<typeof createOpsRetentionHoldReleaseConfirmation>>, CreateOpsRetentionHoldReleaseConfirmationMutationVariables> = (props) => {
+          const {holdId} = props ?? {};
+
+          return  createOpsRetentionHoldReleaseConfirmation(holdId,requestOptions)
+        }
+
+
+
+
+
+
+  return  { mutationFn, ...mutationOptions }}
+
+    export type CreateOpsRetentionHoldReleaseConfirmationMutationResult = NonNullable<Awaited<ReturnType<typeof createOpsRetentionHoldReleaseConfirmation>>>
+
+    export type CreateOpsRetentionHoldReleaseConfirmationMutationError = ErrorType<UnauthorizedResponse | ProblemResponse>
+    export type CreateOpsRetentionHoldReleaseConfirmationMutationVariables = {holdId: string}
+
+    /**
+ * @summary 보전 표시 풀기 확인(요청한 사람이 아닌 commander·cs_lead)
+ */
+export const useCreateOpsRetentionHoldReleaseConfirmation = <TError = ErrorType<UnauthorizedResponse | ProblemResponse>,
+    TContext = unknown>(options?: { mutation?:UseMutationOptions<Awaited<ReturnType<typeof createOpsRetentionHoldReleaseConfirmation>>, TError,CreateOpsRetentionHoldReleaseConfirmationMutationVariables, TContext>, request?: SecondParameter<typeof orvalFetch>}
+ , queryClient?: QueryClient): UseMutationResult<
+        Awaited<ReturnType<typeof createOpsRetentionHoldReleaseConfirmation>>,
+        TError,
+        CreateOpsRetentionHoldReleaseConfirmationMutationVariables,
+        TContext
+      > => {
+      return useMutation(getCreateOpsRetentionHoldReleaseConfirmationMutationOptions(options), queryClient);
     }
     export type getOpsReviewResponse200 = {
   data: OpsReviewDetail

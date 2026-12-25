@@ -1,0 +1,65 @@
+// 분쟁·수사가 끝날 때까지 주문의 예매자 정보를 지우지 않게 하는 보전 표시(docs/data.md §6, ADR-0586, FR-044).
+// 부르는 쪽은 ops-svc만이다. 누가 왜 걸고 풀었는지, 두 사람의 확인은 ops-svc가 맡고(ADR-0586) 이 서비스는 표시만 가진다.
+// 이름·연락처·글은 싣지 않는다. 지웠는지 아닌지만 답한다.
+syntax = "proto3";
+
+package peaket.purchase.v1;
+
+service RetentionHoldService {
+  // 대상을 찾고 지금 상태를 답한다. 없는 대상도 오류가 아니라 NOT_FOUND 상태다
+  rpc GetRetentionTarget(GetRetentionTargetRequest) returns (GetRetentionTargetResponse);
+  // 표시를 걸거나(사유) 푼다(UNSPECIFIED). 같은 값을 다시 보내도 결과가 같다.
+  // 이미 지웠거나 없는 대상에는 걸지 않고 그 상태를 답한다. 원래 행을 잠그고 보므로 지우는 일과 겹치지 않는다
+  rpc SetRetentionHold(SetRetentionHoldRequest) returns (SetRetentionHoldResponse);
+}
+
+enum RetentionTargetKind {
+  RETENTION_TARGET_KIND_UNSPECIFIED = 0;
+  // 주문의 예매자 이름·연락처
+  RETENTION_TARGET_KIND_ORDER = 1;
+}
+
+enum RetentionTargetState {
+  RETENTION_TARGET_STATE_UNSPECIFIED = 0;
+  // 그런 기록이 없다
+  RETENTION_TARGET_STATE_NOT_FOUND = 1;
+  // 기한이 지나 이미 지웠다. 걸 수 없다
+  RETENTION_TARGET_STATE_ERASED = 2;
+  // 원래 자리에 있다
+  RETENTION_TARGET_STATE_PRESENT = 3;
+  // 탈퇴한 회원의 것이라 보존 전용 표로 옮겨 두었다. 걸 수 있다
+  RETENTION_TARGET_STATE_SEPARATED = 4;
+}
+
+enum RetentionHoldReason {
+  RETENTION_HOLD_REASON_UNSPECIFIED = 0;
+  // 끝나지 않은 분쟁(소송·분쟁 조정)
+  RETENTION_HOLD_REASON_DISPUTE = 1;
+  // 끝나지 않은 수사기관·법원의 요청
+  RETENTION_HOLD_REASON_INVESTIGATION = 2;
+}
+
+message GetRetentionTargetRequest {
+  RetentionTargetKind kind = 1;
+  // 기록의 ID(UUID)나 사람이 읽는 번호(예매번호)
+  string ref = 2;
+}
+
+message GetRetentionTargetResponse {
+  RetentionTargetState state = 1;
+  // 기록의 ID. NOT_FOUND면 비운다
+  string target_id = 2;
+  // 지금 걸린 표시. 없으면 UNSPECIFIED다
+  RetentionHoldReason hold = 3;
+}
+
+message SetRetentionHoldRequest {
+  RetentionTargetKind kind = 1;
+  string target_id = 2;
+  RetentionHoldReason hold = 3;
+}
+
+message SetRetentionHoldResponse {
+  RetentionTargetState state = 1;
+  RetentionHoldReason hold = 2;
+}

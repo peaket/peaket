@@ -15,7 +15,7 @@ import { appendAuditIn, type AuditChain, type AuditRecord } from './audit.js';
 export const ADMIN_DATA_ACCESS_RECORD_TYPE = 'ADMIN_DATA_ACCESS_RECORDED';
 
 export type AdminDataAccessAction = 'LIST' | 'DOWNLOAD' | 'VIEW_UNMASKED' | 'DATA_EXPORT';
-export type AdminDataAccessTargetKind = 'ATTENDEE_LIST' | 'SHIPPING_LIST' | 'FAN_PROFILE' | 'DATA_REQUEST' | 'FRAUD_CASE';
+export type AdminDataAccessTargetKind = 'ATTENDEE_LIST' | 'SHIPPING_LIST' | 'FAN_PROFILE' | 'DATA_REQUEST' | 'FRAUD_CASE' | 'RETENTION_HOLD';
 
 export interface AdminDataAccessRow {
   readonly id: string;

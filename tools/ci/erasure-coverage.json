@@ -62,7 +62,8 @@
       "product_stock": "none: 공개 카탈로그·운영 설정이라 개인정보가 없다",
       "search_zero_query": "none: 가린 검색어와 횟수만 든다. 계정과 잇지 않는다",
       "merch_confirm_job": "none: 일감 표다. 일이 끝나면 지우고 되살아나도 보존 원장의 주문·결제 ID만 든다",
-      "withdrawn_account": "none: 옮길 것이 남은 탈퇴 계정의 목록이다. 되살아나면 정비가 남은 것을 옮기고 다시 뺀다"
+      "withdrawn_account": "none: 옮길 것이 남은 탈퇴 계정의 목록이다. 되살아나면 정비가 남은 것을 옮기고 다시 뺀다",
+      "record_hold": "none: 보전 표시를 푸는 것이다. 개인정보가 없고, 누가 풀었는지는 ops retention_hold에 남는다(ADR-0586)"
     },
     "payment-svc": {
       "payment_event": "target: payment",
@@ -78,7 +79,8 @@
       "order_saga_job": "none: 일감 표다. 일이 끝나면 지우고 되살아나도 보존 원장의 주문·결제 ID만 든다",
       "ticket_void_job": "none: 일감 표다. 일이 끝나면 지우고 되살아나도 보존 원장의 주문·결제 ID만 든다",
       "seat_sale": "none: 예약이 풀린 좌석 행이다. 주문 원장은 남는다",
-      "withdrawn_account": "none: 옮길 것이 남은 탈퇴 계정의 목록이다. 되살아나면 정비가 남은 것을 옮기고 다시 뺀다"
+      "withdrawn_account": "none: 옮길 것이 남은 탈퇴 계정의 목록이다. 되살아나면 정비가 남은 것을 옮기고 다시 뺀다",
+      "order_hold": "none: 보전 표시를 푸는 것이다. 개인정보가 없고, 누가 풀었는지는 ops retention_hold에 남는다(ADR-0586)"
     },
     "ticket-svc": {
       "transfer_withdrawal_run": "target: transfer-withdrawal-run",

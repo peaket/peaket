@@ -172,6 +172,8 @@ const GRPC = {
     'peaket.core.v1.MergeNoticeService': ['identity-svc'],
     // 알림 템플릿 제공자 제출·상태 확인: ops-svc만(core.proto 머리 주석, docs/api/proto/README.md §3 F-06-11 행, ADR-0391 결정 5)
     'peaket.core.v1.NotificationTemplateService': ['ops-svc'],
+    // 분쟁·수사 보전 표시: ops-svc만(retention_hold.proto 머리 주석, ADR-0586)
+    'peaket.core.v1.RetentionHoldService': ['ops-svc'],
     'peaket.core.v1.ReviewModerationService': ['ops-svc'],
     'peaket.core.v1.SaleReviewService': ['ops-svc'],
     'peaket.core.v1.SupportCaseService': ['ops-svc'],
@@ -241,6 +243,7 @@ const GRPC = {
     'peaket.purchase.v1.PriorityPurchaseService': ['ops-svc'],
     // 입장 확정 전 1인 구매 한도 확인: queue-svc만(purchase/v1/quota.proto 머리 주석, ADR-0498 결정 1, F-02-1)
     'peaket.purchase.v1.PurchaseQuotaService': ['queue-svc'],
+    'peaket.purchase.v1.RetentionHoldService': ['ops-svc'],
     // 공연예술통합전산망 1일 전송의 표 수: 그 일을 도는 core-svc 릴레이만(ADR-0560, F-07-16 G-1, ADR-0434 결정 2·8)
     'peaket.purchase.v1.TicketStatsService': ['core-svc-outbox-relay'],
     // 탈퇴 참여자: identity-svc만 부른다(ADR-0284 결정 1, docs/features/identity.md §8 '참여자 호출', docs/api/proto/README.md §3)

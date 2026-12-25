@@ -3,6 +3,7 @@
 // 이름·전화·이메일 원문은 이 화면의 메모리에만 두고 브라우저 저장소에 쓰지 않는다. 서버 글은 글자 노드로만 그린다.
 import { type FormEvent, useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate, useParams } from 'react-router';
+import { RetentionHoldPanel } from '@/features/retention-hold';
 import { ensureConsoleApi } from '@/shared/api';
 import { Overlay } from '@/shared/ui/Overlay';
 import {
@@ -635,6 +636,7 @@ function More({ state, onMore, onRetry }: { state: ListState<unknown>; onMore: (
 }
 
 function OrdersTable({ state, orderRevealed, onReveal, onMore, onRetry }: { state: ListState<FanOrder>; orderRevealed: Record<string, Revealed>; onReveal: (orderId: string) => void; onMore: () => void; onRetry: () => void }) {
+  const [holdFor, setHoldFor] = useState<FanOrder | null>(null);
   return (
     <>
       <LoadNote state={state} />
@@ -671,6 +673,9 @@ function OrdersTable({ state, orderRevealed, onReveal, onMore, onRetry }: { stat
                       <button className="btn btn-outline btn-sm" type="button" onClick={() => onReveal(o.orderId)}>
                         열람
                       </button>
+                      <button className="btn btn-outline btn-sm" type="button" aria-expanded={holdFor?.orderId === o.orderId} onClick={() => setHoldFor(holdFor?.orderId === o.orderId ? null : o)}>
+                        보전
+                      </button>
                     </td>
                   </tr>
                 );
@@ -679,6 +684,7 @@ function OrdersTable({ state, orderRevealed, onReveal, onMore, onRetry }: { stat
           </table>
         </div>
       ) : null}
+      {holdFor ? <RetentionHoldPanel key={holdFor.orderId} target={{ kind: holdFor.kind === 'MERCH' ? 'MERCH_ORDER' : 'ORDER', id: holdFor.orderId }} title={`보전 표시: 주문 ${holdFor.orderNo || holdFor.orderId}`} /> : null}
       <More state={state} onMore={onMore} onRetry={onRetry} />
     </>
   );

@@ -3560,6 +3560,147 @@ export const PutOpsCaseInquiryHoldResponse = zod.object({
 }).describe('문의의 보전 표시와 보관 기간이 끝나는 시각(문의가 이어진 건만, ADR-0551)')
 
 /**
+ * FR-044, FR-034, ADR-0586. status가 없으면 끝나지 않은 표시(SETTING·ACTIVE·RELEASE_REQUESTED·RELEASING)만 준다. 조회마다 접속기록을 남기고, 남기지 못하면 503이다. Cache-Control: private, no-store
+ * @summary 보전 표시 목록(최근에 건 것부터)
+ */
+export const listOpsRetentionHoldsQueryLimitMax = 100;
+
+
+
+export const ListOpsRetentionHoldsQueryParams = zod.object({
+  "status": zod.array(zod.enum(['SETTING', 'ACTIVE', 'RELEASE_REQUESTED', 'RELEASING', 'RELEASED', 'REJECTED'])).optional().describe('쉼표로 이은 상태'),
+  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL']).optional(),
+  "targetId": zod.uuid().optional(),
+  "cursor": zod.string().optional().describe('불투명 커서(이전 응답의 nextCursor, guidelines §3)'),
+  "limit": zod.int().min(1).max(listOpsRetentionHoldsQueryLimitMax).optional().describe('한 번에 받을 건수(최대 100, guidelines §3)')
+})
+
+export const ListOpsRetentionHoldsResponse = zod.object({
+  "items": zod.array(zod.object({
+  "holdId": zod.uuid(),
+  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문'),
+  "targetId": zod.uuid(),
+  "reason": zod.enum(['DISPUTE', 'INVESTIGATION']).describe('DISPUTE는 끝나지 않은 분쟁(소송·분쟁 조정), INVESTIGATION은 끝나지 않은 수사기관·법원의 요청'),
+  "documentRef": zod.string().describe('근거 문서 번호(사건 번호, 공문 번호)'),
+  "note": zod.string().describe('보전하는 까닭'),
+  "status": zod.enum(['SETTING', 'ACTIVE', 'RELEASE_REQUESTED', 'RELEASING', 'RELEASED', 'REJECTED']).describe('SETTING은 적었지만 아직 걸리지 않음, ACTIVE는 걸림, RELEASE_REQUESTED는 풀기 확인을 기다림(표시는 그대로), RELEASING은 확인했지만 아직 풀리지 않음, RELEASED는 풀림, REJECTED는 이미 지워져 걸지 못함'),
+  "createdBy": zod.uuid().describe('건 관리 계정'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "overdue": zod.boolean().describe('건 지 1년 [가정]이 지났다'),
+  "releaseRequestedBy": zod.uuid().nullable(),
+  "releaseRequestedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "releaseNote": zod.string().nullable().describe('푸는 까닭'),
+  "releaseConfirmedBy": zod.uuid().nullable(),
+  "endedAt": zod.iso.datetime({"offset":true}).nullable().describe('풀렸거나 걸지 못한 때')
+}).describe('분쟁·수사가 끝날 때까지 개인정보를 지우지 않는 보전 표시 한 건(ADR-0586). 대상의 이름·연락처·글은 싣지 않는다')),
+  "nextCursor": zod.string().nullable()
+})
+
+/**
+ * FR-044, FR-034, ADR-0586. 주문·굿즈 주문·소명의 개인정보를 기한이 지나도 지우지 않게 한다. 탈퇴해 분리 보관한 기록에도 걸린다. 이미 지운 기록에는 걸 수 없다. ops-svc가 원장과 감사 기록을 먼저 쓰고 기록을 가진 서비스(purchase-svc·core-svc)에 보낸다. 보내지 못하면 503이고 status SETTING으로 남아 1분마다 다시 보낸다. 같은 멱등 키로 다시 부르면 같은 표시를 돌려준다
+ * @summary 보전 표시 걸기(근거 문서 번호와 까닭 필수)
+ */
+export const CreateOpsRetentionHoldHeader = zod.object({
+  "Idempotency-Key": zod.uuid().describe('따옴표 없는 UUID(v4). IETF 초안의 구조화 문자열(큰따옴표로 감싼 값)과 다르게 둔 것은 의도다. 범위는 부른 계정 × 작업(메서드와 경로 틀)이다. 서버는 키와 요청 지문(메서드, 실제 경로, 본문 바이트의 SHA-256. 헤더는 넣지 않음)을 함께 저장하고, 같은 키에 다른 지문이면 422 idempotency-key-reused, 첫 요청이 처리 중이면 1초 [가정] 기다린 뒤에도 끝나지 않을 때 409 idempotency-request-in-progress와 Retry-After, 키가 없거나 UUID가 아니면 400 idempotency-key-invalid로 답한다. 커밋한 결과만 같은 상태 코드·본문으로 다시 돌려준다. 보관 기간은 좌석 홀드가 홀드 TTL(7분), 그 밖은 24시간 [가정]이다(guidelines §4, 추천 적용 2026-10-28, 기술 검토 중간-046)')
+})
+
+export const createOpsRetentionHoldBodyTargetRefMax = 64;
+
+
+export const createOpsRetentionHoldBodyTargetRefRegExp = new RegExp('^[0-9A-Za-z-]+$');
+export const createOpsRetentionHoldBodyDocumentRefMax = 100;
+
+export const createOpsRetentionHoldBodyNoteMax = 1000;
+
+
+
+export const CreateOpsRetentionHoldBody = zod.object({
+  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문'),
+  "targetRef": zod.string().min(1).max(createOpsRetentionHoldBodyTargetRefMax).regex(createOpsRetentionHoldBodyTargetRefRegExp).describe('기록의 ID나 사람이 읽는 번호. ORDER는 예매번호, MERCH_ORDER는 굿즈 주문번호, APPEAL은 ID만'),
+  "reason": zod.enum(['DISPUTE', 'INVESTIGATION']).describe('DISPUTE는 끝나지 않은 분쟁(소송·분쟁 조정), INVESTIGATION은 끝나지 않은 수사기관·법원의 요청'),
+  "documentRef": zod.string().min(1).max(createOpsRetentionHoldBodyDocumentRefMax),
+  "note": zod.string().min(1).max(createOpsRetentionHoldBodyNoteMax)
+}).strict()
+
+export const CreateOpsRetentionHoldResponse = zod.object({
+  "holdId": zod.uuid(),
+  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문'),
+  "targetId": zod.uuid(),
+  "reason": zod.enum(['DISPUTE', 'INVESTIGATION']).describe('DISPUTE는 끝나지 않은 분쟁(소송·분쟁 조정), INVESTIGATION은 끝나지 않은 수사기관·법원의 요청'),
+  "documentRef": zod.string().describe('근거 문서 번호(사건 번호, 공문 번호)'),
+  "note": zod.string().describe('보전하는 까닭'),
+  "status": zod.enum(['SETTING', 'ACTIVE', 'RELEASE_REQUESTED', 'RELEASING', 'RELEASED', 'REJECTED']).describe('SETTING은 적었지만 아직 걸리지 않음, ACTIVE는 걸림, RELEASE_REQUESTED는 풀기 확인을 기다림(표시는 그대로), RELEASING은 확인했지만 아직 풀리지 않음, RELEASED는 풀림, REJECTED는 이미 지워져 걸지 못함'),
+  "createdBy": zod.uuid().describe('건 관리 계정'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "overdue": zod.boolean().describe('건 지 1년 [가정]이 지났다'),
+  "releaseRequestedBy": zod.uuid().nullable(),
+  "releaseRequestedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "releaseNote": zod.string().nullable().describe('푸는 까닭'),
+  "releaseConfirmedBy": zod.uuid().nullable(),
+  "endedAt": zod.iso.datetime({"offset":true}).nullable().describe('풀렸거나 걸지 못한 때')
+}).describe('분쟁·수사가 끝날 때까지 개인정보를 지우지 않는 보전 표시 한 건(ADR-0586). 대상의 이름·연락처·글은 싣지 않는다')
+
+/**
+ * FR-044, ADR-0586. 걸린 표시(ACTIVE)만 받는다. 다른 사람이 확인해야 풀린다. 같은 사람이 같은 까닭으로 다시 보내면 같은 답이다
+ * @summary 보전 표시 풀기 요청(까닭 필수, 확인 전에는 표시가 그대로)
+ */
+export const CreateOpsRetentionHoldReleaseRequestParams = zod.object({
+  "holdId": zod.uuid()
+})
+
+export const createOpsRetentionHoldReleaseRequestBodyNoteMax = 1000;
+
+
+
+export const CreateOpsRetentionHoldReleaseRequestBody = zod.object({
+  "note": zod.string().min(1).max(createOpsRetentionHoldReleaseRequestBodyNoteMax)
+}).strict()
+
+export const CreateOpsRetentionHoldReleaseRequestResponse = zod.object({
+  "holdId": zod.uuid(),
+  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문'),
+  "targetId": zod.uuid(),
+  "reason": zod.enum(['DISPUTE', 'INVESTIGATION']).describe('DISPUTE는 끝나지 않은 분쟁(소송·분쟁 조정), INVESTIGATION은 끝나지 않은 수사기관·법원의 요청'),
+  "documentRef": zod.string().describe('근거 문서 번호(사건 번호, 공문 번호)'),
+  "note": zod.string().describe('보전하는 까닭'),
+  "status": zod.enum(['SETTING', 'ACTIVE', 'RELEASE_REQUESTED', 'RELEASING', 'RELEASED', 'REJECTED']).describe('SETTING은 적었지만 아직 걸리지 않음, ACTIVE는 걸림, RELEASE_REQUESTED는 풀기 확인을 기다림(표시는 그대로), RELEASING은 확인했지만 아직 풀리지 않음, RELEASED는 풀림, REJECTED는 이미 지워져 걸지 못함'),
+  "createdBy": zod.uuid().describe('건 관리 계정'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "overdue": zod.boolean().describe('건 지 1년 [가정]이 지났다'),
+  "releaseRequestedBy": zod.uuid().nullable(),
+  "releaseRequestedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "releaseNote": zod.string().nullable().describe('푸는 까닭'),
+  "releaseConfirmedBy": zod.uuid().nullable(),
+  "endedAt": zod.iso.datetime({"offset":true}).nullable().describe('풀렸거나 걸지 못한 때')
+}).describe('분쟁·수사가 끝날 때까지 개인정보를 지우지 않는 보전 표시 한 건(ADR-0586). 대상의 이름·연락처·글은 싣지 않는다')
+
+/**
+ * FR-044, ADR-0586. 확인하면 표시가 풀리고, 기한이 지난 기록은 다음 정비에 지워진다. 서비스에 닿지 못하면 503이고 status RELEASING으로 남아 1분마다 다시 보낸다. 같은 사람이 다시 보내면 같은 답이다
+ * @summary 보전 표시 풀기 확인(요청한 사람이 아닌 commander·cs_lead)
+ */
+export const CreateOpsRetentionHoldReleaseConfirmationParams = zod.object({
+  "holdId": zod.uuid()
+})
+
+export const CreateOpsRetentionHoldReleaseConfirmationResponse = zod.object({
+  "holdId": zod.uuid(),
+  "targetKind": zod.enum(['ORDER', 'MERCH_ORDER', 'APPEAL']).describe('ORDER는 티켓 주문의 예매자 이름·연락처, MERCH_ORDER는 굿즈 주문의 수령인 이름·연락처·주소, APPEAL은 소명 본문'),
+  "targetId": zod.uuid(),
+  "reason": zod.enum(['DISPUTE', 'INVESTIGATION']).describe('DISPUTE는 끝나지 않은 분쟁(소송·분쟁 조정), INVESTIGATION은 끝나지 않은 수사기관·법원의 요청'),
+  "documentRef": zod.string().describe('근거 문서 번호(사건 번호, 공문 번호)'),
+  "note": zod.string().describe('보전하는 까닭'),
+  "status": zod.enum(['SETTING', 'ACTIVE', 'RELEASE_REQUESTED', 'RELEASING', 'RELEASED', 'REJECTED']).describe('SETTING은 적었지만 아직 걸리지 않음, ACTIVE는 걸림, RELEASE_REQUESTED는 풀기 확인을 기다림(표시는 그대로), RELEASING은 확인했지만 아직 풀리지 않음, RELEASED는 풀림, REJECTED는 이미 지워져 걸지 못함'),
+  "createdBy": zod.uuid().describe('건 관리 계정'),
+  "createdAt": zod.iso.datetime({"offset":true}),
+  "overdue": zod.boolean().describe('건 지 1년 [가정]이 지났다'),
+  "releaseRequestedBy": zod.uuid().nullable(),
+  "releaseRequestedAt": zod.iso.datetime({"offset":true}).nullable(),
+  "releaseNote": zod.string().nullable().describe('푸는 까닭'),
+  "releaseConfirmedBy": zod.uuid().nullable(),
+  "endedAt": zod.iso.datetime({"offset":true}).nullable().describe('풀렸거나 걸지 못한 때')
+}).describe('분쟁·수사가 끝날 때까지 개인정보를 지우지 않는 보전 표시 한 건(ADR-0586). 대상의 이름·연락처·글은 싣지 않는다')
+
+/**
  * FR-057, FR-070, POL-044, ADR-0066. CS 처리함 상세 패널(SCR-045)이 부른다. 후기 본문·평점·상태·공시 표시와 사유별 신고 수·신고 내용을 준다. 신고자 계정과 후기 작성자 계정·기준 주문 ID는 싣지 않는다. cs_agent·cs_lead만.
  * @summary 신고된 후기 상세(사유별 신고 수·내용, 작성자 계정·주문 참조는 싣지 않는다)
  */

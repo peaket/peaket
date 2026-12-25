@@ -7,6 +7,7 @@
 // 네트워크 실패·503·처리 중 뒤 다시 누르면 같은 키, 성공·그 밖 4xx 뒤에는 버린다(decisionKeyAfter). 202 뒤 상세를 다시 읽는다.
 import { type KeyboardEvent, type ReactNode, type RefObject, useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router';
+import { RetentionHoldPanel } from '@/features/retention-hold';
 import { ensureConsoleApi, opsApiAvailable } from '@/shared/api';
 import { useLayout } from '@/shared/lib/layout';
 import { abuseAppealPanelOf, abuseFlagPanelOf, approvalTargetOf, needsApprovalLink, relatedApprovalOf } from '../model/abuse-flag';
@@ -46,7 +47,7 @@ import {
 import { entryReviewCategoryLabel, entryReviewOf, handedOverFromOf, handoverErrorOf, type EntryReviewView } from '../model/entry-review';
 import { inquiryRecordOf, type InquiryRecord } from '../model/inquiry-record';
 import { replyAvailability, replyIssue, replyProblem, type InquiryReplyKind } from '../model/inquiry-reply';
-import { canSetHold, holdProblem, inquiryRetentionOf, isInquiryLinked, type InquiryHold, type InquiryRetention } from '../model/inquiry-retention';
+import { canSetHold, holdProblem, inquiryRetentionOf, isInquiryLinked, retentionTargetOf, type InquiryHold, type InquiryRetention } from '../model/inquiry-retention';
 import { AbuseFlagPanel } from './AbuseFlagPanel';
 import { EntryReviewPanel, HandedOverFrom } from './EntryReviewPanel';
 import { ViewerNotice } from './ViewerNotice';
@@ -734,6 +735,7 @@ export function ConnectedPage() {
               </CaseDetail>
             ) : null}
             {selected ? <InquiryRecordPanel record={selected.record} onReload={() => void loadDetail(selected.c.caseId)} /> : null}
+            {selected && retentionTargetOf(selected.c) ? <RetentionHoldPanel key={`hold|${selected.c.caseId}`} target={retentionTargetOf(selected.c)!} title="소명 보전 표시" /> : null}
             {selected?.retention ? (
               <InquiryRetentionPanel
                 key={`${selected.c.caseId}|${selected.retention.hold ?? ''}`}

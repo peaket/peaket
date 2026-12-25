@@ -6,7 +6,7 @@ import type { ReauthAct } from '@/features/admin-reauth/api';
 
 export type ComplianceRole = 'viewer' | 'operator' | 'commander' | 'cs_agent' | 'cs_lead' | (string & {});
 export type ComplianceLayout = 'phone' | 'tablet' | 'desktop';
-export type ComplianceTab = 'requests' | 'incidents' | 'access-reviews';
+export type ComplianceTab = 'requests' | 'incidents' | 'access-reviews' | 'holds';
 
 const HOUR = 60 * 60_000;
 
@@ -14,10 +14,11 @@ export const TABS: readonly { key: ComplianceTab; label: string }[] = [
   { key: 'requests', label: '통보·자료 요청' },
   { key: 'incidents', label: '보안 사고' },
   { key: 'access-reviews', label: '접속기록 점검' },
+  { key: 'holds', label: '보전 표시' },
 ];
 
 export function tabFromParam(value: string | null): ComplianceTab {
-  return value === 'incidents' || value === 'access-reviews' ? value : 'requests';
+  return value === 'incidents' || value === 'access-reviews' || value === 'holds' ? value : 'requests';
 }
 export function tabHref(tab: ComplianceTab): string {
   return `/compliance?tab=${tab}`;

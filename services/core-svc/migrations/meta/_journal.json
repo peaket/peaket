@@ -813,6 +813,13 @@
       "when": 1796000000136,
       "tag": "0136_merch_buyer_unused_validate",
       "breakpoints": true
+    },
+    {
+      "idx": 137,
+      "version": "7",
+      "when": 1796000000137,
+      "tag": "0137_record_hold_write",
+      "breakpoints": true
     }
   ]
 }

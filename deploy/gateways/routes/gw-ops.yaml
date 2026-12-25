@@ -438,6 +438,9 @@ spec:
             value: /v1/ops/research-exports
         - path:
             type: PathPrefix
+            value: /v1/ops/retention-holds
+        - path:
+            type: PathPrefix
             value: /v1/ops/scanner-devices
         - path:
             type: PathPrefix

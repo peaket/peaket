@@ -1,5 +1,7 @@
 export { appealResponse, fraudAppealViewResponse, newAppeal, normalizeAppealBody, normalizeFraudAppealView, validateAppealBody } from './domain/appeal.js';
 export type { AppealKind, AppealRecord, AppealResult, AppealStatus, FraudAppealActionResult, FraudAppealState, FraudAppealViewRecord, FraudParty, FraudPriorityPurchase } from './domain/appeal.js';
+export { retentionHoldHandlers, retentionHoldServiceDefinition } from './inbound/retention-hold.grpc.js';
+export type { RetentionHoldReason, RetentionHolds, RetentionTarget, RetentionTargetKind, RetentionTargetState } from './domain/retention-hold.js';
 export { bookingRestrictionStatus, normalizeBookingRestrictionView } from './domain/booking-restriction.js';
 export type { BookingRestrictionViewRecord, BookingRestrictionViewState } from './domain/booking-restriction.js';
 export {

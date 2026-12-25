@@ -9,6 +9,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useSearchParams, useNavigate } from 'react-router';
 import { ApiError } from '@peaket/api-client';
 import { ReauthDialog } from '@/features/admin-reauth/ReauthDialog';
+import { RetentionHoldPanel } from '@/features/retention-hold';
 import { ensureConsoleApi } from '@/shared/api';
 import { isDemoBuild } from '@/shared/lib/demo-build';
 import { useLayout } from '@/shared/lib/layout';
@@ -124,7 +125,8 @@ export function ConnectedPage() {
       setLoad({ kind: 'loading' });
       return null;
     }
-    if ((tab === 'requests' && role === 'viewer') || (tab === 'access-reviews' && role !== 'commander')) {
+    // '보전 표시' 탭은 자기 패널이 읽는다
+    if (tab === 'holds' || (tab === 'requests' && role === 'viewer') || (tab === 'access-reviews' && role !== 'commander')) {
       setLoad({ kind: 'ready' });
       setItems([]);
       setNextCursor(null);
@@ -412,6 +414,11 @@ export function ConnectedPage() {
       {tab === 'requests' && role === 'viewer' ? <div className="banner banner-warning" role="note"><div className="banner-body">viewer는 통보·자료 요청을 볼 수 없습니다(보안 사고만 요약으로 봅니다).</div></div> : null}
       {tab === 'access-reviews' && role !== null && role !== 'commander' ? <div className="banner banner-warning" role="note"><div className="banner-body">접속기록 점검은 commander만 볼 수 있습니다.</div></div> : null}
 
+      {tab === 'holds' ? (
+        <section className="widget">
+          <div className="widget-body">{role === 'viewer' ? <p className="t-sm">viewer는 보전 표시를 볼 수 없습니다.</p> : <RetentionHoldPanel title="끝나지 않은 보전 표시" />}</div>
+        </section>
+      ) : (
       <div className="grid-12" style={{ rowGap: 16, alignItems: 'start' }}>
         <section className="widget span-4" aria-labelledby="comp-list-h">
           <div className="widget-head">
@@ -670,6 +677,7 @@ export function ConnectedPage() {
           </section>
         </div>
       </div>
+      )}
 
       {registerOpen ? (
         <div className="dialog-backdrop" role="presentation" onClick={() => setRegisterOpen(false)}>

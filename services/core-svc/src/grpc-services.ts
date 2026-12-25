@@ -19,6 +19,8 @@ export const CORE_BUSINESS_GRPC_SERVICES: readonly string[] = Object.freeze([
   // 팬에게 보이는 예매 제한과 부정 예매 소명 사본(ops-svc만 부른다). 토큰과 부르는 쪽은 처리기가 본다
   'peaket.core.v1.BookingRestrictionViewService',
   'peaket.core.v1.FraudAppealViewService',
+  // 굿즈 주문·소명의 보전 표시(ADR-0586). ops-svc만 부른다
+  'peaket.core.v1.RetentionHoldService',
 ]);
 
 /**
@@ -30,6 +32,7 @@ export const CORE_INTERNAL_TOKEN_GRPC_SERVICES: readonly string[] = Object.freez
   'peaket.core.v1.NotificationTemplateService',
   'peaket.core.v1.MergeNoticeService',
   'peaket.core.v1.TurnAlertService',
+  'peaket.core.v1.RetentionHoldService',
 ]);
 
 /** gRPC 서비스 정의의 전체 이름: 메서드 경로 '/peaket.core.v1.X/Method'의 앞부분. 메서드마다 다르거나 없으면 던진다 */

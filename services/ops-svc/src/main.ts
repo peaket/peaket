@@ -38,6 +38,8 @@ import { GrpcPurchasePriorityGrants, HttpPurchasePriorityGrants, HttpQueuePriori
 import { GrpcTicketScannerDevices } from './modules/scanner-devices/index.js';
 import { complianceExtractionFromEnv, ComplianceDocuments, complianceScannerFromEnv, evidenceCaptureScannerFromEnv, DataRequests, DrizzleComplianceRecords, HttpCoreCompliance, PromDataRequestSignals, PromIncidentSignals } from './modules/compliance/index.js';
 import { ComplianceDocumentScanJob } from './jobs/compliance-document-scan.js';
+import { RetentionHoldSyncJob } from './jobs/retention-hold-sync.js';
+import { GrpcRetentionTargets, RetentionHolds } from './modules/retention-holds/index.js';
 import { DataRequestExtractRetryJob } from './jobs/data-request-extract-retry.js';
 import { DrizzleExpiryLedger, HttpPayoutPaymentClient, JwksApprovalVerifier, PromPayoutExpirySignals } from './modules/payouts/index.js';
 import { ApprovalLifecycle, HttpApprovalLifecyclePorts, HttpPartnerNoticeNotifier, HttpPaymentToolsClient, HttpRefundOpsClient, LogApprovalNotifier, OpsAlertEscalations, TicketReclaimClient } from './modules/approvals/index.js';
@@ -424,6 +426,8 @@ const research = researchSilver
   : undefined;
 // 명령·감사 체인 지표(BAT-355): ops_command_dry_run_unavailable_total, ops_audit_mac_lag_seconds, ops_audit_kms_failover_total. 서비스를 만든 뒤 레지스트리에 붙인다
 const commandSignals = new PromCommandSignals();
+// 보전 표시를 가진 두 서비스(ADR-0586). 주소가 없는 쪽의 걸기·풀기는 503이다
+const retentionTargets = new GrpcRetentionTargets({ ...(purchaseGrpcAddr ? { purchaseAddress: purchaseGrpcAddr } : {}), ...(coreGrpcUrl ? { coreAddress: coreGrpcUrl } : {}), ...(internalGrpcToken ? { token: internalGrpcToken } : {}) });
 const auditSignals = new AuditSignals();
 const notificationTemplateSignals = new PromNotificationTemplateSignals();
 // 수사기관 자료 추출(F-03-8-ops): 자료 주인 넷 gRPC·접속기록 ClickHouse·제출 파일 S3. local·ci 밖에서 설정이 하나라도 없으면 여기서 시작하지 않는다
@@ -453,6 +457,7 @@ const service = await createService({
     ...(priority ? { priority } : {}),
     ...(scannerDevices ? { scannerDevices } : {}),
     ...(payouts ? { payouts } : {}),
+    retentionTargets,
     approvals,
     adminAccounts: { identity: adminIdentity, ...(reauth ? { reauth } : {}), promoters: promoterDirectory },
     eventCancellations,
@@ -721,6 +726,9 @@ const accessReviewSweep =
       })
     : undefined;
 accessReviewSweep?.start();
+// 닿지 못한 보전 표시를 다시 보내고 1년 [가정]이 지난 표시를 알린다(1분 [가정], ADR-0586)
+const retentionHoldSync = new RetentionHoldSyncJob(service.app.get(RetentionHolds), service.logger);
+retentionHoldSync.start();
 // 법정 자료 다시 뽑기(5분 [가정], control-tower §9 P7, F-03-8-ops-retry R-1·R-2): 뽑기가 실패해 APPROVED에 남은 건을 같은 승인으로 다시 뽑는다.
 // 모든 파드가 돌고 판 번호 선점이 겹침을 막는다. 자료 원천이 하나도 없으면(local·ci 설정 없음) 켜지 않는다
 const complianceDocumentScan = complianceScanner ? new ComplianceDocumentScanJob(service.app.get(ComplianceDocuments), service.logger) : undefined;
@@ -780,6 +788,8 @@ process.once('SIGTERM', () => {
   accessReviewSweep?.stop();
   complianceDocumentScan?.stop();
   dataRequestExtractRetry?.stop();
+  retentionHoldSync.stop();
+  retentionTargets.close();
   alertmanager.sync?.stop();
   void alertWebhook?.close();
   void (async () => {
