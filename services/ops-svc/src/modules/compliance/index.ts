@@ -16,6 +16,7 @@ export { UnavailableComplianceCore } from './adapters/unavailable-compliance-cor
 export { MemoryComplianceDocumentBlobs, PendingComplianceScanner } from './adapters/defaults.js';
 export { S3ComplianceDocumentBlobs } from './adapters/s3-compliance-document-blobs.js';
 export { AuthorityExtraction, type AuthorityExtractionDeps } from './application/authority-extraction.js';
+export { complianceScannerFromEnv, MALWARE_SCAN_TAG, S3TagDocumentScanner, scanStatusOfTag } from './adapters/s3-document-scanner.js';
 export { PromDataRequestSignals } from './adapters/prom-data-request-signals.js';
 export { PromIncidentSignals } from './adapters/prom-incident-signals.js';
 export { GrpcAuthorityIdentity } from './adapters/grpc-authority-identity.js';

@@ -122,16 +122,16 @@ export class ComplianceDocuments {
     return documentView(record);
   }
 
-  /** 검사 작업이 부르는 경계. 지금 배경 작업에는 연결하지 않았다(검사 엔진이 붙기 전에는 PENDING 그대로) */
+  /**
+   * 문서 하나의 검사 결과를 읽어 적는다. 결과가 아직 없으면 PENDING 그대로다.
+   * '위협 있음'은 경보를 먼저 열고 결과를 적는다: 거꾸로면 경보가 실패했을 때 다시 열 기회가 없다(같은 문서의 경보는 한 건이다)
+   */
   async scan(documentId: string): Promise<unknown> {
     const doc = await this.d.records.findDocument(documentId);
     if (!doc) throw notFound();
     if (doc.scanStatus !== 'PENDING') return documentView(doc);
-    const bytes = await this.d.blobs.get(doc.objectKey);
-    if (!bytes) throw storageUnavailable();
-    const status = await this.d.scanner.scan({ key: doc.objectKey, bytes, mediaType: doc.mediaType });
+    const status = await this.d.scanner.scan({ key: doc.objectKey });
     if (status === 'PENDING') return documentView(doc);
-    await this.d.records.saveDocumentScan(documentId, status);
     if (status === 'THREAT') {
       await this.d.alerts?.handle({
         eventKey: documentId,
@@ -142,8 +142,27 @@ export class ComplianceDocuments {
         detail: { ownerKind: doc.ownerKind, ownerId: doc.ownerId, documentKind: doc.kind },
       });
     }
-    await emit(this.d.audit, { action: 'DOCUMENT_SCANNED', recordId: documentId, actorId: 'SYSTEM', role: 'system', atMs: this.d.clock.now(), detail: { scanStatus: status } });
-    return documentView({ ...doc, scanStatus: status });
+    // 두 파드가 함께 봤으면 먼저 적은 쪽만 감사 기록을 남긴다
+    if (await this.d.records.saveDocumentScan(documentId, status)) {
+      await emit(this.d.audit, { action: 'DOCUMENT_SCANNED', recordId: documentId, actorId: 'SYSTEM', role: 'system', atMs: this.d.clock.now(), detail: { scanStatus: status } });
+    }
+    return documentView((await this.d.records.findDocument(documentId)) ?? doc);
+  }
+
+  /** 검사 대기인 문서를 한 바퀴 다시 본다. 하나가 실패해도 나머지는 본다 */
+  async scanPending(limit = 100): Promise<{ checked: number; decided: number; failed: number }> {
+    const pending = await this.d.records.pendingDocuments(limit);
+    let decided = 0;
+    let failed = 0;
+    for (const d of pending) {
+      try {
+        const view = (await this.scan(d.documentId)) as { scanStatus?: string };
+        if (view.scanStatus !== 'PENDING') decided += 1;
+      } catch {
+        failed += 1;
+      }
+    }
+    return { checked: pending.length, decided, failed };
   }
 
   /** sourceIp는 받는 층이 입구 규칙으로 고른 손님 주소다. 제출 파일의 열람 기록에만 쓴다(응답·로그에 싣지 않는다) */

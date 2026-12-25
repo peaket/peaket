@@ -686,10 +686,22 @@ export class DrizzleComplianceRecords implements ComplianceRecordsStore, DataReq
     return rows.map(documentOf);
   }
 
-  async saveDocumentScan(documentId: string, scanStatus: ComplianceScanStatus): Promise<void> {
-    await this.database.db
+  async pendingDocuments(limit: number): Promise<readonly ComplianceDocumentRecord[]> {
+    const rows = await this.database.db
+      .select()
+      .from(complianceDocument)
+      .where(eq(complianceDocument.scanStatus, 'PENDING'))
+      .orderBy(asc(complianceDocument.uploadedAt), asc(complianceDocument.id))
+      .limit(limit);
+    return rows.map(documentOf);
+  }
+
+  async saveDocumentScan(documentId: string, scanStatus: ComplianceScanStatus): Promise<boolean> {
+    const out = await this.database.db
       .update(complianceDocument)
       .set({ scanStatus })
-      .where(and(eq(complianceDocument.id, documentId), eq(complianceDocument.scanStatus, 'PENDING')));
+      .where(and(eq(complianceDocument.id, documentId), eq(complianceDocument.scanStatus, 'PENDING')))
+      .returning({ id: complianceDocument.id });
+    return out.length > 0;
   }
 }

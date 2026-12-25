@@ -253,9 +253,14 @@ export class MemoryComplianceRecords implements ComplianceRecordsStore, DataRequ
     return [...this.documents.values()].filter((d) => d.ownerKind === ownerKind && ids.has(d.ownerId)).sort((a, b) => a.uploadedAtMs - b.uploadedAtMs).map(cloneDocument);
   }
 
-  async saveDocumentScan(documentId: string, scanStatus: ComplianceScanStatus): Promise<void> {
+  async pendingDocuments(limit: number): Promise<readonly ComplianceDocumentRecord[]> {
+    return [...this.documents.values()].filter((d) => d.scanStatus === 'PENDING').sort((a, b) => a.uploadedAtMs - b.uploadedAtMs || (a.documentId < b.documentId ? -1 : 1)).slice(0, limit).map(cloneDocument);
+  }
+
+  async saveDocumentScan(documentId: string, scanStatus: ComplianceScanStatus): Promise<boolean> {
     const d = this.documents.get(documentId);
-    if (!d || d.scanStatus !== 'PENDING') return;
+    if (!d || d.scanStatus !== 'PENDING') return false;
     this.documents.set(documentId, { ...d, scanStatus });
+    return true;
   }
 }

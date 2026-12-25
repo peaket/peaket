@@ -142,8 +142,10 @@ export interface ComplianceDocumentStore {
   findDocument(documentId: string): Promise<ComplianceDocumentRecord | undefined>;
   documentsOfOwner(ownerKind: ComplianceDocumentOwnerKind, ownerId: string): Promise<readonly ComplianceDocumentRecord[]>;
   documentsOfOwners(ownerKind: ComplianceDocumentOwnerKind, ownerIds: readonly string[]): Promise<readonly ComplianceDocumentRecord[]>;
-  /** 검사 결과만 바꾼다. 이미 CLEAN·THREAT이면 바꾸지 않는다 */
-  saveDocumentScan(documentId: string, scanStatus: ComplianceScanStatus): Promise<void>;
+  /** 검사 대기인 문서를 올린 순서로 limit개까지 */
+  pendingDocuments(limit: number): Promise<readonly ComplianceDocumentRecord[]>;
+  /** 검사 결과만 바꾼다. 이미 CLEAN·THREAT이면 바꾸지 않고 false다 */
+  saveDocumentScan(documentId: string, scanStatus: ComplianceScanStatus): Promise<boolean>;
 }
 
 /** 한 저장소가 자료 요청·사고·접속기록 점검·문서 메타데이터를 모두 맡는다(메모리 시험과 Drizzle 운영) */
@@ -267,7 +269,7 @@ export interface ComplianceAlerts {
   resolve(i: { readonly eventKey: string; readonly kind: string; readonly reason: string }): Promise<unknown>;
 }
 
-/** 악성 코드 검사기. 엔진이 붙기 전의 기본값은 CLEAN으로 적지 않고 PENDING으로 남긴다 */
+/** 악성 코드 검사기. 저장소에 있는 파일의 검사 결과를 묻는다(바이트를 넘기지 않는다). 엔진이 붙기 전의 기본값은 CLEAN으로 적지 않고 PENDING으로 남긴다 */
 export interface ComplianceDocumentScanner {
   scan(input: { readonly key: string; readonly bytes: Uint8Array; readonly mediaType: string }): Promise<ComplianceScanStatus>;
 }

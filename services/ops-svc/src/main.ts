@@ -36,7 +36,8 @@ import { NotificationTemplates, PromNotificationTemplateSignals } from './module
 import { NotificationTemplateReconcileJob } from './jobs/notification-template-reconcile.js';
 import { GrpcPurchasePriorityGrants, HttpPurchasePriorityGrants, HttpQueuePriorityGrantCopies } from './modules/priority/index.js';
 import { GrpcTicketScannerDevices } from './modules/scanner-devices/index.js';
-import { complianceExtractionFromEnv, DataRequests, DrizzleComplianceRecords, HttpCoreCompliance, PromDataRequestSignals, PromIncidentSignals } from './modules/compliance/index.js';
+import { complianceExtractionFromEnv, ComplianceDocuments, complianceScannerFromEnv, DataRequests, DrizzleComplianceRecords, HttpCoreCompliance, PromDataRequestSignals, PromIncidentSignals } from './modules/compliance/index.js';
+import { ComplianceDocumentScanJob } from './jobs/compliance-document-scan.js';
 import { DataRequestExtractRetryJob } from './jobs/data-request-extract-retry.js';
 import { DrizzleExpiryLedger, HttpPayoutPaymentClient, JwksApprovalVerifier, PromPayoutExpirySignals } from './modules/payouts/index.js';
 import { ApprovalLifecycle, HttpApprovalLifecyclePorts, HttpPartnerNoticeNotifier, HttpPaymentToolsClient, HttpRefundOpsClient, LogApprovalNotifier, OpsAlertEscalations, TicketReclaimClient } from './modules/approvals/index.js';
@@ -425,6 +426,8 @@ const commandSignals = new PromCommandSignals();
 const auditSignals = new AuditSignals();
 const notificationTemplateSignals = new PromNotificationTemplateSignals();
 // 수사기관 자료 추출(F-03-8-ops): 자료 주인 넷 gRPC·접속기록 ClickHouse·제출 파일 S3. local·ci 밖에서 설정이 하나라도 없으면 여기서 시작하지 않는다
+// 법정 원본 악성 코드 검사(ADR-0579). 기본은 끔이고, 끄면 올린 원본은 검사 대기에 머문다
+const complianceScanner = complianceScannerFromEnv(process.env);
 const complianceExtraction = complianceExtractionFromEnv(process.env, {
   clock: systemClock,
   log: { info: (obj, msg) => service.logger.info(obj, msg), warn: (obj, msg) => service.logger.warn(obj, msg) },
@@ -458,6 +461,7 @@ const service = await createService({
       authorityData: complianceExtraction.counter,
       authorityExtractor: complianceExtraction.extractor,
       ...(complianceExtraction.documentBlobs ? { documentBlobs: complianceExtraction.documentBlobs } : {}),
+      ...(complianceScanner ? { documentScanner: complianceScanner } : {}),
       extractSignals: dataRequestSignals,
     },
     realtimeTable: realtimeTable.deps,
@@ -718,6 +722,9 @@ const accessReviewSweep =
 accessReviewSweep?.start();
 // 법정 자료 다시 뽑기(5분 [가정], control-tower §9 P7, F-03-8-ops-retry R-1·R-2): 뽑기가 실패해 APPROVED에 남은 건을 같은 승인으로 다시 뽑는다.
 // 모든 파드가 돌고 판 번호 선점이 겹침을 막는다. 자료 원천이 하나도 없으면(local·ci 설정 없음) 켜지 않는다
+const complianceDocumentScan = complianceScanner ? new ComplianceDocumentScanJob(service.app.get(ComplianceDocuments), service.logger) : undefined;
+complianceDocumentScan?.start();
+if (!complianceDocumentScan) service.logger.warn({}, 'PEAKET_COMPLIANCE_SCANNER가 꺼져 있어 기관이 보낸 원본은 검사 대기에 머물고 내려받을 수 없다');
 const dataRequestExtractRetry = complianceExtraction.hasSources ? new DataRequestExtractRetryJob(service.app.get(DataRequests), service.logger) : undefined;
 dataRequestExtractRetry?.start();
 if (!dataRequestExtractRetry) service.logger.warn({}, '수사기관 자료 원천 설정이 하나도 없어 법정 자료 다시 뽑기 정비 작업을 켜지 않는다(local·ci만 허락한다)');
@@ -770,6 +777,7 @@ process.once('SIGTERM', () => {
   fraudClusterSweep?.stop();
   approvalTick.stop();
   accessReviewSweep?.stop();
+  complianceDocumentScan?.stop();
   dataRequestExtractRetry?.stop();
   alertmanager.sync?.stop();
   void alertWebhook?.close();
