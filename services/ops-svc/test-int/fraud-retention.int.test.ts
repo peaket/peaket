@@ -44,7 +44,7 @@ afterAll(async () => {
   pg?.stop();
 });
 beforeEach(async () => {
-  await admin.pool.query('truncate fraud_case, fraud_case_event, fraud_graph_node, fraud_cluster, fraud_cluster_member, fraud_cluster_run, fraud_snapshot, evidence_bundle, booking_restriction, booking_restriction_dispatch, approval_request, erasure_record cascade');
+  await admin.pool.query('truncate fraud_case, fraud_case_event, fraud_graph_node, fraud_cluster, fraud_cluster_member, fraud_cluster_run, fraud_snapshot, evidence_bundle, evidence_custody_log, evidence_export, booking_restriction, booking_restriction_dispatch, approval_request, erasure_record cascade');
   await admin.pool.query('delete from outbox where topic = $1', [DATA_ERASED_TOPIC]);
 });
 
@@ -61,6 +61,15 @@ async function fraudCase(o: CaseSeed = {}): Promise<{ id: string; clusterId: str
   for (const seq of [1, 2]) await seedRow(admin, 'fraud_case_event', { case_id: id, seq, kind: 'NOTE' });
   await seedRow(admin, 'fraud_graph_node', { case_id: id, kind: 'ACCOUNT', ref_value: randomUUID() });
   return { id, clusterId, eventId };
+}
+async function bundle(c: { id: string; eventId: string }, status: string): Promise<string> {
+  const id = randomUUID();
+  await seedRow(admin, 'evidence_bundle', { id, case_id: c.id, event_id: c.eventId, status });
+  if (status === 'DISPOSED') {
+    for (const [seq, action] of [[1, 'SEALED'], [2, 'DISPOSED']] as const) await seedRow(admin, 'evidence_custody_log', { bundle_id: id, seq, action });
+    await seedRow(admin, 'evidence_export', { bundle_id: id, kind: 'PROMOTER', rows: 1 });
+  }
+  return id;
 }
 async function restriction(o: Record<string, unknown> = {}): Promise<string> {
   const id = randomUUID();
@@ -81,9 +90,10 @@ describe('부정 예매 사건 3년', () => {
     const keep: string[] = [];
     for (const status of ['INVESTIGATING', 'APPEAL_PENDING', 'DECISION_PENDING', 'OBJECTED']) keep.push((await fraudCase({ row: { status } })).id);
     keep.push((await fraudCase({ row: { closed_at: null } })).id);
-    // 파기한 묶음도 행과 관리 연속성 기록이 남아 사건을 함께 둔다(unbuilt U-25)
-    for (const status of ['BUILDING', 'SEALED', 'DISPOSED']) {
+    for (const status of ['BUILDING', 'SEALED']) {
       const c = await fraudCase();
+      // 파기한 묶음이 하나 있어도 다른 묶음이 남았으면 사건과 두 묶음을 모두 남긴다
+      await bundle(c, 'DISPOSED');
       await seedRow(admin, 'evidence_bundle', { case_id: c.id, status, hold_reason: 'INVESTIGATION' });
       keep.push(c.id);
     }
@@ -101,17 +111,23 @@ describe('부정 예매 사건 3년', () => {
     await run('fraud-case-retention');
     expect(await ids('fraud_case')).toEqual(keep.sort());
     expect(await recorded('fraud-case')).toEqual([]);
+    expect((await ids('evidence_bundle')).length).toBe(4);
+    expect((await ids('evidence_custody_log', 'bundle_id')).length).toBe(2);
   });
 
-  test('V-T32 ⑲ 3년 하루 전은 남기고 당일부터 이력·그래프 점·묶음까지 지우며, 감사 사슬은 그대로다', async () => {
+  test('V-T32 ⑲ 3년 하루 전은 남기고 당일부터 이력·그래프 점·묶음까지 지우고, 파일을 파기한 묶음의 행과 관리 기록도 함께 지우며, 감사 사슬은 그대로다', async () => {
     const young = await fraudCase({ row: { closed_at: threeYearsAgo(1) } });
     const old = await fraudCase();
+    const kept = await bundle(young, 'DISPOSED');
+    await bundle(old, 'DISPOSED');
     const chain = async () => (await admin.pool.query('select count(*)::int as n, max(seq)::text as last from audit_chain')).rows;
     const before = await chain();
 
     await run('fraud-case-retention');
     for (const [table, column] of [['fraud_case', 'id'], ['fraud_case_event', 'case_id'], ['fraud_graph_node', 'case_id']] as const) expect(await ids(table, column), table).toEqual([young.id]);
     for (const [table, column] of [['fraud_cluster', 'id'], ['fraud_cluster_member', 'cluster_id']] as const) expect(await ids(table, column), table).toEqual([young.clusterId]);
+    expect(await ids('evidence_bundle')).toEqual([kept]);
+    for (const table of ['evidence_custody_log', 'evidence_export']) expect(await ids(table, 'bundle_id'), table).toEqual([kept]);
     expect(await chain()).toEqual(before);
     expect(await recorded('fraud-case')).toEqual([old.id]);
     // 다시 돌려도 더 지우거나 더 적지 않는다
@@ -145,10 +161,20 @@ describe('부정 예매 사건 3년', () => {
     expect(await ids('fraud_case')).toEqual([young.id]);
   });
 
+  test('[ASVS v5.0.0-8.2.1] V-T32 ⑲-2 관리 연속성 기록은 고칠 수 없고, 기한이 남은 사건의 것은 표 주인도 지울 수 없다', async () => {
+    const id = await bundle(await fraudCase({ row: { closed_at: threeYearsAgo(1) } }), 'DISPOSED');
+    await expect(admin.pool.query("update evidence_custody_log set reason = 'x' where bundle_id = $1", [id])).rejects.toThrow(/지울 수 없습니다/);
+    await expect(admin.pool.query('delete from evidence_custody_log where bundle_id = $1', [id])).rejects.toThrow(/지울 수 없습니다/);
+    for (const db of [app, maintenance]) await expect(db.pool.query('delete from evidence_custody_log where bundle_id = $1', [id])).rejects.toMatchObject({ code: '42501' });
+    // 기한이 지난 사건이라도 역할이 바로 지울 수는 없다
+    const due = await bundle(await fraudCase(), 'DISPOSED');
+    for (const db of [app, maintenance]) for (const table of ['evidence_custody_log', 'evidence_export']) await expect(db.pool.query(`delete from ${table} where bundle_id = $1`, [due]), table).rejects.toMatchObject({ code: '42501' });
+  });
+
   test('[ASVS v5.0.0-13.2.2] V-T32 ⑰ ops 정비 역할은 정해 둔 파기 기록만 Outbox에 적는다', async () => {
     const c = await maintenance.pool.connect();
     try {
-      for (const target of ['fraud-case', 'booking-restriction']) expect(await erasureFunctionAttempts(c, { clock: systemClock, service: 'ops-svc', target, ref: anyRef() }), target).toEqual(EXPECTED_ERASURE_ATTEMPTS);
+      for (const target of ['fraud-case', 'booking-restriction', 'provision-ledger']) expect(await erasureFunctionAttempts(c, { clock: systemClock, service: 'ops-svc', target, ref: anyRef() }), target).toEqual(EXPECTED_ERASURE_ATTEMPTS);
     } finally {
       c.release();
     }

@@ -40,6 +40,9 @@ GRANT EXECUTE ON FUNCTION public.peaket_fraud_case_due(integer), public.peaket_f
 GRANT SELECT ("id", "account_id", "fraud_case_id", "ends_at", "ended_at"), DELETE ON "booking_restriction" TO "ops_maintenance";
 GRANT SELECT ("account_id", "restriction_id", "state"), DELETE ON "booking_restriction_dispatch" TO "ops_maintenance";
 GRANT SELECT ("case_id", "status") ON "evidence_bundle" TO "ops_maintenance";
+-- 증거 묶음의 내보내기 기록과 관리 연속성 기록은 앱이 넣고 읽기만 한다(0113). 지우기는 위 사건 파기 함수만 한다.
+REVOKE UPDATE, DELETE, TRUNCATE ON "evidence_custody_log", "evidence_export" FROM "ops_app";
+REVOKE DELETE, TRUNCATE ON "evidence_bundle" FROM "ops_app";
 REVOKE SELECT, UPDATE, DELETE, TRUNCATE ON "erasure_record", "erasure_reapply_run" FROM "ops_app";
 GRANT SELECT ("event_key") ON "erasure_record" TO "ops_app";
 -- 정비 시간에 보관 기간이 지난 멱등 기록을 지운다(docs/data.md §2 '서비스마다 둔 멱등 기록 표', 플랫폼 deleteExpiredIdempotencyRecords가 읽는 칸만 읽기).
