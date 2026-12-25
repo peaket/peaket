@@ -9,7 +9,7 @@ import assert from 'node:assert/strict';
 
 register('../../api/live/live.test.resolve.mjs', import.meta.url);
 const { isAllowedRemoteEntry } = await import('./load-remote.ts');
-const { createRemoteFailures } = await import('./remote-failures.ts');
+const { createRemoteFailures, sendBatch } = await import('./remote-failures.ts');
 
 const BASE = 'https://console.peaket.test/dashboard?tab=live';
 const Q = '/remotes/queue/0a1b2c3d4e5f/remoteEntry.js';
@@ -93,4 +93,21 @@ test('F-03-2 T7 [ASVS v5.0.0-16.3.3] 실패 수는 첫 실패 뒤 1초 묶어 /_
   const g = createRemoteFailures({ send: async () => Promise.reject(new Error('405')), timers, uuid: () => 'u' });
   g.count('queue', 'list');
   await assert.doesNotReject(g.flush());
+});
+
+test('F-03-2 T7 실패 수를 보낸 응답의 본문을 놓아 요청이 끝난다(읽지 않은 본문이 연결을 쥐지 않는다)', async (t) => {
+  let released = 0;
+  const body = new ReadableStream({ cancel: () => void (released += 1) });
+  class KeepaliveRequest {
+    get keepalive() {
+      return true;
+    }
+  }
+  const { Request: RequestBefore, fetch: fetchBefore } = globalThis;
+  t.after(() => Object.assign(globalThis, { Request: RequestBefore, fetch: fetchBefore }));
+  Object.assign(globalThis, { Request: KeepaliveRequest, fetch: async () => new Response(body, { status: 200 }) });
+  await sendBatch('/_t/rum', '{}');
+  assert.equal(released, 1);
+  globalThis.fetch = async () => new Response(null, { status: 204 });
+  await sendBatch('/_t/rum', '{}');
 });

@@ -57,12 +57,14 @@ export function createRemoteFailures(d: RemoteFailuresDeps): RemoteFailures {
 }
 
 /** fetch(keepalive, 쿠키 없음)로 보내고 keepalive가 안 되는 브라우저만 sendBeacon(@peaket/telemetry lite sendBatch와 같은 규칙) */
-async function sendBatch(path: string, body: string): Promise<void> {
+export async function sendBatch(path: string, body: string): Promise<void> {
   if (!(typeof Request === 'function' && 'keepalive' in Request.prototype)) {
     navigator.sendBeacon(path, body);
     return;
   }
-  await fetch(path, { method: 'POST', body, keepalive: true, credentials: 'omit', referrerPolicy: 'no-referrer', headers: { 'content-type': 'application/json' } });
+  const res = await fetch(path, { method: 'POST', body, keepalive: true, credentials: 'omit', referrerPolicy: 'no-referrer', headers: { 'content-type': 'application/json' } });
+  // 본문은 쓰지 않는다. 읽지도 놓지도 않으면 요청이 끝나지 않은 채 남아 연결을 쥔다. Lighthouse도 그 요청을 45초까지 기다려 한 번 재는 데 14초이던 것이 56초가 됐다(2026-12-26)
+  await res.body?.cancel();
 }
 
 let failures: RemoteFailures | undefined;
