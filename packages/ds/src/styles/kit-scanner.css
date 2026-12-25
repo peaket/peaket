@@ -1,0 +1,21 @@
+/* 디자인 키트(kit.css)에서 게이트 스캐너 셸(CMP-065 scanner)과 스캔 결과만 나눈 것이다. 그 앱의 첫 화면 CSS에만 싣는다(docs/frontend.md §5.8, styles/scanner.css). */
+@layer components {
+.ss{display:flex;flex-direction:column;min-height:100%;background:var(--surface-basement)}
+.ss-strip{display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:8px 12px;background:var(--surface);border-bottom:1px solid var(--border);font-size:13px;line-height:18px;font-weight:700;flex:none}
+.ss-strip a.badge{min-height:44px;padding:0 12px;font-size:13px}
+.ss-strip .who{display:inline-flex;align-items:center;gap:6px}
+.ss-bottom{display:flex;align-items:center;justify-content:space-between;gap:8px;padding:10px 12px 14px;background:var(--surface);border-top:1px solid var(--border);flex:none}
+.viewfinder{position:relative;display:grid;place-items:center;background:#1a1c20;color:#ffffff;overflow:hidden}
+.vf-frame{position:relative;width:62%;max-width:260px;aspect-ratio:1;
+  background:linear-gradient(#fff,#fff) top left/38px 4px no-repeat,linear-gradient(#fff,#fff) top left/4px 38px no-repeat,
+  linear-gradient(#fff,#fff) top right/38px 4px no-repeat,linear-gradient(#fff,#fff) top right/4px 38px no-repeat,
+  linear-gradient(#fff,#fff) bottom left/38px 4px no-repeat,linear-gradient(#fff,#fff) bottom left/4px 38px no-repeat,
+  linear-gradient(#fff,#fff) bottom right/38px 4px no-repeat,linear-gradient(#fff,#fff) bottom right/4px 38px no-repeat}
+.scan-result{display:flex;flex-direction:column;align-items:center;justify-content:center;gap:10px;padding:24px 20px;text-align:center;color:#ffffff}
+.scan-result .verdict{font-size:48px;line-height:60px;font-weight:800;letter-spacing:-.01em}
+.scan-result .reason{font-size:20px;line-height:27px;font-weight:700}
+.scan-pass{background:#00745f}
+.scan-reject{background:#ca1d13}
+.scan-check{background:#755b22}
+.scan-verify{background:#4338CA}
+}

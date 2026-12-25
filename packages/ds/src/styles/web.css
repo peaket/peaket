@@ -1,0 +1,8 @@
+/* 소비자 웹 몫: 소셜 로그인 버튼, 장르 아이콘, 소비자 웹 셸(CMP-065 web-*)과 바닥글을 더한 디자인 시스템 CSS. 차례는 index.css와 같다(kit → 앱 몫 → ds). */
+@import "@seed-design/css/base.layered.css";
+@import "../gen/tokens.css";
+@import "../gen/theme.css";
+@import "../gen/kit-tokens.css";
+@import "./kit.css";
+@import "./kit-web.css";
+@import "./ds.css";

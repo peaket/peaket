@@ -1,0 +1,41 @@
+/* 디자인 키트(kit.css)에서 관제 셸(CMP-065 console). 포렌식 페이지도 쓴다만 나눈 것이다. 그 앱의 첫 화면 CSS에만 싣는다(docs/frontend.md §5.8, styles/console.css). */
+@layer components {
+.cs{display:grid;grid-template-columns:208px minmax(0,1fr);grid-template-rows:auto 1fr;min-height:100%;background:var(--surface-basement);font-size:14px}
+.cs-bar{grid-column:1/-1;display:flex;align-items:center;gap:10px;min-height:52px;padding:8px 16px;background:var(--surface);border-bottom:1px solid var(--border);font-size:13px;line-height:18px;white-space:nowrap;flex-wrap:wrap}
+.cs-bar .sep{width:1px;height:20px;background:var(--border)}
+.cs-nav{display:flex;flex-direction:column;gap:1px;padding:12px 8px;background:var(--surface);border-right:1px solid var(--border)}
+.cs-navgroup{font-size:11px;line-height:14px;font-weight:700;color:var(--text-muted);padding:12px 10px 4px;letter-spacing:.02em}
+.cs-navitem{display:flex;align-items:center;gap:10px;min-height:34px;padding:0 10px;border-radius:6px;font-size:13px;font-weight:500;color:var(--text-muted)}
+.cs-navitem .ic{width:16px;height:16px}
+.cs-navitem[aria-current]{background:var(--primary-subtle);color:var(--text);font-weight:700}
+.cs-navitem .badge{margin-left:auto;min-height:18px;padding:0 6px;font-size:11px}
+.cs-main{display:flex;flex-direction:column;gap:16px;padding:16px 20px 32px;min-width:0}
+.cs.cs-compact{grid-template-columns:minmax(0,1fr);grid-template-rows:auto auto 1fr auto}
+.cs.cs-compact.is-tab{grid-template-rows:auto 1fr}
+.cs-compact .cs-bar{gap:4px 6px;padding:6px 8px 6px 4px;min-height:52px;flex-wrap:wrap}
+.cs-compact:not(.is-tab) .cs-bar>.chip{order:10;max-width:100%}
+.cs-compact:not(.is-tab) .cs-bar>.badge-primary{order:11}
+.cs-compact:not(.is-tab) .cs-bar>.grow{min-width:8px}
+.cs-compact.is-tab .cs-bar{flex-wrap:wrap;padding:6px 12px 6px 4px}
+.cs-sum{grid-column:1/-1;display:flex;flex-wrap:wrap;align-items:center;gap:6px 8px;padding:8px 12px;background:var(--surface);border-bottom:1px solid var(--border);font-size:12px;line-height:16px;font-weight:700}
+.cs-compact .cs-main{padding:12px 12px 24px;gap:12px}
+.cs-compact.is-tab .cs-main{padding:16px 24px 32px;gap:16px}
+.cs-tabbar{grid-column:1/-1;display:grid;grid-template-columns:repeat(5,minmax(0,1fr));background:var(--surface);border-top:1px solid var(--border);position:sticky;bottom:0;z-index:10}
+.cs-tabbar a{position:relative;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:3px;min-height:56px;font-size:11px;line-height:14px;font-weight:500;color:var(--text-muted)}
+.cs-tabbar a[aria-current]{color:var(--text);font-weight:700}
+.cs-tabbar a[aria-current]::before{content:"";position:absolute;top:0;left:22%;right:22%;height:2px;background:var(--text)}
+.cs-tabbar .ic{width:20px;height:20px}
+.cs-tabbar .badge{position:absolute;top:6px;left:calc(50% + 6px);min-height:16px;padding:0 5px;font-size:10px}
+/* 휴대폰 배치의 내용 격자는 1열로 쌓고, 탭 줄은 가로로 밀어 본다(d5 §3.9). 셸(.cs) 안으로 한정해 다른 앱의 격자는 건드리지 않는다 */
+@media (max-width:767px){
+  .cs .grid-12{grid-template-columns:minmax(0,1fr)}
+  .cs .grid-12>[class*="span-"]{grid-column:1/-1}
+  .cs .tabs{overflow-x:auto;scrollbar-width:none}
+  .cs .tabs::-webkit-scrollbar{display:none}
+  .cs .tabs>.tab{flex:none}
+  .cs .widget-head{flex-wrap:wrap}
+  .cs .widget-head .actions{flex-wrap:wrap}
+  .cs .page-head>.row{flex-wrap:wrap}
+  .cs .table-wrap,.cs .table-scroll{min-width:0;max-width:100%;overflow-x:auto}
+}
+}

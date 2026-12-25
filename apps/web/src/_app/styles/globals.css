@@ -1,7 +1,7 @@
 /* 소비자 웹 전역 CSS(packages/ds/README.md 'CSS 싣기' 순서 그대로). 층 순서 선언이 맨 앞이어야 한다(d2 §1 'CSS 층 순서'). */
 @layer theme, base, seed-base, seed-components, components, utilities;
 @import "tailwindcss";
-@import "@peaket/ds/styles.css";
+@import "@peaket/ds/web.css";
 /* Pretendard 가변 글꼴 동적 서브셋(OFL-1.1): 글자 범위별 조각 92개를 unicode-range로 나눠, 브라우저가 화면에 쓰인 글자의 조각만 받는다.
    가변 글꼴 전체(woff2 2,010KiB)를 미리 받던 next/font를 바꿨다(docs/frontend.md §5.8 'Pretendard 서브셋', HOT-291) */
 @import "pretendard/dist/web/variable/pretendardvariable-dynamic-subset.css";

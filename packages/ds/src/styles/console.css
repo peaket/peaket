@@ -1,0 +1,8 @@
+/* 관제 셸(CMP-065 console). 포렌식 페이지도 쓴다을 더한 디자인 시스템 CSS. 차례는 index.css와 같다(kit → 앱 몫 → ds). */
+@import "@seed-design/css/base.layered.css";
+@import "../gen/tokens.css";
+@import "../gen/theme.css";
+@import "../gen/kit-tokens.css";
+@import "./kit.css";
+@import "./kit-console.css";
+@import "./ds.css";

@@ -22,14 +22,24 @@ const rule = (selector) => {
 
 test('좌석 범례 아이콘은 진한 테두리와 연한 배경을 쓰고 무늬·아이콘은 진한 상태 색이다', () => {
   const seat = rule('.seat');
-  assert.equal(seat.border, '2px solid var(--seat-available)');
-  assert.match(seat['background-color'], /^color-mix\(in srgb,var\(--seat-available\) 12%,var\(--surface\)\)$/);
-  for (const cls of ['.seat.held', '.seat.sold', '.seat.unav', '.seat.mine', '.seat.wc']) {
+  // 테두리는 진한 색(--k), 안쪽은 상태 색(--b)을 바탕에 옅게(--f) 섞은 색이다. 상태는 세 값만 바꾼다
+  assert.equal(seat.border, '2px solid var(--k)');
+  assert.equal(seat['background-color'], 'color-mix(in srgb,var(--b) var(--f),var(--surface))');
+  assert.deepEqual([seat['--b'], seat['--f'], seat['--k']], ['var(--seat-available)', '12%', 'var(--b)']);
+  const mixed = (n) => `color-mix(in srgb,var(--b) ${n}%,var(--text))`;
+  for (const [cls, b, f, k] of [
+    ['.seat.held', 'held', '32%', mixed(40)],
+    ['.seat.sold', 'sold', '14%', mixed(55)],
+    ['.seat.unav', 'unavailable', '42%', mixed(40)],
+    ['.seat.mine', 'mine', undefined, undefined],
+    ['.seat.wc', 'wheelchair', undefined, undefined],
+  ]) {
     const r = rule(cls);
-    assert.match(r['border-color'], /^color-mix\(|^var\(/, `${cls} 테두리`);
-    assert.match(r['background-color'], /^color-mix\(in srgb,var\(--seat-/, `${cls} 연한 배경`);
+    assert.deepEqual([r['--b'], r['--f'], r['--k']], [`var(--seat-${b})`, f, k], cls);
+    // 색 선언을 다시 적으면 세 값이 먹지 않고, 빌드가 규칙을 두 벌로 만든다
+    assert.ok(!('border-color' in r) && !('background-color' in r), `${cls}가 색을 다시 적는다`);
+    if (k) assert.match(r['background-image'], /var\(--k\)/, `${cls} 무늬는 진한 색이다`);
   }
-  assert.equal(rule('.seat.mine::after').background, 'var(--seat-mine)');
-  assert.equal(rule('.seat.wc::after').background, 'var(--seat-wheelchair)');
+  assert.match(css, /\.seat\.mine::after,\.seat\.wc::after\{[^}]*background:var\(--k\)/);
   assert.equal(rule('.seat.gap')['border-color'], 'transparent');
 });

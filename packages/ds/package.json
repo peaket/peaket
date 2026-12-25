@@ -9,6 +9,10 @@
   ],
   "exports": {
     "./styles.css": "./src/styles/index.css",
+    "./web.css": "./src/styles/web.css",
+    "./partner.css": "./src/styles/partner.css",
+    "./console.css": "./src/styles/console.css",
+    "./scanner.css": "./src/styles/scanner.css",
     "./queue-room.css": "./src/styles/queue-room.css",
     "./queue-room-screens.css": "./src/styles/queue-room-screens.css",
     "./tokens": "./src/gen/tokens.ts",

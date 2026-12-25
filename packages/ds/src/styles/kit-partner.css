@@ -1,0 +1,24 @@
+/* 디자인 키트(kit.css)에서 파트너 셸(CMP-065 partner)만 나눈 것이다. 그 앱의 첫 화면 CSS에만 싣는다(docs/frontend.md §5.8, styles/partner.css). */
+@layer components {
+.ps{display:grid;grid-template-columns:240px minmax(0,1fr);grid-template-rows:56px auto;min-height:100%;background:var(--surface-basement)}
+.ps-top{grid-column:1/-1;display:flex;align-items:center;gap:16px;padding:0 20px 0 20px;background:var(--surface);border-bottom:1px solid var(--border)}
+.ps-org{display:inline-flex;align-items:center;gap:8px;font-size:14px;font-weight:700;padding-left:16px;margin-left:4px;border-left:1px solid var(--border);height:24px}
+.ps-nav{display:flex;flex-direction:column;gap:2px;padding:16px 12px;background:var(--surface);border-right:1px solid var(--border)}
+.ps-navgroup{font-size:12px;line-height:16px;font-weight:700;color:var(--text-muted);padding:14px 12px 6px}
+.ps-navitem{display:flex;align-items:center;gap:10px;min-height:40px;padding:0 12px;border-radius:var(--r-md);font-size:14px;font-weight:500;color:var(--text)}
+.ps-navitem .ic{width:18px;height:18px;color:var(--text-muted)}
+.ps-navitem[aria-current]{background:var(--primary-subtle);color:var(--link);font-weight:700}
+.ps-navitem[aria-current] .ic{color:var(--link)}
+.ps-navsub{padding-left:40px;min-height:34px;font-size:13px}
+.ps-main{display:flex;flex-direction:column;gap:20px;padding:24px 32px 56px;min-width:0}
+.ps-body{width:100%;max-width:1040px;display:flex;flex-direction:column;gap:20px}
+.ps-xl .ps-body{max-width:none}
+.ps.ps-compact{grid-template-columns:minmax(0,1fr);grid-template-rows:auto 1fr}
+.ps-compact .ps-top{gap:4px;padding:0 8px 0 4px;min-height:56px}
+.ps-compact .ps-top .ps-org{padding-left:10px;margin-left:2px;font-size:13px}
+.ps-compact .ps-main{padding:16px 16px 40px;gap:16px}
+.ps-compact.is-tab .ps-main{padding:20px 24px 48px;gap:20px}
+.ps-compact .ps-body{max-width:none;gap:16px}
+.ps-compact .page-head h1{font-size:20px;line-height:28px}
+.ps-compact.is-tab .page-head h1{font-size:22px;line-height:30px}
+}

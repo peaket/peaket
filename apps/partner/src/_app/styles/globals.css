@@ -1,7 +1,7 @@
 /* 파트너 콘솔이 가장 먼저 싣는 CSS(packages/ds/README.md 'CSS 싣기' 순서 그대로) */
 @layer theme, base, seed-base, seed-components, components, utilities;
 @import "tailwindcss";
-@import "@peaket/ds/styles.css";
+@import "@peaket/ds/partner.css";
 @source "../../../../../packages/ds/src";
 
 /* 화면 높이: 셸·가운데 카드가 창 높이를 채운다 */
