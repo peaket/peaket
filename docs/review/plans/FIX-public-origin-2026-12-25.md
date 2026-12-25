@@ -32,8 +32,8 @@
 
 | 자리 | 값 | 지금 | 까닭과 추천 |
 | --- | --- | --- | --- |
-| 소비자 웹 | `NEXT_PUBLIC_*_ORIGIN` 일곱, `PEAKET_SITE_ORIGIN`, `PEAKET_STAFF_WEB_ORIGIN` | 없으면 `*.peaket.example` | 앞의 일곱은 빌드할 때 굳는다. 서버 시작 검사로는 막지 못한다. 추천: 운영 이미지를 만드는 CI 단계가 자리 표시 도메인이 든 묶음을 거절한다 |
-| 파트너·관제·스캐너·대기실·포렌식 | 빌드 인자의 API 출처 | 같다 | 위와 같은 CI 검사 하나로 함께 막는다 |
+| 소비자 웹 | `NEXT_PUBLIC_*_ORIGIN` 일곱, `PEAKET_SITE_ORIGIN`, `PEAKET_STAFF_WEB_ORIGIN` | 없으면 `*.peaket.example` | 앞의 일곱은 빌드할 때 굳는다. 서버 시작 검사로는 막지 못한다. 빌드가 거절하도록 고쳤고, 뒤의 둘은 서버가 시작할 때 본다(ADR-0563) |
+| 파트너·관제·스캐너·대기실·포렌식 | 빌드 인자의 API 출처 | 같다 | 위와 같은 검사로 고쳤다(ADR-0563). 포렌식 화면은 아직 이미지가 없어 만들 때 같은 검사를 넣는다 |
 | 소비자 웹 | 상태 페이지 `https://status.peaket.example/` | 코드에 박혀 있다 | 상태 페이지가 아직 없다. 생길 때 설정으로 뺀다 |
 | 관제 콘솔·위젯 | Grafana·Sentry 링크 | 빌드 값이 없으면 목업 주소, 위젯 둘은 코드에 박혀 있다 | 고객에게 보이지 않는다. 위의 CI 검사에 함께 넣는다 |
 | core·ops·payment·purchase·ticket-svc | `PEAKET_IDENTITY_ISSUER` | 없으면 `https://identity.peaket.example` | 여는 주소가 아니라 토큰의 이름표다. 어긋나면 모두 거절해 조용하지 않다. 승격 검사가 본다 |

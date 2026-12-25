@@ -73,7 +73,7 @@ async function start(name, env) {
 }
 
 const ENVS = {
-  '운영+주소': { PEAKET_ENV: 'prod', PEAKET_WEB_CACHE_REDIS_URL: 'redis://127.0.0.1:1' },
+  '운영+주소': { PEAKET_ENV: 'prod', PEAKET_WEB_CACHE_REDIS_URL: 'redis://127.0.0.1:1', PEAKET_SITE_ORIGIN: 'https://www.peaket.site', PEAKET_STAFF_WEB_ORIGIN: 'https://staff.peaket.site' },
   local: { PEAKET_ENV: 'local' },
 };
 

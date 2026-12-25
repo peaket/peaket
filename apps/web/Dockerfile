@@ -10,6 +10,7 @@
 #     --build-arg NEXT_PUBLIC_OPS_API_ORIGIN=https://ops-api.peaket.site \
 #     --build-arg NEXT_PUBLIC_CONSOLE_ORIGIN=https://console.peaket.site \
 #     --build-arg NEXT_PUBLIC_SCANNER_ORIGIN=https://scanner.peaket.site \
+#     --build-arg PEAKET_SITE_ORIGIN=https://www.peaket.site \
 #     --build-arg NEXT_PUBLIC_PEAKET_PG_SIMULATOR=0 \
 #     --build-arg NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY=<공개키> \
 #     -t peaket/web:prod .
@@ -43,6 +44,8 @@ ARG NEXT_PUBLIC_PARTNER_ORIGIN=https://partner.peaket.example:18443
 ARG NEXT_PUBLIC_OPS_API_ORIGIN=https://ops-api.peaket.example:18444
 ARG NEXT_PUBLIC_CONSOLE_ORIGIN=https://console.peaket.example:18444
 ARG NEXT_PUBLIC_SCANNER_ORIGIN=https://scanner.peaket.example:18445
+# 정규 주소. 미리 그린 화면에는 빌드 때 값이 굳는다
+ARG PEAKET_SITE_ORIGIN=https://www.peaket.example
 ARG NEXT_PUBLIC_PEAKET_PG_SIMULATOR=1
 # VAPID subject(PEAKET_VAPID_SUBJECT)는 core-svc가 읽는 서버 환경 값이라 웹 빌드에 넣지 않는다.
 ARG NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY
@@ -57,11 +60,15 @@ ENV NEXT_PUBLIC_API_ORIGIN=$NEXT_PUBLIC_API_ORIGIN \
     NEXT_PUBLIC_OPS_API_ORIGIN=$NEXT_PUBLIC_OPS_API_ORIGIN \
     NEXT_PUBLIC_CONSOLE_ORIGIN=$NEXT_PUBLIC_CONSOLE_ORIGIN \
     NEXT_PUBLIC_SCANNER_ORIGIN=$NEXT_PUBLIC_SCANNER_ORIGIN \
+    PEAKET_SITE_ORIGIN=$PEAKET_SITE_ORIGIN \
     NEXT_PUBLIC_PEAKET_PG_SIMULATOR=$NEXT_PUBLIC_PEAKET_PG_SIMULATOR \
     NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY=$NEXT_PUBLIC_PEAKET_VAPID_PUBLIC_KEY \
     NEXT_PUBLIC_KAKAO_JS_KEY=$NEXT_PUBLIC_KAKAO_JS_KEY \
     NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY=$NEXT_PUBLIC_PEAKET_TURNSTILE_SITEKEY \
     PEAKET_ENV=$PEAKET_ENV
+# 운영 빌드에 자리 표시 도메인이 들어가면 멈춘다(U-20, ADR-0563). 이 값은 화면 묶음에 굳어 실행할 때 바꿀 수 없다
+RUN case "$PEAKET_ENV" in staging|prod) if env | grep -E '^(NEXT_PUBLIC_|VITE_|PEAKET_)[A-Z0-9_]*=.*(\.example([:/]|$)|//localhost)'; then echo '위 값에 자리 표시 도메인이 남았다. --build-arg로 실제 출처를 넣는다' >&2; exit 1; fi;; esac
+RUN case "$PEAKET_ENV" in staging|prod) if [ "$NEXT_PUBLIC_PEAKET_PG_SIMULATOR" != 0 ]; then echo '운영 이미지에 결제 시뮬레이터를 넣지 않는다(NEXT_PUBLIC_PEAKET_PG_SIMULATOR=0)' >&2; exit 1; fi;; esac
 # 점 세 개(`...`)는 작업 공간 의존 패키지(@peaket/search-normalize 등)까지 먼저 빌드한다.
 # 점이 없으면 Next의 모듈 해석이 `@peaket/search-normalize/refine`을 찾지 못해 빌드가 실패한다
 RUN pnpm --filter @peaket/web... build \

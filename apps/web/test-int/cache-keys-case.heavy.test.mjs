@@ -104,6 +104,8 @@ before(async () => {
   delete env.PEAKET_WEB_CACHE_BUILD;
   Object.assign(env, {
     PEAKET_ENV: 'prod',
+    PEAKET_SITE_ORIGIN: 'https://www.peaket.site',
+    PEAKET_STAFF_WEB_ORIGIN: 'https://staff.peaket.site',
     PEAKET_WEB_CACHE_REDIS_URL: PORTS.slice(0, 3).map((p) => `redis://127.0.0.1:${p}`).join(','),
     PEAKET_NEXT_DIST: DIST,
     NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: randomBytes(32).toString('base64'),

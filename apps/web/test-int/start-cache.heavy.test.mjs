@@ -99,6 +99,8 @@ before(async () => {
   for (const k of ['PEAKET_WEB_CACHE_BUILD']) delete env[k];
   Object.assign(env, {
     PEAKET_ENV: 'prod',
+    PEAKET_SITE_ORIGIN: 'https://www.peaket.site',
+    PEAKET_STAFF_WEB_ORIGIN: 'https://staff.peaket.site',
     PEAKET_WEB_CACHE_REDIS_URL: url,
     PEAKET_NEXT_DIST: DIST,
     NEXT_SERVER_ACTIONS_ENCRYPTION_KEY: randomBytes(32).toString('base64'),

@@ -21,17 +21,22 @@ COPY apps/console-host apps/console-host
 # 포트를 옮긴 kind 무대(예: 19441)는 빌드 인자로 출처를 바꾼다(값은 webpack이 빌드 때 굽는다)
 ARG PEAKET_OPS_API_ORIGIN=https://ops-api.peaket.example:18444
 ARG PEAKET_SCANNER_ORIGIN=https://scanner.peaket.example:18445
-ENV PEAKET_ENV=local \
+ARG PEAKET_ENV=local
+ENV PEAKET_ENV=$PEAKET_ENV \
     PEAKET_OPS_API_ORIGIN=$PEAKET_OPS_API_ORIGIN \
     PEAKET_SCANNER_ORIGIN=$PEAKET_SCANNER_ORIGIN
+# 운영 빌드에 자리 표시 도메인이 들어가면 멈춘다(U-20, ADR-0563). 이 값은 화면 묶음에 굳어 실행할 때 바꿀 수 없다
+RUN case "$PEAKET_ENV" in staging|prod) if env | grep -E '^(NEXT_PUBLIC_|VITE_|PEAKET_)[A-Z0-9_]*=.*(\.example([:/]|$)|//localhost)'; then echo '위 값에 자리 표시 도메인이 남았다. --build-arg로 실제 출처를 넣는다' >&2; exit 1; fi;; esac
 RUN pnpm --filter @peaket/console-host build
 
 FROM nginxinc/nginx-unprivileged:1.29.3-alpine@sha256:5aea7cc516b419e3526f47dd1531be31a56a046cfe44754d94f9383e13e2ee99
+ARG PEAKET_ENV=local
 # CSP의 ops-api 출처도 빌드 인자로 바꾼다(정적 nginx 설정이라 webpack 밖이다)
 ARG PEAKET_OPS_API_ORIGIN=https://ops-api.peaket.example:18444
 ARG PEAKET_CONSOLE_IMAGE_ORIGIN=https://www.peaket.example:18441
 COPY deploy/local/demo/nginx/console-host.conf /etc/nginx/conf.d/default.conf
 RUN sed -i "s|https://ops-api.peaket.example:18444|${PEAKET_OPS_API_ORIGIN}|g; s|https://www.peaket.example:18441|${PEAKET_CONSOLE_IMAGE_ORIGIN}|g" /etc/nginx/conf.d/default.conf
+RUN case "$PEAKET_ENV" in staging|prod) if grep -v server_name /etc/nginx/conf.d/default.conf | grep -n '\.example'; then echo 'nginx 설정에 자리 표시 도메인이 남았다' >&2; exit 1; fi;; esac
 COPY --from=build /repo/apps/console-host/dist /usr/share/nginx/html
 USER 101
 EXPOSE 8080

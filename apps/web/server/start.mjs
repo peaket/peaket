@@ -13,6 +13,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath, pathToFileURL } from 'node:url';
 import { parseArgs } from 'node:util';
 import { assertBuiltCacheConfig, assertCacheEnv, CACHE_BUILD_ENV, readBuildTag } from './cache-env.mjs';
+import { assertPublicOrigins } from './public-origins.mjs';
 import { createCspHashServer, reactRuntimeScripts } from './csp-hash-server.mjs';
 import { readSriManifest } from './sri-tags.mjs';
 import { prepareStandalone, standaloneServerPath } from './standalone.mjs';
@@ -21,6 +22,8 @@ import { prepareStandalone, standaloneServerPath } from './standalone.mjs';
 // Next.js를 띄우지 않고 멈춘다(docs/frontend.md §5.18 '공유 캐시 처리기 세부', HOT-390)
 try {
   assertCacheEnv();
+  // 바깥 주소도 여기서 본다: 자리 표시 주소로 뜨면 검색 주소가 틀리고 스태프 화면이 모두 404다(ADR-0563)
+  assertPublicOrigins();
 } catch (e) {
   console.error(e instanceof Error ? e.message : String(e));
   process.exit(1);

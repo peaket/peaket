@@ -5,9 +5,10 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { createHash, randomBytes } from 'node:crypto';
 import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { tempDir } from './git-fixture.mjs';
-import { BUILDER, BUILDKIT_IMAGE, PLATFORMS, isReleaseRef, loadBuildArgs, ociBuildArgs, ociManifestDigest, parseImageArgs, scmRunArgs, smokeRunArgs } from './image-build.mjs';
+import { BUILDER, BUILDKIT_IMAGE, PLATFORMS, isPromotableRef, isReleaseRef, loadBuildArgs, ociBuildArgs, ociManifestDigest, parseImageArgs, placeholderProblems, scmRunArgs, smokeRunArgs } from './image-build.mjs';
 
 const VALID = ['--dockerfile', 'services/v0-monolith/Dockerfile', '--image', 'v0-monolith', '--platform', 'linux/arm64', '--out', 'out/images'];
 const without = (flag) => {
@@ -235,4 +236,44 @@ test('GV-02 D-T32 ② 출시 후보 빌드는 OCI 빌드와 스모크 다시 빌
     assert.equal(ociBuildArgs({ ...base, noCache }).includes('--no-cache'), false, String(ref));
     assert.equal(loadBuildArgs({ ...base, noCache }).includes('--no-cache'), false, String(ref));
   }
+});
+
+// ===================== U-20: 자리 표시 주소로 만든 화면 이미지 거절(ADR-0563) =====================
+const REPO = join(dirname(fileURLToPath(import.meta.url)), '..', '..');
+const SCREENS = ['apps/web', 'apps/partner', 'apps/console-host', 'apps/scanner', 'apps/web/queue-room'].map((d) => `${d}/Dockerfile`);
+const PLACEHOLDER = /\.example(?:[:/]|$)/;
+
+test('U-20 D-T32 화면 이미지 다섯: 값을 넣지 않으면 자리 표시 출처마다 알리고, 모두 실제 값이면 통과한다', () => {
+  for (const f of SCREENS) {
+    const text = readFileSync(join(REPO, f), 'utf8');
+    const origins = [...new Set([...text.matchAll(/^ARG ([A-Z_]+)=(https:\S+)$/gm)].filter((m) => PLACEHOLDER.test(m[2])).map((m) => m[1]))];
+    assert.ok(origins.length > 0, `${f}: 출처 인자를 찾지 못했다`);
+    const none = placeholderProblems(text, []);
+    assert.equal(none.length, origins.length + 1, `${f}: ${none.join(' / ')}`);
+    const real = origins.map((n) => `${n}=https://x.peaket.site`);
+    assert.deepEqual(placeholderProblems(text, ['PEAKET_ENV=prod', ...real]), [], f);
+    // 하나만 빠뜨려도 그 이름을 알린다
+    assert.match(placeholderProblems(text, ['PEAKET_ENV=prod', ...real.slice(1)]).join(), new RegExp(`^${origins[0]}에`), f);
+  }
+});
+
+test('U-20 손으로 만드는 빌드도 막는다: 화면 이미지마다 빌드 앞에 검사가 있고, 셸로 돌리면 자리 표시 값에서만 멈춘다', (t) => {
+  for (const f of SCREENS) {
+    const text = readFileSync(join(REPO, f), 'utf8');
+    const guard = /^RUN (case "\$PEAKET_ENV" in staging\|prod\) if env .*esac)$/m.exec(text);
+    assert.ok(guard, `${f}: 검사 줄이 없다`);
+    assert.ok(guard.index < text.search(/^RUN pnpm --filter \S+(?:\.\.\.)? build/m), `${f}: 검사가 빌드보다 뒤다`);
+    const run = (env) => spawnSync('sh', ['-c', guard[1]], { encoding: 'utf8', env: { PATH: process.env.PATH, ...env } });
+    if (run({}).error) return t.skip('sh가 없다');
+    assert.equal(run({ PEAKET_ENV: 'prod', VITE_X_ORIGIN: 'https://api.peaket.example:18441' }).status, 1, f);
+    assert.equal(run({ PEAKET_ENV: 'staging', NEXT_PUBLIC_API_ORIGIN: 'https://api.peaket.example' }).status, 1, f);
+    assert.equal(run({ PEAKET_ENV: 'prod', NEXT_PUBLIC_API_ORIGIN: 'https://api.peaket.site' }).status, 0, f);
+    assert.equal(run({ PEAKET_ENV: 'local', NEXT_PUBLIC_API_ORIGIN: 'https://api.peaket.example' }).status, 0, f);
+  }
+});
+
+test('U-20 승격할 이미지만 본다: main과 출시·핫픽스 가지이고, 서버 이미지는 보지 않는다', () => {
+  for (const ref of ['refs/heads/main', 'refs/heads/release/1.5.0', 'refs/heads/hotfix/1.5.1']) assert.equal(isPromotableRef(ref), true, ref);
+  for (const ref of ['refs/heads/develop', 'refs/pull/1/merge', undefined]) assert.equal(isPromotableRef(ref), false, String(ref));
+  assert.deepEqual(placeholderProblems(readFileSync(join(REPO, 'services/ops-svc/Dockerfile'), 'utf8'), []), []);
 });

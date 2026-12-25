@@ -25,6 +25,25 @@ const IMAGE_NAME = /^[a-z0-9._-]{1,64}$/;
 export const RELEASE_REF = /^refs\/heads\/(release|hotfix)\//;
 export const isReleaseRef = (ref) => typeof ref === 'string' && RELEASE_REF.test(ref);
 
+/** 승격할 이미지를 만드는 빌드인가: 출시·핫픽스 후보와 main(게시한 이미지가 staging·prod로 간다) */
+export const isPromotableRef = (ref) => isReleaseRef(ref) || ref === 'refs/heads/main';
+
+/**
+ * 화면 이미지의 공개 빌드 값에서 문제를 찾는다(U-20, ADR-0563). 화면의 API 주소는 빌드할 때 굳어, 자리 표시 주소로 만든 이미지는
+ * 배포한 뒤에 고칠 수 없다. `ARG PEAKET_ENV`를 받는 Dockerfile만 본다(서버 이미지는 실행할 때 값을 받는다).
+ * @param {string} dockerfile Dockerfile 글 @param {string[]} buildArgs 이름=값
+ * @returns {string[]}
+ */
+export function placeholderProblems(dockerfile, buildArgs) {
+  const given = new Map(buildArgs.map((a) => [a.slice(0, a.indexOf('=')), a.slice(a.indexOf('=') + 1)]));
+  const args = new Map([...dockerfile.matchAll(/^ARG\s+([A-Za-z_][A-Za-z0-9_]*)(?:=(\S*))?/gm)].map((m) => [m[1], given.get(m[1]) ?? m[2] ?? '']));
+  if (!args.has('PEAKET_ENV')) return [];
+  const out = [];
+  if (!['staging', 'prod'].includes(args.get('PEAKET_ENV'))) out.push(`PEAKET_ENV가 staging·prod가 아니다: ${args.get('PEAKET_ENV')}`);
+  for (const [name, value] of args) if (/\.example(?:[:/]|$)|\/\/localhost/.test(value)) out.push(`${name}에 자리 표시 도메인이 남았다: ${value}`);
+  return out;
+}
+
 /**
  * 명령줄 인자. 빠졌거나 틀리면 던진다(이미지 이름은 소문자·숫자·.·_·- 1~64자, 플랫폼은 PLATFORMS 가운데 하나)
  * `--build-arg 이름=값`은 여러 번 줄 수 있다. 공개 빌드 값만 넣는다(비밀 값은 이미지 계층에 남는다).
@@ -256,6 +275,10 @@ if (process.argv[1] && resolve(process.argv[1]) === fileURLToPath(import.meta.ur
   const o = parseImageArgs(process.argv.slice(2));
   // 출시·핫픽스 후보 빌드는 캐시를 쓰지 않는다. OCI 빌드와 스모크 다시 빌드 둘 다다(D-T32 ②, docs/devops.md §3.4)
   const noCache = isReleaseRef(process.env.GITHUB_REF);
+  if (isPromotableRef(process.env.GITHUB_REF)) {
+    const problems = placeholderProblems(readFileSync(o.dockerfile, 'utf8'), o.buildArgs);
+    if (problems.length > 0) throw new Error(`승격할 이미지 ${o.image}에 넣을 공개 값이 틀렸다(--build-arg):\n- ${problems.join('\n- ')}`);
+  }
   const { arch, nodeArch } = PLATFORMS[o.platform];
   mkdirSync(o.out, { recursive: true });
   const ociFile = join(o.out, `${o.image}-${arch}.oci.tar`);
