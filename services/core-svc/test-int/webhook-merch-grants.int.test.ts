@@ -659,7 +659,7 @@ describe('웹훅 끝점·굿즈 주문·상품 수수료율의 앱 역할 쓰기
     });
   });
 
-  test('AZ-T18 ⑧자 상품 트리거가 호출자 권한 함수로 넣기·고치기 전 행마다 돌고 파트너의 상품 고치기 칸이 ADR-0338 결정 4의 목록이다 [ASVS v5.0.0-8.4.1] [ASVS v5.0.0-8.2.3]', async () => {
+  test('AZ-T18 ⑧자 상품 수수료율 트리거가 호출자 권한 함수로 넣기·고치기 전 행마다 돌고, 그 밖의 트리거는 표시 판본 하나이며, 파트너의 상품 고치기 칸이 ADR-0338 결정 4의 목록이다 [ASVS v5.0.0-8.4.1] [ASVS v5.0.0-8.2.3]', async () => {
     const rows = async <T extends Record<string, unknown>>(text: string, params: unknown[] = []) => (await admin.pool.query<T>(text, params)).rows;
     // tgtype 비트: 1 행마다, 2 BEFORE, 4 INSERT, 8 DELETE, 16 UPDATE(PostgreSQL pg_trigger)
     const triggers = await rows(
@@ -694,6 +694,21 @@ describe('웹훅 끝점·굿즈 주문·상품 수수료율의 앱 역할 쓰기
           no_when: true,
           proname: 'product_commission_from_contract',
           prosecdef: false,
+          proconfig: ['search_path=pg_catalog, pg_temp'],
+        },
+        // 팬에게 보인 표시의 판본(0131, ADR-0581). 파트너가 판본 표를 직접 쓰지 못하므로 주인 권한으로 돈다. 상품은 고치지 않는다(AFTER)
+        {
+          tgname: 'product_display_revision',
+          tgenabled: 'O',
+          for_each_row: true,
+          before: false,
+          on_insert: true,
+          on_delete: true,
+          on_update: true,
+          of_columns: 0,
+          no_when: true,
+          proname: 'display_revision_changed',
+          prosecdef: true,
           proconfig: ['search_path=pg_catalog, pg_temp'],
         },
       ],
