@@ -5,6 +5,7 @@
 //   (권한을 묻지 않는다). 다시 묶기는 문서마다 한 번, 실패하면 다음에 한 번 더. 돌려준 함수로 듣기를 멈춘다.
 // - enable: CMP-068 [알림 켜기]의 웹 푸시 켜기.
 // 이름은 짧게 둔다(셸 첫 JS에 이 모듈의 내보내기 이름이 남는다).
+import { confirmIdentity } from '@peaket/api-client/query/session';
 import { listenSessionLogout, logoutCleanup, sweepExpired } from '@/features/session-cleanup';
 import { ADMISSION_CLEAR_ON_LOGOUT_KEY } from '@/entities/admission-device';
 import { browserWebPush, PUSH_EMAIL_FALLBACK_TEXT } from '@/features/web-push';
@@ -44,6 +45,9 @@ export async function enable(toast?: (message: string, icon?: string) => void): 
   if (r.kind !== 'subscribed') toast?.(PUSH_EMAIL_FALLBACK_TEXT, 'ic-mail');
   return r.kind === 'subscribed';
 }
+
+/** 지금 로그인한 팬. 다른 탭에서 다른 계정으로 로그인했으면 이 탭이 받아 둔 앞 계정의 값을 버린다(docs/frontend.md §3.1.1 '캐시 비우기') */
+export const identify = (nickname: string): void => confirmIdentity(nickname);
 
 let rebound = false;
 

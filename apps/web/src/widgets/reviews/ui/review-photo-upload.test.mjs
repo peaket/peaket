@@ -62,7 +62,8 @@ test('WEB-03 422 사유별 문구·재시도와 전송 막기를 순수 함수�
   const src = read('./ReviewModalsClient.tsx');
   has(src, /reviewImagePayload\(/, 'reviewImagePayload로 전송 본문을 만들지 않는다');
   has(src, /canSubmitWrite\(/, 'canSubmitWrite로 전송을 막지 않는다');
-  has(src, /createEventReview\(eventId, \{ rating, body, images/, '등록 본문에 images가 없다');
+  has(src, /writeIntent\(\{ rating, body, images \}, /, '등록 본문에 images가 없다');
+  has(src, /createEventReview\(eventId, intent\.body, /, '등록이 만든 본문을 보내지 않는다');
   has(src, /updateReview\(editing\.id, \{ rating, body, images/, '고치기 본문에 images가 없다');
 });
 

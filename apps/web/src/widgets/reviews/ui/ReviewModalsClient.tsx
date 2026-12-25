@@ -29,24 +29,26 @@ import { MenuSelect } from '@peaket/ds/MenuSelect';
 import { TextArea } from '@peaket/ds/TextArea';
 import { WebShellModal, webModalButtonClass } from '@peaket/ds/WebShell';
 import { ApiError } from '@peaket/api-client';
+import { isOutcomeUnknown, writeIntent, type WriteIntent } from '@peaket/api-client/query';
+import { useInfiniteQuery, useQuery, useQueryClient } from '@tanstack/react-query';
 import {
   BANNED_PHRASES,
   MY_MASKED_EMAIL,
   REVIEW_SORT_LABEL,
   mapReview,
-  mapReviewPage,
   mapReviewSummary,
   photoUploadFailure,
   canSubmitWrite,
   reviewImagePayload,
-  reviewSortParam,
   reviewTargetOf,
   sortReviewItems,
   type Review,
   type ReviewItem,
   type ReviewSort,
 } from '@/entities/review';
+import { invalidateReviews, reviewListQuery, reviewSummaryQuery, type ReviewList } from '@/entities/review/browser';
 import { ensureBrowserApi, withFanRefresh } from '@/shared/api';
+import { WebQueryProvider } from '@/shared/api/query-client';
 import type { Scr016State } from '@/shared/config/screens.discovery';
 import { cx } from '@/shared/lib/cx';
 import { useToast } from '@/shared/ui/toast';
@@ -163,10 +165,11 @@ type ListState =
   | { kind: 'off' }
   | { kind: 'login' };
 
-interface SummaryState {
-  average: number | null;
-  count: number;
-  loading: boolean;
+/** 보낼 후기 하나(쓰기의 멱등 키가 이 값에 묶인다) */
+interface ReviewDraft {
+  rating: number;
+  body: string;
+  images: { imageId: string; alt?: string }[];
 }
 
 interface WriteResult {
@@ -175,7 +178,7 @@ interface WriteResult {
 }
 
 /** API 오류를 화면 문구로. 서버 title은 보이지 않는다(docs/frontend.md §4.1) */
-function listProblem(e: unknown): ListState {
+function listProblem(e: unknown): Exclude<ListState, { kind: 'loading' | 'ready' }> {
   if (e instanceof ApiError) {
     if (e.status === 503) return { kind: 'off' };
     if (e.status === 401) return { kind: 'login' };
@@ -183,6 +186,12 @@ function listProblem(e: unknown): ListState {
     return { kind: 'error', message: '후기 목록을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.' };
   }
   return { kind: 'error', message: '후기 목록을 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.' };
+}
+
+/** 받아 둔 목록이 있으면 뒤에서 다시 받다가 실패해도 그대로 보인다 */
+function listStateOf(data: ReviewList | undefined, error: unknown): ListState {
+  if (data) return { kind: 'ready', ...data };
+  return error ? listProblem(error) : { kind: 'loading' };
 }
 
 /** 휴대폰 목록 카드의 [신고]·[수정] 줄은 왼쪽 여백을 버튼 안 여백만큼 당긴다(보드 margin-left:-12px). 데스크톱은 오른쪽 열 */
@@ -199,7 +208,18 @@ function writeCheckFailure(e: unknown): WriteCheck {
   return e.status >= 500 || e.status === 429 ? 'unavailable' : 'noRight';
 }
 
-export function ReviewModalsClient({ init, path, theme, guest, title, rounds, currentRound, loginHref, moderator = false }: ReviewModalsClientProps) {
+type ReviewModalsProps = ReviewModalsClientProps;
+
+/** 이 묶음은 주소가 모달을 가리킬 때만 받으므로 캐시 공급자도 여기에 둔다(첫 화면 JS에 TanStack Query가 들지 않는다) */
+export function ReviewModalsClient(props: ReviewModalsClientProps) {
+  return (
+    <WebQueryProvider>
+      <ReviewModals {...props} />
+    </WebQueryProvider>
+  );
+}
+
+function ReviewModals({ init, path, theme, guest, title, rounds, currentRound, loginHref, moderator = false }: ReviewModalsProps) {
   const router = useRouter();
   const shellToast = useToast();
   const preview = init.preview;
@@ -213,14 +233,16 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
   const [errorKey, setErrorKey] = useState(0);
   const [alert, setAlert] = useState<ReportAlert | null>(reportPreset.alert);
   const [busy, setBusy] = useState(false);
-  const [list, setList] = useState<ListState>({ kind: 'loading' });
-  const [summary, setSummary] = useState<SummaryState>({ average: null, count: 0, loading: true });
-  const [reloadKey, setReloadKey] = useState(0);
-  const [loadingMore, setLoadingMore] = useState(false);
   const [reported, setReported] = useState<ReadonlySet<string>>(() => new Set(preview === '신고 접수 완료' ? [init.reviewId] : []));
   const [removed, setRemoved] = useState<ReadonlySet<string>>(() => new Set());
   const [askDelete, setAskDelete] = useState<string | null>(null);
   const [sort, setSort] = useState<ReviewSort>('latest');
+  const queryClient = useQueryClient();
+  // 게스트도 읽을 수 있고, 401이면 로그인 안내로 바꾼다
+  const { data: loaded, error: listError, isFetchingNextPage: loadingMore, fetchNextPage, refetch: refetchList } = useInfiniteQuery(reviewListQuery(eventId, sort));
+  const list = useMemo(() => listStateOf(loaded, listError), [loaded, listError]);
+  const { data: summaryData } = useQuery(reviewSummaryQuery(eventId));
+  const summary = mapReviewSummary(summaryData ?? {});
   const [editing, setEditing] = useState<Review | undefined>(undefined);
   const [writeFrom, setWriteFrom] = useState<'list' | 'detail'>('detail');
   const [writeKey, setWriteKey] = useState(0);
@@ -229,6 +251,8 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
   const toastTimer = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const opener = useRef<HTMLElement | null>(null);
   const focusNext = useRef<string | null>(null);
+  /** 답을 듣지 못한 등록. 다시 누르면 같은 멱등 키로 보내 후기가 두 번 등록되지 않게 한다 */
+  const unheardWrite = useRef<WriteIntent<ReviewDraft> | null>(null);
 
   const postUrl = useCallback(
     (id: string) => `${typeof window === 'undefined' ? '' : window.location.origin}${path}?reviews=all&review=${encodeURIComponent(id)}`,
@@ -259,36 +283,6 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
   const items = useMemo(() => (list.kind === 'ready' ? list.items.filter((r) => !removed.has(r.id)) : []), [list, removed]);
   const targetItem = items.find((r): r is Review => r.kind === 'review' && r.id === view.reviewId);
   const target: ReportTarget = targetItem ? reviewTargetOf(targetItem) : { author: '', watched: '', postId: view.reviewId, excerpt: '' };
-
-  // 목록·요약은 실제 core-svc API에서 받는다. 게스트도 읽을 수 있고, 401이면 로그인 안내로 바꾼다.
-  useEffect(() => {
-    let live = true;
-    setList({ kind: 'loading' });
-    setSummary((s) => ({ ...s, loading: true }));
-    void (async () => {
-      try {
-        const [{ listEventReviews, getEventReviewSummary }] = await Promise.all([import('@peaket/api-client/endpoints/reviews')]);
-        if (!ensureBrowserApi()) {
-          if (live) setList({ kind: 'error', message: '후기 API 주소가 설정되지 않았습니다.' });
-          return;
-        }
-        const [page, sum] = await Promise.all([
-          withFanRefresh(() => listEventReviews(eventId, { sort: reviewSortParam(sort), limit: 10 })),
-          withFanRefresh(() => getEventReviewSummary(eventId)),
-        ]);
-        if (!live) return;
-        setList({ kind: 'ready', ...mapReviewPage(page.data) });
-        setSummary({ ...mapReviewSummary(sum.data), loading: false });
-      } catch (e) {
-        if (!live) return;
-        setList(listProblem(e));
-        setSummary((s) => ({ ...s, loading: false }));
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [eventId, sort, reloadKey]);
 
   // 서버가 이미 신고한 후기라고 하면 [신고함]으로 그린다
   useEffect(() => {
@@ -401,17 +395,8 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
   const backToList = (focusId?: string) => go({ ...view, kind: 'list', from: 'list' }, focusId);
 
   const loadMore = async () => {
-    if (list.kind !== 'ready' || !list.nextCursor || loadingMore) return;
-    setLoadingMore(true);
-    try {
-      const [{ listEventReviews }] = await Promise.all([import('@peaket/api-client/endpoints/reviews')]);
-      const page = mapReviewPage((await withFanRefresh(() => listEventReviews(eventId, { sort: reviewSortParam(sort), cursor: list.nextCursor!, limit: 10 }))).data);
-      setList({ kind: 'ready', items: [...list.items, ...page.items], nextCursor: page.nextCursor });
-    } catch {
-      showLocalToast({ icon: 'ic-alert', text: '후기를 더 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.' });
-    } finally {
-      setLoadingMore(false);
-    }
+    const { isFetchNextPageError } = await fetchNextPage();
+    if (isFetchNextPageError) showLocalToast({ icon: 'ic-alert', text: '후기를 더 불러오지 못했습니다. 잠시 뒤 다시 시도해 주세요.' });
   };
 
   const deleteReview = async (id: string) => {
@@ -421,7 +406,7 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
       setRemoved((prev) => new Set(prev).add(id));
       setAskDelete(null);
       showLocalToast({ icon: 'ic-check', text: '후기를 지웠습니다' });
-      setReloadKey((k) => k + 1);
+      void invalidateReviews(queryClient);
     } catch (e) {
       setAskDelete(null);
       showLocalToast({ icon: 'ic-alert', text: e instanceof ApiError && e.status === 403 ? '내 후기만 지울 수 있습니다' : '후기를 지우지 못했습니다. 잠시 뒤 다시 시도해 주세요.' });
@@ -434,11 +419,16 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
       if (editing) {
         await withFanRefresh(() => updateReview(editing.id, { rating, body, images }));
       } else {
-        await withFanRefresh(() =>
-          createEventReview(eventId, { rating, body, images }, { headers: { 'Idempotency-Key': crypto.randomUUID() } }),
-        );
+        const intent = writeIntent({ rating, body, images }, unheardWrite.current);
+        try {
+          await withFanRefresh(() => createEventReview(eventId, intent.body, { headers: { 'Idempotency-Key': intent.idempotencyKey } }));
+          unheardWrite.current = null;
+        } catch (e) {
+          unheardWrite.current = isOutcomeUnknown(e) ? intent : null;
+          throw e;
+        }
       }
-      setReloadKey((k) => k + 1);
+      void invalidateReviews(queryClient);
       const text = editing ? '후기를 고쳤습니다' : '후기를 등록했습니다';
       if (writeFrom === 'list') {
         setEditing(undefined);
@@ -578,7 +568,7 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
           height={820}
           heightLg={640}
           restoreFocus={false}
-          header={view.kind === 'list' && !loadingList && items.length > 0 ? <ListHeader sort={sort} onSort={setSort} average={summary.average} count={summary.count} loading={summary.loading} /> : undefined}
+          header={view.kind === 'list' && !loadingList && items.length > 0 ? <ListHeader sort={sort} onSort={setSort} average={summary.average} count={summary.count} loading={!summaryData} /> : undefined}
         >
           {view.kind === 'detail' ? (
             loadingList ? (
@@ -618,7 +608,7 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
           ) : errorList ? (
             <div className="state py-16 md:py-24" role="alert">
               <p className="t-lg">{errorList}</p>
-              <button className="btn btn-secondary btn-lg" type="button" onClick={() => setReloadKey((k) => k + 1)}>다시 불러오기</button>
+              <button className="btn btn-secondary btn-lg" type="button" onClick={() => void refetchList()}>다시 불러오기</button>
             </div>
           ) : loadingList ? (
             <ul className="col" style={{ gap: 12 }} aria-busy="true" aria-label="후기 목록">
@@ -662,7 +652,7 @@ export function ReviewModalsClient({ init, path, theme, guest, title, rounds, cu
                       moderator={moderator}
                       onModerated={(text) => {
                         showLocalToast({ icon: 'ic-check', text });
-                        setReloadKey((k) => k + 1);
+                        void invalidateReviews(queryClient);
                       }}
                     />
                   </li>

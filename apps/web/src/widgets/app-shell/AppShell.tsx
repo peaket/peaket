@@ -130,6 +130,10 @@ export function AppShell({
   const cartOwner = session.status === 'member' ? session.me.name : session.status === 'guest' ? null : undefined;
   const cartCount = useShopCartCount(cartOwner);
   const [headerNotifications, setHeaderNotifications] = useState<WebShellNotifications | null>(null);
+  const nickname = session.status === 'member' ? session.me.name : null;
+  useEffect(() => {
+    if (nickname !== null) void sessionWiring().then((m) => m.identify(nickname), () => undefined);
+  }, [nickname]);
   useEffect(() => {
     // 붙기 전에 떠나도 받은 뒤 바로 멈춘다
     const started = nextTask().then(sessionWiring).then(

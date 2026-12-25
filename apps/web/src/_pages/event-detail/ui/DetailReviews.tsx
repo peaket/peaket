@@ -4,8 +4,9 @@
 // (`GET /v1/events/{eventId}/review-summary`, 60초 캐시, docs/frontend.md §2.5. 상세의 정적 셸에는 싣지 않는다, ADR-0200 결정 2).
 // 모달(SCR-016 후기 전체·쓰기·신고)은 주소 값으로 띄운다(widgets/reviews). api-client는 늦게 가져온다(첫 화면 JS 예산, §5.8).
 import Link from 'next/link';
-import { createContext, useContext, useEffect, useState, type ReactNode } from 'react';
+import { createContext, useContext, type ReactNode } from 'react';
 import type { ReviewSummary } from '@peaket/api-client/model';
+import { useLateQuery, type LateRead } from '@peaket/api-client/query/late';
 import { cx } from '@/shared/lib/cx';
 import { lazyPart } from '@/shared/lib/lazy-part';
 import { ReviewModalsFromUrl } from '@/widgets/reviews';
@@ -14,47 +15,33 @@ import { useDetailPersonal } from './DetailPersonal';
 import { DetailModalTrigger } from './DetailModals';
 import { useSelectedRound } from './round-context';
 
-type State = { kind: 'loading' } | { kind: 'error' } | { kind: 'ready'; summary: ReviewSummary };
-
 /** 별점과 최근 후기는 요약을 받은 뒤에만 그린다. 요약과 함께 받아 첫 화면 JS에서 뺀다(docs/frontend.md §5.8) */
 const loadBody = () => import('./ReviewBody').then((m) => m.ReviewBody);
 const ReviewBody = lazyPart(loadBody);
 
-const SummaryContext = createContext<State>({ kind: 'loading' });
+const SummaryContext = createContext<LateRead<ReviewSummary>>({ status: 'loading', data: null });
 
-/** 후기 요약을 한 번 받아 히어로 별점 줄과 후기 섹션이 함께 쓴다 */
+const loadSummary = async (eventId: string) => {
+  const [{ lateReviewSummary }] = await Promise.all([import('@/entities/review/browser'), loadBody()]);
+  return lateReviewSummary(eventId);
+};
+
+/** 히어로 별점 줄과 후기 섹션이 함께 쓰는 후기 요약. 후기 모달과 같은 캐시라, 모달에서 쓰거나 지우면 여기도 바뀐다 */
 export function ReviewSummaryProvider({ eventId, children }: { eventId: string; children: ReactNode }) {
-  const [state, setState] = useState<State>({ kind: 'loading' });
-  useEffect(() => {
-    let live = true;
-    void (async () => {
-      try {
-        const [{ getEventReviewSummary }, api] = await Promise.all([import('@peaket/api-client/endpoints/reviews'), import('@/shared/api'), loadBody()]);
-        api.ensureBrowserApi();
-        const r = await getEventReviewSummary(eventId);
-        if (live) setState({ kind: 'ready', summary: r.data });
-      } catch {
-        if (live) setState({ kind: 'error' });
-      }
-    })();
-    return () => {
-      live = false;
-    };
-  }, [eventId]);
-  return <SummaryContext.Provider value={state}>{children}</SummaryContext.Provider>;
+  return <SummaryContext value={useLateQuery(eventId, loadSummary)}>{children}</SummaryContext>;
 }
 
-const useSharedSummary = (): State => useContext(SummaryContext);
+const useSharedSummary = (): LateRead<ReviewSummary> => useContext(SummaryContext);
 
 /** 히어로의 '★ 4.6 · 후기 128개' 줄(후기가 있을 때만) */
 export function HeroRating() {
   const s = useSharedSummary();
-  if (s.kind !== 'ready' || !s.summary.count || s.summary.averageRating == null) return null;
+  if (s.status !== 'ready' || !s.data.count || s.data.averageRating == null) return null;
   return (
     <a className="row t-sm self-start lg:order-4" href="#sec-review" style={{ gap: 4, color: 'inherit', minHeight: 32 }}>
       <i className="ic ic-star-fill ic-16" aria-hidden="true" style={{ color: 'var(--primary)' }} />
-      <span className="fw-b num">{s.summary.averageRating.toFixed(1)}</span>
-      <span className="muted">· 후기 {formatCount(s.summary.count)}개</span>
+      <span className="fw-b num">{s.data.averageRating.toFixed(1)}</span>
+      <span className="muted">· 후기 {formatCount(s.data.count)}개</span>
       <span className="sr-only">후기로 이동</span>
       <i className="ic ic-chevron-right ic-16 muted" aria-hidden="true" />
     </a>
@@ -79,7 +66,7 @@ export function ReviewSection({ path: givenPath, sectionClass }: { path: string;
     </Link>
   );
   let body;
-  if (s.kind === 'loading') {
+  if (s.status === 'loading') {
     body = (
       <div className="col" style={{ gap: 8 }} aria-busy="true">
         <span className="sr-only">후기를 불러오는 중</span>
@@ -87,10 +74,10 @@ export function ReviewSection({ path: givenPath, sectionClass }: { path: string;
         <span className="skel" style={{ height: 120 }} />
       </div>
     );
-  } else if (s.kind === 'error') {
+  } else if (s.status === 'error') {
     body = <p className="t-sm muted">후기를 불러오지 못했습니다. 잠시 뒤 다시 열어 주세요</p>;
   } else {
-    body = <ReviewBody summary={s.summary} path={path} />;
+    body = <ReviewBody summary={s.data} path={path} />;
   }
   return (
     <section className={cx(sectionClass, 'gap-4')} id="sec-review" aria-labelledby="h-review">
